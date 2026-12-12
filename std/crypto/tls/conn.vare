@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"cancel"
 	"crypto/internal/tls13"
+	"crypto/x509"
 	"encoding/binary"
 	"io"
 	"mem"
@@ -77,6 +78,24 @@ type Conn struct {
 	// clientProtocol is the negotiated ALPN protocol, memory of alloc.
 	clientProtocol string
 
+	// kept is what else the connection keeps of its handshake: the certificates,
+	// the chains, the staple and the timestamps. It is nil until there is
+	// something, and Free destroys it.
+	kept             *mem.Arena
+	peerCertificates []*x509.Certificate
+	// verifiedChains contains the certificate chains that we built, as
+	// opposed to the ones presented by the server.
+	verifiedChains [][]*x509.Certificate
+	ocspResponse   []byte   // stapled OCSP response
+	scts           [][]byte // signed certificate timestamps from server
+	// localCertificate is the chain that was sent to the peer.
+	localCertificate [][]byte
+	peerSigAlg       SignatureScheme
+
+	// testingOnlyMessage, if not nil, is given every message of the handshake
+	// before it is written, so that a test can send what this package does not.
+	testingOnlyMessage func(msg handshakeMessage)
+
 	// input/output
 	in, out   halfConn
 	rawInput  inputBuffer   // raw input, starting with a record header
@@ -141,7 +160,38 @@ func (c *Conn) Free() {
 	free(c.closeNotifyErr)
 	strings.Free(c.serverName, c.alloc)
 	strings.Free(c.clientProtocol, c.alloc)
+	if c.kept != nil {
+		c.kept.Destroy()
+	}
 	free(c, c.alloc)
+}
+
+// keep returns the allocator of what the connection keeps of its handshake.
+func (c *Conn) keep() mem.Allocator {
+	if c.kept == nil {
+		c.kept = mem.NewArena(0, c.alloc)
+	}
+	return c.kept.Allocator()
+}
+
+// keepBytes returns a copy of b that the connection keeps.
+func (c *Conn) keepBytes(b []byte) []byte {
+	if len(b) == 0 {
+		return nil
+	}
+	return bytes.Clone(b, c.keep())
+}
+
+// keepList returns a copy of a list of byte strings that the connection keeps.
+func (c *Conn) keepList(list [][]byte) [][]byte {
+	if len(list) == 0 {
+		return nil
+	}
+	kept := make([][]byte, len(list), c.keep())
+	for i, b := range list {
+		kept[i] = c.keepBytes(b)
+	}
+	return kept
 }
 
 // Access to net.Conn methods.
@@ -909,6 +959,9 @@ func (c *Conn) writeHandshakeRecord(msg handshakeMessage, transcript transcriptH
 	c.out.mutex.Lock()
 	defer c.out.mutex.Unlock()
 
+	if c.testingOnlyMessage != nil {
+		c.testingOnlyMessage(msg)
+	}
 	data := try msg.marshal(a)
 	if transcript != nil {
 		_ = try transcript.Write(data)
@@ -1344,6 +1397,12 @@ func (c *Conn) connectionStateLocked() ConnectionState {
 	state.CurveID = c.curveID
 	state.ServerName = c.serverName
 	state.CipherSuite = c.cipherSuite
+	state.PeerCertificates = c.peerCertificates
+	state.LocalCertificate = c.localCertificate
+	state.VerifiedChains = c.verifiedChains
+	state.SignedCertificateTimestamps = c.scts
+	state.OCSPResponse = c.ocspResponse
+	state.testingOnlyPeerSignatureAlgorithm = c.peerSigAlg
 	if c.vers != VersionTLS13 {
 		if c.clientFinishedIsFirst {
 			state.TLSUnique = c.clientFinished[:]
@@ -1356,6 +1415,37 @@ func (c *Conn) connectionStateLocked() ConnectionState {
 		state.ekm = exporter{kind: noEKMBecauseNoEMS}
 	}
 	return state
+}
+
+// OCSPResponse returns the stapled OCSP response from the TLS server, if
+// any. (Only valid for client connections.)
+//
+// It does not allocate: the bytes are memory of the connection, good until Free.
+func (c *Conn) OCSPResponse() []byte {
+	c.handshakeMutex.Lock()
+	defer c.handshakeMutex.Unlock()
+
+	return c.ocspResponse
+}
+
+// VerifyHostname checks that the peer certificate chain is valid for
+// connecting to host. It fails with NotClient on a server, with NoHandshake
+// before the handshake, with NotVerified when the handshake did not verify the
+// chain, and as [x509.Certificate.VerifyHostname] does when the certificate is
+// not for host.
+func (c *Conn) VerifyHostname(host string) cant NotClient, NoHandshake, NotVerified {
+	c.handshakeMutex.Lock()
+	defer c.handshakeMutex.Unlock()
+	if !c.isClient {
+		fail NotClient("tls: VerifyHostname called on TLS server connection")
+	}
+	if !c.isHandshakeComplete.Load() {
+		fail NoHandshake("tls: handshake has not yet been performed")
+	}
+	if len(c.verifiedChains) == 0 {
+		fail NotVerified("tls: handshake did not verify certificate chain")
+	}
+	try c.peerCertificates[0].VerifyHostname(host)
 }
 
 // setReadTrafficSecret sets the read traffic secret. If

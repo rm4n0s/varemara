@@ -6,7 +6,91 @@
 
 package tls
 
-import "crypto"
+import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rsa"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"hash"
+	"mem"
+)
+
+// verifyHandshakeSignature verifies a signature against unhashed handshake contents.
+//
+// What it needs while it runs is memory of a.
+func verifyHandshakeSignature(sigType uint8, pubkey crypto.PublicKey, hashFunc crypto.Hash, signed, sig []byte, a mem.Allocator) cant HashUnavailable, WrongKeyType, Verification, UnknownSignatureType {
+	if hashFunc != directSigning {
+		if !hashFunc.Available() {
+			fail HashUnavailable("hash function unavailable", hash: uint64(hashFunc))
+		}
+		h := hashFunc.New(a)
+		defer hash.Free(h, a)
+		_ = try h.Write(signed)
+		sum := h.Sum(make([dynamic]byte, a))
+		signed = sum[:]
+	}
+	switch sigType {
+	case signatureECDSA:
+		pubKey, ok := pubkey.(*ecdsa.PublicKey)
+		if !ok {
+			fail WrongKeyType("expected an ECDSA public key", want: "ECDSA")
+		}
+		if !ecdsa.VerifyASN1(pubKey, signed, sig) {
+			fail Verification("ECDSA verification failure")
+		}
+	case signatureEd25519:
+		pubKey, ok := pubkey.(*ed25519.PublicKey)
+		if !ok {
+			fail WrongKeyType("expected an Ed25519 public key", want: "Ed25519")
+		}
+		if !ed25519.Verify(*pubKey, signed, sig) {
+			fail Verification("Ed25519 verification failure")
+		}
+	case signaturePKCS1v15:
+		pubKey, ok := pubkey.(*rsa.PublicKey)
+		if !ok {
+			fail WrongKeyType("expected an RSA public key", want: "RSA")
+		}
+		try rsa.VerifyPKCS1v15(pubKey, hashFunc, signed, sig)
+	case signatureRSAPSS:
+		pubKey, ok := pubkey.(*rsa.PublicKey)
+		if !ok {
+			fail WrongKeyType("expected an RSA public key", want: "RSA")
+		}
+		signOpts := rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash}
+		try rsa.VerifyPSS(pubKey, hashFunc, signed, sig, &signOpts)
+	default:
+		fail UnknownSignatureType("internal error: unknown signature type", sigType: sigType)
+	}
+}
+
+const (
+	serverSignatureContext = "TLS 1.3, server CertificateVerify\x00"
+	clientSignatureContext = "TLS 1.3, client CertificateVerify\x00"
+)
+
+// signaturePaddingLen is the number of the spaces that a signed message of TLS
+// 1.3 starts with.
+const signaturePaddingLen = 64
+
+// signedMessage returns the (unhashed) message to be signed by certificate keys
+// in TLS 1.3. See RFC 8446, Section 4.4.3. It is new memory of a.
+func signedMessage(purpose string, transcript hash.Hash, a mem.Allocator) []byte {
+	const maxSize = signaturePaddingLen + len(serverSignatureContext) + sha512.Size
+	b := make([dynamic]byte, 0, maxSize, a)
+	for range signaturePaddingLen {
+		b = append(b, 0x20)
+	}
+	b = append(b, purpose...)
+	sum := transcript.Sum(nil)
+	defer free(sum)
+	b = append(b, sum[:]...)
+	return b[:]
+}
 
 // typeAndHashFromSignatureScheme returns the corresponding signature type and
 // crypto.Hash for a given TLS SignatureScheme.
@@ -36,4 +120,143 @@ func typeAndHashFromSignatureScheme(signatureAlgorithm SignatureScheme) (sigType
 		hash = directSigning
 	}
 	return sigType, hash
+}
+
+// A rsaSignatureScheme is a scheme of RSA and the smallest key that it takes.
+type rsaSignatureScheme struct {
+	scheme          SignatureScheme
+	minModulusBytes int
+}
+
+var rsaSignatureSchemes = []rsaSignatureScheme{
+	// RSA-PSS is used with PSSSaltLengthEqualsHash, and requires
+	//    emLen >= hLen + sLen + 2
+	{PSSWithSHA256, sha256.Size*2 + 2},
+	{PSSWithSHA384, sha512.Size384*2 + 2},
+	{PSSWithSHA512, sha512.Size*2 + 2},
+	// PKCS #1 v1.5 uses prefixes from hashPrefixes in crypto/rsa, and requires
+	//    emLen >= len(prefix) + hLen + 11
+	{PKCS1WithSHA256, 19 + sha256.Size + 11},
+	{PKCS1WithSHA384, 19 + sha512.Size384 + 11},
+	{PKCS1WithSHA512, 19 + sha512.Size + 11},
+	{PKCS1WithSHA1, 15 + sha1.Size + 11},
+}
+
+// signatureSchemesForPublicKey returns the schemes that a key can sign with, as
+// new memory of a.
+func signatureSchemesForPublicKey(version uint16, pub crypto.PublicKey, a mem.Allocator) []SignatureScheme {
+	switch pub := pub.(type) {
+	case *ecdsa.PublicKey:
+		list := make([dynamic]SignatureScheme, 0, 4, a)
+		if version < VersionTLS13 {
+			// In TLS 1.2 and earlier, ECDSA algorithms are not
+			// constrained to a single curve.
+			list = append(list, ECDSAWithP256AndSHA256, ECDSAWithP384AndSHA384, ECDSAWithP521AndSHA512, ECDSAWithSHA1)
+			return list[:]
+		}
+		switch pub.Curve {
+		case elliptic.P256():
+			list = append(list, ECDSAWithP256AndSHA256)
+		case elliptic.P384():
+			list = append(list, ECDSAWithP384AndSHA384)
+		case elliptic.P521():
+			list = append(list, ECDSAWithP521AndSHA512)
+		}
+		return list[:]
+	case *rsa.PublicKey:
+		size := pub.Size()
+		sigAlgs := make([dynamic]SignatureScheme, 0, len(rsaSignatureSchemes), a)
+		for _, candidate := range rsaSignatureSchemes {
+			if size >= candidate.minModulusBytes {
+				sigAlgs = append(sigAlgs, candidate.scheme)
+			}
+		}
+		return sigAlgs[:]
+	case *ed25519.PublicKey:
+		list := make([]SignatureScheme, 1, a)
+		list[0] = Ed25519
+		return list
+	default:
+		return nil
+	}
+}
+
+// selectSignatureScheme picks a SignatureScheme from the peer's preference list
+// that works with the selected certificate. It's only called for protocol
+// versions that support signature algorithms, so TLS 1.2 and 1.3.
+//
+// What it needs while it runs is memory of a.
+func selectSignatureScheme(vers uint16, c *Certificate, peerAlgs []SignatureScheme, a mem.Allocator) SignatureScheme cant UnsupportedCertificate, MissingSignatureAlgorithms, NoSignatureAlgorithm {
+	priv, ok := c.PrivateKey.(crypto.Signer)
+	if !ok {
+		fail UnsupportedCertificate("tls: unsupported certificate", reason: unsupportedCertificateReason(c))
+	}
+	supportedAlgs := signatureSchemesForPublicKey(vers, priv.Public(), a)
+	// Filter out any unsupported signature algorithms: the ones that the
+	// certificate does not allow, and, due to the protocol version, others.
+	n := 0
+	for _, sigAlg := range supportedAlgs {
+		if c.SupportedSignatureAlgorithms != nil && !isSupportedSignatureAlgorithm(sigAlg, c.SupportedSignatureAlgorithms) {
+			continue
+		}
+		if isDisabledSignatureAlgorithm(vers, sigAlg, false) {
+			continue
+		}
+		supportedAlgs[n] = sigAlg
+		n++
+	}
+	supportedAlgs = supportedAlgs[:n]
+	if len(supportedAlgs) == 0 {
+		fail UnsupportedCertificate("tls: unsupported certificate", reason: unsupportedCertificateReason(c))
+	}
+	if len(peerAlgs) == 0 && vers == VersionTLS12 {
+		// For TLS 1.2, if the client didn't send signature_algorithms then we
+		// can assume that it supports SHA1. See RFC 5246, Section 7.4.1.4.1.
+		// RFC 9155 made signature_algorithms mandatory in TLS 1.2, and Go gates
+		// it behind the tlssha1 GODEBUG setting, which is not here.
+		fail MissingSignatureAlgorithms("tls: missing signature_algorithms from TLS 1.2 peer")
+	}
+	// Pick signature scheme in the peer's preference order, as our
+	// preference order is not configurable.
+	for _, preferredAlg := range peerAlgs {
+		if isSupportedSignatureAlgorithm(preferredAlg, supportedAlgs) {
+			return preferredAlg
+		}
+	}
+	fail NoSignatureAlgorithm("tls: peer doesn't support any of the certificate's signature algorithms", offered: len(peerAlgs))
+}
+
+// unsupportedCertificateReason says what is wrong with the private key of a
+// certificate. (It is Go's unsupportedCertificateError: here the error is made
+// where it fails, and this is its text.)
+func unsupportedCertificateReason(cert *Certificate) string {
+	switch cert.PrivateKey.(type) {
+	case rsa.PrivateKey, ecdsa.PrivateKey, ed25519.PrivateKey:
+		return "the private key is a value, expected a pointer to it"
+	}
+
+	signer, ok := cert.PrivateKey.(crypto.Signer)
+	if !ok {
+		return "the private key does not implement crypto.Signer"
+	}
+
+	switch pub := signer.Public().(type) {
+	case *ecdsa.PublicKey:
+		switch pub.Curve {
+		case elliptic.P256(), elliptic.P384(), elliptic.P521():
+		default:
+			return "unsupported certificate curve"
+		}
+	case *rsa.PublicKey:
+		return "certificate RSA key size too small for supported signature algorithms"
+	case *ed25519.PublicKey:
+	default:
+		return "unsupported certificate key"
+	}
+
+	if cert.SupportedSignatureAlgorithms != nil {
+		return "peer doesn't support the certificate custom signature algorithms"
+	}
+
+	return "internal error: unsupported key"
 }

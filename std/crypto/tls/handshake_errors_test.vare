@@ -1,0 +1,1034 @@
+package tls
+
+// Every way in which the handshake of a client fails, with its route. The server
+// is one of Go's recordings, whose messages are changed on the way: the test
+// knows the keys that the client has, and seals what it has changed.
+//
+// Written for Varemara: Go compares the texts of errors, in tests of its own
+// with servers that are written for each case.
+
+import (
+	"crypto/internal/rand"
+	"crypto/x509"
+	"mem"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A tamperedConn plays the server of a recording to a client, one record with
+// each Read, and changes what it sends. What the client writes is dropped.
+//
+// The records are opened with the key of the recorded server and sealed with the
+// one that the client has, which is another one when the test has changed what
+// the client sends.
+type tamperedConn struct {
+	t      *testing.T
+	client *Conn
+	// records are the records of the server, each with its header, and pending
+	// what has not been read of one.
+	records [][]byte
+	next    int
+	pending []byte
+	// change, if not nil, is given each handshake message of the server with its
+	// number, and returns what is sent in its place.
+	change   func(i int, msg []byte, a mem.Allocator) []byte
+	messages int
+	// secret is the handshake traffic secret of the recorded server. When it is
+	// empty, the one of the client is taken and kept there.
+	secret [dynamic]byte
+	// opened and sealed open and seal the records, once the client has keys.
+	opened, sealed halfConn
+	haveKeys       bool
+	a              mem.Allocator
+}
+
+// records splits the flows of the server into records.
+func serverRecords(flows [][]byte, a mem.Allocator) [][]byte {
+	records := make([dynamic][]byte, a)
+	for i := 1; i < len(flows); i += 2 {
+		flow := flows[i]
+		for len(flow) >= recordHeaderLen {
+			n := recordHeaderLen + (int(flow[3])<<8 | int(flow[4]))
+			records = append(records, flow[:n])
+			flow = flow[n:]
+		}
+	}
+	return records[:]
+}
+
+// apply gives every message of data to change.
+func (c *tamperedConn) apply(data []byte) []byte {
+	out := make([dynamic]byte, c.a)
+	for len(data) >= 4 {
+		n := 4 + (int(data[1])<<16 | int(data[2])<<8 | int(data[3]))
+		msg := data[:n]
+		data = data[n:]
+		if c.change != nil {
+			msg = c.change(c.messages, msg, c.a)
+		}
+		c.messages++
+		out = append(out, msg...)
+	}
+	return out[:]
+}
+
+// record returns a record of the server with its messages changed.
+func (c *tamperedConn) record(record []byte) []byte {
+	switch recordType(record[0]) {
+	case recordTypeHandshake:
+		data := c.apply(record[recordHeaderLen:])
+		out := make([dynamic]byte, c.a)
+		out = append(out, record[0], record[1], record[2], byte(len(data)>>8), byte(len(data)))
+		out = append(out, data...)
+		return out[:]
+	case recordTypeApplicationData:
+		if !c.haveKeys {
+			suite := cipherSuiteTLS13ByID(c.client.cipherSuite)
+			c.opened.alloc, c.sealed.alloc = c.a, c.a
+			c.opened.version, c.sealed.version = VersionTLS13, VersionTLS13
+			if len(c.secret) == 0 {
+				c.secret = append(c.secret, c.client.in.secret()...)
+			}
+			c.opened.setTrafficSecret(suite, c.secret[:])
+			c.sealed.setTrafficSecret(suite, c.client.in.secret())
+			c.haveKeys = true
+		}
+		raw := make([dynamic]byte, c.a)
+		raw = append(raw, record...)
+		from, to, typ, _, ok := c.opened.decrypt(&raw, 0, len(raw))
+		if !ok || typ != recordTypeHandshake {
+			// What the server sends after the handshake.
+			return record
+		}
+		data := c.apply(raw[from:to])
+		out := make([dynamic]byte, c.a)
+		out = append(out, byte(recordTypeHandshake), 3, 3, 0, 0)
+		out = c.sealed.encrypt(out, data)
+		return out[:]
+	}
+	return record
+}
+
+func (c *tamperedConn) Read(b []byte) int cant EOF {
+	if len(c.pending) == 0 {
+		if c.next == len(c.records) {
+			fail EOF("the recording is at its end")
+		}
+		c.pending = c.record(c.records[c.next])
+		c.next++
+	}
+	n := copy(b, c.pending)
+	c.pending = c.pending[n:]
+	return n
+}
+
+func (c *tamperedConn) Write(b []byte) int cant           { return len(b) }
+func (c *tamperedConn) Close() cant                       {}
+func (c *tamperedConn) Free()                             {}
+func (c *tamperedConn) LocalAddr() net.Addr               { return nil }
+func (c *tamperedConn) RemoteAddr() net.Addr              { return nil }
+func (c *tamperedConn) SetDeadline(t time.Time) cant      {}
+func (c *tamperedConn) SetReadDeadline(t time.Time) cant  {}
+func (c *tamperedConn) SetWriteDeadline(t time.Time) cant {}
+
+// The recordings that the server is made of.
+const (
+	plainRecording = "Client-TLSv13-CHACHA20-SHA256"
+	hrrRecording   = "Client-TLSv13-HelloRetryRequest"
+	authRecording  = "Client-TLSv13-ClientCert-Ed25519-Ed25519"
+)
+
+// The numbers of the messages of plainRecording.
+const (
+	msgServerHello = iota
+	msgEncryptedExtensions
+	msgCertificate
+	msgCertificateVerify
+	msgFinished
+)
+
+type tampering struct {
+	name      string
+	recording string
+	config    func(config *Config, a mem.Allocator)
+	change    func(i int, msg []byte, a mem.Allocator) []byte
+	// ours changes what the client itself sends.
+	ours func(msg handshakeMessage)
+	// failed reports whether err is the failure that was asked for.
+	failed func(err error) bool
+}
+
+// recordedSecret returns the handshake traffic secret of the server of a
+// recording: a client that takes it as it is has that secret.
+func recordedSecret(t *testing.T, recording string, a mem.Allocator) [dynamic]byte {
+	random := new(testRandom, a)
+	rand.SetTestingReader(random)
+	defer rand.SetTestingReader(nil)
+
+	flows := loadTestData(t, recording, a)
+	config := testConfigClient(a)
+	if recording == hrrRecording {
+		preferX25519AndP256(config, a)
+	}
+	recorded := new(clientHelloMsg, a)
+	_ = recorded.unmarshal(flows[0][recordHeaderLen:], a)
+	conn := new(tamperedConn, a)
+	*conn = tamperedConn{t: t, records: serverRecords(flows, a), secret: make([dynamic]byte, a), a: a}
+	client := Client(conn, config)
+	defer client.Free()
+	conn.client = client
+	hellos := 0
+	client.testingOnlyMessage = func(msg handshakeMessage) {
+		if hello, ok := msg.(*clientHelloMsg); ok {
+			hellos++
+			if hellos == 1 {
+				addGoOffers(t, hello, recorded, len(config.CurvePreferences) == 0, random, a)
+			}
+		}
+	}
+	if err := client.Handshake(); err != nil {
+		t.Fatalf("%s as it is: %s", recording, err.Trace())
+	}
+	return conn.secret
+}
+
+// handshakeWith runs the handshake of a client with such a server and checks its
+// error.
+func handshakeWith(t *testing.T, test tampering) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	recording := test.recording
+	if recording == "" {
+		recording = plainRecording
+	}
+	secret := recordedSecret(t, recording, a)
+
+	random := new(testRandom, a)
+	rand.SetTestingReader(random)
+	defer rand.SetTestingReader(nil)
+
+	flows := loadTestData(t, recording, a)
+	config := testConfigClient(a)
+	if test.config != nil {
+		test.config(config, a)
+	}
+	if recording == hrrRecording {
+		preferX25519AndP256(config, a)
+	}
+	recorded := new(clientHelloMsg, a)
+	if !recorded.unmarshal(flows[0][recordHeaderLen:], a) {
+		t.Fatalf("the recorded ClientHello cannot be read")
+	}
+
+	conn := new(tamperedConn, a)
+	*conn = tamperedConn{t: t, records: serverRecords(flows, a), change: test.change, secret: secret, a: a}
+	client := Client(conn, config)
+	defer client.Free()
+	conn.client = client
+	hellos := 0
+	client.testingOnlyMessage = func(msg handshakeMessage) {
+		// The server has signed the hello of Go's client: a test of what comes
+		// after the signature needs the same one.
+		if hello, ok := msg.(*clientHelloMsg); ok {
+			hellos++
+			if hellos == 1 {
+				addGoOffers(t, hello, recorded, len(config.CurvePreferences) == 0, random, a)
+			}
+		}
+		if test.ours != nil {
+			test.ours(msg)
+		}
+	}
+
+	err := client.Handshake()
+	if err == nil {
+		t.Errorf("%s: the handshake succeeded", test.name)
+		return
+	}
+	if !test.failed(err) {
+		t.Errorf("%s: unexpected error: %s: %s", test.name, err.Route(), err.Message)
+	}
+	// Every later call fails with the same error.
+	again := client.Handshake()
+	if again == nil || again.Tag != err.Tag {
+		t.Errorf("%s: a second Handshake: %v", test.name, again)
+	}
+}
+
+// changeServerHello returns msg with what f does to it.
+func changeServerHello(msg []byte, a mem.Allocator, f func(m *serverHelloMsg)) []byte {
+	m := new(serverHelloMsg, a)
+	if !m.unmarshal(msg, a) {
+		panic("not a ServerHello")
+	}
+	f(m)
+	return marshalled(m, a)
+}
+
+func changeExtensions(msg []byte, a mem.Allocator, f func(m *encryptedExtensionsMsg)) []byte {
+	m := new(encryptedExtensionsMsg, a)
+	if !m.unmarshal(msg, a) {
+		panic("not EncryptedExtensions")
+	}
+	f(m)
+	return marshalled(m, a)
+}
+
+func marshalled(m handshakeMessage, a mem.Allocator) []byte {
+	data, err := m.marshal(a)
+	if err != nil {
+		panic(err.Message)
+	}
+	return data
+}
+
+// certificateMessage returns a Certificate message with one certificate.
+func certificateMessage(der []byte, a mem.Allocator) []byte {
+	m := new(certificateMsgTLS13, a)
+	if der != nil {
+		chain := make([][]byte, 1, a)
+		chain[0] = der
+		m.certificate.Certificate = chain
+	}
+	return marshalled(m, a)
+}
+
+func finishedMessage(a mem.Allocator) []byte {
+	m := new(finishedMsg, a)
+	m.verifyData = make([]byte, 32, a)
+	return marshalled(m, a)
+}
+
+// What a change puts into a message is a variable of the package: the message is
+// written after the function that changed it has returned.
+var (
+	oneByte        = []byte{1}
+	otherProtocols = []string{"http/1.1"}
+)
+
+var serverHelloTests = []tampering{
+	{
+		name:   "another message first",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i == msgServerHello {
+				return finishedMessage(a)
+			}
+			return msg
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.Handshake->Conn.clientHandshake.UnexpectedMessage)
+		},
+	},
+	{
+		name:   "downgrade to TLS 1.2 with the canary",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) {
+				m.supportedVersion = 0
+				copy(m.random[24:], bytesOf(downgradeCanaryTLS12))
+			})
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.Handshake->Conn.clientHandshake.IllegalParameter)
+		},
+	},
+	{
+		name:   "TLS 1.2",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.supportedVersion = 0 })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.Handshake->Conn.clientHandshake.ProtocolVersion)
+		},
+	},
+	{
+		name:   "TLS 1.1",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.supportedVersion = VersionTLS11 })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.Handshake->Conn.clientHandshake->Conn.pickTLSVersion.ProtocolVersion)
+		},
+	},
+	{
+		name:   "TLS 1.3 by the old field",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.vers, m.supportedVersion = VersionTLS13, 0 })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.checkServerHelloOrHRR.MissingExtension)
+		},
+	},
+	{
+		name:   "another legacy version",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.vers = VersionTLS11 })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.checkServerHelloOrHRR.IllegalParameter)
+		},
+	},
+	{
+		name:   "an extension of TLS 1.2",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.ocspStapling = true })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.checkServerHelloOrHRR.UnsupportedExtension)
+		},
+	},
+	{
+		name:   "compression",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.compressionMethod = 1 })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.checkServerHelloOrHRR.DecodeError)
+		},
+	},
+	{
+		name:   "no key share of our own",
+		ours: func(msg handshakeMessage) {
+			if hello, ok := msg.(*clientHelloMsg); ok {
+				hello.keyShares = nil
+			}
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.clientHandshake->clientHandshakeStateTLS13.handshake.InternalError)
+		},
+	},
+	{
+		name:   "a second HelloRetryRequest",
+		recording: hrrRecording,
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != 1 {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { copy(m.random, helloRetryRequestRandom) })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.UnexpectedMessage)
+		},
+	},
+	{
+		name:   "a cookie",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.cookie = oneByte })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.UnsupportedExtension)
+		},
+	},
+	{
+		name:   "a selected group",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) {
+				m.serverShare = keyShare{}
+				m.selectedGroup = X25519
+			})
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.DecodeError)
+		},
+	},
+	{
+		name:   "no key share",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.serverShare = keyShare{} })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.IllegalParameter)
+		},
+	},
+	{
+		name:   "a key share of a group that was not offered",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.serverShare.group = CurveP384 })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.IllegalParameter) && err.Message == "tls: server selected unsupported group"
+		},
+	},
+	{
+		name:   "a pre-shared key",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.selectedIdentityPresent = true })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.IllegalParameter) && err.Message == "tls: server selected an invalid PSK"
+		},
+	},
+	{
+		name:   "a key share that is none",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.serverShare.data = oneByte })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.establishHandshakeKeys.IllegalParameter)
+		},
+	},
+	{
+		name:   "another session ID",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.sessionId = nil })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.checkServerHelloOrHRR.IllegalParameter) && err.Message == "tls: server did not echo the legacy session ID"
+		},
+	},
+	{
+		name:   "a suite that was not offered",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgServerHello {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.cipherSuite = 0x1304 })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.checkServerHelloOrHRR.IllegalParameter) && err.Message == "tls: server chose an unconfigured cipher suite"
+		},
+	},
+}
+
+var helloRetryTests = []tampering{
+	{
+		name:      "a suite that changes",
+		recording: hrrRecording,
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != 1 {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.cipherSuite = TLS_AES_128_GCM_SHA256 })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.processHelloRetryRequest->clientHandshakeStateTLS13.checkServerHelloOrHRR.IllegalParameter)
+		},
+	},
+	{
+		name:      "nothing to retry",
+		recording: hrrRecording,
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != 0 {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.selectedGroup = 0 })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processHelloRetryRequest.IllegalParameter)
+		},
+	},
+	{
+		name:      "a key share in a HelloRetryRequest",
+		recording: hrrRecording,
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != 0 {
+				return msg
+			}
+			return changeServerHello(msg, a, func(m *serverHelloMsg) {
+				m.selectedGroup = 0
+				m.cookie = oneByte
+				m.serverShare = keyShare{CurveP256, oneByte}
+			})
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processHelloRetryRequest.DecodeError)
+		},
+	},
+	{
+		name:      "no second ServerHello",
+		recording: hrrRecording,
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != 1 {
+				return msg
+			}
+			return finishedMessage(a)
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processHelloRetryRequest.UnexpectedMessage)
+		},
+	},
+}
+
+var serverFlightTests = []tampering{
+	{
+		name: "no EncryptedExtensions",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgEncryptedExtensions {
+				return msg
+			}
+			return finishedMessage(a)
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerParameters.UnexpectedMessage)
+		},
+	},
+	{
+		name: "a protocol that was not offered",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgEncryptedExtensions {
+				return msg
+			}
+			return changeExtensions(msg, a, func(m *encryptedExtensionsMsg) { m.alpnProtocol = "h2" })
+		},
+		failed: func(err error) bool {
+			reason, _ := err.String("reason")
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerParameters.NoApplicationProtocol) && reason == "tls: server advertised unrequested ALPN extension"
+		},
+	},
+	{
+		name: "another protocol than the offered ones",
+		config: func(config *Config, a mem.Allocator) {
+			protos := make([]string, 1, a)
+			protos[0] = "http/1.1"
+			config.NextProtos = protos
+		},
+		ours: func(msg handshakeMessage) {
+			// The hello that the server signed has no protocols.
+			if hello, ok := msg.(*clientHelloMsg); ok {
+				hello.alpnProtocols = otherProtocols
+			}
+		},
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgEncryptedExtensions {
+				return msg
+			}
+			return changeExtensions(msg, a, func(m *encryptedExtensionsMsg) { m.alpnProtocol = "h2" })
+		},
+		failed: func(err error) bool {
+			reason, _ := err.String("reason")
+			return err.HasRoute(clientHandshakeStateTLS13.readServerParameters.NoApplicationProtocol) && reason == "tls: server selected unadvertised ALPN protocol"
+		},
+	},
+	{
+		name: "early data",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgEncryptedExtensions {
+				return msg
+			}
+			return changeExtensions(msg, a, func(m *encryptedExtensionsMsg) { m.earlyData = true })
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerParameters.UnsupportedExtension)
+		},
+	},
+	{
+		name: "no Certificate",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgCertificate {
+				return msg
+			}
+			return finishedMessage(a)
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate.UnexpectedMessage)
+		},
+	},
+	{
+		name: "an empty Certificate",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgCertificate {
+				return msg
+			}
+			return certificateMessage(nil, a)
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate.DecodeError)
+		},
+	},
+	{
+		name: "a certificate that is none",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgCertificate {
+				return msg
+			}
+			return certificateMessage([]byte{1, 2, 3}, a)
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.verifyServerCertificate->Conn.parsePeerCertificates.DecodeError)
+		},
+	},
+	{
+		name: "a key of a kind that TLS does not have here",
+		config: func(config *Config, a mem.Allocator) { config.InsecureSkipVerify = true },
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgCertificate {
+				return msg
+			}
+			return certificateMessage(testPEMBytes(testMLDSA44CertPEM, a), a)
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate.UnsupportedCertificate)
+		},
+	},
+	{
+		name: "a certificate of nobody that is trusted",
+		config: func(config *Config, a mem.Allocator) { config.RootCAs = testCertPool(testClientRootCertPEM, a) },
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.verifyServerCertificate->Certificate.Verify->Certificate.buildChains.UnknownAuthority)
+		},
+	},
+	{
+		name: "another name",
+		config: func(config *Config, a mem.Allocator) { config.ServerName = "example.com" },
+		// The hello that the server signed has its own name.
+		ours: func(msg handshakeMessage) {
+			if hello, ok := msg.(*clientHelloMsg); ok {
+				hello.serverName = "test.golang.example"
+			}
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.verifyServerCertificate->Certificate.Verify->Certificate.VerifyHostname.HostnameMismatch)
+		},
+	},
+	{
+		name: "no CertificateVerify",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgCertificateVerify {
+				return msg
+			}
+			return finishedMessage(a)
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.readServerCertificate.UnexpectedMessage) && err.Message == "tls: received unexpected handshake message"
+		},
+	},
+	{
+		name: "a scheme of TLS 1.2",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgCertificateVerify {
+				return msg
+			}
+			m := new(certificateVerifyMsg, a)
+			if !m.unmarshal(msg, a) {
+				panic("not a CertificateVerify")
+			}
+			m.signatureAlgorithm = PKCS1WithSHA256
+			return marshalled(m, a)
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate.IllegalParameter)
+		},
+	},
+	{
+		name: "a wrong signature",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i == msgCertificateVerify {
+				msg[len(msg)-1] ^= 1
+			}
+			return msg
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate.DecryptError)
+		},
+	},
+	{
+		name: "no Finished",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i != msgFinished {
+				return msg
+			}
+			return marshalled(new(keyUpdateMsg, a), a)
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerFinished.UnexpectedMessage)
+		},
+	},
+	{
+		name: "a wrong Finished",
+		change: func(i int, msg []byte, a mem.Allocator) []byte {
+			if i == msgFinished {
+				msg[len(msg)-1] ^= 1
+			}
+			return msg
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerFinished.DecryptError)
+		},
+	},
+}
+
+// What the callbacks of the Config return ends the handshake.
+var callbackTests = []tampering{
+	{
+		name: "VerifyPeerCertificate",
+		config: func(config *Config, a mem.Allocator) {
+			config.VerifyPeerCertificate = refusePeer
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.verifyServerCertificate->refusePeer.Refused)
+		},
+	},
+	{
+		name: "VerifyConnection",
+		config: func(config *Config, a mem.Allocator) {
+			config.VerifyConnection = refuseConnection
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.verifyServerCertificate->refuseConnection.Refused)
+		},
+	},
+	{
+		name:      "GetClientCertificate",
+		recording: authRecording,
+		config: func(config *Config, a mem.Allocator) {
+			config.GetClientCertificate = refuseRequest
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.getClientCertificate->refuseRequest.Refused)
+		},
+	},
+	{
+		name:      "a certificate that the server cannot verify",
+		recording: authRecording,
+		config: func(config *Config, a mem.Allocator) {
+			config.GetClientCertificate = unsignableCertificate
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(clientHandshakeStateTLS13.sendClientCertificate->selectSignatureScheme.UnsupportedCertificate)
+		},
+	},
+	{
+		name: "a key log that fails",
+		config: func(config *Config, a mem.Allocator) {
+			log := new(failingWriter, a)
+			config.KeyLogWriter = log
+		},
+		failed: func(err error) bool {
+			return err.HasRoute(Config.writeKeyLog->failingWriter.Write.Refused)
+		},
+	},
+}
+
+func refusePeer(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) cant Refused {
+	fail Refused("no such peer", certificates: len(rawCerts), chains: len(verifiedChains))
+}
+
+func refuseConnection(cs ConnectionState) cant Refused {
+	fail Refused("no such connection", version: cs.Version)
+}
+
+func refuseRequest(info *CertificateRequestInfo) *Certificate cant Refused {
+	fail Refused("no certificate today", version: info.Version)
+}
+
+// A certificate with a chain and no key.
+var keylessCertificate = Certificate{Certificate: [][]byte{[]byte{1}}}
+
+func unsignableCertificate(info *CertificateRequestInfo) *Certificate cant {
+	return &keylessCertificate
+}
+
+type failingWriter struct{}
+
+func (w *failingWriter) Write(b []byte) int cant Refused {
+	fail Refused("the log is full")
+}
+
+func TestClientServerHelloFailures(t *testing.T) {
+	for _, test := range serverHelloTests {
+		handshakeWith(t, test)
+	}
+}
+
+func TestClientHelloRetryRequestFailures(t *testing.T) {
+	for _, test := range helloRetryTests {
+		handshakeWith(t, test)
+	}
+}
+
+func TestClientServerFlightFailures(t *testing.T) {
+	for _, test := range serverFlightTests {
+		handshakeWith(t, test)
+	}
+}
+
+func TestClientCallbackFailures(t *testing.T) {
+	for _, test := range callbackTests {
+		handshakeWith(t, test)
+	}
+}
+
+// failedHello returns the error of a client with such a Config, which fails
+// before it has written anything.
+func failedHello(t *testing.T, config Config) error {
+	var conn discardConn
+	c := Client(&conn, &config)
+	defer c.Free()
+	err := c.Handshake()
+	if err == nil {
+		t.Errorf("the handshake succeeded")
+		return nil
+	}
+	return err.Clone()
+}
+
+func TestClientConfigFailures(t *testing.T) {
+	err := failedHello(t, Config{})
+	if !err.HasRoute(Conn.Handshake->Conn.clientHandshake->Conn.makeClientHello.NoServerName) {
+		t.Errorf("no name: %s", err.Route())
+	}
+	long := strings.Repeat("a", 256, context.temp)
+	for _, proto := range []string{"", long} {
+		err = failedHello(t, Config{ServerName: "a", NextProtos: []string{proto}})
+		if !err.HasRoute(Conn.clientHandshake->Conn.makeClientHello.InvalidNextProtos) {
+			t.Errorf("a protocol of %d bytes: %s", len(proto), err.Route())
+		}
+	}
+	many := make([]string, 300, context.temp)
+	for i := range many {
+		many[i] = long[:255]
+	}
+	err = failedHello(t, Config{ServerName: "a", NextProtos: many})
+	if !err.HasRoute(Conn.clientHandshake->Conn.makeClientHello.InvalidNextProtos) || err.Message != "tls: NextProtos values too large" {
+		t.Errorf("too many protocols: %s", err.Route())
+	}
+	err = failedHello(t, Config{ServerName: "a", MinVersion: VersionTLS13, MaxVersion: VersionTLS12})
+	if !err.HasRoute(Conn.clientHandshake->Conn.makeClientHello.NoSupportedVersions) {
+		t.Errorf("no versions: %s", err.Route())
+	}
+	err = failedHello(t, Config{ServerName: "a", CurvePreferences: []CurveID{99}})
+	if !err.HasRoute(Conn.clientHandshake->Conn.makeClientHello.NoSupportedCurves) {
+		t.Errorf("no curves: %s", err.Route())
+	}
+}
+
+func TestVerifyHostname(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	var conn discardConn
+	client := Client(&conn, testConfigClient(a))
+	defer client.Free()
+	err := client.VerifyHostname("test.golang.example")
+	if !err.HasRoute(Conn.VerifyHostname.NoHandshake) {
+		t.Errorf("before the handshake: %v", err)
+	}
+	client.isClient = false
+	err = client.VerifyHostname("test.golang.example")
+	if !err.HasRoute(Conn.VerifyHostname.NotClient) {
+		t.Errorf("on a server: %v", err)
+	}
+	client.isClient = true
+	client.isHandshakeComplete.Store(true)
+	err = client.VerifyHostname("test.golang.example")
+	if !err.HasRoute(Conn.VerifyHostname.NotVerified) {
+		t.Errorf("without chains: %v", err)
+	}
+}
+
+// TestVerifiedHostname: after a handshake the name of the certificate is asked
+// for, and what the connection keeps of the peer is there.
+func TestVerifiedHostname(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name:     "X25519-ECDHE",
+		validate: func(t *testing.T, cs ConnectionState) {},
+	})
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	random := new(testRandom, a)
+	rand.SetTestingReader(random)
+	defer rand.SetTestingReader(nil)
+	flows := loadTestData(t, "Client-TLSv13-CHACHA20-SHA256", a)
+	recorded := new(clientHelloMsg, a)
+	_ = recorded.unmarshal(flows[0][recordHeaderLen:], a)
+	conn := new(replayingConn, a)
+	*conn = replayingConn{t: t, flows: flows}
+	config := testConfigClient(a)
+	client := Client(conn, config)
+	defer client.Free()
+	client.testingOnlyMessage = func(msg handshakeMessage) {
+		if hello, ok := msg.(*clientHelloMsg); ok {
+			addGoOffers(t, hello, recorded, true, random, a)
+		}
+	}
+	if err := client.Handshake(); err != nil {
+		t.Fatalf("Handshake: %s", err.Trace())
+	}
+	if err := client.VerifyHostname("test.golang.example"); err != nil {
+		t.Errorf("VerifyHostname: %v", err)
+	}
+	err := client.VerifyHostname("example.com")
+	if !err.HasRoute(Conn.VerifyHostname->Certificate.VerifyHostname.HostnameMismatch) {
+		t.Errorf("another name: %v", err)
+	}
+	if len(client.OCSPResponse()) != 0 {
+		t.Errorf("an OCSP response")
+	}
+}
+
+func TestSupportsCertificateOfRequest(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	cert := testCertificate(testClientECDSAP256CertPEM, testClientECDSAP256KeyPEM, a)
+	cri := CertificateRequestInfo{
+		SignatureSchemes: schemes(a, ECDSAWithP256AndSHA256),
+		Version:          VersionTLS13,
+	}
+	if err := cri.SupportsCertificate(&cert); err != nil {
+		t.Errorf("any authority: %v", err)
+	}
+	root, err := x509.ParseCertificate(testPEMBytes(testClientRootCertPEM, a), a)
+	if err != nil {
+		t.Fatalf("ParseCertificate: %v", err)
+	}
+	cas := make([][]byte, 1, a)
+	cas[0] = root.RawSubject
+	cri.AcceptableCAs = cas
+	if err := cri.SupportsCertificate(&cert); err != nil {
+		t.Errorf("its authority: %v", err)
+	}
+	cas[0] = []byte{1}
+	err = cri.SupportsCertificate(&cert)
+	if !err.HasRoute(CertificateRequestInfo.SupportsCertificate.UnacceptableCA) {
+		t.Errorf("another authority: %v", err)
+	}
+}

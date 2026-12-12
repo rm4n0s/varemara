@@ -1,0 +1,202 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/auth_test.go.
+
+package tls
+
+import (
+	"crypto"
+	"crypto/sha256"
+	"mem"
+	"testing"
+)
+
+type selectionTest struct {
+	cert        *Certificate
+	peerSigAlgs []SignatureScheme
+	tlsVersion  uint16
+
+	expectedSigAlg  SignatureScheme
+	expectedSigType uint8
+	expectedHash    crypto.Hash
+}
+
+func schemes(a mem.Allocator, list ...SignatureScheme) []SignatureScheme {
+	out := make([]SignatureScheme, len(list), a)
+	copy(out, list)
+	return out
+}
+
+func TestSignatureSelection(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	rsa2048 := testCertificate(testRSA2048CertPEM, testRSA2048KeyPEM, a)
+	rsa1024 := testCertificate(testRSA1024CertPEM, testRSA1024KeyPEM, a)
+	ecdsaP256 := testCertificate(testECDSAP256CertPEM, testECDSAP256KeyPEM, a)
+	ed25519Cert := testCertificate(testEd25519CertPEM, testEd25519KeyPEM, a)
+	pkcs1Cert := rsa2048
+	pkcs1Cert.SupportedSignatureAlgorithms = schemes(a, PKCS1WithSHA1, PKCS1WithSHA256)
+
+	tests := []selectionTest{
+		{&rsa2048, schemes(a, PKCS1WithSHA1, PKCS1WithSHA256), VersionTLS12, PKCS1WithSHA256, signaturePKCS1v15, crypto.SHA256},
+		{&rsa2048, schemes(a, PKCS1WithSHA512, PKCS1WithSHA1), VersionTLS12, PKCS1WithSHA512, signaturePKCS1v15, crypto.SHA512},
+		{&rsa2048, schemes(a, PSSWithSHA256, PKCS1WithSHA256), VersionTLS12, PSSWithSHA256, signatureRSAPSS, crypto.SHA256},
+		{&pkcs1Cert, schemes(a, PSSWithSHA256, PKCS1WithSHA256), VersionTLS12, PKCS1WithSHA256, signaturePKCS1v15, crypto.SHA256},
+		{&rsa2048, schemes(a, PSSWithSHA384, PKCS1WithSHA1), VersionTLS13, PSSWithSHA384, signatureRSAPSS, crypto.SHA384},
+		{&rsa2048, schemes(a, PKCS1WithSHA1, PSSWithSHA384), VersionTLS13, PSSWithSHA384, signatureRSAPSS, crypto.SHA384},
+		{&ecdsaP256, schemes(a, ECDSAWithSHA1, ECDSAWithP256AndSHA256), VersionTLS12, ECDSAWithP256AndSHA256, signatureECDSA, crypto.SHA256},
+		{&ecdsaP256, schemes(a, ECDSAWithP256AndSHA256), VersionTLS12, ECDSAWithP256AndSHA256, signatureECDSA, crypto.SHA256},
+		{&ecdsaP256, schemes(a, ECDSAWithP256AndSHA256), VersionTLS13, ECDSAWithP256AndSHA256, signatureECDSA, crypto.SHA256},
+		{&ed25519Cert, schemes(a, Ed25519), VersionTLS12, Ed25519, signatureEd25519, directSigning},
+		{&ed25519Cert, schemes(a, Ed25519), VersionTLS13, Ed25519, signatureEd25519, directSigning},
+
+		// TLS 1.2 does not restrict the ECDSA curve
+		{&ecdsaP256, schemes(a, ECDSAWithP384AndSHA384), VersionTLS12, ECDSAWithP384AndSHA384, signatureECDSA, crypto.SHA384},
+	}
+
+	for testNo, test := range tests {
+		sigAlg, err := selectSignatureScheme(test.tlsVersion, test.cert, test.peerSigAlgs, a)
+		if err != nil {
+			t.Errorf("test %d: unexpected selectSignatureScheme error: %v", testNo, err)
+			continue
+		}
+		if test.expectedSigAlg != sigAlg {
+			t.Errorf("test %d: expected signature scheme %x, got %x", testNo, uint16(test.expectedSigAlg), uint16(sigAlg))
+		}
+		sigType, hashFunc, typeErr := typeAndHashFromSignatureScheme(sigAlg)
+		if typeErr != nil {
+			t.Errorf("test %d: unexpected typeAndHashFromSignatureScheme error: %v", testNo, typeErr)
+		}
+		if test.expectedSigType != sigType {
+			t.Errorf("test %d: expected signature algorithm %d, got %d", testNo, test.expectedSigType, sigType)
+		}
+		if test.expectedHash != hashFunc {
+			t.Errorf("test %d: expected hash function %d, got %d", testNo, uint64(test.expectedHash), uint64(hashFunc))
+		}
+	}
+
+	brokenCert := rsa2048
+	brokenCert.SupportedSignatureAlgorithms = schemes(a, Ed25519)
+
+	badTests := []selectionTest{
+		{cert: &rsa2048, peerSigAlgs: schemes(a, ECDSAWithP256AndSHA256, ECDSAWithSHA1), tlsVersion: VersionTLS12},
+		{cert: &ecdsaP256, peerSigAlgs: schemes(a, PKCS1WithSHA256, PKCS1WithSHA1), tlsVersion: VersionTLS12},
+		{cert: &rsa2048, peerSigAlgs: schemes(a, 0), tlsVersion: VersionTLS12},
+		{cert: &ed25519Cert, peerSigAlgs: schemes(a, ECDSAWithP256AndSHA256, ECDSAWithSHA1), tlsVersion: VersionTLS12},
+		{cert: &ecdsaP256, peerSigAlgs: schemes(a, Ed25519), tlsVersion: VersionTLS12},
+		{cert: &brokenCert, peerSigAlgs: schemes(a, Ed25519), tlsVersion: VersionTLS12},
+		{cert: &brokenCert, peerSigAlgs: schemes(a, PKCS1WithSHA256), tlsVersion: VersionTLS12},
+		// RFC 5246, Section 7.4.1.4.1, says to only consider {sha1,ecdsa} as
+		// default when the extension is missing, and RFC 8422 does not update
+		// it. Anyway, if a stack supports Ed25519 it better support sigalgs.
+		{cert: &ed25519Cert, tlsVersion: VersionTLS12},
+		// TLS 1.3 has no default signature_algorithms.
+		{cert: &rsa2048, tlsVersion: VersionTLS13},
+		{cert: &ecdsaP256, tlsVersion: VersionTLS13},
+		{cert: &ed25519Cert, tlsVersion: VersionTLS13},
+		// Wrong curve, which TLS 1.3 checks
+		{cert: &ecdsaP256, peerSigAlgs: schemes(a, ECDSAWithP384AndSHA384), tlsVersion: VersionTLS13},
+		// TLS 1.3 does not support PKCS1v1.5 or SHA-1.
+		{cert: &rsa2048, peerSigAlgs: schemes(a, PKCS1WithSHA256), tlsVersion: VersionTLS13},
+		{cert: &pkcs1Cert, peerSigAlgs: schemes(a, PSSWithSHA256, PKCS1WithSHA256), tlsVersion: VersionTLS13},
+		{cert: &ecdsaP256, peerSigAlgs: schemes(a, ECDSAWithSHA1), tlsVersion: VersionTLS13},
+		// The key can be too small for the hash.
+		{cert: &rsa1024, peerSigAlgs: schemes(a, PSSWithSHA512), tlsVersion: VersionTLS12},
+		// SHA-1 is not here
+		{cert: &rsa2048, peerSigAlgs: schemes(a, PKCS1WithSHA1), tlsVersion: VersionTLS12},
+		{cert: &ecdsaP256, peerSigAlgs: schemes(a, ECDSAWithSHA1), tlsVersion: VersionTLS12},
+		{cert: &rsa2048, tlsVersion: VersionTLS12},
+		{cert: &ecdsaP256, tlsVersion: VersionTLS12},
+	}
+
+	missing, unsupported, none := 0, 0, 0
+	for testNo, test := range badTests {
+		sigAlg, err := selectSignatureScheme(test.tlsVersion, test.cert, test.peerSigAlgs, a)
+		if err == nil {
+			t.Errorf("test[%d]: unexpected success, got %x", testNo, uint16(sigAlg))
+			continue
+		}
+		switch {
+		case err.HasRoute(selectSignatureScheme.MissingSignatureAlgorithms):
+			missing++
+		case err.HasRoute(selectSignatureScheme.UnsupportedCertificate):
+			unsupported++
+		case err.HasRoute(selectSignatureScheme.NoSignatureAlgorithm):
+			none++
+		default:
+			t.Errorf("test[%d]: unexpected route %s", testNo, err.Route())
+		}
+	}
+	if missing != 3 || unsupported != 3 || none != 14 {
+		t.Errorf("missing %d, unsupported %d, none %d", missing, unsupported, none)
+	}
+}
+
+// TestSupportedSignatureAlgorithms checks that all supportedSignatureAlgorithms
+// have valid type and hash information.
+func TestSupportedSignatureAlgorithms(t *testing.T) {
+	for _, sigAlg := range supportedSignatureAlgorithms(VersionTLS12, VersionTLS13, context.temp) {
+		sigType, hash, err := typeAndHashFromSignatureScheme(sigAlg)
+		if err != nil {
+			t.Errorf("%x: unexpected error: %v", uint16(sigAlg), err)
+		}
+		if sigType == 0 {
+			t.Errorf("%x: missing signature type", uint16(sigAlg))
+		}
+		if hash == 0 && sigAlg != Ed25519 {
+			t.Errorf("%x: missing hash function", uint16(sigAlg))
+		}
+	}
+}
+
+// The keys of another kind than the scheme names, signatures that are wrong, and
+// what no caller passes. (Not in Go, which has no test of this function.)
+func TestVerifyHandshakeSignature(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	ecdsaCert := testCertificate(testECDSAP256CertPEM, testECDSAP256KeyPEM, a)
+	ed25519Cert := testCertificate(testEd25519CertPEM, testEd25519KeyPEM, a)
+	ecdsaPub := testPublicKey(&ecdsaCert)
+	ed25519Pub := testPublicKey(&ed25519Cert)
+	signed := make([]byte, sha256.Size, a)
+
+	sigTypes := []uint8{signatureECDSA, signatureEd25519, signaturePKCS1v15, signatureRSAPSS}
+	others := []any{ed25519Pub, ecdsaPub, ecdsaPub, ecdsaPub}
+	for i, sigType := range sigTypes {
+		err := verifyHandshakeSignature(sigType, others[i], crypto.SHA256, signed, signed, a)
+		if err == nil || !err.HasRoute(verifyHandshakeSignature.WrongKeyType) {
+			t.Errorf("type %d with a key of another kind: %v", sigType, err)
+		}
+	}
+
+	err := verifyHandshakeSignature(signatureECDSA, ecdsaPub, crypto.SHA256, signed, signed, a)
+	if err == nil || !err.HasRoute(verifyHandshakeSignature.Verification) {
+		t.Errorf("a wrong ECDSA signature: %v", err)
+	}
+	err = verifyHandshakeSignature(signatureEd25519, ed25519Pub, directSigning, signed, signed, a)
+	if err == nil || !err.HasRoute(verifyHandshakeSignature.Verification) {
+		t.Errorf("a wrong Ed25519 signature: %v", err)
+	}
+	err = verifyHandshakeSignature(signatureECDSA, ecdsaPub, crypto.MD4, signed, signed, a)
+	if err == nil || !err.HasRoute(verifyHandshakeSignature.HashUnavailable) {
+		t.Errorf("a hash that is not there: %v", err)
+	}
+	err = verifyHandshakeSignature(0, ecdsaPub, crypto.SHA256, signed, signed, a)
+	if err == nil || !err.HasRoute(verifyHandshakeSignature.UnknownSignatureType) {
+		t.Errorf("no signature type: %v", err)
+	}
+}
+
+func testPublicKey(c *Certificate) crypto.PublicKey {
+	signer, ok := c.PrivateKey.(crypto.Signer)
+	if !ok {
+		panic("no Signer")
+	}
+	return signer.Public()
+}

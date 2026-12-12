@@ -1,0 +1,547 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/handshake_client_test.go.
+
+package tls
+
+import (
+	"crypto/internal/rand"
+	"crypto/x509"
+	"mem"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+// What Go's client offers and this package does not have: the suites with CBC,
+// the schemes of ML-DSA and the groups with ML-KEM.
+const (
+	groupX25519MLKEM768     CurveID = 0x11ec
+	groupSecP256r1MLKEM768  CurveID = 0x11eb
+	groupSecP384r1MLKEM1024 CurveID = 0x11ed
+	mlkem768KeySize                 = 1184
+	mlkemSeedSize                   = 64
+)
+
+var goCBCSuites = []uint16{0xc009, 0xc013, 0xc00a, 0xc014}
+
+var goMLDSASchemes = []SignatureScheme{0x0904, 0x0905, 0x0906}
+
+// addGoOffers adds to our ClientHello what Go's client offers beyond it, so that
+// the bytes are those of the recording, and takes from the random stream what
+// Go took for the key of ML-KEM. The key itself is copied from the recorded
+// ClientHello, which is recorded. Everything else of the hello is what this
+// package made.
+func addGoOffers(t *testing.T, hello, recorded *clientHelloMsg, hybrid bool, random *testRandom, a mem.Allocator) {
+	suites := make([dynamic]uint16, a)
+	added := false
+	for _, id := range hello.cipherSuites {
+		if !added && id >= TLS_AES_128_GCM_SHA256 && id <= TLS_CHACHA20_POLY1305_SHA256 {
+			suites = append(suites, goCBCSuites...)
+			added = true
+		}
+		suites = append(suites, id)
+	}
+	hello.cipherSuites = suites[:]
+
+	schemes := make([dynamic]SignatureScheme, a)
+	schemes = append(schemes, goMLDSASchemes...)
+	schemes = append(schemes, hello.supportedSignatureAlgorithms...)
+	hello.supportedSignatureAlgorithms = schemes[:]
+	certSchemes := make([dynamic]SignatureScheme, a)
+	certSchemes = append(certSchemes, goMLDSASchemes...)
+	certSchemes = append(certSchemes, hello.supportedSignatureAlgorithmsCert...)
+	hello.supportedSignatureAlgorithmsCert = certSchemes[:]
+
+	if !hybrid {
+		return
+	}
+	groups := make([dynamic]CurveID, a)
+	groups = append(groups, groupX25519MLKEM768, groupSecP256r1MLKEM768, groupSecP384r1MLKEM1024)
+	groups = append(groups, hello.supportedCurves...)
+	hello.supportedCurves = groups[:]
+
+	// The share of the hybrid is the key of ML-KEM and the key of X25519 that is
+	// sent by itself too.
+	if len(recorded.keyShares) != 2 || recorded.keyShares[0].group != groupX25519MLKEM768 ||
+		len(hello.keyShares) != 1 || hello.keyShares[0].group != X25519 {
+		t.Fatalf("the recording has not the key shares of Go's client")
+	}
+	data := make([dynamic]byte, a)
+	data = append(data, recorded.keyShares[0].data[:mlkem768KeySize]...)
+	data = append(data, hello.keyShares[0].data...)
+	shares := make([]keyShare, 2, a)
+	shares[0] = keyShare{groupX25519MLKEM768, data[:]}
+	shares[1] = hello.keyShares[0]
+	hello.keyShares = shares
+	seed := make([]byte, mlkemSeedSize, a)
+	if _, err := random.Read(seed); err != nil {
+		t.Fatalf("random: %v", err)
+	}
+}
+
+// A clientTest represents a test of the TLS client handshake against a recorded
+// conversation with a reference implementation.
+type clientTest struct {
+	// name is a freeform string identifying the test and the file in which
+	// the expected results are stored.
+	name string
+	// config, if not nil, changes the Config of the client. a is an arena.
+	config func(config *Config, a mem.Allocator)
+	// validate, if not nil, is a function that is called with the
+	// ConnectionState of the resulting connection.
+	validate func(t *testing.T, cs ConnectionState)
+	// sendKeyUpdate says that the server sends a KeyUpdate message.
+	sendKeyUpdate bool
+	// oldVersions says that Go's client offered TLS 1.1 and 1.0 too: where Go
+	// records a test for TLS 1.0, the Config of the later versions keeps
+	// MinVersion at it.
+	oldVersions bool
+}
+
+func runClientTestTLS13(t *testing.T, test clientTest) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	random := new(testRandom, a)
+	rand.SetTestingReader(random)
+	defer rand.SetTestingReader(nil)
+
+	flows := loadTestData(t, strings.Concat(a, "Client-TLSv13-", test.name), a)
+	config := testConfigClient(a)
+	if test.config != nil {
+		test.config(config, a)
+	}
+	recorded := new(clientHelloMsg, a)
+	if !recorded.unmarshal(flows[0][recordHeaderLen:], a) {
+		t.Fatalf("the recorded ClientHello cannot be read")
+	}
+
+	conn := new(replayingConn, a)
+	*conn = replayingConn{t: t, flows: flows}
+	client := Client(conn, config)
+	defer client.Free()
+	hellos := 0
+	client.testingOnlyMessage = func(msg handshakeMessage) {
+		hello, ok := msg.(*clientHelloMsg)
+		if !ok {
+			return
+		}
+		hellos++
+		if hellos == 1 {
+			addGoOffers(t, hello, recorded, len(config.CurvePreferences) == 0, random, a)
+			if test.oldVersions {
+				versions := make([dynamic]uint16, a)
+				versions = append(versions, hello.supportedVersions...)
+				versions = append(versions, VersionTLS11, VersionTLS10)
+				hello.supportedVersions = versions[:]
+			}
+		}
+	}
+
+	if _, err := client.Write(strings.Bytes("hello\n", a)); err != nil {
+		t.Errorf("Client.Write failed: %s", err.Trace())
+		return
+	}
+
+	if test.sendKeyUpdate {
+		buf := make([]byte, 256, a)
+		n, err := client.Read(buf)
+		if err != nil {
+			t.Errorf("Client.Read failed after KeyUpdate: %s", err.Trace())
+			return
+		}
+		if got := strings.FromBytes(buf[:n], a); got != "SENTINEL\n" {
+			t.Errorf("Client.Read returned %q, but wanted the sentinel", got)
+		}
+		if _, err := client.Write(strings.Bytes("hello again\n", a)); err != nil {
+			t.Errorf("Client.Write failed: %s", err.Trace())
+			return
+		}
+	}
+
+	if test.validate != nil {
+		test.validate(t, client.ConnectionState())
+	}
+	if err := client.Close(); err != nil {
+		t.Errorf("Client.Close failed: %s", err.Trace())
+	}
+}
+
+func TestHandshakeClientX25519(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "X25519-ECDHE",
+		validate: func(t *testing.T, cs ConnectionState) {
+			if cs.CurveID != X25519 || cs.Version != VersionTLS13 || !cs.HandshakeComplete {
+				t.Errorf("curve %d, version %x", uint16(cs.CurveID), cs.Version)
+			}
+			if cs.HelloRetryRequest || cs.ServerName != "test.golang.example" || len(cs.PeerCertificates) != 1 ||
+				len(cs.VerifiedChains) != 1 || len(cs.VerifiedChains[0]) != 2 || len(cs.TLSUnique) != 0 {
+				t.Errorf("wrong state: %q, %d certificates, %d chains", cs.ServerName, len(cs.PeerCertificates), len(cs.VerifiedChains))
+			}
+		},
+	})
+}
+
+func TestHandshakeClientP256(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "P256-ECDHE",
+		validate: func(t *testing.T, cs ConnectionState) {
+			if cs.CurveID != CurveP256 || !cs.HelloRetryRequest {
+				t.Errorf("curve %d, HelloRetryRequest %t", uint16(cs.CurveID), cs.HelloRetryRequest)
+			}
+		},
+	})
+}
+
+func TestHandshakeClientHelloRetryRequest(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name:   "HelloRetryRequest",
+		config: preferX25519AndP256,
+		validate: func(t *testing.T, cs ConnectionState) {
+			if !cs.HelloRetryRequest {
+				t.Errorf("expected HelloRetryRequest")
+			}
+		},
+	})
+}
+
+func preferX25519AndP256(config *Config, a mem.Allocator) {
+	curves := make([]CurveID, 2, a)
+	curves[0], curves[1] = X25519, CurveP256
+	config.CurvePreferences = curves
+}
+
+func checkCipherSuite(t *testing.T, cs ConnectionState, want uint16) {
+	if cs.CipherSuite != want {
+		t.Errorf("got cipher suite %x, want %x", cs.CipherSuite, want)
+	}
+}
+
+func TestHandshakeClientAES128SHA256(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "AES128-SHA256",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkCipherSuite(t, cs, TLS_AES_128_GCM_SHA256)
+		},
+	})
+}
+
+func TestHandshakeClientAES256SHA384(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "AES256-SHA384",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkCipherSuite(t, cs, TLS_AES_256_GCM_SHA384)
+		},
+	})
+}
+
+func TestHandshakeClientCHACHA20SHA256(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "CHACHA20-SHA256",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkCipherSuite(t, cs, TLS_CHACHA20_POLY1305_SHA256)
+		},
+	})
+}
+
+func checkPeerCertificateType(t *testing.T, cs ConnectionState, expected x509.PublicKeyAlgorithm) {
+	if len(cs.PeerCertificates) == 0 {
+		t.Errorf("no peer certificates")
+		return
+	}
+	if cs.PeerCertificates[0].PublicKeyAlgorithm != expected {
+		t.Errorf("peer certificate public key algorithm is %d, but expected %d", int(cs.PeerCertificates[0].PublicKeyAlgorithm), int(expected))
+	}
+}
+
+func TestHandshakeClientRSATLS13(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "RSA",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkPeerCertificateType(t, cs, x509.RSA)
+		},
+	})
+}
+
+func TestHandshakeClientECDSATLS13(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "ECDSA",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkPeerCertificateType(t, cs, x509.ECDSA)
+			if cs.testingOnlyPeerSignatureAlgorithm != ECDSAWithP256AndSHA256 {
+				t.Errorf("signature scheme %x", uint16(cs.testingOnlyPeerSignatureAlgorithm))
+			}
+		},
+	})
+}
+
+func TestHandshakeClientEd25519(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "Ed25519",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkPeerCertificateType(t, cs, x509.Ed25519)
+		},
+	})
+}
+
+func TestHandshakeClientCertEd25519(t *testing.T) {
+	runClientTestTLS13(t, clientTest{name: "ClientCert-Ed25519-Ed25519"})
+	runClientTestTLS13(t, clientTest{name: "ClientCert-Ed25519-RSA-ECDHE"})
+}
+
+func clientCertificateRSA(config *Config, a mem.Allocator) {
+	certs := make([]Certificate, 1, a)
+	certs[0] = testCertificate(testClientRSA2048CertPEM, testClientRSA2048KeyPEM, a)
+	config.Certificates = certs
+}
+
+func TestHandshakeClientCertRSA(t *testing.T) {
+	runClientTestTLS13(t, clientTest{name: "ClientCert-RSA-RSA-ECDHE", config: clientCertificateRSA, oldVersions: true})
+	runClientTestTLS13(t, clientTest{name: "ClientCert-RSA-ECDSA", config: clientCertificateRSA, oldVersions: true})
+}
+
+func clientCertificateECDSA(config *Config, a mem.Allocator) {
+	certs := make([]Certificate, 1, a)
+	certs[0] = testCertificate(testClientECDSAP256CertPEM, testClientECDSAP256KeyPEM, a)
+	config.Certificates = certs
+}
+
+func TestHandshakeClientCertECDSA(t *testing.T) {
+	runClientTestTLS13(t, clientTest{name: "ClientCert-ECDSA-ECDSA", config: clientCertificateECDSA, oldVersions: true})
+	runClientTestTLS13(t, clientTest{
+		name:        "ClientCert-ECDSA-RSA-ECDHE",
+		config:      clientCertificateECDSA,
+		oldVersions: true,
+		validate: func(t *testing.T, cs ConnectionState) {
+			if len(cs.LocalCertificate) != 1 {
+				t.Errorf("%d certificates of our own", len(cs.LocalCertificate))
+			}
+		},
+	})
+}
+
+// TestHandshakeClientCertRSAPSS tests rsa_pss_rsae_sha256 signatures from both
+// client and server certificates. It also serves from both sides a certificate
+// signed itself with RSA-PSS, mostly to check that crypto/x509 chain validation
+// works.
+func TestHandshakeClientCertRSAPSS(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "ClientCert-RSA-RSAPSS",
+		config: func(config *Config, a mem.Allocator) {
+			certs := make([]Certificate, 1, a)
+			certs[0] = testCertificate(testClientRSAPSSCertPEM, testClientRSAPSSKeyPEM, a)
+			config.Certificates = certs
+		},
+		validate: func(t *testing.T, cs ConnectionState) {
+			if cs.PeerCertificates[0].SignatureAlgorithm != x509.SHA512WithRSAPSS {
+				t.Errorf("peer certificate signature algorithm is %d, but expected %d", int(cs.PeerCertificates[0].SignatureAlgorithm), int(x509.SHA512WithRSAPSS))
+			}
+		},
+	})
+}
+
+func TestClientKeyUpdate(t *testing.T) {
+	runClientTestTLS13(t, clientTest{name: "KeyUpdate", sendKeyUpdate: true})
+}
+
+func TestHandshakeClientALPNMatch(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name: "ALPN",
+		config: func(config *Config, a mem.Allocator) {
+			protos := make([]string, 2, a)
+			protos[0], protos[1] = "proto2", "proto1"
+			config.NextProtos = protos
+		},
+		// The server's preferences should override the client.
+		validate: func(t *testing.T, cs ConnectionState) {
+			if cs.NegotiatedProtocol != "proto1" {
+				t.Errorf("got protocol %q, want %q", cs.NegotiatedProtocol, "proto1")
+			}
+		},
+	})
+}
+
+func TestHandshakeClientExportKeyingMaterial(t *testing.T) {
+	runClientTestTLS13(t, clientTest{
+		name:        "ExportKeyingMaterial",
+		oldVersions: true,
+		validate: func(t *testing.T, cs ConnectionState) {
+			km, err := cs.ExportKeyingMaterial("test", nil, 42, context.temp)
+			if err != nil || len(km) != 42 {
+				t.Errorf("ExportKeyingMaterial: %d bytes, %v", len(km), err)
+			}
+		},
+	})
+}
+
+type hostnameInSNITest struct{ in, out string }
+
+var hostnameInSNITests = []hostnameInSNITest{
+	// Opaque string
+	{"", ""},
+	{"localhost", "localhost"},
+	{"foo, bar, baz and qux", "foo, bar, baz and qux"},
+
+	// DNS hostname
+	{"golang.org", "golang.org"},
+	{"golang.org.", "golang.org"},
+
+	// Literal IPv4 address
+	{"1.2.3.4", ""},
+
+	// Literal IPv6 address
+	{"::1", ""},
+	{"::1%lo0", ""}, // with zone identifier
+	{"[::1]", ""},   // as per RFC 5952 we allow the [] style as IPv6 literal
+	{"[::1%lo0]", ""},
+}
+
+func TestHostnameInSNI(t *testing.T) {
+	for _, tt := range hostnameInSNITests {
+		// (Go connects and reads the hello of the client; here the function is
+		// asked.)
+		if s := hostnameInSNI(tt.in); s != tt.out {
+			t.Errorf("hostnameInSNI(%q) = %q, want %q", tt.in, s, tt.out)
+		}
+	}
+}
+
+// discardConn is a net.Conn that takes what is written and has nothing to read.
+type discardConn struct{}
+
+func (d *discardConn) Read(b []byte) int cant EOF         { fail EOF("nothing to read") }
+func (d *discardConn) Write(b []byte) int cant            { return len(b) }
+func (d *discardConn) Close() cant                        {}
+func (d *discardConn) Free()                              {}
+func (d *discardConn) LocalAddr() net.Addr                { return nil }
+func (d *discardConn) RemoteAddr() net.Addr               { return nil }
+func (d *discardConn) SetDeadline(t time.Time) cant       {}
+func (d *discardConn) SetReadDeadline(t time.Time) cant   {}
+func (d *discardConn) SetWriteDeadline(t time.Time) cant  {}
+
+// largeRSAKeyCertPEM contains a 8193 bit RSA key
+const largeRSAKeyCertPEM = `-----BEGIN CERTIFICATE-----
+MIIInjCCBIWgAwIBAgIBAjANBgkqhkiG9w0BAQsFADASMRAwDgYDVQQDEwd0ZXN0
+aW5nMB4XDTIzMDYwNzIxMjMzNloXDTIzMDYwNzIzMjMzNlowEjEQMA4GA1UEAxMH
+dGVzdGluZzCCBCIwDQYJKoZIhvcNAQEBBQADggQPADCCBAoCggQBAWdHsf6Rh2Ca
+n2SQwn4t4OQrOjbLLdGE1pM6TBKKrHUFy62uEL8atNjlcfXIsa4aEu3xNGiqxqur
+ZectlkZbm0FkaaQ1Wr9oikDY3KfjuaXdPdO/XC/h8AKNxlDOylyXwUSK/CuYb+1j
+gy8yF5QFvVfwW/xwTlHmhUeSkVSQPosfQ6yXNNsmMzkd+ZPWLrfq4R+wiNtwYGu0
+WSBcI/M9o8/vrNLnIppoiBJJ13j9CR1ToEAzOFh9wwRWLY10oZhoh1ONN1KQURx4
+qedzvvP2DSjZbUccdvl2rBGvZpzfOiFdm1FCnxB0c72Cqx+GTHXBFf8bsa7KHky9
+sNO1GUanbq17WoDNgwbY6H51bfShqv0CErxatwWox3we4EcAmFHPVTCYL1oWVMGo
+a3Eth91NZj+b/nGhF9lhHKGzXSv9brmLLkfvM1jA6XhNhA7BQ5Vz67lj2j3XfXdh
+t/BU5pBXbL4Ut4mIhT1YnKXAjX2/LF5RHQTE8Vwkx5JAEKZyUEGOReD/B+7GOrLp
+HduMT9vZAc5aR2k9I8qq1zBAzsL69lyQNAPaDYd1BIAjUety9gAYaSQffCgAgpRO
+Gt+DYvxS+7AT/yEd5h74MU2AH7KrAkbXOtlwupiGwhMVTstncDJWXMJqbBhyHPF8
+3UmZH0hbL4PYmzSj9LDWQQXI2tv6vrCpfts3Cqhqxz9vRpgY7t1Wu6l/r+KxYYz3
+1pcGpPvRmPh0DJm7cPTiXqPnZcPt+ulSaSdlxmd19OnvG5awp0fXhxryZVwuiT8G
+VDkhyARrxYrdjlINsZJZbQjO0t8ketXAELJOnbFXXzeCOosyOHkLwsqOO96AVJA8
+45ZVL5m95ClGy0RSrjVIkXsxTAMVG6SPAqKwk6vmTdRGuSPS4rhgckPVDHmccmuq
+dfnT2YkX+wB2/M3oCgU+s30fAHGkbGZ0pCdNbFYFZLiH0iiMbTDl/0L/z7IdK0nH
+GLHVE7apPraKC6xl6rPWsD2iSfrmtIPQa0+rqbIVvKP5JdfJ8J4alI+OxFw/znQe
+V0/Rez0j22Fe119LZFFSXhRv+ZSvcq20xDwh00mzcumPWpYuCVPozA18yIhC9tNn
+ALHndz0tDseIdy9vC71jQWy9iwri3ueN0DekMMF8JGzI1Z6BAFzgyAx3DkHtwHg7
+B7qD0jPG5hJ5+yt323fYgJsuEAYoZ8/jzZ01pkX8bt+UsVN0DGnSGsI2ktnIIk3J
+l+8krjmUy6EaW79nITwoOqaeHOIp8m3UkjEcoKOYrzHRKqRy+A09rY+m/cAQaafW
+4xp0Zv7qZPLwnu0jsqB4jD8Ll9yPB02ndsoV6U5PeHzTkVhPml19jKUAwFfs7TJg
+kXy+/xFhYVUCAwEAATANBgkqhkiG9w0BAQsFAAOCBAIAAQnZY77pMNeypfpba2WK
+aDasT7dk2JqP0eukJCVPTN24Zca+xJNPdzuBATm/8SdZK9lddIbjSnWRsKvTnO2r
+/rYdlPf3jM5uuJtb8+Uwwe1s+gszelGS9G/lzzq+ehWicRIq2PFcs8o3iQMfENiv
+qILJ+xjcrvms5ZPDNahWkfRx3KCg8Q+/at2n5p7XYjMPYiLKHnDC+RE2b1qT20IZ
+FhuK/fTWLmKbfYFNNga6GC4qcaZJ7x0pbm4SDTYp0tkhzcHzwKhidfNB5J2vNz6l
+Ur6wiYwamFTLqcOwWo7rdvI+sSn05WQBv0QZlzFX+OAu0l7WQ7yU+noOxBhjvHds
+14+r9qcQZg2q9kG+evopYZqYXRUNNlZKo9MRBXhfrISulFAc5lRFQIXMXnglvAu+
+Ipz2gomEAOcOPNNVldhKAU94GAMJd/KfN0ZP7gX3YvPzuYU6XDhag5RTohXLm18w
+5AF+ES3DOQ6ixu3DTf0D+6qrDuK+prdX8ivcdTQVNOQ+MIZeGSc6NWWOTaMGJ3lg
+aZIxJUGdo6E7GBGiC1YTjgFKFbHzek1LRTh/LX3vbSudxwaG0HQxwsU9T4DWiMqa
+Fkf2KteLEUA6HrR+0XlAZrhwoqAmrJ+8lCFX3V0gE9lpENfVHlFXDGyx10DpTB28
+DdjnY3F7EPWNzwf9P3oNT69CKW3Bk6VVr3ROOJtDxVu1ioWo3TaXltQ0VOnap2Pu
+sa5wfrpfwBDuAS9JCDg4ttNp2nW3F7tgXC6xPqw5pvGwUppEw9XNrqV8TZrxduuv
+rQ3NyZ7KSzIpmFlD3UwV/fGfz3UQmHS6Ng1evrUID9DjfYNfRqSGIGjDfxGtYD+j
+Z1gLJZuhjJpNtwBkKRtlNtrCWCJK2hidK/foxwD7kwAPo2I9FjpltxCRywZUs07X
+KwXTfBR9v6ij1LV6K58hFS+8ezZyZ05CeVBFkMQdclTOSfuPxlMkQOtjp8QWDj+F
+j/MYziT5KBkHvcbrjdRtUJIAi4N7zCsPZtjik918AK1WBNRVqPbrgq/XSEXMfuvs
+6JbfK0B76vdBDRtJFC1JsvnIrGbUztxXzyQwFLaR/AjVJqpVlysLWzPKWVX6/+SJ
+u1NQOl2E8P6ycyBsuGnO89p0S4F8cMRcI2X1XQsZ7/q0NBrOMaEp5T3SrWo9GiQ3
+o2SBdbs3Y6MBPBtTu977Z/0RO63J3M5i2tjUiDfrFy7+VRLKr7qQ7JibohyB8QaR
+9tedgjn2f+of7PnP/PEl1cCphUZeHM7QKUMPT8dbqwmKtlYY43EHXcvNOT5IBk3X
+9lwJoZk/B2i+ZMRNSP34ztAwtxmasPt6RAWGQpWCn9qmttAHAnMfDqe7F7jVR6rS
+u58=
+-----END CERTIFICATE-----`
+
+func TestHandshakeRSATooBig(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	var conn discardConn
+	c := Client(&conn, testConfigClient(a))
+	defer c.Free()
+
+	chain := make([][]byte, 1, a)
+	chain[0] = testPEMBytes(largeRSAKeyCertPEM, a)
+	err := c.verifyServerCertificate(chain, a)
+	if err == nil || !err.HasRoute(Conn.verifyServerCertificate->Conn.parsePeerCertificates.BadCertificate) {
+		t.Fatalf("Conn.verifyServerCertificate: got %v", err)
+	}
+	if bits, _ := err.Int("bits"); bits != 8193 {
+		t.Errorf("bits = %d", bits)
+	}
+}
+
+// TestCloseClientConnectionOnIdleServer: Close ends a handshake that waits for
+// the server.
+func TestCloseClientConnectionOnIdleServer(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer serverConn.Free()
+	config := Config{InsecureSkipVerify: true}
+	client := Client(clientConn, &config)
+	defer client.Free()
+	th := start(t, func() cant {
+		var b [1]byte
+		_ = try serverConn.Read(b[:])
+		try client.Close()
+	})
+	err := client.Handshake()
+	if err == nil || !net.IsClosed(err) {
+		t.Errorf("Error expected from a closed connection, got %v", err)
+	}
+	if err := th.Join(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+func TestTLS13OnlyClientHelloCipherSuite(t *testing.T) {
+	// A nil list and an empty one are the defaults and nothing of TLS 1.2; the
+	// suites of TLS 1.3 cannot be chosen.
+	lists := [][]uint16{
+		nil,
+		[]uint16{},
+		[]uint16{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
+		[]uint16{TLS_AES_128_GCM_SHA256},
+		[]uint16{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, TLS_AES_128_GCM_SHA256},
+	}
+	for i, ciphers := range lists {
+		arena := mem.NewArena(0)
+		defer arena.Destroy()
+		a := arena.Allocator()
+		config := Config{CipherSuites: ciphers, InsecureSkipVerify: true, MinVersion: VersionTLS13}
+		var conn discardConn
+		c := Client(&conn, &config)
+		defer c.Free()
+		hello, _, err := c.makeClientHello(a)
+		if err != nil {
+			t.Fatalf("makeClientHello: %v", err)
+		}
+		if len(hello.cipherSuites) != 3 || hello.cipherSuites[0] != TLS_CHACHA20_POLY1305_SHA256 ||
+			hello.cipherSuites[1] != TLS_AES_128_GCM_SHA256 || hello.cipherSuites[2] != TLS_AES_256_GCM_SHA384 {
+			t.Errorf("case %d: %d suites", i, len(hello.cipherSuites))
+		}
+	}
+}

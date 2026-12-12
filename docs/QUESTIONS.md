@@ -2413,3 +2413,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** Both are left out. Encrypted Client Hello needs HPKE (RFC 9180), which is not in the library and not in the plan; the extension is an unknown one here, which the protocol allows. Go's default for a renegotiation is never; here it is the only answer: the alert no_renegotiation, and the end of the connection.
 
 **If you choose otherwise.** HPKE would be a step of its own before it. A renegotiation is the field, its three constants, and a call of the client's handshake in `Conn.handleRenegotiation`; it belongs to step 22.4 then.
+
+## 168. How Go's recorded handshakes are replayed by a client that offers less (2026-12-12, step 22.2)
+
+**The question.** The plan says to port Go's replay harness and the files as they are. The files are conversations with Go's client, byte for byte. That client offers what this port leaves out (the plan, step 22.1): four suites with CBC, the schemes of ML-DSA, the groups with ML-KEM with a key share, and in three files TLS 1.1 and 1.0. A server signs the hello that it got, so a client with another hello cannot replay one of these files.
+
+**What I chose.** A `Conn` has a field that only the package can set, `testingOnlyMessage`, which is given each message of the handshake before it is written. The test adds to our ClientHello exactly what Go offers beyond it, takes the key of ML-KEM from the recorded hello, and takes from the random stream the 64 bytes that Go took for it. All 19 `Client-TLSv13-*` files are then replayed, and every byte that the client writes is Go's. The field costs a comparison for each message of a handshake. It is not reachable from outside of the package.
+
+**If you choose otherwise.** New recordings could be made of this port's client with OpenSSL. They would need no hook, and would no longer be a check against Go. Offering what is not implemented is no way: a server could choose it.

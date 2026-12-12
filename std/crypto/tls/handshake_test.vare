@@ -1,0 +1,269 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/handshake_test.go and
+// src/crypto/tls/tls_test.go.
+
+package tls
+
+// TLS reference tests run a connection against a reference implementation
+// (OpenSSL) of TLS and record the bytes of the resulting connection. The code,
+// during a test, is configured with deterministic randomness and so the
+// reference test can be reproduced exactly.
+//
+// The recordings are the files of Go, in testdata. Go makes them; the parts of
+// Go's harness that run OpenSSL are not here.
+
+import (
+	"bytes"
+	"crypto/x509"
+	"encoding/pem"
+	"mem"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// goRandomHex is the start of the random stream of Go's tests, which is the one
+// of math/rand/v2.NewChaCha8 with a seed of zeros
+// (testing/cryptotest.SetGlobalRandom(t, 0)), made with Go 1.27.3.
+const goRandomHex = "d9877ece6d368aac1a6f419ec627c76b1bfb1fa37c41a11ea46add6a48d89474" +
+	"4d2e566f8ddd78f34cf4929ef54f635daba384368d8c8542dcb8a99468ef7de3" +
+	"2c840ec3c0fd581243cea3e828a15c70ce9a7f3b59f9a2aae3eb28cb670f0e97" +
+	"181be188dcf20f8fd8d1001f787c1704ef711a1ed566a26b68b5c68785829264" +
+	"984ce1725032ec3855b970d3ecbf14bdb9216f41bbc5da98b7dafc64deb68410" +
+	"9f445367ee0c6f56d3e59bdef423e884456d56198b872a65aadc8f829e0ce35c" +
+	"314a42a39f8abf25a775a4810dd20a80da86b0011deb21bbdf31b5282bbc3d9a" +
+	"387bfdb84b56e5d870aa5fa26ca01c380e0cfe42821e68aaba340af96279bf01" +
+	"837fefe5279cfc9e0e427b01e9fa49a31e4cb12690cafb7aa0fe81b34c7f8050" +
+	"a94911c891eeb22514bdb20f9675ae25ecc97fc250c8ac1300d0e937a152a4fd" +
+	"3e01c3d906865c6f37491e5f0ae4ba1caacf9b68a5267c6c5fc087cb70df5b51" +
+	"6eccf1bba9c5284e429173d13425349a5ff4c8fd651e175aeeb74f5a77e95d3b" +
+	"21473e89362f469b73acc6c3565825a0d50f51f96e722347d72b59b8227d4506" +
+	"a1ced239de959f76bf5ab58c8e61eb900c72ee7e53331554dcf76aa0aa1a4dc4" +
+	"33f157282afa440dfb679aac0dc09769e61d1fb237cde886938a75b111a52d46" +
+	"c8c839492da3b333bb25d77bb39f40c55e4890521e53b60d5382898c849e5abe" +
+	"628d82cf7ecd46913e83149a5f2feb67e8b3595252b390386d06240c1e08b578" +
+	"177ed7038108641d499af66bed112e78e685815248a7a29709e2007b87270bb1" +
+	"59f50c2bf3db897f60eeddc708e2d75f8e6ace6ba25365a25332d537b95eef80" +
+	"e29f79c7ead1f14912f238a56d59736908f3fe1ad87a97e8c2cd89d8a4799eef" +
+	"fb144320b847203f0929d71336fdf5b0dd2ec5603046950c64ec0f9968bbaa21" +
+	"2fa4883dfaeedceff70e90b8f300385778a7fccc2a97681fbdc400b69b983b9e" +
+	"643cff2836d178e815f7619aaa157a1f2ac9312fdf8231819bc20ccbc82cea86" +
+	"44374e8b34b4eb1b5c17c3998763199d7d294126d3a9fcccfe568512a242b356" +
+	"187cf76e34c02e333976e4ef048cbe3de5e6e6d31eb1cfb64bf44cc939358b5e" +
+	"f3f858b87ceb2581fe4448981a23163565c67f4726b3a0ed6f24aa5c01fa44c3" +
+	"e18f5366760583a4b9f383dc323d0935c3267e2ba58ffb4bc7cef9abe2b5c223" +
+	"bd7d25b0535d7c7d81edd9afecec5cbd0d4c25069aa7c5aa7c15b8eaa95d19f8" +
+	"f6c3ffed113df765e6283dfd9872c33e79f58ece16a008a92b72c68e29a4dbb2" +
+	"a88080c57140027616d9a6693501638d6070be4aa8cb06d47e54d6b557c009e9" +
+	"325bafddff20cf4c57d5b1a837ba779e94f2e39e8f91260ca05c2a0b311d9471" +
+	"f9ac6f31d472458d0b18e51db4d7f948465f83c35bc359ac503c7e2f73aa1450"
+
+// A testRandom gives the bytes of goRandomHex, one after the other. It fails when
+// there are no more.
+type testRandom struct {
+	mutex sync.Mutex
+	at    int
+}
+
+func (r *testRandom) Read(b []byte) int cant Exhausted {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if r.at+2*len(b) > len(goRandomHex) {
+		fail Exhausted("the random stream of the test is at its end")
+	}
+	for i := range b {
+		v := try strconv.ParseUint(goRandomHex[r.at:r.at+2], 16, 8)
+		b[i] = byte(v)
+		r.at += 2
+	}
+	return len(b)
+}
+
+func testTime() time.Time { return time.Unix(1476984729, 0) }
+
+// parseTestData returns the flows of a recording, as memory of a.
+func parseTestData(text string, a mem.Allocator) [][]byte {
+	flows := make([dynamic][]byte, a)
+	currentFlow := make([dynamic]byte, a)
+	for len(text) > 0 {
+		line, rest, _ := strings.Cut(text, "\n")
+		text = rest
+		// If the line starts with ">>> " then it marks the beginning
+		// of a new flow.
+		if strings.HasPrefix(line, ">>> ") {
+			if len(currentFlow) > 0 || len(flows) > 0 {
+				flows = append(flows, currentFlow[:])
+				currentFlow = make([dynamic]byte, a)
+			}
+			continue
+		}
+
+		// Otherwise the line is a line of hex dump that looks like:
+		// 00000170  fc f5 06 bf (...)  |.....X{&?......!|
+		// (Some bytes have been omitted from the middle section.)
+		_, after, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		digits, _, _ := strings.Cut(after, "|")
+		for len(digits) > 0 {
+			if digits[0] == ' ' {
+				digits = digits[1:]
+				continue
+			}
+			currentFlow = append(currentFlow, hexDigit(digits[0])<<4|hexDigit(digits[1]))
+			digits = digits[2:]
+		}
+	}
+
+	if len(currentFlow) > 0 {
+		flows = append(flows, currentFlow[:])
+	}
+
+	return flows[:]
+}
+
+func hexDigit(c byte) byte {
+	if c >= 'a' {
+		return c - 'a' + 10
+	}
+	return c - '0'
+}
+
+// loadTestData reads a recording of testdata.
+func loadTestData(t *testing.T, name string, a mem.Allocator) [][]byte {
+	path := strings.Concat(a, "testdata/", name)
+	text, err := os.ReadFile(path, a)
+	if err != nil {
+		t.Fatalf("failed to load data from %s: %v", path, err)
+	}
+	return parseTestData(strings.FromBytes(text, a), a)
+}
+
+// replayingConn is a net.Conn that replays flows recorded by Go's recordingConn.
+type replayingConn struct {
+	t       *testing.T
+	flows   [][]byte
+	reading bool
+	// written is how many bytes of the flow that is written were right.
+	written int
+}
+
+var _ net.Conn = (*replayingConn)(nil)
+
+func (r *replayingConn) Read(b []byte) int cant EOF, Failed {
+	if len(r.flows) == 0 {
+		fail EOF("the recording is at its end")
+	}
+	if !r.reading {
+		r.t.Errorf("expected write, got read")
+		fail Failed("recording expected write, got read")
+	}
+
+	n := copy(b, r.flows[0])
+	r.flows[0] = r.flows[0][n:]
+	if len(r.flows[0]) == 0 {
+		r.flows = r.flows[1:]
+		r.reading = false
+	}
+	return n
+}
+
+func (r *replayingConn) Write(b []byte) int cant Failed {
+	if len(r.flows) == 0 || r.reading {
+		r.t.Errorf("expected read, got write of %d bytes", len(b))
+		fail Failed("recording expected read, got write")
+	}
+
+	if !bytes.HasPrefix(r.flows[0], b) {
+		i := 0
+		for i < len(b) && i < len(r.flows[0]) && b[i] == r.flows[0][i] {
+			i++
+		}
+		end, wantEnd := min(len(b), i+24), min(len(r.flows[0]), i+24)
+		r.t.Errorf("write mismatch at byte %d of the flow: got %x, expected %x", r.written+i, b[i:end], r.flows[0][i:wantEnd])
+		fail Failed("write mismatch")
+	}
+	r.written += len(b)
+	r.flows[0] = r.flows[0][len(b):]
+	if len(r.flows[0]) == 0 {
+		r.flows = r.flows[1:]
+		r.reading = true
+		r.written = 0
+	}
+	return len(b)
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func (r *replayingConn) Close() cant Failed {
+	if len(r.flows) > 0 {
+		r.t.Errorf("closed with unfinished flows: %d", len(r.flows))
+		fail Failed("unexpected close")
+	}
+}
+
+func (r *replayingConn) Free()                             {}
+func (r *replayingConn) LocalAddr() net.Addr               { return nil }
+func (r *replayingConn) RemoteAddr() net.Addr              { return nil }
+func (r *replayingConn) SetDeadline(t time.Time) cant      {}
+func (r *replayingConn) SetReadDeadline(t time.Time) cant  {}
+func (r *replayingConn) SetWriteDeadline(t time.Time) cant {}
+
+// testCertificate returns the certificate and the key of two PEM texts, as memory
+// of a, which is an arena.
+func testCertificate(certPEM, keyPEM string, a mem.Allocator) Certificate {
+	chain := make([][]byte, 1, a)
+	chain[0] = testPEMBytes(certPEM, a)
+	key, err := x509.ParsePKCS8PrivateKey(testPEMBytes(keyPEM, a), a)
+	if err != nil {
+		panic(err.Message)
+	}
+	return Certificate{Certificate: chain, PrivateKey: key}
+}
+
+// testPEMBytes returns the bytes of the first block of a PEM text, as memory of a.
+func testPEMBytes(text string, a mem.Allocator) []byte {
+	block, _ := pem.Decode(strings.Bytes(text, a), a)
+	if block == nil {
+		panic("failed to parse PEM")
+	}
+	return block.Bytes
+}
+
+// testCertPool returns a pool with the certificate of a PEM text, as memory of a.
+func testCertPool(certPEM string, a mem.Allocator) *x509.CertPool {
+	pool := new(x509.CertPool, a)
+	*pool = x509.NewCertPool(a)
+	if !pool.AppendCertsFromPEM(strings.Bytes(certPEM, a)) {
+		panic("failed to parse the certificate of a pool")
+	}
+	return pool
+}
+
+// testConfigClient returns Go's testConfigClient, as memory of a, which is an
+// arena.
+func testConfigClient(a mem.Allocator) *Config {
+	config := new(Config, a)
+	config.Time = testTime
+	certs := make([]Certificate, 3, a)
+	certs[0] = testCertificate(testClientECDSAP256CertPEM, testClientECDSAP256KeyPEM, a)
+	certs[1] = testCertificate(testClientRSA2048CertPEM, testClientRSA2048KeyPEM, a)
+	certs[2] = testCertificate(testClientEd25519CertPEM, testClientEd25519KeyPEM, a)
+	config.Certificates = certs
+	config.RootCAs = testCertPool(testRootCertPEM, a)
+	config.ServerName = "test.golang.example"
+	return config
+}

@@ -1,0 +1,329 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/handshake_client.go.
+
+package tls
+
+import (
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/x509"
+	"io"
+	"mem"
+	"net"
+	"strings"
+)
+
+// The only compression method and the only point format, which the messages
+// have views of.
+var (
+	noCompression      = []uint8{compressionNone}
+	uncompressedPoints = []uint8{pointFormatUncompressed}
+)
+
+// makeClientHello returns the ClientHello of the Config, and the private key of
+// its key share when it offers TLS 1.3. They are memory of a.
+func (c *Conn) makeClientHello(a mem.Allocator) (*clientHelloMsg, ecdh.PrivateKey) cant NoServerName, InvalidNextProtos, NoSupportedVersions, NoSupportedCurves {
+	config := c.config
+	if len(config.ServerName) == 0 && !config.InsecureSkipVerify {
+		fail NoServerName("tls: either ServerName or InsecureSkipVerify must be specified in the tls.Config")
+	}
+
+	nextProtosLength := 0
+	for _, proto := range config.NextProtos {
+		if l := len(proto); l == 0 || l > 255 {
+			fail InvalidNextProtos("tls: invalid NextProtos value", length: l)
+		} else {
+			nextProtosLength += 1 + l
+		}
+	}
+	if nextProtosLength > 0xffff {
+		fail InvalidNextProtos("tls: NextProtos values too large", length: nextProtosLength)
+	}
+
+	supportedVersions := config.supportedVersions()
+	if len(supportedVersions) == 0 {
+		fail NoSupportedVersions("tls: no supported versions satisfy MinVersion and MaxVersion", min: config.MinVersion, max: config.MaxVersion)
+	}
+	// Since supportedVersions is sorted in descending order, the first element
+	// is the maximum version and the last element is the minimum version.
+	maxVersion := supportedVersions[0]
+	minVersion := supportedVersions[len(supportedVersions)-1]
+
+	hello := new(clientHelloMsg, a)
+	hello.vers = maxVersion
+	hello.compressionMethods = noCompression
+	hello.random = make([]byte, 32, a)
+	hello.extendedMasterSecret = true
+	hello.ocspStapling = true
+	hello.scts = true
+	hello.serverName = hostnameInSNI(config.ServerName)
+	hello.supportedCurves = config.curvePreferences(a)
+	hello.supportedPoints = uncompressedPoints
+	hello.secureRenegotiationSupported = true
+	hello.alpnProtocols = config.NextProtos
+	hello.supportedVersions = supportedVersions
+
+	// The version at the beginning of the ClientHello was capped at TLS 1.2
+	// for compatibility reasons. The supported_versions extension is used
+	// to negotiate versions now. See RFC 8446, Section 4.2.1.
+	if hello.vers > VersionTLS12 {
+		hello.vers = VersionTLS12
+	}
+
+	suites := make([dynamic]uint16, 0, len(cipherSuitesPreferenceOrder)+len(defaultCipherSuitesTLS13), a)
+	// Reset the list of ciphers when the client only supports TLS 1.3.
+	if minVersion < VersionTLS13 {
+		suites = append(suites, config.cipherSuites(hasAESGCMHardwareSupport, a)...)
+	}
+
+	_ = try io.ReadFull(config.rand(), hello.random)
+
+	// A random session ID is used to detect when the server accepted a ticket
+	// and is resuming a session (see RFC 5077). In TLS 1.3, it's always set as
+	// a compatibility measure (see RFC 8446, Section 4.1.2).
+	hello.sessionId = make([]byte, 32, a)
+	_ = try io.ReadFull(config.rand(), hello.sessionId)
+
+	hello.supportedSignatureAlgorithms = supportedSignatureAlgorithms(minVersion, maxVersion, a)
+	hello.supportedSignatureAlgorithmsCert = supportedSignatureAlgorithmsCert(minVersion, maxVersion, a)
+
+	var key ecdh.PrivateKey
+	if maxVersion >= VersionTLS13 {
+		if hasAESGCMHardwareSupport {
+			suites = append(suites, defaultCipherSuitesTLS13...)
+		} else {
+			suites = append(suites, defaultCipherSuitesTLS13NoAES...)
+		}
+
+		if len(hello.supportedCurves) == 0 {
+			fail NoSupportedCurves("tls: no supported key exchange methods (CurveIDs)")
+		}
+		// Since the order is fixed, the first one is always the one to send a
+		// key share for.
+		ke := try keyExchangeForCurveID(hello.supportedCurves[0])
+		k, share := try ke.keyShares(config.rand(), a)
+		key = k
+		hello.keyShares = make([]keyShare, 1, a)
+		hello.keyShares[0] = share
+	}
+	hello.cipherSuites = suites[:]
+
+	return hello, key
+}
+
+// clientHandshake is the handshake of a client, the handshakeFn of [Client]. Its
+// messages are memory of a.
+func (c *Conn) clientHandshake(a mem.Allocator) cant UnexpectedMessage, IllegalParameter, ProtocolVersion {
+	hello, keyShareKeys := try c.makeClientHello(a)
+
+	c.serverName = strings.Clone(hello.serverName, c.alloc)
+
+	try c.writeHandshakeRecord(hello, nil, a)
+
+	// serverHelloMsg is not included in the transcript
+	msg := try c.readHandshake(nil, a)
+
+	serverHello, ok := msg.(*serverHelloMsg)
+	if !ok {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "ServerHello")
+	}
+
+	try c.pickTLSVersion(serverHello)
+
+	// If we are negotiating a protocol version that's lower than what we
+	// support, check for the server downgrade canaries.
+	// See RFC 8446, Section 4.1.3.
+	maxVers := c.config.maxSupportedVersion()
+	// (The message was read, and its random has 32 bytes.)
+	tls12Downgrade := view(serverHello.random[24:]) == downgradeCanaryTLS12
+	tls11Downgrade := view(serverHello.random[24:]) == downgradeCanaryTLS11
+	if maxVers == VersionTLS13 && c.vers <= VersionTLS12 && (tls12Downgrade || tls11Downgrade) ||
+		maxVers == VersionTLS12 && c.vers <= VersionTLS11 && tls11Downgrade {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail IllegalParameter("tls: downgrade attempt detected, possibly due to a MitM attack or a broken middlebox")
+	}
+
+	if c.vers == VersionTLS13 {
+		hs := clientHandshakeStateTLS13{
+			c:            c,
+			serverHello:  serverHello,
+			hello:        hello,
+			keyShareKeys: keyShareKeys,
+		}
+		try hs.handshake(a)
+		return
+	}
+
+	// The handshake of TLS 1.2 comes with step 22.4.
+	_ = c.sendAlert(alertProtocolVersion)
+	fail ProtocolVersion("tls: the server chose TLS 1.2, whose handshake is not in this package yet", version: c.vers)
+}
+
+func (c *Conn) pickTLSVersion(serverHello *serverHelloMsg) cant ProtocolVersion {
+	peerVersion := serverHello.vers
+	if serverHello.supportedVersion != 0 {
+		peerVersion = serverHello.supportedVersion
+	}
+
+	peers := [1]uint16{peerVersion}
+	vers, ok := c.config.mutualVersion(peers[:])
+	if !ok {
+		_ = c.sendAlert(alertProtocolVersion)
+		fail ProtocolVersion("tls: server selected unsupported protocol version", version: peerVersion)
+	}
+
+	c.vers = vers
+	c.haveVers = true
+	c.in.version = vers
+	c.out.version = vers
+}
+
+// checkALPN returns what is wrong with the server's choice of ALPN protocol,
+// given the protocols that we advertised in the ClientHello, and "" when
+// nothing is.
+func checkALPN(clientProtos []string, serverProto string) string {
+	if serverProto == "" {
+		return ""
+	}
+	if len(clientProtos) == 0 {
+		return "tls: server advertised unrequested ALPN extension"
+	}
+	for _, proto := range clientProtos {
+		if proto == serverProto {
+			return ""
+		}
+	}
+	return "tls: server selected unadvertised ALPN protocol"
+}
+
+// defaultMaxRSAKeySize is the maximum RSA key size in bits that we are willing
+// to verify the signatures of during a TLS handshake. (Go lets GODEBUG change
+// it.)
+const defaultMaxRSAKeySize = 8192
+
+// parsePeerCertificates returns the certificates of the chain that a peer sent,
+// parsed, as memory that the connection keeps. A certificate that cannot be
+// read and one whose RSA key is too large end the connection.
+func (c *Conn) parsePeerCertificates(certificates [][]byte) []*x509.Certificate cant DecodeError, BadCertificate {
+	kept := c.keep()
+	certs := make([]*x509.Certificate, len(certificates), kept)
+	for i, data := range certificates {
+		cert, err := x509.ParseCertificate(data, kept)
+		if err != nil {
+			_ = c.sendAlert(alertDecodeError)
+			fail DecodeError("tls: failed to parse the certificate of the peer", index: i, reason: err.Message)
+		}
+		if cert.PublicKeyAlgorithm == x509.RSA {
+			if key, ok := cert.PublicKey.(*rsa.PublicKey); ok {
+				if n := key.N.BitLen(); n > defaultMaxRSAKeySize {
+					_ = c.sendAlert(alertBadCertificate)
+					fail BadCertificate("tls: the peer sent a certificate containing an RSA key that is too large", bits: n, limit: defaultMaxRSAKeySize)
+				}
+			}
+		}
+		certs[i] = cert
+	}
+	return certs
+}
+
+// verifyServerCertificate parses and verifies the provided chain, setting
+// c.verifiedChains and c.peerCertificates or sending the appropriate alert. It
+// fails as [x509.Certificate.Verify] does, and as the callbacks of the Config
+// do.
+func (c *Conn) verifyServerCertificate(certificates [][]byte, a mem.Allocator) cant UnsupportedCertificate {
+	certs := try c.parsePeerCertificates(certificates)
+
+	if !c.config.InsecureSkipVerify {
+		// The pool is memory of the handshake.
+		intermediates := x509.NewCertPool(a)
+		for _, cert := range certs[1:] {
+			intermediates.AddCert(cert)
+		}
+		opts := x509.VerifyOptions{
+			Roots:         c.config.RootCAs,
+			CurrentTime:   c.config.time(),
+			DNSName:       c.config.ServerName,
+			Intermediates: &intermediates,
+		}
+		chains, err := certs[0].Verify(opts, c.keep())
+		if err != nil {
+			_ = c.sendAlert(alertBadCertificate)
+			fail err
+		}
+		c.verifiedChains = chains
+	}
+
+	switch certs[0].PublicKey.(type) {
+	case *rsa.PublicKey, *ecdsa.PublicKey, *ed25519.PublicKey:
+	default:
+		_ = c.sendAlert(alertUnsupportedCertificate)
+		fail UnsupportedCertificate("tls: server's certificate contains an unsupported type of public key")
+	}
+
+	c.peerCertificates = certs
+
+	if verify := c.config.VerifyPeerCertificate; verify != nil {
+		err := verify(certificates, c.verifiedChains)
+		if err != nil {
+			_ = c.sendAlert(alertBadCertificate)
+			fail err
+		}
+	}
+
+	if verify := c.config.VerifyConnection; verify != nil {
+		err := verify(c.connectionStateLocked())
+		if err != nil {
+			_ = c.sendAlert(alertBadCertificate)
+			fail err
+		}
+	}
+}
+
+// getClientCertificate returns the certificate to answer a request with. One
+// without a chain says that there is none.
+func (c *Conn) getClientCertificate(cri *CertificateRequestInfo, a mem.Allocator) *Certificate cant {
+	if get := c.config.GetClientCertificate; get != nil {
+		cert := try get(cri)
+		if cert == nil {
+			return new(Certificate, a)
+		}
+		return cert
+	}
+
+	for i := range c.config.Certificates {
+		chain := &c.config.Certificates[i]
+		if err := cri.SupportsCertificate(chain); err != nil {
+			continue
+		}
+		return chain
+	}
+
+	// No acceptable certificate found. Don't send a certificate.
+	return new(Certificate, a)
+}
+
+// hostnameInSNI converts name into an appropriate hostname for SNI.
+// Literal IP addresses and absolute FQDNs are not permitted as SNI values.
+// See RFC 6066, Section 3. It returns a part of name.
+func hostnameInSNI(name string) string {
+	host := name
+	if len(host) > 0 && host[0] == '[' && host[len(host)-1] == ']' {
+		host = host[1 : len(host)-1]
+	}
+	if i := strings.LastIndex(host, "%"); i > 0 {
+		host = host[:i]
+	}
+	if net.ParseIP(host).Len() != 0 {
+		return ""
+	}
+	for len(name) > 0 && name[len(name)-1] == '.' {
+		name = name[:len(name)-1]
+	}
+	return name
+}

@@ -2614,3 +2614,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The values of RFC 8448** in two tests were written down without the text of the RFC, which is not in the repository. Each is confirmed by what the others give: the traffic secrets come from the two messages, and Go's own test has the keys of the server.
   - **The panic for a sequence number that wraps around** has no test: no program can get there. It was looked at once.
   - **For the steps of SIMD:** when `crypto/aes` gets the instructions of the processor, `hasAESGCMHardwareSupport` in `cipher_suites.vare` has to ask for them.
+
+## 22.2 TLS 1.3, client
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.2-tls-client
+- **Summary:** `tls.Client(conn, config)` makes a connection with a server of TLS 1.3: X25519 and the NIST curves, HelloRetryRequest, the certificates of the server verified by `crypto/x509`, SNI, ALPN, client certificates, the key log and the exporter. A server that chooses TLS 1.2 gets an alert until step 22.4.
+- **Main files:** `std/crypto/tls/{handshake_client,handshake_client_tls13,auth,tls}.vare`, additions in `common.vare` and `conn.vare`; `testcert_test.vare`, `handshake_test.vare`, `handshake_client_test.vare`, `auth_test.vare`, `handshake_errors_test.vare`, `testdata/Client-TLSv13-*`; `PORT.md`.
+- **Tests:** 75 in `crypto/tls`. Go's 19 recordings of the client of TLS 1.3 are replayed and every byte that the client writes is the one of the file, the randomized signatures of ECDSA and RSA-PSS included. `handshake_errors_test.vare` changes one message of a recorded server on the way for each failure of the client and asks for its route. Natively, with gcc and the sanitizers, and with clang optimized.
+- **Deviations and follow-ups:**
+  - **The recordings need a ClientHello as Go's:** question 168.
+  - **`key_agreement.go` is of TLS 1.2 only** and is left to step 22.4. The key agreement of TLS 1.3 came with step 22.1.
+  - **The errors of `Certificate.Verify` come as they are,** where Go wraps them in a `CertificateVerificationError`; the certificates that were not verified are not kept.
+  - **What a connection keeps of its handshake** is one arena of the connection. What its `Config` points to stays the caller's.
+  - **For step 22.3:** `handshake_server_test.go`, `TestCertificateSelection` and `TestBrokenCertificateSkipped`, and the client's tests that need a server.

@@ -1,0 +1,28 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/tls.go.
+
+// Package tls partially implements TLS 1.2, as specified in RFC 5246,
+// and TLS 1.3, as specified in RFC 8446.
+package tls
+
+import (
+	"mem"
+	"net"
+)
+
+// Client returns a new TLS client side connection
+// using conn as the underlying transport.
+// The config cannot be nil: users must set either ServerName or
+// InsecureSkipVerify in the config.
+//
+// The Conn owns conn from this call on. No byte is read or written before
+// [Conn.Handshake], which the first Read or Write calls.
+//
+// Allocates: the Conn and what it needs, from a, which has to be safe for
+// several threads when several use the connection. Free frees them and conn.
+func Client(conn net.Conn, config *Config, a mem.Allocator = context.allocator) *Conn {
+	return newConn(conn, config, true, (*Conn).clientHandshake, a)
+}
