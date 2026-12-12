@@ -2416,7 +2416,7 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Branch:** feat/step-21.2-hashes
 - **Summary:** SHA-256, SHA-512, SHA-1, MD5 and SHA-3 with their relatives, as values that need no memory, and `crypto.Hash.New` for a hash that is known when the program runs.
 - **Main files:** `std/crypto/{sha256,sha512,sha1,md5,sha3}`, `std/crypto/internal/{sha256,sha512,sha3,cryptotest}`, `std/crypto/crypto.vare` (`newHash`); `internal/types/route.go` (an alias in a route of one step), SPEC §8.6; one question.
-- **Tests:** 60 in the six packages of hashes, with all of Go's vectors; `testdata/run/21.2-hashes` (every hash over all lengths to 699, two SHAKEs; the output is Go's), `21.2-panic-write`, `21.2-alias-route`.
+- **Tests:** 60 in the six packages of hashes, with Go's vectors (`TestCSHAKEAccumulated` ran 20 of Go's 200 rounds and `TestCSHAKELargeS` was left out; since the review of M21 both run in full); `testdata/run/21.2-hashes` (every hash over all lengths to 699, two SHAKEs; the output is Go's), `21.2-panic-write`, `21.2-alias-route`.
 - **Deviations and follow-ups:**
   - **`portcheck` is silent:** 7, 13, 4, 4 and 32 names, all of them here.
   - **Found on the way:** `err.HasRoute(T.m.Tag)` was refused when `T` is an alias (`type Digest = sha256.Digest`). Fixed; the step has the name of the declaration.
@@ -2429,7 +2429,7 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Branch:** feat/step-21.3-hmac
 - **Summary:** the MAC and the two key derivations over any hash of the library, generic over the hash and without memory that stays.
 - **Main files:** `std/crypto/{hmac,hkdf,pbkdf2}`, `std/crypto/internal/hkdf`; `internal/types/infer.go` (`coreOf`), SPEC §5.3; one question.
-- **Tests:** 17 in the three packages, with Go's vectors; `testdata/run/21.3-mac` (the twelve hashes; the output is Go's), `21.3-pointer-constraint`, `testdata/errors/21.3-constraint.vare`.
+- **Tests:** 16 in the three packages, with Go's vectors; `testdata/run/21.3-mac` (the twelve hashes; the output is Go's), `21.3-pointer-constraint`, `testdata/errors/21.3-constraint.vare`.
 - **Deviations and follow-ups:**
   - **`portcheck` is silent:** 2, 3 and 1 names, all of them here.
   - **The compiler works out more type arguments:** in `P interface{ *T; io.Writer }` the parameter `P` comes from `T`, as in Go. Before, only a constraint of one type and nothing else gave it.
@@ -2531,7 +2531,7 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`portcheck` is silent** for the four packages. It finds a package that Go vendors, and knows the line "Ported to Varemara from golang.org/x/crypto v0.59.0, ...": the tests of `cryptobyte` are from there, since Go does not vendor tests.
   - **A mistake of the parser is gone:** `fail Full(noRoom, size: n)`, with a named constant as the message and a pair behind it, was refused, though SPEC §9.2 allows it (`testdata/run/21.11-fail-named-message`).
   - **`BuildError` and `MarshalASN1` are left out**, and `encoding/asn1` has no error tags (the question of this step).
-  - **The flags of 21.1** for the packages under `std/crypto` are not in this branch; the checks have to be run again with them.
+  - **The flags of 21.1** for the packages under `std/crypto` were not in the branch of this step. The review of M21 ran the tests of the four packages again on the branch of the milestone, which has them: natively, natively on the C library, with gcc under the sanitizers and with clang and the optimizer, and they pass.
 
 ## 21.9 `crypto/ecdsa`
 
@@ -2544,7 +2544,7 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`portcheck` is silent for both:** `crypto/ecdsa` has all 17 exported names; of the 17 of `crypto/elliptic` 10 are named as left out, the arithmetic that Go has deprecated.
   - **Step 21.11 was there before this one**, so `cryptobyte` was used as it is.
   - **Curves of a program's own** are not supported. Go calculates with `math/big` for them, and has deprecated that.
-  - **Left out:** the vectors of Wycheproof, which Go reads from a module of its own; boring and the mode of FIPS 140-3. What Go's `TestEqual` does with `crypto/x509` is in the tests of step 21.12.
+  - **Left out:** the vectors of Wycheproof, which Go reads from a module of its own; boring and the mode of FIPS 140-3. What Go's `TestEqual` does with `crypto/x509` is left out too: it writes a key, and nothing here writes keys.
 
 ## 21.12 `crypto/x509`: reading and verifying
 
@@ -2557,7 +2557,7 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`portcheck` is silent** for both: `crypto/x509` has 100 of the 153 exported names and `pkix` 10 of 15, the others are named as left out.
   - **The texts of errors are constant**, with the values in the metadata (SPEC §9.2).
   - **Left out:** what makes certificates, requests, lists and the encodings of keys; reading requests; the old encryption of PEM; the verifiers of other systems; DSA and ML-DSA keys.
-  - **The tests of `crypto/ecdsa` and `crypto/rsa` that write a key with `crypto/x509`** stay left out, since nothing here writes keys; the entry of 21.9 says that this step has `TestEqual` of `crypto/ecdsa`, which it has not.
+  - **The tests of `crypto/ecdsa` and `crypto/rsa` that write a key with `crypto/x509`** stay left out, since nothing here writes keys.
   - **SIMD:** `PORT.md` lists the loops over names; there are no vectors on this branch.
 
 ## 21.13 Close the milestone
@@ -2566,8 +2566,36 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Branch:** feat/step-21.13-crypto-release
 - **Summary:** One program uses the packages of M21 together with fixed inputs: ten hashes, HMAC, HKDF, PBKDF2, key agreement over four curves, AES-GCM, ChaCha20-Poly1305, Ed25519, ECDSA and RSA. The same program in Go gives the same lines. Version 0.3.2.
 - **Main files:** `testdata/run/21.13-crypto`, `internal/cryptocompat/compat_test.go`, `cmd/varemara/{run,run_test}.go`.
-- **Tests:** `TestCrypto` makes the lines with Go's packages and compares them with the golden file; the end-to-end tests compare the file with what the program prints natively and with gcc and clang, plain, sanitized and optimized. TESTS_OF_THE_MILESTONE
+- **Tests:** `TestCrypto` makes the lines with Go's packages and compares them with the golden file; the end-to-end tests compare the file with what the program prints natively and with gcc and clang, plain, sanitized and optimized. The milestone was run as a whole with its review's fixes on it: the end-to-end tests of the 59 programs `21.*` in every variant; `varemara test` on the packages of the library that the fixes changed and on `crypto/rand`, `crypto/internal/sysrand`, `hash/crc32` and `os`, natively, with gcc under the sanitizers and with clang and the optimizer, and on these four also under the thread sanitizer; `portcheck` on every package under `std/crypto`, `encoding/asn1` and `encoding/pem`. All pass.
 - **Deviations and follow-ups:**
   - **The Go program is a test and no program of its own**, so it needs no `go run` and is never skipped.
   - **ChaCha20-Poly1305 is not in Go's standard library** as an exported package, and the compiler takes no other dependency: `TestCrypto` leaves out the three lines about it. They were compared once by hand with `golang.org/x/crypto` v0.59.0, and are the same.
   - **Only functions with a fixed result are in the program.** ECDSA signs without random bytes (RFC 6979), and RSA with PKCS #1 v1.5. PSS and OAEP are in `testdata/run/21.10-rsa`.
+
+## M21 review
+
+- **Date:** 2026-12-12
+- **Branch:** fix/m21-review
+- **Summary:** the review of the milestone made 21 findings. Those of the code, the tests, the tools and the documents are fixed here; the two about commits and branches (2 and 3) are repaired when the milestone is restacked. None is answered instead of fixed.
+  - `Verify` accepted bytes behind the element inside an explicit wrapper of the parameters of RSASSA-PSS, and `ParseECPrivateKey` behind the curve; `ParsePKCS1PrivateKey` refused a key that goes on with a high tag number.
+  - A block, a stream, an AEAD or an HMAC that no constructor made (the zero value of a variable whose error was dropped) encrypted with no key. Its use is a panic now.
+  - `cryptobyte` read a `*uint64` over the bits that the variable had.
+  - `NewGCM` panicked for a block of more than 128 bytes.
+  - The keys of elliptic curves and the signatures of ECDSA came from the caller's reader. It is ignored, as Go 1.26 does (questions 154 and 160).
+  - The hashes of map keys had no seed, so who writes a certificate could choose keys that collide.
+  - `portcheck` did not find the packages of Go's cryptographic module, four packages that start threads were not run under the thread sanitizer (two of them, `std/os` and `std/hash/crc32`, are in that list since the review of M19, on which the restacked branch stands), `x509testgen` did not make its errors as CLAUDE.md says, and NOTICE, several `PORT.md`, this file, the guide and the README had gaps or said what is not true.
+- **Main files:** `std/crypto/x509/{sec1,x509}.vare`, `std/crypto/internal/aes`, `std/crypto/{cipher,chacha20,chacha20poly1305,hmac,cryptobyte,ecdsa,ecdh}`, `std/runtime/{hash,start_hosted,random_libc,random_linux,random_hosted}.vare`, `cmd/portcheck/main.go`, `internal/x509testgen`, `internal/e2e/vtest_test.go`, `scripts/convert-fiat.py`, `NOTICE`, `third_party/boringssl/LICENSE`, SPEC §5 and §17.1.
+- **Tests:** each fix of behaviour has a test that was seen to fail without it, or that calls what was not there.
+  - Wrappers and headers: `TestPSSWrappers`, `TestPSSWrapperChain`, `TestECKeyWrappers`, `TestKeyHeadersAfterFields` of `crypto/x509`.
+  - Zero values: the programs `testdata/run/21.13-panic-zero-*`.
+  - `TestIntegerIntoUsedVariable` of `cryptobyte`; more cases of `TestWrongBlockSize`; `TestReaderIsIgnored` of `ecdh` and `ecdsa`.
+  - The seed: the program `testdata/run/21.13-map-seed`, which runs itself twice. With the seed left out for once, `hashString` gave what Go's `memHashFallback` gives for every length to 299.
+  - `TestThreadPackages` of the end-to-end tests, `TestGoPathOfInnerPackage` of `portcheck`, `TestFailures` of `x509testgen`, `TestFiatFiles` of `internal/cryptocompat`.
+  - Added from Go: `TestAliasing`, `TestCSHAKELargeS`, and the 200 rounds of `TestCSHAKEAccumulated`.
+  - The findings about NOTICE, headers, counts and documents have no test of their own.
+  - Since the hash is in the runtime, the 35 programs of `testdata/run` outside `21.*` that use a map were run too, in every variant, and `TestKernel` and `TestNoMemory`: they pass. The whole end-to-end suite was not run.
+- **Deviations and follow-ups:**
+  - **Stricter than Go:** Go's `asn1.Unmarshal` skips some bytes behind an element inside a wrapper, the trailer field of the parameters of RSASSA-PSS and the public key of an EC key among them. All wrappers are refused here when they are not empty behind their element (`std/crypto/x509/PORT.md`).
+  - **`21.9-ecdsa` prints no random signature any more**, since no reader decides one: its keys are fixed, and it prints what the same program prints in Go.
+  - **No licence was found** for `pss-vect.txt`, the vectors of `det-keygen` and `sign.input` (question 163).
+  - **Seen and not changed:** all NaN keys of a map still have one hash, where Go gives each its own, so many of them in one map are slow. A zero `ed25519.PrivateKey` still signs, as a key of 64 zero bytes does in Go; Go's `GenerateKey` gives a nil key when it fails, where the array here is zero.
