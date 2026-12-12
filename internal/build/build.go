@@ -10,6 +10,8 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native"
+	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
 )
@@ -69,15 +71,17 @@ type Result struct {
 // lower.Lower.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
-	native := opts.Backend == BackendNative
+	isNative := opts.Backend == BackendNative
 	if !HasBackend(opts.Backend) {
 		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
 	}
-	if native {
+	if isNative {
 		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
 			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" alone", "host", host)
 		}
-		opts.Loader.Layer = LayerLinux
+		if opts.Loader.Layer == "" {
+			opts.Loader.Layer = LayerLinux
+		}
 	}
 	host := runtime.GOOS + "/" + runtime.GOARCH
 	if opts.Target != "" && opts.Target != host {
@@ -100,15 +104,24 @@ func Build(opts Options) (*Result, error) {
 		opts.Loader.inputs = &inputs{}
 	}
 
-	var pkgs []*Package
-	var err error
-	if opts.Test {
-		pkgs, err = opts.Loader.LoadTest(dir, res.Set, res.Diags)
-	} else {
-		pkgs, err = opts.Loader.LoadProgram(dir, res.Set, res.Diags)
-	}
+	pkgs, err := loadFor(opts, dir, res)
 	if err != nil {
 		return res, err
+	}
+	// A native program that uses C stands on the C library (SPEC §14.2). Only
+	// its packages say whether it does, so they are loaded again then.
+	withC := !isNative || opts.Loader.Layer == LayerLibc
+	if !withC {
+		if withC, err = usesC(pkgs); err != nil {
+			return res, err
+		}
+		if withC {
+			opts.Loader.Layer = LayerLibc
+			res.Set, res.Diags = source.NewSet(), &source.Diagnostics{}
+			if pkgs, err = loadFor(opts, dir, res); err != nil {
+				return res, err
+			}
+		}
 	}
 	if res.Diags.Len() == 0 && !opts.Test {
 		checkMain(pkgs[len(pkgs)-1], res.Diags)
@@ -134,8 +147,8 @@ func Build(opts Options) (*Result, error) {
 		return res, nil
 	}
 
-	if native {
-		if err := buildNative(opts, pkgs, prog, res); err != nil {
+	if !withC {
+		if err := buildNative(opts, prog, res); err != nil {
 			return res, err
 		}
 		if cached != nil && res.Diags.Len() == 0 {
@@ -143,7 +156,6 @@ func Build(opts Options) (*Result, error) {
 		}
 		return res, nil
 	}
-	opts.Timings.start(StageWriteC)
 	cc, err := FindCC(opts.CC)
 	if err != nil {
 		return res, err
@@ -154,12 +166,22 @@ func Build(opts Options) (*Result, error) {
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 
-	srcs, err := writeC(work, prog, res.Set)
+	var unit *obj.Unit // the program, natively
+	if isNative {
+		opts.Timings.start(StageGenerate)
+		if unit, err = native.CompileUnit(prog, nil, nil); err != nil {
+			return res, err
+		}
+		opts.Timings.start(StageWrite)
+	} else {
+		opts.Timings.start(StageWriteC)
+	}
+	srcs, err := writeParts(work, prog, unit, res.Set)
 	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		if _, err := writeC(opts.Keep, prog, res.Set); err != nil {
+		if _, err := writeParts(opts.Keep, prog, unit, res.Set); err != nil {
 			return res, err
 		}
 	}
@@ -195,6 +217,14 @@ func Build(opts Options) (*Result, error) {
 	}
 	srcs = append(append(append(srcs, objects...), compiled...), linkFlags...)
 	return res, RunCC(cc, CCFlags(cc, mode), srcs, opts.Output)
+}
+
+// loadFor loads the packages of the program, or of the tests of a package.
+func loadFor(opts Options, dir string, res *Result) ([]*Package, error) {
+	if opts.Test {
+		return opts.Loader.LoadTest(dir, res.Set, res.Diags)
+	}
+	return opts.Loader.LoadProgram(dir, res.Set, res.Diags)
 }
 
 // checkMain reports a package that cannot be a program (SPEC §4.1): the
@@ -234,6 +264,15 @@ func fileNames(pkgs []*Package, set *source.Set) map[string]string {
 		}
 	}
 	return names
+}
+
+// writeParts writes the files of the program for the C compiler into dir: the
+// object file unit, or the program as C when there is none.
+func writeParts(dir string, prog *lower.Program, unit *obj.Unit, set *source.Set) ([]string, error) {
+	if unit != nil {
+		return writeObject(dir, unit, prog)
+	}
+	return writeC(dir, prog, set)
 }
 
 // writeC writes the program as C into the directory dir, which it makes

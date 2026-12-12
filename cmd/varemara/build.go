@@ -33,6 +33,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	noCache := fs.Bool("no-cache", false, "")
 	cache := fs.String("cache", "", "")
 	timings := fs.Bool("timings", false, "")
+	// For the tests of the compiler: a native program over the C library
+	// although it uses no C.
+	layer := fs.String("layer", "", "")
 	switch command {
 	case "build":
 		fs.StringVar(&opts.Output, "o", "", "")
@@ -59,6 +62,12 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 				return opts, nil, errors.New(tagBackendClash, "this flag is for the C compiler, which the native backend does not use", "flag", f.name)
 			}
 		}
+	}
+	if *layer != "" {
+		if *layer != build.LayerLibc || opts.Backend != build.BackendNative {
+			return opts, nil, errors.New(tagBuildUsage, "-layer has one value, libc, and is for the native backend", "command", command, "layer", *layer)
+		}
+		opts.Loader.Layer = build.LayerLibc
 	}
 	if *timings {
 		opts.Timings = build.NewTimings()

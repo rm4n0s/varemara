@@ -214,10 +214,11 @@ type entry struct {
 }
 
 // openEntry returns the entry for a build, or nil for one that the cache
-// does not serve: only the native backend has it, a build that keeps what
+// does not serve: only the native backend has it, and only for a program that
+// uses no C, since what the C compiler reads is not known; a build that keeps what
 // it was made of must make it, and a library that a test gave is unknown.
 func openEntry(opts Options, path string) *entry {
-	if opts.Cache == "" || opts.Backend != BackendNative || opts.Keep != "" || opts.Loader.Std != nil {
+	if opts.Cache == "" || opts.Backend != BackendNative || opts.Loader.Layer != LayerLinux || opts.Keep != "" || opts.Loader.Std != nil {
 		return nil
 	}
 	abs, err := filepath.Abs(path)

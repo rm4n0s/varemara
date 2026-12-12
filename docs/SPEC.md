@@ -1127,7 +1127,7 @@ Routes need no operating system (§8.2). `fail` works without memory (§9.4). No
 - A C function is not a step of a route.
 
 ### 14.2 Programs that use C
-A program uses C when one of its packages has `.c` files or a `//vare:link` directive. Such a program needs a C compiler, with either backend: it builds the `.c` files and links the program, and the layer to the system is the C library's (§16.6), so that the C code and Varemara's threads agree. Its build is slower than that of a program without C.
+A program uses C when one of its packages has `.c` files, a `//vare:link` or a `//vare:include` directive, or declares a function with `//vare:extern` that no assembly file of it defines (§14.3). Such a program needs a C compiler, with either backend: it builds the `.c` files and links the program, and the layer to the system is the C library's (§16.6), so that the C code and Varemara's threads agree. The native backend writes an object file then, and the C compiler links it. Its build is slower than that of a program without C.
 
 - **Files of C.** Every file that ends in `.c` in the directory of a package is compiled with the program, as C11 with `-O2`, and under the sanitizers when the program is. A warning in it is no error. A `.h` file is for those files and for `//vare:include`. A package that is built as one source file has none of them.
 - **`//vare:link flags`** above the package clause gives flags to the linker: `-l<library>`, `-L<directory>` and `-pthread`, and no others, which are an error of the build (`LinkFlagRefused`). A directory that is not absolute is one of the package.

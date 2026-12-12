@@ -13,10 +13,12 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
 	"github.com/rm4n0s/varemara/std"
 )
 
@@ -35,16 +37,10 @@ const threadFile = "thread_linux_amd64.s"
 // buildNative writes the executable itself (SPEC §16.4): no C compiler, no
 // assembler and no linker is started.
 //
-// A program that uses C cannot be built so yet: NativeNotYet. Besides, it
+// It is for a program that does not use C; writeObject is for the others. It
 // fails with the tags of native.Compile, with PackageReadFailed and with
 // ExeWriteFailed. A mistake in an assembly file is a diagnostic.
-func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result) error {
-	if c, err := usesC(pkgs, res.Set); err != nil || c != "" {
-		if err != nil {
-			return err
-		}
-		return errors.New(native.TagNativeNotYet, "the native backend cannot build a program that uses C yet (step 16.2)", "uses", c)
-	}
+func buildNative(opts Options, prog *lower.Program, res *Result) error {
 	opts.Timings.start(StageGenerate)
 	objects, err := runtimeObjects(opts.Loader.Std, prog.Thread != nil, res)
 	if err != nil || res.Diags.Len() > 0 {
@@ -63,29 +59,87 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result
 	return writeExecutable(opts.Output, img)
 }
 
-// usesC returns what makes the program one that uses C (SPEC §14.2), for a
-// message, or "".
-func usesC(pkgs []*Package, set *source.Set) (string, error) {
+// usesC reports whether the program is one that uses C (SPEC §14.2): a
+// package has files of C, names a library or a header, or declares a function
+// of C. Such a program is linked by a C compiler with the C library, so the
+// runtime stands on that too. The runtime itself does not count: what it
+// declares is its layer to the system.
+func usesC(pkgs []*Package) (bool, error) {
 	files, err := cFiles(pkgs)
-	if err != nil {
-		return "", err
-	}
-	if len(files) > 0 {
-		return filepath.Base(files[0]), nil
-	}
-	flags, err := linkFlags(pkgs, set)
-	if err != nil {
-		return "", err
-	}
-	if len(flags) > 0 {
-		return flags[0], nil
+	if err != nil || len(files) > 0 {
+		return len(files) > 0, err
 	}
 	for _, p := range pkgs {
-		if includes := p.Result.Pkg.Includes(); len(includes) > 0 {
-			return includes[0].Args, nil
+		if p.Result == nil || p.Result.Pkg == nil || p.Path == lower.RuntimePath {
+			continue
+		}
+		if len(p.Result.Pkg.LinkDirectives()) > 0 || len(p.Result.Pkg.Includes()) > 0 {
+			return true, nil
+		}
+		scope := p.Result.Pkg.Scope()
+		for _, name := range scope.Names() {
+			if fn, ok := scope.Lookup(name).(*types.Func); ok && fn.Extern() != "" {
+				return true, nil
+			}
 		}
 	}
-	return "", nil
+	return false, nil
+}
+
+// writeObject writes the program as an object file into the directory dir,
+// which it makes when it is not there, and beside it the C that starts it and
+// its threads: the file start.c, and for a program with threads threads.c. It
+// returns the files, for the C compiler. It fails with the tags of
+// native.CompileUnit, with obj.TagObjectWriteFailed and with CWriteFailed.
+func writeObject(dir string, unit *obj.Unit, prog *lower.Program) ([]string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("dir", dir)
+	}
+	name := filepath.Join(dir, "program.o")
+	file, err := os.Create(name)
+	if err != nil {
+		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
+	}
+	if err := obj.WriteObject(file, unit); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
+	}
+	parts := map[string]string{"start.c": startC(prog)}
+	if prog.Thread != nil {
+		parts["threads.c"] = cgen.Threads
+	}
+	srcs := []string{name}
+	for _, part := range []string{"start.c", "threads.c"} {
+		text, has := parts[part]
+		if !has {
+			continue
+		}
+		path := filepath.Join(dir, part)
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", path)
+		}
+		srcs = append(srcs, path)
+	}
+	return srcs, nil
+}
+
+// startC is the C that starts a program of an object file: the function main,
+// and for a program with threads the function that threads.c calls on a new
+// thread. Both make a zero context, as the C backend does (cgen).
+func startC(prog *lower.Program) string {
+	context := fmt.Sprintf("    uint64_t ctx[%d] = {0};\n", (lower.Sizeof(lower.ContextType)+7)/8)
+	var b strings.Builder
+	b.WriteString("/* Written by the Varemara compiler. Do not edit. */\n#include <stdint.h>\n\n")
+	fmt.Fprintf(&b, "void %s(void *ctx, int32_t argc, void *argv);\n\n", prog.Start.Symbol)
+	fmt.Fprintf(&b, "int main(int argc, char **argv) {\n%s    %s(ctx, argc, argv);\n    return 0;\n}\n", context, prog.Start.Symbol)
+	if prog.Thread != nil {
+		fmt.Fprintf(&b, "\nvoid %s(void *ctx, void *arg);\nvoid vr_thread_main(void *arg);\n\n", prog.Thread.Symbol)
+		fmt.Fprintf(&b, "void vr_thread_main(void *arg) {\n%s    %s(ctx, arg);\n}\n", context, prog.Thread.Symbol)
+	}
+	return b.String()
 }
 
 // runtimeObjects assembles the files of the package runtime that are written

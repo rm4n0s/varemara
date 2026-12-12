@@ -1878,3 +1878,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Main files:** `internal/obj/relocatable.go`, `internal/native/object.go`.
 - **Tests:** `TestWriteObject` reads the file back, `TestLinkObject`, `TestCompileUnit` and `TestUnitSymbols` link objects with C, through gcc and clang, with and without `-pie` and with the warnings of the linker as errors, and run the programs: all kinds of numbers as parameters and results, more of them than registers, variables with addresses, functions as values. `TestAsmUnit` compares what is left open in an assembled file with what the assembler `as` leaves open: the same kinds, symbols and distances.
 - **Deviations and follow-ups:** none.
+
+## 16.2 Native programs that use C
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-16.2-c
+- **Summary:** the native backend builds programs that use C: it writes an object file, and a C compiler compiles the `.c` files and the glue files and links everything with the C library, on which the runtime then stands. No program has a file `skip-native` any more.
+- **Main files:** `internal/build/native.go` (`usesC`, `writeObject`, `startC`), `internal/build/build.go`, `cmd/varemara/build.go` (`-layer libc`), SPEC §14.2.
+- **Tests:** `3.4-extern`, `12.1-clib`, `12.1-include`, `12.1-link` and `std/c` natively. A variant of the harness, `native-libc`, builds every program and every package with tests natively over the C library: all 322 programs do the same there.
+- **Deviations and follow-ups:**
+  - **What makes a program one that uses C has two more cases** (QUESTIONS 82).
+  - **The packages of such a program are loaded twice**, since only they say that the layer is another one. It costs some 20 ms beside the C compiler's 100.
+  - **The harness does not compare the bytes of two builds of such a program**: the linker of the C compiler does not write the same file twice. The object file is the same.
+  - **The function `main` and the start of a thread are C** (`start.c`), not a part of the object file: a C compiler is there anyway.

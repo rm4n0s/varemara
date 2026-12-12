@@ -268,5 +268,5 @@ func TestThreadsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := Build(Options{Dir: "../../testdata/run/9.2-threads", Output: filepath.Join(work, "prog"), Keep: keep})
-	wantError(t, err, TagThreadsWriteFailed, "Build->writeC.ThreadsWriteFailed")
+	wantError(t, err, TagThreadsWriteFailed, "Build->writeParts->writeC.ThreadsWriteFailed")
 }

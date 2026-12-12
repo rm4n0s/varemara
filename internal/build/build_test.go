@@ -13,7 +13,6 @@ import (
 
 	"github.com/rm4n0s/errors"
 
-	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -926,15 +925,16 @@ func TestBuildErrors(t *testing.T) {
 		wantRoute string
 	}{
 		{"no such backend", Options{Dir: testdata + "app", Output: bin, Backend: "llvm"}, TagNotImplemented, "Build.NotImplemented"},
-		{"C with the native backend", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative}, native.TagNativeNotYet, "Build->buildNative.NativeNotYet"},
+		{"C with the native backend and no C compiler", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
+		{"an object file that cannot be kept", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, obj.TagObjectWriteFailed, "Build->writeParts->writeObject.ObjectWriteFailed"},
 		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->writeProgram.ExeWriteFailed"},
 		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->keepImage.KeepWriteFailed"},
 		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
-		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
+		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
 		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
 		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "Build->RunCC.CCFailed"},
-		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeC.CWriteFailed"},
+		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeParts->writeC.CWriteFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

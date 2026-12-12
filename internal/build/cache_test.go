@@ -155,7 +155,8 @@ func spoil(t *testing.T, cache, ext string, change func([]byte) []byte) {
 }
 
 // TestCacheMistakes builds a program that has a mistake, or that uses C: the
-// cache keeps nothing, and the mistake is reported every time.
+// cache keeps nothing, the mistake is reported every time, and the C compiler
+// runs every time.
 func TestCacheMistakes(t *testing.T) {
 	nativeOnly(t)
 	app := cacheProgram(t)
@@ -176,8 +177,12 @@ func TestCacheMistakes(t *testing.T) {
 	write(t, app, "main.vare", "package main\n\nfunc main() {}\n")
 	write(t, app, "part.c", "int part;\n")
 	for range 2 {
-		if _, err := Build(opts); tagOf(err) != "NativeNotYet" {
-			t.Errorf("a program with a C file: %v", err)
+		res, err := Build(opts)
+		if tagOf(err) == TagCCNotFound {
+			t.Skip("no C compiler is installed")
+		}
+		if err != nil || res.Cached {
+			t.Errorf("a program with a C file: %v, from the cache: %v", err, res.Cached)
 		}
 	}
 }

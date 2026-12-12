@@ -31,17 +31,13 @@ var threadPackages = map[string]bool{
 	"std/encoding/base32": true,
 }
 
-// cPackages are the packages of the library that call the C library: the
-// native backend cannot build them before step 16.2.
-var cPackages = map[string]bool{"std/c": true}
-
 // libraryVariants returns the variants for the tests of the package of
 // the library with the name given: the one of the thread sanitizer is for the
-// packages that start threads, and the native one not for those that need C.
+// packages that start threads.
 func libraryVariants(name string, variants []testutil.Variant) []testutil.Variant {
 	var list []testutil.Variant
 	for _, v := range variants {
-		if (!v.Threads || threadPackages[name]) && (!v.Native || !cPackages[name]) {
+		if !v.Threads || threadPackages[name] {
 			list = append(list, v)
 		}
 	}

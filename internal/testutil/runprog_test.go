@@ -134,16 +134,24 @@ func TestRunProgram(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build a test program")
 	}
-	// The native backend where there is one, three for each C compiler, then
-	// at most the one of the thread sanitizer.
+	// The native backend where there is one, three for each C compiler, the
+	// native backend over the C library, then at most the one of the thread
+	// sanitizer.
 	every := variants
-	if every[0].Native {
+	hasNative := every[0].Native
+	if hasNative {
 		every = every[1:]
 	}
 	if len(every) == 0 {
 		t.Skip("no C compiler is installed")
 	}
 	if every[len(every)-1].Threads {
+		every = every[:len(every)-1]
+	}
+	if hasNative {
+		if last := every[len(every)-1].Name; last != "native-libc" {
+			t.Errorf("the variant before the thread sanitizer is %s, want native-libc", last)
+		}
 		every = every[:len(every)-1]
 	}
 	if len(every)%3 != 0 || !strings.HasSuffix(every[1].Name, "-sanitize") || !strings.HasSuffix(every[2].Name, "-release") {

@@ -43,7 +43,9 @@ type Variant struct {
 // the log of the test.
 //
 // The first variant on Linux on x86-64 is the native backend, which needs no C
-// compiler: every program does the same with both backends (SPEC §16.3).
+// compiler for a program without C: every program does the same with both
+// backends (SPEC §16.3). "native-libc" is that backend with the C library
+// under the runtime (SPEC §16.6), linked by a C compiler.
 //
 // The last variant is the one of the thread sanitizer, which reports two
 // threads that use the same memory without a lock. Only the programs
@@ -67,6 +69,11 @@ func Variants(t testing.TB) []Variant {
 			Variant{Name: cc, Flags: []string{"-cc", cc}},
 			Variant{Name: cc + "-sanitize", Flags: []string{"-cc", cc, "-sanitize"}},
 			Variant{Name: cc + "-release", Flags: []string{"-cc", cc, "-release"}})
+	}
+	if len(installed) > 0 && len(list) > 0 && list[0].Native {
+		// The flag is for this harness: a program that uses C has that layer
+		// to the system, and the others are to do the same on it.
+		list = append(list, Variant{Name: "native-libc", Flags: []string{"-backend", "native", "-layer", "libc"}})
 	}
 	// clang first: its thread sanitizer is part of the compiler, the one
 	// of gcc is a library that is often not installed.
@@ -132,6 +139,25 @@ func BuildCompiler(t testing.TB) string {
 	}
 	readAll(t, strings.TrimSpace(string(dir)))
 	return path
+}
+
+// callsC reports whether a file of the program in dir declares a function of
+// C.
+func callsC(t testing.TB, dir string) bool {
+	t.Helper()
+	found := false
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".vare" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		found = found || bytes.Contains(data, []byte("\n//vare:extern"))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
 }
 
 // CompilerEnv returns the environment for a run of the compiler that
@@ -276,8 +302,10 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 		}
 		return data
 	}
-	if built := build(); v.Native && !bytes.Equal(built, build()) {
-		// The second build takes the program from the cache (SPEC §16.2).
+	if built := build(); v.Native && !bytes.Equal(built, build()) && !callsC(t, dir) {
+		// The second build takes the program from the cache (SPEC §16.2). A
+		// program with C has no place in it, and the linker of a C compiler
+		// does not write the same bytes twice.
 		t.Errorf("varemara %s: the second build gives another program than the first", strings.Join(args, " "))
 	}
 

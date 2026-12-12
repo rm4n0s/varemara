@@ -1404,3 +1404,11 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What I chose.** The cache keeps the finished program, under everything that the build looked at. When nothing changed the build is a few milliseconds; when something changed, everything is built. What makes the second case fast is the rest of this step: two loops that were quadratic are gone, and parsing and the writing of code run in parallel.
 
 **If you choose otherwise.** What would help after a change is a cache of checked packages (types, not code). It is a large piece of work, since a package is checked with the types of those that it imports, and generic code is checked again for each use. I would do it when a program exists that takes too long to build.
+
+## 82. What makes a program one that uses C (2026-12-12, step 16.2)
+
+**The question.** §14.2 of the spec said that a program uses C when a package has `.c` files or a `//vare:link`. A program that only declares `//vare:extern func abs(n int32) int32` then used no C, and natively nothing would define `abs`; through C it worked, since a C program always has the C library.
+
+**What I chose.** A `//vare:include` and a function with `//vare:extern` that no assembly file of the package defines make it a program that uses C too. So the same source does the same with both backends, and only such a program needs a C compiler natively.
+
+**If you choose otherwise.** A program would have to say `//vare:link -lc` to call a function of the C library; the check is one function (`usesC`).
