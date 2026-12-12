@@ -16,7 +16,7 @@ The group of Curve25519 in the form of Edwards, and the numbers modulo its order
 - `SetBytes`, `SetUniformBytes`, `SetCanonicalBytes` and `SetBytesWithClamping` are cant functions.
 - **The constants are data.** Go decodes the generator, the identity, d and 2d when the program starts. Here the generator, d and 2d are written as the limbs of their elements, which is what `sqrtM1` is in Go, and read through a pointer of `unsafe`, since the limbs are private to `field`. `TestConstants` decodes Go's bytes and compares.
 - The two tables of multiples of the generator are made at their first use, as in Go: 38 KB.
-- `scalar_fiat.vare` was made by the script that `std/crypto/internal/nistec/fiat/PORT.md` describes.
+- `scalar_fiat.vare` was made by `scripts/convert-fiat.py`, which `std/crypto/internal/nistec/fiat/PORT.md` describes.
 
 ## Left out
 
