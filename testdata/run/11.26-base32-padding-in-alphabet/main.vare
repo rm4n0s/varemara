@@ -1,0 +1,15 @@
+// A padding character that is a symbol of the encoding would be read as
+// that symbol: Encoding.WithPadding panics, as in Go. A panic ends a
+// program (SPEC §7): this one must end with the message of the panic and
+// the exit code 2, after the line of an encoding that is right.
+package main
+
+import "encoding/base32"
+
+func main() {
+	good := base32.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567").WithPadding('*')
+	println("EncodedLen:", good.EncodedLen(1))
+
+	bad := base32.StdEncoding.WithPadding('A')
+	println("not reached:", bad.EncodedLen(1))
+}

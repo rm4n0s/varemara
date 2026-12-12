@@ -1,0 +1,15 @@
+// An alphabet that is one byte short is a mistake of the program:
+// base32.NewEncoding panics, as in Go. A panic ends a program (SPEC §7):
+// this one must end with the message of the panic and the exit code 2,
+// after the line of an encoding that is right.
+package main
+
+import "encoding/base32"
+
+func main() {
+	good := base32.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567").WithPadding('*')
+	println("EncodedLen:", good.EncodedLen(1))
+
+	bad := base32.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZ23456")
+	println("not reached:", bad.EncodedLen(1))
+}

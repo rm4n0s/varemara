@@ -1,0 +1,2 @@
+panic: encoding alphabet is not 64-bytes long
+route: main->NewEncoding

@@ -1295,3 +1295,21 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What else is possible.**
 - *`New(a)` that returns a pointer with `Free()`*: one form for a later `sha256` too, whose state is larger. A value serves there as well.
 - *`hash.Free` as a method of `Cloner`*: every hash of a program would have to write it.
+
+## 75. `encoding/hex`, `base64`, `base32`: a function that appends and fails, and the types of the streams (2026-12-12, step 11.26)
+
+**The questions.**
+
+1. `AppendDecode(dst, src)` can fail in the middle. A function that fails returns no result here, and `dst` may have grown by then: the caller would hold an array whose memory is gone.
+2. `NewEncoder` and `NewDecoder` return an interface in Go. Here the caller must free the state, and must be able to name the tags of `Read`.
+3. `StdEncoding` is made by a function when a Go program starts.
+
+**What I chose.**
+- *`AppendDecode(dst *[dynamic]byte, src []byte) cant ...` takes a pointer.* What was decoded before the mistake stays appended, as in Go. A function that appends and cannot fail, `AppendEncode`, keeps the form with a result. This is the rule for every function of the library that appends and can fail after the array may have grown.
+- *The streams are the exported types `Encoder` and `Decoder`*, each one block with a method `Free`. Without the names a program could not write `err.Tag == hex.Decoder.Read.UnexpectedEOF`.
+- *The encodings are constant data*; `StdEncoding` is a pointer, as in Go. `NewEncoding`, `WithPadding` and `Strict` return values and take no memory, so a chain of calls needs a variable in between.
+- *The number of bytes that Go returns beside the error is the metadata `n`*, and the place of the mistake is `offset`.
+- *`Closed` is a tag* for a `Write` to a dumper that was closed.
+
+**What else is possible.**
+- *A check of the whole input before anything is appended*, so that `AppendDecode` could keep the form with a result: the input would be read twice.

@@ -1,0 +1,303 @@
+// Every text of a few characters, right and wrong, decoded with every
+// encoding of encoding/hex, encoding/base64 and encoding/base32, in one
+// call and as a stream that comes in pieces; and random data of many
+// lengths, encoded, decoded, and decoded with one byte changed. A line is a
+// hash of what came out: the bytes, their number, and the failure with its
+// place. The lines are those of the same program in Go 1.27.3.
+package main
+
+import (
+	"encoding/base32"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"io"
+)
+
+// sum is the hash FNV-1a of everything that a decoding gives.
+type sum struct{ h uint64 }
+
+func newSum() sum { return sum{14695981039346656037} }
+
+func (s *sum) add(b byte) { s.h = (s.h ^ uint64(b)) * 1099511628211 }
+
+func (s *sum) num(n int) {
+	for i := 0; i < 8; i++ {
+		s.add(byte(n >> (8 * i)))
+	}
+}
+
+func (s *sum) bytes(p []byte) {
+	for _, b := range p {
+		s.add(b)
+	}
+}
+
+// next counts text up, as a number whose digits are the bytes of chars. It
+// reports whether there is a next one.
+func next(text []byte, chars string) bool {
+	for i := len(text) - 1; i >= 0; i-- {
+		at := 0
+		for chars[at] != text[i] {
+			at++
+		}
+		if at+1 < len(chars) {
+			text[i] = chars[at+1]
+			return true
+		}
+		text[i] = chars[0]
+	}
+	return false
+}
+
+// pieces is a reader that gives at most k bytes at a time.
+type pieces struct {
+	data []byte
+	k    int
+}
+
+// random is SplitMix64 by Guy Steele, Doug Lea and Christine Flood.
+type random struct{ state uint64 }
+
+func (r *random) next() uint64 {
+	r.state += 0x9e3779b97f4a7c15
+	z := r.state
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	return z ^ (z >> 31)
+}
+
+// all decodes every text of 0 to most bytes of chars, behind a prefix, and
+// reads the ones of at most 4 bytes as streams too.
+func all(name, prefix, chars string, most int, c codec) {
+	var buf [32]byte
+	copyString(buf[:], prefix)
+	for size := 0; size <= most; size++ {
+		text := buf[len(prefix) : len(prefix)+size]
+		for i := range text {
+			text[i] = chars[0]
+		}
+		s := newSum()
+		for {
+			c.decode(buf[:len(prefix)+size], &s)
+			if size <= 4 {
+				for k := 1; k <= 9; k += 4 {
+					for room := 1; room <= 11; room += 5 {
+						p := pieces{buf[:len(prefix)+size], k}
+						c.stream(&p, room, &s)
+					}
+				}
+			}
+			if !next(text, chars) {
+				break
+			}
+		}
+		fmt.Printf("%s %q %d %016x\n", name, prefix, size, s.h)
+	}
+}
+
+// long encodes random data of many lengths, and decodes the text as it is
+// and with one byte changed.
+func long(name string, c codec) {
+	var r random
+	var data [700]byte
+	var text [1500]byte
+	s := newSum()
+	for size := 0; size < len(data); size += 1 + size/9 {
+		for i := range data[:size] {
+			data[i] = byte(r.next())
+		}
+		n := c.encode(text[:], data[:size])
+		s.num(n)
+		s.bytes(text[:n])
+		c.decode(text[:n], &s)
+		p := pieces{text[:n], 8 * 16}
+		c.stream(&p, 100, &s)
+		for i := 0; i < 20 && n > 0; i++ {
+			at := int(r.next() % uint64(n))
+			old := text[at]
+			text[at] = byte(r.next())
+			c.decode(text[:n], &s)
+			p = pieces{text[:n], 8 * 16}
+			c.stream(&p, 100, &s)
+			text[at] = old
+		}
+	}
+	fmt.Printf("%s long %016x\n", name, s.h)
+}
+
+type codec interface {
+	encode(dst, src []byte) int
+	decode(src []byte, s *sum)
+	stream(r *pieces, room int, s *sum)
+}
+
+func copyString(dst []byte, s string) {
+	for i := 0; i < len(s); i++ {
+		dst[i] = s[i]
+	}
+}
+
+func (p *pieces) Read(b []byte) int cant EOF {
+	if len(p.data) == 0 {
+		fail EOF("EOF")
+	}
+	n := p.k
+	if n > len(b) {
+		n = len(b)
+	}
+	if n > len(p.data) {
+		n = len(p.data)
+	}
+	copy(b, p.data[:n])
+	p.data = p.data[n:]
+	return n
+}
+
+// stream reads r to its failure, in reads of room bytes.
+func stream(r io.Reader, room int, s *sum) {
+	var p [100]byte
+	for {
+		n, err := r.Read(p[:room])
+		s.bytes(p[:n])
+		if err != nil {
+			switch err {
+			case hex.Decoder.Read.InvalidByte:
+				c, _ := err.Int("byte")
+				s.num(1000 + int(c))
+			case base64.Decoder.Read.CorruptInput, base32.Decoder.Read.CorruptInput:
+				at, _ := err.Int("offset")
+				s.num(int(at))
+			case io.Reader.Read.EOF:
+				s.num(-1)
+			case hex.Decoder.Read.UnexpectedEOF, base64.Decoder.Read.UnexpectedEOF, base32.Decoder.Read.UnexpectedEOF:
+				s.num(-2)
+			default:
+				panic("another error")
+			}
+			return
+		}
+	}
+}
+
+type hexCodec struct{}
+
+func (*hexCodec) encode(dst, src []byte) int { return hex.Encode(dst, src) }
+
+func (*hexCodec) decode(src []byte, s *sum) {
+	var dst [1200]byte
+	n, err := hex.Decode(dst[:], src)
+	if err != nil {
+		good, _ := err.Int("n")
+		n = int(good)
+	}
+	s.num(n)
+	s.bytes(dst[:n])
+	if err != nil && err.Tag == hex.Decode.Length {
+		s.num(-2)
+	} else if err != nil {
+		c, _ := err.Int("byte")
+		s.num(1000 + int(c))
+	}
+}
+
+func (*hexCodec) stream(r *pieces, room int, s *sum) {
+	d := hex.NewDecoder(r)
+	defer d.Free()
+	stream(d, room, s)
+}
+
+type e64 struct {
+	name string
+	enc  *base64.Encoding
+}
+
+func (e *e64) encode(dst, src []byte) int {
+	e.enc.Encode(dst, src)
+	return e.enc.EncodedLen(len(src))
+}
+
+func (e *e64) decode(src []byte, s *sum) {
+	var dst [1200]byte
+	room := e.enc.DecodedLen(len(src))
+	n, err := e.enc.Decode(dst[:room], src)
+	result(s, n, dst[:room], err)
+}
+
+func (e *e64) stream(r *pieces, room int, s *sum) {
+	d := base64.NewDecoder(e.enc, r)
+	defer d.Free()
+	stream(d, room, s)
+}
+
+type e32 struct {
+	name string
+	enc  *base32.Encoding
+}
+
+func (e *e32) encode(dst, src []byte) int {
+	e.enc.Encode(dst, src)
+	return e.enc.EncodedLen(len(src))
+}
+
+func (e *e32) decode(src []byte, s *sum) {
+	var dst [1200]byte
+	room := e.enc.DecodedLen(len(src)) + 5
+	n, err := e.enc.Decode(dst[:room], src)
+	result(s, n, dst[:room], err)
+}
+
+func (e *e32) stream(r *pieces, room int, s *sum) {
+	d := base32.NewDecoder(e.enc, r)
+	defer d.Free()
+	stream(d, room, s)
+}
+
+// result adds what a Decode of base64 or base32 gave: all of dst, also what
+// is behind the decoded bytes.
+func result(s *sum, n int, dst []byte, err error) {
+	if err != nil {
+		good, _ := err.Int("n")
+		n = int(good)
+	}
+	s.num(n)
+	s.bytes(dst)
+	if err != nil {
+		at, _ := err.Int("offset")
+		s.num(int(at))
+	}
+}
+
+func main() {
+	var h hexCodec
+	strict := base64.StdEncoding.Strict()
+	rawStrict := base64.RawStdEncoding.Strict()
+	raw32 := base32.StdEncoding.WithPadding(base32.NoPadding)
+	all("hex", "", "0fG\xff", 6, &h)
+	all("hex", "4865", "9A/", 5, &h)
+	long("hex", &h)
+	for _, e := range []e64{
+		{"std", base64.StdEncoding},
+		{"url", base64.URLEncoding},
+		{"raw", base64.RawStdEncoding},
+		{"rawurl", base64.RawURLEncoding},
+		{"strict", &strict},
+		{"rawstrict", &rawStrict},
+	} {
+		name := e.name
+		all(name, "", "Af=\n!", 6, &e)
+		all(name, "QUJDREVG\r", "A_=\n", 7, &e)
+		long(name, &e)
+	}
+	for _, e := range []e32{
+		{"std32", base32.StdEncoding},
+		{"hex32", base32.HexEncoding},
+		{"raw32", &raw32},
+	} {
+		name := e.name
+		all(name, "", "A7=\n", 7, &e)
+		all(name, "AAAAAAAA", "B=!", 8, &e)
+		all(name, "ABABABA", "C=", 9, &e)
+		long(name, &e)
+	}
+}

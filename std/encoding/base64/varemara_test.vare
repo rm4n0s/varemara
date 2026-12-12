@@ -1,0 +1,384 @@
+package base64
+
+import (
+	"bytes"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The tests of this file are not in Go. They compare the encodings that
+// are data with the ones that NewEncoding makes, ask for the tags that
+// Go's tests do not reach, for what an Encoder and a Decoder do after a
+// failure, and for the memory of every function that allocates.
+
+// TestTables: the data of tables.vare is what Go makes when a program
+// starts.
+func TestTables(t *testing.T) {
+	std := NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+	url := NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+	if *StdEncoding != std {
+		t.Error("StdEncoding is not what NewEncoding makes")
+	}
+	if *URLEncoding != url {
+		t.Error("URLEncoding is not what NewEncoding makes")
+	}
+	if *RawStdEncoding != std.WithPadding(NoPadding) {
+		t.Error("RawStdEncoding is not StdEncoding.WithPadding(NoPadding)")
+	}
+	if *RawURLEncoding != url.WithPadding(NoPadding) {
+		t.Error("RawURLEncoding is not URLEncoding.WithPadding(NoPadding)")
+	}
+	if std == url || std == std.Strict() || std == std.WithPadding('@') {
+		t.Error("two encodings that differ are equal")
+	}
+	for i, c := range StdEncoding.encode {
+		if StdEncoding.decodeMap[c] != uint8(i) {
+			t.Errorf("the symbol %q is %d, want %d", rune(c), StdEncoding.decodeMap[c], i)
+		}
+	}
+}
+
+// broken is a writer that takes `good` calls and fails at the ones after
+// them, and a reader that gives src in pieces of 3 bytes and then fails.
+type broken struct {
+	good  int
+	calls int
+	src   string
+}
+
+func (b *broken) Write(p []byte) int cant Full {
+	b.calls++
+	if b.calls > b.good {
+		fail Full("no room", calls: b.calls)
+	}
+	return len(p)
+}
+
+func (b *broken) Read(p []byte) int cant Lost {
+	b.calls++
+	if len(b.src) == 0 {
+		fail Lost("connection lost", calls: b.calls)
+	}
+	n := len(b.src)
+	if n > 3 {
+		n = 3
+	}
+	if n > len(p) {
+		n = len(p)
+	}
+	copy(p, bytesOf(b.src[:n]))
+	b.src = b.src[n:]
+	return n
+}
+
+// readAll reads r to its end or its failure into temporary memory, and
+// returns both, as Go's io.ReadAll does: io.ReadAll gives no data when its
+// reader fails.
+func readAll(r io.Reader, size int) ([]byte, error) {
+	out := make([dynamic]byte, 0, 64, context.temp)
+	p := make([]byte, size, context.temp)
+	for {
+		n, err := r.Read(p)
+		if err != nil {
+			if err.Tag == io.Reader.Read.EOF {
+				return out[:], nil
+			}
+			return out[:], err
+		}
+		out = append(out, p[:n]...)
+	}
+}
+
+// failTest is an input with the bytes before its corruption. The numbers
+// are Go's: what its Decode returns beside its error.
+type failTest struct {
+	in     string
+	out    string
+	offset int
+}
+
+var failTests = []failTest{
+	{"!!!!", "", 0},
+	{"Zm9v!mFy", "foo", 4},
+	{"Zm9vYm=y", "foo", 6},
+	{"Zm9vYg==Zm9v", "foob", 8},
+	{"Zm9vYmE=\nZ", "fooba", 9},
+	{"Zm9vYmFyZm9vYmFyZm9vYmF", "foobarfoobarfoo", 20},
+	{"Zm9vYmFyZm9vYmFyZm9vYmF*Zm9v", "foobarfoobarfoo", 23},
+	{"Zm9v\r\nYmFyZg", "foobar", 10},
+}
+
+// TestFailures: Decode, DecodeString and AppendDecode fail at the same
+// place, each with its tag, and AppendDecode keeps what was in the array
+// and what was decoded, also when the array had to grow.
+func TestFailures(t *testing.T) {
+	for _, tt := range failTests {
+		buf := make([]byte, StdEncoding.DecodedLen(len(tt.in))+8, context.temp)
+		_, err := StdEncoding.Decode(buf, bytesOf(tt.in))
+		if err == nil || !err.HasRoute(Encoding.Decode.CorruptInput) || err.Message != "illegal base64 data" ||
+			num(err, "offset") != tt.offset || num(err, "n") != len(tt.out) || text(buf[:len(tt.out)]) != tt.out {
+			t.Errorf("Decode(%q) = %q, %v at %d, n %d", tt.in, buf, err, num(err, "offset"), num(err, "n"))
+		}
+		_, err = StdEncoding.DecodeString(tt.in)
+		if err == nil || !err.HasRoute(Encoding.DecodeString.CorruptInput) || num(err, "offset") != tt.offset || num(err, "n") != len(tt.out) {
+			t.Errorf("DecodeString(%q): %v at %d, n %d", tt.in, err, num(err, "offset"), num(err, "n"))
+		}
+		dst := make([dynamic]byte, 0, 4)
+		defer free(dst)
+		dst = append(dst, "lead"...)
+		err = StdEncoding.AppendDecode(&dst, bytesOf(tt.in))
+		if err == nil || !err.HasRoute(Encoding.AppendDecode.CorruptInput) || num(err, "offset") != tt.offset || num(err, "n") != len(tt.out) {
+			t.Errorf("AppendDecode(%q): %v at %d, n %d", tt.in, err, num(err, "offset"), num(err, "n"))
+		}
+		if want := strings.Concat(context.temp, "lead", tt.out); text(dst[:]) != want {
+			t.Errorf("AppendDecode(%q) = %q, want %q", tt.in, text(dst[:]), want)
+		}
+	}
+}
+
+// TestDecoderEnd: the end of the input is EOF, at every Read after it too,
+// and it is the EOF of an io.Reader.
+func TestDecoderEnd(t *testing.T) {
+	src := strings.NewReader("Zm9vYg==")
+	d := NewDecoder(StdEncoding, &src)
+	defer d.Free()
+	var p [3]byte
+	if n, err := d.Read(nil); n != 0 || err != nil {
+		t.Errorf("Read(nil) = %d, %v", n, err)
+	}
+	if n, err := d.Read(p[:]); n != 3 || text(p[:n]) != "foo" || err != nil {
+		t.Errorf("Read = %d, %q, %v", n, p[:n], err)
+	}
+	if n, err := d.Read(p[:]); n != 1 || p[0] != 'b' || err != nil {
+		t.Errorf("Read = %d, %q, %v", n, p[:n], err)
+	}
+	for i := 0; i < 3; i++ {
+		if n, err := d.Read(p[:]); n != 0 || err == nil || !err.HasRoute(Decoder.Read.EOF) || err.Tag != io.Reader.Read.EOF || err.Message != "EOF" {
+			t.Errorf("Read at the end = %d, %v", n, err)
+		}
+	}
+}
+
+// TestDecoderFailures: a Decoder gives the bytes before the failure first,
+// whatever the size of the reads, and then fails at every Read.
+func TestDecoderFailures(t *testing.T) {
+	for size := 1; size <= 9; size++ {
+		// A corruption.
+		src := strings.NewReader("Zm9vYmFyZ!==")
+		d := NewDecoder(StdEncoding, &src)
+		defer d.Free()
+		out, err := readAll(d, size)
+		if text(out) != "foobar" || err == nil || !err.HasRoute(readAll->Decoder.Read.CorruptInput) || err.Message != "illegal base64 data" {
+			t.Errorf("reads of %d: %q, %v", size, out, err)
+		}
+		offset := num(err, "offset")
+		if _, err = d.Read(nil); err == nil || err.Tag != Decoder.Read.CorruptInput || num(err, "offset") != offset {
+			t.Errorf("reads of %d: the Read after the failure: %v", size, err)
+		}
+
+		// An end inside a block of four.
+		src = strings.NewReader("Zm9vYmFyZm")
+		d2 := NewDecoder(StdEncoding, &src)
+		defer d2.Free()
+		for i := 0; i < 2; i++ {
+			out, err = readAll(d2, size)
+			if i == 0 && text(out) != "foobar" || err == nil || !err.HasRoute(readAll->Decoder.Read.UnexpectedEOF) || err.Message != "unexpected EOF" {
+				t.Errorf("reads of %d: %q, %v", size, out, err)
+			}
+		}
+
+		// The same end without padding is no failure, and one character
+		// alone is a corruption.
+		src = strings.NewReader("Zm9vYmFyZm8")
+		d3 := NewDecoder(RawStdEncoding, &src)
+		defer d3.Free()
+		if out, err = readAll(d3, size); text(out) != "foobarfo" || err != nil {
+			t.Errorf("reads of %d without padding: %q, %v", size, out, err)
+		}
+		src = strings.NewReader("Zm9vZ")
+		d4 := NewDecoder(RawStdEncoding, &src)
+		defer d4.Free()
+		if out, err = readAll(d4, size); text(out) != "foo" || err == nil || !err.HasRoute(readAll->Decoder.Read.CorruptInput) || num(err, "offset") != 0 {
+			t.Errorf("reads of %d of one character: %q, %v", size, out, err)
+		}
+
+		// The error of the reader, after what it gave before.
+		r := broken{src: "Zm9v\n\n\nYmFyZg"}
+		d5 := NewDecoder(RawStdEncoding, &r)
+		defer d5.Free()
+		out, err = readAll(d5, size)
+		if text(out) != "foobarf" || err == nil || !err.HasRoute(Decoder.Read->Decoder.read->newlineFilteringReader.Read->broken.Read.Lost) {
+			t.Errorf("reads of %d from a broken reader: %q, %v", size, out, err)
+		}
+		calls := r.calls
+		if _, err = d5.Read(nil); err == nil || err.Tag != broken.Read.Lost || r.calls != calls {
+			t.Errorf("reads of %d: the Read after the failure: %v", size, err)
+		}
+	}
+}
+
+// TestEncoderPassesOn: the error of the writer stops the Encoder, in the
+// first block, in the middle and in Close.
+func TestEncoderPassesOn(t *testing.T) {
+	w := broken{good: 1}
+	e := NewEncoder(StdEncoding, &w)
+	defer e.Free()
+	if n, err := e.Write(make([]byte, 4, context.temp)); n != 4 || err != nil {
+		t.Errorf("Write = %d, %v", n, err)
+	}
+	if n, err := e.Write(nil); n != 0 || err != nil {
+		t.Errorf("Write(nil) = %d, %v", n, err)
+	}
+	for i := 0; i < 2; i++ { // the byte that was left, and two more
+		if _, err := e.Write(make([]byte, 2, context.temp)); err == nil || !err.HasRoute(Encoder.Write->broken.Write.Full) || num(err, "calls") != 2 {
+			t.Errorf("Write to a broken writer: %v", err)
+		}
+	}
+	if err := e.Close(); err == nil || !err.HasRoute(Encoder.Write->broken.Write.Full) || w.calls != 2 {
+		t.Errorf("Close after a failure: %v", err)
+	}
+
+	w = broken{good: 1}
+	e2 := NewEncoder(StdEncoding, &w)
+	defer e2.Free()
+	if _, err := e2.Write(make([]byte, 1000, context.temp)); err == nil || !err.HasRoute(Encoder.Write->broken.Write.Full) {
+		t.Errorf("a long Write to a broken writer: %v", err)
+	}
+
+	w = broken{}
+	e3 := NewEncoder(StdEncoding, &w)
+	defer e3.Free()
+	if n, err := e3.Write(make([]byte, 2, context.temp)); n != 2 || err != nil {
+		t.Errorf("Write = %d, %v", n, err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := e3.Close(); err == nil || !err.HasRoute(Encoder.Close->broken.Write.Full) || w.calls != 1 {
+			t.Errorf("Close with a broken writer: %v", err)
+		}
+	}
+}
+
+// TestHighPadding: a padding character above 0x7f is one byte, and an
+// alphabet is bytes.
+func TestHighPadding(t *testing.T) {
+	var alphabet [64]byte
+	for i := range alphabet {
+		alphabet[i] = byte(0xff - i)
+	}
+	enc := NewEncoding(text(alphabet[:])).WithPadding('\x80')
+	s := enc.EncodeToString([]byte{0, 0x10, 0x83, 0x10}, context.temp)
+	if s != "\xff\xfe\xfd\xfc\xfb\xff\x80\x80" {
+		t.Errorf("EncodeToString = %q", s)
+	}
+	b, err := enc.DecodeString(s, context.temp)
+	if err != nil || !bytes.Equal(b, []byte{0, 0x10, 0x83, 0x10}) {
+		t.Errorf("DecodeString = %v, %v", b, err)
+	}
+}
+
+// TestLengths encodes and decodes 0 to 100 bytes with every encoding, in
+// one call and through an Encoder and a Decoder.
+func TestLengths(t *testing.T) {
+	var data [100]byte
+	for i := range data {
+		data[i] = byte(i*i*7 + 250)
+	}
+	for _, tt := range encodingTests {
+		for n := 0; n <= len(data); n++ {
+			s := tt.enc.EncodeToString(data[:n], context.temp)
+			if len(s) != tt.enc.EncodedLen(n) {
+				t.Errorf("%d bytes are %d characters, want %d", n, len(s), tt.enc.EncodedLen(n))
+			}
+			b, err := tt.enc.DecodeString(s, context.temp)
+			if err != nil || !bytes.Equal(b, data[:n]) {
+				t.Errorf("DecodeString(%q) = %v, %v", s, b, err)
+			}
+			bb := strings.NewBuilder(context.temp)
+			e := NewEncoder(tt.enc, &bb)
+			_, _ = e.Write(data[:n/2])
+			_, _ = e.Write(data[n/2 : n])
+			_ = e.Close()
+			e.Free()
+			if bb.String() != s {
+				t.Errorf("an Encoder writes %q, want %q", bb.String(), s)
+			}
+			src := strings.NewReader(s)
+			d := NewDecoder(tt.enc, &src)
+			b, err = readAll(d, 7)
+			d.Free()
+			if err != nil || !bytes.Equal(b, data[:n]) {
+				t.Errorf("a Decoder reads %v from %q, %v", b, s, err)
+			}
+		}
+	}
+}
+
+// TestMemory counts the blocks of every function that allocates, and the
+// allocator of the test reports what one leaves behind.
+func TestMemory(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+	blocks := func(what string, want int) {
+		if got := count.Allocations(); got != want {
+			t.Errorf("%s: %d allocations so far, want %d", what, got, want)
+		}
+	}
+	data := bytesOf("foobar")
+
+	s := StdEncoding.EncodeToString(data, a)
+	blocks("EncodeToString", 1)
+	strings.Free(s, a)
+	b, _ := StdEncoding.DecodeString("Zm9vYg==", a)
+	blocks("DecodeString", 2)
+	free(b, a)
+	_, _ = StdEncoding.DecodeString("Zm9v!", a)
+	blocks("DecodeString that fails", 3)
+	b, err := StdEncoding.DecodeString("\r\n\r\n", a) // new lines only: the block is given back
+	if len(b) != 0 || err != nil {
+		t.Errorf("DecodeString of new lines = %q, %v", b, err)
+	}
+	blocks("DecodeString of new lines", 4)
+	if s = StdEncoding.EncodeToString(nil, a); s != "" {
+		t.Errorf("EncodeToString(nil) = %q", s)
+	}
+	b, _ = StdEncoding.DecodeString("", a)
+	if len(b) != 0 {
+		t.Errorf("DecodeString of nothing = %q", b)
+	}
+	blocks("nothing", 4)
+
+	e := NewEncoder(StdEncoding, io.Discard, a)
+	src := strings.NewReader("Zm9vYg==")
+	d := NewDecoder(StdEncoding, &src, a)
+	blocks("the two that keep a state", 6)
+
+	// What they do while they do not fail takes no memory, and neither do
+	// the functions that return a new encoding.
+	var p [16]byte
+	old := context.allocator
+	context.allocator = a
+	_, _ = e.Write(data)
+	_, _ = e.Write(data[:1])
+	_ = e.Close()
+	_, _ = d.Read(p[:])
+	_, _ = StdEncoding.Decode(p[:], bytesOf("Zm9v\nYg=="))
+	enc := NewEncoding(encodeStd).WithPadding('@').Strict()
+	enc.Encode(p[:], data)
+	context.allocator = old
+	blocks("their work", 6)
+	e.Free()
+	d.Free()
+
+	// An array with room does not grow.
+	dst := make([dynamic]byte, 0, 12, a)
+	blocks("make", 7)
+	dst = StdEncoding.AppendEncode(dst, data)
+	err = StdEncoding.AppendDecode(&dst, bytesOf("Zm9vYg=="))
+	if err != nil || text(dst[:]) != "Zm9vYmFyfoob" {
+		t.Errorf("appended %q, %v", text(dst[:]), err)
+	}
+	blocks("appending within the capacity", 7)
+	free(dst)
+}

@@ -1,0 +1,39 @@
+48656c6c6f2c20e4b896e7958c2120616e79202b206f6c6420262064617461
+SGVsbG8sIOS4lueVjCEgYW55ICsgb2xkICYgZGF0YQ==
+JBSWY3DPFQQOJOEW46KYYIJAMFXHSIBLEBXWYZBAEYQGIYLUME======
+-__-ABA= fbfffe0010 true
++//+ABA fbfffe0010 true
+-__-ABA fbfffe0010 true
+yzzy./.* fbfffe0010 true
+VFVVS00GJ4====== fbfffe001099 true
+VFVVS00GJ4 fbfffe001099 true
+"some data with \x00 and \ufeff" true
+"some data with \x00 and \ufeff" true
+Hello Gopher! true
+hex 48656c6c6f, base64 SGVsbG8=, base32 JBSWY3DP
+"48656c6c6f2": odd length, after 5 bytes "Hello"
+"48656c6g": invalid byte U+0067 'g', after 3 bytes "Hel"
+"4865 6c": invalid byte U+0020 ' ', after 2 bytes "He"
+"SGVsbG8*": corrupt at 7, after 3 bytes
+"SGVsbG8": corrupt at 4, after 3 bytes
+"SGVsbG8=SGVs": corrupt at 8, after 5 bytes
+"JBSWY3D*": corrupt at 7, after 0 bytes
+"JBSWY3DP0": corrupt at 8, after 5 bytes
+"JBSWY3DPEE": corrupt at 8, after 5 bytes
+Zm9vAGJhcg==
+MZXW6ADCMFZA====
+666f6f00626172
+Hello Gopher!true
+"Hello, wo" true
+unexpected EOF true
+"Hello" true 12
+00000000  47 6f 20 69 73 20 61 6e  20 6f 70 65 6e 20 73 6f  |Go is an open so|
+00000010  75 72 63 65 20 70 72 6f  67 72 61 6d 6d 69 6e 67  |urce programming|
+00000020  20 6c 61 6e 67 75 61 67  65 2e                    | language.|
+00000000  47 6f 20 69 73 20 61 6e  20 6f 70 65 6e 20 73 6f  |Go is an open so|
+00000010  75 72 63 65 20 70 72 6f  67 72 61 6d 6d 69 6e 67  |urce programming|
+00000020  20 6c 61 6e 67 75 61 67  65 2e 0a 57 65 20 65 6e  | language..We en|
+00000030  63 6f 75 72 61 67 65 20  61 6c 6c 20 47 6f 20 75  |courage all Go u|
+00000040  73 65 72 73 20 74 6f 20  73 75 62 73 63 72 69 62  |sers to subscrib|
+00000050  65 20 74 6f 20 67 6f 6c  61 6e 67 2d 61 6e 6e 6f  |e to golang-anno|
+00000060  75 6e 63 65 2e                                    |unce.|

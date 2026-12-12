@@ -1,0 +1,15 @@
+// An alphabet that has a byte twice has no way back: base64.NewEncoding
+// panics, as in Go. A panic ends a program (SPEC §7): this one must end
+// with the message of the panic and the exit code 2, after the line of an
+// encoding that is right.
+package main
+
+import "encoding/base64"
+
+func main() {
+	good := base64.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/").WithPadding('*')
+	println("EncodedLen:", good.EncodedLen(1))
+
+	bad := base64.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+A")
+	println("not reached:", bad.EncodedLen(1))
+}

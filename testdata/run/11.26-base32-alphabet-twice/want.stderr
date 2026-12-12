@@ -1,0 +1,2 @@
+panic: encoding alphabet includes duplicate symbols
+route: main->NewEncoding

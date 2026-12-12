@@ -1,0 +1,529 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/hex/hex.go.
+
+// Package hex implements hexadecimal encoding and decoding.
+package hex
+
+import (
+	"io"
+	"mem"
+	"slices"
+	"strings"
+	"unsafe"
+)
+
+const (
+	hextable        = "0123456789abcdef"
+	reverseHexTable = "" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\xff\xff\xff\xff\xff\xff" +
+		"\xff\x0a\x0b\x0c\x0d\x0e\x0f\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\x0a\x0b\x0c\x0d\x0e\x0f\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"
+)
+
+// EncodedLen returns the length of an encoding of n source bytes.
+// Specifically, it returns n * 2.
+func EncodedLen(n int) int { return n * 2 }
+
+// Encode encodes src into [EncodedLen](len(src))
+// bytes of dst. As a convenience, it returns the number
+// of bytes written to dst, but this value is always [EncodedLen](len(src)).
+// Encode implements hexadecimal encoding.
+func Encode(dst, src []byte) int {
+	j := 0
+	for _, v := range src {
+		dst[j] = hextable[v>>4]
+		dst[j+1] = hextable[v&0x0f]
+		j += 2
+	}
+	return len(src) * 2
+}
+
+// AppendEncode appends the hexadecimally encoded src to dst
+// and returns the extended buffer.
+//
+// dst is a dynamic array, which grows through the allocator that it holds:
+// dst = hex.AppendEncode(dst, src).
+func AppendEncode(dst [dynamic]byte, src []byte) [dynamic]byte {
+	n := EncodedLen(len(src))
+	dst = slices.Grow(dst, n)
+	at := len(dst)
+	dst = dst[:at+n]
+	Encode(dst[at:], src)
+	return dst
+}
+
+// Go's ErrLength, which reports an attempt to decode an odd-length input,
+// is the tag Length of [Decode], [DecodeString] and [AppendDecode]. The
+// decoder of [NewDecoder] fails with UnexpectedEOF instead of Length.
+//
+// Go's InvalidByteError, which describes an error resulting from an invalid
+// byte in a hex string, is the tag InvalidByte of the same functions and
+// of that decoder. Its metadata has the byte, "byte", and the place of it
+// in the input, "offset".
+//
+// The number of bytes that were decoded before the failure, which Go
+// returns beside the error, is the metadata "n" of both tags.
+
+// decodeEnd is how a decoding ended. Go has an error in its place; a tag
+// belongs to one function here, and the function that was called fails with
+// its own.
+type decodeEnd uint8
+
+const (
+	decodeOK            decodeEnd = iota
+	decodeInvalidByte             // Go's InvalidByteError
+	decodeLength                  // Go's ErrLength
+	decodeEOF                     // a decoder only: io.EOF in Go
+	decodeUnexpectedEOF           // a decoder only: io.ErrUnexpectedEOF in Go
+	decodeReadError               // a decoder only: its reader failed, with the error that the decoder holds
+)
+
+// DecodedLen returns the length of a decoding of x source bytes.
+// Specifically, it returns x / 2.
+func DecodedLen(x int) int { return x / 2 }
+
+// Decode decodes src into [DecodedLen](len(src)) bytes,
+// returning the actual number of bytes written to dst.
+//
+// Decode expects that src contains only hexadecimal
+// characters and that src has even length.
+// If the input is malformed, Decode fails: with InvalidByte at the first
+// byte that is no hexadecimal character, and with Length when there is
+// none and the length is odd. The bytes that were decoded before are in
+// dst, and their number is the metadata "n".
+func Decode(dst, src []byte) int cant InvalidByte, Length {
+	n, at, end := decode(dst, src)
+	switch end {
+	case decodeInvalidByte:
+		fail InvalidByte("encoding/hex: invalid byte", byte: src[at], offset: at, n: n)
+	case decodeLength:
+		fail Length("encoding/hex: odd length hex string", n: n)
+	}
+	return n
+}
+
+// decode is Go's Decode: it returns the number of bytes written to dst and
+// how the decoding ended, with the place of an invalid byte in src.
+func decode(dst, src []byte) (n, at int, end decodeEnd) {
+	i, j := 0, 0
+	for ; j < len(src)-1; j += 2 {
+		p := src[j]
+		q := src[j+1]
+
+		a := reverseHexTable[p]
+		b := reverseHexTable[q]
+		if a > 0x0f {
+			return i, j, decodeInvalidByte
+		}
+		if b > 0x0f {
+			return i, j + 1, decodeInvalidByte
+		}
+		dst[i] = (a << 4) | b
+		i++
+	}
+	if len(src)%2 == 1 {
+		// Check for invalid char before reporting bad length,
+		// since the invalid char (if present) is an earlier problem.
+		if reverseHexTable[src[j]] > 0x0f {
+			return i, j, decodeInvalidByte
+		}
+		return i, j, decodeLength
+	}
+	return i, j, decodeOK
+}
+
+// AppendDecode appends the hexadecimally decoded src to the dynamic array
+// that dst points to, which grows through the allocator that it holds.
+//
+// If the input is malformed, AppendDecode fails as [Decode] does, and the
+// bytes that were decoded before are appended all the same: their number
+// is the metadata "n". Go's returns the extended buffer beside the error;
+// a function that fails returns nothing here, and the caller would lose
+// the array, so this one changes the array of the caller.
+func AppendDecode(dst *[dynamic]byte, src []byte) cant InvalidByte, Length {
+	old := len(*dst)
+	n := DecodedLen(len(src))
+	*dst = slices.Grow(*dst, n)
+	*dst = (*dst)[:old+n]
+	n, at, end := decode((*dst)[old:], src)
+	*dst = (*dst)[:old+n]
+	switch end {
+	case decodeInvalidByte:
+		fail InvalidByte("encoding/hex: invalid byte", byte: src[at], offset: at, n: n)
+	case decodeLength:
+		fail Length("encoding/hex: odd length hex string", n: n)
+	}
+}
+
+// EncodeToString returns the hexadecimal encoding of src.
+//
+// Allocates: the string is one block of a, which the caller frees with
+// strings.Free(s, a). For a src without bytes it is "" and no memory.
+func EncodeToString(src []byte, a mem.Allocator = context.allocator) string {
+	if len(src) == 0 {
+		return ""
+	}
+	dst := make([]byte, EncodedLen(len(src)), a)
+	Encode(dst, src)
+	return unsafe.String(&dst[0], len(dst))
+}
+
+// DecodeString returns the bytes represented by the hexadecimal string s.
+//
+// DecodeString expects that s contains only hexadecimal
+// characters and that s has even length.
+// If the input is malformed, DecodeString fails as [Decode] does. The
+// number of bytes that were decoded before is the metadata "n"; a program
+// that wants these bytes calls Decode.
+//
+// Allocates: the slice is one block of a, which the caller frees with
+// free(b, a). Nothing stays allocated when it fails.
+func DecodeString(s string, a mem.Allocator = context.allocator) []byte cant InvalidByte, Length {
+	dst := make([]byte, DecodedLen(len(s)), a)
+	n, at, end := decode(dst, bytesOf(s))
+	switch end {
+	case decodeInvalidByte:
+		free(dst, a)
+		fail InvalidByte("encoding/hex: invalid byte", byte: s[at], offset: at, n: n)
+	case decodeLength:
+		free(dst, a)
+		fail Length("encoding/hex: odd length hex string", n: n)
+	}
+	return dst[:n]
+}
+
+// Dump returns a string that contains a hex dump of the given data. The format
+// of the hex dump matches the output of `hexdump -C` on the command line.
+//
+// Allocates: the string is one block of a, which the caller frees with
+// strings.Free(s, a). For data without bytes it is "" and no memory.
+func Dump(data []byte, a mem.Allocator = context.allocator) string {
+	if len(data) == 0 {
+		return ""
+	}
+
+	buf := strings.NewBuilder(a)
+	// Dumper will write 79 bytes per complete 16 byte chunk, and at least
+	// 64 bytes for whatever remains. Round the allocation up, since only a
+	// maximum of 15 bytes will be wasted.
+	buf.Grow((1 + ((len(data) - 1) / 16)) * 79)
+
+	// A Builder does not fail, so neither do these.
+	d := dumper{w: &buf}
+	_, _ = d.Write(data)
+	_ = d.Close()
+	return buf.String()
+}
+
+// bufferSize is the number of hexadecimal characters to buffer in encoder and decoder.
+const bufferSize = 1024
+
+// An Encoder is what [NewEncoder] makes: an [io.Writer] that writes
+// lowercase hexadecimal characters. In Go the type is not exported; here a
+// program can name it, for a field that holds one.
+type Encoder struct {
+	w     io.Writer
+	err   error            // the error of w that stopped the encoder, which holds it
+	out   [bufferSize]byte // output buffer
+	alloc mem.Allocator    // the memory of the encoder
+}
+
+// NewEncoder returns an [io.Writer] that writes lowercase hexadecimal characters to w.
+//
+// Every Write goes to w at once: there is nothing to flush and no Close.
+// An error of w is passed on as it is, and stops the encoder: every later
+// Write fails with a copy of it.
+//
+// Allocates: the encoder is one block of a, and is given back with its
+// method Free.
+func NewEncoder(w io.Writer, a mem.Allocator = context.allocator) *Encoder {
+	e := new(Encoder, a)
+	e.w = w
+	e.alloc = a
+	return e
+}
+
+// Free gives the encoder back to the allocator that it came from, and the
+// error that stopped it. It does not touch the writer. It is not in Go,
+// where the collector frees.
+func (e *Encoder) Free() {
+	free(e.err)
+	a := e.alloc
+	free(e, a)
+}
+
+// Write writes the hexadecimal encoding of p to the writer under e.
+func (e *Encoder) Write(p []byte) (n int) cant {
+	for len(p) > 0 && e.err == nil {
+		chunkSize := bufferSize / 2
+		if len(p) < chunkSize {
+			chunkSize = len(p)
+		}
+
+		var written int
+		encoded := Encode(e.out[:], p[:chunkSize])
+		written, e.err = e.w.Write(e.out[:encoded])
+		n += written / 2
+		p = p[chunkSize:]
+	}
+	if e.err != nil {
+		fail e.err.Clone()
+	}
+	return n
+}
+
+// A Decoder is what [NewDecoder] makes: an [io.Reader] that decodes
+// hexadecimal characters. In Go the type is not exported; here a program
+// can name it, and with it the tags of its Read:
+// err.Tag == hex.Decoder.Read.InvalidByte.
+type Decoder struct {
+	r     io.Reader
+	end   decodeEnd        // what stopped the decoder: the error in Go
+	err   error            // for decodeReadError: the error of r, which the decoder holds
+	bad   byte             // for decodeInvalidByte: the byte
+	badAt int              // for decodeInvalidByte: the place of the byte in the input
+	pos   int              // how many characters of the input were decoded
+	in    []byte           // input buffer (encoded form)
+	arr   [bufferSize]byte // backing array for in
+	alloc mem.Allocator    // the memory of the decoder
+}
+
+// NewDecoder returns an [io.Reader] that decodes hexadecimal characters from r.
+// NewDecoder expects that r contain only an even number of hexadecimal characters.
+//
+// A Read of it returns bytes or fails, never both: what was decoded before
+// a failure comes first, and the next Read fails. It fails with EOF at the
+// end of r; with UnexpectedEOF when r ends after an odd number of
+// characters; with InvalidByte, whose metadata "offset" counts from the
+// start of the input; and with the error of r as it is. Every later Read
+// fails in the same way.
+//
+// Allocates: the decoder is one block of a, and is given back with its
+// method Free.
+func NewDecoder(r io.Reader, a mem.Allocator = context.allocator) *Decoder {
+	d := new(Decoder, a)
+	d.r = r
+	d.alloc = a
+	return d
+}
+
+// Free gives the decoder back to the allocator that it came from, and the
+// error of its reader. It does not touch the reader. It is not in Go,
+// where the collector frees.
+func (d *Decoder) Free() {
+	free(d.err)
+	a := d.alloc
+	free(d, a)
+}
+
+// Read reads up to len(p) decoded bytes into p.
+func (d *Decoder) Read(p []byte) int cant EOF, UnexpectedEOF, InvalidByte {
+	n := d.read(p)
+	if n > 0 || len(d.in) >= 2 {
+		return n // Only expose errors when buffer fully consumed
+	}
+	switch d.end {
+	case decodeEOF:
+		fail EOF("EOF")
+	case decodeUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	case decodeInvalidByte:
+		fail InvalidByte("encoding/hex: invalid byte", byte: d.bad, offset: d.badAt)
+	case decodeReadError:
+		fail d.err.Clone()
+	}
+	return 0
+}
+
+// read is Go's Read, which keeps what stopped it in the decoder.
+func (d *Decoder) read(p []byte) int {
+	// Fill internal buffer with sufficient bytes to decode
+	if len(d.in) < 2 && d.end == decodeOK {
+		numCopy := copy(d.arr[:], d.in) // Copies either 0 or 1 bytes
+		numRead, err := d.r.Read(d.arr[numCopy:])
+		d.in = d.arr[:numCopy+numRead]
+		if err != nil {
+			if err.Tag != io.Reader.Read.EOF {
+				d.end = decodeReadError
+				d.err = err
+			} else if len(d.in)%2 == 0 {
+				d.end = decodeEOF
+			} else if last := len(d.in) - 1; reverseHexTable[d.in[last]] > 0x0f {
+				d.end = decodeInvalidByte
+				d.bad = d.in[last]
+				d.badAt = d.pos + last
+			} else {
+				d.end = decodeUnexpectedEOF
+			}
+		}
+	}
+
+	// Decode internal buffer into output buffer
+	if numAvail := len(d.in) / 2; len(p) > numAvail {
+		p = p[:numAvail]
+	}
+	numDec, at, end := decode(p, d.in[:len(p)*2])
+	if end != decodeOK {
+		// Decode error; discard input remainder
+		d.end = end
+		d.bad = d.in[at]
+		d.badAt = d.pos + at
+		d.in = nil
+		return numDec
+	}
+	d.in = d.in[2*numDec:]
+	d.pos += 2 * numDec
+	return numDec
+}
+
+// Dumper returns a [io.WriteCloser] that writes a hex dump of all written data to
+// w. The format of the dump matches the output of `hexdump -C` on the command
+// line.
+//
+// Close writes the end of the last line: without it the dump stops after
+// the last byte. An error of w is passed on as it is. A Write after Close
+// fails with Closed, and a second Close does nothing.
+//
+// Allocates: the dumper is one block of a, and is given back with its
+// method Free.
+func Dumper(w io.Writer, a mem.Allocator = context.allocator) *dumper {
+	h := new(dumper, a)
+	h.w = w
+	h.alloc = a
+	return h
+}
+
+type dumper struct {
+	w          io.Writer
+	rightChars [18]byte
+	buf        [14]byte
+	used       int  // number of bytes in the current line
+	n          uint // number of bytes, total
+	closed     bool
+	alloc      mem.Allocator // the memory of the dumper
+}
+
+// Free gives the dumper back to the allocator that it came from. It does
+// not call Close, and it does not touch the writer. It is not in Go, where
+// the collector frees.
+func (h *dumper) Free() {
+	a := h.alloc
+	free(h, a)
+}
+
+func toChar(b byte) byte {
+	if b < 32 || b > 126 {
+		return '.'
+	}
+	return b
+}
+
+// Write writes the dump of data to the writer under h.
+func (h *dumper) Write(data []byte) (n int) cant Closed {
+	if h.closed {
+		fail Closed("encoding/hex: dumper closed")
+	}
+
+	// Output lines look like:
+	// 00000010  2e 2f 30 31 32 33 34 35  36 37 38 39 3a 3b 3c 3d  |./0123456789:;<=|
+	// ^ offset                          ^ extra space              ^ ASCII of line.
+	for i := range data {
+		if h.used == 0 {
+			// At the beginning of a line we print the current
+			// offset in hex.
+			h.buf[0] = byte(h.n >> 24)
+			h.buf[1] = byte(h.n >> 16)
+			h.buf[2] = byte(h.n >> 8)
+			h.buf[3] = byte(h.n)
+			Encode(h.buf[4:], h.buf[:4])
+			h.buf[12] = ' '
+			h.buf[13] = ' '
+			_ = try h.w.Write(h.buf[4:])
+		}
+		Encode(h.buf[:], data[i:i+1])
+		h.buf[2] = ' '
+		l := 3
+		if h.used == 7 {
+			// There's an additional space after the 8th byte.
+			h.buf[3] = ' '
+			l = 4
+		} else if h.used == 15 {
+			// At the end of the line there's an extra space and
+			// the bar for the right column.
+			h.buf[3] = ' '
+			h.buf[4] = '|'
+			l = 5
+		}
+		_ = try h.w.Write(h.buf[:l])
+		n++
+		h.rightChars[h.used] = toChar(data[i])
+		h.used++
+		h.n++
+		if h.used == 16 {
+			h.rightChars[16] = '|'
+			h.rightChars[17] = '\n'
+			_ = try h.w.Write(h.rightChars[:])
+			h.used = 0
+		}
+	}
+	return n
+}
+
+// Close writes the rest of the last line, if one was begun.
+func (h *dumper) Close() cant {
+	// See the comments in Write() for the details of this format.
+	if h.closed {
+		return
+	}
+	h.closed = true
+	if h.used == 0 {
+		return
+	}
+	h.buf[0] = ' '
+	h.buf[1] = ' '
+	h.buf[2] = ' '
+	h.buf[3] = ' '
+	h.buf[4] = '|'
+	nBytes := h.used
+	for h.used < 16 {
+		l := 3
+		if h.used == 7 {
+			l = 4
+		} else if h.used == 15 {
+			l = 5
+		}
+		_ = try h.w.Write(h.buf[:l])
+		h.used++
+	}
+	h.rightChars[nBytes] = '|'
+	h.rightChars[nBytes+1] = '\n'
+	_ = try h.w.Write(h.rightChars[:nBytes+2])
+}
+
+// bytesOf returns the bytes of s without a copy. They are only read: a
+// string is never written to.
+func bytesOf(s string) []byte {
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}

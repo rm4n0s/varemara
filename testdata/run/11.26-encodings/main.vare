@@ -1,0 +1,167 @@
+// The packages encoding/hex, encoding/base64 and encoding/base32 from a
+// program, with the cases of Go's examples (the files example_test.go):
+// the lines of this program are the lines that the same program prints in
+// Go 1.27.3. What differs is written in the PORT.md of each package: new
+// memory is freed, a stream is given back with Free, an encoding that the
+// program makes is a value, and an error has the offset and the number of
+// bytes as metadata where Go has a number in its text and a second result.
+package main
+
+import (
+	"encoding/base32"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+const text = "Go is an open source programming language."
+
+func main() {
+	data := strings.Bytes("Hello, 世界! any + old & data")
+	defer free(data)
+
+	// Whole values.
+	h := hex.EncodeToString(data)
+	defer strings.Free(h)
+	fmt.Println(h)
+	b64 := base64.StdEncoding.EncodeToString(data)
+	defer strings.Free(b64)
+	fmt.Println(b64)
+	b32 := base32.StdEncoding.EncodeToString(data)
+	defer strings.Free(b32)
+	fmt.Println(b32)
+
+	// The other encodings. The ones that a program makes are values.
+	dots := base64.NewEncoding("./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz").WithPadding('*')
+	for _, enc := range []*base64.Encoding{base64.URLEncoding, base64.RawStdEncoding, base64.RawURLEncoding, &dots} {
+		s := enc.EncodeToString([]byte{0xfb, 0xff, 0xfe, 0x00, 0x10})
+		back, err := enc.DecodeString(s)
+		fmt.Printf("%s %x %v\n", s, back, err == nil)
+		free(back)
+		strings.Free(s)
+	}
+	raw := base32.HexEncoding.WithPadding(base32.NoPadding)
+	for _, enc := range []*base32.Encoding{base32.HexEncoding, &raw} {
+		s := enc.EncodeToString([]byte{0xfb, 0xff, 0xfe, 0x00, 0x10, 0x99})
+		back, err := enc.DecodeString(s)
+		fmt.Printf("%s %x %v\n", s, back, err == nil)
+		free(back)
+		strings.Free(s)
+	}
+
+	// Back, with the line breaks of a mail.
+	str := "c29tZSBkYXRh\r\nIHdpdGggACBh\r\nbmQg77u/\r\n"
+	back, err := base64.StdEncoding.DecodeString(str)
+	fmt.Printf("%q %v\n", back, err == nil)
+	free(back)
+	back, err = base32.StdEncoding.DecodeString("ONXW2ZJAMRQXIYJAO5UXI2BAAAQGC3TEEDX3XPY=")
+	fmt.Printf("%q %v\n", back, err == nil)
+	free(back)
+
+	// Into memory of the program.
+	dst := make([]byte, hex.DecodedLen(len("48656c6c6f20476f7068657221")))
+	defer free(dst)
+	n, err := hex.Decode(dst, src("48656c6c6f20476f7068657221"))
+	fmt.Printf("%s %v\n", dst[:n], err == nil)
+	line := make([dynamic]byte, 0, 80)
+	defer free(line)
+	line = append(line, "hex "...)
+	line = hex.AppendEncode(line, data[:5])
+	line = append(line, ", base64 "...)
+	line = base64.StdEncoding.AppendEncode(line, data[:5])
+	line = append(line, ", base32 "...)
+	line = base32.StdEncoding.AppendEncode(line, data[:5])
+	fmt.Printf("%s\n", line[:])
+
+	// Inputs that are wrong: where, and how much was good. AppendDecode
+	// keeps the good part.
+	for _, s := range []string{"48656c6c6f2", "48656c6g", "4865 6c"} {
+		line = line[:0]
+		err = hex.AppendDecode(&line, src(s))
+		n, _ := err.Int("n")
+		switch err.Tag {
+		case hex.AppendDecode.Length:
+			fmt.Printf("%q: odd length, after %d bytes %q\n", s, n, line[:])
+		case hex.AppendDecode.InvalidByte:
+			c, _ := err.Int("byte")
+			fmt.Printf("%q: invalid byte %#U, after %d bytes %q\n", s, rune(c), n, line[:])
+		}
+	}
+	for _, s := range []string{"SGVsbG8*", "SGVsbG8", "SGVsbG8=SGVs"} {
+		_, err = base64.StdEncoding.DecodeString(s)
+		if err != nil && err.Tag == base64.Encoding.DecodeString.CorruptInput {
+			at, _ := err.Int("offset")
+			n, _ := err.Int("n")
+			fmt.Printf("%q: corrupt at %d, after %d bytes\n", s, at, n)
+		}
+	}
+	for _, s := range []string{"JBSWY3D*", "JBSWY3DP0", "JBSWY3DPEE"} {
+		_, err = base32.StdEncoding.DecodeString(s)
+		if err != nil && err.Tag == base32.Encoding.DecodeString.CorruptInput {
+			at, _ := err.Int("offset")
+			n, _ := err.Int("n")
+			fmt.Printf("%q: corrupt at %d, after %d bytes\n", s, at, n)
+		}
+	}
+
+	// Streams. An encoder of base64 or base32 holds the bytes of a block
+	// that is not full until Close.
+	e64 := base64.NewEncoder(base64.StdEncoding, os.Stdout)
+	_, _ = e64.Write(src("foo\x00b"))
+	_, _ = e64.Write(src("ar"))
+	_ = e64.Close()
+	e64.Free()
+	fmt.Println()
+	e32 := base32.NewEncoder(base32.StdEncoding, os.Stdout)
+	_, _ = e32.Write(src("foo\x00bar"))
+	_ = e32.Close()
+	e32.Free()
+	fmt.Println()
+	ehex := hex.NewEncoder(os.Stdout)
+	_, _ = ehex.Write(src("foo\x00bar"))
+	ehex.Free()
+	fmt.Println()
+
+	// hex over base64 over a reader.
+	in := strings.NewReader("NDg2NTZjNmM2\nZjIwNDc2Zjcw\nNjg2NTcyMjE=\n")
+	d64 := base64.NewDecoder(base64.StdEncoding, &in)
+	defer d64.Free()
+	dhex := hex.NewDecoder(d64)
+	defer dhex.Free()
+	_, err = io.Copy(os.Stdout, dhex)
+	fmt.Println(err == nil)
+
+	// A stream that is cut off, and one that is corrupt.
+	in = strings.NewReader("SGVsbG8sIHdvcm")
+	cut := base64.NewDecoder(base64.StdEncoding, &in)
+	defer cut.Free()
+	var p [64]byte
+	n, err = cut.Read(p[:])
+	fmt.Printf("%q %v\n", p[:n], err == nil)
+	_, err = cut.Read(p[:])
+	fmt.Println(err, err.Tag == base64.Decoder.Read.UnexpectedEOF)
+	in = strings.NewReader("JBSWY3DPJBSW!3DP")
+	corrupt := base32.NewDecoder(base32.StdEncoding, &in)
+	defer corrupt.Free()
+	n, _ = corrupt.Read(p[:])
+	_, err = corrupt.Read(p[:])
+	at, _ := err.Int("offset")
+	fmt.Printf("%q %v %d\n", p[:n], err.Tag == base32.Decoder.Read.CorruptInput, at)
+
+	// Dumps.
+	dump := hex.Dump(src(text))
+	fmt.Print(dump)
+	strings.Free(dump)
+	dumper := hex.Dumper(os.Stdout)
+	defer dumper.Free()
+	for _, part := range []string{text, "\n", "We encourage all Go users to subscribe to golang-announce."} {
+		_, _ = dumper.Write(src(part))
+	}
+	_ = dumper.Close()
+}
+
+// src returns the bytes of s in temporary memory.
+func src(s string) []byte { return strings.Bytes(s, context.temp) }

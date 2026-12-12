@@ -1566,3 +1566,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **One way for every type:** Go has a switch over the types of numbers and reflection for the rest. Here the numbers of one size are one loop, so there is no slow path for a named type, and no cache of the sizes of structs.
   - **A nil pointer is an `InvalidType`** in every function. Go panics for one to a number.
   - **For M25:** the loops over slices of numbers in the other byte order (`PORT.md`, the section SIMD).
+
+## 11.26 `encoding/hex`, `encoding/base64`, `encoding/base32`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-11.26-encodings
+- **Summary:** Go's three text encodings of bytes, all of them: whole texts, appending, streams, and the dump of `hexdump -C`.
+- **Main files:** `std/encoding/hex`, `std/encoding/base64`, `std/encoding/base32`, each with Go's tests, `varemara_test.vare` and `PORT.md` (`tables.vare` has the encodings as constant data); the programs `testdata/run/11.26-*` (12); `internal/e2e/vtest_test.go` (the tests of `base32` use threads), `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`, `docs/QUESTIONS.md` 75.
+- **Tests:** `hex` 22, `base64` 25, `base32` 35: all 55 tests of Go's three packages and 27 of Varemara's own. They pass with gcc and clang, plain, sanitized and optimized. `testdata/run/11.26-encodings` (Go's examples, wrong inputs, streams) and `11.26-decode-all` (every short text, right or wrong, and random ones) print what the same programs print in Go.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent for the three packages.**
+  - **One expected value differs from Go's**, in `TestIssue20044` of `base32`: a reader here gives its last data before its error, so `Ma======` is `CorruptInput`.
+  - **A `Decoder` of `base32` goes on failing** after data behind the padding, where Go fails once and then gives out what follows.
+  - **A mistake of Go that is kept:** an unpadded `base32` decoder fails when a read gives a number of characters that is no multiple of 8 (`TestDecoderRawPieces`).
+  - **Found in step 11.17:** `Time.AppendText` of `time` fails after its array may have grown. Step 11.27 corrects it.
+  - **For M25:** the loops of the encodings are the best candidates for vectors so far (the sections SIMD).
+  - **The choices are `docs/QUESTIONS.md` 75.**

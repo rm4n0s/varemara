@@ -1,0 +1,1033 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/base32/base32_test.go.
+
+package base32
+
+import (
+	"bytes"
+	"io"
+	"math"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// text returns the bytes as a string in temporary memory: Go's string(b).
+func text(b []byte) string {
+	return strings.FromBytes(b, context.temp)
+}
+
+// num returns the metadata key of err, and a number that no test expects
+// when it has none.
+func num(err error, key string) int {
+	v, ok := err.Int(key)
+	if !ok {
+		return -1 << 62
+	}
+	return int(v)
+}
+
+// lead returns a new dynamic array with the bytes of "lead": Go's
+// []byte("lead").
+func lead() [dynamic]byte {
+	b := make([dynamic]byte, 0, 4, context.temp)
+	b = append(b, "lead"...)
+	return b
+}
+
+type testpair struct {
+	decoded, encoded string
+}
+
+var pairs = []testpair{
+	// RFC 4648 examples
+	{"", ""},
+	{"f", "MY======"},
+	{"fo", "MZXQ===="},
+	{"foo", "MZXW6==="},
+	{"foob", "MZXW6YQ="},
+	{"fooba", "MZXW6YTB"},
+	{"foobar", "MZXW6YTBOI======"},
+
+	// Wikipedia examples, converted to base32
+	{"sure.", "ON2XEZJO"},
+	{"sure", "ON2XEZI="},
+	{"sur", "ON2XE==="},
+	{"su", "ON2Q===="},
+	{"leasure.", "NRSWC43VOJSS4==="},
+	{"easure.", "MVQXG5LSMUXA===="},
+	{"asure.", "MFZXK4TFFY======"},
+	{"sure.", "ON2XEZJO"},
+}
+
+var bigtest = testpair{
+	"Twas brillig, and the slithy toves",
+	"KR3WC4ZAMJZGS3DMNFTSYIDBNZSCA5DIMUQHG3DJORUHSIDUN53GK4Y=",
+}
+
+func testEqual(t *testing.T, msg string, args ...any) bool {
+	if args[len(args)-2] != args[len(args)-1] {
+		t.Errorf(msg, args...)
+		return false
+	}
+	return true
+}
+
+// noError reports an error that a test does not expect: Go compares it
+// with nil through testEqual, and an error is not compared here.
+func noError(t *testing.T, what, input string, err error) {
+	if err != nil {
+		t.Errorf("%s(%q) = error %v, want nil", what, input, err)
+	}
+}
+
+func TestEncode(t *testing.T) {
+	for _, p := range pairs {
+		got := StdEncoding.EncodeToString(bytesOf(p.decoded))
+		testEqual(t, "Encode(%q) = %q, want %q", p.decoded, got, p.encoded)
+		strings.Free(got)
+		dst := lead()
+		dst = StdEncoding.AppendEncode(dst, bytesOf(p.decoded))
+		testEqual(t, `AppendEncode("lead", %q) = %q, want %q`, p.decoded, text(dst[:]), strings.Concat(context.temp, "lead", p.encoded))
+	}
+}
+
+func TestEncoder(t *testing.T) {
+	for _, p := range pairs {
+		bb := strings.NewBuilder(context.temp)
+		encoder := NewEncoder(StdEncoding, &bb)
+		_, _ = encoder.Write(bytesOf(p.decoded))
+		_ = encoder.Close()
+		encoder.Free()
+		testEqual(t, "Encode(%q) = %q, want %q", p.decoded, bb.String(), p.encoded)
+	}
+}
+
+func TestEncoderBuffering(t *testing.T) {
+	input := bytesOf(bigtest.decoded)
+	for bs := 1; bs <= 12; bs++ {
+		bb := strings.NewBuilder(context.temp)
+		encoder := NewEncoder(StdEncoding, &bb)
+		defer encoder.Free()
+		for pos := 0; pos < len(input); pos += bs {
+			end := pos + bs
+			if end > len(input) {
+				end = len(input)
+			}
+			n, err := encoder.Write(input[pos:end])
+			noError(t, "Write", text(input[pos:end]), err)
+			testEqual(t, "Write(%q) gave length %v, want %v", input[pos:end], n, end-pos)
+		}
+		err := encoder.Close()
+		noError(t, "Close", "", err)
+		testEqual(t, "Encoding/%d of %q = %q, want %q", bs, bigtest.decoded, bb.String(), bigtest.encoded)
+	}
+}
+
+func TestDecoderBufferingWithPadding(t *testing.T) {
+	for bs := 0; bs <= 12; bs++ {
+		for _, s := range pairs {
+			src := strings.NewReader(s.encoded)
+			decoder := NewDecoder(StdEncoding, &src)
+			defer decoder.Free()
+			buf := make([]byte, len(s.decoded)+bs, context.temp)
+
+			var n int
+			var err error
+			n, err = decoder.Read(buf)
+
+			if err != nil && err.Tag != io.Reader.Read.EOF {
+				t.Errorf("Read from %q at pos %d = %d, unexpected error %v", s.encoded, len(s.decoded), n, err)
+			}
+			testEqual(t, "Decoding/%d of %q = %q, want %q\n", bs, s.encoded, text(buf[:n]), s.decoded)
+		}
+	}
+}
+
+func TestDecoderBufferingWithoutPadding(t *testing.T) {
+	raw := StdEncoding.WithPadding(NoPadding)
+	for bs := 0; bs <= 12; bs++ {
+		for _, s := range pairs {
+			encoded := strings.TrimRight(s.encoded, "=")
+			src := strings.NewReader(encoded)
+			decoder := NewDecoder(&raw, &src)
+			defer decoder.Free()
+			buf := make([]byte, len(s.decoded)+bs, context.temp)
+
+			var n int
+			var err error
+			n, err = decoder.Read(buf)
+
+			if err != nil && err.Tag != io.Reader.Read.EOF {
+				t.Errorf("Read from %q at pos %d = %d, unexpected error %v", encoded, len(s.decoded), n, err)
+			}
+			testEqual(t, "Decoding/%d of %q = %q, want %q\n", bs, encoded, text(buf[:n]), s.decoded)
+		}
+	}
+}
+
+func TestDecode(t *testing.T) {
+	for _, p := range pairs {
+		dbuf := make([]byte, StdEncoding.DecodedLen(len(p.encoded)), context.temp)
+		count, end, corrupt := StdEncoding.decode(dbuf, bytesOf(p.encoded))
+		testEqual(t, "Decode(%q) = corruption at %v, want %v", p.encoded, corrupt, noCorruption)
+		testEqual(t, "Decode(%q) = length %v, want %v", p.encoded, count, len(p.decoded))
+		if len(p.encoded) > 0 {
+			testEqual(t, "Decode(%q) = end %v, want %v", p.encoded, end, (p.encoded[len(p.encoded)-1] == '='))
+		}
+		testEqual(t, "Decode(%q) = %q, want %q", p.encoded, text(dbuf[0:count]), p.decoded)
+
+		dbuf, err := StdEncoding.DecodeString(p.encoded)
+		noError(t, "DecodeString", p.encoded, err)
+		testEqual(t, "DecodeString(%q) = %q, want %q", p.encoded, text(dbuf), p.decoded)
+		free(dbuf)
+
+		dst := lead()
+		err = StdEncoding.AppendDecode(&dst, bytesOf(p.encoded))
+		noError(t, "AppendDecode", p.encoded, err)
+		testEqual(t, `AppendDecode("lead", %q) = %q, want %q`, p.encoded, text(dst[:]), strings.Concat(context.temp, "lead", p.decoded))
+
+		// An array with room for the bytes, and for no more, does not grow.
+		dst2 := make([dynamic]byte, 0, len(p.decoded), context.temp)
+		err = StdEncoding.AppendDecode(&dst2, bytesOf(p.encoded))
+		noError(t, "AppendDecode", p.encoded, err)
+		testEqual(t, `AppendDecode("", %q) = %q, want %q`, p.encoded, text(dst2[:]), p.decoded)
+		if cap(dst2) != len(p.decoded) {
+			t.Errorf("unexpected capacity growth: got %d, want %d", cap(dst2), len(p.decoded))
+		}
+	}
+}
+
+func TestDecoder(t *testing.T) {
+	for _, p := range pairs {
+		src := strings.NewReader(p.encoded)
+		decoder := NewDecoder(StdEncoding, &src)
+		defer decoder.Free()
+		dbuf := make([]byte, StdEncoding.DecodedLen(len(p.encoded)), context.temp)
+		count, err := decoder.Read(dbuf)
+		if err != nil && err.Tag != io.Reader.Read.EOF {
+			t.Fatal("Read failed", err)
+		}
+		testEqual(t, "Read from %q = length %v, want %v", p.encoded, count, len(p.decoded))
+		testEqual(t, "Decoding of %q = %q, want %q", p.encoded, text(dbuf[0:count]), p.decoded)
+		if err == nil {
+			_, err = decoder.Read(dbuf)
+		}
+		if err == nil || !err.HasRoute(Decoder.Read.EOF) {
+			t.Errorf("Read from %q = %v, want EOF", p.encoded, err)
+		}
+	}
+}
+
+// readResult is what a call of badReader finds: no error, the error of the
+// reader (badErr in Go's tests), or io.EOF. The last two are errors that
+// only a Decoder has.
+type readResult int
+
+const (
+	nilErr readResult = iota
+	badErr
+	eofErr
+	unexpectedEOF
+	corruptInput
+)
+
+type badReader struct {
+	data    []byte
+	errs    []readResult
+	called  int
+	limit   int
+	pending readResult
+}
+
+// Populates p with data, returns a count of the bytes written and an
+// error.  The error returned is taken from badReader.errs, with each
+// invocation of Read returning the next error in this slice, or io.EOF,
+// if all errors from the slice have already been returned.  The
+// number of bytes returned is determined by the size of the input buffer
+// the test passes to decoder.Read and will be a multiple of 8, unless
+// badReader.limit is non zero.
+//
+// Here a Read returns bytes or fails: an error that comes together with
+// bytes in Go waits for the next call.
+func (b *badReader) Read(p []byte) int cant EOF, BadErr {
+	err := b.pending
+	lim := 0
+	if err == nilErr {
+		lim = len(p)
+		if b.limit != 0 && b.limit < lim {
+			lim = b.limit
+		}
+		if len(b.data) < lim {
+			lim = len(b.data)
+		}
+		for i := range p[:lim] {
+			p[i] = b.data[i]
+		}
+		b.data = b.data[lim:]
+		err = eofErr
+		if b.called < len(b.errs) {
+			err = b.errs[b.called]
+		}
+		b.called++
+		if lim > 0 {
+			b.pending = err
+			return lim
+		}
+	}
+	b.pending = nilErr
+	switch err {
+	case eofErr:
+		fail EOF("EOF")
+	case badErr:
+		fail BadErr("bad reader error")
+	}
+	return 0
+}
+
+// kind returns what err is.
+func kind(t *testing.T, err error) readResult {
+	switch {
+	case err == nil:
+		return nilErr
+	case err.HasRoute(Decoder.read->readEncodedData->newlineFilteringReader.Read->badReader.Read.BadErr):
+		return badErr
+	case err.HasRoute(Decoder.Read.EOF):
+		return eofErr
+	case err.HasRoute(Decoder.Read.UnexpectedEOF):
+		return unexpectedEOF
+	case err.HasRoute(Decoder.Read.CorruptInput):
+		return corruptInput
+	}
+	t.Errorf("unexpected error %s: %v", err.Route(), err)
+	return nilErr
+}
+
+// issue20044Test is a row of TestIssue20044.
+type issue20044Test struct {
+	r       badReader
+	res     string
+	err     readResult
+	dbuflen int
+}
+
+// TestIssue20044 tests that decoder.Read behaves correctly when the caller
+// supplied reader returns an error.
+func TestIssue20044(t *testing.T) {
+	testCases := []issue20044Test{
+		// Check valid input data accompanied by an error is processed and the error is propagated.
+		{r: badReader{data: bytesOf("MY======"), errs: []readResult{badErr}},
+			res: "f", err: badErr},
+		// Check a read error accompanied by input data consisting of newlines only is propagated.
+		{r: badReader{data: bytesOf("\n\n\n\n\n\n\n\n"), errs: []readResult{badErr, nilErr}},
+			res: "", err: badErr},
+		// Reader will be called twice.  The first time it will return 8 newline characters.  The
+		// second time valid base32 encoded data and an error.  The data should be decoded
+		// correctly and the error should be propagated.
+		{r: badReader{data: bytesOf("\n\n\n\n\n\n\n\nMY======"), errs: []readResult{nilErr, badErr}},
+			res: "f", err: badErr, dbuflen: 8},
+		// Reader returns invalid input data (too short) and an error.  Verify the reader
+		// error is returned.
+		{r: badReader{data: bytesOf("MY====="), errs: []readResult{badErr}},
+			res: "", err: badErr},
+		// Reader returns invalid input data (too short) but no error.  Verify io.ErrUnexpectedEOF
+		// is returned.
+		{r: badReader{data: bytesOf("MY====="), errs: []readResult{nilErr}},
+			res: "", err: unexpectedEOF},
+		// Reader returns invalid input data and an error.  In Go the reader and not the
+		// decoder error is returned.  Here the reader returns its data first, and the
+		// decoder finds that they are invalid before it asks for more.
+		{r: badReader{data: bytesOf("Ma======"), errs: []readResult{badErr}},
+			res: "", err: corruptInput},
+		// Reader returns valid data and io.EOF.  Check data is decoded and io.EOF is propagated.
+		{r: badReader{data: bytesOf("MZXW6YTB"), errs: []readResult{eofErr}},
+			res: "fooba", err: eofErr},
+		// Check errors are properly reported when decoder.Read is called multiple times.
+		// decoder.Read will be called 8 times, badReader.Read will be called twice, returning
+		// valid data both times but an error on the second call.
+		{r: badReader{data: bytesOf("NRSWC43VOJSS4==="), errs: []readResult{nilErr, badErr}},
+			res: "leasure.", err: badErr, dbuflen: 1},
+		// Check io.EOF is properly reported when decoder.Read is called multiple times.
+		// decoder.Read will be called 8 times, badReader.Read will be called twice, returning
+		// valid data both times but io.EOF on the second call.
+		{r: badReader{data: bytesOf("NRSWC43VOJSS4==="), errs: []readResult{nilErr, eofErr}},
+			res: "leasure.", err: eofErr, dbuflen: 1},
+		// The following two test cases check that errors are propagated correctly when more than
+		// 8 bytes are read at a time.
+		{r: badReader{data: bytesOf("NRSWC43VOJSS4==="), errs: []readResult{eofErr}},
+			res: "leasure.", err: eofErr, dbuflen: 11},
+		{r: badReader{data: bytesOf("NRSWC43VOJSS4==="), errs: []readResult{badErr}},
+			res: "leasure.", err: badErr, dbuflen: 11},
+		// Check that errors are correctly propagated when the reader returns valid bytes in
+		// groups that are not divisible by 8.  The first read will return 11 bytes and no
+		// error.  The second will return 7 and an error.  The data should be decoded correctly
+		// and the error should be propagated.
+		{r: badReader{data: bytesOf("NRSWC43VOJSS4==="), errs: []readResult{nilErr, badErr}, limit: 11},
+			res: "leasure.", err: badErr},
+	}
+
+	for _, row := range testCases {
+		tc := row
+		input := tc.r.data
+		decoder := NewDecoder(StdEncoding, &tc.r)
+		defer decoder.Free()
+		var dbuflen int
+		if tc.dbuflen > 0 {
+			dbuflen = tc.dbuflen
+		} else {
+			dbuflen = StdEncoding.DecodedLen(len(input))
+		}
+		dbuf := make([]byte, dbuflen, context.temp)
+		var err error
+		res := make([dynamic]byte, context.temp)
+		for err == nil {
+			var n int
+			n, err = decoder.Read(dbuf)
+			if n > 0 {
+				res = append(res, dbuf[:n]...)
+			}
+		}
+
+		testEqual(t, "Decoding of %q = %q, want %q", text(input), text(res[:]), tc.res)
+		testEqual(t, "Decoding of %q err = %v, expected %v", text(input), kind(t, err), tc.err)
+	}
+}
+
+// TestDecoderError verifies decode errors are propagated when there are no read
+// errors.
+func TestDecoderError(t *testing.T) {
+	for _, readErr := range []readResult{eofErr, nilErr} {
+		input := "MZXW6YTb"
+		dbuf := make([]byte, StdEncoding.DecodedLen(len(input)), context.temp)
+		br := badReader{data: bytesOf(input), errs: []readResult{readErr}}
+		decoder := NewDecoder(StdEncoding, &br)
+		defer decoder.Free()
+		n, err := decoder.Read(dbuf)
+		testEqual(t, "Read after EOF, n = %d, expected %d", n, 0)
+		if err == nil || !err.HasRoute(Decoder.Read.CorruptInput) {
+			t.Errorf("Corrupt input error expected.  Found %v", err)
+		}
+	}
+}
+
+// TestReaderEOF ensures decoder.Read behaves correctly when input data is
+// exhausted.
+func TestReaderEOF(t *testing.T) {
+	for _, readErr := range []readResult{eofErr, nilErr} {
+		input := "MZXW6YTB"
+		br := badReader{data: bytesOf(input), errs: []readResult{nilErr, readErr}}
+		decoder := NewDecoder(StdEncoding, &br)
+		defer decoder.Free()
+		dbuf := make([]byte, StdEncoding.DecodedLen(len(input)), context.temp)
+		n, err := decoder.Read(dbuf)
+		testEqual(t, "Decoding of %q err = %v, expected %v", input, kind(t, err), nilErr)
+		n, err = decoder.Read(dbuf)
+		testEqual(t, "Read after EOF, n = %d, expected %d", n, 0)
+		testEqual(t, "Read after EOF, err = %v, expected %v", kind(t, err), eofErr)
+		n, err = decoder.Read(dbuf)
+		testEqual(t, "Read after EOF, n = %d, expected %d", n, 0)
+		testEqual(t, "Read after EOF, err = %v, expected %v", kind(t, err), eofErr)
+	}
+}
+
+func TestDecoderBuffering(t *testing.T) {
+	for bs := 1; bs <= 12; bs++ {
+		src := strings.NewReader(bigtest.encoded)
+		decoder := NewDecoder(StdEncoding, &src)
+		defer decoder.Free()
+		buf := make([]byte, len(bigtest.decoded)+12, context.temp)
+		var total int
+		var n int
+		var err error
+		for total = 0; total < len(bigtest.decoded) && err == nil; {
+			n, err = decoder.Read(buf[total : total+bs])
+			total += n
+		}
+		if err != nil && err.Tag != io.Reader.Read.EOF {
+			t.Errorf("Read from %q at pos %d = %d, unexpected error %v", bigtest.encoded, total, n, err)
+		}
+		testEqual(t, "Decoding/%d of %q = %q, want %q", bs, bigtest.encoded, text(buf[0:total]), bigtest.decoded)
+	}
+}
+
+// corruptTest is a row of TestDecodeCorrupt.
+type corruptTest struct {
+	input  string
+	offset int // -1 means no corruption.
+}
+
+func TestDecodeCorrupt(t *testing.T) {
+	testCases := []corruptTest{
+		{"", -1},
+		{"!!!!", 0},
+		{"x===", 0},
+		{"AA=A====", 2},
+		{"AAA=AAAA", 3},
+		{"MMMMMMMMM", 8},
+		{"MMMMMM", 0},
+		{"A=", 1},
+		{"AA=", 3},
+		{"AA==", 4},
+		{"AA===", 5},
+		{"AAAA=", 5},
+		{"AAAA==", 6},
+		{"AAAAA=", 6},
+		{"AAAAA==", 7},
+		{"A=======", 1},
+		{"AA======", -1},
+		{"AAA=====", 3},
+		{"AAAA====", -1},
+		{"AAAAA===", -1},
+		{"AAAAAA==", 6},
+		{"AAAAAAA=", -1},
+		{"AAAAAAAA", -1},
+	}
+	for _, tc := range testCases {
+		dbuf := make([]byte, StdEncoding.DecodedLen(len(tc.input)), context.temp)
+		_, err := StdEncoding.Decode(dbuf, bytesOf(tc.input))
+		if tc.offset == -1 {
+			if err != nil {
+				t.Error("Decoder wrongly detected corruption in", tc.input)
+			}
+			continue
+		}
+		if err == nil || !err.HasRoute(Encoding.Decode.CorruptInput) {
+			t.Error("Decoder failed to detect corruption in", tc)
+			continue
+		}
+		testEqual(t, "Corruption in %q at offset %v, want %v", tc.input, num(err, "offset"), tc.offset)
+	}
+}
+
+func TestBig(t *testing.T) {
+	n := 3*1000 + 1
+	raw := make([]byte, n, context.temp)
+	const alpha = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	for i := 0; i < n; i++ {
+		raw[i] = alpha[i%len(alpha)]
+	}
+	var encoded bytes.Buffer
+	defer encoded.Free()
+	w := NewEncoder(StdEncoding, &encoded)
+	defer w.Free()
+	nn, err := w.Write(raw)
+	if nn != n || err != nil {
+		t.Fatalf("Encoder.Write(raw) = %d, %v want %d, nil", nn, err, n)
+	}
+	err = w.Close()
+	if err != nil {
+		t.Fatalf("Encoder.Close() = %v want nil", err)
+	}
+	r := NewDecoder(StdEncoding, &encoded)
+	defer r.Free()
+	decoded, err := io.ReadAll(r, context.temp)
+	if err != nil {
+		t.Fatalf("io.ReadAll(NewDecoder(...)): %v", err)
+	}
+
+	if !bytes.Equal(raw, decoded) {
+		var i int
+		for i = 0; i < len(decoded) && i < len(raw); i++ {
+			if decoded[i] != raw[i] {
+				break
+			}
+		}
+		t.Errorf("Decode(Encode(%d-byte string)) failed at offset %d", n, i)
+	}
+}
+
+func testStringEncoding(t *testing.T, expected string, examples []string) {
+	for _, e := range examples {
+		buf, err := StdEncoding.DecodeString(e, context.temp)
+		if err != nil {
+			t.Errorf("Decode(%q) failed: %v", e, err)
+			continue
+		}
+		if s := text(buf); s != expected {
+			t.Errorf("Decode(%q) = %q, want %q", e, s, expected)
+		}
+	}
+}
+
+func TestNewLineCharacters(t *testing.T) {
+	// Each of these should decode to the string "sure", without errors.
+	examples := []string{
+		"ON2XEZI=",
+		"ON2XEZI=\r",
+		"ON2XEZI=\n",
+		"ON2XEZI=\r\n",
+		"ON2XEZ\r\nI=",
+		"ON2X\rEZ\nI=",
+		"ON2X\nEZ\rI=",
+		"ON2XEZ\nI=",
+		"ON2XEZI\n=",
+	}
+	testStringEncoding(t, "sure", examples)
+
+	// Each of these should decode to the string "foobar", without errors.
+	examples = []string{
+		"MZXW6YTBOI======",
+		"MZXW6YTBOI=\r\n=====",
+	}
+	testStringEncoding(t, "foobar", examples)
+}
+
+func TestDecoderIssue4779(t *testing.T) {
+	encoded := `JRXXEZLNEBUXA43VNUQGI33MN5ZCA43JOQQGC3LFOQWCAY3PNZZWKY3UMV2HK4
+RAMFSGS4DJONUWG2LOM4QGK3DJOQWCA43FMQQGI3YKMVUXK43NN5SCA5DFNVYG64RANFXGG2LENFSH
+K3TUEB2XIIDMMFRG64TFEBSXIIDEN5WG64TFEBWWCZ3OMEQGC3DJOF2WCLRAKV2CAZLONFWQUYLEEB
+WWS3TJNUQHMZLONFQW2LBAOF2WS4ZANZXXG5DSOVSCAZLYMVZGG2LUMF2GS33OEB2WY3DBNVRW6IDM
+MFRG64TJOMQG42LTNEQHK5AKMFWGS4LVNFYCAZLYEBSWCIDDN5WW233EN4QGG33OONSXC5LBOQXCAR
+DVNFZSAYLVORSSA2LSOVZGKIDEN5WG64RANFXAU4TFOBZGK2DFNZSGK4TJOQQGS3RAOZXWY5LQORQX
+IZJAOZSWY2LUEBSXG43FEBRWS3DMOVWSAZDPNRXXEZJAMV2SAZTVM5UWC5BANZ2WY3DBBJYGC4TJMF
+2HK4ROEBCXQY3FOB2GK5LSEBZWS3TUEBXWGY3BMVRWC5BAMN2XA2LEMF2GC5BANZXW4IDQOJXWSZDF
+NZ2CYIDTOVXHIIDJNYFGG5LMOBQSA4LVNEQG6ZTGNFRWSYJAMRSXGZLSOVXHIIDNN5WGY2LUEBQW42
+LNEBUWIIDFON2CA3DBMJXXE5LNFY==
+====`
+	encodedShort := strings.ReplaceAll(encoded, "\n", "", context.temp)
+
+	src := strings.NewReader(encoded)
+	dec := NewDecoder(StdEncoding, &src)
+	defer dec.Free()
+	res1, err := io.ReadAll(dec, context.temp)
+	if err != nil {
+		t.Errorf("ReadAll failed: %v", err)
+	}
+
+	src2 := strings.NewReader(encodedShort)
+	dec2 := NewDecoder(StdEncoding, &src2)
+	defer dec2.Free()
+	var res2 []byte
+	res2, err = io.ReadAll(dec2, context.temp)
+	if err != nil {
+		t.Errorf("ReadAll failed: %v", err)
+	}
+
+	if !bytes.Equal(res1, res2) {
+		t.Error("Decoded results not equal")
+	}
+}
+
+func TestWithCustomPadding(t *testing.T) {
+	custom := StdEncoding.WithPadding('@')
+	for _, testcase := range pairs {
+		defaultPadding := StdEncoding.EncodeToString(bytesOf(testcase.decoded), context.temp)
+		customPadding := custom.EncodeToString(bytesOf(testcase.decoded), context.temp)
+		expected := strings.ReplaceAll(defaultPadding, "=", "@", context.temp)
+
+		if expected != customPadding {
+			t.Errorf("Expected custom %s, got %s", expected, customPadding)
+		}
+		if testcase.encoded != defaultPadding {
+			t.Errorf("Expected %s, got %s", testcase.encoded, defaultPadding)
+		}
+	}
+}
+
+func TestWithoutPadding(t *testing.T) {
+	raw := StdEncoding.WithPadding(NoPadding)
+	for _, testcase := range pairs {
+		defaultPadding := StdEncoding.EncodeToString(bytesOf(testcase.decoded), context.temp)
+		customPadding := raw.EncodeToString(bytesOf(testcase.decoded), context.temp)
+		expected := strings.TrimRight(defaultPadding, "=")
+
+		if expected != customPadding {
+			t.Errorf("Expected custom %s, got %s", expected, customPadding)
+		}
+		if testcase.encoded != defaultPadding {
+			t.Errorf("Expected %s, got %s", testcase.encoded, defaultPadding)
+		}
+	}
+}
+
+func TestDecodeWithPadding(t *testing.T) {
+	dash := StdEncoding.WithPadding('-')
+	raw := StdEncoding.WithPadding(NoPadding)
+	encodings := []*Encoding{
+		StdEncoding,
+		&dash,
+		&raw,
+	}
+
+	for i, enc := range encodings {
+		for _, pair := range pairs {
+
+			input := pair.decoded
+			encoded := enc.EncodeToString(bytesOf(input), context.temp)
+
+			decoded, err := enc.DecodeString(encoded, context.temp)
+			if err != nil {
+				t.Errorf("DecodeString Error for encoding %d (%q): %v", i, input, err)
+			}
+
+			if input != text(decoded) {
+				t.Errorf("Unexpected result for encoding %d: got %q; want %q", i, decoded, input)
+			}
+		}
+	}
+}
+
+func TestDecodeWithWrongPadding(t *testing.T) {
+	encoded := StdEncoding.EncodeToString(bytesOf("foobar"), context.temp)
+
+	dash := StdEncoding.WithPadding('-')
+	_, err := dash.DecodeString(encoded)
+	if err == nil || !err.HasRoute(Encoding.DecodeString.CorruptInput) {
+		t.Error("expected error")
+	}
+
+	raw := StdEncoding.WithPadding(NoPadding)
+	_, err = raw.DecodeString(encoded)
+	if err == nil || !err.HasRoute(Encoding.DecodeString.CorruptInput) {
+		t.Error("expected error")
+	}
+}
+
+// sameErrorTest is a row of TestBufferedDecodingSameError. Where Go has
+// the error that is expected, io.ErrUnexpectedEOF or nil, it has whether
+// one is.
+type sameErrorTest struct {
+	prefix            string
+	chunkCombinations [][]string
+	expected          bool
+}
+
+// writeChunks writes the chunks into the pipe on another thread, and closes
+// the pipe. A Read that failed has read no more: the test closes its end
+// then, and the Write that waits ends.
+func writeChunks(wg *sync.WaitGroup, pw *io.PipeWriter, chunks []string) {
+	wg.Go(func() {
+		for _, chunk := range chunks {
+			_, _ = pw.Write(bytesOf(chunk))
+		}
+		_ = pw.Close()
+	})
+}
+
+func TestBufferedDecodingSameError(t *testing.T) {
+	testcases := []sameErrorTest{
+		// NBSWY3DPO5XXE3DE == helloworld
+		// Test with "ZZ" as extra input
+		{"helloworld", [][]string{
+			{"NBSW", "Y3DP", "O5XX", "E3DE", "ZZ"},
+			{"NBSWY3DPO5XXE3DE", "ZZ"},
+			{"NBSWY3DPO5XXE3DEZZ"},
+			{"NBS", "WY3", "DPO", "5XX", "E3D", "EZZ"},
+			{"NBSWY3DPO5XXE3", "DEZZ"},
+		}, true},
+
+		// Test with "ZZY" as extra input
+		{"helloworld", [][]string{
+			{"NBSW", "Y3DP", "O5XX", "E3DE", "ZZY"},
+			{"NBSWY3DPO5XXE3DE", "ZZY"},
+			{"NBSWY3DPO5XXE3DEZZY"},
+			{"NBS", "WY3", "DPO", "5XX", "E3D", "EZZY"},
+			{"NBSWY3DPO5XXE3", "DEZZY"},
+		}, true},
+
+		// Normal case, this is valid input
+		{"helloworld", [][]string{
+			{"NBSW", "Y3DP", "O5XX", "E3DE"},
+			{"NBSWY3DPO5XXE3DE"},
+			{"NBS", "WY3", "DPO", "5XX", "E3D", "E"},
+			{"NBSWY3DPO5XXE3", "DE"},
+		}, false},
+
+		// MZXW6YTB = fooba
+		{"fooba", [][]string{
+			{"MZXW6YTBZZ"},
+			{"MZXW6YTBZ", "Z"},
+			{"MZXW6YTB", "ZZ"},
+			{"MZXW6YT", "BZZ"},
+			{"MZXW6Y", "TBZZ"},
+			{"MZXW6Y", "TB", "ZZ"},
+			{"MZXW6", "YTBZZ"},
+			{"MZXW6", "YTB", "ZZ"},
+			{"MZXW6", "YT", "BZZ"},
+		}, true},
+
+		// Normal case, this is valid input
+		{"fooba", [][]string{
+			{"MZXW6YTB"},
+			{"MZXW6YT", "B"},
+			{"MZXW6Y", "TB"},
+			{"MZXW6", "YTB"},
+			{"MZXW6", "YT", "B"},
+			{"MZXW", "6YTB"},
+			{"MZXW", "6Y", "TB"},
+		}, false},
+	}
+
+	for _, testcase := range testcases {
+		for _, chunks := range testcase.chunkCombinations {
+			pr, pw := io.Pipe()
+			defer pw.Free()
+
+			// Write the encoded chunks into the pipe
+			wg := &sync.WaitGroup{}
+			writeChunks(wg, pw, chunks)
+
+			decoder := NewDecoder(StdEncoding, pr)
+			defer decoder.Free()
+			_, err := io.ReadAll(decoder, context.temp)
+			_ = pr.Close()
+			wg.Wait()
+
+			if (err != nil) != testcase.expected || err != nil && !err.HasRoute(ReadAll->Decoder.Read.UnexpectedEOF) {
+				t.Errorf("Expected an error %v, got %v; case %s %+v", testcase.expected, err, testcase.prefix, chunks)
+			}
+		}
+	}
+}
+
+// bufferedPaddingTest is a row of TestBufferedDecodingPadding. Go has the
+// text of the error; here an offset of -1 is "unexpected EOF", and another
+// one "illegal base32 data at input byte" with that number.
+type bufferedPaddingTest struct {
+	chunks []string
+	offset int
+}
+
+func TestBufferedDecodingPadding(t *testing.T) {
+	testcases := []bufferedPaddingTest{
+		{[]string{
+			"I4======",
+			"==",
+		}, -1},
+
+		{[]string{
+			"I4======N4======",
+		}, 2},
+
+		{[]string{
+			"I4======",
+			"N4======",
+		}, 0},
+
+		{[]string{
+			"I4======",
+			"========",
+		}, 0},
+
+		{[]string{
+			"I4I4I4I4",
+			"I4======",
+			"I4======",
+		}, 0},
+	}
+
+	for _, testcase := range testcases {
+		pr, pw := io.Pipe()
+		defer pw.Free()
+		wg := &sync.WaitGroup{}
+		writeChunks(wg, pw, testcase.chunks)
+
+		decoder := NewDecoder(StdEncoding, pr)
+		defer decoder.Free()
+		_, err := io.ReadAll(decoder, context.temp)
+		_ = pr.Close()
+		wg.Wait()
+
+		switch {
+		case err == nil:
+			t.Errorf("case %q: got nil error, want offset %v", testcase.chunks, testcase.offset)
+		case testcase.offset == -1:
+			if !err.HasRoute(ReadAll->Decoder.Read.UnexpectedEOF) {
+				t.Errorf("case %q: got %v, want UnexpectedEOF", testcase.chunks, err)
+			}
+		default:
+			if !err.HasRoute(ReadAll->Decoder.Read.CorruptInput) || num(err, "offset") != testcase.offset {
+				t.Errorf("case %q: got %v at %d, want %v", testcase.chunks, err, num(err, "offset"), testcase.offset)
+			}
+		}
+	}
+}
+
+// lenTest is a row of TestEncodedLen and of TestDecodedLen.
+type lenTest struct {
+	enc  *Encoding
+	n    int
+	want int64
+}
+
+func TestEncodedLen(t *testing.T) {
+	raw := StdEncoding.WithPadding(NoPadding)
+	rawStdEncoding := &raw
+	tests := make([dynamic]lenTest, context.temp)
+	tests = append(tests, []lenTest{
+		{StdEncoding, 0, 0},
+		{StdEncoding, 1, 8},
+		{StdEncoding, 2, 8},
+		{StdEncoding, 3, 8},
+		{StdEncoding, 4, 8},
+		{StdEncoding, 5, 8},
+		{StdEncoding, 6, 16},
+		{StdEncoding, 10, 16},
+		{StdEncoding, 11, 24},
+		{rawStdEncoding, 0, 0},
+		{rawStdEncoding, 1, 2},
+		{rawStdEncoding, 2, 4},
+		{rawStdEncoding, 3, 5},
+		{rawStdEncoding, 4, 7},
+		{rawStdEncoding, 5, 8},
+		{rawStdEncoding, 6, 10},
+		{rawStdEncoding, 7, 12},
+		{rawStdEncoding, 10, 16},
+		{rawStdEncoding, 11, 18},
+	}...)
+	// check overflow
+	switch strconv.IntSize {
+	case 32:
+		tests = append(tests, lenTest{rawStdEncoding, (math.MaxInt-4)/8 + 1, 429496730})
+		tests = append(tests, lenTest{rawStdEncoding, math.MaxInt/8*5 + 4, math.MaxInt})
+	case 64:
+		tests = append(tests, lenTest{rawStdEncoding, (math.MaxInt-4)/8 + 1, 1844674407370955162})
+		tests = append(tests, lenTest{rawStdEncoding, math.MaxInt/8*5 + 4, math.MaxInt})
+	}
+	for _, tt := range tests {
+		if got := tt.enc.EncodedLen(tt.n); int64(got) != tt.want {
+			t.Errorf("EncodedLen(%d): got %d, want %d", tt.n, got, tt.want)
+		}
+	}
+}
+
+func TestDecodedLen(t *testing.T) {
+	raw := StdEncoding.WithPadding(NoPadding)
+	rawStdEncoding := &raw
+	tests := make([dynamic]lenTest, context.temp)
+	tests = append(tests, []lenTest{
+		{StdEncoding, 0, 0},
+		{StdEncoding, 8, 5},
+		{StdEncoding, 16, 10},
+		{StdEncoding, 24, 15},
+		{rawStdEncoding, 0, 0},
+		{rawStdEncoding, 2, 1},
+		{rawStdEncoding, 4, 2},
+		{rawStdEncoding, 5, 3},
+		{rawStdEncoding, 7, 4},
+		{rawStdEncoding, 8, 5},
+		{rawStdEncoding, 10, 6},
+		{rawStdEncoding, 12, 7},
+		{rawStdEncoding, 16, 10},
+		{rawStdEncoding, 18, 11},
+	}...)
+	// check overflow
+	switch strconv.IntSize {
+	case 32:
+		tests = append(tests, lenTest{rawStdEncoding, math.MaxInt/5 + 1, 268435456})
+		tests = append(tests, lenTest{rawStdEncoding, math.MaxInt, 1342177279})
+	case 64:
+		tests = append(tests, lenTest{rawStdEncoding, math.MaxInt/5 + 1, 1152921504606846976})
+		tests = append(tests, lenTest{rawStdEncoding, math.MaxInt, 5764607523034234879})
+	}
+	for _, tt := range tests {
+		if got := tt.enc.DecodedLen(tt.n); int64(got) != tt.want {
+			t.Errorf("DecodedLen(%d): got %d, want %d", tt.n, got, tt.want)
+		}
+	}
+}
+
+func TestWithoutPaddingClose(t *testing.T) {
+	raw := StdEncoding.WithPadding(NoPadding)
+	encodings := []*Encoding{
+		StdEncoding,
+		&raw,
+	}
+
+	for _, encoding := range encodings {
+		for _, testpair := range pairs {
+
+			buf := strings.NewBuilder(context.temp)
+			encoder := NewEncoder(encoding, &buf)
+			defer encoder.Free()
+			_, _ = encoder.Write(bytesOf(testpair.decoded))
+			_ = encoder.Close()
+
+			expected := testpair.encoded
+			if encoding.padChar == NoPadding {
+				expected = strings.ReplaceAll(expected, "=", "", context.temp)
+			}
+
+			res := buf.String()
+
+			if res != expected {
+				t.Errorf("Expected %s got %s; padChar=%d", expected, res, encoding.padChar)
+			}
+		}
+	}
+}
+
+func TestDecodeReadAll(t *testing.T) {
+	raw := StdEncoding.WithPadding(NoPadding)
+	encodings := []*Encoding{
+		StdEncoding,
+		&raw,
+	}
+
+	for _, pair := range pairs {
+		for encIndex, encoding := range encodings {
+			encoded := pair.encoded
+			if encoding.padChar == NoPadding {
+				encoded = strings.ReplaceAll(encoded, "=", "", context.temp)
+			}
+
+			src := strings.NewReader(encoded)
+			decoder := NewDecoder(encoding, &src)
+			defer decoder.Free()
+			decReader, err := io.ReadAll(decoder, context.temp)
+			if err != nil {
+				t.Errorf("NewDecoder error: %v", err)
+			}
+
+			if pair.decoded != text(decReader) {
+				t.Errorf("Expected %s got %s; Encoding %d", pair.decoded, decReader, encIndex)
+			}
+		}
+	}
+}
+
+func TestDecodeSmallBuffer(t *testing.T) {
+	raw := StdEncoding.WithPadding(NoPadding)
+	encodings := []*Encoding{
+		StdEncoding,
+		&raw,
+	}
+
+	for bufferSize := 1; bufferSize < 200; bufferSize++ {
+		for _, pair := range pairs {
+			for encIndex, encoding := range encodings {
+				encoded := pair.encoded
+				if encoding.padChar == NoPadding {
+					encoded = strings.ReplaceAll(encoded, "=", "", context.temp)
+				}
+
+				src := strings.NewReader(encoded)
+				decoder := NewDecoder(encoding, &src)
+				defer decoder.Free()
+
+				allRead := make([dynamic]byte, context.temp)
+
+				for {
+					buf := make([]byte, bufferSize, context.temp)
+					n, err := decoder.Read(buf)
+					allRead = append(allRead, buf[0:n]...)
+					if err != nil {
+						// Go goes on after an error that is not the end.
+						if err.Tag != io.Reader.Read.EOF {
+							t.Error(err)
+						}
+						break
+					}
+				}
+
+				if pair.decoded != text(allRead[:]) {
+					t.Errorf("Expected %s got %s; Encoding %d; bufferSize %d", pair.decoded, allRead[:], encIndex, bufferSize)
+				}
+			}
+		}
+	}
+}

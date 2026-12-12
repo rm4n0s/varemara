@@ -1,0 +1,15 @@
+// An alphabet with a new line character cannot work, since decoding skips
+// new lines: base32.NewEncoding panics, as in Go. A panic ends a program
+// (SPEC §7): this one must end with the message of the panic and the exit
+// code 2, after the line of an encoding that is right.
+package main
+
+import "encoding/base32"
+
+func main() {
+	good := base32.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567").WithPadding('*')
+	println("EncodedLen:", good.EncodedLen(1))
+
+	bad := base32.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZ23456\n")
+	println("not reached:", bad.EncodedLen(1))
+}

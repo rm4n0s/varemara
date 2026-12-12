@@ -1,0 +1,2 @@
+panic: encoding alphabet contains newline character
+route: main->NewEncoding

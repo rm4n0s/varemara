@@ -1,0 +1,866 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/base64/base64.go, and
+// the functions bePutUint32 and bePutUint64 from
+// src/internal/byteorder/byteorder.go.
+
+// Package base64 implements base64 encoding as specified by RFC 4648.
+package base64
+
+import (
+	"io"
+	"mem"
+	"slices"
+	"strconv"
+	"unsafe"
+)
+
+/*
+ * Encodings
+ */
+
+// An Encoding is a radix 64 encoding/decoding scheme, defined by a
+// 64-character alphabet. The most common encoding is the "base64"
+// encoding defined in RFC 4648 and used in MIME (RFC 2045) and PEM
+// (RFC 1421).  RFC 4648 also defines an alternate encoding, which is
+// the standard encoding with - and _ substituted for + and /.
+//
+// An Encoding is a value without memory of an allocator: it is copied
+// like any struct and never freed. Its methods, [NewEncoder] and
+// [NewDecoder] take its address.
+type Encoding struct {
+	encode    [64]byte   // mapping of symbol index to symbol byte value
+	decodeMap [256]uint8 // mapping of symbol byte value to symbol index
+	padChar   rune
+	strict    bool
+}
+
+const (
+	StdPadding rune = '=' // Standard padding character
+	NoPadding  rune = -1  // No padding
+)
+
+const (
+	decodeMapInitialize = "" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff" +
+		"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"
+	invalidIndex = '\xff'
+)
+
+// NewEncoding returns a new padded Encoding defined by the given alphabet,
+// which must be a 64-byte string that contains unique byte values and
+// does not contain the padding character or CR / LF ('\r', '\n').
+// The alphabet is treated as a sequence of byte values
+// without any special treatment for multi-byte UTF-8.
+// The resulting Encoding uses the default padding character ('='),
+// which may be changed or disabled via [Encoding.WithPadding].
+//
+// The Encoding is returned as a value, where Go returns a pointer to new
+// memory: nothing is allocated. Its methods are called on the variable
+// that holds it.
+func NewEncoding(encoder string) Encoding {
+	if len(encoder) != 64 {
+		panic("encoding alphabet is not 64-bytes long")
+	}
+
+	var e Encoding
+	e.padChar = StdPadding
+	copy(e.encode[:], bytesOf(encoder))
+	copy(e.decodeMap[:], bytesOf(decodeMapInitialize))
+
+	for i := 0; i < len(encoder); i++ {
+		// Note: While we document that the alphabet cannot contain
+		// the padding character, we do not enforce it since we do not know
+		// if the caller intends to switch the padding from StdPadding later.
+		switch {
+		case encoder[i] == '\n' || encoder[i] == '\r':
+			panic("encoding alphabet contains newline character")
+		case e.decodeMap[encoder[i]] != invalidIndex:
+			panic("encoding alphabet includes duplicate symbols")
+		}
+		e.decodeMap[encoder[i]] = uint8(i)
+	}
+	return e
+}
+
+// WithPadding creates a new encoding identical to enc except
+// with a specified padding character, or [NoPadding] to disable padding.
+// The padding character must not be '\r' or '\n',
+// must not be contained in the encoding's alphabet,
+// must not be negative, and must be a rune equal or below '\xff'.
+// Padding characters above '\x7f' are encoded as their exact byte value
+// rather than using the UTF-8 representation of the codepoint.
+//
+// The new encoding is returned as a value, as [NewEncoding] does.
+func (enc Encoding) WithPadding(padding rune) Encoding {
+	switch {
+	case padding < NoPadding || padding == '\r' || padding == '\n' || padding > 0xff:
+		panic("invalid padding")
+	case padding != NoPadding && enc.decodeMap[byte(padding)] != invalidIndex:
+		panic("padding contained in alphabet")
+	}
+	enc.padChar = padding
+	return enc
+}
+
+// Strict creates a new encoding identical to enc except with
+// strict decoding enabled. In this mode, the decoder requires that
+// trailing padding bits are zero, as described in RFC 4648 section 3.5.
+//
+// Note that the input is still malleable, as new line characters
+// (CR and LF) are still ignored.
+//
+// The new encoding is returned as a value, as [NewEncoding] does.
+func (enc Encoding) Strict() Encoding {
+	enc.strict = true
+	return enc
+}
+
+// StdEncoding is the standard base64 encoding, as defined in RFC 4648.
+var StdEncoding = &stdEncoding
+
+// URLEncoding is the alternate base64 encoding defined in RFC 4648.
+// It is typically used in URLs and file names.
+var URLEncoding = &urlEncoding
+
+// RawStdEncoding is the standard raw, unpadded base64 encoding,
+// as defined in RFC 4648 section 3.2.
+// This is the same as [StdEncoding] but omits padding characters.
+var RawStdEncoding = &rawStdEncoding
+
+// RawURLEncoding is the unpadded alternate base64 encoding defined in RFC 4648.
+// It is typically used in URLs and file names.
+// This is the same as [URLEncoding] but omits padding characters.
+var RawURLEncoding = &rawURLEncoding
+
+/*
+ * Encoder
+ */
+
+// Encode encodes src using the encoding enc,
+// writing [Encoding.EncodedLen](len(src)) bytes to dst.
+//
+// The encoding pads the output to a multiple of 4 bytes,
+// so Encode is not appropriate for use on individual blocks
+// of a large data stream. Use [NewEncoder] instead.
+func (enc *Encoding) Encode(dst, src []byte) {
+	if len(src) == 0 {
+		return
+	}
+
+	for len(src) >= 3 {
+		// Convert 3x 8bit source bytes into 4 bytes
+		val := uint(src[0])<<16 | uint(src[1])<<8 | uint(src[2])
+
+		_ = dst[3] // Eliminate bounds checks below.
+		dst[0] = enc.encode[val>>18&0x3F]
+		dst[1] = enc.encode[val>>12&0x3F]
+		dst[2] = enc.encode[val>>6&0x3F]
+		dst[3] = enc.encode[val&0x3F]
+
+		src = src[3:]
+		dst = dst[4:]
+	}
+
+	// Add the remaining small block (if any).
+	switch len(src) {
+	case 0:
+		return
+	case 1:
+		val := uint(src[0]) << 16
+		dst[0] = enc.encode[val>>18&0x3F]
+		dst[1] = enc.encode[val>>12&0x3F]
+		if enc.padChar != NoPadding {
+			dst[2] = byte(enc.padChar)
+			dst[3] = byte(enc.padChar)
+		}
+	case 2:
+		val := uint(src[0])<<16 | uint(src[1])<<8
+		dst[0] = enc.encode[val>>18&0x3F]
+		dst[1] = enc.encode[val>>12&0x3F]
+		dst[2] = enc.encode[val>>6&0x3F]
+		if enc.padChar != NoPadding {
+			dst[3] = byte(enc.padChar)
+		}
+	}
+}
+
+// AppendEncode appends the base64 encoded src to dst
+// and returns the extended buffer.
+//
+// dst is a dynamic array, which grows through the allocator that it holds:
+// dst = enc.AppendEncode(dst, src).
+func (enc *Encoding) AppendEncode(dst [dynamic]byte, src []byte) [dynamic]byte {
+	n := enc.EncodedLen(len(src))
+	dst = slices.Grow(dst, n)
+	at := len(dst)
+	dst = dst[:at+n]
+	enc.Encode(dst[at:], src)
+	return dst
+}
+
+// EncodeToString returns the base64 encoding of src.
+//
+// Allocates: the string is one block of a, which the caller frees with
+// strings.Free(s, a). For a src without bytes it is "" and no memory.
+func (enc *Encoding) EncodeToString(src []byte, a mem.Allocator = context.allocator) string {
+	if len(src) == 0 {
+		return ""
+	}
+	buf := make([]byte, enc.EncodedLen(len(src)), a)
+	enc.Encode(buf, src)
+	return unsafe.String(&buf[0], len(buf))
+}
+
+// An Encoder is what [NewEncoder] makes: an [io.WriteCloser] that encodes
+// what is written to it. In Go the type is not exported; here a program can
+// name it, for a field that holds one.
+type Encoder struct {
+	err   error // the error of w that stopped the encoder, which holds it
+	enc   *Encoding
+	w     io.Writer
+	buf   [3]byte       // buffered data waiting to be encoded
+	nbuf  int           // number of bytes in buf
+	out   [1024]byte    // output buffer
+	alloc mem.Allocator // the memory of the encoder
+}
+
+// Write encodes p and writes what is complete to the writer under e.
+func (e *Encoder) Write(p []byte) (n int) cant {
+	if e.err != nil {
+		fail e.err.Clone()
+	}
+
+	// Leading fringe.
+	if e.nbuf > 0 {
+		var i int
+		for i = 0; i < len(p) && e.nbuf < 3; i++ {
+			e.buf[e.nbuf] = p[i]
+			e.nbuf++
+		}
+		n += i
+		p = p[i:]
+		if e.nbuf < 3 {
+			return n
+		}
+		e.enc.Encode(e.out[:], e.buf[:])
+		if _, e.err = e.w.Write(e.out[:4]); e.err != nil {
+			fail e.err.Clone()
+		}
+		e.nbuf = 0
+	}
+
+	// Large interior chunks.
+	for len(p) >= 3 {
+		nn := len(e.out) / 4 * 3
+		if nn > len(p) {
+			nn = len(p)
+			nn -= nn % 3
+		}
+		e.enc.Encode(e.out[:], p[:nn])
+		if _, e.err = e.w.Write(e.out[0 : nn/3*4]); e.err != nil {
+			fail e.err.Clone()
+		}
+		n += nn
+		p = p[nn:]
+	}
+
+	// Trailing fringe.
+	copy(e.buf[:], p)
+	e.nbuf = len(p)
+	n += len(p)
+	return n
+}
+
+// Close flushes any pending output from the encoder.
+// It is an error to call Write after calling Close.
+//
+// Close fails with the error of the writer, also with one that an earlier
+// Write met. It gives no memory back: that is Free.
+func (e *Encoder) Close() cant {
+	// If there's anything left in the buffer, flush it out
+	if e.err == nil && e.nbuf > 0 {
+		e.enc.Encode(e.out[:], e.buf[:e.nbuf])
+		_, e.err = e.w.Write(e.out[:e.enc.EncodedLen(e.nbuf)])
+		e.nbuf = 0
+	}
+	if e.err != nil {
+		fail e.err.Clone()
+	}
+}
+
+// Free gives the encoder back to the allocator that it came from, and the
+// error that stopped it. It does not call Close, and it does not touch the
+// writer. It is not in Go, where the collector frees.
+func (e *Encoder) Free() {
+	free(e.err)
+	a := e.alloc
+	free(e, a)
+}
+
+// NewEncoder returns a new base64 stream encoder. Data written to
+// the returned writer will be encoded using enc and then written to w.
+// Base64 encodings operate in 4-byte blocks; when finished
+// writing, the caller must Close the returned encoder to flush any
+// partially written blocks.
+//
+// An error of w is passed on as it is, and stops the encoder: every later
+// Write and Close fails with a copy of it. The encoder keeps the address
+// enc, which must live as long.
+//
+// Allocates: the encoder is one block of a, and is given back with its
+// method Free, after Close.
+func NewEncoder(enc *Encoding, w io.Writer, a mem.Allocator = context.allocator) *Encoder {
+	e := new(Encoder, a)
+	e.enc = enc
+	e.w = w
+	e.alloc = a
+	return e
+}
+
+// EncodedLen returns the length in bytes of the base64 encoding
+// of an input buffer of length n.
+func (enc *Encoding) EncodedLen(n int) int {
+	if enc.padChar == NoPadding {
+		return n/3*4 + (n%3*8+5)/6 // minimum # chars at 6 bits per char
+	}
+	return (n + 2) / 3 * 4 // minimum # 4-char quanta, 3 bytes each
+}
+
+/*
+ * Decoder
+ */
+
+// Go's CorruptInputError, whose value is the place of the first byte that
+// is wrong, is the tag CorruptInput of [Encoding.Decode],
+// [Encoding.DecodeString], [Encoding.AppendDecode] and of the Read of a
+// [Decoder]. The place is the metadata "offset". The number of bytes that
+// were decoded before the failure, which Go returns beside the error, is
+// the metadata "n" of the first three.
+
+// noCorruption is the place of the corruption in an input that has none:
+// where Go's functions below return a nil error, or a CorruptInputError,
+// they return an offset here.
+const noCorruption = -1
+
+// decodeQuantum decodes up to 4 base64 bytes. The received parameters are
+// the destination buffer dst, the source buffer src and an index in the
+// source buffer si.
+// It returns the number of bytes read from src, the number of bytes written
+// to dst, and the place of the corruption, or noCorruption.
+func (enc *Encoding) decodeQuantum(dst, src []byte, si int) (nsi, n, corrupt int) {
+	// Decode quantum using the base64 alphabet
+	var dbuf [4]byte
+	dlen := 4
+	corrupt = noCorruption
+
+	for j := 0; j < len(dbuf); j++ {
+		if len(src) == si {
+			switch {
+			case j == 0:
+				return si, 0, noCorruption
+			case j == 1, enc.padChar != NoPadding:
+				return si, 0, si - j
+			}
+			dlen = j
+			break
+		}
+		in := src[si]
+		si++
+
+		out := enc.decodeMap[in]
+		if out != 0xff {
+			dbuf[j] = out
+			continue
+		}
+
+		if in == '\n' || in == '\r' {
+			j--
+			continue
+		}
+
+		if rune(in) != enc.padChar {
+			return si, 0, si - 1
+		}
+
+		// We've reached the end and there's padding
+		switch j {
+		case 0, 1:
+			// incorrect padding
+			return si, 0, si - 1
+		case 2:
+			// "==" is expected, the first "=" is already consumed.
+			// skip over newlines
+			for si < len(src) && (src[si] == '\n' || src[si] == '\r') {
+				si++
+			}
+			if si == len(src) {
+				// not enough padding
+				return si, 0, len(src)
+			}
+			if rune(src[si]) != enc.padChar {
+				// incorrect padding
+				return si, 0, si - 1
+			}
+
+			si++
+		}
+
+		// skip over newlines
+		for si < len(src) && (src[si] == '\n' || src[si] == '\r') {
+			si++
+		}
+		if si < len(src) {
+			// trailing garbage
+			corrupt = si
+		}
+		dlen = j
+		break
+	}
+
+	// Convert 4x 6bit source bytes into 3 bytes
+	val := uint(dbuf[0])<<18 | uint(dbuf[1])<<12 | uint(dbuf[2])<<6 | uint(dbuf[3])
+	dbuf[2], dbuf[1], dbuf[0] = byte(val>>0), byte(val>>8), byte(val>>16)
+	switch dlen {
+	case 4:
+		dst[2] = dbuf[2]
+		dbuf[2] = 0
+		fallthrough
+	case 3:
+		dst[1] = dbuf[1]
+		if enc.strict && dbuf[2] != 0 {
+			return si, 0, si - 1
+		}
+		dbuf[1] = 0
+		fallthrough
+	case 2:
+		dst[0] = dbuf[0]
+		if enc.strict && (dbuf[1] != 0 || dbuf[2] != 0) {
+			return si, 0, si - 2
+		}
+	}
+
+	return si, dlen - 1, corrupt
+}
+
+// AppendDecode appends the base64 decoded src to the dynamic array that
+// dst points to, which grows through the allocator that it holds.
+// New line characters (\r and \n) are ignored.
+//
+// If the input is malformed, AppendDecode fails as [Encoding.Decode] does,
+// and the bytes that were decoded before are appended all the same: their
+// number is the metadata "n". Go's returns the extended buffer beside the
+// error; a function that fails returns nothing here, and the caller would
+// lose the array, so this one changes the array of the caller.
+func (enc *Encoding) AppendDecode(dst *[dynamic]byte, src []byte) cant CorruptInput {
+	// Compute the output size without padding to avoid over allocating.
+	n := len(src)
+	for n > 0 && rune(src[n-1]) == enc.padChar {
+		n--
+	}
+	n = decodedLen(n, NoPadding)
+
+	old := len(*dst)
+	*dst = slices.Grow(*dst, n)
+	*dst = (*dst)[:old+n]
+	n, corrupt := enc.decode((*dst)[old:], src)
+	*dst = (*dst)[:old+n]
+	if corrupt != noCorruption {
+		fail CorruptInput("illegal base64 data", offset: corrupt, n: n)
+	}
+}
+
+// DecodeString returns the bytes represented by the base64 string s.
+// New line characters (\r and \n) are ignored.
+//
+// If the input is malformed, DecodeString fails as [Encoding.Decode] does.
+// The number of bytes that were decoded before is the metadata "n"; a
+// program that wants these bytes calls Decode.
+//
+// Allocates: the slice is one block of a, which the caller frees with
+// free(b, a). Nothing stays allocated when it fails, nor for an s that
+// decodes to no bytes.
+func (enc *Encoding) DecodeString(s string, a mem.Allocator = context.allocator) []byte cant CorruptInput {
+	dbuf := make([]byte, enc.DecodedLen(len(s)), a)
+	n, corrupt := enc.decode(dbuf, bytesOf(s))
+	if corrupt != noCorruption {
+		free(dbuf, a)
+		fail CorruptInput("illegal base64 data", offset: corrupt, n: n)
+	}
+	if n == 0 {
+		free(dbuf, a) // an s of new lines: a slice without elements is no memory
+		return make([]byte, 0, a)
+	}
+	return dbuf[:n]
+}
+
+// readEnd is what a decoder met in place of bytes. Go has an error in its
+// place; a tag belongs to one function here, and Read fails with its own.
+type readEnd uint8
+
+const (
+	readOK            readEnd = iota
+	readEOF                   // io.EOF in Go
+	readUnexpectedEOF         // io.ErrUnexpectedEOF in Go
+	readCorrupt               // Go's CorruptInputError
+	readError                 // the reader failed, with the error that the decoder holds
+)
+
+// A Decoder is what [NewDecoder] makes: an [io.Reader] that decodes what
+// it reads. In Go the type is not exported; here a program can name it, and
+// with it the tags of its Read: err.Tag == base64.Decoder.Read.CorruptInput.
+type Decoder struct {
+	end       readEnd // what stopped the decoder: err in Go
+	corrupt   int     // for readCorrupt: the place of the corruption
+	readerEnd readEnd // what r.Read met in place of bytes: readErr in Go
+	err       error   // for readError: the error of r, which the decoder holds
+	enc       *Encoding
+	r         newlineFilteringReader
+	buf       [1024]byte // leftover input
+	nbuf      int
+	out       []byte // leftover decoded output
+	outbuf    [1024 / 4 * 3]byte
+	alloc     mem.Allocator // the memory of the decoder
+}
+
+// Read reads up to len(p) decoded bytes into p.
+func (d *Decoder) Read(p []byte) int cant EOF, UnexpectedEOF, CorruptInput {
+	n := d.read(p)
+	if n > 0 || len(d.out) > 0 {
+		return n // the bytes come first, and the failure at the next call
+	}
+	switch d.end {
+	case readEOF:
+		fail EOF("EOF")
+	case readUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	case readCorrupt:
+		fail CorruptInput("illegal base64 data", offset: d.corrupt)
+	case readError:
+		fail d.err.Clone()
+	}
+	return 0
+}
+
+// read is Go's Read, which keeps what stopped it in the decoder.
+func (d *Decoder) read(p []byte) (n int) {
+	// Use leftover decoded output from last read.
+	if len(d.out) > 0 {
+		n = copy(p, d.out)
+		d.out = d.out[n:]
+		return n
+	}
+
+	if d.end != readOK {
+		return 0
+	}
+
+	// This code assumes that d.r strips supported whitespace ('\r' and '\n').
+
+	// Refill buffer.
+	for d.nbuf < 4 && d.readerEnd == readOK {
+		nn := len(p) / 3 * 4
+		if nn < 4 {
+			nn = 4
+		}
+		if nn > len(d.buf) {
+			nn = len(d.buf)
+		}
+		nn, err := d.r.Read(d.buf[d.nbuf:nn])
+		if err != nil {
+			if err.Tag == io.Reader.Read.EOF {
+				d.readerEnd = readEOF
+			} else {
+				d.readerEnd = readError
+				d.err = err
+			}
+		}
+		d.nbuf += nn
+	}
+
+	if d.nbuf < 4 {
+		if d.enc.padChar == NoPadding && d.nbuf > 0 {
+			// Decode final fragment, without padding.
+			nw := d.decode(d.outbuf[:], d.buf[:d.nbuf])
+			d.nbuf = 0
+			d.out = d.outbuf[:nw]
+			n = copy(p, d.out)
+			d.out = d.out[n:]
+			if n > 0 || len(p) == 0 && len(d.out) > 0 {
+				return n
+			}
+			if d.end != readOK {
+				return 0
+			}
+		}
+		d.end = d.readerEnd
+		if d.end == readEOF && d.nbuf > 0 {
+			d.end = readUnexpectedEOF
+		}
+		return 0
+	}
+
+	// Decode chunk into p, or d.out and then p if p is too small.
+	nr := d.nbuf / 4 * 4
+	nw := d.nbuf / 4 * 3
+	if nw > len(p) {
+		nw = d.decode(d.outbuf[:], d.buf[:nr])
+		d.out = d.outbuf[:nw]
+		n = copy(p, d.out)
+		d.out = d.out[n:]
+	} else {
+		n = d.decode(p, d.buf[:nr])
+	}
+	d.nbuf -= nr
+	copy(d.buf[:d.nbuf], d.buf[nr:])
+	return n
+}
+
+// decode decodes src into dst and remembers a corruption in d.end.
+func (d *Decoder) decode(dst, src []byte) int {
+	n, corrupt := d.enc.decode(dst, src)
+	if corrupt != noCorruption {
+		d.end = readCorrupt
+		d.corrupt = corrupt
+	}
+	return n
+}
+
+// Free gives the decoder back to the allocator that it came from, and the
+// error of its reader. It does not touch the reader. It is not in Go,
+// where the collector frees.
+func (d *Decoder) Free() {
+	free(d.err)
+	a := d.alloc
+	free(d, a)
+}
+
+// Decode decodes src using the encoding enc. It writes at most
+// [Encoding.DecodedLen](len(src)) bytes to dst and returns the number of bytes
+// written. The caller must ensure that dst is large enough to hold all
+// the decoded data.
+// New line characters (\r and \n) are ignored.
+//
+// If src contains invalid base64 data, Decode fails with CorruptInput. The
+// place of the first byte that is wrong is the metadata "offset"; the
+// bytes that were decoded before are in dst, and their number is the
+// metadata "n".
+func (enc *Encoding) Decode(dst, src []byte) (n int) cant CorruptInput {
+	n, corrupt := enc.decode(dst, src)
+	if corrupt != noCorruption {
+		fail CorruptInput("illegal base64 data", offset: corrupt, n: n)
+	}
+	return n
+}
+
+// decode is Go's Decode: it returns the number of bytes written to dst and
+// the place of the corruption, or noCorruption.
+func (enc *Encoding) decode(dst, src []byte) (n, corrupt int) {
+	if len(src) == 0 {
+		return 0, noCorruption
+	}
+
+	si := 0
+	for strconv.IntSize >= 64 && len(src)-si >= 8 && len(dst)-n >= 8 {
+		src2 := src[si : si+8]
+		if dn, ok := assemble64(
+			enc.decodeMap[src2[0]],
+			enc.decodeMap[src2[1]],
+			enc.decodeMap[src2[2]],
+			enc.decodeMap[src2[3]],
+			enc.decodeMap[src2[4]],
+			enc.decodeMap[src2[5]],
+			enc.decodeMap[src2[6]],
+			enc.decodeMap[src2[7]],
+		); ok {
+			bePutUint64(dst[n:], dn)
+			n += 6
+			si += 8
+		} else {
+			var ninc int
+			si, ninc, corrupt = enc.decodeQuantum(dst[n:], src, si)
+			n += ninc
+			if corrupt != noCorruption {
+				return n, corrupt
+			}
+		}
+	}
+
+	for len(src)-si >= 4 && len(dst)-n >= 4 {
+		src2 := src[si : si+4]
+		if dn, ok := assemble32(
+			enc.decodeMap[src2[0]],
+			enc.decodeMap[src2[1]],
+			enc.decodeMap[src2[2]],
+			enc.decodeMap[src2[3]],
+		); ok {
+			bePutUint32(dst[n:], dn)
+			n += 3
+			si += 4
+		} else {
+			var ninc int
+			si, ninc, corrupt = enc.decodeQuantum(dst[n:], src, si)
+			n += ninc
+			if corrupt != noCorruption {
+				return n, corrupt
+			}
+		}
+	}
+
+	for si < len(src) {
+		var ninc int
+		si, ninc, corrupt = enc.decodeQuantum(dst[n:], src, si)
+		n += ninc
+		if corrupt != noCorruption {
+			return n, corrupt
+		}
+	}
+	return n, noCorruption
+}
+
+// assemble32 assembles 4 base64 digits into 3 bytes.
+// Each digit comes from the decode map, and will be 0xff
+// if it came from an invalid character.
+func assemble32(n1, n2, n3, n4 byte) (dn uint32, ok bool) {
+	// Check that all the digits are valid. If any of them was 0xff, their
+	// bitwise OR will be 0xff.
+	if n1|n2|n3|n4 == 0xff {
+		return 0, false
+	}
+	return uint32(n1)<<26 |
+			uint32(n2)<<20 |
+			uint32(n3)<<14 |
+			uint32(n4)<<8,
+		true
+}
+
+// assemble64 assembles 8 base64 digits into 6 bytes.
+// Each digit comes from the decode map, and will be 0xff
+// if it came from an invalid character.
+func assemble64(n1, n2, n3, n4, n5, n6, n7, n8 byte) (dn uint64, ok bool) {
+	// Check that all the digits are valid. If any of them was 0xff, their
+	// bitwise OR will be 0xff.
+	if n1|n2|n3|n4|n5|n6|n7|n8 == 0xff {
+		return 0, false
+	}
+	return uint64(n1)<<58 |
+			uint64(n2)<<52 |
+			uint64(n3)<<46 |
+			uint64(n4)<<40 |
+			uint64(n5)<<34 |
+			uint64(n6)<<28 |
+			uint64(n7)<<22 |
+			uint64(n8)<<16,
+		true
+}
+
+// bePutUint32 is BEPutUint32 of Go's internal/byteorder.
+func bePutUint32(b []byte, v uint32) {
+	_ = b[3] // early bounds check to guarantee safety of writes below
+	b[0] = byte(v >> 24)
+	b[1] = byte(v >> 16)
+	b[2] = byte(v >> 8)
+	b[3] = byte(v)
+}
+
+// bePutUint64 is BEPutUint64 of Go's internal/byteorder.
+func bePutUint64(b []byte, v uint64) {
+	_ = b[7] // early bounds check to guarantee safety of writes below
+	b[0] = byte(v >> 56)
+	b[1] = byte(v >> 48)
+	b[2] = byte(v >> 40)
+	b[3] = byte(v >> 32)
+	b[4] = byte(v >> 24)
+	b[5] = byte(v >> 16)
+	b[6] = byte(v >> 8)
+	b[7] = byte(v)
+}
+
+type newlineFilteringReader struct {
+	wrapped io.Reader
+}
+
+func (r *newlineFilteringReader) Read(p []byte) int cant {
+	n := try r.wrapped.Read(p)
+	for n > 0 {
+		offset := 0
+		for i, b := range p[:n] {
+			if b != '\r' && b != '\n' {
+				if i != offset {
+					p[offset] = b
+				}
+				offset++
+			}
+		}
+		if offset > 0 {
+			return offset
+		}
+		// Previous buffer entirely whitespace, read again
+		n = try r.wrapped.Read(p)
+	}
+	return n
+}
+
+// NewDecoder constructs a new base64 stream decoder.
+//
+// A Read of it returns bytes or fails, never both: what was decoded before
+// a failure comes first, and the next Read fails. It fails with EOF at the
+// end of r; with UnexpectedEOF when r ends inside a block of 4 characters;
+// with CorruptInput, whose metadata "offset" counts from the start of the
+// piece of the input that was being decoded, as in Go; and with the error
+// of r as it is. Every later Read fails in the same way.
+//
+// The decoder keeps the address enc, which must live as long.
+//
+// Allocates: the decoder is one block of a, and is given back with its
+// method Free.
+func NewDecoder(enc *Encoding, r io.Reader, a mem.Allocator = context.allocator) *Decoder {
+	d := new(Decoder, a)
+	d.enc = enc
+	d.r = newlineFilteringReader{r}
+	d.alloc = a
+	return d
+}
+
+// DecodedLen returns the maximum length in bytes of the decoded data
+// corresponding to n bytes of base64-encoded data.
+func (enc *Encoding) DecodedLen(n int) int {
+	return decodedLen(n, enc.padChar)
+}
+
+func decodedLen(n int, padChar rune) int {
+	if padChar == NoPadding {
+		// Unpadded data may end with partial block of 2-3 characters.
+		return n/4*3 + n%4*6/8
+	}
+	// Padded base64 should always be a multiple of 4 characters in length.
+	return n / 4 * 3
+}
+
+// bytesOf returns the bytes of s without a copy. They are only read: a
+// string is never written to.
+func bytesOf(s string) []byte {
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}

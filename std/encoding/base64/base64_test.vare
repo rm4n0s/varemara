@@ -1,0 +1,613 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/base64/base64_test.go.
+
+package base64
+
+import (
+	"bytes"
+	"io"
+	"math"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// text returns the bytes as a string in temporary memory: Go's string(b).
+func text(b []byte) string {
+	return strings.FromBytes(b, context.temp)
+}
+
+// num returns the metadata key of err, and a number that no test expects
+// when it has none.
+func num(err error, key string) int {
+	v, ok := err.Int(key)
+	if !ok {
+		return -1 << 62
+	}
+	return int(v)
+}
+
+// lead returns a new dynamic array with the bytes of "lead": Go's
+// []byte("lead").
+func lead() [dynamic]byte {
+	b := make([dynamic]byte, 0, 4, context.temp)
+	b = append(b, "lead"...)
+	return b
+}
+
+type testpair struct {
+	decoded, encoded string
+}
+
+var pairs = []testpair{
+	// RFC 3548 examples
+	{"\x14\xfb\x9c\x03\xd9\x7e", "FPucA9l+"},
+	{"\x14\xfb\x9c\x03\xd9", "FPucA9k="},
+	{"\x14\xfb\x9c\x03", "FPucAw=="},
+
+	// RFC 4648 examples
+	{"", ""},
+	{"f", "Zg=="},
+	{"fo", "Zm8="},
+	{"foo", "Zm9v"},
+	{"foob", "Zm9vYg=="},
+	{"fooba", "Zm9vYmE="},
+	{"foobar", "Zm9vYmFy"},
+
+	// Wikipedia examples
+	{"sure.", "c3VyZS4="},
+	{"sure", "c3VyZQ=="},
+	{"sur", "c3Vy"},
+	{"su", "c3U="},
+	{"leasure.", "bGVhc3VyZS4="},
+	{"easure.", "ZWFzdXJlLg=="},
+	{"asure.", "YXN1cmUu"},
+	{"sure.", "c3VyZS4="},
+}
+
+// Do nothing to a reference base64 string (leave in standard format)
+func stdRef(ref string) string {
+	return ref
+}
+
+// Convert a reference string to URL-encoding
+func urlRef(ref string) string {
+	ref = strings.ReplaceAll(ref, "+", "-", context.temp)
+	ref = strings.ReplaceAll(ref, "/", "_", context.temp)
+	return ref
+}
+
+// Convert a reference string to raw, unpadded format
+func rawRef(ref string) string {
+	return strings.TrimRight(ref, "=")
+}
+
+// Both URL and unpadding conversions
+func rawURLRef(ref string) string {
+	return rawRef(urlRef(ref))
+}
+
+const encodeStd = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+// A nonstandard encoding with a funny padding character, for testing
+var funnyEncoding = NewEncoding(encodeStd).WithPadding('@')
+
+func funnyRef(ref string) string {
+	return strings.ReplaceAll(ref, "=", "@", context.temp)
+}
+
+type encodingTest struct {
+	enc  *Encoding           // Encoding to test
+	conv func(string) string // Reference string converter
+}
+
+// Strict returns a value: each of the strict encodings has a variable,
+// whose address the table has.
+var (
+	strictStd    = StdEncoding.Strict()
+	strictURL    = URLEncoding.Strict()
+	strictRawStd = RawStdEncoding.Strict()
+	strictRawURL = RawURLEncoding.Strict()
+	strictFunny  = funnyEncoding.Strict()
+)
+
+var encodingTests = []encodingTest{
+	{StdEncoding, stdRef},
+	{URLEncoding, urlRef},
+	{RawStdEncoding, rawRef},
+	{RawURLEncoding, rawURLRef},
+	{&funnyEncoding, funnyRef},
+	{&strictStd, stdRef},
+	{&strictURL, urlRef},
+	{&strictRawStd, rawRef},
+	{&strictRawURL, rawURLRef},
+	{&strictFunny, funnyRef},
+}
+
+var bigtest = testpair{
+	"Twas brillig, and the slithy toves",
+	"VHdhcyBicmlsbGlnLCBhbmQgdGhlIHNsaXRoeSB0b3Zlcw==",
+}
+
+func testEqual(t *testing.T, msg string, args ...any) bool {
+	if args[len(args)-2] != args[len(args)-1] {
+		t.Errorf(msg, args...)
+		return false
+	}
+	return true
+}
+
+// noError reports an error that a test does not expect: Go compares it
+// with nil through testEqual, and an error is not compared here.
+func noError(t *testing.T, what, input string, err error) {
+	if err != nil {
+		t.Errorf("%s(%q) = error %v, want nil", what, input, err)
+	}
+}
+
+func TestEncode(t *testing.T) {
+	for _, p := range pairs {
+		for _, tt := range encodingTests {
+			got := tt.enc.EncodeToString(bytesOf(p.decoded))
+			testEqual(t, "Encode(%q) = %q, want %q", p.decoded, got, tt.conv(p.encoded))
+			strings.Free(got)
+			dst := lead()
+			dst = tt.enc.AppendEncode(dst, bytesOf(p.decoded))
+			testEqual(t, `AppendEncode("lead", %q) = %q, want %q`, p.decoded, text(dst[:]), strings.Concat(context.temp, "lead", tt.conv(p.encoded)))
+		}
+	}
+}
+
+func TestEncoder(t *testing.T) {
+	for _, p := range pairs {
+		bb := strings.NewBuilder(context.temp)
+		encoder := NewEncoder(StdEncoding, &bb)
+		_, _ = encoder.Write(bytesOf(p.decoded))
+		_ = encoder.Close()
+		encoder.Free()
+		testEqual(t, "Encode(%q) = %q, want %q", p.decoded, bb.String(), p.encoded)
+	}
+}
+
+func TestEncoderBuffering(t *testing.T) {
+	input := bytesOf(bigtest.decoded)
+	for bs := 1; bs <= 12; bs++ {
+		bb := strings.NewBuilder(context.temp)
+		encoder := NewEncoder(StdEncoding, &bb)
+		defer encoder.Free()
+		for pos := 0; pos < len(input); pos += bs {
+			end := pos + bs
+			if end > len(input) {
+				end = len(input)
+			}
+			n, err := encoder.Write(input[pos:end])
+			noError(t, "Write", text(input[pos:end]), err)
+			testEqual(t, "Write(%q) gave length %v, want %v", input[pos:end], n, end-pos)
+		}
+		err := encoder.Close()
+		noError(t, "Close", "", err)
+		testEqual(t, "Encoding/%d of %q = %q, want %q", bs, bigtest.decoded, bb.String(), bigtest.encoded)
+	}
+}
+
+func TestDecode(t *testing.T) {
+	for _, p := range pairs {
+		for _, tt := range encodingTests {
+			encoded := tt.conv(p.encoded)
+			dbuf := make([]byte, tt.enc.DecodedLen(len(encoded)), context.temp)
+			count, err := tt.enc.Decode(dbuf, bytesOf(encoded))
+			noError(t, "Decode", encoded, err)
+			testEqual(t, "Decode(%q) = length %v, want %v", encoded, count, len(p.decoded))
+			testEqual(t, "Decode(%q) = %q, want %q", encoded, text(dbuf[0:count]), p.decoded)
+
+			dbuf, err = tt.enc.DecodeString(encoded)
+			noError(t, "DecodeString", encoded, err)
+			testEqual(t, "DecodeString(%q) = %q, want %q", encoded, text(dbuf), p.decoded)
+			free(dbuf)
+
+			dst := lead()
+			err = tt.enc.AppendDecode(&dst, bytesOf(encoded))
+			noError(t, "AppendDecode", p.encoded, err)
+			testEqual(t, `AppendDecode("lead", %q) = %q, want %q`, p.encoded, text(dst[:]), strings.Concat(context.temp, "lead", p.decoded))
+
+			// An array with room for the bytes, and for no more, does not grow.
+			dst2 := make([dynamic]byte, 0, len(p.decoded), context.temp)
+			err = tt.enc.AppendDecode(&dst2, bytesOf(encoded))
+			noError(t, "AppendDecode", p.encoded, err)
+			testEqual(t, `AppendDecode("", %q) = %q, want %q`, p.encoded, text(dst2[:]), p.decoded)
+			if cap(dst2) != len(p.decoded) {
+				t.Errorf("unexpected capacity growth: got %d, want %d", cap(dst2), len(p.decoded))
+			}
+		}
+	}
+}
+
+func TestDecoder(t *testing.T) {
+	for _, p := range pairs {
+		src := strings.NewReader(p.encoded)
+		decoder := NewDecoder(StdEncoding, &src)
+		defer decoder.Free()
+		dbuf := make([]byte, StdEncoding.DecodedLen(len(p.encoded)), context.temp)
+		count, err := decoder.Read(dbuf)
+		if err != nil && err.Tag != io.Reader.Read.EOF {
+			t.Fatal("Read failed", err)
+		}
+		testEqual(t, "Read from %q = length %v, want %v", p.encoded, count, len(p.decoded))
+		testEqual(t, "Decoding of %q = %q, want %q", p.encoded, text(dbuf[0:count]), p.decoded)
+		if err == nil {
+			_, err = decoder.Read(dbuf)
+		}
+		if err == nil || !err.HasRoute(Decoder.Read.EOF) {
+			t.Errorf("Read from %q = %v, want EOF", p.encoded, err)
+		}
+	}
+}
+
+func TestDecoderBuffering(t *testing.T) {
+	for bs := 1; bs <= 12; bs++ {
+		src := strings.NewReader(bigtest.encoded)
+		decoder := NewDecoder(StdEncoding, &src)
+		defer decoder.Free()
+		buf := make([]byte, len(bigtest.decoded)+12, context.temp)
+		var total int
+		var n int
+		var err error
+		for total = 0; total < len(bigtest.decoded) && err == nil; {
+			n, err = decoder.Read(buf[total : total+bs])
+			total += n
+		}
+		if err != nil && err.Tag != io.Reader.Read.EOF {
+			t.Errorf("Read from %q at pos %d = %d, unexpected error %v", bigtest.encoded, total, n, err)
+		}
+		testEqual(t, "Decoding/%d of %q = %q, want %q", bs, bigtest.encoded, text(buf[0:total]), bigtest.decoded)
+	}
+}
+
+// corruptTest is a row of TestDecodeCorrupt.
+type corruptTest struct {
+	input  string
+	offset int // -1 means no corruption.
+}
+
+func TestDecodeCorrupt(t *testing.T) {
+	testCases := []corruptTest{
+		{"", -1},
+		{"\n", -1},
+		{"AAA=\n", -1},
+		{"AAAA\n", -1},
+		{"!!!!", 0},
+		{"====", 0},
+		{"x===", 1},
+		{"=AAA", 0},
+		{"A=AA", 1},
+		{"AA=A", 2},
+		{"AA==A", 4},
+		{"AAA=AAAA", 4},
+		{"AAAAA", 4},
+		{"AAAAAA", 4},
+		{"A=", 1},
+		{"A==", 1},
+		{"AA=", 3},
+		{"AA==", -1},
+		{"AAA=", -1},
+		{"AAAA", -1},
+		{"AAAAAA=", 7},
+		{"YWJjZA=====", 8},
+		{"A!\n", 1},
+		{"A=\n", 1},
+	}
+	for _, tc := range testCases {
+		dbuf := make([]byte, StdEncoding.DecodedLen(len(tc.input)), context.temp)
+		_, err := StdEncoding.Decode(dbuf, bytesOf(tc.input))
+		if tc.offset == -1 {
+			if err != nil {
+				t.Error("Decoder wrongly detected corruption in", tc.input)
+			}
+			continue
+		}
+		if err == nil || !err.HasRoute(Encoding.Decode.CorruptInput) {
+			t.Error("Decoder failed to detect corruption in", tc)
+			continue
+		}
+		testEqual(t, "Corruption in %q at offset %v, want %v", tc.input, num(err, "offset"), tc.offset)
+	}
+}
+
+// In Go a deferred function recovers a panic of Decode and reports it.
+// Here a panic ends the program of the tests, which is a failure too.
+func TestDecodeBounds(t *testing.T) {
+	var buf [32]byte
+	s := StdEncoding.EncodeToString(buf[:], context.temp)
+	n, err := StdEncoding.Decode(buf[:], bytesOf(s))
+	if n != len(buf) || err != nil {
+		t.Fatalf("StdEncoding.Decode = %d, %v, want %d, nil", n, err, len(buf))
+	}
+}
+
+// lenTest is a row of TestEncodedLen and of TestDecodedLen.
+type lenTest struct {
+	enc  *Encoding
+	n    int
+	want int64
+}
+
+func TestEncodedLen(t *testing.T) {
+	tests := make([dynamic]lenTest, context.temp)
+	tests = append(tests, []lenTest{
+		{RawStdEncoding, 0, 0},
+		{RawStdEncoding, 1, 2},
+		{RawStdEncoding, 2, 3},
+		{RawStdEncoding, 3, 4},
+		{RawStdEncoding, 7, 10},
+		{StdEncoding, 0, 0},
+		{StdEncoding, 1, 4},
+		{StdEncoding, 2, 4},
+		{StdEncoding, 3, 4},
+		{StdEncoding, 4, 8},
+		{StdEncoding, 7, 12},
+	}...)
+	// check overflow
+	switch strconv.IntSize {
+	case 32:
+		tests = append(tests, lenTest{RawStdEncoding, (math.MaxInt-5)/8 + 1, 357913942})
+		tests = append(tests, lenTest{RawStdEncoding, math.MaxInt/4*3 + 2, math.MaxInt})
+	case 64:
+		tests = append(tests, lenTest{RawStdEncoding, (math.MaxInt-5)/8 + 1, 1537228672809129302})
+		tests = append(tests, lenTest{RawStdEncoding, math.MaxInt/4*3 + 2, math.MaxInt})
+	}
+	for _, tt := range tests {
+		if got := tt.enc.EncodedLen(tt.n); int64(got) != tt.want {
+			t.Errorf("EncodedLen(%d): got %d, want %d", tt.n, got, tt.want)
+		}
+	}
+}
+
+func TestDecodedLen(t *testing.T) {
+	tests := make([dynamic]lenTest, context.temp)
+	tests = append(tests, []lenTest{
+		{RawStdEncoding, 0, 0},
+		{RawStdEncoding, 2, 1},
+		{RawStdEncoding, 3, 2},
+		{RawStdEncoding, 4, 3},
+		{RawStdEncoding, 10, 7},
+		{StdEncoding, 0, 0},
+		{StdEncoding, 4, 3},
+		{StdEncoding, 8, 6},
+	}...)
+	// check overflow
+	switch strconv.IntSize {
+	case 32:
+		tests = append(tests, lenTest{RawStdEncoding, math.MaxInt/6 + 1, 268435456})
+		tests = append(tests, lenTest{RawStdEncoding, math.MaxInt, 1610612735})
+	case 64:
+		tests = append(tests, lenTest{RawStdEncoding, math.MaxInt/6 + 1, 1152921504606846976})
+		tests = append(tests, lenTest{RawStdEncoding, math.MaxInt, 6917529027641081855})
+	}
+	for _, tt := range tests {
+		if got := tt.enc.DecodedLen(tt.n); int64(got) != tt.want {
+			t.Errorf("DecodedLen(%d): got %d, want %d", tt.n, got, tt.want)
+		}
+	}
+}
+
+func TestBig(t *testing.T) {
+	n := 3*1000 + 1
+	raw := make([]byte, n, context.temp)
+	const alpha = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	for i := 0; i < n; i++ {
+		raw[i] = alpha[i%len(alpha)]
+	}
+	var encoded bytes.Buffer
+	defer encoded.Free()
+	w := NewEncoder(StdEncoding, &encoded)
+	defer w.Free()
+	nn, err := w.Write(raw)
+	if nn != n || err != nil {
+		t.Fatalf("Encoder.Write(raw) = %d, %v want %d, nil", nn, err, n)
+	}
+	err = w.Close()
+	if err != nil {
+		t.Fatalf("Encoder.Close() = %v want nil", err)
+	}
+	r := NewDecoder(StdEncoding, &encoded)
+	defer r.Free()
+	decoded, err := io.ReadAll(r, context.temp)
+	if err != nil {
+		t.Fatalf("io.ReadAll(NewDecoder(...)): %v", err)
+	}
+
+	if !bytes.Equal(raw, decoded) {
+		var i int
+		for i = 0; i < len(decoded) && i < len(raw); i++ {
+			if decoded[i] != raw[i] {
+				break
+			}
+		}
+		t.Errorf("Decode(Encode(%d-byte string)) failed at offset %d", n, i)
+	}
+}
+
+func TestNewLineCharacters(t *testing.T) {
+	// Each of these should decode to the string "sure", without errors.
+	const expected = "sure"
+	examples := []string{
+		"c3VyZQ==",
+		"c3VyZQ==\r",
+		"c3VyZQ==\n",
+		"c3VyZQ==\r\n",
+		"c3VyZ\r\nQ==",
+		"c3V\ryZ\nQ==",
+		"c3V\nyZ\rQ==",
+		"c3VyZ\nQ==",
+		"c3VyZQ\n==",
+		"c3VyZQ=\n=",
+		"c3VyZQ=\r\n\r\n=",
+	}
+	for _, e := range examples {
+		buf, err := StdEncoding.DecodeString(e, context.temp)
+		if err != nil {
+			t.Errorf("Decode(%q) failed: %v", e, err)
+			continue
+		}
+		if s := text(buf); s != expected {
+			t.Errorf("Decode(%q) = %q, want %q", e, s, expected)
+		}
+	}
+}
+
+type nextRead struct {
+	n   int  // bytes to return
+	err bool // whether to fail: Go has the error to return
+}
+
+// faultInjectReader returns data from source, rate-limited
+// and with the errors as written to next. (Go's has a channel, and the
+// bytes of a row come together with its error.)
+type faultInjectReader struct {
+	source string
+	next   []nextRead
+}
+
+func (r *faultInjectReader) Read(p []byte) int cant MyError, TooManyReads {
+	if len(r.next) == 0 {
+		fail TooManyReads("a Read after the error")
+	}
+	nr := r.next[0]
+	r.next = r.next[1:]
+	if nr.err {
+		fail MyError("my error")
+	}
+	if len(p) > nr.n {
+		p = p[:nr.n]
+	}
+	n := copy(p, bytesOf(r.source))
+	r.source = r.source[n:]
+	return n
+}
+
+// tests that we don't ignore errors from our underlying reader
+//
+// Go's reads on another goroutine and waits 5 seconds for it: a Decoder
+// that asks its reader again and again blocks on the channel of the
+// reader. Here such a Decoder gets the error TooManyReads.
+func TestDecoderIssue3577(t *testing.T) {
+	r := faultInjectReader{
+		source: "VHdhcyBicmlsbGlnLCBhbmQgdGhlIHNsaXRoeSB0b3Zlcw==", // twas brillig...
+		next:   []nextRead{{5, false}, {10, false}, {0, true}},
+	}
+	d := NewDecoder(StdEncoding, &r)
+	defer d.Free()
+	_, err := io.ReadAll(d)
+	if err == nil || !err.HasRoute(Decoder.read->newlineFilteringReader.Read->faultInjectReader.Read.MyError) {
+		t.Errorf("got error %v; want MyError", err)
+	}
+	var p [4]byte
+	if _, err = d.Read(p[:]); err == nil || err.Tag != faultInjectReader.Read.MyError {
+		t.Errorf("the Read after it: got error %v; want MyError", err)
+	}
+}
+
+func TestDecoderIssue4779(t *testing.T) {
+	encoded := `CP/EAT8AAAEF
+AQEBAQEBAAAAAAAAAAMAAQIEBQYHCAkKCwEAAQUBAQEBAQEAAAAAAAAAAQACAwQFBgcICQoLEAAB
+BAEDAgQCBQcGCAUDDDMBAAIRAwQhEjEFQVFhEyJxgTIGFJGhsUIjJBVSwWIzNHKC0UMHJZJT8OHx
+Y3M1FqKygyZEk1RkRcKjdDYX0lXiZfKzhMPTdePzRieUpIW0lcTU5PSltcXV5fVWZnaGlqa2xtbm
+9jdHV2d3h5ent8fX5/cRAAICAQIEBAMEBQYHBwYFNQEAAhEDITESBEFRYXEiEwUygZEUobFCI8FS
+0fAzJGLhcoKSQ1MVY3M08SUGFqKygwcmNcLSRJNUoxdkRVU2dGXi8rOEw9N14/NGlKSFtJXE1OT0
+pbXF1eX1VmZ2hpamtsbW5vYnN0dXZ3eHl6e3x//aAAwDAQACEQMRAD8A9VSSSSUpJJJJSkkkJ+Tj
+1kiy1jCJJDnAcCTykpKkuQ6p/jN6FgmxlNduXawwAzaGH+V6jn/R/wCt71zdn+N/qL3kVYFNYB4N
+ji6PDVjWpKp9TSXnvTf8bFNjg3qOEa2n6VlLpj/rT/pf567DpX1i6L1hs9Py67X8mqdtg/rUWbbf
++gkp0kkkklKSSSSUpJJJJT//0PVUkkklKVLq3WMDpGI7KzrNjADtYNXvI/Mqr/Pd/q9W3vaxjnvM
+NaCXE9gNSvGPrf8AWS3qmba5jjsJhoB0DAf0NDf6sevf+/lf8Hj0JJATfWT6/dV6oXU1uOLQeKKn
+EQP+Hubtfe/+R7Mf/g7f5xcocp++Z11JMCJPgFBxOg7/AOuqDx8I/ikpkXkmSdU8mJIJA/O8EMAy
+j+mSARB/17pKVXYWHXjsj7yIex0PadzXMO1zT5KHoNA3HT8ietoGhgjsfA+CSnvvqh/jJtqsrwOv
+2b6NGNzXfTYexzJ+nU7/ALkf4P8Awv6P9KvTQQ4AgyDqCF85Pho3CTB7eHwXoH+LT65uZbX9X+o2
+bqbPb06551Y4
+`
+	encodedShort := strings.ReplaceAll(encoded, "\n", "", context.temp)
+
+	src := strings.NewReader(encoded)
+	dec := NewDecoder(StdEncoding, &src)
+	defer dec.Free()
+	res1, err := io.ReadAll(dec, context.temp)
+	if err != nil {
+		t.Errorf("ReadAll failed: %v", err)
+	}
+
+	src2 := strings.NewReader(encodedShort)
+	dec2 := NewDecoder(StdEncoding, &src2)
+	defer dec2.Free()
+	var res2 []byte
+	res2, err = io.ReadAll(dec2, context.temp)
+	if err != nil {
+		t.Errorf("ReadAll failed: %v", err)
+	}
+
+	if !bytes.Equal(res1, res2) {
+		t.Error("Decoded results not equal")
+	}
+}
+
+// DecodeString gives no bytes beside its error: the error has their number,
+// and Decode writes them.
+func TestDecoderIssue7733(t *testing.T) {
+	_, err := StdEncoding.DecodeString("YWJjZA=====")
+	if err == nil || !err.HasRoute(Encoding.DecodeString.CorruptInput) || num(err, "offset") != 8 || num(err, "n") != 4 {
+		t.Errorf("Error = %v; want CorruptInput at 8", err)
+	}
+	var s [8]byte
+	_, err = StdEncoding.Decode(s[:], bytesOf("YWJjZA====="))
+	if err == nil || num(err, "offset") != 8 || num(err, "n") != 4 || text(s[:4]) != "abcd" {
+		t.Errorf("Decode = %q, %v; want abcd", s[:4], err)
+	}
+}
+
+func TestDecoderIssue15656(t *testing.T) {
+	_, err := strictStd.DecodeString("WvLTlMrX9NpYDQlEIFlnDB==")
+	if err == nil || !err.HasRoute(Encoding.DecodeString.CorruptInput) || num(err, "offset") != 22 {
+		t.Errorf("Error = %v; want CorruptInput at 22", err)
+	}
+	b, err := strictStd.DecodeString("WvLTlMrX9NpYDQlEIFlnDA==")
+	if err != nil {
+		t.Errorf("Error = %v; want nil", err)
+	}
+	free(b)
+	b, err = StdEncoding.DecodeString("WvLTlMrX9NpYDQlEIFlnDB==")
+	if err != nil {
+		t.Errorf("Error = %v; want nil", err)
+	}
+	free(b)
+}
+
+func TestDecoderRaw(t *testing.T) {
+	source := "AAAAAA"
+	want := []byte{0, 0, 0, 0}
+
+	// Direct.
+	dec1, err := RawURLEncoding.DecodeString(source, context.temp)
+	if err != nil || !bytes.Equal(dec1, want) {
+		t.Errorf("RawURLEncoding.DecodeString(%q) = %x, %v, want %x, nil", source, dec1, err, want)
+	}
+
+	// Through reader. Used to fail.
+	src := strings.NewReader(source)
+	r := NewDecoder(RawURLEncoding, &src)
+	defer r.Free()
+	limited := io.LimitedReader{R: r, N: 100}
+	dec2, err := io.ReadAll(&limited, context.temp)
+	if err != nil || !bytes.Equal(dec2, want) {
+		t.Errorf("reading NewDecoder(RawURLEncoding, %q) = %x, %v, want %x, nil", source, dec2, err, want)
+	}
+
+	// Should work with padding.
+	src = strings.NewReader("AAAAAA==")
+	r2 := NewDecoder(URLEncoding, &src)
+	defer r2.Free()
+	dec3, err := io.ReadAll(r2, context.temp)
+	if err != nil || !bytes.Equal(dec3, want) {
+		t.Errorf("reading NewDecoder(URLEncoding, %q) = %x, %v, want %x, nil", "AAAAAA==", dec3, err, want)
+	}
+}
