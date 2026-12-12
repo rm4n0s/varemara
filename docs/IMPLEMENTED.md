@@ -1837,3 +1837,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **The limit of `15.1-many` is 32 MB and not 8**: the address sanitizer keeps freed memory for a while, 16 MB in this program. Natively and through C without it the memory grows by less than 8 MB.
   - **`sched_yield`, the names and the file** are as planned, but for `thread_linux.vare`: its functions are in `os_linux.vare`.
+
+## 15.2 The heap
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-15.2-heap
+- **Summary:** the heap of a program without C: 22 sizes of blocks up to 32 KB, each with a list of free blocks, chunks of pages and a mutex of its own; larger blocks have pages of their own, which go back to the system and grow with `mremap`.
+- **Main files:** `std/runtime/heap_linux.vare`, `std/runtime/os_linux.vare`, SPEC §16.6.
+- **Tests:** `testdata/run/15.2-heap`: 800,000 times a block is taken, resized or given back, from one thread and then from eight, with sizes from 0 to 100,000 bytes and alignments up to 8 KB; each block is filled with a pattern that is checked before it changes, and new memory is checked for zeros. Every test of the library and its leak check run on this heap natively.
+- **Measured:** eight threads that each take and give back two million blocks: with one mutex for the heap 5.0 s for mixed sizes and 4.2 s for one size, with a mutex for each size 1.8 s and 3.9 s. So each size has its own, as the plan says for this case.
+- **Deviations and follow-ups:**
+  - **The test is a program and not `std/runtime/heap_test.vare`**, so that the heap of the C library does the same work with the sanitizers looking on. It has 400,000 steps on one thread and 50,000 on each of eight, in place of a million: it runs in eight variants.
+  - **Eight threads that use one size still wait for each other**: 240 ns for a pair, where the heap of the C library, which has a part for each thread, needs a few. The plan stops here ("nothing more"); a cache of blocks for each thread is what would help.

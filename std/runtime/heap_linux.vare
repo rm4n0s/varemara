@@ -1,0 +1,226 @@
+package runtime
+
+import "unsafe"
+
+// The heap of a program that is built without C (SPEC §11.4, §16.6), over
+// pages from the kernel. It is made of size classes: 16, 32 and 48 bytes,
+// then every power of two and the number half-way to the next, up to 32 KB.
+// A class has a list of the blocks that were given back, and a chunk of pages
+// that new blocks are cut from. A larger block, and one with an alignment
+// above 16 bytes, has pages of its own, which go back to the kernel when it
+// is freed; a chunk never does.
+//
+// The design is the one of the first allocators with segregated lists; no
+// code is taken from anywhere.
+
+// A blockHead stands in front of every block.
+type blockHead struct {
+	// info is the class of a small block, and for a block with pages of its
+	// own how many bytes those have: a class is below 64, and a page is not.
+	info uintptr
+	base unsafe.Pointer // the first of those pages
+}
+
+const headSize = 16
+
+func headOf(p unsafe.Pointer) *blockHead {
+	return (*blockHead)(unsafe.Add(p, -headSize))
+}
+
+const (
+	numClasses = 22
+	maxSmall   = 32 << 10 // the largest block of a class
+	minChunk   = 64 << 10
+	maxChunk   = 1 << 20
+)
+
+// A sizeClass has the blocks of one size. Every class has a mutex of its own,
+// so that threads that use blocks of different sizes do not wait for each
+// other.
+type sizeClass struct {
+	lock  uint32
+	free  unsafe.Pointer // the block that was freed last; its first word is the address of the next
+	fresh unsafe.Pointer // the part of the last chunk that no block was cut from yet
+	room  uintptr        // how many bytes that part has
+	chunk uintptr        // the size of the last chunk
+	spare [3]uintptr     // the rest of a line of the cache of the processor, 64 bytes
+}
+
+var classes [numClasses]sizeClass
+
+// classSize returns the size of the blocks of a class.
+func classSize(class uintptr) uintptr {
+	if class < 4 {
+		return (class + 1) * 16
+	}
+	// 96, 128, 192, 256: two classes for every power of two.
+	shift := class / 2
+	if class%2 == 0 {
+		return 24 << shift
+	}
+	return 32 << shift
+}
+
+// classOf returns the smallest class whose blocks have size bytes; size is
+// not above maxSmall.
+func classOf(size uintptr) uintptr {
+	if size <= 64 {
+		if size == 0 {
+			return 0
+		}
+		return (size - 1) / 16
+	}
+	class := uintptr(4)
+	for limit := uintptr(128); size > limit; limit *= 2 {
+		class += 2
+	}
+	// The class and the one behind it have the sizes 3/4 of limit and limit.
+	if size > classSize(class) {
+		class++
+	}
+	return class
+}
+
+// osAlloc returns size bytes whose address is a multiple of align, all
+// zero, or nil when the system has no memory. A block of no bytes is a
+// block of the smallest class.
+func osAlloc(size, align uintptr) unsafe.Pointer {
+	if size > maxSmall || align > maxAlign {
+		return allocPages(size, align)
+	}
+	class := classOf(size)
+	c := &classes[class]
+	osMutexLock(unsafe.Pointer(&c.lock))
+	if p := c.free; p != nil {
+		c.free = *(*unsafe.Pointer)(p)
+		osMutexUnlock(unsafe.Pointer(&c.lock))
+		memZero(p, size)
+		return p
+	}
+	stride := classSize(class) + headSize
+	if c.room < stride && !c.extend() {
+		osMutexUnlock(unsafe.Pointer(&c.lock))
+		return nil
+	}
+	p := unsafe.Add(c.fresh, headSize)
+	c.fresh = unsafe.Add(c.fresh, stride)
+	c.room -= stride
+	osMutexUnlock(unsafe.Pointer(&c.lock))
+	headOf(p).info = class
+	return p // memory from the kernel is zero
+}
+
+// extend gives the class a new chunk, of twice the size of the one before. The
+// caller holds the mutex. What was left of the old chunk is less than a
+// block, and is lost.
+func (c *sizeClass) extend() bool {
+	size := c.chunk * 2
+	if size < minChunk {
+		size = minChunk
+	}
+	if size > maxChunk {
+		size = maxChunk
+	}
+	p := osPageAlloc(size)
+	if p == nil {
+		return false
+	}
+	c.fresh, c.room, c.chunk = p, size, size
+	return true
+}
+
+// allocPages is osAlloc for a block with pages of its own.
+func allocPages(size, align uintptr) unsafe.Pointer {
+	if align < maxAlign {
+		align = maxAlign
+	}
+	if size > maxAlloc-2*align-pageSize {
+		return nil
+	}
+	// The head needs the room of one alignment; the pages start at a
+	// multiple of pageSize and no more.
+	room := size + align
+	if align > pageSize {
+		room += align
+	}
+	room = (room + pageSize - 1) &^ (pageSize - 1)
+	base := osPageAlloc(room)
+	if base == nil {
+		return nil
+	}
+	p := unsafe.Pointer((uintptr(base) + headSize + align - 1) &^ (align - 1))
+	*headOf(p) = blockHead{room, base}
+	return p
+}
+
+// osFree gives back a block of osAlloc or osRealloc.
+func osFree(p unsafe.Pointer) {
+	if p == nil {
+		return
+	}
+	h := headOf(p)
+	if h.info >= numClasses {
+		osPageFree(h.base, h.info)
+		return
+	}
+	c := &classes[h.info]
+	osMutexLock(unsafe.Pointer(&c.lock))
+	*(*unsafe.Pointer)(p) = c.free
+	c.free = p
+	osMutexUnlock(unsafe.Pointer(&c.lock))
+}
+
+// osRealloc makes the block at p, of oldSize bytes, newSize bytes long:
+// the bytes that both sizes have stay, the new ones are zero. It returns
+// the new address, or nil when the system has no memory; the block at p
+// is then as before.
+func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if p == nil {
+		return osAlloc(newSize, align)
+	}
+	h := headOf(p)
+	if h.info < numClasses {
+		if newSize <= maxSmall && classOf(newSize) == h.info {
+			if newSize > oldSize {
+				memZero(unsafe.Add(p, oldSize), newSize-oldSize)
+			}
+			return p
+		}
+	} else if newSize > maxSmall && align <= maxAlign && newSize <= maxAlloc-pageSize-headSize {
+		// The kernel moves pages by changing its tables: nothing is copied.
+		// The head is 16 bytes behind the start of the pages, so the block
+		// is found where it was, from there.
+		if offset := uintptr(p) - uintptr(h.base); offset == headSize {
+			room := (newSize + headSize + pageSize - 1) &^ (pageSize - 1)
+			if newSize < oldSize {
+				// A page that stays has zeros behind the block from now on:
+				// that is what it shows when the block grows again.
+				keep := room - headSize
+				if keep > oldSize {
+					keep = oldSize
+				}
+				memZero(unsafe.Add(p, newSize), keep-newSize)
+			}
+			if room != h.info {
+				base, err := syscall(sysMremap, uintptr(h.base), h.info, room, mremapMayMove, 0, 0)
+				if err != 0 {
+					return nil
+				}
+				p = unsafe.Add(unsafe.Pointer(uintptr(base)), headSize)
+				*headOf(p) = blockHead{room, unsafe.Pointer(uintptr(base))}
+			}
+			return p
+		}
+	}
+	q := osAlloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	n := oldSize
+	if newSize < n {
+		n = newSize
+	}
+	memMove(q, p, n)
+	osFree(p)
+	return q
+}

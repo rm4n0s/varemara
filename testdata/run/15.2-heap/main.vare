@@ -1,0 +1,143 @@
+// The heap under load: blocks of random sizes, each filled with a pattern
+// of its own that is checked before the block is freed or made larger, from
+// one thread and then from eight. A block that the heap gives out twice, a
+// byte that is not zero at the start, and a byte that a Resize loses end the
+// program.
+package main
+
+import (
+	"mem"
+	"thread"
+	"unsafe"
+)
+
+// A block is one that the program holds. Its bytes are tag, tag+1, ...
+type block struct {
+	p     unsafe.Pointer
+	size  uintptr
+	align uintptr
+	tag   byte
+}
+
+func at(p unsafe.Pointer, i uintptr) *byte { return (*byte)(unsafe.Add(p, i)) }
+
+// step is the distance between the bytes of a block that are written and
+// looked at: all of a small one, and some 64 of a large one.
+func step(size uintptr) uintptr {
+	if size <= 256 {
+		return 1
+	}
+	return size/64 | 1
+}
+
+func (b *block) fill() {
+	for i := uintptr(0); i < b.size; i += step(b.size) {
+		*at(b.p, i) = b.tag + byte(i)
+	}
+	if b.size > 0 {
+		*at(b.p, b.size-1) = b.tag + byte(b.size-1)
+	}
+}
+
+func (b *block) check(size uintptr) {
+	for i := uintptr(0); i < size; i += step(b.size) {
+		if *at(b.p, i) != b.tag+byte(i) {
+			panic("a block has lost what was written to it")
+		}
+	}
+}
+
+func zeros(p unsafe.Pointer, from, to uintptr) {
+	stride := step(to - from)
+	for i := from; i < to; i += stride {
+		if *at(p, i) != 0 {
+			panic("new memory is not zero")
+		}
+	}
+	if to > from && *at(p, to-1) != 0 {
+		panic("new memory is not zero at its end")
+	}
+}
+
+// work takes and gives back blocks, n times, with the numbers that follow
+// from seed.
+func work(seed uint64, n int) {
+	heap := mem.Heap()
+	var held [256]block
+	x := seed
+	next := func(limit uint64) uint64 {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+		return x % limit
+	}
+	for i := range n {
+		b := &held[next(256)]
+		size := uintptr(next(200))
+		switch next(64) {
+		case 0:
+			size = uintptr(next(100000)) // pages of its own, now and then
+		case 1, 2, 3, 4:
+			size = uintptr(next(5000))
+		}
+		switch {
+		case b.p == nil:
+			b.align = uintptr(1) << next(5)
+			if next(500) == 0 {
+				b.align = uintptr(1) << next(14)
+			}
+			b.p = heap.Alloc(size, b.align)
+			if b.p == nil || uintptr(b.p)%b.align != 0 {
+				panic("no block, or not where it was asked for")
+			}
+			zeros(b.p, 0, size)
+		case next(3) == 0:
+			b.check(b.size)
+			heap.Free(b.p)
+			*b = block{}
+			continue
+		default:
+			b.check(b.size)
+			p := heap.Resize(b.p, b.size, size, b.align)
+			if p == nil || uintptr(p)%b.align != 0 {
+				panic("no block, or not where it was asked for")
+			}
+			b.p = p
+			if size < b.size {
+				b.check(size)
+			} else {
+				b.check(b.size)
+			}
+			if size > b.size {
+				zeros(p, b.size, size)
+			}
+		}
+		b.size = size
+		b.tag = byte(i)
+		b.fill()
+	}
+	for i := range held {
+		if held[i].p != nil {
+			held[i].check(held[i].size)
+			heap.Free(held[i].p)
+		}
+	}
+}
+
+func main() {
+	work(1, 400000)
+	println("one thread: ok")
+	var threads [8]*thread.Thread
+	for i := range threads {
+		t, err := thread.Start(func() cant { work(uint64(i)+7, 50000) })
+		if err != nil {
+			println(err)
+			return
+		}
+		threads[i] = t
+	}
+	for _, t := range threads {
+		_ = t.Join()
+	}
+	println("eight threads: ok")
+}

@@ -24,6 +24,7 @@ const (
 	sysPread64      = 17
 	sysPwrite64     = 18
 	sysSchedYield   = 24
+	sysMremap       = 25
 	sysNanosleep    = 35
 	sysGetpid       = 39
 	sysFsync        = 74
@@ -151,11 +152,12 @@ func memCompare(a, b unsafe.Pointer, n uintptr) int { return memcmp0(a, b, n) }
 // maxAlign is what the address of every block of osAlloc is a multiple of.
 const maxAlign = 16
 
-// The numbers of Linux for mmap: memory that can be read and written;
-// private memory that is no file.
+// The numbers of Linux for mmap and mremap: memory that can be read and
+// written; private memory that is no file; pages that may move.
 const (
-	protRW      = 1 | 2
-	mapPrivAnon = 0x02 | 0x20
+	protRW        = 1 | 2
+	mapPrivAnon   = 0x02 | 0x20
+	mremapMayMove = 1
 )
 
 // pageSize is the size of a page: the only one of this processor that a
@@ -181,81 +183,6 @@ func osPageAlloc(n uintptr) unsafe.Pointer {
 // osPageFree gives the n bytes of pages at p back to the system.
 func osPageFree(p unsafe.Pointer, n uintptr) {
 	rawSyscall(sysMunmap, uintptr(p), n, 0, 0, 0, 0)
-}
-
-// The heap, as simple as it can be (step 15.2 writes the one that is fast):
-// every block has pages of its own. In front of the block stand the address
-// of its pages and their size.
-
-// A pageHead stands in front of every block of the heap.
-type pageHead struct {
-	base unsafe.Pointer
-	size uintptr
-}
-
-func headOf(p unsafe.Pointer) *pageHead {
-	return (*pageHead)(unsafe.Add(p, -int(unsafe.Sizeof(pageHead{}))))
-}
-
-// osAlloc returns size bytes whose address is a multiple of align, all
-// zero, or nil when the system has no memory. A block of no bytes is a
-// block of one.
-func osAlloc(size, align uintptr) unsafe.Pointer {
-	if align < maxAlign {
-		align = maxAlign
-	}
-	if size > maxAlloc-align-pageSize {
-		return nil
-	}
-	room := size + align
-	if align > pageSize {
-		room += align
-	}
-	room = (room + pageSize) &^ (pageSize - 1)
-	base := osPageAlloc(room)
-	if base == nil {
-		return nil
-	}
-	p := unsafe.Pointer((uintptr(base) + unsafe.Sizeof(pageHead{}) + align - 1) &^ (align - 1))
-	*headOf(p) = pageHead{base, room}
-	return p
-}
-
-// osFree gives back a block of osAlloc or osRealloc.
-func osFree(p unsafe.Pointer) {
-	if p == nil {
-		return
-	}
-	h := *headOf(p)
-	osPageFree(h.base, h.size)
-}
-
-// osRealloc makes the block at p, of oldSize bytes, newSize bytes long:
-// the bytes that both sizes have stay, the new ones are zero. It returns
-// the new address, or nil when the system has no memory; the block at p
-// is then as before.
-func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
-	if p == nil {
-		return osAlloc(newSize, align)
-	}
-	h := headOf(p)
-	if offset := uintptr(p) - uintptr(h.base); newSize <= h.size-offset {
-		if newSize > oldSize {
-			memZero(unsafe.Add(p, oldSize), newSize-oldSize)
-		}
-		return p
-	}
-	q := osAlloc(newSize+newSize/2, align) // it will grow again
-	if q == nil {
-		return nil
-	}
-	n := oldSize
-	if newSize < n {
-		n = newSize
-	}
-	memMove(q, p, n)
-	osFree(p)
-	return q
 }
 
 // Waiting on a word is the system call futex, and a mutex and a condition
