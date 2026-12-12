@@ -1,0 +1,184 @@
+// Package docs holds the documents of the repository. Its tests compile
+// the code in the ones that people learn the language from.
+package docs
+
+import (
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
+	"github.com/rm4n0s/varemara/std"
+)
+
+// documents are the files whose code is checked.
+var documents = []string{"../README.md", "GUIDE.md", "AI_GUIDE.md"}
+
+// A block is a piece of code of a document.
+type block struct {
+	where   string          // the document and the line of the code's first line
+	marks   map[string]bool // what stands behind "vare" in its first line: fragment, wrong
+	code    string
+	prelude string // declarations that the reader does not see, see readBlocks
+	output  string // what the program prints, when the document says so
+	runs    bool   // the document has an output for it
+}
+
+// readBlocks returns the blocks of a document that start with ```vare.
+// After "vare" may stand marks: "fragment" for statements, which the test
+// puts in a function, and "wrong" for code that must not compile. A
+// comment of the document that starts with "<!-- vare" holds declarations
+// that the next block needs and the reader can do without. A block
+// ```output behind a block is what that program prints.
+func readBlocks(t *testing.T, name string) []block {
+	t.Helper()
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocks []block
+	prelude := ""
+	lines := strings.Split(string(data), "\n")
+	for i := 0; i < len(lines); i++ {
+		// until returns the lines up to the one that is end, and goes there.
+		until := func(end string) string {
+			start := i + 1
+			for i++; i < len(lines) && lines[i] != end; i++ {
+			}
+			if i == len(lines) {
+				t.Fatalf("%s:%d: no line %q ends this", name, start, end)
+			}
+			return strings.Join(lines[start:i], "\n") + "\n"
+		}
+		switch line := lines[i]; {
+		case line == "<!-- vare":
+			prelude = until("-->")
+		case line == "```vare" || strings.HasPrefix(line, "```vare,"):
+			b := block{where: name + ":" + strconv.Itoa(i+2), marks: map[string]bool{}, prelude: prelude}
+			prelude = ""
+			for _, mark := range strings.Split(line, ",")[1:] {
+				if mark != "fragment" && mark != "wrong" {
+					t.Errorf("%s:%d: unknown mark %s", name, i+1, mark)
+				}
+				b.marks[mark] = true
+			}
+			b.code = until("```")
+			blocks = append(blocks, b)
+		case line == "```output":
+			if len(blocks) == 0 {
+				t.Fatalf("%s:%d: an output without a program", name, i+1)
+			}
+			last := &blocks[len(blocks)-1]
+			last.output, last.runs = until("```"), true
+		case strings.HasPrefix(line, "```"):
+			until("```")
+		}
+	}
+	return blocks
+}
+
+// libraryPaths returns the packages of the library by the name that a
+// program uses them with.
+func libraryPaths(t *testing.T) map[string]string {
+	t.Helper()
+	paths := map[string]string{}
+	err := fs.WalkDir(std.FS, ".", func(file string, _ fs.DirEntry, err error) error {
+		dir := path.Dir(file)
+		// A program writes the import of "c" itself: too many variables
+		// have the name.
+		if err == nil && path.Ext(file) == ".vare" && !strings.HasPrefix(dir, "internal") && dir != "c" {
+			paths[path.Base(dir)] = dir
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return paths
+}
+
+// program returns the source of the program that a block stands for. The
+// first line of the source is the test's, so that the line n of the block
+// is the line n+1 of the program.
+func (b block) program(library map[string]string) string {
+	if strings.HasPrefix(b.code, "package ") {
+		return "\n" + b.code
+	}
+	all := regexp.MustCompile(`//.*`).ReplaceAllString(b.code+b.prelude, "")
+	var first strings.Builder
+	first.WriteString("package main; ")
+	var names []string
+	for name := range library {
+		used := regexp.MustCompile(`(^|[^\w."])` + name + `\.[A-Za-z]`)
+		if used.MatchString(all) && !strings.Contains(all, `"`+library[name]+`"`) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		first.WriteString("import " + strconv.Quote(library[name]) + "; ")
+	}
+	code := b.code
+	if b.marks["fragment"] {
+		first.WriteString("func example() cant {")
+		code += "}\n"
+	}
+	text := first.String() + "\n" + code + b.prelude
+	if !strings.Contains(text, "\nfunc main()") {
+		text += "func main() {}\n"
+	}
+	return text
+}
+
+// TestCode checks every block of code of the documents: one that is marked
+// wrong has a comment // ERROR "text" on each line that has a diagnostic,
+// and no other block has a diagnostic. A block with an output is built and
+// run.
+func TestCode(t *testing.T) {
+	library := libraryPaths(t)
+	compiler := testutil.BuildCompiler(t)
+	for _, name := range documents {
+		blocks := readBlocks(t, name)
+		if len(blocks) == 0 {
+			t.Errorf("%s has no code", name)
+		}
+		for _, b := range blocks {
+			t.Run(b.where, func(t *testing.T) {
+				t.Parallel()
+				dir := filepath.Join(t.TempDir(), "example")
+				if err := os.Mkdir(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				source := b.program(library)
+				if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(source), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				marks := testutil.ErrorCheck(t, dir)
+				if wrong := b.marks["wrong"]; wrong != (marks > 0) {
+					t.Errorf("marked wrong: %t, and %d lines with an ERROR", wrong, marks)
+				}
+				if t.Failed() {
+					t.Logf("the program:\n%s", source)
+					return
+				}
+				if !b.runs {
+					return
+				}
+				variants := testutil.Variants(t)
+				if len(variants) == 0 {
+					t.Skip("no C compiler is installed: gcc or clang is needed to run the program")
+				}
+				got := testutil.BuildAndRun(t, compiler, dir, variants[0])
+				for _, diff := range testutil.Compare(testutil.Expectation{Output: []byte(b.output)}, got) {
+					t.Error(diff)
+				}
+			})
+		}
+	}
+}

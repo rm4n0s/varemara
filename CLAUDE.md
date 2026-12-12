@@ -26,6 +26,7 @@ Before reporting a task as finished, run `gofmt`, `go vet ./...`, `golangci-lint
 ## Layout
 - `docs/SPEC.md` is the language and compiler specification
 - `docs/IMPLEMENTATION.md` is the step-by-step plan; `docs/IMPLEMENTED.md` logs finished steps; `docs/implemented-proofs/` holds each step's proof transcripts
+- `README.md`, `docs/GUIDE.md` (the language for somebody who knows Go) and `docs/AI_GUIDE.md` (the rules for AI coding assistants) are for people who write Varemara. `docs/docs_test.go` compiles every block of code in them, and runs the ones with an output: a change of the language changes them in the same step
 - `reference/` (git-ignored) holds pinned copies of `rm4n0s/errors` and `rm4n0s/destiny`, whose behaviour the language reproduces, and of Go's source (`reference/go`), whose standard library is ported. Never import, vendor or commit it
 - `third_party/go/LICENSE` and `NOTICE` carry Go's licence from the first ported file on (SPEC §17.1)
 - Tests live next to the code (`foo_test.go`); golden files live in `testdata/` of their package

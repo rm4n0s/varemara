@@ -1,0 +1,713 @@
+# Varemara for somebody who knows Go
+
+This guide has every difference from Go that a program meets, in the order of the [specification](SPEC.md) (sections 4 to 15). What is not here is as in Go. Every piece of code below is compiled by a test of the repository; a line with `// ERROR` is one that the compiler refuses, with a part of what it says.
+
+1. [Source files](#1-source-files)
+2. [What is not there](#2-what-is-not-there)
+3. [Types](#3-types)
+4. [Functions](#4-functions)
+5. [Statements](#5-statements)
+6. [Routes](#6-routes)
+7. [Errors](#7-errors)
+8. [Outcomes](#8-outcomes)
+9. [Memory](#9-memory)
+10. [Threads](#10-threads)
+11. [C](#11-c)
+12. [Tests](#12-tests)
+13. [The library](#13-the-library)
+14. [Not yet in 0.1](#14-not-yet-in-01)
+
+## 1. Source files
+
+A source file ends in `.vare`, and a test file in `_test.vare`. A directory is a package. The root of a module has a file `vare.mod` with one line:
+
+```
+module example.com/shop
+```
+
+An import path is the path of the module with the directory behind it, or a package of the library: `"example.com/shop/store"`, `"strings"`. Upper case exports a name. There is no package manager: a module uses itself and the library.
+
+There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` and `context`. The last one is no package here.
+
+## 2. What is not there
+
+| Go | Varemara |
+|---|---|
+| garbage collector | `free`, arenas, `context.temp` ([9](#9-memory)) |
+| `error` as an interface, `errors.New`, `fmt.Errorf`, `%w` | `cant`, `fail`, `try` ([7](#7-errors)) |
+| `panic` and `recover` | `panic` ends the program; there is no `recover` |
+| `go`, `chan`, `select`, `<-` | the packages `thread` and `sync` ([10](#10-threads)) |
+| `context.Context` | the context that every function has ([9](#9-memory)) |
+| `append` on a slice | `append` on a `[dynamic]T` ([3](#3-types)) |
+| `a + b` on strings, `[]byte(s)`, `string(b)` | functions that say where the memory comes from ([3](#3-types)) |
+| embedded structs | a field with a name |
+| `reflect` | `fmt` and `encoding/json` print and encode every value; a program cannot look into a type |
+| `clear`, `min`, `max` | an `if`; `slices.Min` and `slices.Max` for a slice |
+| complex numbers, `goto`, iterator functions in `range` | |
+
+## 3. Types
+
+### Strings
+
+A string is a view of bytes that nobody changes. It does not say who owns them. An operation that would need memory is a function with an allocator:
+
+```vare,fragment,wrong
+name := "ann"
+hello := "hello, " + name // ERROR "strings.Concat"
+b := []byte(name) // ERROR "strings.Bytes"
+println(hello, len(b))
+```
+
+```vare,fragment
+name := "ann"
+hello := strings.Concat(context.allocator, "hello, ", name)
+defer strings.Free(hello)
+b := strings.Bytes(name)
+defer free(b)
+println(hello, len(b), hello[7:]) // a part of a string is the same memory
+```
+
+A string that a function made is freed with `strings.Free`; `free` is for what `new` and `make` gave. Two constants may be joined with `+`.
+
+### Arrays, slices and dynamic arrays
+
+Go's slice does two things: it is a view, and it grows. Here these are two types. `[]T` is a view and never grows. `[dynamic]T` grows, and holds the allocator that it grows through.
+
+```vare
+func main() {
+	var names [dynamic]string // empty, and needs no make
+	defer free(names)
+	names = append(names, "ann", "bob")
+	names = append(names, "cy")
+
+	view := names[1:]   // a []string over the same memory
+	view[0] = "bill"
+	println(len(names), names[1], len(view))
+
+	names = names[:1]   // shorter, with the same memory
+	println(len(names), cap(names))
+}
+```
+```output
+3 bill 2
+1 4
+```
+
+- `append` stands in a statement of its own, and its result goes back to the array that it was given.
+- A dynamic array is no slice: a function that takes a `[]T` is given `names[:]`.
+- A view is good until the array grows or is freed.
+- A copy of a dynamic array has the same memory and a length of its own. A function that appends takes a pointer to it, or returns it.
+
+```vare,fragment,wrong
+s := make([]int, 3)
+s = append(s, 4) // ERROR "dynamic"
+free(s)
+```
+
+### Maps
+
+A map keeps the order in which its keys were added, and `range` reads them in it. The zero value can be assigned to: the map is made when the first key comes. A map is freed.
+
+```vare
+func main() {
+	var ages map[string]int
+	defer free(ages)
+	ages["cy"] = 30
+	ages["ann"] = 41
+	ages["bob"]++
+	for name, age := range ages {
+		println(name, age)
+	}
+}
+```
+```output
+cy 30
+ann 41
+bob 1
+```
+
+A map does not own its keys and values: strings that were made for it are freed by the program, before the map.
+
+### Structs
+
+A struct has the layout of a C struct, fields in the order written. There is no embedding. `//vare:packed` above a struct type leaves out the padding.
+
+### Pointers to literals
+
+`&T{...}` is the address of a variable of this function, and never memory of the heap. It is good until the function returns. So a constructor says where the value lives:
+
+```vare,wrong
+type Orc struct{ name string }
+
+func newOrc(name string) *Orc {
+	return &Orc{name: name} // ERROR "p := new(Orc)"
+}
+```
+
+```vare
+type Orc struct{ name string }
+
+func newOrc(name string, a mem.Allocator = context.allocator) *Orc {
+	o := new(Orc, a)
+	o.name = name
+	return o
+}
+```
+
+### Interfaces and `any`
+
+An interface holds a pointer. Putting a pointer in keeps it; putting any other value in copies it to a hidden variable of the function, and the interface points there. Nothing is allocated, and the interface is good while the function runs. So `fmt.Println(x, y)` costs no memory, and an interface that is kept longer holds a pointer to something that lives longer:
+
+```vare,wrong
+type Shape interface{ Area() int }
+
+type Square struct{ side int }
+
+func (s Square) Area() int { return s.side * s.side }
+
+func unit() Shape {
+	return Square{1} // ERROR "interface"
+}
+```
+
+```vare
+type Shape interface{ Area() int }
+
+type Square struct{ side int }
+
+func (s *Square) Area() int { return s.side * s.side }
+
+// The shapes are in the array: it lives longer than the interfaces.
+func total(squares []Square) int {
+	var shapes [2]Shape
+	for i := range shapes {
+		shapes[i] = &squares[i]
+	}
+	sum := 0
+	for _, s := range shapes {
+		sum += s.Area()
+	}
+	return sum
+}
+```
+
+### Closures
+
+A function literal points at the variables around it and takes no memory. It is good for as long as they are, which is enough for every callback that is called before the function returns. One that is kept longer is cloned: the clone has its own copies of the variables, in one block, and is freed.
+
+```vare
+func counter() func() int {
+	n := 0
+	return clone(func() int { // without clone the compiler refuses it
+		n++
+		return n
+	})
+}
+
+func main() {
+	next := counter()
+	defer free(next)
+	next()
+	println(next())
+}
+```
+```output
+2
+```
+
+### Type parameters
+
+They are Go's, and each set of type arguments is compiled by itself. A body is checked for the types that use it, so a mistake in a generic function that nothing calls is not found. A type with type parameters is written with them everywhere, `Stack[int]`.
+
+## 4. Functions
+
+**Default values.** The last parameters may have a value for the calls that leave them out. The caller works it out, so `context.allocator` is the one of the caller. This is how every function of the library names its allocator:
+
+```vare
+func repeat(word string, times int = 2, a mem.Allocator = context.allocator) string {
+	return strings.Repeat(word, times, a)
+}
+
+func main() {
+	long := repeat("ha", 3)
+	defer strings.Free(long)
+	short := repeat("ha", 2, context.temp) // gone with freeAll(context.temp)
+	println(long, short)
+}
+```
+```output
+hahaha haha
+```
+
+**`cant`** after the results says that a function can fail, and lists the tags of the failures that it makes itself ([7](#7-errors)). **`grows`** lists its outcomes ([8](#8-outcomes)).
+
+## 5. Statements
+
+**`defer` runs at the end of its block**, not of the function. In the body of a loop it runs in every turn, which is what one wants of `defer free(x)`. Inside an `if` it runs when the `if` ends:
+
+```vare
+func main() {
+	for i := range 2 {
+		defer println("end of turn", i)
+		println("turn", i)
+	}
+	if true {
+		defer println("end of the if")
+	}
+	println("end of main")
+}
+```
+```output
+turn 0
+end of turn 0
+turn 1
+end of turn 1
+end of the if
+end of main
+```
+
+**`panic`** is for mistakes of the programmer. It writes the message and the route, runs no deferred call, and ends the program with the exit code 2. What a function can't do is an error.
+
+**What Go leaves open is decided**: arguments are worked out from left to right; a shift by the width of the type or more gives 0 (or -1); a float that does not fit an integer becomes the nearest one; `a*b + c` is never fused, so a program gives the same numbers on every machine.
+
+## 6. Routes
+
+The **route** of a moment is the functions that are running, from the outermost to the innermost: `Game.Tick->Orc.think->Orc.flee`. The compiler keeps it in the stack, for two stores a call. A package is not named in it.
+
+A **route literal** is written without quotes, and the compiler checks it: every function must exist, and each must be able to call the next.
+
+```vare,wrong
+func read() cant NoFile { fail NoFile("no file") }
+func load() cant { try read() }
+func save() cant {}
+
+func check(err error) bool {
+	return err.HasRoute(save->read.NoFile) // ERROR "save never calls read"
+}
+```
+
+Any connected part of a route is in the route: `read.NoFile` and `load->read` are in `load->read.NoFile`. A step in the middle cannot be left out, and a half of a name is nothing.
+
+**`branch("name")`** names the step of the function that is running. One function that walks a tree of behaviour, or the states of a machine, then shows in a route what it decided, `Orc.think->Root->Fight->Strike`, instead of its own name again and again.
+
+**`here()` and `resume`** carry a route to a later moment. `here()` keeps the place, and a `resume` block runs under it. The function that empties a queue is not in the route of what the handler does:
+
+```vare
+type event struct{ cause place }
+
+type Door struct{ open bool }
+
+func (d *Door) onQuestDone() cant Stuck {
+	fail Stuck("the door is stuck")
+}
+
+func finishQuest(queue *[dynamic]event) {
+	*queue = append(*queue, event{cause: here()})
+}
+
+func handle(queue []event, d *Door) cant {
+	for _, e := range queue {
+		defer free(e.cause)
+		resume e.cause {
+			try d.onQuestDone()
+		}
+	}
+}
+
+func main() {
+	var queue [dynamic]event
+	defer free(queue)
+	finishQuest(&queue)
+	var d Door
+	err := handle(queue[:], &d)
+	println(string(err.Route()))
+}
+```
+```output
+finishQuest->Door.onQuestDone.Stuck
+```
+
+## 7. Errors
+
+A function with `cant` returns its results or an error, never both. It lists the tags of what it can't do itself. What the functions that it calls can't do passes through and is not listed: `cant` alone is for a function that only passes errors on.
+
+```vare
+type Repo struct{ emails [dynamic]string }
+
+func (r *Repo) Save(email string) int cant Exists, Full {
+	for _, e := range r.emails {
+		if e == email {
+			fail Exists("email already used", email: email)
+		}
+	}
+	if len(r.emails) == 100 {
+		fail Full("no room for a user", users: len(r.emails))
+	}
+	r.emails = append(r.emails, email)
+	return len(r.emails)
+}
+
+func signUp(r *Repo, email string) int cant NoEmail {
+	if email == "" {
+		fail NoEmail("a user needs an email")
+	}
+	id := try r.Save(email)
+	return id + 1000
+}
+
+func main() {
+	var r Repo
+	defer free(r.emails)
+	for _, email := range []string{"a@b.c", "a@b.c", ""} {
+		id, err := signUp(&r, email)
+		switch err {
+		case nil:
+			println("user", id)
+		case Repo.Save.Exists:
+			used, _ := err.String("email")
+			println("taken:", used)
+		default:
+			println(string(err.Route()))
+		}
+	}
+}
+```
+```output
+user 1001
+taken: a@b.c
+signUp.NoEmail
+```
+
+**Making one.** `fail Tag("message", key: value, ...)` is the only way. The message is a constant: what changes goes into the pairs behind it, which hold numbers, strings, bools and tags. The tag must be in the `cant` list of this very function, and every tag in the list must be used.
+
+**Using one.** A call of a cant function is used in one of three ways, and every other is refused, so no error is lost by accident:
+
+| | |
+|---|---|
+| `v := try f()` | when `f` failed, this function returns the same error |
+| `v, err := f()` | `err` is the error or nil |
+| `v, _ := f()`, `_ = f()` | the error is thrown away, on purpose |
+
+```vare,wrong
+func write() cant NoRoom { fail NoRoom("no room") }
+
+func main() {
+	write() // ERROR "the error of write is not used"
+}
+```
+
+A deferred call is a call too. `defer func() { _ = f.Close() }()` says that the error does not matter.
+
+**Reading one.**
+
+| | |
+|---|---|
+| `err.Tag == Repo.Save.Exists` | what failed |
+| `err.HasRoute(signUp->Repo.Save.Exists)` | what failed, and by which way |
+| `switch err { case route: case tag: case nil: }` | the first that holds: a longer route stands before a shorter one |
+| `err.Int("users")`, `String`, `Float`, `Bool`, `TagOf`; `err.Keys()` | what it knows, and whether it knows it |
+| `err.Message`, `err.Route()`, `err.Trace()` | for people; the trace has files and lines |
+
+Reading an error that is nil is a panic, `nil error`: `switch err` and `err != nil` ask first.
+
+The route starts below the function that reads it: `main` reads `signUp->Repo.Save.Exists`, and `signUp` itself would read `Repo.Save.Exists`.
+
+**Passing one on** that was looked at: `fail err`. It keeps its tag and its route. When `err` is nil the statement does nothing, so it needs no `if`:
+
+<!-- vare
+func save() cant NoRoom { fail NoRoom("no room") }
+func cleanUp() {}
+-->
+```vare
+func store() cant {
+	err := save()
+	if err != nil && err.Tag == save.NoRoom {
+		cleanUp()
+	}
+	fail err
+}
+```
+
+**Who holds it.** An error in a variable is freed by itself when the block of the variable ends. Returning it, `fail err`, and storing it move it: the variable is nil afterwards. An error that is an argument is lent, and whoever wants to keep it keeps `err.Clone()`. An error in a field, in an element or in a variable of a package is freed by hand, `free(s.last)`.
+
+**A method of an interface** may list tags. `Reader.Read.EOF` is then the `EOF` of every `Read` behind the interface, for a comparison and a `case`; the route still names the method that ran, `File.Read.EOF`.
+
+`varemara cant dir signUp` draws everything that a function can't do:
+
+```
+signUp
+├── [NoEmail]
+└── Repo.Save
+    ├── [Exists]
+    └── [Full]
+```
+
+## 8. Outcomes
+
+An error says what could not be done. An outcome says what happened: `grow Damaged(hp: o.hp)` in a function that `grows Damaged` adds a leaf with its route to the tree in `context.fate`. Where no tree is set it does nothing and costs a comparison.
+
+```vare
+type Orc struct {
+	name string
+	hp   int
+}
+
+type World struct {
+	fate *destiny.Tree
+	orc  Orc
+}
+
+func (w *World) Step() {
+	context.fate = w.fate // the routes start at this function
+	w.orc.hurt(4)
+	w.fate.Tick()
+}
+
+func (o *Orc) hurt(damage int) grows Damaged, Died {
+	o.hp -= damage
+	if o.hp > 0 {
+		grow Damaged(orc: o.name, hp: o.hp)
+		return
+	}
+	grow Died(orc: o.name)
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	w := World{fate: tree, orc: Orc{"Grom", 7}}
+	w.Step()
+	w.Step()
+	println(tree.HasRoute(World.Step->Orc.hurt.Died))
+	println(tree.String())
+}
+```
+```output
+true
+World.Step
+└── Orc.hurt
+    ├── [Damaged] hp=3 orc=Grom
+    └── [Died] orc=Grom
+```
+
+The package `destiny` asks the tree: how often something happened (`Counts`, `TagCounts`), what never did (`Never`), what came of it (`Sequels`), what happened around it (`Around`). `Dump` writes a recording and `Load` reads it. With `Start` and `Input` the tree has a tape of what the program was given, and a game can be played again from it. The example [`outcomes`](../examples/outcomes) does all of that.
+
+## 9. Memory
+
+**The context** is a value that every function receives from its caller, without writing it. `context.allocator` is where memory comes from when none is named. An assignment holds for the rest of the function and for everything that it calls, and ends when it returns.
+
+```vare
+type Orc struct{ name string }
+
+func load(names []string) []*Orc {
+	orcs := make([]*Orc, len(names)) // from the arena, when main says so
+	for i, name := range names {
+		orcs[i] = new(Orc)
+		orcs[i].name = name
+	}
+	return orcs
+}
+
+func level() {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy() // everything of the level at once
+	context.allocator = arena.Allocator()
+
+	orcs := load([]string{"Grom", "Ugg"})
+	println(len(orcs), orcs[1].name)
+}
+
+func main() {
+	level()
+}
+```
+```output
+2 Ugg
+```
+
+**What takes memory** is this and nothing else: `new`, `make`, `clone`, `here`; `append` and an assignment to a map; a literal of a dynamic array or a map with elements; `fail`; and the functions of the library that have an allocator as their last parameter.
+
+**What is given back:** `free(x)` for a pointer from `new`, a slice from `make`, a dynamic array, a map, a clone, a place, and `strings.Free(s)` for a string. A pointer, a slice and a string do not know where they came from: `free(x, a)` and `strings.Free(s, a)` name the allocator when it is not the one of the context. The others hold theirs.
+
+```vare,fragment
+arena := mem.NewArena(4 * mem.KB)
+defer arena.Destroy()
+buf := make([]byte, 100, arena)
+free(buf, arena) // the allocator that gave it
+```
+
+**Scratch memory.** `context.temp` is an arena. What is needed for a moment goes there and is never freed one by one; the outermost loop of the program empties it with `freeAll(context.temp)`.
+
+```vare
+func main() {
+	for frame := range 3 {
+		title := fmt.SprintfIn(context.temp, "frame %d", frame)
+		fmt.Println(title)
+		freeAll(context.temp)
+	}
+}
+```
+```output
+frame 0
+frame 1
+frame 2
+```
+
+A function whose last parameter is a `...` has a second one that takes the allocator first: `fmt.Sprintf(format, args...)` and `fmt.SprintfIn(a, format, args...)`.
+
+**The allocators of `mem`:** the heap (`Heap`), an arena (`NewArena`), a buffer (`NewFixed`), a buffer with another allocator behind it (`NewStackFallback`), a pool of blocks of one size (`NewPool`), pages (`Pages`), and for tests one that counts (`NewTracking`) and one that refuses (`NewFailing`). Any type with the four methods of `mem.Allocator` is one.
+
+**No memory** is a panic, unless the program asks: `p, ok := new(T)`, `s, ok := make([]T, n)`.
+
+**Indexes are checked**, with the route of the function in the panic. A pointer to memory that was freed is not: build with `-sanitize` while you work.
+
+## 10. Threads
+
+`thread.Start(f)` runs a function on a thread of the operating system. The thread has its own copies of the variables that `f` uses, so what it shall change for others it gets as a pointer. `Join` waits, and gives back the error that `f` ended with. The route goes on: a thread is not a new beginning.
+
+```vare
+type Service struct{ file string }
+
+func (s *Service) load() cant LoadFailed {
+	if s.file == "" {
+		fail LoadFailed("no file")
+	}
+}
+
+func (s *Service) Run() cant {
+	t := try thread.Start(func() cant { try s.load() })
+	fail t.Join()
+}
+
+func main() {
+	var s Service
+	err := s.Run()
+	println(string(err.Route()))
+}
+```
+```output
+Service.Run->Service.Run.func1->Service.load.LoadFailed
+```
+
+`sync` has Go's locks, `WaitGroup`, `Once`, `Cond` and `sync/atomic`, and channels as a type:
+
+```vare
+func main() {
+	jobs := sync.NewChan[int](4)
+	defer jobs.Free()
+	var wg sync.WaitGroup
+	var sum atomic.Int64
+	total := &sum // a thread gets a pointer to what it changes
+	for range 3 {
+		wg.Go(func() {
+			for n, ok := jobs.Recv(); ok; n, ok = jobs.Recv() {
+				total.Add(int64(n))
+			}
+		})
+	}
+	for n := 1; n <= 100; n++ {
+		jobs.Send(n)
+	}
+	jobs.Close()
+	wg.Wait()
+	println(sum.Load())
+}
+```
+```output
+5050
+```
+
+`sync.Select(c.RecvCase(&v), d.SendCase(&w))` waits for the first of several and returns its index.
+
+The heap is safe for several threads. An arena is not: put `mem.NewLocked` in front of one that threads share. An error that goes through a channel is sent as `err.Clone()`.
+
+## 11. C
+
+A function of C is declared, and then called like any other. It gets no context and is no step of a route.
+
+```vare
+import "c"
+
+//vare:extern
+func strlen(s *byte) uintptr
+
+func main() {
+	println(strlen(c.String("hello")))
+}
+```
+```output
+5
+```
+
+Parameters and results are numbers and pointers. A string of Varemara has no zero byte at its end: `c.String(s)` makes a copy for C, and `c.GoString(p)` is a view of a string of C. What C reports with a number becomes a `fail` in the function that calls it.
+
+Above the package clause, `//vare:link -lsqlite3` names a library and `//vare:include <sqlite3.h>` a header: the compiler then compares every declaration with the header. The `.c` files in the directory of a package are built with it.
+
+## 12. Tests
+
+A test is Go's: `func TestX(t *testing.T)` in a `_test.vare` file, with `Errorf`, `Fatalf`, `Run` and the rest. `varemara test` looks for three things more.
+
+```vare
+type Stack struct{ items [dynamic]int }
+
+func (s *Stack) Push(v int) { s.items = append(s.items, v) }
+
+func (s *Stack) Pop() int cant Empty {
+	if len(s.items) == 0 {
+		fail Empty("the stack is empty")
+	}
+	v := s.items[len(s.items)-1]
+	s.items = s.items[:len(s.items)-1]
+	return v
+}
+
+func (s *Stack) Free() { free(s.items) }
+
+func TestPop(t *testing.T) {
+	var s Stack
+	defer s.Free() // without it the test fails: leak: 32 bytes, TestPop->Stack.Push
+	s.Push(7)
+	if v, err := s.Pop(); err != nil || v != 7 {
+		t.Errorf("Pop() = %d, %v", v, err)
+	}
+	_, err := s.Pop()
+	if !err.HasRoute(Stack.Pop.Empty) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+```
+
+- **Leaks.** What a test took and did not give back fails it, with the route that allocated it: `leak: 48 bytes, TestStep->World.Step->Orc.die`. `context.temp` is emptied after every test.
+- **Tags without a test.** Every tag of the package must have been asked for by its route, `err.HasRoute(Stack.Pop.Empty)`, or with the functions that called it in front when the error came through them. A comparison of the tag alone does not count: it says what failed, and not how.
+- **Outcomes without a test.** The same for what the package `grows`, asked of a tree.
+
+`varemara test dir/...` tests every package below a directory.
+
+## 13. The library
+
+A package has the name, the functions and the behaviour that it has in Go, with three rules for what is different:
+
+- **A function that returns new memory** has an allocator as its last parameter, and the caller frees the result: `strings.ToUpper(s)`, `strings.ToUpper(s, context.temp)`. The comment of such a function says "Allocates". One that has no allocator, such as `strings.TrimSpace(s)`, returns a part of its argument, which is not freed.
+- **A function that returned an `error`** is a cant function, and Go's error values are tags: `os.ReadFile(name)` fails with `os.OpenFile.NotExist` where Go has `fs.ErrNotExist`, and `io.EOF` is the tag `EOF` of whatever `Read` came to its end, `err.Tag == io.Reader.Read.EOF` when `err` is not nil.
+- **A type that owns memory** has `Free`: `strings.Builder`, `bytes.Buffer`, `bufio.Reader`, `flag.FlagSet`, `rand.Rand`.
+
+```vare
+func count(text string) int cant {
+	r := strings.NewReader(text) // a value: its address is the io.Reader
+	in := bufio.NewScanner(&r)
+	defer in.Free()
+	words := 0
+	in.Split(bufio.ScanWords)
+	for in.Scan() {
+		words++
+	}
+	fail in.Err()
+	return words
+}
+```
+
+Each package has a `PORT.md` beside its source that lists what is different, function by function, and [`std/README.md`](../std/README.md) has the table of all of them.
+
+## 14. Not yet in 0.1
+
+The specification describes more than 0.1 has. These come with the versions after it: the backend that writes machine code (`-backend native`) and programs without an operating system (0.2); functions that C calls (`//vare:export`) and assembly files; `context.cancel`; networking, cryptography and HTTP (0.4); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them, but for an assembly file, which it does not read yet.

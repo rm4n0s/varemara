@@ -1621,3 +1621,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`challenge` takes its seed as a flag** (`-seed`, 1 when none is given), since a program that prints something else each time has no `want.txt`.
   - **The kernel of SPEC §3.6 has no example yet:** it needs `-freestanding` (M18).
 - **Proof:** `docs/implemented-proofs/12.2-examples.txt` (`scripts/proof.sh 12.2-examples examples/challenge -tests=examples/service`), read: the source of the challenge with the route and the trace of its error, and the service with its tests, which pass.
+
+## 12.3 The guide and the README
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-12.3-guide
+- **Summary:** the repository explains the language: a README with a first program, a guide for somebody who knows Go, and a guide for AI coding assistants with the rules that are broken most easily, each with a wrong and a right example. A test compiles every piece of code in them.
+- **Main files:** `README.md`, `docs/GUIDE.md`, `docs/AI_GUIDE.md`, `docs/docs_test.go`.
+- **Tests:** `TestCode`: every block marked `vare` is checked by the compiler as the test programs are. A block marked `vare,wrong` has a comment `// ERROR "text"` on each line that must have a diagnostic, and a block marked `vare,fragment` is put into a function. A block with an `output` behind it is built and run, and its output compared.
+- **Deviations and follow-ups:**
+  - **A comment `<!-- vare` before a block** holds declarations that the block needs and the reader does not: they are not seen where the document is shown.
+  - **Code that compiles and is wrong** has the word `WRONG` in a comment and no mark: the compiler accepts it. Each of those about memory, closures and threads was run by hand with `-sanitize`, which reports it, or gave the wrong number (T1).
+  - **An assembly file in a package is ignored without a word** until step 16.3; the guide says so.

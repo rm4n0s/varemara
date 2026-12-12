@@ -1,0 +1,585 @@
+# Varemara: guide for AI coding assistants
+
+Read this whole file before you write Varemara. The language looks like Go, and most mistakes come from writing Go. Every rule below is one that is broken by somebody who was not told. The test of the repository compiles every example; `// ERROR` marks a line that the compiler refuses. **Code marked `WRONG` without an `ERROR` compiles, and is wrong when it runs**: those are the rules to learn first.
+
+[GUIDE.md](GUIDE.md) has the language in order. [SPEC.md](SPEC.md) decides when the two leave something open.
+
+## 1. Mental model
+
+- Nothing is collected. Whoever takes memory says who gives it back. A test fails when nobody does.
+- `[]T` and `string` are views: a pointer and a length that own nothing.
+- A function **can't** do something, and says what: `cant NotFound, Closed`. A tag names one thing that one function can't do.
+- An error carries its **route**, the functions between the one that looks at it and the one that failed. It is made once, where the thing fails, and is passed up untouched.
+- Tests ask for the route, not only for an error.
+- Nothing allocates unless it is written: no operator, conversion, closure, `defer` or interface value does.
+
+## 2. What to write instead of Go
+
+| Go | Varemara |
+|---|---|
+| `func f() (int, error)` | `func f() int cant NotFound` |
+| `return 0, errors.New("...")` | `fail NotFound("...", id: id)` |
+| `if err != nil { return 0, err }` | `v := try f()` |
+| `fmt.Errorf("...: %w", err)` | nothing: the route says the rest |
+| `errors.Is(err, ErrNotFound)` | `err != nil && err.Tag == find.NotFound` |
+| `errors.Is(err, io.EOF)` | `err != nil && err.Tag == io.Reader.Read.EOF` |
+| `defer f.Close()` | `defer func() { _ = f.Close() }()` |
+| `s = append(s, v)` with `s []T` | `var s [dynamic]T`, then the same |
+| `f(s)` with a dynamic array | `f(s[:])` |
+| `return &T{...}` | `p := new(T); *p = T{...}; return p` |
+| `a + b` on strings | `strings.Concat(context.allocator, a, b)` |
+| `string(b)`, `[]byte(s)` | `strings.FromBytes(b)`, `strings.Bytes(s)` |
+| `fmt.Sprintf(...)` in a loop | `fmt.SprintfIn(context.temp, ...)` |
+| `go f()` | `t := try thread.Start(f)`, then `t.Join()` |
+| `ch := make(chan T, 8)`, `ch <- v`, `v, ok := <-ch` | `ch := sync.NewChan[T](8)`, `ch.Send(v)`, `v, ok := ch.Recv()` |
+| `select` | `sync.Select(a.RecvCase(&v), b.SendCase(&w))` |
+| `recover()` | nothing: `panic` ends the program |
+| an embedded struct | a field with a name |
+
+## 3. Memory
+
+### M1. Free what you allocate, and say it on the next line.
+
+```vare
+// WRONG: the squares are never given back.
+func sumWrong(n int) int {
+	squares := make([]int, n)
+	for i := range squares {
+		squares[i] = i * i
+	}
+	return total(squares)
+}
+
+// RIGHT
+func sum(n int) int {
+	squares := make([]int, n)
+	defer free(squares)
+	for i := range squares {
+		squares[i] = i * i
+	}
+	return total(squares)
+}
+
+func total(values []int) int {
+	t := 0
+	for _, v := range values {
+		t += v
+	}
+	return t
+}
+```
+
+The comment of a library function says "Allocates" when its result must be freed, and its last parameter is an allocator. A string is freed with `strings.Free(s)`, a type that owns memory with its method `Free`.
+
+### M2. `defer` runs at the end of its block, not of the function.
+
+```vare
+// WRONG: the if ends, and buf is gone before it is used.
+func fillWrong(n int) byte {
+	var buf []byte
+	if n > 0 {
+		buf = make([]byte, n)
+		defer free(buf)
+	}
+	return last(buf)
+}
+
+// RIGHT: free of a nil slice does nothing, so the defer stands outside.
+func fill(n int) byte {
+	var buf []byte
+	if n > 0 {
+		buf = make([]byte, n)
+	}
+	defer free(buf)
+	return last(buf)
+}
+
+func last(b []byte) byte {
+	if len(b) == 0 {
+		return 0
+	}
+	return b[len(b)-1]
+}
+```
+
+`defer free(x)` frees the `x` of that moment: here, the slice after the `if`. Only a dynamic array, a map and an error are freed as they are at the end.
+
+### M3. A function that returns new memory takes an allocator as its last parameter.
+
+```vare
+// WRONG: a caller with an arena cannot use it, and the name says nothing.
+func initialsWrong(names []string) []byte {
+	out := make([]byte, len(names))
+	for i, n := range names {
+		out[i] = n[0]
+	}
+	return out
+}
+
+// RIGHT
+//
+// initials returns the first byte of every name.
+//
+// Allocates: the slice is new memory of a, which the caller frees with
+// free(b, a).
+func initials(names []string, a mem.Allocator = context.allocator) []byte {
+	out := make([]byte, len(names), a)
+	for i, n := range names {
+		out[i] = n[0]
+	}
+	return out
+}
+```
+
+Inside, the working memory that the caller does not get comes from `context.temp`, or is freed before the function returns. A function that can fail frees what it took before it fails: `defer` does that too.
+
+### M4. Never return a view of memory that you free.
+
+```vare
+// WRONG: word is a part of line, and line is gone.
+func firstWordWrong(text string) string {
+	line := strings.ToUpper(text)
+	defer strings.Free(line)
+	word, _, _ := strings.Cut(line, " ")
+	return word
+}
+
+// RIGHT: a copy of its own.
+func firstWord(text string, a mem.Allocator = context.allocator) string {
+	line := strings.ToUpper(text)
+	defer strings.Free(line)
+	word, _, _ := strings.Cut(line, " ")
+	return strings.Clone(word, a)
+}
+```
+
+The same for `a[:]` of a dynamic array that grows afterwards, for a slice of an array of the function, and for `err.String("key")`, which lives as long as the error.
+
+### M5. `&T{...}` is memory of this function, not of the heap.
+
+```vare,wrong
+type Node struct{ value int }
+
+func newNode(v int) *Node {
+	return &Node{value: v} // ERROR "cannot return the address of a literal"
+}
+```
+
+```vare
+type Node struct {
+	value int
+	next  *Node
+}
+
+// WRONG: the compiler looks at the return only. The list gets a pointer to
+// a variable that is gone when push returns.
+func pushWrong(list **Node, v int) {
+	*list = &Node{value: v, next: *list}
+}
+
+// RIGHT
+func push(list **Node, v int, a mem.Allocator = context.allocator) {
+	n := new(Node, a)
+	*n = Node{value: v, next: *list}
+	*list = n
+}
+```
+
+### M6. An interface that is kept holds a pointer.
+
+A value that goes into an interface is copied to a hidden variable of this function, one for each place in the source.
+
+```vare
+type Animal interface{ Name() string }
+
+type Dog struct{ name string }
+
+func (d Dog) Name() string { return d.name }
+
+// WRONG: every element points at the same hidden variable, and it is gone
+// when the function returns.
+func collectWrong(names []string, into *[dynamic]Animal) {
+	for _, n := range names {
+		*into = append(*into, Dog{n})
+	}
+}
+
+// RIGHT: the dogs are somewhere, and the interfaces point at them.
+func collect(dogs []Dog, into *[dynamic]Animal) {
+	for i := range dogs {
+		*into = append(*into, &dogs[i])
+	}
+}
+```
+
+Passing a value to a parameter of an interface type, `fmt.Println(x)`, is fine: the call is over before the copy is gone.
+
+### M7. Use the temporary allocator for what lives a moment, and empty it.
+
+```vare
+// WRONG: every title stays until the program ends.
+func drawWrong(frames int) {
+	for i := range frames {
+		show(fmt.Sprintf("frame %d", i))
+	}
+}
+
+// RIGHT: the outermost loop of the program empties it.
+func draw(frames int) {
+	for i := range frames {
+		show(fmt.SprintfIn(context.temp, "frame %d", i))
+		freeAll(context.temp)
+	}
+}
+
+func show(s string) { fmt.Println(s) }
+```
+
+Do not call `freeAll(context.temp)` in a library function: the memory of the caller is there too.
+
+### M8. A copy of a dynamic array is not another array.
+
+```vare
+// WRONG: the caller's array does not see the new length, and its memory
+// may be gone when the copy grew.
+func addWrong(list [dynamic]int, v int) {
+	list = append(list, v)
+}
+
+// RIGHT
+func add(list *[dynamic]int, v int) {
+	*list = append(*list, v)
+}
+```
+
+A field of a struct is reached through the pointer that the method has: `func (s *Stack) Push(v int)`, never `func (s Stack) Push(v int)`.
+
+## 4. Errors
+
+### E1. A function lists what it can't do itself, and only that.
+
+```vare,wrong
+func read(name string) int cant NoName {
+	if name == "" {
+		fail NoName("a file needs a name")
+	}
+	return len(name)
+}
+
+func load(name string) int cant NoName { // ERROR "tag NoName is declared and never used"
+	return try read(name)
+}
+```
+
+`load` passes an error on and makes none: it is `func load(name string) int cant`. Nobody has to know by heart what comes through: `varemara cant dir load` draws it.
+
+### E2. Fail where the thing fails. Never in a helper that builds errors.
+
+```vare
+// WRONG: every error has the tag and the route of the helper.
+func refuse(amount int) cant Refused {
+	fail Refused("refused", amount: amount)
+}
+
+func withdrawWrong(balance, amount int) cant {
+	if amount > balance {
+		try refuse(amount)
+	}
+}
+
+// RIGHT
+func withdraw(balance, amount int) cant NotEnough {
+	if amount > balance {
+		fail NotEnough("not enough money", amount: amount, balance: balance)
+	}
+}
+```
+
+Give the pairs that a test or a reader needs to know why: the value that was refused, and the limit. The message is a constant, so nothing is formatted into it.
+
+### E3. Pass an error on with `try`, untouched.
+
+```vare
+func find(id int) string cant NotFound {
+	if id != 1 {
+		fail NotFound("no such user", id: id)
+	}
+	return "ann"
+}
+
+// WRONG: says nothing new, and hides what find said.
+func greetWrong(id int) string cant GreetFailed {
+	name, err := find(id)
+	if err != nil {
+		fail GreetFailed("cannot greet")
+	}
+	return name
+}
+
+// RIGHT
+func greet(id int) string cant {
+	return try find(id)
+}
+
+// RIGHT: something is done first. fail does nothing when err is nil.
+func greetAndCount(id int, misses *int) string cant {
+	name, err := find(id)
+	if err != nil {
+		*misses++
+	}
+	fail err
+	return name
+}
+```
+
+There is no wrapping. Do not replace the error of another function with a tag of your own only to say where it happened: the route says that. Replace it when the caller shall not know what is below, and then put what matters in the pairs.
+
+### E4. Decide by tag or by route, never by message.
+
+<!-- vare
+func find(id int) string cant NotFound { if id != 1 { fail NotFound("no such user") }; return "ann" }
+func friend(id int) string cant { return try find(id + 1) }
+func greet(id int) string cant { if id > 1 { return try friend(id) }; return try find(id) }
+-->
+```vare
+func status(id int) int {
+	_, err := greet(id)
+	// WRONG: a message is for people, and may be changed by anybody.
+	if err != nil && err.Message == "no such user" {
+		return 404
+	}
+	// RIGHT
+	switch err {
+	case nil:
+		return 200
+	case greet->friend->find.NotFound: // the friend is not there
+		return 409
+	case find.NotFound: // nobody is there, by any other way
+		return 404
+	}
+	return 500
+}
+```
+
+In a `switch` the longer route stands first: the first case that holds is taken.
+
+`err.Tag`, `err.HasRoute(...)` and everything else of an error that is nil is a panic. Ask `err != nil` first, or use `switch err`, which has a `case nil`. Only a test may leave it out: `if !err.HasRoute(...)` ends the run with the name of the test when no error came.
+
+### E5. Never drop an error because the compiler is content with `_`.
+
+`_ = f()` is for an error that truly does not matter, such as that of `Close` after reading. In everything else use `try`, or look at the error.
+
+```vare,wrong
+func flush() cant NoRoom { fail NoRoom("no room") }
+
+func main() {
+	flush()       // ERROR "the error of flush is not used"
+	defer flush() // ERROR "the error of flush is not used"
+}
+```
+
+### E6. An error has one holder. To keep one that you were lent, clone it.
+
+```vare,wrong
+type Log struct{ last error }
+
+func (l *Log) note(err error) {
+	l.last = err // ERROR "Clone"
+}
+```
+
+```vare
+type Log struct{ last error }
+
+func (l *Log) note(err error) {
+	l.last = err.Clone() // frees the one that was there
+}
+
+func (l *Log) Free() { free(l.last) } // a field is not freed by itself
+```
+
+An error in a variable of a function needs no `free`: it goes with its block. After `return err`, `fail err` or `x = err` the variable is nil.
+
+## 5. Routes in tests
+
+### R1. Assert the whole route from the function that the test calls.
+
+<!-- vare
+type Repo struct{ emails [dynamic]string }
+func (r *Repo) Save(email string) cant Exists {
+	for _, e := range r.emails { if e == email { fail Exists("used", email: email) } }
+	r.emails = append(r.emails, email)
+}
+type Service struct{ repo Repo }
+func (s *Service) SignUp(email string) cant { try s.repo.Save(email) }
+-->
+```vare
+func TestSignUpTwice(t *testing.T) {
+	var s Service
+	defer free(s.repo.emails)
+	_ = s.SignUp("a@b.c")
+	err := s.SignUp("a@b.c")
+
+	// WRONG: any error will do.
+	if err == nil {
+		t.Error("no error")
+	}
+	// WRONG: what failed, but not by which way. It does not count as a test
+	// of the tag.
+	if err.Tag != Repo.Save.Exists {
+		t.Error("another error")
+	}
+	// RIGHT: the whole route, and what the error knows. The message prints
+	// the route that it was.
+	if !err.HasRoute(Service.SignUp->Repo.Save.Exists) {
+		t.Fatalf("unexpected path: %s", err.Route())
+	}
+	if email, _ := err.String("email"); email != "a@b.c" {
+		t.Errorf("email = %q", email)
+	}
+}
+```
+
+`varemara test` fails with `untested tags:` as long as a tag of the package has no test that asks for it by its route. Write the missing test. Do not turn the list off with `-no-ledger`.
+
+### R2. A route is written without quotes, and without packages.
+
+<!-- vare
+func f1() cant Empty { fail Empty("empty") }
+func f2() cant { try f1() }
+func f4() cant { try f2() }
+-->
+```vare
+func TestF4(t *testing.T) {
+	err := f4()
+	// WRONG: compiles after f2 is gone, and then never holds.
+	if !err.HasRoute(route("f4->f2->f1.Empty")) {
+		t.Error("another way")
+	}
+	// RIGHT
+	if !err.HasRoute(f4->f2->f1.Empty) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+```
+
+With quotes it is a string, and nothing checks it. The compiler refuses a literal with a step that cannot call the next: that mostly means that the code was changed and the test was not. A step in the middle cannot be left out: `f4->f1` is not in `f4->f2->f1`.
+
+### R3. A test frees what it makes.
+
+`t.Errorf("%s", err.Route())` needs no care, since a route is in `context.temp`, which is emptied after every test. Everything from `context.allocator` is freed, or the test fails with `leak:` and the route that allocated it. Do not answer that with `-no-leak-check`: most often the package leaks, and not the test.
+
+## 6. Outcomes
+
+### O1. The function that begins a frame sets `context.fate`.
+
+<!-- vare
+type Orc struct{ hp int }
+func (o *Orc) hurt(damage int) grows Damaged { o.hp -= damage; grow Damaged(damage: damage, hp: o.hp) }
+-->
+```vare
+type World struct {
+	fate *destiny.Tree
+	orc  Orc
+}
+
+func (w *World) Step() {
+	context.fate = w.fate // the routes of the leaves start at World.Step
+	defer w.fate.Tick()
+	w.orc.hurt(3)
+}
+
+func TestStep(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	w := World{fate: tree, orc: Orc{hp: 10}}
+	w.Step()
+	hits := tree.Find(World.Step->Orc.hurt.Damaged, context.temp)
+	if len(hits) != 1 {
+		t.Fatalf("not in the tree:\n%s", tree.String())
+	}
+	if hp, _ := hits[0].Int("hp"); hp != 7 || w.orc.hp != 7 {
+		t.Errorf("hp = %d on the leaf, %d in the game", hp, w.orc.hp)
+	}
+}
+```
+
+Then the routes are the same whether a test or a window calls `Step`.
+
+### O2. An outcome is grown where it happens, and carries what it was decided from.
+
+`grow Damaged(damage: d, hp: o.hp)`, not `grow Damaged()`. A test asks for the route, for the values on the leaf (`leaf.Int("hp")`), and for the state of the game.
+
+### O3. `branch` is for one function that plays many parts.
+
+A function that walks a behaviour tree or a machine of states calls `branch(node.name)` first. The names come from a fixed set: never put a number or the name of a person into one. `branch` may not stand in a loop: make the body a function.
+
+## 7. Closures
+
+### C1. A closure is good while its variables are. One that is kept is cloned, and freed.
+
+```vare
+type Button struct{ clicked func() }
+
+// WRONG: name is gone when setUp returns.
+func setUpWrong(b *Button, name string) {
+	b.clicked = func() { fmt.Println("clicked", name) }
+}
+
+// RIGHT
+func setUp(b *Button, name string) {
+	b.clicked = clone(func() { fmt.Println("clicked", name) })
+}
+
+func (b *Button) Free() { free(b.clicked) }
+```
+
+The compiler refuses only `return func() { ... }` with variables of the function. It does not see a closure that is stored in a field or sent to a queue.
+
+### C2. A clone has copies. What it changes, the original does not see.
+
+A counter that both shall see is behind a pointer: `total := &sum`, and the literal uses `total`.
+
+## 8. Threads
+
+### T1. A thread gets a clone of its function: give it pointers to what it changes.
+
+```vare
+// WRONG: the thread counts in its own copy, and sum stays 0.
+func countWrong(n int) int cant {
+	sum := 0
+	t := try thread.Start(func() cant { for i := range n { sum += i } })
+	fail t.Join()
+	return sum
+}
+
+// RIGHT: read it after Join, or behind a sync.Mutex.
+func count(n int) int cant {
+	sum := 0
+	into := &sum
+	t := try thread.Start(func() cant { for i := range n { *into += i } })
+	fail t.Join()
+	return sum
+}
+```
+
+### T2. Join every thread, and look at what it can't do.
+
+`fail t.Join()` passes the error on and does nothing when there is none. `Detach` is for a thread whose errors nobody needs.
+
+### T3. Threads that share an arena share it behind a lock.
+
+`context.allocator` is the same for a thread and its starter. The heap is safe for several threads. An arena, a pool and a buffer are not: use `mem.NewLocked(arena)`, or give the thread an arena of its own. `context.temp` is always its own.
+
+### T4. An error goes through a channel as a clone, and whoever receives it frees it.
+
+## 9. Before you say that it is done
+
+1. `varemara test dir/...` passes, without `-no-ledger` and without `-no-leak-check`.
+2. `varemara test -sanitize dir/...` passes: it finds memory that is used after it was freed. With threads, `-sanitize-threads` too.
+3. Every `new`, `make`, `clone`, `here` and every library function whose comment says "Allocates" has its `free`, its `Free`, or an arena that goes.
+4. Every function that returns new memory says so, and has an allocator as its last parameter.
+5. No `defer` stands in an `if` or a loop that ends too early.
+6. Every tag has a test that asks for the whole route, and every outcome one that asks the tree.
+7. No `_ =` hides an error that somebody should see.
+8. Nothing that is kept (a field, a queue, a map) points at a variable of a function: no `&T{...}`, no value in an interface, no closure without `clone`.
