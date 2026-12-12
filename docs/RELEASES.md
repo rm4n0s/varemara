@@ -2,6 +2,24 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.5.1 (2026-12-12)
+
+Vectors (SIMD), with both backends. They add no keyword and no predeclared name.
+
+**What is new**
+
+- **The package `simd`:** vectors of 128 and 256 bits of integers and floats, such as `simd.U8x16` and `simd.F32x8`. The operators work element by element, a comparison gives a mask, and there are functions and methods to read and write slices, to rearrange and to convert ([the guide](GUIDE.md#16-vectors), [SPEC §5.4](SPEC.md)).
+- **The same result everywhere.** A program uses the instructions that every processor of its target has, and `-no-simd` makes a loop of every operation.
+- **Newer processors:** the package `cpu` says what the processor has, `//vare:cpu avx2` above a function lets it use the instructions, and `-cpu` raises what the whole program assumes.
+- **Instructions for cryptography:** rounds of AES, SHA-1 and SHA-256, and multiplication without carries.
+- **Three examples**, each with the plain code beside the one with vectors: [`simd-sum`](../examples/simd-sum), [`simd-find`](../examples/simd-find) and [`simd-gray`](../examples/simd-gray).
+
+**What to know**
+
+- The native backend does not turn a loop into vectors by itself, and the functions of the library are not written with them yet: that is 0.6.
+- A call of a function with `//vare:cpu` on a processor without the features is not defined: ask `cpu.Has` first.
+- The bits of a NaN that an operation on floats gives are not fixed: they may differ between the backends and the C compilers.
+
 ## 0.5.0 (2026-12-12)
 
 The rest of tier 3 of the library. A program of 0.4 may have to change where it takes an error out of an interface, or converts one (below).
@@ -19,7 +37,7 @@ The rest of tier 3 of the library. A program of 0.4 may have to change where it 
 - What would give such an error a second holder no longer compiles: `return v.(error)`, `s.last = v.(error)`, `fail v.(error)` and keeping the variable. `v.(error).Clone()` is the error to keep, and the one in the interface is freed by whoever holds the interface.
 - A conversion makes no error. `error(err)` and `any(err)` now move `err` as `err` itself would be moved, where 0.4 freed the error twice, and `return error(p)` of a parameter, which compiled and did the same, is a diagnostic.
 
-**What it has not:** another system than Linux, vectors (0.6).
+**What it has not:** another system than Linux, vectors (0.5.1).
 
 ## 0.4.0 (2026-12-12)
 
@@ -41,7 +59,7 @@ The network, cryptography, TLS and HTTP.
 - Certificates cannot be made: `crypto/x509` reads and verifies them, so a server needs a certificate and a key that another tool wrote.
 - There is no HTTP/2, no reverse proxy and no jar for cookies. A panic in a handler ends the program, since there is no `recover`.
 
-**What it has not:** another system than Linux, `log/slog` and `database/sql` (0.5), vectors (0.6).
+**What it has not:** another system than Linux, `log/slog` and `database/sql` (0.5), vectors (0.5.1).
 
 ## 0.3.0 (2026-12-12)
 
@@ -64,10 +82,10 @@ The second tier of the library.
 
 **What to know**
 
-- The packages are ported from Go's code without its assembly. `compress/flate` and `math/big` are therefore slower than Go's; build with `-release` what must be fast. Vectors come with 0.6.
+- The packages are ported from Go's code without its assembly. `compress/flate` and `math/big` are therefore slower than Go's; build with `-release` what must be fast. Vectors come with 0.5.1.
 - Each package lists in its `PORT.md` what is left out. The larger parts are `math/big.Float` and embedded structs in JSON, which the language does not have.
 
-**What it has not:** another system than Linux, `context.cancel`, networking, cryptography and HTTP (0.4), `log/slog` and `database/sql` (0.5), vectors (0.6).
+**What it has not:** another system than Linux, `context.cancel`, networking, cryptography and HTTP (0.4), `log/slog` and `database/sql` (0.5), vectors (0.5.1).
 
 ## 0.2.0 (2026-12-12)
 
@@ -90,7 +108,7 @@ A backend of its own, and programs without an operating system. No program of 0.
 - A program that the native backend wrote is about as fast as C without an optimizer. Build with `-release` what must be fast.
 - The stack of a thread has 8 MB with both backends.
 
-**What it has not:** another system than Linux, the second tier of the library (0.3), networking, cryptography and HTTP (0.4), vectors (0.6).
+**What it has not:** another system than Linux, the second tier of the library (0.3), networking, cryptography and HTTP (0.4), vectors (0.5.1).
 
 ## 0.1.0 (2026-12-12)
 
