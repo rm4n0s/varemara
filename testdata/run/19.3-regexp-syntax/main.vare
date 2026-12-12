@@ -1,0 +1,81 @@
+// Expressions that the package regexp/syntax parses, simplifies and compiles:
+// for each, in Perl's and in POSIX syntax, the tree, its simple form, the
+// groups, the prefix and the program, or why it cannot be parsed. The output
+// is what the same program prints in Go (step 19.3).
+package main
+
+import (
+	"fmt"
+	"regexp/syntax"
+)
+
+var expressions = [...]string{
+	``,
+	`a`,
+	`a.b*c`,
+	`abc|abd|aef|bcx|bcy`,
+	`(a+)(b|c)??`,
+	`(?P<year>\d{4})-(?<month>\d{2})`,
+	`(?i)straSSe|Kelvin`,
+	`(?i:ab*c|d?e)1`,
+	`[^a-cx]|\n`,
+	`[[:word:][:^digit:]]+?`,
+	`\pN\P{Greek}`,
+	`\p{^Uppercase_Letter}`,
+	`(?i)\p{Lt}`,
+	`^\bfoo\B$`,
+	`(?m)^x$`,
+	`(?s).|[^\x00-\x{10FFFF}]`,
+	`x{0}y{1,}z{2,5}`,
+	`((a{2}){3}){2,}`,
+	`(?:a*)+`,
+	`(?:|a)*`,
+	`\Q.+*\E+`,
+	`\x{263a}\x7f\07\-é`,
+	`[a-\-]`,
+	`(?U)a+?b+`,
+	`(?i)[\x00-\x{FFFD}]`,
+	`a{,2}{3}`,
+	`\p{Script}`,
+	`(?P<>a)`,
+	`(?P<n`,
+	`(?z)`,
+	`a{1001}`,
+	`(a{500}){3}`,
+	`a**`,
+	`+a`,
+	`(a`,
+	`a)`,
+	`[a`,
+	`[[:foo:]]`,
+	`\`,
+	`\q`,
+	`\1`,
+	`[é-á]`,
+}
+
+func show(expr string, flags syntax.Flags) cant {
+	re := try syntax.Parse(expr, flags)
+	defer re.Free()
+	simple := re.Simplify()
+	defer simple.Free()
+	prog := syntax.Compile(simple)
+	defer prog.Free()
+	prefix, complete := prog.Prefix(context.temp)
+	fmt.Printf("    %s\n    %s\n", re.String(context.temp), simple.String(context.temp))
+	fmt.Printf("    groups %q, prefix %q %v, start %d\n", re.CapNames(context.temp), prefix, complete, prog.StartCond())
+	fmt.Printf("%s", prog.String(context.temp))
+}
+
+func main() {
+	for _, expr := range expressions {
+		for _, flags := range []syntax.Flags{syntax.Perl, syntax.POSIX} {
+			fmt.Printf("%q %d\n", expr, flags)
+			if err := show(expr, flags); err != nil {
+				text, _ := err.String("expr")
+				fmt.Printf("    %s: `%s`\n", err.Message, text)
+			}
+			freeAll(context.temp)
+		}
+	}
+}

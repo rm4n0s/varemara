@@ -1480,3 +1480,11 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What I chose.** `Read` fails with the tag `FieldCount`, whose metadata has the place and the number of fields, and the record is lost. The next `Read` goes on with the next record, as in Go. A program that wants to see such records sets `FieldsPerRecord` to -1, which switches the check off, and looks at `len(record)`.
 
 **If you choose otherwise.** A method `Last()` could give the record that was refused, as a view into the `Reader`.
+
+## 91. What the trees and programs of regexp/syntax share (2026-12-12, step 19.3)
+
+**The question.** In Go `Simplify` returns a tree that shares nodes with the first one, or is the first one, and a program has the slices of runes of the tree. The plan gives each an arena of its own and one `Free`. With shared parts the program would have to know in which order to free them, and a tree that two threads simplify would be written to.
+
+**What I chose.** Nothing is shared: `Simplify` always builds a new tree, `Compile` copies the runes, and `Parse` copies the names of the groups out of the text. Each result is freed by itself, in any order. This is the rule of SPEC §17.1 that a result is new memory also where Go returns its argument. Inside one tree the copies of `x` in `x{1000}` are still one node, and their runes are in the program once.
+
+**If you choose otherwise.** `Simplify` could take its nodes from the arena of the first tree. It saves copying a tree (about 120 bytes for a node), and `Free` of the first tree then frees both.

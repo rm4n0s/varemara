@@ -1,0 +1,304 @@
+package syntax
+
+// These tests are not Go's: the tags of Parse, the memory of the trees and the
+// programs, and the functions that stand in place of Go's maps.
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"unicode"
+)
+
+func TestParseTags(t *testing.T) {
+	deep := strings.Concat(context.temp, strings.Repeat("(", 1000, context.temp), strings.Repeat(")", 1000, context.temp))
+	large := strings.Repeat("(xx?){1000}", 1000, context.temp)
+	tests := []struct {
+		re    string
+		flags Flags
+		expr  string // the metadata "expr", which is the field Expr of Go's Error
+		want  route
+		text  string
+	}{
+		{`a[z-a]b`, Perl, `z-a`, Parse.InvalidCharRange, "error parsing regexp: invalid character class range"},
+		{`a\p{Nothing}b`, Perl, `\p{Nothing}`, Parse.InvalidCharRange, "error parsing regexp: invalid character class range"},
+		{`[[:nothing:]]`, Perl, `[:nothing:]`, Parse.InvalidCharRange, "error parsing regexp: invalid character class range"},
+		{`a\8b`, Perl, `\8`, Parse.InvalidEscape, "error parsing regexp: invalid escape sequence"},
+		{`(?P<n a>b)`, Perl, `(?P<n a>`, Parse.InvalidNamedCapture, "error parsing regexp: invalid named capture"},
+		{`a(?x)b`, Perl, `(?x`, Parse.InvalidPerlOp, "error parsing regexp: invalid or unsupported Perl syntax"},
+		{`a**`, Perl, `**`, Parse.InvalidRepeatOp, "error parsing regexp: invalid nested repetition operator"},
+		{`a{1001}b`, Perl, `{1001}`, Parse.InvalidRepeatSize, "error parsing regexp: invalid repeat count"},
+		{"a\xffb", Perl, "\xffb", Parse.InvalidUTF8, "error parsing regexp: invalid UTF-8"},
+		{"a\xffb", Literal, "\xffb", Parse.InvalidUTF8, "error parsing regexp: invalid UTF-8"},
+		{`a[b-`, Perl, `[b-`, Parse.MissingBracket, "error parsing regexp: missing closing ]"},
+		{`a(b`, Perl, `a(b`, Parse.MissingParen, "error parsing regexp: missing closing )"},
+		{`a|*`, Perl, `*`, Parse.MissingRepeatArgument, "error parsing regexp: missing argument to repetition operator"},
+		{`a\`, Perl, ``, Parse.TrailingBackslash, "error parsing regexp: trailing backslash at end of expression"},
+		{`a)b`, Perl, `a)b`, Parse.UnexpectedParen, "error parsing regexp: unexpected )"},
+		{deep, Perl, deep, Parse.NestingDepth, "error parsing regexp: expression nests too deeply"},
+		{large, Perl, large, Parse.Large, "error parsing regexp: expression too large"},
+	}
+	for _, tt := range tests {
+		re, err := Parse(tt.re, tt.flags)
+		if err == nil {
+			t.Errorf("Parse(%#q) did not fail", tt.re)
+			re.Free()
+			continue
+		}
+		if !err.HasRoute(tt.want) || err.Message != tt.text {
+			t.Errorf("Parse(%#q): %s: %s, want %s: %s", tt.re, err.Route(), err.Message, string(tt.want), tt.text)
+		}
+		if expr, _ := err.String("expr"); expr != tt.expr {
+			t.Errorf("Parse(%#q): expr = %#q, want %#q", tt.re, expr, tt.expr)
+		}
+	}
+}
+
+// What Parse, Simplify and Compile return has no part of what they were given.
+func TestNothingShared(t *testing.T) {
+	expr := strings.Bytes(`(?P<first>literal|[a-mx-z0-9_]{2,3})+?(?:\pL)*x{0}`)
+	re, err := Parse(strings.FromBytes(expr, context.temp), Perl)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	for i := range expr {
+		expr[i] = '#'
+	}
+	free(expr)
+	want := re.String(context.temp)
+
+	simple := re.Simplify()
+	names := re.CapNames()
+	if len(names) != 2 || names[0] != "" || names[1] != "first" {
+		t.Errorf("CapNames = %q", names)
+	}
+	free(names)
+	if s := re.String(context.temp); s != want {
+		t.Errorf("Simplify changed the expression: %s, want %s", s, want)
+	}
+	re.Free()
+
+	if n := simple.MaxCap(); n != 1 {
+		t.Errorf("MaxCap = %d", n)
+	}
+	text := simple.String(context.temp)
+	again := simple.Simplify()
+	simple.Free()
+	if s := again.String(context.temp); s != text {
+		t.Errorf("Simplify of a simple expression: %s, want %s", s, text)
+	}
+
+	prog := Compile(again)
+	lines := prog.String(context.temp)
+	same := Compile(again, context.temp)
+	again.Free()
+	if s := prog.String(context.temp); s != lines || s != same.String(context.temp) {
+		t.Errorf("the program changed: %s, want %s", s, lines)
+	}
+	prog.Free()
+}
+
+// A node inside a tree, a node that a program made, and nil own nothing.
+func TestFree(t *testing.T) {
+	re, err := Parse(`a(b+)c`, Perl)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	re.Sub[1].Free()
+	if s := re.String(context.temp); s != `a(b+)c` {
+		t.Errorf("String = %s", s)
+	}
+	re.Free()
+
+	own := Regexp{Op: OpLiteral, Rune: []rune{'x'}}
+	own.Free()
+	simple := own.Simplify()
+	prog := Compile(&own)
+	if len(simple.Rune) != 1 || simple.Rune[0] != 'x' || len(prog.Inst) != 3 || prog.Inst[1].Rune[0] != 'x' {
+		t.Errorf("Simplify = %s, Compile = %s", simple.String(context.temp), prog.String(context.temp))
+	}
+	simple.Free()
+	prog.Free()
+
+	var none *Regexp
+	none.Free()
+	if none.Simplify() != nil {
+		t.Errorf("Simplify of nil is not nil")
+	}
+	var noProg *Prog
+	noProg.Free()
+	empty := Prog{}
+	empty.Free()
+}
+
+// The copies of x in x{1000} are one regexp, and the program has its runes
+// once.
+func TestRepeatedClass(t *testing.T) {
+	re, err := Parse(`\pL{1000}`, Perl)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	defer re.Free()
+	simple := re.Simplify()
+	defer simple.Free()
+	if len(simple.Sub) != 1000 || simple.Sub[0] != simple.Sub[999] {
+		t.Errorf("%d subexpressions", len(simple.Sub))
+	}
+	prog := Compile(simple)
+	defer prog.Free()
+	if n := len(prog.Inst); n != 1002 {
+		t.Fatalf("%d instructions", n)
+	}
+	first, last := prog.Inst[1].Rune, prog.Inst[1000].Rune
+	if len(first) < 1000 || &first[0] != &last[0] {
+		t.Errorf("the runes of a class are copied for every instruction")
+	}
+	if used := prog.arena.Used(); used > 100*mem.KB {
+		t.Errorf("the program has %d bytes", used)
+	}
+}
+
+// Every function that allocates takes its memory from the allocator that it
+// is given, and Free gives it back there.
+func TestAllocator(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	re, err := Parse(`(?i)(foo|fob)[[:alpha:]\pN]{2,}`, Perl, a)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	simple := re.Simplify(a)
+	prog := Compile(simple, a)
+	names := re.CapNames(a)
+	s := re.String(a)
+	inst := prog.Inst[1].String(a)
+	lines := prog.String(a)
+	prefix, _ := prog.Prefix(a)
+	if tracking.Live() == 0 {
+		t.Errorf("nothing was taken from the allocator")
+	}
+	free(names, a)
+	strings.Free(s, a)
+	strings.Free(inst, a)
+	strings.Free(lines, a)
+	strings.Free(prefix, a)
+	prog.Free()
+	simple.Free()
+	re.Free()
+	if n := tracking.Live(); n != 0 {
+		t.Errorf("%d blocks were not given back", n)
+	}
+}
+
+func TestProg(t *testing.T) {
+	tests := []struct {
+		re       string
+		prefix   string
+		complete bool
+		cond     EmptyOp
+	}{
+		{`abc`, "abc", true, 0},
+		{`(ab)c+`, "abc", false, 0},
+		{`(?i)abc`, "", false, 0},
+		{`a(?i)bc`, "a", false, 0},
+		{``, "", true, 0},
+		{`^abc`, "", false, EmptyBeginText},
+		{`(?m)^$`, "", false, EmptyBeginLine | EmptyEndLine},
+		{`[^\x00-\x{10FFFF}]`, "", false, 0},
+	}
+	for _, tt := range tests {
+		re, err := Parse(tt.re, Perl)
+		if err != nil {
+			t.Errorf("Parse(%#q): %v", tt.re, err)
+			continue
+		}
+		defer re.Free()
+		prog := Compile(re)
+		defer prog.Free()
+		prefix, complete := prog.Prefix()
+		defer strings.Free(prefix)
+		if prefix != tt.prefix || complete != tt.complete {
+			t.Errorf("Prefix of %#q = %q, %v, want %q, %v", tt.re, prefix, complete, tt.prefix, tt.complete)
+		}
+		if cond := prog.StartCond(); cond != tt.cond {
+			t.Errorf("StartCond of %#q = %d, want %d", tt.re, cond, tt.cond)
+		}
+	}
+	never := Compile(&Regexp{Op: OpNoMatch})
+	defer never.Free()
+	if cond := never.StartCond(); cond != ^EmptyOp(0) {
+		t.Errorf("StartCond of a program that matches nothing = %d", cond)
+	}
+}
+
+func TestNames(t *testing.T) {
+	if s := OpNoMatch.String(); s != "NoMatch" {
+		t.Errorf("OpNoMatch.String() = %q", s)
+	}
+	if s := OpAlternate.String(); s != "Alternate" {
+		t.Errorf("OpAlternate.String() = %q", s)
+	}
+	if s := opPseudo.String(); s != "opPseudo" {
+		t.Errorf("opPseudo.String() = %q", s)
+	}
+	if s := Op(20).String(); s != "Op(?)" {
+		t.Errorf("Op(20).String() = %q", s)
+	}
+	if s := InstRuneAnyNotNL.String(); s != "InstRuneAnyNotNL" {
+		t.Errorf("InstRuneAnyNotNL.String() = %q", s)
+	}
+	if s := InstOp(11).String(); s != "" {
+		t.Errorf("InstOp(11).String() = %q", s)
+	}
+}
+
+// The lists that are maps in Go are sorted.
+func TestGroups(t *testing.T) {
+	for _, groups := range [][]charGroup{perlGroup[:], posixGroup[:]} {
+		for i, g := range groups {
+			if i > 0 && groups[i-1].name >= g.name {
+				t.Errorf("%q stands before %q", groups[i-1].name, g.name)
+			}
+			if got := lookupGroup(groups, g.name); got.sign != g.sign || got.class != g.class {
+				t.Errorf("lookupGroup does not find %q", g.name)
+			}
+		}
+		if got := lookupGroup(groups, "[:b"); got.sign != 0 {
+			t.Errorf("lookupGroup finds a group that is not there")
+		}
+	}
+}
+
+// Every name of a category, of an alias and of a script is found, as it is
+// written and in other letters, and isCanonicalName agrees with
+// canonicalName.
+func TestUnicodeNames(t *testing.T) {
+	check := func(name string, tab *unicode.RangeTable) {
+		upper := strings.ToUpper(name, context.temp)
+		spaced := strings.ReplaceAll(strings.ToLower(name, context.temp), "_", " - ", context.temp)
+		for _, s := range []string{name, upper, spaced} {
+			got, _, sign := unicodeTable(s)
+			if got != tab && !(got == unicode.Cn && sign < 0) {
+				t.Errorf("unicodeTable(%q) is not the table of %s", s, name)
+			}
+			canonical := canonicalName(s, context.temp)
+			if !isCanonicalName(name, canonical) || isCanonicalName(name, canonical[1:]) || isCanonicalName(name, cat(canonical, "x")) {
+				t.Errorf("isCanonicalName(%q, %q) is wrong", name, canonical)
+			}
+		}
+	}
+	context.allocator = context.temp // for cat
+	for _, c := range unicode.Categories {
+		check(c.Name, c.Table)
+	}
+	for _, c := range unicode.Scripts {
+		check(c.Name, c.Table)
+	}
+	for _, alias := range unicode.CategoryAliases {
+		check(alias.Name, unicode.Lookup(unicode.Categories[:], alias.Category))
+	}
+	if tab, _, sign := unicodeTable("Nothing"); tab != nil || sign != 0 {
+		t.Errorf("unicodeTable finds a name that is not there")
+	}
+}

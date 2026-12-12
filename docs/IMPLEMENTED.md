@@ -2037,3 +2037,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Tests:** Go's three tests, with its table of 68 inputs, and five of this port: the blocks that are allocated, `ReuseRecord`, a reader that fails in the middle of a record, the route of every tag, and a round trip. The program reads every text of up to six characters of five (19,531 of them) with four sets of options and prints what Go prints.
 - **Deviations and follow-ups:**
   - A record with the wrong number of fields is lost, where Go returns it beside the error (`docs/QUESTIONS.md` 90).
+
+## 19.3 `regexp/syntax`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.3-regexp-syntax
+- **Summary:** Go's package `regexp/syntax`: regular expressions are parsed into trees, written as text, simplified, and compiled into programs; a tree and a program are an arena each, with `Free`.
+- **Main files:** `std/regexp/syntax/{doc,regexp,parse,perl_groups,simplify,compile,prog,op_string,memory}.vare`, the tests `parse_test.vare`, `simplify_test.vare` and `prog_test.vare` (Go's) and `varemara_test.vare`, `PORT.md`; the program `testdata/run/19.3-regexp-syntax`; `third_party/re2/LICENSE`, `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`.
+- **Tests:** 21: all 12 tests of Go's package and 9 of Varemara's own. They pass natively and with gcc and clang, plain, sanitized and optimized. `testdata/run/19.3-regexp-syntax` prints what the same program prints in Go. Compared once besides: 6517 expressions with five sets of flags each (the text, the simple form, the names, the prefix, the program, the error), the same 396294 lines as Go's.
+- **Deviations and follow-ups:**
+  - **`portcheck regexp/syntax` is silent:** 94 exported names in Go, 74 here, 20 named in `PORT.md`, all of them the two types and the constants of the errors.
+  - **The tags are tags of `Parse`.** The functions of the parser return what went wrong as a value, as the ones of `encoding/json` and `time` do: a program can only name the tags of an exported function.
+  - **No result shares memory with another** (question of this step).
+  - **`ErrInternalError` and `ErrInvalidCharClass` are no tags:** nothing in Go's package uses them.
+  - **No map and no table is built at run time** for the names of the Unicode classes: Go builds two maps at the first name that is not written as in its tables.
+  - **For M25:** `Inst.MatchRunePos`, the search of a character in the ranges of a class (`PORT.md`, the section SIMD).

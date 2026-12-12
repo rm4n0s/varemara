@@ -1,0 +1,545 @@
+"" 212
+    (?:)
+    (?:)
+    groups [""], prefix "" true, start 0
+  0	fail
+  1*	nop -> 2
+  2	match
+"" 0
+    (?:)
+    (?:)
+    groups [""], prefix "" true, start 0
+  0	fail
+  1*	nop -> 2
+  2	match
+"a" 212
+    a
+    a
+    groups [""], prefix "a" true, start 0
+  0	fail
+  1*	rune1 "a" -> 2
+  2	match
+"a" 0
+    a
+    a
+    groups [""], prefix "a" true, start 0
+  0	fail
+  1*	rune1 "a" -> 2
+  2	match
+"a.b*c" 212
+    (?-s:a.b*c)
+    (?-s:a.b*c)
+    groups [""], prefix "a" false, start 0
+  0	fail
+  1*	rune1 "a" -> 2
+  2	anynotnl -> 4
+  3	rune1 "b" -> 4
+  4	alt -> 3, 5
+  5	rune1 "c" -> 6
+  6	match
+"a.b*c" 0
+    (?-s:a.b*c)
+    (?-s:a.b*c)
+    groups [""], prefix "a" false, start 0
+  0	fail
+  1*	rune1 "a" -> 2
+  2	anynotnl -> 4
+  3	rune1 "b" -> 4
+  4	alt -> 3, 5
+  5	rune1 "c" -> 6
+  6	match
+"abc|abd|aef|bcx|bcy" 212
+    a(?:b[cd]|ef)|bc[xy]
+    a(?:b[cd]|ef)|bc[xy]
+    groups [""], prefix "" false, start 0
+  0	fail
+  1	rune1 "a" -> 6
+  2	rune1 "b" -> 3
+  3	rune "cd" -> 11
+  4	rune1 "e" -> 5
+  5	rune1 "f" -> 11
+  6	alt -> 2, 4
+  7	rune1 "b" -> 8
+  8	rune1 "c" -> 9
+  9	rune "xy" -> 11
+ 10*	alt -> 1, 7
+ 11	match
+"abc|abd|aef|bcx|bcy" 0
+    a(?:b[cd]|ef)|bc[xy]
+    a(?:b[cd]|ef)|bc[xy]
+    groups [""], prefix "" false, start 0
+  0	fail
+  1	rune1 "a" -> 6
+  2	rune1 "b" -> 3
+  3	rune "cd" -> 11
+  4	rune1 "e" -> 5
+  5	rune1 "f" -> 11
+  6	alt -> 2, 4
+  7	rune1 "b" -> 8
+  8	rune1 "c" -> 9
+  9	rune "xy" -> 11
+ 10*	alt -> 1, 7
+ 11	match
+"(a+)(b|c)??" 212
+    (a+)([bc])??
+    (a+)([bc])??
+    groups ["" "" ""], prefix "a" false, start 0
+  0	fail
+  1*	cap 2 -> 2
+  2	rune1 "a" -> 3
+  3	alt -> 2, 4
+  4	cap 3 -> 8
+  5	cap 4 -> 6
+  6	rune "bc" -> 7
+  7	cap 5 -> 9
+  8	alt -> 9, 5
+  9	match
+"(a+)(b|c)??" 0
+    (a+)(?:([bc])?)?
+    (a+)([bc])?
+    groups ["" "" ""], prefix "a" false, start 0
+  0	fail
+  1*	cap 2 -> 2
+  2	rune1 "a" -> 3
+  3	alt -> 2, 4
+  4	cap 3 -> 8
+  5	cap 4 -> 6
+  6	rune "bc" -> 7
+  7	cap 5 -> 9
+  8	alt -> 5, 9
+  9	match
+"(?P<year>\\d{4})-(?<month>\\d{2})" 212
+    (?P<year>[0-9]{4})-(?P<month>[0-9]{2})
+    (?P<year>[0-9][0-9][0-9][0-9])-(?P<month>[0-9][0-9])
+    groups ["" "year" "month"], prefix "" false, start 0
+  0	fail
+  1*	cap 2 -> 2
+  2	rune "09" -> 3
+  3	rune "09" -> 4
+  4	rune "09" -> 5
+  5	rune "09" -> 6
+  6	cap 3 -> 7
+  7	rune1 "-" -> 8
+  8	cap 4 -> 9
+  9	rune "09" -> 10
+ 10	rune "09" -> 11
+ 11	cap 5 -> 12
+ 12	match
+"(?P<year>\\d{4})-(?<month>\\d{2})" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"(?i)straSSe|Kelvin" 212
+    (?i:STRASSE|KELVIN)
+    (?i:STRASSE|KELVIN)
+    groups [""], prefix "" false, start 0
+  0	fail
+  1	rune "S"/i -> 2
+  2	rune "T"/i -> 3
+  3	rune "R"/i -> 4
+  4	rune "A"/i -> 5
+  5	rune "S"/i -> 6
+  6	rune "S"/i -> 7
+  7	rune "E"/i -> 15
+  8	rune "K"/i -> 9
+  9	rune "E"/i -> 10
+ 10	rune "L"/i -> 11
+ 11	rune "V"/i -> 12
+ 12	rune "I"/i -> 13
+ 13	rune "N"/i -> 15
+ 14*	alt -> 1, 8
+ 15	match
+"(?i)straSSe|Kelvin" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"(?i:ab*c|d?e)1" 212
+    (?i:(?:AB*C|D?E)1)
+    (?i:(?:AB*C|D?E)1)
+    groups [""], prefix "" false, start 0
+  0	fail
+  1	rune "A"/i -> 3
+  2	rune "B"/i -> 3
+  3	alt -> 2, 4
+  4	rune "C"/i -> 9
+  5	rune "D"/i -> 7
+  6	alt -> 5, 7
+  7	rune "E"/i -> 9
+  8*	alt -> 1, 6
+  9	rune1 "1" -> 10
+ 10	match
+"(?i:ab*c|d?e)1" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"[^a-cx]|\\n" 212
+    [^a-cx]
+    [^a-cx]
+    groups [""], prefix "" false, start 0
+  0	fail
+  1*	rune "\x00`dwy\U0010ffff" -> 2
+  2	match
+"[^a-cx]|\\n" 0
+    [^a-cx]
+    [^a-cx]
+    groups [""], prefix "" false, start 0
+  0	fail
+  1*	rune "\x00`dwy\U0010ffff" -> 2
+  2	match
+"[[:word:][:^digit:]]+?" 212
+    [\x00-\x{10ffff}]+?
+    [\x00-\x{10ffff}]+?
+    groups [""], prefix "" false, start 0
+  0	fail
+  1*	any -> 2
+  2	alt -> 3, 1
+  3	match
+"[[:word:][:^digit:]]+?" 0
+    (?:[\x00-\x{10ffff}]+)?
+    (?:[\x00-\x{10ffff}]+)?
+    groups [""], prefix "" false, start 0
+  0	fail
+  1	any -> 2
+  2	alt -> 1, 4
+  3*	alt -> 1, 4
+  4	match
+"\\pN\\P{Greek}" 212
+    [0-9²³¹¼-¾٠-٩۰-۹߀-߉०-९০-৯৴-৹੦-੯૦-૯୦-୯୲-୷௦-௲౦-౯౸-౾೦-೯൘-൞൦-൸෦-෯๐-๙໐-໙༠-༳၀-၉႐-႙፩-፼ᛮ-ᛰ០-៩៰-៹᠐-᠙᥆-᥏᧐-᧚᪀-᪉᪐-᪙᭐-᭙᮰-᮹᱀-᱉᱐-᱙⁰⁴-⁹₀-₉⅐-ↂↅ-↉①-⒛⓪-⓿❶-➓⳽〇〡-〩〸-〺㆒-㆕㈠-㈩㉈-㉏㉑-㉟㊀-㊉㊱-㊿꘠-꘩ꛦ-ꛯ꠰-꠵꣐-꣙꤀-꤉꧐-꧙꧰-꧹꩐-꩙꯰-꯹０-９𐄇-𐄳𐅀-𐅸𐆊𐆋𐋡-𐋻𐌠-𐌣𐍁𐍊𐏑-𐏕𐒠-𐒩𐡘-𐡟𐡹-𐡿𐢧-𐢯𐣻-𐣿𐤖-𐤛𐦼𐦽𐧀-𐧏𐧒-𐧿𐩀-𐩈𐩽𐩾𐪝-𐪟𐫫-𐫯𐭘-𐭟𐭸-𐭿𐮩-𐮯𐳺-𐳿𐴰-𐴹𐵀-𐵉𐹠-𐹾𐼝-𐼦𐽑-𐽔𐿅-𐿋𑁒-𑁯𑃰-𑃹𑄶-𑄿𑇐-𑇙𑇡-𑇴𑋰-𑋹𑑐-𑑙𑓐-𑓙𑙐-𑙙𑛀-𑛉𑛐-𑛣𑜰-𑜻𑣠-𑣲𑥐-𑥙𑯰-𑯹𑱐-𑱬𑵐-𑵙𑶠-𑶩𑷠-𑷩𑽐-𑽙𑿀-𑿔𒐀-𒑮𖄰-𖄹𖩠-𖩩𖫀-𖫉𖭐-𖭙𖭛-𖭡𖵰-𖵹𖺀-𖺖𖿴-𖿶𜳰-𜳹𝋀-𝋓𝋠-𝋳𝍠-𝍸𝟎-𝟿𞅀-𞅉𞋰-𞋹𞓰-𞓹𞗱-𞗺𞣇-𞣏𞥐-𞥙𞱱-𞲫𞲭-𞲯𞲱-𞲴𞴁-𞴭𞴯-𞴽🄀-🄌🯰-🯹][^Ͱ-ͳ͵-ͷͺ-ͽͿ΄ΆΈ-ΊΌΎ-ΡΣ-ϡϰ-Ͽᴦ-ᴪᵝ-ᵡᵦ-ᵪᶿἀ-ἕἘ-Ἕἠ-ὅὈ-Ὅὐ-ὗὙὛὝὟ-ώᾀ-ᾴᾶ-ῄῆ-ΐῖ-Ί῝-`ῲ-ῴῶ-῾Ωꭥ𐅀-𐆎𐆠𝈀-𝉅]
+    [0-9²³¹¼-¾٠-٩۰-۹߀-߉०-९০-৯৴-৹੦-੯૦-૯୦-୯୲-୷௦-௲౦-౯౸-౾೦-೯൘-൞൦-൸෦-෯๐-๙໐-໙༠-༳၀-၉႐-႙፩-፼ᛮ-ᛰ០-៩៰-៹᠐-᠙᥆-᥏᧐-᧚᪀-᪉᪐-᪙᭐-᭙᮰-᮹᱀-᱉᱐-᱙⁰⁴-⁹₀-₉⅐-ↂↅ-↉①-⒛⓪-⓿❶-➓⳽〇〡-〩〸-〺㆒-㆕㈠-㈩㉈-㉏㉑-㉟㊀-㊉㊱-㊿꘠-꘩ꛦ-ꛯ꠰-꠵꣐-꣙꤀-꤉꧐-꧙꧰-꧹꩐-꩙꯰-꯹０-９𐄇-𐄳𐅀-𐅸𐆊𐆋𐋡-𐋻𐌠-𐌣𐍁𐍊𐏑-𐏕𐒠-𐒩𐡘-𐡟𐡹-𐡿𐢧-𐢯𐣻-𐣿𐤖-𐤛𐦼𐦽𐧀-𐧏𐧒-𐧿𐩀-𐩈𐩽𐩾𐪝-𐪟𐫫-𐫯𐭘-𐭟𐭸-𐭿𐮩-𐮯𐳺-𐳿𐴰-𐴹𐵀-𐵉𐹠-𐹾𐼝-𐼦𐽑-𐽔𐿅-𐿋𑁒-𑁯𑃰-𑃹𑄶-𑄿𑇐-𑇙𑇡-𑇴𑋰-𑋹𑑐-𑑙𑓐-𑓙𑙐-𑙙𑛀-𑛉𑛐-𑛣𑜰-𑜻𑣠-𑣲𑥐-𑥙𑯰-𑯹𑱐-𑱬𑵐-𑵙𑶠-𑶩𑷠-𑷩𑽐-𑽙𑿀-𑿔𒐀-𒑮𖄰-𖄹𖩠-𖩩𖫀-𖫉𖭐-𖭙𖭛-𖭡𖵰-𖵹𖺀-𖺖𖿴-𖿶𜳰-𜳹𝋀-𝋓𝋠-𝋳𝍠-𝍸𝟎-𝟿𞅀-𞅉𞋰-𞋹𞓰-𞓹𞗱-𞗺𞣇-𞣏𞥐-𞥙𞱱-𞲫𞲭-𞲯𞲱-𞲴𞴁-𞴭𞴯-𞴽🄀-🄌🯰-🯹][^Ͱ-ͳ͵-ͷͺ-ͽͿ΄ΆΈ-ΊΌΎ-ΡΣ-ϡϰ-Ͽᴦ-ᴪᵝ-ᵡᵦ-ᵪᶿἀ-ἕἘ-Ἕἠ-ὅὈ-Ὅὐ-ὗὙὛὝὟ-ώᾀ-ᾴᾶ-ῄῆ-ΐῖ-Ί῝-`ῲ-ῴῶ-῾Ωꭥ𐅀-𐆎𐆠𝈀-𝉅]
+    groups [""], prefix "" false, start 0
+  0	fail
+  1*	rune "09\u00b2\u00b3\u00b9\u00b9\u00bc\u00be\u0660\u0669\u06f0\u06f9\u07c0\u07c9\u0966\u096f\u09e6\u09ef\u09f4\u09f9\u0a66\u0a6f\u0ae6\u0aef\u0b66\u0b6f\u0b72\u0b77\u0be6\u0bf2\u0c66\u0c6f\u0c78\u0c7e\u0ce6\u0cef\u0d58\u0d5e\u0d66\u0d78\u0de6\u0def\u0e50\u0e59\u0ed0\u0ed9\u0f20\u0f33\u1040\u1049\u1090\u1099\u1369\u137c\u16ee\u16f0\u17e0\u17e9\u17f0\u17f9\u1810\u1819\u1946\u194f\u19d0\u19da\u1a80\u1a89\u1a90\u1a99\u1b50\u1b59\u1bb0\u1bb9\u1c40\u1c49\u1c50\u1c59\u2070\u2070\u2074\u2079\u2080\u2089\u2150\u2182\u2185\u2189\u2460\u249b\u24ea\u24ff\u2776\u2793\u2cfd\u2cfd\u3007\u3007\u3021\u3029\u3038\u303a\u3192\u3195\u3220\u3229\u3248\u324f\u3251\u325f\u3280\u3289\u32b1\u32bf\ua620\ua629\ua6e6\ua6ef\ua830\ua835\ua8d0\ua8d9\ua900\ua909\ua9d0\ua9d9\ua9f0\ua9f9\uaa50\uaa59\uabf0\uabf9\uff10\uff19\U00010107\U00010133\U00010140\U00010178\U0001018a\U0001018b\U000102e1\U000102fb\U00010320\U00010323\U00010341\U00010341\U0001034a\U0001034a\U000103d1\U000103d5\U000104a0\U000104a9\U00010858\U0001085f\U00010879\U0001087f\U000108a7\U000108af\U000108fb\U000108ff\U00010916\U0001091b\U000109bc\U000109bd\U000109c0\U000109cf\U000109d2\U000109ff\U00010a40\U00010a48\U00010a7d\U00010a7e\U00010a9d\U00010a9f\U00010aeb\U00010aef\U00010b58\U00010b5f\U00010b78\U00010b7f\U00010ba9\U00010baf\U00010cfa\U00010cff\U00010d30\U00010d39\U00010d40\U00010d49\U00010e60\U00010e7e\U00010f1d\U00010f26\U00010f51\U00010f54\U00010fc5\U00010fcb\U00011052\U0001106f\U000110f0\U000110f9\U00011136\U0001113f\U000111d0\U000111d9\U000111e1\U000111f4\U000112f0\U000112f9\U00011450\U00011459\U000114d0\U000114d9\U00011650\U00011659\U000116c0\U000116c9\U000116d0\U000116e3\U00011730\U0001173b\U000118e0\U000118f2\U00011950\U00011959\U00011bf0\U00011bf9\U00011c50\U00011c6c\U00011d50\U00011d59\U00011da0\U00011da9\U00011de0\U00011de9\U00011f50\U00011f59\U00011fc0\U00011fd4\U00012400\U0001246e\U00016130\U00016139\U00016a60\U00016a69\U00016ac0\U00016ac9\U00016b50\U00016b59\U00016b5b\U00016b61\U00016d70\U00016d79\U00016e80\U00016e96\U00016ff4\U00016ff6\U0001ccf0\U0001ccf9\U0001d2c0\U0001d2d3\U0001d2e0\U0001d2f3\U0001d360\U0001d378\U0001d7ce\U0001d7ff\U0001e140\U0001e149\U0001e2f0\U0001e2f9\U0001e4f0\U0001e4f9\U0001e5f1\U0001e5fa\U0001e8c7\U0001e8cf\U0001e950\U0001e959\U0001ec71\U0001ecab\U0001ecad\U0001ecaf\U0001ecb1\U0001ecb4\U0001ed01\U0001ed2d\U0001ed2f\U0001ed3d\U0001f100\U0001f10c\U0001fbf0\U0001fbf9" -> 2
+  2	rune "\x00\u036f\u0374\u0374\u0378\u0379\u037e\u037e\u0380\u0383\u0385\u0385\u0387\u0387\u038b\u038b\u038d\u038d\u03a2\u03a2\u03e2\u03ef\u0400\u1d25\u1d2b\u1d5c\u1d62\u1d65\u1d6b\u1dbe\u1dc0\u1eff\u1f16\u1f17\u1f1e\u1f1f\u1f46\u1f47\u1f4e\u1f4f\u1f58\u1f58\u1f5a\u1f5a\u1f5c\u1f5c\u1f5e\u1f5e\u1f7e\u1f7f\u1fb5\u1fb5\u1fc5\u1fc5\u1fd4\u1fd5\u1fdc\u1fdc\u1ff0\u1ff1\u1ff5\u1ff5\u1fff\u2125\u2127\uab64\uab66\U0001013f\U0001018f\U0001019f\U000101a1\U0001d1ff\U0001d246\U0010ffff" -> 3
+  3	match
+"\\pN\\P{Greek}" 0
+    error parsing regexp: invalid escape sequence: `\p`
+"\\p{^Uppercase_Letter}" 212
+    [^A-ZÀ-ÖØ-ÞĀĂĄĆĈĊČĎĐĒĔĖĘĚĜĞĠĢĤĦĨĪĬĮİĲĴĶĹĻĽĿŁŃŅŇŊŌŎŐŒŔŖŘŚŜŞŠŢŤŦŨŪŬŮŰŲŴŶŸŹŻŽƁƂƄƆƇƉ-ƋƎ-ƑƓƔƖ-ƘƜƝƟƠƢƤƦƧƩƬƮƯƱ-ƳƵƷƸƼǄǇǊǍǏǑǓǕǗǙǛǞǠǢǤǦǨǪǬǮǱǴǶ-ǸǺǼǾȀȂȄȆȈȊȌȎȐȒȔȖȘȚȜȞȠȢȤȦȨȪȬȮȰȲȺȻȽȾɁɃ-ɆɈɊɌɎͰͲͶͿΆΈ-ΊΌΎΏΑ-ΡΣ-ΫϏϒ-ϔϘϚϜϞϠϢϤϦϨϪϬϮϴϷϹϺϽ-ЯѠѢѤѦѨѪѬѮѰѲѴѶѸѺѼѾҀҊҌҎҐҒҔҖҘҚҜҞҠҢҤҦҨҪҬҮҰҲҴҶҸҺҼҾӀӁӃӅӇӉӋӍӐӒӔӖӘӚӜӞӠӢӤӦӨӪӬӮӰӲӴӶӸӺӼӾԀԂԄԆԈԊԌԎԐԒԔԖԘԚԜԞԠԢԤԦԨԪԬԮԱ-ՖႠ-ჅჇჍᎠ-ᏵᲉᲐ-ᲺᲽ-ᲿḀḂḄḆḈḊḌḎḐḒḔḖḘḚḜḞḠḢḤḦḨḪḬḮḰḲḴḶḸḺḼḾṀṂṄṆṈṊṌṎṐṒṔṖṘṚṜṞṠṢṤṦṨṪṬṮṰṲṴṶṸṺṼṾẀẂẄẆẈẊẌẎẐẒẔẞẠẢẤẦẨẪẬẮẰẲẴẶẸẺẼẾỀỂỄỆỈỊỌỎỐỒỔỖỘỚỜỞỠỢỤỦỨỪỬỮỰỲỴỶỸỺỼỾἈ-ἏἘ-ἝἨ-ἯἸ-ἿὈ-ὍὙὛὝὟὨ-ὯᾸ-ΆῈ-ΉῘ-ΊῨ-ῬῸ-Ώℂℇℋ-ℍℐ-ℒℕℙ-ℝℤΩℨK-ℭℰ-ℳℾℿⅅↃⰀ-ⰯⱠⱢ-ⱤⱧⱩⱫⱭ-ⱰⱲⱵⱾ-ⲀⲂⲄⲆⲈⲊⲌⲎⲐⲒⲔⲖⲘⲚⲜⲞⲠⲢⲤⲦⲨⲪⲬⲮⲰⲲⲴⲶⲸⲺⲼⲾⳀⳂⳄⳆⳈⳊⳌⳎⳐⳒⳔⳖⳘⳚⳜⳞⳠⳢⳫⳭⳲꙀꙂꙄꙆꙈꙊꙌꙎꙐꙒꙔꙖꙘꙚꙜꙞꙠꙢꙤꙦꙨꙪꙬꚀꚂꚄꚆꚈꚊꚌꚎꚐꚒꚔꚖꚘꚚꜢꜤꜦꜨꜪꜬꜮꜲꜴꜶꜸꜺꜼꜾꝀꝂꝄꝆꝈꝊꝌꝎꝐꝒꝔꝖꝘꝚꝜꝞꝠꝢꝤꝦꝨꝪꝬꝮꝹꝻꝽꝾꞀꞂꞄꞆꞋꞍꞐꞒꞖꞘꞚꞜꞞꞠꞢꞤꞦꞨꞪ-ꞮꞰ-ꞴꞶꞸꞺꞼꞾꟀꟂꟄ-ꟇꟉꟋꟌ꟎Ꟑ꟒꟔ꟖꟘꟚꟜꟵＡ-Ｚ𐐀-𐐧𐒰-𐓓𐕰-𐕺𐕼-𐖊𐖌-𐖒𐖔𐖕𐲀-𐲲𐵐-𐵥𑢠-𑢿𖹀-𖹟𖺠-𖺸𝐀-𝐙𝐴-𝑍𝑨-𝒁𝒜𝒞𝒟𝒢𝒥𝒦𝒩-𝒬𝒮-𝒵𝓐-𝓩𝔄𝔅𝔇-𝔊𝔍-𝔔𝔖-𝔜𝔸𝔹𝔻-𝔾𝕀-𝕄𝕆𝕊-𝕐𝕬-𝖅𝖠-𝖹𝗔-𝗭𝘈-𝘡𝘼-𝙕𝙰-𝚉𝚨-𝛀𝛢-𝛺𝜜-𝜴𝝖-𝝮𝞐-𝞨𝟊𞤀-𞤡]
+    [^A-ZÀ-ÖØ-ÞĀĂĄĆĈĊČĎĐĒĔĖĘĚĜĞĠĢĤĦĨĪĬĮİĲĴĶĹĻĽĿŁŃŅŇŊŌŎŐŒŔŖŘŚŜŞŠŢŤŦŨŪŬŮŰŲŴŶŸŹŻŽƁƂƄƆƇƉ-ƋƎ-ƑƓƔƖ-ƘƜƝƟƠƢƤƦƧƩƬƮƯƱ-ƳƵƷƸƼǄǇǊǍǏǑǓǕǗǙǛǞǠǢǤǦǨǪǬǮǱǴǶ-ǸǺǼǾȀȂȄȆȈȊȌȎȐȒȔȖȘȚȜȞȠȢȤȦȨȪȬȮȰȲȺȻȽȾɁɃ-ɆɈɊɌɎͰͲͶͿΆΈ-ΊΌΎΏΑ-ΡΣ-ΫϏϒ-ϔϘϚϜϞϠϢϤϦϨϪϬϮϴϷϹϺϽ-ЯѠѢѤѦѨѪѬѮѰѲѴѶѸѺѼѾҀҊҌҎҐҒҔҖҘҚҜҞҠҢҤҦҨҪҬҮҰҲҴҶҸҺҼҾӀӁӃӅӇӉӋӍӐӒӔӖӘӚӜӞӠӢӤӦӨӪӬӮӰӲӴӶӸӺӼӾԀԂԄԆԈԊԌԎԐԒԔԖԘԚԜԞԠԢԤԦԨԪԬԮԱ-ՖႠ-ჅჇჍᎠ-ᏵᲉᲐ-ᲺᲽ-ᲿḀḂḄḆḈḊḌḎḐḒḔḖḘḚḜḞḠḢḤḦḨḪḬḮḰḲḴḶḸḺḼḾṀṂṄṆṈṊṌṎṐṒṔṖṘṚṜṞṠṢṤṦṨṪṬṮṰṲṴṶṸṺṼṾẀẂẄẆẈẊẌẎẐẒẔẞẠẢẤẦẨẪẬẮẰẲẴẶẸẺẼẾỀỂỄỆỈỊỌỎỐỒỔỖỘỚỜỞỠỢỤỦỨỪỬỮỰỲỴỶỸỺỼỾἈ-ἏἘ-ἝἨ-ἯἸ-ἿὈ-ὍὙὛὝὟὨ-ὯᾸ-ΆῈ-ΉῘ-ΊῨ-ῬῸ-Ώℂℇℋ-ℍℐ-ℒℕℙ-ℝℤΩℨK-ℭℰ-ℳℾℿⅅↃⰀ-ⰯⱠⱢ-ⱤⱧⱩⱫⱭ-ⱰⱲⱵⱾ-ⲀⲂⲄⲆⲈⲊⲌⲎⲐⲒⲔⲖⲘⲚⲜⲞⲠⲢⲤⲦⲨⲪⲬⲮⲰⲲⲴⲶⲸⲺⲼⲾⳀⳂⳄⳆⳈⳊⳌⳎⳐⳒⳔⳖⳘⳚⳜⳞⳠⳢⳫⳭⳲꙀꙂꙄꙆꙈꙊꙌꙎꙐꙒꙔꙖꙘꙚꙜꙞꙠꙢꙤꙦꙨꙪꙬꚀꚂꚄꚆꚈꚊꚌꚎꚐꚒꚔꚖꚘꚚꜢꜤꜦꜨꜪꜬꜮꜲꜴꜶꜸꜺꜼꜾꝀꝂꝄꝆꝈꝊꝌꝎꝐꝒꝔꝖꝘꝚꝜꝞꝠꝢꝤꝦꝨꝪꝬꝮꝹꝻꝽꝾꞀꞂꞄꞆꞋꞍꞐꞒꞖꞘꞚꞜꞞꞠꞢꞤꞦꞨꞪ-ꞮꞰ-ꞴꞶꞸꞺꞼꞾꟀꟂꟄ-ꟇꟉꟋꟌ꟎Ꟑ꟒꟔ꟖꟘꟚꟜꟵＡ-Ｚ𐐀-𐐧𐒰-𐓓𐕰-𐕺𐕼-𐖊𐖌-𐖒𐖔𐖕𐲀-𐲲𐵐-𐵥𑢠-𑢿𖹀-𖹟𖺠-𖺸𝐀-𝐙𝐴-𝑍𝑨-𝒁𝒜𝒞𝒟𝒢𝒥𝒦𝒩-𝒬𝒮-𝒵𝓐-𝓩𝔄𝔅𝔇-𝔊𝔍-𝔔𝔖-𝔜𝔸𝔹𝔻-𝔾𝕀-𝕄𝕆𝕊-𝕐𝕬-𝖅𝖠-𝖹𝗔-𝗭𝘈-𝘡𝘼-𝙕𝙰-𝚉𝚨-𝛀𝛢-𝛺𝜜-𝜴𝝖-𝝮𝞐-𝞨𝟊𞤀-𞤡]
+    groups [""], prefix "" false, start 0
+  0	fail
+  1*	rune "\x00@[\u00bf\u00d7\u00d7\u00df\u00ff\u0101\u0101\u0103\u0103\u0105\u0105\u0107\u0107\u0109\u0109\u010b\u010b\u010d\u010d\u010f\u010f\u0111\u0111\u0113\u0113\u0115\u0115\u0117\u0117\u0119\u0119\u011b\u011b\u011d\u011d\u011f\u011f\u0121\u0121\u0123\u0123\u0125\u0125\u0127\u0127\u0129\u0129\u012b\u012b\u012d\u012d\u012f\u012f\u0131\u0131\u0133\u0133\u0135\u0135\u0137\u0138\u013a\u013a\u013c\u013c\u013e\u013e\u0140\u0140\u0142\u0142\u0144\u0144\u0146\u0146\u0148\u0149\u014b\u014b\u014d\u014d\u014f\u014f\u0151\u0151\u0153\u0153\u0155\u0155\u0157\u0157\u0159\u0159\u015b\u015b\u015d\u015d\u015f\u015f\u0161\u0161\u0163\u0163\u0165\u0165\u0167\u0167\u0169\u0169\u016b\u016b\u016d\u016d\u016f\u016f\u0171\u0171\u0173\u0173\u0175\u0175\u0177\u0177\u017a\u017a\u017c\u017c\u017e\u0180\u0183\u0183\u0185\u0185\u0188\u0188\u018c\u018d\u0192\u0192\u0195\u0195\u0199\u019b\u019e\u019e\u01a1\u01a1\u01a3\u01a3\u01a5\u01a5\u01a8\u01a8\u01aa\u01ab\u01ad\u01ad\u01b0\u01b0\u01b4\u01b4\u01b6\u01b6\u01b9\u01bb\u01bd\u01c3\u01c5\u01c6\u01c8\u01c9\u01cb\u01cc\u01ce\u01ce\u01d0\u01d0\u01d2\u01d2\u01d4\u01d4\u01d6\u01d6\u01d8\u01d8\u01da\u01da\u01dc\u01dd\u01df\u01df\u01e1\u01e1\u01e3\u01e3\u01e5\u01e5\u01e7\u01e7\u01e9\u01e9\u01eb\u01eb\u01ed\u01ed\u01ef\u01f0\u01f2\u01f3\u01f5\u01f5\u01f9\u01f9\u01fb\u01fb\u01fd\u01fd\u01ff\u01ff\u0201\u0201\u0203\u0203\u0205\u0205\u0207\u0207\u0209\u0209\u020b\u020b\u020d\u020d\u020f\u020f\u0211\u0211\u0213\u0213\u0215\u0215\u0217\u0217\u0219\u0219\u021b\u021b\u021d\u021d\u021f\u021f\u0221\u0221\u0223\u0223\u0225\u0225\u0227\u0227\u0229\u0229\u022b\u022b\u022d\u022d\u022f\u022f\u0231\u0231\u0233\u0239\u023c\u023c\u023f\u0240\u0242\u0242\u0247\u0247\u0249\u0249\u024b\u024b\u024d\u024d\u024f\u036f\u0371\u0371\u0373\u0375\u0377\u037e\u0380\u0385\u0387\u0387\u038b\u038b\u038d\u038d\u0390\u0390\u03a2\u03a2\u03ac\u03ce\u03d0\u03d1\u03d5\u03d7\u03d9\u03d9\u03db\u03db\u03dd\u03dd\u03df\u03df\u03e1\u03e1\u03e3\u03e3\u03e5\u03e5\u03e7\u03e7\u03e9\u03e9\u03eb\u03eb\u03ed\u03ed\u03ef\u03f3\u03f5\u03f6\u03f8\u03f8\u03fb\u03fc\u0430\u045f\u0461\u0461\u0463\u0463\u0465\u0465\u0467\u0467\u0469\u0469\u046b\u046b\u046d\u046d\u046f\u046f\u0471\u0471\u0473\u0473\u0475\u0475\u0477\u0477\u0479\u0479\u047b\u047b\u047d\u047d\u047f\u047f\u0481\u0489\u048b\u048b\u048d\u048d\u048f\u048f\u0491\u0491\u0493\u0493\u0495\u0495\u0497\u0497\u0499\u0499\u049b\u049b\u049d\u049d\u049f\u049f\u04a1\u04a1\u04a3\u04a3\u04a5\u04a5\u04a7\u04a7\u04a9\u04a9\u04ab\u04ab\u04ad\u04ad\u04af\u04af\u04b1\u04b1\u04b3\u04b3\u04b5\u04b5\u04b7\u04b7\u04b9\u04b9\u04bb\u04bb\u04bd\u04bd\u04bf\u04bf\u04c2\u04c2\u04c4\u04c4\u04c6\u04c6\u04c8\u04c8\u04ca\u04ca\u04cc\u04cc\u04ce\u04cf\u04d1\u04d1\u04d3\u04d3\u04d5\u04d5\u04d7\u04d7\u04d9\u04d9\u04db\u04db\u04dd\u04dd\u04df\u04df\u04e1\u04e1\u04e3\u04e3\u04e5\u04e5\u04e7\u04e7\u04e9\u04e9\u04eb\u04eb\u04ed\u04ed\u04ef\u04ef\u04f1\u04f1\u04f3\u04f3\u04f5\u04f5\u04f7\u04f7\u04f9\u04f9\u04fb\u04fb\u04fd\u04fd\u04ff\u04ff\u0501\u0501\u0503\u0503\u0505\u0505\u0507\u0507\u0509\u0509\u050b\u050b\u050d\u050d\u050f\u050f\u0511\u0511\u0513\u0513\u0515\u0515\u0517\u0517\u0519\u0519\u051b\u051b\u051d\u051d\u051f\u051f\u0521\u0521\u0523\u0523\u0525\u0525\u0527\u0527\u0529\u0529\u052b\u052b\u052d\u052d\u052f\u0530\u0557\u109f\u10c6\u10c6\u10c8\u10cc\u10ce\u139f\u13f6\u1c88\u1c8a\u1c8f\u1cbb\u1cbc\u1cc0\u1dff\u1e01\u1e01\u1e03\u1e03\u1e05\u1e05\u1e07\u1e07\u1e09\u1e09\u1e0b\u1e0b\u1e0d\u1e0d\u1e0f\u1e0f\u1e11\u1e11\u1e13\u1e13\u1e15\u1e15\u1e17\u1e17\u1e19\u1e19\u1e1b\u1e1b\u1e1d\u1e1d\u1e1f\u1e1f\u1e21\u1e21\u1e23\u1e23\u1e25\u1e25\u1e27\u1e27\u1e29\u1e29\u1e2b\u1e2b\u1e2d\u1e2d\u1e2f\u1e2f\u1e31\u1e31\u1e33\u1e33\u1e35\u1e35\u1e37\u1e37\u1e39\u1e39\u1e3b\u1e3b\u1e3d\u1e3d\u1e3f\u1e3f\u1e41\u1e41\u1e43\u1e43\u1e45\u1e45\u1e47\u1e47\u1e49\u1e49\u1e4b\u1e4b\u1e4d\u1e4d\u1e4f\u1e4f\u1e51\u1e51\u1e53\u1e53\u1e55\u1e55\u1e57\u1e57\u1e59\u1e59\u1e5b\u1e5b\u1e5d\u1e5d\u1e5f\u1e5f\u1e61\u1e61\u1e63\u1e63\u1e65\u1e65\u1e67\u1e67\u1e69\u1e69\u1e6b\u1e6b\u1e6d\u1e6d\u1e6f\u1e6f\u1e71\u1e71\u1e73\u1e73\u1e75\u1e75\u1e77\u1e77\u1e79\u1e79\u1e7b\u1e7b\u1e7d\u1e7d\u1e7f\u1e7f\u1e81\u1e81\u1e83\u1e83\u1e85\u1e85\u1e87\u1e87\u1e89\u1e89\u1e8b\u1e8b\u1e8d\u1e8d\u1e8f\u1e8f\u1e91\u1e91\u1e93\u1e93\u1e95\u1e9d\u1e9f\u1e9f\u1ea1\u1ea1\u1ea3\u1ea3\u1ea5\u1ea5\u1ea7\u1ea7\u1ea9\u1ea9\u1eab\u1eab\u1ead\u1ead\u1eaf\u1eaf\u1eb1\u1eb1\u1eb3\u1eb3\u1eb5\u1eb5\u1eb7\u1eb7\u1eb9\u1eb9\u1ebb\u1ebb\u1ebd\u1ebd\u1ebf\u1ebf\u1ec1\u1ec1\u1ec3\u1ec3\u1ec5\u1ec5\u1ec7\u1ec7\u1ec9\u1ec9\u1ecb\u1ecb\u1ecd\u1ecd\u1ecf\u1ecf\u1ed1\u1ed1\u1ed3\u1ed3\u1ed5\u1ed5\u1ed7\u1ed7\u1ed9\u1ed9\u1edb\u1edb\u1edd\u1edd\u1edf\u1edf\u1ee1\u1ee1\u1ee3\u1ee3\u1ee5\u1ee5\u1ee7\u1ee7\u1ee9\u1ee9\u1eeb\u1eeb\u1eed\u1eed\u1eef\u1eef\u1ef1\u1ef1\u1ef3\u1ef3\u1ef5\u1ef5\u1ef7\u1ef7\u1ef9\u1ef9\u1efb\u1efb\u1efd\u1efd\u1eff\u1f07\u1f10\u1f17\u1f1e\u1f27\u1f30\u1f37\u1f40\u1f47\u1f4e\u1f58\u1f5a\u1f5a\u1f5c\u1f5c\u1f5e\u1f5e\u1f60\u1f67\u1f70\u1fb7\u1fbc\u1fc7\u1fcc\u1fd7\u1fdc\u1fe7\u1fed\u1ff7\u1ffc\u2101\u2103\u2106\u2108\u210a\u210e\u210f\u2113\u2114\u2116\u2118\u211e\u2123\u2125\u2125\u2127\u2127\u2129\u2129\u212e\u212f\u2134\u213d\u2140\u2144\u2146\u2182\u2184\u2bff\u2c30\u2c5f\u2c61\u2c61\u2c65\u2c66\u2c68\u2c68\u2c6a\u2c6a\u2c6c\u2c6c\u2c71\u2c71\u2c73\u2c74\u2c76\u2c7d\u2c81\u2c81\u2c83\u2c83\u2c85\u2c85\u2c87\u2c87\u2c89\u2c89\u2c8b\u2c8b\u2c8d\u2c8d\u2c8f\u2c8f\u2c91\u2c91\u2c93\u2c93\u2c95\u2c95\u2c97\u2c97\u2c99\u2c99\u2c9b\u2c9b\u2c9d\u2c9d\u2c9f\u2c9f\u2ca1\u2ca1\u2ca3\u2ca3\u2ca5\u2ca5\u2ca7\u2ca7\u2ca9\u2ca9\u2cab\u2cab\u2cad\u2cad\u2caf\u2caf\u2cb1\u2cb1\u2cb3\u2cb3\u2cb5\u2cb5\u2cb7\u2cb7\u2cb9\u2cb9\u2cbb\u2cbb\u2cbd\u2cbd\u2cbf\u2cbf\u2cc1\u2cc1\u2cc3\u2cc3\u2cc5\u2cc5\u2cc7\u2cc7\u2cc9\u2cc9\u2ccb\u2ccb\u2ccd\u2ccd\u2ccf\u2ccf\u2cd1\u2cd1\u2cd3\u2cd3\u2cd5\u2cd5\u2cd7\u2cd7\u2cd9\u2cd9\u2cdb\u2cdb\u2cdd\u2cdd\u2cdf\u2cdf\u2ce1\u2ce1\u2ce3\u2cea\u2cec\u2cec\u2cee\u2cf1\u2cf3\ua63f\ua641\ua641\ua643\ua643\ua645\ua645\ua647\ua647\ua649\ua649\ua64b\ua64b\ua64d\ua64d\ua64f\ua64f\ua651\ua651\ua653\ua653\ua655\ua655\ua657\ua657\ua659\ua659\ua65b\ua65b\ua65d\ua65d\ua65f\ua65f\ua661\ua661\ua663\ua663\ua665\ua665\ua667\ua667\ua669\ua669\ua66b\ua66b\ua66d\ua67f\ua681\ua681\ua683\ua683\ua685\ua685\ua687\ua687\ua689\ua689\ua68b\ua68b\ua68d\ua68d\ua68f\ua68f\ua691\ua691\ua693\ua693\ua695\ua695\ua697\ua697\ua699\ua699\ua69b\ua721\ua723\ua723\ua725\ua725\ua727\ua727\ua729\ua729\ua72b\ua72b\ua72d\ua72d\ua72f\ua731\ua733\ua733\ua735\ua735\ua737\ua737\ua739\ua739\ua73b\ua73b\ua73d\ua73d\ua73f\ua73f\ua741\ua741\ua743\ua743\ua745\ua745\ua747\ua747\ua749\ua749\ua74b\ua74b\ua74d\ua74d\ua74f\ua74f\ua751\ua751\ua753\ua753\ua755\ua755\ua757\ua757\ua759\ua759\ua75b\ua75b\ua75d\ua75d\ua75f\ua75f\ua761\ua761\ua763\ua763\ua765\ua765\ua767\ua767\ua769\ua769\ua76b\ua76b\ua76d\ua76d\ua76f\ua778\ua77a\ua77a\ua77c\ua77c\ua77f\ua77f\ua781\ua781\ua783\ua783\ua785\ua785\ua787\ua78a\ua78c\ua78c\ua78e\ua78f\ua791\ua791\ua793\ua795\ua797\ua797\ua799\ua799\ua79b\ua79b\ua79d\ua79d\ua79f\ua79f\ua7a1\ua7a1\ua7a3\ua7a3\ua7a5\ua7a5\ua7a7\ua7a7\ua7a9\ua7a9\ua7af\ua7af\ua7b5\ua7b5\ua7b7\ua7b7\ua7b9\ua7b9\ua7bb\ua7bb\ua7bd\ua7bd\ua7bf\ua7bf\ua7c1\ua7c1\ua7c3\ua7c3\ua7c8\ua7c8\ua7ca\ua7ca\ua7cd\ua7cd\ua7cf\ua7cf\ua7d1\ua7d1\ua7d3\ua7d3\ua7d5\ua7d5\ua7d7\ua7d7\ua7d9\ua7d9\ua7db\ua7db\ua7dd\ua7f4\ua7f6\uff20\uff3b\U000103ff\U00010428\U000104af\U000104d4\U0001056f\U0001057b\U0001057b\U0001058b\U0001058b\U00010593\U00010593\U00010596\U00010c7f\U00010cb3\U00010d4f\U00010d66\U0001189f\U000118c0\U00016e3f\U00016e60\U00016e9f\U00016eb9\U0001d3ff\U0001d41a\U0001d433\U0001d44e\U0001d467\U0001d482\U0001d49b\U0001d49d\U0001d49d\U0001d4a0\U0001d4a1\U0001d4a3\U0001d4a4\U0001d4a7\U0001d4a8\U0001d4ad\U0001d4ad\U0001d4b6\U0001d4cf\U0001d4ea\U0001d503\U0001d506\U0001d506\U0001d50b\U0001d50c\U0001d515\U0001d515\U0001d51d\U0001d537\U0001d53a\U0001d53a\U0001d53f\U0001d53f\U0001d545\U0001d545\U0001d547\U0001d549\U0001d551\U0001d56b\U0001d586\U0001d59f\U0001d5ba\U0001d5d3\U0001d5ee\U0001d607\U0001d622\U0001d63b\U0001d656\U0001d66f\U0001d68a\U0001d6a7\U0001d6c1\U0001d6e1\U0001d6fb\U0001d71b\U0001d735\U0001d755\U0001d76f\U0001d78f\U0001d7a9\U0001d7c9\U0001d7cb\U0001e8ff\U0001e922\U0010ffff" -> 2
+  2	match
+"\\p{^Uppercase_Letter}" 0
+    error parsing regexp: invalid escape sequence: `\p`
+"(?i)\\p{Lt}" 212
+    [Ǆ-ǌǱ-ǳᾀ-ᾯᾳᾼῃῌῳῼ]
+    [Ǆ-ǌǱ-ǳᾀ-ᾯᾳᾼῃῌῳῼ]
+    groups [""], prefix "" false, start 0
+  0	fail
+  1*	rune "\u01c4\u01cc\u01f1\u01f3\u1f80\u1faf\u1fb3\u1fb3\u1fbc\u1fbc\u1fc3\u1fc3\u1fcc\u1fcc\u1ff3\u1ff3\u1ffc\u1ffc" -> 2
+  2	match
+"(?i)\\p{Lt}" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"^\\bfoo\\B$" 212
+    (?-m:\A\bfoo\B$)
+    (?-m:\A\bfoo\B$)
+    groups [""], prefix "" false, start 20
+  0	fail
+  1*	empty 4 -> 2
+  2	empty 16 -> 3
+  3	rune1 "f" -> 4
+  4	rune1 "o" -> 5
+  5	rune1 "o" -> 6
+  6	empty 32 -> 7
+  7	empty 8 -> 8
+  8	match
+"^\\bfoo\\B$" 0
+    error parsing regexp: invalid escape sequence: `\b`
+"(?m)^x$" 212
+    (?m:^x$)
+    (?m:^x$)
+    groups [""], prefix "" false, start 1
+  0	fail
+  1*	empty 1 -> 2
+  2	rune1 "x" -> 3
+  3	empty 2 -> 4
+  4	match
+"(?m)^x$" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"(?s).|[^\\x00-\\x{10FFFF}]" 212
+    (?s:.)
+    (?s:.)
+    groups [""], prefix "" false, start 0
+  0	fail
+  1*	any -> 2
+  2	match
+"(?s).|[^\\x00-\\x{10FFFF}]" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"x{0}y{1,}z{2,5}" 212
+    x{0}y{1,}z{2,5}
+    (?:)y+zz(?:z(?:zz?)?)?
+    groups [""], prefix "y" false, start 0
+  0	fail
+  1*	nop -> 2
+  2	rune1 "y" -> 3
+  3	alt -> 2, 4
+  4	rune1 "z" -> 5
+  5	rune1 "z" -> 11
+  6	rune1 "z" -> 10
+  7	rune1 "z" -> 9
+  8	rune1 "z" -> 12
+  9	alt -> 8, 12
+ 10	alt -> 7, 12
+ 11	alt -> 6, 12
+ 12	match
+"x{0}y{1,}z{2,5}" 0
+    x{0}y{1,}z{2,5}
+    (?:)y+zz(?:z(?:zz?)?)?
+    groups [""], prefix "y" false, start 0
+  0	fail
+  1*	nop -> 2
+  2	rune1 "y" -> 3
+  3	alt -> 2, 4
+  4	rune1 "z" -> 5
+  5	rune1 "z" -> 11
+  6	rune1 "z" -> 10
+  7	rune1 "z" -> 9
+  8	rune1 "z" -> 12
+  9	alt -> 8, 12
+ 10	alt -> 7, 12
+ 11	alt -> 6, 12
+ 12	match
+"((a{2}){3}){2,}" 212
+    ((a{2}){3}){2,}
+    ((aa)(aa)(aa))((aa)(aa)(aa))+
+    groups ["" "" ""], prefix "aaaaaaaaaaaa" false, start 0
+  0	fail
+  1*	cap 2 -> 2
+  2	cap 4 -> 3
+  3	rune1 "a" -> 4
+  4	rune1 "a" -> 5
+  5	cap 5 -> 6
+  6	cap 4 -> 7
+  7	rune1 "a" -> 8
+  8	rune1 "a" -> 9
+  9	cap 5 -> 10
+ 10	cap 4 -> 11
+ 11	rune1 "a" -> 12
+ 12	rune1 "a" -> 13
+ 13	cap 5 -> 14
+ 14	cap 3 -> 15
+ 15	cap 2 -> 16
+ 16	cap 4 -> 17
+ 17	rune1 "a" -> 18
+ 18	rune1 "a" -> 19
+ 19	cap 5 -> 20
+ 20	cap 4 -> 21
+ 21	rune1 "a" -> 22
+ 22	rune1 "a" -> 23
+ 23	cap 5 -> 24
+ 24	cap 4 -> 25
+ 25	rune1 "a" -> 26
+ 26	rune1 "a" -> 27
+ 27	cap 5 -> 28
+ 28	cap 3 -> 29
+ 29	alt -> 15, 30
+ 30	match
+"((a{2}){3}){2,}" 0
+    ((a{2}){3}){2,}
+    ((aa)(aa)(aa))((aa)(aa)(aa))+
+    groups ["" "" ""], prefix "aaaaaaaaaaaa" false, start 0
+  0	fail
+  1*	cap 2 -> 2
+  2	cap 4 -> 3
+  3	rune1 "a" -> 4
+  4	rune1 "a" -> 5
+  5	cap 5 -> 6
+  6	cap 4 -> 7
+  7	rune1 "a" -> 8
+  8	rune1 "a" -> 9
+  9	cap 5 -> 10
+ 10	cap 4 -> 11
+ 11	rune1 "a" -> 12
+ 12	rune1 "a" -> 13
+ 13	cap 5 -> 14
+ 14	cap 3 -> 15
+ 15	cap 2 -> 16
+ 16	cap 4 -> 17
+ 17	rune1 "a" -> 18
+ 18	rune1 "a" -> 19
+ 19	cap 5 -> 20
+ 20	cap 4 -> 21
+ 21	rune1 "a" -> 22
+ 22	rune1 "a" -> 23
+ 23	cap 5 -> 24
+ 24	cap 4 -> 25
+ 25	rune1 "a" -> 26
+ 26	rune1 "a" -> 27
+ 27	cap 5 -> 28
+ 28	cap 3 -> 29
+ 29	alt -> 15, 30
+ 30	match
+"(?:a*)+" 212
+    (?:a*)+
+    (?:a*)+
+    groups [""], prefix "" false, start 0
+  0	fail
+  1	rune1 "a" -> 2
+  2*	alt -> 1, 3
+  3	alt -> 2, 4
+  4	match
+"(?:a*)+" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"(?:|a)*" 212
+    (?:(?:)|a)*
+    (?:(?:)|a)*
+    groups [""], prefix "" false, start 0
+  0	fail
+  1	nop -> 4
+  2	rune1 "a" -> 4
+  3	alt -> 1, 2
+  4	alt -> 3, 6
+  5*	alt -> 3, 6
+  6	match
+"(?:|a)*" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"\\Q.+*\\E+" 212
+    \.\+\*+
+    \.\+\*+
+    groups [""], prefix ".+*" false, start 0
+  0	fail
+  1*	rune1 "." -> 2
+  2	rune1 "+" -> 3
+  3	rune1 "*" -> 4
+  4	alt -> 3, 5
+  5	match
+"\\Q.+*\\E+" 0
+    error parsing regexp: invalid escape sequence: `\Q`
+"\\x{263a}\\x7f\\07\\-é" 212
+    ☺\x7f\a-é
+    ☺\x7f\a-é
+    groups [""], prefix "☺\x7f\a-é" true, start 0
+  0	fail
+  1*	rune1 "\u263a" -> 2
+  2	rune1 "\x7f" -> 3
+  3	rune1 "\a" -> 4
+  4	rune1 "-" -> 5
+  5	rune1 "\u00e9" -> 6
+  6	match
+"\\x{263a}\\x7f\\07\\-é" 0
+    ☺\x7f\a-é
+    ☺\x7f\a-é
+    groups [""], prefix "☺\x7f\a-é" true, start 0
+  0	fail
+  1*	rune1 "\u263a" -> 2
+  2	rune1 "\x7f" -> 3
+  3	rune1 "\a" -> 4
+  4	rune1 "-" -> 5
+  5	rune1 "\u00e9" -> 6
+  6	match
+"[a-\\-]" 212
+    error parsing regexp: invalid character class range: `a-\-`
+"[a-\\-]" 0
+    error parsing regexp: invalid character class range: `a-\-`
+"(?U)a+?b+" 212
+    a+b+?
+    a+b+?
+    groups [""], prefix "a" false, start 0
+  0	fail
+  1*	rune1 "a" -> 2
+  2	alt -> 1, 3
+  3	rune1 "b" -> 4
+  4	alt -> 5, 3
+  5	match
+"(?U)a+?b+" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"(?i)[\\x00-\\x{FFFD}]" 212
+    [\x00-�]
+    [\x00-�]
+    groups [""], prefix "" false, start 0
+  0	fail
+  1*	rune "\x00\ufffd" -> 2
+  2	match
+"(?i)[\\x00-\\x{FFFD}]" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"a{,2}{3}" 212
+    a\{,2\}{3}
+    a\{,2\}\}\}
+    groups [""], prefix "a{,2}}}" true, start 0
+  0	fail
+  1*	rune1 "a" -> 2
+  2	rune1 "{" -> 3
+  3	rune1 "," -> 4
+  4	rune1 "2" -> 5
+  5	rune1 "}" -> 6
+  6	rune1 "}" -> 7
+  7	rune1 "}" -> 8
+  8	match
+"a{,2}{3}" 0
+    a\{,2\}{3}
+    a\{,2\}\}\}
+    groups [""], prefix "a{,2}}}" true, start 0
+  0	fail
+  1*	rune1 "a" -> 2
+  2	rune1 "{" -> 3
+  3	rune1 "," -> 4
+  4	rune1 "2" -> 5
+  5	rune1 "}" -> 6
+  6	rune1 "}" -> 7
+  7	rune1 "}" -> 8
+  8	match
+"\\p{Script}" 212
+    error parsing regexp: invalid character class range: `\p{Script}`
+"\\p{Script}" 0
+    error parsing regexp: invalid escape sequence: `\p`
+"(?P<>a)" 212
+    error parsing regexp: invalid named capture: `(?P<>`
+"(?P<>a)" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"(?P<n" 212
+    error parsing regexp: invalid named capture: `(?P<n`
+"(?P<n" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"(?z)" 212
+    error parsing regexp: invalid or unsupported Perl syntax: `(?z`
+"(?z)" 0
+    error parsing regexp: missing argument to repetition operator: `?`
+"a{1001}" 212
+    error parsing regexp: invalid repeat count: `{1001}`
+"a{1001}" 0
+    error parsing regexp: invalid repeat count: `{1001}`
+"(a{500}){3}" 212
+    error parsing regexp: invalid repeat count: `{3}`
+"(a{500}){3}" 0
+    error parsing regexp: invalid repeat count: `{3}`
+"a**" 212
+    error parsing regexp: invalid nested repetition operator: `**`
+"a**" 0
+    (?:a*)*
+    a*
+    groups [""], prefix "" false, start 0
+  0	fail
+  1	rune1 "a" -> 2
+  2*	alt -> 1, 3
+  3	match
+"+a" 212
+    error parsing regexp: missing argument to repetition operator: `+`
+"+a" 0
+    error parsing regexp: missing argument to repetition operator: `+`
+"(a" 212
+    error parsing regexp: missing closing ): `(a`
+"(a" 0
+    error parsing regexp: missing closing ): `(a`
+"a)" 212
+    error parsing regexp: unexpected ): `a)`
+"a)" 0
+    error parsing regexp: unexpected ): `a)`
+"[a" 212
+    error parsing regexp: missing closing ]: `[a`
+"[a" 0
+    error parsing regexp: missing closing ]: `[a`
+"[[:foo:]]" 212
+    error parsing regexp: invalid character class range: `[:foo:]`
+"[[:foo:]]" 0
+    error parsing regexp: invalid character class range: `[:foo:]`
+"\\" 212
+    error parsing regexp: trailing backslash at end of expression: ``
+"\\" 0
+    error parsing regexp: trailing backslash at end of expression: ``
+"\\q" 212
+    error parsing regexp: invalid escape sequence: `\q`
+"\\q" 0
+    error parsing regexp: invalid escape sequence: `\q`
+"\\1" 212
+    error parsing regexp: invalid escape sequence: `\1`
+"\\1" 0
+    error parsing regexp: invalid escape sequence: `\1`
+"[é-á]" 212
+    error parsing regexp: invalid character class range: `é-á`
+"[é-á]" 0
+    error parsing regexp: invalid character class range: `é-á`
