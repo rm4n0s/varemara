@@ -1831,7 +1831,7 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 
 | Milestones | What | Steps |
 |---|---|---|
-| M26 | the outcomes of the library (added by entry 119) | 7 |
+| M26 | the outcomes of the library, and JSON (added by entries 119 and 120) | 9 |
 | M27 to M33 | the evidence for qualification | 57 |
 | M34 to M36 | targets (with the tags of a build), Android, the native backend for arm64 | 20 |
 | M37 to M40 | the additions to the language | 15 |
@@ -1840,7 +1840,7 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 | M46 to M49 | WebAssembly, RISC-V, Windows | 19 |
 | M50 to M52 | on a Mac: macOS, iOS | 14 |
 
-That is 168 steps after the ones that are waiting now.
+That is 170 steps after the ones that are waiting now.
 
 **The order inside the new part** follows what needs what: the language before the library (the templates need reflection and embedding) and before the formatter (which must know all of the syntax); the tools before the new targets; and the Mac last, as you asked.
 
@@ -1928,8 +1928,29 @@ That is 168 steps after the ones that are waiting now.
 | `Dump` and `Load` | record nothing below themselves | a write of the recording would grow a leaf on the tree that is being written |
 | How "done" is known | `portcheck -outcomes` prints every exported function that calls the layer and neither grows nor is listed with a reason | "every event" needs a list that a program makes, not a reading |
 | Where it stands in the plan | a milestone of its own, M26, behind the library (M25) and before the evidence; the milestones behind it moved up by one, and the ones on a Mac are still last (M50 to M52) | the evidence of M27 on gives every rule a test and measures coverage, so the library should have its final form first |
-| The AI guide | written by step 26.7, with the rules L1 to L8 that the step spells out | `docs/docs_test.go` compiles every example of the guide, and the library does not grow yet |
+| The AI guide | written by step 26.9, with the rules L1 to L10 (L9 and L10 came with entry 120) that the step spells out | `docs/docs_test.go` compiles every example of the guide, and the library does not grow yet |
 
 **What it costs.** Seven steps. A program that does not record pays one comparison for each `grow`; `-no-fate` takes them out. A test that records a busy program gets many leaves of reads and writes, which `Without` cuts.
 
 **For the owner to say, if wanted otherwise:** that a failure should leave a leaf too (a change of the language); that a write to the standard output should not be an event (it is one now, as every write to a file is); that the tools should write their recording to a file when a variable of the environment asks for it, so that a user can send one with a report of a mistake.
+
+## 120. Errors, leaves and trees as JSON, and back (2026-12-12, steps 26.7 and 26.8)
+
+**The owner's words.** "I want a function that turns errors, trees and leafs to JSON that these jsons be able to serialize back to errors, trees and leafs with other function." Asked what an error is that was read back, the owner took the full error, which can be passed on with `fail`; asked whether `encoding/json` should do it by itself for a field, the owner said no. That is SPEC O40, §9.8 and §10.3.
+
+**What was there.** A tree had `ToJson` and `FromJson` (a struct for `encoding/json`) and `Dump` and `Load` (a file). A leaf could not be sent alone. An error could not be written at all, and the spec said that only `fail` makes one.
+
+**What I added to the owner's choices,** each a P decision:
+
+| What | The choice | Why |
+|---|---|---|
+| The names | `err.Json()`, `leaf.Json()`, `tree.Json()`; `errors.FromJson`, `tree.LeafFromJson`, `destiny.TreeFromJson` | one word for the way out on all three; the way back is where the thing is made |
+| The form (P63) | the JSON of the Go packages `rm4n0s/errors` and `rm4n0s/destiny` | a Go service and a Varemara program pass errors to each other; a test compares both ways |
+| The package `errors` | Varemara's own, with the one function; Go's `errors` stays not ported | the Go package of the two libraries has `FromJson` under that name |
+| The route in the JSON | the whole route, from the outermost step | the route below the reader (§8.5) means nothing in another program |
+| The tag of an error from outside (P64) | the program's own tag when exactly one fits by name and function; otherwise a tag that equals nothing and lives as long as its error | a `switch` on the tag works between programs of the same code, and no text from outside can stand for a tag that it is not |
+| Limits | 1024 steps, 1024 values, 1 MB | what is read comes from outside |
+| A leaf read back | grows on a tree; keeps its tick unless the tree is past it | a leaf belongs to a tree; so leaves can be sent one by one |
+| Where it stands | two steps in M26, before its last step; the AI guide gets the rules L9 and L10 | the milestone is the one about the tree in the library |
+
+**What to know.** A tag from outside is memory of its error: a program that keeps such a tag in a variable or as the key of a map after the error is freed reads freed memory, as it would with a string of the metadata. And an error that goes out as JSON carries every value that its `fail` gave it, so the rule "no content in a value" now matters for errors too.

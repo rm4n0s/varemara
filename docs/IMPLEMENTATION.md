@@ -171,7 +171,7 @@ A port of one of them means: the same file names (ending in `.vare`), the same n
 | M23 | The rest of tier 3 | 23.1–23.4 | v0.5.0 |
 | M24 | SIMD | 24.1–24.8 | |
 | M25 | SIMD in the library | 25.1–25.10 | v0.6.0 |
-| M26 | Outcomes of the library | 26.1–26.7 | v0.6.1 |
+| M26 | Outcomes of the library, and JSON | 26.1–26.9 | v0.6.1 |
 | M27 | Requirements and coverage | 27.1–27.11 | v0.7.0 |
 | M28 | Strict C | 28.1–28.6 | |
 | M29 | The checked mode | 29.1–29.11 | |
@@ -1941,9 +1941,9 @@ The owner asked for this on 2026-12-11 (SPEC O28): the library uses SIMD where i
 
 ---
 
-## M26: Outcomes of the library
+## M26: Outcomes of the library, and JSON
 
-The owner asked for this on 2026-12-12 (SPEC O39): the library and the tools grow outcomes, so that a program or a test that records (SPEC §10.4) sees what the library did for it. SPEC §17.5 has the rules; read it before any step of this milestone. Three things hold for every step:
+The owner asked for this on 2026-12-12 (SPEC O39): the library and the tools grow outcomes, so that a program or a test that records (SPEC §10.4) sees what the library did for it. SPEC §17.5 has the rules; read it before any step of this milestone. The steps 26.7 and 26.8 are a second request of the same day (SPEC O40): an error, a leaf and a tree are written as JSON by one call and made again by another. Three things hold for every step:
 
 1. **Go's functions keep their names, parameters and results.** A function gets a `grows` list and a `grow` statement, and nothing else of it changes. A test ported from Go passes as before, since it records nothing.
 2. **The step is done when `go run ./cmd/portcheck -outcomes <import path>` prints nothing** for each of its packages, every outcome has its test (the ledger of `varemara test` asks for it, SPEC §15), and the `PORT.md` of the package has its section "Outcomes".
@@ -2014,13 +2014,38 @@ The owner asked for this on 2026-12-12 (SPEC O39): the library and the tools gro
 4. `Server.Shutdown` and `Server.Close` end the threads of the connections before they return, so that a test may free its tree behind them (SPEC §10.2); where the port does not do that yet, it is a mistake to fix here.
 **Tests:** a server and a client in one test, with a redirect: the tree has every outcome by its route, in the order of what happened for one connection; a request with a query and a header `Authorization`: the dump of the tree has neither; a handler's own outcome stands under `conn.serve` in the tree; `portcheck -outcomes net/http`; the HTTP tests of M22, unchanged.
 
-### 26.7 Every other package, the guides, release 0.6.1
+### 26.7 An error as JSON, and back
+**Goal:** `err.Json()` writes an error as JSON, and `errors.FromJson` makes an error of it again, which a program holds, asks and passes on as any other (SPEC §9.8).
+**Read:** SPEC §9.2 to §9.6, §9.8, §21 (`Tag`, `Site`, `ErrorRecord`, `Value`); `reference/errors/errors.go` (`ErrorJson`, `StackFrame`, `ToJson`, `FromJson`) and the tests of them under `reference/errors/tests`; `std/runtime` (the files of the error record: `fail`, `Clone`, `Route`); `std/destiny/{json.vare,load.vare,loaded.vare}` for how a step that is only a name is kept and matched; `internal/destinycompat` for how a test compares with a Go library.
+**Files:** `std/runtime/errjson.vare`, `std/runtime` (an error made of parts), `std/errors/{errors.vare,errors_test.vare,PORT.md}`, `internal/types` (the method `Json` of the type `error`), `internal/lower` (the list of the tags of a program), `internal/errorscompat/{compat_test.go,gen/}`, `cmd/portcheck` (a package of Varemara's own that has a name of Go's), `std/README.md`, `docs/SPEC.md` (§17.2, §21), `NOTICE`, `testdata/run/26.7-*`, `testdata/errors/26.7-*`.
+**Tasks:**
+1. `err.Json(a mem.Allocator = context.allocator) []byte`, a method like `Route` and `Trace`: the object of SPEC §9.8, with the keys in that order, the metadata in the order of its keys, and a string written by the rules of JSON. It is written by the runtime's own few lines and not by `encoding/json`, so that a program which never names that package does not carry it. A reduced error (§9.4) has its tag and its message and no steps. A nil error is the panic `nil error`.
+2. The package `errors`, Varemara's own, with one function: `FromJson(data []byte, a mem.Allocator = context.allocator) error cant Malformed, TooLarge`. Go's package of that name is not ported (SPEC §17.2): the table of `std/README.md` says "Varemara's own" for it, and `portcheck` compares such a package with nothing.
+3. The error that comes back is one block of `a`, as an error of `fail` is: its message, its steps, its keys and values, all as bytes of that block. `Clone`, `free`, `Route`, `HasRoute`, `Trace`, the reading of values, `Full` and `fail err` work on it as on any error. A step is a name (function, type, package); `HasRoute` matches it as text, by the rule of §8.5, and `Trace` writes `(from outside)` where it has no file. `Route` gives all the steps that were read: nothing is taken off for the route of the reader, also when both begin with `main`. Write the layout into SPEC §21.
+4. The tag. A program that reaches `FromJson` has the list of its tags as constant data: every tag of a `cant` list of a function of the program (§16.5), with its function. `FromJson` looks for the tag whose name is `Tag` and whose function is the last step (function, type, last part of the package's path). Exactly one: the error has that tag, and `err.Tag == Repo.Save.Exists` is true. None, or more than one: the error has a tag from outside, which is in the error's own block: its `Name` and `Func` are the names that were read, it is equal to no other tag, and it lives as long as its error.
+5. What is refused. `Malformed`: text that is no JSON, or no object with a `Tag` that is a string; the error has the place in the text under `offset`. `TooLarge`: more than 1024 steps, more than 1024 values, or more than 1 MB of text; a text from outside must not make a program take memory without end. A key that is not known is skipped, as `encoding/json` does. A value of the metadata that is a whole number is an integer, another number a float; an object, an array or `null` is kept as the string of its JSON. The text of `OriginalErr`, which a Go program may have written, becomes the value of the key `OriginalErr`.
+6. `internal/errorscompat`, in the way of `internal/destinycompat`: a Go program of the module `gen`, built against `reference/errors`, writes errors as JSON, and Varemara reads them; Varemara writes, and the Go program reads with its `FromJson` and answers `HasRoute` for a list of routes. Both sides must agree.
+**Tests:** table-driven in `errors_test.vare`: an error with every kind of value, through a thread, reduced, with a string that needs every escape: written, read back, and equal in tag (`==`), message, route, keys and values; a tag that the program does not have; two packages with one last name; each kind of `Malformed`, and `TooLarge`, by their routes; read back and passed on with `fail` through two functions, the route still the one that was read; under the tracking allocator no block is left; the test of task 6; a program that never calls `FromJson` has no list of tags (its size is the one before).
+
+### 26.8 A leaf and a tree as JSON, and back
+**Goal:** the same for outcomes: one leaf, and a whole tree, each by one call (SPEC §10.3).
+**Read:** SPEC §10.3; `std/destiny/{json.vare,dump.vare,load.vare,loaded.vare}`; step 26.7.
+**Files:** `std/destiny/{json.vare,leafjson.vare}`, their tests, `std/destiny/PORT.md`, `internal/destinycompat`, `testdata/run/26.8-*`.
+**Tasks:**
+1. `tree.Json(a mem.Allocator = context.allocator) []byte`: the tree as one object of JSON, the line that `Dump` writes for the whole tree. Unlike `Dump` it frees nothing: the tree keeps its leaves. `destiny.TreeFromJson(data []byte, a mem.Allocator = context.allocator) *Tree cant Malformed, TooLarge` makes a tree of it, as `Load` makes one of a file with that one line.
+2. `leaf.Json(a mem.Allocator = context.allocator) []byte`: one leaf that stands alone: `Tag`, `Tick`, `Metadata`, and `StackFrames`, the steps of its route from the root of its tree.
+3. `tree.LeafFromJson(data []byte) *Leaf cant Malformed, TooLarge` grows that leaf on a tree: it is kept as a leaf that was read from a recording is (§10.3), so its steps and its tag are names, and every question of the tree finds it. It keeps its tick when the tree is not past it, and the tree moves on to that tick; otherwise it gets the tick of the tree, since the ticks of a tree never go back. The leaf that is returned belongs to the tree.
+4. The limits and the refusals of step 26.7, with the same tags of their own functions. `tree.Json` and `leaf.Json` are written by the writer of `Dump`, not by `encoding/json`.
+5. `destiny.Dump`, `ToJson`, `FromJson` and `Load` stay as they are: `Json` and `TreeFromJson` are the same form in one call.
+**Tests:** a tree with leaves on three paths, a tape and every kind of value: `TreeFromJson(tree.Json())` answers `Routes`, `Counts`, `Find` and `Never` as the tree does, and written again gives the same bytes; every leaf of a tree sent one by one to a second tree, which then has the routes and the ticks of the first; a leaf that is behind the tick of its new tree; each refusal by its route; the line of `tree.Json` read by the Go package, and a line of the Go package read by `TreeFromJson` (`internal/destinycompat`); under the tracking allocator no block is left.
+
+### 26.9 Every other package, the guides, release 0.6.1
 **Goal:** every package of the library is in order, and somebody who writes Varemara, a person or an assistant, knows the rule.
 **Read:** SPEC §17.5, §10; `docs/AI_GUIDE.md` (section 6 and the last section); `docs/GUIDE.md` (the section on outcomes); `std/README.md`.
 **Files:** the packages that the command names, their `PORT.md` and tests, `std/README.md`, `docs/AI_GUIDE.md`, `docs/GUIDE.md`, `examples/recording/` (a program, its test, `want.txt`, `README.md`), `examples/README.md`, `internal/e2e` (the test of task 1), `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
 **Tasks:**
 1. Run `portcheck -outcomes` for every package in the table of `std/README.md`. Each line that it prints is settled by SPEC §17.5: an outcome with its test, or a row in "Grows nothing". A Go test runs the command for every package of the table and fails for a line. The table gets the column "outcomes": their number, or `none`.
-2. `docs/AI_GUIDE.md`, section 6, gets the part "What the library records", with these rules, each with a short example that `docs/docs_test.go` compiles or runs:
+2. `docs/AI_GUIDE.md`, section 6, gets the part "What the library records, and JSON", with these rules, each with a short example that `docs/docs_test.go` compiles or runs:
    - L1. The library grows an outcome where it touches the outside: a file, a connection, a program, a thread, a step of a protocol. A test that sets `context.fate` sees them without anything else.
    - L2. Ask the tree for what the code did to the outside, by its route (`tree.HasRoute(load->ReadFile->OpenFile.Opened)`), in place of a fake of the file system or of the network.
    - L3. In your own code, grow an outcome in every function that touches the outside through something that the library does not see (a device, a function of C), and where your program decides something that a reader of a recording wants to know. A function that only calls others that grow needs none.
@@ -2029,6 +2054,8 @@ The owner asked for this on 2026-12-12 (SPEC O39): the library and the tools gro
    - L6. Free a tree only when nothing can still grow on it: join the threads that were started under it, and shut a server down, first.
    - L7. The reads and writes of a busy program are many leaves: cut a tree with `Without` and `Only` before you print it, and stop the recording below a function with `context.fate = nil` where a part is of no interest.
    - L8. `runtime`, `mem`, `sync`, `destiny` and `testing` grow nothing, and code that an allocator calls must not grow.
+   - L9. `err.Json()`, `leaf.Json()` and `tree.Json()` write JSON, and `errors.FromJson`, `tree.LeafFromJson` and `destiny.TreeFromJson` read it back. `encoding/json` does not do it by itself: a struct with an error in it is written field by field. What goes out is every value of the error or the leaf, so L4 holds for the values of a `fail` too when its error may leave the program.
+   - L10. An error that was read back is an error: hold it, ask it, pass it on with `fail`. Its tag is your program's tag when your program has that tag at that function; otherwise ask it by its route, which is matched as text, and do not keep its tag longer than the error. JSON from outside is not to be trusted: `FromJson` refuses what is too large, and a tag or a route that it carries is a claim of whoever sent it.
 3. The last section of `docs/AI_GUIDE.md` ("Before you say that it is done") gets the line: every function of yours that touches the outside grows, and no value carries content.
 4. `docs/GUIDE.md`: a part "What the library records" in the section on outcomes, with the program of `examples/recording` and the drawing of its tree.
 5. `examples/recording`: a program that reads a file of settings, asks a server of its own test over HTTP on the loopback address, and writes a file; its test records, prints the tree without the reads and writes, and asks for three routes.
