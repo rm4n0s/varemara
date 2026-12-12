@@ -38,6 +38,38 @@ func (t T) method() {} // ERROR "//vare:cpu fma: there is no feature"
 func generic[E int | string](e E) {} // ERROR "//vare:cpu fma: there is no feature"
 
 //vare:cpu aes
+//vare:cpu pclmul
+func twice() {} // ERROR "the function twice has //vare:cpu twice: name the features in one, with commas between them"
+
+//vare:cpu aes
+//vare:cpu aes
+func (t T) twiceAlike() {} // ERROR "the function twiceAlike has //vare:cpu twice"
+
+//vare:cpu avx2
+type wide struct{} // ERROR "//vare:cpu is for a function or a method"
+
+//vare:cpu avx2
+var counter int // ERROR "//vare:cpu is for a function or a method"
+
+var (
+	//vare:cpu avx2
+	grouped = 1 // ERROR "//vare:cpu is for a function or a method"
+)
+
+//vare:cpu avx2
+const limit = 4 // ERROR "//vare:cpu is for a function or a method"
+
+func locals() {
+	//vare:cpu avx2
+	type pair struct{ a, b int } // ERROR "//vare:cpu is for a function or a method"
+	//vare:cpu avx2
+	var n int // ERROR "//vare:cpu is for a function or a method"
+	//vare:cpu avx2
+	const k = 1 // ERROR "//vare:cpu is for a function or a method"
+	_, _, _ = pair{}, n, k
+}
+
+//vare:cpu aes
 func round(s, k simd.U8x16) simd.U8x16 {
 	again := func(s simd.U8x16) simd.U8x16 { return simd.AESEnc(s, k) }
 	return again(simd.AESDecLast(simd.AESDec(simd.AESEncLast(s, k), k), k))

@@ -262,14 +262,17 @@ func (check *Checker) objDecl(obj Object) {
 	switch obj := obj.(type) {
 	case *Const:
 		check.notPacked(d.directives, obj.Pos())
+		check.notCPU(d.directives, obj.Pos())
 		check.constDecl(obj, d.typ, d.init, d.inherited)
 	case *Var:
 		check.notPacked(d.directives, obj.Pos())
+		check.notCPU(d.directives, obj.Pos())
 		check.varDecl(obj, d.lhs, d.typ, d.init)
 		if dir := directive(d.directives, "extern"); dir != nil {
 			check.externVar(obj, d, dir)
 		}
 	case *TypeName:
+		check.notCPU(d.directives, obj.Pos())
 		check.typeDecl(obj, d)
 	case *Func:
 		check.notPacked(d.directives, obj.Pos())
@@ -572,6 +575,14 @@ func (check *Checker) typeDecl(obj *TypeName, d *declInfo) {
 func (check *Checker) notPacked(list []*ast.Directive, pos source.Pos) {
 	if directive(list, "packed") != nil {
 		check.errorf(pos, "//vare:packed is for a struct type")
+	}
+}
+
+// notCPU reports //vare:cpu above a declaration that is no function: the
+// directive says what a function may use and would be lost here.
+func (check *Checker) notCPU(list []*ast.Directive, pos source.Pos) {
+	if directive(list, "cpu") != nil {
+		check.errorf(pos, "//vare:cpu is for a function or a method")
 	}
 }
 

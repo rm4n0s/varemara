@@ -624,14 +624,13 @@ func (check *Checker) declStmt(d ast.Decl) {
 		case *ast.TypeSpec:
 			directives = append(directives[:len(directives):len(directives)], s.Directives...)
 		}
-		_ = directives
-
 		switch s := spec.(type) {
 		case *ast.ImportSpec:
 			check.errorf(s.Pos(), "an import stands at the top of a file")
 
 		case *ast.ValueSpec:
 			check.notPacked(directives, s.Pos())
+			check.notCPU(directives, s.Pos())
 			// The name is visible after its declaration (Go's rule).
 			scopePos := s.End()
 			switch gen.Tok {
@@ -699,6 +698,7 @@ func (check *Checker) declStmt(d ast.Decl) {
 			}
 
 		case *ast.TypeSpec:
+			check.notCPU(directives, s.Name.Pos())
 			obj := NewTypeName(s.Name.Pos(), pkg, s.Name.Name, nil)
 			// A type can use itself: its name is visible from the name on.
 			check.declare(check.scope, s.Name, obj, s.Name.Pos())

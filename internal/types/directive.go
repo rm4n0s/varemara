@@ -197,9 +197,16 @@ func CPUFeatures(d *ast.FuncDecl) cpu.Features {
 }
 
 // cpuDecl checks the directive dir, "//vare:cpu", above the function or the
-// method of fdecl.
+// method of fdecl. It is the first one there, and the only one that counts,
+// so a second one is a mistake.
 func (check *Checker) cpuDecl(fdecl *ast.FuncDecl, dir *ast.Directive) {
 	at := fdecl.Name.Pos()
+	for _, d := range fdecl.Directives {
+		if d.Name == "cpu" && d != dir {
+			check.errorf(at, "the function %s has //vare:cpu twice: name the features in one, with commas between them", fdecl.Name.Name)
+			break
+		}
+	}
 	if strings.TrimSpace(dir.Args) == "" {
 		check.errorf(at, "//vare:cpu needs the features that the function may use: %s", cpu.Known())
 		return
