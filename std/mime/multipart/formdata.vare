@@ -53,6 +53,13 @@ func (r *Reader) ReadForm(maxMemory int64, a mem.Allocator = context.allocator) 
 	if err != nil || why.kind != nothing {
 		_ = form.RemoveAll()
 		form.Free()
+		// The part that it stopped in stays the current one, so that the
+		// Reader can go on. Its header is memory of a, and goes now: the
+		// caller may free a before the Reader.
+		if p := r.currentPart; p != nil {
+			p.Header.Free()
+			p.Header = nil
+		}
 	}
 	fail err
 	switch why.kind {

@@ -491,6 +491,35 @@ func TestMemory(t *testing.T) {
 	}
 }
 
+// A ReadForm that fails leaves nothing of the form's allocator in the Reader,
+// which may be freed after it; and the Reader can go on.
+func TestFailedReadFormKeepsNothing(t *testing.T) {
+	const first = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\nX-One: 1\r\n\r\n"
+	for _, tt := range []struct {
+		in   string
+		want route
+	}{
+		{first + "value without an end", Reader.ReadForm->Reader.readForm->readUpTo->Part.Read.UnexpectedEOF},
+		{first + "x\r\n--b\r\nno header\r\n\r\n", Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader.Protocol},
+		{"--b\r\nContent-Transfer-Encoding: quoted-printable\r\nContent-Disposition: form-data; name=a\r\n\r\n=\rx\r\n--b--\r\n", Part.Read->Reader.Read.InvalidHexByte},
+	} {
+		tracking := mem.NewTracking()
+		var from strings.Reader = strings.NewReader(tt.in)
+		r := NewReader(&from, "b")
+		form, err := r.ReadForm(1 << 10, tracking.Allocator())
+		if err == nil || !err.HasRoute(tt.want) {
+			t.Errorf("%q: %v, want %s", tt.in, err, string(tt.want))
+			form.Free()
+		}
+		if n := tracking.Live(); n != 0 {
+			t.Errorf("%q: %d blocks of the form's allocator stay", tt.in, n)
+		}
+		tracking.Destroy()
+		_, _ = r.NextPart()
+		r.Free()
+	}
+}
+
 // What needs no memory of its own: a Writer takes its lines from context.allocator
 // and gives them back, and Read and Write take nothing.
 func TestMemoryOfWriter(t *testing.T) {
