@@ -47,6 +47,8 @@ var threadPackages = map[string]bool{
 	// A table that a thread makes while the test uses it.
 	"std/hash/crc32": true,
 	"std/cancel":     true,
+	// One thread waits for a socket that another one closes.
+	"std/internal/netfd": true,
 }
 
 // libraryVariants returns the variants for the tests of the package of

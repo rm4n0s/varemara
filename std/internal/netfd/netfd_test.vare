@@ -1,0 +1,441 @@
+package netfd
+
+import (
+	"cancel"
+	"runtime"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+const hour = time.Hour
+
+func ok(t *testing.T, what string, why Why, e int) {
+	if why != OK {
+		t.Fatalf("%s: %d, the error number %d", what, why, e)
+	}
+}
+
+// open makes a socket.
+func open(t *testing.T, f *FD, family, kind int) {
+	if e := f.Open(family, kind, 0); e != 0 {
+		t.Fatalf("Open: the error number %d", e)
+	}
+}
+
+// listen makes a socket on the loopback address that takes connections, and
+// returns its address.
+func listen(t *testing.T, f *FD) runtime.SockAddr {
+	open(t, f, runtime.AF_INET, runtime.SOCK_STREAM)
+	var at runtime.SockAddr
+	at.SetInet4([4]byte{127, 0, 0, 1}, 0)
+	why, e := f.Bind(&at)
+	ok(t, "Bind", why, e)
+	why, e = f.Listen(16)
+	ok(t, "Listen", why, e)
+	why, e = f.LocalAddr(&at)
+	ok(t, "LocalAddr", why, e)
+	if ip, port := at.Inet4(); ip != [4]byte{127, 0, 0, 1} || port == 0 || at.Family() != runtime.AF_INET {
+		t.Fatalf("the address is %v:%d", ip, port)
+	}
+	return at
+}
+
+// pair makes two sockets that are connected with each other.
+func pair(t *testing.T, a, b *FD) {
+	var l FD
+	at := listen(t, &l)
+	open(t, a, runtime.AF_INET, runtime.SOCK_STREAM)
+	why, e := a.Connect(&at)
+	ok(t, "Connect", why, e)
+	var from, local runtime.SockAddr
+	why, e = l.Accept(b, &from)
+	ok(t, "Accept", why, e)
+	why, e = a.LocalAddr(&local)
+	ok(t, "LocalAddr", why, e)
+	if local != from {
+		t.Errorf("Accept says %x, LocalAddr %x", from.Raw(), local.Raw())
+	}
+	why, e = a.RemoteAddr(&local)
+	ok(t, "RemoteAddr", why, e)
+	if local != at {
+		t.Errorf("RemoteAddr says %x, want %x", local.Raw(), at.Raw())
+	}
+	if !l.Close() || l.Close() {
+		t.Error("Close works once")
+	}
+}
+
+func text(s string) []byte { return strings.Bytes(s, context.temp) }
+
+func TestStream(t *testing.T) {
+	var a, b FD
+	pair(t, &a, &b)
+	n, why, e := a.Write(text("to the other side"))
+	ok(t, "Write", why, e)
+	if n != 17 {
+		t.Errorf("Write = %d", n)
+	}
+	var buf [64]byte
+	n, why, e = b.Read(buf[:6])
+	ok(t, "Read", why, e)
+	m, why, e := b.Read(buf[n:])
+	ok(t, "Read", why, e)
+	if got := strings.FromBytes(buf[:n+m], context.temp); got != "to the other side" {
+		t.Errorf("read %q", got)
+	}
+	if n, why, _ = b.Read(nil); n != 0 || why != OK {
+		t.Errorf("Read of nothing = %d, %d", n, why)
+	}
+	// One side ends its writing: the other one finds the end, and can write.
+	why, e = a.Shutdown(runtime.SHUT_WR)
+	ok(t, "Shutdown", why, e)
+	if n, why, _ = b.Read(buf[:]); n != 0 || why != EOF {
+		t.Errorf("Read at the end = %d, %d", n, why)
+	}
+	_, why, e = b.Write(text("back"))
+	ok(t, "Write", why, e)
+	if n, why, e = a.Read(buf[:]); n != 4 || why != OK {
+		t.Errorf("Read = %d, %d, %d", n, why, e)
+	}
+	a.Close()
+	// The first write may go out; then the other side says that it is gone.
+	for range 1000 {
+		if _, why, e = b.Write(text("nobody reads this")); why != OK {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if why != System || e != runtime.EPIPE && e != runtime.ECONNRESET {
+		t.Errorf("Write to a connection that is gone = %d, %d", why, e)
+	}
+	b.Close()
+	if _, why, _ = b.Read(buf[:]); why != Closed {
+		t.Errorf("Read after Close = %d", why)
+	}
+	if _, why, _ = b.Write(buf[:]); why != Closed {
+		t.Errorf("Write after Close = %d", why)
+	}
+	if b.SetDeadline(time.Time{}) || b.Control(func(int) {}) {
+		t.Error("a closed FD has a deadline")
+	}
+	if why, _ = b.Shutdown(runtime.SHUT_RD); why != Closed {
+		t.Errorf("Shutdown after Close = %d", why)
+	}
+}
+
+// What does not fit into the buffers of the system waits for the reader.
+func TestLargeWrite(t *testing.T) {
+	var a, b FD
+	pair(t, &a, &b)
+	const size = 8 << 20
+	from := &a
+	writer, err := thread.Start(func() cant Short {
+		data := make([]byte, size)
+		defer free(data)
+		for i := range data {
+			data[i] = byte(i * 7 >> 3)
+		}
+		if n, why, _ := from.Write(data); n != size || why != OK {
+			fail Short("not everything was written", n: n)
+		}
+		from.Close()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 64<<10, context.temp)
+	total, wrong := 0, 0
+	for {
+		n, why, e := b.Read(buf)
+		if why == EOF {
+			break
+		}
+		ok(t, "Read", why, e)
+		for i, c := range buf[:n] {
+			if c != byte((total+i)*7>>3) {
+				wrong++
+			}
+		}
+		total += n
+	}
+	if total != size || wrong != 0 {
+		t.Errorf("%d bytes came, %d of them wrong", total, wrong)
+	}
+	if err := writer.Join(); err != nil {
+		t.Error(err)
+	}
+	b.Close()
+}
+
+func TestDeadlines(t *testing.T) {
+	var a, b FD
+	pair(t, &a, &b)
+	var buf [16]byte
+	a.SetReadDeadline(time.Now().Add(2 * time.Millisecond))
+	if _, why, _ := a.Read(buf[:]); why != Timeout {
+		t.Errorf("Read = %d, want Timeout", why)
+	}
+	// It stays over, also when there is something to read.
+	_, why, e := b.Write(text("late"))
+	ok(t, "Write", why, e)
+	if _, why, _ = a.Read(buf[:]); why != Timeout {
+		t.Errorf("Read = %d, want Timeout", why)
+	}
+	// The other direction is not touched, and another deadline brings it back.
+	_, why, e = a.Write(text("x"))
+	ok(t, "Write", why, e)
+	a.SetReadDeadline(time.Now().Add(hour))
+	if n, why, e := a.Read(buf[:]); n != 4 || why != OK {
+		t.Errorf("Read = %d, %d, %d", n, why, e)
+	}
+	// A write waits only when nobody reads.
+	a.SetWriteDeadline(time.Now().Add(3 * time.Millisecond))
+	big := make([]byte, 64<<20, context.temp)
+	n, why, e := a.Write(big)
+	if why != Timeout || n == len(big) {
+		t.Errorf("Write = %d, %d, %d; want Timeout", n, why, e)
+	}
+	a.SetDeadline(time.Now().Add(-hour))
+	if n, why, _ = a.Write(buf[:]); n != 0 || why != Timeout {
+		t.Errorf("Write = %d, %d, want Timeout", n, why)
+	}
+	var l, conn FD
+	listen(t, &l)
+	l.SetDeadline(time.Now().Add(time.Millisecond))
+	var from runtime.SockAddr
+	for range 2 {
+		if why, _ = l.Accept(&conn, &from); why != Timeout {
+			t.Errorf("Accept = %d, want Timeout", why)
+		}
+	}
+	l.Close()
+	a.Close()
+	b.Close()
+}
+
+// waiting starts a thread that reads from f and returns how that ended.
+func waiting(t *testing.T, f *FD, why *Why) *thread.Thread {
+	th, err := thread.Start(func() cant {
+		var buf [16]byte
+		_, *why, _ = f.Read(buf[:])
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return th
+}
+
+// A call that waits ends when another thread closes the FD, when the token is
+// done, and when a deadline is set that has passed.
+func TestEndsWaiting(t *testing.T) {
+	for _, how := range []Why{Closed, Stopped, Timeout} {
+		var a, b FD
+		pair(t, &a, &b)
+		src := cancel.New()
+		context.cancel = src.Token()
+		got := OK
+		th := waiting(t, &a, &got)
+		context.cancel = nil
+		time.Sleep(time.Millisecond) // it may wait by now
+		switch how {
+		case Closed:
+			a.Close()
+		case Stopped:
+			src.Cancel()
+		case Timeout:
+			a.SetReadDeadline(time.Unix(1, 0))
+		}
+		if err := th.Join(); err != nil {
+			t.Error(err)
+		}
+		if got != how {
+			t.Errorf("the Read ended with %d, want %d", got, how)
+		}
+		src.Free()
+		a.Close()
+		b.Close()
+	}
+}
+
+// The deadline of the token ends every call that waits.
+func TestTokenDeadline(t *testing.T) {
+	var a, b, l, conn FD
+	pair(t, &a, &b)
+	at := listen(t, &l)
+	src := cancel.WithTimeout(2 * time.Millisecond)
+	defer src.Free()
+	context.cancel = src.Token()
+	var buf [16]byte
+	if _, why, _ := a.Read(buf[:]); why != Stopped {
+		t.Errorf("Read = %d, want Stopped", why)
+	}
+	if n, why, _ := a.Write(make([]byte, 64<<20, context.temp)); why != Stopped {
+		t.Errorf("Write = %d, %d, want Stopped", n, why)
+	}
+	var from runtime.SockAddr
+	if why, _ := l.Accept(&conn, &from); why != Stopped {
+		t.Errorf("Accept = %d, want Stopped", why)
+	}
+	_ = at
+	l.Close()
+	a.Close()
+	b.Close()
+}
+
+func TestConnectErrors(t *testing.T) {
+	var l, c FD
+	at := listen(t, &l)
+	l.Close()
+	open(t, &c, runtime.AF_INET, runtime.SOCK_STREAM)
+	if why, e := c.Connect(&at); why != System || e != runtime.ECONNREFUSED {
+		t.Errorf("Connect to a port that nobody has = %d, %d", why, e)
+	}
+	c.SetDeadline(time.Unix(1, 0))
+	if why, _ := c.Connect(&at); why != Timeout {
+		t.Errorf("Connect = %d, want Timeout", why)
+	}
+	c.Close()
+	if why, _ := c.Connect(&at); why != Closed {
+		t.Errorf("Connect = %d, want Closed", why)
+	}
+	// Two sockets cannot have one address.
+	at = listen(t, &l)
+	open(t, &c, runtime.AF_INET, runtime.SOCK_STREAM)
+	if why, e := c.Bind(&at); why != System || e != runtime.EADDRINUSE {
+		t.Errorf("Bind = %d, %d, want EADDRINUSE", why, e)
+	}
+	l.Close()
+	c.Close()
+	if e := c.Open(runtime.AF_INET, 77, 0); e != runtime.EINVAL {
+		t.Errorf("Open of no kind = %d", e)
+	}
+}
+
+func TestDatagrams(t *testing.T) {
+	var a, b FD
+	open(t, &a, runtime.AF_INET, runtime.SOCK_DGRAM)
+	open(t, &b, runtime.AF_INET, runtime.SOCK_DGRAM)
+	var at, from, me runtime.SockAddr
+	at.SetInet4([4]byte{127, 0, 0, 1}, 0)
+	why, e := a.Bind(&at)
+	ok(t, "Bind", why, e)
+	why, e = b.Bind(&at)
+	ok(t, "Bind", why, e)
+	why, e = a.LocalAddr(&at)
+	ok(t, "LocalAddr", why, e)
+	_, _ = b.LocalAddr(&me)
+	for _, s := range []string{"one", "", "three"} {
+		n, why, e := b.WriteTo(text(s), &at)
+		ok(t, "WriteTo", why, e)
+		var buf [16]byte
+		m, why, e := a.ReadFrom(buf[:], &from)
+		ok(t, "ReadFrom", why, e)
+		if n != len(s) || m != len(s) || strings.FromBytes(buf[:m], context.temp) != s || from != me {
+			t.Errorf("sent %q, got %q from %x", s, buf[:m], from.Raw())
+		}
+	}
+	a.Close()
+	b.Close()
+}
+
+func TestAddresses(t *testing.T) {
+	var s runtime.SockAddr
+	if s.Family() != runtime.AF_UNSPEC || len(s.Raw()) != 0 {
+		t.Error("the zero address is one")
+	}
+	ip6 := [16]byte{0: 0xfe, 1: 0x80, 15: 1}
+	s.SetInet6(ip6, 443, 7)
+	if ip, port, scope := s.Inet6(); s.Family() != runtime.AF_INET6 || ip != ip6 || port != 443 || scope != 7 || s.Len != 28 {
+		t.Errorf("an address of IPv6: %v %d %d, %d bytes", ip, port, scope, s.Len)
+	}
+	var buf [108]byte
+	long := strings.Repeat("x", 108, context.temp)
+	for _, tt := range []struct {
+		path string
+		ok   bool
+		size uint32
+	}{
+		{"", true, 2}, {"/tmp/s", true, 9}, {"@name", true, 7}, {long[:107], true, 110}, {long, false, 0},
+	} {
+		if got := s.SetUnix(tt.path); got != tt.ok {
+			t.Errorf("SetUnix(%q) = %v", tt.path, got)
+			continue
+		}
+		if !tt.ok {
+			continue
+		}
+		n := s.Unix(&buf)
+		if got := strings.FromBytes(buf[:n], context.temp); got != tt.path || s.Len != tt.size || s.Family() != runtime.AF_UNIX {
+			t.Errorf("the path %q comes back as %q, %d bytes", tt.path, got, s.Len)
+		}
+	}
+}
+
+// Many threads connect, talk and close at once, and the listener is closed
+// while it waits.
+func TestManyThreads(t *testing.T) {
+	var l FD
+	at := listen(t, &l)
+	lp := &l
+	server, err := thread.Start(func() cant Wrong {
+		for {
+			var c FD
+			var from runtime.SockAddr
+			why, _ := lp.Accept(&c, &from)
+			if why == Closed {
+				return
+			}
+			if why != OK {
+				fail Wrong("Accept", why: int(why))
+			}
+			var buf [64]byte
+			for {
+				n, why, _ := c.Read(buf[:])
+				if why != OK {
+					break
+				}
+				_, _, _ = c.Write(buf[:n])
+			}
+			c.Close()
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clients [6]*thread.Thread
+	for i := range clients {
+		clients[i], err = thread.Start(func() cant Wrong {
+			for range 20 {
+				var c FD
+				if e := c.Open(runtime.AF_INET, runtime.SOCK_STREAM, 0); e != 0 {
+					fail Wrong("Open", errno: e)
+				}
+				if why, e := c.Connect(&at); why != OK {
+					fail Wrong("Connect", why: int(why), errno: e)
+				}
+				msg := [4]byte{byte(i), 1, 2, 3}
+				_, _, _ = c.Write(msg[:])
+				var buf [4]byte
+				n, why, e := c.Read(buf[:])
+				if n != 4 || buf != msg {
+					fail Wrong("Read", why: int(why), errno: e)
+				}
+				c.Close()
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range clients {
+		if err := c.Join(); err != nil {
+			t.Errorf("a client: %v", err)
+		}
+	}
+	l.Close()
+	if err := server.Join(); err != nil {
+		t.Errorf("the server: %v", err)
+	}
+}

@@ -1548,6 +1548,12 @@ A `panic` on any thread ends the program, with the route of that thread. The hea
 - `Pipe() (r, w, errno)` makes a pipe. `PipeWrite(fd, p) (n, errno)` writes to one, and fails with `EPIPE` when nobody reads it: the signal `SIGPIPE`, which would end the program, is blocked for the thread during the write and taken away after it.
 - `FileExecutable(path)` asks whether the program may run a file. `Symlink(target, path)` and `Readlink(path, buf, n) (length, errno)` are the symbolic links of `os`, and `Link(from, to)` the hard ones. `Chown`, `FileChown`, `Utimes`, `FileChdir`, `Getuid`, `Geteuid`, `Getgid`, `Getegid`, `Getgroups` and `Hostname` are the functions of `os` of those names.
 
+**Sockets.** The package `net` is written over `std/internal/netfd`, and that over functions of the runtime (`std/runtime/net_hosted.vare`), one for each call of the system: `Socket`, `Connect`, `Bind`, `Listen`, `Accept`, `Getsockname`, `Getpeername`, `Setsockopt`, `GetsockoptInt`, `Shutdown`, `Send` (`sendto`, never with the signal), `Recv` (`recvfrom`), `SetNonblock`, `Dup`, and `Poll(fds []PollFD, ms) (n, errno)`. A `SockAddr` is an address of IPv4, of IPv6 or of a Unix socket, in the structures of the system.
+
+- Every socket is non-blocking in the system. A call that has to wait does so in `Poll`, for 100 ms at most at a time, and looks between whether the socket was closed, whether its deadline has passed, and whether the token of `context.cancel` is done (§17.3). One thread waits for one call: there is no loop of events, and no thread behind the package.
+- The functions of `netfd` return how a call ended as a value (`OK`, `EOF`, `Timeout`, `Closed`, `Stopped`, `System` with the error number). The types of `net` turn it into tags, so that `net.Conn.Read.Timeout` stands for every connection (§9.2).
+- A descriptor is given back when the last call that uses it has left, so `Close` from another thread never hands its number to a call that still waits.
+
 **Clocks.** The package `time` is written over four functions of the runtime (`std/runtime/time_hosted.vare`), which a program does not call itself:
 
 - `runtime.Now() (sec int64, nsec int32)` is the wall clock: the seconds since the start of 1970 in UTC and the nanoseconds of that second. It can be set, and so go back.

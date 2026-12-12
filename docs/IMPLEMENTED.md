@@ -2272,3 +2272,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`runtime.Poll`** came with this step, for the copying of a command that shall stop; 20.2 stands on it.
   - **`context.cancel` does not exist in a freestanding program**, because the package `cancel` needs a clock.
   - **The choices** are `docs/QUESTIONS.md` 136.
+
+## 20.2 Sockets in the layer to the system
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-20.2-sockets
+- **Summary:** The calls of the system that `net` stands on, in both hosted layers, and `std/internal/netfd` over them: a socket whose calls that wait end at a deadline, when another thread closes it, and when the token of `context.cancel` is done.
+- **Main files:** `std/runtime/` (`net_hosted.vare`, `net_linux.vare`, `net_libc.vare`), `std/internal/netfd/netfd.vare`, `testdata/run/20.2-layout`.
+- **Tests:** 9 over the loopback address: streams, datagrams, 8 MB through small buffers, deadlines of each direction, the three ways to end a call that waits, a refused connection, six threads of clients against a listener that is closed while it waits. In both layers and under clang's thread sanitizer. The program compares the addresses, `struct pollfd` and 40 numbers with C's.
+- **Deviations and follow-ups:**
+  - **No tags in this step:** `netfd` returns values, and `net` makes the tags (`docs/QUESTIONS.md` 137).
+  - **`runtime.Poll`** was there since 20.1.

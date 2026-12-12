@@ -1,0 +1,102 @@
+package runtime
+
+import "unsafe"
+
+// Sockets for the layer of the C library (os_libc.vare).
+
+//vare:extern socket
+func csocket(family, kind, proto int32) int32
+
+//vare:extern connect
+func cconnect(fd int32, addr unsafe.Pointer, n uint32) int32
+
+//vare:extern bind
+func cbind(fd int32, addr unsafe.Pointer, n uint32) int32
+
+//vare:extern listen
+func clisten(fd, backlog int32) int32
+
+//vare:extern accept4
+func caccept4(fd int32, addr unsafe.Pointer, n *uint32, flags int32) int32
+
+//vare:extern getsockname
+func cgetsockname(fd int32, addr unsafe.Pointer, n *uint32) int32
+
+//vare:extern getpeername
+func cgetpeername(fd int32, addr unsafe.Pointer, n *uint32) int32
+
+//vare:extern setsockopt
+func csetsockopt(fd, level, name int32, value unsafe.Pointer, size uint32) int32
+
+//vare:extern getsockopt
+func cgetsockopt(fd, level, name int32, value unsafe.Pointer, size *uint32) int32
+
+//vare:extern shutdown
+func cshutdown(fd, how int32) int32
+
+//vare:extern sendto
+func csendto(fd int32, p unsafe.Pointer, n uintptr, flags int32, to unsafe.Pointer, size uint32) int
+
+//vare:extern recvfrom
+func crecvfrom(fd int32, p unsafe.Pointer, n uintptr, flags int32, from unsafe.Pointer, size *uint32) int
+
+// fcntl has a "..." in C, where a number is passed as here.
+//
+//vare:extern fcntl
+func cfcntl(fd, what, value int32) int32
+
+// sized returns the result of a call that says how many, or which descriptor.
+func sized(done int) (int, int) {
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
+}
+
+// zeroed returns the error number of a call that returns nothing else.
+func zeroed(done int32) int {
+	if done < 0 {
+		return errno()
+	}
+	return 0
+}
+
+func osSocket(family, kind, proto int32) (int, int) { return sized(int(csocket(family, kind, proto))) }
+
+func osConnect(fd int32, addr unsafe.Pointer, n uint32) int { return zeroed(cconnect(fd, addr, n)) }
+
+func osBind(fd int32, addr unsafe.Pointer, n uint32) int { return zeroed(cbind(fd, addr, n)) }
+
+func osListen(fd, backlog int32) int { return zeroed(clisten(fd, backlog)) }
+
+func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
+	return sized(int(caccept4(fd, addr, n, sockNonblock|sockCloexec)))
+}
+
+func osGetsockname(fd int32, addr unsafe.Pointer, n *uint32) int {
+	return zeroed(cgetsockname(fd, addr, n))
+}
+
+func osGetpeername(fd int32, addr unsafe.Pointer, n *uint32) int {
+	return zeroed(cgetpeername(fd, addr, n))
+}
+
+func osSetsockopt(fd, level, name int32, value unsafe.Pointer, size uint32) int {
+	return zeroed(csetsockopt(fd, level, name, value, size))
+}
+
+func osGetsockopt(fd, level, name int32, value unsafe.Pointer, size *uint32) int {
+	return zeroed(cgetsockopt(fd, level, name, value, size))
+}
+
+func osShutdown(fd, how int32) int { return zeroed(cshutdown(fd, how)) }
+
+func osSendto(fd int32, p unsafe.Pointer, n int, flags int32, to unsafe.Pointer, size uint32) (int, int) {
+	return sized(csendto(fd, p, uintptr(n), flags, to, size))
+}
+
+func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Pointer, size *uint32) (int, int) {
+	return sized(crecvfrom(fd, p, uintptr(n), flags, from, size))
+}
+
+func osFcntl(fd, what, value int32) (int, int) { return sized(int(cfcntl(fd, what, value))) }

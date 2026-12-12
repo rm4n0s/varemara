@@ -31,6 +31,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `sync/atomic` | 0 | Go 1.27.3 | 89 / 5 / 0 of 94 | 85 |
 | `sync` | 0 | Go 1.27.3, and channels of its own | 28 / 14 / 0 of 42 | 36 |
 | `cancel` | 0 | Varemara's own (SPEC §17.3), in the place of Go's `context` | | 13, and the program `testdata/run/20.1-cancel` |
+| `internal/netfd` | 3 | Varemara's own, in the place of Go's `internal/poll`: sockets that a deadline, a close from another thread and `context.cancel` wake up | | 9, and the program `testdata/run/20.2-layout` |
 | `destiny` | 0 | `rm4n0s/destiny` v0.6.2 (milestone M10) | | 117, in `testdata/vtest/10.1-grow`, `10.2-branch`, `10.3-tree`, `10.5-read`, `10.6-filter`, `10.6-ask`, `10.7-dump`, `10.7-compat`, `10.8-tape` and `10.9-fork`, and 8 of its command |
 | `destiny/cmd/destiny` | 0 | the command of `rm4n0s/destiny` v0.6.2, all of its flags; a program, which `varemara destiny` builds and runs | | 8 |
 | `internal/strconv` | 1 | Go 1.27.3, without the complex numbers; its functions return Go's `Error` values, which `strconv` turns into tags. It writes the floats of `print` and `println`: a program that prints one has it without importing it | 22 / 3 / 0 of 25 | 38, and the program `testdata/run/11.9-println-floats` |

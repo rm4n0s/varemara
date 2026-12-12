@@ -1,0 +1,405 @@
+// Package netfd has the sockets of the package net: descriptors that do not
+// block in the system, so that whoever waits for one can stop, at a deadline,
+// when another thread closes it, and when the token of context.cancel is done
+// (SPEC §17.3). It has the place of internal/poll and of the poller of the
+// runtime in Go, and is written anew: there is no thread that watches all the
+// sockets. Each call that has to wait does so in runtime.Poll, for a tenth of a
+// second at most, and looks then whether it shall stop.
+//
+// The functions return what happened as a [Why] and do not fail: the tags that a
+// program sees are those of the types of net.
+//
+//vare:hosted
+package netfd
+
+import (
+	"cancel"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// A Why says how a call ended.
+type Why uint8
+
+const (
+	OK      Why = iota
+	EOF         // the other side has ended the connection
+	Timeout     // the deadline passed
+	Closed      // Close was called, also while the call waited
+	Stopped     // the token of context.cancel is done: cancel.Check fails
+	System      // the system said no: the error number says why
+)
+
+// slice is how long a call waits before it looks around, in milliseconds.
+const slice = 100
+
+// An FD is a socket. It is made with [Open] or [FD.Accept], and stays where it
+// is. Several threads may use one: one reads at a time and one writes, and
+// [FD.Close] ends the calls that wait.
+type FD struct {
+	// Family and Kind are what the socket was made with: runtime.AF_INET,
+	// runtime.SOCK_STREAM.
+	Family, Kind int
+
+	sys int // the descriptor
+
+	// state is how many calls use the descriptor, and the bit closing. The
+	// one who leaves last after Close gives the descriptor back, so that its
+	// number is not another file's while a call still has it.
+	state uint32
+
+	reading, writing sync.Mutex
+
+	// The deadlines, on the clock of the runtime; 0 for none.
+	readDeadline, writeDeadline int64
+}
+
+const closing = 1 << 31
+
+// Open makes a socket.
+func (f *FD) Open(family, kind, proto int) (errno int) {
+	fd, e := runtime.Socket(family, kind, proto)
+	if e != 0 {
+		return e
+	}
+	*f = FD{Family: family, Kind: kind, sys: fd}
+	return 0
+}
+
+// enter notes a call that uses the descriptor. It reports false after Close.
+func (f *FD) enter() bool {
+	for {
+		s := atomic.LoadUint32(&f.state)
+		if s&closing != 0 {
+			return false
+		}
+		if atomic.CompareAndSwapUint32(&f.state, s, s+1) {
+			return true
+		}
+	}
+}
+
+// leave ends what enter began.
+func (f *FD) leave() {
+	if atomic.AddUint32(&f.state, ^uint32(0)) == closing {
+		runtime.FileClose(f.sys)
+	}
+}
+
+// Close gives the descriptor back as soon as no call uses it any more. The
+// calls that wait end with Closed, a tenth of a second later at most. It
+// reports false when the FD was closed before.
+func (f *FD) Close() bool {
+	for {
+		s := atomic.LoadUint32(&f.state)
+		if s&closing != 0 {
+			return false
+		}
+		if atomic.CompareAndSwapUint32(&f.state, s, (s|closing)+1) {
+			f.leave()
+			return true
+		}
+	}
+}
+
+// Control calls do with the descriptor, which stays open meanwhile. It reports
+// false after Close.
+func (f *FD) Control(do func(fd int)) bool {
+	if !f.enter() {
+		return false
+	}
+	defer f.leave()
+	do(f.sys)
+	return true
+}
+
+// SetReadDeadline sets the time at which Read, ReadFrom and Accept give up, the
+// ones that wait already included; the zero time is none. It reports false after
+// Close, and so do the others.
+func (f *FD) SetReadDeadline(t time.Time) bool { return f.setDeadline(t, true, false) }
+
+// SetWriteDeadline sets the time at which Write, WriteTo and Connect give up.
+func (f *FD) SetWriteDeadline(t time.Time) bool { return f.setDeadline(t, false, true) }
+
+// SetDeadline sets both.
+func (f *FD) SetDeadline(t time.Time) bool { return f.setDeadline(t, true, true) }
+
+func (f *FD) setDeadline(t time.Time, read, write bool) bool {
+	if !f.enter() {
+		return false
+	}
+	defer f.leave()
+	at := int64(0)
+	if !t.IsZero() {
+		d, now := int64(time.Until(t)), runtime.Nanotime()
+		switch {
+		case d <= 0:
+			at = 1 // has passed
+		case now+d < 0:
+			// Longer than the clock goes: none.
+		default:
+			at = now + d
+		}
+	}
+	if read {
+		atomic.StoreInt64(&f.readDeadline, at)
+	}
+	if write {
+		atomic.StoreInt64(&f.writeDeadline, at)
+	}
+	return true
+}
+
+// expired reports whether the deadline has passed.
+func expired(deadline *int64) bool {
+	at := atomic.LoadInt64(deadline)
+	return at != 0 && at <= runtime.Nanotime()
+}
+
+// wait waits until the socket is ready for the events, POLLIN or POLLOUT, and
+// returns OK then, also for one that has an error, which the next call finds.
+func (f *FD) wait(events int16, deadline *int64) (why Why, errno int) {
+	for {
+		if atomic.LoadUint32(&f.state)&closing != 0 {
+			return Closed, 0
+		}
+		ms := int64(slice)
+		if at := atomic.LoadInt64(deadline); at != 0 {
+			left := at - runtime.Nanotime()
+			if left <= 0 {
+				return Timeout, 0
+			}
+			if left /= 1000000; left < ms {
+				ms = left + 1
+			}
+		}
+		if context.cancel.Done() {
+			return Stopped, 0
+		}
+		if left, ok := cancel.Remaining(); ok && left.Milliseconds() < ms {
+			ms = left.Milliseconds() + 1
+		}
+		fds := [1]runtime.PollFD{{Fd: int32(f.sys), Events: events}}
+		n, e := runtime.Poll(fds[:], int(ms))
+		switch {
+		case n > 0:
+			return OK, 0
+		case e != 0 && e != runtime.EINTR:
+			return System, e
+		}
+	}
+}
+
+// Read reads up to len(p) bytes. EOF is the end of a stream; a datagram may
+// have no bytes.
+func (f *FD) Read(p []byte) (n int, why Why, errno int) {
+	if len(p) == 0 && f.Kind == runtime.SOCK_STREAM {
+		return 0, OK, 0
+	}
+	return f.recv(p, nil)
+}
+
+// ReadFrom reads a datagram into p, and who sent it into from. What does not fit
+// is lost.
+func (f *FD) ReadFrom(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) {
+	return f.recv(p, from)
+}
+
+func (f *FD) recv(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) {
+	if !f.enter() {
+		return 0, Closed, 0
+	}
+	defer f.leave()
+	f.reading.Lock()
+	defer f.reading.Unlock()
+	// A deadline that has passed counts also when there is something to read.
+	if expired(&f.readDeadline) {
+		return 0, Timeout, 0
+	}
+	for {
+		n, errno = runtime.Recv(f.sys, p, from)
+		switch errno {
+		case 0:
+			if n == 0 && f.Kind != runtime.SOCK_DGRAM {
+				return 0, EOF, 0
+			}
+			return n, OK, 0
+		case runtime.EINTR:
+		case runtime.EAGAIN:
+			if why, errno = f.wait(runtime.POLLIN, &f.readDeadline); why != OK {
+				return 0, why, errno
+			}
+		default:
+			return 0, System, errno
+		}
+	}
+}
+
+// Write writes all of p, or returns how many bytes it wrote before it stopped.
+// A datagram is written at once.
+func (f *FD) Write(p []byte) (n int, why Why, errno int) { return f.send(p, nil) }
+
+// WriteTo sends a datagram to an address.
+func (f *FD) WriteTo(p []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
+	return f.send(p, to)
+}
+
+func (f *FD) send(p []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
+	if !f.enter() {
+		return 0, Closed, 0
+	}
+	defer f.leave()
+	f.writing.Lock()
+	defer f.writing.Unlock()
+	if expired(&f.writeDeadline) {
+		return 0, Timeout, 0
+	}
+	for {
+		m := 0
+		m, errno = runtime.Send(f.sys, p[n:], to)
+		switch errno {
+		case 0:
+			n += m
+			if n >= len(p) || f.Kind != runtime.SOCK_STREAM {
+				return n, OK, 0
+			}
+		case runtime.EINTR:
+		case runtime.EAGAIN:
+			if why, errno = f.wait(runtime.POLLOUT, &f.writeDeadline); why != OK {
+				return n, why, errno
+			}
+		default:
+			return n, System, errno
+		}
+	}
+}
+
+// Accept takes the next connection: conn becomes its socket, and from the
+// address of the other side.
+func (f *FD) Accept(conn *FD, from *runtime.SockAddr) (why Why, errno int) {
+	if !f.enter() {
+		return Closed, 0
+	}
+	defer f.leave()
+	f.reading.Lock()
+	defer f.reading.Unlock()
+	if expired(&f.readDeadline) {
+		return Timeout, 0
+	}
+	for {
+		fd, e := runtime.Accept(f.sys, from)
+		switch e {
+		case 0:
+			*conn = FD{Family: f.Family, Kind: f.Kind, sys: fd}
+			return OK, 0
+		case runtime.EINTR:
+		case runtime.ECONNABORTED:
+			// This means that a socket on the listen
+			// queue was closed before we Accept()ed it;
+			// it's a silly error, so try again.
+		case runtime.EAGAIN:
+			if why, errno = f.wait(runtime.POLLIN, &f.readDeadline); why != OK {
+				return why, errno
+			}
+		default:
+			return System, e
+		}
+	}
+}
+
+// Connect connects the socket, and waits until it is. The deadline is the one
+// for writing.
+func (f *FD) Connect(to *runtime.SockAddr) (why Why, errno int) {
+	if !f.enter() {
+		return Closed, 0
+	}
+	defer f.leave()
+	f.writing.Lock()
+	defer f.writing.Unlock()
+	if expired(&f.writeDeadline) {
+		return Timeout, 0
+	}
+	// As in the method connect of Go's net.netFD (src/net/fd_unix.go).
+	switch e := runtime.Connect(f.sys, to); e {
+	case 0, runtime.EISCONN:
+		return OK, 0
+	case runtime.EINPROGRESS, runtime.EALREADY, runtime.EINTR:
+	default:
+		// A Unix socket whose other side has no room is EAGAIN: it does not
+		// wait for room.
+		return System, e
+	}
+	for {
+		// Performing multiple connect system calls on a
+		// non-blocking socket under Unix variants does not
+		// necessarily result in earlier errors being
+		// returned. Instead, once the socket can be written, we ask it
+		// whether it is connected.
+		if why, errno = f.wait(runtime.POLLOUT, &f.writeDeadline); why != OK {
+			return why, errno
+		}
+		n, e := runtime.GetsockoptInt(f.sys, runtime.SOL_SOCKET, runtime.SO_ERROR)
+		if e != 0 {
+			return System, e
+		}
+		switch n {
+		case runtime.EINPROGRESS, runtime.EALREADY, runtime.EINTR:
+		case runtime.EISCONN:
+			return OK, 0
+		case 0:
+			// The runtime poller can wake us up spuriously;
+			// see issues 14548 and 19289. Check that we are
+			// really connected; if not, wait again.
+			var peer runtime.SockAddr
+			if runtime.Getpeername(f.sys, &peer) == 0 {
+				return OK, 0
+			}
+		default:
+			return System, n
+		}
+	}
+}
+
+// Shutdown ends the writing to a connection, or the reading from it:
+// runtime.SHUT_WR, runtime.SHUT_RD.
+func (f *FD) Shutdown(how int) (why Why, errno int) {
+	return f.simple(func(fd int) int { return runtime.Shutdown(fd, how) })
+}
+
+// Bind gives the socket an address.
+func (f *FD) Bind(to *runtime.SockAddr) (why Why, errno int) {
+	return f.simple(func(fd int) int { return runtime.Bind(fd, to) })
+}
+
+// Listen lets the socket take connections.
+func (f *FD) Listen(backlog int) (why Why, errno int) {
+	return f.simple(func(fd int) int { return runtime.Listen(fd, backlog) })
+}
+
+// SetOption sets an option of the socket that is a number.
+func (f *FD) SetOption(level, name, value int) (why Why, errno int) {
+	return f.simple(func(fd int) int { return runtime.SetsockoptInt(fd, level, name, value) })
+}
+
+// LocalAddr and RemoteAddr ask the system for the addresses of the two sides.
+func (f *FD) LocalAddr(addr *runtime.SockAddr) (why Why, errno int) {
+	return f.simple(func(fd int) int { return runtime.Getsockname(fd, addr) })
+}
+
+func (f *FD) RemoteAddr(addr *runtime.SockAddr) (why Why, errno int) {
+	return f.simple(func(fd int) int { return runtime.Getpeername(fd, addr) })
+}
+
+// simple is a call that does not wait.
+func (f *FD) simple(call func(fd int) int) (why Why, errno int) {
+	if !f.enter() {
+		return Closed, 0
+	}
+	defer f.leave()
+	if e := call(f.sys); e != 0 {
+		return System, e
+	}
+	return OK, 0
+}

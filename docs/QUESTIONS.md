@@ -2135,3 +2135,13 @@ That is 170 steps after the ones that are waiting now.
 - *A command is killed by the token that it was started with*, without another name for `Command` (19.11 left this open).
 
 **If you choose otherwise.** `Free` can cancel first; it would not make a program right that frees too early.
+
+## 137. A call that waits looks up ten times a second (2026-12-12, step 20.2)
+
+**The question.** Go has one poller for all sockets, which wakes exactly the goroutine that has something to do. The plan has one thread for each blocked call, which waits in `poll` for 100 ms at a time.
+
+**What I chose.**
+- *The plan, as it is.* A thread that waits for a socket wakes up ten times a second and looks whether the socket was closed, the deadline moved or the token done. A deadline that is known ends the wait to the millisecond; only a close, a new deadline and `Cancel` from another thread take up to a tenth of a second to be seen.
+- *The descriptor layer does not fail.* Its functions return a value that says how the call ended, and the types of `net` fail with tags of their own: only so does `net.Conn.Read.Timeout` stand for every connection. (The plan had the tags on the functions of `netfd`.)
+
+**If you choose otherwise.** A descriptor that wakes the waiting thread at once (`eventfd`) costs one more descriptor for each socket; one thread with `epoll` for all would be the way for thousands of idle connections. Both can come later without a change for programs.

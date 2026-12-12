@@ -1,0 +1,66 @@
+// The structures and the numbers of the sockets of the runtime are those of C.
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"unsafe"
+)
+
+//vare:extern c_inet4
+func cInet4(out *byte) int32
+
+//vare:extern c_inet6
+func cInet6(out *byte) int32
+
+//vare:extern c_unix
+func cUnix(out *byte) int32
+
+//vare:extern c_poll
+func cPoll(out *byte) int32
+
+//vare:extern c_number
+func cNumber(i int32) int32
+
+func same(name string, ours []byte, fill func(out *byte) int32) {
+	var buf [128]byte
+	theirs := buf[:fill(&buf[0])]
+	equal := len(ours) == len(theirs)
+	for i := 0; equal && i < len(ours); i++ {
+		equal = ours[i] == theirs[i]
+	}
+	fmt.Println(name, len(ours), equal)
+	if !equal {
+		fmt.Printf("here %x\nin C %x\n", ours, theirs)
+	}
+}
+
+func main() {
+	var s runtime.SockAddr
+	s.SetInet4([4]byte{192, 0, 2, 7}, 8080)
+	same("sockaddr_in", s.Raw(), cInet4)
+	s.SetInet6([16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 7}, 443, 3)
+	same("sockaddr_in6", s.Raw(), cInet6)
+	s.SetUnix("/run/x.sock")
+	same("sockaddr_un", s.Raw(), cUnix)
+	p := runtime.PollFD{Fd: 7, Events: runtime.POLLIN | runtime.POLLOUT, Revents: runtime.POLLERR}
+	same("pollfd", (*[unsafe.Sizeof(p)]byte)(unsafe.Pointer(&p))[:], cPoll)
+
+	wrong := 0
+	numbers := []int{
+		runtime.AF_UNIX, runtime.AF_INET, runtime.AF_INET6, runtime.SOCK_STREAM, runtime.SOCK_DGRAM, runtime.SOCK_RAW, runtime.SOCK_SEQPACKET,
+		runtime.IPPROTO_TCP, runtime.IPPROTO_UDP, runtime.IPPROTO_IPV6, runtime.SOL_SOCKET, runtime.SO_REUSEADDR, runtime.SO_TYPE, runtime.SO_ERROR,
+		runtime.SO_BROADCAST, runtime.SO_SNDBUF, runtime.SO_RCVBUF, runtime.SO_KEEPALIVE, runtime.SO_LINGER, runtime.TCP_NODELAY, runtime.TCP_KEEPIDLE,
+		runtime.TCP_KEEPINTVL, runtime.TCP_KEEPCNT, runtime.IPV6_V6ONLY, runtime.IP_MULTICAST_IF, runtime.IP_MULTICAST_TTL,
+		runtime.IP_MULTICAST_LOOP, runtime.IP_ADD_MEMBERSHIP, runtime.IPV6_MULTICAST_IF, runtime.IPV6_MULTICAST_HOPS,
+		runtime.IPV6_MULTICAST_LOOP, runtime.IPV6_JOIN_GROUP, runtime.SHUT_RD, runtime.SHUT_WR, runtime.SHUT_RDWR,
+		runtime.POLLIN, runtime.POLLOUT, runtime.POLLERR, runtime.POLLHUP, runtime.POLLNVAL,
+	}
+	for i, n := range numbers {
+		if c := cNumber(int32(i)); int(c) != n {
+			fmt.Printf("number %d is %d, and %d in C\n", i, n, c)
+			wrong++
+		}
+	}
+	fmt.Println(len(numbers), "numbers,", wrong, "wrong,", cNumber(int32(len(numbers))) == -1)
+}

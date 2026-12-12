@@ -1,0 +1,338 @@
+package runtime
+
+import "unsafe"
+
+// Sockets, for std/internal/netfd (SPEC §16.6). Each function is one call of the
+// system and returns its result and the error number, 0 when it worked. The
+// numbers are those of Linux, and the addresses are its structures sockaddr_in,
+// sockaddr_in6 and sockaddr_un.
+
+const (
+	AF_UNSPEC = 0
+	AF_UNIX   = 1
+	AF_INET   = 2
+	AF_INET6  = 10
+
+	SOCK_STREAM    = 1
+	SOCK_DGRAM     = 2
+	SOCK_RAW       = 3
+	SOCK_SEQPACKET = 5
+
+	IPPROTO_IP   = 0
+	IPPROTO_TCP  = 6
+	IPPROTO_UDP  = 17
+	IPPROTO_IPV6 = 41
+
+	SOL_SOCKET   = 1
+	SO_REUSEADDR = 2
+	SO_TYPE      = 3
+	SO_ERROR     = 4
+	SO_BROADCAST = 6
+	SO_SNDBUF    = 7
+	SO_RCVBUF    = 8
+	SO_KEEPALIVE = 9
+	SO_LINGER    = 13
+
+	TCP_NODELAY   = 1
+	TCP_KEEPIDLE  = 4
+	TCP_KEEPINTVL = 5
+	TCP_KEEPCNT   = 6
+
+	IPV6_V6ONLY = 26
+
+	IP_MULTICAST_IF     = 32
+	IP_MULTICAST_TTL    = 33
+	IP_MULTICAST_LOOP   = 34
+	IP_ADD_MEMBERSHIP   = 35
+	IPV6_MULTICAST_IF   = 17
+	IPV6_MULTICAST_HOPS = 18
+	IPV6_MULTICAST_LOOP = 19
+	IPV6_JOIN_GROUP     = 20
+
+	SHUT_RD   = 0
+	SHUT_WR   = 1
+	SHUT_RDWR = 2
+
+	SOMAXCONN = 4096
+
+	sockNonblock = 0x800
+	sockCloexec  = 0x80000
+	msgNosignal  = 0x4000
+)
+
+// Error numbers of sockets.
+const (
+	EAGAIN          = 11
+	EPROTONOSUPPORT = 93
+	EAFNOSUPPORT    = 97
+	EADDRINUSE      = 98
+	EADDRNOTAVAIL   = 99
+	ENETUNREACH     = 101
+	ECONNABORTED    = 103
+	ECONNRESET      = 104
+	EISCONN         = 106
+	ENOTCONN        = 107
+	ETIMEDOUT       = 110
+	ECONNREFUSED    = 111
+	EHOSTUNREACH    = 113
+	EALREADY        = 114
+	EINPROGRESS     = 115
+)
+
+// A SockaddrInet4 is struct sockaddr_in. The port has its higher byte first.
+type SockaddrInet4 struct {
+	Family uint16
+	Port   [2]byte
+	Addr   [4]byte
+	Zero   [8]byte
+}
+
+// A SockaddrInet6 is struct sockaddr_in6.
+type SockaddrInet6 struct {
+	Family uint16
+	Port   [2]byte
+	Flow   uint32
+	Addr   [16]byte
+	Scope  uint32
+}
+
+// A SockaddrUnix is struct sockaddr_un.
+type SockaddrUnix struct {
+	Family uint16
+	Path   [108]byte
+}
+
+// A SockAddr is the address of a socket, of any of the three kinds: Len bytes
+// at the start of data are it. The zero value is no address.
+type SockAddr struct {
+	data [14]uint64
+	Len  uint32
+}
+
+const sockAddrSize = 14 * 8
+
+// Family returns AF_INET, AF_INET6 or AF_UNIX, and AF_UNSPEC for no address.
+func (s *SockAddr) Family() int {
+	if s.Len < 2 {
+		return AF_UNSPEC
+	}
+	return int(*(*uint16)(unsafe.Pointer(&s.data)))
+}
+
+func portBytes(port int) [2]byte { return [2]byte{byte(port >> 8), byte(port)} }
+
+// SetInet4 makes s the address of a port at an address of IPv4.
+func (s *SockAddr) SetInet4(addr [4]byte, port int) {
+	*s = SockAddr{}
+	*(*SockaddrInet4)(unsafe.Pointer(&s.data)) = SockaddrInet4{Family: AF_INET, Port: portBytes(port), Addr: addr}
+	s.Len = uint32(unsafe.Sizeof(SockaddrInet4{}))
+}
+
+// SetInet6 makes s the address of a port at an address of IPv6. scope is the
+// number of the network interface for an address that needs one.
+func (s *SockAddr) SetInet6(addr [16]byte, port int, scope uint32) {
+	*s = SockAddr{}
+	*(*SockaddrInet6)(unsafe.Pointer(&s.data)) = SockaddrInet6{Family: AF_INET6, Port: portBytes(port), Addr: addr, Scope: scope}
+	s.Len = uint32(unsafe.Sizeof(SockaddrInet6{}))
+}
+
+// SetUnix makes s the address of the socket with the path given. A path that
+// starts with @ is a name that is in no directory. It reports false for a path
+// that is too long.
+func (s *SockAddr) SetUnix(path string) bool {
+	*s = SockAddr{}
+	u := (*SockaddrUnix)(unsafe.Pointer(&s.data))
+	n := len(path)
+	if n > len(u.Path) || n == len(u.Path) && path[0] != '@' {
+		return false
+	}
+	u.Family = AF_UNIX
+	for i := 0; i < n; i++ {
+		u.Path[i] = path[i]
+	}
+	// The family, the name, and a zero behind a path (none behind a name that
+	// is in no directory, whose @ is a zero).
+	s.Len = 2
+	switch {
+	case n > 0 && path[0] == '@':
+		u.Path[0] = 0
+		s.Len += uint32(n)
+	case n > 0:
+		s.Len += uint32(n) + 1
+	}
+	return true
+}
+
+// Inet4 returns the parts of an address of IPv4.
+func (s *SockAddr) Inet4() (addr [4]byte, port int) {
+	a := (*SockaddrInet4)(unsafe.Pointer(&s.data))
+	return a.Addr, int(a.Port[0])<<8 | int(a.Port[1])
+}
+
+// Inet6 returns the parts of an address of IPv6.
+func (s *SockAddr) Inet6() (addr [16]byte, port int, scope uint32) {
+	a := (*SockaddrInet6)(unsafe.Pointer(&s.data))
+	return a.Addr, int(a.Port[0])<<8 | int(a.Port[1]), a.Scope
+}
+
+// Unix writes the path of the address of a Unix socket into buf and returns
+// its length: 0 for a socket without a name. A name that is in no directory
+// starts with @.
+func (s *SockAddr) Unix(buf *[108]byte) int {
+	u := (*SockaddrUnix)(unsafe.Pointer(&s.data))
+	n := int(s.Len) - 2
+	if n <= 0 {
+		return 0
+	}
+	if n > len(u.Path) {
+		n = len(u.Path)
+	}
+	*buf = u.Path
+	if u.Path[0] == 0 {
+		if n == 1 {
+			return 0
+		}
+		buf[0] = '@'
+		return n
+	}
+	for i := 0; i < n; i++ {
+		if u.Path[i] == 0 {
+			return i
+		}
+	}
+	return n
+}
+
+// Raw returns the bytes of the structure, for a comparison with C.
+func (s *SockAddr) Raw() []byte {
+	return (*[sockAddrSize]byte)(unsafe.Pointer(&s.data))[:s.Len]
+}
+
+// Socket makes a socket that does not block, and that the programs which this
+// one starts do not have.
+func Socket(family, kind, proto int) (fd, errno int) {
+	return osSocket(int32(family), int32(kind)|sockNonblock|sockCloexec, int32(proto))
+}
+
+// Connect starts to connect the socket: EINPROGRESS says that it has not ended
+// yet. When the socket can be written it has, and SO_ERROR says how.
+func Connect(fd int, addr *SockAddr) (errno int) {
+	return osConnect(int32(fd), unsafe.Pointer(&addr.data), addr.Len)
+}
+
+// Bind gives the socket the address.
+func Bind(fd int, addr *SockAddr) (errno int) {
+	return osBind(int32(fd), unsafe.Pointer(&addr.data), addr.Len)
+}
+
+// Listen lets the socket take connections, of which backlog may wait.
+func Listen(fd, backlog int) (errno int) { return osListen(int32(fd), int32(backlog)) }
+
+// Accept takes a connection that waits, or returns EAGAIN. The new socket does
+// not block. from gets the address of the other side.
+func Accept(fd int, from *SockAddr) (conn, errno int) {
+	*from = SockAddr{Len: sockAddrSize}
+	conn, errno = osAccept(int32(fd), unsafe.Pointer(&from.data), &from.Len)
+	from.cut()
+	return conn, errno
+}
+
+// cut corrects the length of an address that the system had to cut off.
+func (s *SockAddr) cut() {
+	if s.Len > sockAddrSize {
+		s.Len = sockAddrSize
+	}
+}
+
+// Getsockname returns the address of the socket itself, and Getpeername the one
+// of the other side.
+func Getsockname(fd int, addr *SockAddr) (errno int) {
+	*addr = SockAddr{Len: sockAddrSize}
+	errno = osGetsockname(int32(fd), unsafe.Pointer(&addr.data), &addr.Len)
+	addr.cut()
+	return errno
+}
+
+func Getpeername(fd int, addr *SockAddr) (errno int) {
+	*addr = SockAddr{Len: sockAddrSize}
+	errno = osGetpeername(int32(fd), unsafe.Pointer(&addr.data), &addr.Len)
+	addr.cut()
+	return errno
+}
+
+// Setsockopt sets an option of the socket whose value is the size bytes at
+// value, and SetsockoptInt one whose value is a number.
+func Setsockopt(fd, level, name int, value unsafe.Pointer, size int) (errno int) {
+	return osSetsockopt(int32(fd), int32(level), int32(name), value, uint32(size))
+}
+
+func SetsockoptInt(fd, level, name, value int) (errno int) {
+	v := int32(value)
+	return osSetsockopt(int32(fd), int32(level), int32(name), unsafe.Pointer(&v), 4)
+}
+
+// GetsockoptInt returns an option of the socket whose value is a number.
+func GetsockoptInt(fd, level, name int) (value, errno int) {
+	v, size := int32(0), uint32(4)
+	errno = osGetsockopt(int32(fd), int32(level), int32(name), unsafe.Pointer(&v), &size)
+	return int(v), errno
+}
+
+// Shutdown ends the reading, the writing or both of a connection: SHUT_RD,
+// SHUT_WR, SHUT_RDWR.
+func Shutdown(fd, how int) (errno int) { return osShutdown(int32(fd), int32(how)) }
+
+// Send writes to the socket, to the address to, or to the other side of the
+// connection when to is nil. A connection that is gone is EPIPE, without the
+// signal.
+func Send(fd int, p []byte, to *SockAddr) (n, errno int) {
+	var at unsafe.Pointer
+	if len(p) > 0 {
+		at = unsafe.Pointer(&p[0])
+	}
+	if to == nil {
+		return osSendto(int32(fd), at, len(p), msgNosignal, nil, 0)
+	}
+	return osSendto(int32(fd), at, len(p), msgNosignal, unsafe.Pointer(&to.data), to.Len)
+}
+
+// Recv reads from the socket; from, unless it is nil, gets the address of who
+// sent it.
+func Recv(fd int, p []byte, from *SockAddr) (n, errno int) {
+	var at unsafe.Pointer
+	if len(p) > 0 {
+		at = unsafe.Pointer(&p[0])
+	}
+	if from == nil {
+		return osRecvfrom(int32(fd), at, len(p), 0, nil, nil)
+	}
+	*from = SockAddr{Len: sockAddrSize}
+	n, errno = osRecvfrom(int32(fd), at, len(p), 0, unsafe.Pointer(&from.data), &from.Len)
+	from.cut()
+	return n, errno
+}
+
+// SetNonblock says whether the calls for the descriptor wait.
+func SetNonblock(fd int, on bool) (errno int) {
+	const getFlags, setFlags = 3, 4
+	flags, e := osFcntl(int32(fd), getFlags, 0)
+	if e != 0 {
+		return e
+	}
+	want := flags &^ sockNonblock
+	if on {
+		want = flags | sockNonblock
+	}
+	if want == flags {
+		return 0
+	}
+	_, e = osFcntl(int32(fd), setFlags, int32(want))
+	return e
+}
+
+// Dup returns another descriptor for what fd is, which the programs that this
+// one starts do not have.
+func Dup(fd int) (copied, errno int) {
+	const dupCloexec = 1030
+	return osFcntl(int32(fd), dupCloexec, 0)
+}
