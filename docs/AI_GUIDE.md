@@ -809,7 +809,7 @@ func half(v simd.U32x4) simd.U32x4  { return v / simd.SplatU32x4(2) } // ERROR "
 
 ### V7. Keep the plain code beside the vectors, and compare them.
 
-The test runs every length from 0 to a few vectors, and slices that start at every place of one. Build it with `-no-simd` too: a difference there is a mistake of the compiler.
+The test runs every length from 0 to a few vectors, and slices that start at every place of one. Build it with `-no-simd` too: a difference there is a mistake of the compiler. `if simd.Enabled() { ... }` leaves the vectors out of such a build, where they would be slow loops, and takes the plain code.
 
 ## 11. Before you say that it is done
 

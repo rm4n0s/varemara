@@ -211,3 +211,17 @@
 // order of the elements. f is a constant, the twenty rounds that the four
 // belong to: 0 to 3.
 package simd
+
+// Enabled reports whether the operations on vectors are instructions of the
+// processor in this program. They are loops over the elements with -no-simd,
+// and a function that has a plain version beside the one with vectors takes
+// the plain one then (SPEC §17.4):
+//
+//	if simd.Enabled() {
+//		return indexByte(b, c)
+//	}
+//	return IndexByteGeneric(b, c)
+//
+// The compiler knows the answer: a call is a constant, and of an if with
+// nothing but the call as its condition only one side is in the program.
+func Enabled() bool { return true }

@@ -2770,3 +2770,29 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 - *`b.Loop`, `RunParallel`, `ReportMetric` and `-benchmem` are not there.* The list of SPEC §15 does not have them. `b.Loop` would need the compiler to keep alive what stands in the loop; `unsafe.Store(&sink, x)` does it by hand.
 
 **If you choose otherwise.** A first run with the tracking allocator of the tests could look for leaks, before the runs that are measured: it costs one turn.
+
+## 203. `simd.Enabled`, and what `-no-simd` runs (2026-12-12, step 25.2)
+
+**The question.** SPEC §17.4 says that the ported code is what a build with `-no-simd` runs. The spec had no way for a function of the library to know how it is built, so the one with vectors would run as loops over elements there.
+
+**What I chose.**
+- *`simd.Enabled()`* is a new function of the package `simd`: `false` with `-no-simd`. A call is a constant, and of an `if` whose condition is that call alone (or `cpu.Has` of a feature that `-cpu` names) only one side is lowered, so a `-no-simd` build has none of the vector functions that only the other side calls. SPEC §5.4 and §17.4 say it.
+- *A program without a system* (the kernel example) now runs SSE2 instructions when it uses `strings`, `bytes`, `strconv` or `fmt`. Every processor of the target has them and the boot code of the example turns them on; a kernel that leaves SSE off would fault.
+
+**If you choose otherwise.** The flag could choose between two files of the package, as tags of a build will (SPEC §24.4). For a kernel without SSE, `-no-simd` gives the ported code for the library, but the native backend still uses `xmm` registers for floats.
+
+## 204. `Equal` and `Compare` of `internal/bytealg` (2026-12-12, step 25.2)
+
+**The question.** Step 25.2 asks for SIMD versions of `Equal` and `Compare` beside `...Generic`, and the rules of M25 ask that they be written in Varemara with `simd`. The comparison of the runtime is such code already (`memcmp` of the C library; natively the SSE2 routine of this step), and versions written with `simd` were slower than it (`docs/SIMD.md`, "Tried and not kept").
+
+**What I chose.** `Equal` has no version with vectors: its ported body is the runtime's comparison. `Compare` looks at the first 16 bytes with one vector, which answers for strings that differ early, and compares the rest with the runtime's `==` and `<`: two passes over the common start when they differ further on.
+
+**If you choose otherwise.** The compiler could write a function of the package as a call of `runtime.stringCompare`, as it writes `math.Sqrt` as an instruction: one pass in place of two.
+
+## 205. Where the versions with vectors are not as fast as the rule asks (2026-12-12, step 25.2)
+
+**The question.** SPEC §17.4 keeps a version with vectors only when it is at least 1.5 times as fast as the ported code from 64 bytes on, and not slower below. A table of 39 rows has some that are not (`docs/SIMD.md`, "Where a row is not 1.5 times as fast"): `Count` of 64 bytes with gcc (1.32); `Compare` of 1024 bytes that differ in the 9th (0.76 with gcc); `Index` where the first and the last byte of the needle match at every place (0.68 to 1.00, the same search of Rabin and Karp after a look that is lost); and some functions below 64 bytes, by 0.5 to 5 ns (down to 0.79).
+
+**What I chose.** The versions stay: each of these functions is several times as fast on long data with all three compilers, and what is lost is a few nanoseconds that choosing a version costs.
+
+**If you choose otherwise.** `Index` could leave data of up to 64 bytes to `IndexGeneric`, and `Count` could begin at 128 bytes, which gives up 2 to 3 times at 64 bytes with clang and natively.

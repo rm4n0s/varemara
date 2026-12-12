@@ -1,29 +1,88 @@
-// Copyright 2018 The Go Authors. All rights reserved.
+// Copyright 2009 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/internal/bytealg/index_generic.go.
+// Ported to Varemara from Go 1.27.3, src/bytes/bytes.go and
+// src/strings/strings.go.
 
 package bytealg
 
-const MaxBruteForce = 0
-
-// Index returns the index of the first instance of b in a, or -1 if b is not present in a.
-// Requires 2 <= len(b) <= MaxLen.
-func Index(a, b []byte) int {
-	panic("unimplemented")
+// IndexGeneric is Index without vectors. Go's index_generic.go has no search,
+// only a panic, and MaxLen is 0 there, so that bytes.Index never asks. Here the
+// reference of Index is what bytes.Index does for a b of 2 bytes or more in
+// that case: IndexByte for the first byte, a look at the second, and the search
+// of Rabin and Karp when too many places were wrong.
+//
+// Requires 2 <= len(b).
+func IndexGeneric(a, b []byte) int {
+	n := len(b)
+	if n > len(a) {
+		return -1
+	}
+	c0 := b[0]
+	c1 := b[1]
+	i := 0
+	t := len(a) - n + 1
+	fails := 0
+	for i < t {
+		if a[i] != c0 {
+			o := IndexByteGeneric(a[i+1:t], c0)
+			if o < 0 {
+				return -1
+			}
+			i += o + 1
+		}
+		if a[i+1] == c1 && Equal(a[i:i+n], b) {
+			return i
+		}
+		i++
+		fails++
+		if fails >= 4+i>>4 && i < t {
+			// Give up on IndexByte.
+			j := IndexRabinKarp(a[i:], b)
+			if j < 0 {
+				return -1
+			}
+			return i + j
+		}
+	}
+	return -1
 }
 
-// IndexString returns the index of the first instance of b in a, or -1 if b is not present in a.
-// Requires 2 <= len(b) <= MaxLen.
-func IndexString(a, b string) int {
-	panic("unimplemented")
-}
-
-// Cutover reports the number of failures of IndexByte we should tolerate
-// before switching over to Index.
-// n is the number of bytes processed so far.
-// See the bytes.Index implementation for details.
-func Cutover(n int) int {
-	panic("unimplemented")
+// IndexStringGeneric is IndexGeneric for strings.
+//
+// Requires 2 <= len(b).
+func IndexStringGeneric(a, b string) int {
+	n := len(b)
+	if n > len(a) {
+		return -1
+	}
+	c0 := b[0]
+	c1 := b[1]
+	i := 0
+	t := len(a) - n + 1
+	fails := 0
+	for i < t {
+		if a[i] != c0 {
+			o := IndexByteStringGeneric(a[i+1:t], c0)
+			if o < 0 {
+				return -1
+			}
+			i += o + 1
+		}
+		if a[i+1] == c1 && a[i:i+n] == b {
+			return i
+		}
+		i++
+		fails++
+		if fails >= 4+i>>4 && i < t {
+			// Give up on IndexByte.
+			j := IndexRabinKarp(a[i:], b)
+			if j < 0 {
+				return -1
+			}
+			return i + j
+		}
+	}
+	return -1
 }

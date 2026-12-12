@@ -6,7 +6,7 @@
 
 package bytealg
 
-func IndexByte(b []byte, c byte) int {
+func IndexByteGeneric(b []byte, c byte) int {
 	for i, x := range b {
 		if x == c {
 			return i
@@ -15,7 +15,7 @@ func IndexByte(b []byte, c byte) int {
 	return -1
 }
 
-func IndexByteString(s string, c byte) int {
+func IndexByteStringGeneric(s string, c byte) int {
 	for i := 0; i < len(s); i++ {
 		if s[i] == c {
 			return i

@@ -1,0 +1,133 @@
+// The functions of count_generic.vare with vectors (SPEC §17.4). The method,
+// the bits of the mask of the equal bytes counted, is the one of Go's assembly
+// for x86-64 (src/internal/bytealg/count_amd64.s); the counters of 8 bits for
+// long data are the usual way to add up the masks of many vectors. Both are
+// written anew.
+
+package bytealg
+
+import (
+	"math/bits"
+	"simd"
+)
+
+// Count returns how many bytes of b are c.
+func Count(b []byte, c byte) int {
+	if simd.Enabled() {
+		switch {
+		case len(b) < 16:
+			n := 0
+			for _, x := range b {
+				if x == c {
+					n++
+				}
+			}
+			return n
+		case len(b) < 64:
+			return count16(b, c)
+		case hasAVX2:
+			return countAVX2(b, c)
+		default:
+			return count64(b, c)
+		}
+	}
+	return CountGeneric(b, c)
+}
+
+// CountString is Count for a string.
+func CountString(s string, c byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 {
+			return Count(bytesOf(s), c)
+		}
+		n := 0
+		for i := 0; i < len(s); i++ {
+			if s[i] == c {
+				n++
+			}
+		}
+		return n
+	}
+	return CountStringGeneric(s, c)
+}
+
+// count16 gathers the bits of the equal bytes in one number. b has 16 to 63
+// bytes.
+//
+// The last load is of the last 16 bytes. Its first bytes were counted before:
+// their bits are shifted out.
+func count16(b []byte, c byte) int {
+	want := simd.SplatU8x16(c)
+	set := uint64(0)
+	i := 0
+	for ; i+16 <= len(b); i += 16 {
+		set |= uint64(simd.LoadU8x16(b[i:]).Eq(want).Bits()) << uint(i)
+	}
+	last := uint64(simd.LoadU8x16(b[len(b)-16:]).Eq(want).Bits())
+	// The shift leaves the bytes from i on: none when i is len(b).
+	return bits.OnesCount64(set | last>>uint(16-(len(b)-i))<<uint(i))
+}
+
+// count64 adds the equal bytes up in 16 counters of 8 bits, which hold the sum
+// of 255 vectors, and puts those into the total before they are full. b has 64
+// bytes or more. The bytes that are left after the turns of 64 are taken with
+// the last 64 of b, of which the ones that were counted before are shifted out.
+func count64(b []byte, c byte) int {
+	want, one := simd.SplatU8x16(c), simd.SplatU8x16(1)
+	total := 0
+	i := 0
+	for i+64 <= len(b) {
+		sums := simd.U8x16{}
+		for k := 0; k < 63 && i+64 <= len(b); k++ {
+			p := b[i : i+64]
+			n0 := simd.LoadU8x16(p).Eq(want).Select(one, simd.U8x16{})
+			n1 := simd.LoadU8x16(p[16:]).Eq(want).Select(one, simd.U8x16{})
+			n2 := simd.LoadU8x16(p[32:]).Eq(want).Select(one, simd.U8x16{})
+			n3 := simd.LoadU8x16(p[48:]).Eq(want).Select(one, simd.U8x16{})
+			sums += (n0 + n1) + (n2 + n3)
+			i += 64
+		}
+		total += int((sums.WidenLo() + sums.WidenHi()).Sum())
+	}
+	if rest := len(b) - i; rest > 0 {
+		p := b[len(b)-64:]
+		set := bits64(simd.LoadU8x16(p).Eq(want), simd.LoadU8x16(p[16:]).Eq(want), simd.LoadU8x16(p[32:]).Eq(want), simd.LoadU8x16(p[48:]).Eq(want))
+		total += bits.OnesCount64(set >> uint(64-rest))
+	}
+	return total
+}
+
+// countAVX2 has 32 bytes in a vector and 128 in a turn. b has 64 bytes or
+// more. Less than 128 bytes are left after the turns: 64 of them are taken as
+// one part, and the rest with the last 64 bytes of b, where the ones that were
+// counted before are shifted out.
+//vare:cpu avx2
+func countAVX2(b []byte, c byte) int {
+	want, one := simd.SplatU8x32(c), simd.SplatU8x32(1)
+	total := 0
+	i := 0
+	for i+128 <= len(b) {
+		sums := simd.U8x32{}
+		for k := 0; k < 63 && i+128 <= len(b); k++ {
+			p := b[i : i+128]
+			n0 := simd.LoadU8x32(p).Eq(want).Select(one, simd.U8x32{})
+			n1 := simd.LoadU8x32(p[32:]).Eq(want).Select(one, simd.U8x32{})
+			n2 := simd.LoadU8x32(p[64:]).Eq(want).Select(one, simd.U8x32{})
+			n3 := simd.LoadU8x32(p[96:]).Eq(want).Select(one, simd.U8x32{})
+			sums += (n0 + n1) + (n2 + n3)
+			i += 128
+		}
+		total += int((sums.WidenLo() + sums.WidenHi()).Sum())
+	}
+	if i+64 <= len(b) {
+		p := b[i : i+64]
+		total += bits.OnesCount64(uint64(simd.LoadU8x32(p).Eq(want).Bits()) | uint64(simd.LoadU8x32(p[32:]).Eq(want).Bits())<<32)
+		i += 64
+	}
+	if rest := len(b) - i; rest > 0 {
+		p := b[len(b)-64:]
+		set := uint64(simd.LoadU8x32(p).Eq(want).Bits()) | uint64(simd.LoadU8x32(p[32:]).Eq(want).Bits())<<32
+		total += bits.OnesCount64(set >> uint(64-rest))
+	}
+	return total
+}

@@ -1,0 +1,112 @@
+// The functions of lastindexbyte_generic.vare with vectors (SPEC §17.4):
+// the method of indexbyte.vare from the end. Go has no assembly for them.
+
+package bytealg
+
+import (
+	"math/bits"
+	"simd"
+)
+
+// LastIndexByte returns the index of the last byte of s that is c, or -1.
+func LastIndexByte(s []byte, c byte) int {
+	if simd.Enabled() {
+		switch {
+		case len(s) < 16:
+			for i := len(s) - 1; i >= 0; i-- {
+				if s[i] == c {
+					return i
+				}
+			}
+			return -1
+		case len(s) < 64:
+			return lastIndexByte16(s, c)
+		case hasAVX2:
+			return lastIndexByteAVX2(s, c)
+		default:
+			return lastIndexByte64(s, c)
+		}
+	}
+	return LastIndexByteGeneric(s, c)
+}
+
+// LastIndexByteString is LastIndexByte for a string.
+func LastIndexByteString(s string, c byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 {
+			return LastIndexByte(bytesOf(s), c)
+		}
+		for i := len(s) - 1; i >= 0; i-- {
+			if s[i] == c {
+				return i
+			}
+		}
+		return -1
+	}
+	return LastIndexByteStringGeneric(s, c)
+}
+
+// lastIndexByte16 is indexByte16 from the end: the highest bit of a mask is
+// the last of its bytes. s has 16 bytes or more.
+//
+// i is the end of what is left. The last load is of the first 16 bytes: it
+// may meet bytes again that were looked at and are not c.
+func lastIndexByte16(s []byte, c byte) int {
+	want := simd.SplatU8x16(c)
+	for i := len(s); i >= 16; i -= 16 {
+		if m := simd.LoadU8x16(s[i-16:]).Eq(want).Bits(); m != 0 {
+			return i - 17 + bits.Len32(uint32(m))
+		}
+	}
+	return bits.Len32(uint32(simd.LoadU8x16(s).Eq(want).Bits())) - 1
+}
+
+// lastIndexByte64 looks at 64 bytes in each turn. s has 64 bytes or more. The
+// last turn, for the bytes that are left at the front, takes the first 64.
+func lastIndexByte64(s []byte, c byte) int {
+	want := simd.SplatU8x16(c)
+	for i := len(s); ; i -= 64 {
+		if i < 64 {
+			if i == 0 {
+				return -1
+			}
+			i = 64
+		}
+		p := s[i-64 : i]
+		m0, m1 := simd.LoadU8x16(p).Eq(want), simd.LoadU8x16(p[16:]).Eq(want)
+		m2, m3 := simd.LoadU8x16(p[32:]).Eq(want), simd.LoadU8x16(p[48:]).Eq(want)
+		if m0.Or(m1).Or(m2.Or(m3)).Any() {
+			return i - 65 + bits.Len64(bits64(m0, m1, m2, m3))
+		}
+	}
+}
+
+// lastIndexByteAVX2 has 32 bytes in a vector and 128 in a turn. s has 32 bytes
+// or more.
+//vare:cpu avx2
+func lastIndexByteAVX2(s []byte, c byte) int {
+	want := simd.SplatU8x32(c)
+	i := len(s)
+	for ; i >= 128; i -= 128 {
+		p := s[i-128 : i]
+		m0 := simd.LoadU8x32(p).Eq(want)
+		m1 := simd.LoadU8x32(p[32:]).Eq(want)
+		m2 := simd.LoadU8x32(p[64:]).Eq(want)
+		m3 := simd.LoadU8x32(p[96:]).Eq(want)
+		if m0.Or(m1).Or(m2.Or(m3)).Any() {
+			if high := uint64(m2.Bits()) | uint64(m3.Bits())<<32; high != 0 {
+				return i - 65 + bits.Len64(high)
+			}
+			return i - 129 + bits.Len64(uint64(m0.Bits())|uint64(m1.Bits())<<32)
+		}
+	}
+	for ; i >= 32; i -= 32 {
+		if m := simd.LoadU8x32(s[i-32:]).Eq(want).Bits(); m != 0 {
+			return i - 33 + bits.Len32(m)
+		}
+	}
+	if i > 0 {
+		return bits.Len32(simd.LoadU8x32(s).Eq(want).Bits()) - 1
+	}
+	return -1
+}

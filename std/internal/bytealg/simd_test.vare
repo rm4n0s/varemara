@@ -1,0 +1,312 @@
+package bytealg
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The functions with vectors against those of Go's code (SPEC §17.4). The
+// vectors are compared also where the program would not use them: with
+// -no-simd they are loops.
+
+func number(x int) uint64 { return uint64(x) }
+
+// byteFrom is what f finds, for n bytes or more, and what slow finds for the
+// rest.
+func byteFrom(b []byte, c byte, n int, f, slow func(b []byte, c byte) int) uint64 {
+	if len(b) < n {
+		return number(slow(b, c))
+	}
+	return number(f(b, c))
+}
+
+func TestIndexByteSIMD(t *testing.T) {
+	slow := func(b []byte, c byte) uint64 { return number(IndexByteGeneric(b, c)) }
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(IndexByte(b, c)) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(IndexByteString(view(b), c)) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 16, indexByte16, IndexByteGeneric) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, indexByte64, IndexByteGeneric) }, slow)
+	if hasAVX2 {
+		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 32, indexByteAVX2, IndexByteGeneric) }, slow)
+	}
+}
+
+func TestLastIndexByteSIMD(t *testing.T) {
+	slow := func(b []byte, c byte) uint64 { return number(LastIndexByteGeneric(b, c)) }
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(LastIndexByte(b, c)) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(LastIndexByteString(view(b), c)) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 16, lastIndexByte16, LastIndexByteGeneric) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, lastIndexByte64, LastIndexByteGeneric) }, slow)
+	if hasAVX2 {
+		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 32, lastIndexByteAVX2, LastIndexByteGeneric) }, slow)
+	}
+}
+
+func TestCountSIMD(t *testing.T) {
+	slow := func(b []byte, c byte) uint64 { return number(CountGeneric(b, c)) }
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(Count(b, c)) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(CountString(view(b), c)) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 {
+		if len(b) >= 64 {
+			return number(count64(b, c))
+		}
+		return byteFrom(b, c, 16, count16, CountGeneric)
+	}, slow)
+	if hasAVX2 {
+		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, countAVX2, CountGeneric) }, slow)
+	}
+}
+
+// More equal bytes than the counters of 8 bits hold.
+func TestCountLong(t *testing.T) {
+	b := make([]byte, 100_000)
+	defer free(b)
+	for i := range b {
+		b[i] = 'x'
+	}
+	for _, n := range [...]int{255 * 16, 255 * 64, 63*64 + 1, 63*128 + 1, 64 * 1024, 100_000} {
+		if got := count64(b[:n], 'x'); got != n {
+			t.Errorf("count64 of %d equal bytes = %d", n, got)
+		}
+		if hasAVX2 {
+			if got := countAVX2(b[:n], 'x'); got != n {
+				t.Errorf("countAVX2 of %d equal bytes = %d", n, got)
+			}
+		}
+	}
+}
+
+func TestCompareSIMD(t *testing.T) {
+	slow := func(a, b []byte) uint64 { return number(CompareGeneric(a, b)) }
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return number(Compare(a, b)) }, slow)
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return number(CompareString(view(a), view(b))) }, slow)
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// needle cuts what is searched for out of the second slice of a pair: its last
+// 2 to 64 bytes, so that it ends where its block of memory ends.
+func needle(b []byte) []byte {
+	if len(b) < 2 {
+		return b[:0]
+	}
+	n := 2 + (len(b)*7+int(b[0]))%63
+	if n > len(b) {
+		n = len(b)
+	}
+	return b[len(b)-n:]
+}
+
+// search calls f with a and the needle of b, when that is one that Index
+// takes and has least places in a; and the reference for fewer.
+func search(a, b []byte, least int, f func(a, b []byte) int) uint64 {
+	sep := needle(b)
+	if len(sep) < 2 {
+		return 0
+	}
+	if len(a)-len(sep) < least-1 {
+		return number(IndexGeneric(a, sep))
+	}
+	return number(f(a, sep))
+}
+
+func indexOfStrings(a, b []byte) int { return IndexString(view(a), view(b)) }
+
+func TestIndexSIMD(t *testing.T) {
+	slow := func(a, b []byte) uint64 { return search(a, b, 0, IndexGeneric) }
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 0, Index) }, slow)
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 0, indexOfStrings) }, slow)
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 16, index16) }, slow)
+	if hasAVX2 {
+		simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 64, indexAVX2) }, slow)
+	}
+}
+
+// The first and the last byte of b match at many places and b at one, or at
+// none: at every place of a, and past the point where the search of Rabin and
+// Karp takes over.
+func TestIndexOften(t *testing.T) {
+	a := make([]byte, 700)
+	defer free(a)
+	b := make([]byte, 64)
+	defer free(b)
+	for _, n := range [...]int{2, 3, 16, 17, 33, 64} {
+		sep := b[:n]
+		for i := range sep {
+			sep[i] = 'a'
+		}
+		sep[n/2] = 'b'
+		for at := 0; at+n <= len(a); at++ {
+			for i := range a {
+				a[i] = 'a'
+			}
+			want := -1
+			if at%97 != 0 { // some searches find nothing
+				copy(a[at:], sep)
+				want = at
+			}
+			if got := IndexGeneric(a, sep); got != want {
+				t.Fatalf("IndexGeneric with %d bytes at %d = %d; want %d", n, at, got, want)
+			}
+			if got := Index(a, sep); got != want {
+				t.Fatalf("Index with %d bytes at %d = %d; want %d", n, at, got, want)
+			}
+			if got := IndexString(view(a), view(sep)); got != want {
+				t.Fatalf("IndexString with %d bytes at %d = %d; want %d", n, at, got, want)
+			}
+			if got := index16(a, sep); got != want {
+				t.Fatalf("index16 with %d bytes at %d = %d; want %d", n, at, got, want)
+			}
+			if hasAVX2 {
+				if got := indexAVX2(a, sep); got != want {
+					t.Fatalf("indexAVX2 with %d bytes at %d = %d; want %d", n, at, got, want)
+				}
+			}
+		}
+	}
+}
+
+// The benchmarks: the sizes of SPEC §17.4, and 16 and 32, where the versions
+// with vectors begin. The byte that is looked for is at the far end.
+var sizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+var sink int
+
+// text returns n bytes of the letters a to p, over and over.
+func text(n int) []byte {
+	p := make([]byte, n)
+	for i := range p {
+		p[i] = 'a' + byte(i%16)
+	}
+	return p
+}
+
+func benchByte(b *testing.B, f func(b []byte, c byte) int, last bool) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := text(size.n)
+			defer free(p)
+			if last {
+				p[0] = 'z'
+			} else {
+				p[len(p)-1] = 'z'
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(p, 'z'))
+			}
+		})
+	}
+}
+
+func BenchmarkIndexByte(b *testing.B)            { benchByte(b, IndexByte, false) }
+func BenchmarkIndexByteGeneric(b *testing.B)     { benchByte(b, IndexByteGeneric, false) }
+func BenchmarkLastIndexByte(b *testing.B)        { benchByte(b, LastIndexByte, true) }
+func BenchmarkLastIndexByteGeneric(b *testing.B) { benchByte(b, LastIndexByteGeneric, true) }
+func BenchmarkCount(b *testing.B)                { benchByte(b, Count, false) }
+func BenchmarkCountGeneric(b *testing.B)         { benchByte(b, CountGeneric, false) }
+
+// Compare of two slices that are the same, of two that differ in their last
+// byte, which is two passes of the runtime, and of two that differ in their
+// 9th byte.
+func benchCompare(b *testing.B, f func(x, y []byte) int) {
+	b.Run("differ-early", func(b *testing.B) {
+		p, q := text(1024), text(1024)
+		defer free(p)
+		defer free(q)
+		q[8]++
+		b.SetBytes(1024)
+		b.ResetTimer()
+		for range b.N {
+			unsafe.Store(&sink, f(p, q))
+		}
+	})
+	for _, differ := range [...]bool{false, true} {
+		for _, size := range sizes {
+			name := size.name
+			if differ {
+				name = differName(size.n)
+			}
+			b.Run(name, func(b *testing.B) {
+				p, q := text(size.n), text(size.n)
+				defer free(p)
+				defer free(q)
+				if differ {
+					q[len(q)-1]++
+				}
+				b.SetBytes(int64(size.n))
+				b.ResetTimer()
+				for range b.N {
+					unsafe.Store(&sink, f(p, q))
+				}
+			})
+		}
+	}
+}
+
+func differName(n int) string {
+	switch n {
+	case 8:
+		return "differ-8"
+	case 16:
+		return "differ-16"
+	case 32:
+		return "differ-32"
+	case 64:
+		return "differ-64"
+	case 1024:
+		return "differ-1024"
+	}
+	return "differ-65536"
+}
+
+func BenchmarkCompare(b *testing.B)        { benchCompare(b, Compare) }
+func BenchmarkCompareGeneric(b *testing.B) { benchCompare(b, CompareGeneric) }
+
+// Index of 4 bytes that are at the end. In the first cases their first byte is
+// at every 16th place; in the ones named "often" the first and the last byte
+// are at every place and the second is not the one looked for, so that the
+// search of Rabin and Karp takes over.
+var searches = [...]struct {
+	name  string
+	n     int
+	often bool
+}{
+	{"8", 8, false}, {"32", 32, false}, {"64", 64, false}, {"1024", 1024, false}, {"65536", 65536, false},
+	{"often-64", 64, true}, {"often-1024", 1024, true}, {"often-65536", 65536, true},
+}
+
+func benchIndex(b *testing.B, f func(x, y []byte) int) {
+	for _, s := range searches {
+		b.Run(s.name, func(b *testing.B) {
+			p := text(s.n)
+			defer free(p)
+			sep := []byte{'p', 'x', 'y', 'z'}
+			if s.often {
+				for i := range p {
+					p[i] = 'a'
+				}
+				sep = []byte{'a', 'b', 'a', 'a'}
+			}
+			copy(p[s.n-len(sep):], sep)
+			b.SetBytes(int64(s.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(p, sep))
+			}
+		})
+	}
+}
+
+func BenchmarkIndex(b *testing.B)        { benchIndex(b, Index) }
+func BenchmarkIndexGeneric(b *testing.B) { benchIndex(b, IndexGeneric) }

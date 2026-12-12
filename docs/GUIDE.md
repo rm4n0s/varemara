@@ -981,7 +981,7 @@ func main() {
 42
 ```
 
-- **The result is the same everywhere.** The compiler takes the instructions that every processor of the target has, and a loop where there is none. `-no-simd` makes loops of all of them.
+- **The result is the same everywhere.** The compiler takes the instructions that every processor of the target has, and a loop where there is none. `-no-simd` makes loops of all of them, and `simd.Enabled()` is `false` then: a function that has a plain version beside the one with vectors takes the plain one.
 - **`Load` and `Store` check the slice** as an index does, and need no alignment. `LoadPart` and `StorePart` are for the end of the data: what is not there is zero, or is not written.
 - **Newer instructions** are for a function with `//vare:cpu avx2` above it, which the program calls only where `cpu.Has(cpu.AVX2)` says yes. A vector of 256 bits works without them too, as two halves.
 - **Nothing is turned into a vector by itself** by the native backend: write the loop with `simd` where it matters, keep the plain one beside it, and compare the two in a test. [`examples/simd-sum`](../examples/simd-sum), [`simd-find`](../examples/simd-find) and [`simd-gray`](../examples/simd-gray) do that, and [SPEC §5.4](SPEC.md) has all the functions.

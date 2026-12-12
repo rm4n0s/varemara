@@ -1,0 +1,132 @@
+// The comparison of strings, which the runtime makes a vector at a time (step
+// 25.2): every length up to 200 and some longer ones, with a difference at
+// every place, with both bytes above and below 128. The strings end where a
+// page starts that must not be read, so a comparison that reads further ends
+// the program.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// protect sets what may be done with whole pages: mprotect of Linux
+// (guard_amd64.s).
+//vare:extern guard_protect
+func protect(p unsafe.Pointer, n uintptr, prot int32) int
+
+const (
+	protNone = 0
+	protRW   = 3
+)
+
+// region is two pages that can be used, with one behind them that cannot.
+type region struct {
+	base unsafe.Pointer
+	size int // the bytes that can be used
+}
+
+func newRegion() region {
+	page := mem.PageSize()
+	base := mem.Pages().Alloc(3*page, page)
+	size := int(2 * page)
+	if protect(unsafe.Add(base, size), page, protNone) != 0 {
+		panic("mprotect failed")
+	}
+	return region{base, size}
+}
+
+// bytes returns the n bytes that end gap bytes before the page that cannot be
+// read.
+func (r *region) bytes(n, gap int) unsafe.Pointer { return unsafe.Add(r.base, r.size-gap-n) }
+
+func (r *region) free() {
+	if protect(unsafe.Add(r.base, r.size), mem.PageSize(), protRW) != 0 {
+		panic("mprotect failed")
+	}
+	mem.Pages().Free(r.base)
+}
+
+func set(p unsafe.Pointer, i int, c byte) { *(*byte)(unsafe.Add(p, i)) = c }
+
+var checked, wrong int
+
+// order is what the comparisons of x and y say: -1, 0 or 1, and 9 when they do
+// not agree with each other.
+func order(x, y string) int {
+	less, same, more := x < y, x == y, x > y
+	switch {
+	case less && !same && !more && x <= y && !(x >= y) && x != y:
+		return -1
+	case !less && same && !more && x <= y && x >= y:
+		return 0
+	case !less && !same && more && !(x <= y) && x >= y && x != y:
+		return 1
+	}
+	return 9
+}
+
+func expect(x, y string, want, n, at int) {
+	checked++
+	if got := order(x, y); got != want {
+		wrong++
+		if wrong < 10 {
+			println("length", n, "difference at", at, "got", got, "want", want)
+		}
+	}
+}
+
+// pair compares two strings of n bytes: the first ends at the page, the second
+// gap bytes before it.
+func pair(a, b *region, n, gap, step int) {
+	p, q := a.bytes(n, 0), b.bytes(n, gap)
+	for i := range n {
+		set(p, i, byte(i*7))
+		set(q, i, byte(i*7))
+	}
+	x := unsafe.String((*byte)(p), n)
+	y := unsafe.String((*byte)(q), n)
+	expect(x, y, 0, n, -1)
+	for at := 0; at < n; at += step {
+		old := byte(at * 7)
+		for _, c := range [...]byte{0, 1, 127, 128, 255, old + 1, old - 1} {
+			if c == old {
+				continue
+			}
+			want := 1
+			if old < c {
+				want = -1
+			}
+			set(q, at, c)
+			// A second difference behind the first one, which the first
+			// one decides.
+			if at+1 < n {
+				set(q, n-1, byte((n-1)*7)^0x80)
+			}
+			expect(x, y, want, n, at)
+			expect(y, x, -want, n, at)
+			set(q, at, old)
+			if at+1 < n {
+				set(q, n-1, byte((n-1)*7))
+			}
+		}
+	}
+}
+
+func main() {
+	a, b := newRegion(), newRegion()
+	defer a.free()
+	defer b.free()
+	for n := range 201 {
+		for _, gap := range [...]int{0, 1, 15} {
+			pair(&a, &b, n, gap, 1)
+		}
+	}
+	for _, n := range [...]int{255, 256, 257, 1023, 1024, 1025, 4095, 4096, 8191, 8192} {
+		pair(&a, &b, n, 0, n/97+1)
+		if n+15 <= a.size {
+			pair(&a, &b, n, 15, n/97+1)
+		}
+	}
+	println(checked, "comparisons,", wrong, "wrong")
+}

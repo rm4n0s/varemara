@@ -110,8 +110,8 @@ func realloc(p unsafe.Pointer, size uintptr) unsafe.Pointer
 //vare:extern
 func free(p unsafe.Pointer)
 
-//vare:extern aligned_alloc
-func alignedAlloc(align, size uintptr) unsafe.Pointer
+//vare:extern posix_memalign
+func posixMemalign(p *unsafe.Pointer, align, size uintptr) int32
 
 //vare:extern memset
 func cmemset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
@@ -133,15 +133,14 @@ func osAlloc(size, align uintptr) unsafe.Pointer {
 	if align <= maxAlign {
 		return calloc(1, size)
 	}
-	// aligned_alloc wants a size that is a multiple of the alignment.
-	rounded := (size + align - 1) &^ (align - 1)
-	if rounded < size || rounded > maxAlloc {
-		return nil // the size is too large to round up
+	// posix_memalign and not aligned_alloc, which wants a size that is a
+	// multiple of the alignment: the bytes that are added to round it up
+	// could be read and written without a report of the address sanitizer.
+	var p unsafe.Pointer
+	if posixMemalign(&p, align, size) != 0 {
+		return nil
 	}
-	p := alignedAlloc(align, rounded)
-	if p != nil {
-		cmemset(p, 0, rounded)
-	}
+	cmemset(p, 0, size)
 	return p
 }
 

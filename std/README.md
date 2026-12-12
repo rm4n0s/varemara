@@ -26,6 +26,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `unsafe` | 0 | Varemara's own (SPEC §14) | | the programs of `testdata/run` |
 | `simd` | 0 | Varemara's own (SPEC §5.4): the vectors, which the compiler knows | | the programs `24.*` of `testdata/run` |
 | `cpu` | 0 | Varemara's own (SPEC §5.4): what the processor has | | the programs `24.5-*` of `testdata/run`, and `internal/cpu` |
+| `testing/simdtest` | 0 | Varemara's own (SPEC §17.4): compares a version with vectors with the plain one | | `testdata/vtest/25.2-simdtest`, and `internal/bytealg` |
 | `mem` | 0 | Varemara's own (SPEC §11) | | the programs `testdata/run/5.*` |
 | `testing` | 0 | Varemara's own, in the shape of Go's package; the benchmarks are ported from Go 1.27.3 | | 19, and the packages `testdata/vtest/8.*` |
 | `thread` | 0 | Varemara's own (SPEC §12) | | 9 in `testdata/vtest/9.3-thread`, 11 of `rm4n0s/errors` in `testdata/vtest/9.6-async-port` |
@@ -39,7 +40,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `destiny` | 0 | `rm4n0s/destiny` v0.6.2 (milestone M10) | | 118, in `testdata/vtest/10.1-grow`, `10.2-branch`, `10.3-tree`, `10.5-read`, `10.6-filter`, `10.6-ask`, `10.7-dump`, `10.7-compat`, `10.8-tape` and `10.9-fork`, and 8 of its command |
 | `destiny/cmd/destiny` | 0 | the command of `rm4n0s/destiny` v0.6.2, all of its flags; a program, which `varemara destiny` builds and runs | | 8 |
 | `internal/strconv` | 1 | Go 1.27.3, without the complex numbers; its functions return Go's `Error` values, which `strconv` turns into tags. It writes the floats of `print` and `println`: a program that prints one has it without importing it | 22 / 3 / 0 of 25 | 38, and the program `testdata/run/11.9-println-floats` |
-| `internal/bytealg` | 1 | Go 1.27.3, the files that are written in Go: what Go has for a processor without assembly. To find and to count a byte, to compare, and the search of Rabin and Karp, for `bytes`, `strings` and `strconv` | 17 / 0 / 0 of 17 | 5, written for the port: Go's package has none |
+| `internal/bytealg` | 1 | Go 1.27.3, the files that are written in Go: what Go has for a processor without assembly. To find and to count a byte, to compare, and the search of Rabin and Karp, for `bytes`, `strings` and `strconv`; with versions that use vectors where Go has assembly | 17 / 0 / 0 of 17 | 12, written for the port: Go's package has none |
 | `internal/stringslite` | 1 | Go 1.27.3: ten functions of `strings` that need only `internal/bytealg`, which `strings` calls | 10 / 0 / 0 of 10 | 3, written for the port: Go's package has none |
 | `internal/jsonwire` | 1 | Go 1.27.3: the text of a string of JSON, shared by `encoding/json`, `destiny`, `log` and `log/slog`; no package of Go | | 3 |
 | `internal/multimap` | 1 | Varemara's own: a map from a key to a list of strings that owns its strings, shared by `net/url` and `net/textproto`; no package of Go | | 3 |

@@ -2,13 +2,13 @@
 
 Source: Go 1.27.3, `reference/go/src/internal/bytealg` (`bytealg.go`, `compare_generic.go`, `count_generic.go`, `equal_generic.go`, `index_generic.go`, `indexbyte_generic.go`, `lastindexbyte_generic.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package has the functions over bytes that `bytes` and `strings` are built on: to find a byte, to count it, to compare two slices, and the search of Rabin and Karp. Go has each of them twice, in assembly for the processors that it knows well and in Go for the others. What is here is the Go: the seven files that a build for a processor without assembly has. It came with `bytes` (step 11.11), and `strconv` calls it since then.
+The package has the functions over bytes that `bytes` and `strings` are built on: to find a byte, to count it, to compare two slices, and the search of Rabin and Karp. Go has each of them twice, in assembly for the processors that it knows well and in Go for the others. What is ported is the Go: the seven files that a build for a processor without assembly has. It came with `bytes` (step 11.11), and `strconv` calls it since then. Where Go has assembly, this package has a version with vectors (step 25.2), in files of its own: `indexbyte.vare`, `lastindexbyte.vare`, `count.vare`, `compare.vare` and `index.vare`.
 
 Only the packages of the library can import it (SPEC §4.1): a program that imports `internal/bytealg` gets a diagnostic at the import.
 
 `go run ./cmd/portcheck internal/bytealg` prints nothing for this package: all 17 exported names of Go's package are here.
 
-The files have Go's names (ending in `.vare`), Go's declarations and Go's comments.
+The ported files have Go's names (ending in `.vare`), Go's declarations and Go's comments. The names of Go are those of the versions with vectors; the ported bodies have the suffix `Generic`, and are what runs with `-no-simd` and for short data.
 
 ## Changed
 
@@ -21,11 +21,11 @@ The files have Go's names (ending in `.vare`), Go's declarations and Go's commen
 | `runtime_cmpstring` is the runtime's `cmpstring` under another name (`go:linkname`) | a function of this package with the same body | a comparison of strings with `<` is compiled to the runtime's own function here, which does not call this package |
 | the constants `offsetX86HasAVX2` and the others, the places of the fields of `internal/cpu` for the assembly | not here | there is no assembly |
 
-`Index`, `IndexString` and `Cutover` panic with "unimplemented", as in Go's `index_generic.go`, and `MaxLen` and `MaxBruteForce` are 0: that is how the package says that it has no fast `Index`, and `bytes.Index` then never calls the three.
+`Index`, `IndexString` and `Cutover` are those of Go's `index_amd64.go`: `MaxLen` is 64 (Go: 63 with AVX2 and 31 without), `MaxBruteForce` is 64 and `Cutover(n)` is `(n+16)/8`, so that `bytes.Index` and `strings.Index` take their faster paths. Go's `index_generic.go` has no search, only a panic, and `MaxLen` 0; so the reference `IndexGeneric` is what `bytes.Index` and `strings.Index` do then (from `bytes.go` and `strings.go`): `IndexByte` for the first byte, a look at the second, and the search of Rabin and Karp after too many wrong places. With `-no-simd` `MaxLen` is 0 again. `MaxBruteForce` is a constant and stays 64: `IndexRune` may then call `Index`, which runs `IndexGeneric`.
 
 ## Left out
 
-Nothing of Go's exported names. Of its files: the `*_native.go` files, which declare the functions of the assembly; `index_amd64.go`, `index_arm64.go`, `index_loong64.go`, `index_ppc64x.go` and `index_s390x.go`, which set `MaxLen` and `Cutover` for a processor; and the 46 files of assembly (see "SIMD").
+Nothing of Go's exported names. Of its files: the `*_native.go` files, which declare the functions of the assembly; `index_arm64.go`, `index_loong64.go`, `index_ppc64x.go` and `index_s390x.go`, which set `MaxLen` and `Cutover` for a processor (`index.vare` has the values of `index_amd64.go` for every target); and the 46 files of assembly (see "SIMD").
 
 ## Errors and their tags
 
@@ -38,21 +38,26 @@ None: no function of the package fails.
 
 ## SIMD
 
-Every function of this package is a loop over bytes, and this is where the vectors of `bytes`, `strings` and `strconv` go (SPEC §17.4; step 25.2). Go has 46 files of assembly for them, for eleven kinds of processor: 11 of `compare`, 8 of `count`, 11 of `equal`, 5 of `index` and 11 of `indexbyte`. For amd64 and arm64, the two that Varemara's native backend knows: `compare_amd64.s`, `count_amd64.s`, `equal_amd64.s`, `index_amd64.s`, `indexbyte_amd64.s` (SSE2, and AVX2 when the processor has it), and the five `_arm64.s` files (NEON). Their method is read for step 25.2; their text is not ported.
+Every function of this package is a loop over bytes. Go has 46 files of assembly for them, for eleven kinds of processor: 11 of `compare`, 8 of `count`, 11 of `equal`, 5 of `index` and 11 of `indexbyte`. Their text is not ported. The versions here are written in Varemara with `simd` (SPEC §17.4), and measured in `docs/SIMD.md`. `simd.Enabled()` chooses them; with `-no-simd` the ported bodies run.
 
-- `IndexByte`, `IndexByteString`: compare 16 or 32 bytes with the byte at once, take the mask of the equal ones, and count its trailing zeros.
-- `LastIndexByte`, `LastIndexByteString`: the same from the end, with the leading zeros. Go has no assembly for the two.
-- `Count`, `CountString`: the same compare, and the number of bits of each mask added up (`POPCNT`).
-- `Equal`: compare 16 or 32 bytes of each slice, and stop at the first mask that is not full.
-- `Compare`, `CompareString`: the same, and the first byte that differs decides.
-- `Index`, `IndexString`: the first and the last byte of the needle compared at once, each at 16 or 32 places, and the places where both match checked. With it `MaxLen`, `MaxBruteForce` and `Cutover` get values, and `bytes.Index` takes its faster paths.
-- `IndexRabinKarp`, `LastIndexRabinKarp`: a rolling hash, one byte at a step, each step needing the one before. Not for vectors.
+| Function | With vectors | Where the method comes from |
+|---|---|---|
+| `IndexByte`, `IndexByteString` | 16 bytes compared at once and the mask of the equal ones counted from its low end; 64 bytes a turn from 64 on; with AVX2 128 a turn | Go's `indexbyte_amd64.s` |
+| `LastIndexByte`, `LastIndexByteString` | the same from the end, with the highest bit of the mask | the same; Go has no assembly for the two |
+| `Count`, `CountString` | the bits of the masks counted below 64 bytes; from 64 on counters of 8 bits, 16 or 32 of them, emptied before they are full; AVX2 too | Go's `count_amd64.s`, and the usual counters |
+| `Compare`, `CompareString` | the first 16 bytes here, the rest with the runtime's comparison of strings: `memcmp` of the C library, or the SSE2 routine of the native runtime | the vector compare of Go's `compare_amd64.s` |
+| `Index`, `IndexString` | the first and the last byte of `b` compared at 16 places at once, 64 with AVX2, and the places where both match compared whole; the search of Rabin and Karp takes over when too many are wrong | Wojciech Muła, "SIMD-friendly Rabin-Karp" (`NOTICE`) |
+| `Equal` | none: the ported body is the runtime's comparison already, which a version with `simd` did not beat (`docs/SIMD.md`) | |
+| `IndexRabinKarp`, `LastIndexRabinKarp`, `hashStr`, `hashStrRev` | none: a rolling hash, each step needing the one before | |
+| `same` | none: it looks at a place where the hashes are equal, one byte after the other, for a type that is a string or a slice | |
 
-The bodies that are here stay as `...Generic` then, and `bytealg_test.vare` is written for that day: it compares every function with the plainest loop over every length up to 70 at several offsets.
+No function reads outside its slices: a load is a slice of the data and checked like any other. Data of less than 16 bytes is read by a loop.
+
+A block that ends at its last byte is what `testing/simdtest` gives each version, and every version is compared with its reference on every length from 0 to 257 at 64 offsets and on random data.
 
 ## Tests
 
-Go's package has no tests of its own; the tests of `bytes` and `strings` reach it. Five tests are written for this port (`bytealg_test.vare`): `TestIndexByte` (the six functions that find and count one byte), `TestCompareEqual` (`Compare`, `CompareString`, `Equal`, with one byte changed at each place in turn), `TestRabinKarp` (both searches, over slices and over strings), `TestGeneric` (the two constants that say there is no fast `Index`) and `TestMakeNoZero` (one block, which is zero and which `free` gives back). They run under the tracking allocator and the sanitizers.
+Go's package has no tests of its own; the tests of `bytes` and `strings` reach it. Twelve tests are written for this port. `bytealg_test.vare`: `TestIndexByte` (the six functions that find and count one byte), `TestCompareEqual` (`Compare`, `CompareString`, `Equal`, with one byte changed at each place in turn), `TestRabinKarp` (both searches, over slices and over strings), `TestIndex` (`MaxLen`, `MaxBruteForce`, `Cutover`, and `Index`, `IndexString` and their references against the plainest loop) and `TestMakeNoZero` (one block, which is zero and which `free` gives back). `simd_test.vare`: `TestIndexByteSIMD`, `TestLastIndexByteSIMD`, `TestCountSIMD`, `TestCompareSIMD` and `TestIndexSIMD` (each version against the ported code with `testing/simdtest`), `TestCountLong` (more equal bytes than the counters hold) and `TestIndexOften` (the two bytes match at many places, at every place of a match, past the point where the search of Rabin and Karp takes over). They run under the tracking allocator and the sanitizers. It has the benchmarks too.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

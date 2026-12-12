@@ -6,7 +6,7 @@
 
 package bytealg
 
-func Compare(a, b []byte) int {
+func CompareGeneric(a, b []byte) int {
 	l := len(a)
 	if len(b) < l {
 		l = len(b)
@@ -33,7 +33,7 @@ func Compare(a, b []byte) int {
 	return 0
 }
 
-func CompareString(a, b string) int {
+func CompareStringGeneric(a, b string) int {
 	return runtime_cmpstring(a, b)
 }
 

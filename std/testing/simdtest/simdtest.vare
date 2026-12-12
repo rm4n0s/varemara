@@ -1,0 +1,281 @@
+// Package simdtest compares two versions of a function over bytes: one with
+// vectors and the plain one that it stands for (SPEC §17.4). The packages of
+// the library use it in their tests.
+//
+// Each function of the package runs both versions on every length from 0 to
+// 257, at every one of 64 offsets from an address that is a multiple of 64,
+// with several kinds of content, and then on longer random data. The versions
+// return a number that says what they found, or a hash of it. They get the
+// same bytes, each in memory of its own, and may change them: the memory is
+// compared after the two calls, with the bytes in front of the data.
+//
+// The data ends where its block of memory ends. A read or a write behind it is
+// a report of the address sanitizer (varemara test -sanitize), and so is one
+// in front of it at the offset 0.
+package simdtest
+
+import (
+	"mem"
+	"testing"
+	"unsafe"
+)
+
+const (
+	maxLen   = 257 // the lengths go from 0 to this
+	offsets  = 64  // and the offsets from 0 to one less
+	align    = 64
+	maxTotal = maxLen + offsets - 1
+
+	longLen   = 3000 // random data is shorter than this
+	longTimes = 150  // how many of it
+)
+
+// The kinds of content.
+const (
+	anyByte = iota // every value
+	ascii          // characters of ASCII, a few of them white space
+	few            // four values, so that bytes repeat
+	same           // one value, with another one in one place
+	kinds
+)
+
+// blocks has a block of every size from 1 to the largest that is needed. The
+// data of n bytes at the offset o is the end of the block of o+n bytes.
+type blocks struct {
+	list  [maxTotal + 1][]byte
+	from  mem.Allocator
+	spare []byte // a block of another size
+}
+
+func (b *blocks) init(t *testing.T) {
+	b.from = context.allocator
+	for size := 1; size <= maxTotal; size++ {
+		b.list[size] = b.alloc(t, size)
+	}
+}
+
+func (b *blocks) alloc(t *testing.T, size int) []byte {
+	p := b.from.Alloc(uintptr(size), align)
+	if p == nil {
+		t.Fatalf("no memory for %d bytes", size)
+	}
+	h := sliceHeader{p, size, size}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data     unsafe.Pointer
+	len, cap int
+}
+
+func (b *blocks) free() {
+	for size := 1; size <= maxTotal; size++ {
+		b.from.Free(unsafe.Pointer(&b.list[size][0]))
+	}
+	b.drop()
+}
+
+// drop frees the block that at made.
+func (b *blocks) drop() {
+	if b.spare != nil {
+		b.from.Free(unsafe.Pointer(&b.spare[0]))
+		b.spare = nil
+	}
+}
+
+// at returns the block that ends with n bytes at the offset o.
+func (b *blocks) at(t *testing.T, o, n int) []byte {
+	if o+n <= maxTotal {
+		return b.list[o+n]
+	}
+	b.drop()
+	b.spare = b.alloc(t, o+n)
+	return b.spare
+}
+
+// random is xorshift64.
+type random uint64
+
+func (r *random) next() uint64 {
+	x := uint64(*r)
+	x ^= x << 13
+	x ^= x >> 7
+	x ^= x << 17
+	*r = random(x)
+	return x
+}
+
+// below returns a number from 0 to n-1.
+func (r *random) below(n int) int { return int(r.next() >> 33 % uint64(n)) }
+
+// fill gives p the content of a kind.
+func (r *random) fill(p []byte, kind int) {
+	const spaces = " \t\n\v\f\r\x00\x85"
+	var bits uint64
+	for i := range p {
+		if i%8 == 0 {
+			bits = r.next()
+		}
+		x := byte(bits)
+		bits >>= 8
+		switch kind {
+		case anyByte:
+			p[i] = x
+		case ascii:
+			if x >= 224 {
+				p[i] = spaces[x%7]
+			} else {
+				p[i] = ' ' + x%95
+			}
+		case few:
+			p[i] = "ab\x80\xff"[x>>3&3]
+		default:
+			p[i] = 'A'
+		}
+	}
+	if kind == same && len(p) > 0 {
+		p[r.below(len(p))] = 'a'
+	}
+}
+
+// each calls f with every length, offset and kind, then with the longer data.
+func each(r *random, f func(n, o, kind int)) {
+	for n := range maxLen + 1 {
+		for o := range offsets {
+			f(n, o, (n+o)%kinds)
+			if n < 70 || (n+o)%8 == 0 {
+				f(n, o, (n+o+1)%kinds)
+				f(n, o, (n+o+2)%kinds)
+				f(n, o, (n+o+3)%kinds)
+			}
+		}
+	}
+	for i := range longTimes {
+		f(maxLen+1+r.below(longLen), r.below(offsets), i%kinds)
+	}
+}
+
+func compare(t *testing.T, fast, slow []byte, n, o, kind int) {
+	for i := range fast {
+		if fast[i] != slow[i] {
+			t.Fatalf("length %d, offset %d, content %d: the fast version left %#x at the index %d, the slow one %#x", n, o, kind, fast[i], i-(len(fast)-n), slow[i])
+		}
+	}
+}
+
+// Pair compares two functions of one slice.
+func Pair(t *testing.T, fast, slow func(data []byte) uint64) {
+	// The byte of the other form is worked out and not used.
+	PairByte(t, func(data []byte, c byte) uint64 { return fast(data) }, func(data []byte, c byte) uint64 { return slow(data) })
+}
+
+// PairByte compares two functions of a slice and a byte: one that the slice
+// has, at its ends or in the middle, or one that it has not. The bytes in front
+// of the slice have that value too.
+func PairByte(t *testing.T, fast, slow func(data []byte, c byte) uint64) {
+	var a, b blocks
+	a.init(t)
+	b.init(t)
+	defer a.free()
+	defer b.free()
+	r := random(0x9E3779B97F4A7C15)
+	pr, pa, pb := &r, &a, &b
+	each(pr, func(n, o, kind int) {
+		x, y := pa.at(t, o, n), pb.at(t, o, n)
+		data := x[o:]
+		pr.fill(data, kind)
+		c := byte('#')
+		if n > 0 {
+			switch pr.below(6) {
+			case 0:
+				c = data[0]
+			case 1:
+				c = data[n-1]
+			case 2, 3:
+				c = data[pr.below(n)]
+			case 4:
+				c = 'a'
+			}
+		}
+		for i := range o {
+			x[i] = c
+		}
+		copy(y, x)
+		got, want := fast(data, c), slow(y[o:], c)
+		if got != want {
+			t.Fatalf("length %d, offset %d, content %d, byte %#x: the fast version says %d, the slow one %d", n, o, kind, c, got, want)
+		}
+		compare(t, x, y, n, o, kind)
+	})
+}
+
+// PairTwo compares two functions of two slices. The second slice stands at
+// another offset. It has the same bytes as the first, or one of them is
+// another, or all are; and it is as long as the first, shorter or longer.
+func PairTwo(t *testing.T, fast, slow func(a, b []byte) uint64) {
+	var list [4]blocks
+	for i := range list {
+		list[i].init(t)
+	}
+	defer list[0].free()
+	defer list[1].free()
+	defer list[2].free()
+	defer list[3].free()
+	r := random(0xD1B54A32D192ED03)
+	pr, pl := &r, &list
+	each(pr, func(n, o, kind int) {
+		m, p := n, (o*5+n)%offsets
+		switch pr.below(8) {
+		case 0:
+			m = n + 1 + pr.below(20)
+		case 1:
+			m = pr.below(n + 1)
+		}
+		x, y, u, v := pl[0].at(t, o, n), pl[1].at(t, o, n), pl[2].at(t, p, m), pl[3].at(t, p, m)
+		a, b := x[o:], u[p:]
+		pr.fill(a, kind)
+		pr.fill(b, kind)
+		if pr.below(4) != 0 {
+			copy(b, a)
+			if k := min(n, m); k > 0 && pr.below(3) != 0 {
+				i := pr.below(k)
+				b[i] ^= 1 << uint(pr.below(8))
+				if pr.below(2) == 0 {
+					// A second one behind it, which the first one decides.
+					b[i+pr.below(k-i)] ^= 0x80
+				}
+			}
+		}
+		for i := range o {
+			x[i] = 'x'
+		}
+		for i := range p {
+			u[i] = 'y'
+		}
+		copy(y, x)
+		copy(v, u)
+		got, want := fast(a, b), slow(y[o:], v[p:])
+		if got != want {
+			t.Fatalf("lengths %d and %d, offsets %d and %d, content %d: the fast version says %d, the slow one %d", n, m, o, p, kind, got, want)
+		}
+		compare(t, x, y, n, o, kind)
+		compare(t, u, v, m, p, kind)
+	})
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// Hash makes one number of bytes, for a version whose result is bytes: FNV-1a.
+func Hash(p []byte) uint64 {
+	h := uint64(14695981039346656037)
+	for _, x := range p {
+		h = (h ^ uint64(x)) * 1099511628211
+	}
+	return h
+}

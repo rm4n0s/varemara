@@ -58,6 +58,68 @@ func (l *lowerer) assumed(e *ast.CallExpr, obj *types.Func) bool {
 	return exact && asked&^uint64(l.opts.CPU) == 0
 }
 
+// simdEnabled is the function of the package simd that says whether vectors
+// are more than loops over their elements.
+const simdEnabled = "Enabled"
+
+// isEnabled reports whether obj is simd.Enabled.
+func isEnabled(obj *types.Func) bool {
+	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == types.SimdPath && obj.Name() == simdEnabled && obj.Signature().Recv() == nil
+}
+
+// enabled is what simd.Enabled answers in this program.
+func (l *lowerer) enabled() *Const {
+	c := &Const{Typ: BoolType, Bits: 1}
+	if l.opts.NoSIMD {
+		c.Bits = 0
+	}
+	return c
+}
+
+// writeEnabled writes the body of simd.Enabled.
+func (l *lowerer) writeEnabled(fn *Func) {
+	fn.Locals = nil
+	fn.Body = []Stmt{&Return{At: fn.Pos, Value: l.enabled()}}
+}
+
+// known returns the value of the call e of the function obj when the options
+// of the program decide it: simd.Enabled, and what assumed says.
+func (l *lowerer) known(e *ast.CallExpr, obj *types.Func) *Const {
+	if isEnabled(obj) {
+		return l.enabled()
+	}
+	if l.assumed(e, obj) {
+		return &Const{Typ: BoolType, Bits: 1}
+	}
+	return nil
+}
+
+// decided returns the side of the if statement s that runs, when its
+// condition is one call that the options of the program decide. The other
+// side is not lowered, so what it alone calls is not in the program.
+func (l *lowerer) decided(s *ast.IfStmt) (side ast.Stmt, ok bool) {
+	e, isCall := unparen(s.Cond).(*ast.CallExpr)
+	if !isCall {
+		return nil, false
+	}
+	name, _ := unparen(e.Fun).(*ast.Ident)
+	if q := l.qualified(e.Fun); q != nil {
+		name = q
+	}
+	if name == nil {
+		return nil, false
+	}
+	obj, _ := l.info.Uses[name].(*types.Func)
+	c := l.known(e, obj)
+	switch {
+	case c == nil:
+		return nil, false
+	case c.Bits != 0:
+		return s.Body, true
+	}
+	return s.Else, true
+}
+
 // vecCrypto returns the result of an instruction for cryptography, or calls
 // the function of the package simd that does the same with the operations
 // that every processor has: with Options.NoSIMD, and in a function that may

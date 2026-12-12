@@ -48,8 +48,8 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	if inst := l.instanceOf(e.Fun); inst != nil {
 		obj = inst // "f[T](x)": the instance is called like any function
 	}
-	if l.assumed(e, obj) {
-		return []Expr{&Const{Typ: BoolType, Bits: 1}}
+	if c := l.known(e, obj); c != nil {
+		return []Expr{c}
 	}
 	// "x.m(...)": the receiver is the first argument, worked out before
 	// the others.

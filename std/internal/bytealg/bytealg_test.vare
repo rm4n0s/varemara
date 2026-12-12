@@ -2,15 +2,15 @@ package bytealg
 
 import (
 	"mem"
+	"simd"
 	"testing"
 )
 
 // Go's internal/bytealg has no tests of its own: the tests of bytes and
 // strings reach it. These are written for Varemara. They compare each
 // function with the plainest loop that does the same, over slices of
-// every length up to 70 at several places of a larger block, so that the
-// versions with vectors (PORT.md, "SIMD") meet every length of a head and
-// a tail when they come.
+// every length up to 70 at several places of a larger block. simd_test.vare
+// compares the versions with vectors with those of Go on far more lengths.
 
 const maxLen = 70
 
@@ -175,13 +175,44 @@ func TestRabinKarp(t *testing.T) {
 	}
 }
 
-// TestGeneric: the functions of Go for a processor without assembly say
-// that there is no Index to cut over to. The packages bytes and strings
-// read these two and never call Index, IndexString or Cutover, which
-// panic.
-func TestGeneric(t *testing.T) {
-	if MaxLen != 0 || MaxBruteForce != 0 {
-		t.Errorf("MaxLen = %d, MaxBruteForce = %d; want 0, 0", MaxLen, MaxBruteForce)
+// TestIndex: MaxLen says whether there is a fast Index: there is none where the
+// vectors are loops. Index, IndexString and their reference find what the
+// plainest loop finds, and Cutover is that of Go for amd64.
+func TestIndex(t *testing.T) {
+	want := 0
+	if simd.Enabled() {
+		want = 64
+	}
+	if MaxLen != want || MaxBruteForce != 64 {
+		t.Errorf("MaxLen = %d, MaxBruteForce = %d; want %d, 64", MaxLen, MaxBruteForce, want)
+	}
+	if Cutover(0) != 2 || Cutover(80) != 12 {
+		t.Errorf("Cutover(0), Cutover(80) = %d, %d; want 2, 12", Cutover(0), Cutover(80))
+	}
+	b := block(3*maxLen, 5)
+	other := block(maxLen, 6)
+	for n := 2; n <= maxLen; n += 1 + n/8 {
+		for size := 0; size <= 2*maxLen; size += 3 {
+			s := b[:size]
+			for _, sep := range [][]byte{b[size/3 : size/3+n], other[:n]} {
+				want := -1
+				if n <= size {
+					want = plainIndex(s, sep)
+				}
+				if got := Index(s, sep); got != want {
+					t.Fatalf("Index(%q, %q) = %d; want %d", view(s), view(sep), got, want)
+				}
+				if got := IndexString(view(s), view(sep)); got != want {
+					t.Fatalf("IndexString(%q, %q) = %d; want %d", view(s), view(sep), got, want)
+				}
+				if got := IndexGeneric(s, sep); got != want {
+					t.Fatalf("IndexGeneric(%q, %q) = %d; want %d", view(s), view(sep), got, want)
+				}
+				if got := IndexStringGeneric(view(s), view(sep)); got != want {
+					t.Fatalf("IndexStringGeneric(%q, %q) = %d; want %d", view(s), view(sep), got, want)
+				}
+			}
+		}
 	}
 }
 

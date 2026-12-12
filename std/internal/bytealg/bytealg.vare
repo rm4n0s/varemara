@@ -8,16 +8,19 @@
 // and strings are built on: to find, to count and to compare. They are
 // the ones of Go's internal/bytealg that are written in Go, which Go uses
 // for a processor that it has no assembly for (std/internal/bytealg/PORT.md).
+// Where Go has assembly, the functions have a version with vectors
+// (SPEC §17.4).
 package bytealg
 
 import (
+	"cpu"
 	"mem"
 	"unsafe"
 )
 
 // MaxLen is the maximum length of the string to be searched for (argument b) in Index.
 // If MaxLen is not 0, make sure MaxLen >= 4.
-var MaxLen int
+var MaxLen = fastIndexLen() // in Go an init of index_amd64.go sets it
 
 // primeRK is the prime base used in Rabin-Karp algorithm.
 const primeRK = 16777619
@@ -139,4 +142,21 @@ func view(b []byte) string {
 		return ""
 	}
 	return unsafe.String(&b[0], len(b))
+}
+
+// hasAVX2 is asked once, when the program starts (SPEC §17.4): the functions
+// with vectors have a second version with AVX2 for long data.
+var hasAVX2 = cpu.Has(cpu.AVX2)
+
+// bytesOf returns the bytes of s as a slice, without a copy. s is not empty,
+// and the slice is only read.
+func bytesOf(s string) []byte {
+	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data     unsafe.Pointer
+	len, cap int
 }

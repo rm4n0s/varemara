@@ -1,6 +1,6 @@
 # `simd`
 
-Varemara's own: no package of Go. The compiler knows it (SPEC §5.4): the types, the functions and the methods are in `internal/types/vector.go`, what they do in `internal/lower/vector.go`. `simd.vare` describes them.
+Varemara's own: no package of Go. The compiler knows it (SPEC §5.4): the types, the functions and the methods are in `internal/types/vector.go`, what they do in `internal/lower/vector.go`. `simd.vare` describes them. `simd.Enabled` (step 25.2) is a function of that file whose answer the compiler writes: `false` with `-no-simd`.
 
 Go 1.26 has an experimental package `simd/archsimd`, whose types belong to one processor. This package has the same types on every target, so nothing of it was taken.
 

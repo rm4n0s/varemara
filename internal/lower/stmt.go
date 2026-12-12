@@ -89,6 +89,10 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 		// What the statement declares lives as long as the statement.
 		l.inScope(func() {
 			l.stmt(s.Init, "")
+			if side, ok := l.decided(s); ok {
+				l.stmt(side, "")
+				return
+			}
 			l.pos = s.Pos()
 			cond := l.expr(s.Cond)
 			pos := l.pos

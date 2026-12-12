@@ -626,6 +626,12 @@ func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
 		l.writeCPULoad(fn)
 		return
 	}
+	if isEnabled(d.obj) {
+		// The body is for a program that takes the function as a value: a
+		// call is a constant (cpu.go).
+		l.writeEnabled(fn)
+		return
+	}
 	if op, ok := instruction(d.pkg.Path, d.obj.Name()); ok && d.obj.Signature().Recv() == nil {
 		// One instruction of the processor: the compiler writes it
 		// (intrinsic.go).

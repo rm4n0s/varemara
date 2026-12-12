@@ -2999,3 +2999,20 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The report** has the line `cpu:` before `pkg:`, the other way round than Go. Go's tools read it in any order.
   - **Done before M24:** it needs no vectors, and the steps before it can measure with it.
   - **Seen on the way:** an allocation of 32 bytes and its `free` take 250 ns natively, 180 ns through `gcc -O0` and 31 ns with `-release`. Step 25.2 looks at the runtime.
+
+## 25.2 The kit, and memory in the runtime
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-25.2-simd-kit
+- **Summary:** `testing/simdtest` compares a version with vectors with the plain one, and `internal/bytealg` has the first such versions: `IndexByte`, `LastIndexByte`, `Count`, `Compare` and `Index`, so `bytes`, `strings` and `strconv` are faster without a change. `simd.Enabled()` says whether a build has vectors. The comparison of strings of the native runtime takes 16 bytes at a time.
+- **Main files:** `std/testing/simdtest/simdtest.vare`; `std/internal/bytealg/{indexbyte,lastindexbyte,count,compare,index}.vare` with `simd_test.vare`, the `*_generic.vare` files and `PORT.md`; `std/simd/simd.vare` and `internal/lower/{cpu,call,stmt,lower}.go` (`simd.Enabled`); `std/runtime/sys_linux_amd64.s` (`vr_memcmp`), `std/runtime/os_libc.vare` (`posix_memalign`); `internal/e2e/vtest_test.go`; `scripts/bench-simd.sh` (`-count`); `docs/SIMD.md`, `docs/SPEC.md` §5.4, §16.6 and §17.4, the two guides.
+- **Tests:** 12 in `internal/bytealg`: the 5 of before (`TestGeneric` became `TestIndex`, since there is a fast `Index` now) and 7 of `simd_test.vare`, which compare each version with its reference through `simdtest` on every length 0 to 257 at 64 offsets and on longer random data. `testdata/vtest/25.2-simdtest`: the kit fails for each way in which two versions can differ (7 tests, 6 of them must fail). `testdata/run/25.2-compare`: 865,409 comparisons of strings that end where a page starts that cannot be read, so a read behind a string ends the program. `testdata/run/25.2-enabled` and `TestEnabled` in `internal/lower`. The harness now runs a library package whose tests import `testing/simdtest` with `-no-simd` and with `-cpu avx2` too.
+- **Deviations and follow-ups:**
+  - **`Equal` has no version with vectors, and `Compare` looks at 16 bytes with one and then asks the runtime**: `docs/QUESTIONS.md` 204.
+  - **`simd.Enabled()`** is new, and a program without a system now runs SSE2 in `strings` and `fmt`: `docs/QUESTIONS.md` 203.
+  - **Some rows are below the rule of SPEC §17.4**: `docs/QUESTIONS.md` 205.
+  - **The runtime:** only `vr_memcmp` changed. `vr_memmove` and `vr_memzero` had SSE2 already; a program without a system keeps the loops of `mem_freestanding.vare`; there is no AVX2 in the runtime.
+  - **A block with an alignment above 16 could be read behind its end without a report** of the address sanitizer through C: `aligned_alloc` wants a size that is a multiple of the alignment, so the runtime rounded it up. It calls `posix_memalign` now.
+  - **The allocation of 32 bytes** that step 25.1 saw at 250 ns natively was measured with `ReportAllocs` on a loaded machine: it and its `free` take 74 ns natively and 9 ns with gcc and `-release` without it, 169 and 29 ns with it. Nothing changed.
+  - **The numbers were taken on a loaded machine** (load average 7 to 32 on 16 processors): the least of 7 runs, the two versions one after the other. Step 25.10 measures them again.
+  - **Seen on the way, not fixed:** a program in a directory without `vare.mod` whose name is that of a package of the library takes its place: in a directory `cmp`, `import "slices"` gives `import cycle: cmp imports slices, slices imports cmp`.

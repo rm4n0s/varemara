@@ -1,0 +1,85 @@
+// The kit of testing/simdtest (step 25.2): it passes two versions that do the
+// same, and it fails for each way in which two can differ. Every test but the
+// first one is to fail.
+package kit
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+func plain(data []byte) uint64 { return simdtest.Hash(data) }
+
+func TestSame(t *testing.T) { simdtest.Pair(t, plain, plain) }
+
+func TestOneLength(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		if len(data) == 200 {
+			return 0
+		}
+		return 1
+	}, func(data []byte) uint64 { return 1 })
+}
+
+func TestLongData(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		if len(data) > 2000 {
+			return 0
+		}
+		return 1
+	}, func(data []byte) uint64 {
+		if len(data) > 257 {
+			return 1
+		}
+		return 1
+	})
+}
+
+// The last of the 64 offsets from an address that is a multiple of 64.
+func TestOffset(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		if len(data) == 40 && uintptr(unsafe.Pointer(&data[0]))%64 == 63 {
+			return 0
+		}
+		return 1
+	}, func(data []byte) uint64 { return 1 })
+}
+
+func TestWrite(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		if len(data) == 3 {
+			data[2] = 7
+		}
+		return 1
+	}, func(data []byte) uint64 {
+		if len(data) == 3 {
+			data[2] = 8
+		}
+		return 1
+	})
+}
+
+func TestByte(t *testing.T) {
+	simdtest.PairByte(t, func(data []byte, c byte) uint64 {
+		for i := len(data) - 1; i >= 0; i-- {
+			if data[i] == c {
+				return uint64(i)
+			}
+		}
+		return 1000
+	}, func(data []byte, c byte) uint64 {
+		for i, x := range data {
+			if x == c {
+				return uint64(i)
+			}
+		}
+		return 1000
+	})
+}
+
+func TestTwo(t *testing.T) {
+	simdtest.PairTwo(t, func(a, b []byte) uint64 {
+		return uint64(len(a))
+	}, func(a, b []byte) uint64 { return uint64(len(b)) })
+}

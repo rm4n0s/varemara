@@ -224,10 +224,71 @@ vr_memzero:
 	ret
 
 // vr_memcmp(a, b unsafe.Pointer, n uintptr) int compares bytes: a number
-// below, equal to or above zero. Eight are compared at a time while they are
-// the same; the first that differs is looked for one by one.
+// below, equal to or above zero. From 16 bytes on they are compared a vector
+// at a time, 64 bytes in a turn while there are so many, and the bits of the
+// equal ones say where the first difference is. The bytes that are left are
+// taken with the last 16. Below 16, eight are compared while they are the
+// same; the first that differs is looked for one by one.
 .global vr_memcmp
 vr_memcmp:
+	cmp rdx, 16
+	jb .short
+	xor ecx, ecx                // the place
+	lea r8, [rdx - 16]          // the last place of 16 bytes
+	cmp rdx, 64
+	jb .sixteen
+	lea r9, [rdx - 64]          // the last place of 64 bytes
+.sixtyfour:
+	movdqu xmm0, [rdi + rcx]
+	movdqu xmm1, [rdi + rcx + 16]
+	movdqu xmm2, [rdi + rcx + 32]
+	movdqu xmm3, [rdi + rcx + 48]
+	movdqu xmm4, [rsi + rcx]
+	movdqu xmm5, [rsi + rcx + 16]
+	movdqu xmm6, [rsi + rcx + 32]
+	movdqu xmm7, [rsi + rcx + 48]
+	pcmpeqb xmm0, xmm4
+	pcmpeqb xmm1, xmm5
+	pcmpeqb xmm2, xmm6
+	pcmpeqb xmm3, xmm7
+	pand xmm0, xmm1
+	pand xmm2, xmm3
+	pand xmm0, xmm2
+	pmovmskb eax, xmm0
+	cmp eax, 0xffff
+	jne .sixteen                // one of these 64 differs
+	add rcx, 64
+	cmp rcx, r9
+	jbe .sixtyfour
+.sixteen:
+	cmp rcx, r8
+	ja .last
+	movdqu xmm0, [rdi + rcx]
+	movdqu xmm1, [rsi + rcx]
+	pcmpeqb xmm0, xmm1
+	pmovmskb eax, xmm0
+	xor eax, 0xffff
+	jne .differ
+	add rcx, 16
+	jmp .sixteen
+.last:
+	cmp rcx, rdx
+	je .same
+	mov rcx, r8
+	movdqu xmm0, [rdi + rcx]
+	movdqu xmm1, [rsi + rcx]
+	pcmpeqb xmm0, xmm1
+	pmovmskb eax, xmm0
+	xor eax, 0xffff
+	je .same
+.differ:
+	bsf eax, eax
+	add rcx, rax
+	movzx eax, byte [rdi + rcx]
+	movzx edx, byte [rsi + rcx]
+	sub rax, rdx
+	ret
+.short:
 	cmp rdx, 8
 	jb .bytes
 	mov rax, qword [rdi]
@@ -236,7 +297,6 @@ vr_memcmp:
 	add rdi, 8
 	add rsi, 8
 	sub rdx, 8
-	jmp vr_memcmp
 .bytes:
 	test rdx, rdx
 	je .same

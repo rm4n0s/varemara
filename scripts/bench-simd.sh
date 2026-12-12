@@ -3,7 +3,7 @@
 # code ported from Go, and prints the tables of docs/SIMD.md to the standard
 # output.
 #
-#   scripts/bench-simd.sh [-benchtime 1s] [directory...]
+#   scripts/bench-simd.sh [-benchtime 1s] [-count 1] [directory...]
 #
 # Without a directory it takes every package of std whose test files have such a
 # pair. A pair is two benchmarks of one function with the same cases,
@@ -12,15 +12,23 @@
 #
 # the second one of the ported code; a case is a number of bytes, or a text. The
 # script runs them through gcc and through clang with -release, and with the
-# native backend. Run it on a machine that does nothing else.
+# native backend, one after the other, -count times over, and takes the least
+# time of each. Run it on a machine that does nothing else; where that is not to
+# be had, a -count of 5 or more keeps most of what the others do out of the
+# numbers, and the load that is printed says what they were measured under.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 time=1s
-if [ "${1:-}" = -benchtime ]; then
-    time=$2
+count=1
+while true; do
+    case "${1:-}" in
+    -benchtime) time=$2 ;;
+    -count) count=$2 ;;
+    *) break ;;
+    esac
     shift 2
-fi
+done
 packages=("$@")
 if [ ${#packages[@]} = 0 ]; then
     mapfile -t packages < <(grep -rlE --include='*_test.vare' '^func Benchmark[A-Za-z0-9_]+Generic\(' std | xargs -r -n1 dirname | sort -u)
@@ -36,18 +44,26 @@ go build -o "$work/varemara" ./cmd/varemara
 
 names=("gcc" "clang" "native")
 flags=("-cc gcc -release" "-cc clang -release" "-backend native")
-for i in 0 1 2; do
-    : >"$work/$i"
-    for dir in "${packages[@]}"; do
-        # shellcheck disable=SC2086
-        "$work/varemara" test ${flags[$i]} -run NoTestHasThisName -bench . -benchtime "$time" "$dir" >"$work/out" || { cat "$work/out" >&2; exit 1; }
-        cat "$work/out" >>"$work/$i"
+# The load average, where the system says it.
+load() { cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo unknown; }
+
+before=$(load)
+: >"$work/0"
+: >"$work/1"
+: >"$work/2"
+for ((run = 0; run < count; run++)); do
+    for i in 0 1 2; do
+        for dir in "${packages[@]}"; do
+            # shellcheck disable=SC2086
+            "$work/varemara" test ${flags[$i]} -run NoTestHasThisName -bench . -benchtime "$time" "$dir" >"$work/out" || { cat "$work/out" >&2; exit 1; }
+            cat "$work/out" >>"$work/$i"
+        done
     done
 done
 
 # A line for each function and case: the nanoseconds of the reference and of the
 # SIMD version, and how many times as fast that one is, for each of the three.
-awk -v names="${names[*]}" '
+awk -v names="${names[*]}" -v note="Each number is the least of $count runs of $time each. The load average was $before at the start and $(load) at the end." '
 function base(n) { sub(/-[0-9]+$/, "", n); sub(/^Benchmark/, "", n); return n }
 FNR == 1 { file++ }
 /^cpu: / { cpu = substr($0, 6) }
@@ -59,11 +75,11 @@ FNR == 1 { file++ }
     generic = sub(/Generic$/, "", fn)
     key = pkg SUBSEP fn SUBSEP kase
     if (!(key in seen)) { seen[key] = 1; order[++count] = key }
-    ns[key, file, generic] = $3
+    if (!((key, file, generic) in ns) || $3 + 0 < ns[key, file, generic] + 0) ns[key, file, generic] = $3
 }
 END {
     split(names, name, " ")
-    print "Measured on: " cpu "\n"
+    print "Measured on: " cpu ". " note "\n"
     printf "| function | size |"
     for (f = 1; f <= file; f++) printf " %s: ported, ns | SIMD, ns | times as fast |", name[f]
     printf "\n|---|---|"

@@ -56,6 +56,66 @@ func TestVecTypes(t *testing.T) {
 	}
 }
 
+// TestEnabled checks that a call of simd.Enabled is a constant of the program,
+// and that of an if with nothing but the call as its condition only one side is
+// lowered: the functions that the other side alone calls are not in the program
+// (SPEC §5.4).
+func TestEnabled(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		opts lower.Options
+		body string // of the function simd.Enabled, which the program takes as a value
+	}{
+		{
+			name: "vectors",
+			body: "return true\n",
+		},
+		{
+			name: "-no-simd",
+			opts: lower.Options{NoSIMD: true},
+			body: "return false\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			prog, _ := loadProgramWith(t, "../../testdata/run/25.2-enabled", tt.opts)
+			var out strings.Builder
+			if err := lower.Dump(&out, prog); err != nil {
+				t.Fatal(err)
+			}
+			dump := out.String()
+			if want := "func simd_Enabled(ctx *Context) bool {\n\t" + tt.body; !strings.Contains(dump, want) {
+				t.Errorf("no %q in the program:\n%s", want, dump)
+			}
+			// What both and chain call, by the side that they have.
+			called, not := "main_vectors(", "main_plain("
+			if tt.opts.NoSIMD {
+				called, not = not, called
+			}
+			for _, name := range []string{"both", "chain"} {
+				body := funcText(dump, "main_"+name)
+				if !strings.Contains(body, called) || strings.Contains(body, not) {
+					t.Errorf("%s calls %s and not %s:\n%s", name, called, not, body)
+				}
+			}
+			// The statement behind the if of early is no side of it: it is
+			// lowered, though it does not run when the condition is true.
+			if body := funcText(dump, "main_early"); !strings.Contains(body, called) || tt.opts.NoSIMD && strings.Contains(body, not) {
+				t.Errorf("early does not call %s alone:\n%s", called, body)
+			}
+		})
+	}
+}
+
+// funcText returns the text of the function name in a dump of a program.
+func funcText(dump, name string) string {
+	_, after, found := strings.Cut(dump, "\nfunc "+name+"(")
+	if !found {
+		return ""
+	}
+	body, _, _ := strings.Cut(after, "\n}\n")
+	return body
+}
+
 // TestCPU checks the package cpu: what the compiler writes for its function
 // that asks the processor, that Has of what -cpu names is a constant, and the
 // errors for a library that does not fit the compiler.
