@@ -6,6 +6,7 @@ package main
 
 import (
 	"cpu"
+	"math"
 	"simd"
 )
 
@@ -92,6 +93,105 @@ func everyAny(v simd.I16x16, w simd.U8x32, f simd.F64x4) (uint32, int16, uint8, 
 	return bits, sat, bytes + look, f.Abs().Sqrt().Sum() + float64(f.Abs().Sqrt().ToF32x4().WidenLo().Sum())
 }
 
+// bytesOf writes the bytes of x into into, the lowest first.
+func bytesOf(x uint64, into []byte) {
+	for i := range into {
+		into[i] = byte(x >> (8 * i))
+	}
+}
+
+// word32 returns the number that four bytes are, the lowest first.
+func word32(b []byte) uint32 {
+	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
+}
+
+// clamp returns x, or the nearest of lowest and highest that it is between.
+func clamp(x, lowest, highest int) int {
+	switch {
+	case x < lowest:
+		return lowest
+	case x > highest:
+		return highest
+	}
+	return x
+}
+
+// everyPlain is the same without vectors, one element after the other: in a
+// build with -no-simd, or with -cpu avx2, every and everyAny are one code.
+func everyPlain(vv simd.I16x16, wv simd.U8x32, fv simd.F64x4) (uint32, int16, uint8, float64) {
+	var v [16]int16
+	var w, vb, fb [32]byte
+	var f, root [4]float64
+	for i := range 16 {
+		v[i] = vv[i]
+		bytesOf(uint64(uint16(v[i])), vb[2*i:2*i+2])
+	}
+	for i := range 32 {
+		w[i] = wv[i]
+	}
+	for i := range 4 {
+		f[i] = fv[i]
+		bytesOf(math.Float64bits(f[i]), fb[8*i:8*i+8])
+		root[i] = math.Sqrt(math.Abs(f[i]))
+	}
+
+	var bits uint32
+	for i := range 32 {
+		if w[i] < vb[i] {
+			bits ^= 1 << i
+		}
+	}
+	for i := range 16 {
+		if v[i] < 0 {
+			bits ^= 1 << i
+		}
+	}
+	for i := range 4 {
+		if f[i] > 0 {
+			bits ^= 1 << i
+		}
+	}
+	for i := range 8 {
+		if math.Float32frombits(word32(vb[4*i:])) < math.Float32frombits(word32(fb[4*i:])) {
+			bits ^= 1 << i
+		}
+	}
+
+	var sat int16
+	for i := range 16 {
+		wide := uint16(w[2*i]) | uint16(w[2*i+1])<<8
+		a := clamp(int(v[i])+int(v[i]), -32768, 32767)
+		sat += int16(clamp(a-int(int16(wide)), -32768, 32767))
+		u := int(uint16(v[i]))
+		b := clamp(u+int(wide), 0, 65535)
+		sat += int16(uint16(clamp(b-u, 0, 65535)))
+	}
+
+	var sum uint8
+	for i := range 32 {
+		a := clamp(int(w[i])+int(w[i]), 0, 255)
+		sum += uint8(clamp(a-int(vb[i]), 0, 255))
+		s := int(int8(vb[i]))
+		b := clamp(s+int(int8(w[i])), -128, 127)
+		sum += uint8(int8(clamp(b-s, -128, 127)))
+	}
+	// Each half of the 32 bytes is a table of its own.
+	for i := range 32 {
+		if vb[i] < 128 {
+			sum += w[i&16+int(vb[i]&15)]
+		}
+	}
+	for i := range 16 {
+		if w[16+i] < 128 {
+			sum += w[int(w[16+i]&15)]
+		}
+	}
+
+	whole := (root[0] + root[1]) + (root[2] + root[3])
+	low := float64(float32(root[0])) + float64(float32(root[1]))
+	return bits, sat, sum, whole + low
+}
+
 func main() {
 	var xs [1003]float32
 	for i := range xs {
@@ -129,7 +229,11 @@ func main() {
 			f := simd.F64x4{float64(i), -1.5 * float64(i), 0, 1e6}
 			b1, s1, n1, f1 := every(v.AsI16x16(), w, f)
 			b2, s2, n2, f2 := everyAny(v.AsI16x16(), w, f)
+			b3, s3, n3, f3 := everyPlain(v.AsI16x16(), w, f)
 			if b1 != b2 || s1 != s2 || n1 != n2 || f1 != f2 {
+				wrong++
+			}
+			if b2 != b3 || s2 != s3 || n2 != n3 || f2 != f3 {
 				wrong++
 			}
 		}
