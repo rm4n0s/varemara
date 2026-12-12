@@ -870,3 +870,35 @@ func TestTransportOffersNoHTTP2(t *testing.T) {
 		cs.Free()
 	}
 }
+
+// A full server that has accepted a connection and waits for a place for it ends
+// all the same when it is closed, and the connection with it.
+func TestFullServerCloses(t *testing.T) {
+	running, release := uint32(0), uint32(0)
+	r1, r2 := &running, &release
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		atomic.StoreUint32(r1, 1)
+		waitUntil(t, "the test goes on", func() bool { return atomic.LoadUint32(r2) == 1 })
+	}))
+	cs.srv.MaxConns = 1
+	cs.start()
+	busy := cs.dial()
+	if _, err := io.WriteString(busy, "GET / HTTP/1.1\r\nHost: h\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the handler runs", func() bool { return atomic.LoadUint32(&running) == 1 })
+	waiting := cs.dial()
+	time.Sleep(100 * time.Millisecond) // Serve has accepted it and waits
+	if err := cs.srv.Close(); err != nil {
+		t.Error(err)
+	}
+	if got := readAll(t, waiting); got != "" {
+		t.Errorf("the connection that waited got %q", got)
+	}
+	atomic.StoreUint32(&release, 1)
+	_ = waiting.Close()
+	waiting.Free()
+	_ = busy.Close()
+	busy.Free()
+	cs.Free()
+}
