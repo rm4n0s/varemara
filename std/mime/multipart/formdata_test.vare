@@ -19,14 +19,17 @@ import (
 )
 
 func TestReadForm(t *testing.T) {
-	context.allocator = context.temp
-	b := strings.NewReader(strings.ReplaceAll(message, "\n", "\r\n"))
+	b := strings.NewReader(strings.ReplaceAll(message, "\n", "\r\n", context.temp))
 	r := NewReader(&b, boundary)
+	defer r.Free()
 	f, err := r.ReadForm(25)
 	if err != nil {
 		t.Fatal("ReadForm:", err)
 	}
-	defer func() { _ = f.RemoveAll() }()
+	defer func() {
+		_ = f.RemoveAll()
+		f.Free()
+	}()
 	if g, e := f.Value["texta"][0], textaValue; g != e {
 		t.Errorf("texta value = %q, want %q", g, e)
 	}
@@ -46,14 +49,17 @@ func TestReadForm(t *testing.T) {
 }
 
 func TestReadFormWithNamelessFile(t *testing.T) {
-	context.allocator = context.temp
-	b := strings.NewReader(strings.ReplaceAll(messageWithFileWithoutName, "\n", "\r\n"))
+	b := strings.NewReader(strings.ReplaceAll(messageWithFileWithoutName, "\n", "\r\n", context.temp))
 	r := NewReader(&b, boundary)
+	defer r.Free()
 	f, err := r.ReadForm(25)
 	if err != nil {
 		t.Fatal("ReadForm:", err)
 	}
-	defer func() { _ = f.RemoveAll() }()
+	defer func() {
+		_ = f.RemoveAll()
+		f.Free()
+	}()
 
 	if g, e := f.Value["hiddenfile"][0], filebContents; g != e {
 		t.Errorf("hiddenfile value = %q, want %q", g, e)
@@ -62,14 +68,17 @@ func TestReadFormWithNamelessFile(t *testing.T) {
 
 // Issue 58384: Handle ReadForm(math.MaxInt64)
 func TestReadFormWitFileNameMaxMemoryOverflow(t *testing.T) {
-	context.allocator = context.temp
-	b := strings.NewReader(strings.ReplaceAll(messageWithFileName, "\n", "\r\n"))
+	b := strings.NewReader(strings.ReplaceAll(messageWithFileName, "\n", "\r\n", context.temp))
 	r := NewReader(&b, boundary)
+	defer r.Free()
 	f, err := r.ReadForm(math.MaxInt64)
 	if err != nil {
 		t.Fatalf("ReadForm(MaxInt64): %v", err)
 	}
-	defer func() { _ = f.RemoveAll() }()
+	defer func() {
+		_ = f.RemoveAll()
+		f.Free()
+	}()
 
 	fd := testFile(t, f.File["filea"][0], "filea.txt", fileaContents)
 	if fd.(*openFile).onDisk {
@@ -80,9 +89,9 @@ func TestReadFormWitFileNameMaxMemoryOverflow(t *testing.T) {
 
 // Issue 40430: Handle ReadForm(math.MaxInt64)
 func TestReadFormMaxMemoryOverflow(t *testing.T) {
-	context.allocator = context.temp
-	b := strings.NewReader(strings.ReplaceAll(messageWithTextContentType, "\n", "\r\n"))
+	b := strings.NewReader(strings.ReplaceAll(messageWithTextContentType, "\n", "\r\n", context.temp))
 	r := NewReader(&b, boundary)
+	defer r.Free()
 	f, err := r.ReadForm(math.MaxInt64)
 	if err != nil {
 		t.Fatalf("ReadForm(MaxInt64): %v", err)
@@ -90,7 +99,10 @@ func TestReadFormMaxMemoryOverflow(t *testing.T) {
 	if f == nil {
 		t.Fatal("ReadForm(MaxInt64): missing form")
 	}
-	defer func() { _ = f.RemoveAll() }()
+	defer func() {
+		_ = f.RemoveAll()
+		f.Free()
+	}()
 
 	if g, e := f.Value["texta"][0], textaValue; g != e {
 		t.Errorf("texta value = %q, want %q", g, e)
@@ -98,15 +110,18 @@ func TestReadFormMaxMemoryOverflow(t *testing.T) {
 }
 
 func TestReadFormWithTextContentType(t *testing.T) {
-	context.allocator = context.temp
 	// From https://github.com/golang/go/issues/24041
-	b := strings.NewReader(strings.ReplaceAll(messageWithTextContentType, "\n", "\r\n"))
+	b := strings.NewReader(strings.ReplaceAll(messageWithTextContentType, "\n", "\r\n", context.temp))
 	r := NewReader(&b, boundary)
+	defer r.Free()
 	f, err := r.ReadForm(25)
 	if err != nil {
 		t.Fatal("ReadForm:", err)
 	}
-	defer func() { _ = f.RemoveAll() }()
+	defer func() {
+		_ = f.RemoveAll()
+		f.Free()
+	}()
 
 	if g, e := f.Value["texta"][0], textaValue; g != e {
 		t.Errorf("texta value = %q, want %q", g, e)
@@ -125,6 +140,7 @@ func testFile(t *testing.T, fh *FileHeader, efn, econtent string) File {
 		t.Fatal("opening file:", err)
 	}
 	var b strings.Builder
+	defer b.Free()
 	_, err = io.Copy(&b, f)
 	if err != nil {
 		t.Fatal("copying contents:", err)
@@ -193,7 +209,6 @@ Content-Disposition: form-data; name="textb"
 `
 
 func TestReadForm_NoReadAfterEOF(t *testing.T) {
-	context.allocator = context.temp
 	maxMemory := int64(32) << 20
 	boundary := `---------------------------8d345eef0d38dc9`
 	body := `
@@ -204,11 +219,13 @@ Content-Disposition: form-data; name="version"
 -----------------------------8d345eef0d38dc9--`
 
 	mr := NewReader(&failOnReadAfterErrorReader{t: t, r: text(body)}, boundary)
+	defer mr.Free()
 
 	f, err := mr.ReadForm(maxMemory)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer f.Free()
 	if v := f.Value["version"]; len(v) != 1 || v[0] != "171" {
 		t.Errorf("version = %q", v)
 	}
@@ -235,17 +252,15 @@ func (r *failOnReadAfterErrorReader) Read(p []byte) (n int) cant {
 // TestReadForm_NonFileMaxMemory asserts that the ReadForm maxMemory limit is applied
 // while processing non-file form data as well as file form data.
 func TestReadForm_NonFileMaxMemory(t *testing.T) {
-	heap := context.allocator
-	context.allocator = context.temp
 	n := 10 << 20
-	largeTextValue := strings.Repeat("1", n)
+	largeTextValue := strings.Repeat("1", n, context.temp)
 	message := strings.Concat(context.temp, `--MyBoundary
 Content-Disposition: form-data; name="largetext"
 
 `, largeTextValue, `
 --MyBoundary--
 `)
-	testBody := strings.ReplaceAll(message, "\n", "\r\n")
+	testBody := strings.ReplaceAll(message, "\n", "\r\n", context.temp)
 	// Try parsing the form with increasing maxMemory values.
 	// Changes in how we account for non-file form data may cause the exact point
 	// where we change from rejecting the form as too large to accepting it to vary,
@@ -253,9 +268,9 @@ Content-Disposition: form-data; name="largetext"
 	const failWhenMaxMemoryLessThan = 128
 	for maxMemory := int64(0); maxMemory < failWhenMaxMemoryLessThan*2; maxMemory += 16 {
 		// The memory of each try goes before the next: it is 10 MB.
-		r := NewReader(text(testBody), boundary, heap)
+		r := NewReader(text(testBody), boundary)
 		defer r.Free()
-		f, err := r.ReadForm(maxMemory, heap)
+		f, err := r.ReadForm(maxMemory)
 		if err != nil {
 			continue
 		}
@@ -275,7 +290,6 @@ Content-Disposition: form-data; name="largetext"
 // TestReadForm_MetadataTooLarge verifies that we account for the size of field names,
 // MIME headers, and map entry overhead while limiting the memory consumption of parsed forms.
 func TestReadForm_MetadataTooLarge(t *testing.T) {
-	context.allocator = context.temp
 	for _, test := range []struct {
 		name string
 		f    func(fw *Writer)
@@ -305,13 +319,23 @@ func TestReadForm_MetadataTooLarge(t *testing.T) {
 		},
 	}} {
 		t.Run(test.name, func(t *testing.T) {
-			var buf bytes.Buffer
-			fw := NewWriter(&buf)
-			test.f(&fw)
-			if err := fw.Close(); err != nil {
-				t.Fatal(err)
-			}
-			fr := NewReader(&buf, fw.Boundary())
+			// The body is made in context.temp: it is large, and the tracking
+			// of the leak check is slow with as many parts.
+			var boundary string
+			body := func() []byte {
+				context.allocator = context.temp
+				var buf bytes.Buffer
+				fw := NewWriter(&buf)
+				test.f(&fw)
+				if err := fw.Close(); err != nil {
+					t.Fatal(err)
+				}
+				boundary = strings.Clone(fw.Boundary(), context.temp) // fw ends here
+				return buf.Bytes()
+			}()
+			in := bytes.NewReader(body)
+			fr := NewReader(&in, boundary)
+			defer fr.Free()
 			_, err := fr.ReadForm(0)
 			if err == nil || err.Tag != Reader.ReadForm.MessageTooLarge {
 				t.Errorf("fr.ReadForm() = %v, want MessageTooLarge", err)
@@ -324,34 +348,38 @@ func TestReadForm_MetadataTooLarge(t *testing.T) {
 // results in a single on-disk file. (Go can be told to make one for each, and has
 // a test of that too.)
 func TestReadForm_ManyFiles_Combined(t *testing.T) {
-	context.allocator = context.temp
 	var buf bytes.Buffer
+	defer buf.Free()
 	fw := NewWriter(&buf)
+	defer fw.Free()
 	const numFiles = 10
 	for i := 0; i < numFiles; i++ {
-		name := strconv.Itoa(i)
+		name := strconv.Itoa(i, context.temp)
 		w, err := fw.CreateFormFile(name, name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = w.Write(strings.Bytes(name))
+		_, _ = w.Write(strings.Bytes(name, context.temp))
 	}
 	if err := fw.Close(); err != nil {
 		t.Fatal(err)
 	}
 	fr := NewReader(&buf, fw.Boundary())
+	defer fr.Free()
 	dirName, err := os.MkdirTemp("", "multipart-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer strings.Free(dirName)
 	defer func() { _ = os.RemoveAll(dirName) }()
 	fr.tempDir = dirName
 	form, err := fr.ReadForm(0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer form.Free()
 	for i := 0; i < numFiles; i++ {
-		name := strconv.Itoa(i)
+		name := strconv.Itoa(i, context.temp)
 		if got := len(form.File[name]); got != 1 {
 			t.Fatalf("form.File[%q] has %v entries, want 1", name, got)
 		}
@@ -361,12 +389,13 @@ func TestReadForm_ManyFiles_Combined(t *testing.T) {
 			t.Fatalf("form.File[%q].Open() = %v", name, err)
 		}
 		got, err := io.ReadAll(file)
+		defer free(got)
 		_ = file.Close()
 		if view(got) != name || err != nil {
 			t.Fatalf("read form.File[%q]: %q, %v; want %q, nil", name, got, err, name)
 		}
 	}
-	if names, err := os.ReadDir(fr.tempDir); len(names) != 1 || err != nil {
+	if names, err := os.ReadDir(fr.tempDir, context.temp); len(names) != 1 || err != nil {
 		t.Fatalf("temp dir contains %v files, %v; want 1", len(names), err)
 	}
 	for range 2 { // the second call has nothing to do
@@ -374,13 +403,12 @@ func TestReadForm_ManyFiles_Combined(t *testing.T) {
 			t.Fatalf("form.RemoveAll() = %v", err)
 		}
 	}
-	if names, err := os.ReadDir(fr.tempDir); len(names) != 0 || err != nil {
+	if names, err := os.ReadDir(fr.tempDir, context.temp); len(names) != 0 || err != nil {
 		t.Fatalf("temp dir contains %v files, %v; want 0", len(names), err)
 	}
 }
 
 func TestReadFormLimits(t *testing.T) {
-	context.allocator = context.temp
 	for _, test := range []struct {
 		values           int
 		files            int
@@ -396,21 +424,24 @@ func TestReadFormLimits(t *testing.T) {
 		{files: 1, extraKeysPerFile: 9998}, // plus Content-Disposition and Content-Type
 		{files: 1, extraKeysPerFile: 10000, tooLarge: true},
 	} {
-		name := fmt.Sprintf("values=%v/files=%v/extraKeysPerFile=%v", test.values, test.files, test.extraKeysPerFile)
+		name := fmt.SprintfIn(context.temp, "values=%v/files=%v/extraKeysPerFile=%v", test.values, test.files, test.extraKeysPerFile)
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
+			defer buf.Free()
 			fw := NewWriter(&buf)
+			defer fw.Free()
 			for i := 0; i < test.values; i++ {
-				w, _ := fw.CreateFormField(fmt.Sprintf("field%v", i))
+				w, _ := fw.CreateFormField(fmt.SprintfIn(context.temp, "field%v", i))
 				_, _ = fmt.Fprintf(&w, "value %v", i)
 			}
 			for i := 0; i < test.files; i++ {
-				var h textproto.MIMEHeader
+				h := make(textproto.MIMEHeader)
+				defer h.Free()
 				h.Set("Content-Disposition",
-					fmt.Sprintf(`form-data; name="file%v"; filename="file%v"`, i, i))
+					fmt.SprintfIn(context.temp, `form-data; name="file%v"; filename="file%v"`, i, i))
 				h.Set("Content-Type", "application/octet-stream")
 				for j := 0; j < test.extraKeysPerFile; j++ {
-					h.Set(fmt.Sprintf("k%v", j), "v")
+					h.Set(fmt.SprintfIn(context.temp, "k%v", j), "v")
 				}
 				w, _ := fw.CreatePart(h)
 				_, _ = fmt.Fprintf(&w, "value %v", i)
@@ -419,9 +450,11 @@ func TestReadFormLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 			fr := NewReader(&buf, fw.Boundary())
+			defer fr.Free()
 			form, err := fr.ReadForm(1 << 10)
 			if err == nil {
 				_ = form.RemoveAll()
+				form.Free()
 			}
 			if (err != nil) != test.tooLarge || test.tooLarge && err.Tag != Reader.ReadForm.MessageTooLarge {
 				t.Errorf("ReadForm = %v, want too large: %v", err, test.tooLarge)
@@ -431,7 +464,6 @@ func TestReadFormLimits(t *testing.T) {
 }
 
 func TestReadFormEndlessHeaderLine(t *testing.T) {
-	context.allocator = context.temp
 	for _, test := range []struct {
 		name   string
 		prefix string
@@ -452,11 +484,12 @@ func TestReadFormEndlessHeaderLine(t *testing.T) {
 				`Content-Type: text/plain`+eol,
 				test.prefix)
 			var x neverendingReader = 'X'
-			fr := io.MultiReader(
+			fr := io.MultiReaderIn(context.temp,
 				text(s),
 				&x,
 			)
 			r := NewReader(fr, "boundary")
+			defer r.Free()
 			_, err := r.ReadForm(1 << 20)
 			if err == nil || err.Tag != Reader.ReadForm.MessageTooLarge {
 				t.Fatalf("ReadForm(1 << 20): %v, want MessageTooLarge", err)

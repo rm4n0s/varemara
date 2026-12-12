@@ -73,6 +73,6 @@ Go has no assembly for this package. These are loops over bytes, over texts that
 | `type_unix_test.go` | 1 | 1 | |
 | `example_test.go` | 5 examples | | all: `varemara test` has no example tests. The program `20.9-mime` is made of them |
 
-Three tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestMemory` (who owns what, under an allocator that counts) and `TestTypesStay`. 23 tests in all. No test depends on the files of the system: as in Go, the tests put tables and files of their own in their place.
+Three tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestMemory` (who owns what, under an allocator that counts) and `TestTypesStay`. 23 tests in all. The ported tests run under the leak check of the test runner: they free what the package makes. No test depends on the files of the system: as in Go, the tests put tables and files of their own in their place.
 
 Programs under `testdata/run`: `20.9-mime`, whose lines are the ones of Go's examples for this package, `mime/quotedprintable` and `mime/multipart`. The package was also compared with Go's once, see `std/net/textproto/PORT.md`: of those texts 20536 were media types and 20204 encoded words.

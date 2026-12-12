@@ -39,7 +39,6 @@ func setType(ext, typ string) {
 }
 
 func TestTypeByExtension(t *testing.T) {
-	context.allocator = context.temp
 	once = sync.Once{}
 	// initMimeForTests returns the platform-specific extension =>
 	// type tests. On Unix and Plan 9, this also tests the parsing
@@ -48,6 +47,7 @@ func TestTypeByExtension(t *testing.T) {
 	// there, which empirically it always has, for all versions of
 	// Windows.
 	typeTests := initMimeForTests()
+	defer free(typeTests)
 
 	for ext, want := range typeTests {
 		val := TypeByExtension(ext)
@@ -58,7 +58,6 @@ func TestTypeByExtension(t *testing.T) {
 }
 
 func TestTypeByExtension_LocalData(t *testing.T) {
-	context.allocator = context.temp
 	setMimeInit(func() {
 		clearMimeTypes()
 		setType(".foo", "x/foo")
@@ -74,6 +73,7 @@ func TestTypeByExtension_LocalData(t *testing.T) {
 		".sdlkfjskdlfj": "",
 		".t1":           "", // testdata shouldn't be used
 	}
+	defer free(tests)
 
 	for ext, want := range tests {
 		val := TypeByExtension(ext)
@@ -84,7 +84,6 @@ func TestTypeByExtension_LocalData(t *testing.T) {
 }
 
 func TestTypeByExtensionCase(t *testing.T) {
-	context.allocator = context.temp
 	const custom = "test/test; charset=iso-8859-1"
 	const caps = "test/test; WAS=ALLCAPS"
 
@@ -114,7 +113,6 @@ func TestTypeByExtensionCase(t *testing.T) {
 // when the string already contains parameters (e.g. "text/foo; bar=baz"), and
 // FormatMediaType returns "".
 func TestAddExtensionType_TextMIMEWithParamsDefaultCharset(t *testing.T) {
-	context.allocator = context.temp
 	setMimeInit(func() {
 		clearMimeTypes()
 	})
@@ -139,7 +137,6 @@ func TestAddExtensionType_TextMIMEWithParamsDefaultCharset(t *testing.T) {
 }
 
 func TestExtensionsByType(t *testing.T) {
-	context.allocator = context.temp
 	setMimeInit(func() {
 		clearMimeTypes()
 		setType(".gif", "image/gif")
@@ -163,6 +160,7 @@ func TestExtensionsByType(t *testing.T) {
 
 	for _, tt := range tests {
 		got, err := ExtensionsByType(tt.typ)
+		defer free(got)
 		if err != nil && tt.wantErr != "" && strings.Contains(err.Message, tt.wantErr) {
 			continue
 		}
@@ -181,8 +179,7 @@ func TestExtensionsByType(t *testing.T) {
 }
 
 func TestLookupMallocs(t *testing.T) {
-	context.allocator = context.temp
-	_ = initMimeForTests()
+	free(initMimeForTests())
 	once = sync.Once{}
 	_ = TypeByExtension(".html")
 	counting := mem.NewFailing(-1, context.temp)
@@ -195,7 +192,6 @@ func TestLookupMallocs(t *testing.T) {
 }
 
 func TestExtensionsByType2(t *testing.T) {
-	context.allocator = context.temp
 	setMimeInit(func() {
 		clearMimeTypes()
 		// Initialize built-in types like in type.go before osInitMime.
@@ -257,6 +253,7 @@ func TestExtensionsByType2(t *testing.T) {
 
 	for _, tt := range tests {
 		got, err := ExtensionsByType(tt.typ)
+		defer free(got)
 		if err != nil {
 			t.Errorf("ExtensionsByType(%q): %v", tt.typ, err)
 			continue

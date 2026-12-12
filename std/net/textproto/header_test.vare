@@ -6,7 +6,10 @@
 
 package textproto
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 type canonicalHeaderKeyTest struct {
 	in, out string
@@ -36,20 +39,22 @@ var canonicalHeaderKeyTests = []canonicalHeaderKeyTest{
 }
 
 func TestCanonicalMIMEHeaderKey(t *testing.T) {
-	context.allocator = context.temp
 	for _, tt := range canonicalHeaderKeyTests {
-		if s := CanonicalMIMEHeaderKey(tt.in); s != tt.out {
+		s := CanonicalMIMEHeaderKey(tt.in)
+		if s != tt.out {
 			t.Errorf("CanonicalMIMEHeaderKey(%q) = %q, want %q", tt.in, s, tt.out)
 		}
+		strings.Free(s)
 	}
 }
 
 // Issue #34799 add a Header method to get multiple values []string, with canonicalized key
 func TestMIMEHeaderMultipleValues(t *testing.T) {
-	context.allocator = context.temp
-	testHeader := MIMEHeader{
-		"Set-Cookie": {"cookie 1", "cookie 2"},
-	}
+	testHeader := header(func() MIMEHeader {
+		return MIMEHeader{
+			"Set-Cookie": {"cookie 1", "cookie 2"},
+		}
+	})
 	values := testHeader.Values("set-cookie")
 	n := len(values)
 	if n != 2 {

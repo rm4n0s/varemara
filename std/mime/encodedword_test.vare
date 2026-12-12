@@ -13,7 +13,6 @@ import (
 )
 
 func TestEncodeWord(t *testing.T) {
-	context.allocator = context.temp
 	utf8, iso88591 := "utf-8", "iso-8859-1"
 	tests := []struct {
 		enc      WordEncoder
@@ -28,32 +27,33 @@ func TestEncodeWord(t *testing.T) {
 		{QEncoding, iso88591, "a", "a"},
 		{QEncoding, utf8, "123 456", "123 456"},
 		{QEncoding, utf8, "\t !\"#$%&'()*+,-./ :;<>?@[\\]^_`{|}~", "\t !\"#$%&'()*+,-./ :;<>?@[\\]^_`{|}~"},
-		{QEncoding, utf8, strings.Repeat("é", 10), strings.Concat(context.temp, "=?utf-8?q?", strings.Repeat("=C3=A9", 10), "?=")},
-		{QEncoding, utf8, strings.Repeat("é", 11), strings.Concat(context.temp, "=?utf-8?q?", strings.Repeat("=C3=A9", 10), "?= =?utf-8?q?=C3=A9?=")},
-		{QEncoding, iso88591, strings.Repeat("\xe9", 22), strings.Concat(context.temp, "=?iso-8859-1?q?", strings.Repeat("=E9", 22), "?=")},
-		{QEncoding, utf8, strings.Repeat("\x80", 22), strings.Concat(context.temp, "=?utf-8?q?", strings.Repeat("=80", 21), "?= =?utf-8?q?=80?=")},
-		{BEncoding, iso88591, strings.Repeat("\xe9", 45), strings.Concat(context.temp, "=?iso-8859-1?b?", strings.Repeat("6enp", 15), "?=")},
-		{BEncoding, utf8, strings.Repeat("\x80", 48), strings.Concat(context.temp, "=?utf-8?b?", strings.Repeat("gICA", 15), "?= =?utf-8?b?gICA?=")},
+		{QEncoding, utf8, strings.Repeat("é", 10, context.temp), strings.Concat(context.temp, "=?utf-8?q?", strings.Repeat("=C3=A9", 10, context.temp), "?=")},
+		{QEncoding, utf8, strings.Repeat("é", 11, context.temp), strings.Concat(context.temp, "=?utf-8?q?", strings.Repeat("=C3=A9", 10, context.temp), "?= =?utf-8?q?=C3=A9?=")},
+		{QEncoding, iso88591, strings.Repeat("\xe9", 22, context.temp), strings.Concat(context.temp, "=?iso-8859-1?q?", strings.Repeat("=E9", 22, context.temp), "?=")},
+		{QEncoding, utf8, strings.Repeat("\x80", 22, context.temp), strings.Concat(context.temp, "=?utf-8?q?", strings.Repeat("=80", 21, context.temp), "?= =?utf-8?q?=80?=")},
+		{BEncoding, iso88591, strings.Repeat("\xe9", 45, context.temp), strings.Concat(context.temp, "=?iso-8859-1?b?", strings.Repeat("6enp", 15, context.temp), "?=")},
+		{BEncoding, utf8, strings.Repeat("\x80", 48, context.temp), strings.Concat(context.temp, "=?utf-8?b?", strings.Repeat("gICA", 15, context.temp), "?= =?utf-8?b?gICA?=")},
 	}
 
 	for _, test := range tests {
-		if s := test.enc.Encode(test.charset, test.src); s != test.exp {
+		s := test.enc.Encode(test.charset, test.src)
+		if s != test.exp {
 			t.Errorf("Encode(%q) = %q, want %q", test.src, s, test.exp)
 		}
+		strings.Free(s)
 	}
 }
 
 func TestEncodedWordLength(t *testing.T) {
-	context.allocator = context.temp
 	tests := []struct {
 		enc WordEncoder
 		src string
 	}{
-		{QEncoding, strings.Repeat("à", 30)},
-		{QEncoding, strings.Repeat("é", 60)},
-		{BEncoding, strings.Repeat("ï", 25)},
-		{BEncoding, strings.Repeat("ô", 37)},
-		{BEncoding, strings.Repeat("\x80", 50)},
+		{QEncoding, strings.Repeat("à", 30, context.temp)},
+		{QEncoding, strings.Repeat("é", 60, context.temp)},
+		{BEncoding, strings.Repeat("ï", 25, context.temp)},
+		{BEncoding, strings.Repeat("ô", 37, context.temp)},
+		{BEncoding, strings.Repeat("\x80", 50, context.temp)},
 		{QEncoding, "{$firstname} Bienvendio a Apostolica, aquà inicia el camino de tu"},
 	}
 
@@ -72,11 +72,11 @@ func TestEncodedWordLength(t *testing.T) {
 					test.src, maxEncodedWordLen, s)
 			}
 		}
+		strings.Free(s)
 	}
 }
 
 func TestDecodeWord(t *testing.T) {
-	context.allocator = context.temp
 	tests := []struct {
 		src, exp string
 		hasErr   bool
@@ -99,6 +99,7 @@ func TestDecodeWord(t *testing.T) {
 	for _, test := range tests {
 		var dec WordDecoder
 		s, err := dec.Decode(test.src)
+		defer strings.Free(s)
 		if test.hasErr && err == nil {
 			t.Errorf("Decode(%q) should return an error", test.src)
 			continue
@@ -114,7 +115,6 @@ func TestDecodeWord(t *testing.T) {
 }
 
 func TestDecodeHeader(t *testing.T) {
-	context.allocator = context.temp
 	tests := []struct {
 		src, exp string
 	}{
@@ -154,6 +154,7 @@ func TestDecodeHeader(t *testing.T) {
 	for _, test := range tests {
 		var dec WordDecoder
 		s, err := dec.DecodeHeader(test.src)
+		defer strings.Free(s)
 		if err != nil {
 			t.Errorf("DecodeHeader(%q): %v", test.src, err)
 		}
@@ -164,7 +165,6 @@ func TestDecodeHeader(t *testing.T) {
 }
 
 func TestCharsetDecoder(t *testing.T) {
-	context.allocator = context.temp
 	tests := []struct {
 		src      string
 		want     string
@@ -191,22 +191,25 @@ func TestCharsetDecoder(t *testing.T) {
 				if charset != test.charsets[i] {
 					t.Errorf("DecodeHeader(%q), got charset %q, want %q", test.src, charset, test.charsets[i])
 				}
-				content, err := io.ReadAll(input)
+				// What the reader that is returned reads is memory of
+				// context.temp, and so is the reader.
+				content, err := io.ReadAll(input, context.temp)
 				if err != nil {
 					t.Errorf("DecodeHeader(%q), error in reader: %v", test.src, err)
 				}
-				got := strings.FromBytes(content)
+				got := strings.FromBytes(content, context.temp)
 				if got != test.content[i] {
 					t.Errorf("DecodeHeader(%q), got content %q, want %q", test.src, got, test.content[i])
 				}
 				i++
 
-				r := new(strings.Reader)
+				r := new(strings.Reader, context.temp)
 				*r = strings.NewReader(got)
 				return r
 			},
 		}
 		got, err := dec.DecodeHeader(test.src)
+		defer strings.Free(got)
 		if err != nil {
 			t.Errorf("DecodeHeader(%q): %v", test.src, err)
 		}
@@ -219,7 +222,6 @@ func TestCharsetDecoder(t *testing.T) {
 func testError() io.Reader cant TestError { fail TestError("Test error") }
 
 func TestCharsetDecoderError(t *testing.T) {
-	context.allocator = context.temp
 	dec := WordDecoder{
 		CharsetReader: func(charset string, input io.Reader) io.Reader cant {
 			return try testError()

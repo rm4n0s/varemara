@@ -18,8 +18,9 @@ import (
 const head = "--b\r\nA: 1\r\n\r\n"
 
 // open returns a Reader of s with the boundary "b" that stands at its first part.
+// The caller frees it.
 func open(t *testing.T, s string) *Reader {
-	r := NewReader(text(s), "b", context.temp)
+	r := NewReader(text(s), "b")
 	if _, err := r.NextPart(); err != nil {
 		t.Fatalf("NextPart of %q: %v", s, err)
 	}
@@ -27,7 +28,6 @@ func open(t *testing.T, s string) *Reader {
 }
 
 func TestTagsOfNextPart(t *testing.T) {
-	context.allocator = context.temp
 	tests := []struct {
 		boundary, in string
 		next, raw    route
@@ -41,7 +41,8 @@ func TestTagsOfNextPart(t *testing.T) {
 	}
 	for _, tt := range tests {
 		for _, raw := range []bool{false, true} {
-			r := NewReader(text(tt.in), tt.boundary, context.temp)
+			r := NewReader(text(tt.in), tt.boundary)
+			defer r.Free()
 			var err error
 			if raw {
 				_, err = r.NextRawPart()
@@ -60,7 +61,8 @@ func TestTagsOfNextPart(t *testing.T) {
 
 	// A line behind a part that is neither a boundary nor empty.
 	for _, raw := range []bool{false, true} {
-		r := open(t, cat(head, "x\r\n--b \t \r\nA: 1\r\n\r\n\r\n--b--x\r\n"))
+		r := open(t, glue(head, "x\r\n--b \t \r\nA: 1\r\n\r\n\r\n--b--x\r\n"))
+		defer r.Free()
 		if _, err := r.NextPart(); err != nil {
 			t.Errorf("the second part: %v", err)
 		}
@@ -87,7 +89,8 @@ func TestTagsOfNextPart(t *testing.T) {
 	// Headers of more than ten megabytes.
 	for _, raw := range []bool{false, true} {
 		long := strings.Repeat("x", maxMIMEHeaderSize, context.temp)
-		r := NewReader(text(cat("--b\r\nA: ", long, "\r\n\r\n")), "b", context.temp)
+		r := NewReader(text(glue("--b\r\nA: ", long, "\r\n\r\n")), "b")
+		defer r.Free()
 		var want route = Reader.NextPart.MessageTooLarge
 		if raw {
 			want = Reader.NextRawPart.MessageTooLarge
@@ -105,7 +108,6 @@ func TestTagsOfNextPart(t *testing.T) {
 }
 
 func TestTagsOfReadForm(t *testing.T) {
-	context.allocator = context.temp
 	long := strings.Repeat("x", peekBufferSize, context.temp)
 	tests := []struct {
 		boundary, in string
@@ -113,12 +115,13 @@ func TestTagsOfReadForm(t *testing.T) {
 	}{
 		{"", "", Reader.ReadForm.EmptyBoundary},
 		{"b", "--b\r\nContent-Disposition: form-data; name=n\r\n\r\nx\r\n--b", Reader.ReadForm.UnexpectedEOF},
-		{"b", cat(head, "x\r\n--b--x\r\n--bb--\r\n"), Reader.ReadForm.UnexpectedLine},
+		{"b", glue(head, "x\r\n--b--x\r\n--bb--\r\n"), Reader.ReadForm.UnexpectedLine},
 		{"b", "--b\r\nno header\r\n\r\n", Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader.Protocol},
-		{"b", cat(long, "\r\n"), Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.ReadSlice.BufferFull},
+		{"b", glue(long, "\r\n"), Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.ReadSlice.BufferFull},
 	}
 	for _, tt := range tests {
-		r := NewReader(text(tt.in), tt.boundary, context.temp)
+		r := NewReader(text(tt.in), tt.boundary)
+		defer r.Free()
 		if _, err := r.ReadForm(10); err == nil || !err.HasRoute(tt.want) {
 			t.Errorf("%.40q: %v, want %s", tt.in, err, string(tt.want))
 		}
@@ -130,7 +133,8 @@ func TestTagsOfReadForm(t *testing.T) {
 	for range maxFormParts + 1 {
 		_, _ = b.WriteString("--b\r\nA: 1\r\n\r\n\r\n")
 	}
-	r := NewReader(text(b.String()), "b", context.temp)
+	r := NewReader(text(b.String()), "b")
+	defer r.Free()
 	if _, err := r.ReadForm(10); err == nil || !err.HasRoute(Reader.ReadForm.MessageTooLarge) {
 		t.Errorf("too many parts: %v", err)
 	}
@@ -139,7 +143,6 @@ func TestTagsOfReadForm(t *testing.T) {
 // The end of a part is EOF, the end of the input before it UnexpectedEOF; with
 // the same tags behind the decoder of quoted-printable.
 func TestTagsOfRead(t *testing.T) {
-	context.allocator = context.temp
 	var buf [16]byte
 	for _, tt := range []struct {
 		in   string
@@ -148,7 +151,8 @@ func TestTagsOfRead(t *testing.T) {
 		{"ab\r\n--b--", Part.Read.EOF},
 		{"ab", Part.Read.UnexpectedEOF},
 	} {
-		r := open(t, cat(head, tt.in))
+		r := open(t, glue(head, tt.in))
+		defer r.Free()
 		p := r.currentPart
 		if n, err := p.Read(buf[:]); err != nil || view(buf[:n]) != "ab" {
 			t.Errorf("Read of %q = %q, %v", tt.in, buf[:n], err)
@@ -161,7 +165,8 @@ func TestTagsOfRead(t *testing.T) {
 	}
 
 	const quoted = "--b\r\nContent-Transfer-Encoding: Quoted-Printable\r\n\r\n"
-	r := open(t, cat(quoted, "=61b\r\n--b--"))
+	r := open(t, glue(quoted, "=61b\r\n--b--"))
+	defer r.Free()
 	p := r.currentPart
 	if p.Header.Get("Content-Transfer-Encoding") != "" {
 		t.Error("the header of the encoding is there")
@@ -175,17 +180,20 @@ func TestTagsOfRead(t *testing.T) {
 	if _, err := p.raw.Read(buf[:]); err == nil || !err.HasRoute(partReader.Read.EOF) {
 		t.Errorf("Read of the bytes: %v", err)
 	}
-	r = open(t, cat(quoted, "=61b"))
-	p = r.currentPart
-	_, err := io.ReadAll(p)
+	cut := open(t, glue(quoted, "=61b"))
+	defer cut.Free()
+	p = cut.currentPart
+	got, err := io.ReadAll(p)
+	defer free(got)
 	if err == nil || err.Tag != Part.Read.UnexpectedEOF {
 		t.Errorf("ReadAll: %v", err)
 	}
 	if _, err := p.raw.Read(buf[:]); err == nil || !err.HasRoute(partReader.Read.UnexpectedEOF) {
 		t.Errorf("Read of the bytes: %v", err)
 	}
-	r = open(t, cat(quoted, "=\rd\r\n--b--"))
-	if _, err := r.currentPart.Read(buf[:]); err == nil || !err.HasRoute(Part.Read->Reader.Read.InvalidHexByte) {
+	bad := open(t, glue(quoted, "=\rd\r\n--b--"))
+	defer bad.Free()
+	if _, err := bad.currentPart.Read(buf[:]); err == nil || !err.HasRoute(Part.Read->Reader.Read.InvalidHexByte) {
 		t.Errorf("Read of a bad code: %v", err)
 	}
 
@@ -463,14 +471,14 @@ func TestMemory(t *testing.T) {
 	// One part after the other, with a header that the program keeps.
 	r = NewReader(text(memoryForm), "b", a)
 	var kept textproto.MIMEHeader
-	context.allocator = context.temp
 	names := make([dynamic]string)
+	defer free(names)
 	for {
 		p, err := r.NextPart()
 		if err != nil {
 			break
 		}
-		names = append(names, cat(p.FormName(), ":", p.FileName()))
+		names = append(names, glue(p.FormName(), ":", p.FileName()))
 		if p.FileName() == "one" {
 			kept = p.Header
 			p.Header = nil

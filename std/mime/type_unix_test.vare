@@ -28,7 +28,7 @@ func initMimeForTests() map[string]string {
 }
 
 func initMimeUnixTest(t *testing.T) {
-	_ = initMimeForTests()
+	free(initMimeForTests())
 	once.Do(initMime)
 	err := loadMimeGlobsFile("testdata/test.types.globs2")
 	if err != nil {
@@ -39,7 +39,6 @@ func initMimeUnixTest(t *testing.T) {
 }
 
 func TestTypeByExtensionUNIX(t *testing.T) {
-	context.allocator = context.temp
 	initMimeUnixTest(t)
 	typeTests := map[string]string{
 		".T1":       "application/test",
@@ -53,6 +52,7 @@ func TestTypeByExtensionUNIX(t *testing.T) {
 		".foo*r":    "",
 		".foo[1-3]": "",
 	}
+	defer free(typeTests)
 
 	for ext, want := range typeTests {
 		val := TypeByExtension(ext)

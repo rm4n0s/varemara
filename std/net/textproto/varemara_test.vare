@@ -268,7 +268,6 @@ func TestConn(t *testing.T) {
 	defer p.out.Free()
 	c := NewConn(&p)
 	defer c.Free()
-	context.allocator = context.temp
 	id, err := c.Cmd("HELP %d", 7)
 	if id != 0 || err != nil {
 		t.Errorf("Cmd = %d, %v", id, err)
@@ -277,36 +276,56 @@ func TestConn(t *testing.T) {
 		t.Errorf("Cmd wrote %q", s)
 	}
 	c.StartResponse(id)
-	if code, message, err := c.ReadCodeLine(110); code != 110 || message != "help follows" || err != nil {
-		t.Errorf("ReadCodeLine = %d, %q, %v", code, message, err)
+	code, message, err2 := c.ReadCodeLine(110)
+	defer strings.Free(message)
+	if code != 110 || message != "help follows" || err2 != nil {
+		t.Errorf("ReadCodeLine = %d, %q, %v", code, message, err2)
 	}
-	if text, err := c.ReadDotBytes(); strings.FromBytes(text) != "text\n" || err != nil {
-		t.Errorf("ReadDotBytes = %q, %v", text, err)
+	text, err3 := c.ReadDotBytes()
+	defer free(text)
+	if strings.FromBytes(text, context.temp) != "text\n" || err3 != nil {
+		t.Errorf("ReadDotBytes = %q, %v", text, err3)
 	}
-	if _, _, err := c.ReadCodeLine(250); err != nil {
-		t.Errorf("ReadCodeLine: %v", err)
+	_, ok, err4 := c.ReadCodeLine(250)
+	defer strings.Free(ok)
+	if err4 != nil {
+		t.Errorf("ReadCodeLine: %v", err4)
 	}
 	c.EndResponse(id)
-	if s, err := c.ReadLineBytes(); strings.FromBytes(s) != "line" || err != nil {
-		t.Errorf("ReadLineBytes = %q, %v", s, err)
+	line, err5 := c.ReadLineBytes()
+	defer free(line)
+	if strings.FromBytes(line, context.temp) != "line" || err5 != nil {
+		t.Errorf("ReadLineBytes = %q, %v", line, err5)
 	}
-	if h, err := c.ReadMIMEHeader(); h.Get("key") != "v" || err != nil {
-		t.Errorf("ReadMIMEHeader = %v, %v", h, err)
+	h, err6 := c.ReadMIMEHeader()
+	defer h.Free()
+	if h.Get("key") != "v" || err6 != nil {
+		t.Errorf("ReadMIMEHeader = %v, %v", h, err6)
 	}
-	if l, err := c.ReadDotLines(); len(l) != 2 || l[1] != "b" || err != nil {
-		t.Errorf("ReadDotLines = %q, %v", l, err)
+	l, err7 := c.ReadDotLines()
+	defer free(l) // one block
+	if len(l) != 2 || l[1] != "b" || err7 != nil {
+		t.Errorf("ReadDotLines = %q, %v", l, err7)
 	}
-	if _, s, err := c.ReadResponse(200); s != "x\ny" || err != nil {
-		t.Errorf("ReadResponse = %q, %v", s, err)
+	_, response, err8 := c.ReadResponse(200)
+	defer strings.Free(response)
+	if response != "x\ny" || err8 != nil {
+		t.Errorf("ReadResponse = %q, %v", response, err8)
 	}
-	if s, err := c.ReadContinuedLine(); s != "a b" || err != nil {
-		t.Errorf("ReadContinuedLine = %q, %v", s, err)
+	continued, err9 := c.ReadContinuedLine()
+	defer strings.Free(continued)
+	if continued != "a b" || err9 != nil {
+		t.Errorf("ReadContinuedLine = %q, %v", continued, err9)
 	}
-	if s, err := c.ReadContinuedLineBytes(); strings.FromBytes(s) != "c d" || err != nil {
-		t.Errorf("ReadContinuedLineBytes = %q, %v", s, err)
+	continuedBytes, err10 := c.ReadContinuedLineBytes()
+	defer free(continuedBytes)
+	if strings.FromBytes(continuedBytes, context.temp) != "c d" || err10 != nil {
+		t.Errorf("ReadContinuedLineBytes = %q, %v", continuedBytes, err10)
 	}
-	if s, err := c.ReadLine(); s != "e" || err != nil {
-		t.Errorf("ReadLine = %q, %v", s, err)
+	last, err11 := c.ReadLine()
+	defer strings.Free(last)
+	if last != "e" || err11 != nil {
+		t.Errorf("ReadLine = %q, %v", last, err11)
 	}
 	if _, err := c.DotReader().Read(nil); err != nil {
 		t.Errorf("DotReader: %v", err)
@@ -315,7 +334,7 @@ func TestConn(t *testing.T) {
 	id = c.Next()
 	c.StartRequest(id)
 	w := c.DotWriter()
-	_, _ = w.Write(strings.Bytes("a\n.b\n"))
+	_, _ = w.Write(strings.Bytes("a\n.b\n", context.temp))
 	_ = w.Close()
 	_ = c.PrintfLine("%s", "QUIT")
 	c.EndRequest(id)

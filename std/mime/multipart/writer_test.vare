@@ -17,11 +17,12 @@ import (
 )
 
 func TestWriter(t *testing.T) {
-	context.allocator = context.temp
-	fileContents := strings.Bytes("my file contents")
+	fileContents := strings.Bytes("my file contents", context.temp)
 
 	var b bytes.Buffer
+	defer b.Free()
 	w := NewWriter(&b)
+	defer w.Free()
 	{
 		part, err := w.CreateFormFile("myfile", "my-file.txt")
 		if err != nil {
@@ -32,7 +33,7 @@ func TestWriter(t *testing.T) {
 		if err != nil {
 			t.Fatalf("WriteField: %v", err)
 		}
-		_, err = part.Write(strings.Bytes("val"))
+		_, err = part.Write(strings.Bytes("val", context.temp))
 		if err == nil || !err.HasRoute(PartWriter.Write.Finished) {
 			t.Errorf("Write to a finished part: %v", err)
 		}
@@ -50,6 +51,7 @@ func TestWriter(t *testing.T) {
 	}
 
 	r := NewReader(&b, w.Boundary())
+	defer r.Free()
 
 	part, err := r.NextPart()
 	if err != nil {
@@ -59,10 +61,11 @@ func TestWriter(t *testing.T) {
 		t.Errorf("part 1: want form name %q, got %q", e, g)
 	}
 	slurp, err := io.ReadAll(part)
+	defer free(slurp)
 	if err != nil {
 		t.Fatalf("part 1: ReadAll: %v", err)
 	}
-	if e, g := strings.FromBytes(fileContents), strings.FromBytes(slurp); e != g {
+	if e, g := strings.FromBytes(fileContents, context.temp), strings.FromBytes(slurp, context.temp); e != g {
 		t.Errorf("part 1: want contents %q, got %q", e, g)
 	}
 
@@ -73,11 +76,12 @@ func TestWriter(t *testing.T) {
 	if g, e := part.FormName(), "key"; g != e {
 		t.Errorf("part 2: want form name %q, got %q", e, g)
 	}
-	slurp, err = io.ReadAll(part)
+	second, err := io.ReadAll(part)
+	defer free(second)
 	if err != nil {
 		t.Fatalf("part 2: ReadAll: %v", err)
 	}
-	if e, g := "val", strings.FromBytes(slurp); e != g {
+	if e, g := "val", strings.FromBytes(second, context.temp); e != g {
 		t.Errorf("part 2: want contents %q, got %q", e, g)
 	}
 
@@ -88,7 +92,6 @@ func TestWriter(t *testing.T) {
 }
 
 func TestWriterSetBoundary(t *testing.T) {
-	context.allocator = context.temp
 	tests := []struct {
 		b  string
 		ok bool
@@ -97,8 +100,8 @@ func TestWriterSetBoundary(t *testing.T) {
 		{"", false},
 		{"ungültig", false},
 		{"!", false},
-		{strings.Repeat("x", 70), true},
-		{strings.Repeat("x", 71), false},
+		{strings.Repeat("x", 70, context.temp), true},
+		{strings.Repeat("x", 71, context.temp), false},
 		{"bad!ascii!", false},
 		{"my-separator", true},
 		{"with space", true},
@@ -107,7 +110,9 @@ func TestWriterSetBoundary(t *testing.T) {
 	}
 	for i, tt := range tests {
 		var b strings.Builder
+		defer b.Free()
 		w := NewWriter(&b)
+		defer w.Free()
 		err := w.SetBoundary(tt.b)
 		got := err == nil
 		if got != tt.ok {
@@ -119,7 +124,12 @@ func TestWriterSetBoundary(t *testing.T) {
 			}
 
 			ct := w.FormDataContentType()
+			defer strings.Free(ct)
 			mt, params, err := mime.ParseMediaType(ct)
+			defer func() {
+				strings.Free(mt)
+				free(params)
+			}()
 			if err != nil {
 				t.Errorf("could not parse Content-Type %q: %v", ct, err)
 			} else if mt != "multipart/form-data" {
@@ -143,6 +153,7 @@ func TestWriterBoundaryThreads(t *testing.T) {
 	// https://codereview.appspot.com/95760043/ and reverted in
 	// https://codereview.appspot.com/117600043/
 	w := NewWriter(io.Discard)
+	defer w.Free()
 	at := &w
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -152,27 +163,34 @@ func TestWriterBoundaryThreads(t *testing.T) {
 	wg.Wait()
 }
 
-func TestSortedHeader(t *testing.T) {
+// unsortedHeader is in memory of context.temp.
+func unsortedHeader() textproto.MIMEHeader {
 	context.allocator = context.temp
-	var buf strings.Builder
-	w := NewWriter(&buf)
-	if err := w.SetBoundary("MIMEBOUNDARY"); err != nil {
-		t.Fatalf("Error setting mime boundary: %v", err)
-	}
-
-	header := textproto.MIMEHeader{
+	return textproto.MIMEHeader{
 		"A": {"2"},
 		"B": {"5", "7", "6"},
 		"C": {"4"},
 		"M": {"3"},
 		"Z": {"1"},
 	}
+}
+
+func TestSortedHeader(t *testing.T) {
+	var buf strings.Builder
+	defer buf.Free()
+	w := NewWriter(&buf)
+	defer w.Free()
+	if err := w.SetBoundary("MIMEBOUNDARY"); err != nil {
+		t.Fatalf("Error setting mime boundary: %v", err)
+	}
+
+	header := unsortedHeader()
 
 	part, err := w.CreatePart(header)
 	if err != nil {
 		t.Fatalf("Unable to create part: %v", err)
 	}
-	_, _ = part.Write(strings.Bytes("foo"))
+	_, _ = part.Write(strings.Bytes("foo", context.temp))
 
 	_ = w.Close()
 
@@ -183,7 +201,6 @@ func TestSortedHeader(t *testing.T) {
 }
 
 func TestFileContentDisposition(t *testing.T) {
-	context.allocator = context.temp
 	tests := []struct {
 		fieldname string
 		filename  string
@@ -197,7 +214,9 @@ func TestFileContentDisposition(t *testing.T) {
 		{"a\rb\nc", "e\rf\ng", `form-data; name="a%0Db%0Ac"; filename="e%0Df%0Ag"`},
 	}
 	for i, tt := range tests {
-		if found := FileContentDisposition(tt.fieldname, tt.filename); found != tt.want {
+		found := FileContentDisposition(tt.fieldname, tt.filename)
+		defer strings.Free(found)
+		if found != tt.want {
 			t.Errorf(`%d. found: "%s"; want: "%s"`, i, found, tt.want)
 		}
 	}

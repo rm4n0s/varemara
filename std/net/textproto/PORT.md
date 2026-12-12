@@ -87,6 +87,6 @@ Go has no assembly for this package. These are loops over bytes:
 | `reader_test.go` | 21, 2 benchmarks | 19 | `TestCommonHeaders` and `TestIssue46363` (the table of common keys), the benchmarks (`varemara test` has none yet) |
 | `writer_test.go` | 4 | 4 | |
 
-Six tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestDotReader`, `TestMemory` (who owns what, under an allocator that counts), `TestConn`, `TestDial` (a server and a client over TCP) and `TestPipeline` (threads that take their turns). 31 tests in all. The ported ones run with `context.temp` as their allocator.
+Seven tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestDotReader`, `TestMemory` (who owns what, under an allocator that counts), `TestConn`, `TestDial` (a server and a client over TCP), `TestPipeline` and `TestPipelineWaiters` (threads that take their turns). 32 tests in all. The ported tests keep their data, and the Readers that they read with, in `context.temp`, and free what the package makes, so the leak check of the test runner looks at it.
 
 Besides, the package was compared with Go's once, when it was ported, together with `mime` and its two packages: 122166 texts, the ones of Go's tests and others put together at random, right and damaged, through the functions of the four packages, with the whole text of every error: 1786490 equal lines. Of those texts 20242 went through this package.

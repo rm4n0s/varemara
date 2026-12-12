@@ -12,7 +12,6 @@ import (
 )
 
 func TestConsumeToken(t *testing.T) {
-	context.allocator = context.temp
 	tests := [...][3]string{
 		{"foo bar", "foo", " bar"},
 		{"bar", "bar", ""},
@@ -34,7 +33,6 @@ func TestConsumeToken(t *testing.T) {
 }
 
 func TestConsumeValue(t *testing.T) {
-	context.allocator = context.temp
 	tests := [...][3]string{
 		{"foo bar", "foo", " bar"},
 		{"bar", "bar", ""},
@@ -62,7 +60,6 @@ func TestConsumeValue(t *testing.T) {
 }
 
 func TestConsumeMediaParam(t *testing.T) {
-	context.allocator = context.temp
 	tests := [...][4]string{
 		{" ; foo=bar", "foo", "bar", ""},
 		{"; foo=bar", "foo", "bar", ""},
@@ -435,9 +432,10 @@ var parseMediaTypeTests = []mediaTypeTest{
 }
 
 func TestParseMediaType(t *testing.T) {
-	context.allocator = context.temp
 	for _, test := range parseMediaTypeTests {
 		mt, params, err := ParseMediaType(test.in)
+		defer strings.Free(mt)
+		defer free(params)
 		if err != nil {
 			if test.t != "" {
 				t.Errorf("for input %#q, unexpected error: %v", test.in, err)
@@ -489,7 +487,6 @@ var badMediaTypeTests = []badMediaTypeTest{
 }
 
 func TestParseMediaTypeBogus(t *testing.T) {
-	context.allocator = context.temp
 	for _, tt := range badMediaTypeTests {
 		mt, params, err := ParseMediaType(tt.in)
 		if err == nil {
@@ -540,9 +537,9 @@ var formatTests = []formatTest{
 }
 
 func TestFormatMediaType(t *testing.T) {
-	context.allocator = context.temp
 	for i, tt := range formatTests {
 		got := FormatMediaType(tt.typ, tt.params)
+		defer strings.Free(got)
 		if got != tt.want {
 			t.Errorf("%d. FormatMediaType(%q, %v) = %q; want %q", i, tt.typ, tt.params, got, tt.want)
 		}
@@ -550,14 +547,16 @@ func TestFormatMediaType(t *testing.T) {
 			continue
 		}
 		typ, params, err := ParseMediaType(got)
+		defer strings.Free(typ)
+		defer free(params)
 		if err != nil {
 			t.Errorf("%d. ParseMediaType(%q) err: %v", i, got, err)
 		}
-		if typ != strings.ToLower(tt.typ) {
+		if typ != strings.ToLower(tt.typ, context.temp) {
 			t.Errorf("%d. ParseMediaType(%q) typ = %q; want %q", i, got, typ, tt.typ)
 		}
 		for k, v := range tt.params {
-			k = strings.ToLower(k)
+			k = strings.ToLower(k, context.temp)
 			if params[k] != v {
 				t.Errorf("%d. ParseMediaType(%q) params[%s] = %q; want %q", i, got, k, params[k], v)
 			}

@@ -13,9 +13,10 @@ import (
 )
 
 func TestPrintfLine(t *testing.T) {
-	context.allocator = context.temp
 	var buf strings.Builder
 	bw := bufio.NewWriter(&buf)
+	defer buf.Free()
+	defer bw.Free()
 	w := NewWriter(&bw)
 	err := w.PrintfLine("foo %d", 123)
 	if s := buf.String(); s != "foo 123\r\n" || err != nil {
@@ -24,12 +25,13 @@ func TestPrintfLine(t *testing.T) {
 }
 
 func TestDotWriter(t *testing.T) {
-	context.allocator = context.temp
 	var buf strings.Builder
 	bw := bufio.NewWriter(&buf)
+	defer buf.Free()
+	defer bw.Free()
 	w := NewWriter(&bw)
 	d := w.DotWriter()
-	n, err := d.Write(strings.Bytes("abc\n.def\n..ghi\n.jkl\n."))
+	n, err := d.Write(strings.Bytes("abc\n.def\n..ghi\n.jkl\n.", context.temp))
 	if n != 21 || err != nil {
 		t.Fatalf("Write: %d, %s", n, err)
 	}
@@ -41,9 +43,10 @@ func TestDotWriter(t *testing.T) {
 }
 
 func TestDotWriterCloseEmptyWrite(t *testing.T) {
-	context.allocator = context.temp
 	var buf strings.Builder
 	bw := bufio.NewWriter(&buf)
+	defer buf.Free()
+	defer bw.Free()
 	w := NewWriter(&bw)
 	d := w.DotWriter()
 	n, err := d.Write([]byte{})
@@ -58,9 +61,10 @@ func TestDotWriterCloseEmptyWrite(t *testing.T) {
 }
 
 func TestDotWriterCloseNoWrite(t *testing.T) {
-	context.allocator = context.temp
 	var buf strings.Builder
 	bw := bufio.NewWriter(&buf)
+	defer buf.Free()
+	defer bw.Free()
 	w := NewWriter(&bw)
 	d := w.DotWriter()
 	_ = d.Close()
