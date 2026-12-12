@@ -520,6 +520,42 @@ func TestFailedReadFormKeepsNothing(t *testing.T) {
 	}
 }
 
+// ReadForm keeps nothing in context.temp for each part, however long the
+// parameters of its header are.
+func TestReadFormScratch(t *testing.T) {
+	const parts, size = 20, 100 << 10
+	long := strings.Repeat("x", size, context.temp)
+	var b strings.Builder
+	defer b.Free()
+	for range parts {
+		_, _ = b.WriteString("--b\r\nContent-Disposition: form-data; name=a; x=\"")
+		_, _ = b.WriteString(long)
+		_, _ = b.WriteString("\"\r\n\r\nv\r\n")
+	}
+	_, _ = b.WriteString("--b--\r\n")
+	from := strings.NewReader(b.String())
+	r := NewReader(&from, "b")
+	defer r.Free()
+	temp := mem.NewTracking()
+	defer temp.Destroy()
+	var form *Form
+	func() {
+		context.temp = temp.Allocator()
+		f, err := r.ReadForm(1 << 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		form = f
+	}()
+	defer form.Free()
+	if n := len(form.Value["a"]); n != parts {
+		t.Errorf("%d values", n)
+	}
+	if n := temp.Bytes(); n > 2*size {
+		t.Errorf("context.temp holds %d bytes after %d parts with %d each", n, parts, size)
+	}
+}
+
 // What needs no memory of its own: a Writer takes its lines from context.allocator
 // and gives them back, and Read and Write take nothing.
 func TestMemoryOfWriter(t *testing.T) {

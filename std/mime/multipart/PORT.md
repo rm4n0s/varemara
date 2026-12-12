@@ -61,7 +61,8 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 ## Memory
 
 - `NewReader` allocates the `Reader`, its buffer of 4096 bytes and the boundary; a part takes its header, and its names when the program asks for them. `Reader.Free` gives all of it back.
-- `ReadForm` allocates the `Form` and everything in it, `Form.Free` gives it back. When `ReadForm` fails there is neither memory nor a file.
+- `ReadForm` allocates the `Form` and everything in it, `Form.Free` gives it back. When `ReadForm` fails there is neither memory nor a file, and the `Reader` holds none of the form's allocator. The header of the part that it stopped in goes with the form.
+- What `ReadForm` needs to parse the headers of the parts is an arena of its own, which is emptied after each part: a form of many parts with long headers leaves nothing in `context.temp`.
 - `FormDataContentType` and `FileContentDisposition` allocate one string, freed with `strings.Free(s, a)`.
 - `Part.FormName` does not allocate a result: the text belongs to the part. The first call parses the header of the part, into memory of the `Reader`.
 - `Part.FileName` does not allocate a result: the text belongs to the part, as the one of `FormName`.

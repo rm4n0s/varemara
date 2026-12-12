@@ -111,6 +111,11 @@ func (r *Reader) readForm(form *Form, file *os.File, maxMemory int64, a mem.Allo
 	}
 	var copyBuf []byte
 	defer func() { free(copyBuf, a) }()
+	// FormName and FileName parse a header of the part, which may have
+	// megabytes. What that takes of context.temp is given back before the
+	// next part: the caller cannot empty it before ReadForm returns.
+	scratch := mem.NewArena(4096)
+	defer scratch.Destroy()
 	for {
 		why := try r.nextPart(false, maxMemoryBytes, maxHeaders, a)
 		if why.kind == noMoreParts {
@@ -125,11 +130,15 @@ func (r *Reader) readForm(form *Form, file *os.File, maxMemory int64, a mem.Allo
 		}
 		maxParts--
 
-		name := p.FormName()
+		// The two strings are parts of the Part, not of the scratch.
+		temp := context.temp
+		context.temp = scratch
+		name, filename := p.FormName(), p.FileName()
+		context.temp = temp
+		scratch.Reset()
 		if name == "" {
 			continue
 		}
-		filename := p.FileName()
 
 		// Multiple values for the same key (one map entry, longer slice) are cheaper
 		// than the same number of values for different keys (many map entries), but
