@@ -1,0 +1,18 @@
+5 lines, 25 words, 152 bytes, 16 different words
+the       4 ****
+dog       2 **
+don't     2 **
+fox       2 **
+stop      2 **
+αετός     2 **
+πετά      2 **
+brown     1 *
+does      1 *
+jumps     1 *
+lazy      1 *
+not       1 *
+over      1 *
+quick     1 *
+sleeps    1 *
+αετόσ     1 *
+missing.txt is not there: true

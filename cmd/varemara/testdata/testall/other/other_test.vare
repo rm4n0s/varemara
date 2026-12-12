@@ -1,0 +1,5 @@
+package other
+
+import "testing"
+
+func TestOther(t *testing.T) { t.Error("in another module") }

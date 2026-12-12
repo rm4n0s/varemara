@@ -199,3 +199,21 @@ func TestNoMemory(t *testing.T) {
 		t.Errorf("bounds %v %v, since %d, back %d", start.Before(q), end.After(q), int64(since), back.Unix())
 	}
 }
+
+// A failure leaves the array of the caller as it was, also when the text
+// has no room in it (step 11.27).
+func TestAppendTextKeepsArray(t *testing.T) {
+	b := make([dynamic]byte, 0, 4)
+	b = append(b, "ab"...)
+	if _, err := Date(12345, 1, 1, 0, 0, 0, 0, UTC).AppendText(b); !err.HasRoute(Time.AppendText.YearOutOfRange) {
+		t.Errorf("error = %v", err)
+	}
+	if bytesView(b[:]) != "ab" {
+		t.Errorf("the array is %q", bytesView(b[:]))
+	}
+	b, err := Date(2026, 12, 12, 1, 2, 3, 456, UTC).AppendText(b)
+	if err != nil || bytesView(b[:]) != "ab2026-12-12T01:02:03.000000456Z" {
+		t.Errorf("%q, %v", bytesView(b[:]), err)
+	}
+	free(b)
+}

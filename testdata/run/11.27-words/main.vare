@@ -1,0 +1,115 @@
+package main
+
+// A word counter over a file: os, bufio, strings, unicode, sort and fmt
+// together. The output is the one of the same program in Go.
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"unicode"
+)
+
+const text = "The quick brown fox jumps over the lazy dog.\n" +
+	"The dog sleeps; the fox does not.\n" +
+	"\n" +
+	"αετός πετά, αετός πετά: ΑΕΤΌΣ.\n" +
+	"don't stop, DON'T STOP"
+
+type count struct {
+	word string
+	n    int
+}
+
+// A counter holds what was counted. The words are its own memory.
+type counter struct {
+	lines, words, bytes int
+	seen                map[string]int
+}
+
+func (c *counter) line(s string) {
+	c.lines++
+	c.bytes += len(s)
+	fields := strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' })
+	defer free(fields)
+	for _, f := range fields {
+		c.words++
+		word := strings.ToLower(f)
+		if _, ok := c.seen[word]; ok {
+			c.seen[word]++
+			strings.Free(word)
+			continue
+		}
+		c.seen[word] = 1
+	}
+}
+
+// read counts the words of the file with the name given.
+func (c *counter) read(name string) cant {
+	f := try os.Open(name)
+	defer func() { _ = f.Close() }()
+	s := bufio.NewScanner(&f)
+	defer s.Free()
+	for s.Scan() {
+		c.line(s.Text())
+	}
+	try s.Err()
+}
+
+// sorted returns the words, the most frequent first.
+func (c *counter) sorted() []count {
+	list := make([dynamic]count, 0, len(c.seen))
+	for w, n := range c.seen {
+		list = append(list, count{w, n})
+	}
+	sort.Slice(list[:], func(i, j int) bool {
+		if list[i].n != list[j].n {
+			return list[i].n > list[j].n
+		}
+		return list[i].word < list[j].word
+	})
+	return list[:]
+}
+
+func (c *counter) free() {
+	for w := range c.seen {
+		strings.Free(w)
+	}
+	free(c.seen)
+}
+
+func run() cant {
+	dir := try os.MkdirTemp("", "words")
+	defer strings.Free(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
+	name := filepath.Join(dir, "text.txt")
+	defer strings.Free(name)
+	try os.WriteFile(name, strings.Bytes(text, context.temp), 0o600)
+
+	c := counter{seen: make(map[string]int)}
+	defer c.free()
+	try c.read(name)
+	fmt.Printf("%d lines, %d words, %d bytes, %d different words\n", c.lines, c.words, c.bytes, len(c.seen))
+	list := c.sorted()
+	defer free(list)
+	for _, e := range list {
+		fmt.Printf("%-8s %2d %s\n", e.word, e.n, strings.Repeat("*", e.n, context.temp))
+	}
+
+	missing := filepath.Join(dir, "missing.txt")
+	defer strings.Free(missing)
+	if err := c.read(missing); err != nil {
+		fmt.Println("missing.txt is not there:", notExist(err))
+	}
+}
+
+func notExist(err error) bool { return err.Tag.Name == "NotExist" }
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println("failed:", err)
+	}
+}

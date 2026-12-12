@@ -101,10 +101,10 @@ func TestTestCommandErrors(t *testing.T) {
 		{"-run without its text", []string{"test", "-run"}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
 		{"two directories", []string{"test", "a", "b"}, tagBuildUsage, "dispatch->cmdTest.BuildUsage"},
 		{"-no-fate", []string{"test", "-no-fate", vtestData + "8.1-pass"}, tagNoFateInTest, "dispatch->cmdTest.NoFateInTest"},
-		{"no such directory", []string{"test", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdTest->runBuild->Build->Config.LoadTest->FindModule.ModuleNotFound"},
-		{"a file", []string{"test", vtestData + "8.1-pass/calc.vare"}, build.TagNotADirectory, "dispatch->cmdTest->runBuild->Build->Config.LoadTest.NotADirectory"},
-		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->runBuild->Build->FindCC.CCNotFound"},
-		{"the native backend", []string{"test", "-backend", "native", vtestData + "8.1-pass"}, build.TagNotImplemented, "dispatch->cmdTest->runBuild->Build.NotImplemented"},
+		{"no such directory", []string{"test", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->Config.LoadTest->FindModule.ModuleNotFound"},
+		{"a file", []string{"test", vtestData + "8.1-pass/calc.vare"}, build.TagNotADirectory, "dispatch->cmdTest->testPackage->runBuild->Build->Config.LoadTest.NotADirectory"},
+		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->FindCC.CCNotFound"},
+		{"the native backend", []string{"test", "-backend", "native", vtestData + "8.1-pass"}, build.TagNotImplemented, "dispatch->cmdTest->testPackage->runBuild->Build.NotImplemented"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -130,7 +130,7 @@ func TestTestCommandErrors(t *testing.T) {
 		t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "no-such-tmp"))
 		_, err := dispatch([]string{"test", vtestData + "8.1-pass"}, &bytes.Buffer{}, &bytes.Buffer{})
 		appErr, ok := errors.FromError(err)
-		if !ok || !appErr.HasRoute("dispatch->cmdTest.WorkDirFailed") {
+		if !ok || !appErr.HasRoute("dispatch->cmdTest->testPackage.WorkDirFailed") {
 			t.Errorf("err %v", err)
 		}
 	})

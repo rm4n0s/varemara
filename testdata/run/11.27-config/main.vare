@@ -1,0 +1,170 @@
+package main
+
+// A reader of a small configuration: the defaults, then a file with lines
+// "key = value", then the flags of the command line: flag, os, bufio,
+// strings, strconv, time and fmt together. The output is the one of the
+// same program in Go, where the text of an error is the one that is
+// written out here.
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"mem"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type config struct {
+	host    string
+	port    int
+	timeout time.Duration
+	ratio   float64
+	debug   bool
+	tags    [dynamic]string
+}
+
+const file = "# a comment\n" +
+	"host = example.com\n" +
+	"port=8080\n" +
+	"  timeout =  1m30s \n" +
+	"\n" +
+	"tags = red, green ,blue\n"
+
+const broken = "host = a\nport = 80a\n"
+
+// set sets the field of c that the key names.
+func (c *config) set(key, value string) cant UnknownKey, BadPort {
+	switch key {
+	case "host":
+		c.host = value
+	case "port":
+		n := try strconv.Atoi(value)
+		if n < 1 || n > 65535 {
+			fail BadPort("the port is not between 1 and 65535", port: n)
+		}
+		c.port = n
+	case "timeout":
+		c.timeout = try time.ParseDuration(value)
+	case "ratio":
+		c.ratio = try strconv.ParseFloat(value, 64)
+	case "debug":
+		c.debug = try strconv.ParseBool(value)
+	case "tags":
+		for _, t := range strings.Split(value, ",") {
+			c.tags = append(c.tags, strings.TrimSpace(t))
+		}
+	default:
+		fail UnknownKey("no such key", key: key)
+	}
+}
+
+// load reads the file with the name given. A line that is wrong ends it.
+func (c *config) load(name string) cant {
+	f := try os.Open(name)
+	defer func() { _ = f.Close() }()
+	s := bufio.NewScanner(&f)
+	defer s.Free()
+	for n := 1; s.Scan(); n++ {
+		line := strings.TrimSpace(strings.Clone(s.Text()))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			fmt.Printf("line %d: no value: %q\n", n, line)
+			continue
+		}
+		if err := c.set(strings.TrimSpace(key), strings.TrimSpace(value)); err != nil {
+			fmt.Printf("line %d: ", n)
+			fail err
+		}
+	}
+	try s.Err()
+}
+
+// parse makes the configuration of a program that is called with args.
+func parse(dir string, args ...string) config cant {
+	c := config{host: "localhost", port: 80, ratio: 0.5}
+	fs := flag.NewFlagSet("server", flag.ContinueOnError)
+	fs.SetOutput(os.Stdout)
+	name := fs.String("config", "", "read the `file`")
+	fs.BoolVar(&c.debug, "debug", false, "print everything")
+	set := fs.Bool("show", false, "show the flags")
+	var later [dynamic]string
+	fs.Func("set", "set a `key=value`, as often as needed", func(s string) cant NoValue {
+		if !strings.Contains(s, "=") {
+			fail NoValue("no value")
+		}
+		later = append(later, s)
+	})
+	try fs.Parse(args)
+	if *name != "" {
+		try c.load(filepath.Join(dir, *name))
+	}
+	for _, s := range later {
+		key, value, _ := strings.Cut(s, "=")
+		try c.set(key, value)
+	}
+	if *set {
+		fs.Visit(func(f *flag.Flag) { fmt.Printf("  -%s\n", f.Name) })
+	}
+	return c
+}
+
+func main() {
+	// The memory of the whole program is one arena.
+	arena := mem.NewArena(4096)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	dir, err := os.MkdirTemp("", "config")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	for name, text := range map[string]string{"good.conf": file, "broken.conf": broken} {
+		if err := os.WriteFile(filepath.Join(dir, name), strings.Bytes(text), 0o600); err != nil {
+			fmt.Println(err)
+		}
+	}
+
+	runs := [][]string{
+		[]string{},
+		[]string{"-config", "good.conf"},
+		[]string{"-config=good.conf", "-debug", "-show", "-set", "ratio=2.5e-3", "-set", "port=443", "-set=tags=x"},
+		[]string{"-config", "broken.conf"},
+		[]string{"-set", "port=70000"},
+		[]string{"-set", "color=red"},
+		[]string{"-set", "nothing"},
+		[]string{"-h"},
+	}
+	for _, args := range runs {
+		fmt.Println("server", strings.Join(args, " "))
+		c, err := parse(dir, args...)
+		if err != nil {
+			fmt.Println("error:", text(err))
+			continue
+		}
+		fmt.Printf("%+v\n", c)
+	}
+}
+
+// text returns the message of an error as Go's has it.
+func text(err error) string {
+	value, _ := err.String("value")
+	num, _ := err.String("num")
+	name, _ := err.String("name")
+	why, _ := err.String("why")
+	switch err.Tag.Name {
+	case "Syntax":
+		return fmt.Sprintf("strconv.Atoi: parsing %q: %s", num, err.Message)
+	case "BadValue":
+		return fmt.Sprintf("invalid value %q for flag -%s: %s", value, name, why)
+	}
+	return err.Message
+}

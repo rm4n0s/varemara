@@ -23,7 +23,7 @@ func TestRun(t *testing.T) {
 		// The directory of this test has no source file of Varemara.
 		{"build", []string{"build"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdBuild->runBuild->Build->Config.LoadProgram->Config.load->loader.parse.NoSourceFiles"}},
 		{"run", []string{"run"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdRun->runBuild->Build->Config.LoadProgram->Config.load->loader.parse.NoSourceFiles"}},
-		{"test", []string{"test"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdTest->runBuild->Build->Config.LoadTest->loader.parse.NoSourceFiles"}},
+		{"test", []string{"test"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdTest->testPackage->runBuild->Build->Config.LoadTest->loader.parse.NoSourceFiles"}},
 		// The directory of this test has no source file of Varemara.
 		{"cant", []string{"cant", "F"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdCant->Load->Config.Load->Config.load->loader.parse.NoSourceFiles"}},
 		{"grows", []string{"grows", "F"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdGrows->Load->Config.Load->Config.load->loader.parse.NoSourceFiles"}},

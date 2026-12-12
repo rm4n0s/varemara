@@ -1,0 +1,39 @@
+server 
+{host:localhost port:80 timeout:0 ratio:0.5 debug:false tags:[]}
+server -config good.conf
+{host:example.com port:8080 timeout:90000000000 ratio:0.5 debug:false tags:[red green blue]}
+server -config=good.conf -debug -show -set ratio=2.5e-3 -set port=443 -set=tags=x
+  -config
+  -debug
+  -set
+  -show
+{host:example.com port:443 timeout:90000000000 ratio:0.0025 debug:true tags:[red green blue x]}
+server -config broken.conf
+line 2: error: strconv.Atoi: parsing "80a": invalid syntax
+server -set port=70000
+error: the port is not between 1 and 65535
+server -set color=red
+error: no such key
+server -set nothing
+invalid value "nothing" for flag -set: no value
+Usage of server:
+  -config file
+    	read the file
+  -debug
+    	print everything
+  -set key=value
+    	set a key=value, as often as needed
+  -show
+    	show the flags
+error: invalid value "nothing" for flag -set: no value
+server -h
+Usage of server:
+  -config file
+    	read the file
+  -debug
+    	print everything
+  -set key=value
+    	set a key=value, as often as needed
+  -show
+    	show the flags
+error: flag: help requested

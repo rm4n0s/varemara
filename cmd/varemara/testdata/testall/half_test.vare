@@ -1,0 +1,9 @@
+package all
+
+import "testing"
+
+func TestHalf(t *testing.T) {
+	if Half(4) != 2 {
+		t.Error("Half(4)")
+	}
+}

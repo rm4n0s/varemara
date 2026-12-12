@@ -1,0 +1,123 @@
+package main
+
+// A table printer: strconv, the widths of fmt, strings and time together,
+// with times that are fixed. The output is the one of the same program in
+// Go.
+
+import (
+	"fmt"
+	"mem"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type align int
+
+const (
+	left align = iota
+	right
+	center
+)
+
+type column struct {
+	title string
+	align align
+}
+
+// pad returns s with spaces around it up to the width, in temporary memory.
+func pad(s string, width int, a align) string {
+	n := width - utf8.RuneCountInString(s)
+	if n <= 0 {
+		return s
+	}
+	switch a {
+	case right:
+		return fmt.Tprintf("%*s", width, s)
+	case center:
+		return strings.Concat(context.temp, strings.Repeat(" ", n/2, context.temp), s, strings.Repeat(" ", n-n/2, context.temp))
+	}
+	return fmt.Tprintf("%-*s", width, s)
+}
+
+func rule(widths []int) {
+	for _, w := range widths {
+		fmt.Print("+", strings.Repeat("-", w+2, context.temp))
+	}
+	fmt.Println("+")
+}
+
+func table(columns []column, rows [][]string) {
+	widths := make([]int, len(columns), context.temp)
+	for i, c := range columns {
+		widths[i] = len(c.title)
+	}
+	for _, row := range rows {
+		for i, cell := range row {
+			if n := utf8.RuneCountInString(cell); n > widths[i] {
+				widths[i] = n
+			}
+		}
+	}
+	rule(widths)
+	for i, c := range columns {
+		fmt.Printf("| %s ", pad(c.title, widths[i], center))
+	}
+	fmt.Println("|")
+	rule(widths)
+	for _, row := range rows {
+		for i, cell := range row {
+			fmt.Printf("| %s ", pad(cell, widths[i], columns[i].align))
+		}
+		fmt.Println("|")
+	}
+	rule(widths)
+}
+
+type order struct {
+	id    int64
+	name  string
+	price float64
+	paid  bool
+	at    time.Time
+	took  time.Duration
+}
+
+func main() {
+	// Everything that the table needs is temporary: an arena that goes away
+	// as a whole.
+	arena := mem.NewArena(4096)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	zone := time.FixedZone("EET", 2*60*60)
+	orders := []order{
+		order{7, "αετός", 1234.5, true, time.Date(2026, time.December, 12, 1, 2, 3, 0, time.UTC), 90 * time.Second},
+		order{1024, "a longer name", 0.1 + 0.2, false, time.Date(2024, time.February, 29, 23, 59, 59, 999e6, zone), 1500 * time.Microsecond},
+		order{-3, "tab\there", 1e21, true, time.Unix(0, 0).UTC(), 26*time.Hour + 3*time.Minute},
+	}
+	columns := []column{column{"id", right}, column{"name", left}, column{"price", right}, column{"paid", center}, column{"at", left}, column{"day", left}, column{"took", right}}
+	rows := make([dynamic][]string, 0, len(orders))
+	for _, o := range orders {
+		row := make([]string, len(columns))
+		copy(row, []string{
+			strconv.FormatInt(o.id, 10),
+			strconv.Quote(o.name),
+			strconv.FormatFloat(o.price, 'f', 2, 64),
+			strconv.FormatBool(o.paid),
+			o.at.Format("2006-01-02 15:04:05 MST"),
+			o.at.Format("Mon 2 Jan"),
+			o.took.String(),
+		})
+		rows = append(rows, row)
+	}
+	table(columns, rows[:])
+
+	total := 0.0
+	for _, o := range orders[:2] {
+		total += o.price
+	}
+	_, _ = fmt.Fprintf(os.Stdout, "%8.3f|%-8s|%+d|%08.2f|%x|%v\n", total, "total", len(orders), -total, "id", orders[1].at.Sub(orders[2].at))
+	fmt.Printf("%6.2f%%|%q|%v|%T\n", 12.3456, 'x', columns[1], rows[:])
+}

@@ -1658,16 +1658,20 @@ func bytesView(b []byte) string {
 // (e.g., the year is out of range), then it fails, with YearOutOfRange or
 // with ZoneHourOutOfRange.
 //
-// A failure leaves the dynamic array of the caller as it was, but for the
-// memory that it may have grown into.
+// A failure leaves the dynamic array of the caller as it was: the text is
+// written on the stack first, since a function that fails cannot give back
+// an array that has grown.
 func (t Time) AppendText(b [dynamic]byte) [dynamic]byte cant YearOutOfRange, ZoneHourOutOfRange {
-	b, why := t.appendStrictRFC3339(b)
+	var buf [64]byte // the longest text, with a year of 12 digits, has 43 bytes
+	stack := mem.NewStackFallback(buf[:])
+	text, why := t.appendStrictRFC3339(make([dynamic]byte, 0, len(buf), &stack))
 	switch why {
 	case strictYear:
 		fail YearOutOfRange("Time.AppendText: year outside of range [0,9999]")
 	case strictZone:
 		fail ZoneHourOutOfRange("Time.AppendText: timezone hour outside of range [0,23]")
 	}
+	b = append(b, text[:]...)
 	return b
 }
 

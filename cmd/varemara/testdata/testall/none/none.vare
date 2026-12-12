@@ -1,0 +1,4 @@
+package none
+
+// None is nothing.
+const None = 0

@@ -1,0 +1,5 @@
+package mistake
+
+import "testing"
+
+func TestMistake(t *testing.T) { t.Error(nothing) }

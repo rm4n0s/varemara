@@ -1582,3 +1582,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Found in step 11.17:** `Time.AppendText` of `time` fails after its array may have grown. Step 11.27 corrects it.
   - **For M25:** the loops of the encodings are the best candidates for vectors so far (the sections SIMD).
   - **The choices are `docs/QUESTIONS.md` 75.**
+
+## 11.27 Tier 1 together
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-11.27-tier1
+- **Summary:** the library of the milestone M11 as a whole: one command runs the tests of every package of it, three programs use many packages at once, and the version is 0.0.12.
+- **Main files:** `internal/build/list.go` (`ListPackages`) and `cmd/varemara/test.go` (`varemara test dir/...`) with `cmd/varemara/testall_test.go` and its tree `cmd/varemara/testdata/testall`; `std/time/time.vare` (`AppendText`); the programs `testdata/run/11.27-words` (a word counter over a file), `11.27-table` (a table printer) and `11.27-config` (a reader of a configuration with flags); `docs/SPEC.md` §15 and §16.1.
+- **Tests:** `varemara test std/...` passes for every package of the library, with gcc and with clang, plain and with `-sanitize`. `portcheck` is silent for every package of tier 1 (`TestPortedPackages`). The three programs print what the same programs print in Go, and are clean under the sanitizers.
+- **Deviations and follow-ups:**
+  - **Corrected:** `Time.AppendText` of step 11.17 failed after the array of the caller may have grown, which left the caller with memory that was gone. It writes the text on the stack first. The rule for such functions is in `docs/QUESTIONS.md` 75.
+  - **What a package of the library prints while its tests pass** is shown with `-v` only, as with the go command.
+  - **M11 is finished:** 45 packages of the library have tests, and tier 1 of SPEC §17.2 is complete.
