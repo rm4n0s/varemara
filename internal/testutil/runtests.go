@@ -20,18 +20,14 @@ const wantFailFile = "want-fail"
 
 // TestPackage runs "varemara test" with the compiler at the path given,
 // the flags of the variant and the flags of the file "flags" of dir, on
-// the package in dir, for at most ten minutes, and returns what it did. A
-// package takes seconds by itself; the suite runs many at the same time.
-// The exception is a package with much of the library below it that goes
-// through C with -release or a sanitizer: the tests of net/http, with the TLS
-// below them, are half a million lines of C, which takes a compiler about
-// five minutes.
+// the package in dir, for at most the time that timeLimit gives it, and
+// returns what it did.
 // print and println of the tests go to the standard error output, as in
 // any program. With the flag -v the compiler says there first which backend it
 // uses; that line is left out, since it is not the same in every variant.
 func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
-	args := append([]string{"-k", "5", "600", compiler, "test"}, v.Flags...)
+	args := append([]string{"-k", "5", timeLimit(dir), compiler, "test"}, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
 	var stdout, stderr bytes.Buffer
@@ -53,6 +49,22 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 		_, said, _ = bytes.Cut(said, []byte("\n"))
 	}
 	return Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: said}
+}
+
+// timeLimit returns how many seconds "varemara test" may take on the package in
+// dir. A package takes seconds by itself; the suite runs many at the same time,
+// and five minutes are there against a test that hangs. The packages with
+// net/http below them have ten: with the TLS below it their tests are half a
+// million lines of C, which takes a compiler about five minutes with -release or
+// a sanitizer.
+func timeLimit(dir string) string {
+	dir = filepath.ToSlash(filepath.Clean(dir))
+	for _, large := range []string{"std/net/http", "std/net/http/httptest", "std/net/http/httputil", "examples/http"} {
+		if strings.HasSuffix(dir, "/"+large) {
+			return "600"
+		}
+	}
+	return "300"
 }
 
 // RunTests is the harness for one package with tests in Varemara: it

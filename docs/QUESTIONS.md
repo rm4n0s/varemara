@@ -2576,6 +2576,8 @@ That is 170 steps after the ones that are waiting now.
 
 **What I chose.** The limit is ten minutes for every package. It is there against a test that hangs.
 
+**Changed by the review of M22.** Ten minutes are now only for the packages with `net/http` below them (`std/net/http`, its `httptest` and `httputil`, and `examples/http`); the others have five again (`timeLimit` in `internal/testutil`).
+
 **If you choose otherwise.** The C backend could split a large program into several files and compile them side by side, or compile the tests of a package with less optimizing. Either is a step of its own.
 
 ## 187. The server of examples/http is the one of httptest (2026-12-12, step 22.10)

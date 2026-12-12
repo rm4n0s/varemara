@@ -35,3 +35,24 @@ func TestNonEmptyLines(t *testing.T) {
 		t.Errorf("lines: %q", got)
 	}
 }
+
+func TestTimeLimit(t *testing.T) {
+	tests := []struct {
+		dir  string
+		want string
+	}{
+		{"../../std/net/http", "600"},
+		{"../../std/net/http/httptest", "600"},
+		{"../../std/net/http/httputil", "600"},
+		{"../../examples/http", "600"},
+		{"../../std/net/http/internal", "300"},
+		{"../../std/net", "300"},
+		{"../../std/crypto/tls", "300"},
+		{"../../testdata/vtest/http", "300"},
+	}
+	for _, tt := range tests {
+		if got := timeLimit(tt.dir); got != tt.want {
+			t.Errorf("timeLimit(%q) = %s, want %s", tt.dir, got, tt.want)
+		}
+	}
+}
