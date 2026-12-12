@@ -1525,8 +1525,8 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **The options.**
 1. `-qualified`: your word. Everybody who knows the goal knows what is meant; an outsider reads a claim into it.
-2. `-checked` (recommended): says what happens. The compiler writes plain code and a checker compares it with the lowered form.
-3. `-plain` or `-no-opt`: says half of it, the part without the checker.
+2. `-checked` (recommended): says what happens. The compiler writes plain code and a validator compares it with the lowered form.
+3. `-plain` or `-no-opt`: says half of it, the part without the validator.
 
 **What I chose.** `-checked`, and the spec calls it "the checked mode" and says once that it is what the goal calls the qualified mode (SPEC §22.4, P41).
 
@@ -1589,24 +1589,24 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 **The question.** "No optimization of its own and only documented shapes" leaves open what else the mode does.
 
 **What I chose (SPEC §22.4).**
-- **Vectors are loops**, as with `-no-simd`. Otherwise the checker needs a model of every SSE and AVX instruction, which is most of the work of the checker again. Vectors in the checked mode are in SPEC §19 as open.
-- **Through C, the C is strict C** (entry 108). The checker then has to read one small subset of C, without jumps. The price: `-checked -backend c` waits for the milestone of strict C, which is why that one stands before.
-- **The lowered form goes through a file** that the backend reads again and the checker reads too. Without that, the checker would compare the machine code with what the writer of the file says the backend was given, and that writer would be code to trust.
+- **Vectors are loops**, as with `-no-simd`. Otherwise the validator needs a model of every SSE and AVX instruction, which is most of the work of the validator again. Vectors in the checked mode are in SPEC §19 as open.
+- **Through C, the C is strict C** (entry 108). The validator then has to read one small subset of C, without jumps. The price: `-checked -backend c` waits for the milestone of strict C, which is why that one stands before.
+- **The lowered form goes through a file** that the backend reads again and the validator reads too. Without that, the validator would compare the machine code with what the writer of the file says the backend was given, and that writer would be code to trust.
 - **No cache.**
 - **`-release` stays allowed** with the C backend: what the C compiler's optimizer does is for the qualification of that C compiler.
 
 **If you choose otherwise.** Each is a line of step 28.1, but vectors in the mode are several steps of M29.
 
-## 101. The checker compares; it does not prove (2026-12-12, the plan of M26 to M32)
+## 101. The validator compares; it does not prove (2026-12-12, the plan of M26 to M32)
 
 **The question.** How translation validation is done.
 
 **The options.**
-1. **Comparing terms** (recommended): the checker runs the machine code of a block through its own model of the instructions and the lowered operations through its own reading of them, and the values must be the same expressions after a short list of steps. This is enough because the checked mode does not optimize, and a person can read the whole checker.
+1. **Comparing terms** (recommended): the validator runs the machine code of a block through its own model of the instructions and the lowered operations through its own reading of them, and the values must be the same expressions after a short list of steps. This is enough because the checked mode does not optimize, and a person can read the whole validator.
 2. **A solver** (an SMT solver decides whether two blocks do the same): stronger, works for optimized code too; adds a large tool to trust and to install, and answers "unknown" where a person cannot see why.
 3. **A second backend whose bytes must be the same:** simple, and it shows only that two programs by the same hands agree.
 
-**What I chose.** The first, as a program of its own, `varecheck`, under `check/`, that imports nothing of the compiler. It uses `rm4n0s/errors` for its own errors, as CLAUDE.md asks of all code here; if you want it to import the standard library alone, say so. Its model of the processor is tested against the processor of the machine (step 29.3), and the checker itself is tested with wrong code (step 29.9).
+**What I chose.** The first, as a program of its own, `varecheck`, under `check/`, that imports nothing of the compiler. It uses `rm4n0s/errors` for its own errors, as CLAUDE.md asks of all code here; if you want it to import the standard library alone, say so. Its model of the processor is tested against the processor of the machine (step 29.3), and the validator itself is tested with wrong code (step 29.9).
 
 **What it leaves out,** and the spec says so in §22.5: that the lowered form means what the source means. That is most of the compiler (the front end and the lowering), and it is covered by tests and tracing only. Closing that gap is a proof of the compiler, which is in SPEC §19 as open.
 
@@ -1691,7 +1691,7 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 
 **The question.** Your goal lists four areas. In which order are they built?
 
-**What I chose.** M26 requirements and coverage; M27 strict C; M28 the checked mode with its tests; M29 the checker; M30 the safety profile; M31 the supply chain; M32 the evidence together. Strict C stands before the checked mode because the checked mode writes it through C (entry 100). The supply chain needs nothing of the others and could be first.
+**What I chose.** M26 requirements and coverage; M27 strict C; M28 the checked mode with its tests; M29 the validator; M30 the safety profile; M31 the supply chain; M32 the evidence together. Strict C stands before the checked mode because the checked mode writes it through C (entry 100). The supply chain needs nothing of the others and could be first.
 
 **The versions:** 0.7 after M26, 0.8 after M29, 0.9 after M32, with 0.7.1, 0.7.2, 0.8.1 and 0.8.2 between.
 
@@ -1707,7 +1707,7 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 - **What cannot keep a rule is a listed exception**, with its reason. Two are known now: the word of an interface that holds values of many types, and `-fno-strict-aliasing`.
 - **The other names for the flag** that I weighed: `-plain-c` (says less), `-c-rules` (says nothing).
 
-**What this is not.** It is not a statement that the C follows any standard but C11, and the documents do not say so. Whoever needs that for a certain standard runs a checker of that standard over the C, which `-keep` gives them, and judges the result. The rules here were not written to match such a checker, and I do not know how many findings one would have.
+**What this is not.** It is not a statement that the C follows any standard but C11, and the documents do not say so. Whoever needs that for a certain standard runs a validator of that standard over the C, which `-keep` gives them, and judges the result. The rules here were not written to match such a validator, and I do not know how many findings one would have.
 
 **The example** of §22.11 with `-strict-c` is my design and not yet the output of a backend: step 27.2 replaces it by the real one.
 
@@ -1764,7 +1764,7 @@ I do not turn on settings of a phone or accept a licence. Of these, the NDK asks
 | A Mac with an Intel processor | through C only | the native x86-64 backend with macOS's file format: four or five steps more |
 | The flag for a library | `-lib static\|shared` | Go's `-buildmode=c-archive\|c-shared` |
 | Names of files | a layer, a system and a processor at the end of the name; the layer of system calls is renamed from `_linux` to `_sys`, so that `_linux` can mean the system as in Go (P51) | keep `_linux` for the layer and find another word for the system |
-| The checked mode natively on arm64 | refused, with a message; through C it works on every target, because the checker reads the C | a second model of a processor in the checker, which is most of M29 again; it is in SPEC §19 as open |
+| The checked mode natively on arm64 | refused, with a message; through C it works on every target, because the validator reads the C | a second model of a processor in the validator, which is most of M29 again; it is in SPEC §19 as open |
 | An app on a phone | Android: a debug build, which Android's own tools sign with their debug key. iOS: the simulator. Running on your iPhone is yours to do in Xcode | nothing here ever signs with a key or an identity of yours |
 | `print` and a panic in a library on Android | to the log of the system, since an app has no error output | lost |
 
@@ -1841,12 +1841,37 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 | M33 to M35 | targets, Android, the native backend for arm64 | 19 |
 | M36 to M40 | the additions to the language | 19 |
 | M41 | more of the library | 9 |
-| M42 to M45 | the tools | 20 |
+| M42 to M45 | the tools, written in Varemara, with the front end that they need | 27 |
 | M46 to M49 | WebAssembly, RISC-V, Windows | 19 |
 | M50 to M52 | on a Mac: macOS, iOS | 14 |
 
-That is 157 steps after the ones that are waiting now.
+That is 164 steps after the ones that are waiting now.
 
 **The order inside the new part** follows what needs what: the language before the library (the templates need reflection and embedding) and before the formatter (which must know all of the syntax); the tools before the new targets; and the Mac last, as you asked.
 
 **What I would move, if it were mine to say.** The formatter, the language server and the dependencies (M42, M44, M45) are what somebody who tries the language misses on the first day. They need nothing of M26 to M35 and could stand before them. The evidence for qualification matters only to somebody who already uses the language for such work. Say "tools first" and I reorder; the steps themselves do not change.
+
+## 116. The tools are written in Varemara: what that takes (2026-12-12, the plan of M42 to M45)
+
+**The question.** The owner wants the tools of SPEC §25 written in Varemara and not in Go. A formatter needs a parser, and a linter, the documentation tool and the language server need the checker of types. Both exist only in Go, inside the compiler.
+
+**The options.**
+1. **Thin tools:** programs in Varemara that ask the Go compiler for everything (the tree, the types) and only print. Little work, and the tools are Varemara in name only.
+2. **The front end in Varemara** (recommended, P61): the lexer, the parser, the checker of types and the call graph are ported from the compiler's Go code to packages of the library (`vare/token` to `vare/routes`), file by file, and the tools are written over them. It is what Go did with `go/parser` and `go/types`. It is also the first half of a compiler that is written in its own language, should you ever want that.
+3. **Rewrite the compiler's front end in Varemara and drop the Go one.** Then the compiler needs a Varemara compiler to be built. Not asked for, and not planned.
+
+**What I chose.** The second. It adds seven steps to M42 (twelve in place of five).
+
+**What it costs, and you should know it:** from M42 on there are two front ends. Every change of the language is made in both, and a test (`internal/frontcompat`) compares them on every file of the repository: tokens, trees, types, diagnostics, and what a function can't do. That test is also new evidence that the compiler's front end is right, since two programs by different routes must say the same.
+
+**What stays in Go,** and why: debug information (it is a part of the native backend), the reading of `vare.mod` and the hashes of modules (every build needs them), and the tools of M26 to M32, which work on the compiler's Go code or must share nothing with it.
+
+**How a tool reaches a user.** The compiler carries the tools' source as it carries the library. `varemara fmt` builds the formatter the first time, in about the time of any small build, keeps it in the cache, and runs it. So there is still one program to install.
+
+**One more line for `CLAUDE.md`,** which is yours: that a change of the compiler's front end is made in `std/vare/...` in the same step. Step 42.8 writes the sentence here for you to add.
+
+## 117. Steps that a smaller model can follow (2026-12-12)
+
+**The question.** The owner asked that the steps be understood by Sonnet 5.5 at high effort.
+
+**What I did.** Every step from 26.1 on has the five fields (Goal, Read, Files, Tasks, Tests), or the fields of a step of the library. The words that the steps use in a special sense are defined once, in the Conventions of the guide ("Words from M26 on", "Tools and the front end in Varemara"); the program `varecheck` is "the validator" everywhere, so that "the checker" means one thing. Then the steps were read by agents of that model, which wrote down every place where they would have had to guess, and those places were changed. The entry of this work in the next commit says how many.
