@@ -923,6 +923,16 @@ func ToTitleSpecial(c unicode.SpecialCase, s string, a mem.Allocator = context.a
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
 func ToValidUTF8(s, replacement string, a mem.Allocator = context.allocator) string {
+	if simd.Enabled() {
+		if len(s) >= 128 {
+			return toValidUTF8SIMD(s, replacement, a)
+		}
+	}
+	return toValidUTF8Generic(s, replacement, a)
+}
+
+// toValidUTF8Generic is ToValidUTF8 as it is ported from Go.
+func toValidUTF8Generic(s, replacement string, a mem.Allocator) string {
 	b := NewBuilder(a)
 
 	for i, c := range s {

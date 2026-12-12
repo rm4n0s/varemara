@@ -2812,3 +2812,19 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** These versions ask `cpu.Has(cpu.SSSE3)` or `cpu.Has(cpu.NEON)`. A processor without them runs the ported code. Every x86-64 processor since 2011 has SSSE3.
 
 **If you choose otherwise.** A version with SSE2 alone can compare the data with each character of the set in turn, which is fast for two to four characters only.
+
+## 208. From which length `utf8` and `utf16` use vectors (2026-12-12, step 25.4)
+
+**The question.** Rule 4 of M25 asks that a version with vectors be 1.5 times as fast from 64 bytes on and not slower below. Whether data is ASCII is not known before it is looked at. `utf8.Valid` with vectors from 64 bytes on was 3 to 13 times as fast for 64 bytes of ASCII, and 15 to 30 per cent slower for 64 bytes of Greek or Han, which its ported code then does after the look for ASCII.
+
+**What I chose.** The versions of `Valid`, `ValidString`, `RuneCount` and `RuneCountInString` begin at 128 bytes, where every kind of data that was measured is at least 2 times as fast. ASCII of 64 to 127 bytes runs the ported code.
+
+**If you choose otherwise.** They can begin at 64 bytes, for the gain on short ASCII at the price of short text that is not ASCII. `docs/SIMD.md` has both numbers.
+
+## 209. What the choice of a version costs through gcc (2026-12-12, step 25.4)
+
+**The question.** Rule 4 of M25 asks that a version with vectors be not slower than the ported code below 64 bytes. Since the ported code keeps its body in a function of its own, a short call goes through the function with Go's name into the one with the suffix `Generic`, which gcc does not put into its caller. For `utf8.Valid` of 8 to 32 bytes that is 8 to 14 ns, as long as the call itself takes or half of it; clang and the native backend show 0 to 3 ns.
+
+**What I chose.** The versions stay. Every function with a version pays this call, and `IndexByte` of step 25.2 did too.
+
+**If you choose otherwise.** The compiler could be told to put a `...Generic` function into its caller.

@@ -1,0 +1,226 @@
+// Encode and Decode with vectors (SPEC §17.4). The ported code of each is in
+// utf16.vare, under its name with the suffix Generic. None of this is in Go's
+// package.
+//
+// Most text has no surrogate and no rune above 0xFFFF. The words or runes at
+// the start that are one of the other each, ASCII and most of the rest, are
+// found and converted 8 or 16 at once. From the first block with anything else
+// on, the steps of the ported code do the rest.
+
+package utf16
+
+import (
+	"cpu"
+	"mem"
+	"simd"
+)
+
+var hasAVX2 = cpu.Has(cpu.AVX2)
+
+// plain16 returns the number of words at the start of s that are no surrogate,
+// counted in blocks of 8; len(s) when all are. s has 8 words or more.
+func plain16(s []uint16) int {
+	first := simd.SplatU16x8(surr1)
+	surrogates := simd.SplatU16x8(surr3 - surr1)
+	i := 0
+	for ; i+8 <= len(s); i += 8 {
+		if (simd.LoadU16x8(s[i:]) - first).Lt(surrogates).Any() {
+			return i
+		}
+	}
+	// The last 8 words: some were looked at, which changes nothing.
+	if i < len(s) && (simd.LoadU16x8(s[len(s)-8:])-first).Lt(surrogates).Any() {
+		return i
+	}
+	return len(s)
+}
+
+// widen16 writes the words of s, none of them a surrogate, as runes to buf.
+// s has 8 words or more.
+func widen16(s []uint16, buf []rune) {
+	for i := 0; i < len(s); i += 8 {
+		if i+8 > len(s) {
+			i = len(s) - 8
+		}
+		v := simd.LoadU16x8(s[i:])
+		v.WidenLo().AsI32x4().Store(buf[i:])
+		v.WidenHi().AsI32x4().Store(buf[i+4:])
+	}
+}
+
+//vare:cpu avx2
+func plain32(s []uint16) int {
+	first := simd.SplatU16x16(surr1)
+	surrogates := simd.SplatU16x16(surr3 - surr1)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		if (simd.LoadU16x16(s[i:]) - first).Lt(surrogates).Any() {
+			return i
+		}
+	}
+	if i < len(s) && (simd.LoadU16x16(s[len(s)-16:])-first).Lt(surrogates).Any() {
+		return i
+	}
+	return len(s)
+}
+
+//vare:cpu avx2
+func widen32(s []uint16, buf []rune) {
+	for i := 0; i < len(s); i += 16 {
+		if i+16 > len(s) {
+			i = len(s) - 16
+		}
+		v := simd.LoadU16x16(s[i:])
+		v.WidenLo().AsI32x8().Store(buf[i:])
+		v.WidenHi().AsI32x8().Store(buf[i+8:])
+	}
+}
+
+// decodeSIMD is Decode: s has 64 words or more.
+func decodeSIMD(s []uint16, a mem.Allocator) []rune {
+	var k int
+	if hasAVX2 {
+		k = plain32(s)
+	} else {
+		k = plain16(s)
+	}
+	if k == 0 {
+		// A surrogate near the start: all of it is the ported code's.
+		return decodeGeneric(s, a)
+	}
+	// The runes from k on, counted as the ported code counts them. No pair
+	// crosses k: the word before it is no surrogate.
+	n := k
+	for i := k; i < len(s); i++ {
+		if r := s[i]; surr1 <= r && r < surr2 && i+1 < len(s) &&
+			surr2 <= s[i+1] && s[i+1] < surr3 {
+			i++
+		}
+		n++
+	}
+	buf := make([]rune, n, a)
+	switch {
+	case hasAVX2 && k >= 16:
+		widen32(s[:k], buf)
+	default:
+		widen16(s[:k], buf)
+	}
+	decode(s[k:], buf[k:])
+	return buf
+}
+
+// plainRunes16 returns the number of runes at the start of s that are one word
+// each and stand for themselves, below the surrogates or behind them up to
+// 0xFFFF, counted in blocks of 8; len(s) when all are. s has 8 runes or more.
+func plainRunes16(s []rune) int {
+	half, surrogate := simd.SplatU32x4(0xf800), simd.SplatU32x4(surr1)
+	zero := simd.U32x4{}
+	for i := 0; i < len(s); i += 8 {
+		at := i
+		if i+8 > len(s) {
+			at = len(s) - 8
+		}
+		v, w := simd.LoadI32x4(s[at:]).AsU32x4(), simd.LoadI32x4(s[at+4:]).AsU32x4()
+		high := ((v | w) >> 16).Ne(zero)
+		if high.Or((v & half).Eq(surrogate)).Or((w & half).Eq(surrogate)).Any() {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// narrow16 writes the runes of s, each one word, to out. s has 8 runes or
+// more. The lower halves of four runes are brought together within a vector:
+// Narrow of simd is several times as slow through gcc.
+func narrow16(s []rune, out []uint16) {
+	low := simd.U16x8{0xffff, 0xffff, 0xffff, 0xffff, 0, 0, 0, 0}
+	high := simd.U16x8{0, 0, 0, 0, 0xffff, 0xffff, 0xffff, 0xffff}
+	for i := 0; i < len(s); i += 8 {
+		if i+8 > len(s) {
+			// The last 8: some are written again, with the same words.
+			i = len(s) - 8
+		}
+		v := simd.LoadI32x4(s[i:]).AsU16x8().Permute(0, 2, 4, 6, 0, 2, 4, 6)
+		w := simd.LoadI32x4(s[i+4:]).AsU16x8().Permute(0, 2, 4, 6, 0, 2, 4, 6)
+		((v & low) | (w & high)).Store(out[i:])
+	}
+}
+
+//vare:cpu avx2
+func plainRunes32(s []rune) int {
+	half, surrogate := simd.SplatU32x8(0xf800), simd.SplatU32x8(surr1)
+	zero := simd.U32x8{}
+	for i := 0; i < len(s); i += 16 {
+		at := i
+		if i+16 > len(s) {
+			at = len(s) - 16
+		}
+		v, w := simd.LoadI32x8(s[at:]).AsU32x8(), simd.LoadI32x8(s[at+8:]).AsU32x8()
+		high := ((v | w) >> 16).Ne(zero)
+		if high.Or((v & half).Eq(surrogate)).Or((w & half).Eq(surrogate)).Any() {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// narrow32 is narrow16 for 16 runes or more.
+//vare:cpu avx2
+func narrow32(s []rune, out []uint16) {
+	for i := 0; i < len(s); i += 16 {
+		if i+16 > len(s) {
+			i = len(s) - 16
+		}
+		v, w := simd.LoadI32x8(s[i:]).AsU32x8(), simd.LoadI32x8(s[i+8:]).AsU32x8()
+		v.Narrow(w).Store(out[i:])
+	}
+}
+
+// encodeSome is the loop of Encode over the runes of s, with the next word at
+// out[n].
+func encodeSome(s []rune, out []uint16, n int) {
+	for _, v := range s {
+		switch RuneLen(v) {
+		case 1: // normal rune
+			out[n] = uint16(v)
+			n++
+		case 2: // needs surrogate sequence
+			r1, r2 := EncodeRune(v)
+			out[n] = uint16(r1)
+			out[n+1] = uint16(r2)
+			n += 2
+		default:
+			out[n] = uint16(replacementChar)
+			n++
+		}
+	}
+}
+
+// encodeSIMD is Encode: s has 128 runes or more.
+func encodeSIMD(s []rune, a mem.Allocator) []uint16 {
+	var k int
+	if hasAVX2 {
+		k = plainRunes32(s)
+	} else {
+		k = plainRunes16(s)
+	}
+	if k == 0 {
+		return encodeGeneric(s, a)
+	}
+	// The words of the runes from k on, counted as the ported code counts them.
+	n := len(s)
+	for _, v := range s[k:] {
+		if surrSelf <= v && v <= maxRune {
+			n++
+		}
+	}
+	out := make([]uint16, n, a)
+	switch {
+	case hasAVX2 && k >= 16:
+		narrow32(s[:k], out)
+	case k >= 8:
+		narrow16(s[:k], out)
+	}
+	encodeSome(s[k:], out, k)
+	return out
+}

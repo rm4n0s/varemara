@@ -36,13 +36,14 @@ None: no function of the package can fail. What is no UTF-8 is the rune `RuneErr
 
 ## SIMD
 
-Go has no assembly for this package. The functions whose work is a loop over bytes, for M25:
+Go has no assembly for this package. The versions with vectors (step 25.4, SPEC §17.4) are in `simd.vare`; the ported code of each keeps its body under its name with the suffix `Generic`, and is what runs with `-no-simd` and for fewer than 128 bytes. `simd_test.vare` compares the two and has the benchmarks; the numbers are in `docs/SIMD.md`.
 
-- `Valid` and `ValidString`: step over ASCII one machine word at a time already (`word`, `wordString`, with `hiBits`). Vectors would look at 16 or 32 bytes at once, and check the rest of the rules as Keiser and Lemire's validator does (three table lookups for each byte).
-- `RuneCount` and `RuneCountInString`: a rune for each byte below `RuneSelf`, and a decoding for each of the others. Vectors would count the bytes that do not continue a rune (`b&0xC0 != 0x80`), 16 or 32 at once, for text that is valid; what is not valid UTF-8 counts one rune for each bad byte, so the vector version has to fall back to this one where it meets such a byte.
-- `DecodeLastRune` and `DecodeLastRuneInString`: go back at most `UTFMax` bytes to the start of a rune. Too short for vectors.
+| Function | With vectors | Where the method comes from |
+|---|---|---|
+| `Valid`, `ValidString` | the ASCII at the start looked at once, 64 bytes a turn, 128 with AVX2 from 1024 bytes on. When 128 bytes or more are left from the first that is not ASCII, they are validated 16 or 32 at once with three lookups for each byte, and the check stops at the first 64 bytes with an error; fewer are the ported code's | John Keiser and Daniel Lemire, "Validating UTF-8 In Less Than One Instruction Per Byte" (`NOTICE`) |
+| `RuneCount`, `RuneCountInString` | the ASCII at the start counted at once; the rest validated as above while the continuation bytes are counted. From the first 64 bytes with an error the ported code goes on, from the start of the rune before them | the same; the count of the bytes that are no continuation |
 
-`FullRune`, `DecodeRune`, `EncodeRune`, `AppendRune`, `RuneLen`, `RuneStart` and `ValidRune` look at one rune: no loop.
+The lookups need SSSE3 on x86-64 (`cpu.SSSE3`) or NEON on arm64: without them data that is not ASCII goes through the ported code. `DecodeLastRune` and `DecodeLastRuneInString` go back at most `UTFMax` bytes, too short for vectors. `FullRune`, `DecodeRune`, `EncodeRune`, `AppendRune`, `RuneLen`, `RuneStart` and `ValidRune` look at one rune: no loop.
 
 ## Tests
 
@@ -52,6 +53,8 @@ Go has no assembly for this package. The functions whose work is a loop over byt
 | `example_test.go` | 16 examples | | all: a test file of examples |
 
 The package has no tag, so no test of a route is needed. The tests run under the tracking allocator: no leak.
+
+`simd_test.vare`, written for this port, has 6 more tests, which compare the versions with vectors with the ported code (21 tests in all): `TestUTF8SIMD` (random bytes and ASCII on every length 0 to 257 at 64 offsets, through `testing/simdtest`), `TestASCIIPrefixSIMD` (where the search for the first block of 64 bytes with a byte that is not ASCII stops), `TestWellFormedSIMD` (the same with data that is UTF-8), `TestBrokenEverywhereSIMD` (28 wrong and right sequences written at every place of text, so also cut off by its end), `TestSequencesSIMD` (every sequence of four of 19 bytes at which the rules change) and `TestRuneCountLongSIMD` (more continuation bytes than the counters hold). It has the benchmarks too.
 
 How the tests are ported:
 

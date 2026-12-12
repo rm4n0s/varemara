@@ -1,0 +1,298 @@
+// The functions with vectors against those of Go's code (SPEC §17.4), and
+// their benchmarks. The vectors are compared also where the program would not
+// use them: with -no-simd they are loops.
+
+package utf16
+
+import (
+	"mem"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// words makes a word of every byte: plain ones, the first and second halves of
+// pairs, and the values at the ends of their ranges. With rare the halves are
+// few.
+func words(out []uint16, p []byte, rare bool) []uint16 {
+	for i, c := range p {
+		var w uint16
+		switch c >> 5 {
+		case 0, 1:
+			w = uint16(c)
+		case 2:
+			w = 0xd800 + uint16(c&31)*33
+		case 3:
+			w = 0xdc00 + uint16(c&31)*33
+		case 4:
+			w = [...]uint16{0xd7ff, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0xe000, 0xffff, 0xfffd}[c&7]
+		default:
+			w = uint16(c) * 251
+			if 0xd800 <= w && w < 0xe000 {
+				w = 'x'
+			}
+		}
+		if rare && i%61 != len(p)%61 && 0xd800 <= w && w < 0xe000 {
+			w = uint16(c)
+		}
+		out[i] = w
+	}
+	return out[:len(p)]
+}
+
+// runes makes a rune of every byte: words of one, and pairs, and what is no
+// rune. With rare only a few are not one word.
+func runes(out []rune, p []byte, rare bool) []rune {
+	for i, c := range p {
+		var r rune
+		switch c >> 5 {
+		case 0, 1:
+			r = rune(c)
+		case 2:
+			r = 0xd800 + rune(c&31)*65
+		case 3:
+			r = 0x10000 + rune(c&31)*33825
+		case 4:
+			r = [...]rune{0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff, 0x110000, -1, -0x7fff_ffff}[c&7]
+		default:
+			r = rune(c) * 251
+		}
+		if rare && i%61 != len(p)%61 && (r < 0 || 0xd800 <= r && r < 0xe000 || r > 0xffff) {
+			r = rune(c)
+		}
+		out[i] = r
+	}
+	return out[:len(p)]
+}
+
+func sumWords(s []uint16) uint64 {
+	h := uint64(len(s))
+	for _, w := range s {
+		h = h*1099511628211 ^ uint64(w)
+	}
+	return h
+}
+
+func sumRunes(s []rune) uint64 {
+	h := uint64(len(s))
+	for _, r := range s {
+		h = h*1099511628211 ^ uint64(uint32(r))
+	}
+	return h
+}
+
+const most = 4096 // longer than the data of simdtest
+
+// plainWords returns what plain16 and plain32 have to say of s for blocks of
+// size words: the start of the block with the first surrogate, or len(s).
+func plainWords(s []uint16, size int) int {
+	for i, w := range s {
+		if 0xd800 <= w && w < 0xe000 {
+			return i - i%size
+		}
+	}
+	return len(s)
+}
+
+// The data has many surrogates, few, or none behind its first bytes.
+func some(out []uint16, p []byte, how int) []uint16 {
+	s := words(out, p, how != 0)
+	if how == 2 {
+		for i := range s {
+			if 0xd800 <= s[i] && s[i] < 0xe000 && (i < len(s)-len(s)%5*7 || len(s)%3 == 0) {
+				s[i] = uint16(i)
+			}
+		}
+	}
+	return s
+}
+
+func TestDecodeSIMD(t *testing.T) {
+	var in [most]uint16
+	var out [most]rune
+	w, o := in[:], out[:]
+	heap := mem.Heap()
+	for how := range 3 {
+		simdtest.Pair(t, func(p []byte) uint64 {
+			s := some(w, p, how)
+			got := Decode(s, heap)
+			h := sumRunes(got)
+			free(got, heap)
+			// Both widths, which Decode chooses between.
+			if len(s) >= 8 {
+				k := plain16(s)
+				if k != plainWords(s, 8) {
+					return 1
+				}
+				if k >= 8 {
+					widen16(s[:k], o)
+					for i, c := range s[:k] {
+						if o[i] != rune(c) {
+							return 2
+						}
+					}
+				}
+			}
+			if hasAVX2 && len(s) >= 16 {
+				k := plain32(s)
+				if k != plainWords(s, 16) {
+					return 3
+				}
+				if k >= 16 {
+					widen32(s[:k], o)
+					for i, c := range s[:k] {
+						if o[i] != rune(c) {
+							return 4
+						}
+					}
+				}
+			}
+			return h
+		}, func(p []byte) uint64 {
+			got := decodeGeneric(some(w, p, how), heap)
+			h := sumRunes(got)
+			free(got, heap)
+			return h
+		})
+	}
+}
+
+// Data of one word to a rune, but for runes that are not where the mode says.
+func someRunes(out []rune, p []byte, how int) []rune {
+	s := runes(out, p, how != 0)
+	if how == 2 {
+		for i := range s {
+			if RuneLen(s[i]) != 1 && (i < len(s)-len(s)%5*7 || len(s)%3 == 0) {
+				s[i] = rune(i)
+			}
+		}
+	}
+	return s
+}
+
+// plainCount is what plainRunes16 and plainRunes32 have to say of s for blocks
+// of size runes.
+func plainCount(s []rune, size int) int {
+	for i, r := range s {
+		if RuneLen(r) != 1 {
+			return i - i%size
+		}
+	}
+	return len(s)
+}
+
+func TestEncodeSIMD(t *testing.T) {
+	var in [most]rune
+	var words [most]uint16
+	r, o := in[:], words[:]
+	heap := mem.Heap()
+	for how := range 3 {
+		simdtest.Pair(t, func(p []byte) uint64 {
+			in := someRunes(r, p, how)
+			got := Encode(in, heap)
+			h := sumWords(got)
+			free(got, heap)
+			if len(in) >= 8 {
+				k := plainRunes16(in)
+				if k != plainCount(in, 8) {
+					return 1
+				}
+				if k >= 8 {
+					narrow16(in[:k], o)
+					for i, c := range in[:k] {
+						if o[i] != uint16(c) {
+							return 2
+						}
+					}
+				}
+			}
+			if hasAVX2 && len(in) >= 16 {
+				k := plainRunes32(in)
+				if k != plainCount(in, 16) {
+					return 3
+				}
+				if k >= 16 {
+					narrow32(in[:k], o)
+					for i, c := range in[:k] {
+						if o[i] != uint16(c) {
+							return 4
+						}
+					}
+				}
+			}
+			return h
+		}, func(p []byte) uint64 {
+			got := encodeGeneric(someRunes(r, p, how), heap)
+			h := sumWords(got)
+			free(got, heap)
+			return h
+		})
+	}
+}
+
+// The benchmarks: the sizes of SPEC §17.4 in bytes of the data, so half as
+// many words and a quarter as many runes.
+var simdSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}}
+
+var simdSink int
+
+// decoding measures f over text of ASCII, or of text in which every eighth
+// word is the first half of a pair.
+func decoding(b *testing.B, pairs bool, f func(s []uint16, a mem.Allocator) []rune) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			s := make([]uint16, size.n/2)
+			defer free(s)
+			for i := range s {
+				s[i] = 'a' + uint16(i%16)
+				if pairs && i%8 == 6 {
+					s[i] = 0xd83d
+				}
+				if pairs && i%8 == 7 {
+					s[i] = 0xde00
+				}
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				r := f(s, context.allocator)
+				unsafe.Store(&simdSink, len(r))
+				free(r)
+			}
+		})
+	}
+}
+
+func encoding(b *testing.B, pairs bool, f func(s []rune, a mem.Allocator) []uint16) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			s := make([]rune, size.n/4)
+			defer free(s)
+			for i := range s {
+				s[i] = 'a' + rune(i%16)
+				if pairs && i%8 == 7 {
+					s[i] = 0x1f600
+				}
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				r := f(s, context.allocator)
+				unsafe.Store(&simdSink, len(r))
+				free(r)
+			}
+		})
+	}
+}
+
+func BenchmarkDecode(b *testing.B)             { decoding(b, false, Decode) }
+func BenchmarkDecodeGeneric(b *testing.B)      { decoding(b, false, decodeGeneric) }
+func BenchmarkDecodePairs(b *testing.B)        { decoding(b, true, Decode) }
+func BenchmarkDecodePairsGeneric(b *testing.B) { decoding(b, true, decodeGeneric) }
+func BenchmarkEncode(b *testing.B)             { encoding(b, false, Encode) }
+func BenchmarkEncodeGeneric(b *testing.B)      { encoding(b, false, encodeGeneric) }
+func BenchmarkEncodePairs(b *testing.B)        { encoding(b, true, Encode) }
+func BenchmarkEncodePairsGeneric(b *testing.B) { encoding(b, true, encodeGeneric) }

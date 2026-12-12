@@ -1,0 +1,329 @@
+// The functions with vectors against those of Go's code (SPEC §17.4), and
+// their benchmarks. The vectors are compared also where the program would not
+// use them: with -no-simd they are loops.
+
+package utf8
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// text returns the bytes of p as a string.
+func text(p []byte) string {
+	if len(p) == 0 {
+		return ""
+	}
+	return unsafe.String(&p[0], len(p))
+}
+
+// put writes the bytes of s to the start of p, as many as there is room for.
+func put(p []byte, s string) {
+	for i := 0; i < len(s) && i < len(p); i++ {
+		p[i] = s[i]
+	}
+}
+
+// wellFormed makes UTF-8 of p out of its bytes: runes of every width, mostly
+// ASCII when plain is large. The last rune is cut off where p ends in its
+// middle.
+func wellFormed(p []byte, plain int) {
+	i := 0
+	for i < len(p) {
+		c := int(p[i])
+		var r rune
+		switch {
+		case c%plain != 0:
+			r = rune(c & 0x7f)
+		case c&0x30 == 0:
+			r = 0x80 + rune(c*7)
+		case c&0x30 == 0x10:
+			r = 0x800 + rune(c*250)
+			if 0xD800 <= r && r < 0xE000 {
+				r = RuneError
+			}
+		case c&0x30 == 0x20:
+			r = 0xE000 + rune(c*31)
+		default:
+			r = 0x10000 + rune(c*4369)
+		}
+		var b [UTFMax]byte
+		n := EncodeRune(b[:], r)
+		i += copy(p[i:], b[:n])
+	}
+}
+
+// What every function says of p, in one number.
+func said(p []byte) uint64 {
+	h := uint64(RuneCount(p))*31 + uint64(RuneCountInString(text(p)))*131
+	if Valid(p) {
+		h += 1 << 40
+	}
+	if ValidString(text(p)) {
+		h += 1 << 41
+	}
+	return h
+}
+
+func saidPlain(p []byte) uint64 {
+	h := uint64(runeCountGeneric(p))*31 + uint64(runeCountInStringGeneric(text(p)))*131
+	if validGeneric(p) {
+		h += 1 << 40
+	}
+	if validStringGeneric(text(p)) {
+		h += 1 << 41
+	}
+	return h
+}
+
+// The same of the functions with 16 and with 32 bytes in a vector, which the
+// ones above choose between, for data that is long enough for them.
+func kernelsAgree(p []byte) bool {
+	valid, count := validGeneric(p), runeCountGeneric(p)
+	i := 0
+	for i < len(p) && p[i] < RuneSelf {
+		i++
+	}
+	if len(p)-i < 32 || !hasShuffle {
+		return true
+	}
+	if valid16(p, i) != valid || runeCount16(p, i) != count {
+		return false
+	}
+	if hasAVX2 && len(p)-i >= 64 && (valid32(p, i) != valid || runeCount32(p, i) != count) {
+		return false
+	}
+	return true
+}
+
+// Random bytes, which are almost never UTF-8, and ASCII, which always is.
+func TestUTF8SIMD(t *testing.T) {
+	simdtest.Pair(t, func(p []byte) uint64 {
+		if !kernelsAgree(p) {
+			return 1 << 50
+		}
+		return said(p)
+	}, saidPlain)
+}
+
+// The search for the first 64 or 128 bytes with one that is not ASCII, with 16
+// and with 32 bytes in a vector: what is behind the place it gives is not all
+// ASCII, and what is before it is.
+func TestASCIIPrefixSIMD(t *testing.T) {
+	var buf [700]byte
+	for _, n := range [...]int{128, 129, 191, 255, 256, 257, 640, 700} {
+		p := buf[:n]
+		for at := 0; at <= n; at++ {
+			for i := range p {
+				p[i] = 'a'
+			}
+			if at < n {
+				p[at] = 0x80
+			}
+			// The start of the 64 with the byte, of which the last may
+			// begin before the end of the others; n without it.
+			want := n
+			if at < n {
+				want = at - at%64
+				if want > n-n%64 {
+					want = n - n%64
+				}
+			}
+			if got := asciiPrefix16(p); got != want {
+				t.Fatalf("asciiPrefix16 of %d bytes with %d = %d; want %d", n, at, got, want)
+			}
+			if hasAVX2 {
+				got := asciiPrefixAVX2(p)
+				if got > at || at == n && got != n || at < n && (got == n || got%128 != 0 || at-got >= 256) {
+					t.Fatalf("asciiPrefixAVX2 of %d bytes with %d = %d", n, at, got)
+				}
+			}
+		}
+	}
+}
+
+// Text that is UTF-8, but for the rune that the end of the data cuts.
+func TestWellFormedSIMD(t *testing.T) {
+	for _, plain := range [...]int{1, 3, 41} {
+		simdtest.Pair(t, func(p []byte) uint64 {
+			wellFormed(p, plain)
+			if !kernelsAgree(p) {
+				return 1 << 50
+			}
+			return said(p)
+		}, func(p []byte) uint64 {
+			wellFormed(p, plain)
+			return saidPlain(p)
+		})
+	}
+}
+
+// Every way of being no UTF-8, at every position of text of several kinds.
+func TestBrokenEverywhereSIMD(t *testing.T) {
+	bad := [...]string{
+		"\x80", "\xbf", "\xc0\xaf", "\xc1\xbf", "\xc2", "\xc2A", "\xe0\x80\x80", "\xe0\x9f\xbf", "\xe1\x80", "\xe1\x80A", "\xed\xa0\x80", "\xed\xbf\xbf",
+		"\xf0\x80\x80\x80", "\xf0\x8f\xbf\xbf", "\xf1\x80\x80", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "\xfe", "\xff", "\x80\x80\x80\x80", "\xe2\x82\xac\x80", "\xf0\x90\x80\x80\x80",
+		// And what is right, next to what is not.
+		"\xc2\x80", "\xe0\xa0\x80", "\xed\x9f\xbf", "\xee\x80\x80", "\xf0\x90\x80\x80", "\xf4\x8f\xbf\xbf",
+	}
+	var buf [200]byte
+	var seed [200]byte
+	for i := range seed {
+		seed[i] = byte(i*89 + 3)
+	}
+	for _, plain := range [...]int{1, 3, 1000} {
+		for _, n := range [...]int{33, 64, 99, 128, 200} {
+			p := buf[:n]
+			for at := range n {
+				for _, b := range bad {
+					copy(p, seed[:n])
+					wellFormed(p, plain)
+					put(p[at:], b)
+					if said(p) != saidPlain(p) || !kernelsAgree(p) {
+						t.Fatalf("%x at %d of %d bytes: Valid %t, RuneCount %d; want %t, %d", b, at, n, Valid(p), RuneCount(p), validGeneric(p), runeCountGeneric(p))
+					}
+				}
+			}
+		}
+	}
+}
+
+// Every sequence of four of the bytes at which the rules change, across the
+// places where one vector ends and the next begins.
+func TestSequencesSIMD(t *testing.T) {
+	edges := [...]byte{0x41, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xc2, 0xdf, 0xe0, 0xe1, 0xed, 0xee, 0xf0, 0xf1, 0xf4, 0xf5, 0xff}
+	var buf [100]byte
+	p := buf[:]
+	for i := range p {
+		p[i] = 'x'
+	}
+	p[0], p[1] = 0xc3, 0xa9 // the vectors start at the front
+	n := 0
+	for _, a := range edges {
+		for _, b := range edges {
+			for _, c := range edges {
+				for _, d := range edges {
+					// The four stand before, across and behind an end.
+					at := 13 + n%5 + 16*(n%4)
+					n++
+					p[at], p[at+1], p[at+2], p[at+3] = a, b, c, d
+					valid, count := validGeneric(p), runeCountGeneric(p)
+					if Valid(p) != valid || RuneCount(p) != count || hasShuffle && (valid16(p, 0) != valid || runeCount16(p, 0) != count) {
+						t.Fatalf("%x %x %x %x at %d: Valid %t, RuneCount %d; want %t, %d", a, b, c, d, at, Valid(p), RuneCount(p), valid, count)
+					}
+					short := p[:at+4]
+					if at+4 >= 32 && hasShuffle && (valid16(short, 0) != validGeneric(short) || runeCount16(short, 0) != runeCountGeneric(short)) {
+						t.Fatalf("%x %x %x %x at the end of %d bytes, with vectors", a, b, c, d, at+4)
+					}
+					if Valid(short) != validGeneric(short) || RuneCount(short) != runeCountGeneric(short) {
+						t.Fatalf("%x %x %x %x at the end of %d bytes", a, b, c, d, at+4)
+					}
+					p[at], p[at+1], p[at+2], p[at+3] = 'x', 'x', 'x', 'x'
+				}
+			}
+		}
+	}
+}
+
+// More continuation bytes than the counters of 8 bits hold.
+func TestRuneCountLongSIMD(t *testing.T) {
+	p := make([]byte, 200_000)
+	defer free(p)
+	for i := 0; i+4 <= len(p); i += 4 {
+		put(p[i:], "\xf0\x90\x80\x80")
+	}
+	for _, n := range [...]int{64 * 63, 64*63 + 4, 64 * 127, 64*127 + 8, 100_000, 200_000} {
+		if got := RuneCount(p[:n]); got != n/4 {
+			t.Errorf("RuneCount of %d bytes = %d; want %d", n, got, n/4)
+		}
+		if hasShuffle {
+			if got := runeCount16(p[:n], 0); got != n/4 {
+				t.Errorf("runeCount16 of %d bytes = %d; want %d", n, got, n/4)
+			}
+		}
+	}
+}
+
+// The benchmarks: ASCII, and text of runes of one to four bytes.
+var simdSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}}
+
+var simdSink int
+
+// repeated returns n bytes of the runes of s over and over, as many as fit
+// whole, and dots behind them.
+func repeated(s string, n int) []byte {
+	p := make([]byte, n)
+	i, j := 0, 0
+	for {
+		_, width := DecodeRuneInString(s[j:])
+		if i+width > n {
+			break
+		}
+		put(p[i:i+width], s[j:])
+		i += width
+		j = (j + width) % len(s)
+	}
+	for ; i < n; i++ {
+		p[i] = '.'
+	}
+	return p
+}
+
+const (
+	asciiText = "abcdefghijklmnop"
+	// Greek words with spaces, three bytes of ASCII in sixteen.
+	greekText = "καὶ τὸ ἓν πᾶν; "
+	// Characters of three bytes.
+	hanText = "天地玄黄宇宙洪荒"
+)
+
+func benchmark(b *testing.B, s string, f func(p []byte) int) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := repeated(s, size.n)
+			defer free(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(p))
+			}
+		})
+	}
+}
+
+func number(ok bool) int {
+	if ok {
+		return 1
+	}
+	return 0
+}
+
+func validInt(p []byte) int       { return number(Valid(p)) }
+func validPlainInt(p []byte) int  { return number(validGeneric(p)) }
+func validStringInt(p []byte) int { return number(ValidString(text(p))) }
+func validStringPlainInt(p []byte) int {
+	return number(validStringGeneric(text(p)))
+}
+func countString(p []byte) int      { return RuneCountInString(text(p)) }
+func countStringPlain(p []byte) int { return runeCountInStringGeneric(text(p)) }
+
+func BenchmarkValid(b *testing.B)                   { benchmark(b, asciiText, validInt) }
+func BenchmarkValidGeneric(b *testing.B)            { benchmark(b, asciiText, validPlainInt) }
+func BenchmarkValidGreek(b *testing.B)              { benchmark(b, greekText, validInt) }
+func BenchmarkValidGreekGeneric(b *testing.B)       { benchmark(b, greekText, validPlainInt) }
+func BenchmarkValidHan(b *testing.B)                { benchmark(b, hanText, validInt) }
+func BenchmarkValidHanGeneric(b *testing.B)         { benchmark(b, hanText, validPlainInt) }
+func BenchmarkValidString(b *testing.B)             { benchmark(b, asciiText, validStringInt) }
+func BenchmarkValidStringGeneric(b *testing.B)      { benchmark(b, asciiText, validStringPlainInt) }
+func BenchmarkRuneCount(b *testing.B)               { benchmark(b, asciiText, RuneCount) }
+func BenchmarkRuneCountGeneric(b *testing.B)        { benchmark(b, asciiText, runeCountGeneric) }
+func BenchmarkRuneCountGreek(b *testing.B)          { benchmark(b, greekText, RuneCount) }
+func BenchmarkRuneCountGreekGeneric(b *testing.B)   { benchmark(b, greekText, runeCountGeneric) }
+func BenchmarkRuneCountHan(b *testing.B)            { benchmark(b, hanText, RuneCount) }
+func BenchmarkRuneCountHanGeneric(b *testing.B)     { benchmark(b, hanText, runeCountGeneric) }
+func BenchmarkRuneCountInString(b *testing.B)       { benchmark(b, greekText, countString) }
+func BenchmarkRuneCountInStringGeneric(b *testing.B) { benchmark(b, greekText, countStringPlain) }

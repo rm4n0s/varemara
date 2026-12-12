@@ -9,7 +9,10 @@
 // See https://en.wikipedia.org/wiki/UTF-8
 package utf8
 
-import "unsafe"
+import (
+	"simd"
+	"unsafe"
+)
 
 // The conditions RuneError==unicode.ReplacementChar and
 // MaxRune==unicode.MaxRune are verified in the tests.
@@ -441,12 +444,22 @@ func appendRuneNonASCII(p [dynamic]byte, r rune) [dynamic]byte {
 // RuneCount returns the number of runes in p. Erroneous and short
 // encodings are treated as single runes of width 1 byte.
 func RuneCount(p []byte) int {
+	if simd.Enabled() {
+		if len(p) >= 128 {
+			return runeCountSIMD(p)
+		}
+	}
+	return runeCountGeneric(p)
+}
+
+// runeCountGeneric is RuneCount as it is ported from Go.
+func runeCountGeneric(p []byte) int {
 	np := len(p)
 	var n int
 	for ; n < np; n++ {
 		if c := p[n]; c >= RuneSelf {
 			// non-ASCII slow path
-			return n + RuneCountInString(unsafe.String(&p[n], np-n))
+			return n + runeCountInStringGeneric(unsafe.String(&p[n], np-n))
 		}
 	}
 	return n
@@ -454,6 +467,16 @@ func RuneCount(p []byte) int {
 
 // RuneCountInString is like [RuneCount] but its input is a string.
 func RuneCountInString(s string) (n int) {
+	if simd.Enabled() {
+		if len(s) >= 128 {
+			return runeCountSIMD(sliceOf(s))
+		}
+	}
+	return runeCountInStringGeneric(s)
+}
+
+// runeCountInStringGeneric is RuneCountInString as it is ported from Go.
+func runeCountInStringGeneric(s string) (n int) {
 	for range s {
 		n++
 	}
@@ -488,6 +511,16 @@ func wordString(s string) uintptr {
 
 // Valid reports whether p consists entirely of valid UTF-8-encoded runes.
 func Valid(p []byte) bool {
+	if simd.Enabled() {
+		if len(p) >= 128 {
+			return validSIMD(p)
+		}
+	}
+	return validGeneric(p)
+}
+
+// validGeneric is Valid as it is ported from Go.
+func validGeneric(p []byte) bool {
 	for len(p) > 0 {
 		p0 := p[0]
 		if p0 < RuneSelf {
@@ -535,6 +568,16 @@ func Valid(p []byte) bool {
 
 // ValidString reports whether s consists entirely of valid UTF-8-encoded runes.
 func ValidString(s string) bool {
+	if simd.Enabled() {
+		if len(s) >= 128 {
+			return validSIMD(sliceOf(s))
+		}
+	}
+	return validStringGeneric(s)
+}
+
+// validStringGeneric is ValidString as it is ported from Go.
+func validStringGeneric(s string) bool {
 	for len(s) > 0 {
 		s0 := s[0]
 		if s0 < RuneSelf {

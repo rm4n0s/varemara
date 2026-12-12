@@ -939,6 +939,16 @@ func ToTitleSpecial(c unicode.SpecialCase, s []byte, a mem.Allocator = context.a
 // Allocates: the slice is the start of a block of a, which the caller
 // frees with free(b, a). It is built in a dynamic array of a.
 func ToValidUTF8(s, replacement []byte, a mem.Allocator = context.allocator) []byte {
+	if simd.Enabled() {
+		if len(s) >= 64 {
+			return toValidUTF8SIMD(s, replacement, a)
+		}
+	}
+	return toValidUTF8Generic(s, replacement, a)
+}
+
+// toValidUTF8Generic is ToValidUTF8 as it is ported from Go.
+func toValidUTF8Generic(s, replacement []byte, a mem.Allocator) []byte {
 	b := make([dynamic]byte, 0, len(s)+len(replacement), a)
 	invalid := false // previous byte was from an invalid UTF-8 sequence
 	for i := 0; i < len(s); {

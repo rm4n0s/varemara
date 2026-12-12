@@ -132,6 +132,7 @@ The versions with vectors (step 25.3, SPEC §17.4) are in `simd.vare`, over the 
 | `Fields`, 64 bytes and more | the fields counted, and their ends found, in the bits of the white space of 64 bytes | the usual bit scan |
 | `ToUpper`, `ToLower`, 128 bytes and more, and `ToTitle`, 64 and more | ASCII and its letters looked for, and the case changed, 16 or 32 bytes at once; `ToTitle` of ASCII is `ToUpper` | the usual range comparison |
 | `EqualFold`, 32 bytes and more | what is ASCII and the same at the start, 16 or 32 bytes at once; the ported code goes on from there | the same |
+| `ToValidUTF8`, 64 bytes and more | data that is all ASCII, or that `utf8.Valid` accepts with vectors, is copied at once | step 25.4 |
 | `Runes` | runs of ASCII widened 16 bytes at once | the usual widening |
 | `Equal`, `HasPrefix`, `HasSuffix`, `CutPrefix`, `CutSuffix`, `TrimPrefix`, `TrimSuffix` | the comparison of the runtime, which has vectors (step 25.2) |  |
 
@@ -152,7 +153,7 @@ Tried and not kept, since they were not 1.5 times as fast from 64 bytes on or we
 | `example_test.go` | 69 examples | | all: `varemara test` has no example tests |
 | `bytes_js_wasm_test.go` | 1 | | it is for `GOOS=js` |
 
-Seven tests are of this port: `TestWriteToFailures`, `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBufferMemory`, `TestMemory` and `TestNoMemory` count allocations; and `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`. In all, 83 of Go's 91 tests and 7 of this port: 90 tests; and `simd_test.vare`, written for this port, has 11 more, which compare each version with vectors with the ported code (101 tests). `varemara test` asks for all 19 tags and gets them.
+Seven tests are of this port: `TestWriteToFailures`, `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBufferMemory`, `TestMemory` and `TestNoMemory` count allocations; and `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`. In all, 83 of Go's 91 tests and 7 of this port: 90 tests; and `simd_test.vare`, written for this port, has 12 more, which compare each version with vectors with the ported code (102 tests). `varemara test` asks for all 19 tags and gets them.
 
 Seven programs under `testdata/run`:
 

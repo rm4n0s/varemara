@@ -3033,3 +3033,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`ToValidUTF8` comes with step 25.4**, which has the check of UTF-8 with vectors that it needs for data that is not ASCII.
   - **The long sizes of Go's tests are back**: `TestEqualExhaustive`, `TestNotEqual` and `TestIndexByteBig` take Go's sizes. The lengths of `TestCompareBytes` and `TestCompareStrings` from 65535 on run in a build with vectors only: with `-no-simd` they cost minutes.
   - **The numbers were taken on a loaded machine**: a load average between 10 and 46 on 16 processors. Step 25.10 measures them again.
+
+## 25.4 Vectors in `unicode/utf8` and `unicode/utf16`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-25.4-simd-utf8
+- **Summary:** `utf8.Valid`, `ValidString`, `RuneCount` and `RuneCountInString` look at the ASCII of 128 bytes and more 64 bytes a turn, and check data that is not ASCII 16 or 32 bytes at once, by the method of Keiser and Lemire; `utf16.Encode` and `Decode` convert 8 or 16 runes or words at once in the run at the start where each is one of the other. `ToValidUTF8` of `bytes` and `strings` copies data that `utf8.Valid` accepts.
+- **Main files:** `std/unicode/utf8/{simd.vare,simd_test.vare,utf8.vare,PORT.md}`; `std/unicode/utf16/{simd.vare,simd_test.vare,utf16.vare,PORT.md}`; `std/bytes` and `std/strings` (`ToValidUTF8`); `docs/SIMD.md`, `NOTICE`.
+- **Tests:** `unicode/utf8` has 21 tests (15 and 6 of `simd_test.vare`), among them data that is broken at every place and every sequence of four of the 19 bytes at which the rules change; `unicode/utf16` 13 (11 and 2); `bytes` 102 and `strings` 88. All four pass natively, with `-no-simd`, with `-cpu avx2`, with gcc and `-sanitize` and with clang and `-release`, and in every variant of `TestVaremaraTests`; the tests of the 101 packages of the library that import `bytes`, `strings`, `utf8`, `utf16` or `internal/bytealg` pass natively. `portcheck` prints nothing for the four.
+- **Deviations and follow-ups:**
+  - **The vectors begin late:** the four functions of `utf8` at 128 bytes, `Encode` at 128 runes, `Decode` at 64 words. Below, a version was slower for some data, through gcc much slower (`docs/SIMD.md`, `docs/QUESTIONS.md` 208).
+  - **A short call through gcc costs 8 to 14 ns more** than before the dispatch: `docs/QUESTIONS.md` 209.
+  - **`RuneCount` validates while it counts**, since a byte that is no part of a rune counts as one: from the first 64 bytes with an error the ported code goes on.
+  - **The three tables are not printed in the paper.** They are derived from the patterns of its Table 8, with its numbering of the bits, and checked against the ported code, which is Go's.
+  - **For the compiler, seen on the way, not changed:** through gcc three operations of `simd` are several times as slow as through clang: `SubSat` of a vector of 32 bytes, `Narrow` to a vector of 16 bytes, and `Join`, which puts its halves together in memory. The first two are avoided here; `Join` is why 32 bytes pay only from 256 on (`internal/cgen/vector.go` and `prelude_simd.h`, `internal/lower/vector.go`).
+  - **The numbers were taken on a loaded machine**: load averages between 3 and 41 on 16 processors. Step 25.10 measures them again.

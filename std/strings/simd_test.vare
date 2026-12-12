@@ -303,6 +303,24 @@ func boolean(b bool) int {
 	return 0
 }
 
+var replacement = [3]byte{'<', '?', '>'}
+
+func TestToValidUTF8SIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		return newOf(ToValidUTF8(view(data), view(replacement[:]), mem.Heap()))
+	}, func(data []byte) uint64 {
+		return newOf(toValidUTF8Generic(view(data), view(replacement[:]), mem.Heap()))
+	})
+	simdtest.Pair(t, func(data []byte) uint64 {
+		mixed(data)
+		return newOf(ToValidUTF8(view(data), view(replacement[:]), mem.Heap()))
+	}, func(data []byte) uint64 {
+		mixed(data)
+		return newOf(toValidUTF8Generic(view(data), view(replacement[:]), mem.Heap()))
+	})
+}
+
+
 // mixed makes ASCII of most bytes, with runes of two and three bytes, and here
 // and there a byte that is no part of one.
 func mixed(data []byte) {
@@ -622,6 +640,50 @@ func greek(n int) []byte {
 		utf8.EncodeRune(p[i:i+2], 'α')
 	}
 	return p
+}
+
+func BenchmarkToValidUTF8(b *testing.B) {
+	g := ToValidUTF8
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		r := f(s, "?", context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
+}
+
+func BenchmarkToValidUTF8Generic(b *testing.B) {
+	g := toValidUTF8Generic
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		r := f(s, "?", context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
+}
+
+func BenchmarkToValidUTF8Greek(b *testing.B) {
+	g := ToValidUTF8
+	f := hidden(&g)
+	sizes(b, greek, func(s string) int {
+		r := f(s, "?", context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
+}
+
+func BenchmarkToValidUTF8GreekGeneric(b *testing.B) {
+	g := toValidUTF8Generic
+	f := hidden(&g)
+	sizes(b, greek, func(s string) int {
+		r := f(s, "?", context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
 }
 
 // The Replacer: the two ways of writing that have a version with vectors.

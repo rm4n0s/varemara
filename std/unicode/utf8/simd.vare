@@ -1,0 +1,444 @@
+// Valid, ValidString, RuneCount and RuneCountInString with vectors (SPEC
+// §17.4). The ported code of each is in utf8.vare, under its name with the
+// suffix Generic. None of this is in Go's package.
+//
+// Data that is all ASCII is looked at once, 64 bytes a turn. The rest is
+// validated by the method of three lookups of John Keiser and Daniel Lemire,
+// "Validating UTF-8 In Less Than One Instruction Per Byte", Software: Practice
+// and Experience 51 (5), 2021, written anew from the paper. Three tables of 16
+// entries are read for each byte: with the upper half and the lower half of
+// the byte before it, and with its own upper half. Each entry has a bit for
+// every way in which a pair of bytes can be wrong, and a bit that all three
+// have is an error. One bit says that a continuation byte follows one, which is
+// right exactly for the third byte of a rune of three or four and the fourth
+// of one of four: that is asked of the two bytes further back.
+//
+// The bytes before a byte are loaded from the data one, two and three places
+// earlier. In front of the first block stands ASCII or nothing, which zeros
+// stand for: the block is moved within its vector. The last block is the last
+// bytes of the data, some of which were looked at before, and behind it no rune
+// may be left unfinished.
+
+package utf8
+
+import (
+	"cpu"
+	"math/bits"
+	"simd"
+	"unsafe"
+)
+
+// sliceOf returns the bytes of s as a slice, without a copy. s is not empty,
+// and the slice is only read.
+func sliceOf(s string) []byte {
+	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data     unsafe.Pointer
+	len, cap int
+}
+
+// The lookup is an instruction with SSSE3 on x86-64 and with NEON on arm64.
+// Without it data that is not ASCII is left to the ported code.
+var hasShuffle = cpu.Has(cpu.SSSE3) || cpu.Has(cpu.NEON)
+var hasAVX2 = cpu.Has(cpu.AVX2)
+
+// The ways in which two bytes can be wrong: the eight patterns of Table 8 of
+// the paper, with its numbering of the bits.
+const (
+	tooLong   = 1 << 0 // ASCII and a continuation behind it
+	tooShort  = 1 << 1 // a first byte and no continuation behind it
+	overlong2 = 1 << 2 // C0 or C1: one byte would do
+	surrogate = 1 << 3 // ED and A0 or more
+	overlong3 = 1 << 4 // E0 and less than A0: two bytes would do
+	overlong4 = 1 << 5 // F0 and less than 90: three would do; and F5 to FF with 80 to 8F, above MaxRune
+	tooLarge  = 1 << 6 // F4 to FF and 90 or more: above MaxRune
+	twoConts  = 1 << 7 // a continuation behind a continuation: right in a rune of 3 or 4 bytes
+
+	// What the upper half of the first byte decides alone, so that its lower
+	// half says yes to each.
+	anyLow = tooLong | tooShort | twoConts
+)
+
+// By the upper half of the byte before.
+var firstHigh = [16]uint8{
+	tooLong, tooLong, tooLong, tooLong, tooLong, tooLong, tooLong, tooLong,
+	twoConts, twoConts, twoConts, twoConts,
+	tooShort | overlong2,
+	tooShort,
+	tooShort | surrogate | overlong3,
+	tooShort | overlong4 | tooLarge,
+}
+
+// By the lower half of the byte before.
+var firstLow = [16]uint8{
+	anyLow | overlong2 | overlong3 | overlong4,
+	anyLow | overlong2,
+	anyLow, anyLow,
+	anyLow | tooLarge,
+	anyLow | overlong4 | tooLarge,
+	anyLow | overlong4 | tooLarge,
+	anyLow | overlong4 | tooLarge,
+	anyLow | overlong4 | tooLarge,
+	anyLow | overlong4 | tooLarge,
+	anyLow | overlong4 | tooLarge,
+	anyLow | overlong4 | tooLarge,
+	anyLow | overlong4 | tooLarge,
+	anyLow | overlong4 | tooLarge | surrogate,
+	anyLow | overlong4 | tooLarge,
+	anyLow | overlong4 | tooLarge,
+}
+
+// By the upper half of the byte itself.
+var secondHigh = [16]uint8{
+	tooShort, tooShort, tooShort, tooShort, tooShort, tooShort, tooShort, tooShort,
+	tooLong | twoConts | overlong2 | overlong3 | overlong4,
+	tooLong | twoConts | overlong2 | overlong3 | tooLarge,
+	tooLong | twoConts | overlong2 | surrogate | tooLarge,
+	tooLong | twoConts | overlong2 | surrogate | tooLarge,
+	tooShort, tooShort, tooShort, tooShort,
+}
+
+// complete reports whether the bytes before s[i] leave no rune unfinished.
+func complete(s []byte, i int) bool {
+	return s[i-1] < t2 && s[i-2] < t3 && s[i-3] < t4
+}
+
+// asciiPrefix returns a place before which every byte of s is ASCII, and behind
+// which there is one that is not: the start of the first 64 bytes that have
+// one; or len(s) when all of s is ASCII. s has 64 bytes or more.
+func asciiPrefix(s []byte) int {
+	if hasAVX2 && len(s) >= 1024 {
+		return asciiPrefixAVX2(s)
+	}
+	return asciiPrefix16(s)
+}
+
+// asciiPrefix16 is asciiPrefix with 16 bytes in a vector.
+func asciiPrefix16(s []byte) int {
+	high := simd.SplatU8x16(0x80)
+	i := 0
+	for ; i+64 <= len(s); i += 64 {
+		p := s[i : i+64]
+		v := (simd.LoadU8x16(p) | simd.LoadU8x16(p[16:])) | (simd.LoadU8x16(p[32:]) | simd.LoadU8x16(p[48:]))
+		if v.Ge(high).Any() {
+			return i
+		}
+	}
+	if i < len(s) {
+		p := s[len(s)-64:]
+		v := (simd.LoadU8x16(p) | simd.LoadU8x16(p[16:])) | (simd.LoadU8x16(p[32:]) | simd.LoadU8x16(p[48:]))
+		if v.Ge(high).Any() {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// asciiPrefixAVX2 is asciiPrefix with 32 bytes in a vector, 128 bytes a turn,
+// for 128 bytes or more.
+//vare:cpu avx2
+func asciiPrefixAVX2(s []byte) int {
+	high := simd.SplatU8x32(0x80)
+	i := 0
+	for ; i+128 <= len(s); i += 128 {
+		p := s[i : i+128]
+		v := (simd.LoadU8x32(p) | simd.LoadU8x32(p[32:])) | (simd.LoadU8x32(p[64:]) | simd.LoadU8x32(p[96:]))
+		if v.Ge(high).Any() {
+			return i
+		}
+	}
+	if i < len(s) {
+		p := s[len(s)-128:]
+		v := (simd.LoadU8x32(p) | simd.LoadU8x32(p[32:])) | (simd.LoadU8x32(p[64:]) | simd.LoadU8x32(p[96:]))
+		if v.Ge(high).Any() {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// errors16 gives a byte that is not zero for every place of v where the data is
+// no UTF-8. p1, p2 and p3 are the bytes one, two and three places before those
+// of v.
+//vare:cpu ssse3
+func errors16(v, p1, p2, p3, high1, low1, high2 simd.U8x16) simd.U8x16 {
+	wrong := high1.Lookup(p1>>4) & low1.Lookup(p1&simd.SplatU8x16(0x0f)) & high2.Lookup(v>>4)
+	// The high bit: this byte has to be the third or the fourth of a rune.
+	later := p2.SubSat(simd.SplatU8x16(t3-0x80)) | p3.SubSat(simd.SplatU8x16(t4-0x80))
+	return (later & simd.SplatU8x16(0x80)) ^ wrong
+}
+
+// The third and the fourth byte of a rune are asked for with comparisons here:
+// through gcc a subtraction that stops at zero is several times as slow for 32
+// bytes.
+//vare:cpu avx2
+func errors32(v, p1, p2, p3, high1, low1, high2 simd.U8x32) simd.U8x32 {
+	wrong := high1.Lookup(p1>>4) & low1.Lookup(p1&simd.SplatU8x32(0x0f)) & high2.Lookup(v>>4)
+	later := p2.Ge(simd.SplatU8x32(t3)).Or(p3.Ge(simd.SplatU8x32(t4)))
+	return later.Select(simd.SplatU8x32(0x80), simd.U8x32{}) ^ wrong
+}
+
+// before16 returns the bytes one, two and three places before those of v, with
+// zeros for what stands before v.
+//vare:cpu ssse3
+func before16(v simd.U8x16) (p1, p2, p3 simd.U8x16) {
+	p1 = v.Permute(0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14) & simd.U8x16{0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}
+	p2 = v.Permute(0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) & simd.U8x16{0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}
+	p3 = v.Permute(0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) & simd.U8x16{0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}
+	return p1, p2, p3
+}
+
+// valid16 reports whether s is UTF-8 from i on. The bytes before i are ASCII,
+// and s has 32 bytes or more from i.
+//vare:cpu ssse3
+func valid16(s []byte, i int) bool {
+	high1, low1, high2 := simd.LoadU8x16(firstHigh[:]), simd.LoadU8x16(firstLow[:]), simd.LoadU8x16(secondHigh[:])
+	zero := simd.U8x16{}
+	ascii := simd.SplatU8x16(0x80)
+	v := simd.LoadU8x16(s[i:])
+	p1, p2, p3 := before16(v)
+	bad := errors16(v, p1, p2, p3, high1, low1, high2)
+	for i += 16; i+64 <= len(s); i += 64 {
+		p := s[i-3 : i+64]
+		v0, v1 := simd.LoadU8x16(p[3:]), simd.LoadU8x16(p[19:])
+		v2, v3 := simd.LoadU8x16(p[35:]), simd.LoadU8x16(p[51:])
+		if ((v0 | v1) | (v2 | v3)).Lt(ascii).All() && complete(s, i) {
+			continue
+		}
+		bad |= errors16(v0, simd.LoadU8x16(p[2:]), simd.LoadU8x16(p[1:]), simd.LoadU8x16(p), high1, low1, high2)
+		bad |= errors16(v1, simd.LoadU8x16(p[18:]), simd.LoadU8x16(p[17:]), simd.LoadU8x16(p[16:]), high1, low1, high2)
+		bad |= errors16(v2, simd.LoadU8x16(p[34:]), simd.LoadU8x16(p[33:]), simd.LoadU8x16(p[32:]), high1, low1, high2)
+		bad |= errors16(v3, simd.LoadU8x16(p[50:]), simd.LoadU8x16(p[49:]), simd.LoadU8x16(p[48:]), high1, low1, high2)
+		if bad.Ne(zero).Any() {
+			return false
+		}
+	}
+	for ; i+16 <= len(s); i += 16 {
+		p := s[i-3 : i+16]
+		bad |= errors16(simd.LoadU8x16(p[3:]), simd.LoadU8x16(p[2:]), simd.LoadU8x16(p[1:]), simd.LoadU8x16(p), high1, low1, high2)
+	}
+	if i < len(s) {
+		p := s[len(s)-19:]
+		bad |= errors16(simd.LoadU8x16(p[3:]), simd.LoadU8x16(p[2:]), simd.LoadU8x16(p[1:]), simd.LoadU8x16(p), high1, low1, high2)
+	}
+	return !bad.Ne(zero).Any() && complete(s, len(s))
+}
+
+// before32 is before16 for the first 32 bytes of s from i on, which are v: the
+// upper half has its bytes before it in s.
+//vare:cpu avx2
+func before32(s []byte, i int, v simd.U8x32) (p1, p2, p3 simd.U8x32) {
+	a, b, c := before16(v.Lo())
+	return simd.Join(a, simd.LoadU8x16(s[i+15:])), simd.Join(b, simd.LoadU8x16(s[i+14:])), simd.Join(c, simd.LoadU8x16(s[i+13:]))
+}
+
+// valid32 is valid16 with 32 bytes in a vector, for 64 bytes or more from i.
+// Below 256 the 16 bytes are as fast, and much faster through gcc.
+//vare:cpu avx2
+func valid32(s []byte, i int) bool {
+	a, b, c := simd.LoadU8x16(firstHigh[:]), simd.LoadU8x16(firstLow[:]), simd.LoadU8x16(secondHigh[:])
+	high1, low1, high2 := simd.Join(a, a), simd.Join(b, b), simd.Join(c, c)
+	zero := simd.U8x32{}
+	ascii := simd.SplatU8x32(0x80)
+	v := simd.LoadU8x32(s[i:])
+	p1, p2, p3 := before32(s, i, v)
+	bad := errors32(v, p1, p2, p3, high1, low1, high2)
+	for i += 32; i+64 <= len(s); i += 64 {
+		p := s[i-3 : i+64]
+		v0, v1 := simd.LoadU8x32(p[3:]), simd.LoadU8x32(p[35:])
+		if (v0 | v1).Lt(ascii).All() && complete(s, i) {
+			continue
+		}
+		bad |= errors32(v0, simd.LoadU8x32(p[2:]), simd.LoadU8x32(p[1:]), simd.LoadU8x32(p), high1, low1, high2)
+		bad |= errors32(v1, simd.LoadU8x32(p[34:]), simd.LoadU8x32(p[33:]), simd.LoadU8x32(p[32:]), high1, low1, high2)
+		if bad.Ne(zero).Any() {
+			return false
+		}
+	}
+	for ; i+32 <= len(s); i += 32 {
+		p := s[i-3 : i+32]
+		bad |= errors32(simd.LoadU8x32(p[3:]), simd.LoadU8x32(p[2:]), simd.LoadU8x32(p[1:]), simd.LoadU8x32(p), high1, low1, high2)
+	}
+	if i < len(s) {
+		p := s[len(s)-35:]
+		bad |= errors32(simd.LoadU8x32(p[3:]), simd.LoadU8x32(p[2:]), simd.LoadU8x32(p[1:]), simd.LoadU8x32(p), high1, low1, high2)
+	}
+	return !bad.Ne(zero).Any() && complete(s, len(s))
+}
+
+// Below this many bytes from the first that is not ASCII, the ported code is
+// left to do it: what the vectors need before the first byte is looked at is
+// too much for short data.
+const long = 128
+
+// validSIMD is Valid: s has 128 bytes or more.
+func validSIMD(s []byte) bool {
+	i := asciiPrefix(s)
+	switch {
+	case i == len(s):
+		return true
+	case !hasShuffle || len(s)-i < long:
+		return validGeneric(s[i:])
+	case hasAVX2 && len(s)-i >= 256:
+		return valid32(s, i)
+	}
+	return valid16(s, i)
+}
+
+// countRest ends a count at the first block with an error, which starts at i:
+// the data before i is UTF-8 but for a rune that may not be finished, and
+// conts of its bytes are continuations. The ported code goes on from the start
+// of the last rune before i.
+func countRest(s []byte, i, conts int) int {
+	j := i - 1
+	for !RuneStart(s[j]) {
+		j--
+	}
+	// One of the bytes from j to i is no continuation.
+	return i - conts - 1 + runeCountGeneric(s[j:])
+}
+
+// runeCount16 is RuneCount of s from i on, the bytes before i being ASCII:
+// the data is validated as in valid16, and the continuation bytes are counted,
+// which every rune of valid data has all but one of its bytes. s has 32 bytes
+// or more from i.
+//vare:cpu ssse3
+func runeCount16(s []byte, i int) int {
+	high1, low1, high2 := simd.LoadU8x16(firstHigh[:]), simd.LoadU8x16(firstLow[:]), simd.LoadU8x16(secondHigh[:])
+	zero, one := simd.U8x16{}, simd.SplatU8x16(1)
+	// A continuation is 80 to BF: x-80 < 40.
+	low, width := simd.SplatU8x16(locb), simd.SplatU8x16(0x40)
+	v := simd.LoadU8x16(s[i:])
+	p1, p2, p3 := before16(v)
+	if errors16(v, p1, p2, p3, high1, low1, high2).Ne(zero).Any() {
+		return i + runeCountGeneric(s[i:])
+	}
+	conts := (v - low).Lt(width).Count()
+	ascii := low
+	i += 16
+	for i+64 <= len(s) {
+		// Counters of 8 bits, as in bytealg.Count, emptied before they are full.
+		sums := simd.U8x16{}
+		for k := 0; k < 63 && i+64 <= len(s); k++ {
+			p := s[i-3 : i+64]
+			v0, v1 := simd.LoadU8x16(p[3:]), simd.LoadU8x16(p[19:])
+			v2, v3 := simd.LoadU8x16(p[35:]), simd.LoadU8x16(p[51:])
+			if ((v0 | v1) | (v2 | v3)).Lt(ascii).All() && complete(s, i) {
+				i += 64
+				continue
+			}
+			bad := errors16(v0, simd.LoadU8x16(p[2:]), simd.LoadU8x16(p[1:]), simd.LoadU8x16(p), high1, low1, high2)
+			bad |= errors16(v1, simd.LoadU8x16(p[18:]), simd.LoadU8x16(p[17:]), simd.LoadU8x16(p[16:]), high1, low1, high2)
+			bad |= errors16(v2, simd.LoadU8x16(p[34:]), simd.LoadU8x16(p[33:]), simd.LoadU8x16(p[32:]), high1, low1, high2)
+			bad |= errors16(v3, simd.LoadU8x16(p[50:]), simd.LoadU8x16(p[49:]), simd.LoadU8x16(p[48:]), high1, low1, high2)
+			if bad.Ne(zero).Any() {
+				return countRest(s, i, conts+int((sums.WidenLo()+sums.WidenHi()).Sum()))
+			}
+			n0 := (v0 - low).Lt(width).Select(one, zero)
+			n1 := (v1 - low).Lt(width).Select(one, zero)
+			n2 := (v2 - low).Lt(width).Select(one, zero)
+			n3 := (v3 - low).Lt(width).Select(one, zero)
+			sums += (n0 + n1) + (n2 + n3)
+			i += 64
+		}
+		conts += int((sums.WidenLo() + sums.WidenHi()).Sum())
+	}
+	for ; i+16 <= len(s); i += 16 {
+		p := s[i-3 : i+16]
+		v = simd.LoadU8x16(p[3:])
+		if errors16(v, simd.LoadU8x16(p[2:]), simd.LoadU8x16(p[1:]), simd.LoadU8x16(p), high1, low1, high2).Ne(zero).Any() {
+			return countRest(s, i, conts)
+		}
+		conts += (v - low).Lt(width).Count()
+	}
+	// The continuations among the last bytes, of which fewer than 16 are new.
+	last := 0
+	if i < len(s) {
+		p := s[len(s)-19:]
+		v = simd.LoadU8x16(p[3:])
+		if errors16(v, simd.LoadU8x16(p[2:]), simd.LoadU8x16(p[1:]), simd.LoadU8x16(p), high1, low1, high2).Ne(zero).Any() {
+			return countRest(s, i, conts)
+		}
+		last = bits.OnesCount16((v - low).Lt(width).Bits() >> uint(16-(len(s)-i)))
+	}
+	if !complete(s, len(s)) {
+		return countRest(s, i, conts)
+	}
+	return len(s) - conts - last
+}
+
+// runeCount32 is runeCount16 with 32 bytes in a vector, for 64 bytes or more
+// from i.
+//vare:cpu avx2
+func runeCount32(s []byte, i int) int {
+	a, b, c := simd.LoadU8x16(firstHigh[:]), simd.LoadU8x16(firstLow[:]), simd.LoadU8x16(secondHigh[:])
+	high1, low1, high2 := simd.Join(a, a), simd.Join(b, b), simd.Join(c, c)
+	zero, one := simd.U8x32{}, simd.SplatU8x32(1)
+	low, width := simd.SplatU8x32(locb), simd.SplatU8x32(0x40)
+	v := simd.LoadU8x32(s[i:])
+	p1, p2, p3 := before32(s, i, v)
+	if errors32(v, p1, p2, p3, high1, low1, high2).Ne(zero).Any() {
+		return i + runeCountGeneric(s[i:])
+	}
+	conts := (v - low).Lt(width).Count()
+	ascii := low
+	i += 32
+	for i+64 <= len(s) {
+		sums := simd.U8x32{}
+		for k := 0; k < 127 && i+64 <= len(s); k++ {
+			p := s[i-3 : i+64]
+			v0, v1 := simd.LoadU8x32(p[3:]), simd.LoadU8x32(p[35:])
+			if (v0 | v1).Lt(ascii).All() && complete(s, i) {
+				i += 64
+				continue
+			}
+			bad := errors32(v0, simd.LoadU8x32(p[2:]), simd.LoadU8x32(p[1:]), simd.LoadU8x32(p), high1, low1, high2)
+			bad |= errors32(v1, simd.LoadU8x32(p[34:]), simd.LoadU8x32(p[33:]), simd.LoadU8x32(p[32:]), high1, low1, high2)
+			if bad.Ne(zero).Any() {
+				return countRest(s, i, conts+int((sums.WidenLo()+sums.WidenHi()).Sum()))
+			}
+			sums += (v0 - low).Lt(width).Select(one, zero) + (v1 - low).Lt(width).Select(one, zero)
+			i += 64
+		}
+		conts += int((sums.WidenLo() + sums.WidenHi()).Sum())
+	}
+	for ; i+32 <= len(s); i += 32 {
+		p := s[i-3 : i+32]
+		v = simd.LoadU8x32(p[3:])
+		if errors32(v, simd.LoadU8x32(p[2:]), simd.LoadU8x32(p[1:]), simd.LoadU8x32(p), high1, low1, high2).Ne(zero).Any() {
+			return countRest(s, i, conts)
+		}
+		conts += (v - low).Lt(width).Count()
+	}
+	last := 0
+	if i < len(s) {
+		p := s[len(s)-35:]
+		v = simd.LoadU8x32(p[3:])
+		if errors32(v, simd.LoadU8x32(p[2:]), simd.LoadU8x32(p[1:]), simd.LoadU8x32(p), high1, low1, high2).Ne(zero).Any() {
+			return countRest(s, i, conts)
+		}
+		last = bits.OnesCount32((v - low).Lt(width).Bits() >> uint(32-(len(s)-i)))
+	}
+	if !complete(s, len(s)) {
+		return countRest(s, i, conts)
+	}
+	return len(s) - conts - last
+}
+
+// runeCountSIMD is RuneCount: s has 128 bytes or more.
+func runeCountSIMD(s []byte) int {
+	i := asciiPrefix(s)
+	switch {
+	case i == len(s):
+		return i
+	case !hasShuffle || len(s)-i < long:
+		return i + runeCountGeneric(s[i:])
+	case hasAVX2 && len(s)-i >= 256:
+		return runeCount32(s, i)
+	}
+	return runeCount16(s, i)
+}

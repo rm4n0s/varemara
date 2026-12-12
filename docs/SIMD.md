@@ -224,6 +224,117 @@ The loops of step 25.3 take 32 bytes in a vector on a processor with AVX2, from 
 
 `LastIndex` gains nothing natively, and `ScanLetters` loses there at 65536 bytes; both are faster through C, and are kept.
 
+## `unicode/utf8` and `unicode/utf16`
+
+The versions of step 25.4, each against the function under its name with the suffix `Generic`, and `ToValidUTF8` of `bytes` and `strings`, which copies at once what `utf8.Valid` accepts. The data of `utf8` is ASCII, Greek words with spaces (`Greek`) and Han characters (`Han`); that of `utf16` is ASCII, or has a pair in every eight words or runes (`Pairs`). The sizes are bytes of the data: half as many words for `Decode`, a quarter as many runes for `Encode`.
+
+Measured on the same machine, the least of 7 runs of 6ms each at a load average of 36 to 41; the rows of `ToValidUTF8` the least of 5 runs at a load average of 3 to 6.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `unicode/utf8.Valid` | 8 | 12.61 | 30.66 | 0.41 | 11.86 | 12.56 | 0.94 | 120.3 | 127.6 | 0.94 |
+| `unicode/utf8.Valid` | 64 | 83.93 | 105.0 | 0.80 | 82.61 | 81.94 | 1.01 | 224.3 | 272.2 | 0.82 |
+| `unicode/utf8.Valid` | 128 | 164.6 | 41.07 | 4.01 | 164.3 | 8.334 | 19.71 | 328.9 | 94.15 | 3.49 |
+| `unicode/utf8.Valid` | 1024 | 1306 | 50.73 | 25.74 | 1312 | 23.43 | 56.00 | 1806 | 243.5 | 7.42 |
+| `unicode/utf8.Valid` | 65536 | 83703 | 772.9 | 108.30 | 84336 | 649.4 | 129.87 | 107985 | 13437 | 8.04 |
+| `unicode/utf8.ValidGreek` | 8 | 20.83 | 24.50 | 0.85 | 12.98 | 13.65 | 0.95 | 126.0 | 132.7 | 0.95 |
+| `unicode/utf8.ValidGreek` | 64 | 176.4 | 159.0 | 1.11 | 116.6 | 117.0 | 1.00 | 873.2 | 889.1 | 0.98 |
+| `unicode/utf8.ValidGreek` | 128 | 376.6 | 71.85 | 5.24 | 264.4 | 27.27 | 9.70 | 1751 | 337.8 | 5.18 |
+| `unicode/utf8.ValidGreek` | 1024 | 3115 | 202.9 | 15.35 | 2226 | 88.24 | 25.23 | 13802 | 1374 | 10.05 |
+| `unicode/utf8.ValidGreek` | 65536 | 158069 | 6570 | 24.06 | 143783 | 3819 | 37.65 | 883613 | 75169 | 11.76 |
+| `unicode/utf8.ValidHan` | 8 | 11.62 | 23.22 | 0.50 | 12.35 | 12.39 | 1.00 | 108.5 | 116.3 | 0.93 |
+| `unicode/utf8.ValidHan` | 64 | 57.55 | 60.12 | 0.96 | 51.65 | 52.58 | 0.98 | 770.7 | 720.6 | 1.07 |
+| `unicode/utf8.ValidHan` | 128 | 108.8 | 71.46 | 1.52 | 104.9 | 27.40 | 3.83 | 1414 | 337.6 | 4.19 |
+| `unicode/utf8.ValidHan` | 1024 | 756.6 | 170.9 | 4.43 | 748.1 | 86.55 | 8.64 | 11047 | 1371 | 8.06 |
+| `unicode/utf8.ValidHan` | 65536 | 48682 | 4570 | 10.65 | 47093 | 3713 | 12.68 | 735807 | 75053 | 9.80 |
+| `unicode/utf8.ValidString` | 8 | 13.24 | 18.62 | 0.71 | 10.47 | 11.06 | 0.95 | 126.1 | 131.4 | 0.96 |
+| `unicode/utf8.ValidString` | 64 | 28.60 | 33.94 | 0.84 | 26.45 | 26.45 | 1.00 | 233.1 | 234.3 | 0.99 |
+| `unicode/utf8.ValidString` | 128 | 43.47 | 31.34 | 1.39 | 44.89 | 16.42 | 2.73 | 333.1 | 100.5 | 3.31 |
+| `unicode/utf8.ValidString` | 1024 | 285.7 | 43.05 | 6.64 | 303.1 | 29.23 | 10.37 | 1740 | 259.6 | 6.70 |
+| `unicode/utf8.ValidString` | 65536 | 17285 | 695.5 | 24.85 | 18913 | 656.6 | 28.80 | 102977 | 13422 | 7.67 |
+| `unicode/utf8.RuneCount` | 8 | 6.785 | 8.191 | 0.83 | 6.636 | 7.034 | 0.94 | 23.13 | 25.88 | 0.89 |
+| `unicode/utf8.RuneCount` | 64 | 31.71 | 36.25 | 0.87 | 25.04 | 25.43 | 0.98 | 132.2 | 135.3 | 0.98 |
+| `unicode/utf8.RuneCount` | 128 | 51.36 | 24.23 | 2.12 | 52.89 | 9.860 | 5.36 | 267.1 | 76.30 | 3.50 |
+| `unicode/utf8.RuneCount` | 1024 | 536.9 | 33.96 | 15.81 | 328.2 | 22.63 | 14.50 | 1896 | 233.7 | 8.11 |
+| `unicode/utf8.RuneCount` | 65536 | 23736 | 666.8 | 35.60 | 20141 | 649.5 | 31.01 | 123043 | 13440 | 9.15 |
+| `unicode/utf8.RuneCountGreek` | 8 | 15.40 | 22.47 | 0.69 | 13.52 | 15.37 | 0.88 | 101.9 | 104.1 | 0.98 |
+| `unicode/utf8.RuneCountGreek` | 64 | 83.45 | 88.71 | 0.94 | 73.58 | 80.87 | 0.91 | 602.3 | 606.7 | 0.99 |
+| `unicode/utf8.RuneCountGreek` | 128 | 227.9 | 78.41 | 2.91 | 147.8 | 39.13 | 3.78 | 1190 | 373.2 | 3.19 |
+| `unicode/utf8.RuneCountGreek` | 1024 | 1127 | 185.7 | 6.07 | 1097 | 102.6 | 10.69 | 9190 | 1371 | 6.70 |
+| `unicode/utf8.RuneCountGreek` | 65536 | 72895 | 6720 | 10.85 | 72276 | 4091 | 17.67 | 589992 | 74847 | 7.88 |
+| `unicode/utf8.RuneCountHan` | 8 | 13.30 | 14.90 | 0.89 | 11.78 | 13.31 | 0.89 | 93.38 | 93.93 | 0.99 |
+| `unicode/utf8.RuneCountHan` | 64 | 75.05 | 85.69 | 0.88 | 75.31 | 77.54 | 0.97 | 649.3 | 648.3 | 1.00 |
+| `unicode/utf8.RuneCountHan` | 128 | 155.6 | 76.30 | 2.04 | 155.5 | 39.17 | 3.97 | 1252 | 374.9 | 3.34 |
+| `unicode/utf8.RuneCountHan` | 1024 | 1127 | 204.5 | 5.51 | 1169 | 101.5 | 11.52 | 9752 | 1362 | 7.16 |
+| `unicode/utf8.RuneCountHan` | 65536 | 71652 | 5545 | 12.92 | 76750 | 4087 | 18.78 | 628878 | 74834 | 8.40 |
+| `unicode/utf8.RuneCountInString` | 8 | 13.93 | 14.25 | 0.98 | 14.08 | 20.15 | 0.70 | 104.0 | 105.7 | 0.98 |
+| `unicode/utf8.RuneCountInString` | 64 | 75.83 | 76.43 | 0.99 | 81.22 | 74.11 | 1.10 | 604.2 | 609.4 | 0.99 |
+| `unicode/utf8.RuneCountInString` | 128 | 152.9 | 88.01 | 1.74 | 164.2 | 44.37 | 3.70 | 1182 | 413.2 | 2.86 |
+| `unicode/utf8.RuneCountInString` | 1024 | 1090 | 242.8 | 4.49 | 1477 | 124.9 | 11.83 | 9184 | 1389 | 6.61 |
+| `unicode/utf8.RuneCountInString` | 65536 | 71776 | 5413 | 13.26 | 79811 | 4093 | 19.50 | 589714 | 74972 | 7.87 |
+| `unicode/utf16.Decode` | 8 | 45.65 | 43.36 | 1.05 | 27.22 | 33.54 | 0.81 | 149.5 | 155.1 | 0.96 |
+| `unicode/utf16.Decode` | 64 | 90.14 | 87.28 | 1.03 | 89.15 | 94.56 | 0.94 | 497.7 | 471.9 | 1.05 |
+| `unicode/utf16.Decode` | 128 | 129.5 | 78.25 | 1.65 | 142.2 | 59.24 | 2.40 | 826.1 | 213.9 | 3.86 |
+| `unicode/utf16.Decode` | 1024 | 710.0 | 191.3 | 3.71 | 947.7 | 157.2 | 6.03 | 5755 | 659.6 | 8.72 |
+| `unicode/utf16.Decode` | 65536 | 42090 | 7765 | 5.42 | 54579 | 6923 | 7.88 | 437286 | 103068 | 4.24 |
+| `unicode/utf16.DecodePairs` | 8 | 45.78 | 43.26 | 1.06 | 27.10 | 30.90 | 0.88 | 152.0 | 155.0 | 0.98 |
+| `unicode/utf16.DecodePairs` | 64 | 76.35 | 73.48 | 1.04 | 76.72 | 79.47 | 0.97 | 512.6 | 521.8 | 0.98 |
+| `unicode/utf16.DecodePairs` | 128 | 129.8 | 144.5 | 0.90 | 147.9 | 157.2 | 0.94 | 925.5 | 958.2 | 0.97 |
+| `unicode/utf16.DecodePairs` | 1024 | 728.9 | 739.6 | 0.99 | 974.3 | 978.3 | 1.00 | 6545 | 6631 | 0.99 |
+| `unicode/utf16.DecodePairs` | 65536 | 43201 | 44532 | 0.97 | 59371 | 59392 | 1.00 | 478991 | 478067 | 1.00 |
+| `unicode/utf16.Encode` | 8 | 37.92 | 35.91 | 1.06 | 17.53 | 22.37 | 0.78 | 134.1 | 140.0 | 0.96 |
+| `unicode/utf16.Encode` | 64 | 56.89 | 52.40 | 1.09 | 34.78 | 38.61 | 0.90 | 294.9 | 350.8 | 0.84 |
+| `unicode/utf16.Encode` | 128 | 81.25 | 72.96 | 1.11 | 54.69 | 57.97 | 0.94 | 452.2 | 481.8 | 0.94 |
+| `unicode/utf16.Encode` | 1024 | 470.4 | 212.5 | 2.21 | 329.8 | 94.39 | 3.49 | 2657 | 744.3 | 3.57 |
+| `unicode/utf16.Encode` | 65536 | 24154 | 9884 | 2.44 | 19853 | 3677 | 5.40 | 161102 | 36521 | 4.41 |
+| `unicode/utf16.EncodePairs` | 8 | 37.87 | 36.89 | 1.03 | 18.46 | 22.32 | 0.83 | 134.4 | 147.0 | 0.91 |
+| `unicode/utf16.EncodePairs` | 64 | 54.15 | 51.50 | 1.05 | 36.48 | 40.27 | 0.91 | 328.4 | 333.4 | 0.99 |
+| `unicode/utf16.EncodePairs` | 128 | 77.70 | 74.55 | 1.04 | 58.07 | 65.51 | 0.89 | 529.4 | 535.6 | 0.99 |
+| `unicode/utf16.EncodePairs` | 1024 | 439.4 | 450.9 | 0.97 | 363.7 | 376.6 | 0.97 | 3430 | 3360 | 1.02 |
+| `unicode/utf16.EncodePairs` | 65536 | 25360 | 24440 | 1.04 | 21957 | 21916 | 1.00 | 293153 | 231333 | 1.27 |
+| `bytes.ToValidUTF8` | 8 | 56.73 | 48.69 | 1.17 | 38.43 | 46.58 | 0.83 | 175.8 | 180.5 | 0.97 |
+| `bytes.ToValidUTF8` | 64 | 211.7 | 39.00 | 5.43 | 113.7 | 44.19 | 2.57 | 389.1 | 182.0 | 2.14 |
+| `bytes.ToValidUTF8` | 128 | 387.8 | 44.42 | 8.73 | 200.0 | 49.12 | 4.07 | 629.6 | 193.9 | 3.25 |
+| `bytes.ToValidUTF8` | 1024 | 2877 | 81.99 | 35.09 | 1411 | 102.9 | 13.71 | 4024 | 377.6 | 10.66 |
+| `bytes.ToValidUTF8` | 65536 | 182060 | 3571 | 50.98 | 90474 | 4776 | 18.94 | 289849 | 53534 | 5.41 |
+| `bytes.ToValidUTF8Greek` | 8 | 75.74 | 69.66 | 1.09 | 45.26 | 58.11 | 0.78 | 202.7 | 211.5 | 0.96 |
+| `bytes.ToValidUTF8Greek` | 64 | 373.9 | 370.0 | 1.01 | 191.6 | 215.6 | 0.89 | 633.7 | 691.2 | 0.92 |
+| `bytes.ToValidUTF8Greek` | 128 | 715.4 | 693.4 | 1.03 | 358.7 | 389.2 | 0.92 | 1126 | 1189 | 0.95 |
+| `bytes.ToValidUTF8Greek` | 1024 | 5482 | 211.9 | 25.87 | 2696 | 151.3 | 17.82 | 8013 | 1573 | 5.09 |
+| `bytes.ToValidUTF8Greek` | 65536 | 349123 | 6577 | 53.08 | 171543 | 5739 | 29.89 | 545880 | 120262 | 4.54 |
+| `strings.ToValidUTF8` | 8 | 33.98 | 35.09 | 0.97 | 24.62 | 26.14 | 0.94 | 226.7 | 235.6 | 0.96 |
+| `strings.ToValidUTF8` | 64 | 60.43 | 66.58 | 0.91 | 65.50 | 67.03 | 0.98 | 391.5 | 388.9 | 1.01 |
+| `strings.ToValidUTF8` | 128 | 80.63 | 41.53 | 1.94 | 106.4 | 38.92 | 2.73 | 596.0 | 203.6 | 2.93 |
+| `strings.ToValidUTF8` | 1024 | 369.1 | 81.27 | 4.54 | 663.9 | 93.86 | 7.07 | 3225 | 391.1 | 8.25 |
+| `strings.ToValidUTF8` | 65536 | 22082 | 3842 | 5.75 | 42415 | 4788 | 8.86 | 235829 | 53642 | 4.40 |
+| `strings.ToValidUTF8Greek` | 8 | 36.68 | 37.50 | 0.98 | 27.98 | 30.01 | 0.93 | 241.9 | 247.1 | 0.98 |
+| `strings.ToValidUTF8Greek` | 64 | 69.78 | 75.18 | 0.93 | 70.64 | 72.26 | 0.98 | 519.3 | 517.5 | 1.00 |
+| `strings.ToValidUTF8Greek` | 128 | 117.5 | 142.4 | 0.83 | 127.0 | 141.8 | 0.90 | 832.3 | 877.2 | 0.95 |
+| `strings.ToValidUTF8Greek` | 1024 | 680.6 | 210.9 | 3.23 | 841.5 | 141.2 | 5.96 | 5026 | 1571 | 3.20 |
+| `strings.ToValidUTF8Greek` | 65536 | 42228 | 6583 | 6.41 | 54799 | 5791 | 9.46 | 350141 | 120226 | 2.91 |
+
+`Valid`, `ValidString`, `RuneCount` and `RuneCountInString` begin at 128 bytes. Data that is not ASCII is checked with vectors when 128 bytes or more are left behind the ASCII at its start, and with 32 bytes in a vector from 256. `Decode` begins at 64 words (128 bytes), `Encode` at 128 runes (512 bytes), `bytes.ToValidUTF8` at 64 bytes and that of `strings` at 128.
+
+### Where a row is not 1.5 times as fast
+
+From 128 bytes on, one row of a version that takes vectors: `ValidString` of 128 bytes through gcc, 1.39 in this run, and 2.15 at a load average of 3.
+
+Where a version has not begun, or leaves the data to the ported code, both columns run the same code: `utf8` below 128 bytes, `Decode` below 128 bytes, `Encode` below 512, `strings.ToValidUTF8` below 128 and `bytes.ToValidUTF8` below 64, and `DecodePairs` and `EncodePairs`, whose first block has a pair. Those rows differ by the comparisons before the ported code and by one more call. Through gcc that call costs `utf8.Valid` and `ValidString` 8 to 14 ns at a load average of 3, and up to 22 at 38: the body that gcc put into the caller is now behind the function with Go's name (`docs/QUESTIONS.md`). clang and the native backend show little of it.
+
+### With AVX2
+
+How many times as fast 32 bytes in a vector are as 16, gcc, clang and native, at a load average of 30 to 47:
+
+| loop | 64 bytes | 1024 | 65536 |
+|---|---|---|---|
+| the look for ASCII (128 bytes in the first column) | 1.17, 0.88, 1.55 | 1.50, 1.14, 1.80 | 1.50, 1.31, 1.87 |
+| `Valid`, Greek and Han | 0.40, 0.61, 1.05 | 1.06, 1.52, 1.20 | 1.69, 1.80, 1.22 |
+| `RuneCount`, Greek | 0.44, 0.88, 1.05 | 1.16, 1.51, 1.24 | 1.93, 1.83, 1.29 |
+| `Encode` | 0.96, 0.95, 1.65 | 1.20, 1.74, 1.88 | 1.27, 2.02, 1.87 |
+| `Decode` | 1.47, 1.03, 1.33 | 3.37, 1.59, 1.83 | 3.87, 1.84, 1.90 |
+
+That is why 32 bytes are taken only for long data: the check of UTF-8 from 256 bytes, the look for ASCII from 1024. `Encode` and `Decode` take them from where they begin.
+
 ## Tried and not kept
 
 Each was measured in a package of its own, the least of 5 runs, with a load average between 3 and 18.
@@ -287,6 +398,22 @@ Through C a pointer saves the check of each load, up to a quarter of the time on
 | the same | 1024 | 496, 41 | 483, 38 | 997, 436 |
 
 The versions of `TrimSpace` and of the `Trim` functions took vectors only where the first byte and the eighth, or the last and the eighth from the end, were cut off; what the usual call lost is the price of that look and of the two calls. `stringFinder.next` with `bytealg.IndexString` was many times as fast on long data, and not where the pattern is near the size of the data, where the skips of Boyer and Moore are done at once.
+
+**Versions of step 25.4**, the least of 3 to 7 runs. ns, ported and vectors.
+
+| what was tried | bytes of data | gcc | clang | native |
+|---|---|---|---|---|
+| `utf8.Valid` from 64 bytes, ASCII (kept from 128) | 64 | 83, 24 | 82, 6 | 226, 59 |
+| the same, Greek | 64 | 126, 154 | 116, 132 | 871, 921 |
+| the same, Han | 64 | 59, 85 | 51, 65 | 724, 758 |
+| three lookups for short data that is not ASCII, `ValidGreek` | 16 | 19, 65 | 19, 36 | 225, 152 |
+| the same | 32 | 53, 66 | 50, 38 | 444, 206 |
+| `utf16.Encode` from 16 runes, ASCII | 64 | 52, 70 | 35, 40 | 285, 217 |
+| `utf16.Decode` with vectors in every block of 8 that has no surrogate, a pair in every 8 words | 65536 | 43363, 69895 | 60803, 43113 | 481347, 352538 |
+| `utf16.Encode` the same, a pair in every 8 runes | 1024 | 431, 497 | 362, 576 | 3296, 3726 |
+| `utf16.Encode` narrowing with `Narrow` of `simd` | 1024 | 413, 1062 | 330, 118 | 2643, 1413 |
+
+The pairs rows are why `Encode` and `Decode` take vectors for the run at the start only. `Narrow` to 16 bytes puts two vectors together in memory through gcc, and the runes are narrowed by moving their lower halves within a vector. Of 64 bytes of ASCII, `utf8` is 3 to 13 times as fast with vectors; they begin at 128 because whether data is ASCII is not known before it is looked at.
 
 ## Without a version
 

@@ -7,7 +7,10 @@
 // Package utf16 implements encoding and decoding of UTF-16 sequences.
 package utf16
 
-import "mem"
+import (
+	"mem"
+	"simd"
+)
 
 // The conditions replacementChar==unicode.ReplacementChar and
 // maxRune==unicode.MaxRune are verified in the tests.
@@ -74,6 +77,16 @@ func RuneLen(r rune) int {
 // Allocates: the result is one block of a, which the caller frees with
 // free(out, a).
 func Encode(s []rune, a mem.Allocator = context.allocator) []uint16 {
+	if simd.Enabled() {
+		if len(s) >= 128 {
+			return encodeSIMD(s, a)
+		}
+	}
+	return encodeGeneric(s, a)
+}
+
+// encodeGeneric is Encode as it is ported from Go.
+func encodeGeneric(s []rune, a mem.Allocator) []uint16 {
 	// In Go every rune from surrSelf on is counted as two words, also
 	// one above maxRune, which becomes one, and the result is the first
 	// part of what was allocated. Here the count is exact, so that the
@@ -134,6 +147,16 @@ func AppendRune(a [dynamic]uint16, r rune) [dynamic]uint16 {
 // Allocates: the result is one block of a, which the caller frees with
 // free(out, a).
 func Decode(s []uint16, a mem.Allocator = context.allocator) []rune {
+	if simd.Enabled() {
+		if len(s) >= 64 {
+			return decodeSIMD(s, a)
+		}
+	}
+	return decodeGeneric(s, a)
+}
+
+// decodeGeneric is Decode as it is ported from Go.
+func decodeGeneric(s []uint16, a mem.Allocator) []rune {
 	// In Go: a buffer for up to 64 runes, which can live on the stack,
 	// that decode appends to. Here the runes are counted first, so that
 	// the result is one block of exactly its length.

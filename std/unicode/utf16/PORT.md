@@ -35,10 +35,12 @@ None: no function of the package can fail. What cannot be encoded or decoded is 
 
 ## SIMD
 
-Go has no assembly for this package. The functions whose work is a loop over numbers, for M25:
+Go has no assembly for this package. The versions with vectors (step 25.4, SPEC §17.4) are in `simd.vare`; the ported code of each keeps its body under its name with the suffix `Generic`, and is what runs with `-no-simd` and for fewer than 64 words or 128 runes. `simd_test.vare` compares the two and has the benchmarks; the numbers are in `docs/SIMD.md`.
 
-- `Decode`: two walks over the words, one that counts and one that writes. Most text has no surrogate: vectors would compare 8 or 16 words at once with the range `0xd800` to `0xdfff`, and where none is in it widen the words to runes (16 bits to 32); a block with a surrogate goes through the code that is here.
-- `Encode`: two walks over the runes. Vectors would compare 4 or 8 runes at once with `0xd800` and `0x10000`, and where every rune is below `0xd800` narrow them to words (32 bits to 16); a block with anything else goes through the code that is here.
+| Function | With vectors | Where the method comes from |
+|---|---|---|
+| `Decode` | the words at the start that are no surrogate found and widened to runes, 8 or 16 at once; the ported code does the rest | the usual range comparisons |
+| `Encode` | the runes at the start that are one word each found and narrowed to words, 8 or 16 at once; the ported loop does the rest | the same |
 
 `IsSurrogate`, `DecodeRune`, `EncodeRune`, `RuneLen` and `AppendRune` look at one rune: no loop.
 
@@ -50,6 +52,8 @@ Go has no assembly for this package. The functions whose work is a loop over num
 | `export_test.go` | the names of the constants for the tests | all | |
 
 And 2 of this package: `TestAllocationsEncode` (one block for each call, counted with an allocator) and `TestNothing` (nothing in gives an empty slice that is not nil and takes no memory). The package has no tag, so no test of a route is needed. The tests run under the tracking allocator: no leak.
+
+`simd_test.vare`, written for this port, has 2 more tests (13 in all), `TestDecodeSIMD` and `TestEncodeSIMD`: each version against the ported code with `testing/simdtest`, with few and with many surrogates and runes that are not one word. It has the benchmarks too.
 
 How the tests are ported:
 

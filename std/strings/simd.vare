@@ -286,6 +286,19 @@ func toTitleSIMD(s string, a mem.Allocator) string {
 	return toUpperSIMD(s, a)
 }
 
+// toValidUTF8SIMD is ToValidUTF8, which copies at once a string that is all ASCII,
+// or UTF-8 that utf8.ValidString checks with vectors: from 128 bytes behind its
+// first that is not ASCII. The rest is the ported code's, which looks at every
+// rune and is as fast as a check that does the same.
+func toValidUTF8SIMD(s, replacement string, a mem.Allocator) string {
+	i := bytealg.IndexNonASCII(bytesOf(s))
+	if i < len(s) && (len(s)-i < 128 || !utf8.ValidString(s[i:])) {
+		return toValidUTF8Generic(s, replacement, a)
+	}
+	// In Go: return s.
+	return Clone(s, a)
+}
+
 // equalFoldSIMD is EqualFold for 16 bytes and more: what is ASCII and the same
 // at the start is left out, and the ported code goes on where that ends.
 func equalFoldSIMD(s, t string) bool {
