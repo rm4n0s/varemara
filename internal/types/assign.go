@@ -41,7 +41,7 @@ func (check *Checker) assignment(x *operand, T Type, context string) {
 	if verb == "" && T != nil && TakesError(T) {
 		verb = "store" // an argument for a type parameter is handed over
 	}
-	if verb != "" && !check.kept(x.expr, verb) {
+	if verb != "" && !check.keptValue(x, verb) {
 		x.mode = invalid
 		return
 	}

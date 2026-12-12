@@ -1,0 +1,110 @@
+// Copyright 2025 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/multi_handler.go.
+
+package slog
+
+import "mem"
+
+// NewMultiHandler creates a [MultiHandler] with the given Handlers.
+//
+// Allocates: the MultiHandler and its list are memory of
+// context.allocator, or of a in [NewMultiHandlerIn], which its Free gives
+// back. The Handlers stay the caller's, who frees them after it.
+func NewMultiHandler(handlers ...Handler) *MultiHandler {
+	return NewMultiHandlerIn(context.allocator, handlers...)
+}
+
+// NewMultiHandlerIn is [NewMultiHandler] with memory of a. It is not in Go.
+func NewMultiHandlerIn(a mem.Allocator, handlers ...Handler) *MultiHandler {
+	h := new(MultiHandler, a)
+	h.alloc = a
+	h.multi = make([]Handler, len(handlers), a)
+	copy(h.multi, handlers)
+	return h
+}
+
+// MultiHandler is a [Handler] that invokes all the given Handlers.
+// Its Enabled method reports whether any of the handlers' Enabled methods return true.
+// Its Handle, WithAttrs and WithGroup methods call the corresponding method on each of the enabled handlers.
+type MultiHandler struct {
+	multi []Handler
+	owned bool // the handlers of multi are its own: WithAttrs or WithGroup made them
+	alloc mem.Allocator
+}
+
+func (h *MultiHandler) Enabled(l Level) bool {
+	for i := range h.multi {
+		if h.multi[i].Enabled(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// Handle gives a clone of r to every handler that is enabled for its
+// level. When some of them fail, Handle fails with what the first of them
+// failed with, after all of them were called. Go joins the errors.
+func (h *MultiHandler) Handle(r Record) cant {
+	var first error
+	for i := range h.multi {
+		if h.multi[i].Enabled(r.Level) {
+			if err := h.multi[i].Handle(r.Clone()); err != nil {
+				if first == nil {
+					first = err
+				} else {
+					free(err)
+				}
+			}
+		}
+	}
+	fail first
+}
+
+// WithAttrs returns a MultiHandler of what the WithAttrs of each handler
+// returns.
+//
+// Allocates: the new handler is memory of a, which its Free gives back.
+func (h *MultiHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
+	h2 := h.owner(a)
+	for i := range h.multi {
+		h2.multi[i] = h.multi[i].WithAttrs(attrs, a)
+	}
+	return h2
+}
+
+// WithGroup returns a MultiHandler of what the WithGroup of each handler
+// returns.
+//
+// Allocates: the new handler is memory of a, which its Free gives back.
+func (h *MultiHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	h2 := h.owner(a)
+	for i := range h.multi {
+		h2.multi[i] = h.multi[i].WithGroup(name, a)
+	}
+	return h2
+}
+
+// owner returns a MultiHandler with room for as many handlers as h has,
+// which will be its own.
+func (h *MultiHandler) owner(a mem.Allocator) *MultiHandler {
+	h2 := new(MultiHandler, a)
+	h2.alloc = a
+	h2.owned = true
+	h2.multi = make([]Handler, len(h.multi), a)
+	return h2
+}
+
+// Free gives the MultiHandler back, and the handlers that its WithAttrs
+// or its WithGroup made, but not those that [NewMultiHandler] was given.
+func (h *MultiHandler) Free() {
+	if h.owned {
+		for i := range h.multi {
+			h.multi[i].Free()
+		}
+	}
+	free(h.multi, h.alloc)
+	free(h, h.alloc)
+}

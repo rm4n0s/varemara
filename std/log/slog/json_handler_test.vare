@@ -1,0 +1,234 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/json_handler_test.go.
+
+package slog
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"math"
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestJSONHandler(t *testing.T) {
+	m := map[string]int{"b": 2}
+	defer free(m)
+	for _, test := range []struct {
+		name string
+		opts HandlerOptions
+		want string
+	}{
+		{
+			"none",
+			HandlerOptions{},
+			`{"time":"2000-01-02T03:04:05Z","level":"INFO","msg":"m","a":1,"m":{"b":2}}`,
+		},
+		{
+			"replace",
+			HandlerOptions{ReplaceAttr: upperCaseKey},
+			`{"TIME":"2000-01-02T03:04:05Z","LEVEL":"INFO","MSG":"m","A":1,"M":{"b":2}}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			defer buf.Free()
+			h := NewJSONHandler(&buf, &test.opts)
+			defer h.Free()
+			r := NewRecord(testTime(), LevelInfo, "m")
+			r.AddAttrs(Int("a", 1), Any("m", m))
+			if err := h.Handle(r); err != nil {
+				t.Fatal(err)
+			}
+			got := strings.TrimSuffix(buf.String(), "\n")
+			if got != test.want {
+				t.Errorf("\ngot  %s\nwant %s", got, test.want)
+			}
+		})
+	}
+}
+
+func TestJSONHandlerMarshalerEscaping(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	h := NewJSONHandler(&buf, nil)
+	defer h.Free()
+	r := NewRecord(testTime(), LevelInfo, "m")
+	r.AddAttrs(Any("m", jsonMarshaler{marshalerASCII()}))
+	if err := h.Handle(r); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.TrimSuffix(buf.String(), "\n")
+	if !json.Valid(strings.Bytes(got, context.temp)) {
+		t.Fatalf("output is not valid JSON: %q", got)
+	}
+	const u = "\\" + "u0000"
+	for _, escaped := range []string{`\"`, `\\`, `\t`, `\n`, u} {
+		if !strings.Contains(got, escaped) {
+			t.Errorf("output %q does not contain JSON escape %q", got, escaped)
+		}
+	}
+	for i := byte(0); i < 0x20; i++ {
+		if strings.IndexByte(got, i) >= 0 {
+			t.Errorf("output %q contains unescaped control character %#x", got, i)
+		}
+	}
+	var record struct {
+		M []string `json:"m"`
+	}
+	if err := json.Unmarshal(strings.Bytes(got, context.temp), &record); err != nil {
+		t.Fatal(err)
+	}
+	defer json.Free(&record)
+	if len(record.M) != 1 || record.M[0] != marshalerASCII() {
+		t.Errorf("marshaled value = %q, want %q", record.M, marshalerASCII())
+	}
+}
+
+// for testing json.Marshaler
+type jsonMarshaler struct {
+	s string
+}
+
+func (j jsonMarshaler) String() string { return j.s } // should be ignored
+
+func (j jsonMarshaler) MarshalJSON(a mem.Allocator = context.allocator) []byte cant Empty {
+	if j.s == "" {
+		fail Empty("json: empty string")
+	}
+	return try json.Marshal([]string{j.s}, a)
+}
+
+// Go's table has an error with a MarshalJSON too: an error of Varemara
+// has no methods of the program.
+func TestAppendJSONValue(t *testing.T) {
+	// jsonAppendAttrValue should always agree with json.Marshal.
+	for _, value := range []any{
+		"hello\r\n\t\a",
+		`"[{escape}]"`,
+		"<escapeHTML&>",
+		// U+2028 and U+2029 are an edge case in JavaScript vs JSON.
+		// \xF6 is an incomplete encoding.
+		"\xce\xb8\xe2\x80\xa8\xe2\x80\xa9\xef\xbf\xbf\xF6",
+		`-123`,
+		int64(-9_200_123_456_789_123_456),
+		uint64(9_200_123_456_789_123_456),
+		-12.75,
+		1.23e-9,
+		false,
+		time.Minute,
+		testTime(),
+		jsonMarshaler{"xyz"},
+		LevelWarn,
+		// Not in Go's table: more forms of a float.
+		0.0,
+		math.Copysign(0, -1),
+		1e-6,
+		9.99e-7,
+		1e20,
+		1e21,
+		-1.5e300,
+		5e-324,
+	} {
+		got := jsonValueString(AnyValue(value))
+		want := marshalJSON(t, value)
+		if got != want {
+			t.Errorf("%v: got %s, want %s", value, got, want)
+			t.Errorf("%v: got %x, want %x", value, got, want)
+		}
+	}
+}
+
+func marshalJSON(t *testing.T, x any) string {
+	var buf bytes.Buffer
+	defer buf.Free()
+	enc := json.NewEncoder(&buf)
+	defer enc.Free()
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(x); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Clone(strings.TrimSpace(buf.String()), context.temp)
+}
+
+func TestJSONAppendAttrValueSpecial(t *testing.T) {
+	// Attr values that render differently from json.Marshal.
+	for _, test := range []struct {
+		value any
+		want  string
+	}{
+		{math.NaN(), `"!ERROR:json: unsupported value: NaN"`},
+		{math.Inf(+1), `"!ERROR:json: unsupported value: +Inf"`},
+		{math.Inf(-1), `"!ERROR:json: unsupported value: -Inf"`},
+		// Not in Go's table, which has io.EOF there (see error_test.vare).
+		{[]float64{math.NaN()}, `"!ERROR:json: unsupported value: NaN"`},
+		{marshalJSON, `"!ERROR:json: unsupported type: func(*testing.T, interface {}) string"`},
+		{jsonMarshaler{""}, `"!ERROR:json: empty string"`},
+		{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), `"!ERROR:time.Time year outside of range [0,9999]"`},
+		{(*jsonMarshaler)(nil), `null`},
+		{nil, `null`},
+	} {
+		got := jsonValueString(AnyValue(test.value))
+		if got != test.want {
+			t.Errorf("%v: got %s, want %s", test.value, got, test.want)
+		}
+	}
+}
+
+func jsonValueString(v Value) string {
+	h := commonHandler{json: true}
+	s := h.newHandleState(make([dynamic]byte, 0, 0, context.temp), "")
+	defer s.free()
+	s.appendValue(v)
+	return strings.FromBytes(s.buf[:], context.temp)
+}
+
+func fails() cant Occurred {
+	fail Occurred("an error occurred")
+}
+
+// In Go the last case takes one block, or two.
+func TestJSONAllocs(t *testing.T) {
+	h := NewJSONHandler(io.Discard, &HandlerOptions{})
+	defer h.Free()
+	l := New(h)
+	defer l.Free()
+	testErr := fails()
+	if !testErr.HasRoute(fails.Occurred) {
+		t.Errorf("got %v", testErr)
+	}
+	testEvent := struct {
+		ID      int
+		Scope   string
+		Enabled bool
+	}{
+		123456, "abcdefgh", true,
+	}
+	l.Info("the first time of a program reads the local time zone")
+
+	t.Run("message", func(t *testing.T) {
+		wantAllocs(t, 0, func() {
+			l.LogAttrs(LevelInfo,
+				"hello world",
+			)
+		})
+	})
+	t.Run("attrs", func(t *testing.T) {
+		wantAllocs(t, 0, func() {
+			l.LogAttrs(LevelInfo,
+				"hello world",
+				String("component", "subtest"),
+				Int("id", 67890),
+				Bool("flag", true),
+				Any("error", testErr),
+				Any("event", testEvent),
+			)
+		})
+	})
+}

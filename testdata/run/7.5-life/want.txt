@@ -64,7 +64,15 @@ literals -> blocks: 0 freed twice: 0
   a named result: -4 1
 results -> blocks: 0 freed twice: 0
   in an interface: true true 1
+  in look: it is broken
+  in look: it is broken
+  in look: it is broken it is broken
+  looked at: it is broken 1
   taken out: it is broken 1
+  in look: it is broken
+  in look: it is broken
+  in look: it is broken it is broken
+  an argument: it is broken 2
 interfaces -> blocks: 0 freed twice: 0
   reduced: false true 0
   freed: true

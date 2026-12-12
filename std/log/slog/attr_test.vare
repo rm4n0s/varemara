@@ -1,0 +1,68 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/attr_test.go.
+
+package slog
+
+import (
+	"mem"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// wantAllocs runs f and reports when it did not take want blocks of
+// context.allocator and context.temp together. Go counts with
+// testing.AllocsPerRun.
+//
+//vare:caller
+func wantAllocs(t *testing.T, want int, f func()) {
+	_, line := runtime.Caller()
+	counter := mem.NewFailing(-1)
+	{
+		context.allocator = &counter
+		context.temp = &counter
+		f()
+	}
+	if got := counter.Allocations(); got != want {
+		t.Errorf("line %d: got %d allocs, want %d", line, got, want)
+	}
+}
+
+func TestAttrNoAlloc(t *testing.T) {
+	var (
+		i int64
+		u uint64
+		f float64
+		b bool
+		s string
+		x any
+		p = &i
+		d time.Duration
+	)
+	wantAllocs(t, 0, func() {
+		i = Int64("key", 1).Value.Int64()
+		u = Uint64("key", 1).Value.Uint64()
+		f = Float64("key", 1).Value.Float64()
+		b = Bool("key", true).Value.Bool()
+		s = String("key", "foo").Value.str()
+		d = Duration("key", d).Value.Duration()
+		x = Any("key", p).Value.Any()
+	})
+	if i != 1 || u != 1 || f != 1 || !b || s != "foo" || d != 0 || x != any(p) {
+		t.Error("a value changed")
+	}
+}
+
+// Not in Go.
+func TestAttrString(t *testing.T) {
+	a := Group("g", "a", 1, "b", "x y", Group("empty"))
+	s := a.String()
+	defer strings.Free(s)
+	if s != "g=[a=1 b=x y]" {
+		t.Errorf("got %q", s)
+	}
+}

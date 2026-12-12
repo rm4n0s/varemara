@@ -1,0 +1,424 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/logger.go.
+
+package slog
+
+import (
+	"log"
+	"mem"
+	"runtime"
+	"sync/atomic"
+	"time"
+)
+
+// The logger of [Default] until SetDefault is called. Go makes it in a
+// function init.
+var (
+	firstHandler = defaultHandler{output: defaultOutput}
+	firstLogger  = Logger{handler: &firstHandler}
+)
+
+var defaultLogger atomic.Pointer[Logger] // nil stands for &firstLogger
+
+var logLoggerLevel LevelVar
+
+// SetLogLoggerLevel controls the level for the bridge to the [log] package.
+//
+// Before [SetDefault] is called, slog top-level logging functions call the default [log.Logger].
+// In that mode, SetLogLoggerLevel sets the minimum level for those calls.
+// By default, the minimum level is Info, so calls to [Debug]
+// (as well as top-level logging calls at lower levels)
+// will not be passed to the log.Logger. After calling
+//
+//	slog.SetLogLoggerLevel(slog.LevelDebug)
+//
+// calls to [Debug] will be passed to the log.Logger.
+//
+// After [SetDefault] is called, calls to the default [log.Logger] are passed to the
+// slog default handler. In that mode,
+// SetLogLoggerLevel sets the level at which those calls are logged.
+// That is, after calling
+//
+//	slog.SetLogLoggerLevel(slog.LevelDebug)
+//
+// A call to [log.Printf] will result in output at level [LevelDebug].
+//
+// SetLogLoggerLevel returns the previous value.
+func SetLogLoggerLevel(level Level) (oldLevel Level) {
+	oldLevel = logLoggerLevel.Level()
+	logLoggerLevel.Set(level)
+	return
+}
+
+// Default returns the default [Logger].
+func Default() *Logger {
+	if l := defaultLogger.Load(); l != nil {
+		return l
+	}
+	return &firstLogger
+}
+
+// SetDefault makes l the default [Logger], which is used by
+// the top-level functions [Info], [Debug] and so on.
+// After this call, output from the log package's default Logger
+// (as with [log.Print], etc.) will be logged using l's Handler,
+// at a level controlled by [SetLogLoggerLevel].
+//
+// l stays the caller's, and must live for as long as it is the default
+// and the log package's default Logger writes to it. That Logger keeps l
+// when a later SetDefault gives back what [Default] returned first:
+// [log.SetOutput] takes it away.
+func SetDefault(l *Logger) {
+	defaultLogger.Store(l)
+	// If the default's handler is a defaultHandler, then don't use a handleWriter,
+	// or we'll deadlock as they both try to acquire the log default mutex.
+	// The defaultHandler will use whatever the log default writer is currently
+	// set to, which is correct.
+	// This can occur with SetDefault(Default()).
+	// See TestSetDefault.
+	if _, ok := l.Handler().(*defaultHandler); !ok {
+		captureSite := log.Flags()&(log.Lshortfile|log.Llongfile) != 0
+		logWriter.target.Store(l)
+		logWriter.captureSite.Store(captureSite)
+		log.SetOutput(&logWriter)
+		log.SetFlags(0) // we want just the log message, no time or location
+	}
+}
+
+// logWriter links the default log.Logger to the default slog.Logger. Go
+// makes a new handlerWriter for each call of SetDefault.
+var logWriter defaultWriter
+
+// A defaultWriter is an io.Writer that calls the Handler of a Logger, at
+// the level of SetLogLoggerLevel.
+type defaultWriter struct {
+	target      atomic.Pointer[Logger]
+	captureSite atomic.Bool
+}
+
+func (w *defaultWriter) Write(buf []byte) int cant {
+	try writeLine(w.target.Load().handler, logLoggerLevel.Level(), buf, Site{})
+	return len(buf)
+}
+
+// WriteSite is what log calls, see log/internal.
+func (w *defaultWriter) WriteSite(buf []byte, file string, line int) int cant {
+	var site Site
+	if w.captureSite.Load() && file != "" {
+		site = Site{runtime.CallerFunc(logDepth), file, line}
+	}
+	try writeLine(w.target.Load().handler, logLoggerLevel.Level(), buf, site)
+	return len(buf)
+}
+
+// logDepth is how many callers further out than WriteSite the function is
+// that calls log.Print: WriteSite is called by Logger.write, that by
+// Logger.output, and that by Print.
+const logDepth = 4
+
+// handlerWriter is an io.Writer that calls a Handler.
+// It is used by the log.Logger of [NewLogLogger].
+type handlerWriter struct {
+	h     Handler
+	level Level
+}
+
+func (w *handlerWriter) Write(buf []byte) int cant {
+	try writeLine(w.h, w.level, buf, Site{})
+	return len(buf)
+}
+
+// WriteSite is what log calls, see log/internal.
+func (w *handlerWriter) WriteSite(buf []byte, file string, line int) int cant {
+	var site Site
+	if file != "" {
+		site = Site{runtime.CallerFunc(logDepth), file, line}
+	}
+	try writeLine(w.h, w.level, buf, site)
+	return len(buf)
+}
+
+// writeLine gives the line buf of a log.Logger to h as a Record.
+func writeLine(h Handler, level Level, buf []byte, site Site) cant {
+	if !h.Enabled(level) {
+		return
+	}
+	// Remove final newline.
+	if n := len(buf); n > 0 && buf[n-1] == '\n' {
+		buf = buf[:n-1]
+	}
+	try h.Handle(NewRecord(time.Now(), level, textOf(buf), site))
+	return
+}
+
+// A Logger records structured information about each call to its
+// Log, Debug, Info, Warn, and Error methods.
+// For each call, it creates a [Record] and passes it to a [Handler].
+//
+// To create a new Logger, call [New] or a Logger method
+// that begins "With".
+//
+// A Logger may be used by several threads at the same time. Every Logger
+// that one of these functions returns is given back with its Free.
+//
+// A log call whose level the handler does not take makes nothing and
+// allocates nothing. One that is written needs no memory either for an
+// ordinary line: at most 17 attributes, and a line of 1024 bytes with the
+// handlers of this package. What is longer takes memory of context.temp.
+type Logger struct {
+	handler Handler       // for structured logging
+	owned   bool          // With or WithGroup made the handler for this Logger
+	alloc   mem.Allocator // has the Logger; nil for the one of Default
+}
+
+// Handler returns l's Handler.
+func (l *Logger) Handler() Handler { return l.handler }
+
+// With returns a Logger that includes the given attributes
+// in each output operation. Arguments are converted to
+// attributes as if by [Logger.Log].
+//
+// Allocates: the new Logger and its handler are memory of
+// context.allocator, or of a in [Logger.WithIn], which its Free gives
+// back. l and its handler are freed after it. Without arguments the new
+// Logger has the handler of l; Go returns l itself then.
+func (l *Logger) With(args ...any) *Logger {
+	return l.WithIn(context.allocator, args...)
+}
+
+// WithIn is [Logger.With] with memory of a. It is not in Go.
+func (l *Logger) WithIn(a mem.Allocator, args ...any) *Logger {
+	if len(args) == 0 {
+		return l.with(l.handler, false, a)
+	}
+	var room [backBytes]byte
+	scratch := mem.NewStackFallback(room[:], context.temp)
+	attrs := argsToAttrSlice(args, &scratch)
+	c := l.with(l.handler.WithAttrs(attrs, a), true, a)
+	free(attrs, &scratch)
+	return c
+}
+
+// with returns a new Logger for the handler h.
+func (l *Logger) with(h Handler, owned bool, a mem.Allocator) *Logger {
+	c := new(Logger, a)
+	*c = Logger{handler: h, owned: owned, alloc: a}
+	return c
+}
+
+// WithGroup returns a Logger that starts a group, if name is non-empty.
+// The keys of all attributes added to the Logger will be qualified by the given
+// name. (How that qualification happens depends on the [Handler.WithGroup]
+// method of the Logger's Handler.)
+//
+// If name is empty, the new Logger has the handler of l; Go returns l
+// itself then.
+//
+// Allocates: the new Logger and its handler are memory of a, which its
+// Free gives back. l and its handler are freed after it.
+func (l *Logger) WithGroup(name string, a mem.Allocator = context.allocator) *Logger {
+	if name == "" {
+		return l.with(l.handler, false, a)
+	}
+	return l.with(l.handler.WithGroup(name, a), true, a)
+}
+
+// New creates a new Logger with the given non-nil Handler.
+//
+// Allocates: the Logger is one block of a, which its Free gives back. The
+// Handler stays the caller's, who frees it after the Logger.
+func New(h Handler, a mem.Allocator = context.allocator) *Logger {
+	if h == nil {
+		panic("nil Handler")
+	}
+	l := new(Logger, a)
+	*l = Logger{handler: h, alloc: a}
+	return l
+}
+
+// Free gives the Logger back to the allocator that it came from, with the
+// handler that With or WithGroup made for it. The Handler that [New] was
+// given is not touched. It is not in Go, where the collector frees.
+func (l *Logger) Free() {
+	if l.owned {
+		l.handler.Free()
+	}
+	if a := l.alloc; a != nil {
+		free(l, a)
+	}
+}
+
+// With calls [Logger.With] on the default logger.
+func With(args ...any) *Logger {
+	return Default().WithIn(context.allocator, args...)
+}
+
+// Enabled reports whether l emits log records at the given level.
+func (l *Logger) Enabled(level Level) bool {
+	return l.handler.Enabled(level)
+}
+
+// A logLogger is what NewLogLogger makes: the writer is in the block of
+// the log.Logger.
+type logLogger struct {
+	logger log.Logger // first: its address is the one of the block
+	w      handlerWriter
+}
+
+// NewLogLogger returns a new [log.Logger] such that each call to its Output method
+// dispatches a Record to the specified handler. The logger acts as a bridge from
+// the older log API to newer structured logging handlers.
+//
+// Allocates: the Logger is one block of a, which the caller frees with
+// free(l, a), as one of [log.New]. h stays the caller's.
+func NewLogLogger(h Handler, level Level, a mem.Allocator = context.allocator) *log.Logger {
+	l := new(logLogger, a)
+	l.w = handlerWriter{h, level}
+	l.logger.SetOutput(&l.w)
+	return &l.logger
+}
+
+// Log emits a log record with the current time and the given level and message.
+// The Record's Attrs consist of the Logger's attributes followed by
+// the Attrs specified by args.
+//
+// The attribute arguments are processed as follows:
+//   - If an argument is an Attr, it is used as is.
+//   - If an argument is a string and this is not the last argument,
+//     the following argument is treated as the value and the two are combined
+//     into an Attr.
+//   - Otherwise, the argument is treated as a value with key "!BADKEY".
+//
+//vare:caller
+func (l *Logger) Log(level Level, msg string, args ...any) {
+	file, line := runtime.Caller()
+	l.log(level, msg, file, line, args)
+}
+
+// LogAttrs is a more efficient version of [Logger.Log] that accepts only Attrs.
+//
+//vare:caller
+func (l *Logger) LogAttrs(level Level, msg string, attrs ...Attr) {
+	file, line := runtime.Caller()
+	l.logAttrs(level, msg, file, line, attrs)
+}
+
+// Debug logs at [LevelDebug].
+//
+//vare:caller
+func (l *Logger) Debug(msg string, args ...any) {
+	file, line := runtime.Caller()
+	l.log(LevelDebug, msg, file, line, args)
+}
+
+// Info logs at [LevelInfo].
+//
+//vare:caller
+func (l *Logger) Info(msg string, args ...any) {
+	file, line := runtime.Caller()
+	l.log(LevelInfo, msg, file, line, args)
+}
+
+// Warn logs at [LevelWarn].
+//
+//vare:caller
+func (l *Logger) Warn(msg string, args ...any) {
+	file, line := runtime.Caller()
+	l.log(LevelWarn, msg, file, line, args)
+}
+
+// Error logs at [LevelError].
+//
+//vare:caller
+func (l *Logger) Error(msg string, args ...any) {
+	file, line := runtime.Caller()
+	l.log(LevelError, msg, file, line, args)
+}
+
+// backBytes is the memory of the stack for the Attrs of a log call after
+// the fifth: 12 more, at an address that they may have.
+const backBytes = 12*40 + 8
+
+// log is the low-level logging method for methods that take ...any.
+// It must always be called directly by an exported logging method
+// or function, because it takes the function that logs from the route,
+// two callers further out.
+func (l *Logger) log(level Level, msg string, file string, line int, args []any) {
+	if !l.handler.Enabled(level) {
+		return
+	}
+	var room [backBytes]byte
+	back := mem.NewStackFallback(room[:], context.temp)
+	r := NewRecord(time.Now(), level, msg, Site{runtime.CallerFunc(2), file, line}, &back)
+	r.Add(args...)
+	if err := l.handler.Handle(r); err != nil {
+		free(err)
+	}
+	free(r.back, &back)
+}
+
+// logAttrs is like [Logger.log], but for methods that take ...Attr.
+func (l *Logger) logAttrs(level Level, msg string, file string, line int, attrs []Attr) {
+	if !l.handler.Enabled(level) {
+		return
+	}
+	var room [backBytes]byte
+	back := mem.NewStackFallback(room[:], context.temp)
+	r := NewRecord(time.Now(), level, msg, Site{runtime.CallerFunc(2), file, line}, &back)
+	r.AddAttrs(attrs...)
+	if err := l.handler.Handle(r); err != nil {
+		free(err)
+	}
+	free(r.back, &back)
+}
+
+// Debug calls [Logger.Debug] on the default logger.
+//
+//vare:caller
+func Debug(msg string, args ...any) {
+	file, line := runtime.Caller()
+	Default().log(LevelDebug, msg, file, line, args)
+}
+
+// Info calls [Logger.Info] on the default logger.
+//
+//vare:caller
+func Info(msg string, args ...any) {
+	file, line := runtime.Caller()
+	Default().log(LevelInfo, msg, file, line, args)
+}
+
+// Warn calls [Logger.Warn] on the default logger.
+//
+//vare:caller
+func Warn(msg string, args ...any) {
+	file, line := runtime.Caller()
+	Default().log(LevelWarn, msg, file, line, args)
+}
+
+// Error calls [Logger.Error] on the default logger.
+//
+//vare:caller
+func Error(msg string, args ...any) {
+	file, line := runtime.Caller()
+	Default().log(LevelError, msg, file, line, args)
+}
+
+// Log calls [Logger.Log] on the default logger.
+//
+//vare:caller
+func Log(level Level, msg string, args ...any) {
+	file, line := runtime.Caller()
+	Default().log(level, msg, file, line, args)
+}
+
+// LogAttrs calls [Logger.LogAttrs] on the default logger.
+//
+//vare:caller
+func LogAttrs(level Level, msg string, attrs ...Attr) {
+	file, line := runtime.Caller()
+	Default().logAttrs(level, msg, file, line, attrs)
+}

@@ -4,7 +4,7 @@ Source: `github.com/rm4n0s/destiny` v0.6.2 (`reference/destiny`), BSD 3-Clause: 
 
 | | Tests there | Ported | Left out |
 |---|---|---|---|
-| `dump_test.go` | 11 | 10 | `TestSlog_ALoggedTreeIsRebuilt`: `log/slog` comes with M19 |
+| `dump_test.go` | 11 | 11 | |
 
 Eight tests are added for what the library leaves to Go's `encoding/json`, which is written by hand here (`std/destiny/dump.vare`, `load.vare`): `TestToJson_IsWhatDumpWrites`, `TestFromJson_OfAHandMadeTree`, `TestLoad_ReadsEveryKindOfValue`, `TestDump_WritesBackWhatLoadRead`, `TestFilters_OfALoadedTreeOutliveIt`, `TestLoad_SaysWhatIsWrongWithALine`, `TestLoad_TakesWhatGoTakes` and `TestDump_WhileThreadsGrow`.
 
@@ -31,4 +31,5 @@ Run them with `go run ./cmd/varemara test testdata/vtest/10.7-dump`. The tests o
 | `TestLoad_ReturnsWhatItReadBeforeABrokenLine` | a function returns its results or an error (SPEC §9.1): the function `Load` fails and frees its tree, and the method `Load` of a tree keeps the lines before the broken one. Both are asked |
 | `TestLoad_AnEmptyFileIsAnEmptyTree` | the leaf that grows afterwards has the route of the function that set the tree as the fate |
 | `TestToJson_KeepsBranchesForksAndTicks` | as `TestToJson_KeepsBranchesAndTicks`: the `TreeJson` goes to `FromJson` as it is, since `encoding/json` could not read into `map[string]any` before step 19.1; that it is written as the line of `Dump` is `TestToJson_IsWhatDumpWrites`. A thread is a step 10.9 test (`fork_test.go`) |
+| `TestSlog_ALoggedTreeIsRebuilt` | since step 23.1, in `slog_test.vare`: the `TreeJson` is logged, since a `Tree` has no `LogValue` (`std/destiny/PORT.md`) |
 | `TestDump_ThroughGzip` | as `TestDump_EachLineIsReadByItself`, without gzip (step 19.2): after each of three dumps, what the file holds so far is read by a reader that gives seven bytes at a time |

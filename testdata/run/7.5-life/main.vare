@@ -352,14 +352,35 @@ func results() {
 	println("  a named result:", n, track.Live())
 }
 
-// An interface that gets an error holds it: nothing frees it by itself.
+// An interface that gets an error holds it: nothing frees it by itself. An
+// assertion and a type switch look at it, also in a function that was lent the
+// interface.
 func interfaces() {
 	err := broken(1)
 	var a any = err
 	println("  in an interface:", err == nil, a != nil, track.Live())
+	look(a)
 	back := a.(error)
+	println("  looked at:", back.Message, track.Live())
+	kept := a.(error).Clone()
+	free(a.(error))
 	a = nil
-	println("  taken out:", back.Message, track.Live())
+	println("  taken out:", kept.Message, track.Live())
+	lent := broken(2)
+	look(lent)
+	println("  an argument:", lent.Message, track.Live())
+}
+
+func look(v any) {
+	if err, ok := v.(error); ok {
+		println("  in look:", err.Message)
+	}
+	switch x := v.(type) {
+	case error:
+		println("  in look:", x.Message)
+	}
+	var err = v.(error)
+	println("  in look:", err.Message, v.(error).Message)
 }
 
 // A reduced error has no memory: there is nothing to free.

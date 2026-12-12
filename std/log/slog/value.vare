@@ -1,0 +1,622 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/value.go.
+
+package slog
+
+import (
+	"fmt"
+	"math"
+	"mem"
+	"strconv"
+	"strings"
+	"time"
+	"unsafe"
+)
+
+// A Value can represent any value, but unlike type any,
+// it can represent most small values without pointing to them: a number,
+// a bool, a duration and a time are in the Value itself.
+// The zero Value corresponds to nil.
+//
+// A Value owns nothing. A string is the string that it was given, and a
+// value of another type is the interface that it was given, which points
+// to a variable of the function that wrote it (unless it is a pointer or
+// an error): such a Value is good for a log call, and not for longer
+// than that function runs. The list of a group is memory of context.temp,
+// or of the allocator of [GroupValueIn].
+type Value struct {
+	// num holds the value for Kinds Int64, Uint64, Float64, Bool and Duration,
+	// the string length for KindString, the length of the list for KindGroup,
+	// and nanoseconds since the epoch for KindTime.
+	num uint64
+	// If any is of type kindPtr, then the value is in num as described above.
+	// If any is of type timeLocation, then the Kind is Time and time.Time value
+	// can be constructed from the Unix nanos in num and the location (monotonic time
+	// is not preserved).
+	// If any is of type stringptr, then the Kind is String and the string value
+	// consists of the length in num and the pointer in any.
+	// Otherwise, the Kind is Any and any is the value.
+	any any
+}
+
+// All that Value.any holds for a kind that is not Any is one pointer: an
+// interface keeps a pointer itself, and of any other value the address.
+type (
+	kindPtr   *Kind // used in Value.any when the value is in num: it points into kinds
+	stringptr *byte // used in Value.any when the Value is a string
+	groupptr  *Attr // used in Value.any when the Value is a []Attr
+)
+
+// Kind is the kind of a [Value].
+type Kind int
+
+// The following list is sorted alphabetically, but it's also important that
+// KindAny is 0 so that a zero Value represents nil.
+
+const (
+	KindAny Kind = iota
+	KindBool
+	KindDuration
+	KindFloat64
+	KindInt64
+	KindString
+	KindTime
+	KindUint64
+	KindGroup
+	KindLogValuer
+)
+
+// kinds has every Kind at its own index, for the pointers in Value.any.
+var kinds = [...]Kind{KindAny, KindBool, KindDuration, KindFloat64, KindInt64, KindString, KindTime, KindUint64, KindGroup, KindLogValuer}
+
+var kindStrings = [...]string{
+	"Any",
+	"Bool",
+	"Duration",
+	"Float64",
+	"Int64",
+	"String",
+	"Time",
+	"Uint64",
+	"Group",
+	"LogValuer",
+}
+
+// String returns the name of the kind. It does not allocate.
+func (k Kind) String() string {
+	if k >= 0 && int(k) < len(kindStrings) {
+		return kindStrings[k]
+	}
+	return "<unknown slog.Kind>"
+}
+
+// Kind returns v's Kind.
+func (v Value) Kind() Kind {
+	switch x := v.any.(type) {
+	case kindPtr:
+		return *(*Kind)(x)
+	case stringptr:
+		return KindString
+	case timeLocation, farLocation:
+		return KindTime
+	case groupptr:
+		return KindGroup
+	case LogValuer:
+		return KindLogValuer
+	default:
+		return KindAny
+	}
+}
+
+//////////////// Constructors
+
+// StringValue returns a new [Value] for a string.
+func StringValue(value string) Value {
+	return Value{num: uint64(len(value)), any: stringptr(unsafe.StringData(value))}
+}
+
+// IntValue returns a [Value] for an int.
+func IntValue(v int) Value {
+	return Int64Value(int64(v))
+}
+
+// Int64Value returns a [Value] for an int64.
+func Int64Value(v int64) Value {
+	return Value{num: uint64(v), any: kindPtr(&kinds[KindInt64])}
+}
+
+// Uint64Value returns a [Value] for a uint64.
+func Uint64Value(v uint64) Value {
+	return Value{num: v, any: kindPtr(&kinds[KindUint64])}
+}
+
+// Float64Value returns a [Value] for a floating-point number.
+func Float64Value(v float64) Value {
+	return Value{num: math.Float64bits(v), any: kindPtr(&kinds[KindFloat64])}
+}
+
+// BoolValue returns a [Value] for a bool.
+func BoolValue(v bool) Value {
+	u := uint64(0)
+	if v {
+		u = 1
+	}
+	return Value{num: u, any: kindPtr(&kinds[KindBool])}
+}
+
+type (
+	// Unexported version of *time.Location, just so we can store *time.Locations in
+	// Values. (No user-provided value has this type.)
+	timeLocation *time.Location
+
+	// farLocation is for times where UnixNano is undefined: num counts
+	// farUnit from the epoch instead of nanoseconds.
+	farLocation *time.Location
+)
+
+// farUnit is the unit of the times that an int64 of nanoseconds does not
+// reach, those before 1678 and after 2262. It reaches 29000 years in both
+// directions.
+const farUnit = 100 * time.Nanosecond
+
+// farSecond is how many farUnit a second has.
+const farSecond = int64(time.Second / farUnit)
+
+// TimeValue returns a [Value] for a [time.Time].
+// It discards the monotonic portion. A time before the year 1678 or after
+// the year 2262 is kept to 100 nanoseconds.
+func TimeValue(v time.Time) Value {
+	if v.IsZero() {
+		// UnixNano on the zero time is undefined, so represent the zero time
+		// with a nil *time.Location instead. time.Time.Location method never
+		// returns nil, so a Value with any == timeLocation(nil) cannot be
+		// mistaken for any other Value, time.Time or otherwise.
+		return Value{any: timeLocation(nil)}
+	}
+	nsec := v.UnixNano()
+	t := time.Unix(0, nsec)
+	if v.Equal(t) {
+		return Value{num: uint64(nsec), any: timeLocation(v.Location())}
+	}
+	// Go puts the Time itself into the interface, which needs memory.
+	far := v.Unix()*farSecond + int64(v.Nanosecond())/int64(farUnit)
+	return Value{num: uint64(far), any: farLocation(v.Location())}
+}
+
+// DurationValue returns a [Value] for a [time.Duration].
+func DurationValue(v time.Duration) Value {
+	return Value{num: uint64(v.Nanoseconds()), any: kindPtr(&kinds[KindDuration])}
+}
+
+// GroupValue returns a new [Value] for a list of Attrs, without the
+// empty groups among them.
+//
+// Allocates: the list is copied to memory of context.temp, so that a
+// LogValue method can return the Value.
+func GroupValue(as ...Attr) Value {
+	return GroupValueIn(context.temp, as...)
+}
+
+// GroupValueIn is [GroupValue] with the list in memory of a: one block,
+// which the caller frees with free(v.Group(), a). It is not in Go.
+func GroupValueIn(a mem.Allocator, as ...Attr) Value {
+	n := len(as) - countEmptyGroups(as)
+	if n == 0 {
+		return Value{any: groupptr(nil)}
+	}
+	as2 := make([]Attr, n, a)
+	// Remove empty groups.
+	// It is simpler overall to do this at construction than
+	// to check each Group recursively for emptiness.
+	i := 0
+	for _, at := range as {
+		if !at.Value.isEmptyGroup() {
+			as2[i] = at
+			i++
+		}
+	}
+	return groupView(as2)
+}
+
+// groupView returns a Value for the list as, which has no empty groups
+// and is not copied.
+func groupView(as []Attr) Value {
+	if len(as) == 0 {
+		return Value{any: groupptr(nil)}
+	}
+	return Value{num: uint64(len(as)), any: groupptr(&as[0])}
+}
+
+// countEmptyGroups returns the number of empty group values in its argument.
+func countEmptyGroups(as []Attr) int {
+	n := 0
+	for i := range as {
+		if as[i].Value.isEmptyGroup() {
+			n++
+		}
+	}
+	return n
+}
+
+// AnyValue returns a [Value] for the supplied value.
+//
+// If the supplied value is of type Value, it is returned
+// unmodified.
+//
+// Given a value of one of the predeclared string, bool, or
+// numeric types, AnyValue returns a Value of kind
+// [KindString], [KindBool], [KindUint64], [KindInt64], or [KindFloat64].
+// The width of the original numeric type is not preserved.
+//
+// Given a [time.Time] or [time.Duration] value, AnyValue returns a Value of kind
+// [KindTime] or [KindDuration]. The monotonic time is not preserved.
+//
+// Given a []Attr, AnyValue returns what [GroupValue] returns: the list is
+// copied to context.temp.
+//
+// For nil, or values of all other types, including named types whose
+// underlying type is numeric, AnyValue returns a value of kind [KindAny],
+// which holds the interface v itself. See [Value] for how long it is good.
+func AnyValue(v any) Value {
+	switch x := v.(type) {
+	case string:
+		return StringValue(x)
+	case int:
+		return Int64Value(int64(x))
+	case uint:
+		return Uint64Value(uint64(x))
+	case int64:
+		return Int64Value(x)
+	case uint64:
+		return Uint64Value(x)
+	case bool:
+		return BoolValue(x)
+	case time.Duration:
+		return DurationValue(x)
+	case time.Time:
+		return TimeValue(x)
+	case uint8:
+		return Uint64Value(uint64(x))
+	case uint16:
+		return Uint64Value(uint64(x))
+	case uint32:
+		return Uint64Value(uint64(x))
+	case uintptr:
+		return Uint64Value(uint64(x))
+	case int8:
+		return Int64Value(int64(x))
+	case int16:
+		return Int64Value(int64(x))
+	case int32:
+		return Int64Value(int64(x))
+	case float64:
+		return Float64Value(x)
+	case float32:
+		return Float64Value(float64(x))
+	case []Attr:
+		return GroupValue(x...)
+	case Value:
+		return x
+	default:
+		return Value{any: v}
+	}
+}
+
+//////////////// Accessors
+
+// Any returns v's value as an any.
+//
+// Allocates: an interface holds the address of a number, a string, a
+// bool, a duration, a time and the list of a group, so that a value of
+// these kinds is copied to a block of a. A value of kind Any or LogValuer
+// is the interface that the Value holds, and takes no memory.
+func (v Value) Any(a mem.Allocator = context.temp) any {
+	switch v.Kind() {
+	case KindAny, KindLogValuer:
+		return v.any
+	case KindGroup:
+		return boxed(v.group(), a)
+	case KindInt64:
+		return boxed(int64(v.num), a)
+	case KindUint64:
+		return boxed(v.num, a)
+	case KindFloat64:
+		return boxed(v.float(), a)
+	case KindString:
+		return boxed(v.str(), a)
+	case KindBool:
+		return boxed(v.bool(), a)
+	case KindDuration:
+		return boxed(v.duration(), a)
+	case KindTime:
+		return boxed(v.time(), a)
+	default:
+		panic("slog: bad kind")
+	}
+}
+
+// An ifaceWords is an interface as it lies in memory (SPEC §21).
+type ifaceWords struct {
+	tab  unsafe.Pointer
+	data unsafe.Pointer
+}
+
+// boxed returns an any that holds a copy of v in a block of a, which is
+// good for as long as that block: the one that the language makes of v
+// points to a variable of this function.
+func boxed[T any](v T, a mem.Allocator) any {
+	p := new(T, a)
+	*p = v
+	var x any = *p
+	(*ifaceWords)(unsafe.Pointer(&x)).data = unsafe.Pointer(p)
+	return x
+}
+
+// valueBytes is how long the text of a Value may be that needs no memory
+// but the stack while it is made.
+const valueBytes = 128
+
+// String returns Value's value as a string, formatted like [fmt.Sprint]. Unlike
+// the methods Int64, Float64, and so on, which panic if v is of the
+// wrong kind, String never panics.
+//
+// Allocates: the string is one block of a, freed with strings.Free, for a
+// Value of kind String too. [Value.AppendString] needs no string.
+func (v Value) String(a mem.Allocator = context.allocator) string {
+	if v.Kind() == KindString {
+		return strings.Clone(v.str(), a)
+	}
+	var room [valueBytes]byte
+	scratch := mem.NewStackFallback(room[:], context.temp)
+	b := make([dynamic]byte, 0, valueBytes, &scratch)
+	defer free(b)
+	b = v.AppendString(b)
+	return cloneString(b[:], a)
+}
+
+// cloneString returns the bytes of b as a string of a.
+func cloneString(b []byte, a mem.Allocator) string {
+	return strings.Clone(textOf(b), a)
+}
+
+// cloneBytes returns a copy of b, one block of a.
+func cloneBytes(b []byte, a mem.Allocator) []byte {
+	c := make([]byte, len(b), a)
+	copy(c, b)
+	return c
+}
+
+// textOf returns the bytes of b as a string that is a view of them.
+func textOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// A sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// viewOf returns the slice of the n values at p, which is nil when there
+// are none. It is Go's unsafe.Slice.
+func viewOf[T any](p *T, n int) []T {
+	h := sliceHeader{data: unsafe.Pointer(p), len: n, cap: n}
+	return *(*[]T)(unsafe.Pointer(&h))
+}
+
+func (v Value) str() string {
+	p, _ := v.any.(stringptr)
+	return unsafe.String((*byte)(p), int(v.num))
+}
+
+// want ends the program when the kind of v is not k.
+func (v Value) want(k Kind) {
+	if g := v.Kind(); g != k {
+		panic(fmt.Tprintf("Value kind is %s, not %s", g, k))
+	}
+}
+
+// Int64 returns v's value as an int64. It panics
+// if v is not a signed integer.
+func (v Value) Int64() int64 {
+	v.want(KindInt64)
+	return int64(v.num)
+}
+
+// Uint64 returns v's value as a uint64. It panics
+// if v is not an unsigned integer.
+func (v Value) Uint64() uint64 {
+	v.want(KindUint64)
+	return v.num
+}
+
+// Bool returns v's value as a bool. It panics
+// if v is not a bool.
+func (v Value) Bool() bool {
+	v.want(KindBool)
+	return v.bool()
+}
+
+func (v Value) bool() bool {
+	return v.num == 1
+}
+
+// Duration returns v's value as a [time.Duration]. It panics
+// if v is not a time.Duration.
+func (v Value) Duration() time.Duration {
+	v.want(KindDuration)
+	return v.duration()
+}
+
+func (v Value) duration() time.Duration {
+	return time.Duration(int64(v.num))
+}
+
+// Float64 returns v's value as a float64. It panics
+// if v is not a float64.
+func (v Value) Float64() float64 {
+	v.want(KindFloat64)
+	return v.float()
+}
+
+func (v Value) float() float64 {
+	return math.Float64frombits(v.num)
+}
+
+// Time returns v's value as a [time.Time]. It panics
+// if v is not a time.Time.
+func (v Value) Time() time.Time {
+	v.want(KindTime)
+	return v.time()
+}
+
+// See TimeValue to understand how times are represented.
+func (v Value) time() time.Time {
+	switch l := v.any.(type) {
+	case timeLocation:
+		if l == nil {
+			return time.Time{}
+		}
+		return time.Unix(0, int64(v.num)).In((*time.Location)(l))
+	case farLocation:
+		n := int64(v.num)
+		return time.Unix(n/farSecond, n%farSecond*int64(farUnit)).In((*time.Location)(l))
+	default:
+		panic("slog: bad time")
+	}
+}
+
+// LogValuer returns v's value as a LogValuer. It panics
+// if v is not a LogValuer.
+func (v Value) LogValuer() LogValuer {
+	return v.any.(LogValuer)
+}
+
+// Group returns v's value as a []Attr: a view of the list that v holds.
+// It panics if v's [Kind] is not [KindGroup]. It does not allocate.
+func (v Value) Group() []Attr {
+	v.want(KindGroup)
+	return v.group()
+}
+
+func (v Value) group() []Attr {
+	p, _ := v.any.(groupptr)
+	return viewOf((*Attr)(p), int(v.num))
+}
+
+//////////////// Other
+
+// Equal reports whether v and w represent the same value.
+func (v Value) Equal(w Value) bool {
+	k1 := v.Kind()
+	k2 := w.Kind()
+	if k1 != k2 {
+		return false
+	}
+	switch k1 {
+	case KindInt64, KindUint64, KindBool, KindDuration:
+		return v.num == w.num
+	case KindString:
+		return v.str() == w.str()
+	case KindFloat64:
+		return v.float() == w.float()
+	case KindTime:
+		return v.time().Equal(w.time())
+	case KindAny, KindLogValuer:
+		return v.any == w.any // may panic if non-comparable
+	default:
+		g, h := v.group(), w.group()
+		if len(g) != len(h) {
+			return false
+		}
+		for i := range g {
+			if !g[i].Equal(h[i]) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// isEmptyGroup reports whether v is a group that has no attributes.
+func (v Value) isEmptyGroup() bool {
+	// We do not need to recursively examine the group's Attrs for emptiness,
+	// because GroupValue removed them when the group was constructed, and
+	// groups are immutable.
+	if v.num != 0 {
+		return false
+	}
+	_, ok := v.any.(groupptr)
+	return ok
+}
+
+// AppendString appends what [Value.String] returns to b, without the
+// string in between, and returns the updated array. A handler of a
+// program writes a Value with it. It is not in Go.
+func (v Value) AppendString(b [dynamic]byte) [dynamic]byte {
+	switch v.Kind() {
+	case KindString:
+		b = append(b, v.str()...)
+		return b
+	case KindInt64:
+		return strconv.AppendInt(b, int64(v.num), 10)
+	case KindUint64:
+		return strconv.AppendUint(b, v.num, 10)
+	case KindFloat64:
+		return strconv.AppendFloat(b, v.float(), 'g', -1, 64)
+	case KindBool:
+		return strconv.AppendBool(b, v.bool())
+	case KindDuration:
+		return v.duration().AppendString(b)
+	case KindTime:
+		return v.time().AppendFormat(b, "2006-01-02 15:04:05.999999999 -0700 MST")
+	case KindGroup:
+		return fmt.Append(b, v.group())
+	default:
+		return fmt.Append(b, v.any)
+	}
+}
+
+// A LogValuer is any value that can convert itself into a Value for logging.
+//
+// This mechanism may be used to defer expensive operations until they are
+// needed, or to expand a single value into a sequence of components.
+//
+// What LogValue returns is used for the log call and not after it. A
+// method that makes something for its Value, a string or a list, makes it
+// in context.temp, as [GroupValue] does. The handlers of this package
+// give it a context.temp of their own, which they give back when the line
+// is written.
+type LogValuer interface {
+	LogValue() Value
+}
+
+const maxLogValues = 100
+
+// Resolve repeatedly calls LogValue on v while it implements [LogValuer],
+// and returns the result.
+// If v resolves to a group, the group's attributes' values are not recursively
+// resolved.
+// If the number of LogValue calls exceeds a threshold, a Value containing
+// a text that says so is returned.
+// Resolve's return value is guaranteed not to be of Kind [KindLogValuer].
+func (v Value) Resolve() Value {
+	if v.Kind() != KindLogValuer {
+		return v
+	}
+	orig := v
+	for i := 0; i < maxLogValues; i++ {
+		if v.Kind() != KindLogValuer {
+			return v
+		}
+		v = v.LogValuer().LogValue()
+	}
+	return StringValue(fmt.Tprintf("LogValue called too many times on Value of type %T", orig.any))
+}

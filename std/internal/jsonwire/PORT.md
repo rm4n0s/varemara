@@ -11,6 +11,7 @@ Until step 10.7 these functions were unexported in `encoding/json` (`text.vare`,
 |---|---|
 | `AppendString(dst [dynamic]byte, src []byte) [dynamic]byte` | `appendString` of `encoding/json/encode.go`, with `escapeHTML` on, as `Marshal` has it |
 | `AppendEscaped(dst, src)` | the same without the two quotes, for a string that is written in pieces; `AppendString` is the quotes around it |
+| `AppendPlain(b [dynamic]byte, s string) [dynamic]byte` | `appendEscapedJSONString` of `log/slog/json_handler.go`: `<`, `>` and `&` stay as they are. `log` and `log/slog` write with it; until step 23.1 it was in `log` |
 | `Unquote(b []byte, s []byte) (int, bool)` | `unquoteBytes` of `encoding/json/decode.go`. With a nil `b` it only counts, so that the caller takes a block of that size: Go's function grows a buffer as it goes |
 | `getu4` | the same of `decode.go` |
 | `Hex` | the constant `hex` of `encoding/json` |
@@ -19,12 +20,13 @@ The characters of UTF-8 (`DecodeRune`, `EncodeRune`, `RuneLen` and the constants
 
 ## Tests
 
-2 tests of its own (`wire_test.vare`): the strings of `TestStringBytes` and `TestHTMLEscape` of Go's `encoding/json` through `AppendString`, in two pieces through `AppendEscaped`, and back through `Unquote`; the cases of Go's `TestUnquote` that are about the text of a string. A pair of surrogates, half a pair and a pair the wrong way round are among the cases of `Unquote`. The tests of `encoding/json` run through the same functions.
+3 tests of its own (`wire_test.vare`): the strings of `TestStringBytes` and `TestHTMLEscape` of Go's `encoding/json` through `AppendString`, in two pieces through `AppendEscaped`, and back through `Unquote`; the cases of Go's `TestUnquote` that are about the text of a string. A pair of surrogates, half a pair and a pair the wrong way round are among the cases of `Unquote`. `TestAppendPlain` has the characters that `AppendPlain` escapes and those that it leaves. The tests of `encoding/json` run through the same functions.
 
 ## SIMD
 
 The functions whose work is a loop over bytes (SPEC §17.4), for M25:
 
 - `AppendEscaped`: looks for the first byte that has to be escaped (a control character, `"`, `\`, `<`, `>`, `&`, or a byte of 0x80 and above), and copies the run before it. Most strings have none.
+- `AppendPlain`: the same without `<`, `>` and `&`.
 - `Unquote`: looks for the first backslash or byte of 0x80 and above, and copies the run before it.
 - `utf8.DecodeRune`, which both call for a byte of 0x80 and above: listed with `unicode/utf8`.

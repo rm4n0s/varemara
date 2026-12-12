@@ -1,0 +1,219 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/text_handler.go.
+
+package slog
+
+import (
+	"encoding"
+	"fmt"
+	"io"
+	"mem"
+	"runtime"
+	"strconv"
+	"unicode"
+	"unicode/utf8"
+)
+
+// TextHandler is a [Handler] that writes Records to an [io.Writer] as a
+// sequence of key=value pairs separated by spaces and followed by a newline.
+type TextHandler struct {
+	ch commonHandler
+}
+
+// NewTextHandler creates a [TextHandler] that writes to w,
+// using the given options.
+// If opts is nil, the default options are used. They are copied.
+//
+// Allocates: the handler is one block of a, which its Free gives back.
+// The handlers that its WithAttrs and WithGroup make share its writer and
+// its mutex, so that it is freed after them.
+func NewTextHandler(w io.Writer, opts *HandlerOptions, a mem.Allocator = context.allocator) *TextHandler {
+	h := new(TextHandler, a)
+	h.ch.init(false, w, opts, a)
+	return h
+}
+
+// Enabled reports whether the handler handles records at the given level.
+// The handler ignores records whose level is lower.
+func (h *TextHandler) Enabled(level Level) bool {
+	return h.ch.enabled(level)
+}
+
+// WithAttrs returns a new [TextHandler] whose attributes consists
+// of h's attributes followed by attrs.
+//
+// Allocates: the new handler is memory of a, which its Free gives back.
+func (h *TextHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
+	h2 := new(TextHandler, a)
+	h.ch.withAttrs(&h2.ch, attrs, a)
+	return h2
+}
+
+// WithGroup returns a new [TextHandler] whose later attributes are in the
+// group name.
+//
+// Allocates: the new handler is memory of a, which its Free gives back.
+func (h *TextHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	h2 := new(TextHandler, a)
+	h.ch.withGroup(&h2.ch, name, a)
+	return h2
+}
+
+// Free gives the handler back to the allocator that it came from.
+func (h *TextHandler) Free() {
+	h.ch.free()
+	free(h, h.ch.alloc)
+}
+
+// Handle formats its argument [Record] as a single line of space-separated
+// key=value items.
+//
+// If the Record's time is zero, the time is omitted.
+// Otherwise, the key is "time"
+// and the value is output in RFC3339 format with millisecond precision.
+//
+// The level's key is "level" and its value is the result of calling [Level.String].
+//
+// If the AddSource option is set and source information is available,
+// the key is "source" and the value is output as FILE:LINE.
+//
+// The message's key is "msg".
+//
+// To modify these or other attributes, or remove them from the output, use
+// [HandlerOptions.ReplaceAttr].
+//
+// If a value is an error, its route and its message are written, as
+// println writes it: "UserRepo.Save.NotUnique: the key is taken".
+// If a value implements [encoding.TextAppender] or [encoding.TextMarshaler],
+// the result of AppendText or MarshalText is
+// written. Otherwise, the result of [fmt.Sprint] is written.
+//
+// Keys and values are quoted with [strconv.Quote] if they contain Unicode space
+// characters, non-printing characters, '"' or '='.
+//
+// Keys inside groups consist of components (keys or group names) separated by
+// dots. No further escaping is performed.
+// Thus there is no way to determine from the key "a.b.c" whether there
+// are two groups "a" and "b" and a key "c", or a single group "a.b" and a key "c",
+// or single group "a" and a key "b.c".
+// If it is necessary to reconstruct the group structure of a key
+// even in the presence of dots inside components, use
+// [HandlerOptions.ReplaceAttr] to encode that information in the key.
+//
+// Each call to Handle results in a single serialized call to
+// io.Writer.Write. Handle fails with what that Write fails with.
+func (h *TextHandler) Handle(r Record) cant {
+	try h.ch.handle(&r)
+	return
+}
+
+func appendTextValue(s *handleState, v Value) {
+	switch v.Kind() {
+	case KindString:
+		s.appendString(v.str())
+	case KindTime:
+		s.appendTime(v.time())
+	case KindAny:
+		appendTextAny(s, v.any)
+	default:
+		s.buf = v.AppendString(s.buf)
+	}
+}
+
+// appendTextAny appends a value of no other kind.
+func appendTextAny(s *handleState, v any) {
+	// Go recovers from the panic of a method that does not expect a nil
+	// pointer, and writes this. Here the method is not called.
+	if isNilPointer(v) {
+		s.appendString("<nil>")
+		return
+	}
+	switch x := v.(type) {
+	case error:
+		if x == nil { // a variable of the type error, with no error in it
+			s.appendString("<nil>")
+			return
+		}
+		s.appendString(joined(string(x.Route()), ": ", x.Message))
+	case encoding.TextAppender:
+		buf := make([dynamic]byte, 0, valueBytes, context.temp)
+		defer free(buf)
+		text, err := x.AppendText(buf)
+		if err != nil {
+			s.appendFailure(err)
+			free(err)
+			return
+		}
+		buf = text
+		s.appendString(textOf(buf[:]))
+	case encoding.TextMarshaler:
+		text, err := x.MarshalText(context.temp)
+		if err != nil {
+			s.appendFailure(err)
+			free(err)
+			return
+		}
+		s.appendString(textOf(text))
+		free(text, context.temp)
+	default:
+		if bs, ok := byteSlice(v); ok {
+			s.buf = strconv.AppendQuote(s.buf, textOf(bs))
+			return
+		}
+		s.appendString(fmt.Tprintf("%+v", v))
+	}
+}
+
+// isNilPointer reports whether v holds a pointer that is nil.
+func isNilPointer(v any) bool {
+	t := runtime.TypeOf(v)
+	return t != nil && t.Kind == runtime.KindPointer && runtime.DataOf(v) == nil
+}
+
+// byteSlice returns its argument as a []byte if the argument's
+// underlying type is []byte or [dynamic]byte, along with a second return value of true.
+// Otherwise it returns nil, false.
+func byteSlice(a any) ([]byte, bool) {
+	if bs, ok := a.([]byte); ok {
+		return bs, true
+	}
+	// Like Printf's %s, we allow both the slice type and the byte element type to be named.
+	t := runtime.TypeOf(a)
+	if t != nil && (t.Kind == runtime.KindSlice || t.Kind == runtime.KindDynamic) && t.Shape != nil && t.Shape.Elem.Kind == runtime.KindUint8 {
+		// A slice and a dynamic array both start with their address and
+		// their length (SPEC §21).
+		h := (*struct {
+			data *byte
+			len  int
+		})(runtime.DataOf(a))
+		return viewOf(h.data, h.len), true
+	}
+	return nil, false
+}
+
+func needsQuoting(s string) bool {
+	if len(s) == 0 {
+		return true
+	}
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			// Quote anything except a backslash that would need quoting in a
+			// JSON string, as well as space and '='
+			if b <= ' ' || b == '=' || b == '"' {
+				return true
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError || unicode.IsSpace(r) || !unicode.IsPrint(r) {
+			return true
+		}
+		i += size
+	}
+	return false
+}

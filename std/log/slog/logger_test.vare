@@ -1,0 +1,807 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/logger_test.go.
+
+package slog
+
+import (
+	"cancel"
+	"bytes"
+	"io"
+	"log"
+	"mem"
+	"path"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// Go matches a line with a regular expression. Here a pattern is text
+// with these words in it.
+const (
+	textTimeRE = "<text time>" // RFC3339Nano with the fixed 3 digit sub-second precision
+	jsonTimeRE = "<json time>" // RFC3339Nano with an arbitrary sub-second precision
+	lineRE     = "<line>"      // the number of a line: digits
+)
+
+func TestLogTextHandler(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+
+	h := NewTextHandler(&buf, nil)
+	defer h.Free()
+	l := New(h)
+	defer l.Free()
+
+	check := func(want string) {
+		if want != "" {
+			want = joined("time=", textTimeRE, " ", want)
+		}
+		checkLogOutput(t, buf.String(), want)
+		buf.Reset()
+	}
+
+	l.Info("msg", "a", 1, "b", 2)
+	check(`level=INFO msg=msg a=1 b=2`)
+
+	// By default, debug messages are not printed.
+	l.Debug("bg", Int("a", 1), "b", 2)
+	check("")
+
+	l.Warn("w", Duration("dur", 3*time.Second))
+	check(`level=WARN msg=w dur=3s`)
+
+	l.Error("bad", "a", 1)
+	check(`level=ERROR msg=bad a=1`)
+
+	l.Log(LevelWarn+1, "w", Int("a", 1), String("b", "two"))
+	check(`level=WARN+1 msg=w a=1 b=two`)
+
+	l.LogAttrs(LevelInfo+1, "a b c", Int("a", 1), String("b", "two"))
+	check(`level=INFO+1 msg="a b c" a=1 b=two`)
+
+	l.Info("info", "a", []Attr{Int("i", 1)})
+	check(`level=INFO msg=info a.i=1`)
+
+	l.Info("info", "a", GroupValue(Int("i", 1)))
+	check(`level=INFO msg=info a.i=1`)
+}
+
+// A logState is what the tests change of the packages log and slog: the
+// default loggers and their level.
+type logState struct {
+	logger *Logger
+	level  Level
+	writer io.Writer
+	flags  int
+}
+
+func saveState() logState {
+	return logState{Default(), logLoggerLevel.Level(), log.Writer(), log.Flags()}
+}
+
+func (s logState) restore() {
+	SetDefault(s.logger)
+	logLoggerLevel.Set(s.level)
+	log.SetOutput(s.writer)
+	log.SetFlags(s.flags)
+}
+
+func TestConnections(t *testing.T) {
+	var logbuf, slogbuf bytes.Buffer
+	defer logbuf.Free()
+	defer slogbuf.Free()
+
+	// Revert any changes to the default logger. This is important because other
+	// tests might change the default logger using SetDefault. Also ensure we
+	// restore the default logger at the end of the test.
+	state := saveState()
+	defer state.restore()
+	SetDefault(&firstLogger)
+
+	// The default slog.Logger's handler uses the log package's default output.
+	log.SetOutput(&logbuf)
+	log.SetFlags(log.Lshortfile &^ log.LstdFlags)
+	Info("msg", "a", 1)
+	checkLogOutput(t, logbuf.String(), `logger_test.vare:<line>: INFO msg a=1`)
+	logbuf.Reset()
+	Info("msg", "p", nil)
+	checkLogOutput(t, logbuf.String(), `logger_test.vare:<line>: INFO msg p=<nil>`)
+	logbuf.Reset()
+	var r *strings.Builder
+	Info("msg", "r", r)
+	checkLogOutput(t, logbuf.String(), `logger_test.vare:<line>: INFO msg r=<nil>`)
+	logbuf.Reset()
+	Warn("msg", "b", 2)
+	checkLogOutput(t, logbuf.String(), `logger_test.vare:<line>: WARN msg b=2`)
+	logbuf.Reset()
+	err := fails()
+	Error("msg", "err", err, "c", 3)
+	checkLogOutput(t, logbuf.String(), `logger_test.vare:<line>: ERROR msg err="fails.Occurred: an error occurred" c=3`)
+
+	// Levels below Info are not printed.
+	logbuf.Reset()
+	Debug("msg", "c", 3)
+	checkLogOutput(t, logbuf.String(), "")
+
+	t.Run("wrap default handler", func(t *testing.T) {
+		// It should be possible to wrap the default handler and get the right output.
+		// This works because the default handler uses the Site in the Record
+		// to get the source line, rather than a call depth.
+		logger := New(&wrappingHandler{Default().Handler(), nil})
+		defer logger.Free()
+		logger.Info("msg", "d", 4)
+		checkLogOutput(t, logbuf.String(), `logger_test.vare:<line>: INFO msg d=4`)
+	})
+
+	// Once slog.SetDefault is called, the direction is reversed: the default
+	// log.Logger's output goes through the handler.
+	h := NewTextHandler(&slogbuf, &HandlerOptions{AddSource: true})
+	defer h.Free()
+	l := New(h)
+	defer l.Free()
+	SetDefault(l)
+	log.Print("msg2")
+	checkLogOutput(t, slogbuf.String(), `time=<text time> level=INFO source=std/log/slog/logger_test.vare:<line> msg=msg2`)
+	// Not in Go: the flags are 0 now, so the next SetDefault takes no place.
+	slogbuf.Reset()
+	SetDefault(l)
+	log.Print("msg2")
+	checkLogOutput(t, slogbuf.String(), `time=<text time> level=INFO msg=msg2`)
+
+	// The default log.Logger always outputs at Info level.
+	slogbuf.Reset()
+	h2 := NewTextHandler(&slogbuf, &HandlerOptions{Level: LevelWarn})
+	defer h2.Free()
+	l2 := New(h2)
+	defer l2.Free()
+	SetDefault(l2)
+	log.Print("should not appear")
+	if got := slogbuf.String(); got != "" {
+		t.Errorf("got %q, want empty", got)
+	}
+
+	// Setting log's output again breaks the connection.
+	logbuf.Reset()
+	slogbuf.Reset()
+	log.SetOutput(&logbuf)
+	log.SetFlags(log.Lshortfile &^ log.LstdFlags)
+	log.Print("msg3")
+	checkLogOutput(t, logbuf.String(), `logger_test.vare:<line>: msg3`)
+	if got := slogbuf.String(); got != "" {
+		t.Errorf("got %q, want empty", got)
+	}
+}
+
+// A wrappingHandler is what a program writes around a handler: own is the
+// handler that the WithAttrs or the WithGroup of h made for it.
+type wrappingHandler struct {
+	h     Handler
+	alloc mem.Allocator
+}
+
+func (h *wrappingHandler) Enabled(level Level) bool { return h.h.Enabled(level) }
+func (h *wrappingHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	h2 := new(wrappingHandler, a)
+	*h2 = wrappingHandler{h.h.WithGroup(name, a), a}
+	return h2
+}
+func (h *wrappingHandler) WithAttrs(as []Attr, a mem.Allocator = context.allocator) Handler {
+	h2 := new(wrappingHandler, a)
+	*h2 = wrappingHandler{h.h.WithAttrs(as, a), a}
+	return h2
+}
+func (h *wrappingHandler) Handle(r Record) cant { try h.h.Handle(r); return }
+func (h *wrappingHandler) Free() {
+	if h.alloc != nil {
+		h.h.Free()
+		free(h, h.alloc)
+	}
+}
+
+func TestAttrs(t *testing.T) {
+	check := func(got []Attr, want ...Attr) {
+		if !attrsEqual(got, want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	}
+
+	root := New(&captureHandler{})
+	defer root.Free()
+	l1 := root.With("a", 1)
+	defer l1.Free()
+	l1b := New(l1.Handler())
+	defer l1b.Free()
+	l2 := l1b.With("b", 2)
+	defer l2.Free()
+	l2.Info("m", "c", 3)
+	h := l2.Handler().(*captureHandler)
+	check(h.attrs, Int("a", 1), Int("b", 2))
+	check(attrsSlice(h.r), Int("c", 3))
+}
+
+func TestCallDepth(t *testing.T) {
+	h := &captureHandler{}
+	var startLine int
+
+	check := func(count int) {
+		const wantFunc = "log/slog.TestCallDepth"
+		const wantFile = "logger_test.vare"
+		wantLine := startLine + count*2
+		got := h.r.Source()
+		if got == nil {
+			t.Fatal("got nil source")
+		}
+		gotFile := path.Base(got.File)
+		if got.Function != wantFunc || gotFile != wantFile || got.Line != wantLine {
+			t.Errorf("got (%s, %s, %d), want (%s, %s, %d)",
+				got.Function, gotFile, got.Line, wantFunc, wantFile, wantLine)
+		}
+	}
+
+	state := saveState()
+	defer state.restore()
+	logger := New(h)
+	defer logger.Free()
+	SetDefault(logger)
+
+	// Calls to check must be one line apart.
+	// Determine line where calls start.
+	startLine = site().Line + 3
+	// Do not change the number of lines between here and the call to check(0).
+
+	logger.Log(LevelInfo, "")
+	check(0)
+	logger.LogAttrs(LevelInfo, "")
+	check(1)
+	logger.Debug("")
+	check(2)
+	logger.Info("")
+	check(3)
+	logger.Warn("")
+	check(4)
+	logger.Error("")
+	check(5)
+	Debug("")
+	check(6)
+	Info("")
+	check(7)
+	Warn("")
+	check(8)
+	Error("")
+	check(9)
+	Log(LevelInfo, "")
+	check(10)
+	LogAttrs(LevelInfo, "")
+	check(11)
+}
+
+// Go's test starts a program for each of the functions of log, most of
+// which end it. Here the ones that return are called: the others take
+// their place in the same way. Go tests the place in the text of the line
+// (log.SetFlags after SetDefault); here it is the one of the Record too.
+func TestCallDepthConnection(t *testing.T) {
+	state := saveState()
+	defer state.restore()
+	h := &captureHandler{}
+	logger := New(h)
+	defer logger.Free()
+	log.SetFlags(log.Lshortfile)
+	SetDefault(logger)
+	check := func(want Site, f string) {
+		if h.r.Site != want {
+			got := h.r.Source()
+			t.Errorf("%s: got (%s, %s, %d), want line %d", f, got.Function, got.File, got.Line, want.Line)
+		}
+		h.clear()
+	}
+	// The call and the one of check are in one line: site says which.
+	log.Print("x"); check(site(), "log.Print")
+	log.Printf("x"); check(site(), "log.Printf")
+	log.Println("x"); check(site(), "log.Println")
+	_ = log.Output(1, "x"); check(site(), "log.Output")
+	log.Default().Print("x"); check(site(), "log.Default.Print")
+	_ = log.Default().Output(1, "x"); check(site(), "log.Default.Output")
+	_ = log.Output(2, "x"); check(Site{}, "log.Output(2)")
+	ll := NewLogLogger(h, LevelWarn)
+	defer free(ll)
+	ll.Print("x"); check(site(), "NewLogLogger.Print")
+}
+
+// Go's test counts the blocks of the collector, of which one is for the
+// Attrs after the fifth. Here the log call has room for twelve of them.
+func TestAlloc(t *testing.T) {
+	dl := New(discardTestHandler{})
+	defer dl.Free()
+	state := saveState()
+	defer state.restore()
+	SetDefault(dl)
+	off := New(DiscardHandler)
+	defer off.Free()
+	dl.Info("the first time of a program reads the local time zone")
+
+	t.Run("Info", func(t *testing.T) {
+		wantAllocs(t, 0, func() { Info("hello") })
+	})
+	t.Run("Error", func(t *testing.T) {
+		wantAllocs(t, 0, func() { Error("hello") })
+	})
+	t.Run("logger.Info", func(t *testing.T) {
+		wantAllocs(t, 0, func() { dl.Info("hello") })
+	})
+	t.Run("logger.Log", func(t *testing.T) {
+		wantAllocs(t, 0, func() { dl.Log(LevelDebug, "hello") })
+	})
+	t.Run("2 pairs", func(t *testing.T) {
+		s := "abc"
+		i := 2000
+		wantAllocs(t, 0, func() {
+			dl.Info("hello",
+				"n", i,
+				"s", s,
+			)
+		})
+	})
+	t.Run("2 pairs disabled inline", func(t *testing.T) {
+		s := "abc"
+		i := 2000
+		wantAllocs(t, 0, func() {
+			off.Log(LevelInfo, "hello",
+				"n", i,
+				"s", s,
+			)
+		})
+	})
+	t.Run("2 pairs disabled", func(t *testing.T) {
+		s := "abc"
+		i := 2000
+		wantAllocs(t, 0, func() {
+			if off.Enabled(LevelInfo) {
+				off.Log(LevelInfo, "hello",
+					"n", i,
+					"s", s,
+				)
+			}
+		})
+	})
+	t.Run("9 kvs", func(t *testing.T) {
+		s := "abc"
+		i := 2000
+		d := time.Second
+		wantAllocs(t, 0, func() {
+			dl.Info("hello",
+				"n", i, "s", s, "d", d,
+				"n", i, "s", s, "d", d,
+				"n", i, "s", s, "d", d)
+		})
+	})
+	t.Run("pairs", func(t *testing.T) {
+		err := fails()
+		wantAllocs(t, 0, func() { dl.Info("", "error", err) })
+	})
+	t.Run("attrs1", func(t *testing.T) {
+		err := fails()
+		wantAllocs(t, 0, func() { dl.LogAttrs(LevelInfo, "", Int("a", 1)) })
+		wantAllocs(t, 0, func() { dl.LogAttrs(LevelInfo, "", Any("error", err)) })
+	})
+	t.Run("attrs3", func(t *testing.T) {
+		wantAllocs(t, 0, func() {
+			dl.LogAttrs(LevelInfo, "hello", Int("a", 1), String("b", "two"), Duration("c", time.Second))
+		})
+	})
+	t.Run("attrs3 disabled", func(t *testing.T) {
+		wantAllocs(t, 0, func() {
+			off.LogAttrs(LevelInfo, "hello", Int("a", 1), String("b", "two"), Duration("c", time.Second))
+		})
+	})
+	t.Run("attrs6", func(t *testing.T) {
+		wantAllocs(t, 0, func() {
+			dl.LogAttrs(LevelInfo, "hello",
+				Int("a", 1), String("b", "two"), Duration("c", time.Second),
+				Int("d", 1), String("e", "two"), Duration("f", time.Second))
+		})
+	})
+	t.Run("attrs9", func(t *testing.T) {
+		wantAllocs(t, 0, func() {
+			dl.LogAttrs(LevelInfo, "hello",
+				Int("a", 1), String("b", "two"), Duration("c", time.Second),
+				Int("d", 1), String("e", "two"), Duration("f", time.Second),
+				Int("d", 1), String("e", "two"), Duration("f", time.Second))
+		})
+	})
+	// Not in Go: the last that fits, and the first that does not.
+	t.Run("attrs17", func(t *testing.T) {
+		wantAllocs(t, 0, func() { dl.LogAttrs(LevelInfo, "hello", seventeen()...) })
+	})
+	t.Run("attrs18", func(t *testing.T) {
+		as := intAttrs(0, 18)
+		wantAllocs(t, 1, func() { dl.LogAttrs(LevelInfo, "hello", as...) })
+	})
+}
+
+// seventeen returns Attrs without memory.
+func seventeen() []Attr { return sameAttrs[:] }
+
+var sameAttrs [17]Attr = [17]Attr{{Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"},
+	{Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}, {Key: "a"}}
+
+func TestSetAttrs(t *testing.T) {
+	for _, test := range []struct {
+		args []any
+		want []Attr
+	}{
+		{nil, nil},
+		{[]any{"a", 1}, []Attr{Int("a", 1)}},
+		{[]any{"a", 1, "b", "two"}, []Attr{Int("a", 1), String("b", "two")}},
+		{[]any{"a"}, []Attr{String(badKey, "a")}},
+		{[]any{"a", 1, "b"}, []Attr{Int("a", 1), String(badKey, "b")}},
+		{[]any{"a", 1, 2, 3}, []Attr{Int("a", 1), Int(badKey, 2), Int(badKey, 3)}},
+	} {
+		r := NewRecord(time.Time{}, 0, "")
+		r.Add(test.args...)
+		got := attrsSlice(r)
+		if !attrsEqual(got, test.want) {
+			t.Errorf("%v:\ngot  %v\nwant %v", test.args, got, test.want)
+		}
+		// Not in Go: the list that With makes.
+		if list := argsToAttrSlice(test.args, context.temp); !attrsEqual(list, test.want) {
+			t.Errorf("%v:\ngot  %v\nwant %v", test.args, list, test.want)
+		}
+	}
+}
+
+// Go's test has a deadline; here a deadlock is the end of the tests.
+func TestSetDefault(t *testing.T) {
+	// Verify that setting the default to itself does not result in deadlock.
+	state := saveState()
+	defer state.restore()
+	log.SetOutput(io.Discard)
+	Info("A")
+	SetDefault(Default())
+	Info("B")
+	// Not in Go: nor does the first default after another one, which the
+	// default Logger of log still writes to.
+	h := &captureHandler{}
+	l := New(h)
+	defer l.Free()
+	first := Default()
+	SetDefault(l)
+	SetDefault(first)
+	Info("C")
+	if h.r.Message != "INFO C" {
+		t.Errorf("got %q", h.r.Message)
+	}
+}
+
+// Test defaultHandler minimum level without calling slog.SetDefault.
+func TestLogLoggerLevelForDefaultHandler(t *testing.T) {
+	// Revert any changes to the default logger, flags, and level of log and slog.
+	state := saveState()
+	defer state.restore()
+
+	var logBuf bytes.Buffer
+	defer logBuf.Free()
+	log.SetOutput(&logBuf)
+	log.SetFlags(0)
+
+	for _, test := range []struct {
+		logLevel Level
+		logFn    func(string, ...any)
+		want     string
+	}{
+		{LevelDebug, Debug, "DEBUG a"},
+		{LevelDebug, Info, "INFO a"},
+		{LevelInfo, Debug, ""},
+		{LevelInfo, Info, "INFO a"},
+	} {
+		SetLogLoggerLevel(test.logLevel)
+		test.logFn("a")
+		checkLogOutput(t, logBuf.String(), test.want)
+		logBuf.Reset()
+	}
+}
+
+func removeTime(_ []string, a Attr) Attr {
+	if a.Key == TimeKey {
+		return Attr{}
+	}
+	return a
+}
+
+// Test handlerWriter minimum level by calling slog.SetDefault.
+func TestLogLoggerLevelForHandlerWriter(t *testing.T) {
+	// Revert any changes to the default logger. This is important because other
+	// tests might change the default logger using SetDefault. Also ensure we
+	// restore the default logger at the end of the test.
+	state := saveState()
+	defer state.restore()
+
+	var logBuf bytes.Buffer
+	defer logBuf.Free()
+	log.SetOutput(&logBuf)
+	log.SetFlags(0)
+	SetLogLoggerLevel(LevelError)
+	h := NewTextHandler(&logBuf, &HandlerOptions{ReplaceAttr: removeTime})
+	defer h.Free()
+	l := New(h)
+	defer l.Free()
+	SetDefault(l)
+	log.Print("error")
+	checkLogOutput(t, logBuf.String(), `level=ERROR msg=error`)
+}
+
+func TestLoggerError(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+
+	h := NewTextHandler(&buf, &HandlerOptions{ReplaceAttr: removeTime})
+	defer h.Free()
+	l := New(h)
+	defer l.Free()
+	err := fails()
+	l.Error("msg", "err", err, "a", 1)
+	checkLogOutput(t, buf.String(), `level=ERROR msg=msg err="fails.Occurred: an error occurred" a=1`)
+	buf.Reset()
+	// use local var 'args' to defeat vet check
+	args := []any{"err", "EOF", "a"}
+	l.Error("msg", args...)
+	checkLogOutput(t, buf.String(), `level=ERROR msg=msg err=EOF !BADKEY=a`)
+}
+
+func TestNewLogLogger(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	h := NewTextHandler(&buf, nil)
+	defer h.Free()
+	ll := NewLogLogger(h, LevelWarn)
+	defer free(ll)
+	ll.Print("hello")
+	checkLogOutput(t, buf.String(), `time=<text time> level=WARN msg=hello`)
+}
+
+// Go returns the receiver itself. Here it is another Logger with the same
+// handler, so that every Logger of With and WithGroup is freed.
+func TestLoggerNoOps(t *testing.T) {
+	l := Default()
+	for i, l2 := range []*Logger{l.With(), With(), l.WithGroup("")} {
+		if l2 == l || l2.Handler() != l.Handler() {
+			t.Errorf("%d: wanted the same handler, didn't get it", i)
+		}
+		l2.Free()
+	}
+	// The first default Logger is no memory of an allocator.
+	l.Free()
+	l.Handler().Free()
+	Default().Enabled(LevelInfo)
+}
+
+// Go checks that the context argument of the methods with Context in
+// their names reaches the handler. Here every method hands on the
+// implicit context, and the thread-local state of Go's example is the
+// route of the caller.
+func TestContext(t *testing.T) {
+	h := &captureHandler{}
+	l := New(h)
+	defer l.Free()
+	state := saveState()
+	defer state.restore()
+	SetDefault(l)
+	counter := mem.NewFailing(-1)
+
+	for i, test := range []struct {
+		f         func(string, ...any)
+		wantLevel Level
+	}{
+		{l.Debug, LevelDebug},
+		{l.Info, LevelInfo},
+		{l.Warn, LevelWarn},
+		{l.Error, LevelError},
+		{Debug, LevelDebug},
+		{Info, LevelInfo},
+		{Warn, LevelWarn},
+		{Error, LevelError},
+	} {
+		h.clear()
+		context.allocator = &counter
+		test.f("msg")
+		if h.alloc != any(&counter) || h.r.Level != test.wantLevel {
+			t.Errorf("%d: got level %s; want %s", i, h.r.Level, test.wantLevel)
+		}
+	}
+	h.clear()
+	l.Info("msg")
+	if want := "TestContext->Logger.Info->Logger.log->captureHandler.Handle"; !strings.HasSuffix(h.route, want) {
+		t.Errorf("got the route %s, want the end %s", h.route, want)
+	}
+}
+
+// checkLogOutput compares a line with a pattern (see textTimeRE).
+func checkLogOutput(t *testing.T, got, pattern string) {
+	got = strings.ReplaceAll(strings.TrimSuffix(got, "\n"), "\n", "~", context.temp)
+	if !matches(got, pattern) {
+		t.Errorf("\ngot  %s\nwant %s", got, pattern)
+	}
+}
+
+func matches(s, pattern string) bool {
+	for pattern != "" {
+		switch {
+		case strings.HasPrefix(pattern, textTimeRE):
+			n := timeLen(s)
+			if n == 0 || len(s) < 24 || s[19] != '.' || s[23] != 'Z' && s[23] != '+' && s[23] != '-' {
+				return false
+			}
+			s, pattern = s[n:], pattern[len(textTimeRE):]
+		case strings.HasPrefix(pattern, jsonTimeRE):
+			n := timeLen(s)
+			if n == 0 {
+				return false
+			}
+			s, pattern = s[n:], pattern[len(jsonTimeRE):]
+		case strings.HasPrefix(pattern, lineRE):
+			n := 0
+			for n < len(s) && '0' <= s[n] && s[n] <= '9' {
+				n++
+			}
+			if n == 0 {
+				return false
+			}
+			s, pattern = s[n:], pattern[len(lineRE):]
+		default:
+			if s == "" || s[0] != pattern[0] {
+				return false
+			}
+			s, pattern = s[1:], pattern[1:]
+		}
+	}
+	return s == ""
+}
+
+// timeLen returns how long the time is that s starts with, 0 for none.
+func timeLen(s string) int {
+	n := strings.IndexAny(s, " \"")
+	if n < 0 {
+		return 0
+	}
+	if _, err := time.Parse(time.RFC3339Nano, s[:n]); err != nil {
+		return 0
+	}
+	return n
+}
+
+// A captureHandler keeps the last record, with its message in
+// context.temp. It is for records of five Attrs.
+type captureHandler struct {
+	mu     sync.Mutex
+	r      Record
+	attrs  []Attr
+	groups []string
+	alloc  any   // the allocator of the context of the call
+	route  string // and its route, in context.temp
+	own    mem.Allocator
+}
+
+func (h *captureHandler) Handle(r Record) cant {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.r = r
+	h.r.Message = strings.Clone(r.Message, context.temp)
+	h.alloc = context.allocator
+	b := make([dynamic]byte, 0, 0, context.temp)
+	steps := runtime.CaptureRoute(context.temp, 0)
+	for i := range steps {
+		b = append(b, "->"...)
+		b = append(b, runtime.StepName(&steps[i])...)
+	}
+	h.route = textOf(b[:])
+	return
+}
+
+func (*captureHandler) Enabled(level Level) bool { return true }
+
+func (c *captureHandler) WithAttrs(as []Attr, a mem.Allocator = context.allocator) Handler {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c2 := new(captureHandler, a)
+	c2.own = a
+	c2.r = c.r
+	c2.groups = concat(c.groups, nil, a)
+	c2.attrs = concat(c.attrs, as, a)
+	return c2
+}
+
+func (c *captureHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c2 := new(captureHandler, a)
+	c2.own = a
+	c2.r = c.r
+	c2.attrs = concat(c.attrs, nil, a)
+	c2.groups = concat(c.groups, []string{name}, a)
+	return c2
+}
+
+func (c *captureHandler) Free() {
+	if c.own != nil {
+		free(c.attrs, c.own)
+		free(c.groups, c.own)
+		free(c, c.own)
+	}
+}
+
+func (c *captureHandler) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.alloc = nil
+	c.route = ""
+	c.r = Record{}
+}
+
+type discardTestHandler struct{}
+
+func (discardTestHandler) Enabled(level Level) bool { return true }
+func (discardTestHandler) Handle(r Record) cant     { return }
+func (discardTestHandler) WithAttrs(as []Attr, a mem.Allocator = context.allocator) Handler {
+	return DiscardHandler
+}
+func (discardTestHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	return DiscardHandler
+}
+func (discardTestHandler) Free() {}
+
+// concat returns a new slice with the elements of s1 followed
+// by those of s2. The slice has no additional capacity.
+func concat[T any](s1, s2 []T, a mem.Allocator) []T {
+	if len(s1)+len(s2) == 0 {
+		return nil
+	}
+	s := make([]T, len(s1)+len(s2), a)
+	copy(s, s1)
+	copy(s[len(s1):], s2)
+	return s
+}
+
+// tokenHandler notes whether the token of the work that logs is done.
+type tokenHandler struct {
+	rest discardTestHandler
+	done [2]bool
+	n    int
+}
+
+func (h *tokenHandler) Enabled(level Level) bool { return true }
+
+func (h *tokenHandler) Handle(r Record) cant {
+	h.done[h.n] = context.cancel.Done()
+	h.n++
+}
+
+func (h *tokenHandler) WithAttrs(as []Attr, a mem.Allocator = context.allocator) Handler {
+	return h.rest.WithAttrs(as, a)
+}
+
+func (h *tokenHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	return h.rest.WithGroup(name, a)
+}
+
+func (h *tokenHandler) Free() {}
+
+// TestHandlerSeesCancel is not Go's: a handler has the context of the call that
+// logs, and so its token, which Go gives to Handle as its first argument.
+func TestHandlerSeesCancel(t *testing.T) {
+	source := cancel.New()
+	defer source.Free()
+	context.cancel = source.Token()
+	var h tokenHandler
+	l := New(&h)
+	defer l.Free()
+	l.Info("before")
+	source.Cancel()
+	l.Info("after")
+	if h.n != 2 || h.done[0] || !h.done[1] {
+		t.Errorf("the handler saw %v", h.done)
+	}
+}

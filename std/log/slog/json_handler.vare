@@ -1,0 +1,205 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/json_handler.go.
+
+package slog
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"mem"
+	"strconv"
+	"time"
+)
+
+// JSONHandler is a [Handler] that writes Records to an [io.Writer] as
+// line-delimited JSON objects.
+type JSONHandler struct {
+	ch commonHandler
+}
+
+// NewJSONHandler creates a [JSONHandler] that writes to w,
+// using the given options.
+// If opts is nil, the default options are used. They are copied.
+//
+// Allocates: the handler is one block of a, which its Free gives back.
+// The handlers that its WithAttrs and WithGroup make share its writer and
+// its mutex, so that it is freed after them.
+func NewJSONHandler(w io.Writer, opts *HandlerOptions, a mem.Allocator = context.allocator) *JSONHandler {
+	h := new(JSONHandler, a)
+	h.ch.init(true, w, opts, a)
+	return h
+}
+
+// Enabled reports whether the handler handles records at the given level.
+// The handler ignores records whose level is lower.
+func (h *JSONHandler) Enabled(level Level) bool {
+	return h.ch.enabled(level)
+}
+
+// WithAttrs returns a new [JSONHandler] whose attributes consists
+// of h's attributes followed by attrs.
+//
+// Allocates: the new handler is memory of a, which its Free gives back.
+func (h *JSONHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
+	h2 := new(JSONHandler, a)
+	h.ch.withAttrs(&h2.ch, attrs, a)
+	return h2
+}
+
+// WithGroup returns a new [JSONHandler] whose later attributes are in the
+// group name.
+//
+// Allocates: the new handler is memory of a, which its Free gives back.
+func (h *JSONHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	h2 := new(JSONHandler, a)
+	h.ch.withGroup(&h2.ch, name, a)
+	return h2
+}
+
+// Free gives the handler back to the allocator that it came from.
+func (h *JSONHandler) Free() {
+	h.ch.free()
+	free(h, h.ch.alloc)
+}
+
+// Handle formats its argument [Record] as a JSON object on a single line.
+//
+// If the Record's time is zero, the time is omitted.
+// Otherwise, the key is "time"
+// and the value is output as with json.Marshal.
+//
+// The level's key is "level" and its value is the result of calling [Level.String].
+//
+// If the AddSource option is set and source information is available,
+// the key is "source", and the value is a record of type [Source].
+//
+// The message's key is "msg".
+//
+// To modify these or other attributes, or remove them from the output, use
+// [HandlerOptions.ReplaceAttr].
+//
+// Values are formatted as with an [encoding/json.Encoder] with SetEscapeHTML(false),
+// with two exceptions.
+//
+// First, an Attr whose Value is of type error is formatted as the object
+// of [log.ErrorJson]: its tag, its message, its route, its metadata and
+// the frames of its route, as [log.Error] writes it. Only errors in Attrs
+// receive this special treatment, not errors embedded in structs, slices,
+// maps or other data structures that are processed by the [encoding/json]
+// package.
+//
+// Second, an encoding failure does not cause Handle to return an error.
+// Instead, the error message is formatted as a string.
+//
+// Each call to Handle results in a single serialized call to io.Writer.Write.
+// Handle fails with what that Write fails with.
+func (h *JSONHandler) Handle(r Record) cant {
+	try h.ch.handle(&r)
+	return
+}
+
+// Adapted from time.Time.MarshalJSON to avoid allocation.
+func appendJSONTime(s *handleState, t time.Time) {
+	if y := t.Year(); y < 0 || y >= 10000 {
+		// RFC 3339 is clear that years are 4 digits exactly.
+		// See golang.org/issue/4556#c15 for more discussion.
+		s.appendError("time.Time year outside of range [0,9999]")
+		return
+	}
+	s.buf = append(s.buf, '"')
+	s.buf = t.AppendFormat(s.buf, time.RFC3339Nano)
+	s.buf = append(s.buf, '"')
+}
+
+func appendJSONValue(s *handleState, v Value) {
+	switch v.Kind() {
+	case KindString:
+		s.appendString(v.str())
+	case KindInt64:
+		s.buf = strconv.AppendInt(s.buf, int64(v.num), 10)
+	case KindUint64:
+		s.buf = strconv.AppendUint(s.buf, v.num, 10)
+	case KindFloat64:
+		appendJSONFloat(s, v.float())
+	case KindBool:
+		s.buf = strconv.AppendBool(s.buf, v.bool())
+	case KindDuration:
+		// Do what json.Marshal does.
+		s.buf = strconv.AppendInt(s.buf, int64(v.duration()), 10)
+	case KindTime:
+		s.appendTime(v.time())
+	default:
+		// The variable only looks at the error, which the caller holds
+		// (SPEC §9.6).
+		switch x := v.any.(type) {
+		case error:
+			s.buf = log.AppendError(s.buf, x)
+		case Level:
+			// What its MarshalJSON gives. encoding/json would check that it
+			// is JSON, and needs a block of 10 KB for that.
+			s.appendLevel(x)
+		default:
+			appendJSONMarshal(s, v.any)
+		}
+	}
+}
+
+// appendJSONFloat writes f as encoding/json does: the shortest text that
+// reads back as the same number, in the form of ES6. Go calls json.Marshal
+// for it. The code is that of floatEncoder in src/encoding/json/encode.go.
+func appendJSONFloat(s *handleState, f float64) {
+	abs := f
+	if abs < 0 {
+		abs = -abs
+	}
+	switch {
+	case f-f != 0: // a NaN or an infinity
+		text := "NaN"
+		if f > 0 {
+			text = "+Inf"
+		} else if f < 0 {
+			text = "-Inf"
+		}
+		s.appendError("json: unsupported value: ", text)
+	case abs != 0 && (abs < 1e-6 || abs >= 1e21):
+		s.buf = strconv.AppendFloat(s.buf, f, 'e', -1, 64)
+		// clean up e-09 to e-9
+		n := len(s.buf)
+		if n >= 4 && s.buf[n-4] == 'e' && s.buf[n-3] == '-' && s.buf[n-2] == '0' {
+			s.buf[n-2] = s.buf[n-1]
+			s.buf = s.buf[:n-1]
+		}
+	default:
+		s.buf = strconv.AppendFloat(s.buf, f, 'f', -1, 64)
+	}
+}
+
+// A lineWriter appends what is written to a line.
+type lineWriter struct {
+	s *handleState
+}
+
+func (w *lineWriter) Write(p []byte) int cant {
+	w.s.buf = append(w.s.buf, p...)
+	return len(p)
+}
+
+// appendJSONMarshal appends v as an Encoder writes it, which does not
+// escape HTML. Nothing is written when the encoding fails: the text of
+// the failure stands for the value then.
+func appendJSONMarshal(s *handleState, v any) {
+	w := lineWriter{s}
+	enc := json.NewEncoder(&w, context.temp)
+	defer enc.Free()
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		s.appendFailure(err)
+		free(err)
+		return
+	}
+	s.buf = s.buf[:len(s.buf)-1] // remove final newline
+}

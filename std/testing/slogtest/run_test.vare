@@ -1,0 +1,84 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/testing/slogtest/run_test.go.
+
+package slogtest
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"strings"
+	"testing"
+)
+
+func TestRun(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+
+	newHandler := func(_ *testing.T) slog.Handler {
+		buf.Reset()
+		return slog.NewJSONHandler(&buf, nil)
+	}
+	result := func(t *testing.T) map[string]any {
+		var m map[string]any
+		if err := json.Unmarshal(buf.Bytes(), &m, context.temp); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	Run(t, newHandler, result)
+}
+
+// Not in Go: what a handler that does nothing right is told.
+func TestBadHandler(t *testing.T) {
+	h := slog.DiscardHandler
+	err := TestHandler(h, func() []map[string]any { return nil })
+	if !err.HasRoute(TestHandler.ResultCount) {
+		t.Errorf("got %v", err)
+	}
+	if n, _ := err.Int("want"); n != int64(len(cases)) {
+		t.Errorf("want is %d", n)
+	}
+
+	results := make([]map[string]any, len(cases), context.temp)
+	for i := range results {
+		text := `{"":1,"time":"x","G":"y","a":1,"source":""}`
+		if i%2 == 1 {
+			text = `{"a":"b","G":{"H":{},"c":"x"}}`
+		}
+		if cases[i].name == "multi-With" {
+			text = `{"G":{"c":"d"}}`
+		}
+		if err := json.Unmarshal(strings.Bytes(text, context.temp), &results[i], context.temp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = TestHandler(h, func() []map[string]any { return results })
+	if !err.HasRoute(TestHandler.Misbehavior) {
+		t.Errorf("got %v", err)
+	}
+	problems, _ := err.String("problems")
+	count, _ := err.Int("count")
+	if n := strings.Count(problems, "\n") + 1; int64(n) != count || n < len(cases) {
+		t.Errorf("%d problems in %d lines:\n%s", count, n, problems)
+	}
+	for _, want := range []string{
+		`missing key "level": this test expects slog.TimeKey, slog.LevelKey and slog.MessageKey`,
+		`missing key "k": a Handler should output attributes passed to the logging function`,
+		`unexpected key "": a Handler should ignore an empty Attr`,
+		`"c": got "x", want "d": a Handler should handle Group attributes`,
+		`"a": got 1, want "b": a Handler should ignore an empty group`,
+		`value for group "G" is not map[string]any: a Handler should handle the WithGroup method`,
+		`missing group "H": `,
+		`unexpected key "H": a Handler should not output nested groups if there are no attributes`,
+		`unexpected key "source": a Handler should not output SourceKey if the Site is zero`,
+	} {
+		if !strings.Contains(problems, want) {
+			t.Errorf("no problem %s in\n%s", want, problems)
+		}
+	}
+}

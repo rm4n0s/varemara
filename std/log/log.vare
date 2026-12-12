@@ -25,6 +25,7 @@ package log
 import (
 	"fmt"
 	"io"
+	"log/internal"
 	"mem"
 	"os"
 	"runtime"
@@ -206,6 +207,19 @@ func (l *Logger) Output(calldepth int, s string) cant {
 	return
 }
 
+// OutputAt is Output for a call that stands in line line of file: the
+// place of a call that the program knows by itself, because it wraps the
+// logger and has asked [runtime.Caller], or because something wrote a
+// record of it. file is "" when the place is not known. log/slog writes
+// with it when it has no other handler. It is not in Go.
+func (l *Logger) OutputAt(file string, line int, s string) cant {
+	try l.output(file, line, func(b [dynamic]byte) [dynamic]byte {
+		b = append(b, s...)
+		return b
+	})
+	return
+}
+
 // stackBytes is how long a line may be that needs no memory but the stack.
 const stackBytes = 512
 
@@ -223,28 +237,33 @@ func (l *Logger) output(file string, line int, appendOutput func([dynamic]byte) 
 	prefix := l.Prefix()
 	flag := l.Flags()
 
+	name, lineNo := file, line
 	if file == "" {
-		file = "???"
-		line = 0
+		name, lineNo = "???", 0
 	}
 
 	var stack [stackBytes]byte
 	alloc := mem.NewStackFallback(stack[:], context.temp)
 	buf := make([dynamic]byte, 0, stackBytes/2, &alloc)
 	defer free(buf)
-	formatHeader(&buf, now, prefix, flag, file, line)
+	formatHeader(&buf, now, prefix, flag, name, lineNo)
 	buf = appendOutput(buf)
 	if len(buf) == 0 || buf[len(buf)-1] != '\n' {
 		buf = append(buf, '\n')
 	}
-	try l.write(buf[:])
+	try l.write(buf[:], file, line)
 	return
 }
 
-// write gives line to the destination, one line at a time.
-func (l *Logger) write(line []byte) cant {
+// write gives line to the destination, one line at a time, with the
+// place of the call when the destination wants it.
+func (l *Logger) write(line []byte, file string, lineNo int) cant {
 	l.outMu.Lock()
 	defer l.outMu.Unlock()
+	if w, ok := l.out.(internal.SiteWriter); ok {
+		try w.WriteSite(line, file, lineNo)
+		return
+	}
 	try l.out.Write(line)
 	return
 }

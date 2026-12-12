@@ -1,0 +1,251 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/text_handler_test.go.
+
+package slog
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"mem"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// marshalerASCII returns the 128 characters of ASCII.
+func marshalerASCII() string {
+	b := make([]byte, 128, context.temp)
+	for i := range b {
+		b[i] = byte(i)
+	}
+	return textOf(b)
+}
+
+func TestTextHandler(t *testing.T) {
+	for _, test := range []struct {
+		name             string
+		attr             Attr
+		wantKey, wantVal string
+	}{
+		{
+			"unquoted",
+			Int("a", 1),
+			"a", "1",
+		},
+		{
+			"quoted",
+			String("x = y", `qu"o`),
+			`"x = y"`, `"qu\"o"`,
+		},
+		{
+			"String method",
+			Any("name", name{"Ren", "Hoek"}),
+			`name`, `"Hoek, Ren"`,
+		},
+		{
+			"struct",
+			Any("x", &struct{ A, b int }{A: 1, b: 2}),
+			`x`, `"&{A:1 b:2}"`,
+		},
+		{
+			"TextMarshaler",
+			Any("t", text{"abc"}),
+			`t`, `"text{\"abc\"}"`,
+		},
+		{
+			"TextMarshaler escapes",
+			Any("t", text{marshalerASCII()}),
+			`t`, strconv.Quote(fmt.Tprintf("text{%q}", marshalerASCII()), context.temp),
+		},
+		{
+			"TextMarshaler error",
+			Any("t", text{""}),
+			`t`, `"!ERROR:text: empty string"`,
+		},
+		{
+			"TextAppender",
+			Any("t", textAppend{"abc"}),
+			`t`, `"textAppend{\"abc\"}"`,
+		},
+		{
+			"TextAppender error",
+			Any("t", textAppend{""}),
+			`t`, `"!ERROR:textAppend: empty string"`,
+		},
+		{
+			"nil value",
+			Any("a", nil),
+			`a`, `<nil>`,
+		},
+		// Not in Go's table. The methods of a nil pointer are not called:
+		// Go calls them and recovers.
+		{
+			"nil pointer with a TextMarshaler",
+			Any("t", (*text)(nil)),
+			`t`, `<nil>`,
+		},
+		{
+			"bytes with a name",
+			Any("t", named{'a', 'b'}),
+			`t`, `"ab"`,
+		},
+		{
+			"empty dynamic array",
+			Any("t", [dynamic]byte{}),
+			`t`, `""`,
+		},
+		{
+			"Level",
+			Any("t", LevelInfo+1),
+			`t`, `INFO+1`,
+		},
+	} {
+		for _, opts := range []struct {
+			opts       HandlerOptions
+			wantPrefix string
+			modKey     func(string, mem.Allocator) string
+		}{
+			{
+				HandlerOptions{},
+				`time=2000-01-02T03:04:05.000Z level=INFO msg="a message"`,
+				func(s string, a mem.Allocator) string { return strings.Clone(s, a) },
+			},
+			{
+				HandlerOptions{ReplaceAttr: upperCaseKey},
+				`TIME=2000-01-02T03:04:05.000Z LEVEL=INFO MSG="a message"`,
+				strings.ToUpper,
+			},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				var buf bytes.Buffer
+				defer buf.Free()
+				h := NewTextHandler(&buf, &opts.opts)
+				defer h.Free()
+				r := NewRecord(testTime(), LevelInfo, "a message")
+				r.AddAttrs(test.attr)
+				if err := h.Handle(r); err != nil {
+					t.Fatal(err)
+				}
+				got := buf.String()
+				// Remove final newline.
+				got = got[:len(got)-1]
+				want := fmt.Tprintf("%s %s=%s", opts.wantPrefix, opts.modKey(test.wantKey, context.temp), test.wantVal)
+				if got != want {
+					t.Errorf("\ngot  %s\nwant %s", got, want)
+				}
+			})
+		}
+	}
+}
+
+type named []byte
+
+// for testing fmt.Sprint
+type name struct {
+	First, Last string
+}
+
+func (n name) String(a mem.Allocator = context.allocator) string {
+	return fmt.SprintfIn(a, "%s, %s", n.Last, n.First)
+}
+
+// for testing TextMarshaler
+type text struct {
+	s string
+}
+
+func (t text) String() string { return t.s } // should be ignored
+
+func (t text) MarshalText(a mem.Allocator = context.allocator) []byte cant Empty {
+	if t.s == "" {
+		fail Empty("text: empty string")
+	}
+	return strings.Bytes(fmt.Tprintf("text{%q}", t.s), a)
+}
+
+// for testing TextAppender
+type textAppend struct {
+	s string
+}
+
+func (t textAppend) String() string { return t.s }
+func (t textAppend) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(t.s, a)
+}
+func (t textAppend) AppendText(b [dynamic]byte) [dynamic]byte cant Empty {
+	if t.s == "" {
+		fail Empty("textAppend: empty string")
+	}
+	b = append(b, `textAppend{"`...)
+	b = append(b, t.s...)
+	b = append(b, `"}`...)
+	return b
+}
+
+func TestTextHandlerPreformatted(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	root := NewTextHandler(&buf, nil)
+	defer root.Free()
+	h := root.WithAttrs([]Attr{Duration("dur", time.Minute), Bool("b", true)})
+	defer h.Free()
+	// Also test omitting time.
+	r := NewRecord(time.Time{}, 0 /* 0 Level is INFO */, "m")
+	r.AddAttrs(Int("a", 1))
+	if err := h.Handle(r); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.TrimSuffix(buf.String(), "\n")
+	want := `level=INFO msg=m dur=1m0s b=true a=1`
+	if got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestTextHandlerAlloc(t *testing.T) {
+	r := NewRecord(time.Now(), LevelInfo, "msg")
+	for i := 0; i < 10; i++ {
+		r.AddAttrs(Int("x = y", i))
+	}
+	root := NewTextHandler(io.Discard, nil)
+	defer root.Free()
+	_ = root.Handle(r) // the first time of a program reads the local time zone
+	wantAllocs(t, 0, func() { _ = root.Handle(r) })
+
+	h := root.WithGroup("s")
+	defer h.Free()
+	r.AddAttrs(Group("g", Int("a", 1)))
+	wantAllocs(t, 0, func() { _ = h.Handle(r) })
+}
+
+func TestNeedsQuoting(t *testing.T) {
+	for _, test := range []struct {
+		in   string
+		want bool
+	}{
+		{"", true},
+		{"ab", false},
+		{"a=b", true},
+		{`"ab"`, true},
+		{"\a\b", true},
+		{"a\tb", true},
+		{"µåπ", false},
+		{"a b", true},
+		{"badutf8\xF6", true},
+	} {
+		got := needsQuoting(test.in)
+		if got != test.want {
+			t.Errorf("%q: got %t, want %t", test.in, got, test.want)
+		}
+	}
+}
+
+func upperCaseKey(_ []string, a Attr) Attr {
+	a.Key = strings.ToUpper(a.Key, context.temp)
+	return a
+}

@@ -136,6 +136,10 @@ type Var struct {
 	extern  string   // for a variable of a package with //vare:extern: the name of its constant in C (SPEC §14.5)
 }
 
+// Lent reports whether the variable only looks at an error that something
+// else holds (SPEC §9.6): it does not free it.
+func (v *Var) Lent() bool { return v.lent != 0 }
+
 // Extern returns the name in C of the constant that the variable has the
 // value of, when it is declared with //vare:extern, and "" for any other
 // variable.

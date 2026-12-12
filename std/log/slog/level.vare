@@ -1,0 +1,251 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/level.go.
+
+package slog
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+	"sync/atomic"
+)
+
+// A Level is the importance or severity of a log event.
+// The higher the level, the more important or severe the event.
+type Level int
+
+// Names for common levels.
+//
+// Level numbers are inherently arbitrary,
+// but we picked them to satisfy three constraints.
+// Any system can map them to another numbering scheme if it wishes.
+//
+// First, we wanted the default level to be Info, Since Levels are ints, Info is
+// the default value for int, zero.
+//
+// Second, we wanted to make it easy to use levels to specify logger verbosity.
+// Since a larger level means a more severe event, a logger that accepts events
+// with smaller (or more negative) level means a more verbose logger. Logger
+// verbosity is thus the negation of event severity, and the default verbosity
+// of 0 accepts all events at least as severe as INFO.
+//
+// Third, we wanted some room between levels to accommodate schemes with named
+// levels between ours. For example, Google Cloud Logging defines a Notice level
+// between Info and Warn. Since there are only a few of these intermediate
+// levels, the gap between the numbers need not be large. Our gap of 4 matches
+// OpenTelemetry's mapping. Subtracting 9 from an OpenTelemetry level in the
+// DEBUG, INFO, WARN and ERROR ranges converts it to the corresponding slog
+// Level range. OpenTelemetry also has the names TRACE and FATAL, which slog
+// does not. But those OpenTelemetry levels can still be represented as slog
+// Levels by using the appropriate integers.
+const (
+	LevelDebug Level = -4
+	LevelInfo  Level = 0
+	LevelWarn  Level = 4
+	LevelError Level = 8
+)
+
+// String returns a name for the level.
+// If the level has a name, then that name
+// in uppercase is returned.
+// If the level is between named values, then
+// an integer is appended to the uppercased name.
+// Examples:
+//
+//	LevelWarn.String() => "WARN"
+//	(LevelInfo+2).String() => "INFO+2"
+//
+// Allocates: the string is one block of a, freed with strings.Free.
+func (l Level) String(a mem.Allocator = context.allocator) string {
+	var room [levelBytes]byte
+	fixed := mem.NewFixed(room[:])
+	b := make([dynamic]byte, 0, levelBytes, &fixed)
+	b = l.AppendString(b)
+	return cloneString(b[:], a)
+}
+
+// levelBytes is as long as the name of a level can be: a name of five
+// letters, a sign and the digits of an int.
+const levelBytes = 32
+
+// AppendString appends to b what [Level.String] returns, and returns the
+// updated array.
+func (l Level) AppendString(b [dynamic]byte) [dynamic]byte {
+	base, from := "ERROR", LevelError
+	switch {
+	case l < LevelInfo:
+		base, from = "DEBUG", LevelDebug
+	case l < LevelWarn:
+		base, from = "INFO", LevelInfo
+	case l < LevelError:
+		base, from = "WARN", LevelWarn
+	}
+	b = append(b, base...)
+	if l == from {
+		return b
+	}
+	if l > from {
+		b = append(b, '+')
+	}
+	return strconv.AppendInt(b, int64(l-from), 10)
+}
+
+// MarshalJSON implements [encoding/json.Marshaler]
+// by quoting the output of [Level.String].
+//
+// Allocates: the bytes are one block of a, which the caller frees.
+func (l Level) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	// Quotes are sufficient for JSON-encoding all Level strings.
+	// They don't contain any runes that would produce invalid JSON
+	// when escaped.
+	var room [levelBytes]byte
+	fixed := mem.NewFixed(room[:])
+	b := make([dynamic]byte, 0, levelBytes, &fixed)
+	b = append(b, '"')
+	b = l.AppendString(b)
+	b = append(b, '"')
+	return cloneBytes(b[:], a)
+}
+
+// UnmarshalJSON implements [encoding/json.Unmarshaler]
+// It accepts any string produced by [Level.MarshalJSON],
+// ignoring case.
+// It also accepts numeric offsets that would result in a different string on
+// output. For example, "Error-8" would marshal as "INFO".
+//
+// It fails as [Level.UnmarshalText] does, and with Syntax when data is no
+// string.
+func (l *Level) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) cant {
+	s := try strconv.Unquote(textOf(data), context.temp)
+	try l.parse(s)
+	return
+}
+
+// AppendText implements [encoding.TextAppender]
+// by calling [Level.String].
+func (l Level) AppendText(b [dynamic]byte) [dynamic]byte cant {
+	return l.AppendString(b)
+}
+
+// MarshalText implements [encoding.TextMarshaler]
+// by calling [Level.AppendText].
+//
+// Allocates: the text is one block of a, which the caller frees.
+func (l Level) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	var room [levelBytes]byte
+	fixed := mem.NewFixed(room[:])
+	b := make([dynamic]byte, 0, levelBytes, &fixed)
+	b = l.AppendString(b)
+	return cloneBytes(b[:], a)
+}
+
+// UnmarshalText implements [encoding.TextUnmarshaler].
+// It accepts any string produced by [Level.MarshalText],
+// ignoring case.
+// It also accepts numeric offsets that would result in a different string on
+// output. For example, "Error-8" would marshal as "INFO".
+//
+// It fails with UnknownName when the text does not start with the name of
+// a level, and with Syntax or Range of [strconv.Atoi] when what follows
+// the name is no number. l is then as it was.
+func (l *Level) UnmarshalText(data []byte, _ mem.Allocator = context.allocator) cant {
+	try l.parse(textOf(data))
+	return
+}
+
+func (l *Level) parse(s string) cant UnknownName {
+	name := s
+	offset := 0
+	if i := strings.IndexAny(s, "+-"); i >= 0 {
+		name = s[:i]
+		offset = try strconv.Atoi(s[i:])
+	}
+	var base Level
+	switch {
+	case strings.EqualFold(name, "DEBUG"):
+		base = LevelDebug
+	case strings.EqualFold(name, "INFO"):
+		base = LevelInfo
+	case strings.EqualFold(name, "WARN"):
+		base = LevelWarn
+	case strings.EqualFold(name, "ERROR"):
+		base = LevelError
+	default:
+		fail UnknownName("slog: unknown name of a level", level: s)
+	}
+	*l = base + Level(offset)
+	return
+}
+
+// Level returns the receiver.
+// It implements [Leveler].
+func (l Level) Level() Level { return l }
+
+// A LevelVar is a [Level] variable, to allow a [Handler] level to change
+// dynamically.
+// It implements [Leveler] as well as a Set method,
+// and it is safe for use by multiple threads.
+// The zero LevelVar corresponds to [LevelInfo].
+type LevelVar struct {
+	val atomic.Int64
+}
+
+// Level returns v's level.
+func (v *LevelVar) Level() Level {
+	return Level(int(v.val.Load()))
+}
+
+// Set sets v's level to l.
+func (v *LevelVar) Set(l Level) {
+	v.val.Store(int64(l))
+}
+
+// String returns the level in the form "LevelVar(INFO)".
+//
+// Allocates: the string is one block of a, freed with strings.Free.
+func (v *LevelVar) String(a mem.Allocator = context.allocator) string {
+	var room [2 * levelBytes]byte
+	fixed := mem.NewFixed(room[:])
+	b := make([dynamic]byte, 0, 2*levelBytes, &fixed)
+	b = append(b, "LevelVar("...)
+	b = v.Level().AppendString(b)
+	b = append(b, ')')
+	return cloneString(b[:], a)
+}
+
+// AppendText implements [encoding.TextAppender]
+// by calling [Level.AppendText].
+func (v *LevelVar) AppendText(b [dynamic]byte) [dynamic]byte cant {
+	return v.Level().AppendString(b)
+}
+
+// MarshalText implements [encoding.TextMarshaler]
+// by calling [LevelVar.AppendText].
+//
+// Allocates: the text is one block of a, which the caller frees.
+func (v *LevelVar) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	text := try v.Level().MarshalText(a)
+	return text
+}
+
+// UnmarshalText implements [encoding.TextUnmarshaler]
+// by calling [Level.UnmarshalText]. It fails as that method does.
+func (v *LevelVar) UnmarshalText(data []byte, _ mem.Allocator = context.allocator) cant {
+	var l Level
+	try l.parse(textOf(data))
+	v.Set(l)
+	return
+}
+
+// A Leveler provides a [Level] value.
+//
+// As Level itself implements Leveler, clients typically supply
+// a Level value wherever a Leveler is needed, such as in [HandlerOptions].
+// Clients who need to vary the level dynamically can provide a more complex
+// Leveler implementation such as *[LevelVar].
+type Leveler interface {
+	Level() Level
+}

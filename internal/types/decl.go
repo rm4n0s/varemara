@@ -520,6 +520,12 @@ func (check *Checker) initVar(lhs *Var, x *operand, context string) {
 			typ = Default(typ)
 		}
 		lhs.typ = typ
+		if check.sig != nil && asserted(x) {
+			// "err, ok := v.(error)" looks at the error of the
+			// interface, as the variable of a type switch does.
+			lhs.lent = lentAssertion
+			return
+		}
 	}
 	check.assignment(x, lhs.typ, context)
 }

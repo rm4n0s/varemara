@@ -123,7 +123,7 @@ The library's command, `cmd/destiny`, is the program `std/destiny/cmd/destiny` (
 ## Left out
 
 - `Here`, `Fork`, `Branch` as methods: the language has them.
-- `LogValue`: `log/slog` comes with M19. `ToJson` is what it will log.
+- `LogValue`: every program with a `grow` statement has `destiny`, and would have `log/slog` and the shapes of `encoding/json` with it. A program logs the `TreeJson`: `slog.Info("frame", "tree", tree.ToJson())`, whose object has the same keys (`TestSlog_ALoggedTreeIsRebuilt` in `testdata/vtest/10.7-dump`).
 - `Leaf.StackFrames`, as a list: a route is read as text (SPEC §9.3); `ToJson` has the frames of every path.
 
 ## SIMD
@@ -174,6 +174,6 @@ The package is no step of a route, so its tests are packages of their own, each 
 
 The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never`, `10.7-recording`, `10.8-tape` and `10.8-replay` show the same as text, and `examples/outcomes` is a whole small game: a grid, a behaviour tree named with `branch`, an event that opens a door a tick later, a tape, and a replay.
 
-Every test file of the library is ported now, but `bench_test.go` (benchmarks come with `testing.B`, SPEC P37) and what the tables of the `PORT.md` files leave out: a handle of `Branch`, and the tests that log with `log/slog`. `internal/destinycompat` is the test in Go that the Go package and this one read each other's recordings.
+Every test file of the library is ported now, but `bench_test.go` (benchmarks come with `testing.B`, SPEC P37) and what the tables of the `PORT.md` files leave out: a handle of `Branch`. `internal/destinycompat` is the test in Go that the Go package and this one read each other's recordings.
 
 `utils_test.go` of the library has three tests. `TestMatchRoute` is the table of matching, which the runtime does (`testdata/run/7.4-match` has its rows, since step 7.4). `TestFrameFromFunction` and `TestJoinTag` are about taking the name of a function of Go's runtime apart and putting a route together: the compiler names the steps, so there is nothing to port. 

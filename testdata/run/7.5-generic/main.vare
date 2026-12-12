@@ -147,6 +147,7 @@ func interfaces() {
 	var a any = s.Pop()
 	e, ok := a.(error)
 	println("  from an interface:", ok, n(e), track.Live())
+	free(a.(error))
 	free(s.items)
 }
 

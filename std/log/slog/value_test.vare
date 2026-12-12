@@ -1,0 +1,325 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/value_test.go.
+
+package slog
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+	"unsafe"
+)
+
+func testTime() time.Time { return time.Date(2000, 1, 2, 3, 4, 5, 0, time.UTC) }
+
+func attrsEqual(as1, as2 []Attr) bool {
+	return groupView(as1).Equal(groupView(as2))
+}
+
+func TestKindString(t *testing.T) {
+	if got, want := KindGroup.String(), "Group"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	// Not in Go.
+	if got := Kind(10).String(); got != "<unknown slog.Kind>" {
+		t.Errorf("got %q", got)
+	}
+	for i, k := range kinds {
+		if int(k) != i {
+			t.Errorf("kinds[%d] is %s", i, k)
+		}
+	}
+	if n := unsafe.Sizeof(Value{}); n != 24 {
+		t.Errorf("a Value has %d bytes", n)
+	}
+}
+
+func TestValueEqual(t *testing.T) {
+	var x, y int
+	vals := []Value{
+		{},
+		Int64Value(1),
+		Int64Value(2),
+		Float64Value(3.5),
+		Float64Value(3.7),
+		BoolValue(true),
+		BoolValue(false),
+		TimeValue(testTime()),
+		TimeValue(time.Time{}),
+		TimeValue(time.Date(2001, 1, 2, 3, 4, 5, 0, time.UTC)),
+		TimeValue(time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC)),            // overflows nanoseconds
+		TimeValue(time.Date(1715, 6, 13, 0, 25, 26, 290448384, time.UTC)), // overflowed value
+		AnyValue(&x),
+		AnyValue(&y),
+		GroupValue(Bool("b", true), Int("i", 3)),
+		GroupValue(Bool("b", true), Int("i", 4)),
+		GroupValue(Bool("b", true), Int("j", 4)),
+		DurationValue(3 * time.Second),
+		DurationValue(2 * time.Second),
+		StringValue("foo"),
+		StringValue("fuu"),
+	}
+	for i, v1 := range vals {
+		for j, v2 := range vals {
+			got := v1.Equal(v2)
+			want := i == j
+			if got != want {
+				t.Errorf("%v.Equal(%v): got %t, want %t", v1, v2, got, want)
+			}
+		}
+	}
+}
+
+func TestValueString(t *testing.T) {
+	for _, test := range []struct {
+		v    Value
+		want string
+	}{
+		{Int64Value(-3), "-3"},
+		{Uint64Value(1), "1"},
+		{Float64Value(.15), "0.15"},
+		{BoolValue(true), "true"},
+		{StringValue("foo"), "foo"},
+		{TimeValue(testTime()), "2000-01-02 03:04:05 +0000 UTC"},
+		{AnyValue(time.Duration(3 * time.Second)), "3s"},
+		{GroupValue(Int("a", 1), Bool("b", true)), "[a=1 b=true]"},
+	} {
+		got := test.v.String()
+		if got != test.want {
+			t.Errorf("%v:\ngot  %q\nwant %q", test.v, got, test.want)
+		}
+		strings.Free(got)
+	}
+}
+
+func TestValueNoAlloc(t *testing.T) {
+	var (
+		i  int64
+		u  uint64
+		f  float64
+		b  bool
+		s  string
+		x  any
+		p  = &i
+		d  time.Duration
+		tm time.Time
+	)
+	wantAllocs(t, 0, func() {
+		i = Int64Value(1).Int64()
+		u = Uint64Value(1).Uint64()
+		f = Float64Value(1).Float64()
+		b = BoolValue(true).Bool()
+		s = StringValue("foo").str()
+		d = DurationValue(d).Duration()
+		tm = TimeValue(testTime()).Time()
+		x = AnyValue(p).Any()
+	})
+	if i != 1 || u != 1 || f != 1 || !b || s != "foo" || d != 0 || x != any(p) || !tm.Equal(testTime()) {
+		t.Error("a value changed")
+	}
+	// Not in Go: times that are no nanoseconds, where Go allocates, and
+	// what is written to a buffer without a string in between.
+	wantAllocs(t, 0, func() { tm = TimeValue(time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC)).Time() })
+	buf := make([dynamic]byte, 0, 64)
+	defer free(buf)
+	wantAllocs(t, 0, func() {
+		buf = StringValue("foo").AppendString(buf)
+		buf = IntValue(-12).AppendString(buf)
+		buf = TimeValue(testTime()).AppendString(buf)
+	})
+	if textOf(buf[:]) != "foo-122000-01-02 03:04:05 +0000 UTC" {
+		t.Errorf("got %q", textOf(buf[:]))
+	}
+}
+
+func TestAnyLevelAlloc(t *testing.T) {
+	var a Value
+	x := LevelDebug + 100
+	wantAllocs(t, 0, func() { a = AnyValue(x) })
+	if a.Kind() != KindAny {
+		t.Errorf("the kind is %s", a.Kind())
+	}
+}
+
+func TestAnyValue(t *testing.T) {
+	for _, test := range []struct {
+		in   any
+		want Value
+	}{
+		{1, IntValue(1)},
+		{1.5, Float64Value(1.5)},
+		{float32(2.5), Float64Value(2.5)},
+		{"s", StringValue("s")},
+		{true, BoolValue(true)},
+		{testTime(), TimeValue(testTime())},
+		{time.Hour, DurationValue(time.Hour)},
+		{[]Attr{Int("i", 3)}, GroupValue(Int("i", 3))},
+		{IntValue(4), IntValue(4)},
+		{uint(2), Uint64Value(2)},
+		{uint8(3), Uint64Value(3)},
+		{uint16(4), Uint64Value(4)},
+		{uint32(5), Uint64Value(5)},
+		{uint64(6), Uint64Value(6)},
+		{uintptr(7), Uint64Value(7)},
+		{int8(8), Int64Value(8)},
+		{int16(9), Int64Value(9)},
+		{int32(10), Int64Value(10)},
+		{int64(11), Int64Value(11)},
+	} {
+		got := AnyValue(test.in)
+		if !got.Equal(test.want) {
+			t.Errorf("%v (%T): got %v (kind %s), want %v (kind %s)",
+				test.in, test.in, got, got.Kind(), test.want, test.want.Kind())
+		}
+	}
+}
+
+// Go compares with reflect.DeepEqual. Here two interfaces are compared,
+// and the group, which cannot be, by itself.
+func TestValueAny(t *testing.T) {
+	for _, want := range []any{
+		nil,
+		LevelDebug + 100,
+		time.UTC, // time.Locations treated specially...
+		KindBool, // ...as are Kinds
+		int64(2),
+		uint64(3),
+		true,
+		time.Minute,
+		3.14,
+		"foo",
+	} {
+		v := AnyValue(want)
+		got := v.Any()
+		if got != want {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	}
+	if got, ok := AnyValue(time.Time{}).Any().(time.Time); !ok || !got.IsZero() {
+		t.Errorf("got %v, want the zero time", got)
+	}
+	if got, ok := AnyValue([]Attr{Int("a", 1)}).Any().([]Attr); !ok || !attrsEqual(got, []Attr{Int("a", 1)}) {
+		t.Errorf("got %v", got)
+	}
+	// Not in Go: what Any returns is a copy in memory of its allocator.
+	x := StringValue("bar").Any(context.allocator)
+	if x != any("bar") {
+		t.Errorf("got %v", x)
+	}
+	context.allocator.Free(runtime.DataOf(x))
+}
+
+func TestLogValue(t *testing.T) {
+	want := "replaced"
+	r := &replace{StringValue(want)}
+	v := AnyValue(r)
+	if g, w := v.Kind(), KindLogValuer; g != w {
+		t.Errorf("got %s, want %s", g, w)
+	}
+	got := v.LogValuer().LogValue()
+	if got.str() != want {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	// Test Resolve.
+	got = v.Resolve()
+	if got.str() != want {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	// Test Resolve max iteration.
+	r.v = AnyValue(r) // create a cycle
+	got = AnyValue(r).Resolve()
+	// In Go this is an error, with the same text.
+	if got.Kind() != KindString || got.str() != "LogValue called too many times on Value of type *slog.replace" {
+		t.Errorf("got %v", got)
+	}
+
+	// Groups are not recursively resolved.
+	c := Any("c", &replace{StringValue("d")})
+	v = AnyValue(&replace{GroupValue(Int("a", 1), Group("b", c))})
+	got2 := v.Resolve().Group()
+	want2 := []Attr{Int("a", 1), Group("b", c)}
+	if !attrsEqual(got2, want2) {
+		t.Errorf("got %v, want %v", got2, want2)
+	}
+}
+
+func TestValueTime(t *testing.T) {
+	// Validate that all representations of times work correctly.
+	for _, tm := range []time.Time{
+		time.Time{},
+		time.Unix(0, 1e15), // UnixNanos is defined
+		time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC), // overflows UnixNanos
+		// Not in Go: both ends of what is kept in units of 100 ns.
+		time.Date(1600, 1, 1, 0, 0, 0, 100, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 999999900, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999999900, time.Local),
+		time.Date(-20000, 1, 1, 0, 0, 0, 0, time.UTC),
+	} {
+		got := TimeValue(tm).Time()
+		if !got.Equal(tm) {
+			t.Errorf("got %s, want %s", got, tm)
+		}
+		if g, w := got.Location(), tm.Location(); g != w {
+			t.Errorf("%s: location: got %v, want %v", tm, g, w)
+		}
+	}
+	// Not in Go: less than 100 ns is lost there.
+	tm := time.Date(1600, 1, 1, 0, 0, 0, 199, time.UTC)
+	if got := TimeValue(tm).Time(); !got.Equal(tm.Add(-99)) {
+		t.Errorf("got %s, want 100 ns", got)
+	}
+}
+
+func TestEmptyGroup(t *testing.T) {
+	g := GroupValue(
+		Int("a", 1),
+		Group("g1", Group("g2")),
+		Group("g3", Group("g4", Int("b", 2))))
+	got := g.Group()
+	want := []Attr{Int("a", 1), Group("g3", Group("g4", Int("b", 2)))}
+	if !attrsEqual(got, want) {
+		t.Errorf("\ngot  %v\nwant %v", got, want)
+	}
+	// Not in Go.
+	if g := GroupAttrs("g", Group("h")); !g.Value.isEmptyGroup() || len(g.Value.Group()) != 0 {
+		t.Errorf("got %v", g)
+	}
+}
+
+// Not in Go: a group that a function returns is good after the function,
+// and one of GroupValueIn is one block of its allocator.
+func TestGroupValueLives(t *testing.T) {
+	v := logValueName{"Ren", "Hoek"}.LogValue()
+	w := logValueName{"Perry", "Platypus"}.LogValue()
+	if s := fmt.Tprintf("%v %v", v, w); s != "[first=Ren last=Hoek] [first=Perry last=Platypus]" {
+		t.Errorf("got %s", s)
+	}
+	g := GroupValueIn(context.allocator, Int("a", 1), Group("empty"))
+	if len(g.Group()) != 1 {
+		t.Errorf("got %v", g)
+	}
+	free(g.Group())
+}
+
+type replace struct {
+	v Value
+}
+
+func (r *replace) LogValue() Value { return r.v }
+
+type logValueName struct {
+	first, last string
+}
+
+func (n logValueName) LogValue() Value {
+	return GroupValue(
+		String("first", n.first),
+		String("last", n.last))
+}

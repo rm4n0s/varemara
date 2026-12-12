@@ -123,3 +123,21 @@ func TestUnquote(t *testing.T) {
 		free(out)
 	}
 }
+
+// The strings of log/slog and log, where <, > and & stay.
+func TestAppendPlain(t *testing.T) {
+	const u = "\\" + "u" // written apart: no tool takes it for an escape
+	for _, tt := range []struct{ in, want string }{
+		{"", ""},
+		{"a->b <&>", "a->b <&>"},
+		{"\x00\x1f\t\r\n\"\\", u + "0000" + u + "001f" + `\t\r\n\"\\`},
+		{"\xce\xb1\xffb", "\xce\xb1" + u + "fffdb"},
+		{"x\xe2\x80\xa8y\xe2\x80\xa9", "x" + u + "2028y" + u + "2029"},
+	} {
+		b := make([dynamic]byte, 0, 16, context.temp)
+		b = AppendPlain(b, tt.in)
+		if got := text(b); got != tt.want {
+			t.Errorf("%q: got %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}

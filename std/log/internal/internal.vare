@@ -1,0 +1,13 @@
+// Package internal contains what joins log and log/slog.
+package internal
+
+// A SiteWriter is a writer for the lines of a log.Logger that is told
+// where the call stands which wrote the line. log asks its destination
+// for this interface, and log/slog has the one that satisfies it: its
+// records have the place of a log.Print. In Go the writer finds the
+// place on the stack.
+type SiteWriter interface {
+	// WriteSite is Write, with the place of the call: "" and 0 when it is
+	// not known.
+	WriteSite(line []byte, file string, lineNo int) int cant
+}

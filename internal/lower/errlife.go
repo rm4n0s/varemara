@@ -53,12 +53,13 @@ func (l *lowerer) own(local *Local) {
 }
 
 // ownVar makes the variable that the identifier id declares hold its
-// error, when it is a local variable of the type error.
+// error, when it is a local variable of the type error. One that a type
+// assertion gave its value only looks at the error of the interface.
 func (l *lowerer) ownVar(id *ast.Ident) {
 	if l.sig == nil || id.Name == "_" {
 		return
 	}
-	if v, ok := l.info.Defs[id].(*types.Var); ok && types.HoldsError(v.Type()) {
+	if v, ok := l.info.Defs[id].(*types.Var); ok && types.HoldsError(v.Type()) && !v.Lent() {
 		l.own(l.localFor(v))
 	}
 }

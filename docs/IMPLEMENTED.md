@@ -2778,3 +2778,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A request that follows at once** on such a connection waits up to a millisecond, so that a second response that came with the first one is seen.
   - **A full server** still keeps a client that trickles its body or does not read its answer, as long as no `ReadTimeout` or `WriteTimeout` ends it.
   - **Not run:** `go test -race ./...` and the whole end-to-end suite. `golangci-lint` was run on `internal/testutil`, the one Go package that changed.
+
+## 23.1 `log/slog`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-23.1-slog
+- **Summary:** Structured logging: records with attributes, as text or as lines of JSON, with levels, groups and handlers of a program. An `error` is logged with its tag, its route and its metadata, and a test reads it back. With it come `testing/slogtest`, the test of a handler, and the bridge between `log` and `log/slog` in both directions.
+- **Main files:** `std/log/slog/`, `std/testing/slogtest/`, `std/log/log.vare` (`OutputAt`, and the place for a writer that asks for it), `std/log/error.vare` (`AppendError`), `std/log/internal`, `std/internal/jsonwire` (`AppendPlain`, which was in `log`), `std/runtime/context.vare` (`CallerFunc`), `docs/SPEC.md` §4.5, `testdata/run/23.1-slog`, and the two tests of the recordings that waited for this package (`testdata/vtest/10.7-dump/slog_test.vare`, `10.8-tape`).
+- **Tests:** 72 in `log/slog`: 60 of the 61 tests that Go has beside the package, and 12 of Varemara's own; 3 in `testing/slogtest`, one of which is the 62nd test of Go's `log/slog`. They pass natively, with gcc and the sanitizers, with clang and the optimizer, and `log/slog` under the thread sanitizer. The program `testdata/run/23.1-slog` prints what it prints in Go, and then what Go does not have.
+- **Deviations and follow-ups:**
+  - **Memory:** a call that the level switches off takes none, and a line of up to 17 attributes and 1024 bytes takes none either; tests count both allocators of the context. Who frees what is `docs/QUESTIONS.md` 189, and what `context.temp` is while a line is made 192.
+  - **Left out of the ported tests:** `TestPanics`, since there is no `recover`.
+  - **A mistake of Go 1.27.3 that is not ported:** when `ReplaceAttr` drops every attribute of a group and others follow it, Go leaves the group open, and the line of JSON is not valid.
+  - **`context.cancel`:** a handler sees the implicit context of the log call, and its token with it.
+  - **Found in the language, and changed:** `err, ok := v.(error)` on an interface that was an argument freed the error a second time. The variable is lent now, and an assertion that makes a second holder is a diagnostic (`docs/QUESTIONS.md` 190; SPEC §9.6; `internal/types/errlife.go`).
+  - The text of an error in the text handler is `docs/QUESTIONS.md` 191.

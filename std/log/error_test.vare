@@ -207,23 +207,6 @@ func TestErrorFrames(t *testing.T) {
 	}
 }
 
-func TestEscape(t *testing.T) {
-	const u = "\\" + "u" // written apart: no tool takes it for an escape
-	for _, tt := range []struct{ in, want string }{
-		{"", ""},
-		{"a->b <&>", "a->b <&>"},
-		{"\x00\x1f\t\r\n\"\\", u + "0000" + u + "001f" + `\t\r\n\"\\`},
-		{"\xce\xb1\xffb", "\xce\xb1" + u + "fffdb"},
-		{"x\xe2\x80\xa8y\xe2\x80\xa9", "x" + u + "2028y" + u + "2029"},
-	} {
-		b := make([dynamic]byte, 0, 16, context.temp)
-		b = appendEscapedJSONString(b, tt.in)
-		if got := strings.FromBytes(b[:], context.temp); got != tt.want {
-			t.Errorf("%q: got %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
 func TestMatchRoute(t *testing.T) {
 	const r = "Game.Tick->AI.decide->AI.flee.LowHealth"
 	for _, tt := range []struct {
@@ -236,5 +219,35 @@ func TestMatchRoute(t *testing.T) {
 		if got := matchRoute(r, tt.part); got != tt.want {
 			t.Errorf("matchRoute(%q) = %v", tt.part, got)
 		}
+	}
+}
+
+// TestOutputAt gives the logger a place that the program knows, and asks
+// for the object of an error without the line.
+func TestOutputAt(t *testing.T) {
+	var b strings.Builder
+	defer b.Free()
+	l := New(&b, "p: ", Lshortfile|Lmsgprefix)
+	defer free(l)
+	if err := l.OutputAt("/a/b/c.vare", 7, "there"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.OutputAt("", 7, "nowhere\n"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "c.vare:7: p: there\n???:0: p: nowhere\n"; b.String() != want {
+		t.Errorf("got %q, want %q", b.String(), want)
+	}
+
+	var none error
+	object := AppendError(make([dynamic]byte, 0, 0), none)
+	defer free(object)
+	object = append(object, ' ')
+	err := lookup()
+	object = AppendError(object, err)
+	b.Reset()
+	l.Error("", err)
+	if got := strings.FromBytes(object[5:], context.temp); !strings.HasSuffix(b.String(), strings.Concat(context.temp, `"err":`, got, "}\n")) || !strings.HasPrefix(strings.FromBytes(object[:], context.temp), "null {") {
+		t.Errorf("got %s, and the line is %s", got, b.String())
 	}
 }

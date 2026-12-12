@@ -1,9 +1,11 @@
 package walk
 
 import (
+	"bytes"
 	"destiny"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"mem"
 	"sync"
 	"testing"
@@ -661,7 +663,7 @@ func TestTape_AFileWithoutATapeHasNoTakes(t *testing.T) {
 	}
 }
 
-func TestTape_ToJsonKeepsIt(t *testing.T) {
+func TestTape_ToJsonAndSlogKeepIt(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()
 	arena := mem.NewArena(4 * mem.KB)
@@ -671,18 +673,35 @@ func TestTape_ToJsonKeepsIt(t *testing.T) {
 
 	tj := tree.ToJson()
 	defer tj.Free()
-	rebuilt := destiny.FromJson(tj)
-	defer rebuilt.Free()
-	takes := rebuilt.Takes()
-	defer destiny.FreeTakes(takes)
-	k := takes[0]
-	again := destiny.NewTree()
-	defer again.Free()
-	var walker Walk
-	replay(t, &walker, again, k, k.Last+1, -1, arena)
-	same(t, "the tree of FromJson", k, again)
-	if k.Last != 29 {
-		t.Errorf("the take of FromJson ends in tick %d", k.Last)
+	// The TreeJson itself, and the one that is read back from a log.
+	var log bytes.Buffer
+	defer log.Free()
+	h := slog.NewJSONHandler(&log, nil)
+	defer h.Free()
+	logger := slog.New(h)
+	defer logger.Free()
+	logger.Info("round", "tree", tj)
+	var entry struct {
+		Tree destiny.TreeJson `json:"tree"`
+	}
+	if err := json.Unmarshal(log.Bytes(), &entry); err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	defer json.Free(&entry)
+	for i, form := range []*destiny.TreeJson{tj, &entry.Tree} {
+		rebuilt := destiny.FromJson(form)
+		defer rebuilt.Free()
+		takes := rebuilt.Takes()
+		defer destiny.FreeTakes(takes)
+		k := takes[0]
+		again := destiny.NewTree()
+		defer again.Free()
+		var walker Walk
+		replay(t, &walker, again, k, k.Last+1, -1, arena)
+		same(t, "the tree of FromJson", k, again)
+		if k.Last != 29 {
+			t.Errorf("%d: the take of FromJson ends in tick %d", i, k.Last)
+		}
 	}
 	own := tree.Takes()
 	if len(own) != 1 {

@@ -1,0 +1,164 @@
+// Copyright 2025 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/multi_handler_test.go.
+
+package slog
+
+import (
+	"bytes"
+	"mem"
+	"testing"
+	"time"
+)
+
+// mockFailingHandler is a handler that always returns an error
+// from its Handle method.
+type mockFailingHandler struct {
+	h Handler
+}
+
+func (h *mockFailingHandler) Handle(r Record) cant MockFailing {
+	_ = h.h.Handle(r)
+	fail MockFailing("mock failing", level: int(r.Level))
+}
+func (h *mockFailingHandler) Enabled(level Level) bool { return h.h.Enabled(level) }
+func (h *mockFailingHandler) WithAttrs(as []Attr, a mem.Allocator = context.allocator) Handler {
+	return h.h.WithAttrs(as, a)
+}
+func (h *mockFailingHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	return h.h.WithGroup(name, a)
+}
+func (h *mockFailingHandler) Free() {}
+
+func TestMultiHandler(t *testing.T) {
+	var buf1, buf2 bytes.Buffer
+	defer buf1.Free()
+	defer buf2.Free()
+	h1 := NewTextHandler(&buf1, nil)
+	defer h1.Free()
+	h2 := NewJSONHandler(&buf2, nil)
+	defer h2.Free()
+	levelError := NewTextHandler(&buf1, &HandlerOptions{Level: LevelError})
+	defer levelError.Free()
+	levelInfo := NewTextHandler(&buf1, &HandlerOptions{Level: LevelInfo})
+	defer levelInfo.Free()
+
+	t.Run("Handle sends log to all handlers", func(t *testing.T) {
+		multi := NewMultiHandler(h1, h2)
+		defer multi.Free()
+		logger := New(multi)
+		defer logger.Free()
+
+		logger.Info("hello world", "user", "test")
+
+		checkLogOutput(t, buf1.String(), `time=<text time> level=INFO msg="hello world" user=test`)
+		checkLogOutput(t, buf2.String(), `{"time":"<json time>","level":"INFO","msg":"hello world","user":"test"}`)
+	})
+
+	t.Run("Enabled returns true if any handler is enabled", func(t *testing.T) {
+		multi := NewMultiHandler(levelError, levelInfo)
+		defer multi.Free()
+
+		if !multi.Enabled(LevelInfo) {
+			t.Error("Enabled should be true for INFO level, but got false")
+		}
+		if !multi.Enabled(LevelError) {
+			t.Error("Enabled should be true for ERROR level, but got false")
+		}
+	})
+
+	t.Run("Enabled returns false if no handlers are enabled", func(t *testing.T) {
+		multi := NewMultiHandler(levelError, levelInfo)
+		defer multi.Free()
+
+		if multi.Enabled(LevelDebug) {
+			t.Error("Enabled should be false for DEBUG level, but got true")
+		}
+	})
+
+	t.Run("WithAttrs propagates attributes to all handlers", func(t *testing.T) {
+		buf1.Reset()
+		buf2.Reset()
+		root := NewMultiHandler(h1, h2)
+		defer root.Free()
+		multi := root.WithAttrs([]Attr{String("request_id", "123")})
+		defer multi.Free()
+		logger := New(multi)
+		defer logger.Free()
+
+		logger.Info("request processed")
+
+		checkLogOutput(t, buf1.String(), `time=<text time> level=INFO msg="request processed" request_id=123`)
+		checkLogOutput(t, buf2.String(), `{"time":"<json time>","level":"INFO","msg":"request processed","request_id":"123"}`)
+	})
+
+	t.Run("WithGroup propagates group to all handlers", func(t *testing.T) {
+		buf1.Reset()
+		buf2.Reset()
+		root := NewMultiHandler(h1, h2)
+		defer root.Free()
+		multi := root.WithGroup("req")
+		defer multi.Free()
+		logger := New(multi)
+		defer logger.Free()
+
+		logger.Info("user login", "user_id", 42)
+
+		checkLogOutput(t, buf1.String(), `time=<text time> level=INFO msg="user login" req.user_id=42`)
+		checkLogOutput(t, buf2.String(), `{"time":"<json time>","level":"INFO","msg":"user login","req":{"user_id":42}}`)
+	})
+
+	t.Run("Handle propagates errors from handlers", func(t *testing.T) {
+		buf1.Reset()
+		buf2.Reset()
+		failing := mockFailingHandler{h2}
+
+		// Not in Go: two of them fail, and the error of the first is the
+		// one that is passed on.
+		again := mockFailingHandler{levelError}
+		multi := NewMultiHandler(&failing, h1, &again)
+		defer multi.Free()
+
+		err := multi.Handle(NewRecord(time.Now(), LevelError, "test message"))
+		if !err.HasRoute(MultiHandler.Handle->mockFailingHandler.Handle.MockFailing) {
+			t.Errorf("Expected MockFailing, but got: %v", err)
+		}
+
+		checkLogOutput(t, buf1.String(), `time=<text time> level=ERROR msg="test message"~time=<text time> level=ERROR msg="test message"`)
+		checkLogOutput(t, buf2.String(), `{"time":"<json time>","level":"ERROR","msg":"test message"}`)
+	})
+
+	t.Run("Handle with no handlers", func(t *testing.T) {
+		multi := NewMultiHandler()
+		defer multi.Free()
+		logger := New(multi)
+		defer logger.Free()
+
+		logger.Info("nothing")
+
+		err := multi.Handle(NewRecord(time.Now(), LevelInfo, "test"))
+		if err != nil {
+			t.Errorf("Handle with no sub-handlers should return nil, but got: %v", err)
+		}
+	})
+}
+
+// Test that NewMultiHandler copies the input slice and is insulated from future modification.
+func TestNewMultiHandlerCopy(t *testing.T) {
+	var buf1 bytes.Buffer
+	defer buf1.Free()
+	h1 := NewTextHandler(&buf1, nil)
+	defer h1.Free()
+	slice := []Handler{h1}
+	multi := NewMultiHandler(slice...)
+	defer multi.Free()
+	slice[0] = nil
+
+	err := multi.Handle(NewRecord(time.Now(), LevelInfo, "test message"))
+	if err != nil {
+		t.Errorf("Expected nil error, but got: %v", err)
+	}
+	checkLogOutput(t, buf1.String(), `time=<text time> level=INFO msg="test message"`)
+}

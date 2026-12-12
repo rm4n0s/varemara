@@ -399,6 +399,8 @@ func (l *Log) note(err error) {
 func (l *Log) Free() { free(l.last) } // a field is not freed by itself
 ```
 
+An error that you find in an `any`, with `err, ok := v.(error)` or a type switch, is lent too: the interface still holds it.
+
 An error in a variable of a function needs no `free`: it goes with its block. After `return err`, `fail err` or `x = err` the variable is nil.
 
 ## 5. Routes in tests

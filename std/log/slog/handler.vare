@@ -1,0 +1,786 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/handler.go.
+
+package slog
+
+import (
+	"fmt"
+	"internal/jsonwire"
+	"io"
+	"log"
+	"mem"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// A Handler handles log records produced by a Logger.
+//
+// A typical handler may print log records to standard error,
+// or write them to a file or database, or perhaps augment them
+// with additional attributes and pass them on to another handler.
+//
+// Any of the Handler's methods may be called concurrently with itself
+// or with other methods. It is the responsibility of the Handler to
+// manage this concurrency.
+//
+// Users of the slog package should not invoke Handler methods directly.
+// They should use the methods of [Logger] instead.
+//
+// A Handler runs on the thread of the log call and with its implicit
+// context: context.allocator and the others are those of the function
+// that logs, and here() is its route with the steps of the Logger at the
+// end. Go gives a handler the context.Context of the call for this.
+type Handler interface {
+	// Enabled reports whether the handler handles records at the given level.
+	// The handler ignores records whose level is lower.
+	// It is called early, before any arguments are processed,
+	// to save effort if the log event should be discarded.
+	Enabled(level Level) bool
+
+	// Handle handles the Record.
+	// It will only be called when Enabled returns true.
+	//
+	// The Record, its strings and its Attrs are good until Handle returns:
+	// a handler that keeps some of it copies what it keeps.
+	//
+	// Handle methods that produce output should observe the following rules:
+	//   - If r.Time is the zero time, ignore the time.
+	//   - If r.Site is the zero Site, ignore it.
+	//   - Attr's values should be resolved.
+	//   - If an Attr's key and value are both the zero value, ignore the Attr.
+	//     This can be tested with attr.Equal(Attr{}).
+	//   - If a group's key is empty, inline the group's Attrs.
+	//   - If a group has no Attrs (even if it has a non-empty key),
+	//     ignore it.
+	//
+	// [Logger] discards any errors from Handle. Wrap the Handle method to
+	// process any errors from Handlers.
+	Handle(r Record) cant
+
+	// WithAttrs returns a new Handler whose attributes consist of
+	// both the receiver's attributes and the arguments.
+	// The slice and what its Attrs point to are the caller's, and good
+	// until WithAttrs returns: a Handler writes them as it will need them,
+	// or copies what it keeps.
+	//
+	// Allocates: the new Handler is memory of a, which its Free gives back.
+	// It may use what the receiver has, which is freed after it.
+	WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler
+
+	// WithGroup returns a new Handler with the given group appended to
+	// the receiver's existing groups.
+	// The keys of all subsequent attributes, whether added by With or in a
+	// Record, should be qualified by the sequence of group names.
+	//
+	// How this qualification happens is up to the Handler, so long as
+	// this Handler's attribute keys differ from those of another Handler
+	// with a different sequence of group names.
+	//
+	// A Handler should treat WithGroup as starting a Group of Attrs that ends
+	// at the end of the log event. That is,
+	//
+	//     logger.WithGroup("s").LogAttrs(level, msg, slog.Int("a", 1), slog.Int("b", 2))
+	//
+	// should behave like
+	//
+	//     logger.LogAttrs(level, msg, slog.GroupAttrs("s", slog.Int("a", 1), slog.Int("b", 2)))
+	//
+	// If the name is empty, WithGroup returns a Handler that does what the
+	// receiver does.
+	//
+	// Allocates: the new Handler is memory of a, as for WithAttrs.
+	WithGroup(name string, a mem.Allocator = context.allocator) Handler
+
+	// Free gives back the memory of the Handler: what its constructor, its
+	// WithAttrs or its WithGroup took. A Handler that wraps another one
+	// frees the one that it got from the WithAttrs or the WithGroup of what
+	// it wraps, and not the one that it was given. Go leaves all of this to
+	// its collector.
+	Free()
+}
+
+// A defaultHandler writes to the default Logger of the package log. It is
+// the one of [Default] until [SetDefault] is called.
+type defaultHandler struct {
+	ch commonHandler
+	// defaultOutput, except for testing
+	output func(site Site, line string) cant
+}
+
+func (h *defaultHandler) Enabled(l Level) bool {
+	return l >= logLoggerLevel.Level()
+}
+
+// defaultOutput gives line to the default Logger of log.
+func defaultOutput(site Site, line string) cant {
+	try log.Default().OutputAt(site.File, site.Line, line)
+	return
+}
+
+// Collect the level, attributes and message in a string and
+// write it with the default log.Logger.
+// Let the log.Logger handle time and file/line.
+func (h *defaultHandler) Handle(r Record) cant {
+	var room [lineBytes]byte
+	line := mem.NewStackFallback(room[:], context.temp)
+	buf := make([dynamic]byte, 0, lineBytes, &line)
+	defer free(buf)
+	buf = r.Level.AppendString(buf)
+	buf = append(buf, ' ')
+	buf = append(buf, r.Message...)
+	buf = h.ch.appendRecord(buf, &r, false)
+	try h.output(r.Site, textOf(buf[:]))
+	return
+}
+
+func (h *defaultHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
+	h2 := new(defaultHandler, a)
+	h2.output = h.output
+	h.ch.withAttrs(&h2.ch, attrs, a)
+	return h2
+}
+
+func (h *defaultHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	h2 := new(defaultHandler, a)
+	h2.output = h.output
+	h.ch.withGroup(&h2.ch, name, a)
+	return h2
+}
+
+// Free does nothing for the handler of [Default], which is no memory of
+// an allocator.
+func (h *defaultHandler) Free() {
+	if a := h.ch.alloc; a != nil {
+		h.ch.free()
+		free(h, a)
+	}
+}
+
+// HandlerOptions are options for a [TextHandler] or [JSONHandler].
+// A zero HandlerOptions consists entirely of default values.
+type HandlerOptions struct {
+	// AddSource causes the handler to compute the source code position
+	// of the log statement and add a SourceKey attribute to the output.
+	AddSource bool
+
+	// Level reports the minimum record level that will be logged.
+	// The handler discards records with lower levels.
+	// If Level is nil, the handler assumes LevelInfo.
+	// The handler calls Level.Level for each record processed;
+	// to adjust the minimum level dynamically, use a LevelVar.
+	//
+	// A Level is copied into the handler. Anything else is a pointer, as
+	// to a LevelVar, to what lives as long as the handler and those that
+	// are made from it.
+	Level Leveler
+
+	// ReplaceAttr is called to rewrite each non-group attribute before it is logged.
+	// The attribute's value has been resolved (see [Value.Resolve]).
+	// If ReplaceAttr returns a zero Attr, the attribute is discarded.
+	//
+	// The built-in attributes with keys "time", "level", "source", and "msg"
+	// are passed to this function, except that time is omitted
+	// if zero, and source is omitted if AddSource is false.
+	//
+	// The first argument is a list of currently open groups that contain the
+	// Attr. It must not be retained or modified. ReplaceAttr is never called
+	// for Group attributes, only their contents. For example, the attribute
+	// list
+	//
+	//     Int("a", 1), Group("g", Int("b", 2)), Int("c", 3)
+	//
+	// results in consecutive calls to ReplaceAttr with the following arguments:
+	//
+	//     nil, Int("a", 1)
+	//     []string{"g"}, Int("b", 2)
+	//     nil, Int("c", 3)
+	//
+	// ReplaceAttr can be used to change the default keys of the built-in
+	// attributes, convert types (for example, to replace a `time.Time` with the
+	// integer seconds since the Unix epoch), sanitize personal information, or
+	// remove attributes from the output.
+	//
+	// The Attr that it returns is used until the line is written. What it
+	// makes for it, a string, it makes in context.temp, which is memory of
+	// the line while ReplaceAttr runs. A function literal that uses
+	// variables outside of it lives as long as the function that has them.
+	ReplaceAttr func(groups []string, a Attr) Attr
+}
+
+// Keys for "built-in" attributes.
+const (
+	// TimeKey is the key used by the built-in handlers for the time
+	// when the log method is called. The associated Value is a [time.Time].
+	TimeKey = "time"
+	// LevelKey is the key used by the built-in handlers for the level
+	// of the log call. The associated value is a [Level].
+	LevelKey = "level"
+	// MessageKey is the key used by the built-in handlers for the
+	// message of the log call. The associated value is a string.
+	MessageKey = "msg"
+	// SourceKey is the key used by the built-in handlers for the source file
+	// and line of the log call. The associated value is a *[Source].
+	SourceKey = "source"
+)
+
+// lineBytes is how long a line may be that needs no memory but the stack.
+const lineBytes = 1024
+
+// scratchBytes is how much a line may need beside itself before it takes
+// memory of context.temp: the prefix of its keys, the names of its
+// groups, and what LogValue and ReplaceAttr make in context.temp.
+const scratchBytes = 1024
+
+type commonHandler struct {
+	json              bool // true => output JSON; false => output text
+	opts              HandlerOptions
+	fixed             Level  // the minimum level when opts.Level is nil
+	preformattedAttrs string // memory of alloc, as the next two
+	// groupPrefix is for the text handler only.
+	// It holds the prefix for groups that were already pre-formatted.
+	// A group will appear here when a call to WithGroup is followed by
+	// a call to WithAttrs.
+	groupPrefix string
+	groups      []string    // all groups started from WithGroup
+	nOpenGroups int         // the number of groups opened in preformattedAttrs
+	mu          *sync.Mutex // own, or the one of the handler that this one was made from
+	w           io.Writer
+	own         sync.Mutex
+	alloc       mem.Allocator // has the memory of the handler; nil for the one of Default
+}
+
+// init makes h the handler for w with the options opts, which may be nil.
+// The memory of h is memory of a.
+func (h *commonHandler) init(json bool, w io.Writer, opts *HandlerOptions, a mem.Allocator) {
+	h.json = json
+	h.w = w
+	h.mu = &h.own
+	h.alloc = a
+	if opts != nil {
+		h.opts = *opts
+		if l, ok := h.opts.Level.(Level); ok {
+			h.fixed = l
+			h.opts.Level = nil
+		}
+	}
+}
+
+// cloneTo makes h2, which is zero, a handler that does what h does, with
+// copies of its strings in memory of a.
+func (h *commonHandler) cloneTo(h2 *commonHandler, a mem.Allocator) {
+	h2.json = h.json
+	h2.opts = h.opts
+	h2.fixed = h.fixed
+	h2.preformattedAttrs = strings.Clone(h.preformattedAttrs, a)
+	h2.groupPrefix = strings.Clone(h.groupPrefix, a)
+	h2.nOpenGroups = h.nOpenGroups
+	h2.w = h.w
+	h2.mu = h.mu // mutex shared among all clones of this handler
+	h2.alloc = a
+}
+
+// cloneGroups gives h2 copies of the names of the groups of h, with room
+// for more names after them.
+func (h *commonHandler) cloneGroups(h2 *commonHandler, more int, a mem.Allocator) {
+	if len(h.groups)+more == 0 {
+		return
+	}
+	h2.groups = make([]string, len(h.groups)+more, a)
+	for i, g := range h.groups {
+		h2.groups[i] = strings.Clone(g, a)
+	}
+}
+
+// free gives back what the handler holds, but not the handler itself.
+func (h *commonHandler) free() {
+	strings.Free(h.preformattedAttrs, h.alloc)
+	strings.Free(h.groupPrefix, h.alloc)
+	for _, g := range h.groups {
+		strings.Free(g, h.alloc)
+	}
+	free(h.groups, h.alloc)
+}
+
+// enabled reports whether l is greater than or equal to the
+// minimum level.
+func (h *commonHandler) enabled(l Level) bool {
+	minLevel := h.fixed
+	if h.opts.Level != nil {
+		minLevel = h.opts.Level.Level()
+	}
+	return l >= minLevel
+}
+
+func (h *commonHandler) withAttrs(h2 *commonHandler, as []Attr, a mem.Allocator) {
+	h.cloneTo(h2, a)
+	h.cloneGroups(h2, 0, a)
+	// We are going to ignore empty groups, so if the entire slice consists of
+	// them, there is nothing to do.
+	if countEmptyGroups(as) == len(as) {
+		return
+	}
+	var room [lineBytes]byte
+	line := mem.NewStackFallback(room[:], context.temp)
+	var small [scratchBytes]byte
+	scratch := mem.NewStackFallback(small[:], context.temp)
+	context.temp = &scratch
+
+	// Pre-format the attributes as an optimization.
+	state := h2.newHandleState(make([dynamic]byte, 0, lineBytes, &line), "")
+	defer state.free()
+	defer free(state.buf)
+	state.buf = append(state.buf, h2.preformattedAttrs...)
+	state.prefix = append(state.prefix, h.groupPrefix...)
+	if pfa := h2.preformattedAttrs; len(pfa) > 0 {
+		state.sep = h.attrSep()
+		if h2.json && pfa[len(pfa)-1] == '{' {
+			state.sep = ""
+		}
+	}
+	state.openGroups()
+	if state.appendAttrs(as) {
+		strings.Free(h2.preformattedAttrs, a)
+		h2.preformattedAttrs = cloneString(state.buf[:], a)
+		// Remember the new prefix for later keys.
+		strings.Free(h2.groupPrefix, a)
+		h2.groupPrefix = cloneString(state.prefix[:], a)
+		// Remember how many opened groups are in preformattedAttrs,
+		// so we don't open them again when we handle a Record.
+		h2.nOpenGroups = len(h2.groups)
+	}
+}
+
+func (h *commonHandler) withGroup(h2 *commonHandler, name string, a mem.Allocator) {
+	h.cloneTo(h2, a)
+	if name == "" {
+		h.cloneGroups(h2, 0, a)
+		return
+	}
+	h.cloneGroups(h2, 1, a)
+	h2.groups[len(h.groups)] = strings.Clone(name, a)
+}
+
+// handle is the internal implementation of Handler.Handle
+// used by TextHandler and JSONHandler. The line is made on the stack of
+// this function.
+func (h *commonHandler) handle(r *Record) cant {
+	var room [lineBytes]byte
+	line := mem.NewStackFallback(room[:], context.temp)
+	buf := make([dynamic]byte, 0, lineBytes, &line)
+	defer free(buf)
+	buf = h.appendRecord(buf, r, true)
+	buf = append(buf, '\n')
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	try h.w.Write(buf[:])
+	return
+}
+
+// appendRecord appends r to buf, without the end of the line: the
+// built-in attributes, when builtIns is set, and the others.
+//
+// What the line needs beside itself is on the stack of this function. It
+// is context.temp for what appendRecord calls: the methods LogValue,
+// String and MarshalJSON of the values, and ReplaceAttr.
+func (h *commonHandler) appendRecord(buf [dynamic]byte, r *Record, builtIns bool) [dynamic]byte {
+	var small [scratchBytes]byte
+	scratch := mem.NewStackFallback(small[:], context.temp)
+	context.temp = &scratch
+
+	if !builtIns {
+		state := h.newHandleState(buf, " ")
+		defer state.free()
+		state.appendNonBuiltIns(r)
+		return state.buf
+	}
+	state := h.newHandleState(buf, "")
+	defer state.free()
+	if h.json {
+		state.buf = append(state.buf, '{')
+	}
+	// Built-in attributes. They are not in a group.
+	state.builtIn = true // So ReplaceAttrs sees no groups instead of the pre groups.
+	rep := h.opts.ReplaceAttr
+	// time
+	if !r.Time.IsZero() {
+		val := r.Time.Round(0) // strip monotonic to match Attr behavior
+		if rep == nil {
+			state.appendKey(TimeKey)
+			state.appendTime(val)
+		} else {
+			state.appendAttr(Time(TimeKey, val))
+		}
+	}
+	// level
+	if rep == nil {
+		state.appendKey(LevelKey)
+		state.appendLevel(r.Level)
+	} else {
+		state.appendAttr(Any(LevelKey, r.Level))
+	}
+	// source
+	if h.opts.AddSource {
+		src := r.Source(&scratch)
+		if src == nil {
+			src = new(Source, &scratch)
+		}
+		state.appendAttr(Any(SourceKey, src))
+	}
+	if rep == nil {
+		state.appendKey(MessageKey)
+		state.appendString(r.Message)
+	} else {
+		state.appendAttr(String(MessageKey, r.Message))
+	}
+	state.builtIn = false // Restore groups passed to ReplaceAttrs.
+	state.appendNonBuiltIns(r)
+	return state.buf
+}
+
+func (s *handleState) appendNonBuiltIns(r *Record) {
+	// preformatted Attrs
+	if pfa := s.h.preformattedAttrs; len(pfa) > 0 {
+		s.buf = append(s.buf, s.sep...)
+		s.buf = append(s.buf, pfa...)
+		s.sep = s.h.attrSep()
+		if s.h.json && pfa[len(pfa)-1] == '{' {
+			s.sep = ""
+		}
+	}
+	// Attrs in Record -- unlike the built-in ones, they are in groups started
+	// from WithGroup.
+	// If the record has no Attrs, don't output any groups.
+	nOpenGroups := s.h.nOpenGroups
+	if r.NumAttrs() > 0 {
+		s.prefix = append(s.prefix, s.h.groupPrefix...)
+		// The group may turn out to be empty even though it has attrs (for
+		// example, ReplaceAttr may delete all the attrs).
+		// So remember where we are in the buffer, to restore the position
+		// later if necessary.
+		pos := len(s.buf)
+		s.openGroups()
+		nOpenGroups = len(s.h.groups)
+		empty := !s.appendAttrs(r.front[:r.nFront])
+		if s.appendAttrs(r.back) {
+			empty = false
+		}
+		if empty {
+			s.buf = s.buf[:pos]
+			nOpenGroups = s.h.nOpenGroups
+		}
+	}
+	if s.h.json {
+		// Close all open groups.
+		for range nOpenGroups {
+			s.buf = append(s.buf, '}')
+		}
+		// Close the top-level object.
+		s.buf = append(s.buf, '}')
+	}
+}
+
+// attrSep returns the separator between attributes.
+func (h *commonHandler) attrSep() string {
+	if h.json {
+		return ","
+	}
+	return " "
+}
+
+// handleState holds state for a single call to commonHandler.handle.
+// The initial value of sep determines whether to emit a separator
+// before the next key, after which it stays true.
+type handleState struct {
+	h       *commonHandler
+	buf     [dynamic]byte
+	sep     string          // separator to write before next key
+	prefix  [dynamic]byte   // for text: key prefix
+	groups  [dynamic]string // active groups, for ReplaceAttr
+	builtIn bool            // ReplaceAttr gets no groups: the attribute is in none
+}
+
+// newHandleState returns the state for a line that is appended to buf.
+// What it needs beside the line is memory of context.temp.
+func (h *commonHandler) newHandleState(buf [dynamic]byte, sep string) handleState {
+	s := handleState{
+		h:      h,
+		buf:    buf,
+		sep:    sep,
+		prefix: make([dynamic]byte, 0, 0, context.temp),
+		groups: make([dynamic]string, 0, 0, context.temp),
+	}
+	if h.opts.ReplaceAttr != nil {
+		s.groups = append(s.groups, h.groups[:h.nOpenGroups]...)
+	}
+	return s
+}
+
+// free gives back what the state has beside the buffer, which is the
+// caller's.
+func (s *handleState) free() {
+	free(s.groups)
+	free(s.prefix)
+}
+
+func (s *handleState) openGroups() {
+	for _, n := range s.h.groups[s.h.nOpenGroups:] {
+		s.openGroup(n)
+	}
+}
+
+// Separator for group names and keys.
+const keyComponentSep = '.'
+
+// openGroup starts a new group of attributes
+// with the given name.
+func (s *handleState) openGroup(name string) {
+	if s.h.json {
+		s.appendKey(name)
+		s.buf = append(s.buf, '{')
+		s.sep = ""
+	} else {
+		s.prefix = append(s.prefix, name...)
+		s.prefix = append(s.prefix, keyComponentSep)
+	}
+	// Collect group names for ReplaceAttr.
+	if s.h.opts.ReplaceAttr != nil {
+		s.groups = append(s.groups, name)
+	}
+}
+
+// closeGroup ends the group with the given name.
+func (s *handleState) closeGroup(name string) {
+	if s.h.json {
+		s.buf = append(s.buf, '}')
+	} else {
+		s.prefix = s.prefix[:len(s.prefix)-len(name)-1 /* for keyComponentSep */]
+	}
+	s.sep = s.h.attrSep()
+	if s.h.opts.ReplaceAttr != nil {
+		s.groups = s.groups[:len(s.groups)-1]
+	}
+}
+
+// appendAttrs appends the slice of Attrs.
+// It reports whether something was appended.
+func (s *handleState) appendAttrs(as []Attr) bool {
+	nonEmpty := false
+	for i := range as {
+		if s.appendAttr(as[i]) {
+			nonEmpty = true
+		}
+	}
+	return nonEmpty
+}
+
+// appendAttr appends the Attr's key and value.
+// It handles replacement and checking for an empty key.
+// It reports whether something was appended.
+func (s *handleState) appendAttr(a Attr) bool {
+	a.Value = a.Value.Resolve()
+	if rep := s.h.opts.ReplaceAttr; rep != nil && a.Value.Kind() != KindGroup {
+		var gs []string
+		if !s.builtIn {
+			gs = s.groups[:]
+		}
+		// a.Value is resolved before calling ReplaceAttr, so the user doesn't have to.
+		a = rep(gs, a)
+		// The ReplaceAttr function may return an unresolved Attr.
+		a.Value = a.Value.Resolve()
+	}
+	// Elide empty Attrs.
+	if a.isEmpty() {
+		return false
+	}
+	// Special case: Source.
+	if src, ok := a.Value.any.(*Source); ok {
+		return s.appendSource(a.Key, src)
+	}
+	if a.Value.Kind() == KindGroup {
+		return s.appendGroup(a.Key, a.Value.group())
+	}
+	s.appendKey(a.Key)
+	s.appendValue(a.Value)
+	return true
+}
+
+// appendSource appends src as a group in JSON, and as FILE:LINE in text.
+func (s *handleState) appendSource(key string, src *Source) bool {
+	if src.isEmpty() {
+		return false
+	}
+	if s.h.json {
+		var as [3]Attr
+		return s.appendGroup(key, src.group(&as))
+	}
+	s.appendKey(key)
+	s.appendString(fmt.Tprintf("%s:%d", src.File, src.Line))
+	return true
+}
+
+// appendGroup appends the group attrs with the name key.
+func (s *handleState) appendGroup(key string, attrs []Attr) bool {
+	// Output only non-empty groups.
+	if len(attrs) > 0 {
+		// The group may turn out to be empty even though it has attrs (for
+		// example, ReplaceAttr may delete all the attrs).
+		// So remember where we are in the buffer, to restore the position
+		// later if necessary.
+		pos, sep := len(s.buf), s.sep
+		// Inline a group with an empty key.
+		if key != "" {
+			s.openGroup(key)
+		}
+		if !s.appendAttrs(attrs) {
+			// Go goes back in the buffer alone, and leaves the group open:
+			// the next key is in it, and has no comma before it.
+			if key != "" {
+				s.closeGroup(key)
+			}
+			s.buf = s.buf[:pos]
+			s.sep = sep
+			return false
+		}
+		if key != "" {
+			s.closeGroup(key)
+		}
+	}
+	return true
+}
+
+// appendError writes a text in place of a value that cannot be written.
+func (s *handleState) appendError(msg ...string) {
+	s.appendString(joined("!ERROR:", joined(msg...)))
+}
+
+// joined returns the parts one after the other, in context.temp.
+func joined(parts ...string) string { return strings.Join(parts, "", context.temp) }
+
+// appendFailure writes the message of err in place of the value that
+// failed with it, with the value or the type that encoding/json does not
+// take.
+func (s *handleState) appendFailure(err error) {
+	what, _ := err.String("value")
+	if what == "" {
+		what, _ = err.String("typeName")
+	}
+	if what == "" {
+		s.appendError(err.Message)
+	} else {
+		s.appendError(err.Message, ": ", what)
+	}
+}
+
+func (s *handleState) appendKey(key string) {
+	s.buf = append(s.buf, s.sep...)
+	if len(s.prefix) > 0 {
+		s.appendTwoStrings(textOf(s.prefix[:]), key)
+	} else {
+		s.appendString(key)
+	}
+	if s.h.json {
+		s.buf = append(s.buf, ':')
+	} else {
+		s.buf = append(s.buf, '=')
+	}
+	s.sep = s.h.attrSep()
+}
+
+// appendTwoStrings implements appendString(prefix + key), but faster.
+func (s *handleState) appendTwoStrings(x, y string) {
+	switch {
+	case s.h.json:
+		s.buf = append(s.buf, '"')
+		s.buf = jsonwire.AppendPlain(s.buf, x)
+		s.buf = jsonwire.AppendPlain(s.buf, y)
+		s.buf = append(s.buf, '"')
+	case !needsQuoting(x) && !needsQuoting(y):
+		s.buf = append(s.buf, x...)
+		s.buf = append(s.buf, y...)
+	default:
+		s.buf = strconv.AppendQuote(s.buf, joined(x, y))
+	}
+}
+
+func (s *handleState) appendString(str string) {
+	if s.h.json {
+		s.buf = append(s.buf, '"')
+		s.buf = jsonwire.AppendPlain(s.buf, str)
+		s.buf = append(s.buf, '"')
+	} else {
+		// text
+		if needsQuoting(str) {
+			s.buf = strconv.AppendQuote(s.buf, str)
+		} else {
+			s.buf = append(s.buf, str...)
+		}
+	}
+}
+
+func (s *handleState) appendValue(v Value) {
+	if s.h.json {
+		appendJSONValue(s, v)
+	} else {
+		appendTextValue(s, v)
+	}
+}
+
+func (s *handleState) appendTime(t time.Time) {
+	if s.h.json {
+		appendJSONTime(s, t)
+	} else {
+		s.buf = appendRFC3339Millis(s.buf, t)
+	}
+}
+
+// appendLevel appends the name of l, which never needs an escape or
+// quotes in the text.
+func (s *handleState) appendLevel(l Level) {
+	if s.h.json {
+		s.buf = append(s.buf, '"')
+	}
+	s.buf = l.AppendString(s.buf)
+	if s.h.json {
+		s.buf = append(s.buf, '"')
+	}
+}
+
+func appendRFC3339Millis(b [dynamic]byte, t time.Time) [dynamic]byte {
+	// Format according to time.RFC3339Nano since it is highly optimized,
+	// but truncate it to use millisecond resolution.
+	// Unfortunately, that format trims trailing 0s, so add 1/10 millisecond
+	// to guarantee that there are exactly 4 digits after the period.
+	const prefixLen = len("2006-01-02T15:04:05.000")
+	n := len(b)
+	t = t.Truncate(time.Millisecond).Add(time.Millisecond / 10)
+	b = t.AppendFormat(b, time.RFC3339Nano)
+	copy(b[n+prefixLen:], b[n+prefixLen+1:]) // drop the 4th digit
+	b = b[:len(b)-1]
+	return b
+}
+
+// DiscardHandler discards all log output.
+// DiscardHandler.Enabled returns false for all Levels.
+var DiscardHandler Handler = &discarded
+
+// discarded is the one value of discardHandler: the interface
+// DiscardHandler holds its address.
+var discarded discardHandler
+
+type discardHandler struct{}
+
+func (dh *discardHandler) Enabled(level Level) bool { return false }
+func (dh *discardHandler) Handle(r Record) cant     { return }
+func (dh *discardHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
+	return dh
+}
+func (dh *discardHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
+	return dh
+}
+func (dh *discardHandler) Free() {}

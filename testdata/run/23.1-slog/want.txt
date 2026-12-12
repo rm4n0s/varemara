@@ -1,0 +1,18 @@
+level=INFO msg="hello, world" count=3 ratio=0.25 ok=true
+level=WARN msg="a user" user.id=7 user.name=Ada at="{X:1 Y:-2}"
+level=ERROR msg=failed service=api build.major=1 build.tag="v1 <beta>" request.after=1.5s request.when=2026-12-12T10:00:00.000Z request.none=<nil>
+level=ERROR+4 msg=worse service=api build.major=1 build.tag="v1 <beta>" request.!BADKEY=odd
+level=INFO msg=bytes service=api build.major=1 build.tag="v1 <beta>" request.b="xyz" request.big=9223372036854775808
+{"level":"INFO","msg":"hello, world","count":3,"ratio":0.25,"ok":true}
+{"level":"WARN","msg":"a user","user":{"id":7,"name":"Ada"},"at":{"X":1,"Y":-2}}
+{"level":"ERROR","msg":"failed","service":"api","build":{"major":1,"tag":"v1 <beta>"},"request":{"after":1500000000,"when":"2026-12-12T10:00:00Z","none":null}}
+{"level":"ERROR+4","msg":"worse","service":"api","build":{"major":1,"tag":"v1 <beta>"},"request":{"!BADKEY":"odd"}}
+{"level":"INFO","msg":"bytes","service":"api","build":{"major":1,"tag":"v1 <beta>"},"request":{"b":"eHl6","big":9223372036854775808}}
+level=INFO source=main:89 msg=here
+level=INFO source=main:90 msg="a wrapper"
+INFO the default logger n=1
+level=INFO source=main:100 msg="through log"
+level=INFO source=main:101 msg="through slog"
+{"level":"ERROR","msg":"payment","err":{"Tag":"NotEnough","Message":"the balance is too low","Route":"pay->Account.Withdraw.NotEnough","Metadata":{"asked":50,"balance":20},"StackFrames":[{"FuncName":"Withdraw","StructName":"Account","PackageName":"main"},{"FuncName":"pay","StructName":"","PackageName":"main"}]}}
+level=ERROR msg=payment err="pay->Account.Withdraw.NotEnough: the balance is too low"
+level=INFO msg=traced route=main->varemara

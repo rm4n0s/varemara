@@ -1,0 +1,158 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/record_test.go.
+
+package slog
+
+import (
+	"mem"
+	"runtime"
+	"testing"
+	"time"
+)
+
+func TestRecordAttrs(t *testing.T) {
+	as := []Attr{Int("k1", 1), String("k2", "foo"), Int("k3", 3),
+		Int64("k4", -1), Float64("f", 3.1), Uint64("u", 999)}
+	r := newRecordWithAttrs(as)
+	if g, w := r.NumAttrs(), len(as); g != w {
+		t.Errorf("NumAttrs: got %d, want %d", g, w)
+	}
+	if got := attrsSlice(r); !attrsEqual(got, as) {
+		t.Errorf("got %v, want %v", got, as)
+	}
+
+	// Early return.
+	// Hit both loops in Record.Attrs: front and back.
+	for _, stop := range []int{2, 6} {
+		got := make([dynamic]Attr, 0, 0, context.temp)
+		r.Attrs(func(a Attr) bool {
+			got = append(got, a)
+			return len(got) < stop
+		})
+		want := as[:stop]
+		if !attrsEqual(got[:], want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	}
+}
+
+// site returns where it was called and the function that called it.
+//
+//vare:caller
+func site() Site {
+	file, line := runtime.Caller()
+	return Site{runtime.CallerFunc(1), file, line}
+}
+
+// Go asks for a depth of the stack; here it is a Site or none.
+func TestRecordSource(t *testing.T) {
+	r := NewRecord(time.Time{}, 0, "")
+	if got := r.Source(); got != nil {
+		t.Errorf("got %v, want nil", got)
+	}
+	func() {
+		r = NewRecord(time.Time{}, 0, "", site())
+	}()
+	got := r.Source(context.allocator)
+	defer free(got)
+	if got.Function != "log/slog.TestRecordSource.func1" || got.File != "std/log/slog/record_test.vare" || got.Line != 57 {
+		t.Errorf("got (%q, %q, %d)", got.Function, got.File, got.Line)
+	}
+	// A place without its function, and the other way round.
+	r = NewRecord(time.Time{}, 0, "", Site{File: "a.vare", Line: 3})
+	if got := r.Source(); *got != (Source{File: "a.vare", Line: 3}) {
+		t.Errorf("got %v", *got)
+	}
+	r = NewRecord(time.Time{}, 0, "", Site{Func: runtime.CallerFunc(0)})
+	if got := r.Source(); *got != (Source{Function: "log/slog.TestRecordSource"}) {
+		t.Errorf("got %v", *got)
+	}
+}
+
+func intAttrs(from, to int) []Attr {
+	as := make([]Attr, to-from, context.temp)
+	for i := range as {
+		as[i] = Int("k", from+i)
+	}
+	return as
+}
+
+func TestAliasingAndClone(t *testing.T) {
+	check := func(r Record, want []Attr, more ...Attr) {
+		got := attrsSlice(r)
+		if len(got) != len(want)+len(more) || !attrsEqual(got[:len(want)], want) || !attrsEqual(got[len(want):], more) {
+			t.Errorf("got %v, want %v and %v", got, want, more)
+		}
+	}
+
+	// Create a record whose Attrs overflow the inline array,
+	// creating a slice in r.back.
+	r1 := NewRecord(time.Time{}, 0, "")
+	r1.AddAttrs(intAttrs(0, nAttrsInline+1)...)
+	// Ensure that r1.back's capacity exceeds its length.
+	b := make([]Attr, len(r1.back)+1, context.temp)
+	copy(b, r1.back)
+	r1.back = b[:len(r1.back)]
+	// Make a copy that shares state.
+	r2 := r1
+	// Adding to both should insert a special Attr in the second.
+	r1AttrsBefore := attrsSlice(r1)
+	r1.AddAttrs(Int("p", 0))
+	r2.AddAttrs(Int("p", 1))
+	check(r1, r1AttrsBefore, Int("p", 0))
+	r1Attrs := attrsSlice(r1)
+	check(r2, r1AttrsBefore,
+		String("!BUG", "AddAttrs unsafely called on copy of Record made without using Record.Clone"), Int("p", 1))
+
+	// Adding to a clone is fine.
+	r2 = r1.Clone()
+	check(r2, r1Attrs)
+	r2.AddAttrs(Int("p", 2))
+	check(r1, r1Attrs) // r1 is unchanged
+	check(r2, r1Attrs, Int("p", 2))
+}
+
+// Not in Go: where the list of a record is, and that it grows in steps.
+func TestRecordAlloc(t *testing.T) {
+	counter := mem.NewFailing(-1, context.temp)
+	r := NewRecord(time.Time{}, 0, "", Site{}, &counter)
+	wantAllocs(t, 0, func() {
+		r.AddAttrs(Int("a", 1), Group("empty"), Int("b", 2))
+		r.Add("c", 3, "d", 4, "e", 5)
+	})
+	if n := counter.Allocations(); n != 0 {
+		t.Errorf("five Attrs took %d blocks", n)
+	}
+	r.Add("f", 6, "g", 7, Int("h", 8), Group("empty"))
+	if n := counter.Allocations(); n != 1 {
+		t.Errorf("eight Attrs took %d blocks, want 1", n)
+	}
+	for i := range 100 {
+		r.AddAttrs(Int("k", i))
+	}
+	if n := counter.Allocations(); n > 8 || r.NumAttrs() != 108 {
+		t.Errorf("%d Attrs took %d blocks", r.NumAttrs(), n)
+	}
+	// The zero Record takes memory of context.temp.
+	var z Record
+	z.AddAttrs(intAttrs(0, 7)...)
+	if !attrsEqual(attrsSlice(z), intAttrs(0, 7)) {
+		t.Errorf("got %v", attrsSlice(z))
+	}
+}
+
+func newRecordWithAttrs(as []Attr) Record {
+	r := NewRecord(time.Now(), LevelInfo, "")
+	r.AddAttrs(as...)
+	return r
+}
+
+func attrsSlice(r Record) []Attr {
+	s := make([]Attr, r.NumAttrs(), context.temp)
+	i := 0
+	r.Attrs(func(a Attr) bool { s[i] = a; i++; return true })
+	return s
+}

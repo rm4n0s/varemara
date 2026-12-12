@@ -6,13 +6,13 @@ package log
 
 import (
 	"encoding/json"
+	"internal/jsonwire"
 	"mem"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 	"unsafe"
 )
 
@@ -50,14 +50,18 @@ func (l *Logger) Error(msg string, err error) {
 	b = append(b, `","level":"ERROR","msg":`...)
 	b = appendString(b, msg)
 	b = append(b, `,"err":`...)
-	b = appendError(b, err, &alloc)
+	b = AppendError(b, err, &alloc)
 	b = append(b, "}\n"...)
-	_ = l.write(b[:])
+	_ = l.write(b[:], "", 0)
 }
 
-// appendError appends the object of err; scratch is for what it needs
-// while it runs.
-func appendError(b [dynamic]byte, err error, scratch mem.Allocator) [dynamic]byte {
+// AppendError appends the object that [Error] writes for err, without the
+// line around it, to b and returns the updated array: null for a nil err.
+// The JSONHandler of log/slog writes an error with it, and a handler of a
+// program can. The route is the one that the function which calls
+// AppendError reads from the error. What it needs while it runs is memory
+// of scratch, and given back.
+func AppendError(b [dynamic]byte, err error, scratch mem.Allocator = context.temp) [dynamic]byte {
 	if err == nil {
 		b = append(b, "null"...)
 		return b
@@ -74,10 +78,10 @@ func appendError(b [dynamic]byte, err error, scratch mem.Allocator) [dynamic]byt
 		if i > 0 {
 			b = append(b, "->"...)
 		}
-		b = appendEscapedJSONString(b, runtime.StepName(&steps[i]))
+		b = jsonwire.AppendPlain(b, runtime.StepName(&steps[i]))
 	}
 	b = append(b, '.')
-	b = appendEscapedJSONString(b, err.Tag.Name)
+	b = jsonwire.AppendPlain(b, err.Tag.Name)
 	b = append(b, '"')
 
 	if keys := err.Keys(); len(keys) > 0 {
@@ -137,9 +141,9 @@ func appendValue(b [dynamic]byte, err error, key string) [dynamic]byte {
 	}
 	if t, ok := err.TagOf(key); ok {
 		b = append(b, '"')
-		b = appendEscapedJSONString(b, t.Func)
+		b = jsonwire.AppendPlain(b, t.Func)
 		b = append(b, '.')
-		b = appendEscapedJSONString(b, t.Name)
+		b = jsonwire.AppendPlain(b, t.Name)
 		b = append(b, '"')
 		return b
 	}
@@ -330,73 +334,7 @@ func (e *ErrorJson) String(key string, a mem.Allocator = context.allocator) (str
 // appendString appends s as a string of JSON.
 func appendString(b [dynamic]byte, s string) [dynamic]byte {
 	b = append(b, '"')
-	b = appendEscapedJSONString(b, s)
+	b = jsonwire.AppendPlain(b, s)
 	b = append(b, '"')
-	return b
-}
-
-const hex = "0123456789abcdef"
-
-// appendEscapedJSONString escapes s for JSON and appends it to b.
-// It does not surround the string in quotation marks. The characters <, >
-// and & stay as they are, so that a route can be read in the log.
-//
-// Ported from Go 1.27.3, src/log/slog/json_handler.go.
-func appendEscapedJSONString(b [dynamic]byte, s string) [dynamic]byte {
-	start := 0
-	for i := 0; i < len(s); {
-		if c := s[i]; c < utf8.RuneSelf {
-			if c >= ' ' && c != '"' && c != '\\' {
-				i++
-				continue
-			}
-			b = append(b, s[start:i]...)
-			b = append(b, '\\')
-			switch c {
-			case '\\', '"':
-				b = append(b, c)
-			case '\n':
-				b = append(b, 'n')
-			case '\r':
-				b = append(b, 'r')
-			case '\t':
-				b = append(b, 't')
-			default:
-				// This encodes bytes < 0x20 except for \t, \n and \r.
-				b = append(b, "u00"...)
-				b = append(b, hex[c>>4], hex[c&0xF])
-			}
-			i++
-			start = i
-			continue
-		}
-		c, size := utf8.DecodeRuneInString(s[i:])
-		if c == utf8.RuneError && size == 1 {
-			b = append(b, s[start:i]...)
-			b = append(b, '\\')
-			b = append(b, "ufffd"...)
-			i += size
-			start = i
-			continue
-		}
-		// U+2028 is LINE SEPARATOR.
-		// U+2029 is PARAGRAPH SEPARATOR.
-		// They are both technically valid characters in JSON strings,
-		// but don't work in JSONP, which has to be evaluated as JavaScript,
-		// and can lead to security holes there. It is valid JSON to
-		// escape them, so we do so unconditionally.
-		// See http://timelessrepo.com/json-isnt-a-javascript-subset for discussion.
-		if c == 0x2028 || c == 0x2029 {
-			b = append(b, s[start:i]...)
-			b = append(b, '\\')
-			b = append(b, "u202"...)
-			b = append(b, hex[c&0xF])
-			i += size
-			start = i
-			continue
-		}
-		i += size
-	}
-	b = append(b, s[start:]...)
 	return b
 }

@@ -1,0 +1,332 @@
+package slog
+
+// The tests of what Go's package does not have: an error as the value of
+// an attribute, the replay of a logged error (TestLogValue_ReplaysAsErrorJson
+// of github.com/rm4n0s/errors, MIT, see NOTICE), the memory of a line and
+// of a handler, and loggers on several threads.
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log"
+	"mem"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type Crash2Struct struct{}
+
+func Crash1(id int) cant Crash1Tag {
+	fail Crash1Tag("crash1 <message>", id: id, ok: true)
+}
+
+func (s *Crash2Struct) Crash2() cant {
+	try Crash1(7)
+	return
+}
+
+func logCrash(logger *Logger) {
+	obj := Crash2Struct{}
+	err := obj.Crash2()
+	logger.Error("crash failed", "err", err)
+}
+
+func TestLogValue_ReplaysAsErrorJson(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	h := NewJSONHandler(&buf, nil)
+	defer h.Free()
+	l := New(h)
+	defer l.Free()
+	logCrash(l)
+
+	var entry struct {
+		Err log.ErrorJson `json:"err"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("Unmarshal(%s) = %v", buf.String(), err)
+	}
+	defer json.Free(&entry)
+
+	// The Route of an ErrorJson is made of its frames. The one of the line
+	// is for whoever reads the log.
+	const want = "Crash2Struct.Crash2->Crash1.Crash1Tag"
+	if !strings.Contains(buf.String(), `"Route":"`+want+`"`) {
+		t.Errorf("logged %s, want the route %s", buf.String(), want)
+	}
+	if got := entry.Err.Route(context.temp); string(got) != want {
+		t.Errorf("ErrorJson.Route() = %q, want %q", got, want)
+	}
+	if id, ok := entry.Err.Int("id"); entry.Err.Tag != "Crash1Tag" || !ok || id != 7 {
+		t.Errorf("logged ErrorJson = %s", buf.String())
+	}
+
+	// The replay: the same call fails in the same way.
+	obj := Crash2Struct{}
+	err := obj.Crash2()
+	if !err.HasRoute(Crash2Struct.Crash2->Crash1.Crash1Tag) || !entry.Err.HasRoute(err.Route()) {
+		t.Errorf("the replay took the route %s", err.Route())
+	}
+}
+
+// errorOf returns what is after "err": in the line that log.Error writes.
+func errorOf(t *testing.T, err error) string {
+	var buf bytes.Buffer
+	defer buf.Free()
+	l := log.New(&buf, "", 0)
+	defer free(l)
+	l.Error("", err)
+	_, object, ok := strings.Cut(buf.String(), `"err":`)
+	if !ok {
+		t.Fatalf("no error in %s", buf.String())
+	}
+	return strings.Clone(strings.TrimSuffix(object, "}\n"), context.temp)
+}
+
+// An error is the object of log.Error in JSON, and its route and its
+// message in text, in the arguments, in With, in a group, and as what a
+// LogValuer gives.
+func TestErrorAttr(t *testing.T) {
+	err := Crash1(7)
+	if !err.HasRoute(Crash1.Crash1Tag) {
+		t.Errorf("got %v", err)
+	}
+	object := `{"Tag":"Crash1Tag","Message":"crash1 <message>","Route":"Crash1.Crash1Tag","Metadata":{"id":7,"ok":true},` +
+		`"StackFrames":[{"FuncName":"Crash1","StructName":"","PackageName":"slog"}]}`
+	if got := errorOf(t, err); got != object {
+		t.Errorf("log.Error wrote\n%s\nwant\n%s", got, object)
+	}
+	var none error
+	var jbuf, tbuf bytes.Buffer
+	defer jbuf.Free()
+	defer tbuf.Free()
+	opts := HandlerOptions{ReplaceAttr: removeKeys(TimeKey, LevelKey, MessageKey)}
+	jh, th := NewJSONHandler(&jbuf, &opts), NewTextHandler(&tbuf, &opts)
+	defer jh.Free()
+	defer th.Free()
+	both := NewMultiHandler(jh, th)
+	defer both.Free()
+	root := New(both)
+	defer root.Free()
+	l := root.With("with", err)
+	defer l.Free()
+	l.Info("", "err", err, Group("g", "e", err), "v", &replace{AnyValue(err)}, "none", none)
+	const text = `"Crash1.Crash1Tag: crash1 <message>"`
+	if got, want := jbuf.String(), joined(`{"with":`, object, `,"err":`, object, `,"g":{"e":`, object, `},"v":`, object, `,"none":null}`, "\n"); got != want {
+		t.Errorf("\ngot  %s\nwant %s", got, want)
+	}
+	if got, want := tbuf.String(), joined("with=", text, " err=", text, " g.e=", text, " v=", text, " none=<nil>\n"); got != want {
+		t.Errorf("\ngot  %s\nwant %s", got, want)
+	}
+}
+
+// Handle passes on what the writer fails with, and a Logger drops it.
+func TestFailingWriter(t *testing.T) {
+	h := NewTextHandler(fullDisk{}, nil)
+	defer h.Free()
+	l := New(h)
+	defer l.Free()
+	l.Info("lost")
+	err := h.Handle(NewRecord(time.Time{}, LevelInfo, "m"))
+	if !err.HasRoute(TextHandler.Handle->commonHandler.handle->fullDisk.Write.NoSpace) {
+		t.Errorf("got %v", err)
+	}
+}
+
+type fullDisk struct{}
+
+func (fullDisk) Write(p []byte) int cant NoSpace {
+	fail NoSpace("no space left on device", asked: len(p))
+}
+
+// A line that fits in the buffer of the handler takes no memory, whatever
+// it has: groups, attributes of With, the place, a LogValuer, a function
+// that replaces. One that is longer takes memory of context.temp alone.
+func TestLineAllocs(t *testing.T) {
+	err := Crash1(1)
+	event := struct {
+		ID   int
+		Tags []string
+	}{7, []string{"a", "b"}}
+	for _, opts := range []HandlerOptions{{AddSource: true}, {AddSource: true, ReplaceAttr: upperCaseKey}} {
+		jh, th := NewJSONHandler(io.Discard, &opts), NewTextHandler(io.Discard, &opts)
+		defer jh.Free()
+		defer th.Free()
+		for _, h := range []Handler{jh, th} {
+			root := New(h)
+			defer root.Free()
+			with := root.With("service", "api", "version", 3)
+			defer with.Free()
+			l := with.WithGroup("request")
+			defer l.Free()
+			l.Info("the first time of a program reads the local time zone")
+			wantAllocs(t, 0, func() {
+				l.Info("a typical message", "n", 1, "f", 2.5, "d", time.Second, "t", testTime(), "ok", true)
+				l.Info("an error", "err", err)
+				l.Info("values", "event", event, "name", logValueName{"Ren", "Hoek"})
+			})
+			temp := mem.NewFailing(-1, context.temp)
+			own := mem.NewFailing(-1)
+			long := strings.Repeat("x", 5000, context.temp)
+			func() {
+				context.allocator = &own
+				context.temp = &temp
+				l.Info(long)
+			}()
+			if own.Allocations() != 0 || temp.Allocations() == 0 {
+				t.Errorf("a long line took %d blocks of context.allocator and %d of context.temp", own.Allocations(), temp.Allocations())
+			}
+		}
+	}
+}
+
+// A longer line is written whole, through the buffer and without it.
+func TestLongLine(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	h := NewTextHandler(&buf, nil)
+	defer h.Free()
+	g1 := h.WithGroup(strings.Repeat("g", 700, context.temp))
+	defer g1.Free()
+	g2 := g1.WithAttrs([]Attr{String("a", strings.Repeat("v", 900, context.temp))})
+	defer g2.Free()
+	for _, n := range []int{0, 1, 1000, 1023, 1024, 1025, 100_000} {
+		buf.Reset()
+		r := NewRecord(time.Time{}, LevelInfo, strings.Repeat("m", n+1, context.temp))
+		r.AddAttrs(intAttrs(0, 30)...)
+		if err := g2.Handle(r); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := buf.Len(), len("level=INFO msg=\n")+n+1+701+2+900+1+30*(701+2+2)+20; got != want {
+			t.Errorf("%d: the line has %d bytes, want %d", n, got, want)
+		}
+	}
+}
+
+// A handler keeps copies of the strings that With and WithGroup get, and
+// a Level in its options.
+func TestHandlerKeepsCopies(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	root := NewJSONHandler(&buf, nil)
+	defer root.Free()
+	name := strings.Bytes("name", context.temp)
+	g := root.WithGroup(textOf(name))
+	defer g.Free()
+	h := g.WithAttrs([]Attr{String(textOf(name), textOf(name))})
+	defer h.Free()
+	for i := range name {
+		name[i] = 'x'
+	}
+	if err := h.Handle(NewRecord(time.Time{}, LevelInfo, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := buf.String(), `{"level":"INFO","msg":"m","name":{"name":"name"}}`+"\n"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	// Empty names and lists give a handler like the first.
+	buf.Reset()
+	e1 := root.WithGroup("")
+	defer e1.Free()
+	e2 := e1.WithAttrs([]Attr{Group("empty")})
+	defer e2.Free()
+	if err := e2.Handle(NewRecord(time.Time{}, LevelInfo, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := buf.String(), `{"level":"INFO","msg":"m"}`+"\n"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+// What LogValue and ReplaceAttr make in context.temp is memory of the
+// line: the temporary memory of the function that logs stays as it was.
+func TestTempOfLine(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	h := NewTextHandler(&buf, &HandlerOptions{ReplaceAttr: upperCaseKey})
+	defer h.Free()
+	temp := mem.NewFailing(-1, context.temp)
+	func() {
+		context.temp = &temp
+		r := NewRecord(time.Time{}, LevelInfo, "m")
+		r.AddAttrs(Any("name", logValueName{"Ren", "Hoek"}))
+		_ = h.Handle(r)
+	}()
+	if got, want := buf.String(), "LEVEL=INFO MSG=m name.FIRST=Ren name.LAST=Hoek\n"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if n := temp.Allocations(); n != 0 {
+		t.Errorf("%d blocks of context.temp", n)
+	}
+	// The writer has the context.temp of the caller.
+	w := keepingWriter{}
+	k := NewTextHandler(&w, nil)
+	defer k.Free()
+	for range 2 {
+		if err := k.Handle(NewRecord(time.Time{}, LevelInfo, "m")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.all != "level=INFO msg=m\nlevel=INFO msg=m\n" {
+		t.Errorf("got %q", w.all)
+	}
+}
+
+// A keepingWriter keeps what is written in context.temp.
+type keepingWriter struct{ all string }
+
+func (w *keepingWriter) Write(p []byte) int cant {
+	w.all = joined(w.all, textOf(p))
+	return len(p)
+}
+
+// Loggers of one handler on several threads, the level changing all the
+// time, and log.Print on its way to the same handler.
+func TestThreads(t *testing.T) {
+	const threads, each = 6, 100
+	state := saveState()
+	defer state.restore()
+	var buf bytes.Buffer
+	defer buf.Free()
+	var level LevelVar
+	h := NewJSONHandler(&buf, &HandlerOptions{AddSource: true, Level: &level, ReplaceAttr: removeTime})
+	defer h.Free()
+	root := New(h)
+	defer root.Free()
+	SetDefault(root)
+	v := &level
+	var wg sync.WaitGroup
+	for n := range threads {
+		wg.Go(func() {
+			l := root.With("thread", n)
+			defer l.Free()
+			err := Crash1(n)
+			for i := range each {
+				switch n % 3 {
+				case 0:
+					l.Info("info", "i", i, "err", err)
+				case 1:
+					l.WithGroup("g", context.temp).Error("error", "i", i)
+					v.Set(LevelDebug)
+				default:
+					log.Print("print")
+					Warn("warn", "i", i)
+					v.Set(LevelInfo)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n", context.temp)
+	if want := threads / 3 * each * 4; len(lines) != want {
+		t.Errorf("%d lines, want %d", len(lines), want)
+	}
+	for _, line := range lines {
+		if !json.Valid(strings.Bytes(line, context.temp)) {
+			t.Fatalf("a line is no JSON: %s", line)
+		}
+	}
+}

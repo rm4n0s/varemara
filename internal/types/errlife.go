@@ -22,6 +22,7 @@ const (
 	lentParam      lentKind = iota + 1 // a parameter: the caller holds the error
 	lentRange                          // the variable of a range: the element holds it
 	lentTypeSwitch                     // the variable of a type switch: the interface holds it
+	lentAssertion                      // the variable of "err, ok := v.(error)": the interface holds it
 )
 
 // lentError returns the variable that e names when it only looks at its
@@ -52,6 +53,8 @@ func (check *Checker) kept(e ast.Expr, verb string) bool {
 		why = "the variable of a range is lent: the element still holds the error"
 	case lentTypeSwitch:
 		why = "the variable of a type switch is lent: the interface still holds the error"
+	case lentAssertion:
+		why = "the variable of a type assertion is lent: the interface still holds the error"
 	}
 	if verb == "assign to" || verb == "free" {
 		check.errorf(e.Pos(), "cannot %s %s: %s (SPEC §9.6)", verb, v.name, why)
@@ -59,6 +62,26 @@ func (check *Checker) kept(e ast.Expr, verb string) bool {
 		check.errorf(e.Pos(), "cannot %s %s: %s (use %s.Clone())", verb, v.name, why, v.name)
 	}
 	return false
+}
+
+// asserted reports whether x is the error that a type assertion found in an
+// interface, v.(error), which still holds it.
+func asserted(x *operand) bool {
+	if x.mode == invalid || x.expr == nil || x.typ == nil || !HoldsError(x.typ) {
+		return false
+	}
+	a, _ := unparenExpr(x.expr).(*ast.TypeAssertExpr)
+	return a != nil && a.Type != nil
+}
+
+// keptValue is kept for the value x, which may also be an assertion.
+func (check *Checker) keptValue(x *operand, verb string) bool {
+	if asserted(x) {
+		what := ExprString(x.expr)
+		check.errorf(x.Pos(), "cannot %s %s: the interface still holds the error (use %s.Clone())", verb, what, what)
+		return false
+	}
+	return check.kept(x.expr, verb)
 }
 
 // keeps returns how the value of an assignment in the context given is
@@ -105,7 +128,7 @@ func (check *Checker) failError(s *ast.FailStmt) {
 	case !isErrorType(x.typ):
 		check.errorf(x.Pos(), "cannot fail with %s: fail passes on an error, or makes one with a tag, fail Tag(\"message\")", x)
 	default:
-		check.kept(x.expr, "pass on")
+		check.keptValue(x, "pass on")
 	}
 }
 

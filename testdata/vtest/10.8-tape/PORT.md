@@ -4,7 +4,7 @@ Source: `github.com/rm4n0s/destiny` v0.6.2 (`reference/destiny`), BSD 3-Clause: 
 
 | | Tests there | Ported | Left out |
 |---|---|---|---|
-| `tape_test.go` | 21 | 21 | the half of one that logs a tree with `log/slog` (M19) |
+| `tape_test.go` | 21 | 21 | |
 
 Run them with `go run ./cmd/varemara test testdata/vtest/10.8-tape`. The tests of the repository also run them under the thread sanitizer (the file `tsan`).
 
@@ -37,7 +37,7 @@ Run them with `go run ./cmd/varemara test testdata/vtest/10.8-tape`. The tests o
 | `TestTape_DumpKeepsTheTapeWhenTheWriterFails` | the same |
 | `TestTape_ATapeWithoutLeavesIsWritten` | the same |
 | `TestTape_AFileWithoutATapeHasNoTakes` | the same |
-| `TestTape_ToJsonAndSlogKeepIt` | as `TestTape_ToJsonKeepsIt`: without `slog`; it also compares `json.Marshal` of the `TreeJson` with the line of `Dump`, tape included, byte for byte |
+| `TestTape_ToJsonAndSlogKeepIt` | the `TreeJson` itself, and the one that is read back from a line of `log/slog` (since step 23.1); it also compares `json.Marshal` of the `TreeJson` with the line of `Dump`, tape included, byte for byte |
 | `TestTape_OnlyAndDuringCopyLeaves` | the same: a part has no tape |
 | `TestTape_ANilTreeAndANilTake` | the same, and `Free` of a nil take and `FreeTakes` of no list |
 | `TestTape_IsSafeWhileAnotherGoroutineDumps` | as `TestTape_IsSafeWhileAnotherThreadDumps` |

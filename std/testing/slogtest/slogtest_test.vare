@@ -1,0 +1,109 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/slogtest_test.go.
+
+package slogtest
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+)
+
+// In Go this test is one of log/slog, in the package slog_test. A test
+// of Varemara is in its package, and this package imports log/slog.
+//
+// What the functions of this test take, which are memory of one line of
+// the log each, is memory of context.temp.
+
+func TestSlogtest(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		new   func(io.Writer) slog.Handler
+		parse func(string) map[string]any cant
+	}{
+		{"JSON", func(w io.Writer) slog.Handler { return slog.NewJSONHandler(w, nil) }, parseJSON},
+		{"Text", func(w io.Writer) slog.Handler { return slog.NewTextHandler(w, nil) }, parseText},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			defer buf.Free()
+			h := test.new(&buf)
+			defer h.Free()
+			results := func() []map[string]any {
+				lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n", context.temp)
+				records := make([]map[string]any, len(lines), context.temp)
+				for i, line := range lines {
+					m, err := test.parse(line)
+					if err != nil {
+						t.Fatalf("%s: %v", line, err)
+					}
+					records[i] = m
+				}
+				return records
+			}
+			if err := TestHandler(h, results); err != nil {
+				problems, _ := err.String("problems")
+				t.Fatalf("%v\n%s", err, problems)
+			}
+		})
+	}
+}
+
+func parseJSON(line string) map[string]any cant {
+	var m map[string]any
+	try json.Unmarshal(strings.Bytes(line, context.temp), &m, context.temp)
+	return m
+}
+
+// parseText parses the output of a single call to TextHandler.Handle.
+// It can parse the output of the tests in this package,
+// but it doesn't handle quoted keys or values.
+// It doesn't need to handle all cases, because slogtest deliberately
+// uses simple inputs so handler writers can focus on testing
+// handler behavior, not parsing.
+//
+// Go puts the maps together by hand. Here the line is written as JSON
+// first, since a string in a map of any has to lie in memory of its own:
+// a group is closed when a key is in another one.
+func parseText(line string) map[string]any cant NoEqual {
+	var b strings.Builder
+	defer b.Free()
+	_ = b.WriteByte('{')
+	open := "" // the groups that are open, with a dot after each
+	sep := ""
+	for s := line; len(s) > 0; {
+		kv, rest, _ := strings.Cut(s, " ") // assumes exactly one space between attrs
+		k, value, found := strings.Cut(kv, "=")
+		if !found {
+			fail NoEqual("no '=' in an attribute", attr: kv)
+		}
+		i := strings.LastIndexByte(k, '.') + 1
+		for !strings.HasPrefix(k[:i], open) {
+			open = open[:strings.LastIndexByte(open[:len(open)-1], '.')+1]
+			_ = b.WriteByte('}')
+			sep = ","
+		}
+		for len(open) < i {
+			name, _, _ := strings.Cut(k[len(open):i], ".")
+			_, _ = b.WriteString(sep)
+			_, _ = b.WriteString(strings.Concat(context.temp, `"`, name, `":{`))
+			open = k[:len(open)+len(name)+1]
+			sep = ""
+		}
+		_, _ = b.WriteString(sep)
+		_, _ = b.WriteString(strings.Concat(context.temp, `"`, k[i:], `":"`, value, `"`))
+		sep = ","
+		s = rest
+	}
+	for range strings.Count(open, ".") {
+		_ = b.WriteByte('}')
+	}
+	_ = b.WriteByte('}')
+	return try parseJSON(b.String())
+}

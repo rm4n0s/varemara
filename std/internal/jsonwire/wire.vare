@@ -104,6 +104,71 @@ func AppendEscaped(dst [dynamic]byte, src []byte) [dynamic]byte {
 	return dst
 }
 
+// AppendPlain appends s to b as the inside of a JSON string, as
+// [AppendEscaped] does, but the characters <, > and & stay as they are,
+// so that a route can be read in a log: for log and log/slog.
+//
+// Ported from Go 1.27.3, src/log/slog/json_handler.go
+// (appendEscapedJSONString).
+func AppendPlain(b [dynamic]byte, s string) [dynamic]byte {
+	start := 0
+	for i := 0; i < len(s); {
+		if c := s[i]; c < utf8.RuneSelf {
+			if c >= ' ' && c != '"' && c != '\\' {
+				i++
+				continue
+			}
+			b = append(b, s[start:i]...)
+			b = append(b, '\\')
+			switch c {
+			case '\\', '"':
+				b = append(b, c)
+			case '\n':
+				b = append(b, 'n')
+			case '\r':
+				b = append(b, 'r')
+			case '\t':
+				b = append(b, 't')
+			default:
+				// This encodes bytes < 0x20 except for \t, \n and \r.
+				b = append(b, "u00"...)
+				b = append(b, Hex[c>>4], Hex[c&0xF])
+			}
+			i++
+			start = i
+			continue
+		}
+		c, size := utf8.DecodeRuneInString(s[i:])
+		if c == utf8.RuneError && size == 1 {
+			b = append(b, s[start:i]...)
+			b = append(b, '\\')
+			b = append(b, "ufffd"...)
+			i += size
+			start = i
+			continue
+		}
+		// U+2028 is LINE SEPARATOR.
+		// U+2029 is PARAGRAPH SEPARATOR.
+		// They are both technically valid characters in JSON strings,
+		// but don't work in JSONP, which has to be evaluated as JavaScript,
+		// and can lead to security holes there. It is valid JSON to
+		// escape them, so we do so unconditionally.
+		// See http://timelessrepo.com/json-isnt-a-javascript-subset for discussion.
+		if c == 0x2028 || c == 0x2029 {
+			b = append(b, s[start:i]...)
+			b = append(b, '\\')
+			b = append(b, "u202"...)
+			b = append(b, Hex[c&0xF])
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	b = append(b, s[start:]...)
+	return b
+}
+
 // getu4 decodes \uXXXX from the beginning of s, returning the hex value,
 // or it returns -1.
 func getu4(s []byte) rune {

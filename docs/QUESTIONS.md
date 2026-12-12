@@ -2595,3 +2595,54 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The spec follows the code. `Free` is the call that ends the threads, and what the tree needs; `Close` and `Shutdown` wait for none, as in Go. A `Close` that waited for them would never return when a handler calls it, or when a handler does not look at its token, and both are things that work in Go. A `Shutdown` that waited would do so for the connections that handlers have hijacked, which it is to leave alone, and for its own thread when a hijacked handler calls it.
 
 **If you choose otherwise.** `Shutdown` could wait for the threads of the connections that it has closed itself, and for no hijacked one; `Close` cannot.
+
+## 189. Who frees a handler of log/slog (2026-12-12, step 23.1)
+
+**The question.** In Go a `Handler` is made by its constructor, by `WithAttrs` and by `WithGroup`, and the collector takes it. Here someone has to free it, and a `Logger` knows its handler only through the interface.
+
+**What I chose.** The interface `slog.Handler` has a fifth method, `Free()`, and `WithAttrs` and `WithGroup` take an allocator. Whoever made something frees it: `h.Free()` for `NewJSONHandler`, `l.Free()` for `New`, which leaves `h` alone. `l.With(...)` made a handler that nobody else knows, so the `Free` of that `Logger` frees both. `With` without arguments and `WithGroup("")` return a new `Logger` with the same handler, where Go returns the receiver: the result is then freed like any other. A handler that was made from another one shares its writer and its mutex, so the first handler is freed last. A program that logs until it ends frees nothing.
+
+**What is weak in it.** `slog.New(slog.NewJSONHandler(os.Stdout, nil))` in one line leaves a handler that only `l.Handler().Free()` can give back.
+
+**If you choose otherwise.** `New` could own its handler. The line above is then right with `l.Free()`, and a handler that two Loggers share would be freed twice.
+
+## 190. An error that a type assertion takes out of an interface is freed twice (2026-12-12, step 23.1)
+
+**The question.** This program frees one error twice. It prints nothing wrong, and under a tracking allocator it has a bad free:
+
+```
+func show(v any) {
+	if err, ok := v.(error); ok { // err holds the error, and frees it when the block ends
+		println(err.Message)
+	}
+}
+
+func main() {
+	err := report() // holds the error too
+	show(err)
+}
+```
+
+SPEC §9.6 says that the argument of a call is lent and that the variable of a type switch only looks at the error, "the interface still holds the error". It does not speak of an assertion. `testdata/run/7.5-life` has one that takes the error out of an interface which got it by an assignment, `var a any = err; back := a.(error)`, and there it is right that `back` holds it. An interface that came as an argument has an error that was only lent, and nothing tells the two apart. Every handler of a program is likely to write `err, ok := a.Value.Any().(error)`, as one does in Go.
+
+**What I chose.** The variable is lent, as the one of a type switch: `err, ok := v.(error)` and `err := v.(error)` look at the error that the interface still holds. An assertion that would make a second holder, `s.last = v.(error)`, `return v.(error)`, `fail v.(error)`, is a diagnostic that names `v.(error).Clone()`, and `free(v.(error))` frees the error in the interface by hand. It is the rule that an error has one holder, and that putting one into an interface makes the interface its holder; a handler written as one does in Go is right with it. `docs/SPEC.md` §9.6 says it, and `testdata/run/7.5-life` and `7.5-generic` changed: a program that took an error out of an interface in this way and relied on the variable to free it now has to free it itself.
+
+**If you choose otherwise.** An assertion could move the error and leave the interface nil, as reading any other place does. Then `v` has to be a variable that the function holds, and looking at an error in an argument is only possible with a type switch.
+
+## 191. How a text log shows an error (2026-12-12, step 23.1)
+
+**The question.** The plan says that the text handler of `log/slog` writes an error "as its message and route: this is `rm4n0s/errors`' `LogValue`". That method returns a group, which Go's text handler would write as `err.Tag=NotEnough err.Message="the balance is too low" err.Route=pay->Account.Withdraw.NotEnough err.StackFrames="[{...} {...}]"`.
+
+**What I chose.** One attribute, in the form that `println` and a failing `main` show an error: `err="pay->Account.Withdraw.NotEnough: the balance is too low"`. The frames and the metadata are in the JSON handler alone, whose object is read back for a replay.
+
+**If you choose otherwise.** Two attributes, `err.Message` and `err.Route`, would be easier to search for; it is a change of one function (`appendTextAny`).
+
+## 192. context.temp while a log line is made (2026-12-12, step 23.1)
+
+**The question.** A method `LogValue` returns a group or a string that it made, and so does `ReplaceAttr`. In Go the collector has them. A server that logs many lines between two `freeAll(context.temp)` should not grow with each of them.
+
+**What I chose.** `LogValue() Value` has no allocator, as in Go, and its comment says that what it makes is made in `context.temp`, as `slog.GroupValue` and `slog.Group` do: they copy their list there, since a slice of `...` is gone when `LogValue` returns. While a handler of the library puts a line together, `context.temp` is an array of 1024 bytes on the stack, and the one of the caller behind it. It is given back when the line is done. The `Write` of the destination runs with the `context.temp` of the caller again.
+
+**What is weak in it.** A `LogValue` or a `ReplaceAttr` that keeps something in `context.temp` beyond the line has a dangling pointer. Both are documented so.
+
+**If you choose otherwise.** `LogValue(a mem.Allocator = context.temp)` would say it in the signature, and every method would have to hand `a` on to `GroupValueIn`.

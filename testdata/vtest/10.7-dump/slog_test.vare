@@ -1,0 +1,56 @@
+package game
+
+import (
+	"bytes"
+	"destiny"
+	"encoding/json"
+	"log/slog"
+	"testing"
+)
+
+// A tree is logged as what ToJson makes of it: a Tree has no LogValue,
+// since every program with a grow statement has destiny, and would have
+// log/slog with it.
+func TestSlog_ALoggedTreeIsRebuilt(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	(&Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}).Tick()
+	var log bytes.Buffer
+	defer log.Free()
+	h := slog.NewJSONHandler(&log, nil)
+	defer h.Free()
+	logger := slog.New(h)
+	defer logger.Free()
+
+	tj := tree.ToJson()
+	defer tj.Free()
+	logger.Info("frame", "tree", tj)
+
+	var entry struct {
+		Tree destiny.TreeJson `json:"tree"`
+	}
+	if err := json.Unmarshal(log.Bytes(), &entry); err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	defer json.Free(&entry)
+	logged := destiny.FromJson(&entry.Tree)
+	defer logged.Free()
+	wantRoutes(t, logged,
+		Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth,
+		Game.Tick->Loot.roll.RareDrop,
+	)
+
+	// Replay: run the game again with what the log says and compare the trees.
+	low := logged.Find(EnemyAI.flee.LowHealth)
+	defer free(low)
+	hp, ok := low[0].Float("hp") // encoding/json reads a number into an any as a float64
+	if !ok {
+		t.Fatalf("no hp in %s", log.String())
+	}
+	replay := destiny.NewTree()
+	defer replay.Free()
+	(&Game{fate: replay, enemy: EnemyAI{hp: int(hp)}, loot: Loot{rare: true}}).Tick()
+	routes := logged.Routes()
+	defer free(routes)
+	wantRoutes(t, replay, routes...)
+}

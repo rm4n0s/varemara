@@ -1,0 +1,163 @@
+package main
+
+// log/slog: what the same program prints in Go, and after it an error as
+// an attribute and what a handler of a program can ask for, which Go does
+// not have.
+
+import (
+	"fmt"
+	"log"
+	"log/slog"
+	"mem"
+	"os"
+	"path"
+	"runtime"
+	"strings"
+	"time"
+)
+
+type user struct {
+	ID       int
+	Name     string
+	Password string
+}
+
+// LogValue leaves the password out.
+func (u user) LogValue() slog.Value {
+	return slog.GroupValue(slog.Int("id", u.ID), slog.String("name", u.Name))
+}
+
+type point struct {
+	X, Y int
+}
+
+func tidy(groups []string, a slog.Attr) slog.Attr {
+	if a.Key == slog.TimeKey && len(groups) == 0 {
+		return slog.Attr{}
+	}
+	if a.Key == slog.SourceKey {
+		if src, ok := a.Value.Any().(*slog.Source); ok {
+			src.File = strings.TrimSuffix(path.Base(src.File), path.Ext(src.File))
+		}
+	}
+	return a
+}
+
+func lines(l *slog.Logger) {
+	l.Info("hello, world", "count", 3, "ratio", 0.25, "ok", true)
+	l.Debug("not there")
+	l.Warn("a user", "user", user{7, "Ada", "secret"}, "at", point{1, -2})
+	with := l.With("service", "api", slog.Group("build", "major", 1, "tag", "v1 <beta>"))
+	defer with.Free()
+	request := with.WithGroup("request")
+	defer request.Free()
+	request.Error("failed", "after", 1500*time.Millisecond, "when", time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC), "none", nil)
+	request.Log(slog.LevelError+4, "worse", "odd")
+	request.LogAttrs(slog.LevelInfo, "bytes", slog.Any("b", strings.Bytes("xyz", context.temp)), slog.Uint64("big", 1<<63))
+}
+
+// infof wraps a Logger: the line has the place of the call of infof.
+//
+//vare:caller
+func infof(l *slog.Logger, format string, args ...any) {
+	file, line := runtime.Caller()
+	if !l.Enabled(slog.LevelInfo) {
+		return
+	}
+	site := slog.Site{Func: runtime.CallerFunc(1), File: file, Line: line}
+	_ = l.Handler().Handle(slog.NewRecord(time.Now(), slog.LevelInfo, fmt.Tprintf(format, args...), site))
+}
+
+func main() {
+	opts := slog.HandlerOptions{ReplaceAttr: tidy}
+	text := slog.NewTextHandler(os.Stdout, &opts)
+	defer text.Free()
+	json := slog.NewJSONHandler(os.Stdout, &opts)
+	defer json.Free()
+	for _, h := range []slog.Handler{text, json} {
+		l := slog.New(h)
+		defer l.Free()
+		lines(l)
+	}
+
+	// The places, the level that changes, and the bridge to log.
+	var level slog.LevelVar
+	placed := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{AddSource: true, Level: &level, ReplaceAttr: tidy})
+	defer placed.Free()
+	l := slog.New(placed)
+	defer l.Free()
+	l.Info("here")
+	infof(l, "a %s", "wrapper")
+	level.Set(slog.LevelWarn)
+	infof(l, "switched off")
+	level.Set(slog.LevelInfo)
+
+	log.SetOutput(os.Stdout)
+	log.SetFlags(0)
+	slog.Info("the default logger", "n", 1)
+	log.SetFlags(log.Lshortfile)
+	slog.SetDefault(l)
+	log.Print("through log")
+	slog.Info("through slog")
+
+	varemara(json, text)
+}
+
+type Account struct{ balance int }
+
+func (a *Account) Withdraw(n int) cant NotEnough {
+	if n > a.balance {
+		fail NotEnough("the balance is too low", asked: n, balance: a.balance)
+	}
+	a.balance -= n
+	return
+}
+
+func pay(a *Account) cant {
+	try a.Withdraw(50)
+	return
+}
+
+// varemara shows what Go's package does not have.
+func varemara(handlers ...slog.Handler) {
+	a := Account{20}
+	err := pay(&a)
+	for _, h := range handlers {
+		l := slog.New(h)
+		defer l.Free()
+		l.Error("payment", "err", err)
+	}
+	traced := tracer{handlers[1]}
+	l := slog.New(&traced)
+	defer l.Free()
+	l.Info("traced")
+}
+
+// A tracer is a handler of a program: it adds the route of the call.
+type tracer struct{ next slog.Handler }
+
+func (t *tracer) Enabled(level slog.Level) bool { return t.next.Enabled(level) }
+
+func (t *tracer) Handle(r slog.Record) cant {
+	r = r.Clone()
+	route := ""
+	for i, s := range runtime.CaptureRoute(context.temp, 3) { // without Logger.Info, Logger.log and Handle
+		if i > 0 {
+			route = strings.Concat(context.temp, route, "->")
+		}
+		route = strings.Concat(context.temp, route, runtime.StepName(&s))
+	}
+	r.AddAttrs(slog.String("route", route))
+	try t.next.Handle(r)
+	return
+}
+
+func (t *tracer) WithAttrs(attrs []slog.Attr, a mem.Allocator = context.allocator) slog.Handler {
+	return t.next.WithAttrs(attrs, a)
+}
+
+func (t *tracer) WithGroup(name string, a mem.Allocator = context.allocator) slog.Handler {
+	return t.next.WithGroup(name, a)
+}
+
+func (t *tracer) Free() {}

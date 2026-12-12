@@ -1,0 +1,292 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/slog/record.go.
+
+package slog
+
+import (
+	"mem"
+	"runtime"
+	"time"
+	"unsafe"
+)
+
+const nAttrsInline = 5
+
+// A Site says where a log call stands. It takes the place of the program
+// counter of Go's Record: a call of a function with //vare:caller knows
+// its file and its line, and the route knows the function.
+//
+// A function of a program that wraps a Logger has //vare:caller too, asks
+// [runtime.Caller] and [runtime.CallerFunc], and gives the Site to
+// [NewRecord].
+type Site struct {
+	Func *runtime.FuncDesc // the function that has the call; nil when it is not known
+	File string            // "" when it is not known
+	Line int
+}
+
+// A Record holds information about a log event.
+// Copies of a Record share state.
+// Do not modify a Record after handing out a copy to it.
+// Call [NewRecord] to create a new Record.
+// Use [Record.Clone] to create a copy with no shared state.
+//
+// A Record is for the time of one log call. It has room for five Attrs
+// in itself; the list of the others is memory of the allocator that
+// NewRecord got, which is never given back by the Record: it is
+// context.temp, or the memory of the log call.
+type Record struct {
+	// The time at which the output method (Log, Info, etc.) was called.
+	Time time.Time
+
+	// The log message.
+	Message string
+
+	// The level of the event.
+	Level Level
+
+	// Where the log call stands. The zero Site when that is not known.
+	Site Site
+
+	// Allocation optimization: an inline array sized to hold
+	// the majority of log calls (based on examination of open-source
+	// code). It holds the start of the list of Attrs.
+	front [nAttrsInline]Attr
+
+	// The number of Attrs in front.
+	nFront int
+
+	// The list of Attrs except for those in front.
+	// Invariants:
+	//   - len(back) > 0 iff nFront == len(front)
+	//   - Unused array elements are zero. Used to detect mistakes.
+	back []Attr
+
+	alloc mem.Allocator // what back is made in
+}
+
+// NewRecord creates a [Record] from the given arguments.
+// Use [Record.AddAttrs] to add attributes to the Record.
+//
+// NewRecord is intended for logging APIs that want to support a [Handler] as
+// a backend.
+//
+// Does not allocate: a is kept for the Attrs after the fifth.
+func NewRecord(t time.Time, level Level, msg string, site Site = Site{}, a mem.Allocator = context.temp) Record {
+	return Record{
+		Time:    t,
+		Message: msg,
+		Level:   level,
+		Site:    site,
+		alloc:   a,
+	}
+}
+
+// Clone returns a copy of the record with no shared state.
+// The original record and the clone can both be modified
+// without interfering with each other.
+//
+// Allocates nothing by itself: an Attr that is added to the clone after
+// the fifth makes a list of its own, in memory of a.
+func (r Record) Clone(a mem.Allocator = context.temp) Record {
+	r.back = r.back[:len(r.back):len(r.back)] // prevent AddAttrs from mutating shared array
+	r.alloc = a
+	return r
+}
+
+// NumAttrs returns the number of attributes in the [Record].
+func (r Record) NumAttrs() int {
+	return r.nFront + len(r.back)
+}
+
+// Attrs calls f on each Attr in the [Record].
+// Iteration stops if f returns false.
+func (r Record) Attrs(f func(Attr) bool) {
+	for i := 0; i < r.nFront; i++ {
+		if !f(r.front[i]) {
+			return
+		}
+	}
+	for _, a := range r.back {
+		if !f(a) {
+			return
+		}
+	}
+}
+
+// AddAttrs appends the given Attrs to the [Record]'s list of Attrs.
+// It omits empty groups.
+func (r *Record) AddAttrs(attrs ...Attr) {
+	for i := range attrs {
+		if !attrs[i].Value.isEmptyGroup() {
+			r.add(attrs[i], len(attrs)-i)
+		}
+	}
+}
+
+// Add converts the args to Attrs as described in [Logger.Log],
+// then appends the Attrs to the [Record]'s list of Attrs.
+// It omits empty groups.
+func (r *Record) Add(args ...any) {
+	var a Attr
+	for len(args) > 0 {
+		a, args = argsToAttr(args)
+		if a.Value.isEmptyGroup() {
+			continue
+		}
+		if r.nFront < len(r.front) {
+			r.front[r.nFront] = a
+			r.nFront++
+		} else {
+			r.add(a, countAttrs(args)+1)
+		}
+	}
+}
+
+// add appends a to the list. When the list is full it gets room for at
+// least more Attrs, of which a is one.
+func (r *Record) add(a Attr, more int) {
+	if r.nFront < len(r.front) {
+		r.front[r.nFront] = a
+		r.nFront++
+		return
+	}
+	n := len(r.back)
+	// Check if a copy was modified by slicing past the end
+	// and seeing if the Attr there is non-zero.
+	if cap(r.back) > n && !r.back[:n+1][n].isEmpty() {
+		// Don't panic; copy and muddle through.
+		r.enlarge(more + 1)
+		r.back = r.back[:n+1]
+		r.back[n] = String("!BUG", "AddAttrs unsafely called on copy of Record made without using Record.Clone")
+		n++
+	}
+	if cap(r.back) == n {
+		r.enlarge(more)
+	}
+	r.back = r.back[:n+1]
+	r.back[n] = a
+}
+
+// enlarge moves the list to a new block with room for at least more Attrs
+// after those that it has. The old one stays: a copy of the Record may
+// have it.
+func (r *Record) enlarge(more int) {
+	n := len(r.back)
+	if more < n {
+		more = n
+	}
+	if r.alloc == nil { // a Record that NewRecord did not make
+		r.alloc = context.temp
+	}
+	back := make([]Attr, n+more, r.alloc)
+	copy(back, r.back)
+	r.back = back[:n]
+}
+
+// countAttrs returns the number of Attrs that would be created from args.
+func countAttrs(args []any) int {
+	n := 0
+	for i := 0; i < len(args); i++ {
+		n++
+		if _, ok := args[i].(string); ok {
+			i++
+		}
+	}
+	return n
+}
+
+const badKey = "!BADKEY"
+
+// argsToAttr turns a prefix of the nonempty args slice into an Attr
+// and returns the unconsumed portion of the slice.
+// If args[0] is an Attr, it returns it.
+// If args[0] is a string, it treats the first two elements as
+// a key-value pair.
+// Otherwise, it treats args[0] as a value with a missing key.
+func argsToAttr(args []any) (Attr, []any) {
+	switch x := args[0].(type) {
+	case string:
+		if len(args) == 1 {
+			return String(badKey, x), nil
+		}
+		return Any(x, args[1]), args[2:]
+
+	case Attr:
+		return x, args[1:]
+
+	default:
+		return Any(badKey, args[0]), args[1:]
+	}
+}
+
+// Source describes the location of a line of source code.
+type Source struct {
+	// Function is the package path-qualified function name containing the
+	// source line. If non-empty, this string uniquely identifies a single
+	// function in the program. This may be the empty string if not known.
+	Function string `json:"function"`
+	// File and Line are the file name and line number (1-based) of the source
+	// line. These may be the empty string and zero, respectively, if not known.
+	File string `json:"file"`
+	Line int    `json:"line"`
+}
+
+// group puts the non-zero fields of s into as and returns the slice of them.
+// It is similar to a LogValue method, but we don't want Source
+// to implement LogValuer because it would be resolved before
+// the ReplaceAttr function was called.
+func (s *Source) group(as *[3]Attr) []Attr {
+	n := 0
+	if s.Function != "" {
+		as[n] = String("function", s.Function)
+		n++
+	}
+	if s.File != "" {
+		as[n] = String("file", s.File)
+		n++
+	}
+	if s.Line != 0 {
+		as[n] = Int("line", s.Line)
+		n++
+	}
+	return as[:n]
+}
+
+// isEmpty returns whether the Source struct is nil or only contains zero fields.
+func (s *Source) isEmpty() bool { return s == nil || *s == Source{} }
+
+// Source returns a new Source for the log event using r's Site.
+// If the Site is the zero value, meaning the Record was created without the necessary information
+// or the location is unavailable, then nil is returned.
+//
+// Allocates: the Source and the name of its function are one block of a,
+// which the caller frees with free(s, a).
+func (r Record) Source(a mem.Allocator = context.temp) *Source {
+	if r.Site == (Site{}) {
+		return nil
+	}
+	f := r.Site.Func
+	n := 0
+	if f != nil {
+		n = len(f.Pkg) + 1 + len(f.Name)
+	}
+	size := unsafe.Sizeof(Source{})
+	p := a.Alloc(size+uintptr(n), unsafe.Alignof(Source{}))
+	if p == nil {
+		panic("slog: no memory for a Source")
+	}
+	s := (*Source)(p)
+	*s = Source{File: r.Site.File, Line: r.Site.Line}
+	if f != nil {
+		name := unsafe.Add(p, size)
+		mem.Copy(name, unsafe.Pointer(unsafe.StringData(f.Pkg)), uintptr(len(f.Pkg)))
+		*(*byte)(unsafe.Add(name, len(f.Pkg))) = '.'
+		mem.Copy(unsafe.Add(name, len(f.Pkg)+1), unsafe.Pointer(unsafe.StringData(f.Name)), uintptr(len(f.Name)))
+		s.Function = unsafe.String((*byte)(name), n)
+	}
+	return s
+}
