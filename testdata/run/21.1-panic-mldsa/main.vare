@@ -1,0 +1,10 @@
+package main
+
+// TestRegisterHashLimits of crypto_test.go: MLDSAMu is a number of a hash
+// function, and no hash function.
+import "crypto"
+
+func main() {
+	println(crypto.MLDSAMu.Size(), crypto.MLDSAMu.Available())
+	crypto.RegisterHash(crypto.MLDSAMu, nil)
+}

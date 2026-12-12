@@ -24,6 +24,52 @@ type Options struct {
 	// program: it calls the function rt0 of the runtime (the Start of
 	// the lowered program) with a zero context and its own arguments.
 	Main bool
+
+	// Part says which functions the file defines.
+	Part Part
+}
+
+// A Part is one of the files that a program is written as. A release has
+// two when it has functions of the packages under std/crypto, which are
+// built with other flags than the rest (SPEC §16.5): Main and Crypto. Both
+// files have every type and declare everything; a variable is defined in
+// Main.
+type Part int
+
+// The files of a program.
+const (
+	Whole  Part = iota // the whole program is one file
+	Main               // everything but the bodies of the functions of std/crypto
+	Crypto             // those functions, with copies of the small ones that they use
+)
+
+// IsCrypto reports whether f is a function of the package crypto or of one
+// under it.
+func IsCrypto(f *lower.Func) bool {
+	return strings.HasPrefix(f.Name, "crypto/") || strings.HasPrefix(f.Name, "crypto.")
+}
+
+// isHelper reports whether f belongs to a package of functions of one or two
+// lines, which would be calls between two files. The part Crypto has its own
+// copies of them, which the C compiler can put inline.
+func isHelper(f *lower.Func) bool {
+	return strings.HasPrefix(f.Name, "math/bits.") || strings.HasPrefix(f.Name, "internal/byteorder.")
+}
+
+// copied reports whether the file has a copy of f for itself.
+func (g *generator) copied(f *lower.Func) bool {
+	return g.part == Crypto && f.HasBody && f.Export == "" && isHelper(f)
+}
+
+// defines reports whether the body of f is written into the file.
+func (g *generator) defines(f *lower.Func) bool {
+	switch g.part {
+	case Main:
+		return f.HasBody && !IsCrypto(f)
+	case Crypto:
+		return f.HasBody && (IsCrypto(f) || g.copied(f))
+	}
+	return f.HasBody
 }
 
 // Flags returns the flags that the C of this backend is built with, by
@@ -71,7 +117,8 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		w:         bufio.NewWriter(w),
 		prog:      p,
 		set:       opts.Set,
-		main:      opts.Main,
+		main:      opts.Main && opts.Part != Crypto,
+		part:      opts.Part,
 		structs:   map[*lower.Struct]string{},
 		fields:    map[*lower.Struct][]string{},
 		arrays:    map[string]*arrayType{},
@@ -93,6 +140,7 @@ type generator struct {
 	prog *lower.Program
 	set  *source.Set
 	main bool
+	part Part
 
 	structs   map[*lower.Struct]string   // the C name of every struct type
 	fields    map[*lower.Struct][]string // the C names of its fields
@@ -400,7 +448,7 @@ func (g *generator) file() {
 			g.printf("%s __asm__(%s);\n", g.signature(f), cString([]byte(f.Export)))
 			continue
 		}
-		g.printf("%s;\n", g.signature(f))
+		g.printf("%s%s;\n", g.storage(f), g.signature(f))
 	}
 	if g.prog.Check != nil {
 		g.printf("\nstatic _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {\n")
@@ -411,6 +459,50 @@ func (g *generator) file() {
 	if len(g.prog.Data)+len(g.prog.Globals) > 0 {
 		g.printf("\n/* Constant bytes and variables. */\n")
 	}
+	if g.part == Crypto {
+		g.declareData()
+	} else {
+		g.defineData()
+	}
+
+	for _, f := range g.prog.Funcs {
+		if g.defines(f) {
+			g.function(f)
+		}
+	}
+	if g.main {
+		g.thread()
+		g.start()
+	}
+}
+
+// storage returns what stands before the declaration and the definition of
+// f: a copy of a function that another file has too belongs to this one.
+// (At -O1 gcc puts a function inline only when it is said to be so.)
+func (g *generator) storage(f *lower.Func) string {
+	if g.copied(f) {
+		return "__attribute__((unused)) static inline "
+	}
+	return ""
+}
+
+// declareData declares the constant bytes and the variables, which the part
+// Main defines.
+func (g *generator) declareData() {
+	for _, d := range g.prog.Data {
+		g.printf("extern const uint8_t %s[%d];\n", g.symbols[d], len(d.Bytes)+1)
+	}
+	for _, v := range g.prog.Globals {
+		if v.Extern != "" {
+			g.global0(v)
+			continue
+		}
+		g.printf("extern %s;\n", g.globalDecl(v))
+	}
+}
+
+// defineData writes the constant bytes and the variables with their values.
+func (g *generator) defineData() {
 	for _, d := range g.prog.Data {
 		// One byte more than the text: the 0 that ends a C string.
 		g.printf("const uint8_t %s[%d] = %s;\n", g.symbols[d], len(d.Bytes)+1, cString(d.Bytes))
@@ -424,16 +516,6 @@ func (g *generator) file() {
 	}
 	for _, v := range g.prog.Globals {
 		g.global0(v)
-	}
-
-	for _, f := range g.prog.Funcs {
-		if f.HasBody {
-			g.function(f)
-		}
-	}
-	if g.main {
-		g.thread()
-		g.start()
 	}
 }
 

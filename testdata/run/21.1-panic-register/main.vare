@@ -1,0 +1,6 @@
+package main
+
+// RegisterHash for a number that is no hash function.
+import "crypto"
+
+func main() { crypto.RegisterHash(crypto.Hash(0), nil) }

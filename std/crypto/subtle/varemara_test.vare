@@ -1,0 +1,46 @@
+package subtle
+
+import (
+	"math"
+	"testing"
+)
+
+// The tests that are not in Go.
+
+// TestConstantTimeSelect: any v but 0 stands for 1, as in Go.
+func TestConstantTimeSelect(t *testing.T) {
+	for _, v := range []int{1, 2, -1, math.MinInt64, math.MaxInt64, 1 << 32} {
+		if got := ConstantTimeSelect(v, 7, -9); got != 7 {
+			t.Errorf("ConstantTimeSelect(%d, 7, -9) = %d", v, got)
+		}
+	}
+	if got := ConstantTimeSelect(0, 7, -9); got != -9 {
+		t.Errorf("ConstantTimeSelect(0, 7, -9) = %d", got)
+	}
+}
+
+// TestConstantTimeLessOrEqAll: the answer is right for numbers that Go's
+// documentation says nothing about, as Go's is.
+func TestConstantTimeLessOrEqAll(t *testing.T) {
+	list := []int{math.MinInt64, math.MinInt64 + 1, -1 << 32, -2, -1, 0, 1, 2, 1 << 31, 1 << 32, math.MaxInt64 - 1, math.MaxInt64}
+	for i, x := range list {
+		for j, y := range list {
+			want := 0
+			if i <= j {
+				want = 1
+			}
+			if got := ConstantTimeLessOrEq(x, y); got != want {
+				t.Errorf("ConstantTimeLessOrEq(%d, %d) = %d, want %d", x, y, got, want)
+			}
+		}
+	}
+}
+
+// TestWithDataIndependentTiming: the function is called, once.
+func TestWithDataIndependentTiming(t *testing.T) {
+	n := 0
+	WithDataIndependentTiming(func() { WithDataIndependentTiming(func() { n++ }) })
+	if n != 1 {
+		t.Errorf("called %d times", n)
+	}
+}

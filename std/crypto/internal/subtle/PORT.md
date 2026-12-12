@@ -1,0 +1,34 @@
+# `crypto/internal/subtle`, ported
+
+Source: Go 1.27.3, `reference/go/src/crypto/internal/fips140/subtle` (`constant_time.go`, `xor.go`, `xor_generic.go`, and the test `constant_time_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+
+Ported from audited code; this port itself has not been audited.
+
+The functions of `crypto/subtle` that work on slices, and `ConstantTimeLessOrEqBytes`, which is only here. Only the packages of the library can import it. `std/crypto/subtle/PORT.md` says what is constant in time, what changed in `XORBytes`, and has the list for SIMD.
+
+## Changed
+
+- `xorBytes` takes the three slices, and Go's the addresses of their first bytes, for its assembly. It takes words one after the other where Go makes slices of words.
+- The two buffers of 8 bytes in `ConstantTimeLessOrEqBytes` are arrays, so it takes no memory.
+
+## Left out
+
+`supportsUnaligned`: a pointer to a word is at a multiple of its size here (SPEC §7.1). `xor_asm.go` and the assembly.
+
+## Errors and their tags
+
+None. The panics are those of `crypto/subtle`.
+
+## Memory
+
+No function takes memory.
+
+## SIMD
+
+See `std/crypto/subtle/PORT.md`.
+
+## Tests
+
+| Go's file | Tests there | Ported | Left out |
+|---|---|---|---|
+| `constant_time_test.go` | 1 | 1 | |

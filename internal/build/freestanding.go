@@ -154,6 +154,13 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	if takesFlag(cc, noLoopCalls) {
 		flags = append(flags, noLoopCalls)
 	}
+	srcs, err := compileCrypto(cc, work, flags, srcs)
+	if err != nil {
+		return err
+	}
+	// The functions of std/crypto are an object file already.
+	assembled = append(assembled, srcs[1:]...)
+	srcs = srcs[:1]
 	if len(assembled) == 0 {
 		return RunCC(cc, flags, srcs, opts.Output)
 	}

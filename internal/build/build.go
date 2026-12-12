@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/rm4n0s/errors"
 
@@ -223,12 +224,14 @@ func Build(opts Options) (*Result, error) {
 	} else {
 		opts.Timings.start(StageWriteC)
 	}
-	srcs, err := writeParts(work, prog, unit, res.Set)
+	mode := opts.mode()
+	apart := mode == ModeRelease && hasCrypto(prog)
+	srcs, err := writeParts(work, prog, unit, res.Set, apart)
 	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		if _, err := writeParts(opts.Keep, prog, unit, res.Set); err != nil {
+		if _, err := writeParts(opts.Keep, prog, unit, res.Set, apart); err != nil {
 			return res, err
 		}
 	}
@@ -238,10 +241,6 @@ func Build(opts Options) (*Result, error) {
 		assembled, err := writeAssembly(work, pkgs)
 		if err != nil {
 			return res, err
-		}
-		mode := ModePlain
-		if opts.Release {
-			mode = ModeRelease
 		}
 		return res, freestandingC(cc, mode, work, opts, srcs, assembled)
 	}
@@ -254,15 +253,6 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 
-	mode := ModePlain
-	switch {
-	case opts.Threads:
-		mode = ModeThreads
-	case opts.Sanitize:
-		mode = ModeSanitize
-	case opts.Release:
-		mode = ModeRelease
-	}
 	// What the packages use of C (SPEC §14): the headers first, since a
 	// declaration that does not fit one is a mistake of the program.
 	objects, err := buildGlue(cc, mode, work, opts.Keep, pkgs, res.Diags)
@@ -279,7 +269,30 @@ func Build(opts Options) (*Result, error) {
 	}
 	compiled = append(compiled, assembled...)
 	srcs = append(append(append(srcs, objects...), compiled...), linkFlags...)
-	return res, RunCC(cc, CCFlags(cc, mode), srcs, opts.Output)
+	flags := CCFlags(cc, mode)
+	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
+		return res, err
+	}
+	return res, RunCC(cc, flags, srcs, opts.Output)
+}
+
+// mode returns how the C of the program is built.
+func (o *Options) mode() string {
+	switch {
+	case o.Threads:
+		return ModeThreads
+	case o.Sanitize:
+		return ModeSanitize
+	case o.Release:
+		return ModeRelease
+	}
+	return ModePlain
+}
+
+// hasCrypto reports whether the program has a function of a package under
+// std/crypto.
+func hasCrypto(prog *lower.Program) bool {
+	return slices.ContainsFunc(prog.Funcs, cgen.IsCrypto)
 }
 
 // loadFor loads the packages of the program, or of the tests of a package.
@@ -334,34 +347,45 @@ func fileNames(pkgs []*Package, set *source.Set) map[string]string {
 
 // writeParts writes the files of the program for the C compiler into dir: the
 // object file unit, or the program as C when there is none.
-func writeParts(dir string, prog *lower.Program, unit *obj.Unit, set *source.Set) ([]string, error) {
+func writeParts(dir string, prog *lower.Program, unit *obj.Unit, set *source.Set, apart bool) ([]string, error) {
 	if unit != nil {
 		return writeObject(dir, unit, prog)
 	}
-	return writeC(dir, prog, set)
+	return writeC(dir, prog, set, apart)
 }
 
+// cryptoFile is the file of C with the functions of the packages under
+// std/crypto, in a release.
+const cryptoFile = "crypto.c"
+
 // writeC writes the program as C into the directory dir, which it makes
-// when it is not there: the file program.c, and for a program that starts
-// threads the file threads.c, the part of the layer to the system that is
-// written in C (SPEC §16.6). It returns the files, for the C compiler.
-func writeC(dir string, prog *lower.Program, set *source.Set) ([]string, error) {
-	name := filepath.Join(dir, "program.c")
+// when it is not there: the file program.c; with apart the functions of
+// std/crypto in a second file, crypto.c, for the flags of cryptoFlags; and for
+// a program that starts threads the file threads.c, the part of the layer to
+// the system that is written in C (SPEC §16.6). It returns the files, for the
+// C compiler.
+func writeC(dir string, prog *lower.Program, set *source.Set, apart bool) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", filepath.Join(dir, "program.c"))
 	}
-	file, err := os.Create(name)
-	if err != nil {
-		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+	type part struct {
+		name string
+		opts cgen.Options
 	}
-	if err := cgen.Generate(file, prog, cgen.Options{Set: set, Main: prog.Start != nil}); err != nil {
-		_ = file.Close()
-		return nil, err
+	main := cgen.Options{Set: set, Main: prog.Start != nil}
+	parts := []part{{"program.c", main}}
+	if apart {
+		main.Part = cgen.Main
+		parts = []part{{"program.c", main}, {cryptoFile, cgen.Options{Set: set, Part: cgen.Crypto}}}
 	}
-	if err := file.Close(); err != nil {
-		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+	var srcs []string
+	for _, p := range parts {
+		name := filepath.Join(dir, p.name)
+		if err := generate(name, prog, p.opts); err != nil {
+			return nil, err
+		}
+		srcs = append(srcs, name)
 	}
-	srcs := []string{name}
 	if prog.Thread != nil {
 		threads := filepath.Join(dir, "threads.c")
 		if err := os.WriteFile(threads, []byte(cgen.Threads), 0o644); err != nil {
@@ -370,6 +394,22 @@ func writeC(dir string, prog *lower.Program, set *source.Set) ([]string, error) 
 		srcs = append(srcs, threads)
 	}
 	return srcs, nil
+}
+
+// generate writes one file of C of the program.
+func generate(name string, prog *lower.Program, opts cgen.Options) error {
+	file, err := os.Create(name)
+	if err != nil {
+		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+	}
+	if err := cgen.Generate(file, prog, opts); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+	}
+	return nil
 }
 
 const (

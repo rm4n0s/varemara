@@ -1,0 +1,11 @@
+package main
+
+// TestXorBytesPanic of xor_test.go of crypto/subtle: an operand starts in the
+// middle of the result.
+import "crypto/subtle"
+
+func main() {
+	var x [3]byte
+	var y [2]byte
+	subtle.XORBytes(x[:], y[:], x[1:])
+}

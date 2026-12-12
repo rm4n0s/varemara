@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 
 	"github.com/rm4n0s/errors"
 
@@ -78,6 +79,41 @@ func CCFlags(cc, mode string) []string {
 		return flags
 	}
 	return append(flags, "-O0", "-g")
+}
+
+// cryptoFlags returns the flags for the file crypto.c, the functions of the
+// packages under std/crypto in a release (SPEC §16.5): those of the rest of
+// the program, with -O1 in place of -O2 and without the passes that write
+// vectors. The code of those packages has no branch and no index that depends
+// on a secret. No flag of a C compiler promises that the machine code has
+// none either, but the passes of -O2 are the ones that look for conditions
+// in a calculation and turn it into jumps.
+func cryptoFlags(flags []string) []string {
+	var out []string
+	for _, f := range flags {
+		if f == "-O2" {
+			f = "-O1"
+		}
+		out = append(out, f)
+	}
+	return append(out, "-fno-tree-vectorize", "-fno-tree-slp-vectorize")
+}
+
+// compileCrypto compiles the file crypto.c of srcs, when it is there, into an
+// object file in work with the flags of cryptoFlags, and returns srcs with
+// that object in its place.
+func compileCrypto(cc, work string, flags, srcs []string) ([]string, error) {
+	i := slices.IndexFunc(srcs, func(s string) bool { return s == filepath.Join(work, cryptoFile) })
+	if i < 0 {
+		return srcs, nil
+	}
+	object := filepath.Join(work, "crypto.o")
+	if err := RunCC(cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object); err != nil {
+		return nil, err
+	}
+	out := slices.Clone(srcs)
+	out[i] = object
+	return out, nil
 }
 
 // noCRCLoops turns off the pass -foptimize-crc of gcc, which is a part of

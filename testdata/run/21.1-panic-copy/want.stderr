@@ -1,0 +1,2 @@
+panic: subtle: slices have different lengths
+route: main->ConstantTimeCopy->ConstantTimeCopy

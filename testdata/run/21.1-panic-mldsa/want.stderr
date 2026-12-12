@@ -1,0 +1,2 @@
+panic: crypto: cannot RegisterHash for MLDSAMu
+route: main->RegisterHash

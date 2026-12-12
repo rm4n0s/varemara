@@ -50,7 +50,7 @@ func (g *generator) function(f *lower.Func) {
 	g.line, g.lineFile = 0, ""
 	g.pos = f.Pos
 	g.lineDirective()
-	g.printf("%s {\n", g.signature(f))
+	g.printf("%s%s {\n", g.storage(f), g.signature(f))
 	g.depth = 1
 	for _, l := range f.Locals {
 		if lower.Sizeof(l.Type) == 0 {

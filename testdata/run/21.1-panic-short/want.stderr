@@ -1,0 +1,2 @@
+panic: subtle.XORBytes: dst too short
+route: main->XORBytes->XORBytes

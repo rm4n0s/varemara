@@ -1,0 +1,12 @@
+package main
+
+// TestXorBytesPanic of xor_test.go of crypto/subtle: no room for the result.
+import "crypto/subtle"
+
+func main() {
+	var dst [1]byte
+	var x [2]byte
+	var y [3]byte
+	println(subtle.XORBytes(nil, nil, y[:]), subtle.XORBytes(dst[:], x[:1], y[:]))
+	subtle.XORBytes(dst[:], x[:], y[:])
+}

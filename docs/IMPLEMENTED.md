@@ -2397,3 +2397,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Tests:** every finding about what the code does has a test that was seen to fail without its fix. `internal/netfd`, `internal/dnsmessage`, `net`, `net/textproto`, `mime`, `mime/multipart` and `os/exec` pass natively, with gcc sanitized and with clang optimized, and all but `internal/dnsmessage` under the thread sanitizer of clang; the programs of steps 20.x and 15.1 pass in every variant of the end-to-end tests.
 - **Deviations and follow-ups:**
   - `os.File.Write` does not say how much it wrote before it failed: `docs/QUESTIONS.md` 147.
+
+## 21.1 `crypto/subtle`, `crypto`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.1-subtle
+- **Summary:** the comparisons and copies that take the same time for every content, the numbers of the hash functions and the interfaces of keys; and a release builds the packages under `std/crypto` with flags of their own.
+- **Main files:** `std/crypto/{crypto,subtle/*,internal/constanttime/*,internal/alias/*,internal/subtle/*}`; `internal/cgen/cgen.go` (`Part`), `internal/build/{build,cc,freestanding}.go` (`cryptoFlags`, `compileCrypto`), SPEC §16.5; two questions.
+- **Tests:** 17 in five packages; the programs `testdata/run/21.1-panic-*`. `TestCryptoFlags` reads the commands that gcc and clang get and what is in the two files, `TestFreestandingCrypto` the same for an object file without an operating system.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent:** `crypto` 37 of 37, `crypto/subtle` 8 of 8.
+  - **The machine code was read** for the native backend, gcc 16.2.1 and clang 23.1.6 in a release: no conditional jump on the content in `crypto/subtle`. The native backend has no optimizer that could write one.
+  - **`TestSignMessage` of Go waits for `crypto/rsa`** (21.10).

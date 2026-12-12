@@ -1,0 +1,165 @@
+package crypto
+
+import (
+	"hash"
+	"hash/crc32"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Go's TestSignMessage signs with an RSA key and waits for crypto/rsa. These
+// tests ask the same of keys that are made for them.
+
+// A testKey signs by giving back what it got, after its name.
+type testKey struct{ name byte }
+
+func (k *testKey) Public() PublicKey { return k }
+
+func (k *testKey) Sign(rand io.Reader, digest []byte, opts SignerOpts, a mem.Allocator = context.allocator) []byte cant NoDigest {
+	if len(digest) == 0 {
+		fail NoDigest("nothing to sign")
+	}
+	b := make([dynamic]byte, 0, 1+len(digest), a)
+	b = append(b, k.name)
+	b = append(b, digest...)
+	return b[:]
+}
+
+// A messageKey has SignMessage too.
+type messageKey struct{ testKey testKey }
+
+func (k *messageKey) Public() PublicKey { return k }
+
+func (k *messageKey) Sign(rand io.Reader, digest []byte, opts SignerOpts, a mem.Allocator = context.allocator) []byte cant Unimplemented {
+	fail Unimplemented("unimplemented")
+}
+
+func (k *messageKey) SignMessage(rand io.Reader, msg []byte, opts SignerOpts, a mem.Allocator = context.allocator) []byte cant {
+	return try k.testKey.Sign(rand, msg, opts, a)
+}
+
+// newCRC stands for a hash function that a program registers.
+func newCRC(a mem.Allocator) hash.Hash {
+	h := new(crc32.Digest, a)
+	*h = crc32.NewIEEE()
+	return h
+}
+
+func TestSignMessage(t *testing.T) {
+	RegisterHash(MD4, newCRC)
+	defer func() { hashes[MD4] = nil }()
+
+	k := testKey{'k'}
+	msg := []byte{'1', '2', '3', '4', '5', '6', '7', '8', '9'}
+	for _, test := range []struct {
+		key  Signer
+		opts Hash
+		want string
+	}{
+		{&k, MD4, "k\xcb\xf4\x39\x26"}, // the digest is signed
+		{&k, 0, "k123456789"},          // the message is
+		{&messageKey{testKey{'m'}}, MD4, "m123456789"},
+		{&messageKey{testKey{'m'}}, 0, "m123456789"},
+	} {
+		got, err := SignMessage(test.key, nil, msg, test.opts)
+		if err != nil {
+			t.Errorf("SignMessage failed: %v", err)
+			continue
+		}
+		if s := strings.FromBytes(got, context.temp); s != test.want {
+			t.Errorf("SignMessage with %s = %q, want %q", test.opts.String(context.temp), s, test.want)
+		}
+		free(got)
+	}
+}
+
+func TestSignMessageErrors(t *testing.T) {
+	k := testKey{'k'}
+	_, err := SignMessage(&k, nil, nil, RIPEMD160)
+	if err == nil || !err.HasRoute(SignMessage.HashUnavailable) {
+		t.Fatalf("the error is %v", err)
+	}
+	if name, _ := err.String("hash"); name != "RIPEMD-160" {
+		t.Errorf("the hash is %q", name)
+	}
+	if _, err := SignMessage(&k, nil, nil, Hash(0)); err == nil || !err.HasRoute(SignMessage->testKey.Sign.NoDigest) {
+		t.Errorf("the error of the key is %v", err)
+	}
+	m := messageKey{k}
+	if _, err := m.Sign(nil, nil, Hash(0)); err == nil || !err.HasRoute(messageKey.Sign.Unimplemented) {
+		t.Errorf("the error is %v", err)
+	}
+}
+
+func TestHash(t *testing.T) {
+	names := []string{
+		MD4: "MD4", MD5: "MD5", SHA1: "SHA-1", SHA224: "SHA-224", SHA256: "SHA-256", SHA384: "SHA-384", SHA512: "SHA-512",
+		MD5SHA1: "MD5+SHA1", RIPEMD160: "RIPEMD-160", SHA3_224: "SHA3-224", SHA3_256: "SHA3-256", SHA3_384: "SHA3-384",
+		SHA3_512: "SHA3-512", SHA512_224: "SHA-512/224", SHA512_256: "SHA-512/256", BLAKE2s_256: "BLAKE2s-256",
+		BLAKE2b_256: "BLAKE2b-256", BLAKE2b_384: "BLAKE2b-384", BLAKE2b_512: "BLAKE2b-512", MLDSAMu: "ML-DSA μ message representative",
+	}
+	if len(names) != int(maxHash) {
+		t.Fatalf("%d names for %d hash functions", len(names), int(maxHash)-1)
+	}
+	for i, want := range names {
+		h := Hash(i)
+		if i == 0 {
+			want = "unknown hash value 0"
+		} else if h.Size() < 16 || h.Size() > 64 {
+			t.Errorf("%s.Size() = %d", want, h.Size())
+		}
+		got := h.String()
+		defer strings.Free(got)
+		if got != want {
+			t.Errorf("Hash(%d).String() = %q, want %q", i, got, want)
+		}
+		if h.HashFunc() != h {
+			t.Errorf("%s.HashFunc() is another one", want)
+		}
+	}
+	if got := Hash(77).String(context.temp); got != "unknown hash value 77" {
+		t.Errorf("Hash(77).String() = %q", got)
+	}
+	if Hash(0).Available() || maxHash.Available() || MLDSAMu.Available() {
+		t.Error("what is no hash function is available")
+	}
+}
+
+// TestMLDSAMu is Go's test of that name. (Its panics are the programs
+// testdata/run/21.1-panic-hash and 21.1-panic-mldsa.)
+func TestMLDSAMu(t *testing.T) {
+	h := MLDSAMu
+	if got := h.Size(); got != 64 {
+		t.Errorf("MLDSAMu.Size() = %d, want 64", got)
+	}
+	if h.Available() {
+		t.Error("MLDSAMu.Available() = true, want false")
+	}
+	if got := h.HashFunc(); got != h {
+		t.Errorf("MLDSAMu.HashFunc() = %v, want itself", got)
+	}
+}
+
+// TestNew: a registered hash is memory of the allocator that New is given.
+func TestNew(t *testing.T) {
+	RegisterHash(BLAKE2s_256, newCRC)
+	defer func() { hashes[BLAKE2s_256] = nil }()
+	if !BLAKE2s_256.Available() {
+		t.Fatal("not available")
+	}
+	a := mem.NewTracking(context.allocator)
+	defer a.Destroy()
+	h := BLAKE2s_256.New(a)
+	if a.Live() != 1 {
+		t.Errorf("%d blocks for a hash", a.Live())
+	}
+	if h.Size() != 4 {
+		t.Errorf("Size() = %d", h.Size())
+	}
+	hash.Free(h, a)
+	if a.Live() != 0 {
+		t.Errorf("%d blocks after Free", a.Live())
+	}
+}

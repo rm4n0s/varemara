@@ -1,0 +1,9 @@
+package main
+
+// A hash function that the library does not have and nothing registered.
+import "crypto"
+
+func main() {
+	println(crypto.SHA512_256.Size(), crypto.BLAKE2b_384.Available())
+	crypto.BLAKE2b_384.New()
+}

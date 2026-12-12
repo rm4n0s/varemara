@@ -1,0 +1,9 @@
+package main
+
+// ConstantTimeCopy of two slices that have not the same length.
+import "crypto/subtle"
+
+func main() {
+	var x [3]byte
+	subtle.ConstantTimeCopy(1, x[:], x[:2])
+}

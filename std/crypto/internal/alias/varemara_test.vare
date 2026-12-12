@@ -1,0 +1,33 @@
+package alias
+
+import "testing"
+
+// Go has no test of this package.
+
+func TestOverlap(t *testing.T) {
+	var b [20]byte
+	var other [20]byte
+	for _, test := range []struct {
+		x, y         []byte
+		any, inexact bool
+	}{
+		{b[:], b[:], true, false},
+		{b[:5], b[:20], true, false}, // the same start
+		{b[:5], b[5:], false, false},
+		{b[5:], b[:5], false, false},
+		{b[:6], b[5:], true, true},
+		{b[5:], b[:6], true, true},
+		{b[3:4], b[:], true, true},
+		{b[:0], b[:], false, false},
+		{nil, b[:], false, false},
+		{nil, nil, false, false},
+		{b[:], other[:], false, false},
+	} {
+		if got := AnyOverlap(test.x, test.y); got != test.any {
+			t.Errorf("AnyOverlap(%d bytes, %d bytes) = %v, want %v", len(test.x), len(test.y), got, test.any)
+		}
+		if got := InexactOverlap(test.x, test.y); got != test.inexact {
+			t.Errorf("InexactOverlap(%d bytes, %d bytes) = %v, want %v", len(test.x), len(test.y), got, test.inexact)
+		}
+	}
+}

@@ -2234,3 +2234,19 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** Nothing changed in `os`: the review was about networking, and the errors of `os` are used far from here.
 
 **If you choose otherwise.** `os.File.Write` and `WriteAt` put `written` on their errors. `Buffers.WriteTo` needs no change.
+
+## 148. How the packages under `std/crypto` get flags of their own (2026-12-12, step 21.1)
+
+**The question.** The plan asks for `-O1` without vectorizing for the packages under `std/crypto` in a release, as a flag for each package. The C backend writes one file for the whole program, and a C compiler has one set of flags for a file.
+
+**What I chose.** A release that reaches a function of `crypto` or of a package under it is two files of C: `crypto.c` has the bodies of those functions, `program.c` everything else. `crypto.c` has its own copies, `static inline`, of the functions of `math/bits` and `internal/byteorder`, so that a rotation is no call. A program without `crypto` is built as before, and so is every build that is no release.
+
+**If you choose otherwise.** The whole program with `-O1` as soon as it has `crypto` is less code in the compiler and makes everything else slower. Attributes on the functions (`optimize("O1")`) exist in gcc only, and its manual says that they are for debugging.
+
+## 149. `crypto.Hash.New` takes an allocator (2026-12-12, step 21.1)
+
+**The question.** `sha256.New()` returns a value, as the hashes of `std/hash` do. `crypto.SHA256.New()` finds its hash when the program runs, so its result is an interface that holds a pointer, and somebody owns what it points to.
+
+**What I chose.** `func (h Hash) New(a mem.Allocator = context.allocator) hash.Hash`, freed with `hash.Free(h, a)`, and `RegisterHash` takes a function with that parameter. The methods of `Signer`, `MessageSigner` and `Decrypter` that return bytes take an allocator too.
+
+**If you choose otherwise.** Without the parameter, the memory comes from `context.allocator` always, which is one way less to write it and none to choose.

@@ -1,0 +1,87 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/subtle/xor_test.go.
+
+package subtle
+
+import (
+	"bytes"
+	"math/rand"
+	"testing"
+)
+
+func TestXORBytes(t *testing.T) {
+	r := rand.New(rand.NewSource(3))
+	defer r.Free()
+	for n := 1; n <= 1024; n++ {
+		if n > 16 {
+			n += n >> 3 // (as Go's does when it is told to be short)
+		}
+		// (Go tries 8 of each. A word starts at 0, and nowhere else.)
+		for _, alignP := range []int{0, 1, 4, 7} {
+			for _, alignQ := range []int{0, 3, 7} {
+				for _, alignD := range []int{0, 5, 7} {
+					testXORBytes(t, &r, n, alignP, alignQ, alignD)
+				}
+			}
+		}
+		freeAll(context.temp)
+	}
+}
+
+func testXORBytes(t *testing.T, r *rand.Rand, n, alignP, alignQ, alignD int) {
+	p := make([]byte, alignP+n, alignP+n+100, context.temp)[alignP:]
+	q := make([]byte, alignQ+n, alignQ+n+100, context.temp)[alignQ:]
+	if n&1 != 0 {
+		p = p[:n]
+	} else {
+		q = q[:n]
+	}
+	_, _ = r.Read(p)
+	_, _ = r.Read(q)
+
+	d := make([]byte, alignD+n+100, context.temp)
+	_, _ = r.Read(d)
+
+	want := bytes.Clone(d, context.temp)
+	for i := range n {
+		want[alignD+i] = p[i] ^ q[i]
+	}
+	zero := make([]byte, n, context.temp)
+
+	check := func(nn int, got, want []byte) {
+		if !bytes.Equal(got, want) {
+			t.Errorf("n=%d alignP=%d alignQ=%d alignD=%d:\n\tp = %x\n\tq = %x\n\td = %x\n\twant %x\n", n, alignP, alignQ, alignD, p, q, got, want)
+		} else if nn != n {
+			t.Errorf("n=%d alignP=%d alignQ=%d alignD=%d: got %d, want %d", n, alignP, alignQ, alignD, nn, n)
+		}
+	}
+	check(XORBytes(d[alignD:], p, q), d, want)
+	p1 := bytes.Clone(p, context.temp)
+	check(XORBytes(p, p, q), p, want[alignD:alignD+n])
+	check(XORBytes(q, p1, q), q, want[alignD:alignD+n])
+	check(XORBytes(p, p, p), p, zero)
+	check(XORBytes(p1, q, q), p1, zero)
+}
+
+// (Go's TestXorBytesPanic is the programs testdata/run/21.1-panic-short and
+// 21.1-panic-overlap.)
+
+// TestXORBytesBoundary: Go's slices end at a page that cannot be read. Here
+// they are blocks of exactly their size, and the address sanitizer finds a
+// read past one of them.
+func TestXORBytesBoundary(t *testing.T) {
+	for i := 1; i <= 1000; i++ {
+		if i > 64 {
+			i += 12
+		}
+		safe, block := make([]byte, i), make([]byte, i)
+		defer free(safe)
+		defer free(block)
+		XORBytes(block, safe, safe)
+		XORBytes(safe, block, safe)
+		XORBytes(safe, safe, block)
+	}
+}

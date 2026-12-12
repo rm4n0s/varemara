@@ -1,0 +1,2 @@
+panic: crypto: requested hash function unavailable: BLAKE2b-384
+route: main->Hash.New
