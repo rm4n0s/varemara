@@ -52,17 +52,20 @@ func (l *linker) Symbol(x any) int32 { return l.ids[x] }
 // program declares with //vare:extern, and may call its functions by their
 // symbols.
 //
+// linking is called when the code is written and the rest begins, for who
+// measures the stages; it may be nil.
+//
 // It fails with the tag NativeNotYet for a program with a construct that the
 // backend cannot build yet, and with UndefinedSymbol for a reference to
 // something that nothing defines.
-func Compile(p *lower.Program, objects []*asm.Object, entry string) (*obj.Image, error) {
-	return compile(p, objects, entry, runtime.GOMAXPROCS(0), nil)
+func Compile(p *lower.Program, objects []*asm.Object, entry string, linking func()) (*obj.Image, error) {
+	return compile(p, objects, entry, runtime.GOMAXPROCS(0), linking, nil)
 }
 
 // compile is Compile with the number of workers that write code at the same
 // time, and with a function beside those of the program, the entry,
 // which the test of this package writes with the encoder.
-func compile(p *lower.Program, objects []*asm.Object, entry string, workers int, start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
+func compile(p *lower.Program, objects []*asm.Object, entry string, workers int, linking func(), start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
 	l := &linker{img: &obj.Image{}, ids: map[any]int32{}, names: map[string]int32{}}
 	l.number(p)
 	if start != nil {
@@ -78,6 +81,9 @@ func compile(p *lower.Program, objects []*asm.Object, entry string, workers int,
 	}
 	if err := l.code(p, workers); err != nil {
 		return nil, err
+	}
+	if linking != nil {
+		linking()
 	}
 	for _, o := range objects {
 		l.object(o)

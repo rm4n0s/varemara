@@ -61,7 +61,7 @@ func results(t *testing.T, src string, n int) []int64 {
 	if fn == nil {
 		t.Fatal("the program has no function result")
 	}
-	img, err := compile(prog, nil, "start", 2, func(b *amd64.Buf, l *linker) {
+	img, err := compile(prog, nil, "start", 2, nil, func(b *amd64.Buf, l *linker) {
 		context := int32(lower.Sizeof(lower.ContextType)+15) &^ 15
 		room := context + 16
 		b.AluRI(amd64.SUB, amd64.W64, amd64.RSP, room)

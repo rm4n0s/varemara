@@ -32,6 +32,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.NoFate, "no-fate", false, "")
 	noCache := fs.Bool("no-cache", false, "")
 	cache := fs.String("cache", "", "")
+	timings := fs.Bool("timings", false, "")
 	switch command {
 	case "build":
 		fs.StringVar(&opts.Output, "o", "", "")
@@ -58,6 +59,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 				return opts, nil, errors.New(tagBackendClash, "this flag is for the C compiler, which the native backend does not use", "flag", f.name)
 			}
 		}
+	}
+	if *timings {
+		opts.Timings = build.NewTimings()
 	}
 	switch {
 	case *cache != "" && *cache != "local":
@@ -111,13 +115,18 @@ func defaultOutput(dir string) (string, error) {
 }
 
 // runBuild builds with the options and prints the diagnostics of the
-// program, sorted, to stderr.
+// program, sorted, to stderr; or, when it has none, the times of -timings.
 func runBuild(opts build.Options, stderr io.Writer) (int, error) {
 	res, err := build.Build(opts)
 	if err != nil {
 		return exitError, err
 	}
 	if res.Diags.Len() == 0 {
+		if opts.Timings != nil {
+			if err := opts.Timings.Print(stderr); err != nil {
+				return exitError, err
+			}
+		}
 		return exitOK, nil
 	}
 	res.Diags.Sort(res.Set)

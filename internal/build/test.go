@@ -58,6 +58,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
 		return nil, errors.New(TagNotADirectory, "the tests of a package are those of its directory: name the directory", "path", dir)
 	}
+	c.timings.start(StageParse)
 	mod, err := c.findModule(dir, set, diags)
 	if err != nil {
 		return nil, err
@@ -69,6 +70,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		std:      c.Std,
 		layer:    c.Layer,
 		inputs:   c.inputs,
+		timings:  c.timings,
 		pkgs:     map[string]*Package{},
 		relative: !filepath.IsAbs(dir),
 	}

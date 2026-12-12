@@ -1242,6 +1242,7 @@ Flags of `build`, `run` and `test`:
 | `-no-cache` | build without the cache of programs (§16.2) |
 | `-cache local` | keep that cache in the directory `.vare-cache` beside `vare.mod`, not in the cache directory of the user |
 | `-no-fate` | §10.4 (`build` and `run`) |
+| `-timings` | after a build without a mistake, the time of each stage (§16.2), on the standard error output |
 | `-cpu <features>` | what the program may assume of the processor: a list such as `avx2`, or `native` (§5.4) |
 | `-no-simd` | every vector operation as a loop (§5.4) |
 | `-run <text>` | `test` only: the tests that have the text in their name (§15) |

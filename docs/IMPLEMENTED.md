@@ -1804,3 +1804,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Checking and lowering run on one processor.** They are now most of a build.
   - **The tests never use the cache of the user**: `testutil.CompilerEnv` and `TestMain` of the command give them one of their own.
   - **A package of tests may take five minutes in the harness**, not two. The native heap of this milestone maps pages for every block, so the tests of `internal/strconv` take 38 seconds alone, 30 of them in the kernel, and were stopped at two minutes while the machine ran other tests too. Step 15.2 brings the heap that does not do this.
+
+## 14.7 Compile time, measured
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-14.7-bench
+- **Summary:** `docs/BENCHMARKS.md` says how long a build takes, with both backends and by stages: 10,000 functions in 0.95 seconds natively, 18 seconds with `gcc -O0`, 57 with `gcc -O2`.
+- **Main files:** `cmd/varemara/bench.go` (`varemara dev gen-bench`), `internal/build/timings.go` (`-timings`), `scripts/bench-compile.sh`, `docs/BENCHMARKS.md`, SPEC §16.1.
+- **Tests:** `bench_test.go`: a generated program builds and prints the same with both backends; the script stops when the sums differ.
+- **Deviations and follow-ups:**
+  - **No stage takes more than half of the time**, so nothing was looked at with a profile here. Two loops that were quadratic were found with one in step 14.6.
+  - **The numbers were first taken while the test suite ran** and were wrong by up to 75 percent for the largest programs of gcc. They were taken again on the idle machine. Its processor runs at half its speed for the first seconds, so the script builds for ten seconds before it measures.
+  - **The two builds of gcc for 50,000 functions are one run each**, not three: they take six minutes together.
+  - **Reading is a part of the stage "parse"**: the files are read and parsed at the same time.

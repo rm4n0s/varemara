@@ -1,0 +1,88 @@
+package main
+
+import (
+	"bytes"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
+)
+
+// TestGenBench writes a small program of "dev gen-bench" and runs it with
+// every backend that the machine has: it prints the same number.
+func TestGenBench(t *testing.T) {
+	t.Setenv("VAREMARA_PRINT_FD", "1")
+	for _, funcs := range []string{"100", "237"} {
+		dir := filepath.Join(t.TempDir(), "bench")
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"dev", "gen-bench", "-funcs", funcs, "-o", dir}, &stdout, &stderr); code != exitOK || stdout.Len()+stderr.Len() != 0 {
+			t.Fatalf("exit code %d, output:\n%s%s", code, stdout.String(), stderr.String())
+		}
+		backends := []string{build.BackendC}
+		if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+			backends = append(backends, build.BackendNative)
+		}
+		want := ""
+		for _, backend := range backends {
+			stdout.Reset()
+			if code := run([]string{"run", "-backend", backend, dir}, &stdout, &stderr); code != exitOK {
+				t.Fatalf("%s: exit code %d, stderr:\n%s", backend, code, stderr.String())
+			}
+			if want == "" {
+				want = stdout.String()
+			}
+			if stdout.String() != want || !regexp.MustCompile(`^-?[0-9]{2,}\n$`).MatchString(want) {
+				t.Errorf("%s functions, %s: prints %q, want the number %q", funcs, backend, stdout.String(), want)
+			}
+		}
+	}
+}
+
+// TestTimings has the stages of each build, in their order.
+func TestTimings(t *testing.T) {
+	tests := []struct {
+		name   string
+		args   []string
+		stages []string
+	}{
+		{"c", []string{"-backend", "c"}, []string{"parse", "check", "routes", "lower", "write C", "compile C", "total"}},
+		{"native", []string{"-backend", "native", "-no-cache"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
+		{"native, not in the cache", []string{"-backend", "native"}, []string{"cache", "parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
+		{"native, in the cache", []string{"-backend", "native"}, []string{"cache", "total"}},
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if strings.HasPrefix(tt.name, "native") && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") {
+				t.Skip("the native backend writes programs for linux/amd64")
+			}
+			var stdout, stderr bytes.Buffer
+			args := append([]string{"build", "-timings", "-o", filepath.Join(t.TempDir(), "app")}, tt.args...)
+			if code := run(append(args, buildData+"app"), &stdout, &stderr); code != exitOK {
+				t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
+			}
+			lines := strings.Split(strings.TrimSuffix(stderr.String(), "\n"), "\n")
+			if len(lines) != len(tt.stages) {
+				t.Fatalf("%d lines, want %d:\n%s", len(lines), len(tt.stages), stderr.String())
+			}
+			for i, line := range lines {
+				if !regexp.MustCompile(`^` + tt.stages[i] + ` +[0-9]+\.[0-9] ms$`).MatchString(line) {
+					t.Errorf("line %d is %q, want the stage %s", i, line, tt.stages[i])
+				}
+			}
+		})
+	}
+	_, err := dispatch([]string{"build", "-timings", "-o", filepath.Join(t.TempDir(), "app"), buildData + "app"}, ok.writer(), fails.writer())
+	appErr, isApp := errors.FromError(err)
+	if !isApp {
+		t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+	}
+	if !appErr.HasRoute("dispatch->cmdBuild->runBuild->Timings.Print.TimingsWriteFailed") {
+		t.Errorf("unexpected failure path: %s", appErr.Route())
+	}
+}

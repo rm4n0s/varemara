@@ -24,10 +24,15 @@ import (
 //	                             the file or the directory holds
 //	varemara dev lower <path>    the lowered form of that package
 //	varemara dev cache clean     remove what the cache of the user holds
+//	varemara dev gen-bench -funcs N -o dir
+//	                             write a program with N functions into dir
 //
 // The diagnostics of the file go to stderr, and the exit code is then
 // exitDiagnostics.
 func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
+	if len(args) > 0 && args[0] == "gen-bench" {
+		return devGenBench(args[1:])
+	}
 	if len(args) != 2 {
 		return exitError, errors.New(tagDevUsage, devUsage)
 	}
@@ -152,6 +157,6 @@ func devCheck(path string, lowered, stderr io.Writer) (int, error) {
 	return exitDiagnostics, nil
 }
 
-const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, or varemara dev cache clean"
+const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev cache clean, or varemara dev gen-bench -funcs N -o <directory>"
 
 const tagDevUsage = "DevUsage"

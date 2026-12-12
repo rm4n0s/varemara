@@ -53,7 +53,8 @@ type Config struct {
 	Std   fs.FS  // the standard library; the one inside the compiler when nil
 	Layer string // the layer to the system; LayerLibc when empty
 
-	inputs *inputs // collects what is read, for the cache; or nil
+	inputs  *inputs  // collects what is read, for the cache; or nil
+	timings *Timings // measures the stages, or nil
 }
 
 // Load is Config.Load with the standard library of the compiler and the
@@ -96,6 +97,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		dir = filepath.Dir(path)
 	}
+	c.timings.start(StageParse)
 	mod, err := c.findModule(dir, set, diags)
 	if err != nil {
 		return nil, err
@@ -107,6 +109,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		std:      c.Std,
 		layer:    c.Layer,
 		inputs:   c.inputs,
+		timings:  c.timings,
 		pkgs:     map[string]*Package{},
 		relative: !filepath.IsAbs(path),
 	}
@@ -208,6 +211,7 @@ func (ld *loader) floats(runtime *Package, before int) ([]*Package, error) {
 	if _, seen := ld.pkgs[lower.StrconvPath]; !at.IsValid() || seen {
 		return ld.order, nil
 	}
+	ld.timings.start(StageParse)
 	n := len(ld.order)
 	if _, err := ld.load(lower.StrconvPath, at, runtime); err != nil {
 		return nil, err
@@ -244,6 +248,7 @@ func (ld *loader) check(p, runtime *Package) {
 	if p.Result != nil {
 		return
 	}
+	ld.timings.start(StageCheck)
 	conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}, Std: p.Std}
 	for importPath, q := range p.Imports {
 		conf.Imports[importPath] = nil
@@ -282,6 +287,7 @@ func (ld *loader) checkAll(order []*Package, runtime *Package, before int) {
 // checkRoutes checks the route literals of every loaded package against
 // the call graph of them all.
 func (ld *loader) checkRoutes() {
+	ld.timings.start(StageRoutes)
 	var all []routes.Package
 	for _, p := range ld.order {
 		if p.Result != nil && p.Result.Info != nil {
@@ -331,6 +337,8 @@ type loader struct {
 
 	stdDir string  // the directory on the disk that std is, or "" for the library inside the compiler
 	inputs *inputs // collects what is read, or nil
+
+	timings *Timings // measures the stages, or nil
 
 	relative     bool                // the package to load was named by a path that starts at the current directory
 	pkgs         map[string]*Package // every package met, by import path; nil for one that was not found

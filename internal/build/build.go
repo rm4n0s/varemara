@@ -28,20 +28,21 @@ func HasBackend(name string) bool {
 
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
-	Dir           string // the directory of the package main, or one source file; "." when empty
-	Output        string // where the program is written; required
-	CC            string // the C compiler; see FindCC
-	Release       bool   // -release: the optimizer of the C compiler
-	Sanitize      bool   // -sanitize: the address and undefined-behaviour sanitizers
-	Threads       bool   // -sanitize-threads: the thread sanitizer, in place of the other two
-	Keep          string // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
-	Backend       string // -backend: BackendC, BackendNative, or "" for the backend of the target, which is C
-	Target        string // -target: "<os>/<cpu>", or "" for the machine of the compiler
-	NoBoundsCheck bool   // -no-bounds-check
-	NoFate        bool   // -no-fate: the program is built without its grow statements (SPEC §10.4)
-	Test          bool   // the program of "varemara test": the package of Dir with its tests (LoadTest)
-	Cache         string // the directory of the cache (UserCache, LocalCache), or "" to build without one
-	Loader        Config // where the packages come from
+	Dir           string   // the directory of the package main, or one source file; "." when empty
+	Output        string   // where the program is written; required
+	CC            string   // the C compiler; see FindCC
+	Release       bool     // -release: the optimizer of the C compiler
+	Sanitize      bool     // -sanitize: the address and undefined-behaviour sanitizers
+	Threads       bool     // -sanitize-threads: the thread sanitizer, in place of the other two
+	Keep          string   // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
+	Backend       string   // -backend: BackendC, BackendNative, or "" for the backend of the target, which is C
+	Target        string   // -target: "<os>/<cpu>", or "" for the machine of the compiler
+	NoBoundsCheck bool     // -no-bounds-check
+	NoFate        bool     // -no-fate: the program is built without its grow statements (SPEC §10.4)
+	Test          bool     // the program of "varemara test": the package of Dir with its tests (LoadTest)
+	Cache         string   // the directory of the cache (UserCache, LocalCache), or "" to build without one
+	Timings       *Timings // measures the stages (-timings), or nil
+	Loader        Config   // where the packages come from
 }
 
 // A Result is what Build made of a program.
@@ -87,8 +88,11 @@ func Build(opts Options) (*Result, error) {
 		dir = "."
 	}
 
+	defer opts.Timings.stop()
+	opts.Loader.timings = opts.Timings
 	cached := openEntry(opts, dir)
 	if cached != nil {
+		opts.Timings.start(StageCache)
 		if cached.load(opts.Output) {
 			res.Cached = true
 			return res, nil
@@ -113,6 +117,7 @@ func Build(opts Options) (*Result, error) {
 		return res, nil
 	}
 
+	opts.Timings.start(StageLower)
 	lowered := make([]lower.Package, len(pkgs))
 	for i, p := range pkgs {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result}
@@ -138,6 +143,7 @@ func Build(opts Options) (*Result, error) {
 		}
 		return res, nil
 	}
+	opts.Timings.start(StageWriteC)
 	cc, err := FindCC(opts.CC)
 	if err != nil {
 		return res, err
@@ -158,6 +164,7 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 
+	opts.Timings.start(StageCompileC)
 	cfiles, err := cFiles(pkgs)
 	if err != nil {
 		return res, err

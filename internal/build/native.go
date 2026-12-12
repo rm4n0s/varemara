@@ -45,14 +45,16 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result
 		}
 		return errors.New(native.TagNativeNotYet, "the native backend cannot build a program that uses C yet (step 16.2)", "uses", c)
 	}
+	opts.Timings.start(StageGenerate)
 	objects, err := runtimeObjects(opts.Loader.Std, prog.Thread != nil, res)
 	if err != nil || res.Diags.Len() > 0 {
 		return err
 	}
-	img, err := native.Compile(prog, objects, nativeEntry)
+	img, err := native.Compile(prog, objects, nativeEntry, func() { opts.Timings.start(StageLink) })
 	if err != nil {
 		return err
 	}
+	opts.Timings.start(StageWrite)
 	if opts.Keep != "" {
 		if err := keepImage(opts.Keep, img); err != nil {
 			return err

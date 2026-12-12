@@ -63,6 +63,11 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 // testPackage builds the program that tests the package in opts.Dir and
 // runs it with the arguments given.
 func testPackage(opts build.Options, programArgs []string, stdout, stderr io.Writer) (int, error) {
+	if opts.Timings != nil {
+		// Several packages are built at the same time, each with times of
+		// its own.
+		opts.Timings = build.NewTimings()
+	}
 	work, err := os.MkdirTemp("", "varemara-test-")
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)

@@ -28,12 +28,12 @@ func TestWorkers(t *testing.T) {
 			i, strings.Repeat(" + x*3", i%17), (i*31+5)%n)
 	}
 	prog := lowered(t, src.String())
-	want, err := compile(prog, nil, "main_main", 1, nil)
+	want, err := compile(prog, nil, "main_main", 1, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, workers := range []int{2, 3, 8, 64} {
-		got, err := compile(prog, nil, "main_main", workers, nil)
+		got, err := compile(prog, nil, "main_main", workers, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +56,7 @@ func TestFirstError(t *testing.T) {
 		prog.Funcs = append(prog.Funcs, f)
 	}
 	for range 50 {
-		_, err := compile(prog, nil, "f0", 8, nil)
+		_, err := compile(prog, nil, "f0", 8, nil, nil)
 		appErr, ok := errors.FromError(err)
 		if !ok {
 			t.Fatalf("expected *errors.Error, got %T", err)
