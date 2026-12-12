@@ -17,7 +17,7 @@ This guide has every difference from Go that a program meets, in the order of th
 13. [The library](#13-the-library)
 14. [Programs without an operating system](#14-programs-without-an-operating-system)
 15. [The two backends](#15-the-two-backends)
-16. [Not yet in 0.3.2](#16-not-yet-in-032)
+16. [Not yet in 0.4](#16-not-yet-in-04)
 
 ## 1. Source files
 
@@ -822,6 +822,33 @@ ls ended with 2
 
 **JSON** reads and writes any value that a program declares, without a description of it. A type that wants another form has the methods `MarshalJSON` and `UnmarshalJSON`, with Go's names and an allocator as their last parameter, and what they can't do comes out of `json.Marshal` with its route. `json.Free` gives back what `json.Unmarshal` took for a value.
 
+**The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
+
+```vare
+func hello(w http.ResponseWriter, r *http.Request) {
+	_, _ = fmt.Fprintln(w, "hello,", r.PathValue("name"))
+}
+
+func main() {
+	mux := http.NewServeMux()
+	defer mux.Free()
+	mux.HandleFunc("GET /hello/{name}", hello)
+	// A server with TLS on the loopback address, and a client that trusts it.
+	ts := httptest.NewTLSServer(mux)
+	defer ts.Free()
+	res, err := ts.Client().Get(strings.Concat(context.temp, ts.URL, "/hello/ann"))
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	defer res.Free()
+	_, _ = io.Copy(os.Stdout, res.Body)
+}
+```
+```output
+hello, ann
+```
+
 Each package has a `PORT.md` beside its source that lists what is different, function by function, and [`std/README.md`](../std/README.md) has the table of all of them.
 
 ## 14. Programs without an operating system
@@ -884,6 +911,6 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 `-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
 
-## 16. Not yet in 0.3.2
+## 16. Not yet in 0.4
 
-The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`) and cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`) are already there. These come with the versions after it: TLS and HTTP (0.4); logs with structure and databases (0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them. [std/README.md](../std/README.md) has the table of the packages.
+The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`) and HTTP/1.1 (`net/http`) are already there. These come with the versions after it: logs with structure and databases (0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them. [std/README.md](../std/README.md) has the table of the packages.

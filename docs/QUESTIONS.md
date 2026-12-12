@@ -2573,3 +2573,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The limit is ten minutes for every package. It is there against a test that hangs.
 
 **If you choose otherwise.** The C backend could split a large program into several files and compile them side by side, or compile the tests of a package with less optimizing. Either is a step of its own.
+
+## 187. The server of examples/http is the one of httptest (2026-12-12, step 22.10)
+
+**The question.** The step asks for an example with a server that a client calls over TLS. It needs a certificate and a key. Go's certificate for tests is in `net/http/internal/testcert`, which a program outside the standard library cannot import, and no private key should be put into the repository.
+
+**What I chose.** The example serves with `httptest.NewTLSServer`, which has that certificate and key, and takes its client, which trusts it. The comment of the program says that a server of its own calls `ListenAndServeTLS` with a certificate and a key of its own.
+
+**If you choose otherwise.** The example reads two files that the reader makes with `openssl`, and then it does not run without that step; or a key for examples is put into the repository.

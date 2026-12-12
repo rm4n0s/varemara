@@ -63,6 +63,8 @@ var threadPackages = map[string]bool{
 	"std/net/http/httptest": true,
 	"std/net/http/httputil": true,
 	"std/net/http/internal": true,
+	// A server answers on threads of its own, and the test is its client.
+	"examples/http": true,
 }
 
 // TestThreadPackages: a package of the library whose tests start a thread is in

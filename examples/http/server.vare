@@ -1,0 +1,92 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net/http"
+	"sync"
+)
+
+// A Stand sells fruit. The server calls the handlers on the threads of its
+// connections, several at a time, so what they use stands behind a lock.
+type Stand struct {
+	log    io.Writer // where a refusal is noted
+	mu     sync.Mutex
+	apples int
+	pears  int
+}
+
+// find returns where the count of a fruit is. The caller holds the lock.
+func (s *Stand) find(fruit string) *int cant NoSuchFruit {
+	switch fruit {
+	case "apple":
+		return &s.apples
+	case "pear":
+		return &s.pears
+	}
+	fail NoSuchFruit("we do not sell that", fruit: fruit)
+}
+
+// take sells one fruit and returns how many of it are left.
+func (s *Stand) take(fruit string) int cant SoldOut {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := try s.find(fruit)
+	if *n == 0 {
+		fail SoldOut("sold out", fruit: fruit)
+	}
+	*n--
+	return *n
+}
+
+// newMux makes the three routes of the server.
+//
+// Allocates: the mux is memory of a, which its Free gives back. It points at s.
+func newMux(s *Stand, a mem.Allocator = context.allocator) *http.ServeMux {
+	mux := http.NewServeMux(a)
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintln(w, "ok")
+	})
+	mux.HandleFunc("GET /stock", func(w http.ResponseWriter, r *http.Request) {
+		s.list(w)
+	})
+	mux.HandleFunc("POST /buy/{fruit}", func(w http.ResponseWriter, r *http.Request) {
+		s.buy(w, r.PathValue("fruit"))
+	})
+	return mux
+}
+
+func (s *Stand) list(w http.ResponseWriter) {
+	s.mu.Lock()
+	apples, pears := s.apples, s.pears
+	s.mu.Unlock() // not held while the answer goes to the client
+	_, _ = fmt.Fprintf(w, "apple %d, pear %d\n", apples, pears)
+}
+
+// buy answers for take. It chooses the status of a refusal by the route of the
+// error, never by its message. In a switch the longer route stands first.
+func (s *Stand) buy(w http.ResponseWriter, fruit string) {
+	left, err := s.take(fruit)
+	if err != nil {
+		s.note(err)
+	}
+	switch err {
+	case nil:
+		_, _ = fmt.Fprintf(w, "%d left\n", left)
+	case Stand.take->Stand.find.NoSuchFruit:
+		http.Error(w, err.Message, http.StatusNotFound)
+	case Stand.take.SoldOut:
+		http.Error(w, err.Message, http.StatusConflict)
+	default:
+		http.Error(w, "try again later", http.StatusInternalServerError)
+	}
+}
+
+// note writes the route of a refusal, which is for whoever runs the server and
+// not for the client.
+func (s *Stand) note(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _ = fmt.Fprintln(s.log, "  server:", err.Route())
+}

@@ -2,6 +2,28 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.4.0 (2026-12-12)
+
+The network, cryptography, TLS and HTTP.
+
+**What is new**
+
+- **TLS 1.3 and 1.2,** client and server: `crypto/tls` with `Dial`, `Listen` and `LoadX509KeyPair`. Where a recorded connection of Go's tests is replayed, every byte that is written is Go's. Where `openssl` is installed, the tests talk to it in both directions.
+- **HTTP/1.1,** client and server, both also over TLS: `net/http` with `Client` and its pool of connections, proxies, redirects, cookies and gzip; `Server`, `ServeMux` with the patterns of methods and wildcards, `FileServer` and `TimeoutHandler`. With it `net/http/httptest`, and the dumps of `net/http/httputil`.
+- **The network:** `net` with TCP, UDP, Unix sockets and a DNS client, `net/netip`, `net/url`, `mime`, `mime/multipart`, `mime/quotedprintable` and `net/textproto`.
+- **Cryptography:** the hashes, HMAC, HKDF and PBKDF2, AES and ChaCha20-Poly1305, ECDH, Ed25519, ECDSA and RSA, random numbers, certificates that are read and verified (`crypto/x509`), and `encoding/pem`.
+- **`context.cancel`** with the package `cancel`, in the place of Go's `context`: a time limit or a call of `Cancel` ends a dial, a read of a connection and a request.
+- **An example,** [`examples/http`](../examples/http): a server with three routes, a client that calls it over TLS, and a handler that chooses the status by the route of an error.
+
+**What to know**
+
+- The packages under `crypto` are ported from audited code; the port itself has not been audited. The AES of the library reads tables at places that depend on the key, so it is not constant in time.
+- TLS 1.2 is there with ECDHE and AES-GCM or ChaCha20-Poly1305 only. There are no session tickets, no 0-RTT and no post-quantum key exchange.
+- Certificates cannot be made: `crypto/x509` reads and verifies them, so a server needs a certificate and a key that another tool wrote.
+- There is no HTTP/2, no reverse proxy and no jar for cookies. A panic in a handler ends the program, since there is no `recover`.
+
+**What it has not:** another system than Linux, `log/slog` and `database/sql` (0.5), vectors (0.6).
+
 ## 0.3.0 (2026-12-12)
 
 The second tier of the library.

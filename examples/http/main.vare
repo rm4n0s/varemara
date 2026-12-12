@@ -1,0 +1,65 @@
+// A web server with three routes and a client that calls it over TLS on the
+// loopback address. One route can fail, and its handler chooses the status by
+// the route of the error (server.vare).
+//
+// The server is one of net/http/httptest, which serves with the certificate
+// of Go's tests and gives a client that trusts it, so that there is no key to
+// make. A server of its own calls ListenAndServeTLS with a certificate and a
+// key of its own.
+//
+// Run it, and its tests, with
+//
+//	varemara run examples/http
+//	varemara test examples/http
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+)
+
+// ask sends a request without a body, and returns the status and the body of
+// the answer. A status such as 404 is an answer and no error.
+//
+// Allocates: the body is memory of a, which the caller frees with
+// free(body, a).
+func ask(c *http.Client, method, url string, a mem.Allocator = context.allocator) (status int, body []byte) cant {
+	req := try http.NewRequest(method, url, nil)
+	defer req.Free()
+	res := try c.Do(req) // freed before req: defer runs the last one first
+	defer res.Free()
+	data := try io.ReadAll(res.Body, a)
+	return res.StatusCode, data
+}
+
+func main() {
+	stand := Stand{log: os.Stdout, apples: 1}
+	mux := newMux(&stand)
+	defer mux.Free()
+	ts := httptest.NewTLSServer(mux) // ts.URL is https://127.0.0.1 and a port
+	defer ts.Free()
+
+	for _, call := range []struct{ method, path string }{
+		{"GET", "/health"},
+		{"GET", "/stock"},
+		{"POST", "/buy/apple"},
+		{"POST", "/buy/apple"},
+		{"POST", "/buy/plum"},
+		{"GET", "/stock"},
+	} {
+		fmt.Println(call.method, call.path)
+		url := strings.Concat(context.temp, ts.URL, call.path)
+		status, body, err := ask(ts.Client(), call.method, url, context.temp)
+		if err != nil {
+			fmt.Println(err.Route())
+			return
+		}
+		fmt.Printf("  %d %s", status, body)
+		freeAll(context.temp)
+	}
+}

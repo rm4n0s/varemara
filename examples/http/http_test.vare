@@ -1,0 +1,113 @@
+package main
+
+import (
+	"bytes"
+	"crypto/tls"
+	"crypto/x509"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestSoldOut(t *testing.T) {
+	stand := Stand{apples: 1}
+	left, err := stand.take("apple")
+	if err != nil || left != 0 {
+		t.Fatalf("left %d, err %v", left, err)
+	}
+	_, err = stand.take("apple")
+	if !err.HasRoute(Stand.take.SoldOut) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestNoSuchFruit(t *testing.T) {
+	var stand Stand
+	_, err := stand.take("plum")
+	if !err.HasRoute(Stand.take->Stand.find.NoSuchFruit) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if fruit, _ := err.String("fruit"); fruit != "plum" {
+		t.Errorf("fruit %q", fruit)
+	}
+}
+
+// The three routes of the server, called over TLS: the status and the body
+// that the client gets, and the route that the server notes.
+func TestRoutes(t *testing.T) {
+	var notes bytes.Buffer
+	defer notes.Free()
+	stand := Stand{log: &notes, apples: 1}
+	mux := newMux(&stand)
+	defer mux.Free()
+	ts := httptest.NewTLSServer(mux)
+	defer ts.Free()
+
+	for _, tt := range []struct {
+		method, path string
+		status       int
+		body         string
+		note         string
+	}{
+		{"GET", "/health", 200, "ok\n", ""},
+		{"GET", "/stock", 200, "apple 1, pear 0\n", ""},
+		{"POST", "/buy/apple", 200, "0 left\n", ""},
+		{"POST", "/buy/apple", 409, "sold out\n", "  server: Stand.take.SoldOut\n"},
+		{"POST", "/buy/plum", 404, "we do not sell that\n", "  server: Stand.take->Stand.find.NoSuchFruit\n"},
+		{"GET", "/buy/apple", 405, "Method Not Allowed\n", ""},
+		{"GET", "/nothing", 404, "404 page not found\n", ""},
+	} {
+		url := strings.Concat(context.temp, ts.URL, tt.path)
+		status, body, err := ask(ts.Client(), tt.method, url, context.temp)
+		if err != nil {
+			t.Fatalf("%s %s: %v", tt.method, tt.path, err)
+		}
+		if got := strings.FromBytes(body, context.temp); status != tt.status || got != tt.body {
+			t.Errorf("%s %s: %d %q, want %d %q", tt.method, tt.path, status, got, tt.status, tt.body)
+		}
+		stand.mu.Lock()
+		if got := notes.String(); got != tt.note {
+			t.Errorf("%s %s: noted %q, want %q", tt.method, tt.path, got, tt.note)
+		}
+		notes.Reset()
+		stand.mu.Unlock()
+	}
+}
+
+// The connection is one of TLS, and the certificate of the server is checked:
+// a client that trusts none gets no answer.
+func TestOverTLS(t *testing.T) {
+	var stand Stand
+	mux := newMux(&stand)
+	defer mux.Free()
+	ts := httptest.NewUnstartedServer(mux)
+	defer ts.Free()
+	var quiet log.Logger // the server logs the handshake that fails
+	quiet.SetOutput(io.Discard)
+	ts.Config.ErrorLog = &quiet
+	ts.StartTLS()
+	url := strings.Concat(context.temp, ts.URL, "/health")
+
+	res, err := ts.Client().Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TLS == nil || res.TLS.Version != tls.VersionTLS13 {
+		t.Error("the answer did not come over TLS 1.3")
+	}
+	res.Free()
+
+	nobody := x509.NewCertPool()
+	defer nobody.Free()
+	config := tls.Config{RootCAs: &nobody}
+	transport := http.Transport{TLSClientConfig: &config}
+	defer transport.Free()
+	client := http.Client{Transport: &transport}
+	_, _, err = ask(&client, "GET", url, context.temp)
+	if !err.HasRoute(ask->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify->Certificate.buildChains.UnknownAuthority) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

@@ -2733,3 +2733,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **For the steps of SIMD:** `containsDotDot`, `scanETag`.
   - **`portcheck` is silent** for `net/http` and the packages below it, which are in the list `ported` now.
   - The four questions of this step, 183 to 186: the reverse proxy, where the tests stand, `NewTestServer`, and the time limit of the suite.
+
+## 22.10 Release 0.4
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.10-release
+- **Summary:** `examples/http` is a web server with three routes and a client that calls it over TLS on the loopback address; the handler of the route that can fail chooses the status by a `switch` on the route of the error. Version 0.4.0.
+- **Main files:** `examples/http`, `examples/README.md`, `cmd/varemara/{run,run_test}.go`, `internal/e2e/vtest_test.go` (the tests of the example run under the thread sanitizer), `README.md`, `docs/GUIDE.md` (a paragraph and an example in "The library"), `docs/RELEASES.md`.
+- **Tests:** 4 in `examples/http`: the two refusals by their whole routes, the server's routes called over TLS with the status, the body and the noted route, and the TLS itself (version 1.3, and a client that trusts no certificate gets the route of `UnknownAuthority`). The program's output is compared with `want.txt`. The new example of the guide is built and run by `docs/docs_test.go`. TESTS_OF_THE_MILESTONE
+- **Deviations and follow-ups:**
+  - **The server of the example is `httptest`'s** (question 187): a program cannot import `net/http/internal/testcert`.
+  - **The entry of 0.4.0 in `docs/RELEASES.md`** names the network and cryptography too, which 0.3.1 and 0.3.2 brought without an entry of their own there.
