@@ -408,33 +408,37 @@ func TestLookupFromFile(t *testing.T) {
 }
 
 // The error is about the name that was asked for, not about the last one that was
-// tried.
+// tried. With StrictErrors it is the failure of the server, which stops the
+// search; without, that the name asked for does not exist.
 func TestErrorForOriginalNameWhenSearching(t *testing.T) {
 	var s fakeDNSServer
 	s.handle = func(q *query) dnsmessage.Builder cant {
 		h := recursive
-		if q.name == "doesnotexist.domain." {
-			h.RCode = dnsmessage.RCodeNameError
-		} else {
+		h.RCode = dnsmessage.RCodeNameError
+		if q.name == "doesnotexist.domain.servfail." {
 			h.RCode = dnsmessage.RCodeServerFailure
 		}
 		return q.reply(h)
 	}
 	r := s.start(t, "search servfail\nnameserver 192.0.2.1")
 	defer s.stop()
-	for _, strict := range []bool{true, false} {
-		r.StrictErrors = strict
-		_, err := r.LookupIPAddr("doesnotexist")
-		name, server := "", ""
-		if err != nil {
-			name, _ = err.String("name")
-			server, _ = err.String("server")
+	for _, tt := range []struct {
+		strict bool
+		tag    tag
+	}{
+		{true, answer.check.ServerFailure},
+		{false, answer.check.NoSuchHost},
+	} {
+		r.StrictErrors = tt.strict
+		_, err := r.LookupIPAddr("doesnotexist.domain")
+		if err == nil || err.Tag != tt.tag {
+			t.Errorf("strict %t: %v", tt.strict, err)
+			continue
 		}
-		if err == nil || name != "doesnotexist" || server != "192.0.2.1:53" || !err.HasRoute(Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure) {
-			t.Errorf("%t: %v, name %q, server %q", strict, err, name, server)
-		}
-		if _, err := r.LookupIPAddr("doesnotexist.domain"); !IsNotFound(err) && !strict {
-			t.Errorf("with a dot: %v", err)
+		name, _ := err.String("name")
+		server, _ := err.String("server")
+		if name != "doesnotexist.domain" || server != "192.0.2.1:53" || !err.HasRoute(Resolver.lookupIPs->Resolver.tryOneName) {
+			t.Errorf("strict %t: %v, name %q, server %q", tt.strict, err, name, server)
 		}
 	}
 }
