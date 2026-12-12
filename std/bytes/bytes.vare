@@ -12,6 +12,7 @@ import (
 	"internal/bytealg"
 	"math/bits"
 	"mem"
+	"simd"
 	"unicode"
 	"unicode/utf8"
 	"unsafe"
@@ -133,6 +134,16 @@ func IndexByte(b []byte, c byte) int {
 
 // LastIndex returns the index of the last instance of sep in s, or -1 if sep is not present in s.
 func LastIndex(s, sep []byte) int {
+	if simd.Enabled() {
+		if n := len(sep); n >= 2 && n <= 64 && len(s)-n >= 15 {
+			return bytealg.LastIndex(s, sep)
+		}
+	}
+	return lastIndexGeneric(s, sep)
+}
+
+// lastIndexGeneric is LastIndex as it is ported from Go.
+func lastIndexGeneric(s, sep []byte) int {
 	n := len(sep)
 	switch {
 	case n == 0:
@@ -251,6 +262,16 @@ func IndexRune(s []byte, r rune) int {
 // code points in chars. It returns -1 if chars is empty or if there is no code
 // point in common.
 func IndexAny(s []byte, chars string) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && len(chars) >= 2 {
+			return indexAnySIMD(s, chars)
+		}
+	}
+	return indexAnyGeneric(s, chars)
+}
+
+// indexAnyGeneric is IndexAny as it is ported from Go.
+func indexAnyGeneric(s []byte, chars string) int {
 	if chars == "" {
 		// Avoid scanning all of s.
 		return -1
@@ -332,6 +353,16 @@ func IndexAny(s []byte, chars string) int {
 // the Unicode code points in chars. It returns -1 if chars is empty or if
 // there is no code point in common.
 func LastIndexAny(s []byte, chars string) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && chars != "" {
+			return lastIndexAnySIMD(s, chars)
+		}
+	}
+	return lastIndexAnyGeneric(s, chars)
+}
+
+// lastIndexAnyGeneric is LastIndexAny as it is ported from Go.
+func lastIndexAnyGeneric(s []byte, chars string) int {
 	if chars == "" {
 		// Avoid scanning all of s.
 		return -1
@@ -457,6 +488,11 @@ func genSplit(s, sep []byte, sepSave, n int, al mem.Allocator) [][]byte {
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The subslices are parts of s, and are not freed.
 func SplitN(s, sep []byte, n int, a mem.Allocator = context.allocator) [][]byte {
+	if simd.Enabled() {
+		if len(sep) == 1 && len(s) >= 64 && n != 0 {
+			return splitByte(s, sep, 0, n, a)
+		}
+	}
 	return genSplit(s, sep, 0, n, a)
 }
 
@@ -471,6 +507,11 @@ func SplitN(s, sep []byte, n int, a mem.Allocator = context.allocator) [][]byte 
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The subslices are parts of s, and are not freed.
 func SplitAfterN(s, sep []byte, n int, a mem.Allocator = context.allocator) [][]byte {
+	if simd.Enabled() {
+		if len(sep) == 1 && len(s) >= 64 && n != 0 {
+			return splitByte(s, sep, len(sep), n, a)
+		}
+	}
 	return genSplit(s, sep, len(sep), n, a)
 }
 
@@ -484,6 +525,11 @@ func SplitAfterN(s, sep []byte, n int, a mem.Allocator = context.allocator) [][]
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The subslices are parts of s, and are not freed.
 func Split(s, sep []byte, a mem.Allocator = context.allocator) [][]byte {
+	if simd.Enabled() {
+		if len(sep) == 1 && len(s) >= 64 {
+			return splitByte(s, sep, 0, -1, a)
+		}
+	}
 	return genSplit(s, sep, 0, -1, a)
 }
 
@@ -495,6 +541,11 @@ func Split(s, sep []byte, a mem.Allocator = context.allocator) [][]byte {
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The subslices are parts of s, and are not freed.
 func SplitAfter(s, sep []byte, a mem.Allocator = context.allocator) [][]byte {
+	if simd.Enabled() {
+		if len(sep) == 1 && len(s) >= 64 {
+			return splitByte(s, sep, len(sep), -1, a)
+		}
+	}
 	return genSplit(s, sep, len(sep), -1, a)
 }
 
@@ -510,6 +561,16 @@ var asciiSpace = [256]uint8{'\t': 1, '\n': 1, '\v': 1, '\f': 1, '\r': 1, ' ': 1}
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The subslices are parts of s, and are not freed.
 func Fields(s []byte, al mem.Allocator = context.allocator) [][]byte {
+	if simd.Enabled() {
+		if len(s) >= 64 {
+			return fieldsSIMD(s, al)
+		}
+	}
+	return fieldsGeneric(s, al)
+}
+
+// fieldsGeneric is Fields as it is ported from Go.
+func fieldsGeneric(s []byte, al mem.Allocator) [][]byte {
 	// First count the fields.
 	// This is an exact count if s is ASCII, otherwise it is an approximation.
 	n := 0
@@ -746,6 +807,16 @@ func Repeat(b []byte, count int, a mem.Allocator = context.allocator) []byte {
 // Allocates: The slice is new memory of a, which the caller frees with
 // free(b, a).
 func ToUpper(s []byte, a mem.Allocator = context.allocator) []byte {
+	if simd.Enabled() {
+		if len(s) >= 128 {
+			return toUpperSIMD(s, a)
+		}
+	}
+	return toUpperGeneric(s, a)
+}
+
+// toUpperGeneric is ToUpper as it is ported from Go.
+func toUpperGeneric(s []byte, a mem.Allocator) []byte {
 	isASCII, hasLower := true, false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -780,6 +851,16 @@ func ToUpper(s []byte, a mem.Allocator = context.allocator) []byte {
 // Allocates: The slice is new memory of a, which the caller frees with
 // free(b, a).
 func ToLower(s []byte, a mem.Allocator = context.allocator) []byte {
+	if simd.Enabled() {
+		if len(s) >= 128 {
+			return toLowerSIMD(s, a)
+		}
+	}
+	return toLowerGeneric(s, a)
+}
+
+// toLowerGeneric is ToLower as it is ported from Go.
+func toLowerGeneric(s []byte, a mem.Allocator) []byte {
 	isASCII, hasUpper := true, false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -812,6 +893,16 @@ func ToLower(s []byte, a mem.Allocator = context.allocator) []byte {
 // Allocates: The slice is new memory of a, which the caller frees with
 // free(b, a).
 func ToTitle(s []byte, a mem.Allocator = context.allocator) []byte {
+	if simd.Enabled() {
+		if len(s) >= 64 {
+			return toTitleSIMD(s, a)
+		}
+	}
+	return toTitleGeneric(s, a)
+}
+
+// toTitleGeneric is ToTitle as it is ported from Go.
+func toTitleGeneric(s []byte, a mem.Allocator) []byte {
 	return Map(unicode.ToTitle, s, a)
 }
 
@@ -1187,6 +1278,16 @@ func TrimSpace(s []byte) []byte {
 // Allocates: the slice is new memory of a, which the caller frees with
 // free(t, a).
 func Runes(s []byte, a mem.Allocator = context.allocator) []rune {
+	if simd.Enabled() {
+		if len(s) >= 16 {
+			return runesSIMD(s, a)
+		}
+	}
+	return runesGeneric(s, a)
+}
+
+// runesGeneric is Runes as it is ported from Go.
+func runesGeneric(s []byte, a mem.Allocator) []rune {
 	t := make([]rune, utf8.RuneCount(s), a)
 	i := 0
 	for len(s) > 0 {
@@ -1262,6 +1363,16 @@ func ReplaceAll(s, old, new []byte, a mem.Allocator = context.allocator) []byte 
 // are equal under simple Unicode case-folding, which is a more general
 // form of case-insensitivity.
 func EqualFold(s, t []byte) bool {
+	if simd.Enabled() {
+		if len(s) >= 32 && len(t) >= 32 {
+			return equalFoldSIMD(s, t)
+		}
+	}
+	return equalFoldGeneric(s, t)
+}
+
+// equalFoldGeneric is EqualFold as it is ported from Go.
+func equalFoldGeneric(s, t []byte) bool {
 	// ASCII fast path
 	i := 0
 	hasUnicode := false

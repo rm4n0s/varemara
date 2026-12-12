@@ -306,9 +306,7 @@ func TestLastIndexByte(t *testing.T) {
 
 // test a larger buffer with different sizes and alignments
 func TestIndexByteBig(t *testing.T) {
-	// In Go: 1024, and 128 with testing.Short(), which testing does not
-	// have here.
-	var n = 128
+	var n = 1024
 	b := make([]byte, n, context.temp)
 	for i := 0; i < n; i++ {
 		// different start alignments
@@ -1618,9 +1616,9 @@ func TestClone(t *testing.T) {
 // What the tests need that is not in Go's file. Written for Varemara.
 
 // sizeOfEqual is the size of the slices of TestEqualExhaustive and
-// TestNotEqual: Go's is 128, and 32 with testing.Short(), which testing
-// does not have here.
-const sizeOfEqual = 32
+// TestNotEqual: 128 in Go, and 32 with testing.Short(), which testing does not
+// have here.
+const sizeOfEqual = 128
 
 // allocsOf returns how many allocations f asks the allocator of the
 // context for: Go's testing.AllocsPerRun, which counts those of the

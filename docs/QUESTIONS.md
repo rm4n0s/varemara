@@ -2796,3 +2796,19 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The versions stay: each of these functions is several times as fast on long data with all three compilers, and what is lost is a few nanoseconds that choosing a version costs.
 
 **If you choose otherwise.** `Index` could leave data of up to 64 bytes to `IndexGeneric`, and `Count` could begin at 128 bytes, which gives up 2 to 3 times at 64 bytes with clang and natively.
+
+## 206. Which searches of `bytes` and `strings` got no version with vectors (2026-12-12, step 25.3)
+
+**The question.** Step 25.3 names the scan of `TrimSpace` among those to write with vectors, and `docs/SPEC.md` §17.4 names it too. Rule 4 of M25 deletes a version that is not 1.5 times as fast from 64 bytes on, or is slower below. `TrimSpace` cuts a few bytes in the usual call, and there the version took longer than the ported loop. The same held for `Trim`, `TrimLeft` and `TrimRight`, for `IndexRune` of `utf8.RuneError`, for `strings.Runes`, and for three parts of `strings.Replacer`.
+
+**What I chose.** All of these run the ported code. `docs/SIMD.md`, "Tried and not kept", has their numbers.
+
+**If you choose otherwise.** `TrimSpace` and the `Trim` functions could take vectors only after a run of 8 bytes that are cut off, which is the version that was measured: it is several times as fast for long runs of white space, and slower for the usual text.
+
+## 207. Versions with vectors that need more than SSE2 (2026-12-12, step 25.3)
+
+**The question.** SPEC §17.4 says that the version for all processors of the target comes first. The search for a byte of a set (`IndexAny`, `ContainsAny`, `LastIndexAny`, two loops of `strings.Replacer`) is made of `Lookup`, which on x86-64 is an instruction of SSSE3. SSE2 has none.
+
+**What I chose.** These versions ask `cpu.Has(cpu.SSSE3)` or `cpu.Has(cpu.NEON)`. A processor without them runs the ported code. Every x86-64 processor since 2011 has SSSE3.
+
+**If you choose otherwise.** A version with SSE2 alone can compare the data with each character of the set in turn, which is fast for two to four characters only.

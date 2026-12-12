@@ -3016,3 +3016,20 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The allocation of 32 bytes** that step 25.1 saw at 250 ns natively was measured with `ReportAllocs` on a loaded machine: it and its `free` take 74 ns natively and 9 ns with gcc and `-release` without it, 169 and 29 ns with it. Nothing changed.
   - **The numbers were taken on a loaded machine** (load average 7 to 32 on 16 processors): the least of 7 runs, the two versions one after the other. Step 25.10 measures them again.
   - **Seen on the way, not fixed:** a program in a directory without `vare.mod` whose name is that of a package of the library takes its place: in a directory `cmp`, `import "slices"` gives `import cycle: cmp imports slices, slices imports cmp`.
+
+## 25.3 Vectors in `bytes` and `strings`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-25.3-simd-strings
+- **Summary:** `bytes` and `strings` have versions with vectors of `LastIndex`, `IndexAny`, `ContainsAny`, `LastIndexAny`, `Split` on one byte, `Fields`, `ToUpper`, `ToLower`, `ToTitle`, `EqualFold`, `bytes.Runes` and two ways of writing of `strings.Replacer`. `IndexByte`, `Count`, `Compare` and `Index` had theirs since step 25.2. The ported code of each keeps its body under the name with the suffix `Generic`.
+- **Main files:** `std/bytes/{simd.vare,simd_test.vare,bytes.vare,PORT.md}`; `std/strings/{simd.vare,simd_test.vare,strings.vare,replace.vare,PORT.md}`; `std/internal/bytealg/{set,lastindex,ascii,space,byte}.vare` with `simd_test.vare` and `PORT.md`; `docs/SIMD.md`, `NOTICE`.
+- **Tests:** `std/bytes` has 101 tests (90 and 11 of `simd_test.vare`), `std/strings` 87 (75 and 12), `internal/bytealg` 22 (12 and 10 for the loops of this step). Each version is compared with the ported code, or with a plain loop, through `testing/simdtest`. The three packages pass natively, with `-no-simd`, with `-cpu avx2`, with gcc and `-sanitize` and with clang and `-release`, and in every variant of `TestVaremaraTests`; the programs `11.11-*`, `11.12-*` and `19.14-leftovers` pass `TestRun`. `portcheck` prints nothing for them.
+- **Deviations and follow-ups:**
+  - **`TrimSpace` has no version with vectors**, though the step names it: `docs/QUESTIONS.md` 206.
+  - **`IndexAny` takes a set of any number of ASCII characters**, not of up to 16: the two tables hold them all.
+  - **`IndexAny` and `ContainsAny` need SSSE3 or NEON**: `docs/QUESTIONS.md` 207.
+  - **`bytes.ToUpper` and `ToLower` begin at 128 bytes**: at 64 they are not 1.5 times as fast with clang.
+  - **`Split` of data with parts of 64 bytes and more** runs the ported code, some 10 ns slower than before at 1024 bytes (`docs/SIMD.md`).
+  - **`ToValidUTF8` comes with step 25.4**, which has the check of UTF-8 with vectors that it needs for data that is not ASCII.
+  - **The long sizes of Go's tests are back**: `TestEqualExhaustive`, `TestNotEqual` and `TestIndexByteBig` take Go's sizes. The lengths of `TestCompareBytes` and `TestCompareStrings` from 65535 on run in a build with vectors only: with `-no-simd` they cost minutes.
+  - **The numbers were taken on a loaded machine**: a load average between 10 and 46 on 16 processors. Step 25.10 measures them again.

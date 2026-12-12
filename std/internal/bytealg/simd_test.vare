@@ -310,3 +310,518 @@ func benchIndex(b *testing.B, f func(x, y []byte) int) {
 
 func BenchmarkIndex(b *testing.B)        { benchIndex(b, Index) }
 func BenchmarkIndexGeneric(b *testing.B) { benchIndex(b, IndexGeneric) }
+
+// The kernels of ascii.vare, space.vare, byte.vare and set.vare against the
+// plainest loops, with 16 bytes in a vector and with AVX2.
+
+func isLetterFrom(c, first byte) bool { return c-first < 26 }
+
+func scanPlain(s []byte, first byte) uint64 {
+	found := 0
+	for _, c := range s {
+		if c >= 0x80 {
+			return 0
+		}
+		if isLetterFrom(c, first) {
+			found = 1
+		}
+	}
+	return number(2 + found)
+}
+
+func scanNumber(ascii, found bool) uint64 {
+	if !ascii {
+		return 0
+	}
+	if found {
+		return 3
+	}
+	return 2
+}
+
+// ascii clears the high bit of the bytes.
+func ascii(s []byte) {
+	for i := range s {
+		s[i] &= 0x7f
+	}
+}
+
+func TestScanLettersSIMD(t *testing.T) {
+	for _, first := range [...]byte{'a', 'A'} {
+		for _, plain := range [...]bool{false, true} {
+			slow := func(s []byte) uint64 {
+				if plain {
+					ascii(s)
+				}
+				if len(s) < 16 {
+					return 0
+				}
+				return scanPlain(s, first)
+			}
+			simdtest.Pair(t, func(s []byte) uint64 {
+				if plain {
+					ascii(s)
+				}
+				if len(s) < 16 {
+					return 0
+				}
+				a, f := scanLetters16(s, first)
+				n := scanNumber(a, f)
+				if len(s) >= 64 && hasAVX2 {
+					if b, g := scanLettersAVX2(s, first); scanNumber(b, g) != n {
+						return 99
+					}
+				}
+				return n
+			}, slow)
+		}
+	}
+}
+
+func TestFlipCaseSIMD(t *testing.T) {
+	var out, other [4096]byte
+	o, p := out[:], other[:]
+	for _, first := range [...]byte{'a', 'A'} {
+		simdtest.Pair(t, func(s []byte) uint64 {
+			if len(s) < 16 {
+				return 0
+			}
+			flipCase16(o, s, first)
+			h := simdtest.Hash(o[:len(s)])
+			if len(s) >= 64 && hasAVX2 {
+				flipCaseAVX2(o, s, first)
+				h ^= simdtest.Hash(o[:len(s)]) ^ h
+			}
+			return h
+		}, func(s []byte) uint64 {
+			if len(s) < 16 {
+				return 0
+			}
+			for i, c := range s {
+				if isLetterFrom(c, first) {
+					c ^= 0x20
+				}
+				p[i] = c
+			}
+			return simdtest.Hash(p[:len(s)])
+		})
+	}
+}
+
+func lower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
+}
+
+func notFoldPlain(s, t []byte) int {
+	for i := range s {
+		if s[i] >= 0x80 || t[i] >= 0x80 || lower(s[i]) != lower(t[i]) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// nearly makes of t the bytes of s with the case of some letters changed, and
+// for some lengths one byte that is another.
+func nearly(s, t []byte) int {
+	n := min(len(s), len(t))
+	for i := range n {
+		c := s[i] & 0x7f
+		s[i] = c
+		if i%3 == 0 && isLetterFrom(c|0x20, 'a') || i%17 == 5 && c&1 == 0 {
+			c ^= 0x20
+		}
+		t[i] = c
+	}
+	if n > 0 && len(s)%3 == 0 {
+		t[(len(t)*31)%n] ^= 1
+	}
+	return n
+}
+
+func TestIndexNotFoldSIMD(t *testing.T) {
+	simdtest.PairTwo(t, func(s, u []byte) uint64 {
+		n := nearly(s, u)
+		if n < 16 {
+			return 0
+		}
+		got := indexNotFold16(s[:n], u[:n])
+		if n >= 64 && hasAVX2 && indexNotFoldAVX2(s[:n], u[:n]) != got {
+			return 1 << 40
+		}
+		return number(got)
+	}, func(s, u []byte) uint64 {
+		n := nearly(s, u)
+		if n < 16 {
+			return 0
+		}
+		return number(notFoldPlain(s[:n], u[:n]))
+	})
+}
+
+func nonASCIIPlain(s []byte) int {
+	for i, c := range s {
+		if c >= 0x80 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// few makes all but a few of the bytes ASCII.
+func few(s []byte) {
+	for i := range s {
+		if i%131 != len(s)%131 {
+			s[i] &= 0x7f
+		}
+	}
+}
+
+func TestIndexNonASCIISIMD(t *testing.T) {
+	for _, rare := range [...]bool{false, true} {
+		simdtest.Pair(t, func(s []byte) uint64 {
+			if rare {
+				few(s)
+			}
+			got := IndexNonASCII(s)
+			if len(s) >= 16 && indexNonASCII16(s) != got {
+				return 1 << 40
+			}
+			if len(s) >= 64 && hasAVX2 && indexNonASCIIAVX2(s) != got {
+				return 1 << 41
+			}
+			return number(got)
+		}, func(s []byte) uint64 {
+			if rare {
+				few(s)
+			}
+			return number(nonASCIIPlain(s))
+		})
+	}
+}
+
+func TestWidenASCIISIMD(t *testing.T) {
+	var runes [4096]rune
+	r := runes[:]
+	for _, rare := range [...]bool{false, true} {
+		simdtest.Pair(t, func(s []byte) uint64 {
+			if rare {
+				few(s)
+			}
+			n := WidenASCII(r[:len(s)], s)
+			h := number(n)
+			for _, c := range r[:n] {
+				h = h*1099511628211 ^ uint64(c)
+			}
+			return h
+		}, func(s []byte) uint64 {
+			if rare {
+				few(s)
+			}
+			n := nonASCIIPlain(s) &^ 15
+			h := number(n)
+			for _, c := range s[:n] {
+				h = h*1099511628211 ^ uint64(c)
+			}
+			return h
+		})
+	}
+}
+
+// spaced makes white space of three bytes of four, and of 'A', so that there
+// are runs of all lengths.
+func spaced(s []byte) {
+	for i, c := range s {
+		if c == 'A' || c&3 == 1 {
+			s[i] = " \t\n\v\f\r  "[c>>2&7]
+		}
+	}
+}
+
+func fieldsPlain(s []byte) uint64 {
+	n, was := 0, true
+	high := byte(0)
+	for _, c := range s {
+		high |= c
+		space := isSpace(c)
+		if was && !space {
+			n++
+		}
+		was = space
+	}
+	if high >= 0x80 {
+		return 1 << 40
+	}
+	return number(n)
+}
+
+func fieldsNumber(n int, ascii bool) uint64 {
+	if !ascii {
+		return 1 << 40
+	}
+	return number(n)
+}
+
+func TestCountFieldsSIMD(t *testing.T) {
+	for _, plain := range [...]bool{false, true} {
+		simdtest.Pair(t, func(s []byte) uint64 {
+			if plain {
+				ascii(s)
+				spaced(s)
+			}
+			if len(s) < 64 {
+				return 0
+			}
+			got := fieldsNumber(countFields16(s))
+			if hasAVX2 && fieldsNumber(countFieldsAVX2(s)) != got {
+				return 1 << 41
+			}
+			return got
+		}, func(s []byte) uint64 {
+			if plain {
+				ascii(s)
+				spaced(s)
+			}
+			if len(s) < 64 {
+				return 0
+			}
+			return fieldsPlain(s)
+		})
+	}
+}
+
+// SpaceBits and ByteBits at every place of the data.
+func TestBitsSIMD(t *testing.T) {
+	bitsOf := func(s []byte, base int, f func(c byte) bool, behind bool) uint64 {
+		m := uint64(0)
+		for i := range 64 {
+			if base+i < len(s) && f(s[base+i]) || base+i >= len(s) && behind {
+				m |= 1 << uint(i)
+			}
+		}
+		return m
+	}
+	simdtest.PairByte(t, func(s []byte, c byte) uint64 {
+		spaced(s)
+		h := uint64(0)
+		if len(s) >= 64 {
+			for base := 0; base < len(s); base += 1 + len(s)%37 {
+				h = h*1099511628211 ^ SpaceBits(s, base)
+				h = h*1099511628211 ^ ByteBits(s, base, c)
+			}
+		}
+		return h
+	}, func(s []byte, c byte) uint64 {
+		spaced(s)
+		h := uint64(0)
+		if len(s) >= 64 {
+			for base := 0; base < len(s); base += 1 + len(s)%37 {
+				h = h*1099511628211 ^ bitsOf(s, base, isSpace, true)
+				h = h*1099511628211 ^ bitsOf(s, base, func(x byte) bool { return x == c }, false)
+			}
+		}
+		return h
+	})
+}
+
+// setOf returns a set of a few ASCII characters out of p, and writes them to
+// chars: none, a few, or many. n is their number.
+func setOf(p []byte, chars *[40]byte) (set ByteSet, n int) {
+	ascii(p)
+	n = 1
+	if len(p) > 0 {
+		n = int(p[0]) % 6
+		if len(p)%11 == 0 {
+			n = 40
+		}
+	}
+	n = min(n, len(p))
+	for i := range n {
+		chars[i] = p[len(p)-1-i]
+		set.Add(chars[i])
+	}
+	return set, n
+}
+
+// membersOnly leaves few bytes that are not in the set.
+func membersOnly(s []byte, set *ByteSet) {
+	member := byte('a')
+	for c := range 128 {
+		if set.Has(byte(c)) {
+			member = byte(c)
+			break
+		}
+	}
+	for i := range s {
+		if i%89 != len(s)%89 {
+			s[i] = member
+		}
+	}
+}
+
+// The searches of set.vare, 16 and 32 bytes at once, and SetBits. chars holds
+// the characters of the set.
+func searchSet(s []byte, set *ByteSet, chars string) uint64 {
+	if !HasShuffle {
+		return 0
+	}
+	first := IndexInSet(s, set)
+	h := number(first) * 31
+	if len(s) >= 16 {
+		a, ok := IndexAnyOf(s, chars)
+		b, ok2 := LastIndexAnyOf(s, chars)
+		if !ok || !ok2 || a != first || indexSet16(s, set) != first || lastIndexSet16(s, set) != b {
+			return 1
+		}
+		if len(s) >= 64 && hasAVX2 && (indexSetAVX2(s, set) != first || lastIndexSetAVX2(s, set) != b) {
+			return 2
+		}
+		h += number(b) * 41
+	}
+	if len(s) >= 64 {
+		for base := 0; base < len(s); base += 1 + len(s)%37 {
+			h = h*1099511628211 ^ SetBits(s, base, set)
+		}
+	}
+	return h
+}
+
+func searchSetPlain(s []byte, set *ByteSet, chars string) uint64 {
+	if !HasShuffle {
+		return 0
+	}
+	a, c := -1, -1
+	for i, x := range s {
+		if set.Has(x) {
+			if a < 0 {
+				a = i
+			}
+			c = i
+		}
+	}
+	h := number(a) * 31
+	if len(s) >= 16 {
+		h += number(c) * 41
+	}
+	if len(s) >= 64 {
+		for base := 0; base < len(s); base += 1 + len(s)%37 {
+			m := uint64(0)
+			for i := range 64 {
+				if base+i < len(s) && set.Has(s[base+i]) {
+					m |= 1 << uint(i)
+				}
+			}
+			h = h*1099511628211 ^ m
+		}
+	}
+	return h
+}
+
+// inSet runs f over data for a set made of other: plain data, data of which few
+// bytes are not in the set, or data of few letters.
+func inSet(s, other []byte, how int, f func(s []byte, set *ByteSet, chars string) uint64) uint64 {
+	var chars [40]byte
+	set, n := setOf(other, &chars)
+	if how == 1 {
+		membersOnly(s, &set)
+	}
+	if how == 2 {
+		few(s)
+	}
+	return f(s, &set, view(chars[:n]))
+}
+
+func TestSetSIMD(t *testing.T) {
+	for how := range 3 {
+		simdtest.PairTwo(t, func(s, other []byte) uint64 {
+			return inSet(s, other, how, searchSet)
+		}, func(s, other []byte) uint64 {
+			return inSet(s, other, how, searchSetPlain)
+		})
+	}
+}
+
+// Every byte against every ASCII character alone, and against all of them.
+func TestByteSet(t *testing.T) {
+	var all [256]byte
+	for i := range all {
+		all[i] = byte(i)
+	}
+	var chars [128]byte
+	for i := range chars {
+		chars[i] = byte(i)
+	}
+	for c := range 128 {
+		var set ByteSet
+		set.Add(byte(c))
+		for x := range 256 {
+			if set.Has(byte(x)) != (x == c) {
+				t.Fatalf("the set of %d: Has(%d)", c, x)
+			}
+		}
+		if HasShuffle {
+			if got := IndexInSet(all[:], &set); got != c {
+				t.Fatalf("IndexInSet of the set of %d = %d", c, got)
+			}
+			if got, _ := IndexAnyOf(all[:], view(chars[c:c+1])); got != c {
+				t.Fatalf("IndexAnyOf of %d = %d", c, got)
+			}
+			if got, _ := LastIndexAnyOf(all[:], view(chars[c:c+1])); got != c {
+				t.Fatalf("LastIndexAnyOf of %d = %d", c, got)
+			}
+		}
+	}
+	if HasShuffle {
+		if got, _ := IndexAnyOf(all[128:], view(chars[:])); got != -1 {
+			t.Errorf("IndexAnyOf of all of ASCII in the bytes above it = %d; want -1", got)
+		}
+		if got, _ := LastIndexAnyOf(all[:], view(chars[:])); got != 127 {
+			t.Errorf("LastIndexAnyOf of all of ASCII = %d; want 127", got)
+		}
+		if _, ascii := IndexAnyOf(all[:], "a\x80"); ascii {
+			t.Errorf("IndexAnyOf takes a byte of 0x80 for ASCII")
+		}
+		if _, ascii := LastIndexAnyOf(all[:], "a\x80"); ascii {
+			t.Errorf("LastIndexAnyOf takes a byte of 0x80 for ASCII")
+		}
+	}
+}
+
+// searchLast is search for the last place: fewer places than least are the
+// reference's.
+func searchLast(a, b []byte, least int, f func(a, b []byte) int) uint64 {
+	sep := needle(b)
+	if len(sep) < 2 {
+		return 0
+	}
+	if len(a)-len(sep) < least-1 {
+		return number(lastIndexPlain(a, sep))
+	}
+	return number(f(a, sep))
+}
+
+// LastIndex against the search of Rabin and Karp: a piece of the second slice
+// in the first one.
+func TestLastIndexSIMD(t *testing.T) {
+	slow := func(a, b []byte) uint64 { return searchLast(a, b, 0, lastIndexPlain) }
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 0, LastIndex) }, slow)
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 0, lastIndexOfStrings) }, slow)
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 16, lastIndex16) }, slow)
+	if hasAVX2 {
+		simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 64, lastIndexAVX2) }, slow)
+	}
+}
+
+// lastIndexPlain is the reference of LastIndex: the search of Rabin and Karp,
+// which wants a b that is no longer than a.
+func lastIndexPlain(a, b []byte) int {
+	if len(b) > len(a) {
+		return -1
+	}
+	return LastIndexRabinKarp(a, b)
+}
+
+func lastIndexOfStrings(a, b []byte) int { return LastIndexString(view(a), view(b)) }

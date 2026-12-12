@@ -123,16 +123,25 @@ Go's four algorithms are here (`singleStringReplacer` with the search of Boyer a
 
 ## SIMD
 
-None of these functions has a SIMD version yet (SPEC §17.4; the vectors come with M24, and steps 25.2 and 25.3 work from this list). Go has no assembly in this package: its assembly is in `internal/bytealg` (`std/internal/bytealg/PORT.md`). The functions whose work is a loop over bytes:
+The versions with vectors (step 25.3, SPEC §17.4) are in `simd.vare`, over the loops of `std/internal/bytealg`; the ported code of each keeps its body under its name with the suffix `Generic`, and is what runs with `-no-simd`, for short data, and where the table says so. `simd_test.vare` compares the two with `testing/simdtest` and has the benchmarks; the numbers are in `docs/SIMD.md`. Go has no assembly in this package: its assembly is in `internal/bytealg`, whose `PORT.md` lists the files. All of them are written anew; a method that is someone's is named in `NOTICE`.
 
-- `IndexByte`, `LastIndexByte`, `Count` of one byte and `Compare`: one call of `internal/bytealg` each (`IndexByteString`, `LastIndexByteString`, `CountString`, `CompareString`), and the vectors go there. `HasPrefix`, `HasSuffix` and the `==` of two strings are the runtime's comparison of memory (step 25.2).
-- `Index` (in `internal/stringslite`) and `LastIndex`: the first byte is found with `IndexByte`, then Rabin-Karp after too many false starts, because `bytealg.MaxLen` is 0. With vectors `bytealg.IndexString` compares the first and the last byte of the needle at 16 or 32 places at once. `Contains`, `Cut`, `Split`, `Replace` and `Count` of a longer string gain through it.
-- `IndexAny`, `LastIndexAny`, `ContainsAny`, and `Trim`, `TrimLeft`, `TrimRight` with a set of ASCII characters (`asciiSet`): a table of 256 entries, read byte by byte. Vectors look sixteen bytes up at once in two tables of the halves of a byte.
-- `ToUpper`, `ToLower` and `EqualFold`, their ASCII parts: a compare of each byte with `'a'` and `'z'` and a subtraction, sixteen or thirty-two bytes at once.
-- `Fields` and `TrimSpace`, the scan for ASCII white space (`asciiSpace`), and `Split` on one byte.
-- `Replacer`: the counting in `byteStringReplacer.Replace` is `bytealg.CountString`. `byteReplacer.Replace` looks every byte up in a table of 256 entries; with a few pairs, sixteen or thirty-two bytes can be compared with each of them at once. The fast path of `genericReplacer`, which skips bytes that start no pattern, is a set of bytes as in `IndexAny`.
-- `Repeat` doubles what it has written, and `Join`, `Concat`, `Clone`, `Bytes` and `FromBytes` copy: all of it is `copy`, the runtime's `memmove`.
-- `Map`, `ToValidUTF8`, `Runes`, `IndexFunc` and the functions with a `func(rune) bool` decode one rune after the other; the ASCII run at the front of each could be skipped with vectors.
+| Function | With vectors | Where the method comes from |
+|---|---|---|
+| `IndexByte`, `LastIndexByte`, `Count` of one byte, `Compare` | one call of `internal/bytealg` each, which has the vectors (step 25.2) | `std/internal/bytealg/PORT.md` |
+| `Index`, `Contains`, `Cut`, `Count` of more bytes, `Replace` | `bytealg.Index` for a short needle (step 25.2), and `IndexByte` before it, as in Go | the same |
+| `LastIndex`, `CutLast` | the first and the last byte of a needle of 2 to 64 bytes compared at 16 places at once, 64 with AVX2, from the end | Wojciech Muła, "SIMD-friendly Rabin-Karp" (`NOTICE`), from the end |
+| `IndexAny`, `ContainsAny`, `LastIndexAny`, for 32 bytes and more and a set of ASCII characters | two tables of 16 entries for the halves of a byte, looked up at 16 or 32 places at once; any number of characters. It needs SSSE3 or NEON: without them the ported code | Wojciech Muła, "SIMDized check which bytes are in a set" (`NOTICE`) |
+| `Split`, `SplitN`, `SplitAfter`, `SplitAfterN` on a separator of one byte, 64 bytes and more | the places of the separator in 64 bytes as the bits of one number; parts of 64 bytes and more on the average are the ported code's, which finds each with `IndexByte` | the usual bit scan |
+| `Fields`, 64 bytes and more | the fields counted, and their ends found, in the bits of the white space of 64 bytes | the usual bit scan |
+| `ToUpper`, `ToLower`, `ToTitle` | ASCII and its letters looked for, and the case changed, 16 or 32 bytes at once; `ToTitle` of ASCII is `ToUpper` | the usual range comparison |
+| `EqualFold`, 32 bytes and more | what is ASCII and the same at the start, 16 or 32 bytes at once; the ported code goes on from there | the same |
+| `HasPrefix`, `HasSuffix`, `CutPrefix`, `CutSuffix`, `TrimPrefix`, `TrimSuffix` | the comparison of strings of the runtime, which has vectors (step 25.2) |  |
+| `Replacer` with single bytes for strings, `WriteString`, 64 bytes and more | the bytes to replace found with the set, in the bits of 64 bytes. All of them must be ASCII | the set as above |
+| `Replacer` of several strings, `WriteString` and so `Replace`, 64 bytes and more | the next byte that a match can start with found with the set. All those bytes must be ASCII, and no old string empty | the same |
+
+Without a version: `Map`, `ToUpperSpecial`, `ToLowerSpecial`, `ToTitleSpecial`, `IndexFunc`, `LastIndexFunc`, `ContainsFunc`, `FieldsFunc`, `TrimFunc`, `TrimLeftFunc` and `TrimRightFunc` call a function of the program for every rune (`docs/SIMD.md`, "Without a version"), and `Split` on an empty separator makes a part for every rune. `Repeat`, `Join`, `Concat`, `Clone`, `Bytes` and `FromBytes` copy with `copy`, the runtime's `memmove`.
+
+Tried and not kept, since they were not 1.5 times as fast from 64 bytes on or were slower below (`docs/SIMD.md`, "Tried and not kept", with the numbers): `Trim`, `TrimLeft`, `TrimRight`, `TrimSpace`, `IndexRune` of `utf8.RuneError`, `Runes`, the `Replacer` with single bytes for single bytes, `Replace` of the `Replacer` with single bytes for strings, and the `Replacer` of one string (`stringFinder.next`). All of them are the ported code.
 
 ## Tests
 
@@ -149,7 +158,7 @@ None of these functions has a SIMD version yet (SPEC §17.4; the vectors come wi
 | `example_test.go` | 57 examples | | all: `varemara test` has no example tests |
 | `export_test.go` | helpers | | `printNode` is in `replace_test.vare` |
 
-Nine tests are of this port: `TestReplacerFree`; `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`; `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBuilderMemory`, `TestMemory` and `TestNoMemory` count allocations and say who frees; `TestConcat` and `TestConversions` test the functions that are not Go's (Go's `TestRunes` tests `[]rune(s)` and `string(runes)`, and here `Runes` and `FromRunes`). In all, 66 of Go's 70 tests and 9 of this port: 75 tests. `varemara test` asks for all 11 tags and gets them.
+Nine tests are of this port: `TestReplacerFree`; `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`; `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBuilderMemory`, `TestMemory` and `TestNoMemory` count allocations and say who frees; `TestConcat` and `TestConversions` test the functions that are not Go's (Go's `TestRunes` tests `[]rune(s)` and `string(runes)`, and here `Runes` and `FromRunes`). In all, 66 of Go's 70 tests and 9 of this port: 75 tests; and `simd_test.vare`, written for this port, has 12 more, which compare each version with vectors with the ported code (87 tests). `varemara test` asks for all 11 tags and gets them.
 
 Six programs under `testdata/run` (`19.14-leftovers` is the sixth, with `Replacer`):
 
@@ -164,7 +173,7 @@ What changed in the tests that were ported:
 - `TestMap`, case 6: Go asks that `Map` with a function that changes nothing returns its argument without a copy. Here it asks for the copy.
 - `TestBuilderString` keeps a copy of the first two strings, since a string of a `Builder` is valid until the next write; `TestBuilderReset` asks that `Reset` keeps the memory, where Go's asks that a write after `Reset` leaves the earlier string alone.
 - `TestBuilderCopyPanic` has the methods that a copy may call; the methods that panic are the program. `Reset` and then a write on a copy is no longer among the first: `Reset` keeps the memory, and with it the mark of the `Builder` that owns it.
-- `TestCaseConsistency` runs its long form, all 1,114,112 code points; `TestCompareStrings` takes the lengths of Go's short mode (up to 4097; the long ones, up to 99999, come back in step 25.3 with the vectors).
+- `TestCaseConsistency` runs its long form, all 1,114,112 code points; `TestCompareStrings` takes Go's long lengths too, up to 99999, in a build with vectors (`simd.Enabled()`); with `-no-simd` it stops at 4097.
 - "Appending to the results" is not a part of Go's tests here, as it is in `bytes`: a string cannot be appended to.
 - `not(p)` of the tests of `TrimFunc` and `IndexFunc` returns a closure over `p` in Go. A closure lives in the function that makes it (SPEC §5.2), so the three negated predicates are functions (`notSpace`, `notDigit`, `notValidRune`).
 - `longString`, `longSpaces` and the table of `TestRepeat`, variables of the package in Go that are made when the program starts, are made in the test; so is the table of `TestUnreadRuneError`.

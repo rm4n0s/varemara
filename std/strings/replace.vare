@@ -10,6 +10,7 @@ import (
 	"internal/bytealg"
 	"io"
 	"mem"
+	"simd"
 	"unsafe"
 )
 
@@ -90,6 +91,7 @@ func NewReplacer(a mem.Allocator, oldnew ...string) Replacer {
 		}
 		t.replacements[o] = oldnew[i+1]
 	}
+	t.prepare()
 	r.byteString = t
 	return r
 }
@@ -296,6 +298,10 @@ type genericReplacer struct {
 	tableSize int
 	// mapping maps from key bytes to a dense index for trieNode.table.
 	mapping [256]byte
+	// For the version with vectors (simd.vare): the first bytes of the old
+	// strings, and whether the set says where a match can start.
+	first bytealg.ByteSet
+	skips bool
 }
 
 func makeGenericReplacer(oldnew []string, a mem.Allocator) *genericReplacer {
@@ -327,6 +333,7 @@ func makeGenericReplacer(oldnew []string, a mem.Allocator) *genericReplacer {
 	for i := 0; i < len(oldnew); i += 2 {
 		r.root.add(oldnew[i], oldnew[i+1], len(oldnew)-i, r, a)
 	}
+	r.prepare(oldnew)
 	return r
 }
 
@@ -342,6 +349,16 @@ func (r *genericReplacer) Replace(s string, a mem.Allocator) string {
 }
 
 func (r *genericReplacer) WriteString(w io.Writer, s string) (n int) cant {
+	if simd.Enabled() {
+		if len(s) >= 64 && r.skips && bytealg.HasShuffle {
+			return try r.writeStringSIMD(w, s)
+		}
+	}
+	return try r.writeStringGeneric(w, s)
+}
+
+// writeStringGeneric is WriteString as it is ported from Go.
+func (r *genericReplacer) writeStringGeneric(w io.Writer, s string) (n int) cant {
 	last := 0
 	prevMatchEmpty := false
 	for i := 0; i <= len(s); {
@@ -476,6 +493,10 @@ type byteStringReplacer struct {
 	// and length of target string it may be faster to use Count, or a plain loop.
 	toReplace [256]byte
 	n         int
+	// For the version with vectors (simd.vare): the set of those bytes,
+	// when all of them are ASCII.
+	set   bytealg.ByteSet
+	ascii bool
 }
 
 // countCutOff controls the ratio of a string length to a number of replacements
@@ -521,6 +542,16 @@ func (r *byteStringReplacer) Replace(s string, a mem.Allocator) string {
 }
 
 func (r *byteStringReplacer) WriteString(w io.Writer, s string) (n int) cant {
+	if simd.Enabled() {
+		if len(s) >= 64 && r.ascii && bytealg.HasShuffle {
+			return try r.writeStringSIMD(w, s)
+		}
+	}
+	return try r.writeStringGeneric(w, s)
+}
+
+// writeStringGeneric is WriteString as it is ported from Go.
+func (r *byteStringReplacer) writeStringGeneric(w io.Writer, s string) (n int) cant {
 	last := 0
 	for i := 0; i < len(s); i++ {
 		b := s[i]

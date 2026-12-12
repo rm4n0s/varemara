@@ -10,6 +10,7 @@ package strings
 // Benchmarks omitted since the underlying implementation is identical.
 
 import (
+	"simd"
 	"testing"
 )
 
@@ -70,9 +71,13 @@ func TestCompareStrings(t *testing.T) {
 	}
 	lengths = append(lengths, 256, 512, 1024, 1333, 4095, 4096, 4097)
 
-	// In Go, without testing.Short(): 65535, 65536, 65537 and 99999 too,
-	// which take many seconds without the assembly that Go compares
-	// with. They come back with the vectors (PORT.md, "SIMD").
+	// In Go without testing.Short(), which testing does not have here. They
+	// are for a build with vectors: with -no-simd Compare takes a byte at a
+	// time, and the four lengths cost minutes.
+	if simd.Enabled() {
+		lengths = append(lengths, 65535, 65536, 65537, 99999)
+	}
+
 	n := lengths[len(lengths)-1]
 	a := make([]byte, n+1, context.temp)
 	b := make([]byte, n+1, context.temp)

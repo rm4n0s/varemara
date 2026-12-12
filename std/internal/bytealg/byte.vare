@@ -1,0 +1,21 @@
+// The loop of Split on a separator of one byte, with vectors (SPEC §17.4).
+
+package bytealg
+
+import (
+	"simd"
+)
+
+// ByteBits returns the bits of the 64 bytes of s from base on: bit i is set
+// when s[base+i] is c. The bits behind the end of s are 0. Requires
+// 64 <= len(s) and 0 <= base < len(s).
+func ByteBits(s []byte, base int, c byte) uint64 {
+	want := simd.SplatU8x16(c)
+	if base+64 <= len(s) {
+		p := s[base : base+64]
+		return bits64(simd.LoadU8x16(p).Eq(want), simd.LoadU8x16(p[16:]).Eq(want), simd.LoadU8x16(p[32:]).Eq(want), simd.LoadU8x16(p[48:]).Eq(want))
+	}
+	p := s[len(s)-64:]
+	set := bits64(simd.LoadU8x16(p).Eq(want), simd.LoadU8x16(p[16:]).Eq(want), simd.LoadU8x16(p[32:]).Eq(want), simd.LoadU8x16(p[48:]).Eq(want))
+	return set >> uint(64-(len(s)-base))
+}

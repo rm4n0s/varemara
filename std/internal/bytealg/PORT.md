@@ -51,13 +51,25 @@ Every function of this package is a loop over bytes. Go has 46 files of assembly
 | `IndexRabinKarp`, `LastIndexRabinKarp`, `hashStr`, `hashStrRev` | none: a rolling hash, each step needing the one before | |
 | `same` | none: it looks at a place where the hashes are equal, one byte after the other, for a type that is a string or a slice | |
 
+The package also has the loops with vectors of the functions of `bytes` and `strings` that are no functions of this package in Go (step 25.3). None of them has a reference here: the ported code is in `bytes` and `strings`, and `simd_test.vare` compares each with a plain loop.
+
+| Function, not in Go's package | What it does | Where the method comes from |
+|---|---|---|
+| `LastIndex`, `LastIndexString` (`lastindex.vare`) | the last place of a needle of 2 to 64 bytes: its first and last byte compared at 16 places at once, 64 with AVX2 | Muła's "SIMD-friendly Rabin-Karp" (`NOTICE`), from the end |
+| `IndexAnyOf`, `LastIndexAnyOf`, `IndexInSet`, `SetBits`, with `ByteSet` (`set.vare`) | the first or the last byte of a set of ASCII characters, and the places of its bytes in 64 bytes as bits; they need `HasShuffle`, which is SSSE3 or NEON | Muła's "SIMDized check which bytes are in a set" (`NOTICE`) |
+| `ScanLetters`, `FlipCase` (`ascii.vare`) | whether all bytes are ASCII and one is a letter of a case; the case of the letters changed | the usual range comparison |
+| `IndexNotFold`, `IndexNonASCII` (`ascii.vare`) | how much of two slices of ASCII is the same without regard to case; the first byte that is not ASCII | the same |
+| `WidenASCII` (`ascii.vare`) | whole blocks of 16 bytes of ASCII written as runes | the usual widening |
+| `SpaceBits`, `CountFields` (`space.vare`) | the ASCII white space of 64 bytes as bits; the fields of the data counted | the usual range comparison and bit scan |
+| `ByteBits` (`byte.vare`) | the places of one byte in 64 bytes as bits | the same |
+
 No function reads outside its slices: a load is a slice of the data and checked like any other. Data of less than 16 bytes is read by a loop.
 
 A block that ends at its last byte is what `testing/simdtest` gives each version, and every version is compared with its reference on every length from 0 to 257 at 64 offsets and on random data.
 
 ## Tests
 
-Go's package has no tests of its own; the tests of `bytes` and `strings` reach it. Twelve tests are written for this port. `bytealg_test.vare`: `TestIndexByte` (the six functions that find and count one byte), `TestCompareEqual` (`Compare`, `CompareString`, `Equal`, with one byte changed at each place in turn), `TestRabinKarp` (both searches, over slices and over strings), `TestIndex` (`MaxLen`, `MaxBruteForce`, `Cutover`, and `Index`, `IndexString` and their references against the plainest loop) and `TestMakeNoZero` (one block, which is zero and which `free` gives back). `simd_test.vare`: `TestIndexByteSIMD`, `TestLastIndexByteSIMD`, `TestCountSIMD`, `TestCompareSIMD` and `TestIndexSIMD` (each version against the ported code with `testing/simdtest`), `TestCountLong` (more equal bytes than the counters hold) and `TestIndexOften` (the two bytes match at many places, at every place of a match, past the point where the search of Rabin and Karp takes over). They run under the tracking allocator and the sanitizers. It has the benchmarks too.
+Go's package has no tests of its own; the tests of `bytes` and `strings` reach it. 22 tests are written for this port. `bytealg_test.vare`: `TestIndexByte` (the six functions that find and count one byte), `TestCompareEqual` (`Compare`, `CompareString`, `Equal`, with one byte changed at each place in turn), `TestRabinKarp` (both searches, over slices and over strings), `TestIndex` (`MaxLen`, `MaxBruteForce`, `Cutover`, and `Index`, `IndexString` and their references against the plainest loop) and `TestMakeNoZero` (one block, which is zero and which `free` gives back). `simd_test.vare`: `TestIndexByteSIMD`, `TestLastIndexByteSIMD`, `TestCountSIMD`, `TestCompareSIMD` and `TestIndexSIMD` (each version against the ported code with `testing/simdtest`), `TestCountLong` (more equal bytes than the counters hold) and `TestIndexOften` (the two bytes match at many places, at every place of a match, past the point where the search of Rabin and Karp takes over); and for the loops of `bytes` and `strings`, each against a plain loop, `TestScanLettersSIMD`, `TestFlipCaseSIMD`, `TestIndexNotFoldSIMD`, `TestIndexNonASCIISIMD`, `TestWidenASCIISIMD`, `TestCountFieldsSIMD`, `TestBitsSIMD`, `TestSetSIMD`, `TestByteSet` (every byte against every ASCII character) and `TestLastIndexSIMD`. They run under the tracking allocator and the sanitizers. It has the benchmarks too.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

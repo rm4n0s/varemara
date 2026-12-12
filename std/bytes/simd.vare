@@ -1,0 +1,215 @@
+// The functions of the package that have a version with vectors (SPEC §17.4).
+// The ported code of each is in bytes.vare, under its name with the suffix
+// Generic; the function with Go's name chooses between the two. The loops over
+// bytes are those of std/internal/bytealg. None of this is in Go's package.
+
+package bytes
+
+import (
+	"internal/bytealg"
+	"math/bits"
+	"mem"
+	"unicode"
+	"unicode/utf8"
+)
+
+// isByte reports whether a cutset or a set of characters is one byte of ASCII.
+func isByte(chars string) bool {
+	return len(chars) == 1 && chars[0] < utf8.RuneSelf
+}
+
+// splitByte is genSplit for a separator of one byte c: the places of c in 64
+// bytes of s are the bits of one number. n is not 0.
+func splitByte(s, sep []byte, sepSave, n int, al mem.Allocator) [][]byte {
+	c := sep[0]
+	if n < 0 {
+		n = bytealg.Count(s, c) + 1
+		// Parts of 64 bytes and more on the average: IndexByte is as fast
+		// over them as the bits of 64 bytes.
+		if len(s) >= 64*n {
+			return genSplit(s, sep, sepSave, n, al)
+		}
+	}
+	n = min(n, len(s)+1)
+
+	a := make([][]byte, n, al)
+	n--
+	i := 0
+	start := 0 // where the part begins that is not cut off yet
+	for base := 0; i < n && base < len(s); base += 64 {
+		m := bytealg.ByteBits(s, base, c)
+		if m == 0 {
+			// A long part: IndexByte is faster over it.
+			if base+64 >= len(s) {
+				break
+			}
+			j := bytealg.IndexByte(s[base+64:], c)
+			if j < 0 {
+				break
+			}
+			// The next turn starts at the separator.
+			base += j
+			continue
+		}
+		for ; m != 0 && i < n; m &= m - 1 {
+			k := base + bits.TrailingZeros64(m)
+			a[i] = s[start : k+sepSave : k+sepSave]
+			start = k + 1
+			i++
+		}
+	}
+	a[i] = s[start:]
+	return a[:i+1]
+}
+
+// fieldsSIMD is Fields. The white space of 64 bytes is the bits of one number:
+// a field starts and ends where a bit differs from the one before it.
+func fieldsSIMD(s []byte, al mem.Allocator) [][]byte {
+	// Up to 128 bytes the white space is found once, and two numbers hold it
+	// for the count of the fields and for their ends.
+	var spaces [2]uint64
+	var n int
+	var ascii bool
+	short := len(s) <= 128
+	if short {
+		ascii = bytealg.IndexNonASCII(s) == len(s)
+		if ascii {
+			spaces[0] = bytealg.SpaceBits(s, 0)
+			spaces[1] = ^uint64(0)
+			if len(s) > 64 {
+				spaces[1] = bytealg.SpaceBits(s, 64)
+			}
+			// A field starts at a byte that is no white space behind one that is.
+			n = bits.OnesCount64(^spaces[0]&(spaces[0]<<1|1)) + bits.OnesCount64(^spaces[1]&(spaces[1]<<1|spaces[0]>>63))
+		}
+	} else {
+		n, ascii = bytealg.CountFields(s)
+	}
+	if !ascii {
+		// Some runes in the input slice are not ASCII.
+		return FieldsFunc(s, unicode.IsSpace, al)
+	}
+	a := make([][]byte, n, al)
+	na := 0
+	start := 0
+	before := uint64(1) // the byte before the 64 is white space
+	for base := 0; base < len(s); base += 64 {
+		var m uint64
+		if short {
+			m = spaces[base/64]
+		} else {
+			m = bytealg.SpaceBits(s, base)
+		}
+		edges := m ^ (m<<1 | before)
+		before = m >> 63
+		for ; edges != 0; edges &= edges - 1 {
+			k := bits.TrailingZeros64(edges)
+			if m>>uint(k)&1 == 0 {
+				start = base + k
+			} else {
+				a[na] = s[start : base+k : base+k]
+				na++
+			}
+		}
+	}
+	if before == 0 { // Last field might end at EOF.
+		a[na] = s[start:len(s):len(s)]
+	}
+	return a
+}
+
+// toUpperSIMD is ToUpper, and toLowerSIMD ToLower: the scan for the letters
+// and the change of their case take 16 or 32 bytes at once.
+func toUpperSIMD(s []byte, a mem.Allocator) []byte {
+	isASCII, hasLower := bytealg.ScanLetters(s, 'a')
+	if isASCII {
+		if !hasLower {
+			// Just return a copy.
+			return clone(s, a)
+		}
+		b := bytealg.MakeNoZero(len(s), a)[:len(s):len(s)]
+		bytealg.FlipCase(b, s, 'a')
+		return b
+	}
+	return Map(unicode.ToUpper, s, a)
+}
+
+func toLowerSIMD(s []byte, a mem.Allocator) []byte {
+	isASCII, hasUpper := bytealg.ScanLetters(s, 'A')
+	if isASCII {
+		if !hasUpper {
+			return clone(s, a)
+		}
+		b := bytealg.MakeNoZero(len(s), a)[:len(s):len(s)]
+		bytealg.FlipCase(b, s, 'A')
+		return b
+	}
+	return Map(unicode.ToLower, s, a)
+}
+
+// runesSIMD is Runes, which widens runs of ASCII 16 bytes at once. Behind a
+// run, the runes of the next 64 bytes are decoded one after the other: so text
+// with much else asks for a run once in 64 bytes.
+func runesSIMD(s []byte, a mem.Allocator) []rune {
+	t := make([]rune, utf8.RuneCount(s), a)
+	i := 0
+	for at := 0; at < len(s); {
+		n := bytealg.WidenASCII(t[i:], s[at:])
+		i += n
+		at += n
+		// The end is the start of a rune, so that none is cut in two.
+		end := at + 64
+		if end > len(s) {
+			end = len(s)
+		}
+		for end < len(s) && !utf8.RuneStart(s[end]) {
+			end++
+		}
+		for _, r := range view(s[at:end]) {
+			t[i] = r
+			i++
+		}
+		at = end
+	}
+	return t
+}
+
+// indexAnySIMD is IndexAny for 16 bytes and more.
+func indexAnySIMD(s []byte, chars string) int {
+	if bytealg.HasShuffle {
+		if i, ascii := bytealg.IndexAnyOf(s, chars); ascii {
+			return i
+		}
+	}
+	return indexAnyGeneric(s, chars)
+}
+
+// lastIndexAnySIMD is LastIndexAny for 16 bytes and more.
+func lastIndexAnySIMD(s []byte, chars string) int {
+	if isByte(chars) {
+		return bytealg.LastIndexByte(s, chars[0])
+	}
+	if bytealg.HasShuffle {
+		if i, ascii := bytealg.LastIndexAnyOf(s, chars); ascii {
+			return i
+		}
+	}
+	return lastIndexAnyGeneric(s, chars)
+}
+
+// toTitleSIMD is ToTitle: the title case of an ASCII letter is its upper case.
+func toTitleSIMD(s []byte, a mem.Allocator) []byte {
+	if isASCII, _ := bytealg.ScanLetters(s, 'a'); !isASCII {
+		return toTitleGeneric(s, a)
+	}
+	return toUpperSIMD(s, a)
+}
+
+// equalFoldSIMD is EqualFold for 16 bytes and more: what is ASCII and the same
+// at the start is left out, and the ported code goes on where that ends.
+func equalFoldSIMD(s, t []byte) bool {
+	n := min(len(s), len(t))
+	i := bytealg.IndexNotFold(s[:n], t[:n])
+	return equalFoldGeneric(s[i:], t[i:])
+}
+

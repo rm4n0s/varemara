@@ -1,0 +1,94 @@
+// The scans for ASCII white space of Fields of bytes and strings, with vectors
+// (SPEC §17.4). White space is what the table asciiSpace
+// of the two packages says: '\t', '\n', '\v', '\f', '\r' and ' '. The first
+// five stand one after the other, so one comparison finds them: x-'\t' < 5,
+// with the subtraction that wraps.
+
+package bytealg
+
+import (
+	"math/bits"
+	"simd"
+)
+
+func isSpace(c byte) bool { return c == ' ' || c-'\t' < 5 }
+
+// spaces16 has the bit of each of the first 16 bytes of p that is white space.
+func spaces16(p []byte) uint16 {
+	v := simd.LoadU8x16(p)
+	return v.Eq(simd.SplatU8x16(' ')).Or((v - simd.SplatU8x16('\t')).Lt(simd.SplatU8x16(5))).Bits()
+}
+
+// SpaceBits returns the bits of the 64 bytes of s from base on: bit i is set
+// when s[base+i] is white space, or behind the end of s. Requires
+// 64 <= len(s) and 0 <= base < len(s).
+func SpaceBits(s []byte, base int) uint64 {
+	if base+64 <= len(s) {
+		p := s[base : base+64]
+		return uint64(spaces16(p)) | uint64(spaces16(p[16:]))<<16 | uint64(spaces16(p[32:]))<<32 | uint64(spaces16(p[48:]))<<48
+	}
+	// The last 64 bytes of s, the ones before base shifted out.
+	rest := len(s) - base
+	p := s[len(s)-64:]
+	set := uint64(spaces16(p)) | uint64(spaces16(p[16:]))<<16 | uint64(spaces16(p[32:]))<<32 | uint64(spaces16(p[48:]))<<48
+	return set>>uint(64-rest) | ^uint64(0)<<uint(rest)
+}
+
+// CountFields returns the number of runs of bytes that are not white space, and
+// whether every byte of s is below 0x80. The number is that of the runes of
+// Go's loop in Fields: for bytes that are not ASCII it means nothing. Requires
+// 64 <= len(s).
+func CountFields(s []byte) (n int, ascii bool) {
+	if hasAVX2 {
+		return countFieldsAVX2(s)
+	}
+	return countFields16(s)
+}
+
+// countFields16 is CountFields with 16 bytes in a vector.
+func countFields16(s []byte) (n int, ascii bool) {
+	all := simd.U8x16{}
+	// Whether the byte before the block is white space, as the bit 0.
+	before := uint64(1)
+	i := 0
+	for ; i+64 <= len(s); i += 64 {
+		p := s[i : i+64]
+		all |= (simd.LoadU8x16(p) | simd.LoadU8x16(p[16:])) | (simd.LoadU8x16(p[32:]) | simd.LoadU8x16(p[48:]))
+		m := uint64(spaces16(p)) | uint64(spaces16(p[16:]))<<16 | uint64(spaces16(p[32:]))<<32 | uint64(spaces16(p[48:]))<<48
+		// A field starts at a byte that is no white space behind one that is.
+		n += bits.OnesCount64(^m & (m<<1 | before))
+		before = m >> 63
+	}
+	if i < len(s) {
+		p := s[len(s)-64:]
+		all |= (simd.LoadU8x16(p) | simd.LoadU8x16(p[16:])) | (simd.LoadU8x16(p[32:]) | simd.LoadU8x16(p[48:]))
+		m := SpaceBits(s, i)
+		n += bits.OnesCount64(^m & (m<<1 | before))
+	}
+	return n, !all.Ge(simd.SplatU8x16(0x80)).Any()
+}
+
+//vare:cpu avx2
+func countFieldsAVX2(s []byte) (n int, ascii bool) {
+	space, tab, five := simd.SplatU8x32(' '), simd.SplatU8x32('\t'), simd.SplatU8x32(5)
+	all := simd.U8x32{}
+	before := uint64(1)
+	i := 0
+	for ; i+64 <= len(s); i += 64 {
+		p := s[i : i+64]
+		v0, v1 := simd.LoadU8x32(p), simd.LoadU8x32(p[32:])
+		all |= v0 | v1
+		m0 := v0.Eq(space).Or((v0 - tab).Lt(five))
+		m1 := v1.Eq(space).Or((v1 - tab).Lt(five))
+		m := uint64(m0.Bits()) | uint64(m1.Bits())<<32
+		n += bits.OnesCount64(^m & (m<<1 | before))
+		before = m >> 63
+	}
+	if i < len(s) {
+		p := s[len(s)-64:]
+		all |= simd.LoadU8x32(p) | simd.LoadU8x32(p[32:])
+		m := SpaceBits(s, i)
+		n += bits.OnesCount64(^m & (m<<1 | before))
+	}
+	return n, !all.Ge(simd.SplatU8x32(0x80)).Any()
+}

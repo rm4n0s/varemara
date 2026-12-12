@@ -1,0 +1,124 @@
+// The search for the last b in a, with vectors (SPEC §17.4): the method of
+// index.vare (Wojciech Muła, "SIMD-friendly Rabin-Karp") from the end. Go has
+// no assembly for it. Its reference is LastIndexRabinKarp, which
+// bytes.LastIndex and strings.LastIndex run for such a b.
+
+package bytealg
+
+import (
+	"math/bits"
+	"simd"
+)
+
+// LastIndex returns the index of the last instance of b in a, or -1 if b is
+// not present in a. Requires 2 <= len(b) <= 64.
+func LastIndex(a, b []byte) int {
+	if simd.Enabled() {
+		// The number of places where b may start, less one.
+		if last := len(a) - len(b); last >= 15 {
+			if last >= 63 && hasAVX2 {
+				return lastIndexAVX2(a, b)
+			}
+			return lastIndex16(a, b)
+		}
+	}
+	if len(b) > len(a) {
+		return -1
+	}
+	return LastIndexRabinKarp(a, b)
+}
+
+// LastIndexString is LastIndex for strings.
+func LastIndexString(a, b string) int {
+	if simd.Enabled() {
+		if len(a)-len(b) >= 15 {
+			return LastIndex(bytesOf(a), bytesOf(b))
+		}
+	}
+	if len(b) > len(a) {
+		return -1
+	}
+	return LastIndexRabinKarp(a, b)
+}
+
+// lastIndex16 is index16 from the end: 16 places at once, the highest first.
+// b has 2 bytes or more, and there are 16 places or more.
+//
+// The last turn takes the first 16 places: it may meet some again, which were
+// looked at and are not the answer. Where the two bytes match often and b
+// seldom does, the search of Rabin and Karp takes over.
+func lastIndex16(a, b []byte) int {
+	n := len(b)
+	places := len(a) - n + 1
+	ends := a[n-1:]
+	first, last := simd.SplatU8x16(b[0]), simd.SplatU8x16(b[n-1])
+	fails := 0
+	for i := places - 16; ; i -= 16 {
+		if i < 0 {
+			if i == -16 {
+				return -1
+			}
+			i = 0
+		}
+		m := simd.LoadU8x16(a[i:]).Eq(first).And(simd.LoadU8x16(ends[i:]).Eq(last)).Bits()
+		for m != 0 {
+			top := bits.Len32(uint32(m)) - 1
+			k := i + top
+			if view(a[k:k+n]) == view(b) {
+				return k
+			}
+			fails++
+			if fails > 4+(places-k)>>3 {
+				return lastIndexRest(a, b, k)
+			}
+			m ^= 1 << uint(top)
+		}
+	}
+}
+
+// lastIndexRest goes on with the search of Rabin and Karp before the place i,
+// none from it on being the answer.
+func lastIndexRest(a, b []byte, i int) int {
+	if i <= 0 {
+		return -1
+	}
+	return LastIndexRabinKarp(a[:i+len(b)-1], b)
+}
+
+// lastIndexAVX2 is lastIndex16 with 64 places in each turn, for 64 places or
+// more.
+//vare:cpu avx2
+func lastIndexAVX2(a, b []byte) int {
+	n := len(b)
+	places := len(a) - n + 1
+	ends := a[n-1:]
+	first, last := simd.SplatU8x32(b[0]), simd.SplatU8x32(b[n-1])
+	fails := 0
+	for i := places - 64; ; i -= 64 {
+		if i < 0 {
+			if i == -64 {
+				return -1
+			}
+			i = 0
+		}
+		p, q := a[i:i+64], ends[i:i+64]
+		m0 := simd.LoadU8x32(p).Eq(first).And(simd.LoadU8x32(q).Eq(last))
+		m1 := simd.LoadU8x32(p[32:]).Eq(first).And(simd.LoadU8x32(q[32:]).Eq(last))
+		if !m0.Or(m1).Any() {
+			continue
+		}
+		m := uint64(m0.Bits()) | uint64(m1.Bits())<<32
+		for m != 0 {
+			top := bits.Len64(m) - 1
+			k := i + top
+			if view(a[k:k+n]) == view(b) {
+				return k
+			}
+			fails++
+			if fails > 4+(places-k)>>3 {
+				return lastIndexRest(a, b, k)
+			}
+			m ^= 1 << uint(top)
+		}
+	}
+}

@@ -1,0 +1,233 @@
+// Loops over bytes of ASCII for bytes and strings, with vectors (SPEC §17.4):
+// the letters of ToUpper and ToLower, the fold of EqualFold, and the end of a
+// run of ASCII. Each has the plain loop of bytes or strings as its reference,
+// which the two packages keep under names with the suffix Generic. They are
+// called only where simd.Enabled() says so.
+//
+// A letter is found with one comparison: x-first < 26, with the subtraction
+// that wraps.
+
+package bytealg
+
+import (
+	"math/bits"
+	"simd"
+)
+
+// ScanLetters reports whether every byte of s is below 0x80, and, when so,
+// whether one of them is one of the 26 letters from first on. Requires
+// 16 <= len(s).
+func ScanLetters(s []byte, first byte) (ascii, found bool) {
+	if len(s) >= 64 && hasAVX2 {
+		return scanLettersAVX2(s, first)
+	}
+	return scanLetters16(s, first)
+}
+
+// scanLetters16 is ScanLetters with 16 bytes in a vector.
+func scanLetters16(s []byte, first byte) (ascii, found bool) {
+	base, letters := simd.SplatU8x16(first), simd.SplatU8x16(26)
+	high := simd.SplatU8x16(0x80)
+	all := simd.U8x16{}
+	hit := simd.Mask8x16{}
+	i := 0
+	for ; i+64 <= len(s); i += 64 {
+		p := s[i : i+64]
+		v0, v1 := simd.LoadU8x16(p), simd.LoadU8x16(p[16:])
+		v2, v3 := simd.LoadU8x16(p[32:]), simd.LoadU8x16(p[48:])
+		all = (v0 | v1) | (v2 | v3)
+		if all.Ge(high).Any() {
+			return false, false
+		}
+		hit = hit.Or((v0 - base).Lt(letters).Or((v1 - base).Lt(letters)))
+		hit = hit.Or((v2 - base).Lt(letters).Or((v3 - base).Lt(letters)))
+	}
+	all = simd.U8x16{}
+	for ; i < len(s); i += 16 {
+		if i+16 > len(s) {
+			// The last 16 bytes: some are met again, which changes
+			// nothing.
+			i = len(s) - 16
+		}
+		v := simd.LoadU8x16(s[i:])
+		all |= v
+		hit = hit.Or((v - base).Lt(letters))
+	}
+	if all.Ge(high).Any() {
+		return false, false
+	}
+	return true, hit.Any()
+}
+
+// scanLettersAVX2 is ScanLetters with 32 bytes in a vector, for 64 bytes or
+// more.
+//vare:cpu avx2
+func scanLettersAVX2(s []byte, first byte) (ascii, found bool) {
+	base, letters := simd.SplatU8x32(first), simd.SplatU8x32(26)
+	high := simd.SplatU8x32(0x80)
+	hit := simd.Mask8x32{}
+	for i := 0; i < len(s); i += 64 {
+		if i+64 > len(s) {
+			i = len(s) - 64
+		}
+		p := s[i : i+64]
+		v0, v1 := simd.LoadU8x32(p), simd.LoadU8x32(p[32:])
+		if (v0 | v1).Ge(high).Any() {
+			return false, false
+		}
+		hit = hit.Or((v0 - base).Lt(letters).Or((v1 - base).Lt(letters)))
+	}
+	return true, hit.Any()
+}
+
+// FlipCase writes src to dst, with the 26 letters from first on in their other
+// case: the bit 0x20 is turned round. Requires 16 <= len(src) <= len(dst).
+func FlipCase(dst, src []byte, first byte) {
+	if len(src) >= 64 && hasAVX2 {
+		flipCaseAVX2(dst, src, first)
+		return
+	}
+	flipCase16(dst, src, first)
+}
+
+// flipCase16 is FlipCase with 16 bytes in a vector.
+func flipCase16(dst, src []byte, first byte) {
+	base, letters := simd.SplatU8x16(first), simd.SplatU8x16(26)
+	flip, none := simd.SplatU8x16(0x20), simd.U8x16{}
+	for i := 0; i < len(src); i += 16 {
+		if i+16 > len(src) {
+			// The last 16 bytes: what is written again is the same, since
+			// it is made of src.
+			i = len(src) - 16
+		}
+		v := simd.LoadU8x16(src[i:])
+		(v ^ (v - base).Lt(letters).Select(flip, none)).Store(dst[i:])
+	}
+}
+
+//vare:cpu avx2
+func flipCaseAVX2(dst, src []byte, first byte) {
+	base, letters := simd.SplatU8x32(first), simd.SplatU8x32(26)
+	flip, none := simd.SplatU8x32(0x20), simd.U8x32{}
+	for i := 0; i < len(src); i += 32 {
+		if i+32 > len(src) {
+			i = len(src) - 32
+		}
+		v := simd.LoadU8x32(src[i:])
+		(v ^ (v - base).Lt(letters).Select(flip, none)).Store(dst[i:])
+	}
+}
+
+// IndexNotFold returns the number of bytes at the start of s and t that are
+// all ASCII and the same when the case of a letter does not count: the first
+// place where they are not, or len(s). Requires 16 <= len(s) == len(t).
+func IndexNotFold(s, t []byte) int {
+	if len(s) >= 64 && hasAVX2 {
+		return indexNotFoldAVX2(s, t)
+	}
+	return indexNotFold16(s, t)
+}
+
+// indexNotFold16 is IndexNotFold with 16 bytes in a vector.
+func indexNotFold16(s, t []byte) int {
+	base, letters := simd.SplatU8x16('A'), simd.SplatU8x16(26)
+	small, none := simd.SplatU8x16(0x20), simd.U8x16{}
+	high := simd.SplatU8x16(0x80)
+	for i := 0; i < len(s); i += 16 {
+		if i+16 > len(s) {
+			i = len(s) - 16
+		}
+		v, w := simd.LoadU8x16(s[i:]), simd.LoadU8x16(t[i:])
+		x := v | (v - base).Lt(letters).Select(small, none)
+		y := w | (w - base).Lt(letters).Select(small, none)
+		if m := x.Ne(y).Or((v | w).Ge(high)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+//vare:cpu avx2
+func indexNotFoldAVX2(s, t []byte) int {
+	base, letters := simd.SplatU8x32('A'), simd.SplatU8x32(26)
+	small, none := simd.SplatU8x32(0x20), simd.U8x32{}
+	high := simd.SplatU8x32(0x80)
+	for i := 0; i < len(s); i += 32 {
+		if i+32 > len(s) {
+			i = len(s) - 32
+		}
+		v, w := simd.LoadU8x32(s[i:]), simd.LoadU8x32(t[i:])
+		x := v | (v - base).Lt(letters).Select(small, none)
+		y := w | (w - base).Lt(letters).Select(small, none)
+		if m := x.Ne(y).Or((v | w).Ge(high)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// IndexNonASCII returns the index of the first byte of s that is 0x80 or more,
+// or len(s).
+func IndexNonASCII(s []byte) int {
+	if len(s) < 16 {
+		for i, c := range s {
+			if c >= 0x80 {
+				return i
+			}
+		}
+		return len(s)
+	}
+	if len(s) >= 64 && hasAVX2 {
+		return indexNonASCIIAVX2(s)
+	}
+	return indexNonASCII16(s)
+}
+
+// indexNonASCII16 is IndexNonASCII with 16 bytes in a vector, for 16 bytes or
+// more.
+func indexNonASCII16(s []byte) int {
+	high := simd.SplatU8x16(0x80)
+	for i := 0; i < len(s); i += 16 {
+		if i+16 > len(s) {
+			i = len(s) - 16
+		}
+		if m := simd.LoadU8x16(s[i:]).Ge(high).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+//vare:cpu avx2
+func indexNonASCIIAVX2(s []byte) int {
+	high := simd.SplatU8x32(0x80)
+	for i := 0; i < len(s); i += 32 {
+		if i+32 > len(s) {
+			i = len(s) - 32
+		}
+		if m := simd.LoadU8x32(s[i:]).Ge(high).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// WidenASCII writes blocks of 16 bytes of ASCII at the start of s to r, one
+// rune for each byte, and returns how many bytes that were. It stops before
+// the first block that has a byte of 0x80 or more, or that s or r has no room
+// for.
+func WidenASCII(r []rune, s []byte) int {
+	i := 0
+	for ; i+16 <= len(s) && i+16 <= len(r); i += 16 {
+		v := simd.LoadU8x16(s[i:])
+		if v.Ge(simd.SplatU8x16(0x80)).Any() {
+			break
+		}
+		lo, hi := v.WidenLo(), v.WidenHi()
+		lo.WidenLo().AsI32x4().Store(r[i:])
+		lo.WidenHi().AsI32x4().Store(r[i+4:])
+		hi.WidenLo().AsI32x4().Store(r[i+8:])
+		hi.WidenHi().AsI32x4().Store(r[i+12:])
+	}
+	return i
+}

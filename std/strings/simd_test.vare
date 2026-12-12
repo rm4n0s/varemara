@@ -1,0 +1,747 @@
+// The functions with vectors against those of Go's code (SPEC §17.4), and
+// their benchmarks. The vectors are compared also where the program would not
+// use them: with -no-simd they are loops.
+
+package strings
+
+import (
+	"mem"
+	"testing"
+	"testing/simdtest"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// where says which part of data p is; of an empty one, nothing more.
+func where(data []byte, p string) uint64 {
+	if len(p) == 0 {
+		return 1
+	}
+	return uint64(uintptr(unsafe.Pointer(unsafe.StringData(p)))-uintptr(unsafe.Pointer(&data[0])))<<32 | uint64(len(p))
+}
+
+// The number of a list of parts of data, which is freed.
+func partsOf(data []byte, parts []string) uint64 {
+	h := uint64(len(parts))
+	for _, p := range parts {
+		h = h*1099511628211 ^ where(data, p)
+	}
+	free(parts, mem.Heap())
+	return h
+}
+
+// The number of new string, which is freed.
+func newOf(p string) uint64 {
+	h := simdtest.Hash(bytesOf(p)) + uint64(len(p))<<48
+	Free(p, mem.Heap())
+	return h
+}
+
+func number(x int) uint64 { return uint64(x) }
+
+// spaced makes white space of three bytes of four, and of 'A', so that there
+// are runs of all lengths.
+func spaced(data []byte) {
+	for i, c := range data {
+		if c == 'A' || c&3 == 1 {
+			data[i] = " \t\n\v\f\r  "[c>>2&7]
+		}
+	}
+}
+
+// plainText makes ASCII of the bytes that are not.
+func plainText(data []byte) {
+	for i := range data {
+		data[i] &= 0x7f
+	}
+}
+
+// charsOf returns some ASCII characters out of p: none, a few, or many.
+func charsOf(p []byte) string {
+	if len(p) == 0 {
+		return ""
+	}
+	plainText(p)
+	n := int(p[0]) % 7
+	if len(p)%11 == 0 {
+		n = 40
+	}
+	if n > len(p) {
+		n = len(p)
+	}
+	return view(p[len(p)-n:])
+}
+
+func TestIndexAnySIMD(t *testing.T) {
+	simdtest.PairTwo(t, func(data, other []byte) uint64 {
+		return number(IndexAny(view(data), charsOf(other)))
+	}, func(data, other []byte) uint64 {
+		return number(indexAnyGeneric(view(data), charsOf(other)))
+	})
+}
+
+func TestLastIndexAnySIMD(t *testing.T) {
+	simdtest.PairTwo(t, func(data, other []byte) uint64 {
+		return number(LastIndexAny(view(data), charsOf(other)))
+	}, func(data, other []byte) uint64 {
+		return number(lastIndexAnyGeneric(view(data), charsOf(other)))
+	})
+}
+
+// sepOf cuts what is searched for out of the data, or out of the other slice:
+// 2 to 70 bytes.
+func sepOf(data, other []byte) []byte {
+	p := data
+	if len(other) > 0 && other[0]&7 == 0 {
+		p = other
+	}
+	if len(p) < 2 {
+		return p[:0]
+	}
+	n := 2 + (len(other)*7+int(p[0]))%69
+	if n > len(p) {
+		n = len(p)
+	}
+	at := (len(other) * 13) % (len(p) - n + 1)
+	return p[at : at+n]
+}
+
+func TestLastIndexSIMD(t *testing.T) {
+	simdtest.PairTwo(t, func(data, other []byte) uint64 {
+		return number(LastIndex(view(data), view(sepOf(data, other))))
+	}, func(data, other []byte) uint64 {
+		return number(lastIndexGeneric(view(data), view(sepOf(data, other))))
+	})
+}
+
+// The first and the last byte of b match at many places and b at one, or at
+// none: at every place of a, and past the point where the search of Rabin and
+// Karp takes over.
+func TestLastIndexOften(t *testing.T) {
+	a := make([]byte, 700)
+	defer free(a)
+	b := make([]byte, 64)
+	defer free(b)
+	for _, n := range [...]int{2, 3, 16, 17, 33, 64} {
+		sep := b[:n]
+		for i := range sep {
+			sep[i] = 'a'
+		}
+		sep[n/2] = 'b'
+		for at := 0; at+n <= len(a); at++ {
+			for i := range a {
+				a[i] = 'a'
+			}
+			want := -1
+			if at%97 != 0 {
+				copy(a[at:], sep)
+				want = at
+			}
+			if got := LastIndex(view(a), view(sep)); got != want {
+				t.Fatalf("LastIndex with %d bytes at %d = %d; want %d", n, at, got, want)
+			}
+		}
+	}
+}
+
+func split(data []byte, c byte, how int) uint64 {
+	sep := [1]byte{c}
+	s, sp := view(data), view(sep[:])
+	switch how {
+	case 0:
+		return partsOf(data, Split(s, sp, mem.Heap()))
+	case 1:
+		return partsOf(data, SplitAfter(s, sp, mem.Heap()))
+	}
+	return partsOf(data, SplitN(s, sp, int(c)%7+len(data)%90, mem.Heap()))
+}
+
+func splitPlain(data []byte, c byte, how int) uint64 {
+	sep := [1]byte{c}
+	s, sp := view(data), view(sep[:])
+	switch how {
+	case 0:
+		return partsOf(data, genSplit(s, sp, 0, -1, mem.Heap()))
+	case 1:
+		return partsOf(data, genSplit(s, sp, 1, -1, mem.Heap()))
+	}
+	return partsOf(data, genSplit(s, sp, 0, int(c)%7+len(data)%90, mem.Heap()))
+}
+
+// fewSeparators leaves a part of the separators in the data, so that the parts
+// are long.
+func fewSeparators(data []byte, c byte) {
+	for i := range data {
+		if data[i] == c && i%211 != len(data)%211 {
+			data[i] = c + 1
+		}
+	}
+}
+
+// Split, SplitAfter and SplitN take turns over the lengths; then long parts.
+func TestSplitSIMD(t *testing.T) {
+	simdtest.PairByte(t, func(data []byte, c byte) uint64 {
+		return split(data, c, len(data)%3)
+	}, func(data []byte, c byte) uint64 {
+		return splitPlain(data, c, len(data)%3)
+	})
+	simdtest.PairByte(t, func(data []byte, c byte) uint64 {
+		fewSeparators(data, c)
+		return split(data, c, len(data)/3%3)
+	}, func(data []byte, c byte) uint64 {
+		fewSeparators(data, c)
+		return splitPlain(data, c, len(data)/3%3)
+	})
+}
+
+func TestFieldsSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		return partsOf(data, Fields(view(data), mem.Heap()))
+	}, func(data []byte) uint64 {
+		return partsOf(data, fieldsGeneric(view(data), mem.Heap()))
+	})
+	simdtest.Pair(t, func(data []byte) uint64 {
+		spaced(data)
+		return partsOf(data, Fields(view(data), mem.Heap()))
+	}, func(data []byte) uint64 {
+		spaced(data)
+		return partsOf(data, fieldsGeneric(view(data), mem.Heap()))
+	})
+}
+
+func TestToUpperSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		return newOf(ToUpper(view(data), mem.Heap()))
+	}, func(data []byte) uint64 {
+		return newOf(toUpperGeneric(view(data), mem.Heap()))
+	})
+	simdtest.Pair(t, func(data []byte) uint64 {
+		plainText(data)
+		return newOf(ToUpper(view(data), mem.Heap()))
+	}, func(data []byte) uint64 {
+		plainText(data)
+		return newOf(toUpperGeneric(view(data), mem.Heap()))
+	})
+}
+
+func TestToLowerSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		return newOf(ToLower(view(data), mem.Heap()))
+	}, func(data []byte) uint64 {
+		return newOf(toLowerGeneric(view(data), mem.Heap()))
+	})
+	simdtest.Pair(t, func(data []byte) uint64 {
+		plainText(data)
+		return newOf(ToLower(view(data), mem.Heap()))
+	}, func(data []byte) uint64 {
+		plainText(data)
+		return newOf(toLowerGeneric(view(data), mem.Heap()))
+	})
+}
+
+func TestToTitleSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		return newOf(ToTitle(view(data), mem.Heap()))
+	}, func(data []byte) uint64 {
+		return newOf(toTitleGeneric(view(data), mem.Heap()))
+	})
+	simdtest.Pair(t, func(data []byte) uint64 {
+		plainText(data)
+		return newOf(ToTitle(view(data), mem.Heap()))
+	}, func(data []byte) uint64 {
+		plainText(data)
+		return newOf(toTitleGeneric(view(data), mem.Heap()))
+	})
+}
+
+// folded makes of other the data with the case of some of its letters changed,
+// and sometimes with one byte that is another.
+func folded(data, other []byte) {
+	n := len(data)
+	if len(other) < n {
+		n = len(other)
+	}
+	for i := range n {
+		c := data[i]
+		if i%3 == len(data)%3 && ('a' <= c|0x20 && c|0x20 <= 'z' || c&7 == 0) {
+			c ^= 0x20
+		}
+		other[i] = c
+	}
+	if n > 0 && len(data)%5 == 0 {
+		other[(len(data)*31)%n]++
+	}
+}
+
+func TestEqualFoldSIMD(t *testing.T) {
+	simdtest.PairTwo(t, func(data, other []byte) uint64 {
+		return number(boolean(EqualFold(view(data), view(other))))
+	}, func(data, other []byte) uint64 {
+		return number(boolean(equalFoldGeneric(view(data), view(other))))
+	})
+	for _, ascii := range [...]bool{false, true} {
+		simdtest.PairTwo(t, func(data, other []byte) uint64 {
+			if ascii {
+				plainText(data)
+			}
+			folded(data, other)
+			return number(boolean(EqualFold(view(data), view(other))))
+		}, func(data, other []byte) uint64 {
+			if ascii {
+				plainText(data)
+			}
+			folded(data, other)
+			return number(boolean(equalFoldGeneric(view(data), view(other))))
+		})
+	}
+}
+
+func boolean(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// mixed makes ASCII of most bytes, with runes of two and three bytes, and here
+// and there a byte that is no part of one.
+func mixed(data []byte) {
+	i := 0
+	for i < len(data) {
+		c := data[i]
+		switch {
+		case c&31 == 1 && i+2 <= len(data):
+			i += utf8.EncodeRune(data[i:i+2], 0x3b1+rune(c>>5))
+		case c&63 == 2 && i+3 <= len(data):
+			i += utf8.EncodeRune(data[i:i+3], 0xfffd)
+		case c&127 == 3 && len(data)%2 == 0:
+			data[i] = 0xff
+			i++
+		default:
+			data[i] = c & 0x7f
+			i++
+		}
+	}
+}
+
+
+// The benchmarks: the sizes of SPEC §17.4, and 16, 32 and 128, where versions
+// with vectors begin. Each is run with the data that costs the loop the most:
+// what is looked for is at the far end, or nowhere.
+var simdSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}}
+
+var simdSink int
+
+// letters returns n bytes of the letters a to p, over and over.
+func letters(n int) []byte {
+	p := make([]byte, n)
+	for i := range p {
+		p[i] = 'a' + byte(i%16)
+	}
+	return p
+}
+
+// words returns n bytes of words of five letters.
+func words(n int) []byte {
+	p := letters(n)
+	for i := 5; i < n; i += 6 {
+		p[i] = ' '
+	}
+	return p
+}
+
+// hidden returns f through a read that the compiler cannot see through: both
+// functions of a pair are called, and neither is made a part of the benchmark
+// with its constant arguments.
+func hidden[F any](f *F) F {
+	p := unsafe.Load(&f)
+	return *p
+}
+
+// sizes runs f over the data that make returns, for each size.
+func sizes(b *testing.B, make func(n int) []byte, f func(s string) int) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make(size.n)
+			defer free(p)
+			s := view(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(s))
+			}
+		})
+	}
+}
+
+func BenchmarkIndexAny(b *testing.B) {
+	g := IndexAny
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		return f(s, "xyz")
+	})
+}
+
+func BenchmarkIndexAnyGeneric(b *testing.B) {
+	g := indexAnyGeneric
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		return f(s, "xyz")
+	})
+}
+
+func BenchmarkLastIndexAny(b *testing.B) {
+	g := LastIndexAny
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		return f(s, "xyz")
+	})
+}
+
+func BenchmarkLastIndexAnyGeneric(b *testing.B) {
+	g := lastIndexAnyGeneric
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		return f(s, "xyz")
+	})
+}
+
+func BenchmarkLastIndex(b *testing.B) {
+	g := LastIndex
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		return f(s, "pxyz")
+	})
+}
+
+func BenchmarkLastIndexGeneric(b *testing.B) {
+	g := lastIndexGeneric
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		return f(s, "pxyz")
+	})
+}
+
+// separated returns n bytes with a comma behind every seventh one, or only the
+// last of them.
+func separated(n int) []byte {
+	p := letters(n)
+	for i := 7; i < n; i += 8 {
+		p[i] = ','
+	}
+	return p
+}
+
+func oneComma(n int) []byte {
+	p := letters(n)
+	p[n-1] = ','
+	return p
+}
+
+// splitPlainly is Split without vectors.
+func splitPlainly(s, sep string, a mem.Allocator) []string {
+	return genSplit(s, sep, 0, -1, a)
+}
+
+func BenchmarkSplit(b *testing.B) {
+	g := Split
+	f := hidden(&g)
+	sizes(b, separated, func(s string) int {
+		r := f(s, ",", context.allocator)
+		n := len(r)
+		free(r)
+		return n
+	})
+}
+
+func BenchmarkSplitGeneric(b *testing.B) {
+	g := splitPlainly
+	f := hidden(&g)
+	sizes(b, separated, func(s string) int {
+		r := f(s, ",", context.allocator)
+		n := len(r)
+		free(r)
+		return n
+	})
+}
+
+func BenchmarkSplitLong(b *testing.B) {
+	g := Split
+	f := hidden(&g)
+	sizes(b, oneComma, func(s string) int {
+		r := f(s, ",", context.allocator)
+		n := len(r)
+		free(r)
+		return n
+	})
+}
+
+func BenchmarkSplitLongGeneric(b *testing.B) {
+	g := splitPlainly
+	f := hidden(&g)
+	sizes(b, oneComma, func(s string) int {
+		r := f(s, ",", context.allocator)
+		n := len(r)
+		free(r)
+		return n
+	})
+}
+
+func BenchmarkFields(b *testing.B) {
+	g := Fields
+	f := hidden(&g)
+	sizes(b, words, func(s string) int {
+		r := f(s, context.allocator)
+		n := len(r)
+		free(r)
+		return n
+	})
+}
+
+func BenchmarkFieldsGeneric(b *testing.B) {
+	g := fieldsGeneric
+	f := hidden(&g)
+	sizes(b, words, func(s string) int {
+		r := f(s, context.allocator)
+		n := len(r)
+		free(r)
+		return n
+	})
+}
+
+func BenchmarkToUpper(b *testing.B) {
+	g := ToUpper
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		r := f(s, context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
+}
+
+func BenchmarkToUpperGeneric(b *testing.B) {
+	g := toUpperGeneric
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		r := f(s, context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
+}
+
+func BenchmarkToLower(b *testing.B) {
+	g := ToLower
+	f := hidden(&g)
+	sizes(b, capitals, func(s string) int {
+		r := f(s, context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
+}
+
+func BenchmarkToLowerGeneric(b *testing.B) {
+	g := toLowerGeneric
+	f := hidden(&g)
+	sizes(b, capitals, func(s string) int {
+		r := f(s, context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
+}
+
+func BenchmarkToTitle(b *testing.B) {
+	g := ToTitle
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		r := f(s, context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
+}
+
+func BenchmarkToTitleGeneric(b *testing.B) {
+	g := toTitleGeneric
+	f := hidden(&g)
+	sizes(b, letters, func(s string) int {
+		r := f(s, context.allocator)
+		n := len(r)
+		Free(r)
+		return n
+	})
+}
+
+func capitals(n int) []byte {
+	p := letters(n)
+	for i := range p {
+		p[i] -= 'a' - 'A'
+	}
+	return p
+}
+
+// pairs runs f over two texts of the same letters in the two cases.
+func pairs(b *testing.B, f func(s, t string) bool) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p, q := letters(size.n), capitals(size.n)
+			defer free(p)
+			defer free(q)
+			s, t := view(p), view(q)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, boolean(f(s, t)))
+			}
+		})
+	}
+}
+
+func BenchmarkEqualFold(b *testing.B) {
+	g := EqualFold
+	pairs(b, hidden(&g))
+}
+
+func BenchmarkEqualFoldGeneric(b *testing.B) {
+	g := equalFoldGeneric
+	pairs(b, hidden(&g))
+}
+
+
+// greek returns n bytes of text in which a rune of two bytes follows six of
+// ASCII.
+func greek(n int) []byte {
+	p := letters(n)
+	for i := 6; i+2 <= n; i += 8 {
+		utf8.EncodeRune(p[i:i+2], 'α')
+	}
+	return p
+}
+
+// The Replacer: the two ways of writing that have a version with vectors.
+
+type discard struct{ n int }
+
+func (d *discard) Write(p []byte) int cant {
+	d.n += len(p)
+	return len(p)
+}
+
+// written runs WriteString of a Replacer, or the same without vectors, and
+// says what was written.
+func written(r *Replacer, s string, plain bool) uint64 {
+	out := NewBuilder(mem.Heap())
+	defer out.Free()
+	n := 0
+	if plain && r.byteString != nil {
+		n, _ = r.byteString.writeStringGeneric(&out, s)
+	} else if plain {
+		n, _ = r.generic.writeStringGeneric(&out, s)
+	} else {
+		n, _ = r.WriteString(&out, s)
+	}
+	return number(n)*31 + simdtest.Hash(bytesOf(out.String()))
+}
+
+// testReplacer compares the two on data with many of the bytes that the
+// Replacer looks for and, for every second length, with few.
+func testReplacer(t *testing.T, oldnew ...string) {
+	r := NewReplacer(context.allocator, oldnew...)
+	defer r.Free()
+	simdtest.Pair(t, func(data []byte) uint64 {
+		if len(data)%2 == 0 {
+			seldom(data)
+		}
+		return written(&r, view(data), false)
+	}, func(data []byte) uint64 {
+		if len(data)%2 == 0 {
+			seldom(data)
+		}
+		return written(&r, view(data), true)
+	})
+}
+
+// seldom leaves few of the bytes that the Replacers of the tests look for.
+func seldom(data []byte) {
+	for i, c := range data {
+		if i%83 != len(data)%83 && (c == 'a' || c == 'b' || c == ' ' || c == '#' || c == 0x80) {
+			data[i] = '.'
+		}
+	}
+}
+
+func TestByteStringReplacerSIMD(t *testing.T) {
+	testReplacer(t, "a", "<a>", "b", "", " ", "  ", "#", "number")
+	testReplacer(t, "\x80", "high", "a", "b!")
+}
+
+func TestGenericReplacerSIMD(t *testing.T) {
+	testReplacer(t, "ab", "X", "aaa", "Y", "  ", " ", "#x", "", "b", "bee")
+	testReplacer(t, "a", "1", "bb", "2", "\x80\x80", "3")
+}
+
+// marked returns letters with a '<' behind every 63.
+func marked(n int) []byte {
+	p := letters(n)
+	for i := 63; i < n; i += 64 {
+		p[i] = '<'
+	}
+	p[n-1] = '<'
+	return p
+}
+
+// replacing runs f with a Replacer of the pairs.
+func replacing(b *testing.B, make func(n int) []byte, f func(r *Replacer, s string) int, oldnew ...string) {
+	r := NewReplacer(context.allocator, oldnew...)
+	defer r.Free()
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make(size.n)
+			defer free(p)
+			s := view(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(&r, s))
+			}
+		})
+	}
+}
+
+func BenchmarkByteStringReplacerWrite(b *testing.B) {
+	replacing(b, marked, func(r *Replacer, s string) int {
+		var d discard
+		n, _ := r.byteString.WriteString(&d, s)
+		return n
+	}, "<", "&lt;", ">", "&gt;", "&", "&amp;")
+}
+
+func BenchmarkByteStringReplacerWriteGeneric(b *testing.B) {
+	replacing(b, marked, func(r *Replacer, s string) int {
+		var d discard
+		n, _ := r.byteString.writeStringGeneric(&d, s)
+		return n
+	}, "<", "&lt;", ">", "&gt;", "&", "&amp;")
+}
+
+func BenchmarkGenericReplacerWrite(b *testing.B) {
+	replacing(b, marked, func(r *Replacer, s string) int {
+		var d discard
+		n, _ := r.generic.WriteString(&d, s)
+		return n
+	}, "<<", "1", "<>", "2")
+}
+
+func BenchmarkGenericReplacerWriteGeneric(b *testing.B) {
+	replacing(b, marked, func(r *Replacer, s string) int {
+		var d discard
+		n, _ := r.generic.writeStringGeneric(&d, s)
+		return n
+	}, "<<", "1", "<>", "2")
+}
