@@ -1,0 +1,1407 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/big/nat.go.
+
+// This file implements unsigned multi-precision integers (natural
+// numbers). They are the building blocks for the implementation
+// of signed integers and rationals.
+//
+// Who owns the words (this is not in Go, whose nat is a slice that the
+// collector looks after):
+//
+//   - A nat is a dynamic array, and it owns its words. Its methods that
+//     set it, z = z.add(x, y), take z and give it back: the z of the
+//     caller is gone, because its memory may have moved, and only the
+//     result is used. The memory always stays with the allocator that z
+//     had.
+//   - The operands x and y are slices: views of words that somebody else
+//     owns, which are only read. They may be the words of z itself, as in
+//     z.add(z[:], y).
+//   - The functions that are no methods work on slices, never grow
+//     anything and never free anything. The ones that end in "To" leave
+//     their result in the words of z, which the caller made long enough,
+//     and return the normalized part of it.
+//   - Memory for a while comes from a stack (see below).
+
+package big
+
+import (
+	"internal/byteorder"
+	"math/bits"
+	"math/rand"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// An unsigned integer x of the form
+//
+//	x = x[n-1]*_B^(n-1) + x[n-2]*_B^(n-2) + ... + x[1]*_B + x[0]
+//
+// with 0 <= x[i] < _B and 0 <= i < n is stored in a slice of length n,
+// with the digits x[i] as the slice elements.
+//
+// A number is normalized if the slice contains no leading 0 digits.
+// During arithmetic operations, denormalized values may occur but are
+// always normalized before returning the final result. The normalized
+// representation of 0 is the empty or nil slice (length = 0).
+type nat [dynamic]Word
+
+// They are arrays, so that they are constant data: natOne[:] is the 1.
+var (
+	natOne  = [1]Word{1}
+	natTwo  = [1]Word{2}
+	natFive = [1]Word{5}
+	natTen  = [1]Word{10}
+)
+
+// Allocates: the string is one block of a, which the caller frees with
+// strings.Free(s, a).
+func (z nat) String(a mem.Allocator = context.allocator) string {
+	var stk stack
+	defer stk.free()
+	b := make([dynamic]byte, 0, 2+itoaLen(false, z[:], 16), a)
+	b = append(b, "0x"...)
+	b = appendItoa(&stk, b, false, z[:], 16)
+	return stringOf(b)
+}
+
+// norm returns x without its leading 0 digits.
+func norm(x []Word) []Word {
+	i := len(x)
+	for i > 0 && x[i-1] == 0 {
+		i--
+	}
+	return x[0:i]
+}
+
+func (z nat) norm() nat {
+	z = z[:len(norm(z[:]))]
+	return z
+}
+
+// clearWords sets every word of z to 0: Go's clear(z).
+func clearWords(z []Word) {
+	if len(z) > 0 {
+		mem.Zero(unsafe.Pointer(&z[0]), uintptr(len(z))*_S)
+	}
+}
+
+func (z nat) make(n int) nat {
+	if n > cap(z) {
+		// Choosing a good value for e has significant performance impact
+		// because it increases the chance that a value can be reused.
+		const e = 4 // extra capacity
+		extra := n
+		if n > 1 {
+			// Most nats start small and stay that way; don't over-allocate.
+			extra += e
+		}
+		z = z[:cap(z)] // every word goes along, not only the first len(z)
+		runtime.GrowDynamic(unsafe.Pointer(&z), extra-len(z), _S, _S)
+	}
+	z = z[:n] // reuse z
+	return z
+}
+
+// offset returns at which word of the memory of z the slice x starts, or -1
+// when x is not in it.
+func (z nat) offset(x []Word) int {
+	if cap(z) == 0 || len(x) == 0 {
+		return -1
+	}
+	z = z[:cap(z)]
+	start := uintptr(unsafe.Pointer(&z[0]))
+	at := uintptr(unsafe.Pointer(&x[0]))
+	if at < start || at >= start+uintptr(cap(z))*_S {
+		return -1
+	}
+	return int(at-start) / _S
+}
+
+// alias reports whether x is a part of the memory of z.
+func alias(z nat, x []Word) bool {
+	return z.offset(x) >= 0
+}
+
+// makeFor is z.make(n) for a method that reads x and y afterwards: when
+// they are words of z and the memory of z moves, they move with it.
+func (z nat) makeFor(n int, x, y []Word) (nat, []Word, []Word) {
+	if n <= cap(z) {
+		z = z[:n]
+		return z, x, y
+	}
+	i, j := z.offset(x), z.offset(y)
+	z = z.make(n)
+	if i >= 0 {
+		x = z[i : i+len(x)]
+	}
+	if j >= 0 {
+		y = z[j : j+len(y)]
+	}
+	return z, x, y
+}
+
+func (z nat) setWord(x Word) nat {
+	if x == 0 {
+		z = z[:0]
+		return z
+	}
+	z = z.make(1)
+	z[0] = x
+	return z
+}
+
+func (z nat) setUint64(x uint64) nat {
+	// single-word value
+	if w := Word(x); uint64(w) == x {
+		return z.setWord(w)
+	}
+	// 2-word value
+	z = z.make(2)
+	z[1] = Word(x >> 32)
+	z[0] = Word(x)
+	return z
+}
+
+func (z nat) set(x []Word) nat {
+	z, x, _ = z.makeFor(len(x), x, nil)
+	copy(z[:], x)
+	return z
+}
+
+func (z nat) add(x, y []Word) nat {
+	m := len(x)
+	n := len(y)
+
+	switch {
+	case m < n:
+		return z.add(y, x)
+	case m == 0:
+		// n == 0 because m >= n; result is 0
+		z = z[:0]
+		return z
+	case n == 0:
+		// result is x
+		return z.set(x)
+	}
+	// m > 0
+
+	z, x, y = z.makeFor(m+1, x, y)
+	z = z[:len(sumTo(z[:], x, y))]
+	return z
+}
+
+// sumTo sets z to x + y. It needs one word more than the longer of the two
+// has. z may be x or y.
+func sumTo(z, x, y []Word) []Word {
+	if len(x) < len(y) {
+		x, y = y, x
+	}
+	m := len(x)
+	n := len(y)
+
+	c := addVV(z[:n], x[:n], y[:n])
+	if m > n {
+		c = addVW(z[n:m], x[n:], c)
+	}
+	z[m] = c
+
+	return norm(z[:m+1])
+}
+
+func (z nat) sub(x, y []Word) nat {
+	z, x, y = z.makeFor(len(x), x, y)
+	z = z[:len(subTo(z[:], x, y))]
+	return z
+}
+
+// subTo sets z to x - y. It needs as many words as x has. z may be x or y.
+func subTo(z, x, y []Word) []Word {
+	m := len(x)
+	n := len(y)
+	if m < n {
+		panic("underflow")
+	}
+
+	c := subVV(z[:n], x[:n], y[:n])
+	if m > n {
+		c = subVW(z[n:m], x[n:], c)
+	}
+	if c != 0 {
+		panic("underflow")
+	}
+
+	return norm(z[:m])
+}
+
+// diffTo sets z to |x - y| and reports whether x < y. It needs as many
+// words as the longer of the two has.
+func diffTo(z, x, y []Word) (d []Word, neg bool) {
+	if cmp(x, y) < 0 {
+		return subTo(z, y, x), true
+	}
+	return subTo(z, x, y), false
+}
+
+func (x nat) cmp(y []Word) (r int) { return cmp(x[:], y) }
+
+// cmp compares x and y, which are both normalized.
+func cmp(x, y []Word) (r int) {
+	m := len(x)
+	n := len(y)
+	if m != n || m == 0 {
+		switch {
+		case m < n:
+			r = -1
+		case m > n:
+			r = 1
+		}
+		return
+	}
+
+	i := m - 1
+	for i > 0 && x[i] == y[i] {
+		i--
+	}
+
+	switch {
+	case x[i] < y[i]:
+		r = -1
+	case x[i] > y[i]:
+		r = 1
+	}
+	return
+}
+
+// montgomery computes z mod m = x*y*2**(-n*_W) mod m,
+// assuming k = -1/m mod 2**_W.
+// z, which has 2*n words, is used for storing the result which is returned;
+// z must not alias x, y or m.
+// See Gueron, "Efficient Software Implementations of Modular Exponentiation".
+// https://eprint.iacr.org/2011/239.pdf
+// In the terminology of that paper, this is an "Almost Montgomery Multiplication":
+// x and y are required to satisfy 0 <= z < 2**(n*_W) and then the result
+// z is guaranteed to satisfy 0 <= z < 2**(n*_W), but it may not be < m.
+func montgomery(z, x, y, m []Word, k Word, n int) []Word {
+	// This code assumes x, y, m are all the same length, n.
+	// (required by addMulVVW and the for loop).
+	// It also assumes that x, y are already reduced mod m,
+	// or else the result will not be properly reduced.
+	if len(x) != n || len(y) != n || len(m) != n {
+		panic("math/big: mismatched montgomery number lengths")
+	}
+	z = z[:n*2]
+	clearWords(z)
+	var c Word
+	for i := 0; i < n; i++ {
+		d := y[i]
+		c2 := addMulVVWW(z[i:n+i], z[i:n+i], x, d, 0)
+		t := z[i] * k
+		c3 := addMulVVWW(z[i:n+i], z[i:n+i], m, t, 0)
+		cx := c + c2
+		cy := cx + c3
+		z[n+i] = cy
+		if cx < c2 || cy < c3 {
+			c = 1
+		} else {
+			c = 0
+		}
+	}
+	if c != 0 {
+		subVV(z[:n], z[n:], m)
+	} else {
+		copy(z[:n], z[n:])
+	}
+	return z[:n]
+}
+
+// addTo implements z += x; z must be long enough.
+// (we don't use nat.add because we need z to stay the same
+// slice, and we don't need to normalize z after each addition)
+func addTo(z, x []Word) {
+	if n := len(x); n > 0 {
+		if c := addVV(z[:n], z[:n], x[:n]); c != 0 {
+			if n < len(z) {
+				addVW(z[n:], z[n:], c)
+			}
+		}
+	}
+}
+
+// mulRange computes the product of all the unsigned integers in the
+// range [a, b] inclusively. If a > b (empty range), the result is 1.
+// The caller may pass stk == nil to request that mulRange obtain and release one itself.
+func (z nat) mulRange(stk *stack, a, b uint64) nat {
+	switch {
+	case a == 0:
+		// cut long ranges short (optimization)
+		return z.setUint64(0)
+	case a > b:
+		return z.setUint64(1)
+	case a == b:
+		return z.setUint64(a)
+	}
+
+	var own stack
+	defer own.free()
+	if stk == nil {
+		stk = &own
+	}
+
+	// The two halves are numbers of their own, given back at the end.
+	var x, y nat
+	defer free(x)
+	defer free(y)
+	if a+1 == b {
+		x = x.setUint64(a)
+		y = y.setUint64(b)
+	} else {
+		m := a + (b-a)/2 // avoid overflow
+		x = x.mulRange(stk, a, m)
+		y = y.mulRange(stk, m+1, b)
+	}
+	return z.mul(stk, x[:], y[:])
+}
+
+// A stack provides temporary storage for complex calculations
+// such as multiplication and division.
+// In general, if a function takes a *stack, it expects a non-nil *stack.
+// However, certain functions may allow passing a nil *stack instead,
+// so that they can handle trivial stack-free cases without forcing the
+// caller to obtain and free a stack that will be unused. These functions
+// document that they accept a nil *stack in their doc comments.
+//
+// The zero value is an empty stack, and free ends its use: a function that
+// needs one writes
+//
+//	var stk stack
+//	defer stk.free()
+//
+// Go's stack is one slice that grows, and stays with the collector until
+// the last number in it is gone. Here the words of a number must not move,
+// so a stack is a list of blocks, each larger than the one before it. Most
+// calculations need one block, since they say beforehand how much they
+// will need (reserve). The blocks come from context.temp, and free gives
+// them back to it: see release.
+type stack struct {
+	w    []Word        // the words of the block in use, the last one that was taken; nil when there is none
+	n    int           // how many words of w are given out, the link included
+	want int           // the size that the first block shall have
+	a    mem.Allocator // where the blocks come from
+}
+
+// A stackLink stands at the start of each block: what the fields w and n of
+// the stack were before the block was taken.
+type stackLink struct {
+	w []Word
+	n int
+}
+
+const linkWords = int(unsafe.Sizeof(stackLink{}) / _S)
+
+const minStackBlock = 64 // words
+
+// reserve says that n words will be needed in all. It is a hint: a stack
+// that was told too little takes another block.
+func (s *stack) reserve(n int) {
+	if n > s.want {
+		s.want = n
+	}
+}
+
+// isEmpty reports whether nothing is given out.
+func (s *stack) isEmpty() bool {
+	return s.w == nil || s.n == linkWords && (*stackLink)(unsafe.Pointer(&s.w[0])).w == nil
+}
+
+// enlarge takes a block that has room for n words.
+func (s *stack) enlarge(n int) {
+	if s.a == nil {
+		s.a = context.temp
+	}
+	need := n
+	if s.want > need {
+		need = s.want
+	}
+	if s.w != nil {
+		if s.isEmpty() {
+			s.release() // the new block takes the place of the only one
+		} else if need < 2*len(s.w) {
+			need = 2 * len(s.w)
+		}
+	}
+	if n < 0 || need > maxInt/_S/2-linkWords {
+		panic("math/big: number too large")
+	}
+	need += linkWords
+	// A power of two: numbers that get longer and longer, one word at a
+	// time, then do not need a new chunk of context.temp each time.
+	size := minStackBlock
+	for size < need {
+		size *= 2
+	}
+	w := make([]Word, size, s.a)
+	*(*stackLink)(unsafe.Pointer(&w[0])) = stackLink{s.w, s.n}
+	s.w = w
+	s.n = linkWords
+}
+
+// release gives the block in use back.
+//
+// An arena, which context.temp mostly is, does nothing when a block is
+// freed. But the block that it gave out last can be made shorter, and what
+// is cut off is used again. So the block is cut to nothing first: a program
+// that calculates in a loop and never empties context.temp does not fill it.
+// For every other allocator the Free is what counts.
+func (s *stack) release() {
+	w := s.w
+	link := *(*stackLink)(unsafe.Pointer(&w[0]))
+	s.w, s.n = link.w, link.n
+	p := unsafe.Pointer(&w[0])
+	if q := s.a.Resize(p, uintptr(len(w))*_S, 0, _S); q != nil {
+		p = q
+	}
+	s.a.Free(p)
+}
+
+// free gives all the memory of the stack back.
+func (s *stack) free() {
+	for s.w != nil {
+		s.release()
+	}
+}
+
+// A stackMark is a state of a stack. The zero value is the state in which
+// nothing is given out, with or without a block.
+type stackMark struct {
+	w []Word
+	n int
+}
+
+// save returns the current stack pointer.
+// A future call to restore with the same value
+// frees any temporaries allocated on the stack after the call to save.
+func (s *stack) save() stackMark {
+	if s.isEmpty() {
+		return stackMark{} // enlarge may give the block back
+	}
+	return stackMark{s.w, s.n}
+}
+
+// restore restores the stack pointer to m.
+// It is almost always invoked as
+//
+//	defer stk.restore(stk.save())
+//
+// which makes sure to pop any temporaries allocated in the current function
+// from the stack before returning.
+func (s *stack) restore(m stackMark) {
+	if m.w == nil {
+		// The first block stays, empty.
+		for s.w != nil {
+			link := (*stackLink)(unsafe.Pointer(&s.w[0]))
+			if link.w == nil {
+				s.n = linkWords
+				return
+			}
+			s.release()
+		}
+		return
+	}
+	for &s.w[0] != &m.w[0] {
+		s.release()
+	}
+	s.n = m.n
+}
+
+// nat returns n words, allocated on the stack. Their values are anything.
+func (s *stack) nat(n int) []Word {
+	if n < 0 || n > len(s.w)-s.n {
+		s.enlarge(n)
+	}
+	x := s.w[s.n : s.n+n : s.n+n]
+	s.n += n
+	if n > 0 {
+		x[0] = 0xfedcb
+	}
+	return x
+}
+
+// copy returns a copy of x, allocated on the stack.
+func (s *stack) copy(x []Word) []Word {
+	z := s.nat(len(x))
+	copy(z, x)
+	return z
+}
+
+// pred returns x - 1 for an x > 0, allocated on the stack.
+func (s *stack) pred(x []Word) []Word {
+	return subTo(s.nat(len(x)), x, natOne[:])
+}
+
+// bytes returns n bytes, allocated on the stack. Their values are anything.
+func (s *stack) bytes(n int) []byte {
+	w := s.nat(n/_S + 1)
+	return bytesAt(unsafe.Pointer(&w[0]), n)
+}
+
+// bytesAt returns the n bytes at p as a slice.
+func bytesAt(p unsafe.Pointer, n int) []byte {
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: p, len: n, cap: n}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+const maxInt = int(^uint(0) >> 1)
+
+func (x nat) bitLen() int { return bitLen(x[:]) }
+
+// bitLen returns the length of x in bits.
+// Unlike most functions, it works even if x is not normalized.
+func bitLen(x []Word) int {
+	// This function is used in cryptographic operations. It must not leak
+	// anything but the Int's sign and bit size through side-channels. Any
+	// changes must be reviewed by a security expert.
+	if i := len(x) - 1; i >= 0 {
+		// bits.Len uses a lookup table for the low-order bits on some
+		// architectures. Neutralize any input-dependent behavior by setting all
+		// bits after the first one bit.
+		top := uint(x[i])
+		top |= top >> 1
+		top |= top >> 2
+		top |= top >> 4
+		top |= top >> 8
+		top |= top >> 16
+		top |= top >> 16 >> 16 // ">> 32" doesn't compile on 32-bit architectures
+		return i*_W + bits.Len(top)
+	}
+	return 0
+}
+
+func (x nat) trailingZeroBits() uint { return trailingZeroBits(x[:]) }
+
+// trailingZeroBits returns the number of consecutive least significant zero
+// bits of x.
+func trailingZeroBits(x []Word) uint {
+	if len(x) == 0 {
+		return 0
+	}
+	var i uint
+	for x[i] == 0 {
+		i++
+	}
+	// x[i] != 0
+	return i*_W + uint(bits.TrailingZeros(uint(x[i])))
+}
+
+// isPow2 returns i, true when x == 2**i and 0, false otherwise.
+func isPow2(x []Word) (uint, bool) {
+	var i uint
+	for x[i] == 0 {
+		i++
+	}
+	if i == uint(len(x))-1 && x[i]&(x[i]-1) == 0 {
+		return i*_W + uint(bits.TrailingZeros(uint(x[i]))), true
+	}
+	return 0, false
+}
+
+// z = x << s
+func (z nat) lsh(x []Word, s uint) nat {
+	if s == 0 {
+		return z.set(x)
+	}
+	if len(x) == 0 {
+		z = z[:0]
+		return z
+	}
+	z, x, _ = z.makeFor(lshLen(x, s), x, nil)
+	z = z[:len(lshTo(z[:], x, s))]
+	return z
+}
+
+// lshLen returns how many words lshTo needs.
+func lshLen(x []Word, s uint) int {
+	if s/_W > uint(maxInt-len(x)-1) {
+		panic("math/big: number too large")
+	}
+	return len(x) + int(s/_W) + 1
+}
+
+// lshTo sets z to x << s. It needs lshLen(x, s) words. z may be x.
+func lshTo(z, x []Word, s uint) []Word {
+	m := len(x)
+	if m == 0 {
+		return z[:0]
+	}
+	// m > 0
+
+	n := m + int(s/_W)
+	z = z[:n+1]
+	if s %= _W; s == 0 {
+		copy(z[n-m:n], x)
+		z[n] = 0
+	} else {
+		z[n] = lshVU(z[n-m:n], x, s)
+	}
+	clearWords(z[0 : n-m])
+
+	return norm(z)
+}
+
+// z = x >> s
+func (z nat) rsh(x []Word, s uint) nat {
+	if s == 0 {
+		return z.set(x)
+	}
+	if s/_W >= uint(len(x)) {
+		z = z[:0]
+		return z
+	}
+	z, x, _ = z.makeFor(len(x)-int(s/_W), x, nil)
+	z = z[:len(rshTo(z[:], x, s))]
+	return z
+}
+
+// rshTo sets z to x >> s. It needs len(x) - s/_W words. z may be x.
+func rshTo(z, x []Word, s uint) []Word {
+	m := len(x)
+	if s/_W >= uint(m) {
+		return z[:0]
+	}
+	n := m - int(s/_W)
+	// n > 0
+
+	z = z[:n]
+	if s %= _W; s == 0 {
+		copy(z, x[m-n:])
+	} else {
+		rshVU(z, x[m-n:], s)
+	}
+
+	return norm(z)
+}
+
+func (z nat) setBit(x []Word, i uint, b uint) nat {
+	j := int(i / _W)
+	m := Word(1) << (i % _W)
+	n := len(x)
+	switch b {
+	case 0:
+		z = z.set(x)
+		if j >= n {
+			// no need to grow
+			return z
+		}
+		z[j] &^= m
+		return z.norm()
+	case 1:
+		if j >= n {
+			z, x, _ = z.makeFor(j+1, x, nil)
+			copy(z[:], x)
+			clearWords(z[n:])
+		} else {
+			z = z.set(x)
+		}
+		z[j] |= m
+		// no need to normalize
+		return z
+	}
+	panic("set bit is not 0 or 1")
+}
+
+func (x nat) bit(i uint) uint { return bit(x[:], i) }
+
+// bit returns the value of the i'th bit, with lsb == bit 0.
+func bit(x []Word, i uint) uint {
+	j := i / _W
+	if j >= uint(len(x)) {
+		return 0
+	}
+	// 0 <= j < len(x)
+	return uint(x[j] >> (i % _W) & 1)
+}
+
+// sticky returns 1 if there's a 1 bit within the
+// i least significant bits, otherwise it returns 0.
+func sticky(x []Word, i uint) uint {
+	j := i / _W
+	if j >= uint(len(x)) {
+		if len(x) == 0 {
+			return 0
+		}
+		return 1
+	}
+	// 0 <= j < len(x)
+	for _, x := range x[:j] {
+		if x != 0 {
+			return 1
+		}
+	}
+	if x[j]<<(_W-i%_W) != 0 {
+		return 1
+	}
+	return 0
+}
+
+func (z nat) and(x, y []Word) nat {
+	m := len(x)
+	n := len(y)
+	if m > n {
+		m = n
+	}
+	// m <= n
+
+	z, x, y = z.makeFor(m, x, y)
+	for i := 0; i < m; i++ {
+		z[i] = x[i] & y[i]
+	}
+
+	return z.norm()
+}
+
+// trunc returns z = x mod 2ⁿ.
+func (z nat) trunc(x []Word, n uint) nat {
+	z, x, _ = z.makeFor(truncLen(x, n), x, nil)
+	z = z[:len(truncTo(z[:], x, n))]
+	return z
+}
+
+// truncLen returns how many words truncTo needs.
+func truncLen(x []Word, n uint) int {
+	w := n / _W
+	if n%_W != 0 {
+		w++
+	}
+	if uint(len(x)) < w {
+		return len(x)
+	}
+	return int(w)
+}
+
+// truncTo sets z to x mod 2ⁿ. It needs truncLen(x, n) words. z may be x.
+func truncTo(z, x []Word, n uint) []Word {
+	w := truncLen(x, n)
+	z = z[:w]
+	copy(z, x)
+	if n%_W != 0 && n/_W < uint(w) {
+		z[w-1] &= 1<<(n%_W) - 1
+	}
+	return norm(z)
+}
+
+func (z nat) andNot(x, y []Word) nat {
+	m := len(x)
+	n := len(y)
+	if n > m {
+		n = m
+	}
+	// m >= n
+
+	z, x, y = z.makeFor(m, x, y)
+	for i := 0; i < n; i++ {
+		z[i] = x[i] &^ y[i]
+	}
+	copy(z[n:m], x[n:m])
+
+	return z.norm()
+}
+
+func (z nat) or(x, y []Word) nat {
+	if len(x) < len(y) {
+		x, y = y, x
+	}
+	m := len(x)
+	n := len(y)
+	// m >= n
+
+	z, x, y = z.makeFor(m, x, y)
+	for i := 0; i < n; i++ {
+		z[i] = x[i] | y[i]
+	}
+	copy(z[n:m], x[n:m])
+
+	return z.norm()
+}
+
+func (z nat) xor(x, y []Word) nat {
+	if len(x) < len(y) {
+		x, y = y, x
+	}
+	m := len(x)
+	n := len(y)
+	// m >= n
+
+	z, x, y = z.makeFor(m, x, y)
+	for i := 0; i < n; i++ {
+		z[i] = x[i] ^ y[i]
+	}
+	copy(z[n:m], x[n:m])
+
+	return z.norm()
+}
+
+// random creates a random integer in [0..limit), using the space in z if
+// possible. n is the bit length of limit.
+func (z nat) random(rand *rand.Rand, limit []Word, n int) nat {
+	var stk stack
+	defer stk.free()
+	if alias(z, limit) {
+		limit = stk.copy(limit) // z is an alias for limit - cannot reuse
+	}
+	z = z.make(len(limit))
+	z = z[:len(randomTo(z[:], rand, limit, n))]
+	return z
+}
+
+// randomTo is random. It needs as many words as limit has, and z is no
+// alias for limit.
+func randomTo(z []Word, rand *rand.Rand, limit []Word, n int) []Word {
+	z = z[:len(limit)]
+	bitLengthOfMSW := uint(n % _W)
+	if bitLengthOfMSW == 0 {
+		bitLengthOfMSW = _W
+	}
+	mask := Word((1 << bitLengthOfMSW) - 1)
+
+	for {
+		switch _W {
+		case 32:
+			for i := range z {
+				z[i] = Word(rand.Uint32())
+			}
+		case 64:
+			for i := range z {
+				z[i] = Word(rand.Uint32()) | Word(rand.Uint32())<<32
+			}
+		default:
+			panic("unknown word size")
+		}
+		z[len(limit)-1] &= mask
+		if cmp(norm(z), limit) < 0 {
+			break
+		}
+	}
+
+	return norm(z)
+}
+
+// If m != 0 (i.e., len(m) != 0), expNN sets z to x**y mod m;
+// otherwise it sets z to x**y. The result is the value of z.
+// The caller may pass stk == nil to request that expNN obtain and release one itself.
+//
+// The whole calculation is done on the stack, and z is set at its end: x, y
+// and m may be the words of z.
+func (z nat) expNN(stk *stack, x, y, m []Word, slow bool) nat {
+	// x**y mod 1 == 0
+	if len(m) == 1 && m[0] == 1 {
+		return z.setWord(0)
+	}
+	// m == 0 || m > 1
+
+	// x**0 == 1
+	if len(y) == 0 {
+		return z.setWord(1)
+	}
+	// y > 0
+
+	// 0**y = 0
+	if len(x) == 0 {
+		return z.setWord(0)
+	}
+	// x > 0
+
+	// 1**y = 1
+	if len(x) == 1 && x[0] == 1 {
+		return z.setWord(1)
+	}
+	// x > 1
+
+	// x**1 == x
+	if len(y) == 1 && y[0] == 1 && len(m) == 0 {
+		return z.set(x)
+	}
+	var own stack
+	defer own.free()
+	if stk == nil {
+		stk = &own
+	}
+	if len(y) == 1 && y[0] == 1 { // len(m) > 0
+		return z.rem(stk, x, m)
+	}
+
+	// y > 1
+
+	defer stk.restore(stk.save())
+	if len(m) != 0 {
+		return z.set(expMod(stk, x, y, m, slow))
+	}
+	return z.set(pow(stk, x, y))
+}
+
+// expMod returns x**y mod m for x, y > 0 and m > 1, on the stack.
+func expMod(stk *stack, x, y, m []Word, slow bool) []Word {
+	// If the exponent is large, we use the Montgomery method for odd values,
+	// and a 4-bit, windowed exponentiation for powers of two,
+	// and a CRT-decomposed Montgomery method for the remaining values
+	// (even values times non-trivial odd values, which decompose into one
+	// instance of each of the first two cases).
+	if len(y) > 1 && !slow {
+		// the result, below what the calculation needs
+		z := stk.natFor(len(m), 64*len(m)+divStack(len(x), len(m))+len(x))
+		defer stk.restore(stk.save())
+		if m[0]&1 == 1 {
+			return expNNMontgomery(stk, z, x, y, m)
+		}
+		if logM, ok := isPow2(m); ok {
+			return expNNWindowed(stk, z, x, y, logM)
+		}
+		return expNNMontgomeryEven(stk, z, x, y, m)
+	}
+
+	n := len(m)
+	z := stk.natFor(n, 10*n+2*len(x)+divStack(3*n, n)+divStack(len(x), n)+mulStack(n))
+	defer stk.restore(stk.save())
+	if len(x) >= n {
+		// The product below then has at most 3*n words.
+		_, x = divWords(stk, stk.nat(len(x)-n+1), x, m)
+	}
+	zz := stk.nat(2 * n)
+	zx := stk.nat(3 * n)
+	q := stk.nat(2*n + 1)
+	zn := copy(z, x) // the length of z
+
+	// We walk through the bits of the exponent one by one. Each time we
+	// see a bit, we square, thus doubling the power. If the bit is a one,
+	// we also multiply by x, thus adding one to the power.
+	for i := bitLen(y) - 2; i >= 0; i-- {
+		mark := stk.save()
+		u := zz[:2*zn]
+		sqrTo(stk, u, z[:zn])
+		u = norm(u)
+
+		if bit(y, uint(i)) != 0 {
+			v := zx[:len(u)+len(x)]
+			mulTo(stk, v, u, x)
+			u = norm(v)
+		}
+
+		_, r := divWords(stk, q, u, m)
+		zn = copy(z, r)
+		stk.restore(mark)
+	}
+
+	return z[:zn]
+}
+
+// natFor is nat for the first number of a calculation that needs want words
+// in all.
+func (s *stack) natFor(n, want int) []Word {
+	s.reserve(want)
+	return s.nat(n)
+}
+
+// pow returns x**y for x, y > 1, on the stack.
+func pow(stk *stack, x, y []Word) []Word {
+	// The result has at most bitLen(x)*y bits. A number beside it needs one
+	// word more than its value does: the product of two numbers has as many
+	// words as the two have.
+	hi, lo := bits.Mul(uint(bitLen(x)), uint(y[0]))
+	if len(y) != 1 || hi != 0 || lo > uint(maxInt)/_S {
+		panic("math/big: number too large")
+	}
+	n := int(lo/_W) + 3
+	stk.reserve(2*n + mulStack(n))
+	z := stk.nat(n)
+	zz := stk.nat(n)
+	zn := copy(z, x)
+	for i := bitLen(y) - 2; i >= 0; i-- {
+		sqrTo(stk, zz[:2*zn], z[:zn])
+		zn = len(norm(zz[:2*zn]))
+		z, zz = zz, z
+
+		if bit(y, uint(i)) != 0 {
+			mulTo(stk, zz[:zn+len(x)], z[:zn], x)
+			zn = len(norm(zz[:zn+len(x)]))
+			z, zz = zz, z
+		}
+	}
+	return z[:zn]
+}
+
+// expNNMontgomeryEven calculates x**y mod m where m = m1 × m2 for m1 = 2ⁿ and m2 odd.
+// It uses two recursive calls to expNN for x**y mod m1 and x**y mod m2
+// and then uses the Chinese Remainder Theorem to combine the results.
+// The recursive call using m1 will use expNNWindowed,
+// while the recursive call using m2 will use expNNMontgomery.
+// For more details, see Ç. K. Koç, “Montgomery Reduction with Even Modulus”,
+// IEE Proceedings: Computers and Digital Techniques, 141(5) 314-316, September 1994.
+// http://www.people.vcu.edu/~jwang3/CMSC691/j34monex.pdf
+func expNNMontgomeryEven(stk *stack, z, x, y, m []Word) []Word {
+	// Split m = m₁ × m₂ where m₁ = 2ⁿ
+	n := trailingZeroBits(m)
+	m1 := lshTo(stk.nat(lshLen(natOne[:], n)), natOne[:], n)
+	m2 := rshTo(stk.nat(len(m)), m, n)
+
+	// We want z = x**y mod m.
+	// z₁ = x**y mod m1 = (x**y mod m) mod m1 = z mod m1
+	// z₂ = x**y mod m2 = (x**y mod m) mod m2 = z mod m2
+	// (We are using the math/big convention for names here,
+	// where the computation is z = x**y mod m, so its parts are z1 and z2.
+	// The paper is computing x = a**e mod n; it refers to these as x2 and z1.)
+	z1 := expMod(stk, x, y, m1, false)
+	z2 := expMod(stk, x, y, m2, false)
+
+	// Reconstruct z from z₁, z₂ using CRT, using algorithm from paper,
+	// which uses only a single modInverse (and an easy one at that).
+	//	p = (z₁ - z₂) × m₂⁻¹ (mod m₁)
+	//	z = z₂ + p × m₂
+	// The final addition is in range because:
+	//	z = z₂ + p × m₂
+	//	  ≤ z₂ + (m₁-1) × m₂
+	//	  < m₂ + (m₁-1) × m₂
+	//	  = m₁ × m₂
+	//	  = m.
+
+	// Compute (z₁ - z₂) mod m1 [m1 == 2**n] into d.
+	d := subMod2NTo(stk.nat(len(m1)), z1, z2, n)
+
+	// p = (z₁ - z₂) [in d] * m2⁻¹ (mod m₁ [= 2ⁿ]).
+	var m2inv nat
+	defer free(m2inv)
+	m2inv = m2inv.modInverse(stk, m2, m1)
+	p := stk.nat(len(d) + len(m2inv))
+	mulTo(stk, p, d, m2inv[:])
+	p = truncTo(p, norm(p), n)
+
+	// Reuse p for p * m2.
+	pm := stk.nat(len(p) + len(m2))
+	mulTo(stk, pm, p, m2)
+	s := sumTo(stk.nat(len(m)+2), norm(pm), z2)
+
+	return z[:copy(z, s)]
+}
+
+// expNNWindowed calculates x**y mod m using a fixed, 4-bit window,
+// where m = 2**logM.
+func expNNWindowed(stk *stack, z, x, y []Word, logM uint) []Word {
+	if len(y) <= 1 {
+		panic("big: misuse of expNNWindowed")
+	}
+	if x[0]&1 == 0 {
+		// len(y) > 1, so y  > logM.
+		// x is even, so x**y is a multiple of 2**y which is a multiple of 2**logM.
+		return z[:0]
+	}
+	if logM == 1 {
+		z[0] = 1
+		return z[:1]
+	}
+
+	// zz holds the product before it is cut to logM bits.
+	w := int((logM + _W - 1) / _W)
+	zz := stk.nat(2 * w)
+
+	const n = 4
+	// powers[i] contains x^i.
+	var powers [1 << n][]Word
+	for i := range powers {
+		powers[i] = stk.nat(w)
+	}
+	powers[0][0] = 1
+	powers[0] = powers[0][:1]
+	powers[1] = truncTo(powers[1], x, logM)
+	for i := 2; i < 1<<n; i += 2 {
+		powers[i] = sqrTruncTo(stk, powers[i], zz, powers[i/2], logM)
+		powers[i+1] = mulTruncTo(stk, powers[i+1], zz, powers[i], powers[1], logM)
+	}
+
+	// Because phi(2**logM) = 2**(logM-1), x**(2**(logM-1)) = 1,
+	// so we can compute x**(y mod 2**(logM-1)) instead of x**y.
+	// That is, we can throw away all but the bottom logM-1 bits of y.
+	// Instead of allocating a new y, we start reading y at the right word
+	// and truncate it appropriately at the start of the loop.
+	i := len(y) - 1
+	mtop := int((logM - 2) / _W) // -2 because the top word of N bits is the (N-1)/W'th word.
+	mmask := ^Word(0)
+	if mbits := (logM - 1) & (_W - 1); mbits != 0 {
+		mmask = (1 << mbits) - 1
+	}
+	if i > mtop {
+		i = mtop
+	}
+	advance := false
+	zbuf := z[:w]
+	zbuf[0] = 1
+	z = zbuf[:1]
+	for ; i >= 0; i-- {
+		yi := y[i]
+		if i == mtop {
+			yi &= mmask
+		}
+		for j := 0; j < _W; j += n {
+			if advance {
+				// Account for use of 4 bits in previous iteration.
+				z = sqrTruncTo(stk, zbuf, zz, z, logM)
+				z = sqrTruncTo(stk, zbuf, zz, z, logM)
+				z = sqrTruncTo(stk, zbuf, zz, z, logM)
+				z = sqrTruncTo(stk, zbuf, zz, z, logM)
+			}
+
+			z = mulTruncTo(stk, zbuf, zz, z, powers[yi>>(_W-n)], logM)
+
+			yi <<= n
+			advance = true
+		}
+	}
+
+	return z
+}
+
+// sqrTruncTo sets z to x*x mod 2ⁿ, with the product in zz. z may be x.
+func sqrTruncTo(stk *stack, z, zz, x []Word, n uint) []Word {
+	p := zz[:2*len(x)]
+	sqrTo(stk, p, x)
+	return truncTo(z, norm(p), n)
+}
+
+// mulTruncTo sets z to x*y mod 2ⁿ, with the product in zz. z may be x or y.
+func mulTruncTo(stk *stack, z, zz, x, y []Word, n uint) []Word {
+	p := zz[:len(x)+len(y)]
+	mulTo(stk, p, x, y)
+	return truncTo(z, norm(p), n)
+}
+
+// expNNMontgomery calculates x**y mod m using a fixed, 4-bit window.
+// Uses Montgomery representation.
+func expNNMontgomery(stk *stack, res, x, y, m []Word) []Word {
+	numWords := len(m)
+
+	// We want the lengths of x and m to be equal.
+	// It is OK if x >= m as long as len(x) == len(m).
+	if len(x) > numWords {
+		_, x = divWords(stk, stk.nat(len(x)-numWords+1), x, m)
+		// Note: now len(x) <= numWords, not guaranteed ==.
+	}
+	if len(x) < numWords {
+		x = extend(stk, x, numWords)
+	}
+
+	// Ideally the precomputations would be performed outside, and reused
+	// k0 = -m**-1 mod 2**_W. Algorithm from: Dumas, J.G. "On Newton–Raphson
+	// Iteration for Multiplicative Inverses Modulo Prime Powers".
+	k0 := 2 - m[0]
+	t := m[0] - 1
+	for i := 1; i < _W; i <<= 1 {
+		t *= t
+		k0 *= (t + 1)
+	}
+	k0 = -k0
+
+	// RR = 2**(2*_W*len(m)) mod m
+	RR := stk.nat(numWords)
+	mark := stk.save()
+	zz := lshTo(stk.nat(2*numWords+2), natOne[:], uint(2*numWords*_W))
+	_, r := divWords(stk, stk.nat(len(zz)-numWords+1), zz, m)
+	clearWords(RR)
+	copy(RR, r)
+	stk.restore(mark)
+	// one = 1, with equal length to that of m
+	one := extend(stk, natOne[:], numWords)
+
+	const n = 4
+	// powers[i] contains x^i
+	var powers [1 << n][]Word
+	powers[0] = montgomery(stk.nat(2*numWords), one, RR, m, k0, numWords)
+	powers[1] = montgomery(stk.nat(2*numWords), x, RR, m, k0, numWords)
+	for i := 2; i < 1<<n; i++ {
+		powers[i] = montgomery(stk.nat(2*numWords), powers[i-1], powers[1], m, k0, numWords)
+	}
+
+	// initialize z = 1 (Montgomery 1)
+	// z and zz are two areas of 2*numWords words, which change places: a
+	// result is the first half of its area.
+	z := stk.nat(2 * numWords)
+	copy(z, powers[0])
+
+	zz = stk.nat(2 * numWords)
+
+	// same windowed exponent, but with Montgomery multiplications
+	for i := len(y) - 1; i >= 0; i-- {
+		yi := y[i]
+		for j := 0; j < _W; j += n {
+			if i != len(y)-1 || j != 0 {
+				montgomery(zz, z[:numWords], z[:numWords], m, k0, numWords)
+				montgomery(z, zz[:numWords], zz[:numWords], m, k0, numWords)
+				montgomery(zz, z[:numWords], z[:numWords], m, k0, numWords)
+				montgomery(z, zz[:numWords], zz[:numWords], m, k0, numWords)
+			}
+			montgomery(zz, z[:numWords], powers[yi>>(_W-n)], m, k0, numWords)
+			z, zz = zz, z
+			yi <<= n
+		}
+	}
+	// convert to regular number
+	zz = norm(montgomery(zz, z[:numWords], one, m, k0, numWords))
+
+	// One last reduction, just in case.
+	// See golang.org/issue/13907.
+	if cmp(zz, m) >= 0 {
+		// Common case is m has high bit set; in that case,
+		// since zz is the same length as m, there can be just
+		// one multiple of m to remove. Just subtract.
+		// We think that the subtract should be sufficient in general,
+		// so do that unconditionally, but double-check,
+		// in case our beliefs are wrong.
+		// The div is not expected to be reached.
+		zz = subTo(zz, zz, m)
+		if cmp(zz, m) >= 0 {
+			_, zz = divWords(stk, stk.nat(1), zz, m)
+		}
+	}
+
+	return res[:copy(res, zz)]
+}
+
+// extend returns x with leading 0 digits, n words in all, on the stack.
+func extend(stk *stack, x []Word, n int) []Word {
+	z := stk.nat(n)
+	clearWords(z[copy(z, x):])
+	return z
+}
+
+// bytesTo writes the value of z into buf using big-endian encoding.
+// The value of z is encoded in the slice buf[i:]. If the value of z
+// cannot be represented in buf, bytesTo panics. The number i of unused
+// bytes at the beginning of buf is returned as result.
+func bytesTo(buf []byte, z []Word) (i int) {
+	// This function is used in cryptographic operations. It must not leak
+	// anything but the Int's sign and bit size through side-channels. Any
+	// changes must be reviewed by a security expert.
+	i = len(buf)
+	for _, d := range z {
+		for j := 0; j < _S; j++ {
+			i--
+			if i >= 0 {
+				buf[i] = byte(d)
+			} else if byte(d) != 0 {
+				panic("math/big: buffer too small to fit value")
+			}
+			d >>= 8
+		}
+	}
+
+	if i < 0 {
+		i = 0
+	}
+	for i < len(buf) && buf[i] == 0 {
+		i++
+	}
+
+	return
+}
+
+// bigEndianWord returns the contents of buf interpreted as a big-endian encoded Word value.
+func bigEndianWord(buf []byte) Word {
+	if _W == 64 {
+		return Word(byteorder.BEUint64(buf))
+	}
+	return Word(byteorder.BEUint32(buf))
+}
+
+// setBytes interprets buf as the bytes of a big-endian unsigned
+// integer, sets z to that value, and returns z.
+func (z nat) setBytes(buf []byte) nat {
+	z = z.make((len(buf) + _S - 1) / _S)
+
+	i := len(buf)
+	for k := 0; i >= _S; k++ {
+		z[k] = bigEndianWord(buf[i-_S : i])
+		i -= _S
+	}
+	if i > 0 {
+		var d Word
+		for s := uint(0); i > 0; s += 8 {
+			d |= Word(buf[i-1]) << s
+			i--
+		}
+		z[len(z)-1] = d
+	}
+
+	return z.norm()
+}
+
+// sqrt sets z = ⌊√x⌋
+// The caller may pass stk == nil to request that sqrt obtain and release one itself.
+func (z nat) sqrt(stk *stack, x []Word) nat {
+	var own stack
+	defer own.free()
+	if stk == nil {
+		stk = &own
+	}
+	defer stk.restore(stk.save())
+	return z.set(sqrt(stk, x))
+}
+
+// sqrt returns ⌊√x⌋, on the stack.
+func sqrt(stk *stack, x []Word) []Word {
+	if cmp(x, natOne[:]) <= 0 {
+		return x
+	}
+
+	// Start with value known to be too large and repeat "z = ⌊(z + ⌊x/z⌋)/2⌋" until it stops getting smaller.
+	// See Brent and Zimmermann, Modern Computer Arithmetic, Algorithm 1.13 (SqrtInt).
+	// https://members.loria.fr/PZimmermann/mca/pub226.html
+	// If x is one less than a perfect square, the sequence oscillates between the correct z and z+1;
+	// otherwise it converges to the correct z and stays there.
+	n := len(x) + 2
+	stk.reserve(2*n + divStack(len(x), len(x)/2+1))
+	b1 := stk.nat(n)                                // the words of z1
+	b2 := stk.nat(n)                                // the words of z2
+	z1 := lshTo(b1, natOne[:], uint(bitLen(x)+1)/2) // must be ≥ √x
+	for {
+		mark := stk.save()
+		z2, _ := divWords(stk, b2[:len(x)-len(z1)+1], x, z1)
+		stk.restore(mark)
+		z2 = sumTo(b2, z2, z1)
+		z2 = rshTo(b2, z2, 1)
+		if cmp(z2, z1) >= 0 {
+			// z1 is answer.
+			return z1
+		}
+		z1 = z2
+		b1, b2 = b2, b1
+	}
+}
+
+// subMod2N returns z = (x - y) mod 2ⁿ.
+func (z nat) subMod2N(x, y []Word, n uint) nat {
+	var stk stack
+	defer stk.free()
+	return z.set(subMod2NTo(stk.nat(int((n+_W-1)/_W)), x, y, n))
+}
+
+// subMod2NTo sets z to (x - y) mod 2ⁿ. It needs as many words as n bits
+// have.
+func subMod2NTo(z, x, y []Word, n uint) []Word {
+	// Go calculates 1 + ^(y - x) when x - y < 0; x - y with a borrow that is
+	// dropped is that number.
+	w := int((n + _W - 1) / _W)
+	z = z[:w]
+	clearWords(z[copy(z, x):])
+	if len(y) > w {
+		y = y[:w]
+	}
+	m := len(y)
+	if c := subVV(z[:m], z[:m], y); c != 0 && m < w {
+		subVW(z[m:], z[m:], c)
+	}
+	return truncTo(z, z, n)
+}

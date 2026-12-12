@@ -1,0 +1,2 @@
+panic: division by zero
+route: main->Int.QuoRem->Int.quoRem->Int.quo->nat.quo->divWords

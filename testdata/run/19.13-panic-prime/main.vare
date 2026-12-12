@@ -1,0 +1,10 @@
+package main
+
+// TestProbablyPrime of prime_test.go of math/big: a negative number of rounds.
+import "math/big"
+
+func main() {
+	c := big.NewInt(11)
+	defer c.Free()
+	println(c.ProbablyPrime(-1))
+}

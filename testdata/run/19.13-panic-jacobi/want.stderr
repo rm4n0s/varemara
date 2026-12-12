@@ -1,0 +1,2 @@
+panic: big: invalid 2nd argument to Int.Jacobi: need odd integer but got 2
+route: main->Jacobi->jacobi

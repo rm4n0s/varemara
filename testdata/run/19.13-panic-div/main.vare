@@ -1,0 +1,13 @@
+package main
+
+// A division of an Int by zero, with numbers that have memory.
+import "math/big"
+
+func main() {
+	x := big.NewInt(1)
+	defer x.Free()
+	x.Lsh(&x, 1000)
+	var y, r big.Int
+	defer r.Free()
+	x.QuoRem(&x, &y, &r)
+}

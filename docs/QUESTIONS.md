@@ -2063,3 +2063,27 @@ That is 170 steps after the ones that are waiting now.
 - *Only the files of `os.Pipe` hold `SIGPIPE` back.* Go does so for every descriptor but 1 and 2. The other ones that matter are sockets, which have a flag for it (step 20.3).
 
 **If you choose otherwise.** `Output` could return the output with an empty error and leave the code to `cmd.ProcessState`; `Getenv` could return a copy that the caller frees.
+
+## 129. `NewInt` and `NewRat` return values (2026-12-12, step 19.13)
+
+**The question.** Go's `NewInt` returns a `*Int`. The plan says that every `Int` owns its words and has `Free()`, and not what `NewInt` returns.
+
+**What I chose.** `NewInt(x, a)` returns an `Int` and `NewRat(a, b, al)` a `Rat`, as `bufio.NewReader` and `rand.New` return values. An `Int` is a sign and the header of a dynamic array, and only the words of its number are memory, so there is one thing to free. The methods take pointers, as in Go: `z.Add(&x, &y)`.
+
+**If you choose otherwise.** With a pointer, a program can write `big.NewInt(5)` as an argument as in Go, and each call is a block for the `Int` besides the one for its words. `Free` would then have to give back the `Int` itself, which it must not do for one that is a variable or a field. Changing it later changes every program that uses the package.
+
+## 130. What `math/big` does where Go gives a wrong result (2026-12-12, step 19.13)
+
+**The question.** Go 1.27.3 gives a wrong number in two places. `Exp(x, y, m)` with a negative odd `y` and a negative `x` has the wrong sign: `Exp(-2, -1, 7)` is 4, and the inverse of -2 modulo 7 is 3. `DivMod(x, y, y)` and `Divide(x, y, y, mode)`, where the remainder goes into the divisor, read the divisor after they wrote it: `DivMod(-7, y, y)` with `y` = 3 is (-1, 0) and not (-3, 2).
+
+**What I chose.** `Exp` gives what Go gives, as the task says that its results are exactly Go's. `DivMod` and `Divide` give the right numbers, because here the remainder is made on the side in any case, and nobody can want the other ones. `std/math/big/PORT.md` names both, and `TestAliasedResults` asks for them.
+
+**If you choose otherwise.** The right sign in `Exp` is one line in `Int.exp`: the sign of `x` is dropped once `ModInverse` has used it. RSA has no negative base.
+
+## 131. `Rat.Denom` sets the denominator of a zero value (2026-12-12, step 19.13)
+
+**The question.** For a `Rat` that nothing has set, Go's `Denom` returns a new `Int` with the value 1, so that it only reads. Here nobody would free that `Int`.
+
+**What I chose.** `Denom` gives the zero value its denominator 1 and returns a pointer to it, as for every other `Rat`. `Free` gives its word back.
+
+**If you choose otherwise.** It is the one reading method that writes. Two threads that call `Denom` at once on the same unset `Rat` would be a race, which Go's `TestDenomRace` asks about; that test is left out. To avoid it, `Denom` could take the place for the result as a parameter, which is another signature than Go's.

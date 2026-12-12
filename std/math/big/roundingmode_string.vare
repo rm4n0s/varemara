@@ -1,0 +1,23 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/big/roundingmode_string.go.
+// (Go's file is written by its stringer command and has no licence comment.)
+
+package big
+
+const _RoundingMode_name = "ToNearestEvenToNearestAwayToZeroAwayFromZeroToNegativeInfToPositiveInf"
+
+var _RoundingMode_index = [...]uint8{0, 13, 26, 32, 44, 57, 70}
+
+// String returns the name of the constant. It does not allocate: for a value
+// that is none of them Go puts the number between the parentheses, and here a
+// question mark stands there.
+func (i RoundingMode) String() string {
+	idx := int(i) - 0
+	if idx >= len(_RoundingMode_index)-1 {
+		return "RoundingMode(?)"
+	}
+	return _RoundingMode_name[_RoundingMode_index[idx]:_RoundingMode_index[idx+1]]
+}

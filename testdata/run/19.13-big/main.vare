@@ -1,0 +1,131 @@
+package main
+
+// The examples of Go's math/big for Int and Rat, with Go's output, and a
+// small RSA.
+
+import (
+	"fmt"
+	"math/big"
+)
+
+func ratSetString() {
+	var r big.Rat
+	defer r.Free()
+	r.SetString("355/113")
+	fmt.Println(r.FloatString(3, context.temp))
+}
+
+func intSetString() {
+	var i big.Int
+	defer i.Free()
+	i.SetString("644", 8) // octal
+	fmt.Println(&i)
+}
+
+func ratScan() {
+	var r big.Rat
+	defer r.Free()
+	_, err := fmt.Sscan("1.5000", &r)
+	if err != nil {
+		fmt.Println("error scanning value:", err)
+	} else {
+		fmt.Println(&r)
+	}
+}
+
+func intScan() {
+	var i big.Int
+	defer i.Free()
+	_, err := fmt.Sscan("18446744073709551617", &i)
+	if err != nil {
+		fmt.Println("error scanning value:", err)
+	} else {
+		fmt.Println(&i)
+	}
+}
+
+// fibonacci computes the smallest Fibonacci number with 100 decimal digits
+// and tests whether it is prime.
+func fibonacci() {
+	a0, b0 := big.NewInt(0), big.NewInt(1)
+	defer a0.Free()
+	defer b0.Free()
+	a, b := &a0, &b0
+
+	ten, e := big.NewInt(10), big.NewInt(99)
+	defer ten.Free()
+	defer e.Free()
+	var limit big.Int
+	defer limit.Free()
+	limit.Exp(&ten, &e, nil)
+
+	for a.Cmp(&limit) < 0 {
+		a.Add(a, b)
+		a, b = b, a
+	}
+	fmt.Println(a)
+	fmt.Println(a.ProbablyPrime(20))
+}
+
+// recur sets z to the continued fraction for e from its nth term on.
+func recur(z *big.Rat, n, lim int64) {
+	var term big.Rat
+	defer term.Free()
+	if n%3 != 1 {
+		term.SetInt64(1)
+	} else {
+		term.SetInt64((n - 1) / 3 * 2)
+	}
+	if n > lim {
+		z.Set(&term)
+		return
+	}
+	recur(z, n+1, lim)
+	z.Add(&term, z.Inv(z))
+}
+
+func eConvergents() {
+	var r big.Rat
+	defer r.Free()
+	for i := 1; i <= 15; i++ {
+		recur(&r, 0, int64(i))
+		fmt.Printf("%-13s = %s\n", &r, r.FloatString(8, context.temp))
+	}
+}
+
+// rsa encrypts a number with a key of 127+89 bits and decrypts it.
+func rsa() {
+	one := big.NewInt(1)
+	defer one.Free()
+	e := big.NewInt(65537)
+	defer e.Free()
+	var p, q, n, phi, d, m, c big.Int
+	defer p.Free()
+	defer q.Free()
+	defer n.Free()
+	defer phi.Free()
+	defer d.Free()
+	defer m.Free()
+	defer c.Free()
+	p.Sub(p.Lsh(&one, 127), &one)
+	q.Sub(q.Lsh(&one, 89), &one)
+	n.Mul(&p, &q)
+	p.Sub(&p, &one)
+	q.Sub(&q, &one)
+	phi.Mul(&p, &q)
+	fmt.Println(d.ModInverse(&e, &phi) != nil)
+	m.SetString("123456789012345678901234567890", 10)
+	c.Exp(&m, &e, &n)
+	fmt.Printf("%x\n", &c)
+	fmt.Println(c.Exp(&c, &d, &n))
+}
+
+func main() {
+	ratSetString()
+	intSetString()
+	ratScan()
+	intScan()
+	fibonacci()
+	eConvergents()
+	rsa()
+}

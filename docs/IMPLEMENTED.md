@@ -2170,3 +2170,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Main files:** `std/text/tabwriter/` (`tabwriter.vare`, `PORT.md`), `testdata/run/19.12-tabwriter`.
 - **Tests:** Go's table of texts, each written in three ways, and three tests of this port: an output that fails after each number of bytes, the two tags, and the blocks that are allocated. The program has Go's examples and compares 19,608 short texts with twelve sets of settings: it prints what Go prints.
 - **Deviations and follow-ups:** none.
+
+## 19.13 `math/big`: `Int` and `Rat`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.13-big
+- **Summary:** Go's integers and fractions of any size: arithmetic, division in every mode, `Exp`, `GCD`, `ModInverse`, `ModSqrt`, `Sqrt`, `ProbablyPrime`, and the way to and from text.
+- **Main files:** `std/math/big/{arith,arith_decl_pure,nat,natmul,natdiv,natconv,int,intconv,intmarsh,prime,rat,ratconv,ratmarsh,float}.vare`, Go's tests and `varemara_test.vare`, `PORT.md`; the programs `testdata/run/19.13-*`; `internal/e2e/vtest_test.go` (the package is run under the thread sanitizer too); `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`; three questions.
+- **Tests:** 147: 127 of Go's and 20 of Varemara's own. They pass in every variant of the suite: natively with and without the C library, with gcc and clang, plain, sanitized and optimized, and under the thread sanitizer. Outside the suite the same random numbers of 1 to 2,500 words went through a program in Go and one here, with equal output. `testdata/run/19.13-big` prints what Go's examples print.
+- **Deviations and follow-ups:**
+  - **`portcheck math/big` is silent:** 171 exported names in Go, 113 here, 58 named in `PORT.md` (`Float`, gob).
+  - **`float.vare` has only `RoundingMode` and `Accuracy`**, which `Int.Divide` and `Int.Float64` need.
+  - **The stack of a calculation** is a list of blocks of `context.temp`, cut to nothing before it is freed, so that an arena takes the space back: a loop that never empties `context.temp` does not fill it.
+  - **No cache of the powers of ten** for `String`: there is no state of the package.
+  - **Go's larger tests are smaller here** (`PORT.md` says which), since the word operations are no assembly yet.
+  - **In JSON:** an `Int` is a number and a `Rat` a string, as in Go; both have the methods of `encoding`.
+  - **For M25:** the word operations (`PORT.md`, the section SIMD). `addMulVVWW` and `montgomery` are what RSA will wait for.

@@ -1,0 +1,115 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/big/doc.go.
+
+/*
+Package big implements arbitrary-precision arithmetic (big numbers).
+The following numeric types are supported:
+
+	Int    signed integers
+	Rat    rational numbers
+
+(Go's third type, Float, is not here: see PORT.md.)
+
+The zero value for an [Int] or [Rat] corresponds to 0. Thus, new
+values can be declared in the usual ways and denote 0 without further
+initialization:
+
+	var x Int        // &x is an *Int of value 0
+	var r Rat        // &r is a *Rat of value 0
+
+Alternatively, new values can be initialized with factory
+functions of the form:
+
+	func NewT(v V) T
+
+For instance, [NewInt](x) returns an [Int] set to the value of the int64
+argument x, and [NewRat](a, b) returns a [Rat] set to the fraction a/b where
+a and b are int64 values. More flexibility is provided with explicit
+setters, for instance:
+
+	var z1 Int
+	z1.SetUint64(123)        // z1 := 123
+	var z2 Rat
+	z2.SetFloat64(1.25)      // z2 := 5/4
+
+A number owns its words, and gives them back with Free:
+
+	x := big.NewInt(5)
+	defer x.Free()
+
+The words come from the allocator that NewInt or NewRat was given. A number
+that started as its zero value takes the context.allocator of the call that
+first needs memory. A number stays with its allocator: it grows through it,
+whichever operation sets it and whatever the context is then. The same
+number can be set again and again without a Free in between.
+
+Setters, numeric operations and predicates are represented as methods of
+the form:
+
+	func (z *T) SetV(v V) *T          // z = v
+	func (z *T) Unary(x *T) *T        // z = unary x
+	func (z *T) Binary(x, y *T) *T    // z = x binary y
+	func (x *T) Pred() P              // p = pred(x)
+
+with T one of [Int] or [Rat]. For unary and binary operations, the
+result is the receiver (usually named z in that case; see below); if it
+is one of the operands x or y it may be safely overwritten (and its memory
+reused).
+
+Arithmetic expressions are typically written as a sequence of individual
+method calls, with each call corresponding to an operation. The receiver
+denotes the result and the method arguments are the operation's operands.
+For instance, given three *Int values a, b and c, the invocation
+
+	c.Add(a, b)
+
+computes the sum a + b and stores the result in c, overwriting whatever
+value was held in c before. Unless specified otherwise, operations permit
+aliasing of parameters, so it is perfectly ok to write
+
+	sum.Add(sum, x)
+
+to accumulate values x in a sum.
+
+(By always passing in a result value via the receiver, memory use can be
+much better controlled. Instead of having to allocate new memory for each
+result, an operation can reuse the space allocated for the result value,
+and overwrite that value with the new result in the process.)
+
+What an operation needs only while it runs comes from context.temp, which
+gets it back when the operation ends, and, for the numbers that grow on the
+way (in [Int.GCD], [Int.ModInverse], [Int.ModSqrt], [Int.MulRange], [Jacobi]
+and the arithmetic of [Rat]), from context.allocator, which gets it back too.
+
+Notational convention: Incoming method parameters (including the receiver)
+are named consistently in the API to clarify their use. Incoming operands
+are usually named x, y, a, b, and so on, but never z. A parameter specifying
+the result is named z (typically the receiver).
+
+For instance, the arguments for (*Int).Add are named x and y, and because
+the receiver specifies the result destination, it is called z:
+
+	func (z *Int) Add(x, y *Int) *Int
+
+Methods of this form typically return the incoming receiver as well, to
+enable simple call chaining.
+
+Methods which don't require a result value to be passed in (for instance,
+[Int.Sign]), simply return the result. In this case, the receiver is typically
+the first operand, named x:
+
+	func (x *Int) Sign() int
+
+Various methods support conversions between strings and corresponding
+numeric values, and vice versa: *[Int] and *[Rat] values implement
+the Stringer interface for a (default) string representation of the value,
+but also provide SetString methods to initialize a value from a string in
+a variety of supported formats (see the respective SetString documentation).
+
+Finally, *[Int] and *[Rat] satisfy [fmt.Scanner] for scanning
+and (except for *[Rat]) the Formatter interface for formatted printing.
+*/
+package big

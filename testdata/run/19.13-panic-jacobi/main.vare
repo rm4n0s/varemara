@@ -1,0 +1,11 @@
+package main
+
+// TestJacobiPanic of int_test.go of math/big: an even number.
+import "math/big"
+
+func main() {
+	x, y := big.NewInt(1), big.NewInt(2)
+	defer x.Free()
+	defer y.Free()
+	println(big.Jacobi(&x, &y))
+}

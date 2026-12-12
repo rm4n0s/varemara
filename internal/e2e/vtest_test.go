@@ -27,6 +27,7 @@ var threadPackages = map[string]bool{
 	"std/time":        true,
 	"std/log":         true,
 	"std/math/rand":   true,
+	"std/math/big":    true,
 	// The tests of its streams have a writer and a reader at once.
 	"std/encoding/base32": true,
 	"std/regexp":          true,

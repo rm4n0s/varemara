@@ -1,0 +1,82 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/big/intmarsh.go.
+
+// This file implements encoding/decoding of Ints.
+
+package big
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Go has GobEncode and GobDecode here, for the package encoding/gob, which
+// Varemara does not have.
+
+// AppendText implements the [encoding.TextAppender] interface. It never
+// fails: it has cant because the method of the interface has.
+func (x *Int) AppendText(b [dynamic]byte) [dynamic]byte cant {
+	return x.Append(b, 10)
+}
+
+// MarshalText implements the [encoding.TextMarshaler] interface. It
+// never fails: it has cant because the method of the interface has.
+//
+// Allocates: the bytes are one block of a, which the caller frees with
+// free(b, a).
+func (x *Int) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	s := x.Text(10, a)
+	return bytesAt(unsafe.Pointer(unsafe.StringData(s)), len(s))
+}
+
+// UnmarshalText implements the [encoding.TextUnmarshaler] interface.
+// It fails with CannotUnmarshal when the text is no number; the value of z
+// is then undefined.
+//
+// The words of a number that has none yet are memory of a; a number that has
+// some keeps its allocator. [Int.Free] gives them back.
+func (z *Int) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant CannotUnmarshal {
+	context.allocator = a
+	if _, ok := z.SetString(viewOf(text), 0); !ok {
+		fail CannotUnmarshal("math/big: cannot unmarshal the text into a *big.Int", text: viewOf(text))
+	}
+}
+
+// viewOf returns the bytes of b as a string, without a copy.
+func viewOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// The JSON marshalers are only here for API backward compatibility
+// (programs that explicitly look for these two methods). JSON works
+// fine with the TextMarshaler only.
+
+// MarshalJSON implements the [encoding/json.Marshaler] interface. It
+// never fails: it has cant because the method of the interface has.
+//
+// Allocates: the bytes are one block of a, which the caller frees with
+// free(b, a).
+func (x *Int) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	if x == nil {
+		b := make([]byte, len("null"), a)
+		b[0], b[1], b[2], b[3] = 'n', 'u', 'l', 'l'
+		return b
+	}
+	return try x.MarshalText(a)
+}
+
+// UnmarshalJSON implements the [encoding/json.Unmarshaler] interface. It
+// fails as [Int.UnmarshalText] does.
+func (z *Int) UnmarshalJSON(text []byte, a mem.Allocator = context.allocator) cant {
+	// Ignore null, like in the main JSON package.
+	if viewOf(text) == "null" {
+		return
+	}
+	try z.UnmarshalText(text, a)
+}

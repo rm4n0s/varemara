@@ -1,0 +1,11 @@
+package main
+
+// TestFillBytes of int_test.go of math/big: a slice that is too short.
+import "math/big"
+
+func main() {
+	x := big.NewInt(0x10000)
+	defer x.Free()
+	var buf [2]byte
+	println(len(x.FillBytes(buf[:])))
+}

@@ -1,0 +1,388 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/big/prime.go.
+
+package big
+
+import (
+	"fmt"
+	"math/rand"
+)
+
+// ProbablyPrime reports whether x is probably prime,
+// applying the Miller-Rabin test with n pseudorandomly chosen bases
+// as well as a Baillie-PSW test.
+//
+// If x is prime, ProbablyPrime returns true.
+// If x is chosen randomly and not prime, ProbablyPrime probably returns false.
+// The probability of returning true for a randomly chosen non-prime is at most ¼ⁿ.
+//
+// ProbablyPrime is 100% accurate for inputs less than 2⁶⁴.
+// See Menezes et al., Handbook of Applied Cryptography, 1997, pp. 145-149,
+// and FIPS 186-4 Appendix F for further discussion of the error probabilities.
+//
+// ProbablyPrime is not suitable for judging primes that an adversary may
+// have crafted to fool the test.
+//
+// As of Go 1.8, ProbablyPrime(0) is allowed and applies only a Baillie-PSW test.
+// Before Go 1.8, ProbablyPrime applied only the Miller-Rabin tests, and ProbablyPrime(0) panicked.
+func (x *Int) ProbablyPrime(n int) bool {
+	// Note regarding the doc comment above:
+	// It would be more precise to say that the Baillie-PSW test uses the
+	// extra strong Lucas test as its Lucas test, but since no one knows
+	// how to tell any of the Lucas tests apart inside a Baillie-PSW test
+	// (they all work equally well empirically), that detail need not be
+	// documented or implicitly guaranteed.
+	// The comment does avoid saying "the" Baillie-PSW test
+	// because of this general ambiguity.
+
+	if n < 0 {
+		panic("negative n for ProbablyPrime")
+	}
+	if x.neg || len(x.abs) == 0 {
+		return false
+	}
+
+	// primeBitMask records the primes < 64.
+	const primeBitMask uint64 = 1<<2 | 1<<3 | 1<<5 | 1<<7 |
+		1<<11 | 1<<13 | 1<<17 | 1<<19 | 1<<23 | 1<<29 | 1<<31 |
+		1<<37 | 1<<41 | 1<<43 | 1<<47 | 1<<53 | 1<<59 | 1<<61
+
+	w := x.abs[0]
+	if len(x.abs) == 1 && w < 64 {
+		return primeBitMask&(1<<w) != 0
+	}
+
+	if w&1 == 0 {
+		return false // x is even
+	}
+
+	const primesA = 3 * 5 * 7 * 11 * 13 * 17 * 19 * 23 * 37
+	const primesB = 29 * 31 * 41 * 43 * 47 * 53
+
+	var stk stack
+	defer stk.free()
+	stk.reserve(100*len(x.abs) + 200)
+	var rA, rB uint32
+	switch _W {
+	case 32:
+		rA = uint32(modW(&stk, x.abs[:], primesA))
+		rB = uint32(modW(&stk, x.abs[:], primesB))
+	case 64:
+		r := modW(&stk, x.abs[:], (primesA*primesB)&_M)
+		rA = uint32(r % primesA)
+		rB = uint32(r % primesB)
+	default:
+		panic("math/big: invalid word size")
+	}
+
+	if rA%3 == 0 || rA%5 == 0 || rA%7 == 0 || rA%11 == 0 || rA%13 == 0 || rA%17 == 0 || rA%19 == 0 || rA%23 == 0 || rA%37 == 0 ||
+		rB%29 == 0 || rB%31 == 0 || rB%41 == 0 || rB%43 == 0 || rB%47 == 0 || rB%53 == 0 {
+		return false
+	}
+
+	return probablyPrimeMillerRabin(&stk, x.abs[:], n+1, true) && probablyPrimeLucas(&stk, x)
+}
+
+// probablyPrimeMillerRabin reports whether n passes reps rounds of the
+// Miller-Rabin primality test, using pseudo-randomly chosen bases.
+// If force2 is true, one of the rounds is forced to use base 2.
+// See Handbook of Applied Cryptography, p. 139, Algorithm 4.24.
+// The number n is known to be non-zero.
+func probablyPrimeMillerRabin(stk *stack, n []Word, reps int, force2 bool) bool {
+	defer stk.restore(stk.save())
+	nw := len(n)
+	nm1 := stk.pred(n)
+	// determine q, k such that nm1 = q << k
+	k := trailingZeroBits(nm1)
+	q := rshTo(stk.nat(nw), nm1, k)
+
+	nm3 := subTo(stk.nat(nw), nm1, natTwo[:])
+	// Go makes the source in every case. It has 5 KB, and with one round,
+	// which uses base 2, nothing is drawn from it.
+	var rnd rand.Rand
+	defer rnd.Free()
+	if reps > 1 || !force2 {
+		rnd = rand.New(rand.NewSource(int64(n[0])))
+	}
+
+	x0 := stk.nat(nw + 1)
+	y0 := stk.nat(nw)
+	square := stk.nat(2 * nw)
+	quotient := stk.nat(nw + 1)
+	nm3Len := bitLen(nm3)
+
+NextRandom:
+	for i := 0; i < reps; i++ {
+		x := natTwo[:]
+		if i == reps-1 && force2 {
+			// x is 2
+		} else {
+			x = randomTo(x0, &rnd, nm3, nm3Len)
+			x = sumTo(x0, x, natTwo[:])
+		}
+		mark := stk.save()
+		y := y0[:copy(y0, expMod(stk, x, q, n, false))]
+		stk.restore(mark)
+		if cmp(y, natOne[:]) == 0 || cmp(y, nm1) == 0 {
+			continue
+		}
+		for j := uint(1); j < k; j++ {
+			y2 := square[:2*len(y)]
+			sqrTo(stk, y2, y)
+			_, r := divWords(stk, quotient, norm(y2), n)
+			y = y0[:copy(y0, r)]
+			stk.restore(mark)
+			if cmp(y, nm1) == 0 {
+				continue NextRandom
+			}
+			if cmp(y, natOne[:]) == 0 {
+				return false
+			}
+		}
+		return false
+	}
+
+	return true
+}
+
+// probablyPrimeLucas reports whether n passes the "almost extra strong" Lucas probable prime test,
+// using Baillie-OEIS parameter selection. This corresponds to "AESLPSP" on Jacobsen's tables (link below).
+// The combination of this test and a Miller-Rabin/Fermat test with base 2 gives a Baillie-PSW test.
+//
+// References:
+//
+// Baillie and Wagstaff, "Lucas Pseudoprimes", Mathematics of Computation 35(152),
+// October 1980, pp. 1391-1417, especially page 1401.
+// https://www.ams.org/journals/mcom/1980-35-152/S0025-5718-1980-0583518-6/S0025-5718-1980-0583518-6.pdf
+//
+// Grantham, "Frobenius Pseudoprimes", Mathematics of Computation 70(234),
+// March 2000, pp. 873-891.
+// https://www.ams.org/journals/mcom/2001-70-234/S0025-5718-00-01197-2/S0025-5718-00-01197-2.pdf
+//
+// Baillie, "Extra strong Lucas pseudoprimes", OEIS A217719, https://oeis.org/A217719.
+//
+// Jacobsen, "Pseudoprime Statistics, Tables, and Data", http://ntheory.org/pseudoprimes.html.
+//
+// Nicely, "The Baillie-PSW Primality Test", https://web.archive.org/web/20191121062007/http://www.trnicely.net/misc/bpsw.html.
+// (Note that Nicely's definition of the "extra strong" test gives the wrong Jacobi condition,
+// as pointed out by Jacobsen.)
+//
+// Crandall and Pomerance, Prime Numbers: A Computational Perspective, 2nd ed.
+// Springer, 2005.
+//
+// x, which is n, is an Int because Jacobi takes two of them.
+func probablyPrimeLucas(stk *stack, x *Int) bool {
+	n := x.abs[:]
+
+	// Discard 0, 1.
+	if len(n) == 0 || cmp(n, natOne[:]) == 0 {
+		return false
+	}
+	// Two is the only even prime.
+	// Already checked by caller, but here to allow testing in isolation.
+	if n[0]&1 == 0 {
+		return cmp(n, natTwo[:]) == 0
+	}
+
+	// Baillie-OEIS "method C" for choosing D, P, Q,
+	// as in https://oeis.org/A217719/a217719.txt:
+	// try increasing P ≥ 3 such that D = P² - 4 (so Q = 1)
+	// until Jacobi(D, n) = -1.
+	// The search is expected to succeed for non-square n after just a few trials.
+	// After more than expected failures, check whether n is square
+	// (which would cause Jacobi(D, n) = 1 for all D not dividing n).
+	p := Word(3)
+	var intD, intN Int
+	defer intD.Free()
+	defer intN.Free()
+	intN.Abs(x)
+	for ; ; p++ {
+		if p > 10000 {
+			// This is widely believed to be impossible.
+			// If we get a report, we'll want the exact number n.
+			panic(fmt.Sprintf("math/big: internal error: cannot find (D/n) = -1 for %s", intN.String()))
+		}
+		intD.SetUint64(uint64(p*p - 4))
+		j := jacobi(stk, &intD, &intN)
+		if j == -1 {
+			break
+		}
+		if j == 0 {
+			// d = p²-4 = (p-2)(p+2).
+			// If (d/n) == 0 then d shares a prime factor with n.
+			// Since the loop proceeds in increasing p and starts with p-2==1,
+			// the shared prime factor must be p+2.
+			// If p+2 == n, then n is prime; otherwise p+2 is a proper factor of n.
+			return len(n) == 1 && n[0] == p+2
+		}
+		if p == 40 {
+			// We'll never find (d/n) = -1 if n is a square.
+			// If n is a non-square we expect to find a d in just a few attempts on average.
+			// After 40 attempts, take a moment to check if n is indeed a square.
+			mark := stk.save()
+			root := sqrt(stk, n)
+			t1 := stk.nat(2 * len(root))
+			sqrTo(stk, t1, root)
+			square := cmp(norm(t1), n) == 0
+			stk.restore(mark)
+			if square {
+				return false
+			}
+		}
+	}
+
+	// Grantham definition of "extra strong Lucas pseudoprime", after Thm 2.3 on p. 876
+	// (D, P, Q above have become Δ, b, 1):
+	//
+	// Let U_n = U_n(b, 1), V_n = V_n(b, 1), and Δ = b²-4.
+	// An extra strong Lucas pseudoprime to base b is a composite n = 2^r s + Jacobi(Δ, n),
+	// where s is odd and gcd(n, 2*Δ) = 1, such that either (i) U_s ≡ 0 mod n and V_s ≡ ±2 mod n,
+	// or (ii) V_{2^t s} ≡ 0 mod n for some 0 ≤ t < r-1.
+	//
+	// We know gcd(n, Δ) = 1 or else we'd have found Jacobi(d, n) == 0 above.
+	// We know gcd(n, 2) = 1 because n is odd.
+	//
+	// Arrange s = (n - Jacobi(Δ, n)) / 2^r = (n+1) / 2^r.
+	defer stk.restore(stk.save())
+	nw := len(n)
+	s0 := stk.nat(nw + 1)
+	s := sumTo(s0, n, natOne[:])
+	r := int(trailingZeroBits(s))
+	s = rshTo(s0, s, uint(r))
+	nm2 := subTo(stk.nat(nw), n, natTwo[:]) // n-2
+
+	// We apply the "almost extra strong" test, which checks the above conditions
+	// except for U_s ≡ 0 mod n, which allows us to avoid computing any U_k values.
+	// Jacobsen points out that maybe we should just do the full extra strong test:
+	// "It is also possible to recover U_n using Crandall and Pomerance equation 3.13:
+	// U_n = D^-1 (2V_{n+1} - PV_n) allowing us to run the full extra-strong test
+	// at the cost of a single modular inversion. This computation is easy and fast in GMP,
+	// so we can get the full extra-strong test at essentially the same performance as the
+	// almost extra strong test."
+
+	// Compute Lucas sequence V_s(b, 1), where:
+	//
+	//	V(0) = 2
+	//	V(1) = P
+	//	V(k) = P V(k-1) - Q V(k-2).
+	//
+	// (Remember that due to method C above, P = b, Q = 1.)
+	//
+	// In general V(k) = α^k + β^k, where α and β are roots of x² - Px + Q.
+	// Crandall and Pomerance (p.147) observe that for 0 ≤ j ≤ k,
+	//
+	//	V(j+k) = V(j)V(k) - V(k-j).
+	//
+	// So in particular, to quickly double the subscript:
+	//
+	//	V(2k) = V(k)² - 2
+	//	V(2k+1) = V(k) V(k+1) - P
+	//
+	// We can therefore start with k=0 and build up to k=s in log₂(s) steps.
+	natP := [1]Word{p}
+	vk := lucas{n: n, v: stk.nat(nw), t: stk.nat(2*nw + 1), q: stk.nat(nw + 2)}
+	vk1 := lucas{n: n, v: stk.nat(nw), t: vk.t, q: vk.q}
+	vk.set(natTwo[:])
+	vk1.set(natP[:])
+	for i := bitLen(s); i >= 0; i-- {
+		if bit(s, uint(i)) != 0 {
+			// k' = 2k+1
+			// V(k') = V(2k+1) = V(k) V(k+1) - P.
+			vk.mulSub(stk, vk.value(), vk1.value(), natP[:])
+			// V(k'+1) = V(2k+2) = V(k+1)² - 2.
+			vk1.sqrAdd(stk, vk1.value(), nm2)
+		} else {
+			// k' = 2k
+			// V(k'+1) = V(2k+1) = V(k) V(k+1) - P.
+			vk1.mulSub(stk, vk.value(), vk1.value(), natP[:])
+			// V(k') = V(2k) = V(k)² - 2
+			vk.sqrAdd(stk, vk.value(), nm2)
+		}
+	}
+
+	// Now k=s, so vk = V(s). Check V(s) ≡ ±2 (mod n).
+	if cmp(vk.value(), natTwo[:]) == 0 || cmp(vk.value(), nm2) == 0 {
+		// Check U(s) ≡ 0.
+		// As suggested by Jacobsen, apply Crandall and Pomerance equation 3.13:
+		//
+		//	U(k) = D⁻¹ (2 V(k+1) - P V(k))
+		//
+		// Since we are checking for U(k) == 0 it suffices to check 2 V(k+1) == P V(k) mod n,
+		// or P V(k) - 2 V(k+1) == 0 mod n.
+		mark := stk.save()
+		t1 := stk.nat(len(vk.value()) + 1)
+		mulTo(stk, t1, vk.value(), natP[:])
+		t1 = norm(t1)
+		t2 := lshTo(stk.nat(len(vk1.value())+1), vk1.value(), 1)
+		if cmp(t1, t2) < 0 {
+			t1, t2 = t2, t1
+		}
+		t1 = subTo(t1, t1, t2)
+		_, t3 := divWords(stk, stk.nat(divLen(t1, n)), t1, n)
+		zero := len(t3) == 0
+		stk.restore(mark)
+		if zero {
+			return true
+		}
+	}
+
+	// Check V(2^t s) ≡ 0 mod n for some 0 ≤ t < r-1.
+	for t := 0; t < r-1; t++ {
+		v := vk.value()
+		if len(v) == 0 { // vk == 0
+			return true
+		}
+		// Optimization: V(k) = 2 is a fixed point for V(k') = V(k)² - 2,
+		// so if V(k) = 2, we can stop: we will never find a future V(k) == 0.
+		if len(v) == 1 && v[0] == 2 { // vk == 2
+			return false
+		}
+		// k' = 2k
+		// V(k') = V(2k) = V(k)² - 2
+		// (Go subtracts 2 before it divides; n-2 is added instead, so that
+		// V(k) = 1 does not underflow.)
+		vk.sqrAdd(stk, v, nm2)
+	}
+	return false
+}
+
+// A lucas is one of the two numbers V(k), V(k+1) of probablyPrimeLucas:
+// a number below n, of length len. The two share the words of the product
+// and of the quotient.
+type lucas struct {
+	n   []Word
+	v   []Word // as many words as n
+	len int
+	t   []Word // 2*len(n)+1 words
+	q   []Word // len(n)+2 words
+}
+
+func (l *lucas) value() []Word { return l.v[:l.len] }
+
+func (l *lucas) set(x []Word) { l.len = copy(l.v, x) }
+
+// mulSub sets l to x*y - p mod n, for a p < n.
+func (l *lucas) mulSub(stk *stack, x, y, p []Word) {
+	t := l.t[:len(x)+len(y)]
+	mulTo(stk, t, x, y)
+	t = sumTo(l.t, norm(t), l.n)
+	l.mod(stk, subTo(t, t, p))
+}
+
+// sqrAdd sets l to x*x + y mod n, for a y < n.
+func (l *lucas) sqrAdd(stk *stack, x, y []Word) {
+	t := l.t[:2*len(x)]
+	sqrTo(stk, t, x)
+	l.mod(stk, sumTo(l.t, norm(t), y))
+}
+
+// mod sets l to t mod n.
+func (l *lucas) mod(stk *stack, t []Word) {
+	mark := stk.save()
+	_, r := divWords(stk, l.q, t, l.n)
+	l.set(r)
+	stk.restore(mark)
+}

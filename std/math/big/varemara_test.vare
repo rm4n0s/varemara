@@ -1,0 +1,614 @@
+package big
+
+import (
+	"hash/crc32"
+	"math"
+	"math/rand"
+	"mem"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// What the ported tests share, and the tests that are not in Go.
+
+// text returns x in the given base, in context.temp.
+func text(x []Word, base int) string {
+	var stk stack
+	defer stk.free()
+	return stringOf(appendItoa(&stk, make([dynamic]byte, context.temp), false, x, base))
+}
+
+// repeat and concat make strings in context.temp.
+func repeat(s string, n int) string { return strings.Repeat(s, n, context.temp) }
+
+func concat(parts ...string) string { return strings.Concat(context.temp, parts...) }
+
+// A nums makes numbers for a test and frees all of them at its end: where
+// Go's tests write new(Int), NewInt(5), new(Rat) and NewRat(1, 2), the ones
+// here write p.i(), p.n(5), p.r() and p.q(1, 2). The numbers are memory of
+// context.allocator, so what the package itself forgets is found.
+type nums struct {
+	ints [dynamic]*Int
+	rats [dynamic]*Rat
+}
+
+func (p *nums) i() *Int {
+	z := new(Int)
+	p.ints = append(p.ints, z)
+	return z
+}
+
+func (p *nums) n(x int64) *Int {
+	z := p.i()
+	*z = NewInt(x)
+	return z
+}
+
+func (p *nums) r() *Rat {
+	z := new(Rat)
+	p.rats = append(p.rats, z)
+	return z
+}
+
+func (p *nums) q(a, b int64) *Rat {
+	z := p.r()
+	*z = NewRat(a, b)
+	return z
+}
+
+func (p *nums) Free() {
+	for _, z := range p.ints {
+		z.Free()
+		free(z)
+	}
+	for _, z := range p.rats {
+		z.Free()
+		free(z)
+	}
+	free(p.ints)
+	free(p.rats)
+}
+
+// goInt is a random number of 1 to words words, with runs of zeros and ones.
+// The Go program that made the tables below has the same function: math/rand
+// draws the same numbers there.
+func (p *nums) goInt(r *rand.Rand, words int) *Int {
+	n := 1 + r.Intn(words)
+	b := make([]byte, 8*n, context.temp)
+	for i := 0; i < n; i++ {
+		var v uint64
+		switch r.Intn(6) {
+		case 0:
+			v = 0
+		case 1:
+			v = 1<<64 - 1
+		default:
+			v = r.Uint64()
+		}
+		for j := 0; j < 8; j++ {
+			b[8*i+j] = byte(v >> uint(8*j))
+		}
+	}
+	b[0] |= 1
+	z := p.i().SetBytes(b)
+	if r.Intn(3) == 0 {
+		z.Neg(z)
+	}
+	return z
+}
+
+const goResults = 18
+
+// The names of what goText calculates.
+var goNames = [goResults]string{
+	"x", "y", "x*y", "x quo y", "x rem y", "x div y", "x mod y",
+	"gcd(x, y)", "gcd a", "gcd b", "sqrt(|x|)", "ex", "ey", "em",
+	"ex**ey mod em", "ex**-1 mod em", "x in base 62", "x/y",
+}
+
+// goText calculates with random numbers of at most words words, and of
+// ewords words for Exp and ModInverse, and returns the results as text.
+func (p *nums) goText(r *rand.Rand, words, ewords int) [goResults]string {
+	t := context.temp
+	x, y := p.goInt(r, words), p.goInt(r, words/2+1)
+	a, b := p.i(), p.i()
+	q, m := p.i().QuoRem(x, y, p.i())
+	d, e := p.i().DivMod(x, y, p.i())
+	g := p.i().GCD(a, b, x, y)
+	ex, ey, em := p.goInt(r, ewords), p.goInt(r, ewords), p.goInt(r, ewords)
+	ey.Abs(ey)
+	ep := p.i().Exp(ex, ey, em)
+	inv := "nil"
+	if z := p.i().ModInverse(ex, em); z != nil {
+		inv = z.String(t)
+	}
+	return [goResults]string{
+		x.String(t), y.String(t), p.i().Mul(x, y).String(t),
+		q.String(t), m.String(t), d.String(t), e.String(t),
+		g.String(t), a.String(t), b.String(t),
+		p.i().Sqrt(p.i().Abs(x)).String(t),
+		ex.String(t), ey.String(t), em.String(t), ep.String(t), inv,
+		x.Text(62, t), p.r().SetFrac(x, y).FloatString(30, t),
+	}
+}
+
+// What Go 1.27.3 gives for numbers of at most 3 words.
+var goSmall = []struct {
+	seed int64
+	want []string
+}{
+	{1, []string{
+		"722052859419871033437021978874352881225777757068214665216",
+		"11091131236490904742",
+		"8008383023509307630708828968054542008037465301388392529713370883604476854272",
+		"65101822710766113953091051413276065803",
+		"10390012102417927390",
+		"65101822710766113953091051413276065803",
+		"10390012102417927390",
+		"2",
+		"-1868572181677320135",
+		"121647454893826345077424047887021405244893763549504066011",
+		"26871041279039988729385412883",
+		"1329227995784915873745333112304416424",
+		"9737172880541609046",
+		"24519928653854222059423465127178342084348366960083142182",
+		"18455535107760511145902853926826085453541354323688128768",
+		"nil",
+		"jHhTq8QsK4LBwT5vmZq9a2lxeyRHd3fG",
+		"65101822710766113953091051413276065803.936785606524406911590873047385",
+	}},
+	{2, []string{
+		"1329227995784915872903807060280344576",
+		"-8188174829957637814",
+		"-10883951218361085240584584159961506766134512910927396864",
+		"-162335077522006542",
+		"3352380860505765388",
+		"-162335077522006542",
+		"3352380860505765388",
+		"2",
+		"-1397519718140544893",
+		"-226866471782878088042641093627167955",
+		"1152921504606846976",
+		"-1329227995784915876904864179069017582",
+		"294593059514526457855017075072642842623",
+		"340282366920938463461780383133378234644",
+		"297646893883506202580978168753492305068",
+		"nil",
+		"1SZwviYzes2mjOamuMJWw",
+		"-162335077522006542.409417352477696082856756457692",
+	}},
+	{3, []string{
+		"188694266561509326871744163299305979904",
+		"-1329227995784915888759711917928061993",
+		"-250817701757659714673517199408579630828055949898414449092102679194524188672",
+		"-141",
+		"1273119155836186556624782871449238891",
+		"-141",
+		"1273119155836186556624782871449238891",
+		"1",
+		"-138665594732425140319673252318611150",
+		"-19684661155439815804726594490496172057",
+		"13736603166777051759",
+		"24519928653854222044518216846752410383386343511246766080",
+		"2126324910153880371",
+		"18446744073709551615",
+		"7446530397397725505",
+		"nil",
+		"4jRYgmxuHdHjJ6X754A1WM",
+		"-141.957788400389809141124110179957",
+	}},
+	{4, []string{
+		"259524276141242556968800337598082163882",
+		"18446744073709551615",
+		"4787377902892227317887307097911762996912562591671167769430",
+		"14068839200253157292",
+		"17347671116694537302",
+		"14068839200253157292",
+		"17347671116694537302",
+		"1",
+		"-8179908062468101357",
+		"115081811203718076502530727845429626525",
+		"16109757172013566914",
+		"-9783257210669903964",
+		"24519928653854221846986285157053177834211267016169031202",
+		"207191423412761463838910984694011402215",
+		"164068916946939475229769035645295817481",
+		"143052191097302848262541633244574044156",
+		"5Wq5JYNt92tAh61bOILCMG",
+		"14068839200253157292.940419135614212702562062121798",
+	}},
+}
+
+// What Go 1.27.3 gives for longer ones: the CRC-32 of each text.
+var goLarge = []struct {
+	seed          int64
+	words, ewords int
+	want          []uint32
+}{
+	{1, 5, 4, []uint32{0xeff74b06, 0x6a25410a, 0x22389f5f, 0xf4dbdf21, 0xeff74b06, 0x302d482a, 0x85b23f6a, 0x1ad5be0d, 0x4b88b2b3, 0x6368e096, 0x76002593, 0x8a529c6a, 0xef997eb4, 0x876cfb99, 0xce5ccf03, 0x71addc21, 0xef3ae113, 0xe970399b}},
+	{2, 40, 8, []uint32{0x615d5734, 0x9070f2f5, 0xb7237f8d, 0xfe9a89d9, 0xda6dd12b, 0xfe9a89d9, 0xda6dd12b, 0x83dcefb7, 0x14f2b741, 0x47b7659, 0x424e4d25, 0xaa35fb24, 0xf83004ed, 0x54491351, 0x2f51e768, 0x80ff845d, 0x37a9bff2, 0x3e992e04}},
+	{3, 90, 16, []uint32{0x843e0184, 0x9a5e0668, 0x56071db, 0xba1decf6, 0xdcc64d94, 0x2314bd4c, 0x97747237, 0x4254836b, 0x42afb704, 0xf8ee4770, 0x9efbc9, 0x7da39d0c, 0x5d2fb6c8, 0xbffe511a, 0xfabd9220, 0x3886caac, 0xb0a046f0, 0x5b3d12b5}},
+	{4, 200, 33, []uint32{0x2b975b26, 0xfc0a8545, 0x80b7d630, 0xf4dbdf21, 0x2b975b26, 0xf4dbdf21, 0x2b975b26, 0x83dcefb7, 0x46713368, 0xb4a138a0, 0xeec1b7fb, 0x541a5817, 0xd70c5271, 0x8fa9f73e, 0x2e07ac12, 0x52a5dd86, 0xc39fb836, 0x95af174d}},
+	{5, 500, 2, []uint32{0xdbbf2809, 0x2bad96a5, 0x4ab6375d, 0x554e1c32, 0x3edc1efb, 0x554e1c32, 0x3edc1efb, 0x1ad5be0d, 0x3dea214e, 0xe113e21f, 0x72a450ea, 0xb298fd5c, 0xfecb8ed, 0x4cee6cfc, 0xf4dbdf21, 0x4d33c2a5, 0xfa112ae3, 0x6d4e9b14}},
+	{6, 1000, 2, []uint32{0x22b3e744, 0x41371356, 0x2754457b, 0x1a767370, 0x9a0de89b, 0x1a767370, 0x9a0de89b, 0xf3b61b38, 0x1e93a368, 0x50b7ecb6, 0xeda0128d, 0xb802612a, 0x4cee6cfc, 0x4e0e41fd, 0x7b75fd94, 0x4d33c2a5, 0xed3d4ff3, 0xb6a0a6ed}},
+}
+
+func TestGoResults(t *testing.T) {
+	for _, test := range goSmall {
+		var p nums
+		defer p.Free()
+		r := rand.New(rand.NewSource(test.seed))
+		defer r.Free()
+		for i, got := range p.goText(&r, 3, 3) {
+			if got != test.want[i] {
+				t.Errorf("seed %d: %s = %s; Go has %s", test.seed, goNames[i], got, test.want[i])
+			}
+		}
+	}
+	for _, test := range goLarge {
+		var p nums
+		defer p.Free()
+		r := rand.New(rand.NewSource(test.seed))
+		defer r.Free()
+		for i, got := range p.goText(&r, test.words, test.ewords) {
+			if sum := crc32.ChecksumIEEE(strings.Bytes(got, context.temp)); sum != test.want[i] {
+				t.Errorf("seed %d: the CRC-32 of %s is %#x; in Go it is %#x", test.seed, goNames[i], sum, test.want[i])
+			}
+		}
+	}
+}
+
+// An op is one method of Int that sets z from x, y > 0 and m > 0.
+type op struct {
+	name string
+	f    func(z, x, y, m *Int)
+}
+
+// ops has every method that gives z a new value.
+var ops = []op{
+	{"Set", func(z, x, y, m *Int) { z.Set(x) }},
+	{"SetInt64", func(z, x, y, m *Int) { z.SetInt64(-5) }},
+	{"SetBits", func(z, x, y, m *Int) { z.SetBits(x.Bits()) }},
+	{"SetBytes", func(z, x, y, m *Int) { z.SetBytes([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9}) }},
+	{"SetString", func(z, x, y, m *Int) { z.SetString("123456789012345678901234567890", 0) }},
+	{"SetString 16", func(z, x, y, m *Int) { z.SetString("123456789012345678901234567890abcdef", 16) }},
+	{"SetString fails", func(z, x, y, m *Int) { z.SetString("1234567890123456789012345678901234567890x", 10) }},
+	{"Add", func(z, x, y, m *Int) { z.Add(x, y) }},
+	{"Add z", func(z, x, y, m *Int) { z.Set(y); z.Add(x, z) }},
+	{"Sub", func(z, x, y, m *Int) { z.Sub(y, x) }},
+	{"Mul", func(z, x, y, m *Int) { z.Mul(x, y) }},
+	{"Mul z", func(z, x, y, m *Int) { z.Set(x); z.Mul(z, y) }},
+	{"Mul z z", func(z, x, y, m *Int) { z.Set(x); z.Mul(z, z) }},
+	{"MulRange", func(z, x, y, m *Int) { z.MulRange(1000, 1100) }},
+	{"Binomial", func(z, x, y, m *Int) { z.Binomial(300, 150) }},
+	{"Quo", func(z, x, y, m *Int) { z.Quo(x, y) }},
+	{"Rem", func(z, x, y, m *Int) { z.Rem(x, y) }},
+	{"QuoRem", func(z, x, y, m *Int) { var r Int; z.QuoRem(x, y, &r); r.Free() }},
+	{"Div", func(z, x, y, m *Int) { z.Div(x, y) }},
+	{"Mod", func(z, x, y, m *Int) { z.Mod(x, y) }},
+	{"DivMod", func(z, x, y, m *Int) { var r Int; r.DivMod(x, y, z); r.Free() }},
+	{"Divide", func(z, x, y, m *Int) { z.Divide(x, y, nil, Round) }},
+	{"Exp", func(z, x, y, m *Int) { z.Exp(x, y, m) }},
+	{"Exp even", func(z, x, y, m *Int) { var e Int; e.addOne(m); z.Exp(x, y, &e); e.Free() }},
+	{"Exp 2**n", func(z, x, y, m *Int) { var e Int; e.SetBit(&e, 200, 1); z.Exp(x, y, &e); e.Free() }},
+	{"Exp short", func(z, x, y, m *Int) { var e Int; e.SetInt64(77); z.Exp(x, &e, m); e.Free() }},
+	{"Exp nil", func(z, x, y, m *Int) { var e Int; e.SetInt64(77); z.Exp(x, &e, nil); e.Free() }},
+	{"Exp -y", func(z, x, y, m *Int) { var e Int; e.Neg(y); z.Exp(x, &e, m); e.Free() }},
+	{"GCD", func(z, x, y, m *Int) { z.GCD(nil, nil, x, y) }},
+	{"GCD x", func(z, x, y, m *Int) { var d, b Int; d.GCD(z, &b, x, y); d.Free(); b.Free() }},
+	{"Rand", func(z, x, y, m *Int) { r := rand.New(rand.NewSource(1)); z.Rand(&r, x); r.Free() }},
+	{"ModInverse", func(z, x, y, m *Int) { z.ModInverse(x, m) }},
+	{"ModInverse nil", func(z, x, y, m *Int) { z.ModInverse(m, m) }},
+	{"ModSqrt", func(z, x, y, m *Int) { z.ModSqrt(x, m) }},
+	{"ModSqrt 4", func(z, x, y, m *Int) { var e Int; e.SetInt64(4); z.ModSqrt(&e, m); e.Free() }},
+	{"Lsh", func(z, x, y, m *Int) { z.Lsh(x, 1000) }},
+	{"Rsh", func(z, x, y, m *Int) { z.Rsh(x, 3) }},
+	{"SetBit", func(z, x, y, m *Int) { z.SetBit(x, 5000, 1) }},
+	{"And", func(z, x, y, m *Int) { z.Not(y); z.And(x, z) }},
+	{"AndNot", func(z, x, y, m *Int) { z.Not(y); z.AndNot(z, x) }},
+	{"Or", func(z, x, y, m *Int) { z.Not(y); z.Or(x, z) }},
+	{"Xor", func(z, x, y, m *Int) { z.Not(y); z.Xor(z, x) }},
+	{"Sqrt", func(z, x, y, m *Int) { z.Sqrt(x) }},
+	{"ProbablyPrime", func(z, x, y, m *Int) { m.ProbablyPrime(2); x.ProbablyPrime(1) }},
+	{"String", func(z, x, y, m *Int) { strings.Free(x.String()) }},
+	{"Float64", func(z, x, y, m *Int) { _, _ = x.Float64() }},
+	{"Rat", func(z, x, y, m *Int) {
+		var a, b Rat
+		a.SetFrac(x, y)
+		b.SetFrac(y, m)
+		a.Add(&a, &b)
+		a.Quo(&b, &a)
+		strings.Free(a.FloatString(20))
+		a.SetString("1234.5678e-20")
+		_, _ = a.Float64()
+		_, _ = a.FloatPrec()
+		a.Free()
+		b.Free()
+	}},
+}
+
+// opArgs sets x, y and m, a prime, to what the ops take.
+func (p *nums) opArgs(words int) (x, y, m *Int) {
+	x = p.i().SetBits(rndNat1(words))
+	y = p.i().SetBits(rndNat1(words/2 + 2))
+	m, _ = p.i().SetString(primes[len(primes)-4], 10)
+	return
+}
+
+// TestAllocators: a number stays with its allocator, whichever method sets
+// it and whatever context.allocator is then, and a method takes nothing from
+// the context that it does not give back.
+func TestAllocators(t *testing.T) {
+	var p nums
+	defer p.Free()
+	for _, words := range []int{1, 5, 100} {
+		x, y, m := p.opArgs(words)
+		for _, o := range ops {
+			own := mem.NewTracking(context.allocator)
+			other := mem.NewTracking(context.allocator)
+			z := NewInt(0, own)
+			func() {
+				context.allocator = other
+				o.f(&z, x, y, m)
+			}()
+			if n := other.Live(); n != 0 {
+				t.Errorf("%s, %d words: %d blocks of context.allocator are left", o.name, words, n)
+			}
+			if n := own.Live(); n > 1 {
+				t.Errorf("%s, %d words: the number has %d blocks", o.name, words, n)
+			}
+			z.Free()
+			if own.Live() != 0 || own.DoubleFrees() != 0 || other.DoubleFrees() != 0 {
+				t.Errorf("%s, %d words: %d blocks after Free, %d and %d double frees", o.name, words, own.Live(), own.DoubleFrees(), other.DoubleFrees())
+			}
+			own.Destroy()
+			other.Destroy()
+		}
+	}
+}
+
+// TestTemp: what a method takes from context.temp it gives back, so a loop
+// that never empties context.temp does not fill it.
+func TestTemp(t *testing.T) {
+	var p nums
+	defer p.Free()
+	arena := mem.NewArena(1 << 12)
+	defer arena.Destroy()
+	for _, words := range []int{1, 5, 40, 200} {
+		x, y, m := p.opArgs(words)
+		for _, o := range ops {
+			var z Int
+			defer z.Free()
+			func() {
+				context.temp = arena
+				o.f(&z, x, y, m)
+			}()
+			if n := arena.Used(); n != 0 {
+				t.Errorf("%s, %d words: %d bytes of context.temp are left", o.name, words, n)
+				arena.Reset()
+			}
+		}
+	}
+}
+
+// TestNoMemory: a number that is long enough does not grow, and the methods
+// of simple arithmetic then take nothing from context.allocator.
+func TestNoMemory(t *testing.T) {
+	var p nums
+	defer p.Free()
+	x, y, m := p.opArgs(60)
+	z, r := p.i(), p.i()
+	z.Lsh(x, 64*100)
+	r.Set(z)
+	count := mem.NewFailing(-1)
+	context.allocator = &count
+	for range 3 {
+		z.Add(x, y)
+		z.Sub(z, x)
+		z.Mul(x, y)
+		z.Mul(z, y)
+		z.QuoRem(z, y, r)
+		z.DivMod(z, y, r)
+		z.Exp(x, y, m)
+		z.Sqrt(x)
+		z.Lsh(x, 70)
+		z.Rsh(z, 3)
+		z.Not(z)
+		z.And(z, x)
+		z.Set(y)
+		z.Cmp(x)
+		z.Float64()
+	}
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("%d allocations", n)
+	}
+}
+
+// TestUnchanged: a method that returns nil leaves its receiver as it was.
+func TestUnchanged(t *testing.T) {
+	z, four, two, five := NewInt(-99), NewInt(4), NewInt(2), NewInt(5)
+	defer z.Free()
+	defer four.Free()
+	defer two.Free()
+	defer five.Free()
+	minus := NewInt(-1)
+	defer minus.Free()
+	if got := z.ModInverse(&two, &four); got != nil || z.Int64() != -99 {
+		t.Errorf("ModInverse(2, 4) = %v, z = %v", got, &z)
+	}
+	if got := z.Exp(&two, &minus, &four); got != nil || z.Int64() != -99 {
+		t.Errorf("Exp(2, -1, 4) = %v, z = %v", got, &z)
+	}
+	if got := z.ModSqrt(&two, &five); got != nil || z.Int64() != -99 {
+		t.Errorf("ModSqrt(2, 5) = %v, z = %v", got, &z)
+	}
+	if got, ok := z.SetString("12x", 10); got != nil || ok {
+		t.Errorf("SetString(12x) = %v, %v", got, ok)
+	}
+}
+
+// TestAliasedResults: two results in one number, and a result in the
+// divisor. Go gives z the remainder when z and r are one number, as here.
+func TestAliasedResults(t *testing.T) {
+	x, y := NewInt(-7), NewInt(3)
+	defer x.Free()
+	defer y.Free()
+	var z Int
+	defer z.Free()
+	if z.QuoRem(&x, &y, &z); z.Int64() != -1 {
+		t.Errorf("z.QuoRem(-7, 3, z): z = %v", &z)
+	}
+	// Go's DivMod reads y after it wrote m, and gives (-1, 0).
+	if z.DivMod(&x, &y, &y); z.Int64() != -3 || y.Int64() != 2 {
+		t.Errorf("z.DivMod(-7, y, y): z = %v, y = %v", &z, &y)
+	}
+	y.SetInt64(3)
+	if z.Divide(&x, &y, &y, Floor); z.Int64() != -3 || y.Int64() != 2 {
+		t.Errorf("z.Divide(-7, y, y, Floor): z = %v, y = %v", &z, &y) // Go: (-3, 0)
+	}
+	// Go's answer, kept: x**|y| * -1 for a negative x, though the inverse of
+	// x has its sign already.
+	m, e := NewInt(7), NewInt(-1)
+	defer m.Free()
+	defer e.Free()
+	x.SetInt64(-2)
+	if z.Exp(&x, &e, &m); z.Int64() != 4 {
+		t.Errorf("Exp(-2, -1, 7) = %v", &z)
+	}
+}
+
+func TestRoundingNames(t *testing.T) {
+	if s := ToNearestEven.String(); s != "ToNearestEven" {
+		t.Errorf("%s", s)
+	}
+	if s := Ceil.String(); s != "ToPositiveInf" {
+		t.Errorf("%s", s)
+	}
+	if s := RoundingMode(6).String(); s != "RoundingMode(?)" {
+		t.Errorf("%s", s)
+	}
+	if s := Accuracy(2).String(); s != "Accuracy(?)" {
+		t.Errorf("%s", s)
+	}
+	if s := Above.String(); s != "Above" {
+		t.Errorf("%s", s)
+	}
+}
+
+// TestFloat64Edges: the largest numbers that are a float64, and the halves.
+func TestFloat64Edges(t *testing.T) {
+	var x, one Int
+	defer x.Free()
+	defer one.Free()
+	one.SetInt64(1)
+	for _, test := range []struct {
+		shift, less uint // 2**shift - 2**less
+		f           float64
+		acc         Accuracy
+	}{
+		{1024, 971, math.MaxFloat64, Exact},
+		{1024, 970, math.Inf(1), Above},
+		{1024, 969, math.Inf(1), Above},
+		{1025, 1000, math.Inf(1), Above},
+		{64, 11, 1<<64 - 1<<11, Exact},
+		{64, 10, 1 << 64, Above},
+		{64, 9, 1 << 64, Above},
+		{65, 10, 1 << 65, Above},
+	} {
+		x.Lsh(&one, test.shift)
+		var y Int
+		defer y.Free()
+		x.Sub(&x, y.Lsh(&one, test.less))
+		for range 2 {
+			f, acc := x.Float64()
+			if f != test.f || acc != test.acc {
+				t.Errorf("2**%d - 2**%d: got %v, %v; want %v, %v", test.shift, test.less, f, acc, test.f, test.acc)
+			}
+			x.Neg(&x)
+			test.f, test.acc = -test.f, -test.acc
+		}
+	}
+}
+
+// TestFloatStringRoundUp: a quotient that has no words is rounded up to 1, which
+// takes a word that the quotient did not need.
+func TestFloatStringRoundUp(t *testing.T) {
+	var a, b Int
+	defer a.Free()
+	defer b.Free()
+	a.Lsh(a.SetInt64(1), 128)
+	a.subOne(&a)
+	b.addOne(&a)
+	b.addOne(&b)
+	var x Rat
+	defer x.Free()
+	x.SetFrac(&a, &b) // a little less than 1, and the denominator is the longer one
+	for prec, want := range []string{"1", "1.0", "1.00"} {
+		if got := x.FloatString(prec, context.temp); got != want {
+			t.Errorf("FloatString(%d) = %s, want %s", prec, got, want)
+		}
+	}
+}
+
+// TestZero: a zero value is freed, and used after Free.
+func TestZero(t *testing.T) {
+	var x Int
+	x.Free()
+	x.SetInt64(5)
+	x.Free()
+	x.Free()
+	if x.Sign() != 0 {
+		t.Errorf("x = %v", &x)
+	}
+	z := NewInt(0)
+	z.Free()
+	var r Rat
+	r.Free()
+	if s := r.String(context.temp); s != "0/1" {
+		t.Errorf("r = %s", s)
+	}
+	b := x.Bytes()
+	if len(b) != 0 {
+		t.Errorf("Bytes of 0: %v", b)
+	}
+	free(b)
+}
+
+// TestStack: the blocks of a stack, when it was told too little.
+func TestStack(t *testing.T) {
+	arena := mem.NewArena(1 << 12)
+	defer arena.Destroy()
+	count := counter{backing: arena}
+	context.temp = &count
+	var s stack
+	start := s.save()
+	a := s.nat(10)
+	b := s.nat(100)
+	m := s.save()
+	c := s.nat(1000)
+	for i := range a {
+		a[i] = 1
+	}
+	for i := range b {
+		b[i] = 2
+	}
+	for i := range c {
+		c[i] = 3
+	}
+	if count.blocks != 3 || a[9] != 1 || b[0] != 2 || b[99] != 2 || c[0] != 3 {
+		t.Errorf("%d blocks, %d %d %d %d", count.blocks, a[9], b[0], b[99], c[0])
+	}
+	s.restore(m)
+	if d := s.nat(5); unsafe.Pointer(&d[0]) == unsafe.Pointer(&b[0]) || b[99] != 2 {
+		t.Error("restore gave too much back")
+	}
+	s.restore(start)
+	if e := s.nat(10); &e[0] != &a[0] {
+		t.Error("the first block was not used again")
+	}
+	s.free()
+	if s.w != nil {
+		t.Error("a block is left")
+	}
+}

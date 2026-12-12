@@ -1,0 +1,146 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/big/hilbert_test.go.
+
+// A little test program and benchmark for rational arithmetics.
+// Computes a Hilbert matrix, its inverse, multiplies them
+// and verifies that the product is the identity matrix.
+
+package big
+
+import "testing"
+
+type matrix struct {
+	n, m int
+	a    []Rat
+}
+
+// free gives back the numbers of a, and a. (A matrix owns its numbers: at
+// returns the address of one, where Go's test sets a pointer.)
+func (a *matrix) free() {
+	for i := range a.a {
+		a.a[i].Free()
+	}
+	free(a.a)
+	free(a)
+}
+
+func (a *matrix) at(i, j int) *Rat {
+	if !(0 <= i && i < a.n && 0 <= j && j < a.m) {
+		panic("index out of range")
+	}
+	return &a.a[i*a.m+j]
+}
+
+func newMatrix(n, m int) *matrix {
+	if !(0 <= n && 0 <= m) {
+		panic("illegal matrix")
+	}
+	a := new(matrix)
+	a.n = n
+	a.m = m
+	a.a = make([]Rat, n*m)
+	return a
+}
+
+func newUnit(n int) *matrix {
+	a := newMatrix(n, n)
+	for i := 0; i < n; i++ {
+		for j := 0; j < n; j++ {
+			x := a.at(i, j)
+			x.SetFrac64(0, 1)
+			if i == j {
+				x.SetInt64(1)
+			}
+		}
+	}
+	return a
+}
+
+func newHilbert(n int) *matrix {
+	a := newMatrix(n, n)
+	for i := 0; i < n; i++ {
+		for j := 0; j < n; j++ {
+			a.at(i, j).SetFrac64(1, int64(i+j+1))
+		}
+	}
+	return a
+}
+
+func newInverseHilbert(n int) *matrix {
+	var p nums
+	defer p.Free()
+	a := newMatrix(n, n)
+	for i := 0; i < n; i++ {
+		for j := 0; j < n; j++ {
+			x1 := a.at(i, j).SetInt64(int64(i + j + 1))
+			x2 := p.r().SetInt(p.i().Binomial(int64(n+i), int64(n-j-1)))
+			x3 := p.r().SetInt(p.i().Binomial(int64(n+j), int64(n-i-1)))
+			x4 := p.r().SetInt(p.i().Binomial(int64(i+j), int64(i)))
+
+			x1.Mul(x1, x2)
+			x1.Mul(x1, x3)
+			x1.Mul(x1, x4)
+			x1.Mul(x1, x4)
+
+			if (i+j)&1 != 0 {
+				x1.Neg(x1)
+			}
+		}
+	}
+	return a
+}
+
+func (a *matrix) mul(b *matrix) *matrix {
+	if a.m != b.n {
+		panic("illegal matrix multiply")
+	}
+	var y Rat
+	defer y.Free()
+	c := newMatrix(a.n, b.m)
+	for i := 0; i < c.n; i++ {
+		for j := 0; j < c.m; j++ {
+			x := c.at(i, j)
+			for k := 0; k < a.m; k++ {
+				x.Add(x, y.Mul(a.at(i, k), b.at(k, j)))
+			}
+		}
+	}
+	return c
+}
+
+func (a *matrix) eql(b *matrix) bool {
+	if a.n != b.n || a.m != b.m {
+		return false
+	}
+	for i := 0; i < a.n; i++ {
+		for j := 0; j < a.m; j++ {
+			if a.at(i, j).Cmp(b.at(i, j)) != 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func doHilbert(t *testing.T, n int) {
+	a := newHilbert(n)
+	defer a.free()
+	b := newInverseHilbert(n)
+	defer b.free()
+	I := newUnit(n)
+	defer I.free()
+	ab := a.mul(b)
+	defer ab.free()
+	if !ab.eql(I) {
+		for i := range a.a {
+			t.Errorf("%d: a = %s, b = %s, a*b = %s, I = %s", i, &a.a[i], &b.a[i], &ab.a[i], &I.a[i])
+		}
+	}
+}
+
+func TestHilbert(t *testing.T) {
+	doHilbert(t, 10)
+}

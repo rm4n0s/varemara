@@ -1,0 +1,10 @@
+package main
+
+// TestString of natconv_test.go of math/big: a base that there is not.
+import "math/big"
+
+func main() {
+	x := big.NewInt(10)
+	defer x.Free()
+	println(x.Text(1, context.temp))
+}

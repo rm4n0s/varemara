@@ -1,0 +1,23 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/big/accuracy_string.go.
+// (Go's file is written by its stringer command and has no licence comment.)
+
+package big
+
+const _Accuracy_name = "BelowExactAbove"
+
+var _Accuracy_index = [...]uint8{0, 5, 10, 15}
+
+// String returns the name of the constant. It does not allocate: for a value
+// that is none of them Go puts the number between the parentheses, and here a
+// question mark stands there.
+func (i Accuracy) String() string {
+	idx := int(i) - -1
+	if i < -1 || idx >= len(_Accuracy_index)-1 {
+		return "Accuracy(?)"
+	}
+	return _Accuracy_name[_Accuracy_index[idx]:_Accuracy_index[idx+1]]
+}

@@ -1,0 +1,2 @@
+panic: negative n for ProbablyPrime
+route: main->Int.ProbablyPrime

@@ -1,0 +1,176 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/big/intmarsh_test.go.
+
+package big
+
+import (
+	"encoding"
+	"encoding/json"
+	"mem"
+	"strings"
+	"testing"
+)
+
+var encodingTests = []string{
+	"0",
+	"1",
+	"2",
+	"10",
+	"1000",
+	"1234567890",
+	"298472983472983471903246121093472394872319615612417471234712061",
+}
+
+func TestIntJSONEncoding(t *testing.T) {
+	for _, test := range encodingTests {
+		for _, sign := range []string{"", "+", "-"} {
+			x := concat(sign, test)
+			var tx, rx Int
+			defer tx.Free()
+			defer rx.Free()
+			tx.SetString(x, 10)
+			b, err := json.Marshal(&tx)
+			defer free(b)
+			if err != nil {
+				t.Errorf("marshaling of %s failed: %s", &tx, err)
+				continue
+			}
+			if err := json.Unmarshal(b, &rx); err != nil {
+				t.Errorf("unmarshaling of %s failed: %s", &tx, err)
+				continue
+			}
+			if rx.Cmp(&tx) != 0 {
+				t.Errorf("JSON encoding of %s failed: got %s want %s", &tx, &rx, &tx)
+			}
+		}
+	}
+}
+
+func TestIntJSONEncodingNil(t *testing.T) {
+	var x *Int
+	b, err := x.MarshalJSON()
+	defer free(b)
+	if err != nil {
+		t.Fatalf("marshaling of nil failed: %s", err)
+	}
+	got := viewOf(b)
+	want := "null"
+	if got != want {
+		t.Fatalf("marshaling of nil failed: got %s want %s", got, want)
+	}
+}
+
+func TestIntAppendText(t *testing.T) {
+	for _, test := range encodingTests {
+		for _, sign := range []string{"", "+", "-"} {
+			x := concat(sign, test)
+			var tx, rx Int
+			defer tx.Free()
+			defer rx.Free()
+			tx.SetString(x, 10)
+			buf := make([dynamic]byte, 4, 32)
+			b, err := tx.AppendText(buf)
+			defer free(b)
+			if err != nil {
+				t.Errorf("marshaling of %s failed: %s", &tx, err)
+				continue
+			}
+			if err := rx.UnmarshalText(b[4:]); err != nil {
+				t.Errorf("unmarshaling of %s failed: %s", &tx, err)
+				continue
+			}
+			if rx.Cmp(&tx) != 0 {
+				t.Errorf("AppendText of %s failed: got %s want %s", &tx, &rx, &tx)
+			}
+		}
+	}
+}
+
+func TestIntAppendTextNil(t *testing.T) {
+	var x *Int
+	data := make([dynamic]byte, 4, 16)
+	data, _ = x.AppendText(data)
+	defer free(data)
+	if viewOf(data[4:]) != "<nil>" {
+		t.Errorf("got %q, want <nil>", data[4:])
+	}
+}
+
+// TestIntUnmarshalErrors asks for the failure of UnmarshalText and of
+// UnmarshalJSON by its route.
+func TestIntUnmarshalErrors(t *testing.T) {
+	var x Int
+	defer x.Free()
+	if err := x.UnmarshalJSON([]byte{'n', 'u', 'l', 'l'}); err != nil {
+		t.Errorf("null: %v", err)
+	}
+	for _, s := range []string{"", "x", "1x", "\"1\"", "1_"} {
+		b := strings.Bytes(s, context.temp)
+		err := x.UnmarshalText(b)
+		if err == nil || !err.HasRoute(Int.UnmarshalText.CannotUnmarshal) {
+			t.Errorf("UnmarshalText(%q): %v", s, err)
+			continue
+		}
+		if got, _ := err.String("text"); got != s {
+			t.Errorf("UnmarshalText(%q): text = %q", s, got)
+		}
+		err2 := x.UnmarshalJSON(b)
+		if err2 == nil || !err2.HasRoute(Int.UnmarshalJSON->Int.UnmarshalText.CannotUnmarshal) {
+			t.Errorf("UnmarshalJSON(%q): %v", s, err2)
+		}
+	}
+}
+
+// TestMarshalInterfaces asks that both numbers have the methods that the
+// interfaces ask for, and that the words come from the allocator of the call.
+func TestMarshalInterfaces(t *testing.T) {
+	var x Int
+	var r Rat
+	for _, v := range []any{&x, &r} {
+		if _, ok := v.(encoding.TextMarshaler); !ok {
+			t.Errorf("%T is no encoding.TextMarshaler", v)
+		}
+		if _, ok := v.(encoding.TextAppender); !ok {
+			t.Errorf("%T is no encoding.TextAppender", v)
+		}
+		u, ok := v.(encoding.TextUnmarshaler)
+		if !ok {
+			t.Errorf("%T is no encoding.TextUnmarshaler", v)
+			continue
+		}
+		counting := mem.NewFailing(-1)
+		if err := u.UnmarshalText(strings.Bytes("298472983472983471903246121093472394872319615612417471234712061", context.temp), counting.Allocator()); err != nil {
+			t.Errorf("%T: %v", v, err)
+		}
+		if counting.Allocations() == 0 {
+			t.Errorf("%T takes its words from another allocator", v)
+		}
+	}
+	x.Free()
+	r.Free()
+}
+
+// TestIntJSONIn reads numbers that are parts of another value.
+func TestIntJSONIn(t *testing.T) {
+	type pair struct {
+		N *Int
+		R Rat
+	}
+	arena := mem.NewArena(4096)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	var p pair
+	if err := json.Unmarshal(strings.Bytes(`{"N": 123456789012345678901234567890, "R": "-3/9"}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(&p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := viewOf(b), `{"N":123456789012345678901234567890,"R":"-1/3"}`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

@@ -1,0 +1,10 @@
+package main
+
+// TestZeroRat of rat_test.go of math/big: a division by zero.
+import "math/big"
+
+func main() {
+	var x, y, z big.Rat // 0/1
+	defer z.Free()
+	z.Quo(&x, &y)
+}

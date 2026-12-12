@@ -1,0 +1,993 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/big/nat_test.go.
+
+package big
+
+import (
+	"math"
+	"math/bits"
+	"math/rand"
+	"mem"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+var cmpTests = []struct {
+	x, y []Word
+	r    int
+}{
+	{nil, nil, 0},
+	{nil, []Word(nil), 0},
+	{[]Word(nil), nil, 0},
+	{[]Word(nil), []Word(nil), 0},
+	{[]Word{0}, []Word{0}, 0},
+	{[]Word{0}, []Word{1}, -1},
+	{[]Word{1}, []Word{0}, 1},
+	{[]Word{1}, []Word{1}, 0},
+	{[]Word{0, _M}, []Word{1}, 1},
+	{[]Word{1}, []Word{0, _M}, -1},
+	{[]Word{1, _M}, []Word{0, _M}, 1},
+	{[]Word{0, _M}, []Word{1, _M}, -1},
+	{[]Word{16, 571956, 8794, 68}, []Word{837, 9146, 1, 754489}, -1},
+	{[]Word{34986, 41, 105, 1957}, []Word{56, 7458, 104, 1957}, 1},
+}
+
+func TestCmp(t *testing.T) {
+	for i, a := range cmpTests {
+		r := cmp(a.x, a.y)
+		if r != a.r {
+			t.Errorf("#%d got r = %v; want %v", i, r, a.r)
+		}
+	}
+}
+
+type funNN func(z nat, x, y []Word) nat
+type funSNN func(z nat, stk *stack, x, y []Word) nat
+type argNN struct {
+	z, x, y []Word
+}
+
+var sumNN = []argNN{
+	{},
+	{[]Word{1}, nil, []Word{1}},
+	{[]Word{1111111110}, []Word{123456789}, []Word{987654321}},
+	{[]Word{0, 0, 0, 1}, nil, []Word{0, 0, 0, 1}},
+	{[]Word{0, 0, 0, 1111111110}, []Word{0, 0, 0, 123456789}, []Word{0, 0, 0, 987654321}},
+	{[]Word{0, 0, 0, 1}, []Word{0, 0, _M}, []Word{0, 0, 1}},
+}
+
+// prodNN returns the list of Go's variable prodNN, in context.temp.
+func prodNN() []argNN {
+	r := rand.New(rand.NewSource(1))
+	defer r.Free()
+	tests := prodTests(&r)
+	tests = append(tests, prodNNExtra...)
+	// 3^100 * 3^28 = 3^128
+	tests = append(tests, argNN{
+		natFromString("11790184577738583171520872861412518665678211592275841109096961"),
+		natFromString("515377520732011331036461129765621272702107522001"),
+		natFromString("22876792454961"),
+	})
+	// z = 111....1 (14000 digits; Go's test has 70000, and 99 for the 19 below)
+	// x = 10^(19*700) + ... + 10^1400 + 10^700 + 1
+	// y = 111....1 (700 digits, larger than Karatsuba threshold on 32-bit and 64-bit)
+	tests = append(tests, argNN{
+		natFromString(repeat("1", 14000)),
+		natFromString(concat("1", repeat(concat(repeat("0", 699), "1"), 19))),
+		natFromString(repeat("1", 700)),
+	})
+	// z = 111....1 (10000 digits; Go's test has 20000)
+	// x = 10^5000 + 1
+	// y = 111....1 (5000 digits)
+	tests = append(tests, argNN{
+		natFromString(repeat("1", 10000)),
+		natFromString(concat("1", repeat("0", 4999), "1")),
+		natFromString(repeat("1", 5000)),
+	})
+	return tests[:]
+}
+
+func permute(r *rand.Rand, x []Word) {
+	r.Shuffle(len(x), func(i, j int) { x[i], x[j] = x[j], x[i] })
+}
+
+// testMul returns the product of x and y using the grade-school algorithm,
+// as a reference implementation.
+func testMul(x, y []Word) []Word {
+	z := make([]Word, len(x)+len(y), context.temp)
+	for i, xi := range x {
+		for j, yj := range y {
+			hi, lo := bits.Mul(uint(xi), uint(yj))
+			k := i + j
+			s, c := bits.Add(uint(z[k]), lo, 0)
+			z[k] = Word(s)
+			k++
+			for hi != 0 || c != 0 {
+				s, c = bits.Add(uint(z[k]), hi, c)
+				hi = 0
+				z[k] = Word(s)
+				k++
+			}
+		}
+	}
+	return norm(z)
+}
+
+func prodTests(r *rand.Rand) [dynamic]argNN {
+	tests := make([dynamic]argNN, context.temp)
+	for size := range 10 {
+		x := make([]Word, size, context.temp)
+		y := make([]Word, size, context.temp)
+		for i := range size {
+			x[i] = Word(i + 1)
+			y[i] = Word(i + 1 + size)
+		}
+		permute(r, x)
+		permute(r, y)
+		x = norm(x)
+		y = norm(y)
+		tests = append(tests, argNN{testMul(x, y), x, y})
+	}
+
+	words := []Word{0, 1, 2, 3, 4, ^Word(0), ^Word(1), ^Word(2), ^Word(3)}
+	for size := range 10 {
+		if size == 0 {
+			continue // already tested the only 0-length possibility above
+		}
+		for range 10 {
+			x := make([]Word, size, context.temp)
+			y := make([]Word, size, context.temp)
+			for i := range size {
+				x[i] = words[r.Intn(len(words))]
+				y[i] = words[r.Intn(len(words))]
+			}
+			x = norm(x)
+			y = norm(y)
+			tests = append(tests, argNN{testMul(x, y), x, y})
+		}
+	}
+	return tests
+}
+
+var prodNNExtra = []argNN{
+	{nil, []Word{991}, nil},
+	{[]Word{991}, []Word{991}, []Word{1}},
+	{[]Word{991 * 991}, []Word{991}, []Word{991}},
+	{[]Word{8, 22, 15}, []Word{2, 3}, []Word{4, 5}},
+	{[]Word{10, 27, 52, 45, 28}, []Word{2, 3, 4}, []Word{5, 6, 7}},
+	{[]Word{12, 32, 61, 100, 94, 76, 45}, []Word{2, 3, 4, 5}, []Word{6, 7, 8, 9}},
+	{[]Word{12, 32, 61, 100, 94, 76, 45}, []Word{2, 3, 4, 5}, []Word{6, 7, 8, 9}},
+	{[]Word{14, 37, 70, 114, 170, 166, 148, 115, 66}, []Word{2, 3, 4, 5, 6}, []Word{7, 8, 9, 10, 11}},
+	{[]Word{991 * 991, 991 * 2, 1}, []Word{991, 1}, []Word{991, 1}},
+	{[]Word{991 * 991, 991 * 777 * 2, 777 * 777}, []Word{991, 777}, []Word{991, 777}},
+	{[]Word{0, 0, 991 * 991}, []Word{0, 991}, []Word{0, 991}},
+	{[]Word{1 * 991, 2 * 991, 3 * 991, 4 * 991}, []Word{1, 2, 3, 4}, []Word{991}},
+	{[]Word{4, 11, 20, 30, 20, 11, 4}, []Word{1, 2, 3, 4}, []Word{4, 3, 2, 1}},
+}
+
+// natFromString returns the value of s, in context.temp.
+func natFromString(s string) []Word {
+	r := strings.NewReader(s)
+	x := make(nat, 0, 0, context.temp)
+	if _, _, err := x.scan(&r, 0, false); err != nil {
+		panic(err.Message)
+	}
+	return x[:]
+}
+
+func TestSet(t *testing.T) {
+	for _, a := range sumNN {
+		var z nat
+		defer free(z)
+		z = z.set(a.z)
+		if z.cmp(a.z) != 0 {
+			t.Errorf("got z = %v; want %v", z[:], a.z)
+		}
+	}
+}
+
+func testFunNN(t *testing.T, msg string, f funNN, a argNN) {
+	var z nat
+	defer free(z)
+	z = f(z, a.x, a.y)
+	if z.cmp(a.z) != 0 {
+		t.Errorf("%s%+v\n\tgot z = %v; want %v", msg, a, z[:], a.z)
+	}
+}
+
+func testFunSNN(t *testing.T, msg string, f funSNN, a argNN) {
+	var stk stack
+	defer stk.free()
+	var z nat
+	defer free(z)
+	z = f(z, &stk, a.x, a.y)
+	if z.cmp(a.z) != 0 {
+		t.Fatalf("%s%+v\n\tgot z = %v; want %v", msg, a, z[:], a.z)
+	}
+}
+
+// The thresholds are variables of the package; a test that changes one puts
+// the old values back with restoreThresholds.
+func restoreThresholds(karatsuba, basicSqr, karatsubaSqr int) {
+	karatsubaThreshold = karatsuba
+	basicSqrThreshold = basicSqr
+	karatsubaSqrThreshold = karatsubaSqr
+}
+
+func TestAdd(t *testing.T) {
+	for _, a := range sumNN {
+		testFunNN(t, "add", nat.add, a)
+		a.x, a.y = a.y, a.x
+		testFunNN(t, "add", nat.add, a)
+	}
+}
+
+func TestSub(t *testing.T) {
+	for _, a := range sumNN {
+		a.x, a.z = a.z, a.x
+		testFunNN(t, "sub", nat.sub, a)
+
+		a.y, a.z = a.z, a.y
+		testFunNN(t, "sub", nat.sub, a)
+	}
+}
+
+func TestNatMul(t *testing.T) {
+	tests := prodNN()
+	t.Run("Basic", func(t *testing.T) {
+		defer restoreThresholds(karatsubaThreshold, basicSqrThreshold, karatsubaSqrThreshold)
+		karatsubaThreshold = 1e9
+		for _, a := range tests {
+			if len(a.z) >= 100 {
+				continue
+			}
+			testFunSNN(t, "mul", nat.mul, a)
+			a.x, a.y = a.y, a.x
+			testFunSNN(t, "mul", nat.mul, a)
+		}
+	})
+	t.Run("Karatsuba", func(t *testing.T) {
+		defer restoreThresholds(karatsubaThreshold, basicSqrThreshold, karatsubaSqrThreshold)
+		karatsubaThreshold = 2
+		for _, a := range tests {
+			testFunSNN(t, "mul", nat.mul, a)
+			a.x, a.y = a.y, a.x
+			testFunSNN(t, "mul", nat.mul, a)
+		}
+	})
+
+	t.Run("Mul", func(t *testing.T) {
+		for _, a := range tests {
+			testFunSNN(t, "mul", nat.mul, a)
+			a.x, a.y = a.y, a.x
+			testFunSNN(t, "mul", nat.mul, a)
+		}
+	})
+}
+
+func testSqr(t *testing.T, x []Word) {
+	var stk stack
+	defer stk.free()
+
+	var got, want nat
+	defer free(got)
+	defer free(want)
+	got = got.sqr(&stk, x)
+	want = want.mul(&stk, x, x)
+	if got.cmp(want[:]) != 0 {
+		t.Errorf("basicSqr(%v), got %v, want %v", x, got[:], want[:])
+	}
+}
+
+func TestNatSqr(t *testing.T) {
+	tests := prodNN()
+	t.Run("Basic", func(t *testing.T) {
+		defer restoreThresholds(karatsubaThreshold, basicSqrThreshold, karatsubaSqrThreshold)
+		basicSqrThreshold = 0
+		karatsubaSqrThreshold = 1e9
+		for _, a := range tests {
+			if len(a.z) >= 100 {
+				continue
+			}
+			testSqr(t, a.x)
+			testSqr(t, a.y)
+			testSqr(t, a.z)
+		}
+	})
+	t.Run("Karatsuba", func(t *testing.T) {
+		defer restoreThresholds(karatsubaThreshold, basicSqrThreshold, karatsubaSqrThreshold)
+		basicSqrThreshold = 2
+		karatsubaSqrThreshold = 2
+		for _, a := range tests {
+			testSqr(t, a.x)
+			testSqr(t, a.y)
+			testSqr(t, a.z)
+		}
+	})
+	t.Run("Sqr", func(t *testing.T) {
+		for _, a := range tests {
+			testSqr(t, a.x)
+			testSqr(t, a.y)
+			testSqr(t, a.z)
+		}
+	})
+}
+
+var mulRangesN = []struct {
+	a, b uint64
+	prod string
+}{
+	{0, 0, "0"},
+	{1, 1, "1"},
+	{1, 2, "2"},
+	{1, 3, "6"},
+	{10, 10, "10"},
+	{0, 100, "0"},
+	{0, 1e9, "0"},
+	{1, 0, "1"},                    // empty range
+	{100, 1, "1"},                  // empty range
+	{1, 10, "3628800"},             // 10!
+	{1, 20, "2432902008176640000"}, // 20!
+	{1, 100,
+		"933262154439441526816992388562667004907159682643816214685929" +
+			"638952175999932299156089414639761565182862536979208272237582" +
+			"51185210916864000000000000000000000000", // 100!
+	},
+	{math.MaxUint64 - 0, math.MaxUint64, "18446744073709551615"},
+	{math.MaxUint64 - 1, math.MaxUint64, "340282366920938463408034375210639556610"},
+	{math.MaxUint64 - 2, math.MaxUint64, "6277101735386680761794095221682035635525021984684230311930"},
+	{math.MaxUint64 - 3, math.MaxUint64, "115792089237316195360799967654821100226821973275796746098729803619699194331160"},
+}
+
+func TestMulRangeN(t *testing.T) {
+	var stk stack
+	defer stk.free()
+
+	for i, r := range mulRangesN {
+		var z nat
+		defer free(z)
+		z = z.mulRange(&stk, r.a, r.b)
+		prod := text(z[:], 10)
+		if prod != r.prod {
+			t.Errorf("#%d: got %s; want %s", i, prod, r.prod)
+		}
+	}
+}
+
+// A counter adds up the sizes of the blocks that are asked of it.
+type counter struct {
+	backing mem.Allocator
+	blocks  int
+	bytes   uintptr
+}
+
+func (c *counter) Alloc(size, align uintptr) unsafe.Pointer {
+	c.blocks++
+	c.bytes += size
+	return c.backing.Alloc(size, align)
+}
+
+func (c *counter) Free(p unsafe.Pointer) { c.backing.Free(p) }
+
+func (c *counter) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if newSize > oldSize {
+		c.blocks++
+		c.bytes += newSize
+	}
+	return c.backing.Resize(p, oldSize, newSize, align)
+}
+
+func (c *counter) FreeAll() { c.backing.FreeAll() }
+
+// TestMulUnbalanced tests that multiplying numbers of different lengths
+// does not cause deep recursion and in turn allocate too much memory.
+// Test case for issue 3807.
+func TestMulUnbalanced(t *testing.T) {
+	x := rndNat(50000)
+	y := rndNat(40)
+	heap := counter{backing: context.allocator}
+	temp := counter{backing: context.temp}
+	context.allocator = &heap
+	context.temp = &temp
+	func() {
+		var z nat
+		defer free(z)
+		z = z.mul(nil, x, y)
+	}()
+	allocSize := uint64(heap.bytes + temp.bytes)
+	inputSize := uint64(len(x)+len(y)) * _S
+	if ratio := allocSize / uint64(inputSize); ratio > 10 {
+		t.Errorf("multiplication uses too much memory (%d > %d times the size of inputs)", allocSize, ratio)
+	}
+}
+
+// rndNat returns a random nat value >= 0 of (usually) n words in length.
+// In extremely unlikely cases it may be smaller than n words if the top-
+// most words are 0.
+func rndNat(n int) []Word {
+	return norm(rndV(n))
+}
+
+// rndNat1 is like rndNat but the result is guaranteed to be > 0.
+func rndNat1(n int) []Word {
+	x := norm(rndV(n))
+	if len(x) == 0 {
+		x = natOne[:]
+	}
+	return x
+}
+
+func TestNLZ(t *testing.T) {
+	var x Word = _B >> 1
+	for i := 0; i <= _W; i++ {
+		if int(nlz(x)) != i {
+			t.Errorf("failed at %x: got %d want %d", x, nlz(x), i)
+		}
+		x >>= 1
+	}
+}
+
+type shiftTest struct {
+	in    []Word
+	shift uint
+	out   []Word
+}
+
+var leftShiftTests = []shiftTest{
+	{nil, 0, nil},
+	{nil, 1, nil},
+	{[]Word{1}, 0, []Word{1}},
+	{[]Word{1}, 1, []Word{2}},
+	{[]Word{1 << (_W - 1)}, 1, []Word{0}},
+	{[]Word{1 << (_W - 1), 0}, 1, []Word{0, 1}},
+}
+
+func TestShiftLeft(t *testing.T) {
+	for i, test := range leftShiftTests {
+		var z nat
+		defer free(z)
+		z = z.lsh(test.in, test.shift)
+		for j, d := range test.out {
+			if j >= len(z) || z[j] != d {
+				t.Errorf("#%d: got: %v want: %v", i, z[:], test.out)
+				break
+			}
+		}
+	}
+}
+
+var rightShiftTests = []shiftTest{
+	{nil, 0, nil},
+	{nil, 1, nil},
+	{[]Word{1}, 0, []Word{1}},
+	{[]Word{1}, 1, nil},
+	{[]Word{2}, 1, []Word{1}},
+	{[]Word{0, 1}, 1, []Word{1 << (_W - 1)}},
+	{[]Word{2, 1, 1}, 1, []Word{1<<(_W-1) + 1, 1 << (_W - 1)}},
+}
+
+func TestShiftRight(t *testing.T) {
+	for i, test := range rightShiftTests {
+		var z nat
+		defer free(z)
+		z = z.rsh(test.in, test.shift)
+		for j, d := range test.out {
+			if j >= len(z) || z[j] != d {
+				t.Errorf("#%d: got: %v want: %v", i, z[:], test.out)
+				break
+			}
+		}
+	}
+}
+
+type modWTest struct {
+	in       string
+	dividend string
+	out      string
+}
+
+var modWTests32 = []modWTest{
+	{"23492635982634928349238759823742", "252341", "220170"},
+}
+
+var modWTests64 = []modWTest{
+	{"6527895462947293856291561095690465243862946", "524326975699234", "375066989628668"},
+}
+
+func runModWTests(t *testing.T, tests []modWTest) {
+	var stk stack
+	defer stk.free()
+	for i, test := range tests {
+		in := natFromString(test.in)
+		d := natFromString(test.dividend)
+		out := natFromString(test.out)
+
+		r := modW(&stk, in, d[0])
+		if r != out[0] {
+			t.Errorf("#%d failed: got %d want %d", i, r, out)
+		}
+	}
+}
+
+func TestModW(t *testing.T) {
+	if _W >= 32 {
+		runModWTests(t, modWTests32)
+	}
+	if _W >= 64 {
+		runModWTests(t, modWTests64)
+	}
+}
+
+var montgomeryTests = []struct {
+	x, y, m      string
+	k0           uint64
+	out32, out64 string
+}{
+	{
+		"0xffffffffffffffffffffffffffffffffffffffffffffffffe",
+		"0xffffffffffffffffffffffffffffffffffffffffffffffffe",
+		"0xfffffffffffffffffffffffffffffffffffffffffffffffff",
+		1,
+		"0x1000000000000000000000000000000000000000000",
+		"0x10000000000000000000000000000000000",
+	},
+	{
+		"0x000000000ffffff5",
+		"0x000000000ffffff0",
+		"0x0000000010000001",
+		0xff0000000fffffff,
+		"0x000000000bfffff4",
+		"0x0000000003400001",
+	},
+	{
+		"0x0000000080000000",
+		"0x00000000ffffffff",
+		"0x1000000000000001",
+		0xfffffffffffffff,
+		"0x0800000008000001",
+		"0x0800000008000001",
+	},
+	{
+		"0x0000000080000000",
+		"0x0000000080000000",
+		"0xffffffff00000001",
+		0xfffffffeffffffff,
+		"0xbfffffff40000001",
+		"0xbfffffff40000001",
+	},
+	{
+		"0x0000000080000000",
+		"0x0000000080000000",
+		"0x00ffffff00000001",
+		0xfffffeffffffff,
+		"0xbfffff40000001",
+		"0xbfffff40000001",
+	},
+	{
+		"0x0000000080000000",
+		"0x0000000080000000",
+		"0x0000ffff00000001",
+		0xfffeffffffff,
+		"0xbfff40000001",
+		"0xbfff40000001",
+	},
+	{
+		"0x3321ffffffffffffffffffffffffffff00000000000022222623333333332bbbb888c0",
+		"0x3321ffffffffffffffffffffffffffff00000000000022222623333333332bbbb888c0",
+		"0x33377fffffffffffffffffffffffffffffffffffffffffffff0000000000022222eee1",
+		0xdecc8f1249812adf,
+		"0x04eb0e11d72329dc0915f86784820fc403275bf2f6620a20e0dd344c5cd0875e50deb5",
+		"0x0d7144739a7d8e11d72329dc0915f86784820fc403275bf2f61ed96f35dd34dbb3d6a0",
+	},
+	{
+		"0x10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffff00000000000022222223333333333444444444",
+		"0x10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffffffffffffffffffffffffffffffff999999999999999aaabbbbbbbbcccccccccccc",
+		"0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff33377fffffffffffffffffffffffffffffffffffffffffffff0000000000022222eee1",
+		0xdecc8f1249812adf,
+		"0x5c0d52f451aec609b15da8e5e5626c4eaa88723bdeac9d25ca9b961269400410ca208a16af9c2fb07d7a11c7772cba02c22f9711078d51a3797eb18e691295293284d988e349fa6deba46b25a4ecd9f715",
+		"0x92fcad4b5c0d52f451aec609b15da8e5e5626c4eaa88723bdeac9d25ca9b961269400410ca208a16af9c2fb07d799c32fe2f3cc5422f9711078d51a3797eb18e691295293284d8f5e69caf6decddfe1df6",
+	},
+}
+
+func TestMontgomery(t *testing.T) {
+	var p nums
+	defer p.Free()
+
+	one := p.n(1)
+	_B := p.i().Lsh(one, _W)
+	for i, test := range montgomeryTests {
+		x := natFromString(test.x)
+		y := natFromString(test.y)
+		m := natFromString(test.m)
+		n := len(m)
+
+		if cmp(x, m) > 0 {
+			t.Errorf("#%d: x > m (0x%s > 0x%s)", i, text(x, 16), text(m, 16))
+		}
+		if cmp(y, m) > 0 {
+			t.Errorf("#%d: y > m (0x%s > 0x%s)", i, text(y, 16), text(m, 16))
+		}
+
+		var out []Word
+		if _W == 32 {
+			out = natFromString(test.out32)
+		} else {
+			out = natFromString(test.out64)
+		}
+
+		// t.Logf("#%d: len=%d\n", i, len(m))
+
+		// check output in table
+		xi := p.i().SetBits(x)
+		yi := p.i().SetBits(y)
+		mi := p.i().SetBits(m)
+		pr := p.i().Mod(p.i().Mul(xi, p.i().Mul(yi, p.i().ModInverse(p.i().Lsh(one, uint(n)*_W), mi))), mi)
+		if cmp(out, pr.abs[:]) != 0 {
+			t.Errorf("#%d: out in table=0x%s, computed=0x%s", i, text(out, 16), text(pr.abs[:], 16))
+		}
+
+		// check k0 in table
+		k := p.i().Mod(mi, _B)
+		k = p.i().Sub(_B, k)
+		k = p.i().Mod(k, _B)
+		k0 := Word(p.i().ModInverse(k, _B).Uint64())
+		if k0 != Word(test.k0) {
+			t.Errorf("#%d: k0 in table=%#x, computed=%#x\n", i, test.k0, k0)
+		}
+
+		// check montgomery with correct k0 produces correct output
+		var stk stack
+		defer stk.free()
+		z := montgomery(stk.nat(2*n), extend(&stk, x, n), extend(&stk, y, n), m, k0, n)
+		z = norm(z)
+		if cmp(z, out) != 0 {
+			t.Errorf("#%d: got 0x%s want 0x%s", i, text(z, 16), text(out, 16))
+		}
+	}
+}
+
+var expNNTests = []struct {
+	x, y, m string
+	out     string
+}{
+	{"0", "0", "0", "1"},
+	{"0", "0", "1", "0"},
+	{"1", "1", "1", "0"},
+	{"2", "1", "1", "0"},
+	{"2", "2", "1", "0"},
+	{"10", "100000000000", "1", "0"},
+	{"0x8000000000000000", "2", "", "0x40000000000000000000000000000000"},
+	{"0x8000000000000000", "2", "6719", "4944"},
+	{"0x8000000000000000", "3", "6719", "5447"},
+	{"0x8000000000000000", "1000", "6719", "1603"},
+	{"0x8000000000000000", "1000000", "6719", "3199"},
+	{
+		"2938462938472983472983659726349017249287491026512746239764525612965293865296239471239874193284792387498274256129746192347",
+		"298472983472983471903246121093472394872319615612417471234712061",
+		"29834729834729834729347290846729561262544958723956495615629569234729836259263598127342374289365912465901365498236492183464",
+		"23537740700184054162508175125554701713153216681790245129157191391322321508055833908509185839069455749219131480588829346291",
+	},
+	{
+		"11521922904531591643048817447554701904414021819823889996244743037378330903763518501116638828335352811871131385129455853417360623007349090150042001944696604737499160174391019030572483602867266711107136838523916077674888297896995042968746762200926853379",
+		"426343618817810911523",
+		"444747819283133684179",
+		"42",
+	},
+	{"375", "249", "388", "175"},
+	{"375", "18446744073709551801", "388", "175"},
+	{"0", "0x40000000000000", "0x200", "0"},
+	{"0xeffffff900002f00", "0x40000000000000", "0x200", "0"},
+	{"5", "1435700818", "72", "49"},
+	{"0xffff", "0x300030003000300030003000300030003000302a3000300030003000300030003000300030003000300030003000300030003030623066307f3030783062303430383064303630343036", "0x300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "0xa3f94c08b0b90e87af637cacc9383f7ea032352b8961fc036a52b659b6c9b33491b335ffd74c927f64ddd62cfca0001"},
+}
+
+func TestExpNN(t *testing.T) {
+	var stk stack
+	defer stk.free()
+
+	for i, test := range expNNTests {
+		x := natFromString(test.x)
+		y := natFromString(test.y)
+		out := natFromString(test.out)
+
+		var m []Word
+		if len(test.m) > 0 {
+			m = natFromString(test.m)
+		}
+
+		var z nat
+		defer free(z)
+		z = z.expNN(&stk, x, y, m, false)
+		if z.cmp(out) != 0 {
+			t.Errorf("#%d got %s want %s", i, text(z[:], 10), text(out, 10))
+		}
+	}
+}
+
+// TestExpMont is Go's FuzzExpMont with random numbers.
+func TestExpMont(t *testing.T) {
+	var p nums
+	defer p.Free()
+	x, y, m, out, want := p.i(), p.i(), p.i(), p.i(), p.i()
+	for i := range 300 {
+		var w [9]Word
+		for j := range w {
+			w[j] = rndW()
+			if (i>>(uint(j)%5))&1 != 0 && j%3 != 0 {
+				w[j] = Word(i >> 5)
+			}
+		}
+		x.SetBits(w[0:3])
+		y.SetBits(w[3:6])
+		m.SetBits(w[6:9])
+		if m.Sign() == 0 {
+			continue
+		}
+		out.Exp(x, y, m)
+		want.expSlow(x, y, m)
+		if out.Cmp(want) != 0 {
+			t.Errorf("x = %#x\ny=%#x\nz=%#x\nout=%#x\nwant=%#x", x, y, m, out, want)
+		}
+	}
+}
+
+// fibo returns the n-th number of Fibonacci, which the caller frees.
+func fibo(n int) nat {
+	var f0, f1, f2 nat
+	if n == 0 {
+		return f0
+	}
+	f1 = f1.setWord(1)
+	for i := 1; i < n; i++ {
+		f2 = f2.add(f0[:], f1[:])
+		f0, f1, f2 = f1, f2, f0
+	}
+	free(f0)
+	free(f2)
+	return f1
+}
+
+var fiboNums = []string{
+	"0",
+	"55",
+	"6765",
+	"832040",
+	"102334155",
+	"12586269025",
+	"1548008755920",
+	"190392490709135",
+	"23416728348467685",
+	"2880067194370816120",
+	"354224848179261915075",
+}
+
+func TestFibo(t *testing.T) {
+	for i, want := range fiboNums {
+		n := i * 10
+		f := fibo(n)
+		defer free(f)
+		got := text(f[:], 10)
+		if got != want {
+			t.Errorf("fibo(%d) failed: got %s want %s", n, got, want)
+		}
+	}
+}
+
+var bitTests = []struct {
+	x    string
+	i    uint
+	want uint
+}{
+	{"0", 0, 0},
+	{"0", 1, 0},
+	{"0", 1000, 0},
+
+	{"0x1", 0, 1},
+	{"0x10", 0, 0},
+	{"0x10", 3, 0},
+	{"0x10", 4, 1},
+	{"0x10", 5, 0},
+
+	{"0x8000000000000000", 62, 0},
+	{"0x8000000000000000", 63, 1},
+	{"0x8000000000000000", 64, 0},
+
+	{"0x300000000000000000000000000000000", 127, 0},
+	{"0x300000000000000000000000000000000", 128, 1},
+	{"0x300000000000000000000000000000000", 129, 1},
+	{"0x300000000000000000000000000000000", 130, 0},
+}
+
+func TestBit(t *testing.T) {
+	for i, test := range bitTests {
+		x := natFromString(test.x)
+		if got := bit(x, test.i); got != test.want {
+			t.Errorf("#%d: %s.bit(%d) = %v; want %v", i, test.x, test.i, got, test.want)
+		}
+	}
+}
+
+var stickyTests = []struct {
+	x    string
+	i    uint
+	want uint
+}{
+	{"0", 0, 0},
+	{"0", 1, 0},
+	{"0", 1000, 0},
+
+	{"0x1", 0, 0},
+	{"0x1", 1, 1},
+
+	{"0x1350", 0, 0},
+	{"0x1350", 4, 0},
+	{"0x1350", 5, 1},
+
+	{"0x8000000000000000", 63, 0},
+	{"0x8000000000000000", 64, 1},
+
+	{"0x10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", 400, 0},
+	{"0x10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", 401, 1},
+}
+
+func TestSticky(t *testing.T) {
+	for i, test := range stickyTests {
+		x := natFromString(test.x)
+		if got := sticky(x, test.i); got != test.want {
+			t.Errorf("#%d: %s.sticky(%d) = %v; want %v", i, test.x, test.i, got, test.want)
+		}
+		if test.want == 1 {
+			// all subsequent i's should also return 1
+			for d := uint(1); d <= 3; d++ {
+				if got := sticky(x, test.i + d); got != 1 {
+					t.Errorf("#%d: %s.sticky(%d) = %v; want %v", i, test.x, test.i+d, got, 1)
+				}
+			}
+		}
+	}
+}
+
+var subMod2NTests = []struct {
+	x string
+	y string
+	n uint
+	z string
+}{
+	{"1", "2", 0, "0"},
+	{"1", "0", 1, "1"},
+	{"0", "1", 1, "1"},
+	{"3", "5", 3, "6"},
+	{"5", "3", 3, "2"},
+	// 2^65, 2^66-1, 2^65 - (2^66-1) + 2^67
+	{"36893488147419103232", "73786976294838206463", 67, "110680464442257309697"},
+	// 2^66-1, 2^65, 2^65-1
+	{"73786976294838206463", "36893488147419103232", 67, "36893488147419103231"},
+}
+
+func TestNatSubMod2N(t *testing.T) {
+	for _, mode := range []string{"noalias", "aliasX", "aliasY"} {
+		t.Run(mode, func(t *testing.T) {
+			for _, tt := range subMod2NTests {
+				x0 := natFromString(tt.x)
+				y0 := natFromString(tt.y)
+				want := natFromString(tt.z)
+				var x, y, z nat
+				defer free(x)
+				defer free(y)
+				defer free(z)
+				x = x.set(x0)
+				y = y.set(y0)
+				switch mode {
+				case "aliasX":
+					x = x.subMod2N(x[:], y[:], tt.n)
+					z = z.set(x[:])
+				case "aliasY":
+					y = y.subMod2N(x[:], y[:], tt.n)
+					z = z.set(y[:])
+				default:
+					z = z.subMod2N(x[:], y[:], tt.n)
+				}
+				if z.cmp(want) != 0 {
+					t.Fatalf("subMod2N(%d, %d, %d) = %d, want %d", x0, y0, tt.n, z[:], want)
+				}
+				if mode != "aliasX" && x.cmp(x0) != 0 {
+					t.Fatalf("subMod2N(%d, %d, %d) modified x", x0, y0, tt.n)
+				}
+				if mode != "aliasY" && y.cmp(y0) != 0 {
+					t.Fatalf("subMod2N(%d, %d, %d) modified y", x0, y0, tt.n)
+				}
+			}
+		})
+	}
+}
+
+func TestNatDiv(t *testing.T) {
+	var stk stack
+	defer stk.free()
+
+	// (Go goes on with 2500, 4000, 6500, 10000.)
+	sizes := []int{
+		1, 2, 5, 8, 15, 25, 40, 65, 100,
+		200, 500, 800, 1500,
+	}
+	var x, q, r nat
+	defer free(x)
+	defer free(q)
+	defer free(r)
+	for _, i := range sizes {
+		for _, j := range sizes {
+			a := rndNat1(i)
+			b := rndNat1(j)
+			// the test requires b >= 2
+			if len(b) == 1 && b[0] == 1 {
+				b = natTwo[:]
+			}
+			// choose a remainder c < b
+			c := rndNat1(len(b))
+			if len(c) == len(b) && c[len(c)-1] >= b[len(b)-1] {
+				c[len(c)-1] = 0
+				c = norm(c)
+			}
+			// compute x = a*b+c
+			x = x.mul(&stk, a, b)
+			x = x.add(x[:], c)
+
+			q, r = q.div(&stk, r, x[:], b)
+			if q.cmp(a) != 0 {
+				t.Fatalf("wrong quotient: got %s; want %s for %s/%s", text(q[:], 10), text(a, 10), text(x[:], 10), text(b, 10))
+			}
+			if r.cmp(c) != 0 {
+				t.Fatalf("wrong remainder: got %s; want %s for %s/%s", text(r[:], 10), text(c, 10), text(x[:], 10), text(b, 10))
+			}
+		}
+	}
+}
+
+// TestIssue37499 triggers the edge case of divBasic where
+// the inaccurate estimate of the first word's quotient
+// happens at the very beginning of the loop.
+func TestIssue37499(t *testing.T) {
+	var stk stack
+	defer stk.free()
+
+	// Choose u and v such that v is slightly larger than u >> N.
+	// This tricks divBasic into choosing 1 as the first word
+	// of the quotient. This works in both 32-bit and 64-bit settings.
+	u := natFromString("0x2b6c385a05be027f5c22005b63c42a1165b79ff510e1706b39f8489c1d28e57bb5ba4ef9fd9387a3e344402c0a453381")
+	v := natFromString("0x2b6c385a05be027f5c22005b63c42a1165b79ff510e1706c")
+
+	q := make([]Word, 8, context.temp)
+	divBasic(&stk, q, u, v)
+	q = norm(q)
+	if s := text(q, 16); s != "fffffffffffffffffffffffffffffffffffffffffffffffb" {
+		t.Fatalf("incorrect quotient: %s", s)
+	}
+}
+
+// TestIssue42552 triggers an edge case of recursive division
+// where the first division loop is never entered, and correcting
+// the remainder takes exactly two iterations in the final loop.
+func TestIssue42552(t *testing.T) {
+	var stk stack
+	defer stk.free()
+
+	u := natFromString("0xc23b166884c3869092a520eceedeced2b00847bd256c9cf3b2c5e2227c15bd5e6ee7ef8a2f49236ad0eedf2c8a3b453cf6e0706f64285c526b372c4b1321245519d430540804a50b7ca8b6f1b34a2ec05cdbc24de7599af112d3e3c8db347e8799fe70f16e43c6566ba3aeb169463a3ecc486172deb2d9b80a3699c776e44fef20036bd946f1b4d054dd88a2c1aeb986199b0b2b7e58c42288824b74934d112fe1fc06e06b4d99fe1c5e725946b23210521e209cd507cce90b5f39a523f27e861f9e232aee50c3f585208b4573dcc0b897b6177f2ba20254fd5c50a033e849dee1b3a93bd2dc44ba8ca836cab2c2ae50e50b126284524fa0187af28628ff0face68d87709200329db1392852c8b8963fbe3d05fb1efe19f0ed5ca9fadc2f96f82187c24bb2512b2e85a66333a7e176605695211e1c8e0b9b9e82813e50654964945b1e1e66a90840396c7d10e23e47f364d2d3f660fa54598e18d1ca2ea4fe4f35a40a11f69f201c80b48eaee3e2e9b0eda63decf92bec08a70f731587d4ed0f218d5929285c8b2ccbc497e20db42de73885191fa453350335990184d8df805072f958d5354debda38f5421effaaafd6cb9b721ace74be0892d77679f62a4a126697cd35797f6858193da4ba1770c06aea2e5c59ec04b8ea26749e61b72ecdde403f3bc7e5e546cd799578cc939fa676dfd5e648576d4a06cbadb028adc2c0b461f145b2321f42e5e0f3b4fb898ecd461df07a6f5154067787bf74b5cc5c03704a1ce47494961931f0263b0aac32505102595957531a2de69dd71aac51f8a49902f81f21283dbe8e21e01e5d82517868826f86acf338d935aa6b4d5a25c8d540389b277dd9d64569d68baf0f71bd03dba45b92a7fc052601d1bd011a2fc6790a23f97c6fa5caeea040ab86841f268d39ce4f7caf01069df78bba098e04366492f0c2ac24f1bf16828752765fa523c9a4d42b71109d123e6be8c7b1ab3ccf8ea03404075fe1a9596f1bba1d267f9a7879ceece514818316c9c0583469d2367831fc42b517ea028a28df7c18d783d16ea2436cee2b15d52db68b5dfdee6b4d26f0905f9b030c911a04d078923a4136afea96eed6874462a482917353264cc9bee298f167ac65a6db4e4eda88044b39cc0b33183843eaa946564a00c3a0ab661f2c915e70bf0bb65bfbb6fa2eea20aed16bf2c1a1d00ec55fb4ff2f76b8e462ea70c19efa579c9ee78194b86708fdae66a9ce6e2cf3d366037798cfb50277ba6d2fd4866361022fd788ab7735b40b8b61d55e32243e06719e53992e9ac16c9c4b6e6933635c3c47c8f7e73e17dd54d0dd8aeba5d76de46894e7b3f9d3ec25ad78ee82297ba69905ea0fa094b8667faa2b8885e2187b3da80268aa1164761d7b0d6de206b676777348152b8ae1d4afed753bc63c739a5ca8ce7afb2b241a226bd9e502baba391b5b13f5054f070b65a9cf3a67063bfaa803ba390732cd03888f664023f888741d04d564e0b5674b0a183ace81452001b3fbb4214c77d42ca75376742c471e58f67307726d56a1032bd236610cbcbcd03d0d7a452900136897dc55bb3ce959d10d4e6a10fb635006bd8c41cd9ded2d3dfdd8f2e229590324a7370cb2124210b2330f4c56155caa09a2564932ceded8d92c79664dcdeb87faad7d3da006cc2ea267ee3df41e9677789cc5a8cc3b83add6491561b3047919e0648b1b2e97d7ad6f6c2aa80cab8e9ae10e1f75b1fdd0246151af709d259a6a0ed0b26bd711024965ecad7c41387de45443defce53f66612948694a6032279131c257119ed876a8e805dfb49576ef5c563574115ee87050d92d191bc761ef51d966918e2ef925639400069e3959d8fe19f36136e947ff430bf74e71da0aa5923b00000000")
+	v := natFromString("0x838332321d443a3d30373d47301d47073847473a383d3030f25b3d3d3e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002e00000000000000000041603038331c3d32f5303441e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e01c0a5459bfc7b9be9fcbb9d2383840464319434707303030f43a32f53034411c0a5459413820878787878787878787878787878787878787878787878787878787878787878787870630303a3a30334036605b923a6101f83638413943413960204337602043323801526040523241846038414143015238604060328452413841413638523c0240384141364036605b923a6101f83638413943413960204334602043323801526040523241846038414143015238604060328452413841413638523c02403841413638433030f25a8b83838383838383838383838383838383837d838383ffffffffffffffff838383838383838383000000000000000000030000007d26e27c7c8b83838383838383838383838383838383837d838383ffffffffffffffff83838383838383838383838383838383838383838383435960f535073030f3343200000000000000011881301938343030fa398383300000002300000000000000000000f11af4600c845252904141364138383c60406032414443095238010241414303364443434132305b595a15434160b042385341ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff47476043410536613603593a6005411c437405fcfcfcfcfcfcfc0000000000005a3b075815054359000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")
+	var q, r nat
+	defer free(q)
+	defer free(r)
+	q = q.make(16)
+	q, r = q.div(&stk, r, u, v)
+	// (Go's test is content when nothing panics.)
+	var x nat
+	defer free(x)
+	x = x.mul(&stk, q[:], v)
+	x = x.add(x[:], r[:])
+	if x.cmp(u) != 0 || r.cmp(v) >= 0 {
+		t.Errorf("q*v + r != u, or r >= v")
+	}
+}
