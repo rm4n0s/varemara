@@ -11,6 +11,7 @@ import (
 	"cancel"
 	"internal/dnsmessage"
 	"io"
+	"net/netip"
 	"runtime"
 	"time"
 )
@@ -359,8 +360,14 @@ func (r *Resolver) lookupIPs(only byte, wantCNAME bool, name string) (addrs [dyn
 	// Use entries from /etc/hosts if they match.
 	var canonical [254]byte
 	size := 0
-	addrs, size = lookupStaticHost(r.hostsFile(), name, addrs, &canonical)
-	if len(addrs) > 0 {
+	static := make([dynamic]netip.Addr)
+	defer func() { free(static) }()
+	static, size = lookupStaticHost(r.hostsFile(), name, static, &canonical)
+	if len(static) > 0 {
+		for _, addr := range static {
+			ip, zone := ipOf(addr)
+			addrs = append(addrs, IPAddr{ip.To16(), zone})
+		}
 		found = true
 		cname.Length = uint8(copy(cname.Data[:], canonical[:size]))
 		sortByRFC6724(addrs[:])
@@ -456,7 +463,8 @@ func (a *answer) addresses(addrs [dynamic]IPAddr, cname *dnsmessage.Name) (all [
 			if err != nil {
 				return addrs, err
 			}
-			addrs = append(addrs, IPAddr{IP: IPv4(r.A[0], r.A[1], r.A[2], r.A[3])})
+			// Four bytes, as Go's.
+			addrs = append(addrs, IPAddr{IP: IP{IPv4len, [16]byte{r.A[0], r.A[1], r.A[2], r.A[3]}}})
 		case dnsmessage.TypeAAAA:
 			r, err := a.p.AAAAResource()
 			if err != nil {

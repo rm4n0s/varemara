@@ -224,7 +224,7 @@ func writeHosts(t *testing.T, dir string) {
 
 func staticHost(path, host string) (addrs, canonical string) {
 	var buf [254]byte
-	found := make([dynamic]IPAddr)
+	found := make([dynamic]netip.Addr)
 	n := 0
 	found, n = lookupStaticHost(path, host, found, &buf)
 	defer func() { free(found) }()

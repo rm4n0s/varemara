@@ -63,9 +63,10 @@ func needsDot(s string) bool {
 }
 
 // lookupStaticHost looks up the addresses and the canonical name for the given
-// host in the file of hosts: it appends the addresses to addrs. The canonical
-// name is written into canonical, in the form of absDomainName.
-func lookupStaticHost(path, host string, addrs [dynamic]IPAddr, canonical *[254]byte) (found [dynamic]IPAddr, size int) {
+// host in the file of hosts: it appends the addresses to addrs, in the order of
+// the file, with zones that stay. The canonical name is written into canonical,
+// in the form of absDomainName.
+func lookupStaticHost(path, host string, addrs [dynamic]netip.Addr, canonical *[254]byte) (found [dynamic]netip.Addr, size int) {
 	f, err := open(path)
 	if err != nil {
 		return addrs, 0
@@ -92,8 +93,8 @@ func lookupStaticHost(path, host string, addrs [dynamic]IPAddr, canonical *[254]
 			if !isHost(name, host) {
 				continue
 			}
-			ip, zone := ipOf(addr)
-			addrs = append(addrs, IPAddr{ip.To16(), keepZone(zone)})
+			// The zone is a part of the line, which goes with the file.
+			addrs = append(addrs, addr.WithZone(keepZone(addr.Zone())))
 			if size == 0 && len(first) <= len(canonical) {
 				size = len(first)
 				for i := range size {

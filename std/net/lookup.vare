@@ -170,7 +170,9 @@ func LookupHost(host string, a mem.Allocator = context.allocator) (addrs []strin
 }
 
 // LookupHost looks up the given host.
-// It returns a slice of that host's addresses.
+// It returns a slice of that host's addresses: those of the file of hosts in
+// its order and as netip writes them, those of the servers the best to dial
+// first.
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(addrs, a).
@@ -179,6 +181,21 @@ func (r *Resolver) LookupHost(host string, a mem.Allocator = context.allocator) 
 	if _, err := netip.ParseAddr(host); err == nil {
 		one[0] = host
 		return listOf(one[:], a)
+	}
+	// The file of hosts first: its addresses are not sorted, and an IPv4
+	// address in the form for IPv6 stays one.
+	var canonical [254]byte
+	static := make([dynamic]netip.Addr)
+	defer func() { free(static) }()
+	static, _ = lookupStaticHost(r.hostsFile(), host, static, &canonical)
+	if len(static) > 0 {
+		g := newGather()
+		defer g.free()
+		names := make([dynamic]string, 0, len(static), g.a)
+		for _, addr := range static {
+			names = append(names, addr.String(g.a))
+		}
+		return listOf(names[:], a)
 	}
 	ips, _ := try r.lookupIPs(0, false, host)
 	defer func() { free(ips) }()
@@ -241,13 +258,18 @@ func (r *Resolver) LookupIP(network, host string, a mem.Allocator = context.allo
 // network.
 // The network must be one of "ip", "ip4" or "ip6".
 //
+// As in Go, the addresses are those of [Resolver.LookupIP] with their length:
+// an IPv4 address that was given as text or that stands in the file of hosts
+// is one in the form for IPv6 (::ffff:127.0.0.1), and one that a server
+// answered is not. [netip.Addr.Unmap] makes them alike.
+//
 // Allocates: the list is memory of a, which the caller frees with free(ips, a).
 func (r *Resolver) LookupNetIP(network, host string, a mem.Allocator = context.allocator) []netip.Addr cant {
 	ends := try r.lookupNetwork(network, host)
 	defer func() { free(ends) }()
 	list, _ := oneBlock[netip.Addr](len(ends), 0, a)
 	for i := range ends {
-		list[i] = ends[i].IP.addr()
+		list[i] = ends[i].IP.netipAddr()
 	}
 	return list
 }

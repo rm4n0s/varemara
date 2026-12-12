@@ -1124,3 +1124,51 @@ func TestStrictErrorsOfAClosedStream(t *testing.T) {
 		free(dialer)
 	}
 }
+
+// The forms that Go gives: LookupHost has the addresses of the file of hosts in
+// its order and as netip writes them; LookupIP and LookupNetIP have an address
+// of the file in 16 bytes, and one that a server answered in 4 or 16 as it is.
+func TestLookupForms(t *testing.T) {
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		b := q.reply(recursive)
+		q.address(&b)
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.53")
+	defer s.stop()
+	r.hosts = write(t, s.dir, "forms", "127.0.0.9 h\n::ffff:1.2.3.4 h\n10.0.0.1 h\nFE80::1%lo0 h\n127.0.0.2 h\n")
+	hosts, err := r.LookupHost("h")
+	check(t, "LookupHost", err)
+	if got, want := list(hosts...), "127.0.0.9 ::ffff:1.2.3.4 10.0.0.1 fe80::1%lo0 127.0.0.2"; got != want {
+		t.Errorf("LookupHost = %s, want %s", got, want)
+	}
+	free(hosts)
+	r.hosts = write(t, s.dir, "forms", "10.0.0.1 h\n")
+	ips, err := r.LookupIP("ip4", "h")
+	check(t, "LookupIP", err)
+	if len(ips) != 1 || ips[0].Len() != IPv6len {
+		t.Errorf("LookupIP of the file: %v", ips)
+	}
+	free(ips)
+	for _, tt := range [][2]string{{"h", "::ffff:10.0.0.1"}, {"10.0.0.1", "::ffff:10.0.0.1"}, {"www.example.org", "192.0.2.1"}} {
+		addrs, err := r.LookupNetIP("ip4", tt[0])
+		check(t, "LookupNetIP", err)
+		if len(addrs) != 1 || addrs[0].String(context.temp) != tt[1] {
+			t.Errorf("LookupNetIP(%s) = %v, want %s", tt[0], addrs, tt[1])
+		}
+		free(addrs)
+	}
+	ips, err = r.LookupIP("ip4", "www.example.org")
+	check(t, "LookupIP", err)
+	if len(ips) != 1 || ips[0].Len() != IPv4len {
+		t.Errorf("LookupIP of an answer: %v, %d bytes", ips, ips[0].Len())
+	}
+	free(ips)
+	ips, err = r.LookupIP("ip6", "www.example.org")
+	check(t, "LookupIP", err)
+	if len(ips) != 1 || ips[0].Len() != IPv6len {
+		t.Errorf("LookupIP of an answer of IPv6: %v", ips)
+	}
+	free(ips)
+}

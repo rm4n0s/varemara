@@ -65,7 +65,8 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 - **`/etc/hosts` and `/etc/resolv.conf` are read again by each lookup**, as the C library does with the first. Go keeps them for five seconds. So nothing is kept between two lookups, and a change counts at once.
 - **The two questions of a lookup, for IPv4 and for IPv6, go out one after the other**, as Go does with the option `single-request`; otherwise Go asks them at once on two goroutines. A lookup for one version asks one question.
 - Two threads that look the same name up both ask. Go merges them.
-- The answers are sorted as RFC 6724 says, so that the address that a `Dial` tries first is one that this machine has a way to.
+- The answers are sorted as RFC 6724 says, so that the address that a `Dial` tries first is one that this machine has a way to. As in Go, `LookupHost` does not sort what the file of hosts has: it gives the addresses in the order of the file and as `netip` writes them.
+- The length of an address is Go's: 4 bytes for one of an A record, 16 for every other, one of the file of hosts and one that was given as text included. So `LookupNetIP` gives `::ffff:127.0.0.1` for the latter, as Go does.
 - `LookupPort` looks into the built-in table first and then into `/etc/services`. In Go the file comes first.
 - A name that must not be asked for (`.onion`) is `NoSuchHost`. In Go it is an empty list without an error for an address.
 - The ID of a query comes from the system (`getrandom`).
