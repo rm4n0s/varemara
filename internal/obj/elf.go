@@ -87,6 +87,17 @@ func (f *fileWriter) ehdr(h header) {
 	f.u16(h.shstrnd)
 }
 
+// setSections tells the ELF header of an object file where the section
+// headers are and how many, the last one that of their names.
+func (f *fileWriter) setSections(at uint64, count uint16) {
+	f.setShoff(at)
+	binary.LittleEndian.PutUint16(f.buf[shnumAt:], count)
+	binary.LittleEndian.PutUint16(f.buf[shnumAt+2:], count-1)
+}
+
+// shnumAt is where the ELF header has the number of section headers.
+const shnumAt = 60
+
 // setShoff tells the ELF header where the section headers are.
 func (f *fileWriter) setShoff(at uint64) {
 	binary.LittleEndian.PutUint64(f.buf[shoffAt:], at)

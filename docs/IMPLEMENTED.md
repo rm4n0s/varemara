@@ -1869,3 +1869,12 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Main files:** `internal/build/build_test.go`, `cmd/varemara/run.go`.
 - **Tests:** `TestNativeStartsNothing` builds a program with threads and one with files while `PATH` and `CC` are empty, and compares what they print. The whole suite, `go test -race -count=1 ./...`, three times in a row.
 - **Deviations and follow-ups:** none.
+
+## 16.1 Object files
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-16.1-objects
+- **Summary:** the package `obj` writes object files that the linker of any C compiler reads, and the native backend makes one of a program (`native.CompileUnit`) or of an assembly file (`native.AsmUnit`). The functions and variables of a program are names of the file alone, so that they cannot clash with those of C. Data that nothing writes but that has addresses in it goes to `.data.rel.ro`, so that the program can be one that the system loads anywhere.
+- **Main files:** `internal/obj/relocatable.go`, `internal/native/object.go`.
+- **Tests:** `TestWriteObject` reads the file back, `TestLinkObject`, `TestCompileUnit` and `TestUnitSymbols` link objects with C, through gcc and clang, with and without `-pie` and with the warnings of the linker as errors, and run the programs: all kinds of numbers as parameters and results, more of them than registers, variables with addresses, functions as values. `TestAsmUnit` compares what is left open in an assembled file with what the assembler `as` leaves open: the same kinds, symbols and distances.
+- **Deviations and follow-ups:** none.

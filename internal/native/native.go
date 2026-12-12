@@ -24,6 +24,8 @@ type linker struct {
 	names   map[string]int32 // the number of every function by its symbol: what objects define and refer to
 	symbols []symbol         // by number
 	fixups  [3][]fixup       // by the section that holds the reference
+	aligns  [4]uint64        // the largest alignment that a part of each section needs
+	unit    bool             // it makes an object file (CompileUnit)
 }
 
 // A symbol is a place of the image that others refer to.
@@ -33,6 +35,7 @@ type symbol struct {
 	offset  uint64
 	size    uint64
 	defined bool
+	global  bool // in an object file: other files see it
 }
 
 // A fixup is a reference in the bytes of a section: the address of a symbol,
@@ -79,8 +82,20 @@ func compile(p *lower.Program, objects []*asm.Object, entry string, workers int,
 			l.fixups[obj.Text] = append(l.fixups[obj.Text], fixup{Fixup: f})
 		}
 	}
-	if err := l.code(p, workers); err != nil {
+	if err := l.join(p, objects, workers, linking); err != nil {
 		return nil, err
+	}
+	if err := l.resolve(entry); err != nil {
+		return nil, err
+	}
+	return l.img, nil
+}
+
+// join writes the code of the program and puts everything into its section.
+// What lies between the parts is still open.
+func (l *linker) join(p *lower.Program, objects []*asm.Object, workers int, linking func()) error {
+	if err := l.code(p, workers); err != nil {
+		return err
 	}
 	if linking != nil {
 		linking()
@@ -93,14 +108,14 @@ func compile(p *lower.Program, objects []*asm.Object, entry string, workers int,
 	}
 	for _, g := range p.Globals {
 		if err := l.global(g); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if err := l.resolve(entry); err != nil {
-		return nil, err
-	}
-	return l.img, nil
+	return nil
 }
+
+// align returns the alignment of a section in an object file.
+func (l *linker) align(s obj.Section) uint64 { return max(l.aligns[s], codeAlign) }
 
 // number gives everything that has a name a number. A function of C or of
 // assembly has the name that it has there.
@@ -118,7 +133,11 @@ func (l *linker) number(p *lower.Program) {
 		add(f, name)
 	}
 	for _, g := range p.Globals {
-		add(g, g.Symbol)
+		if g.Extern != "" {
+			add(g, g.Extern)
+		} else {
+			add(g, g.Symbol)
+		}
 	}
 	for _, d := range p.Data {
 		add(d, d.Symbol)
@@ -135,6 +154,7 @@ func (l *linker) define(x any, start, end int) {
 func (l *linker) place(x any, section obj.Section, align uint64, data []byte) {
 	s := &l.symbols[l.ids[x]]
 	s.section, s.size, s.defined = section, uint64(len(data)), true
+	l.aligns[section] = max(l.aligns[section], align)
 	dst := &l.img.ROData
 	if section == obj.Data {
 		dst = &l.img.Data
@@ -169,6 +189,7 @@ func (l *linker) object(o *asm.Object) {
 	starts := make([]place, len(o.Sections))
 	for i, s := range o.Sections {
 		section, align := sectionOf(s), uint64(max(s.Align, codeAlign))
+		l.aligns[section] = max(l.aligns[section], align)
 		if section == obj.BSS {
 			l.img.BSS = (l.img.BSS + align - 1) / align * align
 			starts[i] = place{section, l.img.BSS}
@@ -189,7 +210,7 @@ func (l *linker) object(o *asm.Object) {
 			continue
 		}
 		at := starts[s.Section]
-		sym := symbol{name: s.Name, section: at.section, offset: at.offset + s.Offset, size: s.Size, defined: true}
+		sym := symbol{name: s.Name, section: at.section, offset: at.offset + s.Offset, size: s.Size, defined: true, global: s.Global}
 		if s.Global {
 			ids[i] = l.named(s.Name)
 			l.symbols[ids[i]] = sym
@@ -220,11 +241,15 @@ func (l *linker) named(name string) int32 {
 // global gives a variable of the program its place: with its start value, or
 // in the memory that starts as zero.
 func (l *linker) global(g *lower.Global) error {
+	if g.Extern != "" && l.unit {
+		return nil // the glue file of the package has it
+	}
 	if g.Extern != "" {
 		return errors.New(TagNativeNotYet, "the native backend cannot build this program yet", "construct", "a constant of a C header", "name", g.Extern)
 	}
 	size, align := uint64(lower.Sizeof(g.Type)), uint64(max(lower.Alignof(g.Type), 1))
 	if g.Init == nil && !g.ReadOnly {
+		l.aligns[obj.BSS] = max(l.aligns[obj.BSS], align)
 		l.img.BSS = (l.img.BSS + align - 1) / align * align
 		s := &l.symbols[l.ids[g]]
 		s.section, s.offset, s.size, s.defined = obj.BSS, l.img.BSS, size, true

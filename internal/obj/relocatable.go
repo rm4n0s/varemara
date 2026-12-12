@@ -1,0 +1,185 @@
+package obj
+
+import (
+	"io"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+)
+
+// The numbers of the format that only an object file uses.
+const (
+	etRel     = 1
+	shtRela   = 4
+	shfInfo   = 0x40 // SHF_INFO_LINK: the field info is the number of a section
+	relaSize  = 24
+	stbLocal  = 0
+	sttNoType = 0
+	shnUndef  = 0
+)
+
+// A Unit is a part of a program that a linker joins to others: an object file
+// before it is written. Sections and symbols are named by their positions in
+// the slices.
+type Unit struct {
+	Sections []UnitSection
+	Symbols  []UnitSymbol
+	Relocs   []Reloc
+}
+
+// A UnitSection is a section of an object file.
+type UnitSection struct {
+	Name   string
+	Data   []byte
+	Zeros  uint64 // the size of a section that starts as zero and has no Data
+	Align  uint64 // its address will be a multiple of it; 0 is 1
+	Code   bool   // the processor runs it
+	Writes bool   // the program writes to it, or the system when it loads it
+}
+
+// UndefinedSection is the Section of a symbol that another file defines.
+const UndefinedSection = -1
+
+// A UnitSymbol is a name in an object file.
+type UnitSymbol struct {
+	Name    string
+	Section int // or UndefinedSection
+	Offset  uint64
+	Size    uint64
+	Global  bool // other files see it; a symbol of UndefinedSection is always one
+}
+
+// A RelocKind says how a linker fills in a Reloc.
+type RelocKind uint8
+
+// The kinds, with the number that each has in the format.
+const (
+	RelocPC32  RelocKind = iota // 32 bits: the distance from the place to the symbol
+	RelocPLT32                  // the same for a call or a jump, which may go to a function of a shared library
+	RelocAbs64                  // 64 bits: the address
+	RelocAbs32                  // 32 bits: the address, which must fit without a sign
+)
+
+var relocTypes = [...]uint64{RelocPC32: 2, RelocPLT32: 4, RelocAbs64: 1, RelocAbs32: 10}
+
+// A Reloc is a place in a section that the linker fills in, with the address
+// of a symbol and Addend.
+type Reloc struct {
+	Section int
+	Offset  uint64
+	Kind    RelocKind
+	Symbol  int
+	Addend  int64
+}
+
+// WriteObject writes the unit as a relocatable ELF file for x86-64, which the
+// linker of any C compiler reads (SPEC §16.4). It has a section that says that
+// the stack need not be code (.note.GNU-stack).
+//
+// It fails with the tag ObjectWriteFailed when w does.
+func WriteObject(w io.Writer, u *Unit) error {
+	var f fileWriter
+	var heads, names strtab
+	heads.add("")
+	names.add("")
+	f.ehdr(header{kind: etRel})
+
+	// Section i of the unit is section i+1 of the file.
+	list := []section{{}}
+	for _, s := range u.Sections {
+		flags := uint64(shfAlloc)
+		if s.Code {
+			flags |= shfExecInstr
+		}
+		if s.Writes {
+			flags |= shfWrite
+		}
+		align := max(s.Align, 1)
+		head := section{name: heads.add(s.Name), kind: shtProgBits, flags: flags, align: align, size: uint64(len(s.Data))}
+		if s.Data == nil && s.Zeros > 0 || strings.HasPrefix(s.Name, BSS.String()) {
+			head.kind, head.size = shtNoBits, s.Zeros
+		}
+		f.align(align)
+		head.offset = f.len()
+		f.bytes(s.Data)
+		list = append(list, head)
+	}
+	list = append(list, section{name: heads.add(".note.GNU-stack"), kind: shtProgBits, offset: f.len(), align: 1})
+
+	// The symbols: the local ones come first, and the section header has the
+	// number of the first that is not.
+	number := make([]uint64, len(u.Symbols))
+	f.align(8)
+	symtab := f.len()
+	f.sym(symbol{})
+	count := uint64(1)
+	firstGlobal := count
+	for _, global := range []bool{false, true} {
+		if global {
+			firstGlobal = count
+		}
+		for i, s := range u.Symbols {
+			if (s.Global || s.Section == UndefinedSection) != global {
+				continue
+			}
+			out := symbol{name: names.add(s.Name), value: s.Offset, size: s.Size, section: shnUndef}
+			kind := uint8(sttNoType)
+			if s.Section != UndefinedSection {
+				out.section = uint16(s.Section + 1)
+				kind = sttObject
+				if u.Sections[s.Section].Code {
+					kind = sttFunc
+				}
+			}
+			bind := uint8(stbLocal)
+			if global {
+				bind = stbGlobal
+			}
+			out.info = bind<<4 | kind
+			f.sym(out)
+			number[i] = count
+			count++
+		}
+	}
+	symtabIndex := uint32(len(list))
+	list = append(list, section{name: heads.add(".symtab"), kind: shtSymtab, offset: symtab, size: f.len() - symtab, link: symtabIndex + 1, info: uint32(firstGlobal), align: 8, entry: symSize})
+	list = append(list, section{name: heads.add(".strtab"), kind: shtStrtab, offset: f.len(), size: uint64(len(names.data)), align: 1})
+	f.bytes(names.data)
+
+	// The places to fill in, a section of them for each section that has some.
+	bySection := make([][]Reloc, len(u.Sections))
+	for _, r := range u.Relocs {
+		bySection[r.Section] = append(bySection[r.Section], r)
+	}
+	for i, relocs := range bySection {
+		if len(relocs) == 0 {
+			continue
+		}
+		f.align(8)
+		head := section{name: heads.add(".rela" + u.Sections[i].Name), kind: shtRela, flags: shfInfo, offset: f.len(), size: uint64(len(relocs)) * relaSize, link: symtabIndex, info: uint32(i + 1), align: 8, entry: relaSize}
+		for _, r := range relocs {
+			f.u64(r.Offset)
+			f.u64(number[r.Symbol]<<32 | relocTypes[r.Kind])
+			f.u64(uint64(r.Addend))
+		}
+		list = append(list, head)
+	}
+
+	shstrtab := section{name: heads.add(".shstrtab"), kind: shtStrtab, offset: f.len(), align: 1}
+	shstrtab.size = uint64(len(heads.data))
+	f.bytes(heads.data)
+	list = append(list, shstrtab)
+	f.align(8)
+	f.setSections(f.len(), uint16(len(list)))
+	for _, s := range list {
+		f.shdr(s)
+	}
+	if _, err := w.Write(f.buf); err != nil {
+		return errors.NewErr(TagObjectWriteFailed, err)
+	}
+	return nil
+}
+
+// TagObjectWriteFailed is the tag of the error of an object file that cannot
+// be written.
+const TagObjectWriteFailed = "ObjectWriteFailed"
