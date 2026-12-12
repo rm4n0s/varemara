@@ -26,6 +26,7 @@ type block struct {
 	marks   map[string]bool // what stands behind "vare" in its first line: fragment, wrong
 	code    string
 	prelude string // declarations that the reader does not see, see readBlocks
+	asm     string // the assembly file of the program, when the document has one before it
 	output  string // what the program prints, when the document says so
 	runs    bool   // the document has an output for it
 }
@@ -35,7 +36,8 @@ type block struct {
 // puts in a function, and "wrong" for code that must not compile. A
 // comment of the document that starts with "<!-- vare" holds declarations
 // that the next block needs and the reader can do without. A block
-// ```output behind a block is what that program prints.
+// ```output behind a block is what that program prints, and a block ```asm in
+// front of one is its assembly file.
 func readBlocks(t *testing.T, name string) []block {
 	t.Helper()
 	data, err := os.ReadFile(name)
@@ -43,7 +45,7 @@ func readBlocks(t *testing.T, name string) []block {
 		t.Fatal(err)
 	}
 	var blocks []block
-	prelude := ""
+	prelude, asm := "", ""
 	lines := strings.Split(string(data), "\n")
 	for i := 0; i < len(lines); i++ {
 		// until returns the lines up to the one that is end, and goes there.
@@ -60,8 +62,8 @@ func readBlocks(t *testing.T, name string) []block {
 		case line == "<!-- vare":
 			prelude = until("-->")
 		case line == "```vare" || strings.HasPrefix(line, "```vare,"):
-			b := block{where: name + ":" + strconv.Itoa(i+2), marks: map[string]bool{}, prelude: prelude}
-			prelude = ""
+			b := block{where: name + ":" + strconv.Itoa(i+2), marks: map[string]bool{}, prelude: prelude, asm: asm}
+			prelude, asm = "", ""
 			for _, mark := range strings.Split(line, ",")[1:] {
 				if mark != "fragment" && mark != "wrong" {
 					t.Errorf("%s:%d: unknown mark %s", name, i+1, mark)
@@ -70,6 +72,8 @@ func readBlocks(t *testing.T, name string) []block {
 			}
 			b.code = until("```")
 			blocks = append(blocks, b)
+		case line == "```asm":
+			asm = until("```")
 		case line == "```output":
 			if len(blocks) == 0 {
 				t.Fatalf("%s:%d: an output without a program", name, i+1)
@@ -158,6 +162,11 @@ func TestCode(t *testing.T) {
 				source := b.program(library)
 				if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(source), 0o644); err != nil {
 					t.Fatal(err)
+				}
+				if b.asm != "" {
+					if err := os.WriteFile(filepath.Join(dir, "example_amd64.s"), []byte(b.asm), 0o644); err != nil {
+						t.Fatal(err)
+					}
 				}
 				marks := testutil.ErrorCheck(t, dir)
 				if wrong := b.marks["wrong"]; wrong != (marks > 0) {

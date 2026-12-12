@@ -71,14 +71,15 @@ go build -o varemara ./cmd/varemara
 
 ## The state of the project
 
-This is version 0.1. The whole language is there, but for what the next versions bring. Programs are built through C, with gcc or clang, for Linux. The first tier of the library is ported from Go: `fmt`, `strings`, `bytes`, `strconv`, `io`, `bufio`, `os`, `path`, `time`, `sort`, `slices`, `maps`, `math`, `math/rand`, `unicode`, `sync`, `log`, `flag`, the containers, the hashes, `encoding/json` at its core, and the other encodings.
+This is version 0.2. The whole language is there, but for what the next versions bring. On Linux on x86-64 the compiler writes machine code itself and builds a program in a fraction of a second; `-release` builds through C, with gcc or clang and their optimizer. A program may use C and assembly, C may call it, and it may be a kernel without an operating system below it. The first tier of the library is ported from Go: `fmt`, `strings`, `bytes`, `strconv`, `io`, `bufio`, `os`, `path`, `time`, `sort`, `slices`, `maps`, `math`, `math/rand`, `unicode`, `sync`, `log`, `flag`, the containers, the hashes, `encoding/json` at its core, and the other encodings.
 
-Version 0.2 brings a backend that writes machine code itself, for builds in a fraction of the time, and programs without an operating system. After it come the rest of the library, networking, cryptography, HTTP, and vectors (SIMD).
+After it come the rest of the library (0.3), networking, cryptography and HTTP (0.4), and vectors (0.6).
 
 ## Reading on
 
 - [The guide](docs/GUIDE.md): the language for somebody who knows Go
 - [The examples](examples/README.md)
+- [The kernel](examples/kernel/README.md) that starts in an emulator, and the [times](docs/BENCHMARKS.md) of builds and programs
 - [The guide for AI coding assistants](docs/AI_GUIDE.md): the rules that are broken most easily
 - [The library](std/README.md): what is ported, and what is different from Go
 - [The specification](docs/SPEC.md), and the [releases](docs/RELEASES.md)

@@ -2002,3 +2002,12 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The sort, the map and the floats** are programs of their own and no benchmarks of the library: `varemara test -bench` comes with step 25.1.
   - **The shortest time of five runs** and not the middle one, as 14.7 has it: other programs were open on the machine.
   - **Found while measuring, and fixed:** `varemara test dir/...` failed once in ten or twenty runs with "text file busy". While one goroutine wrote a program another one started a process, which had the file open for a moment. No process is started any more while a program is being written (`writeProgram` in `internal/build/native.go`); the test fails every time without that.
+
+## 18.3 Release 0.2
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-18.3-release
+- **Summary:** Version 0.2.0: the native backend, and programs without an operating system.
+- **Main files:** `cmd/varemara/run.go`, `README.md`, `docs/GUIDE.md` (chapters about C and assembly, programs without an operating system, and the two backends), `docs/AI_GUIDE.md` (the rules for C, assembly and kernels), `docs/RELEASES.md`, `docs/docs_test.go`.
+- **Tests:** `docs/docs_test.go` runs the example with assembly (a block of it in front of an example is a file of its package) and checks the one of a kernel, which has no system to run on. That one was built once by hand for `freestanding/amd64`, natively and with gcc and clang, with its function `outb` in an assembly file.
+- **Deviations and follow-ups:** none.

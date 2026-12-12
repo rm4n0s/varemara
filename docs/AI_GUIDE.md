@@ -33,6 +33,7 @@ Read this whole file before you write Varemara. The language looks like Go, and 
 | `go f()` | `t := try thread.Start(f)`, then `t.Join()` |
 | `ch := make(chan T, 8)`, `ch <- v`, `v, ok := <-ch` | `ch := sync.NewChan[T](8)`, `ch.Send(v)`, `v, ok := ch.Recv()` |
 | `select` | `sync.Select(a.RecvCase(&v), b.SendCase(&w))` |
+| `import "C"` | `//vare:extern` above a function without a body; `//vare:export` above one that C calls |
 | `recover()` | nothing: `panic` ends the program |
 | an embedded struct | a field with a name |
 
@@ -573,10 +574,20 @@ func count(n int) int cant {
 
 ### T4. An error goes through a channel as a clone, and whoever receives it frees it.
 
-## 9. Before you say that it is done
+## 9. C, assembly and kernels
+
+- A function with `//vare:export` starts with an empty context. Set `context.allocator` before anything that allocates, and `context.temp` before `fmt`. It has no `cant`: handle every error in it.
+- The program cannot call an exported function. Put what it does into an ordinary one, and call that from both.
+- `unsafe.FuncAddr(f)` is the function pointer for C. A function value is none.
+- Parameters and results are integers, floats and pointers. A `bool` is an `int32`, a string is a pointer and a length, a struct goes by its address.
+- A declaration of a C function gets `//vare:include <header.h>` above the package clause: the compiler then compares the two.
+- For `-target freestanding/amd64` there is no `main`, `os`, `time`, `println` or heap, and the program has a `vr_os_panic`. Start from `examples/kernel`.
+- A register of a device is read with `unsafe.Load` and written with `unsafe.Store`, never with `*p`.
+
+## 10. Before you say that it is done
 
 1. `varemara test dir/...` passes, without `-no-ledger` and without `-no-leak-check`.
-2. `varemara test -sanitize dir/...` passes: it finds memory that is used after it was freed. With threads, `-sanitize-threads` too.
+2. `varemara test -sanitize dir/...` passes (it needs gcc or clang; the other builds do not): it finds memory that is used after it was freed. With threads, `-sanitize-threads` too.
 3. Every `new`, `make`, `clone`, `here` and every library function whose comment says "Allocates" has its `free`, its `Free`, or an arena that goes.
 4. Every function that returns new memory says so, and has an allocator as its last parameter.
 5. No `defer` stands in an `if` or a loop that ends too early.

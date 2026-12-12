@@ -2,6 +2,29 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.2.0 (2026-12-12)
+
+A backend of its own, and programs without an operating system. No program of 0.1 has to change.
+
+**What is new**
+
+- **The native backend.** On Linux on x86-64 `build`, `run` and `test` write machine code and the executable themselves, without a C compiler, an assembler or a linker. A program of 10,000 functions is built in a second, where `gcc -O0` takes 18 and `gcc -O2` 57 ([BENCHMARKS.md](BENCHMARKS.md)). `-release` and the sanitizers go through C as before; `-backend c` does it by hand.
+- **A cache.** A program that did not change is not built again, and is there in a few milliseconds.
+- **Assembly files** in a package, `name_amd64.s`, in a syntax of Varemara's own that the compiler assembles.
+- **Functions that C calls**: `//vare:export`, `unsafe.FuncAddr`.
+- **Programs without an operating system**: `-target freestanding/amd64`, with `unsafe.Load` and `unsafe.Store` for the registers of devices. [`examples/kernel`](../examples/kernel) starts in an emulator, has threads, and prints the route of an error before it has any memory.
+- `-timings`, `-v` for `build` and `run`, `varemara dev cache clean`.
+
+**What it needs:** Linux on x86-64, and Go 1.27 to build the compiler. gcc or clang only for `-release`, the sanitizers, and programs that use C.
+
+**What to know**
+
+- `-cc` without `-backend` chooses the C backend, and `-keep` keeps what the backend wrote: for the C, add `-backend c`.
+- A program that the native backend wrote is about as fast as C without an optimizer. Build with `-release` what must be fast.
+- The stack of a thread has 8 MB with both backends.
+
+**What it has not:** another system than Linux, the second tier of the library (0.3), networking, cryptography and HTTP (0.4), vectors (0.6).
+
 ## 0.1.0 (2026-12-12)
 
 The first release: the whole language over a backend that writes C, with the first tier of the library.

@@ -12,10 +12,12 @@ This guide has every difference from Go that a program meets, in the order of th
 8. [Outcomes](#8-outcomes)
 9. [Memory](#9-memory)
 10. [Threads](#10-threads)
-11. [C](#11-c)
+11. [C and assembly](#11-c-and-assembly)
 12. [Tests](#12-tests)
 13. [The library](#13-the-library)
-14. [Not yet in 0.1](#14-not-yet-in-01)
+14. [Programs without an operating system](#14-programs-without-an-operating-system)
+15. [The two backends](#15-the-two-backends)
+16. [Not yet in 0.2](#16-not-yet-in-02)
 
 ## 1. Source files
 
@@ -621,7 +623,7 @@ func main() {
 
 The heap is safe for several threads. An arena is not: put `mem.NewLocked` in front of one that threads share. An error that goes through a channel is sent as `err.Clone()`.
 
-## 11. C
+## 11. C and assembly
 
 A function of C is declared, and then called like any other. It gets no context and is no step of a route.
 
@@ -665,6 +667,31 @@ func main() {
 ```
 
 Above the package clause, `//vare:link -lsqlite3` names a library and `//vare:include <sqlite3.h>` a header: the compiler then compares every declaration with the header. The `.c` files in the directory of a package are built with it.
+
+A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s`. A function in it has the calling convention of C (the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:
+
+```asm
+// mulHigh(x, y uint64) uint64: the upper half of the product.
+.global mulHigh
+mulHigh:
+	mov rax, rdi
+	mul rsi
+	mov rax, rdx
+	ret
+```
+```vare
+//vare:extern
+func mulHigh(x, y uint64) uint64
+
+func main() {
+	println(mulHigh(1<<63, 10))
+}
+```
+```output
+5
+```
+
+A program with assembly files needs no C compiler. [SPEC §14.3](SPEC.md) has the syntax.
 
 ## 12. Tests
 
@@ -731,8 +758,66 @@ func count(text string) int cant {
 
 Each package has a `PORT.md` beside its source that lists what is different, function by function, and [`std/README.md`](../std/README.md) has the table of all of them.
 
-## 14. Not yet in 0.1
+## 14. Programs without an operating system
 
-The compiler has two backends. On Linux on x86-64 `build`, `run` and `test` use the one that writes machine code itself: it builds a small program in a few tenths of a second, the next time in a few hundredths, and needs no C compiler, unless the program uses C. `-release` builds through gcc or clang with their optimizer, for a program that must be fast, and so do `-sanitize`, `-cc` and `-backend c`; on another machine every build does. A package can have assembly files, `name_amd64.s`, whose functions are declared with `//vare:extern` ([SPEC §14.3](SPEC.md)).
+`varemara build -target freestanding/amd64` builds a kernel, or anything else that has no system below it: an object file that calls no C library and no system call. [`examples/kernel`](../examples/kernel) is a whole one, which starts in an emulator with one script.
 
-The specification describes more than that. These come with the versions after it: programs without an operating system (0.2); `context.cancel`; networking, cryptography and HTTP (0.4); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.
+There is no `main`. The program is entered through its functions with `//vare:export`, by its own boot code in an assembly file. Nobody passes them a context, so the first thing that such a function does is to set an allocator over memory that the program has from the start:
+
+```vare
+import "mem"
+import "unsafe"
+
+var memory [64*4096 + 16]byte
+var pool mem.Pool
+
+//vare:export
+func kmain() {
+	pool = mem.NewPool(memory[:], 4096)
+	context.allocator = pool.Allocator()
+	context.temp = context.allocator
+	if err := boot(); err != nil {
+		say(string(err.Route()))
+	}
+}
+
+func boot() cant NoDisk {
+	fail NoDisk("there is no disk")
+}
+
+// The runtime gives the text of a panic to this function, which does not
+// return.
+//vare:export vr_os_panic
+func onPanic(msg *byte, n uintptr) {
+	say(unsafe.String(msg, n))
+	for {
+	}
+}
+
+// say writes to the first serial port, through a function in assembly.
+func say(text string) {
+	for i := 0; i < len(text); i++ {
+		outb(0x3f8, text[i])
+	}
+}
+
+//vare:extern
+func outb(port uint16, value uint8)
+```
+
+- **What is there:** the whole language, with routes and errors also before there is any memory (`fail` then gives an error with its tag, its message and one step), `fmt.Sprintf` and `fmt.Fprintf` to a writer of the program, `strings`, `sort`, `strconv`, `encoding/json`, and every package that needs no system.
+- **What is not:** `os`, `time`, `log`, `flag`, `testing`, the heap (`mem.Heap`), `fmt.Println`, `print` and `println`. The compiler says so at the import or the call.
+- **Variables** whose values are worked out when a program starts get them from `vr_init()`, which the boot code calls first.
+- **Registers of a device** in memory are read and written with `unsafe.Load(p)` and `unsafe.Store(p, v)`, which no backend leaves out or moves. A table of the processor is a struct with `//vare:packed`.
+- **Threads** work when the program supplies eight small functions, `vr_os_thread_start` and the others of [SPEC §13.1](SPEC.md). `thread.Start`, `Join`, channels and mutexes then are the ones of the library, and a route goes on over a thread as it does anywhere.
+- **The output** is an object file for the kernel's own link step. With `-entry start -base 0x100000` the native backend writes the executable itself, with the sections `.boot` of the assembly files in front.
+
+## 15. The two backends
+
+On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A small program is built in about a tenth of a second, the next time in a hundredth, and no C compiler is needed unless the program uses C. The program that comes out is simple code, about as fast as C without an optimizer.
+
+`-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
+
+## 16. Not yet in 0.2
+
+The specification describes more than the compiler has. These come with the versions after it: the rest of the library's second tier, such as `regexp`, `compress` and processes (0.3); `context.cancel`, networking, cryptography and HTTP (0.4 and 0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.
