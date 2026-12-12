@@ -2750,3 +2750,11 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** `xmmword` and `ymmword`, the words of Intel's manual and of GNU `as`. They are needed only in those three instructions and are allowed in the others, and a label cannot have these names any more.
 
 **If you choose otherwise.** NASM calls them `oword` and `yword`: it is one line in `internal/asm/parse.go` and one in `internal/native/amd64/reg.go`.
+
+## 201. The bits of a NaN (2026-12-12, review of M24)
+
+**The question.** SPEC §7.1 says that a program does the same whichever backend built it. It is not so for the bits of a NaN: with two NaNs, `a + b` gives the one or the other after the order in which a C compiler puts the operands, and `0/0` of constants that clang works out has another sign than the one that the processor makes. It is so for single floats and for vectors.
+
+**What I chose.** Nothing changed in the backends. SPEC §5.4 and §7.1 say that the bits of a NaN result are not fixed. A program sees them only through `math.Float32bits`, `math.Float64bits`, `As<T>` or memory: it prints `NaN` for every one.
+
+**If you choose otherwise.** Every NaN that an operation gives becomes one NaN, the quiet one without a payload: a test and a choice behind every operation on floats in both backends, which costs time in every loop over floats, also for vectors.

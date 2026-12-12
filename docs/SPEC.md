@@ -586,7 +586,7 @@ As in Go, with these differences.
 - In a route a generic function has its name without the type arguments.
 
 ### 5.4 Vectors (O27, P35, P36)
-A vector is a fixed number of numbers that the processor works on together (SIMD). The types are in the package `simd`, and the compiler knows them: both backends turn an operation on a vector into the instructions of the target (SSE2 and, where allowed, AVX2 on x86-64; NEON on arm64), and into a loop over the elements for a target or an operation that has none. A program does the same either way (§7.1): only its speed differs.
+A vector is a fixed number of numbers that the processor works on together (SIMD). The types are in the package `simd`, and the compiler knows them: both backends turn an operation on a vector into the instructions of the target (SSE2 and, where allowed, AVX2 on x86-64; NEON on arm64), and into a loop over the elements for a target or an operation that has none. A program does the same either way (§7.1): only its speed differs. As for single floats, the bits of a NaN result are not part of that (§7.1).
 
 ```go
 import "simd"
@@ -717,6 +717,7 @@ A program does the same whichever backend built it. Where C leaves something ope
 - A shift by the width of the type or more gives 0, or -1 for a negative signed number shifted right. A negative shift count is a panic.
 - A conversion of a float to an integer cuts the fraction; when the value does not fit, the result is the nearest value of the integer type, and 0 for NaN.
 - Every operation on floats is the IEEE 754 operation of its type, rounded by itself: `a*b + c` is a product and then a sum, never one fused operation, also on a machine that has one.
+- The bits of a NaN that an operation on floats gives are not fixed: which of the NaNs it is, its sign included, may differ between the backends, between C compilers, and between a value that the compiler worked out and one that the program did. That the result is a NaN is defined. This holds for `+ - * /`, a square root, a sum and a conversion between `float32` and `float64`, of single numbers and of vectors alike; `math.Float32bits` and `math.Float64bits` can show the difference. Copying a float keeps its bits.
 - Every variable, field and element starts as zero.
 - A map is read in the order its keys were added (P16).
 - The padding of a struct is zero after `new` and `make`, and is not compared by `==`. Neither is a field with the name `_`.
