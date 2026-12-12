@@ -31,7 +31,6 @@ var threadPackages = map[string]bool{
 	// The tests of its streams have a writer and a reader at once.
 	"std/encoding/base32": true,
 	"std/regexp":          true,
-	// A pipe between a thread that compresses and the test that reads.
 	// Pipes between a thread that compresses and the test that reads.
 	"std/compress/zlib": true,
 	"std/compress/lzw":  true,
@@ -39,6 +38,14 @@ var threadPackages = map[string]bool{
 	"std/archive/zip": true,
 	// A thread copies each stream of a command that is no file.
 	"std/os/exec": true,
+	// A thread writes into a pipe that the test reads.
+	"std/os": true,
+	// Threads that read one Reader, or one side of a pipe, at once.
+	"std/bytes":   true,
+	"std/strings": true,
+	"std/io":      true,
+	// A table that a thread makes while the test uses it.
+	"std/hash/crc32": true,
 }
 
 // libraryVariants returns the variants for the tests of the package of
