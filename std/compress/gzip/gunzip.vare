@@ -1,0 +1,454 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/compress/gzip/gunzip.go.
+
+// Package gzip implements reading and writing of gzip format compressed files,
+// as specified in RFC 1952.
+package gzip
+
+import (
+	"bufio"
+	"compress/flate"
+	"encoding/binary"
+	"hash/crc32"
+	"io"
+	"mem"
+	"strings"
+	"time"
+)
+
+const (
+	gzipID1     = 0x1f
+	gzipID2     = 0x8b
+	gzipDeflate = 8
+	flagText    = 1 << 0
+	flagHdrCrc  = 1 << 1
+	flagExtra   = 1 << 2
+	flagName    = 1 << 3
+	flagComment = 1 << 4
+)
+
+// The errors of Go's package are tags here (SPEC §17.1): ErrChecksum, for
+// GZIP data that has an invalid checksum, is the tag Checksum of
+// [Reader.Read], and ErrHeader, for GZIP data that has an invalid header, the
+// tag Header of [Reader.Reset] and of [Reader.Read].
+
+// The gzip file stores a header giving metadata about the compressed file.
+// That header is exposed as the fields of the [Writer] and [Reader] structs.
+//
+// Strings must be UTF-8 encoded and may only contain Unicode code points
+// U+0001 through U+00FF, due to limitations of the GZIP file format.
+type Header struct {
+	Comment string    // comment
+	Extra   []byte    // "extra data"
+	ModTime time.Time // modification time
+	Name    string    // file name
+	OS      byte      // operating system type
+}
+
+// A Reader is an [io.Reader] that can be read to retrieve
+// uncompressed data from a gzip-format compressed file.
+//
+// In general, a gzip file can be a concatenation of gzip files,
+// each with its own header. Reads from the Reader
+// return the concatenation of the uncompressed data of each.
+// Only the first header is recorded in the Reader fields.
+//
+// Gzip files store a length and checksum of the uncompressed data.
+// The Reader will fail with Checksum when [Reader.Read]
+// reaches the end of the uncompressed data if it does not
+// have the expected length or checksum. Clients should treat data
+// returned by [Reader.Read] as tentative until they receive the EOF
+// marking the end of the data.
+//
+// The zero value is a closed reader, which Reset opens. A Reader owns memory
+// from NewReader, or from Reset, until Close. A copy of it is another name
+// for the same reader, of which one is closed.
+type Reader struct {
+	// Header is valid after NewReader or Reader.Reset. In Go it is an embedded
+	// field. Its strings and its Extra are memory of the Reader, until the
+	// next Reset or Close.
+	Header Header
+
+	r            flate.Reader
+	rBuf         *bufio.Reader // made if provided io.Reader does not implement io.ByteReader
+	decompressor flate.Decompressor
+	digest       uint32 // CRC-32, IEEE polynomial (section 8)
+	size         uint32 // Uncompressed size (section 2.3.1)
+	buf          [512]byte
+	end          readEnd
+	err          error // for readError: the error underneath
+	multistream  bool
+
+	open      bool          // there is a stream to read: Reset was called, and not Close
+	inflating bool          // decompressor was made
+	hdr       Header        // the memory of Header, which a program may change
+	alloc     mem.Allocator // the memory of all of it
+}
+
+// A readEnd says what stopped a Reader: the field err of Go's.
+type readEnd uint8
+
+const (
+	readOK            readEnd = iota
+	readEOF                   // the end of the last stream: io.EOF in Go
+	readUnexpectedEOF         // the input ended before: io.ErrUnexpectedEOF in Go
+	readBadHeader             // ErrHeader in Go
+	readBadChecksum           // ErrChecksum in Go
+	readError                 // the input failed or is corrupt, with the error that the Reader holds
+)
+
+// NewReader creates a new [Reader] reading the given reader.
+// If r does not also implement [io.ByteReader],
+// the decompressor may read more data than necessary from r.
+//
+// It is the caller's responsibility to call [Reader.Close] when done.
+//
+// The Reader.[Header] fields will be valid in the [Reader] returned.
+//
+// NewReader reads the header, and fails as [Reader.Reset] does: with EOF
+// when r is at its end.
+//
+// The Reader is a value: its address is the [io.ReadCloser] that it is used
+// as.
+//
+// Allocates: the reader has blocks of a, for the texts of the header, for a
+// buffer of 4 KB when r does not implement [io.ByteReader], and for the
+// decompressor (see [flate.NewReader]). [Reader.Close] gives them back.
+func NewReader(r io.Reader, a mem.Allocator = context.allocator) Reader cant {
+	z := Reader{alloc: a}
+	if err := z.Reset(r); err != nil {
+		z.free()
+		fail err
+	}
+	return z
+}
+
+// Reset discards the [Reader] z's state and makes it equivalent to the
+// result of its original state from [NewReader], but reading from r instead.
+// This permits reusing a [Reader] rather than allocating a new one.
+//
+// It fails with EOF when r is at its end, with UnexpectedEOF when r ends
+// inside the header, with Header when there is no valid one, and with the
+// error of r as it is. The reader is open all the same, every Read of it
+// fails in the same way, and it is closed or reset.
+//
+// Allocates: the texts of the new header, from the allocator of NewReader,
+// and after Close everything that NewReader allocates.
+func (z *Reader) Reset(r io.Reader) cant EOF, UnexpectedEOF, Header {
+	if z.alloc == nil {
+		z.alloc = context.allocator // a Reader that was never made
+	}
+	z.freeHeader(z.hdr)
+	z.digest = 0
+	z.size = 0
+	z.end = readOK
+	z.err = nil
+	z.multistream = true
+	z.open = true
+	if rr, ok := r.(flate.Reader); ok {
+		z.r = rr
+	} else {
+		if z.rBuf == nil {
+			z.rBuf = new(bufio.Reader, z.alloc)
+			*z.rBuf = bufio.NewReader(r, z.alloc)
+		} else {
+			z.rBuf.Reset(r)
+		}
+		z.r = z.rBuf
+	}
+	z.hdr, z.end = z.readHeader()
+	z.Header = z.hdr
+	switch z.end {
+	case readEOF:
+		fail EOF("EOF")
+	case readUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	case readBadHeader:
+		fail Header("gzip: invalid header")
+	case readError:
+		fail z.err.Clone()
+	}
+}
+
+// free gives everything back that the reader has.
+func (z *Reader) free() {
+	z.freeHeader(z.hdr)
+	_ = z.decompressor.Close()
+	if z.rBuf != nil {
+		z.rBuf.Free()
+		free(z.rBuf, z.alloc)
+	}
+	free(z.err)
+	*z = Reader{alloc: z.alloc}
+}
+
+// freeHeader gives the memory of a header of readHeader back.
+func (z *Reader) freeHeader(hdr Header) {
+	strings.Free(hdr.Name, z.alloc)
+	strings.Free(hdr.Comment, z.alloc)
+	free(hdr.Extra, z.alloc)
+}
+
+// Multistream controls whether the reader supports multistream files.
+//
+// If enabled (the default), the [Reader] expects the input to be a sequence
+// of individually gzipped data streams, each with its own header and
+// trailer, ending at EOF. The effect is that the concatenation of a sequence
+// of gzipped files is treated as equivalent to the gzip of the concatenation
+// of the sequence. This is standard behavior for gzip readers.
+//
+// Calling Multistream(false) disables this behavior; disabling the behavior
+// can be useful when reading file formats that distinguish individual gzip
+// data streams or mix gzip data streams with other data streams.
+// In this mode, when the [Reader] reaches the end of the data stream,
+// [Reader.Read] fails with EOF. The underlying reader must implement [io.ByteReader]
+// in order to be left positioned just after the gzip stream.
+// To start the next stream, call z.Reset(r) followed by z.Multistream(false).
+// If there is no next stream, z.Reset(r) will fail with EOF.
+func (z *Reader) Multistream(ok bool) {
+	z.multistream = ok
+}
+
+// readFull reads from z.r until buf is full. When it can't, it returns what
+// stopped it, with the error of z.r in z.err.
+func (z *Reader) readFull(buf []byte) readEnd {
+	if _, err := io.ReadFull(z.r, buf); err != nil {
+		return z.readFailed(err)
+	}
+	return readOK
+}
+
+// readFailed returns what err, an error of z.r or of io.ReadFull, says, and
+// keeps it in z.err when it is neither of the two ends.
+func (z *Reader) readFailed(err error) readEnd {
+	switch err {
+	case io.Reader.Read.EOF, io.ByteReader.ReadByte.EOF:
+		return readEOF
+	case io.ReadFull.UnexpectedEOF:
+		return readUnexpectedEOF
+	}
+	z.err = err.Clone()
+	return readError
+}
+
+// noEOF converts readEOF to readUnexpectedEOF.
+func noEOF(end readEnd) readEnd {
+	if end == readEOF {
+		return readUnexpectedEOF
+	}
+	return end
+}
+
+// readString reads a NUL-terminated string from z.r.
+// It treats the bytes read as being encoded as ISO 8859-1 (Latin-1) and
+// will output a string encoded using UTF-8.
+// This method always updates z.digest with the data read.
+//
+// Allocates: the string is memory of z.alloc.
+func (z *Reader) readString() (string, readEnd) {
+	needConv := false
+	for i := 0; ; i++ {
+		if i >= len(z.buf) {
+			return "", readBadHeader
+		}
+		c, err := z.r.ReadByte()
+		if err != nil {
+			return "", z.readFailed(err)
+		}
+		z.buf[i] = c
+		if z.buf[i] > 0x7f {
+			needConv = true
+		}
+		if z.buf[i] == 0 {
+			// Digest covers the NUL terminator.
+			z.digest = crc32.Update(z.digest, crc32.IEEETable, z.buf[:i+1])
+
+			// Strings are ISO 8859-1, Latin-1 (RFC 1952, section 2.3.1).
+			if needConv {
+				var s [512]rune
+				for j, v := range z.buf[:i] {
+					s[j] = rune(v)
+				}
+				return strings.FromRunes(s[:i], z.alloc), readOK
+			}
+			return strings.FromBytes(z.buf[:i], z.alloc), readOK
+		}
+	}
+}
+
+// readHeader reads the GZIP header according to section 2.3.1.
+// This method does not set z.end.
+//
+// Allocates: the texts of the header are memory of z.alloc, which freeHeader
+// gives back. There is none when it fails.
+func (z *Reader) readHeader() (hdr Header, end readEnd) {
+	if hdr, end = z.readFields(); end != readOK {
+		z.freeHeader(hdr)
+		return Header{}, end
+	}
+
+	z.digest = 0
+	if !z.inflating {
+		z.decompressor = flate.NewReader(z.r, z.alloc)
+		z.inflating = true
+	} else {
+		_ = z.decompressor.Reset(z.r, nil) // never fails
+	}
+	return hdr, readOK
+}
+
+// readFields is the part of Go's readHeader that reads: it returns the
+// fields that it has read also when it can't read all of them.
+func (z *Reader) readFields() (hdr Header, end readEnd) {
+	if end = z.readFull(z.buf[:10]); end != readOK {
+		// RFC 1952, section 2.2, says the following:
+		//	A gzip file consists of a series of "members" (compressed data sets).
+		//
+		// Other than this, the specification does not clarify whether a
+		// "series" is defined as "one or more" or "zero or more". To err on the
+		// side of caution, Go interprets this to mean "zero or more".
+		// Thus, it is okay to return io.EOF here.
+		return hdr, end
+	}
+	if z.buf[0] != gzipID1 || z.buf[1] != gzipID2 || z.buf[2] != gzipDeflate {
+		return hdr, readBadHeader
+	}
+	flg := z.buf[3]
+	if t := int64(binary.LittleEndian.Uint32(z.buf[4:8])); t > 0 {
+		// Section 2.3.1, the zero value for MTIME means that the
+		// modified time is not set.
+		hdr.ModTime = time.Unix(t, 0)
+	}
+	// z.buf[8] is XFL and is currently ignored.
+	hdr.OS = z.buf[9]
+	z.digest = crc32.ChecksumIEEE(z.buf[:10])
+
+	if flg&flagExtra != 0 {
+		if end = z.readFull(z.buf[:2]); end != readOK {
+			return hdr, noEOF(end)
+		}
+		z.digest = crc32.Update(z.digest, crc32.IEEETable, z.buf[:2])
+		hdr.Extra = make([]byte, int(binary.LittleEndian.Uint16(z.buf[:2])), z.alloc)
+		if end = z.readFull(hdr.Extra); end != readOK {
+			return hdr, noEOF(end)
+		}
+		z.digest = crc32.Update(z.digest, crc32.IEEETable, hdr.Extra)
+	}
+
+	if flg&flagName != 0 {
+		if hdr.Name, end = z.readString(); end != readOK {
+			return hdr, noEOF(end)
+		}
+	}
+
+	if flg&flagComment != 0 {
+		if hdr.Comment, end = z.readString(); end != readOK {
+			return hdr, noEOF(end)
+		}
+	}
+
+	if flg&flagHdrCrc != 0 {
+		if end = z.readFull(z.buf[:2]); end != readOK {
+			return hdr, noEOF(end)
+		}
+		digest := binary.LittleEndian.Uint16(z.buf[:2])
+		if digest != uint16(z.digest) {
+			return hdr, readBadHeader
+		}
+	}
+	return hdr, readOK
+}
+
+// Read implements [io.Reader], reading uncompressed bytes from its underlying reader.
+//
+// It returns bytes or fails, never both: what was uncompressed before a
+// failure comes first, and the next Read fails. It fails with EOF at the end
+// of the last stream, when its checksum is right; with Checksum when the one
+// of a stream is wrong; with Header when the header of a second stream is
+// invalid; with UnexpectedEOF when the input ends in the middle; with the
+// error of the decompressor or of the input as it is; and with Closed after
+// Close. Every later Read fails in the same way.
+func (z *Reader) Read(p []byte) (n int) cant EOF, UnexpectedEOF, Header, Checksum, Closed {
+	if !z.open {
+		fail Closed("gzip: closed reader")
+	}
+	n = z.read(p)
+	switch z.end {
+	case readEOF:
+		fail EOF("EOF")
+	case readUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	case readBadHeader:
+		fail Header("gzip: invalid header")
+	case readBadChecksum:
+		fail Checksum("gzip: invalid checksum")
+	case readError:
+		fail z.err.Clone()
+	}
+	return n
+}
+
+// read is Go's Read: it returns bytes, or 0 when z.end says why there are
+// none.
+func (z *Reader) read(p []byte) int {
+	for z.end == readOK {
+		n, err := z.decompressor.Read(p)
+		if err == nil {
+			// In the normal case we return here.
+			z.digest = crc32.Update(z.digest, crc32.IEEETable, p[:n])
+			z.size += uint32(n)
+			return n
+		}
+		switch err.Tag {
+		case flate.Decompressor.Read.EOF:
+		case flate.Decompressor.Read.UnexpectedEOF:
+			z.end = readUnexpectedEOF
+			return 0
+		default:
+			z.end = readError
+			z.err = err
+			return 0
+		}
+
+		// Finished file; check checksum and size.
+		if end := z.readFull(z.buf[:8]); end != readOK {
+			z.end = noEOF(end)
+			return 0
+		}
+		digest := binary.LittleEndian.Uint32(z.buf[:4])
+		size := binary.LittleEndian.Uint32(z.buf[4:8])
+		if digest != z.digest || size != z.size {
+			z.end = readBadChecksum
+			return 0
+		}
+		z.digest, z.size = 0, 0
+
+		// File is ok; check if there is another.
+		if !z.multistream {
+			z.end = readEOF
+			return 0
+		}
+
+		hdr, end := z.readHeader()
+		z.freeHeader(hdr) // Only the first header is kept.
+		z.end = end
+	}
+	return 0
+}
+
+// Close closes the [Reader] and gives its memory back, the one of the
+// fields of Header too. It does not close the underlying reader.
+// In order for the GZIP checksum to be verified, the reader must be
+// fully consumed until the EOF.
+//
+// It fails when the compressed data was corrupt or ended too early, as the
+// [flate.Decompressor] underneath does; the memory is given back all the
+// same. A second Close does nothing.
+func (z *Reader) Close() cant {
+	err := z.decompressor.Close()
+	z.free()
+	fail err
+}

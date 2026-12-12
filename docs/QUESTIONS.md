@@ -1978,3 +1978,18 @@ That is 170 steps after the ones that are waiting now.
 `std/embed.go` puts every file of `std` into the compiler, the test files too. The files of Go's `testdata` for `compress/flate` and `compress/lzw` are about 440 KB, so the compiler is that much larger (14.4 MB before).
 
 **If you choose otherwise.** A directory with the name `_testdata` would not be embedded (`go:embed` leaves out names that start with an underscore), but is not Go's name. The other way is to embed an archive that a script writes without the tests.
+
+## 123. `compress/gzip` and `compress/zlib`: who owns the texts of a header, and one tag for an input that ends too early (2026-12-12, step 19.6)
+
+**The question.** The plan names the tags `Header`, `Checksum` and `Dictionary`. It does not say:
+
+1. how long the name, the comment and the extra data live that a gzip reader reads, and what becomes of them when a program puts its own name into the field;
+2. whether an input that is cut off is one failure or two: the decompressor of `compress/flate` finds the cut in the data, with a tag of its own, and the reader finds it in the header and the trailer.
+
+**What I chose.**
+- *The texts are memory of the reader*, given back by `Close` and by the next `Reset`. The reader keeps its own copy of the pointers, so the fields may be changed. `Close` empties the fields, so nobody reads memory that is gone by accident. A program that keeps the name clones it.
+- *One tag, `UnexpectedEOF`, of the reader that the program has.* It replaces `flate.Decompressor.Read.UnexpectedEOF`, as Go has one value for both. The route is then the one of the gzip reader and does not show `compress/flate`. Corrupt data keeps its error, `flate.Decompressor.Read.CorruptInput`, with the offset.
+- *The embedded `Header` is a field with that name*: `r.Header.Name`.
+- *A second `Close` of a zlib writer does nothing*, where Go writes the checksum again.
+
+**If you choose otherwise.** `NewReader` could take a second allocator for the texts, or return them as a value of the caller with a `Free` of its own; then they would outlive the reader, and a program that does not want them would have to free them. If the error of `compress/flate` came through untouched, a program would ask for two tags to find out that a file was cut.

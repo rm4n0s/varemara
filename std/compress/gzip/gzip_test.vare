@@ -1,0 +1,313 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/compress/gzip/gzip_test.go.
+
+package gzip
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestEmpty tests that an empty payload still forms a valid GZIP stream.
+func TestEmpty(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+
+	w := NewWriter(&buf)
+	if err := w.Close(); err != nil {
+		t.Fatalf("Writer.Close: %v", err)
+	}
+
+	r, err := NewReader(&buf)
+	if err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	if h := r.Header; h.OS != 255 || h.Name != "" || h.Comment != "" || h.Extra != nil || !h.ModTime.IsZero() {
+		t.Errorf("Header mismatch:\ngot  %#v\nwant %#v", h, Header{OS: 255})
+	}
+	b, err := io.ReadAll(&r, context.temp)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if len(b) != 0 {
+		t.Fatalf("got %d bytes, want 0", len(b))
+	}
+	if err := r.Close(); err != nil {
+		t.Fatalf("Reader.Close: %v", err)
+	}
+}
+
+// TestRoundTrip tests that gzipping and then gunzipping is the identity
+// function.
+func TestRoundTrip(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+
+	w := NewWriter(&buf)
+	w.Header.Comment = "comment"
+	w.Header.Extra = bytesOf("extra")
+	w.Header.ModTime = time.Unix(1e8, 0)
+	w.Header.Name = "name"
+	if _, err := w.Write(bytesOf("payload")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Writer.Close: %v", err)
+	}
+
+	r, err := NewReader(&buf)
+	if err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	b, err := io.ReadAll(&r, context.temp)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if text(b) != "payload" {
+		t.Fatalf("payload is %q, want %q", text(b), "payload")
+	}
+	if r.Header.Comment != "comment" {
+		t.Fatalf("comment is %q, want %q", r.Header.Comment, "comment")
+	}
+	if text(r.Header.Extra) != "extra" {
+		t.Fatalf("extra is %q, want %q", r.Header.Extra, "extra")
+	}
+	if r.Header.ModTime.Unix() != 1e8 {
+		t.Fatalf("mtime is %d, want %d", r.Header.ModTime.Unix(), uint32(1e8))
+	}
+	if r.Header.Name != "name" {
+		t.Fatalf("name is %q, want %q", r.Header.Name, "name")
+	}
+	if err := r.Close(); err != nil {
+		t.Fatalf("Reader.Close: %v", err)
+	}
+	if r.Header.Name != "" || r.Header.Extra != nil {
+		t.Errorf("Close left the fields of the header, whose memory is gone")
+	}
+}
+
+// TestLatin1 tests the internal functions for converting to and from Latin-1.
+func TestLatin1(t *testing.T) {
+	latin1 := []byte{0xc4, 'u', 0xdf, 'e', 'r', 'u', 'n', 'g', 0}
+	utf8 := "Äußerung"
+	in := bytes.NewReader(latin1)
+	br := bufio.NewReader(&in)
+	defer br.Free()
+	z := Reader{r: &br, alloc: context.allocator}
+	s, end := z.readString()
+	defer strings.Free(s)
+	if end != readOK {
+		t.Fatalf("readString: %d", end)
+	}
+	if s != utf8 {
+		t.Fatalf("read latin-1: got %q, want %q", s, utf8)
+	}
+
+	buf := bytes.NewBuffer(make([dynamic]byte, 0, len(latin1)))
+	defer buf.Free()
+	c := Writer{w: &buf, alloc: context.allocator}
+	if !c.writeString(utf8) {
+		t.Fatalf("writeString: %v", c.err)
+	}
+	s1 := buf.String()
+	if s1 != text(latin1) {
+		t.Fatalf("write utf-8: got %q, want %q", s1, text(latin1))
+	}
+}
+
+// TestLatin1RoundTrip tests that metadata that is representable in Latin-1
+// survives a round trip.
+func TestLatin1RoundTrip(t *testing.T) {
+	testCases := []struct {
+		name string
+		ok   bool
+	}{
+		{"", true},
+		{"ASCII is OK", true},
+		{"unless it contains a NUL\x00", false},
+		{"no matter where \x00 occurs", false},
+		{"\x00\x00\x00", false},
+		{"Látin-1 also passes (U+00E1)", true},
+		{"but LĀtin Extended-A (U+0100) does not", false},
+		{"neither does 日本語", false},
+		{"invalid UTF-8 also \xffails", false},
+		{"\x00 as does Látin-1 with NUL", false},
+	}
+	for _, tc := range testCases {
+		var buf bytes.Buffer
+	defer buf.Free()
+
+		w := NewWriter(&buf)
+		w.Header.Name = tc.name
+		err := w.Close()
+		if err != nil && !err.HasRoute(Writer.Close->Writer.Write.NotLatin1) {
+			t.Errorf("Writer.Close: name = %q, %s", tc.name, err.Route())
+		}
+		if (err == nil) != tc.ok {
+			t.Errorf("Writer.Close: name = %q, err = %v", tc.name, err)
+			continue
+		}
+		if !tc.ok {
+			continue
+		}
+
+		r, err := NewReader(&buf)
+		if err != nil {
+			t.Errorf("NewReader: %v", err)
+			continue
+		}
+		_, err = io.ReadAll(&r, context.temp)
+		if err != nil {
+			t.Errorf("ReadAll: %v", err)
+			continue
+		}
+		if r.Header.Name != tc.name {
+			t.Errorf("name is %q, want %q", r.Header.Name, tc.name)
+			continue
+		}
+		if err := r.Close(); err != nil {
+			t.Errorf("Reader.Close: %v", err)
+			continue
+		}
+	}
+}
+
+func TestWriterFlush(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+
+	w := NewWriter(&buf)
+	w.Header.Comment = "comment"
+	w.Header.Extra = bytesOf("extra")
+	w.Header.ModTime = time.Unix(1e8, 0)
+	w.Header.Name = "name"
+
+	n0 := buf.Len()
+	if n0 != 0 {
+		t.Fatalf("buffer size = %d before writes; want 0", n0)
+	}
+
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	n1 := buf.Len()
+	if n1 == 0 {
+		t.Fatal("no data after first flush")
+	}
+
+	_, _ = w.Write(bytesOf("x"))
+
+	n2 := buf.Len()
+	if n1 != n2 {
+		t.Fatalf("after writing a single byte, size changed from %d to %d; want no change", n1, n2)
+	}
+
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	n3 := buf.Len()
+	if n2 == n3 {
+		t.Fatal("Flush didn't flush any data")
+	}
+
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+}
+
+// Multiple gzip files concatenated form a valid gzip file.
+func TestConcat(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	w := NewWriter(&buf)
+	_, _ = w.Write(bytesOf("hello "))
+	_ = w.Close()
+	w = NewWriter(&buf)
+	_, _ = w.Write(bytesOf("world\n"))
+	_ = w.Close()
+
+	r, err := NewReader(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(&r, context.temp)
+	if text(data) != "hello world\n" || err != nil {
+		t.Fatalf("ReadAll = %q, %v, want %q, nil", data, err, "hello world")
+	}
+	_ = r.Close()
+}
+
+func TestWriterReset(t *testing.T) {
+	var buf, buf2, buf3 bytes.Buffer
+	defer buf.Free()
+	defer buf2.Free()
+	defer buf3.Free()
+	z := NewWriter(&buf)
+	msg := bytesOf("hello world")
+	_, _ = z.Write(msg)
+	_ = z.Close()
+	z.Reset(&buf2)
+	_, _ = z.Write(msg)
+	_ = z.Close()
+	if buf.String() != buf2.String() {
+		t.Errorf("buf2 %q != original buf of %q", buf2.String(), buf.String())
+	}
+
+	// Without a Close before it, Reset uses the memory again.
+	z.Reset(io.Discard)
+	_, _ = z.Write(msg)
+	z.Reset(&buf3)
+	_, _ = z.Write(msg)
+	_ = z.Close()
+	if buf.String() != buf3.String() {
+		t.Errorf("buf3 %q != original buf of %q", buf3.String(), buf.String())
+	}
+}
+
+type limitedWriter struct {
+	N int
+}
+
+func (l *limitedWriter) Write(p []byte) (n int) cant ShortWrite {
+	if l.N < len(p) {
+		l.N = 0
+		fail ShortWrite("short write")
+	}
+	l.N -= len(p)
+	return len(p)
+}
+
+// Write should never return more bytes than the input slice.
+func TestLimitedWrite(t *testing.T) {
+	msg := bytesOf("a")
+
+	for lim := 2; lim < 20; lim++ {
+		z := NewWriter(&limitedWriter{lim})
+		defer func() { _ = z.Close() }()
+		if n, _ := z.Write(msg); n > len(msg) {
+			t.Errorf("Write() = %d, want %d or less", n, len(msg))
+		}
+
+		z.Reset(&limitedWriter{lim})
+		z.Header = Header{
+			Comment: "comment",
+			Extra:   bytesOf("extra"),
+			ModTime: time.Now(),
+			Name:    "name",
+			OS:      1,
+		}
+		if n, _ := z.Write(msg); n > len(msg) {
+			t.Errorf("Write() = %d, want %d or less", n, len(msg))
+		}
+	}
+}

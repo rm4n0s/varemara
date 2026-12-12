@@ -2082,3 +2082,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`Internal`** is a tag that only a function inside the package has.
   - **Isaac.Newton-Opticks.txt** (567 KB) is not copied: one case of a test is left out for it. Six tests have smaller inputs than Go's (`PORT.md`).
   - **For M25:** `matchLen`, `bulkHash4`, the histograms and the sums over them (`PORT.md`, the section SIMD).
+
+## 19.6 `compress/gzip` and `compress/zlib`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.6-gzip
+- **Summary:** Go's packages `compress/gzip` and `compress/zlib`: the two formats around `compress/flate`, with their headers, checksums, dictionaries, and files of several streams. Both write what Go 1.27.3 writes, byte for byte.
+- **Main files:** `std/compress/gzip/{gunzip,gzip}.vare`, `std/compress/zlib/{reader,writer}.vare`, the tests of Go for each and a `varemara_test.vare`, a `PORT.md` each, `std/compress/gzip/testdata/issue6550.gz.base64`; `internal/e2e/vtest_test.go` (the tests of `compress/zlib` start threads).
+- **Tests:** 21 for `compress/gzip` (14 of the 15 tests of Go's package; the other one looks at Go's own tree) and 12 for `compress/zlib` (all 6 of Go's). They pass natively, with gcc under the sanitizers and with clang and the optimizer, and those of `compress/zlib` under the thread sanitizer. The size and the CRC-32 of 36 outputs of Go, and two outputs with every byte, are in the tests. The tests stop a writer at each write of a stream, and an input behind each byte.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent for both:** 21 exported names in Go for `gzip`, 19 here, the two errors named; 19 for `zlib`, 16 here, the three errors named.
+  - **`Close` frees**, as in step 19.5, and the texts of a gzip header are memory of the reader (the question of this step).
+  - **An input that ends too early is one tag** of the reader of the package, also where `compress/flate` found it.
+  - **`TestCVE202230631`** has 50000 empty streams where Go's has 4 million.

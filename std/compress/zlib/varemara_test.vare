@@ -1,0 +1,350 @@
+package zlib
+
+import (
+	"bytes"
+	"encoding/hex"
+	"hash/crc32"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+// What the tests of the package share, and the tests that are not in Go.
+
+// text returns the bytes of b as a string in temporary memory.
+func text(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// bytesOf returns the bytes of s, in temporary memory.
+func bytesOf(s string) []byte { return strings.Bytes(s, context.temp) }
+
+// A fullWriter fails every write after the first `good` ones.
+type fullWriter struct{ good int }
+
+func (w *fullWriter) Write(p []byte) int cant Full {
+	if w.good == 0 {
+		fail Full("no room")
+	}
+	w.good--
+	return len(p)
+}
+
+// A lostReader gives the bytes of src, three at a time, and then fails.
+type lostReader struct{ src []byte }
+
+func (r *lostReader) Read(p []byte) int cant Lost {
+	if len(r.src) == 0 {
+		fail Lost("connection lost")
+	}
+	if len(p) > 3 {
+		p = p[:3]
+	}
+	n := copy(p, r.src)
+	r.src = r.src[n:]
+	return n
+}
+
+// goOutputs has the lengths and the CRC-32 of what Go 1.27.3 writes for the
+// text of gettysburg.txt at every level: with a Flush after 700 bytes, and
+// with the first 400 bytes as the dictionary. A program in Go printed it.
+var goOutputs = []struct {
+	level    int
+	size     int
+	crc      uint32
+	dictSize int
+	dictCRC  uint32
+}{
+	{-2, 920, 0xc13dca43, 888, 0x172a6b37},
+	{-1, 815, 0x564e239a, 593, 0x877758c1},
+	{0, 1571, 0x02dbbe26, 1565, 0x23cbedab},
+	{1, 853, 0xc159ea86, 627, 0x033c21e1},
+	{2, 838, 0xae7a6fc0, 609, 0x5d40bd2e},
+	{3, 823, 0xf4e13b2a, 598, 0xdc7cc5cb},
+	{4, 815, 0xaccab347, 595, 0x0b8cafc1},
+	{5, 815, 0x958baefb, 597, 0xd90b3067},
+	{6, 815, 0x564e239a, 593, 0x877758c1},
+	{7, 806, 0x1cddc1c3, 585, 0x14e39430},
+	{8, 806, 0x1cddc1c3, 585, 0x14e39430},
+	{9, 807, 0xd64bbc84, 584, 0xfb12503a},
+}
+
+const sentence = "a route of a tag is the route of the function that can't, and a tag of a route is a tag of the function"
+
+// goSentence is what Go writes for sentence at the default level.
+const goSentence = "789c00670098ff6120726f757465206f662061207461672069732074686520726f757465206f66207468652066756e6374696f6e20746861742063616e27742c20616e64206120746167206f66206120726f757465206973206120746167206f66207468652066756e6374696f6e03003572239f"
+
+// TestSameAsGo: what a Writer writes is what Go's writes, byte for byte.
+func TestSameAsGo(t *testing.T) {
+	getty, err := os.ReadFile("../testdata/gettysburg.txt", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range goOutputs {
+		var b bytes.Buffer
+		defer b.Free()
+		w, err := NewWriterLevel(&b, tt.level)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write(getty[:700])
+		_ = w.Flush()
+		_, _ = w.Write(getty[700:])
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if crc := crc32.ChecksumIEEE(b.Bytes()); b.Len() != tt.size || crc != tt.crc {
+			t.Errorf("level %d: %d bytes with CRC %08x, Go writes %d with %08x", tt.level, b.Len(), crc, tt.size, tt.crc)
+		}
+
+		b.Reset()
+		w, err = NewWriterLevelDict(&b, tt.level, getty[:400])
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write(getty)
+		_ = w.Close()
+		if crc := crc32.ChecksumIEEE(b.Bytes()); b.Len() != tt.dictSize || crc != tt.dictCRC {
+			t.Errorf("level %d with a dictionary: %d bytes with CRC %08x, Go writes %d with %08x", tt.level, b.Len(), crc, tt.dictSize, tt.dictCRC)
+		}
+	}
+	var b bytes.Buffer
+	defer b.Free()
+	w := NewWriter(&b)
+	_, _ = w.Write(bytesOf(sentence))
+	_ = w.Close()
+	if err := w.Close(); err != nil {
+		t.Errorf("a second Close: %s", err.Route())
+	}
+	if got := hex.EncodeToString(b.Bytes(), context.temp); got != goSentence {
+		t.Errorf("got  %s\nwant %s", got, goSentence)
+	}
+}
+
+func TestBadLevel(t *testing.T) {
+	for _, level := range []int{-3, 10} {
+		_, err := NewWriterLevelDict(io.Discard, level, nil)
+		if !err.HasRoute(NewWriterLevelDict.BadLevel) {
+			t.Errorf("level %d: %s", level, err.Route())
+		}
+		if got, _ := err.Int("level"); got != int64(level) {
+			t.Errorf("the metadata of level %d: %d", level, got)
+		}
+		_, err = NewWriterLevel(io.Discard, level)
+		if !err.HasRoute(NewWriterLevel->NewWriterLevelDict.BadLevel) {
+			t.Errorf("level %d: %s", level, err.Route())
+		}
+	}
+}
+
+// TestWriterPassesOn stops a writer at each of the writes that one stream
+// makes, the ones of the header, of the compressor and of the checksum.
+func TestWriterPassesOn(t *testing.T) {
+	stopped := 0
+	for good := 0; ; good++ {
+		w, err := NewWriterLevelDict(&fullWriter{good}, 1, bytesOf("a dictionary"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, werr := w.Write(bytesOf(sentence))
+		ferr := w.Flush()
+		if werr != nil && (ferr == nil || ferr.Tag != fullWriter.Write.Full) {
+			t.Errorf("%d writes: Flush after a Write that failed: %v", good, ferr)
+		}
+		cerr := w.Close()
+		if ferr != nil && cerr == nil {
+			t.Errorf("%d writes: Close after a Flush that failed passed", good)
+		}
+		if cerr == nil {
+			break
+		}
+		stopped++
+		if cerr.Tag != fullWriter.Write.Full || werr != nil && werr.Tag != fullWriter.Write.Full {
+			t.Errorf("%d writes: %s", good, cerr.Route())
+		}
+	}
+	// The header is 2 writes: its 2 bytes, and the checksum of the
+	// dictionary. A Flush, the end of the compressor and the checksum follow.
+	if stopped < 5 {
+		t.Errorf("a stream has %d writes", stopped)
+	}
+
+	w := NewWriter(io.Discard)
+	if err := w.Close(); err != nil {
+		t.Errorf("Close: %s", err.Route())
+	}
+	_, err := w.Write(nil)
+	if !err.HasRoute(Writer.Write.Closed) {
+		t.Errorf("Write after Close: %s", err.Route())
+	}
+	err = w.Flush()
+	if !err.HasRoute(Writer.Flush.Closed) {
+		t.Errorf("Flush after Close: %s", err.Route())
+	}
+}
+
+// TestReaderFailures: what Reset could not do is what every Read and the
+// Close after it say.
+func TestReaderFailures(t *testing.T) {
+	var buf [200]byte
+	open := func(compressed string, dict []byte) Reader {
+		in := bytes.NewReader(bytesOf(compressed))
+		var r Reader
+		_ = r.Reset(&in, dict)
+		for {
+			if _, err := r.Read(buf[:]); err != nil {
+				return r
+			}
+		}
+	}
+
+	in := bytes.NewReader(bytesOf("x"))
+	var r Reader
+	err := r.Reset(&in, nil)
+	if !err.HasRoute(Reader.Reset.UnexpectedEOF) {
+		t.Errorf("half of a header: Reset: %s", err.Route())
+	}
+	_ = r.Close()
+	r = open("x", nil)
+	_, err = r.Read(buf[:])
+	if !err.HasRoute(Reader.Read.UnexpectedEOF) {
+		t.Errorf("half of a header: Read: %s", err.Route())
+	}
+	err = r.Close()
+	if !err.HasRoute(Reader.Close.UnexpectedEOF) {
+		t.Errorf("half of a header: Close: %s", err.Route())
+	}
+
+	in = bytes.NewReader(bytesOf("no header"))
+	err = r.Reset(&in, nil)
+	if !err.HasRoute(Reader.Reset.Header) {
+		t.Errorf("no header: Reset: %s", err.Route())
+	}
+	_ = r.Close()
+	r = open("no header", nil)
+	_, err = r.Read(buf[:])
+	if !err.HasRoute(Reader.Read.Header) {
+		t.Errorf("no header: Read: %s", err.Route())
+	}
+	err = r.Close()
+	if !err.HasRoute(Reader.Close.Header) {
+		t.Errorf("no header: Close: %s", err.Route())
+	}
+
+	in = bytes.NewReader(bytesOf("\x78\xbb\x1c\x32\x04\x27"))
+	err = r.Reset(&in, bytesOf("Hell"))
+	if !err.HasRoute(Reader.Reset.Dictionary) {
+		t.Errorf("another dictionary: Reset: %s", err.Route())
+	}
+	_ = r.Close()
+	r = open("\x78\xbb\x1c\x32\x04\x27", nil)
+	_, err = r.Read(buf[:])
+	if !err.HasRoute(Reader.Read.Dictionary) {
+		t.Errorf("another dictionary: Read: %s", err.Route())
+	}
+	err = r.Close()
+	if !err.HasRoute(Reader.Close.Dictionary) {
+		t.Errorf("another dictionary: Close: %s", err.Route())
+	}
+
+	r = open("\x78\x9c\x03\x00\x00\x00\x00\xff", nil)
+	_, err = r.Read(buf[:])
+	if !err.HasRoute(Reader.Read.Checksum) {
+		t.Errorf("a wrong checksum: Read: %s", err.Route())
+	}
+	err = r.Close()
+	if !err.HasRoute(Reader.Close.Checksum) {
+		t.Errorf("a wrong checksum: Close: %s", err.Route())
+	}
+
+	if err := r.Close(); err != nil {
+		t.Errorf("a second Close: %s", err.Route())
+	}
+	_, err = r.Read(buf[:])
+	if !err.HasRoute(Reader.Read.Closed) {
+		t.Errorf("Read after Close: %s", err.Route())
+	}
+}
+
+// TestReaderPassesOn: an input that fails, at every place of a stream, gives
+// its error from NewReaderDict or from Read, and again from Close.
+func TestReaderPassesOn(t *testing.T) {
+	dict := bytesOf("a dictionary of a function")
+	var b bytes.Buffer
+	defer b.Free()
+	w, err := NewWriterLevelDict(&b, 9, dict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write(bytesOf(sentence))
+	_ = w.Close()
+
+	var buf [200]byte
+	for n := 0; n < b.Len(); n++ {
+		r, err := NewReaderDict(&lostReader{b.Bytes()[:n]}, dict)
+		if err != nil {
+			if err.Tag != lostReader.Read.Lost || n >= 6 {
+				t.Errorf("%d bytes: %s", n, err.Route())
+			}
+			continue
+		}
+		for err == nil {
+			_, err = r.Read(buf[:])
+		}
+		again := r.Close()
+		if err.Tag != lostReader.Read.Lost || again == nil || again.Tag != lostReader.Read.Lost {
+			t.Errorf("%d bytes: Read: %s, Close: %v", n, err.Route(), again)
+		}
+	}
+}
+
+// TestMemory: everything comes from the allocator of the constructor, and
+// Close gives it back; a Reset without a Close before it uses it again.
+func TestMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	var b bytes.Buffer
+	defer b.Free()
+	w := NewWriter(&b, track)
+	_, _ = w.Write(bytesOf(sentence))
+	_ = w.Flush()
+	live := track.Live()
+	b.Reset()
+	w.Reset(&b)
+	_, _ = w.Write(bytesOf(sentence))
+	if track.Live() != live {
+		t.Errorf("%d blocks after Reset, %d before", track.Live(), live)
+	}
+	_ = w.Close()
+	if track.Live() != 0 {
+		t.Errorf("%d blocks after Close", track.Live())
+	}
+
+	in := lostReader{b.Bytes()}
+	r, err := NewReader(&in, track)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live = track.Live()
+	var again lostReader
+	for range 2 {
+		if got, err := io.ReadAll(&r, context.temp); err != nil || text(got) != sentence {
+			t.Errorf("read %q, %v", got, err)
+		}
+		again = lostReader{b.Bytes()}
+		if err := r.Reset(&again, nil); err != nil {
+			t.Fatal(err)
+		}
+		if track.Live() != live {
+			t.Errorf("%d blocks after Reset, %d before", track.Live(), live)
+		}
+	}
+	_ = r.Close()
+	short := lostReader{b.Bytes()[:1]}
+	if _, err := NewReader(&short, track); err == nil {
+		t.Errorf("NewReader read half of a header")
+	}
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks after Close, %d double frees", track.Live(), track.DoubleFrees())
+	}
+}

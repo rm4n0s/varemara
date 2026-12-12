@@ -1,0 +1,325 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/compress/zlib/reader.go.
+
+/*
+Package zlib implements reading and writing of zlib format compressed data,
+as specified in RFC 1950.
+
+The implementation provides filters that uncompress during reading
+and compress during writing.  For example, to write compressed data
+to a buffer:
+
+	var b bytes.Buffer
+	w := zlib.NewWriter(&b)
+	_ = try io.WriteString(&w, "hello, world\n")
+	try w.Close()
+
+and to read that data back:
+
+	r := try zlib.NewReader(&b)
+	_ = try io.Copy(os.Stdout, &r)
+	try r.Close()
+*/
+package zlib
+
+import (
+	"bufio"
+	"compress/flate"
+	"encoding/binary"
+	"hash/adler32"
+	"io"
+	"mem"
+)
+
+const (
+	zlibDeflate   = 8
+	zlibMaxWindow = 7
+)
+
+// The errors of Go's package are tags here (SPEC §17.1): ErrChecksum, for
+// ZLIB data that has an invalid checksum, is the tag Checksum of
+// [Reader.Read]; ErrDictionary, for ZLIB data that has an invalid dictionary,
+// and ErrHeader, for ZLIB data that has an invalid header, are the tags
+// Dictionary and Header of [Reader.Reset] and of [Reader.Read].
+
+// A Reader is what [NewReader] and [NewReaderDict] make: an [io.ReadCloser]
+// that reads the uncompressed data, and a [Resetter]. In Go the type is not
+// exported; here a program can name it, and with it the tags of its methods.
+//
+// The zero value is a closed reader, which Reset opens. A Reader owns memory
+// from NewReader, or from Reset, until Close. A copy of it is another name
+// for the same reader, of which one is closed.
+type Reader struct {
+	r            flate.Reader
+	rBuf         *bufio.Reader // made if provided io.Reader does not implement io.ByteReader
+	decompressor flate.Decompressor
+	digest       adler32.Digest
+	end          readEnd
+	err          error // for readError: the error underneath
+	scratch      [4]byte
+
+	open      bool          // there is a stream to read: Reset was called, and not Close
+	inflating bool          // decompressor was made
+	alloc     mem.Allocator // the memory of all of it
+}
+
+// A readEnd says what stopped a Reader: the field err of Go's.
+type readEnd uint8
+
+const (
+	readOK            readEnd = iota
+	readEOF                   // the end of the stream: io.EOF in Go
+	readUnexpectedEOF         // the input ended before: io.ErrUnexpectedEOF in Go
+	readBadHeader             // ErrHeader in Go
+	readBadDictionary         // ErrDictionary in Go
+	readBadChecksum           // ErrChecksum in Go
+	readError                 // the input failed or is corrupt, with the error that the Reader holds
+)
+
+// Resetter resets a ReadCloser returned by [NewReader] or [NewReaderDict]
+// to switch to a new underlying Reader. This permits reusing a ReadCloser
+// instead of allocating a new one.
+type Resetter interface {
+	// Reset discards any buffered data and resets the Resetter as if it was
+	// newly initialized with the given reader.
+	Reset(r io.Reader, dict []byte) cant
+}
+
+// NewReader creates a new ReadCloser.
+// Reads from the returned ReadCloser read and decompress data from r.
+// If r does not implement [io.ByteReader], the decompressor may read more
+// data than necessary from r.
+// It is the caller's responsibility to call Close on the ReadCloser when done.
+//
+// The [Reader] returned by NewReader is a value: its address is the
+// [io.ReadCloser] that it is used as, and it also implements [Resetter].
+//
+// NewReader reads the header, and fails as [Reader.Reset] does.
+//
+// Allocates: the reader has blocks of a, for a buffer of 4 KB when r does not
+// implement [io.ByteReader] and for the decompressor (see
+// [flate.NewReader]). [Reader.Close] gives them back.
+func NewReader(r io.Reader, a mem.Allocator = context.allocator) Reader cant {
+	return try NewReaderDict(r, nil, a)
+}
+
+// NewReaderDict is like [NewReader] but uses a preset dictionary.
+// NewReaderDict ignores the dictionary if the compressed data does not refer to it.
+// If the compressed data refers to a different dictionary, NewReaderDict fails
+// with Dictionary. It does not keep dict.
+//
+// The reader returned by NewReaderDict also implements [Resetter].
+//
+// Allocates: as NewReader does.
+func NewReaderDict(r io.Reader, dict []byte, a mem.Allocator = context.allocator) Reader cant {
+	z := Reader{alloc: a}
+	if err := z.Reset(r, dict); err != nil {
+		z.free()
+		fail err
+	}
+	return z
+}
+
+// Read reads up to len(p) uncompressed bytes into p.
+//
+// It returns bytes or fails, never both: what was uncompressed before a
+// failure comes first, and the next Read fails. It fails with EOF at the end
+// of the stream, when its checksum is right; with Checksum when it is wrong;
+// with UnexpectedEOF when the input ends in the middle; with Header or
+// Dictionary after a Reset that failed with it; with the error of the
+// decompressor or of the input as it is; and with Closed after Close. Every
+// later Read fails in the same way.
+func (z *Reader) Read(p []byte) int cant EOF, UnexpectedEOF, Header, Dictionary, Checksum, Closed {
+	if !z.open {
+		fail Closed("zlib: closed reader")
+	}
+	n := z.read(p)
+	switch z.end {
+	case readEOF:
+		fail EOF("EOF")
+	case readUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	case readBadHeader:
+		fail Header("zlib: invalid header")
+	case readBadDictionary:
+		fail Dictionary("zlib: invalid dictionary")
+	case readBadChecksum:
+		fail Checksum("zlib: invalid checksum")
+	case readError:
+		fail z.err.Clone()
+	}
+	return n
+}
+
+// read is Go's Read: it returns bytes, or 0 when z.end says why there are
+// none.
+func (z *Reader) read(p []byte) int {
+	if z.end != readOK {
+		return 0
+	}
+
+	n, err := z.decompressor.Read(p)
+	if err == nil {
+		// In the normal case we return here.
+		_, _ = z.digest.Write(p[0:n])
+		return n
+	}
+	switch err.Tag {
+	case flate.Decompressor.Read.EOF:
+	case flate.Decompressor.Read.UnexpectedEOF:
+		z.end = readUnexpectedEOF
+		return 0
+	default:
+		z.end = readError
+		z.err = err
+		return 0
+	}
+
+	// Finished file; check checksum.
+	if z.end = z.readFull(z.scratch[0:4]); z.end != readOK {
+		return 0
+	}
+	// ZLIB (RFC 1950) is big-endian, unlike GZIP (RFC 1952).
+	checksum := binary.BigEndian.Uint32(z.scratch[:4])
+	if checksum != z.digest.Sum32() {
+		z.end = readBadChecksum
+		return 0
+	}
+	z.end = readEOF
+	return 0
+}
+
+// readFull reads from z.r until buf is full. When it can't, it returns what
+// stopped it, with the error of z.r in z.err. The end of the input is an
+// unexpected one everywhere in this package.
+func (z *Reader) readFull(buf []byte) readEnd {
+	_, err := io.ReadFull(z.r, buf)
+	switch err {
+	case nil:
+		return readOK
+	case io.Reader.Read.EOF, io.ReadFull.UnexpectedEOF:
+		return readUnexpectedEOF
+	}
+	z.err = err
+	return readError
+}
+
+// free gives everything back that the reader has.
+func (z *Reader) free() {
+	_ = z.decompressor.Close()
+	if z.rBuf != nil {
+		z.rBuf.Free()
+		free(z.rBuf, z.alloc)
+	}
+	free(z.err)
+	*z = Reader{alloc: z.alloc}
+}
+
+// Close closes the reader and gives its memory back. It does not close the
+// wrapped [io.Reader] originally passed to [NewReader].
+// In order for the ZLIB checksum to be verified, the reader must be
+// fully consumed until the EOF.
+//
+// When a Read failed, or is going to because the data before the failure was
+// not read, Close fails with the same error, except for EOF; the memory is
+// given back all the same. A second Close does nothing.
+func (z *Reader) Close() cant UnexpectedEOF, Header, Dictionary, Checksum {
+	if !z.open {
+		return
+	}
+	defer z.free()
+	switch z.end {
+	case readUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	case readBadHeader:
+		fail Header("zlib: invalid header")
+	case readBadDictionary:
+		fail Dictionary("zlib: invalid dictionary")
+	case readBadChecksum:
+		fail Checksum("zlib: invalid checksum")
+	case readError:
+		fail z.err
+	}
+	try z.decompressor.Close()
+}
+
+// Reset discards any buffered data and makes the reader equivalent to the
+// result of [NewReaderDict] called with r and dict.
+//
+// It reads the header. It fails with UnexpectedEOF when r ends inside it, or
+// before it; with Header when there is no valid one; with Dictionary when the
+// data was compressed with another dictionary than dict; and with the error
+// of r as it is. The reader is open all the same, every Read of it fails in
+// the same way, and it is closed or reset.
+//
+// Allocates: after Close the memory is taken again, from the allocator of
+// NewReader, and Close gives it back.
+func (z *Reader) Reset(r io.Reader, dict []byte) cant UnexpectedEOF, Header, Dictionary {
+	if z.alloc == nil {
+		z.alloc = context.allocator // a Reader that was never made
+	}
+	z.err = nil
+	z.open = true
+	if fr, ok := r.(flate.Reader); ok {
+		z.r = fr
+	} else {
+		if z.rBuf == nil {
+			z.rBuf = new(bufio.Reader, z.alloc)
+			*z.rBuf = bufio.NewReader(r, z.alloc)
+		} else {
+			z.rBuf.Reset(r)
+		}
+		z.r = z.rBuf
+	}
+
+	// Read the header (RFC 1950 section 2.2.).
+	z.end = z.readHeader(dict)
+	switch z.end {
+	case readUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	case readBadHeader:
+		fail Header("zlib: invalid header")
+	case readBadDictionary:
+		fail Dictionary("zlib: invalid dictionary")
+	case readError:
+		fail z.err.Clone()
+	}
+}
+
+// readHeader is the part of Go's Reset that reads the header and starts the
+// decompressor.
+func (z *Reader) readHeader(dict []byte) readEnd {
+	if end := z.readFull(z.scratch[0:2]); end != readOK {
+		return end
+	}
+	h := binary.BigEndian.Uint16(z.scratch[:2])
+	if (z.scratch[0]&0x0f != zlibDeflate) || (z.scratch[0]>>4 > zlibMaxWindow) || (h%31 != 0) {
+		return readBadHeader
+	}
+	haveDict := z.scratch[1]&0x20 != 0
+	if haveDict {
+		if end := z.readFull(z.scratch[0:4]); end != readOK {
+			return end
+		}
+		checksum := binary.BigEndian.Uint32(z.scratch[:4])
+		if checksum != adler32.Checksum(dict) {
+			return readBadDictionary
+		}
+	}
+
+	if !z.inflating {
+		if haveDict {
+			z.decompressor = flate.NewReaderDict(z.r, dict, z.alloc)
+		} else {
+			z.decompressor = flate.NewReader(z.r, z.alloc)
+		}
+		z.inflating = true
+	} else {
+		_ = z.decompressor.Reset(z.r, dict) // never fails
+	}
+	z.digest = adler32.New()
+	return readOK
+}
