@@ -1,6 +1,6 @@
 # `crypto/x509`, ported
 
-Source: Go 1.27.3, `reference/go/src/crypto/x509` (`x509.go`, `parser.go`, `verify.go`, `constraints.go`, `cert_pool.go`, `root.go`, `root_unix.go`, `root_linux.go`, `pkcs1.go`, `pkcs8.go`, `sec1.go`, `oid.go`, `x509_string.go`, and the tests that the table at the end names), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/crypto/x509` (`x509.go`, `parser.go`, `verify.go`, `constraints.go`, `cert_pool.go`, `root.go`, `root_unix.go`, `root_linux.go`, `pkcs1.go`, `pkcs8.go`, `sec1.go`, `oid.go`, `x509_string.go`, and the tests that the table at the end names), BSD 3-Clause, see `third_party/go/LICENSE`. The files `testdata/policy_*.pem` and the cases that use them are BoringSSL's, taken by Go: see `third_party/boringssl/LICENSE`.
 
 Ported from audited code; this port itself has not been audited.
 

@@ -2369,3 +2369,15 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** A `Certificate` and a `RevocationList` are one arena each, with a copy of the DER and all that was parsed, and have `Free`. A key that a parser returns behind `any` is given back with `FreePrivateKey` or `FreePublicKey`, which are not in Go. A `CertPool` is a value with `Free`; it owns the certificates that `AppendCertsFromPEM` parsed, and not the ones of `AddCert`. The roots of the system are read once and stay until the program ends.
 
 **If you choose otherwise.** An arena that the caller gives to a parser would do without the two functions, but a program would need one for every key.
+
+## 163. Test vectors whose licence is stated nowhere that is at hand (2026-12-12, the review of M21)
+
+**The question.** O29 asks for the source and the licence of whatever is copied, with the licence text under `third_party/`. Three sets of test vectors that came with Go's tests state no licence in the file, and Go's tree has no text for them:
+
+1. `std/crypto/rsa/testdata/pss-vect.txt`, which RSA Security published with PKCS #1 v2.1 (`pkcs-1v2-1-vec.zip`);
+2. `std/crypto/internal/rsa/testdata/det-keygen.txt` and `std/crypto/ecdsa/testdata/det-keygen.json`, the vectors of c2sp.org/det-keygen;
+3. `std/crypto/ed25519/sign_input_test.vare`, a selection of https://ed25519.cr.yp.to/python/sign.input.
+
+**What I chose.** `NOTICE` names the source of each and says that no licence is stated. I wrote no text from memory, and there is nothing of theirs under `third_party/`. They are test data, which no program that is built with Varemara has in it.
+
+**If you choose otherwise.** Somebody who can reach the sources copies their terms to `third_party/`, or the three files go: the tests that read them are `TestPSSGolden`, the two `TestKeyGenerationVectors` and `TestGolden` of `ed25519`.
