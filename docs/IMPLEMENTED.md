@@ -2134,3 +2134,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The `Header` of `Next` is memory of the `Reader`**, and a file of the system has no owner in the `Header` that `FileInfoHeader` makes (the question of this step).
   - **What writes sparse files is left out**: it has no caller in Go but the tests.
   - **`WriteHeader` with records that are too long** leaves the `Writer` usable; in Go every later call fails.
+
+## 19.9 `archive/zip`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.9-zip
+- **Summary:** Go's package `archive/zip`: ZIP archives with stored and compressed files and ZIP64 are read and written, a `Reader` is an `fs.FS`, `Writer.AddFS` writes a file system, and other methods of compression can be registered. What a `Writer` writes is what Go 1.27.3 writes, byte for byte.
+- **Main files:** `std/archive/zip/{reader,register,struct,writer}.vare`, Go's five test files and `varemara_test.vare`, `PORT.md`, and 57 files of Go's testdata (62 KB). `internal/e2e/vtest_test.go` runs its tests under the thread sanitizer too.
+- **Tests:** 65: 53 of the 54 tests of Go's package, and twelve of this port. They pass natively, natively on the C library, with gcc under the sanitizers, with clang and the optimizer, and with clang under the thread sanitizer. `fstest.TestFS` passes on two archives. The sizes and checksums of nine archives of Go are in the tests.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent:** 40 exported names in Go, 36 here, the four errors named in `PORT.md`.
+  - **A `Writer` copies each `FileHeader`**, so the error of Go for the same pointer twice has no use (the question of this step).
+  - **`FileReader` and `FileWriter`** are exported types where Go returns an interface, for the tags of their `Read` and `Write`.
+  - **The tests with files of 4 GB** push the first and the last megabyte through and move the counters on between them; the test of a directory of 4 GB does not read it back.
+  - **`RegisterCompressor` and `RegisterDecompressor`** keep one clone for each call for the life of the program.

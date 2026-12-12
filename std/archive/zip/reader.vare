@@ -1,0 +1,1221 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/archive/zip/reader.go.
+
+package zip
+
+import (
+	"bufio"
+	"compress/flate"
+	"encoding/binary"
+	"hash/crc32"
+	"io"
+	"io/fs"
+	"math"
+	"mem"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+)
+
+// The errors of Go's package are tags of the methods (SPEC §17.1): ErrFormat
+// is the tag Format of [NewReader], [File.DataOffset] and [FileReader.Read],
+// ErrAlgorithm the tag Algorithm of [File.Open] and [Writer.CreateHeader], and
+// ErrChecksum the tag Checksum of [FileReader.Read]. ErrInsecurePath is not
+// here: see [NewReader].
+
+// A status says what is wrong with an archive: an error value in Go. The
+// functions that read return one, and beside it an error of the input, which
+// counts more.
+type status uint8
+
+const (
+	statusOK            status = iota
+	statusEOF                  // io.EOF
+	statusUnexpectedEOF        // io.ErrUnexpectedEOF
+	statusFormat               // ErrFormat
+	statusChecksum             // ErrChecksum
+)
+
+// A Reader serves content from a ZIP archive.
+//
+// File, the names in it and Comment are memory of the Reader, until
+// [Reader.Free]. Several threads may open files of one Reader at once, when the
+// allocators that they give are safe for that.
+type Reader struct {
+	r             io.ReaderAt
+	File          []*File
+	Comment       string
+	decompressors map[uint16]Decompressor
+
+	// Some JAR files are zip files with a prefix that is a bash script.
+	// The baseOffset field is the start of the zip file proper.
+	baseOffset int64
+
+	// fileList is a list of files sorted by ename,
+	// for use by the Open method.
+	fileListOnce sync.Once
+	fileList     [dynamic]fileListEntry
+
+	files [dynamic]*File // the memory of File
+	names mem.Arena      // the Files with their names, and the names of fileList
+	alloc mem.Allocator
+}
+
+// A ReadCloser is a [Reader] that must be closed when no longer needed.
+type ReadCloser struct {
+	// Reader is the archive: an embedded field in Go.
+	Reader *Reader
+	f      os.File
+	name   string // of f
+	alloc  mem.Allocator
+}
+
+// A File is a single file in a ZIP archive.
+// The file information is in the field FileHeader, which is an embedded one in
+// Go.
+// The file content can be accessed by calling [File.Open].
+type File struct {
+	FileHeader   FileHeader
+	zip          *Reader
+	zipr         io.ReaderAt
+	headerOffset int64 // includes overall ZIP archive baseOffset
+}
+
+// OpenReader will open the Zip file specified by name and return a ReadCloser.
+//
+// It fails as [os.Open] when the file cannot be opened, and as [NewReader] when
+// it is no archive. The names in the archive are returned as they are, as by
+// NewReader.
+//
+// Allocates: the ReadCloser and its Reader are memory of a, which
+// [ReadCloser.Close] gives back. Nothing stays allocated when it fails.
+func OpenReader(name string, a mem.Allocator = context.allocator) *ReadCloser cant {
+	rc := new(ReadCloser, a)
+	rc.alloc = a
+	rc.name = strings.Clone(name, a)
+	if err := rc.open(); err != nil {
+		rc.free()
+		fail err
+	}
+	return rc
+}
+
+// open opens the file rc.name, and closes it when it fails.
+func (rc *ReadCloser) open() cant {
+	rc.f = try os.Open(rc.name)
+	fi, err := rc.f.Stat()
+	if err == nil {
+		rc.Reader, err = NewReader(&rc.f, fi.Size(), rc.alloc)
+	}
+	if err != nil {
+		_ = rc.f.Close()
+	}
+	fail err
+}
+
+// free gives the memory of rc back.
+func (rc *ReadCloser) free() {
+	a := rc.alloc
+	strings.Free(rc.name, a)
+	free(rc, a)
+}
+
+// NewReader returns a new [Reader] reading from r, which is assumed to
+// have the given size in bytes.
+//
+// It fails with Format when r is no archive, with UnexpectedEOF when the list
+// of its files is cut, with NegativeSize, and with the error of r as it is.
+//
+// The names in the archive are returned as they are. Programs that make files
+// from them should look at them first: [filepath.IsLocal] answers whether a
+// name stays below the directory, and a name should have no backslash. (Go has
+// an ErrInsecurePath for that, which NewReader returns only when the
+// environment has GODEBUG=zipinsecurepath=0.) [Reader.Open] takes valid names
+// only.
+//
+// Allocates: the Reader is memory of a: 4.3 KB with some files, and 0.2 KB for
+// each file more. [Reader.Free] gives it back. Nothing stays allocated when it
+// fails.
+func NewReader(r io.ReaderAt, size int64, a mem.Allocator = context.allocator) *Reader cant Format, UnexpectedEOF, NegativeSize {
+	if size < 0 {
+		fail NegativeSize("zip: size cannot be negative", size: size)
+	}
+	zr := new(Reader, a)
+	zr.alloc = a
+	zr.names.Init(4096, a)
+	zr.files = make([dynamic]*File, a)
+	zr.fileList = make([dynamic]fileListEntry, a)
+	why, err := zr.init(r, size)
+	if why != statusOK || err != nil {
+		zr.Free()
+	}
+	fail err
+	switch why {
+	case statusFormat:
+		fail Format("zip: not a valid zip file")
+	case statusEOF, statusUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	}
+	return zr
+}
+
+// Free gives the Reader back to the allocator that it came from, with its
+// files and their names. It does not touch the input. What [File.Open] and
+// [Reader.Open] returned is closed before. It is not in Go, where the collector
+// frees.
+func (r *Reader) Free() {
+	for _, dcomp := range r.decompressors {
+		free(dcomp)
+	}
+	free(r.decompressors)
+	free(r.files)
+	free(r.fileList)
+	r.names.Destroy()
+	free(r, r.alloc)
+}
+
+func (r *Reader) init(rdr io.ReaderAt, size int64) (status, error) {
+	end, baseOffset, why, err := r.readDirectoryEnd(rdr, size)
+	if why != statusOK || err != nil {
+		return why, err
+	}
+	r.r = rdr
+	r.baseOffset = baseOffset
+	// Since the number of directory records is not validated, it is not
+	// safe to preallocate r.File without first checking that the specified
+	// number of files is reasonable, since a malformed archive may
+	// indicate it contains up to 1 << 128 - 1 files. Since each file has a
+	// header which will be _at least_ 30 bytes we can safely preallocate
+	// if (data size / 30) >= end.directoryRecords.
+	if end.directorySize < uint64(size) && (uint64(size)-end.directorySize)/30 >= end.directoryRecords {
+		r.files = slices.Grow(r.files, int(end.directoryRecords))
+	}
+	r.Comment = end.comment
+	start := r.baseOffset + int64(end.directoryOffset)
+	rs := newSection(rdr, start, size-start)
+	buf := bufio.NewReader(&rs, r.alloc)
+	defer buf.Free()
+
+	// The count of files inside a zip is truncated to fit in a uint16.
+	// Gloss over this by reading headers until we encounter
+	// a bad one, and then only report an ErrFormat or UnexpectedEOF if
+	// the file count modulo 65536 is incorrect.
+	for {
+		f := new(File, r.names.Allocator())
+		f.zip = r
+		f.zipr = rdr
+		why, err = readDirectoryHeader(f, &buf, r.names.Allocator())
+		if err == nil && (why == statusFormat || why == statusUnexpectedEOF) {
+			break
+		}
+		if err != nil || why != statusOK {
+			return why, err
+		}
+		f.headerOffset += r.baseOffset
+		r.files = append(r.files, f)
+	}
+	r.File = r.files[:]
+	if uint16(len(r.File)) != uint16(end.directoryRecords) { // only compare 16 bits here
+		// Return the readDirectoryHeader error if we read
+		// the wrong number of directory entries.
+		return why, nil
+	}
+	return statusOK, nil
+}
+
+// RegisterDecompressor registers or overrides a custom decompressor for a
+// specific method ID. If a decompressor for a given method is not found,
+// [Reader] will default to looking up the decompressor at the package level.
+//
+// Allocates: dcomp is cloned into memory of the Reader, which Free gives back.
+func (r *Reader) RegisterDecompressor(method uint16, dcomp Decompressor) {
+	if r.decompressors == nil {
+		r.decompressors = make(map[uint16]Decompressor, r.alloc)
+	}
+	free(r.decompressors[method])
+	r.decompressors[method] = clone(dcomp, r.alloc)
+}
+
+func (r *Reader) decompressor(method uint16) Decompressor {
+	dcomp := r.decompressors[method]
+	if dcomp == nil {
+		dcomp = decompressor(method)
+	}
+	return dcomp
+}
+
+// Close closes the Zip file, rendering it unusable for I/O.
+//
+// It gives the memory of the ReadCloser and of its Reader back, also when it
+// fails: it is called once, and nothing of the two is used afterwards. What
+// was opened from it is closed before.
+func (rc *ReadCloser) Close() cant {
+	err := rc.f.Close()
+	rc.Reader.Free()
+	rc.free()
+	fail err
+}
+
+// Open opens the named file in the ZIP archive, as [Reader.Open]: a ReadCloser
+// is an [fs.FS].
+func (rc *ReadCloser) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try rc.Reader.Open(name, a)
+}
+
+// DataOffset returns the offset of the file's possibly-compressed
+// data, relative to the beginning of the zip file.
+//
+// Most callers should instead use [File.Open], which transparently
+// decompresses data and verifies checksums.
+//
+// It fails with Format when the file has no header there, with UnexpectedEOF
+// when the archive ends before, and with the error of the input as it is.
+func (f *File) DataOffset() (offset int64) cant Format, UnexpectedEOF {
+	bodyOffset, why, err := f.findBodyOffset()
+	fail err
+	switch why {
+	case statusFormat:
+		fail Format("zip: not a valid zip file")
+	case statusEOF, statusUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	}
+	return f.headerOffset + bodyOffset
+}
+
+// Open returns a [FileReader] that provides access to the [File]'s contents.
+// Multiple files may be read concurrently.
+//
+// It fails as [File.DataOffset], and with Algorithm when the metadata "method"
+// is no method that is built in or registered.
+//
+// Allocates: the FileReader is memory of a, which its Close gives back: 0.2 KB,
+// and for a compressed file the decompressor, 44 KB (see [flate.NewReader]).
+func (f *File) Open(a mem.Allocator = context.allocator) *FileReader cant Algorithm {
+	offset := try f.DataOffset()
+	fh := &f.FileHeader
+	var dcomp Decompressor
+	dir := strings.HasSuffix(fh.Name, "/")
+	if !dir {
+		dcomp = f.zip.decompressor(fh.Method)
+		if dcomp == nil && fh.Method != Store && fh.Method != Deflate {
+			fail Algorithm("zip: unsupported compression algorithm", method: fh.Method)
+		}
+	}
+	size := int64(fh.CompressedSize64)
+	r := new(FileReader, a)
+	*r = FileReader{
+		data:  newSection(f.zipr, offset, size),
+		f:     f,
+		sum:   updateCRC32,
+		desr:  -1,
+		alloc: a,
+	}
+	if dir {
+		// The ZIP specification (APPNOTE.TXT) specifies that directories, which
+		// are technically zero-byte files, must not have any associated file
+		// data. We previously tried failing here if f.CompressedSize64 != 0,
+		// but it turns out that a number of implementations (namely, the Java
+		// jar tool) don't properly set the storage method on directories
+		// resulting in a file with compressed size > 0 but uncompressed size ==
+		// 0. We still want to fail when a directory has associated uncompressed
+		// data, but we are tolerant of cases where the uncompressed size is
+		// zero but compressed size is not.
+		r.end = statusEOF
+		if fh.UncompressedSize64 != 0 {
+			r.end = statusFormat
+		}
+		return r
+	}
+	switch {
+	case dcomp != nil:
+		r.rc = dcomp(&r.data, a)
+	case fh.Method == Deflate:
+		r.flate = flate.NewReader(&r.data, a)
+		r.rc = &r.flate
+	}
+	if fh.hasDataDescriptor() {
+		r.desr = offset + size
+	}
+	return r
+}
+
+// OpenRaw returns a [io.SectionReader] that provides access to the [File]'s
+// contents without decompression. It fails as [File.DataOffset].
+//
+// Allocates: the reader is one block of a, which the caller frees with
+// free(r, a).
+func (f *File) OpenRaw(a mem.Allocator = context.allocator) *io.SectionReader cant {
+	offset := try f.DataOffset()
+	return io.NewSectionReader(f.zipr, offset, int64(f.FileHeader.CompressedSize64), a)
+}
+
+// A section is an [io.SectionReader] that is a value, for a struct that reads
+// through one.
+type section struct {
+	r          io.ReaderAt
+	off, limit int64
+}
+
+// newSection returns the section of n bytes of r from off on.
+func newSection(r io.ReaderAt, off, n int64) section {
+	limit := int64(math.MaxInt64)
+	if off <= math.MaxInt64-n {
+		limit = off + n
+	}
+	return section{r, off, limit}
+}
+
+func (s *section) Read(p []byte) (n int) cant EOF {
+	if s.off >= s.limit {
+		fail EOF("EOF")
+	}
+	if most := s.limit - s.off; int64(len(p)) > most {
+		p = p[:most]
+	}
+	n, err := s.r.ReadAt(p, s.off)
+	if err != nil && err.Tag == io.ReaderAt.ReadAt.EOF {
+		fail EOF("EOF")
+	}
+	fail err
+	s.off += int64(n)
+	return n
+}
+
+// readAt reads len(p) bytes of r from off on. It returns statusEOF when there
+// are none, and statusUnexpectedEOF when there are less.
+func readAt(r io.ReaderAt, p []byte, off int64) (status, error) {
+	for n := 0; n < len(p); {
+		m, err := r.ReadAt(p[n:], off+int64(n))
+		if err != nil && err.Tag != io.ReaderAt.ReadAt.EOF {
+			return statusOK, err
+		}
+		if err != nil || m == 0 {
+			if n == 0 {
+				return statusEOF, nil
+			}
+			return statusUnexpectedEOF, nil
+		}
+		n += m
+	}
+	return statusOK, nil
+}
+
+// readFull is [io.ReadFull] with a status.
+func readFull(r io.Reader, p []byte) (status, error) {
+	_, err := io.ReadFull(r, p)
+	if err == nil {
+		return statusOK, nil
+	}
+	switch err.Tag {
+	case io.Reader.Read.EOF:
+		return statusEOF, nil
+	case io.ReadFull.UnexpectedEOF:
+		return statusUnexpectedEOF, nil
+	}
+	return statusOK, err
+}
+
+// A FileReader reads the contents of a [File]: what [File.Open] returns, an
+// io.ReadCloser in Go. It is an [fs.File] too.
+type FileReader struct {
+	data  section            // what is in the archive
+	rc    io.ReadCloser      // what decompresses data, nil for the method Store
+	flate flate.Decompressor // for the method Deflate: rc points to it
+	crc   uint32
+	sum   func(crc uint32, p []byte) uint32 // updateCRC32, but for tests with large files
+	nread uint64                            // number of bytes read so far
+	f     *File
+	desr  int64  // if not negative, where to read the data descriptor
+	end   status // sticky error
+	err   error  // sticky error of rc or of the input
+	alloc mem.Allocator
+}
+
+// updateCRC32 adds p to the checksum crc.
+func updateCRC32(crc uint32, p []byte) uint32 { return crc32.Update(crc, crc32.IEEETable, p) }
+
+// Stat describes the file, as the FileInfo of its FileHeader.
+func (r *FileReader) Stat() fs.FileInfo cant {
+	return r.f.FileHeader.FileInfo()
+}
+
+// Read reads and decompresses.
+//
+// It returns bytes or fails, never both. It fails with EOF at the end of the
+// file when its length and its checksum are right; with UnexpectedEOF when
+// there is less than the header says, or the archive ends; with Format when
+// there is more; with Checksum; and with the error of the input, or of the
+// decompressor ([flate.Decompressor.Read]), as it is. Every later Read fails in
+// the same way. A directory is at its end at once.
+func (r *FileReader) Read(b []byte) int cant EOF, UnexpectedEOF, Format, Checksum {
+	if r.end == statusOK && r.err == nil {
+		n := r.read(b)
+		if r.end == statusOK && r.err == nil {
+			return n
+		}
+	}
+	if r.err != nil {
+		fail r.err.Clone()
+	}
+	switch r.end {
+	case statusUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF")
+	case statusFormat:
+		fail Format("zip: not a valid zip file")
+	case statusChecksum:
+		fail Checksum("zip: checksum error")
+	}
+	fail EOF("EOF")
+}
+
+// read is Go's Read: what stopped it is in r.end or r.err.
+func (r *FileReader) read(b []byte) int {
+	var n int
+	var err error
+	if r.rc != nil {
+		n, err = r.rc.Read(b)
+	} else {
+		n, err = r.data.Read(b)
+	}
+	fh := &r.f.FileHeader
+	switch err {
+	case nil:
+		r.crc = r.sum(r.crc, b[:n])
+		r.nread += uint64(n)
+		if r.nread > fh.UncompressedSize64 {
+			r.end = statusFormat
+			return 0
+		}
+		return n
+	case flate.Decompressor.Read.UnexpectedEOF:
+		r.end = statusUnexpectedEOF
+		return 0
+	case io.Reader.Read.EOF:
+		// below
+	default:
+		r.err = err.Clone()
+		return 0
+	}
+	if r.nread != fh.UncompressedSize64 {
+		r.end = statusUnexpectedEOF
+		return 0
+	}
+	r.end = statusEOF
+	if r.desr >= 0 {
+		why, err := readDataDescriptor(r.f.zipr, r.desr, r.f)
+		switch {
+		case err != nil:
+			r.err = err.Clone()
+		case why == statusEOF:
+			r.end = statusUnexpectedEOF
+		case why != statusOK:
+			r.end = why
+		case r.crc != fh.CRC32:
+			r.end = statusChecksum
+		}
+	} else if fh.CRC32 != 0 && r.crc != fh.CRC32 {
+		// If there's not a data descriptor, we still compare
+		// the CRC32 of what we've read against the file header
+		// or TOC's CRC32, if it seems like it was set.
+		r.end = statusChecksum
+	}
+	return 0
+}
+
+// Close gives the memory of the FileReader back, also when it fails: it is
+// called once, and the FileReader is not used afterwards. It fails as the Close
+// of the decompressor, which for the method Deflate is the failure of a Read.
+func (r *FileReader) Close() cant {
+	var err error
+	if r.rc != nil {
+		err = r.rc.Close()
+	}
+	free(r.err)
+	free(r, r.alloc)
+	fail err
+}
+
+// findBodyOffset does the minimum work to verify the file has a header
+// and returns the file body offset.
+func (f *File) findBodyOffset() (int64, status, error) {
+	var buf [fileHeaderLen]byte
+	if why, err := readAt(f.zipr, buf[:], f.headerOffset); err != nil || why != statusOK {
+		return 0, why, err
+	}
+	b := readBuf(buf[:])
+	if sig := b.uint32(); sig != fileHeaderSignature {
+		return 0, statusFormat, nil
+	}
+	b = b[22:] // skip over most of the header
+	filenameLen := int(b.uint16())
+	extraLen := int(b.uint16())
+	return int64(fileHeaderLen + filenameLen + extraLen), statusOK, nil
+}
+
+// viewOf returns the bytes b as a string, which is a view.
+func viewOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// readDirectoryHeader attempts to read a directory header from r.
+// It returns statusUnexpectedEOF if it cannot read a complete header,
+// and statusFormat if it doesn't find a valid header signature.
+//
+// Allocates: the name, the comment and the extra data are one block of a,
+// which is an arena: nobody frees it.
+func readDirectoryHeader(file *File, r io.Reader, a mem.Allocator) (status, error) {
+	var buf [directoryHeaderLen]byte
+	if why, err := readFull(r, buf[:]); err != nil || why != statusOK {
+		return why, err
+	}
+	b := readBuf(buf[:])
+	if sig := b.uint32(); sig != directoryHeaderSignature {
+		return statusFormat, nil
+	}
+	f := &file.FileHeader
+	f.CreatorVersion = b.uint16()
+	f.ReaderVersion = b.uint16()
+	f.Flags = b.uint16()
+	f.Method = b.uint16()
+	f.ModifiedTime = b.uint16()
+	f.ModifiedDate = b.uint16()
+	f.CRC32 = b.uint32()
+	f.CompressedSize = b.uint32()
+	f.UncompressedSize = b.uint32()
+	f.CompressedSize64 = uint64(f.CompressedSize)
+	f.UncompressedSize64 = uint64(f.UncompressedSize)
+	filenameLen := int(b.uint16())
+	extraLen := int(b.uint16())
+	commentLen := int(b.uint16())
+	b = b[4:] // skipped start disk number and internal attributes (2x uint16)
+	f.ExternalAttrs = b.uint32()
+	file.headerOffset = int64(b.uint32())
+	d := make([]byte, filenameLen+extraLen+commentLen, a)
+	if why, err := readFull(r, d); err != nil || why != statusOK {
+		return why, err
+	}
+	f.Name = viewOf(d[:filenameLen])
+	f.Extra = d[filenameLen : filenameLen+extraLen]
+	f.Comment = viewOf(d[filenameLen+extraLen:])
+
+	// Determine the character encoding.
+	utf8Valid1, utf8Require1 := detectUTF8(f.Name)
+	utf8Valid2, utf8Require2 := detectUTF8(f.Comment)
+	switch {
+	case !utf8Valid1 || !utf8Valid2:
+		// Name and Comment definitely not UTF-8.
+		f.NonUTF8 = true
+	case !utf8Require1 && !utf8Require2:
+		// Name and Comment use only single-byte runes that overlap with UTF-8.
+		f.NonUTF8 = false
+	default:
+		// Might be UTF-8, might be some other encoding; preserve existing flag.
+		// Some ZIP writers use UTF-8 encoding without setting the UTF-8 flag.
+		// Since it is impossible to always distinguish valid UTF-8 from some
+		// other encoding (e.g., GBK or Shift-JIS), we trust the flag.
+		f.NonUTF8 = f.Flags&0x800 == 0
+	}
+
+	// Best effort to find what we need.
+	// Other zip authors might not even follow the basic format,
+	// and we'll just ignore the Extra content in that case.
+	var modified time.Time
+parseExtras:
+	for extra := readBuf(f.Extra); len(extra) >= 4; { // need at least tag and size
+		fieldTag := extra.uint16()
+		fieldSize := int(extra.uint16())
+		if len(extra) < fieldSize {
+			break
+		}
+		fieldBuf := extra.sub(fieldSize)
+
+		switch fieldTag {
+		case zip64ExtraID:
+			// update directory values from the zip64 extra block.
+			// They should only be consulted if the sizes read earlier
+			// are maxed out.
+			// See go.dev/issue/13367 and go.dev/issue/31692.
+			if f.UncompressedSize == ^uint32(0) {
+				if len(fieldBuf) < 8 {
+					return statusFormat, nil
+				}
+				f.UncompressedSize64 = fieldBuf.uint64()
+			}
+			if f.CompressedSize == ^uint32(0) {
+				if len(fieldBuf) < 8 {
+					return statusFormat, nil
+				}
+				f.CompressedSize64 = fieldBuf.uint64()
+			}
+			if file.headerOffset == int64(^uint32(0)) {
+				if len(fieldBuf) < 8 {
+					return statusFormat, nil
+				}
+				file.headerOffset = int64(fieldBuf.uint64())
+			}
+		case ntfsExtraID:
+			if len(fieldBuf) < 4 {
+				continue parseExtras
+			}
+			fieldBuf.uint32()        // reserved (ignored)
+			for len(fieldBuf) >= 4 { // need at least tag and size
+				attrTag := fieldBuf.uint16()
+				attrSize := int(fieldBuf.uint16())
+				if len(fieldBuf) < attrSize {
+					continue parseExtras
+				}
+				attrBuf := fieldBuf.sub(attrSize)
+				if attrTag != 1 || attrSize != 24 {
+					continue // Ignore irrelevant attributes
+				}
+
+				const ticksPerSecond = 1e7    // Windows timestamp resolution
+				ts := int64(attrBuf.uint64()) // ModTime since Windows epoch
+				secs := ts / ticksPerSecond
+				nsecs := (1e9 / ticksPerSecond) * (ts % ticksPerSecond)
+				epoch := time.Date(1601, time.January, 1, 0, 0, 0, 0, time.UTC)
+				modified = time.Unix(epoch.Unix()+secs, nsecs)
+			}
+		case unixExtraID, infoZipUnixExtraID:
+			if len(fieldBuf) < 8 {
+				continue parseExtras
+			}
+			fieldBuf.uint32()              // AcTime (ignored)
+			ts := int64(fieldBuf.uint32()) // ModTime since Unix epoch
+			modified = time.Unix(ts, 0)
+		case extTimeExtraID:
+			if len(fieldBuf) < 5 || fieldBuf.uint8()&1 == 0 {
+				continue parseExtras
+			}
+			ts := int64(fieldBuf.uint32()) // ModTime since Unix epoch
+			modified = time.Unix(ts, 0)
+		}
+	}
+
+	msdosModified := msDosTimeToTime(f.ModifiedDate, f.ModifiedTime)
+	f.Modified = msdosModified
+	if !modified.IsZero() {
+		f.Modified = modified.UTC()
+
+		// If legacy MS-DOS timestamps are set, we can use the delta between
+		// the legacy and extended versions to estimate timezone offset.
+		//
+		// A non-UTC timezone is always used (even if offset is zero).
+		// Thus, FileHeader.Modified.Location() == time.UTC is useful for
+		// determining whether extended timestamps are present.
+		// This is necessary for users that need to do additional time
+		// calculations when dealing with legacy ZIP formats.
+		if f.ModifiedTime != 0 || f.ModifiedDate != 0 {
+			f.Modified = modified.In(timeZone(msdosModified.Sub(modified)))
+		}
+	}
+
+	return statusOK, nil
+}
+
+// readDataDescriptor reads the data descriptor of f at the offset off of r.
+func readDataDescriptor(r io.ReaderAt, off int64, f *File) (status, error) {
+	var buf [dataDescriptorLen]byte
+	// The spec says: "Although not originally assigned a
+	// signature, the value 0x08074b50 has commonly been adopted
+	// as a signature value for the data descriptor record.
+	// Implementers should be aware that ZIP files may be
+	// encountered with or without this signature marking data
+	// descriptors and should account for either case when reading
+	// ZIP files to ensure compatibility."
+	//
+	// dataDescriptorLen includes the size of the signature but
+	// first read just those 4 bytes to see if it exists.
+	if why, err := readAt(r, buf[:4], off); err != nil || why != statusOK {
+		return why, err
+	}
+	have := 0
+	maybeSig := readBuf(buf[:4])
+	if maybeSig.uint32() != dataDescriptorSignature {
+		// No data descriptor signature. Keep these four
+		// bytes.
+		have += 4
+	}
+	if why, err := readAt(r, buf[have:12], off+4); err != nil || why != statusOK {
+		return why, err
+	}
+	b := readBuf(buf[:12])
+	if b.uint32() != f.FileHeader.CRC32 {
+		return statusChecksum, nil
+	}
+
+	// The two sizes that follow here can be either 32 bits or 64 bits
+	// but the spec is not very clear on this and different
+	// interpretations has been made causing incompatibilities. We
+	// already have the sizes from the central directory so we can
+	// just ignore these.
+
+	return statusOK, nil
+}
+
+// readDirectoryEnd finds the record at the end of the archive.
+//
+// Allocates: the comment is memory of r.names.
+func (r *Reader) readDirectoryEnd(rdr io.ReaderAt, size int64) (d directoryEnd, baseOffset int64, why status, err error) {
+	// look for directoryEndSignature in the last 1k, then in the last 65k
+	block := make([]byte, 65*1024, r.alloc)
+	defer free(block, r.alloc)
+	var buf []byte
+	var directoryEndOffset int64
+	for i, bLen := range []int64{1024, 65 * 1024} {
+		if bLen > size {
+			bLen = size
+		}
+		buf = block[:int(bLen)]
+		if _, err := readAt(rdr, buf, size-bLen); err != nil {
+			return d, 0, statusOK, err
+		}
+		if p := findSignatureInBlock(buf); p >= 0 {
+			buf = buf[p:]
+			directoryEndOffset = size - bLen + int64(p)
+			break
+		}
+		if i == 1 || bLen == size {
+			return d, 0, statusFormat, nil
+		}
+	}
+
+	// read header into struct
+	b := readBuf(buf[4:]) // skip signature
+	d.diskNbr = uint32(b.uint16())
+	d.dirDiskNbr = uint32(b.uint16())
+	d.dirRecordsThisDisk = uint64(b.uint16())
+	d.directoryRecords = uint64(b.uint16())
+	d.directorySize = uint64(b.uint32())
+	d.directoryOffset = uint64(b.uint32())
+	d.commentLen = b.uint16()
+	l := int(d.commentLen) // findSignatureInBlock has compared it with len(b)
+	d.comment = strings.FromBytes(b[:l], r.names.Allocator())
+
+	// These values mean that the file can be a zip64 file
+	if d.directoryRecords == 0xffff || d.directorySize == 0xffffffff || d.directoryOffset == 0xffffffff {
+		p, why, err := findDirectory64End(rdr, directoryEndOffset)
+		if err == nil && why == statusOK && p >= 0 {
+			directoryEndOffset = p
+			why, err = readDirectory64End(rdr, p, &d)
+		}
+		if err != nil || why != statusOK {
+			return d, 0, why, err
+		}
+	}
+
+	maxInt64 := uint64(1<<63 - 1)
+	if d.directorySize > maxInt64 || d.directoryOffset > maxInt64 {
+		return d, 0, statusFormat, nil
+	}
+
+	baseOffset = directoryEndOffset - int64(d.directorySize) - int64(d.directoryOffset)
+
+	// Make sure directoryOffset points to somewhere in our file.
+	if o := baseOffset + int64(d.directoryOffset); o < 0 || o >= size {
+		return d, 0, statusFormat, nil
+	}
+
+	// If the directory end data tells us to use a non-zero baseOffset,
+	// but we would find a valid directory entry if we assume that the
+	// baseOffset is 0, then just use a baseOffset of 0.
+	// We've seen files in which the directory end data gives us
+	// an incorrect baseOffset.
+	if baseOffset > 0 {
+		off := int64(d.directoryOffset)
+		rs := newSection(rdr, off, size-off)
+		var f File
+		if why, err := readDirectoryHeader(&f, &rs, r.names.Allocator()); why == statusOK && err == nil {
+			baseOffset = 0
+		}
+	}
+
+	return d, baseOffset, statusOK, nil
+}
+
+// findDirectory64End tries to read the zip64 locator just before the
+// directory end and returns the offset of the zip64 directory end if
+// found.
+func findDirectory64End(r io.ReaderAt, directoryEndOffset int64) (int64, status, error) {
+	locOffset := directoryEndOffset - directory64LocLen
+	if locOffset < 0 {
+		return -1, statusOK, nil // no need to look for a header outside the file
+	}
+	var buf [directory64LocLen]byte
+	if why, err := readAt(r, buf[:], locOffset); err != nil || why != statusOK {
+		return -1, why, err
+	}
+	b := readBuf(buf[:])
+	if sig := b.uint32(); sig != directory64LocSignature {
+		return -1, statusOK, nil
+	}
+	if b.uint32() != 0 { // number of the disk with the start of the zip64 end of central directory
+		return -1, statusOK, nil // the file is not a valid zip64-file
+	}
+	p := b.uint64()      // relative offset of the zip64 end of central directory record
+	if b.uint32() != 1 { // total number of disks
+		return -1, statusOK, nil // the file is not a valid zip64-file
+	}
+	return int64(p), statusOK, nil
+}
+
+// readDirectory64End reads the zip64 directory end and updates the
+// directory end with the zip64 directory end values.
+func readDirectory64End(r io.ReaderAt, offset int64, d *directoryEnd) (status, error) {
+	var buf [directory64EndLen]byte
+	if why, err := readAt(r, buf[:], offset); err != nil || why != statusOK {
+		return why, err
+	}
+
+	b := readBuf(buf[:])
+	if sig := b.uint32(); sig != directory64EndSignature {
+		return statusFormat, nil
+	}
+
+	b = b[12:]                        // skip dir size, version and version needed (uint64 + 2x uint16)
+	d.diskNbr = b.uint32()            // number of this disk
+	d.dirDiskNbr = b.uint32()         // number of the disk with the start of the central directory
+	d.dirRecordsThisDisk = b.uint64() // total number of entries in the central directory on this disk
+	d.directoryRecords = b.uint64()   // total number of entries in the central directory
+	d.directorySize = b.uint64()      // size of the central directory
+	d.directoryOffset = b.uint64()    // offset of start of central directory with respect to the starting disk number
+
+	return statusOK, nil
+}
+
+func findSignatureInBlock(b []byte) int {
+	for i := len(b) - directoryEndLen; i >= 0; i-- {
+		// defined from directoryEndSignature in struct.go
+		if b[i] == 'P' && b[i+1] == 'K' && b[i+2] == 0x05 && b[i+3] == 0x06 {
+			// n is length of comment
+			n := int(b[i+directoryEndLen-2]) | int(b[i+directoryEndLen-1])<<8
+			if n+directoryEndLen+i > len(b) {
+				// Truncated comment.
+				// Some parsers (such as Info-ZIP) ignore the truncated comment
+				// rather than treating it as a hard error.
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
+}
+
+type readBuf []byte
+
+func (b *readBuf) uint8() uint8 {
+	v := (*b)[0]
+	*b = (*b)[1:]
+	return v
+}
+
+func (b *readBuf) uint16() uint16 {
+	v := binary.LittleEndian.Uint16(*b)
+	*b = (*b)[2:]
+	return v
+}
+
+func (b *readBuf) uint32() uint32 {
+	v := binary.LittleEndian.Uint32(*b)
+	*b = (*b)[4:]
+	return v
+}
+
+func (b *readBuf) uint64() uint64 {
+	v := binary.LittleEndian.Uint64(*b)
+	*b = (*b)[8:]
+	return v
+}
+
+func (b *readBuf) sub(n int) readBuf {
+	b2 := (*b)[:n]
+	*b = (*b)[n:]
+	return b2
+}
+
+// A fileListEntry is a File and its ename.
+// If file == nil, the fileListEntry describes a directory without metadata.
+type fileListEntry struct {
+	name  string
+	file  *File
+	isDir bool
+	isDup bool
+}
+
+// entryInfo is the [fs.InfoFunc] of the entries of a directory: src is the
+// entry in fileList.
+func entryInfo(name, dir string, src any) fs.FileInfo cant {
+	return src.(*fileListEntry).info()
+}
+
+// info describes the entry, which is no duplicate.
+func (f *fileListEntry) info() fs.FileInfo {
+	if !f.isDir {
+		return f.file.FileHeader.FileInfo()
+	}
+	var modTime time.Time
+	if f.file != nil {
+		modTime = f.file.FileHeader.Modified.UTC()
+	}
+	_, elem, _ := split(f.name)
+	return fs.NewFileInfo(elem, 0, fs.ModeDir|0555, modTime, nil)
+}
+
+// toValidName coerces name to be a valid name for fs.FS.Open.
+//
+// Allocates: the string is a view of memory of a, which is an arena: nobody
+// frees it.
+func toValidName(name string, a mem.Allocator) string {
+	p := path.Clean(strings.ReplaceAll(name, `\`, `/`, a), a)
+
+	p = strings.TrimPrefix(p, "/")
+
+	for strings.HasPrefix(p, "../") {
+		p = p[len("../"):]
+	}
+
+	return p
+}
+
+func (r *Reader) initFileList() {
+	r.fileListOnce.Do(func() {
+		// Preallocate the minimum size of the index.
+		// We may also synthesize additional directory entries.
+		r.fileList = slices.Grow(r.fileList, len(r.File))
+		// files and knownDirs map from a file/directory name
+		// to an index into the r.fileList entry that we are
+		// building. They are used to mark duplicate entries.
+		files := make(map[string]int, r.alloc)
+		defer free(files)
+		knownDirs := make(map[string]int, r.alloc)
+		defer free(knownDirs)
+
+		// dirs[name] is true if name is known to be a directory,
+		// because it appears as a prefix in a path.
+		dirs := make(map[string]bool, r.alloc)
+		defer free(dirs)
+
+		for _, file := range r.File {
+			isDir := strings.HasSuffix(file.FileHeader.Name, "/")
+			name := toValidName(file.FileHeader.Name, r.names.Allocator())
+			if name == "" {
+				continue
+			}
+
+			if idx, ok := files[name]; ok {
+				r.fileList[idx].isDup = true
+				continue
+			}
+			if idx, ok := knownDirs[name]; ok {
+				r.fileList[idx].isDup = true
+				continue
+			}
+
+			dir := name
+			for {
+				if idx := strings.LastIndex(dir, "/"); idx < 0 {
+					break
+				} else {
+					dir = dir[:idx]
+				}
+				if dirs[dir] {
+					break
+				}
+				dirs[dir] = true
+			}
+
+			idx := len(r.fileList)
+			entry := fileListEntry{
+				name:  name,
+				file:  file,
+				isDir: isDir,
+			}
+			r.fileList = append(r.fileList, entry)
+			if isDir {
+				knownDirs[name] = idx
+			} else {
+				files[name] = idx
+			}
+		}
+		for dir := range dirs {
+			if _, ok := knownDirs[dir]; !ok {
+				if idx, ok := files[dir]; ok {
+					r.fileList[idx].isDup = true
+				} else {
+					entry := fileListEntry{
+						name:  dir,
+						file:  nil,
+						isDir: true,
+					}
+					r.fileList = append(r.fileList, entry)
+				}
+			}
+		}
+
+		slices.SortFunc(r.fileList[:], func(a, b fileListEntry) int {
+			return fileEntryCompare(a.name, b.name)
+		})
+	})
+}
+
+func fileEntryCompare(x, y string) int {
+	xdir, xelem, _ := split(x)
+	ydir, yelem, _ := split(y)
+	if xdir != ydir {
+		return strings.Compare(xdir, ydir)
+	}
+	return strings.Compare(xelem, yelem)
+}
+
+// Open opens the named file in the ZIP archive,
+// using the semantics of fs.FS.Open:
+// paths are always slash separated, with no
+// leading / or ../ elements.
+//
+// It fails with Invalid for a name that is no [fs.ValidPath] and with NotExist,
+// both with the metadata "op" and "path", and as [File.Open].
+//
+// Allocates: the file is memory of a, which its Close gives back. The first
+// Open takes memory of the Reader for the list of the names: 0.1 KB for each.
+func (r *Reader) Open(name string, a mem.Allocator = context.allocator) fs.File cant NotExist, Invalid {
+	r.initFileList()
+
+	if !fs.ValidPath(name) {
+		fail Invalid("invalid argument", op: "open", path: name)
+	}
+	e := r.openLookup(name)
+	if e == nil {
+		fail NotExist("file does not exist", op: "open", path: name)
+	}
+	if e.isDir {
+		d := new(openDir, a)
+		*d = openDir{e: e, files: r.openReadDir(name), alloc: a}
+		return d
+	}
+	return try e.file.Open(a)
+}
+
+func split(name string) (dir, elem string, isDir bool) {
+	name, isDir = strings.CutSuffix(name, "/")
+	i := strings.LastIndexByte(name, '/')
+	if i < 0 {
+		return ".", name, isDir
+	}
+	return name[:i], name[i+1:], isDir
+}
+
+// dotFile is the directory of the archive itself.
+var dotFile = fileListEntry{name: "./", isDir: true}
+
+func (r *Reader) openLookup(name string) *fileListEntry {
+	if name == "." {
+		return &dotFile
+	}
+
+	dir, elem, _ := split(name)
+	files := r.fileList[:]
+	i, _ := slices.BinarySearchFunc(files, dir, func(a fileListEntry, dir string) (ret int) {
+		idir, ielem, _ := split(a.name)
+		if dir != idir {
+			return strings.Compare(idir, dir)
+		}
+		return strings.Compare(ielem, elem)
+	})
+	if i < len(files) {
+		fname := files[i].name
+		if fname == name || len(fname) == len(name)+1 && fname[len(name)] == '/' && fname[:len(name)] == name {
+			return &files[i]
+		}
+	}
+	return nil
+}
+
+func (r *Reader) openReadDir(dir string) []fileListEntry {
+	files := r.fileList[:]
+	i, _ := slices.BinarySearchFunc(files, dir, func(a fileListEntry, dir string) int {
+		idir, _, _ := split(a.name)
+		if dir != idir {
+			return strings.Compare(idir, dir)
+		}
+		// find the first entry with dir
+		return +1
+	})
+	j, _ := slices.BinarySearchFunc(files, dir, func(a fileListEntry, dir string) int {
+		jdir, _, _ := split(a.name)
+		if dir != jdir {
+			return strings.Compare(jdir, dir)
+		}
+		// find the last entry with dir
+		return -1
+	})
+	return files[i:j]
+}
+
+// An openDir is a directory of the archive open for reading.
+type openDir struct {
+	e      *fileListEntry
+	files  []fileListEntry
+	offset int
+	alloc  mem.Allocator
+}
+
+// Close gives the memory of the open directory back. It is called once.
+func (d *openDir) Close() cant {
+	free(d, d.alloc)
+}
+
+// Stat fails with Duplicate when the archive has the name twice: the metadata
+// "path" has it.
+func (d *openDir) Stat() fs.FileInfo cant Duplicate {
+	if d.e.isDup {
+		fail Duplicate("duplicate entries in zip file", op: "stat", path: d.e.name)
+	}
+	return d.e.info()
+}
+
+func (d *openDir) Read(p []byte) int cant IsDirectory {
+	fail IsDirectory("is a directory", op: "read", path: d.e.name)
+}
+
+// ReadDir fails with Duplicate for a name that the archive has twice, and with
+// InvalidName for one that is no name of a file: the metadata "name" has it.
+func (d *openDir) ReadDir(count int, a mem.Allocator = context.allocator) []fs.DirEntry cant EOF, Duplicate, InvalidName {
+	n := len(d.files) - d.offset
+	if count > 0 && n > count {
+		n = count
+	}
+	if n == 0 {
+		if count <= 0 {
+			return nil
+		}
+		fail EOF("EOF")
+	}
+	files := d.files[d.offset : d.offset+n]
+	for i := range files {
+		e := &files[i]
+		if e.isDup {
+			fail Duplicate("duplicate entries in zip file", op: "readdir", path: d.e.name, name: e.name)
+		}
+		if name := e.info().Name(); name == "." || !fs.ValidPath(name) {
+			fail InvalidName("invalid file name", op: "readdir", path: d.e.name, name: e.name)
+		}
+	}
+	list := make([]fs.DirEntry, n, a)
+	for i := range list {
+		e := &files[i]
+		info := e.info()
+		list[i] = fs.NewDirEntry(info.Name(), info.Mode(), "", e, entryInfo)
+	}
+	d.offset += n
+	return list
+}

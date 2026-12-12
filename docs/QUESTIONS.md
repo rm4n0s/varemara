@@ -2033,3 +2033,20 @@ That is 170 steps after the ones that are waiting now.
 - *`ErrInsecurePath` is gone.* Go returns it only when the environment asks for it. The comment of `Next` names `filepath.IsLocal`.
 
 **If you choose otherwise.** `Next` could take an allocator and give the caller a `Header` with a `Free`; that is three to ten blocks for each file. For the numbers, `os` could put what `fstat` says behind `Sys()`: the layer has it (`runtime.FileStat` has `Uid`, `Gid`, `Atime`, `Ctime` and `Rdev`), but the value needs memory that somebody frees, or room in `fs.FileInfo`. Step 19.14, which brings owners to `os`, is the place for it.
+
+## 127. `archive/zip`: who owns a `FileHeader`, what a compressor allocates from, and names that leave the directory (2026-12-12, step 19.9)
+
+**The question.** The plan says that a registered compressor is cloned into memory that is never freed. It does not say:
+
+1. whose the `FileHeader` is that a program gives to `CreateHeader` or `CreateRaw`. In Go the `Writer` takes it, changes it, and refuses the same pointer twice;
+2. where a `Compressor` or a `Decompressor` takes its memory from, and who gives it back;
+3. what becomes of `ErrInsecurePath`, which Go returns only with `GODEBUG=zipinsecurepath=0`;
+4. what a comment of a file with more than 65535 bytes does. Go writes it and cuts its length to 16 bits, so the archive is broken.
+
+**What I chose.**
+- *The `Writer` copies the header*, with its strings and its extra data, into memory that `Close` gives back. A program can use one header for every file of a loop, and its strings can be temporary. What is lost: the sizes and the checksum do not come back into the header of the caller.
+- *Both functions get the allocator* of the `Writer`, or the one that `File.Open` was given, as a second argument. The `Close` of what they return gives the memory back.
+- *`ErrInsecurePath` is gone*, as in `archive/tar`. The comment of `NewReader` names `filepath.IsLocal` and the backslash. `Reader.Open` takes valid names only, so a program that goes through the `fs.FS` is safe.
+- *The long comment is as in Go.* `PORT.md` says so.
+
+**If you choose otherwise.** A tag `CommentTooLong` of `CreateHeader` and `CreateRaw` is three lines. The sizes of a finished file could be a method of `FileWriter`.

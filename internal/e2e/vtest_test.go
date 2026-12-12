@@ -34,6 +34,8 @@ var threadPackages = map[string]bool{
 	// Pipes between a thread that compresses and the test that reads.
 	"std/compress/zlib": true,
 	"std/compress/lzw":  true,
+	// Threads that read the files of one archive at once.
+	"std/archive/zip": true,
 }
 
 // libraryVariants returns the variants for the tests of the package of

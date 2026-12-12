@@ -1,0 +1,828 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/archive/zip/zip_test.go.
+
+// Tests that involve both reading and writing.
+
+package zip
+
+import (
+	"bytes"
+	"cmp"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestOver65kFiles(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	w := NewWriter(&buf)
+	defer func() { _ = w.Close() }()
+	const nFiles = (1 << 16) + 42
+	for i := 0; i < nFiles; i++ {
+		h := FileHeader{
+			Name:   fmt.SprintfIn(context.temp, "%d.dat", i),
+			Method: Store, // Deflate is too slow when it is compiled with -race flag
+		}
+		_, err := w.CreateHeader(&h)
+		if err != nil {
+			t.Fatalf("creating file %d: %v", i, err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("Writer.Close: %v", err)
+	}
+	zr, err := openBytes(buf.Bytes())
+	if err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	defer zr.Free()
+	if got := len(zr.File); got != nFiles {
+		t.Fatalf("File contains %d files, want %d", got, nFiles)
+	}
+	for i := 0; i < nFiles; i++ {
+		want := fmt.SprintfIn(context.temp, "%d.dat", i)
+		if zr.File[i].FileHeader.Name != want {
+			t.Fatalf("File(%d) = %q, want %q", i, zr.File[i].FileHeader.Name, want)
+		}
+	}
+}
+
+func TestModTime(t *testing.T) {
+	testTime := time.Date(2009, time.November, 10, 23, 45, 58, 0, time.UTC)
+	var fh FileHeader
+	fh.SetModTime(testTime)
+	outTime := fh.ModTime()
+	if !outTime.Equal(testTime) {
+		t.Errorf("times don't match: got %s, want %s", outTime, testTime)
+	}
+}
+
+func testHeaderRoundTrip(fh *FileHeader, wantUncompressedSize uint32, wantUncompressedSize64 uint64, t *testing.T) {
+	fi := fh.FileInfo()
+	fh2 := FileInfoHeader(fi)
+	if got, want := fh2.Name, fh.Name; got != want {
+		t.Errorf("Name: got %s, want %s\n", got, want)
+	}
+	if got, want := fh2.UncompressedSize, wantUncompressedSize; got != want {
+		t.Errorf("UncompressedSize: got %d, want %d\n", got, want)
+	}
+	if got, want := fh2.UncompressedSize64, wantUncompressedSize64; got != want {
+		t.Errorf("UncompressedSize64: got %d, want %d\n", got, want)
+	}
+	if got, want := fh2.ModifiedTime, fh.ModifiedTime; got != want {
+		t.Errorf("ModifiedTime: got %d, want %d\n", got, want)
+	}
+	if got, want := fh2.ModifiedDate, fh.ModifiedDate; got != want {
+		t.Errorf("ModifiedDate: got %d, want %d\n", got, want)
+	}
+
+	if sysfh, ok := fi.Sys().(*FileHeader); !ok || sysfh != fh {
+		t.Errorf("Sys didn't return original *FileHeader")
+	}
+}
+
+func TestFileHeaderRoundTrip(t *testing.T) {
+	fh := FileHeader{
+		Name:             "foo.txt",
+		UncompressedSize: 987654321,
+		ModifiedTime:     1234,
+		ModifiedDate:     5678,
+	}
+	testHeaderRoundTrip(&fh, fh.UncompressedSize, uint64(fh.UncompressedSize), t)
+}
+
+func TestFileHeaderRoundTrip64(t *testing.T) {
+	fh := FileHeader{
+		Name:               "foo.txt",
+		UncompressedSize64: 9876543210,
+		ModifiedTime:       1234,
+		ModifiedDate:       5678,
+	}
+	testHeaderRoundTrip(&fh, uint32max, fh.UncompressedSize64, t)
+}
+
+func TestFileHeaderRoundTripModified(t *testing.T) {
+	fh := FileHeader{
+		Name:             "foo.txt",
+		UncompressedSize: 987654321,
+		Modified:         time.Now().Local(),
+		ModifiedTime:     1234,
+		ModifiedDate:     5678,
+	}
+	fi := fh.FileInfo()
+	fh2 := FileInfoHeader(fi)
+	if got, want := fh2.Modified, fh.Modified.UTC(); !got.Equal(want) {
+		t.Errorf("Modified: got %s, want %s\n", got, want)
+	}
+	if got, want := fi.ModTime(), fh.Modified.UTC(); !got.Equal(want) {
+		t.Errorf("Modified: got %s, want %s\n", got, want)
+	}
+}
+
+func TestFileHeaderRoundTripWithoutModified(t *testing.T) {
+	fh := FileHeader{
+		Name:             "foo.txt",
+		UncompressedSize: 987654321,
+		ModifiedTime:     1234,
+		ModifiedDate:     5678,
+	}
+	fi := fh.FileInfo()
+	fh2 := FileInfoHeader(fi)
+	if got, want := fh2.ModTime(), fh.ModTime(); !got.Equal(want) {
+		t.Errorf("Modified: got %s, want %s\n", got, want)
+	}
+	if got, want := fi.ModTime(), fh.ModTime(); !got.Equal(want) {
+		t.Errorf("Modified: got %s, want %s\n", got, want)
+	}
+}
+
+type repeatedByte struct {
+	off int64
+	b   byte
+	n   int64
+}
+
+// rleBuffer is a run-length-encoded byte buffer.
+// It's an io.Writer (like a bytes.Buffer) and also an io.ReaderAt,
+// allowing random-access reads.
+type rleBuffer struct {
+	buf [dynamic]repeatedByte
+}
+
+func (r *rleBuffer) Free() { free(r.buf) }
+
+func (r *rleBuffer) Size() int64 {
+	if len(r.buf) == 0 {
+		return 0
+	}
+	last := &r.buf[len(r.buf)-1]
+	return last.off + last.n
+}
+
+func (r *rleBuffer) Write(p []byte) int cant {
+	var rp *repeatedByte
+	if len(r.buf) > 0 {
+		rp = &r.buf[len(r.buf)-1]
+		// Fast path, if p is entirely the same byte repeated.
+		if lastByte := rp.b; len(p) > 0 && p[0] == lastByte {
+			if bytes.Count(p, p[:1]) == len(p) {
+				rp.n += int64(len(p))
+				return len(p)
+			}
+		}
+	}
+
+	for _, b := range p {
+		if rp == nil || rp.b != b {
+			r.buf = append(r.buf, repeatedByte{r.Size(), b, 1})
+			rp = &r.buf[len(r.buf)-1]
+		} else {
+			rp.n++
+		}
+	}
+	return len(p)
+}
+
+func memset(a []byte, b byte) {
+	if len(a) == 0 {
+		return
+	}
+	// Double, until we reach power of 2 >= len(a), same as bytes.Repeat,
+	// but without allocation.
+	a[0] = b
+	for i, l := 1, len(a); i < l; i *= 2 {
+		copy(a[i:], a[:i])
+	}
+}
+
+func (r *rleBuffer) ReadAt(p []byte, off int64) (n int) cant EOF {
+	if len(p) == 0 {
+		return 0
+	}
+	skipParts, _ := slices.BinarySearchFunc(r.buf[:], off, func(rb repeatedByte, off int64) int {
+		return cmp.Compare(rb.off+rb.n, off)
+	})
+	parts := r.buf[skipParts:]
+	if len(parts) > 0 {
+		skipBytes := off - parts[0].off
+		for _, part := range parts {
+			repeat := len(p) - n
+			if left := part.n - skipBytes; left < int64(repeat) {
+				repeat = int(left)
+			}
+			memset(p[n:n+repeat], part.b)
+			n += repeat
+			if n == len(p) {
+				return n
+			}
+			skipBytes = 0
+		}
+	}
+	if n == 0 {
+		fail EOF("EOF")
+	}
+	return n
+}
+
+// Just testing the rleBuffer used in the Zip64 test above. Not used by the zip code.
+func TestRLEBuffer(t *testing.T) {
+	var b rleBuffer
+	defer b.Free()
+	all := "abcdeeeeeeeeeeeeeefghaaiii"
+	writes := [...]string{"abcdeee", "eeeeeee", "eeeefghaaiii"}
+	for _, w := range writes {
+		_, _ = b.Write(bytesOf(w))
+	}
+	if len(b.buf) != 10 {
+		t.Fatalf("len(b.buf) = %d; want 10", len(b.buf))
+	}
+
+	for i := 0; i < len(all); i++ {
+		for j := 0; j < len(all)-i; j++ {
+			buf := make([]byte, j, context.temp)
+			n, err := b.ReadAt(buf, int64(i))
+			if err != nil || n != len(buf) {
+				t.Errorf("ReadAt(%d, %d) = %d, %v; want %d, nil", i, j, n, err, len(buf))
+			}
+			if text(buf) != all[i:i+j] {
+				t.Errorf("ReadAt(%d, %d) = %q; want %q", i, j, buf, all[i:i+j])
+			}
+		}
+	}
+}
+
+// noSum leaves the checksum 0: fakeHash32 in Go.
+func noSum(crc uint32, p []byte) uint32 { return 0 }
+
+// A sink is the output of a test with a large file: it counts the bytes that
+// it was not given too.
+type sink interface {
+	io.Writer
+	// skip takes n bytes more of the kind that it was given last.
+	skip(n int64)
+}
+
+func (r *rleBuffer) skip(n int64) { r.buf[len(r.buf)-1].n += n }
+
+func (ss *suffixSaver) skip(n int64) {
+	// The test writes one kind of bytes until after the skip, so what is kept
+	// is right when it was only that kind before.
+	ss.size += n
+}
+
+// writeMany writes n times the byte b to the file fw of w, whose output is out.
+// Go's tests push every byte through; here only the first and the last megabyte
+// are, and between them the counters are moved on, so that the tests with 4 GB
+// take a moment only.
+func writeMany(w *Writer, fw *FileWriter, out sink, b byte, n int64) cant {
+	var chunk [1024]byte
+	memset(chunk[:], b)
+	const some = 1 << 20
+	for part := range 2 {
+		m := n
+		if part == 0 && m > some {
+			m = some
+		}
+		n -= m
+		for m > 0 {
+			c := chunk[:]
+			if m < int64(len(c)) {
+				c = c[:int(m)]
+			}
+			_ = try fw.Write(c)
+			m -= int64(len(c))
+		}
+		if n > some {
+			try w.Flush()
+			skipped := (n - some) / 4096 * 4096
+			out.skip(skipped)
+			w.out.count += skipped
+			fw.rawCount += skipped
+			fw.compCount.count += skipped
+			n -= skipped
+		}
+	}
+}
+
+func TestZip64(t *testing.T) {
+	const size = 1 << 32 // before the "END\n" part
+	testZip64(t, size)
+}
+
+func TestZip64EdgeCase(t *testing.T) {
+	// Test a zip file with uncompressed size 0xFFFFFFFF.
+	// That's the magic marker for a 64-bit file, so even though
+	// it fits in a 32-bit field we must use the 64-bit field.
+	// Go 1.5 and earlier got this wrong,
+	// writing an invalid zip file.
+	const size = 1<<32 - 1 - int64(len("END\n")) // before the "END\n" part
+	testZip64(t, size)
+}
+
+// Tests that we generate a zip64 file if the directory at offset
+// 0xFFFFFFFF, but not before.
+func TestZip64DirectoryOffset(t *testing.T) {
+	const filename = "huge.txt"
+	for _, test := range []struct {
+		name    string
+		wantOff uint64
+		want    bool
+	}{
+		{"uint32max-2_NoZip64", 0xfffffffe, false},
+		{"uint32max-1_Zip64", 0xffffffff, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ss := suffixSaver{keep: 10 << 20}
+			defer ss.Free()
+			w := NewWriter(&ss)
+			defer func() { _ = w.Close() }()
+			var gotOff uint64
+			hook := func(size, off uint64) { gotOff = off }
+			w.testHookCloseSizeOffset = hook
+			h := FileHeader{
+				Name:   filename,
+				Method: Store,
+			}
+			f, err := w.CreateHeader(&h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.sum = noSum
+			size := test.wantOff - fileHeaderLen - uint64(len(filename)) - dataDescriptorLen
+			if err := writeMany(&w, f, &ss, 0, int64(size)); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if gotOff != test.wantOff {
+				t.Errorf("central directory offset = %d (%x); want %d", gotOff, gotOff, test.wantOff)
+			}
+			if got := suffixIsZip64(t, &ss); got != test.want {
+				t.Errorf("zip64 = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+// At 16k records, we need to generate a zip64 file.
+func TestZip64ManyRecords(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		numRec int
+		want   bool
+	}{
+		// 16k-1 records shouldn't make a zip64:
+		{"uint16max-1_NoZip64", 0xfffe, false},
+		// 16k records should make a zip64:
+		{"uint16max_Zip64", 0xffff, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ss := suffixSaver{keep: 10 << 20}
+			defer ss.Free()
+			w := NewWriter(&ss)
+			defer func() { _ = w.Close() }()
+			h := FileHeader{
+				Name:   "a.txt",
+				Method: Store,
+			}
+			for range test.numRec {
+				_, err := w.CreateHeader(&h)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got := suffixIsZip64(t, &ss); got != test.want {
+				t.Errorf("zip64 = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+// suffixSaver is an io.Writer & io.ReaderAt that remembers the last 0
+// to 'keep' bytes of data written to it. Call Suffix to get the
+// suffix bytes.
+type suffixSaver struct {
+	keep  int
+	buf   [dynamic]byte
+	start int
+	size  int64
+}
+
+func (ss *suffixSaver) Free() { free(ss.buf) }
+
+func (ss *suffixSaver) Size() int64 { return ss.size }
+
+func (ss *suffixSaver) ReadAt(p []byte, off int64) (n int) cant EOF, DiscardedBytes {
+	back := ss.size - off
+	if back > int64(ss.keep) {
+		fail DiscardedBytes("ReadAt of discarded bytes")
+	}
+	if back <= 0 {
+		fail EOF("EOF")
+	}
+	suf := ss.Suffix()
+	defer free(suf)
+	return copy(p, suf[len(suf)-int(back):])
+}
+
+// Suffix returns the last bytes, in memory of the caller.
+func (ss *suffixSaver) Suffix() []byte {
+	if len(ss.buf) < ss.keep {
+		return bytes.Clone(ss.buf[:])
+	}
+	buf := make([]byte, ss.keep)
+	n := copy(buf, ss.buf[ss.start:])
+	copy(buf[n:], ss.buf[:])
+	return buf
+}
+
+func (ss *suffixSaver) Write(p []byte) (n int) cant {
+	n = len(p)
+	ss.size += int64(len(p))
+	if len(ss.buf) < ss.keep {
+		space := ss.keep - len(ss.buf)
+		add := len(p)
+		if add > space {
+			add = space
+		}
+		ss.buf = append(ss.buf, p[:add]...)
+		p = p[add:]
+	}
+	if len(p) > ss.keep {
+		p = p[len(p)-ss.keep:]
+	}
+	for len(p) > 0 {
+		n := copy(ss.buf[ss.start:], p)
+		p = p[n:]
+		ss.start += n
+		if ss.start == ss.keep {
+			ss.start = 0
+		}
+	}
+	return n
+}
+
+type sizedReaderAt interface {
+	io.ReaderAt
+	Size() int64
+}
+
+func suffixIsZip64(t *testing.T, zip sizedReaderAt) bool {
+	var block [1024]byte
+	d := block[:]
+	if zip.Size() < int64(len(d)) {
+		d = d[:int(zip.Size())]
+	}
+	if why, err := readAt(zip, d, zip.Size()-int64(len(d))); err != nil || why != statusOK {
+		t.Fatalf("ReadAt: %v, status %d", err, why)
+	}
+
+	sigOff := findSignatureInBlock(d)
+	if sigOff == -1 {
+		t.Errorf("failed to find signature in block")
+		return false
+	}
+
+	dirOff, why, err := findDirectory64End(zip, zip.Size()-int64(len(d))+int64(sigOff))
+	if err != nil || why != statusOK {
+		t.Fatalf("findDirectory64End: %v, status %d", err, why)
+	}
+	if dirOff == -1 {
+		return false
+	}
+
+	d = block[:directory64EndLen]
+	if why, err := readAt(zip, d, dirOff); err != nil || why != statusOK {
+		t.Fatalf("ReadAt(off=%d): %v, status %d", dirOff, err, why)
+	}
+
+	b := readBuf(d)
+	if sig := b.uint32(); sig != directory64EndSignature {
+		return false
+	}
+
+	size := b.uint64()
+	if size != directory64EndLen-12 {
+		t.Errorf("expected length of %d, got %d", directory64EndLen-12, size)
+	}
+	return true
+}
+
+// Zip64 is required if the total size of the records is uint32max.
+//
+// The directory is made by hand: its headers share one name of 64 KB, where
+// CreateHeader would copy it 32768 times. Go's test reads the archive with
+// NewReader too, which takes 4 GB of memory: see TestDirectorySizePlaceholder.
+func TestZip64LargeDirectory(t *testing.T) {
+	uint16string := strings.Repeat(".", uint16max, context.temp)
+	for _, test := range []struct {
+		name    string
+		wantLen int64
+		want    bool
+	}{
+		{"uint32max-1_NoZip64", uint32max - 1, false},
+		{"uint32max_HasZip64", uint32max, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ss := suffixSaver{keep: 1 << 20}
+			defer ss.Free()
+			w := NewWriter(&ss)
+			defer func() { _ = w.Close() }()
+			var gotSize uint64
+			hook := func(size, off uint64) { gotSize = size }
+			w.testHookCloseSizeOffset = hook
+
+			for remain := test.wantLen; remain > 0; {
+				commentLen := int(uint16max) - directoryHeaderLen - 1
+				thisRecLen := directoryHeaderLen + int(uint16max) + commentLen
+				if int64(thisRecLen) > remain {
+					remove := thisRecLen - int(remain)
+					commentLen -= remove
+					thisRecLen -= remove
+				}
+				remain -= int64(thisRecLen)
+				h := new(header, w.names.Allocator())
+				h.FileHeader.Name = uint16string
+				h.FileHeader.Comment = uint16string[:commentLen]
+				w.dir = append(w.dir, h)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatalf("Close: %v", err)
+			}
+			if gotSize != uint64(test.wantLen) {
+				t.Errorf("Close central directory size = %d; want %d", gotSize, test.wantLen)
+			}
+			if got := suffixIsZip64(t, &ss); got != test.want {
+				t.Errorf("zip64 = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+// testZip64 writes a file with size dots and reads it. As in writeMany, only
+// the first and the last megabyte are read.
+func testZip64(t *testing.T, size int64) {
+	const end = "END\n"
+	// write size bytes plus "END\n" to a zip file
+	var buf rleBuffer
+	defer buf.Free()
+	w := NewWriter(&buf)
+	defer func() { _ = w.Close() }()
+	h := FileHeader{
+		Name:   "huge.txt",
+		Method: Store,
+	}
+	f, err := w.CreateHeader(&h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.sum = noSum
+	if err := writeMany(&w, f, &buf, '.', size); err != nil {
+		t.Fatal("write chunk:", err)
+	}
+	_, err = io.WriteString(f, end)
+	if err != nil {
+		t.Fatal("write end:", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// read back zip file and check that we get to the end of it
+	r, err := NewReader(&buf, buf.Size())
+	if err != nil {
+		t.Fatal("reader:", err)
+	}
+	defer r.Free()
+	f0 := r.File[0]
+	rc, err := f0.Open()
+	if err != nil {
+		t.Fatal("opening:", err)
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			_ = rc.Close()
+		}
+	}()
+	rc.sum = noSum
+	chunk := make([]byte, 1<<20, context.temp)
+	for part := range 2 {
+		if _, err := io.ReadFull(rc, chunk); err != nil {
+			t.Fatal("read:", err)
+		}
+		for _, c := range chunk {
+			if c != '.' {
+				t.Fatalf("part %d: read %q", part, rune(c))
+			}
+		}
+		if part == 0 {
+			skipped := size - 2*int64(len(chunk))
+			rc.data.off += skipped
+			rc.nread += uint64(skipped)
+		}
+	}
+	gotEnd, err := io.ReadAll(rc, context.temp)
+	if err != nil {
+		t.Fatal("read end:", err)
+	}
+	if text(gotEnd) != end {
+		t.Errorf("End of zip64 archive %q, want %q", gotEnd, end)
+	}
+	closed = true
+	err = rc.Close()
+	if err != nil {
+		t.Fatal("closing:", err)
+	}
+	if size+int64(len(end)) >= 1<<32-1 {
+		if got, want := f0.FileHeader.UncompressedSize, uint32(uint32max); got != want {
+			t.Errorf("UncompressedSize %#x, want %#x", got, want)
+		}
+	}
+
+	if got, want := f0.FileHeader.UncompressedSize64, uint64(size)+uint64(len(end)); got != want {
+		t.Errorf("UncompressedSize64 %#x, want %#x", got, want)
+	}
+
+	// Issue 9857
+	if !suffixIsZip64(t, &buf) {
+		t.Fatal("not a zip64")
+	}
+}
+
+func testValidHeader(h *FileHeader, t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	z := NewWriter(&buf)
+	defer func() { _ = z.Close() }()
+
+	f, err := z.CreateHeader(h)
+	if err != nil {
+		t.Fatalf("error creating header: %v", err)
+	}
+	if _, err := io.WriteString(f, "hi"); err != nil {
+		t.Fatalf("error writing content: %v", err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatalf("error closing zip writer: %v", err)
+	}
+
+	zf, err := openBytes(buf.Bytes())
+	if err != nil {
+		t.Fatalf("got %v, expected nil", err)
+	}
+	defer zf.Free()
+	zh := zf.File[0].FileHeader
+	if zh.Name != h.Name || zh.Method != h.Method || zh.UncompressedSize64 != uint64(len("hi")) {
+		t.Fatalf("got %q/%d/%d expected %q/%d/%d", zh.Name, zh.Method, zh.UncompressedSize64, h.Name, h.Method, len("hi"))
+	}
+}
+
+// Issue 4302.
+func TestHeaderInvalidTagAndSize(t *testing.T) {
+	const timeFormat = "20060102T150405.000.txt"
+
+	ts := time.Now()
+	filename := ts.Format(timeFormat, context.temp)
+
+	h := FileHeader{
+		Name:   filename,
+		Method: Deflate,
+		Extra:  bytesOf(ts.Format(time.RFC3339Nano, context.temp)), // missing tag and len, but Extra is best-effort parsing
+	}
+	h.SetModTime(ts)
+
+	testValidHeader(&h, t)
+}
+
+func TestHeaderTooShort(t *testing.T) {
+	h := FileHeader{
+		Name:   "foo.txt",
+		Method: Deflate,
+		Extra:  []byte{zip64ExtraID}, // missing size and second half of tag, but Extra is best-effort parsing
+	}
+	testValidHeader(&h, t)
+}
+
+func TestHeaderTooLongErr(t *testing.T) {
+	headerTests := []struct {
+		name    string
+		extra   []byte
+		wanterr tag
+	}{
+		{
+			name:    strings.Repeat("x", 1<<16, context.temp),
+			wanterr: Writer.CreateHeader.NameTooLong,
+		},
+		{
+			name:    "long_extra",
+			extra:   bytesOf(strings.Repeat("\xff", 1<<16, context.temp)),
+			wanterr: Writer.CreateHeader.ExtraTooLong,
+		},
+	}
+
+	// write a zip file
+	var buf bytes.Buffer
+	defer buf.Free()
+	w := NewWriter(&buf)
+	defer func() { _ = w.Close() }()
+
+	for _, test := range headerTests {
+		h := FileHeader{
+			Name:  test.name,
+			Extra: test.extra,
+		}
+		_, err := w.CreateHeader(&h)
+		if err == nil || err.Tag != test.wanterr {
+			t.Errorf("error=%v, want %v", err, test.wanterr.Name)
+		}
+	}
+
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Nothing is left of the two: Go's archive has a broken directory here.
+	zr, err := openBytes(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(zr.File) != 0 {
+		t.Errorf("%d files, want 0", len(zr.File))
+	}
+	zr.Free()
+}
+
+func TestHeaderIgnoredSize(t *testing.T) {
+	h := FileHeader{
+		Name:   "foo.txt",
+		Method: Deflate,
+		Extra:  []byte{zip64ExtraID & 0xFF, zip64ExtraID >> 8, 24, 0, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8}, // bad size but shouldn't be consulted
+	}
+	testValidHeader(&h, t)
+}
+
+// Issue 4393. It is valid to have an extra data header
+// which contains no body.
+func TestZeroLengthHeader(t *testing.T) {
+	h := FileHeader{
+		Name:   "extadata.txt",
+		Method: Deflate,
+		Extra: []byte{
+			85, 84, 5, 0, 3, 154, 144, 195, 77, // tag 21589 size 5
+			85, 120, 0, 0, // tag 30805 size 0
+		},
+	}
+	testValidHeader(&h, t)
+}
+
+func TestSuffixSaver(t *testing.T) {
+	const keep = 10
+	ss := suffixSaver{keep: keep}
+	defer ss.Free()
+	_, _ = io.WriteString(&ss, "abc")
+	suffix := ss.Suffix()
+	if got := text(suffix); got != "abc" {
+		t.Errorf("got = %q; want abc", got)
+	}
+	free(suffix)
+	_, _ = io.WriteString(&ss, "defghijklmno")
+	suffix = ss.Suffix()
+	if got := text(suffix); got != "fghijklmno" {
+		t.Errorf("got = %q; want fghijklmno", got)
+	}
+	free(suffix)
+	if got, want := ss.Size(), int64(len("abc")+len("defghijklmno")); got != want {
+		t.Errorf("Size = %d; want %d", got, want)
+	}
+	buf := make([]byte, int(ss.Size()), context.temp)
+	for off := int64(0); off < ss.Size(); off++ {
+		for size := 1; size <= int(ss.Size()-off); size++ {
+			readBuf := buf[:size]
+			n, err := ss.ReadAt(readBuf, off)
+			if off < ss.Size()-keep {
+				if err == nil || err.Tag != suffixSaver.ReadAt.DiscardedBytes {
+					t.Errorf("off %d, size %d = %v, %v; want DiscardedBytes", off, size, n, err)
+				}
+				continue
+			}
+			all := "abcdefghijklmno"
+			want := all[off : off+int64(size)]
+			got := text(readBuf[:n])
+			if err != nil || got != want {
+				t.Errorf("off %d, size %d = %v, %v (%q); want %q", off, size, n, err, got, want)
+			}
+		}
+	}
+}
