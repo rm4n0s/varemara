@@ -1,0 +1,29 @@
+// A million floats, written in base 10 with the shortest digits that give
+// them back, and read again.
+package main
+
+import (
+	"math"
+	"strconv"
+)
+
+func main() {
+	var text [dynamic]byte
+	defer free(text)
+	x := uint64(88172645463325252)
+	digits, wrong := 0, 0
+	for i := 0; i < 1000000; i++ {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+		// From 2^-100 to 2^100, all bits of the fraction used.
+		f := math.Float64frombits(x&(1<<52-1) | (923+x>>52%200)<<52)
+		text = text[:0]
+		text = strconv.AppendFloat(text, f, 'g', -1, 64)
+		digits += len(text)
+		for _, c := range text {
+			wrong = wrong*31 + int(c)
+		}
+	}
+	println(digits, wrong)
+}

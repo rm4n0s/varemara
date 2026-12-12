@@ -1,0 +1,25 @@
+// A million integers, sorted.
+package main
+
+import "sort"
+
+func main() {
+	list := make([]int, 1000000)
+	defer free(list)
+	x := uint64(88172645463325252)
+	for i := range list {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+		list[i] = int(x >> 1)
+	}
+	sort.Ints(list)
+	sum := 0
+	for i, v := range list {
+		if i > 0 && list[i-1] > v {
+			println("not sorted at", i)
+		}
+		sum = sum*31 + v
+	}
+	println(sum)
+}

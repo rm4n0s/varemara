@@ -1,0 +1,31 @@
+// A map with a million strings as keys: put in, looked up, half of them
+// deleted.
+package main
+
+import (
+	"mem"
+	"strconv"
+)
+
+func main() {
+	arena := mem.NewArena(1 << 20)
+	defer arena.Destroy()
+	keys := make([]string, 1000000)
+	defer free(keys)
+	for i := range keys {
+		keys[i] = strconv.Itoa(i*7919, arena.Allocator())
+	}
+	m := make(map[string]int)
+	defer free(m)
+	for i, k := range keys {
+		m[k] = i
+	}
+	sum := 0
+	for i := len(keys) - 1; i >= 0; i-- {
+		sum = sum*31 + m[keys[i]]
+	}
+	for i := 0; i < len(keys); i += 2 {
+		delete(m, keys[i])
+	}
+	println(len(m), sum)
+}

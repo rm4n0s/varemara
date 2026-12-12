@@ -34,4 +34,28 @@
 
 **The processor of this machine saves power**: it runs at half its speed for the first seconds of work. The script therefore builds for some seconds before it measures. Without that the small programs take up to twice the time.
 
-**What the numbers say.** The native backend builds the program of 10,000 functions 19 times as fast as `gcc -O0` and 60 times as fast as `gcc -O2`, and that of 50,000 functions 17 and 56 times as fast. Writing machine code, linking and writing the file are together a tenth of a build: the rest is the front end, above all checking and lowering, which run on one processor and which the C backend needs too. No stage takes more than half of the time. What it costs is the speed of the program: the one of 50,000 functions runs 3.5 times as long as that of `gcc -O0` and 6 times as long as that of `gcc -O2`. The times of the small programs are mostly the start of a process. Programs that do real work are measured in step 18.2.
+**What the numbers say.** The native backend builds the program of 10,000 functions 19 times as fast as `gcc -O0` and 60 times as fast as `gcc -O2`, and that of 50,000 functions 17 and 56 times as fast. Writing machine code, linking and writing the file are together a tenth of a build: the rest is the front end, above all checking and lowering, which run on one processor and which the C backend needs too. No stage takes more than half of the time. What it costs is the speed of the program: the one of 50,000 functions runs 3.5 times as long as that of `gcc -O0` and 6 times as long as that of `gcc -O2`. The times of the small programs are mostly the start of a process. Programs that do real work are measured below.
+
+## How fast the programs run, and the builds of this repository (step 18.2)
+
+`scripts/bench-run.sh` builds the programs of `testdata/bench` in three ways and runs them: `floats` writes a million numbers with `strconv` and reads them back, `game` is the game of `examples/outcomes` for 100,000 ticks, `ints` sorts a million integers, `maps` has a map with a million strings as keys, and `values` writes a large value as JSON and reads it back, twenty times.
+
+| run time, ms | native | C, `gcc -O0` | C, `gcc -O2` |
+|---|---|---|---|
+| `floats` | 499 | 538 | 123 |
+| `game` | 173 | 170 | 65 |
+| `ints` | 478 | 440 | 102 |
+| `maps` | 915 | 974 | 389 |
+| `values` | 2106 | 2109 | 649 |
+
+Then it builds everything that the repository has, without the cache, as many programs at a time as the machine has processors, and runs the tests of the library.
+
+| time of all builds, s | native | C, `gcc -O0` | C, `gcc -O2` |
+|---|---|---|---|
+| the 317 programs of `testdata/run` | 5.6 | 16.2 | 44.9 |
+| the 8 examples | 0.6 | 2.1 | 5.7 |
+| `varemara test std/...`, the tests included | 13.9 | 29.8 | 49.8 |
+
+**What was measured.** 2026-12-12, the compiler of step 18.2, on the machine of step 14.7. A run time is the shortest of five runs, with the start of the process in it; a build time is one build of everything. A second measurement gave the same within eight percent for the programs and within twelve for the builds, but for the eight examples with `gcc -O2`, which took 7.6 seconds there.
+
+**What the numbers say.** A native program is as fast as one of `gcc -O0`, within nine percent either way: both keep every variable in memory and leave the code as it was written. The optimizer of gcc makes the same programs 2.3 to 4.7 times as fast, so `-release` is what a program is shipped with. For that the native build of everything takes a third of the time of `gcc -O0` and an eighth of the time of `gcc -O2`, and needs no C compiler. The tests of the library gain less, since running them is a part of the time: 14 seconds natively, 30 and 50 through gcc.

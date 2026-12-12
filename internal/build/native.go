@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/rm4n0s/errors"
 
@@ -185,7 +186,13 @@ func writeExecutable(name string, img *obj.Image, opts obj.ExeOptions) error {
 
 // writeProgram writes a file that can be run. An executable that runs cannot
 // be written over, so an old one is removed first.
+//
+// No other goroutine starts a process while the file is open: the new process
+// would have it open too until it runs its own program, and the system does not
+// run a file that somebody has open for writing ("text file busy").
 func writeProgram(name string, write func(w io.Writer) error) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
 		return errors.NewErr(obj.TagExeWriteFailed, err).SetMetadata("file", name)
 	}

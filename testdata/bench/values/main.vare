@@ -1,0 +1,55 @@
+// A large value, written as JSON and read back, twenty times.
+package main
+
+import "encoding/json"
+
+type Item struct {
+	Name  string
+	Price float64
+	Count int
+	Tags  []string
+	Open  bool
+}
+
+type Order struct {
+	Number int
+	Buyer  string
+	Items  []Item
+	Notes  map[string]string
+}
+
+func main() {
+	tags := []string{"new", "small", "for the \"garden\""}
+	orders := make([]Order, 2000)
+	defer free(orders)
+	items := make([]Item, 5*len(orders))
+	defer free(items)
+	for i := range items {
+		items[i] = Item{Name: "an item with a name", Price: float64(i) * 1.37, Count: i % 9, Tags: tags[:i%4], Open: i%3 == 0}
+	}
+	notes := map[string]string{"gift": "with a ribbon", "door": "the green one"}
+	defer free(notes)
+	for i := range orders {
+		orders[i] = Order{Number: i, Buyer: "somebody", Items: items[5*i : 5*i+5], Notes: notes}
+	}
+	size, count := 0, 0
+	for round := 0; round < 20; round++ {
+		text, err := json.Marshal(orders)
+		if err != nil {
+			println("Marshal:", err)
+			return
+		}
+		size += len(text)
+		var back []Order
+		if err := json.Unmarshal(text, &back); err != nil {
+			println("Unmarshal:", err)
+			return
+		}
+		for _, o := range back {
+			count += o.Number + len(o.Items) + len(o.Notes) + o.Items[4].Count
+		}
+		json.Free(&back)
+		free(text)
+	}
+	println(size, count)
+}

@@ -1990,3 +1990,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`-cc` alone chooses C.** The plan names `-release` and `-sanitize` only, but who writes `-cc clang` wants clang. With `-backend native` the flag was refused until now; it names the compiler for the C of the program instead (16.2).
   - **`build` and `run` have `-v` too**, only for that line.
   - **`-keep` gives what the backend wrote**, so without `-backend c` it is no C any more. `scripts/proof.sh -keep` names the C backend.
+
+## 18.2 Measurements
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-18.2-measure
+- **Summary:** how fast programs run that each backend wrote, and how long the builds of everything in this repository take: native programs run as fast as those of `gcc -O0` and are built in a third of the time.
+- **Main files:** `scripts/bench-run.sh`, `testdata/bench/` (five programs), `docs/BENCHMARKS.md`.
+- **Tests:** the script compares the output of the three builds of each program and stops when one differs. `TestProgramNotBusy`, below.
+- **Deviations and follow-ups:**
+  - **The sort, the map and the floats** are programs of their own and no benchmarks of the library: `varemara test -bench` comes with step 25.1.
+  - **The shortest time of five runs** and not the middle one, as 14.7 has it: other programs were open on the machine.
+  - **Found while measuring, and fixed:** `varemara test dir/...` failed once in ten or twenty runs with "text file busy". While one goroutine wrote a program another one started a process, which had the file open for a moment. No process is started any more while a program is being written (`writeProgram` in `internal/build/native.go`); the test fails every time without that.
