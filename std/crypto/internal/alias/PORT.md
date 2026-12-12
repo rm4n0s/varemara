@@ -28,4 +28,8 @@ No function is a loop.
 
 ## Tests
 
-Go's package has none. `varemara_test.vare` has one: the same slice, neighbours, a part, and nothing. `Extend` is tested from `crypto/cipher` (`TestGrow`) and from `cryptotest`.
+| Go's file | Tests there | Ported | Left out |
+|---|---|---|---|
+| `crypto/internal/fips140test/alias_test.go` | 1 | 1 | |
+
+Go's package has no test file of its own: `TestAliasing` stands with the tests of the cryptographic module. `varemara_test.vare` adds one test: the same slice, neighbours, a part, and nothing. `Extend` is tested from `crypto/cipher` (`TestGrow`) and from `cryptotest`.

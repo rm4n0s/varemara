@@ -15,6 +15,10 @@ The work of `crypto/hkdf`, whose PORT.md says what is general, and without its c
 
 - `cast.go` (the self-test of FIPS 140-3) is a test of `crypto/hkdf`, and the service indicator is not ported, as the plan says.
 
+## Errors and their tags
+
+No tag, and no function of Go's package returns an error. `Expand` and `Key` panic with `hkdf: counter overflow` for more than 255 times the size of the hash, as Go's do; `crypto/hkdf` looks at the length first and fails with its tag `KeyLengthTooLarge`.
+
 ## Memory
 
 As in `crypto/hkdf`: one block of `a` for the result.

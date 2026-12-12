@@ -2,6 +2,8 @@
 
 Source: Go 1.27.3, `reference/go/src/crypto/x509/pkix` (`pkix.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
+Ported from audited code; this port itself has not been audited.
+
 The structures of a name, an extension and an algorithm identifier that `crypto/x509` reads. All of them are here, but for the ones of the old form of revocation lists and of certificate requests.
 
 `go run ./cmd/portcheck crypto/x509/pkix` prints nothing for this package.

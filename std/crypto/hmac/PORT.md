@@ -28,6 +28,16 @@ HMAC over any hash of the library. All of Go's package is here.
 
 No exported name. `boring`, the service indicator and the modes of FIPS 140-3, with the marks for TLS 1.3 (`MarkAsUsedInKDF`), are not ported, as the plan says. `MarshalBinary` is not here, and not in Go.
 
+## Errors and their tags
+
+No tag. `New` does not fail, in Go either, and `Write` and `Clone` are `cant` for `io.Writer` and `hash.Cloner` and never fail.
+
+| Go | Here | Metadata |
+|---|---|---|
+| `Clone` returns an error that wraps `errors.ErrUnsupported` for a hash without `Clone` | cannot happen: the hash is a value that is copied | |
+| `New` panics for a function that gives the same hash twice | cannot happen, see "Changed" | |
+| none: no program has a zero value of the type | a panic at the first use of a zero `HMAC`, `crypto/hmac: use of an HMAC that New did not make` | |
+
 ## Memory
 
 - An `HMAC[H]` is a value without memory of its own; a copy of it goes on by itself.

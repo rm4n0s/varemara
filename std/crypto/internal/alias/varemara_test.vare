@@ -2,7 +2,7 @@ package alias
 
 import "testing"
 
-// Go has no test of this package.
+// Cases beside the ones of TestAliasing, which is in alias_test.vare.
 
 func TestOverlap(t *testing.T) {
 	var b [20]byte
