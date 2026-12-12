@@ -1,0 +1,22 @@
+package main
+
+// BufferOverlap of cryptotest/aead.go: the additional data is in the room of the
+// array.
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
+
+func main() {
+	var key, iv [16]byte
+	block, _ := aes.NewCipher(key[:])
+	gcm, _ := cipher.NewGCM(&block)
+	sealed := gcm.Seal(nil, iv[:12], iv[:], nil)
+	buf := make([dynamic]byte, 40, 60)
+	data := buf[10:20]
+	buf = buf[:0]
+	if err := gcm.Open(&buf, iv[:12], sealed[:20], nil); err != nil {
+		println(err.Message, len(buf))
+	}
+	_ = gcm.Open(&buf, iv[:12], sealed[:], data)
+}

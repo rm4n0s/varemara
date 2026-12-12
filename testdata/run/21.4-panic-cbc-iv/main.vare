@@ -1,0 +1,15 @@
+package main
+
+// WrongIVLen of cryptotest/blockmode.go.
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
+
+func main() {
+	var key, iv [16]byte
+	block, _ := aes.NewCipher(key[:])
+	cbc := cipher.NewCBCDecrypter(&block, iv[:])
+	println(cbc.BlockSize())
+	cbc = cipher.NewCBCDecrypter(&block, iv[:15])
+}

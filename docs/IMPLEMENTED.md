@@ -2435,3 +2435,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The compiler works out more type arguments:** in `P interface{ *T; io.Writer }` the parameter `P` comes from `T`, as in Go. Before, only a constraint of one type and nothing else gave it.
   - **Left out:** the Wycheproof vectors, which are in a module that is not here.
   - **`hmac` is one package**, since a generic type has no alias; the packages under `crypto` import it.
+
+## 21.4 AES and the modes of block ciphers
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.4-aes
+- **Summary:** AES with tables, as Go's generic code, and CBC, CFB, CTR, OFB and GCM over any block cipher, as values without memory of their own.
+- **Main files:** `std/crypto/{aes,cipher}`, `std/crypto/internal/aes` with `gcm`, `std/crypto/internal/alias/extend.vare`, `std/crypto/internal/cryptotest` (`block`, `blockmode`, `stream`, `aead`); one question.
+- **Tests:** 40: 5 in `aes`, 22 in `cipher`, 8 in `internal/aes`, 5 in `internal/cryptotest`, with the vectors of FIPS 197, SP 800-38A and Go's for GCM; `testdata/run/21.4-ciphers` (all modes and key sizes; the output is Go's) and ten programs `21.4-panic-*`.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent:** aes 2 / 2 / 0 of 4 (`KeySizeError` is a tag), cipher 18 / 1 / 0 of 19 (`NewGCMWithRandomNonce` waits for step 21.6).
+  - **AES is not constant in time** here: it reads tables at secret places, as Go does where it has no instructions for AES. GHASH and the comparison of the tag are.
+  - **For M24 and M25:** the instructions for AES and `PCLMULQDQ`/`PMULL` are the first candidates of the library, for the speed and because AES becomes constant in time (`std/crypto/internal/aes/PORT.md`). Now: GCM about 8 MB/s natively, 45 with clang.
+  - **Left out:** Go's types of GCM with a counter in their nonce, which differ only under FIPS 140-3; CMAC; the Wycheproof vectors.

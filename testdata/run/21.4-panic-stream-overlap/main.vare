@@ -1,0 +1,17 @@
+package main
+
+// BufferOverlap of cryptotest/stream.go: the two share one byte.
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
+
+func main() {
+	var key, iv [16]byte
+	block, _ := aes.NewCipher(key[:])
+	var buf [40]byte
+	s := cipher.NewCTR(&block, iv[:])
+	s.XORKeyStream(buf[:20], buf[:20])
+	println(buf[0], buf[19], buf[20])
+	s.XORKeyStream(buf[19:39], buf[:20])
+}

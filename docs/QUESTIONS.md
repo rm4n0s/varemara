@@ -2268,3 +2268,13 @@ That is 170 steps after the ones that are waiting now.
 **What it costs.** A program that chooses the hash when it runs (TLS, JWT, a certificate) writes a `switch` with one call for each hash, or keeps the result as a `hash.Hash` that it made with `new(HMAC[sha256.Digest])`. Each hash that a program uses has its own copy of the code.
 
 **If you choose otherwise.** `New(h func(mem.Allocator) hash.Hash, key, a)` with two or three blocks for each HMAC, a `Free`, and a function in each package of hashes that returns the interface.
+
+## 152. The modes of `crypto/cipher` are values (2026-12-12, step 21.4)
+
+**The question.** In Go `cipher.NewGCM(block)` and the other functions return an interface over memory that the collector frees. The plan says that `Seal` and `Open` append to a `[dynamic]byte`, and nothing about the results of the functions.
+
+**What I chose.** As for the hashes: `NewGCM`, `NewCTR`, `NewCBCEncrypter` and the others return values (`GCM`, `CTR`, `CBCEncrypter`), whose address is the interface. Nothing is allocated and nothing is freed. A mode has a copy of an AES block; any other block must stay where it is. A mode has room for blocks of 128 bytes, the largest of any known cipher, and panics for a larger one.
+
+`Open` takes a pointer to the array, `try gcm.Open(&plaintext, nonce, sealed, ad)`, since a function that fails returns nothing and the caller would lose its array (as `hex.AppendDecode`). `Seal` cannot fail and returns the array, as `append`.
+
+**If you choose otherwise.** With `NewGCM(block, a) AEAD` each mode is one block to free, and blocks can have any size. `Open` could return the plaintext in new memory and leave the array of the caller alone; then nothing is deciphered in place.

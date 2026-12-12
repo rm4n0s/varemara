@@ -1,0 +1,21 @@
+package main
+
+// BufferOverlap of cryptotest/aead.go: the text is in the room of the array, one
+// byte behind its place.
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
+
+func main() {
+	var key, iv [16]byte
+	block, _ := aes.NewCipher(key[:])
+	gcm, _ := cipher.NewGCM(&block)
+	buf := make([dynamic]byte, 40, 60)
+	text, shifted := buf[:40], buf[1:]
+	buf = buf[:0]
+	buf = gcm.Seal(buf, iv[:12], text, nil)
+	println(len(buf))
+	buf = buf[:0]
+	buf = gcm.Seal(buf, iv[:12], shifted, nil)
+}

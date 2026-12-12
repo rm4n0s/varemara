@@ -1,0 +1,110 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/aes/aes.go.
+
+// Package aes has the block cipher AES and the modes CBC and CTR over it, for
+// crypto/aes and crypto/cipher.
+package aes
+
+import (
+	"crypto/internal/alias"
+)
+
+// BlockSize is the AES block size in bytes.
+const BlockSize = 16
+
+// A Block is an instance of AES using a particular key.
+// It is safe for concurrent use. It is a value without memory of its own, and a
+// copy of it is the same cipher. Its address is a [crypto/cipher.Block].
+type Block struct {
+	rounds int
+	// Round keys, where only the first (rounds + 1) × (128 ÷ 32) words are used.
+	enc [60]uint32
+	dec [60]uint32
+}
+
+const (
+	// AES-128 has 128-bit keys, 10 rounds, and uses 11 128-bit round keys
+	// (11×128÷32 = 44 32-bit words).
+
+	// AES-192 has 192-bit keys, 12 rounds, and uses 13 128-bit round keys
+	// (13×128÷32 = 52 32-bit words).
+
+	// AES-256 has 256-bit keys, 14 rounds, and uses 15 128-bit round keys
+	// (15×128÷32 = 60 32-bit words).
+
+	aes128KeySize = 16
+	aes192KeySize = 24
+	aes256KeySize = 32
+
+	aes128Rounds = 10
+	aes192Rounds = 12
+	aes256Rounds = 14
+)
+
+// roundKeysSize returns the number of uint32 of c.end or c.dec that are used.
+func (b *Block) roundKeysSize() int {
+	return (b.rounds + 1) * (128 / 32)
+}
+
+// New returns the cipher with the given key, which is the AES key, either 16, 24,
+// or 32 bytes to select AES-128, AES-192, or AES-256. It allocates nothing.
+//
+// It fails with InvalidKeySize for a key of another length.
+func New(key []byte) Block cant InvalidKeySize {
+	var c Block
+	switch len(key) {
+	case aes128KeySize:
+		c.rounds = aes128Rounds
+	case aes192KeySize:
+		c.rounds = aes192Rounds
+	case aes256KeySize:
+		c.rounds = aes256Rounds
+	default:
+		fail InvalidKeySize("crypto/aes: invalid key size", size: len(key))
+	}
+	expandKeyGeneric(&c, key)
+	return c
+}
+
+// BlockSize returns the AES block size, 16.
+func (c *Block) BlockSize() int { return BlockSize }
+
+// Encrypt encrypts the first block of src into dst. The two overlap entirely or
+// not at all. It panics when one is shorter than a block.
+func (c *Block) Encrypt(dst, src []byte) {
+	if len(src) < BlockSize {
+		panic("crypto/aes: input not full block")
+	}
+	if len(dst) < BlockSize {
+		panic("crypto/aes: output not full block")
+	}
+	if alias.InexactOverlap(dst[:BlockSize], src[:BlockSize]) {
+		panic("crypto/aes: invalid buffer overlap")
+	}
+	encryptBlockGeneric(c, dst, src)
+}
+
+// Decrypt decrypts the first block of src into dst. The two overlap entirely or
+// not at all. It panics when one is shorter than a block.
+func (c *Block) Decrypt(dst, src []byte) {
+	if len(src) < BlockSize {
+		panic("crypto/aes: input not full block")
+	}
+	if len(dst) < BlockSize {
+		panic("crypto/aes: output not full block")
+	}
+	if alias.InexactOverlap(dst[:BlockSize], src[:BlockSize]) {
+		panic("crypto/aes: invalid buffer overlap")
+	}
+	decryptBlockGeneric(c, dst, src)
+}
+
+// EncryptBlockInternal applies the AES encryption function to one block.
+//
+// It checks nothing: it is an internal function meant only for the gcm package.
+func EncryptBlockInternal(c *Block, dst, src []byte) {
+	encryptBlockGeneric(c, dst, src)
+}

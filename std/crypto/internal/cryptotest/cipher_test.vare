@@ -1,0 +1,123 @@
+package cryptotest
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"testing"
+)
+
+// The tests of crypto/cipher that go through TestBlockMode, TestStream and
+// TestAEAD, from cbc_test.go, cfb_test.go, ctr_test.go, ofb_test.go and
+// gcm_test.go there. This package imports crypto/cipher, whose own tests can
+// therefore not import it. Where Go's tests have DES, these have AES behind
+// another type, which the modes do not know.
+
+type wrapper struct {
+	block *aes.Block
+}
+
+func (w *wrapper) BlockSize() int          { return w.block.BlockSize() }
+func (w *wrapper) Encrypt(dst, src []byte) { w.block.Encrypt(dst, src) }
+func (w *wrapper) Decrypt(dst, src []byte) { w.block.Decrypt(dst, src) }
+
+// eachBlock runs f with AES of the three sizes and with the wrapped one.
+func eachBlock(t *testing.T, f func(t *testing.T, b cipher.Block)) {
+	for i, name := range []string{"AES-128", "AES-192", "AES-256", "Wrapped"} {
+		t.Run(name, func(t *testing.T) {
+			rng := NewRand(t)
+			block, err := aes.NewCipher(rng.Bytes(16 + 8*(i%3)))
+			if err != nil {
+				t.Fatalf("NewCipher: %v", err)
+			}
+			if i == 3 {
+				w := wrapper{&block}
+				f(t, &w)
+				return
+			}
+			f(t, &block)
+		})
+	}
+}
+
+// temp returns a copy of v in memory of context.temp.
+func temp[T any](v T) *T {
+	p := new(T, context.temp)
+	*p = v
+	return p
+}
+
+// Test CBC Blockmode against the general cipher.BlockMode interface tester
+func TestCBCBlockMode(t *testing.T) {
+	eachBlock(t, func(t *testing.T, b cipher.Block) {
+		TestBlockMode(t, b, func(b cipher.Block, iv []byte) cipher.BlockMode {
+			return temp(cipher.NewCBCEncrypter(b, iv))
+		}, func(b cipher.Block, iv []byte) cipher.BlockMode {
+			return temp(cipher.NewCBCDecrypter(b, iv))
+		})
+	})
+}
+
+func TestCFBStream(t *testing.T) {
+	eachBlock(t, func(t *testing.T, b cipher.Block) {
+		rng := NewRand(t)
+		iv := rng.Bytes(b.BlockSize())
+		t.Run("Encrypter", func(t *testing.T) {
+			TestStreamWithoutXOR(t, func() cipher.Stream { return temp(cipher.NewCFBEncrypter(b, iv)) })
+		})
+		t.Run("Decrypter", func(t *testing.T) {
+			TestStreamWithoutXOR(t, func() cipher.Stream { return temp(cipher.NewCFBDecrypter(b, iv)) })
+		})
+	})
+}
+
+func TestCTRStream(t *testing.T) {
+	eachBlock(t, func(t *testing.T, b cipher.Block) {
+		rng := NewRand(t)
+		iv := rng.Bytes(b.BlockSize())
+		TestStream(t, func() cipher.Stream { return temp(cipher.NewCTR(b, iv)) })
+	})
+}
+
+func TestOFBStream(t *testing.T) {
+	eachBlock(t, func(t *testing.T, b cipher.Block) {
+		rng := NewRand(t)
+		iv := rng.Bytes(b.BlockSize())
+		TestStream(t, func() cipher.Stream { return temp(cipher.NewOFB(b, iv)) })
+	})
+}
+
+// Test GCM against the general cipher.AEAD interface tester. Go's test has the
+// long texts for each of the five sizes.
+func TestGCMAEAD(t *testing.T) {
+	eachBlock(t, func(t *testing.T, b cipher.Block) {
+		// Test GCM with the current AES block with the standard nonce and tag
+		// sizes.
+		gcm, err := cipher.NewGCM(b)
+		if err != nil {
+			t.Fatalf("NewGCM: %v", err)
+		}
+		if b.BlockSize() == 16 {
+			TestAEAD(t, &gcm)
+		}
+
+		// Test non-standard tag sizes.
+		t.Run("MinTagSize", func(t *testing.T) {
+			gcm, err := cipher.NewGCMWithTagSize(b, 12)
+			if err != nil {
+				t.Fatalf("NewGCMWithTagSize: %v", err)
+			}
+			TestAEADShort(t, &gcm)
+		})
+
+		// Test non-standard nonce sizes.
+		for _, nonceSize := range []int{1, 16, 100} {
+			t.Run([]string{1: "NonceSize-1", 16: "NonceSize-16", 100: "NonceSize-100"}[nonceSize], func(t *testing.T) {
+				gcm, err := cipher.NewGCMWithNonceSize(b, nonceSize)
+				if err != nil {
+					t.Fatalf("NewGCMWithNonceSize: %v", err)
+				}
+				TestAEADShort(t, &gcm)
+			})
+		}
+	})
+}

@@ -1,0 +1,60 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/cipher/io.go.
+
+package cipher
+
+import "io"
+
+// The Stream* objects are so simple that all their members are public. Users
+// can create them themselves.
+
+// StreamReader wraps a [Stream] into an [io.Reader]. It calls XORKeyStream
+// to process each slice of data which passes through.
+type StreamReader struct {
+	S Stream
+	R io.Reader
+}
+
+// Read reads from R into dst and deciphers what it read. It fails as R does.
+func (r StreamReader) Read(dst []byte) int cant {
+	n := try r.R.Read(dst)
+	r.S.XORKeyStream(dst[:n], dst[:n])
+	return n
+}
+
+// StreamWriter wraps a [Stream] into an io.Writer. It calls XORKeyStream
+// to process each slice of data which passes through. If any [StreamWriter.Write]
+// call returns short then the StreamWriter is out of sync and must be discarded.
+// A StreamWriter has no internal buffering; [StreamWriter.Close] does not need
+// to be called to flush write data.
+type StreamWriter struct {
+	S Stream
+	W io.Writer
+}
+
+// Write writes src to W, enciphered. It fails as W does, and with ShortWrite when
+// W wrote less.
+//
+// It takes len(src) bytes of context.allocator and gives them back before it
+// returns.
+func (w StreamWriter) Write(src []byte) int cant ShortWrite {
+	c := make([]byte, len(src))
+	defer free(c)
+	w.S.XORKeyStream(c, src)
+	n := try w.W.Write(c)
+	if n != len(src) { // should never happen
+		fail ShortWrite("short write", written: n)
+	}
+	return n
+}
+
+// Close closes the underlying Writer and fails as that does, if the Writer
+// is also an io.Closer. Otherwise it does nothing.
+func (w StreamWriter) Close() cant {
+	if c, ok := w.W.(io.Closer); ok {
+		try c.Close()
+	}
+}

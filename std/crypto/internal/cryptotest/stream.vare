@@ -1,0 +1,184 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/cryptotest/stream.go.
+
+package cryptotest
+
+import (
+	"bytes"
+	"crypto/cipher"
+	"crypto/subtle"
+	"fmt"
+	"testing"
+)
+
+// Each test is executed with each of the buffer lengths in bufLens.
+var bufLens = []int{0, 1, 3, 4, 8, 10, 15, 16, 20, 32, 50, 4096, 5000}
+
+const bufCap = 10000
+
+// MakeStream returns a cipher.Stream instance, which is memory of context.temp:
+// nothing here frees it.
+//
+// Multiple calls to MakeStream must return equivalent instances,
+// so for example the key and/or IV must be fixed.
+type MakeStream func() cipher.Stream
+
+// TestStream performs a set of tests on cipher.Stream implementations,
+// checking the documented requirements of XORKeyStream.
+//
+// Go's test also looks for the panics of XORKeyStream. A panic ends the program
+// here: see testdata/run/21.4-panic-*.
+func TestStream(t *testing.T, ms MakeStream) {
+	t.Run("XORSemantics", func(t *testing.T) {
+		// Test that XORKeyStream inverts itself for encryption/decryption.
+		t.Run("Roundtrip", func(t *testing.T) {
+			rng := NewRand(t)
+			for _, length := range bufLens {
+				plaintext := rng.Bytes(length)
+
+				ciphertext := zeros(length)
+				decrypted := zeros(length)
+
+				ms().XORKeyStream(ciphertext, plaintext) // Encrypt plaintext
+				ms().XORKeyStream(decrypted, ciphertext) // Decrypt ciphertext
+				if !bytes.Equal(decrypted, plaintext) {
+					t.Errorf("%d: plaintext is different after an encrypt/decrypt cycle; got %s, want %s", length, truncateHex(decrypted), truncateHex(plaintext))
+				}
+			}
+		})
+
+		// Test that XORKeyStream behaves the same as directly XORing
+		// plaintext with the stream.
+		t.Run("DirectXOR", func(t *testing.T) {
+			rng := NewRand(t)
+			for _, length := range bufLens {
+				plaintext := rng.Bytes(length)
+
+				// Encrypting all zeros should reveal the stream itself
+				stream, directXOR := zeros(length), zeros(length)
+				ms().XORKeyStream(stream, stream)
+				// Encrypt plaintext by directly XORing the stream
+				subtle.XORBytes(directXOR, stream, plaintext)
+
+				// Encrypt plaintext with XORKeyStream
+				ciphertext := zeros(length)
+				ms().XORKeyStream(ciphertext, plaintext)
+				if !bytes.Equal(ciphertext, directXOR) {
+					t.Errorf("%d: xor semantics were not preserved; got %s, want %s", length, truncateHex(ciphertext), truncateHex(directXOR))
+				}
+			}
+		})
+	})
+
+	TestStreamWithoutXOR(t, ms)
+}
+
+// TestStreamWithoutXOR is TestStream for CFB, which implements cipher.Stream but
+// does not follow XOR semantics. (Go's test looks at its own name.)
+func TestStreamWithoutXOR(t *testing.T, ms MakeStream) {
+	t.Run("EmptyInput", func(t *testing.T) {
+		rng := NewRand(t)
+
+		src, dst := zeros(100), rng.Bytes(100)
+		before := bytes.Clone(dst, context.temp)
+
+		ms().XORKeyStream(dst, src[:0])
+		if !bytes.Equal(dst, before) {
+			t.Errorf("XORKeyStream modified dst on empty input; got %s, want %s", truncateHex(dst), truncateHex(before))
+		}
+	})
+
+	t.Run("AlterInput", func(t *testing.T) {
+		rng := NewRand(t)
+		src, dst := rng.Bytes(bufCap), zeros(bufCap)
+		before := bytes.Clone(src, context.temp)
+
+		for _, length := range bufLens {
+			ms().XORKeyStream(dst[:length], src[:length])
+			if !bytes.Equal(src, before) {
+				t.Errorf("%d: XORKeyStream modified src; got %s, want %s", length, truncateHex(src), truncateHex(before))
+			}
+		}
+	})
+
+	t.Run("Aliasing", func(t *testing.T) {
+		rng := NewRand(t)
+
+		expectedOutput := zeros(bufCap)
+
+		for _, length := range bufLens {
+			// Record what output is when src and dst are different
+			buff := rng.Bytes(length)
+			ms().XORKeyStream(expectedOutput[:length], buff)
+
+			// Check that the same output is generated when src=dst alias to the same
+			// memory
+			ms().XORKeyStream(buff, buff)
+			if !bytes.Equal(buff, expectedOutput[:length]) {
+				t.Errorf("block cipher produced different output when dst = src; got %s, want %s", truncateHex(buff), truncateHex(expectedOutput[:length]))
+			}
+		}
+	})
+
+	// Go's test calls for a dst that is too short, which is a panic. Here dst is
+	// longer, and what is behind the length of src must stay.
+	t.Run("OutOfBoundsWrite", func(t *testing.T) { // Issue 21104
+		rng := NewRand(t)
+
+		plaintext := rng.Bytes(bufCap)
+		ciphertext := bytes.Clone(plaintext, context.temp)
+
+		for _, length := range bufLens {
+			copy(ciphertext, plaintext) // Reset ciphertext buffer
+
+			ms().XORKeyStream(ciphertext, plaintext[:length])
+
+			if !bytes.Equal(ciphertext[length:], plaintext[length:]) {
+				t.Errorf("%d: XORKeyStream did out of bounds write; got %s, want %s", length, truncateHex(ciphertext[length:]), truncateHex(plaintext[length:]))
+			}
+		}
+	})
+
+	t.Run("KeepState", func(t *testing.T) {
+		rng := NewRand(t)
+
+		plaintext := rng.Bytes(bufCap)
+		ciphertext := zeros(bufCap)
+
+		// Make one long call to XORKeyStream
+		ms().XORKeyStream(ciphertext, plaintext)
+
+		for _, step := range bufLens {
+			if step == 0 {
+				continue
+			}
+
+			dst := zeros(bufCap)
+
+			// Make a bunch of small calls to (stateful) XORKeyStream
+			stream := ms()
+			i := 0
+			for i+step < len(plaintext) {
+				stream.XORKeyStream(dst[i:], plaintext[i:i+step])
+				i += step
+			}
+			stream.XORKeyStream(dst[i:], plaintext[i:])
+
+			if !bytes.Equal(dst, ciphertext) {
+				t.Errorf("step %d: successive XORKeyStream calls returned a different result than a single one; got %s, want %s", step, truncateHex(dst), truncateHex(ciphertext))
+			}
+		}
+	})
+}
+
+func truncateHex(b []byte) string {
+	numVals := 50
+
+	if len(b) <= numVals {
+		return fmt.SprintfIn(context.temp, "%x", b)
+	}
+	return fmt.SprintfIn(context.temp, "%x...", b[:numVals])
+}

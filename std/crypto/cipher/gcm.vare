@@ -1,0 +1,272 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/cipher/gcm.go.
+
+package cipher
+
+import (
+	"crypto/internal/aes"
+	"crypto/internal/aes/gcm"
+	"crypto/internal/alias"
+	"crypto/subtle"
+	"internal/byteorder"
+)
+
+const (
+	gcmBlockSize         = 16
+	gcmStandardNonceSize = 12
+	gcmTagSize           = 16
+	gcmMinimumTagSize    = 12 // NIST SP 800-38D recommends tags with 12 or more bytes.
+)
+
+// A GCM is a cipher with blocks of 128 bits in Galois Counter Mode. It is made with
+// [NewGCM], [NewGCMWithNonceSize] or [NewGCMWithTagSize] and is a value without
+// memory of its own. Its address is an [AEAD]. It is safe for concurrent use.
+type GCM struct {
+	aes   gcm.GCM     // for AES
+	other gcmFallback // for any other cipher: its cipher is not nil
+}
+
+// NewGCM returns the given 128-bit, block cipher wrapped in Galois Counter Mode
+// with the standard nonce length.
+//
+// It fails with WrongBlockSize for a cipher with other blocks.
+//
+// An AES block is copied. Any other block must stay where it is for as long as
+// the GCM is used.
+func NewGCM(cipher Block) GCM cant WrongBlockSize {
+	if sizeOf(cipher) != gcmBlockSize {
+		fail WrongBlockSize("cipher: NewGCM requires 128-bit block cipher", size: cipher.BlockSize())
+	}
+	return newGCM(cipher, gcmStandardNonceSize, gcmTagSize)
+}
+
+// NewGCMWithNonceSize returns the given 128-bit, block cipher wrapped in Galois
+// Counter Mode, which accepts nonces of the given length. The length must not
+// be zero.
+//
+// Only use this function if you require compatibility with an existing
+// cryptosystem that uses non-standard nonce lengths. All other users should use
+// [NewGCM], which is faster and more resistant to misuse.
+//
+// It fails with InvalidNonceSize for a size of zero or less, and as NewGCM does.
+func NewGCMWithNonceSize(cipher Block, size int) GCM cant InvalidNonceSize, WrongBlockSize {
+	if size <= 0 {
+		fail InvalidNonceSize("cipher: the nonce can't have zero length", size: size)
+	}
+	if sizeOf(cipher) != gcmBlockSize {
+		fail WrongBlockSize("cipher: NewGCM requires 128-bit block cipher", size: cipher.BlockSize())
+	}
+	return newGCM(cipher, size, gcmTagSize)
+}
+
+// NewGCMWithTagSize returns the given 128-bit, block cipher wrapped in Galois
+// Counter Mode, which generates tags with the given length.
+//
+// Tag sizes between 12 and 16 bytes are allowed.
+//
+// Only use this function if you require compatibility with an existing
+// cryptosystem that uses non-standard tag lengths. All other users should use
+// [NewGCM], which is more resistant to misuse.
+//
+// It fails with IncorrectTagSize for any other size, and as NewGCM does.
+func NewGCMWithTagSize(cipher Block, tagSize int) GCM cant IncorrectTagSize, WrongBlockSize {
+	if tagSize < gcmMinimumTagSize || tagSize > gcmBlockSize {
+		fail IncorrectTagSize("cipher: incorrect tag size given to GCM", size: tagSize)
+	}
+	if sizeOf(cipher) != gcmBlockSize {
+		fail WrongBlockSize("cipher: NewGCM requires 128-bit block cipher", size: cipher.BlockSize())
+	}
+	return newGCM(cipher, gcmStandardNonceSize, tagSize)
+}
+
+func newGCM(cipher Block, nonceSize, tagSize int) GCM {
+	if c, ok := cipher.(*aes.Block); ok {
+		return GCM{aes: gcm.New(c, nonceSize, tagSize)}
+	}
+	return GCM{other: gcmFallback{cipher: cipher, nonceSize: nonceSize, tagSize: tagSize}}
+}
+
+// NonceSize returns the size of the nonce that must be passed to Seal and Open.
+func (g *GCM) NonceSize() int {
+	if g.other.cipher == nil {
+		return g.aes.NonceSize()
+	}
+	return g.other.nonceSize
+}
+
+// Overhead returns the size of the tag.
+func (g *GCM) Overhead() int {
+	if g.other.cipher == nil {
+		return g.aes.Overhead()
+	}
+	return g.other.tagSize
+}
+
+// Seal encrypts and authenticates plaintext and authenticates additionalData, as
+// [AEAD] says.
+func (g *GCM) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
+	if g.other.cipher == nil {
+		return g.aes.Seal(dst, nonce, plaintext, additionalData)
+	}
+	return g.other.seal(dst, nonce, plaintext, additionalData)
+}
+
+// Open decrypts and authenticates ciphertext and authenticates additionalData, as
+// [AEAD] says.
+func (g *GCM) Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant AuthenticationFailed {
+	ok := false
+	if g.other.cipher == nil {
+		ok = g.aes.Open(dst, nonce, ciphertext, additionalData)
+	} else {
+		ok = g.other.open(dst, nonce, ciphertext, additionalData)
+	}
+	if !ok {
+		fail AuthenticationFailed("cipher: message authentication failed")
+	}
+}
+
+// gcmFallback is only used for non-AES ciphers, which regrettably we
+// theoretically support. It's a copy of the generic implementation from
+// crypto/internal/fips140/aes/gcm/gcm_generic.go, refer to that file for more details.
+type gcmFallback struct {
+	cipher    Block
+	nonceSize int
+	tagSize   int
+}
+
+func (g *gcmFallback) seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
+	if len(nonce) != g.nonceSize {
+		panic("crypto/cipher: incorrect nonce length given to GCM")
+	}
+	if g.nonceSize == 0 {
+		panic("crypto/cipher: incorrect GCM nonce size")
+	}
+	if uint64(len(plaintext)) > uint64((1<<32)-2)*gcmBlockSize {
+		panic("crypto/cipher: message too large for GCM")
+	}
+
+	origLen := len(dst)
+	dst, old := alias.Extend(dst, len(plaintext)+g.tagSize)
+	defer free(old)
+	out := dst[origLen:]
+	if alias.InexactOverlap(out, plaintext) {
+		panic("crypto/cipher: invalid buffer overlap of output and input")
+	}
+	if alias.AnyOverlap(out, additionalData) {
+		panic("crypto/cipher: invalid buffer overlap of output and additional data")
+	}
+
+	var H, counter, tagMask [gcmBlockSize]byte
+	g.cipher.Encrypt(H[:], H[:])
+	deriveCounter(&H, &counter, nonce)
+	gcmCounterCryptGeneric(g.cipher, tagMask[:], tagMask[:], &counter)
+
+	gcmCounterCryptGeneric(g.cipher, out, plaintext, &counter)
+
+	var tag [gcmTagSize]byte
+	gcmAuth(tag[:], &H, &tagMask, out[:len(plaintext)], additionalData)
+	copy(out[len(plaintext):], tag[:])
+
+	return dst
+}
+
+// open is Open. It reports whether the tag is the right one.
+func (g *gcmFallback) open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) bool {
+	if len(nonce) != g.nonceSize {
+		panic("crypto/cipher: incorrect nonce length given to GCM")
+	}
+	if g.tagSize < gcmMinimumTagSize {
+		panic("crypto/cipher: incorrect GCM tag size")
+	}
+
+	if len(ciphertext) < g.tagSize {
+		return false
+	}
+	if uint64(len(ciphertext)) > uint64((1<<32)-2)*gcmBlockSize+uint64(g.tagSize) {
+		return false
+	}
+
+	origLen := len(*dst)
+	ret, old := alias.Extend(*dst, len(ciphertext)-g.tagSize)
+	defer free(old)
+	out := ret[origLen:]
+	*dst = ret
+	*dst = (*dst)[:origLen]
+	if alias.InexactOverlap(out, ciphertext) {
+		panic("crypto/cipher: invalid buffer overlap of output and input")
+	}
+	if alias.AnyOverlap(out, additionalData) {
+		panic("crypto/cipher: invalid buffer overlap of output and additional data")
+	}
+
+	var H, counter, tagMask [gcmBlockSize]byte
+	g.cipher.Encrypt(H[:], H[:])
+	deriveCounter(&H, &counter, nonce)
+	gcmCounterCryptGeneric(g.cipher, tagMask[:], tagMask[:], &counter)
+
+	tag := ciphertext[len(ciphertext)-g.tagSize:]
+	ciphertext = ciphertext[:len(ciphertext)-g.tagSize]
+
+	var expectedTag [gcmTagSize]byte
+	gcmAuth(expectedTag[:], &H, &tagMask, ciphertext, additionalData)
+	if subtle.ConstantTimeCompare(expectedTag[:g.tagSize], tag) != 1 {
+		// We sometimes decrypt and authenticate concurrently, so we overwrite
+		// dst in the event of a tag mismatch. To be consistent across platforms
+		// and to avoid releasing unauthenticated plaintext, we clear the buffer
+		// in the event of an error.
+		for i := range out {
+			out[i] = 0
+		}
+		return false
+	}
+
+	gcmCounterCryptGeneric(g.cipher, out, ciphertext, &counter)
+
+	*dst = ret
+	return true
+}
+
+func deriveCounter(H, counter *[gcmBlockSize]byte, nonce []byte) {
+	if len(nonce) == gcmStandardNonceSize {
+		copy(counter[:], nonce)
+		counter[gcmBlockSize-1] = 1
+	} else {
+		var lenBlock [gcmBlockSize]byte
+		byteorder.BEPutUint64(lenBlock[8:], uint64(len(nonce))*8)
+		gcm.GHASH(counter, H, nonce, lenBlock[:])
+	}
+}
+
+func gcmCounterCryptGeneric(b Block, out, src []byte, counter *[gcmBlockSize]byte) {
+	var mask [gcmBlockSize]byte
+	for len(src) >= gcmBlockSize {
+		b.Encrypt(mask[:], counter[:])
+		gcmInc32(counter)
+
+		subtle.XORBytes(out, src, mask[:])
+		out = out[gcmBlockSize:]
+		src = src[gcmBlockSize:]
+	}
+	if len(src) > 0 {
+		b.Encrypt(mask[:], counter[:])
+		gcmInc32(counter)
+		subtle.XORBytes(out, src, mask[:])
+	}
+}
+
+func gcmInc32(counterBlock *[gcmBlockSize]byte) {
+	ctr := counterBlock[len(counterBlock)-4:]
+	byteorder.BEPutUint32(ctr, byteorder.BEUint32(ctr)+1)
+}
+
+func gcmAuth(out []byte, H, tagMask *[gcmBlockSize]byte, ciphertext, additionalData []byte) {
+	var lenBlock [gcmBlockSize]byte
+	byteorder.BEPutUint64(lenBlock[:8], uint64(len(additionalData))*8)
+	byteorder.BEPutUint64(lenBlock[8:], uint64(len(ciphertext))*8)
+	var S [gcmBlockSize]byte
+	gcm.GHASH(&S, H, additionalData, ciphertext, lenBlock[:])
+	subtle.XORBytes(out, S[:], tagMask[:])
+}

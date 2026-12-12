@@ -1,0 +1,152 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/cipher/cipher.go.
+
+// Package cipher implements standard block cipher modes that can be wrapped
+// around low-level block cipher implementations.
+// See https://csrc.nist.gov/groups/ST/toolkit/BCM/current_modes.html
+// and NIST Special Publication 800-38A.
+package cipher
+
+import "crypto/internal/aes"
+
+// maxBlockSize is the size of the largest block that the modes take, in bytes:
+// it is the one of Threefish-1024. With it a mode has room in itself for what Go
+// allocates.
+const maxBlockSize = 128
+
+// A Block represents an implementation of block cipher
+// using a given key. It provides the capability to encrypt
+// or decrypt individual blocks. The mode implementations
+// extend that capability to streams of blocks.
+type Block interface {
+	// BlockSize returns the cipher's block size.
+	BlockSize() int
+
+	// Encrypt encrypts the first block in src into dst.
+	// Dst and src must overlap entirely or not at all.
+	Encrypt(dst, src []byte)
+
+	// Decrypt decrypts the first block in src into dst.
+	// Dst and src must overlap entirely or not at all.
+	Decrypt(dst, src []byte)
+}
+
+// A Stream represents a stream cipher.
+type Stream interface {
+	// XORKeyStream XORs each byte in the given slice with a byte from the
+	// cipher's key stream. Dst and src must overlap entirely or not at all.
+	//
+	// If len(dst) < len(src), XORKeyStream should panic. It is acceptable
+	// to pass a dst bigger than src, and in that case, XORKeyStream will
+	// only update dst[:len(src)] and will not touch the rest of dst.
+	//
+	// Multiple calls to XORKeyStream behave as if the concatenation of
+	// the src buffers was passed in a single run. That is, Stream
+	// maintains state and does not reset at each XORKeyStream call.
+	XORKeyStream(dst, src []byte)
+}
+
+// A BlockMode represents a block cipher running in a block-based mode (CBC,
+// ECB etc).
+type BlockMode interface {
+	// BlockSize returns the mode's block size.
+	BlockSize() int
+
+	// CryptBlocks encrypts or decrypts a number of blocks. The length of
+	// src must be a multiple of the block size. Dst and src must overlap
+	// entirely or not at all.
+	//
+	// If len(dst) < len(src), CryptBlocks should panic. It is acceptable
+	// to pass a dst bigger than src, and in that case, CryptBlocks will
+	// only update dst[:len(src)] and will not touch the rest of dst.
+	//
+	// Multiple calls to CryptBlocks behave as if the concatenation of
+	// the src buffers was passed in a single run. That is, BlockMode
+	// maintains state and does not reset at each CryptBlocks call.
+	CryptBlocks(dst, src []byte)
+}
+
+// AEAD is a cipher mode providing authenticated encryption with associated
+// data. For a description of the methodology, see
+// https://en.wikipedia.org/wiki/Authenticated_encryption.
+type AEAD interface {
+	// NonceSize returns the size of the nonce that must be passed to Seal
+	// and Open.
+	NonceSize() int
+
+	// Overhead returns the maximum difference between the lengths of a
+	// plaintext and its ciphertext.
+	Overhead() int
+
+	// Seal encrypts and authenticates plaintext, authenticates the
+	// additional data and appends the result to dst, returning the updated
+	// array. The nonce must be NonceSize() bytes long and unique for all
+	// time, for a given key.
+	//
+	// The array grows through the allocator that it holds; one from nil is a
+	// new array of context.allocator.
+	//
+	// To reuse plaintext's storage for the encrypted output, use an array
+	// without bytes whose memory is plaintext:
+	//
+	//	plaintext := buf[:]
+	//	buf = buf[:0]
+	//	buf = aead.Seal(buf, nonce, plaintext, additionalData)
+	//
+	// plaintext may no longer be read then: the array may have grown. Otherwise,
+	// the remaining capacity of dst must not overlap plaintext.
+	// dst and additionalData may not overlap.
+	Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte
+
+	// Open decrypts and authenticates ciphertext, authenticates the
+	// additional data and, if successful, appends the resulting plaintext
+	// to the array at dst. The nonce must be NonceSize()
+	// bytes long and both it and the additional data must match the
+	// value passed to Seal.
+	//
+	// It fails with AuthenticationFailed when they do not match, or when the
+	// ciphertext is not what Seal returned. The array keeps its length then.
+	//
+	// To reuse ciphertext's storage for the decrypted output, use an array
+	// without bytes whose memory is ciphertext, as for Seal. Otherwise, the
+	// remaining capacity of dst must not overlap ciphertext.
+	// dst and additionalData may not overlap.
+	//
+	// Even if the function fails, the contents of dst, up to its capacity,
+	// may be overwritten.
+	Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant AuthenticationFailed
+}
+
+// A keptBlock is the Block of a mode. An AES block is copied, so that the mode
+// does not need the variable any more; any other is used through its interface.
+type keptBlock struct {
+	aes   aes.Block
+	other Block // nil for an AES block
+}
+
+func keep(b Block) keptBlock {
+	if c, ok := b.(*aes.Block); ok {
+		return keptBlock{aes: *c}
+	}
+	return keptBlock{other: b}
+}
+
+func (k *keptBlock) encrypt(dst, src []byte) {
+	if k.other == nil {
+		k.aes.Encrypt(dst, src)
+		return
+	}
+	k.other.Encrypt(dst, src)
+}
+
+// sizeOf returns the size of the blocks of b.
+func sizeOf(b Block) int {
+	size := b.BlockSize()
+	if size < 1 || size > maxBlockSize {
+		panic("crypto/cipher: a block is 1 to 128 bytes")
+	}
+	return size
+}

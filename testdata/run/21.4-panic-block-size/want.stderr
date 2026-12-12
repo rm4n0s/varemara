@@ -1,0 +1,2 @@
+panic: crypto/cipher: a block is 1 to 128 bytes
+route: main->NewCTR->sizeOf

@@ -1,0 +1,52 @@
+# `crypto/aes`, ported
+
+Source: Go 1.27.3, `reference/go/src/crypto/aes` (`aes.go` and the test `aes_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+
+Ported from audited code; this port itself has not been audited.
+
+The block cipher AES. All of Go's package is here. The work is in `crypto/internal/aes`, and the modes are in `crypto/cipher`.
+
+`go run ./cmd/portcheck crypto/aes` prints nothing for this package.
+
+## Constant time
+
+The same as Go's generic code, which is the only one here: **AES reads tables at places that depend on the key and on the data**, so its time depends on them through the caches of the processor. Go has this on a processor without instructions for AES, and says so in the package comment; on x86-64 and arm64 it uses the instructions, and this port does not yet (section SIMD). A program whose attacker can measure times on the same machine should use `crypto/chacha20poly1305`, which has no tables.
+
+## Changed
+
+| Go | Here | Why |
+|---|---|---|
+| `func NewCipher(key []byte) (cipher.Block, error)` | `func NewCipher(key []byte) Block cant InvalidKeySize` | a value without memory of its own, as the hashes: nothing is allocated. Its address is a `cipher.Block` |
+| `type KeySizeError int`, `func (k KeySizeError) Error() string` | the tag `InvalidKeySize` of `NewCipher` | SPEC §17.1 |
+
+`Block` is the type of `crypto/internal/aes`; Go hides it behind the interface.
+
+## Left out
+
+No exported name but the error type above. `boring` is not ported, as the plan says.
+
+## Errors and their tags
+
+| Go | Here | Metadata |
+|---|---|---|
+| `KeySizeError` | the tag `InvalidKeySize` of `NewCipher` | `size` |
+
+Panics, with Go's texts, of `Block.Encrypt` and `Block.Decrypt`: `crypto/aes: input not full block`, `crypto/aes: output not full block`, `crypto/aes: invalid buffer overlap`.
+
+## Memory
+
+A `Block` is a value of 488 bytes with the keys of all rounds. Nothing is allocated. A copy of it is the same cipher, and several threads can use one.
+
+Free zeroes nothing, here as in Go. A program that minds what a key leaves in memory overwrites the variable.
+
+## SIMD
+
+See `std/crypto/internal/aes/PORT.md`: the instructions of the processor for AES are the most important candidate of the library.
+
+## Tests
+
+| Go's file | Tests there | Ported | Left out |
+|---|---|---|---|
+| `aes_test.go` | 4, 3 benchmarks | 3 | `TestExtraMethods` (a method that the interface does not say); the benchmarks: `varemara test` has none yet |
+
+The vectors are those of FIPS 197, as in Go. Go runs its tests with each implementation; here is one. Added in `varemara_test.vare`: `TestInvalidKeySize` and `TestNoMemory`. The programs `testdata/run/21.4-panic-block-*` are the panics, which Go's `cryptotest` catches, and `testdata/run/21.4-ciphers` prints what it prints in Go.

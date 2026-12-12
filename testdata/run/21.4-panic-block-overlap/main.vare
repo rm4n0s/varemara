@@ -1,0 +1,13 @@
+package main
+
+// BufferOverlap of cryptotest/block.go: the two share fifteen bytes.
+import "crypto/aes"
+
+func main() {
+	var key [16]byte
+	block, _ := aes.NewCipher(key[:])
+	var buf [40]byte
+	block.Decrypt(buf[:], buf[:])
+	println(buf[0], buf[15], buf[16])
+	block.Decrypt(buf[1:], buf[:])
+}

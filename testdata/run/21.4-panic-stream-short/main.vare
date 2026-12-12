@@ -1,0 +1,19 @@
+package main
+
+// OutOfBoundsWrite of cryptotest/stream.go and issue21104_test.go of crypto: dst
+// is shorter than src, whatever is behind it.
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
+
+func main() {
+	var key, iv [16]byte
+	block, _ := aes.NewCipher(key[:])
+	src := [10]byte{86, 216, 121, 231, 219, 191, 26, 12, 176, 117}
+	var dst [10]byte
+	s := cipher.NewOFB(&block, iv[:])
+	s.XORKeyStream(dst[:], src[:])
+	println(dst[0], dst[9])
+	s.XORKeyStream(dst[:5], src[:])
+}

@@ -1,0 +1,17 @@
+package main
+
+// PartialBlocks of cryptotest/blockmode.go: CBC is for whole blocks.
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
+
+func main() {
+	var key, iv [16]byte
+	block, _ := aes.NewCipher(key[:])
+	var buf [40]byte
+	cbc := cipher.NewCBCEncrypter(&block, iv[:])
+	cbc.CryptBlocks(buf[:], buf[:32])
+	println(buf[0], buf[31], buf[32])
+	cbc.CryptBlocks(buf[:], buf[:33])
+}

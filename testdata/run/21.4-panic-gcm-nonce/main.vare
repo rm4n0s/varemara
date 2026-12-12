@@ -1,0 +1,16 @@
+package main
+
+// A nonce of another length than the GCM has.
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
+
+func main() {
+	var key, iv [16]byte
+	block, _ := aes.NewCipher(key[:])
+	gcm, _ := cipher.NewGCM(&block)
+	sealed := gcm.Seal(nil, iv[:12], iv[:], nil)
+	println(len(sealed))
+	sealed = gcm.Seal(sealed, iv[:], iv[:], nil)
+}

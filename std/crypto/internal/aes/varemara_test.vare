@@ -1,0 +1,74 @@
+package aes
+
+import (
+	"bytes"
+	"testing"
+)
+
+// TestKnownAnswer is the self-test of Go's package (cast.go).
+func TestKnownAnswer(t *testing.T) {
+	key := []byte{
+		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+		0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+	}
+	iv := []byte{
+		0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+		0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
+	}
+	plaintext := []byte{
+		0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,
+		0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30,
+	}
+	ciphertext := []byte{
+		0xdf, 0x76, 0x26, 0x4b, 0xd3, 0xb2, 0xc4, 0x8d,
+		0x40, 0xa2, 0x6e, 0x7a, 0xc4, 0xff, 0xbd, 0x35,
+	}
+	b, err := New(key)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	var buf [16]byte
+	enc, dec := NewCBCEncrypter(&b, iv), NewCBCDecrypter(&b, iv)
+	enc.CryptBlocks(buf[:], plaintext)
+	if !bytes.Equal(buf[:], ciphertext) {
+		t.Errorf("encrypted: got %x, want %x", buf, ciphertext)
+	}
+	dec.CryptBlocks(buf[:], ciphertext)
+	if !bytes.Equal(buf[:], plaintext) {
+		t.Errorf("decrypted: got %x, want %x", buf, plaintext)
+	}
+}
+
+// TestRoundToBlock: the key stream goes on at the next block.
+func TestRoundToBlock(t *testing.T) {
+	b, _ := New(make([]byte, 16, context.temp))
+	iv := make([]byte, 16, context.temp)
+	var all, part, zero [48]byte
+	whole, c := NewCTR(&b, iv), NewCTR(&b, iv)
+	whole.XORKeyStream(all[:], zero[:])
+	RoundToBlock(&c)
+	c.XORKeyStream(part[:5], zero[:5])
+	RoundToBlock(&c)
+	RoundToBlock(&c)
+	c.XORKeyStream(part[16:], zero[16:])
+	if !bytes.Equal(part[:5], all[:5]) || !bytes.Equal(part[16:], all[16:]) {
+		t.Errorf("got %x, want %x", part, all)
+	}
+}
+
+// TestInvalidKeySize: no key of another length than 16, 24 and 32 bytes is taken.
+func TestInvalidKeySize(t *testing.T) {
+	var key [40]byte
+	for n := range key {
+		_, err := New(key[:n])
+		if n == 16 || n == 24 || n == 32 {
+			if err != nil {
+				t.Errorf("a key of %d bytes: %v", n, err)
+			}
+			continue
+		}
+		if err == nil || !err.HasRoute(New.InvalidKeySize) {
+			t.Errorf("a key of %d bytes: %v, want InvalidKeySize", n, err)
+		}
+	}
+}

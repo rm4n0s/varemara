@@ -1,0 +1,47 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/aes/gcm/gcm.go.
+
+package alias
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Extend returns in with n more bytes behind the ones that it has, which the
+// caller writes. If in has the capacity, head is in itself, and old has no
+// memory. Otherwise head is a new array of the same allocator, and old is in: the
+// caller frees it when nothing reads from it any more. The text of a Seal or an
+// Open may be in the memory of in, so an append, which frees the memory at once,
+// is not what they need.
+//
+// (It is sliceForAppend in Go, of which each package has a copy. Go's collector
+// finds out when the old memory is free.)
+func Extend(in [dynamic]byte, n int) (head, old [dynamic]byte) {
+	total := len(in) + n
+	if cap(in) >= total {
+		in = in[:total]
+		return in, nil
+	}
+	head = make([dynamic]byte, total, allocatorOf(&in))
+	copy(head[:], in[:])
+	return head, in
+}
+
+// allocatorOf returns the allocator that the array holds, and the one of the
+// context for an array that has none yet.
+func allocatorOf(d *[dynamic]byte) mem.Allocator {
+	type dynamic struct { // the layout of a dynamic array (SPEC §16.6)
+		data  unsafe.Pointer
+		len   int
+		cap   int
+		alloc mem.Allocator
+	}
+	if a := (*dynamic)(unsafe.Pointer(d)).alloc; a != nil {
+		return a
+	}
+	return context.allocator
+}

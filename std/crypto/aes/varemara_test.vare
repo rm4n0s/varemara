@@ -1,0 +1,46 @@
+package aes
+
+import (
+	"bytes"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go.
+
+// TestInvalidKeySize: no key of another length than 16, 24 and 32 bytes is taken.
+func TestInvalidKeySize(t *testing.T) {
+	var key [40]byte
+	for n := range key {
+		_, err := NewCipher(key[:n])
+		if n == 16 || n == 24 || n == 32 {
+			if err != nil {
+				t.Errorf("a key of %d bytes: %v", n, err)
+			}
+			continue
+		}
+		if err == nil || !err.HasRoute(NewCipher.InvalidKeySize) {
+			t.Errorf("a key of %d bytes: %v, want InvalidKeySize", n, err)
+		}
+	}
+}
+
+// TestNoMemory: a Block needs no memory, and a copy of it is the same cipher.
+func TestNoMemory(t *testing.T) {
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	b, err := NewCipher(encryptTests[0].key)
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	c := b
+	b = Block{}
+	var out [BlockSize]byte
+	c.Encrypt(out[:], encryptTests[0].in)
+	if !bytes.Equal(out[:], encryptTests[0].out) {
+		t.Errorf("a copy gives %x, want %x", out, encryptTests[0].out)
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+}

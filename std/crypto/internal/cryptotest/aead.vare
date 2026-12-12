@@ -1,0 +1,266 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/cryptotest/aead.go.
+
+package cryptotest
+
+import (
+	"bytes"
+	"crypto/cipher"
+	"testing"
+)
+
+var lengths = []int{0, 156, 8192, 8193, 8208}
+
+// shortLengths are for TestAEADShort.
+var shortLengths = []int{0, 156, 161}
+
+// TestAEAD performs a set of tests on cipher.AEAD implementations, checking
+// the documented requirements of NonceSize, Overhead, Seal and Open.
+//
+// Go's test also looks for the panics of Seal and Open when a text overlaps the
+// result in part. A panic ends the program here: see testdata/run/21.4-panic-*.
+func TestAEAD(t *testing.T, aead cipher.AEAD) { testAEAD(t, aead, lengths) }
+
+// TestAEADShort is TestAEAD with short texts, for another key or another size of
+// the nonce or the tag of an implementation that TestAEAD has seen. (It is not in
+// Go, whose tests run optimized code.)
+func TestAEADShort(t *testing.T, aead cipher.AEAD) { testAEAD(t, aead, shortLengths) }
+
+func testAEAD(t *testing.T, aead cipher.AEAD, lengths []int) {
+	t.Run("Roundtrip", func(t *testing.T) {
+		rng := NewRand(t)
+		// Test all combinations of plaintext and additional data lengths.
+		for _, ptLen := range lengths {
+			for _, adLen := range lengths {
+				nonce, before, addData := rng.Bytes(aead.NonceSize()), rng.Bytes(ptLen), rng.Bytes(adLen)
+
+				ciphertext := sealMsg(t, aead, nil, nonce, before, addData)
+				after := openWithoutError(t, aead, nil, nonce, ciphertext, addData)
+
+				if !bytes.Equal(after, before) {
+					t.Errorf("%d, %d: plaintext is different after a seal/open cycle; got %s, want %s", ptLen, adLen, truncateHex(after), truncateHex(before))
+				}
+			}
+		}
+	})
+
+	t.Run("OutOfBounds", func(t *testing.T) {
+		rng := NewRand(t)
+		// boundaryLengths covers every offset within an AES block, as well as the tail
+		// of a multi-block message, since that's where implementations handle partial
+		// blocks, and are most likely to access memory past the end of a buffer.
+		boundaryLengths := []int{
+			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+			16, 17, 18, 127, 128, 129, 130, 131, 156, 8193,
+		}
+		for _, ptLen := range boundaryLengths {
+			// Go places every buffer against an inaccessible page. Here each is a
+			// block of the heap of exactly its length: the address sanitizer finds
+			// an access past the end of a buffer or before its start.
+			nonce, plaintext := rng.Bytes(aead.NonceSize()), rng.Bytes(ptLen)
+			src, ad := bytes.Clone(plaintext), bytes.Clone(rng.Bytes(16))
+			dst := make([dynamic]byte, 0, ptLen+aead.Overhead())
+			dst = aead.Seal(dst, nonce, src, ad)
+			after := make([dynamic]byte, 0, ptLen)
+			if err := aead.Open(&after, nonce, dst[:], ad); err != nil || !bytes.Equal(after[:], plaintext) {
+				t.Errorf("%d: plaintext is different after a seal/open cycle; got %s, want %s: %v", ptLen, truncateHex(after[:]), truncateHex(plaintext), err)
+			}
+			free(src)
+			free(ad)
+			free(dst)
+			free(after)
+		}
+	})
+
+	t.Run("InputNotModified", func(t *testing.T) {
+		rng := NewRand(t)
+		// Test all combinations of plaintext and additional data lengths.
+		for _, ptLen := range lengths {
+			for _, adLen := range lengths {
+				nonce, src, addData := rng.Bytes(aead.NonceSize()), rng.Bytes(ptLen), rng.Bytes(adLen)
+				before := bytes.Clone(src, context.temp)
+
+				ciphertext := sealMsg(t, aead, nil, nonce, src, addData)
+				if !bytes.Equal(src, before) {
+					t.Errorf("%d, %d: Seal modified src; got %s, want %s", ptLen, adLen, truncateHex(src), truncateHex(before))
+				}
+
+				// Record the ciphertext that shouldn't be modified as the input of
+				// Open.
+				before = bytes.Clone(ciphertext, context.temp)
+
+				openWithoutError(t, aead, nil, nonce, ciphertext, addData)
+				if !bytes.Equal(ciphertext, before) {
+					t.Errorf("%d, %d: Open modified src; got %s, want %s", ptLen, adLen, truncateHex(ciphertext), truncateHex(before))
+				}
+			}
+		}
+	})
+
+	// BufferReuse is not in Go's test, whose BufferOverlap looks for panics: the
+	// result takes the place of the text.
+	t.Run("BufferReuse", func(t *testing.T) {
+		rng := NewRand(t)
+		for _, ptLen := range lengths {
+			nonce, before, addData := rng.Bytes(aead.NonceSize()), rng.Bytes(ptLen), rng.Bytes(20)
+
+			// The array has no room for the tag, or it has.
+			for _, room := range []int{0, aead.Overhead()} {
+				buf := make([dynamic]byte, ptLen, ptLen+room)
+				copy(buf[:], before)
+
+				plaintext := buf[:]
+				buf = buf[:0]
+				buf = aead.Seal(buf, nonce, plaintext, addData)
+				if isDeterministic(aead) {
+					if want := sealMsg(t, aead, nil, nonce, before, addData); !bytes.Equal(buf[:], want) {
+						t.Errorf("%d, %d: Seal in place; got %s, want %s", ptLen, room, truncateHex(buf[:]), truncateHex(want))
+					}
+				}
+
+				ciphertext := buf[:]
+				buf = buf[:0]
+				if err := aead.Open(&buf, nonce, ciphertext, addData); err != nil || !bytes.Equal(buf[:], before) {
+					t.Errorf("%d, %d: Open in place; got %s, want %s: %v", ptLen, room, truncateHex(buf[:]), truncateHex(before), err)
+				}
+				free(buf)
+			}
+		}
+	})
+
+	t.Run("AppendDst", func(t *testing.T) {
+		rng := NewRand(t)
+		prefixes := [][]byte{{'a'}, rng.Bytes(512)}
+		// Test all combinations of plaintext and additional data lengths.
+		for _, ptLen := range lengths {
+			for _, adLen := range lengths {
+				nonce := rng.Bytes(aead.NonceSize())
+
+				// Check each prefix gets appended to by Seal and Open without altering them.
+				for _, prefix := range prefixes {
+					before, addData := rng.Bytes(ptLen), rng.Bytes(adLen)
+					out := sealMsg(t, aead, prefix, nonce, before, addData)
+
+					// Check that Seal didn't alter the prefix
+					if !bytes.Equal(out[:len(prefix)], prefix) {
+						t.Errorf("%d, %d: Seal alters dst instead of appending; got %s, want %s", ptLen, adLen, truncateHex(out[:len(prefix)]), truncateHex(prefix))
+					}
+
+					ciphertext := out[len(prefix):]
+					if isDeterministic(aead) {
+						// Check that the appended ciphertext wasn't affected by the prefix
+						if expectedCT := sealMsg(t, aead, nil, nonce, before, addData); !bytes.Equal(ciphertext, expectedCT) {
+							t.Errorf("%d, %d: Seal behavior affected by pre-existing data in dst; got %s, want %s", ptLen, adLen, truncateHex(ciphertext), truncateHex(expectedCT))
+						}
+					}
+
+					out = openWithoutError(t, aead, prefix, nonce, ciphertext, addData)
+
+					// Check that Open didn't alter the prefix
+					if !bytes.Equal(out[:len(prefix)], prefix) {
+						t.Errorf("%d, %d: Open alters dst instead of appending; got %s, want %s", ptLen, adLen, truncateHex(out[:len(prefix)]), truncateHex(prefix))
+					}
+
+					after := out[len(prefix):]
+					// Check that the appended plaintext wasn't affected by the prefix
+					if !bytes.Equal(after, before) {
+						t.Errorf("%d, %d: Open behavior affected by pre-existing data in dst; got %s, want %s", ptLen, adLen, truncateHex(after), truncateHex(before))
+					}
+				}
+			}
+		}
+	})
+
+	// WrongNonce, WrongAddData and WrongCiphertext of Go's test, over one
+	// ciphertext for each pair of lengths.
+	t.Run("Wrong", func(t *testing.T) {
+		rng := NewRand(t)
+		// Test all combinations of plaintext and additional data lengths.
+		for _, ptLen := range lengths {
+			for _, adLen := range lengths {
+				nonce, plaintext, addData := rng.Bytes(aead.NonceSize()), rng.Bytes(ptLen), rng.Bytes(adLen)
+
+				ciphertext := sealMsg(t, aead, nil, nonce, plaintext, addData)
+
+				var dst [dynamic]byte
+				// Perturb the nonce and check for an error when Opening
+				if len(nonce) != 0 {
+					nonce[len(nonce)-1] += 1
+					if err := aead.Open(&dst, nonce, ciphertext, addData); err == nil || err.Tag != cipher.AEAD.Open.AuthenticationFailed {
+						t.Errorf("%d, %d: Open did not error when given different nonce than Sealed with: %v", ptLen, adLen, err)
+					}
+					nonce[len(nonce)-1] -= 1
+				}
+
+				// Perturb the Additional Data and check for an error when Opening
+				if adLen != 0 {
+					addData[adLen-1] += 1
+					if err := aead.Open(&dst, nonce, ciphertext, addData); err == nil || err.Tag != cipher.AEAD.Open.AuthenticationFailed {
+						t.Errorf("%d, %d: Open did not error when given different Additional Data than Sealed with: %v", ptLen, adLen, err)
+					}
+					addData[adLen-1] -= 1
+				}
+
+				// Perturb the ciphertext and check for an error when Opening
+				ciphertext[len(ciphertext)-1] += 1
+				if err := aead.Open(&dst, nonce, ciphertext, addData); err == nil || err.Tag != cipher.AEAD.Open.AuthenticationFailed {
+					t.Errorf("%d, %d: Open did not error when given different ciphertext than was produced by Seal: %v", ptLen, adLen, err)
+				}
+				if len(dst) != 0 {
+					t.Errorf("%d, %d: Open that failed appended %d bytes", ptLen, adLen, len(dst))
+				}
+				free(dst)
+			}
+		}
+	})
+}
+
+// Helper function to Seal a plaintext with additional data behind a copy of
+// prefix, in memory of context.temp. Checks that
+// ciphertext isn't bigger than the plaintext length plus Overhead()
+func sealMsg(t *testing.T, aead cipher.AEAD, prefix, nonce, plaintext, addData []byte) []byte {
+	ciphertext := make([dynamic]byte, 0, len(prefix), context.temp)
+	ciphertext = append(ciphertext, prefix...)
+
+	ciphertext = aead.Seal(ciphertext, nonce, plaintext, addData)
+
+	lenCT := len(ciphertext) - len(prefix)
+
+	// Appended ciphertext shouldn't ever be longer than the length of the
+	// plaintext plus Overhead
+	if lenCT > len(plaintext)+aead.Overhead() {
+		t.Errorf("length of ciphertext from Seal exceeds length of plaintext by more than Overhead(); got %d, want <=%d", lenCT, len(plaintext)+aead.Overhead())
+	}
+
+	return ciphertext[:]
+}
+
+func isDeterministic(aead cipher.AEAD) bool {
+	// Check if the AEAD is deterministic by checking if the same plaintext
+	// encrypted with the same nonce and additional data produces the same
+	// ciphertext.
+	nonce := zeros(aead.NonceSize())
+	addData := []byte{'a', 'd', 'd', 'i', 't', 'i', 'o', 'n', 'a', 'l', ' ', 'd', 'a', 't', 'a'}
+	plaintext := []byte{'p', 'l', 'a', 'i', 'n', 't', 'e', 'x', 't'}
+	ciphertext1 := aead.Seal(make([dynamic]byte, context.temp), nonce, plaintext, addData)
+	ciphertext2 := aead.Seal(make([dynamic]byte, context.temp), nonce, plaintext, addData)
+	return bytes.Equal(ciphertext1[:], ciphertext2[:])
+}
+
+// Helper function to Open and authenticate ciphertext behind a copy of prefix, in
+// memory of context.temp. Checks that Open
+// doesn't error (assuming ciphertext was well-formed with corresponding nonce
+// and additional data).
+func openWithoutError(t *testing.T, aead cipher.AEAD, prefix, nonce, ciphertext, addData []byte) []byte {
+	plaintext := make([dynamic]byte, 0, len(prefix), context.temp)
+	plaintext = append(plaintext, prefix...)
+
+	if err := aead.Open(&plaintext, nonce, ciphertext, addData); err != nil {
+		t.Fatalf("Open returned error on properly formed ciphertext; got \"%v\", want \"nil\"", err)
+	}
+
+	return plaintext[:]
+}

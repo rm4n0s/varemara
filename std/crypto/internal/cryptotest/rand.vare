@@ -1,0 +1,43 @@
+package cryptotest
+
+import (
+	"testing"
+	"time"
+)
+
+// This file is not a port. Go's tests have newRandReader, which is math/rand over
+// the time.
+
+// A Rand gives random bytes for a test: SplitMix64. They are not secret.
+type Rand struct {
+	state uint64
+}
+
+// NewRand returns a Rand with another seed at every run, which a test that fails
+// prints.
+func NewRand(t *testing.T) Rand {
+	seed := time.Now().UnixNano()
+	t.Logf("Deterministic RNG seed: 0x%x", seed)
+	return Rand{state: uint64(seed)}
+}
+
+// Read fills p.
+func (r *Rand) Read(p []byte) {
+	for i := range p {
+		r.state += 0x9e3779b97f4a7c15
+		z := r.state
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		p[i] = byte((z ^ (z >> 31)) >> 56)
+	}
+}
+
+// Bytes returns n random bytes in memory of context.temp.
+func (r *Rand) Bytes(n int) []byte {
+	b := make([]byte, n, context.temp)
+	r.Read(b)
+	return b
+}
+
+// zeros returns n bytes in memory of context.temp.
+func zeros(n int) []byte { return make([]byte, n, context.temp) }

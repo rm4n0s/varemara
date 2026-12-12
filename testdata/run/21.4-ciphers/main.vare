@@ -1,0 +1,106 @@
+package main
+
+// AES and its modes over texts of all lengths: the output is what the same
+// program prints in Go.
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/sha256"
+	"fmt"
+	"hash"
+)
+
+var data [700]byte
+
+// part returns the hash of what was written, and begins another one.
+func part(h hash.Hash) string {
+	var room [32]byte
+	sum := h.Sum(make([dynamic]byte, 0, 32, context.temp))
+	copy(room[:], sum[:])
+	h.Reset()
+	return fmt.SprintfIn(context.temp, "%x", room[:12])
+}
+
+func main() {
+	for i := range data {
+		data[i] = byte(i*i + i>>3)
+	}
+	h := sha256.New()
+	var out [700]byte
+	for _, keyLen := range []int{16, 24, 32} {
+		block, err := aes.NewCipher(data[keyLen : 2*keyLen])
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Printf("AES-%d\n", 8*keyLen)
+
+		// Blocks and CBC.
+		for n := 0; n+16 <= len(data); n += 16 {
+			block.Encrypt(out[:], data[n:])
+			_, _ = h.Write(out[:16])
+			block.Decrypt(out[:], data[n:])
+			_, _ = h.Write(out[:16])
+		}
+		fmt.Println("block", part(&h))
+		enc := cipher.NewCBCEncrypter(&block, data[7:23])
+		dec := cipher.NewCBCDecrypter(&block, data[7:23])
+		for n := 0; n < 40; n++ {
+			enc.CryptBlocks(out[:], data[:16*n])
+			_, _ = h.Write(out[:16*n])
+			dec.CryptBlocks(out[:], data[:16*n])
+			_, _ = h.Write(out[:16*n])
+		}
+		fmt.Println("CBC", part(&h))
+
+		// The streams, in pieces of all lengths.
+		ctr := cipher.NewCTR(&block, data[60:76])
+		ofb := cipher.NewOFB(&block, data[60:76])
+		cfbEnc := cipher.NewCFBEncrypter(&block, data[60:76])
+		cfbDec := cipher.NewCFBDecrypter(&block, data[60:76])
+		for i, s := range []cipher.Stream{&ctr, &ofb, &cfbEnc, &cfbDec} {
+			for n := range 400 {
+				s.XORKeyStream(out[:n], data[n/2:n/2+n])
+				_, _ = h.Write(out[:n])
+			}
+			fmt.Println([]string{"CTR", "OFB", "CFB", "CFB back"}[i], part(&h))
+		}
+
+		// GCM.
+		gcm, err := cipher.NewGCM(&block)
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		for n := range 300 {
+			sealed := gcm.Seal(nil, data[n:n+12], data[:n], data[n:n+n/3])
+			_, _ = h.Write(sealed[:])
+			free(sealed)
+		}
+		fmt.Println("GCM", part(&h))
+		for n := 1; n < 100; n++ {
+			gcm, err := cipher.NewGCMWithNonceSize(&block, n)
+			if err != nil {
+				fmt.Println(err)
+				return
+			}
+			sealed := gcm.Seal(nil, data[n:n+n], data[:n], data[n:n+n/3])
+			_, _ = h.Write(sealed[:])
+			free(sealed)
+		}
+		fmt.Println("nonces", part(&h))
+		for n := 11; n < 18; n++ {
+			gcm, err := cipher.NewGCMWithTagSize(&block, n)
+			if err != nil {
+				fmt.Println(n, err)
+				continue
+			}
+			sealed := gcm.Seal(nil, data[:12], data[:9], nil)
+			fmt.Printf("%d %x\n", n, sealed[:])
+			free(sealed)
+		}
+	}
+	_, err := aes.NewCipher(data[:17])
+	fmt.Println(err != nil)
+}

@@ -1,0 +1,13 @@
+package main
+
+// ShortBlock of cryptotest/block.go: there is no room for a block.
+import "crypto/aes"
+
+func main() {
+	var key [16]byte
+	block, _ := aes.NewCipher(key[:])
+	var buf [40]byte
+	block.Encrypt(buf[:16], buf[:40])
+	println(buf[0], buf[15], buf[16])
+	block.Encrypt(buf[:15], buf[16:])
+}

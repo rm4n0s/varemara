@@ -1,0 +1,124 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/aes/gcm/gcm.go.
+
+// Package gcm has Galois Counter Mode over AES, for crypto/cipher.
+package gcm
+
+import (
+	"crypto/internal/aes"
+	"crypto/internal/alias"
+)
+
+// GCM represents a Galois Counter Mode with a specific key. It is made with [New]
+// and is a value without memory of its own, with a copy of the cipher.
+type GCM struct {
+	cipher    aes.Block
+	nonceSize int
+	tagSize   int
+}
+
+// New returns the Galois Counter Mode of the given cipher with nonces of
+// nonceSize bytes and tags of tagSize bytes. It panics for a tag that is not 12 to
+// 16 bytes long and for a nonce without bytes: crypto/cipher, which fails then,
+// looks before.
+func New(cipher *aes.Block, nonceSize, tagSize int) GCM {
+	if tagSize < gcmMinimumTagSize || tagSize > gcmBlockSize {
+		panic("cipher: incorrect tag size given to GCM")
+	}
+	if nonceSize <= 0 {
+		panic("cipher: the nonce can't have zero length")
+	}
+	return GCM{cipher: *cipher, nonceSize: nonceSize, tagSize: tagSize}
+}
+
+const (
+	gcmBlockSize         = 16
+	gcmTagSize           = 16
+	gcmMinimumTagSize    = 12 // NIST SP 800-38D recommends tags with 12 or more bytes.
+	gcmStandardNonceSize = 12
+)
+
+// NonceSize returns the size of the nonce that must be passed to Seal and Open.
+func (g *GCM) NonceSize() int {
+	return g.nonceSize
+}
+
+// Overhead returns the size of the tag.
+func (g *GCM) Overhead() int {
+	return g.tagSize
+}
+
+// Seal encrypts and authenticates plaintext and authenticates data, as
+// [crypto/cipher.AEAD] says.
+func (g *GCM) Seal(dst [dynamic]byte, nonce, plaintext, data []byte) [dynamic]byte {
+	if len(nonce) != g.nonceSize {
+		panic("crypto/cipher: incorrect nonce length given to GCM")
+	}
+	if g.nonceSize == 0 {
+		panic("crypto/cipher: incorrect GCM nonce size")
+	}
+	if uint64(len(plaintext)) > uint64((1<<32)-2)*gcmBlockSize {
+		panic("crypto/cipher: message too large for GCM")
+	}
+
+	origLen := len(dst)
+	dst, old := alias.Extend(dst, len(plaintext)+g.tagSize)
+	defer free(old)
+	out := dst[origLen:]
+	if alias.InexactOverlap(out, plaintext) {
+		panic("crypto/cipher: invalid buffer overlap of output and input")
+	}
+	if alias.AnyOverlap(out, data) {
+		panic("crypto/cipher: invalid buffer overlap of output and additional data")
+	}
+
+	sealGeneric(out, g, nonce, plaintext, data)
+	return dst
+}
+
+// Open decrypts and authenticates ciphertext and authenticates data, as
+// [crypto/cipher.AEAD] says, but for the failure: it reports whether the tag is
+// the right one.
+func (g *GCM) Open(dst *[dynamic]byte, nonce, ciphertext, data []byte) bool {
+	if len(nonce) != g.nonceSize {
+		panic("crypto/cipher: incorrect nonce length given to GCM")
+	}
+	// Sanity check to prevent the authentication from always succeeding if an
+	// implementation leaves tagSize uninitialized, for example.
+	if g.tagSize < gcmMinimumTagSize {
+		panic("crypto/cipher: incorrect GCM tag size")
+	}
+
+	if len(ciphertext) < g.tagSize || uint64(len(ciphertext)) > uint64((1<<32)-2)*gcmBlockSize+uint64(g.tagSize) {
+		return false
+	}
+
+	origLen := len(*dst)
+	ret, old := alias.Extend(*dst, len(ciphertext)-g.tagSize)
+	defer free(old)
+	out := ret[origLen:]
+	*dst = ret
+	*dst = (*dst)[:origLen]
+	if alias.InexactOverlap(out, ciphertext) {
+		panic("crypto/cipher: invalid buffer overlap of output and input")
+	}
+	if alias.AnyOverlap(out, data) {
+		panic("crypto/cipher: invalid buffer overlap of output and additional data")
+	}
+
+	if !openGeneric(out, g, nonce, ciphertext, data) {
+		// We sometimes decrypt and authenticate concurrently, so we overwrite
+		// dst in the event of a tag mismatch. To be consistent across platforms
+		// and to avoid releasing unauthenticated plaintext, we clear the buffer
+		// in the event of an error.
+		for i := range out {
+			out[i] = 0
+		}
+		return false
+	}
+	*dst = ret
+	return true
+}

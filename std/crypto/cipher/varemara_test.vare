@@ -1,0 +1,266 @@
+package cipher
+
+import (
+	"bytes"
+	"crypto/aes"
+	"io"
+	"math/rand"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The tests that are not in Go.
+
+// A feistel is a cipher with small blocks, 2*half bytes, for the modes over a
+// cipher that is not AES. (Go's tests have DES.) It protects nothing.
+type feistel struct {
+	half int
+}
+
+func (f feistel) BlockSize() int { return 2 * f.half }
+
+func (f feistel) round(to, from []byte, n int) {
+	for i := range to {
+		to[i] ^= byte(int(from[i])*int(from[(i+1)%f.half]+byte(n)) + 31*n + i)
+	}
+}
+
+func (f feistel) Encrypt(dst, src []byte) {
+	copy(dst[:2*f.half], src)
+	l, r := dst[:f.half], dst[f.half:2*f.half]
+	for n := 0; n < 8; n += 2 {
+		f.round(l, r, n)
+		f.round(r, l, n+1)
+	}
+}
+
+func (f feistel) Decrypt(dst, src []byte) {
+	copy(dst[:2*f.half], src)
+	l, r := dst[:f.half], dst[f.half:2*f.half]
+	for n := 6; n >= 0; n -= 2 {
+		f.round(r, l, n+1)
+		f.round(l, r, n)
+	}
+}
+
+// TestGenericModes: the modes of this package do with AES what those of
+// crypto/internal/aes do. (Go's TestFuzz looks at CBC, on ppc64le only.)
+func TestGenericModes(t *testing.T) {
+	r := rand.New(rand.NewSource(7, context.temp))
+	for n := range 40 {
+		block := newAES(t, randBytes(&r, 16+8*(n%3)))
+		iv, in := randBytes(&r, 16), randBytes(&r, 16*n)
+		var a, b [16 * 40]byte
+		enc, genericEnc := NewCBCEncrypter(&block, iv), NewCBCEncrypter(wrap(&block), iv)
+		dec, genericDec := NewCBCDecrypter(&block, iv), NewCBCDecrypter(wrap(&block), iv)
+		if enc.BlockSize() != 16 || genericEnc.BlockSize() != 16 || dec.BlockSize() != 16 || genericDec.BlockSize() != 16 {
+			t.Fatal("a block is not 16 bytes")
+		}
+		for turn := range 3 {
+			if turn == 2 {
+				enc.SetIV(iv)
+				genericEnc.SetIV(iv)
+				dec.SetIV(iv)
+				genericDec.SetIV(iv)
+			}
+			enc.CryptBlocks(a[:], in)
+			genericEnc.CryptBlocks(b[:], in)
+			if a != b {
+				t.Errorf("%d blocks: the generic CBC encrypts to something else", n)
+			}
+			dec.CryptBlocks(a[:], a[:len(in)])
+			genericDec.CryptBlocks(b[:], b[:len(in)])
+			if a != b || !bytes.Equal(a[:len(in)], in) {
+				t.Errorf("%d blocks: the generic CBC decrypts to something else", n)
+			}
+		}
+	}
+}
+
+// TestBlockSizes: ciphers with blocks of 2 to 128 bytes.
+func TestBlockSizes(t *testing.T) {
+	r := rand.New(rand.NewSource(8, context.temp))
+	for _, half := range []int{1, 4, 8, 11, 64} {
+		f := feistel{half}
+		size := f.BlockSize()
+		iv, in := randBytes(&r, size), randBytes(&r, size*9)
+		out, back := make([]byte, len(in), context.temp), make([]byte, len(in), context.temp)
+
+		enc, dec := NewCBCEncrypter(&f, iv), NewCBCDecrypter(&f, iv)
+		enc.CryptBlocks(out[:2*size], in[:2*size])
+		enc.CryptBlocks(out[2*size:], in[2*size:])
+		// The first block by hand: the iv is xored into it.
+		want := bytes.Clone(in[:size], context.temp)
+		for i := range want {
+			want[i] ^= iv[i]
+		}
+		f.Encrypt(want, want)
+		if !bytes.Equal(out[:size], want) {
+			t.Errorf("CBC of blocks of %d bytes: got %x, want %x", size, out[:size], want)
+		}
+		dec.CryptBlocks(back[:5*size], out[:5*size])
+		dec.CryptBlocks(back[5*size:], out[5*size:])
+		if !bytes.Equal(back, in) {
+			t.Errorf("CBC of blocks of %d bytes does not come back", size)
+		}
+
+		ctr1, ctr2 := NewCTR(&f, iv), NewCTR(&f, iv)
+		ofb1, ofb2 := NewOFB(&f, iv), NewOFB(&f, iv)
+		cfb1, cfb2 := NewCFBEncrypter(&f, iv), NewCFBDecrypter(&f, iv)
+		for i, pair := range [][2]Stream{{&ctr1, &ctr2}, {&ofb1, &ofb2}, {&cfb1, &cfb2}} {
+			pair[0].XORKeyStream(out, in)
+			for done := 0; done < len(in); done += 7 { // in pieces
+				end := done + 7
+				if end > len(in) {
+					end = len(in)
+				}
+				pair[1].XORKeyStream(back[done:end], out[done:end])
+			}
+			if !bytes.Equal(back, in) || bytes.Equal(out, in) {
+				t.Errorf("stream %d over blocks of %d bytes does not come back", i, size)
+			}
+		}
+	}
+}
+
+// TestWrongBlockSize: GCM is for blocks of 16 bytes.
+func TestWrongBlockSize(t *testing.T) {
+	f := feistel{4}
+	if _, err := NewGCM(&f); err == nil || !err.HasRoute(NewGCM.WrongBlockSize) {
+		t.Errorf("NewGCM: %v", err)
+	}
+	if _, err := NewGCMWithNonceSize(&f, 16); err == nil || !err.HasRoute(NewGCMWithNonceSize.WrongBlockSize) {
+		t.Errorf("NewGCMWithNonceSize: %v", err)
+	}
+	if _, err := NewGCMWithTagSize(&f, 16); err == nil || !err.HasRoute(NewGCMWithTagSize.WrongBlockSize) {
+		t.Errorf("NewGCMWithTagSize: %v", err)
+	}
+	f = feistel{8}
+	g, err := NewGCMWithTagSize(&f, 13)
+	if err != nil || g.Overhead() != 13 || g.NonceSize() != 12 {
+		t.Errorf("a GCM over another cipher with blocks of 16 bytes: %v", err)
+	}
+}
+
+// shortWriter takes three bytes of each Write.
+type shortWriter struct {
+	closed bool
+}
+
+func (w *shortWriter) Write(p []byte) int cant {
+	if len(p) > 3 {
+		return 3
+	}
+	return len(p)
+}
+
+func (w *shortWriter) Close() cant { w.closed = true }
+
+// TestStreamReaderWriter: what a StreamWriter writes, a StreamReader reads.
+func TestStreamReaderWriter(t *testing.T) {
+	const text = "some text that is longer than a block of the cipher"
+	block := newAES(t, make([]byte, 32, context.temp))
+	iv := make([]byte, 16, context.temp)
+
+	var sealed bytes.Buffer
+	defer sealed.Free()
+	out := NewCTR(&block, iv)
+	w := StreamWriter{S: &out, W: &sealed}
+	for i := 0; i < len(text); i += 10 {
+		end := i + 10
+		if end > len(text) {
+			end = len(text)
+		}
+		if n, err := io.WriteString(w, text[i:end]); n != end-i || err != nil {
+			t.Fatalf("Write: %d, %v", n, err)
+		}
+	}
+	if err := w.Close(); err != nil { // a Buffer is no Closer
+		t.Errorf("Close: %v", err)
+	}
+	if bytes.Equal(sealed.Bytes(), strings.Bytes(text, context.temp)) {
+		t.Error("the text was not enciphered")
+	}
+
+	in := NewCTR(&block, iv)
+	got, err := io.ReadAll(StreamReader{S: &in, R: &sealed}, context.temp)
+	if err != nil || strings.FromBytes(got, context.temp) != text {
+		t.Errorf("got %q, %v", got, err)
+	}
+
+	var short shortWriter
+	w.W = &short
+	if _, err := w.Write(iv); err == nil || !err.HasRoute(StreamWriter.Write.ShortWrite) {
+		t.Errorf("a short Write: %v", err)
+	}
+	if err := w.Close(); err != nil || !short.closed {
+		t.Errorf("Close: %v, closed: %v", err, short.closed)
+	}
+}
+
+// TestNoMemory: a mode needs no memory, has a copy of an AES block, and a copy of
+// a mode goes on by itself.
+func TestNoMemory(t *testing.T) {
+	block := newAES(t, commonKey128)
+	var out [64]byte
+	sealed := make([dynamic]byte, 0, 80, context.temp)
+	opened := make([dynamic]byte, 0, 64, context.temp)
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+
+	gcm, err := NewGCM(&block)
+	if err != nil {
+		t.Fatalf("NewGCM: %v", err)
+	}
+	ctr := NewCTR(&block, commonCounter)
+	cbc := NewCBCEncrypter(&block, commonIV)
+	ofb := NewOFB(&block, commonIV)
+	cfb := NewCFBEncrypter(&block, commonIV)
+	block = aes.Block{}
+
+	other := ctr
+	ctr.XORKeyStream(out[:], commonInput)
+	if !bytes.Equal(out[:], ctrAESTests[0].out) {
+		t.Errorf("CTR: got %x", out)
+	}
+	other.XORKeyStream(out[:], commonInput)
+	if !bytes.Equal(out[:], ctrAESTests[0].out) {
+		t.Errorf("a copy of CTR: got %x", out)
+	}
+	cbc.CryptBlocks(out[:], commonInput)
+	if !bytes.Equal(out[:], cbcAESTests[0].out) {
+		t.Errorf("CBC: got %x", out)
+	}
+	ofb.XORKeyStream(out[:], commonInput)
+	if !bytes.Equal(out[:], ofbTests[0].out) {
+		t.Errorf("OFB: got %x", out)
+	}
+	cfb.XORKeyStream(out[:], commonInput)
+	sealed = gcm.Seal(sealed, commonIV[:12], commonInput, nil)
+	if err := gcm.Open(&opened, commonIV[:12], sealed[:], nil); err != nil || !bytes.Equal(opened[:], commonInput) {
+		t.Errorf("GCM: %v", err)
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+}
+
+// TestGrow: Seal and Open grow the array through the allocator that it holds, and
+// free the memory that it had.
+func TestGrow(t *testing.T) {
+	block := newAES(t, commonKey128)
+	gcm, _ := NewGCM(&block)
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	buf := make([dynamic]byte, 5, 5, arena.Allocator())
+	buf = gcm.Seal(buf, commonIV[:12], commonInput, nil)
+	other := make([dynamic]byte, 5, 5)
+	defer free(other)
+	if err := gcm.Open(&other, commonIV[:12], buf[5:], nil); err != nil || !bytes.Equal(other[5:], commonInput) {
+		t.Errorf("Open: %v", err)
+	}
+	if err := gcm.Open(&other, commonIV[:12], buf[4:], nil); err == nil || len(other) != 5+len(commonInput) {
+		t.Errorf("Open of something else: %v, %d bytes", err, len(other))
+	}
+}

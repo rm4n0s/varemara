@@ -1,0 +1,49 @@
+AES-128
+block 19bfdc1e179211895dcab412
+CBC 354e664f7803859f629c5646
+CTR 572f3a968adb98a7d2d3bb18
+OFB 5ce4b7be33da33e6c789bbf1
+CFB 09b2335ed13baee96c5e9896
+CFB back 2761191f87f06a0b98f461e6
+GCM 1297a482b032ba21e784c20a
+nonces 329e2346468fc2faa067bc4a
+11 cipher: incorrect tag size given to GCM
+12 985d4e22857c8faab01a99527d309e88e77ede2fff
+13 985d4e22857c8faab01a99527d309e88e77ede2fff7b
+14 985d4e22857c8faab01a99527d309e88e77ede2fff7b2e
+15 985d4e22857c8faab01a99527d309e88e77ede2fff7b2ebe
+16 985d4e22857c8faab01a99527d309e88e77ede2fff7b2ebeaa
+17 cipher: incorrect tag size given to GCM
+AES-192
+block ebdb6e64b7a51dd797dc7281
+CBC 8b59765cd2f050bb612ea699
+CTR e14d81bca0f4a49884523fda
+OFB b11532501b7dcbbf85613671
+CFB edb3435e3396121b1b2c1fbe
+CFB back 05dec205a491f5b6a4ba6f12
+GCM 303be30dbe2c829d3a2f0cf8
+nonces 74dbe4404ef30146e5f442c2
+11 cipher: incorrect tag size given to GCM
+12 972f4a73d7aaffc3df8cafd850f9723e816d34fce4
+13 972f4a73d7aaffc3df8cafd850f9723e816d34fce491
+14 972f4a73d7aaffc3df8cafd850f9723e816d34fce491ee
+15 972f4a73d7aaffc3df8cafd850f9723e816d34fce491eefe
+16 972f4a73d7aaffc3df8cafd850f9723e816d34fce491eefeba
+17 cipher: incorrect tag size given to GCM
+AES-256
+block be0658b026c343a7dd891b46
+CBC 38c48ea7d99b27d680ad41de
+CTR 5c32d8bb7c9034b0ad566917
+OFB 6cede7e49a3fa16075d195a9
+CFB 3b04ee94b15184ef08b59ccc
+CFB back db35328cece38cc9db48692b
+GCM 25e46afe72fd3a456090c647
+nonces 0fb6d1a131599da5605f6d51
+11 cipher: incorrect tag size given to GCM
+12 6ac86ead70c9a202317bbe046dd75b728bc2654d07
+13 6ac86ead70c9a202317bbe046dd75b728bc2654d07ac
+14 6ac86ead70c9a202317bbe046dd75b728bc2654d07acdc
+15 6ac86ead70c9a202317bbe046dd75b728bc2654d07acdc50
+16 6ac86ead70c9a202317bbe046dd75b728bc2654d07acdc5066
+17 cipher: incorrect tag size given to GCM
+true

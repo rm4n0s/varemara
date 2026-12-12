@@ -1,0 +1,20 @@
+package main
+
+// The modes have room for blocks of 128 bytes.
+import "crypto/cipher"
+
+type noopBlock int
+
+func (b noopBlock) BlockSize() int { return int(b) }
+func (_ noopBlock) Encrypt(dst, src []byte) {}
+func (_ noopBlock) Decrypt(dst, src []byte) {}
+
+func main() {
+	var iv [129]byte
+	var b cipher.Block = noopBlock(128)
+	s := cipher.NewCTR(b, iv[:128])
+	s.XORKeyStream(iv[:], iv[:])
+	b = noopBlock(129)
+	println("128")
+	s = cipher.NewCTR(b, iv[:])
+}

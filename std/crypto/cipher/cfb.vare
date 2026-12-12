@@ -1,0 +1,108 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/cipher/cfb.go.
+
+// CFB (Cipher Feedback) Mode.
+
+package cipher
+
+import (
+	"crypto/internal/alias"
+	"crypto/subtle"
+)
+
+// A CFB is a cipher in cipher feedback mode. It is made with [NewCFBEncrypter] or
+// [NewCFBDecrypter] and is a value without memory of its own. Its address is a
+// [Stream].
+type CFB struct {
+	b         keptBlock
+	blockSize int
+	next      [maxBlockSize]byte
+	out       [maxBlockSize]byte
+	outUsed   int
+
+	decrypt bool
+}
+
+// XORKeyStream encrypts or decrypts src into dst.
+func (x *CFB) XORKeyStream(dst, src []byte) {
+	if len(dst) < len(src) {
+		panic("crypto/cipher: output smaller than input")
+	}
+	if alias.InexactOverlap(dst[:len(src)], src) {
+		panic("crypto/cipher: invalid buffer overlap")
+	}
+	out, next := x.out[:x.blockSize], x.next[:x.blockSize]
+	for len(src) > 0 {
+		if x.outUsed == len(out) {
+			x.b.encrypt(out, next)
+			x.outUsed = 0
+		}
+
+		if x.decrypt {
+			// We can precompute a larger segment of the
+			// keystream on decryption. This will allow
+			// larger batches for xor, and we should be
+			// able to match CTR/OFB performance.
+			copy(next[x.outUsed:], src)
+		}
+		n := subtle.XORBytes(dst, src, out[x.outUsed:])
+		if !x.decrypt {
+			copy(next[x.outUsed:], dst)
+		}
+		dst = dst[n:]
+		src = src[n:]
+		x.outUsed += n
+	}
+}
+
+// NewCFBEncrypter returns a [CFB] which encrypts with cipher feedback mode,
+// using the given [Block]. The iv must be the same length as the [Block]'s block
+// size.
+//
+// Deprecated: CFB mode is not authenticated, which generally enables active
+// attacks to manipulate and recover the plaintext. It is recommended that
+// applications use [AEAD] modes instead. The standard library implementation of
+// CFB is also unoptimized and not validated as part of the FIPS 140-3 module.
+// If an unauthenticated [Stream] mode is required, use [NewCTR] instead.
+//
+// An AES block is copied. Any other block must stay where it is for as long as
+// the CFB is used.
+func NewCFBEncrypter(block Block, iv []byte) CFB {
+	return newCFB(block, iv, false)
+}
+
+// NewCFBDecrypter returns a [CFB] which decrypts with cipher feedback mode,
+// using the given [Block]. The iv must be the same length as the [Block]'s block
+// size.
+//
+// Deprecated: CFB mode is not authenticated, which generally enables active
+// attacks to manipulate and recover the plaintext. It is recommended that
+// applications use [AEAD] modes instead. The standard library implementation of
+// CFB is also unoptimized and not validated as part of the FIPS 140-3 module.
+// If an unauthenticated [Stream] mode is required, use [NewCTR] instead.
+//
+// An AES block is copied. Any other block must stay where it is for as long as
+// the CFB is used.
+func NewCFBDecrypter(block Block, iv []byte) CFB {
+	return newCFB(block, iv, true)
+}
+
+func newCFB(block Block, iv []byte, decrypt bool) CFB {
+	blockSize := sizeOf(block)
+	if len(iv) != blockSize {
+		// Stack trace will indicate whether it was de- or en-cryption.
+		panic("cipher.newCFB: IV length must equal block size")
+	}
+	x := CFB{
+		b:         keep(block),
+		blockSize: blockSize,
+		outUsed:   blockSize,
+		decrypt:   decrypt,
+	}
+	copy(x.next[:], iv)
+
+	return x
+}
