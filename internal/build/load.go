@@ -3,7 +3,6 @@ package build
 import (
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/parser"
 	"github.com/rm4n0s/varemara/internal/routes"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -54,6 +52,8 @@ type Package struct {
 type Config struct {
 	Std   fs.FS  // the standard library; the one inside the compiler when nil
 	Layer string // the layer to the system; LayerLibc when empty
+
+	inputs *inputs // collects what is read, for the cache; or nil
 }
 
 // Load is Config.Load with the standard library of the compiler and the
@@ -96,7 +96,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		dir = filepath.Dir(path)
 	}
-	mod, err := FindModule(dir, set, diags)
+	mod, err := c.findModule(dir, set, diags)
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +106,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		mod:      mod,
 		std:      c.Std,
 		layer:    c.Layer,
+		inputs:   c.inputs,
 		pkgs:     map[string]*Package{},
 		relative: !filepath.IsAbs(path),
 	}
@@ -127,6 +128,11 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		importPath = mod.Path + "/" + filepath.ToSlash(rel)
 	}
 	before := diags.Len()
+	library := []string(nil)
+	if program {
+		library = programLibrary
+	}
+	defer ld.prefetch(path, false, library...)()
 	files, err := ld.parse(path, false)
 	if err != nil {
 		return nil, err
@@ -323,11 +329,15 @@ type loader struct {
 	std   fs.FS
 	layer string
 
+	stdDir string  // the directory on the disk that std is, or "" for the library inside the compiler
+	inputs *inputs // collects what is read, or nil
+
 	relative     bool                // the package to load was named by a path that starts at the current directory
 	pkgs         map[string]*Package // every package met, by import path; nil for one that was not found
 	order        []*Package          // the loaded packages, each after its imports
 	stack        []string            // the import paths from the first package to the one being loaded
 	syntaxErrors bool
+	ahead        *prefetcher // the files that are parsed already, or nil
 }
 
 func packageName(files []*ast.File) string {
@@ -440,9 +450,8 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 	q := &Package{Path: importPath, Source: importPath, Imports: map[string]*Package{}, loading: true}
 	before := ld.diags.Len()
 	var err error
-	inModule := importPath == ld.mod.Path || strings.HasPrefix(importPath, ld.mod.Path+"/")
-	if inModule {
-		q.Dir = ld.display(filepath.Join(ld.mod.Dir, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(importPath, ld.mod.Path), "/"))))
+	if dir, inModule := ld.moduleDir(importPath); inModule {
+		q.Dir = dir
 		if info, statErr := os.Stat(q.Dir); statErr != nil || !info.IsDir() {
 			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, ld.mod.Path, q.Dir)
 			ld.pkgs[importPath] = nil
@@ -569,42 +578,51 @@ func (ld *loader) wanted(name string, tests bool) bool {
 	return true
 }
 
-// parse parses the package at path on the disk: one file, or the files
-// of a directory, with its test files when tests is set.
-func (ld *loader) parse(path string, tests bool) ([]*ast.File, error) {
+// sources returns the source files of the package at path on the disk: the
+// file itself, or the files of a directory in the order of their names, with
+// its test files when tests is set. It also returns the name of an assembly
+// file of the directory, or "".
+func (ld *loader) sources(path string, tests bool) (names []string, assembly string, err error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
+		return nil, "", errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
 	}
-	names := []string{path}
-	assembly := ""
-	if info.IsDir() {
-		entries, err := os.ReadDir(path)
-		if err != nil {
-			return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
+	if !info.IsDir() {
+		return []string{path}, "", nil
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, "", errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
+	}
+	ld.inputs.dir(path, entries)
+	for _, entry := range entries {
+		if !entry.IsDir() && ld.wanted(entry.Name(), tests) {
+			names = append(names, filepath.Join(path, entry.Name()))
 		}
-		names = names[:0]
-		for _, entry := range entries {
-			if !entry.IsDir() && ld.wanted(entry.Name(), tests) {
-				names = append(names, filepath.Join(path, entry.Name()))
-			}
-			if !entry.IsDir() && filepath.Ext(entry.Name()) == ".s" {
-				assembly = entry.Name()
-			}
+		if !entry.IsDir() && filepath.Ext(entry.Name()) == ".s" {
+			assembly = entry.Name()
 		}
-		sort.Strings(names)
-		if len(names) == 0 {
-			return nil, errors.New(TagNoSourceFiles, "no source files in the directory", "path", path)
-		}
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return nil, "", errors.New(TagNoSourceFiles, "no source files in the directory", "path", path)
+	}
+	return names, assembly, nil
+}
+
+// parse parses the package at path on the disk: the files of sources.
+func (ld *loader) parse(path string, tests bool) ([]*ast.File, error) {
+	names, assembly, err := ld.sources(path, tests)
+	if err != nil {
+		return nil, err
 	}
 	var files []*ast.File
 	for _, name := range names {
-		file, err := source.ReadFile(name)
+		file, err := ld.parseFile(fileKey{false, name})
 		if err != nil {
 			return nil, err
 		}
-		ld.set.Add(file)
-		files = append(files, parser.ParseFile(file, ld.diags))
+		files = append(files, file)
 	}
 	if assembly != "" {
 		ld.diags.Add(files[0].Package, "the package has the assembly file %s: not implemented yet (step 16.3)", assembly)
@@ -615,22 +633,13 @@ func (ld *loader) parse(path string, tests bool) ([]*ast.File, error) {
 // parseStd parses the package of the standard library with the import
 // path given. It reports whether there is such a package.
 func (ld *loader) parseStd(importPath string) ([]*ast.File, bool, error) {
-	entries, err := fs.ReadDir(ld.std, importPath)
-	if err != nil {
-		return nil, false, nil // no such directory: no such package
-	}
 	var files []*ast.File
-	for _, entry := range entries {
-		if entry.IsDir() || !ld.wanted(entry.Name(), false) {
-			continue
-		}
-		name := path.Join(importPath, entry.Name())
-		content, err := fs.ReadFile(ld.std, name)
+	for _, name := range ld.stdSources(importPath) {
+		file, err := ld.parseFile(fileKey{true, name})
 		if err != nil {
-			return nil, false, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", "std/"+name)
+			return nil, false, err
 		}
-		file := ld.set.Add(&source.File{Name: "std/" + name, Content: content})
-		files = append(files, parser.ParseFile(file, ld.diags))
+		files = append(files, file)
 	}
 	return files, len(files) > 0, nil
 }

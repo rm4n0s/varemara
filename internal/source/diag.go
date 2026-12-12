@@ -29,6 +29,9 @@ func (d *Diagnostics) Add(pos Pos, format string, args ...any) {
 	d.list = append(d.list, Diagnostic{Pos: pos, Msg: fmt.Sprintf(format, args...)})
 }
 
+// Append adds the mistakes of other behind those of d.
+func (d *Diagnostics) Append(other *Diagnostics) { d.list = append(d.list, other.list...) }
+
 // Len returns the number of diagnostics.
 func (d *Diagnostics) Len() int { return len(d.list) }
 

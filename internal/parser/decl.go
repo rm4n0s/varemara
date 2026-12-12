@@ -27,6 +27,9 @@ func (p *parser) parseFile() {
 
 	otherSeen := false // a declaration that is not an import was seen
 	for p.tok != token.EOF {
+		if p.head && p.tok != token.Import {
+			return
+		}
 		start := p.pos
 		decl := p.parseDecl()
 		if gen, ok := decl.(*ast.GenDecl); ok && gen.Tok == token.Import {

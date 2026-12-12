@@ -1790,3 +1790,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Tests:** `TestVaremaraTests` has the variant `native` for every package but `std/c`, which calls the C library and waits for step 16.2.
 - **Deviations and follow-ups:**
   - **`-ffp-contract=off` was in the builder already** (SPEC §16.5), so no result of `math` differed between the backends.
+
+## 14.6 Building in parallel, and the cache
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-14.6-cache
+- **Summary:** a native build of a large program is many times faster, and a build of something that did not change only copies the program from a cache. A profile of a program with 50,000 functions showed two loops whose work grew with the square of the program, and those were nearly all of its 77 seconds; without them it takes 6. Files are parsed and code is written on all processors, with the same bytes for any number of them.
+- **Main files:** `internal/routes/values.go` (the functions that a call of a function value may run are a set that all such calls share, in place of an edge for each pair), `internal/lower/lower.go` (`unique` goes on from the last number of a name), `internal/native/unit.go`, `internal/build/{parallel,cache}.go`, `cmd/varemara/{build,dev}.go` (`-no-cache`, `-cache local`, `dev cache clean`), SPEC §16.1, §16.2.
+- **Tests:** `TestWorkers` (the same image with 1, 2, 3, 8 and 64 workers), `TestFirstError`, `TestPrefetchNames`, `TestPrefetchMistakes`, `TestParseImports`; `TestCache` with 20 changes between two builds, each compared with a build without a cache, `TestCacheMistakes`, `TestCacheUnwritable`, `TestCacheTests`, `TestCacheTrim`, `TestCacheFlags`. The harness builds every program twice and compares the bytes, and runs every package of `testdata/vtest` twice. The executables of five programs were compared with those of the compiler before this step: the same bytes.
+- **A mistake that this found:** a route was refused that the program can take, when a method of an interface is used as a value (`call(r.Read)`) and the type behind the interface is declared in the same package or a later one: "route: call never calls File.Read". `testdata/run/14.6-interface-value` has it.
+- **Deviations and follow-ups:**
+  - **The cache has whole programs and not units of a package** (QUESTIONS 81), so the test "a changed file rebuilds only its package" does not exist.
+  - **Checking and lowering run on one processor.** They are now most of a build.
+  - **The tests never use the cache of the user**: `testutil.CompilerEnv` and `TestMain` of the command give them one of their own.
+  - **A package of tests may take five minutes in the harness**, not two. The native heap of this milestone maps pages for every block, so the tests of `internal/strconv` take 38 seconds alone, 30 of them in the kernel, and were stopped at two minutes while the machine ran other tests too. Step 15.2 brings the heap that does not do this.

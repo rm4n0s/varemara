@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -577,6 +578,34 @@ func TestPositions(t *testing.T) {
 			}
 			if count < 10 {
 				t.Errorf("only %d nodes", count)
+			}
+		})
+	}
+}
+
+// TestParseImports reads the head of a file: every import before the first
+// other declaration, whatever stands after it, and no mistake is reported.
+func TestParseImports(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{"none", "package p\n\nfunc f() {}\n", nil},
+		{"one", "package p\n\nimport \"fmt\"\n\nfunc f() {}\n", []string{"fmt"}},
+		{"a group, with names and comments", "// Package p.\npackage p\n\nimport (\n\t\"b\" // b\n\n\tx \"a/c\"\n\t_ \"d\"\n)\n", []string{"b", "a/c", "d"}},
+		{"several declarations", "package p\n\nimport \"a\"\nimport (\n\t\"b\"\n)\nvar x int\n", []string{"a", "b"}},
+		{"not one that stands too late", "package p\n\nimport \"a\"\n\nvar x int\n\nimport \"b\"\n", []string{"a"}},
+		{"a mistake behind the imports", "package p\n\nimport \"a\"\n\nfunc ( {\n", []string{"a"}},
+		{"a mistake in the imports", "package p\n\nimport (\n\tfmt\n\t\"b\"\n)\n", []string{"b"}},
+		{"no package clause", "import \"a\"\n", []string{"a"}},
+		{"an empty file", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := source.NewSet().Add(&source.File{Name: "t.vare", Content: []byte(tt.src)})
+			if got := ParseImports(file); !slices.Equal(got, tt.want) {
+				t.Errorf("imports %q, want %q", got, tt.want)
 			}
 		})
 	}

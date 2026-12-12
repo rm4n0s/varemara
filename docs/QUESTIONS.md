@@ -1396,3 +1396,11 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *8 MB, as the C library*: a program that goes deep on a thread then does the same with both backends. The system gives memory only for the pages that a thread uses, so the size costs addresses alone, and a process has 128 TB of them.
 - *All of them now.* Each is a few lines over one system call, and a function that says "not yet" would be as long. Steps 15.1 and 15.3 test them, and 15.2 replaces the heap, which here gives every block pages of its own.
 - *`futex` with the flag for one process* (`FUTEX_PRIVATE_FLAG`): the kernel then need not look whether another process has the word.
+
+## 81. The cache has whole programs, not packages (2026-12-12, step 14.6)
+
+**The question.** The plan, and §16.2 of the spec until now, keep the machine code of the functions of each package in a cache, so that a change builds only the changed package and those that import it. I measured first where the time of a build goes: for `testdata/run/11.27-config` (623 functions, most of them of the library) reading and checking takes 250 ms, lowering 57 ms and writing machine code 12 ms. A cache of machine code could save those 12 ms at most, and less after the reading of its files.
+
+**What I chose.** The cache keeps the finished program, under everything that the build looked at. When nothing changed the build is a few milliseconds; when something changed, everything is built. What makes the second case fast is the rest of this step: two loops that were quadratic are gone, and parsing and the writing of code run in parallel.
+
+**If you choose otherwise.** What would help after a change is a cache of checked packages (types, not code). It is a large piece of work, since a package is checked with the types of those that it imports, and generic code is checked again for each use. I would do it when a program exists that takes too long to build.

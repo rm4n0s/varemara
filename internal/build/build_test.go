@@ -433,14 +433,14 @@ func TestLoadErrors(t *testing.T) {
 	var diags source.Diagnostics
 
 	_, err := Load(filepath.Join(dir, "none"), set, &diags)
-	wantError(t, err, TagModuleNotFound, "Load->Config.Load->Config.load->FindModule.ModuleNotFound")
+	wantError(t, err, TagModuleNotFound, "Load->Config.Load->Config.load->Config.findModule->FindModule.ModuleNotFound")
 
 	empty := filepath.Join(dir, "empty")
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	_, err = Load(empty, set, &diags)
-	wantError(t, err, TagNoSourceFiles, "Load->Config.Load->Config.load->loader.parse.NoSourceFiles")
+	wantError(t, err, TagNoSourceFiles, "Load->Config.Load->Config.load->loader.parse->loader.sources.NoSourceFiles")
 
 	// A package of the module whose directory cannot be read.
 	mod := filepath.Join(dir, "mod")
@@ -459,7 +459,7 @@ func TestLoadErrors(t *testing.T) {
 		t.Skip("this user can read a directory without permissions")
 	}
 	_, err = Load(mod, set, &diags)
-	wantError(t, err, TagPackageReadFailed, "Load->Config.Load->Config.load->loader.imports->loader.load->loader.parse.PackageReadFailed")
+	wantError(t, err, TagPackageReadFailed, "Load->Config.Load->Config.load->loader.imports->loader.load->loader.parse->loader.sources.PackageReadFailed")
 
 	// A file of the standard library that cannot be read.
 	prog := filepath.Join(dir, "prog")
@@ -469,7 +469,7 @@ func TestLoadErrors(t *testing.T) {
 	write(t, prog, "main.vare", "package main\n\nimport \"text\"\n\nfunc main() { _ = text.X }\n")
 	lib := failingFS{fstest.MapFS{"text/text.vare": {Data: []byte("package text\n")}}}
 	_, err = (&Config{Std: lib}).Load(prog, set, &diags)
-	meta := wantError(t, err, TagPackageReadFailed, "Config.Load->Config.load->loader.imports->loader.load->loader.parseStd.PackageReadFailed")
+	meta := wantError(t, err, TagPackageReadFailed, "Config.Load->Config.load->loader.imports->loader.load->loader.parseStd->loader.parseFile->loader.read.PackageReadFailed")
 	if meta["path"] != "std/text/text.vare" {
 		t.Errorf("metadata path = %v", meta["path"])
 	}
@@ -927,10 +927,10 @@ func TestBuildErrors(t *testing.T) {
 	}{
 		{"no such backend", Options{Dir: testdata + "app", Output: bin, Backend: "llvm"}, TagNotImplemented, "Build.NotImplemented"},
 		{"C with the native backend", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative}, native.TagNativeNotYet, "Build->buildNative.NativeNotYet"},
-		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable.ExeWriteFailed"},
+		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->writeProgram.ExeWriteFailed"},
 		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->keepImage.KeepWriteFailed"},
 		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
-		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->Config.LoadProgram->Config.load->FindModule.ModuleNotFound"},
+		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
 		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
 		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "Build->RunCC.CCFailed"},

@@ -56,6 +56,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		diags:      diags,
 		opts:       opts,
 		symbols:    map[string]string{},
+		numbers:    map[string]int{},
 		funcs:      map[*types.Func]*Func{},
 		globals:    map[*types.Var]*Global{},
 		named:      map[*types.TypeName]Type{},
@@ -133,6 +134,7 @@ type lowerer struct {
 	opts  Options
 
 	symbols    map[string]string // every symbol, with a description of what has it
+	numbers    map[string]int    // the last number that unique gave out for each base
 	funcs      map[*types.Func]*Func
 	globals    map[*types.Var]*Global
 	looseVars  map[*Global]bool         // the variables of the packages and the hidden arrays of their literals: what unused takes away when nothing names it
@@ -288,10 +290,13 @@ func (l *lowerer) declare(symbol, what string) error {
 // unique returns a symbol that starts with base and that nothing has, for
 // something the lowering makes itself.
 func (l *lowerer) unique(base, what string) string {
-	for n := 1; ; n++ {
+	// The numbers below the last one given out for base are taken: a large
+	// program has tens of thousands of texts, each a symbol of the same base.
+	for n := l.numbers[base] + 1; ; n++ {
 		symbol := base + "_" + strconv.Itoa(n)
 		if _, taken := l.symbols[symbol]; !taken {
 			l.symbols[symbol] = what
+			l.numbers[base] = n
 			return symbol
 		}
 	}

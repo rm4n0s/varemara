@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/ast"
@@ -12,6 +13,7 @@ import (
 // parser is a recursive-descent parser with one token of look-ahead, after
 // Go's go/parser.
 type parser struct {
+	head  bool // stop behind the imports (ParseImports)
 	file  *source.File
 	lex   *lexer.Lexer
 	diags *source.Diagnostics
@@ -84,8 +86,28 @@ func (p *parser) enter() {
 // returns its syntax tree. Syntax errors are added to diags; the tree of a
 // file with errors is as complete as the parser could make it, with
 // BadDecl, BadStmt and BadExpr nodes where it could not go on.
-func ParseFile(file *source.File, diags *source.Diagnostics) (tree *ast.File) {
+func ParseFile(file *source.File, diags *source.Diagnostics) *ast.File {
+	return parseTree(file, diags, false)
+}
+
+// ParseImports returns the import paths of file in the order of the source,
+// and reads no further than the last import declaration at the head of the
+// file. What is wrong in the file is left out: ParseFile reports it.
+func ParseImports(file *source.File) []string {
+	var paths []string
+	for _, spec := range parseTree(file, &source.Diagnostics{}, true).Imports {
+		if path, err := strconv.Unquote(spec.Path.Value); err == nil && path != "" {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
+// parseTree is ParseFile; with head it stops at the first declaration that is
+// no import.
+func parseTree(file *source.File, diags *source.Diagnostics, head bool) (tree *ast.File) {
 	p := &parser{
+		head:     head,
 		file:     file,
 		lex:      lexer.New(file, diags),
 		diags:    diags,

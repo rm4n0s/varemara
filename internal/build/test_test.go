@@ -166,8 +166,8 @@ func TestLoadTestErrors(t *testing.T) {
 		wantRoute string
 	}{
 		{"a file", Config{}, vtestdata + "8.1-pass/calc.vare", TagNotADirectory, "Config.LoadTest.NotADirectory"},
-		{"no such directory", Config{}, filepath.Join(work, "none"), TagModuleNotFound, "Config.LoadTest->FindModule.ModuleNotFound"},
-		{"a directory without source files", Config{}, empty, TagNoSourceFiles, "Config.LoadTest->loader.parse.NoSourceFiles"},
+		{"no such directory", Config{}, filepath.Join(work, "none"), TagModuleNotFound, "Config.LoadTest->Config.findModule->FindModule.ModuleNotFound"},
+		{"a directory without source files", Config{}, empty, TagNoSourceFiles, "Config.LoadTest->loader.parse->loader.sources.NoSourceFiles"},
 		{"a library without the package testing", Config{Std: runtimeOnly}, vtestdata + "8.1-notests", TagTestingNotFound, "Config.LoadTest.TestingNotFound"},
 		{"a library without a runtime", Config{Std: fstest.MapFS{}}, vtestdata + "8.1-notests", TagRuntimeNotFound, "Config.LoadTest.RuntimeNotFound"},
 	}

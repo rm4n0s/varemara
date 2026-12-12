@@ -46,7 +46,8 @@ type Node struct {
 	// that it makes with here() is a place of its callers.
 	Through bool
 
-	calls    map[*Node]bool // the nodes that may stand directly below it in a route
+	calls    map[*Node]bool // the nodes that may stand directly below it in a route, beside those of sets
+	sets     []*funcSet     // the types of the function values that it calls: every function of them may stand directly below it
 	order    []*Node        // those of them that its body names, each once, in the order of the source (tree.go)
 	names    []string       // the constant names that it gives its step with branch, in the order of the source
 	callback bool           // a method that the runtime may call under any function: of an allocator
@@ -84,7 +85,15 @@ func (n *Node) below(b *Node) {
 // b, may call it through an interface or a function value, or uses it as
 // a value.
 func (n *Node) Calls(b *Node) bool {
-	return n.calls[b] || b.callback
+	if n.calls[b] || b.callback {
+		return true
+	}
+	for _, s := range n.sets {
+		if s.has[b] {
+			return true
+		}
+	}
+	return false
 }
 
 // A Graph is the call graph of a program (SPEC §8.6).
@@ -94,16 +103,17 @@ type Graph struct {
 	byName map[string][]*Node // by name: a route has no packages
 	list   []*Node            // in the order made
 
-	funcs  map[*types.Func]*Node    // the declared functions and methods that are not generic
-	decls  map[*ast.FuncDecl]*Node  // every declaration
-	types  []*types.Named           // the types that can stand behind an interface: declared ones, and instances
-	values []value                  // the functions that are used as values, with the type of each use
-	iface  []ifaceCall              // the calls of methods of interfaces
-	fvalue []valueCall              // the calls of function values
-	infos  map[*types.Info]bool     // every Info that has a part of the program
-	seen   map[*types.Func]bool     // the instances whose bodies were looked at
-	alloc  *types.Interface         // the allocator of the runtime, or nil
-	byType map[*types.Named][]*Node // the methods of each type
+	funcs     map[*types.Func]*Node   // the declared functions and methods that are not generic
+	decls     map[*ast.FuncDecl]*Node // every declaration
+	types     []*types.Named          // the types that can stand behind an interface: declared ones, and instances
+	values    map[string][]*funcSet   // the functions that are used as values, by the shape of the type of each use
+	iface     []ifaceCall             // the calls of methods of interfaces, and their uses as values
+	impl      map[ifaceMethod][]*Node // what implementers returned, while types has implTypes types
+	implTypes int
+	infos     map[*types.Info]bool     // every Info that has a part of the program
+	seen      map[*types.Func]bool     // the instances whose bodies were looked at
+	alloc     *types.Interface         // the allocator of the runtime, or nil
+	byType    map[*types.Named][]*Node // the methods of each type
 
 	branches map[string][]*Node // the names that branch gives, each with the functions that give it
 	anyNames []*Node            // the functions that call branch with a name that is not a constant
@@ -116,20 +126,16 @@ type Graph struct {
 	resumed *Node
 }
 
-type value struct {
-	node *Node
-	typ  types.Type
-}
-
 type ifaceCall struct {
 	from   *Node
 	iface  *types.Interface
 	method string
+	value  *funcSet // the method is used as a value of this type; or nil
 }
 
-type valueCall struct {
-	from *Node
-	sig  *types.Signature
+type ifaceMethod struct {
+	iface  *types.Interface
+	method string
 }
 
 // AddBranch notes that the function from calls branch (SPEC §8.3) with
@@ -250,6 +256,7 @@ func Build(pkgs []Package) *Graph {
 		infos:  map[*types.Info]bool{},
 		seen:   map[*types.Func]bool{},
 		byType: map[*types.Named][]*Node{},
+		values: map[string][]*funcSet{},
 
 		resumed: &Node{Name: "resume", NoStep: "a resume block is no function", calls: map[*Node]bool{}},
 	}
@@ -437,7 +444,7 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 			if sig, ok := info.TypeOf(x).(*types.Signature); ok {
 				lit.Tags = sig.Tags()
 				lit.Grows = sig.Grows()
-				g.values = append(g.values, value{lit, sig})
+				g.valuesOf(sig).add(lit)
 			}
 			cur.below(lit)
 			g.walk(x.Type, nil, info, lit, root, lits)
@@ -594,9 +601,9 @@ func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[a
 	case c.to != nil:
 		cur.below(c.to)
 	case c.iface != nil:
-		g.iface = append(g.iface, ifaceCall{cur, c.iface, c.name[strings.LastIndex(c.name, ".")+1:]})
+		g.iface = append(g.iface, ifaceCall{from: cur, iface: c.iface, method: c.name[strings.LastIndex(c.name, ".")+1:]})
 	case c.sig != nil:
-		g.fvalue = append(g.fvalue, valueCall{cur, c.sig})
+		cur.reads(g.valuesOf(c.sig))
 	}
 }
 
@@ -609,26 +616,27 @@ func (g *Graph) used(cur *Node, fn *types.Func, t types.Type) {
 		return
 	}
 	cur.below(n)
-	if t != nil {
-		g.values = append(g.values, value{n, t})
+	if s := g.valuesOfType(t); s != nil {
+		s.add(n)
 	}
 }
 
 // usedInterface notes that cur uses the method of an interface as a
 // value of the type t: every method that can stand behind it is used.
 func (g *Graph) usedInterface(cur *Node, iface *types.Interface, method string, t types.Type) {
-	g.iface = append(g.iface, ifaceCall{cur, iface, method})
-	if t == nil {
-		return
-	}
-	for _, n := range g.implementers(iface, method) {
-		g.values = append(g.values, value{n, t})
-	}
+	g.iface = append(g.iface, ifaceCall{from: cur, iface: iface, method: method, value: g.valuesOfType(t)})
 }
 
 // implementers returns the methods with the name given of the types
 // that satisfy the interface, by themselves or through a pointer.
 func (g *Graph) implementers(iface *types.Interface, method string) []*Node {
+	if g.impl == nil || g.implTypes != len(g.types) {
+		g.impl, g.implTypes = map[ifaceMethod][]*Node{}, len(g.types)
+	}
+	key := ifaceMethod{iface, method}
+	if out, known := g.impl[key]; known {
+		return out
+	}
 	var out []*Node
 	for _, named := range g.types {
 		if !types.Implements(named, iface) && !types.Implements(types.NewPointer(named), iface) {
@@ -645,33 +653,22 @@ func (g *Graph) implementers(iface *types.Interface, method string) []*Node {
 	return out
 }
 
-// resolve turns the calls through interfaces and function values into
-// edges. Looking at a method may bring the body of an instance in, with
-// calls of its own, so it goes on until nothing is new.
+// resolve turns the calls through interfaces into edges. Looking at a
+// method may bring the body of an instance in, with calls and types of its
+// own, so it goes on until nothing is new. The calls of function values have
+// the sets that are filled here (Node.sets).
 func (g *Graph) resolve() {
-	for done, values := 0, 0; ; {
-		ifaces, fvalues := g.iface, g.fvalue
-		g.iface, g.fvalue = nil, nil
-		if len(ifaces) == 0 && len(fvalues) == done && len(g.values) == values {
-			g.fvalue = fvalues
-			break
-		}
-		for _, c := range ifaces {
+	for done, known := 0, 0; done < len(g.iface) || known != len(g.types); {
+		// A new type may stand behind a call that was looked at before.
+		known, done = len(g.types), len(g.iface)
+		for _, c := range g.iface[:done] {
 			for _, n := range g.implementers(c.iface, c.method) {
 				c.from.calls[n] = true
-			}
-		}
-		for _, c := range fvalues {
-			for _, v := range g.values {
-				if sig, ok := v.typ.Underlying().(*types.Signature); ok && types.Identical(c.sig, sig) {
-					c.from.calls[v.node] = true
+				if c.value != nil {
+					c.value.add(n)
 				}
 			}
 		}
-		// The calls of function values are tried again when a new
-		// value turns up.
-		done, values = len(fvalues), len(g.values)
-		g.fvalue = append(fvalues, g.fvalue...)
 	}
 
 	// A route goes through a function that is no step (Through): what
@@ -682,13 +679,15 @@ func (g *Graph) resolve() {
 	for changed := true; changed; {
 		changed = false
 		for _, n := range all {
-			for t := range n.calls {
-				if !t.Through {
-					continue
-				}
+			for _, t := range n.through() {
 				for b := range t.calls {
 					if !n.calls[b] {
 						n.calls[b] = true
+						changed = true
+					}
+				}
+				for _, s := range t.sets {
+					if n.reads(s) {
 						changed = true
 					}
 				}
@@ -712,6 +711,9 @@ func (g *Graph) resolve() {
 		if n.here {
 			for b := range g.resumed.calls {
 				n.calls[b] = true
+			}
+			for _, s := range g.resumed.sets {
+				n.reads(s)
 			}
 		}
 	}

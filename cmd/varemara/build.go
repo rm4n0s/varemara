@@ -30,6 +30,8 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.StringVar(&opts.Keep, "keep", "", "")
 	fs.BoolVar(&opts.NoBoundsCheck, "no-bounds-check", false, "")
 	fs.BoolVar(&opts.NoFate, "no-fate", false, "")
+	noCache := fs.Bool("no-cache", false, "")
+	cache := fs.String("cache", "", "")
 	switch command {
 	case "build":
 		fs.StringVar(&opts.Output, "o", "", "")
@@ -40,7 +42,8 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		fs.Bool("no-leak-check", false, "")
 		fs.Bool("no-ledger", false, "")
 	}
-	if err := fs.Parse(args); err != nil {
+	err := fs.Parse(args)
+	if err != nil {
 		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)
 	}
 	if opts.Sanitize && opts.Threads {
@@ -55,6 +58,19 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 				return opts, nil, errors.New(tagBackendClash, "this flag is for the C compiler, which the native backend does not use", "flag", f.name)
 			}
 		}
+	}
+	switch {
+	case *cache != "" && *cache != "local":
+		return opts, nil, errors.New(tagBuildUsage, "-cache has one value, local: the cache is then beside vare.mod", "command", command, "cache", *cache)
+	case *noCache:
+	case *cache == "local":
+		// "varemara test dir/..." names every package below dir.
+		opts.Cache, err = build.LocalCache(strings.TrimSuffix(fs.Arg(0), "..."))
+		if err != nil {
+			return opts, nil, err
+		}
+	default:
+		opts.Cache = build.UserCache()
 	}
 	return opts, fs, nil
 }

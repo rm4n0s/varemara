@@ -134,6 +134,12 @@ func BuildCompiler(t testing.TB) string {
 	return path
 }
 
+// CompilerEnv returns the environment for a run of the compiler that
+// BuildCompiler made: its cache is beside it, and not that of the user.
+func CompilerEnv(compiler string) []string {
+	return append(os.Environ(), "XDG_CACHE_HOME="+filepath.Join(filepath.Dir(compiler), "cache"))
+}
+
 // readAll reads every file under dir, so that the test depends on them:
 // a later run of "go test" does not take its result from the cache when
 // one of them has changed.
@@ -255,8 +261,24 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	args := append([]string{"build", "-o", program}, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
-	if out, err := exec.Command(compiler, args...).CombinedOutput(); err != nil {
-		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
+	build := func() []byte {
+		cmd := exec.Command(compiler, args...)
+		cmd.Env = CompilerEnv(compiler)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		if !v.Native {
+			return nil
+		}
+		data, err := os.ReadFile(program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	if built := build(); v.Native && !bytes.Equal(built, build()) {
+		// The second build takes the program from the cache (SPEC §16.2).
+		t.Errorf("varemara %s: the second build gives another program than the first", strings.Join(args, " "))
 	}
 
 	var stdout, stderr bytes.Buffer

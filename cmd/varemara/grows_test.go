@@ -153,7 +153,7 @@ func TestGrowsErrors(t *testing.T) {
 		{"three arguments", []string{"grows", "a", "b", "c"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", nil},
 		{"a flag that does not exist", []string{"grows", "-tree", "F"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows"}},
 		{"no such backend", []string{"grows", "-backend", "llvm", exampleData + "outcomes", "World.Step"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows", "backend": "llvm"}},
-		{"no such directory", []string{"grows", filepath.Join(t.TempDir(), "none"), "F"}, ok, ok, build.TagModuleNotFound, "dispatch->cmdGrows->Load->Config.Load->Config.load->FindModule.ModuleNotFound", nil},
+		{"no such directory", []string{"grows", filepath.Join(t.TempDir(), "none"), "F"}, ok, ok, build.TagModuleNotFound, "dispatch->cmdGrows->Load->Config.Load->Config.load->Config.findModule->FindModule.ModuleNotFound", nil},
 		{"no such function", []string{"grows", exampleData + "outcomes", "World.Draw"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "World.Draw"}},
 		{"no such package", []string{"grows", exampleData + "outcomes", "disk.pad"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "disk.pad"}},
 		{"a function of a package that is no step", []string{"grows", exampleData + "outcomes", "Tree.Tick"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", nil},

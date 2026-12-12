@@ -74,6 +74,29 @@ func TestGraph(t *testing.T) {
 	}
 }
 
+// TestInterfaceValue has a method of an interface as a value: the function
+// that calls the value may run every method behind the interface, also the one
+// of a type that stands in the same package.
+func TestInterfaceValue(t *testing.T) {
+	g, diags := load(t, "../../testdata/run/14.6-interface-value")
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	for _, edge := range []struct {
+		a, b string
+		want bool
+	}{
+		{"call", "File.Read", true},
+		{"use", "File.Read", true},
+		{"use", "call", true},
+		{"main", "File.Read", false},
+	} {
+		if got := g.Calls(edge.a, edge.b); got != edge.want {
+			t.Errorf("%s -> %s: %v, want %v", edge.a, edge.b, got, edge.want)
+		}
+	}
+}
+
 // TestNodes checks what the graph knows of single functions: the tags
 // of a function, of a method and of a function literal, the functions
 // that are no steps, and a name that two packages have.

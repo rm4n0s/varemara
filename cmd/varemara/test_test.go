@@ -101,7 +101,7 @@ func TestTestCommandErrors(t *testing.T) {
 		{"-run without its text", []string{"test", "-run"}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
 		{"two directories", []string{"test", "a", "b"}, tagBuildUsage, "dispatch->cmdTest.BuildUsage"},
 		{"-no-fate", []string{"test", "-no-fate", vtestData + "8.1-pass"}, tagNoFateInTest, "dispatch->cmdTest.NoFateInTest"},
-		{"no such directory", []string{"test", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->Config.LoadTest->FindModule.ModuleNotFound"},
+		{"no such directory", []string{"test", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->Config.LoadTest->Config.findModule->FindModule.ModuleNotFound"},
 		{"a file", []string{"test", vtestData + "8.1-pass/calc.vare"}, build.TagNotADirectory, "dispatch->cmdTest->testPackage->runBuild->Build->Config.LoadTest.NotADirectory"},
 		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->FindCC.CCNotFound"},
 		{"no such backend", []string{"test", "-backend", "llvm", vtestData + "8.1-pass"}, build.TagNotImplemented, "dispatch->cmdTest->testPackage->runBuild->Build.NotImplemented"},

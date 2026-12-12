@@ -339,7 +339,7 @@ func TestErrors(t *testing.T) {
 			"Compile->compile->linker.global.NativeNotYet"},
 		{"a construct", &lower.Program{Funcs: []*lower.Func{
 			{Symbol: "start", Name: "main.start", HasBody: true, Body: []lower.Stmt{&lower.Break{Label: &lower.Label{Name: "L"}}}},
-		}}, "Compile->compile->linker.code->Gen.Func.NativeNotYet"},
+		}}, "Compile->compile->linker.code->linker.code.func1->unit.write->Gen.Func.NativeNotYet"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

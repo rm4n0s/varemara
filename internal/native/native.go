@@ -2,6 +2,7 @@ package native
 
 import (
 	"math"
+	"runtime"
 
 	"github.com/rm4n0s/errors"
 
@@ -55,22 +56,27 @@ func (l *linker) Symbol(x any) int32 { return l.ids[x] }
 // backend cannot build yet, and with UndefinedSymbol for a reference to
 // something that nothing defines.
 func Compile(p *lower.Program, objects []*asm.Object, entry string) (*obj.Image, error) {
-	return compile(p, objects, entry, nil)
+	return compile(p, objects, entry, runtime.GOMAXPROCS(0), nil)
 }
 
-// compile is Compile with a function beside those of the program, the entry,
+// compile is Compile with the number of workers that write code at the same
+// time, and with a function beside those of the program, the entry,
 // which the test of this package writes with the encoder.
-func compile(p *lower.Program, objects []*asm.Object, entry string, start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
+func compile(p *lower.Program, objects []*asm.Object, entry string, workers int, start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
 	l := &linker{img: &obj.Image{}, ids: map[any]int32{}, names: map[string]int32{}}
 	l.number(p)
-	g := amd64.NewGen(l, p.Check)
 	if start != nil {
+		g := amd64.NewGen(l, p.Check)
 		l.ids[entry] = int32(len(l.symbols))
 		l.symbols = append(l.symbols, symbol{name: entry})
 		start(&g.Buf, l)
 		l.define(entry, 0, g.Buf.Len())
+		l.img.Text = g.Buf.Code
+		for _, f := range g.Buf.Fixups {
+			l.fixups[obj.Text] = append(l.fixups[obj.Text], fixup{Fixup: f})
+		}
 	}
-	if err := l.code(g, p); err != nil {
+	if err := l.code(p, workers); err != nil {
 		return nil, err
 	}
 	for _, o := range objects {
@@ -111,29 +117,6 @@ func (l *linker) number(p *lower.Program) {
 	for _, d := range p.Data {
 		add(d, d.Symbol)
 	}
-}
-
-// code writes the functions into the section of the code.
-func (l *linker) code(g *amd64.Gen, p *lower.Program) error {
-	for _, f := range p.Funcs {
-		if !f.HasBody {
-			continue
-		}
-		// What lies between two functions is never run.
-		for g.Buf.Len()%codeAlign != 0 {
-			g.Buf.Int3()
-		}
-		start := g.Buf.Len()
-		if err := g.Func(f); err != nil {
-			return err
-		}
-		l.define(f, start, g.Buf.Len())
-	}
-	l.img.Text = g.Buf.Code
-	for _, f := range g.Buf.Fixups {
-		l.fixups[obj.Text] = append(l.fixups[obj.Text], fixup{Fixup: f})
-	}
-	return nil
 }
 
 // define says where the code of a function is.

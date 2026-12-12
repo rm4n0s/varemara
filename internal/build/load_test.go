@@ -86,9 +86,9 @@ func TestParsePackageErrors(t *testing.T) {
 		wantTag   string
 		wantRoute string
 	}{
-		{"a path that does not exist", filepath.Join(dir, "none"), TagPackageReadFailed, "ParsePackage->loader.parse.PackageReadFailed"},
-		{"a directory without source files", empty, TagNoSourceFiles, "ParsePackage->loader.parse.NoSourceFiles"},
-		{"a file that is not UTF-8", notUTF8, source.TagSourceNotUTF8, "ParsePackage->loader.parse->ReadFile.SourceNotUTF8"},
+		{"a path that does not exist", filepath.Join(dir, "none"), TagPackageReadFailed, "ParsePackage->loader.parse->loader.sources.PackageReadFailed"},
+		{"a directory without source files", empty, TagNoSourceFiles, "ParsePackage->loader.parse->loader.sources.NoSourceFiles"},
+		{"a file that is not UTF-8", notUTF8, source.TagSourceNotUTF8, "ParsePackage->loader.parse->loader.parseFile->loader.read->ReadFile.SourceNotUTF8"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

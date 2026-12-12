@@ -166,7 +166,7 @@ func TestCantErrors(t *testing.T) {
 		{"three arguments", []string{"cant", "a", "b", "c"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", nil},
 		{"a flag that does not exist", []string{"cant", "-tree", "F"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
 		{"no such backend", []string{"cant", "-backend", "llvm", runData + "7.8-reader", "Copy"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant", "backend": "llvm"}},
-		{"no such directory", []string{"cant", filepath.Join(t.TempDir(), "none"), "F"}, ok, ok, build.TagModuleNotFound, "dispatch->cmdCant->Load->Config.Load->Config.load->FindModule.ModuleNotFound", nil},
+		{"no such directory", []string{"cant", filepath.Join(t.TempDir(), "none"), "F"}, ok, ok, build.TagModuleNotFound, "dispatch->cmdCant->Load->Config.Load->Config.load->Config.findModule->FindModule.ModuleNotFound", nil},
 		{"no such function", []string{"cant", runData + "7.8-reader", "Paste"}, ok, ok, tagCantNoFunction, "dispatch->cmdCant.CantNoFunction", map[string]any{"function": "Paste"}},
 		{"no such package", []string{"cant", runData + "7.8-reader", "disk.Copy"}, ok, ok, tagCantNoFunction, "dispatch->cmdCant.CantNoFunction", map[string]any{"function": "disk.Copy"}},
 		{"a function of C is no step", []string{"cant", runData + "7.8-reader", "write"}, ok, ok, tagCantNoFunction, "dispatch->cmdCant.CantNoFunction", nil},

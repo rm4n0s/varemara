@@ -17,16 +17,18 @@ const wantFailFile = "want-fail"
 
 // TestPackage runs "varemara test" with the compiler at the path given,
 // the flags of the variant and the flags of the file "flags" of dir, on
-// the package in dir, for at most two minutes, and returns what it did.
+// the package in dir, for at most five minutes, and returns what it did. A
+// package takes seconds by itself; the suite runs many at the same time.
 // print and println of the tests go to the standard error output, as in
 // any program.
 func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
-	args := append([]string{"-k", "5", "120", compiler, "test"}, v.Flags...)
+	args := append([]string{"-k", "5", "300", compiler, "test"}, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("timeout", args...)
+	cmd.Env = CompilerEnv(compiler)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
@@ -72,6 +74,15 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 		}
 		t.Run(v.Name, func(t *testing.T) {
 			got := TestPackage(t, compiler, dir, v)
+			if v.Native {
+				// Again, with the program that the cache has: the report
+				// that is compared below is the second one.
+				again := TestPackage(t, compiler, dir, v)
+				if !bytes.Equal(got.Output, again.Output) || got.Exit != again.Exit {
+					t.Errorf("the second run, exit code %d:\n%s--- the first, exit code %d:\n%s---", again.Exit, again.Output, got.Exit, got.Output)
+				}
+				got = again
+			}
 			if wantFail == nil {
 				for _, diff := range Compare(want, got) {
 					t.Error(diff)

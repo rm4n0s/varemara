@@ -58,7 +58,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
 		return nil, errors.New(TagNotADirectory, "the tests of a package are those of its directory: name the directory", "path", dir)
 	}
-	mod, err := FindModule(dir, set, diags)
+	mod, err := c.findModule(dir, set, diags)
 	if err != nil {
 		return nil, err
 	}
@@ -68,6 +68,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		mod:      mod,
 		std:      c.Std,
 		layer:    c.Layer,
+		inputs:   c.inputs,
 		pkgs:     map[string]*Package{},
 		relative: !filepath.IsAbs(dir),
 	}
@@ -98,8 +99,10 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		shown = "std/" + importPath
 		library = true
 		ld.std = os.DirFS(mod.Dir)
+		ld.stdDir = mod.Dir
 	}
 	before := diags.Len()
+	defer ld.prefetch(dir, true, testLibrary...)()
 	files, err := ld.parse(dir, true)
 	if err != nil {
 		return nil, err

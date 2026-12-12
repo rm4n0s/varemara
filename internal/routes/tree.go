@@ -220,11 +220,7 @@ func (g *Graph) behind(p *pass) []*Node {
 			add(n)
 		}
 	case p.sig != nil:
-		for _, v := range g.values {
-			if sig, ok := v.typ.Underlying().(*types.Signature); ok && types.Identical(p.sig, sig) {
-				add(v.node)
-			}
-		}
+		return g.valuesOf(p.sig).list
 	}
 	return out
 }
@@ -357,24 +353,37 @@ func (g *Graph) Routes(root *Node) []string {
 // to one goes through.
 func (g *Graph) growers() map[*Node]bool {
 	callers := map[*Node][]*Node{}
+	readers := map[*funcSet][]*Node{}
 	var todo []*Node
 	reach := map[*Node]bool{}
 	for _, n := range g.list {
 		for b := range n.calls {
 			callers[b] = append(callers[b], n)
 		}
+		for _, s := range n.sets {
+			readers[s] = append(readers[s], n)
+		}
 		if len(n.Grows) > 0 {
 			reach[n] = true
 			todo = append(todo, n)
 		}
 	}
-	for len(todo) > 0 {
-		n := todo[len(todo)-1]
-		todo = todo[:len(todo)-1]
-		for _, c := range callers[n] {
+	found := func(callers []*Node) {
+		for _, c := range callers {
 			if !reach[c] {
 				reach[c] = true
 				todo = append(todo, c)
+			}
+		}
+	}
+	for len(todo) > 0 {
+		n := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		found(callers[n])
+		for s, calling := range readers {
+			if s.has[n] {
+				found(calling)
+				delete(readers, s)
 			}
 		}
 	}
@@ -398,9 +407,18 @@ func (g *Graph) grown(n *Node, reach map[*Node]bool, index map[*Node]int) []*Nod
 		}
 	}
 	first := len(out)
-	for b := range n.calls {
+	also := func(b *Node) {
 		if !named[b] && reach[b] && b.NoStep == "" {
+			named[b] = true
 			out = append(out, b)
+		}
+	}
+	for b := range n.calls {
+		also(b)
+	}
+	for _, s := range n.sets {
+		for _, b := range s.list {
+			also(b)
 		}
 	}
 	rest := out[first:]

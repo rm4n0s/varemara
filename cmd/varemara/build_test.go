@@ -130,10 +130,12 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: both sanitizers", []string{"build", "-sanitize", "-sanitize-threads", buildData + "app"}, tagSanitizersClash, "dispatch->cmdBuild->buildFlags.SanitizersClash"},
 		{"test: both sanitizers", []string{"test", "-sanitize-threads", "-sanitize"}, tagSanitizersClash, "dispatch->cmdTest->buildFlags.SanitizersClash"},
 		{"build: no such backend", []string{"build", "-backend", "llvm", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdBuild->runBuild->Build.NotImplemented"},
+		{"build: no such cache", []string{"build", "-cache", "global", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
+		{"build: the cache of a module that is not there", []string{"build", "-cache", "local", buildData + "none"}, build.TagModuleNotFound, "dispatch->cmdBuild->buildFlags->LocalCache->FindModule.ModuleNotFound"},
 		{"build: a flag of the C compiler", []string{"build", "-backend", "native", "-release", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
 		{"run: another target", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
 		{"build: no such C compiler", []string{"build", "-cc", "no-such-c-compiler", "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, build.TagCCNotFound, "dispatch->cmdBuild->runBuild->Build->FindCC.CCNotFound"},
-		{"run: no such directory", []string{"run", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdRun->runBuild->Build->Config.LoadProgram->Config.load->FindModule.ModuleNotFound"},
+		{"run: no such directory", []string{"run", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdRun->runBuild->Build->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

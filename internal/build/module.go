@@ -64,6 +64,21 @@ func FindModule(dir string, set *source.Set, diags *source.Diagnostics) (*Module
 	return &Module{Path: filepath.Base(abs), Dir: abs}, nil
 }
 
+// findModule is FindModule, and notes what it looked at for the cache.
+func (c *Config) findModule(dir string, set *source.Set, diags *source.Diagnostics) (*Module, error) {
+	before := len(set.Files())
+	mod, err := FindModule(dir, set, diags)
+	if err != nil {
+		return nil, err
+	}
+	if files := set.Files(); len(files) > before {
+		c.inputs.module(dir, mod, files[before].Content, true)
+	} else {
+		c.inputs.module(dir, mod, nil, false)
+	}
+	return mod, nil
+}
+
 // modulePath reads the content of a vare.mod: empty lines, comments that
 // start with "//", and one line "module <path>". It returns the path, or
 // "" after a diagnostic.

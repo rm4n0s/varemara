@@ -40,6 +40,7 @@ type Options struct {
 	NoBoundsCheck bool   // -no-bounds-check
 	NoFate        bool   // -no-fate: the program is built without its grow statements (SPEC §10.4)
 	Test          bool   // the program of "varemara test": the package of Dir with its tests (LoadTest)
+	Cache         string // the directory of the cache (UserCache, LocalCache), or "" to build without one
 	Loader        Config // where the packages come from
 }
 
@@ -47,6 +48,10 @@ type Options struct {
 type Result struct {
 	Set   *source.Set         // the files that were read
 	Diags *source.Diagnostics // the mistakes of the program; when there is one, no program was written
+
+	// Cached says that the program is the one that an earlier build with
+	// the same inputs wrote: nothing was read into Set.
+	Cached bool
 }
 
 // Build makes a program of the package main at opts.Dir, or with
@@ -80,6 +85,15 @@ func Build(opts Options) (*Result, error) {
 	dir := opts.Dir
 	if dir == "" {
 		dir = "."
+	}
+
+	cached := openEntry(opts, dir)
+	if cached != nil {
+		if cached.load(opts.Output) {
+			res.Cached = true
+			return res, nil
+		}
+		opts.Loader.inputs = &inputs{}
 	}
 
 	var pkgs []*Package
@@ -116,7 +130,13 @@ func Build(opts Options) (*Result, error) {
 	}
 
 	if native {
-		return res, buildNative(opts, pkgs, prog, res)
+		if err := buildNative(opts, pkgs, prog, res); err != nil {
+			return res, err
+		}
+		if cached != nil && res.Diags.Len() == 0 {
+			cached.store(opts.Output, opts.Loader.inputs)
+		}
+		return res, nil
 	}
 	cc, err := FindCC(opts.CC)
 	if err != nil {

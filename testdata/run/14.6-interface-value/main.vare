@@ -1,0 +1,30 @@
+package main
+
+// A method of an interface that is used as a value: whoever calls the value
+// may run the method of any type behind the interface, so the route has the
+// edge (SPEC §8.6).
+
+type Reader interface {
+	Read() int cant
+}
+
+type File struct{}
+
+func (f File) Read() int cant Closed {
+	fail Closed("the file is closed")
+}
+
+func call(f func() int cant) int cant {
+	return try f()
+}
+
+func use(r Reader) int cant {
+	return try call(r.Read)
+}
+
+func main() {
+	_, err := use(File{})
+	if err != nil {
+		println(err.Route(), err.HasRoute(route(use->call->File.Read.Closed)))
+	}
+}

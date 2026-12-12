@@ -1239,6 +1239,8 @@ Flags of `build`, `run` and `test`:
 | `-sanitize-threads` | through C with the thread sanitizer, which reports two threads that use the same memory without a lock (§12); not together with `-sanitize`, since a C compiler builds a program with the one or with the other |
 | `-keep <dir>` | keep what a backend wrote: the C, or the bytes of the sections of a native program and a list of its symbols with their addresses |
 | `-no-bounds-check` | §11.5 |
+| `-no-cache` | build without the cache of programs (§16.2) |
+| `-cache local` | keep that cache in the directory `.vare-cache` beside `vare.mod`, not in the cache directory of the user |
 | `-no-fate` | §10.4 (`build` and `run`) |
 | `-cpu <features>` | what the program may assume of the processor: a list such as `avx2`, or `native` (§5.4) |
 | `-no-simd` | every vector operation as a loop (§5.4) |
@@ -1318,7 +1320,9 @@ Source files, tokens (lexer), syntax tree (parser), names and types (checker), t
 
 **The lowered form** is the program with everything that is special to Varemara written out as plain operations: the frame of a function, `defer`, `try`, `fail`, `grow`, `resume`, `range`, closures, the copies of generic functions and types, the copy of a context, the index checks, the calls into the runtime. Both backends read it, so that the meaning of the language is written once.
 
-Packages are compiled in parallel. What a backend made of a package is kept in a cache under the user's cache directory, under the hash of its sources, of what it imports and of the flags.
+The files of a program are parsed in parallel, and the native backend writes the code of its functions in parallel, 64 at a time. What comes out does not depend on how many processors there are: neither the program, byte for byte, nor the order of the diagnostics.
+
+**The cache.** A program that the native backend wrote is kept in the cache: the directory `varemara` in the cache directory of the user (`$XDG_CACHE_HOME`, or `~/.cache`). A build with the same compiler, the same flags and the same directory takes the program from there when everything that the first build looked at is as it was: the bytes of every source file, the names of the source files in every directory of a package, the `vare.mod`, and the places nearer to the package where none was. So `varemara run` and `varemara test` of something that did not change do no more than run it. The cache has whole programs and not the code of each package: in a typical program writing the code is about a twentieth of the work of a build, and most of the rest is checking and lowering, which need the whole program. An entry that is damaged is not used, a cache that cannot be written is no mistake, and an entry that nothing used for seven days is removed. `varemara dev cache clean` removes them all.
 
 ### 16.3 The two backends (O1, O17)
 | | Native | C |

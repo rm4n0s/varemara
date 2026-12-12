@@ -23,6 +23,7 @@ import (
 //	varemara dev check <path>    what the checker says of the package that
 //	                             the file or the directory holds
 //	varemara dev lower <path>    the lowered form of that package
+//	varemara dev cache clean     remove what the cache of the user holds
 //
 // The diagnostics of the file go to stderr, and the exit code is then
 // exitDiagnostics.
@@ -35,6 +36,8 @@ func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
 		return devCheck(args[1], nil, stderr)
 	case "lower":
 		return devCheck(args[1], stdout, stderr)
+	case "cache":
+		return devCache(args[1])
 	}
 	var show func(file *source.File, diags *source.Diagnostics, stdout io.Writer) error
 	switch args[0] {
@@ -64,6 +67,21 @@ func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 	return exitDiagnostics, nil
+}
+
+// devCache runs "varemara dev cache clean", which removes the programs that
+// the cache of the user holds (build.UserCache). One beside a vare.mod is a
+// directory that can be removed by hand.
+func devCache(action string) (int, error) {
+	if action != "clean" {
+		return exitError, errors.New(tagDevUsage, devUsage, "subcommand", "cache "+action)
+	}
+	if dir := build.UserCache(); dir != "" {
+		if err := build.CleanCache(dir); err != nil {
+			return exitError, err
+		}
+	}
+	return exitOK, nil
 }
 
 // devTokens writes the tokens of file, one a line: the line and the column,
@@ -134,6 +152,6 @@ func devCheck(path string, lowered, stderr io.Writer) (int, error) {
 	return exitDiagnostics, nil
 }
 
-const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>"
+const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, or varemara dev cache clean"
 
 const tagDevUsage = "DevUsage"

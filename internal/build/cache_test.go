@@ -1,0 +1,314 @@
+package build
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// cacheProgram writes a module with two packages and returns the directory
+// of its program.
+func cacheProgram(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	app := filepath.Join(root, "app")
+	for _, dir := range []string{app, filepath.Join(root, "text")} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, root, ModFile, "module mod\n")
+	write(t, app, "main.vare", "package main\n\nimport \"mod/text\"\n\nfunc main() { println(text.Width) }\n")
+	write(t, filepath.Join(root, "text"), "text.vare", "package text\n\nconst Width = 80\n")
+	return app
+}
+
+// nativeOnly skips a test on a machine that the native backend does not
+// write programs for.
+func nativeOnly(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS+"/"+runtime.GOARCH != nativeTarget {
+		t.Skip("the native backend writes programs for " + nativeTarget)
+	}
+}
+
+// cachedBuild builds and returns the bytes of the program, and whether it
+// came from the cache.
+func cachedBuild(t *testing.T, opts Options) ([]byte, bool) {
+	t.Helper()
+	opts.Output = filepath.Join(t.TempDir(), "program")
+	res, err := Build(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Diags.Len() > 0 {
+		t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
+	}
+	info, err := os.Stat(opts.Output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o100 == 0 {
+		t.Errorf("the program cannot be run: its mode is %v", info.Mode())
+	}
+	program, err := os.ReadFile(opts.Output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return program, res.Cached
+}
+
+// TestCache builds a program, changes something, and builds it again: the
+// cache serves the second build only when nothing that the first one looked
+// at has changed, and what it serves is what the build would give.
+func TestCache(t *testing.T) {
+	nativeOnly(t)
+	edit := func(name, content string) func(t *testing.T, app string, opts *Options) {
+		return func(t *testing.T, app string, _ *Options) {
+			write(t, filepath.Dir(filepath.Join(app, name)), filepath.Base(name), content)
+		}
+	}
+	tests := []struct {
+		name   string
+		change func(t *testing.T, app string, opts *Options)
+		want   bool // the cache serves the second build
+	}{
+		{"nothing", func(*testing.T, string, *Options) {}, true},
+		{"the program itself", edit("main.vare", "package main\n\nfunc main() { println(1) }\n"), false},
+		{"a package that it imports", edit("../text/text.vare", "package text\n\nconst Width = 81\n"), false},
+		{"a file more in the program", edit("more.vare", "package main\n\nvar more int\n"), false},
+		{"a file more in a package that it imports", edit("../text/more.vare", "package text\n\nvar more int\n"), false},
+		{"the module", edit("../vare.mod", "module mod // the same\n"), false},
+		{"a vare.mod that is nearer", func(t *testing.T, app string, _ *Options) {
+			write(t, app, ModFile, "module mod/app\n")
+			write(t, app, "main.vare", "package main\n\nfunc main() {}\n")
+		}, false},
+		{"a file that is no source", edit("notes.txt", "text\n"), true},
+		{"a test file of a package that it imports", edit("../text/text_test.vare", "package text\n"), false},
+		{"the times of the files", func(t *testing.T, app string, _ *Options) {
+			old := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(filepath.Join(app, "main.vare"), old, old); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		{"the same bytes written again", edit("../text/text.vare", "package text\n\nconst Width = 80\n"), true},
+		{"a flag that changes the code", func(_ *testing.T, _ string, opts *Options) { opts.NoBoundsCheck = true }, false},
+		{"the flag for the outcomes", func(_ *testing.T, _ string, opts *Options) { opts.NoFate = true }, false},
+		{"a build without a cache", func(_ *testing.T, _ string, opts *Options) { opts.Cache = "" }, false},
+		{"a build that keeps what it made", func(t *testing.T, _ string, opts *Options) { opts.Keep = t.TempDir() }, false},
+		{"the list of the entry is not one", func(t *testing.T, _ string, opts *Options) {
+			spoil(t, opts.Cache, manifestExt, func([]byte) []byte { return []byte("{") })
+		}, false},
+		{"the list of the entry is empty", func(t *testing.T, _ string, opts *Options) {
+			spoil(t, opts.Cache, manifestExt, func([]byte) []byte { return []byte("{}") })
+		}, false},
+		{"the program of the entry was cut off", func(t *testing.T, _ string, opts *Options) {
+			spoil(t, opts.Cache, programExt, func(b []byte) []byte { return b[:len(b)/2] })
+		}, false},
+		{"the program of the entry is another one", func(t *testing.T, _ string, opts *Options) {
+			spoil(t, opts.Cache, programExt, func(b []byte) []byte { b[len(b)/2] ^= 1; return b })
+		}, false},
+		{"the cache was cleaned", func(t *testing.T, _ string, opts *Options) {
+			if err := CleanCache(opts.Cache); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			app := cacheProgram(t)
+			opts := Options{Dir: app, Backend: BackendNative, Cache: filepath.Join(t.TempDir(), "cache")}
+			if _, cached := cachedBuild(t, opts); cached {
+				t.Fatal("the first build comes from the cache")
+			}
+			tt.change(t, app, &opts)
+			got, cached := cachedBuild(t, opts)
+			if cached != tt.want {
+				t.Errorf("from the cache: %v, want %v", cached, tt.want)
+			}
+			opts.Cache = ""
+			if want, _ := cachedBuild(t, opts); string(got) != string(want) {
+				t.Error("the program is another one than that of a build without a cache")
+			}
+		})
+	}
+}
+
+// spoil changes the one file of the cache with the ending given.
+func spoil(t *testing.T, cache, ext string, change func([]byte) []byte) {
+	t.Helper()
+	names, err := filepath.Glob(filepath.Join(cache, programsDir, "*"+ext))
+	if err != nil || len(names) != 1 {
+		t.Fatalf("%d files with the ending %s (%v), want 1", len(names), ext, err)
+	}
+	data, err := os.ReadFile(names[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(names[0], change(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCacheMistakes builds a program that has a mistake, or that uses C: the
+// cache keeps nothing, and the mistake is reported every time.
+func TestCacheMistakes(t *testing.T) {
+	nativeOnly(t)
+	app := cacheProgram(t)
+	opts := Options{Dir: app, Backend: BackendNative, Cache: filepath.Join(t.TempDir(), "cache"), Output: filepath.Join(t.TempDir(), "program")}
+	if _, cached := cachedBuild(t, opts); cached {
+		t.Fatal("the first build comes from the cache")
+	}
+	write(t, app, "main.vare", "package main\n\nfunc main() { none() }\n")
+	for range 2 {
+		res, err := Build(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Diags.Len() != 1 || res.Cached {
+			t.Errorf("%d diagnostics, from the cache: %v", res.Diags.Len(), res.Cached)
+		}
+	}
+	write(t, app, "main.vare", "package main\n\nfunc main() {}\n")
+	write(t, app, "part.c", "int part;\n")
+	for range 2 {
+		if _, err := Build(opts); tagOf(err) != "NativeNotYet" {
+			t.Errorf("a program with a C file: %v", err)
+		}
+	}
+}
+
+// TestCacheUnwritable builds with a cache that cannot be written, and one
+// whose place is a file: the program is built as without one.
+func TestCacheUnwritable(t *testing.T) {
+	nativeOnly(t)
+	app := cacheProgram(t)
+	locked := filepath.Join(t.TempDir(), "locked")
+	if err := os.Mkdir(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{filepath.Join(locked, "cache"), write(t, t.TempDir(), "file", "")} {
+		for range 2 {
+			if _, cached := cachedBuild(t, Options{Dir: app, Backend: BackendNative, Cache: dir}); cached {
+				t.Errorf("%s: from the cache", dir)
+			}
+		}
+	}
+}
+
+// TestCacheTests builds the tests of a package: the entry is not that of the
+// program, and a test file is an input of it. A package of the standard
+// library is tested with the library of its tree, whose files are inputs.
+func TestCacheTests(t *testing.T) {
+	nativeOnly(t)
+	app := cacheProgram(t)
+	text := filepath.Join(filepath.Dir(app), "text")
+	write(t, text, "text_test.vare", "package text\n\nimport \"testing\"\n\nfunc TestWidth(t *testing.T) {}\n")
+	opts := Options{Dir: text, Test: true, Backend: BackendNative, Cache: filepath.Join(t.TempDir(), "cache")}
+	for i, want := range []bool{false, true} {
+		if _, cached := cachedBuild(t, opts); cached != want {
+			t.Errorf("build %d from the cache: %v, want %v", i, cached, want)
+		}
+	}
+	write(t, text, "text_test.vare", "package text\n\nimport \"testing\"\n\nfunc TestOther(t *testing.T) {}\n")
+	if _, cached := cachedBuild(t, opts); cached {
+		t.Error("from the cache after a change of the test file")
+	}
+
+	tree := filepath.Join(t.TempDir(), "std")
+	if err := os.CopyFS(tree, os.DirFS("../../std")); err != nil {
+		t.Fatal(err)
+	}
+	opts.Dir = filepath.Join(tree, "path")
+	for i, want := range []bool{false, true} {
+		if _, cached := cachedBuild(t, opts); cached != want {
+			t.Errorf("std/path, build %d from the cache: %v, want %v", i, cached, want)
+		}
+	}
+	// A package that only the runtime of the tree imports: nothing of the
+	// package under test names it.
+	write(t, filepath.Join(tree, "runtime"), "more.vare", "package runtime\n\nvar more int\n")
+	if _, cached := cachedBuild(t, opts); cached {
+		t.Error("from the cache after a file more in the runtime of the tree")
+	}
+}
+
+// TestCacheTrim writes an entry beside an old one and one that is young: the
+// old one is removed, once a day.
+func TestCacheTrim(t *testing.T) {
+	dir := t.TempDir()
+	e := &entry{dir: dir}
+	now := time.Now()
+	file := func(name string, age time.Duration) string {
+		path := write(t, dir, name, "")
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	there := func(path string) bool {
+		_, err := os.Stat(path)
+		return err == nil
+	}
+	old, young := file("old"+programExt, cacheAge+time.Hour), file("young"+programExt, cacheAge-time.Hour)
+	e.trim(now)
+	if there(old) || !there(young) {
+		t.Errorf("after trim: the old entry is there: %v, the young one: %v", there(old), there(young))
+	}
+	old = file("old"+programExt, cacheAge+time.Hour)
+	e.trim(now.Add(time.Hour))
+	if !there(old) {
+		t.Error("trim looked at the entries again after an hour")
+	}
+	e.trim(now.Add(cacheTrim + time.Hour))
+	if there(old) {
+		t.Error("trim did not look at the entries after a day")
+	}
+}
+
+// TestLocalCache finds the cache beside the vare.mod.
+func TestLocalCache(t *testing.T) {
+	app := cacheProgram(t)
+	want := filepath.Join(filepath.Dir(app), LocalCacheDir)
+	for _, path := range []string{app, filepath.Join(app, "main.vare")} {
+		if got, err := LocalCache(path); err != nil || got != want {
+			t.Errorf("LocalCache(%s) = %s, %v, want %s", path, got, err, want)
+		}
+	}
+	_, err := LocalCache(filepath.Join(app, "none"))
+	wantError(t, err, TagModuleNotFound, "LocalCache->FindModule.ModuleNotFound")
+}
+
+// TestCleanCache fails with its tag when the entries cannot be removed.
+func TestCleanCache(t *testing.T) {
+	dir := t.TempDir()
+	programs := filepath.Join(dir, programsDir)
+	if err := os.MkdirAll(programs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, programs, "x"+programExt, "")
+	if err := os.Chmod(programs, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(programs, 0o700) })
+	err := CleanCache(dir)
+	if err == nil {
+		t.Skip("this user can remove a file without permission")
+	}
+	wantError(t, err, TagCacheCleanFailed, "CleanCache.CacheCleanFailed")
+	if err := CleanCache(filepath.Join(dir, "none")); err != nil {
+		t.Errorf("a cache that is not there: %v", err)
+	}
+}
+
+// TestCompilerID is the same every time, and no path.
+func TestCompilerID(t *testing.T) {
+	id := compilerID()
+	if len(id) != 64 || strings.Contains(id, "/") || id != compilerID() {
+		t.Errorf("compilerID() = %q", id)
+	}
+}

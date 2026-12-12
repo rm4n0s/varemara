@@ -2,6 +2,7 @@ package build
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -112,10 +113,14 @@ func runtimeObjects(library fs.FS, threads bool, res *Result) ([]*asm.Object, er
 	return objects, nil
 }
 
-// writeExecutable writes the image to the file name, which can be run. An
-// executable that runs cannot be written over, so an old one is removed
-// first.
+// writeExecutable writes the image to the file name, which can be run.
 func writeExecutable(name string, img *obj.Image) error {
+	return writeProgram(name, func(w io.Writer) error { return obj.WriteExecutable(w, img, obj.ExeOptions{}) })
+}
+
+// writeProgram writes a file that can be run. An executable that runs cannot
+// be written over, so an old one is removed first.
+func writeProgram(name string, write func(w io.Writer) error) error {
 	if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
 		return errors.NewErr(obj.TagExeWriteFailed, err).SetMetadata("file", name)
 	}
@@ -123,7 +128,7 @@ func writeExecutable(name string, img *obj.Image) error {
 	if err != nil {
 		return errors.NewErr(obj.TagExeWriteFailed, err).SetMetadata("file", name)
 	}
-	if err := obj.WriteExecutable(file, img, obj.ExeOptions{}); err != nil {
+	if err := write(file); err != nil {
 		_ = file.Close()
 		return err
 	}

@@ -61,6 +61,7 @@ func TestOnePointer(t *testing.T) {
 			l := &lowerer{
 				prog:    &Program{},
 				symbols: map[string]string{},
+				numbers: map[string]int{},
 				named:   map[*types.TypeName]Type{},
 			}
 			kind := kindOf(tt.typ)
