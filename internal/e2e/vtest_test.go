@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -96,18 +97,50 @@ func TestThreadPackages(t *testing.T) {
 	}
 }
 
-// libraryVariants returns the variants for the tests of the package of
-// the library with the name given: the one of the thread sanitizer is for the
-// packages that start threads. Those with -no-simd are for the packages with
-// vectors, of which there is none yet (M25).
-func libraryVariants(name string, variants []testutil.Variant) []testutil.Variant {
+// libraryVariants returns the variants for the tests of the package of the
+// library, or of the example, with the name and the directory given. The one
+// of the thread sanitizer is for the packages that start threads. Those for
+// vectors, with -no-simd and with -cpu avx2, are for a directory that has a
+// file "simd", as for a program that runs (testutil.Variant.For): the
+// examples with vectors have one.
+func libraryVariants(name, dir string, variants []testutil.Variant) []testutil.Variant {
 	var list []testutil.Variant
 	for _, v := range variants {
-		if (!v.Threads || threadPackages[name]) && !v.Vectors {
+		if v.Threads && threadPackages[name] || !v.Threads && v.For(dir) {
 			list = append(list, v)
 		}
 	}
 	return list
+}
+
+// TestLibraryVariants checks that the tests of an example with vectors are
+// run in the variants for vectors too, and those of a package without them
+// are not.
+func TestLibraryVariants(t *testing.T) {
+	all := []testutil.Variant{
+		{Name: "native", Native: true},
+		{Name: "native-nosimd", Native: true, Vectors: true},
+		{Name: "native-avx2", Native: true, Vectors: true},
+		{Name: "clang-threads", Threads: true},
+	}
+	for _, tt := range []struct {
+		name, dir string
+		want      []string
+	}{
+		{"examples/simd-sum", filepath.Join(examplesDir, "simd-sum"), []string{"native", "native-nosimd", "native-avx2"}},
+		{"examples/simd-find", filepath.Join(examplesDir, "simd-find"), []string{"native", "native-nosimd", "native-avx2"}},
+		{"examples/simd-gray", filepath.Join(examplesDir, "simd-gray"), []string{"native", "native-nosimd", "native-avx2"}},
+		{"examples/generics", filepath.Join(examplesDir, "generics"), []string{"native"}},
+		{"std/sync", filepath.Join(stdDir, "sync"), []string{"native", "clang-threads"}},
+	} {
+		var got []string
+		for _, v := range libraryVariants(tt.name, tt.dir, all) {
+			got = append(got, v.Name)
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s runs in %v, want %v", tt.name, got, tt.want)
+		}
+	}
 }
 
 // TestVaremaraTests runs "varemara test" on every package of
@@ -166,7 +199,7 @@ func TestVaremaraTests(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				if mustPass {
-					testutil.PassTests(t, compiler, dir, libraryVariants(name, variants))
+					testutil.PassTests(t, compiler, dir, libraryVariants(name, dir, variants))
 					return
 				}
 				testutil.RunTests(t, compiler, dir, variants, *update)
