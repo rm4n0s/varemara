@@ -1,0 +1,37 @@
+// Package wide has numbers of 128 bits, as two of 64.
+package wide
+
+import "unsafe"
+
+//vare:extern wide_add
+func add(ah, al, bh, bl uint64, high *uint64) uint64
+
+//vare:extern wide_mul
+func mul(a, b uint64, high *uint64) uint64
+
+// Hypot returns the length of the vector x, y.
+//vare:extern wide_hypot
+func Hypot(x, y float64) float64
+
+//vare:extern wide_sum
+func sum(p unsafe.Pointer, n int) int64
+
+// Add returns a + b.
+func Add(ah, al, bh, bl uint64) (high, low uint64) {
+	low = add(ah, al, bh, bl, &high)
+	return high, low
+}
+
+// Mul returns a * b.
+func Mul(a, b uint64) (high, low uint64) {
+	low = mul(a, b, &high)
+	return high, low
+}
+
+// Sum returns the sum of the numbers.
+func Sum(list []int32) int64 {
+	if len(list) == 0 {
+		return 0
+	}
+	return sum(unsafe.Pointer(&list[0]), len(list))
+}

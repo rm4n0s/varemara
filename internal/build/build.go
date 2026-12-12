@@ -123,6 +123,9 @@ func Build(opts Options) (*Result, error) {
 			}
 		}
 	}
+	for _, p := range pkgs {
+		checkAssembly(p, res)
+	}
 	if res.Diags.Len() == 0 && !opts.Test {
 		checkMain(pkgs[len(pkgs)-1], res.Diags)
 	}
@@ -133,7 +136,7 @@ func Build(opts Options) (*Result, error) {
 	opts.Timings.start(StageLower)
 	lowered := make([]lower.Package, len(pkgs))
 	for i, p := range pkgs {
-		lowered[i] = lower.Package{Path: p.Path, Result: p.Result}
+		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
 	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Files: fileNames(pkgs, res.Set)}
 	if opts.Test {
@@ -148,7 +151,7 @@ func Build(opts Options) (*Result, error) {
 	}
 
 	if !withC {
-		if err := buildNative(opts, prog, res); err != nil {
+		if err := buildNative(opts, pkgs, prog, res); err != nil {
 			return res, err
 		}
 		if cached != nil && res.Diags.Len() == 0 {
@@ -169,7 +172,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnit(prog, nil, nil); err != nil {
+		if unit, err = native.CompileUnit(prog, nil); err != nil {
 			return res, err
 		}
 		opts.Timings.start(StageWrite)
@@ -215,6 +218,11 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
+	assembled, err := writeAssembly(work, pkgs)
+	if err != nil {
+		return res, err
+	}
+	compiled = append(compiled, assembled...)
 	srcs = append(append(append(srcs, objects...), compiled...), linkFlags...)
 	return res, RunCC(cc, CCFlags(cc, mode), srcs, opts.Output)
 }

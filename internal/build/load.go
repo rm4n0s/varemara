@@ -10,6 +10,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/routes"
@@ -34,15 +35,16 @@ const (
 
 // A Package is one package of a program, parsed and checked.
 type Package struct {
-	Path    string              // the import path; "main" for the package that is the program
-	Name    string              // the name of its package clause
-	Dir     string              // where its files are: a directory, or the path inside the standard library
-	Source  string              // where its files are for the program itself (SPEC §9.3): its import path in the module, or "std/" and its path
-	Std     bool                // it is a package of the standard library
-	Tested  bool                // it is the package under test of a test program, with its test files (LoadTest)
-	Files   []*ast.File         // its files, in the order of their names
-	Imports map[string]*Package // what its files import, by import path; nil for a package that was not found
-	Result  *types.Result       // what the checker made of it; nil when a syntax error kept the checker from running
+	Path     string              // the import path; "main" for the package that is the program
+	Name     string              // the name of its package clause
+	Dir      string              // where its files are: a directory, or the path inside the standard library
+	Source   string              // where its files are for the program itself (SPEC §9.3): its import path in the module, or "std/" and its path
+	Std      bool                // it is a package of the standard library
+	Tested   bool                // it is the package under test of a test program, with its test files (LoadTest)
+	Files    []*ast.File         // its files, in the order of their names
+	Assembly []*asm.Object       // its assembly files, in the order of their names; not those of the runtime
+	Imports  map[string]*Package // what its files import, by import path; nil for a package that was not found
+	Result   *types.Result       // what the checker made of it; nil when a syntax error kept the checker from running
 
 	loading bool // its imports are being loaded: importing it now closes a cycle
 }
@@ -136,12 +138,12 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		library = programLibrary
 	}
 	defer ld.prefetch(path, false, library...)()
-	files, err := ld.parse(path, false)
+	files, assembly, err := ld.parse(path, false)
 	if err != nil {
 		return nil, err
 	}
 	ld.syntaxErrors = diags.Len() > before
-	root := &Package{Path: importPath, Dir: dir, Source: importPath, Files: files, Imports: map[string]*Package{}, loading: true}
+	root := &Package{Path: importPath, Dir: dir, Source: importPath, Files: files, Assembly: assembly, Imports: map[string]*Package{}, loading: true}
 	root.Name = packageName(files)
 	ld.pkgs[importPath] = root
 	if program {
@@ -465,7 +467,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 			ld.pkgs[importPath] = nil
 			return nil, nil
 		}
-		q.Files, err = ld.parse(q.Dir, false)
+		q.Files, q.Assembly, err = ld.parse(q.Dir, false)
 		if tagOf(err) == TagNoSourceFiles {
 			ld.diags.Add(pos, "package %s not found: no source files in %s", importPath, q.Dir)
 			ld.pkgs[importPath] = nil
@@ -476,7 +478,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 		q.Source = "std/" + importPath
 		q.Std = true
 		var found bool
-		q.Files, found, err = ld.parseStd(importPath)
+		q.Files, q.Assembly, found, err = ld.parseStd(importPath)
 		if err == nil && !found {
 			ld.diags.Add(pos, "package %s not found: it is not in the module %s and not in the standard library", importPath, ld.mod.Path)
 			ld.pkgs[importPath] = nil
@@ -588,68 +590,69 @@ func (ld *loader) wanted(name string, tests bool) bool {
 
 // sources returns the source files of the package at path on the disk: the
 // file itself, or the files of a directory in the order of their names, with
-// its test files when tests is set. It also returns the name of an assembly
-// file of the directory, or "".
-func (ld *loader) sources(path string, tests bool) (names []string, assembly string, err error) {
+// its test files when tests is set. It also returns the assembly files of the
+// directory.
+func (ld *loader) sources(path string, tests bool) (names []string, assembly []fileKey, err error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, "", errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
+		return nil, nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
 	}
 	if !info.IsDir() {
-		return []string{path}, "", nil
+		return []string{path}, nil, nil
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return nil, "", errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
+		return nil, nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
 	}
 	ld.inputs.dir(path, entries)
 	for _, entry := range entries {
 		if !entry.IsDir() && ld.wanted(entry.Name(), tests) {
 			names = append(names, filepath.Join(path, entry.Name()))
 		}
-		if !entry.IsDir() && filepath.Ext(entry.Name()) == ".s" {
-			assembly = entry.Name()
+		if !entry.IsDir() && ld.wantedAsm(entry.Name()) {
+			assembly = append(assembly, fileKey{false, filepath.Join(path, entry.Name())})
 		}
 	}
 	sort.Strings(names)
 	if len(names) == 0 {
-		return nil, "", errors.New(TagNoSourceFiles, "no source files in the directory", "path", path)
+		return nil, nil, errors.New(TagNoSourceFiles, "no source files in the directory", "path", path)
 	}
 	return names, assembly, nil
 }
 
-// parse parses the package at path on the disk: the files of sources.
-func (ld *loader) parse(path string, tests bool) ([]*ast.File, error) {
+// parse parses the package at path on the disk, the files of sources, and
+// assembles its assembly files.
+func (ld *loader) parse(path string, tests bool) ([]*ast.File, []*asm.Object, error) {
 	names, assembly, err := ld.sources(path, tests)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var files []*ast.File
 	for _, name := range names {
 		file, err := ld.parseFile(fileKey{false, name})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		files = append(files, file)
 	}
-	if assembly != "" {
-		ld.diags.Add(files[0].Package, "the package has the assembly file %s: not implemented yet (step 16.3)", assembly)
-	}
-	return files, nil
+	objects, err := ld.assemble(assembly)
+	return files, objects, err
 }
 
 // parseStd parses the package of the standard library with the import
 // path given. It reports whether there is such a package.
-func (ld *loader) parseStd(importPath string) ([]*ast.File, bool, error) {
+func (ld *loader) parseStd(importPath string) ([]*ast.File, []*asm.Object, bool, error) {
+	names, assembly := ld.stdSources(importPath)
 	var files []*ast.File
-	for _, name := range ld.stdSources(importPath) {
+	for _, name := range names {
 		file, err := ld.parseFile(fileKey{true, name})
 		if err != nil {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 		files = append(files, file)
 	}
-	return files, len(files) > 0, nil
+	objects, err := ld.assemble(assembly)
+	return files, objects, len(files) > 0, err
 }
 
 // tagOf returns the tag of an error of this module, or "".
@@ -672,7 +675,8 @@ func tagOf(err error) string {
 // tags of source.ReadFile for a file.
 func ParsePackage(path string, set *source.Set, diags *source.Diagnostics) ([]*ast.File, error) {
 	ld := &loader{set: set, diags: diags, layer: LayerLibc}
-	return ld.parse(path, false)
+	files, _, err := ld.parse(path, false)
+	return files, err
 }
 
 const (

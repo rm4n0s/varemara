@@ -21,7 +21,8 @@ const codeAlign = 16
 type linker struct {
 	img     *obj.Image
 	ids     map[any]int32    // the number of every function, global and piece of data
-	names   map[string]int32 // the number of every function by its symbol: what objects define and refer to
+	names   map[string]int32 // the number of what objects define, and of what the program declares with //vare:extern, by name
+	own     map[string]int32 // the number of every function of the program by its symbol
 	symbols []symbol         // by number
 	fixups  [3][]fixup       // by the section that holds the reference
 	aligns  [4]uint64        // the largest alignment that a part of each section needs
@@ -45,6 +46,16 @@ type fixup struct {
 	amd64.Fixup
 }
 
+func newLinker() *linker {
+	return &linker{img: &obj.Image{}, ids: map[any]int32{}, names: map[string]int32{}, own: map[string]int32{}}
+}
+
+// Objects are the assembled files that a program is joined with.
+type Objects struct {
+	Runtime []*asm.Object // of the layer to the system: they may call the functions of the runtime by their symbols
+	Program []*asm.Object // of the packages of the program: they see the names of assembly files alone
+}
+
 // Symbol returns the number of a function, a global or a piece of data.
 func (l *linker) Symbol(x any) int32 { return l.ids[x] }
 
@@ -52,24 +63,24 @@ func (l *linker) Symbol(x any) int32 { return l.ids[x] }
 // §16.4). It writes the code of every function, gives every global and piece
 // of data a place, and resolves the references between them. The program
 // starts at the symbol entry. The objects are joined in: they define what the
-// program declares with //vare:extern, and may call its functions by their
-// symbols.
+// program declares with //vare:extern.
 //
 // linking is called when the code is written and the rest begins, for who
 // measures the stages; it may be nil.
 //
 // It fails with the tag NativeNotYet for a program with a construct that the
-// backend cannot build yet, and with UndefinedSymbol for a reference to
-// something that nothing defines.
-func Compile(p *lower.Program, objects []*asm.Object, entry string, linking func()) (*obj.Image, error) {
+// backend cannot build yet, with UndefinedSymbol for a reference to something
+// that nothing defines, and with SymbolDefinedTwice for a name that two
+// objects define.
+func Compile(p *lower.Program, objects Objects, entry string, linking func()) (*obj.Image, error) {
 	return compile(p, objects, entry, runtime.GOMAXPROCS(0), linking, nil)
 }
 
 // compile is Compile with the number of workers that write code at the same
 // time, and with a function beside those of the program, the entry,
 // which the test of this package writes with the encoder.
-func compile(p *lower.Program, objects []*asm.Object, entry string, workers int, linking func(), start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
-	l := &linker{img: &obj.Image{}, ids: map[any]int32{}, names: map[string]int32{}}
+func compile(p *lower.Program, objects Objects, entry string, workers int, linking func(), start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
+	l := newLinker()
 	l.number(p)
 	if start != nil {
 		g := amd64.NewGen(l, p.Check)
@@ -93,15 +104,22 @@ func compile(p *lower.Program, objects []*asm.Object, entry string, workers int,
 
 // join writes the code of the program and puts everything into its section.
 // What lies between the parts is still open.
-func (l *linker) join(p *lower.Program, objects []*asm.Object, workers int, linking func()) error {
+func (l *linker) join(p *lower.Program, objects Objects, workers int, linking func()) error {
 	if err := l.code(p, workers); err != nil {
 		return err
 	}
 	if linking != nil {
 		linking()
 	}
-	for _, o := range objects {
-		l.object(o)
+	for _, o := range objects.Runtime {
+		if err := l.object(o, true); err != nil {
+			return err
+		}
+	}
+	for _, o := range objects.Program {
+		if err := l.object(o, false); err != nil {
+			return err
+		}
 	}
 	for _, d := range p.Data {
 		l.place(d, obj.ROData, 1, d.Bytes)
@@ -125,12 +143,18 @@ func (l *linker) number(p *lower.Program) {
 		l.symbols = append(l.symbols, symbol{name: name})
 	}
 	for _, f := range p.Funcs {
-		name := f.Symbol
-		if f.Extern != "" {
-			name = f.Extern
+		if f.Extern == "" {
+			l.own[f.Symbol] = int32(len(l.symbols))
+			add(f, f.Symbol)
+			continue
 		}
-		l.names[name] = int32(len(l.symbols))
-		add(f, name)
+		// Two packages may declare the same function.
+		if id, known := l.names[f.Extern]; known {
+			l.ids[f] = id
+			continue
+		}
+		l.names[f.Extern] = int32(len(l.symbols))
+		add(f, f.Extern)
 	}
 	for _, g := range p.Globals {
 		if g.Extern != "" {
@@ -180,8 +204,9 @@ func sectionOf(s asm.Section) obj.Section {
 	return obj.Data
 }
 
-// object joins the sections of an object to those of the image.
-func (l *linker) object(o *asm.Object) {
+// object joins the sections of an object to those of the image. One of the
+// runtime finds the functions of the program by their symbols.
+func (l *linker) object(o *asm.Object, runtime bool) error {
 	type place struct {
 		section obj.Section
 		offset  uint64
@@ -206,13 +231,20 @@ func (l *linker) object(o *asm.Object) {
 	ids := make([]int32, len(o.Symbols))
 	for i, s := range o.Symbols {
 		if s.Section == asm.Undefined {
-			ids[i] = l.named(s.Name)
+			id, own := l.own[s.Name]
+			if !own || !runtime {
+				id = l.named(s.Name)
+			}
+			ids[i] = id
 			continue
 		}
 		at := starts[s.Section]
 		sym := symbol{name: s.Name, section: at.section, offset: at.offset + s.Offset, size: s.Size, defined: true, global: s.Global}
 		if s.Global {
 			ids[i] = l.named(s.Name)
+			if l.symbols[ids[i]].defined {
+				return errors.New(TagSymbolDefinedTwice, "two assembly files define the same symbol", "symbol", s.Name)
+			}
 			l.symbols[ids[i]] = sym
 		} else {
 			ids[i] = int32(len(l.symbols))
@@ -225,6 +257,7 @@ func (l *linker) object(o *asm.Object) {
 			Kind: r.Kind, Branch: r.Branch, Sym: ids[r.Symbol], Addend: r.Addend,
 		}})
 	}
+	return nil
 }
 
 // named returns the number of a symbol that an object names.
@@ -343,6 +376,9 @@ const (
 	// TagUndefinedSymbol is the tag of the error of a program that refers
 	// to a function or a variable that nothing defines.
 	TagUndefinedSymbol = "UndefinedSymbol"
+	// TagSymbolDefinedTwice is the tag of the error of a program with two
+	// assembly files that define the same name with .global.
+	TagSymbolDefinedTwice = "SymbolDefinedTwice"
 	// TagImageTooLarge is the tag of the error of a program whose parts lie
 	// too far from each other for a reference of 32 bits.
 	TagImageTooLarge = "ImageTooLarge"

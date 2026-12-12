@@ -52,11 +52,11 @@ func glueFile(p *Package) (string, map[int]source.Pos) {
 	for _, inc := range p.Result.Pkg.Includes() {
 		write(inc.Pos, "#include "+inc.Args+"\n")
 	}
-	scope := p.Result.Pkg.Scope()
+	scope, assembled := p.Result.Pkg.Scope(), p.Assembled()
 	for _, name := range scope.Names() {
 		switch obj := scope.Lookup(name).(type) {
 		case *types.Func:
-			if obj.Extern() != "" {
+			if obj.Extern() != "" && !assembled[obj.Extern()] {
 				write(obj.Pos(), glueFunc(p.Path, obj))
 			}
 		case *types.Var:

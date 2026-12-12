@@ -1891,3 +1891,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The packages of such a program are loaded twice**, since only they say that the layer is another one. It costs some 20 ms beside the C compiler's 100.
   - **The harness does not compare the bytes of two builds of such a program**: the linker of the C compiler does not write the same file twice. The object file is the same.
   - **The function `main` and the start of a thread are C** (`start.c`), not a part of the object file: a C compiler is there anyway.
+
+## 16.3 Assembly files in packages
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-16.3-asm
+- **Summary:** a package can have assembly files, with both backends: a native program has their bytes in it and needs no C compiler for them; any other build gives them to the C compiler as object files.
+- **Main files:** `internal/build/asmfiles.go`, `internal/native/{native,object}.go` (`Objects`), SPEC §14.3, GUIDE §14.
+- **Tests:** `testdata/run/16.3-asm`: addition and multiplication of 128 bits with the high word through a pointer, floats, a loop, a variable of an assembly file and a label that only its file knows, in two packages and every variant. `TestAssemblyMistakes` (the same diagnostics with both backends), `TestAssemblyErrors`, `TestAssemblyFiles` (a file for each layer, assembly beside a header, a C file that calls assembly), `TestAssemblyCache`.
+- **Deviations and follow-ups:**
+  - **The functions of Varemara are no names for an assembly file**, but for the files of the runtime: a call of one that is not exported is `UndefinedSymbol`.
+  - **The assembly files of a package of the library are used too**, which the vectors of M24 need. Those of `runtime` stay a part of the layer.

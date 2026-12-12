@@ -147,7 +147,7 @@ func result(i int) int {
 		t.Fatalf("%d functions that give the variables their values, want 1", len(prog.Inits))
 	}
 	prog.Thread = prog.Inits[0] // the same: C calls it first
-	u, err := CompileUnit(prog, nil, nil)
+	u, err := CompileUnit(prog, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ int main(void) {
 // a function of C with such a name is another one.
 func TestUnitSymbols(t *testing.T) {
 	prog := lowered(t, "package main\n\nvar counter int\n\nfunc add(a, b int) int { counter++; return a + b }\n\nfunc result(i int) int { return add(i, 1) + counter }\n")
-	u, err := CompileUnit(prog, nil, nil)
+	u, err := CompileUnit(prog, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

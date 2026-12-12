@@ -343,7 +343,7 @@ func TestErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Compile(tt.prog, nil, "start", nil)
+			_, err := Compile(tt.prog, Objects{}, "start", nil)
 			appErr, ok := errors.FromError(err)
 			if !ok {
 				t.Fatalf("expected *errors.Error, got %T", err)

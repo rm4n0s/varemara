@@ -40,13 +40,13 @@ const threadFile = "thread_linux_amd64.s"
 // It is for a program that does not use C; writeObject is for the others. It
 // fails with the tags of native.Compile, with PackageReadFailed and with
 // ExeWriteFailed. A mistake in an assembly file is a diagnostic.
-func buildNative(opts Options, prog *lower.Program, res *Result) error {
+func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result) error {
 	opts.Timings.start(StageGenerate)
 	objects, err := runtimeObjects(opts.Loader.Std, prog.Thread != nil, res)
 	if err != nil || res.Diags.Len() > 0 {
 		return err
 	}
-	img, err := native.Compile(prog, objects, nativeEntry, func() { opts.Timings.start(StageLink) })
+	img, err := native.Compile(prog, native.Objects{Runtime: objects, Program: assembly(pkgs)}, nativeEntry, func() { opts.Timings.start(StageLink) })
 	if err != nil {
 		return err
 	}
@@ -59,9 +59,18 @@ func buildNative(opts Options, prog *lower.Program, res *Result) error {
 	return writeExecutable(opts.Output, img)
 }
 
+// assembly returns the assembly files of the packages.
+func assembly(pkgs []*Package) []*asm.Object {
+	var all []*asm.Object
+	for _, p := range pkgs {
+		all = append(all, p.Assembly...)
+	}
+	return all
+}
+
 // usesC reports whether the program is one that uses C (SPEC §14.2): a
 // package has files of C, names a library or a header, or declares a function
-// of C. Such a program is linked by a C compiler with the C library, so the
+// that no assembly file of its own defines. Such a program is linked by a C compiler with the C library, so the
 // runtime stands on that too. The runtime itself does not count: what it
 // declares is its layer to the system.
 func usesC(pkgs []*Package) (bool, error) {
@@ -76,9 +85,9 @@ func usesC(pkgs []*Package) (bool, error) {
 		if len(p.Result.Pkg.LinkDirectives()) > 0 || len(p.Result.Pkg.Includes()) > 0 {
 			return true, nil
 		}
-		scope := p.Result.Pkg.Scope()
+		scope, assembled := p.Result.Pkg.Scope(), p.Assembled()
 		for _, name := range scope.Names() {
-			if fn, ok := scope.Lookup(name).(*types.Func); ok && fn.Extern() != "" {
+			if fn, ok := scope.Lookup(name).(*types.Func); ok && fn.Extern() != "" && !assembled[fn.Extern()] {
 				return true, nil
 			}
 		}

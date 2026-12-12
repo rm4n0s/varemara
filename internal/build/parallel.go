@@ -83,7 +83,8 @@ func (p *prefetcher) pkg(importPath string) {
 		}
 		return
 	}
-	p.visit(true, p.ld.stdSources(importPath))
+	names, _ := p.ld.stdSources(importPath)
+	p.visit(true, names)
 }
 
 // visit starts the files of one package, and then the packages that they
@@ -167,22 +168,25 @@ func (ld *loader) moduleDir(importPath string) (string, bool) {
 
 // stdSources returns the files of a package of the standard library that
 // belong to the build, by their paths in the library; none when there is no
-// such package.
-func (ld *loader) stdSources(importPath string) []string {
+// such package. The second list has the assembly files, but for the package
+// runtime, whose files are a part of the layer to the system (runtimeObjects).
+func (ld *loader) stdSources(importPath string) (names []string, assembly []fileKey) {
 	entries, err := fs.ReadDir(ld.std, importPath)
 	if err != nil {
-		return nil // no such directory: no such package
+		return nil, nil // no such directory: no such package
 	}
 	if ld.stdDir != "" {
 		ld.inputs.dir(filepath.Join(ld.stdDir, filepath.FromSlash(importPath)), entries)
 	}
-	var names []string
 	for _, entry := range entries {
 		if !entry.IsDir() && ld.wanted(entry.Name(), false) {
 			names = append(names, path.Join(importPath, entry.Name()))
 		}
+		if !entry.IsDir() && ld.wantedAsm(entry.Name()) && importPath != lower.RuntimePath {
+			assembly = append(assembly, fileKey{true, path.Join(importPath, entry.Name())})
+		}
 	}
-	return names
+	return names, assembly
 }
 
 // programLibrary are the packages of the library that every program has.

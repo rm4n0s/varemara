@@ -18,6 +18,11 @@ import (
 type Package struct {
 	Path   string        // the import path: "main", "encoding/json"
 	Result *types.Result // what the checker made of it, without a diagnostic
+
+	// Assembled has the names that the assembly files of the package
+	// define: a function that is declared with //vare:extern and has one of
+	// them is not one of C, whose headers are asked about it (SPEC §14.5).
+	Assembled map[string]bool
 }
 
 // Options change what the lowering writes.
@@ -347,7 +352,7 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			fn.Extern = obj.Extern()
 			if fn.Extern != "" {
 				fn.HasBody = false
-				if len(pkg.Result.Pkg.Includes()) > 0 {
+				if len(pkg.Result.Pkg.Includes()) > 0 && !pkg.Assembled[fn.Extern] {
 					fn.Extern = GlueFunc(pkg.Path, obj.Name())
 				}
 			}

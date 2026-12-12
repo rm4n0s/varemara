@@ -105,12 +105,12 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	}
 	before := diags.Len()
 	defer ld.prefetch(dir, true, testLibrary...)()
-	files, err := ld.parse(dir, true)
+	files, assembly, err := ld.parse(dir, true)
 	if err != nil {
 		return nil, err
 	}
 	ld.syntaxErrors = diags.Len() > before
-	tested := &Package{Path: importPath, Dir: dir, Source: shown, Std: library, Tested: true, Files: files, Imports: map[string]*Package{}, loading: true}
+	tested := &Package{Path: importPath, Dir: dir, Source: shown, Std: library, Tested: true, Files: files, Assembly: assembly, Imports: map[string]*Package{}, loading: true}
 	tested.Name = packageName(files)
 	ld.pkgs[importPath] = tested
 	if importPath == "main" && len(files) > 0 {

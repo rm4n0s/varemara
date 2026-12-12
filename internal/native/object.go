@@ -21,13 +21,14 @@ const relRO = ".data.rel.ro"
 // The functions and variables of the program are names of the file alone, so
 // that they cannot be those of something in C, but for the two that the C part
 // of the layer to the system calls: Start and Thread. What the program
-// declares with //vare:extern and no object defines, the linker looks for.
+// declares with //vare:extern the linker looks for.
 //
 // linking is as for Compile. It fails with the tag NativeNotYet.
-func CompileUnit(p *lower.Program, objects []*asm.Object, linking func()) (*obj.Unit, error) {
-	l := &linker{img: &obj.Image{}, ids: map[any]int32{}, names: map[string]int32{}, unit: true}
+func CompileUnit(p *lower.Program, linking func()) (*obj.Unit, error) {
+	l := newLinker()
+	l.unit = true
 	l.number(p)
-	if err := l.join(p, objects, runtime.GOMAXPROCS(0), linking); err != nil {
+	if err := l.join(p, Objects{}, runtime.GOMAXPROCS(0), linking); err != nil {
 		return nil, err
 	}
 	for _, f := range []*lower.Func{p.Start, p.Thread} {

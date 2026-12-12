@@ -1,0 +1,21 @@
+// Assembly files in a program (SPEC §14.3): functions of two packages that
+// are written in the assembler of Varemara, called as functions of C are.
+package main
+
+import "example.com/wide/wide"
+
+//vare:extern count_calls
+func countCalls(by int64) int64
+
+func main() {
+	max := ^uint64(0)
+	high, low := wide.Add(0, max, 0, 1)
+	println("add:", high, low)
+	high, low = wide.Add(1, max, 2, max)
+	println("add:", high, low)
+	high, low = wide.Mul(max, max)
+	println("mul:", high, low)
+	println("hypot:", wide.Hypot(3, 4), wide.Hypot(5, 12))
+	println("sum:", wide.Sum([]int32{1, -2, 3, 40}), wide.Sum(nil))
+	println("calls:", countCalls(1), countCalls(10), countCalls(0))
+}

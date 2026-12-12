@@ -1,0 +1,156 @@
+package build
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/errors"
+)
+
+// asmMain declares a function of an assembly file and calls it.
+const asmMain = "package main\n\n//vare:extern\nfunc seven() int64\n\nfunc main() { println(seven()) }\n"
+
+// asmSeven defines it.
+const asmSeven = ".text\n.global seven\nseven:\n\tmov eax, 7\n\tret\n"
+
+// asmProgram writes a program of the files given and returns its directory.
+func asmProgram(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "app")
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Dir(path), filepath.Base(path), content)
+	}
+	return dir
+}
+
+// TestAssemblyMistakes has programs whose assembly files are wrong: the
+// diagnostics are the same with both backends.
+func TestAssemblyMistakes(t *testing.T) {
+	nativeOnly(t)
+	if _, err := FindCC(""); err != nil {
+		t.Skip("no C compiler is installed")
+	}
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"a name without the processor", map[string]string{"main.vare": asmMain, "seven.s": asmSeven},
+			"seven.s:1:1: the name of an assembly file says for which processor it is: seven.s does not end in _amd64.s\n"},
+		{"a processor that the assembler does not know", map[string]string{"main.vare": asmMain, "seven_arm64.s": asmSeven},
+			"seven_arm64.s:1:1: the name of an assembly file says for which processor it is: seven_arm64.s does not end in _amd64.s\n"},
+		{"an instruction that does not exist", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\n.global seven\nseven:\n\tmove eax, 7\n\tret\n"},
+			"seven_amd64.s:4:2: "},
+		{"a label that no other file sees", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\nseven:\n\tmov eax, 7\n\tret\n"},
+			"main.vare:4:6: the assembly file has the label seven without .global seven: no other file can use it\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := asmProgram(t, tt.files)
+			for _, backend := range []string{BackendNative, BackendC} {
+				res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "app"), Backend: backend})
+				if err != nil {
+					t.Fatalf("%s: %v", backend, err)
+				}
+				got := strings.ReplaceAll(diagnostics(t, res.Set, res.Diags), dir+"/", "")
+				if got != tt.want && (strings.HasSuffix(tt.want, "\n") || !strings.HasPrefix(got, tt.want)) {
+					t.Errorf("%s: diagnostics:\n%swant:\n%s", backend, got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+// TestAssemblyErrors has programs whose assembly files do not fit together,
+// natively: what a linker says of them.
+func TestAssemblyErrors(t *testing.T) {
+	nativeOnly(t)
+	tests := []struct {
+		name, symbol string
+		files        map[string]string
+		route        string
+	}{
+		{"a name that nothing defines", "eight", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\n.global seven\nseven:\n\tjmp eight\n"},
+			"Build->buildNative->Compile->compile->linker.resolve.UndefinedSymbol"},
+		{"a function of Varemara, which is not exported", "main_main", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\n.global seven\nseven:\n\tjmp main_main\n"},
+			"Build->buildNative->Compile->compile->linker.resolve.UndefinedSymbol"},
+		{"two files that define a name", "seven", map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven, "again_amd64.s": asmSeven},
+			"Build->buildNative->Compile->compile->linker.join->linker.object.SymbolDefinedTwice"},
+		{"a name of the runtime", "vr_syscall", map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven + ".global vr_syscall\nvr_syscall:\n\tret\n"},
+			"Build->buildNative->Compile->compile->linker.join->linker.object.SymbolDefinedTwice"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Build(Options{Dir: asmProgram(t, tt.files), Output: filepath.Join(t.TempDir(), "app"), Backend: BackendNative})
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if !appErr.HasRoute(tt.route) || appErr.Metadata["symbol"] != tt.symbol {
+				t.Errorf("route %s, symbol %v; want %s and %s", appErr.Route(), appErr.Metadata["symbol"], tt.route, tt.symbol)
+			}
+		})
+	}
+}
+
+// TestAssemblyFiles builds programs that choose between assembly files, and
+// one that has assembly, C and a header.
+func TestAssemblyFiles(t *testing.T) {
+	nativeOnly(t)
+	if _, err := FindCC(""); err != nil {
+		t.Skip("no C compiler is installed")
+	}
+	tests := []struct {
+		name             string
+		files            map[string]string
+		native, throughC int
+	}{
+		{"a file for each layer", map[string]string{"main.vare": exitMain, "seven_linux_amd64.s": asmSeven, "seven_libc_amd64.s": strings.Replace(asmSeven, "7", "9", 1)}, 7, 9},
+		{"a function of a header beside one of assembly", map[string]string{
+			"main.vare":     "//vare:include <stdlib.h>\n" + strings.Replace(exitMain, "func main", "//vare:extern\nfunc abs(n int32) int32\n\nfunc main", 1) + "\nfunc init2() int32 { return abs(-1) }\n",
+			"seven_amd64.s": asmSeven}, 7, 7},
+		{"a C file that calls a function of assembly", map[string]string{
+			"main.vare":     strings.Replace(exitMain, "seven()", "eight()", 2) + "\n//vare:extern\nfunc seven() int64\n\nvar unused = seven()\n",
+			"seven_amd64.s": asmSeven,
+			"eight.c":       "long seven(void);\nlong eight(void) { return seven() + 1; }\n"}, 8, 8},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := asmProgram(t, tt.files)
+			for backend, want := range map[string]int{BackendNative: tt.native, BackendC: tt.throughC} {
+				bin := filepath.Join(t.TempDir(), "app")
+				res, err := Build(Options{Dir: dir, Output: bin, Backend: backend})
+				if err != nil || res.Diags.Len() > 0 {
+					t.Fatalf("%s: %v\n%s", backend, err, diagnostics(t, res.Set, res.Diags))
+				}
+				if got := run(t, bin); got != want {
+					t.Errorf("%s: the program ends with %d, want %d", backend, got, want)
+				}
+			}
+		})
+	}
+}
+
+// exitMain ends with the number that the assembly file gives.
+const exitMain = "package main\n\nimport \"os\"\n\n//vare:extern\nfunc seven() int64\n\nfunc main() { os.Exit(int(seven())) }\n"
+
+// TestAssemblyCache has an assembly file as an input of the cache.
+func TestAssemblyCache(t *testing.T) {
+	nativeOnly(t)
+	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven})
+	opts := Options{Dir: dir, Backend: BackendNative, Cache: filepath.Join(t.TempDir(), "cache")}
+	first, _ := cachedBuild(t, opts)
+	if again, cached := cachedBuild(t, opts); !cached || string(again) != string(first) {
+		t.Errorf("the second build comes from the cache: %v", cached)
+	}
+	write(t, dir, "seven_amd64.s", strings.Replace(asmSeven, "7", "8", 1))
+	if other, cached := cachedBuild(t, opts); cached || string(other) == string(first) {
+		t.Errorf("after a change of the assembly file the build comes from the cache: %v", cached)
+	}
+}

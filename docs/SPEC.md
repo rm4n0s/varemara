@@ -1135,7 +1135,10 @@ A program uses C when one of its packages has `.c` files, a `//vare:link` or a `
 ### 14.3 Assembly (P22)
 - A `.s` file is assembled by the compiler itself, with either backend: a native build links the result itself, and a build through C hands it to the C compiler as an object file.
 - One instruction a line with the destination first, labels, directives for data and for sections. The instructions are those of the processor, the privileged ones included. A file is for one processor and says so in its name: `stubs_amd64.s`.
-- A function of an assembly file follows the C calling convention of the system and is declared in Varemara with `//vare:extern`.
+- A function of an assembly file follows the C calling convention of the system and is declared in Varemara with `//vare:extern`, in the package that has the file. Its label has a `.global`; without one no other file can use it, and the declaration is a mistake.
+- A file whose name does not end in `_amd64.s` is a mistake, since every instruction is one of a processor.
+- An assembly file sees the names that other assembly files define with `.global`, what the program exports (§13.2), and in a program that uses C the names of C. The other functions of Varemara have no names outside their code. A name that nothing defines ends the build (`UndefinedSymbol`), and so do two files with the same one (`SymbolDefinedTwice`).
+- A program is not one that uses C (§14.2) because of its assembly files: natively it needs no C compiler.
 
 **The syntax on x86-64.** `//` starts a comment. A line has any number of labels, then one instruction, one directive or nothing. Names have letters, digits, `_` and `.`, and are told apart by case; mnemonics, registers and directives are written in small letters.
 
