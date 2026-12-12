@@ -700,6 +700,33 @@ func TestBuffersWriteTo(t *testing.T) {
 	}
 }
 
+// A writer that takes a part of a buffer and fails: that part is taken out, so
+// that writing the rest again sends nothing twice. A pipe is a connection
+// without a writev.
+func TestBuffersWriteToPartly(t *testing.T) {
+	c1, c2 := Pipe()
+	defer c2.Free()
+	defer c1.Free()
+	w := c2
+	reader := spawn(t, func() cant {
+		var b [5]byte
+		_ = try w.Read(b[:]) // "one"
+		_ = try w.Read(b[:2]) // "th"
+	})
+	if err := c1.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	all := [3][]byte{temp("one"), temp("three"), temp("four")}
+	v := Buffers(all[:])
+	if _, err := v.WriteTo(c1); err == nil || !err.HasRoute(Buffers.WriteTo->pipe.Write.Timeout) {
+		t.Errorf("WriteTo: %v", err)
+	}
+	join(t, reader)
+	if len(v) != 2 || view(v[0]) != "ree" || view(v[1]) != "four" {
+		t.Errorf("what is left: %q", v)
+	}
+}
+
 func TestBuffersErrors(t *testing.T) {
 	big := make([]byte, 1<<20)
 	defer free(big)
