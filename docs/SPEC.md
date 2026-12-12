@@ -1654,7 +1654,7 @@ A function of Go that cannot be kept under these rules is left out, and the pack
 | 2 | `encoding`, `encoding/json`, `encoding/csv`, `regexp`, `compress/...`, `archive/...`, `io/fs`, `os/exec`, `text/tabwriter`, `math/big` (`Int` and `Rat`) | 0.3 |
 | 3 | `cancel`, `net`, `net/netip`, `net/url`, `mime`, `net/textproto`, `crypto/...`, `encoding/pem`, `crypto/x509` (reading and verifying), `crypto/tls`, `net/http` (HTTP/1.1), `net/http/httptest`, `log/slog`, `testing/slogtest`, `html`, `database/sql` | 0.4 and 0.5 |
 | 4 | `reflect` (§24.6), `testing/quick`, `math/cmplx`, `text/template`, `text/template/parse`, `html/template`, `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/png`, `image/gif`, `image/jpeg`, `os/signal`, `net/http/cookiejar`, HTTP/2 in `net/http`, `runtime/pprof`, and Varemara's own `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc`, `vare/mod` (§25) | 0.6.5 to 0.10 |
-| Not ported | Go's `errors` (the package `errors` here is Varemara's own, §9.8), `context` (P33), `go/...`, `syscall`, `plugin`, `encoding/gob`, `encoding/asn1`'s `Marshal` and `Unmarshal`, HTTP/3, the other tools of `runtime/...`, and what nobody has asked for yet | |
+| Not ported | Go's `errors` (the package `errors` here is Varemara's own, §9.8), `context` (P33), `go/...`, `syscall`, `plugin`, `encoding/gob`, `encoding/asn1`'s `Marshal` and `Unmarshal`, HTTP/3, the other tools of `runtime/...`, and what nobody has asked for yet: `std/README.md` has every package of Go that is not here, with the reason | |
 
 ### 17.3 Cancelling (P33)
 Go hands a `context.Context` down by hand so that a call can be cancelled or given a deadline. Here that travels in the implicit context.
@@ -1804,6 +1804,7 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 - Of §24 and §25: making types and functions while a program runs (`reflect.MakeFunc`); a registry or a proxy for modules; a playground on the internet, which is the owner's to run; an extension for an editor.
 - Of §23: a native backend for WebAssembly, and threads there; Windows on arm64; vectors of RISC-V; a test of Windows on Windows itself.
 - HTTP/3, and making certificates (`x509.CreateCertificate`).
+- Keys that a quantum computer does not break (`crypto/mlkem`) in `crypto/tls`, which waits for somebody who needs it.
 
 ## 20. Differences from the two libraries
 

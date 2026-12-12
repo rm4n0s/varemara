@@ -2,6 +2,23 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.5.0 (2026-12-12)
+
+The rest of tier 3 of the library. No program of 0.4 has to change.
+
+**What is new**
+
+- **`log/slog`**: loggers with attributes and groups, as text and as JSON. An error as a value is written with its tag, its metadata and its route. An ordinary line takes no memory. `testing/slogtest` checks a handler of your own.
+- **`database/sql`** with its pool, transactions, prepared statements and the `Null` types, and **`database/sql/driver`** for the ones who write a driver. The library has no driver.
+- **`html`**: escaping and unescaping.
+- **The list of what is not ported**, every package of Go with the reason, is in [`std/README.md`](../std/README.md).
+
+**What to know**
+
+- The variable of `err, ok := v.(error)` is lent: whoever keeps the error takes a copy with `err.Clone()`. The compiler says so where it is forgotten.
+
+**What it has not:** another system than Linux, vectors (0.6).
+
 ## 0.4.0 (2026-12-12)
 
 The network, cryptography, TLS and HTTP.

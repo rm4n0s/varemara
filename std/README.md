@@ -144,3 +144,60 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `archive/zip` | 2 | Go 1.27.3, all of it, with ZIP64; a `Reader` is an `fs.FS`, has `Free`, and owns the names of its files; `Writer` is a value that copies each `FileHeader` and whose `Close` gives its memory back; `File.Open` returns a `*FileReader` and `Writer.Create` a `*FileWriter`; a `Compressor` and a `Decompressor` get an allocator, and the registered ones are cloned into memory that is never freed; the errors are the tags `Format`, `Algorithm`, `Checksum`, `UnexpectedEOF`, `NegativeSize`, `NameTooLong`, `ExtraTooLong`, `CommentTooLong`, `Closed`, `Directory` and `NotRegular` | 36 / 4 / 0 of 40 | 66 |
 | `database/sql` | 3 | Go 1.27.3: `DB` with its pool, `Conn`, `Tx`, `Stmt`, `Rows`, `Row`, the `Null` types; no driver in the library. The methods with `Context` are merged with those without (the token is `context.cancel`). `Close`, `Commit` and `Rollback` end the work and may be called again, `Free` gives the memory back, and for a `Row` its `Scan`; `Scan` converts to the basic types, `[]byte`, `any`, `time.Time`, `RawBytes`, `Rows`, the `Null` types and a `Scanner`, and fails with `UnsupportedScan` for another type; `ErrNoRows`, `ErrTxDone` and `ErrConnDone` are tags | 100 / 22 / 0 of 122 | 133, and the programs `testdata/run/23.3-driver` and `23.3-panic-register` |
 | `database/sql/driver` | 3 | Go 1.27.3: the interfaces that a driver implements, in one form each; a `Value` is a struct with a kind and not an `any`, and a `Result` is a value; `ErrBadConn`, `ErrSkip` and `ErrRemoveArgument` are tags known by their name | 40 / 12 / 0 of 52 | 5, and the program `testdata/run/23.3-panic-value` |
+
+## Not ported
+
+The packages of Go 1.27.3 that have no row above, each with the reason. `go test ./cmd/portcheck` compares the two lists with Go's source: a package of Go is in one of them.
+
+**Planned: tier 4 of SPEC §17.2**
+
+| Package | Reason |
+|---|---|
+| `reflect` | it comes with SPEC §24.6. Until then a type has a description, `runtime.Shape`, which `fmt` and `encoding/json` read |
+| `text/template`, `text/template/parse`, `html/template`, `testing/quick` | they work by reflection |
+| `math/cmplx` | it comes with the complex numbers (SPEC §24.5), which the language does not have yet |
+| `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/gif`, `image/jpeg`, `image/png`, `os/signal`, `runtime/pprof` | not written yet |
+| `net/http/cookiejar` | not written yet. `http.Client` has the interface `CookieJar` |
+
+**The language has something else for it**
+
+| Package | Reason |
+|---|---|
+| `context` | the name is a keyword. Cancelling and deadlines are in the implicit context: `context.cancel` and the package `cancel` (SPEC P33) |
+| `errors` | errors are part of the language: tags, routes, `fail` and `try` (SPEC §9) |
+| `iter` | there are no functions as iterators. `slices` and `maps` have the functions that return a slice |
+| `unique`, `weak`, `arena`, `structs` | they are about the garbage collector and the layout of Go's structs. An allocator is an argument here, and `mem.Arena` is the arena |
+| `builtin` | a page of Go's documentation and no package |
+| `embed` | the language has no directive that puts files into a program |
+| `testing/synctest` | it needs Go's scheduler: threads are the ones of the system |
+| `runtime/cgo`, `runtime/race`, `runtime/msan`, `runtime/asan` | parts of Go's tool chain. C is called with `//vare:extern`, and the sanitizers are flags of `varemara build` |
+| `runtime/debug`, `runtime/metrics`, `runtime/trace`, `runtime/coverage`, `runtime/secret`, `net/http/pprof`, `expvar` | they look into Go's runtime, its collector and its scheduler, which are not here |
+| `simd`, `simd/archsimd` | experimental in Go. Vectors of Varemara's own are described in SPEC §5.4 |
+
+**It needs reflection, or a language that the program reads is Go**
+
+| Package | Reason |
+|---|---|
+| `encoding/gob`, `net/rpc`, `net/rpc/jsonrpc` | a format of Go's types between programs in Go |
+| `encoding/json/v2`, `encoding/json/jsontext` | experimental in Go 1.27; `encoding/json` is the one that is ported |
+| `go/ast`, `go/build`, `go/build/constraint`, `go/constant`, `go/doc`, `go/doc/comment`, `go/format`, `go/importer`, `go/parser`, `go/printer`, `go/scanner`, `go/token`, `go/types`, `go/version` | they read programs in Go |
+| `debug/buildinfo`, `debug/dwarf`, `debug/elf`, `debug/gosym`, `debug/macho`, `debug/pe`, `debug/plan9obj`, `plugin` | they read what Go's tool chain writes |
+
+**Cryptography that is old, or not yet needed**
+
+| Package | Reason |
+|---|---|
+| `crypto/des`, `crypto/rc4`, `crypto/dsa` | broken or out of use. Nothing in `crypto/tls` here asks for them |
+| `crypto/mlkem`, `crypto/mlkem/mlkemtest`, `crypto/mldsa`, `crypto/hpke` | keys that a quantum computer does not break, and what is built on them. `crypto/tls` agrees on keys without them (its `PORT.md`) |
+| `crypto/boring`, `crypto/fips140`, `crypto/tls/fipsonly` | they choose a certified module of Go's |
+| `testing/cryptotest` | it makes the random numbers of Go's packages repeatable; the functions here take a reader |
+
+**Nobody has asked for it yet**
+
+| Package | Reason |
+|---|---|
+| `syscall`, `syscall/js` | `os`, `net` and `os/exec` call the system through `runtime`. A program calls C for the rest (SPEC §14) |
+| `os/user`, `log/syslog` | parts of the system that no ported package needs |
+| `net/mail`, `net/smtp`, `net/http/cgi`, `net/http/fcgi`, `net/http/httptrace` | in no tier of SPEC §17.2 |
+| `encoding/ascii85`, `hash/maphash`, `index/suffixarray`, `math/rand/v2`, `text/scanner`, `testing/iotest`, `time/tzdata`, `uuid` | in no tier of SPEC §17.2. `time` reads the zones of the system |
+| `io/ioutil` | out of use in Go: its functions are in `io` and `os` |

@@ -2818,3 +2818,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`driver.Value` is a struct**, where the plan says `any`; `Free` beside `Close`; three tags known by their name (the question of this step).
   - **There is no thread that opens connections:** a call that waits sleeps on a token of its own and opens the connection itself when it gets the permission. The cleaner is a thread that starts when there is a lifetime or an idle time to watch; a `Tx` and a `Rows` have a thread only when they were begun under a token.
   - **Left out:** scanning into a type with a name of its own and into a pointer to a pointer (`UnsupportedScan`), `ColumnType.ScanType` (reflection), `uuid.UUID`, and the decimal interfaces.
+
+## 23.4 Release 0.5
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-23.4-release
+- **Summary:** `std/README.md` has the list of the packages of Go that are not ported, each with its reason, and a test that keeps the list and the table complete. Version 0.5.0.
+- **Main files:** `std/README.md`, `cmd/portcheck/readme_test.go`, `docs/RELEASES.md`, SPEC §17.2 and §19, `cmd/varemara/{run,run_test}.go`.
+- **Tests:** `TestREADME`: every package under `std` that a program can import has a row, every row has its package, and every public package of Go 1.27.3 is in the table or in the list, and not in both. TESTS_OF_THE_MILESTONE
+- **Deviations and follow-ups:**
+  - **The packages under `internal` have no rows of their own** where the row of the package that uses them says what they are.
+  - **The list says which packages are planned:** those of tier 4 of SPEC §17.2 have a table of their own in it.
+  - **SPEC §19** has one thing more that waits for somebody who needs it: `crypto/mlkem` in `crypto/tls`.
