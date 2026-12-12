@@ -2858,3 +2858,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A named type of `error`** (`type Failure error`) holds nothing, before and after this review: its variable does not free the error and is not moved, and a conversion to it leaves the source the holder.
   - **Run besides the tests of the milestone:** `go test` of `internal/types`, `internal/lower`, `internal/testutil`, `cmd/varemara`, `cmd/portcheck` and `docs`; the programs `testdata/run/{5.*,7.2-*,7.3-*,7.4-*,7.5-*,9.3-*,23.*}` in every variant of the suite; the reviewer's stress test of `database/sql` 120 times natively, on two processors and on one, and once under the thread sanitizer; every package of `std` with its tests and every program of `testdata/run` and `examples` was compiled natively. `gofmt`, `go vet` and `golangci-lint` of the two Go packages that changed.
   - **Not run:** `go test -race ./...` and the whole end-to-end suite.
+
+## 24.1 The types of `simd`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-24.1-simd-types
+- **Summary:** the checker knows the twenty vector types of the package `simd` and the eight types of their masks: literals, elements, operators, and the functions and methods of SPEC §5.4 with their types for each vector. Each thing that a vector does not have is a diagnostic that says what there is. Nothing of it runs yet.
+- **Main files:** `internal/types/vector.go` (the types, the table of the methods, the checks), `internal/types/{expr,index,assign,lit,selector,sizes,types,directive}.go`, `std/simd/{simd.vare,PORT.md}`, SPEC §5.4 and §21.
+- **Tests:** `testdata/errors/24.1-vectors.vare` with 106 diagnostics, `testdata/check/24.1-vectors.vare` with the examples of §5.4, and a unit test of the name, size, alignment, mask and methods of every type.
+- **Deviations and follow-ups:**
+  - **The names are in the scope of the package `simd` only for the package of the standard library**; a package `simd` of a program is an ordinary package.
+  - **What the table leaves open** is the question of this step; `Narrow(hi)` is the one that changed the spec.
+  - The lowering answers a program with vectors with "not implemented yet (step 24.2)".

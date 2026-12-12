@@ -93,6 +93,15 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 	case *Map:
 		check.mapLit(e, utyp)
 
+	case *Vector:
+		check.vectorLit(e, base, utyp)
+
+	case *Mask:
+		if len(e.Elts) > 0 {
+			check.useElts(e.Elts)
+			check.errorf(e.Pos(), "a literal of %s has no elements: a mask comes from a comparison of vectors", base)
+		}
+
 	default:
 		check.useElts(e.Elts)
 		if isValid(base.Underlying()) {

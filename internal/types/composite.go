@@ -29,6 +29,11 @@ func (check *Checker) addressOf(x *operand, e *ast.UnaryExpr) {
 		x.mode = invalid
 		return
 	}
+	if check.isElemOfVector(e.X) {
+		check.errorf(x.Pos(), invalidOp+"cannot take address of %s: an element of a vector has none", x.expr)
+		x.mode = invalid
+		return
+	}
 	if _, isLit := unparenExpr(e.X).(*ast.CompositeLit); !isLit && x.mode != variable {
 		check.errorf(x.Pos(), invalidOp+"cannot take address of %s", x)
 		x.mode = invalid

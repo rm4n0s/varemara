@@ -1,0 +1,175 @@
+// Package simd has the vectors: a fixed number of numbers that the
+// processor works on together (SPEC §5.4). An operation on a vector becomes
+// the instructions of the processor, and a loop over the elements where it
+// has none: the result is the same.
+//
+//	// The sum of xs.
+//	func sum(xs []float32) float32 {
+//		total := simd.F32x4{}
+//		i := 0
+//		for ; i+4 <= len(xs); i += 4 {
+//			total += simd.LoadF32x4(xs[i:])
+//		}
+//		total += simd.LoadPartF32x4(xs[i:]) // the elements that are left
+//		return total.Sum()
+//	}
+//
+// The compiler knows this package: the names below are described here and
+// are not declared in Varemara. The functions and the methods can be called
+// and are no values.
+//
+// # Types
+//
+//	type I8x16  type I16x8   type I32x4  type I64x2
+//	type U8x16  type U16x8   type U32x4  type U64x2
+//	type F32x4  type F64x2
+//
+//	type I8x32  type I16x16  type I32x8  type I64x4
+//	type U8x32  type U16x16  type U32x8  type U64x4
+//	type F32x8  type F64x4
+//
+// The name says the type of an element and how many there are: 128 bits in
+// the first three lines, 256 in the others. A vector is a value, as a number
+// is. Its address is a multiple of its size.
+//
+//	v := simd.F32x4{1, 2, 3, 4}
+//	v[2] = 9
+//
+// A literal has all the elements or none, which is zero. v[i] reads an
+// element and, for a variable, assigns one; it has no address.
+//
+//	type Mask8x16  type Mask16x8   type Mask32x4  type Mask64x2
+//	type Mask8x32  type Mask16x16  type Mask32x8  type Mask64x4
+//
+// A mask is what a comparison gives: yes or no for each element. Its name
+// has the bits of an element and their number. Two vectors with elements of
+// the same size have the same mask.
+//
+// # Operators
+//
+// The operators take two vectors of the same type and work element by
+// element: + - * for all, / for floats, & | ^ &^ for integers, and << >> with
+// one integer count for all elements. Integers wrap around, and a shift by
+// the width of an element or more gives 0, or -1 for a negative number
+// shifted right, as for single numbers (SPEC §7.1).
+//
+// # Functions
+//
+// T is the name of a vector type and E the type of its elements; N is their
+// number.
+//
+//	func Splat<T>(x E) T
+//
+// SplatF32x4 and the others: every element is x.
+//
+//	func Load<T>(s []E) T
+//
+// LoadF32x4 and the others read the first N elements of s. It is a panic
+// when s has fewer. The address of s need not be a multiple of anything.
+//
+//	func LoadPart<T>(s []E) T
+//
+// LoadPartF32x4 and the others are for the end of the data: they read as
+// many elements as s has, at most N, and the others are zero. Nothing
+// outside s is read.
+//
+//	func Join(lo, hi T) U
+//
+// Join makes a vector of 256 bits of two of 128: the elements of lo, then
+// those of hi.
+//
+// # Methods of a vector
+//
+//	func (v T) Store(s []E)
+//	func (v T) StorePart(s []E)
+//
+// Store writes the elements to the first N of s, which must have them.
+// StorePart writes as many as s has, at most N.
+//
+//	func (v T) Eq(w T) Mask    and Ne, Lt, Le, Gt, Ge
+//
+// They compare element by element. A NaN is equal to nothing and not less
+// than anything.
+//
+//	func (v T) Min(w T) T
+//	func (v T) Max(w T) T
+//
+// Min is v[i] where v[i] < w[i] and w[i] elsewhere, Max is v[i] where
+// v[i] > w[i] and w[i] elsewhere: with a NaN the result is w[i].
+//
+//	func (v T) Abs() T         for signed integers and floats
+//	func (v T) Sqrt() T        for floats
+//	func (v T) AddSat(w T) T   for integers of 8 and 16 bits
+//	func (v T) SubSat(w T) T   for integers of 8 and 16 bits
+//
+// Abs of the smallest integer is itself. AddSat and SubSat give the nearest
+// value that the element can hold in place of one that wrapped around.
+//
+//	func (v T) Sum() E
+//	func (v T) MinOf() E
+//	func (v T) MaxOf() E
+//
+// One number out of all elements. Neighbours are put together first, then
+// the pairs: (v[0]+v[1]) + (v[2]+v[3]). MinOf and MaxOf do it with the
+// comparisons of Min and Max.
+//
+//	func (v T) Lookup(index T) T    for U8x16 and U8x32
+//
+// Each element of the result is the element of v that index names with its
+// lowest four bits, or zero where index has its highest bit set. In a
+// U8x32 each half of v is a table of its own, for the same half of index.
+//
+//	func (v T) Permute(i0, i1, ... int) T
+//
+// The elements of v in another order: one constant index for each element of
+// the result.
+//
+//	func (v T) Lo() H    for vectors of 256 bits
+//	func (v T) Hi() H
+//
+// The halves.
+//
+//	func (v T) As<U>() U
+//
+// AsU8x16 and the others: the same bits as another vector type of the same
+// size. Element 0 is at the lowest address, and a number has its lowest byte
+// first.
+//
+//	func (v T) To<U>() U
+//
+// ToF32x4 and the others: each element converted as a single number is (SPEC
+// §7.1), between types with the same number of elements.
+//
+//	func (v T) WidenLo() U
+//	func (v T) WidenHi() U
+//
+// The first and the second half of the elements, each converted to the type
+// of twice the size: a U8x16 gives two U16x8.
+//
+//	func (v T) Narrow(hi T = T{}) U
+//	func (v T) NarrowSat(hi T = T{}) U    for integers
+//
+// The elements of v and then those of hi, each converted to the type of half
+// the size: two U16x8 give a U8x16. Without hi the second half is zero. Narrow
+// keeps the low bits of an integer, NarrowSat gives the nearest value that
+// fits.
+//
+// # Methods of a mask
+//
+//	func (m Mask) Bits() uint16
+//	func (m Mask) Any() bool
+//	func (m Mask) All() bool
+//	func (m Mask) Count() int
+//
+// Bits has one bit for each element, element 0 the lowest, in the unsigned
+// type with N bits (uint8 for 2 and 4 elements). Count is the number of
+// elements that are set.
+//
+//	func (m Mask) And(n Mask) Mask
+//	func (m Mask) Or(n Mask) Mask
+//	func (m Mask) Not() Mask
+//	func (m Mask) Select(a, b T) T
+//
+// Select has the elements of a where the mask is set, and those of b
+// elsewhere.
+package simd

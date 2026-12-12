@@ -616,7 +616,7 @@ func IndexByte(s []byte, c byte) int {
 
 **Types.** `simd.<E>x<N>`: the element `E` is one of `I8 I16 I32 I64 U8 U16 U32 U64 F32 F64`, and `N` is the number of elements that makes 128 or 256 bits: `U8x16`, `I16x8`, `I32x4`, `I64x2`, `F32x4`, `F64x2`, and `U8x32`, `I16x16`, `I32x8`, `I64x4`, `F32x8`, `F64x4`, with the unsigned ones alike. The types are the same on every target.
 - A vector is a value: it is assigned, passed and returned as a copy. Its size is 16 or 32 bytes, and its address is a multiple of its size.
-- `simd.F32x4{1, 2, 3, 4}` is a literal: all the elements or none (zero). `v[i]` reads an element and, for a variable, assigns one; the index is checked like that of an array (§11.5). An element has no address.
+- `simd.F32x4{1, 2, 3, 4}` is a literal: all the elements or none (zero). A mask has the literal without elements alone. `v[i]` reads an element and, for a variable, assigns one; the index is checked like that of an array (§11.5). An element has no address.
 - Vectors are not compared with `==` and are not keys of a map: a comparison gives a mask (below).
 - A vector is not a parameter or a result of a `//vare:extern` or `//vare:export` function (P23); a pointer to one is.
 
@@ -624,7 +624,7 @@ func IndexByte(s []byte, c byte) int {
 
 **Masks.** `a.Eq(b)`, `Ne`, `Lt`, `Le`, `Gt`, `Ge` compare element by element and return a mask, of the type `simd.Mask<bits>x<N>` that matches the vector (`Mask8x16` for `U8x16` and `I8x16`). A mask has `Bits()` (an unsigned integer with one bit for each element, element 0 the lowest), `Any()`, `All()`, `Count()`, `And`, `Or`, `Not`, and `Select(a, b)`: the elements of `a` where the mask is set and of `b` elsewhere.
 
-**Functions and methods**, for every type where they make sense:
+**Functions and methods**, for every type where they make sense. `<T>` stands for the name of a vector type, as a part of the name: `simd.LoadU8x16(s)`, `v.AsU32x4()`, `v.ToF32x4()`. They are called and nothing else: none of them is a value, and the method of an interface is never one of them. A pointer to a vector is followed, as Go does for methods:
 
 | | |
 |---|---|
@@ -638,7 +638,8 @@ func IndexByte(s []byte, c byte) int {
 | `Lo()`, `Hi()`, `simd.Join(lo, hi)` | the halves of a 256-bit vector, and back |
 | `As<T>()` | the same bits as another vector type of the same size |
 | `To<T>()` | each element converted, between types with the same number of elements, as a conversion of numbers does (§7.1) |
-| `WidenLo()`, `WidenHi()`, `Narrow()`, `NarrowSat()` | elements of twice or half the size |
+| `WidenLo()`, `WidenHi()` | the first and the second half of the elements, each converted to the type of twice the size: a `U8x16` gives two `U16x8` |
+| `Narrow(hi)`, `NarrowSat(hi)` | the elements of the vector and then those of `hi`, each converted to the type of half the size: two `U16x8` give a `U8x16`. `hi` may be left out: the second half is zero. `Narrow` keeps the low bits of an integer, `NarrowSat` (integers) gives the nearest value that fits |
 
 **Processors (P36).** A program runs on every processor of its target, and uses what all of them have: SSE2 on x86-64, NEON on arm64. A 256-bit vector works there too, as two halves. What only some processors have is used in two ways:
 - `//vare:cpu avx2` above a function lets the compiler use those instructions in it (and `ssse3`, `sse4.1`, `sse4.2`, `avx`, `bmi2`, `aes`, `pclmul`, `sha`; several are separated by commas). Calling such a function on a processor without them is undefined (§7.1). The package `cpu` says what the processor has, asked once when the program starts: `if cpu.Has(cpu.AVX2) { ... }`.
@@ -1838,6 +1839,8 @@ Both backends and the runtime use these layouts. A word is the size of a pointer
 | `tag` | `*Tag` |
 | `route` | as `string` |
 | `place` | `*Place` |
+| a vector, `simd.F32x4` (§5.4) | its elements in their order, element 0 at the lowest address; size and alignment are those of the whole, 16 or 32 |
+| a mask, `simd.Mask32x4` | as a vector of as many unsigned integers of that size, each with all its bits set or with none |
 
 A `runtime.Map` is two blocks of the allocator that the map holds: a header, and a block with an index table followed by the entries. The entries stand in the order in which their keys were added; each is a sequence number, the key and the value. The index table has a number of 64 bits for each of its places: the high half of the hash of a key and the position of the entry of that key. The hashes are seeded (§5, `std/runtime/hash.vare`): four words of random bytes that `rt0` takes with `getrandom`, without waiting, before the variables of the packages get their values, and constants where there is no operating system. An entry that is deleted keeps its place, marked and empty, until half of the entries are such; then the others move together, in their order, without a new block. A block that is full is replaced by one with twice the places. A range loop keeps its position, the sequence number of the entry that it gave last and a count of how often the entries moved; when they moved, it finds its place by the sequence number.
 

@@ -60,6 +60,10 @@ const (
 	builtinErrHasRoute
 	builtinErrTrace
 	builtinErrFull
+
+	// Every function of the package simd and every method of a vector
+	// (SPEC §5.4): the Builtin says which (vector.go).
+	builtinVector
 )
 
 // builtins lists the predeclared functions with the step of
@@ -70,7 +74,7 @@ var builtins = [...]struct {
 	name   string
 	step   string
 	unsafe bool
-	method bool // a method of an error: in no scope
+	method bool // a method of an error or of a vector: not in the universe
 }{
 	builtinNew:     {name: "new", step: "5.2"},
 	builtinMake:    {name: "make", step: "5.2"},
@@ -110,6 +114,8 @@ var builtins = [...]struct {
 	builtinErrHasRoute: {name: "HasRoute", step: "7.4", method: true},
 	builtinErrTrace:    {name: "Trace", step: "7.4", method: true},
 	builtinErrFull:     {name: "Full", step: "7.4", method: true},
+
+	builtinVector: {name: "a function of simd", step: "24.1", method: true},
 }
 
 // Unsafe is the package unsafe (SPEC §14.4). The compiler knows its
@@ -123,7 +129,7 @@ func newUnsafe() *Package {
 	pkg.scope.Insert(NewTypeName(source.NoPos, pkg, "Pointer", Typ[UnsafePointer]))
 	for id, b := range builtins {
 		if b.unsafe {
-			pkg.scope.Insert(&Builtin{object{pkg: pkg, name: b.name, typ: Typ[Invalid], col: black}, builtinID(id)})
+			pkg.scope.Insert(&Builtin{object: object{pkg: pkg, name: b.name, typ: Typ[Invalid], col: black}, id: builtinID(id)})
 		}
 	}
 	return pkg
@@ -164,7 +170,7 @@ func newUniverse() *Scope {
 
 	for id, b := range builtins {
 		if !b.unsafe && !b.method {
-			def(&Builtin{object{name: b.name, typ: Typ[Invalid], col: black}, builtinID(id)})
+			def(&Builtin{object: object{name: b.name, typ: Typ[Invalid], col: black}, id: builtinID(id)})
 		}
 	}
 	return u

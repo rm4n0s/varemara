@@ -856,8 +856,9 @@ func identical(a, b Type, tags bool) bool {
 		if b, ok := b.(*Interface); ok {
 			return identicalInterfaces(a, b)
 		}
-	case *Named, *TypeParam:
-		// Two different declarations are two types.
+	case *Named, *TypeParam, *Vector, *Mask:
+		// Two different declarations are two types, and there is one
+		// Vector for each vector type.
 	}
 	return false
 }
@@ -931,7 +932,17 @@ func identicalInterfaces(a, b *Interface) bool {
 // type or a type parameter.
 func isNamed(t Type) bool {
 	switch t.(type) {
-	case *Basic, *Named, *TypeParam:
+	case *Basic, *Named, *TypeParam, *Vector, *Mask:
+		return true
+	}
+	return false
+}
+
+// isVectorOrMask reports whether t is a vector or a mask of the package
+// simd, or a type made of one.
+func isVectorOrMask(t Type) bool {
+	switch t.Underlying().(type) {
+	case *Vector, *Mask:
 		return true
 	}
 	return false

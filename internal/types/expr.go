@@ -276,6 +276,7 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 
 	case *Builtin:
 		x.id = obj.id
+		x.vec = obj.vec
 		x.mode = builtin
 
 	case *Nil:
@@ -380,6 +381,11 @@ func (check *Checker) unary(x *operand, e *ast.UnaryExpr) {
 
 	if e.Op == token.And {
 		check.addressOf(x, e)
+		return
+	}
+
+	if isVectorOrMask(x.typ) {
+		check.vectorUnary(x, e.Op)
 		return
 	}
 
@@ -491,14 +497,20 @@ func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token
 	}
 
 	// e is nil for an assignment operation "lhs op= rhs" and for "lhs++".
+	where := func() (source.Pos, string) {
+		if e != nil {
+			return e.Pos(), ExprString(e)
+		}
+		return lhs.Pos(), ExprString(lhs) + " " + op.String() + "= " + ExprString(rhs)
+	}
+	if isVectorOrMask(x.typ) || isVectorOrMask(y.typ) {
+		pos, text := where()
+		check.vectorBinary(x, &y, op, pos, text)
+		return
+	}
 	mismatch := func() {
 		if isValid(x.typ) && isValid(y.typ) {
-			pos := lhs.Pos()
-			text := ExprString(lhs) + " " + op.String() + "= " + ExprString(rhs)
-			if e != nil {
-				pos = e.Pos()
-				text = ExprString(e)
-			}
+			pos, text := where()
 			check.errorf(pos, invalidOp+"%s (mismatched types %s and %s)", text, check.nilOrType(x), check.nilOrType(&y))
 		}
 		x.mode = invalid
@@ -681,6 +693,10 @@ func (check *Checker) kindString(t Type) string {
 		return "dynamic array"
 	case *Pointer:
 		return "pointer"
+	case *Vector:
+		return "vector"
+	case *Mask:
+		return "mask"
 	case *Signature:
 		return "func"
 	case *Interface:
@@ -701,8 +717,21 @@ func (check *Checker) shift(x, y *operand, e ast.Expr, op token.Kind, opPos sour
 	if x.mode == constant_ {
 		xval = constant.ToInt(x.val)
 	}
-	if isInteger(x.typ) || isUntyped(x.typ) && xval != nil && xval.Kind() == constant.Int {
+	vec := asVector(x.typ)
+	if vec != nil && vec.elem.info&IsInteger == 0 {
+		vec = nil
+	}
+	if isVectorOrMask(y.typ) {
+		check.errorf(y.Pos(), invalidOp+"shift count %s must be integer: a vector is shifted by one count for all its elements", y)
+		x.mode = invalid
+		return
+	}
+	if vec != nil || isInteger(x.typ) || isUntyped(x.typ) && xval != nil && xval.Kind() == constant.Int {
 		// fine
+	} else if isVectorOrMask(x.typ) {
+		check.errorf(x.Pos(), invalidOp+"shifted operand %s must be a vector of integers", x)
+		x.mode = invalid
+		return
 	} else {
 		check.errorf(x.Pos(), invalidOp+"shifted operand %s must be integer", x)
 		x.mode = invalid
@@ -801,7 +830,7 @@ func (check *Checker) shift(x, y *operand, e ast.Expr, op token.Kind, opPos sour
 		}
 	}
 
-	if !isInteger(x.typ) {
+	if vec == nil && !isInteger(x.typ) {
 		check.errorf(x.Pos(), invalidOp+"shifted operand %s must be integer", x)
 		x.mode = invalid
 		return

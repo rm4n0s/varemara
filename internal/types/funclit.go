@@ -102,6 +102,13 @@ func (check *Checker) methodExpr(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 
+	if t := pointedVector(T); t != nil {
+		if f, _ := vectorMethod(t, sel); f != nil {
+			check.errorf(e.Pos(), "%s must be called with a value: v.%s(...)", ast.Expr(e), sel)
+			return
+		}
+	}
+
 	var m *Func
 	indirect := false
 	if it, isInterface := T.Underlying().(*Interface); isInterface {

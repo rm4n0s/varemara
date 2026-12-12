@@ -294,6 +294,9 @@ func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diag
 	check.packageDirectives()
 	check.cDirectives()
 	check.pkg.branches = callsBranch(files)
+	if conf.Std && path == SimdPath {
+		declareVectors(check.pkg)
+	}
 	check.collectObjects()
 	check.importConflicts()
 	check.packageObjects()

@@ -265,8 +265,13 @@ func (p *PkgName) String() string { return "package " + p.name }
 // A Builtin is a predeclared function (SPEC §4.4).
 type Builtin struct {
 	object
-	id builtinID
+	id  builtinID
+	vec *VectorFunc // for a function or a method of the package simd (vector.go): which
 }
+
+// Vector returns the function of the package simd or the method of a vector
+// that the builtin is, and nil for every other builtin.
+func (b *Builtin) Vector() *VectorFunc { return b.vec }
 
 // String describes the builtin for a message.
 func (b *Builtin) String() string { return "builtin " + b.name }

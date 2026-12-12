@@ -75,6 +75,13 @@ func (check *Checker) indexExpr(x *operand, e *ast.IndexExpr) {
 			x.mode = value
 		}
 		x.typ = typ.elem
+	case *Vector:
+		// An element of a vector: of a variable it can be assigned to
+		// (lhsVar), and it never has an address.
+		valid = true
+		length = int64(typ.n)
+		x.mode = value
+		x.typ = typ.elem
 	case *Pointer:
 		if arr, _ := typ.base.Underlying().(*Array); arr != nil {
 			valid = true

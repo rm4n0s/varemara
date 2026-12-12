@@ -552,6 +552,10 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 		return true, ""
 	}
 
+	if cause := vectorConversion(V, T); cause != "" {
+		return false, cause
+	}
+
 	// A route is a text (SPEC §8.6): it converts to a string and back.
 	if isString(Vu) && isString(Tu) {
 		return true, ""

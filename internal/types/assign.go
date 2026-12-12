@@ -193,6 +193,9 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 	case variable:
 		return x.typ
 	case value:
+		if check.isVectorElem(lhs) {
+			return x.typ
+		}
 		if check.isMapIndex(lhs) {
 			// "m[k] = v": the map is made when it is nil, so the place
 			// of m is written through its address.

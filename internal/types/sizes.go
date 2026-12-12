@@ -72,6 +72,10 @@ func (s *sizes) sizeof(t Type) int64 {
 			return 0
 		}
 		return u.len * s.sizeof(u.elem)
+	case *Vector:
+		return int64(u.size())
+	case *Mask:
+		return int64(u.bits / 8 * u.n)
 	case *Struct:
 		offsets := s.offsetsof(u)
 		n := len(offsets)
@@ -99,6 +103,8 @@ func (s *sizes) alignof(t Type) int64 {
 		return WordSize
 	case *Array:
 		return s.alignof(u.elem)
+	case *Vector, *Mask:
+		return s.sizeof(u) // SPEC §5.4: its address is a multiple of its size
 	case *Struct:
 		align := int64(1)
 		if u.packed {

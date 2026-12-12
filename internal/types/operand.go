@@ -41,6 +41,7 @@ type operand struct {
 	typ  Type
 	val  constant.Value
 	id   builtinID
+	vec  *VectorFunc // with builtinVector: which function or method of simd
 }
 
 // Pos returns the position of the expression of x, or NoPos.

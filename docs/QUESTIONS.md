@@ -2680,3 +2680,19 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The address of a lent error may be taken, and what is done through the pointer is not followed, as nothing follows the two copies of a struct with an error in a field. `docs/SPEC.md` §9.6 says so in the list of what nothing checks. The other hole that the review found beside this one, a conversion, is closed.
 
 **If you choose otherwise.** `&p` of a lent error could be a diagnostic. It is a small change of the checker; a program that reads through such a pointer uses `p` itself. It would not follow a pointer to a struct or an array of which a lent error is a part, so the sentence of SPEC §9.6 would stay.
+
+## 195. Vectors: what the table of SPEC §5.4 leaves open about types and methods (2026-12-12, step 24.1)
+
+**The question.** The table of §5.4 names the functions and the methods of vectors. It does not say everything that the checker has to know.
+
+**What I chose.**
+- *`Narrow` and `NarrowSat` take a second vector, which may be left out.* §5.4 writes `Narrow()`, "elements of half the size". The elements of one `U16x8` fill half a `U8x16`, so the other half is another vector's: `lo.Narrow(hi)` is the way back from `WidenLo` and `WidenHi`, and what the processors have. `lo.Narrow()` is allowed too: the second half is zero.
+- *`NarrowSat` keeps the sign of the type*: `I16x8` gives `I8x16`, `U16x8` gives `U8x16`. The processors also have "signed 16 bits to unsigned 8"; here that is `v.Max(zero)` first, then `AsU16x8().NarrowSat()`. It is for integers only.
+- *`Widen` and `Narrow` are there for `F32` and `F64` too*, as conversions.
+- *`Abs` is not there for unsigned integers*, where it would do nothing.
+- *The result of `Bits()` for 2 and 4 elements is a `uint8`*: there is no smaller type.
+- *The functions and methods can be called and are no values* (`f := v.Sum` is a diagnostic), and they satisfy no interface. A type that a program declares, `type Color simd.F32x4`, has the operators, literals and elements of the vector but not its methods, as in Go.
+- *A pointer to a vector is followed* for a method (`p.Sum()`), not for an index (`(*p)[i]`).
+- *`range`, `len`, `+v` and a slice of a vector are diagnostics*, since §5.4 does not list them. So are the elements of a mask: `m[i]`, and a literal with elements.
+
+**If you choose otherwise.** Each is a case in `internal/types/vector.go`. `len(v)` as a constant and `m[i]` as a `bool` would be the easiest to add.

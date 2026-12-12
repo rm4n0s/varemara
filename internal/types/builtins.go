@@ -34,6 +34,9 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		return false
 	}
 
+	if id == builtinVector {
+		return check.vectorCall(x, e, x.vec)
+	}
 	if builtins[id].method {
 		return check.errorMethod(x, e, id)
 	}
@@ -188,6 +191,8 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 			switch u := a.typ.Underlying().(type) {
 			case *Struct, *Array, *Tuple:
 				check.errorf(a.Pos(), invalidArg+"%s for built-in %s: a struct or an array is printed field by field", a, name)
+			case *Vector, *Mask:
+				check.errorf(a.Pos(), invalidArg+"%s for built-in %s: a vector is printed element by element, or with fmt", a, name)
 			case *Basic:
 				if u.info&IsFloat != 0 && !check.info.PrintsFloat.IsValid() {
 					check.info.PrintsFloat = a.Pos()

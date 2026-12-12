@@ -80,6 +80,11 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 
+	if t := pointedVector(x.typ); t != nil {
+		check.vectorSelector(x, e, t)
+		return
+	}
+
 	// A field of a struct, or of the struct a pointer points to.
 	typ := x.typ
 	indirect := false

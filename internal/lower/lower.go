@@ -999,6 +999,11 @@ func (l *lowerer) typ(t types.Type) Type {
 		l.prog.Types = append(l.prog.Types, lowered)
 		return lowered
 
+	case *types.Vector, *types.Mask:
+		// TODO(step 24.2): the vectors of the lowered form.
+		l.diags.Add(l.pos, "the vector type %s: not implemented yet (step 24.2)", t)
+		return RawPtr
+
 	case *types.Pointer:
 		return &Ptr{Elem: l.typ(t.Elem())}
 	case *types.Array:

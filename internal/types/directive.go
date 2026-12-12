@@ -108,6 +108,8 @@ func (check *Checker) cSignature(obj *Func, fdecl *ast.FuncDecl, sig *Signature,
 				// fine, or reported
 			case isStruct(v.typ):
 				check.errorf(v.pos, "a %s of the //vare:%s function %s has the struct type %s: a struct is given to C by a pointer to it (SPEC P23)", what, name, obj.name, v.typ)
+			case isVectorOrMask(v.typ):
+				check.errorf(v.pos, "a %s of the //vare:%s function %s has the vector type %s: a vector is given to C by a pointer to it (SPEC P23)", what, name, obj.name, v.typ)
 			case isFunc(v.typ):
 				check.errorf(v.pos, "a %s of the //vare:%s function %s has the type %s: C has no closures; a function with //vare:export is given to it as an unsafe.Pointer, unsafe.FuncAddr(f)", what, name, obj.name, v.typ)
 			default:

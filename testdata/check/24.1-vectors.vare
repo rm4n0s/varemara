@@ -1,0 +1,31 @@
+// The examples of SPEC §5.4: the checker takes them.
+package main
+
+import (
+	"math/bits"
+	"simd"
+)
+
+func IndexByte(s []byte, c byte) int {
+	want := simd.SplatU8x16(c)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		if m := simd.LoadU8x16(s[i:]).Eq(want).Bits(); m != 0 {
+			return i + bits.TrailingZeros16(m)
+		}
+	}
+	for ; i < len(s); i++ {
+		if s[i] == c {
+			return i
+		}
+	}
+	return -1
+}
+
+func main() {
+	a := simd.F32x4{1, 2, 3, 4}
+	b := simd.SplatF32x4(0.5)
+	c := a*b + a // element by element
+	sum := c.Sum()
+	println(sum, IndexByte([]byte{1, 2}, 2))
+}

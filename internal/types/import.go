@@ -150,8 +150,9 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 	}
 	check.recordUse(e.Sel, obj)
 	if b, ok := obj.(*Builtin); ok {
-		// A function of the package unsafe.
+		// A function of the package unsafe or of simd.
 		x.id = b.id
+		x.vec = b.vec
 		x.mode = builtin
 		x.typ = Typ[Invalid]
 		return
