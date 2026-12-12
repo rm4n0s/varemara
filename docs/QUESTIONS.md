@@ -1332,3 +1332,19 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What else is possible.**
 - *A check of the layout*: `//vare:include` together with `//vare:struct counter` above a struct could compare the size and the offset of every field with `_Static_assert`. It would catch the mistake that hurts most. This is worth a step of its own.
+
+## 77. The encoder of x86-64: which of several encodings, and what a wrong call of it does (2026-12-12, step 13.2)
+
+**The questions.**
+
+1. Many instructions have several encodings, and the plan wants the shortest. GNU `as` does not always take it: `mov rax, 5` has 7 bytes there and `mov eax, 5`, which does the same, has 5.
+2. Which instructions does the assembler know beyond the list of the plan?
+3. What happens when the code generator asks for an instruction that does not exist?
+
+**What I chose.**
+- *`Encode`, and so a `.s` file, gives the bytes of GNU `as`*, so that every instruction can be compared with it exactly. The method `MovRI` of the code generator takes the shortest form that gives the register the whole value.
+- *What later steps name*: the instructions of step 17.2 in 64-bit mode, and `adc` and `sbb` for the example of step 16.3.
+- *The methods trust the generator.* An address that has no encoding (`rsp` as an index) and a label that is bound twice are a panic, since the instruction would be a wrong one without a word; other wrong uses are not looked for. `Encode`, which takes what a person wrote, checks everything and fails with `BadOperand`.
+
+**What else is possible.**
+- *The shortest form in `.s` files too* (`as -O`): a few bytes less, and what a file says is then not what a disassembler shows.

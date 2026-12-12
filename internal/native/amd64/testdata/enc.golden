@@ -1,0 +1,1418 @@
+mov al, r15b                             4488f8
+mov cl, r14b                             4488f1
+mov dl, r13b                             4488ea
+mov bl, r12b                             4488e3
+mov spl, r11b                            4488dc
+mov bpl, r10b                            4488d5
+mov sil, r9b                             4488ce
+mov dil, r8b                             4488c7
+mov r8b, dil                             4188f8
+mov r9b, sil                             4188f1
+mov r10b, bpl                            4188ea
+mov r11b, spl                            4188e3
+mov r12b, bl                             4188dc
+mov r13b, dl                             4188d5
+mov r14b, cl                             4188ce
+mov r15b, al                             4188c7
+mov dl, [rcx + 16]                       8a5110
+mov [rcx + 16], dl                       885110
+mov sil, byte [rcx + 16]                 408a7110
+mov byte [rcx + 16], dil                 40887910
+mov byte [rcx + 16], 5                   c6411005
+mov byte [rel sym3 + 4], -5              c60500000000fb rel32 at 2: sym3-1
+mov al, 5                                b005
+mov spl, -1                              40b4ff
+mov r9b, 100                             41b164
+mov ax, r15w                             664489f8
+mov cx, r14w                             664489f1
+mov dx, r13w                             664489ea
+mov bx, r12w                             664489e3
+mov sp, r11w                             664489dc
+mov bp, r10w                             664489d5
+mov si, r9w                              664489ce
+mov di, r8w                              664489c7
+mov r8w, di                              664189f8
+mov r9w, si                              664189f1
+mov r10w, bp                             664189ea
+mov r11w, sp                             664189e3
+mov r12w, bx                             664189dc
+mov r13w, dx                             664189d5
+mov r14w, cx                             664189ce
+mov r15w, ax                             664189c7
+mov dx, [rcx + 16]                       668b5110
+mov [rcx + 16], dx                       66895110
+mov si, word [rcx + 16]                  668b7110
+mov word [rcx + 16], di                  66897910
+mov word [rcx + 16], 5                   66c741100500
+mov word [rel sym3 + 4], -5              66c70500000000fbff rel32 at 3: sym3-2
+mov ax, 5                                66b80500
+mov sp, -1                               66bcffff
+mov r9w, 100                             6641b96400
+mov eax, r15d                            4489f8
+mov ecx, r14d                            4489f1
+mov edx, r13d                            4489ea
+mov ebx, r12d                            4489e3
+mov esp, r11d                            4489dc
+mov ebp, r10d                            4489d5
+mov esi, r9d                             4489ce
+mov edi, r8d                             4489c7
+mov r8d, edi                             4189f8
+mov r9d, esi                             4189f1
+mov r10d, ebp                            4189ea
+mov r11d, esp                            4189e3
+mov r12d, ebx                            4189dc
+mov r13d, edx                            4189d5
+mov r14d, ecx                            4189ce
+mov r15d, eax                            4189c7
+mov edx, [rcx + 16]                      8b5110
+mov [rcx + 16], edx                      895110
+mov esi, dword [rcx + 16]                8b7110
+mov dword [rcx + 16], edi                897910
+mov dword [rcx + 16], 5                  c7411005000000
+mov dword [rel sym3 + 4], -5             c70500000000fbffffff rel32 at 2: sym3-4
+mov eax, 5                               b805000000
+mov esp, -1                              bcffffffff
+mov r9d, 100                             41b964000000
+mov rax, r15                             4c89f8
+mov rcx, r14                             4c89f1
+mov rdx, r13                             4c89ea
+mov rbx, r12                             4c89e3
+mov rsp, r11                             4c89dc
+mov rbp, r10                             4c89d5
+mov rsi, r9                              4c89ce
+mov rdi, r8                              4c89c7
+mov r8, rdi                              4989f8
+mov r9, rsi                              4989f1
+mov r10, rbp                             4989ea
+mov r11, rsp                             4989e3
+mov r12, rbx                             4989dc
+mov r13, rdx                             4989d5
+mov r14, rcx                             4989ce
+mov r15, rax                             4989c7
+mov rdx, [rcx + 16]                      488b5110
+mov [rcx + 16], rdx                      48895110
+mov rsi, qword [rcx + 16]                488b7110
+mov qword [rcx + 16], rdi                48897910
+mov qword [rcx + 16], 5                  48c7411005000000
+mov qword [rel sym3 + 4], -5             48c70500000000fbffffff rel32 at 3: sym3-4
+mov rax, 5                               48c7c005000000
+mov rsp, -1                              48c7c4ffffffff
+mov r9, 100                              49c7c164000000
+mov al, 255                              b0ff
+mov ax, 65535                            66b8ffff
+mov eax, 4294967295                      b8ffffffff
+mov qword [rcx + 16], -2147483648        48c7411000000080
+mov rbx, 0                               48c7c300000000
+mov r12, 0                               49c7c400000000
+mov rbx, 2147483647                      48c7c3ffffff7f
+mov r12, 2147483647                      49c7c4ffffff7f
+mov rbx, 2147483648                      48bb0000008000000000
+mov r12, 2147483648                      49bc0000008000000000
+mov rbx, 4294967295                      48bbffffffff00000000
+mov r12, 4294967295                      49bcffffffff00000000
+mov rbx, 4294967296                      48bb0000000001000000
+mov r12, 4294967296                      49bc0000000001000000
+mov rbx, -2147483648                     48c7c300000080
+mov r12, -2147483648                     49c7c400000080
+mov rbx, -2147483649                     48bbffffff7fffffffff
+mov r12, -2147483649                     49bcffffff7fffffffff
+mov rbx, 9223372036854775807             48bbffffffffffffff7f
+mov r12, 9223372036854775807             49bcffffffffffffff7f
+mov rbx, -9223372036854775808            48bb0000000000000080
+mov r12, -9223372036854775808            49bc0000000000000080
+movabs rax, 5                            48b80500000000000000
+movabs r10, -5                           49bafbffffffffffffff
+movabs rdi, sym1                         48bf0000000000000000 abs64 at 2: sym1+0
+movabs r8, sym2                          49b80000000000000000 abs64 at 2: sym2+0
+mov cr0, rax                             0f22c0
+mov r9, cr0                              410f20c1
+mov cr2, rax                             0f22d0
+mov r9, cr2                              410f20d1
+mov cr3, rax                             0f22d8
+mov r9, cr3                              410f20d9
+mov cr4, rax                             0f22e0
+mov r9, cr4                              410f20e1
+lea rax, [rax]                           488d00
+lea rax, [rax + 8]                       488d4008
+lea rax, [rax - 128]                     488d4080
+lea rax, [rax + 128]                     488d8080000000
+lea r8, [rax + rax*1]                    4c8d0400
+lea rcx, [rbx + rax*1]                   488d0c03
+lea rcx, [rax*8 + 4]                     488d0cc504000000
+lea rax, [rcx]                           488d01
+lea rax, [rcx + 8]                       488d4108
+lea rax, [rcx - 128]                     488d4180
+lea rax, [rcx + 128]                     488d8180000000
+lea r8, [rcx + rax*1]                    4c8d0401
+lea rcx, [rbx + rcx*2]                   488d0c4b
+lea rcx, [rcx*8 + 4]                     488d0ccd04000000
+lea rax, [rdx]                           488d02
+lea rax, [rdx + 8]                       488d4208
+lea rax, [rdx - 128]                     488d4280
+lea rax, [rdx + 128]                     488d8280000000
+lea r8, [rdx + rax*1]                    4c8d0402
+lea rcx, [rbx + rdx*4]                   488d0c93
+lea rcx, [rdx*8 + 4]                     488d0cd504000000
+lea rax, [rbx]                           488d03
+lea rax, [rbx + 8]                       488d4308
+lea rax, [rbx - 128]                     488d4380
+lea rax, [rbx + 128]                     488d8380000000
+lea r8, [rbx + rax*1]                    4c8d0403
+lea rcx, [rbx + rbx*8]                   488d0cdb
+lea rcx, [rbx*8 + 4]                     488d0cdd04000000
+lea rax, [rsp]                           488d0424
+lea rax, [rsp + 8]                       488d442408
+lea rax, [rsp - 128]                     488d442480
+lea rax, [rsp + 128]                     488d842480000000
+lea r8, [rsp + rax*1]                    4c8d0404
+lea rax, [rbp]                           488d4500
+lea rax, [rbp + 8]                       488d4508
+lea rax, [rbp - 128]                     488d4580
+lea rax, [rbp + 128]                     488d8580000000
+lea r8, [rbp + rax*1]                    4c8d440500
+lea rcx, [rbx + rbp*2]                   488d0c6b
+lea rcx, [rbp*8 + 4]                     488d0ced04000000
+lea rax, [rsi]                           488d06
+lea rax, [rsi + 8]                       488d4608
+lea rax, [rsi - 128]                     488d4680
+lea rax, [rsi + 128]                     488d8680000000
+lea r8, [rsi + rax*1]                    4c8d0406
+lea rcx, [rbx + rsi*4]                   488d0cb3
+lea rcx, [rsi*8 + 4]                     488d0cf504000000
+lea rax, [rdi]                           488d07
+lea rax, [rdi + 8]                       488d4708
+lea rax, [rdi - 128]                     488d4780
+lea rax, [rdi + 128]                     488d8780000000
+lea r8, [rdi + rax*1]                    4c8d0407
+lea rcx, [rbx + rdi*8]                   488d0cfb
+lea rcx, [rdi*8 + 4]                     488d0cfd04000000
+lea rax, [r8]                            498d00
+lea rax, [r8 + 8]                        498d4008
+lea rax, [r8 - 128]                      498d4080
+lea rax, [r8 + 128]                      498d8080000000
+lea r8, [r8 + rax*1]                     4d8d0400
+lea rcx, [rbx + r8*1]                    4a8d0c03
+lea rcx, [r8*8 + 4]                      4a8d0cc504000000
+lea rax, [r9]                            498d01
+lea rax, [r9 + 8]                        498d4108
+lea rax, [r9 - 128]                      498d4180
+lea rax, [r9 + 128]                      498d8180000000
+lea r8, [r9 + rax*1]                     4d8d0401
+lea rcx, [rbx + r9*2]                    4a8d0c4b
+lea rcx, [r9*8 + 4]                      4a8d0ccd04000000
+lea rax, [r10]                           498d02
+lea rax, [r10 + 8]                       498d4208
+lea rax, [r10 - 128]                     498d4280
+lea rax, [r10 + 128]                     498d8280000000
+lea r8, [r10 + rax*1]                    4d8d0402
+lea rcx, [rbx + r10*4]                   4a8d0c93
+lea rcx, [r10*8 + 4]                     4a8d0cd504000000
+lea rax, [r11]                           498d03
+lea rax, [r11 + 8]                       498d4308
+lea rax, [r11 - 128]                     498d4380
+lea rax, [r11 + 128]                     498d8380000000
+lea r8, [r11 + rax*1]                    4d8d0403
+lea rcx, [rbx + r11*8]                   4a8d0cdb
+lea rcx, [r11*8 + 4]                     4a8d0cdd04000000
+lea rax, [r12]                           498d0424
+lea rax, [r12 + 8]                       498d442408
+lea rax, [r12 - 128]                     498d442480
+lea rax, [r12 + 128]                     498d842480000000
+lea r8, [r12 + rax*1]                    4d8d0404
+lea rcx, [rbx + r12*1]                   4a8d0c23
+lea rcx, [r12*8 + 4]                     4a8d0ce504000000
+lea rax, [r13]                           498d4500
+lea rax, [r13 + 8]                       498d4508
+lea rax, [r13 - 128]                     498d4580
+lea rax, [r13 + 128]                     498d8580000000
+lea r8, [r13 + rax*1]                    4d8d440500
+lea rcx, [rbx + r13*2]                   4a8d0c6b
+lea rcx, [r13*8 + 4]                     4a8d0ced04000000
+lea rax, [r14]                           498d06
+lea rax, [r14 + 8]                       498d4608
+lea rax, [r14 - 128]                     498d4680
+lea rax, [r14 + 128]                     498d8680000000
+lea r8, [r14 + rax*1]                    4d8d0406
+lea rcx, [rbx + r14*4]                   4a8d0cb3
+lea rcx, [r14*8 + 4]                     4a8d0cf504000000
+lea rax, [r15]                           498d07
+lea rax, [r15 + 8]                       498d4708
+lea rax, [r15 - 128]                     498d4780
+lea rax, [r15 + 128]                     498d8780000000
+lea r8, [r15 + rax*1]                    4d8d0407
+lea rcx, [rbx + r15*8]                   4a8d0cfb
+lea rcx, [r15*8 + 4]                     4a8d0cfd04000000
+lea rdx, [rbp + r13*8]                   4a8d54ed00
+mov dword [rbp + r13*8], 70000           42c744ed0070110100
+add word [rbp + r13*8], r11w             6646015ced00
+movsd xmm9, qword [rbp + r13*8]          f2460f104ced00
+lea rdx, [r13 + rbp*4 + 127]             498d54ad7f
+mov dword [r13 + rbp*4 + 127], 70000     41c744ad7f70110100
+add word [r13 + rbp*4 + 127], r11w       6645015cad7f
+movsd xmm9, qword [r13 + rbp*4 + 127]    f2450f104cad7f
+lea rdx, [rsp + r12*2 - 129]             4a8d94647fffffff
+mov dword [rsp + r12*2 - 129], 70000     42c784647fffffff70110100
+add word [rsp + r12*2 - 129], r11w       6646019c647fffffff
+movsd xmm9, qword [rsp + r12*2 - 129]    f2460f108c647fffffff
+lea rdx, [r12 + rax*1 + 2147483647]      498d9404ffffff7f
+mov dword [r12 + rax*1 + 2147483647], 70000 41c78404ffffff7f70110100
+add word [r12 + rax*1 + 2147483647], r11w 6645019c04ffffff7f
+movsd xmm9, qword [r12 + rax*1 + 2147483647] f2450f108c04ffffff7f
+lea rdx, [4096]                          488d142500100000
+mov dword [4096], 70000                  c704250010000070110100
+add word [4096], r11w                    6644011c2500100000
+movsd xmm9, qword [4096]                 f2440f100c2500100000
+lea rdx, [-8]                            488d1425f8ffffff
+mov dword [-8], 70000                    c70425f8ffffff70110100
+add word [-8], r11w                      6644011c25f8ffffff
+movsd xmm9, qword [-8]                   f2440f100c25f8ffffff
+lea rdx, [rax*1]                         488d140500000000
+mov dword [rax*1], 70000                 c704050000000070110100
+add word [rax*1], r11w                   6644011c0500000000
+movsd xmm9, qword [rax*1]                f2440f100c0500000000
+lea rdx, [rel sym7]                      488d1500000000 rel32 at 3: sym7-4
+mov dword [rel sym7], 70000              c7050000000070110100 rel32 at 2: sym7-8
+add word [rel sym7], r11w                6644011d00000000 rel32 at 4: sym7-4
+movsd xmm9, qword [rel sym7]             f2440f100d00000000 rel32 at 5: sym7-4
+lea rdx, [rel sym7 - 12]                 488d1500000000 rel32 at 3: sym7-16
+mov dword [rel sym7 - 12], 70000         c7050000000070110100 rel32 at 2: sym7-20
+add word [rel sym7 - 12], r11w           6644011d00000000 rel32 at 4: sym7-16
+movsd xmm9, qword [rel sym7 - 12]        f2440f100d00000000 rel32 at 5: sym7-16
+lea eax, [rcx + 16]                      8d4110
+lea ax, [rcx + 16]                       668d4110
+add cl, sil                              4000f1
+add byte [rcx + 16], sil                 40007110
+add r14b, [rcx + 16]                     44027110
+add al, 5                                0405
+add dil, -5                              4080c7fb
+add byte [rcx + 16], 5                   80411005
+add cx, si                               6601f1
+add word [rcx + 16], si                  66017110
+add r14w, [rcx + 16]                     6644037110
+add ax, 5                                6683c005
+add di, -5                               6683c7fb
+add word [rcx + 16], 5                   6683411005
+add ax, 1000                             6605e803
+add r9w, 1000                            664181c1e803
+add word [rcx + 16], 1000                66814110e803
+add ecx, esi                             01f1
+add dword [rcx + 16], esi                017110
+add r14d, [rcx + 16]                     44037110
+add eax, 5                               83c005
+add edi, -5                              83c7fb
+add dword [rcx + 16], 5                  83411005
+add eax, 1000                            05e8030000
+add r9d, 1000                            4181c1e8030000
+add dword [rcx + 16], 1000               814110e8030000
+add rcx, rsi                             4801f1
+add qword [rcx + 16], rsi                48017110
+add r14, [rcx + 16]                      4c037110
+add rax, 5                               4883c005
+add rdi, -5                              4883c7fb
+add qword [rcx + 16], 5                  4883411005
+add rax, 1000                            4805e8030000
+add r9, 1000                             4981c1e8030000
+add qword [rcx + 16], 1000               48814110e8030000
+add cl, 255                              80c1ff
+add cx, 65535                            6683c1ff
+add ecx, 4294967295                      83c1ff
+add dword [rel sym1], 5                  83050000000005 rel32 at 2: sym1-5
+add word [rel sym1], 500                 66810500000000f401 rel32 at 3: sym1-6
+or cl, sil                               4008f1
+or byte [rcx + 16], sil                  40087110
+or r14b, [rcx + 16]                      440a7110
+or al, 5                                 0c05
+or dil, -5                               4080cffb
+or byte [rcx + 16], 5                    80491005
+or cx, si                                6609f1
+or word [rcx + 16], si                   66097110
+or r14w, [rcx + 16]                      66440b7110
+or ax, 5                                 6683c805
+or di, -5                                6683cffb
+or word [rcx + 16], 5                    6683491005
+or ax, 1000                              660de803
+or r9w, 1000                             664181c9e803
+or word [rcx + 16], 1000                 66814910e803
+or ecx, esi                              09f1
+or dword [rcx + 16], esi                 097110
+or r14d, [rcx + 16]                      440b7110
+or eax, 5                                83c805
+or edi, -5                               83cffb
+or dword [rcx + 16], 5                   83491005
+or eax, 1000                             0de8030000
+or r9d, 1000                             4181c9e8030000
+or dword [rcx + 16], 1000                814910e8030000
+or rcx, rsi                              4809f1
+or qword [rcx + 16], rsi                 48097110
+or r14, [rcx + 16]                       4c0b7110
+or rax, 5                                4883c805
+or rdi, -5                               4883cffb
+or qword [rcx + 16], 5                   4883491005
+or rax, 1000                             480de8030000
+or r9, 1000                              4981c9e8030000
+or qword [rcx + 16], 1000                48814910e8030000
+or cl, 255                               80c9ff
+or cx, 65535                             6683c9ff
+or ecx, 4294967295                       83c9ff
+or dword [rel sym1], 5                   830d0000000005 rel32 at 2: sym1-5
+or word [rel sym1], 500                  66810d00000000f401 rel32 at 3: sym1-6
+adc cl, sil                              4010f1
+adc byte [rcx + 16], sil                 40107110
+adc r14b, [rcx + 16]                     44127110
+adc al, 5                                1405
+adc dil, -5                              4080d7fb
+adc byte [rcx + 16], 5                   80511005
+adc cx, si                               6611f1
+adc word [rcx + 16], si                  66117110
+adc r14w, [rcx + 16]                     6644137110
+adc ax, 5                                6683d005
+adc di, -5                               6683d7fb
+adc word [rcx + 16], 5                   6683511005
+adc ax, 1000                             6615e803
+adc r9w, 1000                            664181d1e803
+adc word [rcx + 16], 1000                66815110e803
+adc ecx, esi                             11f1
+adc dword [rcx + 16], esi                117110
+adc r14d, [rcx + 16]                     44137110
+adc eax, 5                               83d005
+adc edi, -5                              83d7fb
+adc dword [rcx + 16], 5                  83511005
+adc eax, 1000                            15e8030000
+adc r9d, 1000                            4181d1e8030000
+adc dword [rcx + 16], 1000               815110e8030000
+adc rcx, rsi                             4811f1
+adc qword [rcx + 16], rsi                48117110
+adc r14, [rcx + 16]                      4c137110
+adc rax, 5                               4883d005
+adc rdi, -5                              4883d7fb
+adc qword [rcx + 16], 5                  4883511005
+adc rax, 1000                            4815e8030000
+adc r9, 1000                             4981d1e8030000
+adc qword [rcx + 16], 1000               48815110e8030000
+adc cl, 255                              80d1ff
+adc cx, 65535                            6683d1ff
+adc ecx, 4294967295                      83d1ff
+adc dword [rel sym1], 5                  83150000000005 rel32 at 2: sym1-5
+adc word [rel sym1], 500                 66811500000000f401 rel32 at 3: sym1-6
+sbb cl, sil                              4018f1
+sbb byte [rcx + 16], sil                 40187110
+sbb r14b, [rcx + 16]                     441a7110
+sbb al, 5                                1c05
+sbb dil, -5                              4080dffb
+sbb byte [rcx + 16], 5                   80591005
+sbb cx, si                               6619f1
+sbb word [rcx + 16], si                  66197110
+sbb r14w, [rcx + 16]                     66441b7110
+sbb ax, 5                                6683d805
+sbb di, -5                               6683dffb
+sbb word [rcx + 16], 5                   6683591005
+sbb ax, 1000                             661de803
+sbb r9w, 1000                            664181d9e803
+sbb word [rcx + 16], 1000                66815910e803
+sbb ecx, esi                             19f1
+sbb dword [rcx + 16], esi                197110
+sbb r14d, [rcx + 16]                     441b7110
+sbb eax, 5                               83d805
+sbb edi, -5                              83dffb
+sbb dword [rcx + 16], 5                  83591005
+sbb eax, 1000                            1de8030000
+sbb r9d, 1000                            4181d9e8030000
+sbb dword [rcx + 16], 1000               815910e8030000
+sbb rcx, rsi                             4819f1
+sbb qword [rcx + 16], rsi                48197110
+sbb r14, [rcx + 16]                      4c1b7110
+sbb rax, 5                               4883d805
+sbb rdi, -5                              4883dffb
+sbb qword [rcx + 16], 5                  4883591005
+sbb rax, 1000                            481de8030000
+sbb r9, 1000                             4981d9e8030000
+sbb qword [rcx + 16], 1000               48815910e8030000
+sbb cl, 255                              80d9ff
+sbb cx, 65535                            6683d9ff
+sbb ecx, 4294967295                      83d9ff
+sbb dword [rel sym1], 5                  831d0000000005 rel32 at 2: sym1-5
+sbb word [rel sym1], 500                 66811d00000000f401 rel32 at 3: sym1-6
+and cl, sil                              4020f1
+and byte [rcx + 16], sil                 40207110
+and r14b, [rcx + 16]                     44227110
+and al, 5                                2405
+and dil, -5                              4080e7fb
+and byte [rcx + 16], 5                   80611005
+and cx, si                               6621f1
+and word [rcx + 16], si                  66217110
+and r14w, [rcx + 16]                     6644237110
+and ax, 5                                6683e005
+and di, -5                               6683e7fb
+and word [rcx + 16], 5                   6683611005
+and ax, 1000                             6625e803
+and r9w, 1000                            664181e1e803
+and word [rcx + 16], 1000                66816110e803
+and ecx, esi                             21f1
+and dword [rcx + 16], esi                217110
+and r14d, [rcx + 16]                     44237110
+and eax, 5                               83e005
+and edi, -5                              83e7fb
+and dword [rcx + 16], 5                  83611005
+and eax, 1000                            25e8030000
+and r9d, 1000                            4181e1e8030000
+and dword [rcx + 16], 1000               816110e8030000
+and rcx, rsi                             4821f1
+and qword [rcx + 16], rsi                48217110
+and r14, [rcx + 16]                      4c237110
+and rax, 5                               4883e005
+and rdi, -5                              4883e7fb
+and qword [rcx + 16], 5                  4883611005
+and rax, 1000                            4825e8030000
+and r9, 1000                             4981e1e8030000
+and qword [rcx + 16], 1000               48816110e8030000
+and cl, 255                              80e1ff
+and cx, 65535                            6683e1ff
+and ecx, 4294967295                      83e1ff
+and dword [rel sym1], 5                  83250000000005 rel32 at 2: sym1-5
+and word [rel sym1], 500                 66812500000000f401 rel32 at 3: sym1-6
+sub cl, sil                              4028f1
+sub byte [rcx + 16], sil                 40287110
+sub r14b, [rcx + 16]                     442a7110
+sub al, 5                                2c05
+sub dil, -5                              4080effb
+sub byte [rcx + 16], 5                   80691005
+sub cx, si                               6629f1
+sub word [rcx + 16], si                  66297110
+sub r14w, [rcx + 16]                     66442b7110
+sub ax, 5                                6683e805
+sub di, -5                               6683effb
+sub word [rcx + 16], 5                   6683691005
+sub ax, 1000                             662de803
+sub r9w, 1000                            664181e9e803
+sub word [rcx + 16], 1000                66816910e803
+sub ecx, esi                             29f1
+sub dword [rcx + 16], esi                297110
+sub r14d, [rcx + 16]                     442b7110
+sub eax, 5                               83e805
+sub edi, -5                              83effb
+sub dword [rcx + 16], 5                  83691005
+sub eax, 1000                            2de8030000
+sub r9d, 1000                            4181e9e8030000
+sub dword [rcx + 16], 1000               816910e8030000
+sub rcx, rsi                             4829f1
+sub qword [rcx + 16], rsi                48297110
+sub r14, [rcx + 16]                      4c2b7110
+sub rax, 5                               4883e805
+sub rdi, -5                              4883effb
+sub qword [rcx + 16], 5                  4883691005
+sub rax, 1000                            482de8030000
+sub r9, 1000                             4981e9e8030000
+sub qword [rcx + 16], 1000               48816910e8030000
+sub cl, 255                              80e9ff
+sub cx, 65535                            6683e9ff
+sub ecx, 4294967295                      83e9ff
+sub dword [rel sym1], 5                  832d0000000005 rel32 at 2: sym1-5
+sub word [rel sym1], 500                 66812d00000000f401 rel32 at 3: sym1-6
+xor cl, sil                              4030f1
+xor byte [rcx + 16], sil                 40307110
+xor r14b, [rcx + 16]                     44327110
+xor al, 5                                3405
+xor dil, -5                              4080f7fb
+xor byte [rcx + 16], 5                   80711005
+xor cx, si                               6631f1
+xor word [rcx + 16], si                  66317110
+xor r14w, [rcx + 16]                     6644337110
+xor ax, 5                                6683f005
+xor di, -5                               6683f7fb
+xor word [rcx + 16], 5                   6683711005
+xor ax, 1000                             6635e803
+xor r9w, 1000                            664181f1e803
+xor word [rcx + 16], 1000                66817110e803
+xor ecx, esi                             31f1
+xor dword [rcx + 16], esi                317110
+xor r14d, [rcx + 16]                     44337110
+xor eax, 5                               83f005
+xor edi, -5                              83f7fb
+xor dword [rcx + 16], 5                  83711005
+xor eax, 1000                            35e8030000
+xor r9d, 1000                            4181f1e8030000
+xor dword [rcx + 16], 1000               817110e8030000
+xor rcx, rsi                             4831f1
+xor qword [rcx + 16], rsi                48317110
+xor r14, [rcx + 16]                      4c337110
+xor rax, 5                               4883f005
+xor rdi, -5                              4883f7fb
+xor qword [rcx + 16], 5                  4883711005
+xor rax, 1000                            4835e8030000
+xor r9, 1000                             4981f1e8030000
+xor qword [rcx + 16], 1000               48817110e8030000
+xor cl, 255                              80f1ff
+xor cx, 65535                            6683f1ff
+xor ecx, 4294967295                      83f1ff
+xor dword [rel sym1], 5                  83350000000005 rel32 at 2: sym1-5
+xor word [rel sym1], 500                 66813500000000f401 rel32 at 3: sym1-6
+cmp cl, sil                              4038f1
+cmp byte [rcx + 16], sil                 40387110
+cmp r14b, [rcx + 16]                     443a7110
+cmp al, 5                                3c05
+cmp dil, -5                              4080fffb
+cmp byte [rcx + 16], 5                   80791005
+cmp cx, si                               6639f1
+cmp word [rcx + 16], si                  66397110
+cmp r14w, [rcx + 16]                     66443b7110
+cmp ax, 5                                6683f805
+cmp di, -5                               6683fffb
+cmp word [rcx + 16], 5                   6683791005
+cmp ax, 1000                             663de803
+cmp r9w, 1000                            664181f9e803
+cmp word [rcx + 16], 1000                66817910e803
+cmp ecx, esi                             39f1
+cmp dword [rcx + 16], esi                397110
+cmp r14d, [rcx + 16]                     443b7110
+cmp eax, 5                               83f805
+cmp edi, -5                              83fffb
+cmp dword [rcx + 16], 5                  83791005
+cmp eax, 1000                            3de8030000
+cmp r9d, 1000                            4181f9e8030000
+cmp dword [rcx + 16], 1000               817910e8030000
+cmp rcx, rsi                             4839f1
+cmp qword [rcx + 16], rsi                48397110
+cmp r14, [rcx + 16]                      4c3b7110
+cmp rax, 5                               4883f805
+cmp rdi, -5                              4883fffb
+cmp qword [rcx + 16], 5                  4883791005
+cmp rax, 1000                            483de8030000
+cmp r9, 1000                             4981f9e8030000
+cmp qword [rcx + 16], 1000               48817910e8030000
+cmp cl, 255                              80f9ff
+cmp cx, 65535                            6683f9ff
+cmp ecx, 4294967295                      83f9ff
+cmp dword [rel sym1], 5                  833d0000000005 rel32 at 2: sym1-5
+cmp word [rel sym1], 500                 66813d00000000f401 rel32 at 3: sym1-6
+test cl, sil                             4084f1
+test byte [rcx + 16], sil                40847110
+test r14b, [rcx + 16]                    44847110
+test al, 5                               a805
+test dil, -5                             40f6c7fb
+test byte [rcx + 16], 5                  f6411005
+test cx, si                              6685f1
+test word [rcx + 16], si                 66857110
+test r14w, [rcx + 16]                    6644857110
+test ax, 5                               66a90500
+test di, -5                              66f7c7fbff
+test word [rcx + 16], 5                  66f741100500
+test ax, 1000                            66a9e803
+test r9w, 1000                           6641f7c1e803
+test word [rcx + 16], 1000               66f74110e803
+test ecx, esi                            85f1
+test dword [rcx + 16], esi               857110
+test r14d, [rcx + 16]                    44857110
+test eax, 5                              a905000000
+test edi, -5                             f7c7fbffffff
+test dword [rcx + 16], 5                 f7411005000000
+test eax, 1000                           a9e8030000
+test r9d, 1000                           41f7c1e8030000
+test dword [rcx + 16], 1000              f74110e8030000
+test rcx, rsi                            4885f1
+test qword [rcx + 16], rsi               48857110
+test r14, [rcx + 16]                     4c857110
+test rax, 5                              48a905000000
+test rdi, -5                             48f7c7fbffffff
+test qword [rcx + 16], 5                 48f7411005000000
+test rax, 1000                           48a9e8030000
+test r9, 1000                            49f7c1e8030000
+test qword [rcx + 16], 1000              48f74110e8030000
+test cl, 255                             f6c1ff
+test cx, 65535                           66f7c1ffff
+test ecx, 4294967295                     f7c1ffffffff
+test dword [rel sym1], 5                 f7050000000005000000 rel32 at 2: sym1-8
+test word [rel sym1], 500                66f70500000000f401 rel32 at 3: sym1-6
+neg bpl                                  40f6dd
+neg r10b                                 41f6da
+neg byte [r13]                           41f65d00
+neg bp                                   66f7dd
+neg r10w                                 6641f7da
+neg word [r13]                           6641f75d00
+neg ebp                                  f7dd
+neg r10d                                 41f7da
+neg dword [r13]                          41f75d00
+neg rbp                                  48f7dd
+neg r10                                  49f7da
+neg qword [r13]                          49f75d00
+not bpl                                  40f6d5
+not r10b                                 41f6d2
+not byte [r13]                           41f65500
+not bp                                   66f7d5
+not r10w                                 6641f7d2
+not word [r13]                           6641f75500
+not ebp                                  f7d5
+not r10d                                 41f7d2
+not dword [r13]                          41f75500
+not rbp                                  48f7d5
+not r10                                  49f7d2
+not qword [r13]                          49f75500
+inc bpl                                  40fec5
+inc r10b                                 41fec2
+inc byte [r13]                           41fe4500
+inc bp                                   66ffc5
+inc r10w                                 6641ffc2
+inc word [r13]                           6641ff4500
+inc ebp                                  ffc5
+inc r10d                                 41ffc2
+inc dword [r13]                          41ff4500
+inc rbp                                  48ffc5
+inc r10                                  49ffc2
+inc qword [r13]                          49ff4500
+dec bpl                                  40fecd
+dec r10b                                 41feca
+dec byte [r13]                           41fe4d00
+dec bp                                   66ffcd
+dec r10w                                 6641ffca
+dec word [r13]                           6641ff4d00
+dec ebp                                  ffcd
+dec r10d                                 41ffca
+dec dword [r13]                          41ff4d00
+dec rbp                                  48ffcd
+dec r10                                  49ffca
+dec qword [r13]                          49ff4d00
+mul bpl                                  40f6e5
+mul r10b                                 41f6e2
+mul byte [r13]                           41f66500
+mul bp                                   66f7e5
+mul r10w                                 6641f7e2
+mul word [r13]                           6641f76500
+mul ebp                                  f7e5
+mul r10d                                 41f7e2
+mul dword [r13]                          41f76500
+mul rbp                                  48f7e5
+mul r10                                  49f7e2
+mul qword [r13]                          49f76500
+imul bpl                                 40f6ed
+imul r10b                                41f6ea
+imul byte [r13]                          41f66d00
+imul bp                                  66f7ed
+imul r10w                                6641f7ea
+imul word [r13]                          6641f76d00
+imul ebp                                 f7ed
+imul r10d                                41f7ea
+imul dword [r13]                         41f76d00
+imul rbp                                 48f7ed
+imul r10                                 49f7ea
+imul qword [r13]                         49f76d00
+div bpl                                  40f6f5
+div r10b                                 41f6f2
+div byte [r13]                           41f67500
+div bp                                   66f7f5
+div r10w                                 6641f7f2
+div word [r13]                           6641f77500
+div ebp                                  f7f5
+div r10d                                 41f7f2
+div dword [r13]                          41f77500
+div rbp                                  48f7f5
+div r10                                  49f7f2
+div qword [r13]                          49f77500
+idiv bpl                                 40f6fd
+idiv r10b                                41f6fa
+idiv byte [r13]                          41f67d00
+idiv bp                                  66f7fd
+idiv r10w                                6641f7fa
+idiv word [r13]                          6641f77d00
+idiv ebp                                 f7fd
+idiv r10d                                41f7fa
+idiv dword [r13]                         41f77d00
+idiv rbp                                 48f7fd
+idiv r10                                 49f7fa
+idiv qword [r13]                         49f77d00
+imul ax, r8w                             66410fafc0
+imul r8w, [rcx + 16]                     66440faf4110
+imul cx, 5                               666bc905
+imul cx, dx, 5                           666bca05
+imul cx, r12w, -1000                     664169cc18fc
+imul cx, word [rcx + 16], -5             666b4910fb
+imul cx, [rel sym2 + 8], 1000            66690d00000000e803 rel32 at 3: sym2+2
+bsf ax, r8w                              66410fbcc0
+bsf r8w, word [rcx + 16]                 66440fbc4110
+bsr ax, r8w                              66410fbdc0
+bsr r8w, word [rcx + 16]                 66440fbd4110
+imul eax, r8d                            410fafc0
+imul r8d, [rcx + 16]                     440faf4110
+imul ecx, 5                              6bc905
+imul ecx, edx, 5                         6bca05
+imul ecx, r12d, -1000                    4169cc18fcffff
+imul ecx, dword [rcx + 16], -5           6b4910fb
+imul ecx, [rel sym2 + 8], 1000           690d00000000e8030000 rel32 at 2: sym2+0
+bsf eax, r8d                             410fbcc0
+bsf r8d, dword [rcx + 16]                440fbc4110
+bsr eax, r8d                             410fbdc0
+bsr r8d, dword [rcx + 16]                440fbd4110
+imul rax, r8                             490fafc0
+imul r8, [rcx + 16]                      4c0faf4110
+imul rcx, 5                              486bc905
+imul rcx, rdx, 5                         486bca05
+imul rcx, r12, -1000                     4969cc18fcffff
+imul rcx, qword [rcx + 16], -5           486b4910fb
+imul rcx, [rel sym2 + 8], 1000           48690d00000000e8030000 rel32 at 3: sym2+0
+bsf rax, r8                              490fbcc0
+bsf r8, qword [rcx + 16]                 4c0fbc4110
+bsr rax, r8                              490fbdc0
+bsr r8, qword [rcx + 16]                 4c0fbd4110
+rol sil, 1                               40d0c6
+rol r11b, 7                              41c0c307
+rol al, cl                               d2c0
+rol byte [rcx + 16], 1                   d04110
+rol byte [rel sym1], 3                   c0050000000003 rel32 at 2: sym1-5
+rol byte [rcx + 16], cl                  d24110
+rol si, 1                                66d1c6
+rol r11w, 7                              6641c1c307
+rol ax, cl                               66d3c0
+rol word [rcx + 16], 1                   66d14110
+rol word [rel sym1], 3                   66c1050000000003 rel32 at 3: sym1-5
+rol word [rcx + 16], cl                  66d34110
+rol esi, 1                               d1c6
+rol r11d, 7                              41c1c307
+rol eax, cl                              d3c0
+rol dword [rcx + 16], 1                  d14110
+rol dword [rel sym1], 3                  c1050000000003 rel32 at 2: sym1-5
+rol dword [rcx + 16], cl                 d34110
+rol rsi, 1                               48d1c6
+rol r11, 7                               49c1c307
+rol rax, cl                              48d3c0
+rol qword [rcx + 16], 1                  48d14110
+rol qword [rel sym1], 3                  48c1050000000003 rel32 at 3: sym1-5
+rol qword [rcx + 16], cl                 48d34110
+ror sil, 1                               40d0ce
+ror r11b, 7                              41c0cb07
+ror al, cl                               d2c8
+ror byte [rcx + 16], 1                   d04910
+ror byte [rel sym1], 3                   c00d0000000003 rel32 at 2: sym1-5
+ror byte [rcx + 16], cl                  d24910
+ror si, 1                                66d1ce
+ror r11w, 7                              6641c1cb07
+ror ax, cl                               66d3c8
+ror word [rcx + 16], 1                   66d14910
+ror word [rel sym1], 3                   66c10d0000000003 rel32 at 3: sym1-5
+ror word [rcx + 16], cl                  66d34910
+ror esi, 1                               d1ce
+ror r11d, 7                              41c1cb07
+ror eax, cl                              d3c8
+ror dword [rcx + 16], 1                  d14910
+ror dword [rel sym1], 3                  c10d0000000003 rel32 at 2: sym1-5
+ror dword [rcx + 16], cl                 d34910
+ror rsi, 1                               48d1ce
+ror r11, 7                               49c1cb07
+ror rax, cl                              48d3c8
+ror qword [rcx + 16], 1                  48d14910
+ror qword [rel sym1], 3                  48c10d0000000003 rel32 at 3: sym1-5
+ror qword [rcx + 16], cl                 48d34910
+shl sil, 1                               40d0e6
+shl r11b, 7                              41c0e307
+shl al, cl                               d2e0
+shl byte [rcx + 16], 1                   d06110
+shl byte [rel sym1], 3                   c0250000000003 rel32 at 2: sym1-5
+shl byte [rcx + 16], cl                  d26110
+shl si, 1                                66d1e6
+shl r11w, 7                              6641c1e307
+shl ax, cl                               66d3e0
+shl word [rcx + 16], 1                   66d16110
+shl word [rel sym1], 3                   66c1250000000003 rel32 at 3: sym1-5
+shl word [rcx + 16], cl                  66d36110
+shl esi, 1                               d1e6
+shl r11d, 7                              41c1e307
+shl eax, cl                              d3e0
+shl dword [rcx + 16], 1                  d16110
+shl dword [rel sym1], 3                  c1250000000003 rel32 at 2: sym1-5
+shl dword [rcx + 16], cl                 d36110
+shl rsi, 1                               48d1e6
+shl r11, 7                               49c1e307
+shl rax, cl                              48d3e0
+shl qword [rcx + 16], 1                  48d16110
+shl qword [rel sym1], 3                  48c1250000000003 rel32 at 3: sym1-5
+shl qword [rcx + 16], cl                 48d36110
+shr sil, 1                               40d0ee
+shr r11b, 7                              41c0eb07
+shr al, cl                               d2e8
+shr byte [rcx + 16], 1                   d06910
+shr byte [rel sym1], 3                   c02d0000000003 rel32 at 2: sym1-5
+shr byte [rcx + 16], cl                  d26910
+shr si, 1                                66d1ee
+shr r11w, 7                              6641c1eb07
+shr ax, cl                               66d3e8
+shr word [rcx + 16], 1                   66d16910
+shr word [rel sym1], 3                   66c12d0000000003 rel32 at 3: sym1-5
+shr word [rcx + 16], cl                  66d36910
+shr esi, 1                               d1ee
+shr r11d, 7                              41c1eb07
+shr eax, cl                              d3e8
+shr dword [rcx + 16], 1                  d16910
+shr dword [rel sym1], 3                  c12d0000000003 rel32 at 2: sym1-5
+shr dword [rcx + 16], cl                 d36910
+shr rsi, 1                               48d1ee
+shr r11, 7                               49c1eb07
+shr rax, cl                              48d3e8
+shr qword [rcx + 16], 1                  48d16910
+shr qword [rel sym1], 3                  48c12d0000000003 rel32 at 3: sym1-5
+shr qword [rcx + 16], cl                 48d36910
+sar sil, 1                               40d0fe
+sar r11b, 7                              41c0fb07
+sar al, cl                               d2f8
+sar byte [rcx + 16], 1                   d07910
+sar byte [rel sym1], 3                   c03d0000000003 rel32 at 2: sym1-5
+sar byte [rcx + 16], cl                  d27910
+sar si, 1                                66d1fe
+sar r11w, 7                              6641c1fb07
+sar ax, cl                               66d3f8
+sar word [rcx + 16], 1                   66d17910
+sar word [rel sym1], 3                   66c13d0000000003 rel32 at 3: sym1-5
+sar word [rcx + 16], cl                  66d37910
+sar esi, 1                               d1fe
+sar r11d, 7                              41c1fb07
+sar eax, cl                              d3f8
+sar dword [rcx + 16], 1                  d17910
+sar dword [rel sym1], 3                  c13d0000000003 rel32 at 2: sym1-5
+sar dword [rcx + 16], cl                 d37910
+sar rsi, 1                               48d1fe
+sar r11, 7                               49c1fb07
+sar rax, cl                              48d3f8
+sar qword [rcx + 16], 1                  48d17910
+sar qword [rel sym1], 3                  48c13d0000000003 rel32 at 3: sym1-5
+sar qword [rcx + 16], cl                 48d37910
+movzx ax, sil                            66400fb6c6
+movzx r8w, r9b                           66450fb6c1
+movzx dx, byte [rcx + 16]                660fb65110
+movzx eax, sil                           400fb6c6
+movzx r8d, r9b                           450fb6c1
+movzx edx, byte [rcx + 16]               0fb65110
+movzx eax, si                            0fb7c6
+movzx r8d, r9w                           450fb7c1
+movzx edx, word [rcx + 16]               0fb75110
+movzx rax, sil                           480fb6c6
+movzx r8, r9b                            4d0fb6c1
+movzx rdx, byte [rcx + 16]               480fb65110
+movzx rax, si                            480fb7c6
+movzx r8, r9w                            4d0fb7c1
+movzx rdx, word [rcx + 16]               480fb75110
+movsx ax, sil                            66400fbec6
+movsx r8w, r9b                           66450fbec1
+movsx dx, byte [rcx + 16]                660fbe5110
+movsx eax, sil                           400fbec6
+movsx r8d, r9b                           450fbec1
+movsx edx, byte [rcx + 16]               0fbe5110
+movsx eax, si                            0fbfc6
+movsx r8d, r9w                           450fbfc1
+movsx edx, word [rcx + 16]               0fbf5110
+movsx rax, sil                           480fbec6
+movsx r8, r9b                            4d0fbec1
+movsx rdx, byte [rcx + 16]               480fbe5110
+movsx rax, si                            480fbfc6
+movsx r8, r9w                            4d0fbfc1
+movsx rdx, word [rcx + 16]               480fbf5110
+movsxd rax, ecx                          4863c1
+movsxd r8, r9d                           4d63c1
+movsxd rax, dword [rcx + 16]             48634110
+ja sym1                                  0f8700000000 branch at 2: sym1-4
+seta al                                  0f97c0
+cmova eax, ecx                           0f47c1
+jae sym1                                 0f8300000000 branch at 2: sym1-4
+setae al                                 0f93c0
+cmovae eax, ecx                          0f43c1
+jb sym1                                  0f8200000000 branch at 2: sym1-4
+setb al                                  0f92c0
+cmovb eax, ecx                           0f42c1
+jbe sym1                                 0f8600000000 branch at 2: sym1-4
+setbe al                                 0f96c0
+cmovbe eax, ecx                          0f46c1
+jc sym1                                  0f8200000000 branch at 2: sym1-4
+setc al                                  0f92c0
+cmovc eax, ecx                           0f42c1
+je sym1                                  0f8400000000 branch at 2: sym1-4
+sete al                                  0f94c0
+cmove eax, ecx                           0f44c1
+jg sym1                                  0f8f00000000 branch at 2: sym1-4
+setg al                                  0f9fc0
+cmovg eax, ecx                           0f4fc1
+jge sym1                                 0f8d00000000 branch at 2: sym1-4
+setge al                                 0f9dc0
+cmovge eax, ecx                          0f4dc1
+jl sym1                                  0f8c00000000 branch at 2: sym1-4
+setl al                                  0f9cc0
+cmovl eax, ecx                           0f4cc1
+jle sym1                                 0f8e00000000 branch at 2: sym1-4
+setle al                                 0f9ec0
+cmovle eax, ecx                          0f4ec1
+jna sym1                                 0f8600000000 branch at 2: sym1-4
+setna al                                 0f96c0
+cmovna eax, ecx                          0f46c1
+jnae sym1                                0f8200000000 branch at 2: sym1-4
+setnae al                                0f92c0
+cmovnae eax, ecx                         0f42c1
+jnb sym1                                 0f8300000000 branch at 2: sym1-4
+setnb al                                 0f93c0
+cmovnb eax, ecx                          0f43c1
+jnbe sym1                                0f8700000000 branch at 2: sym1-4
+setnbe al                                0f97c0
+cmovnbe eax, ecx                         0f47c1
+jnc sym1                                 0f8300000000 branch at 2: sym1-4
+setnc al                                 0f93c0
+cmovnc eax, ecx                          0f43c1
+jne sym1                                 0f8500000000 branch at 2: sym1-4
+setne al                                 0f95c0
+cmovne eax, ecx                          0f45c1
+jng sym1                                 0f8e00000000 branch at 2: sym1-4
+setng al                                 0f9ec0
+cmovng eax, ecx                          0f4ec1
+jnge sym1                                0f8c00000000 branch at 2: sym1-4
+setnge al                                0f9cc0
+cmovnge eax, ecx                         0f4cc1
+jnl sym1                                 0f8d00000000 branch at 2: sym1-4
+setnl al                                 0f9dc0
+cmovnl eax, ecx                          0f4dc1
+jnle sym1                                0f8f00000000 branch at 2: sym1-4
+setnle al                                0f9fc0
+cmovnle eax, ecx                         0f4fc1
+jno sym1                                 0f8100000000 branch at 2: sym1-4
+setno al                                 0f91c0
+cmovno eax, ecx                          0f41c1
+jnp sym1                                 0f8b00000000 branch at 2: sym1-4
+setnp al                                 0f9bc0
+cmovnp eax, ecx                          0f4bc1
+jns sym1                                 0f8900000000 branch at 2: sym1-4
+setns al                                 0f99c0
+cmovns eax, ecx                          0f49c1
+jnz sym1                                 0f8500000000 branch at 2: sym1-4
+setnz al                                 0f95c0
+cmovnz eax, ecx                          0f45c1
+jo sym1                                  0f8000000000 branch at 2: sym1-4
+seto al                                  0f90c0
+cmovo eax, ecx                           0f40c1
+jp sym1                                  0f8a00000000 branch at 2: sym1-4
+setp al                                  0f9ac0
+cmovp eax, ecx                           0f4ac1
+jpe sym1                                 0f8a00000000 branch at 2: sym1-4
+setpe al                                 0f9ac0
+cmovpe eax, ecx                          0f4ac1
+jpo sym1                                 0f8b00000000 branch at 2: sym1-4
+setpo al                                 0f9bc0
+cmovpo eax, ecx                          0f4bc1
+js sym1                                  0f8800000000 branch at 2: sym1-4
+sets al                                  0f98c0
+cmovs eax, ecx                           0f48c1
+jz sym1                                  0f8400000000 branch at 2: sym1-4
+setz al                                  0f94c0
+cmovz eax, ecx                           0f44c1
+sete al                                  0f94c0
+push rax                                 50
+pop rax                                  58
+movzx eax, al                            0fb6c0
+sete cl                                  0f94c1
+push rcx                                 51
+pop rcx                                  59
+movzx eax, cl                            0fb6c1
+sete dl                                  0f94c2
+push rdx                                 52
+pop rdx                                  5a
+movzx eax, dl                            0fb6c2
+sete bl                                  0f94c3
+push rbx                                 53
+pop rbx                                  5b
+movzx eax, bl                            0fb6c3
+sete spl                                 400f94c4
+push rsp                                 54
+pop rsp                                  5c
+movzx eax, spl                           400fb6c4
+sete bpl                                 400f94c5
+push rbp                                 55
+pop rbp                                  5d
+movzx eax, bpl                           400fb6c5
+sete sil                                 400f94c6
+push rsi                                 56
+pop rsi                                  5e
+movzx eax, sil                           400fb6c6
+sete dil                                 400f94c7
+push rdi                                 57
+pop rdi                                  5f
+movzx eax, dil                           400fb6c7
+sete r8b                                 410f94c0
+push r8                                  4150
+pop r8                                   4158
+movzx eax, r8b                           410fb6c0
+sete r9b                                 410f94c1
+push r9                                  4151
+pop r9                                   4159
+movzx eax, r9b                           410fb6c1
+sete r10b                                410f94c2
+push r10                                 4152
+pop r10                                  415a
+movzx eax, r10b                          410fb6c2
+sete r11b                                410f94c3
+push r11                                 4153
+pop r11                                  415b
+movzx eax, r11b                          410fb6c3
+sete r12b                                410f94c4
+push r12                                 4154
+pop r12                                  415c
+movzx eax, r12b                          410fb6c4
+sete r13b                                410f94c5
+push r13                                 4155
+pop r13                                  415d
+movzx eax, r13b                          410fb6c5
+sete r14b                                410f94c6
+push r14                                 4156
+pop r14                                  415e
+movzx eax, r14b                          410fb6c6
+sete r15b                                410f94c7
+push r15                                 4157
+pop r15                                  415f
+movzx eax, r15b                          410fb6c7
+setg byte [rcx + 16]                     0f9f4110
+cmovl r8w, cx                            66440f4cc1
+cmovge cx, word [rcx + 16]               660f4d4910
+cmovl r8d, ecx                           440f4cc1
+cmovge ecx, dword [rcx + 16]             0f4d4910
+cmovl r8, rcx                            4c0f4cc1
+cmovge rcx, qword [rcx + 16]             480f4d4910
+push ax                                  6650
+pop r9w                                  664159
+push 0                                   6a00
+push 127                                 6a7f
+push -128                                6a80
+push 128                                 6880000000
+push -129                                687fffffff
+push 2147483647                          68ffffff7f
+push -2147483648                         6800000080
+push qword [rcx + 16]                    ff7110
+pop qword [r12]                          418f0424
+push word [rcx + 16]                     66ff7110
+pop word [r12]                           66418f0424
+call sym5                                e800000000 branch at 1: sym5-4
+call rax                                 ffd0
+call r11                                 41ffd3
+call qword [r11 + rax*8]                 41ff14c3
+call qword [rel sym6]                    ff1500000000 rel32 at 2: sym6-4
+jmp sym5                                 e900000000 branch at 1: sym5-4
+jmp rax                                  ffe0
+jmp r11                                  41ffe3
+jmp qword [r11 + rax*8]                  41ff24c3
+jmp qword [rel sym6]                     ff2500000000 rel32 at 2: sym6-4
+xchg cl, sil                             4086f1
+xchg al, r8b                             4486c0
+xchg r8b, al                             4186c0
+xchg al, al                              86c0
+xchg byte [rcx + 16], dil                40867910
+xchg dil, byte [rcx + 16]                40867910
+xadd cl, sil                             400fc0f1
+xadd byte [rcx + 16], sil                400fc07110
+lock xadd [rcx + 16], r9b                f0440fc04910
+cmpxchg cl, sil                          400fb0f1
+cmpxchg byte [rcx + 16], sil             400fb07110
+lock cmpxchg [rcx + 16], r9b             f0440fb04910
+lock add byte [rcx + 16], dl             f0005110
+lock add byte [rcx + 16], 5              f080411005
+lock or byte [rcx + 16], dl              f0085110
+lock or byte [rcx + 16], 5               f080491005
+lock and byte [rcx + 16], dl             f0205110
+lock and byte [rcx + 16], 5              f080611005
+lock xor byte [rcx + 16], dl             f0305110
+lock xor byte [rcx + 16], 5              f080711005
+lock sub byte [rcx + 16], dl             f0285110
+lock sub byte [rcx + 16], 5              f080691005
+lock adc byte [rcx + 16], dl             f0105110
+lock adc byte [rcx + 16], 5              f080511005
+lock sbb byte [rcx + 16], dl             f0185110
+lock sbb byte [rcx + 16], 5              f080591005
+lock inc byte [rcx + 16]                 f0fe4110
+lock dec byte [rcx + 16]                 f0fe4910
+lock neg byte [rcx + 16]                 f0f65910
+lock not byte [rcx + 16]                 f0f65110
+lock xchg byte [rcx + 16], dl            f0865110
+lock xadd [rel sym1], dl                 f00fc01500000000 rel32 at 4: sym1-4
+lock add byte [rel sym1 + 4], 100        f080050000000064 rel32 at 3: sym1-1
+xchg cx, si                              6687f1
+xchg ax, r8w                             664190
+xchg r8w, ax                             664190
+xchg ax, ax                              6690
+xchg word [rcx + 16], di                 66877910
+xchg di, word [rcx + 16]                 66877910
+xadd cx, si                              660fc1f1
+xadd word [rcx + 16], si                 660fc17110
+lock xadd [rcx + 16], r9w                66f0440fc14910
+cmpxchg cx, si                           660fb1f1
+cmpxchg word [rcx + 16], si              660fb17110
+lock cmpxchg [rcx + 16], r9w             66f0440fb14910
+lock add word [rcx + 16], dx             66f0015110
+lock add word [rcx + 16], 5              66f083411005
+lock or word [rcx + 16], dx              66f0095110
+lock or word [rcx + 16], 5               66f083491005
+lock and word [rcx + 16], dx             66f0215110
+lock and word [rcx + 16], 5              66f083611005
+lock xor word [rcx + 16], dx             66f0315110
+lock xor word [rcx + 16], 5              66f083711005
+lock sub word [rcx + 16], dx             66f0295110
+lock sub word [rcx + 16], 5              66f083691005
+lock adc word [rcx + 16], dx             66f0115110
+lock adc word [rcx + 16], 5              66f083511005
+lock sbb word [rcx + 16], dx             66f0195110
+lock sbb word [rcx + 16], 5              66f083591005
+lock inc word [rcx + 16]                 66f0ff4110
+lock dec word [rcx + 16]                 66f0ff4910
+lock neg word [rcx + 16]                 66f0f75910
+lock not word [rcx + 16]                 66f0f75110
+lock xchg word [rcx + 16], dx            66f0875110
+lock xadd [rel sym1], dx                 66f00fc11500000000 rel32 at 5: sym1-4
+lock add word [rel sym1 + 4], 100        66f083050000000064 rel32 at 4: sym1-1
+xchg ecx, esi                            87f1
+xchg eax, r8d                            4190
+xchg r8d, eax                            4190
+xchg eax, eax                            87c0
+xchg dword [rcx + 16], edi               877910
+xchg edi, dword [rcx + 16]               877910
+xadd ecx, esi                            0fc1f1
+xadd dword [rcx + 16], esi               0fc17110
+lock xadd [rcx + 16], r9d                f0440fc14910
+cmpxchg ecx, esi                         0fb1f1
+cmpxchg dword [rcx + 16], esi            0fb17110
+lock cmpxchg [rcx + 16], r9d             f0440fb14910
+lock add dword [rcx + 16], edx           f0015110
+lock add dword [rcx + 16], 5             f083411005
+lock or dword [rcx + 16], edx            f0095110
+lock or dword [rcx + 16], 5              f083491005
+lock and dword [rcx + 16], edx           f0215110
+lock and dword [rcx + 16], 5             f083611005
+lock xor dword [rcx + 16], edx           f0315110
+lock xor dword [rcx + 16], 5             f083711005
+lock sub dword [rcx + 16], edx           f0295110
+lock sub dword [rcx + 16], 5             f083691005
+lock adc dword [rcx + 16], edx           f0115110
+lock adc dword [rcx + 16], 5             f083511005
+lock sbb dword [rcx + 16], edx           f0195110
+lock sbb dword [rcx + 16], 5             f083591005
+lock inc dword [rcx + 16]                f0ff4110
+lock dec dword [rcx + 16]                f0ff4910
+lock neg dword [rcx + 16]                f0f75910
+lock not dword [rcx + 16]                f0f75110
+lock xchg dword [rcx + 16], edx          f0875110
+lock xadd [rel sym1], edx                f00fc11500000000 rel32 at 4: sym1-4
+lock add dword [rel sym1 + 4], 100       f083050000000064 rel32 at 3: sym1-1
+xchg rcx, rsi                            4887f1
+xchg rax, r8                             4990
+xchg r8, rax                             4990
+xchg rax, rax                            90
+xchg qword [rcx + 16], rdi               48877910
+xchg rdi, qword [rcx + 16]               48877910
+xadd rcx, rsi                            480fc1f1
+xadd qword [rcx + 16], rsi               480fc17110
+lock xadd [rcx + 16], r9                 f04c0fc14910
+cmpxchg rcx, rsi                         480fb1f1
+cmpxchg qword [rcx + 16], rsi            480fb17110
+lock cmpxchg [rcx + 16], r9              f04c0fb14910
+lock add qword [rcx + 16], rdx           f048015110
+lock add qword [rcx + 16], 5             f04883411005
+lock or qword [rcx + 16], rdx            f048095110
+lock or qword [rcx + 16], 5              f04883491005
+lock and qword [rcx + 16], rdx           f048215110
+lock and qword [rcx + 16], 5             f04883611005
+lock xor qword [rcx + 16], rdx           f048315110
+lock xor qword [rcx + 16], 5             f04883711005
+lock sub qword [rcx + 16], rdx           f048295110
+lock sub qword [rcx + 16], 5             f04883691005
+lock adc qword [rcx + 16], rdx           f048115110
+lock adc qword [rcx + 16], 5             f04883511005
+lock sbb qword [rcx + 16], rdx           f048195110
+lock sbb qword [rcx + 16], 5             f04883591005
+lock inc qword [rcx + 16]                f048ff4110
+lock dec qword [rcx + 16]                f048ff4910
+lock neg qword [rcx + 16]                f048f75910
+lock not qword [rcx + 16]                f048f75110
+lock xchg qword [rcx + 16], rdx          f048875110
+lock xadd [rel sym1], rdx                f0480fc11500000000 rel32 at 5: sym1-4
+lock add qword [rel sym1 + 4], 100       f04883050000000064 rel32 at 4: sym1-1
+movaps xmm0, xmm15                       410f28c7
+addsd xmm0, xmm15                        f2410f58c7
+movaps xmm1, xmm14                       410f28ce
+addsd xmm1, xmm14                        f2410f58ce
+movaps xmm2, xmm13                       410f28d5
+addsd xmm2, xmm13                        f2410f58d5
+movaps xmm3, xmm12                       410f28dc
+addsd xmm3, xmm12                        f2410f58dc
+movaps xmm4, xmm11                       410f28e3
+addsd xmm4, xmm11                        f2410f58e3
+movaps xmm5, xmm10                       410f28ea
+addsd xmm5, xmm10                        f2410f58ea
+movaps xmm6, xmm9                        410f28f1
+addsd xmm6, xmm9                         f2410f58f1
+movaps xmm7, xmm8                        410f28f8
+addsd xmm7, xmm8                         f2410f58f8
+movaps xmm8, xmm7                        440f28c7
+addsd xmm8, xmm7                         f2440f58c7
+movaps xmm9, xmm6                        440f28ce
+addsd xmm9, xmm6                         f2440f58ce
+movaps xmm10, xmm5                       440f28d5
+addsd xmm10, xmm5                        f2440f58d5
+movaps xmm11, xmm4                       440f28dc
+addsd xmm11, xmm4                        f2440f58dc
+movaps xmm12, xmm3                       440f28e3
+addsd xmm12, xmm3                        f2440f58e3
+movaps xmm13, xmm2                       440f28ea
+addsd xmm13, xmm2                        f2440f58ea
+movaps xmm14, xmm1                       440f28f1
+addsd xmm14, xmm1                        f2440f58f1
+movaps xmm15, xmm0                       440f28f8
+addsd xmm15, xmm0                        f2440f58f8
+movaps xmm1, xmm2                        0f28ca
+movaps xmm1, [rcx + 16]                  0f284910
+movaps [rcx + 16], xmm9                  440f294910
+movups xmm1, xmm2                        0f10ca
+movups xmm1, [rcx + 16]                  0f104910
+movups [rcx + 16], xmm9                  440f114910
+movss xmm1, xmm10                        f3410f10ca
+movss xmm10, dword [rcx + 16]            f3440f105110
+movss [rcx + 16], xmm1                   f30f114910
+addss xmm1, xmm2                         f30f58ca
+addss xmm9, xmm10                        f3450f58ca
+addss xmm9, dword [rcx + 16]             f3440f584910
+addss xmm1, [rel sym1 + 8]               f30f580d00000000 rel32 at 4: sym1+4
+subss xmm1, xmm2                         f30f5cca
+subss xmm9, xmm10                        f3450f5cca
+subss xmm9, dword [rcx + 16]             f3440f5c4910
+subss xmm1, [rel sym1 + 8]               f30f5c0d00000000 rel32 at 4: sym1+4
+mulss xmm1, xmm2                         f30f59ca
+mulss xmm9, xmm10                        f3450f59ca
+mulss xmm9, dword [rcx + 16]             f3440f594910
+mulss xmm1, [rel sym1 + 8]               f30f590d00000000 rel32 at 4: sym1+4
+divss xmm1, xmm2                         f30f5eca
+divss xmm9, xmm10                        f3450f5eca
+divss xmm9, dword [rcx + 16]             f3440f5e4910
+divss xmm1, [rel sym1 + 8]               f30f5e0d00000000 rel32 at 4: sym1+4
+sqrtss xmm1, xmm2                        f30f51ca
+sqrtss xmm9, xmm10                       f3450f51ca
+sqrtss xmm9, dword [rcx + 16]            f3440f514910
+sqrtss xmm1, [rel sym1 + 8]              f30f510d00000000 rel32 at 4: sym1+4
+ucomiss xmm1, xmm2                       0f2eca
+ucomiss xmm9, xmm10                      450f2eca
+ucomiss xmm9, dword [rcx + 16]           440f2e4910
+ucomiss xmm1, [rel sym1 + 8]             0f2e0d00000000 rel32 at 3: sym1+4
+cvtsi2ss xmm1, esi                       f30f2ace
+cvtsi2ss xmm9, r9d                       f3450f2ac9
+cvtsi2ss xmm9, dword [rcx + 16]          f3440f2a4910
+cvttss2si esi, xmm1                      f30f2cf1
+cvttss2si r9d, xmm9                      f3450f2cc9
+cvttss2si r9d, dword [rcx + 16]          f3440f2c4910
+cvtsi2ss xmm1, rsi                       f3480f2ace
+cvtsi2ss xmm9, r9                        f34d0f2ac9
+cvtsi2ss xmm9, qword [rcx + 16]          f34c0f2a4910
+cvttss2si rsi, xmm1                      f3480f2cf1
+cvttss2si r9, xmm9                       f34d0f2cc9
+cvttss2si r9, dword [rcx + 16]           f34c0f2c4910
+movsd xmm1, xmm10                        f2410f10ca
+movsd xmm10, qword [rcx + 16]            f2440f105110
+movsd [rcx + 16], xmm1                   f20f114910
+addsd xmm1, xmm2                         f20f58ca
+addsd xmm9, xmm10                        f2450f58ca
+addsd xmm9, qword [rcx + 16]             f2440f584910
+addsd xmm1, [rel sym1 + 8]               f20f580d00000000 rel32 at 4: sym1+4
+subsd xmm1, xmm2                         f20f5cca
+subsd xmm9, xmm10                        f2450f5cca
+subsd xmm9, qword [rcx + 16]             f2440f5c4910
+subsd xmm1, [rel sym1 + 8]               f20f5c0d00000000 rel32 at 4: sym1+4
+mulsd xmm1, xmm2                         f20f59ca
+mulsd xmm9, xmm10                        f2450f59ca
+mulsd xmm9, qword [rcx + 16]             f2440f594910
+mulsd xmm1, [rel sym1 + 8]               f20f590d00000000 rel32 at 4: sym1+4
+divsd xmm1, xmm2                         f20f5eca
+divsd xmm9, xmm10                        f2450f5eca
+divsd xmm9, qword [rcx + 16]             f2440f5e4910
+divsd xmm1, [rel sym1 + 8]               f20f5e0d00000000 rel32 at 4: sym1+4
+sqrtsd xmm1, xmm2                        f20f51ca
+sqrtsd xmm9, xmm10                       f2450f51ca
+sqrtsd xmm9, qword [rcx + 16]            f2440f514910
+sqrtsd xmm1, [rel sym1 + 8]              f20f510d00000000 rel32 at 4: sym1+4
+ucomisd xmm1, xmm2                       660f2eca
+ucomisd xmm9, xmm10                      66450f2eca
+ucomisd xmm9, qword [rcx + 16]           66440f2e4910
+ucomisd xmm1, [rel sym1 + 8]             660f2e0d00000000 rel32 at 4: sym1+4
+cvtsi2sd xmm1, esi                       f20f2ace
+cvtsi2sd xmm9, r9d                       f2450f2ac9
+cvtsi2sd xmm9, dword [rcx + 16]          f2440f2a4910
+cvttsd2si esi, xmm1                      f20f2cf1
+cvttsd2si r9d, xmm9                      f2450f2cc9
+cvttsd2si r9d, qword [rcx + 16]          f2440f2c4910
+cvtsi2sd xmm1, rsi                       f2480f2ace
+cvtsi2sd xmm9, r9                        f24d0f2ac9
+cvtsi2sd xmm9, qword [rcx + 16]          f24c0f2a4910
+cvttsd2si rsi, xmm1                      f2480f2cf1
+cvttsd2si r9, xmm9                       f24d0f2cc9
+cvttsd2si r9, qword [rcx + 16]           f24c0f2c4910
+cvtsd2ss xmm1, xmm2                      f20f5aca
+cvtsd2ss xmm9, xmm10                     f2450f5aca
+cvtsd2ss xmm9, [rbp]                     f2440f5a4d00
+cvtss2sd xmm1, xmm2                      f30f5aca
+cvtss2sd xmm9, xmm10                     f3450f5aca
+cvtss2sd xmm9, [rbp]                     f3440f5a4d00
+xorps xmm1, xmm2                         0f57ca
+xorps xmm9, xmm10                        450f57ca
+xorps xmm9, [rbp]                        440f574d00
+xorpd xmm1, xmm2                         660f57ca
+xorpd xmm9, xmm10                        66450f57ca
+xorpd xmm9, [rbp]                        66440f574d00
+andps xmm1, xmm2                         0f54ca
+andps xmm9, xmm10                        450f54ca
+andps xmm9, [rbp]                        440f544d00
+andpd xmm1, xmm2                         660f54ca
+andpd xmm9, xmm10                        66450f54ca
+andpd xmm9, [rbp]                        66440f544d00
+movd xmm1, eax                           660f6ec8
+movd xmm9, r9d                           66450f6ec9
+movd eax, xmm1                           660f7ec8
+movd r9d, xmm9                           66450f7ec9
+movd xmm9, dword [rcx + 16]              66440f6e4910
+movd dword [rcx + 16], xmm9              66440f7e4910
+movq xmm1, rax                           66480f6ec8
+movq xmm9, r9                            664d0f6ec9
+movq rax, xmm1                           66480f7ec8
+movq r9, xmm9                            664d0f7ec9
+movq xmm1, xmm9                          f3410f7ec9
+movq xmm9, qword [rcx + 16]              f3440f7e4910
+movq qword [rcx + 16], xmm9              66440fd64910
+cdq                                      99
+cqo                                      4899
+ret                                      c3
+leave                                    c9
+nop                                      90
+int3                                     cc
+ud2                                      0f0b
+syscall                                  0f05
+mfence                                   0faef0
+pause                                    f390
+cld                                      fc
+rep movsb                                f3a4
+rep movsq                                f348a5
+rep stosb                                f3aa
+rep stosq                                f348ab
+hlt                                      f4
+cli                                      fa
+sti                                      fb
+rdmsr                                    0f32
+wrmsr                                    0f30
+swapgs                                   0f01f8
+iretq                                    48cf
+retfq                                    48cb
+cpuid                                    0fa2
+rdtsc                                    0f31
+pushfq                                   9c
+popfq                                    9d
+lgdt [r8]                                410f0110
+lgdt [rel sym1]                          0f011500000000 rel32 at 3: sym1-4
+lidt [r8]                                410f0118
+lidt [rel sym1]                          0f011d00000000 rel32 at 3: sym1-4
+invlpg [r8]                              410f0138
+invlpg [rel sym1]                        0f013d00000000 rel32 at 3: sym1-4
+ltr cx                                   0f00d9
+ltr word [rcx + 16]                      0f005910
+in al, dx                                ec
+in al, 96                                e460
+out dx, al                               ee
+out 100, al                              e664
+in ax, dx                                66ed
+in ax, 96                                66e560
+out dx, ax                               66ef
+out 100, ax                              66e764
+in eax, dx                               ed
+in eax, 96                               e560
+out dx, eax                              ef
+out 100, eax                             e764
+int 3                                    cc
+int 128                                  cd80

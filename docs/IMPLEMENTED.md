@@ -1673,3 +1673,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`LayoutOf(img, opts)`** returns the layout, whose `Addr(section, offset)` the plan names: a backend needs the addresses before it has the image's final bytes, and the layout depends on the sizes alone.
   - **The headers have the first page for themselves and are in no segment**: a running program cannot read them. Nothing needs them in a static program without thread-local storage.
   - **All symbols are global** in the table of symbols, functions as `FUNC` and the rest as `OBJECT`.
+
+## 13.2 The instructions of x86-64
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-13.2-encoder
+- **Summary:** `internal/native/amd64` turns instructions into bytes. The code generator calls one method per instruction, with operands that have a type, and nothing is allocated for an instruction; the assembler gives a mnemonic with operands to `Buf.Encode`, which checks everything and says what is wrong.
+- **Main files:** `internal/native/amd64/{reg.go,operand.go}` (registers, memory, the operands of `Encode`), `enc.go` (`Buf`, labels, fixups, and REX, ModRM, SIB and the displacement), `insts.go` (the methods), `encode.go` (the table of mnemonics and `Encode`); `testdata/enc.golden`.
+- **Tests:** `enc.golden` has 1418 instructions with the bytes and the relocations of GNU `as` 2.47, which `-update` writes from the output of `as` and never from the encoder: every mnemonic, every shape, every register in every place, the special cases. `TestAgainstGNU` compares 38,090 instructions with `as` on every run where it is installed. Every method is compared with `Encode`; jumps to labels with `as` at the distances around the end of the short form; more than 100 wrong uses with the operand that is blamed. The tags `BadOperand`, `UnknownInstruction` and `UnboundLabel` have tests of their routes.
+- **Deviations and follow-ups:**
+  - **The width is an argument of the method**, not a part of the register: `MovRR(W32, RAX, RCX)`. For `Encode` a register has one (`GP{RAX, W32}`).
+  - **A symbol is a number** that the caller gives (`int32`), not a name, for the speed of the generator.
+  - **More than the plan lists**, for the steps after this one: `adc`, `sbb`, `rol`, `ror`, `bsf`, `bsr`, `leave`, `movups`, `rep movsq`, `rep stosq`, `cld`, and the instructions that a kernel needs (`cli`, `lgdt`, `iretq`, `mov` to `cr3` and the others of step 17.2 but the far jump and the 32-bit mode). `docs/QUESTIONS.md` 77.
+  - **A jump is short** only when its label has its place already and is near enough; a jump forwards has 32 bits.
+  - **The test reads the object file of `as` with `debug/elf`**, so `objdump` is not needed.
+  - **Speed:** about 100,000 instructions in 1.7 ms, with no allocation once the buffer has grown (`BenchmarkProgram`).
