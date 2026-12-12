@@ -2825,8 +2825,36 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Branch:** feat/step-23.4-release
 - **Summary:** `std/README.md` has the list of the packages of Go that are not ported, each with its reason, and a test that keeps the list and the table complete. Version 0.5.0.
 - **Main files:** `std/README.md`, `cmd/portcheck/readme_test.go`, `docs/RELEASES.md`, SPEC §17.2 and §19, `cmd/varemara/{run,run_test}.go`.
-- **Tests:** `TestREADME`: every package under `std` that a program can import has a row, every row has its package, and every public package of Go 1.27.3 is in the table or in the list, and not in both. TESTS_OF_THE_MILESTONE
+- **Tests:** `TestREADME`: every package under `std` that a program can import has a row, every row has its package, and every public package of Go 1.27.3 is in the table or in the list, and not in both. The tests of the milestone, run on the code as its review left it ("M23 review", below), pass natively: 17 of `log`, 72 of `log/slog`, 3 of `testing/slogtest`, 3 of `internal/jsonwire`, 113 of `encoding/json`, 6 of `html`, 134 of `database/sql` and 5 of `database/sql/driver`; none is skipped. The same eight packages pass with `-cc gcc -sanitize` and with `-cc clang -release`, and the three of them that start threads (`log`, `log/slog`, `database/sql`) pass with `-cc clang -sanitize-threads`. No sanitizer reported anything.
 - **Deviations and follow-ups:**
   - **The packages under `internal` have no rows of their own** where the row of the package that uses them says what they are.
   - **The list says which packages are planned:** those of tier 4 of SPEC §17.2 have a table of their own in it.
   - **SPEC §19** has one thing more that waits for somebody who needs it: `crypto/mlkem` in `crypto/tls`.
+
+## M23 review
+
+- **Date:** 2026-12-12
+- **Branch:** fix/m23-review
+- **Summary:** the review of the milestone made twelve findings, two of which held the release back. All that are bugs are fixed, and two more that were found on the way.
+  - A pooled connection that `DB.conn` dropped, because it was too old or its session did not reset, stayed marked as in use. A statement that was closed afterwards waited for it, and the `DB` was never freed. `driverConn.close` closes what waits for the connection now.
+  - `TestStmtCloseDeps` failed when the main thread was held up while it started a batch: the queries did not all overlap. The cause was in the test. The fake driver now holds the sleeping queries of a batch until all of them are there or wait for a connection.
+  - Ported tests asked less than Go's: `<=` for `==` of the free connections, two checks after `Stmt.Close`, the hooks on `Close`, the sleep of 25 ms. All are Go's again, and so are what a comparison of the other tests with Go's file found besides: the looks after `Stmt.Close` in `testCloseConnBeforeStmts`, that `testTxEndBadConn` broke a connection, the rows that `testRowsColumnTypes` scans, the two connections that `TestMaxIdleTime` uses again, that `TestConversions` copies the bytes into an `any`, the name that `TestDriverArgs` compares, the query of `TestDriverArgsWrapsErrors`. The pause of `TestClosingMutex` is gone. `std/database/sql/PORT.md` says what still differs.
+  - A conversion of an error was taken for a call that makes one. `e := error(err)` and `a := any(err)` did not leave `err` nil, and the error was freed twice: of every local error, not only of one in an interface as the review had it. Under a conversion the checker saw neither an assertion nor a lent variable, so `return error(v.(error))` compiled. `_ = error(f())` and `defer free(f())` freed twice too.
+  - `var err error = v.(error)` was refused where `var err = v.(error)` was accepted. It declares a lent variable as well.
+  - `slog.TimeValue` lost the time of a year more than 29000 away. It is kept in seconds there.
+  - `docs/RELEASES.md` said that no program of 0.4 has to change; one can have to, and the release says which. The entry of step 23.1 named files that it had not changed, and `std/README.md` said two untrue things and had nothing on the packages of Varemara's own that are not written yet.
+  - **Answered instead of fixed:**
+    - A pointer to a lent error gives its error a second holder. SPEC §9.6 does not name taking the address among what the checker refuses, and a test of step 7.5 takes it on purpose. §9.6 says now that nothing follows it (question 194).
+    - A program of 0.4 whose variable freed the error of an assertion leaks it now, and the compiler says nothing there. That is the rule of question 190: the interface holds the error, and an interface is never freed by itself. `docs/RELEASES.md` says it.
+    - The JSON handler writes `\ufffd` for a byte that is no UTF-8, where an installed Go 1.27 writes the character. It is the choice of question 135, the `encoding/json` without `goexperiment.jsonv2`; `log/slog` says so in the comment of `JSONHandler.Handle` and in its `PORT.md`.
+- **Main files:** `std/database/sql/{sql.vare,PORT.md}` and its tests, `std/log/slog/{value,json_handler}.vare` and `PORT.md`, `internal/types/{errlife,decl,alloc,types}.go`, `internal/lower/{errlife,defer}.go`, `testdata/run/23.1-lent`, `testdata/errors/23.1-lent.vare`, SPEC §9.6, `docs/QUESTIONS.md`, `docs/RELEASES.md`, `std/README.md`.
+- **Tests:** the fixes of behaviour have tests that were seen to fail without them.
+  - `TestStmtOnConnClosedByConn`: each of its five cases leaks without the fix.
+  - `TestStmtCloseDeps`: with the last four threads of a batch started 100 ms late, the old test fails (`len(stmt.css) = 51`) and the new one passes. 476 runs of it and 172 of the whole package, on one processor beside two busy loops, had no failure. The weakened assertions have no test of their own.
+  - `testdata/run/23.1-lent` double frees under the compiler of step 23.4, and `testdata/errors/23.1-lent.vare` gets 12 of its 24 diagnostics there.
+  - `TestValueTime` has years on both sides of where the units of 100 ns end.
+  - The findings about documents have no test.
+- **Deviations and follow-ups:**
+  - **A named type of `error`** (`type Failure error`) holds nothing, before and after this review: its variable does not free the error and is not moved, and a conversion to it leaves the source the holder.
+  - **Run besides the tests of the milestone:** `go test` of `internal/types`, `internal/lower`, `internal/testutil`, `cmd/varemara`, `cmd/portcheck` and `docs`; the programs `testdata/run/{5.*,7.2-*,7.3-*,7.4-*,7.5-*,9.3-*,23.*}` in every variant of the suite; the reviewer's stress test of `database/sql` 120 times natively, on two processors and on one, and once under the thread sanitizer; every package of `std` with its tests and every program of `testdata/run` and `examples` was compiled natively. `gofmt`, `go vet` and `golangci-lint` of the two Go packages that changed.
+  - **Not run:** `go test -race ./...` and the whole end-to-end suite.
