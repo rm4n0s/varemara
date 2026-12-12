@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/netip"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -44,11 +45,24 @@ type answer struct {
 	buf []byte // what p reads
 	p   dnsmessage.Parser
 	h   dnsmessage.Header
+	// server is who answered, for the error of a record that is damaged: the
+	// configuration that names it may be gone by then.
+	server string
 }
 
 func (a *answer) free() {
 	free(a.buf)
 	a.buf = nil
+	strings.Free(a.server)
+	a.server = ""
+}
+
+// read fails with BadAnswer when a record of the answer to the question for name
+// cannot be read: err is what the parser said, and nil is no failure.
+func (a *answer) read(err error, name string) cant BadAnswer {
+	if err != nil {
+		fail BadAnswer("the answer of the DNS server is wrong", why: cannotUnmarshal, name: name, server: a.server)
+	}
 }
 
 // newRequest makes the message of a question: with the length of the rest in its
@@ -300,6 +314,7 @@ func (r *Resolver) tryOneName(a *answer, conf *dnsConfig, name, original string,
 				err = a.check(wrong, original, server, qtype)
 			}
 			if err == nil {
+				a.server = strings.Clone(server)
 				return
 			}
 			a.free()
@@ -408,7 +423,7 @@ func (r *Resolver) lookupIPs(only byte, wantCNAME bool, name string) (addrs [dyn
 				// Therefore, we should be able to assume that we can ignore
 				// CNAMEs and that the A and AAAA records we requested are
 				// for the canonical name.
-				addrs, err = a.addresses(addrs, &cname)
+				addrs, err = a.addresses(addrs, &cname, name)
 			}
 			a.free()
 			if context.cancel.Done() {
@@ -448,37 +463,48 @@ func (r *Resolver) lookupIPs(only byte, wantCNAME bool, name string) (addrs [dyn
 }
 
 // addresses appends the addresses in the answer, and sets cname, unless it is, to
-// the name that they are for.
-func (a *answer) addresses(addrs [dynamic]IPAddr, cname *dnsmessage.Name) (all [dynamic]IPAddr, err error) {
+// the name that they are for. The answer is the one for name: at a record that
+// is damaged it stops with BadAnswer, and keeps the addresses that it has.
+func (a *answer) addresses(addrs [dynamic]IPAddr, cname *dnsmessage.Name, name string) (all [dynamic]IPAddr, err error) {
 	for {
-		h, ok, err := a.p.AnswerHeader()
-		if err != nil || !ok {
+		h, ok, bad := a.p.AnswerHeader()
+		if bad != nil {
+			err := a.read(bad, name)
 			return addrs, err
+		}
+		if !ok {
+			return addrs, nil
 		}
 		owner := &h.Name
 		var c dnsmessage.CNAMEResource
 		switch h.Type {
 		case dnsmessage.TypeA:
-			r, err := a.p.AResource()
-			if err != nil {
+			r, bad := a.p.AResource()
+			if bad != nil {
+				err := a.read(bad, name)
 				return addrs, err
 			}
 			// Four bytes, as Go's.
 			addrs = append(addrs, IPAddr{IP: IP{IPv4len, [16]byte{r.A[0], r.A[1], r.A[2], r.A[3]}}})
 		case dnsmessage.TypeAAAA:
-			r, err := a.p.AAAAResource()
-			if err != nil {
+			r, bad := a.p.AAAAResource()
+			if bad != nil {
+				err := a.read(bad, name)
 				return addrs, err
 			}
 			addrs = append(addrs, IPAddr{IP: IP{IPv6len, r.AAAA}})
 		case dnsmessage.TypeCNAME:
-			c, err = a.p.CNAMEResource()
-			if err != nil {
+			r, bad := a.p.CNAMEResource()
+			if bad != nil {
+				err := a.read(bad, name)
 				return addrs, err
 			}
+			c = r
 			owner = &c.CNAME
 		default:
-			if _, err := a.p.SkipAnswer(); err != nil {
+			_, bad := a.p.SkipAnswer()
+			if bad != nil {
+				err := a.read(bad, name)
 				return addrs, err
 			}
 			continue

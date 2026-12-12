@@ -1011,7 +1011,7 @@ func TestBadAnswers(t *testing.T) {
 	}
 	r := s.start(t, "nameserver 192.0.2.1\noptions attempts:1")
 	defer s.stop()
-	for i, want := range []string{"server misbehaving", "server misbehaving", "insufficient data for base length type", ""} {
+	for i, want := range []string{"server misbehaving", "server misbehaving", cannotUnmarshal, ""} {
 		which = i
 		_, err := r.LookupIPAddr("www.golang.org")
 		if err == nil || i < 3 && why(err) != want || i == 3 && !IsNotFound(err) || isTemporary(err) {
@@ -1171,4 +1171,55 @@ func TestLookupForms(t *testing.T) {
 		t.Errorf("LookupIP of an answer of IPv6: %v", ips)
 	}
 	free(ips)
+}
+
+// A record that is damaged is BadAnswer with the name and the server, in every
+// lookup, as in Go.
+func TestDamagedRecords(t *testing.T) {
+	var s fakeDNSServer
+	which := 0
+	w := &which
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		b := q.reply(recursive)
+		if *w == 1 { // a good record of another type first
+			b.AResource(q.head(q.name), dnsmessage.AResource{testAddr})
+		}
+		if *w == 2 { // a header whose record is not there, behind a good one
+			b.UnknownResource(q.head(q.name), dnsmessage.UnknownResource{Type: q.q.Type, Data: []byte{1}})
+			return b
+		}
+		b.UnknownResource(q.head(q.name), dnsmessage.UnknownResource{Type: q.q.Type})
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.1\noptions attempts:1")
+	defer s.stop()
+	bad := func(err error, name string, at route) {
+		asked, server, reason := "", "", ""
+		if err != nil {
+			asked, _ = err.String("name")
+			server, _ = err.String("server")
+			reason = why(err)
+		}
+		if err == nil || !err.HasRoute(at) || asked != name || server != "192.0.2.1:53" || reason != cannotUnmarshal {
+			t.Errorf("%v: name %q, server %q, why %q", err, asked, server, reason)
+		}
+	}
+	_, _, err := r.LookupSRV("", "", "a.test")
+	bad(err, "a.test", Resolver.LookupSRV->answer.read.BadAnswer)
+	_, err = r.LookupMX("b.test")
+	bad(err, "b.test", Resolver.LookupMX->answer.read.BadAnswer)
+	_, err = r.LookupNS("c.test")
+	bad(err, "c.test", Resolver.LookupNS->answer.read.BadAnswer)
+	_, err = r.LookupAddr("192.0.2.9")
+	bad(err, "192.0.2.9", Resolver.LookupAddr->answer.read.BadAnswer)
+	_, err = r.LookupIP("ip4", "d.test")
+	bad(err, "d.test", Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer)
+	_, err = r.LookupCNAME("e.test")
+	bad(err, "e.test", Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer)
+	which = 1
+	_, err = r.LookupIP("ip6", "f.test")
+	bad(err, "f.test", Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer)
+	which = 2
+	_, err = r.LookupTXT("g.test")
+	bad(err, "g.test", Resolver.LookupTXT->answer.read.BadAnswer)
 }

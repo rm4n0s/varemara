@@ -527,18 +527,21 @@ func (r *Resolver) LookupSRV(service, proto, name string, a mem.Allocator = cont
 	found := make([dynamic]SRV, g.a)
 	size, dropped := 0, 0
 	for {
-		h, ok := try ans.p.AnswerHeader()
+		h, ok, err := ans.p.AnswerHeader()
+		try ans.read(err, name)
 		if !ok {
 			break
 		}
 		if h.Type != dnsmessage.TypeSRV {
-			_ = try ans.p.SkipAnswer()
+			_, err = ans.p.SkipAnswer()
+			try ans.read(err, name)
 			continue
 		}
 		if cname == "" && h.Name.Length != 0 {
 			cname = g.name(&h.Name)
 		}
-		srv := try ans.p.SRVResource()
+		srv, err := ans.p.SRVResource()
+		try ans.read(err, name)
 		if !isDomainName(view(srv.Target.Bytes())) {
 			dropped++
 			continue
@@ -597,15 +600,18 @@ func (r *Resolver) LookupMX(name string, a mem.Allocator = context.allocator) []
 	found := make([dynamic]MX, g.a)
 	size, dropped := 0, 0
 	for {
-		h, ok := try ans.p.AnswerHeader()
+		h, ok, err := ans.p.AnswerHeader()
+		try ans.read(err, name)
 		if !ok {
 			break
 		}
 		if h.Type != dnsmessage.TypeMX {
-			_ = try ans.p.SkipAnswer()
+			_, err = ans.p.SkipAnswer()
+			try ans.read(err, name)
 			continue
 		}
-		mx := try ans.p.MXResource()
+		mx, err := ans.p.MXResource()
+		try ans.read(err, name)
 		host := g.name(&mx.MX)
 		if !isDomainName(host) {
 			// Check for IP address. In practice we observe
@@ -655,15 +661,18 @@ func (r *Resolver) LookupNS(name string, a mem.Allocator = context.allocator) []
 	found := make([dynamic]string, g.a)
 	size, dropped := 0, 0
 	for {
-		h, ok := try ans.p.AnswerHeader()
+		h, ok, err := ans.p.AnswerHeader()
+		try ans.read(err, name)
 		if !ok {
 			break
 		}
 		if h.Type != dnsmessage.TypeNS {
-			_ = try ans.p.SkipAnswer()
+			_, err = ans.p.SkipAnswer()
+			try ans.read(err, name)
 			continue
 		}
-		ns := try ans.p.NSResource()
+		ns, err := ans.p.NSResource()
+		try ans.read(err, name)
 		if !isDomainName(view(ns.NS.Bytes())) {
 			dropped++
 			continue
@@ -700,15 +709,18 @@ func (r *Resolver) LookupTXT(name string, a mem.Allocator = context.allocator) [
 	defer g.free()
 	found := make([dynamic]string, g.a)
 	for {
-		h, ok := try ans.p.AnswerHeader()
+		h, ok, err := ans.p.AnswerHeader()
+		try ans.read(err, name)
 		if !ok {
 			break
 		}
 		if h.Type != dnsmessage.TypeTXT {
-			_ = try ans.p.SkipAnswer()
+			_, err = ans.p.SkipAnswer()
+			try ans.read(err, name)
 			continue
 		}
-		txt := try ans.p.TXTResource()
+		txt, err := ans.p.TXTResource()
+		try ans.read(err, name)
 		// Multiple strings in one TXT record need to be
 		// concatenated without separator to be consistent
 		// with previous Go resolver.
@@ -768,15 +780,18 @@ func (r *Resolver) LookupAddr(addr string, a mem.Allocator = context.allocator) 
 		defer func() { ans.free() }()
 		try r.lookup(&ans, reverseaddr(ip, g.a), dnsmessage.TypePTR)
 		for {
-			h, ok := try ans.p.AnswerHeader()
+			h, ok, err := ans.p.AnswerHeader()
+			try ans.read(err, addr)
 			if !ok {
 				break
 			}
 			if h.Type != dnsmessage.TypePTR {
-				_ = try ans.p.SkipAnswer()
+				_, err = ans.p.SkipAnswer()
+				try ans.read(err, addr)
 				continue
 			}
-			ptr := try ans.p.PTRResource()
+			ptr, err := ans.p.PTRResource()
+			try ans.read(err, addr)
 			found = append(found, g.name(&ptr.PTR))
 		}
 	}

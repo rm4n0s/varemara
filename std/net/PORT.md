@@ -106,7 +106,7 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 | `AddrError{"non-IPv4 address"}` and the one for IPv6 | `WrongFamily` of `endpoint.sockaddr` | |
 | `DNSError{"no such host"}` | `NoSuchHost` of `answer.check`, `Resolver.lookup` and `Resolver.lookupIPs`; `IsNotFound(err)` asks for it | `name`, `server` |
 | `DNSError{"server misbehaving"}` with `IsTemporary` | `ServerFailure` of `answer.check` | `name`, `server` |
-| `DNSError` with "server misbehaving", "lame referral", "invalid DNS response", "cannot unmarshal DNS message", "no answer from DNS server" | `BadAnswer` of `answer.check` | `why`, `name`, `server`, `rcode` |
+| `DNSError` with "server misbehaving", "lame referral", "invalid DNS response", "cannot unmarshal DNS message", "no answer from DNS server" | `BadAnswer` of `answer.check`; of `answer.read` for a record behind the first that is damaged, with `why` "cannot unmarshal DNS message" | `why`, `name`, `server`, `rcode` |
 | `DNSError` around an error of the connection | that error itself: `IsTimeout`, `IsRefused` | those of the connection |
 | `DNSError{"DNS response contained records which contain invalid names"}` | `InvalidNames` of `someLeft` | `name` |
 | `DNSError{"unrecognized address"}` | `InvalidIP` of `Resolver.LookupAddr` | `name` |
