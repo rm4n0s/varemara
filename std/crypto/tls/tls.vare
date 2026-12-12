@@ -6,12 +6,46 @@
 
 // Package tls partially implements TLS 1.2, as specified in RFC 5246,
 // and TLS 1.3, as specified in RFC 8446.
+//
+// A client is made with [Dial], a server with [Listen]:
+//
+//	conn := try tls.Dial("tcp", "example.com:443", nil)
+//	defer conn.Free()
+//	defer func() { _ = conn.Close() }()
+//	_ = try conn.Write(request)
+//
+// An alert is a tag with its name, on either side of a connection: a handshake
+// that fails says why by its route, for example
+// remoteAlert.HandshakeFailure when the other side has refused.
 package tls
 
 import (
+	"cancel"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"mem"
 	"net"
+	"os"
+	"strings"
+	"time"
 )
+
+// Server returns a new TLS server side connection
+// using conn as the underlying transport.
+// The configuration config must be non-nil and must include
+// at least one certificate or else set GetCertificate.
+//
+// The Conn owns conn from this call on, and is freed as the one of [Client].
+//
+// Allocates: the Conn and what it needs, from a, which has to be safe for
+// several threads when several use the connection. Free frees them and conn.
+func Server(conn net.Conn, config *Config, a mem.Allocator = context.allocator) *Conn {
+	return newConn(conn, config, false, (*Conn).serverHandshake, a)
+}
 
 // Client returns a new TLS client side connection
 // using conn as the underlying transport.
@@ -27,15 +61,353 @@ func Client(conn net.Conn, config *Config, a mem.Allocator = context.allocator) 
 	return newConn(conn, config, true, (*Conn).clientHandshake, a)
 }
 
-// Server returns a new TLS server side connection
-// using conn as the underlying transport.
+// A listener implements a network listener (net.Listener) for TLS connections.
+type listener struct {
+	inner  net.Listener
+	config *Config
+	alloc  mem.Allocator // what the listener is memory of
+}
+
+var _ net.Listener = (*listener)(nil)
+
+// Accept waits for and returns the next incoming TLS connection.
+// The returned connection is of type *Conn, in memory of a. Its handshake has
+// not run: the first Read or Write calls it, on the thread that serves the
+// connection.
+func (l *listener) Accept(a mem.Allocator = context.allocator) net.Conn cant {
+	c := try l.inner.Accept(a)
+	return Server(c, l.config, a)
+}
+
+// Close closes the listener underneath.
+func (l *listener) Close() cant { try l.inner.Close() }
+
+// Free closes what is still open and gives back the listener and the one
+// underneath. The Config is the caller's.
+func (l *listener) Free() {
+	l.inner.Free()
+	free(l, l.alloc)
+}
+
+// Addr returns the address of the listener underneath, which belongs to it.
+func (l *listener) Addr() net.Addr {
+	return l.inner.Addr()
+}
+
+// NewListener creates a Listener which accepts connections from an inner
+// Listener and wraps each connection with [Server].
 // The configuration config must be non-nil and must include
 // at least one certificate or else set GetCertificate.
 //
-// The Conn owns conn from this call on, and is freed as the one of [Client].
+// The Listener owns inner from this call on. config stays the caller's, for as
+// long as the listener and its connections use it.
 //
-// Allocates: the Conn and what it needs, from a, which has to be safe for
-// several threads when several use the connection. Free frees them and conn.
-func Server(conn net.Conn, config *Config, a mem.Allocator = context.allocator) *Conn {
-	return newConn(conn, config, false, (*Conn).serverHandshake, a)
+// Allocates: the Listener is a block of a, which its Free gives back.
+func NewListener(inner net.Listener, config *Config, a mem.Allocator = context.allocator) net.Listener {
+	l := new(listener, a)
+	l.inner = inner
+	l.config = config
+	l.alloc = a
+	return l
+}
+
+// Listen creates a TLS listener accepting connections on the
+// given network address using net.Listen.
+// The configuration config must be non-nil and must include
+// at least one certificate or else set GetCertificate.
+//
+// It fails with NoCertificates for a Config without any, and as [net.Listen]
+// does.
+//
+// Allocates: the listener from a, which its Free gives back.
+func Listen(network, laddr string, config *Config, a mem.Allocator = context.allocator) net.Listener cant NoCertificates {
+	// If this condition changes, consider updating http.Server.ServeTLS too.
+	if config == nil || len(config.Certificates) == 0 &&
+		config.GetCertificate == nil && config.GetConfigForClient == nil {
+		fail NoCertificates("tls: neither Certificates, GetCertificate, nor GetConfigForClient set in Config")
+	}
+	l := try net.Listen(network, laddr, a)
+	return NewListener(l, config, a)
+}
+
+// DialWithDialer connects to the given network address using dialer.Dial and
+// then initiates a TLS handshake, returning the resulting TLS connection. Any
+// timeout or deadline given in the dialer apply to connection and TLS
+// handshake as a whole.
+//
+// DialWithDialer interprets a nil configuration as equivalent to the zero
+// configuration; see the documentation of [Config] for the defaults.
+//
+// It fails as [net.Dialer.Dial] and [Conn.Handshake] do. The token of
+// context.cancel stops both (it is DialContext of Go, too), and the time of the
+// dialer ends them with the tag DeadlineExceeded of [cancel.Check], for which
+// [net.IsTimeout] asks.
+//
+// Allocates: the connection from a, as [Client] does. Its Free gives it back.
+func DialWithDialer(dialer *net.Dialer, network, addr string, config *Config, a mem.Allocator = context.allocator) *Conn cant {
+	return try dial(dialer, network, addr, config, a)
+}
+
+func dial(netDialer *net.Dialer, network, addr string, config *Config, a mem.Allocator) *Conn cant {
+	// The timeout and the deadline of the dialer are one token for the
+	// connecting and the handshake.
+	var deadline time.Time
+	if netDialer.Timeout != 0 {
+		deadline = time.Now().Add(netDialer.Timeout)
+	}
+	if d := netDialer.Deadline; !d.IsZero() && (deadline.IsZero() || d.Before(deadline)) {
+		deadline = d
+	}
+	var limit *cancel.Source
+	if !deadline.IsZero() {
+		limit = cancel.WithDeadline(deadline)
+		context.cancel = limit.Token()
+	}
+	defer func() {
+		if limit != nil {
+			limit.Free()
+		}
+	}()
+
+	rawConn := try netDialer.Dial(network, addr, a)
+
+	colonPos := strings.LastIndex(addr, ":")
+	if colonPos == -1 {
+		colonPos = len(addr)
+	}
+	hostname := addr[:colonPos]
+
+	if config == nil {
+		config = defaultConfig()
+	}
+	// If no ServerName is set, infer the ServerName
+	// from the hostname we're connecting to.
+	var own *Config
+	if config.ServerName == "" {
+		// Make a copy to avoid polluting argument or default.
+		own = new(Config, a)
+		*own = *config
+		own.ServerName = strings.Clone(hostname, a)
+		config = own
+	}
+
+	conn := Client(rawConn, config, a)
+	conn.dialed = own
+	if err := conn.Handshake(); err != nil {
+		conn.Free()
+		fail err
+	}
+	return conn
+}
+
+// Dial connects to the given network address using net.Dial
+// and then initiates a TLS handshake, returning the resulting
+// TLS connection.
+// Dial interprets a nil configuration as equivalent to
+// the zero configuration; see the documentation of Config
+// for the defaults.
+//
+// It fails as [DialWithDialer] does.
+//
+// Allocates: the connection from a, as [Client] does. Its Free gives it back.
+func Dial(network, addr string, config *Config, a mem.Allocator = context.allocator) *Conn cant {
+	var d net.Dialer
+	return try DialWithDialer(&d, network, addr, config, a)
+}
+
+// Dialer dials TLS connections given a configuration and a Dialer for the
+// underlying connection.
+type Dialer struct {
+	// NetDialer is the optional dialer to use for the TLS connections'
+	// underlying TCP connections.
+	// A nil NetDialer is equivalent to the net.Dialer zero value.
+	NetDialer *net.Dialer
+
+	// Config is the TLS configuration to use for new connections.
+	// A nil configuration is equivalent to the zero
+	// configuration; see the documentation of Config for the
+	// defaults.
+	Config *Config
+}
+
+// Dial connects to the given network address and initiates a TLS
+// handshake, returning the resulting TLS connection. The token of
+// context.cancel stops it: it is DialContext of Go.
+//
+// The returned connection, if any, will always be of type *[Conn].
+//
+// Allocates: the connection from a, as [Client] does. Its Free gives it back.
+func (d *Dialer) Dial(network, addr string, a mem.Allocator = context.allocator) net.Conn cant {
+	var zero net.Dialer
+	netDialer := d.NetDialer
+	if netDialer == nil {
+		netDialer = &zero
+	}
+	return try dial(netDialer, network, addr, d.Config, a)
+}
+
+// LoadX509KeyPair reads and parses a public/private key pair from a pair of
+// files. The files must contain PEM encoded data. The certificate file may
+// contain intermediate certificates following the leaf certificate to form a
+// certificate chain. On successful return, Certificate.Leaf will be populated.
+//
+// It fails as [os.ReadFile] and [X509KeyPair] do.
+//
+// Allocates: from a, and [Certificate.Free] gives it back.
+func LoadX509KeyPair(certFile, keyFile string, a mem.Allocator = context.allocator) Certificate cant {
+	certPEMBlock := try os.ReadFile(certFile)
+	defer free(certPEMBlock)
+	keyPEMBlock := try os.ReadFile(keyFile)
+	defer free(keyPEMBlock)
+	return try X509KeyPair(certPEMBlock, keyPEMBlock, a)
+}
+
+// X509KeyPair parses a public/private key pair from a pair of
+// PEM encoded data. On successful return, Certificate.Leaf will be populated.
+//
+// It fails with NoPEMData when an input has no PEM block, with KeyAsCertificate
+// and CertificateAsKey when an input is the one for the other, with
+// NoCertificateBlock and NoKeyBlock when an input has blocks of other kinds
+// only, with KeyTypeMismatch and KeyMismatch when the key is not the one of the
+// certificate, with UnknownPublicKeyAlgorithm for a certificate whose key TLS
+// cannot use, and as [x509.ParseCertificate] and the parsers of private keys of
+// x509 do.
+//
+// Allocates: the chain, the leaf and the key are memory of a, and
+// [Certificate.Free] gives them back. The inputs may go before them.
+func X509KeyPair(certPEMBlock, keyPEMBlock []byte, a mem.Allocator = context.allocator) Certificate cant NoPEMData, KeyAsCertificate, NoCertificateBlock, CertificateAsKey, NoKeyBlock, KeyTypeMismatch, KeyMismatch, UnknownPublicKeyAlgorithm {
+	// All that the Certificate has is memory of one arena.
+	arena := mem.NewArena(0, a)
+	kept := false
+	defer func() {
+		if !kept {
+			arena.Destroy()
+		}
+	}()
+	owned := arena.Allocator()
+
+	var cert Certificate
+	chain := make([dynamic][]byte, owned)
+	skippedBlockTypes := make([dynamic]string, owned)
+	certInput := certPEMBlock
+	for {
+		certDERBlock, rest := pem.Decode(certInput, owned)
+		certInput = rest
+		if certDERBlock == nil {
+			break
+		}
+		if certDERBlock.Type == "CERTIFICATE" {
+			chain = append(chain, certDERBlock.Bytes)
+		} else {
+			skippedBlockTypes = append(skippedBlockTypes, certDERBlock.Type)
+		}
+	}
+
+	if len(chain) == 0 {
+		if len(skippedBlockTypes) == 0 {
+			fail NoPEMData("tls: failed to find any PEM data in certificate input", input: "certificate")
+		}
+		if len(skippedBlockTypes) == 1 && strings.HasSuffix(skippedBlockTypes[0], "PRIVATE KEY") {
+			fail KeyAsCertificate("tls: failed to find certificate PEM data in certificate input, but did find a private key; PEM inputs may have been switched")
+		}
+		fail NoCertificateBlock("tls: failed to find \"CERTIFICATE\" PEM block in certificate input after skipping PEM blocks of other types",
+			skipped: strings.Join(skippedBlockTypes[:], ", ", owned))
+	}
+	cert.Certificate = chain[:]
+
+	skippedBlockTypes = skippedBlockTypes[:0]
+	var keyDERBytes []byte
+	keyInput := keyPEMBlock
+	for {
+		keyDERBlock, rest := pem.Decode(keyInput, owned)
+		keyInput = rest
+		if keyDERBlock == nil {
+			if len(skippedBlockTypes) == 0 {
+				fail NoPEMData("tls: failed to find any PEM data in key input", input: "key")
+			}
+			if len(skippedBlockTypes) == 1 && skippedBlockTypes[0] == "CERTIFICATE" {
+				fail CertificateAsKey("tls: found a certificate rather than a key in the PEM for the private key")
+			}
+			fail NoKeyBlock("tls: failed to find PEM block with type ending in \"PRIVATE KEY\" in key input after skipping PEM blocks of other types",
+				skipped: strings.Join(skippedBlockTypes[:], ", ", owned))
+		}
+		if keyDERBlock.Type == "PRIVATE KEY" || strings.HasSuffix(keyDERBlock.Type, " PRIVATE KEY") {
+			keyDERBytes = keyDERBlock.Bytes
+			break
+		}
+		skippedBlockTypes = append(skippedBlockTypes, keyDERBlock.Type)
+	}
+
+	// We don't need to parse the public key for TLS, but we so do anyway
+	// to check that it looks sane and matches the private key.
+	x509Cert := try x509.ParseCertificate(cert.Certificate[0], owned)
+	cert.Leaf = x509Cert
+
+	cert.PrivateKey = try parsePrivateKey(keyDERBytes, owned)
+
+	switch pub := x509Cert.PublicKey.(type) {
+	case *rsa.PublicKey:
+		priv, ok := cert.PrivateKey.(*rsa.PrivateKey)
+		if !ok {
+			fail KeyTypeMismatch("tls: private key type does not match public key type", want: "RSA")
+		}
+		if !priv.PublicKey.Equal(pub) {
+			fail KeyMismatch("tls: private key does not match public key")
+		}
+	case *ecdsa.PublicKey:
+		priv, ok := cert.PrivateKey.(*ecdsa.PrivateKey)
+		if !ok {
+			fail KeyTypeMismatch("tls: private key type does not match public key type", want: "ECDSA")
+		}
+		if !priv.PublicKey.Equal(pub) {
+			fail KeyMismatch("tls: private key does not match public key")
+		}
+	case *ed25519.PublicKey:
+		priv, ok := cert.PrivateKey.(*ed25519.PrivateKey)
+		if !ok {
+			fail KeyTypeMismatch("tls: private key type does not match public key type", want: "Ed25519")
+		}
+		if !priv.Public().(*ed25519.PublicKey).Equal(pub) {
+			fail KeyMismatch("tls: private key does not match public key")
+		}
+	default:
+		fail UnknownPublicKeyAlgorithm("tls: unknown public key algorithm")
+	}
+
+	kept = true
+	cert.arena = arena
+	return cert
+}
+
+// Attempt to parse the given private key DER block. OpenSSL 0.9.8 generates
+// PKCS #1 private keys by default, while OpenSSL 1.0.0 generates PKCS #8 keys.
+// OpenSSL ecparam generates SEC1 EC private keys for ECDSA. We try all three.
+//
+// The key is memory of a, which is an arena. When none of the three reads it,
+// it fails as [x509.ParsePKCS8PrivateKey] did, and with UnknownKeyType for a
+// key that TLS cannot sign with.
+func parsePrivateKey(der []byte, a mem.Allocator) crypto.PrivateKey cant UnknownKeyType {
+	key, pkcs8Err := x509.ParsePKCS8PrivateKey(der, a)
+	if pkcs8Err == nil {
+		switch key.(type) {
+		case *rsa.PrivateKey, *ecdsa.PrivateKey, *ed25519.PrivateKey:
+			return key
+		default:
+			fail UnknownKeyType("tls: found unknown private key type in PKCS#8 wrapping")
+		}
+	}
+	rsaKey, rsaErr := x509.ParsePKCS1PrivateKey(der, a)
+	if rsaErr == nil {
+		ofRSA := new(rsa.PrivateKey, a)
+		*ofRSA = rsaKey
+		return ofRSA
+	}
+	ecKey, ecErr := x509.ParseECPrivateKey(der)
+	if ecErr == nil {
+		ofEC := new(ecdsa.PrivateKey, a)
+		*ofEC = ecKey
+		return ofEC
+	}
+	fail pkcs8Err
+	return nil
 }

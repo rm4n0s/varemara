@@ -1039,6 +1039,22 @@ type Certificate struct {
 	// using x509.ParseCertificate to reduce per-handshake processing. If nil,
 	// the leaf certificate will be parsed as needed.
 	Leaf *x509.Certificate
+
+	// arena is what X509KeyPair made the rest of, and nil for a Certificate
+	// that a program filled itself.
+	arena *mem.Arena
+}
+
+// Free gives back what [X509KeyPair] or [LoadX509KeyPair] allocated for c, the
+// chain, the leaf and the key, and empties c. For a Certificate that a program
+// filled itself it only empties it. A copy of the struct has the same memory:
+// one of them is freed, once, when no Config and no connection uses either. It
+// is not in Go, where the collector frees.
+func (c *Certificate) Free() {
+	if c.arena != nil {
+		c.arena.Destroy()
+	}
+	*c = Certificate{}
 }
 
 // leaf returns the parsed leaf certificate, either from c.Leaf or by parsing

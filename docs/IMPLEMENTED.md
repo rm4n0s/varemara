@@ -2652,3 +2652,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **The recordings with a ticket:** question 170.
   - **The key agreement has no interface:** `ecdheKeyAgreement` is the one kind here.
+
+## 22.5 The API of `crypto/tls`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.5-tls-api
+- **Summary:** `tls.Dial`, `DialWithDialer`, `Dialer.Dial`, `Listen`, `NewListener`, `LoadX509KeyPair` and `X509KeyPair`, a port of `tls.go`. The timeout and the deadline of a dialer are a token in `context.cancel` for the connecting and the handshake; `Dialer.Dial` is stopped by the token of the caller. `Conn` had its methods already (steps 22.1 to 22.4).
+- **Main files:** `std/crypto/tls/tls.vare`, `tls_test.vare`, `openssl_test.vare`; `Certificate.Free` in `common.vare`; `PORT.md`.
+- **Tests:** 172 in `crypto/tls`. 22 of the 34 tests of Go's `tls_test.go` are ported; the others are of `Clone`, resumption, ML-KEM, ML-DSA, Encrypted Client Hello, the marshalling of a struct and the servers of the internet. With `openssl` installed, a client of the package talks to `openssl s_server` and `openssl s_client` to a server of the package, with TLS 1.2 and 1.3, keys of ECDSA, RSA and Ed25519 and a client certificate, all on the loopback address. Natively, with gcc and the sanitizers, with clang optimized, and with clang and the thread sanitizer.
+- **Deviations and follow-ups:**
+  - **`Certificate.Free`:** question 171.
+  - **A thread works on copies of the variables of its function** (`thread.Start` clones it). A test that hands a connection from the thread that accepts it to the thread of the test does so through a pointer.
+  - **For `net/http`:** `crypto/tls` can now be what its client and its server wait for.

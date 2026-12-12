@@ -1304,7 +1304,7 @@ func TestExportErrors(t *testing.T) {
 	free(b)
 }
 
-func TestConnectionState(t *testing.T) {
+func TestConnectionStateFields(t *testing.T) {
 	conn := memConn{}
 	c := testConn(&conn, true, suite12, nil)
 	c.serverName = strings.Clone("example.com")

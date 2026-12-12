@@ -2437,3 +2437,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The server has `sendSessionTicket`, which writes an empty NewSessionTicket when its ServerHello has announced one. Nothing of the package announces one: only a test can, with `testingOnlyMessage`, which also puts the recorded ticket into the message. Every byte that the server writes is then Go's.
 
 **If you choose otherwise.** The two recordings could be left out, and `sendSessionTicket` with them: the handshake itself is the one of the other recordings.
+
+## 171. What a tls.Certificate of X509KeyPair owns, and how it is given back (2026-12-12, step 22.5)
+
+**The question.** `X509KeyPair` and `LoadX509KeyPair` make a chain, a parsed leaf and a key, in many pieces. Go's collector frees them. A `Certificate` is a plain struct, which a program may also fill itself with memory of its own, so nothing says from outside which parts were allocated.
+
+**What I chose.** What `X509KeyPair` makes is one arena over the given allocator, which an unexported field of the `Certificate` holds. `Certificate.Free` destroys it and empties the struct; for a `Certificate` that a program filled it only empties it. A copy of the struct shares the arena: one of the copies is freed, once, when no `Config` and no connection uses either.
+
+**If you choose otherwise.** Without the method, a program would give an arena of its own to `X509KeyPair` and destroy that. It works, but a program that uses `context.allocator` could then not free a certificate at all.

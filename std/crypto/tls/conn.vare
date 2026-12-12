@@ -96,6 +96,10 @@ type Conn struct {
 	// before it is written, so that a test can send what this package does not.
 	testingOnlyMessage func(msg handshakeMessage)
 
+	// dialed is the copy of a Config that [Dial] made for this connection,
+	// with the name of the server, or nil. It is memory of alloc.
+	dialed *Config
+
 	// input/output
 	in, out   halfConn
 	rawInput  inputBuffer   // raw input, starting with a record header
@@ -162,6 +166,10 @@ func (c *Conn) Free() {
 	strings.Free(c.clientProtocol, c.alloc)
 	if c.kept != nil {
 		c.kept.Destroy()
+	}
+	if c.dialed != nil {
+		strings.Free(c.dialed.ServerName, c.alloc)
+		free(c.dialed, c.alloc)
 	}
 	free(c, c.alloc)
 }

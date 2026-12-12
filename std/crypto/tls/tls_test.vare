@@ -1,0 +1,1578 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/tls_test.go, in part.
+
+package tls
+
+// The API: Dial, Listen, the key pairs, and a Conn used as a connection.
+// The tests at the end are written for Varemara.
+
+import (
+	"bytes"
+	"cancel"
+	"crypto"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"hash"
+	"io"
+	"mem"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const rsaPairCertPEM = `-----BEGIN CERTIFICATE-----
+MIIB0zCCAX2gAwIBAgIJAI/M7BYjwB+uMA0GCSqGSIb3DQEBBQUAMEUxCzAJBgNV
+BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
+aWRnaXRzIFB0eSBMdGQwHhcNMTIwOTEyMjE1MjAyWhcNMTUwOTEyMjE1MjAyWjBF
+MQswCQYDVQQGEwJBVTETMBEGA1UECAwKU29tZS1TdGF0ZTEhMB8GA1UECgwYSW50
+ZXJuZXQgV2lkZ2l0cyBQdHkgTHRkMFwwDQYJKoZIhvcNAQEBBQADSwAwSAJBANLJ
+hPHhITqQbPklG3ibCVxwGMRfp/v4XqhfdQHdcVfHap6NQ5Wok/4xIA+ui35/MmNa
+rtNuC+BdZ1tMuVCPFZcCAwEAAaNQME4wHQYDVR0OBBYEFJvKs8RfJaXTH08W+SGv
+zQyKn0H8MB8GA1UdIwQYMBaAFJvKs8RfJaXTH08W+SGvzQyKn0H8MAwGA1UdEwQF
+MAMBAf8wDQYJKoZIhvcNAQEFBQADQQBJlffJHybjDGxRMqaRmDhX0+6v02TUKZsW
+r5QuVbpQhH6u+0UgcW0jp9QwpxoPTLTWGXEWBBBurxFwiCBhkQ+V
+-----END CERTIFICATE-----
+`
+
+// The keys say TESTING KEY for PRIVATE KEY, as Go's do: see testingKey.
+const rsaPairKeyPEM = `-----BEGIN RSA TESTING KEY-----
+MIIBOwIBAAJBANLJhPHhITqQbPklG3ibCVxwGMRfp/v4XqhfdQHdcVfHap6NQ5Wo
+k/4xIA+ui35/MmNartNuC+BdZ1tMuVCPFZcCAwEAAQJAEJ2N+zsR0Xn8/Q6twa4G
+6OB1M1WO+k+ztnX/1SvNeWu8D6GImtupLTYgjZcHufykj09jiHmjHx8u8ZZB/o1N
+MQIhAPW+eyZo7ay3lMz1V01WVjNKK9QSn1MJlb06h/LuYv9FAiEA25WPedKgVyCW
+SmUwbPw8fnTcpqDWE3yTO3vKcebqMSsCIBF3UmVue8YU3jybC3NxuXq3wNm34R8T
+xVLHwDXh/6NJAiEAl2oHGGLz64BuAfjKrqwz7qMYr9HCLIe/YsoWq/olzScCIQDi
+D2lWusoe2/nEqfDVVWGWlyJ7yOmqaVm/iNUN9B2N2g==
+-----END RSA TESTING KEY-----
+`
+
+// untypedPairKeyPEM is rsaPairKeyPEM declared as just "PRIVATE KEY", not
+// "RSA PRIVATE KEY": https://golang.org/issue/4477
+const untypedPairKeyPEM = `-----BEGIN TESTING KEY-----
+MIIBOwIBAAJBANLJhPHhITqQbPklG3ibCVxwGMRfp/v4XqhfdQHdcVfHap6NQ5Wo
+k/4xIA+ui35/MmNartNuC+BdZ1tMuVCPFZcCAwEAAQJAEJ2N+zsR0Xn8/Q6twa4G
+6OB1M1WO+k+ztnX/1SvNeWu8D6GImtupLTYgjZcHufykj09jiHmjHx8u8ZZB/o1N
+MQIhAPW+eyZo7ay3lMz1V01WVjNKK9QSn1MJlb06h/LuYv9FAiEA25WPedKgVyCW
+SmUwbPw8fnTcpqDWE3yTO3vKcebqMSsCIBF3UmVue8YU3jybC3NxuXq3wNm34R8T
+xVLHwDXh/6NJAiEAl2oHGGLz64BuAfjKrqwz7qMYr9HCLIe/YsoWq/olzScCIQDi
+D2lWusoe2/nEqfDVVWGWlyJ7yOmqaVm/iNUN9B2N2g==
+-----END TESTING KEY-----
+`
+
+const ecdsaPairCertPEM = `-----BEGIN CERTIFICATE-----
+MIIB/jCCAWICCQDscdUxw16XFDAJBgcqhkjOPQQBMEUxCzAJBgNVBAYTAkFVMRMw
+EQYDVQQIEwpTb21lLVN0YXRlMSEwHwYDVQQKExhJbnRlcm5ldCBXaWRnaXRzIFB0
+eSBMdGQwHhcNMTIxMTE0MTI0MDQ4WhcNMTUxMTE0MTI0MDQ4WjBFMQswCQYDVQQG
+EwJBVTETMBEGA1UECBMKU29tZS1TdGF0ZTEhMB8GA1UEChMYSW50ZXJuZXQgV2lk
+Z2l0cyBQdHkgTHRkMIGbMBAGByqGSM49AgEGBSuBBAAjA4GGAAQBY9+my9OoeSUR
+lDQdV/x8LsOuLilthhiS1Tz4aGDHIPwC1mlvnf7fg5lecYpMCrLLhauAc1UJXcgl
+01xoLuzgtAEAgv2P/jgytzRSpUYvgLBt1UA0leLYBy6mQQbrNEuqT3INapKIcUv8
+XxYP0xMEUksLPq6Ca+CRSqTtrd/23uTnapkwCQYHKoZIzj0EAQOBigAwgYYCQXJo
+A7Sl2nLVf+4Iu/tAX/IF4MavARKC4PPHK3zfuGfPR3oCCcsAoz3kAzOeijvd0iXb
+H5jBImIxPL4WxQNiBTexAkF8D1EtpYuWdlVQ80/h/f4pBcGiXPqX5h2PQSQY7hP1
++jwM1FGS4fREIOvlBYr/SzzQRtwrvrzGYxDEDbsC0ZGRnA==
+-----END CERTIFICATE-----
+`
+
+const ecdsaPairKeyPEM = `-----BEGIN EC PARAMETERS-----
+BgUrgQQAIw==
+-----END EC PARAMETERS-----
+-----BEGIN EC TESTING KEY-----
+MIHcAgEBBEIBrsoKp0oqcv6/JovJJDoDVSGWdirrkgCWxrprGlzB9o0X8fV675X0
+NwuBenXFfeZvVcwluO7/Q9wkYoPd/t3jGImgBwYFK4EEACOhgYkDgYYABAFj36bL
+06h5JRGUNB1X/Hwuw64uKW2GGJLVPPhoYMcg/ALWaW+d/t+DmV5xikwKssuFq4Bz
+VQldyCXTXGgu7OC0AQCC/Y/+ODK3NFKlRi+AsG3VQDSV4tgHLqZBBus0S6pPcg1q
+kohxS/xfFg/TEwRSSws+roJr4JFKpO2t3/be5OdqmQ==
+-----END EC TESTING KEY-----
+`
+
+const nonsensePEM = `
+-----BEGIN NONSENSE-----
+Zm9vZm9vZm9v
+-----END NONSENSE-----
+`
+
+// x25519CertPEM is a certificate with a key of X25519, which signs nothing. It
+// was made with openssl x509 -force_pubkey; nobody has its private keys.
+const x25519CertPEM = `
+-----BEGIN CERTIFICATE-----
+MIIBODCB36ADAgECAhRaJmIu+uWNMdA2as++AXw4E+U5pzAKBggqhkjOPQQDAjAR
+MQ8wDQYDVQQDDAZ4MjU1MTkwIBcNMjYxMjEyMTIzMzI5WhgPMjEyNjExMTgxMjMz
+MjlaMBExDzANBgNVBAMMBngyNTUxOTAqMAUGAytlbgMhAGK41lRiBvb7psTsy8o3
+Vsk89KIiZgMAQrrRv3R2Xw1fo0IwQDAdBgNVHQ4EFgQUzNrH847zQ4cbD64mA1wa
+cZK//fAwHwYDVR0jBBgwFoAUvd8Eh8tAC8hWlFTsI+Ax5eq/mfIwCgYIKoZIzj0E
+AwIDSAAwRQIgZQQuYo5+M0pWbEXn2gD/wsiVYBF5jTxhmilJEtnAwSYCIQD1Wbrf
+kyu1mKYH0PjADxANiCZFkvPiChW0NkfvW3pGLw==
+-----END CERTIFICATE-----
+`
+
+// testingKey returns a PEM text with PRIVATE KEY for TESTING KEY, in memory of a.
+func testingKey(s string, a mem.Allocator) []byte {
+	return strings.Bytes(strings.ReplaceAll(s, "TESTING KEY", "PRIVATE KEY", a), a)
+}
+
+// pairOf returns two PEM texts as one input of X509KeyPair, in memory of a.
+func pairOf(first, second string, a mem.Allocator) []byte {
+	return testingKey(fmt.SprintfIn(a, "%s%s", first, second), a)
+}
+
+type keyPairTest struct {
+	algo string
+	cert string
+	key  string
+}
+
+var keyPairTests = []keyPairTest{
+	{"ECDSA", ecdsaPairCertPEM, ecdsaPairKeyPEM},
+	{"RSA", rsaPairCertPEM, rsaPairKeyPEM},
+	{"RSA-untyped", rsaPairCertPEM, untypedPairKeyPEM}, // golang.org/issue/4477
+	{"Ed25519", testEd25519CertPEM, testEd25519KeyPEM},
+	{"ECDSA of PKCS #8", testECDSAP256CertPEM, testECDSAP256KeyPEM},
+}
+
+type keyPairFailure struct {
+	name   string
+	cert   string
+	key    string
+	failed func(err error) bool
+}
+
+var keyPairFailures = []keyPairFailure{
+	{"switched arguments", rsaPairKeyPEM, rsaPairCertPEM, func(err error) bool { return err.HasRoute(X509KeyPair.KeyAsCertificate) }},
+	{"two certificates", rsaPairCertPEM, rsaPairCertPEM, func(err error) bool { return err.HasRoute(X509KeyPair.CertificateAsKey) }},
+	{"nonsense", nonsensePEM, nonsensePEM, func(err error) bool {
+		skipped, _ := err.String("skipped")
+		return err.HasRoute(X509KeyPair.NoCertificateBlock) && skipped == "NONSENSE"
+	}},
+	{"no certificate", "", rsaPairKeyPEM, func(err error) bool {
+		input, _ := err.String("input")
+		return err.HasRoute(X509KeyPair.NoPEMData) && input == "certificate"
+	}},
+	{"no key", rsaPairCertPEM, "Proc-Type: 4", func(err error) bool {
+		input, _ := err.String("input")
+		return err.HasRoute(X509KeyPair.NoPEMData) && input == "key"
+	}},
+	{"nonsense as the key", rsaPairCertPEM, nonsensePEM, func(err error) bool { return err.HasRoute(X509KeyPair.NoKeyBlock) }},
+	{"an RSA certificate with an ECDSA key", rsaPairCertPEM, ecdsaPairKeyPEM, func(err error) bool { return err.HasRoute(X509KeyPair.KeyTypeMismatch) }},
+	{"an ECDSA certificate with an RSA key", ecdsaPairCertPEM, rsaPairKeyPEM, func(err error) bool { return err.HasRoute(X509KeyPair.KeyTypeMismatch) }},
+	{"an Ed25519 certificate with an RSA key", testEd25519CertPEM, rsaPairKeyPEM, func(err error) bool { return err.HasRoute(X509KeyPair.KeyTypeMismatch) }},
+	{"another key of RSA", testRSA2048CertPEM, testClientRSA2048KeyPEM, func(err error) bool { return err.HasRoute(X509KeyPair.KeyMismatch) }},
+	{"another key of ECDSA", testECDSAP256CertPEM, testClientECDSAP256KeyPEM, func(err error) bool { return err.HasRoute(X509KeyPair.KeyMismatch) }},
+	{"another key of Ed25519", testEd25519CertPEM, testClientEd25519KeyPEM, func(err error) bool { return err.HasRoute(X509KeyPair.KeyMismatch) }},
+	{"a certificate of X25519", x25519CertPEM, testECDSAP256KeyPEM, func(err error) bool { return err.HasRoute(X509KeyPair.UnknownPublicKeyAlgorithm) }},
+}
+
+func TestX509KeyPair(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	for _, test := range keyPairTests {
+		for _, input := range [][]byte{pairOf(test.cert, test.key, a), pairOf(test.key, test.cert, a)} {
+			cert, err := X509KeyPair(input, input)
+			if err != nil {
+				t.Errorf("Failed to load %s cert and key: %v", test.algo, err)
+				continue
+			}
+			if cert.Leaf == nil || len(cert.Certificate) != 1 || !bytes.Equal(cert.Leaf.Raw, cert.Certificate[0]) || cert.PrivateKey == nil {
+				t.Errorf("%s: not the certificate of the input", test.algo)
+			}
+			cert.Free()
+			if cert.Leaf != nil || cert.Certificate != nil {
+				t.Errorf("%s: Free leaves what it has given back", test.algo)
+			}
+		}
+	}
+
+	for _, test := range keyPairFailures {
+		cert, err := X509KeyPair(testingKey(test.cert, a), testingKey(test.key, a))
+		if err == nil {
+			t.Errorf("%s: no failure", test.name)
+			cert.Free()
+		} else if !test.failed(err) {
+			t.Errorf("%s: %v", test.name, err)
+		}
+	}
+}
+
+// ofX25519 returns a private key of X25519 in PKCS #8 as PEM, in memory of a.
+func ofX25519(a mem.Allocator) []byte {
+	// The DER of RFC 8410 is these bytes and then the key.
+	prefix := [16]byte{0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20}
+	der := make([]byte, 48, a)
+	copy(der, prefix[:])
+	for i := 16; i < len(der); i++ {
+		der[i] = 7
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}, a)
+}
+
+func TestX509KeyPairWithBrokenInput(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	// A key that TLS cannot sign with.
+	cert := strings.Bytes(testECDSAP256CertPEM, a)
+	if _, err := X509KeyPair(cert, ofX25519(a)); err == nil || !err.HasRoute(X509KeyPair->parsePrivateKey.UnknownKeyType) {
+		t.Errorf("a key of X25519: %v", err)
+	}
+	// What is not DER fails as the parsers of x509 do.
+	broken := []byte{1, 2, 3}
+	brokenCert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: broken}, a)
+	brokenKey := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: broken}, a)
+	key := testingKey(testECDSAP256KeyPEM, a)
+	if _, err := X509KeyPair(brokenCert, key); err == nil {
+		t.Errorf("a broken certificate was taken")
+	}
+	if _, err := X509KeyPair(cert, brokenKey); err == nil {
+		t.Errorf("a broken key was taken")
+	}
+}
+
+func TestLoadX509KeyPair(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	dir, err := os.MkdirTemp("", "tls-test-*", a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = os.RemoveAll(dir)
+	}()
+	certFile := filepath.JoinIn(a, dir, "cert.pem")
+	keyFile := filepath.JoinIn(a, dir, "key.pem")
+	if err := os.WriteFile(certFile, strings.Bytes(testECDSAP256CertPEM, a), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, testingKey(testECDSAP256KeyPEM, a), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cert, err := LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cert.Free()
+	if len(cert.Certificate) != 1 || !bytes.Equal(cert.Certificate[0], testPEMBytes(testECDSAP256CertPEM, a)) {
+		t.Errorf("not the certificate of the file")
+	}
+	missing := filepath.JoinIn(a, dir, "missing.pem")
+	if _, err := LoadX509KeyPair(missing, keyFile); err == nil {
+		t.Errorf("a missing certificate file was read")
+	}
+	if _, err := LoadX509KeyPair(certFile, missing); err == nil {
+		t.Errorf("a missing key file was read")
+	}
+}
+
+// localListener returns a TLS listener on the loopback address (Go's
+// newLocalListener) and its address, which is memory of a.
+func localListener(t *testing.T, config *Config, a mem.Allocator) (net.Listener, string) {
+	l, err := Listen("tcp", "127.0.0.1:0", config)
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	return l, l.Addr().String(a)
+}
+
+// accept returns the next connection of a TLS listener. What a test does with
+// it ends after 30 seconds at the latest.
+func accept(l net.Listener) *Conn cant {
+	conn := try l.Accept()
+	try conn.SetDeadline(time.Now().Add(30 * time.Second))
+	return conn.(*Conn)
+}
+
+// release frees the connection that a thread of a test has accepted, if it has
+// accepted one.
+func release(c *Conn) {
+	if c != nil {
+		c.Free()
+	}
+}
+
+// dialLocal connects to a listener of a test.
+func dialLocal(t *testing.T, address string, config *Config) *Conn {
+	dialer := net.Dialer{Timeout: 30 * time.Second}
+	conn, err := DialWithDialer(&dialer, "tcp", address, config)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	return conn
+}
+
+func TestDialTimeout(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	// The system takes the connection; nobody answers the ClientHello.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	address := l.Addr().String(a)
+
+	// The timeout and the time until the deadline of a dialer, one of them at
+	// least short. 0 is none.
+	short, long := 200*time.Millisecond, 20*time.Second
+	for _, limits := range [][2]time.Duration{{short, 0}, {0, short}, {long, short}, {short, long}} {
+		dialer := net.Dialer{Timeout: limits[0]}
+		if limits[1] != 0 {
+			dialer.Deadline = time.Now().Add(limits[1])
+		}
+		start := time.Now()
+		conn, err := DialWithDialer(&dialer, "tcp", address, nil)
+		if err == nil {
+			conn.Free()
+			t.Errorf("DialWithDialer unexpectedly completed successfully")
+		} else if !net.IsTimeout(err) {
+			t.Errorf("resulting error not a timeout: %v", err)
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Errorf("the dialer has waited for %v", time.Since(start))
+		}
+	}
+}
+
+func TestDeadlineOnWrite(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	l, address := localListener(t, testConfigServer(a), a)
+	defer l.Free()
+
+	var srv *Conn
+	out := &srv // the thread works on copies of the variables
+	th := start(t, func() cant {
+		*out = try accept(l)
+		srv := *out
+		try srv.Handshake()
+	})
+	clientConfig := testConfigClient(a)
+	clientConfig.MaxVersion = VersionTLS12
+	conn := dialLocal(t, address, clientConfig)
+	defer conn.Free()
+	err := th.Join()
+	defer release(srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Make sure the client/server is setup correctly and is able to do a typical Write/Read
+	var buf [6]byte
+	if _, err := srv.Write(strings.Bytes("foobar", a)); err != nil {
+		t.Errorf("Write err: %v", err)
+	}
+	if n, err := conn.Read(buf[:]); n != 6 || err != nil || !bytes.Equal(buf[:], strings.Bytes("foobar", a)) {
+		t.Errorf("Read = %d, %v; want 6, nil, foobar", n, err)
+	}
+
+	// Set a deadline which should cause Write to timeout
+	if err := srv.SetDeadline(time.Now()); err != nil {
+		t.Fatalf("SetDeadline(time.Now()) err: %v", err)
+	}
+	if _, err := srv.Write(strings.Bytes("should fail", a)); err == nil {
+		t.Fatal("Write should have timed out")
+	}
+
+	// Clear deadline and make sure it still times out
+	var never time.Time
+	if err := srv.SetDeadline(never); err != nil {
+		t.Fatalf("SetDeadline(time.Time{}) err: %v", err)
+	}
+	if _, err := srv.Write(strings.Bytes("This connection is permanently broken", a)); err == nil {
+		t.Fatal("Write which previously failed should still time out")
+	} else if !net.IsTimeout(err) {
+		t.Errorf("Write timed out but did not classify the error as a Timeout: %v", err)
+	}
+}
+
+// cancelingReader cancels what a dial runs under when randomness is asked for.
+type cancelingReader struct {
+	source *cancel.Source
+}
+
+func (r *cancelingReader) Read(b []byte) int cant {
+	r.source.Cancel()
+	return len(b)
+}
+
+// dialUnder dials with a token that is cancelled in the middle of the
+// handshake, and returns what the dial has failed with.
+func dialUnder(address string, a mem.Allocator) error {
+	source := cancel.New()
+	defer source.Free()
+	random := cancelingReader{source}
+	// By the time crypto/tls wants randomness, that means it has a TCP
+	// connection, so we're past the Dialer's dial and now blocked
+	// in a handshake. Cancel our context and see if we get unstuck.
+	// (Our TCP listener above never reads or writes, so the Handshake
+	// would otherwise be stuck forever)
+	config := Config{Rand: &random, ServerName: "foo"}
+	d := Dialer{Config: &config}
+	context.cancel = source.Token()
+	conn, err := d.Dial("tcp", address, a)
+	if err == nil {
+		conn.Free()
+	}
+	return err
+}
+
+// TestDialer tests that Dialer.Dial can be aborted in the middle of a handshake.
+// (The other cases are all handled by the existing dial tests in this package, which
+// all also flow through the same code shared code paths)
+func TestDialer(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	err = dialUnder(l.Addr().String(a), a)
+	if err == nil || err.Tag != cancel.Check.Cancelled {
+		t.Errorf("err = %v; want Cancelled", err)
+	}
+}
+
+// Go's test is for (non-zero, io.EOF) from Read when a close_notify sits behind
+// the data. Here Read returns the data, and the next one fails with EOF.
+func TestConnReadNonzeroAndEOF(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	l, address := localListener(t, testConfigServer(a), a)
+	defer l.Free()
+
+	var srv *Conn
+	out := &srv // the thread works on copies of the variables
+	th := start(t, func() cant {
+		*out = try accept(l)
+		srv := *out
+		try srv.Handshake()
+		_ = try srv.Write(strings.Bytes("foobarabcdef", context.temp)[:6])
+		_ = try srv.Write(strings.Bytes("abcdef", context.temp))
+		try srv.Close()
+	})
+	clientConfig := testConfigClient(a)
+	clientConfig.MaxVersion = VersionTLS12
+	conn := dialLocal(t, address, clientConfig)
+	defer conn.Free()
+	err := th.Join()
+	defer release(srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var buf [6]byte
+	for _, want := range []string{"foobar", "abcdef"} {
+		if n, err := conn.Read(buf[:]); n != 6 || err != nil || !bytes.Equal(buf[:], strings.Bytes(want, a)) {
+			t.Errorf("Read = %d, %v; want 6, nil, %s", n, err, want)
+		}
+	}
+	if n, err := conn.Read(buf[:]); n != 0 || err == nil || !err.HasRoute(Conn.Read.EOF) {
+		t.Errorf("the last Read = %d, %v; want EOF", n, err)
+	}
+}
+
+// Without resumption, which this package does not have, the test is for one
+// connection.
+func TestTLSUniqueMatches(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	serverConfig := testConfigServer(a)
+	serverConfig.MaxVersion = VersionTLS12 // TLSUnique is not defined in TLS 1.3
+	p := newPair(t, testConfigClient(a), serverConfig)
+	defer p.free()
+	if clientErr, serverErr := p.handshake(t); clientErr != nil || serverErr != nil {
+		t.Fatalf("client: %v, server: %v", clientErr, serverErr)
+	}
+	ours, theirs := p.client.ConnectionState().TLSUnique, p.server.ConnectionState().TLSUnique
+	if !bytes.Equal(ours, theirs) {
+		t.Error("client and server channel bindings differ")
+	}
+	if theirs == nil || bytes.Equal(theirs, make([]byte, 12, a)) {
+		t.Error("tls-unique is empty or zero")
+	}
+}
+
+// breakingConn is Go's changeImplConn: from the moment that broken is set, a
+// Write waits for Close and fails, and Close leaves the connection open.
+type breakingConn struct {
+	conn                    net.Conn
+	broken, inWrite, closed atomic.Bool
+}
+
+func (c *breakingConn) Read(b []byte) int cant {
+	return try c.conn.Read(b)
+}
+
+func (c *breakingConn) Write(b []byte) int cant ConnClosed {
+	if c.broken.Load() {
+		c.inWrite.Store(true)
+		for !c.closed.Load() {
+			time.Sleep(time.Millisecond)
+		}
+		fail ConnClosed("conn closed for test")
+	}
+	return try c.conn.Write(b)
+}
+
+func (c *breakingConn) Close() cant {
+	if c.broken.Load() {
+		c.closed.Store(true)
+		return
+	}
+	try c.conn.Close()
+}
+
+func (c *breakingConn) Free()                             { c.conn.Free() }
+func (c *breakingConn) LocalAddr() net.Addr               { return c.conn.LocalAddr() }
+func (c *breakingConn) RemoteAddr() net.Addr              { return c.conn.RemoteAddr() }
+func (c *breakingConn) SetDeadline(t time.Time) cant      { try c.conn.SetDeadline(t) }
+func (c *breakingConn) SetReadDeadline(t time.Time) cant  { try c.conn.SetReadDeadline(t) }
+func (c *breakingConn) SetWriteDeadline(t time.Time) cant { try c.conn.SetWriteDeadline(t) }
+
+func TestConnCloseBreakingWrite(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	c, s := loopbackConns(t)
+	conn := breakingConn{conn: c}
+	tconn := Client(&conn, testConfigClient(a))
+	defer tconn.Free()
+	srv := Server(s, testConfigServer(a))
+	defer srv.Free()
+	th := start(t, func() cant { try srv.Handshake() })
+	clientErr := tconn.Handshake()
+	if serverErr := th.Join(); clientErr != nil || serverErr != nil {
+		t.Fatalf("client: %v, server: %v", clientErr, serverErr)
+	}
+
+	conn.broken.Store(true)
+	seen := &conn // the thread would work on a copy of conn
+	closer := start(t, func() cant {
+		for !seen.inWrite.Load() {
+			time.Sleep(time.Millisecond)
+		}
+		try tconn.Close() // test that this doesn't block forever.
+	})
+
+	if _, err := tconn.Write(strings.Bytes("foo", a)); err == nil || !err.HasRoute(breakingConn.Write.ConnClosed) {
+		t.Errorf("Write error = %v; want ConnClosed", err)
+	}
+
+	if err := closer.Join(); err != nil {
+		t.Error(err)
+	}
+	if err := tconn.Close(); err == nil || !err.HasRoute(Conn.Close.Closed) {
+		t.Errorf("Close error = %v; want Closed", err)
+	}
+}
+
+func TestConnCloseWrite(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	l, address := localListener(t, testConfigServer(a), a)
+	defer l.Free()
+
+	var srv *Conn
+	out := &srv // the thread works on copies of the variables
+	th := start(t, func() cant Read {
+		*out = try accept(l)
+		srv := *out
+		try srv.Handshake()
+		data := try io.ReadAll(srv, context.temp)
+		if len(data) > 0 {
+			fail Read("the server has read what the client did not send", length: len(data))
+		}
+		try srv.CloseWrite()
+	})
+
+	conn := dialLocal(t, address, testConfigClient(a))
+	defer conn.Free()
+	if err := conn.CloseWrite(); err != nil {
+		t.Errorf("client CloseWrite: %v", err)
+	}
+	one := [1]byte{0}
+	if _, err := conn.Write(one[:]); err == nil || !err.HasRoute(Conn.Write.Shutdown) {
+		t.Errorf("Write after CloseWrite: %v; want Shutdown", err)
+	}
+	data, err := io.ReadAll(conn, a)
+	if err != nil || len(data) > 0 {
+		t.Errorf("the client has read %d bytes: %v", len(data), err)
+	}
+	serverErr := th.Join()
+	defer release(srv)
+	if serverErr != nil {
+		t.Errorf("server: %v", serverErr)
+	}
+
+	// Also test CloseWrite being called before the handshake is
+	// finished:
+	netConn, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	early := Client(netConn, testConfigClient(a))
+	defer early.Free()
+	if err := early.CloseWrite(); err == nil || !err.HasRoute(Conn.CloseWrite.EarlyCloseWrite) {
+		t.Errorf("CloseWrite error = %v; want EarlyCloseWrite", err)
+	}
+}
+
+func TestWarningAlertFlood(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	l, address := localListener(t, testConfigServer(a), a)
+	defer l.Free()
+
+	var srv *Conn
+	out := &srv // the thread works on copies of the variables
+	th := start(t, func() cant {
+		*out = try accept(l)
+		srv := *out
+		try srv.Handshake()
+		_ = try io.ReadAll(srv, context.temp)
+	})
+
+	clientConfig := testConfigClient(a)
+	clientConfig.MaxVersion = VersionTLS12 // there are no warning alerts in TLS 1.3
+	conn := dialLocal(t, address, clientConfig)
+	defer conn.Free()
+
+	for i := 0; i < maxUselessRecords+1; i++ {
+		_ = conn.sendAlert(alertNoRenegotiation)
+	}
+
+	err := th.Join()
+	defer release(srv)
+	if err == nil {
+		t.Fatal("unexpected lack of error from server")
+	}
+	if !strings.Contains(err.Message, "too many ignored") {
+		t.Errorf("expected error containing \"too many ignored\", but saw: %v", err)
+	}
+}
+
+// checkConnectionState checks what one side of the connection of
+// TestConnectionState knows. peer and root are the DER of the certificate of
+// the other side and of the one that signed it.
+func checkConnectionState(t *testing.T, cs ConnectionState, version uint16, isClient bool, peer, root []byte) {
+	const alpnProtocol = "golang"
+	const serverName = "test.golang.example"
+	if cs.Version != version {
+		t.Errorf("got Version %x, expected %x", cs.Version, version)
+	}
+	if !cs.HandshakeComplete {
+		t.Errorf("got no HandshakeComplete")
+	}
+	if cs.CipherSuite == 0 {
+		t.Errorf("got zero CipherSuite")
+	}
+	if uint16(cs.CurveID) == 0 {
+		t.Errorf("got zero CurveID")
+	}
+	if cs.NegotiatedProtocol != alpnProtocol {
+		t.Errorf("got ALPN protocol %q, expected %q", cs.NegotiatedProtocol, alpnProtocol)
+	}
+	if cs.ServerName != serverName {
+		t.Errorf("got ServerName %q, expected %q", cs.ServerName, serverName)
+	}
+
+	if len(cs.PeerCertificates) != 1 {
+		t.Errorf("got %d PeerCertificates, expected 1", len(cs.PeerCertificates))
+	} else if !bytes.Equal(cs.PeerCertificates[0].Raw, peer) {
+		t.Errorf("not the certificate of the peer")
+	}
+
+	if len(cs.VerifiedChains) != 1 {
+		t.Errorf("got %d long verified chain, expected 1", len(cs.VerifiedChains))
+	} else if len(cs.VerifiedChains[0]) != 2 {
+		t.Errorf("got %d verified chain, expected 2", len(cs.VerifiedChains[0]))
+	} else if !bytes.Equal(cs.VerifiedChains[0][0].Raw, peer) || !bytes.Equal(cs.VerifiedChains[0][1].Raw, root) {
+		t.Errorf("not the chain of the peer")
+	}
+
+	// Only TLS 1.3 supports OCSP and SCTs on client certs.
+	if isClient || version == VersionTLS13 {
+		if len(cs.SignedCertificateTimestamps) != 2 {
+			t.Errorf("got %d SCTs, expected 2", len(cs.SignedCertificateTimestamps))
+		} else if !bytes.Equal(cs.SignedCertificateTimestamps[0], strings.Bytes("dummy sct 1", context.temp)) ||
+			!bytes.Equal(cs.SignedCertificateTimestamps[1], strings.Bytes("dummy sct 2", context.temp)) {
+			t.Errorf("not the SCTs of the peer")
+		}
+		if !bytes.Equal(cs.OCSPResponse, strings.Bytes("dummy ocsp", context.temp)) {
+			t.Errorf("got OCSP %x", cs.OCSPResponse)
+		}
+	} else {
+		if cs.SignedCertificateTimestamps != nil {
+			t.Errorf("got %d SCTs, expected nil", len(cs.SignedCertificateTimestamps))
+		}
+		if cs.OCSPResponse != nil {
+			t.Errorf("got OCSP %x, expected nil", cs.OCSPResponse)
+		}
+	}
+
+	if version == VersionTLS13 {
+		if cs.TLSUnique != nil {
+			t.Errorf("got TLSUnique %x, expected nil", cs.TLSUnique)
+		}
+	} else if cs.TLSUnique == nil {
+		t.Errorf("got nil TLSUnique")
+	}
+}
+
+// Without resumption and TLS 1.0, which this package does not have.
+func TestConnectionState(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	scts := [][]byte{strings.Bytes("dummy sct 1", a), strings.Bytes("dummy sct 2", a)}
+	ocsp := strings.Bytes("dummy ocsp", a)
+	protocols := []string{"golang"}
+
+	for _, version := range supportedVersions {
+		serverCerts := make([]Certificate, 1, a)
+		serverCerts[0] = testCertificate(testRSA2048CertPEM, testRSA2048KeyPEM, a)
+		serverCerts[0].SignedCertificateTimestamps = scts
+		serverCerts[0].OCSPStaple = ocsp
+		clientCerts := make([]Certificate, 1, a)
+		clientCerts[0] = testCertificate(testClientRSA2048CertPEM, testClientRSA2048KeyPEM, a)
+		clientCerts[0].SignedCertificateTimestamps = scts
+		clientCerts[0].OCSPStaple = ocsp
+
+		serverConfig := Config{
+			Time:         testTime,
+			Certificates: serverCerts,
+			MinVersion:   version,
+			MaxVersion:   version,
+			ClientCAs:    testCertPool(testClientRootCertPEM, a),
+			ClientAuth:   RequireAndVerifyClientCert,
+			NextProtos:   protocols,
+		}
+		clientConfig := Config{
+			Time:         testTime,
+			Certificates: clientCerts,
+			MinVersion:   version,
+			MaxVersion:   version,
+			RootCAs:      testCertPool(testRootCertPEM, a),
+			NextProtos:   protocols,
+			ServerName:   "test.golang.example",
+		}
+
+		p := newPair(t, &clientConfig, &serverConfig)
+		defer p.free()
+		if clientErr, serverErr := p.handshake(t); clientErr != nil || serverErr != nil {
+			t.Fatalf("handshake failed: client: %v, server: %v", clientErr, serverErr)
+		}
+		checkConnectionState(t, p.client.ConnectionState(), version, true,
+			serverCerts[0].Certificate[0], testPEMBytes(testRootCertPEM, a))
+		checkConnectionState(t, p.server.ConnectionState(), version, false,
+			clientCerts[0].Certificate[0], testPEMBytes(testClientRootCertPEM, a))
+	}
+}
+
+// Why SupportsCertificate says no, where Go's test has a part of the text.
+func notForTheName(err error) bool {
+	return err.HasRoute(ClientHelloInfo.SupportsCertificate->Certificate.VerifyHostname.HostnameMismatch)
+}
+
+func noCommonScheme(err error) bool {
+	return err.HasRoute(ClientHelloInfo.SupportsCertificate->selectSignatureScheme.NoSignatureAlgorithm)
+}
+
+// noSchemeOfTheKey is for a certificate none of whose schemes the version has.
+func noSchemeOfTheKey(err error) bool {
+	return err.HasRoute(ClientHelloInfo.SupportsCertificate->selectSignatureScheme.UnsupportedCertificate)
+}
+
+func noSuiteForIt(err error) bool {
+	return err.HasRoute(ClientHelloInfo.SupportsCertificate.NoCipherSuite)
+}
+
+func anotherCurve(err error) bool {
+	return err.HasRoute(ClientHelloInfo.SupportsCertificate.UnsupportedCurve)
+}
+
+func noPointFormat(err error) bool {
+	return err.HasRoute(supportsECDHE.IncompatiblePointFormats)
+}
+
+func noKeyAgreement(err error) bool {
+	return err.HasRoute(ClientHelloInfo.SupportsCertificate.NoECDHE)
+}
+
+// Without the cases of ML-DSA, of TLS 1.0, and of a key exchange with RSA that
+// succeeds, which this package does not have.
+func TestClientHelloInfo_SupportsCertificate(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	rsaCert := testCertificate(testRSA2048CertPEM, testRSA2048KeyPEM, a)
+	ecdsaCert := testCertificate(testECDSAP256CertPEM, testECDSAP256KeyPEM, a)
+	edCert := testCertificate(testEd25519CertPEM, testEd25519KeyPEM, a)
+	pkcs1Cert := rsaCert
+	pkcs1Cert.SupportedSignatureAlgorithms = []SignatureScheme{PKCS1WithSHA1, PKCS1WithSHA256}
+
+	tls13 := []uint16{VersionTLS13}
+	both := []uint16{VersionTLS13, VersionTLS12}
+	tls12 := []uint16{VersionTLS12}
+	rsaKeyExchange := []uint16{0x009c} // TLS_RSA_WITH_AES_128_GCM_SHA256
+	ecdheECDSA := []uint16{TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}
+	p256 := []CurveID{CurveP256}
+	p384 := []CurveID{CurveP384}
+	noCurves := []CurveID{}
+	uncompressed := []uint8{pointFormatUncompressed}
+	compressed := []uint8{1}
+	pss := []SignatureScheme{PSSWithSHA256}
+	pssOrP256 := []SignatureScheme{PSSWithSHA256, ECDSAWithP256AndSHA256}
+	onP256 := []SignatureScheme{ECDSAWithP256AndSHA256}
+	onP384 := []SignatureScheme{ECDSAWithP384AndSHA384}
+	sha1 := []SignatureScheme{PKCS1WithSHA1}
+	edOnly := []SignatureScheme{Ed25519}
+	// The Configs of the two cases that have one.
+	rsaOnly12 := Config{CipherSuites: rsaKeyExchange, MaxVersion: VersionTLS12}
+	rsaOnly := Config{CipherSuites: rsaKeyExchange}
+
+	type certificateTest struct {
+		c      *Certificate
+		chi    ClientHelloInfo
+		failed func(err error) bool // nil for a certificate that is one
+	}
+	tests := []certificateTest{
+		{&rsaCert, ClientHelloInfo{ServerName: "test.golang.example", SignatureSchemes: pss, SupportedVersions: tls13}, nil},
+		{&ecdsaCert, ClientHelloInfo{SignatureSchemes: pssOrP256, SupportedVersions: both}, nil},
+		{&rsaCert, ClientHelloInfo{ServerName: "example.com", SignatureSchemes: pss, SupportedVersions: tls13}, notForTheName},
+		{&ecdsaCert, ClientHelloInfo{SignatureSchemes: onP384, SupportedVersions: tls13}, noCommonScheme},
+		{&pkcs1Cert, ClientHelloInfo{SignatureSchemes: pssOrP256, SupportedVersions: tls13}, noSchemeOfTheKey},
+
+		{&rsaCert, ClientHelloInfo{CipherSuites: rsaKeyExchange, SignatureSchemes: sha1, SupportedVersions: both}, noCommonScheme},
+		// Go takes these two with its key exchange with RSA.
+		{&rsaCert, ClientHelloInfo{CipherSuites: rsaKeyExchange, SignatureSchemes: sha1, SupportedVersions: both, config: &rsaOnly12}, noCommonScheme},
+		{&rsaCert, ClientHelloInfo{CipherSuites: rsaKeyExchange, SupportedVersions: tls12, config: &rsaOnly}, noKeyAgreement},
+
+		{&ecdsaCert, ClientHelloInfo{CipherSuites: ecdheECDSA, SupportedCurves: p256, SupportedPoints: uncompressed, SignatureSchemes: onP256, SupportedVersions: tls12}, nil},
+		// TLS 1.2 does not restrict curves based on the SignatureScheme.
+		{&ecdsaCert, ClientHelloInfo{CipherSuites: ecdheECDSA, SupportedCurves: p256, SupportedPoints: uncompressed, SignatureSchemes: onP384, SupportedVersions: tls12}, nil},
+		// TLS 1.2 comes with default signature schemes.
+		{&ecdsaCert, ClientHelloInfo{CipherSuites: ecdheECDSA, SupportedCurves: p256, SupportedPoints: uncompressed, SupportedVersions: tls12}, nil},
+		{&ecdsaCert, ClientHelloInfo{CipherSuites: rsaKeyExchange, SupportedCurves: p256, SupportedPoints: uncompressed, SignatureSchemes: onP256, SupportedVersions: tls12}, noSuiteForIt},
+		{&ecdsaCert, ClientHelloInfo{CipherSuites: ecdheECDSA, SupportedCurves: p256, SupportedPoints: uncompressed, SignatureSchemes: onP256, SupportedVersions: tls12, config: &rsaOnly}, noSuiteForIt},
+		{&ecdsaCert, ClientHelloInfo{CipherSuites: ecdheECDSA, SupportedCurves: p384, SupportedPoints: uncompressed, SignatureSchemes: onP256, SupportedVersions: tls12}, anotherCurve},
+		{&ecdsaCert, ClientHelloInfo{CipherSuites: ecdheECDSA, SupportedCurves: p256, SupportedPoints: compressed, SignatureSchemes: onP256, SupportedVersions: tls12}, noPointFormat},
+		{&ecdsaCert, ClientHelloInfo{CipherSuites: ecdheECDSA, SupportedCurves: p256, SupportedPoints: uncompressed, SignatureSchemes: pss, SupportedVersions: tls12}, noCommonScheme},
+
+		{&edCert, ClientHelloInfo{CipherSuites: ecdheECDSA, SupportedCurves: p256, SupportedPoints: uncompressed, SignatureSchemes: edOnly, SupportedVersions: tls12}, nil},
+		{&edCert, ClientHelloInfo{CipherSuites: ecdheECDSA, SupportedCurves: noCurves, SupportedPoints: uncompressed, SignatureSchemes: edOnly, SupportedVersions: tls12}, noKeyAgreement},
+	}
+	for i := range tests {
+		tt := &tests[i]
+		err := tt.chi.SupportsCertificate(tt.c)
+		switch {
+		case tt.failed == nil && err != nil:
+			t.Errorf("%d: unexpected error: %v", i, err)
+		case tt.failed != nil && err == nil:
+			t.Errorf("%d: unexpected success", i)
+		case tt.failed != nil && !tt.failed(err):
+			t.Errorf("%d: another error: %v", i, err)
+		}
+	}
+}
+
+type verifyTest struct {
+	name               string
+	insecureSkipVerify bool
+	clientAuth         ClientAuthType
+	clientCertificates bool
+}
+
+var verifyTests = []verifyTest{
+	{name: "defaults"},
+	{name: "InsecureSkipVerify", insecureSkipVerify: true},
+	{name: "RequestClientCert with no certs", clientAuth: RequestClientCert},
+	{name: "RequestClientCert with certs", clientAuth: RequestClientCert, clientCertificates: true},
+	{name: "RequireAnyClientCert", clientAuth: RequireAnyClientCert, clientCertificates: true},
+	{name: "VerifyClientCertIfGiven with no certs", clientAuth: VerifyClientCertIfGiven},
+	{name: "VerifyClientCertIfGiven with certs", clientAuth: VerifyClientCertIfGiven, clientCertificates: true},
+	{name: "RequireAndVerifyClientCert", clientAuth: RequireAndVerifyClientCert, clientCertificates: true},
+}
+
+// See https://go.dev/issue/31641. The second handshake of Go's test, which
+// resumes the session, is left out.
+func TestVerifyCertificates(t *testing.T) {
+	for _, version := range supportedVersions {
+		for i := range verifyTests {
+			testVerifyCertificates(t, &verifyTests[i], version)
+		}
+	}
+}
+
+func testVerifyCertificates(t *testing.T, test *verifyTest, version uint16) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	var serverVerifyConnection, clientVerifyConnection bool
+	var serverVerifyPeerCertificates, clientVerifyPeerCertificates bool
+
+	clientConfig := testConfigClient(a)
+	clientConfig.MaxVersion = version
+	clientConfig.MinVersion = version
+	serverConfig := testConfigServer(a)
+	serverConfig.MaxVersion = version
+	serverConfig.MinVersion = version
+
+	clientConfig.VerifyConnection = func(cs ConnectionState) cant {
+		clientVerifyConnection = true
+	}
+	clientConfig.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) cant {
+		clientVerifyPeerCertificates = true
+	}
+	serverConfig.VerifyConnection = func(cs ConnectionState) cant {
+		serverVerifyConnection = true
+	}
+	serverConfig.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) cant {
+		serverVerifyPeerCertificates = true
+	}
+
+	clientConfig.InsecureSkipVerify = test.insecureSkipVerify
+	serverConfig.ClientAuth = test.clientAuth
+	if !test.clientCertificates {
+		clientConfig.Certificates = nil
+	}
+
+	if clientErr, serverErr := shake(t, clientConfig, serverConfig); clientErr != nil || serverErr != nil {
+		t.Fatalf("%s: client: %v, server: %v", test.name, clientErr, serverErr)
+	}
+
+	want := serverConfig.ClientAuth != NoClientCert
+	if serverVerifyPeerCertificates != want {
+		t.Errorf("%s: VerifyPeerCertificates on the server: got %v, want %v", test.name, serverVerifyPeerCertificates, want)
+	}
+	if !clientVerifyPeerCertificates {
+		t.Errorf("%s: VerifyPeerCertificates not called on the client", test.name)
+	}
+	if !serverVerifyConnection {
+		t.Errorf("%s: VerifyConnection did not get called on the server", test.name)
+	}
+	if !clientVerifyConnection {
+		t.Errorf("%s: VerifyConnection did not get called on the client", test.name)
+	}
+}
+
+// betterSuite reports whether the suite a stands before b in a preference
+// order. aesFirst is whether that order is the one for a processor with AES.
+func betterSuite(t *testing.T, a, b uint16, aesFirst bool, m mem.Allocator) bool {
+	aSuite, bSuite := cipherSuiteByID(a), cipherSuiteByID(b)
+	aName, bName := CipherSuiteName(a, m), CipherSuiteName(b, m)
+	// AES < ChaCha20
+	if strings.Contains(aName, "AES") && strings.Contains(bName, "CHACHA20") {
+		return aesFirst
+	} else if strings.Contains(aName, "CHACHA20") && strings.Contains(bName, "AES") {
+		return !aesFirst
+	}
+	// AES-128 < AES-256
+	if strings.Contains(aName, "AES_128") && strings.Contains(bName, "AES_256") {
+		return true
+	} else if strings.Contains(aName, "AES_256") && strings.Contains(bName, "AES_128") {
+		return false
+	}
+	// ECDSA < RSA
+	if aSuite.flags&suiteECSign != 0 && bSuite.flags&suiteECSign == 0 {
+		return true
+	} else if aSuite.flags&suiteECSign == 0 && bSuite.flags&suiteECSign != 0 {
+		return false
+	}
+	t.Fatalf("two ciphersuites are equal by all criteria: %v and %v", aName, bName)
+	return false
+}
+
+// Every suite here has ECDHE and an AEAD and is secure: the parts of Go's test
+// about insecure suites, CBC, RC4 and 3DES have nothing to look at.
+func TestCipherSuites(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	var lastID uint16
+	for _, c := range CipherSuites() {
+		if lastID > c.ID {
+			t.Errorf("CipherSuites are not ordered by ID: got %#04x after %#04x", c.ID, lastID)
+		} else {
+			lastID = c.ID
+		}
+
+		if c.Insecure {
+			t.Errorf("%#04x: Insecure CipherSuite returned by CipherSuites()", c.ID)
+		}
+	}
+
+	byID := func(id uint16) *CipherSuite {
+		suites := CipherSuites()
+		for i := range suites {
+			if suites[i].ID == id {
+				return &suites[i]
+			}
+		}
+		return nil
+	}
+
+	for i := range cipherSuites {
+		c := &cipherSuites[i]
+		cc := byID(c.id)
+		if cc == nil {
+			t.Errorf("%#04x: no CipherSuite entry", c.id)
+			continue
+		}
+
+		if c.flags&suiteTLS12 == 0 || len(cc.SupportedVersions) != 1 {
+			t.Errorf("%#04x: suite is TLS 1.2 only, but SupportedVersions is %v", c.id, cc.SupportedVersions)
+		}
+
+		if !slices.Contains(supportedCipherSuites(false), c.id) {
+			t.Errorf("%#04x: secure suite not in default list", c.id)
+		}
+
+		if got := CipherSuiteName(c.id, a); got != cc.Name {
+			t.Errorf("%#04x: unexpected CipherSuiteName: got %q, expected %q", c.id, got, cc.Name)
+		}
+	}
+	for i := range cipherSuitesTLS13 {
+		c := &cipherSuitesTLS13[i]
+		cc := byID(c.id)
+		if cc == nil {
+			t.Errorf("%#04x: no CipherSuite entry", c.id)
+			continue
+		}
+
+		if len(cc.SupportedVersions) != 1 || cc.SupportedVersions[0] != VersionTLS13 {
+			t.Errorf("%#04x: suite is TLS 1.3 only, but SupportedVersions is %v", c.id, cc.SupportedVersions)
+		}
+
+		if got := CipherSuiteName(c.id, a); got != cc.Name {
+			t.Errorf("%#04x: unexpected CipherSuiteName: got %q, expected %q", c.id, got, cc.Name)
+		}
+	}
+
+	if got := CipherSuiteName(0xabc, a); got != "0x0ABC" {
+		t.Errorf("unexpected fallback CipherSuiteName: got %q, expected 0x0ABC", got)
+	}
+
+	if len(cipherSuitesPreferenceOrder) != len(cipherSuites) {
+		t.Errorf("cipherSuitesPreferenceOrder is not the same size as cipherSuites")
+	}
+	if len(cipherSuitesPreferenceOrderNoAES) != len(cipherSuitesPreferenceOrder) {
+		t.Errorf("cipherSuitesPreferenceOrderNoAES is not the same size as cipherSuitesPreferenceOrder")
+	}
+
+	for i, prefOrder := range [][]uint16{cipherSuitesPreferenceOrder, cipherSuitesPreferenceOrderNoAES} {
+		// Check that the list is sorted according to the documented criteria.
+		for j := 1; j < len(prefOrder); j++ {
+			if betterSuite(t, prefOrder[j], prefOrder[j-1], i == 0, a) {
+				t.Errorf("preference order %d is not sorted according to the rules at %d", i, j)
+			}
+		}
+	}
+}
+
+func TestVersionName(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	if got := VersionName(VersionTLS13, a); got != "TLS 1.3" {
+		t.Errorf("unexpected VersionName: got %q", got)
+	}
+	if got := VersionName(0x12a, a); got != "0x012A" {
+		t.Errorf("unexpected fallback VersionName: got %q", got)
+	}
+}
+
+// pkcs1Signer makes PKCS #1 v1.5 signatures also when it is asked for RSA-PSS
+// (Go's brokenSigner, a name that another test has).
+type pkcs1Signer struct {
+	key *rsa.PrivateKey
+}
+
+func (s *pkcs1Signer) Public() crypto.PublicKey { return s.key.Public() }
+
+func (s *pkcs1Signer) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts, a mem.Allocator = context.allocator) []byte cant {
+	// Replace opts with opts.HashFunc(), so rsa.PSSOptions are discarded.
+	hashFunc := opts.HashFunc()
+	return try s.key.Sign(rand, digest, &hashFunc, a)
+}
+
+// shake runs a handshake over the loopback address and returns what each side
+// has failed with.
+func shake(t *testing.T, clientConfig, serverConfig *Config) (clientErr, serverErr error) {
+	p := newPair(t, clientConfig, serverConfig)
+	defer p.free()
+	return p.handshake(t)
+}
+
+// TestPKCS1OnlyCert uses a client certificate with a broken crypto.Signer that
+// always makes PKCS #1 v1.5 signatures, so can't be used with RSA-PSS.
+func TestPKCS1OnlyCert(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	clientConfig := testConfigClient(a)
+	certs := make([]Certificate, 1, a)
+	certs[0] = testCertificate(testClientRSA2048CertPEM, testClientRSA2048KeyPEM, a)
+	signer := pkcs1Signer{certs[0].PrivateKey.(*rsa.PrivateKey)}
+	certs[0].PrivateKey = &signer
+	clientConfig.Certificates = certs
+	serverConfig := testConfigServer(a)
+	serverConfig.MaxVersion = VersionTLS12 // TLS 1.3 doesn't support PKCS #1 v1.5
+	serverConfig.ClientAuth = RequireAnyClientCert
+
+	// If RSA-PSS is selected, the handshake should fail.
+	if clientErr, serverErr := shake(t, clientConfig, serverConfig); clientErr == nil && serverErr == nil {
+		t.Fatal("expected broken certificate to cause connection to fail")
+	}
+
+	certs[0].SupportedSignatureAlgorithms = []SignatureScheme{PKCS1WithSHA1, PKCS1WithSHA256}
+
+	// But if the certificate restricts supported algorithms, RSA-PSS should not
+	// be selected, and the handshake should succeed.
+	if clientErr, serverErr := shake(t, clientConfig, serverConfig); clientErr != nil || serverErr != nil {
+		t.Errorf("client: %v, server: %v", clientErr, serverErr)
+	}
+}
+
+// Go makes a certificate for this test; this package cannot make certificates,
+// so it takes one of its tests.
+func TestX509KeyPairPopulateCertificate(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	cert, err := X509KeyPair(strings.Bytes(testSNICertPEM, a), testingKey(testSNIKeyPEM, a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cert.Free()
+	if cert.Leaf == nil {
+		t.Fatal("Leaf should be populated")
+	}
+}
+
+func TestEarlyLargeCertMsg(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	client, server := loopbackConns(t)
+	defer client.Free()
+	message := []byte{byte(recordTypeHandshake), 3, 4, 0, 4, typeCertificate, 1, 255, 255}
+	if _, err := client.Write(message); err != nil {
+		t.Fatal(err)
+	}
+
+	servConn := Server(server, testConfigServer(a))
+	defer servConn.Free()
+	err := servConn.Handshake()
+	if err == nil {
+		t.Fatal("unexpected success")
+	}
+	length, _ := err.Int("length")
+	limit, _ := err.Int("limit")
+	if !err.HasRoute(Conn.readHandshake.InternalError) || length != 131071 || limit != 65536 {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// Go makes a certificate of more than 65536 bytes for this test; here the chain
+// has one certificate often enough to make the message as large.
+func TestLargeCertMsg(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	certs := make([]Certificate, 1, a)
+	certs[0] = testCertificate(testECDSAP256CertPEM, testECDSAP256KeyPEM, a)
+	leaf := certs[0].Certificate[0]
+	chain := make([][]byte, 70000/len(leaf)+1, a)
+	for i := range chain {
+		chain[i] = leaf
+	}
+	certs[0].Certificate = chain
+
+	for _, version := range supportedVersions {
+		clientConfig, serverConfig := testConfigClient(a), testConfigServer(a)
+		clientConfig.InsecureSkipVerify = true
+		clientConfig.MaxVersion = version
+		serverConfig.Certificates = certs
+		if clientErr, serverErr := shake(t, clientConfig, serverConfig); clientErr != nil || serverErr != nil {
+			t.Errorf("unexpected failure: client: %v, server: %v", clientErr, serverErr)
+		}
+	}
+}
+
+// messageOnlySigner signs a message and not a digest of one.
+type messageOnlySigner struct {
+	key crypto.Signer
+}
+
+func (s *messageOnlySigner) Public() crypto.PublicKey { return s.key.Public() }
+
+// Sign returns a signature that is none: nobody has to call it.
+func (s *messageOnlySigner) Sign(rand io.Reader, msg []byte, opts crypto.SignerOpts, a mem.Allocator = context.allocator) []byte cant {
+	return make([]byte, 1, a)
+}
+
+func (s *messageOnlySigner) SignMessage(rand io.Reader, msg []byte, opts crypto.SignerOpts, a mem.Allocator = context.allocator) []byte cant {
+	h := opts.HashFunc().New()
+	defer hash.Free(h)
+	_ = try h.Write(msg)
+	digest := h.Sum(nil)
+	defer free(digest)
+	return try s.key.Sign(rand, digest[:], opts, a)
+}
+
+var _ crypto.MessageSigner = (*messageOnlySigner)(nil)
+
+// messageCertificate is a certificate of the tests with a messageOnlySigner for
+// its key, as memory of a.
+func messageCertificate(certPEM, keyPEM string, a mem.Allocator) []Certificate {
+	certs := make([]Certificate, 1, a)
+	certs[0] = testCertificate(certPEM, keyPEM, a)
+	signer := new(messageOnlySigner, a)
+	signer.key = certs[0].PrivateKey.(crypto.Signer)
+	certs[0].PrivateKey = signer
+	return certs
+}
+
+func TestMessageSigner(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	for _, version := range supportedVersions {
+		clientConfig, serverConfig := testConfigClient(a), testConfigServer(a)
+		serverConfig.ClientAuth = RequireAnyClientCert
+		clientConfig.MinVersion, clientConfig.MaxVersion = version, version
+		serverConfig.MinVersion, serverConfig.MaxVersion = version, version
+
+		clientConfig.Certificates = messageCertificate(testClientRSA2048CertPEM, testClientRSA2048KeyPEM, a)
+		serverConfig.Certificates = messageCertificate(testRSA2048CertPEM, testRSA2048KeyPEM, a)
+		if clientErr, serverErr := shake(t, clientConfig, serverConfig); clientErr != nil || serverErr != nil {
+			t.Errorf("unexpected failure with RSA: client: %v, server: %v", clientErr, serverErr)
+		}
+
+		clientConfig.Certificates = messageCertificate(testClientECDSAP256CertPEM, testClientECDSAP256KeyPEM, a)
+		serverConfig.Certificates = messageCertificate(testECDSAP256CertPEM, testECDSAP256KeyPEM, a)
+		if clientErr, serverErr := shake(t, clientConfig, serverConfig); clientErr != nil || serverErr != nil {
+			t.Errorf("unexpected failure with ECDSA: client: %v, server: %v", clientErr, serverErr)
+		}
+	}
+}
+
+// bitFlippingSigner wraps a crypto.Signer and flips a bit in the signature,
+// producing an invalid signature.
+type bitFlippingSigner struct {
+	key crypto.Signer
+}
+
+func (s *bitFlippingSigner) Public() crypto.PublicKey { return s.key.Public() }
+
+func (s *bitFlippingSigner) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts, a mem.Allocator = context.allocator) []byte cant {
+	sig := try s.key.Sign(rand, digest, opts, a)
+	sig[len(sig)-1] ^= 1
+	return sig
+}
+
+func bitFlippingCertificate(certPEM, keyPEM string, a mem.Allocator) []Certificate {
+	certs := make([]Certificate, 1, a)
+	certs[0] = testCertificate(certPEM, keyPEM, a)
+	signer := new(bitFlippingSigner, a)
+	signer.key = certs[0].PrivateKey.(crypto.Signer)
+	certs[0].PrivateKey = signer
+	return certs
+}
+
+// invalidSignatureHandshake performs a TLS handshake and returns the errors
+// from both client and server. Unlike shake, it doesn't try to exchange data
+// after the handshake.
+func invalidSignatureHandshake(t *testing.T, clientConfig, serverConfig *Config) (clientErr, serverErr error) {
+	c, s := loopbackConns(t)
+	client := Client(c, clientConfig)
+	server := Server(s, serverConfig)
+	defer server.Free()
+	th := start(t, func() cant {
+		err := client.Handshake()
+		client.Free()
+		fail err
+	})
+	serverErr = server.Handshake()
+	_ = server.Close()
+	clientErr = th.Join()
+	return
+}
+
+// TestInvalidHandshakeSignature tests that invalid handshake signatures are
+// rejected for all TLS versions, for both server and client certificates,
+// even when InsecureSkipVerify or RequireAnyClientCert are used (which disable
+// certificate chain verification, but not signature verification).
+func TestInvalidHandshakeSignature(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	for _, version := range supportedVersions {
+		serverConfig := testConfigServer(a)
+		serverConfig.MaxVersion, serverConfig.MinVersion = version, version
+		clientConfig := testConfigClient(a)
+		clientConfig.MaxVersion, clientConfig.MinVersion = version, version
+
+		// Test that the server rejects invalid client certificate signatures,
+		// even when RequireAnyClientCert is used.
+		{
+			ofServer := *serverConfig
+			ofServer.ClientAuth = RequireAnyClientCert
+			ofClient := *clientConfig
+			ofClient.Certificates = bitFlippingCertificate(testClientECDSAP256CertPEM, testClientECDSAP256KeyPEM, a)
+			clientErr, serverErr := invalidSignatureHandshake(t, &ofClient, &ofServer)
+			if serverErr == nil {
+				t.Fatalf("expected server to reject invalid client signature; client err = %v", clientErr)
+			}
+			if !strings.Contains(serverErr.Message, "invalid signature") {
+				t.Errorf("expected 'invalid signature' error, got: %v", serverErr)
+			}
+		}
+
+		// Test that the client rejects invalid server certificate signatures,
+		// and that InsecureSkipVerify doesn't disable that.
+		for _, insecure := range []bool{false, true} {
+			ofClient := *clientConfig
+			ofClient.InsecureSkipVerify = insecure
+			ofServer := *serverConfig
+			ofServer.Certificates = bitFlippingCertificate(testRSA2048CertPEM, testRSA2048KeyPEM, a)
+			clientErr, serverErr := invalidSignatureHandshake(t, &ofClient, &ofServer)
+			if clientErr == nil {
+				t.Fatalf("expected client to reject invalid server signature; server err = %v", serverErr)
+			}
+			if !strings.Contains(clientErr.Message, "invalid signature") {
+				t.Errorf("expected 'invalid signature' error, got: %v", clientErr)
+			}
+		}
+	}
+}
+
+// Go's test gives a nil *os.File; here it is a File that was never opened.
+func TestKeyLogWriterErr(t *testing.T) {
+	var f os.File
+	config := Config{KeyLogWriter: &f}
+	secret := [48]byte{}
+	err := config.writeKeyLog("CLIENT_RANDOM", secret[:32], secret[:])
+	if err == nil {
+		t.Fatal("writeKeyLog: expected error, got nil")
+	}
+	if !err.HasRoute(Config.writeKeyLog->File.Write.Invalid) {
+		t.Errorf("got %v", err)
+	}
+}
+
+var (
+	ofClientCertificate Certificate
+	ofServerCertificate Certificate
+)
+
+func callbackClientCertificate(info *CertificateRequestInfo) *Certificate cant {
+	return &ofClientCertificate
+}
+
+func callbackServerCertificate(info *ClientHelloInfo) *Certificate cant {
+	return &ofServerCertificate
+}
+
+func sameChain(a, b [][]byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !bytes.Equal(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func TestLocalCertificate(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	for _, callback := range []bool{true, false} {
+		for _, version := range supportedVersions {
+			clientConfig, serverConfig := testConfigClient(a), testConfigServer(a)
+			clientConfig.MinVersion, serverConfig.MinVersion = version, version
+			clientConfig.MaxVersion, serverConfig.MaxVersion = version, version
+			serverConfig.ClientAuth = RequestClientCert
+
+			serverCert, clientCert := serverConfig.Certificates[0], clientConfig.Certificates[0]
+			if callback {
+				ofClientCertificate, ofServerCertificate = clientCert, serverCert
+				clientConfig.GetClientCertificate = callbackClientCertificate
+				clientConfig.Certificates = nil
+				serverConfig.GetCertificate = callbackServerCertificate
+				serverConfig.Certificates = nil
+			}
+
+			p := newPair(t, clientConfig, serverConfig)
+			defer p.free()
+			if clientErr, serverErr := p.handshake(t); clientErr != nil || serverErr != nil {
+				t.Fatalf("unexpected failure: client: %v, server: %v", clientErr, serverErr)
+			}
+			if !sameChain(p.server.ConnectionState().LocalCertificate, serverCert.Certificate) {
+				t.Errorf("unexpected server local certificate")
+			}
+			if !sameChain(p.client.ConnectionState().LocalCertificate, clientCert.Certificate) {
+				t.Errorf("unexpected client local certificate")
+			}
+		}
+	}
+	var none Certificate
+	ofClientCertificate, ofServerCertificate = none, none
+}
+
+func TestListenFailures(t *testing.T) {
+	var empty Config
+	for _, config := range []*Config{nil, &empty} {
+		l, err := Listen("tcp", "127.0.0.1:0", config)
+		if err == nil {
+			l.Free()
+			t.Errorf("Listen without a certificate has succeeded")
+		} else if !err.HasRoute(Listen.NoCertificates) {
+			t.Errorf("Listen: %v", err)
+		}
+	}
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	if l, err := Listen("tcp", "127.0.0.1:99999", testConfigServer(arena.Allocator())); err == nil {
+		l.Free()
+		t.Errorf("Listen on a port that is none has succeeded")
+	}
+}
+
+// What a listener accepts and what it fails with when it is closed.
+func TestListener(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	l, address := localListener(t, testConfigServer(a), a)
+	defer l.Free()
+	if !strings.HasPrefix(address, "127.0.0.1:") {
+		t.Errorf("the address is %s", address)
+	}
+	if err := l.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if conn, err := l.Accept(); err == nil {
+		conn.Free()
+		t.Errorf("Accept of a closed listener has succeeded")
+	} else if !net.IsClosed(err) {
+		t.Errorf("Accept: %v", err)
+	}
+	if conn, err := Dial("tcp", address, testConfigClient(a)); err == nil {
+		conn.Free()
+		t.Errorf("Dial of a closed port has succeeded")
+	}
+}
+
+// Without a ServerName the Config is copied, and the copy has the host of the
+// address. A Dialer without a NetDialer and one with it give a *Conn.
+func TestDialServerName(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	l, address := localListener(t, testConfigServer(a), a)
+	defer l.Free()
+	_, port, splitErr := net.SplitHostPort(address)
+	if splitErr != nil {
+		t.Fatal(splitErr)
+	}
+	localhost := net.JoinHostPort("localhost", port, a)
+
+	netDialer := net.Dialer{Timeout: 30 * time.Second}
+	config := testConfigClient(a)
+	config.ServerName = ""
+	config.InsecureSkipVerify = true
+	for _, d := range []Dialer{{Config: config}, {NetDialer: &netDialer, Config: config}} {
+		var srv *Conn
+		out := &srv // the thread works on copies of the variables
+		th := start(t, func() cant {
+			*out = try accept(l)
+			srv := *out
+			try srv.Handshake()
+		})
+		conn, err := d.Dial("tcp", localhost)
+		serverErr := th.Join()
+		defer release(srv)
+		if err != nil || serverErr != nil {
+			t.Fatalf("client: %v, server: %v", err, serverErr)
+		}
+		defer conn.Free()
+		client, ok := conn.(*Conn)
+		if !ok {
+			t.Fatalf("the connection is no *Conn")
+		}
+		if name := client.ConnectionState().ServerName; name != "localhost" {
+			t.Errorf("the client asked for %q", name)
+		}
+		if name := srv.ConnectionState().ServerName; name != "localhost" {
+			t.Errorf("the server was asked for %q", name)
+		}
+		if config.ServerName != "" {
+			t.Errorf("the Config of the caller was changed")
+		}
+	}
+
+	// A handshake that fails frees what the dial has made.
+	th := start(t, func() cant {
+		srv := try accept(l)
+		defer srv.Free()
+		try srv.Handshake()
+	})
+	conn, err := Dial("tcp", address, nil)
+	if err == nil {
+		conn.Free()
+		t.Errorf("a certificate of the tests was taken for one of the system")
+	}
+	if serverErr := th.Join(); serverErr == nil {
+		t.Errorf("the server was not told")
+	}
+}
