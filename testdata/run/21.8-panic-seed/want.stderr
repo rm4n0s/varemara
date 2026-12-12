@@ -1,0 +1,2 @@
+panic: ed25519: bad seed length: 33
+route: main->NewKeyFromSeed

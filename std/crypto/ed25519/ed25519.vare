@@ -1,0 +1,252 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/ed25519/ed25519.go.
+
+// Package ed25519 implements the Ed25519 signature algorithm. See
+// https://ed25519.cr.yp.to/.
+//
+// These functions are also compatible with the “Ed25519” function defined in
+// RFC 8032. However, unlike RFC 8032's formulation, this package's private key
+// representation includes a public key suffix to make multiple signing
+// operations with the same key more efficient. This package refers to the RFC
+// 8032 private key as the “seed”.
+//
+// Operations involving private keys are implemented using constant-time
+// algorithms.
+package ed25519
+
+import (
+	"crypto"
+	"crypto/internal/drbg"
+	"crypto/subtle"
+	"io"
+	"mem"
+	"strconv"
+	"strings"
+	"unsafe"
+)
+
+const (
+	// PublicKeySize is the size, in bytes, of public keys as used in this package.
+	PublicKeySize = 32
+	// PrivateKeySize is the size, in bytes, of private keys as used in this package.
+	PrivateKeySize = 64
+	// SignatureSize is the size, in bytes, of signatures generated and verified by this package.
+	SignatureSize = 64
+	// SeedSize is the size, in bytes, of private key seeds. These are the private key representations used by RFC 8032.
+	SeedSize = 32
+)
+
+// PublicKey is the type of Ed25519 public keys. It is an array, where Go has a
+// slice: a key is a value. One that is read from somewhere is copied into a
+// variable, copy(pub[:], b), after a look at the length of b.
+type PublicKey [PublicKeySize]byte
+
+// Any methods implemented on PublicKey might need to also be implemented on
+// PrivateKey, as the latter embeds the former and will expose its methods.
+
+// Equal reports whether pub and x have the same value. x is a PublicKey or a
+// *PublicKey.
+func (pub PublicKey) Equal(x crypto.PublicKey) bool {
+	var xx PublicKey
+	switch x := x.(type) {
+	case PublicKey:
+		xx = x
+	case *PublicKey:
+		xx = *x
+	default:
+		return false
+	}
+	return subtle.ConstantTimeCompare(pub[:], xx[:]) == 1
+}
+
+// PrivateKey is the type of Ed25519 private keys. The address of a variable of the
+// type implements [crypto.Signer].
+type PrivateKey [PrivateKeySize]byte
+
+// Public returns the [PublicKey] corresponding to priv: a *PublicKey that points
+// into priv.
+func (priv *PrivateKey) Public() crypto.PublicKey {
+	return priv.publicKey()
+}
+
+func (priv *PrivateKey) publicKey() *PublicKey {
+	return (*PublicKey)(unsafe.Pointer(&priv[SeedSize]))
+}
+
+// Equal reports whether priv and x have the same value. x is a *PrivateKey or a
+// PrivateKey.
+func (priv *PrivateKey) Equal(x crypto.PrivateKey) bool {
+	switch x := x.(type) {
+	case *PrivateKey:
+		return subtle.ConstantTimeCompare(priv[:], x[:]) == 1
+	case PrivateKey:
+		return subtle.ConstantTimeCompare(priv[:], x[:]) == 1
+	}
+	return false
+}
+
+// Seed returns the private key seed corresponding to priv. It is provided for
+// interoperability with RFC 8032. RFC 8032's private keys correspond to seeds
+// in this package.
+//
+// Allocates: the seed is new memory of a, which the caller frees with
+// free(seed, a). priv[:SeedSize] is a view of the same bytes.
+func (priv *PrivateKey) Seed(a mem.Allocator = context.allocator) []byte {
+	seed := make([]byte, SeedSize, a)
+	copy(seed, priv[:SeedSize])
+	return seed
+}
+
+// Sign signs the given message with priv. rand is ignored and can be nil.
+//
+// If opts.HashFunc() is [crypto.SHA512], the pre-hashed variant Ed25519ph is used
+// and message is expected to be a SHA-512 hash, otherwise opts.HashFunc() must
+// be [crypto.Hash](0) and the message must not be hashed, as Ed25519 performs two
+// passes over messages to be signed.
+//
+// A value of type [Options] can be used as opts, or crypto.Hash(0) or
+// crypto.SHA512 directly to select plain Ed25519 or Ed25519ph, respectively.
+//
+// It fails with BadHashLength when the message for Ed25519ph does not have the
+// length of a SHA-512 hash, with BadContextLength when the context of the options
+// is longer than 255 bytes, and with UnsupportedHash for another hash function.
+//
+// Allocates: the signature is new memory of a, which the caller frees with
+// free(signature, a).
+func (priv *PrivateKey) Sign(rand io.Reader, message []byte, opts crypto.SignerOpts, a mem.Allocator = context.allocator) []byte cant BadHashLength, BadContextLength, UnsupportedHash {
+	hash := opts.HashFunc()
+	ctx := ""
+	if opts, ok := opts.(*Options); ok {
+		ctx = opts.Context
+	}
+	domPrefix := domPrefixPure
+	switch {
+	case hash == crypto.SHA512: // Ed25519ph
+		domPrefix = domPrefixPh
+		if l := len(message); l != sha512Size {
+			fail BadHashLength("ed25519: bad Ed25519ph message hash length", size: l)
+		}
+	case hash == crypto.Hash(0) && ctx != "": // Ed25519ctx
+		domPrefix = domPrefixCtx
+	case hash == crypto.Hash(0): // Ed25519
+	default:
+		fail UnsupportedHash("ed25519: expected opts.HashFunc() zero (unhashed message, for standard Ed25519) or SHA-512 (for Ed25519ph)", hash: hash.String(context.temp))
+	}
+	// Note that per RFC 8032, Section 5.1, the context SHOULD NOT be empty.
+	if l := len(ctx); l > 255 {
+		fail BadContextLength("ed25519: bad context length", size: l)
+	}
+	k := newExpandedKey(priv)
+	signature := make([]byte, SignatureSize, a)
+	signWithDom(signature, &k, message, domPrefix, ctx)
+	return signature
+}
+
+// Options can be used with [PrivateKey.Sign] or [VerifyWithOptions]
+// to select Ed25519 variants.
+type Options struct {
+	// Hash can be zero for regular Ed25519, or crypto.SHA512 for Ed25519ph.
+	Hash crypto.Hash
+
+	// Context, if not empty, selects Ed25519ctx or provides the context string
+	// for Ed25519ph. It can be at most 255 bytes in length.
+	Context string
+}
+
+// HashFunc returns o.Hash.
+func (o *Options) HashFunc() crypto.Hash { return o.Hash }
+
+// GenerateKey generates a public/private key pair using entropy from random.
+//
+// If random is nil, a secure random source is used. It fails as random does.
+//
+// The output of this function is deterministic, and equivalent to reading
+// [SeedSize] bytes from random, and passing them to [NewKeyFromSeed].
+func GenerateKey(random io.Reader) (PublicKey, PrivateKey) cant {
+	var seed [SeedSize]byte
+	try drbg.ReadWithReader(random, seed[:])
+
+	privateKey := NewKeyFromSeed(seed[:])
+	return *privateKey.publicKey(), privateKey
+}
+
+// NewKeyFromSeed calculates a private key from a seed. It will panic if
+// len(seed) is not [SeedSize]. This function is provided for interoperability
+// with RFC 8032. RFC 8032's private keys correspond to seeds in this
+// package.
+func NewKeyFromSeed(seed []byte) PrivateKey {
+	if len(seed) != SeedSize {
+		panic(strings.Concat(context.temp, "ed25519: bad seed length: ", strconv.Itoa(len(seed), context.temp)))
+	}
+	var privateKey PrivateKey
+	copy(privateKey[:SeedSize], seed)
+	completeKey(&privateKey)
+	return privateKey
+}
+
+// Sign signs the message with privateKey and returns a signature.
+//
+// Allocates: the signature is new memory of a, which the caller frees with
+// free(signature, a).
+func Sign(privateKey PrivateKey, message []byte, a mem.Allocator = context.allocator) []byte {
+	k := newExpandedKey(&privateKey)
+	signature := make([]byte, SignatureSize, a)
+	signWithDom(signature, &k, message, domPrefixPure, "")
+	return signature
+}
+
+// Verify reports whether sig is a valid signature of message by publicKey.
+//
+// The inputs are not considered confidential, and may leak through timing side
+// channels, or if an attacker has control of part of the inputs.
+func Verify(publicKey PublicKey, message, sig []byte) bool {
+	var k decodedKey
+	return k.decode(&publicKey) && len(sig) == SignatureSize && verifyWithDom(&k, message, sig, domPrefixPure, "")
+}
+
+// VerifyWithOptions reports whether sig is a valid signature of message by
+// publicKey. A valid signature is indicated by returning a nil error.
+//
+// If opts.Hash is [crypto.SHA512], the pre-hashed variant Ed25519ph is used and
+// message is expected to be a SHA-512 hash, otherwise opts.Hash must be
+// [crypto.Hash](0) and the message must not be hashed, as Ed25519 performs two
+// passes over messages to be signed.
+//
+// The inputs are not considered confidential, and may leak through timing side
+// channels, or if an attacker has control of part of the inputs.
+//
+// It fails with InvalidSignature when the signature is not one of the message by
+// publicKey, with BadSignatureLength when it does not have [SignatureSize] bytes,
+// with BadPublicKey when publicKey is no point of the curve, and with
+// BadHashLength, BadContextLength and UnsupportedHash as PrivateKey.Sign does.
+func VerifyWithOptions(publicKey PublicKey, message, sig []byte, opts *Options) cant BadPublicKey, UnsupportedHash, BadHashLength, BadContextLength, BadSignatureLength, InvalidSignature {
+	var k decodedKey
+	if !k.decode(&publicKey) {
+		fail BadPublicKey("ed25519: bad public key")
+	}
+	domPrefix := domPrefixPure
+	switch {
+	case opts.Hash == crypto.SHA512: // Ed25519ph
+		domPrefix = domPrefixPh
+		if l := len(message); l != sha512Size {
+			fail BadHashLength("ed25519: bad Ed25519ph message hash length", size: l)
+		}
+	case opts.Hash == crypto.Hash(0) && opts.Context != "": // Ed25519ctx
+		domPrefix = domPrefixCtx
+	case opts.Hash == crypto.Hash(0): // Ed25519
+	default:
+		fail UnsupportedHash("ed25519: expected opts.Hash zero (unhashed message, for standard Ed25519) or SHA-512 (for Ed25519ph)", hash: opts.Hash.String(context.temp))
+	}
+	if l := len(opts.Context); l > 255 {
+		fail BadContextLength("ed25519: bad context length", size: l)
+	}
+	if l := len(sig); l != SignatureSize {
+		fail BadSignatureLength("ed25519: bad signature length", size: l)
+	}
+	if !verifyWithDom(&k, message, sig, domPrefix, opts.Context) {
+		fail InvalidSignature("ed25519: invalid signature")
+	}
+}

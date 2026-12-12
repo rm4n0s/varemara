@@ -1,0 +1,130 @@
+package ed25519
+
+import (
+	"bytes"
+	"crypto"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The tests that are not in Go.
+
+// TestKnownAnswer is the self-test of Go's inner package (cast.go).
+func TestKnownAnswer(t *testing.T) {
+	seed := []byte{
+		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+		0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+		0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+		0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
+	}
+	msg := []byte{'C', 'A', 'S', 'T'}
+	want := []byte{
+		0xbd, 0xe7, 0xa5, 0xf3, 0x40, 0x73, 0xb9, 0x5a,
+		0x2e, 0x6d, 0x63, 0x20, 0x0a, 0xd5, 0x92, 0x9b,
+		0xa2, 0x3d, 0x00, 0x44, 0xb4, 0xc5, 0xfd, 0x62,
+		0x1d, 0x5e, 0x33, 0x2f, 0xe4, 0x61, 0x42, 0x31,
+		0x5b, 0x10, 0x53, 0x13, 0x4d, 0xcb, 0xd1, 0x1b,
+		0x2a, 0xf6, 0xcd, 0x0e, 0xdb, 0x9a, 0xd3, 0x1e,
+		0x35, 0xdb, 0x0b, 0xcf, 0x58, 0x90, 0x4f, 0xd7,
+		0x69, 0x38, 0xed, 0x30, 0x51, 0x0f, 0xaa, 0x03,
+	}
+	k := NewKeyFromSeed(seed)
+	sig := Sign(k, msg)
+	defer free(sig)
+	if !bytes.Equal(sig, want) {
+		t.Errorf("unexpected result: %x", sig)
+	}
+	if !Verify(*k.publicKey(), msg, sig) {
+		t.Error("the signature is refused")
+	}
+}
+
+// TestErrors asks for every tag by its route.
+func TestErrors(t *testing.T) {
+	public, private := zeroKey()
+	long := strings.Repeat("x", 256, context.temp)
+	longest := long[:255]
+	var hash [64]byte
+
+	_, err := private.Sign(nil, hash[:63], crypto.SHA512)
+	if !err.HasRoute(PrivateKey.Sign.BadHashLength) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if size, _ := err.Int("size"); size != 63 {
+		t.Errorf("the size is %d", size)
+	}
+	_, err = private.Sign(nil, hash[:], crypto.SHA256)
+	if !err.HasRoute(PrivateKey.Sign.UnsupportedHash) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if name, _ := err.String("hash"); name != "SHA-256" {
+		t.Errorf("the hash is %s", name)
+	}
+	if _, err := private.Sign(nil, hash[:], &Options{Context: long}); !err.HasRoute(PrivateKey.Sign.BadContextLength) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if _, err := private.Sign(nil, hash[:], &Options{Hash: crypto.SHA512, Context: long}); !err.HasRoute(PrivateKey.Sign.BadContextLength) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+
+	sig, err := private.Sign(nil, hash[:], &Options{Hash: crypto.SHA512, Context: longest})
+	if err != nil {
+		t.Fatalf("the longest context: %v", err)
+	}
+	defer free(sig)
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA512, Context: longest}); err != nil {
+		t.Errorf("the longest context: %v", err)
+	}
+	if err := VerifyWithOptions(public, hash[:], sig[:63], &Options{Hash: crypto.SHA512}); !err.HasRoute(VerifyWithOptions.BadSignatureLength) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if err := VerifyWithOptions(public, hash[:1], sig, &Options{Hash: crypto.SHA512}); !err.HasRoute(VerifyWithOptions.BadHashLength) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Context: long}); !err.HasRoute(VerifyWithOptions.BadContextLength) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	wrong := public
+	for i := range wrong {
+		wrong[i] = 0xff
+	}
+	wrong[0], wrong[31] = 0xef, 0x7f // no point of the curve
+	if err := VerifyWithOptions(wrong, hash[:], sig, &Options{}); !err.HasRoute(VerifyWithOptions.BadPublicKey) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if Verify(wrong, hash[:], sig) || Verify(public, hash[:], sig[:63]) || Verify(public, hash[:], nil) {
+		t.Error("Verify takes what is no key or no signature")
+	}
+
+	empty := bytes.NewReader(nil)
+	if _, _, err := GenerateKey(&empty); err == nil || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("GenerateKey with a reader at its end: %v", err)
+	}
+}
+
+// TestMemory: only the signature and the seed are memory.
+func TestMemory(t *testing.T) {
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	public, private := zeroKey()
+	message := []byte{1, 2, 3}
+	sig := Sign(private, message)
+	if !Verify(public, message, sig) {
+		t.Error("the signature is refused")
+	}
+	seed := private.Seed()
+	if n := counting.Allocations(); n != 2 {
+		t.Errorf("%d allocations, want 2", n)
+	}
+	free(seed)
+	free(sig)
+
+	// Public is a part of the private key.
+	p := private.Public().(*PublicKey)
+	private[32] ^= 1
+	if p[0] != private[32] {
+		t.Error("Public returns a copy")
+	}
+}

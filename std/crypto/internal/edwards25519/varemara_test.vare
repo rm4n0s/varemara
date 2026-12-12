@@ -1,0 +1,90 @@
+package edwards25519
+
+import (
+	"crypto/internal/edwards25519/field"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go's package.
+
+// TestConstants compares the constants that Go decodes when the program starts with
+// their encodings.
+func TestConstants(t *testing.T) {
+	var p Point
+	if _, err := p.SetBytes([]byte{
+		0x58, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
+		0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
+		0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
+		0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66}); err != nil {
+		t.Fatalf("%v", err)
+	}
+	g := generator()
+	if g.x.Equal(&p.x) != 1 || g.y.Equal(&p.y) != 1 || g.z.Equal(&p.z) != 1 || g.t.Equal(&p.t) != 1 {
+		t.Errorf("the generator is %v, want %v", *g, p)
+	}
+
+	if _, err := p.SetBytes([]byte{
+		1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}); err != nil {
+		t.Fatalf("%v", err)
+	}
+	i := NewIdentityPoint()
+	if i.x.Equal(&p.x) != 1 || i.y.Equal(&p.y) != 1 || i.z.Equal(&p.z) != 1 || i.t.Equal(&p.t) != 1 {
+		t.Errorf("the identity is %v, want %v", i, p)
+	}
+
+	var e field.Element
+	if _, err := e.SetBytes([]byte{
+		0xa3, 0x78, 0x59, 0x13, 0xca, 0x4d, 0xeb, 0x75,
+		0xab, 0xd8, 0x41, 0x41, 0x4d, 0x0a, 0x70, 0x00,
+		0x98, 0xe8, 0x79, 0x77, 0x79, 0x40, 0xc7, 0x8c,
+		0x73, 0xfe, 0x6f, 0x2b, 0xee, 0x6c, 0x03, 0x52}); err != nil {
+		t.Fatalf("%v", err)
+	}
+	if *d() != e {
+		t.Errorf("d is %v, want %v", *d(), e)
+	}
+	if e.Add(&e, &e); d2().Equal(&e) != 1 {
+		t.Errorf("d2 is %v, want %v", *d2(), e)
+	}
+}
+
+// TestErrors asks for the tags that the ported tests do not ask for.
+func TestErrors(t *testing.T) {
+	var b [65]byte
+	p, s := NewGeneratorPoint(), one()
+	if _, err := p.SetBytes(b[:31]); !err.HasRoute(Point.SetBytes.InvalidLength) {
+		t.Errorf("a short point: %s", err.Route())
+	}
+	if _, err := s.SetCanonicalBytes(b[:33]); !err.HasRoute(Scalar.SetCanonicalBytes.InvalidLength) {
+		t.Errorf("a long scalar: %s", err.Route())
+	}
+	if _, err := s.SetUniformBytes(b[:63]); !err.HasRoute(Scalar.SetUniformBytes.InvalidInputLength) {
+		t.Errorf("63 bytes: %s", err.Route())
+	}
+	if _, err := s.SetBytesWithClamping(b[:64]); !err.HasRoute(Scalar.SetBytesWithClamping.InvalidInputLength) {
+		t.Errorf("64 bytes: %s", err.Route())
+	}
+	if g := NewGeneratorPoint(); p.Equal(&g) != 1 || s != one() {
+		t.Error("what failed changed its receiver")
+	}
+}
+
+// TestNoMemory is Go's TestEdwards25519Allocations: nothing here takes memory.
+func TestNoMemory(t *testing.T) {
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	p, g := NewIdentityPoint(), NewGeneratorPoint()
+	p.Add(&p, &g)
+	s := one()
+	p.ScalarMult(&s, &p)
+	p.VarTimeDoubleScalarBaseMult(&s, &p, &s)
+	p.ScalarBaseMult(&s)
+	if p.Bytes() != g.Bytes() {
+		t.Error("1*B != B")
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+}

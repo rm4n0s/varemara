@@ -2490,3 +2490,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Not here:** the Wycheproof vectors, which Go reads from a module, and the benchmarks. `TestScalarMult` takes a part of Go's scalars; all of them ran once.
   - **`math/bits` in place:** a call of `bits.Mul64`, `Add64`, `Sub64`, `Len64`, `TrailingZeros64` and their forms for `uint` is written as a few instructions where it stands, in both backends (SPEC §16.5; `internal/lower/intrinsic.go`, `std/math/bits/inplace_test.vare`). The fields of the curves and `math/big` are made of these calls. X25519 took 3.6 ms natively before it and takes 1.9 ms now, and half of the time through clang too.
   - **For M24:** the selection from the tables of multiples (`std/crypto/internal/nistec/PORT.md`). Now: P-256 5 ms natively and 0.5 with clang, X25519 1.9 and 0.2.
+
+## 21.8 `crypto/ed25519`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.8-ed25519
+- **Summary:** signatures with Ed25519, Ed25519ph and Ed25519ctx, and the group of Curve25519.
+- **Main files:** `std/crypto/ed25519`, `std/crypto/internal/edwards25519`, each with its `PORT.md`; `internal/cgen/{cgen,expr,func}.go` (`zeroValue`); one question.
+- **Tests:** 12 in `crypto/ed25519`, with the 128 vectors of Go's `sign.input`, and 30 in `crypto/internal/edwards25519`; the programs `testdata/run/21.8-ed25519` (the output is Go's), `21.8-panic-seed` and `21.8-empty-first`. Compared once with Go: 6000 signatures in the three variants and 24000 verdicts over changed signatures and keys. No difference.
+- **Deviations and follow-ups:**
+  - **`portcheck crypto/ed25519` is silent:** 18 exported names in Go, 18 here.
+  - **No cache of hashed keys:** Go keeps one that the garbage collector empties. Here the key is hashed for every signature, less than a hundredth of its time.
+  - **Found on the way:** a struct whose first field has no size (`[0]func()`, which Go's `Point` has) did not get through a C compiler: its zero value was written `{0}`. Now it is `{}` (`testdata/run/21.8-empty-first`).
+  - **Not here:** the Wycheproof vectors and those of `ed25519vectors_test.go`, which Go reads from modules, and the benchmarks.
+  - **For M24:** the formulas of the group are four independent products each (`std/crypto/internal/edwards25519/PORT.md`). Now: a signature 2 ms natively and 0.17 with clang, verifying 5 and 0.7.

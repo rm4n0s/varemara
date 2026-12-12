@@ -2294,3 +2294,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** `GenerateKey` reads from its reader, and `nil` is the randomness of the system. A parameter that does nothing would say something false. Go's `MaybeReadByte`, which throws a byte away in half of the calls so that nobody relies on the bytes, is not ported: the same bytes give the same key.
 
 **If you choose otherwise.** The reader can be ignored as in Go: one line in `std/crypto/ecdh/nist.vare` and one in `x25519.vare`. Then a test that wants a fixed key uses `NewPrivateKey`. A reader that is weak can then do no harm.
+
+## 155. The keys of ed25519 are arrays (2026-12-12, step 21.8)
+
+**The question.** In Go `ed25519.PublicKey` and `ed25519.PrivateKey` are slices of bytes. Here a slice needs memory that somebody frees, and `Public()` of a `crypto.Signer` returns an interface, which holds a pointer. With a slice `Public()` would have to allocate, and the interface gives it no allocator.
+
+**What I chose.** Arrays: `[32]byte` and `[64]byte`. A key is a value, as the keys of `crypto/ecdh`. `&private` is the `crypto.Signer`, and `Public()` points into the private key. A key of a wrong length cannot be written, so two panics of Go are gone.
+
+**If you choose otherwise.** Slices as in Go make a key from a file or a certificate a conversion and not a copy. Then `GenerateKey`, `NewKeyFromSeed` and `Public` take an allocator, and a private key is no `crypto.Signer` unless that interface gets one too.

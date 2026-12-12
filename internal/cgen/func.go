@@ -59,7 +59,7 @@ func (g *generator) function(f *lower.Func) {
 		}
 		switch l.Type.(type) {
 		case *lower.Struct, *lower.Array:
-			g.linef("%s = {0};", g.decl(l.Type, g.locals[l]))
+			g.linef("%s = %s;", g.decl(l.Type, g.locals[l]), zeroValue(l.Type))
 		case *lower.Bool:
 			g.linef("%s = false;", g.decl(l.Type, g.locals[l]))
 		case *lower.Ptr, *lower.FuncPtr:

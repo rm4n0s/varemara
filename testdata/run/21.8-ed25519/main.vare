@@ -1,0 +1,96 @@
+// Signatures with keys that are made of numbers that everybody can work out, in the
+// three variants of Ed25519, and what Verify says of changed signatures and of
+// random public keys: the output is the one of the same program in Go.
+package main
+
+import (
+	"crypto"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/sha512"
+	"fmt"
+)
+
+const signatures = 60
+
+// A source gives the bytes of SplitMix64.
+type source struct{ state uint64 }
+
+func (s *source) fill(b []byte) {
+	for i := range b {
+		s.state += 0x9e3779b97f4a7c15
+		z := s.state
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		b[i] = byte((z ^ (z >> 31)) >> 56)
+	}
+}
+
+// verdict is what VerifyWithOptions says: k for a bad public key, s for a bad
+// signature, + for a good one.
+func verdict(public ed25519.PublicKey, message, sig []byte, opts *ed25519.Options) byte {
+	switch err := ed25519.VerifyWithOptions(public, message, sig, opts); err {
+	case nil:
+		return '+'
+	case ed25519.VerifyWithOptions.BadPublicKey:
+		return 'k'
+	case ed25519.VerifyWithOptions.InvalidSignature:
+		return 's'
+	}
+	return '?'
+}
+
+func main() {
+	r := source{25519}
+	all := sha256.New()
+	var counts [128]int
+	for i := range signatures {
+		var seed [32]byte
+		var message [300]byte
+		r.fill(seed[:])
+		r.fill(message[:])
+		private := ed25519.NewKeyFromSeed(seed[:])
+		public := *private.Public().(*ed25519.PublicKey)
+
+		var opts ed25519.Options
+		m := message[:i%300]
+		hash := sha512.Sum512(m)
+		switch i % 3 {
+		case 1:
+			opts.Context = "a context"
+		case 2:
+			opts = ed25519.Options{Hash: crypto.SHA512, Context: "another"}
+			m = hash[:]
+		}
+		sig, err := private.Sign(nil, m, &opts)
+		if err != nil {
+			fmt.Printf("%+v\n", err)
+			return
+		}
+		defer free(sig)
+		if i < 6 {
+			fmt.Printf("%x %x\n", public, sig)
+		}
+		_, _ = all.Write(public[:])
+		_, _ = all.Write(sig)
+
+		var v [4]byte
+		v[0] = verdict(public, m, sig, &opts)
+		sig[int(seed[0])%64] ^= 1 << (seed[1] % 8)
+		v[1] = verdict(public, m, sig, &opts)
+		var random ed25519.PublicKey
+		r.fill(random[:])
+		v[2] = verdict(random, m, sig, &opts)
+		random = public
+		random[int(seed[2])%32] ^= 1 << (seed[3] % 8)
+		v[3] = verdict(random, m, sig, &opts)
+		_, _ = all.Write(v[:])
+		for _, c := range v {
+			counts[c]++
+		}
+	}
+	fmt.Println(counts['+'], counts['k'], counts['s'])
+	sum := all.Sum(nil)
+	defer free(sum)
+	fmt.Printf("%x\n", sum[:])
+}

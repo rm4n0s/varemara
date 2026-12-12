@@ -1,0 +1,168 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/ed25519/ed25519.go.
+
+package ed25519
+
+import (
+	"bytes"
+	"crypto/internal/edwards25519"
+	"crypto/internal/sha512"
+)
+
+// See https://blog.mozilla.org/warner/2011/11/29/ed25519-keys/ for the
+// components of the keys and the moving parts of the algorithm.
+
+const sha512Size = 64
+
+// An expandedKey is what a signature needs of a private key.
+type expandedKey struct {
+	pub    [PublicKeySize]byte
+	s      edwards25519.Scalar
+	prefix [sha512Size / 2]byte
+}
+
+// A decodedKey is a public key and its point.
+type decodedKey struct {
+	a      edwards25519.Point
+	aBytes [PublicKeySize]byte
+}
+
+// completeKey works out the public key of the seed that priv starts with, and
+// writes it behind the seed.
+func completeKey(priv *PrivateKey) {
+	k := newExpandedKey(priv)
+	var A edwards25519.Point
+	A.ScalarBaseMult(&k.s)
+	pub := A.Bytes()
+	copy(priv[SeedSize:], pub[:])
+}
+
+// newExpandedKey hashes the seed of priv.
+func newExpandedKey(priv *PrivateKey) expandedKey {
+	var k expandedKey
+	var h [sha512Size]byte
+	hs := sha512.New()
+	_, _ = hs.Write(priv[:SeedSize])
+	sha512.PutSum(&hs, h[:])
+
+	if _, err := k.s.SetBytesWithClamping(h[:32]); err != nil {
+		panic("ed25519: internal error: setting scalar failed")
+	}
+	// Note that we are not decompressing the public key point here,
+	// because it takes > 20% of the time of a signature generation.
+	// Signing doesn't use it as a point anyway.
+	copy(k.pub[:], priv[SeedSize:])
+
+	copy(k.prefix[:], h[32:])
+
+	return k
+}
+
+// decode sets k to the key pub, and reports whether it is one.
+func (k *decodedKey) decode(pub *PublicKey) bool {
+	// SetBytes checks that the point is on the curve.
+	if _, err := k.a.SetBytes(pub[:]); err != nil {
+		return false
+	}
+	copy(k.aBytes[:], pub[:])
+	return true
+}
+
+// Domain separation prefixes used to disambiguate Ed25519/Ed25519ph/Ed25519ctx.
+// See RFC 8032, Section 2 and Section 5.1.
+const (
+	// domPrefixPure is empty for pure Ed25519.
+	domPrefixPure = ""
+	// domPrefixPh is dom2(phflag=1) for Ed25519ph. It must be followed by the
+	// uint8-length prefixed context.
+	domPrefixPh = "SigEd25519 no Ed25519 collisions\x01"
+	// domPrefixCtx is dom2(phflag=0) for Ed25519ctx. It must be followed by the
+	// uint8-length prefixed context.
+	domPrefixCtx = "SigEd25519 no Ed25519 collisions\x00"
+)
+
+// writeDom writes the prefix and the context to h, and nothing for pure Ed25519.
+// The context has at most 255 bytes.
+func writeDom(h *sha512.Digest, domPrefix, ctx string) {
+	if domPrefix == domPrefixPure {
+		return
+	}
+	var buf [33 + 1 + 255]byte
+	n := len(domPrefix)
+	for i := range n {
+		buf[i] = domPrefix[i]
+	}
+	buf[n] = byte(len(ctx))
+	n++
+	for i := range len(ctx) {
+		buf[n+i] = ctx[i]
+	}
+	_, _ = h.Write(buf[:n+len(ctx)])
+}
+
+// signWithDom writes the signature of message to signature.
+func signWithDom(signature []byte, priv *expandedKey, message []byte, domPrefix, ctx string) {
+	mh := sha512.New()
+	writeDom(&mh, domPrefix, ctx)
+	_, _ = mh.Write(priv.prefix[:])
+	_, _ = mh.Write(message)
+	var messageDigest [sha512Size]byte
+	sha512.PutSum(&mh, messageDigest[:])
+	var r, k, S edwards25519.Scalar
+	if _, err := r.SetUniformBytes(messageDigest[:]); err != nil {
+		panic("ed25519: internal error: setting scalar failed")
+	}
+
+	var R edwards25519.Point
+	rBytes := R.ScalarBaseMult(&r).Bytes()
+
+	kh := sha512.New()
+	writeDom(&kh, domPrefix, ctx)
+	_, _ = kh.Write(rBytes[:])
+	_, _ = kh.Write(priv.pub[:])
+	_, _ = kh.Write(message)
+	var hramDigest [sha512Size]byte
+	sha512.PutSum(&kh, hramDigest[:])
+	if _, err := k.SetUniformBytes(hramDigest[:]); err != nil {
+		panic("ed25519: internal error: setting scalar failed")
+	}
+
+	sBytes := S.MultiplyAdd(&k, &priv.s, &r).Bytes()
+
+	copy(signature[:32], rBytes[:])
+	copy(signature[32:], sBytes[:])
+}
+
+// verifyWithDom reports whether sig, which has SignatureSize bytes, is a signature
+// of message.
+func verifyWithDom(pub *decodedKey, message, sig []byte, domPrefix, ctx string) bool {
+	if sig[63]&224 != 0 {
+		return false
+	}
+
+	kh := sha512.New()
+	writeDom(&kh, domPrefix, ctx)
+	_, _ = kh.Write(sig[:32])
+	_, _ = kh.Write(pub.aBytes[:])
+	_, _ = kh.Write(message)
+	var hramDigest [sha512Size]byte
+	sha512.PutSum(&kh, hramDigest[:])
+	var k, S edwards25519.Scalar
+	if _, err := k.SetUniformBytes(hramDigest[:]); err != nil {
+		panic("ed25519: internal error: setting scalar failed")
+	}
+
+	if _, err := S.SetCanonicalBytes(sig[32:]); err != nil {
+		return false
+	}
+
+	// [S]B = R + [k]A --> [k](-A) + [S]B = R
+	var minusA, R edwards25519.Point
+	minusA.Negate(&pub.a)
+	rBytes := R.VarTimeDoubleScalarBaseMult(&k, &minusA, &S).Bytes()
+
+	return bytes.Equal(sig[:32], rBytes[:])
+}

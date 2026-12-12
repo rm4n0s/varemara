@@ -625,7 +625,7 @@ func (g *generator) global0(v *lower.Global) {
 	case lower.Sizeof(v.Type) == 0:
 		g.printf("%s;\n", decl)
 	case isStruct || isArray:
-		g.printf("%s = {0};\n", decl)
+		g.printf("%s = %s;\n", decl, zeroValue(v.Type))
 	default:
 		g.printf("%s = %s;\n", decl, g.constant(&lower.Const{Typ: v.Type}))
 	}
@@ -705,6 +705,26 @@ func partType(t lower.Type, i int) lower.Type {
 	return nil
 }
 
+// zeroValue writes the zero value of the struct or array type t as the
+// start value of a variable or of a compound literal: "{0}", and "{}" for a
+// type that starts with a part without a size, "[0]func()", in which the
+// zero of "{0}" has no place. Both compilers know the empty braces.
+func zeroValue(t lower.Type) string {
+	for {
+		if lower.Sizeof(t) == 0 {
+			return "{}"
+		}
+		switch u := t.(type) {
+		case *lower.Struct:
+			t = u.Fields[0].Type
+		case *lower.Array:
+			t = u.Elem
+		default:
+			return "{0}"
+		}
+	}
+}
+
 // staticZero writes the zero value of the type t as a part of a start
 // value: every field of a struct, and the first element of an array,
 // each in its own braces. Inside a list the short "{0}" is a warning of
@@ -712,6 +732,9 @@ func partType(t lower.Type, i int) lower.Type {
 // (-Wmissing-braces), and a struct with fewer values than fields is one
 // too (-Wmissing-field-initializers).
 func (g *generator) staticZero(t lower.Type) string {
+	if t != nil && lower.Sizeof(t) == 0 {
+		return "{}"
+	}
 	switch t := t.(type) {
 	case nil:
 		return "{0}"
@@ -719,9 +742,6 @@ func (g *generator) staticZero(t lower.Type) string {
 		// The struct around the array, and the array.
 		return "{{" + g.staticZero(t.Elem) + "}}"
 	case *lower.Struct:
-		if len(t.Fields) == 0 {
-			return "{0}"
-		}
 		parts := make([]string, len(t.Fields))
 		for i, f := range t.Fields {
 			parts[i] = g.staticZero(f.Type)

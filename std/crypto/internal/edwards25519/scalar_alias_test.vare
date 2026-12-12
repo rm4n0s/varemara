@@ -1,0 +1,101 @@
+// Copyright (c) 2019 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/edwards25519/scalar_alias_test.go.
+
+package edwards25519
+
+import "testing"
+
+func TestScalarAliasing(t *testing.T) {
+	checkAliasingOneArg := func(f func(v, x *Scalar) *Scalar, v, x Scalar) bool {
+		x1, v1 := x, x
+
+		// Calculate a reference f(x) without aliasing.
+		if out := f(&v, &x); out != &v || !reduced(out) {
+			return false
+		}
+
+		// Test aliasing the argument and the receiver.
+		if out := f(&v1, &v1); out != &v1 || v1 != v || !reduced(out) {
+			return false
+		}
+
+		// Ensure the arguments was not modified.
+		return x == x1
+	}
+
+	checkAliasingTwoArgs := func(f func(v, x, y *Scalar) *Scalar, v, x, y Scalar) bool {
+		x1, y1, v1 := x, y, Scalar{}
+
+		// Calculate a reference f(x, y) without aliasing.
+		if out := f(&v, &x, &y); out != &v || !reduced(out) {
+			return false
+		}
+
+		// Test aliasing the first argument and the receiver.
+		v1 = x
+		if out := f(&v1, &v1, &y); out != &v1 || v1 != v || !reduced(out) {
+			return false
+		}
+		// Test aliasing the second argument and the receiver.
+		v1 = y
+		if out := f(&v1, &x, &v1); out != &v1 || v1 != v || !reduced(out) {
+			return false
+		}
+
+		// Calculate a reference f(x, x) without aliasing.
+		if out := f(&v, &x, &x); out != &v || !reduced(out) {
+			return false
+		}
+
+		// Test aliasing the first argument and the receiver.
+		v1 = x
+		if out := f(&v1, &v1, &x); out != &v1 || v1 != v || !reduced(out) {
+			return false
+		}
+		// Test aliasing the second argument and the receiver.
+		v1 = x
+		if out := f(&v1, &x, &v1); out != &v1 || v1 != v || !reduced(out) {
+			return false
+		}
+		// Test aliasing both arguments and the receiver.
+		v1 = x
+		if out := f(&v1, &v1, &v1); out != &v1 || v1 != v || !reduced(out) {
+			return false
+		}
+
+		// Ensure the arguments were not modified.
+		return x == x1 && y == y1
+	}
+
+	rnd := newRand()
+	for range scalarRounds / 10 {
+		v, x, y, fixed := generate(&rnd), generate(&rnd), generate(&rnd), generate(&rnd)
+		if !checkAliasingOneArg((*Scalar).Negate, v, x) {
+			t.Fatalf("Negate: v = %v, x = %v", v, x)
+		}
+		for _, tt := range []struct {
+			name string
+			f    func(v, x, y *Scalar) *Scalar
+		}{
+			{"Multiply", (*Scalar).Multiply},
+			{"Add", (*Scalar).Add},
+			{"Subtract", (*Scalar).Subtract},
+			{"MultiplyAdd1", func(v, x, y *Scalar) *Scalar { return v.MultiplyAdd(&fixed, x, y) }},
+			{"MultiplyAdd2", func(v, x, y *Scalar) *Scalar { return v.MultiplyAdd(x, &fixed, y) }},
+			{"MultiplyAdd3", func(v, x, y *Scalar) *Scalar { return v.MultiplyAdd(x, y, &fixed) }},
+		} {
+			if !checkAliasingTwoArgs(tt.f, v, x, y) {
+				t.Fatalf("%s: v = %v, x = %v, y = %v, fixed = %v", tt.name, v, x, y, fixed)
+			}
+		}
+	}
+}
+
+// reduced reports whether the encoding of s is canonical.
+func reduced(s *Scalar) bool {
+	b := s.Bytes()
+	return isReduced(b[:])
+}

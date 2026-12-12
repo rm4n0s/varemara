@@ -1,0 +1,203 @@
+// Copyright (c) 2019 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/edwards25519/scalarmult_test.go.
+
+package edwards25519
+
+import "testing"
+
+// B is the generator and I the identity, as in Go's tests. They are set by start.
+var B, I Point
+
+// dalekScalar is a random scalar generated using dalek, and dalekScalarBasepoint
+// is that scalar times the edwards25519 basepoint.
+var dalekScalar Scalar
+var dalekScalarBasepoint Point
+
+// start gives the variables of the tests their values.
+func start(t *testing.T) {
+	B, I = NewGeneratorPoint(), NewIdentityPoint()
+	if _, err := dalekScalar.SetCanonicalBytes([]byte{219, 106, 114, 9, 174, 249, 155, 89, 69, 203, 201, 93, 92, 116, 234, 187, 78, 115, 103, 172, 182, 98, 62, 103, 187, 136, 13, 100, 248, 110, 12, 4}); err != nil {
+		t.Fatalf("%v", err)
+	}
+	if _, err := dalekScalarBasepoint.SetBytes([]byte{0xf4, 0xef, 0x7c, 0xa, 0x34, 0x55, 0x7b, 0x9f, 0x72, 0x3b, 0xb6, 0x1e, 0xf9, 0x46, 0x9, 0x91, 0x1c, 0xb9, 0xc0, 0x6c, 0x17, 0x28, 0x2d, 0x8b, 0x43, 0x2b, 0x5, 0x18, 0x6a, 0x54, 0x3e, 0x48}); err != nil {
+		t.Fatalf("%v", err)
+	}
+}
+
+// multiplications is how often a test asks with other scalars. Go does it 3200
+// times.
+const multiplications = 40
+
+func TestScalarMultSmallScalars(t *testing.T) {
+	start(t)
+	var z Scalar
+	var p Point
+	p.ScalarMult(&z, &B)
+	if I.Equal(&p) != 1 {
+		t.Error("0*B != 0")
+	}
+	checkOnCurve(t, &p)
+
+	scOne := one()
+	p.ScalarMult(&scOne, &B)
+	if B.Equal(&p) != 1 {
+		t.Error("1*B != 1")
+	}
+	checkOnCurve(t, &p)
+}
+
+func TestScalarMultVsDalek(t *testing.T) {
+	start(t)
+	var p Point
+	p.ScalarMult(&dalekScalar, &B)
+	if dalekScalarBasepoint.Equal(&p) != 1 {
+		t.Error("Scalar mul does not match dalek")
+	}
+	checkOnCurve(t, &p)
+}
+
+func TestBaseMultVsDalek(t *testing.T) {
+	start(t)
+	var p Point
+	p.ScalarBaseMult(&dalekScalar)
+	if dalekScalarBasepoint.Equal(&p) != 1 {
+		t.Error("Scalar mul does not match dalek")
+	}
+	checkOnCurve(t, &p)
+}
+
+func TestVarTimeDoubleBaseMultVsDalek(t *testing.T) {
+	start(t)
+	var p Point
+	var z Scalar
+	p.VarTimeDoubleScalarBaseMult(&dalekScalar, &B, &z)
+	if dalekScalarBasepoint.Equal(&p) != 1 {
+		t.Error("VarTimeDoubleScalarBaseMult fails with b=0")
+	}
+	checkOnCurve(t, &p)
+	p.VarTimeDoubleScalarBaseMult(&z, &B, &dalekScalar)
+	if dalekScalarBasepoint.Equal(&p) != 1 {
+		t.Error("VarTimeDoubleScalarBaseMult fails with a=0")
+	}
+	checkOnCurve(t, &p)
+}
+
+func TestScalarMultDistributesOverAdd(t *testing.T) {
+	start(t)
+	rnd := newRand()
+	for range multiplications {
+		x, y := generate(&rnd), generate(&rnd)
+		var z Scalar
+		z.Add(&x, &y)
+		var p, q, r, check Point
+		p.ScalarMult(&x, &B)
+		q.ScalarMult(&y, &B)
+		r.ScalarMult(&z, &B)
+		check.Add(&p, &q)
+		checkOnCurve(t, &p, &q, &r, &check)
+		if check.Equal(&r) != 1 {
+			t.Fatalf("x = %x, y = %x", x.Bytes(), y.Bytes())
+		}
+	}
+}
+
+func TestScalarMultNonIdentityPoint(t *testing.T) {
+	start(t)
+	// Check whether p.ScalarMult and q.ScalaBaseMult give the same,
+	// when p and q are originally set to the base point.
+
+	rnd := newRand()
+	for range multiplications {
+		x := generate(&rnd)
+		var p, q Point
+		p.Set(&B)
+		q.Set(&B)
+
+		p.ScalarMult(&x, &B)
+		q.ScalarBaseMult(&x)
+
+		checkOnCurve(t, &p, &q)
+
+		if p.Equal(&q) != 1 {
+			t.Fatalf("x = %x", x.Bytes())
+		}
+	}
+}
+
+func TestBasepointTableGeneration(t *testing.T) {
+	start(t)
+	// The basepoint table is 32 affineLookupTables,
+	// corresponding to (16^2i)*B for table i.
+	bTable := basepointTable()
+
+	var tmp1 projP1xP1
+	var tmp2 projP2
+	tmp3 := B
+	var table [32]affineLookupTable
+	for i := 0; i < 32; i++ {
+		// Build the table
+		table[i].FromP3(&tmp3)
+		// Assert equality with the hardcoded one
+		if table[i] != bTable[i] {
+			t.Errorf("Basepoint table %d does not match", i)
+		}
+
+		// Set p = (16^2)*p = 256*p = 2^8*p
+		tmp2.FromP3(&tmp3)
+		for j := 0; j < 7; j++ {
+			tmp1.Double(&tmp2)
+			tmp2.FromP1xP1(&tmp1)
+		}
+		tmp1.Double(&tmp2)
+		tmp3.fromP1xP1(&tmp1)
+		checkOnCurve(t, &tmp3)
+	}
+}
+
+func TestScalarMultMatchesBaseMult(t *testing.T) {
+	start(t)
+	rnd := newRand()
+	for range multiplications {
+		x := generate(&rnd)
+		var p, q Point
+		p.ScalarMult(&x, &B)
+		q.ScalarBaseMult(&x)
+		checkOnCurve(t, &p, &q)
+		if p.Equal(&q) != 1 {
+			t.Fatalf("x = %x", x.Bytes())
+		}
+	}
+}
+
+func TestBasepointNafTableGeneration(t *testing.T) {
+	start(t)
+	var table nafLookupTable8
+	table.FromP3(&B)
+
+	if table != *basepointNafTable() {
+		t.Error("BasepointNafTable does not match")
+	}
+}
+
+func TestVarTimeDoubleBaseMultMatchesBaseMult(t *testing.T) {
+	start(t)
+	rnd := newRand()
+	for range multiplications {
+		x, y := generate(&rnd), generate(&rnd)
+		var p, q1, q2, check Point
+
+		p.VarTimeDoubleScalarBaseMult(&x, &B, &y)
+
+		q1.ScalarBaseMult(&x)
+		q2.ScalarBaseMult(&y)
+		check.Add(&q1, &q2)
+
+		checkOnCurve(t, &p, &check, &q1, &q2)
+		if p.Equal(&check) != 1 {
+			t.Fatalf("x = %x, y = %x", x.Bytes(), y.Bytes())
+		}
+	}
+}

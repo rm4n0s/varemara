@@ -1,0 +1,12 @@
+// NewKeyFromSeed takes 32 bytes and no other number.
+package main
+
+import "crypto/ed25519"
+
+func main() {
+	var seed [33]byte
+	k := ed25519.NewKeyFromSeed(seed[:32])
+	println(k[32])
+	k = ed25519.NewKeyFromSeed(seed[:])
+	println("not reached")
+}

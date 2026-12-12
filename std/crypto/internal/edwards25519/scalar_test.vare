@@ -1,0 +1,267 @@
+// Copyright (c) 2019 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/edwards25519/scalar_test.go.
+
+package edwards25519
+
+import (
+	"encoding/hex"
+	"math/big"
+	"math/rand"
+	"testing"
+	"time"
+)
+
+// scalarRounds is how often a test asks with other scalars. Go's testing/quick does
+// it 102400 times.
+const scalarRounds = 2000
+
+// newRand returns the generator of a test, with another seed in every run. A test
+// that fails prints the scalars.
+func newRand() rand.Rand {
+	return rand.New(rand.NewSource(time.Now().UnixNano(), context.temp))
+}
+
+func fill(rand *rand.Rand, b []byte) {
+	for i := range b {
+		b[i] = byte(rand.Intn(256))
+	}
+}
+
+// one and minusOne return the scalars 1 and -1.
+func one() Scalar {
+	var s Scalar
+	b := [32]byte{1}
+	_, _ = s.SetCanonicalBytes(b[:])
+	return s
+}
+
+func minusOne() Scalar {
+	var zero, s Scalar
+	scOne := one()
+	s.Subtract(&zero, &scOne)
+	return s
+}
+
+// generate returns a valid (reduced modulo l) Scalar with a distribution
+// weighted towards high, low, and edge values.
+func generate(rand *rand.Rand) Scalar {
+	var s [32]byte
+	diceRoll := rand.Intn(100)
+	switch {
+	case diceRoll == 0:
+	case diceRoll == 1:
+		s = [32]byte{1}
+	case diceRoll == 2:
+		m := minusOne()
+		s = m.Bytes()
+	case diceRoll < 5:
+		// Generate a low scalar in [0, 2^125).
+		fill(rand, s[:16])
+		s[15] &= (1 << 5) - 1
+	case diceRoll < 10:
+		// Generate a high scalar in [2^252, 2^252 + 2^124).
+		s[31] = 1 << 4
+		fill(rand, s[:16])
+		s[15] &= (1 << 4) - 1
+	default:
+		// Generate a valid scalar in [0, l) by returning [0, 2^252) which has a
+		// negligibly different distribution (the former has a 2^-127.6 chance
+		// of being out of the latter range).
+		fill(rand, s[:])
+		s[31] &= (1 << 4) - 1
+	}
+
+	val := Scalar{}
+	fiatScalarFromBytes((*[4]uint64)(&val.s), &s)
+	fiatScalarToMontgomery(&val.s, (*fiatScalarNonMontgomeryDomainFieldElement)(&val.s))
+
+	return val
+}
+
+func TestScalarGenerate(t *testing.T) {
+	rnd := newRand()
+	for range scalarRounds {
+		sc := generate(&rnd)
+		if !reduced(&sc) {
+			t.Fatalf("generated unreduced scalar: %v", sc)
+		}
+	}
+}
+
+func TestScalarSetCanonicalBytes(t *testing.T) {
+	rnd := newRand()
+	for range scalarRounds {
+		var in [32]byte
+		var sc Scalar
+		fill(&rnd, in[:])
+		// Mask out top 4 bits to guarantee value falls in [0, l).
+		in[len(in)-1] &= (1 << 4) - 1
+		if _, err := sc.SetCanonicalBytes(in[:]); err != nil || sc.Bytes() != in || !reduced(&sc) {
+			t.Fatalf("failed bytes->scalar->bytes round-trip: %x", in)
+		}
+
+		sc1 := generate(&rnd)
+		b := sc1.Bytes()
+		if _, err := sc.SetCanonicalBytes(b[:]); err != nil || sc != sc1 {
+			t.Fatalf("failed scalar->bytes->scalar round-trip: %v", sc1)
+		}
+	}
+
+	scOne, scMinusOne := one(), minusOne()
+	expectReject := func(b [32]byte) {
+		s := scOne
+		if _, err := s.SetCanonicalBytes(b[:]); err == nil {
+			t.Errorf("SetCanonicalBytes worked on a non-canonical value")
+		} else if !err.HasRoute(Scalar.SetCanonicalBytes.InvalidEncoding) {
+			t.Errorf("unexpected path: %s", err.Route())
+		} else if s != scOne {
+			t.Errorf("SetCanonicalBytes modified its receiver")
+		}
+	}
+
+	b := scMinusOne.Bytes()
+	b[0] += 1
+	expectReject(b)
+
+	b = scMinusOne.Bytes()
+	b[31] += 1
+	expectReject(b)
+
+	b = scMinusOne.Bytes()
+	b[31] |= 0b1000_0000
+	expectReject(b)
+}
+
+func TestScalarSetUniformBytes(t *testing.T) {
+	context.allocator = context.temp
+	mod, k, x := big.NewInt(0), big.NewInt(1), big.NewInt(0)
+	mod.SetString("27742317777372353535851937790883648493", 10)
+	mod.Add(&mod, k.Lsh(&k, 252))
+	rnd := newRand()
+	for range scalarRounds {
+		var in [64]byte
+		var sc Scalar
+		fill(&rnd, in[:])
+		_, _ = sc.SetUniformBytes(in[:])
+		if !reduced(&sc) {
+			t.Fatalf("not reduced: %x", in)
+		}
+		littleEndian(&x, in[:])
+		x.Mod(&x, &mod)
+		repr := sc.Bytes()
+		littleEndian(&k, repr[:])
+		if x.Cmp(&k) != 0 {
+			t.Fatalf("%x mod l is not %x", in, repr)
+		}
+	}
+}
+
+func TestScalarSetBytesWithClamping(t *testing.T) {
+	// Generated with libsodium.js 1.0.18 crypto_scalarmult_ed25519_base.
+	for _, tt := range []struct{ name, scalar, want string }{
+		{"random", "633d368491364dc9cd4c1bf891b1d59460face1644813240a313e61f2c88216e", "1d87a9026fd0126a5736fe1628c95dd419172b5b618457e041c9c861b2494a94"},
+		{"zero", "0000000000000000000000000000000000000000000000000000000000000000", "693e47972caf527c7883ad1b39822f026f47db2ab0e1919955b8993aa04411d1"},
+		{"one", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "12e9a68b73fd5aacdbcaf3e88c46fea6ebedb1aa84eed1842f07f8edab65e3a7"},
+	} {
+		var s Scalar
+		var p Point
+		_, _ = s.SetBytesWithClamping(decodeHex(t, tt.scalar))
+		p.ScalarBaseMult(&s)
+		b := p.Bytes()
+		if got := hex.EncodeToString(b[:], context.temp); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// littleEndian sets x to the little-endian number b, which has up to 64 bytes.
+func littleEndian(x *big.Int, b []byte) {
+	var bb [64]byte
+	for i := range b {
+		bb[len(b)-i-1] = b[i]
+	}
+	x.SetBytes(bb[:len(b)])
+}
+
+func TestScalarMultiplyDistributesOverAdd(t *testing.T) {
+	rnd := newRand()
+	for range scalarRounds {
+		x, y, z := generate(&rnd), generate(&rnd), generate(&rnd)
+		// Compute t1 = (x+y)*z
+		var t1 Scalar
+		t1.Add(&x, &y)
+		t1.Multiply(&t1, &z)
+
+		// Compute t2 = x*z + y*z
+		var t2 Scalar
+		var t3 Scalar
+		t2.Multiply(&x, &z)
+		t3.Multiply(&y, &z)
+		t2.Add(&t2, &t3)
+
+		if t1 != t2 || !reduced(&t1) || !reduced(&t2) {
+			t.Fatalf("x = %v, y = %v, z = %v", x, y, z)
+		}
+	}
+}
+
+func TestScalarAddLikeSubNeg(t *testing.T) {
+	rnd := newRand()
+	for range scalarRounds {
+		x, y := generate(&rnd), generate(&rnd)
+		// Compute t1 = x - y
+		var t1 Scalar
+		t1.Subtract(&x, &y)
+
+		// Compute t2 = -y + x
+		var t2 Scalar
+		t2.Negate(&y)
+		t2.Add(&t2, &x)
+
+		if t1 != t2 || !reduced(&t1) {
+			t.Fatalf("x = %v, y = %v", x, y)
+		}
+	}
+}
+
+func TestScalarNonAdjacentForm(t *testing.T) {
+	var s Scalar
+	_, _ = s.SetCanonicalBytes([]byte{
+		0x1a, 0x0e, 0x97, 0x8a, 0x90, 0xf6, 0x62, 0x2d,
+		0x37, 0x47, 0x02, 0x3f, 0x8a, 0xd8, 0x26, 0x4d,
+		0xa7, 0x58, 0xaa, 0x1b, 0x88, 0xe0, 0x40, 0xd1,
+		0x58, 0x9e, 0x7b, 0x7f, 0x23, 0x76, 0xef, 0x09,
+	})
+
+	expectedNaf := [256]int8{
+		0, 13, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, -9, 0, 0, 0, 0, -11, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1,
+		0, 0, 0, 0, 9, 0, 0, 0, 0, -5, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 11, 0, 0, 0, 0, 11, 0, 0, 0, 0, 0,
+		-9, 0, 0, 0, 0, 0, -3, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 9, 0,
+		0, 0, 0, -15, 0, 0, 0, 0, -7, 0, 0, 0, 0, -9, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 13, 0, 0, 0, 0, 0, -3, 0,
+		0, 0, 0, -11, 0, 0, 0, 0, -7, 0, 0, 0, 0, -13, 0, 0, 0, 0, 11, 0, 0, 0, 0, -9, 0, 0, 0, 0, 0, 1, 0, 0,
+		0, 0, 0, -15, 0, 0, 0, 0, 1, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 13, 0, 0, 0,
+		0, 0, 0, 11, 0, 0, 0, 0, 0, 15, 0, 0, 0, 0, 0, -9, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 7,
+		0, 0, 0, 0, 0, -15, 0, 0, 0, 0, 0, 15, 0, 0, 0, 0, 15, 0, 0, 0, 0, 15, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
+	}
+
+	sNaf := s.nonAdjacentForm(5)
+
+	for i := 0; i < 256; i++ {
+		if expectedNaf[i] != sNaf[i] {
+			t.Errorf("Wrong digit at position %d, got %d, expected %d", i, sNaf[i], expectedNaf[i])
+		}
+	}
+}
+
+func TestScalarEqual(t *testing.T) {
+	scOne, scMinusOne := one(), minusOne()
+	if scOne.Equal(&scMinusOne) == 1 {
+		t.Errorf("scOne.Equal(&scMinusOne) is true")
+	}
+	if scMinusOne.Equal(&scMinusOne) == 0 {
+		t.Errorf("scMinusOne.Equal(&scMinusOne) is false")
+	}
+}

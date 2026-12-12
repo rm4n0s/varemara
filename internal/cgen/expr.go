@@ -78,10 +78,7 @@ func (g *generator) expr(e lower.Expr) string {
 	case *lower.Const:
 		return g.constant(e)
 	case *lower.Zero:
-		if lower.Sizeof(e.Typ) == 0 {
-			return "(" + g.typeName(e.Typ) + "){}"
-		}
-		return "(" + g.typeName(e.Typ) + "){0}"
+		return "(" + g.typeName(e.Typ) + ")" + zeroValue(e.Typ)
 	case *lower.Load:
 		return g.place(e.X)
 	case *lower.AddrOf:

@@ -1,0 +1,345 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/ed25519/ed25519_test.go.
+
+package ed25519
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/sha512"
+	"encoding/hex"
+	"testing"
+)
+
+// The signatures of the tests are memory of context.temp, but for the ones of
+// TestGenerateKey and of varemara_test.vare.
+
+// hexKey returns the private key that s is in base 16.
+func hexKey(t *testing.T, s string) PrivateKey {
+	var k PrivateKey
+	if n := copy(k[:], decodeHex(t, s)); n != PrivateKeySize {
+		t.Fatalf("a key of %d bytes", n)
+	}
+	return k
+}
+
+// decodeHex returns the bytes of s in memory of context.temp.
+func decodeHex(t *testing.T, s string) []byte {
+	b, err := hex.DecodeString(s, context.temp)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	return b
+}
+
+// Go's example Example_ed25519ctx.
+func TestExampleCtx(t *testing.T) {
+	pub, priv, err := GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+
+	msg := decodeHex(t, "54686520717569636b2062726f776e20666f78206a756d7073206f76657220746865206c617a7920646f67")
+
+	sig, err := priv.Sign(nil, msg, &Options{
+		Context: "Example_ed25519ctx",
+	})
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	defer free(sig)
+
+	if err := VerifyWithOptions(pub, msg, sig, &Options{
+		Context: "Example_ed25519ctx",
+	}); err != nil {
+		t.Errorf("invalid signature: %v", err)
+	}
+}
+
+func TestGenerateKey(t *testing.T) {
+	// nil is like using crypto/rand.Reader.
+	public, private, err := GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+
+	if *private.Public().(*PublicKey) != public {
+		t.Errorf("public key doesn't match private key")
+	}
+	seed := private.Seed()
+	defer free(seed)
+	if fromSeed := NewKeyFromSeed(seed); private != fromSeed {
+		t.Errorf("recreating key pair from seed gave different private key")
+	}
+
+	_, k2, err := GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if private == k2 {
+		t.Errorf("GenerateKey returned the same private key twice")
+	}
+
+	// GenerateKey is documented to be the same as NewKeyFromSeed.
+	r := bytes.NewReader(seed)
+	_, k4, err := GenerateKey(&r)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if k4n := NewKeyFromSeed(seed); k4 != k4n {
+		t.Errorf("GenerateKey with seed gave different private key")
+	}
+}
+
+// zeroKey returns the key pair of the seed that is zero.
+func zeroKey() (PublicKey, PrivateKey) {
+	var seed [SeedSize]byte
+	private := NewKeyFromSeed(seed[:])
+	return *private.publicKey(), private
+}
+
+func TestSignVerify(t *testing.T) {
+	public, private := zeroKey()
+
+	message := []byte{'t', 'e', 's', 't', ' ', 'm', 'e', 's', 's', 'a', 'g', 'e'}
+	sig := Sign(private, message, context.temp)
+	if !Verify(public, message, sig) {
+		t.Errorf("valid signature rejected")
+	}
+
+	message[0] ^= 1
+	if Verify(public, message, sig) {
+		t.Errorf("signature of different message accepted")
+	}
+}
+
+func TestSignVerifyHashed(t *testing.T) {
+	// From RFC 8032, Section 7.3
+	private := hexKey(t, "833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf")
+	expectedSig := decodeHex(t, "98a70222f0b8121aa9d30f813d683f809e462b469c7ff87639499bb94e6dae4131f85042463c2a355a2003d062adf5aaa10b8c61e636062aaad11c2a26083406")
+
+	public := *private.Public().(*PublicKey)
+	hash := sha512.Sum512([]byte{'a', 'b', 'c'})
+	sig, err := private.Sign(nil, hash[:], crypto.SHA512, context.temp)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if !bytes.Equal(sig, expectedSig) {
+		t.Error("signature doesn't match test vector")
+	}
+	sig, err = private.Sign(nil, hash[:], &Options{Hash: crypto.SHA512}, context.temp)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if !bytes.Equal(sig, expectedSig) {
+		t.Error("signature doesn't match test vector")
+	}
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA512}); err != nil {
+		t.Errorf("valid signature rejected: %v", err)
+	}
+
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA256}); !err.HasRoute(VerifyWithOptions.UnsupportedHash) {
+		t.Errorf("wrong hash: %s", err.Route())
+	}
+
+	wrongHash := sha512.Sum512([]byte{'a', 'b', 'd'})
+	if err := VerifyWithOptions(public, wrongHash[:], sig, &Options{Hash: crypto.SHA512}); !err.HasRoute(VerifyWithOptions.InvalidSignature) {
+		t.Errorf("different message: %s", err.Route())
+	}
+
+	sig[0] ^= 0xff
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA512}); !err.HasRoute(VerifyWithOptions.InvalidSignature) {
+		t.Errorf("invalid signature: %s", err.Route())
+	}
+	sig[0] ^= 0xff
+	sig[SignatureSize-1] ^= 0xff
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA512}); !err.HasRoute(VerifyWithOptions.InvalidSignature) {
+		t.Errorf("invalid signature: %s", err.Route())
+	}
+
+	// The RFC provides no test vectors for Ed25519ph with context, so just sign
+	// and verify something.
+	sig, err = private.Sign(nil, hash[:], &Options{Hash: crypto.SHA512, Context: "123"}, context.temp)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA512, Context: "123"}); err != nil {
+		t.Errorf("valid signature rejected: %v", err)
+	}
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA512, Context: "321"}); !err.HasRoute(VerifyWithOptions.InvalidSignature) {
+		t.Errorf("wrong context: %s", err.Route())
+	}
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA256, Context: "123"}); !err.HasRoute(VerifyWithOptions.UnsupportedHash) {
+		t.Errorf("wrong hash: %s", err.Route())
+	}
+}
+
+func TestSignVerifyContext(t *testing.T) {
+	// From RFC 8032, Section 7.2
+	private := hexKey(t, "0305334e381af78f141cb666f6199f57bc3495335a256a95bd2a55bf546663f6dfc9425e4f968f7f0c29f0259cf5f9aed6851c2bb4ad8bfb860cfee0ab248292")
+	expectedSig := decodeHex(t, "55a4cc2f70a54e04288c5f4cd1e45a7bb520b36292911876cada7323198dd87a8b36950b95130022907a7fb7c4e9b2d5f6cca685a587b4b21f4b888e4e7edb0d")
+	message := decodeHex(t, "f726936d19c800494e3fdaff20b276a8")
+	ctx := "foo"
+
+	public := *private.Public().(*PublicKey)
+	sig, err := private.Sign(nil, message, &Options{Context: ctx}, context.temp)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if !bytes.Equal(sig, expectedSig) {
+		t.Error("signature doesn't match test vector")
+	}
+	if err := VerifyWithOptions(public, message, sig, &Options{Context: ctx}); err != nil {
+		t.Errorf("valid signature rejected: %v", err)
+	}
+
+	if err := VerifyWithOptions(public, []byte{'b', 'a', 'r'}, sig, &Options{Context: ctx}); err == nil {
+		t.Errorf("signature of different message accepted")
+	}
+	if err := VerifyWithOptions(public, message, sig, &Options{Context: "bar"}); err == nil {
+		t.Errorf("signature with different context accepted")
+	}
+
+	sig[0] ^= 0xff
+	if err := VerifyWithOptions(public, message, sig, &Options{Context: ctx}); err == nil {
+		t.Errorf("invalid signature accepted")
+	}
+	sig[0] ^= 0xff
+	sig[SignatureSize-1] ^= 0xff
+	if err := VerifyWithOptions(public, message, sig, &Options{Context: ctx}); err == nil {
+		t.Errorf("invalid signature accepted")
+	}
+}
+
+func TestCryptoSigner(t *testing.T) {
+	public, private := zeroKey()
+
+	var signer crypto.Signer = &private
+
+	publicInterface := signer.Public()
+	public2, ok := publicInterface.(*PublicKey)
+	if !ok {
+		t.Fatalf("expected *PublicKey from Public()")
+	}
+
+	if public != *public2 {
+		t.Errorf("public keys do not match: original:%x vs Public():%x", public, *public2)
+	}
+
+	message := []byte{'m', 'e', 's', 's', 'a', 'g', 'e'}
+	var noHash crypto.Hash
+	signature, err := signer.Sign(nil, message, noHash, context.temp)
+	if err != nil {
+		t.Fatalf("error from Sign(): %v", err)
+	}
+
+	signature2, err := signer.Sign(nil, message, &Options{Hash: noHash}, context.temp)
+	if err != nil {
+		t.Fatalf("error from Sign(): %v", err)
+	}
+	if !bytes.Equal(signature, signature2) {
+		t.Errorf("signatures keys do not match")
+	}
+
+	if !Verify(public, message, signature) {
+		t.Errorf("Verify failed on signature from Sign()")
+	}
+
+	// crypto.SignMessage signs the message as it is.
+	signature3, err := crypto.SignMessage(signer, nil, message, noHash, context.temp)
+	if err != nil || !bytes.Equal(signature, signature3) {
+		t.Errorf("SignMessage gives %x, %v", signature3, err)
+	}
+}
+
+func TestEqual(t *testing.T) {
+	public, private, err := GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+
+	if !public.Equal(public) || !public.Equal(&public) {
+		t.Errorf("public key is not equal to itself: %x", public)
+	}
+	if !public.Equal(private.Public()) {
+		t.Errorf("private.Public() is not Equal to public: %x", public)
+	}
+	if !private.Equal(&private) || !private.Equal(private) {
+		t.Error("private key is not equal to itself")
+	}
+
+	otherPub, otherPriv, err := GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	if public.Equal(otherPub) || public.Equal(&otherPub) || public.Equal(&private) || public.Equal(nil) {
+		t.Errorf("different public keys are Equal")
+	}
+	if private.Equal(&otherPriv) || private.Equal(otherPriv) || private.Equal(&public) {
+		t.Errorf("different private keys are Equal")
+	}
+}
+
+func TestGolden(t *testing.T) {
+	for i := range goldenSignatures {
+		line := &goldenSignatures[i]
+		seed := decodeHex(t, line.seed)
+		msg := decodeHex(t, line.message)
+		sig := decodeHex(t, line.signature)
+		var pubKey PublicKey
+		copy(pubKey[:], decodeHex(t, line.public))
+
+		var priv PrivateKey
+		copy(priv[:], seed)
+		copy(priv[32:], pubKey[:])
+
+		sig2 := Sign(priv, msg, context.temp)
+		if !bytes.Equal(sig, sig2) {
+			t.Errorf("different signature result on line %d: %x vs %x", i+1, sig, sig2)
+		}
+
+		if !Verify(pubKey, msg, sig2) {
+			t.Errorf("signature failed to verify on line %d", i+1)
+		}
+
+		priv2 := NewKeyFromSeed(priv[:32])
+		if priv != priv2 {
+			t.Errorf("recreating key pair gave different private key on line %d: %x vs %x", i+1, priv, priv2)
+		}
+
+		if pubKey2 := priv2.Public().(*PublicKey); pubKey != *pubKey2 {
+			t.Errorf("recreating key pair gave different public key on line %d: %x vs %x", i+1, pubKey, *pubKey2)
+		}
+
+		if seed2 := priv2.Seed(context.temp); !bytes.Equal(seed, seed2) {
+			t.Errorf("recreating key pair gave different seed on line %d: %x vs %x", i+1, seed, seed2)
+		}
+	}
+}
+
+func TestMalleability(t *testing.T) {
+	// https://tools.ietf.org/html/rfc8032#section-5.1.7 adds an additional test
+	// that s be in [0, order). This prevents someone from adding a multiple of
+	// order to s and obtaining a second valid signature for the same message.
+	msg := []byte{0x54, 0x65, 0x73, 0x74}
+	sig := []byte{
+		0x7c, 0x38, 0xe0, 0x26, 0xf2, 0x9e, 0x14, 0xaa, 0xbd, 0x05, 0x9a,
+		0x0f, 0x2d, 0xb8, 0xb0, 0xcd, 0x78, 0x30, 0x40, 0x60, 0x9a, 0x8b,
+		0xe6, 0x84, 0xdb, 0x12, 0xf8, 0x2a, 0x27, 0x77, 0x4a, 0xb0, 0x67,
+		0x65, 0x4b, 0xce, 0x38, 0x32, 0xc2, 0xd7, 0x6f, 0x8f, 0x6f, 0x5d,
+		0xaf, 0xc0, 0x8d, 0x93, 0x39, 0xd4, 0xee, 0xf6, 0x76, 0x57, 0x33,
+		0x36, 0xa5, 0xc5, 0x1e, 0xb6, 0xf9, 0x46, 0xb3, 0x1d,
+	}
+	publicKey := PublicKey{
+		0x7d, 0x4d, 0x0e, 0x7f, 0x61, 0x53, 0xa6, 0x9b, 0x62, 0x42, 0xb5,
+		0x22, 0xab, 0xbe, 0xe6, 0x85, 0xfd, 0xa4, 0x42, 0x0f, 0x88, 0x34,
+		0xb1, 0x08, 0xc3, 0xbd, 0xae, 0x36, 0x9e, 0xf5, 0x49, 0xfa,
+	}
+
+	if Verify(publicKey, msg, sig) {
+		t.Fatal("non-canonical signature accepted")
+	}
+}

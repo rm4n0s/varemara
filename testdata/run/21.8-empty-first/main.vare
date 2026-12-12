@@ -1,0 +1,47 @@
+// A struct that starts with a field without a size, as the Point of
+// crypto/internal/edwards25519, which cannot be compared because of it: its zero
+// value in C is not "{0}", since that zero has no place there.
+package main
+
+type incomparable [0]func()
+
+type Point struct {
+	_    incomparable
+	x, y int
+}
+
+type nothing struct{}
+
+type Holder struct {
+	first nothing
+	p     Point
+	list  [2]Point
+}
+
+// Variables of the package: all zero, and data.
+var zero Point
+var points [2]Point
+var start = Point{x: 5}
+var starts = [3]Point{1: {y: 7}}
+var holder = Holder{p: Point{y: 9}}
+
+func make3() Point {
+	var p Point
+	p.x = 3
+	return p
+}
+
+func main() {
+	p := Point{}
+	println(p.x, p.y)
+	p = make3()
+	println(p.x, zero.x, points[1].y)
+	println(start.x, start.y, starts[0].x, starts[1].y, starts[2].y)
+	println(holder.p.y, holder.list[1].x)
+	p = Point{}
+	var none incomparable
+	println(p.x, len(none))
+	h := Holder{p: make3()}
+	holder = Holder{}
+	println(h.p.x, holder.p.y)
+}
