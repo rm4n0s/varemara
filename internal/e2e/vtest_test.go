@@ -31,7 +31,9 @@ var threadPackages = map[string]bool{
 	"std/encoding/base32": true,
 	"std/regexp":          true,
 	// A pipe between a thread that compresses and the test that reads.
+	// Pipes between a thread that compresses and the test that reads.
 	"std/compress/zlib": true,
+	"std/compress/lzw":  true,
 }
 
 // libraryVariants returns the variants for the tests of the package of

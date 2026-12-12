@@ -1,0 +1,381 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/compress/lzw/reader.go.
+
+// Package lzw implements the Lempel-Ziv-Welch compressed data format,
+// described in T. A. Welch, “A Technique for High-Performance Data
+// Compression”, Computer, 17(6) (June 1984), pp 8-19.
+//
+// In particular, it implements LZW as used by the GIF and PDF file
+// formats, which means variable-width codes up to 12 bits and the first
+// two non-literal codes are a clear code and an EOF code.
+//
+// The TIFF file format uses a similar but incompatible version of the LZW
+// algorithm. See the [golang.org/x/image/tiff/lzw] package for an
+// implementation.
+package lzw
+
+// TODO(nigeltao): check that PDF uses LZW in the same way as GIF,
+// modulo LSB/MSB packing order.
+
+import (
+	"bufio"
+	"io"
+	"mem"
+)
+
+// Order specifies the bit ordering in an LZW data stream.
+type Order int
+
+const (
+	// LSB means Least Significant Bits first, as used in the GIF file format.
+	LSB Order = iota
+	// MSB means Most Significant Bits first, as used in the TIFF and PDF
+	// file formats.
+	MSB
+)
+
+const (
+	maxWidth           = 12
+	decoderInvalidCode = 0xffff
+	flushBuffer        = 1 << maxWidth
+)
+
+// Reader is an [io.Reader] which can be used to read compressed data in the
+// LZW format.
+//
+// The zero value is a closed reader, which Reset opens. A Reader owns memory
+// from NewReader, or from Reset, until Close. A copy of it is another name
+// for the same reader, of which one is closed.
+type Reader struct {
+	d     *decoder // nil when the reader is closed
+	alloc mem.Allocator
+}
+
+// A readEnd says what stopped a decoder: the field err of Go's Reader.
+type readEnd uint8
+
+const (
+	readOK            readEnd = iota
+	readEOF                   // the code of the end: io.EOF in Go
+	readUnexpectedEOF         // the input ended before: io.ErrUnexpectedEOF in Go
+	readInvalidCode           // "lzw: invalid code" in Go
+	readBadOrder              // "lzw: unknown order" in Go
+	readBadLitWidth           // "lzw: litWidth %d out of range" in Go
+	readError                 // the input failed, with the error that the decoder holds
+)
+
+// A decoder is the state of a Reader: Go's type Reader.
+type decoder struct {
+	r        io.ByteReader
+	rBuf     bufio.Reader // made if provided io.Reader does not implement io.ByteReader
+	bits     uint32
+	nBits    uint
+	width    uint
+	read     func(*decoder) (uint16, bool) // readLSB or readMSB
+	litWidth int                           // width in bits of literal codes
+	order    Order
+	end      readEnd
+	err      error // for readError: the error of r
+
+	// The first 1<<litWidth codes are literal codes.
+	// The next two codes mean clear and EOF.
+	// Other valid codes are in the range [lo, hi] where lo := clear + 2,
+	// with the upper bound incrementing on each code seen.
+	//
+	// overflow is the code at which hi overflows the code width. It always
+	// equals 1 << width.
+	//
+	// last is the most recently seen code, or decoderInvalidCode.
+	//
+	// An invariant is that hi < overflow.
+	clear, eof, hi, overflow, last uint16
+
+	// Each code c in [lo, hi] expands to two or more bytes. For c != hi:
+	//   suffix[c] is the last of these bytes.
+	//   prefix[c] is the code for all but the last byte.
+	//   This code can either be a literal code or another code in [lo, c).
+	// The c == hi case is a special case.
+	suffix [1 << maxWidth]uint8
+	prefix [1 << maxWidth]uint16
+
+	// output is the temporary output buffer.
+	// Literal codes are accumulated from the start of the buffer.
+	// Non-literal codes decode to a sequence of suffixes that are first
+	// written right-to-left from the end of the buffer before being copied
+	// to the start of the buffer.
+	// It is flushed when it contains >= 1<<maxWidth bytes,
+	// so that there is always room to decode an entire code.
+	output [2 * 1 << maxWidth]byte
+	o      int    // write index into output
+	toRead []byte // bytes to return from Read
+
+	alloc mem.Allocator // the memory of the decoder and its buffer
+}
+
+// readFailed keeps what stopped a read of r.r. The end of the input is an
+// unexpected one: the data has a code for its end.
+func (r *decoder) readFailed(err error) {
+	if err.Tag == io.ByteReader.ReadByte.EOF {
+		r.end = readUnexpectedEOF
+		return
+	}
+	r.end = readError
+	r.err = err.Clone()
+}
+
+// readLSB returns the next code for "Least Significant Bits first" data.
+// When there is none, it returns false, and r.end says why.
+func (r *decoder) readLSB() (uint16, bool) {
+	for r.nBits < r.width {
+		x, err := r.r.ReadByte()
+		if err != nil {
+			r.readFailed(err)
+			return 0, false
+		}
+		r.bits |= uint32(x) << r.nBits
+		r.nBits += 8
+	}
+	code := uint16(r.bits & (1<<r.width - 1))
+	r.bits >>= r.width
+	r.nBits -= r.width
+	return code, true
+}
+
+// readMSB returns the next code for "Most Significant Bits first" data.
+func (r *decoder) readMSB() (uint16, bool) {
+	for r.nBits < r.width {
+		x, err := r.r.ReadByte()
+		if err != nil {
+			r.readFailed(err)
+			return 0, false
+		}
+		r.bits |= uint32(x) << (24 - r.nBits)
+		r.nBits += 8
+	}
+	code := uint16(r.bits >> (32 - r.width))
+	r.bits <<= r.width
+	r.nBits -= r.width
+	return code, true
+}
+
+// Read implements io.Reader, reading uncompressed bytes from its underlying reader.
+//
+// It returns bytes or fails, never both: what was decoded before a failure
+// comes first, and the next Read fails. It fails with EOF after the code of
+// the end; with UnexpectedEOF when the input ends before it; with InvalidCode
+// when a code has no meaning yet; with BadOrder and BadLitWidth when the
+// Reader was made or reset with an order or a litWidth that there is not,
+// which is the metadata "order" or "litWidth"; with the error of the input as
+// it is; and with Closed after Close. Every later Read fails in the same way.
+func (r *Reader) Read(b []byte) int cant EOF, UnexpectedEOF, InvalidCode, BadOrder, BadLitWidth, Closed {
+	if r.d == nil {
+		fail Closed("lzw: reader/writer is closed")
+	}
+	for {
+		if len(r.d.toRead) > 0 {
+			n := copy(b, r.d.toRead)
+			r.d.toRead = r.d.toRead[n:]
+			return n
+		}
+		switch r.d.end {
+		case readEOF:
+			fail EOF("EOF")
+		case readUnexpectedEOF:
+			fail UnexpectedEOF("unexpected EOF")
+		case readInvalidCode:
+			fail InvalidCode("lzw: invalid code")
+		case readBadOrder:
+			fail BadOrder("lzw: unknown order", order: int(r.d.order))
+		case readBadLitWidth:
+			fail BadLitWidth("lzw: litWidth out of range", litWidth: r.d.litWidth)
+		case readError:
+			fail r.d.err.Clone()
+		}
+		r.d.decode()
+	}
+}
+
+// decode decompresses bytes from r and leaves them in d.toRead.
+// read specifies how to decode bytes into codes.
+// litWidth is the width in bits of literal codes.
+func (r *decoder) decode() {
+	// Loop over the code stream, converting codes into decompressed bytes.
+loop:
+	for {
+		code, ok := r.read(r)
+		if !ok {
+			break
+		}
+		switch {
+		case code < r.clear:
+			// We have a literal code.
+			r.output[r.o] = uint8(code)
+			r.o++
+			if r.last != decoderInvalidCode {
+				// Save what the hi code expands to.
+				r.suffix[r.hi] = uint8(code)
+				r.prefix[r.hi] = r.last
+			}
+		case code == r.clear:
+			r.width = 1 + uint(r.litWidth)
+			r.hi = r.eof
+			r.overflow = 1 << r.width
+			r.last = decoderInvalidCode
+			continue
+		case code == r.eof:
+			r.end = readEOF
+			break loop
+		case code <= r.hi:
+			c, i := code, len(r.output)-1
+			if code == r.hi && r.last != decoderInvalidCode {
+				// code == hi is a special case which expands to the last expansion
+				// followed by the head of the last expansion. To find the head, we walk
+				// the prefix chain until we find a literal code.
+				c = r.last
+				for c >= r.clear {
+					c = r.prefix[c]
+				}
+				r.output[i] = uint8(c)
+				i--
+				c = r.last
+			}
+			// Copy the suffix chain into output and then write that to w.
+			for c >= r.clear {
+				r.output[i] = r.suffix[c]
+				i--
+				c = r.prefix[c]
+			}
+			r.output[i] = uint8(c)
+			r.o += copy(r.output[r.o:], r.output[i:])
+			if r.last != decoderInvalidCode {
+				// Save what the hi code expands to.
+				r.suffix[r.hi] = uint8(c)
+				r.prefix[r.hi] = r.last
+			}
+		default:
+			r.end = readInvalidCode
+			break loop
+		}
+		r.last, r.hi = code, r.hi+1
+		if r.hi >= r.overflow {
+			if r.hi > r.overflow {
+				panic("unreachable")
+			}
+			if r.width == maxWidth {
+				r.last = decoderInvalidCode
+				// Undo the d.hi++ a few lines above, so that (1) we maintain
+				// the invariant that d.hi < d.overflow, and (2) d.hi does not
+				// eventually overflow a uint16.
+				r.hi--
+			} else {
+				r.width++
+				r.overflow = 1 << r.width
+			}
+		}
+		if r.o >= flushBuffer {
+			break
+		}
+	}
+	// Flush pending output.
+	r.toRead = r.output[:r.o]
+	r.o = 0
+}
+
+// Close closes the [Reader], gives its memory back, and makes any future read
+// operation fail with Closed.
+// It does not close the underlying [io.Reader]. It never fails.
+func (r *Reader) Close() cant {
+	if r.d != nil {
+		r.d.free()
+		r.d = nil
+	}
+}
+
+// Reset clears the [Reader]'s state and allows it to be reused again
+// as a new [Reader].
+//
+// Allocates: after Close the memory is taken again, from the allocator of
+// NewReader, and Close gives it back.
+func (r *Reader) Reset(src io.Reader, order Order, litWidth int) {
+	if r.alloc == nil {
+		r.alloc = context.allocator // a Reader that was never made
+	}
+	if r.d == nil {
+		r.d = new(decoder, r.alloc)
+		r.d.alloc = r.alloc
+	}
+	r.d.init(src, order, litWidth)
+}
+
+// NewReader creates a new [Reader].
+// Reads from the returned Reader read and decompress data from r.
+// If r does not also implement [io.ByteReader],
+// the decompressor may read more data than necessary from r.
+// It is the caller's responsibility to call Close on the Reader when
+// finished reading.
+// The number of bits to use for literal codes, litWidth, must be in the
+// range [2,8] and is typically 8. It must equal the litWidth
+// used during compression.
+//
+// The Reader is a value: its address is the [io.ReadCloser] that it is used
+// as. An order or a litWidth that there is not is the failure of its Read.
+//
+// Allocates: the reader is a block of a of 20 KB, with 4 KB more when r does
+// not implement [io.ByteReader]. [Reader.Close] gives them back.
+func NewReader(r io.Reader, order Order, litWidth int, a mem.Allocator = context.allocator) Reader {
+	rd := Reader{alloc: a}
+	rd.Reset(r, order, litWidth)
+	return rd
+}
+
+// free gives the decoder back to its allocator, with its buffer and its error.
+func (r *decoder) free() {
+	r.rBuf.Free()
+	free(r.err)
+	a := r.alloc
+	free(r, a)
+}
+
+func (r *decoder) init(src io.Reader, order Order, litWidth int) {
+	r.r = nil
+	r.bits = 0
+	r.nBits = 0
+	r.end = readOK
+	r.err = nil
+	r.o = 0
+	r.toRead = nil
+	r.order = order
+	r.litWidth = litWidth
+	switch order {
+	case LSB:
+		r.read = (*decoder).readLSB
+	case MSB:
+		r.read = (*decoder).readMSB
+	default:
+		r.end = readBadOrder
+		return
+	}
+	if litWidth < 2 || 8 < litWidth {
+		r.end = readBadLitWidth
+		return
+	}
+
+	br, ok := src.(io.ByteReader)
+	if !ok && src != nil {
+		if r.rBuf.Size() > 0 {
+			r.rBuf.Reset(src)
+		} else {
+			r.rBuf = bufio.NewReader(src, r.alloc)
+		}
+		br = &r.rBuf
+	}
+	r.r = br
+	r.width = 1 + uint(litWidth)
+	r.clear = uint16(1) << uint(litWidth)
+	r.eof, r.hi = r.clear+1, r.clear+1
+	r.overflow = uint16(1) << r.width
+	r.last = decoderInvalidCode
+}

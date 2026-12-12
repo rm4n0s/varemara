@@ -1,0 +1,327 @@
+package lzw
+
+import (
+	"bufio"
+	"bytes"
+	"hash/crc32"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+// What the tests of the package share, and the tests that are not in Go.
+
+// text returns the bytes of b as a string in temporary memory.
+func text(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// bytesOf returns the bytes of s, in temporary memory.
+func bytesOf(s string) []byte { return strings.Bytes(s, context.temp) }
+
+// A fullWriter fails every write after the first `good` ones.
+type fullWriter struct{ good int }
+
+func (w *fullWriter) Write(p []byte) int cant Full {
+	if w.good == 0 {
+		fail Full("no room")
+	}
+	w.good--
+	return len(p)
+}
+
+// A lostReader gives the bytes of src, three at a time, and then fails.
+type lostReader struct{ src []byte }
+
+func (r *lostReader) Read(p []byte) int cant Lost {
+	if len(r.src) == 0 {
+		fail Lost("connection lost")
+	}
+	if len(p) > 3 {
+		p = p[:3]
+	}
+	n := copy(p, r.src)
+	r.src = r.src[n:]
+	return n
+}
+
+// An output is the length and the CRC-32 of what Go 1.27.3 writes.
+type output struct {
+	size int
+	crc  uint32
+}
+
+// goOutputs was printed by a program in Go: what it writes in the orders LSB
+// and MSB for a file whose bytes are cut to litWidth bits.
+var goOutputs = []struct {
+	file     string
+	litWidth int
+	want     [2]output
+}{
+	{"gettysburg.txt", 2, [2]output{{441, 0x7959e7e8}, {441, 0x94a58b54}}},
+	{"gettysburg.txt", 3, [2]output{{634, 0x5825aa1c}, {634, 0x24152713}}},
+	{"gettysburg.txt", 4, [2]output{{771, 0x84e7e4c4}, {771, 0x76cbebc2}}},
+	{"gettysburg.txt", 5, [2]output{{860, 0x1345d5fa}, {860, 0xf7484a8a}}},
+	{"gettysburg.txt", 6, [2]output{{891, 0x938197c2}, {891, 0x9a8cfb5c}}},
+	{"gettysburg.txt", 7, [2]output{{924, 0x29484daf}, {924, 0x10c1c4df}}},
+	{"gettysburg.txt", 8, [2]output{{959, 0xf94c9bcc}, {959, 0x9e0a5954}}},
+	{"e.txt", 2, [2]output{{28448, 0xfb25b7b4}, {28448, 0x1002c500}}},
+	{"e.txt", 3, [2]output{{42815, 0x64845a53}, {42815, 0xa4a3c3cc}}},
+	{"e.txt", 4, [2]output{{48984, 0x5e51c1a1}, {48984, 0x33dbc02f}}},
+	{"e.txt", 5, [2]output{{49067, 0xb593a424}, {49067, 0xaae92439}}},
+	{"e.txt", 6, [2]output{{49361, 0xb7880ce7}, {49361, 0x354cdbbc}}},
+	{"e.txt", 7, [2]output{{49732, 0xaa0fc75c}, {49732, 0xb44518b2}}},
+	{"e.txt", 8, [2]output{{50608, 0xd09858a8}, {50608, 0x7e9078e1}}},
+}
+
+// TestSameAsGo: what a Writer writes is what Go's writes, byte for byte.
+func TestSameAsGo(t *testing.T) {
+	for _, tt := range goOutputs {
+		data, err := os.ReadFile(strings.Concat(context.temp, "../testdata/", tt.file), context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range data {
+			data[i] &= byte(1<<uint(tt.litWidth) - 1)
+		}
+		for _, order := range []Order{LSB, MSB} {
+			var b bytes.Buffer
+			defer b.Free()
+			w := NewWriter(&b, order, tt.litWidth)
+			_, _ = w.Write(data[:700])
+			_, _ = w.Write(data[700:])
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			want := tt.want[int(order)]
+			if got := (output{b.Len(), crc32.ChecksumIEEE(b.Bytes())}); got != want {
+				t.Errorf("%s, order %d, litWidth %d: %d bytes with CRC %08x, Go writes %d with %08x", tt.file, int(order), tt.litWidth, got.size, got.crc, want.size, want.crc)
+			}
+			r := NewReader(&b, order, tt.litWidth)
+			got, err := io.ReadAll(&r, context.temp)
+			if err != nil || !bytes.Equal(got, data) {
+				t.Errorf("%s, order %d, litWidth %d: read back %d bytes, %v", tt.file, int(order), tt.litWidth, len(got), err)
+			}
+			_ = r.Close()
+		}
+	}
+}
+
+// TestWrongArguments: an order or a litWidth that there is not is the failure
+// of every call but the constructor, until Reset.
+func TestWrongArguments(t *testing.T) {
+	var buf [10]byte
+	r := NewReader(nil, 2, 8)
+	for range 2 {
+		_, err := r.Read(buf[:])
+		if !err.HasRoute(Reader.Read.BadOrder) {
+			t.Errorf("Read in the order 2: %s", err.Route())
+		}
+		if order, _ := err.Int("order"); order != 2 {
+			t.Errorf("order = %d", order)
+		}
+	}
+	for _, litWidth := range []int{1, 9, -1} {
+		r.Reset(nil, LSB, litWidth)
+		_, err := r.Read(buf[:])
+		if !err.HasRoute(Reader.Read.BadLitWidth) {
+			t.Errorf("Read with the litWidth %d: %s", litWidth, err.Route())
+		}
+		if got, _ := err.Int("litWidth"); got != int64(litWidth) {
+			t.Errorf("litWidth = %d, want %d", got, litWidth)
+		}
+	}
+	in := strings.NewReader("\x80Hi\x81")
+	r.Reset(&in, LSB, 7)
+	if n, err := r.Read(buf[:]); err != nil || text(buf[:n]) != "Hi" {
+		t.Errorf("Read after Reset: %q, %v", buf[:n], err)
+	}
+	_ = r.Close()
+	_, err := r.Read(buf[:])
+	if !err.HasRoute(Reader.Read.Closed) {
+		t.Errorf("Read after Close: %s", err.Route())
+	}
+	if err := r.Close(); err != nil {
+		t.Errorf("a second Close: %s", err.Route())
+	}
+
+	w := NewWriter(io.Discard, 2, 8)
+	for range 2 {
+		_, err := w.Write(nil)
+		if !err.HasRoute(Writer.Write.BadOrder) {
+			t.Errorf("Write in the order 2: %s", err.Route())
+		}
+	}
+	err = w.Close()
+	if !err.HasRoute(Writer.Close->Writer.Write.BadOrder) {
+		t.Errorf("Close in the order 2: %s", err.Route())
+	}
+	for _, litWidth := range []int{1, 9, -1} {
+		w.Reset(io.Discard, MSB, litWidth)
+		_, err := w.Write(nil)
+		if !err.HasRoute(Writer.Write.BadLitWidth) {
+			t.Errorf("Write with the litWidth %d: %s", litWidth, err.Route())
+		}
+		if got, _ := err.Int("litWidth"); got != int64(litWidth) {
+			t.Errorf("litWidth = %d, want %d", got, litWidth)
+		}
+	}
+	_ = w.Close()
+	_, err = w.Write(nil)
+	if !err.HasRoute(Writer.Write.Closed) {
+		t.Errorf("Write after Close: %s", err.Route())
+	}
+	if err := w.Close(); err != nil {
+		t.Errorf("a second Close: %s", err.Route())
+	}
+}
+
+// TestReaderEnds: a code without a meaning, an input that is cut, and one
+// that fails, after the bytes that came before.
+func TestReaderEnds(t *testing.T) {
+	var buf [10]byte
+	in := strings.NewReader("\x80Hi\x90")
+	r := NewReader(&in, LSB, 7)
+	defer func() { _ = r.Close() }()
+	if n, err := r.Read(buf[:]); err != nil || text(buf[:n]) != "Hi" {
+		t.Errorf("the bytes before: %q, %v", buf[:n], err)
+	}
+	for range 2 {
+		_, err := r.Read(buf[:])
+		if !err.HasRoute(Reader.Read.InvalidCode) {
+			t.Errorf("a code without a meaning: %s", err.Route())
+		}
+	}
+	in = strings.NewReader("\x80")
+	r.Reset(&in, LSB, 7)
+	_, err := r.Read(buf[:])
+	if !err.HasRoute(Reader.Read.UnexpectedEOF) {
+		t.Errorf("an input that is cut: %s", err.Route())
+	}
+	in = strings.NewReader("\x80\x81")
+	r.Reset(&in, LSB, 7)
+	_, err = r.Read(buf[:])
+	if !err.HasRoute(Reader.Read.EOF) {
+		t.Errorf("no bytes: %s", err.Route())
+	}
+	lost := lostReader{bytesOf("\x80Hello")}
+	r.Reset(&lost, LSB, 7)
+	if n, err := r.Read(buf[:]); err != nil || text(buf[:n]) != "Hello" {
+		t.Errorf("the bytes before: %q, %v", buf[:n], err)
+	}
+	for range 2 {
+		_, err = r.Read(buf[:])
+		if err == nil || err.Tag != lostReader.Read.Lost {
+			t.Errorf("an input that fails: %v", err)
+		}
+	}
+}
+
+// A byteWriter has what the encoder asks for, and fails every byte after the
+// first `good` ones, or the Flush.
+type byteWriter struct{ good int }
+
+func (w *byteWriter) WriteByte(c byte) cant Full {
+	if w.good == 0 {
+		fail Full("no room")
+	}
+	w.good--
+}
+
+func (w *byteWriter) Flush() cant NotFlushed { fail NotFlushed("not flushed") }
+
+func (w *byteWriter) Write(p []byte) int cant Unused { fail Unused("Write is not called") }
+
+// TestWriterPassesOn stops a writer at each byte that it writes, at its
+// Flush, and behind the buffer that it makes for another writer.
+func TestWriterPassesOn(t *testing.T) {
+	data := bytesOf(strings.Repeat("a tag of a route, ", 40, context.temp))
+	var b bytes.Buffer
+	defer b.Free()
+	w := NewWriter(&b, MSB, 7)
+	_, _ = w.Write(data)
+	_ = w.Close()
+	for good := 0; good <= b.Len(); good++ {
+		w.Reset(&byteWriter{good}, MSB, 7)
+		_, werr := w.Write(data)
+		_, again := w.Write(data[:1])
+		if werr != nil && (werr.Tag != byteWriter.WriteByte.Full || again == nil || again.Tag != werr.Tag) {
+			t.Errorf("%d bytes: Write: %s, then %v", good, werr.Route(), again)
+		}
+		if good == 0 && werr == nil {
+			t.Errorf("no room, and no failure")
+		}
+		cerr := w.Close()
+		if cerr == nil {
+			t.Errorf("%d bytes: Close passed", good)
+		} else if cerr.Tag != byteWriter.WriteByte.Full {
+			// The second Write made the stream longer, by a byte at most.
+			if cerr.Tag != byteWriter.Flush.NotFlushed || good < b.Len() {
+				t.Errorf("%d bytes: Close: %s", good, cerr.Route())
+			}
+		}
+	}
+
+	w.Reset(&fullWriter{0}, LSB, 8)
+	_, err := w.Write(data)
+	if err != nil {
+		t.Errorf("a Write that fits into the buffer: %s", err.Route())
+	}
+	err = w.Close()
+	if err == nil || err.Tag != fullWriter.Write.Full {
+		t.Errorf("Close: %v", err)
+	}
+
+	// A bufio.Writer is used as it is, and is flushed by Close.
+	b.Reset()
+	bw := bufio.NewWriter(&b)
+	defer bw.Free()
+	w.Reset(&bw, LSB, 7)
+	_, _ = w.Write(bytesOf("Hi"))
+	if b.Len() != 0 {
+		t.Errorf("%d bytes before Close", b.Len())
+	}
+	_ = w.Close()
+	if b.String() != "\x80Hi\x81" {
+		t.Errorf("wrote %q", b.String())
+	}
+}
+
+// TestMemory: everything comes from the allocator of the constructor, and
+// Close gives it back; a Reset without a Close before it uses it again.
+func TestMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	data := bytesOf("a tag of a route")
+	var b bytes.Buffer
+	defer b.Free()
+	w := NewWriter(&b, LSB, 8, track)
+	if track.Live() != 2 || track.Bytes() > 70*mem.KB {
+		t.Errorf("a writer is %d blocks, %d bytes", track.Live(), track.Bytes())
+	}
+	_, _ = w.Write(data)
+	w.Reset(&b, LSB, 8)
+	_, _ = w.Write(data)
+	if track.Live() != 2 {
+		t.Errorf("%d blocks after Reset", track.Live())
+	}
+	_ = w.Close()
+
+	in, again := lostReader{b.Bytes()}, lostReader{b.Bytes()}
+	r := NewReader(&in, LSB, 8, track)
+	if track.Live() != 2 || track.Bytes() > 26*mem.KB {
+		t.Errorf("a reader is %d blocks, %d bytes", track.Live(), track.Bytes())
+	}
+	r.Reset(&again, LSB, 8)
+	got, err := io.ReadAll(&r, context.temp)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Errorf("read %q, %v", got, err)
+	}
+	if track.Live() != 2 {
+		t.Errorf("%d blocks after Reset", track.Live())
+	}
+	_ = r.Close()
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks after Close, %d double frees", track.Live(), track.DoubleFrees())
+	}
+}

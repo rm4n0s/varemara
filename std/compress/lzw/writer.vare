@@ -1,0 +1,411 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/compress/lzw/writer.go.
+
+package lzw
+
+import (
+	"bufio"
+	"io"
+	"mem"
+)
+
+// A writer is a buffered, flushable writer.
+type writer interface {
+	io.ByteWriter
+	Flush() cant
+}
+
+const (
+	// A code is a 12 bit value, stored as a uint32 when encoding to avoid
+	// type conversions when shifting bits.
+	maxCode     = 1<<12 - 1
+	invalidCode = 1<<32 - 1
+	// There are 1<<12 possible codes, which is an upper bound on the number of
+	// valid hash table entries at any given point in time. tableSize is 4x that.
+	tableSize = 4 * 1 << 12
+	tableMask = tableSize - 1
+	// A hash table entry is a uint32. Zero is an invalid entry since the
+	// lower 12 bits of a valid entry must be a non-literal code.
+	invalidEntry = 0
+)
+
+// Writer is an LZW compressor. It writes the compressed form of the data
+// to an underlying writer (see [NewWriter]).
+//
+// The zero value is a closed writer, which Reset opens. A Writer owns memory
+// from NewWriter, or from Reset, until Close. A copy of it is another name
+// for the same writer, of which one is closed.
+type Writer struct {
+	e     *encoder // nil when the writer is closed
+	alloc mem.Allocator
+}
+
+// A writeEnd says what stopped an encoder: the field err of Go's Writer.
+type writeEnd uint8
+
+const (
+	writeOK           writeEnd = iota
+	writeByteTooLarge          // "lzw: input byte too large for the litWidth" in Go
+	writeBadOrder              // "lzw: unknown order" in Go
+	writeBadLitWidth           // "lzw: litWidth %d out of range" in Go
+	writeError                 // the writer underneath failed, with the error that the encoder holds
+)
+
+// An encoder is the state of a Writer: Go's type Writer.
+type encoder struct {
+	// w is the writer that compressed bytes are written to.
+	w    writer
+	wBuf bufio.Writer // made if provided io.Writer is no writer
+	// litWidth is the width in bits of literal codes.
+	litWidth uint
+	// order, write, bits, nBits and width are the state for
+	// converting a code stream into a byte stream.
+	order Order
+	write func(*encoder, uint32) bool
+	nBits uint
+	width uint
+	bits  uint32
+	// hi is the code implied by the next code emission.
+	// overflow is the code at which hi overflows the code width.
+	hi, overflow uint32
+	// savedCode is the accumulated code at the end of the most recent Write
+	// call. It is equal to invalidCode if there was no such call.
+	savedCode uint32
+	// end and err are the first error encountered during writing. badByte
+	// and badWidth are what is wrong, for the metadata of the error.
+	end      writeEnd
+	err      error
+	badByte  byte
+	badWidth int
+	// table is the hash table from 20-bit keys to 12-bit values. Each table
+	// entry contains key<<12|val and collisions resolve by linear probing.
+	// The keys consist of a 12-bit code prefix and an 8-bit byte suffix.
+	// The values are a 12-bit code.
+	table [tableSize]uint32
+
+	alloc mem.Allocator // the memory of the encoder and its buffer
+}
+
+// output writes the byte c to e.w, and keeps the error in e.err. It reports
+// whether there was none.
+func (w *encoder) output(c byte) bool {
+	if err := w.w.WriteByte(c); err != nil {
+		w.end = writeError
+		w.err = err
+		return false
+	}
+	return true
+}
+
+// writeLSB writes the code c for "Least Significant Bits first" data.
+// It reports whether it could; when not, w.err says why.
+func (w *encoder) writeLSB(c uint32) bool {
+	w.bits |= c << w.nBits
+	w.nBits += w.width
+	for w.nBits >= 8 {
+		if !w.output(uint8(w.bits)) {
+			return false
+		}
+		w.bits >>= 8
+		w.nBits -= 8
+	}
+	return true
+}
+
+// writeMSB writes the code c for "Most Significant Bits first" data.
+func (w *encoder) writeMSB(c uint32) bool {
+	w.bits |= c << (32 - w.width - w.nBits)
+	w.nBits += w.width
+	for w.nBits >= 8 {
+		if !w.output(uint8(w.bits >> 24)) {
+			return false
+		}
+		w.bits <<= 8
+		w.nBits -= 8
+	}
+	return true
+}
+
+// A hiStatus is what incHi returns: an error in Go.
+type hiStatus uint8
+
+const (
+	hiOK         hiStatus = iota
+	hiOutOfCodes          // the internal error errOutOfCodes in Go: the writer has run out of unused codes
+	hiError               // an error of the writer underneath, which is in w.err
+)
+
+// incHi increments e.hi and checks for both overflow and running out of
+// unused codes. In the latter case, incHi sends a clear code, resets the
+// writer state and returns hiOutOfCodes.
+func (w *encoder) incHi() hiStatus {
+	w.hi++
+	if w.hi == w.overflow {
+		w.width++
+		w.overflow <<= 1
+	}
+	if w.hi == maxCode {
+		clear := uint32(1) << w.litWidth
+		if !w.write(w, clear) {
+			return hiError
+		}
+		w.width = w.litWidth + 1
+		w.hi = clear + 1
+		w.overflow = clear << 1
+		for i := range w.table {
+			w.table[i] = invalidEntry
+		}
+		return hiOutOfCodes
+	}
+	return hiOK
+}
+
+// Write writes a compressed representation of p to w's underlying writer.
+//
+// It returns len(p) or fails: with ByteTooLarge when p has a byte that needs
+// more than litWidth bits, and then nothing of p is written, with the
+// metadata "byte" and "litWidth"; with BadOrder and BadLitWidth when the
+// Writer was made or reset with an order or a litWidth that there is not;
+// and with the error of the underlying writer as it is. Every later Write and
+// the Close fail in the same way. After Close it fails with Closed.
+func (w *Writer) Write(p []byte) (n int) cant ByteTooLarge, BadOrder, BadLitWidth, Closed {
+	if w.e == nil {
+		fail Closed("lzw: reader/writer is closed")
+	}
+	w.e.encode(p)
+	switch w.e.end {
+	case writeByteTooLarge:
+		fail ByteTooLarge("lzw: input byte too large for the litWidth", byte: w.e.badByte, litWidth: w.e.litWidth)
+	case writeBadOrder:
+		fail BadOrder("lzw: unknown order", order: int(w.e.order))
+	case writeBadLitWidth:
+		fail BadLitWidth("lzw: litWidth out of range", litWidth: w.e.badWidth)
+	case writeError:
+		fail w.e.err.Clone()
+	}
+	return len(p)
+}
+
+// encode is Go's Write: w.end says whether it wrote.
+func (w *encoder) encode(p []byte) {
+	if w.end != writeOK {
+		return
+	}
+	if len(p) == 0 {
+		return
+	}
+	if maxLit := uint8(1<<w.litWidth - 1); maxLit != 0xff {
+		for _, x := range p {
+			if x > maxLit {
+				w.end = writeByteTooLarge
+				w.badByte = x
+				return
+			}
+		}
+	}
+	code := w.savedCode
+	if code == invalidCode {
+		// This is the first write; send a clear code.
+		// https://www.w3.org/Graphics/GIF/spec-gif89a.txt Appendix F
+		// "Variable-Length-Code LZW Compression" says that "Encoders should
+		// output a Clear code as the first code of each image data stream".
+		//
+		// LZW compression isn't only used by GIF, but it's cheap to follow
+		// that directive unconditionally.
+		clear := uint32(1) << w.litWidth
+		if !w.write(w, clear) {
+			return
+		}
+		// After the starting clear code, the next code sent (for non-empty
+		// input) is always a literal code.
+		code, p = uint32(p[0]), p[1:]
+	}
+loop:
+	for _, x := range p {
+		literal := uint32(x)
+		key := code<<8 | literal
+		// If there is a hash table hit for this key then we continue the loop
+		// and do not emit a code yet.
+		hash := (key>>12 ^ key) & tableMask
+		for h, t := hash, w.table[hash]; t != invalidEntry; {
+			if key == t>>12 {
+				code = t & maxCode
+				continue loop
+			}
+			h = (h + 1) & tableMask
+			t = w.table[h]
+		}
+		// Otherwise, write the current code, and literal becomes the start of
+		// the next emitted code.
+		if !w.write(w, code) {
+			return
+		}
+		code = literal
+		// Increment e.hi, the next implied code. If we run out of codes, reset
+		// the writer state (including clearing the hash table) and continue.
+		switch w.incHi() {
+		case hiOutOfCodes:
+			continue
+		case hiError:
+			return
+		}
+		// Otherwise, insert key -> e.hi into the map that e.table represents.
+		for {
+			if w.table[hash] == invalidEntry {
+				w.table[hash] = (key << 12) | w.hi
+				break
+			}
+			hash = (hash + 1) & tableMask
+		}
+	}
+	w.savedCode = code
+}
+
+// Close closes the [Writer], flushing any pending output, and gives its memory
+// back. It does not close w's underlying writer.
+//
+// It fails when an earlier Write did, as that Write, and with the error of the
+// underlying writer; the memory is given back all the same. A second Close
+// does nothing.
+func (w *Writer) Close() cant {
+	if w.e == nil {
+		return
+	}
+	if w.e.end == writeOK {
+		w.e.close()
+	}
+	// A Write of no bytes reports what stopped the encoder.
+	_, err := w.Write(nil)
+	w.e.free()
+	w.e = nil
+	fail err
+}
+
+// close is Go's Close: w.end says whether it wrote.
+func (w *encoder) close() {
+	// Write the savedCode if valid.
+	if w.savedCode != invalidCode {
+		if !w.write(w, w.savedCode) {
+			return
+		}
+		if w.incHi() == hiError {
+			return
+		}
+	} else {
+		// Write the starting clear code, as w.Write did not.
+		clear := uint32(1) << w.litWidth
+		if !w.write(w, clear) {
+			return
+		}
+	}
+	// Write the eof code.
+	eof := uint32(1)<<w.litWidth + 1
+	if !w.write(w, eof) {
+		return
+	}
+	// Write the final bits.
+	if w.nBits > 0 {
+		if w.order == MSB {
+			w.bits >>= 24
+		}
+		if !w.output(uint8(w.bits)) {
+			return
+		}
+	}
+	if err := w.w.Flush(); err != nil {
+		w.end = writeError
+		w.err = err
+	}
+}
+
+// Reset clears the [Writer]'s state and allows it to be reused again
+// as a new [Writer].
+//
+// Allocates: after Close the memory is taken again, from the allocator of
+// NewWriter, and Close gives it back.
+func (w *Writer) Reset(dst io.Writer, order Order, litWidth int) {
+	if w.alloc == nil {
+		w.alloc = context.allocator // a Writer that was never made
+	}
+	if w.e == nil {
+		w.e = new(encoder, w.alloc)
+		w.e.alloc = w.alloc
+	} else {
+		for i := range w.e.table {
+			w.e.table[i] = invalidEntry
+		}
+	}
+	w.e.init(dst, order, litWidth)
+}
+
+// NewWriter creates a new [Writer].
+// Writes to the returned Writer are compressed and written to w.
+// It is the caller's responsibility to call Close on the Writer when
+// finished writing.
+// The number of bits to use for literal codes, litWidth, must be in the
+// range [2,8] and is typically 8. Input bytes must be less than 1<<litWidth.
+//
+// The Writer is a value: its address is the [io.WriteCloser] that it is used
+// as. An order or a litWidth that there is not is the failure of its Write
+// and its Close.
+//
+// When w has the methods WriteByte and Flush, as a [bufio.Writer], it gets
+// the bytes one at a time, and Close calls its Flush.
+//
+// Allocates: the writer is a block of a of 64 KB, with 4 KB more for a buffer
+// when w has not these two methods. [Writer.Close] gives them back.
+func NewWriter(w io.Writer, order Order, litWidth int, a mem.Allocator = context.allocator) Writer {
+	wr := Writer{alloc: a}
+	wr.Reset(w, order, litWidth)
+	return wr
+}
+
+// free gives the encoder back to its allocator, with its buffer and its error.
+func (w *encoder) free() {
+	w.wBuf.Free()
+	free(w.err)
+	a := w.alloc
+	free(w, a)
+}
+
+func (w *encoder) init(dst io.Writer, order Order, litWidth int) {
+	w.w = nil
+	w.bits = 0
+	w.nBits = 0
+	w.end = writeOK
+	w.err = nil
+	w.order = order
+	switch order {
+	case LSB:
+		w.write = (*encoder).writeLSB
+	case MSB:
+		w.write = (*encoder).writeMSB
+	default:
+		w.end = writeBadOrder
+		return
+	}
+	if litWidth < 2 || 8 < litWidth {
+		w.end = writeBadLitWidth
+		w.badWidth = litWidth
+		return
+	}
+	bw, ok := dst.(writer)
+	if !ok && dst != nil {
+		if w.wBuf.Size() > 0 {
+			w.wBuf.Reset(dst)
+		} else {
+			w.wBuf = bufio.NewWriter(dst, w.alloc)
+		}
+		bw = &w.wBuf
+	}
+	w.w = bw
+	lw := uint(litWidth)
+	w.width = 1 + lw
+	w.litWidth = lw
+	w.hi = 1<<lw + 1
+	w.overflow = 1 << (lw + 1)
+	w.savedCode = invalidCode
+}

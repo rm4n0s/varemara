@@ -1993,3 +1993,16 @@ That is 170 steps after the ones that are waiting now.
 - *A second `Close` of a zlib writer does nothing*, where Go writes the checksum again.
 
 **If you choose otherwise.** `NewReader` could take a second allocator for the texts, or return them as a value of the caller with a `Free` of its own; then they would outlive the reader, and a program that does not want them would have to free them. If the error of `compress/flate` came through untouched, a program would ask for two tags to find out that a file was cut.
+
+## 124. `compress/bzip2` has `Free` where its sisters have `Close`, and `compress/lzw` takes wrong arguments without a failure (2026-12-12, step 19.7)
+
+**The question.** The plan says only that `bzip2` reads. It does not say:
+
+1. how a program gives the memory of a bzip2 reader back (48 KB, and up to 3.6 MB for a block): Go's reader has no `Close`, while those of `flate`, `gzip`, `zlib` and `lzw` have one;
+2. whether an order or a `litWidth` that there is not fails in the constructor of `lzw`, or later, as in Go.
+
+**What I chose.**
+- *`NewReader` of `bzip2` returns a `*Reader` with `Free`*, as `encoding/hex` does: an addition with the name that every addition of this kind has, and no `io.ReadCloser` that Go's type is not.
+- *The wrong arguments of `lzw` are the failure of the first `Read` or `Write`, and of `Writer.Close`*, with the tags `BadOrder` and `BadLitWidth`. The constructors have no `cant`, as Go's return no error.
+
+**If you choose otherwise.** A `Close` in `bzip2` would make all five readers of `compress` the same to use, and `archive/zip` could hold each of them as an `io.ReadCloser`; it is a change of one method. If the constructors of `lzw` failed, `Read` would have two tags less, and a program would hear of the mistake at once; `Reset` would then need them too.

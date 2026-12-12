@@ -2095,3 +2095,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`Close` frees**, as in step 19.5, and the texts of a gzip header are memory of the reader (the question of this step).
   - **An input that ends too early is one tag** of the reader of the package, also where `compress/flate` found it.
   - **`TestCVE202230631`** has 50000 empty streams where Go's has 4 million.
+
+## 19.7 `compress/bzip2` and `compress/lzw`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.7-bzip2
+- **Summary:** Go's packages `compress/bzip2`, which decompresses, and `compress/lzw`, which reads and writes the format of GIF and PDF files. What `lzw` writes is what Go 1.27.3 writes, byte for byte.
+- **Main files:** `std/compress/bzip2/{bit_reader,bzip2,huffman,move_to_front}.vare` with seven files of Go's testdata (57 KB), `std/compress/lzw/{reader,writer}.vare`, the tests of Go for each and a `varemara_test.vare`, a `PORT.md` each; `internal/e2e/vtest_test.go` (a test of `compress/lzw` starts threads).
+- **Tests:** 9 for `compress/bzip2` (all 4 of Go's) and 14 for `compress/lzw` (all 9 of Go's). They pass in the eight variants of the end-to-end suite, and those of `compress/lzw` under the thread sanitizer. The size and the CRC-32 of 28 outputs of Go are in the tests of `lzw`. An input is cut, and made to fail, behind every byte of two bzip2 files, and a writer fails at each byte of an LZW stream.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent for both:** 3 exported names in Go for `bzip2`, 1 here, the error type and its method named; 13 for `lzw`, all here.
+  - **An input that ends inside a bzip2 block** gives nothing of that block; Go gives the first buffer of it together with the error.
+  - **An error of the writer under an `lzw.Writer` is always kept**; Go forgets that of the first clear code.
+  - **Not copied:** `Isaac.Newton-Opticks.txt.bz2` and `random.data.bz2`, which only Go's benchmarks read.

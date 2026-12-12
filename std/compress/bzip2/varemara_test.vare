@@ -1,0 +1,203 @@
+package bzip2
+
+import (
+	"bytes"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+// What the tests of the package share, and the tests that are not in Go.
+
+// text returns the bytes of b as a string in temporary memory.
+func text(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// bytesOf returns the bytes of s, in temporary memory.
+func bytesOf(s string) []byte { return strings.Bytes(s, context.temp) }
+
+// A lostReader gives the bytes of src, three at a time, and then fails.
+type lostReader struct{ src []byte }
+
+func (r *lostReader) Read(p []byte) int cant Lost {
+	if len(r.src) == 0 {
+		fail Lost("connection lost")
+	}
+	if len(p) > 3 {
+		p = p[:3]
+	}
+	n := copy(p, r.src)
+	r.src = r.src[n:]
+	return n
+}
+
+// hello is the file of Go's tests with "hello world\n".
+const hello = "425a68393141592653594eece83600000251800010400006449080200031064c4101a7a9a580bb9431f8bb9229c28482776741b0"
+
+// TestCRCTable fills the table as Go does when a program starts.
+func TestCRCTable(t *testing.T) {
+	const poly = 0x04C11DB7
+	for i := range crctab {
+		crc := uint32(i) << 24
+		for j := 0; j < 8; j++ {
+			if crc&0x80000000 != 0 {
+				crc = (crc << 1) ^ poly
+			} else {
+				crc <<= 1
+			}
+		}
+		if crctab[i] != crc {
+			t.Errorf("crctab[%d] = %#x, want %#x", i, crctab[i], crc)
+		}
+	}
+}
+
+// TestFile reads a file of 100 KB through a reader that gives a few bytes at
+// a time, into buffers of several sizes.
+func TestFile(t *testing.T) {
+	want, err := os.ReadFile("../testdata/e.txt", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{1, 7, 4096, 200000} {
+		f, err := os.Open("testdata/e.txt.bz2")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = f.Close() }()
+		r := NewReader(&f)
+		defer r.Free()
+		buf := make([]byte, size, context.temp)
+		got := 0
+		for {
+			n, err := r.Read(buf)
+			if err != nil {
+				if !err.HasRoute(Reader.Read.EOF) {
+					t.Errorf("size %d: %s after %d bytes", size, err.Route(), got)
+				}
+				break
+			}
+			if got+n > len(want) || !bytes.Equal(buf[:n], want[got:got+n]) {
+				t.Fatalf("size %d: other bytes at %d", size, got)
+			}
+			got += n
+		}
+		if got != len(want) {
+			t.Errorf("size %d: %d bytes, want %d", size, got, len(want))
+		}
+	}
+}
+
+// TestWhat asks for what the failure says of the data, with each text that a
+// small change of a small file brings.
+func TestWhat(t *testing.T) {
+	var buf [100]byte
+	tests := []struct {
+		at   int // the byte that is changed
+		to   byte
+		data string // what is read before
+		want string
+	}{
+		{0, 'b', "", "bad magic value"},
+		{2, '0', "", "non-Huffman entropy encoding"},
+		{3, '0', "", "invalid compression level"},
+		{4, 0, "", "bad magic value found"},
+		{10, 0, "hello world\n", "block checksum mismatch"},
+		{14, 0x80, "", "deprecated randomized files"},
+		{50, 0, "hello world\n", "file checksum mismatch"},
+	}
+	for _, tt := range tests {
+		data := mustDecodeHex(hello)
+		data[tt.at] = tt.to
+		in := bytes.NewReader(data)
+		r := NewReader(&in)
+		defer r.Free()
+		got := ""
+		for range 3 {
+			n, err := r.Read(buf[:])
+			if err == nil {
+				got = text(buf[:n])
+				continue
+			}
+			if !err.HasRoute(Reader.Read.Structural) {
+				t.Errorf("byte %d: %s", tt.at, err.Route())
+			}
+			if what, _ := err.String("what"); what != tt.want {
+				t.Errorf("byte %d: %q, want %q", tt.at, what, tt.want)
+			}
+		}
+		if got != tt.data {
+			t.Errorf("byte %d: read %q before, want %q", tt.at, got, tt.data)
+		}
+	}
+
+	// Two files, the second of which does not begin as one.
+	data := bytesOf(strings.Concat(context.temp, text(mustDecodeHex(hello)), "XY"))
+	in := bytes.NewReader(data)
+	r := NewReader(&in)
+	defer r.Free()
+	_, _ = r.Read(buf[:])
+	_, err := r.Read(buf[:])
+	if what, _ := err.String("what"); what != "bad magic value in continuation file" {
+		t.Errorf("a file with something behind it: %q", what)
+	}
+}
+
+// TestCut cuts two files, one after the other, behind every byte, and lets
+// the input fail there.
+func TestCut(t *testing.T) {
+	one := mustDecodeHex(hello)
+	two := bytes.Repeat(one, 2, context.temp)
+	var buf [100]byte
+	for n := range len(two) {
+		in := bytes.NewReader(two[:n])
+		r := NewReader(&in)
+		defer r.Free()
+		var err error
+		for err == nil {
+			_, err = r.Read(buf[:])
+		}
+		if n == len(one) {
+			if !err.HasRoute(Reader.Read.EOF) {
+				t.Errorf("one file: %s", err.Route())
+			}
+		} else if !err.HasRoute(Reader.Read.UnexpectedEOF) {
+			t.Errorf("%d bytes: %s", n, err.Route())
+		}
+
+		lost := NewReader(&lostReader{two[:n]})
+		defer lost.Free()
+		err = nil
+		for err == nil {
+			_, err = lost.Read(buf[:])
+		}
+		again := err.Clone()
+		_, err = lost.Read(buf[:])
+		if again.Tag != lostReader.Read.Lost || err == nil || err.Tag != again.Tag {
+			t.Errorf("%d bytes of an input that fails: %s, then %v", n, again.Route(), err)
+		}
+	}
+}
+
+// TestMemory: everything comes from the allocator of NewReader, no block of
+// the data takes more, and Free gives it back.
+func TestMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	data := mustLoadFile("testdata/e.txt.bz2")
+	r := NewReader(&lostReader{data}, track)
+	if track.Live() != 2 || track.Bytes() > 56*mem.KB {
+		t.Errorf("NewReader took %d blocks, %d bytes", track.Live(), track.Bytes())
+	}
+	if n, _ := io.CopyN(io.Discard, r, 100003); n != 100003 {
+		t.Errorf("read %d bytes", n)
+	}
+	if track.Live() != 3 || track.Bytes() > 3700*mem.KB {
+		t.Errorf("a file took %d blocks, %d bytes", track.Live(), track.Bytes())
+	}
+	r.Free()
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks after Free, %d double frees", track.Live(), track.DoubleFrees())
+	}
+}

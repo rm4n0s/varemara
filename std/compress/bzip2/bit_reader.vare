@@ -1,0 +1,131 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/compress/bzip2/bit_reader.go.
+
+package bzip2
+
+import (
+	"bufio"
+	"io"
+	"mem"
+)
+
+// bitReader wraps an io.Reader and provides the ability to read values,
+// bit-by-bit, from it. Its Read* methods don't return the usual error
+// because the error handling was verbose. Instead, any error is kept and can
+// be checked afterwards.
+type bitReader struct {
+	r    io.ByteReader
+	n    uint64
+	bits uint
+	end  readEnd // what stopped it: the field err of Go's
+	err  error   // for readError: the error of r
+
+	rBuf bufio.Reader // made if provided io.Reader does not implement io.ByteReader
+}
+
+// A readEnd says what stopped a bitReader or a Reader.
+type readEnd uint8
+
+const (
+	readOK            readEnd = iota
+	readEOF                   // the end of the last file: io.EOF in Go
+	readUnexpectedEOF         // the input ended before: io.ErrUnexpectedEOF in Go
+	readStructural            // a StructuralError in Go: the Reader has the text
+	readError                 // the input failed, with the error that the bitReader holds
+)
+
+// init makes br a bitReader reading from r. If r is not
+// already an io.ByteReader, it will be converted via a bufio.Reader.
+// It is Go's newBitReader: a bitReader with a bufio.Reader of its own stays
+// where it is.
+//
+// Allocates: the buffer of the bufio.Reader is memory of a, which free gives
+// back.
+func (br *bitReader) init(r io.Reader, a mem.Allocator) {
+	byter, ok := r.(io.ByteReader)
+	if !ok {
+		br.rBuf = bufio.NewReader(r, a)
+		byter = &br.rBuf
+	}
+	br.r = byter
+}
+
+// free gives the buffer and the error of br back.
+func (br *bitReader) free() {
+	br.rBuf.Free()
+	free(br.err)
+}
+
+// readByte reads a byte of the input. When it can't, it returns false, and
+// br.end says why: readEOF at the end.
+func (br *bitReader) readByte() (byte, bool) {
+	b, err := br.r.ReadByte()
+	if err == nil {
+		return b, true
+	}
+	if err.Tag == io.ByteReader.ReadByte.EOF {
+		br.end = readEOF
+	} else {
+		br.end = readError
+		br.err = err
+	}
+	return 0, false
+}
+
+// ReadBits64 reads the given number of bits and returns them in the
+// least-significant part of a uint64. In the event of an error, it returns 0
+// and the error can be obtained by calling bitReader.Err(). After an error
+// the input is not asked again.
+func (br *bitReader) ReadBits64(bits uint) (n uint64) {
+	for bits > br.bits {
+		if br.end != readOK {
+			return 0
+		}
+		b, ok := br.readByte()
+		if !ok {
+			if br.end == readEOF {
+				br.end = readUnexpectedEOF
+			}
+			return 0
+		}
+		br.n <<= 8
+		br.n |= uint64(b)
+		br.bits += 8
+	}
+
+	// br.n looks like this (assuming that br.bits = 14 and bits = 6):
+	// Bit: 111111
+	//      5432109876543210
+	//
+	//         (6 bits, the desired output)
+	//        |-----|
+	//        V     V
+	//      0101101101001110
+	//        ^            ^
+	//        |------------|
+	//           br.bits (num valid bits)
+	//
+	// The next line right shifts the desired bits into the
+	// least-significant places and masks off anything above.
+	n = (br.n >> (br.bits - bits)) & ((1 << bits) - 1)
+	br.bits -= bits
+	return n
+}
+
+func (br *bitReader) ReadBits(bits uint) (n int) {
+	n64 := br.ReadBits64(bits)
+	return int(n64)
+}
+
+func (br *bitReader) ReadBit() bool {
+	n := br.ReadBits(1)
+	return n != 0
+}
+
+// Err returns what stopped br. An error of the input is in br.err.
+func (br *bitReader) Err() readEnd {
+	return br.end
+}
