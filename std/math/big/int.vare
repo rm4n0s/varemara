@@ -1056,7 +1056,9 @@ func (z *Int) lehmerGCD(stk *stack, x, y, a, b *Int) *Int {
 	if x != nil {
 		x.Set(Ua)
 		if negA {
-			x.neg = !x.neg
+			// Go also turns the sign of a zero, and -0 is no number: Cmp
+			// puts it below zero and And cannot take it.
+			x.neg = !x.neg && len(x.abs) > 0
 		}
 	}
 

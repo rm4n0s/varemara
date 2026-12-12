@@ -612,3 +612,35 @@ func TestStack(t *testing.T) {
 		t.Error("a block is left")
 	}
 }
+
+// TestGCDZeroFactor: a factor of GCD that is zero has no sign, for a
+// negative a that is a multiple of b. In Go it is -0, which is not equal to
+// zero for Cmp and which And cannot take.
+func TestGCDZeroFactor(t *testing.T) {
+	var p nums
+	defer p.Free()
+	zero := p.i()
+	// a multiple of one word, and one of several, which the loop of Lehmer
+	// ends on another way
+	long, _ := p.i().SetString("123456789012345678901234567890123456789", 10)
+	for _, b := range [...]*Int{p.n(2), long} {
+		for _, times := range [...]int64{1, 2, 7} {
+			a := p.i().Mul(b, p.n(-times))
+			x, y, z := p.i(), p.i(), p.i()
+			z.GCD(x, y, a, b)
+			if times == 1 {
+				// the factor of a or the one of b is zero
+				if x.Sign() != 0 {
+					y, x = x, y
+				}
+			}
+			if x.Sign() != 0 || x.Cmp(zero) != 0 {
+				t.Errorf("GCD(%v, %v): the factor %v has the sign %d and compares %d with zero", a, b, x, x.Sign(), x.Cmp(zero))
+				continue
+			}
+			if got := z.And(x, a); got.Sign() != 0 {
+				t.Errorf("0 & %v = %v", a, got)
+			}
+		}
+	}
+}

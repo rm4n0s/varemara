@@ -6,7 +6,7 @@ Integers (`Int`) and fractions (`Rat`) of any size. Go's third type, `Float`, is
 
 `go run ./cmd/portcheck math/big` prints nothing for this package.
 
-The results are Go's. The same random numbers went through the same program in Go and here, and the two outputs are equal, line by line: the arithmetic, the bit operations, the divisions in every mode, `GCD` with its two factors, `Exp`, `ModInverse`, `Sqrt`, `Jacobi`, `ProbablyPrime`, the text in every base, `Float64`, and the methods of `Rat`, with numbers of 1 to 2,500 words. `TestGoResults` keeps a part of it. The two exceptions are below, under "Results in the place of an operand".
+The results are Go's. The same random numbers went through the same program in Go and here, and the two outputs are equal, line by line: the arithmetic, the bit operations, the divisions in every mode, `GCD` with its two factors, `Exp`, `ModInverse`, `Sqrt`, `Jacobi`, `ProbablyPrime`, the text in every base, `Float64`, and the methods of `Rat`, with numbers of 1 to 2,500 words. `TestGoResults` keeps a part of it. The exceptions are below: two under "Results in the place of an operand", and the zero factor of `GCD`, which Go writes as this does but leaves with a sign.
 
 ## Changed
 
@@ -41,6 +41,8 @@ z.Mul(&x, &x)
 - `DivMod(x, y, y)`: Go writes the remainder into `y` before it reads `y` for the last correction. `DivMod(-7, y, y)` with `y` = 3 gives (-1, 0) there and (-3, 2) here.
 - `Divide(x, y, y, Floor)` has the same mistake in Go: (-3, 0) there and (-3, 2) here.
 - `z.QuoRem(x, y, z)`: `z` gets the remainder, as in Go.
+
+**A factor of `GCD` that is zero** has no sign. In Go `GCD(&x, nil, a, b)` leaves -0 in `x` when `a` is negative and `x` is zero (`a` = -4, `b` = 2): `x.Cmp` puts it below zero, and `And` with such an operand panics. `TestGCDZeroFactor` asks for 0.
 
 **`Exp` with a negative `y`** for an `x` below 0 and an odd `y` gives what Go gives, which is wrong: `Exp(-2, -1, 7)` is 4 in Go and here, and (-2)**-1 mod 7 is 3. Go puts the sign of `x` on again after `ModInverse` has used it.
 
@@ -155,6 +157,6 @@ Added: one test for each tag with its route (`TestScanErrors`, `TestRatScanError
 - `TestAllocators`: each operation with a number of one allocator under a context with another: the number stays with its own, and nothing is left in the other.
 - `TestTemp`, `TestNoMemory`, `TestStack`, `TestZero`: what is left in `context.temp`, what is taken when a number is long enough, the blocks of a stack, and a number before `Set` and after `Free`.
 - `TestUnchanged`: a method that returns nil leaves its receiver as it was. `TestAliasedResults`: the cases above.
-- `TestRoundingNames`, `TestFloat64Edges`, `TestFloatStringRoundUp`.
+- `TestRoundingNames`, `TestFloat64Edges`, `TestFloatStringRoundUp`, `TestGCDZeroFactor`.
 
 The programs `testdata/run/19.13-*`: Go's examples and a small RSA, and six panics.

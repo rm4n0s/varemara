@@ -2074,9 +2074,9 @@ That is 170 steps after the ones that are waiting now.
 
 ## 130. What `math/big` does where Go gives a wrong result (2026-12-12, step 19.13)
 
-**The question.** Go 1.27.3 gives a wrong number in two places. `Exp(x, y, m)` with a negative odd `y` and a negative `x` has the wrong sign: `Exp(-2, -1, 7)` is 4, and the inverse of -2 modulo 7 is 3. `DivMod(x, y, y)` and `Divide(x, y, y, mode)`, where the remainder goes into the divisor, read the divisor after they wrote it: `DivMod(-7, y, y)` with `y` = 3 is (-1, 0) and not (-3, 2).
+**The question.** Go 1.27.3 gives a wrong number in three places. `Exp(x, y, m)` with a negative odd `y` and a negative `x` has the wrong sign: `Exp(-2, -1, 7)` is 4, and the inverse of -2 modulo 7 is 3. `DivMod(x, y, y)` and `Divide(x, y, y, mode)`, where the remainder goes into the divisor, read the divisor after they wrote it: `DivMod(-7, y, y)` with `y` = 3 is (-1, 0) and not (-3, 2). And `GCD(&x, nil, a, b)` leaves -0 in `x` when `a` is negative and `x` is zero (found by the review of M19): `x.Cmp` puts it below zero, and `And` with it panics.
 
-**What I chose.** `Exp` gives what Go gives, as the task says that its results are exactly Go's. `DivMod` and `Divide` give the right numbers, because here the remainder is made on the side in any case, and nobody can want the other ones. `std/math/big/PORT.md` names both, and `TestAliasedResults` asks for them.
+**What I chose.** `Exp` gives what Go gives, as the task says that its results are exactly Go's. `DivMod` and `Divide` give the right numbers, because here the remainder is made on the side in any case, and nobody can want the other ones. The zero of `GCD` has no sign: its text and its value are those of Go, and it is a number that the other methods can take. `std/math/big/PORT.md` names all three, and `TestAliasedResults` and `TestGCDZeroFactor` ask for them.
 
 **If you choose otherwise.** The right sign in `Exp` is one line in `Int.exp`: the sign of `x` is dropped once `ModInverse` has used it. RSA has no negative base.
 
