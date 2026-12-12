@@ -272,7 +272,7 @@ func compile(expr string, mode syntax.Flags, longest bool, a mem.Allocator) *Reg
 	regexp := new(Regexp, a)
 	regexp.expr = strings.Clone(expr, own)
 	regexp.prog = prog
-	regexp.onepass = compileOnePass(prog, own)
+	regexp.onepass = compileOnePass(prog, own, a)
 	regexp.numSubexp = parsed.MaxCap()
 	regexp.subexpNames = capNames
 	regexp.cond = prog.StartCond()

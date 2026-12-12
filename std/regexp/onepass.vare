@@ -483,8 +483,10 @@ func foldedRunes(r0 rune, a mem.Allocator) []rune {
 // be true is: at any InstAlt, there must be no ambiguity about what branch to  take.
 //
 // Allocates: the program is new memory of a, several blocks, so a is an arena.
-// Its instructions that are the ones of prog have the runes of prog.
-func compileOnePass(prog *syntax.Prog, a mem.Allocator) (p *onePassProg) {
+// Its instructions that are the ones of prog have the runes of prog. What is
+// needed only to make it comes from backing, and is given back before this
+// returns: backing is not the arena a, which would keep it.
+func compileOnePass(prog *syntax.Prog, a mem.Allocator, backing mem.Allocator = context.allocator) (p *onePassProg) {
 	if prog.Start == 0 {
 		return nil
 	}
@@ -527,7 +529,7 @@ func compileOnePass(prog *syntax.Prog, a mem.Allocator) (p *onePassProg) {
 	p = onePassCopy(prog, a)
 
 	// checkAmbiguity on InstAlts, build onepass Prog if possible
-	work := newArena(0, a)
+	work := newArena(0, backing)
 	defer work.Destroy()
 	p = makeOnePass(p, work.Allocator())
 

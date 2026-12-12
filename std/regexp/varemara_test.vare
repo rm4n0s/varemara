@@ -263,3 +263,26 @@ func TestThreads(t *testing.T) {
 		}
 	}
 }
+
+// TestOnePassWorkMemory: what compileOnePass works with goes when it returns,
+// and is not held by the Regexp. The program of one pass for 900 letters has a
+// list of the ranges of a letter for each, 7.5 MB; with the working memory it
+// was 15 MB.
+func TestOnePassWorkMemory(t *testing.T) {
+	track := mem.NewTracking(context.allocator, false)
+	defer track.Destroy()
+	re, err := Compile(`^\pL{900}`, track)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if re.onepass == nil {
+		t.Fatal("the expression is not matched in one pass")
+	}
+	if n := track.Bytes(); n > 10*mem.MB {
+		t.Errorf("the Regexp holds %d bytes", n)
+	}
+	re.Free()
+	if n := track.Live(); n != 0 {
+		t.Errorf("%d blocks are in use after Free", n)
+	}
+}

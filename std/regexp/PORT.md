@@ -37,7 +37,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 - **The iterators of Go 1.27 that are behind the `FindAll` methods** (`matches`, `all`, `allString` and six others, which are not exported) are the function `matches` with a callback, and `allIndex`.
 - **`(*machine).add` has a list of what is left to do** where Go's calls itself for the first way of a branch and for what stands behind a capture. The depth is the number of instructions that need no character, so an expression of 60 KB (`(y)??` again and again) would be 20000 calls deep or more. The stack of a goroutine grows; the one of a thread does not. The order of the threads is Go's.
 - **The gotos** of `tryBacktrack` and `doOnePass` are an inner loop and the function `runOnePass`.
-- **`onePassInst` has the field `Inst`** where Go embeds `syntax.Inst`. What `makeOnePass` needs is an arena that goes when `compileOnePass` returns; the runes and the `Next` of the instructions that use them are copied.
+- **`onePassInst` has the field `Inst`** where Go embeds `syntax.Inst`. What `makeOnePass` needs is an arena that goes when `compileOnePass` returns (its memory comes from the allocator of the constructor, not from the arena of the `Regexp`); the runes and the `Next` of the instructions that use them are copied.
 - **`specialBytes` is constant data**, which Go's `init` computes.
 - `input.context` is `input.around`: `context` is a keyword.
 
