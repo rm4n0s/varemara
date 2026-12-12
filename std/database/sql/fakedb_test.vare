@@ -294,6 +294,27 @@ func TestDrivers(t *testing.T) {
 	}
 }
 
+// A queryGate holds the sleeping queries of magicquery. Go's tests start the
+// queries of a batch under synctest, where no time goes by until all of them
+// are in the driver or wait for a connection. Here there is no such clock:
+// slowQueries shuts the gate and opens it when it has seen all of the batch.
+type queryGate struct {
+	shut   atomic.Bool
+	inside atomic.Int32 // the queries that reached the gate while it was shut
+}
+
+func (g *queryGate) wait() {
+	if !g.shut.Load() {
+		return
+	}
+	g.inside.Add(1)
+	for g.shut.Load() {
+		time.Sleep(100 * time.Microsecond)
+	}
+}
+
+var sleepGate queryGate
+
 // hook to simulate connection failures
 var hookOpenErr struct {
 	mu sync.Mutex
@@ -888,6 +909,7 @@ func (s *fakeStmt) query(args []driver.NamedValue) *rowsCursor cant BadConn, Dir
 		if s.table == "magicquery" {
 			if len(s.whereCol) == 2 && s.whereCol[0].Column == "op" && s.whereCol[1].Column == "millis" {
 				if args[0].Value.Text() == "sleep" {
+					sleepGate.wait()
 					time.Sleep(time.Duration(args[1].Value.Int64()) * time.Millisecond)
 				}
 			}

@@ -193,10 +193,10 @@ func exec(t *testing.T, db *DB, query string, args ...any) {
 
 // closeDB closes db, whose connections must all close without an error.
 func closeDB(t *testing.T, db *DB) {
-	bad := 0
+	bad := &atomic.Int32{}
 	setHookpostCloseConn(func(_ *fakeConn, err error) {
 		if err != nil {
-			bad++
+			bad.Add(1)
 		}
 	})
 	defer setHookpostCloseConn(nil)
@@ -219,8 +219,8 @@ func closeDB(t *testing.T, db *DB) {
 
 	// The thread of a Tx or a Rows may still have a connection.
 	waitUntil(t, "connections still open after closing DB", func() bool { return db.Stats().OpenConnections == 0 })
-	if bad != 0 {
-		t.Errorf("%d errors closing a fakeConn", bad)
+	if n := bad.Load(); n != 0 {
+		t.Errorf("%d errors closing a fakeConn", n)
 	}
 }
 
@@ -374,6 +374,7 @@ func testQueryContext(t *testing.T, db *DB) {
 
 	// And verify that the thread of the rows
 	// also closed the rows connection.
+	waitForRowsClose(t, rows)
 	waitForFree(t, db, 1)
 	if prepares := numPrepares(t, db) - prepares0; prepares != 1 {
 		t.Errorf("executed %d Prepare statements; want 1", prepares)
@@ -764,6 +765,39 @@ func testRowsColumnTypes(t *testing.T, db *DB) {
 	}
 	if null, ok := tt[2].Nullable(); !null || !ok {
 		t.Errorf("Nullable of n = %v, %v", null, ok)
+	}
+
+	// Go scans into values of the types that ScanType names, which is left out.
+	populate(t, db, "people")
+	people, err := db.Query("SELECT|people|age,name|")
+	if err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+	defer people.Free()
+	ct := 0
+	for people.Next() {
+		var age int32
+		var name string
+		err = people.Scan(&age, &name)
+		if err != nil {
+			t.Fatalf("failed to scan values in %v", err)
+		}
+		if ct == 1 {
+			if age != 2 {
+				t.Errorf("Expected 2, got %v", age)
+			}
+			if name != "Bob" {
+				t.Errorf("Expected Bob, got %v", name)
+			}
+		}
+		ct++
+	}
+	if ct != 3 {
+		t.Errorf("expected 3 rows, got %d", ct)
+	}
+
+	if err := people.Close(); err != nil {
+		t.Errorf("error closing rows: %v", err)
 	}
 }
 
@@ -2331,17 +2365,23 @@ func counts() (opens, closes int) {
 	return fdriver.openCount, fdriver.closeCount
 }
 
-// slowQueries starts two batches of 50 parallel slow queries of stmt, and
-// returns how many failed.
-func slowQueries(stmt *Stmt) int {
-	const (
-		nquery      = 50
-		sleepMillis = 5
-		nbatch      = 2
-	)
+// The queries of slowQueries, as in Go.
+const (
+	nquery      = 50
+	sleepMillis = 25
+	nbatch      = 2
+)
+
+// slowQueries starts two batches of 50 parallel slow queries of stmt. The
+// queries of a batch overlap: none ends before all of them are in the driver or
+// wait for a connection, which is what Go's test has from synctest.
+func slowQueries(t *testing.T, stmt *Stmt) {
+	db := stmt.db
 	wg := &sync.WaitGroup{}
 	bad := &atomic.Int32{}
 	for batch := 0; batch < nbatch; batch++ {
+		sleepGate.inside.Store(0)
+		sleepGate.shut.Store(true)
 		for i := 0; i < nquery; i++ {
 			wg.Go(func() {
 				context.allocator = context.temp
@@ -2351,14 +2391,24 @@ func slowQueries(stmt *Stmt) int {
 				}
 			}, mem.Heap())
 		}
+		// A query that failed did not reach the gate and is counted as well,
+		// so that the test fails and does not wait for it.
+		waitUntil(t, "the queries of a batch", func() bool {
+			return int(sleepGate.inside.Load())+db.waiting()+int(bad.Load()) >= nquery
+		})
+		sleepGate.shut.Store(false)
 		// Wait for the batch of queries above to finish before starting the next round.
 		wg.Wait()
 	}
-	return int(bad.Load())
+	if n := bad.Load(); n != 0 {
+		t.Errorf("%d queries failed", n)
+	}
 }
 
 func TestMaxOpenConns(t *testing.T) {
-	testDatabase(t, testMaxOpenConns)
+	testDatabase(t, func(t *testing.T, db *DB) {
+		strictly(t, func() { testMaxOpenConns(t, db) })
+	})
 }
 
 func testMaxOpenConns(t *testing.T, db *DB) {
@@ -2378,12 +2428,10 @@ func testMaxOpenConns(t *testing.T, db *DB) {
 		t.Fatal(err)
 	}
 
-	if bad := slowQueries(stmt); bad != 0 {
-		t.Errorf("%d queries failed", bad)
-	}
+	slowQueries(t, stmt)
 
-	if g, w := db.numFreeConns(), 10; g > w {
-		t.Errorf("free conns = %d; want <= %d", g, w)
+	if g, w := db.numFreeConns(), 10; g != w {
+		t.Errorf("free conns = %d; want %d", g, w)
 	}
 
 	if n := db.numDeps(); n > 20 {
@@ -2399,14 +2447,18 @@ func testMaxOpenConns(t *testing.T, db *DB) {
 	}
 	stmt.Free()
 
+	if g, w := db.numFreeConns(), 10; g != w {
+		t.Errorf("free conns = %d; want %d", g, w)
+	}
+
 	if n := db.numDeps(); n > 10 {
 		t.Errorf("number of dependencies = %d; expected <= 10", n)
 	}
 
 	db.SetMaxOpenConns(5)
 
-	if g, w := db.numFreeConns(), 5; g > w {
-		t.Errorf("free conns = %d; want <= %d", g, w)
+	if g, w := db.numFreeConns(), 5; g != w {
+		t.Errorf("free conns = %d; want %d", g, w)
 	}
 
 	if n := db.numDeps(); n > 5 {
@@ -2415,8 +2467,8 @@ func testMaxOpenConns(t *testing.T, db *DB) {
 
 	db.SetMaxOpenConns(0)
 
-	if g, w := db.numFreeConns(), 5; g > w {
-		t.Errorf("free conns = %d; want <= %d", g, w)
+	if g, w := db.numFreeConns(), 5; g != w {
+		t.Errorf("free conns = %d; want %d", g, w)
 	}
 
 	if n := db.numDeps(); n > 5 {
@@ -2429,7 +2481,9 @@ func testMaxOpenConns(t *testing.T, db *DB) {
 // Issue 9453: tests that SetMaxOpenConns can be lowered at runtime
 // and affects the subsequent release of connections.
 func TestMaxOpenConnsOnBusy(t *testing.T) {
-	testDatabase(t, testMaxOpenConnsOnBusy)
+	testDatabase(t, func(t *testing.T, db *DB) {
+		strictly(t, func() { testMaxOpenConnsOnBusy(t, db) })
+	})
 }
 
 func testMaxOpenConnsOnBusy(t *testing.T, db *DB) {
@@ -2670,7 +2724,9 @@ func testConnMaxLifetime(t *testing.T, db *DB) {
 
 // golang.org/issue/5323
 func TestStmtCloseDeps(t *testing.T) {
-	testDatabase(t, testStmtCloseDeps)
+	testDatabase(t, func(t *testing.T, db *DB) {
+		strictly(t, func() { testStmtCloseDeps(t, db) })
+	})
 }
 
 func testStmtCloseDeps(t *testing.T, db *DB) {
@@ -2684,12 +2740,10 @@ func testStmtCloseDeps(t *testing.T, db *DB) {
 		t.Fatal(err)
 	}
 
-	if bad := slowQueries(stmt); bad != 0 {
-		t.Errorf("%d queries failed", bad)
-	}
+	slowQueries(t, stmt)
 
-	if g, w := db.numFreeConns(), 2; g > w {
-		t.Errorf("free conns = %d; want <= %d", g, w)
+	if g, w := db.numFreeConns(), 2; g != w {
+		t.Errorf("free conns = %d; want %d", g, w)
 	}
 
 	if n := db.numDeps(); n > 4 {
@@ -2701,14 +2755,18 @@ func testStmtCloseDeps(t *testing.T, db *DB) {
 		t.Errorf("db connections opened = %d; want <= 2", openDelta)
 	}
 
-	if len(stmt.css) > 50 {
-		t.Errorf("len(stmt.css) = %d; want <= %d", len(stmt.css), 50)
+	if len(stmt.css) > nquery {
+		t.Errorf("len(stmt.css) = %d; want <= %d", len(stmt.css), nquery)
 	}
 
 	if err := stmt.Close(); err != nil {
 		t.Fatal(err)
 	}
 	stmt.Free()
+
+	if g, w := db.numFreeConns(), 2; g != w {
+		t.Errorf("free conns = %d; want %d", g, w)
+	}
 
 	if n := db.numDeps(); n > 2 {
 		t.Errorf("number of dependencies = %d; expected <= 2", n)
@@ -2719,7 +2777,9 @@ func testStmtCloseDeps(t *testing.T, db *DB) {
 
 // golang.org/issue/5046
 func TestCloseConnBeforeStmts(t *testing.T) {
-	testDatabase(t, testCloseConnBeforeStmts)
+	testDatabase(t, func(t *testing.T, db *DB) {
+		strictly(t, func() { testCloseConnBeforeStmts(t, db) })
+	})
 }
 
 func testCloseConnBeforeStmts(t *testing.T, db *DB) {
@@ -2735,6 +2795,9 @@ func testCloseConnBeforeStmts(t *testing.T, db *DB) {
 		t.Fatalf("expected 1 freeConn; got %d", len(db.freeConn))
 	}
 	dc := db.freeConn[0]
+	// The collector keeps dc for Go's test after the last who had it.
+	dc.refs.Add(1)
+	defer dc.unref()
 	if dc.closed {
 		t.Errorf("conn shouldn't be closed")
 	}
@@ -2752,13 +2815,17 @@ func testCloseConnBeforeStmts(t *testing.T, db *DB) {
 	if n := len(dc.openStmt); n != 0 {
 		t.Errorf("driverConn num openStmt = %d; want 0", n)
 	}
-	if dc.ci != nil {
-		t.Errorf("after db.Close, driverConn's Conn interface should be nil")
-	}
 
 	err = stmt.Close()
 	if err != nil {
 		t.Errorf("Stmt close = %v", err)
+	}
+
+	if !dc.closed {
+		t.Errorf("conn should be closed")
+	}
+	if dc.ci != nil {
+		t.Errorf("after Stmt Close, driverConn's Conn interface should be nil")
 	}
 }
 
@@ -2768,18 +2835,20 @@ func TestRowsCloseOrder(t *testing.T) {
 	testDatabase(t, testRowsCloseOrder)
 }
 
-// strictly counts the connections that fail to close while f runs.
+// strictly fails the test when a connection fails to close while f runs, as
+// the hooks of Go's tests do. It counts them: connections close in other
+// threads, and a T is of one.
 func strictly(t *testing.T, f func()) {
-	bad := 0
+	bad := &atomic.Int32{}
 	setHookpostCloseConn(func(_ *fakeConn, err error) {
 		if err != nil {
-			bad++
+			bad.Add(1)
 		}
 	})
 	defer setHookpostCloseConn(nil)
 	f()
-	if bad != 0 {
-		t.Errorf("failed to close %d test fakeConns", bad)
+	if n := bad.Load(); n != 0 {
+		t.Errorf("failed to close %d test fakeConns", n)
 	}
 }
 
@@ -3396,12 +3465,23 @@ func testTxEndBadConn(t *testing.T, db *DB) {
 	db.SetMaxIdleConns(1)
 
 	simulateBadConn := func(name string, hook *func() bool, op func() cant) {
+		broken := false
 		numOpen := db.numOpen
 
-		*hook = func() bool { return true }
+		*hook = func() bool {
+			if !broken {
+				broken = true
+			}
+			return broken
+		}
+
 		if err := op(); err == nil || err.Tag.Name != "BadConn" {
 			t.Errorf("%s: %v", name, err)
 			return
+		}
+
+		if !broken {
+			t.Errorf("%s: Failed to simulate broken connection", name)
 		}
 		*hook = nil
 
@@ -4048,7 +4128,36 @@ func TestMaxIdleTime(t *testing.T) {
 				c.Free()
 			}
 
+			// All have been idle for two hours.
 			db.mu.Lock()
+			long := time.Now().Add(-2 * time.Hour)
+			for _, c := range db.freeConn {
+				c.createdAt = long
+				c.returnedAt = long
+			}
+			db.mu.Unlock()
+
+			// Reuse connections which should never be considered idle
+			// and exercises the sorting for issue 39471.
+			const reusedConns = 2
+			var again [reusedConns]*Conn
+			for i := range again {
+				c, err := db.Conn()
+				if err != nil {
+					t.Fatal(err)
+				}
+				again[i] = c
+			}
+			for _, c := range again {
+				c.Free()
+			}
+
+			db.mu.Lock()
+			// One of the two is five hours old.
+			db.freeConn[3].createdAt = time.Now().Add(-5 * time.Hour)
+
+			nc, closing := db.connectionCleanerRunLocked(10 * time.Hour)
+
 			// Validate freeConn order.
 			var last time.Time
 			for _, c := range db.freeConn {
@@ -4057,16 +4166,6 @@ func TestMaxIdleTime(t *testing.T) {
 				}
 				last = c.returnedAt
 			}
-			now := time.Now()
-			for i, c := range db.freeConn {
-				c.createdAt = now.Add(-2 * time.Hour)
-				if i < 3 {
-					c.returnedAt = now.Add(-2 * time.Hour)
-				}
-			}
-			db.freeConn[3].createdAt = now.Add(-5 * time.Hour)
-
-			nc, closing := db.connectionCleanerRunLocked(10 * time.Hour)
 			closed := int64(len(closing))
 			db.mu.Unlock()
 			closeAll(closing)
@@ -4290,7 +4389,7 @@ func TestDriverArgsWrapsErrors(t *testing.T) {
 		if err == nil || !err.HasRoute(alwaysErrValuer.Value.Empty) {
 			t.Fatalf("Exec: %v", err)
 		}
-		_, err = db.Query("SELECT|keys|dec1|dec1=?", alwaysErrValuer{})
+		_, err = db.Query("INSERT|keys|dec1=?", alwaysErrValuer{})
 		if err == nil || !err.HasRoute(alwaysErrValuer.Value.Empty) {
 			t.Fatalf("Query: %v", err)
 		}

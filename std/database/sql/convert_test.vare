@@ -289,6 +289,11 @@ func TestConversions(t *testing.T) {
 		if got != ct.want {
 			t.Errorf("convertAssign #%d: got %s, want %s", n, got, ct.want)
 		}
+		if src, ok := ct.s.([]byte); ok && len(src) > 0 && ct.d == any(&iface) {
+			if dst, ok := iface.([]byte); ok && &dst[0] == &src[0] {
+				t.Errorf("convertAssign #%d: copy into interface{} didn't copy []byte data", n)
+			}
+		}
 	}
 }
 
@@ -491,6 +496,13 @@ func TestDriverArgs(t *testing.T) {
 		if len(got) != 1 || got[0].Ordinal != 1 {
 			t.Errorf("test[%d]: got %d arguments", i, len(got))
 			continue
+		}
+		name := ""
+		if named, ok := tt.arg.(NamedArg); ok {
+			name = named.Name
+		}
+		if got[0].Name != name {
+			t.Errorf("test[%d]: the name is %q; want %q", i, got[0].Name, name)
 		}
 		v := got[0].Value
 		if s := fmt.Tprintf("%v %s", v.Kind(), v.String(context.temp)); s != tt.want {

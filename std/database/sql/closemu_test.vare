@@ -11,12 +11,21 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // waitForWriter waits until a thread sleeps in Lock.
 func waitForWriter(t *testing.T, m *closingMutex) {
 	waitUntil(t, "the writer", func() bool { return m.state.Load()&1 != 0 })
+}
+
+// waitForSleeper waits until a thread sleeps in a mutex that nobody has slept
+// in before: the first to do so gives the Conds their mutex.
+func waitForSleeper(t *testing.T, m *closingMutex) {
+	waitUntil(t, "a thread that sleeps", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.read.L != nil
+	})
 }
 
 // TestClosingMutex checks what blocks what. A lock that must not succeed is
@@ -28,10 +37,6 @@ func TestClosingMutex(t *testing.T) {
 	wg := &sync.WaitGroup{}
 	lock := func() {
 		m.Lock()
-		done.Add(1)
-	}
-	rlock := func() {
-		m.RLock()
 		done.Add(1)
 	}
 
@@ -58,33 +63,42 @@ func TestClosingMutex(t *testing.T) {
 	m.Unlock()
 
 	// Lock blocks RLock.
-	m.Lock()
-	if m.TryRLock() {
+	blocked := &closingMutex{}
+	blocked.Lock()
+	if blocked.TryRLock() {
 		t.Fatalf("m.TryRLock(): succeeded on Locked mutex")
 	}
 	done.Store(0)
-	wg.Go(rlock, mem.Heap())
-	wg.Go(rlock, mem.Heap())
-	time.Sleep(time.Millisecond)
+	reader := func() {
+		blocked.RLock()
+		done.Add(1)
+	}
+	wg.Go(reader, mem.Heap())
+	wg.Go(reader, mem.Heap())
+	waitForSleeper(t, blocked)
 	if done.Load() != 0 {
 		t.Fatalf("m.RLock(): succeeded on Locked mutex")
 	}
-	m.Unlock()
+	blocked.Unlock()
 	wg.Wait()
-	m.RUnlock()
-	m.RUnlock()
+	blocked.RUnlock()
+	blocked.RUnlock()
 
 	// Lock blocks Lock.
-	m.Lock()
+	twice := &closingMutex{}
+	twice.Lock()
 	done.Store(0)
-	wg.Go(lock, mem.Heap())
-	time.Sleep(time.Millisecond)
+	wg.Go(func() {
+		twice.Lock()
+		done.Add(1)
+	}, mem.Heap())
+	waitForSleeper(t, twice)
 	if done.Load() != 0 {
 		t.Fatalf("m.Lock(): succeeded on Locked mutex")
 	}
-	m.Unlock()
+	twice.Unlock()
 	wg.Wait()
-	m.Unlock()
+	twice.Unlock()
 
 	// Lock on RLocked mutex does not block RLock.
 	m.RLock()
