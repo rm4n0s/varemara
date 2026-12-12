@@ -1967,8 +1967,19 @@ func (es *bodyEOFSignal) Read(p []byte) (n int) cant EOF, ReadAfterClose, Concur
 		fail es.rerr.Clone()
 	}
 	es.reading = true
+	connected := es.pc != nil
 	es.mu.Unlock()
-	n, err := es.body.Read(p)
+	// The sockets of net look at the token when they would wait, which they never
+	// do while a server sends faster than the body is read. Here is where the
+	// token, and with it the Timeout of a Client, ends such a body too. (In Go
+	// the connection is closed when the context is done.)
+	var err error
+	if connected {
+		err = cancel.Check()
+	}
+	if err == nil {
+		n, err = es.body.Read(p)
+	}
 	es.mu.Lock()
 	es.reading = false
 

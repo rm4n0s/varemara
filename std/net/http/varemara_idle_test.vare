@@ -591,3 +591,83 @@ func TestPipelinedRequestsTLS(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A body whose bytes are always there ends with the time limit of the Client and
+// with a token: the sockets of net look at them only when they would wait.
+func TestEndlessBodyEnds(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		var block [4096]byte
+		for {
+			if _, err := w.Write(block[:]); err != nil {
+				return
+			}
+		}
+	}))
+	defer cs.Free()
+
+	// read reads slower than the server writes, so that there is always something,
+	// and returns what ended it.
+	read := func(body io.Reader) error {
+		var buf [1024]byte
+		for range 3000 {
+			if _, err := body.Read(buf[:]); err != nil {
+				return err
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return nil
+	}
+
+	cs.c.Timeout = 300 * time.Millisecond
+	resp, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := read(resp.Body); err == nil || !err.HasRoute(cancel.Check.DeadlineExceeded) {
+		t.Errorf("with a Timeout: %v", err)
+	}
+	resp.Free()
+	cs.c.Timeout = 0
+
+	for _, timeout := range []time.Duration{0, time.Hour} {
+		cs.c.Timeout = timeout
+		src := cancel.New()
+		context.cancel = src.Token()
+		resp, err := cs.c.Get(cs.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+		src.Cancel()
+		if err := read(resp.Body); err == nil || !err.HasRoute(cancel.Check.Cancelled) {
+			t.Errorf("with a cancelled token and the Timeout %v: %v", timeout, err)
+		}
+		resp.Free()
+		context.cancel = nil
+		src.Free()
+	}
+}
+
+// A token that is done takes nothing from a body that has come to its end.
+func TestEndOfBodyWithDoneToken(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "all of it")
+	}))
+	defer cs.Free()
+	resp, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Free()
+	var buf [9]byte
+	if _, err := io.ReadFull(resp.Body, buf[:]); err != nil {
+		t.Fatal(err)
+	}
+	src := cancel.New()
+	defer src.Free()
+	src.Cancel()
+	context.cancel = src.Token()
+	if n, err := resp.Body.Read(buf[:]); n != 0 || err == nil || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("after the last byte: %d, %v", n, err)
+	}
+}

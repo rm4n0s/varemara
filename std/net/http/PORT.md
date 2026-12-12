@@ -181,7 +181,7 @@ The ends of lines, the keys and the values of a header that is read are the work
 
 - **A function gives a response or an error.** Go returns the last response beside the error when `CheckRedirect` fails. Here it is freed.
 - **The errors are not wrapped in a `*url.Error`.** The route says what was done. `net.IsTimeout` asks for a timeout.
-- **The time limit of a `Client`** is a token below the one that `context.cancel` has when `Do` is called. It ends with `cancel.Check.DeadlineExceeded`, also while the body is read. Without a limit, a `Read` of the body stops with the token of the thread that reads.
+- **The time limit of a `Client`** is a token below the one that `context.cancel` has when `Do` is called. It ends with `cancel.Check.DeadlineExceeded`, also while the body is read. Without a limit, a `Read` of the body stops with the token of the thread that reads. A `Read` of the body looks at that token before it reads, not only when it has to wait: a body whose bytes are always there would never end. So a body that has come whole and is not read yet fails too, where Go gives the bytes that it has.
 - **A request whose body was closed is sent with a new one** from `GetBody`. So a program can send one request twice. Without `GetBody` that fails with `CannotRewind`. Go sends the body that is closed.
 - **`Close` of a body reads the rest of it** when that is small and comes within 50 ms, so that the connection can be used again. Go does it on another goroutine.
 - **A request that waits for a connection takes the first that is free only when there are `MaxConnsPerHost`.** Otherwise it makes one, and waits for that. In Go the two race, and the loser is kept for later.
