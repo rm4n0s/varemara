@@ -153,7 +153,15 @@ func TestTCPAddrString(t *testing.T) {
 		{TCPAddr{IP: IPv4(192, 0, 2, 1).To4(), Port: 25}, "192.0.2.1:25"},
 		{TCPAddr{IP: ParseIP("2001:db8::1"), Port: 80}, "[2001:db8::1]:80"},
 		{TCPAddr{IP: ParseIP("fe80::1"), Port: 80, Zone: "eth0"}, "[fe80::1%eth0]:80"},
+		// As JoinHostPort: brackets for a colon, and a zone is none.
+		{TCPAddr{IP: IPv4(1, 2, 3, 4), Port: 80, Zone: "eth0"}, "1.2.3.4%eth0:80"},
+		{TCPAddr{IP: ParseIP("::ffff:1.2.3.4"), Port: 80, Zone: "eth0"}, "1.2.3.4%eth0:80"},
+		{TCPAddr{Port: 80, Zone: "eth0"}, "%eth0:80"},
+		{TCPAddr{IP: IPv4(1, 2, 3, 4), Port: 80, Zone: "a:b"}, "[1.2.3.4%a:b]:80"},
 	} {
+		if got := (&UDPAddr{IP: tt.addr.IP, Port: tt.addr.Port, Zone: tt.addr.Zone}).String(context.temp); got != tt.want {
+			t.Errorf("UDPAddr.String() = %q, want %q", got, tt.want)
+		}
 		if got := tt.addr.String(context.temp); got != tt.want {
 			t.Errorf("String() = %q, want %q", got, tt.want)
 		}

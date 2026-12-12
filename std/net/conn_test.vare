@@ -469,6 +469,30 @@ func TestPipe(t *testing.T) {
 	join(t, reader)
 }
 
+// A deadline further away than the clock of the runtime goes is none.
+func TestPipeFarDeadline(t *testing.T) {
+	c1, c2 := Pipe()
+	defer c2.Free()
+	defer c1.Free()
+	if err := c1.SetDeadline(time.Unix(1<<40, 0)); err != nil {
+		t.Fatal(err)
+	}
+	w := c2
+	writer := spawn(t, func() cant {
+		time.Sleep(20 * time.Millisecond)
+		_, _ = w.Write(temp("abc"))
+	})
+	var b [3]byte
+	n, err := c1.Read(b[:])
+	if n != 3 || err != nil {
+		t.Errorf("Read with a deadline in the far future: %d, %v", n, err)
+		if err := c1.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	join(t, writer)
+}
+
 func TestPipeCloseError(t *testing.T) {
 	c1, c2 := Pipe()
 	err := c1.Close()

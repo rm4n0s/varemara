@@ -8,6 +8,7 @@
 package net
 
 import (
+	"internal/bytealg"
 	"internal/netfd"
 	"internal/strconv"
 	"mem"
@@ -57,8 +58,9 @@ func (a *TCPAddr) String(al mem.Allocator = context.allocator) string {
 // hostPortText returns the text of an address and a port.
 func hostPortText(ip IP, zone string, port int, a mem.Allocator) string {
 	buf := make([dynamic]byte, 0, 24, a)
-	brackets := ip.n == IPv6len && !ip.is4in6() || zone != ""
-	if brackets && ip.n != 0 {
+	// As JoinHostPort, which Go calls: brackets for a host that has a colon.
+	brackets := ip.n == IPv6len && !ip.is4in6() || bytealg.IndexByteString(zone, ':') >= 0
+	if brackets {
 		buf = append(buf, '[')
 	}
 	if ip.n != 0 {
@@ -68,7 +70,7 @@ func hostPortText(ip IP, zone string, port int, a mem.Allocator) string {
 		buf = append(buf, '%')
 		buf = append(buf, zone...)
 	}
-	if brackets && ip.n != 0 {
+	if brackets {
 		buf = append(buf, ']')
 	}
 	buf = append(buf, ':')

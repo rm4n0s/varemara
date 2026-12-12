@@ -212,9 +212,14 @@ func (p *pipe) SetWriteDeadline(t time.Time) cant Closed {
 func (p *pipe) setDeadline(t time.Time, read, write bool) bool {
 	at := int64(0)
 	if !t.IsZero() {
-		at = runtime.Nanotime() + int64(time.Until(t))
-		if at <= 0 {
-			at = 1 // long ago
+		d, now := int64(time.Until(t)), runtime.Nanotime()
+		switch {
+		case d <= 0:
+			at = 1 // has passed
+		case now+d < 0:
+			// Longer than the clock goes: none.
+		default:
+			at = now + d
 		}
 	}
 	p.both.mutex.Lock()
