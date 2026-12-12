@@ -353,8 +353,9 @@ func (t *Tree) TaggedIn(a mem.Allocator, tags ...string) *Tree {
 // which recorded and the tree which Load made of it answer the same: 3,
 // int64(3) and 3.0 are equal, "3" is not 3, and a tag equals the string
 // that names it, "Orc.hurt.Damaged". A number that JSON has no form for
-// is the word that Dump writes for it: "NaN", "+Inf", "-Inf". A value
-// of a kind that metadata cannot hold equals nothing.
+// is the word that Dump writes for it: "NaN", "+Inf", "-Inf". nil equals
+// the null of a recording of the Go package. Any other value of a kind
+// that metadata cannot hold, a slice for one, equals nothing.
 //
 // Allocates: the part is memory of context.allocator.
 func (t *Tree) Where(key string, values ...any) *Tree {
@@ -420,7 +421,7 @@ func (t *Tree) Last(n int, a mem.Allocator = context.allocator) *Tree {
 // A value is a value of metadata as JSON knows it: values are equal
 // when Dump writes the same for them.
 type value struct {
-	kind uint8   // 0 for no value, or one of the three below
+	kind uint8   // 0 for no value, or one of the four below
 	flag bool    // a bool
 	num  float64 // a number
 	// A text: a string, or a tag as a route names it, its function in
@@ -434,6 +435,7 @@ const (
 	isBool = iota + 1
 	isNumber
 	isText
+	isRaw // a value that metadata cannot hold (rawvalue.vare): its JSON in text
 )
 
 // number returns the float as a value: a number, or the word that Dump
@@ -453,7 +455,10 @@ func number(f float64) value {
 // value returns the value under the key of the metadata of the leaf,
 // and whether the leaf has the key.
 func (l *Leaf) value(key string) (value, bool) {
-	if s, ok := l.String(key); ok {
+	if s, ok := runtime.RecordString(l.rec, key); ok {
+		if raw, is := rawValue(s); is {
+			return value{kind: isRaw, text: raw}, true
+		}
 		return value{kind: isText, text: s}, true
 	}
 	if f, ok := l.Float(key); ok {
@@ -469,8 +474,8 @@ func (l *Leaf) value(key string) (value, bool) {
 }
 
 // valueOf returns what an interface holds as a value: a bool, a number
-// of any type, a string, a route or a tag. Anything else, and an
-// interface that holds nothing, is no value.
+// of any type, a string, a route or a tag, and null for an interface
+// that holds nothing. Anything else is no value.
 func valueOf(v any) value {
 	if tg, ok := v.(tag); ok {
 		return value{kind: isText, head: tg.Func, text: tg.Name}
@@ -479,7 +484,7 @@ func valueOf(v any) value {
 	// what it is made of.
 	typ := runtime.TypeOf(v)
 	if typ == nil {
-		return value{}
+		return value{kind: isRaw, text: "null"}
 	}
 	p := runtime.DataOf(v)
 	switch typ.Kind {
@@ -528,6 +533,8 @@ func sameValue(a, b value) bool {
 		return a.flag == b.flag
 	case isNumber:
 		return a.num == b.num
+	case isRaw:
+		return a.text == b.text
 	case isText:
 		if a.head == "" && b.head != "" {
 			a, b = b, a
@@ -571,6 +578,8 @@ func (t *Tree) valueKey(l *Leaf, key string) (valueKey, bool) {
 		if v.num != 0 { // the two zeros are one number
 			k.num = v.num
 		}
+	case isRaw:
+		k.text = v.text
 	case isText:
 		k.text = v.text
 		if v.head != "" {

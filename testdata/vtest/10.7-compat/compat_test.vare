@@ -300,6 +300,18 @@ func TestLoad_AZooOfTheGoPackage(t *testing.T) {
 	defer free(lions)
 	hungry := loaded.Where("fed", false)
 	defer hungry.Free()
+	// A null is not the string with its text, and a list is none either.
+	for _, c := range [...]struct {
+		key  string
+		want any
+		n    int
+	}{{"seen", nil, 1}, {"seen", "null", 0}, {"ids", "[4,5]", 0}, {"ids", nil, 0}, {"none", nil, 0}} {
+		part := loaded.Where(c.key, c.want)
+		defer part.Free()
+		if part.Len() != c.n {
+			t.Errorf("Where(%q, %v) has %d leaves, want %d", c.key, c.want, part.Len(), c.n)
+		}
+	}
 	place := loaded.Where("loud", 2.5)
 	defer place.Free()
 	if len(lions) != 3 || hungry.Len() != 1 || hungry.At(0).Tick != 1 || place.Len() != 1 {

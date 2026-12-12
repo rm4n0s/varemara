@@ -494,6 +494,21 @@ World.Step
 
 The package `destiny` asks the tree: how often something happened (`Counts`, `TagCounts`), what never did (`Never`), what came of it (`Sequels`), what happened around it (`Around`). `Dump` writes a recording and `Load` reads it. With `Start` and `Input` the tree has a tape of what the program was given, and a game can be played again from it. The example [`outcomes`](../examples/outcomes) does all of that.
 
+`varemara destiny` reads a recording without a program of your own. It takes several files, also ones that were packed with gzip, and the last argument may be a route:
+
+```
+varemara run examples/outcomes -- game.destiny           # the example leaves its recording in a file
+varemara destiny game.destiny Orc.hurt                   # every such leaf: tick, route, metadata
+varemara destiny -counts game.destiny                    # how often each route grew
+varemara destiny -by orc game.destiny Died               # who died, and how often
+varemara destiny -where orc=Zug game.destiny             # the story of one orc
+varemara destiny -around Died -before 2 game.destiny     # what led to each death
+varemara destiny -from Damaged -same orc -to Died game.destiny
+varemara destiny -never Died,Fled game.destiny           # which of these never happened
+```
+
+The tick of a leaf is the one that a replay goes to. `-h` lists all flags.
+
 ## 9. Memory
 
 **The context** is a value that every function receives from its caller, without writing it. `context.allocator` is where memory comes from when none is named. An assignment holds for the rest of the function and for everything that it calls, and ends when it returns.

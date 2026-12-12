@@ -1,0 +1,96 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/errors"
+)
+
+// gameRecording is a recording of a small game.
+const gameRecording = "../../testdata/vtest/10.7-compat/go-game.destiny"
+
+// destinyOnly skips a test where the command would be built through C.
+func destinyOnly(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the native backend writes programs for linux/amd64")
+	}
+}
+
+// TestDestiny runs the command that reads recordings, which the first call
+// builds into the cache. What the command prints for each of its flags is
+// tested where it is written (std/destiny/cmd/destiny).
+func TestDestiny(t *testing.T) {
+	destinyOnly(t)
+	home := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", home)
+	tests := []struct {
+		name       string
+		args       []string
+		wantCode   int
+		wantStdout string
+		wantStderr string // the start of it
+	}{
+		{"counts", []string{"-tags", gameRecording}, 0, "       4  LowHealth\n       3  RareDrop\n       2  CommonDrop\n       1  Attacked\n", ""},
+		{"its flags are no flags of varemara", []string{"-by", "hp", "-first", "3", gameRecording}, 0, "       1  12\n", ""},
+		{"help", []string{"-h"}, 0, "usage: destiny [flags] FILE... [ROUTE]\n", ""},
+		{"no such file", []string{"none.destiny"}, 1, "", "destiny: open none.destiny: no such file or directory\n"},
+		{"no argument", nil, 1, "", "destiny: usage: destiny [flags] FILE... [ROUTE]\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(append([]string{"destiny"}, tt.args...), &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			got := stdout.String()
+			if tt.name == "help" {
+				got = got[:strings.IndexByte(got, '\n')+1]
+			}
+			if got != tt.wantStdout {
+				t.Errorf("stdout:\n%swant:\n%s", got, tt.wantStdout)
+			}
+			if !strings.HasPrefix(stderr.String(), tt.wantStderr) || tt.wantStderr == "" && stderr.Len() != 0 {
+				t.Errorf("stderr:\n%swant:\n%s", stderr.String(), tt.wantStderr)
+			}
+			if n := entries(t, filepath.Join(home, "varemara")); n != 1 {
+				t.Errorf("%d programs in the cache, want 1", n)
+			}
+		})
+	}
+}
+
+// TestDestinyWithoutCache has no place for a cache: the program is built for
+// the call.
+func TestDestinyWithoutCache(t *testing.T) {
+	destinyOnly(t)
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", file) // no directory can be made below a file
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"destiny", "-never", "Vanished", gameRecording}, &stdout, &stderr); code != 0 || stdout.String() != "Vanished\n" || stderr.Len() != 0 {
+		t.Errorf("exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())
+	}
+}
+
+// TestDestinyErrors checks the errors of the compiler by their routes.
+func TestDestinyErrors(t *testing.T) {
+	destinyOnly(t)
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "none"))
+	code, err := dispatch([]string{"destiny", gameRecording}, &bytes.Buffer{}, &bytes.Buffer{})
+	appErr, ok := errors.FromError(err)
+	if !ok {
+		t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+	}
+	if code != exitError || !appErr.HasRoute("dispatch->cmdDestiny.WorkDirFailed") {
+		t.Errorf("exit code %d, route %s", code, appErr.Route())
+	}
+}

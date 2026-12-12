@@ -2198,3 +2198,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Came earlier:** `os.Symlink` and `Readlink` with 19.10, `Setenv`, `Unsetenv`, `Clearenv` and `Getppid` with 19.11.
   - **Still out of `os`:** `Root`, deadlines (20.2), and the older `Readdir` and `Readdirnames`; `std/os/PORT.md` has the list.
   - **The form of `NewReplacer`** is `docs/QUESTIONS.md` 132.
+
+## 19.15 The command that reads recordings
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.15-destiny
+- **Summary:** `varemara destiny` prints what is in a recording: the command of `rm4n0s/destiny`, ported to Varemara. It is the first program in the library; the compiler builds it from the source inside itself and keeps it in the cache.
+- **Main files:** `std/destiny/cmd/destiny/` (`main.vare`, `main_test.vare`, `PORT.md`), `cmd/varemara/destiny.go` with its test, `internal/build` (`Options.Library`: a program of the library by its import path; `entryName`), `std/destiny/filter.vare`, `examples/outcomes` (with the name of a file it leaves its recording there), `docs/SPEC.md` §10.3 and §16.1, `docs/GUIDE.md`, `docs/AI_GUIDE.md`, `README.md`, `docs/docs_test.go` (a program is no package that an example imports).
+- **Tests:** 8 of the command: the 5 of the library's `main_test.go` and 3 of its own, natively, with gcc and the sanitizers, and with clang and the optimizer. `TestDestiny`, `TestDestinyWithoutCache`, `TestDestinyErrors`, and `TestCacheLibraryProgram` of `internal/build`. On 7,371 command lines, over five recordings, every flag, several files, and packed, flushed, cut and broken files, the command printed what the Go command prints, but for what the next points say.
+- **Deviations and follow-ups:**
+  - **Numbers and lists:** a whole number is printed with its digits where Go has `1.152921504606847e+18`, and a list, an object and null as JSON. That is how `std/destiny` has them since step 10.7.
+  - **The text of a broken recording** on the standard error output is that of `std/destiny`, with the number of the line.
+  - **Without a cache** every call builds the program (`docs/QUESTIONS.md` 133).
+  - **A mistake of `std/destiny` found and fixed:** a null, a list or an object of a recording equalled the string with its text, and `Where(key, nil)` found nothing (`docs/QUESTIONS.md` 134).
+  - **Speed:** a recording of 22 MB with 300,000 leaves takes 4.7 s with `-counts`, where the Go command takes 2.5 s, and 60 MB of memory where Go takes 171 MB. The program is built natively, without an optimizer.

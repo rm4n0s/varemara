@@ -82,6 +82,8 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 		return cmdCant(rest, stdout, stderr)
 	case "grows":
 		return cmdGrows(rest, stdout, stderr)
+	case "destiny":
+		return cmdDestiny(rest, stdout, stderr)
 	case "dev":
 		return cmdDev(rest, stdout, stderr)
 	case "version":

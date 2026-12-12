@@ -78,7 +78,7 @@ A nil `*Tree` works for `Tick`, `Len`, `Leaves`, `Free` and every function that 
 - **The allocator and `...`** (SPEC §11.2): `Filter`, `Only`, `Without`, `During`, `Around`, `First` and `Last` have the allocator as their last parameter. `Tagged`, `Where`, `Sequels`, `SequelCounts`, `Never` and `Ends` end with a `...` parameter: they take `context.allocator`, and each has a form whose name ends in `In` with the allocator first.
 - **`Filter` calls `keep` without the mutex**, on the leaves that the tree had when it was called, as the library does. The other filters choose without calling anything of the program.
 - **`Only`, `Without`, `Around`** work out whether a route has the route once for each line (`along`), where the library has a map of `leafKey` for each call (`routeMatcher`). `Around` sorts the ticks of the route only when they are not in order, which they are in a tree that recorded.
-- **`Where` and the key of `Sequels`** compare values as JSON without writing JSON (`value`, `sameValue`): a number of any type as a float64, NaN and the infinities as the words that `Dump` writes for them, a tag as the string that names it. A value given to `Where` is read by the kind of its type (`runtime.TypeOf`), so a number of a type with a name is a number. The library formats both sides as text (`canonical`). What metadata cannot hold, a struct, a slice, a map, a pointer, nil, equals nothing: the library compares those as the JSON they become, and a tree loaded from one of its recordings can hold them (step 10.7 says what such a value is here).
+- **`Where` and the key of `Sequels`** compare values as JSON without writing JSON (`value`, `sameValue`): a number of any type as a float64, NaN and the infinities as the words that `Dump` writes for them, a tag as the string that names it. A value given to `Where` is read by the kind of its type (`runtime.TypeOf`), so a number of a type with a name is a number. The library formats both sides as text (`canonical`). nil equals the `null` of a recording of the library (since step 19.15). What else metadata cannot hold, a struct, a slice, a map, a pointer, equals nothing: the library compares those as the JSON they become, and a tree loaded from one of its recordings can hold them (step 10.7 says what such a value is here). Such a value of a loaded leaf is no string for `Where` and `Sequels`, also when a string has the same text.
 - **`Sequels`** fills its result from the last leaf to the first, as the library does, in one block that it counted first. The latest answer for each value is a map of the allocator, freed before the function returns, with a key (`valueKey`) that is the number, or the text; the text of a tag is written into the tree once (`Tree.written`, with the texts of `CountsBy`). **A sequel does not yet stop at the start of a take**: the tape is step 10.8.
 - **`Never()` without a route** is every tag that a `grow` statement of the program grows (`runtime.Outcomes`, a constant list that the compiler writes into a program that asks), compared by the tag and not by its name. The library has no such list: its guide tells a game to keep one (`sim.Tags`). With routes it is the library's.
 - **`Ends`** takes what is no extra route out of the list of `Routes`; `endsRoute` is the library's.
@@ -111,6 +111,10 @@ Ported from `tape.go`: the starts of the takes and the runs of equal inputs, eac
 - **`TapeDecodeFailed`** has the tag of the error of `encoding/json` under `cause`; the library wraps that error.
 - **In the file** the tape is `"Starts"` and `"Inputs"` of a line, each left out when it is empty, with `Tick` and `Repeat` left out when zero, as the library's `omitempty` does. `Load` takes them from any line, and a later line replaces the input of a tick, as there. Both directions are held to the Go package by `testdata/vtest/10.7-compat` and `internal/destinycompat`.
 - **`Sequels`** does not cross the start of a take (`ask.vare`), as in the library.
+
+## The command
+
+The library's command, `cmd/destiny`, is the program `std/destiny/cmd/destiny` (step 19.15), which `varemara destiny` builds and runs. It has a `PORT.md` of its own.
 
 ## The ledger of the tests
 
@@ -155,6 +159,7 @@ The package is no step of a route, so its tests are packages of their own, each 
 
 | | Tests | From |
 |---|---|---|
+| `std/destiny/cmd/destiny` | 8 | `cmd/destiny/main_test.go` (5 of 5), and 3 of its own |
 | `testdata/vtest/10.1-grow` | 7 | written for step 10.1 |
 | `testdata/vtest/10.2-branch` | 11 | `branch_test.go` (9 of 11; one more is in `10.3-tree`, one is left out), and 2 of its own |
 | `testdata/vtest/10.3-tree` | 23 | `destiny_test.go` (19 of 19), 1 of `branch_test.go`, and 3 of its own |

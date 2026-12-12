@@ -55,6 +55,7 @@ type Config struct {
 	Std   fs.FS  // the standard library; the one inside the compiler when nil
 	Layer string // the layer to the system; LayerLibc when empty
 
+	library bool     // the program is a package of the library, named by its import path (Options.Library)
 	inputs  *inputs  // collects what is read, for the cache; or nil
 	timings *Timings // measures the stages, or nil
 }
@@ -100,9 +101,13 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		dir = filepath.Dir(path)
 	}
 	c.timings.start(StageParse)
-	mod, err := c.findModule(dir, set, diags)
-	if err != nil {
-		return nil, err
+	// A program of the library has no directory on the disk.
+	mod := &Module{Path: StdModule}
+	var err error
+	if !c.library {
+		if mod, err = c.findModule(dir, set, diags); err != nil {
+			return nil, err
+		}
 	}
 	ld := &loader{
 		set:      set,
@@ -124,26 +129,40 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 
 	// The package at path. Its import path is that of its directory in
 	// the module.
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, errors.NewErr(TagModuleNotFound, err).SetMetadata("dir", dir)
-	}
-	importPath := mod.Path
-	if rel, err := filepath.Rel(mod.Dir, abs); err == nil && rel != "." {
-		importPath = mod.Path + "/" + filepath.ToSlash(rel)
-	}
 	before := diags.Len()
 	library := []string(nil)
 	if program {
 		library = programLibrary
 	}
-	defer ld.prefetch(path, false, library...)()
-	files, assembly, err := ld.parse(path, false)
-	if err != nil {
-		return nil, err
+	var files []*ast.File
+	var assembly []*asm.Object
+	importPath, shown := mod.Path, ""
+	if c.library {
+		importPath, shown = path, mod.Path+"/"+path
+		defer ld.prefetch("", false, append([]string{path}, library...)...)()
+		var found bool
+		if files, assembly, found, err = ld.parseStd(path); err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, errors.New(TagNoSourceFiles, "the standard library has no such package", "path", path)
+		}
+	} else {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return nil, errors.NewErr(TagModuleNotFound, err).SetMetadata("dir", dir)
+		}
+		if rel, err := filepath.Rel(mod.Dir, abs); err == nil && rel != "." {
+			importPath = mod.Path + "/" + filepath.ToSlash(rel)
+		}
+		shown = importPath
+		defer ld.prefetch(path, false, library...)()
+		if files, assembly, err = ld.parse(path, false); err != nil {
+			return nil, err
+		}
 	}
 	ld.syntaxErrors = diags.Len() > before
-	root := &Package{Path: importPath, Dir: dir, Source: importPath, Files: files, Assembly: assembly, Imports: map[string]*Package{}, loading: true}
+	root := &Package{Path: importPath, Dir: dir, Source: shown, Std: c.library, Files: files, Assembly: assembly, Imports: map[string]*Package{}, loading: true}
 	root.Name = packageName(files)
 	ld.pkgs[importPath] = root
 	if program {

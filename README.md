@@ -68,6 +68,7 @@ go build -o varemara ./cmd/varemara
 | `varemara test dir` | runs the tests of a package; `dir/...` for all below it |
 | `varemara cant dir Func` | draws everything that a function can't do |
 | `varemara grows dir Func` | draws everything that can happen below a function |
+| `varemara destiny [flags] FILE...` | reads a recording of outcomes: what grew, how often, and why; `-h` lists the flags |
 
 ## The state of the project
 

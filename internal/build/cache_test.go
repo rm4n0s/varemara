@@ -1,12 +1,15 @@
 package build
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rm4n0s/errors"
 )
 
 // cacheProgram writes a module with two packages and returns the directory
@@ -315,5 +318,41 @@ func TestCompilerID(t *testing.T) {
 	id := compilerID()
 	if len(id) != 64 || strings.Contains(id, "/") || id != compilerID() {
 		t.Errorf("compilerID() = %q", id)
+	}
+}
+
+// TestCacheLibraryProgram builds a program of the library inside the
+// compiler: its entry has no inputs, since the compiler is all that it was
+// made of, and another compiler has another entry.
+func TestCacheLibraryProgram(t *testing.T) {
+	nativeOnly(t)
+	const path = "destiny/cmd/destiny"
+	opts := Options{Dir: path, Library: true, Cache: t.TempDir()}
+	// The directory of the test does not matter, nor what is in it.
+	t.Chdir(t.TempDir())
+	first, cached := cachedBuild(t, opts)
+	if cached {
+		t.Error("the first build came from an empty cache")
+	}
+	second, cached := cachedBuild(t, opts)
+	if !cached || !bytes.Equal(first, second) {
+		t.Errorf("the second build: from the cache %v, the same program %v", cached, bytes.Equal(first, second))
+	}
+	id := compilerID()
+	name := entryName(opts, path, id)
+	if name == entryName(opts, path, id+"x") {
+		t.Error("another compiler would take the program of this one")
+	}
+	opts.Library = false
+	if name == entryName(opts, path, id) {
+		t.Error("a directory with the name of the program has the same entry")
+	}
+
+	opts.Dir, opts.Library = "destiny/cmd/nothing", true
+	opts.Output = filepath.Join(t.TempDir(), "program")
+	_, err := Build(opts)
+	appErr, ok := errors.FromError(err)
+	if !ok || !appErr.HasRoute("Build->loadFor->Config.LoadProgram->Config.load."+TagNoSourceFiles) {
+		t.Errorf("a program that is not there: %v", err)
 	}
 }

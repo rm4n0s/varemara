@@ -61,6 +61,7 @@ type Options struct {
 	Base          uint64   // -base: its address in memory, with Entry; 0 is obj.DefaultBase
 	NoBoundsCheck bool     // -no-bounds-check
 	NoFate        bool     // -no-fate: the program is built without its grow statements (SPEC §10.4)
+	Library       bool     // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool     // the program of "varemara test": the package of Dir with its tests (LoadTest)
 	Cache         string   // the directory of the cache (UserCache, LocalCache), or "" to build without one
 	Timings       *Timings // measures the stages (-timings), or nil
@@ -120,6 +121,7 @@ func Build(opts Options) (*Result, error) {
 
 	defer opts.Timings.stop()
 	opts.Loader.timings = opts.Timings
+	opts.Loader.library = opts.Library
 	cached := openEntry(opts, dir)
 	if cached != nil {
 		opts.Timings.start(StageCache)

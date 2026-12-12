@@ -2098,3 +2098,19 @@ That is 170 steps after the ones that are waiting now.
 - *`Expand` and `Replace` always return new memory*, also when nothing was replaced, as the rest of `strings` does.
 
 **If you choose otherwise.** `NewReplacer(oldnew...)` with the context's allocator and `NewReplacerIn(a, oldnew...)` would be the form of the other two.
+
+## 133. What varemara destiny does without a cache (2026-12-12, step 19.15)
+
+**The question.** The plan says that `varemara destiny` builds its program into the cache on first use. It does not say what happens where there is no cache: the directory cannot be written, there is no home directory, or the machine is one that only the C backend knows, whose programs are not cached (SPEC §16.2).
+
+**What I chose.** The command works all the same: every call builds the program, natively in one to two seconds, and through C in about ten on a busy machine. Nothing is printed about it, as for `varemara run`. The program is copied out of the cache into a temporary directory for each call, as `run` does, so without a temporary directory the command fails with `cmdDestiny.WorkDirFailed`.
+
+**If you choose otherwise.** The program could be put beside the compiler when that is installed, or the cache could keep programs of the C backend when they are of the library alone: then nothing but the C compiler would have to be a part of the key.
+
+## 134. null in Tree.Where (2026-12-12, step 19.15)
+
+**The question.** SPEC §10.3 said that nil given to `Where` equals nothing. The usage of the command says `-where KEY=null`, and the Go package finds the leaves with a null under the key. And a null, a list or an object of a recording equalled the string with the same text, `"null"`, because the package keeps such a value as its JSON.
+
+**What I chose.** `Where(key, nil)` gives the leaves of a recording that have null under the key, as in the Go package, and no string equals a null, a list or an object any more, in `Where` and under the key of `Sequels`. The spec says so now. Nothing that a program of Varemara grows itself is concerned: its metadata has no null.
+
+**If you choose otherwise.** The command could look for null itself, and `Where` stay as it was; the mistake with the string `"null"` would remain.

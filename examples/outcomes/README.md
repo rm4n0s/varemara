@@ -7,3 +7,11 @@ varemara run examples/outcomes
 varemara test examples/outcomes
 varemara grows examples/outcomes World.Step
 ```
+
+With the name of a file the program leaves its recording there, for the command that reads recordings:
+
+```
+varemara run examples/outcomes -- game.destiny
+varemara destiny -counts game.destiny
+varemara destiny -around Opened -before 1 game.destiny
+```

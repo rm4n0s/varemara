@@ -1,0 +1,561 @@
+// Copyright (c) 2026, Manos Ragiadakos. BSD 3-Clause, see
+// third_party/destiny/LICENSE.
+//
+// Ported to Varemara from github.com/rm4n0s/destiny v0.6.2, cmd/destiny/main.go.
+
+// Command destiny reads a recording that Tree.Dump wrote and prints what is in it: the leaves with the ticks they grew in, or how
+// often each route or each value of a metadata key grew.
+//
+//	varemara destiny FILE... [ROUTE]           every leaf, or those along a route: its tick, its route and its metadata
+//	varemara destiny -counts FILE... [ROUTE]   how often each route grew, the most frequent first
+//	varemara destiny -tags FILE... [ROUTE]     how often each tag grew
+//	varemara destiny -by KEY FILE... [ROUTE]   how often each value stands under a key of the metadata
+//	varemara destiny -from ROUTE -to ROUTE -same KEY FILE...   what came of each leaf of a route
+//	varemara destiny -never TAG,TAG FILE...    which of these never grew
+//
+// With several files, the recordings of several games, the counts are of all of them together. Flags cut each recording
+// first, as the filters of the package do (see usage). A file may be packed with gzip.
+//
+// The tick of a leaf is where a replay goes to: see Take.ReadInput.
+//
+// The command is a program of the library. The compiler has its source, and
+// builds it when "varemara destiny" is called (SPEC §16.1).
+package main
+
+import (
+	"bufio"
+	"cmp"
+	"compress/gzip"
+	"destiny"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"mem"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+const usage = `usage: destiny [flags] FILE... [ROUTE]
+
+Prints every leaf of a recording, or those along ROUTE: its tick, its route and its metadata.
+A FILE is what Tree.Dump wrote, plain or packed with gzip. With several files, the recordings of
+several games, each is read by itself and the counts are of all of them together. The last
+argument is a ROUTE when no file has that name.
+
+In place of the leaves:
+  -counts            how often each route grew, the most frequent first
+  -tags              how often each tag grew, along whatever route
+  -by KEY            how often each value stands under KEY in the metadata
+  -from ROUTE        what came of each leaf along ROUTE: the next leaf along one of
+  -to ROUTE            these routes (several times; without one: the tag of whatever came next)
+  -same KEY            with the same value under KEY, such as the same thief
+                     and how many ticks later it came. It does not cross the start of a take.
+  -never NAME,NAME   which of these tags or routes never grew (may be given several times)
+
+Of a part of each recording, cut in this order:
+  -around ROUTE      the leaves that grew in the same ticks as ROUTE, and with
+  -before N            up to N ticks before it
+  -after N             up to N ticks after it
+  ROUTE              the leaves along ROUTE
+  -without ROUTE     not the leaves along ROUTE (may be given several times)
+  -tag TAG           the leaves with TAG (several times: with one of them)
+  -where KEY=VALUE   the leaves with VALUE under KEY in their metadata (several times: with all of them)
+  -where KEY         the leaves with KEY in their metadata
+  -during N-M        the leaves of the ticks N to M; -during N is one tick
+  -first N           the first N leaves of what is left
+  -last N            the last N leaves of what is left
+
+VALUE is read as JSON when it is JSON (8, 0.5, true, null, "8"), and as a string otherwise (tiger).
+A recording that was cut has no takes any more: -from then looks on into the next game.`
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "destiny:", explain(err, context.temp))
+		os.Exit(1)
+	}
+}
+
+// explain writes an error of run for a person, in memory of a. (The
+// message of an error is a constant here: what Go's has besides is in the
+// metadata.)
+func explain(err error, a mem.Allocator) string {
+	why, _ := err.String("why")
+	switch err {
+	case parse.Usage:
+		if why != "" {
+			return strings.Clone(why, a)
+		}
+		return err.Message
+	case read.OpenFailed:
+		name, _ := err.String("name")
+		return fmt.SprintfIn(a, "open %s: %s", name, why)
+	case destiny.Tree.Load.LoadDecodeFailed:
+		line, _ := err.Int("line")
+		return fmt.SprintfIn(a, "%s, line %d: %s", err.Message, line, why)
+	}
+	return fmt.SprintfIn(a, "%s: %s", err.Message, why)
+}
+
+// chunk is how much the arenas of the command take at a time.
+const chunk = 64 << 10
+
+// list is a flag that may be given several times.
+type list struct{ values [dynamic]string }
+
+func newList(a mem.Allocator) list { return list{make([dynamic]string, 0, 0, a)} }
+
+func (l *list) String(a mem.Allocator) string { return strings.Join(l.values[:], ",", a) }
+
+func (l *list) Set(v string) cant { l.values = append(l.values, v) }
+
+// routes returns the values as routes, in memory of a.
+func (l *list) routes(a mem.Allocator) []route {
+	routes := make([]route, len(l.values), a)
+	for i, v := range l.values {
+		routes[i] = route(v)
+	}
+	return routes
+}
+
+// options are what the flags ask for.
+type options struct {
+	counts, tagCounts bool
+	by                string // the key to count by
+	from, same        string // what came of the leaves of a route, for the same value of a key
+	to                list
+	never             list   // the tags or routes to look for
+	around            string // a route
+	before, after     int
+	route             string
+	without, tags     list
+	where             [dynamic]condition
+	during            *[2]int // the first and the last tick
+	first, last       *int
+}
+
+// condition is a key of the metadata, and the value that it must have. Without a value the key alone is asked for.
+type condition struct {
+	key  string
+	kind uint8
+	text string // the value of a whereText, or the JSON of a whereJSON
+	json any    // the value of a whereValue
+}
+
+// How a condition compares.
+const (
+	whereKey   = iota // the leaf has the key
+	whereText         // with this string
+	whereValue        // with this number, this bool, or null
+	whereJSON         // with this array or object
+)
+
+// parse reads the arguments. It returns the names of the files. The
+// options are memory of a, which is an arena.
+func parse(args []string, a mem.Allocator) (*options, []string) cant Usage {
+	o := new(options, a)
+	o.to, o.never, o.without, o.tags = newList(a), newList(a), newList(a), newList(a)
+	o.where = make([dynamic]condition, 0, 0, a)
+	where, never := newList(a), newList(a)
+	var during string
+	first, last := new(int, a), new(int, a)
+	// What the package flag prints is the text of the mistake.
+	var said line
+	flags := flag.NewFlagSet("destiny", flag.ContinueOnError, a)
+	flags.Usage = func() {}
+	flags.SetOutput(&said)
+	flags.BoolVar(&o.counts, "counts", false, "")
+	flags.BoolVar(&o.tagCounts, "tags", false, "")
+	flags.StringVar(&o.by, "by", "", "")
+	flags.StringVar(&o.from, "from", "", "")
+	flags.Var(&o.to, "to", "")
+	flags.StringVar(&o.same, "same", "", "")
+	flags.Var(&never, "never", "")
+	flags.StringVar(&o.around, "around", "", "")
+	flags.IntVar(&o.before, "before", 0, "")
+	flags.IntVar(&o.after, "after", 0, "")
+	flags.Var(&o.without, "without", "")
+	flags.Var(&o.tags, "tag", "")
+	flags.Var(&where, "where", "")
+	flags.StringVar(&during, "during", "", "")
+	flags.IntVar(first, "first", 0, "")
+	flags.IntVar(last, "last", 0, "")
+	said.text = make([dynamic]byte, 0, 0, a)
+	if err := flags.Parse(args); err != nil {
+		if err.Tag == flag.FlagSet.Parse.Help { // -h was asked for: it is no mistake
+			fail err
+		}
+		fail Usage("the flags cannot be read", why: strings.TrimSpace(strings.FromBytes(said.text[:], a)))
+	}
+	for _, names := range never.values {
+		for names != "" {
+			name, rest, _ := strings.Cut(names, ",")
+			if name != "" {
+				o.never.values = append(o.never.values, name)
+			}
+			names = rest
+		}
+	}
+	given := make(map[string]bool, a)
+	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	asked := 0
+	for _, name := range [...]string{"counts", "tags", "by", "from", "never"} {
+		if given[name] && (name != "counts" || o.counts) && (name != "tags" || o.tagCounts) {
+			asked++
+		}
+	}
+	switch {
+	case flags.NArg() < 1:
+		fail Usage(usage)
+	case asked > 1:
+		fail Usage("-counts, -tags, -by, -from and -never print different things: give one of them")
+	case (given["before"] || given["after"]) && o.around == "":
+		fail Usage("-before and -after belong to -around ROUTE")
+	case (given["to"] || given["same"]) && !given["from"]:
+		fail Usage("-to and -same belong to -from ROUTE")
+	case given["from"] && o.from == "":
+		fail Usage("-from needs a route")
+	case given["never"] && len(o.never.values) == 0:
+		fail Usage("-never needs a tag or a route")
+	}
+	// The last argument is a route when no file has that name.
+	files := flags.Args()
+	if n := len(files); n > 1 {
+		if _, err := os.Stat(files[n-1]); err != nil {
+			o.route, files = files[n-1], files[:n-1]
+		}
+	}
+	if given["first"] {
+		o.first = first
+	}
+	if given["last"] {
+		o.last = last
+	}
+	for _, w := range where.values {
+		key, value, has := strings.Cut(w, "=")
+		if key == "" {
+			fail Usage("-where needs KEY or KEY=VALUE", where: w)
+		}
+		c := condition{key: key}
+		if has {
+			c.kind = whereValue
+			if err := json.Unmarshal(strings.Bytes(value, a), &c.json, a); err != nil {
+				c.kind, c.text = whereText, value // not JSON: a string
+			}
+			switch v := c.json.(type) {
+			case string:
+				c.kind, c.text = whereText, v
+			case []any, map[string]any:
+				c.kind, c.text = whereJSON, canonical(value, a)
+			}
+		}
+		o.where = append(o.where, c)
+	}
+	if given["during"] {
+		from, to, two := strings.Cut(during, "-")
+		if !two {
+			to = from
+		}
+		n, errFrom := strconv.Atoi(from)
+		m, errTo := strconv.Atoi(to)
+		if errFrom != nil || errTo != nil {
+			fail Usage("-during needs a tick, or two as N-M", during: during)
+		}
+		o.during = new([2]int, a)
+		*o.during = [2]int{n, m}
+	}
+	return o, files
+}
+
+// canonical returns the JSON of an array or an object with its keys in order and without white space, so that equal values have
+// equal texts; "" for a text that is neither. It is memory of a.
+func canonical(text string, a mem.Allocator) string {
+	if text == "" || text[0] != '[' && text[0] != '{' {
+		return ""
+	}
+	var v any
+	if err := json.Unmarshal(strings.Bytes(text, a), &v, a); err != nil {
+		return ""
+	}
+	b, err := json.Marshal(v, a)
+	if err != nil {
+		return ""
+	}
+	return strings.FromBytes(b, a)
+}
+
+// cut is the part of a recording that the flags ask for, in memory of a, which is an arena.
+func (o *options) cut(tree *destiny.Tree, a mem.Allocator) *destiny.Tree {
+	if o.around != "" {
+		tree = tree.Around(route(o.around), o.before, o.after, a)
+	}
+	if o.route != "" {
+		tree = tree.Only(route(o.route), a)
+	}
+	for _, r := range o.without.values {
+		tree = tree.Without(route(r), a)
+	}
+	if len(o.tags.values) > 0 {
+		tree = tree.TaggedIn(a, o.tags.values[:]...)
+	}
+	for _, c := range o.where {
+		switch c.kind {
+		case whereKey:
+			tree = tree.WhereIn(a, c.key)
+		case whereText:
+			tree = tree.WhereIn(a, c.key, c.text)
+		case whereValue:
+			tree = tree.WhereIn(a, c.key, c.json)
+		case whereJSON:
+			// A leaf gives such a value as its JSON.
+			tree = tree.Filter(func(l *destiny.Leaf) bool {
+				text, ok := l.String(c.key)
+				return ok && canonical(text, a) == c.text
+			}, a)
+		}
+	}
+	if o.during != nil {
+		tree = tree.During(o.during[0], o.during[1], a)
+	}
+	if o.first != nil {
+		tree = tree.First(*o.first, a)
+	}
+	if o.last != nil {
+		tree = tree.Last(*o.last, a)
+	}
+	return tree
+}
+
+// A count is how often something grew, in all the files together, and the ticks until each answer of -from.
+type count struct {
+	n     int
+	waits [dynamic]int
+}
+
+// counter returns the count with the name given. The map and what is in it are memory of a, the name too.
+func counter(counts *map[string]*count, name string, a mem.Allocator) *count {
+	if c, ok := (*counts)[name]; ok {
+		return c
+	}
+	c := new(count, a)
+	c.waits = make([dynamic]int, 0, 0, a)
+	(*counts)[strings.Clone(name, a)] = c
+	return c
+}
+
+// run prints what the arguments ask for.
+func run(args []string, out io.Writer) cant WriteFailed {
+	arena := mem.NewArena(chunk)
+	defer arena.Destroy()
+	o, files, err := parse(args, arena)
+	if err != nil && err.Tag == flag.FlagSet.Parse.Help { // -h was asked for: it is no mistake
+		if _, err := fmt.Fprintln(out, usage); err != nil {
+			fail WriteFailed("the output cannot be written", why: reason(err))
+		}
+		return
+	}
+	fail err
+	var broken error                        // of the first file with a broken line
+	lines := make([dynamic]byte, 0, 0, arena)
+	counts := make(map[string]*count, arena) // of all the files together
+	happens := make(map[string]bool, arena)  // the names of -never that grew in a file
+	for _, name := range files {
+		// A recording and what is cut out of it go before the next one comes.
+		part := mem.NewArena(chunk)
+		defer part.Destroy()
+		tree := destiny.NewTree(part)
+		if err := read(name, tree, part); err != nil {
+			if err.Tag == read.OpenFailed {
+				fail err
+			}
+			if broken == nil {
+				broken = err // a file with a broken line is read as far as it goes
+			}
+		}
+		tree = o.cut(tree, part)
+		switch {
+		case o.counts:
+			for r, n := range tree.Counts(part) {
+				counter(&counts, string(r), arena).n += n
+			}
+		case o.tagCounts:
+			for name, n := range tree.TagCounts(part) {
+				counter(&counts, name, arena).n += n
+			}
+		case o.by != "":
+			for value, n := range tree.CountsBy(o.by, part) {
+				counter(&counts, value, arena).n += n
+			}
+		case o.from != "":
+			for _, s := range tree.SequelsIn(part, route(o.from), o.same, o.to.routes(part)...) {
+				c := counter(&counts, string(s.To), arena)
+				c.n++
+				if s.Next != nil {
+					c.waits = append(c.waits, s.Ticks())
+				}
+			}
+		case len(o.never.values) > 0:
+			never := tree.NeverIn(part, o.never.routes(part)...)
+			for _, n := range o.never.values {
+				happens[n] = happens[n] || !slices.Contains(never, route(n))
+			}
+		default:
+			if len(files) > 1 {
+				lines = fmt.Appendf(lines, "== %s\n", name)
+			}
+			lines = leaves(lines, tree)
+		}
+	}
+	switch {
+	case o.from != "":
+		lines = followed(lines, counts, arena)
+	case len(o.never.values) > 0:
+		for _, n := range o.never.values {
+			if !happens[n] {
+				lines = fmt.Appendf(lines, "%s\n", n)
+			}
+		}
+	default:
+		lines = counted(lines, counts, arena) // nothing, when the leaves were asked for
+	}
+	if _, err := out.Write(lines[:]); err != nil {
+		fail WriteFailed("the output cannot be written", why: reason(err))
+	}
+	fail broken
+}
+
+// reason says why an error of another package came: what the system said, or its message.
+func reason(err error) string {
+	if text, ok := err.String("text"); ok {
+		return text
+	}
+	return err.Message
+}
+
+// read reads a file, which may be packed with gzip, into the tree. With a broken line the tree has the leaves of the lines before
+// it, and the error is the one of destiny.Tree.Load. What it needs is memory of a, which is an arena.
+func read(name string, tree *destiny.Tree, a mem.Allocator) cant OpenFailed {
+	f, err := os.Open(name)
+	if err != nil {
+		fail OpenFailed("the file cannot be read", name: name, why: reason(err))
+	}
+	defer func() { _ = f.Close() }() // it was only read
+	file := ending{r: &f}
+	in := bufio.NewReader(&file, a)
+	if magic, _ := in.Peek(2); len(magic) < 2 || magic[0] != 0x1f || magic[1] != 0x8b {
+		fail tree.Load(&in)
+		return
+	}
+	packed, err := gzip.NewReader(&in, a)
+	if err != nil {
+		fail OpenFailed("the file cannot be read", name: name, why: reason(err))
+	}
+	defer func() { _ = packed.Close() }()
+	fail tree.Load(&unfinished{&packed, &file})
+}
+
+// ending reads a file and remembers its last four bytes.
+type ending struct {
+	r    io.Reader
+	last [4]byte
+}
+
+func (e *ending) Read(p []byte) int cant {
+	n := try e.r.Read(p)
+	if n >= len(e.last) {
+		copy(e.last[:], p[n-len(e.last):n])
+	} else {
+		copy(e.last[:], e.last[n:])
+		copy(e.last[len(e.last)-n:], p[:n])
+	}
+	return n
+}
+
+// flushed is what gzip writes at the end of a Flush.
+var flushed = [4]byte{0x00, 0x00, 0xff, 0xff}
+
+// unfinished reads a packed file that was flushed and never closed as if it had an end: the file of a game that was killed, or
+// that still runs. Every line that was flushed is read. A file that is cut anywhere else stays an error, after what could be read.
+type unfinished struct {
+	r    io.Reader
+	file *ending
+}
+
+func (u *unfinished) Read(p []byte) int cant EOF {
+	n, err := u.r.Read(p)
+	if err != nil && err.Tag == gzip.Reader.Read.UnexpectedEOF && u.file.last == flushed {
+		fail EOF("EOF")
+	}
+	fail err
+	return n
+}
+
+// leaves appends a line for each leaf, in the order they grew.
+func leaves(out [dynamic]byte, tree *destiny.Tree) [dynamic]byte {
+	arena := mem.NewArena(4 << 10)
+	defer arena.Destroy()
+	for i := range tree.Len() {
+		l := tree.At(i)
+		out = fmt.Appendf(out, "%8d  %s", l.Tick, l.Route(arena))
+		keys := slices.Clone(l.Keys(), arena)
+		slices.Sort(keys)
+		for _, key := range keys {
+			out = fmt.Appendf(out, " %s=", key)
+			if n, ok := l.Int(key); ok {
+				out = fmt.Append(out, n)
+			} else if f, ok := l.Float(key); ok {
+				out = fmt.Append(out, f)
+			} else if b, ok := l.Bool(key); ok {
+				out = fmt.Append(out, b)
+			} else if s, ok := l.String(key); ok {
+				out = append(out, s...)
+			}
+		}
+		out = append(out, '\n')
+		arena.FreeAll()
+	}
+	return out
+}
+
+// byCount returns the names, the most frequent first, in memory of a.
+func byCount(counts map[string]*count, a mem.Allocator) []string {
+	names := maps.Keys(counts, a)
+	slices.SortFunc(names, func(x, y string) int {
+		return cmp.Or(cmp.Compare(counts[y].n, counts[x].n), strings.Compare(x, y))
+	})
+	return names
+}
+
+// counted appends a line for each thing that was counted, the most frequent first.
+func counted(out [dynamic]byte, counts map[string]*count, a mem.Allocator) [dynamic]byte {
+	for _, name := range byCount(counts, a) {
+		out = fmt.Appendf(out, "%8d  %s\n", counts[name].n, name)
+	}
+	return out
+}
+
+// followed appends a line for each answer of -from, the most frequent first, with the ticks that passed until it came.
+func followed(out [dynamic]byte, counts map[string]*count, a mem.Allocator) [dynamic]byte {
+	for _, name := range byCount(counts, a) {
+		c := counts[name]
+		w := c.waits[:]
+		if len(w) == 0 {
+			out = fmt.Appendf(out, "%8d  (nothing)\n", c.n)
+			continue
+		}
+		slices.Sort(w)
+		out = fmt.Appendf(out, "%8d  %s  after %d to %d ticks, median %d\n", c.n, name, w[0], w[len(w)-1], w[len(w)/2])
+	}
+	return out
+}
+
+// A line is what a FlagSet prints: the text of a mistake.
+type line struct{ text [dynamic]byte }
+
+func (l *line) Write(p []byte) int cant {
+	l.text = append(l.text, p...)
+	return len(p)
+}

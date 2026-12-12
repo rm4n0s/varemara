@@ -515,6 +515,19 @@ Then the routes are the same whether a test or a window calls `Step`.
 
 A function that walks a behaviour tree or a machine of states calls `branch(node.name)` first. The names come from a fixed set: never put a number or the name of a person into one. `branch` may not stand in a loop: make the body a function.
 
+### O4. Ask a recording with `varemara destiny`, not with a program.
+
+A file that `tree.Dump` wrote answers from the command line why something happened. Before you write a program that loads one, or read the JSON, ask:
+
+```
+varemara destiny -tags game.destiny                      # what there is, and how often
+varemara destiny -counts game.destiny Orc                # by which routes
+varemara destiny -around Died -before 3 game.destiny     # what led to it
+varemara destiny -where orc=Zug -last 10 game.destiny    # how it ended for one of them
+```
+
+`-h` lists the flags. The exit code is 1 when a file could not be read to its end; what could be read is printed all the same.
+
 ## 7. Closures
 
 ### C1. A closure is good while its variables are. One that is kept is cloned, and freed.

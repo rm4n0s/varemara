@@ -942,7 +942,7 @@ Changed:
 - A tree is made with `context.allocator` and freed with `tree.Free()`.
 - **A filter returns a copy**: a tree in memory of the allocator it is given, with a copy of every leaf that it has and of the metadata of each, which the caller frees with `Free`. A part does not need the tree it was cut from, and either may be freed first; a leaf that grows on one does not appear on the other, and a part goes on from the tick that its tree was in. A chain of filters makes a tree for every link, so it is written with an arena or with `context.temp`: `tree.Around(Barrel.explode, 60, 0, context.temp).Last(20, context.temp)`.
 - **The allocator of a filter or a question** is its last parameter, `a mem.Allocator = context.allocator`, for `Filter`, `Only`, `Without`, `During`, `Around`, `First` and `Last`. `Tagged`, `Where`, `Sequels`, `SequelCounts`, `Never` and `Ends` end with a `...` parameter: they take the memory of `context.allocator`, and each has a second form with the allocator first, `TaggedIn(a, tags...)`, `WhereIn`, `SequelsIn`, `SequelCountsIn`, `NeverIn`, `EndsIn` (§11.2).
-- `Where` and the key of `Sequels` compare values as the JSON that `Dump` writes, without writing it: a number of any type is one number (3, `int64(3)` and 3.0 are equal), a string is no number, a tag equals the string that names it (`"Orc.hurt.Damaged"`), and a float that JSON has no form for is the word `NaN`, `+Inf` or `-Inf`. A value given to `Where` that metadata cannot hold (a struct, a slice, a pointer, nil) equals nothing.
+- `Where` and the key of `Sequels` compare values as the JSON that `Dump` writes, without writing it: a number of any type is one number (3, `int64(3)` and 3.0 are equal), a string is no number, a tag equals the string that names it (`"Orc.hurt.Damaged"`), and a float that JSON has no form for is the word `NaN`, `+Inf` or `-Inf`. nil given to `Where` equals the `null` that a recording of the Go package may have, and no string does. Any other value that metadata cannot hold (a struct, a slice, a pointer) equals nothing.
 - `Sequel.To` is a `route`: the route of the question that the next leaf is along, the name of its tag when the question named none, and the empty route when nothing followed. `SequelCounts` is a `map[route]int`. A question with nothing to report returns nil: `Sequels` and `SequelCounts` with no leaf along the route, `Never` when everything happened, each of the two lists of `Ends`, and a part of a nil tree.
 - `Leaves(a)` is a copy of the list of leaves in memory of `a`, by default `context.allocator`, which the caller frees; the leaves themselves belong to the tree and live until it is freed. `At(i)` is the leaf with the number `i`, for a loop over `Len()` that takes no memory.
 - A leaf has `Tag`, the name of its tag; `TagFunc`, the function that the tag belongs to as a route names it, since two functions may each have a tag with one name (§6); and `Tick`. Its metadata is read as that of an error (§9.3): `Int(key)`, `Float(key)`, `Bool(key)`, `String(key)`, `TagOf(key)` and `Keys()`. `Route(a)` is its route as text, by default in `context.temp`, and `HasRoute(r)` asks without taking memory.
@@ -1314,6 +1314,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 | `varemara test [-run text] [-v] [-no-leak-check] [-no-ledger] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it |
 | `varemara cant [-routes] [-backend native\|c] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line |
 | `varemara grows [-routes] [-backend native\|c] [dir] <Func>` | the same for outcomes: what grows below a function, by any call, and with `-routes` every route from the function to an outcome |
+| `varemara destiny [flags] FILE... [ROUTE]` | prints what is in a recording that `Tree.Dump` wrote (§10.3), plain or packed with gzip: its leaves, how often each route (`-counts`), each tag (`-tags`) or each value of the metadata (`-by KEY`) grew, what came of a route (`-from`) and what never grew (`-never`), of the whole or of a part of it; `-h` lists the flags |
 | `varemara version` | the version, and the backends that the compiler has |
 | `varemara version -v` | also what built the compiler: its commit, the Go toolchain, and the hashes of the compiler and of the library inside it (§22.12) |
 | `varemara cover [-uncovered] [-func] <file>...` | reads the coverage that programs wrote, and prints the shares or what is not covered (§22.3) |
@@ -1364,6 +1365,25 @@ Flags of `build`, `run` and `test`:
 | `-fuzz <regexp>`, `-fuzztime <time>` | `test` only: run a fuzz function with new inputs (§25.4) |
 | `-cpuprofile <file>`, `-memprofile <file>` | `test` only: write a profile (§25.6) |
 | `-debug`, `-no-debug` | with or without what a debugger needs (§25.5) |
+
+**`varemara destiny`.** The command is a program in Varemara, the package `destiny/cmd/destiny` of the library inside the compiler, ported from the command of `rm4n0s/destiny`. The first call builds it, natively where the native backend knows the machine, and the cache of the user (§16.2) keeps it; a compiler with another library builds its own. Where there is no cache, or it cannot be written, every call builds it. Every argument is the program's, so the flags of a build do not exist here, and so are the three streams; its exit code is the exit code of the command: 1 when it could not do what it was asked, such as reading a file to its end.
+
+```
+$ varemara run examples/outcomes -- game.destiny
+$ varemara destiny -tags game.destiny
+       8  Struck
+       2  Damaged
+       2  Died
+       2  Rested
+       2  Stepped
+       1  Completed
+       1  Escaped
+       1  Missed
+       1  Opened
+$ varemara destiny -by orc game.destiny Died
+       1  Grok
+       1  Zug
+```
 
 **`varemara cant`.** The function is named as a route names it (§8.6): `Copy`, `UserService.CreateUser`, `create.func1`. The program is the package in `dir`, the current directory when left out, with everything that it imports; it must have no mistake. When several packages have a function with the name, the one of the package in `dir` is meant; another is named with its package in front, `ledger.Open` or `example.com/bank/ledger.Open`.
 

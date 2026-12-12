@@ -29,6 +29,8 @@ import (
 // as it was. So the cache needs no rule for what depends on what: a file that
 // changed, a file more in a directory of a package, a vare.mod nearer to the
 // package than the one that was used are all an input that is another one.
+// A program of the library (Options.Library) has none: the library is a part
+// of the compiler, and another compiler has another hash.
 //
 // The cache never makes a build fail, and never changes what it gives: an
 // entry that cannot be read, or whose program is not the one that was
@@ -209,8 +211,9 @@ type manifest struct {
 // An entry is the place in the cache of the program that a build with some
 // options gives.
 type entry struct {
-	dir  string // of the entries
-	name string // the path of its files without their ending
+	dir     string // of the entries
+	name    string // the path of its files without their ending
+	library bool   // the program is one of the library: it has no inputs but the compiler
 }
 
 // openEntry returns the entry for a build, or nil for one that the cache
@@ -221,20 +224,33 @@ func openEntry(opts Options, path string) *entry {
 	if opts.Cache == "" || opts.Backend != BackendNative || opts.Loader.Layer != LayerLinux || opts.Keep != "" || opts.Loader.Std != nil {
 		return nil
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return nil
-	}
 	id := compilerID()
 	if id == "" {
 		return nil
 	}
-	key, err := json.Marshal([]any{cacheFormat, id, abs, opts.Test, opts.NoBoundsCheck, opts.NoFate})
-	if err != nil {
+	name := entryName(opts, path, id)
+	if name == "" {
 		return nil
 	}
 	dir := filepath.Join(opts.Cache, programsDir)
-	return &entry{dir: dir, name: filepath.Join(dir, hashOf(key))}
+	return &entry{dir: dir, name: filepath.Join(dir, name), library: opts.Library}
+}
+
+// entryName returns the name of the entry for a build by the compiler with
+// the number id, or "" for a package without an absolute path.
+func entryName(opts Options, path, id string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	if opts.Library {
+		abs = StdModule + ":" + path // no directory has this path
+	}
+	key, err := json.Marshal([]any{cacheFormat, id, abs, opts.Test, opts.NoBoundsCheck, opts.NoFate})
+	if err != nil {
+		return ""
+	}
+	return hashOf(key)
 }
 
 // compilerID returns what tells this compiler, with the standard library
@@ -275,7 +291,7 @@ func (e *entry) load(output string) bool {
 		return false
 	}
 	var m manifest
-	if err := json.Unmarshal(data, &m); err != nil || len(m.Inputs) == 0 {
+	if err := json.Unmarshal(data, &m); err != nil || len(m.Inputs) == 0 && !e.library {
 		return false
 	}
 	for _, i := range m.Inputs {
@@ -305,7 +321,7 @@ func (e *entry) load(output string) bool {
 // store makes the entry from the program in the file output. An entry that
 // cannot be written is left out: the next build does its work again.
 func (e *entry) store(output string, in *inputs) {
-	if in.bad || len(in.list) == 0 {
+	if in.bad || len(in.list) == 0 && !e.library {
 		return
 	}
 	program, err := os.ReadFile(output)

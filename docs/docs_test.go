@@ -95,8 +95,9 @@ func libraryPaths(t *testing.T) map[string]string {
 	err := fs.WalkDir(std.FS, ".", func(file string, _ fs.DirEntry, err error) error {
 		dir := path.Dir(file)
 		// A program writes the import of "c" itself: too many variables
-		// have the name.
-		if err == nil && path.Ext(file) == ".vare" && !strings.HasPrefix(dir, "internal") && dir != "c" {
+		// have the name. What is below a directory cmd is a program, which
+		// nobody imports.
+		if err == nil && path.Ext(file) == ".vare" && !strings.HasPrefix(dir, "internal") && dir != "c" && !strings.Contains(dir, "/cmd/") {
 			paths[path.Base(dir)] = dir
 		}
 		return err
