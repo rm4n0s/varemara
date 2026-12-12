@@ -100,6 +100,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"thread"
 	"unsafe"
 )
@@ -168,6 +169,10 @@ type Cmd struct {
 	// stops copying, either because it has reached the end of Stdin
 	// (EOF or a read error), or because writing to the pipe failed.
 	//
+	// The thread calls Read with the heap as context.allocator, since the
+	// allocator of Start may be an arena, which is not safe for several
+	// threads. A Reader that keeps memory keeps its allocator with it.
+	//
 	// Wait can block until a Read from
 	// Stdin completes. If you need to use a blocking io.Reader,
 	// use the StdinPipe method to get a pipe, copy from the Reader
@@ -193,8 +198,14 @@ type Cmd struct {
 	// copy from the pipe to the Writer, and arrange to close the
 	// Writer after Wait returns.
 	//
-	// If Stdout and Stderr are the same pointer, at most one thread at a
-	// time will call Write.
+	// If Stdout and Stderr are the same pointer, one thread calls Write. If
+	// they are two writers, two threads do, and at most one of them at a time
+	// (in Go both may), since the writers may take memory from one allocator.
+	// A Write that waits until the other stream was read therefore waits for
+	// ever: use StdoutPipe. Write is called with the context.allocator of
+	// Start. What the program itself takes from that allocator between Start
+	// and Wait, a writer takes at the same time: such an allocator is safe
+	// for several threads, or guarded with mem.NewLocked.
 	Stdout io.Writer
 	Stderr io.Writer
 
@@ -233,6 +244,8 @@ type Cmd struct {
 	// copies are what the threads do that copy data
 	// to and/or from the command's I/O pipes.
 	copies [dynamic]*copying
+
+	writes sync.Mutex // held while a thread writes to a writer of the program
 
 	started bool // Start was called
 	running bool // the process was started
@@ -290,13 +303,18 @@ func CommandIn(a mem.Allocator, name string, arg ...string) Cmd {
 
 // Free gives back the memory of the Cmd, and the files that [Cmd.StdinPipe],
 // [Cmd.StdoutPipe] and [Cmd.StderrPipe] returned. A command that was started
-// and not waited for is waited for. It is not in Go, where the collector frees.
+// and not waited for is waited for, after those files are closed: one that
+// reads from the pipe of StdinPipe comes to its end, and one that writes into
+// the pipe of StdoutPipe or StderrPipe cannot wait for a reader any more. A
+// thread of the program that uses such a file is joined before. It is not in
+// Go, where the collector frees.
 func (c *Cmd) Free() {
 	if c.running && !c.waited {
+		c.closeReturned()
 		_ = c.Wait()
 	}
-	c.closeFiles()
-	closeAll(&c.pipes, c.alloc)
+	freeFiles(&c.childFiles, c.alloc)
+	freeFiles(&c.pipes, c.alloc)
 	for _, p := range c.copies {
 		free(p, c.alloc)
 	}
@@ -313,10 +331,19 @@ func (c *Cmd) Free() {
 	*c = Cmd{}
 }
 
-// closeAll closes the files, frees them, and empties the list.
-func closeAll(files *[dynamic]*os.File, a mem.Allocator) {
-	for _, f := range *files {
+// closeAll closes the files. Their memory stays until [Cmd.Free]: the program
+// has those that StdinPipe, StdoutPipe and StderrPipe returned, also after a
+// Start that failed.
+func closeAll(files []*os.File) {
+	for _, f := range files {
 		_ = f.Close()
+	}
+}
+
+// freeFiles closes the files, frees them, and empties the list.
+func freeFiles(files *[dynamic]*os.File, a mem.Allocator) {
+	closeAll((*files)[:])
+	for _, f := range *files {
 		free(f, a)
 	}
 	if len(*files) > 0 {
@@ -324,7 +351,22 @@ func closeAll(files *[dynamic]*os.File, a mem.Allocator) {
 	}
 }
 
-func (c *Cmd) closeFiles() { closeAll(&c.childFiles, c.alloc) }
+// closeReturned closes the ends of the pipes that StdinPipe, StdoutPipe and
+// StderrPipe returned. The other ends in c.pipes are those of the threads,
+// which close them themselves and may be using them.
+func (c *Cmd) closeReturned() {
+	for _, f := range c.pipes {
+		copied := false
+		for _, p := range c.copies {
+			if p.end == f {
+				copied = true
+			}
+		}
+		if !copied {
+			_ = f.Close()
+		}
+	}
+}
 
 // keep puts a file into memory of the Cmd and into the list given.
 func (c *Cmd) keep(f os.File, list *[dynamic]*os.File) *os.File {
@@ -375,10 +417,29 @@ type copying struct {
 	// may end before it has read everything.
 	in     bool
 	thread *thread.Thread
+
+	// For a writer of the program: the allocator of Start, which the thread
+	// calls it with, and the mutex that lets one thread of the Cmd at a time
+	// call one.
+	alloc  mem.Allocator
+	writes *sync.Mutex
 }
 
+// run copies, on a thread of its own.
+//
+// The thread has the allocator of whoever called Start, which may be an
+// arena: that is not safe for several threads (SPEC §11.4), and the program
+// started none. So what the copying takes of itself (an error of the pipe, the
+// EOF of a reader, what Output and CombinedOutput gather) comes from the heap,
+// which is safe.
 func (p *copying) run() cant {
-	_, err := io.Copy(p.dst, p.src)
+	p.alloc = context.allocator
+	context.allocator = mem.Heap()
+	dst := p.dst
+	if !p.in && !isOwn(dst) {
+		dst = p
+	}
+	_, err := io.Copy(dst, p.src)
 	// For Stdout and Stderr in case Copy stopped due to a write error.
 	closed := p.end.Close()
 	if p.in {
@@ -390,6 +451,25 @@ func (p *copying) run() cant {
 		}
 	}
 	fail err
+}
+
+// isOwn reports whether w is one of the writers of this package, which keep
+// what they take from the allocator of the call that they are given in.
+func isOwn(w io.Writer) bool {
+	switch w.(type) {
+	case *gather, *prefixSuffixSaver:
+		return true
+	}
+	return false
+}
+
+// Write passes b on to a writer of the program. Two writers of one Cmd may
+// take memory from one allocator, so their threads do not call them at once.
+func (p *copying) Write(b []byte) int cant {
+	context.allocator = p.alloc
+	p.writes.Lock()
+	defer p.writes.Unlock()
+	return try p.dst.Write(b)
 }
 
 // skipStdinCopyError reports whether err is the one of a write to a command
@@ -409,6 +489,7 @@ func skipStdinCopyError(err error) bool {
 func (c *Cmd) addCopy(p copying) {
 	n := new(copying, c.alloc)
 	*n = p
+	n.writes = &c.writes
 	if cap(c.copies) == 0 {
 		c.copies = make([dynamic]*copying, c.alloc)
 	}
@@ -502,47 +583,53 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 
 	ready := false
 	defer func() {
-		c.closeFiles()
+		closeAll(c.childFiles[:])
 		if !ready {
-			closeAll(&c.pipes, c.alloc)
+			closeAll(c.pipes[:])
 		}
 	}()
 
 	if c.Err != nil {
-		err := c.Err
-		fail err
+		// A copy: c.Err stays what it was.
+		fail c.Err.Clone()
 	}
 	if c.Path == "" {
 		fail NoCommand("exec: no command")
 	}
 
-	files := make([]*os.File, 3+len(c.ExtraFiles))
-	defer free(files)
-	files[0] = try c.childStdin()
-	files[1] = try c.writerDescriptor(c.Stdout)
-	files[2] = try c.childStderr(files[1])
-	copy(files[3:], c.ExtraFiles)
+	// What the process is started with is given back before the first thread
+	// runs: the threads share context.allocator.
+	{
+		files := make([]*os.File, 3+len(c.ExtraFiles))
+		defer free(files)
+		files[0] = try c.childStdin()
+		files[1] = try c.writerDescriptor(c.Stdout)
+		files[2] = try c.childStderr(files[1])
+		copy(files[3:], c.ExtraFiles)
 
-	env, ok := c.environ(context.allocator)
-	defer free(env)
-	if !ok {
-		fail InvalidEnv("exec: environment variable contains NUL")
-	}
+		env, ok := c.environ(context.allocator)
+		defer free(env)
+		if !ok {
+			fail InvalidEnv("exec: environment variable contains NUL")
+		}
 
-	argv := c.Args
-	if len(argv) == 0 {
-		argv = []string{c.Path}
+		argv := c.Args
+		if len(argv) == 0 {
+			argv = []string{c.Path}
+		}
+		c.Process = try os.StartProcess(c.Path, argv, &os.ProcAttr{Dir: c.Dir, Files: files, Env: env})
+		c.running = true
 	}
-	c.Process = try os.StartProcess(c.Path, argv, &os.ProcAttr{Dir: c.Dir, Files: files, Env: env})
-	c.running = true
 
 	for _, p := range c.copies {
-		t, err := thread.Start(func() cant { try p.run() })
+		// The blocks of the thread come from the heap: Wait gives them back
+		// while other threads of the Cmd may still write.
+		t, err := thread.Start(func() cant { try p.run() }, mem.Heap())
 		if err != nil {
 			// The command cannot get its data: it ends here, as if it
 			// had not been started.
 			_ = c.Process.Kill()
-			c.closeFiles()
+			closeAll(c.childFiles[:])
 			_ = c.Wait()
 			fail err
 		}
@@ -586,14 +673,18 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit {
 	// The first error of a copying counts, and only if the program otherwise
 	// exited normally on its own. Otherwise, the copying error may be due to the
 	// abnormal termination.
-	var copied error
-	for _, p := range c.copies {
-		if p.thread == nil {
-			continue
+	// All are joined before an error of one is given back: it may be memory
+	// of an allocator that the others still write with.
+	var errs [3]error
+	for i, p := range c.copies {
+		if p.thread != nil {
+			errs[i] = p.thread.Join()
 		}
-		e := p.thread.Join()
+	}
+	var copied error
+	for i := range errs {
 		if copied == nil {
-			copied = e
+			copied = errs[i]
 		}
 	}
 	// The files that the methods StdoutPipe and so on returned are closed, and
@@ -637,7 +728,10 @@ func (c *Cmd) Output(a mem.Allocator = context.allocator) []byte cant StdoutSet,
 	if c.Stdout != nil {
 		fail StdoutSet("exec: Stdout already set")
 	}
-	stdout := gather{data: make([dynamic]byte, a)}
+	// Gathered on the heap, from a thread of its own, and copied into a when
+	// that has ended.
+	stdout := gather{data: make([dynamic]byte, mem.Heap())}
+	defer free(stdout.data)
 	saver := prefixSuffixSaver{N: 32 << 10}
 	defer saver.free()
 	c.Stdout = &stdout
@@ -653,7 +747,6 @@ func (c *Cmd) Output(a mem.Allocator = context.allocator) []byte cant StdoutSet,
 		c.Stderr = nil
 	}
 	if err != nil {
-		free(stdout.data)
 		if err.Tag == Cmd.Wait.Exit {
 			status, _ := err.String("status")
 			said := saver.String()
@@ -662,7 +755,9 @@ func (c *Cmd) Output(a mem.Allocator = context.allocator) []byte cant StdoutSet,
 		}
 		fail err
 	}
-	return stdout.data[:]
+	out := make([]byte, len(stdout.data), a)
+	copy(out, stdout.data[:])
+	return out
 }
 
 // CombinedOutput runs the command and returns its combined standard
@@ -682,14 +777,14 @@ func (c *Cmd) CombinedOutput(a mem.Allocator = context.allocator) []byte cant St
 	if c.Stderr != nil {
 		fail StderrSet("exec: Stderr already set")
 	}
-	both := gather{data: make([dynamic]byte, a)}
+	both := gather{data: make([dynamic]byte, mem.Heap())}
+	defer free(both.data)
 	c.Stdout = &both
 	c.Stderr = &both
 	err := c.Run()
 	c.Stdout = nil
 	c.Stderr = nil
 	if err != nil {
-		defer free(both.data)
 		if err.Tag == Cmd.Wait.Exit {
 			status, _ := err.String("status")
 			saver := prefixSuffixSaver{N: 32 << 10}
@@ -701,7 +796,9 @@ func (c *Cmd) CombinedOutput(a mem.Allocator = context.allocator) []byte cant St
 		}
 		fail err
 	}
-	return both.data[:]
+	out := make([]byte, len(both.data), a)
+	copy(out, both.data[:])
+	return out
 }
 
 // StdinPipe returns a pipe that will be connected to the command's
@@ -879,6 +976,11 @@ func (c *Cmd) environ(a mem.Allocator) (env []string, ok bool) {
 		}
 	}
 	n, ok := dedupEnv(all[:])
+	// A Dir with a zero byte: dedupEnv has taken PWD out, as Go's does.
+	if strings.IndexByte(pwd, 0) >= 0 {
+		strings.Free(pwd)
+		pwd = ""
+	}
 
 	size := int(unsafe.Sizeof(""))
 	env = make([]string, n+(len(pwd)+size-1)/size, a)

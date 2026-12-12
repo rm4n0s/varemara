@@ -1015,3 +1015,246 @@ func TestFreeWaits(t *testing.T) {
 		t.Errorf("the output is %q", out.String())
 	}
 }
+
+// TestFailedStartKeepsPipes is not in Go: the files of StdinPipe, StdoutPipe
+// and StderrPipe are the program's until Free, also when Start has failed.
+func TestFailedStartKeepsPipes(t *testing.T) {
+	if noShell() {
+		return
+	}
+	for _, path := range []string{"/no/such/program", "/bin/sh"} {
+		files := mem.NewTracking(context.allocator, false)
+		c := CommandIn(files, path, "-c", "cat")
+		in, err := c.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err2 := c.StdoutPipe()
+		if err2 != nil {
+			t.Fatal(err2)
+		}
+		errp, err3 := c.StderrPipe()
+		if err3 != nil {
+			t.Fatal(err3)
+		}
+		before := files.Live()
+		started := c.Start()
+		if (started == nil) != (path == "/bin/sh") {
+			t.Errorf("%s: Start: %v", path, started)
+		}
+		// Start closes the ends of the child and, when it failed, the others:
+		// it gives no memory back.
+		if after := files.Live(); after != before {
+			t.Errorf("%s: %d blocks of the Cmd after Start, %d before it", path, after, before)
+		} else if started != nil {
+			var buf [1]byte
+			if _, err := out.Read(buf[:]); err == nil || err.Tag != os.File.Read.Closed {
+				t.Errorf("read of the pipe of StdoutPipe: %v", err)
+			}
+			if _, err := errp.Read(buf[:]); err == nil || err.Tag != os.File.Read.Closed {
+				t.Errorf("read of the pipe of StderrPipe: %v", err)
+			}
+			if _, err := in.Write(buf[:]); err == nil || err.Tag != os.File.Write.Closed {
+				t.Errorf("write to the pipe of StdinPipe: %v", err)
+			}
+		}
+		if started == nil {
+			// The command is waiting for input: Free is not asked to close
+			// the pipes here, TestFreeClosesPipes does that.
+			_ = c.Process.Kill()
+		}
+		c.Free()
+		if n := files.Live(); n != 0 {
+			t.Errorf("%s: %d blocks of the Cmd after Free", path, n)
+		}
+		files.Destroy()
+	}
+}
+
+// TestFreeClosesPipes is not in Go: Free of a command that waits for what only
+// the program can give it, through a pipe that the program has not closed. The
+// scripts give up after 10 seconds, so that a Free that waits for them fails
+// the test and does not stop it.
+func TestFreeClosesPipes(t *testing.T) {
+	if noShell() {
+		return
+	}
+	if path, err := LookPath("timeout", context.temp); err != nil || path == "" {
+		return
+	}
+	free1 := func(what string, c *Cmd) {
+		if err := c.Start(); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		start := time.Now()
+		c.Free()
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s: Free took %d seconds", what, int(d/time.Second))
+		}
+	}
+	reader := helper("exec timeout 10 cat >/dev/null")
+	if _, err := reader.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	free1("a command that reads from StdinPipe", &reader)
+
+	writer := helper("exec timeout 10 yes 2>/dev/null")
+	if _, err := writer.StdoutPipe(); err != nil {
+		t.Fatal(err)
+	}
+	free1("a command that writes to StdoutPipe", &writer)
+
+	errWriter := helper("exec timeout 10 yes >&2")
+	if _, err := errWriter.StderrPipe(); err != nil {
+		t.Fatal(err)
+	}
+	free1("a command that writes to StderrPipe", &errWriter)
+
+	// The pipes of the threads are not closed under them.
+	both := helper("timeout 10 cat; echo said >&2")
+	var out strings.Builder
+	defer out.Free()
+	both.Stdout = &out
+	in, err := both.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := both.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in.WriteString("to cat\n"); err != nil {
+		t.Fatal(err)
+	}
+	both.Free()
+	if out.String() != "to cat\n" {
+		t.Errorf("the output is %q", out.String())
+	}
+}
+
+// TestFailedStartKeepsErr is not in Go's tests: c.Err is there after a Start
+// that failed with it, as in Go.
+func TestFailedStartKeepsErr(t *testing.T) {
+	c := Command("no-such-program-anywhere")
+	defer c.Free()
+	err := c.Start()
+	if err == nil || !err.HasRoute(LookPath.NotFound) {
+		t.Errorf("Start: %v", err)
+	}
+	if c.Err == nil || c.Err.Tag != LookPath.NotFound {
+		t.Errorf("c.Err after Start: %v", c.Err)
+	}
+}
+
+// TestEnvironNULDir is not in Go: the PWD of a Dir with a zero byte is left
+// out, also of an empty environment, and takes no other variable with it.
+func TestEnvironNULDir(t *testing.T) {
+	old := os.Environ(context.temp)
+	os.Clearenv()
+	defer func() {
+		for _, kv := range old {
+			if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+				_ = os.Setenv(k, v)
+			}
+		}
+	}()
+	for _, set := range [][]string{{}, {"A"}, {"A", "B"}} {
+		os.Clearenv()
+		for _, k := range set {
+			if err := os.Setenv(k, "value"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c := CommandIn(context.allocator, "/bin/sh")
+		c.Dir = "x\x00y"
+		env := c.Environ()
+		if len(env) != len(set) {
+			t.Errorf("%d variables set: Environ has %q", len(set), env)
+		}
+		for i := range env {
+			if i < len(set) && env[i] != strings.Concat(context.temp, set[i], "=value") {
+				t.Errorf("Environ has %q", env)
+			}
+		}
+		free(env)
+		if err := c.Start(); err == nil || !err.HasRoute(Cmd.Start.InvalidEnv) {
+			t.Errorf("Start in a Dir with a zero byte: %v", err)
+		}
+		c.Free()
+	}
+}
+
+// said is a writer that keeps what it is given in a dynamic array, which takes
+// context.allocator of the thread that calls Write first.
+type said struct{ b [dynamic]byte }
+
+func (s *said) Write(p []byte) int cant {
+	for _, c := range p {
+		s.b = append(s.b, c)
+	}
+	return len(p)
+}
+
+// lines is a reader without WriteTo: its EOF is an error that somebody makes.
+type lines struct{ left int }
+
+func (l *lines) Read(p []byte) int cant EOF {
+	if l.left == 0 {
+		fail EOF("EOF")
+	}
+	l.left--
+	p[0] = 'i'
+	return 1
+}
+
+// TestArenaAndThreads is not in Go: the context.allocator of the caller is an
+// arena, which is not safe for several threads, and the program starts none.
+// The thread sanitizer sees what the threads of the Cmd take from it.
+func TestArenaAndThreads(t *testing.T) {
+	if noShell() {
+		return
+	}
+	arena := mem.NewArena(4096)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	script := `cat >/dev/null; i=0; while [ $i -lt 2000 ]; do echo out$i; echo err$i >&2; i=$((i+1)); done; exit $1`
+	for range 5 {
+		c := helper(script, "3")
+		_, err := c.Output()
+		if err == nil || !err.HasRoute(Cmd.Output.Exit) {
+			t.Fatalf("Output: %v", err)
+		}
+		if e, _ := err.String("stderr"); !strings.HasSuffix(e, "err1999\n") {
+			t.Errorf("stderr of %d bytes does not end with err1999", len(e))
+		}
+		c.Free()
+
+		ok := helper(script, "0")
+		out, err2 := ok.Output()
+		if err2 != nil || !strings.HasSuffix(view(out), "out1999\n") {
+			t.Fatalf("Output: %d bytes, %v", len(out), err2)
+		}
+		ok.Free()
+
+		both := helper(script, "0")
+		all, err3 := both.CombinedOutput()
+		if err3 != nil || len(all) != 2*len(out) {
+			t.Fatalf("CombinedOutput: %d bytes, %v", len(all), err3)
+		}
+		both.Free()
+
+		// Two writers of the program, two threads, and a third for a reader.
+		two := helper(script, "0")
+		var one, other said
+		in := lines{3}
+		two.Stdin = &in
+		two.Stdout = &one
+		two.Stderr = &other
+		if err := two.Run(); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if view(one.b[:]) != view(out) || len(other.b) != len(out) {
+			t.Errorf("Run: %d and %d bytes, want %d", len(one.b), len(other.b), len(out))
+		}
+		two.Free()
+	}
+}

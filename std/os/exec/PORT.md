@@ -22,7 +22,8 @@ The package runs other programs: `Command` finds the program in `$PATH`, and a `
 
 Other differences:
 
-- *A `Cmd` is freed.* `Free` is not in Go. It closes the pipes, gives back the memory, and waits for a command that was started and not waited for, so that no thread uses the `Cmd` any more.
+- *A `Cmd` is freed.* `Free` is not in Go. It closes the pipes, gives back the memory, and waits for a command that was started and not waited for, so that no thread uses the `Cmd` any more. Before it waits it closes the files that `StdinPipe`, `StdoutPipe` and `StderrPipe` returned, so that a command that reads from the program ends, and one that writes to it is not held up by a full pipe. A function can therefore say `defer cmd.Free()` and leave at any place.
+- *The threads and the allocator.* The threads that copy have the `context.allocator` of `Start`, which may be an arena, and an arena is not safe for several threads (SPEC §11.4). What the package takes on them for itself (their errors, what `Output` and `CombinedOutput` gather before it is copied into the allocator of the call) comes from the heap. `Read` of `Stdin` is called with the heap as `context.allocator`, and `Write` of `Stdout` and `Stderr` with the allocator of `Start`, one at a time: in Go two writers may be called at once. A `Write` that waits until the other stream was read waits for ever; the pipes are the way for that. What the program takes from that allocator itself between `Start` and `Wait` is taken while a writer may take from it: such an allocator is safe for several threads, or guarded with `mem.NewLocked`.
 - *The output of a command that fails is in the error.* Go's `CombinedOutput` returns the output and the error together. A function that fails returns nothing else here (SPEC §9.1), so the output is the metadata `output` of `Exit`, as Go's `Output` puts what came on the standard error into `ExitError.Stderr`: here the metadata `stderr`. `Output` loses what the command wrote to its standard output when it fails; `Stdout` set to a `strings.Builder` keeps it.
 - *An error in `Cmd.Err` belongs to the `Cmd`*, and `Start` fails with it. A program that wants to run what `LookPath` found in the current directory frees `cmd.Err` (which sets it to nil), as Go's sets it to nil.
 - *A pipe is an `os.File`, which is for one thread at a time.* `Wait` closes the pipes: a thread that writes to the one of `StdinPipe` is joined before `Wait`. (Go's files have a lock inside, so there it may still run.)
@@ -71,16 +72,16 @@ Nothing: the work is done by the system and by the other program. The copying is
 
 ## Tests
 
-33 tests. Go's tests start the program of the tests again as a helper ("echo", "cat", "pipetest", "exit", "yes", …). The tests here run `/bin/sh` with a script of a line or two that does the same; where there is no `/bin/sh` they do nothing.
+38 tests. Go's tests start the program of the tests again as a helper ("echo", "cat", "pipetest", "exit", "yes", …). The tests here run `/bin/sh` with a script of a line or two that does the same; where there is no `/bin/sh` they do nothing.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `exec_test.go` | 32 and `TestMain` | 28 | `TestMain`, `TestContext`, `TestContextCancel`, `TestWaitInterrupt`, `TestCancelErrors` (step 20.1). `TestExtraFilesRace` has files where Go's has listeners; `TestNoStringPanic` is a line of `TestNoPath` |
+| `exec_test.go` | 32 and `TestMain` | 26, and 2 more as parts of others | `TestMain`, `TestContext`, `TestContextCancel`, `TestWaitInterrupt`, `TestCancelErrors` (step 20.1). `TestExtraFilesRace` has files where Go's has listeners; `TestStringPathNotResolved` is a part of `TestString`, and `TestNoStringPanic` a line of `TestNoPath` |
 | `exec_posix_test.go` | 5 | 3: `TestWaitid`, `TestImplicitPWD`, `TestExplicitPWD` (a part of the one before) | `TestCredentialNoSetGroups` (`SysProcAttr`), `TestSIGCHLD` (`os/signal`) |
 | `internal_test.go`, `env_test.go` | 2 | 2 | of `TestDedupEnv` the cases for Windows and Plan 9 |
 | `dot_test.go`, `lp_test.go`, `lp_unix_test.go`, `lp_linux_test.go` | 4 | 3, all in `TestLookPath` | `TestFindExecutableVsNoexec` (it mounts a file system) |
 | the files for Windows, `bench_test.go`, `example_test.go` | | | another system; the benchmarks and the examples |
 
-Added: `TestTags` (the tags that no test of Go asks for), `TestFreeWaits`, and a writer that fails beside a command that ends well in `TestClosePipeOnCopyError`.
+Added: `TestTags` (the tags that no test of Go asks for), `TestFreeWaits`, `TestFreeClosesPipes`, `TestFailedStartKeepsPipes`, `TestFailedStartKeepsErr`, `TestEnvironNULDir`, `TestArenaAndThreads` (which the thread sanitizer looks at), and a writer that fails beside a command that ends well in `TestClosePipeOnCopyError`.
 
 The program `testdata/run/19.11-exec` prints what the same program prints in Go.
