@@ -3,8 +3,10 @@ package flate
 import (
 	"bytes"
 	"encoding/hex"
+	"fmt"
 	"hash/crc32"
 	"io"
+	"math/rand"
 	"mem"
 	"os"
 	"strings"
@@ -387,5 +389,110 @@ func TestMemory(t *testing.T) {
 		if track.Live() != 0 || track.DoubleFrees() != 0 {
 			t.Errorf("level %d: %d blocks after Close, %d double frees", level, track.Live(), track.DoubleFrees())
 		}
+	}
+}
+
+// anything returns n bytes of anything, those of the seed.
+func anything(n int, seed int64) []byte {
+	rng := rand.New(rand.NewSource(seed))
+	defer rng.Free()
+	b := make([]byte, n, context.temp)
+	for i := range b {
+		b[i] = byte(rng.Uint32())
+	}
+	return b
+}
+
+// TestShiftKeepsMatches: the encoders of the levels 1 to 6 keep what they
+// remember when they move their positions down in the middle of a stream.
+// Go's tests move them down only between two streams, or with no history.
+func TestShiftKeepsMatches(t *testing.T) {
+	long := anything(maxStoreBlockSize, 1)
+	short := anything(100, 2)
+	// The history takes the five long blocks. Moving it down for the sixth
+	// takes the position above bufferReset, and the seventh finds it there.
+	// The seventh is the sixth again: one match, if it is remembered.
+	blocks := [7][]byte{long, long, long, long, long, short, short}
+
+	for level := 1; level <= 6; level++ {
+		t.Run(fmt.SprintfIn(context.temp, "level=%d", level), func(t *testing.T) {
+			plain := newFastEnc(level, context.allocator)
+			defer plain.free()
+			high := newFastEnc(level, context.allocator)
+			defer high.free()
+			high.getFastGen().cur = bufferReset - 1
+
+			want, got := new(tokens, context.temp), new(tokens, context.temp)
+			moved := false
+			for i, block := range blocks {
+				want.Reset()
+				plain.encode(want, block)
+				above := high.getFastGen().cur >= bufferReset
+				got.Reset()
+				high.encode(got, block)
+				if above && high.getFastGen().cur < bufferReset {
+					moved = true
+				}
+				if got.n != want.n {
+					t.Fatalf("block %d: %d tokens, want %d", i, got.n, want.n)
+				}
+				for j := range int(want.n) {
+					if got.tokens[j] != want.tokens[j] {
+						t.Fatalf("block %d: token %d differs", i, j)
+					}
+				}
+			}
+			if !moved {
+				t.Errorf("the positions were not moved down")
+			}
+			if int(want.n) >= len(short) {
+				t.Errorf("the last block has no match: %d tokens", want.n)
+			}
+		})
+	}
+}
+
+// TestShiftOfHashChains: the levels 7 to 9 write the same stream when the
+// offset of their hash chains passes maxHashOffset in the middle of it.
+func TestShiftOfHashChains(t *testing.T) {
+	// A piece of anything six times over: every match reaches back.
+	piece := anything(20000, 3)
+	var data bytes.Buffer
+	defer data.Free()
+	for range 10 {
+		_, _ = data.Write(piece)
+	}
+
+	for level := 7; level <= 9; level++ {
+		t.Run(fmt.SprintfIn(context.temp, "level=%d", level), func(t *testing.T) {
+			var plain, high bytes.Buffer
+			defer plain.Free()
+			defer high.Free()
+			write := func(b *bytes.Buffer, offset int32) {
+				w, err := NewWriter(b, level)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if offset != 0 {
+					w.d.state.hashOffset = offset
+				}
+				if _, err := w.Write(data.Bytes()); err != nil {
+					t.Fatal(err)
+				}
+				if offset != 0 && w.d.state.hashOffset >= offset {
+					t.Errorf("the offset was not moved down")
+				}
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(&plain, 0)
+			// The first move of the window leaves the offset below the
+			// limit, and the second one passes it.
+			write(&high, maxHashOffset-windowSize)
+			if !bytes.Equal(plain.Bytes(), high.Bytes()) {
+				t.Errorf("%d bytes, want the %d bytes of a writer that moved nothing", high.Len(), plain.Len())
+			}
+		})
 	}
 }
