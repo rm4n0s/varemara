@@ -74,7 +74,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     - **Tag every finished step** with an annotated tag `step-<id>` on its commit on `main`. If the tag already exists, stop and tell the user; never move or delete a tag.
     - **Push at every step.** Push the step's branch as soon as its commit exists (`git push -u origin feat/step-<id>-<slug>`), so that the work can be followed on GitHub. After the merge and the tag, `git push --follow-tags origin main` pushes `main` and the step's tag. The branch stays on `origin`; only the local one is deleted.
     - **Publish the milestone** when its last step is merged and tagged: make the milestone's version tag (below) and push it with `main`. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
-    - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`; M24 is `v0.5.1`; M25 is `v0.6.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
+    - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`; M24 is `v0.5.1`; M25 is `v0.6.0`; M26 is `v0.7.0`; M27 and M28 are `v0.7.1` and `v0.7.2`; M29 is `v0.8.0`; M30 and M31 are `v0.8.1` and `v0.8.2`; M32 is `v0.9.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
 
     If `--ff-only` fails, rebase the step branch onto `main`, run the standard checks again, and retry. If the push of a milestone is rejected or fails (authentication, network), retry; if it still fails, stop and tell the user.
 
@@ -147,6 +147,13 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 | M23 | The rest of tier 3 | 23.1–23.4 | v0.5.0 |
 | M24 | SIMD | 24.1–24.8 | |
 | M25 | SIMD in the library | 25.1–25.10 | v0.6.0 |
+| M26 | Requirements and coverage | 26.1–26.11 | v0.7.0 |
+| M27 | Strict C | 27.1–27.6 | |
+| M28 | The checked mode | 28.1–28.11 | |
+| M29 | Translation validation | 29.1–29.9 | v0.8.0 |
+| M30 | The safety profile | 30.1–30.10 | |
+| M31 | The supply chain | 31.1–31.6 | |
+| M32 | The evidence together | 32.1–32.4 | v0.9.0 |
 
 ---
 
@@ -1886,4 +1893,619 @@ The owner asked for this on 2026-12-11 (SPEC O28): the library uses SIMD where i
 6. No branch and no index depends on a secret: review each function for it and say so in its comment.
 
 ### 25.10 Release 0.6
-**Tasks:** `docs/SIMD.md` is complete: every function with its numbers on this machine, for gcc, clang and the native backend, and the list of what was tried and deleted; every `PORT.md` has its "SIMD" section, and no function listed in one is without a SIMD version or its line in `docs/SIMD.md` (rule 7; a Go test walks the `PORT.md` files and `docs/SIMD.md` and fails for one that is missing); `NOTICE` names every method that came from a paper or from code; all tests of the library the four ways, and with `-cpu avx2` where the machine has it; TLS 1.3 against `openssl s_client` and the HTTP tests of M22 once more, since they stand on the functions that changed; `docs/RELEASES.md`; version `0.6.0`; tags; publish. Then stop: there is no next step, and the report says so.
+**Tasks:** `docs/SIMD.md` is complete: every function with its numbers on this machine, for gcc, clang and the native backend, and the list of what was tried and deleted; every `PORT.md` has its "SIMD" section, and no function listed in one is without a SIMD version or its line in `docs/SIMD.md` (rule 7; a Go test walks the `PORT.md` files and `docs/SIMD.md` and fails for one that is missing); `NOTICE` names every method that came from a paper or from code; all tests of the library the four ways, and with `-cpu avx2` where the machine has it; TLS 1.3 against `openssl s_client` and the HTTP tests of M22 once more, since they stand on the functions that changed; `docs/RELEASES.md`; version `0.6.0`; tags; publish. The next step is 26.1.
+
+---
+
+## M26 to M32: Evidence for the qualification of the compiler
+
+The owner asked for these milestones on 2026-12-12 (SPEC O30 to O31). SPEC §22 says what each piece of evidence is; read §22.1 before any step. These rules hold for every step of M26 to M32:
+
+1. **No claim.** No document, flag, message, comment or commit message says "qualified", "certified", "compliant" or "safe" of the compiler, of a build or of a program. Write what was checked and by which test or tool, with the tool's version. What nothing checks goes under "not shown" in the same document. Step 26.1 adds the test that reads for these words.
+2. **A tool that is missing.** A test that needs a tool which is not on the machine is skipped with a message that names the tool (`z3 is not installed: the rewrite rules for 64 bits were not proved`). The step writes the install command to `docs/QUESTIONS.md`, and its entry in `docs/IMPLEMENTED.md` lists what did not run. A check that did not run is never written down as passed. Never install a tool yourself.
+3. **Nothing of a text under copyright.** The clauses of a standard are named by number. No sentence of one is copied, not into a comment either.
+4. **No private key.** Never make, read, copy or store one, not for a test either. A script that signs takes the public key and leaves the signing to the agent of the owner's system (SPEC O31).
+5. **Long runs** (random programs, mutants) are started under `timeout -k` in the background. The step is finished with the result of a run of the length that the step names, and the entry in `docs/IMPLEMENTED.md` has the commit, the date, the length and the numbers.
+6. **The checker is alone.** Nothing under `check/` imports a package of the compiler, and no package of the compiler imports one of `check/`. Both use `github.com/rm4n0s/errors` for their errors, as CLAUDE.md asks.
+7. **A floor only goes up.** A step that measures a number below the floor that the spec names writes tests until it is reached. If that cannot be done in the step, the floor in the file is the number that was measured, the entry says so, and `docs/QUESTIONS.md` gets the question. A later step never lowers a floor.
+8. **Evidence is made by a command.** Every number in a document under `docs/qualification/` comes from a script under `scripts/`, and the document names it. Nothing there is typed in by hand but reasons.
+
+## M26: Requirements and coverage
+
+### 26.1 Identifiers for the rules of the specification
+**Goal:** a rule of the spec can be named, and a program can read the list.
+**Read:** SPEC §22.1, §22.2.
+**Files:** `cmd/reqtrace/{main.go,spec.go}` and tests, `docs/qualification/{README.md,requirements.tsv}`, `docs/SPEC.md` (§4 to §7), `docs/claims_test.go`, `scripts/README.md`.
+**Tasks:**
+1. `cmd/reqtrace list`: read `docs/SPEC.md`, find every mark `<!--VR-nnnn-->`, and write `docs/qualification/requirements.tsv`: identifier, section, `front`, `native`, `c` or `both`, state (`in force`, `withdrawn` with the version), and the text of the sentence, list item or table row that the mark ends. The need of a rule is `both` unless a second word in the mark says otherwise (`<!--VR-0007 front-->`).
+2. `cmd/reqtrace mark -next`: print the next free number, so that two steps never give the same one.
+3. Mark every rule of §4 to §7, as §22.2 defines a rule. One sentence that says two things that can be tested apart is two rules: split the sentence. Do not change what the spec says.
+4. Errors of the command with `rm4n0s/errors`, a tag and a route test each: a mark that stands twice, a mark without text before it, a number that is in the list and gone from the spec without being withdrawn.
+5. `docs/claims_test.go` (rule 1): read every Markdown file of the repository, every message of `cmd/` and every script for "qualified", "certified", "compliant" and "safe" said of the compiler, a build or a program, and fail for one that is not in a short list of allowed places (the sentences of SPEC §22.1 that say what the compiler is not, and the name of the standard).
+**Tests:** the list is the one that the command writes from the spec (the test fails when they differ); no identifier twice; a table-driven test of the reader with small documents; every code block and every sentence of §1 to §3 and §18 to §20 is without a mark; the claims test, with a table of sentences that must and must not pass.
+
+### 26.2 Marks for §8 to §12
+**Goal:** routes, errors, outcomes, memory and threads have identifiers.
+**Read:** SPEC §8 to §12, §22.2.
+**Files:** `docs/SPEC.md`, `docs/qualification/requirements.tsv`.
+**Tasks:** mark every rule of §8 to §12 by the method of step 26.1. A rule that the two libraries decide (CLAUDE.md, "Port, don't invent") is still a rule of the spec and gets its mark.
+**Tests:** those of step 26.1; a test that every list item and table row of the marked sections has a mark or the word that leaves it out (`<!--no rule-->` for a reason or an example).
+
+### 26.3 Marks for §13 to §17, §21 and §22, and the packages of the library
+**Goal:** the list is complete.
+**Read:** SPEC §13 to §17, §21, §22; `std/README.md`.
+**Files:** `docs/SPEC.md`, `cmd/reqtrace/library.go`, `docs/qualification/requirements.tsv`.
+**Tasks:**
+1. Mark the remaining sections. The rules of §16 about the commands and of §22 are `front` unless they are about what a built program does.
+2. A rule `VL-nnnn` for every package in the table of `std/README.md`, numbered in the order of the table, kept in a column of that table: "does what Go's package does, but for what `PORT.md` lists". `reqtrace list` reads them from there.
+**Tests:** every package of `std` that a program can import has its `VL-` rule, and every `VL-` rule a package.
+
+### 26.4 Tests name their rules, and the report
+**Goal:** `scripts/trace.sh` prints which rule has which tests, for each backend.
+**Read:** SPEC §22.2; `internal/testutil/runprog.go` for the variants of a test program.
+**Files:** `cmd/reqtrace/{tests.go,report.go}` and tests, `scripts/trace.sh`, `docs/qualification/{open.tsv,TRACE.md}`.
+**Tasks:**
+1. Find the comments `// covers: VR-0733 VR-0734`: in the first comment of `main.vare` of a directory under `testdata/run` and `testdata/vtest`, in the first comment of a file under `testdata/errors`, above a function `Test...` of a `_test.vare` file, and above a function `Test...` of a Go test. A rule that is not in the list is an error of the command.
+2. Which backend a test counts for: a program under `testdata/run` or `testdata/vtest` for `native` and `c`, and only for `c` with a file `skip-native`; a program under `testdata/errors` and a Go test of the front end for `front`; a Go test of `internal/native`, `internal/asm` or `internal/obj` for `native`; one of `internal/cgen` for `c`; a test of a package of `std` for its `VL-` rule with both.
+3. `scripts/trace.sh` runs `go test -json ./...` and gives the result to `cmd/reqtrace report`: a test that failed, was skipped or did not run covers nothing.
+4. The report of §22.2 on the standard output, and `TRACE.md`: a row for each rule with its tests in three columns.
+5. `open.tsv`: identifier, backend, reason. The exit code is 1 for a rule in force that lacks a test for a backend that it needs and is not in `open.tsv`, and for a rule in `open.tsv` that has a test.
+**Tests:** table-driven, over a small tree of a spec and tests under `cmd/reqtrace/testdata`: a rule with tests for both, one for C only, one that is open, one that is open and covered, a test that was skipped, a test that names a rule which does not exist. Every error tag with its route.
+
+### 26.5 The test programs name their rules
+**Goal:** every program under `testdata/run` and `testdata/errors` says what it covers.
+**Read:** SPEC §22.2; the first comment of each program.
+**Files:** `testdata/run/*/main.vare`, `testdata/errors/*`, `docs/qualification/open.tsv`.
+**Tasks:**
+1. Add the `// covers:` line to every program, from what its first comment says that it shows and from reading it. A program covers a rule when it would fail if the compiler broke that rule; a rule that the program merely uses is not covered by it.
+2. No golden file changes: the line is a comment.
+**Tests:** every directory under `testdata/run` and every file under `testdata/errors` has the line; `scripts/trace.sh` runs to its end (it may still exit with 1).
+
+### 26.6 The other tests name their rules, and the gaps are closed
+**Goal:** `scripts/trace.sh` ends with 0.
+**Read:** SPEC §22.2.
+**Files:** `testdata/vtest/*`, the Go tests of `internal/`, new programs under `testdata/run/26.6-*` and `testdata/errors/26.6-*`, `docs/qualification/{open.tsv,TRACE.md}`.
+**Tasks:**
+1. The `// covers:` lines of the packages under `testdata/vtest` and of the Go tests that test a rule of the spec.
+2. For every rule that still has no test: write the test program, with both backends. Where a test cannot be written in this step (a target that the machine lacks, a rule that waits for a later milestone), put the rule in `open.tsv` with that reason.
+3. A new program that finds a difference between the backends, or between a backend and the spec, is a mistake to fix in this step when the fix is small, and otherwise an entry of `docs/QUESTIONS.md` with the program kept as a test under `skip-native` or in `open.tsv`.
+**Tests:** `scripts/trace.sh` exits with 0; the entry in `docs/IMPLEMENTED.md` has the numbers of its report.
+
+### 26.7 Coverage of the compiler's own code
+**Goal:** the share of statements that the tests run is known for each package, and cannot fall.
+**Read:** SPEC §22.3; `go help build` on `-cover`, and `go tool covdata`.
+**Files:** `scripts/coverage.sh`, `docs/qualification/coverage-floor.tsv`, `internal/testutil` (the compiler that the end-to-end tests build), `scripts/README.md`.
+**Tasks:**
+1. `scripts/coverage.sh`: run `go test -cover` for every package with `-test.gocoverdir`, build the compiler of the end-to-end tests with `go build -cover` and run those tests with `GOCOVERDIR`, merge, and print for each package of `internal/`, `cmd/` and (later) `check/` the share of statements.
+2. `coverage-floor.tsv`: package, floor. The floor is 90% for the packages of SPEC P47 (`lexer`, `parser`, `types`, `routes`, `lower`, `cgen`, `native` and its packages, `asm`, `obj`) and the number measured, rounded down, for the others. Rule 7 for a package below 90%.
+3. The script fails below a floor, and prints a package that is two points above its floor so that the floor can be raised.
+**Tests:** the script on a small module under `scripts/testdata` with a floor that holds and one that does not. The entry in `docs/IMPLEMENTED.md` has the table.
+
+### 26.8 `-cover`: statements
+**Goal:** a Varemara program counts the statements that it runs.
+**Read:** SPEC §22.3, §16.2, §16.6, §21.
+**Files:** `internal/lower/cover.go`, `internal/build`, `cmd/varemara/{cover.go,build.go,test.go}`, `std/runtime/cover.vare`, `docs/qualification/README.md` (the format of a profile), tests, `testdata/run/26.8-*`, `testdata/vtest/26.8-*`.
+**Tasks:**
+1. The lowering adds a counter in front of every run of statements that are always executed together, when the build has `-cover`. The counters are a table of the program with, as constant data, the file, the lines and the columns of each.
+2. The runtime writes the profile when the program ends, also after a panic and after `os.Exit`: to the file of `-coverprofile`, or of the variable `VAREMARA_COVER_FILE` of the environment. The format is text, a line for a counter, sorted, without a time.
+3. `varemara test -cover` prints `coverage: 87.5% of statements` before the last line of a package. `varemara cover <file>...` adds profiles up and prints the shares for each file; `-func` for each function; `-uncovered` the statements that did not run.
+4. `-cover` is part of the key of the cache. The runtime's own functions for the counters are not counted.
+**Tests:** a program with a branch that is not taken, with the profile as a golden file, the same byte for byte with both backends; a program that panics still writes its profile; two profiles added up; the diagnostics and the error tags of `cover` with their routes.
+
+### 26.9 `-covermode decision`
+**Goal:** every decision is known to have been true and false.
+**Read:** SPEC §22.3.
+**Files:** `internal/lower/cover.go`, `cmd/varemara/cover.go`, tests, `testdata/run/26.9-*`.
+**Tasks:**
+1. Two counters for each decision as §22.3 defines one: the condition of an `if` and of a `for`, an expression with `&&` or `||` wherever it stands (an argument, a result, the value of a variable), each case of a `switch` and of a type switch, and the way past all cases where there is no `default`.
+2. A `for` without a condition and a `switch` whose cases cover a constant have no decision. A `range` loop has one: with elements and without.
+3. The report: `decision was never false`, `decision was never true`, `case was never taken`.
+**Tests:** a program that has every kind of decision, covered and not, with its profile and the output of `cover -uncovered` as golden files, the same with both backends.
+
+### 26.10 `-covermode mcdc`
+**Goal:** every condition is shown to decide alone.
+**Read:** SPEC §22.3; the definition of the measure there, and nothing else: no text of a standard is copied.
+**Files:** `internal/lower/cover.go`, `cmd/varemara/{cover.go,mcdc.go}`, `std/runtime/cover.vare`, tests, `testdata/run/26.10-*`.
+**Tasks:**
+1. For a decision of two to six conditions the program keeps a word of 64 bits: a bit for each way through the decision, which is the conditions that were evaluated with their values. Evaluating the decision sets the bit of the way taken. With threads the bit is set by an atomic operation.
+2. `cover` works out from the bits of a decision which of its conditions are covered, by the rule of §22.3: two ways on record that differ in the condition and in the result, and in no other condition that both evaluated.
+3. A decision of more than six conditions has no word: its conditions count as not covered and the report says `not measured: 9 conditions`.
+4. The line of `test`: `coverage: 100.0% of statements, 98.6% of decisions, 97.1% of conditions (MC/DC)`.
+**Tests:** a table of decisions (`a && b`, `a || b`, `a && (b || c)`, `(a || b) && (c || d)`, six conditions, seven) each with sets of inputs that cover every condition, all but one, and none, compared with what a small function of the test works out from the definition by trying all pairs; the same profiles with both backends; a program with threads under the thread sanitizer.
+
+### 26.11 Freestanding counters, the library measured, release 0.7
+**Goal:** the milestone is closed.
+**Read:** SPEC §22.3, §13.
+**Files:** `std/runtime/cover_freestanding.vare`, `cmd/varemara/cover.go`, `scripts/coverage-std.sh`, `docs/qualification/coverage-floor.tsv`, `docs/GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:**
+1. A freestanding program has its counters between `vr_cover_start` and `vr_cover_end`. `varemara cover -raw <bytes> <executable>` makes a profile of the bytes that the program sent out. `examples/kernel` sends them over its serial line when it is built with `-cover`.
+2. `scripts/coverage-std.sh` runs the tests of every package of `std` with `-covermode mcdc` and writes the three shares of each into `coverage-floor.tsv`, as the floor of that package. No package is brought to a number in this step: the numbers are what the tests ported from Go reach.
+3. A section "Coverage" in `docs/GUIDE.md`, with a program and its output, which `docs/docs_test.go` runs; `docs/RELEASES.md`; version `0.7.0`; tags; publish.
+**Tests:** the kernel's profile is read back; all tests with both backends; `scripts/trace.sh` and `scripts/coverage.sh` end with 0.
+
+## M27: Strict C
+
+### 27.1 The flag, the rules as a table, and the tests around them
+**Goal:** the frame of the milestone: a flag that changes nothing yet, the rules in a file that a test reads, and a test for each rule that still fails.
+**Read:** SPEC §22.1, §22.11, §16.5.
+**Files:** `cmd/varemara`, `internal/build`, `internal/cgen/strict.go`, `internal/testutil/{runprog.go,strictc.go}`, `internal/e2e/strictc_test.go`, `docs/qualification/strict-c/{RULES.tsv,EXCEPTIONS.md}`, `scripts/strict-c.sh`.
+**Tasks:**
+1. `-strict-c` for `build`, `run` and `test`: it chooses the C backend, is a mistake with `-backend native`, and is part of the key of the cache. `cgen.Options.StrictC`.
+2. `RULES.tsv`: rule, how it is checked (`test` with the name of the Go test, `compiler` with the flags, `sanitizer`), and its state: `open` until the step that settles it, then `kept`.
+3. Two variants of every test program, `gcc-strict` and `clang-strict`: built with `-strict-c`, run, the output compared with `want.txt`.
+4. `testutil.ReadC`: the C that `-keep` left, as tokens, for the tests that read it. `TestStrictC` in `internal/e2e` has a subtest for each rule; the subtest of a rule that is `open` is skipped with that word, so the list of what is not done yet is what the test prints.
+5. `scripts/strict-c.sh` prints the lines of §22.11.
+**Tests:** the reader of the table (table-driven, with its error tags and routes); the flag with the native backend; the variants; `ReadC` on small pieces of C.
+
+### 27.2 Control flow
+**Goal:** SC-3, SC-4 and SC-5.
+**Read:** SPEC §22.11 (the example); `internal/cgen/func.go`; `internal/lower/ir.go` for the statements that jump.
+**Files:** `internal/cgen/{strict_flow.go,func.go}`, tests, `RULES.tsv`, `docs/SPEC.md`.
+**Tasks:**
+1. With `-strict-c` a function has one `return`, its last statement. A `return` before the end sets `result` and the flag `done`; a `break`, a `continue` and a jump to a label of the lowered form set a flag of their loop or block. The statements behind such a jump stand in an `if` that asks the flag, and a loop asks the flags in its condition.
+2. A loop is `while` with its condition. A `switch` of C has a `break` at the end of every case and a `default`.
+3. The deferred calls and the leaving of the frame of the route stand once, before the `return`.
+4. Replace the example of SPEC §22.11 by what the backend now writes for that function, if it differs.
+**Tests:** a golden C file of a function with each kind of jump, nested three deep, read before it is committed; every test program gives its output in the two strict variants and under the sanitizers; the subtests of the three rules.
+
+### 27.3 Arithmetic and conversions
+**Goal:** SC-2 and SC-7: the C means what §7.1 says without `-fwrapv`.
+**Read:** SPEC §7.1, §22.11; `internal/cgen/prelude.go`; C11, 6.3.1.3, 6.5 and Annex J.2 for what is undefined.
+**Files:** `internal/cgen/{strict_arith.go,prelude.go,expr.go}`, tests, `RULES.tsv`.
+**Tasks:**
+1. With `-strict-c` every addition, subtraction, multiplication, negation and shift of signed numbers is a helper function that works with the unsigned type and gives the signed result back by arithmetic that C11 defines for every value. The program is built without `-fwrapv`.
+2. Every conversion between numbers of different kinds or sizes is written out, and a constant has the type of its use.
+3. The helper functions are written one by one (SC-8 for them).
+**Tests:** a program that takes every operation to its limits for every integer type, with the same output in the normal and the two strict variants, under the undefined-behaviour sanitizer and with `-Wconversion -Wsign-conversion`.
+
+### 27.4 Pointers, types and declarations
+**Goal:** SC-6, SC-9, SC-10 and SC-12.
+**Read:** SPEC §21, §16.5, §22.11; `internal/cgen/types.go`.
+**Files:** `internal/cgen/{strict_types.go,strict_names.go,types.go,expr.go}`, tests, `RULES.tsv`, `EXCEPTIONS.md`.
+**Tasks:**
+1. A slice, a dynamic array and a pointer have C types that name their element, with the layout of §21: `vr_slice_int32`. The helper functions that work on any slice get the size of an element and a pointer to bytes.
+2. Where one word holds values of many types (the data of an interface, the environment of a closure, the block of an allocator) the conversion stays, as an entry of `EXCEPTIONS.md` for each kind, with the reason and the function of the backend that writes it.
+3. Every object is defined once, with `static` when one file uses it; every function has a prototype; a result that is not needed is dropped with `(void)`.
+4. A long symbol (§16.5, up to 200 characters) gets a short number in front, so that two names differ in their first 31 characters; the symbol table of `-keep` has both forms.
+**Tests:** the sizes and offsets of the new types against §21 (`_Static_assert` in the C, and a Go test); the subtests of the four rules; every test program in the strict variants.
+
+### 27.5 Plain C11, the C library and the runtime
+**Goal:** SC-1, SC-8 and SC-11.
+**Read:** SPEC §13, §16.5, §16.6, §22.11.
+**Files:** `internal/cgen/{strict_plain.go,prelude.go,atomic.go}`, the text of `threads.c`, `std/runtime/*_libc.vare` where a declaration has to change, tests, `RULES.tsv`, `EXCEPTIONS.md`.
+**Tasks:**
+1. List everything in today's C that only gcc and clang know (`__attribute__`, a name for the linker beside a declaration, `__builtin_` functions, the `__atomic` builtins, `#pragma`) and take the C11 way for each: atomic operations are those of `<stdatomic.h>`, a function of C is declared under its own name. What has no C11 way is an entry of `EXCEPTIONS.md`.
+2. The warnings that the file turns off for itself (§16.5) are not turned off: the C is written so that they do not fire, or the place is an exception.
+3. No macro makes code; `#line` stays, so that a finding names the Varemara line.
+4. The functions of the C library that the hosted runtime calls are a list in `EXCEPTIONS.md`'s first part. A freestanding program built with `-strict-c` calls none.
+**Tests:** the strict variants build with `-std=c11 -pedantic-errors -Wall -Wextra -Werror` on gcc and clang; the subtests of the three rules; `examples/kernel` built with `-backend c -strict-c` starts in the emulator.
+
+### 27.6 Every rule is kept or is an exception
+**Goal:** the milestone is closed.
+**Read:** SPEC §22.1, §22.11.
+**Files:** `docs/qualification/strict-c/{RULES.tsv,EXCEPTIONS.md}`, `internal/e2e/strictc_test.go`, `docs/GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:**
+1. No rule of `RULES.tsv` is `open`. Every exception names the rule, the reason and where the backend writes it, and a test fails for a place that breaks a rule and is not listed.
+2. `clang-tidy` over the C of every test program, with the checks that `RULES.tsv` lists (start from `bugprone-*` and `clang-analyzer-*`, and take out a check only with a reason in the file); skipped with a message that names the tool when it is missing.
+3. A section on `-strict-c` in `docs/GUIDE.md` with the words of §22.11, which `docs/claims_test.go` reads; `docs/RELEASES.md`; version `0.7.1`; tags; publish.
+**Tests:** `TestStrictC` without a skipped subtest; the tests of the library through `-strict-c` with gcc and clang; all tests.
+
+## M28: The checked mode
+
+### 28.1 `-checked`, and the lowered form as a file
+**Goal:** the mode exists, and both backends build every test program in it. The checker comes with M29.
+**Read:** SPEC §22.4, §16.2; `internal/lower/{ir.go,dump.go}`.
+**Files:** `internal/lower/{file.go,read.go}` and tests, `docs/qualification/LOWERED.md`, `internal/build`, `cmd/varemara`, `internal/testutil/runprog.go`.
+**Tasks:**
+1. `LOWERED.md`: a text format for a whole lowered program, its functions, its types with their layouts and its data, with a version in its first line. Write it so that a person can read a function in it and so that it can be read back without loss. `lower.WriteFile` and `lower.ReadFile`.
+2. `-checked` for `build`, `run` and `test`: the lowering writes the file (kept by `-keep`, in a temporary directory otherwise), the backend gets the program that `ReadFile` made of it and never the one in memory, the cache is not read or written, vectors are loops as with `-no-simd`, `-cpu` is refused, and with the C backend `-strict-c` is on.
+3. Until step 29.8 the mode ends with the line `not checked: the checker comes with step 29.8` on the standard error output, so that no build of this milestone looks checked.
+4. The variants `native-checked`, `gcc-checked` and `clang-checked` of every test program.
+**Tests:** written and read back, the file is the same, byte for byte, for every test program; a test program gives the same output in the three variants; the cache directory is untouched after a build with `-checked`; `-checked -cpu avx2` is refused; a damaged file is an error with its tag and route.
+
+### 28.2 The shapes of the native backend
+**Goal:** a document says, for every operation of the lowered form, which instructions the native backend writes in the checked mode.
+**Read:** SPEC §16.4, §21, §22.4; `internal/native`.
+**Files:** `docs/qualification/SHAPES-native.md`, `internal/native/shapes_test.go`, `internal/native` where a shape has more than one form today.
+**Tasks:**
+1. Write the document from the backend's code, operation by operation: the place of every variable in the frame, the start and the end of a function, the calling convention, and for each operation and each kind of operand the instructions in the assembly syntax of §14.3. Where the backend has several forms for speed (an operand read from memory directly, a condition that becomes a jump), the checked mode has the ones that the document lists and no others.
+2. The list of functions that are not compiled from their source in the checked mode (`math.Sqrt`, the atomic operations), each with its instructions.
+3. Every shape of the document is in a block that a test can read: the lowered operation in the format of `LOWERED.md`, then the instructions.
+**Tests:** `shapes_test.go` reads the blocks, lets the backend compile each operation in the checked mode, and compares the bytes with the assembled instructions of the document; a test that each of the functions of task 2 gives the same as its source for a table of values that has every limit.
+
+### 28.3 The shapes of the C backend
+**Goal:** the same for the C of the checked mode.
+**Read:** SPEC §16.5, §22.4, §22.11; `internal/cgen`; `docs/qualification/strict-c/RULES.tsv`.
+**Files:** `docs/qualification/SHAPES-c.md`, `internal/cgen/shapes_test.go`.
+**Tasks:**
+1. The subset of C that `-checked` writes, as a grammar: the declarations, the statements and the expressions that occur, and nothing else of C. It is strict C (§22.11): no jump and no label; where the backend has several forms for one operation, the checked mode has the ones of the document.
+2. For each operation of the lowered form the C statement, and for each type its C type.
+3. The whole text of the helper functions at the start of the file, as the document's last part: in the checked mode the file starts with exactly that text.
+**Tests:** as in step 28.2, for the blocks of this document; the start of the C of every test program is the text of the document.
+
+### 28.4 Every encoding against two tools
+**Goal:** no instruction that the compiler can write has bytes that GNU's and LLVM's tools read differently.
+**Read:** SPEC §22.6; steps 13.2 and 24.6 in `docs/IMPLEMENTED.md`; `internal/native/amd64/enc_test.go`.
+**Files:** `internal/native/amd64/{forms.go,all_test.go}`, `internal/asm/all_test.go`, `internal/native/amd64/testdata/all.golden`.
+**Tasks:**
+1. `forms.go`: a function for the tests that goes through every instruction of the encoder with every kind of operand that it takes: each register in each place, memory with every kind of address (base, index with each scale, displacements of 0, 8 and 32 bits, relative to `rip`), and immediates at the limits of each size. The assembler of §14.3 is led through the same list in its own syntax.
+2. Compare the bytes three ways: with what `as` makes of the same instruction, with what `llvm-mc` makes of it, and by reading the bytes back with `objdump -d` and `llvm-objdump -d` and comparing the instruction and its operands. Where two tools choose different bytes for one instruction, the list of such pairs is in the test with the reason, and ours must be one of them.
+3. The golden file has every form with its bytes, and in its first lines the versions of the tools that agreed with it.
+**Tests:** the three comparisons, each skipped with a message that names the tool when it is missing; the golden file without any tool. The entry in `docs/IMPLEMENTED.md` has the number of forms.
+
+### 28.5 Rewrite rules
+**Goal:** every place where the compiler replaces code by other code is listed, and each has its proof.
+**Read:** SPEC §22.6.
+**Files:** `docs/qualification/REWRITES.md`, `internal/rewrite/{rewrite.go,rules.go}` and tests, `internal/rewrite/smt/*.smt2`, `internal/lower`, `internal/native`, `internal/cgen`.
+**Tasks:**
+1. Read the lowering and both backends for every rewrite: an operation with a constant that becomes another operation, a comparison that is simplified, a helper that is left out. The arithmetic of constants that the language itself asks for (§7) is not one. Write each into `REWRITES.md` with where it is.
+2. Move each into the table of `internal/rewrite`: a pattern, what replaces it, and the widths that it holds for. The backends ask the table; the checked mode does not.
+3. A rule has a test with every value of its operands when those are at most 2^32 cases, and otherwise a file in SMT-LIB that says "the two sides differ for some value", which `z3` must answer with `unsat`.
+4. `TestEveryRuleHasItsProof` fails for a rule without either.
+**Tests:** the tests of task 3 (the ones with `z3` skipped with a message when it is missing: the rules behind them are then listed as not proved on this machine); a build with `-checked` asks the table for nothing.
+
+### 28.6 Random programs: integers, control flow, functions
+**Goal:** a generator of valid programs that end and print the same every time.
+**Read:** SPEC §7.1, §22.7; "Finding and understanding bugs in C compilers" (Yang, Chen, Eide, Regehr, 2011) for the method; name it in `NOTICE` as a method that the code was written after.
+**Files:** `cmd/varesmith/{main.go,gen.go,types.go,stmt.go,expr.go}` and tests, `NOTICE`.
+**Tasks:**
+1. `varesmith -seed N [-size S]` writes one program to the standard output. The same seed and size give the same bytes, on every machine: the generator has its own source of random numbers.
+2. This step: integers of every size, bools, arithmetic, shifts, comparisons and conversions with their limits, variables, `if`, `for` with a constant count, `switch`, functions with several results, arrays and structs.
+3. The program ends: a loop counts to a constant, and a function calls only functions that were written before it.
+4. The program is defined: no use of memory that was freed, no nil pointer, nothing of the last paragraph of §7.1. A panic is defined, and may happen: an index that is sometimes outside, a division that is sometimes by zero.
+5. The program prints a value after each few statements, and at its end a sum over every variable.
+**Tests:** 500 seeds: each program compiles without a diagnostic, ends within its time, and prints the same when it runs twice; the same seed gives the same file.
+
+### 28.7 Random programs: the rest of the language
+**Goal:** the generator reaches what makes Varemara its own.
+**Read:** SPEC §5 to §12.
+**Files:** `cmd/varesmith/{memory.go,errors.go,generic.go,iface.go}` and tests.
+**Tasks:** floats (every value printed by its bits, so that the two backends cannot differ in how they print), strings, slices and slice expressions, dynamic arrays, maps (their order is defined, P16), pointers to variables that live, methods, interfaces and type switches, closures, generic functions and types, `defer`, `cant` with `fail` and `try` and the route of the error printed, `new`, `make` and `free` in pairs that the generator keeps track of, an arena, vectors. A flag for each kind turns it off, so that a difference can be narrowed.
+**Tests:** as in step 28.6, with 500 seeds of each kind alone and 500 of all together; the tests of the generated programs run under the tracking allocator and leak nothing.
+
+### 28.8 The comparison, the corpus and the script
+**Goal:** the random programs run every way, in the tests and for hours.
+**Read:** SPEC §22.7; `internal/testutil/runprog.go`.
+**Files:** `internal/e2e/smith_test.go`, `testdata/smith/0001.vare` to `0200.vare`, `scripts/smith.sh`, `scripts/README.md`.
+**Tasks:**
+1. The ways: natively; through gcc and through clang, each plain, with the optimizer and with the sanitizers; `-no-simd`; `-strict-c`; `-checked` with both backends. The first way is the reference; another way differs when its standard output, its exit code or the first line of its standard error output differs.
+2. `testdata/smith/`: 200 programs of the seeds 1 to 200 at their default size, as files, so that a change of the generator does not change them. `TestSmith` runs them every way.
+3. `scripts/smith.sh -minutes N [-from SEED]`: new seeds until the time is over, in parallel, each program under `timeout -k`. A program with a difference is kept in a directory with the outputs of the ways that differ. The last line is the one of §22.7.
+4. A difference that the corpus or a run of 60 minutes finds is fixed in this step when it is one of the compiler, with the reduced program (by hand until step 28.9) as a test program under `testdata/run`. One that is not fixed is an entry of `docs/qualification/KNOWN-ISSUES.md` and of `docs/QUESTIONS.md`.
+**Tests:** `TestSmith`; the script with a small time, and with a compiler that a test made wrong on purpose (a wrapper that changes the output of one way) to see that a difference is reported and kept.
+
+### 28.9 The reducer
+**Goal:** a program with a difference becomes a small one.
+**Read:** SPEC §22.7; "Simplifying and isolating failure-inducing input" (Zeller, Hildebrandt, 2002) for the method; name it in `NOTICE`.
+**Files:** `cmd/varereduce/{main.go,reduce.go}` and tests, `NOTICE`.
+**Tasks:**
+1. `varereduce -keep '<command>' file.vare`: the command ends with 0 while the program still shows what is looked for. `scripts/smith-differs.sh <way A> <way B>` is the command for a difference of two ways.
+2. Work on the syntax tree (`internal/parser`): take out functions, then statements, then replace an expression by one of its parts or by a constant, and keep a step when the program still compiles and the command still says yes. End when no step is kept.
+3. Print the smaller program, formatted.
+**Tests:** table-driven with commands that say yes while the text has a certain call or number: the result has it and no statement that can go; a program that the command never accepts; a command that fails.
+
+### 28.10 Mutants: the tool
+**Goal:** a tool that changes the Go code of a package one place at a time and says which changes no test notices.
+**Read:** SPEC §22.7.
+**Files:** `cmd/mutants/{main.go,mutate.go,run.go}` and tests, `cmd/mutants/testdata/`, `scripts/mutants.sh`, `scripts/README.md`.
+**Tasks:**
+1. The mutants of a package, from its syntax tree (`go/ast`, of the standard library): a comparison by its opposite and by its neighbour (`<` by `<=`), `+` by `-` and the like, `&&` by `||`, a number by the one above and below it, a condition by `true` and by `false`, a statement taken out when the file still compiles, a `return` of a zero value. Each has a number that stays the same while the file does.
+2. A mutant runs in a copy of the module in a temporary directory: build, then the command of tests under a time limit. It is killed when the build or a test fails, alive when everything passes, and "too slow" counts as killed with a note.
+3. The command of tests is given: for a backend it is the package's own tests, the end-to-end tests of a fixed list of programs, and from M29 on `varecheck` over that list.
+4. `scripts/mutants.sh <package> [-sample N]`: the lines of §22.7, the alive ones into a file, the exit code by the floor of `docs/qualification/MUTATION.md`. `-sample` takes every k-th mutant, for a short run.
+**Tests:** over a small package under `testdata` whose tests miss two known changes: the tool finds exactly those; the numbering; a mutant that does not compile is not counted.
+
+### 28.11 The mutants of the backends, and the end of the milestone
+**Goal:** nine of ten mutants of each backend package are caught.
+**Read:** SPEC §22.7, P47; rule 5 and rule 7 of this part.
+**Files:** tests in `internal/native`, `internal/asm`, `internal/obj`, `internal/cgen`; `docs/qualification/MUTATION.md`; `docs/RELEASES.md`; `cmd/varemara/{run,run_test}.go`.
+**Tasks:**
+1. Run `scripts/mutants.sh` for the four packages. Read the alive ones: each is a missing test (write it), or a change that no program can show (give the reason in `MUTATION.md`, in a sentence that a person can check).
+2. `MUTATION.md`: for each package the commit, the date, the numbers and the floor, and the list of mutants taken out of the count with their reasons.
+3. A full run takes hours: run it in the background (rule 5), and write tests while it runs.
+4. `docs/RELEASES.md`; version `0.7.2`; tags; publish.
+**Tests:** the new tests; `scripts/mutants.sh -sample 50` for each package ends with 0.
+
+## M29: Translation validation
+
+### 29.1 The checker reads the lowered form
+**Goal:** `check/` exists, alone, and reads every program.
+**Read:** SPEC §22.5; `docs/qualification/LOWERED.md`. Do not read `internal/lower/read.go`: the reader is written from the document.
+**Files:** `check/lowered/{read.go,program.go}`, `cmd/varecheck/main.go`, `check/imports_test.go`, tests.
+**Tasks:**
+1. A reader of the format into the checker's own types, and a writer that gives the same bytes back.
+2. `varecheck -lowered file` reads a file and prints the numbers of its functions and tables.
+3. `imports_test.go`: every package under `check/` and `cmd/varecheck` imports only the standard library, `github.com/rm4n0s/errors` and packages under `check/`; no package outside imports one under `check/`.
+4. Where the document does not say enough to read a file, change the document (and with it the compiler's writer), not the reader's way of guessing.
+**Tests:** the file of every test program is read and written back the same; the import test; a file with each kind of damage, with the error tags and their routes.
+
+### 29.2 The checker reads executables and instructions
+**Goal:** every byte of code that the checked mode writes is decoded by the checker's own decoder.
+**Read:** SPEC §22.5; `docs/qualification/SHAPES-native.md`; the Intel manual, volume 2, for the encodings. Do not read `internal/native/amd64` or `internal/asm`.
+**Files:** `check/elf/elf.go`, `check/x86/{decode.go,inst.go}`, tests.
+**Tasks:**
+1. Executables and object files through `debug/elf` of the standard library: the sections, the symbols with their sizes, the relocations.
+2. A decoder for the instructions of the shapes document and no others: an instruction that is not in the document is the result "not in the model", with its address.
+3. A function's bytes decode from its first to its last byte with nothing left over.
+**Tests:** every function of every test program, built with `-checked`, decodes; the text of each decoded instruction equals what `objdump -d` prints for it (skipped with a message without `objdump`); bytes that are no instruction of the model.
+
+### 29.3 The model of the instructions, tested against the processor
+**Goal:** the checker knows what each instruction does, and that knowledge is tested against a real processor.
+**Read:** the Intel manual, volume 2, for what each instruction does to registers, flags and memory.
+**Files:** `check/x86/{model.go,term.go}`, `check/x86/model_test.go`, `docs/qualification/VALIDATION.md` (first part).
+**Tasks:**
+1. A term is a constant, a value that a block started with (a register, a place in the frame, memory at a term), or an operation on terms. The model of an instruction says which terms the registers, the flags and the memory hold after it.
+2. Operations on floats are terms too (`fadd64(a, b)`): the checker compares which operation is done on which values, and leaves the meaning of the operation to the processor.
+3. `model_test.go`: for each instruction of the model, a small program that runs the instruction on the limits of its operands and on random values and prints registers and flags; the same values through the model, with the terms worked out as numbers; the two must agree. The small programs are assembled by `as` and linked by `ld`.
+4. `VALIDATION.md` says what the model covers and what it trusts.
+**Tests:** `model_test.go`, skipped with a message without `as` and `ld` or on another processor than x86-64: the entry in `docs/IMPLEMENTED.md` then says that the model was not tested against a processor on this machine.
+
+### 29.4 Straight code: values, memory and calls
+**Goal:** the checker shows a function without jumps equal to its lowered form.
+**Read:** SPEC §16.4, §21, §22.5; `SHAPES-native.md`.
+**Files:** `check/native/{frame.go,block.go,compare.go}`, `cmd/varecheck`, tests.
+**Tasks:**
+1. The frame: from the lowered function and the shapes document, where each variable must lie. Check items 1 and 3 of §22.5.
+2. Run the instructions of a block through the model, and the operations of the lowered block through the checker's own reading of what each operation means; compare, in order: every write to the place of a variable, every read and write of other memory, every call with its arguments, and the result.
+3. Two terms are equal when they are the same after the steps that `VALIDATION.md` lists (a value moved through a register is the value; an address of a variable is its place in the frame). Add a step only with a sentence there that says why it is right.
+4. The verdict of a function: `shown`, or `not shown` with the block, the address and what differs.
+**Tests:** functions of integers, pointers, structs, strings, slices and calls, from small programs under `check/native/testdata`: each is shown; and for each, hand-made wrong code (two operands swapped, a store to the neighbour's place, an argument left out, a wrong size of a load) is not shown, with the right reason.
+
+### 29.5 Jumps, checks, floats and the rest
+**Goal:** every function of every test program is shown, or is in a list with its reason.
+**Read:** SPEC §7.1, §11.5, §22.5.
+**Files:** `check/native/{flow.go,ops.go}`, tests, `docs/qualification/VALIDATION.md`.
+**Tasks:**
+1. Blocks and jumps: the jumps of the machine code lead to the blocks that the jumps of the lowered form lead to, on the same conditions; the code of a failed check behind the function belongs to its check.
+2. The remaining operations: conversions with the rules of §7.1, shifts, divisions with their checks, floats, the copy of a context, the frame of a route, `defer`, atomic operations, the functions of the list of step 28.2.
+3. Run `varecheck` over every test program in the variant `native-checked`. A function that is not shown is a missing piece of the checker (write it), a shape that the document lacks (add it to the document, with its test of step 28.2), or a mistake of the backend (fix it, with a test program).
+4. `VALIDATION.md`: the list of what is shown, in the words of §22.5, and the list of functions of the test programs that are not, which should be empty but for assembly.
+**Tests:** every test program; the wrong code of step 29.4 for jumps and conditions (a condition turned round, a jump to the neighbour's block).
+
+### 29.6 Data and the whole file
+**Goal:** items 4 and 5 of §22.5.
+**Read:** SPEC §21, §13.1, §16.4.
+**Files:** `check/native/{data.go,link.go}`, tests.
+**Tasks:**
+1. Every table of the lowered form (constants, strings, the start values of variables, the descriptions of types, of functions and of tags) against the bytes of the file, under the layouts of §21, written anew from §21 and not from the compiler.
+2. Every relocation and every address in code and data leads to the symbol that the lowered form names; the entry; the segments and what may be done with each; nothing in the file that the lowered form does not account for, but the assembly files, which are listed.
+3. Object files and the executables of a freestanding program (`-entry`, `-base`, the `.boot` sections).
+**Tests:** every test program and `examples/kernel`; files with one changed byte in a table, one changed address, a segment of code that can be written to: each is reported.
+
+### 29.7 The C side
+**Goal:** items 6 and 7 of §22.5.
+**Read:** SPEC §22.5, §22.11; `docs/qualification/SHAPES-c.md`. Do not read `internal/cgen`.
+**Files:** `check/c/{lex.go,parse.go,compare.go}`, `cmd/varecheck`, tests.
+**Tasks:**
+1. A parser for the grammar of the shapes document. Anything else in the file is "not in the subset", with its line.
+2. The start of the file is the text of the document.
+3. Function by function: the C statements against the operations of the lowered function, with terms as for the native side. The meaning of a C operation is the one that C11 defines, with `-fno-strict-aliasing`, which `VALIDATION.md` names as trusted; an operation that C11 leaves undefined or open for some values is "not shown" unless the shapes document has it behind a helper function of the fixed text.
+4. `varecheck -lowered file -c program.c`.
+**Tests:** every test program in the variant `gcc-checked` (the C is the same for clang); hand-made wrong C as in step 29.4; C outside the subset.
+
+### 29.8 `-checked` runs the checker
+**Goal:** the mode does what SPEC §22.4 says.
+**Read:** SPEC §22.4.
+**Files:** `internal/build/checked.go`, `cmd/varemara`, tests, `docs/GUIDE.md`.
+**Tasks:**
+1. A build with `-checked` starts `varecheck`, the program that lies beside the compiler or the one that `-checker <file>` names, with the file of the lowered form and what the backend wrote. It is a process of its own.
+2. Not shown: the messages of the checker, then `varemara: the build is not checked; no file was written`, the exit code 1, and no output file.
+3. With `-v`, the lines of §22.4. The line of step 28.1 is gone.
+4. A checker that is missing, that is of another version than the compiler, or that crashes is an error of the build, with its tags and routes, and no output file.
+5. A section on the checked mode in `docs/GUIDE.md`, with the words of §22.5 on what is not shown.
+**Tests:** every test program in the three checked variants; a build with a checker that says no (a small program of the test) leaves no file; the missing and the wrong checker.
+
+### 29.9 The checker tested with wrong code, release 0.8
+**Goal:** it is known how much wrong code the checker reports.
+**Read:** SPEC §22.5 (the last item of "not shown"), §22.7.
+**Files:** `check/faults_test.go`, `scripts/check-faults.sh`, `docs/qualification/{VALIDATION.md,MUTATION.md}`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:**
+1. Changed outputs: for a fixed list of test programs, every instruction of every function is changed in turn (another register, another size, the opposite condition, a neighbouring place in the frame, the instruction taken out), and the checker runs on the result. One that it does not report is looked at: either the change makes no difference that a program could show (the reason goes into `VALIDATION.md`), or the checker has a hole to close.
+2. Changed backends: `scripts/mutants.sh` for `internal/native` and `internal/cgen` with `varecheck` over the fixed list as the only test. `VALIDATION.md` has the share of mutants that the checker alone reports.
+3. The mutants of `check/` itself, with the floor of P47.
+4. `VALIDATION.md` is complete: shown, not shown, trusted, and the numbers of this step with their commit and date. `docs/RELEASES.md`; version `0.8.0`; tags; publish.
+**Tests:** `faults_test.go` over a small list in the tests, the script for the full one (rule 5).
+
+## M30: The safety profile
+
+### 30.1 The profile, and no recursion
+**Goal:** `-profile safety` exists and finds every cycle of calls.
+**Read:** SPEC §22.8 (SP-2); `internal/routes` for the call graph that is there.
+**Files:** `internal/profile/{profile.go,calls.go}` and tests, `internal/build`, `cmd/varemara`, `testdata/errors/30.1-*`.
+**Tasks:**
+1. `profile safety` in `vare.mod` and `-profile safety`. The rules are checked for the whole program, after the checker of types, on the functions that the program reaches (§16.5).
+2. The call graph of the profile: a call by name; a call of a function value as a call of every reached function of that type whose value is taken somewhere; a call of a method of an interface as a call of that method of every type that is put into that interface; a deferred call and a function literal as calls.
+3. SP-2: a cycle is a diagnostic at the first function of the cycle in the order of the source, with the cycle as a route. One diagnostic for each cycle that shares no function with another.
+4. The form of every diagnostic of the profile: `profile safety (SP-n): ...`.
+**Tests:** a function that calls itself; a cycle of three; a cycle through a function value, through an interface and through a `defer`; a function value of a type that no cycle goes through; a program without the profile has none of the diagnostics.
+
+### 30.2 Memory and threads only at the start
+**Goal:** SP-1 and SP-4.
+**Read:** SPEC §22.8, §11.4, §16.6.
+**Files:** `internal/types/directive.go`, `internal/profile/startup.go`, `std/runtime/{memory_hosted.vare,heap_linux.vare}`, `std/mem`, tests, `testdata/run/30.2-*`, `testdata/errors/30.2-*`.
+**Tasks:**
+1. `//vare:startup` on a function. With the profile: `mem.Heap`, `mem.Pages` and `thread.Start` are named only in such a function; such a function is called only in the first statements of `main`, by another start function, or is exported.
+2. The seal: with the profile, `main` calls `runtime.SealStart()` after its last call of a start function, and the compiler writes that call. From then on the runtime's request to the system for memory is the panic of §22.8.
+3. At the seal `context.allocator` is what the start left there. A program that left the heap there gets the diagnostic `profile safety (SP-1): main leaves the heap as context.allocator after the start`, where the compiler can see the assignments; otherwise the first request panics.
+4. The functions of the library that take the heap by themselves (`runtime.rt0` for `context.temp`) run before the seal and are start functions.
+**Tests:** a program that makes an arena over the heap at the start and works in it; one that names `mem.Heap` later (diagnostic); one whose arena grows after the start (the panic, with both backends); a thread started late.
+
+### 30.3 The other rules that the compiler checks
+**Goal:** SP-5 to SP-8 and SP-10.
+**Read:** SPEC §22.8, §11.5.
+**Files:** `internal/profile/rules.go`, `internal/lower` (the nil check), `internal/build` (`vare.mod`), tests, `testdata/run/30.3-*`, `testdata/errors/30.3-*`.
+**Tasks:**
+1. SP-5: `-no-bounds-check` with the profile is refused. SP-6: a result of a cant function assigned to `_`. SP-7: the line `unsafe <import path> ...` of `vare.mod`, and the diagnostic at an import of `unsafe` in a package that is not named; the packages of the library that import it are a list in the compiler that `std/README.md` shows. SP-8: a decision of more than six conditions.
+2. SP-10: with the profile the lowering puts a check in front of every use of a pointer that it cannot see to be the address of a variable: `*p`, `p.f`, `p[i]` for a pointer to an array, a method call with a pointer receiver that reads it. The panic is `nil pointer`, with the route. The check is an operation of the lowered form, so both backends and the checker (a shape in each document) have it.
+**Tests:** a diagnostic test for each rule; a program that reads through a nil pointer in each of the ways, with both backends; a program without the profile has no such check (its code is as before).
+
+### 30.4 The panic handler
+**Goal:** SPEC §22.10, with both backends, hosted and freestanding.
+**Read:** SPEC §22.10, §7, §13.1, §16.6; `std/runtime/panic.vare`.
+**Files:** `internal/types/directive.go`, `internal/profile/handler.go`, `std/runtime/{panic.vare,panic_hosted.vare,panic_freestanding.vare}`, `internal/lower`, `examples/kernel`, `docs/SPEC.md` (§13.1), tests, `testdata/run/30.4-*`, `testdata/errors/30.4-*`.
+**Tasks:**
+1. `//vare:panic` and `//vare:noreturn`, and the three checks of §22.10: one handler, it never returns, it allocates nothing (by the call graph of step 30.1).
+2. `runtime.Panic` with `Kind`, `Message`, `File`, `Line`, and the methods `Text(buf []byte) int` and `Route(buf []byte) int`, which write into the buffer and nothing else. The record is a variable of the runtime.
+3. A panic with a handler: a flag that is set by an atomic operation says that a panic is running; `context.allocator` and `context.temp` become an allocator that gives nothing; the handler is called. A second panic does what item 1 of §22.10 says.
+4. A handler is needed with `-checked`, with the profile and for a freestanding target: `a freestanding program needs a function with //vare:panic`. `vr_os_panic` leaves the layer (§13.1; change that section), and `examples/kernel` gets a handler that prints what `vr_os_panic` printed.
+5. `docs/RELEASES.md` gets the line for programs of 0.2 that have a `vr_os_panic`.
+**Tests:** each kind of panic reaches the handler with its kind, message and line, with both backends; a handler that returns, that allocates, that calls a function which allocates, two handlers, none where one is needed (diagnostics); a panic in the handler ends as §22.10 says; two threads that panic together, under the thread sanitizer; the kernel in the emulator.
+
+### 30.5 The stack of a program, natively
+**Goal:** `varemara stack` and `-stack-limit`.
+**Read:** SPEC §22.9, §16.4.
+**Files:** `internal/native/frames.go`, `internal/profile/stack.go`, `cmd/varemara/stack.go`, `std/runtime` (the `//vare:stack` of its assembly functions), tests, `testdata/run/30.5-*`.
+**Tasks:**
+1. The native backend gives the size of every frame, with the return address and the alignment at calls. `//vare:stack <bytes>` on functions without a body; with the profile one that is called and has none is the diagnostic of SP-3.
+2. The most stack of each entry: the longest path in the call graph of step 30.1, with the path of a panic to the handler below every operation that can panic. A cycle gives `no limit`.
+3. The report of §22.9, and `-stack-limit`.
+4. The numbers of the runtime's own assembly functions are measured (task of the tests) and written down.
+**Tests:** a program with a known deepest path; for a list of test programs, the stack is filled with a pattern before `main`, the program runs, and the deepest byte that changed is not below what `varemara stack` said; a limit that is too small fails the build; `no limit` for recursion.
+
+### 30.6 The stack through C
+**Goal:** the same report for a build through C.
+**Read:** SPEC §22.9; the documentation of `-fstack-usage` of gcc and of clang.
+**Files:** `internal/build/stackusage.go`, `internal/profile/stack.go`, tests.
+**Tasks:**
+1. Build with `-fstack-usage`, read the file that the C compiler writes, and take each function's number as its frame. A function that the file calls `dynamic` has no limit; one that is missing was put into its callers and counts as 0.
+2. The report names the C compiler, its version and its flags, and says "as the C compiler reports them".
+3. A C compiler without the flag: `varemara stack` says that it cannot tell, with the name of the compiler.
+**Tests:** the programs of step 30.5 through gcc and clang, plain and with the optimizer: the stack that is used is not more than the report says.
+
+### 30.7 The file for timing tools
+**Goal:** `-flow`.
+**Read:** SPEC §22.9.
+**Files:** `internal/build/flow.go`, `internal/native` (the addresses of loops and calls), `docs/qualification/FLOW.md`, tests.
+**Tasks:**
+1. `FLOW.md`: the JSON of §22.9, field by field, with a version.
+2. The native backend records the address of every call and of the start and the jumps back of every loop; the lowering knows the limit of a loop where the source has one, by the three forms of §22.9 and no cleverer reasoning.
+3. Through C the file has no addresses.
+4. The first lines of `FLOW.md` say that the file has no time in it and promises none.
+**Tests:** a program with each kind of loop and call: the limits; every address of the file is, in `objdump -d` of the executable, the instruction that the file says (skipped with a message without `objdump`); the same file from two builds.
+
+### 30.8 The runtime and the library in the profile
+**Goal:** it is known which packages a program with the profile can use.
+**Read:** SPEC §22.8; `std/README.md`.
+**Files:** `std/runtime`, `std/mem`, `std/README.md`, `internal/e2e/profile_test.go`, `scripts/profile-std.sh`.
+**Tasks:**
+1. `scripts/profile-std.sh` builds a program that imports one package, for each package of `std`, with the profile, and writes into a new column of the table of `std/README.md`: in the profile, or the first rule that it breaks and where.
+2. `runtime`, `mem`, `unsafe`, `sync/atomic`, `math/bits`, `cmp` and `unicode/utf8` have to pass: change the runtime where it breaks a rule (a recursion becomes a loop, the heap is taken at the start).
+3. A package that was ported from Go and breaks a rule (the recursion of a sort, the heap in `fmt`) is not rewritten in this step: it is listed. Write the question to `docs/QUESTIONS.md` with the list.
+**Tests:** `profile_test.go`: the column of the table is what the script finds; a program with the profile that uses the packages of task 2, hosted and freestanding, with both backends.
+
+### 30.9 MC/DC of the runtime
+**Goal:** every decision of the runtime is covered or listed.
+**Read:** SPEC §22.3, §22.8.
+**Files:** `scripts/coverage-runtime.sh`, `docs/qualification/uncovered.tsv`, `std/runtime/*_test.vare`, `testdata/run/30.9-*`.
+**Tasks:**
+1. The script builds every test program and the tests of the library with `-covermode mcdc`, once with each backend and each layer to the system (the C library's, Linux's, and the freestanding one through `examples/kernel`), adds the profiles of the package `runtime` up, and prints what is not covered.
+2. For each: a test that reaches it, or a line in `uncovered.tsv` (file, line, decision or condition, reason). Reasons are such as "only when the system has no memory, which no test can make it do"; "not reached yet" is no reason.
+3. The script fails for something that is not covered and not listed, and for something that is listed and covered. The counts of both backends are the same, or the difference is a mistake to fix.
+**Tests:** the script ends with 0; the entry in `docs/IMPLEMENTED.md` has the three shares and the number of lines of `uncovered.tsv`.
+
+### 30.10 An example, the guides, the end of the milestone
+**Goal:** somebody can see the profile at work.
+**Files:** `examples/safety/` (a small controller for `-target freestanding/amd64`: it reads numbers, filters them and sets an output, with the profile, a panic handler, an arena that is made at the start, and its tests), `examples/README.md`, `docs/GUIDE.md`, `docs/AI_GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:** the example builds with `-checked -profile safety -stack-limit 4096 -flow` with both backends, and its tests run hosted; a section on the profile in each guide, with the mistakes that are made first (a `fmt.Sprintf` after the start, a recursive walk, a handler that formats with `fmt`); `docs/claims_test.go` reads the new text; version `0.8.1`; tags; publish.
+**Tests:** the example in the end-to-end tests; the guides' code through `docs/docs_test.go`.
+
+## M31: The supply chain
+
+### 31.1 The same program from the same source
+**Goal:** a build depends on its inputs and on nothing else.
+**Read:** SPEC §22.12, §16.2.
+**Files:** `internal/e2e/repro_test.go`, `internal/build`, `internal/cgen`, the places that the test finds.
+**Tasks:**
+1. The test builds a list of programs (every example, and thirty test programs of different kinds) twice, with everything changed that is no input: another directory, another user's home and cache directory, another time zone and language, another set of variables of the environment, one processor and many, an empty and a full cache. Natively: the executables are the same bytes. Through C: the C files are the same bytes, and the executables of gcc and of clang are.
+2. Fix what differs: a path that is not relative to the module, an order that comes from a map of Go, a time.
+3. For C: `-ffile-prefix-map`, no macro of the date, a fixed name of the C file.
+4. The variables of the environment that the compiler reads are a list in SPEC §16.1; add it.
+**Tests:** `repro_test.go`; each cause that was found gets a line in the entry of `docs/IMPLEMENTED.md`.
+
+### 31.2 The same compiler from the same commit, and what built it
+**Goal:** `scripts/build.sh` and `varemara version -v`.
+**Read:** SPEC §22.12; `go help build` on `-trimpath` and `-buildvcs`; `runtime/debug.ReadBuildInfo`.
+**Files:** `scripts/build.sh`, `cmd/varemara/{version.go,version_test.go}`, `std/embed.go`, `scripts/README.md`.
+**Tasks:**
+1. `scripts/build.sh [-o file]`: `CGO_ENABLED=0 go build -trimpath -buildvcs=true`, with the flags that make the file the same from any directory.
+2. `varemara version -v`: the commit and whether the tree had changes (from the build information), the Go toolchain and the settings of the build, the hash of the file that runs, and the hash of the library inside it (over the names and the bytes of the embedded files, sorted).
+3. A compiler that was built without the script (`go run`) says `commit: unknown (not built by scripts/build.sh)`.
+**Tests:** the script twice, in two directories, from a clean clone of the commit made by the test: the same bytes; the lines of `version -v`; the hash of the library changes when a file of it does.
+
+### 31.3 The manifest of a build
+**Goal:** `-manifest` and `varemara manifest check`.
+**Read:** SPEC §22.12.
+**Files:** `internal/build/manifest.go`, `cmd/varemara/manifest.go`, tests, `docs/qualification/README.md` (the format).
+**Tasks:**
+1. The loader already knows every file that a build read (the cache asks it, §16.2): the manifest has each with its hash, the files of the library as `std:<path>`, the `vare.mod`, assembly and C files, the flags as given, the target, the compiler as `version -v` says, each tool that ran (the C compiler: its path, what it says its version is, and the hash of its file), the outputs with their hashes, and with `-checked` the result of the checker.
+2. JSON with sorted keys, paths relative to the module, no time and no name of a user or a machine.
+3. `varemara manifest check <file>`: build again with the flags of the manifest into a temporary directory and print every hash that differs: an input that changed, another compiler, another output.
+**Tests:** the manifest of a program as a golden file (with the hashes of the compiler and of the tools replaced); two builds, the same manifest; `check` after a changed source file, and with nothing changed; the error tags with their routes.
+
+### 31.4 Releases: checksums, and the owner's signature
+**Goal:** the scripts and the instructions. No key.
+**Read:** SPEC §22.13, O31; rule 4 of this part; `man ssh-keygen` on `-Y sign` and `-Y verify`.
+**Files:** `scripts/release.sh`, `scripts/release-sign.sh`, `scripts/release-verify.sh`, `docs/RELEASING.md`, `docs/release/README.md`.
+**Tasks:**
+1. `scripts/release.sh <version>`: check that the tag exists and the tree is clean, build the compiler and `varecheck` with `scripts/build.sh` for each target, name the files `varemara-<version>-<os>-<cpu>`, and write `SHA256SUMS`. Build twice and stop when the two differ.
+2. `scripts/release-sign.sh <public key file>`: `ssh-keygen -Y sign -f <public key file> -n varemara SHA256SUMS`, which asks the agent of the system for the signature. The script refuses a file that does not end in `.pub`, and reads nothing else. It is never run by a test or by an assistant.
+3. `scripts/release-verify.sh`: the two commands of §22.13.
+4. `docs/RELEASING.md`: what the owner does for a release, step by step, how to put the public key into `docs/release/allowed_signers`, and what a user does to check a download. Until the owner has put a key there, the file says that releases have checksums only.
+**Tests:** `release.sh` in a clone that the test makes, with a tag of the test; `sha256sum -c`; `release-sign.sh` with a file that is no `.pub` is refused. No test makes a key, and the entry in `docs/IMPLEMENTED.md` says that signing and verifying a signature were not run.
+
+### 31.5 Two toolchains
+**Goal:** `scripts/ddc.sh`.
+**Read:** SPEC §22.13; "Countering trusting trust through diverse double-compiling" (Wheeler, 2005) for the method and for what of it applies here; name it in `NOTICE` as the method.
+**Files:** `scripts/ddc.sh`, `internal/e2e/ddc_test.go`, `scripts/README.md`.
+**Tasks:**
+1. `scripts/ddc.sh <go A> <go B>`: build the compiler with each (`scripts/build.sh` with `GO=<command>`), and a third time with A and `-gcflags=all=-N -l`. Each compiler builds every test program natively and through C with `-keep`; compare the native executables and the C files of the three, byte for byte. The lines of §22.13.
+2. The test runs the script when a second toolchain is there: the command that the variable `VAREMARA_GO2` names, or a `go1.*` in the path that is not the first. Otherwise it runs the comparison with the third build alone and says: `no second Go toolchain (set VAREMARA_GO2): only the build without Go's optimizer was compared`.
+3. The comment at the top of the script says what the comparison shows and what it does not, in the words of §22.13.
+**Tests:** the test of task 2; the script with a compiler that the test made different (a wrapper that changes one output) reports the difference.
+
+### 31.6 The end of the milestone
+**Goal:** the first release that is built by the release script.
+**Read:** SPEC §22.12, §22.13.
+**Files:** `docs/qualification/README.md`, `docs/GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:** `docs/qualification/README.md` has the commands of M31; `docs/GUIDE.md` has a section "What built this", with `version -v`, `-manifest` and how to check a release; `docs/RELEASES.md`; version `0.8.2`; tags; publish. The release is the first that is made with `scripts/release.sh`: its `SHA256SUMS` is attached by the owner, who signs it or not.
+**Tests:** all tests; `scripts/ddc.sh` and `repro_test.go` once more over the whole list.
+
+## M32: The evidence together
+
+### 32.1 The compiler under bad conditions
+**Goal:** whatever goes wrong around the compiler, it says so and leaves no output.
+**Read:** SPEC §22.14.
+**Files:** `internal/build/{output.go,output_test.go}`, `internal/e2e/anomaly_test.go`, the places that the test finds.
+**Tasks:**
+1. Every output (an executable, an object file, a C file of `-keep`, a profile, a manifest) is written under a temporary name in its directory and renamed when it is whole and, with `-checked`, checked.
+2. The test makes each of these happen and looks at the message, the exit code and the directory: a source file that cannot be read; a directory of a package that goes away during the build; an output directory that cannot be written to; no room (a limit on the size of files, `ulimit -f`); too little memory (`ulimit -v`); a C compiler that is missing, that fails, that is killed, that writes nothing; a checker that is missing or killed; a cache with a damaged entry and one that cannot be written; the compiler stopped by a signal half way.
+3. In each case: a message that names what went wrong, an exit code that is not 0, no output under its final name, and no temporary file left but after a kill.
+**Tests:** `anomaly_test.go`, table-driven, with both backends where the case applies. Every new error has its tag and its route test.
+
+### 32.2 The known issues, and the manual
+**Goal:** the two documents that a user of the compiler reads first.
+**Read:** SPEC §22.14; `docs/IMPLEMENTED.md` and `docs/QUESTIONS.md` for every mistake of the compiler that was found.
+**Files:** `docs/qualification/{KNOWN-ISSUES.md,SAFETY-MANUAL.md}`, `docs/known_issues_test.go`.
+**Tasks:**
+1. `KNOWN-ISSUES.md` (begun by step 28.8): every mistake of the compiler, the runtime or the library that made a program do something else than the spec says, from the logs: what it was, the versions that had it, how it shows, the test program that now finds it, or that it is open and how to keep away from it. From now on a step that fixes such a mistake adds its line (add that sentence to the Rules, "Finishing a step").
+2. `SAFETY-MANUAL.md`: what the compiler is for and what not; the flags that the evidence is for (`-checked`, `-profile safety`, `-strict-c`, the targets); what each check shows and does not show, by pointing at §22 and the documents; what the user has to do (§22.14); how to make the evidence on their machine; how to report a mistake. It keeps to rule 1.
+3. `known_issues_test.go`: every issue that is marked fixed names a test program that exists.
+**Tests:** that test; `docs/claims_test.go` over both documents.
+
+### 32.3 One script for all of it
+**Goal:** `scripts/evidence.sh`.
+**Read:** SPEC §22.14; every script of M26 to M31.
+**Files:** `scripts/evidence.sh`, `docs/qualification/README.md`, `.gitignore` (the directory `evidence/`).
+**Tasks:**
+1. The script runs, in this order and each under a time limit: the standard checks, `trace.sh`, `coverage.sh`, `coverage-std.sh`, `coverage-runtime.sh`, the tests of the encodings and of the rewrite rules, `smith.sh` (30 minutes unless told otherwise), `mutants.sh -sample` (the full run with `-full`), the checked variants of every test program, `check-faults.sh`, `strict-c.sh`, `profile-std.sh`, the tests of the stack and of the flow file, `repro_test.go`, `ddc.sh`, `anomaly_test.go`.
+2. It writes `evidence/<version>-<commit>/`: what each check printed, a file with the version of every tool that was used and the hash of the compiler, and `SUMMARY.md` with a row for each check: passed, failed, or not done with the reason (a tool that is missing).
+3. Its exit code is 0 only when nothing failed. "Not done" does not fail it and is the first thing that `SUMMARY.md` shows.
+4. `docs/qualification/README.md`: the table of §22.1 with the script and the step of each document.
+**Tests:** the script with `-quick` (every check on a small list) in the tests; a check that fails on purpose and a tool that is hidden from the path show up in the summary as such.
+
+### 32.4 Release 0.9
+**Goal:** the evidence is made once on this machine, and the release says what it is and what it is not.
+**Read:** SPEC §22.1, §22.14.
+**Files:** `docs/IMPLEMENTED.md`, `docs/SPEC.md` (§19), `std/README.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:** run `scripts/evidence.sh -full` on this machine and read `SUMMARY.md`; the entry in `docs/IMPLEMENTED.md` lists every check that passed with its numbers and every one that was not done, with the tool that is missing; SPEC §19 is updated with what is still open; `std/README.md`; `docs/RELEASES.md`, which says of 0.9 what it has (the evidence of SPEC §22, made by `scripts/evidence.sh`) and in the same paragraph what it is not (a qualified or certified compiler); version `0.9.0`; tags; publish. Then stop: there is no next step, and the report says so.
+**Tests:** all tests; `scripts/evidence.sh -full` ends with 0, or the entry says which check failed and the release is not made; `docs/claims_test.go` over the release notes.

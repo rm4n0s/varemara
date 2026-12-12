@@ -52,6 +52,9 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | O27 | SIMD is part of the language (§5.4): vectors of a fixed number of numbers, as types of the package `simd` that the compiler knows, with both backends | the owner, 2026-12-11: "create a milestone to add SIMD" |
 | O28 | The standard library uses SIMD where it is faster, also where Go's source does not (§17.4). The code ported from Go stays as the reference that the SIMD code is tested against | the owner, 2026-12-11: "use that SIMD in the library even when the library you are porting from doesn't use it" |
 | O29 | Whatever is copied or ported from somewhere else is named in `NOTICE` with its source and its licence, in the step that brings it in | the owner, 2026-12-11: "if you copy any code, please put a NOTICE" |
+| O30 | The compiler can produce the evidence that an assessor asks of a compiler (ISO 26262, part 8, clause 11), for both backends, in four areas: the rules of this specification traced to tests, the checking of what the compiler writes, the runtime and the library that go into the product, and trust in what the compiler itself is built from (§22). Nothing in it makes the compiler qualified or certified, and no document, flag or message claims more than a test or a tool checks | the owner, 2026-12-12: "Varemara should be able to produce the evidence that a safety assessor asks of a compiler" |
+| O31 | A private key is never made, read or stored by a script of this repository or by an assistant. Releases are signed by a script that the owner runs (§22.13) | the owner, 2026-12-12 |
+| O32 | The C backend can write strict C (`-strict-c`): one way out of a function, no jump, arithmetic that needs no flag of the C compiler, plain C11, by rules that this specification writes down itself (§22.11) | the owner, 2026-12-12: C that can be reviewed line by line and that depends on the C compiler as little as it can |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -90,6 +93,16 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P36 | A program runs on every processor of its target. Instructions that only some have are used in a function marked `//vare:cpu`, which the program calls after `cpu.Has` said yes; `-cpu` raises what the whole program may assume (§5.4) | one executable for old and new machines, and a library that picks the fast code when it runs |
 | P37 | `testing.B` and `varemara test -bench`, in Go's shape and with Go's output (§15) | O28 needs measurements: SIMD code stays only where it is measured faster |
 | P38 | The instructions that processors have for AES, carry-less multiplication and SHA are functions of `simd`, behind `cpu.Has` (§5.4) | `crypto/aes` with GCM, `hash/crc32` and the SHA hashes are many times faster with them, and TLS is mostly these |
+| P39 | A rule of this specification has an identifier without a meaning, `VR-0412`, as a mark in this file that a reader does not see, and a test names the rules that it covers in a comment `// covers:` (§22.2) | an identifier that says where a rule stands changes when the rule moves; a list in another file loses its place when a sentence is edited |
+| P40 | `-cover` with the modes `statement`, `decision` and `mcdc`. The counters are added in the lowered form; a decision of more than six conditions is not measured (§22.3) | one place for both backends, whose counts can then be compared; six conditions are 64 ways through a decision, one word |
+| P41 | The flag of the owner's "qualified mode" is `-checked`: no change for speed, only documented shapes of code, vectors as loops, no cache, and the lowered form handed over as a file that the backend and the checker both read (§22.4) | O30: a flag must not claim what only an assessor can say; and each of the others takes something out of what has to be trusted |
+| P42 | The checker of a build is a program of its own, `varecheck`, that imports nothing of the compiler. It compares terms and proves nothing with a solver; what it cannot show fails the build (§22.5) | a backend that does not optimize can be checked by comparing, and a checker that anybody can read is worth more here than a strong one |
+| P43 | The safety profile is `profile safety` in `vare.mod` or `-profile safety`, with the rules SP-1 to SP-10 and the directives `//vare:startup`, `//vare:stack` and `//vare:noreturn` (§22.8) | the rules that a compiler can check, and no rule that it cannot |
+| P44 | `varemara stack` and `-stack-limit`; through C the frames are the ones that the C compiler reports. `-flow` writes the calls and the loops for a tool that works out times, and the compiler says nothing about time (§22.9) | the compiler knows its own frames and nobody else's; the limits of loops are in the source, where only the compiler sees them |
+| P45 | The panic handler is a function with `//vare:panic`, and takes the place of `vr_os_panic` (§22.10) | one way to say what a program does when it cannot go on, with rules that the compiler checks |
+| P46 | A release is signed with `ssh-keygen -Y sign`, by the agent that holds the owner's key. Two Go toolchains are two releases of Go (§22.13) | no tool to install, and the script needs only the public key; no other Go compiler builds this code |
+| P47 | The floors: 90% of the statements of each package of the compiler, 90% of the mutants of a backend, every decision of the runtime covered or listed, 200 random programs in the tests. A floor only goes up (§22.3, §22.7, §22.8) | numbers to start from, which the owner may change |
+| P48 | The rules of strict C are SC-1 to SC-12, each checked by a test that reads the C or by the C compilers; what cannot keep a rule is a listed exception. The checked mode writes strict C when it goes through C (§22.4, §22.11) | rules that a test can check; and the checker then reads one small subset of C, without jumps |
 
 ## 3. A tour
 
@@ -407,6 +420,10 @@ A comment that starts with `//vare:` directly above a declaration:
 | `//vare:nostep` | a package clause, in the standard library only | the functions of the package are not steps of a route (P30) |
 | `//vare:cpu <features>` | a function | the function may use instructions that only some processors of the target have, e.g. `avx2` (§5.4) |
 | `//vare:caller` | a function or a method with a body, without type parameters | a call of it by its name tells it where the call stands: `runtime.Caller()` gives the file and the line, once (below) |
+| `//vare:startup` | a function | the function runs while the program starts: only such a function names the heap or starts a thread in the safety profile (§22.8) |
+| `//vare:stack <bytes>` | a function without a body | how much stack the function of C or assembly uses, for `varemara stack` (§22.9) |
+| `//vare:noreturn` | a function without a body | the function does not return (§22.10) |
+| `//vare:panic` | a function of the package `main` | the function is the panic handler of the program (§22.10) |
 
 **`//vare:caller`.** `t.Errorf` shows the line of the test that called it. A function with the directive is told that line: every call of it by its name stores the address of a `runtime.CallSite`, constant data with the file and the line of the call, in the context first (§21), and `runtime.Caller() (file string, line int)` reads it and takes it away. The file is named as a trace names it (§9.3). A deferred call is told the place of its `defer` statement. A call through a function value, a method value or an interface tells nothing, and `Caller` then gives `""` and 0. A function with the directive asks before it calls another one that has it.
 
@@ -1247,6 +1264,10 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 | `varemara cant [-routes] [-backend native\|c] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line |
 | `varemara grows [-routes] [-backend native\|c] [dir] <Func>` | the same for outcomes: what grows below a function, by any call, and with `-routes` every route from the function to an outcome |
 | `varemara version` | the version, and the backends that the compiler has |
+| `varemara version -v` | also what built the compiler: its commit, the Go toolchain, and the hashes of the compiler and of the library inside it (§22.12) |
+| `varemara cover [-uncovered] [-func] <file>...` | reads the coverage that programs wrote, and prints the shares or what is not covered (§22.3) |
+| `varemara stack [flags] [dir]` | the most stack that each entry of the program can use (§22.9) |
+| `varemara manifest check <file>` | builds again what a manifest describes and says what differs (§22.12) |
 
 Flags of `build`, `run` and `test`:
 
@@ -1272,6 +1293,13 @@ Flags of `build`, `run` and `test`:
 | `-no-leak-check` | `test` only: the tests run without looking for memory that they leak (§15) |
 | `-no-ledger` | `test` only: no list of the tags without a test (§15) |
 | `-bench <regexp>` | `test` only: the benchmarks to run (§15) |
+| `-cover`, `-covermode statement\|decision\|mcdc`, `-coverprofile <file>` | count what runs: statements, decisions, or conditions by MC/DC (§22.3) |
+| `-checked` | the checked mode: no change for speed, only documented shapes of code, and a checker that compares what was written with the lowered form (§22.4) |
+| `-strict-c` | through C, written by the rules of strict C (§22.11) |
+| `-profile safety` | check the rules of the safety profile (§22.8) |
+| `-stack-limit <bytes>` | fail when an entry of the program can use more stack (§22.9) |
+| `-flow <file>` | write the calls and the loops of the program for a tool that works out times (§22.9) |
+| `-manifest <file>` | write every input of the build with its hash, the flags and the outputs (§22.12) |
 
 **`varemara cant`.** The function is named as a route names it (§8.6): `Copy`, `UserService.CreateUser`, `create.func1`. The program is the package in `dir`, the current directory when left out, with everything that it imports; it must have no mistake. When several packages have a function with the name, the one of the package in `dir` is meant; another is named with its package in front, `ledger.Open` or `example.com/bank/ledger.Open`.
 
@@ -1527,7 +1555,7 @@ Where: `runtime` (copying, clearing and comparing memory), `bytes` and `strings`
 
 ## 18. Milestones
 
-Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library.
+Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library. Versions 0.7 to 0.9 are the evidence of §22: that the compiler does what this document says, in a form that an assessor can read.
 
 | | Milestone | Ends with |
 |---|---|---|
@@ -1557,10 +1585,18 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M23 | The rest of tier 3 | `log/slog`, `html`, `database/sql`; release 0.5 |
 | M24 | SIMD | the vector types of `simd` with both backends, the package `cpu`, `//vare:cpu`, `-cpu`, `-no-simd`; every vector program gives the same four ways: C and native, with vectors and as loops |
 | M25 | SIMD in the library | benchmarks; the functions of §17.4 with a SIMD version, each tested against the code ported from Go and measured; release 0.6 |
+| M26 | Requirements and coverage | every rule of this document has an identifier and its tests, for each backend; the coverage of the compiler has a floor; `-cover` measures statements, decisions and MC/DC of a Varemara program; release 0.7 |
+| M27 | Strict C | `-strict-c`: the rules SC-1 to SC-12, a test for each, and the list of exceptions |
+| M28 | The checked mode | `-checked` and the documents of its shapes; every encoding against two other tools; random programs compared every way, and a reducer; the mutants of the backends |
+| M29 | Translation validation | `varecheck` shows, function by function, that the machine code and the C do what the lowered form says, and `-checked` fails on what it cannot show; release 0.8 |
+| M30 | The safety profile | the rules SP-1 to SP-10, the panic handler, the stack of a program, the file for timing tools, MC/DC of the runtime |
+| M31 | The supply chain | the same bytes from the same inputs; what built the compiler; the manifest of a build; checksums and the owner's signature; two Go toolchains compared |
+| M32 | The evidence together | the compiler under bad conditions, the known issues, the manual, one script that runs every check; release 0.9 |
 
 ## 19. Open after this draft
 
 - Locking the architecture, as step 4 of CDD: a way for a test or a file to fail when the tree of `varemara cant F` changes.
+- For the evidence of §22: a second processor for the checker when the native backend has one; vectors in the checked mode; a proof, in place of tests, that the lowered form means what the source means; and a way to sign the tags of the steps, which an assistant makes and so cannot sign (O31).
 - Whether a pass-through function may list the functions whose errors it passes on (`cant f2, f3`), checked by the compiler.
 - Declared, typed metadata per tag.
 - Native backends for arm64, macOS and Windows; debug information; a pool of threads in the standard library.
@@ -1689,3 +1725,487 @@ A `resume p` block (§8.4) has two hidden variables of its function: a `PlaceFra
 `branch(name)` (§8.3) has one hidden variable of its function for each call in the source, a `BranchFrame`, and calls `runtime.pushBranch(&frame, name, own)`, where `own` is the address of the `Frame` of the function: the frame gets the innermost frame of the route as its `Parent`, `First` when that is `own`, and becomes the innermost frame. Nothing takes it off: a function gives its caller's frame back when it returns, and with it all of its own.
 
 A `grow` statement (§10.1) is `if ctx.Fate != nil { ... }`: inside, the values are worked out into a hidden array of `Meta`, as for `fail`, and `destiny.growLeaf(ctx.Fate, &site, &metas, n)` adds the leaf. Its `Site` has an empty message. The context holds the tree as a plain pointer, which a program reads and writes as the `*destiny.Tree` that it is. An assignment to `context.fate` also stores the address of the frame of the function in `FateRoot`; in a function that is no step, the frame of its caller. The steps of a leaf are those from the frame `FateRoot`, included, inwards; when `FateRoot` is nil and the route ends in a `PlaceFrame`, those of the place from its `RootIndex` on, then the frames; and the whole route when there is neither (`runtime.LeafSteps`). A leaf holds its metadata in a record with no steps (`runtime.NewRecord`), which has the layout of an `ErrorRecord`.
+
+## 22. Evidence for the qualification of the compiler (O30)
+
+A compiler that builds the software of a car, a machine or a medical device is a tool that a safety standard asks about. ISO 26262 does it in part 8, clause 11: the ones who use a tool classify it for their use, and where a mistake of the tool could reach the product without being noticed, they need evidence that the tool does what its specification says. This section says which evidence Varemara produces, for the native backend and for the C backend, and how each piece is made.
+
+### 22.1 What this is, and what it is not
+**Nothing here makes the compiler qualified or certified.** A tool is qualified by the ones who use it, for their use of it, and their assessor judges that. The compiler produces evidence and holds no certificate. Three rules follow, for every document, flag and message of this repository:
+
+- None of them says "qualified", "certified", "compliant" or "safe" of the compiler, of a build or of a program. A message says what was checked and by what: `checked: 212 functions shown equal to their lowered form (varecheck 0.8.0)`.
+- A claim names the test or the tool behind it, with the version of the tool. What no test and no tool checks stands in the same document, under "not shown".
+- A check that cannot run, because a tool is not installed, says so and counts as not done. It never counts as passed.
+
+A test reads the documents and the messages of the compiler for the words above and fails when one stands without what the rules ask (step 26.1).
+
+**The documents** are under `docs/qualification/`. Each is written by a step of M26 to M32, and `README.md` there lists them with the command that makes each one again:
+
+| | |
+|---|---|
+| `requirements.tsv`, `open.tsv`, `TRACE.md` | the rules of this specification with their identifiers, the ones without a test, and the tests of each (§22.2) |
+| `coverage-floor.tsv` | the least coverage of each package of the compiler and of the library (§22.3) |
+| `LOWERED.md`, `SHAPES-native.md`, `SHAPES-c.md` | the file format of the lowered form, and every shape of code that a backend writes in the checked mode (§22.4) |
+| `VALIDATION.md` | what the checker shows of a build and what it does not (§22.5) |
+| `REWRITES.md`, `MUTATION.md` | every rule that replaces one piece of code by another, with its proof; the mutants of the backends that the tests catch (§22.6, §22.7) |
+| `strict-c/RULES.tsv`, `strict-c/EXCEPTIONS.md` | the rules of strict C with what checks each, and the places where the C does not keep one (§22.11) |
+| `uncovered.tsv` | the decisions of the runtime that no test covers, each with its reason (§22.8) |
+| `FLOW.md` | the format of the file for a tool that works out times (§22.9) |
+| `KNOWN-ISSUES.md`, `SAFETY-MANUAL.md` | every mistake of the compiler that made a wrong program, fixed or open; and what a user of the compiler has to know and to do (§22.14) |
+
+### 22.2 Requirements and their tests
+**Every rule of this specification has an identifier.** A rule is a sentence, a list item or a row of a table in §4 to §17, §21 and §22 that says what a program means, what the compiler accepts, refuses, writes or prints, or what the runtime does. Reasons and examples are not rules. The identifier is `VR-` and four digits, given in the order in which the rules were marked. It means nothing, so it stays when the rule moves to another section, and it is never used again: a rule that is taken away stays in the list as withdrawn, with the version that took it away.
+
+- In this file a rule ends with a mark that a reader of the page does not see: `<!--VR-0412-->`.
+- `docs/qualification/requirements.tsv` is the list that a program reads: the identifier, the section, which backends the rule needs a test with (`front` for a rule about a diagnostic or a tool, `both` for a rule about what a program does), its state, and its text. `cmd/reqtrace` writes it from this file, and a test fails when the two differ, when an identifier stands twice, and when one is gone without being withdrawn.
+- A package of the library is one rule, `VL-` and four digits: it does what Go's package of that name does, but for what its `PORT.md` lists (§17.1). Its tests are the tests of the package, and `portcheck`.
+
+**A test names the rules that it covers**, in a comment that starts with `// covers:`. It stands in the first comment of a test program (`testdata/run`, `testdata/errors`, `testdata/vtest`), and above a test function in Go or in Varemara.
+
+```go
+// A slice expression past the capacity is a panic with both numbers.
+// covers: VR-0733 VR-0734
+package main
+```
+
+**The report.** `cmd/reqtrace` reads the list, the tests, and what the tests did the last time they ran (`go test -json`): a test that failed or was skipped covers nothing. For each rule it writes the tests that cover it with the front end, with the native backend and with the C backend. A test program counts for a backend when the tests ran it with that backend.
+
+```
+$ scripts/trace.sh
+rules: 1840 (1795 in force, 45 withdrawn)
+front end: 612 of 612 have a test
+native:    1101 of 1183
+C:         1183 of 1183
+open (docs/qualification/open.tsv): 81, all of them for the native backend
+VR-0733 (§11.5) native: no test that passed, and not in the list of open ones
+exit status 1
+```
+
+(The numbers of the examples in this section are examples.) A rule without a test fails the check, unless `open.tsv` has it with a reason. A rule in `open.tsv` that has a test fails the check too, so the list only gets shorter. `TRACE.md` is the whole table.
+
+### 22.3 Coverage
+**Of the compiler's own code.** `scripts/coverage.sh` builds the compiler with Go's counters (`go build -cover`), runs the tests of every package and the end-to-end tests with it, and adds up, for each package, the share of statements that ran. `coverage-floor.tsv` has the least share of each package, and the script fails below it. The floor of a package only goes up. Go counts statements and nothing finer: no document says more of the compiler's code than that.
+
+**Of a Varemara program**, so of the runtime and the library, which become part of the product:
+
+```
+$ varemara test -covermode mcdc -coverprofile cover.out std/unicode/utf8
+PASS
+coverage: 100.0% of statements, 98.6% of decisions, 97.1% of conditions (MC/DC)
+ok  	unicode/utf8
+$ varemara cover -uncovered cover.out
+std/unicode/utf8/utf8.vare:412:5: decision was never false: p0 < RuneSelf
+std/unicode/utf8/utf8.vare:431:9: condition 2 of 3 was not shown to decide alone: c1 <= accept.hi
+```
+
+| | |
+|---|---|
+| `-cover` | `build`, `run` and `test`: count the statements that run |
+| `-covermode statement\|decision\|mcdc` | what is counted; each mode has the ones before it |
+| `-coverprofile <file>` | where a program writes its counts when it ends; `test` prints the shares either way |
+| `varemara cover [-uncovered] [-func] <file>...` | reads profiles, adds them up, and prints the shares or what is not covered |
+
+- **A statement** is covered when it ran.
+- **A decision** is the condition of an `if` or a `for`, a case of a `switch`, and every expression with `&&` or `||` wherever it stands. It is covered when it was true once and false once; a `switch` when every case was taken once, and no case once where the source allows that.
+- **A condition** is an operand of `&&` or `||` that has none of the two in it. It is covered (MC/DC) when two evaluations of its decision are on record in which this condition differs, the decision differs, and every other condition is the same or was not evaluated in one of the two. That is the usual reading of the measure for a language that stops evaluating as soon as the result is known.
+- A decision with more than six conditions is not measured: each of its conditions counts as not covered, and the report says why. The safety profile refuses such a decision (§22.8).
+- The counters are added in the lowered form, so both backends count the same, and the tests compare their profiles byte for byte. A profile is text: the format is in `docs/qualification/README.md`.
+- A freestanding program has no file to write to. Its counters lie between two symbols, `vr_cover_start` and `vr_cover_end`, and the program sends them out by its own means; `varemara cover -raw` reads them with the executable beside them.
+- **What it does not show:** the program with counters is another program than the one that ships. That the two do the same is what the tests of both show, by their output. It is not proved.
+
+### 22.4 The checked mode
+The owner's goal calls this the qualified mode. The flag is named after what it does, because a build that was made with it is not a qualified build (§22.1).
+
+```
+$ varemara build -checked -v -o brake ./cmd/brake
+backend: native
+checked: 212 functions, 38 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.8.0)
+taken as written: 3 assembly files of std/runtime
+```
+
+With `-checked` the compiler:
+
+- **Makes no change for speed.** A backend writes each operation of the lowered form as the shape of code that its document has for that operation: `SHAPES-native.md` for the native backend, whose way of working (§16.4) is the starting point, and `SHAPES-c.md` for the C backend. The checker (§22.5) is written from these documents and not from the backends.
+- **Writes vectors as loops**, as `-no-simd` does (§5.4), and refuses `-cpu`. The shapes then have no vector instruction.
+- **Through C, writes strict C** (§22.11), in the shapes of its document. The C compiler's own optimizer (`-release`) is allowed: what a C compiler does with the C is the business of that compiler's qualification.
+- **Compiles every function from its source**, but for the short list of the shapes documents of functions that are one instruction (`math.Sqrt`, §16.5) or one atomic statement. Each of those is tested against its source.
+- **Does not use the cache** (§16.2), neither to read nor to write.
+- **Hands the lowered form over as a file**, in the format of `LOWERED.md`. The backend reads the program from that file again, and the checker reads the same file. So the two work from the same bytes, and the code that writes the file is not something to trust: a mistake in it gives a program that differs from its tests, not a check that passes wrongly.
+- **Runs the checker on what it wrote**, and fails when the checker cannot show something: the message names the function and the reason, the exit code is 1, and no output file is left.
+- **Asks for a panic handler** (§22.10).
+
+Without `-v` a build that passes prints nothing; the manifest of the build (§22.12) has the result of the check.
+
+### 22.5 Translation validation
+The checker is a program of its own, `varecheck`. It does not prove that a backend is right. It shows, for one build, that what the backend wrote does what the lowered form of that build says, function by function.
+
+**It shares no code with what it checks.** Its code is under `check/` and imports Go's standard library, the package that both use for their errors (`rm4n0s/errors`), and nothing of the compiler; a test fails for any other import. It has its own reader of the lowered form's file, its own reader of executables and object files, its own decoder of instructions, its own model of what each instruction does, and its own parser of the C that the C backend writes. What it shares with the compiler are documents: `LOWERED.md`, the two shapes documents, the layouts of §21 and the calling convention of §16.4.
+
+```
+$ varecheck -lowered brake.low -native brake
+main.filter: not shown: block 7, instruction at 0x4012c6: movaps is not in the model
+211 of 212 functions shown, 38 of 38 tables of data, 1 entry
+exit status 1
+```
+
+**What is shown, for the native backend:**
+
+1. Every byte of a function's code belongs to an instruction that the checker's decoder knows, a jump goes to the start of an instruction of the same function, and a call goes to the start of the function that the lowered form names.
+2. Block by block, the instructions do what the operations of the lowered form say: the same values go to the places of the same variables, the same memory is read and written in the same order, the same functions are called with the same arguments in the same order, a jump is taken on the same condition, and the same result is returned. A value is compared as a term, the expression that it is in the values that the block started with; two terms are equal when they are the same after the few steps that `VALIDATION.md` lists.
+3. Every variable has a place of its own in the frame, no two places overlap, all of them are inside the frame, the stack pointer and the registers that a function must keep are as they were when it returns, and the stack is aligned at every call.
+4. The data of the program (constants, strings, tables, the descriptions of types and of functions) are, byte for byte, what the lowered form says under the layouts of §21.
+5. In the file that was written, every use of a name leads to the address of that name, the entry is the one that the lowered form names, and code cannot be written to.
+
+**What is shown, for the C backend:**
+
+6. The C file is, token for token, in the subset of C that `SHAPES-c.md` describes, and the helper functions at its start are the text of that document.
+7. Statement by statement, each C function does what the operations of the lowered function say, with terms as above; every variable has the C type that the shapes document gives its type.
+
+**What is not shown:**
+
+- That the lowered form means what the source means. The front end, the checker of types and the lowering are covered by the tests of §22.2, not by `varecheck`.
+- That an instruction does what the checker's model says. The model is written from the manual of the processor and is tested against the processor of the machine that runs the tests, instruction by instruction (step 29.3). A processor that differs from its manual is outside.
+- Anything after the C: the C compiler, the linker and the C library, and that the C compiler keeps to `-fno-strict-aliasing`, the one flag that the meaning of strict C still needs (§22.11). For a build through C the evidence ends at the C file.
+- Assembly files and the C files of a program. They are taken as written, and the report lists them. Their instructions are covered by §22.6 as far as the compiler's own assembler wrote them.
+- That the program ends, how long it takes, and what several threads do to each other.
+- That the checker itself is right. It is small, it is independent, and it is tested with wrong code: outputs with one changed instruction, and backends with one changed line (§22.7), each of which it has to report. `VALIDATION.md` has the share that it catches.
+
+### 22.6 Instructions and rewrite rules
+**Every encoding.** A test writes every instruction that the native backend and the assembler (§14.3) can write, with every kind of operand, every register, and the smallest and largest numbers of each size, and compares the bytes with two tools that share nothing with Varemara: the assembler and disassembler of GNU binutils (`as`, `objdump`) and those of LLVM (`llvm-mc`, `llvm-objdump`). The bytes are also a golden file, with the versions of the tools that agreed with it, so that they cannot change unseen on a machine without the tools.
+
+**Every rewrite rule.** A rule that replaces one piece of code by another that does the same (a multiplication by a shift, a comparison by a simpler one) is an entry of one table, listed in `REWRITES.md`, and has one of two things: a test with every value of its operands, when those are at most 2^32 cases, or a proof by a solver (`z3`) of a file that states the rule for the full width. A test fails for a rule that has neither. The checked mode uses no rule at all.
+
+### 22.7 Random programs and mutants
+**Random programs.** `cmd/varesmith` writes a valid program from a number: `go run ./cmd/varesmith -seed 7`. Such a program ends, since its loops have fixed ends and its calls have no cycle; it prints the same in every run, since it has no time, no address, no thread, and nothing that §7.1 leaves undefined; and it prints its values as it goes and a sum of all of them at its end. The tests and the script build it every way and compare the output and the exit code: natively, through gcc and through clang without and with the optimizer, with the sanitizers, with `-no-simd`, with `-strict-c` and with `-checked`.
+
+```
+$ scripts/smith.sh -minutes 30
+programs: 41250   ways: 11   differences: 0   refused by the compiler: 0   too slow: 0
+```
+
+- A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.
+- `testdata/smith/` has 200 such programs as files, which the tests run every time. The script is for long runs with new numbers.
+
+**Mutants.** `cmd/mutants` changes one thing in the Go code of a backend (an operator, a number, a condition, a line that is taken out) and runs the tests: a mutant that no test notices is alive.
+
+```
+$ scripts/mutants.sh internal/native/amd64
+mutants: 1840   killed: 1711   alive: 96   the same program, by review: 33
+killed: 94.7% of 1807 (floor: 90%)
+```
+
+The packages are the native backend, the assembler, the writer of object files, the C backend, and the checker itself. A mutant that changes nothing that a program could show is taken out of the count only with a reason in `MUTATION.md`, written by a person. The script fails below the floor.
+
+### 22.8 The safety profile
+A profile is a set of written rules that the compiler checks, for the program and for every package that goes into it, the runtime and the library included. A program asks for it with the line `profile safety` in its `vare.mod`, or a build with `-profile safety`. The name is that of the set of rules: the compiler does not say that a program is safe.
+
+```
+$ varemara build -profile safety ./cmd/brake
+cmd/brake/filter.vare:31:1: profile safety (SP-2): recursion: filter.walk->filter.visit->filter.walk
+cmd/brake/log.vare:14:9: profile safety (SP-1): mem.Heap is named outside a start function
+cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dropped
+```
+
+| | Rule | How it is checked |
+|---|---|---|
+| SP-1 | The system gives memory only while the program starts. `mem.Heap` and `mem.Pages` are named only in a function with `//vare:startup`. Such a function is called only by `main` before any other statement, by another start function, or it is an exported function (§13.2) | the names by the compiler. When the last start function has returned, the runtime refuses: asking the system for memory is then the panic `memory asked of the system after the start`. An allocator that was made during the start (an arena, a pool) goes on working inside the memory that it has |
+| SP-2 | No recursion: the calls of the program have no cycle. A call through a function value counts as a call of every function of that type whose value the program takes, and a call of a method of an interface as a call of that method of every type that the program puts into the interface | by the compiler, which prints the cycle |
+| SP-3 | The stack has a limit: every function of C or of assembly that is called says how much stack it uses, `//vare:stack <bytes>`, and `varemara stack` then has a number for every entry (§22.9) | the directive by the compiler; the number in it is taken as written, and the report lists such functions |
+| SP-4 | Threads are started only while the program starts | `thread.Start` is called only in a start function |
+| SP-5 | The checks stay: `-no-bounds-check` is refused | by the compiler |
+| SP-6 | No error is dropped: a result of a cant function is not assigned to `_` | by the compiler |
+| SP-7 | `unsafe` is imported only by the packages that a line `unsafe <import path> ...` of `vare.mod` names. The packages of the library that import it are listed in `std/README.md` | by the compiler |
+| SP-8 | A decision has at most six conditions, so that its coverage can be measured (§22.3) | by the compiler |
+| SP-9 | The program declares a panic handler (§22.10) | by the compiler |
+| SP-10 | A pointer is looked at before it is used: with the profile the compiler adds a check, and a nil pointer is the panic `nil pointer`. Without the profile it is not checked (§11.5) | a check in the program, with both backends |
+
+- The directive `//vare:startup` stands above a function. `//vare:stack <bytes>` stands above a function without a body (§14.1).
+- A package of the library is in the profile when all of it passes. `std/README.md` says which are, and for the others which rule they break. A program with the profile that imports one of the others gets the diagnostics of that package's lines.
+- **What the profile does not show:** that a loop ends, that an arena is large enough, that the numbers of `//vare:stack` are right, and that two threads do not use the same memory.
+
+**Coverage of the runtime.** The decisions and conditions of the package `runtime` are measured with `-covermode mcdc` (§22.3) over the test programs and the tests of the library, with both backends. Every one that no test covers stands in `uncovered.tsv` with its reason, such as a line that only another system than Linux reaches. The check fails for one that is not covered and not listed, and for one that is listed and covered.
+
+### 22.9 The stack, and what a timing tool gets
+**The stack.** `varemara stack` prints the most stack that each entry of the program can use: `main`, the function of every thread, and every exported function. It needs a program without recursion (SP-2) and says `no limit: recursion f->g->f` for another one.
+
+```
+$ varemara stack ./cmd/brake
+entry               bytes   deepest path
+main                 1872   main->control.Step->filter.Apply->runtime.panicIndex->onPanic
+thread sampler.run    944   sampler.run->adc.Read
+vr_irq_timer          312   vr_irq_timer->control.Tick
+frames: as the native backend writes them
+taken as written: adc.Read (//vare:stack 128)
+not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
+```
+
+- With the native backend the frames are the compiler's own, and the number is exact for the deepest path.
+- Through C the frames are the C compiler's. The compiler asks it for them (`-fstack-usage` of gcc and clang), adds them up along its own call graph, and the report names the C compiler and its flags. The number is an upper limit as far as the C compiler's numbers are right; a function whose frame the C compiler calls dynamic has no limit.
+- The path of a panic to the handler (§22.10) is part of every path that can panic.
+- `-stack-limit <bytes>` fails a build in which an entry needs more.
+
+**Time.** The compiler says nothing about time: not of a function, not of a loop, not of a program. For a tool that works such times out from the executable, `-flow <file>` writes what the compiler knows and that tool does not (`FLOW.md` has the format, which is JSON):
+
+- every function with its symbol, its address and its size, and the file and line of its source;
+- every call with the address of its instruction and the function that it calls; for a call through a function value or an interface, every function that it can call (as SP-2 counts);
+- every loop with the addresses of its start and of its jumps back, its line, and its limit where the source has one: `for i := range 16`, a `range` over an array, a count that is a constant. Another loop has no limit in the file, and the user gives one to the tool;
+- whether the calls have a cycle.
+
+In the checked mode the machine code follows the source statement by statement, so these facts hold for the machine code as they stand. Through C the file has names and lines and no addresses.
+
+### 22.10 The panic handler
+In a checked build, a freestanding build and a build with the safety profile, a panic (§7, §11.5) calls a function that the program declares:
+
+```go
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	outputs.AllOff()
+	n := p.Text(report[:]) // into memory that was there before
+	uart.Write(report[:n])
+	for {
+	}
+}
+```
+
+`runtime.Panic` has the kind of the panic (`p.Kind`: an index, a division by zero, no memory, a call of `panic`, and the others of §11.5), its message (`p.Message`, bytes of the program that are not copied), and the file and the line (`p.File`, `p.Line`). `p.Text(buf)` writes the two lines of §7 into a buffer and returns their length; `p.Route(buf)` the route alone.
+
+The compiler checks that:
+
+- there is exactly one such function, in the package `main`, with this parameter and no result, and that the program neither calls it nor uses it as a value;
+- **it never returns:** it has no `return`, and every way through it ends in `for { }` without a `break` or in a call of a function with `//vare:noreturn` (a function without a body, §14.1, or one of the runtime such as the one behind `os.Exit`);
+- **it allocates nothing:** neither it nor any function that it can call (as SP-2 counts) has a `new`, a `make`, an `append`, a `clone`, a `here`, an assignment to an element of a map, or a parameter of the type `mem.Allocator`.
+
+**What holds when it runs:**
+
+1. It runs once. A panic while it runs, in any thread, does not call it again: the thread stops for good, in a freestanding program with the instruction that halts the processor, in a loop; a hosted program ends with the exit code 2 and writes nothing.
+2. It runs on the stack of the thread that panicked, and `varemara stack` has counted it there (§22.9).
+3. Nothing was undone: no deferred call has run and none will, a lock that was held is held, and other threads go on until the handler ends the program or stops them.
+4. The operation that failed has changed nothing: nothing was written outside an array, nothing was divided. What the statement did before that operation stays done.
+5. `context.allocator` and `context.temp` refuse every request while it runs, and the route of the context is whole and can be read.
+6. `p` and what it points at are memory of the runtime that was there when the program started.
+7. Interrupts are as they were. A freestanding handler turns them off if it must.
+
+**What does not reach it:** what the language does not check and the processor reports or does not notice. Using memory after it was freed. A stack that is too small: the language does not check the stack, which is why §22.9 gives the number to make it large enough. A fault of the processor, which goes to the system or to the fault handler of a freestanding program. A nil pointer reaches it only with the safety profile (SP-10).
+
+A hosted build without `-checked` and without the profile needs no handler and does what §7 says. With step 30.4 the handler takes the place of `vr_os_panic` in the layer of a freestanding program (§13.1).
+
+### 22.11 Strict C (O32)
+`-strict-c` makes the C backend write C that keeps to a small set of written rules, SC-1 to SC-12 below. They are rules of this specification: they come from what C11 itself leaves undefined or open, and from what is usual for code that has to be reviewed line by line. "Strict C" is the name of this set. The compiler does not say that the C follows any standard but C11.
+
+The rules hold for the whole C file: the program, the library, the runtime, the helper functions at its start, and `threads.c`. The C files of a program itself (§14.2) are the program's and are not touched or checked. The flag chooses the C backend, and is a mistake with `-backend native`.
+
+| | Rule | How it is checked |
+|---|---|---|
+| SC-1 | Plain C11: nothing that only gcc or clang knows, and no warning turned off in the file | both compilers build the file with `-std=c11 -pedantic-errors -Wall -Wextra -Werror` |
+| SC-2 | The meaning of integer arithmetic does not depend on a flag of the C compiler: arithmetic that wraps around (§7.1), shifts and divisions are helper functions that C11 defines for every value | the file is built without `-fwrapv`, and the test programs run under the undefined-behaviour sanitizer |
+| SC-3 | A function has one `return`, its last statement | a test reads the C of every test program |
+| SC-4 | No `goto` and no label. A loop is left through its condition | the same |
+| SC-5 | Every `if`, `else` and loop has braces; every `switch` has a `default`, and every case ends with `break` | the same |
+| SC-6 | A pointer is not converted to a pointer of another type where the type is known: a slice has a C type of its own for each type of element | the same, with the list of exceptions |
+| SC-7 | Every conversion between numbers of different kinds or sizes is written out | the same, and `-Wconversion -Wsign-conversion` of both compilers |
+| SC-8 | No macro makes code. The preprocessor is used for three headers of C11 (`stdbool.h`, `stddef.h`, `stdint.h`, and `stdatomic.h` in a program with threads) and for `#line` | a test reads the C |
+| SC-9 | Every variable has a value before it is read, every object is defined once and is `static` when one file uses it, and every function has a prototype before it is used | both compilers (`-Wmissing-prototypes`, `-Wuninitialized`), and a test |
+| SC-10 | The result of a function is used, or dropped with `(void)` | a test reads the C |
+| SC-11 | A freestanding program calls no function of a C library. A hosted one calls the ones that the document lists, and no other | a test reads the C for every name that it does not define |
+| SC-12 | Two names that the linker sees differ in their first 31 characters, the number that C11 promises | a test reads the C |
+
+- `docs/qualification/strict-c/RULES.tsv` has each rule with the test or the flag that checks it, and `EXCEPTIONS.md` every place where the C does not keep a rule, with the reason: the word of an interface that holds values of many types (SC-6), and `-fno-strict-aliasing`, which stays, because the runtime looks at memory as bytes and as values.
+- When `clang-tidy` is installed, the tests also run it over the C of every test program, with the checks that `RULES.tsv` lists; a finding fails the test. Without it that test is skipped with a message that names the tool.
+- Every test program is built with `-strict-c` by gcc and by clang, run, and its output compared with that of the normal build.
+
+A function as the C backend writes it today (without its `#line` lines), from this source:
+
+```go
+func average(xs []int32) int32 {
+	var sum, n int32
+	for _, x := range xs {
+		if x < 0 {
+			continue
+		}
+		sum += x
+		n++
+	}
+	if n == 0 {
+		return -1
+	}
+	return sum / n
+}
+```
+
+```c
+int32_t main_average(vr_ctx *ctx, vr_slice xs) {
+    vr_frame frame = {0};
+    int32_t sum = 0;
+    int32_t n = 0;
+    vr_slice t = {0};
+    int64_t t_1 = 0;
+    int64_t index = 0;
+    int32_t x = 0;
+    int32_t t_2 = 0;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_average_step);
+    (*ctx).route = &frame;
+    sum = (int32_t)0;
+    n = (int32_t)0;
+    t = xs;
+    t_1 = t.len;
+    index = 0;
+    for (;;) {
+        if (index >= t_1) {
+            goto L1;
+        }
+        x = *((int32_t *)t.data + index);
+        {
+            if (x < (int32_t)0) {
+                goto L2;
+            }
+            sum = sum + x;
+            n = n + (int32_t)1;
+        }
+    L2:;
+        index = index + 1;
+    }
+L1:;
+    if (n == (int32_t)0) {
+        (*ctx).route = frame.parent;
+        return (int32_t)-1;
+    }
+    if (n == (int32_t)0) {
+        vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
+    }
+    t_2 = vr_div_s32(sum, n);
+    (*ctx).route = frame.parent;
+    return t_2;
+}
+```
+
+The same function with `-strict-c`, as M27 is to write it:
+
+```c
+int32_t main_average(vr_ctx *ctx, vr_slice_int32 xs)
+{
+    int32_t result = 0;
+    bool done = false;
+    vr_frame frame = { 0 };
+    int32_t sum = 0;
+    int32_t n = 0;
+    vr_slice_int32 t = { 0 };
+    int64_t t_1 = 0;
+    int64_t index = 0;
+    int32_t x = 0;
+
+    frame.parent = ctx->route;
+    frame.fn = &main_average_step;
+    ctx->route = &frame;
+    t = xs;
+    t_1 = t.len;
+    while (index < t_1) {
+        bool next = false;
+
+        x = t.data[index];
+        if (x < 0) {
+            next = true;
+        }
+        if (!next) {
+            sum = vr_add_s32(sum, x);
+            n = vr_add_s32(n, 1);
+        }
+        index = index + 1;
+    }
+    if (n == 0) {
+        result = -1;
+        done = true;
+    }
+    if (!done) {
+        if (n == 0) {
+            vr_panic(ctx, 1, 0, 0, 0);
+        }
+        result = vr_div_s32(sum, n);
+    }
+    ctx->route = frame.parent;
+    return result;
+}
+```
+
+| What changed | Rule |
+|---|---|
+| a `continue`, a `break` and a jump out of a block are a flag that the statements after them ask | SC-4 |
+| an early `return` sets the result and a flag; the one `return` is at the end | SC-3 |
+| `sum + x` is a helper function that works with unsigned numbers and gives the signed result back by a way that C11 defines for every value | SC-2 |
+| the slice has the type of its elements, so an element is reached without a conversion of a pointer | SC-6 |
+
+```
+$ scripts/strict-c.sh
+gcc 16.2 and clang 23.1 with -std=c11 -pedantic-errors: 437 programs built and run, 0 differences
+rules checked by a test: 9 of 12; by the C compilers: 3 of 12; exceptions: 2
+clang-tidy 23.1: 0 findings
+```
+
+**The words.** The documents say what the tests check: "the C that `-strict-c` writes keeps the rules SC-1 to SC-12 of this specification, but for the listed exceptions, for the test programs of this repository". They name no other set of rules.
+
+### 22.12 The same bytes, and what built what
+**The same inputs give the same bytes.** The inputs of a build are the bytes of the source files, the flags, the target, the compiler, and for a build through C the C compiler. Nothing else changes what is written: not the directory that the program lies in, the time, the user, the language of the system, the variables of the environment, the number of processors, or the cache.
+
+- The native backend writes the same executable, byte for byte. The C backend writes the same C file, and passes the C compiler what it needs to do the same (`-ffile-prefix-map`); the executable is then the same as far as that C compiler repeats itself, which the tests check for the gcc and clang of the machine.
+- The compiler itself is built by `scripts/build.sh`, which gives the same bytes from the same commit and the same Go toolchain in any directory.
+
+**The compiler says what built it:**
+
+```
+$ varemara version -v
+varemara 0.9.0
+commit: 3f2c9a1e5b0c… (no changes)
+built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
+this file: sha256 9b1d…
+library: sha256 77aa… (std, inside the compiler)
+backends and their targets:
+  native: linux/amd64, freestanding/amd64
+  c (through gcc or clang): linux/amd64, freestanding/amd64
+```
+
+**A build writes down what it was made of.** `-manifest <file>` writes every input with its hash, the flags, the tools and the outputs, as JSON with sorted keys and without a time, so that the manifest is the same when the build is. `varemara manifest check <file>` builds again and says what differs.
+
+```json
+{
+  "varemara": {"version": "0.9.0", "commit": "3f2c9a1e5b0c…", "go": "go1.27.3", "sha256": "9b1d…"},
+  "command": ["build", "-checked", "-target", "freestanding/amd64", "-o", "brake", "./cmd/brake"],
+  "inputs": [
+    {"path": "cmd/brake/main.vare", "sha256": "…"},
+    {"path": "std:runtime/panic.vare", "sha256": "…"},
+    {"path": "vare.mod", "sha256": "…"}
+  ],
+  "tools": [],
+  "outputs": [{"path": "brake", "sha256": "…"}],
+  "checked": {"by": "varecheck 0.9.0", "functions": 212, "not_shown": 0}
+}
+```
+
+### 22.13 Releases, and two toolchains
+**A release has checksums and a signature.** `scripts/release.sh <version>` builds the compiler for each target from the tag and writes `SHA256SUMS`. `scripts/release-sign.sh` signs that file; the owner runs it.
+
+**The private key is the owner's (O31).** No script and no assistant makes one, reads one or stores one. The signing script is given the public key, and the agent of the owner's system, which holds the private one, makes the signature. The public key is in the repository, in `docs/release/allowed_signers`, put there by the owner. Until it is, a release has checksums and no signature, and `docs/RELEASING.md` says so.
+
+```
+$ sha256sum -c SHA256SUMS
+varemara-0.9.0-linux-amd64: OK
+$ ssh-keygen -Y verify -f allowed_signers -I varemara-release -n varemara -s SHA256SUMS.sig < SHA256SUMS
+Good "varemara" signature for varemara-release with ED25519 key SHA256:…
+```
+
+**Two toolchains.** The compiler is written in Go, so the Go toolchain could put a mistake, or something worse, into it. `scripts/ddc.sh` builds the compiler with two Go toolchains, lets both compilers build every test program with both backends, and compares what they wrote, byte for byte.
+
+```
+$ scripts/ddc.sh go1.27.3 go1.28.0
+compiler A: go1.27.3, sha256 9b1d…
+compiler B: go1.28.0, sha256 c04e…
+programs: 437   files compared: 874 (native executables, C files)   different: 0
+```
+
+- **What it shows:** the two toolchains made compilers that write the same. A mistake or a change in one of them that reaches what Varemara writes would be a difference.
+- **What it does not show:** anything about a fault that both toolchains have. The whole method of diverse double-compiling needs a compiler that builds itself, and Varemara's is built by Go. Both toolchains here are also releases of the same Go compiler, since no second Go compiler builds this code today; the script takes any two commands, and a third build with Go's optimizer off (`-gcflags=all=-N -l`) is compared too.
+
+### 22.14 What stays with the user
+`scripts/evidence.sh` runs every check of this section on the user's machine, for the version in front of it, and writes one directory with what each check printed, the versions of the tools, and a list of the checks that did not run. `docs/qualification/SAFETY-MANUAL.md` says how to use the compiler for such work: which flags the evidence is for, what the checks show and do not show, and the known issues.
+
+- **The compiler under bad conditions.** A file that cannot be read, a disk that is full, a place that cannot be written to, a C compiler that fails or is missing, a damaged cache, no memory, a build that is stopped half way: the compiler ends with a message and an exit code that is not 0, and leaves no output file. An output is written under another name and renamed when it is whole. Tests make each of these happen.
+- **What the user does:** decides what the tool can do to their product and how a mistake would be found (the classification of the standard); qualifies the C compiler, the linker and the C library when the build goes through C; trusts or tests the processor and the system; and runs the evidence for the version and the flags that they use.

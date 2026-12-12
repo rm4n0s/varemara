@@ -1504,3 +1504,211 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What I chose.** The outer list and all the inner ones are one block, and `free(list, a)` gives back everything, as for the names of `filepath.Glob`. An inner list is a part of that block: it is not freed, and is good as long as the whole.
 
 **If you choose otherwise.** Blocks of their own need a function of the package that frees them, or a loop in every program.
+
+## 94. The plan for the evidence of qualification: what the owner has to install or provide (2026-12-12, the plan of M26 to M32)
+
+**The question.** The steps of M26 to M32 use tools that are not all on this machine. Each test that needs a missing one is skipped with a message that names it, and its check counts as not done. Which of them does the owner want?
+
+**What is there already:** gcc 16.2, clang 23.1, GNU binutils 2.47 (`as`, `ld`, `objdump`), LLVM's `llvm-mc` and `llvm-objdump`, QEMU, `ssh-keygen`, `sha256sum`, `gpg`, Go 1.27.3.
+
+**What is missing, and what it is for:**
+
+| What | For | How to get it |
+|---|---|---|
+| `z3` | the proofs of rewrite rules that are too wide to test with every value (step 28.5) | `sudo dnf install z3` |
+| a second Go toolchain | step 31.5. Without it only the build without Go's optimizer is compared | `go install golang.org/dl/go1.27.0@latest && go1.27.0 download`, then `VAREMARA_GO2=go1.27.0`; better a 1.28 when there is one |
+| a key for releases, yours | step 31.4. I never make or touch one. You make it (`ssh-keygen -t ed25519`), keep the private half in your agent, and commit the public half as a line of `docs/release/allowed_signers` | by hand; `docs/RELEASING.md` will have the lines |
+
+## 95. The flag of the "qualified mode" is `-checked` (2026-12-12, the plan of M26 to M32)
+
+**The question.** Your goal names a qualified mode, and it also says that no flag may claim more than a test or a tool checks. A flag `-qualified` reads as if a build made with it were a qualified build, which only an assessor can say.
+
+**The options.**
+1. `-qualified`: your word. Everybody who knows the goal knows what is meant; an outsider reads a claim into it.
+2. `-checked` (recommended): says what happens. The compiler writes plain code and a checker compares it with the lowered form.
+3. `-plain` or `-no-opt`: says half of it, the part without the checker.
+
+**What I chose.** `-checked`, and the spec calls it "the checked mode" and says once that it is what the goal calls the qualified mode (SPEC §22.4, P41).
+
+**If you choose otherwise.** It is one name: the flag, the three variants of the tests (`native-checked` and the others) and the heading of §22.4.
+
+## 96. Where the identifier of a rule stands, and what it looks like (2026-12-12, the plan of M26 to M32)
+
+**The question.** Every rule of the spec gets a stable identifier. Where is it written, and how is it built?
+
+**The options for the place.**
+1. A mark in the spec that a reader of the page does not see, `<!--VR-0412-->`, at the end of the rule (recommended). The spec reads as before; the list for programs and people is written from it.
+2. A visible tag, `[VR-0412]`, at the end of each rule. Easier to quote, and some two thousand of them in the text.
+3. A list in another file that names the section and the first words of each rule. Nothing in the spec changes, and every edit of a sentence can lose its entry.
+
+**The options for the form.**
+1. A number without a meaning, `VR-0412` (recommended): it stays when the rule moves.
+2. The section in it, `VR-11.5-3`: readable, and wrong after the next change of the sections.
+
+**What I chose.** The first of each (SPEC §22.2, P39). A test names its rules in a comment, `// covers: VR-0412`, which works the same in Go, in Varemara and in a test program.
+
+**If you choose otherwise.** `cmd/reqtrace` reads another mark; the steps 26.1 to 26.3 are the same work.
+
+## 97. A requirement without a test: fail, or a list (2026-12-12, the plan of M26 to M32)
+
+**The question.** Your goal allows both: a rule without a test fails the check, or stands in a list of open ones.
+
+**What I chose.** Both, tied together: the check fails for a rule without a test unless `docs/qualification/open.tsv` has it with a reason, and it also fails for a rule in that list that has a test. So the list can only get shorter, and nobody can hide a rule in it by accident. A test that failed or was skipped covers nothing: the report reads what the tests did, not only what they say they cover.
+
+**If you choose otherwise.** Without the list, step 26.6 cannot end before every rule has a test with both backends, the ones about targets that this machine lacks included.
+
+## 98. Coverage: the flags, MC/DC, and the limit of six conditions (2026-12-12, the plan of M26 to M32)
+
+**The question.** How a Varemara program is measured.
+
+**What I chose.**
+- **Flags** as Go's: `-cover`, `-covermode statement|decision|mcdc`, `-coverprofile <file>`, and `varemara cover` to read profiles. The other option was one flag with a value, `-coverage=mcdc`.
+- **Where the counters are added:** in the lowered form, once, so both backends count the same and their profiles are compared byte for byte. The other option, in each backend, would let the two disagree about what a decision is.
+- **Which MC/DC:** a condition is covered by two evaluations that differ in it and in the result, and in no other condition that both evaluated. This is the reading for a language that stops evaluating early. The stricter one, where every other condition must be evaluated and equal, cannot be reached for `a && b` at all.
+- **Six conditions:** a decision keeps one bit for each way through it, and six conditions fit a word of 64 bits. A larger decision is reported as not measured, and the safety profile refuses it (SP-8). The other option is a table that grows, which needs memory at run time and so cannot be used in the programs that this is for.
+- **For the compiler's own Go code** only statements are counted, because that is what Go's tool counts. No document says more of it.
+
+**If you choose otherwise.** A higher limit means a bitmap of several words; the rule SP-8 and step 26.10 change with it.
+
+## 99. The floors (2026-12-12, the plan of M26 to M32)
+
+**The question.** Which numbers the checks start from. None of them comes from a standard; they are mine.
+
+| What | Floor | Why this one |
+|---|---|---|
+| statements of each package of the compiler that the tests run | 90% for the front end, the lowering, both backends, the assembler and the writer of object files; what is measured for the others | the rest is mostly the handling of errors of the system |
+| mutants of a backend that the tests catch | 90% of those that are not "the same program, by review" | below that, too many instructions can be wrong unseen; above it, the hours of the run grow quickly |
+| decisions and conditions of the runtime | every one covered, or in `uncovered.tsv` with a reason | a share would let the hard ones hide |
+| the packages of the library | no floor to reach: the numbers that Go's ported tests give become the floor | bringing every package of the library to a number is a milestone of its own |
+| random programs in the tests | 200 files, and 30 minutes of new ones in the evidence script | the tests stay under a few minutes |
+
+A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is one number in `docs/qualification/coverage-floor.tsv` or `MUTATION.md`.
+
+## 100. What the checked mode turns off (2026-12-12, the plan of M26 to M32)
+
+**The question.** "No optimization of its own and only documented shapes" leaves open what else the mode does.
+
+**What I chose (SPEC §22.4).**
+- **Vectors are loops**, as with `-no-simd`. Otherwise the checker needs a model of every SSE and AVX instruction, which is most of the work of the checker again. Vectors in the checked mode are in SPEC §19 as open.
+- **Through C, the C is strict C** (entry 108). The checker then has to read one small subset of C, without jumps. The price: `-checked -backend c` waits for the milestone of strict C, which is why that one stands before.
+- **The lowered form goes through a file** that the backend reads again and the checker reads too. Without that, the checker would compare the machine code with what the writer of the file says the backend was given, and that writer would be code to trust.
+- **No cache.**
+- **`-release` stays allowed** with the C backend: what the C compiler's optimizer does is for the qualification of that C compiler.
+
+**If you choose otherwise.** Each is a line of step 28.1, but vectors in the mode are several steps of M29.
+
+## 101. The checker compares; it does not prove (2026-12-12, the plan of M26 to M32)
+
+**The question.** How translation validation is done.
+
+**The options.**
+1. **Comparing terms** (recommended): the checker runs the machine code of a block through its own model of the instructions and the lowered operations through its own reading of them, and the values must be the same expressions after a short list of steps. This is enough because the checked mode does not optimize, and a person can read the whole checker.
+2. **A solver** (an SMT solver decides whether two blocks do the same): stronger, works for optimized code too; adds a large tool to trust and to install, and answers "unknown" where a person cannot see why.
+3. **A second backend whose bytes must be the same:** simple, and it shows only that two programs by the same hands agree.
+
+**What I chose.** The first, as a program of its own, `varecheck`, under `check/`, that imports nothing of the compiler. It uses `rm4n0s/errors` for its own errors, as CLAUDE.md asks of all code here; if you want it to import the standard library alone, say so. Its model of the processor is tested against the processor of the machine (step 29.3), and the checker itself is tested with wrong code (step 29.9).
+
+**What it leaves out,** and the spec says so in §22.5: that the lowered form means what the source means. That is most of the compiler (the front end and the lowering), and it is covered by tests and tracing only. Closing that gap is a proof of the compiler, which is in SPEC §19 as open.
+
+## 102. The safety profile: the rules, and what I added (2026-12-12, the plan of M26 to M32)
+
+**The question.** Your goal names two rules (no heap after the start, no recursion) "and what else you find necessary".
+
+**What I chose (SPEC §22.8).** Ten rules, each one something that the compiler can check:
+
+| | Rule | Yours or mine |
+|---|---|---|
+| SP-1 | memory from the system only at the start | yours |
+| SP-2 | no recursion | yours |
+| SP-3 | functions of C and assembly say their stack | mine: the stack cannot be worked out without it |
+| SP-4 | threads only at the start | mine: the number of stacks is then fixed |
+| SP-5 | the checks of indexes stay on | mine |
+| SP-6 | no error assigned to `_` | mine |
+| SP-7 | `unsafe` only in packages that `vare.mod` names | mine: a reviewer knows where to look |
+| SP-8 | at most six conditions in a decision | mine: so that MC/DC can be measured (entry 98) |
+| SP-9 | a panic handler | yours |
+| SP-10 | a nil pointer is checked, and is a panic | mine: without it a nil pointer is undefined (§11.5), and a machine without protected memory does not even stop |
+
+**What I left out,** because the compiler cannot check it: that every loop ends, that an arena is large enough.
+
+**One rule is only half static.** SP-1 is checked by name (`mem.Heap` only in a start function), and at run time by a seal: after the start the runtime refuses to ask the system for memory. An allocator is a value, so the compiler cannot follow where each one comes from.
+
+**How a program asks:** `profile safety` in `vare.mod`, or `-profile safety`. The other option was a directive in the source.
+
+**The library.** A ported package that breaks a rule (the recursion in `sort`, the heap in `fmt`) is listed and not rewritten (step 30.8), because the project's rule is to port and not to invent. A program with the profile then cannot use it. If you want some of them rewritten, name them.
+
+## 103. The stack, and nothing about time (2026-12-12, the plan of M26 to M32)
+
+**The question.** How the largest stack is worked out for each backend, and what a timing tool is given.
+
+**What I chose (SPEC §22.9).**
+- **Natively** the compiler knows its own frames, and the number is exact for the deepest path.
+- **Through C** the frames are the C compiler's. The options were to give no number, or to read the C compiler's own report (`-fstack-usage`) and add along our call graph (recommended). The report then says whose numbers they are.
+- **A function of C or assembly** says its stack with `//vare:stack <bytes>`; the number is taken as written and listed.
+- **Time:** `-flow <file>` writes the calls (with every function that an indirect call can reach) and the loops with their limits where the source has one in plain sight (`range 16`, an array, a constant). The format is our own JSON; the other option was the format of one commercial tool, which I do not have the description of. The compiler works out no time and says so in the file's description.
+
+**If you choose otherwise.** A format of a certain tool is a second writer beside the JSON one.
+
+## 104. The panic handler takes the place of `vr_os_panic` (2026-12-12, the plan of M26 to M32)
+
+**The question.** A freestanding program already supplies `vr_os_panic(msg, n)`, which gets the finished text. Your goal asks for a handler that the program declares, with rules.
+
+**The options.**
+1. Keep `vr_os_panic` and add the rules to it. It is a function of C or assembly, so the compiler cannot check that it does not allocate or return.
+2. **A function of Varemara with `//vare:panic`** (recommended), which gets the kind, the message and the place, and formats the text itself if it wants it. The compiler checks that it never returns and allocates nothing. `vr_os_panic` goes away.
+3. Both: the handler first, `vr_os_panic` when the handler itself panics.
+
+**What I chose.** The second (SPEC §22.10, P45). A panic inside the handler stops the thread for good and calls nothing. This changes freestanding programs of 0.2: they need the new function. `examples/kernel` is changed in step 30.4, and the release notes say it.
+
+**What the spec promises when the handler runs** is the list of seven in §22.10, and it also says what never reaches the handler: use after free, a stack that is too small, a fault of the processor.
+
+## 105. Signatures, tags, and two toolchains (2026-12-12, the plan of M26 to M32)
+
+**The question.** With what a release is signed, and what "diverse double-compiling" can mean for a compiler written in Go.
+
+**The options for the signature.**
+1. **`ssh-keygen -Y sign`** (recommended): on every machine that has SSH, and the script needs only the public key, because the agent holds the private one.
+2. `gpg --detach-sign`: the classic; the same can be done with its agent, with more to set up.
+3. `minisign`: small and good; one more tool for you and for every user.
+4. Sigstore (`cosign`): no key to keep; needs their service and a login at signing time.
+
+**What I chose.** The first. I never make a key, also not in a test, so signing and verifying are not run by any test: step 31.4 says that in its record, and you see it work at your first signed release.
+
+**Tags.** An assistant makes the tags of the steps, so they are not signed. A release is covered by the signed `SHA256SUMS`, which is of the files and not of the tag. If you want signed tags, you make the tag of each release yourself; that changes rule 14 of the steps.
+
+**Two toolchains.** The method of Wheeler needs a compiler that compiles itself. Varemara's is compiled by Go, so what can be done is weaker: build it with two Go toolchains and compare what the two compilers write for every test program. And there is only one Go compiler that builds this code (gccgo is years behind), so the two are two releases of it, plus one build with Go's optimizer off. The spec says what this shows and what it does not (§22.13).
+
+## 106. Two things in the plan that you did not ask for (2026-12-12, the plan of M26 to M32)
+
+**The question.** Whether they should be there.
+
+1. **Milestone M32, "The evidence together".** The clause of the standard also asks how a tool behaves when something around it goes wrong, for a list of its known mistakes, and for a description of how to use it. So: tests of the compiler under bad conditions (a full disk, a C compiler that fails, a build that is killed), `KNOWN-ISSUES.md`, a manual, and one script that runs every check and writes what passed and what was not done.
+2. **A test that reads the documents for claims** (step 26.1): it fails when a document or a message says "qualified", "certified", "compliant" or "safe" of the compiler or of a build outside a short list of sentences. This is your rule, as a test.
+
+**If you do not want them:** M32 can go without touching the others, but for the script of step 32.3.
+
+## 107. The order of the new milestones (2026-12-12, the plan of M26 to M32)
+
+**The question.** Your goal lists four areas. In which order are they built?
+
+**What I chose.** M26 requirements and coverage; M27 strict C; M28 the checked mode with its tests; M29 the checker; M30 the safety profile; M31 the supply chain; M32 the evidence together. Strict C stands before the checked mode because the checked mode writes it through C (entry 100). The supply chain needs nothing of the others and could be first.
+
+**The versions:** 0.7 after M26, 0.8 after M29, 0.9 after M32, with 0.7.1, 0.7.2, 0.8.1 and 0.8.2 between.
+
+**The waiting work.** The steps 19.5 to 25.10 come first, as the plan is worked from top to bottom. M26 is large on its own: giving every rule of the spec an identifier and every test its rules is, by my estimate, some two thousand marks and more than five hundred tests to read.
+
+## 108. Strict C: rules of our own for the C that is written (2026-12-12, the plan of M26 to M32)
+
+**The question.** The owner wants the C of the C backend to be of the careful kind that safety work expects (one way out of a function, no jump, nothing that depends on a flag of the C compiler), without the repository naming any outside set of rules.
+
+**What I chose (SPEC §22.11, O32, P48).**
+- **A flag `-strict-c`** and twelve rules, SC-1 to SC-12, written in this specification's own words. I wrote them from C11 itself (what it leaves undefined, and the 31 characters that it promises for a name) and from what is usual for code that is reviewed line by line. I had no outside document in front of me, and none is copied or named.
+- **Every rule has a check that is ours:** a Go test that reads the C of every test program, or the two C compilers with their strict flags, or the sanitizer. `clang-tidy`, which is on this machine, runs as one more check.
+- **What cannot keep a rule is a listed exception**, with its reason. Two are known now: the word of an interface that holds values of many types, and `-fno-strict-aliasing`.
+- **The other names for the flag** that I weighed: `-plain-c` (says less), `-c-rules` (says nothing).
+
+**What this is not.** It is not a statement that the C follows any standard but C11, and the documents do not say so. Whoever needs that for a certain standard runs a checker of that standard over the C, which `-keep` gives them, and judges the result. The rules here were not written to match such a checker, and I do not know how many findings one would have.
+
+**The example** of §22.11 with `-strict-c` is my design and not yet the output of a backend: step 27.2 replaces it by the real one.
+
+**If you choose otherwise.** A rule more or less is a row of the table in §22.11 and a subtest of `TestStrictC`.
