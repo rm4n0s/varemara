@@ -281,6 +281,44 @@ func TestCancelErrors(t *testing.T) {
 	})
 }
 
+// Cancel runs with no token: the one of Start is done, and what Cancel waits
+// for would fail at once, such as the request of a shutdown to a server.
+func TestCancelContext(t *testing.T) {
+	if noShell() {
+		return
+	}
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	c := helper(pipeTest)
+	defer c.Free()
+	stdin, err := c.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var done, failed uint32
+	seen, nap := &done, &failed
+	c.Cancel = func() cant {
+		if context.cancel.Done() {
+			atomic.StoreUint32(seen, 1)
+		}
+		if err := cancel.Sleep(10 * time.Millisecond); err != nil {
+			atomic.StoreUint32(nap, 1)
+		}
+		try stdin.Close()
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	src.Cancel()
+	if err := c.Wait(); err == nil || err.Tag != cancel.Check.Cancelled {
+		t.Errorf("Wait = %v; want the one of the token", err)
+	}
+	if atomic.LoadUint32(&done) != 0 || atomic.LoadUint32(&failed) != 0 {
+		t.Errorf("Cancel saw a token that is done: %d, and could not wait: %d", done, failed)
+	}
+}
+
 // hanging is a command whose child holds the standard output open until the
 // pipe is closed that the command has as its descriptor 3.
 const hanging = `(read -r x <&3) & echo up; `

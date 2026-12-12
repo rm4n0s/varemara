@@ -220,7 +220,9 @@ type Cmd struct {
 	// Typically a custom Cancel will send a signal to the command's
 	// Process, but it may instead take other actions to initiate cancellation,
 	// such as sending a shutdown request on a network socket. It is called on
-	// another thread.
+	// another thread, with no token in context.cancel: the one of Start is done
+	// by then, and would end at once whatever Cancel waits for. A Cancel that
+	// waits sets a deadline of its own.
 	//
 	// If the command exits with a success status after Cancel is
 	// called, and Cancel does not fail with the tag Done of
@@ -621,6 +623,9 @@ func (w *watcher) run() cant {
 
 	var err error
 	if w.cancel != nil {
+		// Cancel cleans up, and the token of Start, which this thread has,
+		// is done: whatever it called that waits would fail at once.
+		context.cancel = nil
 		err = w.cancel()
 	} else {
 		err = w.process.Kill()
