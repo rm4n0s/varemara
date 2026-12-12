@@ -12,7 +12,7 @@ The scope is TLS 1.3 with its three cipher suites, and TLS 1.2 with ECDHE and AE
 
 ## Constant time
 
-Nothing here branches on a secret or uses one as an index, with these exceptions, which are Go's:
+Nothing here branches on a secret or uses one as an index, with these exceptions, which are Go's. This comes from reading the code: no tool has checked it.
 
 - **AES.** The AES of the library reads tables at places that depend on the key (`std/crypto/aes/PORT.md`). So `hasAESGCMHardwareSupport` is false on every machine, and ChaCha20-Poly1305 stands before AES-GCM in every list of preference, as in Go on a machine without instructions for AES. When `crypto/aes` gets the instructions, that constant is where it is said.
 - **The padding of a TLS 1.3 record** is counted from the end, after the record was authenticated. Its length shows in the time, as in Go.
@@ -226,4 +226,4 @@ In the ported tests of `tls_test.go`, a test that makes a certificate takes one 
 
 `testdata/run/22.1-names` uses the exported names from a program.
 
-Beyond the tests, the messages were compared once with Go's package over 71199 inputs, natively and under the sanitizers: messages of all fourteen kinds, as they are, with up to eleven changes each, cut short, and with extensions that repeat. Both packages accept the same 38192 of them, and write each of those again with the same bytes.
+Beyond the tests, the messages were compared once with Go's package, with programs that are not kept, over 71199 inputs, natively and under the sanitizers: messages of all fourteen kinds, as they are, with up to eleven changes each, cut short, and with extensions that repeat. Both packages accept the same 38192 of them, and write each of those again with the same bytes.
