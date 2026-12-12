@@ -19,7 +19,8 @@ func TestMemory(t *testing.T) {
 	count := mem.NewFailing(-1) // counts the allocations, refuses none
 	a := count.Allocator()
 
-	// ReadFile: one block, also for a file without bytes.
+	// ReadFile: one block, and none that stays for a file without bytes
+	// (TestReadEmptyFile of testing/fstest).
 	before := count.Allocations()
 	data, err := ReadFile(in(dir, dirFiles[0]), a)
 	if err != nil || view(data) != fileText {

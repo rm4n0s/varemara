@@ -983,7 +983,8 @@ func TempDir() string {
 // If it fails, the error is the one of [OpenFile] or of [File.Read].
 //
 // Allocates: the contents are new memory of a, which the caller frees
-// with free(data, a). Nothing is allocated when ReadFile fails.
+// with free(data, a). The contents of an empty file are no memory. Nothing is
+// allocated when ReadFile fails.
 func ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
 	f := try Open(name)
 	defer func() { _ = f.Close() }()
@@ -1020,6 +1021,12 @@ func ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
 		if len(data) >= cap(data) {
 			runtime.GrowDynamic(unsafe.Pointer(&data), cap(data)/2+1, 1, 1)
 		}
+	}
+	if len(data) == 0 {
+		// A slice without elements is no memory (SPEC §17.1): a caller
+		// need not free it.
+		free(data)
+		return make([]byte, 0, a)
 	}
 	return data[:]
 }

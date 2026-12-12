@@ -451,3 +451,39 @@ func TestWalkDirSkip(t *testing.T) {
 		t.Errorf("the walk from a file that is not there: %v", err)
 	}
 }
+
+// TestReadEmptyFile is not in Go: the contents of an empty file are a slice
+// without elements, which is no memory (SPEC §17.1), through the functions
+// that read a file of a file system.
+func TestReadEmptyFile(t *testing.T) {
+	dir, err := os.MkdirTemp("", "readempty", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	name := strings.Concat(context.temp, dir, "/empty")
+	if err := os.WriteFile(name, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := MapFS{"empty": &MapFile{}}
+	defer free(m)
+	sub, err2 := fs.Sub(os.DirFS(dir), ".")
+	if err2 != nil {
+		t.Fatal(err2)
+	}
+	for i, fsys := range []fs.FS{m, os.DirFS(dir), sub} {
+		track := mem.NewTracking(context.allocator, false)
+		data, err := fs.ReadFile(fsys, "empty", track)
+		if err != nil || data == nil || len(data) != 0 {
+			t.Errorf("%d: ReadFile: %d bytes, %v", i, len(data), err)
+		}
+		if n := track.Live(); n != 0 {
+			t.Errorf("%d: %d blocks are in use for an empty file", i, n)
+		}
+		free(data, track)
+		if n := track.DoubleFrees(); n != 0 {
+			t.Errorf("%d: free of the contents is a bad free", i)
+		}
+		track.Destroy()
+	}
+}

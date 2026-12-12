@@ -53,7 +53,7 @@ The package has the interfaces of a file system (`FS`, `File`, `ReadDirFile`, an
 
 ## Memory
 
-- `ReadFile(fsys, name, a)` allocates the contents, one block of `a`, which the caller frees with `free(data, a)`.
+- `ReadFile(fsys, name, a)` allocates the contents, one block of `a`, which the caller frees with `free(data, a)`. The contents of an empty file are no block: `data` is empty and not nil.
 - `ReadDir(fsys, name, a)` allocates the list, one block of `a`, which the caller frees with `free(list, a)`. The names are in that block or in the file system, never in the file.
 - `Glob(fsys, pattern, a)` allocates the list with its names, one block of `a`, freed with `free(matches, a)`; nil when there is no match.
 - `ReadLink(fsys, name, a)`, `FormatFileInfo(info, a)`, `FormatDirEntry(dir, a)` and `FileMode.String(a)` allocate a string, which the caller frees with `strings.Free(s, a)`.

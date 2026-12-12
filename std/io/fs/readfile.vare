@@ -32,7 +32,8 @@ type ReadFileFS interface {
 // on the returned [File].
 //
 // Allocates: the contents are new memory of a, which the caller frees with
-// free(data, a). Nothing is allocated when ReadFile fails.
+// free(data, a). The contents of an empty file are no memory. Nothing is
+// allocated when ReadFile fails.
 func ReadFile(fsys FS, name string, a mem.Allocator = context.allocator) []byte cant {
 	if fsys, ok := fsys.(ReadFileFS); ok {
 		return try fsys.ReadFile(name, a)
@@ -63,6 +64,12 @@ func ReadFile(fsys FS, name string, a mem.Allocator = context.allocator) []byte 
 		if len(data) >= cap(data) {
 			runtime.GrowDynamic(unsafe.Pointer(&data), cap(data)/2+1, 1, 1)
 		}
+	}
+	if len(data) == 0 {
+		// A slice without elements is no memory (SPEC §17.1): a caller
+		// need not free it.
+		free(data)
+		return make([]byte, 0, a)
 	}
 	return data[:]
 }

@@ -152,7 +152,7 @@ The functions and their tags (141 in all):
 
 A `File`, a `FileInfo` and a `DirEntry` hold no memory of their own.
 
-- `ReadFile(name, a)` allocates: the contents are one block of `a`, which the caller frees with `free(data, a)`. Nothing stays allocated when it fails.
+- `ReadFile(name, a)` allocates: the contents are one block of `a`, which the caller frees with `free(data, a)`. The contents of an empty file are no block. Nothing stays allocated when it fails.
 - `ReadDir(name, a)` and `File.ReadDir(n, a)` allocate: the list, the names of its entries and the one of the directory are one block of `a`, which the caller frees with `free(entries, a)`. Nothing is allocated when they fail or the list is empty. The names, and what `DirEntry.Info` returns as the name, are gone with the list.
 - `Getwd(a)` allocates the string, which the caller frees with `strings.Free(dir, a)`.
 - `Environ(a)` allocates the list, which the caller frees with `free(list, a)`; the strings in it are views of the environment of the process.
