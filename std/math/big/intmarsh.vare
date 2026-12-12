@@ -39,8 +39,13 @@ func (x *Int) MarshalText(a mem.Allocator = context.allocator) []byte cant {
 // The words of a number that has none yet are memory of a; a number that has
 // some keeps its allocator. [Int.Free] gives them back.
 func (z *Int) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant CannotUnmarshal {
+	// The words come from a, and the error from the caller: a may be an
+	// arena that goes before the error does.
+	caller := context.allocator
 	context.allocator = a
-	if _, ok := z.SetString(viewOf(text), 0); !ok {
+	_, ok := z.SetString(viewOf(text), 0)
+	context.allocator = caller
+	if !ok {
 		fail CannotUnmarshal("math/big: cannot unmarshal the text into a *big.Int", text: viewOf(text))
 	}
 }

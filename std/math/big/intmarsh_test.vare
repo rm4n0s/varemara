@@ -174,3 +174,36 @@ func TestIntJSONIn(t *testing.T) {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
+
+// TestUnmarshalErrorAllocator asks that the error of a number that reads
+// itself is memory of the caller and not of the allocator of the words,
+// which may be an arena that is destroyed while the error is still looked at.
+func TestUnmarshalErrorAllocator(t *testing.T) {
+	words := mem.NewTracking(context.allocator, false)
+	defer words.Destroy()
+	var x Int
+	var r Rat
+	text := []byte{'1', '2', 'x'}
+	err := x.UnmarshalText(text, words)
+	err2 := x.UnmarshalJSON(text, words)
+	err3 := r.UnmarshalText(text, words)
+	x.Free()
+	r.Free()
+	// The words are given back, so what is left is an error.
+	if n := words.Live(); n != 0 {
+		t.Errorf("%d blocks of the allocator of the words are in use, want 0", n)
+	}
+	if err == nil || !err.HasRoute(Int.UnmarshalText.CannotUnmarshal) {
+		t.Errorf("UnmarshalText: %v", err)
+	}
+	if err2 == nil || !err2.HasRoute(Int.UnmarshalJSON->Int.UnmarshalText.CannotUnmarshal) {
+		t.Errorf("UnmarshalJSON: %v", err2)
+	}
+	if err3 == nil || !err3.HasRoute(Rat.UnmarshalText.CannotUnmarshal) {
+		t.Errorf("Rat.UnmarshalText: %v", err3)
+	}
+	// The errors go back to where they came from before the allocator does.
+	free(err)
+	free(err2)
+	free(err3)
+}
