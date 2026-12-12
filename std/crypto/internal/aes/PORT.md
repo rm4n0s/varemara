@@ -17,6 +17,7 @@ As Go's generic code: the rounds read `te0` to `te3`, `td0` to `td3` and the S-b
 - `Block` has the fields of Go's `blockExpanded`. Go's `block` is another type on each processor.
 - `encryptBlock`, `decryptBlock`, `cryptBlocksEnc` and `cryptBlocksDec` choose between the generic code and assembly in Go. Here the generic functions are called.
 - `ctrBlocks` takes any number of blocks up to eight. Go's `ctrBlocks1`, `2`, `4` and `8` are there for the assembly.
+- `CheckMade`, which is not in Go, panics for a `Block` that `New` did not make. The methods of a `Block`, the modes over it and `crypto/internal/aes/gcm` call it: Go has a nil pointer there.
 
 ## Left out
 

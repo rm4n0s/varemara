@@ -36,9 +36,10 @@ import (
 // hmac = H([key ^ opad] H([key ^ ipad] text))
 
 // An HMAC is an HMAC over the hash H that is being computed, such as an
-// HMAC[sha256.Digest]. It is made with [New]: the zero value is not used. The
-// address of a variable of the type is a [hash.Hash] and a [hash.Cloner]. It has
-// no memory of its own, and a copy of the variable goes on by itself.
+// HMAC[sha256.Digest]. It is made with [New]: the zero value has no key, and
+// panics at its first use. The address of a variable of the type is a [hash.Hash]
+// and a [hash.Cloner]. It has no memory of its own, and a copy of the variable goes
+// on by itself.
 //
 // Note that unlike other hash implementations in the standard library, it has no
 // methods MarshalBinary and UnmarshalBinary.
@@ -56,12 +57,23 @@ type HMAC[H any] struct {
 	// authenticated using the same key. [...] These stored intermediate values
 	// shall be treated and protected in the same manner as secret keys."
 	innerStart, outerStart H
+
+	keyed bool // set by New
+}
+
+// checkKeyed panics for an HMAC that New did not make. Its hashes are zero values,
+// which give the digests of no key.
+func (h *HMAC[H]) checkKeyed() {
+	if !h.keyed {
+		panic("crypto/hmac: use of an HMAC that New did not make")
+	}
 }
 
 // Sum appends the MAC of what was written to in and returns the extended array.
 // It does not change the HMAC. The array grows through the allocator that it
 // holds; Sum(nil) is a new one from context.allocator.
 func (h *HMAC[H]) Sum(in [dynamic]byte) [dynamic]byte {
+	h.checkKeyed()
 	origLen := len(in)
 	in = h.inner.Sum(in)
 	outer := h.outerStart
@@ -73,17 +85,27 @@ func (h *HMAC[H]) Sum(in [dynamic]byte) [dynamic]byte {
 
 // Write adds p to the message. It returns len(p) and never fails.
 func (h *HMAC[H]) Write(p []byte) int cant {
+	h.checkKeyed()
 	return try h.inner.Write(p)
 }
 
 // Size returns the number of bytes that Sum appends.
-func (h *HMAC[H]) Size() int { return h.outerStart.Size() }
+func (h *HMAC[H]) Size() int {
+	h.checkKeyed()
+	return h.outerStart.Size()
+}
 
 // BlockSize returns the block size of the hash.
-func (h *HMAC[H]) BlockSize() int { return h.inner.BlockSize() }
+func (h *HMAC[H]) BlockSize() int {
+	h.checkKeyed()
+	return h.inner.BlockSize()
+}
 
 // Reset begins another message with the same key.
-func (h *HMAC[H]) Reset() { h.inner = h.innerStart }
+func (h *HMAC[H]) Reset() {
+	h.checkKeyed()
+	h.inner = h.innerStart
+}
 
 // Clone returns an HMAC with the same state, which goes on by itself. It never
 // fails. A copy of the variable is such an HMAC too and needs no memory.
@@ -91,6 +113,7 @@ func (h *HMAC[H]) Reset() { h.inner = h.innerStart }
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
 func (h *HMAC[H]) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	h.checkKeyed()
 	r := new(HMAC[H], a)
 	*r = *h
 	return r
@@ -123,6 +146,7 @@ func New[H any, P interface {
 	writePad[H](&hm.innerStart, key, 0x36, blocksize)
 	writePad[H](&hm.outerStart, key, 0x5c, blocksize)
 	hm.inner = hm.innerStart
+	hm.keyed = true
 	return hm
 }
 

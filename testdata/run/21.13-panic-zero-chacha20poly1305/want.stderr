@@ -1,0 +1,2 @@
+panic: chacha20poly1305: use of an AEAD that New did not make
+route: main->AEAD.Seal->AEAD.checkMade

@@ -29,6 +29,7 @@ See `std/crypto/chacha20/PORT.md` and `std/crypto/internal/poly1305/PORT.md`. Th
 - `seal` and `open` are functions of a key, `begin` has the three steps that both start with, and `derive` the ones of the long nonce.
 - `sliceForAppend` is `alias.Extend` (`std/crypto/internal/alias/PORT.md`).
 - A ciphertext above 256 GB is a panic, as in Go; one without room for a tag fails.
+- **An `AEAD` or `AEADX` that `New` or `NewX` did not make panics at its first use**, the zero value among them: Go returns nil with the error. The zero value would seal with a key of zeros.
 
 ## Left out
 

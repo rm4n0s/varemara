@@ -1,0 +1,12 @@
+// The zero value of the GCM that makes its nonces seals nothing.
+package main
+
+import "crypto/cipher"
+
+func main() {
+	var g cipher.GCMWithRandomNonce
+	var text [16]byte
+	println("made")
+	sealed := g.Seal(nil, nil, text[:], nil)
+	println("sealed", len(sealed))
+}

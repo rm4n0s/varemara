@@ -18,6 +18,9 @@ const BlockSize = 16
 // A Block is an instance of AES using a particular key.
 // It is safe for concurrent use. It is a value without memory of its own, and a
 // copy of it is the same cipher. Its address is a [crypto/cipher.Block].
+//
+// It is made with [New]. A Block that New did not make, the zero value, which is also
+// what a New that failed returns, panics at its first use, as the nil that Go has there.
 type Block struct {
 	rounds int
 	// Round keys, where only the first (rounds + 1) × (128 ÷ 32) words are used.
@@ -43,6 +46,14 @@ const (
 	aes192Rounds = 12
 	aes256Rounds = 14
 )
+
+// CheckMade panics for a Block that [New] did not make. Such a Block has no key, and
+// would encrypt with none.
+func CheckMade(c *Block) {
+	if c.rounds == 0 {
+		panic("crypto/aes: use of a Block that NewCipher did not make")
+	}
+}
 
 // roundKeysSize returns the number of uint32 of c.end or c.dec that are used.
 func (b *Block) roundKeysSize() int {
@@ -70,11 +81,15 @@ func New(key []byte) Block cant InvalidKeySize {
 }
 
 // BlockSize returns the AES block size, 16.
-func (c *Block) BlockSize() int { return BlockSize }
+func (c *Block) BlockSize() int {
+	CheckMade(c)
+	return BlockSize
+}
 
 // Encrypt encrypts the first block of src into dst. The two overlap entirely or
 // not at all. It panics when one is shorter than a block.
 func (c *Block) Encrypt(dst, src []byte) {
+	CheckMade(c)
 	if len(src) < BlockSize {
 		panic("crypto/aes: input not full block")
 	}
@@ -90,6 +105,7 @@ func (c *Block) Encrypt(dst, src []byte) {
 // Decrypt decrypts the first block of src into dst. The two overlap entirely or
 // not at all. It panics when one is shorter than a block.
 func (c *Block) Decrypt(dst, src []byte) {
+	CheckMade(c)
 	if len(src) < BlockSize {
 		panic("crypto/aes: input not full block")
 	}
@@ -106,5 +122,6 @@ func (c *Block) Decrypt(dst, src []byte) {
 //
 // It checks nothing: it is an internal function meant only for the gcm package.
 func EncryptBlockInternal(c *Block, dst, src []byte) {
+	CheckMade(c)
 	encryptBlockGeneric(c, dst, src)
 }

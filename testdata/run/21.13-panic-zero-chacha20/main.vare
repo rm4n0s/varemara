@@ -1,0 +1,14 @@
+// The Cipher of a chacha20.NewUnauthenticatedCipher that failed encrypts nothing.
+package main
+
+import "crypto/chacha20"
+
+func main() {
+	var key [31]byte
+	var nonce [12]byte
+	c, _ := chacha20.NewUnauthenticatedCipher(key[:], nonce[:])
+	var out, text [16]byte
+	println("made")
+	c.XORKeyStream(out[:], text[:])
+	println("encrypted")
+}

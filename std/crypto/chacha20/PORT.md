@@ -21,6 +21,7 @@ Additions, xors and shifts by constants. There is no table, and no branch on the
 
 - `bufSize` is one block, as in Go without assembly. The parts of `XORKeyStream` that deal with a larger one are left out.
 - `addXor` has Go's form for any processor: the other one is there for Go's compiler.
+- **A `Cipher` that `NewUnauthenticatedCipher` did not make panics at its first use**, the zero value among them: Go returns nil with the error, and the first use panics. The zero value would encrypt with a key of zeros.
 
 ## Left out
 

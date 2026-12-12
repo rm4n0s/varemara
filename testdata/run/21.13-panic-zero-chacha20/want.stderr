@@ -1,0 +1,2 @@
+panic: chacha20: use of a Cipher that NewUnauthenticatedCipher did not make
+route: main->Cipher.XORKeyStream->Cipher.checkMade

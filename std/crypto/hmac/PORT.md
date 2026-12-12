@@ -22,6 +22,7 @@ HMAC over any hash of the library. All of Go's package is here.
 - **The hash is chosen when the program is compiled.** A program that chooses it when it runs writes a `switch` with one call of `New` for each hash, as `TestHMAC` does.
 - `New` does not look whether `h` gives the same hash twice (Go panics then): a function that returns a value cannot give the same one twice.
 - `writePad` has no branch on the bytes of the key, only on its length, as Go's.
+- **The zero value of `HMAC` panics at its first use.** Go has no such value: `New` is the one way to an HMAC there.
 
 ## Left out
 

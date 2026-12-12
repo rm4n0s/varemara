@@ -20,6 +20,7 @@ Galois Counter Mode over AES, and GHASH for the GCM of `crypto/cipher` over othe
 - `ghashMul` has Go's two loops over four written out, and `ghashBlock` is the body of Go's loop over blocks, which goes over a function with `yield` there.
 - `OpenTo` is `Open` into a slice, for `GCMWithRandomNonce` of `crypto/cipher`, which has its text in the middle of an array.
 - `GHASH` writes to an array of the caller, where Go returns new memory.
+- `CheckMade`, which is not in Go, panics for a `GCM` that `New` did not make. Every method calls it.
 
 ## Left out
 

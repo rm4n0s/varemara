@@ -1,0 +1,17 @@
+// The Block of an aes.NewCipher that failed makes no counter mode.
+package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
+
+func main() {
+	var key [31]byte
+	block, _ := aes.NewCipher(key[:])
+	var iv, out, text [16]byte
+	println("made")
+	s := cipher.NewCTR(&block, iv[:])
+	s.XORKeyStream(out[:], text[:])
+	println("encrypted")
+}

@@ -1,0 +1,14 @@
+// A program that drops the error of aes.NewCipher has a Block without a key. In Go it
+// has nil, and the first use panics; here it did encrypt, with no key.
+package main
+
+import "crypto/aes"
+
+func main() {
+	var key [31]byte
+	block, _ := aes.NewCipher(key[:])
+	var out, text [16]byte
+	println("made")
+	block.Encrypt(out[:], text[:])
+	println("encrypted")
+}

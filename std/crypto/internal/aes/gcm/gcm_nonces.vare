@@ -16,6 +16,7 @@ import (
 // out and plaintext may overlap exactly or not at all. additionalData and out
 // must not overlap.
 func SealWithRandomNonce(g *GCM, nonce, out, plaintext, additionalData []byte) {
+	CheckMade(g)
 	if uint64(len(plaintext)) > uint64((1<<32)-2)*gcmBlockSize {
 		panic("crypto/cipher: message too large for GCM")
 	}

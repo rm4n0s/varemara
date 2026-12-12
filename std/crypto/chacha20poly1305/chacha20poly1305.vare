@@ -32,8 +32,12 @@ const (
 // An AEAD is ChaCha20-Poly1305 with a key. It is made with [New] and is a value
 // without memory of its own. Its address is a [crypto/cipher.AEAD]. It is safe for
 // concurrent use.
+//
+// A value that New did not make, the zero value, which is also what a New that failed
+// returns, panics at its first use: it has no key, and would seal with none.
 type AEAD struct {
-	key [KeySize]byte
+	key  [KeySize]byte
+	made bool
 }
 
 // New returns a ChaCha20-Poly1305 AEAD that uses the given 256-bit key.
@@ -43,25 +47,35 @@ func New(key []byte) AEAD cant BadKeyLength {
 	if len(key) != KeySize {
 		fail BadKeyLength("chacha20poly1305: bad key length", size: len(key))
 	}
-	var ret AEAD
+	ret := AEAD{made: true}
 	copy(ret.key[:], key)
 	return ret
+}
+
+// checkMade panics for a value that New did not make.
+func (c *AEAD) checkMade() {
+	if !c.made {
+		panic("chacha20poly1305: use of an AEAD that New did not make")
+	}
 }
 
 // NonceSize returns the size of the nonce that must be passed to Seal and Open,
 // 12.
 func (c *AEAD) NonceSize() int {
+	c.checkMade()
 	return NonceSize
 }
 
 // Overhead returns the size of the tag, 16.
 func (c *AEAD) Overhead() int {
+	c.checkMade()
 	return Overhead
 }
 
 // Seal encrypts and authenticates plaintext and authenticates additionalData, as
 // [crypto/cipher.AEAD] says.
 func (c *AEAD) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
+	c.checkMade()
 	if len(nonce) != NonceSize {
 		panic("chacha20poly1305: bad nonce length passed to Seal")
 	}
@@ -76,6 +90,7 @@ func (c *AEAD) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) 
 // Open decrypts and authenticates ciphertext and authenticates additionalData, as
 // [crypto/cipher.AEAD] says.
 func (c *AEAD) Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant AuthenticationFailed {
+	c.checkMade()
 	if len(nonce) != NonceSize {
 		panic("chacha20poly1305: bad nonce length passed to Open")
 	}

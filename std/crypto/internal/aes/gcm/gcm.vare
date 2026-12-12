@@ -31,6 +31,7 @@ func New(cipher *aes.Block, nonceSize, tagSize int) GCM {
 	if nonceSize <= 0 {
 		panic("cipher: the nonce can't have zero length")
 	}
+	aes.CheckMade(cipher)
 	return GCM{cipher: *cipher, nonceSize: nonceSize, tagSize: tagSize}
 }
 
@@ -41,19 +42,28 @@ const (
 	gcmStandardNonceSize = 12
 )
 
+// CheckMade panics for a GCM that [New] did not make, the zero value among them, which
+// is also what a function of crypto/cipher that failed returns.
+func CheckMade(g *GCM) {
+	aes.CheckMade(&g.cipher)
+}
+
 // NonceSize returns the size of the nonce that must be passed to Seal and Open.
 func (g *GCM) NonceSize() int {
+	CheckMade(g)
 	return g.nonceSize
 }
 
 // Overhead returns the size of the tag.
 func (g *GCM) Overhead() int {
+	CheckMade(g)
 	return g.tagSize
 }
 
 // Seal encrypts and authenticates plaintext and authenticates data, as
 // [crypto/cipher.AEAD] says.
 func (g *GCM) Seal(dst [dynamic]byte, nonce, plaintext, data []byte) [dynamic]byte {
+	CheckMade(g)
 	if len(nonce) != g.nonceSize {
 		panic("crypto/cipher: incorrect nonce length given to GCM")
 	}
@@ -83,6 +93,7 @@ func (g *GCM) Seal(dst [dynamic]byte, nonce, plaintext, data []byte) [dynamic]by
 // [crypto/cipher.AEAD] says, but for the failure: it reports whether the tag is
 // the right one.
 func (g *GCM) Open(dst *[dynamic]byte, nonce, ciphertext, data []byte) bool {
+	CheckMade(g)
 	if len(nonce) != g.nonceSize {
 		panic("crypto/cipher: incorrect nonce length given to GCM")
 	}
@@ -112,6 +123,7 @@ func (g *GCM) Open(dst *[dynamic]byte, nonce, ciphertext, data []byte) bool {
 // OpenTo is Open into out, which has the length of the text: the ciphertext is
 // longer by the tag, and the nonce has the length that the GCM has.
 func (g *GCM) OpenTo(out, nonce, ciphertext, data []byte) bool {
+	CheckMade(g)
 	if alias.InexactOverlap(out, ciphertext) {
 		panic("crypto/cipher: invalid buffer overlap of output and input")
 	}

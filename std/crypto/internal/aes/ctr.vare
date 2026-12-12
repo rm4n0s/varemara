@@ -25,6 +25,7 @@ type CTR struct {
 // NewCTR returns the key stream of the given Block from the counter iv, which
 // has the length of a block. It panics when it has not.
 func NewCTR(b *Block, iv []byte) CTR {
+	CheckMade(b)
 	if len(iv) != BlockSize {
 		panic("bad IV length")
 	}
@@ -66,6 +67,7 @@ func RoundToBlock(c *CTR) {
 // any XORKetStream calls). This allows for random access into the keystream, up
 // to 16 EiB from the start.
 func (c *CTR) XORKeyStreamAt(dst, src []byte, offset uint64) {
+	CheckMade(&c.b)
 	if len(dst) < len(src) {
 		panic("crypto/aes: len(dst) < len(src)")
 	}

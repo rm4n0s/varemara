@@ -1,0 +1,18 @@
+// A GCM that a function of crypto/cipher failed to make seals nothing: it has no key
+// and no tag.
+package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
+
+func main() {
+	var key [32]byte
+	block, _ := aes.NewCipher(key[:])
+	g, _ := cipher.NewGCMWithTagSize(&block, 99)
+	var nonce [12]byte
+	println("made")
+	sealed := g.Seal(nil, nonce[:], key[:], nil)
+	println("sealed", len(sealed))
+}

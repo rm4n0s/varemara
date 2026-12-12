@@ -21,6 +21,8 @@ The same as Go's generic code, which is the only one here: **AES reads tables at
 
 `Block` is the type of `crypto/internal/aes`; Go hides it behind the interface.
 
+- **A `Block` that `NewCipher` did not make panics at its first use**: the zero value, which is also what a failed `NewCipher` returns, has no key. Go returns nil there, and the first use panics. `block, _ := aes.NewCipher(key)` with a key of a wrong length would otherwise encrypt with no key.
+
 ## Left out
 
 No exported name but the error type above. `boring` is not ported, as the plan says.

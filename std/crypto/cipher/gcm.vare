@@ -24,6 +24,9 @@ const (
 // A GCM is a cipher with blocks of 128 bits in Galois Counter Mode. It is made with
 // [NewGCM], [NewGCMWithNonceSize] or [NewGCMWithTagSize] and is a value without
 // memory of its own. Its address is an [AEAD]. It is safe for concurrent use.
+//
+// The zero value, which is also what these functions return when they fail, panics
+// at its first use.
 type GCM struct {
 	aes   gcm.GCM     // for AES
 	other gcmFallback // for any other cipher: its cipher is not nil
@@ -150,18 +153,21 @@ func NewGCMWithRandomNonce(cipher Block) GCMWithRandomNonce cant RequiresAES {
 
 // A GCMWithRandomNonce is AES in Galois Counter Mode that makes its nonces. It is
 // made with [NewGCMWithRandomNonce] and is a value without memory of its own. Its
-// address is an [AEAD]. It is safe for concurrent use.
+// address is an [AEAD]. It is safe for concurrent use. The zero value panics at its
+// first use.
 type GCMWithRandomNonce struct {
 	g gcm.GCM
 }
 
 // NonceSize returns 0: Seal and Open take no nonce.
 func (g *GCMWithRandomNonce) NonceSize() int {
+	gcm.CheckMade(&g.g)
 	return 0
 }
 
 // Overhead returns the size of the nonce and the tag, 28.
 func (g *GCMWithRandomNonce) Overhead() int {
+	gcm.CheckMade(&g.g)
 	return gcmStandardNonceSize + gcmTagSize
 }
 

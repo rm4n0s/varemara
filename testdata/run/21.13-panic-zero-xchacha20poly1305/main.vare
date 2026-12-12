@@ -1,0 +1,14 @@
+// The AEAD of a chacha20poly1305.NewX that failed opens nothing.
+package main
+
+import "crypto/chacha20poly1305"
+
+func main() {
+	var key [31]byte
+	a, _ := chacha20poly1305.NewX(key[:])
+	var nonce [24]byte
+	var opened [dynamic]byte
+	println("made")
+	err := a.Open(&opened, nonce[:], key[:], nil)
+	println("opened", err == nil)
+}

@@ -22,6 +22,7 @@ type CBCEncrypter struct {
 // NewCBCEncrypter returns a CBCEncrypter with the given Block, of which it has a copy,
 // and the given initialization vector, which has the length of a block.
 func NewCBCEncrypter(b *Block, iv []byte) CBCEncrypter {
+	CheckMade(b)
 	c := CBCEncrypter{b: *b}
 	c.SetIV(iv)
 	return c
@@ -32,6 +33,7 @@ func (c *CBCEncrypter) BlockSize() int { return BlockSize }
 
 // CryptBlocks encrypts a number of blocks, as [crypto/cipher.BlockMode] says.
 func (c *CBCEncrypter) CryptBlocks(dst, src []byte) {
+	CheckMade(&c.b)
 	if len(src)%BlockSize != 0 {
 		panic("crypto/cipher: input not full blocks")
 	}
@@ -83,6 +85,7 @@ type CBCDecrypter struct {
 // NewCBCDecrypter returns a CBCDecrypter with the given Block, of which it has a copy,
 // and the given initialization vector, which has the length of a block.
 func NewCBCDecrypter(b *Block, iv []byte) CBCDecrypter {
+	CheckMade(b)
 	c := CBCDecrypter{b: *b}
 	c.SetIV(iv)
 	return c
@@ -93,6 +96,7 @@ func (c *CBCDecrypter) BlockSize() int { return BlockSize }
 
 // CryptBlocks decrypts a number of blocks, as [crypto/cipher.BlockMode] says.
 func (c *CBCDecrypter) CryptBlocks(dst, src []byte) {
+	CheckMade(&c.b)
 	if len(src)%BlockSize != 0 {
 		panic("crypto/cipher: input not full blocks")
 	}

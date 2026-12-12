@@ -32,6 +32,9 @@ const (
 // Cipher is a stateful instance of ChaCha20 or XChaCha20 using a particular key
 // and nonce. It is made with [NewUnauthenticatedCipher] and is a value without
 // memory of its own. Its address is a [crypto/cipher.Stream].
+//
+// The zero value, which is also what a NewUnauthenticatedCipher that failed returns,
+// panics at its first use: it has no key, and would encrypt with none.
 type Cipher struct {
 	// The ChaCha20 state is 16 words: 4 constant, 8 of key, 1 of counter
 	// (incremented after each block), and 3 of nonce.
@@ -48,6 +51,9 @@ type Cipher struct {
 	// overflow is set when the counter overflowed, no more blocks can be
 	// generated, and the next XORKeyStream call should panic.
 	overflow bool
+
+	// made is set by init, for the check of checkMade.
+	made bool
 
 	// The counter-independent results of the first round are cached after they
 	// are computed the first time.
@@ -93,6 +99,7 @@ func NewUnauthenticatedCipher(key, nonce []byte) Cipher cant WrongKeySize, Wrong
 
 // init sets the key and the nonce of a new Cipher.
 func (c *Cipher) init(key, nonce []byte) {
+	c.made = true
 	c.key = [8]uint32{
 		byteorder.LEUint32(key[0:4]),
 		byteorder.LEUint32(key[4:8]),
@@ -139,6 +146,13 @@ func quarterRound(a, b, c, d uint32) (uint32, uint32, uint32, uint32) {
 	return a, b, c, d
 }
 
+// checkMade panics for a Cipher that NewUnauthenticatedCipher did not make.
+func (s *Cipher) checkMade() {
+	if !s.made {
+		panic("chacha20: use of a Cipher that NewUnauthenticatedCipher did not make")
+	}
+}
+
 // SetCounter sets the Cipher counter. The next invocation of XORKeyStream will
 // behave as if (64 * counter) bytes had been encrypted so far.
 //
@@ -148,6 +162,7 @@ func quarterRound(a, b, c, d uint32) (uint32, uint32, uint32, uint32) {
 // Note that the execution time of XORKeyStream is not independent of the
 // counter value.
 func (s *Cipher) SetCounter(counter uint32) {
+	s.checkMade()
 	// Internally, s may buffer multiple blocks, which complicates this
 	// implementation slightly. When checking whether the counter has rolled
 	// back, we must use both s.counter and s.len to determine how many blocks
@@ -180,6 +195,7 @@ func (s *Cipher) SetCounter(counter uint32) {
 // the src buffers was passed in a single run. That is, Cipher
 // maintains state and does not reset at each XORKeyStream call.
 func (s *Cipher) XORKeyStream(dst, src []byte) {
+	s.checkMade()
 	if len(src) == 0 {
 		return
 	}

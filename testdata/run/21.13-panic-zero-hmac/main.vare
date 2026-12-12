@@ -1,0 +1,14 @@
+// The zero value of hmac.HMAC has no key and makes no MAC.
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+)
+
+func main() {
+	var m hmac.HMAC[sha256.Digest]
+	println("made")
+	sum := m.Sum(nil)
+	println("summed", len(sum))
+}
