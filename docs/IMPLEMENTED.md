@@ -1607,3 +1607,4 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`//vare:export`** is a diagnostic that names step 17.2, and so is a parameter of a function type.
   - **The layout of a struct is not compared with C's** (the same question has a way to do it).
   - **For the native backend (16.2):** the glue functions and constants are symbols of an object file, which it links.
+  - **Published with a test that failed, and corrected by the next commit:** `TestTour` did not know the diagnostic of `//vare:export` for the example of SPEC §3.6. The commit with the tag `step-12.1` has that one failure.

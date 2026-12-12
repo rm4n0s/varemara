@@ -67,7 +67,8 @@ func TestTour(t *testing.T) {
 		{"tour-3.3.vare", "", "World Vec2 Orc mem NewWorld readInput", ""},
 		{"tour-3.4.vare", "", "World Input Orc node", ""},
 		{"tour-3.5.vare", "", "Service World event", ""},
-		{"tour-3.6.vare", "", "bootPool console halt sched keyboard vfs thread shell", ""},
+		{"tour-3.6.vare", "", "bootPool console halt sched keyboard vfs thread shell",
+			"//vare:export is not there yet: a function of C cannot call the function kmain (step 17.2)|//vare:export is not there yet: a function of C cannot call the function isrKeyboard (step 17.2)"},
 		// The example shows the two forms of each call one under the
 		// other, with the same variable.
 		{"tour-3.7.vare", "", "Orc arena n strings name mem",
