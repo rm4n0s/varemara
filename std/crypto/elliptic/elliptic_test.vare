@@ -1,0 +1,21 @@
+package elliptic
+
+import "testing"
+
+// TestCurves: the four curves are four values, the same at every call.
+func TestCurves(t *testing.T) {
+	curves := []Curve{P224(), P256(), P384(), P521()}
+	again := []Curve{P224(), P256(), P384(), P521()}
+	names := []string{"P-224", "P-256", "P-384", "P-521"}
+	sizes := []int{224, 256, 384, 521}
+	for i, c := range curves {
+		if p := c.Params(); p.Name != names[i] || p.BitSize != sizes[i] || p.Params() != p {
+			t.Errorf("%s has %d bits", p.Name, p.BitSize)
+		}
+		for j, d := range again {
+			if (c == d) != (i == j) {
+				t.Errorf("%s == %s is %t", names[i], names[j], c == d)
+			}
+		}
+	}
+}

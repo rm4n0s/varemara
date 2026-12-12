@@ -1,0 +1,206 @@
+package ecdsa
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/elliptic"
+	"crypto/sha256"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go.
+
+func TestErrors(t *testing.T) {
+	// A curve that a program has made, and none.
+	mine := elliptic.CurveParams{Name: "P-256", BitSize: 256}
+	k := newKey(t, elliptic.P256())
+	point, d := k.PublicKey.fips.Bytes(), k.fips.Bytes()
+	for _, c := range []elliptic.Curve{nil, &mine} {
+		if _, err := GenerateKey(c, nil); err == nil || !err.HasRoute(GenerateKey.UnsupportedCurve) {
+			t.Errorf("GenerateKey: %v", err)
+		}
+		if _, err := ParseRawPrivateKey(c, d); err == nil || !err.HasRoute(ParseRawPrivateKey.UnsupportedCurve) {
+			t.Errorf("ParseRawPrivateKey: %v", err)
+		}
+		if _, err := ParseUncompressedPublicKey(c, point); err == nil || !err.HasRoute(ParseUncompressedPublicKey.UnsupportedCurve) {
+			t.Errorf("ParseUncompressedPublicKey: %v", err)
+		}
+	}
+
+	small := newKey(t, elliptic.P224())
+	if _, err := small.ECDH(); err == nil || !err.HasRoute(PrivateKey.ECDH.UnsupportedCurve) {
+		t.Errorf("ECDH of a private key: %v", err)
+	}
+	if _, err := small.PublicKey.ECDH(); err == nil || !err.HasRoute(PublicKey.ECDH.UnsupportedCurve) {
+		t.Errorf("ECDH of a public key: %v", err)
+	}
+
+	digest := sha256.Sum256(nil)
+	if _, err := k.Sign(nil, digest[:], nil); err == nil || !err.HasRoute(PrivateKey.Sign.NoOptions) {
+		t.Errorf("Sign without random bytes and options: %v", err)
+	}
+	if _, err := k.Sign(nil, digest[:20], crypto.RIPEMD160); err == nil || !err.HasRoute(PrivateKey.Sign.HashUnavailable) {
+		t.Errorf("Sign with RIPEMD-160: %v", err)
+	} else if name, _ := err.String("hash"); name != "RIPEMD-160" {
+		t.Errorf("the hash is %q", name)
+	}
+	// With random bytes, the hash function of the digest need not be there.
+	sig, err := k.Sign(&zeroReader{}, digest[:20], crypto.RIPEMD160, context.temp)
+	if err != nil || !VerifyASN1(&k.PublicKey, digest[:20], sig) {
+		t.Errorf("Sign with RIPEMD-160 and random bytes: %v", err)
+	}
+
+	ends := bytes.NewReader(digest[:])
+	if _, err := SignASN1(&ends, &k, digest[:], context.temp); err != nil {
+		t.Error(err)
+	}
+	if _, err := SignASN1(&ends, &k, digest[:]); err == nil {
+		t.Error("SignASN1 with a reader that has ended")
+	}
+}
+
+// TestNoKey: the zero values, and keys that a program has changed, are refused and do
+// no harm.
+func TestNoKey(t *testing.T) {
+	digest := sha256.Sum256(nil)
+	good := newKey(t, elliptic.P256())
+	other := newKey(t, elliptic.P256())
+	sig, err := SignASN1(nil, &good, digest[:], context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var none, curveOnly PrivateKey
+	curveOnly.PublicKey.Curve = elliptic.P256()
+	another := good
+	another.PublicKey.Curve = elliptic.P384()
+	mixed := good
+	mixed.PublicKey = other.PublicKey
+	for i, k := range []*PrivateKey{&none, &curveOnly, &another, &mixed} {
+		if _, err := SignASN1(nil, k, digest[:]); err == nil || !err.HasRoute(SignASN1->sign.NoKey) {
+			t.Errorf("%d: SignASN1: %v", i, err)
+		}
+		if _, err := k.Bytes(); err == nil || !err.HasRoute(PrivateKey.Bytes.NoKey) {
+			t.Errorf("%d: Bytes: %v", i, err)
+		}
+		if i > 0 {
+			if _, err := k.ECDH(); err == nil || !err.HasRoute(PrivateKey.ECDH.NoKey) {
+				t.Errorf("%d: ECDH: %v", i, err)
+			}
+		}
+		if VerifyASN1(&k.PublicKey, digest[:], sig) {
+			t.Errorf("%d: verified", i)
+		}
+		if k == &mixed {
+			continue // its public key is one
+		}
+		if _, err := k.PublicKey.Bytes(); err == nil || !err.HasRoute(PublicKey.Bytes.NoKey) {
+			t.Errorf("%d: Bytes of the public key: %v", i, err)
+		}
+		if i > 0 {
+			if _, err := k.PublicKey.ECDH(); err == nil || !err.HasRoute(PublicKey.ECDH.NoKey) {
+				t.Errorf("%d: ECDH of the public key: %v", i, err)
+			}
+		}
+	}
+}
+
+// TestEncodings: a signature has one encoding. Others of the same two numbers do not
+// verify.
+func TestEncodings(t *testing.T) {
+	k := newKey(t, elliptic.P256())
+	digest := sha256.Sum256(nil)
+	var sig []byte
+	for { // one with two numbers of 32 bytes without a zero in front
+		var err error
+		sig, err = SignASN1(nil, &k, digest[:], context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sig) == 70 && sig[3] == 32 {
+			break
+		}
+	}
+	r, s := sig[2:36], sig[36:]
+	long := []byte{2, 33, 0}
+	build := func(parts ...[]byte) []byte {
+		return bytes.Join(parts, nil, context.temp)
+	}
+	for i, c := range []struct {
+		sig  []byte
+		want bool
+	}{
+		{sig, true},
+		{build([]byte{0x30, 68}, r, s), true},
+		{build(sig, []byte{0}), false},                          // more behind it
+		{build([]byte{0x30, 69}, r, s, []byte{0}), false},       // more in it
+		{build([]byte{0x30, 0x81, 68}, r, s), false},            // a longer length
+		{build([]byte{0x31, 68}, r, s), false},                  // a SET
+		{build([]byte{0x30, 69}, long, r[2:], s), false},        // a zero in front of r
+		{build([]byte{0x30, 34}, r), false},                     // one number
+		{build([]byte{0x30, 36}, r, []byte{2, 0}), false},       // a number without bytes
+		{build([]byte{0x30, 37}, r, []byte{2, 1, 0}), false},    // s = 0
+		{build([]byte{0x30, 37}, []byte{2, 1, 0x80}, s), false}, // a negative number
+		{build([]byte{0x30, 68}, s, r), false},                  // the other way round
+		{sig[:69], false},
+		{nil, false},
+	} {
+		if got := VerifyASN1(&k.PublicKey, digest[:], c.sig); got != c.want {
+			t.Errorf("%d: %x: %t", i, c.sig, got)
+		}
+	}
+}
+
+// TestMemory: a key has no memory, and a result is one block of the last parameter.
+func TestMemory(t *testing.T) {
+	a := mem.NewTracking(context.allocator)
+	defer a.Destroy()
+	k := newKey(t, elliptic.P521())
+	digest := sha256.Sum256(nil)
+
+	want := 0
+	look := func(what string, b []byte, err error) {
+		want++
+		if err != nil || len(b) == 0 || a.Live() != want {
+			t.Errorf("%s: %d blocks, want %d; %v", what, a.Live(), want, err)
+		}
+	}
+	b1, err := SignASN1(nil, &k, digest[:], a)
+	look("SignASN1", b1, err)
+	b2, err := k.Sign(nil, digest[:], crypto.SHA256, a)
+	look("Sign", b2, err)
+	b3, err := k.Bytes(a)
+	look("Bytes", b3, err)
+	b4, err := k.PublicKey.Bytes(a)
+	look("the public key", b4, err)
+	for _, b := range [][]byte{b1, b2, b3, b4} {
+		free(b, a)
+	}
+
+	r, s, err := Sign(nil, &k, digest[:], a)
+	if err != nil || a.Live() != 2 || !Verify(&k.PublicKey, digest[:], &r, &s) {
+		t.Errorf("Sign: %d blocks, %v", a.Live(), err)
+	}
+	r.Free()
+	s.Free()
+	if a.Live() != 0 || a.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left", a.Live())
+	}
+
+	// Nothing stays in context.temp, so a server that signs does not fill it.
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	b1, err = SignASN1(nil, &k, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(b1)
+	if !VerifyASN1(&k.PublicKey, digest[:], b1) {
+		t.Error("no signature")
+	}
+	if n := arena.Used(); n != 0 {
+		t.Errorf("%d bytes of context.temp", n)
+	}
+}

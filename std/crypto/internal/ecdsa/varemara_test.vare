@@ -1,0 +1,261 @@
+package ecdsa
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/hmac"
+	"crypto/internal/bigmod"
+	"crypto/internal/nistec"
+	"crypto/sha256"
+	"crypto/sha3"
+	"crypto/sha512"
+	"hash"
+	"math/big"
+	"testing"
+)
+
+// The tests that are not in Go, but for the numbers of TestKnownAnswers.
+
+// testPrivateKey is a key of P-256.
+func testPrivateKey(t *testing.T) PrivateKey {
+	// https://www.rfc-editor.org/rfc/rfc9500.html#section-2.3
+	k, err := NewPrivateKey[nistec.P256Point](&P256, []byte{
+		0xE6, 0xCB, 0x5B, 0xDD, 0x80, 0xAA, 0x45, 0xAE,
+		0x9C, 0x95, 0xE8, 0xC1, 0x54, 0x76, 0x67, 0x9F,
+		0xFE, 0xC9, 0x53, 0xC1, 0x68, 0x51, 0xE7, 0x11,
+		0xE7, 0x43, 0x93, 0x95, 0x89, 0xC6, 0x4F, 0xC1,
+	}, []byte{
+		0x04,
+		0x42, 0x25, 0x48, 0xF8, 0x8F, 0xB7, 0x82, 0xFF,
+		0xB5, 0xEC, 0xA3, 0x74, 0x44, 0x52, 0xC7, 0x2A,
+		0x1E, 0x55, 0x8F, 0xBD, 0x6F, 0x73, 0xBE, 0x5E,
+		0x48, 0xE9, 0x32, 0x32, 0xCC, 0x45, 0xC5, 0xB1,
+		0x6C, 0x4C, 0xD1, 0x0C, 0x4C, 0xB8, 0xD5, 0xB8,
+		0xA1, 0x71, 0x39, 0xE9, 0x48, 0x82, 0xC8, 0x99,
+		0x25, 0x72, 0x99, 0x34, 0x25, 0xF4, 0x14, 0x19,
+		0xAB, 0x7E, 0x90, 0xA4, 0x2A, 0x49, 0x42, 0x72,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+var testHash = [64]byte{
+	0x17, 0x1b, 0x1f, 0x5e, 0x9f, 0x8f, 0x8c, 0x5c,
+	0x42, 0xe8, 0x06, 0x59, 0x7b, 0x54, 0xc7, 0xb4,
+	0x49, 0x05, 0xa1, 0xdb, 0x3a, 0x3c, 0x31, 0xd3,
+	0xb7, 0x56, 0x45, 0x8c, 0xc2, 0xd6, 0x88, 0x62,
+	0x9e, 0xd6, 0x7b, 0x9b, 0x25, 0x68, 0xd6, 0xc6,
+	0x18, 0x94, 0x1e, 0xfe, 0xe3, 0x33, 0x78, 0xa6,
+	0xe1, 0xce, 0x13, 0x88, 0x81, 0x26, 0x02, 0x52,
+	0xdf, 0xc2, 0x0a, 0xf2, 0x67, 0x49, 0x0a, 0x20,
+}
+
+// TestKnownAnswers has the two self-tests of Go's cast.go.
+func TestKnownAnswers(t *testing.T) {
+	k := testPrivateKey(t)
+	Z := []byte{
+		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+		0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+	}
+	persStr := []byte{
+		0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+		0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
+	}
+	look := func(what string, sig Signature, err error, R, S []byte) {
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if !bytes.Equal(sig.R(), R) || !bytes.Equal(sig.S(), S) {
+			t.Errorf("%s: %x, %x", what, sig.R(), sig.S())
+		}
+		if err := Verify[nistec.P256Point](&P256, k.PublicKey(), testHash[:], sig.R(), sig.S()); err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+
+	h := sha512.New()
+	drbg := TestingOnlyNewDRBG(&h, Z, nil, persStr)
+	defer drbg.Free()
+	N := P256.n()
+	defer N.Free()
+	sig, err := sign[nistec.P256Point](&P256, &N, &k, &drbg, testHash[:])
+	look("sign", sig, err, []byte{
+		0x33, 0x64, 0x96, 0xff, 0x8a, 0xfe, 0xaa, 0x0b,
+		0x2c, 0x4a, 0x1a, 0x97, 0x77, 0xcc, 0x84, 0xa5,
+		0x7e, 0x88, 0x1f, 0x16, 0x2d, 0xe0, 0x29, 0xf7,
+		0x62, 0xc2, 0x34, 0x18, 0x10, 0x9c, 0x69, 0x8a,
+	}, []byte{
+		0x97, 0x53, 0x2e, 0x13, 0x6e, 0xd0, 0x9b, 0x30,
+		0x8a, 0xdf, 0x4f, 0xe0, 0x54, 0x82, 0x14, 0x83,
+		0x5e, 0x93, 0xc7, 0x79, 0x4b, 0x18, 0xa3, 0xf1,
+		0x8a, 0x60, 0xae, 0x52, 0x31, 0xe4, 0x2e, 0x4e,
+	})
+
+	sig, err = SignDeterministic[nistec.P256Point](&P256, &h, &k, testHash[:])
+	look("SignDeterministic", sig, err, []byte{
+		0x9f, 0xc3, 0x83, 0x32, 0x6e, 0xd9, 0x4f, 0x8e,
+		0x24, 0xa0, 0x19, 0xef, 0x1d, 0x3a, 0xc3, 0x55,
+		0xdd, 0x4b, 0x98, 0xae, 0x78, 0xa7, 0xaf, 0xd3,
+		0xfd, 0xf3, 0x22, 0x1c, 0x8b, 0xd6, 0x11, 0x7b,
+	}, []byte{
+		0xd6, 0x52, 0x87, 0x41, 0x71, 0xbd, 0x66, 0xd1,
+		0xaf, 0x6c, 0x61, 0xdd, 0xd8, 0xa7, 0xbb, 0xd2,
+		0xf7, 0xd5, 0x47, 0x70, 0xe9, 0xe4, 0xac, 0x0a,
+		0xb9, 0xfa, 0x0f, 0xbd, 0x3b, 0x9b, 0xc2, 0xfe,
+	})
+}
+
+// TestHMAC compares the HMAC of this package with crypto/hmac, for hashes with the
+// blocks of 64, 128, 136, 144, 104 and 72 bytes.
+func TestHMAC(t *testing.T) {
+	testHMAC[sha256.Digest](t, crypto.SHA224, sha256.New224)
+	testHMAC[sha256.Digest](t, crypto.SHA256, sha256.New)
+	testHMAC[sha512.Digest](t, crypto.SHA512, sha512.New)
+	testHMAC[sha512.Digest](t, crypto.SHA384, sha512.New384)
+	testHMAC[sha3.SHA3](t, crypto.SHA3_224, sha3.New224)
+	testHMAC[sha3.SHA3](t, crypto.SHA3_256, sha3.New256)
+	testHMAC[sha3.SHA3](t, crypto.SHA3_384, sha3.New384)
+	testHMAC[sha3.SHA3](t, crypto.SHA3_512, sha3.New512)
+}
+
+func testHMAC[H any, P interface {
+	*H
+	hash.Hash
+}](t *testing.T, id crypto.Hash, new func() H) {
+	h := id.New(context.temp)
+	m := mac{h: h, key: make([dynamic]byte, h.Size())}
+	defer free(m.key)
+	for i := range m.key {
+		m.key[i] = byte(i * 7)
+	}
+	var out [dynamic]byte
+	defer func() { free(out) }()
+	for _, size := range []int{0, 1, 200} {
+		msg := bytes.Repeat([]byte{'m'}, size, context.temp)
+		m.Reset()
+		m.Write(msg)
+		out = m.Sum(out)
+		want := hmac.New[H](new, m.key[:])
+		_, _ = want.Write(msg)
+		sum := want.Sum(nil)
+		defer free(sum)
+		if !bytes.Equal(out[:], sum[:]) {
+			t.Errorf("%s of %d bytes: %x, want %x", id.String(context.temp), size, out[:], sum[:])
+		}
+	}
+}
+
+// TestOrders compares the two numbers of each curve, and works the inverse out in
+// both ways.
+func TestOrders(t *testing.T) {
+	testOrder(t, &P224, "26959946667150639794667015087019625940457807714424391721682722368061")
+	testOrder(t, &P256, "115792089210356248762697446949407573529996955224135760342422259061068512044369")
+	testOrder(t, &P384, "39402006196394479212279040100143613805079739270465446667946905279627659399113263569398956308152294913554433653942643")
+	testOrder(t, &P521, "6864797660130609714981900799081393217269435300143305409394463459185543183397655394245057746333217197532963996371363321113864768612440380340372808892707005449")
+}
+
+func testOrder[H any](t *testing.T, c *Curve[H], decimal string) {
+	n, two, got := big.NewInt(0, context.temp), big.NewInt(2, context.temp), big.NewInt(0, context.temp)
+	if _, ok := n.SetString(decimal, 10); !ok {
+		t.Fatal("no number")
+	}
+	if got.SetBytes(c.order).Cmp(&n) != 0 {
+		t.Errorf("%s: another order", string(c.curve))
+	}
+	if got.SetBytes(c.nMinus2).Add(&got, &two).Cmp(&n) != 0 {
+		t.Errorf("%s: N - 2 is another number", string(c.curve))
+	}
+
+	N := c.n()
+	defer N.Free()
+	k, kInv := bigmod.NewNat(context.temp), bigmod.NewNat(context.temp)
+	if _, err := k.SetOverflowingBytes(testHash[:27], &N); err != nil {
+		t.Fatal(err)
+	}
+	inverse(c, &N, &kInv, &k)
+	if kInv.Mul(&k, &N).IsOne() != 1 {
+		t.Errorf("%s: the inverse is wrong", string(c.curve))
+	}
+}
+
+func TestErrors(t *testing.T) {
+	k := testPrivateKey(t)
+	d, q := k.Bytes(), k.PublicKey().Bytes()
+	var zero [32]byte
+
+	if _, err := NewPublicKey[nistec.P256Point](&P256, nil); err == nil || !err.HasRoute(NewPublicKey.InvalidPublicKeyEncoding) {
+		t.Errorf("no public key: %v", err)
+	}
+	if _, err := NewPublicKey[nistec.P256Point](&P256, zero[:1]); err == nil || !err.HasRoute(NewPublicKey.InvalidPublicKeyEncoding) {
+		t.Errorf("infinity: %v", err)
+	}
+	if _, err := NewPublicKey[nistec.P256Point](&P256, q[:64]); err == nil || !err.HasRoute(NewPublicKey->P256Point.SetBytes.InvalidEncoding) {
+		t.Errorf("a short public key: %v", err)
+	}
+	if _, err := NewPrivateKey[nistec.P256Point](&P256, d[1:], q); err == nil || !err.HasRoute(NewPrivateKey.InvalidPrivateKeyLength) {
+		t.Errorf("a short private key: %v", err)
+	}
+	if _, err := NewPrivateKey[nistec.P256Point](&P256, zero[:], q); err == nil || !err.HasRoute(NewPrivateKey.ZeroPrivateKey) {
+		t.Errorf("a private key of zero: %v", err)
+	}
+	if _, err := NewPrivateKey[nistec.P256Point](&P256, P256.order, q); err == nil || !err.HasRoute(NewPrivateKey->Nat.SetBytes.OverflowsModulus) {
+		t.Errorf("a private key that is the order: %v", err)
+	}
+
+	h := sha512.New()
+	if _, err := Sign[nistec.P384Point](&P384, &h, &k, nil, testHash[:]); err == nil || !err.HasRoute(Sign.MismatchedCurves) {
+		t.Errorf("Sign with another curve: %v", err)
+	}
+	if _, err := Sign[nistec.P256Point](&P256, &h, &k, nil, nil); err == nil || !err.HasRoute(Sign.EmptyHash) {
+		t.Errorf("Sign without a hash: %v", err)
+	}
+	if _, err := SignDeterministic[nistec.P384Point](&P384, &h, &k, testHash[:]); err == nil || !err.HasRoute(SignDeterministic.MismatchedCurves) {
+		t.Errorf("SignDeterministic with another curve: %v", err)
+	}
+	if _, err := SignDeterministic[nistec.P256Point](&P256, &h, &k, nil); err == nil || !err.HasRoute(SignDeterministic.EmptyHash) {
+		t.Errorf("SignDeterministic without a hash: %v", err)
+	}
+	ends := bytes.NewReader(zero[:31])
+	if _, err := Sign[nistec.P256Point](&P256, &h, &k, &ends, testHash[:]); err == nil {
+		t.Error("Sign with a reader that ends")
+	}
+
+	one := []byte{1}
+	pub := k.PublicKey()
+	if err := Verify[nistec.P384Point](&P384, pub, testHash[:], one, one); err == nil || !err.HasRoute(Verify.MismatchedCurves) {
+		t.Errorf("Verify with another curve: %v", err)
+	}
+	if err := Verify[nistec.P256Point](&P256, pub, nil, one, one); err == nil || !err.HasRoute(Verify.EmptyHash) {
+		t.Errorf("Verify without a hash: %v", err)
+	}
+	if err := Verify[nistec.P256Point](&P256, pub, testHash[:], zero[:], one); err == nil || !err.HasRoute(Verify.ZeroR) {
+		t.Errorf("Verify with r = 0: %v", err)
+	}
+	if err := Verify[nistec.P256Point](&P256, pub, testHash[:], one, nil); err == nil || !err.HasRoute(Verify.ZeroS) {
+		t.Errorf("Verify with s = 0: %v", err)
+	}
+	if err := Verify[nistec.P256Point](&P256, pub, testHash[:], one, one); err == nil || !err.HasRoute(Verify.Verification) {
+		t.Errorf("Verify with another signature: %v", err)
+	}
+	if err := Verify[nistec.P256Point](&P256, pub, testHash[:], P256.order, one); err == nil || !err.HasRoute(Verify->Nat.SetBytes.OverflowsModulus) {
+		t.Errorf("Verify with r = N: %v", err)
+	}
+}
+
+// TestInfinity: the two products of a verification add up to the point at infinity,
+// when e = -r and the public key is the generator.
+func TestInfinity(t *testing.T) {
+	g := nistec.NewP256Point()
+	g.SetGenerator()
+	pub, err := NewPublicKey[nistec.P256Point](&P256, g.Bytes(context.temp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := bytes.Clone(P256.order, context.temp)
+	hash[31] -= 5
+	if err := Verify[nistec.P256Point](&P256, &pub, hash, []byte{5}, []byte{1}); err == nil || !err.HasRoute(Verify->P256Point.BytesX.PointAtInfinity) {
+		t.Errorf("the point at infinity: %v", err)
+	}
+}

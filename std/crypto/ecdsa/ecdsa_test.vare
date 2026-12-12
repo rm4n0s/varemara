@@ -1,0 +1,830 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/ecdsa/ecdsa_test.go.
+
+package ecdsa
+
+import (
+	"bufio"
+	"bytes"
+	"compress/bzip2"
+	"crypto"
+	"crypto/cryptobyte"
+	"crypto/cryptobyte/asn1"
+	"crypto/elliptic"
+	"crypto/internal/ecdsa"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"os"
+	"strings"
+	"testing"
+)
+
+// The numbers of these tests are memory of context.temp, which the end of a test
+// gives back.
+
+func testAllCurves(t *testing.T, f func(t *testing.T, c elliptic.Curve)) {
+	tests := []struct {
+		name  string
+		curve elliptic.Curve
+	}{
+		{"P256", elliptic.P256()},
+		{"P224", elliptic.P224()},
+		{"P384", elliptic.P384()},
+		{"P521", elliptic.P521()},
+	}
+	for _, test := range tests {
+		curve := test.curve
+		t.Run(test.name, func(t *testing.T) {
+			f(t, curve)
+		})
+	}
+}
+
+// order returns the order of the curve, which is Params().N in Go.
+func order(c elliptic.Curve) big.Int {
+	switch c {
+	case elliptic.P224():
+		return fromHex("ffffffffffffffffffffffffffff16a2e0b8f03e13dd29455c5c2a3d")
+	case elliptic.P256():
+		return fromHex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
+	case elliptic.P384():
+		return fromHex("ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973")
+	}
+	return fromHex("1fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409")
+}
+
+func newKey(t *testing.T, c elliptic.Curve) PrivateKey {
+	priv, err := GenerateKey(c, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return priv
+}
+
+func TestKeyGeneration(t *testing.T) {
+	testAllCurves(t, testKeyGeneration)
+}
+
+func testKeyGeneration(t *testing.T, c elliptic.Curve) {
+	priv := newKey(t, c)
+	// Go asks IsOnCurve of crypto/elliptic. ParseUncompressedPublicKey does.
+	if _, err := ParseUncompressedPublicKey(c, priv.PublicKey.fips.Bytes()); err != nil {
+		t.Errorf("public key invalid: %s", err)
+	}
+}
+
+func TestSignAndVerify(t *testing.T) {
+	testAllCurves(t, testSignAndVerify)
+}
+
+func testSignAndVerify(t *testing.T, c elliptic.Curve) {
+	priv := newKey(t, c)
+
+	hashed := []byte{'t', 'e', 's', 't', 'i', 'n', 'g'}
+	r, s, err := Sign(rand.Reader, &priv, hashed, context.temp)
+	if err != nil {
+		t.Errorf("error signing: %s", err)
+		return
+	}
+
+	if !Verify(&priv.PublicKey, hashed, &r, &s) {
+		t.Errorf("Verify failed")
+	}
+
+	hashed[0] ^= 0xff
+	if Verify(&priv.PublicKey, hashed, &r, &s) {
+		t.Errorf("Verify always works!")
+	}
+}
+
+func TestSignAndVerifyASN1(t *testing.T) {
+	testAllCurves(t, testSignAndVerifyASN1)
+}
+
+func TestEmptyHashRejection(t *testing.T) {
+	testAllCurves(t, testEmptyHashRejection)
+}
+
+func testEmptyHashRejection(t *testing.T, c elliptic.Curve) {
+	priv := newKey(t, c)
+
+	for _, empty := range [][]byte{nil, []byte{}} {
+		if _, err := SignASN1(rand.Reader, &priv, empty); err == nil || !err.HasRoute(SignASN1->sign.EmptyHash) {
+			t.Errorf("SignASN1 with an empty hash: %v", err)
+		}
+		if _, err := priv.Sign(rand.Reader, empty, nil); err == nil || !err.HasRoute(PrivateKey.Sign->SignASN1->sign.EmptyHash) {
+			t.Errorf("Sign with an empty hash: %v", err)
+		}
+		if _, err := priv.Sign(nil, empty, nil); err == nil {
+			t.Error("deterministic Sign with empty hash should fail")
+		}
+	}
+
+	// Create a valid signature first
+	hash := []byte{'t', 'e', 's', 't'}
+	sig, err := SignASN1(rand.Reader, &priv, hash, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if VerifyASN1(&priv.PublicKey, nil, sig) {
+		t.Error("VerifyASN1 with nil hash should return false")
+	}
+	if VerifyASN1(&priv.PublicKey, []byte{}, sig) {
+		t.Error("VerifyASN1 with empty hash should return false")
+	}
+}
+
+func testSignAndVerifyASN1(t *testing.T, c elliptic.Curve) {
+	priv := newKey(t, c)
+
+	hashed := []byte{'t', 'e', 's', 't', 'i', 'n', 'g'}
+	sig, err := SignASN1(rand.Reader, &priv, hashed, context.temp)
+	if err != nil {
+		t.Errorf("error signing: %s", err)
+		return
+	}
+
+	if !VerifyASN1(&priv.PublicKey, hashed, sig) {
+		t.Errorf("VerifyASN1 failed")
+	}
+
+	hashed[0] ^= 0xff
+	if VerifyASN1(&priv.PublicKey, hashed, sig) {
+		t.Errorf("VerifyASN1 always works!")
+	}
+}
+
+func TestSignHashLength(t *testing.T) {
+	testAllCurves(t, testSignHashLength)
+}
+
+func testSignHashLength(t *testing.T, c elliptic.Curve) {
+	priv := newKey(t, c)
+	digest := sha256.Sum256(strings.Bytes("message", context.temp))
+
+	// opts == nil is allowed and skips the length check.
+	if _, err := priv.Sign(rand.Reader, digest[:], nil, context.temp); err != nil {
+		t.Errorf("Sign with nil opts: %v", err)
+	}
+
+	// opts != nil with matching hash length succeeds.
+	if _, err := priv.Sign(rand.Reader, digest[:], crypto.SHA256, context.temp); err != nil {
+		t.Errorf("Sign with matching hash: %v", err)
+	}
+
+	// opts != nil with mismatched hash length fails.
+	if _, err := priv.Sign(rand.Reader, digest[:], crypto.SHA384); err == nil || !err.HasRoute(PrivateKey.Sign.WrongHashLength) {
+		t.Errorf("Sign with mismatched hash length: %v", err)
+	}
+	if _, err := priv.Sign(rand.Reader, digest[:len(digest)-1], crypto.SHA256); err == nil || !err.HasRoute(PrivateKey.Sign.WrongHashLength) {
+		t.Errorf("Sign with short digest: %v", err)
+	}
+	if _, err := priv.Sign(rand.Reader, nil, crypto.SHA256); err == nil || !err.HasRoute(PrivateKey.Sign.WrongHashLength) {
+		t.Errorf("Sign with empty digest: %v", err)
+	}
+
+	// opts.HashFunc() == 0 errors cleanly.
+	if _, err := priv.Sign(rand.Reader, digest[:], crypto.Hash(0)); err == nil || !err.HasRoute(PrivateKey.Sign.NotHashed) {
+		t.Errorf("Sign with crypto.Hash(0): %v", err)
+	}
+}
+
+func TestNonceSafety(t *testing.T) {
+	testAllCurves(t, testNonceSafety)
+}
+
+func testNonceSafety(t *testing.T, c elliptic.Curve) {
+	priv := newKey(t, c)
+
+	var zeros zeroReader
+	r0, s0, err := Sign(&zeros, &priv, strings.Bytes("testing", context.temp), context.temp)
+	if err != nil {
+		t.Errorf("error signing: %s", err)
+		return
+	}
+
+	r1, s1, err := Sign(&zeros, &priv, strings.Bytes("testing...", context.temp), context.temp)
+	if err != nil {
+		t.Errorf("error signing: %s", err)
+		return
+	}
+
+	if s0.Cmp(&s1) == 0 {
+		// This should never happen.
+		t.Errorf("the signatures on two different messages were the same")
+	}
+
+	if r0.Cmp(&r1) == 0 {
+		t.Errorf("the nonce used for two different messages was the same")
+	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(b []byte) int cant {
+	for i := range b {
+		b[i] = 0
+	}
+	return len(b)
+}
+
+func TestINDCCA(t *testing.T) {
+	testAllCurves(t, testINDCCA)
+}
+
+func testINDCCA(t *testing.T, c elliptic.Curve) {
+	priv := newKey(t, c)
+
+	hashed := strings.Bytes("testing", context.temp)
+	r0, s0, err := Sign(rand.Reader, &priv, hashed, context.temp)
+	if err != nil {
+		t.Errorf("error signing: %s", err)
+		return
+	}
+
+	r1, s1, err := Sign(rand.Reader, &priv, hashed, context.temp)
+	if err != nil {
+		t.Errorf("error signing: %s", err)
+		return
+	}
+
+	if s0.Cmp(&s1) == 0 {
+		t.Errorf("two signatures of the same message produced the same result")
+	}
+
+	if r0.Cmp(&r1) == 0 {
+		t.Errorf("two signatures of the same message produced the same nonce")
+	}
+}
+
+func fromHex(s string) big.Int {
+	r := big.NewInt(0, context.temp)
+	if _, ok := r.SetString(s, 16); !ok {
+		panic("bad hex")
+	}
+	return r
+}
+
+// allVectors makes TestVectors take all of the file, and not every eighth of the
+// signatures over P-384 and P-521.
+const allVectors = false
+
+func TestVectors(t *testing.T) {
+	// This test runs the NIST test vectors from
+	// https://csrc.nist.gov/groups/STM/cavp/documents/dss/186-3ecdsatestvectors.zip
+	//
+	// The SigVer.rsp file has been edited to remove test vectors for
+	// unsupported algorithms and has been compressed.
+
+	f, err := os.Open("testdata/SigVer.rsp.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+
+	unpacked := bzip2.NewReader(&f)
+	defer unpacked.Free()
+	buf := bufio.NewScanner(unpacked)
+	defer buf.Free()
+	buf.Split(bufio.ScanLines)
+
+	lineNo, tests, verified := 0, 0, 0
+	var h crypto.Hash
+	var msg []byte
+	var r, s, x, y big.Int
+	var curve elliptic.Curve
+
+	for buf.Scan() {
+		lineNo++
+		line := strings.Clone(buf.Text(), context.temp)
+		if len(line) == 0 || line[0] == '#' {
+			continue
+		}
+
+		if line[0] == '[' {
+			name, hash, _ := strings.Cut(line[1:len(line)-1], ",")
+
+			switch name {
+			case "P-224":
+				curve = elliptic.P224()
+			case "P-256":
+				curve = elliptic.P256()
+			case "P-384":
+				curve = elliptic.P384()
+			case "P-521":
+				curve = elliptic.P521()
+			default:
+				t.Fatalf("unknown curve %q", name)
+			}
+
+			switch hash {
+			case "SHA-1":
+				h = crypto.SHA1
+			case "SHA-224":
+				h = crypto.SHA224
+			case "SHA-256":
+				h = crypto.SHA256
+			case "SHA-384":
+				h = crypto.SHA384
+			case "SHA-512":
+				h = crypto.SHA512
+			default:
+				t.Fatalf("unknown hash %q", hash)
+			}
+
+			continue
+		}
+
+		switch {
+		case strings.HasPrefix(line, "Msg = "):
+			if msg, err = hex.DecodeString(line[6:], context.temp); err != nil {
+				t.Fatalf("failed to decode message on line %d: %s", lineNo, err)
+			}
+		case strings.HasPrefix(line, "Qx = "):
+			x = fromHex(line[5:])
+		case strings.HasPrefix(line, "Qy = "):
+			y = fromHex(line[5:])
+		case strings.HasPrefix(line, "R = "):
+			r = fromHex(line[4:])
+		case strings.HasPrefix(line, "S = "):
+			s = fromHex(line[4:])
+		case strings.HasPrefix(line, "Result = "):
+			tests++
+			if !allVectors && curve.Params().BitSize > 256 && tests%8 != 0 {
+				continue
+			}
+			expected := line[9] == 'P'
+			hash := h.New(context.temp)
+			_, _ = hash.Write(msg)
+			hashed := hash.Sum(nil)
+			defer free(hashed)
+			// A public key that is no point of the curve does not verify in Go.
+			pub, err := ParseUncompressedPublicKey(curve, uncompressed(curve, &x, &y))
+			if err != nil {
+				if expected {
+					t.Fatalf("line %d: %v", lineNo, err)
+				}
+				continue
+			}
+			if Verify(&pub, hashed[:], &r, &s) != expected {
+				t.Fatalf("incorrect result on line %d", lineNo)
+			}
+			verified++
+		default:
+			t.Fatalf("unknown variable on line %d: %s", lineNo, line)
+		}
+	}
+	if err := buf.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if tests != 300 || verified < 150 {
+		t.Errorf("%d signatures, %d verified", tests, verified)
+	}
+}
+
+// uncompressed returns the encoding of the point with the coordinates x and y.
+func uncompressed(c elliptic.Curve, x, y *big.Int) []byte {
+	size := (c.Params().BitSize + 7) / 8
+	b := make([]byte, 1+2*size, context.temp)
+	b[0] = 4
+	x.FillBytes(b[1 : 1+size])
+	y.FillBytes(b[1+size:])
+	return b
+}
+
+func TestNegativeInputs(t *testing.T) {
+	testAllCurves(t, testNegativeInputs)
+}
+
+func testNegativeInputs(t *testing.T, curve elliptic.Curve) {
+	key := newKey(t, curve)
+
+	var hash [32]byte
+	r := big.NewInt(1, context.temp)
+	r.Lsh(&r, 550 /* larger than any supported curve */)
+	if Verify(&key.PublicKey, hash[:], &r, &r) {
+		t.Errorf("signature with large numbers accepted")
+	}
+	r.Neg(&r)
+
+	if Verify(&key.PublicKey, hash[:], &r, &r) {
+		t.Errorf("bogus signature accepted")
+	}
+}
+
+// signZeros returns a new key and a signature of a hash of zeros.
+func signZeros(t *testing.T, curve elliptic.Curve, zeroHash []byte) (PrivateKey, big.Int, big.Int) {
+	privKey := newKey(t, curve)
+	r, s, err := Sign(rand.Reader, &privKey, zeroHash, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return privKey, r, s
+}
+
+func TestZeroHashSignature(t *testing.T) {
+	testAllCurves(t, testZeroHashSignature)
+}
+
+func testZeroHashSignature(t *testing.T, curve elliptic.Curve) {
+	var zeroHash [64]byte
+
+	// Sign a hash consisting of all zeros.
+	privKey, r, s := signZeros(t, curve, zeroHash[:])
+
+	// Confirm that it can be verified.
+	if !Verify(&privKey.PublicKey, zeroHash[:], &r, &s) {
+		t.Errorf("zero hash signature verify failed for %s", curve.Params().Name)
+	}
+}
+
+func TestZeroSignature(t *testing.T) {
+	testAllCurves(t, testZeroSignature)
+}
+
+func testZeroSignature(t *testing.T, curve elliptic.Curve) {
+	privKey := newKey(t, curve)
+
+	var zeroHash [64]byte
+	var zero big.Int
+	if Verify(&privKey.PublicKey, zeroHash[:], &zero, &zero) {
+		t.Errorf("Verify with r,s=0 succeeded: %s", curve.Params().Name)
+	}
+}
+
+func TestNegativeSignature(t *testing.T) {
+	testAllCurves(t, testNegativeSignature)
+}
+
+func testNegativeSignature(t *testing.T, curve elliptic.Curve) {
+	var zeroHash [64]byte
+	privKey, r, s := signZeros(t, curve, zeroHash[:])
+
+	r.Neg(&r)
+	if Verify(&privKey.PublicKey, zeroHash[:], &r, &s) {
+		t.Errorf("Verify with r=-r succeeded: %s", curve.Params().Name)
+	}
+}
+
+func TestRPlusNSignature(t *testing.T) {
+	testAllCurves(t, testRPlusNSignature)
+}
+
+func testRPlusNSignature(t *testing.T, curve elliptic.Curve) {
+	var zeroHash [64]byte
+	privKey, r, s := signZeros(t, curve, zeroHash[:])
+
+	n := order(curve)
+	r.Add(&r, &n)
+	if Verify(&privKey.PublicKey, zeroHash[:], &r, &s) {
+		t.Errorf("Verify with r=r+n succeeded: %s", curve.Params().Name)
+	}
+}
+
+func TestRMinusNSignature(t *testing.T) {
+	testAllCurves(t, testRMinusNSignature)
+}
+
+func testRMinusNSignature(t *testing.T, curve elliptic.Curve) {
+	var zeroHash [64]byte
+	privKey, r, s := signZeros(t, curve, zeroHash[:])
+
+	n := order(curve)
+	r.Sub(&r, &n)
+	if Verify(&privKey.PublicKey, zeroHash[:], &r, &s) {
+		t.Errorf("Verify with r=r-n succeeded: %s", curve.Params().Name)
+	}
+}
+
+func TestRFC6979(t *testing.T) {
+	t.Run("P-224", func(t *testing.T) {
+		testRFC6979(t, elliptic.P224(),
+			"F220266E1105BFE3083E03EC7A3A654651F45E37167E88600BF257C1",
+			"00CF08DA5AD719E42707FA431292DEA11244D64FC51610D94B130D6C",
+			"EEAB6F3DEBE455E3DBF85416F7030CBD94F34F2D6F232C69F3C1385A",
+			"sample",
+			"61AA3DA010E8E8406C656BC477A7A7189895E7E840CDFE8FF42307BA",
+			"BC814050DAB5D23770879494F9E0A680DC1AF7161991BDE692B10101")
+		testRFC6979(t, elliptic.P224(),
+			"F220266E1105BFE3083E03EC7A3A654651F45E37167E88600BF257C1",
+			"00CF08DA5AD719E42707FA431292DEA11244D64FC51610D94B130D6C",
+			"EEAB6F3DEBE455E3DBF85416F7030CBD94F34F2D6F232C69F3C1385A",
+			"test",
+			"AD04DDE87B84747A243A631EA47A1BA6D1FAA059149AD2440DE6FBA6",
+			"178D49B1AE90E3D8B629BE3DB5683915F4E8C99FDF6E666CF37ADCFD")
+	})
+	t.Run("P-256", func(t *testing.T) {
+		// This vector was bruteforced to find a message that causes the
+		// generation of k to loop. It was checked against
+		// github.com/codahale/rfc6979 (https://go.dev/play/p/FK5-fmKf7eK),
+		// OpenSSL 3.2.0 (https://github.com/openssl/openssl/pull/23130),
+		// and python-ecdsa:
+		//
+		//    ecdsa.keys.SigningKey.from_secret_exponent(
+		//        0xC9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721,
+		//        ecdsa.curves.curve_by_name("NIST256p"), hashlib.sha256).sign_deterministic(
+		//        b"wv[vnX", hashlib.sha256, lambda r, s, order: print(hex(r), hex(s)))
+		//
+		testRFC6979(t, elliptic.P256(),
+			"C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721",
+			"60FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB6",
+			"7903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299",
+			"wv[vnX",
+			"EFD9073B652E76DA1B5A019C0E4A2E3FA529B035A6ABB91EF67F0ED7A1F21234",
+			"3DB4706C9D9F4A4FE13BB5E08EF0FAB53A57DBAB2061C83A35FA411C68D2BA33")
+
+		// The remaining vectors are from RFC 6979.
+		testRFC6979(t, elliptic.P256(),
+			"C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721",
+			"60FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB6",
+			"7903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299",
+			"sample",
+			"EFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716",
+			"F7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8")
+		testRFC6979(t, elliptic.P256(),
+			"C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721",
+			"60FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB6",
+			"7903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299",
+			"test",
+			"F1ABB023518351CD71D881567B1EA663ED3EFCF6C5132B354F28D3B0B7D38367",
+			"019F4113742A2B14BD25926B49C649155F267E60D3814B4C0CC84250E46F0083")
+	})
+	t.Run("P-384", func(t *testing.T) {
+		testRFC6979(t, elliptic.P384(),
+			"6B9D3DAD2E1B8C1C05B19875B6659F4DE23C3B667BF297BA9AA47740787137D896D5724E4C70A825F872C9EA60D2EDF5",
+			"EC3A4E415B4E19A4568618029F427FA5DA9A8BC4AE92E02E06AAE5286B300C64DEF8F0EA9055866064A254515480BC13",
+			"8015D9B72D7D57244EA8EF9AC0C621896708A59367F9DFB9F54CA84B3F1C9DB1288B231C3AE0D4FE7344FD2533264720",
+			"sample",
+			"21B13D1E013C7FA1392D03C5F99AF8B30C570C6F98D4EA8E354B63A21D3DAA33BDE1E888E63355D92FA2B3C36D8FB2CD",
+			"F3AA443FB107745BF4BD77CB3891674632068A10CA67E3D45DB2266FA7D1FEEBEFDC63ECCD1AC42EC0CB8668A4FA0AB0")
+		testRFC6979(t, elliptic.P384(),
+			"6B9D3DAD2E1B8C1C05B19875B6659F4DE23C3B667BF297BA9AA47740787137D896D5724E4C70A825F872C9EA60D2EDF5",
+			"EC3A4E415B4E19A4568618029F427FA5DA9A8BC4AE92E02E06AAE5286B300C64DEF8F0EA9055866064A254515480BC13",
+			"8015D9B72D7D57244EA8EF9AC0C621896708A59367F9DFB9F54CA84B3F1C9DB1288B231C3AE0D4FE7344FD2533264720",
+			"test",
+			"6D6DEFAC9AB64DABAFE36C6BF510352A4CC27001263638E5B16D9BB51D451559F918EEDAF2293BE5B475CC8F0188636B",
+			"2D46F3BECBCC523D5F1A1256BF0C9B024D879BA9E838144C8BA6BAEB4B53B47D51AB373F9845C0514EEFB14024787265")
+	})
+	t.Run("P-521", func(t *testing.T) {
+		testRFC6979(t, elliptic.P521(),
+			"0FAD06DAA62BA3B25D2FB40133DA757205DE67F5BB0018FEE8C86E1B68C7E75CAA896EB32F1F47C70855836A6D16FCC1466F6D8FBEC67DB89EC0C08B0E996B83538",
+			"1894550D0785932E00EAA23B694F213F8C3121F86DC97A04E5A7167DB4E5BCD371123D46E45DB6B5D5370A7F20FB633155D38FFA16D2BD761DCAC474B9A2F5023A4",
+			"0493101C962CD4D2FDDF782285E64584139C2F91B47F87FF82354D6630F746A28A0DB25741B5B34A828008B22ACC23F924FAAFBD4D33F81EA66956DFEAA2BFDFCF5",
+			"sample",
+			"1511BB4D675114FE266FC4372B87682BAECC01D3CC62CF2303C92B3526012659D16876E25C7C1E57648F23B73564D67F61C6F14D527D54972810421E7D87589E1A7",
+			"04A171143A83163D6DF460AAF61522695F207A58B95C0644D87E52AA1A347916E4F7A72930B1BC06DBE22CE3F58264AFD23704CBB63B29B931F7DE6C9D949A7ECFC")
+		testRFC6979(t, elliptic.P521(),
+			"0FAD06DAA62BA3B25D2FB40133DA757205DE67F5BB0018FEE8C86E1B68C7E75CAA896EB32F1F47C70855836A6D16FCC1466F6D8FBEC67DB89EC0C08B0E996B83538",
+			"1894550D0785932E00EAA23B694F213F8C3121F86DC97A04E5A7167DB4E5BCD371123D46E45DB6B5D5370A7F20FB633155D38FFA16D2BD761DCAC474B9A2F5023A4",
+			"0493101C962CD4D2FDDF782285E64584139C2F91B47F87FF82354D6630F746A28A0DB25741B5B34A828008B22ACC23F924FAAFBD4D33F81EA66956DFEAA2BFDFCF5",
+			"test",
+			"00E871C4A14F993C6C7369501900C4BC1E9C7B0B4BA44E04868B30B41D8071042EB28C4C250411D0CE08CD197E4188EA4876F279F90B3D8D74A3C76E6F1E4656AA8",
+			"0CD52DBAA33B063C3A6CD8058A1FB0A46A4754B034FCC644766CA14DA8CA5CA9FDE00E88C1AD60CCBA759025299079D7A427EC3CC5B619BFBC828E7769BCD694E86")
+	})
+}
+
+func testRFC6979(t *testing.T, curve elliptic.Curve, D, X, Y, msg, r, s string) {
+	d := fromHex(D)
+	size := (curve.Params().BitSize + 7) / 8
+	priv, err := ParseRawPrivateKey(curve, d.FillBytes(make([]byte, size, context.temp)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, y := fromHex(X), fromHex(Y)
+	if !bytes.Equal(priv.PublicKey.fips.Bytes(), uncompressed(curve, &x, &y)) {
+		t.Error("another public key")
+	}
+	h := sha256.Sum256(strings.Bytes(msg, context.temp))
+	sig, err := priv.Sign(nil, h[:], crypto.SHA256, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ri, si := fromHex(r), fromHex(s)
+	expected := encodeSignature(ri.Bytes(context.temp), si.Bytes(context.temp), context.temp)
+	if !bytes.Equal(sig, expected) {
+		t.Errorf("signature mismatch:\n got: %x\nwant: %x", sig, expected)
+	}
+}
+
+func TestParseAndBytesRoundTrip(t *testing.T) {
+	testAllCurves(t, testParseAndBytesRoundTrip)
+}
+
+func testParseAndBytesRoundTrip(t *testing.T, curve elliptic.Curve) {
+	priv := newKey(t, curve)
+
+	b, err := priv.PublicKey.Bytes(context.temp)
+	if err != nil {
+		t.Fatalf("failed to serialize private key's public key: %v", err)
+	}
+	if b[0] != 4 {
+		t.Fatalf("public key bytes doesn't start with 0x04 (uncompressed format)")
+	}
+	p, err := ParseUncompressedPublicKey(curve, b)
+	if err != nil {
+		t.Fatalf("failed to parse private key's public key: %v", err)
+	}
+	if !priv.PublicKey.Equal(&p) {
+		t.Errorf("parsed private key's public key doesn't match original")
+	}
+
+	bk, err := priv.Bytes(context.temp)
+	if err != nil {
+		t.Fatalf("failed to serialize private key: %v", err)
+	}
+	k, err := ParseRawPrivateKey(curve, bk)
+	if err != nil {
+		t.Fatalf("failed to parse private key: %v", err)
+	}
+	if !priv.Equal(&k) {
+		t.Errorf("parsed private key doesn't match original")
+	}
+
+	if curve != elliptic.P224() {
+		privECDH, err := priv.ECDH()
+		if err != nil {
+			t.Fatalf("failed to convert private key to ECDH: %v", err)
+		}
+
+		pp, err := privECDH.Curve().NewPublicKey(b)
+		if err != nil {
+			t.Fatalf("failed to parse with ECDH: %v", err)
+		}
+		if !privECDH.PublicKey().Equal(&pp) {
+			t.Errorf("parsed ECDH public key doesn't match original")
+		}
+		if !bytes.Equal(b, pp.Bytes(context.temp)) {
+			t.Errorf("encoded ECDH public key doesn't match Bytes")
+		}
+		pubECDH, err := priv.PublicKey.ECDH()
+		if err != nil || !pubECDH.Equal(&pp) {
+			t.Errorf("the public key converted to ECDH is another: %v", err)
+		}
+
+		kk, err := privECDH.Curve().NewPrivateKey(bk)
+		if err != nil {
+			t.Fatalf("failed to parse with ECDH: %v", err)
+		}
+		if !privECDH.Equal(&kk) {
+			t.Errorf("parsed ECDH private key doesn't match original")
+		}
+		if !bytes.Equal(bk, kk.Bytes(context.temp)) {
+			t.Errorf("encoded ECDH private key doesn't match Bytes")
+		}
+	}
+}
+
+func TestInvalidPublicKeys(t *testing.T) {
+	testAllCurves(t, testInvalidPublicKeys)
+}
+
+// (Go also puts such coordinates into a PublicKey and asks for its Bytes. Here no
+// key can have them.)
+func testInvalidPublicKeys(t *testing.T, curve elliptic.Curve) {
+	refused := func(what string, b []byte) {
+		if _, err := ParseUncompressedPublicKey(curve, b); err == nil || !err.HasRoute(ParseUncompressedPublicKey.InvalidPublicKey) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	size := (curve.Params().BitSize + 7) / 8
+
+	// Infinity
+	refused("infinity", []byte{0})
+	b := make([]byte, 1+2*size, context.temp)
+	b[0] = 4
+	refused("infinity", b)
+
+	// NotOnCurve
+	k := newKey(t, curve)
+	point := k.PublicKey.fips.Bytes()
+	copy(b, point)
+	b[size] ^= 1
+	refused("not on curve", b)
+
+	// Compressed
+	compressed := make([]byte, 1+size, context.temp)
+	copy(compressed, point)
+	compressed[0] = 2 | point[len(point)-1]&1
+	refused("compressed", compressed)
+
+	refused("nothing", nil)
+	refused("too short", point[:len(point)-1])
+}
+
+func TestInvalidPrivateKeys(t *testing.T) {
+	testAllCurves(t, testInvalidPrivateKeys)
+}
+
+func testInvalidPrivateKeys(t *testing.T, curve elliptic.Curve) {
+	refused := func(what string, b []byte) {
+		if _, err := ParseRawPrivateKey(curve, b); err == nil || !err.HasRoute(ParseRawPrivateKey.InvalidPrivateKey) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	size := (curve.Params().BitSize + 7) / 8
+	b := make([]byte, size+3, context.temp)
+	refused("zero key", b[:size])
+
+	// Overflow
+	n, five := order(curve), big.NewInt(5, context.temp)
+	refused("the order", n.FillBytes(b[:size]))
+	refused("overflow key", n.Add(&n, &five).FillBytes(b[:size]))
+
+	// Length
+	refused("short key", []byte{1, 2, 3})
+	for i := range b {
+		b[i] = 1
+	}
+	refused("long key", b)
+}
+
+// TestKeyGenerationVectors tests GenerateKey with the deterministic keygen
+// vectors of c2sp.org/det-keygen by replacing the default random source with
+// the specified DRBG.
+func TestKeyGenerationVectors(t *testing.T) {
+	type vector struct {
+		Curve string `json:"curve"`
+		Seed  []byte `json:"seed"`
+		PKCS8 []byte `json:"private_key_pkcs8"`
+	}
+	text, err := os.ReadFile("testdata/det-keygen.json", context.temp)
+	if err != nil {
+		t.Fatalf("failed to open det-keygen.json: %v", err)
+	}
+	var vectors [dynamic]vector
+	if err := json.Unmarshal(text, &vectors, context.temp); err != nil {
+		t.Fatalf("failed to decode keygen.json: %v", err)
+	}
+	if len(vectors) == 0 {
+		t.Error("no vectors")
+	}
+	for i, v := range vectors {
+		t.Run(fmt.SprintfIn(context.temp, "%s-%d", v.Curve, i), func(t *testing.T) {
+			var pers string
+			var curve elliptic.Curve
+			switch v.Curve {
+			case "secp224r1":
+				curve = elliptic.P224()
+				pers = "det ECDSA key gen P-224"
+			case "secp256r1":
+				curve = elliptic.P256()
+				pers = "det ECDSA key gen P-256"
+			case "secp384r1":
+				curve = elliptic.P384()
+				pers = "det ECDSA key gen P-384"
+			case "secp521r1":
+				curve = elliptic.P521()
+				pers = "det ECDSA key gen P-521"
+			default:
+				t.Fatalf("unknown curve: %q", v.Curve)
+			}
+			h := sha256.New()
+			drbg := ecdsa.TestingOnlyNewDRBG(&h, v.Seed, nil, strings.Bytes(pers, context.temp))
+			defer drbg.Free()
+			rng := keyGenTestReader{next: func(p []byte) {
+				drbg.Generate(p)
+			}}
+			priv, err := GenerateKey(curve, &rng)
+			if err != nil {
+				t.Fatalf("GenerateKey: %v", err)
+			}
+			d, point := parsePKCS8(t, v.PKCS8)
+			if !bytes.Equal(priv.fips.Bytes(), d) || !bytes.Equal(priv.PublicKey.fips.Bytes(), point) {
+				t.Errorf("another key:\n%x\nvs\n\n%x", priv.fips.Bytes(), d)
+			}
+		})
+	}
+}
+
+// parsePKCS8 returns the two parts of a key. (Go writes the key with crypto/x509
+// and compares the bytes.)
+func parsePKCS8(t *testing.T, der []byte) (d, point []byte) {
+	var key, algorithm, octets, ec, tagged cryptobyte.String
+	input := cryptobyte.String(der)
+	var version, ecVersion int
+	if !input.ReadASN1(&key, asn1.SEQUENCE) || !key.ReadASN1Integer(&version) ||
+		!key.ReadASN1(&algorithm, asn1.SEQUENCE) || !key.ReadASN1(&octets, asn1.OCTET_STRING) ||
+		!octets.ReadASN1(&ec, asn1.SEQUENCE) || !ec.ReadASN1Integer(&ecVersion) ||
+		!ec.ReadASN1Bytes(&d, asn1.OCTET_STRING) ||
+		!ec.ReadASN1(&tagged, asn1.Tag(1).ContextSpecific().Constructed()) ||
+		!tagged.ReadASN1BitStringAsBytes(&point) {
+		t.Fatal("no PKCS #8")
+	}
+	return d, point
+}
+
+type keyGenTestReader struct {
+	next func(p []byte)
+}
+
+func (r *keyGenTestReader) Read(p []byte) int cant {
+	r.next(p)
+	return len(p)
+}

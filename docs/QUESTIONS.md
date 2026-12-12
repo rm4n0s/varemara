@@ -2333,3 +2333,19 @@ That is 170 steps after the ones that are waiting now.
 - *There are no tags in `encoding/asn1`.* The functions of `crypto/x509` (21.12) that Go writes with `asn1.Unmarshal` get tags of their own.
 
 **If you choose otherwise.** Two functions with such tags, for example `asn1.ParseObjectIdentifier`, would be the place for `Structural` and `Syntax`; Go has them, but does not export them.
+
+## 159. ECDSA keys without `X`, `Y` and `D` (2026-12-12, step 21.9)
+
+**The question.** In Go a key has three numbers of `math/big`, the fields `X`, `Y` and `D`. Go has deprecated all three since 1.25 or before: a program that changes them gets a key that is none, and `math/big` is not constant in time. Here they would also make every key something that must be freed.
+
+**What I chose.** They are not there. A key has the encoding of its point and of its scalar as bytes, in fields that are not exported, and is a value without memory of its own, as the keys of `crypto/ecdh` and `crypto/ed25519`. A program makes keys with `ParseRawPrivateKey`, `ParseUncompressedPublicKey`, `GenerateKey` and `crypto/x509`, and writes them with `Bytes`. `Curve` is an exported field. A key whose curve or public part was changed is refused (`NoKey`).
+
+**If you choose otherwise.** With the three fields a key would own three numbers and have a `Free`, as the one of RSA, and every signature would turn them into bytes and check them, for which Go has a cache.
+
+## 160. The reader of random bytes in `crypto/ecdsa` is used (2026-12-12, step 21.9)
+
+**The question.** Since Go 1.26 `ecdsa.GenerateKey(c, rand)` and the signing functions ignore `rand` and take the bytes of the system, unless `GODEBUG=cryptocustomrand=1` is set. Here the library does both: `crypto/ecdh` reads from its argument, and `crypto/rsa` ignores it in `GenerateKey` and in `EncryptPKCS1v15`, as Go does.
+
+**What I chose.** `crypto/ecdsa` reads from the reader, as `crypto/ecdh` does. `nil` is the system. A signature cannot give the key away when the reader is bad, since the nonce also depends on the key and on the hash. The tests of Go that need a reader of their own (`TestNonceSafety`, `TestKeyGenerationVectors`) then work without a setting.
+
+**If you choose otherwise.** Ignoring it is one line in three functions. RSA keeps its way because what it reads for a prime is not specified, so nobody can ask for the same key twice.

@@ -1,0 +1,87 @@
+// Keys and signatures over the four curves. The golden output is what the same
+// program prints in Go, with a reader that gives the same bytes.
+package main
+
+import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/sha256"
+	"fmt"
+	"math/big"
+	"strings"
+)
+
+// A counter is a reader whose bytes are a simple row of numbers.
+type counter struct{ next byte }
+
+func (c *counter) Read(b []byte) int cant {
+	for i := range b {
+		b[i] = c.next
+		c.next = c.next*5 + 17
+	}
+	return len(b)
+}
+
+var hashes = []crypto.Hash{
+	crypto.MD5, crypto.SHA1, crypto.SHA224, crypto.SHA256, crypto.SHA384, crypto.SHA512,
+	crypto.SHA512_224, crypto.SHA512_256, crypto.SHA3_224, crypto.SHA3_256, crypto.SHA3_384, crypto.SHA3_512,
+}
+
+func main() {
+	for _, c := range []elliptic.Curve{elliptic.P224(), elliptic.P256(), elliptic.P384(), elliptic.P521()} {
+		if err := show(c); err != nil {
+			fmt.Println(err.Trace())
+		}
+	}
+}
+
+func show(c elliptic.Curve) cant {
+	random := counter{next: 3}
+	key := try ecdsa.GenerateKey(c, &random)
+	d := try key.Bytes()
+	defer free(d)
+	pub := try key.PublicKey.Bytes()
+	defer free(pub)
+	fmt.Printf("%s of %d bits\nd %x\nq %x\n", c.Params().Name, c.Params().BitSize, d, pub)
+
+	again := try ecdsa.ParseRawPrivateKey(c, d)
+	peer := try ecdsa.ParseUncompressedPublicKey(c, pub)
+	fmt.Println(again.Equal(&key), peer.Equal(&key.PublicKey), again.Equal(&peer))
+
+	for _, h := range hashes {
+		try sign(&key, h, &random)
+	}
+
+	// Hashes of other lengths, down to one byte, and two numbers.
+	long := sha256.Sum256(d)
+	for _, n := range []int{1, 20, 28, 32} {
+		sig := try ecdsa.SignASN1(&random, &key, long[:n])
+		defer free(sig)
+		fmt.Println(n, len(sig) > 0, ecdsa.VerifyASN1(&peer, long[:n], sig), ecdsa.VerifyASN1(&peer, long[:n-1], sig))
+		fmt.Printf("%x\n", sig)
+	}
+	r, s := try ecdsa.Sign(&random, &key, long[:])
+	defer r.Free()
+	defer s.Free()
+	one := big.NewInt(1)
+	defer one.Free()
+	fmt.Println(&r, &s)
+	fmt.Println(ecdsa.Verify(&peer, long[:], &r, &s), ecdsa.Verify(&peer, long[:], &s, &r), ecdsa.Verify(&peer, long[:], &r, s.Add(&s, &one)))
+	freeAll(context.temp)
+}
+
+func sign(key *ecdsa.PrivateKey, h crypto.Hash, random *counter) cant {
+	f := h.New(context.temp)
+	_ = try f.Write(strings.Bytes("what is signed", context.temp))
+	digest := f.Sum(nil)
+	defer free(digest)
+	sig := try key.Sign(nil, digest[:], h)
+	defer free(sig)
+	hedged := try key.Sign(random, digest[:], h)
+	defer free(hedged)
+	fmt.Printf("%s\n%x\n%x\n", h.String(context.temp), sig, hedged)
+	ok := ecdsa.VerifyASN1(&key.PublicKey, digest[:], sig) && ecdsa.VerifyASN1(&key.PublicKey, digest[:], hedged)
+	digest[0] ^= 1
+	fmt.Println(ok, ecdsa.VerifyASN1(&key.PublicKey, digest[:], sig))
+}

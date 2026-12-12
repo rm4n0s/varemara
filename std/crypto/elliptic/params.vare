@@ -1,0 +1,25 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/elliptic/params.go and src/crypto/elliptic/nistec.go.
+
+package elliptic
+
+// CurveParams contains the parameters of an elliptic curve.
+type CurveParams struct {
+	BitSize int    // the size of the underlying field
+	Name    string // the canonical name of the curve
+}
+
+// Params returns curve, so that a *CurveParams is a [Curve].
+func (curve *CurveParams) Params() *CurveParams {
+	return curve
+}
+
+var (
+	p224 = CurveParams{Name: "P-224", BitSize: 224}
+	p256 = CurveParams{Name: "P-256", BitSize: 256}
+	p384 = CurveParams{Name: "P-384", BitSize: 384}
+	p521 = CurveParams{Name: "P-521", BitSize: 521}
+)

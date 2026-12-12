@@ -2532,3 +2532,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A mistake of the parser is gone:** `fail Full(noRoom, size: n)`, with a named constant as the message and a pair behind it, was refused, though SPEC §9.2 allows it (`testdata/run/21.11-fail-named-message`).
   - **`BuildError` and `MarshalASN1` are left out**, and `encoding/asn1` has no error tags (the question of this step).
   - **The flags of 21.1** for the packages under `std/crypto` are not in this branch; the checks have to be run again with them.
+
+## 21.9 `crypto/ecdsa`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.9-ecdsa
+- **Summary:** ECDSA over P-224, P-256, P-384 and P-521: keys, random and deterministic signatures in ASN.1 form and as two numbers, and the names of the curves in `crypto/elliptic`.
+- **Main files:** `std/crypto/ecdsa`, `std/crypto/internal/ecdsa`, `std/crypto/elliptic`, each with its `PORT.md`; the program `testdata/run/21.9-ecdsa`; two questions.
+- **Tests:** 24 in `crypto/ecdsa`, 7 in `crypto/internal/ecdsa`, 1 in `crypto/elliptic`: 22 of Go's, 10 of Varemara's own. They pass natively, with gcc under the sanitizers, and with gcc and clang optimized. All 300 signatures of NIST's file were verified once; the suite takes every eighth of those with P-384 and P-521. `testdata/run/21.9-ecdsa` prints what the same program prints in Go, the random signatures too. Outside of the suite 1000 keys with their signatures went each way between this package and Go's, and both refused the same 32000 damaged signatures.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent for both:** `crypto/ecdsa` has all 17 exported names; of the 17 of `crypto/elliptic` 10 are named as left out, the arithmetic that Go has deprecated.
+  - **Step 21.11 was there before this one**, so `cryptobyte` was used as it is.
+  - **Curves of a program's own** are not supported. Go calculates with `math/big` for them, and has deprecated that.
+  - **Left out:** the vectors of Wycheproof, which Go reads from a module of its own; boring and the mode of FIPS 140-3. What Go's `TestEqual` does with `crypto/x509` is in the tests of step 21.12.
