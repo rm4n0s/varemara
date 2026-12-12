@@ -2222,3 +2222,39 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Main files:** `cmd/varemara/run.go`, `README.md`, `docs/GUIDE.md` (two examples more in "The library": expressions, and a process that fails), `docs/RELEASES.md`.
 - **Tests:** every package of tier 2 is in the list of `TestPortedPackages`, which asks that `portcheck` is silent for it. `docs/docs_test.go` builds and runs the new examples.
 - **Deviations and follow-ups:** none.
+
+## M19 review
+
+- **Date:** 2026-12-12
+- **Branch:** fix/m19-review
+- **Summary:** The review of milestone M19 reported 30 findings. Each bug was reproduced or read in the code, fixed, and has a test; what was only wrong in words or missing in the tests was corrected or added.
+- **Main files:** `std/os/exec/exec.vare`, `std/os/dirfs.vare`, `std/io/fs/sub.vare`, `std/path/filepath/symlink.vare`, `std/math/big/{intmarsh,ratmarsh,int}.vare`, `std/encoding/json/{stream,encode,decode}.vare`, `std/compress/{lzw,bzip2,gzip,zlib}`, `std/regexp/{onepass.vare,exec2_test.vare,testdata/re2-exhaustive.txt.bz2}` with `NOTICE`, `std/archive/{tar,zip}`, `std/destiny/{filter,load}.vare`, `internal/e2e/vtest_test.go`, `examples/outcomes/destiny.sh`, `docs/implemented-proofs/19.15-destiny.txt`, the `PORT.md` files, `std/README.md`, `docs/QUESTIONS.md`.
+- **Fixed, with its test:**
+  1. The error of a `big.Int` or `big.Rat` that fails to unmarshal itself was a block of the number's allocator: `TestUnmarshalErrorAllocator`.
+  2. A failed `Start` of `os/exec` freed the files of `StdinPipe`, `StdoutPipe` and `StderrPipe`, which the program still had: `TestFailedStartKeepsPipes`.
+  3. `Cmd.Free` waited for ever for a command that reads its input: `TestFreeClosesPipes`.
+  4. `os.CopyFS` wrote outside its directory for a path with `..`: `TestCopyFSOutside`.
+  5. A `json.Decoder` panicked with `nil error` after an error of its reader: `TestDecoderAfterReaderError`.
+  6. `lzw` and `bzip2` took a cut stream for a whole one when a `ByteReader` passed on the `EOF` of another reader: `TestCutByteReader` of each.
+  7. The threads of `os/exec` used the program's allocator while `Start` used it: `TestArenaAndThreads`, under the thread sanitizer. What the program writes into is now written one call at a time and with its own `context.allocator`; a `Stdin` is read with the heap as `context.allocator`.
+  8. Tags of `os`, `io/fs` and `path/filepath` stood on functions that are not exported, where no program could name them; they stand on the exported ones. The tests name them.
+  9. `TestRE2Exhaustive` is ported. It reads every 100th regexp of the file; with `VAREMARA_RE2_ALL` set it reads all, and all 5,716,884 cases passed with clang and the optimizer.
+  10. The proof of step 19.15 was made and read.
+  11. `omitzero` kept -0; 12. a field of type `encoding.TextMarshaler` was written with `MarshalJSON`: `TestOmitZeroNegativeZero`, `TestTextMarshalerField`.
+  13. A map key that does not fit was reported before the error of its value: `TestBadMapKeyValue`.
+  14. `Reset` of a zero `gzip.Writer` or `zlib.Writer` left it without an allocator: `TestZeroWriter` of each.
+  15. `Environ` with a zero byte in `Dir` replaced a variable, or panicked: `TestEnvironNULDir`. 16. A failed `Start` took `Cmd.Err` away: `TestFailedStartKeepsErr`.
+  17. A signal without a name was written `signal`: `TestSignalWithoutName`. 18. `Getenv("A=B")` found a variable: `TestKeyWithEquals`.
+  19. `Glob` of a `Subtree` with a bad pattern had the tag of `path.Match`: a case in the tests of `io/fs`.
+  20. `ReadFile` of an empty file kept a block: `TestReadEmptyFile`.
+  21. `zip.NewReader` failed with `UnexpectedEOF` where Go returns `io.EOF`: `TestNewReaderEOF`.
+  22. `destiny -where loud=-0` took -0 for 0: cases in the tests of the command and of `10.6-ask`.
+  24. A one-pass `Regexp` kept the memory that it was made with: `TestOnePassWorkMemory`.
+  30. `GCD` left -0 in a factor, as Go does, which `And` panics on: `TestGCDZeroFactor`. `docs/QUESTIONS.md` 130 counted two wrong results of Go; this is a third.
+- **Fixed, found by another agent:** the examples in the doc comments of `os`, `os/exec` and `sort.Search` did not compile: an unused error of `Close` and of `fmt.Scanf`, and Go's `errors.Is` with `ErrDot`, which the library has not. `TestLibraryExamples` of `docs` compiles the ten blocks of code of these three files; the examples in other comments were read and are not compiled by a test.
+- **Tests and documents only:** 23. The comment and `PORT.md` of `archive/tar` say what short PAX records cost; `TestMemoryOfRecords` holds the number, and it passes also without the change, which is of words. 25. `TestShiftKeepsMatches` and `TestShiftOfHashChains` move the positions of the encoders down in the middle of a stream; they fail when that code is broken on purpose. 26. `std/os`, `std/bytes`, `std/strings`, `std/io` and `std/hash/crc32` run under the thread sanitizer too. 27. The test of `archive/tar` counts the headers also before an expected error. 28. The 16 rows of Go's `TestUnmarshal` are ported. 29. The tiers, counts and statements were checked and corrected.
+- **Answered instead:**
+  - **26, `std/math/big`:** it does start threads (`natconv_test.vare`, `wg.Go`), so it stays in the list.
+  - **`encoding/json` against the installed Go:** it is so. Go 1.27.3 builds `jsonv2` by default, and the port is of the other files. `std/encoding/json/PORT.md` says it, and `docs/QUESTIONS.md` 135 asks the owner.
+- **Tests:** the tests of the changed packages of the library passed natively, with gcc and the sanitizers, and with clang and the optimizer; those of the packages with threads also under the thread sanitizer. Every program of `testdata/run` and of `examples` passed in every variant (`TestRun`), and so did `testdata/vtest/10.*`, `go test` of `docs`, `cmd/portcheck`, `internal/build` and `internal/destinycompat`, the tests of `varemara destiny`, `go vet`, `gofmt` and `golangci-lint`. The whole of `go test ./...` was not run.
+- **Seen and left as they are,** none of them a finding of the review: `binary.ReadUvarint` knows the end of its input by one tag only, as `lzw` and `bzip2` did; `io.ReadAll` returns a block also when it read nothing, which it says; some tags of `archive/zip`, `math/big` and `testing/fstest` stand on functions that are not exported; `structName` of a struct type without a name is its text in `encoding/json`, where Go gives an empty one.
