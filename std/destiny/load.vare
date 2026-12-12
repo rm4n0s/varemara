@@ -705,7 +705,8 @@ func (r *lineReader) metadata() {
 					whole = false
 				}
 			}
-			if n, err := strconv.ParseInt(unsafe.String(&num[0], len(num)), 10, 64); whole && err == 0 {
+			// -0 is a float, which alone has a zero with a sign.
+			if n, err := strconv.ParseInt(unsafe.String(&num[0], len(num)), 10, 64); whole && err == 0 && (n != 0 || num[0] != '-') {
 				m.Kind = runtime.MetaInt
 				m.Bits = uint64(n)
 				break

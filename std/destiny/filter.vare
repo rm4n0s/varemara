@@ -522,6 +522,10 @@ func valueOf(v any) value {
 	return value{}
 }
 
+// bits returns the 64 bits of a number. Two numbers that JSON has a form for
+// are written alike exactly when their bits are the same: -0 is not 0.
+func bits(f float64) uint64 { return *(*uint64)(unsafe.Pointer(&f)) }
+
 // sameValue reports whether the two are equal as JSON. No value equals
 // nothing.
 func sameValue(a, b value) bool {
@@ -532,7 +536,7 @@ func sameValue(a, b value) bool {
 	case isBool:
 		return a.flag == b.flag
 	case isNumber:
-		return a.num == b.num
+		return bits(a.num) == bits(b.num)
 	case isRaw:
 		return a.text == b.text
 	case isText:
@@ -557,7 +561,7 @@ func sameValue(a, b value) bool {
 // A valueKey is a value as the key of a map: equal values have one key.
 type valueKey struct {
 	kind uint8
-	num  float64 // a number, or a bool as 0 or 1
+	num  uint64 // the bits of a number, or a bool as 0 or 1
 	text string  // a text; that of a tag is written into the tree once
 }
 
@@ -575,9 +579,7 @@ func (t *Tree) valueKey(l *Leaf, key string) (valueKey, bool) {
 			k.num = 1
 		}
 	case isNumber:
-		if v.num != 0 { // the two zeros are one number
-			k.num = v.num
-		}
+		k.num = bits(v.num)
 	case isRaw:
 		k.text = v.text
 	case isText:

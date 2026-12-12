@@ -302,8 +302,9 @@ func TestSequels_CompareValuesAsJSON(t *testing.T) {
 	}
 	free(sequels)
 
-	// A tag is the string that names it, the two zeros are one number,
-	// and a bool is itself.
+	// A tag is the string that names it, the two zeros are two values, as
+	// in the library, which compares them as the texts "-0" and "0", and a
+	// bool is itself.
 	other := destiny.NewTree()
 	defer other.Free()
 	func() {
@@ -330,10 +331,22 @@ func TestSequels_CompareValuesAsJSON(t *testing.T) {
 	}
 	free(sequels)
 	sequels = other.Sequels(route("Caught"), "thief")
-	if got := told(sequels); got != "[2>3:Caught 3>-]" {
+	if got := told(sequels); got != "[2>- 3>-]" {
 		t.Errorf("the two zeros: got %s", got)
 	}
 	free(sequels)
+	minus := 0.0
+	minus = -minus
+	for _, zero := range []float64{0, minus} {
+		part := other.Where("thief", zero)
+		leaves := part.Leaves(context.temp)
+		if len(leaves) != 1 {
+			t.Errorf("Where(thief, %v): %d leaves, want 1", zero, len(leaves))
+		} else if got, _ := leaves[0].Float("thief"); 1/got != 1/zero {
+			t.Errorf("Where(thief, %v): the leaf has %v", zero, got)
+		}
+		part.Free()
+	}
 	sequels = other.Sequels(flag.Flagged, "on")
 	if got := told(sequels); got != "[4>5:Flagged 4>- 5>-]" {
 		t.Errorf("bools: got %s", got)
