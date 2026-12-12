@@ -33,6 +33,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.StringVar(&opts.Keep, "keep", "", "")
 	fs.BoolVar(&opts.NoBoundsCheck, "no-bounds-check", false, "")
 	fs.BoolVar(&opts.NoFate, "no-fate", false, "")
+	fs.BoolVar(&opts.NoSIMD, "no-simd", false, "")
 	noCache := fs.Bool("no-cache", false, "")
 	cache := fs.String("cache", "", "")
 	timings := fs.Bool("timings", false, "")

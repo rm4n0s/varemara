@@ -11,21 +11,30 @@ import (
 // parameters.
 func (g *generator) signature(f *lower.Func) string {
 	var params []string
+	passed := func(t lower.Type, name string) string {
+		if wide(t) {
+			return g.passedType(t) + " " + name
+		}
+		return g.decl(t, name)
+	}
 	for i, p := range f.Params {
 		name := "p" + strconv.Itoa(i)
 		if g.locals != nil {
 			if n, ok := g.locals[p]; ok {
 				name = n
+				if wide(p.Type) {
+					name = "vr_p" + strconv.Itoa(i) // the function takes it apart
+				}
 			}
 		} else if !isReserved(p.Name) {
 			name = p.Name
 		}
-		params = append(params, g.decl(p.Type, name))
+		params = append(params, passed(p.Type, name))
 	}
 	if len(params) == 0 {
 		params = []string{"void"}
 	}
-	return g.decl(f.Result, g.symbols[f]) + "(" + strings.Join(params, ", ") + ")"
+	return passed(f.Result, g.symbols[f]) + "(" + strings.Join(params, ", ") + ")"
 }
 
 // function writes the definition of a function: its locals, declared at
@@ -52,13 +61,18 @@ func (g *generator) function(f *lower.Func) {
 	g.lineDirective()
 	g.printf("%s%s {\n", g.storage(f), g.signature(f))
 	g.depth = 1
+	for i, p := range f.Params {
+		if wide(p.Type) {
+			g.linef("%s = VR_TAKE(%s, vr_p%d);", g.decl(p.Type, g.locals[p]), g.typeName(p.Type), i)
+		}
+	}
 	for _, l := range f.Locals {
 		if lower.Sizeof(l.Type) == 0 {
 			g.linef("%s;", g.decl(l.Type, g.locals[l]))
 			continue
 		}
 		switch l.Type.(type) {
-		case *lower.Struct, *lower.Array:
+		case *lower.Struct, *lower.Array, *lower.Vec:
 			g.linef("%s = %s;", g.decl(l.Type, g.locals[l]), zeroValue(l.Type))
 		case *lower.Bool:
 			g.linef("%s = false;", g.decl(l.Type, g.locals[l]))
@@ -124,6 +138,9 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 		case *lower.IndexOf:
 			place(p.X, asValue)
 			expr(p.Index)
+		case *lower.VecElem:
+			place(p.X, asValue)
+			expr(p.Index)
 		}
 	}
 	expr = func(e lower.Expr) {
@@ -139,6 +156,10 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 			expr(e.Y)
 		case *lower.Convert:
 			expr(e.X)
+		case lower.VecExpr:
+			for _, x := range e.Operands() {
+				expr(x)
+			}
 		}
 	}
 	stmts = func(list []lower.Stmt) {
@@ -168,6 +189,12 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				expr(s.Addr)
 				for _, a := range s.Args {
 					expr(a)
+				}
+			case *lower.VecStore:
+				expr(s.Ptr)
+				expr(s.X)
+				if s.Len != nil {
+					expr(s.Len)
 				}
 			case *lower.If:
 				expr(s.Cond)
@@ -234,9 +261,12 @@ func (g *generator) stmt(s lower.Stmt) {
 	case *lower.CallStmt:
 		var args []string
 		for _, a := range s.Args {
-			args = append(args, g.value(a))
+			args = append(args, g.passed(a))
 		}
 		call := g.callee(s.Fn) + "(" + strings.Join(args, ", ") + ")"
+		if s.Dst != nil && wide(s.Dst.Type()) {
+			call = "VR_TAKE(" + g.typeName(s.Dst.Type()) + ", " + arg(call) + ")"
+		}
 		if s.Dst != nil && lower.Sizeof(s.Dst.Type()) != 0 {
 			call = unwrap(g.place(s.Dst)) + " = " + call
 		}
@@ -244,6 +274,9 @@ func (g *generator) stmt(s lower.Stmt) {
 
 	case *lower.Atomic:
 		g.atomic(s)
+
+	case *lower.VecStore:
+		g.vecStore(s)
 
 	case *lower.If:
 		g.linef("if (%s) {", g.value(s.Cond))
@@ -279,7 +312,7 @@ func (g *generator) stmt(s lower.Stmt) {
 
 	case *lower.Return:
 		if s.Value != nil && lower.Sizeof(s.Value.Type()) != 0 {
-			g.linef("return %s;", g.value(s.Value))
+			g.linef("return %s;", g.passed(s.Value))
 		} else if s.Value != nil {
 			g.linef("return (%s){};", g.typeName(s.Value.Type()))
 		} else {

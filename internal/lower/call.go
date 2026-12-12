@@ -28,6 +28,9 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	if l.info.Types[e.Fun].IsType() {
 		return []Expr{l.conversion(e)}
 	}
+	if f, recv := l.vectorFunc(e); f != nil {
+		return l.vectorCall(e, f, recv)
+	}
 	if b := l.builtinName(e); b != "" {
 		return l.builtin(e, b)
 	}

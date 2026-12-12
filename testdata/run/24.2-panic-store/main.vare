@@ -1,0 +1,13 @@
+// Storing a vector in a slice that has no room for it is a panic, and
+// nothing is written.
+package main
+
+import "simd"
+
+func main() {
+	var data [40]byte
+	v := simd.SplatU8x32(7)
+	v.Store(data[8:])
+	println(data[7], data[8], data[39])
+	v.Store(data[9:])
+}

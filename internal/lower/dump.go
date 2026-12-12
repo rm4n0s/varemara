@@ -57,6 +57,9 @@ func (d *dumper) program(p *Program) {
 		if t.Packed {
 			packed = "packed "
 		}
+		if t.Vec != nil {
+			packed = "align " + strconv.FormatInt(Alignof(t), 10) + " "
+		}
 		d.printf("type %s %sstruct {", t.Name, packed)
 		d.depth++
 		for _, f := range t.Fields {
@@ -199,6 +202,12 @@ func (d *dumper) stmt(s Stmt) {
 			args = append(args, exprString(a))
 		}
 		d.printf("panic %s(%s)", s.Kind, strings.Join(args, ", "))
+	case *VecStore:
+		line := "store(" + exprString(s.Ptr) + ", " + exprString(s.X)
+		if s.Len != nil {
+			line += ", " + exprString(s.Len)
+		}
+		d.printf("%s)", line)
 	default:
 		d.printf("?%T", s)
 	}
@@ -217,6 +226,8 @@ func placeString(p Place) string {
 		return atom(placeString(p.X)) + "." + p.X.Type().(*Struct).Fields[p.Index].Name
 	case *IndexOf:
 		return atom(placeString(p.X)) + "[" + exprString(p.Index) + "]"
+	case *VecElem:
+		return atom(placeString(p.X)) + ".[" + exprString(p.Index) + "]"
 	}
 	return fmt.Sprintf("?%T", p)
 }
@@ -261,6 +272,8 @@ func exprString(e Expr) string {
 		return e.Fn.Symbol
 	case *DataAddr:
 		return "&" + e.Data.Symbol
+	case VecExpr:
+		return vecString(e)
 	}
 	return fmt.Sprintf("?%T", e)
 }

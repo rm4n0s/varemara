@@ -22,7 +22,7 @@ func TestBuildCommand(t *testing.T) {
 	work := t.TempDir()
 	out := filepath.Join(work, "named")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"build", "-o", out, "-no-fate", buildData + "app"}, &stdout, &stderr); code != exitOK {
+	if code := run([]string{"build", "-o", out, "-no-fate", "-no-simd", buildData + "app"}, &stdout, &stderr); code != exitOK {
 		t.Fatalf("exit code %d: %s", code, stderr.String())
 	}
 	if stdout.Len() != 0 || stderr.Len() != 0 {

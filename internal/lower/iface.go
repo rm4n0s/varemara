@@ -216,8 +216,8 @@ func kindOf(t types.Type) int {
 		return KindPointer
 	case *types.Struct:
 		return KindStruct
-	case *types.Array:
-		return KindArray
+	case *types.Array, *types.Vector, *types.Mask:
+		return KindArray // SPEC §5.4: whoever walks a vector sees an array
 	case *types.Slice:
 		return KindSlice
 	case *types.Dynamic:

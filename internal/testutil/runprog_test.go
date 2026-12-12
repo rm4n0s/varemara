@@ -244,6 +244,33 @@ func main() {
 }
 `
 
+// TestNoSIMDVariants checks the variants with -no-simd: they are for the
+// programs with a file "simd" only, one for each way through C.
+func TestNoSIMDVariants(t *testing.T) {
+	dir := t.TempDir()
+	count := func() (with, without int) {
+		for _, v := range Variants(t) {
+			switch {
+			case v.Threads || !v.For(dir):
+			case v.NoSIMD:
+				with++
+			case !v.Native && v.Name != "native-libc":
+				without++
+			}
+		}
+		return with, without
+	}
+	if with, _ := count(); with != 0 {
+		t.Errorf("without the file simd: %d variants with -no-simd, want none", with)
+	}
+	if err := os.WriteFile(filepath.Join(dir, simdFile), []byte("This program has vectors.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if with, without := count(); with != without {
+		t.Errorf("with the file simd: %d variants with -no-simd for %d ways through C", with, without)
+	}
+}
+
 // TestThreadVariant checks the variant of the thread sanitizer: it is
 // for the programs with a file "tsan" only, and a program whose
 // threads use the same memory without a lock does not pass it.

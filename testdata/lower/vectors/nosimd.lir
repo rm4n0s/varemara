@@ -1,0 +1,259 @@
+func main_arith(ctx *Context, a simd_F32x4, b simd_F32x4) simd_F32x4 {
+	var frame Frame
+	var v simd_F32x4
+	var i int64
+	var v_1 simd_F32x4
+	var i_1 int64
+	var v_2 simd_F32x4
+	var v_3 simd_F32x4
+	var i_2 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_arith_step)
+	(*ctx).route = &frame
+	i = 0
+	loop L1 {
+		if (i >= 4) {
+			break L1
+		}
+		v.v[i] = -a.v[i]
+		i = (i + 1)
+	}
+	i_1 = 0
+	loop L2 {
+		if (i_1 >= 4) {
+			break L2
+		}
+		v_1.v[i_1] = (v.v[i_1] * b.v[i_1])
+		i_1 = (i_1 + 1)
+	}
+	v_2.v[0] = 1.0:float32
+	v_2.v[1] = 2.0:float32
+	v_2.v[2] = 3.0:float32
+	v_2.v[3] = 4.0:float32
+	i_2 = 0
+	loop L3 {
+		if (i_2 >= 4) {
+			break L3
+		}
+		v_3.v[i_2] = (v_1.v[i_2] + v_2.v[i_2])
+		i_2 = (i_2 + 1)
+	}
+	(*ctx).route = frame.parent
+	return v_3
+}
+
+func main_shifts(ctx *Context, v simd_U16x8, n int64) simd_U16x8 {
+	var frame Frame
+	var v_1 simd_U16x8
+	var i int64
+	var t uint64
+	var v_2 simd_U16x8
+	var i_1 int64
+	var v_3 simd_U16x8
+	var i_2 int64
+	var v_4 simd_U16x8
+	var i_3 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_shifts_step)
+	(*ctx).route = &frame
+	i = 0
+	loop L1 {
+		if (i >= 8) {
+			break L1
+		}
+		v_1.v[i] = (v.v[i] << 3:uint64)
+		i = (i + 1)
+	}
+	if (n < 0) {
+		panic NegativeShift(n)
+	}
+	t = convert(uint64, n)
+	i_1 = 0
+	loop L2 {
+		if (i_1 >= 8) {
+			break L2
+		}
+		v_2.v[i_1] = (v.v[i_1] >>? t)
+		i_1 = (i_1 + 1)
+	}
+	i_2 = 0
+	loop L3 {
+		if (i_2 >= 8) {
+			break L3
+		}
+		v_3.v[i_2] = (v_2.v[i_2] &^ v.v[i_2])
+		i_2 = (i_2 + 1)
+	}
+	i_3 = 0
+	loop L4 {
+		if (i_3 >= 8) {
+			break L4
+		}
+		v_4.v[i_3] = (v_1.v[i_3] | v_3.v[i_3])
+		i_3 = (i_3 + 1)
+	}
+	(*ctx).route = frame.parent
+	return v_4
+}
+
+func main_elements(ctx *Context, v simd_I32x4, i int64) simd_I32x4 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_elements_step)
+	(*ctx).route = &frame
+	if (convert(uint64, i) >= 4:uint64) {
+		panic IndexOutOfRange(i, 4)
+	}
+	v.v[i] = v.v[0]
+	@main_table[1] = v
+	(*ctx).route = frame.parent
+	return v
+}
+
+func main_memory(ctx *Context, s Slice) {
+	var frame Frame
+	var v simd_U8x32
+	var t *uint8
+	var v_1 simd_U8x32
+	var i int64
+	var w simd_U8x32
+	var t_1 Slice
+	var n int64
+	var t_2 *uint8
+	var v_2 simd_U8x32
+	var i_1 int64
+	var v_3 simd_U8x32
+	var i_2 int64
+	var t_3 *uint8
+	var i_3 int64
+	var t_4 uint8
+	var v_4 simd_U8x32
+	var i_4 int64
+	var t_5 Slice
+	var n_1 int64
+	var t_6 *uint8
+	var i_5 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_memory_step)
+	(*ctx).route = &frame
+	if (s.len < 32) {
+		panic IndexOutOfRange(31, s.len)
+	}
+	t = convert(*uint8, s.data)
+	i = 0
+	loop L1 {
+		if (i >= 32) {
+			break L1
+		}
+		v_1.v[i] = *(convert(*uint8, t) +ptr i)
+		i = (i + 1)
+	}
+	v = v_1
+	if (32:uint64 > convert(uint64, s.len)) {
+		panic SliceOutOfRange(32, s.len, s.cap)
+	}
+	t_1.data = convert(ptr, (convert(*uint8, s.data) +ptr 32))
+	t_1.len = (s.len - 32)
+	t_1.cap = (s.cap - 32)
+	n = 32
+	if (t_1.len < 32) {
+		n = t_1.len
+	}
+	t_2 = convert(*uint8, t_1.data)
+	v_2 = zero(simd_U8x32)
+	i_1 = 0
+	loop L2 {
+		if (i_1 >= n) {
+			break L2
+		}
+		v_2.v[i_1] = *(convert(*uint8, t_2) +ptr i_1)
+		i_1 = (i_1 + 1)
+	}
+	w = v_2
+	i_2 = 0
+	loop L3 {
+		if (i_2 >= 32) {
+			break L3
+		}
+		v_3.v[i_2] = (v.v[i_2] ^ w.v[i_2])
+		i_2 = (i_2 + 1)
+	}
+	if (s.len < 32) {
+		panic IndexOutOfRange(31, s.len)
+	}
+	t_3 = convert(*uint8, s.data)
+	i_3 = 0
+	loop L4 {
+		if (i_3 >= 32) {
+			break L4
+		}
+		*(convert(*uint8, t_3) +ptr i_3) = v_3.v[i_3]
+		i_3 = (i_3 + 1)
+	}
+	if (0:uint64 >= convert(uint64, s.len)) {
+		panic IndexOutOfRange(0, s.len)
+	}
+	t_4 = *convert(*uint8, s.data)
+	i_4 = 0
+	loop L5 {
+		if (i_4 >= 32) {
+			break L5
+		}
+		v_4.v[i_4] = t_4
+		i_4 = (i_4 + 1)
+	}
+	if (1:uint64 > convert(uint64, s.len)) {
+		panic SliceOutOfRange(1, s.len, s.cap)
+	}
+	t_5.data = convert(ptr, (convert(*uint8, s.data) +ptr 1))
+	t_5.len = (s.len - 1)
+	t_5.cap = (s.cap - 1)
+	n_1 = 32
+	if (t_5.len < 32) {
+		n_1 = t_5.len
+	}
+	t_6 = convert(*uint8, t_5.data)
+	i_5 = 0
+	loop L6 {
+		if (i_5 >= n_1) {
+			break L6
+		}
+		*(convert(*uint8, t_6) +ptr i_5) = v_4.v[i_5]
+		i_5 = (i_5 + 1)
+	}
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var buf [40]uint8
+	var t Slice
+	var t_1 simd_F32x4
+	var t_2 float32
+	var t_3 simd_U16x8
+	var t_4 uint16
+	var t_5 simd_I32x4
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	buf = zero([40]uint8)
+	t.data = convert(ptr, &buf)
+	t.len = 40
+	t.cap = 40
+	call main_memory(ctx, t)
+	t_1 = call main_arith(ctx, zero(simd_F32x4), zero(simd_F32x4))
+	t_2 = t_1.v[3]
+	t_3 = call main_shifts(ctx, zero(simd_U16x8), 2)
+	t_4 = t_3.v[1]
+	t_5 = call main_elements(ctx, @main_table[0], 2)
+	call internal__strconv_printFloat(ctx, convert(float64, t_2), 32)
+	call runtime_printSpace(ctx)
+	call runtime_printUint(ctx, convert(uint64, t_4))
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, convert(int64, t_5.v[1]))
+	call runtime_printNewline(ctx)
+	(*ctx).route = frame.parent
+	return
+}
+

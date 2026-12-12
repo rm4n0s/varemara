@@ -123,6 +123,9 @@ func TestNoMemory(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	want := testutil.ReadExpectation(t, noMemoryDir)
 	for _, v := range variants {
+		if v.NoSIMD {
+			continue // the program has no vectors
+		}
 		t.Run(v.Name, func(t *testing.T) {
 			t.Parallel()
 			got := testutil.BuildAndRun(t, compiler, noMemoryDir, v)

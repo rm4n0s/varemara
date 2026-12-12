@@ -164,6 +164,10 @@ func typeWord(t types.Type) (string, bool) {
 			}
 		}
 		return name, ok
+	case *types.Vector:
+		return "simd_" + t.Name(), true
+	case *types.Mask:
+		return "simd_" + t.Name(), true
 	case *types.Pointer:
 		w, ok := typeWord(t.Elem())
 		return "ptr_" + w, ok

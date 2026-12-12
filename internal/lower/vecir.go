@@ -1,0 +1,204 @@
+package lower
+
+import (
+	"strconv"
+
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+// The vectors of the lowered form (SPEC §5.4). Nothing of a processor is
+// here: each operation says what it does to every element, and a backend
+// writes it with the instructions that it may use. With Options.NoSIMD none
+// of these types and operations is in a program: a vector is then a Struct
+// with an array of its elements, and an operation is a loop (vector.go).
+//
+// A backend may write the text of an operand more than once where the
+// comment of the operation says that the operand is simple: a constant or a
+// variable.
+
+// Vec is a vector of N numbers: Elem is an *Int or a *Float, and the whole
+// has 128 or 256 bits. A mask is a Vec of integers without a sign, each with
+// all its bits set or with none. Element 0 is at the lowest address.
+type Vec struct {
+	Elem Type
+	N    int
+}
+
+func (*Vec) typ() {}
+
+// String returns the type as the dump writes it: float32x4.
+func (t *Vec) String() string { return t.Elem.String() + "x" + strconv.Itoa(t.N) }
+
+// maskOf returns the type of the mask of the vector type t.
+func maskOf(t *Vec) *Vec {
+	return &Vec{Elem: &Int{Bits: int(Sizeof(t.Elem)) * 8}, N: t.N}
+}
+
+// A VecExpr is an operation on vectors. Operands returns the values that it
+// works on.
+type VecExpr interface {
+	Expr
+	Operands() []Expr
+}
+
+// VecElem is the element Index of the vector in X, as a place: it is read
+// and assigned to, and has no address. The index lies in the vector.
+type VecElem struct {
+	X     Place
+	Index Expr
+}
+
+// VecBinary is an operation on two vectors of one type, element by element:
+// Add, Sub, Mul, Div of floats, And, Or, Xor and AndNot of integers, and the
+// comparisons, which give a mask.
+type VecBinary struct {
+	Op   Op
+	X, Y Expr
+}
+
+// VecUnary is an operation on one vector, element by element: Neg, or Compl
+// of integers.
+type VecUnary struct {
+	Op Op
+	X  Expr
+}
+
+// VecShift shifts every element of X by Count, a uint64: Shl, or Shr, which
+// fills the high bits of a signed element with its sign. Wide says that the
+// count may be the width of an element or more, as in Binary. Count is
+// simple.
+type VecShift struct {
+	Op    Op
+	X     Expr
+	Count Expr
+	Wide  bool
+}
+
+// VecSplat is the vector whose elements are all X, which is simple.
+type VecSplat struct {
+	Typ *Vec
+	X   Expr
+}
+
+// VecLit is the vector with the elements given, one for each.
+type VecLit struct {
+	Typ   *Vec
+	Elems []Expr
+}
+
+// VecLoad reads a vector from the memory at Ptr, a pointer to an element:
+// its address is a multiple of the size of an element and no more. With Len,
+// a number of elements from 0 to N, it reads as many and the others are
+// zero: no other memory is read. Len is simple, and nil for all.
+type VecLoad struct {
+	Typ *Vec
+	Ptr Expr
+	Len Expr
+}
+
+// VecStore is the statement that writes the vector X to the memory at Ptr,
+// or with Len its first elements, as VecLoad reads them.
+type VecStore struct {
+	At  source.Pos
+	Ptr Expr
+	X   Expr
+	Len Expr
+}
+
+// Pos returns the position in the source that the statement comes from.
+func (s *VecStore) Pos() source.Pos { return s.At }
+
+func (*VecStore) stmt() {}
+
+func (*VecElem) place() {}
+
+// Type returns the type of the value in the place.
+func (p *VecElem) Type() Type { return p.X.Type().(*Vec).Elem }
+
+// Type returns the type of the value.
+func (e *VecBinary) Type() Type {
+	if e.Op.IsComparison() {
+		return maskOf(e.X.Type().(*Vec))
+	}
+	return e.X.Type()
+}
+
+// Type returns the type of the value.
+func (e *VecUnary) Type() Type { return e.X.Type() }
+
+// Type returns the type of the value.
+func (e *VecShift) Type() Type { return e.X.Type() }
+
+// Type returns the type of the value.
+func (e *VecSplat) Type() Type { return e.Typ }
+
+// Type returns the type of the value.
+func (e *VecLit) Type() Type { return e.Typ }
+
+// Type returns the type of the value.
+func (e *VecLoad) Type() Type { return e.Typ }
+
+// Operands returns the values that the operation works on.
+func (e *VecBinary) Operands() []Expr { return []Expr{e.X, e.Y} }
+
+// Operands returns the values that the operation works on.
+func (e *VecUnary) Operands() []Expr { return []Expr{e.X} }
+
+// Operands returns the values that the operation works on.
+func (e *VecShift) Operands() []Expr { return []Expr{e.X, e.Count} }
+
+// Operands returns the values that the operation works on.
+func (e *VecSplat) Operands() []Expr { return []Expr{e.X} }
+
+// Operands returns the values that the operation works on.
+func (e *VecLit) Operands() []Expr { return e.Elems }
+
+// Operands returns the values that the operation works on.
+func (e *VecLoad) Operands() []Expr {
+	if e.Len == nil {
+		return []Expr{e.Ptr}
+	}
+	return []Expr{e.Ptr, e.Len}
+}
+
+func (*VecBinary) expr() {}
+func (*VecUnary) expr()  {}
+func (*VecShift) expr()  {}
+func (*VecSplat) expr()  {}
+func (*VecLit) expr()    {}
+func (*VecLoad) expr()   {}
+
+// vecString writes an operation on vectors for the dump.
+func vecString(e VecExpr) string {
+	switch e := e.(type) {
+	case *VecBinary:
+		return "(" + exprString(e.X) + " ." + e.Op.String() + " " + exprString(e.Y) + ")"
+	case *VecUnary:
+		return "." + e.Op.String() + atom(exprString(e.X))
+	case *VecShift:
+		op := e.Op.String()
+		if e.Wide {
+			op += "?"
+		}
+		return "(" + exprString(e.X) + " ." + op + " " + exprString(e.Count) + ")"
+	case *VecSplat:
+		return "splat(" + e.Typ.String() + ", " + exprString(e.X) + ")"
+	case *VecLit:
+		return e.Typ.String() + "{" + exprStrings(e.Elems) + "}"
+	case *VecLoad:
+		return "load(" + e.Typ.String() + ", " + exprStrings(e.Operands()) + ")"
+	}
+	return "?vector"
+}
+
+// exprStrings writes expressions with commas between them.
+func exprStrings(list []Expr) string {
+	s := ""
+	for i, e := range list {
+		if i > 0 {
+			s += ", "
+		}
+		s += exprString(e)
+	}
+	return s
+}

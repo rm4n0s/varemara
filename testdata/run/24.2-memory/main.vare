@@ -1,0 +1,198 @@
+// Loading and storing vectors (SPEC §5.4): at every address, from slices
+// that end where their memory ends, and parts of a vector for the end of
+// the data. Nothing outside the slice is read or written: the address
+// sanitizer looks on.
+package main
+
+import (
+	"simd"
+	"unsafe"
+)
+
+type vectors interface {
+	simd.I8x16 | simd.I16x8 | simd.I32x4 | simd.I64x2 | simd.U8x16 | simd.U16x8 | simd.U32x4 | simd.U64x2 | simd.F32x4 | simd.F64x2 |
+		simd.I8x32 | simd.I16x16 | simd.I32x8 | simd.I64x4 | simd.U8x32 | simd.U16x16 | simd.U32x8 | simd.U64x4 | simd.F32x8 | simd.F64x4
+}
+
+type number interface {
+	int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64 | float32 | float64
+}
+
+// The operations for one vector type.
+type Ops[V, E any] struct {
+	load      func(s []E) V
+	loadPart  func(s []E) V
+	store     func(v V, s []E)
+	storePart func(v V, s []E)
+}
+
+func check[V vectors, E number](name string, ops Ops[V, E]) {
+	var zero E
+	var v V
+	n := int(unsafe.Sizeof(v) / unsafe.Sizeof(zero))
+	wrong := 0
+	see := func(ok bool) {
+		if !ok {
+			wrong++
+		}
+	}
+
+	// Every offset from 0 to 63 bytes that an element can have.
+	offsets := 64 / int(unsafe.Sizeof(zero))
+	from, to := make([]E, offsets+n), make([]E, offsets+n)
+	defer free(from)
+	defer free(to)
+	for i := range from {
+		from[i] = E(i + 1)
+	}
+	for at := 0; at <= offsets; at++ {
+		v = ops.load(from[at:])
+		for i := range n {
+			see(v[i] == E(at+i+1))
+		}
+		for i := range to {
+			to[i] = 99
+		}
+		ops.store(v, to[at:])
+		for i, x := range to {
+			if i >= at && i < at+n {
+				see(x == from[i])
+			} else {
+				see(x == 99)
+			}
+		}
+	}
+
+	// Slices of every length, each with memory of its own that ends behind
+	// the last element.
+	for size := range n + 3 {
+		part := make([]E, size)
+		for i := range part {
+			part[i] = E(i + 1)
+		}
+		v = ops.loadPart(part)
+		for i := range n {
+			if i < size {
+				see(v[i] == E(i+1))
+			} else {
+				see(v[i] == 0)
+			}
+		}
+		all := ops.load(from[1:])
+		ops.storePart(all, part)
+		for i, x := range part {
+			if i < n {
+				see(x == E(i+2))
+			} else {
+				see(x == E(i+1))
+			}
+		}
+		if size >= n {
+			v = ops.load(part)
+			ops.store(v, part)
+			see(v[n-1] == E(n+1))
+		}
+		free(part)
+	}
+	v = ops.loadPart(nil)
+	ops.storePart(v, nil)
+	see(v[0] == 0 && v[n-1] == 0)
+
+	// A store over the memory that the vector was read from.
+	ops.store(ops.load(from[1:]), from)
+	for i := range n {
+		see(from[i] == E(i+2))
+	}
+	println(name, n, unsafe.Sizeof(v), unsafe.Alignof(v), wrong)
+}
+
+// shift moves the elements of s by one, through a pointer into s itself.
+func shift(s []int32) {
+	v := (*simd.I32x4)(unsafe.Pointer(&s[0]))
+	v.Store(s[1:])
+}
+
+func main() {
+	check("I8x16", Ops[simd.I8x16, int8]{
+		func(s []int8) simd.I8x16 { return simd.LoadI8x16(s) }, func(s []int8) simd.I8x16 { return simd.LoadPartI8x16(s) },
+		func(v simd.I8x16, s []int8) { v.Store(s) }, func(v simd.I8x16, s []int8) { v.StorePart(s) }})
+	check("I16x8", Ops[simd.I16x8, int16]{
+		func(s []int16) simd.I16x8 { return simd.LoadI16x8(s) }, func(s []int16) simd.I16x8 { return simd.LoadPartI16x8(s) },
+		func(v simd.I16x8, s []int16) { v.Store(s) }, func(v simd.I16x8, s []int16) { v.StorePart(s) }})
+	check("I32x4", Ops[simd.I32x4, int32]{
+		func(s []int32) simd.I32x4 { return simd.LoadI32x4(s) }, func(s []int32) simd.I32x4 { return simd.LoadPartI32x4(s) },
+		func(v simd.I32x4, s []int32) { v.Store(s) }, func(v simd.I32x4, s []int32) { v.StorePart(s) }})
+	check("I64x2", Ops[simd.I64x2, int64]{
+		func(s []int64) simd.I64x2 { return simd.LoadI64x2(s) }, func(s []int64) simd.I64x2 { return simd.LoadPartI64x2(s) },
+		func(v simd.I64x2, s []int64) { v.Store(s) }, func(v simd.I64x2, s []int64) { v.StorePart(s) }})
+	check("U8x16", Ops[simd.U8x16, uint8]{
+		func(s []uint8) simd.U8x16 { return simd.LoadU8x16(s) }, func(s []uint8) simd.U8x16 { return simd.LoadPartU8x16(s) },
+		func(v simd.U8x16, s []uint8) { v.Store(s) }, func(v simd.U8x16, s []uint8) { v.StorePart(s) }})
+	check("U16x8", Ops[simd.U16x8, uint16]{
+		func(s []uint16) simd.U16x8 { return simd.LoadU16x8(s) }, func(s []uint16) simd.U16x8 { return simd.LoadPartU16x8(s) },
+		func(v simd.U16x8, s []uint16) { v.Store(s) }, func(v simd.U16x8, s []uint16) { v.StorePart(s) }})
+	check("U32x4", Ops[simd.U32x4, uint32]{
+		func(s []uint32) simd.U32x4 { return simd.LoadU32x4(s) }, func(s []uint32) simd.U32x4 { return simd.LoadPartU32x4(s) },
+		func(v simd.U32x4, s []uint32) { v.Store(s) }, func(v simd.U32x4, s []uint32) { v.StorePart(s) }})
+	check("U64x2", Ops[simd.U64x2, uint64]{
+		func(s []uint64) simd.U64x2 { return simd.LoadU64x2(s) }, func(s []uint64) simd.U64x2 { return simd.LoadPartU64x2(s) },
+		func(v simd.U64x2, s []uint64) { v.Store(s) }, func(v simd.U64x2, s []uint64) { v.StorePart(s) }})
+	check("F32x4", Ops[simd.F32x4, float32]{
+		func(s []float32) simd.F32x4 { return simd.LoadF32x4(s) }, func(s []float32) simd.F32x4 { return simd.LoadPartF32x4(s) },
+		func(v simd.F32x4, s []float32) { v.Store(s) }, func(v simd.F32x4, s []float32) { v.StorePart(s) }})
+	check("F64x2", Ops[simd.F64x2, float64]{
+		func(s []float64) simd.F64x2 { return simd.LoadF64x2(s) }, func(s []float64) simd.F64x2 { return simd.LoadPartF64x2(s) },
+		func(v simd.F64x2, s []float64) { v.Store(s) }, func(v simd.F64x2, s []float64) { v.StorePart(s) }})
+	check("I8x32", Ops[simd.I8x32, int8]{
+		func(s []int8) simd.I8x32 { return simd.LoadI8x32(s) }, func(s []int8) simd.I8x32 { return simd.LoadPartI8x32(s) },
+		func(v simd.I8x32, s []int8) { v.Store(s) }, func(v simd.I8x32, s []int8) { v.StorePart(s) }})
+	check("I16x16", Ops[simd.I16x16, int16]{
+		func(s []int16) simd.I16x16 { return simd.LoadI16x16(s) }, func(s []int16) simd.I16x16 { return simd.LoadPartI16x16(s) },
+		func(v simd.I16x16, s []int16) { v.Store(s) }, func(v simd.I16x16, s []int16) { v.StorePart(s) }})
+	check("I32x8", Ops[simd.I32x8, int32]{
+		func(s []int32) simd.I32x8 { return simd.LoadI32x8(s) }, func(s []int32) simd.I32x8 { return simd.LoadPartI32x8(s) },
+		func(v simd.I32x8, s []int32) { v.Store(s) }, func(v simd.I32x8, s []int32) { v.StorePart(s) }})
+	check("I64x4", Ops[simd.I64x4, int64]{
+		func(s []int64) simd.I64x4 { return simd.LoadI64x4(s) }, func(s []int64) simd.I64x4 { return simd.LoadPartI64x4(s) },
+		func(v simd.I64x4, s []int64) { v.Store(s) }, func(v simd.I64x4, s []int64) { v.StorePart(s) }})
+	check("U8x32", Ops[simd.U8x32, uint8]{
+		func(s []uint8) simd.U8x32 { return simd.LoadU8x32(s) }, func(s []uint8) simd.U8x32 { return simd.LoadPartU8x32(s) },
+		func(v simd.U8x32, s []uint8) { v.Store(s) }, func(v simd.U8x32, s []uint8) { v.StorePart(s) }})
+	check("U16x16", Ops[simd.U16x16, uint16]{
+		func(s []uint16) simd.U16x16 { return simd.LoadU16x16(s) }, func(s []uint16) simd.U16x16 { return simd.LoadPartU16x16(s) },
+		func(v simd.U16x16, s []uint16) { v.Store(s) }, func(v simd.U16x16, s []uint16) { v.StorePart(s) }})
+	check("U32x8", Ops[simd.U32x8, uint32]{
+		func(s []uint32) simd.U32x8 { return simd.LoadU32x8(s) }, func(s []uint32) simd.U32x8 { return simd.LoadPartU32x8(s) },
+		func(v simd.U32x8, s []uint32) { v.Store(s) }, func(v simd.U32x8, s []uint32) { v.StorePart(s) }})
+	check("U64x4", Ops[simd.U64x4, uint64]{
+		func(s []uint64) simd.U64x4 { return simd.LoadU64x4(s) }, func(s []uint64) simd.U64x4 { return simd.LoadPartU64x4(s) },
+		func(v simd.U64x4, s []uint64) { v.Store(s) }, func(v simd.U64x4, s []uint64) { v.StorePart(s) }})
+	check("F32x8", Ops[simd.F32x8, float32]{
+		func(s []float32) simd.F32x8 { return simd.LoadF32x8(s) }, func(s []float32) simd.F32x8 { return simd.LoadPartF32x8(s) },
+		func(v simd.F32x8, s []float32) { v.Store(s) }, func(v simd.F32x8, s []float32) { v.StorePart(s) }})
+	check("F64x4", Ops[simd.F64x4, float64]{
+		func(s []float64) simd.F64x4 { return simd.LoadF64x4(s) }, func(s []float64) simd.F64x4 { return simd.LoadPartF64x4(s) },
+		func(v simd.F64x4, s []float64) { v.Store(s) }, func(v simd.F64x4, s []float64) { v.StorePart(s) }})
+
+	// Aligned for a vector, so that the pointer may point to one.
+	block := new([2]simd.I32x4)
+	defer free(block)
+	block[0] = simd.I32x4{1, 2, 3, 4}
+	s := (*[8]int32)(unsafe.Pointer(block))
+	shift(s[:])
+	println(s[0], s[1], s[2], s[3], s[4], s[5])
+
+	// What is stored at the end of a block: the vector and the slice as
+	// they are at the defer statement.
+	out := [4]float64{}
+	func() {
+		v := simd.F64x2{1, 2}
+		at := out[:]
+		defer v.Store(at)
+		v[0] = 9
+		at = at[2:]
+		defer v.StorePart(at[1:])
+		println(int(out[0]))
+	}()
+	println(int(out[0]), int(out[1]), int(out[2]), int(out[3]))
+}

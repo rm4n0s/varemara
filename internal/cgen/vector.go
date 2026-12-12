@@ -1,0 +1,174 @@
+package cgen
+
+import (
+	_ "embed"
+	"strconv"
+	"strings"
+
+	"github.com/rm4n0s/varemara/internal/lower"
+)
+
+// Vectors (SPEC §5.4) are the vector types that gcc and clang have: the
+// operators of C work on them element by element, and become the
+// instructions that the function may use.
+
+// preludeSimd is the part of the prelude for vectors. It is in the files of
+// the programs that have some.
+//
+//go:embed prelude_simd.h
+var preludeSimd string
+
+// psabi is for the programs with vectors, in either form: gcc and clang say
+// something where a vector of 256 bits, or a struct with its alignment, goes
+// to a function, since older compilers passed it in another way. No function
+// outside the program gets one (SPEC P23), and within it wide sees to it. And
+// a packed struct may have a vector at any address (SPEC §5): the program
+// reads and writes it there, and cannot take its address.
+const psabi = `
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Wpsabi"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Wpsabi"
+#pragma GCC diagnostic ignored "-Wpacked-not-aligned"
+#endif
+`
+
+// vecName returns the C name of the vector type t: vr_F32x4.
+func vecName(t *lower.Vec) string {
+	return "vr_" + lower.VecElemName(t.Elem) + "x" + strconv.Itoa(t.N)
+}
+
+// wide reports whether t is a vector of 256 bits, or a struct or an array
+// with nothing but one in it. C passes such a value in a register or not,
+// depending on the instructions that the function may use.
+func wide(t lower.Type) bool {
+	switch t := t.(type) {
+	case *lower.Vec:
+		return lower.Sizeof(t) == 32
+	case *lower.Array:
+		return t.Len == 1 && wide(t.Elem)
+	case *lower.Struct:
+		found := false
+		for _, f := range t.Fields {
+			switch {
+			case wide(f.Type):
+				found = true
+			case lower.Sizeof(f.Type) > 0:
+				return false
+			}
+		}
+		return found && lower.Sizeof(t) == 32
+	}
+	return false
+}
+
+// passedType returns the C type that a parameter or a result of the type t
+// has.
+func (g *generator) passedType(t lower.Type) string {
+	if wide(t) {
+		return "vr_pass"
+	}
+	return g.typeName(t)
+}
+
+// passed writes the value of e as an argument or as what a function returns.
+func (g *generator) passed(e lower.Expr) string {
+	if t := e.Type(); wide(t) {
+		return "VR_PASS(" + g.typeName(t) + ", " + arg(g.value(e)) + ")"
+	}
+	return g.value(e)
+}
+
+// arg writes the expression s as an argument of a macro. The commas of a
+// literal, "(vr_F32x4){1, 2, 3, 4}", would be the ones of the macro outside
+// parentheses.
+func arg(s string) string {
+	if strings.Contains(s, "{") {
+		return "(" + s + ")"
+	}
+	return s
+}
+
+// vecStore writes the statement that stores a vector.
+func (g *generator) vecStore(s *lower.VecStore) {
+	t := g.typeName(s.X.Type())
+	if s.Len != nil {
+		g.linef("VR_STORE_PART(%s, %s, %s, %s);", t, arg(g.value(s.Ptr)), arg(g.value(s.X)), g.value(s.Len))
+		return
+	}
+	g.linef("VR_STORE(%s, %s, %s);", t, arg(g.value(s.Ptr)), arg(g.value(s.X)))
+}
+
+// vector writes an operation on vectors as a C expression that can be the
+// operand of any operator.
+func (g *generator) vector(e lower.VecExpr) string {
+	t := g.typeName(e.Type())
+	switch e := e.(type) {
+	case *lower.VecBinary:
+		x, y := g.expr(e.X), g.expr(e.Y)
+		if e.Op == lower.AndNot {
+			return "(" + x + " & ~" + y + ")"
+		}
+		op := "(" + x + " " + cOps[e.Op] + " " + y + ")"
+		if e.Op.IsComparison() {
+			return "(" + t + ")" + op // C gives integers with a sign
+		}
+		return op
+
+	case *lower.VecUnary:
+		if e.Op == lower.Compl {
+			return "(~" + g.expr(e.X) + ")"
+		}
+		return "(-" + g.expr(e.X) + ")"
+
+	case *lower.VecShift:
+		return g.vecShift(e, t)
+
+	case *lower.VecSplat:
+		x := g.value(e.X)
+		return "(" + t + "){" + strings.Repeat(x+", ", e.Typ.N-1) + x + "}"
+
+	case *lower.VecLit:
+		elems := make([]string, len(e.Elems))
+		for i, x := range e.Elems {
+			elems[i] = g.value(x)
+		}
+		return "(" + t + "){" + strings.Join(elems, ", ") + "}"
+
+	case *lower.VecLoad:
+		if e.Len != nil {
+			return "VR_LOAD_PART(" + t + ", " + arg(g.value(e.Ptr)) + ", " + g.value(e.Len) + ")"
+		}
+		return "VR_LOAD(" + t + ", " + arg(g.value(e.Ptr)) + ")"
+	}
+	return "/* ? */"
+}
+
+// vecShift writes a shift of every element. C shifts a vector by a number,
+// which it takes as a number of the type of an element, so a count of the
+// width or more is looked at before it is cut to that type.
+func (g *generator) vecShift(e *lower.VecShift, t string) string {
+	vec := e.X.Type().(*lower.Vec)
+	elem := vec.Elem.(*lower.Int)
+	count := g.value(e.Count)
+	x := g.expr(e.X)
+	num := g.typeName(elem)
+	shr := e.Op == lower.Shr
+	if !shr && elem.Signed {
+		// To the left without a sign, where no bit can be lost wrongly.
+		u := &lower.Int{Bits: elem.Bits}
+		num = g.typeName(u)
+		x = "(" + vecName(&lower.Vec{Elem: u, N: vec.N}) + ")" + x
+	}
+	width := strconv.Itoa(elem.Bits)
+	op := " " + cOps[e.Op] + " "
+	if !e.Wide {
+		return "(" + t + ")(" + x + op + "(" + num + ")(" + count + "))"
+	}
+	if shr && elem.Signed {
+		// The sign fills the element: the same as one less than the width.
+		last := strconv.Itoa(elem.Bits - 1)
+		return "(" + x + op + "(" + num + ")((" + count + ") < " + width + " ? (" + count + ") : " + last + "))"
+	}
+	return "((" + count + ") < " + width + " ? (" + t + ")(" + x + op + "(" + num + ")(" + count + ")) : (" + t + "){0})"
+}

@@ -25,6 +25,8 @@ func (g *generator) place(p lower.Place) string {
 			return g.place(p.X) + ".a[" + strconv.FormatUint(c.Bits, 10) + "]"
 		}
 		return g.place(p.X) + ".a[" + g.value(p.Index) + "]"
+	case *lower.VecElem:
+		return g.place(p.X) + "[" + g.value(p.Index) + "]"
 	}
 	return "/* ? */"
 }
@@ -93,6 +95,8 @@ func (g *generator) expr(e lower.Expr) string {
 		return g.symbols[e.Fn]
 	case *lower.DataAddr:
 		return "(uint8_t *)" + g.symbols[e.Data]
+	case lower.VecExpr:
+		return g.vector(e)
 	}
 	return "/* ? */"
 }

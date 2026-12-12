@@ -63,6 +63,15 @@ func stable(x Expr) bool {
 		return stable(x.X) && stable(x.Y)
 	case *Convert:
 		return stable(x.X)
+	case *VecLoad:
+		return false
+	case VecExpr:
+		for _, y := range x.Operands() {
+			if !stable(y) {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }
@@ -78,6 +87,8 @@ func stablePlace(p Place) bool {
 	case *FieldOf:
 		return stablePlace(p.X)
 	case *IndexOf:
+		return stablePlace(p.X) && stable(p.Index)
+	case *VecElem:
 		return stablePlace(p.X) && stable(p.Index)
 	}
 	return false
@@ -130,6 +141,8 @@ func (l *lowerer) settlePlace(p Place) Place {
 		return &FieldOf{X: l.settlePlace(p.X), Index: p.Index}
 	case *IndexOf:
 		return &IndexOf{X: l.settlePlace(p.X), Index: l.settle(p.Index)}
+	case *VecElem:
+		return &VecElem{X: l.settlePlace(p.X), Index: l.settle(p.Index)}
 	}
 	return p
 }
@@ -163,6 +176,9 @@ func (l *lowerer) mayCall(e ast.Expr) bool {
 		}
 		if l.info.Types[call].Value != nil {
 			return false // a constant: unsafe.Sizeof(x), len of an array
+		}
+		if f, _ := l.vectorFunc(call); f != nil && f.Pure() {
+			return true // an operation on vectors
 		}
 		name, _ := unparen(call.Fun).(*ast.Ident)
 		if q := l.qualified(call.Fun); q != nil {
@@ -446,6 +462,14 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 		}
 		return &IndexOf{X: base, Index: l.index(index, intConst(t.Len()), t.Len())}
 
+	case *types.Vector:
+		base := l.place(e.X)
+		if later {
+			base = l.settlePlace(base)
+		}
+		n := int64(t.Len())
+		return l.vecElem(base, l.index(index, intConst(n), n))
+
 	case *types.Pointer:
 		arr, _ := t.Elem().Underlying().(*types.Array)
 		if arr == nil {
@@ -683,12 +707,18 @@ func (l *lowerer) unary(e *ast.UnaryExpr) Expr {
 		return &AddrOf{X: l.place(e.X)}
 	case token.Add:
 		return l.expr(e.X)
-	case token.Sub:
-		return &Unary{Op: Neg, X: l.expr(e.X)}
+	case token.Sub, token.Xor:
+		op := Neg
+		if e.Op == token.Xor {
+			op = Compl
+		}
+		x := l.expr(e.X)
+		if vecOf(x.Type()) != nil {
+			return l.vecUnary(op, x)
+		}
+		return &Unary{Op: op, X: x}
 	case token.Not:
 		return &Unary{Op: Not, X: l.expr(e.X)}
-	case token.Xor:
-		return &Unary{Op: Compl, X: l.expr(e.X)}
 	}
 	l.bug(e.Pos(), e)
 	return zero(l.typ(l.typeOf(e)))
@@ -726,6 +756,9 @@ func (l *lowerer) binary(e *ast.BinaryExpr) Expr {
 // arith returns "x op y" for an arithmetic operator, with the checks of
 // SPEC §7.1 emitted before it.
 func (l *lowerer) arith(op Op, x, y Expr) Expr {
+	if vecOf(x.Type()) != nil {
+		return l.vecArith(op, x, y)
+	}
 	switch op {
 	case Div, Rem:
 		if _, isInt := x.Type().(*Int); !isInt {
@@ -1305,6 +1338,12 @@ func (l *lowerer) compositeLit(e *ast.CompositeLit) Expr {
 	if v := l.listLit(e, t); v != nil {
 		return v
 	}
+	switch u := t.Underlying().(type) {
+	case *types.Vector:
+		return l.vecLit(e, u)
+	case *types.Mask:
+		return zero(l.typ(u)) // a mask has no other literal
+	}
 	local := l.newLocal("lit", l.typ(t))
 	local.Temp = true
 	place := &LocalRef{Local: local}
@@ -1431,6 +1470,11 @@ func (l *lowerer) fillParts(dst Place, e *ast.CompositeLit, t types.Type) {
 			l.element(&IndexOf{X: dst, Index: intConst(index)}, elt, u.Elem())
 			index++
 		}
+
+	case *types.Vector:
+		l.assign(dst, l.vecLit(e, u))
+	case *types.Mask:
+		// Zero, as dst is.
 
 	default:
 		l.bug(e.Pos(), e)

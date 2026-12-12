@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -146,6 +147,7 @@ type generator struct {
 	fields    map[*lower.Struct][]string // the C names of its fields
 	arrays    map[string]*arrayType      // the wrapper of every array type, by the text of the type
 	funcPtrs  map[string]string          // the typedef of every type of function pointer
+	vectors   bool                       // the program has vectors
 	order     []lower.Type               // the structs and arrays, each after what it holds by value
 	pending   []lower.Type               // types that are pointed to and not looked at yet
 	fnOrder   []*lower.FuncPtr           // the types of function pointers, in the order found
@@ -258,6 +260,8 @@ func (g *generator) visitType(t lower.Type) {
 		if t.Elem != nil {
 			g.visitPointee(t.Elem)
 		}
+	case *lower.Vec:
+		g.vectors = true
 	case *lower.Struct:
 		if g.ordered(t) {
 			return
@@ -340,6 +344,12 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 			for _, a := range s.Args {
 				g.visitExpr(a)
 			}
+		case *lower.VecStore:
+			g.visitExpr(s.Ptr)
+			g.visitExpr(s.X)
+			if s.Len != nil {
+				g.visitExpr(s.Len)
+			}
 		case *lower.If:
 			g.visitExpr(s.Cond)
 			g.visitStmts(s.Then)
@@ -369,6 +379,9 @@ func (g *generator) visitPlace(p lower.Place) {
 	case *lower.IndexOf:
 		g.visitPlace(p.X)
 		g.visitExpr(p.Index)
+	case *lower.VecElem:
+		g.visitPlace(p.X)
+		g.visitExpr(p.Index)
 	}
 }
 
@@ -390,12 +403,23 @@ func (g *generator) visitExpr(e lower.Expr) {
 	case *lower.Convert:
 		g.visitType(e.To)
 		g.visitExpr(e.X)
+	case lower.VecExpr:
+		g.vectors = true
+		for _, x := range e.Operands() {
+			g.visitExpr(x)
+		}
 	}
 }
 
 // file writes the whole C file.
 func (g *generator) file() {
 	g.printf("%s", prelude)
+	if g.vectors || slices.ContainsFunc(g.prog.Types, func(s *lower.Struct) bool { return s.Vec != nil }) {
+		g.printf("%s", psabi)
+	}
+	if g.vectors {
+		g.printf("%s", preludeSimd)
+	}
 
 	// The names of all struct types, so that any of them can be pointed
 	// to before it is defined.
@@ -407,12 +431,12 @@ func (g *generator) file() {
 	for _, t := range g.fnOrder {
 		var params []string
 		for _, p := range t.Params {
-			params = append(params, g.typeName(p))
+			params = append(params, g.passedType(p))
 		}
 		if len(params) == 0 {
 			params = []string{"void"}
 		}
-		g.printf("typedef %s (*%s)(%s);\n", g.typeName(t.Result), g.funcPtrs[t.String()], strings.Join(params, ", "))
+		g.printf("typedef %s (*%s)(%s);\n", g.passedType(t.Result), g.funcPtrs[t.String()], strings.Join(params, ", "))
 	}
 	for _, t := range g.order {
 		g.typeDef(t)
@@ -597,6 +621,10 @@ func (g *generator) typeDef(t lower.Type) {
 		if t.Packed {
 			packed = " __attribute__((packed))"
 		}
+		if t.Vec != nil {
+			// The elements of a vector, in a program without vectors.
+			packed = fmt.Sprintf(" __attribute__((aligned(%d)))", lower.Alignof(t))
+		}
 		g.printf("\nstruct%s %s {\n", packed, name)
 		for i, f := range t.Fields {
 			g.printf("    %s;\n", g.decl(f.Type, g.fields[t][i]))
@@ -619,12 +647,13 @@ func (g *generator) global0(v *lower.Global) {
 	}
 	_, isStruct := v.Type.(*lower.Struct)
 	_, isArray := v.Type.(*lower.Array)
+	_, isVec := v.Type.(*lower.Vec)
 	switch {
 	case v.Init != nil:
 		g.printf("%s = %s;\n", decl, g.static(v.Init))
 	case lower.Sizeof(v.Type) == 0:
 		g.printf("%s;\n", decl)
-	case isStruct || isArray:
+	case isStruct || isArray || isVec:
 		g.printf("%s = %s;\n", decl, zeroValue(v.Type))
 	default:
 		g.printf("%s = %s;\n", decl, g.constant(&lower.Const{Typ: v.Type}))
@@ -701,11 +730,13 @@ func partType(t lower.Type, i int) lower.Type {
 		}
 	case *lower.Array:
 		return t.Elem
+	case *lower.Vec:
+		return t.Elem
 	}
 	return nil
 }
 
-// zeroValue writes the zero value of the struct or array type t as the
+// zeroValue writes the zero value of the struct, array or vector type t as the
 // start value of a variable or of a compound literal: "{0}", and "{}" for a
 // type that starts with a part without a size, "[0]func()", in which the
 // zero of "{0}" has no place. Both compilers know the empty braces.
@@ -737,6 +768,8 @@ func (g *generator) staticZero(t lower.Type) string {
 	}
 	switch t := t.(type) {
 	case nil:
+		return "{0}"
+	case *lower.Vec:
 		return "{0}"
 	case *lower.Array:
 		// The struct around the array, and the array.

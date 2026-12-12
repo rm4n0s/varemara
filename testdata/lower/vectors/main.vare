@@ -1,0 +1,31 @@
+// Vectors (SPEC §5.4): what each operation becomes for a backend that has
+// them (main.lir), and as loops over the elements with -no-simd
+// (nosimd.lir).
+package main
+
+import "simd"
+
+var table = [2]simd.I32x4{{1, 2, 3, 4}, {}}
+
+func arith(a, b simd.F32x4) simd.F32x4 { return -a*b + simd.F32x4{1, 2, 3, 4} }
+
+func shifts(v simd.U16x8, n int) simd.U16x8 { return v<<3 | v>>n&^v }
+
+func elements(v simd.I32x4, i int) simd.I32x4 {
+	v[i] = v[0]
+	table[1] = v
+	return v
+}
+
+func memory(s []byte) {
+	v := simd.LoadU8x32(s)
+	w := simd.LoadPartU8x32(s[32:])
+	(v ^ w).Store(s)
+	simd.SplatU8x32(s[0]).StorePart(s[1:])
+}
+
+func main() {
+	var buf [40]byte
+	memory(buf[:])
+	println(arith(simd.F32x4{}, simd.F32x4{})[3], shifts(simd.U16x8{}, 2)[1], elements(table[0], 2)[1])
+}

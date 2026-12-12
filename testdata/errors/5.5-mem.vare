@@ -59,7 +59,7 @@ func arguments() {
 	a := mem.NewArena()                 // ERROR "not enough arguments in call to mem.NewArena: have (), want (uintptr, mem.Allocator)"
 	b := mem.NewArena(mem.Heap())       // ERROR "cannot use mem.Heap() (value of type mem.Allocator) as uintptr value in argument"
 	c := mem.NewArena(1*mem.KB, 2, 3)   // ERROR "too many arguments in call to mem.NewArena"
-	d := mem.NewPool(buf[:])            // ERROR "not enough arguments in call to mem.NewPool: have ([]byte), want ([]byte, uintptr)"
+	d := mem.NewPool(buf[:])            // ERROR "not enough arguments in call to mem.NewPool: have ([]byte), want ([]byte, uintptr, uintptr)"
 	e := mem.NewPool(buf, 16)           // ERROR "cannot use buf (variable of type [64]byte) as []byte value in argument"
 	f := mem.NewFixed()                 // ERROR "not enough arguments in call to mem.NewFixed"
 	g := mem.NewFixed(buf[:], 16)       // ERROR "too many arguments in call to mem.NewFixed"

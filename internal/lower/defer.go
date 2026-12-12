@@ -105,6 +105,14 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 	}
 	sc := l.scopes[len(l.scopes)-1]
 	d := &pending{pos: l.pos}
+	if f, recv := l.vectorFunc(call); f != nil && !f.Pure() {
+		// "defer v.Store(s)": the vector and the slice as they are now.
+		x, args := l.vectorOperands(call, f, recv)
+		x, s := l.settle(x), l.settle(args[0])
+		d.run = func() { l.vecStoreCall(f, x, s) }
+		sc.pending = append(sc.pending, d)
+		return
+	}
 	if name := l.builtinName(call); name != "" {
 		d.builtin, d.name = call, name
 		d.values = map[ast.Expr][]Expr{}

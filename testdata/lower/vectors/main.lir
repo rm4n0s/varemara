@@ -1,0 +1,119 @@
+func main_arith(ctx *Context, a float32x4, b float32x4) float32x4 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_arith_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
+	return ((.-a .* b) .+ float32x4{1.0:float32, 2.0:float32, 3.0:float32, 4.0:float32})
+}
+
+func main_shifts(ctx *Context, v uint16x8, n int64) uint16x8 {
+	var frame Frame
+	var t uint64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_shifts_step)
+	(*ctx).route = &frame
+	if (n < 0) {
+		panic NegativeShift(n)
+	}
+	t = convert(uint64, n)
+	(*ctx).route = frame.parent
+	return ((v .<< 3:uint64) .| ((v .>>? t) .&^ v))
+}
+
+func main_elements(ctx *Context, v int32x4, i int64) int32x4 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_elements_step)
+	(*ctx).route = &frame
+	if (convert(uint64, i) >= 4:uint64) {
+		panic IndexOutOfRange(i, 4)
+	}
+	v.[i] = v.[0]
+	@main_table[1] = v
+	(*ctx).route = frame.parent
+	return v
+}
+
+func main_memory(ctx *Context, s Slice) {
+	var frame Frame
+	var v uint8x32
+	var w uint8x32
+	var t Slice
+	var n int64
+	var t_1 uint8
+	var t_2 Slice
+	var n_1 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_memory_step)
+	(*ctx).route = &frame
+	if (s.len < 32) {
+		panic IndexOutOfRange(31, s.len)
+	}
+	v = load(uint8x32, convert(*uint8, s.data))
+	if (32:uint64 > convert(uint64, s.len)) {
+		panic SliceOutOfRange(32, s.len, s.cap)
+	}
+	t.data = convert(ptr, (convert(*uint8, s.data) +ptr 32))
+	t.len = (s.len - 32)
+	t.cap = (s.cap - 32)
+	n = 32
+	if (t.len < 32) {
+		n = t.len
+	}
+	w = load(uint8x32, convert(*uint8, t.data), n)
+	if (s.len < 32) {
+		panic IndexOutOfRange(31, s.len)
+	}
+	store(convert(*uint8, s.data), (v .^ w))
+	if (0:uint64 >= convert(uint64, s.len)) {
+		panic IndexOutOfRange(0, s.len)
+	}
+	t_1 = *convert(*uint8, s.data)
+	if (1:uint64 > convert(uint64, s.len)) {
+		panic SliceOutOfRange(1, s.len, s.cap)
+	}
+	t_2.data = convert(ptr, (convert(*uint8, s.data) +ptr 1))
+	t_2.len = (s.len - 1)
+	t_2.cap = (s.cap - 1)
+	n_1 = 32
+	if (t_2.len < 32) {
+		n_1 = t_2.len
+	}
+	store(convert(*uint8, t_2.data), splat(uint8x32, t_1), n_1)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var buf [40]uint8
+	var t Slice
+	var t_1 float32x4
+	var t_2 float32
+	var t_3 uint16x8
+	var t_4 uint16
+	var t_5 int32x4
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	buf = zero([40]uint8)
+	t.data = convert(ptr, &buf)
+	t.len = 40
+	t.cap = 40
+	call main_memory(ctx, t)
+	t_1 = call main_arith(ctx, zero(float32x4), zero(float32x4))
+	t_2 = t_1.[3]
+	t_3 = call main_shifts(ctx, zero(uint16x8), 2)
+	t_4 = t_3.[1]
+	t_5 = call main_elements(ctx, @main_table[0], 2)
+	call internal__strconv_printFloat(ctx, convert(float64, t_2), 32)
+	call runtime_printSpace(ctx)
+	call runtime_printUint(ctx, convert(uint64, t_4))
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, convert(int64, t_5.[1]))
+	call runtime_printNewline(ctx)
+	(*ctx).route = frame.parent
+	return
+}
+

@@ -119,6 +119,8 @@ func (g *generator) typeName(t lower.Type) string {
 		return g.structs[t]
 	case *lower.Array:
 		return g.arrays[t.String()].name
+	case *lower.Vec:
+		return vecName(t)
 	case *lower.FuncPtr:
 		return g.funcPtrs[t.String()]
 	}

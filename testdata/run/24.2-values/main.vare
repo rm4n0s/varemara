@@ -1,0 +1,250 @@
+// A vector is a value (SPEC §5.4): a parameter, a result, a field, an
+// element, a value of a map, a variable of a closure and of its clone, a
+// value in an interface, a type argument. Its address is a multiple of its
+// size, with the memory of every allocator too.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"simd"
+	"unsafe"
+)
+
+type Body struct {
+	name byte
+	pos  simd.F32x4
+	id   uint16
+	box  simd.F64x4
+	tail bool
+}
+
+// One holds a vector of 256 bits and nothing else.
+type One struct{ v simd.I32x8 }
+
+//vare:packed
+type Tight struct {
+	flag byte
+	v    simd.I32x4
+	last byte
+}
+
+type Color simd.F32x4
+
+func (c Color) scaled(f float32) Color { return c * Color(simd.SplatF32x4(f)) }
+
+// Constant data, and a value that is worked out when the program starts.
+var table = [...]simd.U16x8{{1, 2, 3, 4, 5, 6, 7, 8}, {}, {65535, 0, 1, 0, 1, 0, 1, 0}}
+var started = simd.SplatF64x4(half())
+var body = Body{name: 'b', pos: simd.F32x4{1, 2, 3, 4}, box: simd.F64x4{-1, 0.5, 0, 1e300}}
+
+func half() float64 { return 0.5 }
+
+func lerp(a, b simd.F32x4, t float32) simd.F32x4 { return a + (b-a)*simd.SplatF32x4(t) }
+
+func wide(n int, a simd.I64x4, b One, c [1]simd.F32x8, d Body) simd.I64x4 {
+	a[3] += int64(n)
+	return a + simd.SplatI64x4(int64(b.v[7]) + int64(c[0][1]) + int64(d.box[1]*2))
+}
+
+func one(v simd.I32x8) One { return One{v: v + v} }
+
+func two(v simd.U8x32) (simd.U8x32, int) { return v << 1, int(v[31]) }
+
+func tryIt(v simd.I32x8, ok bool) simd.I32x8 cant Refused {
+	if !ok {
+		fail Refused("refused", first: int(v[0]))
+	}
+	return v - simd.SplatI32x8(1)
+}
+
+type Shape interface{ Move(by simd.F64x4) simd.F64x4 }
+
+func (b *Body) Move(by simd.F64x4) simd.F64x4 {
+	b.box += by
+	return b.box
+}
+
+func last[T any](list []T) T { return list[len(list)-1] }
+
+func add[T simd.F32x4 | simd.F64x4](list ...T) T {
+	var sum T
+	for _, v := range list {
+		sum += v
+	}
+	return sum
+}
+
+var order [8]int
+var calls int
+
+func next(n int) int32 {
+	order[calls] = n
+	calls++
+	return int32(n)
+}
+
+func aligned(p unsafe.Pointer, v uintptr) bool { return uintptr(p)%v == 0 }
+
+// block holds what new, make, an array that grows and a map have from a.
+func block(name string, a mem.Allocator) {
+	byteBefore := new(byte, a)
+	p := new(simd.I32x8, a)
+	body := new(Body, a)
+	s := make([]simd.F64x4, 3, a)
+	ok := aligned(unsafe.Pointer(p), 32) && aligned(unsafe.Pointer(body), 32) && aligned(unsafe.Pointer(&s[0]), 32)
+	zero := (*p)[7] == 0 && s[2][3] == 0 && body.box[2] == 0
+	*p = simd.SplatI32x8(5)
+	for i := range s {
+		s[i] = simd.F64x4{1, 2, 3, float64(i)}
+	}
+	body.pos[2] = 4
+	println(name, ok, zero, (*p)[7], int(s[2][3]+s[1][0]), int(body.pos[2]), *byteBefore)
+	free(s, a)
+	free(body, a)
+	free(p, a)
+	free(byteBefore, a)
+}
+
+func grown(a mem.Allocator) {
+	list := make([dynamic]simd.U32x8, a)
+	defer free(list)
+	m := make(map[int]simd.I16x16, a)
+	defer free(m)
+	names := make(map[string]Body, a)
+	defer free(names)
+	ok := true
+	for i := range 40 {
+		list = append(list, simd.SplatU32x8(uint32(i)))
+		ok = ok && aligned(unsafe.Pointer(&list[0]), 32)
+		m[i] = simd.SplatI16x16(int16(-i))
+	}
+	m[7] += m[8]
+	gone := m[100]
+	names["a"] = body
+	b, found := names["a"]
+	_, missing := names["b"]
+	println("grown", ok, list[39][7], m[7][15], m[39][0], gone[3], int(b.pos[3]), found, missing)
+}
+
+func main() {
+	a, b := simd.F32x4{1, 2, 3, 4}, simd.SplatF32x4(10)
+	fmt.Println(lerp(a, b, 0.5), a, b)
+	f := lerp
+	fmt.Println(f(b, a, 2))
+
+	// 256 bits, in every shape that a function gets them in.
+	d := body
+	d.id = 3
+	fmt.Println(wide(1, simd.I64x4{1, 2, 3, 4}, One{simd.SplatI32x8(100)}, [1]simd.F32x8{{0, 1000, 0, 0, 0, 0, 0, 0}}, d), d)
+	fmt.Println(one(simd.I32x8{1, 2, 3, 4, 5, 6, 7, 8}).v)
+	v, n := two(simd.SplatU8x32(200))
+	fmt.Println(v, n)
+	g := one
+	fmt.Println(g(simd.SplatI32x8(-4)))
+	r, err := tryIt(simd.SplatI32x8(7), true)
+	fmt.Println(r, err == nil)
+	_, err = tryIt(simd.SplatI32x8(7), false)
+	fmt.Println(err.Message, err.Tag)
+	var shape Shape = &d
+	fmt.Println(shape.Move(simd.SplatF64x4(1)), d.box)
+	move := shape.Move
+	fmt.Println(move(simd.F64x4{1, 2, 3, 4}))
+
+	// Arrays, slices, and a copy that is a copy.
+	grid := [2][3]simd.I16x8{}
+	grid[1][2][7] = 5
+	i := 1
+	grid[i][i+1][i+5] -= 3
+	other := grid
+	other[1][2][7]++
+	row := grid[1][:]
+	fmt.Println(row, other[1][2], last(row))
+	t := Tight{flag: 1, last: 2}
+	t.v = simd.I32x4{1, 2, 3, 4}
+	t.v[2] *= 10
+	u := t
+	fmt.Println(u.v+t.v, t.flag, t.last, unsafe.Sizeof(t), unsafe.Offsetof(t.v))
+	fmt.Println(unsafe.Sizeof(d), unsafe.Alignof(d), unsafe.Offsetof(d.pos), unsafe.Offsetof(d.box))
+
+	// Closures.
+	total := simd.F64x4{}
+	sum := func(v simd.F64x4) simd.F64x4 {
+		total += v
+		return total
+	}
+	sum(simd.SplatF64x4(1))
+	copied := clone(sum)
+	sum(simd.SplatF64x4(1))
+	fmt.Println(copied(simd.SplatF64x4(5)), total)
+	free(copied)
+
+	// A type of the program, and data.
+	c := Color{1, 0.5, 0.25, 1}
+	fmt.Println(c.scaled(2), simd.F32x4(c)+a)
+	c[0] = 0
+	fmt.Printf("%v %#v %T %T\n", c, c, c, a)
+	fmt.Println(table, started, &body)
+	fmt.Println(add(a, a, b), add[simd.F64x4]())
+
+	// In an interface.
+	var x any = a
+	if v, ok := x.(simd.F32x4); ok {
+		fmt.Println("a vector:", v[1])
+	}
+	_, isOther := x.(simd.F64x2)
+	fmt.Println(isOther)
+	switch v := x.(type) {
+	case simd.I32x4:
+		fmt.Println("integers", v)
+	case simd.F32x4:
+		fmt.Println("floats", v)
+	}
+	fmt.Printf("%T %v %x\n", simd.Mask32x4{}, simd.Mask32x4{}, simd.U32x4{0, 1, 255, 1 << 31})
+
+	// From left to right.
+	w := simd.I32x4{next(3), next(1), next(2), next(4)}
+	w[next(1)] = w[next(0)] + next(7)
+	fmt.Println(w, order)
+	m := map[string]simd.I32x4{"a": w}
+	defer free(m)
+	m["b"] = m["a"] << 1
+	m["a"] -= m["b"]
+	fmt.Println(m)
+	p := &w
+	(*p)[3] = 0
+	fmt.Println(*p, w)
+	for _, v := range [...]simd.I64x2{{1, 2}, {3, 4}} {
+		v[0] = -v[0]
+		fmt.Println(v)
+	}
+
+	// Memory.
+	arena := mem.NewArena(4 * mem.KB)
+	block("arena", arena)
+	arena.Destroy()
+	var buf [2048]byte
+	fixed := mem.NewFixed(buf[:])
+	block("fixed", fixed.Allocator())
+	var small [300]byte
+	fallback := mem.NewStackFallback(small[:])
+	block("fallback", fallback.Allocator())
+	pool := mem.NewPool(buf[:], 250, 32)
+	block("pool", pool.Allocator())
+	narrow := mem.NewPool(buf[:], 250)
+	_, ok := new(simd.I32x8, narrow.Allocator())
+	_, small128 := new(simd.I32x4, narrow.Allocator())
+	println("narrow", ok, small128, pool.BlockSize(), narrow.BlockSize())
+	track := mem.NewTracking()
+	block("tracking", track)
+	println(track.Live())
+	locked := mem.NewLocked(track)
+	block("locked", locked)
+	locked.Destroy()
+	track.Destroy()
+	block("pages", mem.Pages())
+	block("heap", mem.Heap())
+	block("temp", context.temp)
+	grown(context.allocator)
+	grown(context.temp)
+}

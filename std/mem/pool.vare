@@ -10,31 +10,38 @@ import "unsafe"
 // the variable that holds it, so the variable must stay where it is.
 type Pool struct {
 	base      uintptr        // the first block
-	blockSize uintptr        // a multiple of poolAlign
+	blockSize uintptr        // a multiple of align
+	align     uintptr        // what the address of every block is a multiple of
 	blocks    int            // how many blocks the memory has
 	fresh     int            // how many of them were given out at least once
 	free      unsafe.Pointer // the blocks that were freed: each has the address of the next in its first bytes
 	inUse     int
 }
 
-// poolAlign is what the address of every block of a pool is a multiple
-// of, and the least size of a block: a freed block holds an address.
+// poolAlign is the least alignment of a pool, and the least size of a block:
+// a freed block holds an address.
 const poolAlign = 16
 
 // NewPool returns a pool of blocks of blockSize bytes over the memory of
-// buf. The size is rounded up to a multiple of 16.
-func NewPool(buf []byte, blockSize uintptr) Pool {
+// buf. The address of every block is a multiple of align, a power of two,
+// and at least of 16; the size is rounded up to a multiple of it too. A
+// vector of 256 bits needs blocks with an alignment of 32.
+func NewPool(buf []byte, blockSize uintptr, align uintptr = poolAlign) Pool {
 	var p Pool
-	p.blockSize = (blockSize + poolAlign - 1) &^ (poolAlign - 1)
+	p.align = align
+	if p.align < poolAlign {
+		p.align = poolAlign
+	}
+	p.blockSize = (blockSize + p.align - 1) &^ (p.align - 1)
 	if p.blockSize == 0 {
-		p.blockSize = poolAlign
+		p.blockSize = p.align
 	}
 	if len(buf) == 0 {
 		return p
 	}
 	start := uintptr(unsafe.Pointer(&buf[0]))
 	end := start + uintptr(len(buf))
-	p.base = (start + poolAlign - 1) &^ (poolAlign - 1)
+	p.base = (start + p.align - 1) &^ (p.align - 1)
 	if p.base < end {
 		p.blocks = int((end - p.base) / p.blockSize)
 	}
@@ -45,9 +52,10 @@ func NewPool(buf []byte, blockSize uintptr) Pool {
 func (p *Pool) Allocator() Allocator { return p }
 
 // Alloc returns a block, all zero, or nil when size is more than the
-// size of a block, align is more than 16, or every block is in use.
+// size of a block, align is more than that of the pool, or every block is in
+// use.
 func (p *Pool) Alloc(size, align uintptr) unsafe.Pointer {
-	if size > p.blockSize || align > poolAlign {
+	if size > p.blockSize || align > p.align {
 		return nil
 	}
 	var block unsafe.Pointer

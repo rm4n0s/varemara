@@ -185,6 +185,12 @@ func (l *lowerer) writeShape(d *typeDesc) {
 	case *types.Array:
 		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
 		l.shapeElems(d)[shapeLen] = intConst(u.Len())
+	case *types.Vector:
+		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
+		l.shapeElems(d)[shapeLen] = intConst(int64(u.Len()))
+	case *types.Mask:
+		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
+		l.shapeElems(d)[shapeLen] = intConst(int64(u.Len()))
 	case *types.Slice:
 		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
 	case *types.Dynamic:

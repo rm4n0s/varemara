@@ -99,6 +99,7 @@ func TestCache(t *testing.T) {
 		}, true},
 		{"the same bytes written again", edit("../text/text.vare", "package text\n\nconst Width = 80\n"), true},
 		{"a flag that changes the code", func(_ *testing.T, _ string, opts *Options) { opts.NoBoundsCheck = true }, false},
+		{"the flag for the vectors", func(_ *testing.T, _ string, opts *Options) { opts.NoSIMD = true }, false},
 		{"the flag for the outcomes", func(_ *testing.T, _ string, opts *Options) { opts.NoFate = true }, false},
 		{"a build without a cache", func(_ *testing.T, _ string, opts *Options) { opts.Cache = "" }, false},
 		{"a build that keeps what it made", func(t *testing.T, _ string, opts *Options) { opts.Keep = t.TempDir() }, false},

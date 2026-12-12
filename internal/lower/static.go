@@ -97,6 +97,29 @@ func (l *lowerer) staticLit(e *ast.CompositeLit, t types.Type) (Static, bool) {
 		}
 		return &StaticList{Typ: at, Elems: elems}, true
 
+	case *types.Vector:
+		lt := l.typ(t)
+		elems := make([]Static, len(e.Elts))
+		set := false
+		for i, elt := range e.Elts {
+			v, ok := l.staticValue(elt, u.Elem())
+			if !ok {
+				return nil, false
+			}
+			elems[i] = v
+			set = set || v != nil
+		}
+		if !set {
+			return nil, true
+		}
+		list := &StaticList{Typ: lt, Elems: elems}
+		if st, ok := lt.(*Struct); ok {
+			// Without vectors: the array in the struct.
+			list.Typ = st.Fields[0].Type
+			list = &StaticList{Typ: st, Elems: []Static{list}}
+		}
+		return list, true
+
 	case *types.Slice:
 		// A view of a hidden array of the package, which is constant
 		// data too (types.Info.SliceLits).
@@ -167,7 +190,7 @@ func (l *lowerer) staticValue(elt ast.Expr, t types.Type) (Static, bool) {
 	}
 	if inner, ok := elt.(*ast.CompositeLit); ok {
 		switch t.Underlying().(type) {
-		case *types.Struct, *types.Array, *types.Slice:
+		case *types.Struct, *types.Array, *types.Slice, *types.Vector:
 			if !types.Identical(l.typeOf(inner), t) {
 				return nil, false
 			}

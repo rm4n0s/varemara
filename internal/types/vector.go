@@ -69,6 +69,17 @@ func (m *Mask) Bits() int { return m.bits }
 // Len returns the number of elements of m.
 func (m *Mask) Len() int { return m.n }
 
+// Elem returns the type of the elements of m as they lie in memory: an
+// integer without a sign.
+func (m *Mask) Elem() *Basic {
+	for _, e := range vectorElems {
+		if e.bits == m.bits && e.name[0] == 'U' {
+			return Typ[e.kind]
+		}
+	}
+	return Typ[Invalid]
+}
+
 // Name returns the name of m in the package simd.
 func (m *Mask) Name() string { return m.name }
 
@@ -239,6 +250,13 @@ func (f *VectorFunc) Op() VectorOp { return f.op }
 
 // Name returns the name of the function or of the method.
 func (f *VectorFunc) Name() string { return f.name }
+
+// Params returns the types of the parameters, without the receiver; nothing
+// for simd.Join and for Select, whose arguments say their types themselves.
+func (f *VectorFunc) Params() []Type { return f.params }
+
+// Pure reports whether the function changes no memory.
+func (f *VectorFunc) Pure() bool { return f.op != VecStore && f.op != VecStorePart }
 
 // methodOps has the methods whose names are the same for every type.
 var methodOps = map[string]VectorOp{

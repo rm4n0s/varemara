@@ -2696,3 +2696,18 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 - *`range`, `len`, `+v` and a slice of a vector are diagnostics*, since §5.4 does not list them. So are the elements of a mask: `m[i]`, and a literal with elements.
 
 **If you choose otherwise.** Each is a case in `internal/types/vector.go`. `len(v)` as a constant and `m[i]` as a `bool` would be the easiest to add.
+
+## 196. Vectors: the panic of a `Load`, and how C passes 256 bits (2026-12-12, step 24.2)
+
+**The question.** Three things that the plan and the spec leave open:
+
+1. Which panic `simd.LoadU8x16(s)` is when `s` is too short.
+2. How a vector of 256 bits goes to a function of the program through C. C passes it in a `ymm` register when the function may use AVX and in memory otherwise, so a `//vare:cpu avx2` function and its caller would not agree, and clang refuses to build such a call.
+3. A pool of `mem` gives out blocks at multiples of 16, so it has no memory for a vector of 256 bits.
+
+**What I chose.**
+- *`index out of range [15] with length 7`*: the panic of `s[15]`, the last element that the vector needs. It is what Go programs write themselves before such a loop.
+- *A value that is one vector of 256 bits, alone or as all of a struct or an array, is passed and returned as a struct of four numbers.* Every function of a program agrees on that, whatever it is compiled for. With the optimizer a call that is not put inline costs two copies of 32 bytes. Vectors of 128 bits go as C passes them.
+- *`mem.NewPool(buf, blockSize, align)` has a third parameter*, 16 when it is left out. With 32 a pool holds such vectors.
+
+**If you choose otherwise.** 1 is one line in `vecMemory` (`internal/lower/vector.go`). 2 is the function `wide` in `internal/cgen/vector.go`.

@@ -1,0 +1,11 @@
+// A negative count is a panic for a vector too.
+package main
+
+import "simd"
+
+func main() {
+	v := simd.SplatI64x2(-8)
+	for n := 2; n > -2; n-- {
+		println(n, (v >> n)[0], (v << n)[1])
+	}
+}

@@ -18,6 +18,12 @@ import (
 // diagnostic.
 func loadProgram(t *testing.T, dir string) (*lower.Program, []*build.Package) {
 	t.Helper()
+	return loadProgramWith(t, dir, lower.Options{})
+}
+
+// loadProgramWith is loadProgram with options for the lowering.
+func loadProgramWith(t *testing.T, dir string, opts lower.Options) (*lower.Program, []*build.Package) {
+	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
 	conf := &build.Config{}
@@ -31,7 +37,7 @@ func loadProgram(t *testing.T, dir string) (*lower.Program, []*build.Package) {
 		for i, p := range pkgs {
 			lowered[i] = lower.Package{Path: p.Path, Result: p.Result}
 		}
-		if prog, err = lower.Lower(lowered, set, &diags, lower.Options{}); err != nil {
+		if prog, err = lower.Lower(lowered, set, &diags, opts); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,34 +83,47 @@ func TestProgramGolden(t *testing.T) {
 		}
 		programs++
 		t.Run(entry.Name(), func(t *testing.T) {
-			dir := filepath.Join("../../testdata/lower", entry.Name())
-			prog, _ := loadProgram(t, dir)
-			var out bytes.Buffer
-			if err := lower.Dump(&out, prog); err != nil {
-				t.Fatal(err)
-			}
-			got := mainFuncs(out.String())
-			if got == "" {
-				t.Fatalf("no function of the package main in the dump of %s", dir)
-			}
-			golden := filepath.Join(dir, "main.lir")
-			if *update {
-				if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			want, err := os.ReadFile(golden)
-			if err != nil {
-				t.Fatalf("%v (run the test with -update to write it)", err)
-			}
-			if got != string(want) {
-				t.Errorf("the dump differs from %s:\n%s", golden, got)
-			}
+			compareProgram(t, filepath.Join("../../testdata/lower", entry.Name()), "main.lir", lower.Options{})
 		})
 	}
 	if programs == 0 {
 		t.Fatal("no program in testdata/lower")
+	}
+}
+
+// TestNoSIMDGolden lowers the program with vectors once more with the
+// option NoSIMD: every operation on them is a loop over the elements, and
+// nothing of a vector is left for a backend.
+func TestNoSIMDGolden(t *testing.T) {
+	compareProgram(t, "../../testdata/lower/vectors", "nosimd.lir", lower.Options{NoSIMD: true})
+}
+
+// compareProgram lowers the program in dir and compares the functions of
+// its package main with the golden file of that name in dir.
+func compareProgram(t *testing.T, dir, name string, opts lower.Options) {
+	t.Helper()
+	prog, _ := loadProgramWith(t, dir, opts)
+	var out bytes.Buffer
+	if err := lower.Dump(&out, prog); err != nil {
+		t.Fatal(err)
+	}
+	got := mainFuncs(out.String())
+	if got == "" {
+		t.Fatalf("no function of the package main in the dump of %s", dir)
+	}
+	golden := filepath.Join(dir, name)
+	if *update {
+		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("%v (run the test with -update to write it)", err)
+	}
+	if got != string(want) {
+		t.Errorf("the dump differs from %s:\n%s", golden, got)
 	}
 }
 

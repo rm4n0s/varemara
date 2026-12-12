@@ -34,9 +34,15 @@ func generate(t *testing.T, path string, lines bool) string {
 	}
 	var prog *lower.Program
 	if diags.Len() == 0 {
-		res := types.Check(files, set, &diags)
+		// The vectors are in a package that the compiler knows.
+		simdFiles, err := build.ParsePackage("../../std/simd", set, &diags)
+		if err != nil {
+			t.Fatal(err)
+		}
+		simd := (&types.Config{Path: types.SimdPath, Std: true}).Check(simdFiles, set, &diags)
+		res := (&types.Config{Imports: map[string]*types.Package{types.SimdPath: simd.Pkg}}).Check(files, set, &diags)
 		if diags.Len() == 0 {
-			prog, err = lower.Lower([]lower.Package{{Path: res.Pkg.Name(), Result: res}}, set, &diags, lower.Options{})
+			prog, err = lower.Lower([]lower.Package{{Path: types.SimdPath, Result: simd}, {Path: res.Pkg.Name(), Result: res}}, set, &diags, lower.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}

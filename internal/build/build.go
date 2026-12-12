@@ -61,6 +61,7 @@ type Options struct {
 	Entry         string   // -entry: the symbol that a freestanding program starts at; it is then an executable
 	Base          uint64   // -base: its address in memory, with Entry; 0 is obj.DefaultBase
 	NoBoundsCheck bool     // -no-bounds-check
+	NoSIMD        bool     // -no-simd: every operation on a vector as a loop over its elements (SPEC §5.4)
 	NoFate        bool     // -no-fate: the program is built without its grow statements (SPEC §10.4)
 	Library       bool     // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool     // the program of "varemara test": the package of Dir with its tests (LoadTest)
@@ -174,6 +175,8 @@ func Build(opts Options) (*Result, error) {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
 	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
+	// TODO(step 24.7): the native backend gets the vectors.
+	lowerOpts.NoSIMD = opts.NoSIMD || isNative
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 	}

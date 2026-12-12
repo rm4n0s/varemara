@@ -40,6 +40,7 @@ type Struct struct {
 	Fields  []Field
 	Packed  bool // no padding: every field follows the one before (//vare:packed)
 	Builtin bool // one of the structs of the runtime (SPEC §21)
+	Vec     *Vec // in a program without vectors (Options.NoSIMD): the vector whose elements the struct holds; its size is its alignment too
 }
 
 // Field is a field of a Struct.
@@ -216,6 +217,9 @@ func Same(a, b Type) bool {
 	case *Array:
 		b, ok := b.(*Array)
 		return ok && a.Len == b.Len && Same(a.Elem, b.Elem)
+	case *Vec:
+		b, ok := b.(*Vec)
+		return ok && a.N == b.N && Same(a.Elem, b.Elem)
 	case *FuncPtr:
 		b, ok := b.(*FuncPtr)
 		if !ok || len(a.Params) != len(b.Params) || !Same(a.Result, b.Result) {
@@ -250,6 +254,8 @@ func Sizeof(t Type) int64 {
 		return WordSize
 	case *Array:
 		return t.Len * Sizeof(t.Elem)
+	case *Vec:
+		return int64(t.N) * Sizeof(t.Elem)
 	case *Struct:
 		var size int64
 		for i := range t.Fields {
@@ -274,10 +280,15 @@ func Alignof(t Type) int64 {
 		return WordSize
 	case *Array:
 		return Alignof(t.Elem)
+	case *Vec:
+		return Sizeof(t)
 	case *Struct:
 		align := int64(1)
 		if t.Packed {
 			return align
+		}
+		if t.Vec != nil {
+			return Sizeof(t.Vec)
 		}
 		for _, f := range t.Fields {
 			align = max(align, Alignof(f.Type))

@@ -2870,3 +2870,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The names are in the scope of the package `simd` only for the package of the standard library**; a package `simd` of a program is an ordinary package.
   - **What the table leaves open** is the question of this step; `Narrow(hi)` is the one that changed the spec.
   - The lowering answers a program with vectors with "not implemented yet (step 24.2)".
+
+## 24.2 Vectors through C: arithmetic, loading and storing
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-24.2-vectors-c
+- **Summary:** programs with vectors run: literals, elements, the operators, `Splat`, `Load`, `LoadPart`, `Store` and `StorePart`. The C backend writes the vector types of gcc and clang. With the new flag `-no-simd`, and natively until step 24.7, the lowered form has a struct with an array for each vector and a loop for each operation. A vector is a value everywhere: in structs, arrays, maps, closures, interfaces (where `fmt` prints it as an array) and as a type argument.
+- **Main files:** `internal/lower/{vecir,vector}.go`, `internal/cgen/{vector.go,prelude_simd.h}`, the flag in `cmd/varemara` and `internal/build` (with the key of the cache), `internal/testutil` (the variants with `-no-simd` for a program with a file `simd`), `std/mem/pool.vare`.
+- **Tests:** `testdata/run/24.2-operators` (1.4 million results of every operator and element type against single numbers), `24.2-memory` (every offset 0 to 63, parts of every length, under the address sanitizer), `24.2-values`, and five programs that end with a panic; each natively and with gcc and clang, plain, sanitized and optimized, with and without `-no-simd`. Golden files: `testdata/lower/vectors` in both forms, `testdata/cgen/vectors`.
+- **Deviations and follow-ups:**
+  - **`VecLoadPart` and `VecStorePart` are `VecLoad` and `VecStore` with a length.** The operations of the lowered form are in a file of their own, `vecir.go`.
+  - **Six more variants and not two:** plain, sanitized and optimized with each C compiler.
+  - **256 bits go to a function as four numbers** (the question of this step).
+  - **`mem.NewPool` has a third parameter**, the alignment; the other allocators gave memory at multiples of 32 already. The heap of a native program gives a block with an alignment above 16 pages of its own: correct, and slow for many small ones.
+  - **For 24.7:** a variable of a vector of 256 bits is at a multiple of 16 on the stack of a native program, not of 32 (`gen.go` aligns a frame to 16). No test program looks at it.

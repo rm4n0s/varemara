@@ -1,0 +1,22 @@
+arith -1 -2 9 2
+bits 255 255 255 255
+shifts 6 -7 16377 -16384 650 0 45 -46
+shifts 8 -9 -8 -1 800 0 56 -57
+add 2 4 6 8 10 12 14 -2
+in place 2 4 6 8 10 12 14 -2
+twice 2 4 6 8 10 12 14 -2
+call 1 2 3 4 5 6 7 2147483647
+elements 17 16
+panic 2 (2, 2, 0)
+row 8 0
+sum 0 0
+sum 1 1
+sum 2 3
+sum 3 6
+sum 4 10
+sum 5 15
+sum 6 21
+sum 7 28
+fill 40000 40000 40000 0
+panic 2 (7, 7, 0)
+exit code 0

@@ -1,0 +1,16 @@
+// Assigning to an element that a vector does not have is a panic, also
+// with a negative index.
+package main
+
+import "simd"
+
+type Grid struct{ rows [2]simd.U16x16 }
+
+func (g *Grid) set(x, y int) { g.rows[y][x]++ }
+
+func main() {
+	var g Grid
+	g.set(15, 1)
+	println(g.rows[1][15])
+	g.set(-1, 1)
+}

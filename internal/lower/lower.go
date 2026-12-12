@@ -39,6 +39,10 @@ type Options struct {
 	// -no-fate): they were checked, and no tree ever gets a leaf.
 	NoFate bool
 
+	// NoSIMD writes every operation on a vector as a loop over the elements
+	// (SPEC §5.4, -no-simd), for a backend without vectors.
+	NoSIMD bool
+
 	// Freestanding is for a program without an operating system (SPEC §13):
 	// it has no start, only the functions that it exports, and no print.
 	Freestanding bool
@@ -96,6 +100,9 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		if pkg.Result.Pkg.NoStep() {
 			l.noStep[pkg.Path] = true
 		}
+		if pkg.Path == types.SimdPath {
+			l.hasVectors = true
+		}
 		if pkg.Path == RuntimePath {
 			l.hasRuntime = true
 			l.runtimePkg = pkg.Result.Pkg
@@ -152,6 +159,7 @@ type lowerer struct {
 	namedVars  map[*Global]bool         // the loose ones that the code of a function names
 	named      map[*types.TypeName]Type // the lowered type of every named type seen
 	anon       []anonStruct             // the struct types without a name
+	vecStructs map[string]*Struct       // with Options.NoSIMD: the struct of each vector type (vector.go)
 	strings    map[string]*Global       // the header of every string constant
 	stringData map[string]*Data         // the bytes of every text of the program
 	runtime    map[string]*Func         // the functions of the runtime that the lowering calls
@@ -159,6 +167,7 @@ type lowerer struct {
 
 	bySymbol   map[string]*Func // every function, by its symbol
 	hasRuntime bool             // the package runtime is one of the packages
+	hasVectors bool             // the package simd is one of them
 	noStep     map[string]bool  // the packages, by import path, whose functions are no steps of a route (SPEC P30)
 	runtimePkg *types.Package   // that package, or nil
 	shapes     bool             // the program reaches a function of a package that walks values: the types get their shapes (shape.go)
@@ -999,11 +1008,10 @@ func (l *lowerer) typ(t types.Type) Type {
 		l.prog.Types = append(l.prog.Types, lowered)
 		return lowered
 
-	case *types.Vector, *types.Mask:
-		// TODO(step 24.2): the vectors of the lowered form.
-		l.diags.Add(l.pos, "the vector type %s: not implemented yet (step 24.2)", t)
-		return RawPtr
-
+	case *types.Vector:
+		return l.vecType(l.typ(t.Elem()), t.Len())
+	case *types.Mask:
+		return l.vecType(&Int{Bits: t.Bits()}, t.Len())
 	case *types.Pointer:
 		return &Ptr{Elem: l.typ(t.Elem())}
 	case *types.Array:

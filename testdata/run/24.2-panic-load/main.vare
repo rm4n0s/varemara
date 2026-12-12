@@ -1,0 +1,17 @@
+// Loading a vector from a slice that has fewer elements is a panic with
+// the route: the index of the last element that the vector needs is out of
+// range.
+package main
+
+import "simd"
+
+func sum(s []int32) int32 {
+	v := simd.LoadI32x4(s)
+	return v[0] + v[1] + v[2] + v[3]
+}
+
+func main() {
+	data := [...]int32{1, 2, 3, 4, 5, 6}
+	println(sum(data[:]), sum(data[2:]))
+	println(sum(data[3:]))
+}

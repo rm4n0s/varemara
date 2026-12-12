@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ const (
 	wantStderrFile = "want.stderr" // lines that its standard error output has, each as a whole line; one that ends with "..." is the start of a line
 	flagsFile      = "flags"       // more flags for "varemara build", one a line
 	tsanFile       = "tsan"        // the program starts threads: it is built with the thread sanitizer too
+	simdFile       = "simd"        // the program has vectors: it is built with -no-simd too
 	skipNativeFile = "skip-native" // the native backend cannot build the program yet; the file names the step after which it can
 )
 
@@ -35,6 +37,7 @@ type Variant struct {
 	Flags   []string // the flags of "varemara build" that make it
 	Threads bool     // only for the test programs that start threads: the ones with a file "tsan"
 	Native  bool     // not for the programs with a file "skip-native"
+	NoSIMD  bool     // only for the test programs with vectors: the ones with a file "simd"
 }
 
 // Variants returns the ways in which the harness builds every test
@@ -48,6 +51,10 @@ type Variant struct {
 // compiler for a program without C: every program does the same with both
 // backends (SPEC §16.3). "native-libc" is that backend with the C library
 // under the runtime (SPEC §16.6), linked by a C compiler.
+//
+// A program with vectors, which has a file "simd", is built once more in each
+// of the ways through C with -no-simd, where every operation on a vector is a
+// loop over its elements (SPEC §5.4): "gcc-nosimd" and the others.
 //
 // The last variant is the one of the thread sanitizer, which reports two
 // threads that use the same memory without a lock. Only the programs
@@ -71,6 +78,9 @@ func Variants(t testing.TB) []Variant {
 			Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}},
 			Variant{Name: cc + "-sanitize", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize"}},
 			Variant{Name: cc + "-release", Flags: []string{"-backend", "c", "-cc", cc, "-release"}})
+		for _, v := range list[len(list)-3:] {
+			list = append(list, Variant{Name: v.Name + "-nosimd", Flags: append(slices.Clone(v.Flags), "-no-simd"), NoSIMD: true})
+		}
 	}
 	if len(installed) > 0 && len(list) > 0 && list[0].Native {
 		// The flag is for this harness: a program that uses C has that layer
@@ -113,14 +123,15 @@ func NeedCC(t testing.TB, names ...string) {
 
 // For reports whether the test program or the package in dir is built in
 // this variant: the variant of the thread sanitizer is for the
-// directories that have a file "tsan", and the native one for those that have
-// no file "skip-native".
+// directories that have a file "tsan", the ones with -no-simd for those that
+// have a file "simd", and the native one for those that have no file
+// "skip-native".
 func (v Variant) For(dir string) bool {
 	has := func(name string) bool {
 		_, err := os.Stat(filepath.Join(dir, name))
 		return err == nil
 	}
-	return (!v.Threads || has(tsanFile)) && (!v.Native || !has(skipNativeFile))
+	return (!v.Threads || has(tsanFile)) && (!v.NoSIMD || has(simdFile)) && (!v.Native || !has(skipNativeFile))
 }
 
 // runsThreadSanitizer reports whether the C compiler cc builds a program

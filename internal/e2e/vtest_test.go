@@ -98,11 +98,12 @@ func TestThreadPackages(t *testing.T) {
 
 // libraryVariants returns the variants for the tests of the package of
 // the library with the name given: the one of the thread sanitizer is for the
-// packages that start threads.
+// packages that start threads. Those with -no-simd are for the packages with
+// vectors, of which there is none yet (M25).
 func libraryVariants(name string, variants []testutil.Variant) []testutil.Variant {
 	var list []testutil.Variant
 	for _, v := range variants {
-		if !v.Threads || threadPackages[name] {
+		if (!v.Threads || threadPackages[name]) && !v.NoSIMD {
 			list = append(list, v)
 		}
 	}

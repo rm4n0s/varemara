@@ -1,0 +1,13 @@
+// Reading an element that a vector does not have is a panic, as for an
+// array.
+package main
+
+import "simd"
+
+func at(v simd.F32x4, i int) float32 { return v[i] }
+
+func main() {
+	v := simd.F32x4{1, 2, 3, 4}
+	println(int(at(v, 3)))
+	println(int(at(v, 4)))
+}
