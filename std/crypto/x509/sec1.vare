@@ -61,15 +61,21 @@ func readECPrivateKey(der cryptobyte.String, key *ecPrivateKey) bool {
 // readOptionalExplicit reads the field [number] EXPLICIT of the type tag, when it is
 // the next one of seq, and leaves the whole element of that type in out. It does what
 // asn1.Unmarshal does with an optional field: one with something else in it is not there,
-// and it is false for what is no element at all.
+// and it is false for what is no header of an element and for one with nothing behind
+// its header. Nothing may follow the element inside the wrapper.
 func readOptionalExplicit(seq, out *cryptobyte.String, present *bool, number uint8, tag cryptobyte_asn1.Tag) bool {
 	*present = false
-	if !nextIsElement(*seq) {
-		return false
+	if seq.Empty() {
+		return true
+	}
+	n, ok := elementHeader(*seq)
+	if !ok || n == len(*seq) {
+		return false // no header, or the "explicit tag has no child" of Go
 	}
 	wrapper := cryptobyte_asn1.Tag(number).ContextSpecific().Constructed()
 	if !seq.PeekASN1Tag(wrapper) {
-		return true
+		// A wrapper without bytes is refused in its primitive form too.
+		return !((*seq)[0] == 0x80|number && (*seq)[1] == 0)
 	}
 	rest := *seq
 	var content cryptobyte.String
@@ -81,16 +87,72 @@ func readOptionalExplicit(seq, out *cryptobyte.String, present *bool, number uin
 	}
 	*present = true
 	*seq = rest
-	return content.ReadASN1Element(out, tag)
+	return content.ReadASN1Element(out, tag) && content.Empty()
 }
 
-// nextIsElement reports whether der is empty or begins with a whole element.
+// nextIsElement reports whether der is empty or begins with the header of an element.
 // asn1.Unmarshal reads the header of the next element to see whether an optional field
 // is there, and fails when that is none.
 func nextIsElement(der cryptobyte.String) bool {
-	var element cryptobyte.String
-	var tag cryptobyte_asn1.Tag
-	return der.Empty() || der.ReadAnyASN1Element(&element, &tag)
+	if der.Empty() {
+		return true
+	}
+	_, ok := elementHeader(der)
+	return ok
+}
+
+// elementHeader reads the identifier and length octets at the start of der, as
+// parseTagAndLength of encoding/asn1 does, and returns how many they are. The element
+// may be longer than der and its tag number above 30: of an element that is not the one
+// of an optional field asn1.Unmarshal looks at the header only, and cryptobyte reads
+// neither.
+func elementHeader(der []byte) (n int, ok bool) {
+	if len(der) == 0 {
+		return 0, false
+	}
+	n = 1
+	if der[0]&0x1f == 0x1f {
+		// The number of the tag stands in the bytes that follow, seven bits in each.
+		var number int64
+		for shifted := 0; ; shifted++ {
+			if shifted == 5 || n >= len(der) || shifted == 0 && der[n] == 0x80 {
+				return 0, false
+			}
+			b := der[n]
+			number = number<<7 | int64(b&0x7f)
+			n++
+			if b&0x80 == 0 {
+				break
+			}
+		}
+		if number < 0x1f || number > 1<<31-1 {
+			return 0, false
+		}
+	}
+	if n >= len(der) {
+		return 0, false
+	}
+	b := der[n]
+	n++
+	if b&0x80 == 0 {
+		return n, true
+	}
+	count := int(b & 0x7f)
+	if count == 0 {
+		return 0, false // an indefinite length, which DER has not
+	}
+	length := 0
+	for range count {
+		if n >= len(der) || length >= 1<<23 {
+			return 0, false
+		}
+		length = length<<8 | int(der[n])
+		n++
+		if length == 0 {
+			return 0, false // a length with zeros in front
+		}
+	}
+	return n, length >= 0x80
 }
 
 // readNamedCurve returns the curve of the OBJECT IDENTIFIER in der, nil when it is

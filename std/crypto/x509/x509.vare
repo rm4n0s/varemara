@@ -258,7 +258,8 @@ func readAI(der *cryptobyte.String, ai *pkix.AlgorithmIdentifier, a mem.Allocato
 	return true
 }
 
-// readPSSParameters reads the parameters of RSA PSS.
+// readPSSParameters reads the parameters of RSA PSS. Nothing may follow the element
+// inside one of their explicit wrappers.
 func readPSSParameters(der cryptobyte.String, params *pssParameters, a mem.Allocator) bool {
 	explicit := func(number uint8) cryptobyte_asn1.Tag {
 		return cryptobyte_asn1.Tag(number).ContextSpecific().Constructed()
@@ -266,10 +267,10 @@ func readPSSParameters(der cryptobyte.String, params *pssParameters, a mem.Alloc
 	var seq, hash, mgf, salt, trailer cryptobyte.String
 	var present bool
 	if !der.ReadASN1(&seq, cryptobyte_asn1.SEQUENCE) ||
-		!seq.ReadASN1(&hash, explicit(0)) || !readAI(&hash, &params.Hash, a) ||
-		!seq.ReadASN1(&mgf, explicit(1)) || !readAI(&mgf, &params.MGF, a) ||
-		!seq.ReadASN1(&salt, explicit(2)) || !salt.ReadASN1Integer(&params.SaltLength) ||
-		!seq.ReadOptionalASN1(&trailer, &present, explicit(3)) {
+		!seq.ReadASN1(&hash, explicit(0)) || !readAI(&hash, &params.Hash, a) || !hash.Empty() ||
+		!seq.ReadASN1(&mgf, explicit(1)) || !readAI(&mgf, &params.MGF, a) || !mgf.Empty() ||
+		!seq.ReadASN1(&salt, explicit(2)) || !salt.ReadASN1Integer(&params.SaltLength) || !salt.Empty() ||
+		!readOptionalExplicit(&seq, &trailer, &present, 3, cryptobyte_asn1.INTEGER) {
 		return false
 	}
 	params.TrailerField = 1

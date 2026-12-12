@@ -679,3 +679,189 @@ func TestSubjectWithoutNames(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// element returns an element with the tag given and the parts as its content.
+func element(tag byte, parts ...[]byte) []byte {
+	return der(func(b *cryptobyte.Builder) {
+		b.AddASN1(cryptobyte_asn1.Tag(tag), func(b *cryptobyte.Builder) {
+			for _, p := range parts {
+				b.AddBytes(p)
+			}
+		})
+	})
+}
+
+func joined(a, b []byte) []byte {
+	return bytes.Join([][]byte{a, b}, nil, context.temp)
+}
+
+// TestPSSWrappers: nothing may follow the element inside one of the explicit wrappers
+// of the parameters of RSA-PSS. Behind the last field the parameters are taken or
+// refused as asn1.Unmarshal takes and refuses them.
+func TestPSSWrappers(t *testing.T) {
+	hash := []byte{48, 13, 6, 9, 96, 134, 72, 1, 101, 3, 4, 2, 1, 5, 0}
+	mgf := []byte{48, 26, 6, 9, 42, 134, 72, 134, 247, 13, 1, 1, 8, 48, 13, 6, 9, 96, 134, 72, 1, 101, 3, 4, 2, 1, 5, 0}
+	salt := []byte{2, 1, 32}
+	trailer := []byte{2, 1, 1}
+	algorithm := func(params []byte) SignatureAlgorithm {
+		ai := pkix.AlgorithmIdentifier{Algorithm: oidSignatureRSAPSS, Parameters: asn1.RawValue{FullBytes: params}}
+		return getSignatureAlgorithmFromAI(ai, context.temp)
+	}
+	params := func(wrapper int, extra, behind []byte, hasTrailer bool) []byte {
+		fields := [4][]byte{hash, mgf, salt, trailer}
+		if wrapper >= 0 {
+			fields[wrapper] = joined(fields[wrapper], extra)
+		}
+		last := behind
+		if hasTrailer {
+			last = joined(element(0xa3, fields[3]), behind)
+		}
+		return element(0x30, element(0xa0, fields[0]), element(0xa1, fields[1]), element(0xa2, fields[2]), last)
+	}
+
+	for _, hasTrailer := range [2]bool{false, true} {
+		if got := algorithm(params(-1, nil, nil, hasTrailer)); got != SHA256WithRSAPSS {
+			t.Errorf("trailer %v: got %v", hasTrailer, got)
+		}
+	}
+	extras := [...][]byte{[]byte{5, 0}, []byte{0}, []byte{0xff}, []byte{5, 0, 5, 0}}
+	for wrapper := range 4 {
+		for _, extra := range extras {
+			for _, hasTrailer := range [2]bool{false, true} {
+				if wrapper == 3 && !hasTrailer {
+					continue
+				}
+				if got := algorithm(params(wrapper, extra, nil, hasTrailer)); got != UnknownSignatureAlgorithm {
+					t.Errorf("%x in [%d], trailer %v: got %v", extra, wrapper, hasTrailer, got)
+				}
+			}
+		}
+	}
+	// Behind [2], with no [3] there: what Go says.
+	for i, extra := range extras {
+		want := UnknownSignatureAlgorithm
+		if i == 3 {
+			want = SHA256WithRSAPSS
+		}
+		if got := algorithm(params(-1, nil, extra, false)); got != want {
+			t.Errorf("%x behind [2]: got %v, want %v", extra, got, want)
+		}
+		if got := algorithm(params(-1, nil, extra, true)); got != SHA256WithRSAPSS {
+			t.Errorf("%x behind [3]: got %v", extra, got)
+		}
+	}
+	// A [3] without bytes is refused, one with no INTEGER in it is the default.
+	for _, test := range [...]struct {
+		behind []byte
+		want   SignatureAlgorithm
+	}{
+		{[]byte{0xa3, 0}, UnknownSignatureAlgorithm},
+		{[]byte{0x83, 0}, UnknownSignatureAlgorithm},
+		{[]byte{0xa3, 2, 5, 0}, SHA256WithRSAPSS},
+	} {
+		if got := algorithm(params(-1, nil, test.behind, false)); got != test.want {
+			t.Errorf("%x for [3]: got %v, want %v", test.behind, got, test.want)
+		}
+	}
+}
+
+// TestECKeyWrappers: nothing may follow the element inside [0] or [1] of an EC key, with
+// either function that reads one.
+func TestECKeyWrappers(t *testing.T) {
+	d := decodeHex(t, "786ff0b5736fd82a273018d0fe38dbe156d28a9b7c1acb9dfab1cb202e8ce152")
+	oid := decodeHex(t, "06082a8648ce3d030107")
+	bits := decodeHex(t, "03420004e5d350638158dbd8b6837c71ec5c87e17899cf40b400ce2ec8f52c5c264d6fb0ac72d1c32e12edcc005649f173efa8fea1586afaa2abc081ec2d7fbb7fa61342")
+	version := []byte{2, 1, 1}
+	key := func(wrapper int, extra []byte, hasPublic bool) []byte {
+		fields := [2][]byte{oid, bits}
+		if wrapper >= 0 {
+			fields[wrapper] = joined(fields[wrapper], extra)
+		}
+		public := []byte(nil)
+		if hasPublic {
+			public = element(0xa1, fields[1])
+		}
+		return element(0x30, version, element(4, d), element(0xa0, fields[0]), public)
+	}
+
+	for _, hasPublic := range [2]bool{false, true} {
+		if _, err := ParseECPrivateKey(key(-1, nil, hasPublic)); err != nil {
+			t.Errorf("public %v: %s", hasPublic, err.Route())
+		}
+	}
+	// The third is what the review of M21 found.
+	for _, extra := range [...][]byte{[]byte{5, 0}, []byte{0}, []byte{0x47}, []byte{5, 0, 5, 0}} {
+		for wrapper := range 2 {
+			for _, hasPublic := range [2]bool{false, true} {
+				if wrapper == 1 && !hasPublic {
+					continue
+				}
+				damaged := key(wrapper, extra, hasPublic)
+				_, err := ParseECPrivateKey(damaged)
+				fails(t, "junk in a wrapper", err, ParseECPrivateKey->parseECPrivateKey.Malformed)
+				_, err = ParsePKCS8PrivateKey(pkcs8DER(oidPublicKeyECDSA, oid, damaged), context.temp)
+				fails(t, "junk in a wrapper, in PKCS #8", err, ParsePKCS8PrivateKey->parseECPrivateKey.Malformed)
+			}
+		}
+	}
+}
+
+// TestKeyHeadersAfterFields: behind the fields of a key stands whatever has the header of
+// an element, as asn1.Unmarshal reads it: a tag number above 30, and a length that
+// there are no bytes for.
+func TestKeyHeadersAfterFields(t *testing.T) {
+	n := rsaKeyNumbers()
+	input := cryptobyte.String(n.marshal())
+	var content cryptobyte.String
+	if !input.ReadASN1(&content, cryptobyte_asn1.SEQUENCE) {
+		t.Fatal("no SEQUENCE")
+	}
+	for _, test := range [...]struct {
+		behind string
+		ok     bool
+	}{
+		{"1f1f00", true},
+		{"bf8f7f00", true},
+		{"bf201100", true},
+		{"1f1f05", true},
+		{"0500", true},
+		{"1f1e00", false},     // a number below 31 in the long form
+		{"1f808000", false},   // a number with a zero in front
+		{"1fffffffff7f00", false}, // a number of more than 31 bits
+		{"ff", false},
+		{"3f", false},
+	} {
+		priv, err := ParsePKCS1PrivateKey(element(0x30, content, decodeHex(t, test.behind)), context.temp)
+		if (err == nil) != test.ok {
+			t.Errorf("%s behind an RSA key: %v", test.behind, err)
+		}
+		if err == nil {
+			priv.Free()
+		}
+	}
+}
+
+// TestPSSWrapperChain: no chain is made with a certificate whose parameters of RSA-PSS
+// have more than their element in a wrapper. The review of M21 found it accepted; Go
+// refuses it.
+func TestPSSWrapperChain(t *testing.T) {
+	data, readErr := os.ReadFile("testdata/varemara_pss_wrapper.pem", context.temp)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	start := bytes.Index(data, strings.Bytes("-----BEGIN", context.temp))
+	second := start + 1 + bytes.Index(data[start+1:], strings.Bytes("-----BEGIN", context.temp))
+	root := certificateFromPEM(t, strings.FromBytes(data[start:second], context.temp))
+	defer root.Free()
+	leaf := certificateFromPEM(t, strings.FromBytes(data[second:], context.temp))
+	defer leaf.Free()
+	if leaf.SignatureAlgorithm != UnknownSignatureAlgorithm {
+		t.Errorf("the algorithm of the leaf is %d", int(leaf.SignatureAlgorithm))
+	}
+	pool := NewCertPool()
+	defer pool.Free()
+	pool.AddCert(root)
+	chains, err := leaf.Verify(VerifyOptions{Roots: &pool, DNSName: "leaf.example.com", CurrentTime: time.Unix(2000000000, 0)})
+	defer free(chains)
+	fails(t, "a chain over such a signature", err, Certificate.Verify->Certificate.buildChains.UnknownAuthority)
+}

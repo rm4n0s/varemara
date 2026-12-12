@@ -19,7 +19,7 @@ Compared once with Go, natively, with programs that are not kept:
 
 - 60,814 encodings (814 certificates of Go's tests, of the NIST suite and of a Fedora system, and 60,000 damaged copies of them): the same are refused and the others give the same fields. The differences are the ones of "Changed": the algorithm of a ML-DSA key, the number of a list without one, and the texts of errors.
 - 15,240 calls of `Verify` with certificates of those suites picked at random: the same chains, and the same text of every error, put together from the message and the metadata.
-- 30,021 keys, all but 21 of them damaged, with each of the five functions that parse keys: the same numbers, and the same are refused, but for the one case in "Changed".
+- 30,021 keys, all but 21 of them damaged, with each of the five functions that parse keys: the same numbers, and the same are refused, but for the one case that "Changed" had then. The review of M21 found that bytes behind the element inside an explicit wrapper were taken where Go refuses them; the parsers refuse all of them now, which is the second case there.
 
 `testdata/run/21.12-x509` prints what the same program prints in Go.
 
@@ -39,7 +39,7 @@ Compared once with Go, natively, with programs that are not kept:
 | `ParseECPrivateKey(der) (*ecdsa.PrivateKey, error)` | `ecdsa.PrivateKey` as a value | it has no memory of its own |
 | `ParsePKCS8PrivateKey(der) (any, error)` | with `a`, and `FreePrivateKey(key, a)` | a key behind `any` needs a function that gives it back |
 | `ParsePKIXPublicKey(der) (any, error)` | with `a`, and `FreePublicKey(key, a)`; a DSA key is the tag `UnsupportedKey` | the same; there is no `crypto/dsa` |
-| the parsers of keys use `asn1.Unmarshal` | they read with `crypto/cryptobyte` | there is no reflection (SPEC §17.2). What `Unmarshal` skips is skipped. One case is stricter: the field of the curve or of the public key of an EC key whose own length is wrong is refused, where `Unmarshal` looks only at the length of what is in it |
+| the parsers of keys use `asn1.Unmarshal` | they read with `crypto/cryptobyte` | there is no reflection (SPEC §17.2). What `Unmarshal` skips is skipped, an element with a tag number above 30 and one that is cut off behind the fields included. Two cases are stricter, both about an explicit wrapper (`[0]` and `[1]` of an EC key, `[0]` to `[3]` of the parameters of RSA-PSS): a wrapper whose own length is wrong is refused, where `Unmarshal` looks only at the length of what is in it; and bytes behind the element inside a wrapper are refused, where `Unmarshal` reads them as the next field and takes the input when that lets it (behind the last field everything is skipped) |
 | `NewCertPool() *CertPool`, `SystemCertPool() (*CertPool, error)`, `CertPool.Clone() *CertPool` | a `CertPool` as a value, with `a`, and `CertPool.Free` | a pool has lists of its own. The certificates of `AddCert` stay the caller's, the ones of `AppendCertsFromPEM` are the pool's |
 | `AddCertWithConstraint(cert, func([]*Certificate) error)` | `func(chain []*Certificate) cant` | SPEC §17.1 |
 | `Verify(opts) ([][]*Certificate, error)` | with `a`; the chains are one block | new memory |
@@ -139,4 +139,4 @@ Go has no assembly for this package. The hashes, the signatures and the arithmet
 | `platform_test.go`, `hybrid_pool_test.go`, `x509limbo_test.go` | 3 | 0 | the verifier of a platform, TLS to the outside, and vectors of a module that is not here |
 | `example_test.go` | 3 examples | | `varemara test` has no example tests |
 
-Added: `varemara_test.vare` has the route of every tag, the memory, and what differs here; `testdata_test.vare` reads the files of `internal/x509testgen`. The tests run under the tracking allocator: no leak.
+Added: `varemara_test.vare` has the route of every tag, the memory, and what differs here (the wrappers of RSA-PSS parameters and of EC keys, with the certificates of `testdata/varemara_pss_wrapper.pem`, which were made for Varemara with Go); `testdata_test.vare` reads the files of `internal/x509testgen`. The tests run under the tracking allocator: no leak.
