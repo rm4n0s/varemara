@@ -57,7 +57,7 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | O32 | The C backend can write strict C (`-strict-c`): one way out of a function, no jump, arithmetic that needs no flag of the C compiler, plain C11, by rules that this specification writes down itself (§22.11) | the owner, 2026-12-12: C that can be reviewed line by line and that depends on the C compiler as little as it can |
 | O33 | Programs and libraries for Android, macOS and iOS, on arm64 and x86-64 (§23). The steps for macOS and iOS are the last ones of the plan and are worked on a Mac | the owner, 2026-12-12: "I have an Android, iOS and Mac", and "put Mac and iOS steps last so I will make the development in Mac mini" |
 | O34 | The tools that other languages have: a formatter, a linter, documentation, fuzzing, debug information, profiles, dependencies, a language server with what editors need, and a playground (§25) | the owner, 2026-12-12: "Yes the tools. Put all the tools you mentioned" |
-| O35 | The language gets `init`, embedding, tags of a build, complex numbers, `recover`, `min`, `max`, `clear` and reflection (§24). This changes P14 | the owner, 2026-12-12 |
+| O35 | The language gets `init`, embedding, tags of a build, complex numbers, `min`, `max`, `clear` and reflection (§24). This changes P14 | the owner, 2026-12-12 |
 | O36 | Windows, WebAssembly and RISC-V are targets (§23.1) | the owner, 2026-12-12: "for platforms I want all three of them" |
 | O37 | The library gets `text/template`, `html/template`, `encoding/xml`, the `image` packages, `os/signal`, a cookie jar and HTTP/2 (§17.2) | the owner, 2026-12-12: "all the libraries you mentioned" |
 | O38 | The tools of §25 are written in Varemara | the owner, 2026-12-12: "I want the tools to be written in varemara" |
@@ -74,7 +74,7 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P11 | `defer` runs at the end of its block, as in Odin | Go's `defer` in a loop needs memory per call (O11) |
 | P12 | `new` and `make` panic when the allocator has no memory; `p, ok := new(T)` does not | Go's short form, and a kernel can check |
 | P13 | A closure uses the variables around it where they are, on the stack, and is valid while they are. `clone` makes a copy that lives longer (§5.2) | closures without hidden memory (O19, O21) |
-| P14 | Not in 0.1: struct embedding, `recover`, `goto`, `init` functions. Never: reflection. (Changed by O35 on 2026-12-12: all of them but `goto` come with M36 to M40, §24) | to finish a first version; the owner does not want reflection |
+| P14 | Not in 0.1: struct embedding, `recover`, `goto`, `init` functions. Never: reflection. (Changed by O35 on 2026-12-12: embedding, `init` and reflection come with M36 to M39, §24; `recover` and `goto` stay out) | to finish a first version; the owner does not want reflection |
 | P15 | (now an owner decision, kept under this number) Channels, and waiting on several of them, are a generic type of the library (`sync.Chan[T]`), not syntax: no `chan`, `select` or `<-` | the owner's choice; with `go` gone and generics in, the language needs no concurrency of its own |
 | P16 | A map is read in the order its keys were added | the rules of a game that range over a map stay deterministic, which destiny's tape needs |
 | P17 | For every type that is printed or encoded, the compiler writes a description of its shape (its fields, their names, offsets and tags). `fmt`, `encoding/json` and `encoding/binary` walk it; a program cannot reach it | the tape, the dump and the log need JSON, `fmt` needs `%v`, and there is no reflection |
@@ -112,16 +112,15 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P49 | A phone is reached through a library with functions of C (`-lib static`, `-lib shared`, with a header), and the compiler has no package for the screen of a system (§23) | what Go and Rust do; a screen is written with the system's own tools, which change every year |
 | P50 | Every new system is built through C first, with the system's own C compiler, and natively after that: arm64 for Linux and Android, then macOS with executables that the compiler writes and signs itself (§23.1) | the whole library works on a system before a backend is written for it (O17), and the fast builds of O1 are there for a Mac |
 | P51 | The name of a file says its layer, its system and its processor; Android has the files of Linux and iOS those of macOS, as in Go. The layer of system calls is `_sys` (§23.2) | Go's files for each system are ported by their names |
-| P52 | Android from version 9 (API 28), macOS from 12, iOS from 15; no Android of 32 bits (§23.1) | the functions of the system that the library needs are there from these versions on; until M46 every layout has 64 bits |
-| P53 | A panic runs deferred calls only when a function on the stack catches it with `recover`; otherwise the program ends where it is, as before. A program without `recover` is compiled as before (§24.6) | a mistake that nobody handles should be found where it happened, with the memory as it was; and nobody pays for what they do not use |
-| P54 | `reflect` is Go's package without what makes types or functions while a program runs, and only a program that imports it carries what it needs (§24.7) | making code at run time needs a compiler in the program; the size of every other program stays |
-| P55 | A file says which builds it is for in a line `//vare:build`, with Go's grammar, and `-tags` gives the user's words (§24.4) | Go's files carry such lines, and they are ported with them |
-| P56 | Debug information is DWARF; `build` writes it, `run` and `test` do not (§25.5) | every debugger reads it; the builds that are made a hundred times a day stay fast |
-| P57 | A dependency is a git repository with a tag as its version; the choice of versions is Go's; `vare.sum` holds hashes; a build never fetches; there is no server of Varemara's (§25.7) | nothing to run and to trust but the repositories themselves, and a build that is the same tomorrow |
-| P58 | The language server, the formatter, the linter and the playground are commands of `varemara`; the playground runs on the user's own machine (§25) | one command to learn; a public playground is a service for somebody to run, not a part of a compiler |
-| P59 | WebAssembly is built through C, with a word of 32 bits and without threads (§23.1) | the modules that browsers and runtimes take everywhere have 32 bits; a native backend for them is a later question |
-| P60 | Windows is reached through the libraries of the system, built with MinGW-w64, and tested under Wine; RISC-V gets its native backend first (§23.1) | the tools that this machine has; a native program for Linux needs no files of the other system |
-| P61 | The tools stand on the compiler's front end ported to Varemara as packages of the library (`vare/...`), which a test compares with the compiler's own on every file; the compiler builds a tool on first use and keeps it in the cache (§25) | O38: a formatter needs a parser and a linter a checker, in the language of the tool; and one program to install stays one program |
+| P52 | Android from version 9 (API 28), macOS from 12, iOS from 15; no Android of 32 bits (§23.1) | the functions of the system that the library needs are there from these versions on; until M45 every layout has 64 bits |
+| P53 | `reflect` is Go's package without what makes types or functions while a program runs, and only a program that imports it carries what it needs (§24.6) | making code at run time needs a compiler in the program; the size of every other program stays |
+| P54 | A file says which builds it is for in a line `//vare:build`, with Go's grammar, and `-tags` gives the user's words (§24.4) | Go's files carry such lines, and they are ported with them |
+| P55 | Debug information is DWARF; `build` writes it, `run` and `test` do not (§25.5) | every debugger reads it; the builds that are made a hundred times a day stay fast |
+| P56 | A dependency is a git repository with a tag as its version; the choice of versions is Go's; `vare.sum` holds hashes; a build never fetches; there is no server of Varemara's (§25.7) | nothing to run and to trust but the repositories themselves, and a build that is the same tomorrow |
+| P57 | The language server, the formatter, the linter and the playground are commands of `varemara`; the playground runs on the user's own machine (§25) | one command to learn; a public playground is a service for somebody to run, not a part of a compiler |
+| P58 | WebAssembly is built through C, with a word of 32 bits and without threads (§23.1) | the modules that browsers and runtimes take everywhere have 32 bits; a native backend for them is a later question |
+| P59 | Windows is reached through the libraries of the system, built with MinGW-w64, and tested under Wine; RISC-V gets its native backend first (§23.1) | the tools that this machine has; a native program for Linux needs no files of the other system |
+| P60 | The tools stand on the compiler's front end ported to Varemara as packages of the library (`vare/...`), which a test compares with the compiler's own on every file; the compiler builds a tool on first use and keeps it in the cache (§25) | O38: a formatter needs a parser and a linter a checker, in the language of the tool; and one program to install stays one program |
 
 ## 3. A tour
 
@@ -1562,7 +1561,7 @@ A function of Go that cannot be kept under these rules is left out, and the pack
 | 1 | `unicode`, `unicode/utf8`, `strings`, `bytes`, `strconv`, `math`, `math/bits`, `cmp`, `slices`, `maps`, `sort`, `io`, `bufio`, `os`, `path`, `path/filepath`, `time`, `fmt`, `log`, `flag`, `math/rand`, `container/...`, `hash/...`, `encoding/binary`, `encoding/hex`, `encoding/base64`, `encoding/base32`, `unicode/utf16`, and the core of `encoding/json` | 0.1 |
 | 2 | `encoding`, `encoding/json`, `encoding/csv`, `regexp`, `compress/...`, `archive/...`, `io/fs`, `os/exec`, `text/tabwriter`, `math/big` (`Int` and `Rat`) | 0.3 |
 | 3 | `cancel`, `net`, `net/netip`, `net/url`, `mime`, `net/textproto`, `crypto/...`, `encoding/pem`, `crypto/x509` (reading and verifying), `crypto/tls`, `net/http` (HTTP/1.1), `net/http/httptest`, `log/slog`, `html`, `database/sql` | 0.4 and 0.5 |
-| 4 | `reflect` (§24.7), `testing/quick`, `math/cmplx`, `text/template`, `text/template/parse`, `html/template`, `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/png`, `image/gif`, `image/jpeg`, `os/signal`, `net/http/cookiejar`, HTTP/2 in `net/http`, `runtime/pprof`, and Varemara's own `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc`, `vare/mod` (§25) | 0.12 to 0.15 |
+| 4 | `reflect` (§24.6), `testing/quick`, `math/cmplx`, `text/template`, `text/template/parse`, `html/template`, `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/png`, `image/gif`, `image/jpeg`, `os/signal`, `net/http/cookiejar`, HTTP/2 in `net/http`, `runtime/pprof`, and Varemara's own `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc`, `vare/mod` (§25) | 0.12 to 0.15 |
 | Not ported | `errors`, `context` (P33), `go/...`, `syscall`, `plugin`, `encoding/gob`, `encoding/asn1`'s `Marshal` and `Unmarshal`, HTTP/3, the other tools of `runtime/...`, and what nobody has asked for yet | |
 
 ### 17.3 Cancelling (P33)
@@ -1631,20 +1630,19 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M36 | Small things of the language | `min`, `max`, `clear`, `init`, tags of a build |
 | M37 | Embedding | embedded fields and their methods, and the API of the library that had waited for them |
 | M38 | Complex numbers | the two types, their arithmetic, `math/cmplx` |
-| M39 | `recover` | a panic that a function catches, with every backend |
-| M40 | Reflection | the package `reflect`; release 0.12 |
-| M41 | More of the library | `text/template`, `html/template`, `encoding/xml`, the `image` packages, `os/signal`, `net/http/cookiejar`, HTTP/2; release 0.13 |
-| M42 | Tools for source code | the front end in Varemara (`vare/...`), compared with the compiler's; `varemara fmt`, `vet`, `doc`, and fuzzing, written in Varemara |
-| M43 | Debuggers and profiles | debug information of the native backend; profiles of time and of memory |
-| M44 | Dependencies | `vare.mod` with what a module needs, `vare.sum`, `varemara get`; release 0.14 |
-| M45 | Editors and the playground | `varemara lsp`, what an editor needs, `varemara play`; release 0.15 |
-| M46 | WebAssembly | a word of 32 bits; modules for WASI and for a web page; release 0.16 |
-| M47 | RISC-V | the native backend for Linux on RISC-V of 64 bits |
-| M48 | Windows | programs and libraries for Windows through C, tested under Wine |
-| M49 | Native: Windows | the native backend for Windows, with executables that the compiler writes itself; release 0.17 |
-| M50 | macOS | on a Mac: the compiler and its tests on macOS, the layer over the system's library, the whole library through C |
-| M51 | Native: macOS | the native backend on a Mac, with executables that the compiler writes and signs itself; release 0.18 |
-| M52 | iOS | libraries for an app and programs for the simulator, through C and natively; an app that calls a library; release 0.19 |
+| M39 | Reflection | the package `reflect`; release 0.12 |
+| M40 | More of the library | `text/template`, `html/template`, `encoding/xml`, the `image` packages, `os/signal`, `net/http/cookiejar`, HTTP/2; release 0.13 |
+| M41 | Tools for source code | the front end in Varemara (`vare/...`), compared with the compiler's; `varemara fmt`, `vet`, `doc`, and fuzzing, written in Varemara |
+| M42 | Debuggers and profiles | debug information of the native backend; profiles of time and of memory |
+| M43 | Dependencies | `vare.mod` with what a module needs, `vare.sum`, `varemara get`; release 0.14 |
+| M44 | Editors and the playground | `varemara lsp`, what an editor needs, `varemara play`; release 0.15 |
+| M45 | WebAssembly | a word of 32 bits; modules for WASI and for a web page; release 0.16 |
+| M46 | RISC-V | the native backend for Linux on RISC-V of 64 bits |
+| M47 | Windows | programs and libraries for Windows through C, tested under Wine |
+| M48 | Native: Windows | the native backend for Windows, with executables that the compiler writes itself; release 0.17 |
+| M49 | macOS | on a Mac: the compiler and its tests on macOS, the layer over the system's library, the whole library through C |
+| M50 | Native: macOS | the native backend on a Mac, with executables that the compiler writes and signs itself; release 0.18 |
+| M51 | iOS | libraries for an app and programs for the simulator, through C and natively; an app that calls a library; release 0.19 |
 
 ## 19. Open after this draft
 
@@ -1655,8 +1653,8 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 - A pool of threads in the standard library.
 - Of §23: a package for the screen of a phone; Android of 32 bits; the native backend for a Mac with an Intel processor; freestanding programs for arm64; the checked mode of the native backend for arm64; watches and television boxes.
 - Vectors of 512 bits (AVX-512) and of a length that the processor decides (SVE, RISC-V); vectors in the native backend for arm64, which comes with that backend: until then NEON is reached through C.
-- `goto`, the one thing of P14 that is still out.
-- Of §24 and §25: making types and functions while a program runs (`reflect.MakeFunc`); a registry or a proxy for modules; a playground on the internet, and the extension in a shop, which are the owner's to run and to publish.
+- `goto` and `recover`, the two things of P14 that are still out.
+- Of §24 and §25: making types and functions while a program runs (`reflect.MakeFunc`); a registry or a proxy for modules; a playground on the internet, which is the owner's to run; an extension for an editor.
 - Of §23: a native backend for WebAssembly, and threads there; Windows on arm64; vectors of RISC-V; a test of Windows on Windows itself.
 - HTTP/3, and making certificates (`x509.CreateCertificate`).
 
@@ -1974,8 +1972,7 @@ cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dro
 | SP-8 | A decision has at most six conditions, so that its coverage can be measured (§22.3) | by the compiler |
 | SP-9 | The program declares a panic handler (§22.10) | by the compiler |
 | SP-10 | A pointer is looked at before it is used: with the profile the compiler adds a check, and a nil pointer is the panic `nil pointer`. Without the profile it is not checked (§11.5) | a check in the program, with both backends |
-| SP-11 | No `recover` (§24.6; from M39 on) | by the compiler |
-| SP-12 | No call through `reflect` (§24.7; from M40 on): the compiler could not know what is called | by the compiler |
+| SP-11 | No call through `reflect` (§24.6; from M39 on): the compiler could not know what is called | by the compiler |
 
 - The directive `//vare:startup` stands above a function. `//vare:stack <bytes>` stands above a function without a body (§14.1).
 - A package of the library is in the profile when all of it passes. `std/README.md` says which are, and for the others which rule they break. A program with the profile that imports one of the others gets the diagnostics of that package's lines.
@@ -2281,11 +2278,11 @@ Varemara builds programs for Linux, Android, macOS and iOS, on x86-64 and on arm
 | `linux/amd64` | yes | gcc, clang | system calls, or the C library | programs, libraries |
 | `linux/arm64` | yes (M35) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
 | `android/arm64`, `android/amd64` | programs, and object files for libraries (M35) | the clang of Android's NDK | system calls for a program of the native backend; Android's C library otherwise | programs for `adb shell`, libraries for an app |
-| `darwin/arm64` | yes (M51) | Apple's clang | the system's library, always | programs, libraries |
+| `darwin/arm64` | yes (M50) | Apple's clang | the system's library, always | programs, libraries |
 | `darwin/amd64` | no | Apple's clang | the system's library | programs, libraries |
-| `ios/arm64`, `ios-simulator/arm64` | object files (M52) | the clang of Xcode, with the files of the system that Xcode has | the system's library | static libraries for an app; programs for the simulator, which the tests run |
-| `linux/riscv64` | yes (M47) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
-| `windows/amd64` | yes (M49) | the gcc of MinGW-w64, or clang | the libraries of the system, always | programs (`.exe`), libraries (`.dll`, `.lib`) |
+| `ios/arm64`, `ios-simulator/arm64` | object files (M51) | the clang of Xcode, with the files of the system that Xcode has | the system's library | static libraries for an app; programs for the simulator, which the tests run |
+| `linux/riscv64` | yes (M46) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
+| `windows/amd64` | yes (M48) | the gcc of MinGW-w64, or clang | the libraries of the system, always | programs (`.exe`), libraries (`.dll`, `.lib`) |
 | `wasip1/wasm32` | no | clang, and `wasm-ld` | the functions that WASI gives a module, called from Varemara without a C library | a module for a runtime such as `node` or `wasmtime` |
 | `js/wasm32` | no | clang, and `wasm-ld` | a few functions that `varemara.js`, a file of the compiler, gives the module | a module and that file, for a web page |
 | `freestanding/amd64` | yes | gcc, clang | the program's own (§13) | object files, executables |
@@ -2294,7 +2291,7 @@ Varemara builds programs for Linux, Android, macOS and iOS, on x86-64 and on arm
 - `varemara version` lists the targets that the compiler on this machine can build, and for each what it would need: `android/arm64: through C (no NDK found: set ANDROID_NDK_HOME or give -ndk)`.
 - On Windows, as on macOS, a program reaches the system through the system's own libraries.
 - A module of WebAssembly has a word of 32 bits: there an `int` and a pointer have 32 bits (the tag `wordsize32`, §24.4), and the layouts of §21, which are given in words, are half as large. It has no threads: `thread.Start` fails with `StartFailed`. An exported function (§13.2) is a function that the page or the runtime calls.
-- Android of 32 bits is not a target. The word of 32 bits (M46) is what it would start from.
+- Android of 32 bits is not a target. The word of 32 bits (M45) is what it would start from.
 
 ```
 $ varemara build -target android/arm64 -o hello ./cmd/hello
@@ -2377,7 +2374,7 @@ The library does what Go's does on that system, by Go's files for it (`_android.
 
 ## 24. Additions to the language (O35)
 
-The owner asked for these on 2026-12-12. They change P14, which had left four of them for later and one out for good. Each is described here; the step that builds one moves its rules into the section where they belong (§4 to §12) and gives them their identifiers (§22.2). Where nothing else is said, a feature does what it does in Go.
+The owner asked for these on 2026-12-12. They change P14, which had left two of them for later and one out for good. A panic stays what it was: it ends the program, or calls the panic handler (§22.10); there is no `recover`. Each is described here; the step that builds one moves its rules into the section where they belong (§4 to §12) and gives them their identifiers (§22.2). Where nothing else is said, a feature does what it does in Go.
 
 ### 24.1 `min`, `max` and `clear`
 ```go
@@ -2456,30 +2453,7 @@ fmt.Println(w, real(w), imag(w), cmplx.Abs(w))
 - Both backends pass and return a complex number like a struct of two floats (§16.4). The C backend writes its own functions for the arithmetic and does not use C's complex types, so §7.1 holds whatever the C compiler thinks.
 - `math/cmplx` is ported, and `strconv` and `fmt` get the functions and verbs that had been left out.
 
-### 24.6 `recover`
-```go
-// Safely runs f and says whether it panicked.
-func Safely(f func()) (panicked bool) {
-	defer func() {
-		if p := recover(); p != nil {
-			log.Println("recovered:", p.Message)
-			panicked = true
-		}
-	}()
-	f()
-	return false
-}
-```
-- `recover()` returns a `*runtime.Panic` (§22.10: the kind, the message, the file and the line), or nil. It returns a panic only when a deferred function literal calls it directly while that panic is on its way.
-- **A function catches** when one of its `defer` statements defers a function literal that calls `recover`. The compiler sees it.
-- **When a function on the stack of the thread catches,** a panic runs the deferred calls from where it happened outward, block by block and function by function, as a return would, up to the catching function. When its deferred function has called `recover`, the catching function runs the rest of its deferred calls and returns to its caller: with what its named results hold, with zero values otherwise, and without an error.
-- **When no function on the stack catches, nothing changes:** no deferred call runs, and the program ends where it is, or calls the panic handler (§22.10). This differs from Go, which runs the deferred calls of a panic that nobody recovers. Here a program that ends because of a mistake ends at the mistake, with its memory as it was.
-- A panic in a deferred call that runs for another panic takes its place. A panic never passes a function of C: an exported function starts with an empty context (§13.2), so nothing above it catches.
-- Nothing is freed by a panic on its way but what the deferred calls free.
-- **A program that never calls `recover` is compiled as before** and pays nothing. In one that does, a function with a `defer` writes a few words when it starts, so that a panic can find its deferred calls.
-- The safety profile refuses `recover` (SP-11).
-
-### 24.7 Reflection
+### 24.6 Reflection
 ```go
 type Config struct {
 	Host string `env:"HOST"`
@@ -2505,7 +2479,7 @@ The package `reflect` has Go's names and behaviour, over the descriptions of typ
 - A `Value` is a view: a type and an address. It owns nothing. The functions that make memory take an allocator as their last parameter (§17.1).
 - The error of a cant function that is called through `Call` comes back as the error of `Call`, untouched.
 - **What it costs, and whom:** a program that does not import `reflect` has none of it. One that does has the description of every type that it puts into an interface, with the names of its methods; and when it asks for a method by a name, every exported method of those types stays in the program (§16.5), as in Go.
-- The safety profile refuses a call through `reflect` (SP-12): the compiler cannot know what is called.
+- The safety profile refuses a call through `reflect` (SP-11): the compiler cannot know what is called.
 
 ## 25. Tools (O34)
 
@@ -2622,11 +2596,11 @@ require (
 | Asking | the type and the documentation of what the cursor is on, and for a function what it can't do; where a name is declared and where it is used; the symbols of a file |
 | Writing | completion, the parameters of the function that is being called, renaming, formatting (§25.1) |
 
-`editors/` has the colours for a source file as a grammar that Visual Studio Code and GitHub read, a syntax file for Vim, an extension for Visual Studio Code that starts the server, and a page on how to set up other editors. Putting the extension into a shop of extensions needs the owner's account and is the owner's to do.
+`editors/` has the colours for a source file as a grammar in the TextMate format, which GitHub and several editors read, a syntax file for Vim, and a page on how to set up Neovim, Helix and Emacs. No extension for an editor is part of this repository.
 
 ### 25.9 The playground
 ```
 $ varemara play
 playground: http://127.0.0.1:8080
 ```
-A page with an editor and the buttons Run, Format and Vet. The server is this machine, it listens only on the machine's own address, and a program runs with a limit of time and of output. From M46 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it. A playground for everybody on the internet is a service that somebody runs: the page and the server are here, and running one is the owner's to decide.
+A page with an editor and the buttons Run, Format and Vet. The server is this machine, it listens only on the machine's own address, and a program runs with a limit of time and of output. From M45 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it. A playground for everybody on the internet is a service that somebody runs: the page and the server are here, and running one is the owner's to decide.

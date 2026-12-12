@@ -1713,7 +1713,7 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 
 **If you choose otherwise.** A rule more or less is a row of the table in §22.11 and a subtest of `TestStrictC`.
 
-## 109. What "support for Android, iOS and Mac" means, and in which order (2026-12-12, the plan of M33 to M35 and M50 to M52)
+## 109. What "support for Android, iOS and Mac" means, and in which order (2026-12-12, the plan of M33 to M35 and M49 to M51)
 
 **The question.** The owner has an Android phone, an iPhone and a Mac, and wants Varemara to support them, with the steps for the Mac and iOS last, to be worked on a Mac mini.
 
@@ -1724,13 +1724,13 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 
 **What I chose (SPEC §23, O33, P49, P50).** The second. A phone is reached as Go and Rust reach it: the compiler builds a library with functions of C and a header (`-lib`), and the screen is written in Kotlin or Swift. Each phone gets an example app that calls such a library.
 
-**The order:** M33 targets and libraries; M34 Android through C; M35 the native backend for arm64; then, on a Mac, M50 macOS through C, M51 macOS natively, M52 iOS. The first three are worked on this Linux machine. The milestones M36 to M49, which were added later (entry 115), stand between them and the Mac, and a session on Linux stops before step 50.1.
+**The order:** M33 targets and libraries; M34 Android through C; M35 the native backend for arm64; then, on a Mac, M49 macOS through C, M50 macOS natively, M51 iOS. The first three are worked on this Linux machine. The milestones M36 to M48, which were added later (entry 115), stand between them and the Mac, and a session on Linux stops before step 49.1.
 
 **Where they stand in the plan:** after M32, since the plan is worked from top to bottom. If Android matters more to you than the evidence of M26 to M32, M33 and M34 can stand before M26: they need nothing of it. Say so and I move them.
 
-**If you choose the first option:** M35 and M51 go, and with them 13 of the 33 steps of these six milestones.
+**If you choose the first option:** M35 and M50 go, and with them 13 of the 33 steps of these six milestones.
 
-## 110. Other systems: what the owner has to install or provide (2026-12-12, the plan of M33 to M35 and M50 to M52)
+## 110. Other systems: what the owner has to install or provide (2026-12-12, the plan of M33 to M35 and M49 to M51)
 
 **On this Linux machine.** There already: `adb`, `sdkmanager`, `qemu-aarch64-static` (an emulator that runs arm64 programs of Linux), and clang and LLVM's tools, which know arm64.
 
@@ -1743,24 +1743,24 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 
 I do not turn on settings of a phone or accept a licence. Of these, the NDK asks for a licence and is yours to install.
 
-**On the Mac mini (from step 50.1 on).**
+**On the Mac mini (from step 49.1 on).**
 
 | What | For | How |
 |---|---|---|
-| Xcode, with its command-line tools and an iOS simulator | everything of M50 to M52 | the App Store; `xcode-select --install`; one start of Xcode to accept its licence |
+| Xcode, with its command-line tools and an iOS simulator | everything of M49 to M51 | the App Store; `xcode-select --install`; one start of Xcode to accept its licence |
 | Go 1.27 | building the compiler | go.dev, or `brew install go` |
-| the repository, and a new session there | the work | `git clone`; the session on the Mac reads `docs/IMPLEMENTED.md` and goes on at step 50.1. What is in this session's memory and temporary files does not travel, so every Linux step must be published before |
-| Apple's translator for Intel programs | only to run the `darwin/amd64` builds (step 50.4) | `softwareupdate --install-rosetta` |
-| your Apple ID as a team in Xcode | running the example app on your iPhone (step 52.4). I never hold or use it | Xcode, "Signing & Capabilities" |
+| the repository, and a new session there | the work | `git clone`; the session on the Mac reads `docs/IMPLEMENTED.md` and goes on at step 49.1. What is in this session's memory and temporary files does not travel, so every Linux step must be published before |
+| Apple's translator for Intel programs | only to run the `darwin/amd64` builds (step 49.4) | `softwareupdate --install-rosetta` |
+| your Apple ID as a team in Xcode | running the example app on your iPhone (step 51.4). I never hold or use it | Xcode, "Signing & Capabilities" |
 
-## 111. Other systems: the smaller choices (2026-12-12, the plan of M33 to M35 and M50 to M52)
+## 111. Other systems: the smaller choices (2026-12-12, the plan of M33 to M35 and M49 to M51)
 
 **The question.** Choices in SPEC §23 that the owner may want otherwise.
 
 | Choice | What I chose | The other option |
 |---|---|---|
 | The oldest systems | Android 9 (API 28), macOS 12, iOS 15 (P52) | older ones: Android down to API 21 needs other calls for random numbers and for starting programs |
-| Android of 32 bits | not a target | it could follow the word of 32 bits that WebAssembly brings with M46 |
+| Android of 32 bits | not a target | it could follow the word of 32 bits that WebAssembly brings with M45 |
 | A Mac with an Intel processor | through C only | the native x86-64 backend with macOS's file format: four or five steps more |
 | The flag for a library | `-lib static\|shared` | Go's `-buildmode=c-archive\|c-shared` |
 | Names of files | a layer, a system and a processor at the end of the name; the layer of system calls is renamed from `_linux` to `_sys`, so that `_linux` can mean the system as in Go (P51) | keep `_linux` for the layer and find another word for the system |
@@ -1768,33 +1768,27 @@ I do not turn on settings of a phone or accept a licence. Of these, the NDK asks
 | An app on a phone | Android: a debug build, which Android's own tools sign with their debug key. iOS: the simulator. Running on your iPhone is yours to do in Xcode | nothing here ever signs with a key or an identity of yours |
 | `print` and a panic in a library on Android | to the log of the system, since an app has no error output | lost |
 
-**What I could not check from here.** I have no Mac in this session, so everything about macOS and iOS in the steps is written from what I know of those systems and of how Go builds for them, and the first Mac step (50.1) exists to find what I got wrong. The same holds for the NDK, which is not installed here.
+**What I could not check from here.** I have no Mac in this session, so everything about macOS and iOS in the steps is written from what I know of those systems and of how Go builds for them, and the first Mac step (49.1) exists to find what I got wrong. The same holds for the NDK, which is not installed here.
 
-## 112. The additions to the language, and the two that needed a design (2026-12-12, the plan of M36 to M49)
+## 112. The additions to the language, and the one that needed a design (2026-12-12, the plan of M36 to M48)
 
-**The question.** The owner asked for `init`, embedding, tags of a build, complex numbers, `recover`, `min`, `max`, `clear` and reflection. Seven of them are Go's and are taken as Go has them (SPEC §24). Two do not fit the language as it is without a decision.
+**The question.** The owner asked for `init`, embedding, tags of a build, complex numbers, `min`, `max`, `clear` and reflection. Seven of them are Go's and are taken as Go has them (SPEC §24). One does not fit the language as it is without a decision.
 
-**`recover`.** In Go a panic always runs the deferred calls on its way up, whether somebody recovers or not. Here a panic ran none, and the panic handler of §22.10 promises that nothing was undone.
-
-1. **Go's way, always:** every panic runs the deferred calls. Every function with a `defer` pays for it in every program, and the handler's promise goes.
-2. **Only when somebody catches** (recommended, P53): the compiler sees which functions defer a function that calls `recover`. A panic below one of them unwinds to it and runs the deferred calls between, so memory is freed and locks are given back. A panic that nobody catches does what it did before. A program without `recover` is compiled as before.
-3. **No unwinding:** `recover` jumps back and runs nothing between. Simple, and every block between leaks.
-
-I chose the second. Two things follow that you should know: the catching function returns without an error, so a function that wants to turn a panic into an error sets a named result in its deferred function; and the safety profile refuses `recover` (SP-11).
+**`recover` is not added.** It was planned, with a design of its own, and the owner took it out again on 2026-12-12. A panic ends the program, or calls the panic handler (§22.10), and no deferred call runs.
 
 **Reflection.** The spec said "never" (P14), with your reason. O35 changes that.
 
 1. **All of Go's `reflect`,** with making types and functions while the program runs: needs a compiler inside every program.
-2. **Go's `reflect` without that** (recommended, P54): reading and setting values, fields and tags, making values, calling by name. Enough for `text/template`, `encoding/xml` and what programs use it for.
+2. **Go's `reflect` without that** (recommended, P53): reading and setting values, fields and tags, making values, calling by name. Enough for `text/template`, `encoding/xml` and what programs use it for.
 3. **Only reading.** Not enough for the templates, which call methods by name.
 
-I chose the second. A program that does not import `reflect` carries nothing of it. `fmt` and `encoding/json` stay as they are and are not rewritten over it. The safety profile refuses a call through it (SP-12).
+I chose the second. A program that does not import `reflect` carries nothing of it. `fmt` and `encoding/json` stay as they are and are not rewritten over it. The safety profile refuses a call through it (SP-11).
 
 **Smaller choices.** A tag of a build is a line `//vare:build` with Go's grammar, beside the endings of file names. A complex number is two floats, with the compiler's own functions through C and not C's complex types. Where a port had replaced an embedded struct of Go's API by a named field, Go's API comes back (step 37.4); a program that used the named field still builds.
 
-**Not asked for and not added:** `goto`, enums with a checked `switch`, functions as iterators.
+**Not added:** `recover` (above), `goto`, enums with a checked `switch`, functions as iterators.
 
-## 113. The tools: what each is, and what stays with the owner (2026-12-12, the plan of M36 to M49)
+## 113. The tools: what each is, and what stays with the owner (2026-12-12, the plan of M36 to M48)
 
 **The question.** Nine tools (SPEC §25). The choices in them:
 
@@ -1804,17 +1798,17 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 | Linter | `varemara vet` with ten checks, most of them the mistakes of `docs/AI_GUIDE.md` | a separate program with plug-ins |
 | Documentation | `varemara doc`, in the terminal and as static pages; it also prints what a function can't do | a web site that somebody hosts |
 | Fuzzing | Go's `testing.F` and Go's files for inputs, guided by the counters of `-cover` | a fuzzer of C (libFuzzer) through the C backend only |
-| Debug information | DWARF from the native backend; on for `build`, off for `run` and `test` (P56) | always on: every build of a test is slower |
+| Debug information | DWARF from the native backend; on for `build`, off for `run` and `test` (P55) | always on: every build of a test is slower |
 | Profiles | a sample a hundred times a second, in the file format of `pprof` | a format and a viewer of our own |
-| Dependencies | git repositories, tags as versions, Go's choice of versions, hashes in `vare.sum`, and a build that never fetches (P57) | a registry with a server: somebody has to run it, and everybody has to trust it |
-| Editors | `varemara lsp`, a grammar for colours, an extension for Visual Studio Code, a syntax file for Vim | a plug-in for each editor without a server |
+| Dependencies | git repositories, tags as versions, Go's choice of versions, hashes in `vare.sum`, and a build that never fetches (P56) | a registry with a server: somebody has to run it, and everybody has to trust it |
+| Editors | `varemara lsp`, a grammar for colours in the TextMate format, a syntax file for Vim, and a page for Neovim, Helix and Emacs. No extension for Visual Studio Code: the owner took it out on 2026-12-12 | a plug-in for each editor without a server |
 | Playground | `varemara play`, on the user's machine, only on its own address | a public one: see below |
 
-**What stays with you.** I publish nothing to a shop of extensions, a registry or a server (rule 3 of the steps). The extension for Visual Studio Code is a directory in the repository; putting it into the shop needs your account. A playground for everybody runs strangers' programs, so it needs a machine, a sandbox and somebody who watches it: the page and the server are built, and running one is yours to decide.
+**What stays with you.** I publish nothing to a registry or a server (rule 3 of the steps). A playground for everybody runs strangers' programs, so it needs a machine, a sandbox and somebody who watches it: the page and the server are built, and running one is yours to decide.
 
-**One change of your file.** When the formatter and the linter exist, the "Definition of done" of `CLAUDE.md` should ask for them. Step 42.5 writes the two lines here for you to add.
+**One change of your file.** When the formatter and the linter exist, the "Definition of done" of `CLAUDE.md` should ask for them. Step 41.5 writes the two lines here for you to add.
 
-## 114. Windows, WebAssembly and RISC-V (2026-12-12, the plan of M36 to M49)
+## 114. Windows, WebAssembly and RISC-V (2026-12-12, the plan of M36 to M48)
 
 **The question.** How each of the three is reached, and with what it is tested here.
 
@@ -1825,7 +1819,7 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 | WebAssembly (`wasip1/wasm32`, `js/wasm32`) | through C with clang; no native backend | `node`, which is here | `sudo dnf install lld`, for the linker `wasm-ld` |
 
 **Three things to know.**
-- **WebAssembly has 32 bits.** Until now an `int` and a pointer had 64 bits everywhere. Step 46.1 makes the size a property of the target, through the compiler and the library. It is the largest single piece of this part, and it is also what Android of 32 bits would need.
+- **WebAssembly has 32 bits.** Until now an `int` and a pointer had 64 bits everywhere. Step 45.1 makes the size a property of the target, through the compiler and the library. It is the largest single piece of this part, and it is also what Android of 32 bits would need.
 - **No threads in WebAssembly.** `thread.Start` fails there, as the spec already allows for a system that has no thread to give.
 - **Wine is not Windows.** The tests say what Wine could not run. You have named no Windows machine; if you get one, the same tests run there without Wine.
 
@@ -1839,36 +1833,36 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 |---|---|---|
 | M26 to M32 | the evidence for qualification | 57 |
 | M33 to M35 | targets, Android, the native backend for arm64 | 19 |
-| M36 to M40 | the additions to the language | 19 |
-| M41 | more of the library | 9 |
-| M42 to M45 | the tools, written in Varemara, with the front end that they need | 27 |
-| M46 to M49 | WebAssembly, RISC-V, Windows | 19 |
-| M50 to M52 | on a Mac: macOS, iOS | 14 |
+| M36 to M39 | the additions to the language | 16 |
+| M40 | more of the library | 9 |
+| M41 to M44 | the tools, written in Varemara, with the front end that they need | 27 |
+| M45 to M48 | WebAssembly, RISC-V, Windows | 19 |
+| M49 to M51 | on a Mac: macOS, iOS | 14 |
 
-That is 164 steps after the ones that are waiting now.
+That is 161 steps after the ones that are waiting now.
 
 **The order inside the new part** follows what needs what: the language before the library (the templates need reflection and embedding) and before the formatter (which must know all of the syntax); the tools before the new targets; and the Mac last, as you asked.
 
-**What I would move, if it were mine to say.** The formatter, the language server and the dependencies (M42, M44, M45) are what somebody who tries the language misses on the first day. They need nothing of M26 to M35 and could stand before them. The evidence for qualification matters only to somebody who already uses the language for such work. Say "tools first" and I reorder; the steps themselves do not change.
+**What I would move, if it were mine to say.** The formatter, the language server and the dependencies (M41, M43, M44) are what somebody who tries the language misses on the first day. They need nothing of M26 to M35 and could stand before them. The evidence for qualification matters only to somebody who already uses the language for such work. Say "tools first" and I reorder; the steps themselves do not change.
 
-## 116. The tools are written in Varemara: what that takes (2026-12-12, the plan of M42 to M45)
+## 116. The tools are written in Varemara: what that takes (2026-12-12, the plan of M41 to M44)
 
 **The question.** The owner wants the tools of SPEC §25 written in Varemara and not in Go. A formatter needs a parser, and a linter, the documentation tool and the language server need the checker of types. Both exist only in Go, inside the compiler.
 
 **The options.**
 1. **Thin tools:** programs in Varemara that ask the Go compiler for everything (the tree, the types) and only print. Little work, and the tools are Varemara in name only.
-2. **The front end in Varemara** (recommended, P61): the lexer, the parser, the checker of types and the call graph are ported from the compiler's Go code to packages of the library (`vare/token` to `vare/routes`), file by file, and the tools are written over them. It is what Go did with `go/parser` and `go/types`. It is also the first half of a compiler that is written in its own language, should you ever want that.
+2. **The front end in Varemara** (recommended, P60): the lexer, the parser, the checker of types and the call graph are ported from the compiler's Go code to packages of the library (`vare/token` to `vare/routes`), file by file, and the tools are written over them. It is what Go did with `go/parser` and `go/types`. It is also the first half of a compiler that is written in its own language, should you ever want that.
 3. **Rewrite the compiler's front end in Varemara and drop the Go one.** Then the compiler needs a Varemara compiler to be built. Not asked for, and not planned.
 
-**What I chose.** The second. It adds seven steps to M42 (twelve in place of five).
+**What I chose.** The second. It adds seven steps to M41 (twelve in place of five).
 
-**What it costs, and you should know it:** from M42 on there are two front ends. Every change of the language is made in both, and a test (`internal/frontcompat`) compares them on every file of the repository: tokens, trees, types, diagnostics, and what a function can't do. That test is also new evidence that the compiler's front end is right, since two programs by different routes must say the same.
+**What it costs, and you should know it:** from M41 on there are two front ends. Every change of the language is made in both, and a test (`internal/frontcompat`) compares them on every file of the repository: tokens, trees, types, diagnostics, and what a function can't do. That test is also new evidence that the compiler's front end is right, since two programs by different routes must say the same.
 
 **What stays in Go,** and why: debug information (it is a part of the native backend), the reading of `vare.mod` and the hashes of modules (every build needs them), and the tools of M26 to M32, which work on the compiler's Go code or must share nothing with it.
 
 **How a tool reaches a user.** The compiler carries the tools' source as it carries the library. `varemara fmt` builds the formatter the first time, in about the time of any small build, keeps it in the cache, and runs it. So there is still one program to install.
 
-**One more line for `CLAUDE.md`,** which is yours: that a change of the compiler's front end is made in `std/vare/...` in the same step. Step 42.8 writes the sentence here for you to add.
+**One more line for `CLAUDE.md`,** which is yours: that a change of the compiler's front end is made in `std/vare/...` in the same step. Step 41.8 writes the sentence here for you to add.
 
 ## 117. Steps that a smaller model can follow (2026-12-12)
 
