@@ -191,6 +191,10 @@ func (g *generator) vector(e lower.VecExpr) string {
 		if e.Saturate {
 			return "VR_PACK_" + t[len("vr_"):] + "(" + arg(g.value(e.X)) + ")"
 		}
+		if t == "vr_F64x4" && vecName(e.X.Type().(*lower.Vec)) == "vr_F32x4" && !g.may.Has(cpu.AVX) {
+			// gcc 16 fails on this one without AVX (prelude_simd.h).
+			return "VR_TO_F64x4(" + arg(g.value(e.X)) + ")"
+		}
 		return "__builtin_convertvector((" + g.value(e.X) + "), " + t + ")"
 
 	case *lower.VecWiden:

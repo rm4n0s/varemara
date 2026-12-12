@@ -418,6 +418,28 @@ VR_HELPER vr_F64x2 VR_SQRT_F64x2(vr_F64x2 x) {
     })
 
 /*
+ * Four floats of 32 bits as four of 64, where no AVX may be used. gcc 16
+ * ends with an internal error of its own (in convert_mode_scalar, at -O1 and
+ * above) when it converts such a vector that it has in memory and takes bits
+ * of the result, as Select does, so each half is converted by itself there.
+ */
+#if defined(__SSE2__) && !defined(__clang__) && VR_HAS(__builtin_ia32_cvtps2pd)
+#define VR_TO_F64x4(X)                                                         \
+    __extension__({                                                            \
+        vr_F32x4 vr_x = (X);                                                   \
+        union {                                                                \
+            vr_F64x2 h[2];                                                     \
+            vr_F64x4 v;                                                        \
+        } vr_w = {.h = {__builtin_ia32_cvtps2pd(vr_x),                         \
+                        __builtin_ia32_cvtps2pd(                               \
+                            __builtin_ia32_movhlps(vr_x, vr_x))}};             \
+        vr_w.v;                                                                \
+    })
+#else
+#define VR_TO_F64x4(X) __builtin_convertvector((X), vr_F64x4)
+#endif
+
+/*
  * One half of the elements of a vector of 128 bits, of the type W with the
  * elements E, each converted to the type of those of T, twice as large.
  */

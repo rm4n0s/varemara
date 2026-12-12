@@ -1,0 +1,37 @@
+// Floats of 32 bits widened to 64 and then chosen by a mask. gcc 16 ends
+// with an error of its own on the C of "__builtin_convertvector" there,
+// where no AVX may be used, so the C backend converts the halves one by one.
+package main
+
+import (
+	"fmt"
+	"simd"
+)
+
+var g = simd.F32x4{-1, -2, -3, -4}
+
+func lo(a, b, c simd.F64x4, w simd.F32x8) simd.F64x4 { return a.Lt(c).Select(w.WidenLo(), b) }
+
+func hi(a, b, c simd.F64x4, w simd.F32x8) simd.F64x4 { return a.Lt(c).Select(b, w.WidenHi()) }
+
+func half(a, b, c simd.F64x4, w simd.F32x8) simd.F64x4 { return a.Lt(c).Select(w.Lo().ToF64x4(), b) }
+
+func other(a, b, c simd.F64x4, w simd.F32x8) simd.F64x4 { return a.Lt(c).Select(b, w.Hi().ToF64x4()) }
+
+func pointed(a, b, c simd.F64x4, w *simd.F32x4) simd.F64x4 { return a.Lt(c).Select(w.ToF64x4(), b) }
+
+func global(a, b, c simd.F64x4) simd.F64x4 { return a.Lt(c).Select(b, g.ToF64x4()) }
+
+func main() {
+	a := simd.F64x4{1, 2, 3, 4}
+	b := simd.SplatF64x4(2.5)
+	c := simd.SplatF64x4(3)
+	w := simd.F32x8{10, 20, 30, 40, 50, 60, 70, 80}
+	x := simd.F32x4{0.5, 1.5, -2.5, 1e-45}
+	fmt.Println(lo(a, b, c, w))
+	fmt.Println(hi(a, b, c, w))
+	fmt.Println(half(a, b, c, w))
+	fmt.Println(other(a, b, c, w))
+	fmt.Println(pointed(a, b, c, &x))
+	fmt.Println(global(a, b, c))
+}
