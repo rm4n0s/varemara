@@ -1,0 +1,247 @@
+$ varemara build -o program examples/challenge
+
+== examples/challenge/main.vare
+// The Error Handling Challenge: an error that says by which way it came.
+//
+// f1 fails in one of two ways, and f4 reaches it through f2 or through f3.
+// main tells the ways apart by their routes, without any of the functions
+// between doing more than "try".
+//
+// Run it with
+//
+//	varemara run examples/challenge
+//	varemara run examples/challenge -- -seed 3
+package main
+
+import (
+	"flag"
+	"fmt"
+	"math/rand"
+)
+
+func f1() cant AccountIsEmpty, InvestmentLost {
+	if rand.Intn(2) == 0 {
+		fail AccountIsEmpty("account is empty")
+	}
+	fail InvestmentLost("investment lost")
+}
+
+func f2() cant { try f1() }
+func f3() cant { try f1() }
+
+func f4() cant {
+	if rand.Intn(2) == 0 {
+		try f2()
+	} else {
+		try f3()
+	}
+}
+
+func main() {
+	seed := flag.Int64("seed", 1, "the `number` that the random choices start from")
+	flag.Parse()
+	rand.Seed(*seed)
+
+	err := f4()
+	switch err {
+	case f4->f2->f1.AccountIsEmpty:
+		fmt.Println("Aand it's gone")
+	case f4->f3->f1.InvestmentLost:
+		fmt.Println("The money in your account didn't do well")
+	default:
+		fmt.Println("This line is for bank members only")
+	}
+	fmt.Println(err.Trace())
+}
+
+$ ./program
+The money in your account didn't do well
+f4->f3->f1.InvestmentLost
+    f4 at challenge/main.vare:29
+    f3 at challenge/main.vare:27
+    f1 at challenge/main.vare:19, fail at challenge/main.vare:23
+exit code 0
+
+== examples/service/main.vare
+// A service over a repository: errors with a tag, metadata and a route, and
+// the tests that check the whole route (service_test.vare).
+//
+// Run it, and its tests, with
+//
+//	varemara run examples/service
+//	varemara test examples/service
+//
+// and see everything that a function can't do with
+//
+//	varemara cant examples/service UserService.CreateUser
+package main
+
+import "fmt"
+
+// answer is what a server would send for an error: it chooses by the tag,
+// never by the message.
+func answer(err error) (status int, text string) {
+	switch err {
+	case nil:
+		return 201, "created"
+	case UserRepo.Save.UserAlreadyExists:
+		return 409, "this address is taken"
+	case UserService.CreateUser.NoEmail:
+		return 400, "an address is missing"
+	}
+	return 500, "try again later"
+}
+
+func main() {
+	var rows [2]User
+	svc := UserService{repo: UserRepo{db: store{users: rows[:]}}}
+	for _, email := range []string{"ann@example.com", "bob@example.com", "ann@example.com", "", "cy@example.com"} {
+		id, err := svc.CreateUser(email)
+		status, text := answer(err)
+		fmt.Printf("%q: %d %s\n", email, status, text)
+		if err != nil {
+			fmt.Println("   ", err.Route())
+			if code, ok := err.Int("code"); ok {
+				fmt.Println("    code", code)
+			}
+			continue
+		}
+		fmt.Println("    user", id)
+	}
+}
+
+== examples/service/service.vare
+package main
+
+// A User is what the service keeps.
+type User struct {
+	ID    int
+	Email string
+}
+
+// The codes of the store below, as a library of C would have them.
+const (
+	done = 101
+	full = 13
+)
+
+// A store stands for the database: it answers with a code, and knows
+// nothing of errors.
+type store struct {
+	users []User // room for the rows
+	n     int    // how many there are
+}
+
+func (s *store) insert(u User) int {
+	if s.n == len(s.users) {
+		return full
+	}
+	s.users[s.n] = u
+	s.n++
+	return done
+}
+
+// A UserRepo turns what the store answers into errors with a tag.
+type UserRepo struct {
+	db store
+}
+
+// EmailExists reports whether a user has the address.
+func (r *UserRepo) EmailExists(email string) bool {
+	for _, u := range r.db.users[:r.db.n] {
+		if u.Email == email {
+			return true
+		}
+	}
+	return false
+}
+
+// Save adds a user. The values behind the message are the metadata of the
+// error: the program reads them, a person reads the message.
+func (r *UserRepo) Save(u *User) cant UserAlreadyExists, InsertFailed {
+	if r.EmailExists(u.Email) {
+		fail UserAlreadyExists("email already used", email: u.Email)
+	}
+	u.ID = r.db.n + 1
+	if rc := r.db.insert(*u); rc != done {
+		fail InsertFailed("insert failed", code: rc)
+	}
+}
+
+// A UserService is what the rest of the program calls.
+type UserService struct {
+	repo UserRepo
+}
+
+// CreateUser returns the number of the new user. It adds one error of its
+// own; the ones of Save pass through with "try".
+func (s *UserService) CreateUser(email string) int cant NoEmail {
+	if email == "" {
+		fail NoEmail("a user needs an email")
+	}
+	u := User{Email: email}
+	try s.repo.Save(&u)
+	return u.ID
+}
+
+== examples/service/service_test.vare
+package main
+
+import "testing"
+
+func newService(rows []User, emails ...string) UserService {
+	svc := UserService{repo: UserRepo{db: store{users: rows}}}
+	for _, email := range emails {
+		_, _ = svc.CreateUser(email)
+	}
+	return svc
+}
+
+func TestCreatesUser(t *testing.T) {
+	var rows [2]User
+	svc := newService(rows[:], "a@b.c")
+	id, err := svc.CreateUser("d@e.f")
+	if err != nil || id != 2 {
+		t.Errorf("id %d, err %v", id, err)
+	}
+}
+
+// The test says the whole way of the error. One that came by another way,
+// or a change that lets it go past the service, fails here.
+func TestRejectsDuplicateEmail(t *testing.T) {
+	var rows [2]User
+	svc := newService(rows[:], "a@b.c")
+	_, err := svc.CreateUser("a@b.c")
+	if !err.HasRoute(UserService.CreateUser->UserRepo.Save.UserAlreadyExists) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if email, _ := err.String("email"); email != "a@b.c" {
+		t.Errorf("email %q", email)
+	}
+}
+
+// varemara test fails when a tag of the package has no test like these.
+func TestStoreIsFull(t *testing.T) {
+	var rows [1]User
+	svc := newService(rows[:], "a@b.c")
+	_, err := svc.CreateUser("d@e.f")
+	if !err.HasRoute(UserService.CreateUser->UserRepo.Save.InsertFailed) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if code, _ := err.Int("code"); code != full {
+		t.Errorf("code %d", code)
+	}
+}
+
+func TestNeedsEmail(t *testing.T) {
+	var svc UserService
+	_, err := svc.CreateUser("")
+	if !err.HasRoute(UserService.CreateUser.NoEmail) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+$ varemara test examples/service
+PASS
+ok  	service
+exit code 0

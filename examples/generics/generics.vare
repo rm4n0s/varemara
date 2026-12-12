@@ -1,0 +1,85 @@
+package main
+
+import (
+	"cmp"
+	"mem"
+)
+
+// Map returns f of every element of s, in new memory of a, which the caller
+// frees.
+func Map[T, U any](s []T, f func(T) U, a mem.Allocator = context.allocator) []U {
+	out := make([]U, len(s), a)
+	for i, v := range s {
+		out[i] = f(v)
+	}
+	return out
+}
+
+// Filter returns the elements of s that keep says yes to, in new memory of
+// a, which the caller frees.
+func Filter[T any](s []T, keep func(T) bool, a mem.Allocator = context.allocator) [dynamic]T {
+	out := make([dynamic]T, 0, len(s), a)
+	for _, v := range s {
+		if keep(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// A Number is a type that can be added up.
+type Number interface {
+	~int | ~int64 | ~float32 | ~float64
+}
+
+// Sum adds up the elements of s.
+func Sum[T Number](s []T) T {
+	var total T
+	for _, v := range s {
+		total += v
+	}
+	return total
+}
+
+// Max returns the largest of its arguments. There must be one.
+func Max[T cmp.Ordered](first T, rest ...T) T {
+	for _, v := range rest {
+		if v > first {
+			first = v
+		}
+	}
+	return first
+}
+
+// A Stack is a last-in, first-out list. The zero value is an empty one.
+type Stack[T any] struct {
+	items [dynamic]T
+}
+
+// Push puts v on the top.
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+
+// Pop takes the value on the top, and returns false when there is none.
+func (s *Stack[T]) Pop() (T, bool) {
+	var none T
+	if len(s.items) == 0 {
+		return none, false
+	}
+	top := s.items[len(s.items)-1]
+	s.items = s.items[:len(s.items)-1]
+	return top, true
+}
+
+// At returns the value at index i from the bottom.
+func (s *Stack[T]) At(i int) T cant NoSuchItem {
+	if i < 0 || i >= len(s.items) {
+		fail NoSuchItem("the stack has no such item", index: i, len: len(s.items))
+	}
+	return s.items[i]
+}
+
+// Len returns how many values are on the stack.
+func (s *Stack[T]) Len() int { return len(s.items) }
+
+// Free gives the memory of the stack back.
+func (s *Stack[T]) Free() { free(s.items) }

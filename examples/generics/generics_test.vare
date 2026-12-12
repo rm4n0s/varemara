@@ -1,0 +1,43 @@
+package main
+
+import "testing"
+
+func TestMap(t *testing.T) {
+	// A test that leaks fails: this one gives its memory back.
+	got := Map([]int{1, 2, 3}, func(n int) int { return n * n })
+	if len(got) != 3 || got[2] != 9 {
+		t.Errorf("%v", got)
+	}
+	free(got)
+}
+
+func TestFilter(t *testing.T) {
+	got := Filter([]int{1, 2, 3, 4}, func(n int) bool { return n%2 == 0 }, context.temp)
+	if len(got) != 2 || got[0] != 2 || got[1] != 4 {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestStack(t *testing.T) {
+	var s Stack[int]
+	defer s.Free()
+	for i := range 3 {
+		s.Push(i)
+	}
+	if v, ok := s.Pop(); !ok || v != 2 || s.Len() != 2 {
+		t.Errorf("Pop = %d, %t", v, ok)
+	}
+	if v, err := s.At(1); err != nil || v != 1 {
+		t.Errorf("At(1) = %d, %v", v, err)
+	}
+	_, err := s.At(2)
+	if !err.HasRoute(Stack.At.NoSuchItem) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestMaxAndSum(t *testing.T) {
+	if Max(3, 9, 4) != 9 || Max("only") != "only" || Sum([]float64{1, 0.5}) != 1.5 {
+		t.Error("Max or Sum")
+	}
+}

@@ -1,0 +1,11 @@
+"ann@example.com": 201 created
+    user 1
+"bob@example.com": 201 created
+    user 2
+"ann@example.com": 409 this address is taken
+    UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+"": 400 an address is missing
+    UserService.CreateUser.NoEmail
+"cy@example.com": 500 try again later
+    UserService.CreateUser->UserRepo.Save.InsertFailed
+    code 13

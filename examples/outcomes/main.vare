@@ -1,5 +1,5 @@
-// A small game without graphics (step 10.9, SPEC §10): a player on a
-// grid, driven by a fixed list of inputs; two orcs, each with a
+// Outcomes: a small game without graphics, that knows why each thing in
+// it happened. A player on a grid, driven by a fixed list of inputs; two orcs, each with a
 // behaviour tree that one recursive function walks and names with
 // branch; a quest; and a door that the quest opens through an event,
 // handled one tick later under the route that caused it (here and
@@ -10,6 +10,15 @@
 // tags, and plays the take again from the tape alone, to the tick
 // before the door opens and then through it: Diverged says that the
 // replay is the game that was recorded.
+//
+// Run it, and the tests of its routes, with
+//
+//	varemara run examples/outcomes
+//	varemara test examples/outcomes
+//
+// and see everything that a tick can cause with
+//
+//	varemara grows examples/outcomes World.Step
 package main
 
 import "destiny"

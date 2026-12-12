@@ -1,0 +1,98 @@
+// Closures: a function that uses the variables around it.
+//
+// A closure takes no memory: it points at the variables where they are, on
+// the stack, and is good for as long as they are. That is enough for a
+// callback that is called before the function returns. One that is kept
+// longer is cloned, and has copies of its own.
+//
+// Run it with
+//
+//	varemara run examples/closures
+package main
+
+import (
+	"fmt"
+	"sort"
+)
+
+type Vec2 struct{ x, y int }
+
+func dist(a, b Vec2) int { return (a.x-b.x)*(a.x-b.x) + (a.y-b.y)*(a.y-b.y) }
+
+type Orc struct {
+	name string
+	pos  Vec2
+}
+
+type World struct {
+	orcs  [dynamic]Orc
+	later [dynamic]func(tick int) // clones: the world frees them
+}
+
+// SortByDistance gives sort.Slice a closure that uses w and pos.
+func (w *World) SortByDistance(pos Vec2) {
+	sort.Slice(w.orcs[:], func(i, j int) bool {
+		return dist(w.orcs[i].pos, pos) < dist(w.orcs[j].pos, pos)
+	})
+}
+
+// Each calls f for every orc, and stops when f says so.
+func (w *World) Each(f func(o *Orc) bool) {
+	for i := range w.orcs {
+		if !f(&w.orcs[i]) {
+			return
+		}
+	}
+}
+
+// Remember keeps a function until the world ends. The variables of the
+// caller will be gone by then, so it keeps a clone.
+func (w *World) Remember(f func(tick int)) {
+	w.later = append(w.later, clone(f))
+}
+
+func (w *World) Free() {
+	for _, f := range w.later {
+		free(f)
+	}
+	free(w.later)
+	free(w.orcs)
+}
+
+// greetings fills the world with functions that live longer than it does.
+func greetings(w *World) {
+	for i, name := range []string{"Grom", "Ugg"} {
+		count := 10 * i
+		w.Remember(func(tick int) {
+			count += tick // the clone's own count
+			fmt.Printf("%s says hello in tick %d, count %d\n", name, tick, count)
+		})
+	}
+}
+
+func main() {
+	var w World
+	defer w.Free()
+	w.orcs = append(w.orcs, Orc{"far", Vec2{9, 9}}, Orc{"near", Vec2{1, 0}}, Orc{"middle", Vec2{3, 3}})
+
+	w.SortByDistance(Vec2{0, 0})
+	seen := 0
+	w.Each(func(o *Orc) bool {
+		seen++ // the variable of main itself
+		fmt.Println(o.name, dist(o.pos, Vec2{}))
+		return o.name != "middle"
+	})
+	fmt.Println("seen:", seen)
+
+	greetings(&w)
+	for tick := 1; tick <= 2; tick++ {
+		for _, f := range w.later {
+			f(tick)
+		}
+	}
+
+	// A method value is a function with its receiver.
+	sortFrom := w.SortByDistance
+	sortFrom(Vec2{10, 10})
+	fmt.Println("nearest to (10,10):", w.orcs[0].name)
+}

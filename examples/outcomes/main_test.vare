@@ -1,0 +1,96 @@
+package main
+
+import (
+	"destiny"
+	"testing"
+)
+
+// play plays a script of inputs in a new world, and leaves what happened
+// in the tree. Each letter is a tick; see pad.
+func play(tree *destiny.Tree, w *World, inputs string) {
+	w.begin(tree, Setup{Level: "a test", OrcHP: 8})
+	for i := range len(inputs) {
+		w.Step(pad(inputs[i]))
+	}
+}
+
+// The way of an orc's blow says how the orc came to it: it had an enemy
+// near, so the branch Fight of its behaviour tree was taken.
+func TestOrcDecides(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w World
+	defer w.end()
+	play(tree, &w, "eee")
+	for _, r := range []route{
+		World.Step->Orc.think->Root->Rest.Rested,
+		World.Step->Orc.think->Root->Hunt->Chase.Stepped,
+		World.Step->Orc.think->Root->Fight->Strike.Struck,
+	} {
+		if !tree.HasRoute(r) {
+			t.Errorf("no orc did %s:\n%s", r, tree.String())
+		}
+	}
+}
+
+func TestPlayerHits(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w World
+	defer w.end()
+	play(tree, &w, "heee.hh")
+	for _, r := range []route{
+		World.Step->Player.act->Player.strike.Missed,
+		World.Step->Player.act->Player.strike->Orc.hurt.Damaged,
+		World.Step->Player.act->Player.strike->Orc.hurt.Died,
+	} {
+		if !tree.HasRoute(r) {
+			t.Errorf("not in the game: %s:\n%s", r, tree.String())
+		}
+	}
+	// One of two orcs is dead: the quest goes on.
+	if tree.HasRoute(Orc.hurt->Quest.onKill.Completed) {
+		t.Error("the quest was completed by one kill")
+	}
+}
+
+func TestWalls(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w World
+	defer w.end()
+	play(tree, &w, "w")
+	if !tree.HasRoute(World.Step->Player.act.Bumped) || w.player.x != 1 {
+		t.Errorf("the player walked into the wall, to %d", w.player.x)
+	}
+}
+
+// The door opens a tick after the kill, and its route is still the route
+// of the kill.
+func TestDoorOpensByTheLastKill(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w World
+	defer w.end()
+	play(tree, &w, script)
+	kills := tree.Find(Player.strike->Orc.hurt->Quest.onKill.Completed, context.temp)
+	doors := tree.Find(Player.strike->Orc.hurt->Quest.onKill->Door.onQuestCompleted.Opened, context.temp)
+	if len(kills) != 1 || len(doors) != 1 {
+		t.Fatalf("%d quests and %d doors", len(kills), len(doors))
+	}
+	if doors[0].Tick != kills[0].Tick+1 {
+		t.Errorf("the quest ended in tick %d, the door opened in tick %d", kills[0].Tick, doors[0].Tick)
+	}
+	if !tree.HasRoute(World.Step->Player.act.Escaped) {
+		t.Error("the player did not leave by the door")
+	}
+}
+
+func TestBufferEnds(t *testing.T) {
+	var b Buffer
+	var p [4]byte
+	_, err := b.Read(p[:])
+	if !err.HasRoute(Buffer.Read.EOF) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

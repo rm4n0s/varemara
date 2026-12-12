@@ -1608,3 +1608,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The layout of a struct is not compared with C's** (the same question has a way to do it).
   - **For the native backend (16.2):** the glue functions and constants are symbols of an object file, which it links.
   - **Published with a test that failed, and corrected by the next commit:** `TestTour` did not know the diagnostic of `//vare:export` for the example of SPEC §3.6. The commit with the tag `step-12.1` has that one failure.
+
+## 12.2 The examples
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-12.2-examples
+- **Summary:** the tour of SPEC §3 as eight programs that people can run: an error told by its route, a service with the tests of its routes, allocators, outcomes, threads and later frames, interfaces with tags, closures and generics.
+- **Main files:** `examples/{challenge,service,memory,outcomes,threads,interfaces,closures,generics}/`, each with its `main.vare`, a `README.md` and a `want.txt`, and `examples/README.md`; `internal/e2e/run_test.go` and `vtest_test.go`, which build, run and test every example as they do `testdata/run` and the library; `scripts/proof.sh` (`-tests=<dir>`).
+- **Tests:** every example in the variants of the harness, `threads` with the thread sanitizer too; `varemara test` on `service` (4 tests), `generics` (4) and `outcomes` (5, which ask for each of its ten outcomes by a route).
+- **Deviations and follow-ups:**
+  - **The game of step 10.9 moved** from `testdata/run/10.9-game` to `examples/outcomes`. The entry of 10.9 above keeps the old path.
+  - **`challenge` takes its seed as a flag** (`-seed`, 1 when none is given), since a program that prints something else each time has no `want.txt`.
+  - **The kernel of SPEC §3.6 has no example yet:** it needs `-freestanding` (M18).
+- **Proof:** `docs/implemented-proofs/12.2-examples.txt` (`scripts/proof.sh 12.2-examples examples/challenge -tests=examples/service`), read: the source of the challenge with the route and the trace of its error, and the service with its tests, which pass.

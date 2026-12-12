@@ -1,0 +1,55 @@
+package main
+
+import "testing"
+
+func newService(rows []User, emails ...string) UserService {
+	svc := UserService{repo: UserRepo{db: store{users: rows}}}
+	for _, email := range emails {
+		_, _ = svc.CreateUser(email)
+	}
+	return svc
+}
+
+func TestCreatesUser(t *testing.T) {
+	var rows [2]User
+	svc := newService(rows[:], "a@b.c")
+	id, err := svc.CreateUser("d@e.f")
+	if err != nil || id != 2 {
+		t.Errorf("id %d, err %v", id, err)
+	}
+}
+
+// The test says the whole way of the error. One that came by another way,
+// or a change that lets it go past the service, fails here.
+func TestRejectsDuplicateEmail(t *testing.T) {
+	var rows [2]User
+	svc := newService(rows[:], "a@b.c")
+	_, err := svc.CreateUser("a@b.c")
+	if !err.HasRoute(UserService.CreateUser->UserRepo.Save.UserAlreadyExists) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if email, _ := err.String("email"); email != "a@b.c" {
+		t.Errorf("email %q", email)
+	}
+}
+
+// varemara test fails when a tag of the package has no test like these.
+func TestStoreIsFull(t *testing.T) {
+	var rows [1]User
+	svc := newService(rows[:], "a@b.c")
+	_, err := svc.CreateUser("d@e.f")
+	if !err.HasRoute(UserService.CreateUser->UserRepo.Save.InsertFailed) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if code, _ := err.Int("code"); code != full {
+		t.Errorf("code %d", code)
+	}
+}
+
+func TestNeedsEmail(t *testing.T) {
+	var svc UserService
+	_, err := svc.CreateUser("")
+	if !err.HasRoute(UserService.CreateUser.NoEmail) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

@@ -1,0 +1,8 @@
+near 1
+middle 18
+seen: 2
+Grom says hello in tick 1, count 1
+Ugg says hello in tick 1, count 11
+Grom says hello in tick 2, count 3
+Ugg says hello in tick 2, count 13
+nearest to (10,10): far

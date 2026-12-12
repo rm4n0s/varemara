@@ -1,0 +1,52 @@
+// The Error Handling Challenge: an error that says by which way it came.
+//
+// f1 fails in one of two ways, and f4 reaches it through f2 or through f3.
+// main tells the ways apart by their routes, without any of the functions
+// between doing more than "try".
+//
+// Run it with
+//
+//	varemara run examples/challenge
+//	varemara run examples/challenge -- -seed 3
+package main
+
+import (
+	"flag"
+	"fmt"
+	"math/rand"
+)
+
+func f1() cant AccountIsEmpty, InvestmentLost {
+	if rand.Intn(2) == 0 {
+		fail AccountIsEmpty("account is empty")
+	}
+	fail InvestmentLost("investment lost")
+}
+
+func f2() cant { try f1() }
+func f3() cant { try f1() }
+
+func f4() cant {
+	if rand.Intn(2) == 0 {
+		try f2()
+	} else {
+		try f3()
+	}
+}
+
+func main() {
+	seed := flag.Int64("seed", 1, "the `number` that the random choices start from")
+	flag.Parse()
+	rand.Seed(*seed)
+
+	err := f4()
+	switch err {
+	case f4->f2->f1.AccountIsEmpty:
+		fmt.Println("Aand it's gone")
+	case f4->f3->f1.InvestmentLost:
+		fmt.Println("The money in your account didn't do well")
+	default:
+		fmt.Println("This line is for bank members only")
+	}
+	fmt.Println(err.Trace())
+}

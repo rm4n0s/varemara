@@ -24,17 +24,17 @@ func TestGrows(t *testing.T) {
 		// The game of step 10.9: the frame function, with a behaviour
 		// tree that one recursive function names with branch, and a
 		// door that opens below the function that kept the place.
-		{"game-step", []string{runData + "10.9-game", "World.Step"}},
-		{"game-step-routes", []string{"-routes", runData + "10.9-game", "World.Step"}},
-		{"game-hurt", []string{runData + "10.9-game", "Orc.hurt"}},
-		{"game-hurt-routes", []string{"-routes", runData + "10.9-game", "Orc.hurt"}},
+		{"game-step", []string{exampleData + "outcomes", "World.Step"}},
+		{"game-step-routes", []string{"-routes", exampleData + "outcomes", "World.Step"}},
+		{"game-hurt", []string{exampleData + "outcomes", "Orc.hurt"}},
+		{"game-hurt-routes", []string{"-routes", exampleData + "outcomes", "Orc.hurt"}},
 		// The function that plays the game twice: by any call, not only
 		// below the function that sets the tree.
-		{"game-main", []string{runData + "10.9-game", "main"}},
+		{"game-main", []string{exampleData + "outcomes", "main"}},
 		// A function below which nothing grows is its name alone, and
 		// has no route.
-		{"game-pad", []string{runData + "10.9-game", "pad"}},
-		{"game-pad-routes", []string{"-routes", runData + "10.9-game", "pad"}},
+		{"game-pad", []string{exampleData + "outcomes", "pad"}},
+		{"game-pad-routes", []string{"-routes", exampleData + "outcomes", "pad"}},
 		// One function below another.
 		{"outcomes-step", []string{runData + "10.1-outcomes", "World.Step"}},
 		{"outcomes-step-routes", []string{"-routes", runData + "10.1-outcomes", "World.Step"}},
@@ -129,11 +129,11 @@ func TestGrowsErrors(t *testing.T) {
 		{"three arguments", []string{"grows", "a", "b", "c"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", nil},
 		{"a flag that does not exist", []string{"grows", "-tree", "F"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows"}},
 		{"no such directory", []string{"grows", filepath.Join(t.TempDir(), "none"), "F"}, ok, ok, build.TagModuleNotFound, "dispatch->cmdGrows->Load->Config.Load->Config.load->FindModule.ModuleNotFound", nil},
-		{"no such function", []string{"grows", runData + "10.9-game", "World.Draw"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "World.Draw"}},
-		{"no such package", []string{"grows", runData + "10.9-game", "disk.pad"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "disk.pad"}},
-		{"a function of a package that is no step", []string{"grows", runData + "10.9-game", "Tree.Tick"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", nil},
+		{"no such function", []string{"grows", exampleData + "outcomes", "World.Draw"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "World.Draw"}},
+		{"no such package", []string{"grows", exampleData + "outcomes", "disk.pad"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "disk.pad"}},
+		{"a function of a package that is no step", []string{"grows", exampleData + "outcomes", "Tree.Tick"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", nil},
 		{"two packages have the function", []string{"grows", cantData + "several", "Open"}, ok, ok, tagGrowsSeveral, "dispatch->cmdGrows.GrowsSeveral", map[string]any{"function": "Open", "functions": "a.Open, b.Open"}},
-		{"the tree cannot be written", []string{"grows", runData + "10.9-game", "World.Step"}, fails, ok, tagOutputWriteFailed, "dispatch->cmdGrows.OutputWriteFailed", nil},
+		{"the tree cannot be written", []string{"grows", exampleData + "outcomes", "World.Step"}, fails, ok, tagOutputWriteFailed, "dispatch->cmdGrows.OutputWriteFailed", nil},
 		{"the diagnostics cannot be written", []string{"grows", errorData + "7.7-routes.vare", "f4"}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdGrows->Diagnostics.Print.DiagnosticsWriteFailed", nil},
 	}
 	for _, tt := range tests {

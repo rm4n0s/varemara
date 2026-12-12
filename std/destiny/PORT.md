@@ -167,7 +167,7 @@ The package is no step of a route, so its tests are packages of their own, each 
 | `testdata/vtest/10.9-fork` | 8 | `fork_test.go` (8 of 8) |
 | `testdata/vtest/10.9-ledger` | 7 | written for step 10.9: the ledger of outcomes, which fails for the four of ten that no test asks for by a route |
 
-The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never`, `10.7-recording`, `10.8-tape` and `10.8-replay` show the same as text, and `10.9-game` is a whole small game: a grid, a behaviour tree named with `branch`, an event that opens a door a tick later, a tape, and a replay.
+The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never`, `10.7-recording`, `10.8-tape` and `10.8-replay` show the same as text, and `examples/outcomes` is a whole small game: a grid, a behaviour tree named with `branch`, an event that opens a door a tick later, a tape, and a replay.
 
 Every test file of the library is ported now, but `bench_test.go` (benchmarks come with `testing.B`, SPEC P37) and what the tables of the `PORT.md` files leave out: a handle of `Branch`, and the tests that log with `log/slog`. `internal/destinycompat` is the test in Go that the Go package and this one read each other's recordings.
 

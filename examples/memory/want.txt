@@ -1,0 +1,7 @@
+FREED BY HAND!
+ON THE STACK! 13 bytes used
+tick 1: Grom(1,0) Ugg(6,5)
+tick 2: Grom(3,0) Ugg(8,5)
+tick 3: Grom(6,0) Ugg(11,5)
+blocks of the arena: 2
+after Destroy: 0

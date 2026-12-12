@@ -1,0 +1,72 @@
+package main
+
+// A User is what the service keeps.
+type User struct {
+	ID    int
+	Email string
+}
+
+// The codes of the store below, as a library of C would have them.
+const (
+	done = 101
+	full = 13
+)
+
+// A store stands for the database: it answers with a code, and knows
+// nothing of errors.
+type store struct {
+	users []User // room for the rows
+	n     int    // how many there are
+}
+
+func (s *store) insert(u User) int {
+	if s.n == len(s.users) {
+		return full
+	}
+	s.users[s.n] = u
+	s.n++
+	return done
+}
+
+// A UserRepo turns what the store answers into errors with a tag.
+type UserRepo struct {
+	db store
+}
+
+// EmailExists reports whether a user has the address.
+func (r *UserRepo) EmailExists(email string) bool {
+	for _, u := range r.db.users[:r.db.n] {
+		if u.Email == email {
+			return true
+		}
+	}
+	return false
+}
+
+// Save adds a user. The values behind the message are the metadata of the
+// error: the program reads them, a person reads the message.
+func (r *UserRepo) Save(u *User) cant UserAlreadyExists, InsertFailed {
+	if r.EmailExists(u.Email) {
+		fail UserAlreadyExists("email already used", email: u.Email)
+	}
+	u.ID = r.db.n + 1
+	if rc := r.db.insert(*u); rc != done {
+		fail InsertFailed("insert failed", code: rc)
+	}
+}
+
+// A UserService is what the rest of the program calls.
+type UserService struct {
+	repo UserRepo
+}
+
+// CreateUser returns the number of the new user. It adds one error of its
+// own; the ones of Save pass through with "try".
+func (s *UserService) CreateUser(email string) int cant NoEmail {
+	if email == "" {
+		fail NoEmail("a user needs an email")
+	}
+	u := User{Email: email}
+	try s.repo.Save(&u)
+	return u.ID
+}

@@ -5,7 +5,9 @@
 # (docs/IMPLEMENTATION.md, rule 11): the command that built the program,
 # every .vare file of the program, with -keep the C that the compiler
 # wrote for the package main (at most 200 lines), and what the program
-# prints, with its exit code. The flags go to "varemara build".
+# prints, with its exit code. The flags go to "varemara build", except
+# -tests=<dir>: the proof ends with the sources of the package <dir> and the
+# report of "varemara test" on it.
 #
 # Run it from the root of the repository. A proof file is never edited by
 # hand: run the script again.
@@ -34,12 +36,13 @@ trap 'rm -rf "$work"' EXIT
 # -keep, when it is among the flags, gets a directory of the script.
 keep=
 flags=
+tests=
 for flag in "$@"; do
-    if [ "$flag" = "-keep" ]; then
-        keep=$work/kept
-    else
-        flags="$flags $flag"
-    fi
+    case $flag in
+    -keep) keep=$work/kept ;;
+    -tests=*) tests=${flag#-tests=} ;;
+    *) flags="$flags $flag" ;;
+    esac
 done
 shown="varemara build$flags"
 if [ -n "$keep" ]; then
@@ -82,6 +85,19 @@ out=docs/implemented-proofs/$name.txt
         echo "\$ ./program"
         status=0
         timeout -k 5 60 "$work/program" 2>&1 || status=$?
+        echo "exit code $status"
+    fi
+
+    if [ -n "$tests" ]; then
+        find "$tests" -name '*.vare' | LC_ALL=C sort | while read -r file; do
+            echo
+            echo "== $file"
+            cat "$file"
+        done
+        echo
+        echo "\$ varemara test $tests"
+        status=0
+        timeout -k 5 300 "$work/varemara" test "$tests" 2>&1 || status=$?
         echo "exit code $status"
     fi
 } > "$out"

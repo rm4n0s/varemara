@@ -1,0 +1,40 @@
+// Generics: functions and types with type parameters.
+//
+// A generic function is compiled once for each type that it is used with.
+// Where its arguments say the types, the call does not.
+//
+// Run it, and its tests, with
+//
+//	varemara run examples/generics
+//	varemara test examples/generics
+package main
+
+import "fmt"
+
+func main() {
+	words := []string{"a", "route", "for", "every", "error"}
+
+	lengths := Map(words, func(s string) int { return len(s) })
+	defer free(lengths)
+	fmt.Println(lengths, Sum(lengths), Max(lengths[0], lengths[1:]...))
+
+	long := Filter(words, func(s string) bool { return len(s) > 3 })
+	defer free(long)
+	fmt.Println(long)
+
+	var s Stack[string]
+	defer s.Free()
+	for _, w := range words {
+		s.Push(w)
+	}
+	for s.Len() > 3 {
+		top, _ := s.Pop()
+		fmt.Print(top, " ")
+	}
+	fmt.Println()
+	if _, err := s.At(7); err != nil {
+		index, _ := err.Int("index")
+		fmt.Println(err, index, err.Route())
+	}
+	fmt.Println(Max(2.5, 1), Max("b", "abc"), Sum([]float32{0.5, 0.25}))
+}

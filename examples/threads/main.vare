@@ -1,0 +1,129 @@
+// Threads and later frames: a route that goes on where the work goes on.
+//
+// The stack of a thread starts at the thread. The route of an error does
+// not: it has the function that started the thread in front. The same holds
+// for an event that is handled later: "here()" keeps the place that caused
+// it, and "resume" goes on from there.
+//
+// Run it with
+//
+//	varemara run examples/threads
+package main
+
+import (
+	"fmt"
+	"sync"
+	"thread"
+)
+
+type Service struct{ file string }
+
+func (s *Service) load() cant LoadFailed {
+	if s.file == "" {
+		fail LoadFailed("no file to load")
+	}
+}
+
+func (s *Service) worker() cant { try s.load() }
+
+// Run starts a thread and waits for it. The error of the thread is the
+// error of Run.
+func (s *Service) Run() cant {
+	t := try thread.Start(func() cant {
+		try s.worker()
+	})
+	fail t.Join() // passes the thread's error on when it is not nil
+}
+
+// sum adds the squares of 1 to n with three threads, which take their work
+// from one channel and send what they have to another.
+func sum(n int) int {
+	jobs := sync.NewChan[int](4)
+	defer jobs.Free()
+	parts := sync.NewChan[int](3)
+	defer parts.Free()
+
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			part := 0
+			for {
+				job, ok := jobs.Recv()
+				if !ok {
+					break // the channel is closed and empty
+				}
+				part += job * job
+			}
+			parts.Send(part)
+		})
+	}
+	for i := 1; i <= n; i++ {
+		jobs.Send(i)
+	}
+	jobs.Close()
+	wg.Wait()
+
+	total := 0
+	for range 3 {
+		part, _ := parts.Recv()
+		total += part
+	}
+	return total
+}
+
+// An Event is told to its handler later. It keeps the place it was sent
+// from.
+type Event struct {
+	what  string
+	cause place
+}
+
+type Door struct{ stuck bool }
+
+func (d *Door) onQuestDone(e Event) cant Stuck {
+	if d.stuck {
+		fail Stuck("the door does not move", quest: e.what)
+	}
+}
+
+type World struct {
+	events [dynamic]Event
+	door   Door
+}
+
+type Quest struct{ name string }
+
+func (q *Quest) onKill(w *World) {
+	w.events = append(w.events, Event{q.name, here()})
+}
+
+// handle tells the events of the last frame. The route of an error in a
+// handler starts at what caused the event, not at this loop.
+func (w *World) handle() cant {
+	for _, e := range w.events {
+		resume e.cause {
+			try w.door.onQuestDone(e)
+		}
+	}
+}
+
+func main() {
+	s := Service{}
+	if err := s.Run(); err != nil {
+		fmt.Println(err.Route())
+	}
+
+	fmt.Println("the squares of 1 to 100:", sum(100))
+
+	w := World{door: Door{stuck: true}}
+	q := Quest{"the lost key"}
+	q.onKill(&w)
+	if err := w.handle(); err != nil {
+		quest, _ := err.String("quest")
+		fmt.Println(err.Route(), "after", quest)
+	}
+	for _, e := range w.events {
+		free(e.cause)
+	}
+	free(w.events)
+}

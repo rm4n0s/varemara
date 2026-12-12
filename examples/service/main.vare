@@ -1,0 +1,46 @@
+// A service over a repository: errors with a tag, metadata and a route, and
+// the tests that check the whole route (service_test.vare).
+//
+// Run it, and its tests, with
+//
+//	varemara run examples/service
+//	varemara test examples/service
+//
+// and see everything that a function can't do with
+//
+//	varemara cant examples/service UserService.CreateUser
+package main
+
+import "fmt"
+
+// answer is what a server would send for an error: it chooses by the tag,
+// never by the message.
+func answer(err error) (status int, text string) {
+	switch err {
+	case nil:
+		return 201, "created"
+	case UserRepo.Save.UserAlreadyExists:
+		return 409, "this address is taken"
+	case UserService.CreateUser.NoEmail:
+		return 400, "an address is missing"
+	}
+	return 500, "try again later"
+}
+
+func main() {
+	var rows [2]User
+	svc := UserService{repo: UserRepo{db: store{users: rows[:]}}}
+	for _, email := range []string{"ann@example.com", "bob@example.com", "ann@example.com", "", "cy@example.com"} {
+		id, err := svc.CreateUser(email)
+		status, text := answer(err)
+		fmt.Printf("%q: %d %s\n", email, status, text)
+		if err != nil {
+			fmt.Println("   ", err.Route())
+			if code, ok := err.Int("code"); ok {
+				fmt.Println("    code", code)
+			}
+			continue
+		}
+		fmt.Println("    user", id)
+	}
+}

@@ -1,0 +1,5 @@
+The money in your account didn't do well
+f4->f3->f1.InvestmentLost
+    f4 at challenge/main.vare:29
+    f3 at challenge/main.vare:27
+    f1 at challenge/main.vare:19, fail at challenge/main.vare:23

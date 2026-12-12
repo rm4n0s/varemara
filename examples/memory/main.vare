@@ -1,0 +1,96 @@
+// Memory without a collector: who takes it, where from, and who gives it
+// back.
+//
+// Every function that returns new memory takes it from an allocator: the
+// last parameter, or context.allocator when the call names none. A program
+// changes where a whole part of it takes its memory by setting the context,
+// and the functions below that part need not know.
+//
+// Run it with
+//
+//	varemara run examples/memory
+package main
+
+import (
+	"fmt"
+	"mem"
+	"strings"
+)
+
+type Vec2 struct{ x, y int }
+
+type Orc struct {
+	name string
+	pos  Vec2
+	hp   int
+}
+
+type World struct {
+	orcs [dynamic]*Orc // a dynamic array holds the allocator that it grows with
+	tick int
+}
+
+// SpawnOrc takes the memory of the orc and of its name from
+// context.allocator: whoever calls it decides.
+func (w *World) SpawnOrc(name string, pos Vec2) *Orc {
+	o := new(Orc)
+	o.name = strings.Clone(name)
+	o.pos = pos
+	o.hp = 10
+	w.orcs = append(w.orcs, o)
+	return o
+}
+
+// Step is one frame. The text that it makes is needed only until the line
+// is printed, so it comes from context.temp, and nobody frees it here.
+func (w *World) Step() {
+	w.tick++
+	line := fmt.Tprintf("tick %d:", w.tick)
+	for _, o := range w.orcs {
+		o.pos.x += w.tick
+		line = strings.Concat(context.temp, line, " ", fmt.Tprintf("%s(%d,%d)", o.name, o.pos.x, o.pos.y))
+	}
+	fmt.Println(line)
+}
+
+// shout returns new memory of a, as the functions of the library do.
+func shout(s string, a mem.Allocator = context.allocator) string {
+	up := strings.ToUpper(s, context.temp) // only needed here
+	return strings.Concat(a, up, "!")
+}
+
+func main() {
+	// 1. One block at a time: each is freed by the one who asked for it.
+	// "defer" stands next to what it undoes.
+	s := shout("freed by hand")
+	defer strings.Free(s)
+	fmt.Println(s)
+
+	// 2. A named allocator, for one call: these bytes are on the stack.
+	var buf [64]byte
+	fixed := mem.NewFixed(buf[:])
+	fmt.Println(shout("on the stack", &fixed), fixed.Used(), "bytes used")
+
+	// 3. An arena for everything that lives as long as the world: nothing
+	// in it is freed alone, and all of it at once.
+	track := mem.NewTracking()
+	defer track.Destroy()
+	arena := mem.NewArena(64*1024, track)
+	play(arena)
+	fmt.Println("blocks of the arena:", track.Live())
+	arena.Destroy()
+	fmt.Println("after Destroy:", track.Live())
+}
+
+// play runs a world whose memory is the arena's. The change of the context
+// is for this function and what it calls: main still has the heap.
+func play(arena *mem.Arena) {
+	context.allocator = arena.Allocator()
+	var w World
+	w.SpawnOrc("Grom", Vec2{0, 0})
+	w.SpawnOrc("Ugg", Vec2{5, 5})
+	for w.tick < 3 {
+		w.Step()
+		freeAll(context.temp) // the scratch memory of one frame
+	}
+}

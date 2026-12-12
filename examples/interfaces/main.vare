@@ -1,0 +1,107 @@
+// Interfaces: any, a type switch, and a tag that belongs to an interface.
+//
+// A method of an interface can list tags. "Reader.Read.EOF" is then the EOF
+// of every Read in the program, whichever type is behind the interface,
+// while the route still names the type that made it.
+//
+// Run it with
+//
+//	varemara run examples/interfaces
+package main
+
+import "fmt"
+
+type Reader interface {
+	Read(p []byte) int cant EOF
+}
+
+// A Text reads from a string.
+type Text struct {
+	s  string
+	at int
+}
+
+func (t *Text) Read(p []byte) int cant EOF {
+	if t.at == len(t.s) {
+		fail EOF("end of text")
+	}
+	n := 0
+	for n < len(p) && t.at < len(t.s) {
+		p[n] = t.s[t.at]
+		n++
+		t.at++
+	}
+	return n
+}
+
+// A Broken gives a few bytes and then fails in a way of its own.
+type Broken struct{ left int }
+
+func (b *Broken) Read(p []byte) int cant ReadFailed {
+	if b.left == 0 {
+		fail ReadFailed("read failed", errno: 5)
+	}
+	b.left--
+	p[0] = '?'
+	return 1
+}
+
+// count reads r to its end. It knows no type that can be behind r.
+func count(r Reader) int cant {
+	var buf [4]byte
+	total := 0
+	for {
+		n, err := r.Read(buf[:])
+		switch err {
+		case nil:
+			total += n
+		case Reader.Read.EOF: // the EOF of any Read
+			return total
+		default:
+			fail err // anything else is for the caller
+		}
+	}
+}
+
+type Celsius float64
+
+func (c Celsius) String() string { return fmt.Tprintf("%.1f degrees", float64(c)) }
+
+type Stringer interface {
+	String() string
+}
+
+// describe looks at what is in an any.
+func describe(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return "nothing"
+	case int, int64:
+		return fmt.Tprintf("a whole number, %d", v)
+	case string:
+		return fmt.Tprintf("a text of %d bytes", len(v))
+	case Stringer:
+		return fmt.Tprintf("something that writes itself: %s", v.String())
+	case error:
+		return fmt.Tprintf("an error, %s", v.Tag.Name)
+	}
+	return fmt.Tprintf("a %T", v)
+}
+
+func main() {
+	text := Text{s: "hello, reader"}
+	broken := Broken{left: 2}
+	for _, r := range []Reader{&text, &broken} {
+		n, err := count(r)
+		if err != nil {
+			errno, _ := err.Int("errno")
+			fmt.Println(err.Route(), errno)
+			continue
+		}
+		fmt.Println(n, "bytes")
+	}
+
+	for _, v := range []any{42, "four", Celsius(21.5), nil, []int{1, 2}, &text} {
+		fmt.Println(describe(v))
+	}
+}

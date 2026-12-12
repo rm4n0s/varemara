@@ -2,8 +2,10 @@ package e2e
 
 import (
 	"flag"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,38 +14,49 @@ import (
 
 var update = flag.Bool("update", false, "rewrite want.txt and want.exit of the test programs from what they do")
 
-// runDir holds the test programs that run, one directory each.
-const runDir = "../../testdata/run"
+// runDir holds the test programs that run, and examplesDir the examples
+// for people, one directory each.
+const (
+	runDir      = "../../testdata/run"
+	examplesDir = "../../examples"
+)
 
-// TestRun builds and runs every program of testdata/run with gcc and
-// with clang, plain, under the sanitizers and with the optimizer.
+// TestRun builds and runs every program of testdata/run, and every
+// example, with gcc and with clang, plain, under the sanitizers and with
+// the optimizer.
 func TestRun(t *testing.T) {
-	entries, err := os.ReadDir(runDir)
-	if err != nil {
-		t.Fatal(err)
+	// The directory of each program, under its name in the test.
+	dirs := map[string]string{}
+	for root, prefix := range map[string]string{runDir: "", examplesDir: "examples/"} {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, entry := range entries {
+			if entry.IsDir() {
+				dirs[prefix+entry.Name()] = filepath.Join(root, entry.Name())
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("no program in %s", root)
+		}
 	}
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
 	}
 	compiler := testutil.BuildCompiler(t)
-	programs := 0
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			programs++
-			t.Run(entry.Name(), func(t *testing.T) {
+		for _, name := range slices.Sorted(maps.Keys(dirs)) {
+			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				testutil.RunProgram(t, compiler, filepath.Join(runDir, entry.Name()), variants, *update)
+				testutil.RunProgram(t, compiler, dirs[name], variants, *update)
 			})
 		}
 	})
-	if programs == 0 {
-		t.Fatalf("no test program in %s", runDir)
-	}
 }
 
 // noMemoryDir holds the program of TestNoMemory.

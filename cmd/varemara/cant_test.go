@@ -16,9 +16,10 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 const (
-	runData   = "../../testdata/run/"
-	errorData = "../../testdata/errors/"
-	cantData  = "testdata/cant/"
+	runData     = "../../testdata/run/"
+	exampleData = "../../examples/"
+	errorData   = "../../testdata/errors/"
+	cantData    = "testdata/cant/"
 )
 
 // TestCant draws what functions of the test programs can't do, and

@@ -48,8 +48,8 @@ func libraryVariants(name string, variants []testutil.Variant) []testutil.Varian
 }
 
 // TestVaremaraTests runs "varemara test" on every package of
-// testdata/vtest and on every package of the standard library that has
-// tests, with gcc and with clang, plain, under the sanitizers and with
+// testdata/vtest, and on every example and every package of the standard
+// library that has tests, with gcc and with clang, plain, under the sanitizers and with
 // the optimizer (SPEC §15); the packages that start threads also under
 // the thread sanitizer.
 func TestVaremaraTests(t *testing.T) {
@@ -66,19 +66,24 @@ func TestVaremaraTests(t *testing.T) {
 	if len(dirs) == 0 {
 		t.Fatalf("no package with tests in %s", vtestDir)
 	}
-	// The packages of the library that have a test file. They must
-	// pass: a package of the library has no want-fail.
-	library := map[string]bool{}
-	err = filepath.WalkDir(stdDir, func(path string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(path, build.TestSuffix) {
-			library[filepath.Dir(path)] = true
+	// The examples and the packages of the library that have a test file,
+	// with their names. They must pass: none of them has a want-fail.
+	passing := map[string]string{}
+	for root, prefix := range map[string]string{stdDir: "std/", examplesDir: "examples/"} {
+		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, build.TestSuffix) {
+				return err
+			}
+			dir := filepath.Dir(path)
+			rel, err := filepath.Rel(root, dir)
+			passing[dir] = prefix + filepath.ToSlash(rel)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	for dir := range library {
+	for dir := range passing {
 		dirs = append(dirs, dir)
 	}
 	sort.Strings(dirs)
@@ -91,17 +96,13 @@ func TestVaremaraTests(t *testing.T) {
 	// The packages run side by side; the group ends when all have.
 	t.Run("packages", func(t *testing.T) {
 		for _, dir := range dirs {
-			name := filepath.Base(dir)
-			if library[dir] {
-				rel, err := filepath.Rel(stdDir, dir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				name = "std/" + filepath.ToSlash(rel)
+			name, mustPass := passing[dir]
+			if !mustPass {
+				name = filepath.Base(dir)
 			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				if library[dir] {
+				if mustPass {
 					testutil.PassTests(t, compiler, dir, libraryVariants(name, variants))
 					return
 				}
