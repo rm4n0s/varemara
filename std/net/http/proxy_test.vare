@@ -1,0 +1,171 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/proxy_test.go, with the tests of
+// ProxyFromEnvironment of transport_test.go.
+
+package http
+
+import (
+	"net/url"
+	"os"
+	"testing"
+)
+
+var cacheKeysTests = []struct {
+	proxy  string
+	scheme string
+	addr   string
+	key    string
+}{
+	{"", "http", "foo.com", "|http|foo.com:80"},
+	{"", "https", "foo.com", "|https|foo.com:443"},
+	{"http://foo.com", "http", "foo.com", "http://foo.com|http|"},
+	{"http://foo.com", "https", "foo.com", "http://foo.com|https|foo.com:443"},
+}
+
+func TestCacheKeys(t *testing.T) {
+	for _, tt := range cacheKeysTests {
+		cm := connectMethod{scheme: tt.scheme}
+		if tt.proxy != "" {
+			u, err := url.Parse(tt.proxy, context.temp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cm.proxy = u
+		}
+		cm.setAddr(&url.URL{Scheme: tt.scheme, Host: tt.addr}, context.temp)
+		if cm.key != tt.key {
+			t.Errorf("{%q, %q, %q} cache key = %q; want %q", tt.proxy, tt.scheme, tt.addr, cm.key, tt.key)
+		}
+	}
+}
+
+func resetProxyEnv() {
+	for _, v := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "REQUEST_METHOD"} {
+		os.Unsetenv(v)
+	}
+	resetProxyConfig()
+}
+
+var proxyAuthTests = []struct {
+	proxy string
+	key   string
+}{
+	{
+		"",
+		"",
+	},
+	{
+		"http://bar.com",
+		"",
+	},
+	{
+		"http://foo@bar.com",
+		"Basic Zm9vOg==",
+	},
+	{
+		"http://foo:bar@bar.com",
+		"Basic Zm9vOmJhcg==",
+	},
+}
+
+func TestProxyAuthKeys(t *testing.T) {
+	for _, tt := range proxyAuthTests {
+		var cm connectMethod
+		if tt.proxy != "" {
+			u, err := url.Parse(tt.proxy, context.temp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cm.proxy = u
+		}
+		if got := cm.proxyAuth(context.temp); got != tt.key {
+			t.Errorf("{%q} proxyAuth key = %q; want %q", tt.proxy, got, tt.key)
+		}
+	}
+}
+
+type proxyFromEnvTest struct {
+	req string // URL to fetch; blank means "http://example.com"
+
+	env      string // HTTP_PROXY
+	httpsenv string // HTTPS_PROXY
+	noenv    string // NO_PROXY
+	reqmeth  string // REQUEST_METHOD
+
+	want    string
+	wanterr string
+}
+
+var proxyFromEnvTests = []proxyFromEnvTest{
+	{env: "127.0.0.1:8080", want: "http://127.0.0.1:8080"},
+	{env: "cache.corp.example.com:1234", want: "http://cache.corp.example.com:1234"},
+	{env: "cache.corp.example.com", want: "http://cache.corp.example.com"},
+	{env: "https://cache.corp.example.com", want: "https://cache.corp.example.com"},
+	{env: "http://127.0.0.1:8080", want: "http://127.0.0.1:8080"},
+	{env: "https://127.0.0.1:8080", want: "https://127.0.0.1:8080"},
+	{env: "socks5://127.0.0.1", want: "socks5://127.0.0.1"},
+	{env: "socks5h://127.0.0.1", want: "socks5h://127.0.0.1"},
+
+	// Don't use secure for http
+	{req: "http://insecure.tld/", env: "http.proxy.tld", httpsenv: "secure.proxy.tld", want: "http://http.proxy.tld"},
+	// Use secure for https.
+	{req: "https://secure.tld/", env: "http.proxy.tld", httpsenv: "secure.proxy.tld", want: "http://secure.proxy.tld"},
+	{req: "https://secure.tld/", env: "http.proxy.tld", httpsenv: "https://secure.proxy.tld", want: "https://secure.proxy.tld"},
+
+	// Issue 16405: don't use HTTP_PROXY in a CGI environment,
+	// where HTTP_PROXY can be attacker-controlled.
+	{env: "http://10.1.2.3:8080", reqmeth: "POST",
+		want:    "<nil>",
+		wanterr: "refusing to use HTTP_PROXY value in CGI environment; see golang.org/s/cgihttpproxy"},
+
+	{want: "<nil>"},
+
+	{noenv: "example.com", req: "http://example.com/", env: "proxy", want: "<nil>"},
+	{noenv: ".example.com", req: "http://example.com/", env: "proxy", want: "http://proxy"},
+	{noenv: "ample.com", req: "http://example.com/", env: "proxy", want: "http://proxy"},
+	{noenv: "example.com", req: "http://foo.example.com/", env: "proxy", want: "<nil>"},
+	{noenv: ".foo.com", req: "http://example.com/", env: "proxy", want: "http://proxy"},
+}
+
+func testProxyFromEnvironment(t *testing.T, http, https, no string) {
+	resetProxyEnv()
+	defer resetProxyEnv()
+	for _, tt := range proxyFromEnvTests {
+		for _, v := range [][2]string{{http, tt.env}, {https, tt.httpsenv}, {no, tt.noenv}, {"REQUEST_METHOD", tt.reqmeth}} {
+			if err := os.Setenv(v[0], v[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		resetProxyConfig()
+		u, err := url.Parse(valueOrDefault(tt.req, "http://example.com"), context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := Request{URL: u}
+		proxy, err := ProxyFromEnvironment(&req)
+		if err != nil || tt.wanterr != "" {
+			if !err.HasRoute(ProxyFromEnvironment->Proxies.ProxyForURL.CGI) || err.Message != tt.wanterr {
+				t.Errorf("%v: got error = %v, want %q", tt, err, tt.wanterr)
+			}
+			continue
+		}
+		got := "<nil>"
+		if proxy != nil {
+			got = proxy.String(context.temp)
+		}
+		if got != tt.want {
+			t.Errorf("%v: got URL = %q, want %q", tt, got, tt.want)
+		}
+	}
+}
+
+func TestProxyFromEnvironment(t *testing.T) {
+	testProxyFromEnvironment(t, "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
+}
+
+func TestProxyFromEnvironmentLowerCase(t *testing.T) {
+	testProxyFromEnvironment(t, "http_proxy", "https_proxy", "no_proxy")
+}

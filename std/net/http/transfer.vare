@@ -824,9 +824,17 @@ func (b *body) release() {
 // IsBodyReadAfterClose reports whether err comes from reading a [Request] or
 // [Response] Body after the body has been closed. This typically happens when the
 // body is read after an HTTP [Handler] calls WriteHeader or Write on its
-// [ResponseWriter]. (Go's ErrBodyReadAfterClose.)
+// [ResponseWriter]. (Go's ErrBodyReadAfterClose, and the error of a Response of the
+// Transport, which has another text.)
 func IsBodyReadAfterClose(err error) bool {
-	return err != nil && (err.Tag == body.Read.ReadAfterClose || err.Tag == bodyLocked.Read.ReadAfterClose)
+	if err == nil {
+		return false
+	}
+	switch err.Tag {
+	case body.Read.ReadAfterClose, bodyLocked.Read.ReadAfterClose, bodyEOFSignal.Read.ReadAfterClose, gzipReader.Read.ReadAfterClose:
+		return true
+	}
+	return false
 }
 
 // Read fails with EOF at the end of the body, and with UnexpectedEOF when the
@@ -1150,6 +1158,9 @@ func isKnownInMemoryReader(r io.Reader) bool {
 	}
 	if r, ok := r.(*nopCloser); ok {
 		return isKnownInMemoryReader(r.r)
+	}
+	if r, ok := r.(*trackedBody); ok {
+		return isKnownInMemoryReader(r.rc)
 	}
 	return false
 }

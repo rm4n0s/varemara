@@ -2679,3 +2679,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **For `crypto/tls`:** the fields `TLS` of both messages.
   - **For the steps of SIMD:** the tests of bytes against a set in `internal/httpguts`, which run for each line of a header that is written.
   - The four questions of this step: the first byte of a body, `idna`, the zones of texts, and the name of the client.
+
+## 22.7 `net/http`: client
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.7-http-client
+- **Summary:** The client of Go's `net/http` for HTTP/1.1: `Client` with redirects, cookies, a time limit and `CheckRedirect`, and `Transport` with its pool of connections, the limits of the pool, proxies with and without `CONNECT`, gzip, `Expect: 100-continue` and the sending again of a request whose connection was gone. A request is cancelled by the token of `context.cancel`.
+- **Main files:** `std/net/http/{client,transport,jar}.vare` with tests and the section "The client" in `std/net/http/PORT.md`; `std/internal/httpproxy`; small changes in `std/net/http/{request,response,transfer}.vare`; `std/README.md`, `NOTICE`.
+- **Tests:** 50 more in `net/http` (155 in all), 37 of them Go's, and the 8 of `internal/httpproxy`. The tests talk to a server in the test that sends the bytes it is told to. Compared once besides with a server of Go 1.27.3.
+- **Deviations and follow-ups:**
+  - **No reader thread for each connection**, although the plan asks for one: see the question.
+  - **For `crypto/tls`:** `startTLS` in `transport.vare` makes a TLS connection out of a `net.Conn`. Until it is there, an `https` URL fails with `Transport.RoundTrip.NoTLS`. The section "What waits for TLS" of the `PORT.md` lists every place.
+  - **`portcheck net/http` is not silent:** 90 names are missing, of the server (22.8) and of the files (22.9).
+  - **Tests of Go that need a server** come with step 22.8.
+  - The three questions of this step: the thread that reads, the memory of a `Transport`, and what stands beside an error.

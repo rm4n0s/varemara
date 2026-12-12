@@ -1,14 +1,13 @@
-# `net/http`, ported in part: the messages
+# `net/http`, ported in part: the messages and the client
 
-Source: Go 1.27.3, `reference/go/src/net/http` (`header.go`, `request.go`, `response.go`, `cookie.go`, `clone.go`, `status.go`, `method.go`, `transfer.go`, and the functions of `http.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/net/http` (`header.go`, `request.go`, `response.go`, `cookie.go`, `clone.go`, `status.go`, `method.go`, `transfer.go`, the functions of `http.go`, `client.go`, `jar.go`, `transport.go` and `roundtrip.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package reads and writes the messages of HTTP/1.0 and HTTP/1.1: requests and responses with their headers, cookies, forms, bodies and trailers. It has no client and no server yet. They come with the steps of the next table, and are built on these types.
+The package reads and writes the messages of HTTP/1.0 and HTTP/1.1, requests and responses with their headers, cookies, forms, bodies and trailers, and it has the client. It has no server yet. The sections from "Changed" to "Tests" are about the messages; the client has a section of its own behind them.
 
 `go run ./cmd/portcheck net/http` is not silent yet. What it prints as missing belongs to one of these groups, and to no other:
 
 | Step | What comes | Go's files |
 |---|---|---|
-| 22.7 | the client, its redirects and its jar of cookies, the transport with its pool of connections and its proxies, the functions that send one request | `client.go`, `jar.go`, `transport.go`, `roundtrip.go`, `clientconn.go` |
 | 22.8 | the server with its handlers, the multiplexer and the patterns with their path values, the control of a response, the limits of a body for a handler, the writing of a cookie to a response, the protection against requests of other origins | `server.go`, `pattern.go`, `mapping.go`, `routing_index.go`, `routing_tree.go`, `responsecontroller.go`, `csrf.go`, and the function of `cookie.go` and the one of `request.go` that take the writer of a response |
 | 22.9 | files and directories, the type of a content, the transport for files, the packages `httptest` and `httputil` | `fs.go`, `sniff.go`, `filetransport.go` |
 
@@ -149,3 +148,108 @@ The ends of lines, the keys and the values of a header that is read are the work
 
 - the texts of `MultipleContentLength`, `TooManyTransferEncodings` and of a host that is no name do not have the list of values or the label in them; a wrong part of a form has no `multipart: NextPart:` in front;
 - what a program reads *after* a chunk whose first line did not fit the buffer (see "Changed").
+
+## The client
+
+### How it works
+
+**The thread that calls `RoundTrip` does the work.** In Go each connection has two goroutines, one that reads and one that writes, and `RoundTrip` waits for them with `select`. The plan of this step asked for one thread that reads for each connection. This port has none, for three reasons. A `select` cannot wait for the token of `context.cancel`, which the sockets of `net` look at by themselves when the thread that waits has it. An idle connection would cost a thread. And the memory of a response would belong to two threads. So:
+
+- The thread that calls `RoundTrip` writes the request and reads the header of the response. The thread that reads the `Body` reads from the connection.
+- A request with a body of more than 4 KB, of unknown length, or with `Expect: 100-continue` is written by a thread of its own, since the server may answer before it has read all of it. `RoundTrip` may return while that thread still writes. It is joined when the body of the response is at its end or closed.
+- When a connection is taken out of the pool, the system is asked whether the server has closed it or has sent something. Such a connection is closed, and another one is taken. In Go the reading goroutine sees that at once. Of a connection that a program made itself (`Dial`), and that is no `*net.TCPConn` or `*net.UnixConn`, nothing is known: there the request is sent again as below.
+- The connections that are idle for `IdleConnTimeout` are closed by one timer for the `Transport`. Go has one for each connection.
+
+**What is the same as in Go:** the pool with its limits (`MaxIdleConns`, `MaxIdleConnsPerHost`, `MaxConnsPerHost`) and its keys, when a connection is used again, when a request is sent again (the function `shouldRetryRequest`), the plain proxy and `CONNECT`, `Expect: 100-continue`, the 1xx responses, `101 Switching Protocols` with a `Body` that is an `io.ReadWriteCloser`, gzip, the limits for time and for the header, the redirects with their methods, bodies, headers, cookies and `Referer`.
+
+### Changed
+
+| Go | Here | Why |
+|---|---|---|
+| `RoundTrip(*Request) (*Response, error)` | `RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant SkipAltProtocol` | new memory; `SkipAltProtocol` is the value `ErrSkipAltProtocol` |
+| `func (c *Client) Do(req *Request) (*Response, error)`, `Get`, `Head`, `Post`, `PostForm` and the functions of the package with these names | the same with `a mem.Allocator = context.allocator`, and `cant` | new memory |
+| `CheckRedirect func(req *Request, via []*Request) error` | `CheckRedirect func(req *Request, via []*Request) bool cant` | false is the value `ErrUseLastResponse` |
+| `Cookies(u *url.URL) []*Cookie` of `CookieJar` | `Cookies(u *url.URL, a mem.Allocator = context.allocator) []*Cookie` | new memory |
+| `DialContext func(ctx context.Context, network, addr string) (net.Conn, error)`, `Dial` | `Dial func(network, addr string, a mem.Allocator) net.Conn cant` | the token is in the context; the connection is memory of the `Transport` |
+| `DialTLSContext`, `DialTLS` | `DialTLS func(network, addr string, a mem.Allocator) net.Conn cant` | the same |
+| `Proxy func(*Request) (*url.URL, error)` | `Proxy func(*Request) *url.URL cant` | the URL is not freed |
+| `OnProxyConnectResponse func(ctx, proxyURL, connectReq, connectRes) error` | the same without `ctx`, and `cant` | |
+| `GetProxyConnectHeader func(ctx, proxyURL, target) (Header, error)` | `func(proxyURL *url.URL, target string, a mem.Allocator) Header cant` | the `Transport` frees the header |
+| `func ProxyURL(fixedURL *url.URL) func(*Request) (*url.URL, error)` | `func ProxyURL(fixedURL *url.URL, a mem.Allocator = context.allocator) func(*Request) *url.URL cant` | a clone of a function, which `free` gives back |
+| `func (t *Transport) Clone() *Transport` | the same with `a` | new memory |
+| | the field `Transport.Memory` | where the connections come from; the heap when it is nil. They outlive the request, so the allocator of the request is the wrong one |
+| | `func (t *Transport) Free()` | not in Go, where the collector frees |
+
+- **A function gives a response or an error.** Go returns the last response beside the error when `CheckRedirect` fails. Here it is freed.
+- **The errors are not wrapped in a `*url.Error`.** The route says what was done. `net.IsTimeout` asks for a timeout.
+- **The time limit of a `Client`** is a token below the one that `context.cancel` has when `Do` is called. It ends with `cancel.Check.DeadlineExceeded`, also while the body is read. Without a limit, a `Read` of the body stops with the token of the thread that reads.
+- **A request whose body was closed is sent with a new one** from `GetBody`. So a program can send one request twice. Without `GetBody` that fails with `CannotRewind`. Go sends the body that is closed.
+- **`Close` of a body reads the rest of it** when that is small and comes within 50 ms, so that the connection can be used again. Go does it on another goroutine.
+- **A request that waits for a connection takes the first that is free only when there are `MaxConnsPerHost`.** Otherwise it makes one, and waits for that. In Go the two race, and the loser is kept for later.
+- **A pipe as the body of a request** (`io.Pipe`) is closed when the response has ended and nobody has written the rest of the request. Another body whose `Read` waits for ever keeps `Close` waiting, unless the `Read` looks at `context.cancel`.
+- **A name that is not ASCII** is looked up and sent as Punycode. Go folds it to small letters first. See the question of step 22.6.
+- A header that is nil is an empty one. Go refuses it (`http: nil Request.Header`).
+- The responses with 1xx are counted into `MaxResponseHeaderBytes` together with the last one, as in Go without `httptrace`.
+
+### Left out
+
+| What | Why |
+|---|---|
+| `ErrUseLastResponse`, `ErrSkipAltProtocol` | a result of `CheckRedirect`, and a tag, see above |
+| `Transport.CancelRequest` | deprecated in Go; the token of `context.cancel` does it |
+| `ClientConn`, `Transport.NewClientConn` | a connection outside of the pool, for programs with a pool of their own for HTTP/2. A `Transport` with `MaxConnsPerHost` 1 is one for HTTP/1 |
+| the fields `TLSNextProto`, `ForceAttemptHTTP2`, `HTTP2` of `Transport` | HTTP/2 |
+| proxies with the scheme `socks5` | the plan has plain proxies and `CONNECT`; `RoundTrip` fails with `UnsupportedProxy` |
+| `net/http/cookiejar`, `net/http/httptrace` | the interface `CookieJar` is here; the traces hang on a `context.Context` |
+
+### What waits for TLS
+
+There is no `crypto/tls` yet. A request for an `https` URL fails with `Transport.RoundTrip.NoTLS`, before a connection is made, unless `DialTLS` makes the connection. These places wait:
+
+- `startTLS` in `transport.vare`, a variable that is nil now: it makes a TLS connection out of a `net.Conn`. `dialConn` calls it for an `https` URL, for an `https` proxy, and after `CONNECT`. The test `TestTransportProxyConnect` sets it. With `crypto/tls` it becomes a function, and the check for `NoTLS` goes.
+- `quiet` and `breakOff` in `transport.vare` know the kinds of connections that can be asked and shut down. A TLS connection has to be one of them.
+- the fields `Transport.TLSClientConfig`, `Response.TLS` and `Request.TLS`, and `ErrSchemeMismatch`, the error for a server that answers an `https` request without TLS.
+
+### Errors and their tags
+
+| Go | Here | Metadata |
+|---|---|---|
+| `http: nil Request.URL`, `http: Request.RequestURI can't be set in client requests`, `stopped after 10 redirects` | the tags `NilURL`, `HasRequestURI`, `TooManyRedirects` of `Client.Do`; `NilURL` also of `Transport.RoundTrip` | `n` |
+| `RoundTripper implementation (%T) returned a *Response with content length %d but a nil Body` | the tag `NilBody` of `Client.send` | `length` |
+| `net/http: invalid header %s`, `net/http: invalid trailer %s`, `unsupported protocol scheme`, `net/http: invalid method %q`, `http: no Host in request URL` | the tags `InvalidHeader`, `InvalidTrailer`, `UnsupportedScheme`, `InvalidMethod`, `NoHost` of `Transport.RoundTrip` | `what`, `key`; `scheme`; `method` |
+| `errCannotRewind` | its tag `CannotRewind` | |
+| `errServerClosedIdle`, `io.EOF` behind a `transportReadFromServerError` | its tag `ServerClosed` | |
+| `net/http: server response headers exceeded %d bytes; aborted` | its tag `HeaderTooLarge` | `limit` |
+| `net/http: timeout awaiting response headers` | its tag `Timeout` | `ms` |
+| | its tags `NoTLS` and `UnsupportedProxy`: what is not here | `scheme` |
+| the text of the status of a proxy that refuses `CONNECT` | the tag `ProxyRefused` of `Transport.connectProxy` | `status` |
+| `http: read on closed response body`, `http: concurrent read on response body` | the tags `ReadAfterClose` and `ConcurrentRead` of `bodyEOFSignal.Read` and `gzipReader.Read`; `IsBodyReadAfterClose` | |
+| `CloseWrite: feature not supported` | the tag `NotSupported` of `upgradedBody.CloseWrite` | |
+| `errRequestCanceled`, `context.Canceled`, `context.DeadlineExceeded` | the tags of `cancel.Check` | |
+
+### Memory
+
+- `Client.Do` and `Transport.RoundTrip` allocate the response in `a`. `Response.Free` gives it back and ends what still belongs to the request. The request is freed after its response.
+- The requests that the client makes (`Get`, `Post`, every redirect) belong to the response, with the responses that they followed. `Response.Request` is good until `Response.Free`.
+- A request of the program is not changed. When the client has to add cookies or the user of the URL, it sends a copy with another header, which the response owns.
+- The connections, their buffers and the thread that writes a body are memory of `Transport.Memory`. That thread has it as its `context.allocator`.
+- A response with gzip has a decompressor of about 80 KB of `a` until its `Body` is closed.
+- `Transport.Free` is called when every response was freed. `DefaultTransport` uses the heap and is never freed.
+
+### SIMD
+
+Nothing of its own. The bytes are looked at by `net/http`'s messages, `net/textproto` and `compress/flate`.
+
+### Tests
+
+A server in the test (`fakeserver_test.vare`) listens on the loopback address and writes the bytes that a test tells it, also wrong ones. What Go tests against its own server comes with that server, in step 22.8.
+
+| Go's file | Ported here | The rest |
+|---|---|---|
+| `client_test.go` | 14 of 52: the tables of redirects, of `Referer` and of the headers that go along, the cookies, the password of a URL, the time limit | with the server in step 22.8, see there |
+| `transport_test.go` | 19 of 149 with the names of Go's, and the two of `ProxyFromEnvironment` in `proxy_test.vare` | the same |
+| `proxy_test.go` | 2 of 2 | |
+
+50 tests in all, 37 of them Go's. The other 13 are of this port: what a request and a response cannot be, the tags with their routes, the cancelling at every place, many threads with one `Transport`, and who frees what. The tests pass under the thread sanitizer.
+
+Compared once besides: a program with this client against a server of Go 1.27.3, with bodies of 3 MB, an answer before the body was read, gzip, the five kinds of redirects, a trailer, a 103 before a 204, and a body that came in pieces.

@@ -2477,3 +2477,33 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The text stays as it is in Go. Every request is byte for byte the one of Go, which the comparison with Go and the ported tests ask for.
 
 **If you choose otherwise.** It is one constant, `defaultUserAgent` in `std/net/http/request.vare`, and some expected texts of the tests.
+
+## 176. The client has no thread that reads for each connection (2026-12-12, step 22.7)
+
+**The question.** The plan asks for one reader thread for each connection, as Go has goroutines. Go's `RoundTrip` waits with `select` for the goroutine that reads, the one that writes, the limits for time and the context.
+
+**What I chose.** There is no such thread. The thread that calls `RoundTrip` writes the request and reads the header, and the thread that reads the `Body` reads the connection. A body that is larger than 4 KB, or of unknown length, is written by a thread of its own while it lasts. This is a deviation from the plan, for three reasons:
+
+1. A `select` cannot wait for a cancel token. The sockets of `net` look at the token themselves, but only for the thread that has it in its context. A thread that reads for somebody else would not stop.
+2. An idle connection in the pool would cost a thread.
+3. The memory of a response would be written by one thread and freed by another.
+
+**What is weak in it.** Nobody reads an idle connection. Whether the server has closed it is asked when the connection is taken out of the pool, so an idle connection that the server closed stays open until then or until `IdleConnTimeout`.
+
+**If you choose otherwise.** The reader belongs into `persistConn`, and `roundTrip` waits for it with `runtime.WaitFor` and a look at the token every 100 ms, as `net` does it.
+
+## 177. Where the connections of a Transport come from (2026-12-12, step 22.7)
+
+**The question.** A connection lives longer than the request that made it, and any thread may take it out of the pool. The allocator of the request is therefore the wrong one, and the `context.allocator` of the thread that happens to dial is no better.
+
+**What I chose.** The field `Transport.Memory`. When it is nil, the heap is used, whatever `context.allocator` is. So `http.Get` works in a thread whose allocator is an arena. The response comes from the allocator of the call.
+
+**If you choose otherwise.** A function `NewTransport(a)` could take the allocator. Then the zero value of `Transport`, which programs of Go use, would not work.
+
+## 178. What a function of the client returns beside an error (2026-12-12, step 22.7)
+
+**The question.** Three things of Go's client need a value beside an error, or an error as a value: `Do` returns the last response with the error of `CheckRedirect`; `CheckRedirect` returns `ErrUseLastResponse` to say "stop here, without an error"; and every error is wrapped in a `*url.Error`.
+
+**What I chose.** `CheckRedirect` returns a `bool` and may fail. False is `ErrUseLastResponse`. When it fails, the last response is freed and the error goes to the caller. There is no `*url.Error`: the route of the error names the functions, and `net.IsTimeout` asks for a timeout.
+
+**If you choose otherwise.** The URL could be added to each error as metadata. It may hold a password, which Go removes before it puts the URL in the text.

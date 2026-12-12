@@ -1,0 +1,140 @@
+package http
+
+// A server for the tests of the client. It is not this package's server: it reads
+// a request and writes the bytes that the test tells it, right or wrong.
+
+import (
+	"bufio"
+	"io"
+	"net"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"thread"
+)
+
+// A fake is a server that answers with a function of the test, on a thread for
+// each connection.
+type fake struct {
+	t      *testing.T
+	l      net.Listener
+	url    string // "http://127.0.0.1:port"
+	answer func(x *exchange) bool
+	main   *thread.Thread
+	mu     sync.Mutex
+	conns  int32         // how many there were
+	open   [dynamic]net.Conn // to break them off at the end
+}
+
+// An exchange is a request that came, for the answer. A false answer closes the
+// connection.
+type exchange struct {
+	f    *fake
+	conn int // its number, from 1
+	n    int // the number of the request on the connection, from 1
+	req  *Request
+	br   *bufio.Reader
+	w    net.Conn
+}
+
+func (x *exchange) reply(parts ...string) {
+	_, _ = io.WriteString(x.w, strings.Concat(context.temp, parts...))
+}
+
+// body reads the body of the request.
+func (x *exchange) body() string {
+	b, err := io.ReadAll(x.req.Body, context.temp)
+	if err != nil {
+		return strings.Concat(context.temp, "broken: ", err.Message)
+	}
+	return view(b)
+}
+
+// newFake starts a server. answer is called on other threads, and is good as long
+// as the test runs.
+func newFake(t *testing.T, answer func(x *exchange) bool) *fake {
+	f := new(fake)
+	f.t = t
+	f.answer = answer
+	var err error
+	f.l, err = net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.url = strings.Concat(context.temp, "http://", f.l.Addr().String(context.temp))
+	f.main, err = thread.Start(func() cant { f.serve() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *fake) serve() {
+	var wg sync.WaitGroup
+	for {
+		conn, err := f.l.Accept()
+		if err != nil {
+			break
+		}
+		f.mu.Lock()
+		f.open = append(f.open, conn)
+		f.mu.Unlock()
+		number := int(atomic.AddInt32(&f.conns, 1))
+		wg.Go(func() { f.talk(conn, number) })
+	}
+	wg.Wait()
+}
+
+func (f *fake) talk(conn net.Conn, number int) {
+	br := bufio.NewReader(conn)
+	defer br.Free()
+	for n := 1; ; n++ {
+		req, err := ReadRequest(&br)
+		if err != nil {
+			break
+		}
+		x := exchange{f: f, conn: number, n: n, req: req, br: &br, w: conn}
+		more := f.answer(&x)
+		req.Free()
+		if !more {
+			break
+		}
+	}
+	_ = conn.Close()
+}
+
+// connections returns how many connections there were.
+func (f *fake) connections() int { return int(atomic.LoadInt32(&f.conns)) }
+
+// Free ends the server, and the connections that clients still have.
+func (f *fake) Free() {
+	_ = f.l.Close()
+	f.mu.Lock()
+	for _, conn := range f.open {
+		breakOff(conn)
+	}
+	f.mu.Unlock()
+	if err := f.main.Join(); err != nil {
+		f.t.Error(err)
+	}
+	for _, conn := range f.open {
+		conn.Free()
+	}
+	free(f.open)
+	f.l.Free()
+	free(f)
+}
+
+// newTransport returns a Transport in memory of the test.
+func newTransport() Transport { return Transport{Memory: context.allocator} }
+
+// text reads the Body and frees the Response.
+func text(t *testing.T, resp *Response) string {
+	b, err := io.ReadAll(resp.Body, context.temp)
+	if err != nil {
+		t.Errorf("reading the body: %v", err)
+	}
+	resp.Free()
+	return view(b)
+}

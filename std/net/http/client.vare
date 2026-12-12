@@ -1,0 +1,877 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/client.go.
+
+// HTTP client. See RFC 7230 through 7235.
+//
+// This is the high-level Client interface.
+// The low-level implementation is in transport.go.
+
+package http
+
+import (
+	"cancel"
+	"internal/httpguts"
+	"io"
+	"mem"
+	"net/http/internal/ascii"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+)
+
+// A Client is an HTTP client. Its zero value ([DefaultClient]) is a
+// usable client that uses [DefaultTransport].
+//
+// The [Client.Transport] typically has internal state (cached TCP
+// connections), so Clients should be reused instead of created as
+// needed. Clients are safe for concurrent use by multiple threads.
+//
+// A Client is higher-level than a [RoundTripper] (such as [Transport])
+// and additionally handles HTTP details such as cookies and
+// redirects.
+//
+// When following redirects, the Client will forward all headers set on the
+// initial [Request] except:
+//
+//   - when forwarding sensitive headers like "Authorization",
+//     "WWW-Authenticate", and "Cookie" to untrusted targets.
+//     These headers will be ignored when following a redirect to a domain
+//     that is not a subdomain match or exact match of the initial domain.
+//     For example, a redirect from "foo.com" to either "foo.com" or "sub.foo.com"
+//     will forward the sensitive headers, but a redirect to "bar.com" will not.
+//   - when forwarding the "Cookie" header with a non-nil cookie Jar.
+//     Since each redirect may mutate the state of the cookie jar,
+//     a redirect may possibly alter a cookie set in the initial request.
+//     When forwarding the "Cookie" header, any mutated cookies will be omitted,
+//     with the expectation that the Jar will insert those mutated cookies
+//     with the updated values (assuming the origin matches).
+//     If Jar is nil, the initial cookies are forwarded without change.
+type Client struct {
+	// Transport specifies the mechanism by which individual
+	// HTTP requests are made.
+	// If nil, DefaultTransport is used.
+	Transport RoundTripper
+
+	// CheckRedirect specifies the policy for handling redirects.
+	// If CheckRedirect is not nil, the client calls it before
+	// following an HTTP redirect. The arguments req and via are
+	// the upcoming request and the requests made already, oldest
+	// first. If CheckRedirect fails, the Client's Get
+	// method fails with that error
+	// instead of issuing the Request req.
+	// If it returns false,
+	// then the most recent response is returned with its body
+	// unclosed. (In Go that is the error ErrUseLastResponse.)
+	//
+	// If CheckRedirect is nil, the Client uses its default policy,
+	// which is to stop after 10 consecutive requests.
+	CheckRedirect func(req *Request, via []*Request) bool cant
+
+	// Jar specifies the cookie jar.
+	//
+	// The Jar is used to insert relevant cookies into every
+	// outbound Request and is updated with the cookie values
+	// of every inbound Response. The Jar is consulted for every
+	// redirect that the Client follows.
+	//
+	// If Jar is nil, cookies are only sent if they are explicitly
+	// set on the Request.
+	Jar CookieJar
+
+	// Timeout specifies a time limit for requests made by this
+	// Client. The timeout includes connection time, any
+	// redirects, and reading the response body. The timer remains
+	// running after Get, Head, Post, or Do return and will
+	// interrupt reading of the Response.Body.
+	//
+	// A Timeout of zero means no timeout.
+	//
+	// The Client cancels requests to the underlying Transport
+	// as if the token of context.cancel were done. The error is the tag
+	// DeadlineExceeded of [cancel.Check].
+	Timeout time.Duration
+}
+
+// theClient is the one of DefaultClient.
+var theClient Client
+
+// DefaultClient is the default [Client] and is used by [Get], [Head], and [Post].
+var DefaultClient = &theClient
+
+// RoundTripper is an interface representing the ability to execute a
+// single HTTP transaction, obtaining the [Response] for a given [Request].
+//
+// A RoundTripper must be safe for concurrent use by multiple
+// threads.
+type RoundTripper interface {
+	// RoundTrip executes a single HTTP transaction, returning
+	// a Response for the provided Request, in memory of a.
+	//
+	// RoundTrip should not attempt to interpret the response. In
+	// particular, RoundTrip must not fail if it obtained
+	// a response, regardless of the response's HTTP status code.
+	// An error should be reserved for failure to obtain a
+	// response. Similarly, RoundTrip should not attempt to
+	// handle higher-level protocol details such as redirects,
+	// authentication, or cookies.
+	//
+	// RoundTrip should not modify the request, except for
+	// consuming and closing the Request's Body. RoundTrip may
+	// read fields of the request in a separate thread. Callers
+	// should not mutate or reuse the request until the Response's
+	// Body has been closed.
+	//
+	// RoundTrip must always close the body, including on errors,
+	// but depending on the implementation may do so in a separate
+	// thread even after RoundTrip returns. This means that
+	// callers wanting to reuse the body for subsequent requests
+	// must arrange to wait for the Close call before doing so.
+	//
+	// The Request's URL field must be initialized.
+	//
+	// SkipAltProtocol is for a RoundTripper that was given to
+	// [Transport.RegisterProtocol]: the Transport shall do the request itself.
+	RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant SkipAltProtocol
+}
+
+// refererForURL returns a referer without any authentication info or
+// an empty string if lastReq scheme is https and newReq scheme is http.
+// If the referer was explicitly set, then it will continue to be used.
+// It is memory of a.
+func refererForURL(lastReq, newReq *url.URL, explicitRef string, a mem.Allocator) string {
+	// https://tools.ietf.org/html/rfc7231#section-5.5.2
+	//   "Clients SHOULD NOT include a Referer header field in a
+	//    (non-secure) HTTP request if the referring page was
+	//    transferred with a secure protocol."
+	if lastReq.Scheme == "https" && newReq.Scheme == "http" {
+		return ""
+	}
+	if explicitRef != "" {
+		return explicitRef
+	}
+
+	withoutUser := *lastReq
+	withoutUser.User = nil
+	return withoutUser.String(a)
+}
+
+// send sends one request, with the cookies of the Jar and with the user of the
+// URL. A request of the program is not changed: the Response owns the copy that is
+// sent.
+func (c *Client) send(req *Request, a mem.Allocator) *Response cant NilBody {
+	out := req
+	cookieURL := *req.URL
+	if req.Host != "" {
+		cookieURL.Host = req.Host
+	}
+	if c.Jar != nil {
+		memory := newMemory(a)
+		for _, cookie := range c.Jar.Cookies(&cookieURL, memory) {
+			if out == req && !req.client {
+				out = req.fork(a)
+			}
+			out.AddCookie(cookie)
+		}
+		memory.Destroy()
+	}
+	if u := req.URL.User; u != nil && req.Header.Get("Authorization") == "" {
+		if out == req && !req.client {
+			out = req.fork(a)
+		}
+		password, _ := u.Password()
+		out.SetBasicAuth(u.Username(), password)
+	}
+
+	resp, err := c.transport().RoundTrip(out, a)
+	req.done = out.done
+	if err == nil && resp.Body == nil && resp.ContentLength > 0 && req.Method != "HEAD" {
+		// The documentation on the Body field says “The http Client and Transport
+		// guarantee that Body is always non-nil, even on responses without a body
+		// or responses with a zero-length body.” Unfortunately, we didn't document
+		// that same constraint for arbitrary RoundTripper implementations, and
+		// RoundTripper implementations in the wild (mostly in tests) assume that
+		// they can use a nil Body to mean an empty one (similar to Request.Body).
+		// (See https://golang.org/issue/38095.)
+		//
+		// If the ContentLength allows the Body to be empty, fill in an empty one
+		// here to ensure that it is non-nil.
+		length := resp.ContentLength
+		resp.Free()
+		if out != req {
+			out.Free()
+		}
+		fail NilBody("http: RoundTripper implementation returned a *Response with a content length but a nil Body", length: length)
+	}
+	if err != nil && out != req {
+		out.Free()
+	}
+	fail err
+	if resp.Body == nil {
+		resp.Body = NoBody
+	}
+	resp.Request = req
+	if out != req || req.client {
+		resp.sent = out
+	}
+	if c.Jar != nil {
+		if rc := resp.Cookies(a); len(rc) > 0 {
+			c.Jar.SetCookies(&cookieURL, rc)
+			free(rc, a)
+		}
+	}
+	return resp
+}
+
+func (c *Client) transport() RoundTripper {
+	if c.Transport != nil {
+		return c.Transport
+	}
+	return DefaultTransport
+}
+
+// Go's setRequestCancel is gone: the time limit of a Client is a token below the
+// one of context.cancel.
+
+// Get issues a GET to the specified URL. If the response is one of
+// the following redirect codes, Get follows the redirect, up to a
+// maximum of 10 redirects:
+//
+//	301 (Moved Permanently)
+//	302 (Found)
+//	303 (See Other)
+//	307 (Temporary Redirect)
+//	308 (Permanent Redirect)
+//
+// An error is returned if there were too many redirects or if there
+// was an HTTP protocol error. A non-2xx response doesn't cause an
+// error. [net.IsTimeout] says of an error whether the request timed out.
+//
+// resp always contains a non-nil resp.Body.
+// Caller should free resp when done reading from it, which closes the Body.
+//
+// Get is a wrapper around DefaultClient.Get.
+//
+// To make a request with custom headers, use [NewRequest] and
+// DefaultClient.Do.
+//
+// Allocates: the response and the request that it belongs to are memory of a,
+// which [Response.Free] gives back.
+func Get(url string, a mem.Allocator = context.allocator) *Response cant {
+	return try DefaultClient.Get(url, a)
+}
+
+// Get issues a GET to the specified URL. If the response is one of the
+// following redirect codes, Get follows the redirect after calling the
+// [Client.CheckRedirect] function:
+//
+//	301 (Moved Permanently)
+//	302 (Found)
+//	303 (See Other)
+//	307 (Temporary Redirect)
+//	308 (Permanent Redirect)
+//
+// An error is returned if the [Client.CheckRedirect] function fails
+// or if there was an HTTP protocol error. A non-2xx response doesn't
+// cause an error. [net.IsTimeout] says of an error whether the request timed
+// out.
+//
+// resp always contains a non-nil resp.Body.
+// Caller should free resp when done reading from it, which closes the Body.
+//
+// To make a request with custom headers, use [NewRequest] and [Client.Do].
+//
+// Allocates: the response and the request that it belongs to are memory of a,
+// which [Response.Free] gives back.
+func (c *Client) Get(url string, a mem.Allocator = context.allocator) *Response cant {
+	req := try NewRequest("GET", url, nil, a)
+	req.client = true
+	return try c.Do(req, a)
+}
+
+// redirectBehavior describes what should happen when the
+// client encounters a 3xx status code from the server.
+func redirectBehavior(reqMethod string, resp *Response, ireq *Request) (redirectMethod string, shouldRedirect, includeBody bool) {
+	switch resp.StatusCode {
+	case 301, 302, 303:
+		redirectMethod = reqMethod
+		shouldRedirect = true
+		includeBody = false
+
+		// RFC 2616 allowed automatic redirection only with GET and
+		// HEAD requests. RFC 7231 lifts this restriction, but we still
+		// restrict other methods to GET to maintain compatibility.
+		// See Issue 18570.
+		if reqMethod != "GET" && reqMethod != "HEAD" {
+			redirectMethod = "GET"
+		}
+	case 307, 308:
+		redirectMethod = reqMethod
+		shouldRedirect = true
+		includeBody = true
+
+		if ireq.GetBody == nil && ireq.outgoingLength() != 0 {
+			// We had a request body, and 307/308 require
+			// re-sending it, but GetBody is not defined. So just
+			// return this response to the user instead of an
+			// error, like we did in Go 1.7 and earlier.
+			shouldRedirect = false
+		}
+	}
+	return redirectMethod, shouldRedirect, includeBody
+}
+
+// Do sends an HTTP request and returns an HTTP response, following
+// policy (such as redirects, cookies, auth) as configured on the
+// client.
+//
+// An error is returned if caused by client policy (such as
+// CheckRedirect), or failure to speak HTTP (such as a network
+// connectivity problem). A non-2xx status code doesn't cause an
+// error.
+//
+// The [Response] contains a non-nil
+// Body which the user is expected to close, or to free with the Response. If the Body is not both
+// read to EOF and closed, the [Client]'s underlying [RoundTripper]
+// (typically [Transport]) may not be able to re-use a persistent TCP
+// connection to the server for a subsequent "keep-alive" request.
+// Note, however, that [Transport] will automatically try to read a
+// [Response] Body to EOF up to a conservative limit
+// when a Body is closed.
+//
+// The request Body, if non-nil, will be closed by the underlying
+// Transport, even on errors. The Body may be closed asynchronously after
+// Do returns.
+//
+// Generally [Get], [Post], or [PostForm] will be used instead of Do.
+//
+// If the server replies with a redirect, the Client first uses the
+// CheckRedirect function to determine whether the redirect should be
+// followed. If permitted, a 301, 302, or 303 redirect causes
+// subsequent requests to use HTTP method GET
+// (or HEAD if the original request was HEAD), with no body.
+// A 307 or 308 redirect preserves the original HTTP method and body,
+// provided that the [Request.GetBody] function is defined.
+// The [NewRequest] function automatically sets GetBody for common
+// standard library body types.
+//
+// Note that the [Client] redirect behavior does not follow the WHATWG
+// Fetch standard. This is because it was written before established
+// standards existed. As such, by modern standards, [Client] has a
+// rather permissive behavior. For example, sensitive headers are
+// retained on redirect to a subdomain or to a different scheme on the
+// same host.
+//
+// [net.IsTimeout] says of an error whether the request timed out. NilURL and
+// HasRequestURI are requests that cannot be sent, and TooManyRedirects is the error
+// of the default policy, with the metadata "n". The other errors are the ones of
+// the Transport, of CheckRedirect, and of [url.URL.Parse] for a Location.
+//
+// Allocates: the response, and the requests of the redirects, are memory of a,
+// which [Response.Free] gives back. The response is freed before req.
+func (c *Client) Do(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, HasRequestURI, TooManyRedirects {
+	if req.URL == nil {
+		_ = req.closeBody()
+		req.freeHop()
+		fail NilURL("http: nil Request.URL")
+	}
+	if req.RequestURI != "" {
+		_ = req.closeBody()
+		req.freeHop()
+		fail HasRequestURI("http: Request.RequestURI can't be set in client requests")
+	}
+	var limit *cancel.Source // of the Timeout
+	if c.Timeout > 0 {
+		limit = cancel.WithTimeout(c.Timeout, a)
+		context.cancel = limit.Token()
+	}
+	defer func() {
+		if limit != nil {
+			limit.Free()
+		}
+	}()
+
+	copier := newHeadersCopier(c, req, a)
+	defer copier.free()
+	reqs := make([dynamic]*Request, a)
+	defer free(reqs)
+	includeBody := true
+	for {
+		reqs = append(reqs, req)
+		resp, err := c.send(req, a)
+		if err != nil {
+			req.freeHop()
+		}
+		fail err
+
+		redirectMethod, shouldRedirect, includeBodyOnHop := redirectBehavior(req.Method, resp, reqs[0])
+		loc := resp.Header.Get("Location")
+		// While most 3xx responses include a Location, it is not
+		// required and 3xx responses without a Location have been
+		// observed in the wild. See issues #17773 and #49281.
+		if !shouldRedirect || loc == "" {
+			if limit != nil {
+				resp.timed = new(cancelTimerBody, a)
+				*resp.timed = cancelTimerBody{limit: limit, rc: resp.Body, alloc: a}
+				resp.Body = resp.timed
+				limit = nil
+			}
+			return resp
+		}
+		if !includeBodyOnHop {
+			// Once a hop drops the body, we never send it again
+			// (because we're now handling a redirect for a request with no body).
+			includeBody = false
+		}
+		_ = req.closeBody()
+
+		// Create the next request hop and replace req.
+		next, err := copier.nextRequest(req, resp, reqs[:], redirectMethod, loc, includeBody, a)
+		if err != nil {
+			resp.Free()
+		}
+		fail err
+
+		follow := true
+		if c.CheckRedirect != nil {
+			follow, err = c.CheckRedirect(next, reqs[:])
+		}
+		// Let users select the
+		// previous response, without closing its
+		// body. See Issue 10069.
+		if err == nil && !follow {
+			next.Response = nil
+			next.Free()
+			if limit != nil {
+				resp.timed = new(cancelTimerBody, a)
+				*resp.timed = cancelTimerBody{limit: limit, rc: resp.Body, alloc: a}
+				resp.Body = resp.timed
+				limit = nil
+			}
+			return resp
+		}
+
+		// Close the previous response's body. But
+		// read at least some of the body so if it's
+		// small the underlying TCP connection will be
+		// re-used. No need to check for errors: if it
+		// fails, the Transport won't reuse it anyway.
+		const maxBodySlurpSize = 2 << 10
+		if resp.ContentLength == -1 || resp.ContentLength <= maxBodySlurpSize {
+			_, _ = io.CopyN(io.Discard, resp.Body, maxBodySlurpSize)
+		}
+		_ = resp.Body.Close()
+		resp.done = resp.Body
+
+		if err != nil {
+			next.freeHop()
+		}
+		fail err
+		if n := len(reqs); c.CheckRedirect == nil && n >= 10 {
+			next.freeHop()
+			fail TooManyRedirects("stopped after 10 redirects", n: n)
+		}
+		req = next
+	}
+}
+
+// freeHop frees a request that a Client made, with the response that it follows
+// and everything before. A request of the program stays.
+func (r *Request) freeHop() {
+	if !r.client {
+		return
+	}
+	before := r.Response
+	r.Free()
+	if before != nil {
+		before.Free()
+	}
+}
+
+// fork returns a copy of a request of the program for the Client to change. The
+// Header is another one, the other fields have the same memory.
+func (r *Request) fork(a mem.Allocator) *Request {
+	memory := newMemory(a)
+	r2 := newRequest(memory, a)
+	r2.Method = r.Method
+	r2.URL = r.URL
+	r2.Proto, r2.ProtoMajor, r2.ProtoMinor = r.Proto, r.ProtoMajor, r.ProtoMinor
+	r2.Header = cloneOrMakeHeader(r.Header, memory)
+	r2.Body = r.Body
+	r2.done = r.done
+	r2.GetBody = r.GetBody
+	r2.ContentLength = r.ContentLength
+	r2.TransferEncoding = r.TransferEncoding
+	r2.Close = r.Close
+	r2.Host = r.Host
+	r2.Trailer = r.Trailer
+	r2.Response = r.Response
+	return r2
+}
+
+// A headersCopier copies headers from the
+// initial Request for every redirect. (Go's makeHeadersCopier.)
+type headersCopier struct {
+	ireq    *Request
+	alloc   mem.Allocator
+	cookies []*Cookie // of ireq, when there is a Jar; nil for one that was replaced
+	// The header Cookie, when a response has replaced one of them.
+	cookie  string
+	changed bool
+	// The sensitive headers are not sent any more.
+	strip bool
+}
+
+func newHeadersCopier(c *Client, ireq *Request, a mem.Allocator) headersCopier {
+	h := headersCopier{ireq: ireq, alloc: a}
+	if c.Jar != nil && ireq.Header.Get("Cookie") != "" {
+		h.cookies = ireq.Cookies(a)
+	}
+	return h
+}
+
+func (h *headersCopier) free() {
+	free(h.cookies, h.alloc)
+	strings.Free(h.cookie, h.alloc)
+}
+
+// nextRequest returns the request that follows the redirect resp to loc. It owns
+// resp, see freeHop.
+func (h *headersCopier) nextRequest(req *Request, resp *Response, reqs []*Request, method, loc string, includeBody bool, a mem.Allocator) *Request cant {
+	memory := newMemory(a)
+	next := newRequest(memory, a)
+	next.client = true
+	done := false
+	defer func() {
+		if !done {
+			next.Free()
+		}
+	}()
+	next.Method = strings.Clone(method, memory)
+	next.URL = try req.URL.Parse(loc, memory)
+	next.Header = make(Header, memory)
+	if req.Host != "" && req.Host != req.URL.Host {
+		// If the caller specified a custom Host header and the
+		// redirect location is relative, preserve the Host header
+		// through the redirect. See issue #22233.
+		if u, err := url.Parse(loc, memory); err == nil && !u.IsAbs() {
+			next.Host = strings.Clone(req.Host, memory)
+		}
+	}
+	ireq := reqs[0]
+	if includeBody && ireq.GetBody != nil {
+		next.Body = try ireq.GetBody(memory)
+		next.GetBody = ireq.GetBody
+		next.ContentLength = ireq.ContentLength
+	}
+
+	// Copy original headers before setting the Referer,
+	// in case the user set Referer on their first request.
+	// If they really want to override, they can do it in
+	// their CheckRedirect func.
+	if !h.strip && ireq.URL.Host != next.URL.Host {
+		if !shouldCopyHeaderOnRedirect(ireq.URL, next.URL) {
+			h.strip = true
+		}
+	}
+	h.copy(next, resp, !includeBody)
+	// Add the Referer header from the most recent
+	// request URL to the new one, if it's not https->http:
+	var s scratch
+	if ref := refererForURL(req.URL, next.URL, next.Header.Get("Referer"), s.allocator()); ref != "" {
+		next.Header.Set("Referer", ref)
+	}
+	next.Response = resp
+	done = true
+	return next
+}
+
+func (h *headersCopier) copy(req *Request, resp *Response, stripBodyHeaders bool) {
+	// If Jar is present and there was some initial cookies provided
+	// via the request header, then we may need to alter the initial
+	// cookies as we follow redirects since each redirect may end up
+	// modifying a pre-existing cookie.
+	//
+	// Since cookies already set in the request header do not contain
+	// information about the original domain and path, the logic below
+	// assumes any new set cookies override the original cookie
+	// regardless of domain or path.
+	//
+	// See https://golang.org/issue/17494
+	if h.cookies != nil {
+		changed := false
+		replaced := resp.Cookies(h.alloc) // The response that caused the upcoming redirect
+		for _, c := range replaced {
+			for i, old := range h.cookies {
+				if old != nil && old.Name == c.Name {
+					h.cookies[i] = nil
+					changed = true
+				}
+			}
+		}
+		free(replaced, h.alloc)
+		if changed {
+			h.changed = true
+			var s scratch
+			a := s.allocator()
+			ss := make([dynamic]string, a)
+			for _, c := range h.cookies {
+				if c != nil {
+					ss = append(ss, strings.Concat(a, c.Name, "=", c.Value))
+				}
+			}
+			slices.Sort(ss[:]) // Ensure deterministic headers
+			strings.Free(h.cookie, h.alloc)
+			h.cookie = strings.Join(ss[:], "; ", h.alloc)
+		}
+	}
+
+	// Copy the initial request's Header values
+	// (at least the safe ones).
+	for k, vv := range h.ireq.Header {
+		sensitive := false
+		body := false
+		var s scratch
+		canonical := CanonicalHeaderKey(k, s.allocator())
+		switch canonical {
+		case "Authorization", "Www-Authenticate", "Cookie", "Cookie2",
+			"Proxy-Authorization", "Proxy-Authenticate":
+			sensitive = true
+
+		case "Content-Encoding", "Content-Language", "Content-Location",
+			"Content-Type":
+			// Headers relating to the body which is removed for
+			// POST to GET redirects
+			// https://fetch.spec.whatwg.org/#http-redirect-fetch
+			body = true
+
+		}
+		if sensitive && h.strip || body && stripBodyHeaders {
+			continue
+		}
+		if h.changed && canonical == "Cookie" {
+			req.Header.Set("Cookie", h.cookie)
+			continue
+		}
+		list := make([dynamic]string, 0, len(vv), req.memory)
+		for _, v := range vv {
+			list = append(list, strings.Clone(v, req.memory))
+		}
+		req.Header[strings.Clone(k, req.memory)] = list
+	}
+}
+
+// Post issues a POST to the specified URL.
+//
+// Caller should free resp when done reading from it, which closes the Body.
+//
+// If the provided body is an [io.Closer], it is closed after the
+// request.
+//
+// Post is a wrapper around DefaultClient.Post.
+//
+// To set custom headers, use [NewRequest] and DefaultClient.Do.
+//
+// See the [Client.Do] method documentation for details on how redirects
+// are handled.
+//
+// Allocates: the response and the request that it belongs to are memory of a,
+// which [Response.Free] gives back.
+func Post(url, contentType string, body io.Reader, a mem.Allocator = context.allocator) *Response cant {
+	return try DefaultClient.Post(url, contentType, body, a)
+}
+
+// Post issues a POST to the specified URL.
+//
+// Caller should free resp when done reading from it, which closes the Body.
+//
+// If the provided body is an [io.Closer], it is closed after the
+// request.
+//
+// To set custom headers, use [NewRequest] and [Client.Do].
+//
+// See the [Client.Do] method documentation for details on how redirects
+// are handled.
+//
+// Allocates: the response and the request that it belongs to are memory of a,
+// which [Response.Free] gives back.
+func (c *Client) Post(url, contentType string, body io.Reader, a mem.Allocator = context.allocator) *Response cant {
+	req := try NewRequest("POST", url, body, a)
+	req.client = true
+	req.Header.Set("Content-Type", contentType)
+	return try c.Do(req, a)
+}
+
+// PostForm issues a POST to the specified URL, with data's keys and
+// values URL-encoded as the request body.
+//
+// The Content-Type header is set to application/x-www-form-urlencoded.
+// To set other headers, use [NewRequest] and DefaultClient.Do.
+//
+// resp always contains a non-nil resp.Body.
+// Caller should free resp when done reading from it, which closes the Body.
+//
+// PostForm is a wrapper around DefaultClient.PostForm.
+//
+// See the [Client.Do] method documentation for details on how redirects
+// are handled.
+//
+// Allocates: the response and the request that it belongs to are memory of a,
+// which [Response.Free] gives back.
+func PostForm(url string, data url.Values, a mem.Allocator = context.allocator) *Response cant {
+	return try DefaultClient.PostForm(url, data, a)
+}
+
+// PostForm issues a POST to the specified URL,
+// with data's keys and values URL-encoded as the request body.
+//
+// The Content-Type header is set to application/x-www-form-urlencoded.
+// To set other headers, use [NewRequest] and [Client.Do].
+//
+// resp always contains a non-nil resp.Body.
+// Caller should free resp when done reading from it, which closes the Body.
+//
+// See the [Client.Do] method documentation for details on how redirects
+// are handled.
+//
+// Allocates: the response and the request that it belongs to are memory of a,
+// which [Response.Free] gives back.
+func (c *Client) PostForm(url string, data url.Values, a mem.Allocator = context.allocator) *Response cant {
+	req := try NewRequest("POST", url, nil, a)
+	req.client = true
+	memory := req.allocator()
+	body := new(strings.Reader, memory)
+	*body = strings.NewReader(data.Encode(memory))
+	req.setBody(body)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return try c.Do(req, a)
+}
+
+// Head issues a HEAD to the specified URL. If the response is one of
+// the following redirect codes, Head follows the redirect, up to a
+// maximum of 10 redirects:
+//
+//	301 (Moved Permanently)
+//	302 (Found)
+//	303 (See Other)
+//	307 (Temporary Redirect)
+//	308 (Permanent Redirect)
+//
+// Head is a wrapper around DefaultClient.Head.
+//
+// Allocates: the response and the request that it belongs to are memory of a,
+// which [Response.Free] gives back.
+func Head(url string, a mem.Allocator = context.allocator) *Response cant {
+	return try DefaultClient.Head(url, a)
+}
+
+// Head issues a HEAD to the specified URL. If the response is one of the
+// following redirect codes, Head follows the redirect after calling the
+// [Client.CheckRedirect] function:
+//
+//	301 (Moved Permanently)
+//	302 (Found)
+//	303 (See Other)
+//	307 (Temporary Redirect)
+//	308 (Permanent Redirect)
+//
+// Allocates: the response and the request that it belongs to are memory of a,
+// which [Response.Free] gives back.
+func (c *Client) Head(url string, a mem.Allocator = context.allocator) *Response cant {
+	req := try NewRequest("HEAD", url, nil, a)
+	req.client = true
+	return try c.Do(req, a)
+}
+
+// CloseIdleConnections closes any connections on its [Transport] which
+// were previously connected from previous requests but are now
+// sitting idle in a "keep-alive" state. It does not interrupt any
+// connections currently in use.
+//
+// If [Client.Transport] does not have a [Client.CloseIdleConnections] method
+// then this method does nothing.
+func (c *Client) CloseIdleConnections() {
+	if tr, ok := c.transport().(closeIdler); ok {
+		tr.CloseIdleConnections()
+	}
+}
+
+type closeIdler interface {
+	CloseIdleConnections()
+}
+
+// cancelTimerBody is an io.ReadCloser that lets rc see the token with the Timeout
+// of the Client, which is below the one that context.cancel had when the request
+// was sent.
+type cancelTimerBody struct {
+	limit *cancel.Source
+	rc    io.ReadCloser
+	alloc mem.Allocator
+}
+
+func (b *cancelTimerBody) Read(p []byte) (n int) cant {
+	context.cancel = b.limit.Token()
+	return try b.rc.Read(p)
+}
+
+func (b *cancelTimerBody) Close() cant {
+	context.cancel = b.limit.Token()
+	try b.rc.Close()
+}
+
+func (b *cancelTimerBody) free() {
+	b.limit.Free()
+	free(b, b.alloc)
+}
+
+func shouldCopyHeaderOnRedirect(initial, dest *url.URL) bool {
+	// Permit sending auth/cookie headers from "foo.com"
+	// to "sub.foo.com".
+
+	// Note that we don't send all cookies to subdomains
+	// automatically. This function is only used for
+	// Cookies set explicitly on the initial outgoing
+	// client request. Cookies automatically added via the
+	// CookieJar mechanism continue to follow each
+	// cookie's scope as set by Set-Cookie. But for
+	// outgoing requests with the Cookie header set
+	// directly, we don't know their scope, so we assume
+	// it's for *.domain.com.
+
+	var s scratch
+	a := s.allocator()
+	ihost, err1 := httpguts.PunycodeHostPort(initial.Hostname(), a)
+	dhost, err2 := httpguts.PunycodeHostPort(dest.Hostname(), a)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	ihost, ok1 := ascii.ToLower(ihost, a)
+	dhost, ok2 := ascii.ToLower(dhost, a)
+	return ok1 && ok2 && isDomainOrSubdomain(dhost, ihost)
+}
+
+// isDomainOrSubdomain reports whether sub is a subdomain (or exact
+// match) of the parent domain.
+//
+// Both domains must already be in canonical form.
+func isDomainOrSubdomain(sub, parent string) bool {
+	if sub == parent {
+		return true
+	}
+	// If sub contains a :, it's probably an IPv6 address (and is definitely not a hostname).
+	// Don't check the suffix in this case, to avoid matching the contents of a IPv6 zone.
+	// For example, "::1%.www.example.com" is not a subdomain of "www.example.com".
+	if strings.ContainsAny(sub, ":%") {
+		return false
+	}
+	// If sub is "foo.example.com" and parent is "example.com",
+	// that means sub must end in "."+parent.
+	// Do it without allocating.
+	if !strings.HasSuffix(sub, parent) {
+		return false
+	}
+	return sub[len(sub)-len(parent)-1] == '.'
+}

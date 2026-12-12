@@ -1,0 +1,898 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/client_test.go.
+
+// Tests for client.go
+
+package http
+
+import (
+	"cancel"
+	"io"
+	"mem"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// ok answers with a body.
+func (x *exchange) ok(body string) {
+	x.reply("HTTP/1.1 200 OK\r\nContent-Length: ", itoa(len(body)), "\r\n\r\n", body)
+}
+
+// redirect answers with a redirect, which has a small body.
+func (x *exchange) redirect(code int, location string, header ...string) {
+	body := "move"
+	if x.req.Method == "HEAD" {
+		body = ""
+	}
+	x.reply("HTTP/1.1 ", itoa(code), " Moved\r\nLocation: ", location, "\r\n", cat(header...), "Content-Length: 4\r\n\r\n", body)
+}
+
+func itoa(n int) string { return strconv.Itoa(n, context.temp) }
+
+// echo answers with what came.
+func echo(x *exchange) bool {
+	r := x.req
+	body := x.body()
+	x.ok(cat(r.Method, " ", r.RequestURI, " ", r.Header.Get("Content-Type"), " ", itoa(int(r.ContentLength)), " ", body))
+	return true
+}
+
+func get(t *testing.T, c *Client, url string) string {
+	resp, err := c.Get(url)
+	if err != nil {
+		t.Fatalf("Get %s: %v", url, err)
+	}
+	return text(t, resp)
+}
+
+func TestClientRequestFormats(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool { return echo(x) })
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	for range 2 {
+		if got := get(t, &c, cat(f.url, "/a?b=c")); got != "GET /a?b=c  0 " {
+			t.Errorf("Get: %q", got)
+		}
+		resp, err := c.Head(f.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.ContentLength != 10 || resp.Request.Method != "HEAD" {
+			t.Errorf("Head: the length is %d", resp.ContentLength)
+		}
+		if got := text(t, resp); got != "" {
+			t.Errorf("Head: %q", got)
+		}
+		body := strings.NewReader("{}")
+		resp, err = c.Post(f.url, "application/json", &body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := text(t, resp); got != "POST / application/json 2 {}" {
+			t.Errorf("Post: %q", got)
+		}
+		resp, err = c.PostForm(f.url, form("a", "b c", "d", "&"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := text(t, resp); got != "POST / application/x-www-form-urlencoded 11 a=b+c&d=%26" {
+			t.Errorf("PostForm: %q", got)
+		}
+	}
+	// The server answers to HEAD with a body, which is wrong: the connection goes.
+	if n := f.connections(); n > 3 {
+		t.Errorf("%d connections", n)
+	}
+}
+
+// The functions of the package use DefaultTransport, whose connections stay.
+func TestDefaultClient(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool { return x.req.Method != "HEAD" && echo(x) })
+	defer f.Free()
+	defer DefaultClient.CloseIdleConnections()
+	resp, err := Get(f.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, resp); got != "GET /  0 " {
+		t.Errorf("Get: %q", got)
+	}
+	body := strings.NewReader("x")
+	resp, err = Post(f.url, "a/b", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, resp); got != "POST / a/b 1 x" {
+		t.Errorf("Post: %q", got)
+	}
+	resp, err = PostForm(f.url, form("a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, resp); got != "POST / application/x-www-form-urlencoded 3 a=b" {
+		t.Errorf("PostForm: %q", got)
+	}
+	if _, err := Head(f.url); !err.HasRoute(Head->Client.Head->Client.Do->Client.send->Transport.RoundTrip.ServerClosed) {
+		t.Errorf("Head: %v", err)
+	}
+}
+
+func TestClientRedirectTypes(t *testing.T) {
+	tests := []struct {
+		method       string
+		serverStatus int
+		wantMethod   string // desired subsequent client method
+	}{
+		{method: "POST", serverStatus: 301, wantMethod: "GET"},
+		{method: "POST", serverStatus: 302, wantMethod: "GET"},
+		{method: "POST", serverStatus: 303, wantMethod: "GET"},
+		{method: "POST", serverStatus: 307, wantMethod: "POST"},
+		{method: "POST", serverStatus: 308, wantMethod: "POST"},
+
+		{method: "HEAD", serverStatus: 301, wantMethod: "HEAD"},
+		{method: "HEAD", serverStatus: 302, wantMethod: "HEAD"},
+		{method: "HEAD", serverStatus: 303, wantMethod: "HEAD"},
+		{method: "HEAD", serverStatus: 307, wantMethod: "HEAD"},
+		{method: "HEAD", serverStatus: 308, wantMethod: "HEAD"},
+
+		{method: "GET", serverStatus: 301, wantMethod: "GET"},
+		{method: "GET", serverStatus: 302, wantMethod: "GET"},
+		{method: "GET", serverStatus: 303, wantMethod: "GET"},
+		{method: "GET", serverStatus: 307, wantMethod: "GET"},
+		{method: "GET", serverStatus: 308, wantMethod: "GET"},
+
+		{method: "DELETE", serverStatus: 301, wantMethod: "GET"},
+		{method: "DELETE", serverStatus: 302, wantMethod: "GET"},
+		{method: "DELETE", serverStatus: 303, wantMethod: "GET"},
+		{method: "DELETE", serverStatus: 307, wantMethod: "DELETE"},
+		{method: "DELETE", serverStatus: 308, wantMethod: "DELETE"},
+
+		{method: "PUT", serverStatus: 301, wantMethod: "GET"},
+		{method: "PUT", serverStatus: 302, wantMethod: "GET"},
+		{method: "PUT", serverStatus: 303, wantMethod: "GET"},
+		{method: "PUT", serverStatus: 307, wantMethod: "PUT"},
+		{method: "PUT", serverStatus: 308, wantMethod: "PUT"},
+
+		{method: "MADEUPMETHOD", serverStatus: 301, wantMethod: "GET"},
+		{method: "MADEUPMETHOD", serverStatus: 302, wantMethod: "GET"},
+		{method: "MADEUPMETHOD", serverStatus: 303, wantMethod: "GET"},
+		{method: "MADEUPMETHOD", serverStatus: 307, wantMethod: "MADEUPMETHOD"},
+		{method: "MADEUPMETHOD", serverStatus: 308, wantMethod: "MADEUPMETHOD"},
+	}
+
+	status := 0
+	f := newFake(t, func(x *exchange) bool {
+		if x.req.URL.Path == "/next" {
+			return echo(x)
+		}
+		_ = x.body()
+		x.redirect(status, "/next")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	for i, tt := range tests {
+		status = tt.serverStatus
+		calls := 0
+		c := Client{Transport: &tr, CheckRedirect: func(req *Request, via []*Request) bool cant {
+			calls++
+			if req.Method != tt.wantMethod || len(via) != 1 || via[0].Method != tt.method || req.Response.StatusCode != tt.serverStatus {
+				t.Errorf("#%d: next method %q, %d requests before it", i, req.Method, len(via))
+			}
+			return true
+		}}
+		req, err := NewRequest(tt.method, f.url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer req.Free()
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Errorf("#%d: Response: %v", i, err)
+			continue
+		}
+		if resp.Request.Method != tt.wantMethod || resp.Request.URL.Path != "/next" || resp.Request.Response.Request != req || calls != 1 {
+			t.Errorf("#%d: the last request is %s %s", i, resp.Request.Method, resp.Request.URL.Path)
+		}
+		resp.Free()
+	}
+}
+
+// A body is sent again for 307 and 308, when the request can make another one.
+func TestRedirectGetBody(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		if x.req.URL.Path == "/last" {
+			return echo(x)
+		}
+		if got := x.body(); got != "hello" {
+			t.Errorf("%s: the body is %q", x.req.URL.Path, got)
+		}
+		if x.req.URL.Path == "/first" {
+			x.redirect(307, "/second")
+		} else {
+			x.redirect(308, "/last")
+		}
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	body := strings.NewReader("hello")
+	resp, err := c.Post(cat(f.url, "/first"), "a/b", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, resp); got != "POST /last a/b 5 hello" {
+		t.Errorf("got %q", got)
+	}
+
+	// Without a GetBody the redirect is the answer.
+	body = strings.NewReader("hello")
+	resp, err = c.Post(cat(f.url, "/first"), "a/b", io.LimitReader(&body, 5, context.temp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 307 {
+		t.Errorf("the status is %s", resp.Status)
+	}
+	if got := text(t, resp); got != "move" {
+		t.Errorf("got %q", got)
+	}
+
+	// A GetBody that fails.
+	body = strings.NewReader("hello")
+	req, err := NewRequest("POST", cat(f.url, "/first"), &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	req.GetBody = func(a mem.Allocator) io.ReadCloser cant {
+		try noBodyAgain()
+		return nil
+	}
+	if _, err := c.Do(req); !err.HasRoute(noBodyAgain.Gone) {
+		t.Errorf("a GetBody that fails: %v", err)
+	}
+}
+
+func noBodyAgain() cant Gone { fail Gone("no other body") }
+
+func TestClientRedirects(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		n, _ := strconv.Atoi(x.req.FormValue("n"))
+		if want := cat(f2url(x), "/?n=", itoa(n-1)); n > 1 && x.req.Referer() != want {
+			t.Errorf("%d: the Referer is %q, want %q", n, x.req.Referer(), want)
+		}
+		if n < 15 {
+			x.redirect(302, cat("/?n=", itoa(n+1)))
+		} else {
+			x.ok("there")
+		}
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	_, err := c.Get(f.url)
+	if n, _ := err.Int("n"); !err.HasRoute(Client.Get->Client.Do.TooManyRedirects) || n != 10 {
+		t.Errorf("with default client Get: %v", err)
+	}
+	_, err = c.Head(f.url)
+	if !err.HasRoute(Client.Head->Client.Do.TooManyRedirects) {
+		t.Errorf("with default client Head: %v", err)
+	}
+	req, err := NewRequest("GET", f.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	if _, err = c.Do(req); !err.HasRoute(Client.Do.TooManyRedirects) {
+		t.Errorf("with default client Do: %v", err)
+	}
+
+	var lastVia int
+	refuse := false
+	c = Client{Transport: &tr, CheckRedirect: func(_ *Request, via []*Request) bool cant {
+		lastVia = len(via)
+		if refuse {
+			try noMore()
+		}
+		return true
+	}}
+	resp, err := c.Get(f.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.Request.URL.RawQuery; got != "n=15" || lastVia != 15 {
+		t.Errorf("the last query is %q, after %d requests", got, lastVia)
+	}
+	if got := text(t, resp); got != "there" {
+		t.Errorf("got %q", got)
+	}
+
+	refuse = true
+	if _, err := c.Get(f.url); !err.HasRoute(noMore.Refused) || lastVia != 1 {
+		t.Errorf("with a CheckRedirect that fails: %v, after %d requests", err, lastVia)
+	}
+	if n := f.connections(); n > 4 {
+		t.Errorf("%d connections", n)
+	}
+}
+
+func noMore() cant Refused { fail Refused("no redirects!") }
+
+func f2url(x *exchange) string { return cat("http://", x.req.Host) }
+
+func TestClientRedirectUseResponse(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		x.redirect(302, "/other")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	for _, timeout := range []time.Duration{0, time.Hour} {
+		c := Client{Transport: &tr, Timeout: timeout, CheckRedirect: func(req *Request, via []*Request) bool cant {
+			if req.Response == nil {
+				t.Error("expected non-nil Request.Response")
+			}
+			return false
+		}}
+		resp, err := c.Get(f.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != 302 || resp.Request.URL.Path != "" {
+			t.Errorf("status = %s, of %q", resp.Status, resp.Request.URL.Path)
+		}
+		if got := text(t, resp); got != "move" {
+			t.Errorf("body = %q", got)
+		}
+	}
+}
+
+// Issues 17773 and 49281: don't follow a 3xx if the response doesn't
+// have a Location header.
+func TestClientRedirectNoLocation(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		switch x.req.URL.Path {
+		case "/none":
+			x.reply("HTTP/1.1 302 Found\r\nFoo: Bar\r\nContent-Length: 0\r\n\r\n")
+		case "/bad":
+			x.redirect(302, "http://a b/")
+		case "/other":
+			x.redirect(302, "ftp://a/")
+		}
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	resp, err := c.Get(cat(f.url, "/none"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.Header.Get("Foo"); got != "Bar" {
+		t.Errorf("Foo header = %q; want Bar", got)
+	}
+	resp.Free()
+	if _, err := c.Get(cat(f.url, "/bad")); !err.HasRoute(headersCopier.nextRequest->URL.Parse->Parse.InvalidHost) {
+		t.Errorf("a bad Location: %v", err.Route())
+	}
+	_, err = c.Get(cat(f.url, "/other"))
+	if scheme, _ := err.String("scheme"); !err.HasRoute(Client.Get->Client.Do->Client.send->Transport.RoundTrip.UnsupportedScheme) || scheme != "ftp" {
+		t.Errorf("a Location of another scheme: %v", err)
+	}
+}
+
+func TestReferer(t *testing.T) {
+	tests := []struct {
+		lastReq, newReq, explicitRef string // from -> to URLs, explicitly set Referer value
+		want                         string
+	}{
+		// don't send user:
+		{lastReq: "http://gopher@test.com", newReq: "http://link.com", want: "http://test.com"},
+		{lastReq: "https://gopher@test.com", newReq: "https://link.com", want: "https://test.com"},
+
+		// don't send a user and password:
+		{lastReq: "http://gopher:go@test.com", newReq: "http://link.com", want: "http://test.com"},
+		{lastReq: "https://gopher:go@test.com", newReq: "https://link.com", want: "https://test.com"},
+
+		// nothing to do:
+		{lastReq: "http://test.com", newReq: "http://link.com", want: "http://test.com"},
+		{lastReq: "https://test.com", newReq: "https://link.com", want: "https://test.com"},
+
+		// https to http doesn't send a referer:
+		{lastReq: "https://test.com", newReq: "http://link.com", want: ""},
+		{lastReq: "https://gopher:go@test.com", newReq: "http://link.com", want: ""},
+
+		// https to http should remove an existing referer:
+		{lastReq: "https://test.com", newReq: "http://link.com", explicitRef: "https://foo.com", want: ""},
+		{lastReq: "https://gopher:go@test.com", newReq: "http://link.com", explicitRef: "https://foo.com", want: ""},
+
+		// don't override an existing referer:
+		{lastReq: "https://test.com", newReq: "https://link.com", explicitRef: "https://foo.com", want: "https://foo.com"},
+		{lastReq: "https://gopher:go@test.com", newReq: "https://link.com", explicitRef: "https://foo.com", want: "https://foo.com"},
+	}
+	for _, tt := range tests {
+		l, err := url.Parse(tt.lastReq, context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := url.Parse(tt.newReq, context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := refererForURL(l, n, tt.explicitRef, context.temp)
+		if r != tt.want {
+			t.Errorf("refererForURL(%q, %q) = %q; want %q", tt.lastReq, tt.newReq, r, tt.want)
+		}
+	}
+}
+
+func TestShouldCopyHeaderOnRedirect(t *testing.T) {
+	tests := []struct {
+		initialURL string
+		destURL    string
+		want       bool
+	}{
+		// Sensitive headers:
+		{"http://foo.com/", "http://bar.com/", false},
+		{"http://foo.com/", "http://bar.com/", false},
+		{"http://foo.com/", "http://bar.com/", false},
+		{"http://foo.com/", "https://foo.com/", true},
+		{"http://foo.com:1234/", "http://foo.com:4321/", true},
+		{"http://foo.com/", "http://bar.com/", false},
+		{"http://foo.com/", "http://[::1%25.foo.com]/", false},
+
+		// But subdomains should work:
+		{"http://foo.com/", "http://foo.com/", true},
+		{"http://foo.com/", "http://sub.foo.com/", true},
+		{"http://foo.com/", "http://notfoo.com/", false},
+		{"http://foo.com/", "https://foo.com/", true},
+		{"http://foo.com:80/", "http://foo.com/", true},
+		{"http://foo.com:80/", "http://sub.foo.com/", true},
+		{"http://foo.com:443/", "https://foo.com/", true},
+		{"http://foo.com:443/", "https://sub.foo.com/", true},
+		{"http://foo.com:1234/", "http://foo.com/", true},
+
+		{"http://foo.com/", "http://foo.com/", true},
+		{"http://foo.com/", "http://sub.foo.com/", true},
+		{"http://foo.com/", "http://notfoo.com/", false},
+		{"http://foo.com/", "https://foo.com/", true},
+		{"http://foo.com:80/", "http://foo.com/", true},
+		{"http://foo.com:80/", "http://sub.foo.com/", true},
+		{"http://foo.com:443/", "https://foo.com/", true},
+		{"http://foo.com:443/", "https://sub.foo.com/", true},
+		{"http://foo.com:1234/", "http://foo.com/", true},
+
+		{"http://foobar.com/", "http://fooBAR.com/", true},
+
+		{"http://example.com/", "http://evil。example.com/", false},
+		{"http://example.com/", "http://ｅxample.com/", false},
+		{"http://süb.example.com/", "http://sÜb.example.com/", false},
+	}
+	for i, tt := range tests {
+		u0, err := url.Parse(tt.initialURL, context.temp)
+		if err != nil {
+			t.Errorf("%d. initial URL %q parse error: %v", i, tt.initialURL, err)
+			continue
+		}
+		u1, err := url.Parse(tt.destURL, context.temp)
+		if err != nil {
+			t.Errorf("%d. dest URL %q parse error: %v", i, tt.destURL, err)
+			continue
+		}
+		got := shouldCopyHeaderOnRedirect(u0, u1)
+		if got != tt.want {
+			t.Errorf("%d. shouldCopyHeaderOnRedirect(%q => %q) = %v; want %v",
+				i, tt.initialURL, tt.destURL, got, tt.want)
+		}
+	}
+}
+
+// dialTo returns a function for Transport.Dial that connects with one server.
+func (f *fake) dial(a mem.Allocator) net.Conn cant { return try net.Dial("tcp", f.url[len("http://"):], a) }
+
+func TestClientCopyHeadersOnRedirect(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		r := x.req
+		switch cat(r.Host, r.URL.Path) {
+		case "a.example.com/":
+			x.redirect(302, "http://sub.a.example.com/")
+		case "sub.a.example.com/":
+			if r.Header.Get("Authorization") != "secretpassword" || r.Header.Get("Cookie") != "foo=bar" || r.Header.Get("X-Other") != "1" ||
+				r.Header.Get("User-Agent") != "ua" || r.Header.Get("Content-Type") != "" {
+				t.Errorf("to a subdomain: %v", r.Header)
+			}
+			x.redirect(302, "http://b.example.com/")
+		case "b.example.com/":
+			x.redirect(302, "http://a.example.com/back")
+		case "a.example.com/back":
+			x.ok("back")
+		}
+		if r.Host == "b.example.com" || r.URL.Path == "/back" {
+			// The sensitive headers are stripped on the first redirect to b,
+			// and stay stripped even if we're sent back to a.
+			if r.Header.has("Authorization") || r.Header.has("Cookie") || r.Header.has("Proxy-Authorization") || r.Header.Get("X-Other") != "1" {
+				t.Errorf("to %s%s: %v", r.Host, r.URL.Path, r.Header)
+			}
+		}
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	tr.Dial = func(_, addr string, a mem.Allocator) net.Conn cant { return try f.dial(a) }
+	c := Client{Transport: &tr}
+	body := strings.NewReader("x")
+	req, err := NewRequest("POST", "http://a.example.com/", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	for _, h := range [][2]string{{"Cookie", "foo=bar"}, {"Authorization", "secretpassword"}, {"Proxy-Authorization", "x"}, {"X-Other", "1"}, {"User-Agent", "ua"}, {"Content-Type", "a/b"}} {
+		req.Header.Set(h[0], h[1])
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, resp); got != "back" {
+		t.Errorf("got %q", got)
+	}
+	if len(req.Header) != 6 {
+		t.Errorf("the header of the request was changed: %v", req.Header)
+	}
+}
+
+// Issue 22233: copy host when Client follows a relative redirect.
+func TestClientCopyHostOnRedirect(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		switch x.req.URL.Path {
+		case "/":
+			x.redirect(302, "/hop")
+		case "/hop":
+			if x.req.Host != "virtual.com" {
+				t.Errorf("Host = %q after a relative redirect", x.req.Host)
+			}
+			x.redirect(302, cat(x.f.url, "/end"))
+		default:
+			x.ok(x.req.Host)
+		}
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	req, err := NewRequest("GET", f.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	req.Host = "virtual.com"
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, resp); got != f.url[len("http://"):] {
+		t.Errorf("Host = %q after a redirect to a URL", got)
+	}
+}
+
+// A testJar keeps the cookies of every URL together.
+type testJar struct {
+	cookies map[string]string
+	urls    strings.Builder
+}
+
+func (j *testJar) SetCookies(u *url.URL, cookies []*Cookie) {
+	_, _ = j.urls.WriteString(cat("<", u.String(context.temp), " ", itoa(len(cookies)), ">"))
+	for _, c := range cookies {
+		if j.cookies == nil {
+			j.cookies = make(map[string]string, context.temp)
+		}
+		j.cookies[strings.Clone(c.Name, context.temp)] = strings.Clone(c.Value, context.temp)
+	}
+}
+
+func (j *testJar) Cookies(u *url.URL, a mem.Allocator = context.allocator) []*Cookie {
+	_, _ = j.urls.WriteString(cat("(", u.String(context.temp), ")"))
+	var list [dynamic]*Cookie
+	for _, name := range []string{"Cookie4", "Cookie5", "Cookie3", "Cycle"} {
+		if value, ok := j.cookies[name]; ok {
+			c := new(Cookie, a)
+			c.Name, c.Value = name, value
+			if cap(list) == 0 {
+				list = make([dynamic]*Cookie, a)
+			}
+			list = append(list, c)
+		}
+	}
+	return list[:]
+}
+
+func TestClientAltersCookiesOnRedirect(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		want := ""
+		switch cycle, _ := x.req.Cookie("Cycle", context.temp); cycle.Value {
+		case "0":
+			want = "Cookie1=a; Cookie1=b; Cookie2=old; Cookie3=x; Cookie3=y; Cookie4=old; Cycle=0"
+			x.redirect(302, "/", "Set-Cookie: Cycle=1\r\nSet-Cookie: Cookie2=; Max-Age=0\r\n")
+		case "1":
+			want = "Cookie1=a; Cookie1=b; Cookie3=x; Cookie3=y; Cookie4=old; Cycle=1"
+			x.redirect(302, "/", "Set-Cookie: Cycle=2\r\nSet-Cookie: Cookie3=new\r\nSet-Cookie: Cookie4=new\r\n")
+		case "2":
+			want = "Cookie1=a; Cookie1=b; Cookie4=new; Cookie3=new; Cycle=2"
+			x.redirect(302, "/", "Set-Cookie: Cycle=3\r\nSet-Cookie: Cookie5=new\r\n")
+		case "3":
+			want = "Cookie1=a; Cookie1=b; Cookie4=new; Cookie5=new; Cookie3=new; Cycle=3"
+			x.ok("")
+		}
+		if got := x.req.Header.Get("Cookie"); got != want {
+			t.Errorf("Cookie = %q, want %q", got, want)
+		}
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	var jar testJar
+	defer jar.urls.Free()
+	c := Client{Transport: &tr, Jar: &jar}
+	jar.SetCookies(&url.URL{}, []*Cookie{{Name: "Cookie4", Value: "old"}, {Name: "Cycle", Value: "0"}})
+	req, err := NewRequest("GET", f.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	req.Header.Set("Cookie", "Cookie1=a; Cookie1=b; Cookie2=old; Cookie3=x; Cookie3=y")
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Free()
+	if got := req.Header.Get("Cookie"); got != "Cookie1=a; Cookie1=b; Cookie2=old; Cookie3=x; Cookie3=y" {
+		t.Errorf("the request of the program has %q", got)
+	}
+}
+
+// The jar sees the Host of the request and not the one of the URL.
+func TestHostMismatchCookies(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		x.reply("HTTP/1.1 200 OK\r\nSet-Cookie: a=b\r\nContent-Length: 0\r\n\r\n")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	var jar testJar
+	defer jar.urls.Free()
+	c := Client{Transport: &tr, Jar: &jar}
+	req, err := NewRequest("GET", f.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	req.Host = "other"
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Free()
+	if got := jar.urls.String(); got != "(http://other)<http://other 1>" {
+		t.Errorf("the jar was asked for %q", got)
+	}
+}
+
+func TestBasicAuth(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		user, password, ok := x.req.BasicAuth()
+		x.ok(cat(user, "/", password, "/", strconv.FormatBool(ok)))
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	for _, tt := range [][2]string{{"My%20User:My%20Pass@", "My User/My Pass/true"}, {"gopher:@", "gopher//true"}, {"gopher@", "gopher//true"}, {"", "//false"}} {
+		u := cat("http://", tt[0], f.url[len("http://"):], "/")
+		if got := get(t, &c, u); got != tt[1] {
+			t.Errorf("%s: %q, want %q", u, got, tt[1])
+		}
+	}
+	// The header of the request counts more, and the request stays as it is.
+	req, err := NewRequest("GET", cat("http://a:b@", f.url[len("http://"):], "/"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, resp); got != "a/b/true" || len(req.Header) != 0 {
+		t.Errorf("got %q, the header is %v", got, req.Header)
+	}
+	req.SetBasicAuth("c", "d")
+	resp, err = c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, resp); got != "c/d/true" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestClientTimeout(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		switch x.req.URL.Path {
+		case "/redirect":
+			x.redirect(302, "/silent")
+		case "/body":
+			x.reply("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")
+		}
+		_, _ = x.br.Peek(1) // until the client is gone
+		return false
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr, Timeout: 30 * time.Millisecond}
+	for _, path := range []string{"/silent", "/redirect"} {
+		_, err := c.Get(cat(f.url, path))
+		if !net.IsTimeout(err) || !err.HasRoute(cancel.Check.DeadlineExceeded) {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+	// The time goes on while the body is read. The first part has to come in time.
+	c.Timeout = 500 * time.Millisecond
+	resp, err := c.Get(cat(f.url, "/body"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.ReadAll(resp.Body)
+	if !net.IsTimeout(err) || !err.HasRoute(cancel.Check.DeadlineExceeded) {
+		t.Errorf("/body: %v", err)
+	}
+	resp.Free()
+}
+
+// A token of the program ends a request, at every place.
+func TestClientCancel(t *testing.T) {
+	src := cancel.New()
+	defer src.Free()
+	f := newFake(t, func(x *exchange) bool {
+		if x.req.URL.Path == "/body" {
+			x.reply("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")
+		} else {
+			src.Cancel()
+		}
+		_, _ = x.br.Peek(1)
+		return false
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	for _, timeout := range []time.Duration{0, time.Hour} {
+		c := Client{Transport: &tr, Timeout: timeout}
+		resp, err := c.Get(cat(f.url, "/body"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src2 := cancel.New()
+		context.cancel = src2.Token()
+		var buf [10]byte
+		n, err := resp.Body.Read(buf[:])
+		if n != 3 || err != nil {
+			t.Errorf("Read = %d, %v", n, err)
+		}
+		if timeout == 0 {
+			// The token of the thread that reads.
+			src2.Cancel()
+			if _, err := resp.Body.Read(buf[:]); !err.HasRoute(cancel.Check.Cancelled) {
+				t.Errorf("Read = %v", err)
+			}
+		}
+		context.cancel = nil
+		src2.Free()
+		resp.Free()
+	}
+	context.cancel = src.Token()
+	c := Client{Transport: &tr}
+	if _, err := c.Get(f.url); !err.HasRoute(cancel.Check.Cancelled) || net.IsTimeout(err) {
+		t.Errorf("Get = %v", err)
+	}
+	// It is done already: nothing is sent.
+	n := f.connections()
+	if _, err := c.Get(f.url); !err.HasRoute(Client.Get->Client.Do->Client.send->Transport.RoundTrip->Check.Cancelled) {
+		t.Errorf("Get = %v", err)
+	}
+	if f.connections() != n {
+		t.Error("a cancelled request made a connection")
+	}
+	context.cancel = nil
+}
+
+func TestClientErrors(t *testing.T) {
+	var c Client
+	rc := closeChecker{r: strings.NewReader("a")}
+	req := Request{Body: &rc}
+	if _, err := c.Do(&req); !err.HasRoute(Client.Do.NilURL) || rc.closed != 1 {
+		t.Errorf("no URL: %v", err)
+	}
+	rc = closeChecker{r: strings.NewReader("a")}
+	req = Request{Body: &rc, URL: &url.URL{Scheme: "http", Host: "a"}, RequestURI: "/this/field/is/illegal/and/should/error/"}
+	if _, err := c.Do(&req); !err.HasRoute(Client.Do.HasRequestURI) || rc.closed != 1 {
+		t.Errorf("a RequestURI: %v", err)
+	}
+	if _, err := c.Get("http://a b/"); !err.HasRoute(Client.Get->NewRequest->parseURL->Parse.InvalidHost) {
+		t.Errorf("a bad URL: %v", err.Route())
+	}
+	if _, err := c.Post("http://a b/", "", nil); err == nil {
+		t.Error("Post to a bad URL")
+	}
+	if _, err := c.PostForm("http://a b/", nil); err == nil {
+		t.Error("PostForm to a bad URL")
+	}
+	if _, err := c.Head("http://a b/"); err == nil {
+		t.Error("Head of a bad URL")
+	}
+	c.Transport = &justRoundTripper{}
+	c.CloseIdleConnections() // does nothing
+}
+
+// A justRoundTripper answers without a body.
+type justRoundTripper struct{ length int64 }
+
+func (rt *justRoundTripper) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant {
+	_ = req.closeBody()
+	memory := newMemory(a)
+	resp := new(Response, memory)
+	resp.memory = memory
+	resp.StatusCode = 200
+	resp.ContentLength = rt.length
+	return resp
+}
+
+func TestClientPopulatesNilResponseBody(t *testing.T) {
+	rt := justRoundTripper{}
+	c := Client{Transport: &rt}
+	resp, err := c.Get("http://localhost/anything")
+	if err != nil {
+		t.Fatalf("Client.Get rejected Response with nil Body: %v", err)
+	}
+	if resp.Body == nil {
+		t.Fatalf("Client failed to provide a non-nil Body as documented")
+	}
+	if got := text(t, resp); got != "" {
+		t.Errorf("substitute Response.Body was unexpectedly non-empty: %q", got)
+	}
+	rt.length = 1
+	_, err = c.Get("http://a:b@localhost/anything")
+	if length, _ := err.Int("length"); !err.HasRoute(Client.Get->Client.Do->Client.send.NilBody) || length != 1 {
+		t.Errorf("a length without a body: %v", err)
+	}
+	req, err := NewRequest("GET", "http://a:b@localhost/anything", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	if _, err := c.Do(req); err == nil {
+		t.Error("a length without a body is no error")
+	}
+}

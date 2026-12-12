@@ -1,0 +1,1825 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/transport.go.
+
+// HTTP client implementation. See RFC 7230 through 7235.
+//
+// This is the low-level Transport implementation of RoundTripper.
+// The high-level interface is in client.go.
+//
+// In Go a connection has two goroutines: one that reads responses, and one that
+// writes requests. Here the thread that calls RoundTrip does both, and the thread
+// that reads the Body reads from the connection itself. Only a request whose body
+// may be too large for the buffers of the system is written by a thread of its
+// own, since the server may answer before it has read all of it. So an idle
+// connection costs no thread, and what Go's reading goroutine finds out, that the
+// server has closed the connection, is asked when the connection is taken out of
+// the pool.
+
+package http
+
+import (
+	"bufio"
+	"cancel"
+	"compress/gzip"
+	"internal/httpproxy"
+	"internal/idna"
+	"io"
+	"mem"
+	"net"
+	"net/http/internal/ascii"
+	"net/url"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"thread"
+	"time"
+)
+
+// theTransport is the one of DefaultTransport.
+var theTransport = Transport{
+	Proxy:                 ProxyFromEnvironment,
+	Dial:                  defaultDial,
+	MaxIdleConns:          100,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ExpectContinueTimeout: 1 * time.Second,
+}
+
+func defaultDial(network, addr string, a mem.Allocator) net.Conn cant {
+	d := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	return try d.Dial(network, addr, a)
+}
+
+// DefaultTransport is the default implementation of [Transport] and is
+// used by [DefaultClient]. It establishes network connections as needed
+// and caches them for reuse by subsequent calls. It uses HTTP proxies
+// as directed by the environment variables HTTP_PROXY, HTTPS_PROXY
+// and NO_PROXY (or the lowercase versions thereof).
+var DefaultTransport RoundTripper = &theTransport
+
+// DefaultMaxIdleConnsPerHost is the default value of [Transport]'s
+// MaxIdleConnsPerHost.
+const DefaultMaxIdleConnsPerHost = 2
+
+// Transport is an implementation of [RoundTripper] that supports HTTP,
+// HTTPS, and HTTP proxies (for either HTTP or HTTPS with CONNECT).
+//
+// By default, Transport caches connections for future re-use.
+// This may leave many open connections when accessing many hosts.
+// This behavior can be managed using [Transport.CloseIdleConnections] method
+// and the [Transport.MaxIdleConnsPerHost] and [Transport.DisableKeepAlives] fields.
+//
+// Transports should be reused instead of created as needed.
+// Transports are safe for concurrent use by multiple threads. A Transport stays
+// where it is once it was used, and [Transport.Free] gives its memory back.
+//
+// A Transport is a low-level primitive for making HTTP and HTTPS requests.
+// For high-level functionality, such as cookies and redirects, see [Client].
+//
+// Responses with status codes in the 1xx range are either handled
+// automatically (100 expect-continue) or ignored. The one
+// exception is HTTP status code 101 (Switching Protocols), which is
+// considered a terminal status and returned by [Transport.RoundTrip].
+//
+// Transport only retries a request upon encountering a network error
+// if the connection has already been used successfully and if the
+// request is idempotent and either has no body or has its [Request.GetBody]
+// defined. HTTP requests are considered idempotent if they have HTTP methods
+// GET, HEAD, OPTIONS, or TRACE; or if their [Header] map contains an
+// "Idempotency-Key" or "X-Idempotency-Key" entry.
+type Transport struct {
+	// Memory is where the connections come from. They outlive the requests, and
+	// several threads use them, so it has to be safe for several threads. If it
+	// is nil, it is the heap. It is not in Go.
+	Memory mem.Allocator
+
+	// Proxy specifies a function to return a proxy for a given
+	// Request. If the function fails, the
+	// request is aborted with that error.
+	//
+	// The proxy type is determined by the URL scheme. "http" and
+	// "https" are supported. If the scheme is empty,
+	// "http" is assumed.
+	//
+	// If the proxy URL contains a userinfo subcomponent,
+	// the proxy request will pass the username and password
+	// in a Proxy-Authorization header.
+	//
+	// If Proxy is nil or returns a nil *URL, no proxy is used. The URL that it
+	// returns is not the Transport's, and is good until the next call at least.
+	Proxy func(*Request) *url.URL cant
+
+	// OnProxyConnectResponse is called when the Transport gets an HTTP response from
+	// a proxy for a CONNECT request. It's called before the check for a 200 OK response.
+	// If it fails, the request fails with that error.
+	OnProxyConnectResponse func(proxyURL *url.URL, connectReq *Request, connectRes *Response) cant
+
+	// Dial specifies the dial function for creating unencrypted TCP connections.
+	// If Dial is nil, then the transport dials using package net. The connection
+	// is memory of a, and the Transport calls its Free. The token of
+	// context.cancel is the one of the request. (Go has DialContext besides.)
+	//
+	// Dial runs concurrently with calls to RoundTrip.
+	Dial func(network, addr string, a mem.Allocator) net.Conn cant
+
+	// DialTLS specifies an optional dial function for creating
+	// TLS connections for non-proxied HTTPS requests.
+	//
+	// If DialTLS is set, the Dial hook is not used for HTTPS
+	// requests and the TLSHandshakeTimeout is ignored. The returned net.Conn is
+	// assumed to already be past the TLS handshake.
+	DialTLS func(network, addr string, a mem.Allocator) net.Conn cant
+
+	// TLSHandshakeTimeout specifies the maximum amount of time to
+	// wait for a TLS handshake. Zero means no timeout.
+	TLSHandshakeTimeout time.Duration
+
+	// DisableKeepAlives, if true, disables HTTP keep-alives and
+	// will only use the connection to the server for a single
+	// HTTP request.
+	//
+	// This is unrelated to the similarly named TCP keep-alives.
+	DisableKeepAlives bool
+
+	// DisableCompression, if true, prevents the Transport from
+	// requesting compression with an "Accept-Encoding: gzip"
+	// request header when the Request contains no existing
+	// Accept-Encoding value. If the Transport requests gzip on
+	// its own and gets a gzipped response, it's transparently
+	// decoded in the Response.Body. However, if the user
+	// explicitly requested gzip it is not automatically
+	// uncompressed.
+	DisableCompression bool
+
+	// MaxIdleConns controls the maximum number of idle (keep-alive)
+	// connections across all hosts. Zero means no limit.
+	MaxIdleConns int
+
+	// MaxIdleConnsPerHost, if non-zero, controls the maximum idle
+	// (keep-alive) connections to keep per-host. If zero,
+	// DefaultMaxIdleConnsPerHost is used.
+	MaxIdleConnsPerHost int
+
+	// MaxConnsPerHost optionally limits the total number of
+	// connections per host, including connections in the dialing,
+	// active, and idle states. On limit violation, dials will block.
+	//
+	// Zero means no limit.
+	MaxConnsPerHost int
+
+	// IdleConnTimeout is the maximum amount of time an idle
+	// (keep-alive) connection will remain idle before closing
+	// itself.
+	// Zero means no limit.
+	IdleConnTimeout time.Duration
+
+	// ResponseHeaderTimeout, if non-zero, specifies the amount of
+	// time to wait for a server's response headers after fully
+	// writing the request (including its body, if any). This
+	// time does not include the time to read the response body.
+	ResponseHeaderTimeout time.Duration
+
+	// ExpectContinueTimeout, if non-zero, specifies the amount of
+	// time to wait for a server's first response headers after fully
+	// writing the request headers if the request has an
+	// "Expect: 100-continue" header. Zero means no timeout and
+	// causes the body to be sent immediately, without
+	// waiting for the server to approve.
+	// This time does not include the time to send the request header.
+	ExpectContinueTimeout time.Duration
+
+	// ProxyConnectHeader optionally specifies headers to send to
+	// proxies during CONNECT requests.
+	// To set the header dynamically, see GetProxyConnectHeader.
+	ProxyConnectHeader Header
+
+	// GetProxyConnectHeader optionally specifies a func to return
+	// headers to send to proxyURL during a CONNECT request to the
+	// ip:port target. The Header is new memory of a, which the Transport frees.
+	// If it fails, the Transport's RoundTrip fails with
+	// that error. It can return nil to not add headers.
+	// If GetProxyConnectHeader is non-nil, ProxyConnectHeader is
+	// ignored.
+	GetProxyConnectHeader func(proxyURL *url.URL, target string, a mem.Allocator) Header cant
+
+	// MaxResponseHeaderBytes specifies a limit on how many
+	// response bytes are allowed in the server's response
+	// header.
+	//
+	// Zero means to use a default limit.
+	MaxResponseHeaderBytes int64
+
+	// WriteBufferSize specifies the size of the write buffer used
+	// when writing to the transport.
+	// If zero, a default (currently 4KB) is used.
+	WriteBufferSize int
+
+	// ReadBufferSize specifies the size of the read buffer used
+	// when reading from the transport.
+	// If zero, a default (currently 4KB) is used.
+	ReadBufferSize int
+
+	cloned mem.Allocator // what Clone made the Transport with, nil for another
+
+	mu        sync.Mutex // guards what follows, and the fields for the pool of a persistConn
+	hosts     map[string]*hostPool
+	newest    *persistConn // the idle connections of all hosts, by the time
+	oldest    *persistConn
+	idleCount int
+	closeIdle bool // user has requested to close all idle conns
+	freed     bool
+	timer     *time.Timer // closes the connections that are idle for too long
+	timerSet  bool
+	altProto  map[string]RoundTripper // key is URI scheme
+}
+
+// A hostPool is what a Transport knows of the connections with one key: the same
+// server, or the same proxy. It is there while there is a connection or somebody
+// who waits for one.
+type hostPool struct {
+	key         string
+	conns       int          // the connections: dialing, active and idle
+	idle        *persistConn // the idle ones, the last used first
+	idleCount   int
+	first, last *waiter // who waits since there are MaxConnsPerHost
+}
+
+// A waiter is a thread that waits for a connection, or for the right to make one.
+// It lies on the stack of the thread. (Go's wantConn.)
+type waiter struct {
+	state uint32 // what the thread sleeps on
+	pc    *persistConn
+	next  *waiter
+}
+
+// The states of a waiter.
+const (
+	waits uint32 = iota
+	gotConn
+	gotRoom // to make a connection, which is counted already
+)
+
+func (t *Transport) memory() mem.Allocator {
+	if t.Memory == nil {
+		return mem.Heap()
+	}
+	return t.Memory
+}
+
+func (t *Transport) writeBufferSize() int {
+	if t.WriteBufferSize > 0 {
+		return t.WriteBufferSize
+	}
+	return 4 << 10
+}
+
+func (t *Transport) readBufferSize() int {
+	if t.ReadBufferSize > 0 {
+		return t.ReadBufferSize
+	}
+	return 4 << 10
+}
+
+func (t *Transport) maxHeaderResponseSize() int64 {
+	if t.MaxResponseHeaderBytes > 0 {
+		return t.MaxResponseHeaderBytes
+	}
+	return 10 << 20 // conservative default; same as http2
+}
+
+// Clone returns a deep copy of t's exported fields. The functions are the ones of
+// t.
+//
+// Allocates: the copy is memory of a, which its [Transport.Free] gives back.
+func (t *Transport) Clone(a mem.Allocator = context.allocator) *Transport {
+	t2 := new(Transport, a)
+	*t2 = Transport{
+		Memory:                 t.Memory,
+		Proxy:                  t.Proxy,
+		OnProxyConnectResponse: t.OnProxyConnectResponse,
+		Dial:                   t.Dial,
+		DialTLS:                t.DialTLS,
+		TLSHandshakeTimeout:    t.TLSHandshakeTimeout,
+		DisableKeepAlives:      t.DisableKeepAlives,
+		DisableCompression:     t.DisableCompression,
+		MaxIdleConns:           t.MaxIdleConns,
+		MaxIdleConnsPerHost:    t.MaxIdleConnsPerHost,
+		MaxConnsPerHost:        t.MaxConnsPerHost,
+		IdleConnTimeout:        t.IdleConnTimeout,
+		ResponseHeaderTimeout:  t.ResponseHeaderTimeout,
+		ExpectContinueTimeout:  t.ExpectContinueTimeout,
+		ProxyConnectHeader:     t.ProxyConnectHeader.Clone(a),
+		GetProxyConnectHeader:  t.GetProxyConnectHeader,
+		MaxResponseHeaderBytes: t.MaxResponseHeaderBytes,
+		WriteBufferSize:        t.WriteBufferSize,
+		ReadBufferSize:         t.ReadBufferSize,
+		cloned:                 a,
+	}
+	return t2
+}
+
+// Free closes the idle connections and gives back what the Transport holds, and
+// the Transport itself when Clone made it. Every response that came from it was
+// freed before, and nobody uses the Transport any more. Go has no such method.
+func (t *Transport) Free() {
+	t.mu.Lock()
+	t.freed = true // the timer is not set again
+	timer := t.timer
+	t.timer = nil
+	t.mu.Unlock()
+	if timer != nil {
+		timer.Free() // waits for closeOldConns
+	}
+	t.CloseIdleConnections()
+	free(t.hosts)
+	t.hosts = nil
+	for scheme := range t.altProto {
+		strings.Free(scheme, t.memory())
+	}
+	free(t.altProto)
+	t.altProto = nil
+	t.freed = false
+	if a := t.cloned; a != nil {
+		t.ProxyConnectHeader.Free()
+		free(t, a)
+	}
+}
+
+var (
+	envProxyMu sync.Mutex
+	envProxies *httpproxy.Proxies // of the environment, for the whole program
+)
+
+// ProxyFromEnvironment returns the URL of the proxy to use for a
+// given request, as indicated by the environment variables
+// HTTP_PROXY, HTTPS_PROXY and NO_PROXY (or the lowercase versions
+// thereof). Requests use the proxy from the environment variable
+// matching their scheme, unless excluded by NO_PROXY.
+//
+// The environment values may be either a complete URL or a
+// "host[:port]", in which case the "http" scheme is assumed.
+//
+// A nil URL is returned if no proxy is defined in the
+// environment, or a proxy should not be used for the given request,
+// as defined by NO_PROXY.
+//
+// As a special case, if req.URL.Host is "localhost" (with or without
+// a port number), then a nil URL will be returned.
+//
+// The environment is read once. The URL belongs to this package and stays.
+func ProxyFromEnvironment(req *Request) *url.URL cant {
+	envProxyMu.Lock()
+	defer envProxyMu.Unlock()
+	if envProxies == nil {
+		config := httpproxy.FromEnvironment()
+		envProxies = config.ProxyFunc(mem.Heap())
+	}
+	return try envProxies.ProxyForURL(req.URL)
+}
+
+// resetProxyConfig is used by tests.
+func resetProxyConfig() {
+	envProxyMu.Lock()
+	defer envProxyMu.Unlock()
+	if envProxies != nil {
+		envProxies.Free()
+		envProxies = nil
+	}
+}
+
+// ProxyURL returns a proxy function (for use in a [Transport])
+// that always returns the same URL.
+//
+// Allocates: the function is memory of a, which the caller frees with free(f). The
+// URL stays the caller's.
+func ProxyURL(fixedURL *url.URL, a mem.Allocator = context.allocator) func(*Request) *url.URL cant {
+	return clone(func(*Request) *url.URL cant {
+		return fixedURL
+	}, a)
+}
+
+// RegisterProtocol registers a new protocol with scheme.
+// The [Transport] will pass requests using the given scheme to rt.
+// It is rt's responsibility to simulate HTTP request semantics.
+//
+// RegisterProtocol can be used by other packages to provide
+// implementations of protocol schemes like "ftp" or "file".
+//
+// If rt.RoundTrip fails with a tag SkipAltProtocol, the Transport will
+// handle the [Transport.RoundTrip] itself for that one request, as if the
+// protocol were not registered.
+//
+// Registering a scheme twice is a panic. The Transport does not free rt.
+func (t *Transport) RegisterProtocol(scheme string, rt RoundTripper) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.altProto == nil {
+		t.altProto = make(map[string]RoundTripper, t.memory())
+	}
+	if _, exists := t.altProto[scheme]; exists {
+		panic("protocol already registered")
+	}
+	t.altProto[strings.Clone(scheme, t.memory())] = rt
+}
+
+// alternateRoundTripper returns the alternate RoundTripper to use
+// for this request if the Request's URL scheme requires one,
+// or nil for the normal case of using the Transport.
+func (t *Transport) alternateRoundTripper(req *Request) RoundTripper {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.altProto[req.URL.Scheme]
+}
+
+// startTLS makes a TLS connection out of conn, with the host whose certificate it
+// has to be: the handshake, with the time limit t.TLSHandshakeTimeout. The new
+// connection holds conn and frees it. When startTLS fails conn is still the
+// caller's. It is nil until there is crypto/tls, and a test sets it.
+var startTLS func(t *Transport, conn net.Conn, host string, a mem.Allocator) net.Conn cant
+
+// RoundTrip implements the [RoundTripper] interface.
+//
+// For higher-level HTTP client support (such as handling of cookies
+// and redirects), see [Get], [Post], and the [Client] type.
+//
+// Like the RoundTripper interface, the error types returned
+// by RoundTrip are unspecified.
+//
+// The tags of its own are about the request (NilURL, InvalidHeader and
+// InvalidTrailer with the metadata "what" and "key", UnsupportedScheme,
+// InvalidMethod, NoHost), about what is not here (NoTLS, UnsupportedProxy), and
+// about the server: ServerClosed, when it closed the connection before it
+// answered, HeaderTooLarge, when the header of the response has more than
+// MaxResponseHeaderBytes, and Timeout, when the ResponseHeaderTimeout passed. The
+// other errors are the ones of [net.Dial], of the connection, of the Body of the
+// request and of [ReadResponse].
+//
+// The token of context.cancel ends the connecting, the writing and the waiting for
+// the response, and later every Read of the Body: the one of the thread that
+// reads.
+//
+// Allocates: the response is memory of a, which [Response.Free] gives back. It has
+// to be freed before the Request is, and before the Transport.
+func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, InvalidHeader, InvalidTrailer, UnsupportedScheme, InvalidMethod, NoHost, NoTLS, UnsupportedProxy, CannotRewind, ServerClosed, HeaderTooLarge, Timeout {
+	if req.URL == nil {
+		_ = req.closeBody()
+		fail NilURL("http: nil Request.URL")
+	}
+	scheme := req.URL.Scheme
+	isHTTP := scheme == "http" || scheme == "https"
+	if isHTTP {
+		// Validate the outgoing headers.
+		if what, key := validateHeaders(req.Header); what != "" {
+			_ = req.closeBody()
+			fail InvalidHeader("net/http: invalid header", what: what, key: key)
+		}
+
+		// Validate the outgoing trailers too.
+		if what, key := validateHeaders(req.Trailer); what != "" {
+			_ = req.closeBody()
+			fail InvalidTrailer("net/http: invalid trailer", what: what, key: key)
+		}
+	}
+
+	if altRT := t.alternateRoundTripper(req); altRT != nil {
+		resp, err := altRT.RoundTrip(req, a)
+		if err == nil {
+			return resp
+		}
+		if err.Tag != RoundTripper.RoundTrip.SkipAltProtocol {
+			fail err
+		}
+	}
+	if !isHTTP {
+		_ = req.closeBody()
+		fail UnsupportedScheme("unsupported protocol scheme", scheme: scheme)
+	}
+	if req.Method != "" && !validMethod(req.Method) {
+		_ = req.closeBody()
+		fail InvalidMethod("net/http: invalid method", method: req.Method)
+	}
+	if req.URL.Host == "" {
+		_ = req.closeBody()
+		fail NoHost("http: no Host in request URL")
+	}
+
+	for {
+		// The body was closed, by an earlier attempt or by an earlier use of the
+		// request: another one is needed.
+		rewind := req.Body != nil && !same(req.Body, NoBody) && same(req.Body, req.done)
+		if rewind && req.GetBody == nil {
+			fail CannotRewind("net/http: cannot rewind body after connection loss")
+		}
+		if err := cancel.Check(); err != nil {
+			_ = req.closeBody()
+			fail err
+		}
+
+		var s scratch
+		cm := connectMethod{scheme: scheme}
+		if t.Proxy != nil {
+			proxy, err := t.Proxy(req)
+			if err != nil {
+				_ = req.closeBody()
+				fail err
+			}
+			cm.proxy = proxy
+		}
+		cm.setAddr(req.URL, s.allocator())
+		switch cm.firstScheme() {
+		case "http", "https":
+		default:
+			_ = req.closeBody()
+			fail UnsupportedProxy("net/http: unsupported scheme of a proxy", scheme: cm.proxy.Scheme)
+		}
+		if startTLS == nil && (cm.firstScheme() == "https" && t.DialTLS == nil || cm.proxy != nil && scheme == "https") {
+			_ = req.closeBody()
+			fail NoTLS("net/http: TLS is not supported yet", scheme: scheme)
+		}
+
+		// Get the cached or newly-created connection to either the
+		// host (for http or https), the http proxy, or the http proxy
+		// pre-CONNECTed to https server. In any case, we'll be ready
+		// to send it requests.
+		pc, err := t.getConn(&cm)
+		if err != nil {
+			_ = req.closeBody()
+			fail err
+		}
+		reused := pc.reused
+		how := nothingWrong
+		resp, err := pc.roundTrip(req, rewind, &how, a)
+		if err == nil {
+			return resp
+		}
+		if !reused || !shouldRetryRequest(req, how) {
+			switch {
+			case how == serverClosed:
+				fail ServerClosed("http: server closed the connection before it answered")
+			case how == headerTooLarge:
+				fail HeaderTooLarge("net/http: server response headers exceeded the limit", limit: t.maxHeaderResponseSize())
+			case how == headerTimeout:
+				fail Timeout("net/http: timeout awaiting response headers", ms: t.ResponseHeaderTimeout.Milliseconds())
+			}
+			fail err
+		}
+		testHookRoundTripRetried()
+	}
+}
+
+// testHookRoundTripRetried is for the tests.
+var testHookRoundTripRetried = nop
+
+func nop() {}
+
+// A failure says what went wrong with a request on a connection, as far as it
+// matters for another attempt.
+type failure uint8
+
+const (
+	nothingWrong   failure = iota
+	otherFailure           // not worth another attempt
+	nothingWritten         // not a byte of the request went out
+	noFirstByte            // the server sent nothing, and the connection broke
+	serverClosed           // the server sent nothing, and closed the connection
+	headerTooLarge
+	headerTimeout
+)
+
+// shouldRetryRequest reports whether we should retry sending a failed
+// HTTP request on a new connection. The connection was used before: on a fresh
+// connection there's no reason the server should've hung up on us. Also, if we
+// retried then, we could loop forever creating new connections and retrying if
+// the server is just hanging up on us because it doesn't like our request.
+func shouldRetryRequest(req *Request, how failure) bool {
+	switch how {
+	case nothingWritten:
+		// We never wrote anything, so it's safe to retry, if there's no body or we
+		// can "rewind" the body with GetBody.
+		return req.outgoingLength() == 0 || req.GetBody != nil
+	case noFirstByte, serverClosed:
+		// We got some failure reading the 1st response byte from the server, or
+		// the server closed the connection while we were trying to read the
+		// response. Probably an unfortunately keep-alive timeout, just as the
+		// client was writing a request. Don't retry non-idempotent requests.
+		return req.isReplayable()
+	}
+	return false // conservatively
+}
+
+// CloseIdleConnections closes any connections which were previously
+// connected from previous requests but are now sitting idle in
+// a "keep-alive" state. It does not interrupt any connections currently
+// in use.
+func (t *Transport) CloseIdleConnections() {
+	t.mu.Lock()
+	t.closeIdle = true // close newly idle connections
+	for t.oldest != nil {
+		pc := t.oldest
+		t.removeIdleLocked(pc)
+		t.mu.Unlock()
+		pc.close()
+		t.mu.Lock()
+	}
+	t.mu.Unlock()
+}
+
+// connectMethod says how a request gets to its server. Its key is what a
+// connection is found by in the pool:
+//
+//	key                               Description
+//	------------------------------    -------------------------
+//	|http|foo.com:80                  http directly to server, no proxy
+//	|https|foo.com:443                https directly to server, no proxy
+//	http://proxy.com|https|foo.com:443  http to proxy, then CONNECT to foo.com
+//	http://proxy.com|http|            http to proxy, http to anywhere after that
+//	https://proxy.com|https|foo.com:443 https to proxy, then CONNECT to foo.com
+//	https://proxy.com|http|           https to proxy, http to anywhere after that
+type connectMethod struct {
+	proxy  *url.URL // nil for no proxy, else full proxy URL
+	scheme string   // of the target: "http" or "https"
+	target string   // the address of the target
+	first  string   // the first hop "host:port" to which we need to TCP connect.
+	key    string
+}
+
+// setAddr fills in the addresses and the key, in memory of a.
+func (cm *connectMethod) setAddr(u *url.URL, a mem.Allocator) {
+	cm.target = canonicalAddr(u, a)
+	cm.first = cm.target
+	if cm.proxy == nil {
+		cm.key = strings.Concat(a, "|", cm.scheme, "|", cm.target)
+		return
+	}
+	cm.first = canonicalAddr(cm.proxy, a)
+	target := cm.target
+	if cm.scheme == "http" {
+		// The socket can be reused for different targets.
+		target = ""
+	}
+	cm.key = strings.Concat(a, cm.proxy.String(a), "|", cm.scheme, "|", target)
+}
+
+// firstScheme returns the first hop scheme: http or https
+func (cm *connectMethod) firstScheme() string {
+	if cm.proxy != nil {
+		return valueOrDefault(cm.proxy.Scheme, "http")
+	}
+	return cm.scheme
+}
+
+// proxyAuth returns the Proxy-Authorization header to set
+// on requests, if applicable.
+func (cm *connectMethod) proxyAuth(a mem.Allocator) string {
+	if cm.proxy == nil || cm.proxy.User == nil {
+		return ""
+	}
+	var s scratch
+	username := cm.proxy.User.Username()
+	password, _ := cm.proxy.User.Password()
+	return strings.Concat(a, "Basic ", basicAuth(username, password, s.allocator()))
+}
+
+func schemePort(scheme string) string {
+	switch scheme {
+	case "http", "":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
+}
+
+// canonicalAddr returns url.Host but always with a ":port" suffix, in memory of a.
+// A name that is not ASCII is written as Punycode. (Go folds it to small letters
+// too, see std/internal/idna/PORT.md.)
+func canonicalAddr(u *url.URL, a mem.Allocator) string {
+	host := u.Hostname()
+	if !ascii.Is(host) {
+		if v, err := idna.ToASCII(host, a); err == nil {
+			host = v
+		}
+	}
+	port := u.Port()
+	if port == "" {
+		port = schemePort(u.Scheme)
+	}
+	return net.JoinHostPort(host, port, a)
+}
+
+// hostLocked returns the hostPool of a key, a new one when there is none. t.mu is
+// held.
+func (t *Transport) hostLocked(key string) *hostPool {
+	if h, ok := t.hosts[key]; ok {
+		return h
+	}
+	if t.hosts == nil {
+		t.hosts = make(map[string]*hostPool, t.memory())
+	}
+	h := new(hostPool, t.memory())
+	h.key = strings.Clone(key, t.memory())
+	t.hosts[h.key] = h
+	return h
+}
+
+// removeIdleLocked takes pc out of the idle connections. t.mu is held.
+func (t *Transport) removeIdleLocked(pc *persistConn) {
+	if pc.newer != nil {
+		pc.newer.older = pc.older
+	} else {
+		t.newest = pc.older
+	}
+	if pc.older != nil {
+		pc.older.newer = pc.newer
+	} else {
+		t.oldest = pc.newer
+	}
+	h := pc.host
+	if pc.hostNewer != nil {
+		pc.hostNewer.hostOlder = pc.hostOlder
+	} else {
+		h.idle = pc.hostOlder
+	}
+	if pc.hostOlder != nil {
+		pc.hostOlder.hostNewer = pc.hostNewer
+	}
+	pc.newer, pc.older, pc.hostNewer, pc.hostOlder = nil, nil, nil, nil
+	h.idleCount--
+	t.idleCount--
+}
+
+func (t *Transport) maxIdleConnsPerHost() int {
+	if v := t.MaxIdleConnsPerHost; v != 0 {
+		return v
+	}
+	return DefaultMaxIdleConnsPerHost
+}
+
+// tryPutIdleConn adds pc to the list of idle persistent connections awaiting
+// a new request, or gives it to a thread that waits for one.
+// If pc is no longer needed, tryPutIdleConn returns false, and the caller closes
+// it.
+func (t *Transport) tryPutIdleConn(pc *persistConn) bool {
+	if t.DisableKeepAlives || t.MaxIdleConnsPerHost < 0 {
+		return false
+	}
+	pc.reused = true
+	h := pc.host
+	t.mu.Lock()
+	if w := h.first; w != nil {
+		h.first = w.next
+		w.pc = pc
+		atomic.StoreUint32(&w.state, gotConn)
+		runtime.Wake(&w.state)
+		t.mu.Unlock()
+		return true
+	}
+	if t.closeIdle || h.idleCount >= t.maxIdleConnsPerHost() {
+		t.mu.Unlock()
+		return false
+	}
+	pc.idleAt = time.Now()
+	pc.older = t.newest
+	if t.newest != nil {
+		t.newest.newer = pc
+	} else {
+		t.oldest = pc
+	}
+	t.newest = pc
+	pc.hostOlder = h.idle
+	if h.idle != nil {
+		h.idle.hostNewer = pc
+	}
+	h.idle = pc
+	h.idleCount++
+	t.idleCount++
+	var tooMany *persistConn
+	if t.MaxIdleConns != 0 && t.idleCount > t.MaxIdleConns {
+		tooMany = t.oldest
+		t.removeIdleLocked(tooMany)
+	}
+	if t.IdleConnTimeout > 0 && !t.timerSet && t.oldest != nil {
+		t.setTimerLocked(t.IdleConnTimeout)
+	}
+	t.mu.Unlock()
+	if tooMany != nil {
+		tooMany.close()
+	}
+	return true
+}
+
+// setTimerLocked lets closeOldConns run after d. t.mu is held.
+func (t *Transport) setTimerLocked(d time.Duration) {
+	if t.freed {
+		return
+	}
+	t.timerSet = true
+	if t.timer == nil {
+		self := t
+		t.timer = time.AfterFunc(d, func() { self.closeOldConns() }, t.memory())
+		return
+	}
+	t.timer.Reset(d)
+}
+
+// closeOldConns closes the connections that were idle for IdleConnTimeout. (In Go
+// each connection has a timer of its own.)
+func (t *Transport) closeOldConns() {
+	t.mu.Lock()
+	t.timerSet = false
+	for t.oldest != nil {
+		pc := t.oldest
+		if left := t.IdleConnTimeout - time.Since(pc.idleAt); left > 0 {
+			t.setTimerLocked(left)
+			break
+		}
+		t.removeIdleLocked(pc)
+		t.mu.Unlock()
+		pc.close()
+		t.mu.Lock()
+	}
+	t.mu.Unlock()
+}
+
+// getConn returns a connection for the connectMethod: an idle one, or a new one
+// when there is none, including a proxy CONNECT and setting up TLS. When there
+// are MaxConnsPerHost it waits for one of them.
+//
+// (In Go a request that dials takes an idle connection if one comes first, and the
+// dialing goes on for the next request. Here the thread dials itself, and waits
+// for nothing else.)
+func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
+	for {
+		t.mu.Lock()
+		// Stop closing connections that become idle - we might want one.
+		// (That is, undo the effect of t.CloseIdleConnections.)
+		t.closeIdle = false
+		h := t.hostLocked(cm.key)
+
+		// Look for most recently-used idle connection.
+		if pc := h.idle; pc != nil {
+			t.removeIdleLocked(pc)
+			t.mu.Unlock()
+			if t.IdleConnTimeout > 0 && time.Since(pc.idleAt) > t.IdleConnTimeout || !quiet(pc.conn) {
+				pc.close()
+				continue
+			}
+			return pc
+		}
+
+		if t.MaxConnsPerHost > 0 && h.conns >= t.MaxConnsPerHost {
+			var w waiter
+			if h.first == nil {
+				h.first = &w
+			} else {
+				h.last.next = &w
+			}
+			h.last = &w
+			t.mu.Unlock()
+			try t.wait(h, &w)
+			if w.pc != nil {
+				return w.pc
+			}
+		} else {
+			h.conns++
+			t.mu.Unlock()
+		}
+
+		pc, err := t.dialConn(cm, h)
+		if err != nil {
+			t.oneLess(h)
+		}
+		fail err
+		return pc
+	}
+}
+
+// wait waits until w got what it waits for, or fails with the error of
+// cancel.Check.
+func (t *Transport) wait(h *hostPool, w *waiter) cant {
+	// context.cancel cannot wake the thread, so it looks.
+	const slice = 50 * time.Millisecond
+	for atomic.LoadUint32(&w.state) == waits {
+		if context.cancel == nil {
+			runtime.Wait(&w.state, waits)
+			continue
+		}
+		d := slice
+		if left, ok := cancel.Remaining(); ok && left < d {
+			d = left + time.Millisecond
+		}
+		if !context.cancel.Done() {
+			runtime.WaitFor(&w.state, waits, int64(d))
+			continue
+		}
+		t.mu.Lock()
+		if w.state != waits {
+			t.mu.Unlock()
+			break
+		}
+		var before *waiter
+		for p := h.first; p != w; p = p.next {
+			before = p
+		}
+		if before == nil {
+			h.first = w.next
+		} else {
+			before.next = w.next
+		}
+		if h.last == w {
+			h.last = before
+		}
+		t.mu.Unlock()
+		try cancel.Check()
+	}
+	// Whoever changed the state did so with the lock, and is through with w when
+	// it is free.
+	t.mu.Lock()
+	t.mu.Unlock()
+}
+
+// oneLess counts a connection of h that is gone. The thread that waits first may
+// make another one.
+func (t *Transport) oneLess(h *hostPool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if w := h.first; w != nil {
+		h.first = w.next
+		atomic.StoreUint32(&w.state, gotRoom)
+		runtime.Wake(&w.state)
+		return
+	}
+	h.conns--
+	if h.conns == 0 {
+		delete(t.hosts, h.key)
+		strings.Free(h.key, t.memory())
+		free(h, t.memory())
+	}
+}
+
+// quiet reports whether an idle connection can still be used: the server has
+// neither closed it nor sent something that nobody asked for. Of a connection that
+// is none of the system it knows nothing, and says yes; the request is then sent
+// again when the connection turns out to be gone. (In Go the goroutine of the
+// connection reads all the time.)
+func quiet(conn net.Conn) bool {
+	calm := true
+	look := func(fd int) {
+		fds := [1]runtime.PollFD{{Fd: int32(fd), Events: runtime.POLLIN}}
+		n, _ := runtime.Poll(fds[:], 0)
+		calm = n == 0
+	}
+	var err error
+	switch c := conn.(type) {
+	case *net.TCPConn:
+		err = c.Control(look)
+	case *net.UnixConn:
+		err = c.Control(look)
+	}
+	return err == nil && calm
+}
+
+// breakOff ends the connection for both directions, so that a thread that reads
+// or writes stops at once. What the server has sent before can still be read from
+// a connection of the system.
+func breakOff(conn net.Conn) {
+	switch c := conn.(type) {
+	case *net.TCPConn:
+		_ = c.CloseWrite()
+		_ = c.CloseRead()
+	case *net.UnixConn:
+		_ = c.CloseWrite()
+		_ = c.CloseRead()
+	default:
+		_ = conn.Close()
+	}
+}
+
+// dialConn makes a connection for cm, which is counted in h already.
+func (t *Transport) dialConn(cm *connectMethod, h *hostPool) *persistConn cant {
+	a := t.memory()
+	var conn net.Conn
+	if cm.firstScheme() == "https" && t.DialTLS != nil {
+		conn = try t.DialTLS("tcp", cm.first, a)
+	} else {
+		if t.Dial != nil {
+			conn = try t.Dial("tcp", cm.first, a)
+		} else {
+			conn = try net.Dial("tcp", cm.first, a)
+		}
+		if cm.firstScheme() == "https" {
+			conn = try t.addTLS(conn, cm.first)
+		}
+	}
+	if cm.proxy != nil && cm.scheme == "https" {
+		if err := t.connectProxy(conn, cm); err != nil {
+			conn.Free()
+			fail err
+		}
+		conn = try t.addTLS(conn, cm.target)
+	}
+
+	pc := new(persistConn, a)
+	pc.t = t
+	pc.host = h
+	pc.conn = conn
+	pc.br = bufio.NewReaderSize(pc, t.readBufferSize(), a)
+	pc.bw = bufio.NewWriterSize(pc, t.writeBufferSize(), a)
+	pc.memory = mem.NewArena(512, a)
+	if pc.memory == nil {
+		panic("out of memory")
+	}
+	if cm.proxy != nil && cm.scheme == "http" {
+		pc.isProxy = true
+		pc.proxyAuth = cm.proxyAuth(a)
+	}
+	return pc
+}
+
+// addTLS negotiates a TLS session on conn, also within another one. addr has the
+// name of the other side. It frees conn when it fails.
+func (t *Transport) addTLS(conn net.Conn, addr string) net.Conn cant {
+	secure, err := startTLS(t, conn, removePort(addr), t.memory())
+	if err != nil {
+		conn.Free()
+	}
+	fail err
+	return secure
+}
+
+// connectProxy asks the proxy at the other side of conn for a connection to the
+// target.
+func (t *Transport) connectProxy(conn net.Conn, cm *connectMethod) cant ProxyRefused {
+	var s scratch
+	a := s.allocator()
+	var hdr Header
+	if t.GetProxyConnectHeader != nil {
+		hdr = try t.GetProxyConnectHeader(cm.proxy, cm.target, a)
+	} else {
+		hdr = t.ProxyConnectHeader.Clone(a)
+	}
+	if hdr == nil {
+		hdr = make(Header, a)
+	}
+	defer func() { hdr.Free() }()
+	if auth := cm.proxyAuth(a); auth != "" {
+		hdr.Set("Proxy-Authorization", auth)
+	}
+	u := url.URL{Opaque: cm.target}
+	connectReq := Request{
+		Method: "CONNECT",
+		URL:    &u,
+		Host:   cm.target,
+		Header: hdr,
+	}
+
+	// Set a (long) timeout here to make sure we don't block forever
+	// if the connection stops replying after
+	// the TCP connect.
+	try conn.SetDeadline(time.Now().Add(proxyConnectTimeout))
+	try connectReq.Write(conn)
+	// Okay to use and discard buffered reader here, because
+	// TLS server will not speak until spoken to.
+	limited := io.LimitedReader{conn, t.maxHeaderResponseSize()}
+	br := bufio.NewReader(&limited)
+	defer br.Free()
+	resp := try ReadResponse(&br, &connectReq)
+	defer resp.Free()
+	// The body of a refusal is not read.
+	resp.Body = nil
+	if t.OnProxyConnectResponse != nil {
+		try t.OnProxyConnectResponse(cm.proxy, &connectReq, resp)
+	}
+	if resp.StatusCode != 200 {
+		fail ProxyRefused("net/http: the proxy refused the connection", status: resp.Status)
+	}
+	try conn.SetDeadline(time.Time{})
+}
+
+// proxyConnectTimeout is a variable for the tests.
+var proxyConnectTimeout = 1 * time.Minute
+
+// persistConn wraps a connection, usually a persistent one
+// (but may be used for non-keep-alive requests as well).
+// One request at a time has it.
+type persistConn struct {
+	t         *Transport
+	host      *hostPool // nil when the connection is not counted any more
+	conn      net.Conn
+	br        bufio.Reader // from the persistConn
+	bw        bufio.Writer // to the persistConn
+	nwrite    int64        // bytes written
+	readLimit int64        // bytes allowed to be read
+	sawEOF    bool         // whether we've seen EOF from conn
+	last      bool         // no other request comes after this one
+	isProxy   bool
+	reused    bool   // whether conn has had successful request/response and is being reused.
+	proxyAuth string // the header Proxy-Authorization of every request
+
+	memory *mem.Arena // for the request that is being sent
+	out    outgoing
+
+	// Guarded by Transport.mu: the neighbours among the idle connections.
+	idleAt               time.Time // time it last become idle
+	newer, older         *persistConn
+	hostNewer, hostOlder *persistConn
+}
+
+// Read is what pc.br reads with. It stops at the limit for the header.
+func (pc *persistConn) Read(p []byte) (n int) cant Limit {
+	if pc.readLimit <= 0 {
+		fail Limit("read limit of bytes exhausted")
+	}
+	if int64(len(p)) > pc.readLimit {
+		p = p[:pc.readLimit]
+	}
+	n, err := pc.conn.Read(p)
+	if err != nil && err.Tag == io.Reader.Read.EOF {
+		pc.sawEOF = true
+	}
+	fail err
+	pc.readLimit -= int64(n)
+	return n
+}
+
+// Write is what pc.bw writes with. It accumulates the number of bytes written to
+// the underlying conn, so the retry logic can determine whether any bytes made it
+// across the wire.
+func (pc *persistConn) Write(p []byte) (n int) cant {
+	n, err := pc.conn.Write(p)
+	if err != nil {
+		written, _ := err.Int("written")
+		n = int(written)
+	}
+	pc.nwrite += int64(n)
+	fail err
+	return n
+}
+
+// close closes the connection and frees it. It ends the writing of a request
+// first.
+func (pc *persistConn) close() {
+	pc.out.stop()
+	t, h := pc.t, pc.host
+	a := t.memory()
+	_ = pc.conn.Close()
+	pc.conn.Free()
+	pc.br.Free()
+	pc.bw.Free()
+	pc.memory.Destroy()
+	strings.Free(pc.proxyAuth, a)
+	free(pc, a)
+	if h != nil {
+		t.oneLess(h)
+	}
+}
+
+// settle gives the connection back after a response: to the pool when it can be
+// used again, and otherwise it closes it.
+func (pc *persistConn) settle(alive bool) {
+	if !(alive && !pc.sawEOF && !pc.last && pc.br.Buffered() == 0 && pc.out.wroteRequest() && pc.t.tryPutIdleConn(pc)) {
+		pc.close()
+	}
+}
+
+// maxWriteWaitBeforeConnReuse is how long the a Transport RoundTrip
+// will wait to see the Request's Body.Write result after getting a
+// response from the server. See comments in (*outgoing).wroteRequest.
+//
+// In tests, we set this to a large value to avoid flakiness from inconsistent
+// recycling of connections.
+var maxWriteWaitBeforeConnReuse = 50 * time.Millisecond
+
+// An outgoing is the request that is sent on a connection. (Go's
+// transportRequest, requestAndChan and writeRequest.)
+type outgoing struct {
+	pc     *persistConn
+	req    Request // a copy, which the caller does not see
+	extra  Header  // extra headers to write, or nil
+	body   trackedBody
+	expect bool // whether the body waits for 100 Continue
+
+	// The thread that writes, when there is one. The other fields are its own
+	// until it was joined.
+	thread   *thread.Thread
+	fromBody bool   // the error is one of the Body
+	done     uint32 // 1 when the writing has ended
+	goOn     uint32 // what became of 100 Continue: 1 to send the body, 2 to leave it
+
+	mu       sync.Mutex
+	gotReply bool // the header of the response was read
+}
+
+// smallBody is the largest body that is written by the thread that calls
+// RoundTrip. The buffers of the system have room for it and the header on an idle
+// connection, so the write does not wait for the server to read.
+const smallBody = 4 << 10
+
+// write writes the request, and closes its Body.
+func (o *outgoing) write() cant {
+	var wait func() bool
+	if o.expect {
+		wait = func() bool { return o.waitForContinue() }
+	}
+	try o.req.write(&o.pc.bw, o.pc.isProxy, o.extra, wait, &o.fromBody)
+	try o.pc.bw.Flush()
+	if d := o.pc.t.ResponseHeaderTimeout; d > 0 {
+		o.mu.Lock()
+		if !o.gotReply {
+			_ = o.pc.conn.SetReadDeadline(time.Now().Add(d))
+		}
+		o.mu.Unlock()
+	}
+}
+
+// start lets a thread write the request.
+func (o *outgoing) start() cant {
+	a := o.pc.t.memory()
+	o.thread = try thread.Start(func() cant {
+		context.allocator = a // the one of the caller need not be safe for two threads
+		err := o.write()
+		atomic.StoreUint32(&o.done, 1)
+		if err != nil {
+			// The server will not answer, and the thread that waits for that
+			// must know.
+			breakOff(o.pc.conn)
+		}
+		runtime.Wake(&o.done)
+		fail err
+	}, a)
+}
+
+// waitForDone waits until the request is written, or until the time d has passed,
+// which it reports with false.
+func (o *outgoing) waitForDone(d time.Duration) bool {
+	end := time.Now().Add(d)
+	for atomic.LoadUint32(&o.done) == 0 {
+		left := time.Until(end)
+		if left <= 0 {
+			return false
+		}
+		runtime.WaitFor(&o.done, 0, int64(left))
+	}
+	return true
+}
+
+// wroteRequest is a check before recycling a connection that the request
+// was written and that this was successful.
+func (o *outgoing) wroteRequest() bool {
+	if o.thread == nil {
+		return true
+	}
+	// The server may have replied while the request is still being written, or
+	// while the body is stalled (Issue 7569). In this case, we don't
+	// want to wait too long, and we want to return false so this
+	// connection isn't re-used.
+	if !o.waitForDone(maxWriteWaitBeforeConnReuse) {
+		return false
+	}
+	err := o.thread.Join()
+	o.thread = nil
+	return err == nil
+}
+
+// stop ends the writing of the request and returns the error that it ended with.
+// The connection is of no use afterwards when a thread was writing.
+//
+// It waits for the thread. A Body whose Read waits for something that does not
+// come keeps it waiting, unless it is an [io.PipeReader], which is closed, or
+// looks at context.cancel.
+func (o *outgoing) stop() error {
+	if o.thread == nil {
+		return nil
+	}
+	breakOff(o.pc.conn)
+	o.answer(2)
+	if !o.waitForDone(maxWriteWaitBeforeConnReuse) {
+		if p, ok := o.body.rc.(*io.PipeReader); ok {
+			_ = p.Close()
+		}
+	}
+	err := o.thread.Join()
+	o.thread = nil
+	return err
+}
+
+// waitForContinue blocks until
+// any response, timeout or connection close. After any of them,
+// it returns a bool which indicates if the body should be sent.
+func (o *outgoing) waitForContinue() bool {
+	end := time.Now().Add(o.pc.t.ExpectContinueTimeout)
+	for {
+		switch atomic.LoadUint32(&o.goOn) {
+		case 1:
+			return true
+		case 2:
+			return false
+		}
+		left := time.Until(end)
+		if left <= 0 {
+			return true
+		}
+		runtime.WaitFor(&o.goOn, 0, int64(left))
+	}
+}
+
+// answer tells waitForContinue what to do. The first answer counts.
+func (o *outgoing) answer(goOn uint32) {
+	if atomic.CompareAndSwapUint32(&o.goOn, 0, goOn) {
+		runtime.Wake(&o.goOn)
+	}
+}
+
+// A trackedBody is the Body of a request that is being sent. It is closed once,
+// whoever does so. (Go's readTrackingBody.)
+type trackedBody struct {
+	rc     io.ReadCloser
+	closed uint32
+}
+
+func (b *trackedBody) Read(p []byte) int cant         { return try b.rc.Read(p) }
+func (b *trackedBody) WriteTo(w io.Writer) int64 cant { return try copyBody(w, b.rc) }
+
+func (b *trackedBody) Close() cant {
+	if atomic.CompareAndSwapUint32(&b.closed, 0, 1) {
+		try b.rc.Close()
+	}
+}
+
+// roundTrip sends a request and reads the header of the response. The connection
+// goes with the Body of the response, and is closed when roundTrip fails: how then
+// says whether another attempt makes sense.
+func (pc *persistConn) roundTrip(req *Request, rewind bool, how *failure, a mem.Allocator) *Response cant {
+	*how = otherFailure
+	t := pc.t
+	out := &pc.out
+	*out = outgoing{pc: pc, req: *req}
+	pc.memory.Reset()
+	memory := pc.memory.Allocator()
+	if rewind {
+		body, err := req.GetBody(memory)
+		if err != nil {
+			pc.close()
+		}
+		fail err
+		out.req.Body = body
+		out.req.done = nil
+	}
+	req.done = req.Body // the writing closes it, in every case
+	if out.req.Body != nil && !same(out.req.Body, NoBody) {
+		out.body.rc = out.req.Body
+		out.req.Body = &out.body
+	}
+
+	if pc.proxyAuth != "" {
+		out.setExtra("Proxy-Authorization", pc.proxyAuth)
+	}
+	// Ask for a compressed version if the caller didn't set their
+	// own value for Accept-Encoding. We only attempt to
+	// uncompress the gzip stream if we were the layer that
+	// requested it.
+	requestedGzip := false
+	if !t.DisableCompression &&
+		req.Header.Get("Accept-Encoding") == "" &&
+		req.Header.Get("Range") == "" &&
+		req.Method != "HEAD" {
+		// Request gzip only, not deflate. Deflate is ambiguous and
+		// not as universally supported anyway.
+		// See: https://zlib.net/zlib_faq.html#faq39
+		//
+		// Note that we don't request this for HEAD requests,
+		// due to a bug in nginx:
+		//   https://trac.nginx.org/nginx/ticket/358
+		//   https://golang.org/issue/5522
+		//
+		// We don't request gzip if the request is for a range, since
+		// auto-decoding a portion of a gzipped document will just fail
+		// anyway. See https://golang.org/issue/8923
+		requestedGzip = true
+		out.setExtra("Accept-Encoding", "gzip")
+	}
+	if t.DisableKeepAlives &&
+		!req.wantsClose() &&
+		!isProtocolSwitchHeader(req.Header) {
+		out.setExtra("Connection", "close")
+	}
+	out.expect = t.ExpectContinueTimeout > 0 && req.ProtoAtLeast(1, 1) && req.Body != nil && req.expectsContinue()
+
+	// Write the request concurrently with waiting for a response,
+	// in case the server decides to reply before reading our full
+	// request body.
+	startBytesWritten := pc.nwrite
+	var werr error
+	if n := out.req.outgoingLength(); !out.expect && 0 <= n && n <= smallBody {
+		werr = out.write()
+		if werr != nil {
+			breakOff(pc.conn)
+		}
+	} else if err := out.start(); err != nil {
+		_ = out.req.closeBody()
+		pc.close()
+		fail err
+	}
+
+	pc.readLimit = t.maxHeaderResponseSize()
+	nothing := false // whether there is no first byte
+	resp, err := pc.readResponse(req, &nothing, a)
+	out.mu.Lock()
+	out.gotReply = true
+	out.mu.Unlock()
+	if err == nil && werr != nil && (out.fromBody || isCancelled(werr)) {
+		// Half a request was sent, whatever the server says to that.
+		resp.Free()
+		pc.close()
+		fail werr
+	}
+	if err != nil {
+		if out.thread != nil {
+			wrote := atomic.LoadUint32(&out.done) != 0
+			stopped := out.stop()
+			if wrote {
+				werr = stopped // otherwise it is our own doing
+			}
+		}
+		// Go's mapRoundTripError: which error the caller sees.
+		writing := werr != nil && nothing
+		switch {
+		case isCancelled(err):
+			// If the request was canceled, that's better than network
+			// failures that were likely the result of tearing down the
+			// connection.
+			writing = false
+		case werr != nil && (out.fromBody || isCancelled(werr)):
+			// Errors reading from the user's Body are high priority.
+			writing = true
+		case pc.readLimit <= 0:
+			*how = headerTooLarge
+		case t.ResponseHeaderTimeout > 0 && net.IsTimeout(err):
+			*how = headerTimeout
+		case pc.nwrite == startBytesWritten:
+			*how = nothingWritten
+		case nothing && werr == nil && err.Tag == bufio.Reader.Peek.EOF:
+			*how = serverClosed
+		case nothing:
+			*how = noFirstByte
+		}
+		pc.close()
+		if writing {
+			fail werr
+		}
+		fail err
+	}
+	if t.ResponseHeaderTimeout > 0 {
+		_ = pc.conn.SetReadDeadline(time.Time{})
+	}
+	pc.readLimit = maxInt64 // effectively no limit for response bodies
+	if resp.isProtocolSwitch() {
+		// The connection is the caller's now.
+		if !out.wroteRequest() {
+			out.stop()
+		}
+		body := new(upgradedBody, resp.memory)
+		body.pc = pc
+		resp.Body = body
+		resp.upgraded = body
+		h := pc.host
+		pc.host = nil
+		t.oneLess(h)
+		return resp
+	}
+
+	if resp.Close || req.Close || werr != nil || resp.StatusCode <= 199 || req.Method == "CONNECT" {
+		// Don't do keep-alive on error if either party requested a close
+		// or we get an unexpected informational (1xx) response.
+		// StatusCode 100 is already handled above.
+		//
+		// Don't do keep-alive after sending a CONNECT request.
+		// Only a 2xx response converts the connection into a tunnel,
+		// but for safety we'll drop the connection even after getting a non-2xx.
+		if resp.own == nil {
+			pc.settle(false)
+			return resp
+		}
+		pc.last = true
+	}
+	if resp.own == nil {
+		pc.settle(true)
+		return resp
+	}
+
+	body := new(bodyEOFSignal, resp.memory)
+	body.body = resp.own
+	body.pc = pc
+	resp.Body = body
+	if requestedGzip && ascii.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		gz := new(gzipReader, resp.memory)
+		gz.body = body
+		gz.alloc = a
+		resp.Body = gz
+		resp.Header.Del("Content-Encoding")
+		resp.Header.Del("Content-Length")
+		resp.ContentLength = -1
+		resp.Uncompressed = true
+	}
+	return resp
+}
+
+// setExtra sets a header that the Request of the caller does not have.
+func (o *outgoing) setExtra(key, value string) {
+	if o.extra == nil {
+		o.extra = make(Header, o.pc.memory)
+	}
+	o.extra.Set(key, value)
+}
+
+// isCancelled reports whether err is the one of cancel.Check.
+func isCancelled(err error) bool {
+	return err != nil && (err.Tag == cancel.Check.Cancelled || err.Tag == cancel.Check.DeadlineExceeded)
+}
+
+// readResponse reads an HTTP response (or two, in the case of "Expect:
+// 100-continue") from the server. It returns the final non-100 one.
+// nothing becomes true when it fails before the first byte.
+func (pc *persistConn) readResponse(req *Request, nothing *bool, a mem.Allocator) (resp *Response) cant {
+	_, err := pc.br.Peek(1)
+	*nothing = err != nil
+	fail err
+	for {
+		resp = try ReadResponse(&pc.br, req, a)
+		code := resp.StatusCode
+		if code == StatusContinue {
+			pc.out.answer(1)
+		}
+		// treat 101 as a terminal status, see issue 26161
+		if 100 <= code && code <= 199 && code != StatusSwitchingProtocols {
+			// The size of all headers (including both 1xx
+			// and the final response) is limited to maxHeaderResponseSize.
+			resp.Free()
+			continue
+		}
+		break
+	}
+	// We may have sent an "Expect: 100-continue" header, and the server
+	// responded with a terminal status and no 100 Continue.
+	//
+	// If we're going to keep using the connection, we need to send the request body.
+	// Tell the thread that writes to skip sending the body if we're going to close the connection,
+	// or to send it otherwise.
+	//
+	// The case where we receive a 101 Switching Protocols response is a bit
+	// ambiguous, since we don't know what protocol we're switching to.
+	// Conceivably, it's one that doesn't need us to send the body.
+	// Given that we'll send the body if ExpectContinueTimeout expires,
+	// be consistent and always send it if we aren't closing the connection.
+	if resp.Close || req.Close {
+		pc.out.answer(2) // don't send the body; the connection will close
+	} else {
+		pc.out.answer(1) // send the body
+	}
+	return resp
+}
+
+// An upgradedBody is the Response.Body type used when we want to
+// give users write access to the Body through the underlying
+// connection (TCP, unless using custom dialers). This is then
+// the concrete type for a Response.Body on the 101 Switching
+// Protocols response, as used by WebSockets. One thread may read while another
+// one writes, and Close ends both. (Go's readWriteCloserBody.)
+type upgradedBody struct {
+	pc     *persistConn
+	closed uint32
+}
+
+func (b *upgradedBody) Read(p []byte) (n int) cant {
+	br := &b.pc.br // used until empty
+	if buffered := br.Buffered(); buffered > 0 {
+		if len(p) > buffered {
+			p = p[:buffered]
+		}
+		return try br.Read(p)
+	}
+	return try b.pc.conn.Read(p)
+}
+
+func (b *upgradedBody) Write(p []byte) (n int) cant { return try b.pc.conn.Write(p) }
+
+func (b *upgradedBody) Close() cant {
+	if atomic.CompareAndSwapUint32(&b.closed, 0, 1) {
+		breakOff(b.pc.conn)
+		_ = b.pc.conn.Close()
+	}
+}
+
+// CloseWrite ends what this side sends, when the connection can do that.
+func (b *upgradedBody) CloseWrite() cant NotSupported {
+	if cw, ok := b.pc.conn.(closeWriter); ok {
+		try cw.CloseWrite()
+		return
+	}
+	fail NotSupported("CloseWrite: feature not supported")
+}
+
+type closeWriter interface {
+	CloseWrite() cant
+}
+
+// maxPostCloseReadBytes is the max number of bytes that a client is willing to
+// read when draining the response body of any unread bytes after it has been
+// closed. This number is chosen for consistency with maxPostHandlerReadBytes.
+const maxPostCloseReadBytes = 256 << 10
+
+// maxPostCloseReadTime defines the maximum amount of time that a client is
+// willing to spend on draining a response body of any unread bytes after it
+// has been closed.
+const maxPostCloseReadTime = 50 * time.Millisecond
+
+// bodyEOFSignal is used by the HTTP/1 transport when reading response
+// bodies to make sure we see the end of a response body before
+// proceeding and reading on the connection again.
+//
+// It wraps the body, and gives the connection back as soon as the last byte was
+// read. Another thread may call Close to end a Read.
+type bodyEOFSignal struct {
+	body    *body
+	mu      sync.Mutex   // guards following fields
+	pc      *persistConn // nil when the connection was given back
+	reading bool         // a thread is in Read
+	closed  bool         // whether Close has been called
+	atEOF   bool
+	rerr    error // sticky Read error
+}
+
+func (es *bodyEOFSignal) Read(p []byte) (n int) cant EOF, ReadAfterClose, ConcurrentRead {
+	es.mu.Lock()
+	defer es.mu.Unlock()
+	switch {
+	case es.closed:
+		fail ReadAfterClose("http: read on closed response body")
+	case es.reading:
+		fail ConcurrentRead("http: concurrent read on response body")
+	case es.atEOF:
+		fail EOF("EOF")
+	case es.rerr != nil:
+		fail es.rerr.Clone()
+	}
+	es.reading = true
+	es.mu.Unlock()
+	n, err := es.body.Read(p)
+	es.mu.Lock()
+	es.reading = false
+
+	switch {
+	case es.closed: // meanwhile
+		es.giveBack(false)
+	case err == nil:
+		if !es.body.bodyRemains() {
+			es.giveBack(true)
+		}
+	case err.Tag == io.Reader.Read.EOF:
+		es.atEOF = true
+		es.giveBack(true)
+		fail EOF("EOF")
+	default:
+		es.rerr = err.Clone()
+		es.giveBack(false)
+	}
+	fail err
+	return n
+}
+
+// giveBack gives the connection back, once. es.mu is held.
+func (es *bodyEOFSignal) giveBack(alive bool) {
+	if pc := es.pc; pc != nil {
+		es.pc = nil
+		pc.settle(alive)
+	}
+}
+
+// Close ends the reading. If the rest of the body is small and there already, it
+// is read, so that the connection can be used again.
+func (es *bodyEOFSignal) Close() cant {
+	es.mu.Lock()
+	defer es.mu.Unlock()
+	if es.closed {
+		return
+	}
+	es.closed = true
+	if es.reading {
+		// The thread that reads gives the connection back.
+		breakOff(es.pc.conn)
+		return
+	}
+	failed := es.rerr != nil
+	free(es.rerr)
+	es.rerr = nil
+	if es.pc != nil {
+		es.giveBack(es.drain())
+		return
+	}
+	if failed {
+		// Read already returned this error and gave up the
+		// connection.
+		return
+	}
+	try es.body.Close() // an error in the trailer that nobody has read
+}
+
+// drain reads the rest of the body and reports whether it came to the end.
+func (es *bodyEOFSignal) drain() bool {
+	b := es.body
+	if es.pc.sawEOF || es.pc.last || es.pc.t.DisableKeepAlives || b.kind == limitedBody && b.limited.N > maxPostCloseReadBytes {
+		return false
+	}
+	// When we drain the body and (hopefully) reach EOF, we might
+	// potentially need to deal with trailers. Make sure they are discarded
+	// so the connection can actually be reused.
+	b.discardTrailer()
+	if err := es.pc.conn.SetReadDeadline(time.Now().Add(maxPostCloseReadTime)); err != nil {
+		return false
+	}
+	_, err := io.CopyN(io.Discard, b, maxPostCloseReadBytes+1)
+	if err == nil || err.Tag != io.CopyN.EOF {
+		return false
+	}
+	err = es.pc.conn.SetReadDeadline(time.Time{})
+	return err == nil
+}
+
+// gzipReader wraps a response body so it can lazily
+// make a gzip.Reader on the first call to Read. Close frees it, or the Read that
+// another thread is in does.
+type gzipReader struct {
+	body   *bodyEOFSignal // underlying HTTP/1 response body framing
+	alloc  mem.Allocator  // the memory of zr
+	mu     sync.Mutex     // guards what follows
+	zr     gzip.Reader
+	open   bool // there is a zr
+	using  bool // a thread is in Read
+	closed bool
+	zerr   error // sticky gzip reader init error
+	atEOF  bool  // the body has not a byte
+}
+
+func (gz *gzipReader) Read(p []byte) (n int) cant EOF, ReadAfterClose, ConcurrentRead {
+	gz.mu.Lock()
+	defer gz.mu.Unlock()
+	switch {
+	case gz.closed:
+		fail ReadAfterClose("http: read on closed response body")
+	case gz.using:
+		fail ConcurrentRead("http: concurrent read on response body")
+	case gz.atEOF:
+		fail EOF("EOF")
+	case gz.zerr != nil:
+		fail gz.zerr.Clone()
+	}
+	gz.using = true
+	gz.mu.Unlock()
+	var err error
+	if !gz.open {
+		gz.zr, err = gzip.NewReader(gz.body, gz.alloc)
+		gz.open = err == nil
+		gz.atEOF = err != nil && err.Tag == gzip.Reader.Reset.EOF
+		if err != nil {
+			gz.zerr = err.Clone()
+		}
+	}
+	if gz.open {
+		n, err = gz.zr.Read(p)
+	}
+	gz.mu.Lock()
+	gz.using = false
+	if gz.closed {
+		gz.free()
+	}
+	if gz.atEOF {
+		fail EOF("EOF")
+	}
+	fail err
+	return n
+}
+
+func (gz *gzipReader) free() {
+	if gz.open {
+		gz.open = false
+		_ = gz.zr.Close()
+	}
+	free(gz.zerr)
+	gz.zerr = nil
+}
+
+func (gz *gzipReader) Close() cant {
+	gz.mu.Lock()
+	if !gz.closed {
+		gz.closed = true
+		if !gz.using {
+			gz.free()
+		}
+	}
+	gz.mu.Unlock()
+	try gz.body.Close()
+}
