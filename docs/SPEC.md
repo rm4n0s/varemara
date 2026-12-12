@@ -61,6 +61,7 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | O36 | Windows, WebAssembly and RISC-V are targets (§23.1) | the owner, 2026-12-12: "for platforms I want all three of them" |
 | O37 | The library gets `text/template`, `html/template`, `encoding/xml`, the `image` packages, `os/signal`, a cookie jar and HTTP/2 (§17.2) | the owner, 2026-12-12: "all the libraries you mentioned" |
 | O38 | The tools of §25 are written in Varemara | the owner, 2026-12-12: "I want the tools to be written in varemara" |
+| O39 | The library and the tools grow outcomes where they touch the outside, so that a program or a test that records sees what they did (§17.5) | the owner, 2026-12-12: "I want them to use the tree, so when a test is recording, every event showing up"; and of the three ways shown, "the first one" |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -74,7 +75,7 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P11 | `defer` runs at the end of its block, as in Odin | Go's `defer` in a loop needs memory per call (O11) |
 | P12 | `new` and `make` panic when the allocator has no memory; `p, ok := new(T)` does not | Go's short form, and a kernel can check |
 | P13 | A closure uses the variables around it where they are, on the stack, and is valid while they are. `clone` makes a copy that lives longer (§5.2) | closures without hidden memory (O19, O21) |
-| P14 | Not in 0.1: struct embedding, `recover`, `goto`, `init` functions. Never: reflection. (Changed by O35 on 2026-12-12: embedding, `init` and reflection come with M36 to M39, §24; `recover` and `goto` stay out) | to finish a first version; the owner does not want reflection |
+| P14 | Not in 0.1: struct embedding, `recover`, `goto`, `init` functions. Never: reflection. (Changed by O35 on 2026-12-12: embedding, `init` and reflection come with M37 to M40, §24; `recover` and `goto` stay out) | to finish a first version; the owner does not want reflection |
 | P15 | (now an owner decision, kept under this number) Channels, and waiting on several of them, are a generic type of the library (`sync.Chan[T]`), not syntax: no `chan`, `select` or `<-` | the owner's choice; with `go` gone and generics in, the language needs no concurrency of its own |
 | P16 | A map is read in the order its keys were added | the rules of a game that range over a map stay deterministic, which destiny's tape needs |
 | P17 | For every type that is printed or encoded, the compiler writes a description of its shape (its fields, their names, offsets and tags). `fmt`, `encoding/json` and `encoding/binary` walk it; a program cannot reach it | the tape, the dump and the log need JSON, `fmt` needs `%v`, and there is no reflection |
@@ -112,7 +113,7 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P49 | A phone is reached through a library with functions of C (`-lib static`, `-lib shared`, with a header), and the compiler has no package for the screen of a system (§23) | what Go and Rust do; a screen is written with the system's own tools, which change every year |
 | P50 | Every new system is built through C first, with the system's own C compiler, and natively after that: arm64 for Linux and Android, then macOS with executables that the compiler writes and signs itself (§23.1) | the whole library works on a system before a backend is written for it (O17), and the fast builds of O1 are there for a Mac |
 | P51 | The name of a file says its layer, its system and its processor; Android has the files of Linux and iOS those of macOS, as in Go. The layer of system calls is `_sys` (§23.2) | Go's files for each system are ported by their names |
-| P52 | Android from version 9 (API 28), macOS from 12, iOS from 15; no Android of 32 bits (§23.1) | the functions of the system that the library needs are there from these versions on; until M45 every layout has 64 bits |
+| P52 | Android from version 9 (API 28), macOS from 12, iOS from 15; no Android of 32 bits (§23.1) | the functions of the system that the library needs are there from these versions on; until M46 every layout has 64 bits |
 | P53 | `reflect` is Go's package without what makes types or functions while a program runs, and only a program that imports it carries what it needs (§24.6) | making code at run time needs a compiler in the program; the size of every other program stays |
 | P54 | A file says which builds it is for in a line `//vare:build`, with Go's grammar, and `-tags` gives the user's words (§24.4) | Go's files carry such lines, and they are ported with them |
 | P55 | Debug information is DWARF; `build` writes it, `run` and `test` do not (§25.5) | every debugger reads it; the builds that are made a hundred times a day stay fast |
@@ -121,6 +122,8 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P58 | WebAssembly is built through C, with a word of 32 bits and without threads (§23.1) | the modules that browsers and runtimes take everywhere have 32 bits; a native backend for them is a later question |
 | P59 | Windows is reached through the libraries of the system, built with MinGW-w64, and tested under Wine; RISC-V gets its native backend first (§23.1) | the tools that this machine has; a native program for Linux needs no files of the other system |
 | P60 | The tools stand on the compiler's front end ported to Varemara as packages of the library (`vare/...`), which a test compares with the compiler's own on every file; the compiler builds a tool on first use and keeps it in the cache (§25) | O38: a formatter needs a parser and a linter a checker, in the language of the tool; and one program to install stays one program |
+| P61 | A tree is freed only when nothing can still grow on it; the values of a leaf are never pointers, which the language has always said (§9.2, §10.2) | the owner asked on 2026-12-12 whether a pointer on an event is a danger: the only pointer is the tree itself |
+| P62 | In the library an outcome is grown once, by the function that calls the layer, behind the call that succeeded; a value never carries content (§17.5) | one leaf for one thing that happened; and a recording is a file that travels |
 
 ## 3. A tour
 
@@ -395,7 +398,7 @@ defer free(names)
 - The root of a module holds a file `vare.mod` with the line `module <path>`. An import path is the module path followed by the directory, or the name of a package of the standard library.
 - A name that starts with an upper-case letter is exported, as in Go.
 - A file that ends in `.s` in a package directory is assembly in Varemara's own syntax (§14.3) and is part of the package. Its name ends in the processor it is for: `stubs_amd64.s`.
-- (From M33 on the names of §23.2 hold.) A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may. The layer follows from the build: the C library's for every build through C and for a native build of a program that uses C, Linux's for any other native build. A file whose name ends in `_hosted.vare` belongs to every build but a freestanding one (§13).
+- (From M34 on the names of §23.2 hold.) A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may. The layer follows from the build: the C library's for every build through C and for a native build of a program that uses C, Linux's for any other native build. A file whose name ends in `_hosted.vare` belongs to every build but a freestanding one (§13).
 - An assembly file belongs only to a build for its processor, `_amd64.s`, and one whose name ends in `_linux_amd64.s` only to one with that layer besides.
 - A package under a directory named `internal` can be imported only from the tree that holds that directory, as in Go. The directory `internal` of the standard library (`internal/strconv`, `internal/bytealg`) is for the packages of the library alone: a program that imports one of its packages gets a diagnostic at the import.
 - Files that end in `.c` and `.h` in a package directory are C, built by the C compiler and linked with the package. A program with such a package needs a C compiler (§14.2).
@@ -431,8 +434,8 @@ A comment that starts with `//vare:` directly above a declaration:
 |---|---|---|
 | `//vare:export [name]` | a function | it has the C name `name`, the C calling convention, and receives no context (§13.2) |
 | `//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14) |
-| `//vare:variadic <n>` | a function with `//vare:extern` (from M49 on) | the C function takes a variable number of arguments behind its first n parameters (§14.1) |
-| `//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M45 on) or of Windows (from M47 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§23.1) |
+| `//vare:variadic <n>` | a function with `//vare:extern` (from M50 on) | the C function takes a variable number of arguments behind its first n parameters (§14.1) |
+| `//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§23.1) |
 | `//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3` |
 | `//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5) |
 | `//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1) |
@@ -897,6 +900,7 @@ GrowStmt = "grow" TagName "(" [ Key ":" Expression { "," Key ":" Expression } ] 
 `context.fate` has the type `*destiny.Tree`. Assigning it, in a function `F`, makes `F` the root: the routes of leaves grown by `F` and by what it calls start with `F`. A game sets it in its frame function, so that its routes are the same whether a test, a page or an engine calls that function.
 
 - A function further in that assigns it again is the root for what it calls, with the tree that it assigned; when it returns, the tree and the root of its caller are back (§11.1). `context.fate = nil` stops the recording for what the function calls.
+- **A tree is freed when nothing can still grow on it (P61).** `context.fate` is a pointer, the only one that an outcome has to do with: the values of a leaf are never pointers (§9.2), and its strings are copies. The assignment is undone when its function returns, so `defer tree.Free()` in the function that assigned it is right as long as that function started no thread that still runs: a thread keeps the tree of the function that started it. Join such threads, and shut a server down, before the tree is freed. Growing on a tree that was freed is a use of memory that was freed (§7.1).
 - **On a thread, and under a place.** A thread starts with the tree of the function that started it (§12.1), and a `resume` block keeps the tree of its function. In both, the route of a leaf starts where it would have started for the function that started the thread or kept the place with `here()`: the place remembers which of its steps set the fate. An event that `Game.physics` sent in one frame and that a later frame handles grows `Game.Tick->Game.physics->open.DoorOpened`. A function under the place that assigns `context.fate` is the root from there on.
 - Where no function of the route set the fate, a thread that was started without the package `thread`, the route of a leaf is the whole route.
 - A package that has a `grow` statement or names `context.fate` has the package `destiny` without importing it. To name something of it, `destiny.NewTree()`, it imports the package as any other.
@@ -1587,6 +1591,54 @@ A function of the library whose work is a loop over bytes or numbers has a SIMD 
 
 Where: `runtime` (copying, clearing and comparing memory), `bytes` and `strings` (`IndexByte`, `LastIndexByte`, `Count`, `Equal`, `Compare`, `Index`, `IndexAny`, the ASCII cases of `ToUpper`, `ToLower`, `EqualFold`, `Fields`, `TrimSpace`), `unicode/utf8` (`Valid`, `RuneCount`), `unicode/utf16`, `strconv` and `encoding/json` (finding what must be escaped, skipping white space), `html`, `net/url`, `encoding/hex`, `encoding/base64`, `hash/adler32`, `hash/crc32`, `slices` (for elements that are numbers), `compress/flate` (the length of a match), `crypto/subtle`, `crypto/aes` with GCM, ChaCha20 and Poly1305, and the SHA hashes. A package that calls these (`bufio`, `regexp`, `net/textproto`, `net/http`) is faster without a change.
 
+### 17.5 Outcomes of the library (O39)
+A program that records (§10.4) sees what the library did for it, and does nothing for that:
+
+```go
+func TestLoad(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+
+	cfg, err := load("app.conf")
+	if err != nil {
+		t.Fatal(err.Tag.Name)
+	}
+	defer cfg.Free()
+	println(tree.String())
+}
+```
+```
+TestLoad
+└── load
+    ├── ReadFile
+    │   ├── OpenFile
+    │   │   └── [Opened] flag=0 name=app.conf
+    │   ├── File.Read
+    │   │   └── [Read] bytes=412 name=app.conf
+    │   └── File.Close
+    │       └── [Closed] name=app.conf
+    └── [Loaded] keys=7
+```
+```go
+func OpenFile(name string, flag int, perm FileMode) *File cant grows Opened {
+	fd := try open(name, flag, perm)
+	grow Opened(name: name, flag: flag)
+	return newFile(fd, name)
+}
+```
+
+- **Which functions grow.** A function that asks the system for something outside the memory of the program: a file or a directory that is opened, made, removed, renamed, read, written or closed; a connection that is dialled, accepted, read, written or closed; a name that is looked up; a program that is started, and its end; a thread that is started, and its end; a signal that arrived. And a function that ends a step of a protocol: a handshake of TLS, a chain of certificates that was checked, a request or a response of HTTP that was sent or received, a redirect. The tools grow what they did for their user (§25).
+- **Which do not.** A function that works on memory alone grows nothing: `strings`, `bytes`, `strconv`, `unicode`, `math`, `sort`, `slices`, `maps`, `regexp`, the packages under `encoding`, `compress`, `hash` and the arithmetic of `crypto`, and the formatting of `fmt`. Reading the program's own state from the system is no outcome either: a clock, the environment, the id of the process, random bytes, what `Stat` says of a file. And six packages never grow, because the tree stands on them: `runtime`, `mem`, `sync` (with `sync/atomic`), `destiny`, `testing` and `unsafe`. A leaf takes memory and a lock; an allocator or a lock that grew a leaf would call itself.
+- **Once, where it happens (P62).** The outcome is grown by the function that calls the layer of the runtime (§16.6), behind the call, when it succeeded. A function that only calls such functions grows nothing of its own: it is a step in the routes of their leaves. `ReadFile` has no outcome; `ReadFile->OpenFile.Opened` says that it opened a file. Where two layers of the library do the same thing, the lower one grows: `tls.Conn.Read` grows nothing, and the connection below it grows the bytes that went over the wire.
+- **A failure is no outcome.** A call that fails is an error with its route (§9), and nothing is grown for it.
+- **Names.** An outcome is named after what happened, as a word of the past: `Opened`, `Read`, `Written`, `Closed`, `Removed`, `Renamed`, `Dialed`, `Accepted`, `Resolved`, `Started`, `Exited`, `Joined`, `Sent`, `Received`, `Redirected`, `Verified`. The names, the parameters and the results of Go's functions stay; the `grows` list is all that a declaration gains, and `portcheck` does not count it (§17.1).
+- **Values (P62).** They say which thing and how much: the name of a file as the program gave it, the address of the other side, a number of bytes, a status, a method, an exit code. By the language a value is a bool, a number, a string or a tag, and never a pointer (§9.2); a string is copied into the tree. A value is never content: not the bytes that were read or written, not a key, a password or a secret of a session, not a header or a cookie, not the query or the user of a URL, not the arguments of a program that is started, not a value of the environment. A recording is a file that leaves the machine (§10.3, `Dump`), and whoever reads it must not find in it what the program was trusted with. A handle of the system (a descriptor, the id of a process) is no value either: it names nothing to a reader and differs from run to run.
+- **What it costs.** Without a tree in `context.fate` a `grow` statement is one comparison with nil, and its values are not worked out (§10.4); `-no-fate` takes the statements out. With a tree, a program that reads and writes much grows many leaves: `tree.Without(File.Read.Read, File.Write.Written)` cuts them out of a tree, and a function stops the recording below itself with `context.fate = nil` (§10.2).
+- **The threads of the library** (the thread of a connection of an HTTP server) record with the tree of the function that started them, and their routes start where that function's would (§10.2). `Server.Shutdown` and `Server.Close` end them before they return, so that a tree may be freed behind them.
+- **`Dump` and `Load` record nothing below themselves:** the writer or the reader that they are given would grow leaves on the tree that is being written.
+- **Every outcome has its test,** as the ledger asks of every package (§15): a test that records, does the thing, and asks the tree for the route. They are in `varemara_outcomes_test.vare` of the package. The `PORT.md` of a package has a section "Outcomes": the outcomes with their values, and the functions that call the layer and grow nothing, each with its reason. `go run ./cmd/portcheck -outcomes <import path>` prints an exported function that calls the layer, grows nothing and is not in that list; a package is in order when it prints nothing.
+
 ## 18. Milestones
 
 Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library. Versions 0.7 to 0.9 are the evidence of §22: that the compiler does what this document says, in a form that an assessor can read. Versions 0.10 and 0.11 are the first other systems of §23, Android and arm64. Versions 0.12 to 0.15 are the additions to the language (§24), more of the library, and the tools (§25). Versions 0.16 and 0.17 are WebAssembly, RISC-V and Windows. Versions 0.18 and 0.19 are, last and on a Mac, macOS and iOS.
@@ -1619,32 +1671,33 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M23 | The rest of tier 3 | `log/slog`, `html`, `database/sql`; release 0.5 |
 | M24 | SIMD | the vector types of `simd` with both backends, the package `cpu`, `//vare:cpu`, `-cpu`, `-no-simd`; every vector program gives the same four ways: C and native, with vectors and as loops |
 | M25 | SIMD in the library | benchmarks; the functions of §17.4 with a SIMD version, each tested against the code ported from Go and measured; release 0.6 |
-| M26 | Requirements and coverage | every rule of this document has an identifier and its tests, for each backend; the coverage of the compiler has a floor; `-cover` measures statements, decisions and MC/DC of a Varemara program; release 0.7 |
-| M27 | Strict C | `-strict-c`: the rules SC-1 to SC-12, a test for each, and the list of exceptions |
-| M28 | The checked mode | `-checked` and the documents of its shapes; every encoding against two other tools; random programs compared every way, and a reducer; the mutants of the backends |
-| M29 | Translation validation | `varecheck` shows, function by function, that the machine code and the C do what the lowered form says, and `-checked` fails on what it cannot show; release 0.8 |
-| M30 | The safety profile | the rules SP-1 to SP-10, the panic handler, the stack of a program, the file for timing tools, MC/DC of the runtime |
-| M31 | The supply chain | the same bytes from the same inputs; what built the compiler; the manifest of a build; checksums and the owner's signature; two Go toolchains compared |
-| M32 | The evidence together | the compiler under bad conditions, the known issues, the manual, one script that runs every check; release 0.9 |
-| M33 | Targets | files for one system or processor, by their names and by tags of a build; the numbers of each system in the runtime; cross builds through C; libraries with a header (`-lib`) |
-| M34 | Android | programs and libraries for Android through the NDK, tested on a device over `adb`; an app that loads a library; release 0.10 |
-| M35 | Native: arm64 | the instructions of arm64, the native backend for Linux and Android on arm64, vectors with NEON; release 0.11 |
-| M36 | Small things of the language | `min`, `max`, `clear`, `init` |
-| M37 | Embedding | embedded fields and their methods, and the API of the library that had waited for them |
-| M38 | Complex numbers | the two types, their arithmetic, `math/cmplx` |
-| M39 | Reflection | the package `reflect`; release 0.12 |
-| M40 | More of the library | `text/template`, `html/template`, `encoding/xml`, the `image` packages, `os/signal`, `net/http/cookiejar`, HTTP/2; release 0.13 |
-| M41 | Tools for source code | the front end in Varemara (`vare/...`), compared with the compiler's; `varemara fmt`, `vet`, `doc`, and fuzzing, written in Varemara |
-| M42 | Debuggers and profiles | debug information of the native backend; profiles of time and of memory |
-| M43 | Dependencies | `vare.mod` with what a module needs, `vare.sum`, `varemara get`; release 0.14 |
-| M44 | Editors and the playground | `varemara lsp`, what an editor needs, `varemara play`; release 0.15 |
-| M45 | WebAssembly | a word of 32 bits; modules for WASI and for a web page; release 0.16 |
-| M46 | RISC-V | the native backend for Linux on RISC-V of 64 bits |
-| M47 | Windows | programs and libraries for Windows through C, tested under Wine |
-| M48 | Native: Windows | the native backend for Windows, with executables that the compiler writes itself; release 0.17 |
-| M49 | macOS | on a Mac: the compiler and its tests on macOS, the layer over the system's library, the whole library through C |
-| M50 | Native: macOS | the native backend on a Mac, with executables that the compiler writes and signs itself; release 0.18 |
-| M51 | iOS | libraries for an app and programs for the simulator, through C and natively; an app that calls a library; release 0.19 |
+| M26 | Outcomes of the library | the functions of the library that touch the outside grow outcomes; a command that checks it; the rule in the two guides; release 0.6.1 |
+| M27 | Requirements and coverage | every rule of this document has an identifier and its tests, for each backend; the coverage of the compiler has a floor; `-cover` measures statements, decisions and MC/DC of a Varemara program; release 0.7 |
+| M28 | Strict C | `-strict-c`: the rules SC-1 to SC-12, a test for each, and the list of exceptions |
+| M29 | The checked mode | `-checked` and the documents of its shapes; every encoding against two other tools; random programs compared every way, and a reducer; the mutants of the backends |
+| M30 | Translation validation | `varecheck` shows, function by function, that the machine code and the C do what the lowered form says, and `-checked` fails on what it cannot show; release 0.8 |
+| M31 | The safety profile | the rules SP-1 to SP-10, the panic handler, the stack of a program, the file for timing tools, MC/DC of the runtime |
+| M32 | The supply chain | the same bytes from the same inputs; what built the compiler; the manifest of a build; checksums and the owner's signature; two Go toolchains compared |
+| M33 | The evidence together | the compiler under bad conditions, the known issues, the manual, one script that runs every check; release 0.9 |
+| M34 | Targets | files for one system or processor, by their names and by tags of a build; the numbers of each system in the runtime; cross builds through C; libraries with a header (`-lib`) |
+| M35 | Android | programs and libraries for Android through the NDK, tested on a device over `adb`; an app that loads a library; release 0.10 |
+| M36 | Native: arm64 | the instructions of arm64, the native backend for Linux and Android on arm64, vectors with NEON; release 0.11 |
+| M37 | Small things of the language | `min`, `max`, `clear`, `init` |
+| M38 | Embedding | embedded fields and their methods, and the API of the library that had waited for them |
+| M39 | Complex numbers | the two types, their arithmetic, `math/cmplx` |
+| M40 | Reflection | the package `reflect`; release 0.12 |
+| M41 | More of the library | `text/template`, `html/template`, `encoding/xml`, the `image` packages, `os/signal`, `net/http/cookiejar`, HTTP/2; release 0.13 |
+| M42 | Tools for source code | the front end in Varemara (`vare/...`), compared with the compiler's; `varemara fmt`, `vet`, `doc`, and fuzzing, written in Varemara |
+| M43 | Debuggers and profiles | debug information of the native backend; profiles of time and of memory |
+| M44 | Dependencies | `vare.mod` with what a module needs, `vare.sum`, `varemara get`; release 0.14 |
+| M45 | Editors and the playground | `varemara lsp`, what an editor needs, `varemara play`; release 0.15 |
+| M46 | WebAssembly | a word of 32 bits; modules for WASI and for a web page; release 0.16 |
+| M47 | RISC-V | the native backend for Linux on RISC-V of 64 bits |
+| M48 | Windows | programs and libraries for Windows through C, tested under Wine |
+| M49 | Native: Windows | the native backend for Windows, with executables that the compiler writes itself; release 0.17 |
+| M50 | macOS | on a Mac: the compiler and its tests on macOS, the layer over the system's library, the whole library through C |
+| M51 | Native: macOS | the native backend on a Mac, with executables that the compiler writes and signs itself; release 0.18 |
+| M52 | iOS | libraries for an app and programs for the simulator, through C and natively; an app that calls a library; release 0.19 |
 
 ## 19. Open after this draft
 
@@ -1793,9 +1846,9 @@ A compiler that builds the software of a car, a machine or a medical device is a
 - A claim names the test or the tool behind it, with the version of the tool. What no test and no tool checks stands in the same document, under "not shown".
 - A check that cannot run, because a tool is not installed, says so and counts as not done. It never counts as passed.
 
-A test reads the documents and the messages of the compiler for the words above and fails when one stands without what the rules ask (step 26.1).
+A test reads the documents and the messages of the compiler for the words above and fails when one stands without what the rules ask (step 27.1).
 
-**The documents** are under `docs/qualification/`. Each is written by a step of M26 to M32, and `README.md` there lists them with the command that makes each one again:
+**The documents** are under `docs/qualification/`. Each is written by a step of M27 to M33, and `README.md` there lists them with the command that makes each one again:
 
 | | |
 |---|---|
@@ -1920,7 +1973,7 @@ exit status 1
 **What is not shown:**
 
 - That the lowered form means what the source means. The front end, the checker of types and the lowering are covered by the tests of §22.2, not by `varecheck`.
-- That an instruction does what the validator's model says. The model is written from the manual of the processor and is tested against the processor of the machine that runs the tests, instruction by instruction (step 29.3). A processor that differs from its manual is outside.
+- That an instruction does what the validator's model says. The model is written from the manual of the processor and is tested against the processor of the machine that runs the tests, instruction by instruction (step 30.3). A processor that differs from its manual is outside.
 - Anything after the C: the C compiler, the linker and the C library, and that the C compiler keeps to `-fno-strict-aliasing`, the one flag that the meaning of strict C still needs (§22.11). For a build through C the evidence ends at the C file.
 - Assembly files and the C files of a program. They are taken as written, and the report lists them. Their instructions are covered by §22.6 as far as the compiler's own assembler wrote them.
 - That the program ends, how long it takes, and what several threads do to each other.
@@ -1974,7 +2027,7 @@ cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dro
 | SP-8 | A decision has at most six conditions, so that its coverage can be measured (§22.3) | by the compiler |
 | SP-9 | The program declares a panic handler (§22.10) | by the compiler |
 | SP-10 | A pointer is looked at before it is used: with the profile the compiler adds a check, and a nil pointer is the panic `nil pointer`. Without the profile it is not checked (§11.5) | a check in the program, with both backends |
-| SP-11 | No call through `reflect` (§24.6; from M39 on): the compiler could not know what is called | by the compiler |
+| SP-11 | No call through `reflect` (§24.6; from M40 on): the compiler could not know what is called | by the compiler |
 
 - The directive `//vare:startup` stands above a function. `//vare:stack <bytes>` stands above a function without a body (§14.1).
 - A package of the library is in the profile when all of it passes. `std/README.md` says which are, and for the others which rule they break. A program with the profile that imports one of the others gets the diagnostics of that package's lines.
@@ -2044,7 +2097,7 @@ The compiler checks that:
 
 **What does not reach it:** what the language does not check and the processor reports or does not notice. Using memory after it was freed. A stack that is too small: the language does not check the stack, which is why §22.9 gives the number to make it large enough. A fault of the processor, which goes to the system or to the fault handler of a freestanding program. A nil pointer reaches it only with the safety profile (SP-10).
 
-A hosted build without the profile needs no handler of its own, with or without `-checked`. With step 30.4 the handler takes the place of `vr_os_panic` in the layer of a freestanding program (§13.1).
+A hosted build without the profile needs no handler of its own, with or without `-checked`. With step 31.4 the handler takes the place of `vr_os_panic` in the layer of a freestanding program (§13.1).
 
 ### 22.11 Strict C (O32)
 `-strict-c` makes the C backend write C that keeps to a small set of written rules, SC-1 to SC-12 below. They are rules of this specification: they come from what C11 itself leaves undefined or open, and from what is usual for code that has to be reviewed line by line. "Strict C" is the name of this set. The compiler does not say that the C follows any standard but C11.
@@ -2136,7 +2189,7 @@ L1:;
 }
 ```
 
-The same function with `-strict-c`, as M27 is to write it:
+The same function with `-strict-c`, as M28 is to write it:
 
 ```c
 int32_t main_average(vr_ctx *ctx, vr_slice_int32 xs)
@@ -2278,13 +2331,13 @@ Varemara builds programs for Linux, Android, macOS and iOS, on x86-64 and on arm
 | `-target` | Native backend | Through C, with | The layer (§16.6) | What is built |
 |---|---|---|---|---|
 | `linux/amd64` | yes | gcc, clang | system calls, or the C library | programs, libraries |
-| `linux/arm64` | yes (M35) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
-| `android/arm64`, `android/amd64` | programs, and object files for libraries (M35) | the clang of Android's NDK | system calls for a program of the native backend; Android's C library otherwise | programs for `adb shell`, libraries for an app |
-| `darwin/arm64` | yes (M50) | Apple's clang | the system's library, always | programs, libraries |
+| `linux/arm64` | yes (M36) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
+| `android/arm64`, `android/amd64` | programs, and object files for libraries (M36) | the clang of Android's NDK | system calls for a program of the native backend; Android's C library otherwise | programs for `adb shell`, libraries for an app |
+| `darwin/arm64` | yes (M51) | Apple's clang | the system's library, always | programs, libraries |
 | `darwin/amd64` | no | Apple's clang | the system's library | programs, libraries |
-| `ios/arm64`, `ios-simulator/arm64` | object files (M51) | the clang of Xcode, with the files of the system that Xcode has | the system's library | static libraries for an app; programs for the simulator, which the tests run |
-| `linux/riscv64` | yes (M46) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
-| `windows/amd64` | yes (M48) | the gcc of MinGW-w64, or clang | the libraries of the system, always | programs (`.exe`), libraries (`.dll` with `lib<name>.dll.a`, and `lib<name>.a`) |
+| `ios/arm64`, `ios-simulator/arm64` | object files (M52) | the clang of Xcode, with the files of the system that Xcode has | the system's library | static libraries for an app; programs for the simulator, which the tests run |
+| `linux/riscv64` | yes (M47) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
+| `windows/amd64` | yes (M49) | the gcc of MinGW-w64, or clang | the libraries of the system, always | programs (`.exe`), libraries (`.dll` with `lib<name>.dll.a`, and `lib<name>.a`) |
 | `wasip1/wasm32` | no | clang, and `wasm-ld` | the functions that WASI gives a module, called from Varemara without a C library | a module for a runtime such as `node` or `wasmtime` |
 | `js/wasm32` | no | clang, and `wasm-ld` | a few functions that `varemara.js`, a file of the compiler, gives the module | a module and that file, for a web page |
 | `freestanding/amd64` | yes | gcc, clang | the program's own (§13) | object files, executables |
@@ -2293,7 +2346,7 @@ Varemara builds programs for Linux, Android, macOS and iOS, on x86-64 and on arm
 - `varemara version` lists the targets that the compiler on this machine can build, and for each what it would need: `android/arm64: through C (no NDK found: set ANDROID_NDK_HOME or give -ndk)`.
 - On Windows, as on macOS, a program reaches the system through the system's own libraries.
 - A module of WebAssembly has a word of 32 bits: there an `int` and a pointer have 32 bits (the tag `wordsize32`, §24.4), and the layouts of §21, which are given in words, are half as large. It has no threads: `thread.Start` fails with `StartFailed`. An exported function (§13.2) is a function that the page or the runtime calls.
-- Android of 32 bits is not a target. The word of 32 bits (M45) is what it would start from.
+- Android of 32 bits is not a target. The word of 32 bits (M46) is what it would start from.
 
 ```
 $ varemara build -target android/arm64 -o hello ./cmd/hello
@@ -2319,9 +2372,9 @@ The name of a source file can end in a layer, a system and a processor, in this 
 
 | | |
 |---|---|
-| Layer | `_libc`: over a C library. `_sys`: the system calls of the kernel, without a library (it was `_linux` until M33). `_freestanding`, `_hosted`: as in §4.1 |
-| System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. With their milestones: `_wasip1` and `_js` (M45), `_windows` (M47) |
-| Processor | `_amd64`, `_arm64`. With their milestones: `_wasm32` (M45), `_riscv64` (M46) |
+| Layer | `_libc`: over a C library. `_sys`: the system calls of the kernel, without a library (it was `_linux` until M34). `_freestanding`, `_hosted`: as in §4.1 |
+| System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. With their milestones: `_wasip1` and `_js` (M46), `_windows` (M48) |
+| Processor | `_amd64`, `_arm64`. With their milestones: `_wasm32` (M46), `_riscv64` (M47) |
 
 The numbers of the system (the flags of `open`, the error numbers, the shape of what `stat` fills in) are constants and types of the runtime in a file for each system; `runtime.ENOENT` is 2 everywhere, and `runtime.EAGAIN` is 11 on Linux and 35 on macOS. A package that needs a number of the system takes it from the runtime by its name and never writes the number.
 
@@ -2488,6 +2541,8 @@ The package `reflect` has Go's names and behaviour, over the descriptions of typ
 
 All of them are commands of `varemara`, so there is one thing to install. `editors/` in the repository has what an editor needs.
 
+**They grow outcomes (O39, §17.5).** A tool grows an outcome for each thing that it did for its user (a file that the formatter wrote again, a finding of `vet`, a module that was fetched, a request that the language server answered), and what it did to files and to the network is on the tree through the library. The tests of a tool record, and ask the tree.
+
 **Written in Varemara (O38).** The tools are programs in Varemara, in the module `tools`, which the compiler carries inside itself as it carries the library. `varemara fmt` builds the program `tools/fmt` the first time it is asked for, keeps it in the cache (§16.2), and runs it; from then on it only runs it.
 
 - The tools stand on packages of the library, `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc` and `vare/mod`: the front end of the compiler, ported from the compiler's Go code file by file. Any program can import them, as a Go program imports `go/parser`.
@@ -2606,4 +2661,4 @@ require (
 $ varemara play
 playground: http://127.0.0.1:8080
 ```
-A page with an editor and the buttons Run, Format and Vet. The server is this machine, it listens only on the machine's own address, and a program runs with a limit of time and of output. From M45 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it. A playground for everybody on the internet is a service that somebody runs: the page and the server are here, and running one is the owner's to decide.
+A page with an editor and the buttons Run, Format and Vet. The server is this machine, it listens only on the machine's own address, and a program runs with a limit of time and of output. From M46 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it. A playground for everybody on the internet is a service that somebody runs: the page and the server are here, and running one is the owner's to decide.

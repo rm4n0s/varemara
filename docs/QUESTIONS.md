@@ -1505,9 +1505,9 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **If you choose otherwise.** Blocks of their own need a function of the package that frees them, or a loop in every program.
 
-## 94. The plan for the evidence of qualification: what the owner has to install or provide (2026-12-12, the plan of M26 to M32)
+## 94. The plan for the evidence of qualification: what the owner has to install or provide (2026-12-12, the plan of M27 to M33)
 
-**The question.** The steps of M26 to M32 use tools that are not all on this machine. Each test that needs a missing one is skipped with a message that names it, and its check counts as not done. Which of them does the owner want?
+**The question.** The steps of M27 to M33 use tools that are not all on this machine. Each test that needs a missing one is skipped with a message that names it, and its check counts as not done. Which of them does the owner want?
 
 **What is there already:** gcc 16.2, clang 23.1, GNU binutils 2.47 (`as`, `ld`, `objdump`), LLVM's `llvm-mc` and `llvm-objdump`, QEMU, `ssh-keygen`, `sha256sum`, `gpg`, Go 1.27.3.
 
@@ -1515,11 +1515,11 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 | What | For | How to get it |
 |---|---|---|
-| `z3` | the proofs of rewrite rules that are too wide to test with every value (step 28.5) | `sudo dnf install z3` |
-| a second Go toolchain | step 31.5 | **installed on 2026-12-12**, with the owner's word: `go install golang.org/dl/go1.27.0@latest` and `go1.27.0 download` put Go 1.27.0 under `~/sdk/go1.27.0` and the command `go1.27.0` under `~/go/bin`. It builds the compiler. A 1.28 would be a better second one when there is one |
-| a key for releases, yours | step 31.4. I never make or touch one. You make it (`ssh-keygen -t ed25519`), keep the private half in your agent, and commit the public half as a line of `docs/release/allowed_signers` | by hand; `docs/RELEASING.md` will have the lines |
+| `z3` | the proofs of rewrite rules that are too wide to test with every value (step 29.5) | `sudo dnf install z3` |
+| a second Go toolchain | step 32.5 | **installed on 2026-12-12**, with the owner's word: `go install golang.org/dl/go1.27.0@latest` and `go1.27.0 download` put Go 1.27.0 under `~/sdk/go1.27.0` and the command `go1.27.0` under `~/go/bin`. It builds the compiler. A 1.28 would be a better second one when there is one |
+| a key for releases, yours | step 32.4. I never make or touch one. You make it (`ssh-keygen -t ed25519`), keep the private half in your agent, and commit the public half as a line of `docs/release/allowed_signers` | by hand; `docs/RELEASING.md` will have the lines |
 
-## 95. The flag of the "qualified mode" is `-checked` (2026-12-12, the plan of M26 to M32)
+## 95. The flag of the "qualified mode" is `-checked` (2026-12-12, the plan of M27 to M33)
 
 **The question.** Your goal names a qualified mode, and it also says that no flag may claim more than a test or a tool checks. A flag `-qualified` reads as if a build made with it were a qualified build, which only an assessor can say.
 
@@ -1532,7 +1532,7 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **If you choose otherwise.** It is one name: the flag, the three variants of the tests (`native-checked` and the others) and the heading of §22.4.
 
-## 96. Where the identifier of a rule stands, and what it looks like (2026-12-12, the plan of M26 to M32)
+## 96. Where the identifier of a rule stands, and what it looks like (2026-12-12, the plan of M27 to M33)
 
 **The question.** Every rule of the spec gets a stable identifier. Where is it written, and how is it built?
 
@@ -1547,17 +1547,17 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What I chose.** The first of each (SPEC §22.2, P39). A test names its rules in a comment, `// covers: VR-0412`, which works the same in Go, in Varemara and in a test program.
 
-**If you choose otherwise.** `cmd/reqtrace` reads another mark; the steps 26.1 to 26.3 are the same work.
+**If you choose otherwise.** `cmd/reqtrace` reads another mark; the steps 27.1 to 27.3 are the same work.
 
-## 97. A requirement without a test: fail, or a list (2026-12-12, the plan of M26 to M32)
+## 97. A requirement without a test: fail, or a list (2026-12-12, the plan of M27 to M33)
 
 **The question.** Your goal allows both: a rule without a test fails the check, or stands in a list of open ones.
 
 **What I chose.** Both, tied together: the check fails for a rule without a test unless `docs/qualification/open.tsv` has it with a reason, and it also fails for a rule in that list that has a test. So the list can only get shorter, and nobody can hide a rule in it by accident. A test that failed or was skipped covers nothing: the report reads what the tests did, not only what they say they cover.
 
-**If you choose otherwise.** Without the list, step 26.6 cannot end before every rule has a test with both backends, the ones about targets that this machine lacks included.
+**If you choose otherwise.** Without the list, step 27.6 cannot end before every rule has a test with both backends, the ones about targets that this machine lacks included.
 
-## 98. Coverage: the flags, MC/DC, and the limit of six conditions (2026-12-12, the plan of M26 to M32)
+## 98. Coverage: the flags, MC/DC, and the limit of six conditions (2026-12-12, the plan of M27 to M33)
 
 **The question.** How a Varemara program is measured.
 
@@ -1568,9 +1568,9 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - **Six conditions:** a decision keeps one bit for each way through it, and six conditions fit a word of 64 bits. A larger decision is reported as not measured, and the safety profile refuses it (SP-8). The other option is a table that grows, which needs memory at run time and so cannot be used in the programs that this is for.
 - **For the compiler's own Go code** only statements are counted, because that is what Go's tool counts. No document says more of it.
 
-**If you choose otherwise.** A higher limit means a bitmap of several words; the rule SP-8 and step 26.10 change with it.
+**If you choose otherwise.** A higher limit means a bitmap of several words; the rule SP-8 and step 27.10 change with it.
 
-## 99. The floors (2026-12-12, the plan of M26 to M32)
+## 99. The floors (2026-12-12, the plan of M27 to M33)
 
 **The question.** Which numbers the checks start from. None of them comes from a standard; they are mine.
 
@@ -1584,7 +1584,7 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is one number in `docs/qualification/coverage-floor.tsv` or `MUTATION.md`.
 
-## 100. What the checked mode turns off (2026-12-12, the plan of M26 to M32)
+## 100. What the checked mode turns off (2026-12-12, the plan of M27 to M33)
 
 **The question.** "No optimization of its own and only documented shapes" leaves open what else the mode does.
 
@@ -1595,9 +1595,9 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 - **No cache.**
 - **`-release` stays allowed** with the C backend: what the C compiler's optimizer does is for the qualification of that C compiler.
 
-**If you choose otherwise.** Each is a line of step 28.1, but vectors in the mode are several steps of M29.
+**If you choose otherwise.** Each is a line of step 29.1, but vectors in the mode are several steps of M30.
 
-## 101. The validator compares; it does not prove (2026-12-12, the plan of M26 to M32)
+## 101. The validator compares; it does not prove (2026-12-12, the plan of M27 to M33)
 
 **The question.** How translation validation is done.
 
@@ -1606,11 +1606,11 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 2. **A solver** (an SMT solver decides whether two blocks do the same): stronger, works for optimized code too; adds a large tool to trust and to install, and answers "unknown" where a person cannot see why.
 3. **A second backend whose bytes must be the same:** simple, and it shows only that two programs by the same hands agree.
 
-**What I chose.** The first, as a program of its own, `varecheck`, under `check/`, that imports nothing of the compiler. It uses `rm4n0s/errors` for its own errors, as CLAUDE.md asks of all code here; if you want it to import the standard library alone, say so. Its model of the processor is tested against the processor of the machine (step 29.3), and the validator itself is tested with wrong code (step 29.9).
+**What I chose.** The first, as a program of its own, `varecheck`, under `check/`, that imports nothing of the compiler. It uses `rm4n0s/errors` for its own errors, as CLAUDE.md asks of all code here; if you want it to import the standard library alone, say so. Its model of the processor is tested against the processor of the machine (step 30.3), and the validator itself is tested with wrong code (step 30.9).
 
 **What it leaves out,** and the spec says so in §22.5: that the lowered form means what the source means. That is most of the compiler (the front end and the lowering), and it is covered by tests and tracing only. Closing that gap is a proof of the compiler, which is in SPEC §19 as open.
 
-## 102. The safety profile: the rules, and what I added (2026-12-12, the plan of M26 to M32)
+## 102. The safety profile: the rules, and what I added (2026-12-12, the plan of M27 to M33)
 
 **The question.** Your goal names two rules (no heap after the start, no recursion) "and what else you find necessary".
 
@@ -1635,9 +1635,9 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 
 **How a program asks:** `profile safety` in `vare.mod`, or `-profile safety`. The other option was a directive in the source.
 
-**The library.** A ported package that breaks a rule (the recursion in `sort`, the heap in `fmt`) is listed and not rewritten (step 30.8), because the project's rule is to port and not to invent. A program with the profile then cannot use it. If you want some of them rewritten, name them.
+**The library.** A ported package that breaks a rule (the recursion in `sort`, the heap in `fmt`) is listed and not rewritten (step 31.8), because the project's rule is to port and not to invent. A program with the profile then cannot use it. If you want some of them rewritten, name them.
 
-## 103. The stack, and nothing about time (2026-12-12, the plan of M26 to M32)
+## 103. The stack, and nothing about time (2026-12-12, the plan of M27 to M33)
 
 **The question.** How the largest stack is worked out for each backend, and what a timing tool is given.
 
@@ -1649,7 +1649,7 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 
 **If you choose otherwise.** A format of a certain tool is a second writer beside the JSON one.
 
-## 104. The panic handler takes the place of `vr_os_panic` (2026-12-12, the plan of M26 to M32)
+## 104. The panic handler takes the place of `vr_os_panic` (2026-12-12, the plan of M27 to M33)
 
 **The question.** A freestanding program already supplies `vr_os_panic(msg, n)`, which gets the finished text. Your goal asks for a handler that the program declares, with rules.
 
@@ -1658,11 +1658,11 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 2. **A function of Varemara with `//vare:panic`** (recommended), which gets the kind, the message and the place, and formats the text itself if it wants it. The compiler checks that it never returns and allocates nothing. `vr_os_panic` goes away.
 3. Both: the handler first, `vr_os_panic` when the handler itself panics.
 
-**What I chose.** The second (SPEC §22.10, P45). A panic inside the handler stops the thread for good and calls nothing. This changes freestanding programs of 0.2: they need the new function. `examples/kernel` is changed in step 30.4, and the release notes say it.
+**What I chose.** The second (SPEC §22.10, P45). A panic inside the handler stops the thread for good and calls nothing. This changes freestanding programs of 0.2: they need the new function. `examples/kernel` is changed in step 31.4, and the release notes say it.
 
 **What the spec promises when the handler runs** is the list of seven in §22.10, and it also says what never reaches the handler: use after free, a stack that is too small, a fault of the processor.
 
-## 105. Signatures, tags, and two toolchains (2026-12-12, the plan of M26 to M32)
+## 105. Signatures, tags, and two toolchains (2026-12-12, the plan of M27 to M33)
 
 **The question.** With what a release is signed, and what "diverse double-compiling" can mean for a compiler written in Go.
 
@@ -1672,32 +1672,32 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 3. `minisign`: small and good; one more tool for you and for every user.
 4. Sigstore (`cosign`): no key to keep; needs their service and a login at signing time.
 
-**What I chose.** The first. I never make a key, also not in a test, so signing and verifying are not run by any test: step 31.4 says that in its record, and you see it work at your first signed release.
+**What I chose.** The first. I never make a key, also not in a test, so signing and verifying are not run by any test: step 32.4 says that in its record, and you see it work at your first signed release.
 
 **Tags.** An assistant makes the tags of the steps, so they are not signed. A release is covered by the signed `SHA256SUMS`, which is of the files and not of the tag. If you want signed tags, you make the tag of each release yourself; that changes rule 14 of the steps.
 
 **Two toolchains.** The method of Wheeler needs a compiler that compiles itself. Varemara's is compiled by Go, so what can be done is weaker: build it with two Go toolchains and compare what the two compilers write for every test program. And there is only one Go compiler that builds this code (gccgo is years behind), so the two are two releases of it, plus one build with Go's optimizer off. The spec says what this shows and what it does not (§22.13).
 
-## 106. Two things in the plan that you did not ask for (2026-12-12, the plan of M26 to M32)
+## 106. Two things in the plan that you did not ask for (2026-12-12, the plan of M27 to M33)
 
 **The question.** Whether they should be there.
 
-1. **Milestone M32, "The evidence together".** The clause of the standard also asks how a tool behaves when something around it goes wrong, for a list of its known mistakes, and for a description of how to use it. So: tests of the compiler under bad conditions (a full disk, a C compiler that fails, a build that is killed), `KNOWN-ISSUES.md`, a manual, and one script that runs every check and writes what passed and what was not done.
-2. **A test that reads the documents for claims** (step 26.1): it fails when a document or a message says "qualified", "certified", "compliant" or "safe" of the compiler or of a build outside a short list of sentences. This is your rule, as a test.
+1. **Milestone M33, "The evidence together".** The clause of the standard also asks how a tool behaves when something around it goes wrong, for a list of its known mistakes, and for a description of how to use it. So: tests of the compiler under bad conditions (a full disk, a C compiler that fails, a build that is killed), `KNOWN-ISSUES.md`, a manual, and one script that runs every check and writes what passed and what was not done.
+2. **A test that reads the documents for claims** (step 27.1): it fails when a document or a message says "qualified", "certified", "compliant" or "safe" of the compiler or of a build outside a short list of sentences. This is your rule, as a test.
 
-**If you do not want them:** M32 can go without touching the others, but for the script of step 32.3.
+**If you do not want them:** M33 can go without touching the others, but for the script of step 33.3.
 
-## 107. The order of the new milestones (2026-12-12, the plan of M26 to M32)
+## 107. The order of the new milestones (2026-12-12, the plan of M27 to M33)
 
 **The question.** Your goal lists four areas. In which order are they built?
 
-**What I chose.** M26 requirements and coverage; M27 strict C; M28 the checked mode with its tests; M29 the validator; M30 the safety profile; M31 the supply chain; M32 the evidence together. Strict C stands before the checked mode because the checked mode writes it through C (entry 100). The supply chain needs nothing of the others and could be first.
+**What I chose.** M27 requirements and coverage; M28 strict C; M29 the checked mode with its tests; M30 the validator; M31 the safety profile; M32 the supply chain; M33 the evidence together. Strict C stands before the checked mode because the checked mode writes it through C (entry 100). The supply chain needs nothing of the others and could be first.
 
-**The versions:** 0.7 after M26, 0.8 after M29, 0.9 after M32, with 0.7.1, 0.7.2, 0.8.1 and 0.8.2 between.
+**The versions:** 0.7 after M27, 0.8 after M30, 0.9 after M33, with 0.7.1, 0.7.2, 0.8.1 and 0.8.2 between.
 
-**The waiting work.** The steps 19.5 to 25.10 come first, as the plan is worked from top to bottom. M26 is large on its own: giving every rule of the spec an identifier and every test its rules is, by my estimate, some two thousand marks and more than five hundred tests to read.
+**The waiting work.** The steps 19.5 to 25.10 come first, as the plan is worked from top to bottom. M27 is large on its own: giving every rule of the spec an identifier and every test its rules is, by my estimate, some two thousand marks and more than five hundred tests to read.
 
-## 108. Strict C: rules of our own for the C that is written (2026-12-12, the plan of M26 to M32)
+## 108. Strict C: rules of our own for the C that is written (2026-12-12, the plan of M27 to M33)
 
 **The question.** The owner wants the C of the C backend to be of the careful kind that safety work expects (one way out of a function, no jump, nothing that depends on a flag of the C compiler), without the repository naming any outside set of rules.
 
@@ -1709,11 +1709,11 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 
 **What this is not.** It is not a statement that the C follows any standard but C11, and the documents do not say so. Whoever needs that for a certain standard runs a validator of that standard over the C, which `-keep` gives them, and judges the result. The rules here were not written to match such a validator, and I do not know how many findings one would have.
 
-**The example** of §22.11 with `-strict-c` is my design and not yet the output of a backend: step 27.2 replaces it by the real one.
+**The example** of §22.11 with `-strict-c` is my design and not yet the output of a backend: step 28.2 replaces it by the real one.
 
 **If you choose otherwise.** A rule more or less is a row of the table in §22.11 and a subtest of `TestStrictC`.
 
-## 109. What "support for Android, iOS and Mac" means, and in which order (2026-12-12, the plan of M33 to M35 and M49 to M51)
+## 109. What "support for Android, iOS and Mac" means, and in which order (2026-12-12, the plan of M34 to M36 and M50 to M52)
 
 **The question.** The owner has an Android phone, an iPhone and a Mac, and wants Varemara to support them, with the steps for the Mac and iOS last, to be worked on a Mac mini.
 
@@ -1724,53 +1724,53 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 
 **What I chose (SPEC §23, O33, P49, P50).** The second. A phone is reached as Go and Rust reach it: the compiler builds a library with functions of C and a header (`-lib`), and the screen is written in Kotlin or Swift. Each phone gets an example app that calls such a library.
 
-**The order:** M33 targets and libraries; M34 Android through C; M35 the native backend for arm64; then, on a Mac, M49 macOS through C, M50 macOS natively, M51 iOS. The first three are worked on this Linux machine. The milestones M36 to M48, which were added later (entry 115), stand between them and the Mac, and a session on Linux stops before step 49.1.
+**The order:** M34 targets and libraries; M35 Android through C; M36 the native backend for arm64; then, on a Mac, M50 macOS through C, M51 macOS natively, M52 iOS. The first three are worked on this Linux machine. The milestones M37 to M49, which were added later (entry 115), stand between them and the Mac, and a session on Linux stops before step 50.1.
 
-**Where they stand in the plan:** after M32, since the plan is worked from top to bottom. If Android matters more to you than the evidence of M26 to M32, M33 and M34 can stand before M26: they need nothing of it. Say so and I move them.
+**Where they stand in the plan:** after M33, since the plan is worked from top to bottom. If Android matters more to you than the evidence of M27 to M33, M34 and M35 can stand before M27: they need nothing of it. Say so and I move them.
 
-**If you choose the first option:** M35 and M50 go, and with them 13 of the 33 steps of these six milestones.
+**If you choose the first option:** M36 and M51 go, and with them 13 of the 33 steps of these six milestones.
 
-## 110. Other systems: what the owner has to install or provide (2026-12-12, the plan of M33 to M35 and M49 to M51)
+## 110. Other systems: what the owner has to install or provide (2026-12-12, the plan of M34 to M36 and M50 to M52)
 
 **On this Linux machine.** There already: `adb`, `sdkmanager`, `qemu-aarch64-static` (an emulator that runs arm64 programs of Linux), and clang and LLVM's tools, which know arm64.
 
 | What | For | How |
 |---|---|---|
-| Android's NDK | every build for Android through C (M34) | **it is there already** (looked at on 2026-12-12 at the owner's word): version 30.0.16248370 under `~/Android/Sdk/ndk`, with clang 21 and the files for Android 5 (API 21) and later. A small C program built for `aarch64-linux-android28` and linked statically ran under `qemu-aarch64-static` with the right output and exit code; a program linked the usual way is aligned for pages of 16 KB by this NDK without a flag. `ANDROID_NDK_HOME` is not set: the compiler will also look under `ANDROID_HOME` (step 34.1) |
-| a device in `adb devices` | running anything on Android. Without one the tests build and do not run | your phone, with "USB debugging" turned on in its developer options and the computer allowed on its screen. `adb devices` lists nothing today. The emulator and three system images for x86-64 are installed, but no virtual device is set up: one for `android/amd64` can be made by the agent at step 34.1 (`avdmanager create avd`, no `sudo`, no licence), and arm64 is tested on the phone |
-| Android's SDK with Gradle | only for building the example app (step 34.5); the library is built without them | Android Studio, or `sdkmanager` and a Gradle |
-| the files of an arm64 Linux (a "sysroot") | only for `linux/arm64` through C (step 33.3); the native backend for arm64 needs none | a directory with the C library of an arm64 Linux; `VAREMARA_SYSROOT_ARM64=<dir>` |
+| Android's NDK | every build for Android through C (M35) | **it is there already** (looked at on 2026-12-12 at the owner's word): version 30.0.16248370 under `~/Android/Sdk/ndk`, with clang 21 and the files for Android 5 (API 21) and later. A small C program built for `aarch64-linux-android28` and linked statically ran under `qemu-aarch64-static` with the right output and exit code; a program linked the usual way is aligned for pages of 16 KB by this NDK without a flag. `ANDROID_NDK_HOME` is not set: the compiler will also look under `ANDROID_HOME` (step 35.1) |
+| a device in `adb devices` | running anything on Android. Without one the tests build and do not run | your phone, with "USB debugging" turned on in its developer options and the computer allowed on its screen. `adb devices` lists nothing today. The emulator and three system images for x86-64 are installed, but no virtual device is set up: one for `android/amd64` can be made by the agent at step 35.1 (`avdmanager create avd`, no `sudo`, no licence), and arm64 is tested on the phone |
+| Android's SDK with Gradle | only for building the example app (step 35.5); the library is built without them | Android Studio, or `sdkmanager` and a Gradle |
+| the files of an arm64 Linux (a "sysroot") | only for `linux/arm64` through C (step 34.3); the native backend for arm64 needs none | a directory with the C library of an arm64 Linux; `VAREMARA_SYSROOT_ARM64=<dir>` |
 
 I do not turn on settings of a phone or accept a licence. Of these, the NDK asks for a licence and is yours to install.
 
-**On the Mac mini (from step 49.1 on).**
+**On the Mac mini (from step 50.1 on).**
 
 | What | For | How |
 |---|---|---|
-| Xcode, with its command-line tools and an iOS simulator | everything of M49 to M51 | the App Store; `xcode-select --install`; one start of Xcode to accept its licence |
+| Xcode, with its command-line tools and an iOS simulator | everything of M50 to M52 | the App Store; `xcode-select --install`; one start of Xcode to accept its licence |
 | Go 1.27 | building the compiler | go.dev, or `brew install go` |
-| the repository, and a new session there | the work | `git clone`; the session on the Mac reads `docs/IMPLEMENTED.md` and goes on at step 49.1. What is in this session's memory and temporary files does not travel, so every Linux step must be published before |
-| Apple's translator for Intel programs | only to run the `darwin/amd64` builds (step 49.4) | `softwareupdate --install-rosetta` |
-| your Apple ID as a team in Xcode | running the example app on your iPhone (step 51.4). I never hold or use it | Xcode, "Signing & Capabilities" |
+| the repository, and a new session there | the work | `git clone`; the session on the Mac reads `docs/IMPLEMENTED.md` and goes on at step 50.1. What is in this session's memory and temporary files does not travel, so every Linux step must be published before |
+| Apple's translator for Intel programs | only to run the `darwin/amd64` builds (step 50.4) | `softwareupdate --install-rosetta` |
+| your Apple ID as a team in Xcode | running the example app on your iPhone (step 52.4). I never hold or use it | Xcode, "Signing & Capabilities" |
 
-## 111. Other systems: the smaller choices (2026-12-12, the plan of M33 to M35 and M49 to M51)
+## 111. Other systems: the smaller choices (2026-12-12, the plan of M34 to M36 and M50 to M52)
 
 **The question.** Choices in SPEC §23 that the owner may want otherwise.
 
 | Choice | What I chose | The other option |
 |---|---|---|
 | The oldest systems | Android 9 (API 28), macOS 12, iOS 15 (P52) | older ones: Android down to API 21 needs other calls for random numbers and for starting programs |
-| Android of 32 bits | not a target | it could follow the word of 32 bits that WebAssembly brings with M45 |
+| Android of 32 bits | not a target | it could follow the word of 32 bits that WebAssembly brings with M46 |
 | A Mac with an Intel processor | through C only | the native x86-64 backend with macOS's file format: four or five steps more |
 | The flag for a library | `-lib static\|shared` | Go's `-buildmode=c-archive\|c-shared` |
 | Names of files | a layer, a system and a processor at the end of the name; the layer of system calls is renamed from `_linux` to `_sys`, so that `_linux` can mean the system as in Go (P51) | keep `_linux` for the layer and find another word for the system |
-| The checked mode natively on arm64 | refused, with a message; through C it works on every target, because the validator reads the C | a second model of a processor in the validator, which is most of M29 again; it is in SPEC §19 as open |
+| The checked mode natively on arm64 | refused, with a message; through C it works on every target, because the validator reads the C | a second model of a processor in the validator, which is most of M30 again; it is in SPEC §19 as open |
 | An app on a phone | Android: a debug build, which Android's own tools sign with their debug key. iOS: the simulator. Running on your iPhone is yours to do in Xcode | nothing here ever signs with a key or an identity of yours |
 | `print` and a panic in a library on Android | to the log of the system, since an app has no error output | lost |
 
-**What I could not check from here.** I have no Mac in this session, so everything about macOS and iOS in the steps is written from what I know of those systems and of how Go builds for them, and the first Mac step (49.1) exists to find what I got wrong. The same holds for the NDK, which is not installed here.
+**What I could not check from here.** I have no Mac in this session, so everything about macOS and iOS in the steps is written from what I know of those systems and of how Go builds for them, and the first Mac step (50.1) exists to find what I got wrong. The same holds for the NDK, which is not installed here.
 
-## 112. The additions to the language, and the one that needed a design (2026-12-12, the plan of M36 to M48)
+## 112. The additions to the language, and the one that needed a design (2026-12-12, the plan of M37 to M49)
 
 **The question.** The owner asked for `init`, embedding, tags of a build, complex numbers, `min`, `max`, `clear` and reflection. Seven of them are Go's and are taken as Go has them (SPEC §24). One does not fit the language as it is without a decision.
 
@@ -1784,11 +1784,11 @@ I do not turn on settings of a phone or accept a licence. Of these, the NDK asks
 
 I chose the second. A program that does not import `reflect` carries nothing of it. `fmt` and `encoding/json` stay as they are and are not rewritten over it. The safety profile refuses a call through it (SP-11).
 
-**Smaller choices.** A tag of a build is a line `//vare:build` with Go's grammar, beside the endings of file names. A complex number is two floats, with the compiler's own functions through C and not C's complex types. Where a port had replaced an embedded struct of Go's API by a named field, Go's API comes back (step 37.4); a program that used the named field still builds.
+**Smaller choices.** A tag of a build is a line `//vare:build` with Go's grammar, beside the endings of file names. A complex number is two floats, with the compiler's own functions through C and not C's complex types. Where a port had replaced an embedded struct of Go's API by a named field, Go's API comes back (step 38.4); a program that used the named field still builds.
 
 **Not added:** `recover` (above), `goto`, enums with a checked `switch`, functions as iterators.
 
-## 113. The tools: what each is, and what stays with the owner (2026-12-12, the plan of M36 to M48)
+## 113. The tools: what each is, and what stays with the owner (2026-12-12, the plan of M37 to M49)
 
 **The question.** Nine tools (SPEC §25). The choices in them:
 
@@ -1806,9 +1806,9 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 
 **What stays with you.** I publish nothing to a registry or a server (rule 3 of the steps). A playground for everybody runs strangers' programs, so it needs a machine, a sandbox and somebody who watches it: the page and the server are built, and running one is yours to decide.
 
-**One change of your file.** When the formatter and the linter exist, the "Definition of done" of `CLAUDE.md` should ask for them. Step 41.5 writes the two lines here for you to add.
+**One change of your file.** When the formatter and the linter exist, the "Definition of done" of `CLAUDE.md` should ask for them. Step 42.12 writes the two lines here for you to add.
 
-## 114. Windows, WebAssembly and RISC-V (2026-12-12, the plan of M36 to M48)
+## 114. Windows, WebAssembly and RISC-V (2026-12-12, the plan of M37 to M49)
 
 **The question.** How each of the three is reached, and with what it is tested here.
 
@@ -1819,7 +1819,7 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 | WebAssembly (`wasip1/wasm32`, `js/wasm32`) | through C with clang; no native backend | `node`, which is here | `sudo dnf install lld`, for the linker `wasm-ld` |
 
 **Three things to know.**
-- **WebAssembly has 32 bits.** Until now an `int` and a pointer had 64 bits everywhere. Step 45.1 makes the size a property of the target, through the compiler and the library. It is the largest single piece of this part, and it is also what Android of 32 bits would need.
+- **WebAssembly has 32 bits.** Until now an `int` and a pointer had 64 bits everywhere. Step 46.1 makes the size a property of the target, through the compiler and the library. It is the largest single piece of this part, and it is also what Android of 32 bits would need.
 - **No threads in WebAssembly.** `thread.Start` fails there, as the spec already allows for a system that has no thread to give.
 - **Wine is not Windows.** The tests say what Wine could not run. You have named no Windows machine; if you get one, the same tests run there without Wine.
 
@@ -1831,21 +1831,22 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 
 | Milestones | What | Steps |
 |---|---|---|
-| M26 to M32 | the evidence for qualification | 57 |
-| M33 to M35 | targets (with the tags of a build), Android, the native backend for arm64 | 20 |
-| M36 to M39 | the additions to the language | 15 |
-| M40 | more of the library | 9 |
-| M41 to M44 | the tools, written in Varemara, with the front end that they need | 27 |
-| M45 to M48 | WebAssembly, RISC-V, Windows | 19 |
-| M49 to M51 | on a Mac: macOS, iOS | 14 |
+| M26 | the outcomes of the library (added by entry 119) | 7 |
+| M27 to M33 | the evidence for qualification | 57 |
+| M34 to M36 | targets (with the tags of a build), Android, the native backend for arm64 | 20 |
+| M37 to M40 | the additions to the language | 15 |
+| M41 | more of the library | 9 |
+| M42 to M45 | the tools, written in Varemara, with the front end that they need | 27 |
+| M46 to M49 | WebAssembly, RISC-V, Windows | 19 |
+| M50 to M52 | on a Mac: macOS, iOS | 14 |
 
-That is 161 steps after the ones that are waiting now.
+That is 168 steps after the ones that are waiting now.
 
 **The order inside the new part** follows what needs what: the language before the library (the templates need reflection and embedding) and before the formatter (which must know all of the syntax); the tools before the new targets; and the Mac last, as you asked.
 
-**What I would move, if it were mine to say.** The formatter, the language server and the dependencies (M41, M43, M44) are what somebody who tries the language misses on the first day. They need nothing of M26 to M35 and could stand before them. The evidence for qualification matters only to somebody who already uses the language for such work. Say "tools first" and I reorder; the steps themselves do not change.
+**What I would move, if it were mine to say.** The formatter, the language server and the dependencies (M42, M44, M45) are what somebody who tries the language misses on the first day. They need nothing of M27 to M36 and could stand before them. The evidence for qualification matters only to somebody who already uses the language for such work. Say "tools first" and I reorder; the steps themselves do not change.
 
-## 116. The tools are written in Varemara: what that takes (2026-12-12, the plan of M41 to M44)
+## 116. The tools are written in Varemara: what that takes (2026-12-12, the plan of M42 to M45)
 
 **The question.** The owner wants the tools of SPEC §25 written in Varemara and not in Go. A formatter needs a parser, and a linter, the documentation tool and the language server need the checker of types. Both exist only in Go, inside the compiler.
 
@@ -1854,21 +1855,21 @@ That is 161 steps after the ones that are waiting now.
 2. **The front end in Varemara** (recommended, P60): the lexer, the parser, the checker of types and the call graph are ported from the compiler's Go code to packages of the library (`vare/token` to `vare/routes`), file by file, and the tools are written over them. It is what Go did with `go/parser` and `go/types`. It is also the first half of a compiler that is written in its own language, should you ever want that.
 3. **Rewrite the compiler's front end in Varemara and drop the Go one.** Then the compiler needs a Varemara compiler to be built. Not asked for, and not planned.
 
-**What I chose.** The second. It adds seven steps to M41 (twelve in place of five).
+**What I chose.** The second. It adds seven steps to M42 (twelve in place of five).
 
-**What it costs, and you should know it:** from M41 on there are two front ends. Every change of the language is made in both, and a test (`internal/frontcompat`) compares them on every file of the repository: tokens, trees, types, diagnostics, and what a function can't do. That test is also new evidence that the compiler's front end is right, since two programs by different routes must say the same.
+**What it costs, and you should know it:** from M42 on there are two front ends. Every change of the language is made in both, and a test (`internal/frontcompat`) compares them on every file of the repository: tokens, trees, types, diagnostics, and what a function can't do. That test is also new evidence that the compiler's front end is right, since two programs by different routes must say the same.
 
-**What stays in Go,** and why: debug information (it is a part of the native backend), the reading of `vare.mod` and the hashes of modules (every build needs them), and the tools of M26 to M32, which work on the compiler's Go code or must share nothing with it.
+**What stays in Go,** and why: debug information (it is a part of the native backend), the reading of `vare.mod` and the hashes of modules (every build needs them), and the tools of M27 to M33, which work on the compiler's Go code or must share nothing with it.
 
 **How a tool reaches a user.** The compiler carries the tools' source as it carries the library. `varemara fmt` builds the formatter the first time, in about the time of any small build, keeps it in the cache, and runs it. So there is still one program to install.
 
-**One more line for `CLAUDE.md`,** which is yours: that a change of the compiler's front end is made in `std/vare/...` in the same step. Step 41.8 writes the sentence here for you to add.
+**One more line for `CLAUDE.md`,** which is yours: that a change of the compiler's front end is made in `std/vare/...` in the same step. Step 42.8 writes the sentence here for you to add.
 
 ## 117. Steps that a smaller model can follow (2026-12-12)
 
 **The question.** The owner asked that the steps be understood by Sonnet 5.5 at high effort.
 
-**What I did.** Every step from 26.1 on has the five fields (Goal, Read, Files, Tasks, Tests), or the fields of a step of the library. The words that the steps use in a special sense are defined once, in the Conventions of the guide ("Words from M26 on", "Tools and the front end in Varemara"); the program `varecheck` is "the validator" everywhere, so that "the checker" means one thing. Then the steps were read by six agents of that model, each with a part of the plan and the repository, which wrote down every place where they would have had to guess.
+**What I did.** Every step from 27.1 on has the five fields (Goal, Read, Files, Tasks, Tests), or the fields of a step of the library. The words that the steps use in a special sense are defined once, in the Conventions of the guide ("Words from M27 on", "Tools and the front end in Varemara"); the program `varecheck` is "the validator" everywhere, so that "the checker" means one thing. Then the steps were read by six agents of that model, each with a part of the plan and the repository, which wrote down every place where they would have had to guess.
 
 **What they found.** Of the 161 steps they judged 46 clear as written. In the other 115 they named about 300 places. Most were of four kinds: a format that a later step or a test reads and that no step fixed (a table, a line of output, a file of a session); a test that could not be decided ("a fixed list", "its time", "where the compiler can see"); something that a step needed from a later step; and a path or a fact that was wrong (three paths in Go's source, a file of Go that is not under `reference/`, a printer of trees that does not exist in Go).
 
@@ -1882,30 +1883,53 @@ That is 161 steps after the ones that are waiting now.
 
 | What | The choice | Why |
 |---|---|---|
-| Tags of a build (`//vare:build`, `-tags`) | moved from M36 to step 33.2 | the steps for Android and macOS need a way to keep a file for Linux out of a build, before M36 |
+| Tags of a build (`//vare:build`, `-tags`) | moved from M37 to step 34.2 | the steps for Android and macOS need a way to keep a file for Linux out of a build, before M37 |
 | The word `unix` in a line of tags | true for Linux, Android, macOS and iOS; `_unix` at the end of a file name chooses nothing | the files that the library has today for "systems like Unix" get the line and keep their names |
 | A program for another system in `run` and `test` | started through a runner of the target (`qemu-aarch64-static`, `adb`, the simulator, `wine`, `node`), or the command of `-exec` | no step said how a test for another system starts its program |
 | The panic handler and `-checked` | a hosted program need not declare one, also with `-checked`: the runtime's own does what SPEC §7 says. A freestanding program and the safety profile still ask for one | every test program runs in the checked variants, and none has a handler |
 | The start of `main` in the safety profile | the first statements that call a start function or assign `context.allocator` or `context.temp`; the compiler seals behind them. A freestanding program calls `runtime.SealStart()` itself | an assignment to `context.allocator` ends with its function (§11.1), so a start function cannot leave the program its allocator: `main` must |
-| The rules of the safety profile in the library | printed for packages of `std` from step 30.8 on | before that step the runtime itself breaks a rule, and no test of the profile could pass |
-| What the validator and the compiler say to each other | `varecheck -json`, the exit codes 0, 1 and other, `varecheck -version` | step 29.8 had no way to read the numbers of the `-v` line |
+| The rules of the safety profile in the library | printed for packages of `std` from step 31.8 on | before that step the runtime itself breaks a rule, and no test of the profile could pass |
+| What the validator and the compiler say to each other | `varecheck -json`, the exit codes 0, 1 and other, `varecheck -version` | step 30.8 had no way to read the numbers of the `-v` line |
 | Exceptions of strict C | a number for each (`E-3`), written by the backend as a comment where it makes one | a test could not tell an exception from a broken rule |
-| The reducer of random programs | cuts the text at the positions of the tree | the compiler has no printer of trees in Go; the one in Varemara comes with M41 |
+| The reducer of random programs | cuts the text at the positions of the tree | the compiler has no printer of trees in Go; the one in Varemara comes with M42 |
 | Functions of a host of WebAssembly | a new directive, `//vare:import <module> <name>` | `//vare:extern` cannot name the module that a function comes from |
 | The example library for the two phones | one package, `examples/applib`, with plain names of C, and a small file of C for Java's names | the example for iOS said "the library of the Android example", which had Java's names in it |
-| Windows | from Windows 10; MinGW's names for libraries; the executable that the compiler writes alone has a fixed address | the calls for waiting on a word need it; the fixed address is the smaller first step, and step 48.3 writes the question of an image that can move |
-| A function of C with `...` | a new directive, `//vare:variadic <n>`, beside `//vare:extern` (step 49.2) | on Apple's arm64 the arguments behind the `...` go on the stack; the runtime's fixed declaration of `open` would call it wrongly there, through C too |
-| Frameworks of macOS and iOS | `//vare:link` takes `-framework <name>` on those two systems (step 49.3) | the certificates of the system are behind Apple's Security framework |
+| Windows | from Windows 10; MinGW's names for libraries; the executable that the compiler writes alone has a fixed address | the calls for waiting on a word need it; the fixed address is the smaller first step, and step 49.3 writes the question of an image that can move |
+| A function of C with `...` | a new directive, `//vare:variadic <n>`, beside `//vare:extern` (step 50.2) | on Apple's arm64 the arguments behind the `...` go on the stack; the runtime's fixed declaration of `open` would call it wrongly there, through C too |
+| Frameworks of macOS and iOS | `//vare:link` takes `-framework <name>` on those two systems (step 50.3) | the certificates of the system are behind Apple's Security framework |
 | A native program with C files in the checked mode | the validator reads the object file of the native backend, before the C compiler links; the link is not shown | the linked file has code that is not the compiler's |
 | The seal of the safety profile | every request to the heap or for pages panics after the start, also one that the layer could serve from memory that it holds | the moment of the panic must be the same in every layer |
-| Counters in the runtime | `-coverpkg <import paths>` names packages of the library that get counters | step 30.9 measures the runtime in every test program, and counters went only into the program's own module |
-| Tests on WebAssembly | `varemara test` starts the module once for each test, and puts the report together (step 45.3) | `testing` ends a failed test by a jump, and WebAssembly has none without a C library |
+| Counters in the runtime | `-coverpkg <import paths>` names packages of the library that get counters | step 31.9 measures the runtime in every test program, and counters went only into the program's own module |
+| Tests on WebAssembly | `varemara test` starts the module once for each test, and puts the report together (step 46.3) | `testing` ends a failed test by a jump, and WebAssembly has none without a C library |
 | What a system cannot do | the layer returns `ENOSYS` and the packages use the tags that they have; only `exec.Cmd.Start` gets `Unsupported`, in a file for that system | a tag that only WebAssembly or iOS can make would be a tag without a test on Linux |
 | Functions of Windows | declared with `//vare:import <library> <name>`; memory over the system's heap; the jump of `testing` as assembly | the executable that the compiler writes alone must know the library of every function, and MinGW's library names are not the system's |
-| The stack on Windows | a function with a frame of more than a page touches every page on the way down (step 48.1) | the system grows a stack one page at a time; `wine` forgives what Windows does not |
+| The stack on Windows | a function with a frame of more than a page touches every page on the way down (step 49.1) | the system grows a stack one page at a time; `wine` forgives what Windows does not |
 | `complex64` | multiplied in `float64` and divided as `complex128`, as Go's compiler does | the golden outputs are Go's bits |
 | `signal.NotifyCancel` | returns a value with the method `Stop` | a function that uses local variables cannot be returned (§5.2) |
-| The names of hosts in HTTP/2 | `idna.ToASCII` for names of ASCII only; another name fails (step 40.8, which writes the question of the whole package) | the package needs the tables of two more packages of Go |
+| The names of hosts in HTTP/2 | `idna.ToASCII` for names of ASCII only; another name fails (step 41.8, which writes the question of the whole package) | the package needs the tables of two more packages of Go |
 | A module below the top of a repository | not there yet (SPEC §25.7 said "or a directory of one") | no step had the rules for its tags and its hash |
 | Go files of the compiler | never named `_<system>.go` or `_<processor>.go` | Go would leave such a file out on another machine, and the compiler writes code for every target everywhere |
-| Test programs that are not for a target | a file `skip-targets` with a line for each system or processor (step 46.2), beside `skip-native` and `skip-wasm` | programs with x86-64 assembly or paths of Unix cannot run on RISC-V or Windows |
+| Test programs that are not for a target | a file `skip-targets` with a line for each system or processor (step 47.2), beside `skip-native` and `skip-wasm` | programs with x86-64 assembly or paths of Unix cannot run on RISC-V or Windows |
+
+## 119. The library and the tools on the tree (2026-12-12, the plan of M26)
+
+**The owner's words.** "Both the library and the tools written in varemara, I want them to use the tree, so when a test is recording, every event showing up. Make it an AI guide when an AI is using varemara." Shown three ways of deciding what an event is, the owner took the first: the places where the program touches the outside, the steps of a protocol, and what a tool did. That is SPEC O39 and §17.5.
+
+**Pointers on an event.** The owner asked whether a pointer as a value of an event is a danger when its memory is freed, and whether it should be forbidden. It is forbidden already: a value of `grow`, as of `fail`, is a bool, a number, a string or a tag (§9.2), and a string is copied into the tree. The one pointer left is the tree in `context.fate`, and the rule for it is new (P61): free a tree when nothing can still grow on it, so after the threads that were started under it.
+
+**What I added to the owner's choice,** each a P decision:
+
+| What | The choice | Why |
+|---|---|---|
+| Who grows, when two functions do one thing | the function that calls the layer of the runtime, once (P62). `ReadFile` grows nothing; `File.Read` does | one leaf for one thing that happened. The example that I showed the owner had a leaf of `ReadFile` itself; with this rule the bytes are on the leaves of `File.Read` under it |
+| A failure | no leaf: it is an error with its route | an outcome and a tag of an error cannot share a name (§10.1), and the error already says where it came from |
+| What a value may carry | names, addresses, counts and codes; never content, a secret, a header, a query, the arguments of a program | a recording is dumped to a file and sent to somebody |
+| Packages that never grow | `runtime`, `mem`, `sync`, `destiny`, `testing`, `unsafe` | the tree takes memory and a lock; they would call themselves |
+| `Dump` and `Load` | record nothing below themselves | a write of the recording would grow a leaf on the tree that is being written |
+| How "done" is known | `portcheck -outcomes` prints every exported function that calls the layer and neither grows nor is listed with a reason | "every event" needs a list that a program makes, not a reading |
+| Where it stands in the plan | a milestone of its own, M26, behind the library (M25) and before the evidence; the milestones behind it moved up by one, and the ones on a Mac are still last (M50 to M52) | the evidence of M27 on gives every rule a test and measures coverage, so the library should have its final form first |
+| The AI guide | written by step 26.7, with the rules L1 to L8 that the step spells out | `docs/docs_test.go` compiles every example of the guide, and the library does not grow yet |
+
+**What it costs.** Seven steps. A program that does not record pays one comparison for each `grow`; `-no-fate` takes them out. A test that records a busy program gets many leaves of reads and writes, which `Without` cuts.
+
+**For the owner to say, if wanted otherwise:** that a failure should leave a leaf too (a change of the language); that a write to the standard output should not be an event (it is one now, as every write to a file is); that the tools should write their recording to a file when a variable of the environment asks for it, so that a user can send one with a report of a mistake.
