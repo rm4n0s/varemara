@@ -2628,3 +2628,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The errors of `Certificate.Verify` come as they are,** where Go wraps them in a `CertificateVerificationError`; the certificates that were not verified are not kept.
   - **What a connection keeps of its handshake** is one arena of the connection. What its `Config` points to stays the caller's.
   - **For step 22.3:** `handshake_server_test.go`, `TestCertificateSelection` and `TestBrokenCertificateSkipped`, and the client's tests that need a server.
+
+## 22.3 TLS 1.3, server
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.3-tls-server
+- **Summary:** `tls.Server(conn, config)` answers a client of TLS 1.3: certificates chosen by SNI, `GetCertificate` and `GetConfigForClient`, HelloRetryRequest, ALPN, client certificates with the five values of `ClientAuth`, the key log and the exporter. `ClientHelloInfo.SupportsCertificate` is there for every version. A client that offers no TLS 1.3 gets an alert until step 22.4.
+- **Main files:** `std/crypto/tls/{handshake_server,handshake_server_tls13}.vare`, additions in `common.vare` and `tls.vare`; `handshake_server_test.vare`, `handshake_pair_test.vare`, `testdata/Server-TLSv13-*`; `PORT.md`.
+- **Tests:** 119 in `crypto/tls`. 26 of Go's 28 recordings of the server of TLS 1.3 are replayed. A client of the package talks to a server of the package over the loopback address, and each failure of the server is made there and asked for with its route. Natively, with gcc and the sanitizers, with clang optimized, and with clang and the thread sanitizer.
+- **Deviations and follow-ups:**
+  - **The recordings have session tickets:** question 169.
+  - **No check of `TLS_FALLBACK_SCSV` yet:** it cannot fail with TLS 1.3, and comes with step 22.4.
+  - **`TestRSAPSSKeyError`** of the client's tests, which step 22.2 had passed over, is in this step.
+  - **For step 22.4:** the server's tests of TLS 1.2, `TestDowngradeCanary` and the other client tests of TLS 1.0 to 1.2.

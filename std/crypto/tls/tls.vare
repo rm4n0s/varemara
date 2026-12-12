@@ -26,3 +26,16 @@ import (
 func Client(conn net.Conn, config *Config, a mem.Allocator = context.allocator) *Conn {
 	return newConn(conn, config, true, (*Conn).clientHandshake, a)
 }
+
+// Server returns a new TLS server side connection
+// using conn as the underlying transport.
+// The configuration config must be non-nil and must include
+// at least one certificate or else set GetCertificate.
+//
+// The Conn owns conn from this call on, and is freed as the one of [Client].
+//
+// Allocates: the Conn and what it needs, from a, which has to be safe for
+// several threads when several use the connection. Free frees them and conn.
+func Server(conn net.Conn, config *Config, a mem.Allocator = context.allocator) *Conn {
+	return newConn(conn, config, false, (*Conn).serverHandshake, a)
+}

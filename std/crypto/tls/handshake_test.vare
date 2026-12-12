@@ -253,6 +253,21 @@ func testCertPool(certPEM string, a mem.Allocator) *x509.CertPool {
 	return pool
 }
 
+// testConfigServer returns Go's testConfigServer, as memory of a, which is an
+// arena. (Go has certificates of ML-DSA there too, which come after these.)
+func testConfigServer(a mem.Allocator) *Config {
+	config := new(Config, a)
+	config.Time = testTime
+	certs := make([]Certificate, 4, a)
+	certs[0] = testCertificate(testECDSAP256CertPEM, testECDSAP256KeyPEM, a)
+	certs[1] = testCertificate(testRSA2048CertPEM, testRSA2048KeyPEM, a)
+	certs[2] = testCertificate(testEd25519CertPEM, testEd25519KeyPEM, a)
+	certs[3] = testCertificate(testSNICertPEM, testSNIKeyPEM, a)
+	config.Certificates = certs
+	config.ClientCAs = testCertPool(testClientRootCertPEM, a)
+	return config
+}
+
 // testConfigClient returns Go's testConfigClient, as memory of a, which is an
 // arena.
 func testConfigClient(a mem.Allocator) *Config {

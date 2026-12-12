@@ -2421,3 +2421,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** A `Conn` has a field that only the package can set, `testingOnlyMessage`, which is given each message of the handshake before it is written. The test adds to our ClientHello exactly what Go offers beyond it, takes the key of ML-KEM from the recorded hello, and takes from the random stream the 64 bytes that Go took for it. All 19 `Client-TLSv13-*` files are then replayed, and every byte that the client writes is Go's. The field costs a comparison for each message of a handshake. It is not reachable from outside of the package.
 
 **If you choose otherwise.** New recordings could be made of this port's client with OpenSSL. They would need no hook, and would no longer be a check against Go. Offering what is not implemented is no way: a server could choose it.
+
+## 169. How Go's recorded handshakes are replayed by a server without session tickets (2026-12-12, step 22.3)
+
+**The question.** The plan asks for Go's `Server-TLSv13-*` recordings, and leaves tickets out. Go's server sends a session ticket in every handshake where it may, and the recordings have that record. It also takes 64 random bytes for the keys of its tickets before the handshake, and asks a client for a signature of ML-DSA too. A server without tickets cannot write these files byte for byte.
+
+**What I chose.** The files stay as they are. The test takes the 64 bytes from the random stream, takes the record of the ticket out of the recording, checks with the keys of our server that it is a NewSessionTicket and counts it in the sequence numbers, and adds the three schemes of ML-DSA to the CertificateRequest with the hook of question 168. 26 of the 28 files are replayed, and every other byte that the server writes is Go's. The two that resume a session are left out.
+
+**If you choose otherwise.** A server could send a ticket that it never takes back, only to match the files: it would be code and a promise to the client that the package cannot keep. New recordings made of this port's server with OpenSSL would need none of this, and would no longer be a check against Go.

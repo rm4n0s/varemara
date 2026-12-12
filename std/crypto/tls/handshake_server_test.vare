@@ -1,0 +1,432 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/handshake_server_test.go.
+
+package tls
+
+import (
+	"crypto/internal/rand"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// A serverTest represents a test of the TLS server handshake against a recorded
+// conversation with a reference implementation.
+type serverTest struct {
+	// name is a freeform string identifying the test and the file in which
+	// the expected results are stored.
+	name string
+	// config, if not nil, changes the Config of the server. a is an arena.
+	config func(config *Config, a mem.Allocator)
+	// expectedPeerCert, if not empty, is the certificate that the client
+	// sends, as PEM.
+	expectedPeerCert string
+	// failed, if not nil, says that the handshake fails, and reports whether
+	// err is the failure that was expected.
+	failed func(err error) bool
+	// validate, if not nil, is a function that is called with the
+	// ConnectionState of the resulting connection.
+	validate func(t *testing.T, cs ConnectionState)
+	// noTickets says that Go's server had SessionTicketsDisabled.
+	noTickets bool
+}
+
+// takeTicket removes from the flows of a recording the record with which Go's
+// server gave the client a session ticket, and returns it. This package has no
+// tickets. The ticket is the first record that the server writes under the keys
+// of the application: behind its Finished, or, when it asked for a certificate,
+// behind the Finished of the client.
+func takeTicket(t *testing.T, flows [][]byte, askedForCertificate bool, a mem.Allocator) []byte {
+	at := len(flows) - 3
+	if askedForCertificate {
+		at = len(flows) - 1
+	}
+	flow := flows[at]
+	// The place of the record: the first of the flow, or the last.
+	start := 0
+	for !askedForCertificate && start+recordHeaderLen+(int(flow[start+3])<<8|int(flow[start+4])) < len(flow) {
+		start += recordHeaderLen + (int(flow[start+3])<<8 | int(flow[start+4]))
+	}
+	n := recordHeaderLen + (int(flow[start+3])<<8 | int(flow[start+4]))
+	rest := make([dynamic]byte, a)
+	rest = append(rest, flow[:start]...)
+	rest = append(rest, flow[start+n:]...)
+	flows[at] = rest[:]
+	return flow[start : start+n]
+}
+
+// checkTicket fails the test unless record is a NewSessionTicket under the keys
+// that server writes with, and counts it: the next record of the recording has
+// the next number.
+func checkTicket(t *testing.T, server *Conn, ticket []byte, a mem.Allocator) {
+	var opened halfConn
+	opened.alloc = a
+	opened.version = VersionTLS13
+	opened.setTrafficSecret(cipherSuiteTLS13ByID(server.cipherSuite), server.out.secret())
+	raw := make([dynamic]byte, a)
+	raw = append(raw, ticket...)
+	from, _, typ, _, ok := opened.decrypt(&raw, 0, len(raw))
+	if !ok || typ != recordTypeHandshake || raw[from] != typeNewSessionTicket {
+		t.Fatalf("the record that was taken out is no ticket: %t", ok)
+	}
+	server.out.incSeq()
+}
+
+// offerMLDSA adds to a CertificateRequest the schemes of ML-DSA, which Go's
+// server asks for too.
+func offerMLDSA(msg *certificateRequestMsgTLS13, a mem.Allocator) {
+	schemes := make([dynamic]SignatureScheme, a)
+	schemes = append(schemes, goMLDSASchemes...)
+	schemes = append(schemes, msg.supportedSignatureAlgorithms...)
+	msg.supportedSignatureAlgorithms = schemes[:]
+	certSchemes := make([dynamic]SignatureScheme, a)
+	certSchemes = append(certSchemes, goMLDSASchemes...)
+	certSchemes = append(certSchemes, msg.supportedSignatureAlgorithmsCert...)
+	msg.supportedSignatureAlgorithmsCert = certSchemes[:]
+}
+
+func runServerTestTLS13(t *testing.T, test serverTest) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	random := new(testRandom, a)
+	rand.SetTestingReader(random)
+	defer rand.SetTestingReader(nil)
+
+	flows := loadTestData(t, strings.Concat(a, "Server-TLSv13-", test.name), a)
+	config := testConfigServer(a)
+	if test.config != nil {
+		test.config(config, a)
+	}
+	var ticket []byte
+	if !test.noTickets {
+		// Go's server makes the keys of its tickets before anything else: the
+		// one of Config.SessionTicketKey, and the one that it rotates.
+		ticketKeys := make([]byte, 64, a)
+		if _, err := random.Read(ticketKeys); err != nil {
+			t.Fatalf("random: %v", err)
+		}
+		if test.failed == nil {
+			ticket = takeTicket(t, flows, config.ClientAuth != NoClientCert, a)
+		}
+	}
+
+	conn := new(replayingConn, a)
+	*conn = replayingConn{t: t, flows: flows, reading: true}
+	server := Server(conn, config)
+	defer server.Free()
+	server.testingOnlyMessage = func(msg handshakeMessage) {
+		if certReq, ok := msg.(*certificateRequestMsgTLS13); ok {
+			offerMLDSA(certReq, a)
+		}
+	}
+
+	err := server.Handshake()
+	if test.failed != nil {
+		if err == nil || !test.failed(err) {
+			t.Errorf("%s: expected another failure, got %v", test.name, err)
+		}
+	} else {
+		if err != nil {
+			t.Errorf("%s: error from Server.Handshake: %s", test.name, err.Trace())
+			return
+		}
+		if len(ticket) != 0 {
+			checkTicket(t, server, ticket, a)
+		}
+		if _, err := server.Write(strings.Bytes("hello, world\n", a)); err != nil {
+			t.Errorf("%s: error from Server.Write: %s", test.name, err.Trace())
+		}
+	}
+	if err := server.Close(); err != nil {
+		t.Errorf("%s: Close: %s", test.name, err.Trace())
+	}
+
+	connState := server.ConnectionState()
+	peerCerts := connState.PeerCertificates
+	if test.expectedPeerCert == "" {
+		if len(peerCerts) != 0 {
+			t.Errorf("%s: %d certificates of the client, want none", test.name, len(peerCerts))
+		}
+	} else if len(peerCerts) != 1 || string(view(peerCerts[0].Raw)) != string(view(testPEMBytes(test.expectedPeerCert, a))) {
+		t.Errorf("%s: mismatch on the certificate of the client", test.name)
+	}
+
+	if test.validate != nil && !t.Failed() {
+		test.validate(t, connState)
+	}
+}
+
+func TestHandshakeServerAES128SHA256(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "AES128-SHA256",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkCipherSuite(t, cs, TLS_AES_128_GCM_SHA256)
+		},
+	})
+}
+
+func TestHandshakeServerAES256SHA384(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "AES256-SHA384",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkCipherSuite(t, cs, TLS_AES_256_GCM_SHA384)
+		},
+	})
+}
+
+func TestHandshakeServerCHACHA20SHA256(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "CHACHA20-SHA256",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkCipherSuite(t, cs, TLS_CHACHA20_POLY1305_SHA256)
+		},
+	})
+}
+
+func TestHandshakeServerECDHEECDSAAES(t *testing.T) {
+	runServerTestTLS13(t, serverTest{name: "ECDHE-ECDSA-AES"})
+}
+
+func checkCurveID(t *testing.T, cs ConnectionState, want CurveID) {
+	if cs.CurveID != want {
+		t.Errorf("got curve %d, want %d", uint16(cs.CurveID), uint16(want))
+	}
+}
+
+func TestHandshakeServerX25519(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "X25519",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkCurveID(t, cs, X25519)
+		},
+	})
+}
+
+func TestHandshakeServerP256(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "P256",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkCurveID(t, cs, CurveP256)
+		},
+	})
+}
+
+func preferP256(config *Config, a mem.Allocator) {
+	curves := make([]CurveID, 1, a)
+	curves[0] = CurveP256
+	config.CurvePreferences = curves
+}
+
+func TestHandshakeServerHelloRetryRequest(t *testing.T) {
+	calls, retried := 0, false
+	seen, seenHRR := &calls, &retried
+	runServerTestTLS13(t, serverTest{
+		name: "HelloRetryRequest",
+		config: func(config *Config, a mem.Allocator) {
+			preferP256(config, a)
+			config.GetCertificate = func(hello *ClientHelloInfo) *Certificate cant {
+				*seen++
+				*seenHRR = hello.HelloRetryRequest
+				return nil
+			}
+		},
+		validate: func(t *testing.T, cs ConnectionState) {
+			if !cs.HelloRetryRequest {
+				t.Errorf("expected HelloRetryRequest")
+			}
+		},
+	})
+	if calls != 1 || !retried {
+		t.Errorf("GetCertificate: %d calls, HelloRetryRequest %t", calls, retried)
+	}
+}
+
+func firstCertificate(hello *ClientHelloInfo) *Certificate cant {
+	return &hello.config.Certificates[0]
+}
+
+// TestHandshakeServerKeySharePreference checks that we prefer a key share even
+// if it's later in the CurvePreferences order, and that the client hello HRR
+// field is correctly represented.
+func TestHandshakeServerKeySharePreference(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "KeySharePreference",
+		config: func(config *Config, a mem.Allocator) {
+			preferX25519AndP256(config, a)
+			config.GetCertificate = firstCertificate
+		},
+		validate: func(t *testing.T, cs ConnectionState) {
+			if cs.HelloRetryRequest {
+				t.Errorf("unexpected HelloRetryRequest")
+			}
+		},
+	})
+}
+
+var (
+	proto1AndProto2 = []string{"proto1", "proto2"}
+	proto3Only      = []string{"proto3"}
+	protoH2         = []string{"proto1", "h2", "proto2"}
+)
+
+func checkNegotiatedProtocol(t *testing.T, cs ConnectionState, want string) {
+	if cs.NegotiatedProtocol != want {
+		t.Errorf("got protocol %q, want %q", cs.NegotiatedProtocol, want)
+	}
+}
+
+func TestHandshakeServerALPN(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "ALPN",
+		config: func(config *Config, a mem.Allocator) { config.NextProtos = proto1AndProto2 },
+		// The server's preferences should override the client.
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkNegotiatedProtocol(t, cs, "proto1")
+		},
+	})
+}
+
+func TestHandshakeServerALPNNoMatch(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "ALPN-NoMatch",
+		config: func(config *Config, a mem.Allocator) { config.NextProtos = proto3Only },
+		failed: func(err error) bool {
+			return err.HasRoute(Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello.NoApplicationProtocol)
+		},
+	})
+}
+
+func TestHandshakeServerALPNNotConfigured(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "ALPN-NotConfigured",
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkNegotiatedProtocol(t, cs, "")
+		},
+	})
+}
+
+func TestHandshakeServerALPNFallback(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "ALPN-Fallback",
+		config: func(config *Config, a mem.Allocator) { config.NextProtos = protoH2 },
+		validate: func(t *testing.T, cs ConnectionState) {
+			checkNegotiatedProtocol(t, cs, "")
+		},
+	})
+}
+
+func checkServerName(t *testing.T, cs ConnectionState) {
+	if cs.ServerName != "different.example.com" {
+		t.Errorf("got ServerName %q", cs.ServerName)
+	}
+}
+
+// TestHandshakeServerSNI involves a client sending an SNI extension that
+// matches a later certificate in Config.Certificates. The test verifies that
+// the server correctly selects that certificate.
+func TestHandshakeServerSNI(t *testing.T) {
+	runServerTestTLS13(t, serverTest{name: "SNI", validate: checkServerName})
+}
+
+// TestHandshakeServerSNIGetCertificate is similar to TestHandshakeServerSNI, but
+// tests the dynamic GetCertificate method
+func TestHandshakeServerSNIGetCertificate(t *testing.T) {
+	var sni Certificate
+	cert := &sni
+	runServerTestTLS13(t, serverTest{
+		name: "SNI-GetCertificate",
+		config: func(config *Config, a mem.Allocator) {
+			*cert = config.Certificates[3]
+			config.GetCertificate = func(hello *ClientHelloInfo) *Certificate cant { return cert }
+		},
+		validate: checkServerName,
+	})
+}
+
+func noCertificate(hello *ClientHelloInfo) *Certificate cant { return nil }
+
+// TestHandshakeServerSNIGetCertificateNotFound tests to make sure that when the
+// GetCertificate method doesn't return a cert, we fall back to what's in
+// Certificates.
+func TestHandshakeServerSNIGetCertificateNotFound(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "SNI-GetCertificateNotFound",
+		config: func(config *Config, a mem.Allocator) { config.GetCertificate = noCertificate },
+		validate: checkServerName,
+	})
+}
+
+// Go's server gave a ticket in this handshake.
+func TestServerResumption(t *testing.T) {
+	runServerTestTLS13(t, serverTest{name: "IssueTicket"})
+}
+
+func TestServerResumptionDisabled(t *testing.T) {
+	runServerTestTLS13(t, serverTest{name: "IssueTicketPreDisable"})
+	// The client offers the ticket of the handshake before.
+	runServerTestTLS13(t, serverTest{name: "ResumeDisabled", noTickets: true})
+}
+
+func TestHandshakeServerExportKeyingMaterial(t *testing.T) {
+	runServerTestTLS13(t, serverTest{
+		name: "ExportKeyingMaterial",
+		validate: func(t *testing.T, cs ConnectionState) {
+			km, err := cs.ExportKeyingMaterial("test", nil, 42, context.temp)
+			if err != nil || len(km) != 42 {
+				t.Errorf("ExportKeyingMaterial: %d bytes, %v", len(km), err)
+			}
+		},
+	})
+}
+
+func only1024(config *Config, a mem.Allocator) {
+	certs := make([]Certificate, 1, a)
+	certs[0] = testCertificate(testRSA1024CertPEM, testRSA1024KeyPEM, a)
+	config.Certificates = certs
+}
+
+func TestHandshakeServerRSAPSS(t *testing.T) {
+	// The client sends rsa_pss_rsae_sha512 first, as the test key won't fit,
+	// and we verify the server implementation will disregard the client
+	// preference in that case. See Issue 29793.
+	runServerTestTLS13(t, serverTest{name: "RSA-RSAPSS", config: only1024})
+	runServerTestTLS13(t, serverTest{
+		name:   "RSA-RSAPSS-TooSmall",
+		config: only1024,
+		failed: func(err error) bool {
+			return err.HasRoute(serverHandshakeStateTLS13.pickCertificate->selectSignatureScheme.NoSignatureAlgorithm)
+		},
+	})
+}
+
+func TestHandshakeServerEd25519(t *testing.T) {
+	runServerTestTLS13(t, serverTest{name: "Ed25519"})
+}
+
+func requestClientCert(config *Config, a mem.Allocator) {
+	config.ClientAuth = RequestClientCert
+}
+
+func TestClientAuth(t *testing.T) {
+	runServerTestTLS13(t, serverTest{name: "ClientAuthRequestedNotGiven", config: requestClientCert})
+	runServerTestTLS13(t, serverTest{
+		name:             "ClientAuthRequestedAndGiven",
+		config:           requestClientCert,
+		expectedPeerCert: testClientRSA2048CertPEM,
+	})
+	runServerTestTLS13(t, serverTest{
+		name:             "ClientAuthRequestedAndECDSAGiven",
+		config:           requestClientCert,
+		expectedPeerCert: testClientECDSAP256CertPEM,
+	})
+	runServerTestTLS13(t, serverTest{
+		name:             "ClientAuthRequestedAndEd25519Given",
+		config:           requestClientCert,
+		expectedPeerCert: testClientEd25519CertPEM,
+	})
+}

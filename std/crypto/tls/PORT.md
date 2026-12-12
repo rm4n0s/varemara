@@ -1,10 +1,10 @@
 # `crypto/tls`, ported
 
-Source: Go 1.27.3, `reference/go/src/crypto/tls` (`alert.go`, `auth.go`, `cipher_suites.go`, `common.go`, `common_string.go`, `conn.go`, `defaults.go`, `handshake_client.go`, `handshake_client_tls13.go`, `handshake_messages.go`, `key_schedule.go`, `prf.go`, `tls.go` for `Client`; the tests `auth_test.go`, `certificates_test.go`, `conn_test.go`, `handshake_client_test.go`, `handshake_messages_test.go`, `handshake_test.go`, `key_schedule_test.go`, `prf_test.go`; and the recordings `testdata/Client-TLSv13-*`), BSD 3-Clause, see `third_party/go/LICENSE`. The two packages under it are `std/crypto/internal/tls12` and `std/crypto/internal/tls13`, each with its own PORT.md.
+Source: Go 1.27.3, `reference/go/src/crypto/tls` (`alert.go`, `auth.go`, `cipher_suites.go`, `common.go`, `common_string.go`, `conn.go`, `defaults.go`, `handshake_client.go`, `handshake_client_tls13.go`, `handshake_messages.go`, `handshake_server.go`, `handshake_server_tls13.go`, `key_schedule.go`, `prf.go`, `tls.go` for `Client` and `Server`; the tests `auth_test.go`, `certificates_test.go`, `conn_test.go`, `handshake_client_test.go`, `handshake_messages_test.go`, `handshake_server_test.go`, `handshake_test.go`, `key_schedule_test.go`, `prf_test.go`; and the recordings `testdata/Client-TLSv13-*` and `testdata/Server-TLSv13-*`), BSD 3-Clause, see `third_party/go/LICENSE`. The two packages under it are `std/crypto/internal/tls12` and `std/crypto/internal/tls13`, each with its own PORT.md.
 
 Ported from audited code; this port itself has not been audited.
 
-**The package is not finished.** Step 22.1 brought what is below a handshake: the records with their encryption and the alerts, the messages of the handshake, the key schedule of TLS 1.3 and the pseudo-random function of TLS 1.2. Step 22.2 brought the client of TLS 1.3: `Client` makes a connection with a server that chooses TLS 1.3. A server that chooses TLS 1.2 gets the alert protocol_version, though the client offers it, as Go's does: its handshake comes with step 22.4. `Server`, `Dial` and `Listen` come with the steps 22.3 to 22.5 (section "What the next steps add").
+**The package is not finished.** Step 22.1 brought what is below a handshake: the records with their encryption and the alerts, the messages of the handshake, the key schedule of TLS 1.3 and the pseudo-random function of TLS 1.2. Step 22.2 brought the client of TLS 1.3: `Client` makes a connection with a server that chooses TLS 1.3. Step 22.3 brought the server of TLS 1.3: `Server` answers a client that offers it. There is no TLS 1.2 yet, though the default `Config` allows it, as Go's does: a client that meets a server of TLS 1.2, and a server that meets a client of TLS 1.2, send the alert protocol_version and fail. Its handshake comes with step 22.4. `Dial` and `Listen` come with step 22.5 (section "What the next steps add").
 
 `go run ./cmd/portcheck crypto/tls` prints nothing for this package.
 
@@ -32,8 +32,12 @@ A program names both in a route, where a function need not be exported: `err.Has
 |---|---|---|
 | `net.OpError{Op: "remote error", Err: alert}` | the 33 tags of `remoteAlert`, from `UnexpectedMessage` to `ECHRequired`, and `UnknownAlert` | `alert` |
 | the same, from the handshake of a client | `UnexpectedMessage`, `IllegalParameter` and `ProtocolVersion` of `Conn.clientHandshake`; `ProtocolVersion` of `Conn.pickTLSVersion`; `DecodeError` and `BadCertificate` of `Conn.parsePeerCertificates`; `UnsupportedCertificate` of `Conn.verifyServerCertificate`; `InternalError` of `clientHandshakeStateTLS13.handshake`; the tags with the names of their alerts of `checkServerHelloOrHRR`, `processHelloRetryRequest`, `processServerHello`, `establishHandshakeKeys`, `readServerParameters`, `readServerCertificate` and `readServerFinished` of `clientHandshakeStateTLS13` | `got`, `want`, `version`, `group`, `suite`, `scheme`, `reason` (the text of the error from below) |
+| the same, from the handshake of a server | `ProtocolVersion` of `Conn.serverHandshake`; `UnexpectedMessage` and `ProtocolVersion` of `Conn.readClientHello`; `CertificateRequired` and `UnsupportedCertificate` of `Conn.processCertsFromClient`; `IllegalParameter`, `HandshakeFailure`, `UnsupportedExtension` and `NoApplicationProtocol` of `serverHandshakeStateTLS13.processClientHello`; `MissingExtension` of `pickCertificate`, `UnexpectedMessage` and `IllegalParameter` of `doHelloRetryRequest`, `UnexpectedMessage`, `IllegalParameter` and `DecryptError` of `readClientCertificate`, `UnexpectedMessage` and `DecryptError` of `readClientFinished`, all of `serverHandshakeStateTLS13` | `got`, `want`, `version`, `methods`, `offered`, `shares`, `group`, `length`, `scheme`, `reason` |
+| `tls: client offered only incompatible point formats` | `IncompatiblePointFormats` of `supportsECDHE` | `formats` |
+| the errors of `getCertificate` and of a certificate without a leaf | `NoCertificates` of `Config.getCertificate`, `NoCertificate` of `Certificate.leaf` | |
+| the errors of `ClientHelloInfo.SupportsCertificate` | `NoMutualVersion`, `NoECDHE`, `UnsupportedCurve`, `UnsupportedCertificate` and `NoCipherSuite` of `ClientHelloInfo.SupportsCertificate`, and those of `selectSignatureScheme` and of `x509` | `offered`, `reason`, `curve` |
 | the errors of `makeClientHello` | `NoServerName`, `InvalidNextProtos`, `NoSupportedVersions`, `NoSupportedCurves` of `Conn.makeClientHello` | `length`, `min`, `max` |
-| `CertificateVerificationError`, and the errors of the callbacks of a `Config` | the errors of `x509.Certificate.Verify` and of the callbacks, as they are: the route has `Conn.verifyServerCertificate` | |
+| `CertificateVerificationError`, and the errors of the callbacks of a `Config` | the errors of `x509.Certificate.Verify` and of the callbacks, as they are: the route has `Conn.verifyServerCertificate` in a client, and `Conn.processCertsFromClient`, `Conn.readClientHello`, `Config.getCertificate` or `readClientCertificate` in a server | |
 | the errors of `verifyHandshakeSignature` | `HashUnavailable`, `WrongKeyType`, `Verification`, `UnknownSignatureType`, and those of `crypto/rsa` | `hash`, `want`, `sigType` |
 | the errors of `selectSignatureScheme` and `unsupportedCertificateError` | `UnsupportedCertificate`, `MissingSignatureAlgorithms`, `NoSignatureAlgorithm` of `selectSignatureScheme` | `reason`, `offered` |
 | `tls: chain is not signed by an acceptable CA` | `UnacceptableCA` of `CertificateRequestInfo.SupportsCertificate` | `chain` |
@@ -76,7 +80,10 @@ Everything else comes from below, untouched: the errors of the `net.Conn`, of th
 - **A check that cannot be reached is not there:** Go looks after `supportedSignatureAlgorithms` once more whether the scheme of a CertificateVerify is of PKCS #1 v1.5 or SHA-1.
 - **What a peer sends and nobody asked for, of QUIC and of Encrypted Client Hello, is skipped** where Go sends an alert: these extensions are unknown here.
 - **There is no cache of parsed certificates** (`cache.go`): each connection parses the chain of its peer.
-- **TLS 1.3 alone:** a server that chooses TLS 1.2 gets the alert protocol_version until step 22.4.
+- **TLS 1.3 alone:** a server that chooses TLS 1.2, and a client that offers nothing newer, get the alert protocol_version until step 22.4.
+- **A server sends no session ticket,** so it writes nothing behind the Finished of the client. Go works out what that Finished has to hold in `sendSessionTickets`; here `serverHandshakeStateTLS13.expectClientFinished` does.
+- **The check of `TLS_FALLBACK_SCSV` is not in the handshake of TLS 1.3:** a server that has chosen TLS 1.3 has chosen its newest version, so Go's check never fails there. It comes with step 22.4.
+- **`ClientHelloInfo.SupportsCertificate` does not fall back to a key exchange with RSA,** which this package has not.
 - **The key agreement of TLS 1.3 is in `key_schedule.go`;** `key_agreement.go` has that of TLS 1.2 only, and comes with step 22.4.
 - **`testingOnlyMessage` of a `Conn`** is given every message of the handshake before it is written. The tests use it to send what this package does not offer; a program cannot reach it. Go has variables whose names start with `testingOnly` for the same end.
 - **The nonce of AES-GCM is not checked** for going up, as Go's `gcm.NewGCMForTLS12` and `gcm.NewGCMForTLS13` do for FIPS 140-3. The sequence number goes up by one with every record, and the program ends with Go's panic `TLS: sequence number wraparound` before it begins again. No test reaches that panic: it takes the package itself to set the number. It was looked at once by hand.
@@ -105,9 +112,8 @@ Every message of Go's list is written and read with every field, except:
 
 | What | Step |
 |---|---|
-| `Config.ClientAuth` with `ClientAuthType`, `ClientAuthType.String`, `NoClientCert`, `RequestClientCert`, `RequireAnyClientCert`, `VerifyClientCertIfGiven`, `RequireAndVerifyClientCert`; `Config.ClientCAs`, `Config.GetCertificate`, `Config.GetConfigForClient`; `ClientHelloInfo`, `ClientHelloInfo.SupportsCertificate` | 22.3 |
 | the handshake of TLS 1.2, and the key agreement of a `cipherSuite` | 22.4 |
-| `Server`, `Dial`, `DialWithDialer`, `Dialer`, `Dialer.Dial`, `Listen`, `NewListener`, `LoadX509KeyPair`, `X509KeyPair` | 22.3 and 22.5 |
+| `Dial`, `DialWithDialer`, `Dialer`, `Dialer.Dial`, `Listen`, `NewListener`, `LoadX509KeyPair`, `X509KeyPair` | 22.5 |
 
 ## Left out
 
@@ -141,6 +147,7 @@ Every message of Go's list is written and read with every field, except:
 - What is kept for long has room in the struct itself: the traffic secrets, the Finished messages of tls-unique, and the secrets of the exporter.
 - **What a connection keeps of its handshake** is in one arena of the connection, over its allocator: the certificates of the peer, the verified chains, the staple and the timestamps, and the chain of its own that it sent. `ConnectionState` gives views of it, which are good until `Conn.Free`. The messages, the hello and the transcript are memory of the arena of the handshake.
 - **A `Config` owns nothing.** Its certificates, keys, pools and lists are the caller's, and are there for as long as a connection uses the `Config`. A `ConnectionState` that a callback is given, and a `CertificateRequestInfo`, are good while the callback runs.
+- **What a server gives its callbacks** is good while the callback runs: the `ClientHelloInfo`, with what it points to, is memory of the handshake. What `GetConfigForClient` and `GetCertificate` return stays the caller's, for as long as the connection uses it. `SupportsCertificate` frees what it parses before it returns.
 - `Conn.OCSPResponse` does not allocate: it returns a view of what the connection keeps.
 - `CipherSuites` does not allocate: it returns a table of the package.
 - `CipherSuiteName(id, a)`, `VersionName(version, a)`, `CurveID.String(a)` and `SignatureScheme.String(a)` allocate the name, which the caller frees with `strings.Free(s, a)`.
@@ -150,7 +157,7 @@ Free zeroes nothing, here as in Go. The arena of a handshake has secrets in it w
 
 ## SIMD
 
-Nothing of its own. The work of a record is in `crypto/aes` with GCM, ChaCha20 and Poly1305, and the one of a handshake in SHA-2 and the curves. The scan for the padding in `halfConn.decrypt` is a loop over bytes, which ends at the first one that is not zero: one step for a record without padding, which is nearly every record.
+Nothing of its own. The work of a record is in `crypto/aes` with GCM, ChaCha20 and Poly1305, and the one of a handshake in SHA-2 and the curves. The scan for the padding in `halfConn.decrypt` is a loop over bytes, which ends at the first one that is not zero: one step for a record without padding, which is nearly every record. The loops of a handshake, as the one of `illegalClientHelloChange`, go over the lists of a ClientHello, which are short.
 
 ## Tests
 
@@ -159,22 +166,34 @@ Nothing of its own. The work of a record is in `crypto/aes` with GCM, ChaCha20 a
 | `handshake_messages_test.go` | 6 | 5 | `TestECHRemoveOuterPSK` (Encrypted Client Hello); the case `SessionState` of the others |
 | `key_schedule_test.go` | 2 | 2 | |
 | `prf_test.go` | 2 | 1 | `TestSplitPreMasterSecret` (TLS 1.0). The vectors of `TestKeysFromPreMasterSecret` are those of TLS 1.0 with RC4: here are ones for TLS 1.2, made with Go's functions |
-| `conn_test.go` | 11 | 5 | `TestRoundUp`, `TestRemovePadding`, `TestDynamicRecordSizingWithStreamCipher`, `TestDynamicRecordSizingWithCBC` (CBC and RC4); `TestCertificateSelection`, `TestBrokenCertificateSkipped` (step 22.3) |
+| `conn_test.go` | 11 | 7 | `TestRoundUp`, `TestRemovePadding`, `TestDynamicRecordSizingWithStreamCipher`, `TestDynamicRecordSizingWithCBC` (CBC and RC4). Of `TestBrokenCertificateSkipped` the case of `BuildNameToCertificate` |
 | `auth_test.go` | 3 | 2 | `TestLegacyTypeAndHash` (TLS 1.0 and 1.1); in the cases of `TestSignatureSelection`, those of ML-DSA and of GODEBUG tlssha1=1 |
-| `handshake_client_test.go` | 57 | 20: the client's cases of TLS 1.3, `TestHostnameInSNI`, `TestHandshakeRSATooBig`, `TestCloseClientConnectionOnIdleServer`, `TestTLS13OnlyClientHelloCipherSuite` | those of TLS 1.0 to 1.2 (step 22.4); those that need a server of the same package (step 22.3); those of tickets, renegotiation and Encrypted Client Hello |
+| `handshake_client_test.go` | 57 | 29: the client's cases of TLS 1.3, and among them those that need a server of the same package | 18 of TLS 1.0 to 1.2 (step 22.4); 3 of tickets; 4 of renegotiation; 2 of Encrypted Client Hello; `TestClientHandshakeContextCancellation` (P33) |
+| `handshake_server_test.go` | 61 | 36: the server's cases of TLS 1.3, and those of a ClientHello that a server cannot take | 18 of TLS 1.0 to 1.2 (step 22.4); 4 of resumption; `TestHandshakeContextHierarchy` and `TestServerHandshakeContextCancellation` (P33); `TestCloneHash` (the function is for pre-shared keys) |
+| `handshake_test.go` | 5 | 4 | `TestMain`, which starts the recording of new flows |
+
+A Go test with several cases may be cases of a table here, under another name. `TestCertificateSelection` expects for `foo.example.com` the certificate of the wildcard, which stands before the one of that name: there is no `NameToCertificate`. `TestAESCipherReorderingTLS13` has the cases of a server without AES in its processor, `TestHandshakeRace` 8 connections and not 32.
 
 ### The recordings
 
 `testdata` has Go's 19 recordings `Client-TLSv13-*` as they are, and all of them are replayed: the client writes every byte that Go's client wrote. For that the test gives the client what Go's tests give theirs: the keys and certificates of `certificates_test.go` (`testcert_test.vare`), the time, and the random bytes of `testing/cryptotest.SetGlobalRandom` (the first 1024 of them are a constant in `handshake_test.vare`).
 
+`testdata` has 26 of Go's 28 recordings `Server-TLSv13-*` as they are, and all of them are replayed: the server writes every byte that Go's server wrote, but for one record. `Server-TLSv13-Resume` and `Server-TLSv13-Resume-HelloRetryRequest` are left out: they resume a session with a ticket. Go's server differs from this one in three ways, which the test makes up for:
+
+- It takes 64 random bytes for the keys of its tickets before anything else: the test takes them too.
+- It sends a session ticket. The test takes that record out of the recording, opens it with the keys of this server to see that it is a NewSessionTicket, and counts it in the sequence numbers.
+- It asks a client for a signature of ML-DSA too: the test adds the three schemes to the CertificateRequest.
+
 **Go's client offers what this package does not have,** and the server signs the hello that it got. So the test adds to the hello of this package the four suites with CBC, the three schemes of ML-DSA, the three groups with ML-KEM with the key share of X25519MLKEM768 (its key of ML-KEM is copied from the recording, and the 64 bytes that Go took for it are taken from the random stream), and, in the three recordings where Go's `Config` allows TLS 1.0, the versions 1.1 and 1.0. Everything else of the hello and of what follows is this package's. The server of every recording chose X25519 or P-256 and a suite of TLS 1.3.
 
 `handshake_errors_test.vare` uses the recordings as a server that lies: it changes one message on the way, seals it with the key that the client has, and asks for the route of the failure.
 
-- The tests of `conn_test.go` run with `testHandshake`, which gives both sides the same keys without a message: there is no handshake yet.
+- The tests of `conn_test.go` run with `testHandshake`, which gives both sides the same keys without a message: they test the records with every suite, also with those of TLS 1.2.
 - Go compares messages with `reflect.DeepEqual`; here they are compared as `fmt` prints them, with all fields. Go starts `TestMarshalUnmarshal` with the time; here it starts with a constant, so that every run is the same.
 
-In `handshake_errors_test.vare` are the failures of a client, each with its route. 31 tests are of the records and the messages, in `varemara_test.vare`, and 75 are in the package in all. Among those 31, for each of the nine suites: both directions of a connection over `net.Pipe` at once (`TestRecordsOverPipe`); records in pieces (`TestFragments`); every bit of a record changed (`TestChangedBit`); records that are repeated, missing and out of order (`TestSequence`); sequence numbers over the places where a byte is full (`TestSequenceRunsOn`); and the records that Go makes of the same keys (`TestRecordVectors`, for six of the nine: the others differ in their number only). `TestRFC8448Messages` reads the ClientHello and the ServerHello of RFC 8448, Section 3, and derives the keys of the server from them.
+In `handshake_errors_test.vare` are the failures of a client, each with its route. 31 tests are of the records and the messages, in `varemara_test.vare`, and 119 are in the package in all. Among those 31, for each of the nine suites: both directions of a connection over `net.Pipe` at once (`TestRecordsOverPipe`); records in pieces (`TestFragments`); every bit of a record changed (`TestChangedBit`); records that are repeated, missing and out of order (`TestSequence`); sequence numbers over the places where a byte is full (`TestSequenceRunsOn`); and the records that Go makes of the same keys (`TestRecordVectors`, for six of the nine: the others differ in their number only). `TestRFC8448Messages` reads the ClientHello and the ServerHello of RFC 8448, Section 3, and derives the keys of the server from them.
+
+In `handshake_pair_test.vare` a client of this package talks to a server of this package over the loopback address: handshakes that succeed, with both sides asked for the same state and the same exported secrets, and the failures of a server, each with its route. Go's tests that have both sides are there.
 
 `testdata/run/22.1-names` uses the exported names from a program.
 

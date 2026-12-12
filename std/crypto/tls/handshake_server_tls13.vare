@@ -1,0 +1,577 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/handshake_server_tls13.go.
+
+package tls
+
+import (
+	"crypto"
+	"crypto/hmac"
+	"crypto/internal/tls13"
+	"crypto/rsa"
+	"hash"
+	"io"
+	"mem"
+	"strings"
+)
+
+// A serverHandshakeStateTLS13 is what a handshake of a server with TLS 1.3 has.
+// All of it is memory of the handshake.
+type serverHandshakeStateTLS13 struct {
+	c               *Conn
+	clientHello     *clientHelloMsg
+	hello           *serverHelloMsg
+	sentDummyCCS    bool
+	suite           *cipherSuiteTLS13
+	cert            *Certificate
+	sigAlg          SignatureScheme
+	sharedKey       []byte
+	handshakeSecret tls13.HandshakeSecret
+	masterSecret    tls13.MasterSecret
+	trafficSecret   []byte // client_application_traffic_secret_0
+	transcript      hash.Hash
+	clientFinished  []byte
+}
+
+func (hs *serverHandshakeStateTLS13) handshake(a mem.Allocator) cant {
+	c := hs.c
+
+	// For an overview of the TLS 1.3 handshake, see RFC 8446, Section 2.
+	try hs.processClientHello(a)
+	try hs.pickCertificate(a)
+	c.buffering = true
+	try hs.sendServerParameters(a)
+	try hs.sendServerCertificate(a)
+	try hs.sendServerFinished(a)
+	// Note that at this point we could start sending application data without
+	// waiting for the client's second flight, but the application might not
+	// expect the lack of replay protection of the ClientHello parameters.
+	try c.flush()
+	try hs.readClientCertificate(a)
+	try hs.readClientFinished(a)
+
+	c.isHandshakeComplete.Store(true)
+}
+
+func (hs *serverHandshakeStateTLS13) processClientHello(a mem.Allocator) cant IllegalParameter, HandshakeFailure, UnsupportedExtension, NoApplicationProtocol {
+	c := hs.c
+
+	hs.hello = new(serverHelloMsg, a)
+
+	// TLS 1.3 froze the ServerHello.legacy_version field, and uses
+	// supported_versions instead. See RFC 8446, sections 4.1.3 and 4.2.1.
+	hs.hello.vers = VersionTLS12
+	hs.hello.supportedVersion = c.vers
+
+	if len(hs.clientHello.supportedVersions) == 0 {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail IllegalParameter("tls: client used the legacy version field to negotiate TLS 1.3")
+	}
+
+	if len(hs.clientHello.compressionMethods) != 1 ||
+		hs.clientHello.compressionMethods[0] != compressionNone {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail IllegalParameter("tls: TLS 1.3 client supports illegal compression methods", methods: len(hs.clientHello.compressionMethods))
+	}
+
+	hs.hello.random = make([]byte, 32, a)
+	_, randErr := io.ReadFull(c.config.rand(), hs.hello.random)
+	if randErr != nil {
+		_ = c.sendAlert(alertInternalError)
+		fail randErr
+	}
+
+	if len(hs.clientHello.secureRenegotiation) != 0 {
+		_ = c.sendAlert(alertHandshakeFailure)
+		fail HandshakeFailure("tls: initial handshake had non-empty renegotiation extension")
+	}
+
+	if hs.clientHello.earlyData {
+		// See RFC 8446, Section 4.2.10 for the complicated behavior required
+		// here. The scenario is that a different server at our address offered
+		// to accept early data in the past, which we can't handle. For now, all
+		// 0-RTT enabled session tickets need to expire before a Go server can
+		// replace a server or join a pool. That's the same requirement that
+		// applies to mixing or replacing with any TLS 1.2 server.
+		_ = c.sendAlert(alertUnsupportedExtension)
+		fail UnsupportedExtension("tls: client sent unexpected early data")
+	}
+
+	hs.hello.sessionId = hs.clientHello.sessionId
+	hs.hello.compressionMethod = compressionNone
+
+	preferenceList := defaultCipherSuitesTLS13
+	if !hasAESGCMHardwareSupport || !isAESGCMPreferred(hs.clientHello.cipherSuites) {
+		preferenceList = defaultCipherSuitesTLS13NoAES
+	}
+	for _, suiteID := range preferenceList {
+		hs.suite = mutualCipherSuiteTLS13(hs.clientHello.cipherSuites, suiteID)
+		if hs.suite != nil {
+			break
+		}
+	}
+	if hs.suite == nil {
+		_ = c.sendAlert(alertHandshakeFailure)
+		fail HandshakeFailure("tls: no cipher suite supported by both client and server", offered: len(hs.clientHello.cipherSuites))
+	}
+	c.cipherSuite = hs.suite.id
+	hs.hello.cipherSuite = hs.suite.id
+	hs.transcript = hs.suite.hash.New(a)
+
+	// If the client sent a key share for a group we support, use that, to avoid
+	// a HelloRetryRequest round-trip. Otherwise, pick in our fixed preference
+	// order.
+	selectedGroup := CurveID(0)
+	var clientKeyShare *keyShare
+	for _, group := range c.config.curvePreferences(a) {
+		if !slicesContain(hs.clientHello.supportedCurves, group) {
+			continue
+		}
+		if selectedGroup == 0 {
+			selectedGroup = group
+		}
+		for i := range hs.clientHello.keyShares {
+			if hs.clientHello.keyShares[i].group == group {
+				selectedGroup = group
+				clientKeyShare = &hs.clientHello.keyShares[i]
+				break
+			}
+		}
+		if clientKeyShare != nil {
+			break
+		}
+	}
+	if selectedGroup == 0 {
+		_ = c.sendAlert(alertHandshakeFailure)
+		fail HandshakeFailure("tls: no key exchanges supported by both client and server", offered: len(hs.clientHello.supportedCurves))
+	}
+	if clientKeyShare == nil {
+		clientKeyShare = try hs.doHelloRetryRequest(selectedGroup, a)
+	}
+	c.curveID = selectedGroup
+
+	ke, keErr := keyExchangeForCurveID(selectedGroup)
+	if keErr != nil {
+		_ = c.sendAlert(alertInternalError)
+		fail keErr
+	}
+	sharedKey, serverShare, err := ke.serverSharedSecret(c.config.rand(), clientKeyShare.data, a)
+	if err != nil {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail IllegalParameter("tls: invalid client key share", reason: err.Message)
+	}
+	hs.sharedKey, hs.hello.serverShare = sharedKey, serverShare
+
+	selectedProto, ok := negotiateALPN(c.config.NextProtos, hs.clientHello.alpnProtocols)
+	if !ok {
+		_ = c.sendAlert(alertNoApplicationProtocol)
+		fail NoApplicationProtocol("tls: client requested unsupported application protocols", offered: len(hs.clientHello.alpnProtocols))
+	}
+	c.clientProtocol = strings.Clone(selectedProto, c.alloc)
+
+	c.serverName = strings.Clone(hs.clientHello.serverName, c.alloc)
+}
+
+func slicesContain(list []CurveID, v CurveID) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func (hs *serverHandshakeStateTLS13) pickCertificate(a mem.Allocator) cant MissingExtension {
+	c := hs.c
+
+	// signature_algorithms is required in TLS 1.3. See RFC 8446, Section 4.2.3.
+	if len(hs.clientHello.supportedSignatureAlgorithms) == 0 {
+		_ = c.sendAlert(alertMissingExtension)
+		fail MissingExtension("tls: client sent no signature_algorithms extension")
+	}
+
+	certificate, err := c.config.getCertificate(clientHelloInfo(c, hs.clientHello, a))
+	if err != nil {
+		if err.HasRoute(Config.getCertificate.NoCertificates) {
+			_ = c.sendAlert(alertUnrecognizedName)
+		} else {
+			_ = c.sendAlert(alertInternalError)
+		}
+		fail err
+	}
+	c.localCertificate = c.keepList(certificate.Certificate)
+	sigAlg, sigErr := selectSignatureScheme(c.vers, certificate, hs.clientHello.supportedSignatureAlgorithms, a)
+	if sigErr != nil {
+		// getCertificate returned a certificate that is unsupported or
+		// incompatible with the client's signature algorithms.
+		_ = c.sendAlert(alertHandshakeFailure)
+		fail sigErr
+	}
+	hs.sigAlg = sigAlg
+	hs.cert = certificate
+}
+
+// sendDummyChangeCipherSpec sends a ChangeCipherSpec record for compatibility
+// with middleboxes that didn't implement TLS correctly. See RFC 8446, Appendix D.4.
+func (hs *serverHandshakeStateTLS13) sendDummyChangeCipherSpec() cant {
+	if hs.sentDummyCCS {
+		return
+	}
+	hs.sentDummyCCS = true
+
+	try hs.c.writeChangeCipherRecord()
+}
+
+func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID, a mem.Allocator) *keyShare cant UnexpectedMessage, IllegalParameter {
+	c := hs.c
+
+	// Make sure the client didn't send extra handshake messages alongside
+	// their initial client_hello. If they sent two client_hello messages,
+	// we will consume the second before they respond to the server_hello.
+	if c.hand.Len() != 0 {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: handshake buffer not empty before HelloRetryRequest", length: c.hand.Len())
+	}
+
+	// The first ClientHello gets double-hashed into the transcript upon a
+	// HelloRetryRequest. See RFC 8446, Section 4.4.1.
+	try transcriptMsg(hs.clientHello, hs.transcript, a)
+	chHash := hs.transcript.Sum(make([dynamic]byte, a))
+	hs.transcript.Reset()
+	header := [4]byte{typeMessageHash, 0, 0, uint8(len(chHash))}
+	_ = try hs.transcript.Write(header[:])
+	_ = try hs.transcript.Write(chHash[:])
+
+	helloRetryRequest := new(serverHelloMsg, a)
+	*helloRetryRequest = serverHelloMsg{
+		vers:              hs.hello.vers,
+		random:            helloRetryRequestRandom,
+		sessionId:         hs.hello.sessionId,
+		cipherSuite:       hs.hello.cipherSuite,
+		compressionMethod: hs.hello.compressionMethod,
+		supportedVersion:  hs.hello.supportedVersion,
+		selectedGroup:     selectedGroup,
+	}
+
+	try c.writeHandshakeRecord(helloRetryRequest, hs.transcript, a)
+
+	try hs.sendDummyChangeCipherSpec()
+
+	// clientHelloMsg is not included in the transcript.
+	msg := try c.readHandshake(nil, a)
+
+	clientHello, ok := msg.(*clientHelloMsg)
+	if !ok {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "ClientHello")
+	}
+
+	if len(clientHello.keyShares) != 1 {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail IllegalParameter("tls: client didn't send one key share in second ClientHello", shares: len(clientHello.keyShares))
+	}
+	ks := &clientHello.keyShares[0]
+
+	if ks.group != selectedGroup {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail IllegalParameter("tls: client sent unexpected key share in second ClientHello", group: uint16(ks.group))
+	}
+
+	if clientHello.earlyData {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail IllegalParameter("tls: client indicated early data in second ClientHello")
+	}
+
+	if illegalClientHelloChange(clientHello, hs.clientHello) {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail IllegalParameter("tls: client illegally modified second ClientHello")
+	}
+
+	c.didHRR = true
+	hs.clientHello = clientHello
+	return ks
+}
+
+// illegalClientHelloChange reports whether the two ClientHello messages are
+// different, with the exception of the changes allowed before and after a
+// HelloRetryRequest. See RFC 8446, Section 4.1.2.
+func illegalClientHelloChange(ch, ch1 *clientHelloMsg) bool {
+	if len(ch.supportedVersions) != len(ch1.supportedVersions) ||
+		len(ch.cipherSuites) != len(ch1.cipherSuites) ||
+		len(ch.supportedCurves) != len(ch1.supportedCurves) ||
+		len(ch.supportedSignatureAlgorithms) != len(ch1.supportedSignatureAlgorithms) ||
+		len(ch.supportedSignatureAlgorithmsCert) != len(ch1.supportedSignatureAlgorithmsCert) ||
+		len(ch.alpnProtocols) != len(ch1.alpnProtocols) {
+		return true
+	}
+	for i := range ch.supportedVersions {
+		if ch.supportedVersions[i] != ch1.supportedVersions[i] {
+			return true
+		}
+	}
+	for i := range ch.cipherSuites {
+		if ch.cipherSuites[i] != ch1.cipherSuites[i] {
+			return true
+		}
+	}
+	for i := range ch.supportedCurves {
+		if ch.supportedCurves[i] != ch1.supportedCurves[i] {
+			return true
+		}
+	}
+	for i := range ch.supportedSignatureAlgorithms {
+		if ch.supportedSignatureAlgorithms[i] != ch1.supportedSignatureAlgorithms[i] {
+			return true
+		}
+	}
+	for i := range ch.supportedSignatureAlgorithmsCert {
+		if ch.supportedSignatureAlgorithmsCert[i] != ch1.supportedSignatureAlgorithmsCert[i] {
+			return true
+		}
+	}
+	for i := range ch.alpnProtocols {
+		if ch.alpnProtocols[i] != ch1.alpnProtocols[i] {
+			return true
+		}
+	}
+	return ch.vers != ch1.vers ||
+		view(ch.random) != view(ch1.random) ||
+		view(ch.sessionId) != view(ch1.sessionId) ||
+		view(ch.compressionMethods) != view(ch1.compressionMethods) ||
+		ch.serverName != ch1.serverName ||
+		ch.ocspStapling != ch1.ocspStapling ||
+		view(ch.supportedPoints) != view(ch1.supportedPoints) ||
+		ch.ticketSupported != ch1.ticketSupported ||
+		view(ch.sessionTicket) != view(ch1.sessionTicket) ||
+		ch.secureRenegotiationSupported != ch1.secureRenegotiationSupported ||
+		view(ch.secureRenegotiation) != view(ch1.secureRenegotiation) ||
+		ch.scts != ch1.scts ||
+		view(ch.cookie) != view(ch1.cookie) ||
+		view(ch.pskModes) != view(ch1.pskModes)
+}
+
+func (hs *serverHandshakeStateTLS13) sendServerParameters(a mem.Allocator) cant {
+	c := hs.c
+
+	try transcriptMsg(hs.clientHello, hs.transcript, a)
+
+	try c.writeHandshakeRecord(hs.hello, hs.transcript, a)
+
+	try hs.sendDummyChangeCipherSpec()
+
+	earlySecret := tls13.NewEarlySecret(hs.suite.hash, nil)
+	hs.handshakeSecret = earlySecret.HandshakeSecret(hs.sharedKey)
+
+	serverSecret := hs.handshakeSecret.ServerHandshakeTrafficSecret(hs.transcript, a)
+	c.setWriteTrafficSecret(hs.suite, serverSecret)
+	clientSecret := hs.handshakeSecret.ClientHandshakeTrafficSecret(hs.transcript, a)
+	try c.setReadTrafficSecret(hs.suite, clientSecret)
+
+	err := c.config.writeKeyLog(keyLogLabelClientHandshake, hs.clientHello.random, clientSecret)
+	if err != nil {
+		_ = c.sendAlert(alertInternalError)
+		fail err
+	}
+	err = c.config.writeKeyLog(keyLogLabelServerHandshake, hs.clientHello.random, serverSecret)
+	if err != nil {
+		_ = c.sendAlert(alertInternalError)
+		fail err
+	}
+
+	encryptedExtensions := new(encryptedExtensionsMsg, a)
+	encryptedExtensions.alpnProtocol = c.clientProtocol
+	encryptedExtensions.serverNameAck = hs.clientHello.serverName != ""
+
+	try c.writeHandshakeRecord(encryptedExtensions, hs.transcript, a)
+}
+
+func (hs *serverHandshakeStateTLS13) requestClientCert() bool {
+	return hs.c.config.ClientAuth >= RequestClientCert
+}
+
+func (hs *serverHandshakeStateTLS13) sendServerCertificate(a mem.Allocator) cant {
+	c := hs.c
+
+	if hs.requestClientCert() {
+		// Request a client certificate
+		certReq := new(certificateRequestMsgTLS13, a)
+		certReq.ocspStapling = true
+		certReq.scts = true
+		certReq.supportedSignatureAlgorithms = supportedSignatureAlgorithms(c.vers, c.vers, a)
+		certReq.supportedSignatureAlgorithmsCert = supportedSignatureAlgorithmsCert(c.vers, c.vers, a)
+		if c.config.ClientCAs != nil {
+			certReq.certificateAuthorities = c.config.ClientCAs.Subjects(a)
+		}
+
+		try c.writeHandshakeRecord(certReq, hs.transcript, a)
+	}
+
+	certMsg := new(certificateMsgTLS13, a)
+
+	certMsg.certificate = *hs.cert
+	certMsg.scts = hs.clientHello.scts && len(hs.cert.SignedCertificateTimestamps) > 0
+	certMsg.ocspStapling = hs.clientHello.ocspStapling && len(hs.cert.OCSPStaple) > 0
+
+	try c.writeHandshakeRecord(certMsg, hs.transcript, a)
+
+	certVerifyMsg := new(certificateVerifyMsg, a)
+	certVerifyMsg.signatureAlgorithm = hs.sigAlg
+
+	sigType, sigHash := try typeAndHashFromSignatureScheme(hs.sigAlg)
+
+	signed := signedMessage(serverSignatureContext, hs.transcript, a)
+	// selectSignatureScheme chose a scheme of the key, so it is a Signer.
+	signer := hs.cert.PrivateKey.(crypto.Signer)
+	pss := rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: sigHash}
+	var signOpts crypto.SignerOpts = sigHash
+	if sigType == signatureRSAPSS {
+		signOpts = &pss
+	}
+	sig, err := crypto.SignMessage(signer, c.config.rand(), signed, signOpts, a)
+	if err != nil {
+		public := signer.Public()
+		if rsaKey, ok := public.(*rsa.PublicKey); ok && sigType == signatureRSAPSS &&
+			rsaKey.N.BitLen()/8 < sigHash.Size()*2+2 { // key too small for RSA-PSS
+			_ = c.sendAlert(alertHandshakeFailure)
+		} else {
+			_ = c.sendAlert(alertInternalError)
+		}
+		fail err
+	}
+	certVerifyMsg.signature = sig
+
+	try c.writeHandshakeRecord(certVerifyMsg, hs.transcript, a)
+}
+
+func (hs *serverHandshakeStateTLS13) sendServerFinished(a mem.Allocator) cant {
+	c := hs.c
+
+	finished := new(finishedMsg, a)
+	finished.verifyData = hs.suite.finishedHash(c.out.secret(), hs.transcript, a)
+
+	try c.writeHandshakeRecord(finished, hs.transcript, a)
+
+	// Derive secrets that take context through the server Finished.
+
+	hs.masterSecret = hs.handshakeSecret.MasterSecret()
+
+	hs.trafficSecret = hs.masterSecret.ClientApplicationTrafficSecret(hs.transcript, a)
+	serverSecret := hs.masterSecret.ServerApplicationTrafficSecret(hs.transcript, a)
+	c.setWriteTrafficSecret(hs.suite, serverSecret)
+
+	err := c.config.writeKeyLog(keyLogLabelClientTraffic, hs.clientHello.random, hs.trafficSecret)
+	if err != nil {
+		_ = c.sendAlert(alertInternalError)
+		fail err
+	}
+	err = c.config.writeKeyLog(keyLogLabelServerTraffic, hs.clientHello.random, serverSecret)
+	if err != nil {
+		_ = c.sendAlert(alertInternalError)
+		fail err
+	}
+
+	c.ekm = hs.suite.exportKeyingMaterial(&hs.masterSecret, hs.transcript)
+}
+
+// expectClientFinished works out what the Finished of the client has to hold,
+// with the transcript up to its place. (Go does it where it sends the session
+// tickets, which this package has not.)
+func (hs *serverHandshakeStateTLS13) expectClientFinished(a mem.Allocator) {
+	hs.clientFinished = hs.suite.finishedHash(hs.c.in.secret(), hs.transcript, a)
+}
+
+func (hs *serverHandshakeStateTLS13) readClientCertificate(a mem.Allocator) cant UnexpectedMessage, IllegalParameter, DecryptError {
+	c := hs.c
+
+	if !hs.requestClientCert() {
+		// Make sure the connection is still being verified whether or not
+		// the server requested a client certificate.
+		if verify := c.config.VerifyConnection; verify != nil {
+			err := verify(c.connectionStateLocked())
+			if err != nil {
+				_ = c.sendAlert(alertBadCertificate)
+				fail err
+			}
+		}
+		hs.expectClientFinished(a)
+		return
+	}
+
+	// If we requested a client certificate, then the client must send a
+	// certificate message. If it's empty, no CertificateVerify is sent.
+
+	msg := try c.readHandshake(hs.transcript, a)
+
+	certMsg, ok := msg.(*certificateMsgTLS13)
+	if !ok {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Certificate")
+	}
+
+	try c.processCertsFromClient(&certMsg.certificate, a)
+
+	if verify := c.config.VerifyConnection; verify != nil {
+		err := verify(c.connectionStateLocked())
+		if err != nil {
+			_ = c.sendAlert(alertBadCertificate)
+			fail err
+		}
+	}
+
+	if len(certMsg.certificate.Certificate) != 0 {
+		// certificateVerifyMsg is included in the transcript, but not until
+		// after we verify the handshake signature, since the state before
+		// this message was sent is used.
+		msg = try c.readHandshake(nil, a)
+
+		certVerify, isVerify := msg.(*certificateVerifyMsg)
+		if !isVerify {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "CertificateVerify")
+		}
+
+		// See RFC 8446, Section 4.4.3.
+		// We don't use certReq.supportedSignatureAlgorithms because it would
+		// require keeping the certificateRequestMsgTLS13 around in the hs.
+		if !isSupportedSignatureAlgorithm(certVerify.signatureAlgorithm, supportedSignatureAlgorithms(c.vers, c.vers, a)) ||
+			!isSupportedSignatureAlgorithm(certVerify.signatureAlgorithm, signatureSchemesForPublicKey(c.vers, c.peerCertificates[0].PublicKey, a)) {
+			_ = c.sendAlert(alertIllegalParameter)
+			fail IllegalParameter("tls: client certificate used with invalid signature algorithm", scheme: uint16(certVerify.signatureAlgorithm))
+		}
+		sigType, sigHash := try typeAndHashFromSignatureScheme(certVerify.signatureAlgorithm)
+		signed := signedMessage(clientSignatureContext, hs.transcript, a)
+		err := verifyHandshakeSignature(sigType, c.peerCertificates[0].PublicKey,
+			sigHash, signed, certVerify.signature, a)
+		if err != nil {
+			_ = c.sendAlert(alertDecryptError)
+			fail DecryptError("tls: invalid signature by the client certificate", reason: err.Message)
+		}
+		c.peerSigAlg = certVerify.signatureAlgorithm
+
+		try transcriptMsg(certVerify, hs.transcript, a)
+	}
+
+	hs.expectClientFinished(a)
+}
+
+func (hs *serverHandshakeStateTLS13) readClientFinished(a mem.Allocator) cant UnexpectedMessage, DecryptError {
+	c := hs.c
+
+	// finishedMsg is not included in the transcript.
+	msg := try c.readHandshake(nil, a)
+
+	finished, ok := msg.(*finishedMsg)
+	if !ok {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Finished")
+	}
+
+	if !hmac.Equal(hs.clientFinished, finished.verifyData) {
+		_ = c.sendAlert(alertDecryptError)
+		fail DecryptError("tls: invalid client finished hash")
+	}
+
+	try c.setReadTrafficSecret(hs.suite, hs.trafficSecret)
+}
