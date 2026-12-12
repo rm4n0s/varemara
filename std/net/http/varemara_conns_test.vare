@@ -825,3 +825,48 @@ func TestFullServerKeeps(t *testing.T) {
 	_ = third.Close()
 	third.Free()
 }
+
+// HTTP/2 is not offered to a server, also when the Config of the program names it:
+// the Transport could not speak it.
+func TestTransportOffersNoHTTP2(t *testing.T) {
+	cert := testCertificate(t)
+	defer cert.Free()
+	server, client := tlsConfigs(t, &cert)
+	for _, tt := range []struct {
+		offered []string
+		want    string
+	}{
+		{[]string{"h2", "http/1.1"}, "http/1.1"},
+		{[]string{"h2"}, ""},
+		{[]string{"http/1.1"}, "http/1.1"},
+	} {
+		server.NextProtos = []string{"h2", "http/1.1"}
+		client.NextProtos = tt.offered
+		cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+		inner, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs.l = tls.NewListener(inner, server)
+		url := cat("https://", inner.Addr().String(context.temp))
+		shared, l := &cs.srv, cs.l
+		cs.main, err = thread.Start(func() cant { try shared.Serve(l) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs.tr.TLSClientConfig = client
+		resp, err := cs.c.Get(url)
+		if err != nil {
+			t.Errorf("%q: %v", tt.offered, err)
+		} else {
+			if got := resp.TLS.NegotiatedProtocol; got != tt.want {
+				t.Errorf("with %q the protocol is %q, want %q", tt.offered, got, tt.want)
+			}
+			resp.Free()
+		}
+		if len(client.NextProtos) != len(tt.offered) || client.NextProtos[0] != tt.offered[0] {
+			t.Errorf("the Config of the program was changed: %q", client.NextProtos)
+		}
+		cs.Free()
+	}
+}

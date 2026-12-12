@@ -35,6 +35,7 @@ import (
 	"net/http/internal/ascii"
 	"net/url"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1083,6 +1084,7 @@ func breakOff(conn net.Conn) {
 type secured struct {
 	config tls.Config
 	name   string // the ServerName, when the Transport has set it
+	protos [dynamic]string // the NextProtos, when the Transport has left h2 out
 }
 
 // dialConn makes a connection for cm, which is counted in h already.
@@ -1162,6 +1164,17 @@ func (t *Transport) addTLS(pc *persistConn, addr string) cant Timeout {
 		s.name = strings.Clone(removePort(addr), a)
 		s.config.ServerName = s.name
 	}
+	// A server that is offered HTTP/2 may choose it, and the Transport speaks
+	// HTTP/1.1 only.
+	if slices.Contains(s.config.NextProtos, "h2") {
+		s.protos = make([dynamic]string, 0, len(s.config.NextProtos), a)
+		for _, p := range s.config.NextProtos {
+			if p != "h2" {
+				s.protos = append(s.protos, p)
+			}
+		}
+		s.config.NextProtos = s.protos[:]
+	}
 	secure := tls.Client(pc.conn, &s.config, a)
 	pc.conn = secure
 
@@ -1194,6 +1207,7 @@ func (pc *persistConn) freeSessions() {
 	for i, s := range pc.sessions {
 		if s != nil {
 			strings.Free(s.name, a)
+			free(s.protos)
 			free(s, a)
 			pc.sessions[i] = nil
 		}
