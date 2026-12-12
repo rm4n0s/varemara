@@ -243,6 +243,20 @@ func (c *Conn) NetConn() net.Conn {
 	return c.conn
 }
 
+// Buffered returns how many bytes c has read from the connection below that no
+// Read has returned yet: what is left of a record, the records behind it, and a
+// part of one. It asks the system nothing, and it waits for a Read that another
+// thread is in.
+//
+// It is not in Go, where a goroutine of net/http reads a connection all the time.
+// The Transport here asks it before it uses an idle connection again: what
+// crypto/tls has read ahead shows at no socket.
+func (c *Conn) Buffered() int {
+	c.in.mutex.Lock()
+	defer c.in.mutex.Unlock()
+	return len(c.input) + c.rawInput.unread() + c.hand.Len()
+}
+
 // An inputBuffer has the bytes that were read and are not used yet, b[off:]. It is
 // what Go has a bytes.Buffer for: the AEAD wants the dynamic array itself.
 type inputBuffer struct {

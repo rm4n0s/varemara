@@ -288,6 +288,37 @@ func TestFragments(t *testing.T) {
 	}
 }
 
+// What is read ahead of the records is in no socket: Buffered says that it is there.
+func TestBuffered(t *testing.T) {
+	for _, suite := range allSuites {
+		conn := memConn{}
+		c, p := newPeer(t, &conn, suite)
+		if n := c.Buffered(); n != 0 {
+			t.Errorf("%04x: before the first read: %d", suite, n)
+		}
+		p.sendFragment(recordTypeApplicationData, strings.Bytes("first", context.temp))
+		one := len(conn.in)
+		p.sendFragment(recordTypeApplicationData, strings.Bytes("second", context.temp))
+		two := len(conn.in) - one
+		buf := make([]byte, 100, context.temp)
+		for _, step := range []struct {
+			read, buffered int
+		}{
+			{2, 3 + two}, // the rest of the first record, and the second one
+			{100, two},   // the second record, which is not opened yet
+			{100, 0},
+		} {
+			if _, err := c.Read(buf[:step.read]); err != nil {
+				t.Fatal(err)
+			}
+			if n := c.Buffered(); n != step.buffered {
+				t.Errorf("%04x: Buffered() = %d after a read of %d, want %d", suite, n, step.read, step.buffered)
+			}
+		}
+		freePeer(c, &p)
+	}
+}
+
 // Every bit of a record, changed on its own. Wherever it is in the sealed part, the
 // error is the same one, and the same alert goes out.
 func TestChangedBit(t *testing.T) {

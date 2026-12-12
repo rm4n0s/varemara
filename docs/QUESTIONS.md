@@ -2492,6 +2492,8 @@ That is 170 steps after the ones that are waiting now.
 
 **If you choose otherwise.** The reader belongs into `persistConn`, and `roundTrip` waits for it with `runtime.WaitFor` and a look at the token every 100 ms, as `net` does it.
 
+**Changed by the review of M22.** The choice had a hole: a second response that `crypto/tls` had read ahead showed at no socket, and the next request got it for its own. The connection is now asked (`tls.Conn.Buffered`), when it is given back and when it is taken. And a connection that the system cannot be asked about, one of `Dial` or `DialTLS` that is no TCP or Unix connection and no TLS over one, has a thread that reads it while it is idle, as the alternative above says: there is no other way to know what was sent on it. One thing stays different from Go: an idle TLS connection that was sent only a NewSessionTicket or a KeyUpdate is closed and not used again, since nobody reads it to tell.
+
 ## 177. Where the connections of a Transport come from (2026-12-12, step 22.7)
 
 **The question.** A connection lives longer than the request that made it, and any thread may take it out of the pool. The allocator of the request is therefore the wrong one, and the `context.allocator` of the thread that happens to dial is no better.

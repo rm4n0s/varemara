@@ -1,0 +1,593 @@
+package http
+
+// What comes on a connection that no request waits for is the answer to nothing.
+// In Go the goroutine of each connection reads it and closes the connection. Here
+// the system is asked, what crypto/tls has read ahead too, and a thread reads a
+// connection that the system cannot be asked about. These tests are not Go's.
+
+import (
+	"bytes"
+	"cancel"
+	"crypto/tls"
+	"crypto/x509"
+	"io"
+	"mem"
+	"net"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"thread"
+	"time"
+)
+
+// A heldConn sends what was written when it is read, or closed, so that all that
+// is written between two reads leaves in one call of the system.
+type heldConn struct {
+	c    net.Conn
+	held [dynamic]byte
+}
+
+func (h *heldConn) send() cant {
+	if len(h.held) == 0 {
+		return
+	}
+	_, err := h.c.Write(h.held[:])
+	h.held = h.held[:0]
+	fail err
+}
+
+func (h *heldConn) Read(p []byte) int cant {
+	try h.send()
+	return try h.c.Read(p)
+}
+
+func (h *heldConn) Write(p []byte) int cant {
+	h.held = append(h.held, p...)
+	return len(p)
+}
+
+func (h *heldConn) Close() cant {
+	try h.send()
+	try h.c.Close()
+}
+
+func (h *heldConn) Free() {
+	free(h.held)
+	h.c.Free()
+}
+
+func (h *heldConn) LocalAddr() net.Addr                 { return h.c.LocalAddr() }
+func (h *heldConn) RemoteAddr() net.Addr                { return h.c.RemoteAddr() }
+func (h *heldConn) SetDeadline(t time.Time) cant      { try h.c.SetDeadline(t) }
+func (h *heldConn) SetReadDeadline(t time.Time) cant  { try h.c.SetReadDeadline(t) }
+func (h *heldConn) SetWriteDeadline(t time.Time) cant { try h.c.SetWriteDeadline(t) }
+
+// An otherConn is a connection that is none of the system, as a program makes one
+// to count bytes or to log them. It owns the connection below.
+type otherConn struct {
+	c     net.Conn
+	alloc mem.Allocator
+}
+
+func wrapOther(c net.Conn, a mem.Allocator) net.Conn {
+	o := new(otherConn, a)
+	o.c, o.alloc = c, a
+	return o
+}
+
+func (o *otherConn) Read(p []byte) int cant  { return try o.c.Read(p) }
+func (o *otherConn) Write(p []byte) int cant { return try o.c.Write(p) }
+func (o *otherConn) Close() cant             { try o.c.Close() }
+
+func (o *otherConn) Free() {
+	o.c.Free()
+	free(o, o.alloc)
+}
+
+func (o *otherConn) LocalAddr() net.Addr                 { return o.c.LocalAddr() }
+func (o *otherConn) RemoteAddr() net.Addr                { return o.c.RemoteAddr() }
+func (o *otherConn) SetDeadline(t time.Time) cant      { try o.c.SetDeadline(t) }
+func (o *otherConn) SetReadDeadline(t time.Time) cant  { try o.c.SetReadDeadline(t) }
+func (o *otherConn) SetWriteDeadline(t time.Time) cant { try o.c.SetWriteDeadline(t) }
+
+// A script says what a scripted server does.
+type script struct {
+	// What follows the answer to /first: nothing, a second response in the same
+	// write, or one that is sent when the test says so.
+	second bool
+	late   bool
+	// The server closes the connection when the test says so.
+	hangUp bool
+	// The server answers /silent with nothing.
+	config *tls.Config // nil for HTTP
+
+	release uint32 // atomic: 1 lets the server do what it waits to do
+	done    uint32 // atomic: 1 when it has done it
+	accepts int32  // atomic
+}
+
+// A scripted is a server that answers every request with "ok:" and the path, but
+// does what its script says. It serves one connection at a time.
+type scripted struct {
+	s      script
+	l      net.Listener
+	addr   string
+	thread *thread.Thread
+}
+
+func startScripted(t *testing.T, s script) *scripted {
+	srv := new(scripted)
+	srv.s = s
+	var err error
+	srv.l, err = net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.addr = srv.l.Addr().String(context.temp)
+	srv.thread, err = thread.Start(func() cant { srv.run() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv
+}
+
+// free ends the server. Its connections are closed by then.
+func (srv *scripted) free() {
+	atomic.StoreUint32(&srv.s.release, 1)
+	err := srv.l.Close()
+	free(err)
+	err = srv.thread.Join()
+	free(err)
+	srv.l.Free()
+	free(srv)
+}
+
+func (srv *scripted) run() {
+	for {
+		c, err := srv.l.Accept()
+		if err != nil {
+			return
+		}
+		atomic.AddInt32(&srv.s.accepts, 1)
+		var held heldConn
+		held.c = c
+		if srv.s.config == nil {
+			srv.serve(&held, &held)
+			err := held.Close()
+			free(err)
+			held.Free()
+		} else {
+			secure := tls.Server(&held, srv.s.config)
+			srv.serve(secure, &held)
+			err := secure.Close()
+			free(err)
+			secure.Free()
+		}
+		freeAll(context.temp)
+	}
+}
+
+// serve answers the requests of a connection until it cannot read another.
+func (srv *scripted) serve(c net.Conn, held *heldConn) {
+	in := make([dynamic]byte, context.allocator)
+	defer free(in)
+	var buf [1024]byte
+	for {
+		end := bytes.Index(in[:], strings.Bytes("\r\n\r\n", context.temp))
+		if end < 0 {
+			n, err := c.Read(buf[:])
+			if err != nil {
+				return
+			}
+			in = append(in, buf[:n]...)
+			continue
+		}
+		head := strings.Clone(view(in[:end]), context.temp)
+		in = in[:copy(in[:], in[end+4:])]
+		_, rest, _ := strings.Cut(head, " ")
+		path, _, _ := strings.Cut(rest, " ")
+		if path == "/silent" {
+			continue
+		}
+		if path != "/first" {
+			answer(c, cat("ok:", path))
+			continue
+		}
+		answer(c, "A")
+		if srv.s.second {
+			answer(c, "POISON")
+		}
+		if err := held.send(); err != nil {
+			return
+		}
+		if !srv.s.late && !srv.s.hangUp {
+			continue
+		}
+		for atomic.LoadUint32(&srv.s.release) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		if srv.s.hangUp {
+			err := c.Close()
+			free(err)
+			atomic.StoreUint32(&srv.s.done, 1)
+			return
+		}
+		answer(c, "POISON")
+		if err := held.send(); err != nil {
+			return
+		}
+		atomic.StoreUint32(&srv.s.done, 1)
+	}
+}
+
+func answer(c net.Conn, body string) {
+	_, err := io.WriteString(c, strings.Concat(context.temp, "HTTP/1.1 200 OK\r\nContent-Length: ", itoa(len(body)), "\r\n\r\n", body))
+	free(err)
+}
+
+// ask sends a request and returns the body of the answer, or the name of the tag
+// of what went wrong.
+func ask(t *testing.T, c *Client, method, url string) string {
+	req := newTestRequest(t, method, url, nil)
+	defer req.Free()
+	res, err := c.Do(req)
+	if err != nil {
+		return strings.Clone(err.Tag.Name, context.temp)
+	}
+	return text(t, res)
+}
+
+// twice asks for /first and, after between, for /second. The second request gets
+// its own answer, on a second connection.
+func twice(t *testing.T, srv *scripted, tr *Transport, scheme string, between func()) {
+	c := Client{Transport: tr, Timeout: 30 * time.Second}
+	base := cat(scheme, "://", srv.addr)
+	if got := ask(t, &c, "GET", cat(base, "/first")); got != "A" {
+		t.Errorf("/first: got %q", got)
+	}
+	between()
+	if got := ask(t, &c, "GET", cat(base, "/second")); got != "ok:/second" {
+		t.Errorf("/second: got %q, want %q", got, "ok:/second")
+	}
+	if n := atomic.LoadInt32(&srv.s.accepts); n != 2 {
+		t.Errorf("%d connections, want 2", n)
+	}
+}
+
+func atOnce() {}
+
+// aMoment is long enough for what was sent to have come, and to be seen by a
+// thread that reads.
+func aMoment() { time.Sleep(200 * time.Millisecond) }
+
+// tlsConfigs gives the two sides of TLS with the certificate of Go's tests.
+func tlsConfigs(t *testing.T, cert *tls.Certificate) (server, client *tls.Config) {
+	certificates := make([]tls.Certificate, 1, context.temp)
+	certificates[0] = *cert
+	server = new(tls.Config, context.temp)
+	server.Certificates = certificates
+	roots := new(x509.CertPool, context.temp)
+	*roots = testRoots(t)
+	client = new(tls.Config, context.temp)
+	client.RootCAs = roots
+	return server, client
+}
+
+// Two responses in two records that leave in one write: crypto/tls reads the
+// second one with the first, and no socket shows that it is there.
+func TestUnsolicitedResponseTLS(t *testing.T) {
+	cert := testCertificate(t)
+	defer cert.Free()
+	server, client := tlsConfigs(t, &cert)
+	srv := startScripted(t, script{second: true, config: server})
+	defer srv.free()
+	tr := newTransport()
+	tr.TLSClientConfig = client
+	defer tr.Free()
+	twice(t, srv, &tr, "https", atOnce)
+}
+
+// A thread that waits for the connection of MaxConnsPerHost gets it from the one
+// that gives it back, and not from the pool: the connection is looked at first.
+func TestUnsolicitedResponseForWaiter(t *testing.T) {
+	cert := testCertificate(t)
+	defer cert.Free()
+	server, client := tlsConfigs(t, &cert)
+	srv := startScripted(t, script{second: true, config: server})
+	defer srv.free()
+	tr := newTransport()
+	tr.TLSClientConfig = client
+	tr.MaxConnsPerHost = 1
+	defer tr.Free()
+	c := Client{Transport: &tr, Timeout: 30 * time.Second}
+	res, err := c.Get(cat("https://", srv.addr, "/first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	ok := false
+	p, shared, url := &ok, &c, cat("https://", srv.addr, "/second")
+	other, err := thread.Start(func() cant {
+		second, err := shared.Get(url)
+		if err != nil {
+			fail err
+		}
+		defer second.Free()
+		body := try io.ReadAll(second.Body, context.temp)
+		*p = view(body) == "ok:/second"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the second request waits", func() bool {
+		tr.mu.Lock()
+		defer tr.mu.Unlock()
+		for _, h := range tr.hosts {
+			if h.first != nil {
+				return true
+			}
+		}
+		return false
+	})
+	first, err := io.ReadAll(res.Body, context.temp)
+	if err != nil || view(first) != "A" {
+		t.Errorf("/first: %q, %v", first, err)
+	}
+	if err := other.Join(); err != nil || !ok {
+		t.Errorf("/second got another answer: %v", err)
+	}
+}
+
+// A connection that a program makes is read while it is idle, so a second response
+// that comes later is seen, as one that is on a socket.
+func TestUnsolicitedResponseDial(t *testing.T) {
+	srv := startScripted(t, script{late: true})
+	defer srv.free()
+	tr := newTransport()
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		return wrapOther(try net.Dial(network, addr, a), a)
+	}
+	defer tr.Free()
+	twice(t, srv, &tr, "http", func() {
+		atomic.StoreUint32(&srv.s.release, 1)
+		waitUntil(t, "the second response has left", func() bool { return atomic.LoadUint32(&srv.s.done) == 1 })
+		aMoment()
+	})
+}
+
+// The same for TLS over such a connection, with two records in one write.
+func TestUnsolicitedResponseTLSOverDial(t *testing.T) {
+	cert := testCertificate(t)
+	defer cert.Free()
+	server, client := tlsConfigs(t, &cert)
+	srv := startScripted(t, script{second: true, config: server})
+	defer srv.free()
+	tr := newTransport()
+	tr.TLSClientConfig = client
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		return wrapOther(try net.Dial(network, addr, a), a)
+	}
+	defer tr.Free()
+	twice(t, srv, &tr, "https", aMoment)
+}
+
+// The same for a connection of DialTLS that is no *tls.Conn and has one below.
+func TestUnsolicitedResponseDialTLS(t *testing.T) {
+	cert := testCertificate(t)
+	defer cert.Free()
+	server, client := tlsConfigs(t, &cert)
+	srv := startScripted(t, script{second: true, config: server})
+	defer srv.free()
+	client.ServerName = "127.0.0.1"
+	tr := newTransport()
+	tr.DialTLS = func(network, addr string, a mem.Allocator) net.Conn cant {
+		return wrapOther(tls.Client(try net.Dial(network, addr, a), client, a), a)
+	}
+	defer tr.Free()
+	twice(t, srv, &tr, "https", aMoment)
+}
+
+// The server closes a connection of Dial while it is idle. It is not used again,
+// also not for a request that must not be sent twice.
+func TestDialConnectionClosedWhileIdle(t *testing.T) {
+	srv := startScripted(t, script{hangUp: true})
+	defer srv.free()
+	tr := newTransport()
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		return wrapOther(try net.Dial(network, addr, a), a)
+	}
+	defer tr.Free()
+	c := Client{Transport: &tr, Timeout: 30 * time.Second}
+	base := cat("http://", srv.addr)
+	if got := ask(t, &c, "GET", cat(base, "/first")); got != "A" {
+		t.Errorf("/first: got %q", got)
+	}
+	atomic.StoreUint32(&srv.s.release, 1)
+	waitUntil(t, "the server has closed", func() bool { return atomic.LoadUint32(&srv.s.done) == 1 })
+	aMoment()
+	if got := ask(t, &c, "POST", cat(base, "/second")); got != "ok:/second" {
+		t.Errorf("POST /second: got %q, want %q", got, "ok:/second")
+	}
+}
+
+// A connection of Dial is used again, and a request on it that gets no answer ends
+// with its token, with its time limit and with ResponseHeaderTimeout.
+func TestDialConnectionReused(t *testing.T) {
+	srv := startScripted(t, script{})
+	defer srv.free()
+	tr := newTransport()
+	dials := 0
+	p := &dials
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		(*p)++
+		return wrapOther(try net.Dial(network, addr, a), a)
+	}
+	defer tr.Free()
+	c := Client{Transport: &tr, Timeout: 30 * time.Second}
+	base := cat("http://", srv.addr)
+	warm := func() {
+		for range 3 {
+			if got := ask(t, &c, "GET", cat(base, "/again")); got != "ok:/again" {
+				t.Fatalf("/again: got %q", got)
+			}
+		}
+	}
+	warm()
+	if dials != 1 {
+		t.Errorf("%d connections for three requests, want 1", dials)
+	}
+
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	later, err := thread.Start(func() cant {
+		time.Sleep(100 * time.Millisecond)
+		src.Cancel()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := newTestRequest(t, "POST", cat(base, "/silent"), nil)
+	if res, err := tr.RoundTrip(req); err == nil || !err.HasRoute(cancel.Check.Cancelled) {
+		t.Errorf("a cancelled request: %v", err)
+		if err == nil {
+			res.Free()
+		}
+	}
+	req.Free()
+	free(later.Join())
+	context.cancel = nil
+
+	warm()
+	quick := Client{Transport: &tr, Timeout: 100 * time.Millisecond}
+	if got := ask(t, &quick, "POST", cat(base, "/silent")); got != "DeadlineExceeded" {
+		t.Errorf("with a Timeout: got %q", got)
+	}
+
+	warm()
+	tr.ResponseHeaderTimeout = 100 * time.Millisecond
+	if got := ask(t, &c, "POST", cat(base, "/silent")); got != "Timeout" {
+		t.Errorf("with a ResponseHeaderTimeout: got %q", got)
+	}
+}
+
+// Through a proxy, in the tunnel of CONNECT, what crypto/tls has read ahead
+// counts as well.
+func TestUnsolicitedResponseThroughTunnel(t *testing.T) {
+	cert := testCertificate(t)
+	defer cert.Free()
+	server, client := tlsConfigs(t, &cert)
+	srv := startScripted(t, script{second: true, config: server})
+	defer srv.free()
+
+	proxy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Free()
+	target := srv.addr
+	tunnels, err := thread.Start(func() cant {
+		for {
+			from := try proxy.Accept()
+			tunnel(from, target)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(cat("http://", proxy.Addr().String(context.temp)), context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := newTransport()
+	tr.TLSClientConfig = client
+	tr.Proxy = ProxyURL(u, context.temp)
+	twice(t, srv, &tr, "https", atOnce)
+	tr.Free()
+	_ = proxy.Close()
+	free(tunnels.Join())
+}
+
+// tunnel serves one CONNECT of a proxy: it reads the request, dials the target and
+// passes on what comes from either side, until both have ended.
+func tunnel(from net.Conn, target string) {
+	defer from.Free()
+	var buf [4096]byte
+	n := 0
+	for !strings.Contains(view(buf[:n]), "\r\n\r\n") {
+		m, err := from.Read(buf[n:])
+		if err != nil {
+			return
+		}
+		n += m
+	}
+	to, err := net.Dial("tcp", target)
+	if err != nil {
+		return
+	}
+	defer to.Free()
+	if _, err := io.WriteString(from, "HTTP/1.1 200 OK\r\n\r\n"); err != nil {
+		return
+	}
+	up, err := thread.Start(func() cant {
+		var b [4096]byte
+		for {
+			m := try from.Read(b[:])
+			_ = try to.Write(b[:m])
+		}
+	})
+	if err != nil {
+		return
+	}
+	// The server ends the connection when the client has: its end comes here as
+	// the last bytes.
+	for {
+		m, err := to.Read(buf[:])
+		if err != nil {
+			break
+		}
+		if _, err := from.Write(buf[:m]); err != nil {
+			break
+		}
+	}
+	_ = from.Close()
+	free(up.Join())
+	_ = to.Close()
+}
+
+// Two requests in two records that leave in one write are both answered: the
+// server reads what crypto/tls holds before it waits for the socket.
+func TestPipelinedRequestsTLS(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, r.URL.Path)
+	}))
+	cs.startTLS()
+	defer cs.Free()
+	c, err := net.Dial("tcp", cs.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held heldConn
+	held.c = c
+	config := cs.clientTLS
+	config.ServerName = "127.0.0.1"
+	secure := tls.Client(&held, &config)
+	defer secure.Free()
+	_ = secure.SetDeadline(time.Now().Add(30 * time.Second))
+	if err := secure.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range []string{
+		"GET /one HTTP/1.1\r\nHost: h\r\n\r\n",
+		"GET /two HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",
+	} {
+		if _, err := io.WriteString(secure, request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := readAll(t, secure)
+	if !strings.Contains(got, "/one") || !strings.Contains(got, "/two") {
+		t.Errorf("got %q", got)
+	}
+}

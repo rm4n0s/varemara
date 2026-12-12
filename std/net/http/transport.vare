@@ -15,8 +15,10 @@
 // may be too large for the buffers of the system is written by a thread of its
 // own, since the server may answer before it has read all of it. So an idle
 // connection costs no thread, and what Go's reading goroutine finds out, that the
-// server has closed the connection, is asked when the connection is taken out of
-// the pool.
+// server has closed the connection or has sent what nobody asked for, is asked
+// when the connection is given back to the pool and when it is taken out of it.
+// Only a connection that the system cannot be asked about, one that a program has
+// made itself, has a thread that reads it while it is idle.
 
 package http
 
@@ -920,7 +922,7 @@ func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 		if pc := h.idle; pc != nil {
 			t.removeIdleLocked(pc)
 			t.mu.Unlock()
-			if t.IdleConnTimeout > 0 && time.Since(pc.idleAt) > t.IdleConnTimeout || !quiet(pc.conn) {
+			if t.IdleConnTimeout > 0 && time.Since(pc.idleAt) > t.IdleConnTimeout || !pc.usable() {
 				pc.close()
 				continue
 			}
@@ -938,6 +940,10 @@ func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 			t.mu.Unlock()
 			try t.wait(h, &w)
 			if w.pc != nil {
+				if !w.pc.usable() {
+					w.pc.close()
+					continue
+				}
 				return w.pc
 			}
 		} else {
@@ -1017,11 +1023,10 @@ func (t *Transport) oneLess(h *hostPool) {
 	}
 }
 
-// quiet reports whether an idle connection can still be used: the server has
-// neither closed it nor sent something that nobody asked for. Of a connection that
-// is none of the system it knows nothing, and says yes; the request is then sent
-// again when the connection turns out to be gone. (In Go the goroutine of the
-// connection reads all the time.)
+// quiet reports whether the server has neither closed a connection of the system
+// nor sent something that nobody asked for. What crypto/tls has read ahead counts
+// too, under every layer of TLS: the system has it no longer. Of a connection that
+// is none of the system it knows nothing, and says yes (see persistConn.watcher).
 func quiet(conn net.Conn) bool {
 	calm := true
 	look := func(fd int) {
@@ -1032,13 +1037,27 @@ func quiet(conn net.Conn) bool {
 	var err error
 	switch c := conn.(type) {
 	case *tls.Conn:
-		return quiet(c.NetConn())
+		return c.Buffered() == 0 && quiet(c.NetConn())
 	case *net.TCPConn:
 		err = c.Control(look)
 	case *net.UnixConn:
 		err = c.Control(look)
 	}
 	return err == nil && calm
+}
+
+// ofTheSystem reports whether quiet can tell what has come on conn: it is a
+// connection of the system, or TLS over one.
+func ofTheSystem(conn net.Conn) bool {
+	switch c := conn.(type) {
+	case *tls.Conn:
+		return ofTheSystem(c.NetConn())
+	case *net.TCPConn:
+		return true
+	case *net.UnixConn:
+		return true
+	}
+	return false
 }
 
 // breakOff ends the connection for both directions, so that a thread that reads
@@ -1276,6 +1295,16 @@ type persistConn struct {
 	memory *mem.Arena // for the request that is being sent
 	out    outgoing
 
+	// The thread that has read a connection since it was idle, when the system
+	// cannot be asked about that connection: one of Dial or DialTLS that is no
+	// *net.TCPConn, *net.UnixConn or TLS over one of them. It is Go's reading
+	// goroutine for the time that nobody else reads. It sets watched when it has
+	// read something or cannot read any more, and br is its own until it was
+	// joined.
+	watcher *thread.Thread
+	watched uint32 // atomic: watcherStarts, watcherReads or watcherDone
+	reading int64  // atomic: the clock of the runtime when it went to read
+
 	// Guarded by Transport.mu: the neighbours among the idle connections.
 	idleAt               time.Time // time it last become idle
 	newer, older         *persistConn
@@ -1319,6 +1348,12 @@ func (pc *persistConn) close() {
 	pc.out.stop()
 	t, h := pc.t, pc.host
 	_ = pc.conn.Close()
+	if pc.watcher != nil {
+		// Close has ended its Read, as a net.Conn has to.
+		err := pc.watcher.Join()
+		free(err)
+		pc.watcher = nil
+	}
 	pc.release()
 	if h != nil {
 		t.oneLess(h)
@@ -1326,11 +1361,105 @@ func (pc *persistConn) close() {
 }
 
 // settle gives the connection back after a response: to the pool when it can be
-// used again, and otherwise it closes it.
+// used again, and otherwise it closes it. What the server has sent beyond the
+// response is the answer to nothing: such a connection is of no use.
 func (pc *persistConn) settle(alive bool) {
-	if !(alive && !pc.sawEOF && !pc.last && pc.br.Buffered() == 0 && pc.out.wroteRequest() && pc.t.tryPutIdleConn(pc)) {
+	if !(alive && !pc.sawEOF && !pc.last && pc.br.Buffered() == 0 && pc.out.wroteRequest() && pc.rest() && pc.t.tryPutIdleConn(pc)) {
 		pc.close()
 	}
+}
+
+// rest makes pc ready to wait for the next request. It reports false when pc
+// cannot be used again.
+func (pc *persistConn) rest() bool {
+	if ofTheSystem(pc.conn) {
+		// A thread that waits for a connection gets this one at once, so what
+		// has come behind the response is looked for now.
+		return quiet(pc.conn)
+	}
+	pc.readLimit = pc.t.maxHeaderResponseSize()
+	atomic.StoreUint32(&pc.watched, watcherStarts)
+	a := pc.t.memory()
+	watcher, err := thread.Start(func() cant {
+		context.allocator = a // as in outgoing.start
+		// The request that has ended is nothing to this thread: its token and
+		// its tree may be gone before the thread is.
+		context.cancel = nil
+		context.fate = nil
+		atomic.StoreInt64(&pc.reading, runtime.Nanotime())
+		atomic.StoreUint32(&pc.watched, watcherReads)
+		runtime.Wake(&pc.watched)
+		_, err := pc.br.Peek(1)
+		atomic.StoreUint32(&pc.watched, watcherDone)
+		runtime.Wake(&pc.watched)
+		fail err
+	}, a)
+	if err != nil {
+		return false
+	}
+	pc.watcher = watcher
+	return true
+}
+
+// The states of persistConn.watched.
+const (
+	watcherStarts uint32 = iota
+	watcherReads         // it is in its Read, or about to be
+	watcherDone          // its Read has returned
+)
+
+// watcherSees is how long after it went to read a watcher is given to see what
+// had come before: a second response in the same packet as the first one, which
+// the next request would take for its own.
+const watcherSees = time.Millisecond
+
+// usable reports whether a connection that has rested can take a request: the
+// server has neither closed it nor sent anything.
+func (pc *persistConn) usable() bool {
+	if pc.watcher == nil {
+		return quiet(pc.conn)
+	}
+	for atomic.LoadUint32(&pc.watched) == watcherStarts {
+		runtime.Wait(&pc.watched, watcherStarts)
+	}
+	if left := atomic.LoadInt64(&pc.reading) + int64(watcherSees) - runtime.Nanotime(); left > 0 && atomic.LoadUint32(&pc.watched) == watcherReads {
+		runtime.WaitFor(&pc.watched, watcherReads, left)
+	}
+	return atomic.LoadUint32(&pc.watched) != watcherDone
+}
+
+// awaitWatcher waits for the thread that has read pc since it was idle: it
+// returns when the first byte of the response is in br, and fails as that read
+// did. The token of context.cancel breaks the connection off, since the thread
+// that waits does not read, and the token is then the error.
+func (pc *persistConn) awaitWatcher() cant {
+	const slice = 50 * time.Millisecond
+	for !context.cancel.Done() {
+		state := atomic.LoadUint32(&pc.watched)
+		if state == watcherDone {
+			break
+		}
+		if context.cancel == nil {
+			runtime.Wait(&pc.watched, state)
+			continue
+		}
+		d := slice
+		if left, ok := cancel.Remaining(); ok && left < d {
+			d = left + time.Millisecond
+		}
+		runtime.WaitFor(&pc.watched, state, int64(d))
+	}
+	stopped := atomic.LoadUint32(&pc.watched) != watcherDone
+	if stopped {
+		breakOff(pc.conn)
+	}
+	err := pc.watcher.Join()
+	pc.watcher = nil
+	if stopped {
+		free(err)
+		try cancel.Check()
+	}
+	fail err
 }
 
 // maxWriteWaitBeforeConnReuse is how long the a Transport RoundTrip
@@ -1572,7 +1701,9 @@ func (pc *persistConn) roundTrip(req *Request, rewind bool, how *failure, a mem.
 		fail err
 	}
 
-	pc.readLimit = t.maxHeaderResponseSize()
+	if pc.watcher == nil {
+		pc.readLimit = t.maxHeaderResponseSize() // else rest has set it
+	}
 	nothing := false // whether there is no first byte
 	resp, err := pc.readResponse(req, &nothing, a)
 	out.mu.Lock()
@@ -1705,7 +1836,12 @@ func isCancelled(err error) bool {
 // 100-continue") from the server. It returns the final non-100 one.
 // nothing becomes true when it fails before the first byte.
 func (pc *persistConn) readResponse(req *Request, nothing *bool, a mem.Allocator) (resp *Response) cant {
-	_, err := pc.br.Peek(1)
+	var err error
+	if pc.watcher != nil {
+		err = pc.awaitWatcher()
+	} else {
+		_, err = pc.br.Peek(1)
+	}
 	*nothing = err != nil
 	fail err
 	for {
