@@ -1661,3 +1661,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - A `Select` that chooses at random, as Go's: 9.5, `docs/QUESTIONS.md` 41.
   - A map is not made smaller when its entries are deleted, and has no seed against keys that are made to collide: 5.4, `docs/QUESTIONS.md` 16.
   - The layout of a struct is not compared with the one in a C header: 12.1, `docs/QUESTIONS.md` 76.
+
+## 13.1 Executable files
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-13.1-elf
+- **Summary:** the package `internal/obj` writes a static executable for Linux on x86-64 from the bytes of its sections: the first piece of the native backend.
+- **Main files:** `internal/obj/elf.go` (the records of the format), `internal/obj/exe.go` (`Image`, `LayoutOf`, `WriteExecutable`).
+- **Tests:** `internal/obj`: four programs written as bytes are run (the exit code alone, an entry behind other code, a program that reads and writes all four sections, the same at another base address); the file read back with `debug/elf` (header, segments and their rights, sections, symbols); `readelf -hlS --syms` without a warning; the layout at sizes around a page; the error `ExeWriteFailed` by its route.
+- **Deviations and follow-ups:**
+  - **`LayoutOf(img, opts)`** returns the layout, whose `Addr(section, offset)` the plan names: a backend needs the addresses before it has the image's final bytes, and the layout depends on the sizes alone.
+  - **The headers have the first page for themselves and are in no segment**: a running program cannot read them. Nothing needs them in a static program without thread-local storage.
+  - **All symbols are global** in the table of symbols, functions as `FUNC` and the rest as `OBJECT`.

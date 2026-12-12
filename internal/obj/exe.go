@@ -1,0 +1,189 @@
+package obj
+
+import (
+	"io"
+
+	"github.com/rm4n0s/errors"
+)
+
+// A Section names one of the parts that a program in memory has.
+type Section uint8
+
+// The sections.
+const (
+	Text   Section = iota // machine code
+	ROData                // data that nothing writes
+	Data                  // data that starts with a value
+	BSS                   // data that starts as zero: it has no bytes in the file
+)
+
+var sectionNames = [...]string{Text: ".text", ROData: ".rodata", Data: ".data", BSS: ".bss"}
+
+// String returns the name of the section in an ELF file.
+func (s Section) String() string {
+	if int(s) < len(sectionNames) {
+		return sectionNames[s]
+	}
+	return "Section?"
+}
+
+// A Symbol is a name for a place of a section: a function or a variable.
+// Programs that read the executable, such as a debugger, show it.
+type Symbol struct {
+	Name    string
+	Section Section
+	Offset  uint64 // from the start of the section
+	Size    uint64
+}
+
+// An Image is a program in memory, before it has addresses.
+type Image struct {
+	Text    []byte
+	ROData  []byte
+	Data    []byte
+	BSS     uint64 // the size of the section that starts as zero
+	Entry   uint64 // where the program starts: an offset into Text
+	Symbols []Symbol
+}
+
+// DefaultBase is the address of the first byte of an executable when the
+// options name none.
+const DefaultBase = 0x400000
+
+// ExeOptions are the choices that WriteExecutable leaves to its caller.
+type ExeOptions struct {
+	Base uint64 // the address of the first byte of the file, a multiple of PageSize; 0 is DefaultBase
+}
+
+// PageSize is the size of a page of memory: a segment starts on one.
+const PageSize = 4096
+
+// A Layout says where everything of an image will be in memory. Each
+// section is in a segment of its own pages, but for .data and .bss, which
+// share one.
+type Layout struct {
+	base uint64
+	// The start of each section, from the base. Up to the end of .data this
+	// is its place in the file too.
+	start [4]uint64
+	size  [4]uint64
+}
+
+// LayoutOf returns the layout of the image. It depends on the sizes of the
+// sections alone, so a backend asks for it when it knows them, and puts the
+// addresses into the bytes before it writes the executable.
+func LayoutOf(img *Image, opts ExeOptions) Layout {
+	l := Layout{base: opts.Base}
+	if l.base == 0 {
+		l.base = DefaultBase
+	}
+	l.size = [4]uint64{uint64(len(img.Text)), uint64(len(img.ROData)), uint64(len(img.Data)), img.BSS}
+	l.start[Text] = PageSize // the headers have the first page
+	l.start[ROData] = pages(l.start[Text] + l.size[Text])
+	l.start[Data] = pages(l.start[ROData] + l.size[ROData])
+	// A variable of .bss may need the alignment of a vector.
+	l.start[BSS] = roundUp(l.start[Data]+l.size[Data], 64)
+	return l
+}
+
+// Addr returns the address that a place of a section has in memory.
+func (l Layout) Addr(s Section, offset uint64) uint64 {
+	return l.base + l.start[s] + offset
+}
+
+func pages(n uint64) uint64 { return roundUp(n, PageSize) }
+
+func roundUp(n, to uint64) uint64 { return (n + to - 1) / to * to }
+
+// WriteExecutable writes the image as a static executable of Linux on
+// x86-64 (SPEC §16.4): an ELF file with a segment for the code, one for the
+// data that nothing writes and one for the rest, and the names of the
+// symbols for a debugger. References between the sections were resolved by
+// the caller, with the addresses of LayoutOf.
+//
+// It fails with the tag ExeWriteFailed when w does.
+func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
+	l := LayoutOf(img, opts)
+	var f fileWriter
+
+	// The headers.
+	f.ehdr(header{
+		kind:    etExec,
+		entry:   l.Addr(Text, img.Entry),
+		phnum:   4,
+		shoff:   0, // filled in below
+		shnum:   8,
+		shstrnd: 7,
+	})
+	f.phdr(segment{kind: ptLoad, flags: pfR | pfX, offset: l.start[Text], addr: l.Addr(Text, 0), file: l.size[Text], mem: l.size[Text], align: PageSize})
+	f.phdr(segment{kind: ptLoad, flags: pfR, offset: l.start[ROData], addr: l.Addr(ROData, 0), file: l.size[ROData], mem: l.size[ROData], align: PageSize})
+	f.phdr(segment{kind: ptLoad, flags: pfR | pfW, offset: l.start[Data], addr: l.Addr(Data, 0), file: l.size[Data], mem: l.start[BSS] + l.size[BSS] - l.start[Data], align: PageSize})
+	f.phdr(segment{kind: ptGNUStack, flags: pfR | pfW, align: 16})
+
+	// The sections that are loaded.
+	f.padTo(l.start[Text])
+	f.bytes(img.Text)
+	f.padTo(l.start[ROData])
+	f.bytes(img.ROData)
+	f.padTo(l.start[Data])
+	f.bytes(img.Data)
+
+	// The names, for people.
+	f.align(8)
+	symtab := f.len()
+	var names strtab
+	names.add("")
+	f.sym(symbol{})
+	for _, s := range img.Symbols {
+		kind := uint8(sttObject)
+		if s.Section == Text {
+			kind = sttFunc
+		}
+		f.sym(symbol{
+			name: names.add(s.Name), info: stbGlobal<<4 | kind, section: uint16(s.Section) + 1,
+			value: l.Addr(s.Section, s.Offset), size: s.Size,
+		})
+	}
+	symtabSize := f.len() - symtab
+	strtabStart := f.len()
+	f.bytes(names.data)
+	shstrtab := f.len()
+	var heads strtab
+	heads.add("")
+
+	// The section headers: their names come first in the file.
+	var list []section
+	list = append(list, section{})
+	for s, flags := range []uint64{Text: shfAlloc | shfExecInstr, ROData: shfAlloc, Data: shfAlloc | shfWrite, BSS: shfAlloc | shfWrite} {
+		sec := Section(s)
+		kind, align := uint32(shtProgBits), uint64(64)
+		offset := l.start[sec]
+		if sec == BSS {
+			kind = shtNoBits
+			offset = l.start[Data] + l.size[Data]
+		}
+		list = append(list, section{name: heads.add(sec.String()), kind: kind, flags: flags, addr: l.Addr(sec, 0), offset: offset, size: l.size[sec], align: align})
+	}
+	list = append(list,
+		// info is the index of the first symbol that is not local.
+		section{name: heads.add(".symtab"), kind: shtSymtab, offset: symtab, size: symtabSize, link: 6, info: 1, align: 8, entry: symSize},
+		section{name: heads.add(".strtab"), kind: shtStrtab, offset: strtabStart, size: uint64(len(names.data)), align: 1},
+	)
+	list = append(list, section{name: heads.add(".shstrtab"), kind: shtStrtab, offset: shstrtab, size: 0, align: 1})
+	list[len(list)-1].size = uint64(len(heads.data))
+	f.bytes(heads.data)
+	f.align(8)
+	f.setShoff(f.len())
+	for _, s := range list {
+		f.shdr(s)
+	}
+
+	if _, err := w.Write(f.buf); err != nil {
+		return errors.NewErr(TagExeWriteFailed, err)
+	}
+	return nil
+}
+
+// TagExeWriteFailed is the tag of the error of an executable that cannot be
+// written.
+const TagExeWriteFailed = "ExeWriteFailed"
