@@ -50,7 +50,7 @@ func (a *IPAddr) String(al mem.Allocator = context.allocator) string {
 // IP addresses.
 //
 // See func [Dial] for a description of the network and address
-// parameters.
+// parameters. The zone of the result of a literal address is a part of address.
 func ResolveIPAddr(network, address string) IPAddr cant {
 	if network == "" { // a hint wildcard for Go 1.0 undocumented behavior
 		network = "ip"

@@ -206,9 +206,11 @@ func LookupIP(host string, a mem.Allocator = context.allocator) []IP cant {
 // Allocates: the list is memory of a, which the caller frees with free(addrs, a).
 func (r *Resolver) LookupIPAddr(host string, a mem.Allocator = context.allocator) []IPAddr cant {
 	if ip, err := netip.ParseAddr(host); err == nil {
-		list, _ := oneBlock[IPAddr](1, 0, a)
+		// The zone is in the block of the list: it is whatever the caller's
+		// text says, and keepZone would keep every one for ever.
 		b, zone := ipOf(ip)
-		list[0] = IPAddr{b.To16(), keepZone(zone)}
+		list, room := oneBlock[IPAddr](1, len(zone), a)
+		list[0] = IPAddr{b.To16(), put(&room, zone)}
 		return list
 	}
 	ips, _ := try r.lookupIPs(0, false, host)
