@@ -1,6 +1,6 @@
 # `net`, ported
 
-Source: Go 1.27.3, `reference/go/src/net` (`net.go`, `ip.go`, `mac.go`, `ipsock.go`, `parse.go`, `port.go`, `dial.go`, `tcpsock.go`, `tcpsock_posix.go`, `tcpsockopt_unix.go`, `sock_posix.go`, `sock_linux.go`, `sockopt_posix.go`, `sockopt_linux.go`, `ipsock_posix.go`, the ports of `lookup.go`, and the tests `ip_test.go`, `mac_test.go`, `parse_test.go`, `port_test.go`, `dial_test.go`, `tcpsock_test.go`, `protoconn_test.go`, and cases of `net_test.go`, `timeout_test.go`, `listen_test.go`, `error_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/net` (`net.go`, `ip.go`, `mac.go`, `ipsock.go`, `parse.go`, `port.go`, `dial.go`, `tcpsock.go`, `tcpsock_posix.go`, `tcpsockopt_unix.go`, `sock_posix.go`, `sock_linux.go`, `sockopt_posix.go`, `sockopt_linux.go`, `ipsock_posix.go`, `udpsock.go`, `udpsock_posix.go`, `sockoptip4_linux.go`, `sockoptip6_posix.go`, `unixsock.go`, `unixsock_posix.go`, `pipe.go`, the ports of `lookup.go`, and the tests `ip_test.go`, `mac_test.go`, `parse_test.go`, `port_test.go`, `dial_test.go`, `tcpsock_test.go`, `protoconn_test.go`, `udpsock_test.go`, `unixsock_test.go`, `unixsock_linux_test.go`, `pipe_test.go`, `writev_test.go`, and cases of `net_test.go`, `timeout_test.go`, `listen_test.go`, `error_test.go`), and the tests of every connection of `golang.org/x/net/nettest` (`reference/go/src/vendor/golang.org/x/net/nettest/conntest.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
 The package is the network: addresses and their texts, connections over TCP, UDP and Unix sockets, and the names of hosts. It comes in four steps: the addresses and the interfaces (20.4), TCP (20.5), UDP and Unix sockets (20.6), and the client of the DNS (20.7). What is missing until then is under "Left out" with its step.
 
@@ -36,6 +36,15 @@ The package is the network: addresses and their texts, connections over TCP, UDP
 | `Dialer.Control func(network, address string, c syscall.RawConn) error`, `ListenConfig.Control` | `func(network, address string, fd int) cant` | a `RawConn` is there for the descriptor |
 | `c.SyscallConn()` and its `Control(f func(fd uintptr))` | `c.Control(do func(fd int)) cant` | the same |
 
+| `UDPAddr`, `UnixAddr`, `ResolveUDPAddr`, `ResolveUnixAddr`, `UDPAddrFromAddrPort` | values, as `TCPAddr` | |
+| `c.ReadFromUDP(b) (int, *UDPAddr, error)`, `c.ReadMsgUDP` | the address is a value | `c.ReadFrom(b)` gives an address that belongs to the connection, until the next read: threads that read at once call `ReadFromUDP` |
+| `c.ReadFromUnix(b) (int, *UnixAddr, error)`, `c.ReadMsgUnix` | the same, the address belongs to the connection until the next read | its name is in the memory of the connection; nil for a socket without a name |
+| `ListenMulticastUDP(network string, ifi *Interface, gaddr *UDPAddr)` | `ifi string`, the name of the interface, "" for the one of the system | see `Interface` under "Left out" |
+| `Pipe() (Conn, Conn)` | with `a` | one block of memory for both, given back by the second `Free` |
+
+- **The name of a Unix socket without one is empty.** Go shows it as `@`, since it reads the zero byte at its place; a name in no directory keeps all of its bytes here, and Go cuts it at its first zero.
+- **A `Write` to a pipe whose other end is closed fails with `Reset`**, as a connection does; in Go it is `io.ErrClosedPipe`, as for an end that this program closed.
+- **`Buffers`** go out with `sendmsg` in runs of 32, with the same lock and deadline as a `Write`; Go's `writev` takes 1024.
 - **Addresses are tried one after the other**, the time of the deadline divided between them as Go does. Go dials an address of IPv6 and one of IPv4 at once ("Happy Eyeballs").
 - `TCPConn.Read` and the other methods call those of `conn`, the part that every kind of connection has, as in Go; the tags are made there: `net.conn.Read.Timeout`. A program asks for the tag of the interface, `net.Conn.Read.Timeout`, or with `IsTimeout`.
 - A `Read` at the end fails with `EOF` as every `io.Reader` does; a connection that was broken off with `Reset` (`ECONNRESET`, and `EPIPE` for a `Write`).
@@ -50,9 +59,11 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 | `Dialer.DualStack`, `Dialer.FallbackDelay`, `Dialer.Cancel`, `Dialer.Resolver`, `Dialer.ControlContext`, `Dialer.DialContext` | see "Connections"; a resolver of one's own comes with step 20.7 |
 | `Dialer.DialTCP`, `Dialer.DialUDP`, `Dialer.DialIP`, `Dialer.DialUnix` | `Dial` with a `LocalAddr`, whose result is asserted to the type |
 | `Dialer.MultipathTCP`, `Dialer.SetMultipathTCP`, `ListenConfig.MultipathTCP`, `ListenConfig.SetMultipathTCP`, `TCPConn.MultipathTCP` | Multipath TCP is an option of one kernel that few servers have; a `Control` cannot turn it on, the kind of socket is another |
-| `TCPConn.SyscallConn`, `TCPListener.SyscallConn` | `Control` |
+| `TCPConn.SyscallConn`, `TCPListener.SyscallConn`, `UDPConn.SyscallConn`, `UnixConn.SyscallConn`, `UnixListener.SyscallConn` | `Control`; a listener has its `ListenConfig.Control` |
+| `IPConn`, `DialIP`, `ListenIP`, `IPConn.Read` and its other methods | packets of IP itself are for programs of the administrator, and the networks `ip4:icmp` with them |
+| `Interface`, `Interfaces`, `InterfaceByIndex`, `InterfaceByName`, `InterfaceAddrs`, `Interface.Addrs`, `Interface.MulticastAddrs`, `Flags`, `Flags.String`, `FlagUp`, `FlagBroadcast`, `FlagLoopback`, `FlagPointToPoint`, `FlagMulticast`, `FlagRunning` | the list of the network interfaces is a protocol of its own (netlink) that no package of the library needs; the zone of an address asks for one name |
 | `TCPConn.ReadFrom`, `TCPConn.WriteTo` | they are `splice` and `sendfile` of Linux, for `io.Copy` from a file or another socket; `io.Copy` works without them |
-| `TCPListener.File`, `TCPConn.File`, `FileConn`, `FileListener`, `FilePacketConn` | a second descriptor of the same socket shares its mode (blocking or not) with the first, so one of the two would wait wrongly |
+| `TCPListener.File`, `TCPConn.File`, `UDPConn.File`, `UnixConn.File`, `UnixListener.File`, `FileConn`, `FileListener`, `FilePacketConn` | a second descriptor of the same socket shares its mode (blocking or not) with the first, so one of the two would wait wrongly |
 
 ## Errors and their tags
 
@@ -68,15 +79,17 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 | `UnknownNetworkError` | `UnknownNetwork` of `parseNetwork` and `LookupPort` | `net` |
 | `errMissingAddress` | `MissingAddress` of `Dialer.Dial` and `DialTCP` | `op`, `net` |
 | `AddrError{"mismatched local address type"}`, `errNoSuitableAddress` | `MismatchedLocalAddr`, `NoSuitableAddress` | `addr` |
+| `ErrWriteToConnected`, `EAFNOSUPPORT` of `WriteTo` | `WriteToConnected`, `WrongAddress`, `MissingAddress` of `conn.WriteTo`, for every method that sends a packet | `op`, `net` |
+| `io.ErrClosedPipe`, `os.ErrDeadlineExceeded` of a pipe | `Closed`, `Reset`, `Timeout` of `pipe.Read` and `pipe.Write` | `op`, `net`, `addr`, `written` |
 | `AddrError{"non-IPv4 address"}` and the one for IPv6 | `WrongFamily` of `endpoint.sockaddr` | |
 | `DNSError{"unknown port"}`, `AddrError{"invalid port"}` | `UnknownPort`, `InvalidPort` of `LookupPort` | `service` |
 
 ## Memory
 
-- A connection and a listener are one block of the allocator that their function was given. Reading and writing allocate nothing (`TestTCPReadWriteAllocs`).
+- A connection and a listener are one block of the allocator that their function was given. Reading and writing allocate nothing (`TestTCPReadWriteAllocs`, `TestUDPAllocs`, `TestUnixAllocs`).
 - `IP.String(a)`, `IPMask.String(a)`, `IPNet.String(a)`, `HardwareAddr.String(a)` and `JoinHostPort(host, port, a)` allocate the string, which the caller frees with `strings.Free(s, a)`. `IP.MarshalText(a)` allocates the text, freed with `free(text, a)`.
 - `SplitHostPort` does not allocate: its strings are parts of the argument.
-- `IPNet.Network` and `TCPAddr.Network` do not allocate: the methods return a constant or a part of the value. `TCPAddr.String(a)` allocates.
+- The method `Network` of each address (`IPNet.Network`, `TCPAddr.Network`, `UDPAddr.Network`, `UnixAddr.Network`) does not allocate: it returns a constant or a part of the value. `TCPAddr.String(a)`, `UDPAddr.String(a)` and `UnixAddr.String(a)` allocate.
 
 ## SIMD
 
@@ -91,7 +104,11 @@ Nothing here is a loop over many bytes: an address has sixteen, and the bytes of
 | `parse_test.go` | 2 | 2 | `TestReadLine` writes its file |
 | `tcpsock_test.go` | 11 | 5 | `TestIPv6LinkLocalUnicastTCP` needs an interface with such an address; `TestTCPStress` and `TestTCPBig` are `TestTCPBig` with 32 MiB; `TestCopyPipeIntoTCP` is for `ReadFrom`; `TestDialTCPDefaultKeepAlive` is `TestDefaultKeepAlive`; `TestTCPListenAfterClose` is a part of `TestClosed` |
 | `dial_test.go` | 17 | 6 | what is about two dials at once, host names (20.7), or `context.Context` |
-| `protoconn_test.go` | 6 | 1 | the rest with step 20.6; the methods of the listener are a part of `TestAcceptTimeout` |
+| `protoconn_test.go` | 6 | 1 | the methods of the other types are parts of the tests of the types; `IPConn` is left out |
 | `net_test.go`, `timeout_test.go`, `listen_test.go`, `error_test.go` | | 9 | their cases for TCP, without those that repeat them for a number of processors; `TestDeadlines` and `TestAcceptTimeout` have the ones of `timeout_test.go` |
+| `udpsock_test.go` | 12 | 11 | `TestIPv6LinkLocalUnicastUDP` needs an interface with such an address; `TestWriteToUDP` is two tests, two tests of `WriteMsgUDPAddrPort` are one, and `TestUDPZeroByteBuffer` is a part of `TestUDPReadSizeError` |
+| `unixsock_test.go`, `unixsock_linux_test.go` | 12 | 10 | the cases of `TestUnixUnlink` with `FileListener`; the tests of empty datagrams are parts of `TestReadUnixgramWithUnnamedSocket` |
+| `pipe_test.go`, `writev_test.go` | 6 | 6 | `TestWritevError` is a part of `TestBuffersErrors` |
+| `nettest/conntest.go` | 11 | 11 | as 8 tests, each for TCP, the two kinds of Unix sockets and the pipe |
 
-Added: `TestEcho`, `TestConnAddrs`, `TestReset`, `TestFailed`, `TestCancelWaiting`, `TestDialErrors`, `TestListenErrors`, `TestOpenErrors`, `TestPathTooLong`, `TestTCPAddrString`, `TestWildcardListener`. Added by step 20.4: `TestSlices`, `TestHostPortTags`, `TestNextField`, `TestText`.
+Added by step 20.6: `TestUDPErrors`, `TestUDPClosed`, `TestUDPAllocs`, `TestListenMulticastUDP`, `TestUnixRights`, `TestUnixErrors`, `TestUnixAllocs`, `TestResolveUnixAddr`, `TestBuffersErrors`. Added by step 20.5: `TestEcho`, `TestConnAddrs`, `TestReset`, `TestFailed`, `TestCancelWaiting`, `TestDialErrors`, `TestListenErrors`, `TestOpenErrors`, `TestPathTooLong`, `TestTCPAddrString`, `TestWildcardListener`. Added by step 20.4: `TestSlices`, `TestHostPortTags`, `TestNextField`, `TestText`.

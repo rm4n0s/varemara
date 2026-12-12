@@ -1,0 +1,492 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/udpsock_test.go.
+
+package net
+
+import (
+	"cancel"
+	"mem"
+	"net/netip"
+	"runtime"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+func newLocalPacketConn(t *testing.T, network string) *UDPConn {
+	at := UDPAddr{IP: IPv4(127, 0, 0, 1)}
+	if network == "udp6" {
+		at.IP = IPv6loopback
+	}
+	c, err := ListenUDP(network, &at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+var resolveUDPAddrTests = []struct {
+	network       string
+	litAddrOrName string
+	addr          UDPAddr
+	err           string
+}{
+	{"udp", "127.0.0.1:0", UDPAddr{IP: IPv4(127, 0, 0, 1), Port: 0}, ""},
+	{"udp4", "127.0.0.1:65535", UDPAddr{IP: IPv4(127, 0, 0, 1), Port: 65535}, ""},
+
+	{"udp", "[::1]:0", UDPAddr{IP: ParseIP("::1"), Port: 0}, ""},
+	{"udp6", "[::1]:65535", UDPAddr{IP: ParseIP("::1"), Port: 65535}, ""},
+
+	{"udp", "[::1%en0]:1", UDPAddr{IP: ParseIP("::1"), Port: 1, Zone: "en0"}, ""},
+	{"udp6", "[::1%911]:2", UDPAddr{IP: ParseIP("::1"), Port: 2, Zone: "911"}, ""},
+
+	{"", "127.0.0.1:0", UDPAddr{IP: IPv4(127, 0, 0, 1), Port: 0}, ""}, // Go 1.0 behavior
+	{"", "[::1]:0", UDPAddr{IP: ParseIP("::1"), Port: 0}, ""},         // Go 1.0 behavior
+
+	{"udp", ":12345", UDPAddr{Port: 12345}, ""},
+
+	{"http", "127.0.0.1:0", UDPAddr{}, "UnknownNetwork"},
+
+	{"udp", "127.0.0.1:domain", UDPAddr{IP: ParseIP("127.0.0.1"), Port: 53}, ""},
+	{"udp", "[::ffff:127.0.0.1]:domain", UDPAddr{IP: ParseIP("::ffff:127.0.0.1"), Port: 53}, ""},
+	{"udp", "[2001:db8::1]:domain", UDPAddr{IP: ParseIP("2001:db8::1"), Port: 53}, ""},
+	{"udp4", "127.0.0.1:domain", UDPAddr{IP: ParseIP("127.0.0.1"), Port: 53}, ""},
+	{"udp4", "[::ffff:127.0.0.1]:domain", UDPAddr{IP: ParseIP("127.0.0.1"), Port: 53}, ""},
+	{"udp6", "[2001:db8::1]:domain", UDPAddr{IP: ParseIP("2001:db8::1"), Port: 53}, ""},
+
+	{"udp4", "[2001:db8::1]:domain", UDPAddr{}, "NoSuitableAddress"},
+	{"udp6", "127.0.0.1:domain", UDPAddr{}, "NoSuitableAddress"},
+	{"udp6", "[::ffff:127.0.0.1]:domain", UDPAddr{}, "NoSuitableAddress"},
+}
+
+func TestResolveUDPAddr(t *testing.T) {
+	for i := range resolveUDPAddrTests {
+		tt := &resolveUDPAddrTests[i]
+		addr, err := ResolveUDPAddr(tt.network, tt.litAddrOrName)
+		if tt.err != "" {
+			if err == nil || err.Tag.Name != tt.err {
+				t.Errorf("ResolveUDPAddr(%q, %q) = %v, want the tag %s", tt.network, tt.litAddrOrName, err, tt.err)
+			}
+			continue
+		}
+		if err != nil || !addr.IP.Equal(tt.addr.IP) || addr.Port != tt.addr.Port || addr.Zone != tt.addr.Zone {
+			t.Errorf("ResolveUDPAddr(%q, %q) = %v, %v", tt.network, tt.litAddrOrName, addr, err)
+			continue
+		}
+		addr2, err := ResolveUDPAddr(addr.Network(), addr.String(context.temp))
+		if err != nil || addr2 != addr {
+			t.Errorf("(%q, %q): ResolveUDPAddr of its text = %v, %v", tt.network, tt.litAddrOrName, addr2, err)
+		}
+	}
+	if none := (*UDPAddr)(nil); none.String(context.temp) != "<nil>" || none.AddrPort().IsValid() {
+		t.Error("the address nil is something")
+	}
+}
+
+func TestWriteToConn(t *testing.T) {
+	to := newLocalPacketConn(t, "udp")
+	defer to.Free()
+	c, err := DialUDP("udp", nil, &to.laddr)
+	check(t, "DialUDP", err)
+	defer c.Free()
+	ra := to.laddr
+	rap := ra.AddrPort()
+
+	b := temp("CONNECTED-MODE SOCKET")
+	if _, err := c.WriteToUDPAddrPort(b, rap); err == nil || !err.HasRoute(UDPConn.WriteToUDPAddrPort->UDPConn.WriteTo->conn.WriteTo.WriteToConnected) {
+		t.Error(err)
+	}
+	if _, err := c.WriteToUDP(b, &ra); err == nil || !err.HasRoute(UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.WriteToConnected) {
+		t.Error(err)
+	}
+	if _, err := c.WriteTo(b, &ra); err == nil || !err.HasRoute(UDPConn.WriteTo->conn.WriteTo.WriteToConnected) {
+		t.Error(err)
+	}
+	if _, err := c.Write(b); err != nil {
+		t.Errorf("c.Write(b) = %v; want nil", err)
+	}
+	if _, _, err := c.WriteMsgUDP(b, nil, &ra); err == nil || !err.HasRoute(UDPConn.WriteMsgUDP->conn.WriteTo.WriteToConnected) {
+		t.Error(err)
+	}
+	if _, _, err := c.WriteMsgUDP(b, nil, nil); err != nil {
+		t.Errorf("c.WriteMsgUDP(b, nil, nil) = %v; want nil", err)
+	}
+	if _, _, err := c.WriteMsgUDPAddrPort(b, nil, rap); err == nil || err.Tag != conn.WriteTo.WriteToConnected {
+		t.Error(err)
+	}
+	if _, _, err := c.WriteMsgUDPAddrPort(b, nil, netip.AddrPort{}); err != nil {
+		t.Errorf("c.WriteMsgUDPAddrPort(b, nil, netip.AddrPort{}) = %v; want nil", err)
+	}
+}
+
+func TestWriteToPacketConn(t *testing.T) {
+	to, c := newLocalPacketConn(t, "udp"), newLocalPacketConn(t, "udp")
+	defer to.Free()
+	defer c.Free()
+	ra := to.laddr
+
+	b := temp("UNCONNECTED-MODE SOCKET")
+	_, err := c.WriteToUDP(b, &ra)
+	check(t, "WriteToUDP", err)
+	_, err = c.WriteTo(b, &ra)
+	check(t, "WriteTo", err)
+	if _, err := c.Write(b); err == nil {
+		t.Error("should fail")
+	}
+	if _, _, err := c.WriteMsgUDP(b, nil, nil); err == nil || !err.HasRoute(UDPConn.WriteMsgUDP->conn.WriteTo.MissingAddress) {
+		t.Errorf("should fail as MissingAddress: %v", err)
+	}
+	if _, err := c.WriteToUDP(b, nil); err == nil || err.Tag != conn.WriteTo.MissingAddress {
+		t.Errorf("should fail as MissingAddress: %v", err)
+	}
+	if _, err := c.WriteToUDPAddrPort(b, netip.AddrPort{}); err == nil || err.Tag != conn.WriteTo.MissingAddress {
+		t.Errorf("should fail as MissingAddress: %v", err)
+	}
+	_, _, err = c.WriteMsgUDP(b, nil, &ra)
+	check(t, "WriteMsgUDP", err)
+	// Addresses of other networks.
+	tcp, unix := TCPAddr{IP: ra.IP, Port: ra.Port}, UnixAddr{"/x", "unixgram"}
+	for _, a := range []Addr{&tcp, &unix} {
+		if _, err := c.WriteTo(b, a); err == nil || !err.HasRoute(UDPConn.WriteTo->conn.WriteTo.WrongAddress) {
+			t.Errorf("to another network: %v", err)
+		}
+	}
+	// What has come: three times the text.
+	var buf [64]byte
+	for range 3 {
+		n, from, err := to.ReadFromUDP(buf[:])
+		check(t, "ReadFromUDP", err)
+		if strings.FromBytes(buf[:n], context.temp) != "UNCONNECTED-MODE SOCKET" || from != c.laddr {
+			t.Errorf("read %d bytes from %v", n, from)
+		}
+	}
+}
+
+func TestUDPConnLocalName(t *testing.T) {
+	for _, la := range []*UDPAddr{&UDPAddr{IP: IPv4(127, 0, 0, 1)}, &UDPAddr{}, nil} {
+		c, err := ListenUDP("udp4", la)
+		check(t, "ListenUDP", err)
+		if a := c.LocalAddr().(*UDPAddr); a.Port == 0 || la != nil && !a.IP.Equal(la.IP) && la.IP.n != 0 {
+			t.Errorf("got %v", *a)
+		}
+		if c.RemoteAddr() != nil {
+			t.Error("it has another side")
+		}
+		c.Free()
+	}
+}
+
+func TestUDPConnLocalAndRemoteNames(t *testing.T) {
+	for _, laddr := range []*UDPAddr{nil, &UDPAddr{IP: IPv4(127, 0, 0, 1)}} {
+		c1 := newLocalPacketConn(t, "udp")
+		c2, err := DialUDP("udp", laddr, &c1.laddr)
+		check(t, "DialUDP", err)
+		if a := c2.LocalAddr().(*UDPAddr); a.Port == 0 || !a.IP.Equal(IPv4(127, 0, 0, 1)) {
+			t.Errorf("the local address is %v", *a)
+		}
+		if a := c2.RemoteAddr().(*UDPAddr); *a != c1.laddr {
+			t.Errorf("the remote address is %v", *a)
+		}
+		// Back and forth, over the interfaces.
+		var buf [8]byte
+		_, err = c2.Write(temp("to"))
+		check(t, "Write", err)
+		n, from, err := c1.ReadFrom(buf[:])
+		check(t, "ReadFrom", err)
+		if n != 2 || *from.(*UDPAddr) != c2.laddr || from.Network() != "udp" {
+			t.Errorf("read %d bytes from %v", n, from)
+		}
+		_, err = c1.WriteTo(temp("back"), from)
+		check(t, "WriteTo", err)
+		if n, err := c2.Read(buf[:]); n != 4 || err != nil {
+			t.Errorf("Read = %d, %v", n, err)
+		}
+		c1.Free()
+		c2.Free()
+	}
+}
+
+func TestUDPZeroBytePayload(t *testing.T) {
+	c := newLocalPacketConn(t, "udp")
+	defer c.Free()
+	for _, genericRead := range []bool{false, true} {
+		n, err := c.WriteTo(nil, c.LocalAddr())
+		check(t, "WriteTo", err)
+		if n != 0 {
+			t.Errorf("got %d; want 0", n)
+		}
+		err = c.SetReadDeadline(time.Now().Add(30 * time.Second))
+		check(t, "SetReadDeadline", err)
+		var b [1]byte
+		if genericRead {
+			n, err = c.Read(b[:])
+		} else {
+			n, _, err = c.ReadFrom(b[:])
+		}
+		if n != 0 || err != nil {
+			t.Errorf("the read of a zero byte packet (%t) = %d, %v", genericRead, n, err)
+		}
+	}
+}
+
+func TestUDPReadSizeError(t *testing.T) {
+	c1 := newLocalPacketConn(t, "udp")
+	defer c1.Free()
+	c2, err := Dial("udp", c1.laddr.String(context.temp))
+	check(t, "Dial", err)
+	defer c2.Free()
+	for i := range 4 {
+		n, err := c2.Write(temp("READ SIZE ERROR TEST"))
+		check(t, "Write", err)
+		if n != 20 {
+			t.Errorf("got %d; want 20", n)
+		}
+		var b [19]byte
+		flags := 0
+		switch i {
+		case 0:
+			n, err = c1.Read(b[:])
+		case 1:
+			n, _, err = c1.ReadFrom(b[:])
+		case 2:
+			n, _, flags, _, err = c1.ReadMsgUDP(b[:], nil)
+			if flags != runtime.MSG_TRUNC {
+				t.Errorf("the flags of the message are %#x", flags)
+			}
+		case 3: // nothing fits
+			n, _, err = c1.ReadFrom(nil)
+			n += 19
+		}
+		if n != 19 || err != nil {
+			t.Errorf("%d: got %d, %v; want 19", i, n, err)
+		}
+	}
+}
+
+func TestUDPReadTimeout(t *testing.T) {
+	c := newLocalPacketConn(t, "udp4")
+	defer c.Free()
+	err := c.SetDeadline(time.Now())
+	check(t, "SetDeadline", err)
+	var b [1]byte
+	if n, _, err := c.ReadFromUDP(b[:]); n != 0 || err == nil || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Timeout) || !IsTimeout(err) {
+		t.Errorf("ReadFromUDP = %d, %v", n, err)
+	}
+	if _, err := c.WriteToUDP(b[:], &c.laddr); err == nil || !err.HasRoute(UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Timeout) {
+		t.Errorf("WriteToUDP: %v", err)
+	}
+	err = c.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+	check(t, "SetReadDeadline", err)
+	if _, _, _, _, err := c.ReadMsgUDP(b[:], b[:]); err == nil || !err.HasRoute(UDPConn.ReadMsgUDP->conn.ReadFrom.Timeout) {
+		t.Errorf("ReadMsgUDP: %v", err)
+	}
+	// The tags of the interface stand for these.
+	if _, _, err := PacketConn(c).ReadFrom(b[:]); err == nil || err.Tag != PacketConn.ReadFrom.Timeout {
+		t.Errorf("ReadFrom: %v", err)
+	}
+}
+
+func TestUDPClosed(t *testing.T) {
+	c := newLocalPacketConn(t, "udp4")
+	defer c.Free()
+	closer, err := thread.Start(func() cant {
+		time.Sleep(10 * time.Millisecond)
+		try c.Close()
+	})
+	check(t, "Start", err)
+	var b [1]byte
+	if _, _, err := c.ReadFrom(b[:]); err == nil || !err.HasRoute(UDPConn.ReadFrom->conn.ReadFrom.Closed) {
+		t.Errorf("ReadFrom: %v", err)
+	}
+	check(t, "Join", closer.Join())
+	if _, err := c.WriteTo(b[:], &c.laddr); err == nil || !err.HasRoute(UDPConn.WriteTo->conn.WriteTo.Closed) {
+		t.Errorf("WriteTo: %v", err)
+	}
+	if err := c.Close(); err == nil || err.Tag != PacketConn.Close.Closed {
+		t.Errorf("Close: %v", err)
+	}
+
+	// The token of the context.
+	d := newLocalPacketConn(t, "udp4")
+	defer d.Free()
+	source := cancel.WithTimeout(10 * time.Millisecond)
+	defer source.Free()
+	context.cancel = source.Token()
+	if _, _, err := d.ReadFrom(b[:]); err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+		t.Errorf("ReadFrom with a token: %v", err)
+	}
+	if _, err := d.WriteTo(b[:], &d.laddr); err != nil {
+		t.Errorf("WriteTo does not wait: %v", err)
+	}
+}
+
+// Errors of the system.
+func TestUDPErrors(t *testing.T) {
+	c := newLocalPacketConn(t, "udp4")
+	at := c.laddr
+	large := make([]byte, 1<<17)
+	defer free(large)
+	if _, err := c.WriteToUDP(large, &at); err == nil || !err.HasRoute(UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Failed) {
+		t.Errorf("a packet that is too large: %v", err)
+	} else if text, _ := err.String("text"); text != "message too long" {
+		t.Errorf("the text is %q", text)
+	}
+	c.Free()
+	// Nobody has the port now, and the system tells the sender.
+	d, err := DialUDP("udp4", nil, &at)
+	check(t, "DialUDP", err)
+	defer d.Free()
+	var b [1]byte
+	_, err = d.Write(b[:])
+	check(t, "Write", err)
+	if _, _, err := d.ReadFromUDP(b[:]); err == nil || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Failed) || !IsRefused(err) {
+		t.Errorf("ReadFromUDP: %v", err)
+	}
+	_, err = d.Write(b[:])
+	check(t, "Write", err)
+	if _, err := d.Read(b[:]); !IsRefused(err) {
+		t.Errorf("Read: %v", err)
+	}
+	if _, err := DialUDP("udp", nil, nil); err == nil || !err.HasRoute(DialUDP.MissingAddress) {
+		t.Error(err)
+	}
+	if _, err := DialUDP("tcp", nil, &at); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+		t.Error(err)
+	}
+	if _, err := ListenPacket("tcp", ":0"); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+		t.Error(err)
+	}
+}
+
+func TestUDPAllocs(t *testing.T) {
+	c := newLocalPacketConn(t, "udp4")
+	defer c.Free()
+	var buf [8]byte
+	at := c.laddr.AddrPort()
+	counter := mem.NewFailing(-1)
+	context.allocator = counter.Allocator()
+	for range 100 {
+		_, _, err := c.WriteMsgUDPAddrPort(buf[:], nil, at)
+		check(t, "WriteMsgUDPAddrPort", err)
+		_, _, _, _, err = c.ReadMsgUDPAddrPort(buf[:], nil)
+		check(t, "ReadMsgUDPAddrPort", err)
+		_, err = c.WriteToUDPAddrPort(buf[:], at)
+		check(t, "WriteToUDPAddrPort", err)
+		_, _, err = c.ReadFromUDPAddrPort(buf[:])
+		check(t, "ReadFromUDPAddrPort", err)
+		_, err = c.WriteTo(buf[:], c.LocalAddr())
+		check(t, "WriteTo", err)
+		_, _, err = c.ReadFrom(buf[:])
+		check(t, "ReadFrom", err)
+	}
+	if n := counter.Allocations(); n > 0 {
+		t.Errorf("%d allocations", n)
+	}
+}
+
+func TestUDPIPVersionReadMsg(t *testing.T) {
+	c := newLocalPacketConn(t, "udp4")
+	defer c.Free()
+	daddr := c.laddr.AddrPort()
+	var buf [8]byte
+	_, err := c.WriteToUDPAddrPort(buf[:], daddr)
+	check(t, "WriteToUDPAddrPort", err)
+	_, _, _, saddr, err := c.ReadMsgUDPAddrPort(buf[:], nil)
+	check(t, "ReadMsgUDPAddrPort", err)
+	if !saddr.Addr().Is4() {
+		t.Error("returned AddrPort is not IPv4")
+	}
+	_, err = c.WriteToUDPAddrPort(buf[:], daddr)
+	check(t, "WriteToUDPAddrPort", err)
+	_, _, _, soldaddr, err := c.ReadMsgUDP(buf[:], nil)
+	check(t, "ReadMsgUDP", err)
+	if soldaddr.IP.Len() != 4 {
+		t.Error("returned UDPAddr is not IPv4")
+	}
+}
+
+func addrPort(s string) netip.AddrPort {
+	ap, _ := netip.ParseAddrPort(s)
+	return ap
+}
+
+// WriteMsgUDPAddrPort accepts IPv4, IPv4-mapped IPv6, and IPv6 target addresses
+// on a UDPConn listening on "::", and no IPv6 on one for "udp4".
+func TestWriteMsgUDPAddrPortTargetAddrIPVersion(t *testing.T) {
+	var buf [8]byte
+	if supportsIPv6() && supportsIPv4map() {
+		c, err := ListenUDP("udp", nil)
+		check(t, "ListenUDP", err)
+		port := itoa(c.laddr.Port)
+		for _, host := range []string{"127.0.0.1", "::ffff:127.0.0.1", "::1"} {
+			if _, _, err := c.WriteMsgUDPAddrPort(buf[:], nil, addrPort(JoinHostPort(host, port, context.temp))); err != nil {
+				t.Errorf("to %s: %v", host, err)
+			}
+			if n, from, err := c.ReadFromUDP(buf[:]); n != 8 || err != nil || from.Port != c.laddr.Port {
+				t.Errorf("from %s: %d, %v, %v", host, n, from, err)
+			}
+		}
+		c.Free()
+	}
+	c := newLocalPacketConn(t, "udp4")
+	defer c.Free()
+	for _, host := range []string{"127.0.0.1:12345", "[::ffff:127.0.0.1]:12345"} {
+		if _, _, err := c.WriteMsgUDPAddrPort(buf[:], nil, addrPort(host)); err != nil {
+			t.Errorf("to %s: %v", host, err)
+		}
+	}
+	if _, _, err := c.WriteMsgUDPAddrPort(buf[:], nil, addrPort("[::1]:12345")); err == nil || err.Tag != endpoint.sockaddr.WrongFamily {
+		t.Errorf("to ::1: %v", err)
+	}
+}
+
+// A buffer for control data that is there but empty.
+func TestReadWriteMsgUDPAddrPortEmptyCmsg(t *testing.T) {
+	c := newLocalPacketConn(t, "udp4")
+	defer c.Free()
+	var buf, control [8]byte
+	_, n, err := c.WriteMsgUDPAddrPort(buf[:], control[:0], c.laddr.AddrPort())
+	if n != 0 || err != nil {
+		t.Errorf("WriteMsgUDPAddrPort = %d, %v", n, err)
+	}
+	_, n, _, _, err = c.ReadMsgUDPAddrPort(buf[:], control[:0])
+	if n != 0 || err != nil {
+		t.Errorf("ReadMsgUDPAddrPort = %d, %v", n, err)
+	}
+}
+
+// Two sockets of one group on the loopback interface: what one sends to the group
+// comes to a member.
+func TestListenMulticastUDP(t *testing.T) {
+	group := UDPAddr{IP: IPv4(224, 0, 0, 254)}
+	c, err := ListenMulticastUDP("udp4", "lo", &group)
+	if err != nil {
+		// A system without the interface, or without multicast.
+		t.Logf("no multicast here: %v", err)
+	} else {
+		if a := c.LocalAddr().(*UDPAddr); a.Port == 0 {
+			t.Errorf("the local address is %v", *a)
+		}
+		again := UDPAddr{IP: group.IP, Port: c.laddr.Port}
+		d, err := ListenMulticastUDP("udp4", "lo", &again)
+		if err != nil {
+			t.Errorf("a second member: %v", err)
+		} else {
+			d.Free()
+		}
+		c.Free()
+	}
+	if _, err := ListenMulticastUDP("udp4", "", nil); err == nil || !err.HasRoute(ListenMulticastUDP.MissingAddress) {
+		t.Error(err)
+	}
+	if _, err := ListenMulticastUDP("udp4", "no-such-if", &group); err == nil || !err.HasRoute(ListenMulticastUDP.UnknownInterface) {
+		t.Error(err)
+	}
+	if _, err := ListenMulticastUDP("udp4", "", &UDPAddr{IP: IPv4(127, 0, 0, 1)}); err == nil || !err.HasRoute(ListenMulticastUDP->UDPConn.join->conn.option.Failed) {
+		t.Errorf("a group that is none: %v", err)
+	}
+}

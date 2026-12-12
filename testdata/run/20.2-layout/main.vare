@@ -19,6 +19,12 @@ func cUnix(out *byte) int32
 //vare:extern c_poll
 func cPoll(out *byte) int32
 
+//vare:extern c_msghdr
+func cMsghdr(out *byte) int32
+
+//vare:extern c_iovec
+func cIovec(out *byte) int32
+
 //vare:extern c_number
 func cNumber(i int32) int32
 
@@ -45,6 +51,13 @@ func main() {
 	same("sockaddr_un", s.Raw(), cUnix)
 	p := runtime.PollFD{Fd: 7, Events: runtime.POLLIN | runtime.POLLOUT, Revents: runtime.POLLERR}
 	same("pollfd", (*[unsafe.Sizeof(p)]byte)(unsafe.Pointer(&p))[:], cPoll)
+	var m runtime.Msghdr
+	m.Name, m.Namelen = unsafe.Pointer(uintptr(0x11111111)), 0x22
+	m.Iov, m.Iovlen = (*runtime.Iovec)(unsafe.Pointer(uintptr(0x33333330))), 4
+	m.Control, m.Controllen, m.Flags = unsafe.Pointer(uintptr(0x55555555)), 0x66, runtime.MSG_TRUNC
+	same("msghdr", (*[unsafe.Sizeof(m)]byte)(unsafe.Pointer(&m))[:], cMsghdr)
+	v := runtime.Iovec{Base: unsafe.Pointer(uintptr(0x77777777)), Len: 8}
+	same("iovec", (*[unsafe.Sizeof(v)]byte)(unsafe.Pointer(&v))[:], cIovec)
 
 	wrong := 0
 	numbers := []int{
@@ -55,6 +68,7 @@ func main() {
 		runtime.IP_MULTICAST_LOOP, runtime.IP_ADD_MEMBERSHIP, runtime.IPV6_MULTICAST_IF, runtime.IPV6_MULTICAST_HOPS,
 		runtime.IPV6_MULTICAST_LOOP, runtime.IPV6_JOIN_GROUP, runtime.SHUT_RD, runtime.SHUT_WR, runtime.SHUT_RDWR,
 		runtime.POLLIN, runtime.POLLOUT, runtime.POLLERR, runtime.POLLHUP, runtime.POLLNVAL,
+		runtime.MSG_TRUNC, runtime.MSG_CTRUNC, runtime.MSG_CMSG_CLOEXEC,
 	}
 	for i, n := range numbers {
 		if c := cNumber(int32(i)); int(c) != n {

@@ -10,6 +10,8 @@ const (
 	sysConnect     = 42
 	sysSendto      = 44
 	sysRecvfrom    = 45
+	sysSendmsg     = 46
+	sysRecvmsg     = 47
 	sysShutdown    = 48
 	sysBind        = 49
 	sysListen      = 50
@@ -74,6 +76,14 @@ func osSendto(fd int32, p unsafe.Pointer, n int, flags int32, to unsafe.Pointer,
 
 func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Pointer, size *uint32) (int, int) {
 	return sized(rawSyscall(sysRecvfrom, uintptr(fd), uintptr(p), uintptr(n), uintptr(flags), uintptr(from), uintptr(unsafe.Pointer(size))))
+}
+
+func osSendmsg(fd int32, m *Msghdr, flags int32) (int, int) {
+	return sized(rawSyscall(sysSendmsg, uintptr(fd), uintptr(unsafe.Pointer(m)), uintptr(flags), 0, 0, 0))
+}
+
+func osRecvmsg(fd int32, m *Msghdr, flags int32) (int, int) {
+	return sized(rawSyscall(sysRecvmsg, uintptr(fd), uintptr(unsafe.Pointer(m)), uintptr(flags), 0, 0, 0))
 }
 
 func osFcntl(fd, what, value int32) (int, int) {

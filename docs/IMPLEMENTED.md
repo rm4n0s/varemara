@@ -2318,3 +2318,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **Addresses are dialed one after the other**, as the plan says; what else is left out: `docs/QUESTIONS.md` 140.
   - **A host name fails with `NoSuchHost`** until 20.7, and `LookupPort` does not read `/etc/services` yet.
+
+## 20.6 `net`: UDP and Unix sockets
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-20.6-udp-unix
+- **Summary:** Datagrams over UDP and over Unix sockets (`ListenPacket`, `DialUDP`, `ListenUDP`, `ListenMulticastUDP`, `ListenUnixgram`), streams over Unix sockets (`ListenUnix`, `DialUnix`, `unixpacket`), messages with control data, `Pipe`, and `Buffers`, which go out with one call of the system.
+- **Main files:** `std/net/udpsock.vare`, `unixsock.vare`, `pipe.vare`, `sock.vare` (what the kinds share); `ReadMsg`, `WriteMsg` and `WriteBuffers` in `std/internal/netfd`; `Sendmsg` and `Recvmsg` in `std/runtime/net_*.vare`.
+- **Tests:** 40 more in `std/net`: Go's, and the tests of every connection of `golang.org/x/net/nettest` for TCP, Unix sockets and pipes; the structures of messages compared with C in `testdata/run/20.2-layout`; the program `testdata/run/20.6-sockets`.
+- **Deviations and follow-ups:**
+  - **Raw packets of IP and the list of the network interfaces are left out**, with their reasons in `std/net/PORT.md`; `ListenMulticastUDP` takes the name of an interface.
+  - The route of a refused dial has one step more than after 20.5 (`Dialer.dialOne`).

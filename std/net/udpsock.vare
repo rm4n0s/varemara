@@ -1,0 +1,422 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/udpsock.go,
+// src/net/udpsock_posix.go, src/net/sockoptip4_linux.go and
+// src/net/sockoptip6_posix.go.
+
+package net
+
+import (
+	"internal/netfd"
+	"mem"
+	"net/netip"
+	"runtime"
+	"strings"
+	"time"
+	"unsafe"
+)
+
+// UDPAddr represents the address of a UDP end point. It is a value; Zone is a
+// string that it does not own.
+type UDPAddr struct {
+	IP   IP
+	Port int
+	Zone string // IPv6 scoped addressing zone
+}
+
+// AddrPort returns the [UDPAddr] a as a [netip.AddrPort].
+//
+// If a.Port does not fit in a uint16, it's silently truncated.
+//
+// If a is nil, a zero value is returned.
+func (a *UDPAddr) AddrPort() netip.AddrPort {
+	if a == nil {
+		return netip.AddrPort{}
+	}
+	na, _ := netip.AddrFromSlice(a.IP.Bytes())
+	return netip.AddrPortFrom(na.WithZone(a.Zone), uint16(a.Port))
+}
+
+// Network returns the address's network name, "udp". It does not allocate.
+func (a *UDPAddr) Network() string { return "udp" }
+
+// String returns the address as [Dial] takes it: "192.0.2.1:53",
+// "[fe80::1%eth0]:53".
+//
+// Allocates: the string is new memory of al, which the caller frees with
+// strings.Free(s, al).
+func (a *UDPAddr) String(al mem.Allocator = context.allocator) string {
+	if a == nil {
+		return strings.Clone("<nil>", al)
+	}
+	return hostPortText(a.IP, a.Zone, a.Port, al)
+}
+
+func (a *UDPAddr) endpoint() endpoint { return endpoint{IP: a.IP, Port: a.Port, Zone: a.Zone} }
+
+// ResolveUDPAddr returns an address of UDP end point.
+//
+// The network must be a UDP network name.
+//
+// If the host in the address parameter is not a literal IP address or
+// the port is not a literal port number, ResolveUDPAddr resolves the
+// address to an address of UDP end point.
+// Otherwise, it parses the address as a pair of literal IP address
+// and port number.
+// The address parameter can use a host name, but this is not
+// recommended, because it will return at most one of the host name's
+// IP addresses.
+//
+// See func [Dial] for a description of the network and address
+// parameters. The zone of the result is a part of address.
+func ResolveUDPAddr(network, address string) UDPAddr cant {
+	if network == "" { // a hint wildcard for Go 1.0 undocumented behavior
+		network = "udp"
+	}
+	e := try resolveOne(try parseNetwork(network, kindUDP), address)
+	return UDPAddr{e.IP, e.Port, e.Zone}
+}
+
+// UDPAddrFromAddrPort returns addr as a [UDPAddr]. If addr.IsValid() is false,
+// then the returned UDPAddr will contain the zero IP, indicating an
+// address family-agnostic unspecified address.
+func UDPAddrFromAddrPort(addr netip.AddrPort) UDPAddr {
+	ip, zone := ipOf(addr.Addr())
+	return UDPAddr{IP: ip, Zone: zone, Port: int(addr.Port())}
+}
+
+// UDPConn is the implementation of the [Conn] and [PacketConn] interfaces
+// for UDP network connections. [DialUDP] makes one that has another side, for
+// Read and Write, and [ListenUDP] one that has none, for the other methods; both
+// in memory of their allocator, which [UDPConn.Free] gives back.
+type UDPConn struct {
+	conn         conn
+	laddr, raddr UDPAddr
+	state        packets
+}
+
+// Read implements the Conn Read method.
+func (c *UDPConn) Read(b []byte) (n int) cant { return try c.conn.Read(b) }
+
+// Write implements the Conn Write method.
+func (c *UDPConn) Write(b []byte) (n int) cant { return try c.conn.Write(b) }
+
+// Close closes the connection.
+// Any blocked Read or Write operations will be unblocked and fail.
+func (c *UDPConn) Close() cant { try c.conn.Close() }
+
+// Free closes the connection, if that was not done, and gives its memory back.
+func (c *UDPConn) Free() {
+	c.conn.Free()
+	free(c, c.conn.alloc)
+}
+
+// LocalAddr returns the local network address, a *UDPAddr of the connection.
+func (c *UDPConn) LocalAddr() Addr { return c.conn.local }
+
+// RemoteAddr returns the remote network address, a *UDPAddr of the connection,
+// or nil when the connection has no other side.
+func (c *UDPConn) RemoteAddr() Addr { return c.conn.remote }
+
+// SetDeadline implements the Conn SetDeadline method.
+func (c *UDPConn) SetDeadline(t time.Time) cant { try c.conn.SetDeadline(t) }
+
+// SetReadDeadline implements the Conn SetReadDeadline method.
+func (c *UDPConn) SetReadDeadline(t time.Time) cant { try c.conn.SetReadDeadline(t) }
+
+// SetWriteDeadline implements the Conn SetWriteDeadline method.
+func (c *UDPConn) SetWriteDeadline(t time.Time) cant { try c.conn.SetWriteDeadline(t) }
+
+// SetReadBuffer sets the size of the operating system's
+// receive buffer associated with the connection.
+func (c *UDPConn) SetReadBuffer(bytes int) cant {
+	try c.conn.option(c.conn.fd.SetOption(runtime.SOL_SOCKET, runtime.SO_RCVBUF, bytes))
+}
+
+// SetWriteBuffer sets the size of the operating system's
+// transmit buffer associated with the connection.
+func (c *UDPConn) SetWriteBuffer(bytes int) cant {
+	try c.conn.option(c.conn.fd.SetOption(runtime.SOL_SOCKET, runtime.SO_SNDBUF, bytes))
+}
+
+// Control calls do with the descriptor of the socket, which stays open
+// meanwhile, for an option that this package does not have. In Go it is the
+// method Control of what SyscallConn returns.
+func (c *UDPConn) Control(do func(fd int)) cant { try c.conn.control(do) }
+
+// ReadFrom implements the [PacketConn] ReadFrom method. The address belongs to
+// the connection and is good until the next call that reads: threads that read at
+// once call [UDPConn.ReadFromUDP].
+func (c *UDPConn) ReadFrom(b []byte) (n int, addr Addr) cant {
+	c.state.reading.Lock()
+	defer c.state.reading.Unlock()
+	c.state.message = false
+	n, addr = try c.conn.ReadFrom(b)
+	return n, addr
+}
+
+// ReadFromUDP acts like [UDPConn.ReadFrom] but returns a UDPAddr, which is a
+// value.
+func (c *UDPConn) ReadFromUDP(b []byte) (n int, addr UDPAddr) cant {
+	c.state.reading.Lock()
+	defer c.state.reading.Unlock()
+	c.state.message = false
+	n, _ = try c.conn.ReadFrom(b)
+	return n, c.state.udp
+}
+
+// ReadFromUDPAddrPort acts like ReadFrom but returns a [netip.AddrPort].
+//
+// If c is bound to an unspecified address, the returned
+// netip.AddrPort's address might be an IPv4-mapped IPv6 address.
+// Use [netip.Addr.Unmap] to get the address without the IPv6 prefix.
+func (c *UDPConn) ReadFromUDPAddrPort(b []byte) (n int, addr netip.AddrPort) cant {
+	n, from := try c.ReadFromUDP(b)
+	return n, from.AddrPort()
+}
+
+// ReadMsgUDP reads a message from c, copying the payload into b and
+// the associated out-of-band data into oob. It returns the number of
+// bytes copied into b, the number of bytes copied into oob, the flags
+// that were set on the message and the source address of the message.
+func (c *UDPConn) ReadMsgUDP(b, oob []byte) (n, oobn, flags int, addr UDPAddr) cant {
+	c.state.reading.Lock()
+	defer c.state.reading.Unlock()
+	c.state.message, c.state.oob = true, oob
+	n, _ = try c.conn.ReadFrom(b)
+	return n, c.state.oobn, c.state.flags, c.state.udp
+}
+
+// ReadMsgUDPAddrPort is like [UDPConn.ReadMsgUDP] but returns an [netip.AddrPort] instead of a [UDPAddr].
+func (c *UDPConn) ReadMsgUDPAddrPort(b, oob []byte) (n, oobn, flags int, addr netip.AddrPort) cant {
+	n, oobn, flags, from := try c.ReadMsgUDP(b, oob)
+	return n, oobn, flags, from.AddrPort()
+}
+
+// WriteTo implements the [PacketConn] WriteTo method.
+func (c *UDPConn) WriteTo(b []byte, addr Addr) (n int) cant {
+	c.state.writing.Lock()
+	defer c.state.writing.Unlock()
+	c.state.sendMessage = false
+	return try c.conn.WriteTo(b, addr)
+}
+
+// WriteToUDP acts like [UDPConn.WriteTo] but takes a [UDPAddr].
+func (c *UDPConn) WriteToUDP(b []byte, addr *UDPAddr) (n int) cant {
+	return try c.WriteTo(b, addr.orNone())
+}
+
+// orNone returns the address for an interface: one that holds a nil pointer is
+// not nil.
+func (a *UDPAddr) orNone() Addr {
+	if a == nil {
+		return nil
+	}
+	return a
+}
+
+// WriteToUDPAddrPort acts like [UDPConn.WriteTo] but takes a [netip.AddrPort].
+func (c *UDPConn) WriteToUDPAddrPort(b []byte, addr netip.AddrPort) (n int) cant {
+	to := UDPAddrFromAddrPort(addr)
+	if !addr.IsValid() {
+		return try c.WriteTo(b, nil)
+	}
+	return try c.WriteTo(b, &to)
+}
+
+// WriteMsgUDP writes a message to addr via c if c isn't connected, or
+// to c's remote address if c is connected (in which case addr must be
+// nil). The payload is copied from b and the associated out-of-band
+// data is copied from oob. It returns the number of payload and
+// out-of-band bytes written.
+func (c *UDPConn) WriteMsgUDP(b, oob []byte, addr *UDPAddr) (n, oobn int) cant {
+	c.state.writing.Lock()
+	defer c.state.writing.Unlock()
+	c.state.sendMessage, c.state.sendOOB = true, oob
+	n = try c.conn.WriteTo(b, addr.orNone())
+	return n, len(oob)
+}
+
+// WriteMsgUDPAddrPort is like [UDPConn.WriteMsgUDP] but takes a [netip.AddrPort] instead of a [UDPAddr].
+func (c *UDPConn) WriteMsgUDPAddrPort(b, oob []byte, addr netip.AddrPort) (n, oobn int) cant {
+	to := UDPAddrFromAddrPort(addr)
+	at := &to
+	if !addr.IsValid() {
+		at = nil
+	}
+	n, oobn = try c.WriteMsgUDP(b, oob, at)
+	return n, oobn
+}
+
+// newUDPConn makes the connection that stands around a socket.
+func newUDPConn(fd *netfd.FD, net string, connected bool, a mem.Allocator) *UDPConn {
+	c := new(UDPConn, a)
+	c.conn.alloc, c.conn.net, c.conn.connected = a, net, connected
+	c.conn.packets = &c.state
+	c.conn.fd.Take(fd)
+	local, remote := tcpAddrs(&c.conn.fd)
+	c.laddr, c.raddr = UDPAddr(local), UDPAddr(remote)
+	c.conn.local = &c.laddr
+	if connected {
+		c.conn.remote = &c.raddr
+	}
+	return c
+}
+
+// DialUDP acts like [Dial] for UDP networks.
+//
+// The network must be a UDP network name; see func [Dial] for details.
+//
+// If laddr is nil, a local address is automatically chosen.
+// If the IP field of raddr is nil or an unspecified IP address, the
+// local system is assumed.
+//
+// The connection is memory of a, which [UDPConn.Free] gives back.
+func DialUDP(network string, laddr, raddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant MissingAddress {
+	net := try parseNetwork(network, kindUDP)
+	if raddr == nil {
+		fail MissingAddress("missing address", op: "dial", net: network)
+	}
+	var d Dialer
+	address := raddr.String()
+	defer strings.Free(address)
+	remote := raddr.endpoint()
+	if laddr == nil {
+		return try d.dialUDP(net, nil, &remote, address, a)
+	}
+	local := laddr.endpoint()
+	return try d.dialUDP(net, &local, &remote, address, a)
+}
+
+func (d *Dialer) dialUDP(net network, laddr, raddr *endpoint, address string, a mem.Allocator) *UDPConn cant {
+	var fd netfd.FD
+	try openSocket(&fd, request{net: net, laddr: laddr, raddr: raddr, control: d.Control, address: address})
+	return newUDPConn(&fd, net.name, true, a)
+}
+
+// ListenUDP acts like [ListenPacket] for UDP networks.
+//
+// The network must be a UDP network name; see func [Dial] for details.
+//
+// If laddr is nil or has no IP or an unspecified one,
+// ListenUDP listens on all available IP addresses of the local system
+// except multicast IP addresses.
+// If the Port field of laddr is 0, a port number is automatically
+// chosen.
+//
+// The connection is memory of a, which [UDPConn.Free] gives back.
+func ListenUDP(network string, laddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant {
+	net := try parseNetwork(network, kindUDP)
+	at := UDPAddr{}
+	if laddr != nil {
+		at = *laddr
+	}
+	local := at.endpoint()
+	address := at.String()
+	defer strings.Free(address)
+	var lc ListenConfig
+	return try lc.listenUDP(net, &local, address, a)
+}
+
+func (lc *ListenConfig) listenUDP(net network, laddr *endpoint, address string, a mem.Allocator) *UDPConn cant {
+	var fd netfd.FD
+	try openSocket(&fd, request{net: net, laddr: laddr, control: lc.Control, address: address})
+	return newUDPConn(&fd, net.name, false, a)
+}
+
+// ListenMulticastUDP acts like [ListenPacket] for UDP networks but
+// takes a group address on a specific network interface.
+//
+// The network must be a UDP network name; see func [Dial] for details.
+//
+// ListenMulticastUDP listens on all available IP addresses of the
+// local system including the group, multicast IP address.
+// If ifi, the name of an interface, is empty, ListenMulticastUDP uses the
+// system-assigned multicast interface, although this is not recommended because
+// the assignment depends on platforms and sometimes it might require
+// routing configuration.
+// If the Port field of gaddr is 0, a port number is automatically
+// chosen.
+//
+// ListenMulticastUDP is just for convenience of simple, small
+// applications: see [UDPConn.Control] for other options.
+//
+// Note that ListenMulticastUDP will set the IP_MULTICAST_LOOP socket option
+// to 0 under IPPROTO_IP, to disable loopback of multicast packets.
+func ListenMulticastUDP(network, ifi string, gaddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant MissingAddress, UnknownInterface {
+	net := try parseNetwork(network, kindUDP)
+	if gaddr == nil || gaddr.IP.n == 0 {
+		fail MissingAddress("missing address", op: "listen", net: network)
+	}
+	index := 0
+	if ifi != "" {
+		if index = int(zoneIndex(ifi)); index == 0 {
+			fail UnknownInterface("no such network interface", op: "listen", net: network, name: ifi)
+		}
+	}
+	local := gaddr.endpoint()
+	address := gaddr.String()
+	defer strings.Free(address)
+	var lc ListenConfig
+	c := try lc.listenUDP(net, &local, address, a)
+	if err := c.join(gaddr.IP, index); err != nil {
+		c.Free()
+		fail err
+	}
+	return c
+}
+
+// join makes the socket a member of a multicast group, on the interface with the
+// number index, 0 for the one that the system chooses.
+func (c *UDPConn) join(group IP, index int) cant {
+	level, through, loop, add := runtime.IPPROTO_IP, runtime.IP_MULTICAST_IF, runtime.IP_MULTICAST_LOOP, runtime.IP_ADD_MEMBERSHIP
+	// struct ip_mreqn: the group, an address of the interface, its number.
+	member := ipMreqn{index: int32(index)}
+	which, size := unsafe.Pointer(&member), int(unsafe.Sizeof(member))
+	ip4 := group.To4()
+	for i, b := range ip4.Bytes() {
+		member.group[i] = b
+	}
+	// struct ipv6_mreq
+	member6 := ipv6Mreq{group: group.To16().b, index: uint32(index)}
+	number := int32(index)
+	if ip4.n == 0 {
+		level, through, loop, add = runtime.IPPROTO_IPV6, runtime.IPV6_MULTICAST_IF, runtime.IPV6_MULTICAST_LOOP, runtime.IPV6_JOIN_GROUP
+	}
+	e := 0
+	open := c.conn.fd.Control(func(fd int) {
+		if index != 0 {
+			e = runtime.Setsockopt(fd, level, through, which, size)
+			if ip4.n == 0 {
+				e = runtime.Setsockopt(fd, level, through, unsafe.Pointer(&number), 4)
+			}
+		}
+		if e == 0 {
+			e = runtime.SetsockoptInt(fd, level, loop, 0)
+		}
+		if e == 0 && ip4.n == 0 {
+			e = runtime.Setsockopt(fd, level, add, unsafe.Pointer(&member6), int(unsafe.Sizeof(member6)))
+		} else if e == 0 {
+			e = runtime.Setsockopt(fd, level, add, which, size)
+		}
+	})
+	why := netfd.OK
+	if !open {
+		why = netfd.Closed
+	} else if e != 0 {
+		why = netfd.System
+	}
+	try c.conn.option(why, e)
+}
+
+type ipMreqn struct {
+	group, addr [4]byte
+	index       int32
+}
+
+type ipv6Mreq struct {
+	group [16]byte
+	index uint32
+}

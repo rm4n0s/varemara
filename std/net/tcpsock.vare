@@ -8,8 +8,6 @@
 package net
 
 import (
-	"cancel"
-	"internal/errno"
 	"internal/netfd"
 	"internal/strconv"
 	"mem"
@@ -172,6 +170,9 @@ func (c *TCPConn) Read(b []byte) (n int) cant { return try c.conn.Read(b) }
 // Write implements the Conn Write method.
 func (c *TCPConn) Write(b []byte) (n int) cant { return try c.conn.Write(b) }
 
+// writeBuffers is for [Buffers.WriteTo].
+func (c *TCPConn) writeBuffers(v *Buffers) int64 cant { return try c.conn.writeBuffers(v) }
+
 // Close closes the connection.
 // Any blocked Read or Write operations will be unblocked and fail.
 func (c *TCPConn) Close() cant { try c.conn.Close() }
@@ -316,6 +317,7 @@ func newTCPConn(fd *netfd.FD, net string, keepAliveIdle time.Duration, keepAlive
 	c := new(TCPConn, a)
 	c.conn.alloc = a
 	c.conn.net = net
+	c.conn.connected = true
 	c.conn.fd.Take(fd)
 	c.laddr, c.raddr = tcpAddrs(&c.conn.fd)
 	c.conn.local, c.conn.remote = &c.laddr, &c.raddr
@@ -438,58 +440,32 @@ func spuriousENOTAVAIL(err error) bool {
 // [ListenTCP] make one in memory of their allocator, which [TCPListener.Free]
 // gives back.
 type TCPListener struct {
-	fd    netfd.FD
-	net   string
-	laddr TCPAddr
-	lc    ListenConfig
-	alloc mem.Allocator
+	listener listener
+	laddr    TCPAddr
 }
 
 // AcceptTCP accepts the next incoming call and returns the new
 // connection, in memory of a. Its failures are those of [TCPListener.Accept].
 func (l *TCPListener) AcceptTCP(a mem.Allocator = context.allocator) *TCPConn cant {
-	c := try l.Accept(a)
+	c := try l.listener.Accept(a)
 	return c.(*TCPConn)
 }
 
 // Accept implements the Accept method in the [Listener] interface; it
 // waits for the next call and returns a generic [Conn], in memory of a.
-func (l *TCPListener) Accept(a mem.Allocator = context.allocator) Conn cant Timeout, Closed, Failed {
-	var fd netfd.FD
-	var from runtime.SockAddr
-	why, e := l.fd.Accept(&fd, &from)
-	if why == netfd.OK {
-		return newTCPConn(&fd, l.net, l.lc.KeepAlive, l.lc.KeepAliveConfig, a)
-	}
-	if why == netfd.Stopped {
-		try cancel.Check()
-	}
-	at := l.laddr.String()
-	defer strings.Free(at)
-	switch why {
-	case netfd.Timeout:
-		fail Timeout("i/o timeout", op: "accept", net: l.net, addr: at)
-	case netfd.Closed:
-		fail Closed("use of closed network connection", op: "accept", net: l.net, addr: at)
-	}
-	fail Failed("system error", op: "accept", net: l.net, addr: at, errno: e, text: errno.Text(e))
+func (l *TCPListener) Accept(a mem.Allocator = context.allocator) Conn cant {
+	return try l.listener.Accept(a)
 }
 
 // Close stops listening on the TCP address.
 // Already Accepted connections are not closed.
-func (l *TCPListener) Close() cant Closed {
-	if !l.fd.Close() {
-		at := l.laddr.String()
-		defer strings.Free(at)
-		fail Closed("use of closed network connection", op: "close", net: l.net, addr: at)
-	}
-}
+func (l *TCPListener) Close() cant { try l.listener.Close() }
 
 // Free stops listening, if that was not done, and gives the memory of the
 // listener back. No thread may use it any more.
 func (l *TCPListener) Free() {
-	l.fd.Close()
-	free(l, l.alloc)
+	l.listener.Free()
+	free(l, l.listener.alloc)
 }
 
 // Addr returns the listener's network address, a [*TCPAddr] of the listener.
@@ -497,13 +473,7 @@ func (l *TCPListener) Addr() Addr { return &l.laddr }
 
 // SetDeadline sets the deadline associated with the listener.
 // A zero time value disables the deadline.
-func (l *TCPListener) SetDeadline(t time.Time) cant Closed {
-	if !l.fd.SetDeadline(t) {
-		at := l.laddr.String()
-		defer strings.Free(at)
-		fail Closed("use of closed network connection", op: "set", net: l.net, addr: at)
-	}
-}
+func (l *TCPListener) SetDeadline(t time.Time) cant { try l.listener.SetDeadline(t) }
 
 // ListenTCP acts like [Listen] for TCP networks.
 //
@@ -533,9 +503,10 @@ func (lc *ListenConfig) listenTCP(net network, laddr *endpoint, address string, 
 	var fd netfd.FD
 	try openSocket(&fd, request{net: net, laddr: laddr, control: lc.Control, address: address})
 	l := new(TCPListener, a)
-	l.alloc, l.net, l.lc = a, net.name, *lc
-	l.fd.Take(&fd)
-	l.laddr, _ = tcpAddrs(&l.fd)
+	l.listener.alloc, l.listener.net, l.listener.lc = a, net.name, *lc
+	l.listener.fd.Take(&fd)
+	l.laddr, _ = tcpAddrs(&l.listener.fd)
+	l.listener.local = &l.laddr
 	return l
 }
 

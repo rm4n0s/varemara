@@ -1,0 +1,11 @@
+udp: drawer -> reward
+udp: a datagram -> margatad a
+udp: x -> x
+unixgram: drawer -> reward
+unixgram: a datagram -> margatad a
+unixgram: x -> x
+written: 15 left: 0
+read: one, two, three
+the socket is gone: true
+pipe: through the pipe
+then: write on closed pipe

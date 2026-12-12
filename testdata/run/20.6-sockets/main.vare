@@ -1,0 +1,123 @@
+// Datagrams over UDP and over a Unix socket, a stream over a Unix socket with
+// several buffers at once, and a pipe in memory.
+package main
+
+import (
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"thread"
+	"time"
+)
+
+// answer sends back each datagram turned around, until it gets an empty one.
+func answer(c net.PacketConn) cant {
+	var buf [512]byte
+	for {
+		n, from := try c.ReadFrom(buf[:])
+		if n == 0 {
+			return
+		}
+		for i, j := 0, n-1; i < j; i, j = i+1, j-1 {
+			buf[i], buf[j] = buf[j], buf[i]
+		}
+		try c.WriteTo(buf[:n], from)
+	}
+}
+
+// ask talks with answer.
+func ask(c net.Conn, words ...string) cant {
+	var buf [512]byte
+	try c.SetDeadline(time.Now().Add(30 * time.Second))
+	for _, w := range words {
+		try io.WriteString(c, w)
+		n := try c.Read(buf[:])
+		fmt.Printf("%s: %s -> %s\n", c.RemoteAddr().Network(), w, buf[:n])
+	}
+	try c.Write(nil)
+}
+
+func packets(server net.PacketConn, client func() net.Conn cant) cant {
+	defer server.Free()
+	th := try thread.Start(func() cant { try answer(server) })
+	c := try client()
+	defer c.Free()
+	try ask(c, "drawer", "a datagram", "x")
+	if err := th.Join(); err != nil {
+		fail err
+	}
+}
+
+func run(dir string) cant {
+	udp := try net.ListenPacket("udp", "127.0.0.1:0")
+	at := udp.LocalAddr().String()
+	defer strings.Free(at)
+	try packets(udp, func() net.Conn cant { return try net.Dial("udp", at) })
+
+	// The client has a name, so that there is somebody to answer.
+	there, here := filepath.Join(dir, "there"), net.UnixAddr{filepath.Join(dir, "here"), "unixgram"}
+	defer strings.Free(there)
+	defer strings.Free(here.Name)
+	unix := try net.ListenPacket("unixgram", there)
+	d := net.Dialer{LocalAddr: &here}
+	try packets(unix, func() net.Conn cant { return try d.Dial("unixgram", there) })
+
+	// A stream: three buffers go out together.
+	path := filepath.Join(dir, "stream")
+	defer strings.Free(path)
+	l := try net.Listen("unix", path)
+	writer := try thread.Start(func() cant {
+		c := try net.Dial("unix", path)
+		defer c.Free()
+		var parts [3][]byte
+		parts[0], parts[1], parts[2] = strings.Bytes("one, "), strings.Bytes("two, "), strings.Bytes("three")
+		defer func() { free(parts[0]); free(parts[1]); free(parts[2]) }()
+		kept := parts
+		all := net.Buffers(kept[:])
+		n := try all.WriteTo(c)
+		fmt.Println("written:", n, "left:", len(all))
+	})
+	c := try l.Accept()
+	text := try io.ReadAll(c)
+	if err := writer.Join(); err != nil {
+		fail err
+	}
+	fmt.Printf("read: %s\n", text)
+	free(text)
+	c.Free()
+	l.Free()
+	_, err := os.Stat(path)
+	fmt.Println("the socket is gone:", err != nil)
+
+	a, b := net.Pipe()
+	defer a.Free()
+	defer b.Free()
+	other := try thread.Start(func() cant {
+		try io.WriteString(a, "through the pipe")
+		try a.Close()
+	})
+	text = try io.ReadAll(b)
+	fmt.Printf("%s: %s\n", b.LocalAddr().Network(), text)
+	free(text)
+	if err := other.Join(); err != nil {
+		fail err
+	}
+	if _, err := b.Write(nil); err != nil {
+		fmt.Println("then:", err)
+	}
+}
+
+func main() {
+	dir, err := os.MkdirTemp("", "sockets")
+	if err == nil {
+		err = run(dir)
+		_ = os.RemoveAll(dir)
+		strings.Free(dir)
+	}
+	if err != nil {
+		fmt.Println("error:", err, err.Route())
+	}
+}

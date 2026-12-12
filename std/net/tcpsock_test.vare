@@ -552,16 +552,16 @@ func TestClosed(t *testing.T) {
 	if err := l.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if err := l.Close(); err == nil || !err.HasRoute(TCPListener.Close.Closed) {
+	if err := l.Close(); err == nil || !err.HasRoute(TCPListener.Close->listener.Close.Closed) {
 		t.Errorf("Close: %v", err)
 	}
-	if err := l.SetDeadline(time.Now()); err == nil || !err.HasRoute(TCPListener.SetDeadline.Closed) {
+	if err := l.SetDeadline(time.Now()); err == nil || !err.HasRoute(TCPListener.SetDeadline->listener.SetDeadline.Closed) {
 		t.Errorf("SetDeadline: %v", err)
 	}
-	if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept.Closed) {
+	if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept->listener.Accept.Closed) {
 		t.Errorf("Accept: %v", err)
 	}
-	if _, err := l.AcceptTCP(); err == nil || !err.HasRoute(TCPListener.AcceptTCP->TCPListener.Accept.Closed) {
+	if _, err := l.AcceptTCP(); err == nil || !err.HasRoute(TCPListener.AcceptTCP->listener.Accept.Closed) {
 		t.Errorf("AcceptTCP: %v", err)
 	}
 }
@@ -589,8 +589,8 @@ func TestFailed(t *testing.T) {
 	d.conn.Free()
 	l := newLocalListener(t, "tcp4")
 	defer l.Free()
-	l.fd.Shutdown(runtime.SHUT_RD) // it listens no more
-	if _, err := l.AcceptTCP(); err == nil || !err.HasRoute(TCPListener.AcceptTCP->TCPListener.Accept.Failed) {
+	l.listener.fd.Shutdown(runtime.SHUT_RD) // it listens no more
+	if _, err := l.AcceptTCP(); err == nil || !err.HasRoute(TCPListener.AcceptTCP->listener.Accept.Failed) {
 		t.Errorf("Accept: %v", err)
 	}
 }
@@ -692,7 +692,7 @@ func TestAcceptTimeout(t *testing.T) {
 			t.Fatalf("SetDeadline: %v", err)
 		}
 		for range 2 {
-			if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept.Timeout) {
+			if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept->listener.Accept.Timeout) {
 				t.Errorf("%v: Accept: %v", timeout, err)
 			}
 		}
@@ -745,7 +745,7 @@ func TestCancelWaiting(t *testing.T) {
 	source := cancel.WithTimeout(15 * time.Millisecond)
 	defer source.Free()
 	context.cancel = source.Token()
-	if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept->Check.DeadlineExceeded) || !IsTimeout(err) {
+	if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept->listener.Accept->Check.DeadlineExceeded) || !IsTimeout(err) {
 		t.Errorf("the deadline of the token: %v", err)
 	}
 }

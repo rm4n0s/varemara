@@ -210,19 +210,24 @@ func DialTimeout(network, address string, timeout time.Duration, a mem.Allocator
 // of openSocket: Refused, Timeout, Unreachable and others, for which
 // [IsRefused] and [IsTimeout] ask.
 func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocator) Conn cant MissingAddress, MismatchedLocalAddr, NoSuitableAddress {
-	net := try parseNetwork(network, kindTCP)
+	net := try parseNetwork(network, kindTCP, kindUDP, kindUnix, kindUnixgram, kindUnixpacket)
 	if address == "" {
 		fail MissingAddress("missing address", op: "dial", net: network)
 	}
 	deadline := d.deadline(time.Now())
+	unix := net.kind != kindTCP && net.kind != kindUDP
 
 	var local endpoint
-	laddr := (*endpoint)(nil)
+	laddr, unixLocal := (*endpoint)(nil), (*UnixAddr)(nil)
 	if d.LocalAddr != nil {
 		matches := false
 		switch l := d.LocalAddr.(type) {
 		case *TCPAddr:
 			local, matches = l.endpoint(), net.kind == kindTCP
+		case *UDPAddr:
+			local, matches = l.endpoint(), net.kind == kindUDP
+		case *UnixAddr:
+			unixLocal, matches = l, unix && l.Net == net.name
 		}
 		if !matches {
 			at := d.LocalAddr.String()
@@ -230,6 +235,10 @@ func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocat
 			fail MismatchedLocalAddr("mismatched local address type", addr: at)
 		}
 		laddr = &local
+	}
+	if unix {
+		remote := UnixAddr{address, net.name}
+		return try d.dialUnix(net, unixLocal, &remote, deadline, a)
 	}
 
 	addrs := try internetAddrs(net, address)
@@ -254,7 +263,7 @@ func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocat
 		if !ok {
 			partial = deadline // it has passed, and openSocket says so
 		}
-		c, err := d.dialTCP(net, laddr, &addrs[i], address, partial, a)
+		c, err := d.dialOne(net, laddr, &addrs[i], address, partial, a)
 		if err == nil {
 			return c
 		}
@@ -267,6 +276,15 @@ func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocat
 	}
 	fail first
 	return nil
+}
+
+// dialOne dials one address. The connecting of UDP sends nothing and does not
+// wait.
+func (d *Dialer) dialOne(net network, laddr, raddr *endpoint, address string, deadline time.Time, a mem.Allocator) Conn cant {
+	if net.kind == kindUDP {
+		return try d.dialUDP(net, laddr, raddr, address, a)
+	}
+	return try d.dialTCP(net, laddr, raddr, address, deadline, a)
 }
 
 // ListenConfig contains options for listening to an address.
@@ -306,9 +324,25 @@ type ListenConfig struct {
 // See func Listen for a description of the network and address
 // parameters.
 func (lc *ListenConfig) Listen(network, address string, a mem.Allocator = context.allocator) Listener cant {
-	net := try parseNetwork(network, kindTCP)
+	net := try parseNetwork(network, kindTCP, kindUnix, kindUnixpacket)
+	if net.kind != kindTCP {
+		return try lc.listenUnix(net, address, a)
+	}
 	local := try resolveOne(net, address)
 	return try lc.listenTCP(net, &local, address, a)
+}
+
+// ListenPacket announces on the local network address.
+//
+// See func ListenPacket for a description of the network and address
+// parameters.
+func (lc *ListenConfig) ListenPacket(network, address string, a mem.Allocator = context.allocator) PacketConn cant {
+	net := try parseNetwork(network, kindUDP, kindUnixgram)
+	if net.kind == kindUnixgram {
+		return try lc.listenUnixgram(net, address, a)
+	}
+	local := try resolveOne(net, address)
+	return try lc.listenUDP(net, &local, address, a)
 }
 
 // Listen announces on the local network address.
@@ -337,4 +371,30 @@ func (lc *ListenConfig) Listen(network, address string, a mem.Allocator = contex
 func Listen(network, address string, a mem.Allocator = context.allocator) Listener cant {
 	var lc ListenConfig
 	return try lc.Listen(network, address, a)
+}
+
+// ListenPacket announces on the local network address.
+//
+// The network must be "udp", "udp4", "udp6" or "unixgram".
+//
+// For UDP networks, if the host in the address parameter is
+// empty or a literal unspecified IP address, ListenPacket listens on
+// all available IP addresses of the local system except multicast IP
+// addresses.
+// To only use IPv4, use network "udp4".
+// The address can use a host name, but this is not recommended,
+// because it will create a listener for at most one of the host's IP
+// addresses.
+// If the port in the address parameter is empty or "0", as in
+// "127.0.0.1:" or "[::1]:0", a port number is automatically chosen.
+// The LocalAddr method of [PacketConn] can be used to discover the
+// chosen port.
+//
+// See func [Dial] for a description of the network and address
+// parameters.
+//
+// The connection is memory of a, which its Free gives back.
+func ListenPacket(network, address string, a mem.Allocator = context.allocator) PacketConn cant {
+	var lc ListenConfig
+	return try lc.ListenPacket(network, address, a)
 }

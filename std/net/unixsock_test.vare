@@ -1,0 +1,456 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/unixsock_test.go and
+// src/net/unixsock_linux_test.go.
+
+package net
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// testDir makes a directory for the sockets of a test, which removes it.
+func testDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "net")
+	check(t, "MkdirTemp", err)
+	return dir
+}
+
+func removeDir(dir string) {
+	_ = os.RemoveAll(dir)
+	strings.Free(dir)
+}
+
+func in(dir, name string) string { return filepath.JoinIn(context.temp, dir, name) }
+
+func exists(name string) bool {
+	_, err := os.Stat(name)
+	return err == nil
+}
+
+func TestResolveUnixAddr(t *testing.T) {
+	for _, network := range []string{"unix", "unixgram", "unixpacket"} {
+		a, err := ResolveUnixAddr(network, "/tmp/x")
+		if err != nil || a.Name != "/tmp/x" || a.Net != network || a.Network() != network || a.String(context.temp) != "/tmp/x" {
+			t.Errorf("%s: %v, %v", network, a, err)
+		}
+	}
+	if _, err := ResolveUnixAddr("tcp", "/tmp/x"); err == nil || !err.HasRoute(ResolveUnixAddr->parseNetwork.UnknownNetwork) {
+		t.Error(err)
+	}
+	if s := (*UnixAddr)(nil).String(context.temp); s != "<nil>" {
+		t.Error(s)
+	}
+}
+
+func TestReadUnixgramWithUnnamedSocket(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	addr := UnixAddr{in(dir, "s"), "unixgram"}
+	c, err := ListenUnixgram("unixgram", &addr)
+	check(t, "ListenUnixgram", err)
+	defer c.Free()
+	s, err := DialUnix("unixgram", nil, &addr)
+	check(t, "DialUnix", err)
+	defer s.Free()
+	for i := range 4 {
+		data := [5]byte{1, 2, 3, 4, byte(i)}
+		if i == 3 {
+			_, err = s.Write(nil)
+		} else {
+			_, err = s.Write(data[:])
+		}
+		check(t, "Write", err)
+		err = c.SetReadDeadline(time.Now().Add(time.Minute))
+		check(t, "SetReadDeadline", err)
+		var b [64]byte
+		n := 0
+		var from Addr
+		unix := (*UnixAddr)(nil)
+		switch i {
+		case 0, 3:
+			n, from, err = c.ReadFrom(b[:])
+		case 1:
+			n, unix, err = c.ReadFromUnix(b[:])
+		case 2:
+			n, _, _, unix, err = c.ReadMsgUnix(b[:], nil)
+		}
+		if err != nil || from != nil || unix != nil {
+			t.Fatalf("%d: %v from %v, %v", i, err, from, unix)
+		}
+		if i == 3 && n != 0 || i < 3 && (n != 5 || b[4] != byte(i)) {
+			t.Errorf("%d: got %d bytes", i, n)
+		}
+	}
+}
+
+func TestUnixgramWrite(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	raddr := UnixAddr{in(dir, "s"), "unixgram"}
+	server, err := ListenPacket("unixgram", raddr.Name)
+	check(t, "ListenPacket", err)
+	defer server.Free()
+
+	c, err := Dial("unixgram", raddr.Name)
+	check(t, "Dial", err)
+	u := c.(*UnixConn)
+	b := temp("CONNECTED-MODE SOCKET")
+	if _, err := u.WriteToUnix(b, &raddr); err == nil || !err.HasRoute(UnixConn.WriteToUnix->UnixConn.WriteTo->conn.WriteTo.WriteToConnected) {
+		t.Errorf("should fail as WriteToConnected: %v", err)
+	}
+	if _, err := u.WriteTo(b, &raddr); err == nil || err.Tag != conn.WriteTo.WriteToConnected {
+		t.Errorf("should fail as WriteToConnected: %v", err)
+	}
+	if _, _, err := u.WriteMsgUnix(b, nil, &raddr); err == nil || !err.HasRoute(UnixConn.WriteMsgUnix->conn.WriteTo.WriteToConnected) {
+		t.Errorf("should fail as WriteToConnected: %v", err)
+	}
+	_, err = c.Write(b)
+	check(t, "Write", err)
+	c.Free()
+
+	name := in(dir, "c")
+	p, err := ListenPacket("unixgram", name)
+	check(t, "ListenPacket", err)
+	defer p.Free()
+	b = temp("UNCONNECTED-MODE SOCKET")
+	q := p.(*UnixConn)
+	_, err = q.WriteToUnix(b, &raddr)
+	check(t, "WriteToUnix", err)
+	_, err = p.WriteTo(b, &raddr)
+	check(t, "WriteTo", err)
+	_, _, err = q.WriteMsgUnix(b, nil, &raddr)
+	check(t, "WriteMsgUnix", err)
+	if _, err := q.Write(b); err == nil {
+		t.Error("should fail")
+	}
+	if _, err := q.WriteToUnix(b, nil); err == nil || err.Tag != conn.WriteTo.MissingAddress {
+		t.Errorf("to nobody: %v", err)
+	}
+	other, udp := UnixAddr{raddr.Name, "unix"}, UDPAddr{IP: IPv4(127, 0, 0, 1), Port: 9}
+	for _, a := range []Addr{&other, &udp} {
+		if _, err := q.WriteTo(b, a); err == nil || !err.HasRoute(UnixConn.WriteTo->conn.WriteTo.WrongAddress) {
+			t.Errorf("to another network: %v", err)
+		}
+	}
+	var buf [64]byte
+	for i := range 4 {
+		n, from, err := server.ReadFrom(buf[:])
+		check(t, "ReadFrom", err)
+		switch {
+		case i == 0:
+			if n != 21 || from != nil {
+				t.Errorf("got %d bytes from %v", n, from)
+			}
+		case n != 23 || from == nil || *from.(*UnixAddr) != (UnixAddr{name, "unixgram"}):
+			t.Errorf("got %d bytes from %v", n, from)
+		}
+	}
+}
+
+func TestUnixConnLocalAndRemoteNames(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	for _, network := range []string{"unix", "unixpacket", "unixgram"} {
+		for _, local := range []string{"", "local"} {
+			ta := UnixAddr{in(dir, "server"), network}
+			la := UnixAddr{"", network}
+			if local != "" {
+				la.Name = in(dir, local)
+			}
+			packets, listener := (*UnixConn)(nil), (*UnixListener)(nil)
+			at, err := Addr(nil), error(nil)
+			if network == "unixgram" {
+				packets, err = ListenUnixgram(network, &ta)
+				check(t, "ListenUnixgram", err)
+				at = packets.LocalAddr()
+				if packets.RemoteAddr() != nil {
+					t.Error("it has another side")
+				}
+			} else {
+				listener, err = ListenUnix(network, &ta)
+				check(t, "ListenUnix", err)
+				at = listener.Addr()
+			}
+			c, err := DialUnix(network, &la, &ta)
+			check(t, "DialUnix", err)
+			if *at.(*UnixAddr) != ta || *c.LocalAddr().(*UnixAddr) != la || *c.RemoteAddr().(*UnixAddr) != ta {
+				t.Errorf("%s from %q: the names are %v, %v, %v", network, local, at, c.LocalAddr(), c.RemoteAddr())
+			}
+			_, err = c.Write(temp("UNIXCONN LOCAL AND REMOTE NAME TEST"))
+			check(t, "Write", err)
+			var b [64]byte
+			if packets != nil {
+				n, from, err := packets.ReadFrom(b[:])
+				check(t, "ReadFrom", err)
+				if n != 35 || (from != nil) != (local != "") || from != nil && *from.(*UnixAddr) != la {
+					t.Errorf("read %d bytes from %v", n, from)
+				}
+				packets.Free()
+			} else {
+				s, err := listener.AcceptUnix()
+				check(t, "AcceptUnix", err)
+				if n, err := s.Read(b[:]); n != 35 || err != nil {
+					t.Errorf("Read = %d, %v", n, err)
+				}
+				if *s.LocalAddr().(*UnixAddr) != ta || *s.RemoteAddr().(*UnixAddr) != la {
+					t.Errorf("the other side: the names are %v, %v", s.LocalAddr(), s.RemoteAddr())
+				}
+				s.Free()
+				listener.Free()
+			}
+			c.Free()
+			_ = os.Remove(ta.Name)
+			if local != "" {
+				_ = os.Remove(la.Name)
+			}
+		}
+	}
+}
+
+func TestUnixUnlink(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	name := in(dir, "s")
+	for i, tt := range []struct{ set, unlink, gone bool }{
+		{false, false, true}, // Listener should remove on close.
+		// SetUnlinkOnClose should do what it says.
+		{true, true, true},
+		{true, false, false},
+	} {
+		l, err := Listen("unix", name)
+		check(t, "Listen", err)
+		if !exists(name) {
+			t.Errorf("%d: the socket does not exist after Listen", i)
+		}
+		if tt.set {
+			l.(*UnixListener).SetUnlinkOnClose(tt.unlink)
+		}
+		err = l.Close()
+		check(t, "Close", err)
+		if exists(name) == tt.gone {
+			t.Errorf("%d: the socket exists after Close: %t", i, exists(name))
+		}
+		// Only first call to l.Close should remove.
+		err = os.WriteFile(name, temp("hello world"), 0o666)
+		if tt.gone {
+			check(t, "WriteFile", err)
+		}
+		if err := l.Close(); err == nil || !IsClosed(err) {
+			t.Errorf("%d: a second Close: %v", i, err)
+		}
+		l.Free()
+		if !exists(name) {
+			t.Errorf("%d: a second Close removes the file", i)
+		}
+		err = os.Remove(name)
+		check(t, "Remove", err)
+	}
+	// Free alone closes and removes.
+	l, err := Listen("unixpacket", name)
+	check(t, "Listen", err)
+	l.Free()
+	if exists(name) {
+		t.Error("the socket exists after Free")
+	}
+}
+
+// The end of what the other side sends is the tag EOF of each method.
+func TestUnixConnReadEOF(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	for _, network := range []string{"unix", "unixpacket"} {
+		addr := UnixAddr{in(dir, "sock"), network}
+		l, err := ListenUnix(network, &addr)
+		check(t, "ListenUnix", err)
+		c, err := DialUnix(network, nil, &addr)
+		check(t, "DialUnix", err)
+		s, err := l.AcceptUnix()
+		check(t, "AcceptUnix", err)
+		err = s.Close()
+		check(t, "Close", err)
+		var b [1]byte
+		if _, err := c.Read(b[:]); err == nil || !err.HasRoute(UnixConn.Read->conn.Read.EOF) {
+			t.Errorf("%s: Read: %v", network, err)
+		}
+		if _, _, err := c.ReadFrom(b[:]); err == nil || !err.HasRoute(UnixConn.ReadFrom->conn.ReadFrom.EOF) {
+			t.Errorf("%s: ReadFrom: %v", network, err)
+		}
+		if _, _, _, _, err := c.ReadMsgUnix(b[:], nil); err == nil || !err.HasRoute(UnixConn.ReadMsgUnix->conn.ReadFrom.EOF) {
+			t.Errorf("%s: ReadMsgUnix: %v", network, err)
+		}
+		s.Free()
+		c.Free()
+		l.Free()
+	}
+}
+
+// A descriptor goes with a message to the other side: the structure cmsghdr with
+// SCM_RIGHTS, which a program writes by itself.
+func TestUnixRights(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	addr := UnixAddr{in(dir, "sock"), "unix"}
+	l, err := ListenUnix("unix", &addr)
+	check(t, "ListenUnix", err)
+	defer l.Free()
+	c, err := DialUnix("unix", nil, &addr)
+	check(t, "DialUnix", err)
+	defer c.Free()
+	s, err := l.AcceptUnix()
+	check(t, "AcceptUnix", err)
+	defer s.Free()
+
+	file := newLocalPacketConn(t, "udp4")
+	defer file.Free()
+	// The length is a word, then level and type, then the descriptor.
+	var out, got [24]byte
+	out[0], out[8], out[12] = 20, runtime.SOL_SOCKET, 1
+	err = file.Control(func(fd int) { out[16] = byte(fd) })
+	check(t, "Control", err)
+	n, oobn, err := c.WriteMsgUnix(nil, out[:], nil)
+	if n != 0 || oobn != len(out) || err != nil {
+		t.Fatalf("WriteMsgUnix = %d, %d, %v", n, oobn, err)
+	}
+	n, oobn, flags, from, err := s.ReadMsgUnix(nil, got[:])
+	if n != 0 || oobn < 20 || flags&runtime.MSG_CTRUNC != 0 || from != nil || err != nil || got[0] != 20 || got[12] != 1 {
+		t.Fatalf("ReadMsgUnix = %d, %d, %#x, %v, %v: %v", n, oobn, flags, from, err, got)
+	}
+	// It is another descriptor of the same socket.
+	fd := int(got[16]) | int(got[17])<<8
+	var a runtime.SockAddr
+	if e := runtime.Getsockname(fd, &a); e != 0 {
+		t.Errorf("Getsockname: %d", e)
+	} else if _, port := a.Inet4(); port != file.laddr.Port || fd == int(out[16]) {
+		t.Errorf("the descriptor %d has the port %d", fd, port)
+	}
+	runtime.FileClose(fd)
+
+	// Closing one direction.
+	err = c.CloseWrite()
+	check(t, "CloseWrite", err)
+	if _, err := s.Read(got[:]); err == nil || err.Tag.Name != "EOF" {
+		t.Errorf("Read after CloseWrite: %v", err)
+	}
+	err = s.CloseRead()
+	check(t, "CloseRead", err)
+}
+
+func TestUnixErrors(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	name := in(dir, "s")
+	addr := UnixAddr{name, "unix"}
+	if _, err := Dial("unix", name); err == nil || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist) {
+		t.Error(err)
+	}
+	if _, err := DialUnix("unix", nil, nil); err == nil || !err.HasRoute(DialUnix->Dialer.dialUnix.MissingAddress) {
+		t.Error(err)
+	}
+	if _, err := ListenUnix("unix", nil); err == nil || !err.HasRoute(ListenUnix.MissingAddress) {
+		t.Error(err)
+	}
+	if _, err := ListenUnixgram("unixgram", nil); err == nil || !err.HasRoute(ListenUnixgram.MissingAddress) {
+		t.Error(err)
+	}
+	if _, err := ListenUnixgram("unix", &addr); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+		t.Error(err)
+	}
+	if _, err := ListenUnix("unixgram", &addr); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+		t.Error(err)
+	}
+	l, err := ListenUnix("unix", &addr)
+	check(t, "ListenUnix", err)
+	if _, err := ListenUnix("unix", &addr); err == nil || !err.HasRoute(ListenUnix->ListenConfig.listenUnix->openSocket.AddrInUse) {
+		t.Error(err)
+	}
+	err = l.SetDeadline(time.Now())
+	check(t, "SetDeadline", err)
+	if _, err := l.Accept(); err == nil || !err.HasRoute(UnixListener.Accept->listener.Accept.Timeout) || err.Tag != Listener.Accept.Timeout {
+		t.Error(err)
+	}
+	l.SetUnlinkOnClose(false)
+	l.Free()
+	// The file is there, and nobody behind it.
+	if _, err := Dial("unix", name); !IsRefused(err) {
+		t.Error(err)
+	}
+	d := Dialer{LocalAddr: &UnixAddr{name, "unixgram"}}
+	if _, err := d.Dial("unix", name); err == nil || err.Tag != Dialer.Dial.MismatchedLocalAddr {
+		t.Error(err)
+	}
+}
+
+func TestUnixgramAutobind(t *testing.T) {
+	laddr := UnixAddr{Name: "", Net: "unixgram"}
+	c1, err := ListenUnixgram("unixgram", &laddr)
+	check(t, "ListenUnixgram", err)
+	defer c1.Free()
+	// retrieve the autobind address
+	autoAddr := c1.LocalAddr().(*UnixAddr)
+	if len(autoAddr.Name) <= 1 || autoAddr.Name[0] != '@' {
+		t.Fatalf("invalid autobind address: %v", *autoAddr)
+	}
+	c2, err := DialUnix("unixgram", nil, autoAddr)
+	check(t, "DialUnix", err)
+	defer c2.Free()
+	if *autoAddr != *c2.RemoteAddr().(*UnixAddr) {
+		t.Errorf("expected autobind address %v, got %v", *autoAddr, *c2.RemoteAddr().(*UnixAddr))
+	}
+
+	laddr.Net = "unix"
+	l, err := ListenUnix("unix", &laddr)
+	check(t, "ListenUnix", err)
+	l.Free()
+}
+
+// Names in no directory that have the most bytes that there can be.
+func TestUnixAbstractLongName(t *testing.T) {
+	for _, first := range []byte{0, '@'} {
+		var name [108]byte
+		copy(name[:], temp("@abstract_test_of_varemara"))
+		name[0] = first
+		la := UnixAddr{view(name[:]), "unixgram"}
+		c, err := ListenUnixgram("unixgram", &la)
+		check(t, "ListenUnixgram", err)
+		s, err := DialUnix("unixgram", nil, &la)
+		check(t, "DialUnix", err)
+		if got := s.RemoteAddr().(*UnixAddr).Name; len(got) != 108 || got[0] != '@' || got[1:] != la.Name[1:] {
+			t.Errorf("the name is %q", got)
+		}
+		_, err = s.Write(temp("x"))
+		check(t, "Write", err)
+		s.Free()
+		c.Free()
+	}
+}
+
+func TestUnixAllocs(t *testing.T) {
+	addr := UnixAddr{"", "unixgram"}
+	c, err := ListenUnixgram("unixgram", &addr)
+	check(t, "ListenUnixgram", err)
+	defer c.Free()
+	var buf [8]byte
+	counter := mem.NewFailing(-1)
+	context.allocator = counter.Allocator()
+	for range 100 {
+		_, err := c.WriteTo(buf[:], c.LocalAddr())
+		check(t, "WriteTo", err)
+		_, from, err := c.ReadFromUnix(buf[:])
+		check(t, "ReadFromUnix", err)
+		if from == nil || *from != c.laddr {
+			t.Fatal("the address is another one")
+		}
+	}
+	if n := counter.Allocations(); n > 0 {
+		t.Errorf("%d allocations", n)
+	}
+}

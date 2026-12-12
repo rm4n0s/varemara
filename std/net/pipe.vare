@@ -1,0 +1,233 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/pipe.go, whose channels are
+// a mutex and a counter here.
+
+package net
+
+import (
+	"cancel"
+	"mem"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type pipeAddr struct{}
+
+func (a *pipeAddr) Network() string { return "pipe" }
+
+func (a *pipeAddr) String(al mem.Allocator = context.allocator) string { return strings.Clone("pipe", al) }
+
+// pipes is the two ends of a pipe: one block of memory, which the end that is
+// freed last gives back.
+type pipes struct {
+	mutex sync.Mutex
+	// events counts what happened: who waits for something sleeps until it
+	// changes, and looks again.
+	events uint32
+	ends   [2]pipe
+	freed  uint32
+	alloc  mem.Allocator
+	addr   pipeAddr
+}
+
+// pipe is one end. Its fields are guarded by both.mutex.
+type pipe struct {
+	both    *pipes
+	other   *pipe
+	writing sync.Mutex // Serialize Write operations
+	closed  bool
+
+	// What a Write of this end offers to the Read of the other one, which
+	// takes from offer, says how much in taken, and sets offering back: one
+	// turn of a Write meets one Read.
+	offer    []byte
+	offering bool
+	taken    int
+
+	// The deadlines, on the clock of the runtime; 0 for none.
+	readDeadline, writeDeadline int64
+}
+
+// Pipe creates a synchronous, in-memory, full duplex
+// network connection; both ends implement the [Conn] interface.
+// Reads on one end are matched with writes on the other,
+// copying data directly between the two; there is no internal
+// buffering.
+//
+// The two are one block of a, which is given back when both were freed.
+func Pipe(a mem.Allocator = context.allocator) (Conn, Conn) {
+	both := new(pipes, a)
+	both.alloc = a
+	for i := range both.ends {
+		both.ends[i].both = both
+		both.ends[i].other = &both.ends[1-i]
+	}
+	return &both.ends[0], &both.ends[1]
+}
+
+// happened wakes everybody who waits at the pipe. The mutex is held.
+func (p *pipe) happened() {
+	atomic.AddUint32(&p.both.events, 1)
+	runtime.Wake(&p.both.events)
+}
+
+// wait gives up the mutex, sleeps until something happens, and holds it again.
+// It may return without reason.
+func (p *pipe) wait(deadline int64) {
+	left := int64(time.Hour)
+	if deadline != 0 {
+		left = deadline - runtime.Nanotime()
+	}
+	if context.cancel != nil {
+		// Nobody wakes the pipe when the token is done.
+		left = min2(left, int64(100*time.Millisecond))
+		if until, ok := cancel.Remaining(); ok {
+			left = min2(left, int64(until)+1)
+		}
+	}
+	seen := p.both.events
+	p.both.mutex.Unlock()
+	if left > 0 {
+		runtime.WaitFor(&p.both.events, seen, left)
+	}
+	p.both.mutex.Lock()
+}
+
+func min2(a, b int64) int64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func passed(deadline int64) bool { return deadline != 0 && deadline <= runtime.Nanotime() }
+
+// LocalAddr returns the address "pipe".
+func (p *pipe) LocalAddr() Addr { return &p.both.addr }
+
+// RemoteAddr returns the address "pipe".
+func (p *pipe) RemoteAddr() Addr { return &p.both.addr }
+
+func (p *pipe) Read(b []byte) (n int) cant EOF, Timeout, Closed {
+	p.both.mutex.Lock()
+	defer p.both.mutex.Unlock()
+	for {
+		switch {
+		case p.closed:
+			fail Closed("read on closed pipe", op: "read", net: "pipe", addr: "pipe")
+		case p.other.closed:
+			fail EOF("EOF")
+		case passed(p.readDeadline):
+			fail Timeout("i/o timeout", op: "read", net: "pipe", addr: "pipe")
+		case p.other.offering:
+			n = copy(b, p.other.offer)
+			p.other.taken, p.other.offering = n, false
+			p.happened()
+			return n
+		}
+		try cancel.Check()
+		p.wait(p.readDeadline)
+	}
+}
+
+// Write waits until Reads of the other end have taken all of b. A pipe whose
+// other end is closed is a connection that was broken off.
+func (p *pipe) Write(b []byte) (n int) cant Timeout, Closed, Reset {
+	p.writing.Lock() // Ensure entirety of b is written together
+	defer p.writing.Unlock()
+	p.both.mutex.Lock()
+	defer p.both.mutex.Unlock()
+	defer func() { p.offer, p.offering = nil, false }()
+	offered := false
+	for {
+		if offered && !p.offering {
+			n += p.taken
+			b = b[p.taken:]
+			if len(b) == 0 {
+				return n
+			}
+			offered = false
+		}
+		switch {
+		case p.closed:
+			fail Closed("write on closed pipe", op: "write", net: "pipe", addr: "pipe", written: n)
+		case p.other.closed:
+			fail Reset("write on closed pipe", op: "write", net: "pipe", addr: "pipe", written: n)
+		case passed(p.writeDeadline):
+			fail Timeout("i/o timeout", op: "write", net: "pipe", addr: "pipe", written: n)
+		}
+		try cancel.Check()
+		if !offered {
+			p.offer, p.offering, offered = b, true, true
+			p.happened()
+		}
+		p.wait(p.writeDeadline)
+	}
+}
+
+// Close closes this end. Closing it again does nothing, as in Go.
+func (p *pipe) Close() cant { p.shut() }
+
+func (p *pipe) shut() {
+	p.both.mutex.Lock()
+	defer p.both.mutex.Unlock()
+	if !p.closed {
+		p.closed = true
+		p.happened()
+	}
+}
+
+// Free closes this end, and gives the memory back when the other one was freed.
+func (p *pipe) Free() {
+	p.shut()
+	if both := p.both; atomic.AddUint32(&both.freed, 1) == 2 {
+		free(both, both.alloc)
+	}
+}
+
+func (p *pipe) SetDeadline(t time.Time) cant Closed {
+	if !p.setDeadline(t, true, true) {
+		fail Closed("use of closed pipe", op: "set", net: "pipe", addr: "pipe")
+	}
+}
+
+func (p *pipe) SetReadDeadline(t time.Time) cant Closed {
+	if !p.setDeadline(t, true, false) {
+		fail Closed("use of closed pipe", op: "set", net: "pipe", addr: "pipe")
+	}
+}
+
+func (p *pipe) SetWriteDeadline(t time.Time) cant Closed {
+	if !p.setDeadline(t, false, true) {
+		fail Closed("use of closed pipe", op: "set", net: "pipe", addr: "pipe")
+	}
+}
+
+func (p *pipe) setDeadline(t time.Time, read, write bool) bool {
+	at := int64(0)
+	if !t.IsZero() {
+		at = runtime.Nanotime() + int64(time.Until(t))
+		if at <= 0 {
+			at = 1 // long ago
+		}
+	}
+	p.both.mutex.Lock()
+	defer p.both.mutex.Unlock()
+	if p.closed || p.other.closed {
+		return false
+	}
+	if read {
+		p.readDeadline = at
+	}
+	if write {
+		p.writeDeadline = at
+	}
+	p.happened()
+	return true
+}

@@ -43,6 +43,12 @@ func crecvfrom(fd int32, p unsafe.Pointer, n uintptr, flags int32, from unsafe.P
 // fcntl and ioctl have a "..." in C, where a number and a pointer are passed as
 // here.
 //
+//vare:extern sendmsg
+func csendmsg(fd int32, m unsafe.Pointer, flags int32) int
+
+//vare:extern recvmsg
+func crecvmsg(fd int32, m unsafe.Pointer, flags int32) int
+
 //vare:extern fcntl
 func cfcntl(fd, what, value int32) int32
 
@@ -101,6 +107,14 @@ func osSendto(fd int32, p unsafe.Pointer, n int, flags int32, to unsafe.Pointer,
 
 func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Pointer, size *uint32) (int, int) {
 	return sized(crecvfrom(fd, p, uintptr(n), flags, from, size))
+}
+
+func osSendmsg(fd int32, m *Msghdr, flags int32) (int, int) {
+	return sized(csendmsg(fd, unsafe.Pointer(m), flags))
+}
+
+func osRecvmsg(fd int32, m *Msghdr, flags int32) (int, int) {
+	return sized(crecvmsg(fd, unsafe.Pointer(m), flags))
 }
 
 func osFcntl(fd, what, value int32) (int, int) { return sized(int(cfcntl(fd, what, value))) }

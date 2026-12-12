@@ -1,0 +1,646 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/pipe_test.go, src/net/writev_test.go
+// and src/vendor/golang.org/x/net/nettest/conntest.go: the tests that hold for
+// every connection.
+
+package net
+
+import (
+	"bytes"
+	"cancel"
+	"io"
+	"runtime"
+	"testing"
+	"thread"
+	"time"
+)
+
+var connKinds = [...]string{"tcp", "unix", "unixpacket", "pipe"}
+
+// makePair returns two connections of a kind that talk with each other.
+func makePair(t *testing.T, kind string) (Conn, Conn) {
+	switch kind {
+	case "pipe":
+		return Pipe()
+	case "tcp":
+		return newPair(t)
+	}
+	// A name in no directory, which the system chooses.
+	l, err := ListenUnix(kind, &UnixAddr{"", kind})
+	check(t, "ListenUnix", err)
+	defer l.Free()
+	a, err := DialUnix(kind, nil, &l.laddr)
+	check(t, "DialUnix", err)
+	b, err := l.AcceptUnix()
+	check(t, "AcceptUnix", err)
+	return a, b
+}
+
+// eachConn runs a test for a pair of each kind. f joins the threads that it
+// started; those that only serve it are started with serve, and end when the two
+// connections are closed.
+func eachConn(t *testing.T, f func(t *testing.T, c1, c2 Conn, s *servers)) {
+	for _, kind := range connKinds {
+		t.Run(kind, func(t *testing.T) {
+			c1, c2 := makePair(t, kind)
+			var s servers
+			f(t, c1, c2, &s)
+			_ = c1.Close()
+			_ = c2.Close()
+			for i := range s.n {
+				if err := s.threads[i].Join(); err != nil {
+					t.Errorf("a server: %v", err)
+				}
+			}
+			c1.Free()
+			c2.Free()
+		})
+	}
+}
+
+type servers struct {
+	threads [4]*thread.Thread
+	n       int
+}
+
+func (s *servers) start(t *testing.T, f func() cant) {
+	s.threads[s.n] = spawn(t, f)
+	s.n++
+}
+
+func spawn(t *testing.T, f func() cant) *thread.Thread {
+	th, err := thread.Start(f)
+	check(t, "Start", err)
+	return th
+}
+
+func join(t *testing.T, th *thread.Thread) {
+	if err := th.Join(); err != nil {
+		t.Errorf("%v (%s)", err, err.Route())
+	}
+}
+
+// copyTo writes what it reads to another connection, until one fails.
+func copyTo(dst, src Conn) {
+	var b [1024]byte
+	for {
+		n, err := src.Read(b[:])
+		if err != nil {
+			return
+		}
+		for at := 0; at < n; {
+			m, err := dst.Write(b[at:n])
+			if err != nil {
+				return
+			}
+			at += m
+		}
+	}
+}
+
+// discard reads until it fails, and flood writes.
+func discard(c Conn) {
+	var b [1024]byte
+	for {
+		if _, err := c.Read(b[:]); err != nil {
+			return
+		}
+	}
+}
+
+func flood(c Conn) {
+	var b [1024]byte
+	for {
+		if _, err := c.Write(b[:]); err != nil {
+			return
+		}
+	}
+}
+
+// mustTimeout fails unless err is a timeout.
+func mustTimeout(what string, err error) cant NoTimeout {
+	if !IsTimeout(err) {
+		fail NoTimeout("no timeout", what: what)
+	}
+}
+
+func longAgo() time.Time { return time.Unix(233431200, 0) }
+
+// Data sent on c1 is properly received on c2.
+func TestBasicIO(t *testing.T) {
+	eachConn(t, func(t *testing.T, c1, c2 Conn, s *servers) {
+		const size = 1 << 20
+		writer := spawn(t, func() cant {
+			var b [1024]byte
+			for i := 0; i < size; i += len(b) {
+				for j := range b {
+					b[j] = byte((i + j) * 31 >> 4)
+				}
+				_ = try c1.Write(b[:])
+			}
+			try c1.Close()
+		})
+		var b [1024]byte
+		n := 0
+		for {
+			m, err := c2.Read(b[:])
+			if err != nil {
+				if err.Tag != Conn.Read.EOF {
+					t.Errorf("Read: %v", err)
+				}
+				break
+			}
+			for j := range m {
+				if b[j] != byte((n+j)*31>>4) {
+					t.Fatalf("the byte %d is wrong", n+j)
+				}
+			}
+			n += m
+		}
+		if n != size {
+			t.Errorf("read %d bytes", n)
+		}
+		join(t, writer)
+	})
+}
+
+// The two endpoints send data to each other in a request-response pattern.
+func TestPingPong(t *testing.T) {
+	eachConn(t, func(t *testing.T, c1, c2 Conn, s *servers) {
+		pingPonger := func(c Conn) cant Mismatch {
+			var buf [8]byte
+			prev := 0
+			for {
+				if _, err := io.ReadFull(c, buf[:]); err != nil {
+					if err.Tag.Name == "EOF" {
+						return
+					}
+					fail err
+				}
+				v := int(buf[0]) | int(buf[1])<<8
+				buf[0], buf[1] = byte(v+1), byte((v+1)>>8)
+				if prev != 0 && prev+2 != v {
+					fail Mismatch("mismatching value", got: v, want: prev+2)
+				}
+				prev = v
+				if v == 1000 {
+					try c.Close()
+					return
+				}
+				_ = try c.Write(buf[:])
+			}
+		}
+		a := spawn(t, func() cant { try pingPonger(c1) })
+		b := spawn(t, func() cant { try pingPonger(c2) })
+		// Start off the chain reaction.
+		var zero [8]byte
+		if _, err := c1.Write(zero[:]); err != nil {
+			t.Errorf("Write: %v", err)
+		}
+		join(t, a)
+		join(t, b)
+	})
+}
+
+// It is safe to change the buffer of a Read and a Write right after the deadline
+// ended it.
+func TestRacyReadWrite(t *testing.T) {
+	for _, write := range []bool{false, true} {
+		eachConn(t, func(t *testing.T, c1, c2 Conn, s *servers) {
+			if write {
+				s.start(t, func() cant { discard(c2) })
+			} else {
+				s.start(t, func() cant { flood(c2) })
+			}
+			_ = c1.SetDeadline(time.Now().Add(time.Millisecond))
+			var threads [10]*thread.Thread
+			for i := range threads {
+				threads[i] = spawn(t, func() cant {
+					var b1, b2 [1024]byte
+					for range 100 {
+						err := error(nil)
+						if write {
+							_, err = c1.Write(b1[:])
+						} else {
+							_, err = c1.Read(b1[:])
+						}
+						b1 = b2 // Mutate b1 to trigger potential race
+						if err != nil {
+							try mustTimeout("racy", err)
+							try c1.SetDeadline(time.Now().Add(time.Millisecond))
+						}
+					}
+				})
+			}
+			for _, th := range threads {
+				join(t, th)
+			}
+		})
+	}
+}
+
+// Read timeouts do not affect Write, and the other way round.
+func TestOneTimeout(t *testing.T) {
+	eachConn(t, func(t *testing.T, c1, c2 Conn, s *servers) {
+		s.start(t, func() cant { copyTo(c2, c2) })
+		var b [1024]byte
+		err := c1.SetReadDeadline(longAgo())
+		check(t, "SetReadDeadline", err)
+		if _, err := c1.Read(b[:]); err == nil || err.Tag != Conn.Read.Timeout {
+			t.Errorf("Read: %v", err)
+		}
+		_, err = c1.Write(b[:])
+		check(t, "Write", err)
+		err = c1.SetReadDeadline(time.Time{})
+		check(t, "SetReadDeadline", err)
+		err = c1.SetWriteDeadline(longAgo())
+		check(t, "SetWriteDeadline", err)
+		if _, err := c1.Write(b[:]); err == nil || err.Tag != Conn.Write.Timeout {
+			t.Errorf("Write: %v", err)
+		}
+		_, err = c1.Read(b[:])
+		check(t, "Read", err)
+	})
+}
+
+// A deadline in the past immediately times out requests.
+func TestPastTimeout(t *testing.T) {
+	eachConn(t, func(t *testing.T, c1, c2 Conn, s *servers) {
+		s.start(t, func() cant { copyTo(c2, c2) })
+		roundtrip(t, c1)
+		err := c1.SetDeadline(longAgo())
+		check(t, "SetDeadline", err)
+		var b [1024]byte
+		if n, err := c1.Write(b[:]); n != 0 || !IsTimeout(err) {
+			t.Errorf("Write = %d, %v", n, err)
+		}
+		if n, err := c1.Read(b[:]); n != 0 || !IsTimeout(err) {
+			t.Errorf("Read = %d, %v", n, err)
+		}
+		roundtrip(t, c1)
+	})
+}
+
+// A deadline set while there are pending operations times out those, when it is
+// in the past and when it is in the future.
+func TestPresentTimeout(t *testing.T) {
+	for _, future := range []bool{false, true} {
+		eachConn(t, func(t *testing.T, c1, c2 Conn, s *servers) {
+			start := time.Now()
+			reader := spawn(t, func() cant {
+				var b [1024]byte
+				_, err := c1.Read(b[:])
+				try mustTimeout("Read", err)
+			})
+			writer := spawn(t, func() cant {
+				var b [1024]byte
+				for {
+					if _, err := c1.Write(b[:]); err != nil {
+						try mustTimeout("Write", err)
+						return
+					}
+				}
+			})
+			time.Sleep(20 * time.Millisecond)
+			at := longAgo()
+			if future {
+				at = time.Now().Add(30 * time.Millisecond)
+			}
+			err := c1.SetReadDeadline(at)
+			check(t, "SetReadDeadline", err)
+			err = c1.SetWriteDeadline(at)
+			check(t, "SetWriteDeadline", err)
+			join(t, reader)
+			join(t, writer)
+			if took := time.Since(start); took < 20*time.Millisecond || future && took < 50*time.Millisecond {
+				t.Errorf("it timed out after %v", took)
+			}
+			if future {
+				s.start(t, func() cant { copyTo(c2, c2) })
+				resync(t, c1)
+				roundtrip(t, c1)
+			}
+		})
+	}
+}
+
+// Close ends pending Read and Write operations.
+func TestCloseTimeout(t *testing.T) {
+	eachConn(t, func(t *testing.T, c1, c2 Conn, s *servers) {
+		s.start(t, func() cant { copyTo(c2, c2) })
+		// Test for cancellation upon connection closure.
+		err := c1.SetDeadline(time.Now().Add(time.Hour))
+		check(t, "SetDeadline", err)
+		reader := spawn(t, func() cant { discard(c1) })
+		writer := spawn(t, func() cant { flood(c1) })
+		time.Sleep(20 * time.Millisecond)
+		err = c1.Close()
+		check(t, "Close", err)
+		join(t, reader)
+		join(t, writer)
+		var b [1]byte
+		if _, err := c1.Read(b[:]); err == nil || err.Tag != Conn.Read.Closed {
+			t.Errorf("Read: %v", err)
+		}
+		if _, err := c1.Write(b[:]); err == nil || err.Tag != Conn.Write.Closed {
+			t.Errorf("Write: %v", err)
+		}
+	})
+}
+
+// The methods can safely be called at the same time.
+func TestConcurrentMethods(t *testing.T) {
+	eachConn(t, func(t *testing.T, c1, c2 Conn, s *servers) {
+		s.start(t, func() cant { copyTo(c2, c2) })
+		// The results of the calls may be nonsensical, but this should
+		// not trigger a race detector warning.
+		var threads [7]*thread.Thread
+		for i := range threads {
+			threads[i] = spawn(t, func() cant {
+				var b [1024]byte
+				for range 50 {
+					switch i {
+					case 0:
+						_, _ = c1.Read(b[:])
+					case 1:
+						_, _ = c1.Write(b[:])
+					case 2:
+						_ = c1.SetDeadline(time.Now().Add(10 * time.Millisecond))
+					case 3:
+						_ = c1.SetReadDeadline(longAgo())
+					case 4:
+						_ = c1.SetWriteDeadline(longAgo())
+					case 5:
+						_ = c1.LocalAddr()
+					case 6:
+						_ = c1.RemoteAddr()
+					}
+				}
+				// Nobody waits for longer than the others work.
+				_ = c1.SetDeadline(longAgo())
+			})
+		}
+		for _, th := range threads {
+			join(t, th)
+		}
+		resync(t, c1)
+		roundtrip(t, c1)
+	})
+}
+
+// roundtrip writes something into c and reads it back.
+// It assumes that everything written into c is echoed back to itself.
+func roundtrip(t *testing.T, c Conn) {
+	err := c.SetDeadline(time.Now().Add(time.Hour))
+	check(t, "SetDeadline", err)
+	_, err = c.Write(temp("Hello, world!"))
+	check(t, "Write", err)
+	var b [13]byte
+	_, err = io.ReadFull(c, b[:])
+	check(t, "ReadFull", err)
+	if view(b[:]) != "Hello, world!" {
+		t.Errorf("read %q", view(b[:]))
+	}
+}
+
+// resync resynchronizes the connection into a sane state.
+// It assumes that everything written into c is echoed back to itself.
+// It assumes that 0xff is not currently on the wire or in the read buffer.
+func resync(t *testing.T, c Conn) {
+	err := c.SetDeadline(time.Now().Add(time.Hour))
+	check(t, "SetDeadline", err)
+	writer := spawn(t, func() cant { _ = try c.Write([]byte{0xff}) })
+	var b [1024]byte
+	for {
+		n, err := c.Read(b[:])
+		if err != nil {
+			t.Errorf("unexpected Read error: %v", err)
+			break
+		}
+		if n > 0 && b[n-1] == 0xff {
+			break
+		}
+	}
+	join(t, writer)
+}
+
+func TestPipe(t *testing.T) {
+	c1, c2 := Pipe()
+	defer c2.Free()
+	defer c1.Free()
+	if c1.LocalAddr().Network() != "pipe" || c2.RemoteAddr().String(context.temp) != "pipe" {
+		t.Error("the address is another one")
+	}
+	p1, p2 := c1.(*pipe), c2.(*pipe)
+	var b [1]byte
+	err := c1.SetDeadline(longAgo())
+	check(t, "SetDeadline", err)
+	if _, err := p1.Read(b[:]); err == nil || !err.HasRoute(pipe.Read.Timeout) {
+		t.Errorf("Read: %v", err)
+	}
+	if _, err := p1.Write(b[:]); err == nil || !err.HasRoute(pipe.Write.Timeout) {
+		t.Errorf("Write: %v", err)
+	}
+	// A token ends a Read that waits, and a Write of which a part is written.
+	source := cancel.WithTimeout(20 * time.Millisecond)
+	func() {
+		context.cancel = source.Token()
+		if _, err := p2.Read(b[:]); err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+			t.Errorf("Read with a token: %v", err)
+		}
+	}()
+	source.Free()
+	err = c1.SetDeadline(time.Time{})
+	check(t, "SetDeadline", err)
+	reader := spawn(t, func() cant {
+		var b [3]byte
+		_ = try c1.Read(b[:])
+	})
+	err = c2.SetWriteDeadline(time.Now().Add(50 * time.Millisecond))
+	check(t, "SetWriteDeadline", err)
+	if _, err := c2.Write(temp("seven..")); err == nil || err.Tag != Conn.Write.Timeout {
+		t.Errorf("Write: %v", err)
+	} else if n, _ := err.Int("written"); n != 3 {
+		t.Errorf("written %d", n)
+	}
+	join(t, reader)
+}
+
+func TestPipeCloseError(t *testing.T) {
+	c1, c2 := Pipe()
+	err := c1.Close()
+	check(t, "Close", err)
+	p1, p2 := c1.(*pipe), c2.(*pipe)
+
+	if _, err := p1.Read(nil); err == nil || !err.HasRoute(pipe.Read.Closed) {
+		t.Errorf("c1.Read() = %v", err)
+	}
+	if _, err := p1.Write(nil); err == nil || !err.HasRoute(pipe.Write.Closed) {
+		t.Errorf("c1.Write() = %v", err)
+	}
+	if err := p1.SetDeadline(time.Time{}); err == nil || !err.HasRoute(pipe.SetDeadline.Closed) {
+		t.Errorf("c1.SetDeadline() = %v", err)
+	}
+	if err := p1.SetReadDeadline(time.Time{}); err == nil || !err.HasRoute(pipe.SetReadDeadline.Closed) {
+		t.Errorf("c1.SetReadDeadline() = %v", err)
+	}
+	if err := p1.SetWriteDeadline(time.Time{}); err == nil || !err.HasRoute(pipe.SetWriteDeadline.Closed) {
+		t.Errorf("c1.SetWriteDeadline() = %v", err)
+	}
+	if _, err := p2.Read(nil); err == nil || !err.HasRoute(pipe.Read.EOF) {
+		t.Errorf("c2.Read() = %v", err)
+	}
+	if _, err := p2.Write(nil); err == nil || !err.HasRoute(pipe.Write.Reset) {
+		t.Errorf("c2.Write() = %v", err)
+	}
+	if err := p2.SetDeadline(time.Time{}); !IsClosed(err) {
+		t.Errorf("c2.SetDeadline() = %v", err)
+	}
+	// Closing again does nothing.
+	if err := c1.Close(); err != nil {
+		t.Errorf("c1.Close() = %v", err)
+	}
+	c1.Free()
+	c2.Free()
+}
+
+func TestBuffersRead(t *testing.T) {
+	buffers := Buffers{temp("once "), temp("upon "), nil, temp("a "), temp("time "), temp("in "), temp("Gopherland ... ")}
+	b := buffers // the slice goes forward
+	got, err := io.ReadAll(&b)
+	check(t, "ReadAll", err)
+	defer free(got)
+	if view(got) != "once upon a time in Gopherland ... " {
+		t.Errorf("read %q", view(got))
+	}
+	if len(b) != 0 {
+		t.Errorf("len(buffers) = %d; want 0", len(b))
+	}
+	var one [1]byte
+	if _, err := b.Read(one[:]); err == nil || !err.HasRoute(Buffers.Read.EOF) {
+		t.Error(err)
+	}
+}
+
+func TestBuffersConsume(t *testing.T) {
+	for i, tt := range []struct {
+		in      [4]string // "" is nil
+		consume int64
+		want    int    // how many are left
+		first   string // and the first of them
+	}{
+		{[4]string{"", "", "foo", "bar"}, 0, 2, "foo"},
+		{[4]string{"", "", "foo", "bar"}, 2, 2, "o"},
+		{[4]string{"", "", "foo", "bar"}, 3, 1, "bar"},
+		{[4]string{"", "", "foo", "bar"}, 4, 1, "ar"},
+		{[4]string{"", "", "", "bar"}, 1, 1, "ar"},
+		{[4]string{"", "", "", "foo"}, 0, 1, "foo"},
+		{[4]string{"", "", "", ""}, 0, 0, ""},
+	} {
+		var room [4][]byte
+		for j, s := range tt.in {
+			room[j] = temp(s)
+		}
+		in := Buffers(room[:])
+		in.consume(tt.consume)
+		if len(in) != tt.want || len(in) > 0 && view(in[0]) != tt.first {
+			t.Errorf("%d. after consume(%d) %d are left", i, tt.consume, len(in))
+		}
+	}
+}
+
+func TestBuffersWriteTo(t *testing.T) {
+	var want [1025]byte
+	for i := range want {
+		want[i] = byte(i)
+	}
+	for _, kind := range []string{"tcp", "unix", "pipe", "buffer"} {
+		for _, chunks := range []int{0, 1, 10, 31, 32, 33, 64, 1023, 1024, 1025} {
+			all := make([][]byte, 2*chunks)
+			for i := range chunks {
+				all[2*i+i%2] = want[i : i+1] // the others are empty
+			}
+			left := Buffers(all)
+			if kind == "buffer" {
+				var b bytes.Buffer
+				n, err := left.WriteTo(&b)
+				if n != int64(chunks) || err != nil || !bytes.Equal(b.Bytes(), want[:chunks]) || len(left) != 0 {
+					t.Errorf("%d to a buffer: %d, %v", chunks, n, err)
+				}
+				b.Free()
+				free(all)
+				continue
+			}
+			c, s := makePair(t, kind)
+			p := &left
+			writer := spawn(t, func() cant WrongCount {
+				n := try p.WriteTo(c)
+				if n != int64(chunks) || len(*p) != 0 {
+					fail WrongCount("Buffers.WriteTo returned another number", got: n)
+				}
+				try c.Close()
+			})
+			got, err := io.ReadAll(s)
+			if err != nil || !bytes.Equal(got, want[:chunks]) {
+				t.Errorf("%d over %s: read %d bytes, %v", chunks, kind, len(got), err)
+			}
+			join(t, writer)
+			free(got)
+			free(all)
+			c.Free()
+			s.Free()
+		}
+	}
+}
+
+func TestBuffersErrors(t *testing.T) {
+	big := make([]byte, 1<<20)
+	defer free(big)
+	all := make([][]byte, 64)
+	defer free(all)
+	fill := func() Buffers {
+		for i := range all {
+			all[i] = big
+		}
+		return Buffers(all)
+	}
+	c, s := newPair(t)
+	defer c.Free()
+	defer s.Free()
+	// Nobody reads.
+	b := fill()
+	err := c.SetWriteDeadline(time.Now().Add(30 * time.Millisecond))
+	check(t, "SetWriteDeadline", err)
+	if _, err := b.WriteTo(c); err == nil || !err.HasRoute(Buffers.WriteTo->TCPConn.writeBuffers->conn.writeBuffers.Timeout) || !IsTimeout(err) {
+		t.Errorf("WriteTo: %v", err)
+	} else if n, _ := err.Int("written"); n <= 0 || n >= 64<<20 || int64(len(b)) != 64-n>>20 || int64(len(b[0])) != 1<<20-n&(1<<20-1) {
+		t.Errorf("%d bytes are written, and %d buffers left", n, len(b))
+	}
+	// Nobody is there.
+	err = c.SetWriteDeadline(time.Time{})
+	check(t, "SetWriteDeadline", err)
+	err = s.Close()
+	check(t, "Close", err)
+	b = fill()
+	if _, err := b.WriteTo(c); err == nil || !err.HasRoute(Buffers.WriteTo->TCPConn.writeBuffers->conn.writeBuffers.Reset) {
+		t.Errorf("WriteTo a closed connection: %v", err)
+	}
+	err = c.Close()
+	check(t, "Close", err)
+	b = fill()
+	if _, err := b.WriteTo(c); err == nil || !err.HasRoute(Buffers.WriteTo->TCPConn.writeBuffers->conn.writeBuffers.Closed) {
+		t.Errorf("WriteTo after Close: %v", err)
+	}
+	var d TCPConn // a socket for packets, to nobody
+	if e := d.conn.fd.Open(runtime.AF_INET, runtime.SOCK_DGRAM, 0); e != 0 {
+		t.Fatal(e)
+	}
+	b = fill()
+	if _, err := b.WriteTo(&d); err == nil || !err.HasRoute(Buffers.WriteTo->TCPConn.writeBuffers->conn.writeBuffers.Failed) {
+		t.Errorf("WriteTo nobody: %v", err)
+	}
+	d.conn.Free()
+}

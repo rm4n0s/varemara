@@ -442,6 +442,31 @@ type conn struct {
 	alloc mem.Allocator
 	// The addresses, which lie in the connection; nil for none.
 	local, remote Addr
+	// connected is whether the socket has another side.
+	connected bool
+	// packets is for a connection with datagrams, and nil for TCP.
+	packets *packets
+}
+
+// packets is what a connection needs for datagrams. The methods of UDPConn and
+// UnixConn fill in what they have beside the bytes, and call [conn.ReadFrom] and
+// [conn.WriteTo], which make the tags of all of them.
+type packets struct {
+	reading, writing sync.Mutex
+
+	// Of the last ReadFrom: the address, and the control data and flags of a
+	// message.
+	from         runtime.SockAddr
+	udp          UDPAddr
+	unix         UnixAddr
+	name         [108]byte // of unix
+	message      bool      // whether oob is asked for
+	oob          []byte
+	oobn, flags  int
+
+	// Of a WriteTo.
+	sendMessage bool
+	sendOOB     []byte
 }
 
 // where returns the address for the metadata of an error, which the caller
@@ -484,6 +509,29 @@ func (c *conn) Write(b []byte) (n int) cant Timeout, Closed, Reset, Failed {
 	switch why {
 	case netfd.OK:
 		return n
+	case netfd.Stopped:
+		try cancel.Check()
+	}
+	at := c.where()
+	defer strings.Free(at)
+	switch {
+	case why == netfd.Timeout:
+		fail Timeout("i/o timeout", op: "write", net: c.net, addr: at, written: n)
+	case why == netfd.Closed:
+		fail Closed("use of closed network connection", op: "write", net: c.net, addr: at, written: n)
+	case e == runtime.ECONNRESET, e == runtime.EPIPE:
+		fail Reset("connection reset by peer", op: "write", net: c.net, addr: at, written: n, errno: e, text: errno.Text(e))
+	}
+	fail Failed("system error", op: "write", net: c.net, addr: at, written: n, errno: e, text: errno.Text(e))
+}
+
+// writeBuffers is Write for several runs of bytes.
+func (c *conn) writeBuffers(v *Buffers) int64 cant Timeout, Closed, Reset, Failed {
+	n, why, e := c.fd.WriteBuffers([][]byte(*v))
+	v.consume(int64(n))
+	switch why {
+	case netfd.OK:
+		return int64(n)
 	case netfd.Stopped:
 		try cancel.Check()
 	}
@@ -559,5 +607,175 @@ func (c *conn) control(do func(fd int)) cant Closed {
 		at := c.where()
 		defer strings.Free(at)
 		fail Closed("use of closed network connection", op: "control", net: c.net, addr: at)
+	}
+}
+
+// ReadFrom takes the next datagram. c.packets.reading is held, unless nobody
+// else reads.
+func (c *conn) ReadFrom(p []byte) (n int, addr Addr) cant EOF, Timeout, Closed, Failed {
+	m := c.packets
+	why, e := netfd.OK, 0
+	if m.message {
+		oobn, flags := 0, 0
+		n, oobn, flags, why, e = c.fd.ReadMsg(p, m.oob, &m.from)
+		m.oobn, m.flags = oobn, flags
+	} else {
+		n, why, e = c.fd.ReadFrom(p, &m.from)
+	}
+	switch why {
+	case netfd.OK:
+		return n, m.addr(c.net)
+	case netfd.EOF:
+		fail EOF("EOF")
+	case netfd.Stopped:
+		try cancel.Check()
+	}
+	at := c.where()
+	defer strings.Free(at)
+	switch why {
+	case netfd.Timeout:
+		fail Timeout("i/o timeout", op: "read", net: c.net, addr: at)
+	case netfd.Closed:
+		fail Closed("use of closed network connection", op: "read", net: c.net, addr: at)
+	}
+	fail Failed("system error", op: "read", net: c.net, addr: at, errno: e, text: errno.Text(e))
+}
+
+// addr returns the address that the last datagram came from, nil for a socket
+// without a name.
+func (m *packets) addr(net string) Addr {
+	switch m.from.Family() {
+	case runtime.AF_INET, runtime.AF_INET6:
+		e := endpointOf(&m.from)
+		m.udp = UDPAddr{e.IP, e.Port, e.Zone}
+		return &m.udp
+	case runtime.AF_UNIX:
+		if n := m.from.Unix(&m.name); n > 0 {
+			m.unix = UnixAddr{view(m.name[:n]), net}
+			return &m.unix
+		}
+	}
+	return nil
+}
+
+// WriteTo sends p as a datagram, to the other side of the connection for the
+// address nil, which only a message may have. c.packets.writing is held, unless
+// nobody else writes.
+//
+// It fails with WriteToConnected for an address when the connection has another
+// side, with MissingAddress when it has none, and with WrongAddress for the
+// address of another network.
+func (c *conn) WriteTo(p []byte, addr Addr) (n int) cant WriteToConnected, MissingAddress, WrongAddress, Timeout, Closed, Failed {
+	m := c.packets
+	unix := c.fd.Family == runtime.AF_UNIX
+	if c.connected && (!m.sendMessage || unix && c.fd.Kind == runtime.SOCK_DGRAM || !unix && addr != nil) {
+		fail WriteToConnected("use of WriteTo with pre-connected connection", op: "write", net: c.net)
+	}
+	var to runtime.SockAddr
+	dest := &to
+	switch a := addr.(type) {
+	case nil:
+		if !m.sendMessage || !unix && !c.connected {
+			fail MissingAddress("missing address", op: "write", net: c.net)
+		}
+		dest = nil
+	case *UDPAddr:
+		if unix {
+			fail WrongAddress("an address of another network", op: "write", net: c.net)
+		}
+		e := a.endpoint()
+		to = try e.sockaddr(c.fd.Family)
+	case *UnixAddr:
+		if a.Net != c.net {
+			fail WrongAddress("an address of another network", op: "write", net: c.net)
+		}
+		e := endpoint{path: a.Name}
+		to = try e.sockaddr(runtime.AF_UNIX)
+	default:
+		fail WrongAddress("an address of another network", op: "write", net: c.net)
+	}
+	why, e := netfd.OK, 0
+	if m.sendMessage {
+		n, why, e = c.fd.WriteMsg(p, m.sendOOB, dest)
+	} else {
+		n, why, e = c.fd.WriteTo(p, dest)
+	}
+	switch why {
+	case netfd.OK:
+		return n
+	case netfd.Stopped:
+		try cancel.Check()
+	}
+	at := ""
+	if addr != nil {
+		at = addr.String()
+	} else {
+		at = c.where()
+	}
+	defer strings.Free(at)
+	switch why {
+	case netfd.Timeout:
+		fail Timeout("i/o timeout", op: "write", net: c.net, addr: at)
+	case netfd.Closed:
+		fail Closed("use of closed network connection", op: "write", net: c.net, addr: at)
+	}
+	fail Failed("system error", op: "write", net: c.net, addr: at, errno: e, text: errno.Text(e))
+}
+
+// A listener is what the listeners of every kind have in common, as a conn is for
+// the connections.
+type listener struct {
+	fd    netfd.FD
+	net   string
+	alloc mem.Allocator
+	local Addr
+	lc    ListenConfig
+}
+
+// where returns the address for the metadata of an error, which the caller frees.
+func (l *listener) where() string { return l.local.String() }
+
+func (l *listener) Accept(a mem.Allocator = context.allocator) Conn cant Timeout, Closed, Failed {
+	var fd netfd.FD
+	var from runtime.SockAddr
+	why, e := l.fd.Accept(&fd, &from)
+	switch why {
+	case netfd.OK:
+		if l.fd.Family == runtime.AF_UNIX {
+			return newUnixConn(&fd, l.net, true, a)
+		}
+		return newTCPConn(&fd, l.net, l.lc.KeepAlive, l.lc.KeepAliveConfig, a)
+	case netfd.Stopped:
+		try cancel.Check()
+	}
+	at := l.where()
+	defer strings.Free(at)
+	switch why {
+	case netfd.Timeout:
+		fail Timeout("i/o timeout", op: "accept", net: l.net, addr: at)
+	case netfd.Closed:
+		fail Closed("use of closed network connection", op: "accept", net: l.net, addr: at)
+	}
+	fail Failed("system error", op: "accept", net: l.net, addr: at, errno: e, text: errno.Text(e))
+}
+
+func (l *listener) Close() cant Closed {
+	if !l.fd.Close() {
+		at := l.where()
+		defer strings.Free(at)
+		fail Closed("use of closed network connection", op: "close", net: l.net, addr: at)
+	}
+}
+
+// Free stops listening. The memory is the one of the listener around it.
+func (l *listener) Free() { l.fd.Close() }
+
+func (l *listener) Addr() Addr { return l.local }
+
+func (l *listener) SetDeadline(t time.Time) cant Closed {
+	if !l.fd.SetDeadline(t) {
+		at := l.where()
+		defer strings.Free(at)
+		fail Closed("use of closed network connection", op: "set", net: l.net, addr: at)
 	}
 }

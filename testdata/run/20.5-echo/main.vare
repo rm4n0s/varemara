@@ -121,7 +121,7 @@ func run() cant {
 	if _, err := net.Dial("tcp", address); err != nil {
 		show("dial", err)
 		switch err {
-		case Dial->Dialer.Dial->Dialer.dialTCP->openSocket.Refused:
+		case Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Refused:
 			fmt.Println("the route is the one of a refused connection")
 		}
 	}

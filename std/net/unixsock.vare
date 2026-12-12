@@ -1,0 +1,378 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/unixsock.go and
+// src/net/unixsock_posix.go.
+
+package net
+
+import (
+	"internal/netfd"
+	"mem"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// UnixAddr represents the address of a Unix domain socket end point. It is a
+// value; its strings are not its own.
+type UnixAddr struct {
+	Name string
+	Net  string
+}
+
+// Network returns the address's network name, "unix", "unixgram" or
+// "unixpacket". It does not allocate.
+func (a *UnixAddr) Network() string { return a.Net }
+
+// String returns the path of the socket. A name that starts with @ is in no
+// directory.
+//
+// Allocates: the string is new memory of al, which the caller frees with
+// strings.Free(s, al).
+func (a *UnixAddr) String(al mem.Allocator = context.allocator) string {
+	if a == nil {
+		return strings.Clone("<nil>", al)
+	}
+	return strings.Clone(a.Name, al)
+}
+
+func (a *UnixAddr) isWildcard() bool { return a == nil || a.Name == "" }
+
+// orNone returns the address for an interface.
+func (a *UnixAddr) orNone() Addr {
+	if a == nil {
+		return nil
+	}
+	return a
+}
+
+// ResolveUnixAddr returns an address of Unix domain socket end point.
+//
+// The network must be a Unix network name.
+//
+// See func [Dial] for a description of the network and address
+// parameters.
+func ResolveUnixAddr(network, address string) UnixAddr cant {
+	net := try parseNetwork(network, kindUnix, kindUnixgram, kindUnixpacket)
+	return UnixAddr{Name: address, Net: net.name}
+}
+
+// UnixConn is an implementation of the [Conn] interface for connections
+// to Unix domain sockets, and of [PacketConn] for those of the network
+// "unixgram". [DialUnix], [ListenUnixgram] and [UnixListener.Accept] make one in
+// memory of their allocator, which [UnixConn.Free] gives back.
+type UnixConn struct {
+	conn         conn
+	laddr, raddr UnixAddr
+	names        [2][108]byte // of the two
+	state        packets
+}
+
+// Read implements the Conn Read method.
+func (c *UnixConn) Read(b []byte) (n int) cant { return try c.conn.Read(b) }
+
+// Write implements the Conn Write method.
+func (c *UnixConn) Write(b []byte) (n int) cant { return try c.conn.Write(b) }
+
+// writeBuffers is for [Buffers.WriteTo].
+func (c *UnixConn) writeBuffers(v *Buffers) int64 cant { return try c.conn.writeBuffers(v) }
+
+// Close closes the connection.
+// Any blocked Read or Write operations will be unblocked and fail.
+func (c *UnixConn) Close() cant { try c.conn.Close() }
+
+// Free closes the connection, if that was not done, and gives its memory back.
+func (c *UnixConn) Free() {
+	c.conn.Free()
+	free(c, c.conn.alloc)
+}
+
+// LocalAddr returns the local network address, a *UnixAddr of the connection.
+func (c *UnixConn) LocalAddr() Addr { return c.conn.local }
+
+// RemoteAddr returns the remote network address, a *UnixAddr of the connection,
+// or nil when the connection has no other side.
+func (c *UnixConn) RemoteAddr() Addr { return c.conn.remote }
+
+// SetDeadline implements the Conn SetDeadline method.
+func (c *UnixConn) SetDeadline(t time.Time) cant { try c.conn.SetDeadline(t) }
+
+// SetReadDeadline implements the Conn SetReadDeadline method.
+func (c *UnixConn) SetReadDeadline(t time.Time) cant { try c.conn.SetReadDeadline(t) }
+
+// SetWriteDeadline implements the Conn SetWriteDeadline method.
+func (c *UnixConn) SetWriteDeadline(t time.Time) cant { try c.conn.SetWriteDeadline(t) }
+
+// SetReadBuffer sets the size of the operating system's
+// receive buffer associated with the connection.
+func (c *UnixConn) SetReadBuffer(bytes int) cant {
+	try c.conn.option(c.conn.fd.SetOption(runtime.SOL_SOCKET, runtime.SO_RCVBUF, bytes))
+}
+
+// SetWriteBuffer sets the size of the operating system's
+// transmit buffer associated with the connection.
+func (c *UnixConn) SetWriteBuffer(bytes int) cant {
+	try c.conn.option(c.conn.fd.SetOption(runtime.SOL_SOCKET, runtime.SO_SNDBUF, bytes))
+}
+
+// Control calls do with the descriptor of the socket, which stays open
+// meanwhile, for an option that this package does not have. In Go it is the
+// method Control of what SyscallConn returns.
+func (c *UnixConn) Control(do func(fd int)) cant { try c.conn.control(do) }
+
+// CloseRead shuts down the reading side of the Unix domain connection.
+// Most callers should just use Close.
+func (c *UnixConn) CloseRead() cant { try c.conn.option(c.conn.fd.Shutdown(runtime.SHUT_RD)) }
+
+// CloseWrite shuts down the writing side of the Unix domain connection.
+// Most callers should just use Close.
+func (c *UnixConn) CloseWrite() cant { try c.conn.option(c.conn.fd.Shutdown(runtime.SHUT_WR)) }
+
+// ReadFrom implements the [PacketConn] ReadFrom method. The address is nil when
+// the socket of the other side has no name; it belongs to the connection and is
+// good until the next call that reads.
+func (c *UnixConn) ReadFrom(b []byte) (n int, addr Addr) cant {
+	c.state.reading.Lock()
+	defer c.state.reading.Unlock()
+	c.state.message = false
+	n, addr = try c.conn.ReadFrom(b)
+	return n, addr
+}
+
+// ReadFromUnix acts like [UnixConn.ReadFrom] but returns a [UnixAddr], which is
+// nil when the socket of the other side has no name.
+func (c *UnixConn) ReadFromUnix(b []byte) (n int, addr *UnixAddr) cant {
+	n, from := try c.ReadFrom(b)
+	if from == nil {
+		return n, nil
+	}
+	return n, from.(*UnixAddr)
+}
+
+// ReadMsgUnix reads a message from c, copying the payload into b and
+// the associated out-of-band data into oob. It returns the number of
+// bytes copied into b, the number of bytes copied into oob, the flags
+// that were set on the message and the source address of the message, as
+// [UnixConn.ReadFromUnix] does.
+//
+// Note that if len(b) == 0 and len(oob) > 0, this function will still read (and
+// discard) 1 byte from the connection.
+func (c *UnixConn) ReadMsgUnix(b, oob []byte) (n, oobn, flags int, addr *UnixAddr) cant {
+	c.state.reading.Lock()
+	defer c.state.reading.Unlock()
+	c.state.message, c.state.oob = true, oob
+	n, from := try c.conn.ReadFrom(b)
+	if from != nil {
+		addr = &c.state.unix
+	}
+	return n, c.state.oobn, c.state.flags, addr
+}
+
+// WriteTo implements the [PacketConn] WriteTo method.
+func (c *UnixConn) WriteTo(b []byte, addr Addr) (n int) cant {
+	c.state.writing.Lock()
+	defer c.state.writing.Unlock()
+	c.state.sendMessage = false
+	return try c.conn.WriteTo(b, addr)
+}
+
+// WriteToUnix acts like [UnixConn.WriteTo] but takes a [UnixAddr].
+func (c *UnixConn) WriteToUnix(b []byte, addr *UnixAddr) (n int) cant {
+	return try c.WriteTo(b, addr.orNone())
+}
+
+// WriteMsgUnix writes a message to addr via c, copying the payload
+// from b and the associated out-of-band data from oob. It returns the
+// number of payload and out-of-band bytes written.
+//
+// Note that if len(b) == 0 and len(oob) > 0, this function will still write 1
+// byte to the connection.
+func (c *UnixConn) WriteMsgUnix(b, oob []byte, addr *UnixAddr) (n, oobn int) cant {
+	c.state.writing.Lock()
+	defer c.state.writing.Unlock()
+	c.state.sendMessage, c.state.sendOOB = true, oob
+	n = try c.conn.WriteTo(b, addr.orNone())
+	return n, len(oob)
+}
+
+// newUnixConn makes the connection that stands around a socket.
+func newUnixConn(fd *netfd.FD, net string, connected bool, a mem.Allocator) *UnixConn {
+	c := new(UnixConn, a)
+	c.conn.alloc, c.conn.net, c.conn.connected = a, net, connected
+	c.conn.packets = &c.state
+	c.conn.fd.Take(fd)
+	c.laddr.Net, c.raddr.Net = net, net
+	var s runtime.SockAddr
+	if why, _ := c.conn.fd.LocalAddr(&s); why == netfd.OK {
+		c.laddr.Name = view(c.names[0][:s.Unix(&c.names[0])])
+	}
+	c.conn.local = &c.laddr
+	if connected {
+		if why, _ := c.conn.fd.RemoteAddr(&s); why == netfd.OK {
+			c.raddr.Name = view(c.names[1][:s.Unix(&c.names[1])])
+		}
+		c.conn.remote = &c.raddr
+	}
+	return c
+}
+
+// DialUnix acts like [Dial] for Unix networks.
+//
+// The network must be a Unix network name; see func [Dial] for details.
+//
+// If laddr is non-nil, it is used as the local address for the
+// connection.
+//
+// The connection is memory of a, which [UnixConn.Free] gives back.
+func DialUnix(network string, laddr, raddr *UnixAddr, a mem.Allocator = context.allocator) *UnixConn cant {
+	net := try parseNetwork(network, kindUnix, kindUnixgram, kindUnixpacket)
+	var d Dialer
+	return try d.dialUnix(net, laddr, raddr, time.Time{}, a)
+}
+
+func (d *Dialer) dialUnix(net network, laddr, raddr *UnixAddr, deadline time.Time, a mem.Allocator) *UnixConn cant MissingAddress {
+	var local, remote endpoint
+	r := request{net: net, deadline: deadline, control: d.Control}
+	if !laddr.isWildcard() {
+		local.path = laddr.Name
+		r.laddr = &local
+	}
+	if !raddr.isWildcard() {
+		remote.path, r.address = raddr.Name, raddr.Name
+		r.raddr = &remote
+	}
+	if r.raddr == nil && (net.kind != kindUnixgram || r.laddr == nil) {
+		fail MissingAddress("missing address", op: "dial", net: net.name)
+	}
+	var fd netfd.FD
+	try openSocket(&fd, r)
+	return newUnixConn(&fd, net.name, r.raddr != nil, a)
+}
+
+// UnixListener is a Unix domain socket listener. Clients should
+// typically use variables of type [Listener] instead of assuming Unix
+// domain sockets. [Listen] and [ListenUnix] make one in memory of their
+// allocator, which [UnixListener.Free] gives back.
+type UnixListener struct {
+	listener listener
+	laddr    UnixAddr
+	name     [108]byte // of laddr
+	keep     bool      // the file stays
+	unlinked uint32
+}
+
+// AcceptUnix accepts the next incoming call and returns the new
+// connection, in memory of a.
+func (l *UnixListener) AcceptUnix(a mem.Allocator = context.allocator) *UnixConn cant {
+	c := try l.listener.Accept(a)
+	return c.(*UnixConn)
+}
+
+// Accept implements the Accept method in the [Listener] interface; it
+// waits for the next call and returns a generic [Conn], in memory of a.
+func (l *UnixListener) Accept(a mem.Allocator = context.allocator) Conn cant {
+	return try l.listener.Accept(a)
+}
+
+// Close stops listening on the Unix address. Already accepted
+// connections are not closed.
+func (l *UnixListener) Close() cant {
+	l.unlink()
+	try l.listener.Close()
+}
+
+// unlink removes the file of the socket, once.
+func (l *UnixListener) unlink() {
+	// The operating system doesn't clean up
+	// the file that announcing created, so
+	// we have to clean it up ourselves.
+	// There's a race here--we can't know for
+	// sure whether someone else has come along
+	// and replaced our socket name already--
+	// but this sequence (remove then close)
+	// is at least compatible with the auto-remove
+	// sequence in ListenUnix. It's only non-Go
+	// programs that can mess us up.
+	// Even if there are racy calls to Close, we want to unlink only for the first one.
+	if atomic.CompareAndSwapUint32(&l.unlinked, 0, 1) && !l.keep && l.laddr.Name != "" && l.laddr.Name[0] != '@' {
+		var path [109]byte
+		copy(path[:], l.name[:len(l.laddr.Name)])
+		runtime.Unlink(&path[0])
+	}
+}
+
+// Free stops listening as Close does, if that was not done, and gives the memory
+// of the listener back. No thread may use it any more.
+func (l *UnixListener) Free() {
+	l.unlink()
+	l.listener.Free()
+	free(l, l.listener.alloc)
+}
+
+// Addr returns the listener's network address, a [*UnixAddr] of the listener.
+func (l *UnixListener) Addr() Addr { return &l.laddr }
+
+// SetDeadline sets the deadline associated with the listener.
+// A zero time value disables the deadline.
+func (l *UnixListener) SetDeadline(t time.Time) cant { try l.listener.SetDeadline(t) }
+
+// SetUnlinkOnClose sets whether the underlying socket file should be removed
+// from the file system when the listener is closed.
+//
+// The default behavior is to unlink the socket file.
+func (l *UnixListener) SetUnlinkOnClose(unlink bool) { l.keep = !unlink }
+
+// ListenUnix acts like [Listen] for Unix networks.
+//
+// The network must be "unix" or "unixpacket".
+//
+// The listener is memory of a, which [UnixListener.Free] gives back.
+func ListenUnix(network string, laddr *UnixAddr, a mem.Allocator = context.allocator) *UnixListener cant MissingAddress {
+	net := try parseNetwork(network, kindUnix, kindUnixpacket)
+	if laddr == nil {
+		fail MissingAddress("missing address", op: "listen", net: network)
+	}
+	var lc ListenConfig
+	return try lc.listenUnix(net, laddr.Name, a)
+}
+
+func (lc *ListenConfig) listenUnix(net network, path string, a mem.Allocator) *UnixListener cant {
+	var fd netfd.FD
+	local := endpoint{path: path}
+	try openSocket(&fd, request{net: net, laddr: &local, control: lc.Control, address: path})
+	l := new(UnixListener, a)
+	l.listener.alloc, l.listener.net, l.listener.lc = a, net.name, *lc
+	l.listener.fd.Take(&fd)
+	l.laddr.Net = net.name
+	var s runtime.SockAddr
+	if why, _ := l.listener.fd.LocalAddr(&s); why == netfd.OK {
+		l.laddr.Name = view(l.name[:s.Unix(&l.name)])
+	}
+	l.listener.local = &l.laddr
+	return l
+}
+
+// ListenUnixgram acts like [ListenPacket] for Unix networks.
+//
+// The network must be "unixgram".
+//
+// The connection is memory of a, which [UnixConn.Free] gives back. The file of
+// the socket stays when it is closed.
+func ListenUnixgram(network string, laddr *UnixAddr, a mem.Allocator = context.allocator) *UnixConn cant MissingAddress {
+	net := try parseNetwork(network, kindUnixgram)
+	if laddr == nil {
+		fail MissingAddress("missing address", op: "listen", net: network)
+	}
+	var lc ListenConfig
+	return try lc.listenUnixgram(net, laddr.Name, a)
+}
+
+func (lc *ListenConfig) listenUnixgram(net network, path string, a mem.Allocator) *UnixConn cant {
+	var fd netfd.FD
+	local := endpoint{path: path}
+	try openSocket(&fd, request{net: net, laddr: &local, control: lc.Control, address: path})
+	return newUnixConn(&fd, net.name, false, a)
+}

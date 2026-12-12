@@ -2,4 +2,6 @@ sockaddr_in 16 true
 sockaddr_in6 28 true
 sockaddr_un 14 true
 pollfd 8 true
-40 numbers, 0 wrong, true
+msghdr 56 true
+iovec 16 true
+43 numbers, 0 wrong, true

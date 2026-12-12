@@ -6,6 +6,7 @@
 #include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <sys/un.h>
 
 /* The addresses as C makes them: each returns its size. */
@@ -47,6 +48,26 @@ int c_poll(unsigned char *out) {
     return (int)sizeof p;
 }
 
+int c_msghdr(unsigned char *out) {
+    struct msghdr m;
+    memset(&m, 0, sizeof m);
+    m.msg_name = (void *)0x11111111;
+    m.msg_namelen = 0x22;
+    m.msg_iov = (void *)0x33333330;
+    m.msg_iovlen = 4;
+    m.msg_control = (void *)0x55555555;
+    m.msg_controllen = 0x66;
+    m.msg_flags = MSG_TRUNC;
+    memcpy(out, &m, sizeof m);
+    return (int)sizeof m;
+}
+
+int c_iovec(unsigned char *out) {
+    struct iovec v = {(void *)0x77777777, 8};
+    memcpy(out, &v, sizeof v);
+    return (int)sizeof v;
+}
+
 /* The numbers, in the order of the program. */
 static const int numbers[] = {
     AF_UNIX, AF_INET, AF_INET6, SOCK_STREAM, SOCK_DGRAM, SOCK_RAW, SOCK_SEQPACKET,
@@ -56,6 +77,7 @@ static const int numbers[] = {
     IP_MULTICAST_LOOP, IP_ADD_MEMBERSHIP, IPV6_MULTICAST_IF, IPV6_MULTICAST_HOPS,
     IPV6_MULTICAST_LOOP, IPV6_JOIN_GROUP, SHUT_RD, SHUT_WR, SHUT_RDWR,
     POLLIN, POLLOUT, POLLERR, POLLHUP, POLLNVAL,
+    MSG_TRUNC, MSG_CTRUNC, MSG_CMSG_CLOEXEC,
 };
 
 int c_number(int i) {
