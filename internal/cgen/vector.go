@@ -24,10 +24,14 @@ var preludeSimd string
 // to a function, since older compilers passed it in another way. No function
 // outside the program gets one (SPEC P23), and within it wide sees to it. And
 // a packed struct may have a vector at any address (SPEC §5): the program
-// reads and writes it there, and cannot take its address.
+// reads and writes it there, and cannot take its address. And clang says that
+// "+", "-" or "*" of two vectors with a sign that it knows both of has
+// overflowed, where the integers of a program wrap around (SPEC §7.1), as
+// -fwrapv makes those of C do.
 const psabi = `
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wpsabi"
+#pragma clang diagnostic ignored "-Winteger-overflow"
 #elif defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wpsabi"
 #pragma GCC diagnostic ignored "-Wpacked-not-aligned"

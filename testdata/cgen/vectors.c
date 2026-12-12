@@ -107,6 +107,7 @@ VR_FLOAT_TO_INT(vr_float_to_u64, uint64_t, 0, UINT64_MAX)
 
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wpsabi"
+#pragma clang diagnostic ignored "-Winteger-overflow"
 #elif defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wpsabi"
 #pragma GCC diagnostic ignored "-Wpacked-not-aligned"
