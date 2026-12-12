@@ -37,7 +37,8 @@
 // That is, if you run [LookPath]("go"), it will not successfully return
 // ./go on Unix nor .\go.exe on Windows, no matter how the path is configured.
 // Instead, if the usual path algorithms would result in that answer,
-// these functions return an error err satisfying [errors.Is](err, [ErrDot]).
+// these functions fail with the tag [LookPath].Dot, whose metadata "path" is
+// what was found.
 //
 // For example, consider these two program snippets:
 //
@@ -61,11 +62,13 @@
 // can be rewritten to say "./prog" instead of "prog".
 //
 // Code that insists on including results from relative path entries
-// can instead override the error using an errors.Is check:
+// can instead override the error by looking at its tag:
 //
 //	path, err := exec.LookPath("prog")
-//	if errors.Is(err, exec.ErrDot) {
-//		err = nil
+//	if err != nil && err.Tag == exec.LookPath.Dot {
+//		found, _ := err.String("path")
+//		path = strings.Clone(found)
+//		free(err) // and err is nil
 //	}
 //	if err != nil {
 //		log.Fatal(err)
@@ -75,17 +78,15 @@
 // and
 //
 //	cmd := exec.Command("prog")
-//	if errors.Is(cmd.Err, exec.ErrDot) {
-//		cmd.Err = nil
+//	if cmd.Err != nil && cmd.Err.Tag == exec.LookPath.Dot {
+//		free(cmd.Err) // and cmd.Err is nil
 //	}
 //	if err := cmd.Run(); err != nil {
 //		log.Fatal(err)
 //	}
 //
-// Setting the environment variable GODEBUG=execerrdot=0
-// disables generation of ErrDot entirely, temporarily restoring the pre-Go 1.19
-// behavior for programs that are unable to apply more targeted fixes.
-// A future version of Go may remove support for this variable.
+// Go reads the environment variable GODEBUG=execerrdot=0, which turns this
+// off; here it is not read.
 //
 // Before adding such overrides, make sure you understand the
 // security implications of doing so.

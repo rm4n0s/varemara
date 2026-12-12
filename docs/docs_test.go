@@ -192,3 +192,78 @@ func TestCode(t *testing.T) {
 		}
 	}
 }
+
+// A libraryExample is a block of code in a comment of the library, with what
+// a program needs around it.
+type libraryExample struct {
+	file   string // below std
+	number int    // which block of the file it is, from 0
+	before string // statements in front of it, in its function
+	after  string // declarations of the program that it uses
+	whole  bool   // it is a declaration and not statements
+}
+
+// commentBlocks returns the code in the comments of a file of the library:
+// the lines that are indented behind //.
+func commentBlocks(t *testing.T, name string) []string {
+	t.Helper()
+	data, err := fs.ReadFile(std.FS, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocks []string
+	code := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		if rest, ok := strings.CutPrefix(line, "//\t"); ok {
+			code += rest + "\n"
+		} else if line != "//" || code == "" {
+			if code != "" {
+				blocks = append(blocks, code)
+			}
+			code = ""
+		}
+	}
+	return blocks
+}
+
+// TestLibraryExamples checks the examples in the comments of the library
+// that a program can be made of.
+func TestLibraryExamples(t *testing.T) {
+	const use = "func use(string) {}\n"
+	examples := []libraryExample{
+		{file: "os/file.vare", number: 0},
+		{file: "os/file.vare", number: 1, before: "_, err := os.Open(\"file.go\")\n_, _ = "},
+		{file: "os/file.vare", number: 2, before: "var file os.File\n"},
+		{file: "os/exec/exec.vare", number: 0, after: use},
+		{file: "os/exec/exec.vare", number: 1},
+		{file: "os/exec/exec.vare", number: 2, after: use},
+		{file: "os/exec/exec.vare", number: 3},
+		{file: "sort/search.vare", number: 0, before: "data := []int{1}\n"},
+		{file: "sort/search.vare", number: 1, whole: true},
+		{file: "sort/search.vare", number: 2, before: "var x names\nvar target string\n",
+			after: "type names struct{}\nfunc (names) Len() int { return 0 }\nfunc (names) At(int) string { return \"\" }\n"},
+	}
+	library := libraryPaths(t)
+	for _, e := range examples {
+		t.Run(e.file+"/"+strconv.Itoa(e.number), func(t *testing.T) {
+			t.Parallel()
+			blocks := commentBlocks(t, e.file)
+			if e.number >= len(blocks) {
+				t.Fatalf("%s has %d blocks of code", e.file, len(blocks))
+			}
+			b := block{code: e.before + blocks[e.number], prelude: e.after, marks: map[string]bool{"fragment": !e.whole}}
+			dir := filepath.Join(t.TempDir(), "example")
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			source := b.program(library)
+			if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(source), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			testutil.ErrorCheck(t, dir)
+			if t.Failed() {
+				t.Logf("the program:\n%s", source)
+			}
+		})
+	}
+}

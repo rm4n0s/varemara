@@ -21,7 +21,7 @@
 //	if err != nil {
 //		log.Fatal(err)
 //	}
-//	defer file.Close()
+//	defer func() { _ = file.Close() }()
 //
 // If the open fails, the error says why:
 //
