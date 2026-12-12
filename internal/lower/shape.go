@@ -22,7 +22,7 @@ import (
 // ShapePaths has the packages of the standard library that walk values
 // by the shapes of their types. A program that reaches a function of one
 // of them gets the shapes.
-var ShapePaths = map[string]bool{"encoding/json": true, "fmt": true}
+var ShapePaths = map[string]bool{"encoding/binary": true, "encoding/json": true, "fmt": true}
 
 // The fields of a runtime.Shape and of a runtime.ShapeField.
 const (

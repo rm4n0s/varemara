@@ -1,0 +1,650 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/binary/binary.go.
+
+// Package binary implements simple translation between numbers and byte
+// sequences and encoding and decoding of varints.
+//
+// Numbers are translated by reading and writing fixed-size values.
+// A fixed-size value is either a fixed-size arithmetic
+// type (bool, int8, uint8, int16, float32, ...)
+// or an array or struct containing only fixed-size values.
+//
+// The varint functions encode and decode single integer values using
+// a variable-length encoding; smaller values require fewer bytes.
+// For a specification, see
+// https://developers.google.com/protocol-buffers/docs/encoding.
+//
+// This package favors simplicity over efficiency. Clients that require
+// high-performance serialization, especially for large data structures,
+// should look at more advanced solutions such as the [encoding/gob]
+// package or [google.golang.org/protobuf] for protocol buffers.
+package binary
+
+import (
+	"io"
+	"runtime"
+	"slices"
+	"strings"
+	"unsafe"
+)
+
+// A ByteOrder specifies how to convert byte slices into
+// 16-, 32-, or 64-bit unsigned integers.
+//
+// It is implemented by [LittleEndian], [BigEndian], and [NativeEndian].
+type ByteOrder interface {
+	Uint16(b []byte) uint16
+	Uint32(b []byte) uint32
+	Uint64(b []byte) uint64
+	PutUint16(b []byte, v uint16)
+	PutUint32(b []byte, v uint32)
+	PutUint64(b []byte, v uint64)
+	String() string
+}
+
+// AppendByteOrder specifies how to append 16-, 32-, or 64-bit unsigned integers
+// to a dynamic array of bytes.
+//
+// It is implemented by [LittleEndian], [BigEndian], and [NativeEndian].
+type AppendByteOrder interface {
+	AppendUint16(b [dynamic]byte, v uint16) [dynamic]byte
+	AppendUint32(b [dynamic]byte, v uint32) [dynamic]byte
+	AppendUint64(b [dynamic]byte, v uint64) [dynamic]byte
+	String() string
+}
+
+// LittleEndian is the little-endian implementation of [ByteOrder] and [AppendByteOrder].
+var LittleEndian littleEndian
+
+// BigEndian is the big-endian implementation of [ByteOrder] and [AppendByteOrder].
+var BigEndian bigEndian
+
+type littleEndian struct{}
+
+// Uint16 returns the uint16 representation of b[0:2].
+func (littleEndian) Uint16(b []byte) uint16 {
+	_ = b[1] // bounds check hint to compiler; see golang.org/issue/14808
+	return uint16(b[0]) | uint16(b[1])<<8
+}
+
+// PutUint16 stores v into b[0:2].
+func (littleEndian) PutUint16(b []byte, v uint16) {
+	_ = b[1] // early bounds check to guarantee safety of writes below
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+}
+
+// AppendUint16 appends the bytes of v to b and returns the appended slice.
+func (littleEndian) AppendUint16(b [dynamic]byte, v uint16) [dynamic]byte {
+	b = append(b,
+		byte(v),
+		byte(v>>8),
+	)
+	return b
+}
+
+// Uint32 returns the uint32 representation of b[0:4].
+func (littleEndian) Uint32(b []byte) uint32 {
+	_ = b[3] // bounds check hint to compiler; see golang.org/issue/14808
+	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
+}
+
+// PutUint32 stores v into b[0:4].
+func (littleEndian) PutUint32(b []byte, v uint32) {
+	_ = b[3] // early bounds check to guarantee safety of writes below
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+	b[2] = byte(v >> 16)
+	b[3] = byte(v >> 24)
+}
+
+// AppendUint32 appends the bytes of v to b and returns the appended slice.
+func (littleEndian) AppendUint32(b [dynamic]byte, v uint32) [dynamic]byte {
+	b = append(b,
+		byte(v),
+		byte(v>>8),
+		byte(v>>16),
+		byte(v>>24),
+	)
+	return b
+}
+
+// Uint64 returns the uint64 representation of b[0:8].
+func (littleEndian) Uint64(b []byte) uint64 {
+	_ = b[7] // bounds check hint to compiler; see golang.org/issue/14808
+	return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+		uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
+}
+
+// PutUint64 stores v into b[0:8].
+func (littleEndian) PutUint64(b []byte, v uint64) {
+	_ = b[7] // early bounds check to guarantee safety of writes below
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+	b[2] = byte(v >> 16)
+	b[3] = byte(v >> 24)
+	b[4] = byte(v >> 32)
+	b[5] = byte(v >> 40)
+	b[6] = byte(v >> 48)
+	b[7] = byte(v >> 56)
+}
+
+// AppendUint64 appends the bytes of v to b and returns the appended slice.
+func (littleEndian) AppendUint64(b [dynamic]byte, v uint64) [dynamic]byte {
+	b = append(b,
+		byte(v),
+		byte(v>>8),
+		byte(v>>16),
+		byte(v>>24),
+		byte(v>>32),
+		byte(v>>40),
+		byte(v>>48),
+		byte(v>>56),
+	)
+	return b
+}
+
+func (littleEndian) String() string { return "LittleEndian" }
+
+func (littleEndian) GoString() string { return "binary.LittleEndian" }
+
+type bigEndian struct{}
+
+// Uint16 returns the uint16 representation of b[0:2].
+func (bigEndian) Uint16(b []byte) uint16 {
+	_ = b[1] // bounds check hint to compiler; see golang.org/issue/14808
+	return uint16(b[1]) | uint16(b[0])<<8
+}
+
+// PutUint16 stores v into b[0:2].
+func (bigEndian) PutUint16(b []byte, v uint16) {
+	_ = b[1] // early bounds check to guarantee safety of writes below
+	b[0] = byte(v >> 8)
+	b[1] = byte(v)
+}
+
+// AppendUint16 appends the bytes of v to b and returns the appended slice.
+func (bigEndian) AppendUint16(b [dynamic]byte, v uint16) [dynamic]byte {
+	b = append(b,
+		byte(v>>8),
+		byte(v),
+	)
+	return b
+}
+
+// Uint32 returns the uint32 representation of b[0:4].
+func (bigEndian) Uint32(b []byte) uint32 {
+	_ = b[3] // bounds check hint to compiler; see golang.org/issue/14808
+	return uint32(b[3]) | uint32(b[2])<<8 | uint32(b[1])<<16 | uint32(b[0])<<24
+}
+
+// PutUint32 stores v into b[0:4].
+func (bigEndian) PutUint32(b []byte, v uint32) {
+	_ = b[3] // early bounds check to guarantee safety of writes below
+	b[0] = byte(v >> 24)
+	b[1] = byte(v >> 16)
+	b[2] = byte(v >> 8)
+	b[3] = byte(v)
+}
+
+// AppendUint32 appends the bytes of v to b and returns the appended slice.
+func (bigEndian) AppendUint32(b [dynamic]byte, v uint32) [dynamic]byte {
+	b = append(b,
+		byte(v>>24),
+		byte(v>>16),
+		byte(v>>8),
+		byte(v),
+	)
+	return b
+}
+
+// Uint64 returns the uint64 representation of b[0:8].
+func (bigEndian) Uint64(b []byte) uint64 {
+	_ = b[7] // bounds check hint to compiler; see golang.org/issue/14808
+	return uint64(b[7]) | uint64(b[6])<<8 | uint64(b[5])<<16 | uint64(b[4])<<24 |
+		uint64(b[3])<<32 | uint64(b[2])<<40 | uint64(b[1])<<48 | uint64(b[0])<<56
+}
+
+// PutUint64 stores v into b[0:8].
+func (bigEndian) PutUint64(b []byte, v uint64) {
+	_ = b[7] // early bounds check to guarantee safety of writes below
+	b[0] = byte(v >> 56)
+	b[1] = byte(v >> 48)
+	b[2] = byte(v >> 40)
+	b[3] = byte(v >> 32)
+	b[4] = byte(v >> 24)
+	b[5] = byte(v >> 16)
+	b[6] = byte(v >> 8)
+	b[7] = byte(v)
+}
+
+// AppendUint64 appends the bytes of v to b and returns the appended slice.
+func (bigEndian) AppendUint64(b [dynamic]byte, v uint64) [dynamic]byte {
+	b = append(b,
+		byte(v>>56),
+		byte(v>>48),
+		byte(v>>40),
+		byte(v>>32),
+		byte(v>>24),
+		byte(v>>16),
+		byte(v>>8),
+		byte(v),
+	)
+	return b
+}
+
+func (bigEndian) String() string { return "BigEndian" }
+
+func (bigEndian) GoString() string { return "binary.BigEndian" }
+
+func (nativeEndian) String() string { return "NativeEndian" }
+
+func (nativeEndian) GoString() string { return "binary.NativeEndian" }
+
+// smallSize is the number of bytes up to which [Read] and [Write] work in a
+// buffer on the stack.
+const smallSize = 512
+
+// Read reads structured binary data from r into data.
+// Data must be a pointer to a fixed-size value or a slice
+// of fixed-size values.
+// Bytes read from r are decoded using the specified byte order
+// and written to successive fields of the data.
+// When decoding boolean values, a zero byte is decoded as false, and
+// any other non-zero byte is decoded as true.
+// When reading into structs, the field data for fields with
+// blank (_) field names is skipped; i.e., blank field names
+// may be used for padding.
+// When reading into a struct, all non-blank fields must be exported
+// or Read panics.
+//
+// Read fails with InvalidType, whose metadata typeName is the type of data,
+// and with what [io.ReadFull] fails with: the end of the data as r tells it
+// if no bytes were read, and UnexpectedEOF after some but not all the bytes.
+//
+// More than 512 bytes are read into a block of context.allocator, which Read
+// frees.
+func Read(r io.Reader, order ByteOrder, data any) cant InvalidType {
+	t, p := destination(data)
+	size := dataSize(t, p)
+	if size < 0 {
+		fail InvalidType("binary.Read: invalid type", typeName: typeName(data))
+	}
+	var small [smallSize]byte
+	bs := small[:]
+	var block []byte
+	if size > len(small) {
+		block = make([]byte, size)
+		bs = block
+	}
+	defer free(block)
+	bs = bs[:size]
+	_ = try io.ReadFull(r, bs)
+	d := decoder{order: order, buf: bs}
+	d.value(t, p)
+}
+
+// Decode decodes binary data from buf into data according to
+// the given byte order.
+// It returns the number of bytes consumed from buf, and fails with
+// BufferTooSmall if buf is too small, with the number of bytes that data
+// needs under size, and with InvalidType as [Read] does.
+func Decode(buf []byte, order ByteOrder, data any) int cant BufferTooSmall, InvalidType {
+	t, p := destination(data)
+	size := dataSize(t, p)
+	if size < 0 {
+		fail InvalidType("binary.Decode: invalid type", typeName: typeName(data))
+	}
+	if len(buf) < size {
+		fail BufferTooSmall("buffer too small", size: size, len: len(buf))
+	}
+	d := decoder{order: order, buf: buf[:size]}
+	d.value(t, p)
+	return size
+}
+
+// Write writes the binary representation of data into w.
+// Data must be a fixed-size value or a slice of fixed-size
+// values, or a pointer to such data.
+// Boolean values encode as one byte: 1 for true, and 0 for false.
+// Bytes written to w are encoded using the specified byte order
+// and read from successive fields of the data.
+// When writing structs, zero values are written for fields
+// with blank (_) field names.
+//
+// Write fails with InvalidType, whose metadata typeName is the type of data,
+// and with what w fails with.
+//
+// More than 512 bytes are put together in a block of context.allocator,
+// which Write frees. A slice of bytes is given to w as it is.
+func Write(w io.Writer, order ByteOrder, data any) cant InvalidType {
+	t, p := indirect(data)
+	size := dataSize(t, p)
+	if size < 0 {
+		fail InvalidType("binary.Write: some values are not fixed-sized in type", typeName: typeName(data))
+	}
+	if isList(t.Kind) && t.Shape.Elem.Kind == runtime.KindUint8 {
+		_ = try w.Write(view[byte]((*sliceHeader)(p).data, size))
+		return
+	}
+	var small [smallSize]byte
+	bs := small[:]
+	var block []byte
+	if size > len(small) {
+		block = make([]byte, size)
+		bs = block
+	}
+	defer free(block)
+	bs = bs[:size]
+	e := encoder{order: order, buf: bs}
+	e.value(t, p)
+	_ = try w.Write(bs)
+}
+
+// Encode encodes the binary representation of data into buf according to
+// the given byte order.
+// It returns the number of bytes written into buf, and fails with
+// BufferTooSmall if buf is too small, with the number of bytes that data
+// needs under size, and with InvalidType as [Write] does.
+func Encode(buf []byte, order ByteOrder, data any) int cant BufferTooSmall, InvalidType {
+	t, p := indirect(data)
+	size := dataSize(t, p)
+	if size < 0 {
+		fail InvalidType("binary.Encode: some values are not fixed-sized in type", typeName: typeName(data))
+	}
+	if len(buf) < size {
+		fail BufferTooSmall("buffer too small", size: size, len: len(buf))
+	}
+	e := encoder{order: order, buf: buf[:size]}
+	e.value(t, p)
+	return size
+}
+
+// Append appends the binary representation of data to buf.
+// buf may be nil, in which case a new buffer will be allocated.
+// See [Write] on which data are acceptable.
+// It returns the (possibly extended) buffer containing data, or fails with
+// InvalidType; buf is then as it was.
+//
+// Allocates: buf grows through the allocator that it holds.
+func Append(buf [dynamic]byte, order ByteOrder, data any) [dynamic]byte cant InvalidType {
+	t, p := indirect(data)
+	size := dataSize(t, p)
+	if size < 0 {
+		fail InvalidType("binary.Append: some values are not fixed-sized in type", typeName: typeName(data))
+	}
+	l := len(buf)
+	buf = slices.Grow(buf, size)
+	buf = buf[:l+size]
+	e := encoder{order: order, buf: buf[l:]}
+	e.value(t, p)
+	return buf
+}
+
+// Size returns how many bytes [Write] would generate to encode the value v, which
+// must be a fixed-size value or a slice of fixed-size values, or a pointer to such data.
+// If v is neither of these, Size returns -1.
+func Size(v any) int {
+	t, p := indirect(v)
+	return dataSize(t, p)
+}
+
+// What Go's package does with reflection is done here with the shape that
+// the compiler writes for a type (SPEC §21): a value is its type and its
+// address. A named type is what it is made of.
+
+// sliceHeader is what a variable of a slice type holds. A dynamic array
+// starts with the same words.
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// view returns the n values of the type T that start at p as a slice.
+func view[T any](p unsafe.Pointer, n int) []T {
+	h := sliceHeader{p, n, n}
+	return *(*[]T)(unsafe.Pointer(&h))
+}
+
+// isList reports whether a value of the kind has its elements elsewhere.
+func isList(kind uint8) bool {
+	return kind == runtime.KindSlice || kind == runtime.KindDynamic
+}
+
+// indirect returns the type and the address of the value that data holds or
+// points to, and a nil type for no value.
+func indirect(data any) (*runtime.Type, unsafe.Pointer) {
+	t, p := runtime.IfaceOf(unsafe.Pointer(&data))
+	if t == nil || t.Kind != runtime.KindPointer {
+		if t != nil && runtime.OnePointer(t) {
+			return nil, nil // a map, an unsafe.Pointer: nothing of a fixed size
+		}
+		return t, p
+	}
+	if p == nil || t.Shape == nil {
+		return nil, nil
+	}
+	return t.Shape.Elem, p
+}
+
+// destination returns the type and the address of the value that data, the
+// argument of Read and Decode, has room for: what it points to, or the
+// elements of a slice. The type is nil for anything else.
+func destination(data any) (*runtime.Type, unsafe.Pointer) {
+	t, _ := runtime.IfaceOf(unsafe.Pointer(&data))
+	if t == nil || t.Kind != runtime.KindPointer && !isList(t.Kind) {
+		return nil, nil
+	}
+	return indirect(data)
+}
+
+// typeName returns the name of the type of what data holds.
+func typeName(data any) string {
+	t, _ := runtime.IfaceOf(unsafe.Pointer(&data))
+	if t == nil {
+		return "nil"
+	}
+	return t.Name
+}
+
+// dataSize returns the number of bytes the actual data of the type t at p occupies
+// when it is encoded.
+// For compound structures, it sums the sizes of the elements. Thus, for instance, for a slice
+// it returns the length of the slice times the element size and does not count the memory
+// occupied by the header. If the type is not acceptable, dataSize returns -1.
+func dataSize(t *runtime.Type, p unsafe.Pointer) int {
+	if t == nil {
+		return -1
+	}
+	if isList(t.Kind) {
+		if size := sizeof(t.Shape.Elem); size >= 0 {
+			return size * (*sliceHeader)(p).len
+		}
+		return -1
+	}
+	return sizeof(t)
+}
+
+// sizeof returns the size >= 0 of variables for the given type or -1 if the type is not acceptable.
+func sizeof(t *runtime.Type) int {
+	switch t.Kind {
+	case runtime.KindArray:
+		if s := sizeof(t.Shape.Elem); s >= 0 {
+			return s * t.Shape.Len
+		}
+
+	case runtime.KindStruct:
+		sum := 0
+		if t.Shape == nil {
+			return 0 // a struct without fields
+		}
+		for i := range t.Shape.Fields {
+			s := sizeof(t.Shape.Fields[i].Typ)
+			if s < 0 {
+				return -1
+			}
+			sum += s
+		}
+		return sum
+
+	case runtime.KindBool,
+		runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64,
+		runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64,
+		runtime.KindFloat32, runtime.KindFloat64:
+		return int(t.Size)
+	}
+
+	return -1
+}
+
+type decoder struct {
+	order  ByteOrder
+	buf    []byte
+	offset int
+}
+
+type encoder struct {
+	order  ByteOrder
+	buf    []byte
+	offset int
+}
+
+// value decodes the value of the type t at p.
+func (d *decoder) value(t *runtime.Type, p unsafe.Pointer) {
+	switch t.Kind {
+	case runtime.KindArray:
+		d.values(t.Shape.Elem, p, t.Shape.Len)
+	case runtime.KindSlice, runtime.KindDynamic:
+		h := (*sliceHeader)(p)
+		d.values(t.Shape.Elem, h.data, h.len)
+	case runtime.KindStruct:
+		if t.Shape == nil {
+			return
+		}
+		for i := range t.Shape.Fields {
+			f := &t.Shape.Fields[i]
+			if f.Name == "_" {
+				d.offset += sizeof(f.Typ)
+				continue
+			}
+			if f.Flags&runtime.FieldExported == 0 {
+				panic(strings.Concat(context.temp, "binary: cannot read into the field ", f.Name, " of ", t.Name, ": it is not exported"))
+			}
+			d.value(f.Typ, unsafe.Add(p, f.Offset))
+		}
+	default:
+		d.values(t, p, 1)
+	}
+}
+
+// values decodes the n values of the type t that start at p. The numbers of
+// one size are decoded alike: their bits are put in place.
+func (d *decoder) values(t *runtime.Type, p unsafe.Pointer, n int) {
+	switch t.Kind {
+	case runtime.KindArray, runtime.KindStruct:
+		for i := range n {
+			d.value(t, unsafe.Add(p, uintptr(i)*t.Size))
+		}
+		return
+	case runtime.KindBool:
+		bs := d.next(n)
+		dst := view[bool](p, n)
+		for i, x := range bs {
+			dst[i] = x != 0
+		}
+		return
+	}
+	bs := d.next(n * int(t.Size))
+	switch t.Size {
+	case 1:
+		copy(view[byte](p, n), bs)
+	case 2:
+		dst := view[uint16](p, n)
+		for i := range dst {
+			dst[i] = d.order.Uint16(bs[2*i:])
+		}
+	case 4:
+		dst := view[uint32](p, n)
+		for i := range dst {
+			dst[i] = d.order.Uint32(bs[4*i:])
+		}
+	case 8:
+		dst := view[uint64](p, n)
+		for i := range dst {
+			dst[i] = d.order.Uint64(bs[8*i:])
+		}
+	}
+}
+
+// next returns the next n bytes of the buffer.
+func (d *decoder) next(n int) []byte {
+	bs := d.buf[d.offset : d.offset+n]
+	d.offset += n
+	return bs
+}
+
+// value encodes the value of the type t at p.
+func (e *encoder) value(t *runtime.Type, p unsafe.Pointer) {
+	switch t.Kind {
+	case runtime.KindArray:
+		e.values(t.Shape.Elem, p, t.Shape.Len)
+	case runtime.KindSlice, runtime.KindDynamic:
+		h := (*sliceHeader)(p)
+		e.values(t.Shape.Elem, h.data, h.len)
+	case runtime.KindStruct:
+		if t.Shape == nil {
+			return
+		}
+		for i := range t.Shape.Fields {
+			f := &t.Shape.Fields[i]
+			if f.Name == "_" {
+				bs := e.next(sizeof(f.Typ))
+				for i := range bs {
+					bs[i] = 0
+				}
+				continue
+			}
+			e.value(f.Typ, unsafe.Add(p, f.Offset))
+		}
+	default:
+		e.values(t, p, 1)
+	}
+}
+
+// values encodes the n values of the type t that start at p.
+func (e *encoder) values(t *runtime.Type, p unsafe.Pointer, n int) {
+	if t.Kind == runtime.KindArray || t.Kind == runtime.KindStruct {
+		for i := range n {
+			e.value(t, unsafe.Add(p, uintptr(i)*t.Size))
+		}
+		return
+	}
+	bs := e.next(n * int(t.Size))
+	switch t.Size {
+	case 1: // a bool is a byte that is 1 or 0
+		copy(bs, view[byte](p, n))
+	case 2:
+		for i, x := range view[uint16](p, n) {
+			e.order.PutUint16(bs[2*i:], x)
+		}
+	case 4:
+		for i, x := range view[uint32](p, n) {
+			e.order.PutUint32(bs[4*i:], x)
+		}
+	case 8:
+		for i, x := range view[uint64](p, n) {
+			e.order.PutUint64(bs[8*i:], x)
+		}
+	}
+}
+
+// next returns the next n bytes of the buffer.
+func (e *encoder) next(n int) []byte {
+	bs := e.buf[e.offset : e.offset+n]
+	e.offset += n
+	return bs
+}

@@ -1,0 +1,38 @@
+18 2d 44 54 fb 21 09 40 be ef ca fe 01 00 ff ff 18 2d 44 54 fb 21 09 40
+3.141592653589793
+255
+01 02 03
+61374
+29 29 600 -1 -1
+LittleEndian: <nil> <nil> 629 bytes
+564152450300000080020000e00100000000403f01ffff02002c0170fe00000100040009001000190024003100400051
+<nil> <nil> true 6071466
+{Magic:[86 65 82 69] Version:3 _:[0 0] Width:640 Height:480 Scale:0.75 Signed:true Box:[{X:-1 Y:2} {X:300 Y:-400}]}
+BigEndian: <nil> <nil> 629 bytes
+564152450003000000000280000001e03f40000001ffff0002012cfe7000000001000400090010001900240031004000
+<nil> <nil> true 6071466
+{Magic:[86 65 82 69] Version:3 _:[0 0] Width:640 Height:480 Scale:0.75 Signed:true Box:[{X:-1 Y:2} {X:300 Y:-400}]}
+8 <nil> [255 255 0 2 1 44 254 112]
+4 <nil> {300 -400}
+e8 03 d0 07
+0x03e8 0xd007
+LittleEndian BigEndian NativeEndian
+binary.BigEndian
+01 1 1
+02 2 1
+7f 127 1
+8001 128 2
+ff01 255 2
+8002 256 2
+ffffffffffffffffff01 18446744073709551615 10
+8101 -65 <nil>
+7f -64 <nil>
+03 -2 <nil>
+01 -1 <nil>
+00 0 <nil>
+02 1 <nil>
+04 2 <nil>
+7e 63 <nil>
+8001 64 <nil>
+ffffffffffffffffff01 -9223372036854775808 <nil>
+0 0

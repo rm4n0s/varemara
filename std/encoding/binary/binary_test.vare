@@ -1,0 +1,641 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/binary/binary_test.go.
+//
+// The struct of the tests has no complex numbers, and the bytes none of
+// theirs. Not here: TestSizeStructCache (there is no cache: the size of a type
+// is worked out from constant data), and TestUnexportedRead and
+// TestEarlyBoundsChecks, which are the programs testdata/run/11.25-panic-*.
+
+package binary
+
+import (
+	"bytes"
+	"fmt"
+	"math"
+	"mem"
+	"slices"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+type Struct struct {
+	Int8       int8
+	Int16      int16
+	Int32      int32
+	Int64      int64
+	Uint8      uint8
+	Uint16     uint16
+	Uint32     uint32
+	Uint64     uint64
+	Float32    float32
+	Float64    float64
+	Array      [4]uint8
+	Bool       bool
+	BoolArray  [4]bool
+}
+
+type T struct {
+	Int     int
+	Uint    uint
+	Uintptr uintptr
+	Array   [4]int
+}
+
+var s = Struct{
+	0x01,
+	0x0203,
+	0x04050607,
+	0x08090a0b0c0d0e0f,
+	0x10,
+	0x1112,
+	0x13141516,
+	0x1718191a1b1c1d1e,
+
+	math.Float32frombits(0x1f202122),
+	math.Float64frombits(0x232425262728292a),
+	[4]uint8{0x43, 0x44, 0x45, 0x46},
+
+	true,
+	[4]bool{true, false, true, false},
+}
+
+var big = []byte{
+	1,
+	2, 3,
+	4, 5, 6, 7,
+	8, 9, 10, 11, 12, 13, 14, 15,
+	16,
+	17, 18,
+	19, 20, 21, 22,
+	23, 24, 25, 26, 27, 28, 29, 30,
+
+	31, 32, 33, 34,
+	35, 36, 37, 38, 39, 40, 41, 42,
+
+	67, 68, 69, 70,
+
+	1,
+	1, 0, 1, 0,
+}
+
+var little = []byte{
+	1,
+	3, 2,
+	7, 6, 5, 4,
+	15, 14, 13, 12, 11, 10, 9, 8,
+	16,
+	18, 17,
+	22, 21, 20, 19,
+	30, 29, 28, 27, 26, 25, 24, 23,
+
+	34, 33, 32, 31,
+	42, 41, 40, 39, 38, 37, 36, 35,
+
+	67, 68, 69, 70,
+
+	1,
+	1, 0, 1, 0,
+}
+
+var src = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+var res = []int32{0x01020304, 0x05060708}
+var putbuf = []byte{0, 0, 0, 0, 0, 0, 0, 0}
+
+func checkResult(t *testing.T, dir string, order ByteOrder, err error, same bool, have, want any) {
+	if err != nil {
+		t.Errorf("%v %v: %v", dir, order, err)
+		return
+	}
+	if !same {
+		t.Errorf("%v %v:\n\thave %+v\n\twant %+v", dir, order, have, want)
+	}
+}
+
+// What an encoder gives is in memory of context.temp.
+type vtEncoder struct {
+	name string
+	fn   func(order ByteOrder, data any) [dynamic]byte cant
+}
+
+var encoders = []vtEncoder{
+	{
+		"Write",
+		func(order ByteOrder, data any) [dynamic]byte cant {
+			buf := bytes.NewBuffer(make([dynamic]byte, 0, 64, context.temp))
+			try Write(&buf, order, data)
+			out := make([dynamic]byte, 0, buf.Len(), context.temp)
+			out = append(out, buf.Bytes()...)
+			return out
+		},
+	},
+	{
+		"Encode",
+		func(order ByteOrder, data any) [dynamic]byte cant WrongSize {
+			size := Size(data)
+
+			var buf [dynamic]byte
+			if size > 0 {
+				buf = make([dynamic]byte, size, context.temp)
+			}
+
+			n := try Encode(buf[:], order, data)
+			if n != size {
+				fail WrongSize("returned size", n: n, size: size)
+			}
+			return buf
+		},
+	}, {
+		"Append",
+		func(order ByteOrder, data any) [dynamic]byte cant {
+			buf := make([dynamic]byte, 0, 0, context.temp)
+			buf = try Append(buf, order, data)
+			return buf
+		},
+	},
+}
+
+type vtDecoder struct {
+	name string
+	fn   func(order ByteOrder, data any, buf []byte) cant
+}
+
+var decoders = []vtDecoder{
+	{
+		"Read",
+		func(order ByteOrder, data any, buf []byte) cant {
+			r := bytes.NewReader(buf)
+			try Read(&r, order, data)
+		},
+	},
+	{
+		"Decode",
+		func(order ByteOrder, data any, buf []byte) cant WrongSize {
+			n := try Decode(buf, order, data)
+			if n != Size(data) {
+				fail WrongSize("returned size", n: n, size: Size(data))
+			}
+		},
+	},
+}
+
+func testRead(t *testing.T, order ByteOrder, b []byte, s1 Struct) {
+	for _, dec := range decoders {
+		var s2 Struct
+		err := dec.fn(order, &s2, b)
+		checkResult(t, dec.name, order, err, s2 == s1, s2, s1)
+	}
+}
+
+func testWrite(t *testing.T, order ByteOrder, b []byte, s1 any) {
+	for _, enc := range encoders {
+		buf, err := enc.fn(order, s1)
+		checkResult(t, enc.name, order, err, bytes.Equal(buf[:], b), buf, b)
+	}
+}
+
+func TestLittleEndianRead(t *testing.T)     { testRead(t, LittleEndian, little, s) }
+func TestLittleEndianWrite(t *testing.T)    { testWrite(t, LittleEndian, little, s) }
+func TestLittleEndianPtrWrite(t *testing.T) { testWrite(t, LittleEndian, little, &s) }
+
+func TestBigEndianRead(t *testing.T)     { testRead(t, BigEndian, big, s) }
+func TestBigEndianWrite(t *testing.T)    { testWrite(t, BigEndian, big, s) }
+func TestBigEndianPtrWrite(t *testing.T) { testWrite(t, BigEndian, big, &s) }
+
+func TestReadSlice(t *testing.T) {
+	t.Run("Read", func(t *testing.T) {
+		slice := make([]int32, 2, context.temp)
+		r := bytes.NewReader(src)
+		err := Read(&r, BigEndian, slice)
+		checkResult(t, "ReadSlice", BigEndian, err, slices.Equal(slice, res), slice, res)
+	})
+
+	t.Run("Decode", func(t *testing.T) {
+		slice := make([]int32, 2, context.temp)
+		_, err := Decode(src, BigEndian, slice)
+		checkResult(t, "ReadSlice", BigEndian, err, slices.Equal(slice, res), slice, res)
+	})
+}
+
+func TestWriteSlice(t *testing.T) {
+	testWrite(t, BigEndian, src, res)
+}
+
+func TestReadBool(t *testing.T) {
+	for _, dec := range decoders {
+		var res bool
+		err := dec.fn(BigEndian, &res, []byte{0})
+		checkResult(t, dec.name, BigEndian, err, res == false, res, false)
+		res = false
+		err = dec.fn(BigEndian, &res, []byte{1})
+		checkResult(t, dec.name, BigEndian, err, res == true, res, true)
+		res = false
+		err = dec.fn(BigEndian, &res, []byte{2})
+		checkResult(t, dec.name, BigEndian, err, res == true, res, true)
+		// A bool holds 1, not the byte that was read.
+		if *(*byte)(unsafe.Pointer(&res)) != 1 {
+			t.Errorf("%s: a bool with the byte %d", dec.name, *(*byte)(unsafe.Pointer(&res)))
+		}
+	}
+}
+
+func TestReadBoolSlice(t *testing.T) {
+	for _, dec := range decoders {
+		slice := make([]bool, 4, context.temp)
+		err := dec.fn(BigEndian, slice, []byte{0, 1, 2, 255})
+		want := []bool{false, true, true, true}
+		checkResult(t, dec.name, BigEndian, err, slices.Equal(slice, want), slice, want)
+	}
+}
+
+// vtRoundTrip encodes and decodes a slice of 100 numbers of one type with
+// every pair of an encoder and a decoder.
+func vtRoundTrip[E ~int8 | ~int16 | ~int32 | ~int64 | ~uint8 | ~uint16 | ~uint32 | ~uint64](t *testing.T) {
+	var src, dst [100]E
+	for i := range src {
+		src[i] = E(i * 0x07654321)
+	}
+	for _, enc := range encoders {
+		for _, dec := range decoders {
+			buf, err := enc.fn(BigEndian, src[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			dst = [100]E{}
+			err = dec.fn(BigEndian, dst[:], buf[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if src != dst {
+				t.Log(dst)
+				t.Fatalf("%s,%s: %v", enc.name, dec.name, src)
+			}
+		}
+	}
+}
+
+func TestSliceRoundTrip(t *testing.T) {
+	vtRoundTrip[int8](t)
+	vtRoundTrip[int16](t)
+	vtRoundTrip[int32](t)
+	vtRoundTrip[int64](t)
+	vtRoundTrip[uint8](t)
+	vtRoundTrip[uint16](t)
+	vtRoundTrip[uint32](t)
+	vtRoundTrip[uint64](t)
+}
+
+// The name of the type is the metadata typeName.
+func TestWriteT(t *testing.T) {
+	ts := T{}
+	values := []any{ts.Int, ts.Uint, ts.Uintptr, ts.Array}
+	names := []string{"int", "uint", "uintptr", "[4]int"}
+	for _, enc := range encoders {
+		if _, err := enc.fn(BigEndian, ts); err == nil {
+			t.Errorf("WriteT: have err == nil, want non-nil")
+		}
+		for i, v := range values {
+			if _, err := enc.fn(BigEndian, v); err == nil {
+				t.Errorf("WriteT.%v: have err == nil, want non-nil", names[i])
+			} else if name, _ := err.String("typeName"); name != names[i] {
+				t.Errorf("WriteT: have err == %q for %q, want it to mention %s", err, name, names[i])
+			}
+		}
+	}
+}
+
+type BlankFields struct {
+	A uint32
+	_ int32
+	B float64
+	_ [4]int16
+	C byte
+	_ [7]byte
+	_ struct {
+		f [8]float32
+	}
+}
+
+type BlankFieldsProbe struct {
+	A  uint32
+	P0 int32
+	B  float64
+	P1 [4]int16
+	C  byte
+	P2 [7]byte
+	P3 struct {
+		F [8]float32
+	}
+}
+
+func TestBlankFields(t *testing.T) {
+	for _, enc := range encoders {
+		b1 := BlankFields{A: 1234567890, B: 2.718281828, C: 42}
+		buf, err := enc.fn(LittleEndian, &b1)
+		if err != nil {
+			t.Error(err)
+		}
+
+		// zero values must have been written for blank fields
+		var p BlankFieldsProbe
+		r := bytes.NewReader(buf[:])
+		if err := Read(&r, LittleEndian, &p); err != nil {
+			t.Error(err)
+		}
+
+		// quick test: only check first value of slices
+		if p.P0 != 0 || p.P1[0] != 0 || p.P2[0] != 0 || p.P3.F[0] != 0 {
+			t.Errorf("non-zero values for originally blank fields: %#v", p)
+		}
+
+		// write p and see if we can probe only some fields
+		buf, err = enc.fn(LittleEndian, &p)
+		if err != nil {
+			t.Error(err)
+		}
+
+		// read should ignore blank fields in b2
+		var b2 BlankFields
+		r = bytes.NewReader(buf[:])
+		if err := Read(&r, LittleEndian, &b2); err != nil {
+			t.Error(err)
+		}
+		if b1.A != b2.A || b1.B != b2.B || b1.C != b2.C {
+			t.Errorf("%#v != %#v", b1, b2)
+		}
+	}
+}
+
+func TestSizeInvalid(t *testing.T) {
+	var one int
+	var arr [1]uint
+	var none []int
+	testcases := []any{
+		int(0),
+		&one,
+		(*int)(nil),
+		[1]uint{},
+		&arr,
+		(*[1]uint)(nil),
+		[]int{},
+		[]int(nil),
+		&none,
+		(*[]int)(nil),
+		(*int8)(nil),
+		(*uint8)(nil),
+		(*int16)(nil),
+		(*uint16)(nil),
+		(*int32)(nil),
+		(*uint32)(nil),
+		(*int64)(nil),
+		(*uint64)(nil),
+		(*float32)(nil),
+		(*float64)(nil),
+	}
+	for _, tc := range testcases {
+		if got := Size(tc); got != -1 {
+			t.Errorf("Size(%T) = %d, want -1", tc, got)
+		}
+	}
+}
+
+func TestReadErrorMsg(t *testing.T) {
+	for _, dec := range decoders {
+		read := func(data any, name string) {
+			err := dec.fn(LittleEndian, data, nil)
+			if err == nil {
+				t.Errorf("%T: got no error", data)
+				return
+			}
+			want := strings.Concat(context.temp, "binary.", dec.name, ": invalid type")
+			if got, _ := err.String("typeName"); err.Message != want || got != name {
+				t.Errorf("%T: got %q, %q; want %q, %q", data, err.Message, got, want, name)
+			}
+		}
+		read(0, "int")
+		var empty struct{}
+		s := &empty
+		read(&s, "**struct {}")
+		p := &s
+		read(&p, "***struct {}")
+	}
+}
+
+func TestReadTruncated(t *testing.T) {
+	const data = "0123456789abcdef"
+
+	var b1 = make([]int32, 4, context.temp)
+	var b2 struct {
+		A, B, C, D byte
+		E          int32
+		F          float64
+	}
+
+	for i := 0; i <= len(data); i++ {
+		errWant := "UnexpectedEOF"
+		switch i {
+		case 0:
+			errWant = "EOF"
+		case len(data):
+			errWant = ""
+		}
+		tag := func(err error) string {
+			if err == nil {
+				return ""
+			}
+			return err.Tag.Name
+		}
+
+		r := strings.NewReader(data[:i])
+		err := Read(&r, LittleEndian, &b1)
+		if got := tag(err); got != errWant {
+			t.Errorf("Read(%d) with slice: got %v, want %v", i, got, errWant)
+		}
+		r = strings.NewReader(data[:i])
+		err = Read(&r, LittleEndian, &b2)
+		if got := tag(err); got != errWant {
+			t.Errorf("Read(%d) with struct: got %v, want %v", i, got, errWant)
+		}
+	}
+}
+
+func TestByteOrder(t *testing.T) {
+	type byteOrder interface {
+		ByteOrder
+		AppendByteOrder
+	}
+	buf := make([dynamic]byte, 8, context.temp)
+	for _, order := range []byteOrder{LittleEndian, BigEndian} {
+		const offset = 3
+		for _, value := range []uint64{
+			0x0000000000000000,
+			0x0123456789abcdef,
+			0xfedcba9876543210,
+			0xffffffffffffffff,
+			0xaaaaaaaaaaaaaaaa,
+			math.Float64bits(math.Pi),
+			math.Float64bits(math.E),
+		} {
+			want16 := uint16(value)
+			buf = buf[:8]
+			order.PutUint16(buf[:2], want16)
+			if got := order.Uint16(buf[:2]); got != want16 {
+				t.Errorf("PutUint16: Uint16 = %v, want %v", got, want16)
+			}
+			buf = buf[:offset]
+			buf = order.AppendUint16(buf, want16)
+			if got := order.Uint16(buf[offset:]); got != want16 {
+				t.Errorf("AppendUint16: Uint16 = %v, want %v", got, want16)
+			}
+			if len(buf) != offset+2 {
+				t.Errorf("AppendUint16: len(buf) = %d, want %d", len(buf), offset+2)
+			}
+
+			want32 := uint32(value)
+			buf = buf[:8]
+			order.PutUint32(buf[:4], want32)
+			if got := order.Uint32(buf[:4]); got != want32 {
+				t.Errorf("PutUint32: Uint32 = %v, want %v", got, want32)
+			}
+			buf = buf[:offset]
+			buf = order.AppendUint32(buf, want32)
+			if got := order.Uint32(buf[offset:]); got != want32 {
+				t.Errorf("AppendUint32: Uint32 = %v, want %v", got, want32)
+			}
+			if len(buf) != offset+4 {
+				t.Errorf("AppendUint32: len(buf) = %d, want %d", len(buf), offset+4)
+			}
+
+			want64 := uint64(value)
+			buf = buf[:8]
+			order.PutUint64(buf[:8], want64)
+			if got := order.Uint64(buf[:8]); got != want64 {
+				t.Errorf("PutUint64: Uint64 = %v, want %v", got, want64)
+			}
+			buf = buf[:offset]
+			buf = order.AppendUint64(buf, want64)
+			if got := order.Uint64(buf[offset:]); got != want64 {
+				t.Errorf("AppendUint64: Uint64 = %v, want %v", got, want64)
+			}
+			if len(buf) != offset+8 {
+				t.Errorf("AppendUint64: len(buf) = %d, want %d", len(buf), offset+8)
+			}
+		}
+	}
+}
+
+func TestReadInvalidDestination(t *testing.T) {
+	testReadInvalidDestination(t, BigEndian)
+	testReadInvalidDestination(t, LittleEndian)
+}
+
+func testReadInvalidDestination(t *testing.T, order ByteOrder) {
+	destinations := []any{
+		int8(0),
+		int16(0),
+		int32(0),
+		int64(0),
+
+		uint8(0),
+		uint16(0),
+		uint32(0),
+		uint64(0),
+
+		bool(false),
+	}
+
+	for _, dst := range destinations {
+		r := bytes.NewReader([]byte{1, 2, 3, 4, 5, 6, 7, 8})
+		err := Read(&r, order, dst)
+		want := fmt.Tprintf("%T", dst)
+		if err == nil {
+			t.Fatalf("for type %T: got no error", dst)
+		}
+		if got, _ := err.String("typeName"); err.Message != "binary.Read: invalid type" || got != want {
+			t.Fatalf("for type %T: got %q, %q", dst, err, got)
+		}
+	}
+}
+
+func TestNoFixedSize(t *testing.T) {
+	type Person struct {
+		Age    int
+		Weight float64
+		Height float64
+	}
+
+	person := Person{
+		Age:    27,
+		Weight: 67.3,
+		Height: 177.8,
+	}
+
+	for _, enc := range encoders {
+		_, err := enc.fn(LittleEndian, &person)
+		if err == nil {
+			t.Fatalf("binary.%s: unexpected success as size of type *binary.Person is not fixed", enc.name)
+		}
+		errs := fmt.Tprintf("binary.%s: some values are not fixed-sized in type", enc.name)
+		if name, _ := err.String("typeName"); err.Message != errs || name != "*binary.Person" {
+			t.Fatalf("got %q, %q, want %q", err, name, errs)
+		}
+	}
+}
+
+func TestAppendAllocs(t *testing.T) {
+	al := mem.NewFailing(-1)
+	buf := make([dynamic]byte, 0, Size(&s), &al)
+	before := al.Allocations()
+	buf, err := Append(buf, LittleEndian, &s)
+	if err != nil {
+		t.Fatal("Append failed:", err)
+	}
+	if allocs := al.Allocations() - before; allocs != 0 {
+		t.Fatalf("Append allocated %v times instead of not allocating at all", allocs)
+	}
+	free(buf)
+}
+
+func TestSizeAllocs(t *testing.T) {
+	var one [1]Struct
+	sizableTypes := []any{
+		bool(false),
+		int8(0),
+		int16(0),
+		int32(0),
+		int64(0),
+		uint8(0),
+		uint16(0),
+		uint32(0),
+		uint64(0),
+		float32(0),
+		float64(0),
+		s,
+		&s,
+		one[:],
+		([]Struct)(nil),
+		one,
+	}
+	al := mem.NewFailing(-1)
+	context.allocator = &al
+	for _, data := range sizableTypes {
+		if Size(data) < 0 {
+			t.Errorf("%T has no size", data)
+		}
+	}
+	if al.Allocations() != 0 {
+		t.Fatalf("Expected no allocations, got %v", al.Allocations())
+	}
+}
+
+func TestNativeEndian(t *testing.T) {
+	const val = 0x12345678
+	i := uint32(val)
+	s := view[byte](unsafe.Pointer(&i), int(unsafe.Sizeof(i)))
+	if v := NativeEndian.Uint32(s); v != val {
+		t.Errorf("NativeEndian.Uint32 returned %#x, expected %#x", v, val)
+	}
+}

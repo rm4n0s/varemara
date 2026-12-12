@@ -1,0 +1,9 @@
+package main
+
+// A case of TestEarlyBoundsChecks of binary_test.go: nothing is written.
+import "encoding/binary"
+
+func main() {
+	b := [8]byte{}
+	binary.LittleEndian.PutUint64(b[:4], 0x0102030405060708)
+}

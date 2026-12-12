@@ -10,7 +10,7 @@ import (
 )
 
 // TestShapes checks which programs get the shapes of their types (SPEC
-// P17): one that has the package encoding/json, for the types that it
+// P17): one that has a package that walks values, for the types that it
 // puts into an interface and for what those are made of, and no other.
 // The program is lowered with the runtime of the compiler, so the test
 // also says that runtime.Shape and runtime.ShapeField have the fields
@@ -42,6 +42,13 @@ func TestShapes(t *testing.T) {
 			"../../testdata/run/10.8-tape",
 			[]string{"main.Round", "main.Pad", "[]int"},
 			[]string{"string", "uint64", "float64", "bool", "int"},
+			false,
+		},
+		{
+			"a program with encoding/binary",
+			"../../testdata/run/11.25-panic-unexported",
+			[]string{"*main.unexported", "main.unexported"},
+			[]string{"int32"},
 			false,
 		},
 	}

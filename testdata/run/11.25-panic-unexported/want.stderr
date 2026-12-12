@@ -1,0 +1,2 @@
+panic: binary: cannot read into the field a of main.unexported: it is not exported
+route: main->Read->decoder.value

@@ -1,0 +1,259 @@
+package binary
+
+// Tests of what is Varemara's own: the tags and their metadata, the memory
+// that the functions take, dynamic arrays, named types, and nested values.
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"math"
+	"mem"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestTags(t *testing.T) {
+	var n int
+	var x uint32
+	r := bytes.NewReader([]byte{1, 2})
+	err := Read(&r, BigEndian, &n)
+	if !err.HasRoute(Read.InvalidType) {
+		t.Error(err)
+	}
+	err = Read(&r, BigEndian, nil)
+	if name, _ := err.String("typeName"); name != "nil" {
+		t.Error(name)
+	}
+	err = Read(&r, BigEndian, &x)
+	if !err.HasRoute(Read->ReadFull.UnexpectedEOF) {
+		t.Error(err.Route())
+	}
+	err = Read(&r, BigEndian, &x)
+	if err.Tag != io.Reader.Read.EOF {
+		t.Error(err.Route())
+	}
+
+	_, err = Decode([]byte{1, 2, 3}, BigEndian, &x)
+	if !err.HasRoute(Decode.BufferTooSmall) {
+		t.Error(err)
+	}
+	size, _ := err.Int("size")
+	length, _ := err.Int("len")
+	if size != 4 || length != 3 {
+		t.Errorf("size %d, len %d", size, length)
+	}
+	_, err = Decode(nil, BigEndian, x)
+	if !err.HasRoute(Decode.InvalidType) {
+		t.Error(err)
+	}
+
+	var small [3]byte
+	_, err = Encode(small[:], BigEndian, &x)
+	if !err.HasRoute(Encode.BufferTooSmall) {
+		t.Error(err)
+	}
+	_, err = Encode(small[:], BigEndian, "text")
+	if !err.HasRoute(Encode.InvalidType) {
+		t.Error(err)
+	}
+
+	err = Write(io.Discard, BigEndian, map[string]int(nil))
+	if !err.HasRoute(Write.InvalidType) {
+		t.Error(err)
+	}
+	if name, _ := err.String("typeName"); name != "map[string]int" {
+		t.Error(name)
+	}
+	buf := make([dynamic]byte, 0, 8, context.temp)
+	_, err = Append(buf, BigEndian, n)
+	if !err.HasRoute(Append.InvalidType) {
+		t.Error(err)
+	}
+}
+
+// What the writer fails with is passed on.
+type vtFull struct{}
+
+func (w *vtFull) Write(p []byte) int cant Full { fail Full("full", n: len(p)) }
+
+func TestWriterFails(t *testing.T) {
+	var w vtFull
+	if err := Write(&w, LittleEndian, uint16(1)); !err.HasRoute(Write->vtFull.Write.Full) {
+		t.Error(err)
+	}
+	if err := Write(&w, LittleEndian, []byte{1, 2, 3}); !err.HasRoute(Write->vtFull.Write.Full) {
+		t.Error(err)
+	}
+}
+
+type vtNumber int16
+
+type vtInner struct {
+	A vtNumber
+	B [2]bool
+}
+
+type vtOuter struct {
+	In    [2]vtInner
+	Empty struct{}
+	None  [0]int32
+	F     float32
+	G     [2][2]uint16
+}
+
+func TestNested(t *testing.T) {
+	v := vtOuter{
+		In: [2]vtInner{vtInner{-2, [2]bool{true, false}}, vtInner{3, [2]bool{false, true}}},
+		F:  1,
+		G:  [2][2]uint16{[2]uint16{1, 2}, [2]uint16{3, 4}},
+	}
+	want := []byte{0xff, 0xfe, 1, 0, 0, 3, 0, 1, 0x3f, 0x80, 0, 0, 0, 1, 0, 2, 0, 3, 0, 4}
+	if Size(v) != len(want) || Size(&v) != len(want) {
+		t.Errorf("size %d, want %d", Size(v), len(want))
+	}
+	for _, enc := range encoders {
+		got, err := enc.fn(BigEndian, &v)
+		if err != nil || !bytes.Equal(got[:], want) {
+			t.Errorf("%s: %v, %v", enc.name, got, err)
+		}
+	}
+	for _, dec := range decoders {
+		var back vtOuter
+		if err := dec.fn(BigEndian, &back, want); err != nil || back != v {
+			t.Errorf("%s: %+v, %v", dec.name, back, err)
+		}
+	}
+	// A slice of structs, and a pointer to one.
+	list := []vtInner{v.In[0], v.In[1]}
+	for _, data := range []any{list, &list} {
+		got, err := Append(make([dynamic]byte, 0, 8, context.temp), BigEndian, data)
+		if err != nil || !bytes.Equal(got[:], want[:8]) {
+			t.Errorf("%T: %v, %v", data, got, err)
+		}
+	}
+}
+
+// A dynamic array is encoded and decoded as a slice of its elements.
+func TestDynamic(t *testing.T) {
+	d := make([dynamic]uint16, 0, 4, context.temp)
+	d = append(d, 0x0102, 0x0304)
+	b := make([dynamic]byte, 0, 4, context.temp)
+	b = append(b, 9, 8)
+	if Size(d) != 4 || Size(&d) != 4 || Size(b) != 2 {
+		t.Errorf("sizes %d, %d, %d", Size(d), Size(&d), Size(b))
+	}
+	buf := bytes.NewBuffer(make([dynamic]byte, 0, 16, context.temp))
+	if err := Write(&buf, BigEndian, d); err != nil {
+		t.Error(err)
+	}
+	if err := Write(&buf, BigEndian, b); err != nil {
+		t.Error(err)
+	}
+	if !bytes.Equal(buf.Bytes(), []byte{1, 2, 3, 4, 9, 8}) {
+		t.Errorf("%v", buf.Bytes())
+	}
+	if err := Read(&buf, LittleEndian, d); err != nil {
+		t.Error(err)
+	}
+	if d[0] != 0x0201 || d[1] != 0x0403 {
+		t.Errorf("%v", d)
+	}
+}
+
+// Values that are longer than the buffer on the stack, and the memory that
+// Read and Write take for them: one block, which they free.
+func TestLong(t *testing.T) {
+	al := mem.NewFailing(-1)
+	src := make([]uint32, 1000, context.temp)
+	for i := range src {
+		src[i] = uint32(i) * 0x01020304
+	}
+	buf := bytes.NewBuffer(make([dynamic]byte, 0, 8000, context.temp))
+	dst := make([]uint32, 1000, context.temp)
+	old := context.allocator
+	context.allocator = &al
+	err := Write(&buf, LittleEndian, src)
+	err2 := Write(&buf, LittleEndian, src[:128])
+	if al.Allocations() != 1 {
+		t.Errorf("%d allocations", al.Allocations())
+	}
+	err3 := Read(&buf, LittleEndian, dst)
+	context.allocator = old
+	if err != nil || err2 != nil || err3 != nil || buf.Len() != 512 || !slices.Equal(src, dst) {
+		t.Errorf("%v %v %v %d", err, err2, err3, buf.Len())
+	}
+	if al.Allocations() != 2 {
+		t.Errorf("%d allocations", al.Allocations())
+	}
+}
+
+// Nothing to encode.
+func TestNothing(t *testing.T) {
+	for _, data := range []any{[]uint8{}, []int64(nil), struct{}{}, [0]bool{}, []struct{}{struct{}{}}} {
+		if Size(data) != 0 {
+			t.Errorf("%T: size %d", data, Size(data))
+		}
+		if n, err := Encode(nil, BigEndian, data); n != 0 || err != nil {
+			t.Errorf("%T: %d, %v", data, n, err)
+		}
+		if err := Write(io.Discard, BigEndian, data); err != nil {
+			t.Errorf("%T: %v", data, err)
+		}
+	}
+	if Size(nil) != -1 {
+		t.Error("nil has a size")
+	}
+}
+
+func TestFloats(t *testing.T) {
+	f := []float64{math.Pi, math.Inf(-1), 0}
+	got, err := Append(make([dynamic]byte, 0, 24, context.temp), LittleEndian, f)
+	if err != nil || fmt.Tprintf("%x", got[:16]) != "182d4454fb210940000000000000f0ff" {
+		t.Errorf("%x, %v", got[:], err)
+	}
+	back := make([]float64, 3, context.temp)
+	if n, err := Decode(got[:], LittleEndian, back); n != 24 || err != nil || !slices.Equal(f, back) {
+		t.Errorf("%d, %v, %v", n, err, back)
+	}
+	var one float32
+	if _, err := Decode([]byte{0x40, 0x20, 0, 0}, BigEndian, &one); err != nil || one != 2.5 {
+		t.Errorf("%v, %v", one, err)
+	}
+}
+
+func TestNames(t *testing.T) {
+	for i, order := range []ByteOrder{LittleEndian, BigEndian, NativeEndian} {
+		want := []string{"LittleEndian", "BigEndian", "NativeEndian"}[i]
+		if order.String() != want || fmt.Tprintf("%v", order) != want || fmt.Tprintf("%#v", order) != strings.Concat(context.temp, "binary.", want) {
+			t.Errorf("%v, %#v", order, order)
+		}
+	}
+	buf := make([dynamic]byte, 0, 16, context.temp)
+	var order AppendByteOrder = NativeEndian
+	buf = order.AppendUint16(buf, 0x0102)
+	buf = order.AppendUint32(buf, 0x03040506)
+	buf = order.AppendUint64(buf, 0x0708090a0b0c0d0e)
+	if NativeEndian.Uint16(buf[:]) != 0x0102 || NativeEndian.Uint32(buf[2:]) != 0x03040506 || NativeEndian.Uint64(buf[6:]) != 0x0708090a0b0c0d0e {
+		t.Errorf("% x", buf[:])
+	}
+	var put [8]byte
+	NativeEndian.PutUint16(put[:], 1)
+	NativeEndian.PutUint32(put[:], 2)
+	NativeEndian.PutUint64(put[:], 3)
+	if NativeEndian.Uint64(put[:]) != 3 {
+		t.Errorf("% x", put)
+	}
+}
+
+func TestReadVarintFails(t *testing.T) {
+	r := bytes.NewReader([]byte{0x81})
+	_, err := ReadVarint(&r)
+	if !err.HasRoute(ReadVarint->ReadUvarint.UnexpectedEOF) {
+		t.Error(err)
+	}
+	if x, _ := err.Int("x"); x != 1 {
+		t.Errorf("x = %d", x)
+	}
+}

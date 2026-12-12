@@ -1553,3 +1553,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The rows of `TestMarshalHash` for md5, sha1 and sha2** come with those packages.
   - **For step 25.9:** the plan has vectors for the IEEE polynomial; the Castagnoli one would want the instruction `CRC32` of SSE4.2 (`std/hash/crc32/PORT.md`).
   - **The choices are `docs/QUESTIONS.md` 74.**
+
+## 11.25 `encoding/binary`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-11.25-binary
+- **Summary:** Go's package `encoding/binary`: the byte orders, the varints, and values of any type of a fixed size to and from bytes, walked by the shapes that the compiler writes.
+- **Main files:** `std/encoding/binary/{binary,varint,native_endian_little}.vare`, the tests `binary_test.vare` and `varint_test.vare` (Go's) and `varemara_test.vare`, `PORT.md`; `internal/lower/shape.go` (`encoding/binary` in `ShapePaths`) with its test; the programs `testdata/run/11.25-binary`, `11.25-panic-unexported`, `11.25-panic-get`, `11.25-panic-put`; `docs/SPEC.md` §21, `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`.
+- **Tests:** 38: 29 of the 32 tests of Go's package (two are programs, and `TestSizeStructCache` has nothing to test) and 9 of Varemara's own. They pass with gcc and clang, plain, sanitized and optimized. `testdata/run/11.25-binary` prints what the same program prints in Go.
+- **Deviations and follow-ups:**
+  - **`portcheck encoding/binary` is silent:** 22 exported names in Go, 22 here.
+  - **One way for every type:** Go has a switch over the types of numbers and reflection for the rest. Here the numbers of one size are one loop, so there is no slow path for a named type, and no cache of the sizes of structs.
+  - **A nil pointer is an `InvalidType`** in every function. Go panics for one to a number.
+  - **For M25:** the loops over slices of numbers in the other byte order (`PORT.md`, the section SIMD).

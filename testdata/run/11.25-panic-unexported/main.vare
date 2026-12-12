@@ -1,0 +1,23 @@
+package main
+
+// TestUnexportedRead of binary_test.go: a struct with a field that is not
+// exported can be written, and reading into it is a panic.
+import (
+	"bytes"
+	"encoding/binary"
+)
+
+type unexported struct {
+	a int32
+}
+
+func main() {
+	var buf bytes.Buffer
+	u1 := unexported{a: 1}
+	if err := binary.Write(&buf, binary.LittleEndian, &u1); err != nil {
+		println(err.Message)
+	}
+	println(buf.Len())
+	var u2 unexported
+	_ = binary.Read(&buf, binary.LittleEndian, &u2)
+}

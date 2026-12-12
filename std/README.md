@@ -48,6 +48,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `hash/crc64` | 1 | Go 1.27.3, all of it; as `hash/crc32` | 8 / 0 / 0 of 8 | 9 |
 | `hash/adler32` | 1 | Go 1.27.3, all of it; `New` returns a value | 3 / 0 / 0 of 3 | 8 |
 | `hash/fnv` | 1 | Go 1.27.3, all of it; the six hashes are values of the types `Sum32` to `Sum128a` | 6 / 0 / 0 of 6 | 23 |
+| `encoding/binary` | 1 | Go 1.27.3, all of it; `Read`, `Write` and the others walk a value by the shape of its type, and a dynamic array as a slice; the functions that append work on a dynamic array; the errors are the tags `InvalidType`, `BufferTooSmall`, `UnexpectedEOF` and `Overflow` | 22 / 0 / 0 of 22 | 38, and 4 programs `testdata/run/11.25-*` |
 | `internal/byteorder` | 1 | Go 1.27.3, all of it: the numbers of the states of the hashes as bytes | 18 / 0 / 0 of 18 | 3 |
 | `internal/testhash` | 1 | Go 1.27.3, `hash.go`: the test that every hash passes | 3 / 0 / 0 of 3 | 1 |
 | `cmp` | 1 | Go 1.27.3 | 4 / 0 / 0 of 4 | 3 |
