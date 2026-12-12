@@ -1,0 +1,142 @@
+// What the review of M23 found about the life of an error (SPEC §9.6): a
+// conversion makes no error. What "error(err)" and "any(err)" convert goes
+// to the new holder and leaves its place nil, as without the conversion,
+// and the variable of "var err error = v.(error)" is lent as that of
+// "err, ok := v.(error)" is. Every case runs with a tracking allocator, and
+// says how many blocks are in use when it is over and how often one was
+// freed twice.
+package main
+
+import "mem"
+
+var track *mem.Tracking
+
+type box struct {
+	err   error
+	value any
+}
+
+func broken(n int) cant Broken {
+	fail Broken("it is broken", n: n)
+}
+
+func give() error {
+	err := broken(0)
+	return err
+}
+
+func over(name string) {
+	println(name, "-> blocks:", track.Live(), "freed twice:", track.DoubleFrees())
+}
+
+func declared() {
+	err := broken(1)
+	other := error(err)
+	println("moved:", err == nil, other != nil)
+}
+
+func assigned(b *box) {
+	err := broken(2)
+	b.err = error(error(err))
+	println("moved:", err == nil, b.err != nil)
+	b.err = error(b.err)
+	println("kept:", b.err != nil)
+	free(b.err)
+}
+
+func returned() error {
+	err := broken(3)
+	return error(err)
+}
+
+func appended() {
+	err := broken(4)
+	var list [dynamic]error
+	list = append(list, error(err))
+	println("moved:", err == nil, len(list))
+	free(list[0])
+	free(list)
+}
+
+func boxed(b *box) {
+	err := broken(5)
+	a := any(err)
+	println("moved:", err == nil, a != nil)
+	free(a.(error))
+	again := broken(6)
+	b.value = any(error(again))
+	println("moved:", again == nil)
+	free(b.value.(error))
+}
+
+func thrownAway() {
+	_ = error(give())
+	_ = error(error(give()))
+	_ = any(give())
+}
+
+func freed() {
+	err := broken(7)
+	free(error(err))
+	println("left nil:", err == nil)
+	free(error(give()))
+}
+
+func freedLater() {
+	err := broken(8)
+	defer free(error(err))
+	defer free(give())
+	defer free(error(give()))
+}
+
+// The interface holds the error: the variables only look at it, and the
+// program frees it through the interface.
+func looked() {
+	err := broken(9)
+	var a any = err
+	{
+		var typed error = a.(error)
+		var untyped = a.(error)
+		short := a.(error)
+		println("looked:", typed.Message, untyped.Message, short.Message)
+	}
+	println("held by the interface:", track.Live())
+	free(a.(error))
+}
+
+func main() {
+	track = mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	context.allocator = track
+
+	declared()
+	over("declared")
+
+	var b box
+	assigned(&b)
+	over("assigned")
+
+	{
+		err := returned()
+		println("returned:", err != nil)
+	}
+	over("returned")
+
+	appended()
+	over("appended")
+
+	boxed(&b)
+	over("boxed")
+
+	thrownAway()
+	over("thrown away")
+
+	freed()
+	over("freed")
+
+	freedLater()
+	over("freed later")
+
+	looked()
+	over("looked")
+}

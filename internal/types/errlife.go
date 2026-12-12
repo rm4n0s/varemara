@@ -74,14 +74,41 @@ func asserted(x *operand) bool {
 	return a != nil && a.Type != nil
 }
 
-// keptValue is kept for the value x, which may also be an assertion.
-func (check *Checker) keptValue(x *operand, verb string) bool {
-	if asserted(x) {
-		what := ExprString(x.expr)
-		check.errorf(x.Pos(), "cannot %s %s: the interface still holds the error (use %s.Clone())", verb, what, what)
-		return false
+// unconverted returns what e converts to error or to an interface, through
+// every such conversion: the conversion makes no error, so "error(x)" and
+// "any(x)" have the one that x has. A conversion to another type,
+// "unsafe.Pointer(x)", looks at it and holds nothing.
+func (check *Checker) unconverted(e ast.Expr) ast.Expr {
+	for {
+		call, ok := unparenExpr(e).(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 || !check.info.Types[call.Fun].IsType() || !CarriesError(check.info.Types[call.Fun].Type) {
+			return unparenExpr(e)
+		}
+		e = call.Args[0]
 	}
-	return check.kept(x.expr, verb)
+}
+
+// keptValue is kept for the value x, which may also be an assertion, and
+// either of the two under conversions.
+func (check *Checker) keptValue(x *operand, verb string) bool {
+	if x.mode == invalid || x.expr == nil {
+		return true
+	}
+	e := check.unconverted(x.expr)
+	if a, ok := e.(*ast.TypeAssertExpr); ok && a.Type != nil {
+		// The type of x, or of what x converts: that of the assertion in
+		// "v, ok = a.(error)" is recorded as its two values.
+		t := x.typ
+		if e != unparenExpr(x.expr) {
+			t = check.info.Types[a].Type
+		}
+		if t != nil && HoldsError(t) {
+			what := ExprString(e)
+			check.errorf(x.Pos(), "cannot %s %s: the interface still holds the error (use %s.Clone())", verb, what, what)
+			return false
+		}
+	}
+	return check.kept(e, verb)
 }
 
 // keeps returns how the value of an assignment in the context given is

@@ -975,6 +975,16 @@ func HoldsError(t Type) bool {
 	return t == Typ[Error]
 }
 
+// CarriesError reports whether a value of the type t can have the error that
+// was converted to it: t is error, or an interface.
+func CarriesError(t Type) bool {
+	if _, generic := t.(*TypeParam); generic || t == nil {
+		return false
+	}
+	_, iface := t.Underlying().(*Interface)
+	return iface || HoldsError(t)
+}
+
 // TakesError reports whether a parameter of the type t takes the error
 // that a call gives it (SPEC §9.6): t is error through a type parameter.
 // Generic code does not know that it has an error and may keep it, so

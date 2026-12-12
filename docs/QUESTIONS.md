@@ -2625,7 +2625,7 @@ func main() {
 
 SPEC §9.6 says that the argument of a call is lent and that the variable of a type switch only looks at the error, "the interface still holds the error". It does not speak of an assertion. `testdata/run/7.5-life` has one that takes the error out of an interface which got it by an assignment, `var a any = err; back := a.(error)`, and there it is right that `back` holds it. An interface that came as an argument has an error that was only lent, and nothing tells the two apart. Every handler of a program is likely to write `err, ok := a.Value.Any().(error)`, as one does in Go.
 
-**What I chose.** The variable is lent, as the one of a type switch: `err, ok := v.(error)` and `err := v.(error)` look at the error that the interface still holds. An assertion that would make a second holder, `s.last = v.(error)`, `return v.(error)`, `fail v.(error)`, is a diagnostic that names `v.(error).Clone()`, and `free(v.(error))` frees the error in the interface by hand. It is the rule that an error has one holder, and that putting one into an interface makes the interface its holder; a handler written as one does in Go is right with it. `docs/SPEC.md` §9.6 says it, and `testdata/run/7.5-life` and `7.5-generic` changed: a program that took an error out of an interface in this way and relied on the variable to free it now has to free it itself.
+**What I chose.** The variable is lent, as the one of a type switch: `err, ok := v.(error)` and `err := v.(error)` look at the error that the interface still holds. An assertion that would make a second holder, `s.last = v.(error)`, `return v.(error)`, `fail v.(error)`, is a diagnostic that names `v.(error).Clone()`, and `free(v.(error))` frees the error in the interface by hand. The same holds under a conversion, `error(v.(error))`, and with the type named, `var err error = v.(error)` (the review of M23). It is the rule that an error has one holder, and that putting one into an interface makes the interface its holder; a handler written as one does in Go is right with it. `docs/SPEC.md` §9.6 says it, and `testdata/run/7.5-life` and `7.5-generic` changed: a program that took an error out of an interface in this way and relied on the variable to free it now has to free it itself.
 
 **If you choose otherwise.** An assertion could move the error and leave the interface nil, as reading any other place does. Then `v` has to be a variable that the function holds, and looking at an error in an argument is only possible with a type switch.
 
@@ -2663,3 +2663,20 @@ SPEC §9.6 says that the argument of a call is lent and that the variable of a t
 - *One form of each interface*, with what the newest one of Go has, and `Result` is a value (`driver.RowsAffected(n)`), which needs no memory.
 
 **If you choose otherwise.** A `Value` that is an `any` would need memory for every number, from an arena of the `Rows`; a driver would have to ask for it. `Close` that frees would make the second `Close` of Go's idiom a use after free.
+
+## 194. A pointer to an error that is lent (2026-12-12, review of M23)
+
+**The question.** A parameter, the variable of a `range` or of a type switch, and `err, ok := v.(error)` are lent: the checker refuses whatever would give their error a second holder. Through a pointer it sees nothing of that:
+
+```
+func keep(p error) error {
+	q := &p
+	return *q // the caller still holds it: two holders, freed twice
+}
+```
+
+SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assigning), and taking the address is not one of them. A test of step 7.5 takes it on purpose, to read through it: `p := &err; b.err = (*p).Clone()`.
+
+**What I chose.** The address of a lent error may be taken, and what is done through the pointer is not followed, as nothing follows the two copies of a struct with an error in a field. `docs/SPEC.md` §9.6 says so in the list of what nothing checks. The other hole that the review found beside this one, a conversion, is closed.
+
+**If you choose otherwise.** `&p` of a lent error could be a diagnostic. It is a small change of the checker; a program that reads through such a pointer uses `p` itself. It would not follow a pointer to a struct or an array of which a lent error is a part, so the sentence of SPEC §9.6 would stay.

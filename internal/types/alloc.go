@@ -226,7 +226,7 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 					check.errorf(e.Args[1].Pos(), invalidArg+"free of the error %s takes no allocator: the error holds the one that gave it its memory", ExprString(e.Args[0]))
 					return statement
 				}
-				if !check.kept(e.Args[0], "free") {
+				if !check.kept(check.unconverted(e.Args[0]), "free") {
 					ok = false
 				}
 			case Place:

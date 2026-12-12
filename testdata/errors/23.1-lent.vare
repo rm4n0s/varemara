@@ -1,0 +1,78 @@
+// What the checker says about an error that an interface holds, or that is
+// lent, when it would get a second holder (step 23.1 and the review of M23,
+// SPEC §9.6): a type assertion and a conversion are no way to one.
+package main
+
+type Box struct {
+	err   error
+	value any
+}
+
+var kept error
+
+var fromPackage = v.(error) // ERROR "cannot store v.(error): the interface still holds the error (use v.(error).Clone())"
+
+var v any
+
+func look(err error) bool { return err != nil }
+
+// The assertion itself.
+func assertion(v any, b *Box, list [dynamic]error) error {
+	kept = v.(error)  // ERROR "cannot store v.(error): the interface still holds the error (use v.(error).Clone())"
+	b.err = v.(error) // ERROR "cannot store v.(error): the interface still holds the error"
+	b.value = v.(error) // ERROR "cannot store v.(error): the interface still holds the error"
+	var a any = v.(error) // ERROR "cannot store v.(error): the interface still holds the error"
+	var e error
+	var ok bool
+	e, ok = v.(error)              // ERROR "cannot store v.(error): the interface still holds the error"
+	list = append(list, v.(error)) // ERROR "cannot store v.(error): the interface still holds the error"
+	_, _, _ = a, e, ok
+	_ = look(v.(error))
+	kept = v.(error).Clone()
+	return v.(error) // ERROR "cannot return v.(error): the interface still holds the error (use v.(error).Clone())"
+}
+
+func assertionFail(v any) cant {
+	fail v.(error) // ERROR "cannot pass on v.(error): the interface still holds the error"
+}
+
+// Its variable, with and without its type.
+func variable(v any) error {
+	var typed error = v.(error)
+	var untyped = v.(error)
+	short, ok := v.(error)
+	_ = ok
+	kept = typed   // ERROR "cannot store typed: the variable of a type assertion is lent: the interface still holds the error (use typed.Clone())"
+	kept = untyped // ERROR "cannot store untyped: the variable of a type assertion is lent"
+	typed = nil    // ERROR "cannot assign to typed: the variable of a type assertion is lent"
+	free(typed)    // ERROR "cannot free typed: the variable of a type assertion is lent"
+	_ = look(typed)
+	return short // ERROR "cannot return short: the variable of a type assertion is lent"
+}
+
+// Under a conversion, the same.
+func converted(v any, p error, errs []error, b *Box) error {
+	kept = error(v.(error))       // ERROR "cannot store v.(error): the interface still holds the error (use v.(error).Clone())"
+	e := error(v.(error))         // ERROR "cannot store v.(error): the interface still holds the error"
+	var a any = any(v.(error))    // ERROR "cannot store v.(error): the interface still holds the error"
+	kept = error(p)               // ERROR "cannot store p: a parameter is lent: the caller still holds the error (use p.Clone())"
+	b.value = any(p)              // ERROR "cannot store p: a parameter is lent"
+	b.value = any(error(p))       // ERROR "cannot store p: a parameter is lent"
+	list := []error{error(p)}     // ERROR "cannot store p: a parameter is lent"
+	free(error(p))                // ERROR "cannot free p: a parameter is lent: the caller still holds the error (SPEC §9.6)"
+	for _, el := range errs {
+		kept = error(el) // ERROR "cannot store el: the variable of a range is lent"
+		_ = look(error(el))
+	}
+	_, _, _ = e, a, list
+	// What is only looked at stays allowed.
+	_ = look(error(p))
+	free(error(v.(error)))
+	return error(v.(error)) // ERROR "cannot return v.(error): the interface still holds the error (use v.(error).Clone())"
+}
+
+func passed(p error) cant {
+	fail error(p) // ERROR "cannot pass on p: a parameter is lent"
+}
+
+func main() {}

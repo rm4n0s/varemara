@@ -116,6 +116,12 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 			if l.mapOf(arg) != nil && l.info.Types[unparen(arg)].Addressable() {
 				isDyn = true // a map in a variable, which may be made later
 			}
+			if name == "free" {
+				// "free(error(err))" frees what err has, and leaves it nil.
+				if x := l.unconverted(arg); l.holdsError(x) && !l.isNil(x) {
+					arg = x
+				}
+			}
 			if isErrorType(l.typeOf(arg)) && l.mapElem(arg) == nil && l.info.Types[unparen(arg)].Addressable() {
 				isDyn = true // an error in a variable: the one that it holds when the block ends
 			}
@@ -132,7 +138,12 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 			if _, several := l.typeOf(arg).(*types.Tuple); several {
 				values = l.callResults(arg)
 			} else {
+				saved := l.fresh
+				if name == "free" {
+					l.fresh = unparen(arg) // "defer free(f())": free is what takes it
+				}
 				values = []Expr{l.expr(arg)}
+				l.fresh = saved
 			}
 			for i := range values {
 				values[i] = l.settle(values[i])

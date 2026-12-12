@@ -1,0 +1,19 @@
+moved: true true
+declared -> blocks: 0 freed twice: 0
+moved: true true
+kept: true
+assigned -> blocks: 0 freed twice: 0
+returned: true
+returned -> blocks: 0 freed twice: 0
+moved: true 1
+appended -> blocks: 0 freed twice: 0
+moved: true true
+moved: true
+boxed -> blocks: 0 freed twice: 0
+thrown away -> blocks: 0 freed twice: 0
+left nil: true
+freed -> blocks: 0 freed twice: 0
+freed later -> blocks: 0 freed twice: 0
+looked: it is broken it is broken it is broken
+held by the interface: 1
+looked -> blocks: 0 freed twice: 0

@@ -110,10 +110,16 @@ func (l *lowerer) held(e ast.Expr, x Expr) Expr {
 // what a pointer points to, and the element of a map.
 func (l *lowerer) moved(e ast.Expr, want types.Type) Expr {
 	u := unparen(e)
-	if l.isNil(u) || !l.holdsError(u) {
+	if _, replayed := l.replay[u]; replayed {
 		return l.value(e, want)
 	}
-	if _, replayed := l.replay[u]; replayed {
+	if x := l.unconverted(u); x != u && !l.isNil(x) && l.holdsError(x) {
+		// A conversion makes no error: what it converts goes to the new
+		// holder, "s.err = error(err)" and "a = any(err)" leave err nil.
+		to := l.typeOf(u)
+		return l.flow(l.moved(x, to), to, want)
+	}
+	if l.isNil(u) || !l.holdsError(u) {
 		return l.value(e, want)
 	}
 	switch u.(type) {
@@ -145,6 +151,18 @@ func (l *lowerer) moved(e ast.Expr, want types.Type) Expr {
 	return l.flow(t, l.typeOf(u), want)
 }
 
+// unconverted returns what e converts to error or to an interface, through
+// every such conversion, which makes no error.
+func (l *lowerer) unconverted(e ast.Expr) ast.Expr {
+	for {
+		call, ok := unparen(e).(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 || !l.info.Types[call.Fun].IsType() || !types.CarriesError(l.typeOf(call)) {
+			return unparen(e)
+		}
+		e = call.Args[0]
+	}
+}
+
 // movedOperands is operands for values that go to new holders. keep
 // says which of them do, all when it is nil: the others are only worked
 // out. With blank set, a value that is not kept goes to a "_".
@@ -155,9 +173,9 @@ func (l *lowerer) movedOperands(list []ast.Expr, want []types.Type, keep func(i 
 		switch {
 		case i < len(want) && want[i] != nil && (keep == nil || keep(i)):
 			x = l.moved(e, want[i])
-		case blank && l.holdsError(e) && isCall(e):
+		case blank && l.holdsError(l.unconverted(e)) && isCall(l.unconverted(e)):
 			// "_ = f()": the error goes nowhere, and is freed now.
-			l.dropCall(e)
+			l.dropCall(l.unconverted(e))
 			x = zero(ErrorType)
 		case i < len(want) && want[i] != nil:
 			x = l.value(e, want[i])
@@ -205,7 +223,7 @@ func (l *lowerer) storeError(p Place, x Expr) {
 // freeError lowers "free(err)": the error goes back to its allocator,
 // and the place that held it is left nil.
 func (l *lowerer) freeError(e *ast.CallExpr) {
-	arg := unparen(e.Args[0])
+	arg := l.unconverted(e.Args[0])
 	place, deferred := l.replayPlace[arg]
 	if !deferred {
 		if l.mapElem(arg) == nil && l.info.Types[arg].Addressable() {
