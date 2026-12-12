@@ -17,7 +17,7 @@ This guide has every difference from Go that a program meets, in the order of th
 13. [The library](#13-the-library)
 14. [Programs without an operating system](#14-programs-without-an-operating-system)
 15. [The two backends](#15-the-two-backends)
-16. [Not yet in 0.3](#16-not-yet-in-03)
+16. [Not yet in 0.3.1](#16-not-yet-in-031)
 
 ## 1. Source files
 
@@ -884,6 +884,6 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 `-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
 
-## 16. Not yet in 0.3
+## 16. Not yet in 0.3.1
 
-The specification describes more than the compiler has. These come with the versions after it: networking, cryptography and HTTP (0.4 and 0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.
+The specification describes more than the compiler has. These come with the versions after it: cryptography (0.3.2), TLS and HTTP (0.4); logs with structure and databases (0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.

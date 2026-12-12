@@ -72,9 +72,9 @@ go build -o varemara ./cmd/varemara
 
 ## The state of the project
 
-This is version 0.3. The whole language is there, but for what the next versions bring. On Linux on x86-64 the compiler writes machine code itself and builds a program in a fraction of a second; `-release` builds through C, with gcc or clang and their optimizer. A program may use C and assembly, C may call it, and it may be a kernel without an operating system below it. Two tiers of the library are ported from Go: `fmt`, `strings`, `bytes`, `strconv`, `io`, `bufio`, `os`, `path`, `time`, `sort`, `slices`, `maps`, `math`, `math/rand`, `unicode`, `sync`, `log`, `flag`, the containers, the hashes and the encodings; `encoding/json`, `encoding/csv`, `regexp`, `compress`, `archive`, `io/fs`, `os/exec`, `text/tabwriter` and `math/big`.
+This is version 0.3.1. The whole language is there, but for what the next versions bring. On Linux on x86-64 the compiler writes machine code itself and builds a program in a fraction of a second; `-release` builds through C, with gcc or clang and their optimizer. A program may use C and assembly, C may call it, and it may be a kernel without an operating system below it. Two tiers of the library are ported from Go: `fmt`, `strings`, `bytes`, `strconv`, `io`, `bufio`, `os`, `path`, `time`, `sort`, `slices`, `maps`, `math`, `math/rand`, `unicode`, `sync`, `log`, `flag`, the containers, the hashes and the encodings; `encoding/json`, `encoding/csv`, `regexp`, `compress`, `archive`, `io/fs`, `os/exec`, `text/tabwriter` and `math/big`. Of the third tier there is the network: `cancel`, `net` with TCP, UDP, Unix sockets and a DNS client, `net/netip`, `net/url`, `mime` and `net/textproto`.
 
-After it come networking, cryptography and HTTP (0.4), logs with structure and databases (0.5), and vectors (0.6).
+After it come cryptography (0.3.2), TLS and HTTP (0.4), logs with structure and databases (0.5), and vectors (0.6).
 
 ## Reading on
 
