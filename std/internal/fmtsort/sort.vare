@@ -145,7 +145,13 @@ func compare(aVal, bVal Value) int {
 		return cmp.Compare(ta.Name, tb.Name)
 	case runtime.KindStruct:
 		for _, f := range aType.Shape.Fields {
-			if c := compare(Value{f.Typ, unsafe.Add(a, f.Offset)}, Value{f.Typ, unsafe.Add(b, f.Offset)}); c != 0 {
+			// The fields of a packed struct may lie where their values
+			// cannot be read.
+			x, movedX := runtime.Realign(unsafe.Add(a, f.Offset), f.Typ)
+			defer runtime.Unalign(movedX)
+			y, movedY := runtime.Realign(unsafe.Add(b, f.Offset), f.Typ)
+			defer runtime.Unalign(movedY)
+			if c := compare(Value{f.Typ, x}, Value{f.Typ, y}); c != 0 {
 				return c
 			}
 		}

@@ -833,10 +833,14 @@ func (d *decodeState) object(outer *runtime.Type, at unsafe.Pointer) bool {
 		if d.err != nil {
 			return false // the UnmarshalText of the key
 		}
+		// A field of a packed struct may lie where its value cannot be
+		// written: it is decoded in a copy.
+		at, moved := runtime.Realign(subp, subt)
+		defer runtime.Restore(moved, subp, subt)
 		if destring {
-			ok = d.valueQuoted(subt, subp)
+			ok = d.valueQuoted(subt, at)
 		} else {
-			ok = d.value(subt, subp)
+			ok = d.value(subt, at)
 		}
 		if bad != nil {
 			d.dropEntry(bad, subt, subp)

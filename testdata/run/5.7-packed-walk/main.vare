@@ -1,0 +1,103 @@
+// The fields of a packed struct lie at any address (SPEC §5). The packages
+// that walk a value by its shape, fmt, encoding/json and encoding/binary,
+// read and write them all the same, also under the sanitizers, which report
+// a number that is read where it cannot lie.
+package main
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+)
+
+type Name struct{ n int32 }
+
+func (n Name) String() string {
+	if n.n == 12 {
+		return "twelve"
+	}
+	return "another"
+}
+
+//vare:packed
+type Entry struct {
+	A    byte
+	B    int32
+	C    int64
+	D    float64
+	E    [2]int16
+	F    float32
+	G    uint16
+	Note string
+	List []int32
+}
+
+//vare:packed
+type Outer struct {
+	x    byte
+	N    Name
+	I    Entry
+	P    *int
+	Any  any
+	Zero [3]int32 `json:",omitempty"`
+}
+
+//vare:packed
+type Key struct {
+	x byte
+	a int32
+	b string
+}
+
+// Fixed has fields that encoding/binary knows alone.
+//
+//vare:packed
+type Fixed struct {
+	A byte
+	B int32
+	C int64
+	D float64
+	E [2]uint16
+	F float32
+}
+
+func main() {
+	list := []int32{7, 8}
+	e := Entry{A: 1, B: 2, C: 3, D: 4.5, E: [2]int16{5, 6}, F: 1.5, G: 9, Note: "hi", List: list}
+	n := 11
+	o := Outer{x: 1, N: Name{12}, I: e, Any: 13, Zero: [3]int32{0, 0, 14}}
+	fmt.Println(e)
+	fmt.Printf("%+v\n", &e)
+	fmt.Println(o.N, o.I, o.P == nil, o.Any, o.Zero)
+	fmt.Println(o)
+	o.P = &n
+	fmt.Println([]Entry{e, e})
+
+	m := map[Key]int{}
+	defer free(m)
+	m[Key{1, 70000, "b"}] = 1
+	m[Key{1, -5, "a"}] = 2
+	m[Key{1, -5, "c"}] = 3
+	fmt.Println(m, m[Key{1, -5, "c"}], Key{1, 2, "x"} == Key{1, 2, "x"})
+
+	o.P = nil
+	out, err := json.Marshal(o)
+	defer free(out)
+	fmt.Printf("%s %v\n", out, err)
+
+	var back Outer
+	err = json.Unmarshal(out, &back)
+	fmt.Println(back.I, back.Any, back.Zero, err)
+	// Once more, into what holds memory already.
+	err = json.Unmarshal(out, &back)
+	fmt.Println(back.I, err)
+	json.Free(&back)
+
+	f := Fixed{A: 1, B: 2, C: 3, D: 4.5, E: [2]uint16{5, 6}, F: 1.5}
+	var buf [64]byte
+	wrote, e1 := binary.Encode(buf[:], binary.BigEndian, f)
+	fmt.Println(buf[:wrote], e1)
+	var r Fixed
+	read, e2 := binary.Decode(buf[:wrote], binary.BigEndian, &r)
+	fmt.Println(r, read, e2)
+}

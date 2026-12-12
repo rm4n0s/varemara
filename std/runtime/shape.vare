@@ -87,6 +87,44 @@ func OnePointer(t *Type) bool { return onePointer(t.Kind) }
 // empty and not nil.
 func ZeroBlock() unsafe.Pointer { return unsafe.Pointer(&zeroBlock) }
 
+// Realign returns where a value of the type t that lies at p is read and
+// written by its shape. That is p, and moved is nil: a value lies at a
+// multiple of the alignment of its type, but for a field of a packed struct
+// (SPEC §5). For such a field at is a copy of the value, in memory of
+// context.allocator, and moved is the copy too, which Unalign or Restore
+// gives back. With no type there is nothing to copy.
+func Realign(p unsafe.Pointer, t *Type) (at unsafe.Pointer, moved unsafe.Pointer) {
+	if t == nil || t.Align < 2 || uintptr(p)%t.Align == 0 {
+		return p, nil
+	}
+	moved = alloc(context.allocator, t.Size, t.Align)
+	copyBytes(moved, p, t.Size)
+	return moved, moved
+}
+
+// Unalign gives back the copy that Realign made, when it made one.
+func Unalign(moved unsafe.Pointer) {
+	if moved != nil {
+		dealloc(context.allocator, moved)
+	}
+}
+
+// Restore is Unalign for a value that was written: the copy that Realign
+// made of the value of the type t at p goes back to p first.
+func Restore(moved, p unsafe.Pointer, t *Type) {
+	if moved != nil {
+		copyBytes(p, moved, t.Size)
+		dealloc(context.allocator, moved)
+	}
+}
+
+// copyBytes copies the n bytes at from to to.
+func copyBytes(to, from unsafe.Pointer, n uintptr) {
+	for i := uintptr(0); i < n; i++ {
+		*(*byte)(unsafe.Add(to, i)) = *(*byte)(unsafe.Add(from, i))
+	}
+}
+
 // A MapIter is where a walk over a map is. The zero value is the start.
 type MapIter struct {
 	it mapIter

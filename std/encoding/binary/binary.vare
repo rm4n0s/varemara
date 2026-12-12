@@ -534,7 +534,12 @@ func (d *decoder) value(t *runtime.Type, p unsafe.Pointer) {
 			if f.Flags&runtime.FieldExported == 0 {
 				panic(strings.Concat(context.temp, "binary: cannot read into the field ", f.Name, " of ", t.Name, ": it is not exported"))
 			}
-			d.value(f.Typ, unsafe.Add(p, f.Offset))
+			// A field of a packed struct may lie where its value cannot
+			// be written.
+			fp := unsafe.Add(p, f.Offset)
+			at, moved := runtime.Realign(fp, f.Typ)
+			defer runtime.Restore(moved, fp, f.Typ)
+			d.value(f.Typ, at)
 		}
 	default:
 		d.values(t, p, 1)
@@ -608,7 +613,9 @@ func (e *encoder) value(t *runtime.Type, p unsafe.Pointer) {
 				}
 				continue
 			}
-			e.value(f.Typ, unsafe.Add(p, f.Offset))
+			at, moved := runtime.Realign(unsafe.Add(p, f.Offset), f.Typ)
+			defer runtime.Unalign(moved)
+			e.value(f.Typ, at)
 		}
 	default:
 		e.values(t, p, 1)

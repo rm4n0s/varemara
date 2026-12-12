@@ -497,12 +497,14 @@ func copyString(dst []byte, s string) int {
 	return n
 }
 
-// getField gets the i'th field of the struct value.
+// getField gets the i'th field of the struct value, which is read at the
+// address at: the one of the field in the struct, or of a copy of the field
+// (runtime.Realign).
 // If the field itself is a non-nil interface, return a value for
 // the thing inside the interface, not the interface itself.
-func getField(v *value, i int) value {
+func getField(v *value, i int, at unsafe.Pointer) value {
 	f := &v.typ.Shape.Fields[i]
-	val := value{typ: f.Typ, ptr: unsafe.Add(v.ptr, f.Offset), ro: v.ro || f.Flags&runtime.FieldExported == 0}
+	val := value{typ: f.Typ, ptr: at, ro: v.ro || f.Flags&runtime.FieldExported == 0}
 	if val.typ.Kind == runtime.KindInterface {
 		if e := interfaceElem(&val); e.IsValid() {
 			return e
@@ -992,7 +994,12 @@ func (p *pp) printValue(value value, verb rune, depth int) {
 					p.buf.writeByte(':')
 				}
 			}
-			p.printValue(getField(f, i), verb, depth+1)
+			field := &f.typ.Shape.Fields[i]
+			// A field of a packed struct may lie where its value cannot be
+			// read.
+			at, moved := runtime.Realign(unsafe.Add(f.ptr, field.Offset), field.Typ)
+			defer runtime.Unalign(moved)
+			p.printValue(getField(f, i, at), verb, depth+1)
 		}
 		p.buf.writeByte('}')
 	case runtime.KindInterface:

@@ -142,7 +142,12 @@ func freeValue(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 		for i := range typ.Shape.Fields {
 			f := &typ.Shape.Fields[i]
 			if f.Flags&runtime.FieldSkip == 0 {
-				freeValue(f.Typ, unsafe.Add(p, f.Offset), a)
+				// A field of a packed struct may lie where its value cannot
+				// be read, and a method Free may write it.
+				fp := unsafe.Add(p, f.Offset)
+				at, moved := runtime.Realign(fp, f.Typ)
+				defer runtime.Restore(moved, fp, f.Typ)
+				freeValue(f.Typ, at, a)
 			}
 		}
 	case runtime.KindArray:
