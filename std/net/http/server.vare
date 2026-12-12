@@ -254,6 +254,13 @@ type conn struct {
 
 	curState uint64 // atomic, packed (unixtime<<8|uint8(ConnState))
 
+	// What a full server looks at when another client waits (Server.evict):
+	// whether the connection has a request, since when it waits for one, and
+	// since when the read of the client that runs has had nothing.
+	phase   uint32 // atomic: connAwaits, connServes or connEvicted
+	since   int64  // atomic: the clock of the runtime
+	reading int64  // atomic: the same, and 0 while nothing is read
+
 	// watched is 1 while a handler runs and the client has sent the whole request:
 	// the thread of the server that watches the connections looks whether the client
 	// is still there. number is the number of the request, and seen the one that
@@ -562,6 +569,7 @@ func (s *Server) newConn(rwc net.Conn) *conn {
 	c.server = s
 	c.memory = a
 	c.rwc = rwc
+	c.since = runtime.Nanotime()
 	c.at = here(a)
 	c.source = cancel.New(a)
 	c.r.conn = c
@@ -622,7 +630,9 @@ func (cr *connReader) Read(p []byte) (n int) cant EOF {
 	if int64(len(p)) > cr.remain {
 		p = p[:cr.remain]
 	}
+	atomic.StoreInt64(&cr.conn.reading, runtime.Nanotime())
 	n, err := cr.conn.rwc.Read(p)
+	atomic.StoreInt64(&cr.conn.reading, 0)
 	if err != nil {
 		// Any error means the connection is dead and we should
 		// down its token.
@@ -1555,6 +1565,12 @@ func (c *conn) serveRequests() {
 			return
 		}
 
+		// The server may have given the place of this connection to another one
+		// at this very moment: then no handler runs.
+		if !atomic.CompareAndSwapUint32(&c.phase, connAwaits, connServes) {
+			return
+		}
+
 		// Expect 100 Continue support
 		w := &c.res
 		req := w.req
@@ -1600,6 +1616,10 @@ func (c *conn) serveRequests() {
 			if w.requestBodyLimitHit || w.closedRequestBodyEarly() {
 				c.closeWriteAndWait()
 			}
+			return
+		}
+		atomic.StoreInt64(&c.since, runtime.Nanotime())
+		if !atomic.CompareAndSwapUint32(&c.phase, connServes, connAwaits) {
 			return
 		}
 		c.setState(StateIdle)
@@ -2669,8 +2689,11 @@ type Server struct {
 	MaxHeaderValueCount int
 
 	// MaxConns is how many connections the server has at the same time, and so how
-	// many threads. A connection beyond it waits in the queue of the listener until
-	// another one ends. An idle connection counts: with few of them, set IdleTimeout.
+	// many threads. When there are that many and another client connects, the
+	// server breaks off the connection that has waited longest without a request
+	// for a second or more (idle, silent, or with a part of a header), or else one
+	// whose request has had no byte of its body for five seconds. When there is no
+	// such one, the client waits until a connection ends. An idle connection counts.
 	// If zero, DefaultMaxConns is used; if negative, there is no limit. It is not in
 	// Go, whose goroutines cost less than a thread.
 	MaxConns int
@@ -3120,7 +3143,6 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed {
 
 	tempDelay := time.Duration(0) // how long to sleep on accept failure
 	for {
-		try s.waitForRoom()
 		rwc, err := l.Accept(s.memory())
 		if err != nil {
 			if s.shuttingDown() {
@@ -3144,6 +3166,13 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed {
 			fail err
 		}
 		tempDelay = 0
+		full := s.waitForRoom()
+		if full != nil || s.shuttingDown() {
+			_ = rwc.Close()
+			rwc.Free()
+			fail full
+			fail ServerClosed("http: Server closed")
+		}
 		c := s.newConn(rwc)
 		if c == nil {
 			s.logf("http: no memory for a connection")
@@ -3178,17 +3207,80 @@ func (s *Server) startWatcher() cant {
 	}
 }
 
-// waitForRoom waits while there are MaxConns connections.
+// waitForRoom waits while there are MaxConns connections, with the one that
+// Serve has just accepted. A connection that only waits for its client gives way
+// to it: in Go every client has its goroutine, and one that sends nothing keeps
+// no other from being served.
 func (s *Server) waitForRoom() cant {
 	max := s.maxConns()
+	evicted := int64(0)
 	for !s.shuttingDown() {
 		n := atomic.LoadUint32(&s.conns)
 		if int64(n) < int64(max) {
 			return
 		}
 		try cancel.Check()
+		// One at a time: the thread of a connection that is broken off needs a
+		// moment to end.
+		if now := runtime.Nanotime(); now-evicted >= int64(evictAwaitingAfter) && s.evict(now) {
+			evicted = now
+		}
 		runtime.WaitFor(&s.conns, n, int64(watchInterval))
 	}
+}
+
+// The values of conn.phase.
+const (
+	connAwaits  uint32 = iota // waits for a request: a new one, an idle one, or with a part of a header
+	connServes                // has a request
+	connEvicted               // broken off by evict
+)
+
+// How long a connection is left alone before a full server may break it off for a
+// client that waits: without a request, and with one whose client sends nothing of
+// what is being read.
+const (
+	evictAwaitingAfter = 1 * time.Second
+	evictStalledAfter  = 5 * time.Second
+)
+
+// evict breaks off the connection that has kept its place the longest without
+// anything to do, and reports whether there was one: first of those that have no
+// request, then of those whose request does not come to its end. A connection
+// whose handler works, or writes, is never one. now is the clock of the runtime.
+func (s *Server) evict(now int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var victim *conn
+	oldest := int64(0)
+	phase := connAwaits
+	for c := s.activeConn; c != nil; c = c.next {
+		if atomic.LoadUint32(&c.phase) != connAwaits {
+			continue
+		}
+		at := atomic.LoadInt64(&c.since)
+		if now-at >= int64(evictAwaitingAfter) && (victim == nil || at < oldest) {
+			victim, oldest = c, at
+		}
+	}
+	if victim == nil {
+		phase = connServes
+		for c := s.activeConn; c != nil; c = c.next {
+			if atomic.LoadUint32(&c.phase) != connServes {
+				continue
+			}
+			at := atomic.LoadInt64(&c.reading)
+			if at != 0 && now-at >= int64(evictStalledAfter) && (victim == nil || at < oldest) {
+				victim, oldest = c, at
+			}
+		}
+	}
+	if victim == nil || !atomic.CompareAndSwapUint32(&victim.phase, phase, connEvicted) {
+		return false
+	}
+	victim.source.Cancel()
+	breakOff(victim.rwc) // its thread closes it
+	return true
 }
 
 // A tlsListener makes the server side of TLS of the connections of a Listener.

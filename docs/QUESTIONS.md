@@ -2536,6 +2536,8 @@ That is 170 steps after the ones that are waiting now.
 
 **If you choose otherwise.** A server could have an `IdleTimeout` of its own when the program gives none, or could close the connection that was idle longest when a new one waits.
 
+**Changed by the review of M22.** With this, one client locked `http.ListenAndServe` out with 1024 open sockets, idle or silent, which a server of Go does not notice. An idle connection still counts, but it gives way. `Serve` accepts one connection beyond `MaxConns`, and while that one waits, it breaks off the connection that has waited longest without a request for 1 second or more (idle, silent, in the TLS handshake, or with a part of a header), or else one whose request has had no byte of its body for 5 seconds. Nobody is broken off while nobody waits, and no connection whose handler works or writes is. A default timeout was the other way: it would end connections that keep nobody out, and would do nothing for 1024 new silent ones in every period. What still keeps a place: a client that trickles its body, or does not read its answer (`ReadTimeout` and `WriteTimeout`, as in Go), and a handler that takes long. **If you choose otherwise,** `MaxConns` 0 could mean no limit, as in Go, which gives up the bound on the threads that the plan asks for.
+
 ## 182. A handler that is too slow for TimeoutHandler keeps its connection (2026-12-12, step 22.8)
 
 **The question.** In Go the handler behind `TimeoutHandler` goes on in its goroutine when the time is over, and the server goes on with the connection. The collector keeps the request for it. Here the request is memory of the connection.

@@ -713,3 +713,111 @@ func TestServerFreeEndsThreads(t *testing.T) {
 		cs.Free()
 	}
 }
+
+// A server that has MaxConns connections which only wait for their clients still
+// serves another one, as a server of Go does.
+func TestFullServerServes(t *testing.T) {
+	tests := []struct {
+		name string
+		send string // what the two connections that fill the server send
+		read bool   // whether their answer is read
+		tls  bool
+	}{
+		{"silent", "", false, false},
+		{"silent before the handshake", "", false, true},
+		{"idle", "GET / HTTP/1.1\r\nHost: h\r\n\r\n", true, false},
+		{"half a header", "GET / HTTP/1.1\r\nHost: h\r\n", false, false},
+		{"a body that does not come", "POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 10\r\n\r\n", false, false},
+	}
+	for _, tt := range tests {
+		cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+			_, _ = io.WriteString(w, "served")
+		}))
+		cs.srv.MaxConns = 2
+		if tt.tls {
+			cs.startTLS()
+		} else {
+			cs.start()
+		}
+		var held [2]net.Conn
+		for i := range held {
+			held[i] = cs.dial()
+			if _, err := io.WriteString(held[i], tt.send); err != nil {
+				t.Fatal(err)
+			}
+			if tt.read {
+				var buf [512]byte
+				if _, err := held[i].Read(buf[:]); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		cs.c.Timeout = 15 * time.Second
+		if got := ask(t, &cs.c, "GET", cs.url); got != "served" {
+			t.Errorf("%s: got %q", tt.name, got)
+		}
+		for _, conn := range held {
+			_ = conn.Close()
+			conn.Free()
+		}
+		cs.Free()
+		freeAll(context.temp)
+	}
+}
+
+// No connection is broken off when nobody waits, and none whose handler works when
+// somebody does.
+func TestFullServerKeeps(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/slow" {
+			time.Sleep(1500 * time.Millisecond)
+		}
+		_, _ = io.WriteString(w, "served")
+	}))
+	cs.srv.MaxConns = 2
+	cs.start()
+	defer cs.Free()
+
+	// exchange sends a request and reads the answer, on a connection that stays.
+	exchange := func(conn net.Conn, path string) {
+		if _, err := io.WriteString(conn, cat("GET ", path, " HTTP/1.1\r\nHost: h\r\n\r\n")); err != nil {
+			t.Error(err)
+			return
+		}
+		var buf [512]byte
+		n, err := conn.Read(buf[:])
+		if err != nil || !strings.HasSuffix(view(buf[:n]), "served") {
+			t.Errorf("%s: %q, %v", path, view(buf[:n]), err)
+		}
+	}
+	var held [2]net.Conn
+	for i := range held {
+		held[i] = cs.dial()
+		exchange(held[i], "/")
+	}
+	time.Sleep(1500 * time.Millisecond)
+	for _, conn := range held {
+		exchange(conn, "/") // nobody has waited: both are there
+	}
+
+	var others [2]*thread.Thread
+	for i, conn := range held {
+		c, send := conn, exchange
+		var err error
+		others[i], err = thread.Start(func() cant { send(c, "/slow") })
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	// Both handlers work: the third client waits for one of them.
+	third := cs.dial()
+	exchange(third, "/")
+	for i, other := range others {
+		_ = other.Join()
+		_ = held[i].Close()
+		held[i].Free()
+	}
+	_ = third.Close()
+	third.Free()
+}
