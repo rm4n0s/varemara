@@ -1126,6 +1126,10 @@ func TestMarshalInvalidUTF8(t *testing.T) {
 	}
 }
 
+type mapStringToStringData struct {
+	Data map[string]string `json:"data"`
+}
+
 // The table of Go's TestUnmarshal, as far as its values are plain.
 func TestUnmarshal(t *testing.T) {
 	// basic types
@@ -1166,6 +1170,7 @@ func TestUnmarshal(t *testing.T) {
 	// empty array to interface test
 	roundTrip[[]any](t, `[]`, `[]`)
 	roundTrip[[]any](t, `null`, `null`)
+	roundTrip[map[string]any](t, `{"T":[]}`, `{"T":[]}`)
 	roundTrip[map[string]any](t, `{"T":null}`, `{"T":null}`)
 
 	// composite tests
@@ -1228,6 +1233,71 @@ func TestUnmarshal(t *testing.T) {
 	quotedError[B](t, `{"B": "nul"}`, misusedString, "nul")
 	quotedError[B](t, `{"B": [2, 3]}`, unquotedValue, "")
 
+	// issue 26444
+	failTrip[mapStringToStringData](t, `{"data":{"test1": "bob", "test2": 123}}`, `{"data":{"test1":"bob","test2":""}}`,
+		typeError{value: "number", typeName: "string", offset: 37, structName: "json.mapStringToStringData", field: "data"})
+	failTrip[mapStringToStringData](t, `{"data":{"test1": 123, "test2": "bob"}}`, `{"data":{"test1":"","test2":"bob"}}`,
+		typeError{value: "number", typeName: "string", offset: 21, structName: "json.mapStringToStringData", field: "data"})
+
+	// A value of the wrong type does not end the decoding, as a mistake
+	// of syntax does (TestUnmarshalSyntaxErrors).
+	failTrip[[]int](t, `[1,2,true,4,5]`, `[1,2,0,4,5]`, typeError{value: "bool", typeName: "int", offset: 9})
+
+	// DashComma, DashCommaOmitEmpty
+	roundTrip[struct {
+		F string `json:"-,"`
+	}](t, `{"-":"hello"}`, `{"-":"hello"}`)
+	roundTrip[struct {
+		F string `json:"-,omitempty"`
+	}](t, `{"-":"hello"}`, `{"-":"hello"}`)
+
+	// ErrorForNestedUnamed. The inner struct has no name: Go gives an
+	// empty one for it, and here it is written out.
+	failTrip[struct{ F struct{ V int } }](t, `{"F":{"V":"s"}}`, `{"F":{"V":0}}`,
+		typeError{value: "string", typeName: "int", offset: 13, structName: "struct { V int }", field: "F.V"})
+
+	// #75619: QuotedInt, QuotedUint and QuotedFloat take the syntax of
+	// Go.
+	type quotedInt struct {
+		X int64 `json:",string"`
+	}
+	type quotedUint struct {
+		X uint64 `json:",string"`
+	}
+	type quotedFloat struct {
+		X float64 `json:",string"`
+	}
+	roundTrip[quotedInt](t, `{"X": "-0000123"}`, `{"X":"-123"}`)
+	failTrip[quotedInt](t, `{"X": "123 "}`, `{"X":"0"}`, typeError{value: "number 123 ", typeName: "int64", offset: 12, structName: "json.quotedInt", field: "X"})
+	roundTrip[quotedUint](t, `{"X": "0000123"}`, `{"X":"123"}`)
+	failTrip[quotedUint](t, `{"X": "0x123"}`, `{"X":"0"}`, typeError{value: "number 0x123", typeName: "uint64", offset: 13, structName: "json.quotedUint", field: "X"})
+	roundTrip[quotedFloat](t, `{"X": "0x1_4p-2"}`, `{"X":"5"}`)
+	failTrip[quotedFloat](t, `{"X": "1.5e1_"}`, `{"X":"0"}`, typeError{value: "number 1.5e1_", typeName: "float64", offset: 14, structName: "json.quotedFloat", field: "X"})
+
+	// UnsupportedTypes. Go has a channel and a complex number, which the
+	// language does not have, where this has functions: what is behind
+	// them is decoded, and Marshal refuses such a value.
+	type unsupportedTypes struct {
+		A *int
+		B func()
+		C int
+		D func()
+	}
+	var unsupported unsupportedTypes
+	err = Unmarshal(bytesOf(`{"A":null,"B":[1,2,3],"C":321,"D":"X"}`), &unsupported)
+	checkTypeError(t, "UnsupportedTypes", err, typeError{value: "array", typeName: "func()", offset: 15, structName: "json.unsupportedTypes", field: "B"})
+	if unsupported.A != nil || unsupported.C != 321 {
+		t.Errorf("UnsupportedTypes: A %t, C %d", unsupported.A != nil, unsupported.C)
+	}
+
+	// QuotedNull
+	roundTrip[struct {
+		A string  `json:"A,string"`
+		B int     `json:"B,string"`
+		C float64 `json:"C,string"`
+		D bool    `json:"D,string"`
+	}](t, `{"A":"null", "B":"null", "C":"null", "D":"null"}`, `{"A":"\"\"","B":"0","C":"0","D":"false"}`)
+
 	// A name matches a field without regard to the case of its letters,
 	// and an exact match comes first.
 	type folded struct {
@@ -1255,6 +1325,8 @@ func TestUnmarshalSyntaxErrors(t *testing.T) {
 		{`[1, 2, 3+]`, "'+'", "after array element", 9},
 		{`{"X":12x}`, "'x'", "after object key:value pair", 8},
 		{`{"F3": -}`, "'}'", "in numeric literal", 9},
+		// a mistake of syntax behind a value of the wrong type
+		{`[1,2,true,4,5}`, "'}'", "after array element", 14},
 
 		// raw value errors
 		{"\x01 42", `'\x01'`, "looking for beginning of value", 1},
