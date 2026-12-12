@@ -1,0 +1,322 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/crc32/crc32.go.
+
+// Package crc32 implements the 32-bit cyclic redundancy check, or CRC-32,
+// checksum. See https://en.wikipedia.org/wiki/Cyclic_redundancy_check for
+// information.
+//
+// Polynomials are represented in LSB-first form also known as reversed representation.
+//
+// See https://en.wikipedia.org/wiki/Mathematics_of_cyclic_redundancy_checks#Reversed_representations_and_reciprocal_polynomials
+// for information.
+package crc32
+
+import (
+	"hash"
+	"internal/byteorder"
+	"mem"
+	"sync"
+	"sync/atomic"
+)
+
+// The size of a CRC-32 checksum in bytes.
+const Size = 4
+
+// Predefined polynomials.
+const (
+	// IEEE is by far and away the most common CRC-32 polynomial.
+	// Used by ethernet (IEEE 802.3), v.42, fddi, gzip, zip, png, ...
+	IEEE = 0xedb88320
+
+	// Castagnoli's polynomial, used in iSCSI.
+	// Has better error detection characteristics than IEEE.
+	// https://dx.doi.org/10.1109/26.231911
+	Castagnoli = 0x82f63b78
+
+	// Koopman's polynomial.
+	// Also has better error detection characteristics than IEEE.
+	// https://dx.doi.org/10.1109/DSN.2002.1028931
+	Koopman = 0xeb31d82e
+)
+
+// Table is a 256-word table representing the polynomial for efficient processing.
+type Table [256]uint32
+
+// This file makes use of functions implemented in architecture-specific files.
+// The interface that they implement is as follows:
+//
+//    // archAvailableIEEE reports whether an architecture-specific CRC32-IEEE
+//    // algorithm is available.
+//    archAvailableIEEE() bool
+//
+//    // archInitIEEE initializes the architecture-specific CRC3-IEEE algorithm.
+//    // It can only be called if archAvailableIEEE() returns true.
+//    archInitIEEE()
+//
+//    // archUpdateIEEE updates the given CRC32-IEEE. It can only be called if
+//    // archInitIEEE() was previously called.
+//    archUpdateIEEE(crc uint32, p []byte) uint32
+//
+//    // archAvailableCastagnoli reports whether an architecture-specific
+//    // CRC32-C algorithm is available.
+//    archAvailableCastagnoli() bool
+//
+//    // archInitCastagnoli initializes the architecture-specific CRC32-C
+//    // algorithm. It can only be called if archAvailableCastagnoli() returns
+//    // true.
+//    archInitCastagnoli()
+//
+//    // archUpdateCastagnoli updates the given CRC32-C. It can only be called
+//    // if archInitCastagnoli() was previously called.
+//    archUpdateCastagnoli(crc uint32, p []byte) uint32
+
+// The tables that the package computes are variables of the package: they
+// are filled at their first use, once, and live as long as the program. Go
+// takes them from the heap, also once.
+
+// castagnoliTable points to a lazily initialized Table for the Castagnoli
+// polynomial. MakeTable will always return this value when asked to make a
+// Castagnoli table so we can compare against it to find when the caller is
+// using this polynomial.
+var castagnoliTable *Table
+var castagnoliTableData Table
+var castagnoliTable8 slicing8Table
+var updateCastagnoli func(crc uint32, p []byte) uint32
+var haveCastagnoli atomic.Bool
+
+var castagnoliOnce sync.Once
+
+func castagnoliInitOnce() { castagnoliOnce.Do(castagnoliInit) }
+
+func castagnoliInit() {
+	simplePopulateTable(Castagnoli, &castagnoliTableData)
+	castagnoliTable = &castagnoliTableData
+
+	if archAvailableCastagnoli() {
+		archInitCastagnoli()
+		updateCastagnoli = archUpdateCastagnoli
+	} else {
+		// Initialize the slicing-by-8 table.
+		slicingPopulateTable(Castagnoli, &castagnoliTable8)
+		updateCastagnoli = func(crc uint32, p []byte) uint32 {
+			return slicingUpdate(crc, &castagnoliTable8, p)
+		}
+	}
+
+	haveCastagnoli.Store(true)
+}
+
+// IEEETable is the table for the [IEEE] polynomial.
+var IEEETable = &ieeeTable
+
+// ieeeTable8 is the slicing8Table for IEEE
+var ieeeTable8 slicing8Table
+var updateIEEE func(crc uint32, p []byte) uint32
+
+var ieeeOnce sync.Once
+
+func ieeeInitOnce() { ieeeOnce.Do(ieeeInit) }
+
+func ieeeInit() {
+	if archAvailableIEEE() {
+		archInitIEEE()
+		updateIEEE = archUpdateIEEE
+	} else {
+		// Initialize the slicing-by-8 table.
+		slicingPopulateTable(IEEE, &ieeeTable8)
+		updateIEEE = func(crc uint32, p []byte) uint32 {
+			return slicingUpdate(crc, &ieeeTable8, p)
+		}
+	}
+}
+
+// MakeTable returns a [Table] constructed from the specified polynomial.
+// The contents of this [Table] must not be modified.
+//
+// For [IEEE] and [Castagnoli] it is a table of the package, the same at
+// every call, which is never freed. For any other polynomial it allocates:
+// the table is new memory of a, which the caller frees with free(t, a).
+func MakeTable(poly uint32, a mem.Allocator = context.allocator) *Table {
+	switch poly {
+	case IEEE:
+		ieeeInitOnce()
+		return IEEETable
+	case Castagnoli:
+		castagnoliInitOnce()
+		return castagnoliTable
+	default:
+		return simpleMakeTable(poly, a)
+	}
+}
+
+// Digest represents the partial evaluation of a checksum.
+// It is made with [New]: the zero value has no table and is not used.
+// The address of a variable of the type is a [hash.Hash32].
+type Digest struct {
+	crc uint32
+	tab *Table
+}
+
+// New creates a new [Digest] computing the CRC-32 checksum using the
+// polynomial represented by the [Table]. Its Sum method will lay the
+// value out in big-endian byte order. The address of the variable that
+// holds it is a [hash.Hash32]. It also has the methods MarshalBinary and
+// UnmarshalBinary to marshal and unmarshal the internal state of the hash.
+//
+// It has no memory of its own: nothing is allocated and nothing is freed.
+// It keeps tab, which must live as long as the hash is used.
+func New(tab *Table) Digest {
+	if tab == IEEETable {
+		ieeeInitOnce()
+	}
+	return Digest{0, tab}
+}
+
+// NewIEEE creates a new [Digest] computing the CRC-32 checksum using
+// the [IEEE] polynomial. Its Sum method will lay the value out in
+// big-endian byte order. It is New(IEEETable).
+func NewIEEE() Digest { return New(IEEETable) }
+
+// Size returns the number of bytes that Sum appends, 4.
+func (d *Digest) Size() int { return Size }
+
+// BlockSize returns the block size of the hash, 1.
+func (d *Digest) BlockSize() int { return 1 }
+
+// Reset sets the checksum to the one of no data. The table stays.
+func (d *Digest) Reset() { d.crc = 0 }
+
+const (
+	magic         = "crc\x01"
+	marshaledSize = len(magic) + 4 + 4
+)
+
+// AppendBinary appends the state of the hash to b and returns the
+// extended array: a sum of the table and the checksum. It never fails.
+func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, magic...)
+	b = byteorder.BEAppendUint32(b, tableSum(d.tab))
+	b = byteorder.BEAppendUint32(b, d.crc)
+	return b
+}
+
+// MarshalBinary returns the state of the hash. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	b := try d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
+	return b[:]
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or
+// AppendBinary gave. It fails with InvalidIdentifier when b does not
+// start as such a state does, with InvalidSize when b has not its length,
+// and with TableMismatch when the state is of a hash with another table;
+// the hash is then as before.
+func (d *Digest) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize, TableMismatch {
+	if !hasMagic(b) {
+		fail InvalidIdentifier("hash/crc32: invalid hash state identifier")
+	}
+	if len(b) != marshaledSize {
+		fail InvalidSize("hash/crc32: invalid hash state size", size: len(b), want: marshaledSize)
+	}
+	if tableSum(d.tab) != byteorder.BEUint32(b[4:]) {
+		fail TableMismatch("hash/crc32: tables do not match")
+	}
+	d.crc = byteorder.BEUint32(b[8:])
+}
+
+// hasMagic reports whether b starts with magic.
+func hasMagic(b []byte) bool {
+	if len(b) < len(magic) {
+		return false
+	}
+	for i := range len(magic) {
+		if b[i] != magic[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and
+// needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(Digest, a)
+	*r = *d
+	return r
+}
+
+func update(crc uint32, tab *Table, p []byte, checkInitIEEE bool) uint32 {
+	switch {
+	case haveCastagnoli.Load() && tab == castagnoliTable:
+		return updateCastagnoli(crc, p)
+	case tab == IEEETable:
+		if checkInitIEEE {
+			ieeeInitOnce()
+		}
+		return updateIEEE(crc, p)
+	default:
+		return simpleUpdate(crc, tab, p)
+	}
+}
+
+// Update returns the result of adding the bytes in p to the crc.
+func Update(crc uint32, tab *Table, p []byte) uint32 {
+	// Unfortunately, because IEEETable is exported, IEEE may be used without a
+	// call to MakeTable. We have to make sure it gets initialized in that case.
+	return update(crc, tab, p, true)
+}
+
+// Write adds p to the checksum. It returns len(p) and never fails.
+func (d *Digest) Write(p []byte) int cant {
+	// A Digest is only made by New() which takes care of
+	// initialization in this case.
+	d.crc = update(d.crc, d.tab, p, false)
+	return len(p)
+}
+
+// Sum32 returns the checksum of what was written.
+func (d *Digest) Sum32() uint32 { return d.crc }
+
+// Sum appends the checksum to in, the most significant byte first, and
+// returns the extended array. It does not change the hash. The array grows
+// through the allocator that it holds; Sum(nil) is a new one from
+// context.allocator.
+func (d *Digest) Sum(in [dynamic]byte) [dynamic]byte {
+	s := d.Sum32()
+	in = append(in, byte(s>>24), byte(s>>16), byte(s>>8), byte(s))
+	return in
+}
+
+// Checksum returns the CRC-32 checksum of data
+// using the polynomial represented by the [Table].
+func Checksum(data []byte, tab *Table) uint32 { return Update(0, tab, data) }
+
+// ChecksumIEEE returns the CRC-32 checksum of data
+// using the [IEEE] polynomial.
+func ChecksumIEEE(data []byte) uint32 {
+	ieeeInitOnce()
+	return updateIEEE(0, data)
+}
+
+// tableSum returns the IEEE checksum of table t.
+func tableSum(t *Table) uint32 {
+	var a [1024]byte
+	b := a[:0]
+	if t != nil {
+		for i, x := range t {
+			byteorder.BEPutUint32(a[4*i:], x)
+		}
+		b = a[:]
+	}
+	return ChecksumIEEE(b)
+}

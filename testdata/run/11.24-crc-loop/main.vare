@@ -1,0 +1,44 @@
+package main
+
+// The usual loops that fill the table of a CRC, of 32 and of 64 bits. gcc
+// 16.2 knows such a loop at -O2 (its pass -foptimize-crc) and wrote a
+// function for it that stops with an illegal instruction: a release is built
+// without that pass.
+
+var table32 [256]uint32
+var table64 [256]uint64
+
+func fill32(poly uint32, t *[256]uint32) {
+	for i := 0; i < 256; i++ {
+		crc := uint32(i)
+		for j := 0; j < 8; j++ {
+			if crc&1 == 1 {
+				crc = (crc >> 1) ^ poly
+			} else {
+				crc >>= 1
+			}
+		}
+		t[i] = crc
+	}
+}
+
+func fill64(poly uint64, t *[256]uint64) {
+	for i := range t {
+		crc := uint64(i)
+		for range 8 {
+			if crc&1 == 1 {
+				crc = (crc >> 1) ^ poly
+			} else {
+				crc >>= 1
+			}
+		}
+		t[i] = crc
+	}
+}
+
+func main() {
+	fill32(0x82f63b78, &table32)
+	println(table32[1], table32[128], table32[255])
+	fill64(0xd800000000000000, &table64)
+	println(table64[1], table64[128], table64[255])
+}

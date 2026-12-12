@@ -237,7 +237,7 @@ func TestPortedPackages(t *testing.T) {
 		t.Skip("reference/go is not here (scripts/fetch-reference.sh fetches it): Go's packages cannot be read")
 	}
 	std := filepath.Join("..", "..", "std")
-	for _, pkg := range []string{"sync", "sync/atomic", "encoding/json", "internal/strconv", "unicode/utf8", "unicode", "unicode/utf16", "math/bits", "math", "cmp", "slices", "maps", "strconv", "io", "internal/bytealg", "bytes", "internal/stringslite", "strings", "sort", "bufio", "os", "path", "internal/filepathlite", "path/filepath", "time", "internal/fmtsort", "fmt", "log", "flag", "math/rand", "container/heap", "container/list", "container/ring"} {
+	for _, pkg := range []string{"sync", "sync/atomic", "encoding/json", "internal/strconv", "unicode/utf8", "unicode", "unicode/utf16", "math/bits", "math", "cmp", "slices", "maps", "strconv", "io", "internal/bytealg", "bytes", "internal/stringslite", "strings", "sort", "bufio", "os", "path", "internal/filepathlite", "path/filepath", "time", "internal/fmtsort", "fmt", "log", "flag", "math/rand", "container/heap", "container/list", "container/ring", "hash", "hash/crc32", "hash/crc64", "hash/adler32", "hash/fnv", "internal/byteorder", "internal/testhash"} {
 		t.Run(pkg, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			code := run([]string{"-go", goSrc, "-std", std, pkg}, &stdout, &stderr)

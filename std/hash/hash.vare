@@ -1,0 +1,116 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/hash.go.
+
+// Package hash provides interfaces for hash functions.
+package hash
+
+import (
+	"io"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Hash is the common interface implemented by all hash functions.
+//
+// Hash implementations in the standard library (e.g. [hash/crc32])
+// have the methods MarshalBinary, AppendBinary and UnmarshalBinary
+// and implement the [Cloner] interface. Marshaling a hash implementation
+// allows its internal state to be saved and used for additional processing
+// later, without having to re-write the data previously written to the hash.
+// The hash state may contain portions of the input in its original form,
+// which users are expected to handle for any possible security implications.
+//
+// The New function of a hash returns a value, and the address of the variable
+// that holds it is the Hash: h := crc32.NewIEEE(), and then &h.
+//
+// Compatibility: the state is encoded as Go's packages encode it, so a state
+// that a Go program saved is read here, and the other way round.
+type Hash interface {
+	// Write (via the embedded io.Writer interface) adds more data to the running hash.
+	// It never fails.
+	io.Writer
+
+	// Sum appends the current hash to b and returns the resulting array.
+	// It does not change the underlying hash state.
+	// The array grows through the allocator that it holds; Sum(nil) is a new
+	// one from context.allocator. The caller frees it with free(sum).
+	Sum(b [dynamic]byte) [dynamic]byte
+
+	// Reset resets the Hash to its initial state.
+	Reset()
+
+	// Size returns the number of bytes Sum will return.
+	Size() int
+
+	// BlockSize returns the hash's underlying block size.
+	// The Write method must be able to accept any amount
+	// of data, but it may operate more efficiently if all writes
+	// are a multiple of the block size.
+	BlockSize() int
+}
+
+// Hash32 is the common interface implemented by all 32-bit hash functions.
+type Hash32 interface {
+	Hash
+	Sum32() uint32
+}
+
+// Hash64 is the common interface implemented by all 64-bit hash functions.
+type Hash64 interface {
+	Hash
+	Sum64() uint64
+}
+
+// A Cloner is a hash function whose state can be cloned, returning a value with
+// equivalent and independent state.
+//
+// All [Hash] implementations in the standard library implement this interface.
+//
+// If a hash can only determine at runtime if it can be cloned (e.g. if it wraps
+// another hash), Clone may fail with its tag Unsupported.
+// Otherwise, Clone must never fail.
+//
+// Allocates: the clone is one block of a, whatever the hash is, and is freed
+// with [Free]. Where the type of the hash is known no memory is needed: a copy
+// of the variable is a clone.
+type Cloner interface {
+	Hash
+	Clone(a mem.Allocator = context.allocator) Cloner cant Unsupported
+}
+
+// Free gives back a hash that is one block of the allocator a: what
+// [Cloner].Clone returned, or the pointer that new(T, a) gave. It is not for
+// the address of a variable. A nil h is no memory.
+//
+// It is not in Go, whose collector frees a clone. An interface is not freed
+// with free, which needs the pointer inside it.
+func Free(h Hash, a mem.Allocator = context.allocator) {
+	_, p := runtime.IfaceOf(unsafe.Pointer(&h))
+	if p != nil && p != runtime.ZeroBlock() {
+		a.Free(p)
+	}
+}
+
+// XOF (extendable output function) is a hash function with arbitrary or unlimited output length.
+type XOF interface {
+	// Write absorbs more data into the XOF's state. It panics if called
+	// after Read.
+	io.Writer
+
+	// Read reads more output from the XOF. It may fail with io.Reader's
+	// tag EOF if there is a limit to the XOF output length.
+	io.Reader
+
+	// Reset resets the XOF to its initial state.
+	Reset()
+
+	// BlockSize returns the XOF's underlying block size.
+	// The Write method must be able to accept any amount
+	// of data, but it may operate more efficiently if all writes
+	// are a multiple of the block size.
+	BlockSize() int
+}

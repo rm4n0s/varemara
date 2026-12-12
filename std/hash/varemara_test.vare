@@ -1,0 +1,115 @@
+package hash
+
+import (
+	"io"
+	"mem"
+	"testing"
+)
+
+// Go's one test of the package, TestMarshalHash, needs the packages of the
+// hashes, which import this one: it is in std/internal/testhash. These are
+// written for Varemara.
+
+// sum8 is the smallest hash there is: the sum of the bytes.
+type sum8 struct {
+	sum   byte
+	fixed bool // it cannot be cloned
+}
+
+func (s *sum8) Write(p []byte) int cant {
+	for _, c := range p {
+		s.sum += c
+	}
+	return len(p)
+}
+
+func (s *sum8) Sum(b [dynamic]byte) [dynamic]byte {
+	b = append(b, s.sum)
+	return b
+}
+
+func (s *sum8) Reset()         { s.sum = 0 }
+func (s *sum8) Size() int      { return 1 }
+func (s *sum8) BlockSize() int { return 1 }
+
+func (s *sum8) Clone(a mem.Allocator = context.allocator) Cloner cant Unsupported {
+	if s.fixed {
+		fail Unsupported("this hash cannot be cloned")
+	}
+	r := new(sum8, a)
+	*r = *s
+	return r
+}
+
+// no state at all
+type empty struct{}
+
+func (*empty) Write(p []byte) int cant           { return len(p) }
+func (*empty) Sum(b [dynamic]byte) [dynamic]byte { return b }
+func (*empty) Reset()                            {}
+func (*empty) Size() int                         { return 0 }
+func (*empty) BlockSize() int                    { return 1 }
+
+func (*empty) Clone(a mem.Allocator = context.allocator) Cloner cant {
+	return new(empty, a)
+}
+
+// Clone takes one block of its allocator, and Free gives it back: the test
+// runs under an allocator that reports what is left.
+func TestCloneFree(t *testing.T) {
+	var s sum8
+	var h Hash = &s
+	_, _ = io.WriteString(h, "ab")
+	c, err := h.(Cloner).Clone()
+	if err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+	_, _ = io.WriteString(c, "c")
+	want := make([dynamic]byte, context.temp)
+	want = c.Sum(want)
+	if s.sum != 'a'+'b' || want[0] != 'a'+'b'+'c'-256 {
+		t.Errorf("the hash has %d and its clone %d", s.sum, want[0])
+	}
+	Free(c)
+
+	// Another allocator, which counts.
+	track := mem.NewTracking()
+	defer track.Destroy()
+	c2, err2 := s.Clone(track)
+	if err2 != nil {
+		t.Fatalf("Clone: %v", err2)
+	}
+	if n := track.Live(); n != 1 {
+		t.Errorf("a clone is %d blocks, want 1", n)
+	}
+	Free(c2, track)
+	if live, bad := track.Live(), len(track.BadFrees(context.temp)); live != 0 || bad != 0 {
+		t.Errorf("after Free: %d blocks, %d wrong frees", live, bad)
+	}
+
+	// No hash, and a hash of no bytes, are no memory.
+	Free(nil, track)
+	var e empty
+	c3, err3 := e.Clone(track)
+	if err3 != nil {
+		t.Fatalf("Clone: %v", err3)
+	}
+	Free(c3, track)
+	if live, bad := track.Live(), len(track.BadFrees(context.temp)); live != 0 || bad != 0 {
+		t.Errorf("after Free of nothing: %d blocks, %d wrong frees", live, bad)
+	}
+}
+
+// A hash that cannot be cloned says so with a tag of its own, which the tag
+// of the interface stands for.
+func TestUnsupported(t *testing.T) {
+	s := sum8{fixed: true}
+	var c Cloner = &s
+	_, err := c.Clone()
+	if err == nil || !err.HasRoute(sum8.Clone.Unsupported) {
+		t.Fatalf("Clone: %v", err)
+	}
+	if err.Tag != Cloner.Clone.Unsupported {
+		t.Errorf("the tag is not the one of the interface")
+	}
+}

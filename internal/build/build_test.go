@@ -971,13 +971,23 @@ func TestCCFlags(t *testing.T) {
 	}{
 		{ModePlain, base + " -O0 -g"},
 		{"", base + " -O0 -g"},
-		{ModeRelease, base + " -O2"},
 		{ModeThreads, base + " -O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
 	}
 	for _, tt := range tests {
 		if got := strings.Join(CCFlags("gcc", tt.mode), " "); got != tt.want {
 			t.Errorf("CCFlags(%q) = %q, want %q", tt.mode, got, tt.want)
 		}
+	}
+	// A release: without the CRC loops of gcc, where the compiler has them.
+	for _, cc := range []string{"gcc", "clang"} {
+		got := strings.Join(CCFlags(cc, ModeRelease), " ")
+		want := base + " -O2"
+		if got != want && (cc != "gcc" || got != want+" -fno-optimize-crc") {
+			t.Errorf("CCFlags(%s, release) = %q", cc, got)
+		}
+	}
+	if got := strings.Join(CCFlags("no-such-c-compiler", ModeRelease), " "); got != base+" -O2" {
+		t.Errorf("CCFlags of a compiler that is not there = %q", got)
 	}
 	// The sanitizers: a finding ends the program, with a report where
 	// the compiler has the library for it and with a trap where not.

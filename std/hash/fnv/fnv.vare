@@ -1,0 +1,592 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/fnv/fnv.go.
+
+// Package fnv implements FNV-1 and FNV-1a, non-cryptographic hash functions
+// created by Glenn Fowler, Landon Curt Noll, and Phong Vo.
+// See
+// https://en.wikipedia.org/wiki/Fowler-Noll-Vo_hash_function.
+//
+// The New functions return a value, and the address of the variable that
+// holds it is the hash.Hash. All of them also have the methods MarshalBinary
+// and UnmarshalBinary to marshal and unmarshal the internal state of the
+// hash. They have no memory of their own: nothing is allocated and nothing
+// is freed.
+package fnv
+
+import (
+	"hash"
+	"internal/byteorder"
+	"math/bits"
+	"mem"
+)
+
+type (
+	// Sum32 is the 32-bit FNV-1 hash of what was written. It is made with
+	// [New32]: its zero value is no start of a hash. The address of a
+	// variable of the type is a [hash.Hash32].
+	Sum32 uint32
+
+	// Sum32a is the 32-bit FNV-1a hash of what was written. It is made with
+	// [New32a]: its zero value is no start of a hash. The address of a
+	// variable of the type is a [hash.Hash32].
+	Sum32a uint32
+
+	// Sum64 is the 64-bit FNV-1 hash of what was written. It is made with
+	// [New64]: its zero value is no start of a hash. The address of a
+	// variable of the type is a [hash.Hash64].
+	Sum64 uint64
+
+	// Sum64a is the 64-bit FNV-1a hash of what was written. It is made with
+	// [New64a]: its zero value is no start of a hash. The address of a
+	// variable of the type is a [hash.Hash64].
+	Sum64a uint64
+
+	// Sum128 is the 128-bit FNV-1 hash of what was written. It is made with
+	// [New128]: its zero value is no start of a hash. The address of a
+	// variable of the type is a [hash.Hash].
+	Sum128 [2]uint64
+
+	// Sum128a is the 128-bit FNV-1a hash of what was written. It is made with
+	// [New128a]: its zero value is no start of a hash. The address of a
+	// variable of the type is a [hash.Hash].
+	Sum128a [2]uint64
+)
+
+const (
+	offset32        = 2166136261
+	offset64        = 14695981039346656037
+	offset128Lower  = 0x62b821756295c58d
+	offset128Higher = 0x6c62272e07bb0142
+	prime32         = 16777619
+	prime64         = 1099511628211
+	prime128Lower   = 0x13b
+	prime128Shift   = 24
+)
+
+// New32 returns a new 32-bit FNV-1 hash.
+// Its Sum method will lay the value out in big-endian byte order.
+func New32() Sum32 {
+	var s Sum32 = offset32
+	return s
+}
+
+// New32a returns a new 32-bit FNV-1a hash.
+// Its Sum method will lay the value out in big-endian byte order.
+func New32a() Sum32a {
+	var s Sum32a = offset32
+	return s
+}
+
+// New64 returns a new 64-bit FNV-1 hash.
+// Its Sum method will lay the value out in big-endian byte order.
+func New64() Sum64 {
+	var s Sum64 = offset64
+	return s
+}
+
+// New64a returns a new 64-bit FNV-1a hash.
+// Its Sum method will lay the value out in big-endian byte order.
+func New64a() Sum64a {
+	var s Sum64a = offset64
+	return s
+}
+
+// New128 returns a new 128-bit FNV-1 hash.
+// Its Sum method will lay the value out in big-endian byte order.
+func New128() Sum128 {
+	var s Sum128
+	s[0] = offset128Higher
+	s[1] = offset128Lower
+	return s
+}
+
+// New128a returns a new 128-bit FNV-1a hash.
+// Its Sum method will lay the value out in big-endian byte order.
+func New128a() Sum128a {
+	var s Sum128a
+	s[0] = offset128Higher
+	s[1] = offset128Lower
+	return s
+}
+
+// Reset sets the hash to the one of no data.
+func (s *Sum32) Reset() { *s = offset32 }
+
+// Reset sets the hash to the one of no data.
+func (s *Sum32a) Reset() { *s = offset32 }
+
+// Reset sets the hash to the one of no data.
+func (s *Sum64) Reset() { *s = offset64 }
+
+// Reset sets the hash to the one of no data.
+func (s *Sum64a) Reset() { *s = offset64 }
+
+// Reset sets the hash to the one of no data.
+func (s *Sum128) Reset() { s[0] = offset128Higher; s[1] = offset128Lower }
+
+// Reset sets the hash to the one of no data.
+func (s *Sum128a) Reset() { s[0] = offset128Higher; s[1] = offset128Lower }
+
+// Sum32 returns the hash of what was written.
+func (s *Sum32) Sum32() uint32 { return uint32(*s) }
+
+// Sum32 returns the hash of what was written.
+func (s *Sum32a) Sum32() uint32 { return uint32(*s) }
+
+// Sum64 returns the hash of what was written.
+func (s *Sum64) Sum64() uint64 { return uint64(*s) }
+
+// Sum64 returns the hash of what was written.
+func (s *Sum64a) Sum64() uint64 { return uint64(*s) }
+
+// Write adds data to the hash. It returns len(data) and never fails.
+func (s *Sum32) Write(data []byte) int cant {
+	hash := *s
+	for _, c := range data {
+		hash *= prime32
+		hash ^= Sum32(c)
+	}
+	*s = hash
+	return len(data)
+}
+
+// Write adds data to the hash. It returns len(data) and never fails.
+func (s *Sum32a) Write(data []byte) int cant {
+	hash := *s
+	for _, c := range data {
+		hash ^= Sum32a(c)
+		hash *= prime32
+	}
+	*s = hash
+	return len(data)
+}
+
+// Write adds data to the hash. It returns len(data) and never fails.
+func (s *Sum64) Write(data []byte) int cant {
+	hash := *s
+	for _, c := range data {
+		hash *= prime64
+		hash ^= Sum64(c)
+	}
+	*s = hash
+	return len(data)
+}
+
+// Write adds data to the hash. It returns len(data) and never fails.
+func (s *Sum64a) Write(data []byte) int cant {
+	hash := *s
+	for _, c := range data {
+		hash ^= Sum64a(c)
+		hash *= prime64
+	}
+	*s = hash
+	return len(data)
+}
+
+// Write adds data to the hash. It returns len(data) and never fails.
+func (s *Sum128) Write(data []byte) int cant {
+	for _, c := range data {
+		// Compute the multiplication
+		s0, s1 := bits.Mul64(prime128Lower, s[1])
+		s0 += s[1]<<prime128Shift + prime128Lower*s[0]
+		// Update the values
+		s[1] = s1
+		s[0] = s0
+		s[1] ^= uint64(c)
+	}
+	return len(data)
+}
+
+// Write adds data to the hash. It returns len(data) and never fails.
+func (s *Sum128a) Write(data []byte) int cant {
+	for _, c := range data {
+		s[1] ^= uint64(c)
+		// Compute the multiplication
+		s0, s1 := bits.Mul64(prime128Lower, s[1])
+		s0 += s[1]<<prime128Shift + prime128Lower*s[0]
+		// Update the values
+		s[1] = s1
+		s[0] = s0
+	}
+	return len(data)
+}
+
+// Size returns the number of bytes that Sum appends, 4.
+func (s *Sum32) Size() int { return 4 }
+
+// Size returns the number of bytes that Sum appends, 4.
+func (s *Sum32a) Size() int { return 4 }
+
+// Size returns the number of bytes that Sum appends, 8.
+func (s *Sum64) Size() int { return 8 }
+
+// Size returns the number of bytes that Sum appends, 8.
+func (s *Sum64a) Size() int { return 8 }
+
+// Size returns the number of bytes that Sum appends, 16.
+func (s *Sum128) Size() int { return 16 }
+
+// Size returns the number of bytes that Sum appends, 16.
+func (s *Sum128a) Size() int { return 16 }
+
+// BlockSize returns the block size of the hash, 1.
+func (s *Sum32) BlockSize() int { return 1 }
+
+// BlockSize returns the block size of the hash, 1.
+func (s *Sum32a) BlockSize() int { return 1 }
+
+// BlockSize returns the block size of the hash, 1.
+func (s *Sum64) BlockSize() int { return 1 }
+
+// BlockSize returns the block size of the hash, 1.
+func (s *Sum64a) BlockSize() int { return 1 }
+
+// BlockSize returns the block size of the hash, 1.
+func (s *Sum128) BlockSize() int { return 1 }
+
+// BlockSize returns the block size of the hash, 1.
+func (s *Sum128a) BlockSize() int { return 1 }
+
+// Sum appends the hash to in, the most significant byte first, and
+// returns the extended array. It does not change the state. The array grows
+// through the allocator that it holds; Sum(nil) is a new one from
+// context.allocator.
+func (s *Sum32) Sum(in [dynamic]byte) [dynamic]byte {
+	v := uint32(*s)
+	return byteorder.BEAppendUint32(in, v)
+}
+
+// Sum appends the hash to in, the most significant byte first, and
+// returns the extended array. It does not change the state. The array grows
+// through the allocator that it holds; Sum(nil) is a new one from
+// context.allocator.
+func (s *Sum32a) Sum(in [dynamic]byte) [dynamic]byte {
+	v := uint32(*s)
+	return byteorder.BEAppendUint32(in, v)
+}
+
+// Sum appends the hash to in, the most significant byte first, and
+// returns the extended array. It does not change the state. The array grows
+// through the allocator that it holds; Sum(nil) is a new one from
+// context.allocator.
+func (s *Sum64) Sum(in [dynamic]byte) [dynamic]byte {
+	v := uint64(*s)
+	return byteorder.BEAppendUint64(in, v)
+}
+
+// Sum appends the hash to in, the most significant byte first, and
+// returns the extended array. It does not change the state. The array grows
+// through the allocator that it holds; Sum(nil) is a new one from
+// context.allocator.
+func (s *Sum64a) Sum(in [dynamic]byte) [dynamic]byte {
+	v := uint64(*s)
+	return byteorder.BEAppendUint64(in, v)
+}
+
+// Sum appends the hash to in, the most significant byte first, and
+// returns the extended array. It does not change the state. The array grows
+// through the allocator that it holds; Sum(nil) is a new one from
+// context.allocator.
+func (s *Sum128) Sum(in [dynamic]byte) [dynamic]byte {
+	ret := byteorder.BEAppendUint64(in, s[0])
+	return byteorder.BEAppendUint64(ret, s[1])
+}
+
+// Sum appends the hash to in, the most significant byte first, and
+// returns the extended array. It does not change the state. The array grows
+// through the allocator that it holds; Sum(nil) is a new one from
+// context.allocator.
+func (s *Sum128a) Sum(in [dynamic]byte) [dynamic]byte {
+	ret := byteorder.BEAppendUint64(in, s[0])
+	return byteorder.BEAppendUint64(ret, s[1])
+}
+
+const (
+	magic32          = "fnv\x01"
+	magic32a         = "fnv\x02"
+	magic64          = "fnv\x03"
+	magic64a         = "fnv\x04"
+	magic128         = "fnv\x05"
+	magic128a        = "fnv\x06"
+	marshaledSize32  = len(magic32) + 4
+	marshaledSize64  = len(magic64) + 8
+	marshaledSize128 = len(magic128) + 8*2
+)
+
+// AppendBinary appends the state of the hash to b and returns the
+// extended array. It never fails.
+func (s *Sum32) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, magic32...)
+	b = byteorder.BEAppendUint32(b, uint32(*s))
+	return b
+}
+
+// MarshalBinary returns the state of the hash. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (s *Sum32) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize32, a))
+	return b[:]
+}
+
+// AppendBinary appends the state of the hash to b and returns the
+// extended array. It never fails.
+func (s *Sum32a) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, magic32a...)
+	b = byteorder.BEAppendUint32(b, uint32(*s))
+	return b
+}
+
+// MarshalBinary returns the state of the hash. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (s *Sum32a) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize32, a))
+	return b[:]
+}
+
+// AppendBinary appends the state of the hash to b and returns the
+// extended array. It never fails.
+func (s *Sum64) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, magic64...)
+	b = byteorder.BEAppendUint64(b, uint64(*s))
+	return b
+}
+
+// MarshalBinary returns the state of the hash. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (s *Sum64) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize64, a))
+	return b[:]
+}
+
+// AppendBinary appends the state of the hash to b and returns the
+// extended array. It never fails.
+func (s *Sum64a) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, magic64a...)
+	b = byteorder.BEAppendUint64(b, uint64(*s))
+	return b
+}
+
+// MarshalBinary returns the state of the hash. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (s *Sum64a) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize64, a))
+	return b[:]
+}
+
+// AppendBinary appends the state of the hash to b and returns the
+// extended array. It never fails.
+func (s *Sum128) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, magic128...)
+	b = byteorder.BEAppendUint64(b, s[0])
+	b = byteorder.BEAppendUint64(b, s[1])
+	return b
+}
+
+// MarshalBinary returns the state of the hash. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (s *Sum128) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize128, a))
+	return b[:]
+}
+
+// AppendBinary appends the state of the hash to b and returns the
+// extended array. It never fails.
+func (s *Sum128a) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, magic128a...)
+	b = byteorder.BEAppendUint64(b, s[0])
+	b = byteorder.BEAppendUint64(b, s[1])
+	return b
+}
+
+// MarshalBinary returns the state of the hash. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (s *Sum128a) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize128, a))
+	return b[:]
+}
+
+// hasMagic reports whether b starts with magic.
+func hasMagic(b []byte, magic string) bool {
+	if len(b) < len(magic) {
+		return false
+	}
+	for i := range len(magic) {
+		if b[i] != magic[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or
+// AppendBinary of a Sum32 gave. It fails with InvalidIdentifier when b does
+// not start as such a state does, and with InvalidSize when b has not its
+// length; the hash is then as before.
+func (s *Sum32) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+	if !hasMagic(b, magic32) {
+		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
+	}
+	if len(b) != marshaledSize32 {
+		fail InvalidSize("hash/fnv: invalid hash state size", size: len(b), want: marshaledSize32)
+	}
+	*s = Sum32(byteorder.BEUint32(b[4:]))
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or
+// AppendBinary of a Sum32a gave. It fails with InvalidIdentifier when b does
+// not start as such a state does, and with InvalidSize when b has not its
+// length; the hash is then as before.
+func (s *Sum32a) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+	if !hasMagic(b, magic32a) {
+		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
+	}
+	if len(b) != marshaledSize32 {
+		fail InvalidSize("hash/fnv: invalid hash state size", size: len(b), want: marshaledSize32)
+	}
+	*s = Sum32a(byteorder.BEUint32(b[4:]))
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or
+// AppendBinary of a Sum64 gave. It fails with InvalidIdentifier when b does
+// not start as such a state does, and with InvalidSize when b has not its
+// length; the hash is then as before.
+func (s *Sum64) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+	if !hasMagic(b, magic64) {
+		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
+	}
+	if len(b) != marshaledSize64 {
+		fail InvalidSize("hash/fnv: invalid hash state size", size: len(b), want: marshaledSize64)
+	}
+	*s = Sum64(byteorder.BEUint64(b[4:]))
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or
+// AppendBinary of a Sum64a gave. It fails with InvalidIdentifier when b does
+// not start as such a state does, and with InvalidSize when b has not its
+// length; the hash is then as before.
+func (s *Sum64a) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+	if !hasMagic(b, magic64a) {
+		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
+	}
+	if len(b) != marshaledSize64 {
+		fail InvalidSize("hash/fnv: invalid hash state size", size: len(b), want: marshaledSize64)
+	}
+	*s = Sum64a(byteorder.BEUint64(b[4:]))
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or
+// AppendBinary of a Sum128 gave. It fails with InvalidIdentifier when b does
+// not start as such a state does, and with InvalidSize when b has not its
+// length; the hash is then as before.
+func (s *Sum128) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+	if !hasMagic(b, magic128) {
+		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
+	}
+	if len(b) != marshaledSize128 {
+		fail InvalidSize("hash/fnv: invalid hash state size", size: len(b), want: marshaledSize128)
+	}
+	s[0] = byteorder.BEUint64(b[4:])
+	s[1] = byteorder.BEUint64(b[12:])
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or
+// AppendBinary of a Sum128a gave. It fails with InvalidIdentifier when b does
+// not start as such a state does, and with InvalidSize when b has not its
+// length; the hash is then as before.
+func (s *Sum128a) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+	if !hasMagic(b, magic128a) {
+		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
+	}
+	if len(b) != marshaledSize128 {
+		fail InvalidSize("hash/fnv: invalid hash state size", size: len(b), want: marshaledSize128)
+	}
+	s[0] = byteorder.BEUint64(b[4:])
+	s[1] = byteorder.BEUint64(b[12:])
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and
+// needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *Sum32) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(Sum32, a)
+	*r = *d
+	return r
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and
+// needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *Sum32a) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(Sum32a, a)
+	*r = *d
+	return r
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and
+// needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *Sum64) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(Sum64, a)
+	*r = *d
+	return r
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and
+// needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *Sum64a) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(Sum64a, a)
+	*r = *d
+	return r
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and
+// needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *Sum128) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(Sum128, a)
+	*r = *d
+	return r
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and
+// needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *Sum128a) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(Sum128a, a)
+	*r = *d
+	return r
+}

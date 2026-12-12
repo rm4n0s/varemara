@@ -1,0 +1,260 @@
+package fnv
+
+import (
+	"hash"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Tests that are written for Varemara: the routes of the tags, the memory,
+// and a hash as an io.Writer.
+
+// checkSize looks at the metadata of an InvalidSize.
+func checkSize(t *testing.T, err error, size, want int) {
+	s, ok := err.Int("size")
+	w, ok2 := err.Int("want")
+	if !ok || !ok2 || s != int64(size) || w != int64(want) {
+		t.Errorf("size %d, want %d; want %d and %d", s, w, size, want)
+	}
+}
+
+func TestTags32(t *testing.T) {
+	h := New32()
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	before := h
+	state, err := h.MarshalBinary(context.temp)
+	if err != nil || len(state) != 8 {
+		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	}
+	err2 := h.UnmarshalBinary(state[:3])
+	if err2 == nil || !err2.HasRoute(Sum32.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("a state of 3 bytes: %v", err2)
+	}
+	err3 := h.UnmarshalBinary(state[:len(state)-1])
+	if err3 == nil || !err3.HasRoute(Sum32.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err3)
+	} else {
+		checkSize(t, err3, 7, 8)
+	}
+	state[3] = 7 // no hash of the package has this number
+	err4 := h.UnmarshalBinary(state)
+	if err4 == nil || !err4.HasRoute(Sum32.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("another identifier: %v", err4)
+	}
+	if h != before {
+		t.Errorf("an UnmarshalBinary that failed changed the hash")
+	}
+}
+
+func TestTags32a(t *testing.T) {
+	h := New32a()
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	before := h
+	state, err := h.MarshalBinary(context.temp)
+	if err != nil || len(state) != 8 {
+		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	}
+	err2 := h.UnmarshalBinary(state[:3])
+	if err2 == nil || !err2.HasRoute(Sum32a.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("a state of 3 bytes: %v", err2)
+	}
+	err3 := h.UnmarshalBinary(state[:len(state)-1])
+	if err3 == nil || !err3.HasRoute(Sum32a.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err3)
+	} else {
+		checkSize(t, err3, 7, 8)
+	}
+	state[3] = 7 // no hash of the package has this number
+	err4 := h.UnmarshalBinary(state)
+	if err4 == nil || !err4.HasRoute(Sum32a.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("another identifier: %v", err4)
+	}
+	if h != before {
+		t.Errorf("an UnmarshalBinary that failed changed the hash")
+	}
+}
+
+func TestTags64(t *testing.T) {
+	h := New64()
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	before := h
+	state, err := h.MarshalBinary(context.temp)
+	if err != nil || len(state) != 12 {
+		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	}
+	err2 := h.UnmarshalBinary(state[:3])
+	if err2 == nil || !err2.HasRoute(Sum64.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("a state of 3 bytes: %v", err2)
+	}
+	err3 := h.UnmarshalBinary(state[:len(state)-1])
+	if err3 == nil || !err3.HasRoute(Sum64.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err3)
+	} else {
+		checkSize(t, err3, 11, 12)
+	}
+	state[3] = 7 // no hash of the package has this number
+	err4 := h.UnmarshalBinary(state)
+	if err4 == nil || !err4.HasRoute(Sum64.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("another identifier: %v", err4)
+	}
+	if h != before {
+		t.Errorf("an UnmarshalBinary that failed changed the hash")
+	}
+}
+
+func TestTags64a(t *testing.T) {
+	h := New64a()
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	before := h
+	state, err := h.MarshalBinary(context.temp)
+	if err != nil || len(state) != 12 {
+		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	}
+	err2 := h.UnmarshalBinary(state[:3])
+	if err2 == nil || !err2.HasRoute(Sum64a.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("a state of 3 bytes: %v", err2)
+	}
+	err3 := h.UnmarshalBinary(state[:len(state)-1])
+	if err3 == nil || !err3.HasRoute(Sum64a.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err3)
+	} else {
+		checkSize(t, err3, 11, 12)
+	}
+	state[3] = 7 // no hash of the package has this number
+	err4 := h.UnmarshalBinary(state)
+	if err4 == nil || !err4.HasRoute(Sum64a.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("another identifier: %v", err4)
+	}
+	if h != before {
+		t.Errorf("an UnmarshalBinary that failed changed the hash")
+	}
+}
+
+func TestTags128(t *testing.T) {
+	h := New128()
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	before := h
+	state, err := h.MarshalBinary(context.temp)
+	if err != nil || len(state) != 20 {
+		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	}
+	err2 := h.UnmarshalBinary(state[:3])
+	if err2 == nil || !err2.HasRoute(Sum128.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("a state of 3 bytes: %v", err2)
+	}
+	err3 := h.UnmarshalBinary(state[:len(state)-1])
+	if err3 == nil || !err3.HasRoute(Sum128.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err3)
+	} else {
+		checkSize(t, err3, 19, 20)
+	}
+	state[3] = 7 // no hash of the package has this number
+	err4 := h.UnmarshalBinary(state)
+	if err4 == nil || !err4.HasRoute(Sum128.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("another identifier: %v", err4)
+	}
+	if h != before {
+		t.Errorf("an UnmarshalBinary that failed changed the hash")
+	}
+}
+
+func TestTags128a(t *testing.T) {
+	h := New128a()
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	before := h
+	state, err := h.MarshalBinary(context.temp)
+	if err != nil || len(state) != 20 {
+		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	}
+	err2 := h.UnmarshalBinary(state[:3])
+	if err2 == nil || !err2.HasRoute(Sum128a.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("a state of 3 bytes: %v", err2)
+	}
+	err3 := h.UnmarshalBinary(state[:len(state)-1])
+	if err3 == nil || !err3.HasRoute(Sum128a.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err3)
+	} else {
+		checkSize(t, err3, 19, 20)
+	}
+	state[3] = 7 // no hash of the package has this number
+	err4 := h.UnmarshalBinary(state)
+	if err4 == nil || !err4.HasRoute(Sum128a.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("another identifier: %v", err4)
+	}
+	if h != before {
+		t.Errorf("an UnmarshalBinary that failed changed the hash")
+	}
+}
+
+// What the functions allocate is freed as their comments say: the tests run
+// under an allocator that reports what is left.
+func TestMemory(t *testing.T) {
+	h32, h32a, h64, h64a, h128, h128a := New32(), New32a(), New64(), New64a(), New128(), New128a()
+	for _, h := range []hash.Hash{&h32, &h32a, &h64, &h64a, &h128, &h128a} {
+		_, _ = io.WriteString(h, "abc")
+		sum := h.Sum(nil)
+		if len(sum) != h.Size() {
+			t.Errorf("len(Sum(nil)) = %d, want %d", len(sum), h.Size())
+		}
+
+		state, err := h.(binaryState).MarshalBinary()
+		if err != nil {
+			t.Fatalf("MarshalBinary: %v", err)
+		}
+		if len(state) != len(sum)+4 {
+			t.Errorf("len(MarshalBinary()) = %d, want %d", len(state), len(sum)+4)
+		}
+		free(state)
+
+		c, err2 := h.(hash.Cloner).Clone()
+		if err2 != nil {
+			t.Fatalf("Clone: %v", err2)
+		}
+		_, _ = io.WriteString(c, "d")
+		sum2, sum3 := sumOf(c), sumOf(h)
+		if text(sum2) == text(sum3) || text(sum3) != text(sum[:]) {
+			t.Errorf("a Write to the clone changed the hash")
+		}
+		hash.Free(c)
+		free(sum)
+	}
+}
+
+// text returns the bytes of b as a string of context.temp.
+func text(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// Making a hash, writing to it and reading its sum takes no memory.
+func TestNoMemory(t *testing.T) {
+	data := strings.Bytes("no memory", context.temp)
+	counting := mem.NewFailing(0)
+	context.allocator = counting.Allocator()
+	h32, h32a, h64, h64a, h128, h128a := New32(), New32a(), New64(), New64a(), New128(), New128a()
+	for _, h := range []hash.Hash{&h32, &h32a, &h64, &h64a, &h128, &h128a} {
+		_, _ = h.Write(data)
+	}
+	d := h32a // a copy is a clone
+	_, _ = d.Write(data)
+	if d.Sum32() == h32a.Sum32() {
+		t.Errorf("a copy of a hash is not a hash of its own")
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+}
+
+// The address of a hash is an io.Writer.
+func TestCopy(t *testing.T) {
+	data := strings.Repeat("how many bytes are these?", 5000, context.temp)
+	h, h2 := New64a(), New64a()
+	r := strings.NewReader(data)
+	n, err := io.Copy(&h, &r)
+	if err != nil || n != int64(len(data)) {
+		t.Fatalf("io.Copy = %d, %v, want %d", n, err, len(data))
+	}
+	_, _ = h2.Write(strings.Bytes(data, context.temp))
+	if h.Sum64() != h2.Sum64() {
+		t.Errorf("after io.Copy: 0x%x, want 0x%x", h.Sum64(), h2.Sum64())
+	}
+}

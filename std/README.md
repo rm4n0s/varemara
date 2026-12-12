@@ -43,6 +43,13 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `container/heap` | 1 | Go 1.27.3, all of it; `Interface[T]` has the type of the elements, and `Pop` and `Remove` name it: `heap.Pop[int](h)`. Nothing allocates | 6 / 0 / 0 of 6 | 11, and the program `testdata/run/11.23-heap` |
 | `container/list` | 1 | Go 1.27.3, all of it, with `List[T]` and `Element[T]`; a list keeps the allocator of its elements and has `Free`; `Remove` returns the value and frees the element | 20 / 0 / 0 of 20 | 18, and the program `testdata/run/11.23-list` |
 | `container/ring` | 1 | Go 1.27.3, all of it, with `Ring[T]`; every element knows its allocator, and `Free` gives a whole ring back | 9 / 0 / 0 of 9 | 15, and the program `testdata/run/11.23-ring` |
+| `hash` | 1 | Go 1.27.3, without `hash/maphash`; `Sum` works on a dynamic array, `Clone` takes an allocator, and `hash.Free` frees a clone that is only known by its interface | 5 / 0 / 0 of 5 | 2, and the programs `testdata/run/11.24-hash` and `11.24-no-memory` |
+| `hash/crc32` | 1 | Go 1.27.3, its Go code; `New` returns a `Digest`, a value without memory whose address is a `hash.Hash32`; the tables of the two known polynomials are variables of the package, filled at first use | 12 / 0 / 0 of 12 | 17, and the program `testdata/run/11.24-crc-loop` |
+| `hash/crc64` | 1 | Go 1.27.3, all of it; as `hash/crc32` | 8 / 0 / 0 of 8 | 9 |
+| `hash/adler32` | 1 | Go 1.27.3, all of it; `New` returns a value | 3 / 0 / 0 of 3 | 8 |
+| `hash/fnv` | 1 | Go 1.27.3, all of it; the six hashes are values of the types `Sum32` to `Sum128a` | 6 / 0 / 0 of 6 | 23 |
+| `internal/byteorder` | 1 | Go 1.27.3, all of it: the numbers of the states of the hashes as bytes | 18 / 0 / 0 of 18 | 3 |
+| `internal/testhash` | 1 | Go 1.27.3, `hash.go`: the test that every hash passes | 3 / 0 / 0 of 3 | 1 |
 | `cmp` | 1 | Go 1.27.3 | 4 / 0 / 0 of 4 | 3 |
 | `slices` | 1 | Go 1.27.3, without `iter.go`; `Insert`, `Replace` and `Grow` on a dynamic array | 31 / 9 / 0 of 40 | 49, and 16 programs `testdata/run/11.7-*` |
 | `maps` | 1 | Go 1.27.3; `Keys` and `Values` return slices, in the order of the map | 7 / 3 / 0 of 10 | 12, and the program `testdata/run/11.8-copy-nil` |

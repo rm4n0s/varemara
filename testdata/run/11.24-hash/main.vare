@@ -1,0 +1,128 @@
+// The packages hash/crc32, hash/crc64, hash/adler32 and hash/fnv from a
+// program: the checksums of data of many lengths, a hash as the writer of
+// io.Copy, and a state that is saved and read again. The lines of this
+// program are the lines that the same program prints in Go 1.27.3.
+package main
+
+import (
+	"fmt"
+	"hash"
+	"hash/adler32"
+	"hash/crc32"
+	"hash/crc64"
+	"hash/fnv"
+	"io"
+	"strings"
+)
+
+// A file is a name and what the checksums of its contents are.
+type file struct {
+	name string
+	crc  crc32.Digest
+}
+
+// show writes data to h in pieces of the given size and prints the sum.
+func show(name string, h hash.Hash, data []byte, piece int) {
+	h.Reset()
+	for p := data; len(p) > 0; {
+		n := piece
+		if n > len(p) {
+			n = len(p)
+		}
+		_, _ = h.Write(p[:n])
+		p = p[n:]
+	}
+	sum := h.Sum(nil)
+	defer free(sum)
+	fmt.Printf("%-8s %2d/%d %x\n", name, h.Size(), h.BlockSize(), sum[:])
+}
+
+func main() {
+	// Bytes of a small generator, the same in both programs.
+	data := make([]byte, 20000)
+	defer free(data)
+	x := uint32(1)
+	for i := range data {
+		x = x*1664525 + 1013904223
+		data[i] = byte(x >> 24)
+	}
+
+	koopman := crc32.MakeTable(crc32.Koopman)
+	defer free(koopman)
+	random := crc64.MakeTable(0x777)
+	defer free(random)
+
+	ieee, castagnoli, koop := crc32.NewIEEE(), crc32.New(crc32.MakeTable(crc32.Castagnoli)), crc32.New(koopman)
+	iso, ecma, other := crc64.New(crc64.MakeTable(crc64.ISO)), crc64.New(crc64.MakeTable(crc64.ECMA)), crc64.New(random)
+	adler := adler32.New()
+	f32, f32a, f64, f64a, f128, f128a := fnv.New32(), fnv.New32a(), fnv.New64(), fnv.New64a(), fnv.New128(), fnv.New128a()
+	hashes := []struct {
+		name string
+		h    hash.Hash
+	}{
+		{"ieee", &ieee}, {"castagno", &castagnoli}, {"koopman", &koop},
+		{"iso", &iso}, {"ecma", &ecma}, {"0x777", &other},
+		{"adler32", &adler},
+		{"fnv32", &f32}, {"fnv32a", &f32a}, {"fnv64", &f64}, {"fnv64a", &f64a}, {"fnv128", &f128}, {"fnv128a", &f128a},
+	}
+	for _, size := range []int{0, 9, 100, 20000} {
+		fmt.Printf("%d bytes\n", size)
+		for _, e := range hashes {
+			show(e.name, e.h, data[:size], 4099)
+		}
+	}
+
+	// Every length from 0 to 3000, at eight offsets: one line for all of them.
+	all := fnv.New64a()
+	for n := 0; n <= 3000; n += 7 {
+		for off := 0; off < 8; off++ {
+			p := data[off : off+n]
+			_, _ = fmt.Fprintf(&all, "%d %d %08x %08x %08x %016x %016x %016x %08x\n", n, off,
+				crc32.ChecksumIEEE(p), crc32.Checksum(p, crc32.MakeTable(crc32.Castagnoli)), crc32.Checksum(p, koopman),
+				crc64.Checksum(p, crc64.MakeTable(crc64.ISO)), crc64.Checksum(p, crc64.MakeTable(crc64.ECMA)), crc64.Checksum(p, random),
+				adler32.Checksum(p))
+			freeAll(context.temp)
+		}
+	}
+	fmt.Printf("all lengths %016x\n", all.Sum64())
+
+	// A hash is a writer.
+	files := []file{{name: "one"}, {name: "two"}}
+	for i := range files {
+		f := &files[i]
+		f.crc = crc32.NewIEEE()
+		r := strings.NewReader("the contents of a file\n")
+		n, err := io.Copy(&f.crc, io.LimitReader(&r, int64(10+i), context.temp))
+		if err != nil {
+			fmt.Println("copy:", err)
+		}
+		fmt.Printf("%s: %d bytes, crc32 %08x\n", f.name, n, f.crc.Sum32())
+	}
+
+	// A state that is saved and read again, and one that does not fit.
+	first := crc32.NewIEEE()
+	_, _ = io.WriteString(&first, "The tunneling gopher digs downwards, ")
+	state, err := first.MarshalBinary()
+	if err != nil {
+		fmt.Println("marshal:", err)
+	}
+	defer free(state)
+	fmt.Printf("state %x\n", state)
+	second := crc32.NewIEEE()
+	if err := second.UnmarshalBinary(state); err != nil {
+		fmt.Println("unmarshal:", err)
+	}
+	_, _ = io.WriteString(&first, "unaware of what he will find.")
+	_, _ = io.WriteString(&second, "unaware of what he will find.")
+	fmt.Printf("%08x %t\n", first.Sum32(), first.Sum32() == second.Sum32())
+
+	if err := castagnoli.UnmarshalBinary(state); err != nil {
+		fmt.Println(err)
+	}
+	if err := second.UnmarshalBinary(state[:5]); err != nil {
+		fmt.Println(err)
+	}
+	if err := adler.UnmarshalBinary(state); err != nil {
+		fmt.Println(err)
+	}
+}

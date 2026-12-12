@@ -1,0 +1,293 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/crc64/crc64.go.
+
+// Package crc64 implements the 64-bit cyclic redundancy check, or CRC-64,
+// checksum. See https://en.wikipedia.org/wiki/Cyclic_redundancy_check for
+// information.
+package crc64
+
+import (
+	"hash"
+	"internal/byteorder"
+	"mem"
+	"sync"
+)
+
+// The size of a CRC-64 checksum in bytes.
+const Size = 8
+
+// Predefined polynomials.
+const (
+	// The ISO polynomial, defined in ISO 3309 and used in HDLC.
+	ISO = 0xD800000000000000
+
+	// The ECMA polynomial, defined in ECMA 182.
+	ECMA = 0xC96C5795D7870F42
+)
+
+// Table is a 256-word table representing the polynomial for efficient processing.
+type Table [256]uint64
+
+// The tables of the two polynomials, which are filled at their first use,
+// once. They are variables of the package and live as long as the program;
+// Go takes them from the heap, also once.
+var (
+	slicing8TableISO  [8]Table
+	slicing8TableECMA [8]Table
+)
+
+var slicing8TablesOnce sync.Once
+
+func buildSlicing8TablesOnce() { slicing8TablesOnce.Do(buildSlicing8Tables) }
+
+func buildSlicing8Tables() {
+	populateTable(ISO, &slicing8TableISO[0])
+	makeSlicingBy8Table(&slicing8TableISO[0], &slicing8TableISO)
+	populateTable(ECMA, &slicing8TableECMA[0])
+	makeSlicingBy8Table(&slicing8TableECMA[0], &slicing8TableECMA)
+}
+
+// MakeTable returns a [Table] constructed from the specified polynomial.
+// The contents of this [Table] must not be modified.
+//
+// For [ISO] and [ECMA] it is a table of the package, the same at every
+// call, which is never freed. For any other polynomial it allocates: the
+// table is new memory of a, which the caller frees with free(t, a).
+func MakeTable(poly uint64, a mem.Allocator = context.allocator) *Table {
+	buildSlicing8TablesOnce()
+	switch poly {
+	case ISO:
+		return &slicing8TableISO[0]
+	case ECMA:
+		return &slicing8TableECMA[0]
+	default:
+		return makeTable(poly, a)
+	}
+}
+
+// makeTable allocates and constructs a Table for the specified polynomial.
+//
+// Allocates: the table is new memory of a, and is freed with free(t, a).
+func makeTable(poly uint64, a mem.Allocator = context.allocator) *Table {
+	t := new(Table, a)
+	populateTable(poly, t)
+	return t
+}
+
+// populateTable constructs a Table for the specified polynomial in memory
+// that is there: the loop of Go's makeTable.
+func populateTable(poly uint64, t *Table) {
+	for i := 0; i < 256; i++ {
+		crc := uint64(i)
+		for j := 0; j < 8; j++ {
+			if crc&1 == 1 {
+				crc = (crc >> 1) ^ poly
+			} else {
+				crc >>= 1
+			}
+		}
+		t[i] = crc
+	}
+}
+
+// makeSlicingBy8Table fills helperTable, the tables of the slicing-by-8
+// algorithm, from the table t, which may be its first one. Go's returns new
+// memory.
+func makeSlicingBy8Table(t *Table, helperTable *[8]Table) {
+	helperTable[0] = *t
+	for i := 0; i < 256; i++ {
+		crc := t[i]
+		for j := 1; j < 8; j++ {
+			crc = t[crc&0xff] ^ (crc >> 8)
+			helperTable[j][i] = crc
+		}
+	}
+}
+
+// Digest represents the partial evaluation of a checksum.
+// It is made with [New]: the zero value has no table and is not used.
+// The address of a variable of the type is a [hash.Hash64].
+type Digest struct {
+	crc uint64
+	tab *Table
+}
+
+// New creates a new [Digest] computing the CRC-64 checksum using the
+// polynomial represented by the [Table]. Its Sum method will lay the
+// value out in big-endian byte order. The address of the variable that
+// holds it is a [hash.Hash64]. It also has the methods MarshalBinary and
+// UnmarshalBinary to marshal and unmarshal the internal state of the hash.
+//
+// It has no memory of its own: nothing is allocated and nothing is freed.
+// It keeps tab, which must live as long as the hash is used.
+func New(tab *Table) Digest { return Digest{0, tab} }
+
+// Size returns the number of bytes that Sum appends, 8.
+func (d *Digest) Size() int { return Size }
+
+// BlockSize returns the block size of the hash, 1.
+func (d *Digest) BlockSize() int { return 1 }
+
+// Reset sets the checksum to the one of no data. The table stays.
+func (d *Digest) Reset() { d.crc = 0 }
+
+const (
+	magic         = "crc\x02"
+	marshaledSize = len(magic) + 8 + 8
+)
+
+// AppendBinary appends the state of the hash to b and returns the
+// extended array: a sum of the table and the checksum. It never fails.
+func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, magic...)
+	b = byteorder.BEAppendUint64(b, tableSum(d.tab))
+	b = byteorder.BEAppendUint64(b, d.crc)
+	return b
+}
+
+// MarshalBinary returns the state of the hash. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	b := try d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
+	return b[:]
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or
+// AppendBinary gave. It fails with InvalidIdentifier when b does not
+// start as such a state does, with InvalidSize when b has not its length,
+// and with TableMismatch when the state is of a hash with another table;
+// the hash is then as before.
+func (d *Digest) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize, TableMismatch {
+	if !hasMagic(b) {
+		fail InvalidIdentifier("hash/crc64: invalid hash state identifier")
+	}
+	if len(b) != marshaledSize {
+		fail InvalidSize("hash/crc64: invalid hash state size", size: len(b), want: marshaledSize)
+	}
+	if tableSum(d.tab) != byteorder.BEUint64(b[4:]) {
+		fail TableMismatch("hash/crc64: tables do not match")
+	}
+	d.crc = byteorder.BEUint64(b[12:])
+}
+
+// hasMagic reports whether b starts with magic.
+func hasMagic(b []byte) bool {
+	if len(b) < len(magic) {
+		return false
+	}
+	for i := range len(magic) {
+		if b[i] != magic[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and
+// needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(Digest, a)
+	*r = *d
+	return r
+}
+
+func update(crc uint64, tab *Table, p []byte) uint64 {
+	buildSlicing8TablesOnce()
+	crc = ^crc
+	// Table comparison is somewhat expensive, so avoid it for small sizes
+	if len(p) >= 64 {
+		if *tab == slicing8TableECMA[0] {
+			crc, p = slicingUpdate(crc, &slicing8TableECMA, p)
+		} else if *tab == slicing8TableISO[0] {
+			crc, p = slicingUpdate(crc, &slicing8TableISO, p)
+			// For smaller sizes creating extended table takes too much time
+		} else if len(p) >= 2048 {
+			// According to the tests between various x86 and arm CPUs, 2k is a reasonable
+			// threshold for now. This may change in the future.
+			crc, p = extendedUpdate(crc, tab, p)
+		}
+	}
+	// For reminders or small sizes
+	for _, v := range p {
+		crc = tab[byte(crc)^v] ^ (crc >> 8)
+	}
+	return ^crc
+}
+
+// slicingUpdate adds the bytes of p to crc, eight at a time, until at most
+// eight are left, and returns them. In Go it is a loop inside of update.
+func slicingUpdate(crc uint64, helperTable *[8]Table, p []byte) (uint64, []byte) {
+	// Update using slicing-by-8
+	for len(p) > 8 {
+		crc ^= byteorder.LEUint64(p)
+		crc = helperTable[7][crc&0xff] ^
+			helperTable[6][(crc>>8)&0xff] ^
+			helperTable[5][(crc>>16)&0xff] ^
+			helperTable[4][(crc>>24)&0xff] ^
+			helperTable[3][(crc>>32)&0xff] ^
+			helperTable[2][(crc>>40)&0xff] ^
+			helperTable[1][(crc>>48)&0xff] ^
+			helperTable[0][crc>>56]
+		p = p[8:]
+	}
+	return crc, p
+}
+
+// extendedUpdate is slicingUpdate for a table that is none of the package's:
+// the eight tables are made for this call, 16 KB on the stack. It is a
+// function of its own so that no other call has them in its frame.
+func extendedUpdate(crc uint64, tab *Table, p []byte) (uint64, []byte) {
+	var helperTable [8]Table
+	makeSlicingBy8Table(tab, &helperTable)
+	return slicingUpdate(crc, &helperTable, p)
+}
+
+// Update returns the result of adding the bytes in p to the crc.
+func Update(crc uint64, tab *Table, p []byte) uint64 {
+	return update(crc, tab, p)
+}
+
+// Write adds p to the checksum. It returns len(p) and never fails.
+func (d *Digest) Write(p []byte) int cant {
+	d.crc = update(d.crc, d.tab, p)
+	return len(p)
+}
+
+// Sum64 returns the checksum of what was written.
+func (d *Digest) Sum64() uint64 { return d.crc }
+
+// Sum appends the checksum to in, the most significant byte first, and
+// returns the extended array. It does not change the hash. The array grows
+// through the allocator that it holds; Sum(nil) is a new one from
+// context.allocator.
+func (d *Digest) Sum(in [dynamic]byte) [dynamic]byte {
+	s := d.Sum64()
+	in = append(in, byte(s>>56), byte(s>>48), byte(s>>40), byte(s>>32), byte(s>>24), byte(s>>16), byte(s>>8), byte(s))
+	return in
+}
+
+// Checksum returns the CRC-64 checksum of data
+// using the polynomial represented by the [Table].
+func Checksum(data []byte, tab *Table) uint64 { return update(0, tab, data) }
+
+// tableSum returns the ISO checksum of table t.
+func tableSum(t *Table) uint64 {
+	var a [2048]byte
+	b := a[:0]
+	if t != nil {
+		for i, x := range t {
+			byteorder.BEPutUint64(a[8*i:], x)
+		}
+		b = a[:]
+	}
+	return Checksum(b, MakeTable(ISO))
+}

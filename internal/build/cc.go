@@ -54,11 +54,20 @@ const (
 // report shows, and with -g clang works for minutes on where each variable
 // of a long function is after the optimizer (105 seconds for the tests of
 // fmt, 17 with -g1).
+//
+// A release is built without the pass of gcc that looks for loops which
+// work out a CRC, where the compiler has it: gcc 16.2 makes a function that
+// stops with an illegal instruction of the usual loop that fills the table
+// of one (testdata/run/11.24-crc-loop).
 func CCFlags(cc, mode string) []string {
 	flags := append(cgen.Flags(), "-pthread")
 	switch mode {
 	case ModeRelease:
-		return append(flags, "-O2")
+		flags = append(flags, "-O2")
+		if takesFlag(cc, noCRCLoops) {
+			flags = append(flags, noCRCLoops)
+		}
+		return flags
 	case ModeThreads:
 		return append(flags, "-O1", "-g1", "-fsanitize=thread", "-fno-omit-frame-pointer")
 	case ModeSanitize:
@@ -69,6 +78,16 @@ func CCFlags(cc, mode string) []string {
 		return flags
 	}
 	return append(flags, "-O0", "-g")
+}
+
+// noCRCLoops turns off the pass -foptimize-crc of gcc, which is a part of
+// -O2 from gcc 15 on. clang and an older gcc do not know the flag.
+const noCRCLoops = "-fno-optimize-crc"
+
+// takesFlag reports whether cc knows the flag. A compiler that cannot be
+// asked does not get it.
+func takesFlag(cc, flag string) bool {
+	return exec.Command(cc, flag, "-E", "-x", "c", os.DevNull).Run() == nil
 }
 
 // linksUBSan reports whether cc can link a program with

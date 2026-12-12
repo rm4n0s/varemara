@@ -1539,3 +1539,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A gap of the compiler is closed:** `&[]T{...}`, `&[dynamic]T{...}` and `&map[K]V{...}` were accepted by the checker and not lowered (`the compiler cannot lower this`), which step 11.18 had noted.
   - **Eleven golden files were never committed:** `.gitignore` has `*.out`, the name of the outputs of `testdata/cgen`, so the tests of `internal/cgen` failed in a fresh clone. They are in the repository from this step on.
   - **The choices are `docs/QUESTIONS.md` 73.**
+
+## 11.24 `hash`, `hash/crc32`, `hash/crc64`, `hash/adler32`, `hash/fnv`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-11.24-hash
+- **Summary:** Go's hashes without assembly: the interfaces, the checksums, their states as bytes. A hash is a value without memory of its own, whose address is the `hash.Hash`. A release no longer uses the pass of gcc that makes a wrong program of a CRC loop.
+- **Main files:** `std/hash`, `std/hash/{crc32,crc64,adler32,fnv}`, `std/internal/byteorder`, `std/internal/testhash`, each with its tests and `PORT.md`; `internal/build/cc.go` (`-fno-optimize-crc`) with its test; the programs `testdata/run/11.24-hash`, `11.24-no-memory`, `11.24-crc-loop`; `docs/SPEC.md` §16.3, `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`, `docs/QUESTIONS.md` 74.
+- **Tests:** 63: all 30 tests of Go's four hash packages, `TestMarshalHash` with the 9 of its 17 rows whose hashes are here, and 32 of Varemara's own. They pass with gcc and clang, plain, sanitized and optimized. `testdata/run/11.24-hash` prints what the same program prints in Go.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent for the seven packages.**
+  - **A mistake of gcc 16.2.1:** at `-O2` its pass `-foptimize-crc` knows the loop that fills the table of a CRC, and the function that it writes stops with an illegal instruction. The C is well defined, and clang, gcc at `-O0` and gcc with `-fno-optimize-crc` run it. The compiler now gives that flag to a C compiler that knows it. `testdata/run/11.24-crc-loop` has the loops.
+  - **The rows of `TestMarshalHash` for md5, sha1 and sha2** come with those packages.
+  - **For step 25.9:** the plan has vectors for the IEEE polynomial; the Castagnoli one would want the instruction `CRC32` of SSE4.2 (`std/hash/crc32/PORT.md`).
+  - **The choices are `docs/QUESTIONS.md` 74.**

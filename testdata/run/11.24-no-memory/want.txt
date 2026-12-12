@@ -1,0 +1,10 @@
+3057776072 136687812 9215367488564524889 13194422125611053726 4012291852 1998992405 4122542038874303349
+true true true
+allocations: 0
+a table: 1
+and a sum: 2
+and a state: 3
+and a clone: 4
+the clone went on by itself: true
+all freed: 0
+wrong frees: 0

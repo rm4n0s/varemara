@@ -1,0 +1,214 @@
+package crc32
+
+import (
+	"hash"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+	"thread"
+)
+
+// Tests that are written for Varemara: the routes of the tags, the memory,
+// and a hash as an io.Writer.
+
+func TestTags(t *testing.T) {
+	h := NewIEEE()
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	state, err := h.MarshalBinary(context.temp)
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	sum := h.Sum32()
+
+	err2 := h.UnmarshalBinary(state[:3])
+	if err2 == nil || !err2.HasRoute(Digest.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("a state of 3 bytes: %v", err2)
+	}
+	wrong := strings.Bytes("crc\x02\x00\x00\x00\x00\x00\x00\x00\x00", context.temp)
+	err3 := h.UnmarshalBinary(wrong)
+	if err3 == nil || !err3.HasRoute(Digest.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("another identifier: %v", err3)
+	}
+	err4 := h.UnmarshalBinary(nil)
+	if err4 == nil || !err4.HasRoute(Digest.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("no state: %v", err4)
+	}
+	err5 := h.UnmarshalBinary(state[:len(state)-1])
+	if err5 == nil || !err5.HasRoute(Digest.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err5)
+	} else {
+		size, ok := err5.Int("size")
+		want, ok2 := err5.Int("want")
+		if !ok || !ok2 || size != int64(len(state)-1) || want != int64(len(state)) {
+			t.Errorf("a short state: size %d, want %d", size, want)
+		}
+	}
+	other := New(MakeTable(Koopman, context.temp))
+	err6 := other.UnmarshalBinary(state)
+	if err6 == nil || !err6.HasRoute(Digest.UnmarshalBinary.TableMismatch) {
+		t.Errorf("a state of another table: %v", err6)
+	}
+	if h.Sum32() != sum {
+		t.Errorf("an UnmarshalBinary that failed changed the hash")
+	}
+}
+
+// What the functions allocate is freed as their comments say: the tests run
+// under an allocator that reports what is left.
+func TestMemory(t *testing.T) {
+	h := NewIEEE()
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+
+	sum := h.Sum(nil)
+	if len(sum) != h.Size() {
+		t.Errorf("len(Sum(nil)) = %d, want %d", len(sum), h.Size())
+	}
+	free(sum)
+
+	state, err := h.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	if len(state) != marshaledSize {
+		t.Errorf("len(MarshalBinary()) = %d, want %d", len(state), marshaledSize)
+	}
+	free(state)
+
+	c, err2 := h.Clone()
+	if err2 != nil {
+		t.Fatalf("Clone: %v", err2)
+	}
+	_, _ = c.Write(strings.Bytes("d", context.temp))
+	if c.(*Digest).Sum32() == h.Sum32() {
+		t.Errorf("a Write to the clone changed the hash")
+	}
+	hash.Free(c)
+
+	// A table of the package is the same at every call, and is not freed.
+	if MakeTable(IEEE) != IEEETable || MakeTable(Castagnoli) != MakeTable(Castagnoli) {
+		t.Errorf("MakeTable made a second table of the package")
+	}
+	// Any other is new memory.
+	t1, t2 := MakeTable(Koopman), MakeTable(Koopman)
+	if t1 == t2 || *t1 != *t2 {
+		t.Errorf("MakeTable(Koopman) gave one table twice, or two that differ")
+	}
+	free(t1)
+	free(t2)
+}
+
+// Making a hash, writing to it and reading its sum takes no memory (nor does
+// the first use of a table: testdata/run/11.24-no-memory looks at that).
+func TestNoMemory(t *testing.T) {
+	data := strings.Bytes(strings.Repeat("0123456789abcdef", 300, context.temp), context.temp)
+	counting := mem.NewFailing(0)
+	context.allocator = counting.Allocator()
+	_ = MakeTable(IEEE)
+	h := New(MakeTable(Castagnoli))
+	for i := 0; i < 3; i++ {
+		_, _ = h.Write(data)
+	}
+	d := h // a copy is a clone
+	_, _ = d.Write(data)
+	if d.Sum32() == h.Sum32() {
+		t.Errorf("a copy of a hash is not a hash of its own")
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+}
+
+// The address of a hash is an io.Writer.
+func TestCopy(t *testing.T) {
+	text := strings.Repeat("how many bytes are these?", 5000, context.temp)
+	h := NewIEEE()
+	r := strings.NewReader(text)
+	n, err := io.Copy(&h, &r)
+	if err != nil || n != int64(len(text)) {
+		t.Fatalf("io.Copy = %d, %v, want %d", n, err, len(text))
+	}
+	if want := ChecksumIEEE(strings.Bytes(text, context.temp)); h.Sum32() != want {
+		t.Errorf("after io.Copy: 0x%x, want 0x%x", h.Sum32(), want)
+	}
+
+	// Through two writers at once, and through the interface.
+	h2, h3 := h, h
+	h2.Reset()
+	h3.Reset()
+	w := io.MultiWriterIn(context.temp, &h2, &h3)
+	if _, err := io.WriteString(w, text); err != nil {
+		t.Fatalf("io.WriteString: %v", err)
+	}
+	var i hash.Hash32 = &h3
+	if h2.Sum32() != h.Sum32() || i.Sum32() != h.Sum32() {
+		t.Errorf("after a MultiWriter: 0x%x and 0x%x, want 0x%x", h2.Sum32(), i.Sum32(), h.Sum32())
+	}
+}
+
+// The table of table.vare is the one that Go computes.
+func TestIEEETable(t *testing.T) {
+	var tab Table
+	simplePopulateTable(IEEE, &tab)
+	if tab != *IEEETable {
+		t.Errorf("IEEETable is not the table of the IEEE polynomial")
+	}
+}
+
+// Go's ExampleMakeTable, the polynomial of CRC-32Q.
+func TestMakeTableExample(t *testing.T) {
+	crc32q := MakeTable(0xD5828281)
+	defer free(crc32q)
+	if got := Checksum(strings.Bytes("Hello world", context.temp), crc32q); got != 0x2964d064 {
+		t.Errorf("CRC-32Q = %08x, want 2964d064", got)
+	}
+}
+
+// Update goes on from a checksum, with each of the three ways that a table
+// takes: the one of the package (two of them) and the simple one.
+func TestUpdate(t *testing.T) {
+	data := make([]byte, 1000, context.temp)
+	rng := randReader{state: 2}
+	rng.Read(data)
+	for _, poly := range []uint32{IEEE, Castagnoli, Koopman} {
+		tab := MakeTable(poly, context.temp)
+		copied := *tab // not the address that the package knows
+		want := simpleUpdate(0, tab, data)
+		for _, n := range []int{0, 1, 15, 16, 17, 500, 1000} {
+			if got := Update(Update(0, tab, data[:n]), tab, data[n:]); got != want {
+				t.Errorf("poly 0x%x, %d bytes first: 0x%x, want 0x%x", poly, n, got, want)
+			}
+		}
+		if got := Checksum(data, &copied); got != want {
+			t.Errorf("poly 0x%x, a copy of the table: 0x%x, want 0x%x", poly, got, want)
+		}
+	}
+}
+
+// Several threads that use the two polynomials get one table each.
+func TestThreads(t *testing.T) {
+	data := strings.Bytes(strings.Repeat("abc", 100, context.temp), context.temp)
+	want := simpleUpdate(0, simpleMakeTable(Castagnoli, context.temp), data)
+	wantIEEE := simpleUpdate(0, IEEETable, data)
+	var got [4][2]uint32
+	p := &got
+	var threads [4]*thread.Thread
+	for i := range threads {
+		th, err := thread.Start(func() cant {
+			p[i][0] = Checksum(data, MakeTable(Castagnoli))
+			p[i][1] = ChecksumIEEE(data)
+		})
+		if err != nil {
+			t.Fatalf("thread.Start: %v", err)
+		}
+		threads[i] = th
+	}
+	for i := range threads {
+		if err := threads[i].Join(); err != nil {
+			t.Errorf("Join: %v", err)
+		}
+		if got[i][0] != want || got[i][1] != wantIEEE {
+			t.Errorf("thread %d: 0x%x and 0x%x, want 0x%x and 0x%x", i, got[i][0], got[i][1], want, wantIEEE)
+		}
+	}
+}

@@ -1,0 +1,64 @@
+0 bytes
+ieee      4/1 00000000
+castagno  4/1 00000000
+koopman   4/1 00000000
+iso       8/1 0000000000000000
+ecma      8/1 0000000000000000
+0x777     8/1 0000000000000000
+adler32   4/4 00000001
+fnv32     4/1 811c9dc5
+fnv32a    4/1 811c9dc5
+fnv64     8/1 cbf29ce484222325
+fnv64a    8/1 cbf29ce484222325
+fnv128   16/1 6c62272e07bb014262b821756295c58d
+fnv128a  16/1 6c62272e07bb014262b821756295c58d
+9 bytes
+ieee      4/1 18f77807
+castagno  4/1 5b9502b9
+koopman   4/1 9d22abe0
+iso       8/1 fc706e20d44ce630
+ecma      8/1 576b78add034ce2f
+0x777     8/1 fffffffffffffdee
+adler32   4/4 11fa0392
+fnv32     4/1 13c89bbe
+fnv32a    4/1 671849d4
+fnv64     8/1 0ca4e57b87d651fe
+fnv64a    8/1 713214ed287475f4
+fnv128   16/1 4e713ac5ee03b2d5bff103b2405d150e
+fnv128a  16/1 59a954b121049bbf1d343995ca3e2bec
+100 bytes
+ieee      4/1 ae4320e2
+castagno  4/1 ac23b3cc
+koopman   4/1 0aad887a
+iso       8/1 3ec6eab5ab7a861c
+ecma      8/1 21e34f2850d1b8e1
+0x777     8/1 fffffffffffff974
+adler32   4/4 aaaa3277
+fnv32     4/1 cfc325b3
+fnv32a    4/1 a075a147
+fnv64     8/1 ed9c96b0ebc9c333
+fnv64a    8/1 6214e6cf34037f87
+fnv128   16/1 5e6b641115c0cc729876d8e042d5c913
+fnv128a  16/1 90042e60bc51b67edd17b57d7263c0b7
+20000 bytes
+ieee      4/1 c714dd18
+castagno  4/1 80ad5026
+koopman   4/1 5044b234
+iso       8/1 2dd73e1839aed33d
+ecma      8/1 80fb67ea9f0c5748
+0x777     8/1 fffffffffffff915
+adler32   4/4 911edc6d
+fnv32     4/1 c7a7f615
+fnv32a    4/1 0cfba0fd
+fnv64     8/1 25b961493fba4575
+fnv64a    8/1 3d58aa3240ef6c5d
+fnv128   16/1 769418592c87c6fbbeadb13231a4957d
+fnv128a  16/1 ba0c8e47c0313587f32ea4e8db1fe3b5
+all lengths 1ae4a3e9f8925964
+one: 10 bytes, crc32 03a6f702
+two: 11 bytes, crc32 6b679d73
+state 63726301ca87914db77925c3
+c7f0c124 true
+hash/crc32: tables do not match
+hash/crc32: invalid hash state size
+hash/adler32: invalid hash state identifier

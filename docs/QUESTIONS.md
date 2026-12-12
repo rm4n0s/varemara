@@ -1280,3 +1280,18 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What else is possible.**
 - *`Remove` that does not free*, and a `FreeElement`: nearer to Go, and a leak in every program that is moved from Go as it is.
 - *Type arguments worked out from methods*, as Go does: `heap.Pop(h)` would then do. It is a change of SPEC §5.3 and of the checker alone, and would help every generic interface.
+
+## 74. `hash`: what `New` returns, and who frees a clone (2026-12-12, step 11.24)
+
+**The questions.** In Go `crc32.New` returns a `hash.Hash32`, an interface that holds a pointer to memory which nobody frees. Here an interface owns nothing (SPEC §5.1). And `Cloner.Clone` must return an interface, since its caller knows nothing else.
+
+**What I chose.**
+- *`New` returns a value of an exported type*: `h := crc32.NewIEEE()`, and `&h` is the `hash.Hash32` or the `io.Writer` (`io.Copy(&h, r)`). Nothing is allocated or freed, and `d := h` is a copy that goes on by itself. The types are `crc32.Digest`, `crc64.Digest`, `adler32.Digest` and `fnv.Sum32` to `fnv.Sum128a`, which Go does not export: a struct of a program can then have one as a field.
+- *`Clone(a)` makes one block of `a`, and `hash.Free(h, a)` frees a hash that is only known by its interface.* `free` needs a pointer. Every hash that comes later keeps to the rule of the one block.
+- *`MakeTable` returns the table of the package* for the IEEE and the Castagnoli polynomial, as in Go: that one is not freed. Another polynomial is new memory. The comment says so.
+- *`Sum(b)` appends to a dynamic array*: `h.Sum(nil)` is a new one that the caller frees.
+- *The state of a CRC with another table* is the tag `TableMismatch`, besides `InvalidIdentifier` and `InvalidSize`.
+
+**What else is possible.**
+- *`New(a)` that returns a pointer with `Free()`*: one form for a later `sha256` too, whose state is larger. A value serves there as well.
+- *`hash.Free` as a method of `Cloner`*: every hash of a program would have to write it.

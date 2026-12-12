@@ -1,0 +1,181 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/internal/byteorder/byteorder.go.
+
+// Package byteorder provides functions for decoding and encoding
+// little and big endian integer types from/to byte slices.
+package byteorder
+
+// LEUint16 returns the little endian uint16 in the first 2 bytes of b.
+func LEUint16(b []byte) uint16 {
+	_ = b[1] // the one check of the bounds
+	return uint16(b[0]) | uint16(b[1])<<8
+}
+
+// LEPutUint16 writes v to the first 2 bytes of b, little endian.
+func LEPutUint16(b []byte, v uint16) {
+	_ = b[1] // checked before the first byte is written
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+}
+
+// LEAppendUint16 appends the 2 bytes of v to b, little endian, and returns
+// the extended array.
+func LEAppendUint16(b [dynamic]byte, v uint16) [dynamic]byte {
+	b = append(b,
+		byte(v),
+		byte(v>>8),
+	)
+	return b
+}
+
+// LEUint32 returns the little endian uint32 in the first 4 bytes of b.
+func LEUint32(b []byte) uint32 {
+	_ = b[3] // the one check of the bounds
+	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
+}
+
+// LEPutUint32 writes v to the first 4 bytes of b, little endian.
+func LEPutUint32(b []byte, v uint32) {
+	_ = b[3] // checked before the first byte is written
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+	b[2] = byte(v >> 16)
+	b[3] = byte(v >> 24)
+}
+
+// LEAppendUint32 appends the 4 bytes of v to b, little endian, and returns
+// the extended array.
+func LEAppendUint32(b [dynamic]byte, v uint32) [dynamic]byte {
+	b = append(b,
+		byte(v),
+		byte(v>>8),
+		byte(v>>16),
+		byte(v>>24),
+	)
+	return b
+}
+
+// LEUint64 returns the little endian uint64 in the first 8 bytes of b.
+func LEUint64(b []byte) uint64 {
+	_ = b[7] // the one check of the bounds
+	return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+		uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
+}
+
+// LEPutUint64 writes v to the first 8 bytes of b, little endian.
+func LEPutUint64(b []byte, v uint64) {
+	_ = b[7] // checked before the first byte is written
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+	b[2] = byte(v >> 16)
+	b[3] = byte(v >> 24)
+	b[4] = byte(v >> 32)
+	b[5] = byte(v >> 40)
+	b[6] = byte(v >> 48)
+	b[7] = byte(v >> 56)
+}
+
+// LEAppendUint64 appends the 8 bytes of v to b, little endian, and returns
+// the extended array.
+func LEAppendUint64(b [dynamic]byte, v uint64) [dynamic]byte {
+	b = append(b,
+		byte(v),
+		byte(v>>8),
+		byte(v>>16),
+		byte(v>>24),
+		byte(v>>32),
+		byte(v>>40),
+		byte(v>>48),
+		byte(v>>56),
+	)
+	return b
+}
+
+// BEUint16 returns the big endian uint16 in the first 2 bytes of b.
+func BEUint16(b []byte) uint16 {
+	_ = b[1] // the one check of the bounds
+	return uint16(b[1]) | uint16(b[0])<<8
+}
+
+// BEPutUint16 writes v to the first 2 bytes of b, big endian.
+func BEPutUint16(b []byte, v uint16) {
+	_ = b[1] // checked before the first byte is written
+	b[0] = byte(v >> 8)
+	b[1] = byte(v)
+}
+
+// BEAppendUint16 appends the 2 bytes of v to b, big endian, and returns
+// the extended array.
+func BEAppendUint16(b [dynamic]byte, v uint16) [dynamic]byte {
+	b = append(b,
+		byte(v>>8),
+		byte(v),
+	)
+	return b
+}
+
+// BEUint32 returns the big endian uint32 in the first 4 bytes of b.
+func BEUint32(b []byte) uint32 {
+	_ = b[3] // the one check of the bounds
+	return uint32(b[3]) | uint32(b[2])<<8 | uint32(b[1])<<16 | uint32(b[0])<<24
+}
+
+// BEPutUint32 writes v to the first 4 bytes of b, big endian.
+func BEPutUint32(b []byte, v uint32) {
+	_ = b[3] // checked before the first byte is written
+	b[0] = byte(v >> 24)
+	b[1] = byte(v >> 16)
+	b[2] = byte(v >> 8)
+	b[3] = byte(v)
+}
+
+// BEAppendUint32 appends the 4 bytes of v to b, big endian, and returns
+// the extended array.
+func BEAppendUint32(b [dynamic]byte, v uint32) [dynamic]byte {
+	b = append(b,
+		byte(v>>24),
+		byte(v>>16),
+		byte(v>>8),
+		byte(v),
+	)
+	return b
+}
+
+// BEUint64 returns the big endian uint64 in the first 8 bytes of b.
+func BEUint64(b []byte) uint64 {
+	_ = b[7] // the one check of the bounds
+	return uint64(b[7]) | uint64(b[6])<<8 | uint64(b[5])<<16 | uint64(b[4])<<24 |
+		uint64(b[3])<<32 | uint64(b[2])<<40 | uint64(b[1])<<48 | uint64(b[0])<<56
+}
+
+// BEPutUint64 writes v to the first 8 bytes of b, big endian.
+func BEPutUint64(b []byte, v uint64) {
+	_ = b[7] // checked before the first byte is written
+	b[0] = byte(v >> 56)
+	b[1] = byte(v >> 48)
+	b[2] = byte(v >> 40)
+	b[3] = byte(v >> 32)
+	b[4] = byte(v >> 24)
+	b[5] = byte(v >> 16)
+	b[6] = byte(v >> 8)
+	b[7] = byte(v)
+}
+
+// BEAppendUint64 appends the 8 bytes of v to b, big endian, and returns
+// the extended array.
+func BEAppendUint64(b [dynamic]byte, v uint64) [dynamic]byte {
+	b = append(b,
+		byte(v>>56),
+		byte(v>>48),
+		byte(v>>40),
+		byte(v>>32),
+		byte(v>>24),
+		byte(v>>16),
+		byte(v>>8),
+		byte(v),
+	)
+	return b
+}

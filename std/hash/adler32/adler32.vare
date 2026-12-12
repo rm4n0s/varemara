@@ -1,0 +1,175 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/adler32/adler32.go.
+
+// Package adler32 implements the Adler-32 checksum.
+//
+// It is defined in RFC 1950:
+//
+//	Adler-32 is composed of two sums accumulated per byte: s1 is
+//	the sum of all bytes, s2 is the sum of all s1 values. Both sums
+//	are done modulo 65521. s1 is initialized to 1, s2 to zero.  The
+//	Adler-32 checksum is stored as s2*65536 + s1 in most-
+//	significant-byte first (network) order.
+package adler32
+
+import (
+	"hash"
+	"internal/byteorder"
+	"mem"
+)
+
+const (
+	// mod is the largest prime that is less than 65536.
+	mod = 65521
+	// nmax is the largest n such that
+	// 255 * n * (n+1) / 2 + (n+1) * (mod-1) <= 2^32-1.
+	// It is mentioned in RFC 1950 (search for "5552").
+	nmax = 5552
+)
+
+// The size of an Adler-32 checksum in bytes.
+const Size = 4
+
+// Digest represents the partial evaluation of a checksum.
+// The low 16 bits are s1, the high 16 bits are s2.
+// It is made with [New]: its zero value is no start of a checksum.
+// The address of a variable of the type is a [hash.Hash32].
+type Digest uint32
+
+// Reset sets the checksum to the one of no data.
+func (d *Digest) Reset() { *d = 1 }
+
+// New returns a new [Digest] computing the Adler-32 checksum. Its
+// Sum method will lay the value out in big-endian byte order. The
+// address of the variable that holds it is a [hash.Hash32]. It also has
+// the methods MarshalBinary and UnmarshalBinary to marshal and
+// unmarshal the internal state of the hash.
+//
+// It has no memory of its own: nothing is allocated and nothing is freed.
+func New() Digest {
+	var d Digest
+	d.Reset()
+	return d
+}
+
+// Size returns the number of bytes that Sum appends, 4.
+func (d *Digest) Size() int { return Size }
+
+// BlockSize returns the block size of the hash, 4.
+func (d *Digest) BlockSize() int { return 4 }
+
+const (
+	magic         = "adl\x01"
+	marshaledSize = len(magic) + 4
+)
+
+// AppendBinary appends the state of the hash to b and returns the
+// extended array. It never fails.
+func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, magic...)
+	b = byteorder.BEAppendUint32(b, uint32(*d))
+	return b
+}
+
+// MarshalBinary returns the state of the hash. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	b := try d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
+	return b[:]
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or
+// AppendBinary gave. It fails with InvalidIdentifier when b does not
+// start as such a state does, and with InvalidSize when b has not its
+// length; the hash is then as before.
+func (d *Digest) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+	if !hasMagic(b) {
+		fail InvalidIdentifier("hash/adler32: invalid hash state identifier")
+	}
+	if len(b) != marshaledSize {
+		fail InvalidSize("hash/adler32: invalid hash state size", size: len(b), want: marshaledSize)
+	}
+	*d = Digest(byteorder.BEUint32(b[len(magic):]))
+}
+
+// hasMagic reports whether b starts with magic.
+func hasMagic(b []byte) bool {
+	if len(b) < len(magic) {
+		return false
+	}
+	for i := range len(magic) {
+		if b[i] != magic[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and
+// needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(Digest, a)
+	*r = *d
+	return r
+}
+
+// Add p to the running checksum d.
+func update(d Digest, p []byte) Digest {
+	s1, s2 := uint32(d&0xffff), uint32(d>>16)
+	for len(p) > 0 {
+		var q []byte
+		if len(p) > nmax {
+			p, q = p[:nmax], p[nmax:]
+		}
+		for len(p) >= 4 {
+			s1 += uint32(p[0])
+			s2 += s1
+			s1 += uint32(p[1])
+			s2 += s1
+			s1 += uint32(p[2])
+			s2 += s1
+			s1 += uint32(p[3])
+			s2 += s1
+			p = p[4:]
+		}
+		for _, x := range p {
+			s1 += uint32(x)
+			s2 += s1
+		}
+		s1 %= mod
+		s2 %= mod
+		p = q
+	}
+	return Digest(s2<<16 | s1)
+}
+
+// Write adds p to the checksum. It returns len(p) and never fails.
+func (d *Digest) Write(p []byte) int cant {
+	*d = update(*d, p)
+	return len(p)
+}
+
+// Sum32 returns the checksum of what was written.
+func (d *Digest) Sum32() uint32 { return uint32(*d) }
+
+// Sum appends the checksum to in, the most significant byte first, and
+// returns the extended array. It does not change the hash. The array grows
+// through the allocator that it holds; Sum(nil) is a new one from
+// context.allocator.
+func (d *Digest) Sum(in [dynamic]byte) [dynamic]byte {
+	s := uint32(*d)
+	in = append(in, byte(s>>24), byte(s>>16), byte(s>>8), byte(s))
+	return in
+}
+
+// Checksum returns the Adler-32 checksum of data.
+func Checksum(data []byte) uint32 { return uint32(update(1, data)) }

@@ -1,0 +1,173 @@
+package crc64
+
+import (
+	"hash"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Tests that are written for Varemara: the routes of the tags, the memory,
+// and a hash as an io.Writer.
+
+func TestTags(t *testing.T) {
+	h := New(MakeTable(ISO))
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	state, err := h.MarshalBinary(context.temp)
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	sum := h.Sum64()
+
+	err2 := h.UnmarshalBinary(state[:3])
+	if err2 == nil || !err2.HasRoute(Digest.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("a state of 3 bytes: %v", err2)
+	}
+	wrong := strings.Bytes("crc\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00", context.temp)
+	err3 := h.UnmarshalBinary(wrong)
+	if err3 == nil || !err3.HasRoute(Digest.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("another identifier: %v", err3)
+	}
+	err4 := h.UnmarshalBinary(nil)
+	if err4 == nil || !err4.HasRoute(Digest.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("no state: %v", err4)
+	}
+	err5 := h.UnmarshalBinary(state[:len(state)-1])
+	if err5 == nil || !err5.HasRoute(Digest.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err5)
+	} else {
+		size, ok := err5.Int("size")
+		want, ok2 := err5.Int("want")
+		if !ok || !ok2 || size != int64(len(state)-1) || want != int64(len(state)) {
+			t.Errorf("a short state: size %d, want %d", size, want)
+		}
+	}
+	other := New(MakeTable(0x777, context.temp))
+	err6 := other.UnmarshalBinary(state)
+	if err6 == nil || !err6.HasRoute(Digest.UnmarshalBinary.TableMismatch) {
+		t.Errorf("a state of another table: %v", err6)
+	}
+	if h.Sum64() != sum {
+		t.Errorf("an UnmarshalBinary that failed changed the hash")
+	}
+}
+
+// What the functions allocate is freed as their comments say: the tests run
+// under an allocator that reports what is left.
+func TestMemory(t *testing.T) {
+	h := New(MakeTable(ISO))
+	_, _ = h.Write(strings.Bytes("abc", context.temp))
+
+	sum := h.Sum(nil)
+	if len(sum) != h.Size() {
+		t.Errorf("len(Sum(nil)) = %d, want %d", len(sum), h.Size())
+	}
+	free(sum)
+
+	state, err := h.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	if len(state) != marshaledSize {
+		t.Errorf("len(MarshalBinary()) = %d, want %d", len(state), marshaledSize)
+	}
+	free(state)
+
+	c, err2 := h.Clone()
+	if err2 != nil {
+		t.Fatalf("Clone: %v", err2)
+	}
+	_, _ = c.Write(strings.Bytes("d", context.temp))
+	if c.(*Digest).Sum64() == h.Sum64() {
+		t.Errorf("a Write to the clone changed the hash")
+	}
+	hash.Free(c)
+
+	// A table of the package is the same at every call, and is not freed.
+	if MakeTable(ISO) != MakeTable(ISO) || MakeTable(ECMA) != MakeTable(ECMA) {
+		t.Errorf("MakeTable made a second table of the package")
+	}
+	// Any other is new memory.
+	t1, t2 := MakeTable(0x777), MakeTable(0x777)
+	if t1 == t2 || *t1 != *t2 {
+		t.Errorf("MakeTable(0x777) gave one table twice, or two that differ")
+	}
+	free(t1)
+	free(t2)
+}
+
+// Making a hash, writing to it and reading its sum takes no memory (nor does
+// the first use of a table: testdata/run/11.24-no-memory looks at that).
+func TestNoMemory(t *testing.T) {
+	data := strings.Bytes(strings.Repeat("0123456789abcdef", 300, context.temp), context.temp)
+	counting := mem.NewFailing(0)
+	context.allocator = counting.Allocator()
+	_ = MakeTable(ISO)
+	h := New(MakeTable(ECMA))
+	for i := 0; i < 3; i++ {
+		_, _ = h.Write(data)
+	}
+	d := h // a copy is a clone
+	_, _ = d.Write(data)
+	if d.Sum64() == h.Sum64() {
+		t.Errorf("a copy of a hash is not a hash of its own")
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+}
+
+// The address of a hash is an io.Writer.
+func TestCopy(t *testing.T) {
+	text := strings.Repeat("how many bytes are these?", 5000, context.temp)
+	h := New(MakeTable(ISO))
+	r := strings.NewReader(text)
+	n, err := io.Copy(&h, &r)
+	if err != nil || n != int64(len(text)) {
+		t.Fatalf("io.Copy = %d, %v, want %d", n, err, len(text))
+	}
+	if want := Checksum(strings.Bytes(text, context.temp), MakeTable(ISO)); h.Sum64() != want {
+		t.Errorf("after io.Copy: 0x%x, want 0x%x", h.Sum64(), want)
+	}
+
+	// Through two writers at once, and through the interface.
+	h2, h3 := h, h
+	h2.Reset()
+	h3.Reset()
+	w := io.MultiWriterIn(context.temp, &h2, &h3)
+	if _, err := io.WriteString(w, text); err != nil {
+		t.Fatalf("io.WriteString: %v", err)
+	}
+	var i hash.Hash64 = &h3
+	if h2.Sum64() != h.Sum64() || i.Sum64() != h.Sum64() {
+		t.Errorf("after a MultiWriter: 0x%x and 0x%x, want 0x%x", h2.Sum64(), i.Sum64(), h.Sum64())
+	}
+}
+
+// simple is the checksum a byte at a time.
+func simple(crc uint64, tab *Table, p []byte) uint64 {
+	crc = ^crc
+	for _, v := range p {
+		crc = tab[byte(crc)^v] ^ (crc >> 8)
+	}
+	return ^crc
+}
+
+// The two polynomials take the tables of eight from 64 bytes on, and any
+// other from 2048 on; 0x777 is the one of Go's benchmarks.
+func TestLengths(t *testing.T) {
+	data := make([]byte, 5000, context.temp)
+	for i := range data {
+		data[i] = byte(i*i>>3 + 7*i)
+	}
+	for _, poly := range []uint64{ISO, ECMA, 0x777} {
+		tab := MakeTable(poly, context.temp)
+		for _, n := range []int{0, 1, 7, 8, 9, 63, 64, 65, 71, 72, 73, 2047, 2048, 2049, 2055, 2056, 5000} {
+			got, want := Update(0x1234567890abcdef, tab, data[:n]), simple(0x1234567890abcdef, tab, data[:n])
+			if got != want {
+				t.Errorf("poly 0x%x, %d bytes: 0x%x, want 0x%x", poly, n, got, want)
+			}
+		}
+	}
+}

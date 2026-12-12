@@ -1,0 +1,125 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/marshal_test.go.
+
+// Test that the hashes in the standard library implement
+// BinaryMarshaler, BinaryUnmarshaler,
+// and lock in the current representations.
+//
+// In Go this is a test of the package hash. Here a test of hash cannot import
+// the packages of the hashes, which import hash, so it stands in the package
+// of the shared tests. The rows of md5, sha1, sha256 and sha512 are missing
+// until those packages exist.
+
+package testhash
+
+import (
+	"bytes"
+	"hash"
+	"hash/adler32"
+	"hash/crc32"
+	"hash/crc64"
+	"hash/fnv"
+	"mem"
+	"testing"
+)
+
+// binaryState is what Go's encoding.BinaryMarshaler and BinaryUnmarshaler
+// are together. The package encoding does not exist yet.
+type binaryState interface {
+	MarshalBinary(a mem.Allocator = context.allocator) []byte cant
+	UnmarshalBinary(b []byte) cant
+}
+
+// put returns a hash.Hash with the state of h, in memory of context.temp:
+// the New functions return a value. Go's return the interface.
+func put[T any](h T) *T {
+	p := new(T, context.temp)
+	*p = h
+	return p
+}
+
+// fromHex returns the bytes of hexadecimal digits, in memory of context.temp.
+// Go's test has encoding/hex, which does not exist yet.
+func fromHex(s string) []byte {
+	b := make([]byte, len(s)/2, context.temp)
+	for i := range len(s) {
+		c := s[i]
+		if c >= 'a' {
+			c = c - 'a' + 10
+		} else {
+			c -= '0'
+		}
+		b[i/2] = b[i/2]<<4 | c
+	}
+	return b
+}
+
+var marshalTests = []struct {
+	name    string
+	newHash func() hash.Hash
+	golden  string
+}{
+	{"adler32", func() hash.Hash { return put(adler32.New()) }, "61646c01460a789d"},
+	{"crc32", func() hash.Hash { return put(crc32.NewIEEE()) }, "63726301ca87914dc956d3e8"},
+	{"crc64", func() hash.Hash { return put(crc64.New(crc64.MakeTable(crc64.ISO))) }, "6372630273ba8484bbcd5def5d51c83c581695be"},
+	{"fnv32", func() hash.Hash { return put(fnv.New32()) }, "666e760171ba3d77"},
+	{"fnv32a", func() hash.Hash { return put(fnv.New32a()) }, "666e76027439f86f"},
+	{"fnv64", func() hash.Hash { return put(fnv.New64()) }, "666e7603cc64e0e97692c637"},
+	{"fnv64a", func() hash.Hash { return put(fnv.New64a()) }, "666e7604c522af9b0dede66f"},
+	{"fnv128", func() hash.Hash { return put(fnv.New128()) }, "666e760561587a70a0f66d7981dc980e2cabbaf7"},
+	{"fnv128a", func() hash.Hash { return put(fnv.New128a()) }, "666e7606a955802b0136cb67622b461d9f91e6ff"},
+}
+
+func TestMarshalHash(t *testing.T) {
+	for _, tt := range marshalTests {
+		t.Run(tt.name, func(t *testing.T) {
+			golden := fromHex(tt.golden)
+			buf := make([]byte, 256, context.temp)
+			for i := range buf {
+				buf[i] = byte(i)
+			}
+
+			h := tt.newHash()
+			_, _ = h.Write(buf[:256])
+			sum := sumOf(h)
+
+			h2 := tt.newHash()
+			h3 := tt.newHash()
+			const split = 249
+			for i := 0; i < split; i++ {
+				_, _ = h2.Write(buf[i : i+1])
+			}
+			h2m, ok := h2.(binaryState)
+			if !ok {
+				t.Fatalf("Hash does not implement MarshalBinary")
+			}
+			enc, err := h2m.MarshalBinary(context.temp)
+			if err != nil {
+				t.Fatalf("MarshalBinary: %v", err)
+			}
+			if !bytes.Equal(enc, golden) {
+				t.Errorf("MarshalBinary = %x, want %x", enc, golden)
+			}
+			h3u, ok := h3.(binaryState)
+			if !ok {
+				t.Fatalf("Hash does not implement UnmarshalBinary")
+			}
+			if err := h3u.UnmarshalBinary(enc); err != nil {
+				t.Fatalf("UnmarshalBinary: %v", err)
+			}
+			_, _ = h2.Write(buf[split:])
+			_, _ = h3.Write(buf[split:])
+			sum2 := sumOf(h2)
+			sum3 := sumOf(h3)
+			if !bytes.Equal(sum2, sum) {
+				t.Fatalf("Sum after MarshalBinary = %x, want %x", sum2, sum)
+			}
+			if !bytes.Equal(sum3, sum) {
+				t.Fatalf("Sum after UnmarshalBinary = %x, want %x", sum3, sum)
+			}
+		})
+	}
+}

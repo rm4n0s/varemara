@@ -1,0 +1,20 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/crc32/crc32_otherarch.go.
+
+// Go has a file like this one for each processor that it has assembly for
+// (amd64, arm64, loong64, ppc64le, s390x), and this one for the others. Here
+// it is the only one: assembly is not ported (SPEC 17.1), and the versions
+// with vectors come with milestone M25.
+
+package crc32
+
+func archAvailableIEEE() bool                    { return false }
+func archInitIEEE()                              { panic("not available") }
+func archUpdateIEEE(crc uint32, p []byte) uint32 { panic("not available") }
+
+func archAvailableCastagnoli() bool                    { return false }
+func archInitCastagnoli()                              { panic("not available") }
+func archUpdateCastagnoli(crc uint32, p []byte) uint32 { panic("not available") }

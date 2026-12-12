@@ -1,0 +1,72 @@
+// The hashes take no memory, also at the first use of a table of the package:
+// this program gives them an allocator that refuses everything. A table of
+// another polynomial, a sum, a saved state and a clone are the four things
+// that do, and the program frees them.
+package main
+
+import (
+	"hash"
+	"hash/adler32"
+	"hash/crc32"
+	"hash/crc64"
+	"hash/fnv"
+	"mem"
+)
+
+// sums hashes p with every hash of the library.
+func sums(p []byte, none mem.Allocator) {
+	context.allocator = none
+	a := crc32.NewIEEE()
+	b := crc32.New(crc32.MakeTable(crc32.Castagnoli))
+	c := crc64.New(crc64.MakeTable(crc64.ISO))
+	d := crc64.New(crc64.MakeTable(crc64.ECMA))
+	e := adler32.New()
+	f := fnv.New32a()
+	g := fnv.New64a()
+	for _, h := range []hash.Hash{&a, &b, &c, &d, &e, &f, &g} {
+		_, _ = h.Write(p)
+	}
+	println(a.Sum32(), b.Sum32(), c.Sum64(), d.Sum64(), e.Sum32(), f.Sum32(), g.Sum64())
+	println(crc32.ChecksumIEEE(p) == a.Sum32(), crc32.Update(0, crc32.IEEETable, p) == a.Sum32(), adler32.Checksum(p) == e.Sum32())
+}
+
+// blocks says how many blocks are in use.
+func blocks(what string, t *mem.Tracking) { println(what, t.Live()) }
+
+func main() {
+	var data [5000]byte
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	failing := mem.NewFailing(0)
+	sums(data[:], failing.Allocator())
+	println("allocations:", failing.Allocations())
+
+	t := mem.NewTracking()
+	defer t.Destroy()
+	tab := crc32.MakeTable(crc32.Koopman, t)
+	blocks("a table:", t)
+	h := crc32.New(tab)
+	_, _ = h.Write(data[:])
+	sum := h.Sum(make([dynamic]byte, 0, h.Size(), t))
+	blocks("and a sum:", t)
+	state, err := h.MarshalBinary(t)
+	if err != nil {
+		println(err.Message)
+	}
+	blocks("and a state:", t)
+	c, err2 := h.Clone(t)
+	if err2 != nil {
+		println(err2.Message)
+	}
+	blocks("and a clone:", t)
+	_, _ = c.Write(data[:1])
+	println("the clone went on by itself:", c.(*crc32.Digest).Sum32() == crc32.Update(h.Sum32(), tab, data[:1]))
+
+	hash.Free(c, t)
+	free(state, t)
+	free(sum)
+	free(tab, t)
+	blocks("all freed:", t)
+	println("wrong frees:", len(t.BadFrees(context.temp)))
+}

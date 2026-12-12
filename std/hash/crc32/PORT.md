@@ -1,0 +1,84 @@
+# `hash/crc32`, ported
+
+Source: Go 1.27.3, `reference/go/src/hash/crc32` (`crc32.go`, `crc32_generic.go`, `crc32_otherarch.go`, `crc32_test.go`, `example_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+
+The 32-bit cyclic redundancy check, for the polynomials IEEE, Castagnoli, Koopman and any other. All of it is here but Go's versions for particular processors, which call assembly: `crc32_otherarch.vare`, Go's file for a processor without assembly, is the only one of its kind.
+
+`go run ./cmd/portcheck hash/crc32` prints nothing for this package.
+
+## Changed
+
+| Go | Here | Why |
+|---|---|---|
+| `func New(tab *Table) hash.Hash32` | `func New(tab *Table) Digest` | a hash has no memory of its own: the value is returned, and `&h` is the `hash.Hash32` (`std/hash/PORT.md`) |
+| `func NewIEEE() hash.Hash32` | `func NewIEEE() Digest` | the same |
+| `func MakeTable(poly uint32) *Table` | `func MakeTable(poly uint32, a mem.Allocator = context.allocator) *Table` | new memory for a polynomial that is neither `IEEE` nor `Castagnoli` |
+| `digest` | `Digest` | exported, so that a program can name it and its tags |
+| `Sum(in []byte) []byte` | `Sum(in [dynamic]byte) [dynamic]byte` | it appends |
+| `AppendBinary(b []byte) ([]byte, error)` | `AppendBinary(b [dynamic]byte) [dynamic]byte cant` | it appends. It never fails, and has `cant` for the interface of `encoding` to come |
+| `MarshalBinary() ([]byte, error)` | `MarshalBinary(a mem.Allocator = context.allocator) []byte cant` | new memory |
+| `UnmarshalBinary(b []byte) error` | `UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize, TableMismatch` | |
+| `Clone() (hash.Cloner, error)` | `Clone(a mem.Allocator = context.allocator) hash.Cloner cant` | new memory, freed with `hash.Free` |
+
+- **The tables of the package are variables of the package**, filled once at their first use (`sync.Once`), and not blocks of an allocator: the slicing-by-8 tables of the two polynomials (8 KB each) and the table of Castagnoli (1 KB). So no call of `MakeTable(IEEE)`, `New` or `Update` takes memory. `slicingPopulateTable` is the body of Go's `slicingMakeTable` for memory that is there.
+- **`IEEETable` points to constant data** (`table.vare`), which Go computes when the program starts. `TestIEEETable` compares it with the computed one.
+- `castagnoliInitOnce` and `ieeeInitOnce` are functions over a `sync.Once`; Go's `sync.OnceFunc` would be a block of memory here.
+- The state that `MarshalBinary` gives is Go's, byte for byte.
+
+## Left out
+
+| What | Why |
+|---|---|
+| `crc32_amd64.go`, `crc32_arm64.go`, `crc32_loong64.go`, `crc32_ppc64le.go`, `crc32_s390x.go` and their assembly, `gen.go`, `gen_const_ppc64le.go` | assembly is not ported (SPEC §17.1); see "SIMD" |
+
+## Errors and their tags
+
+| Go | Here | Metadata |
+|---|---|---|
+| "hash/crc32: invalid hash state identifier" | the tag `InvalidIdentifier` of `Digest.UnmarshalBinary` | none |
+| "hash/crc32: invalid hash state size" | the tag `InvalidSize` of `Digest.UnmarshalBinary` | `size`, `want` |
+| "hash/crc32: tables do not match" | the tag `TableMismatch` of `Digest.UnmarshalBinary` | none |
+
+## Memory
+
+- `MakeTable(poly, a)` allocates for a polynomial that is neither `IEEE` nor `Castagnoli`: one block of `a`, freed with `free(t, a)`. For those two it returns the table of the package, the same at every call, **which must not be freed**.
+- `MarshalBinary(a)` allocates: freed with `free(b, a)`.
+- `Clone(a)` allocates: one block, freed with `hash.Free(c, a)`.
+- `Sum` and `AppendBinary` append to the array that they are given, through its allocator.
+- Nothing else takes memory. A `Digest` keeps the pointer to its table: free a table after the last use of its hashes.
+
+## SIMD
+
+Loops over bytes:
+
+- `slicingUpdate`: eight bytes at a time through eight tables, for IEEE and Castagnoli. This is the one to replace.
+- `simpleUpdate`: a byte at a time through one table, for other polynomials and for what is left over. Folding with carry-less multiplication works for any polynomial, with constants made from it.
+- `simplePopulateTable` and `slicingPopulateTable` run once for each table.
+- `hasMagic` compares four bytes.
+
+What Go's assembly does:
+
+| File | What it does |
+|---|---|
+| `crc32_amd64.s` | IEEE (`ieeeCLMUL`): folds 64 bytes at a time with PCLMULQDQ, and with AVX-512 and VPCLMULQDQ more at once where the processor has them, after Intel's paper "Fast CRC Computation for Generic Polynomials Using PCLMULQDQ Instruction"; from 64 bytes on, the rest by slicing. Castagnoli (`castagnoliSSE42`, `castagnoliSSE42Triple`): the CRC32 instruction of SSE4.2, eight bytes at a time, and on three parts of the data at once from 504 and from 4032 bytes on, joined through tables |
+| `crc32_arm64.s` | the CRC32 and CRC32C instructions, for the two polynomials |
+| `crc32_loong64.s` | the CRC instructions of LoongArch, for the two polynomials |
+| `crc32_ppc64le.s`, `crc32_table_ppc64le.s` | folding with VPMSUMD, and slicing by 8, for the two polynomials |
+| `crc32_s390x.s` | folding with the vector facility (VGFMAG), for the two polynomials |
+
+Step 25.9 plans IEEE with `simd.CLMul`. The same folding does Castagnoli with other constants; the CRC32 instruction of SSE4.2, which is faster for it, is no function of `simd` in SPEC §5.4.
+
+## Tests
+
+| Go's file | Tests there | Ported | Left out |
+|---|---|---|---|
+| `crc32_test.go` | 9, and 1 benchmark | 9 | the benchmark (step 25.1) |
+| `example_test.go` | 1 example | 1, as `TestMakeTableExample` | |
+
+- All 33 rows of `golden` are here with both checksums and both states.
+- `TestArchIEEE` and `TestArchCastagnoli` end at once, as Go's do on a processor without assembly, where they are skipped.
+- `TestCastagnoliRace` starts a thread where Go's has a goroutine, and joins it.
+- The random numbers of `testCrossCheck` are SplitMix64 with a fixed seed in place of `math/rand`.
+- `TestHashInterface` runs the tests of `std/internal/testhash`.
+
+`varemara_test.vare` has 8 tests, written for this port: `TestTags` (the three tags by their routes, and that a hash stays as it was), `TestMemory`, `TestNoMemory`, `TestCopy` (a hash as the writer of `io.Copy` and of a `MultiWriter`), `TestIEEETable`, `TestMakeTableExample`, `TestUpdate` and `TestThreads`.

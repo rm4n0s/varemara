@@ -1,0 +1,108 @@
+package byteorder
+
+import (
+	"bytes"
+	"testing"
+)
+
+// Go's package has no tests: the packages that use it test it. These are
+// written for Varemara.
+
+// The bytes of 0x0123456789abcdef.
+var little = [8]byte{0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01}
+var big = [8]byte{0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef}
+
+func TestLE(t *testing.T) {
+	if got := LEUint16(little[:2]); got != 0xcdef {
+		t.Errorf("LEUint16 = 0x%x, want 0xcdef", got)
+	}
+	put16 := [10]byte{9: 1}
+	LEPutUint16(put16[1:], 0xcdef)
+	if !bytes.Equal(put16[1:3], little[:2]) || put16[0] != 0 || put16[9] != 1 {
+		t.Errorf("LEPutUint16 wrote %x", put16[:])
+	}
+	app16 := make([dynamic]byte, 1, context.temp)
+	app16 = LEAppendUint16(app16, 0xcdef)
+	if len(app16) != 3 || app16[0] != 0 || !bytes.Equal(app16[1:], little[:2]) {
+		t.Errorf("LEAppendUint16 gave %x", app16[:])
+	}
+	if got := LEUint32(little[:4]); got != 0x89abcdef {
+		t.Errorf("LEUint32 = 0x%x, want 0x89abcdef", got)
+	}
+	put32 := [10]byte{9: 1}
+	LEPutUint32(put32[1:], 0x89abcdef)
+	if !bytes.Equal(put32[1:5], little[:4]) || put32[0] != 0 || put32[9] != 1 {
+		t.Errorf("LEPutUint32 wrote %x", put32[:])
+	}
+	app32 := make([dynamic]byte, 1, context.temp)
+	app32 = LEAppendUint32(app32, 0x89abcdef)
+	if len(app32) != 5 || app32[0] != 0 || !bytes.Equal(app32[1:], little[:4]) {
+		t.Errorf("LEAppendUint32 gave %x", app32[:])
+	}
+	if got := LEUint64(little[:8]); got != 0x123456789abcdef {
+		t.Errorf("LEUint64 = 0x%x, want 0x123456789abcdef", got)
+	}
+	put64 := [10]byte{9: 1}
+	LEPutUint64(put64[1:], 0x123456789abcdef)
+	if !bytes.Equal(put64[1:9], little[:8]) || put64[0] != 0 || put64[9] != 1 {
+		t.Errorf("LEPutUint64 wrote %x", put64[:])
+	}
+	app64 := make([dynamic]byte, 1, context.temp)
+	app64 = LEAppendUint64(app64, 0x123456789abcdef)
+	if len(app64) != 9 || app64[0] != 0 || !bytes.Equal(app64[1:], little[:8]) {
+		t.Errorf("LEAppendUint64 gave %x", app64[:])
+	}
+}
+
+func TestBE(t *testing.T) {
+	if got := BEUint16(big[6:]); got != 0xcdef {
+		t.Errorf("BEUint16 = 0x%x, want 0xcdef", got)
+	}
+	put16 := [10]byte{9: 1}
+	BEPutUint16(put16[1:], 0xcdef)
+	if !bytes.Equal(put16[1:3], big[6:]) || put16[0] != 0 || put16[9] != 1 {
+		t.Errorf("BEPutUint16 wrote %x", put16[:])
+	}
+	app16 := make([dynamic]byte, 1, context.temp)
+	app16 = BEAppendUint16(app16, 0xcdef)
+	if len(app16) != 3 || app16[0] != 0 || !bytes.Equal(app16[1:], big[6:]) {
+		t.Errorf("BEAppendUint16 gave %x", app16[:])
+	}
+	if got := BEUint32(big[4:]); got != 0x89abcdef {
+		t.Errorf("BEUint32 = 0x%x, want 0x89abcdef", got)
+	}
+	put32 := [10]byte{9: 1}
+	BEPutUint32(put32[1:], 0x89abcdef)
+	if !bytes.Equal(put32[1:5], big[4:]) || put32[0] != 0 || put32[9] != 1 {
+		t.Errorf("BEPutUint32 wrote %x", put32[:])
+	}
+	app32 := make([dynamic]byte, 1, context.temp)
+	app32 = BEAppendUint32(app32, 0x89abcdef)
+	if len(app32) != 5 || app32[0] != 0 || !bytes.Equal(app32[1:], big[4:]) {
+		t.Errorf("BEAppendUint32 gave %x", app32[:])
+	}
+	if got := BEUint64(big[:]); got != 0x123456789abcdef {
+		t.Errorf("BEUint64 = 0x%x, want 0x123456789abcdef", got)
+	}
+	put64 := [10]byte{9: 1}
+	BEPutUint64(put64[1:], 0x123456789abcdef)
+	if !bytes.Equal(put64[1:9], big[:]) || put64[0] != 0 || put64[9] != 1 {
+		t.Errorf("BEPutUint64 wrote %x", put64[:])
+	}
+	app64 := make([dynamic]byte, 1, context.temp)
+	app64 = BEAppendUint64(app64, 0x123456789abcdef)
+	if len(app64) != 9 || app64[0] != 0 || !bytes.Equal(app64[1:], big[:]) {
+		t.Errorf("BEAppendUint64 gave %x", app64[:])
+	}
+}
+
+// A dynamic array that is nil grows in memory of the context, as append does.
+func TestAppendNil(t *testing.T) {
+	var b [dynamic]byte
+	b = BEAppendUint64(b, 1)
+	b = LEAppendUint16(b, 2)
+	if !bytes.Equal(b[:], []byte{0, 0, 0, 0, 0, 0, 0, 1, 2, 0}) {
+		t.Errorf("got %x", b[:])
+	}
+	free(b)
+}
