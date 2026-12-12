@@ -81,7 +81,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
     The very first commit of the repository (the documents and the licence, before step 0.1) is made directly on `main`.
 
-    **Several agents.** Steps may be worked on at the same time by several agents (Sonnet 5.5 at high effort, CLAUDE.md) when none needs what another is making (two packages of the library, the lexer and the syntax tree). Each works on its own branch in its own git worktree. Their commits are put one above another in the order of their ids, each checked again first; the log in `docs/IMPLEMENTED.md` stays in the order of the ids.
+    **One agent.** Steps are implemented by one agent (Sonnet 5.5 at high effort, CLAUDE.md) at a time, never by several at once (the owner's rule, 2026-12-12). It works on the branch of the step in its own git worktree; the log in `docs/IMPLEMENTED.md` stays in the order of the ids.
 15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Say after a milestone what its review found. Then start the next step (CLAUDE.md, "Working through the steps").
 
 **Default "Done when".** A step without a **Done when** line is done when its Tasks are complete, its **Tests** are written or ported and passing, its **Proof** files are verified, and the standard checks pass.

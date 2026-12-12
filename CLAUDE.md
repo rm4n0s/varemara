@@ -105,7 +105,7 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 
 ## Agents and reviews
 The owner's rules of 2026-12-12:
-- **Agents that are started for the work of this project are Sonnet 5.5** (`sonnet`), at high effort. **Never Opus.** Fable is for the review of a milestone.
+- **Agents that are started for the work of this project are Sonnet 5.5** (`sonnet`), at high effort. **Never Opus.** **Only one Sonnet agent runs at a time** (the owner's rule, 2026-12-12): the next one is started when the one before has finished. Fable is for the review of a milestone.
 - **Every milestone is reviewed by one Fable agent before it is merged, pushed or published.** That one agent does the whole review itself: it starts no other agents, and its task says so. **Never two Fable agents at the same time** (the owner's rule, 2026-12-12): a milestone that is ready while another is under review waits its turn. When the last step of a milestone is committed, start an agent with the model `fable`. It gets the range of commits of the milestone, its steps in `docs/IMPLEMENTATION.md` and the sections of the spec that they name. It reads the code and the tests themselves, not only the entries of `docs/IMPLEMENTED.md`, and reports each thing that is wrong with its file, line and what fails. It changes nothing.
 - **Every bug that it finds is fixed by a Sonnet 5.5 agent at high effort**, in commits at the end of the milestone, each with a test that fails without the fix. Only a finding that is not a bug (the reviewer is wrong, or it questions a choice of the design) may be answered instead, in the entry of the review in `docs/IMPLEMENTED.md`, with the reason. The standard checks and the tests run again on the commit that is published.
 - **Only then:** merge the milestone into `main` by fast-forward, make the step tags and the version tag, and push the branches, `main` and the tags.
@@ -115,7 +115,7 @@ The owner's rules of 2026-12-12:
 - Never stop to ask for confirmation, and never end a turn with a question such as "Should I start the next step?", until every step in `docs/IMPLEMENTATION.md` is finished (through the last one). After a step is finished (committed with its entry and its checks), report it briefly and start the next step in the same turn
 - **Never stop for a question** (the owner's rule, 2026-12-11): write it to `docs/QUESTIONS.md` with the choice you made and why, and go on (`docs/IMPLEMENTATION.md`, rule 9). The owner reads that file and answers there or in a message; an answer that changes a choice is a fix step
 - **Every finished milestone is published with its version tag once its review is done**, without asking (`docs/IMPLEMENTATION.md`, rule 14, has the list of versions)
-- Steps that do not need each other may be given to several agents at once, each in its own git worktree and branch; they are merged in the order of their ids
+- Steps are given to one agent at a time, in the order of their ids, never to several at once
 - A request such as "publish to main" that is already satisfied gets a one-line answer, then work continues with the next step
 
 ## Don't
