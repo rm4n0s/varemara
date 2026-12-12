@@ -1,0 +1,6 @@
+server.example. is 127.0.0.1
+mail goes to ma.server.example. 10
+mail goes to mb.server.example. 20
+the text came [over TCP]
+no such host: nobody.example., not found true, timeout false
+dialed the server by its name: true

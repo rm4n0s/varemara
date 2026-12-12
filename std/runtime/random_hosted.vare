@@ -1,0 +1,18 @@
+package runtime
+
+import "unsafe"
+
+// The random bytes of the system, for the package crypto/internal/sysrand, which
+// a program does not call itself: crypto/rand is for it (SPEC §16.6).
+
+// Getrandom fills p, or the start of it, with random bytes of the system that are
+// good for secrets, and returns how many. It waits while the system has not
+// gathered enough to start from, soon after the start of the machine. It is not
+// repeated here: the caller repeats it for the rest, and after EINTR.
+// A Linux before 3.17 has no such call, and answers ENOSYS.
+func Getrandom(p []byte) (n int, errno int) {
+	if len(p) == 0 {
+		return 0, 0
+	}
+	return osGetrandom(unsafe.Pointer(&p[0]), len(p))
+}

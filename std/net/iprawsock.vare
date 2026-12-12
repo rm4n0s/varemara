@@ -1,0 +1,60 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/iprawsock.go.
+
+package net
+
+import (
+	"mem"
+	"strings"
+)
+
+// IPAddr represents the address of an IP end point. It is a value; Zone is a
+// string that it does not own.
+type IPAddr struct {
+	IP   IP
+	Zone string // IPv6 scoped addressing zone
+}
+
+// Network returns the address's network name, "ip". It does not allocate.
+func (a *IPAddr) Network() string { return "ip" }
+
+// String returns the address: "192.0.2.1", "fe80::1%eth0".
+//
+// Allocates: the string is new memory of al, which the caller frees with
+// strings.Free(s, al).
+func (a *IPAddr) String(al mem.Allocator = context.allocator) string {
+	if a == nil {
+		return strings.Clone("<nil>", al)
+	}
+	buf := make([dynamic]byte, 0, 16, al)
+	buf = a.IP.addr().AppendTo(buf)
+	if a.Zone != "" {
+		buf = append(buf, '%')
+		buf = append(buf, a.Zone...)
+	}
+	return text(buf)
+}
+
+// ResolveIPAddr returns an address of IP end point.
+//
+// The network must be an IP network name.
+//
+// If the host in the address parameter is not a literal IP address,
+// ResolveIPAddr resolves the address to an address of IP end point.
+// Otherwise, it parses the address as a literal IP address.
+// The address parameter can use a host name, but this is not
+// recommended, because it will return at most one of the host name's
+// IP addresses.
+//
+// See func [Dial] for a description of the network and address
+// parameters.
+func ResolveIPAddr(network, address string) IPAddr cant {
+	if network == "" { // a hint wildcard for Go 1.0 undocumented behavior
+		network = "ip"
+	}
+	e := try resolveOne(try parseNetwork(network, kindIP), address)
+	return IPAddr{e.IP, e.Zone}
+}

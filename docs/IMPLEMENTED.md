@@ -2329,3 +2329,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **Raw packets of IP and the list of the network interfaces are left out**, with their reasons in `std/net/PORT.md`; `ListenMulticastUDP` takes the name of an interface.
   - The route of a refused dial has one step more than after 20.5 (`Dialer.dialOne`).
+
+## 20.7 Names: the DNS client
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-20.7-names
+- **Summary:** `Dial` and the functions that resolve an address take names. `Resolver` with `LookupHost`, `LookupIP`, `LookupIPAddr`, `LookupNetIP`, `LookupAddr`, `LookupCNAME`, `LookupMX`, `LookupNS`, `LookupSRV`, `LookupTXT` and `LookupPort`: `/etc/hosts`, then the servers of `/etc/resolv.conf` over UDP, and over TCP for an answer that was cut off.
+- **Main files:** `std/net/lookup.vare`, `dnsclient.vare`, `dnsconfig.vare`, `hosts.vare`, `addrselect.vare`, `iprawsock.vare`; `std/internal/dnsmessage`; `std/runtime/random_*.vare` (the random bytes of the system).
+- **Tests:** 31 more in `std/net` with Go's tables and a server inside the test, every tag with its route; 5 of `dnsmessage`, whose messages are byte for byte Go's; the program `testdata/run/20.7-names`, a DNS server on the loopback address over UDP and TCP. No test needs the internet.
+- **Deviations and follow-ups:**
+  - **Nothing is kept between two lookups, and the questions go out one after the other:** `docs/QUESTIONS.md` 141.
+  - `portcheck net` prints nothing now.

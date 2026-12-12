@@ -101,7 +101,7 @@ func JoinHostPort(host, port string, a mem.Allocator = context.allocator) string
 // internetAddrs resolves address, whose host may be a literal IP
 // address or a DNS name, and returns a list of addresses, which the caller
 // frees. It contains at least one.
-func internetAddrs(net network, address string) [dynamic]endpoint cant NoSuitableAddress {
+func (r *Resolver) internetAddrs(net network, address string) [dynamic]endpoint cant NoSuitableAddress {
 	host, portnum := address, 0
 	if net.kind != kindIP && address != "" {
 		h, port := try SplitHostPort(address)
@@ -115,7 +115,7 @@ func internetAddrs(net network, address string) [dynamic]endpoint cant NoSuitabl
 	}
 
 	// Try as a literal IP address, then as a DNS name.
-	ips, err := lookupIPAddrs(net, host)
+	ips, err := r.lookupEndpoints(net, host)
 	if err != nil {
 		free(addrs)
 		fail err
@@ -147,7 +147,7 @@ func internetAddrs(net network, address string) [dynamic]endpoint cant NoSuitabl
 // resolveOne returns the most appropriate address for a function that takes one.
 // IPv4 is preferred, unless address contains an IPv6 literal.
 func resolveOne(net network, address string) endpoint cant {
-	addrs := try internetAddrs(net, address)
+	addrs := try DefaultResolver.internetAddrs(net, address)
 	defer func() { free(addrs) }()
 	// IPv6 literal. (address contains a port, so look for '[')
 	want6 := bytealg.IndexByteString(address, '[') >= 0

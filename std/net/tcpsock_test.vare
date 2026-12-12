@@ -128,16 +128,16 @@ func TestResolveTCPAddr(t *testing.T) {
 	if _, err := ResolveTCPAddr("http", "x"); err == nil || !err.HasRoute(ResolveTCPAddr->parseNetwork.UnknownNetwork) {
 		t.Error(err)
 	}
-	if _, err := ResolveTCPAddr("tcp6", "1.2.3.4:1"); err == nil || !err.HasRoute(ResolveTCPAddr->resolveOne->internetAddrs.NoSuitableAddress) {
+	if _, err := ResolveTCPAddr("tcp6", "1.2.3.4:1"); err == nil || !err.HasRoute(ResolveTCPAddr->resolveOne->Resolver.internetAddrs.NoSuitableAddress) {
 		t.Error(err)
 	}
-	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:x y"); err == nil || !err.HasRoute(ResolveTCPAddr->resolveOne->internetAddrs->LookupPort.UnknownPort) {
+	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:x y"); err == nil || !err.HasRoute(ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort) {
 		t.Error(err)
 	}
-	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:70000"); err == nil || !err.HasRoute(internetAddrs->LookupPort.InvalidPort) {
+	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:70000"); err == nil || !err.HasRoute(Resolver.internetAddrs->LookupPort.InvalidPort) {
 		t.Error(err)
 	}
-	if _, err := ResolveTCPAddr("tcp", "[1.2.3.4%x]:7"); err == nil || !err.HasRoute(internetAddrs->lookupIPAddrs.NoSuchHost) {
+	if _, err := ResolveTCPAddr("tcp", "[1.2.3.4%x]:7"); err == nil || !err.HasRoute(Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost) {
 		t.Error(err)
 	}
 }
@@ -189,7 +189,6 @@ func TestLookupPort(t *testing.T) {
 		{"ip", "1", 1, true},
 		{"tcp", "-1", 0, false},
 		{"tcp", "65536", 0, false},
-		{"udp", "telnet", 0, false},
 		{"tcp", "--badport--", 0, false},
 		{"--badnet--", "http", 0, false},
 	} {

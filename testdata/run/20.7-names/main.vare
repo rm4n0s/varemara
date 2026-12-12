@@ -1,0 +1,156 @@
+// A DNS server on the loopback address, over UDP and over TCP, and a resolver
+// that asks it. Nothing leaves the machine.
+package main
+
+import (
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"thread"
+	"time"
+)
+
+const (
+	typeA   = 1
+	typeMX  = 15
+	typeTXT = 16
+)
+
+// respond writes the answer to a query into out and returns its length. The
+// question of the query stands behind its header and is repeated; a name in an
+// answer points to the one of the question.
+func respond(query, out []byte, udp bool) int {
+	end := 12
+	for query[end] != 0 {
+		end += 1 + int(query[end])
+	}
+	kind := int(query[end+1])<<8 | int(query[end+2])
+	nobody := query[12] == 6 && query[13] == 'n'
+	end += 5
+	n := copy(out, query[:end])
+	out[2], out[3] = 0x81, 0x80 // a response, with recursion
+	for i := 6; i < 12; i++ {
+		out[i] = 0
+	}
+	record := func(data ...byte) {
+		out[7]++
+		head := [12]byte{0xc0, 12, 0, byte(kind), 0, 1, 0, 0, 0, 60, 0, byte(len(data))}
+		n += copy(out[n:], head[:])
+		n += copy(out[n:], data)
+	}
+	switch {
+	case nobody:
+		out[3] |= 3 // there is no such name
+	case kind == typeA:
+		record(127, 0, 0, 1)
+	case kind == typeMX:
+		record(0, 20, 2, 'm', 'b', 0xc0, 12)
+		record(0, 10, 2, 'm', 'a', 0xc0, 12)
+	case kind == typeTXT && udp:
+		out[2] |= 2 // it is too long for this way
+	case kind == typeTXT:
+		record(5, 'o', 'v', 'e', 'r', ' ', 3, 'T', 'C', 'P')
+	}
+	return n
+}
+
+func serveUDP(c net.PacketConn) cant {
+	var query, out [512]byte
+	for {
+		n, from, err := c.ReadFrom(query[:])
+		if err != nil {
+			if net.IsClosed(err) {
+				return
+			}
+			fail err
+		}
+		m := respond(query[:n], out[:], true)
+		_ = try c.WriteTo(out[:m], from)
+	}
+}
+
+func serveTCP(l net.Listener) cant {
+	var query, out [512]byte
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			if net.IsClosed(err) {
+				return
+			}
+			fail err
+		}
+		defer c.Free()
+		_ = try io.ReadFull(c, query[:2])
+		n := int(query[0])<<8 | int(query[1])
+		_ = try io.ReadFull(c, query[:n])
+		m := respond(query[:n], out[2:], false)
+		out[0], out[1] = byte(m>>8), byte(m)
+		_ = try c.Write(out[:2+m])
+	}
+}
+
+func run() cant {
+	udp := try net.ListenPacket("udp4", "127.0.0.1:0")
+	tcp := try net.Listen("tcp4", "127.0.0.1:0")
+	one := try thread.Start(func() cant { try serveUDP(udp) })
+	two := try thread.Start(func() cant { try serveTCP(tcp) })
+
+	udpAt, tcpAt := udp.LocalAddr().String(), tcp.Addr().String()
+	defer strings.Free(udpAt)
+	defer strings.Free(tcpAt)
+	// Whatever server the machine has, this one is asked.
+	r := net.Resolver{Dial: func(network, address string) net.Conn cant {
+		if strings.HasPrefix(network, "udp") {
+			return try net.Dial("udp", udpAt)
+		}
+		return try net.Dial("tcp", tcpAt)
+	}}
+
+	ips := try r.LookupIP("ip4", "server.example.")
+	for i := range ips {
+		s := ips[i].String()
+		fmt.Println("server.example. is", s)
+		strings.Free(s)
+	}
+	free(ips)
+	mxs := try r.LookupMX("server.example.")
+	for _, mx := range mxs {
+		fmt.Println("mail goes to", mx.Host, mx.Pref)
+	}
+	free(mxs)
+	texts := try r.LookupTXT("server.example.")
+	fmt.Println("the text came", texts)
+	free(texts)
+	if _, err := r.LookupHost("nobody.example."); err != nil {
+		name, _ := err.String("name")
+		fmt.Printf("%v: %s, not found %t, timeout %t\n", err, name, net.IsNotFound(err), net.IsTimeout(err))
+	}
+
+	// A name to dial: the port is the one of the UDP server.
+	_, port := try net.SplitHostPort(udpAt)
+	address := net.JoinHostPort("server.example.", port)
+	defer strings.Free(address)
+	d := net.Dialer{Resolver: &r, Timeout: 10 * time.Second}
+	c := try d.Dial("udp", address)
+	s := c.RemoteAddr().String()
+	fmt.Println("dialed the server by its name:", s == udpAt)
+	strings.Free(s)
+	c.Free()
+
+	try udp.Close()
+	try tcp.Close()
+	for _, th := range []*thread.Thread{one, two} {
+		if err := th.Join(); err != nil {
+			fail err
+		}
+	}
+	udp.Free()
+	tcp.Free()
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println("error:", err, err.Route())
+	}
+}

@@ -1,0 +1,135 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/hosts.go.
+
+package net
+
+import (
+	"internal/bytealg"
+	"net/netip"
+)
+
+// The file of hosts is read again by every lookup, and only the lines that have
+// what is looked for are looked at. Go keeps the file as two maps and looks at
+// its date after five seconds.
+
+// nextHost returns the next line of the file that names an address, with its
+// address and the fields behind it.
+func (f *file) nextHost() (addr netip.Addr, names string, ok bool) {
+	for {
+		line, ok := f.readLine()
+		if !ok {
+			return netip.Addr{}, "", false
+		}
+		if i := bytealg.IndexByteString(line, '#'); i >= 0 {
+			// Discard comments.
+			line = line[0:i]
+		}
+		text, names := nextField(line)
+		addr, err := netip.ParseAddr(text)
+		if err == nil {
+			return addr, names, true
+		}
+	}
+}
+
+// isHost reports whether two names are the same host, in whatever case, with a
+// dot at the end or without one.
+func isHost(a, b string) bool { return stringsEqualFold(dotless(a), dotless(b)) }
+
+// dotless returns s without the dot at its end, unless that is its only one: "."
+// and "localhost." are other names than "" and "localhost" (see absDomainName of
+// Go).
+func dotless(s string) string {
+	if n := len(s) - 1; n > 0 && s[n] == '.' && bytealg.IndexByteString(s[:n], '.') >= 0 {
+		return s[:n]
+	}
+	return s
+}
+
+// needsDot reports whether a dot is missing at the end of a name.
+//
+// An absolute domain name ends with a trailing dot to match pure Go reverse
+// resolver and all other lookup routines.
+// See golang.org/issue/12189.
+// But we don't want to add dots for local names from /etc/hosts.
+// It's hard to tell so we settle on the heuristic that names without dots
+// (like "localhost" or "myhost") do not get trailing dots, but any other
+// names do. In Go it is absDomainName.
+func needsDot(s string) bool {
+	return bytealg.IndexByteString(s, '.') != -1 && s[len(s)-1] != '.'
+}
+
+// lookupStaticHost looks up the addresses and the canonical name for the given
+// host in the file of hosts: it appends the addresses to addrs. The canonical
+// name is written into canonical, in the form of absDomainName.
+func lookupStaticHost(path, host string, addrs [dynamic]IPAddr, canonical *[254]byte) (found [dynamic]IPAddr, size int) {
+	f, err := open(path)
+	if err != nil {
+		return addrs, 0
+	}
+	defer f.close()
+	if host == "" {
+		return addrs, 0
+	}
+	for {
+		addr, names, ok := f.nextHost()
+		if !ok {
+			return addrs, size
+		}
+		first := ""
+		for {
+			name, rest := nextField(names)
+			if name == "" {
+				break
+			}
+			names = rest
+			if first == "" {
+				first = name
+			}
+			if !isHost(name, host) {
+				continue
+			}
+			ip, zone := ipOf(addr)
+			addrs = append(addrs, IPAddr{ip.To16(), keepZone(zone)})
+			if size == 0 && len(first) <= len(canonical) {
+				size = len(first)
+				for i := range size {
+					canonical[i] = lowerASCII(first[i])
+				}
+				if needsDot(first) && size < len(canonical) {
+					canonical[size] = '.'
+					size++
+				}
+			}
+		}
+	}
+}
+
+// lookupStaticAddr calls found with each host that the file has for the address.
+func lookupStaticAddr(path string, want netip.Addr, found func(name string)) {
+	f, err := open(path)
+	if err != nil {
+		return
+	}
+	defer f.close()
+	for {
+		addr, names, ok := f.nextHost()
+		if !ok {
+			return
+		}
+		if addr != want {
+			continue
+		}
+		for {
+			name, rest := nextField(names)
+			if name == "" {
+				break
+			}
+			names = rest
+			found(name)
+		}
+	}
+}

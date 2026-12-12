@@ -1,0 +1,1005 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3,
+// src/vendor/golang.org/x/net/dns/dnsmessage/message.go.
+
+// Package dnsmessage provides a mostly RFC 1035 compliant implementation of
+// DNS message packing and unpacking, for the package net.
+//
+// The package also supports messages with Extension Mechanisms for DNS
+// (EDNS(0)) as defined in RFC 6891.
+//
+// A [Parser] reads a message where it lies and allocates nothing, and a
+// [Builder] writes one into a dynamic array.
+package dnsmessage
+
+// A Type is the type of a DNS Resource Record, as defined in the [IANA registry].
+//
+// [IANA registry]: https://www.iana.org/assignments/dns-parameters/dns-parameters.xhtml#dns-parameters-4
+type Type uint16
+
+const (
+	// ResourceHeader.Type and Question.Type
+	TypeA     Type = 1
+	TypeNS    Type = 2
+	TypeCNAME Type = 5
+	TypeSOA   Type = 6
+	TypePTR   Type = 12
+	TypeMX    Type = 15
+	TypeTXT   Type = 16
+	TypeAAAA  Type = 28
+	TypeSRV   Type = 33
+	TypeOPT   Type = 41
+	TypeSVCB  Type = 64
+	TypeHTTPS Type = 65
+
+	// Question.Type
+	TypeWKS   Type = 11
+	TypeHINFO Type = 13
+	TypeMINFO Type = 14
+	TypeAXFR  Type = 252
+	TypeALL   Type = 255
+)
+
+// A Class is a type of network.
+type Class uint16
+
+const (
+	// ResourceHeader.Class and Question.Class
+	ClassINET   Class = 1
+	ClassCSNET  Class = 2
+	ClassCHAOS  Class = 3
+	ClassHESIOD Class = 4
+
+	// Question.Class
+	ClassANY Class = 255
+)
+
+// An OpCode is a DNS operation code.
+type OpCode uint16
+
+// An RCode is a DNS response status code.
+type RCode uint16
+
+// Header.RCode values.
+const (
+	RCodeSuccess        RCode = 0 // NoError
+	RCodeFormatError    RCode = 1 // FormErr
+	RCodeServerFailure  RCode = 2 // ServFail
+	RCodeNameError      RCode = 3 // NXDomain
+	RCodeNotImplemented RCode = 4 // NotImp
+	RCodeRefused        RCode = 5 // Refused
+)
+
+// What is wrong with a message. Inside this package a function returns one of
+// these, and fine when nothing is; the exported ones fail with it.
+type reason string
+
+const (
+	fine             reason = ""
+	notStarted       reason = "parsing of this type isn't available yet"
+	baseLen          reason = "insufficient data for base length type"
+	calcLen          reason = "insufficient data for calculated length type"
+	reserved         reason = "segment prefix is reserved"
+	tooManyPtr       reason = "too many pointers (>10)"
+	invalidPtr       reason = "invalid pointer"
+	invalidName      reason = "invalid dns name"
+	resourceLen      reason = "insufficient data for resource body length"
+	segTooLong       reason = "segment length too long"
+	nameTooLong      reason = "name too long"
+	zeroSegLen       reason = "zero length segment"
+	resTooLong       reason = "resource length too long"
+	tooMany          reason = "too many records to pack (>65535)"
+	nonCanonicalName reason = "name is not in canonical format (it must end with a .)"
+	stringTooLong    reason = "character string exceeds maximum length (255)"
+	wrongSection     reason = "packing of this section isn't possible now"
+)
+
+// wellFormed fails when something is wrong: the tag of every function of a
+// [Parser].
+func wellFormed(r reason) cant Malformed {
+	if r != fine {
+		fail Malformed("the DNS message is malformed", why: string(r))
+	}
+}
+
+// Internal constants.
+const (
+	// uint16Len is the length (in bytes) of a uint16.
+	uint16Len = 2
+
+	// uint32Len is the length (in bytes) of a uint32.
+	uint32Len = 4
+
+	// headerLen is the length (in bytes) of a DNS header.
+	//
+	// A header is comprised of 6 uint16s and no padding.
+	headerLen = 6 * uint16Len
+)
+
+// Header is a representation of a DNS message header.
+type Header struct {
+	ID                 uint16
+	Response           bool
+	OpCode             OpCode
+	Authoritative      bool
+	Truncated          bool
+	RecursionDesired   bool
+	RecursionAvailable bool
+	AuthenticData      bool
+	CheckingDisabled   bool
+	RCode              RCode
+}
+
+func (m *Header) pack() (id uint16, bits uint16) {
+	id = m.ID
+	bits = uint16(m.OpCode)<<11 | uint16(m.RCode)
+	if m.RecursionAvailable {
+		bits |= headerBitRA
+	}
+	if m.RecursionDesired {
+		bits |= headerBitRD
+	}
+	if m.Truncated {
+		bits |= headerBitTC
+	}
+	if m.Authoritative {
+		bits |= headerBitAA
+	}
+	if m.Response {
+		bits |= headerBitQR
+	}
+	if m.AuthenticData {
+		bits |= headerBitAD
+	}
+	if m.CheckingDisabled {
+		bits |= headerBitCD
+	}
+	return id, bits
+}
+
+type section uint8
+
+const (
+	sectionNotStarted section = iota
+	sectionHeader
+	sectionQuestions
+	sectionAnswers
+	sectionAuthorities
+	sectionAdditionals
+	sectionDone
+)
+
+const (
+	headerBitQR = 1 << 15 // query/response (response=1)
+	headerBitAA = 1 << 10 // authoritative
+	headerBitTC = 1 << 9  // truncated
+	headerBitRD = 1 << 8  // recursion desired
+	headerBitRA = 1 << 7  // recursion available
+	headerBitAD = 1 << 5  // authentic data
+	headerBitCD = 1 << 4  // checking disabled
+)
+
+// header is the wire format for a DNS message header. counts has how many
+// questions, answers, authorities and additionals there are.
+type header struct {
+	id     uint16
+	bits   uint16
+	counts [4]uint16
+}
+
+func (h *header) count(sec section) *uint16 { return &h.counts[sec-sectionQuestions] }
+
+func (h *header) unpack(msg []byte) reason {
+	if len(msg) < headerLen {
+		return baseLen
+	}
+	h.id, h.bits = uint16At(msg, 0), uint16At(msg, 2)
+	for i := range h.counts {
+		h.counts[i] = uint16At(msg, 4+2*i)
+	}
+	return fine
+}
+
+func (h *header) header() Header {
+	return Header{
+		ID:                 h.id,
+		Response:           (h.bits & headerBitQR) != 0,
+		OpCode:             OpCode(h.bits>>11) & 0xF,
+		Authoritative:      (h.bits & headerBitAA) != 0,
+		Truncated:          (h.bits & headerBitTC) != 0,
+		RecursionDesired:   (h.bits & headerBitRD) != 0,
+		RecursionAvailable: (h.bits & headerBitRA) != 0,
+		AuthenticData:      (h.bits & headerBitAD) != 0,
+		CheckingDisabled:   (h.bits & headerBitCD) != 0,
+		RCode:              RCode(h.bits & 0xF),
+	}
+}
+
+// A Parser allows incrementally parsing a DNS message.
+//
+// When parsing is started, the Header is parsed. Next, each Question can be
+// either parsed or skipped. Alternatively, all Questions can be skipped at
+// once. When all Questions have been parsed, attempting to parse Questions
+// returns false.
+// After all Questions have been either parsed or skipped, all
+// Answers, Authorities and Additionals can be either parsed or skipped in the
+// same way, and each type of Resource must be fully parsed or skipped before
+// proceeding to the next type of Resource.
+//
+// Parser is safe to copy to preserve the parsing state.
+//
+// Note that there is no requirement to fully skip or parse the message.
+//
+// Every method fails with the tag Malformed of wellFormed, whose metadata "why"
+// says what is wrong.
+type Parser struct {
+	msg    []byte
+	header header
+
+	section         section
+	off             int
+	index           int
+	resHeaderValid  bool
+	resHeaderOffset int
+	resHeaderType   Type
+	resHeaderLength uint16
+}
+
+// Start parses the header and enables the parsing of Questions. The Parser reads
+// msg, which stays where it is until nobody uses the Parser.
+func (p *Parser) Start(msg []byte) Header cant {
+	*p = Parser{msg: msg}
+	try wellFormed(p.header.unpack(msg))
+	p.off = headerLen
+	p.section = sectionQuestions
+	return p.header.header()
+}
+
+// advance reports whether there is another record in the section.
+func (p *Parser) advance(sec section) (more bool, r reason) {
+	if p.section < sec {
+		return false, notStarted
+	}
+	if p.section > sec {
+		return false, fine
+	}
+	p.resHeaderValid = false
+	if p.index == int(*p.header.count(sec)) {
+		p.index = 0
+		p.section++
+		return false, fine
+	}
+	return true, fine
+}
+
+func (p *Parser) resourceHeader(sec section) (hdr ResourceHeader, ok bool, r reason) {
+	if p.resHeaderValid {
+		p.off = p.resHeaderOffset
+	}
+	if ok, r = p.advance(sec); !ok {
+		return ResourceHeader{}, false, r
+	}
+	off, r := hdr.unpack(p.msg, p.off)
+	if r != fine {
+		return ResourceHeader{}, false, r
+	}
+	p.resHeaderValid = true
+	p.resHeaderOffset = p.off
+	p.resHeaderType = hdr.Type
+	p.resHeaderLength = hdr.Length
+	p.off = off
+	return hdr, true, fine
+}
+
+func (p *Parser) skipResource(sec section) (ok bool, r reason) {
+	if p.resHeaderValid && p.section == sec {
+		newOff := p.off + int(p.resHeaderLength)
+		if newOff > len(p.msg) {
+			return false, resourceLen
+		}
+		p.off = newOff
+		p.resHeaderValid = false
+		p.index++
+		return true, fine
+	}
+	if ok, r = p.advance(sec); !ok {
+		return false, r
+	}
+	if p.off, r = skipResource(p.msg, p.off); r != fine {
+		return false, r
+	}
+	p.index++
+	return true, fine
+}
+
+func (p *Parser) skipAll(sec section) reason {
+	for {
+		if ok, r := p.skipResource(sec); !ok {
+			return r
+		}
+	}
+}
+
+// Question parses a single Question. ok is false after the last one.
+func (p *Parser) Question() (q Question, ok bool) cant {
+	q, ok, r := p.question()
+	try wellFormed(r)
+	return q, ok
+}
+
+func (p *Parser) question() (q Question, ok bool, r reason) {
+	if ok, r = p.advance(sectionQuestions); !ok {
+		return Question{}, false, r
+	}
+	off, r := q.Name.unpack(p.msg, p.off)
+	if r == fine && off+2*uint16Len > len(p.msg) {
+		r = baseLen
+	}
+	if r != fine {
+		return Question{}, false, r
+	}
+	q.Type, q.Class = Type(uint16At(p.msg, off)), Class(uint16At(p.msg, off+2))
+	p.off = off + 2*uint16Len
+	p.index++
+	return q, true, fine
+}
+
+// SkipQuestion skips a single Question. It returns false after the last one.
+func (p *Parser) SkipQuestion() bool cant {
+	ok, r := p.skipQuestion()
+	try wellFormed(r)
+	return ok
+}
+
+func (p *Parser) skipQuestion() (ok bool, r reason) {
+	if ok, r = p.advance(sectionQuestions); !ok {
+		return false, r
+	}
+	off, r := skipName(p.msg, p.off)
+	if r == fine && off+2*uint16Len > len(p.msg) {
+		r = baseLen
+	}
+	if r != fine {
+		return false, r
+	}
+	p.off = off + 2*uint16Len
+	p.index++
+	return true, fine
+}
+
+// SkipAllQuestions skips all Questions.
+func (p *Parser) SkipAllQuestions() cant {
+	for {
+		ok, r := p.skipQuestion()
+		try wellFormed(r)
+		if !ok {
+			return
+		}
+	}
+}
+
+// AnswerHeader parses a single Answer ResourceHeader. ok is false after the last
+// one. Called again before the record was parsed or skipped, it returns the same
+// header.
+func (p *Parser) AnswerHeader() (hdr ResourceHeader, ok bool) cant {
+	hdr, ok, r := p.resourceHeader(sectionAnswers)
+	try wellFormed(r)
+	return hdr, ok
+}
+
+// SkipAnswer skips a single Answer Resource. It returns false after the last one.
+//
+// It does not perform a complete validation of the resource header, which means
+// it may succeed when [Parser.AnswerHeader] would fail.
+func (p *Parser) SkipAnswer() bool cant {
+	ok, r := p.skipResource(sectionAnswers)
+	try wellFormed(r)
+	return ok
+}
+
+// SkipAllAnswers skips all Answer Resources.
+func (p *Parser) SkipAllAnswers() cant { try wellFormed(p.skipAll(sectionAnswers)) }
+
+// AuthorityHeader parses a single Authority ResourceHeader, as
+// [Parser.AnswerHeader] does with an Answer.
+func (p *Parser) AuthorityHeader() (hdr ResourceHeader, ok bool) cant {
+	hdr, ok, r := p.resourceHeader(sectionAuthorities)
+	try wellFormed(r)
+	return hdr, ok
+}
+
+// SkipAuthority skips a single Authority Resource, as [Parser.SkipAnswer] does
+// with an Answer.
+func (p *Parser) SkipAuthority() bool cant {
+	ok, r := p.skipResource(sectionAuthorities)
+	try wellFormed(r)
+	return ok
+}
+
+// SkipAllAuthorities skips all Authority Resources.
+func (p *Parser) SkipAllAuthorities() cant { try wellFormed(p.skipAll(sectionAuthorities)) }
+
+// AdditionalHeader parses a single Additional ResourceHeader, as
+// [Parser.AnswerHeader] does with an Answer.
+func (p *Parser) AdditionalHeader() (hdr ResourceHeader, ok bool) cant {
+	hdr, ok, r := p.resourceHeader(sectionAdditionals)
+	try wellFormed(r)
+	return hdr, ok
+}
+
+// SkipAdditional skips a single Additional Resource, as [Parser.SkipAnswer] does
+// with an Answer.
+func (p *Parser) SkipAdditional() bool cant {
+	ok, r := p.skipResource(sectionAdditionals)
+	try wellFormed(r)
+	return ok
+}
+
+// SkipAllAdditionals skips all Additional Resources.
+func (p *Parser) SkipAllAdditionals() cant { try wellFormed(p.skipAll(sectionAdditionals)) }
+
+// body returns where the body of the resource lies whose header was parsed, one of
+// the type t.
+func (p *Parser) body(t Type) (off int, r reason) {
+	if !p.resHeaderValid || p.resHeaderType != t {
+		return 0, notStarted
+	}
+	return p.off, fine
+}
+
+// parsed goes on behind the body of the resource, unless something is wrong with
+// it.
+func (p *Parser) parsed(r reason) reason {
+	if r == fine {
+		p.off += int(p.resHeaderLength)
+		p.resHeaderValid = false
+		p.index++
+	}
+	return r
+}
+
+// CNAMEResource parses a single CNAMEResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) CNAMEResource() (res CNAMEResource) cant {
+	try wellFormed(p.name(TypeCNAME, &res.CNAME))
+	return res
+}
+
+// NSResource parses a single NSResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) NSResource() (res NSResource) cant {
+	try wellFormed(p.name(TypeNS, &res.NS))
+	return res
+}
+
+// PTRResource parses a single PTRResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) PTRResource() (res PTRResource) cant {
+	try wellFormed(p.name(TypePTR, &res.PTR))
+	return res
+}
+
+// name parses a body that is a name.
+func (p *Parser) name(t Type, n *Name) reason {
+	off, r := p.body(t)
+	if r == fine {
+		_, r = n.unpack(p.msg, off)
+	}
+	return p.parsed(r)
+}
+
+// MXResource parses a single MXResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) MXResource() (res MXResource) cant {
+	off, r := p.body(TypeMX)
+	if r == fine {
+		if res.Pref, off, r = unpackUint16(p.msg, off); r == fine {
+			_, r = res.MX.unpack(p.msg, off)
+		}
+	}
+	try wellFormed(p.parsed(r))
+	return res
+}
+
+// SOAResource parses a single SOAResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) SOAResource() (res SOAResource) cant {
+	off, r := p.body(TypeSOA)
+	if r == fine {
+		off, r = res.NS.unpack(p.msg, off)
+	}
+	if r == fine {
+		off, r = res.MBox.unpack(p.msg, off)
+	}
+	for _, field := range []*uint32{&res.Serial, &res.Refresh, &res.Retry, &res.Expire, &res.MinTTL} {
+		if r == fine {
+			*field, off, r = unpackUint32(p.msg, off)
+		}
+	}
+	try wellFormed(p.parsed(r))
+	return res
+}
+
+// SRVResource parses a single SRVResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) SRVResource() (res SRVResource) cant {
+	off, r := p.body(TypeSRV)
+	for _, field := range []*uint16{&res.Priority, &res.Weight, &res.Port} {
+		if r == fine {
+			*field, off, r = unpackUint16(p.msg, off)
+		}
+	}
+	if r == fine {
+		_, r = res.Target.unpack(p.msg, off)
+	}
+	try wellFormed(p.parsed(r))
+	return res
+}
+
+// AResource parses a single AResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) AResource() (res AResource) cant {
+	try wellFormed(p.bytes(TypeA, res.A[:]))
+	return res
+}
+
+// AAAAResource parses a single AAAAResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) AAAAResource() (res AAAAResource) cant {
+	try wellFormed(p.bytes(TypeAAAA, res.AAAA[:]))
+	return res
+}
+
+// bytes parses a body that is as many bytes as to has.
+func (p *Parser) bytes(t Type, to []byte) reason {
+	off, r := p.body(t)
+	if r == fine {
+		if off+len(to) > len(p.msg) {
+			return baseLen
+		}
+		copy(to, p.msg[off:])
+	}
+	return p.parsed(r)
+}
+
+// rest returns the bytes of the body, all of them.
+func (p *Parser) rest() (data []byte, r reason) {
+	end := p.off + int(p.resHeaderLength)
+	if end > len(p.msg) {
+		return nil, resourceLen
+	}
+	return p.msg[p.off:end], fine
+}
+
+// TXTResource parses a single TXTResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) TXTResource() (res TXTResource) cant {
+	_, r := p.body(TypeTXT)
+	if r == fine {
+		res.data, r = p.rest()
+	}
+	// The strings are looked at now, so that TXTResource.Next need not fail.
+	for at := 0; r == fine && at < len(res.data); {
+		if at += 1 + int(res.data[at]); at > len(res.data) {
+			r = calcLen
+		}
+	}
+	try wellFormed(p.parsed(r))
+	return res
+}
+
+// OPTResource parses a single OPTResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) OPTResource() (res OPTResource) cant {
+	_, r := p.body(TypeOPT)
+	if r == fine {
+		res.data, r = p.rest()
+	}
+	for at := 0; r == fine && at < len(res.data); {
+		if at+4 > len(res.data) {
+			r = baseLen
+		} else if at += 4 + int(uint16At(res.data, at+2)); at > len(res.data) {
+			r = calcLen
+		}
+	}
+	try wellFormed(p.parsed(r))
+	return res
+}
+
+// UnknownResource parses a single UnknownResource.
+//
+// One of the XXXHeader methods must have been called before calling this
+// method.
+func (p *Parser) UnknownResource() (res UnknownResource) cant {
+	r := notStarted
+	if p.resHeaderValid {
+		res.Type = p.resHeaderType
+		res.Data, r = p.rest()
+	}
+	try wellFormed(p.parsed(r))
+	return res
+}
+
+// A ResourceHeader is the header of a DNS resource record. There are
+// many types of DNS resource records, but they all share the same header.
+type ResourceHeader struct {
+	// Name is the domain name for which this resource record pertains.
+	Name Name
+
+	// Type is the type of DNS resource record. A Builder sets it.
+	Type Type
+
+	// Class is the class of network to which this DNS resource record
+	// pertains.
+	Class Class
+
+	// TTL is the length of time (measured in seconds) which this resource
+	// record is valid for (time to live). All Resources in a set should
+	// have the same TTL (RFC 2181 Section 5.2).
+	TTL uint32
+
+	// Length is the length of data in the resource record after the header.
+	// A Builder sets it.
+	Length uint16
+}
+
+func (h *ResourceHeader) unpack(msg []byte, off int) (int, reason) {
+	newOff, r := h.Name.unpack(msg, off)
+	if r != fine {
+		return off, r
+	}
+	if newOff+10 > len(msg) {
+		return off, baseLen
+	}
+	h.Type, h.Class = Type(uint16At(msg, newOff)), Class(uint16At(msg, newOff+2))
+	h.TTL = uint32(uint16At(msg, newOff+4))<<16 | uint32(uint16At(msg, newOff+6))
+	h.Length = uint16At(msg, newOff+8)
+	return newOff + 10, fine
+}
+
+// EDNS(0) wire constants.
+const (
+	edns0Version = 0
+
+	edns0DNSSECOK     = 0x00008000
+	ednsVersionMask   = 0x00ff0000
+	edns0DNSSECOKMask = 0x00ff8000
+)
+
+// SetEDNS0 configures h for EDNS(0).
+//
+// The provided extRCode must be an extended RCode.
+func (h *ResourceHeader) SetEDNS0(udpPayloadLen int, extRCode RCode, dnssecOK bool) {
+	h.Name = Name{Data: [255]byte{'.'}, Length: 1} // RFC 6891 section 6.1.2
+	h.Type = TypeOPT
+	h.Class = Class(udpPayloadLen)
+	h.TTL = uint32(extRCode) >> 4 << 24
+	if dnssecOK {
+		h.TTL |= edns0DNSSECOK
+	}
+}
+
+// DNSSECAllowed reports whether the DNSSEC OK bit is set.
+func (h *ResourceHeader) DNSSECAllowed() bool {
+	return h.TTL&edns0DNSSECOKMask == edns0DNSSECOK // RFC 6891 section 6.1.3
+}
+
+// ExtendedRCode returns an extended RCode.
+//
+// The provided rcode must be the RCode in DNS message header.
+func (h *ResourceHeader) ExtendedRCode(rcode RCode) RCode {
+	if h.TTL&ednsVersionMask == edns0Version { // RFC 6891 section 6.1.3
+		return RCode(h.TTL>>24<<4) | rcode
+	}
+	return rcode
+}
+
+func skipResource(msg []byte, off int) (int, reason) {
+	newOff, r := skipName(msg, off)
+	if r != fine {
+		return off, r
+	}
+	if newOff+10 > len(msg) {
+		return off, baseLen
+	}
+	newOff += 10 + int(uint16At(msg, newOff+8))
+	if newOff > len(msg) {
+		return off, resourceLen
+	}
+	return newOff, fine
+}
+
+func uint16At(msg []byte, off int) uint16 { return uint16(msg[off])<<8 | uint16(msg[off+1]) }
+
+func unpackUint16(msg []byte, off int) (uint16, int, reason) {
+	if off+uint16Len > len(msg) {
+		return 0, off, baseLen
+	}
+	return uint16At(msg, off), off + uint16Len, fine
+}
+
+func unpackUint32(msg []byte, off int) (uint32, int, reason) {
+	if off+uint32Len > len(msg) {
+		return 0, off, baseLen
+	}
+	return uint32(uint16At(msg, off))<<16 | uint32(uint16At(msg, off+2)), off + uint32Len, fine
+}
+
+const nonEncodedNameMax = 254
+
+// A Name is a non-encoded and non-escaped domain name. It is used instead of strings to avoid
+// allocations.
+type Name struct {
+	Data   [255]byte
+	Length uint8
+}
+
+// NewName creates a new Name from a string. ok is false for a name that is too
+// long.
+func NewName(name string) (n Name, ok bool) {
+	if len(name) > len(n.Data) {
+		return Name{}, false
+	}
+	n.Length = uint8(len(name))
+	for i := range len(name) {
+		n.Data[i] = name[i]
+	}
+	return n, true
+}
+
+// Bytes returns the bytes of the name, a view of it.
+//
+// Note: characters inside the labels are not escaped in any way.
+func (n *Name) Bytes() []byte { return n.Data[:n.Length] }
+
+// unpack unpacks a domain name.
+func (n *Name) unpack(msg []byte, off int) (int, reason) {
+	// currOff is the current working offset.
+	currOff := off
+
+	// newOff is the offset where the next record will start. Pointers lead
+	// to data that belongs to other names and thus doesn't count towards to
+	// the usage of this name.
+	newOff := off
+
+	// ptr is the number of pointers followed.
+	ptr := 0
+
+	// size is how much of n.Data the name has so far.
+	size := 0
+
+Loop:
+	for {
+		if currOff >= len(msg) {
+			return off, baseLen
+		}
+		c := int(msg[currOff])
+		currOff++
+		switch c & 0xC0 {
+		case 0x00: // String segment
+			if c == 0x00 {
+				// A zero length signals the end of the name.
+				break Loop
+			}
+			endOff := currOff + c
+			if endOff > len(msg) {
+				return off, calcLen
+			}
+
+			// Reject names containing dots.
+			// See issue golang/go#56246
+			for _, v := range msg[currOff:endOff] {
+				if v == '.' {
+					return off, invalidName
+				}
+			}
+			// Reject names that are too long while unpacking
+			// See issue golang/go#77540
+			if size+c >= nonEncodedNameMax {
+				return off, nameTooLong
+			}
+			size += copy(n.Data[size:], msg[currOff:endOff])
+			n.Data[size] = '.'
+			size++
+			currOff = endOff
+		case 0xC0: // Pointer
+			if currOff >= len(msg) {
+				return off, invalidPtr
+			}
+			c1 := msg[currOff]
+			currOff++
+			if ptr == 0 {
+				newOff = currOff
+			}
+			// Don't follow too many pointers, maybe there's a loop.
+			ptr++
+			if ptr > 10 {
+				return off, tooManyPtr
+			}
+			currOff = (c^0xC0)<<8 | int(c1)
+		default:
+			// Prefixes 0x80 and 0x40 are reserved.
+			return off, reserved
+		}
+	}
+	if size == 0 {
+		n.Data[0] = '.'
+		size = 1
+	}
+	n.Length = uint8(size)
+	if ptr == 0 {
+		newOff = currOff
+	}
+	return newOff, fine
+}
+
+func skipName(msg []byte, off int) (int, reason) {
+	// newOff is the offset where the next record will start. Pointers lead
+	// to data that belongs to other names and thus doesn't count towards to
+	// the usage of this name.
+	newOff := off
+	for {
+		if newOff >= len(msg) {
+			return off, baseLen
+		}
+		c := int(msg[newOff])
+		newOff++
+		switch c & 0xC0 {
+		case 0x00:
+			if c == 0x00 {
+				// A zero length signals the end of the name.
+				return newOff, fine
+			}
+			// literal string
+			newOff += c
+			if newOff > len(msg) {
+				return off, calcLen
+			}
+		case 0xC0:
+			// Pointer to somewhere else in msg.
+			// Pointers are two bytes.
+			// Don't follow the pointer as the data here has ended.
+			return newOff + 1, fine
+		default:
+			// Prefixes 0x80 and 0x40 are reserved.
+			return off, reserved
+		}
+	}
+}
+
+// A Question is a DNS query.
+type Question struct {
+	Name  Name
+	Type  Type
+	Class Class
+}
+
+// A CNAMEResource is a CNAME Resource record.
+type CNAMEResource struct {
+	CNAME Name
+}
+
+// An MXResource is an MX Resource record.
+type MXResource struct {
+	Pref uint16
+	MX   Name
+}
+
+// An NSResource is an NS Resource record.
+type NSResource struct {
+	NS Name
+}
+
+// A PTRResource is a PTR Resource record.
+type PTRResource struct {
+	PTR Name
+}
+
+// An SOAResource is an SOA Resource record.
+type SOAResource struct {
+	NS      Name
+	MBox    Name
+	Serial  uint32
+	Refresh uint32
+	Retry   uint32
+	Expire  uint32
+
+	// MinTTL the is the default TTL of Resources records which did not
+	// contain a TTL value and the TTL of negative responses. (RFC 2308
+	// Section 4)
+	MinTTL uint32
+}
+
+// An SRVResource is an SRV Resource record.
+type SRVResource struct {
+	Priority uint16
+	Weight   uint16
+	Port     uint16
+	Target   Name // Not compressed as per RFC 2782.
+}
+
+// An AResource is an A Resource record.
+type AResource struct {
+	A [4]byte
+}
+
+// An AAAAResource is an AAAA Resource record.
+type AAAAResource struct {
+	AAAA [16]byte
+}
+
+// A TXTResource is a TXT Resource record: some strings, which [TXTResource.Next]
+// returns one after the other. They are parts of the message.
+type TXTResource struct {
+	data []byte
+}
+
+// Next returns the next string, and false after the last one.
+func (r *TXTResource) Next() (text []byte, ok bool) {
+	if len(r.data) == 0 {
+		return nil, false
+	}
+	end := 1 + int(r.data[0])
+	text = r.data[1:end]
+	r.data = r.data[end:]
+	return text, true
+}
+
+// An OPTResource is an OPT pseudo Resource record.
+//
+// The pseudo resource record is part of the extension mechanisms for DNS
+// as defined in RFC 6891. [OPTResource.Next] returns its options one after the
+// other.
+type OPTResource struct {
+	data []byte
+}
+
+// An Option represents a DNS message option within OPTResource.
+//
+// The message option is part of the extension mechanisms for DNS as
+// defined in RFC 6891.
+type Option struct {
+	Code uint16 // option code
+	Data []byte // a part of the message
+}
+
+// Next returns the next option, and false after the last one.
+func (r *OPTResource) Next() (o Option, ok bool) {
+	if len(r.data) == 0 {
+		return Option{}, false
+	}
+	end := 4 + int(uint16At(r.data, 2))
+	o = Option{uint16At(r.data, 0), r.data[4:end]}
+	r.data = r.data[end:]
+	return o, true
+}
+
+// An UnknownResource is a catch-all container for unknown record types. Data is a
+// part of the message.
+type UnknownResource struct {
+	Type Type
+	Data []byte
+}

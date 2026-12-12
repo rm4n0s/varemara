@@ -1,0 +1,432 @@
+// Tests of this port: the package of Go comes without its own.
+
+package dnsmessage
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+// wire is what Go's package writes for the message of build.
+const wire = "090912348583000100060003000203777777076578616d706c6503636f6d0000010001c00c0005000100011170000603776562c010c02d00010001000111700004c0000201c02d001c000100011170001020010db8000000000000000000000001c010000f0001000111700009000a046d61696cc010c0100010000100011170000b036f6e6500057468726565025f78045f746370c0100021000100011170001700010002000303737276076578616d706c6503636f6d00c01000020001000111700005026e73c010c0180006000100011170001e026e73c018026d62c01800000001000000020000000300000004000000050131013201300331393207696e2d61646472046172706100000c0001000111700002c02d00002904d0fe008000000b000a0003010203000b00000003e700010001117000020708"
+
+func name(s string) Name {
+	n, ok := NewName(s)
+	if !ok {
+		panic("a name that is too long")
+	}
+	return n
+}
+
+func head(s string) ResourceHeader { return ResourceHeader{Name: name(s), Class: ClassINET, TTL: 70000} }
+
+// build makes a message with every kind of record.
+func build() Builder {
+	buf := make([dynamic]byte, 0, 512)
+	buf = append(buf, 9, 9)
+	b := NewBuilder(buf, Header{ID: 0x1234, Response: true, Authoritative: true, RecursionDesired: true, RecursionAvailable: true, RCode: RCodeNameError})
+	b.EnableCompression()
+	b.StartQuestions()
+	b.Question(Question{name("www.example.com."), TypeA, ClassINET})
+	b.StartAnswers()
+	b.CNAMEResource(head("www.example.com."), CNAMEResource{name("web.example.com.")})
+	b.AResource(head("web.example.com."), AResource{[4]byte{192, 0, 2, 1}})
+	b.AAAAResource(head("web.example.com."), AAAAResource{[16]byte{0x20, 1, 0xd, 0xb8, 15: 1}})
+	b.MXResource(head("example.com."), MXResource{10, name("mail.example.com.")})
+	b.TXTResource(head("example.com."), "one", "", "three")
+	b.SRVResource(head("_x._tcp.example.com."), SRVResource{1, 2, 3, name("srv.example.com.")})
+	b.StartAuthorities()
+	b.NSResource(head("example.com."), NSResource{name("ns.example.com.")})
+	b.SOAResource(head("com."), SOAResource{name("ns.com."), name("mb.com."), 1, 2, 3, 4, 5})
+	b.PTRResource(head("1.2.0.192.in-addr.arpa."), PTRResource{name("web.example.com.")})
+	b.StartAdditionals()
+	var rh ResourceHeader
+	rh.SetEDNS0(1232, 0xfe0|RCodeRefused, true)
+	data := [3]byte{1, 2, 3}
+	b.OPTResource(rh, Option{10, data[:]}, Option{Code: 11})
+	b.UnknownResource(head("."), UnknownResource{999, data[:2]})
+	return b
+}
+
+func digit(c byte) byte {
+	if c >= 'a' {
+		return c - 'a' + 10
+	}
+	return c - '0'
+}
+
+func same2(t *testing.T, msg []byte, want string) {
+	ok := 2*len(msg) == len(want)
+	for i := 0; ok && i < len(msg); i++ {
+		ok = msg[i] == digit(want[2*i])<<4|digit(want[2*i+1])
+	}
+	if !ok {
+		t.Errorf("the message is\n%x\nwant\n%s", msg, want)
+	}
+}
+
+func TestPack(t *testing.T) {
+	b := build()
+	msg, err := b.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The unknown record has other bytes than Go's: 7, 8.
+	msg[len(msg)-2], msg[len(msg)-1] = 7, 8
+	same2(t, msg[:], wire)
+	free(msg)
+	if _, err := b.Finish(); err == nil {
+		t.Error("a second Finish")
+	}
+}
+
+func TestParse(t *testing.T) {
+	b := build()
+	msg, err := b.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(msg)
+	counter := mem.NewFailing(-1)
+	context.allocator = counter.Allocator()
+	if err := parse(t, msg[2:]); err != nil {
+		t.Fatalf("%v (%s)", err, err.Route())
+	}
+	if n := counter.Allocations(); n != 0 {
+		t.Errorf("%d allocations", n)
+	}
+}
+
+func is(t *testing.T, what string, n *Name, want string) {
+	if got := strings.FromBytes(n.Bytes(), context.temp); got != want {
+		t.Errorf("%s is %q, want %q", what, got, want)
+	}
+}
+
+func parse(t *testing.T, msg []byte) cant {
+	var p Parser
+	h := try p.Start(msg)
+	if h != (Header{ID: 0x1234, Response: true, Authoritative: true, RecursionDesired: true, RecursionAvailable: true, RCode: RCodeNameError}) {
+		t.Errorf("the header is %v", h)
+	}
+	q, ok := try p.Question()
+	if !ok || q.Type != TypeA || q.Class != ClassINET {
+		t.Error("the question is another one")
+	}
+	is(t, "the question", &q.Name, "www.example.com.")
+	if _, ok := try p.Question(); ok {
+		t.Error("there is a second question")
+	}
+
+	r, ok := try p.AnswerHeader()
+	again, _ := try p.AnswerHeader()
+	if !ok || r.Type != TypeCNAME || r.TTL != 70000 || r != again {
+		t.Errorf("the header is %v, and then %v", r, again)
+	}
+	cname := try p.CNAMEResource()
+	is(t, "CNAME", &cname.CNAME, "web.example.com.")
+	_, _ = try p.AnswerHeader()
+	if a := try p.AResource(); a.A != [4]byte{192, 0, 2, 1} {
+		t.Errorf("A is %v", a.A)
+	}
+	_, _ = try p.AnswerHeader()
+	if a := try p.AAAAResource(); a.AAAA != [16]byte{0x20, 1, 0xd, 0xb8, 15: 1} {
+		t.Errorf("AAAA is %v", a.AAAA)
+	}
+	_, _ = try p.AnswerHeader()
+	mx := try p.MXResource()
+	is(t, "MX", &mx.MX, "mail.example.com.")
+	if mx.Pref != 10 {
+		t.Errorf("Pref is %d", mx.Pref)
+	}
+	_, _ = try p.AnswerHeader()
+	txt := try p.TXTResource()
+	for _, want := range []string{"one", "", "three"} {
+		if s, ok := txt.Next(); !ok || strings.FromBytes(s, context.temp) != want {
+			t.Errorf("a text is %s, want %q", s, want)
+		}
+	}
+	if _, ok := txt.Next(); ok {
+		t.Error("there is a fourth text")
+	}
+	r, _ = try p.AnswerHeader()
+	is(t, "the name", &r.Name, "_x._tcp.example.com.")
+	srv := try p.SRVResource()
+	is(t, "SRV", &srv.Target, "srv.example.com.")
+	if srv.Priority != 1 || srv.Weight != 2 || srv.Port != 3 {
+		t.Errorf("SRV has %d, %d, %d", srv.Priority, srv.Weight, srv.Port)
+	}
+	if _, ok := try p.AnswerHeader(); ok {
+		t.Error("there is another answer")
+	}
+
+	_, _ = try p.AuthorityHeader()
+	ns := try p.NSResource()
+	is(t, "NS", &ns.NS, "ns.example.com.")
+	_, _ = try p.AuthorityHeader()
+	soa := try p.SOAResource()
+	is(t, "SOA", &soa.NS, "ns.com.")
+	is(t, "SOA", &soa.MBox, "mb.com.")
+	if soa.Serial != 1 || soa.Refresh != 2 || soa.Retry != 3 || soa.Expire != 4 || soa.MinTTL != 5 {
+		t.Error("the numbers of SOA are others")
+	}
+	_, _ = try p.AuthorityHeader()
+	ptr := try p.PTRResource()
+	is(t, "PTR", &ptr.PTR, "web.example.com.")
+	if try p.SkipAuthority() {
+		t.Error("there is another authority")
+	}
+
+	r, _ = try p.AdditionalHeader()
+	if r.Type != TypeOPT || r.Class != 1232 || !r.DNSSECAllowed() || r.ExtendedRCode(RCodeRefused) != 0xfe0|RCodeRefused {
+		t.Errorf("the header of OPT is %v", r)
+	}
+	opt := try p.OPTResource()
+	o, ok := opt.Next()
+	o2, ok2 := opt.Next()
+	if _, ok3 := opt.Next(); !ok || !ok2 || ok3 || o.Code != 10 || len(o.Data) != 3 || o.Data[2] != 3 || o2.Code != 11 || len(o2.Data) != 0 {
+		t.Error("the options are others")
+	}
+	r, _ = try p.AdditionalHeader()
+	if u := try p.UnknownResource(); r.Type != 999 || u.Type != 999 || len(u.Data) != 2 || u.Data[1] != 2 {
+		t.Error("the unknown record is another one")
+	}
+	try p.SkipAllAdditionals()
+
+	// The same by skipping, some with their header and some without.
+	_ = try p.Start(msg)
+	try p.SkipAllQuestions()
+	_, _ = try p.AnswerHeader()
+	n := 0
+	for try p.SkipAnswer() {
+		n++
+	}
+	try p.SkipAllAuthorities()
+	m := 0
+	for try p.SkipAdditional() {
+		m++
+	}
+	if n != 6 || m != 2 {
+		t.Errorf("%d answers and %d additionals are skipped", n, m)
+	}
+	_ = try p.Start(msg)
+	if !(try p.SkipQuestion()) || try p.SkipQuestion() {
+		t.Error("there is one question")
+	}
+	try p.SkipAllAnswers()
+}
+
+// readAll reads a message as far as it goes.
+func readAll(msg []byte) cant {
+	var p Parser
+	_ = try p.Start(msg)
+	for {
+		_, ok := try p.Question()
+		if !ok {
+			break
+		}
+	}
+	for {
+		h, ok := try p.AnswerHeader()
+		if !ok {
+			break
+		}
+		switch h.Type {
+		case TypeCNAME:
+			_ = try p.CNAMEResource()
+		case TypeA:
+			_ = try p.AResource()
+		case TypeAAAA:
+			_ = try p.AAAAResource()
+		case TypeMX:
+			_ = try p.MXResource()
+		case TypeTXT:
+			r := try p.TXTResource()
+			for {
+				if _, ok := r.Next(); !ok {
+					break
+				}
+			}
+		case TypeSRV:
+			_ = try p.SRVResource()
+		default:
+			_ = try p.UnknownResource()
+		}
+	}
+	for {
+		h, ok := try p.AuthorityHeader()
+		if !ok {
+			break
+		}
+		switch h.Type {
+		case TypeNS:
+			_ = try p.NSResource()
+		case TypeSOA:
+			_ = try p.SOAResource()
+		default:
+			_ = try p.SkipAuthority()
+		}
+	}
+	for {
+		h, ok := try p.AdditionalHeader()
+		if !ok {
+			break
+		}
+		if h.Type == TypeOPT {
+			r := try p.OPTResource()
+			for {
+				if _, ok := r.Next(); !ok {
+					break
+				}
+			}
+		} else {
+			_ = try p.UnknownResource()
+		}
+	}
+}
+
+// A message that is cut off, and one with any byte changed, are read without
+// leaving the message.
+func TestDamaged(t *testing.T) {
+	b := build()
+	whole, err := b.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(whole)
+	msg := whole[2:]
+	for n := range len(msg) {
+		part := make([]byte, n) // so that the sanitizer sees a step too far
+		copy(part, msg)
+		if err := readAll(part); err == nil || err.Tag != wellFormed.Malformed {
+			t.Errorf("%d bytes: %v", n, err)
+		}
+		free(part)
+	}
+	failed := 0
+	for i := range msg {
+		old := msg[i]
+		for _, v := range []byte{0, 1, 0x3f, 0x40, 0x80, 0xc0, 0xff, old + 1, '.'} {
+			msg[i] = v
+			if err := readAll(msg); err != nil {
+				failed++
+			}
+		}
+		msg[i] = old
+	}
+	if failed < 300 {
+		t.Errorf("only %d changes are noticed", failed)
+	}
+}
+
+func question(name ...byte) [40]byte {
+	var m [40]byte
+	m[5] = 1
+	copy(m[12:], name)
+	return m
+}
+
+func TestNames(t *testing.T) {
+	for _, tt := range []struct {
+		msg  [40]byte
+		want string // a reason, or the name
+	}{
+		{question(3, 'w', 'w', 'w', 1, 'a', 0), "www.a."},
+		{question(0), "."},
+		{question(1, '.', 0), "invalid dns name"},
+		{question(0xc0, 12), "too many pointers (>10)"},
+		{question(0x40, 1), "segment prefix is reserved"},
+		{question(0x80, 1), "segment prefix is reserved"},
+		{question(30, 'a'), "insufficient data for calculated length type"},
+	} {
+		var p Parser
+		_, err := p.Start(tt.msg[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, _, err := p.Question()
+		got := strings.FromBytes(q.Name.Bytes(), context.temp)
+		if err != nil {
+			if !err.HasRoute(Parser.Question->wellFormed.Malformed) {
+				t.Error(err)
+			}
+			got, _ = err.String("why")
+		}
+		if got != tt.want {
+			t.Errorf("got %q, want %q", got, tt.want)
+		}
+	}
+	long := strings.Repeat("a", 256)
+	defer strings.Free(long)
+	if _, ok := NewName(long); ok {
+		t.Error("a name of 256 bytes")
+	}
+	// What the order of the calls forbids.
+	var p Parser
+	m := question(0)
+	_, err := p.Start(m[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.AnswerHeader(); err == nil || !err.HasRoute(Parser.AnswerHeader->wellFormed.Malformed) {
+		t.Errorf("an answer before the question: %v", err)
+	}
+	if _, err := p.AResource(); err == nil {
+		t.Error("a record without its header")
+	}
+}
+
+func TestUnpackable(t *testing.T) {
+	long63, long64 := strings.Repeat("a", 63), strings.Repeat("a", 64)
+	defer strings.Free(long63)
+	defer strings.Free(long64)
+	for _, tt := range []struct {
+		name string
+		why  reason
+	}{
+		{"", nonCanonicalName},
+		{"a", nonCanonicalName},
+		{"a..", zeroSegLen},
+		{".a.", zeroSegLen},
+		{strings.Join([]string{long64, "."}, "", context.temp), segTooLong},
+		{strings.Join([]string{long63, long63, long63, long63, ""}, ".", context.temp)[1:], nameTooLong},
+		{strings.Join([]string{long63, "."}, "", context.temp), fine},
+	} {
+		b := NewBuilder(nil, Header{})
+		b.StartQuestions()
+		b.Question(Question{Name: name(tt.name)})
+		msg, err := b.Finish()
+		why := fine
+		if err != nil {
+			s, _ := err.String("why")
+			why = reason(s)
+			if !err.HasRoute(Builder.Finish.Unpackable) {
+				t.Error(err)
+			}
+		}
+		free(msg)
+		if why != tt.why {
+			t.Errorf("%q: %q, want %q", tt.name, string(why), string(tt.why))
+		}
+	}
+	b := NewBuilder(nil, Header{})
+	b.StartAnswers()
+	b.StartQuestions()
+	if _, err := b.Finish(); err == nil {
+		t.Error("questions behind answers")
+	}
+	b = NewBuilder(nil, Header{})
+	b.AResource(head("a."), AResource{})
+	if _, err := b.Finish(); err == nil {
+		t.Error("a record before its section")
+	}
+	b = NewBuilder(nil, Header{})
+	b.StartAnswers()
+	text := strings.Repeat("a", 256)
+	defer strings.Free(text)
+	b.TXTResource(head("a."), text)
+	if _, err := b.Finish(); err == nil {
+		t.Error("a text of 256 bytes")
+	}
+}

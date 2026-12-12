@@ -1,0 +1,1049 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/dnsclient_unix_test.go and
+// src/net/lookup_test.go.
+
+package net
+
+import (
+	"cancel"
+	"internal/dnsmessage"
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A query is what a server of the tests is asked.
+type query struct {
+	network, server string
+	name            string // with a dot at its end
+	q               dnsmessage.Question
+	h               dnsmessage.Header
+	size            int  // of UDP packets that the asker takes, 0 for none said
+	count           int  // how many came before
+}
+
+// reply begins the message that answers the query: h may have more than the ID.
+func (q *query) reply(h dnsmessage.Header) dnsmessage.Builder {
+	h.ID = q.h.ID
+	h.Response = true
+	b := dnsmessage.NewBuilder(nil, h)
+	b.EnableCompression()
+	b.StartQuestions()
+	b.Question(q.q)
+	b.StartAnswers()
+	return b
+}
+
+func (q *query) head(name string) dnsmessage.ResourceHeader {
+	n, _ := dnsmessage.NewName(name)
+	return dnsmessage.ResourceHeader{Name: n, Class: dnsmessage.ClassINET}
+}
+
+func dnsName(s string) dnsmessage.Name {
+	n, _ := dnsmessage.NewName(s)
+	return n
+}
+
+var testAddr = [4]byte{0xc0, 0x00, 0x02, 0x01}
+var testAddr6 = [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 0x01}
+
+// address answers a question for an address with the one of the tests.
+func (q *query) address(b *dnsmessage.Builder) {
+	switch q.q.Type {
+	case dnsmessage.TypeA:
+		b.AResource(q.head(q.name), dnsmessage.AResource{testAddr})
+	case dnsmessage.TypeAAAA:
+		b.AAAAResource(q.head(q.name), dnsmessage.AAAAResource{testAddr6})
+	}
+}
+
+// A fakeDNSServer answers without a network: the resolver calls its method dial,
+// and each Read of the connection calls handle.
+type fakeDNSServer struct {
+	handle func(q *query) dnsmessage.Builder cant
+	count  int
+	config string // the path of the file that the resolver reads
+	dir    string
+	log    [dynamic]byte
+	dialer func(network, address string) Conn cant
+}
+
+// note writes something down, for a test that looks at it later.
+func (s *fakeDNSServer) note(what string) {
+	s.log = append(s.log, what...)
+	s.log = append(s.log, ' ')
+}
+
+func (s *fakeDNSServer) noted() string {
+	text := strings.FromBytes(s.log[:], context.temp)
+	s.log = s.log[:0]
+	return text
+}
+
+// start makes a resolver that asks the server, with a configuration of these lines
+// and the hosts of the tests.
+func (s *fakeDNSServer) start(t *testing.T, lines string) Resolver {
+	s.dir = testDir(t)
+	writeHosts(t, s.dir)
+	config := in(s.dir, "resolv.conf")
+	_ = write(t, s.dir, "resolv.conf", lines)
+	s.dialer = clone(func(network, address string) Conn cant { return s.dial(network, address) })
+	return Resolver{
+		Dial:   s.dialer,
+		hosts:  in(s.dir, "hosts"),
+		config: config,
+	}
+}
+
+func (s *fakeDNSServer) stop() {
+	free(s.dialer)
+	removeDir(s.dir)
+	free(s.log)
+}
+
+func (s *fakeDNSServer) dial(network, address string) Conn {
+	c := new(fakeConn)
+	c.s, c.q.network, c.alloc = s, network, context.allocator
+	c.q.server = strings.Clone(address)
+	if network == "tcp" {
+		return c
+	}
+	p := new(fakePacketConn)
+	p.c = c
+	return p
+}
+
+// fakeConn is a stream to a fakeDNSServer.
+type fakeConn struct {
+	s        *fakeDNSServer
+	q        query
+	asked    bool
+	name     [256]byte
+	buf      [dynamic]byte // what is to be read
+	at       int
+	deadline time.Time
+	alloc    mem.Allocator
+}
+
+func (c *fakeConn) ask(msg []byte) {
+	var p dnsmessage.Parser
+	h, err := p.Start(msg)
+	if err == nil {
+		c.q.h = h
+		c.q.q, _, err = p.Question()
+	}
+	if err != nil {
+		panic("the query is malformed")
+	}
+	n := copy(c.name[:], c.q.q.Name.Bytes())
+	c.q.name = view(c.name[:n])
+	_ = p.SkipAllAuthorities()
+	_, _, _ = p.Question()
+	_, _, _ = p.AnswerHeader()
+	_, _, _ = p.AuthorityHeader()
+	if h, ok, _ := p.AdditionalHeader(); ok && h.Type == dnsmessage.TypeOPT {
+		c.q.size = int(h.Class)
+	}
+	c.asked = true
+}
+
+// answer lets the server make a message.
+func (c *fakeConn) answer() cant Unasked {
+	if !c.asked {
+		fail Unasked("a Read without a question")
+	}
+	c.q.count = c.s.count
+	c.s.count++
+	b := try c.s.handle(&c.q)
+	c.buf = try b.Finish()
+	c.at = 0
+}
+
+func (c *fakeConn) Write(b []byte) (n int) cant {
+	if len(b) < 2 || int(b[0])<<8|int(b[1]) != len(b)-2 {
+		panic("the length in front of the query is wrong")
+	}
+	c.ask(b[2:])
+	return len(b)
+}
+
+func (c *fakeConn) Read(b []byte) (n int) cant EOF {
+	if c.buf == nil {
+		try c.answer()
+		n := len(c.buf)
+		if n >= 2 && len(b) == 2 {
+			b[0], b[1] = byte(n>>8), byte(n)
+			return 2
+		}
+	}
+	if c.at >= len(c.buf) {
+		fail EOF("EOF")
+	}
+	n = copy(b, c.buf[c.at:])
+	c.at += n
+	return n
+}
+
+func (c *fakeConn) Close() cant {}
+
+func (c *fakeConn) Free() {
+	free(c.buf)
+	strings.Free(c.q.server, c.alloc)
+	free(c, c.alloc)
+}
+
+func (c *fakeConn) LocalAddr() Addr                     { return nil }
+func (c *fakeConn) RemoteAddr() Addr                    { return nil }
+func (c *fakeConn) SetDeadline(t time.Time) cant        { c.deadline = t }
+func (c *fakeConn) SetReadDeadline(t time.Time) cant    {}
+func (c *fakeConn) SetWriteDeadline(t time.Time) cant   {}
+
+// fakePacketConn is a connection with datagrams.
+type fakePacketConn struct{ c *fakeConn }
+
+func (p *fakePacketConn) Write(b []byte) (n int) cant {
+	p.c.ask(b)
+	return len(b)
+}
+
+func (p *fakePacketConn) Read(b []byte) (n int) cant {
+	free(p.c.buf)
+	p.c.buf = nil
+	try p.c.answer()
+	return copy(b, p.c.buf[:])
+}
+
+func (p *fakePacketConn) ReadFrom(b []byte) (n int, addr Addr) cant {
+	n = try p.Read(b)
+	return n, nil
+}
+
+func (p *fakePacketConn) WriteTo(b []byte, addr Addr) (n int) cant { return try p.Write(b) }
+func (p *fakePacketConn) Close() cant                              {}
+
+func (p *fakePacketConn) Free() {
+	a := p.c.alloc
+	p.c.Free()
+	free(p, a)
+}
+
+func (p *fakePacketConn) LocalAddr() Addr                   { return nil }
+func (p *fakePacketConn) RemoteAddr() Addr                  { return nil }
+func (p *fakePacketConn) SetDeadline(t time.Time) cant      { p.c.deadline = t }
+func (p *fakePacketConn) SetReadDeadline(t time.Time) cant  {}
+func (p *fakePacketConn) SetWriteDeadline(t time.Time) cant {}
+
+// timeout is what a server that says nothing is.
+func timeout() dnsmessage.Builder cant Timeout { fail Timeout("i/o timeout", op: "read") }
+
+// recursive is the header of most answers.
+var recursive = dnsmessage.Header{RecursionAvailable: true}
+
+// texts joins the addresses, and frees them.
+func texts(addrs []IPAddr) string {
+	names := make([dynamic]string, context.temp)
+	for i := range addrs {
+		names = append(names, addrs[i].String(context.temp))
+	}
+	free(addrs)
+	return list(names[:]...)
+}
+
+// why returns what a BadAnswer says.
+func why(err error) string {
+	s, _ := err.String("why")
+	return strings.Clone(s, context.temp)
+}
+
+// A truncated answer over UDP is asked for again over TCP, and one over TCP is
+// taken as it is.
+func TestDNSTransportFallback(t *testing.T) {
+	var s fakeDNSServer
+	p := &s
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		p.note(q.network)
+		h := recursive
+		h.Truncated = true
+		b := q.reply(h)
+		if q.network == "tcp" {
+			q.address(&b)
+		}
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.1")
+	defer s.stop()
+	ips, err := r.LookupIP("ip4", "www.example.com")
+	check(t, "LookupIP", err)
+	if len(ips) != 1 || ips[0].String(context.temp) != "192.0.2.1" || s.noted() != "udp tcp " {
+		t.Errorf("got %v", ips)
+	}
+	free(ips)
+	// The option for TCP alone.
+	_ = write(t, s.dir, "resolv.conf", "nameserver 192.0.2.1\noptions use-vc")
+	ips, err = r.LookupIP("ip", "www.example.com")
+	check(t, "LookupIP", err)
+	if n := s.noted(); len(ips) != 2 || n != "tcp tcp " {
+		t.Errorf("got %v over %s", ips, n)
+	}
+	free(ips)
+}
+
+func TestLookupTorOnion(t *testing.T) {
+	var s fakeDNSServer
+	p := &s
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		p.note("asked")
+		return q.reply(recursive)
+	}
+	r := s.start(t, "nameserver 192.0.2.1")
+	defer s.stop()
+	if _, err := r.LookupIPAddr("foo.onion."); err == nil || !err.HasRoute(Resolver.LookupIPAddr->Resolver.lookupIPs.NoSuchHost) || !IsNotFound(err) {
+		t.Errorf("LookupIPAddr: %v", err)
+	}
+	if _, err := r.LookupTXT("foo.onion"); err == nil || !err.HasRoute(Resolver.LookupTXT->Resolver.lookup.NoSuchHost) {
+		t.Errorf("LookupTXT: %v", err)
+	}
+	if s.noted() != "" {
+		t.Error("the server was asked")
+	}
+}
+
+func TestLookupIPWithConfig(t *testing.T) {
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		switch q.server {
+		case "[2001:4860:4860::8888]:53", "8.8.8.8:53":
+		default:
+			return try timeout()
+		}
+		b := q.reply(recursive)
+		switch q.name {
+		case "both.google.com.":
+			q.address(&b)
+		case "ipv4.google.com.":
+			if q.q.Type == dnsmessage.TypeA {
+				q.address(&b)
+			}
+		case "ipv6.google.com.":
+			if q.q.Type == dnsmessage.TypeAAAA {
+				q.address(&b)
+			}
+		}
+		return b
+	}
+	r := s.start(t, "")
+	defer s.stop()
+	good, both := "nameserver 8.8.8.8\n", "nameserver 8.8.8.8\nnameserver 2001:4860:4860::8888\n"
+	for _, tt := range []struct {
+		name, first, servers string
+		want                 string // the addresses in some order, or a tag
+	}{
+		// no records, transport timeout
+		{"jgahvsekduiv9bw4b3qhn4ykdfgj0493iohkrjfhdvhjiu4j", "options timeout:1 attempts:1\nnameserver 255.255.255.255", "", "Timeout"},
+		// no records, non-existent domain
+		{"jgahvsekduiv9bw4b3qhn4ykdfgj0493iohkrjfhdvhjiu4j", "options timeout:3 attempts:1\n", good, "NoSuchHost"},
+		// a few A records, no AAAA records
+		{"ipv4.google.com.", "", both, "192.0.2.1"},
+		{"ipv4.google.com", "domain golang.org\n", both, "192.0.2.1"},
+		{"ipv4.google.com", "search x.golang.org y.golang.org\n", both, "192.0.2.1"},
+		// no A records, a few AAAA records
+		{"ipv6.google.com.", "", both, "2001:db8::1"},
+		{"ipv6.google.com", "domain golang.org\n", both, "2001:db8::1"},
+		{"ipv6.google.com", "search x.golang.org y.golang.org\n", both, "2001:db8::1"},
+		// both A and AAAA records
+		{"both.google.com", "domain golang.org\nnameserver 192.0.2.99\n", good, "192.0.2.1 2001:db8::1"},
+	} {
+		_ = write(t, s.dir, "resolv.conf", strings.Join([]string{tt.first, tt.servers}, "", context.temp))
+		addrs, err := r.LookupIPAddr(tt.name)
+		got := ""
+		if err != nil {
+			got = err.Tag.Name
+		} else {
+			got = texts(addrs)
+		}
+		if got != tt.want && !(got == "2001:db8::1 192.0.2.1" && tt.want == "192.0.2.1 2001:db8::1") {
+			t.Errorf("%s with %q: got %q (%v), want %q", tt.name, tt.first, got, err, tt.want)
+		}
+	}
+}
+
+// The hosts of the file are found without a server, and their aliases.
+func TestLookupFromFile(t *testing.T) {
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant { return try timeout() }
+	r := s.start(t, "nameserver 192.0.2.1\noptions attempts:1")
+	defer s.stop()
+	for _, tt := range [][2]string{
+		{"thor", "127.1.1.1"}, {"THOR", "127.1.1.1"}, {"localhost", "fe80::1%lo0"}, {"127.0.0.9", "127.0.0.9"}, {"fe80::7%lo0", "fe80::7%lo0"},
+	} {
+		addrs, err := r.LookupIPAddr(tt[0])
+		check(t, "LookupIPAddr", err)
+		if got := texts(addrs); got != tt[1] {
+			t.Errorf("LookupIPAddr(%s) = %s, want %s", tt[0], got, tt[1])
+		}
+		hosts, err := r.LookupHost(tt[0])
+		check(t, "LookupHost", err)
+		if got := list(hosts...); got != tt[1] {
+			t.Errorf("LookupHost(%s) = %s, want %s", tt[0], got, tt[1])
+		}
+		free(hosts)
+	}
+	if _, err := r.LookupIPAddr("notarealhost"); err == nil || !IsTimeout(err) || !err.HasRoute(Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange) {
+		t.Errorf("a host that is in no file: %v", err)
+	}
+	r.hosts = in(s.dir, "aliases")
+	for _, tt := range [][2]string{{"2.test", "test2.example.com."}, {"test5.example.com", "test4.example.com."}, {"test", "test"}} {
+		name, err := r.LookupCNAME(tt[0])
+		check(t, "LookupCNAME", err)
+		if name != tt[1] {
+			t.Errorf("LookupCNAME(%s) = %s, want %s", tt[0], name, tt[1])
+		}
+		strings.Free(name)
+	}
+}
+
+// The error is about the name that was asked for, not about the last one that was
+// tried.
+func TestErrorForOriginalNameWhenSearching(t *testing.T) {
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		h := recursive
+		if q.name == "doesnotexist.domain." {
+			h.RCode = dnsmessage.RCodeNameError
+		} else {
+			h.RCode = dnsmessage.RCodeServerFailure
+		}
+		return q.reply(h)
+	}
+	r := s.start(t, "search servfail\nnameserver 192.0.2.1")
+	defer s.stop()
+	for _, strict := range []bool{true, false} {
+		r.StrictErrors = strict
+		_, err := r.LookupIPAddr("doesnotexist")
+		name, server := "", ""
+		if err != nil {
+			name, _ = err.String("name")
+			server, _ = err.String("server")
+		}
+		if err == nil || name != "doesnotexist" || server != "192.0.2.1:53" || !err.HasRoute(Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure) {
+			t.Errorf("%t: %v, name %q, server %q", strict, err, name, server)
+		}
+		if _, err := r.LookupIPAddr("doesnotexist.domain"); !IsNotFound(err) && !strict {
+			t.Errorf("with a dot: %v", err)
+		}
+	}
+}
+
+// Issue 15434. If a name server gives a lame referral, continue to the next.
+func TestIgnoreLameReferrals(t *testing.T) {
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		if q.server == "192.0.2.2:53" {
+			b := q.reply(recursive)
+			if q.name != "nothing.org." {
+				q.address(&b)
+			}
+			return b
+		}
+		b := q.reply(dnsmessage.Header{})
+		if q.name == "empty.com." {
+			var rh dnsmessage.ResourceHeader
+			rh.SetEDNS0(maxDNSPacketSize, dnsmessage.RCodeSuccess, false)
+			b.StartAdditionals()
+			b.OPTResource(rh)
+		}
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.1\nnameserver 192.0.2.2")
+	defer s.stop()
+	ips, err := r.LookupIP("ip4", "www.golang.org")
+	check(t, "LookupIP", err)
+	if len(ips) != 1 || ips[0].String(context.temp) != "192.0.2.1" {
+		t.Errorf("got %v", ips)
+	}
+	free(ips)
+	if _, err := r.LookupIP("ip4", "empty.com"); err == nil || err.Tag != answer.check.NoSuchHost {
+		t.Errorf("an answer without records: %v", err)
+	}
+	_ = write(t, s.dir, "resolv.conf", "nameserver 192.0.2.1")
+	if _, err := r.LookupIP("ip4", "www.golang.org"); err == nil || !err.HasRoute(Resolver.tryOneName->answer.check.BadAnswer) || why(err) != "lame referral" {
+		t.Errorf("only a lame referral: %v", err)
+	}
+}
+
+// Answers with another ID or another question are from somebody else, and are not
+// looked at.
+func TestIgnoreDNSForgeries(t *testing.T) {
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		other := *q
+		switch q.count % 4 {
+		case 0: // another ID
+			other.h.ID++
+		case 1: // another name
+			other.q.Name = dnsName("evil.example.org.")
+		case 2: // no response
+			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: q.h.ID})
+			return b
+		case 3:
+			b := q.reply(recursive)
+			q.address(&b)
+			return b
+		}
+		b := other.reply(recursive)
+		b.AResource(q.head(q.name), dnsmessage.AResource{[4]byte{6, 6, 6, 6}})
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.1")
+	defer s.stop()
+	ips, err := r.LookupIP("ip4", "www.golang.org")
+	check(t, "LookupIP", err)
+	if len(ips) != 1 || ips[0].String(context.temp) != "192.0.2.1" || s.count != 4 {
+		t.Errorf("got %v after %d answers", ips, s.count)
+	}
+	free(ips)
+	// Over TCP nobody else can answer: this is an error.
+	_ = write(t, s.dir, "resolv.conf", "nameserver 192.0.2.1\noptions use-vc attempts:1")
+	for _, want := range []string{"invalid DNS response", "invalid DNS response", "cannot unmarshal DNS message"} {
+		if _, err := r.LookupIP("ip4", "www.golang.org"); err == nil || why(err) != want {
+			t.Errorf("a forgery over TCP: %v, %q", err, why(err))
+		}
+	}
+}
+
+// Issue 16865. If a name server times out, continue to the next; and "rotate"
+// starts with another one each time.
+func TestRetryAndRotate(t *testing.T) {
+	var s fakeDNSServer
+	p := &s
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		p.note(q.server)
+		if q.name == "slow.example.org." && q.server == "192.0.2.1:53" {
+			return try timeout()
+		}
+		b := q.reply(recursive)
+		b.TXTResource(q.head(q.name), "ok")
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.1\nnameserver 192.0.2.2")
+	defer s.stop()
+	for _, tt := range []struct{ config, name, want string }{
+		{"", "slow.example.org", "192.0.2.1:53 192.0.2.2:53 "},
+		{"", "www.example.org", "192.0.2.1:53 "},
+		{"", "www.example.org", "192.0.2.1:53 "},
+		{"options rotate", "www.example.org", ""},
+		{"options rotate", "www.example.org", ""},
+	} {
+		_ = write(t, s.dir, "resolv.conf", strings.Join([]string{"nameserver 192.0.2.1\nnameserver 192.0.2.2\n", tt.config}, "", context.temp))
+		txt, err := r.LookupTXT(tt.name)
+		check(t, "LookupTXT", err)
+		if list(txt...) != "ok" {
+			t.Errorf("got %v", txt)
+		}
+		free(txt)
+		if tt.want != "" {
+			if got := s.noted(); got != tt.want {
+				t.Errorf("%s asked %q, want %q", tt.name, got, tt.want)
+			}
+		}
+	}
+	if got := s.noted(); got != "192.0.2.1:53 192.0.2.2:53 " && got != "192.0.2.2:53 192.0.2.1:53 " {
+		t.Errorf("rotate asked %q", got)
+	}
+}
+
+// Issue 13295, 19592: what StrictErrors does with servers that fail for a while.
+func TestStrictErrors(t *testing.T) {
+	var s fakeDNSServer
+	var which struct {
+		name string // "" for none
+		typ  dnsmessage.Type
+		how  string
+	}
+	w := &which
+	s.handle = func(q *query) dnsmessage.Builder cant SocketOnFire {
+		h := recursive
+		if q.name == w.name && (w.typ == 0 || w.typ == q.q.Type) {
+			switch w.how {
+			case "timeout":
+				return try timeout()
+			case "socket":
+				fail SocketOnFire("socket on fire")
+			}
+			h.RCode = dnsmessage.RCodeServerFailure
+			return q.reply(h)
+		}
+		if q.name != "test-issue19592.y.golang.org." {
+			h.RCode = dnsmessage.RCodeNameError
+			return q.reply(h)
+		}
+		b := q.reply(h)
+		q.address(&b)
+		if q.q.Type == dnsmessage.TypeTXT {
+			b.TXTResource(q.head(q.name), "ok")
+		}
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.53\nsearch x.golang.org y.golang.org\noptions attempts:1")
+	defer s.stop()
+	const both, searchX, searchY = "192.0.2.1 2001:db8::1", "test-issue19592.x.golang.org.", "test-issue19592.y.golang.org."
+	for i, tt := range []struct {
+		name   string
+		typ    dnsmessage.Type
+		how    string
+		strict string // a tag or the addresses
+		lax    string
+	}{
+		{"", 0, "", both, both},
+		{searchX, 0, "timeout", "Timeout", both},
+		{searchX, dnsmessage.TypeA, "timeout", "Timeout", both},
+		{searchX, dnsmessage.TypeAAAA, "servfail", "ServerFailure", both},
+		{searchY, 0, "timeout", "Timeout", "NoSuchHost"}, // This one reaches the "test." FQDN.
+		{searchY, dnsmessage.TypeA, "socket", "SocketOnFire", "2001:db8::1"},
+		{searchY, dnsmessage.TypeAAAA, "timeout", "Timeout", "192.0.2.1"},
+	} {
+		which.name, which.typ, which.how = tt.name, tt.typ, tt.how
+		for _, strict := range []bool{true, false} {
+			r.StrictErrors = strict
+			want := tt.lax
+			if strict {
+				want = tt.strict
+			}
+			addrs, err := r.LookupIPAddr("test-issue19592")
+			got := ""
+			if err != nil {
+				got = err.Tag.Name
+			} else {
+				got = texts(addrs)
+			}
+			if got != want && !(want == both && got == "2001:db8::1 192.0.2.1") {
+				t.Errorf("%d, strict %t: got %q (%v), want %q", i, strict, got, err, want)
+			}
+		}
+	}
+	// The same for TXT, whose search stops at the first error when it is strict.
+	which.name, which.typ, which.how = searchX, 0, "timeout"
+	r.StrictErrors = true
+	if _, err := r.LookupTXT("test-issue19592"); !IsTimeout(err) {
+		t.Errorf("strict LookupTXT: %v", err)
+	}
+	r.StrictErrors = false
+	txt, err := r.LookupTXT("test-issue19592")
+	check(t, "LookupTXT", err)
+	if list(txt...) != "ok" {
+		t.Errorf("got %v", txt)
+	}
+	free(txt)
+}
+
+func TestNoSuchHost(t *testing.T) {
+	var s fakeDNSServer
+	var which int
+	w := &which
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		h := recursive
+		switch *w {
+		case 0: // NXDOMAIN
+			h.RCode = dnsmessage.RCodeNameError
+		case 1: // no answers
+		case 2: // CNAME but no A/AAAA
+			b := q.reply(h)
+			b.CNAMEResource(q.head(q.name), dnsmessage.CNAMEResource{dnsName("other.example.")})
+			return b
+		}
+		return q.reply(h)
+	}
+	r := s.start(t, "nameserver 192.0.2.1")
+	defer s.stop()
+	for i := range 3 {
+		which = i
+		if _, err := r.LookupIPAddr(".golang.org"); err == nil || err.Tag != Resolver.lookupIPs.NoSuchHost {
+			t.Errorf("%d: a name that is none: %v", i, err)
+		}
+		if _, err := r.LookupIPAddr("invalid.invalid"); err == nil || !err.HasRoute(Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost) || !IsNotFound(err) || IsTimeout(err) {
+			t.Errorf("%d: LookupIPAddr: %v", i, err)
+		}
+		if _, err := r.LookupMX("invalid.invalid"); err == nil || !IsNotFound(err) {
+			t.Errorf("%d: LookupMX: %v", i, err)
+		}
+	}
+	// The name of a CNAME is known without an address.
+	name, err := r.LookupCNAME("www.example.org")
+	check(t, "LookupCNAME", err)
+	if name != "other.example." {
+		t.Errorf("LookupCNAME = %s", name)
+	}
+	strings.Free(name)
+	for _, host := range []string{"", "!!!.###.bogus..domain.", "-", "x\x00y"} {
+		if _, err := r.LookupHost(host); !IsNotFound(err) {
+			t.Errorf("LookupHost(%q): %v", host, err)
+		}
+	}
+	if _, err := r.LookupIP("ip", ""); err == nil || !err.HasRoute(Resolver.LookupIP->Resolver.lookupNetwork.NoSuchHost) {
+		t.Errorf("LookupIP of nothing: %v", err)
+	}
+	if _, err := r.LookupIP("tcp", "a"); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+		t.Errorf("LookupIP with tcp: %v", err)
+	}
+}
+
+// Every kind of record, with those of other types between them, and with names
+// that are none (CVE-2021-33195).
+func TestRecords(t *testing.T) {
+	var s fakeDNSServer
+	var bad bool
+	onlyBad := &bad
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		b := q.reply(recursive)
+		n := q.name
+		evil, good := dnsName("<html>.golang.org."), dnsName("good.golang.org.")
+		b.UnknownResource(q.head(n), dnsmessage.UnknownResource{Type: 999})
+		switch q.q.Type {
+		case dnsmessage.TypeA:
+			b.AResource(q.head("<html>.golang.org."), dnsmessage.AResource{testAddr})
+		case dnsmessage.TypeSRV:
+			if n == "_hdr._tcp.golang.org." {
+				n = "<html>.golang.org."
+			}
+			b.SRVResource(q.head(n), dnsmessage.SRVResource{Target: evil})
+			if !*onlyBad {
+				b.SRVResource(q.head(n), dnsmessage.SRVResource{Priority: 2, Port: 80, Target: good})
+				b.SRVResource(q.head(n), dnsmessage.SRVResource{Priority: 1, Weight: 5, Port: 81, Target: good})
+			}
+		case dnsmessage.TypeMX:
+			b.MXResource(q.head(n), dnsmessage.MXResource{MX: evil})
+			for i, host := range []string{"good.golang.org.", "127.0.0.1.", "1.2.3.4.5.", "2001:4860:0:2001::68.", "2001:4860:0:2001::68%zone."} {
+				if !*onlyBad {
+					b.MXResource(q.head(n), dnsmessage.MXResource{uint16(9 - i), dnsName(host)})
+				}
+			}
+		case dnsmessage.TypeNS:
+			b.NSResource(q.head(n), dnsmessage.NSResource{evil})
+			if !*onlyBad {
+				b.NSResource(q.head(n), dnsmessage.NSResource{good})
+			}
+		case dnsmessage.TypePTR:
+			b.PTRResource(q.head(n), dnsmessage.PTRResource{evil})
+			if !*onlyBad {
+				b.PTRResource(q.head(n), dnsmessage.PTRResource{good})
+			}
+			b.TXTResource(q.head(n), "PTR 8 6 60 ...")
+		case dnsmessage.TypeTXT:
+			b.TXTResource(q.head(n), "string1 ", "string2")
+			b.TXTResource(q.head(n), "onestring")
+		}
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.1")
+	defer s.stop()
+
+	if _, err := r.LookupCNAME("golang.org"); err == nil || !err.HasRoute(Resolver.LookupCNAME->someLeft.InvalidNames) {
+		t.Errorf("LookupCNAME: %v", err)
+	}
+	cname, srvs, err := r.LookupSRV("target", "tcp", "golang.org")
+	check(t, "LookupSRV", err)
+	if cname != "_target._tcp.golang.org." || len(srvs) != 2 || srvs[0] != (SRV{"good.golang.org.", 81, 1, 5}) || srvs[1] != (SRV{"good.golang.org.", 80, 2, 0}) {
+		t.Errorf("LookupSRV = %q, %v", cname, srvs)
+	}
+	strings.Free(cname)
+	free(srvs)
+	if _, _, err := r.LookupSRV("hdr", "tcp", "golang.org."); err == nil || !err.HasRoute(Resolver.LookupSRV->someLeft.InvalidNames) {
+		t.Errorf("LookupSRV with a bad header: %v", err)
+	}
+	mxs, err := r.LookupMX("golang.org")
+	check(t, "LookupMX", err)
+	if len(mxs) != 3 || mxs[0] != (MX{"2001:4860:0:2001::68.", 6}) || mxs[1] != (MX{"127.0.0.1.", 8}) || mxs[2] != (MX{"good.golang.org.", 9}) {
+		t.Errorf("LookupMX = %v", mxs)
+	}
+	free(mxs)
+	nss, err := r.LookupNS("golang.org")
+	check(t, "LookupNS", err)
+	if len(nss) != 1 || nss[0].Host != "good.golang.org." {
+		t.Errorf("LookupNS = %v", nss)
+	}
+	free(nss)
+	names, err := r.LookupAddr("192.0.2.42")
+	check(t, "LookupAddr", err)
+	if list(names...) != "good.golang.org." {
+		t.Errorf("LookupAddr = %v", names)
+	}
+	free(names)
+	// Issue 27763: verify that two strings in one TXT record are concatenated.
+	txt, err := r.LookupTXT("golang.org")
+	check(t, "LookupTXT", err)
+	if len(txt) != 2 || txt[0] != "string1 string2" || txt[1] != "onestring" {
+		t.Errorf("LookupTXT = %v", txt)
+	}
+	free(txt)
+
+	bad = true
+	if _, _, err := r.LookupSRV("target", "tcp", "golang.org"); err == nil || err.Tag != someLeft.InvalidNames {
+		t.Errorf("LookupSRV: %v", err)
+	}
+	if _, err := r.LookupMX("golang.org"); err == nil || err.Tag != someLeft.InvalidNames {
+		t.Errorf("LookupMX: %v", err)
+	}
+	if _, err := r.LookupNS("golang.org"); err == nil || err.Tag != someLeft.InvalidNames {
+		t.Errorf("LookupNS: %v", err)
+	}
+	if _, err := r.LookupAddr("192.0.2.42"); err == nil || err.Tag != someLeft.InvalidNames {
+		t.Errorf("LookupAddr: %v", err)
+	}
+}
+
+// The functions without a resolver use DefaultResolver. Nothing here asks a
+// server.
+func TestDefaultResolver(t *testing.T) {
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		b := q.reply(recursive)
+		q.address(&b)
+		switch q.q.Type {
+		case dnsmessage.TypeMX: // issue 40164: the null MX
+			b.MXResource(q.head(q.name), dnsmessage.MXResource{MX: dnsName(".")})
+		case dnsmessage.TypeNS: // issue 45715: the name servers of the root
+			b.NSResource(q.head(q.name), dnsmessage.NSResource{dnsName("i.root-servers.net.")})
+		case dnsmessage.TypeTXT:
+			b.TXTResource(q.head(q.name), "text")
+		case dnsmessage.TypeSRV:
+			b.SRVResource(q.head(q.name), dnsmessage.SRVResource{Target: dnsName("a.")})
+		}
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.1")
+	defer s.stop()
+	was := DefaultResolver
+	DefaultResolver = &r
+	defer func() { DefaultResolver = was }()
+
+	hosts, err := LookupHost("thor")
+	check(t, "LookupHost", err)
+	ips, err := LookupIP("www.example.org")
+	check(t, "LookupIP", err)
+	cname, err := LookupCNAME("www.example.org")
+	check(t, "LookupCNAME", err)
+	mxs, err := LookupMX("golang.org")
+	check(t, "LookupMX", err)
+	nss, err := LookupNS(".")
+	check(t, "LookupNS", err)
+	txt, err := LookupTXT("golang.org")
+	check(t, "LookupTXT", err)
+	names, err := LookupAddr("127.1.1.1")
+	check(t, "LookupAddr", err)
+	target, srvs, err := LookupSRV("", "", "a.b")
+	check(t, "LookupSRV", err)
+	if list(hosts...) != "127.1.1.1" || len(ips) != 2 || cname != "www.example.org." || len(mxs) != 1 || mxs[0].Host != "." || len(nss) != 1 || nss[0].Host != "i.root-servers.net." || list(txt...) != "text" || list(names...) != "thor" || target != "a.b." || len(srvs) != 1 || srvs[0].Target != "a." {
+		t.Errorf("got %v, %v, %s, %v, %v, %v, %v, %s, %v", hosts, ips, cname, mxs, nss, txt, names, target, srvs)
+	}
+	free(hosts)
+	free(ips)
+	strings.Free(cname)
+	free(mxs)
+	free(nss)
+	free(txt)
+	free(names)
+	strings.Free(target)
+	free(srvs)
+
+	// Addresses with a name in them.
+	if a, err := ResolveTCPAddr("tcp", "thor:http"); err != nil || a.String(context.temp) != "127.1.1.1:80" {
+		t.Errorf("ResolveTCPAddr = %v, %v", a, err)
+	}
+	if a, err := ResolveUDPAddr("udp6", "www.example.org:53"); err != nil || a.String(context.temp) != "[2001:db8::1]:53" {
+		t.Errorf("ResolveUDPAddr = %v, %v", a, err)
+	}
+	if a, err := ResolveUDPAddr("udp", "www.example.org:53"); err != nil || a.String(context.temp) != "192.0.2.1:53" {
+		t.Errorf("ResolveUDPAddr = %v, %v", a, err) // IPv4 is preferred
+	}
+	if a, err := ResolveIPAddr("ip", "fe80::3%lo0"); err != nil || a.String(context.temp) != "fe80::3%lo0" || a.Network() != "ip" {
+		t.Errorf("ResolveIPAddr = %v, %v", a, err)
+	}
+	if a, err := ResolveIPAddr("", "localhost"); err != nil || a.String(context.temp) != "fe80::1%lo0" {
+		t.Errorf("ResolveIPAddr = %v, %v", a, err)
+	}
+	if _, err := ResolveIPAddr("ip4", "localhost"); err == nil || err.Tag != Resolver.internetAddrs.NoSuitableAddress {
+		t.Errorf("ResolveIPAddr: %v", err)
+	}
+	if _, err := ResolveIPAddr("tcp", "localhost"); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+		t.Errorf("ResolveIPAddr: %v", err)
+	}
+	if s := (*IPAddr)(nil).String(context.temp); s != "<nil>" {
+		t.Error(s)
+	}
+	for _, network := range []string{"ip", "ip4", "ip6"} {
+		addrs, err := r.LookupNetIP(network, "www.example.org")
+		check(t, "LookupNetIP", err)
+		four, six := 0, 0
+		for _, a := range addrs {
+			if a.Is4() {
+				four++
+			} else {
+				six++
+			}
+		}
+		if (four == 1) != (network != "ip6") || (six == 1) != (network != "ip4") {
+			t.Errorf("%s: %v", network, addrs)
+		}
+		free(addrs)
+	}
+}
+
+// Dial takes a host name, and tries its addresses one after the other.
+func TestDialName(t *testing.T) {
+	l := newLocalListener(t, "tcp4")
+	defer l.Free()
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		h := recursive
+		if q.name != "server.example." {
+			h.RCode = dnsmessage.RCodeNameError
+			return q.reply(h)
+		}
+		b := q.reply(h)
+		if q.q.Type == dnsmessage.TypeA {
+			b.AResource(q.head(q.name), dnsmessage.AResource{[4]byte{127, 0, 0, 77}}) // nobody listens there
+			b.AResource(q.head(q.name), dnsmessage.AResource{[4]byte{127, 0, 0, 1}})
+		}
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.1")
+	defer s.stop()
+	d := Dialer{Resolver: &r, Timeout: time.Minute}
+	port := itoa(l.laddr.Port)
+	c, err := d.Dial("tcp", JoinHostPort("server.example", port, context.temp))
+	check(t, "Dial", err)
+	if a := c.RemoteAddr().(*TCPAddr); *a != l.laddr {
+		t.Errorf("connected with %v", *a)
+	}
+	c.Free()
+	if _, err := d.Dial("tcp", JoinHostPort("nobody.example", port, context.temp)); !IsNotFound(err) {
+		t.Errorf("Dial of nobody: %v", err)
+	}
+	if _, err := d.Dial("tcp6", JoinHostPort("server.example", port, context.temp)); !IsNotFound(err) {
+		t.Errorf("Dial over IPv6: %v", err)
+	}
+}
+
+// What the question says, and answers of the longest names.
+func TestQuery(t *testing.T) {
+	var s fakeDNSServer
+	p := &s
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		if q.size != maxDNSPacketSize || !q.h.RecursionDesired || q.q.Class != dnsmessage.ClassINET {
+			p.note("wrong")
+		}
+		if q.h.AuthenticData {
+			p.note("ad")
+		}
+		b := q.reply(recursive)
+		q.address(&b)
+		return b
+	}
+	r := s.start(t, "nameserver 192.0.2.1")
+	defer s.stop()
+	prefix := strings.Repeat("verylongdomainlabel.", 20, context.temp)
+	for _, tt := range []struct {
+		n      int
+		suffix string
+		found  bool
+	}{
+		{255, ".go.dev.", false},
+		{254, ".go.dev.", true},
+		{253, ".go.dev.", true},
+		{253, ".go.dev", true},
+		{254, ".go.dev", false},
+	} {
+		name := strings.Join([]string{prefix[:tt.n-len(tt.suffix)], tt.suffix}, "", context.temp)
+		addrs, err := r.LookupIPAddr(name)
+		if (err == nil) != tt.found || err != nil && !IsNotFound(err) {
+			t.Errorf("a name of %d bytes: %v", len(name), err)
+		}
+		free(addrs)
+	}
+	if got := s.noted(); got != "" {
+		t.Errorf("the questions are %s", got)
+	}
+	_ = write(t, s.dir, "resolv.conf", "nameserver 192.0.2.1\noptions trust-ad")
+	ips, err := r.LookupIP("ip4", "www.example.org")
+	check(t, "LookupIP", err)
+	free(ips)
+	if got := s.noted(); got != "ad " {
+		t.Errorf("with trust-ad the question is %q", got)
+	}
+}
+
+// Servers that answer with something that is wrong.
+func TestBadAnswers(t *testing.T) {
+	var s fakeDNSServer
+	var which int
+	w := &which
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		h := recursive
+		switch *w {
+		case 0: // an extended code
+			b := q.reply(h)
+			b.StartAdditionals()
+			var rh dnsmessage.ResourceHeader
+			rh.SetEDNS0(1232, 0xff0, false)
+			b.OPTResource(rh)
+			return b
+		case 1:
+			h.RCode = dnsmessage.RCodeRefused
+		case 2: // a record that is too short for its type
+			b := q.reply(h)
+			b.UnknownResource(q.head(q.name), dnsmessage.UnknownResource{Type: q.q.Type})
+			return b
+		case 3: // a header without the rest
+			b := q.reply(h)
+			b.UnknownResource(q.head(q.name), dnsmessage.UnknownResource{Type: 0xc0ff})
+			return b
+		}
+		return q.reply(h)
+	}
+	r := s.start(t, "nameserver 192.0.2.1\noptions attempts:1")
+	defer s.stop()
+	for i, want := range []string{"server misbehaving", "server misbehaving", "insufficient data for base length type", ""} {
+		which = i
+		_, err := r.LookupIPAddr("www.golang.org")
+		if err == nil || i < 3 && why(err) != want || i == 3 && !IsNotFound(err) || isTemporary(err) {
+			t.Errorf("%d: %v, %q", i, err, why(err))
+		}
+	}
+	// Issue 8434: an error of the server may go away.
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		return q.reply(dnsmessage.Header{RCode: dnsmessage.RCodeServerFailure})
+	}
+	if _, err := r.LookupIPAddr("www.golang.org"); err == nil || !isTemporary(err) || IsNotFound(err) || IsTimeout(err) {
+		t.Errorf("SERVFAIL: %v", err)
+	}
+}
+
+// A token ends a lookup: no other server and no other name is tried.
+func TestLookupCancel(t *testing.T) {
+	var s fakeDNSServer
+	p := &s
+	source := cancel.New()
+	defer source.Free()
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		p.note("asked")
+		source.Cancel()
+		try cancel.Check()
+		return q.reply(recursive)
+	}
+	r := s.start(t, "nameserver 192.0.2.1\nnameserver 192.0.2.2\nsearch a b")
+	defer s.stop()
+	context.cancel = source.Token()
+	if _, err := r.LookupIPAddr("www.golang.org"); err == nil || err.Tag != cancel.Check.Cancelled {
+		t.Errorf("LookupIPAddr: %v", err)
+	}
+	if _, err := r.LookupTXT("www.golang.org"); err == nil || err.Tag != cancel.Check.Cancelled {
+		t.Errorf("LookupTXT: %v", err)
+	}
+	if got := s.noted(); got != "asked asked " {
+		t.Errorf("the server was %s", got)
+	}
+}

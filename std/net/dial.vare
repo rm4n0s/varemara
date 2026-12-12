@@ -67,6 +67,9 @@ type Dialer struct {
 	// keep-alive probes are disabled.
 	KeepAliveConfig KeepAliveConfig
 
+	// Resolver optionally specifies an alternate resolver to use.
+	Resolver *Resolver
+
 	// If Control is not nil, it is called after creating the network
 	// connection but before actually dialing.
 	//
@@ -241,7 +244,7 @@ func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocat
 		return try d.dialUnix(net, unixLocal, &remote, deadline, a)
 	}
 
-	addrs := try internetAddrs(net, address)
+	addrs := try d.Resolver.internetAddrs(net, address)
 	defer func() { free(addrs) }()
 	if laddr != nil && !laddr.isWildcard() {
 		n := 0

@@ -1,8 +1,8 @@
 # `net`, ported
 
-Source: Go 1.27.3, `reference/go/src/net` (`net.go`, `ip.go`, `mac.go`, `ipsock.go`, `parse.go`, `port.go`, `dial.go`, `tcpsock.go`, `tcpsock_posix.go`, `tcpsockopt_unix.go`, `sock_posix.go`, `sock_linux.go`, `sockopt_posix.go`, `sockopt_linux.go`, `ipsock_posix.go`, `udpsock.go`, `udpsock_posix.go`, `sockoptip4_linux.go`, `sockoptip6_posix.go`, `unixsock.go`, `unixsock_posix.go`, `pipe.go`, the ports of `lookup.go`, and the tests `ip_test.go`, `mac_test.go`, `parse_test.go`, `port_test.go`, `dial_test.go`, `tcpsock_test.go`, `protoconn_test.go`, `udpsock_test.go`, `unixsock_test.go`, `unixsock_linux_test.go`, `pipe_test.go`, `writev_test.go`, and cases of `net_test.go`, `timeout_test.go`, `listen_test.go`, `error_test.go`), and the tests of every connection of `golang.org/x/net/nettest` (`reference/go/src/vendor/golang.org/x/net/nettest/conntest.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/net` (`net.go`, `ip.go`, `mac.go`, `ipsock.go`, `parse.go`, `port.go`, `dial.go`, `tcpsock.go`, `tcpsock_posix.go`, `tcpsockopt_unix.go`, `sock_posix.go`, `sock_linux.go`, `sockopt_posix.go`, `sockopt_linux.go`, `ipsock_posix.go`, `udpsock.go`, `udpsock_posix.go`, `sockoptip4_linux.go`, `sockoptip6_posix.go`, `unixsock.go`, `unixsock_posix.go`, `pipe.go`, `iprawsock.go` (the address), `lookup.go`, `lookup_unix.go`, `port_unix.go`, `dnsclient.go`, `dnsclient_unix.go`, `dnsconfig.go`, `dnsconfig_unix.go`, `hosts.go`, `addrselect.go`, and the tests `ip_test.go`, `mac_test.go`, `parse_test.go`, `port_test.go`, `dial_test.go`, `tcpsock_test.go`, `protoconn_test.go`, `udpsock_test.go`, `unixsock_test.go`, `unixsock_linux_test.go`, `pipe_test.go`, `writev_test.go`, `dnsclient_test.go`, `dnsclient_unix_test.go`, `dnsconfig_unix_test.go`, `dnsname_test.go`, `hosts_test.go`, `addrselect_test.go`, `lookup_test.go`, and cases of `net_test.go`, `timeout_test.go`, `listen_test.go`, `error_test.go`), and the tests of every connection of `golang.org/x/net/nettest` (`reference/go/src/vendor/golang.org/x/net/nettest/conntest.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package is the network: addresses and their texts, connections over TCP, UDP and Unix sockets, and the names of hosts. It comes in four steps: the addresses and the interfaces (20.4), TCP (20.5), UDP and Unix sockets (20.6), and the client of the DNS (20.7). What is missing until then is under "Left out" with its step.
+The package is the network: addresses and their texts, connections over TCP, UDP and Unix sockets, and the names of hosts. It came in four steps: the addresses and the interfaces (20.4), TCP (20.5), UDP and Unix sockets (20.6), and the client of the DNS (20.7).
 
 ## Changed
 
@@ -51,15 +51,35 @@ The package is the network: addresses and their texts, connections over TCP, UDP
 
 In `parse.vare` a file is read at once, and its lines are views; `nextField` has the work of `getFields` and `foreachField`.
 
+**Names** (`lookup.vare`, `dnsclient.vare`, `dnsconfig.vare`, `hosts.vare`, `addrselect.vare`)
+
+| Go | Here | Why |
+|---|---|---|
+| `LookupHost(host) ([]string, error)`, `LookupIP`, `LookupNetIP`, `LookupIPAddr`, `LookupCNAME`, `LookupTXT`, `LookupAddr` | the same with `a` | the list and its strings are one block |
+| `LookupMX(name) ([]*MX, error)`, `LookupNS() []*NS`, `LookupSRV() (string, []*SRV, error)` | lists of values: `[]MX`, `[]NS`, `[]SRV` | one block again |
+| the methods of `Resolver` with a first parameter `ctx` | without it | the token of `context.cancel` ends a lookup |
+| records with invalid names are left out and an error says so beside the rest | they are left out; `InvalidNames` when none is left | a function gives a result or an error |
+| `Resolver.Dial func(ctx, network, address string) (Conn, error)` | `func(network, address string) Conn cant` | |
+
+- **Only the files and the DNS are asked**, in this order: `/etc/hosts`, then the servers of `/etc/resolv.conf`. Go reads `/etc/nsswitch.conf` too, and may ask the C library.
+- **`/etc/hosts` and `/etc/resolv.conf` are read again by each lookup**, as the C library does with the first. Go keeps them for five seconds. So nothing is kept between two lookups, and a change counts at once.
+- **The two questions of a lookup, for IPv4 and for IPv6, go out one after the other**, as Go does with the option `single-request`; otherwise Go asks them at once on two goroutines. A lookup for one version asks one question.
+- Two threads that look the same name up both ask. Go merges them.
+- The answers are sorted as RFC 6724 says, so that the address that a `Dial` tries first is one that this machine has a way to.
+- `LookupPort` looks into the built-in table first and then into `/etc/services`. In Go the file comes first.
+- A name that must not be asked for (`.onion`) is `NoSuchHost`. In Go it is an empty list without an error for an address.
+- The ID of a query comes from the system (`getrandom`).
+
 ## Left out
 
 | What | Why |
 |---|---|
 | `Error`, `ErrClosed`, `ErrWriteToConnected`, `AddrError`, `OpError`, `ParseError`, `InvalidAddrError`, `UnknownNetworkError`, `DNSError`, `DNSConfigError` and their methods | they are tags, with what they hold as metadata |
-| `Dialer.DualStack`, `Dialer.FallbackDelay`, `Dialer.Cancel`, `Dialer.Resolver`, `Dialer.ControlContext`, `Dialer.DialContext` | see "Connections"; a resolver of one's own comes with step 20.7 |
+| `Dialer.DualStack`, `Dialer.FallbackDelay`, `Dialer.Cancel`, `Dialer.ControlContext`, `Dialer.DialContext` | see "Connections" |
 | `Dialer.DialTCP`, `Dialer.DialUDP`, `Dialer.DialIP`, `Dialer.DialUnix` | `Dial` with a `LocalAddr`, whose result is asserted to the type |
 | `Dialer.MultipathTCP`, `Dialer.SetMultipathTCP`, `ListenConfig.MultipathTCP`, `ListenConfig.SetMultipathTCP`, `TCPConn.MultipathTCP` | Multipath TCP is an option of one kernel that few servers have; a `Control` cannot turn it on, the kind of socket is another |
 | `TCPConn.SyscallConn`, `TCPListener.SyscallConn`, `UDPConn.SyscallConn`, `UnixConn.SyscallConn`, `UnixListener.SyscallConn` | `Control`; a listener has its `ListenConfig.Control` |
+| `Resolver.PreferGo`, the environment `GODEBUG=netdns=` | there is one resolver |
 | `IPConn`, `DialIP`, `ListenIP`, `IPConn.Read` and its other methods | packets of IP itself are for programs of the administrator, and the networks `ip4:icmp` with them |
 | `Interface`, `Interfaces`, `InterfaceByIndex`, `InterfaceByName`, `InterfaceAddrs`, `Interface.Addrs`, `Interface.MulticastAddrs`, `Flags`, `Flags.String`, `FlagUp`, `FlagBroadcast`, `FlagLoopback`, `FlagPointToPoint`, `FlagMulticast`, `FlagRunning` | the list of the network interfaces is a protocol of its own (netlink) that no package of the library needs; the zone of an address asks for one name |
 | `TCPConn.ReadFrom`, `TCPConn.WriteTo` | they are `splice` and `sendfile` of Linux, for `io.Copy` from a file or another socket; `io.Copy` works without them |
@@ -82,6 +102,12 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 | `ErrWriteToConnected`, `EAFNOSUPPORT` of `WriteTo` | `WriteToConnected`, `WrongAddress`, `MissingAddress` of `conn.WriteTo`, for every method that sends a packet | `op`, `net` |
 | `io.ErrClosedPipe`, `os.ErrDeadlineExceeded` of a pipe | `Closed`, `Reset`, `Timeout` of `pipe.Read` and `pipe.Write` | `op`, `net`, `addr`, `written` |
 | `AddrError{"non-IPv4 address"}` and the one for IPv6 | `WrongFamily` of `endpoint.sockaddr` | |
+| `DNSError{"no such host"}` | `NoSuchHost` of `answer.check`, `Resolver.lookup` and `Resolver.lookupIPs`; `IsNotFound(err)` asks for it | `name`, `server` |
+| `DNSError{"server misbehaving"}` with `IsTemporary` | `ServerFailure` of `answer.check` | `name`, `server` |
+| `DNSError` with "server misbehaving", "lame referral", "invalid DNS response", "cannot unmarshal DNS message", "no answer from DNS server" | `BadAnswer` of `answer.check` | `why`, `name`, `server`, `rcode` |
+| `DNSError` around an error of the connection | that error itself: `IsTimeout`, `IsRefused` | those of the connection |
+| `DNSError{"DNS response contained records which contain invalid names"}` | `InvalidNames` of `someLeft` | `name` |
+| `DNSError{"unrecognized address"}` | `InvalidIP` of `Resolver.LookupAddr` | `name` |
 | `DNSError{"unknown port"}`, `AddrError{"invalid port"}` | `UnknownPort`, `InvalidPort` of `LookupPort` | `service` |
 
 ## Memory
@@ -89,7 +115,9 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 - A connection and a listener are one block of the allocator that their function was given. Reading and writing allocate nothing (`TestTCPReadWriteAllocs`, `TestUDPAllocs`, `TestUnixAllocs`).
 - `IP.String(a)`, `IPMask.String(a)`, `IPNet.String(a)`, `HardwareAddr.String(a)` and `JoinHostPort(host, port, a)` allocate the string, which the caller frees with `strings.Free(s, a)`. `IP.MarshalText(a)` allocates the text, freed with `free(text, a)`.
 - `SplitHostPort` does not allocate: its strings are parts of the argument.
-- The method `Network` of each address (`IPNet.Network`, `TCPAddr.Network`, `UDPAddr.Network`, `UnixAddr.Network`) does not allocate: it returns a constant or a part of the value. `TCPAddr.String(a)`, `UDPAddr.String(a)` and `UnixAddr.String(a)` allocate.
+- `LookupHost(host, a)`, `LookupTXT`, `LookupAddr`, `LookupMX`, `LookupNS`, `LookupSRV`, `LookupIP`, `LookupNetIP` and `Resolver.LookupIPAddr` allocate the list, one block of `a` with its strings, freed with `free(list, a)`. `LookupCNAME(host, a)` and the first result of `LookupSRV` are strings of their own.
+- A lookup works in an arena and some blocks of `context.allocator`, and frees them before it returns.
+- The method `Network` of each address (`IPAddr.Network`, `IPNet.Network`, `TCPAddr.Network`, `UDPAddr.Network`, `UnixAddr.Network`) does not allocate: it returns a constant or a part of the value. `IPAddr.String(a)`, `TCPAddr.String(a)`, `UDPAddr.String(a)` and `UnixAddr.String(a)` allocate.
 
 ## SIMD
 
@@ -99,7 +127,7 @@ Nothing here is a loop over many bytes: an address has sixteen, and the bytes of
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `ip_test.go` | 16 | 14 | `TestLookupWithIP` (step 20.7); `TestIPAppendTextNoAllocs` is a part of `TestIPString`. The cases with an address of a wrong length do not exist here |
+| `ip_test.go` | 16 | 14 | `TestLookupWithIP`, which needs a server of the internet; `TestIPAppendTextNoAllocs` is a part of `TestIPString`. The cases with an address of a wrong length do not exist here |
 | `mac_test.go`, `port_test.go` | 2 | 2 | |
 | `parse_test.go` | 2 | 2 | `TestReadLine` writes its file |
 | `tcpsock_test.go` | 11 | 5 | `TestIPv6LinkLocalUnicastTCP` needs an interface with such an address; `TestTCPStress` and `TestTCPBig` are `TestTCPBig` with 32 MiB; `TestCopyPipeIntoTCP` is for `ReadFrom`; `TestDialTCPDefaultKeepAlive` is `TestDefaultKeepAlive`; `TestTCPListenAfterClose` is a part of `TestClosed` |
@@ -109,6 +137,8 @@ Nothing here is a loop over many bytes: an address has sixteen, and the bytes of
 | `udpsock_test.go` | 12 | 11 | `TestIPv6LinkLocalUnicastUDP` needs an interface with such an address; `TestWriteToUDP` is two tests, two tests of `WriteMsgUDPAddrPort` are one, and `TestUDPZeroByteBuffer` is a part of `TestUDPReadSizeError` |
 | `unixsock_test.go`, `unixsock_linux_test.go` | 12 | 10 | the cases of `TestUnixUnlink` with `FileListener`; the tests of empty datagrams are parts of `TestReadUnixgramWithUnnamedSocket` |
 | `pipe_test.go`, `writev_test.go` | 6 | 6 | `TestWritevError` is a part of `TestBuffersErrors` |
+| `dnsconfig_unix_test.go`, `hosts_test.go`, `dnsname_test.go`, `dnsclient_test.go`, `addrselect_test.go` | 18 | 15 | `TestHostCacheModification`: there is no cache; `TestRFC6724ClassifyScope`, `TestRFC6724CommonPrefixLength` and the tables of the policy are one test, `TestRFC6724PolicyTable` |
+| `dnsclient_unix_test.go`, `lookup_test.go` | 69 | 17 | as fewer tests with the same cases: a server inside the test, as Go's. Left out: what asks servers of the internet, the caching of the file (`TestUpdateResolvConf`, `TestDNSConfigNoReload` and others), the merging of lookups, values of a context, and the order of the files and the DNS |
 | `nettest/conntest.go` | 11 | 11 | as 8 tests, each for TCP, the two kinds of Unix sockets and the pipe |
 
-Added by step 20.6: `TestUDPErrors`, `TestUDPClosed`, `TestUDPAllocs`, `TestListenMulticastUDP`, `TestUnixRights`, `TestUnixErrors`, `TestUnixAllocs`, `TestResolveUnixAddr`, `TestBuffersErrors`. Added by step 20.5: `TestEcho`, `TestConnAddrs`, `TestReset`, `TestFailed`, `TestCancelWaiting`, `TestDialErrors`, `TestListenErrors`, `TestOpenErrors`, `TestPathTooLong`, `TestTCPAddrString`, `TestWildcardListener`. Added by step 20.4: `TestSlices`, `TestHostPortTags`, `TestNextField`, `TestText`.
+Added by step 20.7: `TestLookupServiceFile`, `TestDialName`, `TestDefaultResolver`, `TestBadAnswers`, `TestLookupFromFile`. Added by step 20.6: `TestUDPErrors`, `TestUDPClosed`, `TestUDPAllocs`, `TestListenMulticastUDP`, `TestUnixRights`, `TestUnixErrors`, `TestUnixAllocs`, `TestResolveUnixAddr`, `TestBuffersErrors`. Added by step 20.5: `TestEcho`, `TestConnAddrs`, `TestReset`, `TestFailed`, `TestCancelWaiting`, `TestDialErrors`, `TestListenErrors`, `TestOpenErrors`, `TestPathTooLong`, `TestTCPAddrString`, `TestWildcardListener`. Added by step 20.4: `TestSlices`, `TestHostPortTags`, `TestNextField`, `TestText`.

@@ -1,0 +1,543 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/dnsclient.go and
+// src/net/dnsclient_unix.go.
+
+package net
+
+import (
+	"cancel"
+	"internal/dnsmessage"
+	"io"
+	"runtime"
+	"time"
+)
+
+// Maximum DNS packet size.
+// Value taken from https://dnsflagday.net/2020/.
+const maxDNSPacketSize = 1232
+
+// randInt returns a random number that nobody can guess: the system makes it. It
+// is not negative.
+func randInt() int {
+	var b [8]byte
+	n, _ := runtime.Getrandom(b[:])
+	v := uint64(0)
+	for _, c := range b[:n] {
+		v = v<<8 | uint64(c)
+	}
+	if n <= 0 {
+		// A system without the call.
+		v = uint64(runtime.Nanotime()) * 0x9e3779b97f4a7c15
+	}
+	return int(uint(v) >> 1) // clear sign bit
+}
+
+func randIntn(n int) int { return randInt() % n }
+
+// An answer is a message of a server. The parser stands at the first record of
+// the type that was asked for.
+type answer struct {
+	buf []byte // what p reads
+	p   dnsmessage.Parser
+	h   dnsmessage.Header
+}
+
+func (a *answer) free() {
+	free(a.buf)
+	a.buf = nil
+}
+
+// newRequest makes the message of a question: with the length of the rest in its
+// first two bytes, which go out over TCP only.
+func newRequest(id uint16, q *dnsmessage.Question, ad bool) [dynamic]byte cant {
+	buf := make([dynamic]byte, 2, 514)
+	b := dnsmessage.NewBuilder(buf, dnsmessage.Header{ID: id, RecursionDesired: true, AuthenticData: ad})
+	b.StartQuestions()
+	b.Question(*q)
+	// Accept packets up to maxDNSPacketSize.  RFC 6891.
+	b.StartAdditionals()
+	var rh dnsmessage.ResourceHeader
+	rh.SetEDNS0(maxDNSPacketSize, dnsmessage.RCodeSuccess, false)
+	b.OPTResource(rh)
+	req := try b.Finish()
+	l := len(req) - 2
+	req[0], req[1] = byte(l>>8), byte(l)
+	return req
+}
+
+func equalASCIIName(x, y *dnsmessage.Name) bool {
+	return stringsEqualFold(view(x.Bytes()), view(y.Bytes()))
+}
+
+func checkResponse(reqID uint16, reqQues *dnsmessage.Question, respHdr *dnsmessage.Header, respQues *dnsmessage.Question) bool {
+	if !respHdr.Response {
+		return false
+	}
+	if reqID != respHdr.ID {
+		return false
+	}
+	return reqQues.Type == respQues.Type && reqQues.Class == respQues.Class && equalASCIIName(&reqQues.Name, &respQues.Name)
+}
+
+// What an answer of a server may be wrong with: see answer.check.
+const (
+	cannotUnmarshal = "cannot unmarshal DNS message"
+	invalidResponse = "invalid DNS response"
+	noAnswer        = "no answer from DNS server"
+)
+
+// open reads the message in a.buf up to its question, and returns what is wrong
+// with it, "" for nothing.
+func (a *answer) open(n int, id uint16, q *dnsmessage.Question) string {
+	h, err := a.p.Start(a.buf[:n])
+	if err != nil {
+		return cannotUnmarshal
+	}
+	a.h = h
+	got, ok, err := a.p.Question()
+	if err != nil || !ok {
+		return cannotUnmarshal
+	}
+	if !checkResponse(id, q, &a.h, &got) {
+		return invalidResponse
+	}
+	return ""
+}
+
+// packetRoundTrip asks over a connection with datagrams.
+func (a *answer) packetRoundTrip(c Conn, id uint16, q *dnsmessage.Question, req []byte) cant {
+	_ = try c.Write(req)
+	a.buf = make([]byte, maxDNSPacketSize)
+	for {
+		n := try c.Read(a.buf)
+		// Ignore invalid responses as they may be malicious
+		// forgery attempts. Instead continue waiting until
+		// timeout. See golang.org/issue/13281.
+		if a.open(n, id, q) == "" {
+			return
+		}
+	}
+}
+
+// streamRoundTrip asks over a stream, where the length of each message stands in
+// front of it. It returns what is wrong with the answer.
+func (a *answer) streamRoundTrip(c Conn, id uint16, q *dnsmessage.Question, req []byte) string cant {
+	_ = try c.Write(req)
+	var size [2]byte
+	_ = try io.ReadFull(c, size[:])
+	l := int(size[0])<<8 | int(size[1])
+	if l == 0 {
+		return cannotUnmarshal
+	}
+	a.buf = make([]byte, l)
+	n := try io.ReadFull(c, a.buf)
+	return a.open(n, id, q)
+}
+
+func (r *Resolver) dial(network, server string, deadline time.Time) Conn cant {
+	// Calling Dial here is scary -- we have to be sure not to
+	// dial a name that will require a DNS lookup, or Dial will
+	// call back here to translate it. The DNS config parser has
+	// already checked that all the cfg.servers are IP
+	// addresses, which Dial will use without a DNS lookup.
+	if r != nil && r.Dial != nil {
+		return try r.Dial(network, server)
+	}
+	d := Dialer{Deadline: deadline}
+	return try d.Dial(network, server)
+}
+
+// exchange sends a query to a server and hopes for an answer, which it writes into
+// a. It returns what is wrong with that, "" for nothing, and fails when the
+// connection does.
+func (r *Resolver) exchange(a *answer, conf *dnsConfig, server string, q *dnsmessage.Question) (wrong string) cant {
+	id := uint16(randInt())
+	req := try newRequest(id, q, conf.trustAD)
+	defer func() { free(req) }()
+	for _, network := range []string{"udp", "tcp"} {
+		if network == "udp" && conf.useTCP {
+			continue
+		}
+		a.free()
+		deadline := time.Now().Add(conf.timeout)
+		c := try r.dial(network, server, deadline)
+		defer c.Free()
+		try c.SetDeadline(deadline)
+		wrong = ""
+		if _, ok := c.(PacketConn); ok {
+			try a.packetRoundTrip(c, id, q, req[2:])
+		} else {
+			wrong = try a.streamRoundTrip(c, id, q, req[:])
+		}
+		if wrong != "" {
+			return wrong
+		}
+		if more, err := a.p.SkipQuestion(); err != nil || more {
+			return invalidResponse
+		}
+		// RFC 5966 indicates that when a client receives a UDP response with
+		// the TC flag set, it should take the TC flag as an indication that it
+		// should retry over TCP instead.
+		// The case when the TC flag is set in a TCP response is not well specified,
+		// so this implements the glibc resolver behavior, returning the existing
+		// dns response instead of returning a "errNoAnswerFromDNSServer" error.
+		// See go.dev/issue/64896
+		if a.h.Truncated && network == "udp" {
+			continue
+		}
+		return ""
+	}
+	return noAnswer
+}
+
+// extendedRCode extracts the extended RCode from the OPT resource (EDNS(0))
+// If an OPT record is not found, the RCode from the hdr is returned.
+// Another return value indicates whether an additional resource was found.
+func (a *answer) extendedRCode() (code dnsmessage.RCode, hasAdd bool) {
+	p := a.p
+	_ = p.SkipAllAnswers()
+	_ = p.SkipAllAuthorities()
+	for {
+		ahdr, ok, err := p.AdditionalHeader()
+		if err != nil || !ok {
+			return a.h.RCode, hasAdd
+		}
+		hasAdd = true
+		if ahdr.Type == dnsmessage.TypeOPT {
+			return ahdr.ExtendedRCode(a.h.RCode), hasAdd
+		}
+		if _, err := p.SkipAdditional(); err != nil {
+			return a.h.RCode, hasAdd
+		}
+	}
+}
+
+// check looks at an answer, of which exchange found wrong what it says, and goes to
+// the first record of the type qtype. Its tags:
+//
+//	NoSuchHost     there is no such name, or it has no record of the type
+//	ServerFailure  the server says that it cannot do it now
+//	BadAnswer      the server does not do what it should; the metadata "why"
+//	               says what
+func (a *answer) check(wrong, name, server string, qtype dnsmessage.Type) cant NoSuchHost, ServerFailure, BadAnswer {
+	if wrong != "" {
+		fail BadAnswer("the answer of the DNS server is wrong", why: wrong, name: name, server: server)
+	}
+	rcode, hasAdd := a.extendedRCode()
+	if rcode == dnsmessage.RCodeNameError {
+		fail NoSuchHost("no such host", name: name, server: server)
+	}
+	_, ok, err := a.p.AnswerHeader()
+	if err != nil {
+		fail BadAnswer("the answer of the DNS server is wrong", why: cannotUnmarshal, name: name, server: server)
+	}
+
+	// libresolv continues to the next server when it receives
+	// an invalid referral response. See golang.org/issue/15434.
+	if rcode == dnsmessage.RCodeSuccess && !a.h.Authoritative && !a.h.RecursionAvailable && !ok && !hasAdd {
+		fail BadAnswer("the answer of the DNS server is wrong", why: "lame referral", name: name, server: server)
+	}
+
+	// None of the error codes make sense
+	// for the query we sent. If we didn't get
+	// a name error and we didn't get success,
+	// the server is behaving incorrectly or
+	// having temporary trouble.
+	if rcode == dnsmessage.RCodeServerFailure {
+		fail ServerFailure("the DNS server has a failure", name: name, server: server)
+	}
+	if rcode != dnsmessage.RCodeSuccess {
+		fail BadAnswer("the answer of the DNS server is wrong", why: "server misbehaving", rcode: int(rcode), name: name, server: server)
+	}
+
+	for {
+		h, ok, err := a.p.AnswerHeader()
+		if err == nil && !ok {
+			fail NoSuchHost("no such host", name: name, server: server)
+		}
+		if err == nil && h.Type == qtype {
+			return
+		}
+		if err == nil {
+			_, err = a.p.SkipAnswer()
+		}
+		if err != nil {
+			fail BadAnswer("the answer of the DNS server is wrong", why: cannotUnmarshal, name: name, server: server)
+		}
+	}
+}
+
+// isTemporary reports whether asking again may help: what a server or a
+// connection could not do now.
+func isTemporary(err error) bool {
+	switch err.Tag.Name {
+	case "NoSuchHost", "BadAnswer", "Malformed":
+		return false
+	}
+	return true
+}
+
+// tryOneName does a lookup for a single name, which must be rooted
+// (otherwise answer will not find the answers): it asks one server after the
+// other until one answers, as often as the configuration says. An error has the
+// name original, the one that was asked for: in general we might have tried many
+// suffixes; showing just one is misleading. See also golang.org/issue/6324.
+func (r *Resolver) tryOneName(a *answer, conf *dnsConfig, name, original string, qtype dnsmessage.Type) cant {
+	n, _ := dnsmessage.NewName(name)
+	q := dnsmessage.Question{Name: n, Type: qtype, Class: dnsmessage.ClassINET}
+	offset := conf.serverOffset()
+	var last error
+	for range conf.attempts {
+		for j := range len(conf.servers) {
+			server := conf.servers[(offset+j)%len(conf.servers)]
+			wrong, err := r.exchange(a, conf, server, &q)
+			if err == nil {
+				err = a.check(wrong, original, server, qtype)
+			}
+			if err == nil {
+				return
+			}
+			a.free()
+			if err.Tag == answer.check.NoSuchHost || context.cancel.Done() {
+				// The name does not exist, so trying
+				// another server won't help.
+				fail err
+			}
+			last = err
+		}
+	}
+	fail last
+}
+
+// lookup asks for the records of a type that a name has. The caller frees the
+// answer.
+func (r *Resolver) lookup(a *answer, name string, qtype dnsmessage.Type) cant NoSuchHost {
+	if !isDomainName(name) {
+		// We used to use "invalid domain name" as the error,
+		// but that is a detail of the specific lookup mechanism.
+		// Other lookups might allow broader name syntax
+		// (for example Multicast DNS allows UTF-8; see RFC 6762).
+		// For consistency with libc resolvers, report no such host.
+		fail NoSuchHost("no such host", name: name)
+	}
+	conf := r.readConfig()
+	defer conf.free()
+	var last error
+	for _, fqdn := range conf.nameList(name) {
+		err := r.tryOneName(a, &conf, fqdn, name, qtype)
+		if err == nil {
+			return
+		}
+		// If we hit a temporary error with StrictErrors enabled,
+		// stop immediately instead of trying more names.
+		stop := isTemporary(err) && r.strictErrors() || context.cancel.Done()
+		last = err
+		if stop {
+			break
+		}
+	}
+	fail last
+	fail NoSuchHost("no such host", name: name) // a name that must not be asked for
+}
+
+// lookupIPs returns the addresses of a host, of one version of IP or of both, the
+// best first, and its canonical name. The caller frees the list, which has no
+// address only when cname is wanted and found.
+func (r *Resolver) lookupIPs(only byte, wantCNAME bool, name string) (addrs [dynamic]IPAddr, cname dnsmessage.Name) cant NoSuchHost {
+	addrs = make([dynamic]IPAddr)
+	found := false
+	defer func() {
+		if !found {
+			free(addrs)
+		}
+	}()
+
+	// Use entries from /etc/hosts if they match.
+	var canonical [254]byte
+	size := 0
+	addrs, size = lookupStaticHost(r.hostsFile(), name, addrs, &canonical)
+	if len(addrs) > 0 {
+		found = true
+		cname.Length = uint8(copy(cname.Data[:], canonical[:size]))
+		sortByRFC6724(addrs[:])
+		return addrs, cname
+	}
+
+	if !isDomainName(name) {
+		// See comment in func lookup above about use of NoSuchHost.
+		fail NoSuchHost("no such host", name: name)
+	}
+	conf := r.readConfig()
+	defer conf.free()
+	var a answer
+	defer func() { a.free() }()
+
+	var last error
+	names := conf.nameList(name)
+	for i, fqdn := range names {
+		strict := false
+		for _, qtype := range []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeAAAA, dnsmessage.TypeCNAME} {
+			switch {
+			case qtype == dnsmessage.TypeCNAME && !wantCNAME, qtype == dnsmessage.TypeA && only == '6', qtype == dnsmessage.TypeAAAA && only == '4':
+				continue
+			}
+			err := r.tryOneName(&a, &conf, fqdn, name, qtype)
+			if err == nil {
+				// Presotto says it's okay to assume that servers listed in
+				// /etc/resolv.conf are recursive resolvers.
+				//
+				// We asked for recursion, so it should have included all the
+				// answers we need in this one packet.
+				//
+				// Further, RFC 1034 section 4.3.1 says that "the recursive
+				// response to a query will be... The answer to the query,
+				// possibly preface by one or more CNAME RRs that specify
+				// aliases encountered on the way to an answer."
+				//
+				// Therefore, we should be able to assume that we can ignore
+				// CNAMEs and that the A and AAAA records we requested are
+				// for the canonical name.
+				addrs, err = a.addresses(addrs, &cname)
+			}
+			a.free()
+			if context.cancel.Done() {
+				try cancel.Check()
+			}
+			if err == nil {
+				continue
+			}
+			if isTemporary(err) && r.strictErrors() {
+				// This error will abort the loop over the names.
+				strict = true
+				last = err
+			} else if last == nil || len(fqdn) <= len(name)+1 {
+				// Prefer error for original name.
+				last = err
+			}
+		}
+		if strict {
+			// If either family hit an error with StrictErrors enabled,
+			// discard all addresses. This ensures that network flakiness
+			// cannot turn a dualstack hostname IPv4/IPv6-only.
+			addrs = addrs[:0]
+			cname.Length = 0
+			break
+		}
+		if len(addrs) > 0 || wantCNAME && cname.Length > 0 {
+			found = true
+			sortByRFC6724(addrs[:])
+			return addrs, cname
+		}
+		if i+1 == len(names) {
+			break
+		}
+	}
+	fail last
+	fail NoSuchHost("no such host", name: name) // a name that must not be asked for
+}
+
+// addresses appends the addresses in the answer, and sets cname, unless it is, to
+// the name that they are for.
+func (a *answer) addresses(addrs [dynamic]IPAddr, cname *dnsmessage.Name) (all [dynamic]IPAddr, err error) {
+	for {
+		h, ok, err := a.p.AnswerHeader()
+		if err != nil || !ok {
+			return addrs, err
+		}
+		owner := &h.Name
+		var c dnsmessage.CNAMEResource
+		switch h.Type {
+		case dnsmessage.TypeA:
+			r, err := a.p.AResource()
+			if err != nil {
+				return addrs, err
+			}
+			addrs = append(addrs, IPAddr{IP: IPv4(r.A[0], r.A[1], r.A[2], r.A[3])})
+		case dnsmessage.TypeAAAA:
+			r, err := a.p.AAAAResource()
+			if err != nil {
+				return addrs, err
+			}
+			addrs = append(addrs, IPAddr{IP: IP{IPv6len, r.AAAA}})
+		case dnsmessage.TypeCNAME:
+			c, err = a.p.CNAMEResource()
+			if err != nil {
+				return addrs, err
+			}
+			owner = &c.CNAME
+		default:
+			if _, err := a.p.SkipAnswer(); err != nil {
+				return addrs, err
+			}
+			continue
+		}
+		if cname.Length == 0 && owner.Length != 0 {
+			*cname = *owner
+		}
+	}
+}
+
+// isDomainName checks if a string is a presentation-format domain name
+// (currently restricted to hostname-compatible "preferred name" LDH labels and
+// SRV-like "underscore labels"; see golang.org/issue/12421).
+func isDomainName(s string) bool {
+	// The root domain name is valid. See golang.org/issue/45715.
+	if s == "." {
+		return true
+	}
+
+	// See RFC 1035, RFC 3696.
+	// Presentation format has dots before every label except the first, and the
+	// terminal empty label is optional here because we assume fully-qualified
+	// (absolute) input. We must therefore reserve space for the first and last
+	// labels' length octets in wire format, where they are necessary and the
+	// maximum total length is 255.
+	// So our _effective_ maximum is 253, but 254 is not rejected if the last
+	// character is a dot.
+	l := len(s)
+	if l == 0 || l > 254 || l == 254 && s[l-1] != '.' {
+		return false
+	}
+
+	last := byte('.')
+	nonNumeric := false // true once we've seen a letter or hyphen
+	partlen := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		default:
+			return false
+		case 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c == '_':
+			nonNumeric = true
+			partlen++
+		case '0' <= c && c <= '9':
+			// fine
+			partlen++
+		case c == '-':
+			// Byte before dash cannot be dot.
+			if last == '.' {
+				return false
+			}
+			partlen++
+			nonNumeric = true
+		case c == '.':
+			// Byte before dot cannot be dot, dash.
+			if last == '.' || last == '-' {
+				return false
+			}
+			if partlen > 63 || partlen == 0 {
+				return false
+			}
+			partlen = 0
+		}
+		last = c
+	}
+	if last == '-' || partlen > 63 {
+		return false
+	}
+
+	return nonNumeric
+}

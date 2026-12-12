@@ -1,0 +1,263 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/dnsconfig.go and
+// src/net/dnsconfig_unix.go.
+
+package net
+
+import (
+	"internal/bytealg"
+	"mem"
+	"net/netip"
+	"os"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// A dnsConfig is what /etc/resolv.conf says. Its strings and lists are memory of
+// the arena, and go with it. Each lookup reads the file again; Go keeps what it
+// read for five seconds.
+type dnsConfig struct {
+	arena         *mem.Arena
+	servers       [dynamic]string // server addresses (in host:port form) to use
+	search        [dynamic]string // rooted suffixes to append to local name
+	ndots         int             // number of dots in name to trigger absolute lookup
+	timeout       time.Duration   // wait before giving up on a query, including retries
+	attempts      int             // lost packets before giving up on server
+	rotate        bool            // round robin among servers
+	unknownOpt    bool            // anything unknown was encountered
+	useTCP        bool            // force usage of TCP for DNS resolutions
+	trustAD       bool            // add AD flag to queries
+}
+
+func (c *dnsConfig) free() {
+	c.arena.Destroy()
+	c.arena = nil
+}
+
+// soffset is used by serverOffset.
+var soffset uint32
+
+// serverOffset returns an offset that can be used to determine
+// indices of servers in c.servers when making queries.
+// When the rotate option is enabled, this offset increases.
+// Otherwise it is always 0.
+func (c *dnsConfig) serverOffset() int {
+	if c.rotate {
+		return int((atomic.AddUint32(&soffset, 1) - 1) % uint32(len(c.servers))) // return 0 to start
+	}
+	return 0
+}
+
+// dnsReadConfig reads a file as resolv.conf(5) of Linux describes it. hostname is
+// the name of this machine, whose domain is searched when the file says nothing.
+// The caller frees the configuration.
+func dnsReadConfig(filename, hostname string) dnsConfig {
+	arena := mem.NewArena(1024)
+	a := arena.Allocator()
+	conf := dnsConfig{
+		arena:    arena,
+		servers:  make([dynamic]string, 0, 4, a),
+		search:   make([dynamic]string, 0, 4, a),
+		ndots:    1,
+		timeout:  5 * time.Second,
+		attempts: 2,
+	}
+	searches := false // whether the file says where to search
+	file, err := open(filename)
+	if err == nil {
+		defer file.close()
+		for {
+			line, ok := file.readLine()
+			if !ok {
+				break
+			}
+			if len(line) > 0 && (line[0] == ';' || line[0] == '#') {
+				// comment.
+				continue
+			}
+			searches = conf.line(line) || searches
+		}
+	}
+	if len(conf.servers) == 0 {
+		// The name servers to use in the absence of DNS configuration.
+		conf.servers = append(conf.servers, "127.0.0.1:53", "[::1]:53")
+	}
+	if len(conf.search) == 0 {
+		if i := bytealg.IndexByteString(hostname, '.'); i >= 0 && i < len(hostname)-1 {
+			conf.search = append(conf.search, ensureRooted(hostname[i+1:], a))
+		}
+	}
+	return conf
+}
+
+// line takes a line of the file in, and reports whether it says where to search.
+func (conf *dnsConfig) line(line string) bool {
+	a := conf.arena.Allocator()
+	first, rest := nextField(line)
+	switch first {
+	case "":
+	case "nameserver": // add one name server
+		if host, _ := nextField(rest); host != "" && len(conf.servers) < 3 { // small, but the standard limit
+			// One more check: make sure server name is
+			// just an IP address. Otherwise we need DNS
+			// to look it up.
+			if _, err := netip.ParseAddr(host); err == nil {
+				conf.servers = append(conf.servers, JoinHostPort(host, "53", a))
+			}
+		}
+
+	case "domain": // set search path to just this domain
+		if name, _ := nextField(rest); name != "" {
+			conf.search = conf.search[:0]
+			conf.search = append(conf.search, ensureRooted(name, a))
+			return true
+		}
+
+	case "search": // set search path to given servers
+		conf.search = conf.search[:0]
+		for {
+			name, more := nextField(rest)
+			if name == "" {
+				return true
+			}
+			rest = more
+			if name != "." {
+				conf.search = append(conf.search, ensureRooted(name, a))
+			}
+		}
+
+	case "options": // magic options
+		for {
+			s, more := nextField(rest)
+			if s == "" {
+				return false
+			}
+			rest = more
+			switch {
+			case strings.HasPrefix(s, "ndots:"):
+				n, _, _ := dtoi(s[6:])
+				if n < 0 {
+					n = 0
+				} else if n > 15 {
+					n = 15
+				}
+				conf.ndots = n
+			case strings.HasPrefix(s, "timeout:"):
+				n, _, _ := dtoi(s[8:])
+				if n < 1 {
+					n = 1
+				}
+				conf.timeout = time.Duration(n) * time.Second
+			case strings.HasPrefix(s, "attempts:"):
+				n, _, _ := dtoi(s[9:])
+				if n < 1 {
+					n = 1
+				}
+				conf.attempts = n
+			case s == "rotate":
+				conf.rotate = true
+			case s == "single-request" || s == "single-request-reopen":
+				// "By default, glibc performs IPv4 and IPv6 lookups in parallel [...]
+				//  This option disables the behavior and makes glibc
+				//  perform the IPv6 and IPv4 requests sequentially."
+				// They are sequential here anyway.
+			case s == "use-vc" || s == "usevc" || s == "tcp":
+				// Linux (use-vc), FreeBSD (usevc) and OpenBSD (tcp) option:
+				// http://man7.org/linux/man-pages/man5/resolv.conf.5.html
+				// "Sets RES_USEVC in _res.options.
+				//  This option forces the use of TCP for DNS resolutions."
+				conf.useTCP = true
+			case s == "trust-ad":
+				conf.trustAD = true
+			case s == "edns0", s == "no-reload":
+				// We use EDNS by default, and keep nothing that could be
+				// reloaded.
+				// Ignore these options.
+			default:
+				conf.unknownOpt = true
+			}
+		}
+
+	default:
+		conf.unknownOpt = true
+	}
+	return false
+}
+
+// hostname returns the name of this machine, or "".
+func hostname() string {
+	name, err := os.Hostname()
+	if err != nil {
+		// best effort
+		return ""
+	}
+	return name
+}
+
+func ensureRooted(s string, a mem.Allocator) string {
+	if len(s) > 0 && s[len(s)-1] == '.' {
+		return strings.Clone(s, a)
+	}
+	var two [2]string
+	two[0], two[1] = s, "."
+	return strings.Join(two[:], "", a)
+}
+
+// avoidDNS reports whether this is a hostname for which we should not
+// use DNS. Currently this includes only .onion, per RFC 7686. See
+// golang.org/issue/13705. Does not cover .local names (RFC 6762),
+// see golang.org/issue/16739.
+func avoidDNS(name string) bool {
+	if name == "" {
+		return true
+	}
+	return stringsHasSuffixFold(strings.TrimSuffix(name, "."), ".onion")
+}
+
+// nameList returns a list of names for sequential DNS queries, memory of the
+// configuration.
+func (conf *dnsConfig) nameList(name string) [dynamic]string {
+	a := conf.arena.Allocator()
+	names := make([dynamic]string, 0, 1+len(conf.search), a)
+
+	// Check name length (see isDomainName).
+	rooted := len(name) > 0 && name[len(name)-1] == '.'
+	if len(name) > 254 || len(name) == 254 && !rooted {
+		return names
+	}
+
+	// If name is rooted (trailing dot), try only that name.
+	if rooted {
+		if !avoidDNS(name) {
+			names = append(names, name)
+		}
+		return names
+	}
+
+	hasNdots := strings.Count(name, ".") >= conf.ndots
+	name = ensureRooted(name, a)
+
+	// Build list of search choices.
+	// If name has enough dots, try unsuffixed first.
+	if hasNdots && !avoidDNS(name) {
+		names = append(names, name)
+	}
+	// Try suffixes that are not too long (see isDomainName).
+	for _, suffix := range conf.search {
+		var two [2]string
+		two[0], two[1] = name, suffix
+		fqdn := strings.Join(two[:], "", a)
+		if !avoidDNS(fqdn) && len(fqdn) <= 254 {
+			names = append(names, fqdn)
+		}
+	}
+	// Try unsuffixed, if not tried first above.
+	if !hasNdots && !avoidDNS(name) {
+		names = append(names, name)
+	}
+	return names
+}

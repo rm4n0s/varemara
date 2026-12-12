@@ -1,0 +1,372 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3,
+// src/vendor/golang.org/x/net/dns/dnsmessage/message.go.
+
+package dnsmessage
+
+// A Builder allows incrementally packing a DNS message.
+//
+// Example usage:
+//
+//	b := NewBuilder(buf, Header{...})
+//	b.EnableCompression()
+//	// Optionally start a section and add things to that section.
+//	// Repeat adding sections as necessary.
+//	buf = try b.Finish()
+//
+// Its methods do not fail: the first thing that goes wrong is what
+// [Builder.Finish] fails with.
+type Builder struct {
+	// msg is the storage for the message being built.
+	msg [dynamic]byte
+
+	// section keeps track of the current section being built.
+	section section
+
+	// header keeps track of what should go in the header when Finish is
+	// called.
+	header header
+
+	// start is the starting index of the bytes allocated in msg for header.
+	start int
+
+	wrong reason
+
+	// suffixes are the places in msg, from start on, where names are that the
+	// names behind them may end with. In Go it is a map of the names.
+	compress bool
+	suffixes [48]uint16
+	count    int
+}
+
+// NewBuilder creates a new builder with compression disabled. It appends the
+// message to buf, which is the builder's until [Builder.Finish] gives it back, and
+// may be nil.
+//
+// Note: Most users will want to immediately enable compression with the
+// EnableCompression method. See that method's comment for why you may or may
+// not want to enable compression.
+//
+// The DNS message is appended to the provided initial buffer buf (which may be
+// nil) as it is built. The final message is returned by the (*Builder).Finish
+// method, which includes buf[:len(buf)] and may return the same underlying
+// array if there was sufficient capacity in the slice.
+func NewBuilder(buf [dynamic]byte, h Header) Builder {
+	b := Builder{msg: buf, start: len(buf), section: sectionHeader}
+	b.header.id, b.header.bits = h.pack()
+	for range headerLen {
+		b.msg = append(b.msg, 0)
+	}
+	return b
+}
+
+// EnableCompression enables compression in the Builder.
+//
+// Leaving compression disabled avoids compression related work, but can result
+// in larger message sizes. Be careful with enabling compression as it can cause
+// messages to exceed the UDP size limit.
+//
+// According to RFC 1035, section 4.1.4, the use of compression is optional, but
+// all implementations must accept both compressed and uncompressed DNS
+// messages.
+//
+// Compression should be enabled before any sections are added for best results.
+func (b *Builder) EnableCompression() { b.compress = true }
+
+func (b *Builder) bad(r reason) {
+	if b.wrong == fine {
+		b.wrong = r
+	}
+}
+
+func (b *Builder) startSection(s section) {
+	if b.section >= s {
+		b.bad(wrongSection)
+		return
+	}
+	b.section = s
+}
+
+// StartQuestions prepares the builder for packing Questions.
+func (b *Builder) StartQuestions() { b.startSection(sectionQuestions) }
+
+// StartAnswers prepares the builder for packing Answers.
+func (b *Builder) StartAnswers() { b.startSection(sectionAnswers) }
+
+// StartAuthorities prepares the builder for packing Authorities.
+func (b *Builder) StartAuthorities() { b.startSection(sectionAuthorities) }
+
+// StartAdditionals prepares the builder for packing Additionals.
+func (b *Builder) StartAdditionals() { b.startSection(sectionAdditionals) }
+
+func (b *Builder) incrementSectionCount() {
+	n := b.header.count(b.section)
+	if *n == 0xffff {
+		b.bad(tooMany)
+		return
+	}
+	*n++
+}
+
+// Question adds a single Question.
+func (b *Builder) Question(q Question) {
+	if b.section != sectionQuestions {
+		b.bad(wrongSection)
+		return
+	}
+	b.name(&q.Name, b.compress)
+	b.uint16(uint16(q.Type))
+	b.uint16(uint16(q.Class))
+	b.incrementSectionCount()
+}
+
+// begin writes the header of a resource, and end its length, when the body stands
+// behind it.
+func (b *Builder) begin(h *ResourceHeader, t Type) (body int) {
+	if b.section < sectionAnswers || b.section > sectionAdditionals {
+		b.bad(wrongSection)
+	}
+	b.name(&h.Name, b.compress)
+	b.uint16(uint16(t))
+	b.uint16(uint16(h.Class))
+	b.uint32(h.TTL)
+	b.uint16(0)
+	return len(b.msg)
+}
+
+func (b *Builder) end(body int) {
+	n := len(b.msg) - body
+	if n > 0xffff {
+		b.bad(resTooLong)
+	}
+	b.msg[body-2], b.msg[body-1] = byte(n>>8), byte(n)
+	if b.wrong == fine {
+		b.incrementSectionCount()
+	}
+}
+
+// CNAMEResource adds a single CNAMEResource.
+func (b *Builder) CNAMEResource(h ResourceHeader, r CNAMEResource) {
+	body := b.begin(&h, TypeCNAME)
+	b.name(&r.CNAME, b.compress)
+	b.end(body)
+}
+
+// MXResource adds a single MXResource.
+func (b *Builder) MXResource(h ResourceHeader, r MXResource) {
+	body := b.begin(&h, TypeMX)
+	b.uint16(r.Pref)
+	b.name(&r.MX, b.compress)
+	b.end(body)
+}
+
+// NSResource adds a single NSResource.
+func (b *Builder) NSResource(h ResourceHeader, r NSResource) {
+	body := b.begin(&h, TypeNS)
+	b.name(&r.NS, b.compress)
+	b.end(body)
+}
+
+// PTRResource adds a single PTRResource.
+func (b *Builder) PTRResource(h ResourceHeader, r PTRResource) {
+	body := b.begin(&h, TypePTR)
+	b.name(&r.PTR, b.compress)
+	b.end(body)
+}
+
+// SOAResource adds a single SOAResource.
+func (b *Builder) SOAResource(h ResourceHeader, r SOAResource) {
+	body := b.begin(&h, TypeSOA)
+	b.name(&r.NS, b.compress)
+	b.name(&r.MBox, b.compress)
+	b.uint32(r.Serial)
+	b.uint32(r.Refresh)
+	b.uint32(r.Retry)
+	b.uint32(r.Expire)
+	b.uint32(r.MinTTL)
+	b.end(body)
+}
+
+// SRVResource adds a single SRVResource.
+func (b *Builder) SRVResource(h ResourceHeader, r SRVResource) {
+	body := b.begin(&h, TypeSRV)
+	b.uint16(r.Priority)
+	b.uint16(r.Weight)
+	b.uint16(r.Port)
+	b.name(&r.Target, false) // Not compressed as per RFC 2782.
+	b.end(body)
+}
+
+// AResource adds a single AResource.
+func (b *Builder) AResource(h ResourceHeader, r AResource) {
+	b.UnknownResource(h, UnknownResource{TypeA, r.A[:]})
+}
+
+// AAAAResource adds a single AAAAResource.
+func (b *Builder) AAAAResource(h ResourceHeader, r AAAAResource) {
+	b.UnknownResource(h, UnknownResource{TypeAAAA, r.AAAA[:]})
+}
+
+// TXTResource adds a single TXTResource with the strings given.
+func (b *Builder) TXTResource(h ResourceHeader, texts ...string) {
+	body := b.begin(&h, TypeTXT)
+	for _, s := range texts {
+		if len(s) > 255 {
+			b.bad(stringTooLong)
+			return
+		}
+		b.msg = append(b.msg, byte(len(s)))
+		b.msg = append(b.msg, s...)
+	}
+	b.end(body)
+}
+
+// OPTResource adds a single OPTResource with the options given.
+func (b *Builder) OPTResource(h ResourceHeader, options ...Option) {
+	body := b.begin(&h, TypeOPT)
+	for _, o := range options {
+		b.uint16(o.Code)
+		b.uint16(uint16(len(o.Data)))
+		b.msg = append(b.msg, o.Data...)
+	}
+	b.end(body)
+}
+
+// UnknownResource adds a single UnknownResource.
+func (b *Builder) UnknownResource(h ResourceHeader, r UnknownResource) {
+	body := b.begin(&h, r.Type)
+	b.msg = append(b.msg, r.Data...)
+	b.end(body)
+}
+
+// Finish ends message building and generates a binary message, which is the
+// caller's. The Builder is at its end. It fails with Unpackable when a
+// name, a text or the order of the sections was wrong, and frees the message then.
+func (b *Builder) Finish() [dynamic]byte cant Unpackable {
+	if b.section == sectionDone {
+		b.bad(wrongSection)
+	}
+	msg := b.msg
+	b.msg, b.section = nil, sectionDone
+	if b.wrong != fine {
+		free(msg)
+		fail Unpackable("the DNS message cannot be packed", why: string(b.wrong))
+	}
+	fields := [6]uint16{b.header.id, b.header.bits, b.header.counts[0], b.header.counts[1], b.header.counts[2], b.header.counts[3]}
+	for i, v := range fields {
+		msg[b.start+2*i], msg[b.start+2*i+1] = byte(v>>8), byte(v)
+	}
+	return msg
+}
+
+func (b *Builder) uint16(v uint16) { b.msg = append(b.msg, byte(v>>8), byte(v)) }
+
+func (b *Builder) uint32(v uint32) {
+	b.uint16(uint16(v >> 16))
+	b.uint16(uint16(v))
+}
+
+// name appends the wire format of the Name.
+//
+// Domain names are a sequence of counted strings split at the dots. They end
+// with a zero-length string. Compression can be used to reuse domain suffixes.
+func (b *Builder) name(n *Name, compress bool) {
+	if n.Length > nonEncodedNameMax {
+		b.bad(nameTooLong)
+		return
+	}
+
+	// Add a trailing dot to canonicalize name.
+	if n.Length == 0 || n.Data[n.Length-1] != '.' {
+		b.bad(nonCanonicalName)
+		return
+	}
+
+	// Allow root domain.
+	if n.Data[0] == '.' && n.Length == 1 {
+		b.msg = append(b.msg, 0)
+		return
+	}
+
+	// Emit sequence of counted strings, chopping at dots.
+	for begin := 0; begin < int(n.Length); {
+		// We can only compress domain suffixes starting with a new
+		// segment. A pointer is two bytes with the two most significant
+		// bits set to 1 to indicate that it is a pointer.
+		if compress {
+			if ptr, ok := b.suffix(n.Data[begin:n.Length]); ok {
+				// Hit. Emit a pointer instead of the rest of
+				// the domain.
+				b.uint16(ptr | 0xC000)
+				return
+			}
+			// Miss. Add the suffix to the compression table if the
+			// offset can be stored in the available 14 bits.
+			if at := len(b.msg) - b.start; at <= 0x3fff && b.count < len(b.suffixes) {
+				b.suffixes[b.count] = uint16(at)
+				b.count++
+			}
+		}
+		end := begin
+		for n.Data[end] != '.' {
+			end++
+		}
+		// The two most significant bits have special meaning.
+		// It isn't allowed for segments to be long enough to
+		// need them.
+		if end-begin >= 1<<6 {
+			b.bad(segTooLong)
+			return
+		}
+		// Segments must have a non-zero length.
+		if end == begin {
+			b.bad(zeroSegLen)
+			return
+		}
+		b.msg = append(b.msg, byte(end-begin))
+		b.msg = append(b.msg, n.Data[begin:end]...)
+		begin = end + 1
+	}
+	b.msg = append(b.msg, 0)
+}
+
+// suffix returns where in the message the name stands already.
+func (b *Builder) suffix(name []byte) (at uint16, ok bool) {
+	msg := b.msg[b.start:]
+	for _, at := range b.suffixes[:b.count] {
+		if same(msg, int(at), name) {
+			return at, true
+		}
+	}
+	return 0, false
+}
+
+// same reports whether the name at off in the message, which this package wrote,
+// is name.
+func same(msg []byte, off int, name []byte) bool {
+	for {
+		if off >= len(msg) {
+			return false // the name that is being written
+		}
+		c := int(msg[off])
+		switch {
+		case c == 0:
+			return len(name) == 0
+		case c >= 0xC0:
+			off = (c^0xC0)<<8 | int(msg[off+1])
+			continue
+		case c >= len(name) || name[c] != '.':
+			return false
+		}
+		for i := range c {
+			if msg[off+1+i] != name[i] {
+				return false
+			}
+		}
+		name = name[c+1:]
+		off += 1 + c
+	}
+}

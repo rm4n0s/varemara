@@ -127,6 +127,7 @@ func endpointOf(s *runtime.SockAddr) (e endpoint) {
 var zones struct {
 	mutex sync.Mutex
 	names map[uint32]string
+	kept  map[string]string // those of other places, see keepZone
 }
 
 // anySocket calls do with a socket, for a question to the system.
@@ -165,6 +166,25 @@ func zoneName(index uint32) string {
 		name = strconv.FormatUint(uint64(index), 10, mem.Heap())
 	}
 	zones.names[index] = name
+	return name
+}
+
+// keepZone returns a name that stays for as long as the program runs: a zone that
+// stands in a file, whose text goes.
+func keepZone(zone string) string {
+	if zone == "" {
+		return ""
+	}
+	zones.mutex.Lock()
+	defer zones.mutex.Unlock()
+	if zones.kept == nil {
+		zones.kept = make(map[string]string, mem.Heap())
+	}
+	if name, ok := zones.kept[zone]; ok {
+		return name
+	}
+	name := strings.Clone(zone, mem.Heap())
+	zones.kept[name] = name
 	return name
 }
 

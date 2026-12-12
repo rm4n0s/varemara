@@ -2174,3 +2174,15 @@ That is 170 steps after the ones that are waiting now.
 - *Predicates beside the tags.* `net.IsRefused(err)`, `net.IsTimeout(err)` and `net.IsClosed(err)` ask without the name of the function that failed, since the one that makes the tag of a refused connection, `openSocket`, is not exported.
 
 **If you choose otherwise.** `File` can come when a program needs to give a socket to a child process; it needs a mode of its own for each descriptor. `splice` would be a way of `io.Copy` that programs do not see.
+
+## 141. How names are looked up (2026-12-12, step 20.7)
+
+**The question.** Go's resolver keeps `/etc/hosts` and `/etc/resolv.conf` for five seconds, asks for IPv4 and IPv6 at once on two goroutines, and merges the lookups of the same name. Here a thread is one of the system, and what is kept needs an owner.
+
+**What I chose.**
+- *Nothing is kept.* Each lookup reads the two files again. That is a small price beside a question to a server, and a lookup leaves no memory behind.
+- *One question after the other.* A lookup for both versions takes two round trips to the server, as Go's with the option `single-request`. `net.Dial("tcp4", ...)` asks one.
+- *A list is one block* with its strings: `free(list)` is all. Go's `[]*MX` is `[]MX`.
+- *Records with names that are none are left out*, and the lookup fails only when no other is left. Go returns the rest and an error together.
+
+**If you choose otherwise.** Both questions could go out on one socket at once and save a round trip; that needs care with servers that answer one of the two only.
