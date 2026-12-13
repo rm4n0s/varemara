@@ -2382,6 +2382,12 @@ That is 170 steps after the ones that are waiting now.
 
 **If you choose otherwise.** Somebody who can reach the sources copies their terms to `third_party/`, or the three files go: the tests that read them are `TestPSSGolden`, the two `TestKeyGenerationVectors` and `TestGolden` of `ed25519`.
 
+**Looked up on 2026-12-12, at the owner's word.**
+- *The vectors of det-keygen have a licence.* The README of https://github.com/C2SP/C2SP says: "All code and data in this repository is licensed under the BSD 1-Clause License", and `det-keygen/ecdsa.json` and `det-keygen/rsa.json` are data of that repository. Its text, `.github/LICENSE-BSD-1-CLAUSE` (Copyright (c) 2020 The C2SP Authors), is `third_party/c2sp/LICENSE` now, as it was downloaded, and `NOTICE` names it. `std/crypto/ecdsa/testdata/det-keygen.json` is that `ecdsa.json` byte for byte. Of the 21 RSA vectors that Go has, 19 are in `rsa.json` as it was on that day; two of that file have another seed and key than Go's.
+- *`pss-vect.txt` states nothing.* The copy that pyca/cryptography carries (of the second draft of PKCS #1 v2.1) has no notice and no terms in the file or in the `readme.txt` beside it. The site of RSA Security that had the archive is gone.
+- *`sign.input` is not known.* ed25519.cr.yp.to did not answer in a form that could be read, and a search found no statement.
+- **The owner's answer:** the first gets its notice; the other two stay as they are, with `NOTICE` saying that no licence is stated.
+
 ## 164. Where the tag of an alert belongs (2026-12-12, step 22.1)
 
 **The question.** The plan says that an alert is a tag with the alert's name, and a tag belongs to one function. Go has one error type for an alert that this side sends and one that the other side sent, and an error with a text beside many of the first kind.

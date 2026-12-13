@@ -3162,3 +3162,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The whole `go test ./...` was not run** by this review's fixes; the full run of the tests is made beside them.
   - **The speeds** were measured on a machine with other work, at loads of 3 to 35, the old and the new in turns.
   - **Not tried on arm64.**
+
+## 53.1 The licence of the det-keygen vectors
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-53.1-det-keygen-licence
+- **Summary:** Question 163 said that three sets of test vectors state no licence, and the owner asked for the sources to be read (answers T5 and F5). The vectors of c2sp.org/det-keygen are data of the repository https://github.com/C2SP/C2SP, whose README puts all its code and data under the BSD 1-Clause License; that text is under `third_party/c2sp/` now and `NOTICE` names it for the two files. Nothing was found for `pss-vect.txt` and for `sign.input`; by the owner's answer they stay, and `NOTICE` goes on saying that no licence is stated for them. The commit is `c7046b2` of the branch `fix/det-keygen-licence`, brought here with `git cherry-pick -n`.
+- **Main files:** `third_party/c2sp/LICENSE` (the bytes of `.github/LICENSE-BSD-1-CLAUSE` as downloaded), `NOTICE`, `docs/QUESTIONS.md` (entry 163).
+- **Tests:** none added: no code and no test data changed. When the commit was made, `std/crypto/ecdsa/testdata/det-keygen.json` was compared with `det-keygen/ecdsa.json` of the repository (the same bytes), and Go's `crypto/rsa/testdata/det-keygen.json` with `det-keygen/rsa.json` (19 of 21 vectors are the same). This step did not download them again; the two files of the tree have not changed since.
+- **Checks:** gofmt ✅ · go vet none (no Go file changed) · golangci-lint none (no Go file changed) · go test -race: `go test ./docs` only, without `-race` · C backend with gcc and clang none · sanitizers none · native backend gives the same none
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **The tree was looked through** with `git grep -l det-keygen`, and for the strings of the two files of vectors in every file of the repository: M22 to M25 added no file of those vectors, so `NOTICE` has no further line. The one string that another file has in common (`std/crypto/tls/testcert_test.vare`) is the start of every PKCS #8 key of its kind.
+  - **`pss-vect.txt` and `sign.input`** are still without a stated licence.
+  - **The local branch `fix/det-keygen-licence`** is deleted when this milestone is on `main`; nothing is deleted on `origin`.
