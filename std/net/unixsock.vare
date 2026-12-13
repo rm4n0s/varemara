@@ -326,8 +326,9 @@ func (l *UnixListener) Close() cant grows Shut {
 	grow Shut(address: l.laddr.Name)
 }
 
-// unlink removes the file of the socket, once.
-func (l *UnixListener) unlink() {
+// unlink removes the file of the socket, once. A tree that records gets
+// the outcome Removed, with the name of the file as the program gave it.
+func (l *UnixListener) unlink() grows Removed {
 	// The operating system doesn't clean up
 	// the file that announcing created, so
 	// we have to clean it up ourselves.
@@ -342,7 +343,9 @@ func (l *UnixListener) unlink() {
 	if atomic.CompareAndSwapUint32(&l.unlinked, 0, 1) && !l.keep && l.laddr.Name != "" && l.laddr.Name[0] != '@' {
 		var path [109]byte
 		copy(path[:], l.name[:len(l.laddr.Name)])
-		runtime.Unlink(&path[0])
+		if runtime.Unlink(&path[0]) == 0 {
+			grow Removed(name: l.laddr.Name)
+		}
 	}
 }
 

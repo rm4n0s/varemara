@@ -144,6 +144,7 @@ The functions that only call others are steps in the routes of the leaves: `Dial
 | `TCPConn.Write`, `UDPConn.Write`, `UnixConn.Write`, `conn.WriteTo`, `conn.writeBuffers` | `Written` | `remote`: the other side, for `WriteTo` the address that it was sent to; `bytes`. A write of nothing to a stream has no leaf; an empty packet has one |
 | `TCPConn.Close`, `UDPConn.Close`, `UnixConn.Close` | `Shut` | `local`; `remote`, "" for a socket that is not connected |
 | `TCPListener.Close`, `UnixListener.Close` | `Shut` | `address` |
+| `UnixListener.unlink` | `Removed` | `name`: the name of the file of the socket as the program gave it. `UnixListener.Close` and `UnixListener.Free` call it, and the first of them that removes the file has the leaf; one that does not remove it (`SetUnlinkOnClose(false)`, a name that starts with `@`, a file that is gone) has none |
 | `Resolver.LookupHost`, `Resolver.LookupIPAddr`, `Resolver.LookupIP`, `Resolver.LookupNetIP`, `Resolver.LookupCNAME`, `Resolver.LookupSRV`, `Resolver.LookupMX`, `Resolver.LookupNS`, `Resolver.LookupTXT`, `Resolver.LookupAddr` | `Resolved` | `name`: what was asked for (of `LookupSRV` the whole name, "_service._proto.name"); `answers`: how many, not which. A host that is an address already is not looked up and has no leaf |
 
 `LookupPort` asks no name server: it reads the list of the package or a file of the system, which is on the tree as any file.

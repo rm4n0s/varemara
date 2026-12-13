@@ -274,6 +274,9 @@ func TestOutcomesUnix(t *testing.T) {
 	done(t, "Close", func() cant { try ln.Close() })
 	wantText(t, onlyLeaf(t, tree, UnixConn.Close.Shut), "remote", path)
 	wantText(t, onlyLeaf(t, tree, UnixListener.Close.Shut), "address", path)
+	// The file of the socket is removed by the first close, and that is a leaf
+	// of its own, as the removal of any file is.
+	wantText(t, onlyLeaf(t, tree, UnixListener.Close->UnixListener.unlink.Removed), "name", path)
 
 	// Dial and Listen reach a Unix socket too.
 	other := in(dir, "o")
