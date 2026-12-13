@@ -44,16 +44,27 @@ func BenchmarkAllocs(b *testing.B) {
 }
 
 // Every turn takes a fifth of a millisecond: what stands around it does not
-// count.
+// count. The benchmark has a clock of its own for what it does with the timer
+// on and off, and logs it: how long a turn takes depends on how busy the
+// machine is, so TestBenchTime of the command compares the report with that.
 func BenchmarkSpin(b *testing.B) {
-	time.Sleep(3 * time.Millisecond)
+	start := time.Now()
+	time.Sleep(20 * time.Millisecond)
+	setup := time.Since(start)
+	var timed, untimed time.Duration
 	b.ResetTimer()
 	for range b.N {
+		start = time.Now()
 		spin()
+		timed += time.Since(start)
 		b.StopTimer()
+		start = time.Now()
 		spin()
+		untimed += time.Since(start)
 		b.StartTimer()
 	}
+	b.StopTimer()
+	b.Logf("spun %d turns: setup %d, timed %d, untimed %d", b.N, setup, timed, untimed)
 }
 
 func spin() {
