@@ -144,6 +144,13 @@ func (check *Checker) rangeStmt(inner stmtContext, s *ast.RangeStmt) {
 				check.useLHS(e)
 				continue
 			}
+			if ident, _ := unparenExpr(e).(*ast.Ident); HoldsError(rhs[i]) && (ident == nil || ident.Name != "_") {
+				// The element that the loop looks at holds the error:
+				// the side would be a second holder (SPEC §9.6).
+				check.errorf(e.Pos(), "cannot assign to %s in a range clause: the element still holds the error (use := and store a Clone)", ExprString(e))
+				check.useLHS(e)
+				continue
+			}
 			y := operand{mode: value, expr: e, typ: rhs[i]}
 			check.assignVar(e, nil, &y, "range clause")
 		}

@@ -209,12 +209,15 @@ func (l *lowerer) isParamName(e ast.Expr) bool {
 
 // read returns the value of the element as it is now.
 func (s *mapSlot) read() Expr {
-	l := s.l
-	m := s.m
+	return s.l.mapGet(s.mt, s.current(), s.key, false)[0]
+}
+
+// current returns the map of the element as it is now.
+func (s *mapSlot) current() Expr {
 	if s.vp != nil {
-		m = s.variable()
+		return s.variable()
 	}
-	return l.mapGet(s.mt, m, s.key, false)[0]
+	return s.m
 }
 
 // variable returns the map that the variable of the element holds now.
@@ -421,12 +424,14 @@ func (l *lowerer) rangeMap(s *ast.RangeStmt, label string, mt *types.Map) {
 	body := l.block(func() {
 		e := l.callRuntime(next, l.mapTypeAddr(mt), m, &Convert{To: RawPtr, X: &AddrOf{X: ip}})
 		l.emit(&If{At: pos, Cond: &Binary{Op: Eq, X: e, Y: zero(RawPtr)}, Then: []Stmt{&Break{At: pos, Label: t.breakTo}}})
+		var values [2]func() Expr
 		if wantKey {
-			l.assign(l.rangeVar(s, s.Key), at(d.keyOffset, l.typ(mt.Key()), e))
+			values[0] = func() Expr { return at(d.keyOffset, l.typ(mt.Key()), e) }
 		}
 		if wantValue {
-			l.assign(l.rangeVar(s, s.Value), at(d.elemOffset, l.typ(mt.Elem()), e))
+			values[1] = func() Expr { return at(d.elemOffset, l.typ(mt.Elem()), e) }
 		}
+		l.rangeAssign(s, [2]types.Type{mt.Key(), mt.Elem()}, values)
 		*l.cur = append(*l.cur, l.loopBody(t, s.Body)...)
 		l.pos = pos
 	})

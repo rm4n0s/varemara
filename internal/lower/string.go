@@ -150,12 +150,14 @@ func (l *lowerer) rangeString(s *ast.RangeStmt, label string) {
 			},
 			Else: decode,
 		})
+		var values [2]func() Expr
 		if wantKey {
-			l.assign(l.rangeVar(s, s.Key), &Load{X: ip})
+			values[0] = func() Expr { return &Load{X: ip} }
 		}
 		if wantValue {
-			l.assign(l.rangeVar(s, s.Value), &Load{X: rp})
+			values[1] = func() Expr { return &Load{X: rp} }
 		}
+		l.rangeAssign(s, [2]types.Type{types.Typ[types.Int], types.Universe.Lookup("rune").Type()}, values)
 		*l.cur = append(*l.cur, l.loopBody(t, s.Body)...)
 		l.pos = pos
 		l.assign(ip, &Load{X: np})
@@ -178,9 +180,11 @@ func (l *lowerer) rangeInt(s *ast.RangeStmt, label string) {
 	t.breakTo.Used = true
 	body := l.block(func() {
 		l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: n}, Then: []Stmt{&Break{At: pos, Label: t.breakTo}}})
+		var values [2]func() Expr
 		if wantKey {
-			l.assign(l.rangeVar(s, s.Key), &Load{X: ip})
+			values[0] = func() Expr { return &Load{X: ip} }
 		}
+		l.rangeAssign(s, [2]types.Type{l.typeOf(s.X)}, values)
 		*l.cur = append(*l.cur, l.loopBody(t, s.Body)...)
 		l.pos = pos
 		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: &Const{Typ: n.Type(), Bits: 1}})

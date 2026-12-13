@@ -402,6 +402,8 @@ func tuple(m map[string]int)                   { m["a"], global = 1, nil }
 func appended(m map[string][dynamic]int)       { m["a"] = append(m["a"], 1) }
 func literal(m map[string]int)                 { func() { m["a"] = 1 }() }
 func generic[M ~map[string]int](m M)           { m["a"] = 1 }
+func rangeKey(m map[string]int)                { for m["a"] = range 1 {} }
+func rangeValue(m map[string]int)              { for _, m["a"] = range []int{1} {} }
 
 func result() (m map[string]int)               { m["a"] = 1; return }
 func deref(p *map[string]int)                  { (*p)["a"] = 1 }
@@ -410,6 +412,7 @@ func local(p map[string]int)                   { m := p; m["a"] = 1 }
 func package_()                                { global["a"] = 1 }
 func ranged(all []map[string]int)              { for _, m := range all { m["a"] = 1 } }
 func read(m map[string]int) int                { return m["a"] }
+func rangeRead(m map[string]int)               { for k, v := range m { global[k] = v } }
 func literalResult(p map[string]int) {
 	func() (m map[string]int) { m["a"] = 1; return }()
 }
@@ -424,6 +427,9 @@ func main() {
 	appended(nil)
 	literal(nil)
 	generic(global)
+	rangeKey(nil)
+	rangeValue(nil)
+	rangeRead(nil)
 	result()
 	deref(&global)
 	field(Box{})
@@ -457,6 +463,9 @@ func main() {
 		{"appended", true},
 		{"literal_func1", true},
 		{"generic", true},
+		{"rangeKey", true},
+		{"rangeValue", true},
+		{"rangeRead", false},
 		{"result", false},
 		{"deref", false},
 		{"field", false},

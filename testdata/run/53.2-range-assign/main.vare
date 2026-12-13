@@ -1,0 +1,138 @@
+// "for k, v = range x" assigns to what exists as any assignment does
+// (SPEC §7.1): an element of a map is stored in the map, where each value
+// goes is fixed before one is stored, and a value becomes one of the type
+// of its side. So do the other assignments of two values to an element of
+// a map.
+package main
+
+import "sync"
+
+type Set map[string]bool
+
+var calls = 0
+
+func key() string {
+	calls++
+	if calls%2 == 0 {
+		return "even"
+	}
+	return "odd"
+}
+
+func two() (int, int) { return 1, 2 }
+
+func pair(n int) (int, int) cant Negative {
+	if n < 0 {
+		fail Negative("negative")
+	}
+	return n, n + 1
+}
+
+// over ranges into the entries of a map of the caller, over everything
+// that a loop can range over.
+func over(m map[string]int, runes map[string]rune) {
+	for m["slice key"], m["slice value"] = range []int{5, 6, 7} {
+	}
+	for m["array key"], m["array value"] = range [2]int{8, 9} {
+	}
+	arr := [2]int{10, 11}
+	for m["pointer key"], m["pointer value"] = range &arr {
+	}
+	dyn := [dynamic]int{12, 13}
+	defer free(dyn)
+	for _, m["dynamic value"] = range dyn {
+	}
+	for m["int key"] = range 4 {
+	}
+	for m["string key"], runes["value"] = range "ab" {
+	}
+	src := map[int]int{3: 4}
+	defer free(src)
+	for m["map key"], m["map value"] = range src {
+	}
+}
+
+func main() {
+	m := make(map[string]int)
+	defer free(m)
+	runes := make(map[string]rune)
+	defer free(runes)
+	over(m, runes)
+	for k, v := range m {
+		print(" ", k, "=", v)
+	}
+	println()
+	println("rune:", runes["value"])
+
+	// A map that is nil gets one at the first iteration.
+	var made map[string]int
+	defer free(made)
+	for _, made["a"] = range []int{1, 2} {
+	}
+	println("made:", len(made), made["a"])
+
+	// The index of a side is worked out once in each iteration.
+	for _, made[key()] = range []int{20, 30, 40} {
+	}
+	println("calls:", calls, made["odd"], made["even"])
+
+	// The sides are fixed before a value is stored: the index is the i
+	// of before the iteration.
+	at := [3]int{}
+	i := 2
+	for i, at[i] = range []int{9} {
+	}
+	println("array:", i, at[0], at[1], at[2])
+	n := map[int]int{}
+	defer free(n)
+	j := 2
+	for j, n[j] = range []int{9} {
+	}
+	println("map:", j, len(n), n[0], n[2])
+
+	// A value becomes one of the type of its side.
+	var x any
+	for _, x = range []int{4} {
+	}
+	v, ok := x.(int)
+	println("any variable:", v, ok)
+	var r any
+	for _, r = range "z" {
+	}
+	c, ok := r.(rune)
+	println("any rune:", c, ok)
+	anys := map[string]any{}
+	defer free(anys)
+	for _, anys["a"] = range []int{6} {
+	}
+	v, ok = anys["a"].(int)
+	println("any element:", v, ok)
+
+	// Two values of one expression.
+	m["x"], m["y"] = two()
+	println("call:", m["x"], m["y"])
+	var found bool
+	m["x"], found = made["a"]
+	println("comma ok:", m["x"], found)
+	var e any = 15
+	m["y"], found = e.(int)
+	println("assertion:", m["y"], found)
+	ch := sync.NewChan[int](1)
+	defer ch.Free()
+	ch.Send(16)
+	m["x"], found = ch.Recv()
+	println("receive:", m["x"], found)
+	var err error
+	m["x"], m["y"], err = pair(17)
+	println("cant:", m["x"], m["y"], err == nil)
+
+	// Nothing to range over: a parameter that is nil is not assigned to.
+	over2(nil, nil)
+}
+
+// over2 ranges over nothing into a map that is nil.
+func over2(m Set, s []bool) {
+	for _, m["a"] = range s {
+	}
+	println("nothing:", len(m))
+}

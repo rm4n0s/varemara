@@ -151,6 +151,19 @@ func (l *lowerer) moved(e ast.Expr, want types.Type) Expr {
 	return l.flow(t, l.typeOf(u), want)
 }
 
+// movedPair is "m[k]" read with two values from a map of errors: the
+// error moves to the side that takes it, and the map has nil under the key
+// (SPEC §9.6). A map without the key is left as it is. It returns the
+// error and whether the map has the key.
+func (l *lowerer) movedPair(ix *ast.IndexExpr) []Expr {
+	slot := l.mapSlotOf(ix)
+	xs := l.mapGet(slot.mt, slot.current(), slot.key, true)
+	x, found := l.temp(xs[0]), l.temp(xs[1])
+	then := l.block(func() { slot.store(zero(ErrorType)) })
+	l.emit(&If{At: l.pos, Cond: &Binary{Op: Ne, X: x, Y: zero(ErrorType)}, Then: then})
+	return []Expr{x, found}
+}
+
 // unconverted returns what e converts to error or to an interface, through
 // every such conversion, which makes no error.
 func (l *lowerer) unconverted(e ast.Expr) ast.Expr {

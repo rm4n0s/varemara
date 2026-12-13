@@ -1,0 +1,15 @@
+ slice key=2 slice value=7 array key=1 array value=9 pointer key=1 pointer value=11 dynamic value=13 int key=3 string key=1 map key=3 map value=4
+rune: 98
+made: 1 2
+calls: 3 40 30
+array: 0 0 0 9
+map: 0 1 0 9
+any variable: 4 true
+any rune: 122 true
+any element: 6 true
+call: 1 2
+comma ok: 2 true
+assertion: 15 true
+receive: 16 true
+cant: 17 18 true
+nothing: 0

@@ -3279,3 +3279,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **All 13 places of task 4** are changed: nine calls, among them `strings.Free`, and four comments or lines of a `PORT.md` that showed the old form. `std/fmt/print.vare` names the allocator as `&p.alloc`, as the other frees of that file do.
   - **`encoding/json` gives the key of a map back with `release`**, its own function, which also takes pointers: not one of the places of the step, and left.
   - **`std/PORT-TEMPLATE.md`** and the comments of the library go on saying `strings.Free`, which is the same call.
+
+## 53.2 fix: a `range` with `=` assigns like any assignment
+
+- **Date:** 2026-12-13
+- **Branch:** fix/range-map-element
+- **Summary:** `for k, v = range x` gave each side a plain place: an element of a map got a copy, so nothing was stored, a value was not made one of the type of its side (`for _, x = range []int{4}` into an `any` crashed), and the second side was worked out after the first was stored. It is now lowered as an assignment of two values, with step 53.2's panic for a nil map that is a parameter. Two errors that could be held twice, and were freed twice, are closed: a `range` with `=` over errors is a diagnostic, and `e, ok := m[k]` of a map of errors moves the error. `context.fate` as a side of a `range` makes the function the root, as any assignment to it does.
+- **Main files:** `internal/lower/{stmt,map,string,errlife}.go`, `internal/types/composite.go`, `docs/SPEC.md` (§5, §7.1, §9.6).
+- **Tests:** the programs `testdata/run/53.2-range-assign`, `53.2-range-panic`, `53.2-range-fate` and `53.2-map-error-pair` and the file `testdata/errors/53.2-range-errors.vare`, each of which fails without the fix; `TestNilMapParam` has three cases more. The golden files `testdata/lower/data.lir` and `testdata/cgen/data.c` copy the values of a `range` with `=` before they store them.
+- **Checks:** gofmt ✅ · go vet ✅ (`internal/types`, `internal/lower`) · golangci-lint ✅ (the same) · go test -race: not run; without `-race` `go test` of `docs` and `internal/{types,lower,cgen,routes,native,build}`, 15 programs of `testdata/run` in every variant and the tests of `std/{bytes,compress/gzip,maps}` in every variant ✅; the whole suite was not run · C backend with gcc and clang ✅ · sanitizers ✅ · native backend gives the same ✅
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **A `range` with `=` cannot assign an error:** `docs/QUESTIONS.md` 241.
+  - **`for m["a"] = range 4`** still asks for a map of `int`: `docs/QUESTIONS.md` 242.
+  - **Looked at and right:** `+=`, `++` and the other operators on an element, assignments of several values from expressions, a call, a comma-ok form and a channel's `Recv`, and `append` to an element. The checker refuses an element of an array or of a struct in an element of a map, and its address, also as the receiver of `RecvCase`.

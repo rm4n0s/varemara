@@ -3116,6 +3116,8 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 
 **If you choose otherwise.** (It is a bug rather than a choice.) A fix step gives `range` with `=` the slot of a map element that an assignment has, so that the element is stored and the rule for a nil parameter holds there too, with a test program.
 
+**Fixed** by the commit "M53: Make a range with "=" assign like any assignment" (`docs/IMPLEMENTED.md`, "53.2 fix").
+
 ## 236. `fail x.M()` in generic code for a method that cannot fail (2026-12-13, step 53.3)
 
 **The question.** Step 53.3 names three forms of a call that can fail in which generic code may write a call of a method that cannot: `try`, `n, err :=` and `_ =`. SPEC §9.2 has a fourth place for such a call, `fail f()`, which passes on the error of a function without results.
@@ -3157,3 +3159,19 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** The forms of the step and no more. The two with `&` are forms that nobody writes by accident, and the step says that a slice of what a pointer leads to is not reported.
 
 **If you choose otherwise.** Report a slice whose operand is `&` of a variable of the function or of a literal (some lines in `returnedAddress`); looking into the parts of a returned literal is a wider rule.
+
+## 241. A `range` with `=` cannot assign an error (2026-12-13, fix behind step 53.2)
+
+**The question.** `for _, err = range errs` was accepted, and `err` and the element both held the error: it was freed twice. The spec said what the variable of a `range` is (lent) and nothing of a `range` with `=`, which assigns to what exists.
+
+**What I chose.** A diagnostic, `cannot assign to err in a range clause: the element still holds the error`, for every side but `_` that would get a value of the type `error` (SPEC §9.6). A value that a generic function has through a type parameter is copied, as everywhere.
+
+**If you choose otherwise.** The assignment could move the error out of the element, as `err = errs[i]` does. A loop that looks at a list would then empty it, and an array is ranged over in a copy, which would keep its errors.
+
+## 242. `for m["a"] = range 4` asks for a map of `int` (2026-12-13, seen behind step 53.2)
+
+**The question.** A `range` over a constant takes the type of the variable that it assigns to, but only when the left side is a name: for `m["a"]`, a field or an element of another integer type it is "cannot use ... (value of type int) as int64 value in range clause". Go takes the type of whatever stands there.
+
+**What I chose.** Not changed: it is a diagnostic, and no program does something else than it says. `rangeBasic` of `internal/types/string.go` looks a name up.
+
+**If you choose otherwise.** `rangeStmt` checks the left side first and hands its type to `rangeBasic`, as Go's checker does.

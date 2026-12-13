@@ -1,0 +1,54 @@
+// "e, ok := m[k]" of a map of errors moves the error, as "e := m[k]"
+// does: the map has nil under the key, and one holder frees the error
+// (SPEC §9.6). "_, ok" takes nothing.
+package main
+
+import "mem"
+
+func mk() cant X {
+	fail X("boom")
+}
+
+type box struct{ err error }
+
+func run() {
+	m := map[string]error{}
+	defer free(m)
+	m["a"] = mk()
+	_, has := m["a"]
+	println("looked:", has, m["a"] != nil)
+
+	e, ok := m["a"]
+	println("defined:", ok, e != nil, m["a"] == nil, len(m))
+
+	m["b"] = mk()
+	var f error
+	var found bool
+	f, found = m["b"]
+	println("assigned:", found, f != nil, m["b"] == nil)
+
+	m["c"] = mk()
+	var b box
+	b.err, found = m["c"]
+	println("stored:", found, b.err != nil, m["c"] == nil)
+	free(b.err)
+
+	// A key that the map does not have is not added.
+	g, missing := m["none"]
+	println("missing:", missing, g == nil, len(m))
+
+	m["d"] = mk()
+	var v any
+	v, found = m["d"]
+	x, isError := v.(error)
+	println("into any:", found, isError, x != nil, m["d"] == nil)
+	free(v.(error))
+}
+
+func main() {
+	t := mem.NewTracking()
+	defer t.Destroy()
+	context.allocator = t.Allocator()
+	run()
+	println("live:", t.Live(), "double frees:", t.DoubleFrees())
+}

@@ -1,0 +1,29 @@
+// The element that a range looks at holds its error: "=" would give it a
+// second holder, which "err := range" is not (SPEC §9.6).
+package main
+
+type box struct{ err error }
+
+func main() {
+	errs := []error{nil}
+	var err error
+	var b box
+	var v any
+	m := map[string]error{}
+	for _, err = range errs { // ERROR "cannot assign to err in a range clause: the element still holds the error"
+	}
+	for _, b.err = range errs { // ERROR "cannot assign to b.err in a range clause"
+	}
+	for _, m["a"] = range errs { // ERROR "cannot assign to m["a"] in a range clause"
+	}
+	for _, v = range m { // ERROR "cannot assign to v in a range clause"
+	}
+	for _, _ = range errs {
+	}
+	for i := range errs {
+		err = errs[i]
+	}
+	for _, e := range errs {
+		println(e == nil, err == nil, b.err == nil, v == nil)
+	}
+}

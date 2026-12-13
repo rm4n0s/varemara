@@ -1,0 +1,7 @@
+looked: true true
+defined: true true true 1
+assigned: true true true
+stored: true true true
+missing: false true 3
+into any: true true true true
+live: 0 double frees: 0

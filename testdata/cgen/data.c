@@ -803,6 +803,8 @@ int64_t main_ranges(vr_ctx *ctx) {
     int64_t e = 0;
     vr_array_2 range_1 = {0};
     int64_t index_6 = 0;
+    int64_t t_6 = 0;
+    int64_t t_7 = 0;
 #line 155
     lit = (vr_array_2){0};
     lit.a[0] = 10;
@@ -929,8 +931,10 @@ L6:;
         if (index_6 >= 3) {
             goto L7;
         }
-        k = index_6;
-        e = range_1.a[index_6];
+        t_6 = index_6;
+        t_7 = range_1.a[index_6];
+        k = t_6;
+        e = t_7;
         {
 #line 183
             if (e == 7) {

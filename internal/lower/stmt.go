@@ -202,8 +202,12 @@ func (l *lowerer) assignValuesTo(places []Place, slots []*mapSlot, kinds []types
 	}
 	var xs []Expr
 	if len(values) == 1 && len(places) > 1 {
-		xs = l.flowResults(l.callResults(values[0]), values[0], kinds)
-		l.dropResults(values[0], xs, kept)
+		if ix := l.mapElem(values[0]); ix != nil && kept(0) && types.HoldsError(l.mapOf(ix.X).Elem()) {
+			xs = l.flowResults(l.movedPair(ix), values[0], kinds)
+		} else {
+			xs = l.flowResults(l.callResults(values[0]), values[0], kinds)
+			l.dropResults(values[0], xs, kept)
+		}
 	} else {
 		xs = l.movedOperands(values, kinds, kept, true)
 		if len(places) > 1 {
@@ -214,6 +218,13 @@ func (l *lowerer) assignValuesTo(places []Place, slots []*mapSlot, kinds []types
 			}
 		}
 	}
+	l.storeValues(places, slots, kinds, xs, fresh)
+}
+
+// storeValues stores the values xs, from the first on, each in its place or
+// in its element of a map; a side that has neither is "_". fresh says that
+// the places hold nothing yet.
+func (l *lowerer) storeValues(places []Place, slots []*mapSlot, kinds []types.Type, xs []Expr, fresh bool) {
 	for i, p := range places {
 		holds := !fresh && i < len(kinds) && kinds[i] != nil && types.HoldsError(kinds[i])
 		switch {
@@ -420,6 +431,7 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 
 	var n Expr                 // the number of elements
 	var elem func(i Expr) Expr // the element i
+	var et types.Type          // its type
 	xt := l.typeOf(s.X).Underlying()
 	if b, ok := xt.(*types.Basic); ok {
 		if isString(b) {
@@ -435,7 +447,7 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 	}
 	if p, ok := xt.(*types.Pointer); ok {
 		if arr, ok := p.Elem().Underlying().(*types.Array); ok {
-			n = intConst(arr.Len())
+			n, et = intConst(arr.Len()), arr.Elem()
 			if wantValue {
 				ptr := l.settle(l.expr(s.X))
 				elem = func(i Expr) Expr { return &Load{X: &IndexOf{X: &Deref{Ptr: ptr}, Index: i}} }
@@ -446,7 +458,7 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 	}
 	switch t := xt.(type) {
 	case *types.Array:
-		n = intConst(t.Len())
+		n, et = intConst(t.Len()), t.Elem()
 		if wantValue {
 			copied := l.newLocal("range", l.typ(t))
 			l.assign(&LocalRef{Local: copied}, l.expr(s.X))
@@ -458,9 +470,10 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 		// The array as it is when the loop starts, as for a slice.
 		view := l.asPlace(l.temp(l.expr(s.X)))
 		n = l.temp(&Load{X: &FieldOf{X: view, Index: 1}})
-		et := l.typ(viewElem(t))
+		et = viewElem(t)
+		low := l.typ(et)
 		elem = func(i Expr) Expr {
-			return &Load{X: l.elemPlace(&Load{X: &FieldOf{X: view, Index: 0}}, et, i)}
+			return &Load{X: l.elemPlace(&Load{X: &FieldOf{X: view, Index: 0}}, low, i)}
 		}
 	}
 	if n == nil {
@@ -475,12 +488,14 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 	t.breakTo.Used = true
 	body := l.block(func() {
 		l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: n}, Then: []Stmt{&Break{At: pos, Label: t.breakTo}}})
+		var values [2]func() Expr
 		if wantKey {
-			l.assign(l.rangeVar(s, s.Key), &Load{X: ip})
+			values[0] = func() Expr { return &Load{X: ip} }
 		}
 		if wantValue {
-			l.assign(l.rangeVar(s, s.Value), elem(&Load{X: ip}))
+			values[1] = func() Expr { return elem(&Load{X: ip}) }
 		}
+		l.rangeAssign(s, [2]types.Type{types.Typ[types.Int], et}, values)
 		*l.cur = append(*l.cur, l.loopBody(t, s.Body)...)
 		l.pos = pos
 		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)})
@@ -491,6 +506,61 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 func isBlank(e ast.Expr) bool {
 	id, ok := unparen(e).(*ast.Ident)
 	return ok && id.Name == "_"
+}
+
+// rangeAssign gives the two sides of a range statement the key and the
+// value of one iteration, which have the types from. A value is nil for a
+// side that is left out or is "_".
+//
+// With ":=" the sides are new variables. With "=" the statement is an
+// assignment as any other (SPEC §7.1): where each value goes is fixed,
+// from left to right, before one is stored, so "i, a[i]" writes to the
+// element of the old i; an element of a map is stored in the map; and a
+// value becomes one of the type of its side.
+func (l *lowerer) rangeAssign(s *ast.RangeStmt, from [2]types.Type, values [2]func() Expr) {
+	sides := [2]ast.Expr{s.Key, s.Value}
+	if s.Tok == token.Define {
+		for i, value := range values {
+			if value != nil {
+				p := l.rangeVar(s, sides[i])
+				l.assign(p, value())
+			}
+		}
+		return
+	}
+	// The values of the iteration first: what a side calls may change
+	// what the loop ranges over.
+	xs := make([]Expr, len(sides))
+	kinds := make([]types.Type, len(sides))
+	for i, value := range values {
+		if value != nil {
+			kinds[i] = l.typeOf(sides[i])
+			xs[i] = l.temp(l.flow(value(), from[i], kinds[i]))
+		}
+	}
+	places := make([]Place, len(sides))
+	slots := make([]*mapSlot, len(sides))
+	both := values[0] != nil && values[1] != nil
+	for i, value := range values {
+		if value == nil {
+			continue
+		}
+		if ix := l.mapElem(sides[i]); ix != nil {
+			slots[i] = l.mapSlotOf(ix)
+			continue
+		}
+		places[i] = l.place(sides[i])
+		if both {
+			places[i] = l.settlePlace(places[i])
+		}
+	}
+	l.storeValues(places, slots, kinds, xs, false)
+	for i, value := range values {
+		if value != nil && isFate(sides[i]) {
+			l.fateRoot()
+			break
+		}
+	}
 }
 
 // rangeVar returns the place that a range statement assigns a key or a

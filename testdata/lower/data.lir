@@ -241,8 +241,10 @@ func main_ranges(ctx *Context, arr [3]int64, s Slice, pa *[3]int64) int64 {
 	var e int64
 	var range_1 [3]int64
 	var index_5 int64
-	var t_5 Slice
+	var t_5 int64
 	var t_6 int64
+	var t_7 Slice
+	var t_8 int64
 	var index_6 int64
 	total = 0
 	index = 0
@@ -312,8 +314,10 @@ func main_ranges(ctx *Context, arr [3]int64, s Slice, pa *[3]int64) int64 {
 		if (index_5 >= 3) {
 			break L6
 		}
-		k = index_5
-		e = range_1[index_5]
+		t_5 = index_5
+		t_6 = range_1[index_5]
+		k = t_5
+		e = t_6
 		block L7 {
 			if (e < 0) {
 				break L7
@@ -322,11 +326,11 @@ func main_ranges(ctx *Context, arr [3]int64, s Slice, pa *[3]int64) int64 {
 		}
 		index_5 = (index_5 + 1)
 	}
-	t_5 = s
-	t_6 = t_5.len
+	t_7 = s
+	t_8 = t_7.len
 	index_6 = 0
 	loop L8 {
-		if (index_6 >= t_6) {
+		if (index_6 >= t_8) {
 			break L8
 		}
 		total = (total + 1)

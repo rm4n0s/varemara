@@ -18,6 +18,9 @@ Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. Thi
 - `try b.Write(p)` and `_, _ = b.Write(p)` of such a method are diagnostics now: write `b.Write(p)`. `n, err := b.Write(p)` is `n := b.Write(p)`, and the code that looked at `err` goes; `_ = r.Close()` is `r.Close()`; the method as a value is a `func([]byte) int`, without `cant`. Through an interface (`io.Writer`, `hash.Hash`) and in generic code the calls are written as before.
 - **The function of a walk** (`filepath.WalkDir`, `filepath.Walk`, `fs.WalkDir`) has a third parameter, `err error`, as in Go, and is handed the errors of the walk, which ended it before. A function that has no use for the error begins with `if err != nil { fail err.Clone() }` and behaves as before. One that only adds the parameter goes on past a directory that it cannot read, and a walk of a root that is not there then does not fail.
 - **A view of a stack that is gone does not compile**: `return []T{...}` (the empty literal too), `return a[:]` of an array of the function and a slice of an array literal are diagnostics, as `return &x` is. Take the memory from an allocator with `make`; a function that returned `[]T{}` for no elements returns `make([]T, 0, a)`, which takes nothing from `a`.
+- **An error in a `range` with `=`.** `for _, err = range errs` is a diagnostic: the element still holds the error, and `err` would be a second holder, which freed it twice. Use `:=`, and `Clone()` to keep one.
+- **`e, ok := m[k]` of a map of errors** moves the error, as `e := m[k]` does: the map has nil under the key. To look only, ask `m[k] != nil`, with `_, ok := m[k]` for whether the key is there.
+- **A `range` with `=`** stores into an element of a map (before, nothing was stored), and works out where each value goes before it stores one: `for i, a[i] = range x` writes to the element of the `i` of before, as in Go.
 
 ## 0.6.0 (2026-12-13)
 

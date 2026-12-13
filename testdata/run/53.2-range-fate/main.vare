@@ -1,0 +1,29 @@
+// "for _, context.fate = range trees" assigns to context.fate, so the
+// function is the root of the routes of what grows from then on (SPEC
+// §10.2), as with any assignment to it.
+package main
+
+import "destiny"
+
+func score() grows Scored {
+	grow Scored()
+}
+
+func pick(trees []*destiny.Tree) {
+	for _, context.fate = range trees {
+		score()
+	}
+}
+
+func drive(t *destiny.Tree) {
+	pick([]*destiny.Tree{t})
+}
+
+func main() {
+	t := destiny.NewTree()
+	defer t.Free()
+	drive(t)
+	for i := range t.Len() {
+		println(t.At(i).Route())
+	}
+}

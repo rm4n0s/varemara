@@ -1,0 +1,17 @@
+// A range that assigns to an entry of a nil map that is a parameter is a
+// panic, as every assignment to it is (SPEC §5).
+package main
+
+func last(m map[string]int, list []int) {
+	for _, m["last"] = range list {
+	}
+}
+
+func main() {
+	m := make(map[string]int)
+	defer free(m)
+	last(m, []int{1, 2})
+	println("last:", len(m), m["last"])
+	last(nil, []int{1})
+	println("a range into a nil map did not panic")
+}
