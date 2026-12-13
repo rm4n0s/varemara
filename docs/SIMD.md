@@ -170,14 +170,15 @@ Measured on the same machine, the least of 5 runs of 8ms each, with a load avera
 | `strings.EqualFold` | 64 | 107.2 | 25.90 | 4.14 | 98.03 | 26.09 | 3.76 | 561.1 | 121.2 | 4.63 |
 | `strings.EqualFold` | 1024 | 1584 | 78.10 | 20.28 | 1425 | 77.15 | 18.47 | 8414 | 814.6 | 10.33 |
 | `strings.EqualFold` | 65536 | 101325 | 3817 | 26.55 | 90675 | 3812 | 23.79 | 545166 | 47533 | 11.47 |
-| `strings.ByteStringReplacerWrite` | 8 | 31.43 | 34.66 | 0.91 | 28.49 | 29.73 | 0.96 | 104.6 | 103.3 | 1.01 |
-| `strings.ByteStringReplacerWrite` | 64 | 108.2 | 52.54 | 2.06 | 58.98 | 33.57 | 1.76 | 272.9 | 154.8 | 1.76 |
-| `strings.ByteStringReplacerWrite` | 1024 | 1650 | 472.6 | 3.49 | 873.6 | 444.6 | 1.96 | 4005 | 1937 | 2.07 |
-| `strings.ByteStringReplacerWrite` | 65536 | 105338 | 28700 | 3.67 | 55638 | 28127 | 1.98 | 254202 | 121652 | 2.09 |
-| `strings.GenericReplacerWrite` | 8 | 30.57 | 32.65 | 0.94 | 30.15 | 31.07 | 0.97 | 170.0 | 186.3 | 0.91 |
-| `strings.GenericReplacerWrite` | 64 | 89.80 | 58.07 | 1.55 | 108.7 | 54.87 | 1.98 | 478.3 | 236.8 | 2.02 |
-| `strings.GenericReplacerWrite` | 1024 | 1197 | 561.2 | 2.13 | 1499 | 518.3 | 2.89 | 6477 | 2029 | 3.19 |
-| `strings.GenericReplacerWrite` | 65536 | 75288 | 33382 | 2.26 | 94538 | 31642 | 2.99 | 409894 | 119526 | 3.43 |
+| `strings.ByteStringReplacerWrite` | 8 | 30.24 | 32.48 | 0.93 | 28.03 | 29.16 | 0.96 | 99.74 | 107.2 | 0.93 |
+| `strings.ByteStringReplacerWrite` | 64 | 68.29 | 69.65 | 0.98 | 58.61 | 53.55 | 1.09 | 263.9 | 276.1 | 0.96 |
+| `strings.ByteStringReplacerWrite` | 128 | 132.2 | 81.79 | 1.62 | 120.2 | 79.02 | 1.52 | 516.6 | 279.2 | 1.85 |
+| `strings.ByteStringReplacerWrite` | 1024 | 1032 | 476.1 | 2.17 | 871.0 | 470.0 | 1.85 | 3972 | 1919 | 2.07 |
+| `strings.ByteStringReplacerWrite` | 65536 | 65555 | 28837 | 2.27 | 55273 | 28587 | 1.93 | 253401 | 119460 | 2.12 |
+| `strings.GenericReplacerWrite` | 8 | 31.16 | 32.10 | 0.97 | 30.45 | 31.61 | 0.96 | 173.4 | 183.5 | 0.94 |
+| `strings.GenericReplacerWrite` | 64 | 107.7 | 54.40 | 1.98 | 108.8 | 54.10 | 2.01 | 486.2 | 241.8 | 2.01 |
+| `strings.GenericReplacerWrite` | 1024 | 1487 | 556.1 | 2.67 | 1493 | 520.8 | 2.87 | 6454 | 2239 | 2.88 |
+| `strings.GenericReplacerWrite` | 65536 | 93830 | 33432 | 2.81 | 94241 | 31474 | 2.99 | 406703 | 134183 | 3.03 |
 | `strings.IndexAny` | 8 | 61.03 | 66.22 | 0.92 | 91.50 | 113.2 | 0.81 | 478.9 | 495.6 | 0.97 |
 | `strings.IndexAny` | 64 | 48.43 | 30.06 | 1.61 | 88.09 | 39.52 | 2.23 | 818.7 | 274.3 | 2.98 |
 | `strings.IndexAny` | 1024 | 389.1 | 72.85 | 5.34 | 963.1 | 107.5 | 8.96 | 10561 | 756.4 | 13.96 |
@@ -197,11 +198,13 @@ Measured on the same machine, the least of 5 runs of 8ms each, with a load avera
 | `bytes.ToLower` | 1024 | 1357 | 144.2 | 9.41 | 715.0 | 133.4 | 5.36 | 9518 | 920.7 | 10.34 |
 | `bytes.ToLower` | 65536 | 88952 | 5426 | 16.39 | 43255 | 4910 | 8.81 | 646156 | 84598 | 7.64 |
 
-A function that has its version from a length on runs the ported code for less, after one comparison of the length: from 16 bytes `bytes.IndexAny` and `LastIndexAny`, `Runes`, and `strings.ToUpper`, `ToLower` and `ToTitle`; from 16 places `LastIndex`; from 32 bytes `strings.IndexAny` and `LastIndexAny`, and `EqualFold`; from 64 `Split`, `Fields`, `bytes.ToTitle` and the two writes of `Replacer`; from 128 `bytes.ToUpper` and `ToLower`, which with clang are 1.3 times as fast at 64 bytes.
+A function that has its version from a length on runs the ported code for less, after one comparison of the length: from 16 bytes `bytes.IndexAny` and `LastIndexAny`, `Runes`, and `strings.ToUpper`, `ToLower` and `ToTitle`; from 16 places `LastIndex`; from 32 bytes `strings.IndexAny` and `LastIndexAny`, and `EqualFold`; from 64 `Split`, `Fields`, `bytes.ToTitle` and `WriteString` of the `Replacer` of several strings; from 128 `bytes.ToUpper` and `ToLower`, which with clang are 1.3 times as fast at 64 bytes, and `WriteString` of the `Replacer` with single bytes for strings (below).
 
 ### Where a row is not 1.5 times as fast
 
 From 64 bytes on, one kind of row: `SplitLong`, data of 64 bytes and more with one separator (0.88 to 1.2). Parts that long are for the ported code, whose `Count` and `IndexByte` have vectors since step 25.2, so no more is to be had; what the version adds is a count and a call, 10 to 15 ns at 1024 bytes and nothing that shows at 65536. With separators every few bytes (`Split`) it is many times as fast.
+
+Both writes of `Replacer` had their loop with vectors in a function of its own, which the route of an error of the writer then named: the loops that call the writer now stand in `WriteString` itself, so that a program has the same routes in every build. So written, the one with single bytes for strings was 1.1 times as fast at 64 bytes with clang (it was 1.8 before), and it begins at 128. Their rows were measured again, the least of 7 runs of 30ms each at a load average of about 2 to 12.
 
 `bytes.ToUpper` and `ToLower` begin at 128 bytes. At 64 they were measured 2 to 3 times as fast with gcc and natively, and 1.2 to 1.3 times with clang, whose ported loop is quick.
 

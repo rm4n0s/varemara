@@ -738,6 +738,50 @@ func seldom(data []byte) {
 	}
 }
 
+// TestReplacerWriteRoute tests that the route of an error of the writer of a
+// Replacer with vectors names no function of its version with vectors, nor the
+// Generic one: the routes of a program are the same in every build. It asks for
+// the whole route, of every write, for texts on both sides of 64 and 128 bytes.
+func TestReplacerWriteRoute(t *testing.T) {
+	const text = "Replacer.WriteString->byteStringReplacer.WriteString->WriteString->errWriter.Write.Unwritable"
+	const value = "Replacer.WriteString->byteStringReplacer.WriteString->errWriter.Write.Unwritable"
+	const generic = "Replacer.WriteString->genericReplacer.WriteString->WriteString->errWriter.Write.Unwritable"
+	single := Concat(context.temp, Repeat("abcdefghijklmnopqrstuvwxyz<", 5, context.temp), "end")
+	double := Concat(context.temp, Repeat("abcdefghijklmnopqrstuvwxyz<<", 5, context.temp), "end")
+	for _, tt := range []struct {
+		oldnew    []string
+		s         string
+		even, odd string // the routes of the writes with an even and an odd number
+		writes    int
+	}{
+		{[]string{"<", "&lt;"}, "ab<cd<ef", text, value, 5},
+		{[]string{"<", "&lt;"}, single, text, value, 11},
+		{[]string{"<<", "1", "<>", "2"}, "ab<<cd<<ef", generic, generic, 5},
+		{[]string{"<<", "1", "<>", "2"}, double, generic, generic, 11},
+	} {
+		r := NewReplacer(context.allocator, tt.oldnew...)
+		left := 0
+		for ; ; left++ {
+			w := errWriter{left}
+			_, err := r.WriteString(&w, tt.s)
+			if err == nil {
+				break
+			}
+			want := tt.even
+			if left%2 == 1 {
+				want = tt.odd
+			}
+			if string(err.Route()) != want {
+				t.Errorf("%d bytes, write %d: route %s, want %s", len(tt.s), left, err.Route(), want)
+			}
+		}
+		if left != tt.writes {
+			t.Errorf("%d bytes: %d writes, want %d", len(tt.s), left, tt.writes)
+		}
+		r.Free()
+	}
+}
+
 func TestByteStringReplacerSIMD(t *testing.T) {
 	testReplacer(t, "a", "<a>", "b", "", " ", "  ", "#", "number")
 	testReplacer(t, "\x80", "high", "a", "b!")

@@ -137,7 +137,7 @@ The versions with vectors (step 25.3, SPEC §17.4) are in `simd.vare`, over the 
 | `EqualFold`, 32 bytes and more | what is ASCII and the same at the start, 16 or 32 bytes at once; the ported code goes on from there | the same |
 | `ToValidUTF8`, 128 bytes and more | a string that is all ASCII, or that `utf8.ValidString` accepts with vectors, is copied at once | step 25.4 |
 | `HasPrefix`, `HasSuffix`, `CutPrefix`, `CutSuffix`, `TrimPrefix`, `TrimSuffix` | the comparison of strings of the runtime, which has vectors (step 25.2) |  |
-| `Replacer` with single bytes for strings, `WriteString`, 64 bytes and more | the bytes to replace found with the set, in the bits of 64 bytes. All of them must be ASCII | the set as above |
+| `Replacer` with single bytes for strings, `WriteString`, 128 bytes and more | the bytes to replace found with the set, in the bits of 64 bytes. All of them must be ASCII | the set as above |
 | `Replacer` of several strings, `WriteString` and so `Replace`, 64 bytes and more | the next byte that a match can start with found with the set. All those bytes must be ASCII, and no old string empty | the same |
 
 Without a version: `Map`, `ToUpperSpecial`, `ToLowerSpecial`, `ToTitleSpecial`, `IndexFunc`, `LastIndexFunc`, `ContainsFunc`, `FieldsFunc`, `TrimFunc`, `TrimLeftFunc` and `TrimRightFunc` call a function of the program for every rune (`docs/SIMD.md`, "Without a version"), and `Split` on an empty separator makes a part for every rune. `Repeat`, `Join`, `Concat`, `Clone`, `Bytes` and `FromBytes` copy with `copy`, the runtime's `memmove`.
@@ -159,7 +159,7 @@ Tried and not kept, since they were not 1.5 times as fast from 64 bytes on or we
 | `example_test.go` | 57 examples | | all: `varemara test` has no example tests |
 | `export_test.go` | helpers | | `printNode` is in `replace_test.vare` |
 
-Nine tests are of this port: `TestReplacerFree`; `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`; `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBuilderMemory`, `TestMemory` and `TestNoMemory` count allocations and say who frees; `TestConcat` and `TestConversions` test the functions that are not Go's (Go's `TestRunes` tests `[]rune(s)` and `string(runes)`, and here `Runes` and `FromRunes`). In all, 66 of Go's 70 tests and 9 of this port: 75 tests; and `simd_test.vare`, written for this port, has 13 more, which compare each version with vectors with the ported code (88 tests). `varemara test` asks for all 11 tags and gets them.
+Nine tests are of this port: `TestReplacerFree`; `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`; `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBuilderMemory`, `TestMemory` and `TestNoMemory` count allocations and say who frees; `TestConcat` and `TestConversions` test the functions that are not Go's (Go's `TestRunes` tests `[]rune(s)` and `string(runes)`, and here `Runes` and `FromRunes`). In all, 66 of Go's 70 tests and 9 of this port: 75 tests; and `simd_test.vare`, written for this port, has 14 more, which compare each version with vectors with the ported code (89 tests). `varemara test` asks for all 11 tags and gets them.
 
 Six programs under `testdata/run` (`19.14-leftovers` is the sixth, with `Replacer`):
 

@@ -7,7 +7,6 @@ package strings
 
 import (
 	"internal/bytealg"
-	"io"
 	"math/bits"
 	"mem"
 	"unicode"
@@ -173,30 +172,6 @@ func (r *byteStringReplacer) prepare() {
 	}
 }
 
-// writeStringSIMD is WriteString with the places of the bytes to replace in 64
-// bytes as the bits of one number. s has 64 bytes or more, and every byte to
-// replace is ASCII.
-//vare:cpu ssse3
-func (r *byteStringReplacer) writeStringSIMD(w io.Writer, s string) (n int) cant {
-	last := 0
-	p := bytesOf(s)
-	for base := 0; base < len(s); base += 64 {
-		for m := bytealg.SetBits(p, base, &r.set); m != 0; m &= m - 1 {
-			i := base + bits.TrailingZeros64(m)
-			b := s[i]
-			if last != i {
-				n += try io.WriteString(w, s[last:i])
-			}
-			last = i + 1
-			n += try w.Write(bytesOf(r.replacements[b]))
-		}
-	}
-	if last != len(s) {
-		n += try io.WriteString(w, s[last:])
-	}
-	return n
-}
-
 // prepare notes what the version with vectors of a genericReplacer needs: the
 // set of the bytes that an old string starts with. Without an empty old string
 // no match starts anywhere else.
@@ -212,47 +187,6 @@ func (r *genericReplacer) prepare(oldnew []string) {
 		r.first.Add(c)
 	}
 	r.skips = true
-}
-
-// writeStringSIMD is WriteString with the bytes that start no old string found
-// 16 or 32 at once. r.skips is set.
-//vare:cpu ssse3
-func (r *genericReplacer) writeStringSIMD(w io.Writer, s string) (n int) cant {
-	last := 0
-	prevMatchEmpty := false
-	p := bytesOf(s)
-	for i := 0; i <= len(s); {
-		// Fast path: s[i] is not a prefix of any pattern.
-		if i != len(s) {
-			index := int(r.mapping[s[i]])
-			if index == r.tableSize || r.root.table[index] == nil {
-				i++
-				// The next place where a pattern may start.
-				if j := bytealg.IndexInSet(p[i:], &r.first); j >= 0 {
-					i += j
-				} else {
-					i = len(s)
-				}
-				continue
-			}
-		}
-
-		// Ignore the empty match iff the previous loop found the empty match.
-		val, keylen, match := r.lookup(s[i:], prevMatchEmpty)
-		prevMatchEmpty = match && keylen == 0
-		if match {
-			n += try io.WriteString(w, s[last:i])
-			n += try io.WriteString(w, val)
-			i += keylen
-			last = i
-			continue
-		}
-		i++
-	}
-	if last != len(s) {
-		n += try io.WriteString(w, s[last:])
-	}
-	return n
 }
 
 // indexAnySIMD is IndexAny for 32 bytes and more.
