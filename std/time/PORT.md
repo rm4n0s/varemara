@@ -132,13 +132,25 @@ Go's files for other systems (`sys_windows.go`, `sys_plan9.go`, `zoneinfo_window
 - `Parse`, `ParseInLocation` and `ParseDuration` allocate only the error when they fail. A time that `Parse` gives a zone of its own (an abbreviation or an offset in the value that is not the local zone's) is in a Location of `FixedZone`: memory of the heap, once for that name and offset.
 - An error is a block of `context.allocator`, with its metadata (the strings are copied into it), freed with its variable.
 
+## Outcomes
+
+The package grows no outcome (SPEC §17.5): it reads clocks and waits. `Sleep`, the timers, the tickers and `After` have no leaves, and neither has the thread of the timers or a thread that runs a function of `AfterFunc`, which the package starts itself. What such a function grows stands on the tree of the function that called `AfterFunc`, under its route: free the timer before the tree (`Timer.Free` waits for a function that runs).
+
+### Grows nothing
+
+| Function | Calls | Why |
+|---|---|---|
+| `Sleep` | `runtime.Sleep` | it reads the program's own state: a clock, and waits |
+| `NewTimer`, `After`, `AfterFunc`, `Timer.Reset` | `runtime.Nanotime`, `runtime.StartThread` in an unexported function | it reads the program's own state: a clock. The one thread of the timers is the package's |
+| `NewTicker`, `Ticker.Reset`, `Tick` | `runtime.Nanotime` in an unexported function | the same |
+
 ## SIMD
 
 Nothing in this package is a loop over many bytes or numbers: a layout and a value are a few dozen bytes that are read with a decision at each, the calendar is arithmetic on one number, and a file of a time zone is read field by field. `byteString` looks for the zero byte at the end of a name with `bytealg.IndexByte`, which is in the list of `internal/bytealg`. Go has no assembly for the package.
 
 ## Tests
 
-151 tests. Go's tests are in a package of their own, `time_test`, and reach into the package through `export_test.go`; here they are in the package and call its unexported functions. As in Go (`internal_test.go`), the tests run with America/Los_Angeles as the local time zone; it is loaded from the database of the system, which the tests need (`/usr/share/zoneinfo`), where Go loads it from the zip file of its own tree. The tests of permissions need a user that is not root.
+153 tests. Go's tests are in a package of their own, `time_test`, and reach into the package through `export_test.go`; here they are in the package and call its unexported functions. As in Go (`internal_test.go`), the tests run with America/Los_Angeles as the local time zone; it is loaded from the database of the system, which the tests need (`/usr/share/zoneinfo`), where Go loads it from the zip file of its own tree. The tests of permissions need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -154,7 +166,7 @@ Nothing in this package is a loop over many bytes or numbers: a layout and a val
 | `example_test.go` | 46 examples | | example tests are not ported; the program `testdata/run/11.17-time` uses the same functions |
 | `tzdata_test.go`, `linkname_test.go`, the files for Android and Windows | | | the embedded database, linknames, other systems |
 
-Added, 18 tests:
+Added, 20 tests (two of them in `varemara_outcomes_test.vare`: that a sleep, a timer and a ticker grow nothing, and that a function of `AfterFunc` grows on the tree of the function that called it):
 
 - `memory_test.vare`: `TestMemory` (every function that returns new memory, each result freed the way its comment says; a Location of `LoadLocationFromTZData` and its `Free`; the timers) and `TestNoMemory` (what must not allocate, counted with `mem.NewFailing(-1)`: the names of months, days and zones, the calendar, `Parse`, `ParseInLocation`, `ParseDuration`, a second `LoadLocation` and `FixedZone`, `UnmarshalBinary`, `UnmarshalText`).
 - `zoneinfo_test.vare`: seven tests of `LoadLocation` and `LoadLocationFromTZData` for their tags and for the directory of `ZONEINFO` (`TestZtLoadLocationInvalidName`, `…UnknownZone`, `…BadData`, `…TooLarge`, `…Failed`, `…ZoneinfoDir`, `TestZtLoadLocationFromTZDataBadData`), and `TestParsedZonesAreLimited` (step 22.6).

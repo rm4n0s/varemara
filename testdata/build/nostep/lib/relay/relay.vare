@@ -48,3 +48,8 @@ func Under(at place, f func() cant) cant {
 		try f()
 	}
 }
+
+// Note grows an outcome of its own.
+func Note() grows Noted {
+	grow Noted()
+}

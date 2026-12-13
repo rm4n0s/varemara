@@ -35,6 +35,11 @@ const (
 type Process struct {
 	Pid int
 
+	// path is the name that StartProcess was given, for the leaves of a tree
+	// that records (SPEC §17.5): a view, as the name of a File is. It is ""
+	// for a Process of FindProcess and for one that a program wrote.
+	path string
+
 	// mutex guards state, and is held while a signal is sent: the number of
 	// the process must not go to another one between the look at state and
 	// the signal.
@@ -140,7 +145,11 @@ func cstrings(list []string) **byte {
 // A failure has the metadata "op" ("fork/exec", or "chdir" for the directory
 // of attr), "path", "errno" and "text". It fails with Invalid for a name, an
 // argument or a variable with a zero byte, and for a closed file.
-func StartProcess(name string, argv []string, attr *ProcAttr) Process cant NotExist, Permission, Invalid, Failed {
+//
+// A tree that records gets the outcome Started. The Process keeps name as a
+// view: it must live as long as the Process is waited for, killed or
+// signalled by a function that records.
+func StartProcess(name string, argv []string, attr *ProcAttr) Process cant NotExist, Permission, Invalid, Failed grows Started {
 	var nameBuf, dirBuf pathBuf
 	var env []string
 	var files []*File
@@ -178,7 +187,8 @@ func StartProcess(name string, argv []string, attr *ProcAttr) Process cant NotEx
 		}
 		fail Failed("system error", op: op, path: where, errno: e, text: errnoText(e))
 	}
-	return Process{Pid: pid, state: processOK}
+	grow Started(path: name, args: len(argv))
+	return Process{Pid: pid, state: processOK, path: name}
 }
 
 // changedEnviron is Environ when Setenv, Unsetenv or Clearenv was called, and
@@ -270,7 +280,18 @@ func (p *Process) Release() {
 // Kill causes the [Process] to exit immediately. Kill does not wait until
 // the Process has actually exited. This only kills the Process itself,
 // not any other processes it may have started.
-func (p *Process) Kill() cant {
+//
+// A tree that records gets the outcome Killed, and no Signaled.
+func (p *Process) Kill() cant grows Killed {
+	try p.kill()
+	grow Killed(path: p.path)
+}
+
+// kill sends the signal Kill and records nothing: what grows for it is the
+// leaf of Kill. (It is a function of its own because context.fate = nil holds
+// for the rest of the function that assigns it.)
+func (p *Process) kill() cant {
+	context.fate = nil
 	try p.Signal(Kill)
 }
 
@@ -281,7 +302,10 @@ func (p *Process) Kill() cant {
 // of the current process or Wait fails with Failed, whose metadata is "op"
 // ("wait"), "errno" and "text". Released is the failure after [Process.Release]
 // and for the zero value.
-func (p *Process) Wait() ProcessState cant Released, Failed {
+//
+// A tree that records gets the outcome Exited, with the exit code, or -1 for
+// a process that a signal ended.
+func (p *Process) Wait() ProcessState cant Released, Failed grows Exited {
 	p.mutex.Lock()
 	state, pid := p.now(), p.Pid
 	p.mutex.Unlock()
@@ -312,6 +336,7 @@ func (p *Process) Wait() ProcessState cant Released, Failed {
 	if e != 0 {
 		fail Failed("system error", op: "wait", errno: e, text: errnoText(e))
 	}
+	grow Exited(path: p.path, code: ps.ExitCode())
 	return ps
 }
 
@@ -319,7 +344,10 @@ func (p *Process) Wait() ProcessState cant Released, Failed {
 // has ended, as far as Wait or the system knows; with Released after
 // [Process.Release] and for the zero value; and with Permission or Failed,
 // whose metadata is "op" ("kill"), "errno" and "text".
-func (p *Process) Signal(sig Signal) cant Done, Released, Permission, Failed {
+//
+// A tree that records gets the outcome Signaled. The signal 0 sends nothing
+// (it asks whether the process is there), and has no leaf.
+func (p *Process) Signal(sig Signal) cant Done, Released, Permission, Failed grows Signaled {
 	p.mutex.Lock()
 	state, e := p.now(), 0
 	if state == processOK {
@@ -335,6 +363,9 @@ func (p *Process) Signal(sig Signal) cant Done, Released, Permission, Failed {
 		fail Permission("permission denied", op: "kill", errno: e, text: errnoText(e))
 	case e != 0:
 		fail Failed("system error", op: "kill", errno: e, text: errnoText(e))
+	}
+	if sig != 0 {
+		grow Signaled(path: p.path, signal: int(sig))
 	}
 }
 

@@ -3251,3 +3251,43 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** The command is not changed. The golden file of `game-main` keeps the two branches of the game, unchanged, and the test cuts the others out of the drawing, after it asks that the library's are there. One thing that made every drawing large was a mistake of the call graph, and is fixed in a commit before the step: a function literal that is called where it stands (`defer func() { ... }()`, of which the library is full) was taken for a call of any function value of its type, so `World.Step` was 284 lines.
 
 **If you choose otherwise.** `grows` could leave out what grows in the packages of the library unless a flag asks for it, or draw a function once and name it afterwards. The graph could also leave out what `destiny.Load` and `Tree.Dump` call, since nothing grows there when a program runs.
+
+## 252. The outcomes of `thread` have the route of the caller, which the language did not allow to ask for (2026-12-13, step 26.3)
+
+**The question.** The step asks for `thread.Start.Started` and `Thread.Join.Joined`, each asked by its route. The functions of `thread` are no steps of a route (SPEC §12.3), so a leaf that one of them grows has the route of its caller, `Service.Run.Started`. A route literal took such a name for a tag of a cant list only, `Service.Run.StartFailed`: `tree.HasRoute(Service.Run.Started)` did not compile, and `varemara grows` drew neither outcome.
+
+**What I chose.** An outcome is treated as a tag: a name of the grows list of a function that is no step may end a route after a function that calls it (`internal/types/route.go`, `internal/routes`), and `varemara grows` draws it below that function, behind the function's own outcomes and in the order of the names. SPEC §8.6, §12.3 and §16.1 say so.
+
+**If you choose otherwise.** `thread.Start` and `Join` could be steps of a route again for their leaves only, `Service.Run->thread.Start.Started`, which needs a second kind of function that is no step.
+
+## 253. Where the tests of the outcomes of `thread` and the threads of `sync/atomic` stand (2026-12-13, step 26.3)
+
+**The question.** The step asks for a `varemara_outcomes_test.vare` in each package. Every function of a test file of `thread` itself is no step, so such a test cannot ask a tree for a route; the outer test package of step 37.3 was not on this branch. And the tests of `sync/atomic` started threads with `thread`, which now imports `destiny`, which imports `sync/atomic`: a cycle.
+
+**What I chose.** The four tests of `thread` are the package `testdata/vtest/26.3-thread`, with the thread sanitizer. The tests of `sync/atomic` start their threads with `runtime.StartThread` through a few lines of their own.
+
+**If you choose otherwise.** With step 37.3 the tests of `thread` move to `std/thread` as `package thread_test`, and those of `sync/atomic` can become the outer test package, as Go's are, and use `thread` again.
+
+## 254. The values of the outcomes of a process, and which calls have one (2026-12-13, step 26.3)
+
+**The question.** The step gives `path` and `args` for `Started`, `code` for `Exited`, `signal` for `Signaled` and nothing for `Killed`. It does not say where `Wait` and `Kill` have the path from, what `Signal(0)` is, or how `Kill`, which was a call of `Signal`, has one leaf.
+
+**What I chose.** `Killed` and `Signaled` have `path` too, since a value says which thing (SPEC §17.5). A `Process` keeps the name that `StartProcess` was given, as a view, as a `File` keeps its name: it must live while the process is waited for, killed or signalled by a function that records. It is "" for a process of `FindProcess`. `Signal(0)` sends nothing and grows nothing. `Kill` grows `Killed` alone: it sends the signal through an unexported `kill` that stops the recording, which is one step more in the routes of its errors, `Process.Kill->Process.kill->Process.Signal.Done`.
+
+**If you choose otherwise.** A copy of the path in the `Process` needs memory that somebody frees, or an array in the value. `Kill` could be `Signal(Kill)` as before, with `Signaled` and `Killed` as two leaves of one call.
+
+## 255. Which threads have no leaf, and whose memory the leaves of the library take (2026-12-13, step 26.3)
+
+**The question.** SPEC §17.5 says that a thread that is started grows an outcome. `sync` never grows, and the step says that the timers grow nothing. And the threads of `os/exec` that copy a stream now grow on the tree of the function that called `Start` while that function goes on, so the allocator of the tree is used by several threads.
+
+**What I chose.** The threads of `sync.WaitGroup.Go`, the thread of the timers and the threads of `AfterFunc` have no leaf; SPEC §17.5 says so. The threads of `os/exec` record as the other threads of the library do; `std/os/exec/PORT.md` says that a tree that records such a command is made with an allocator that is safe for several threads.
+
+**If you choose otherwise.** The copying threads of `os/exec` could stop the recording (`context.fate = nil`), and the writes to the program's own writers would then have no leaves either.
+
+## 256. What it costs that `thread` grows (2026-12-13, step 26.3)
+
+**The question.** A package with a `grow` statement has the package `destiny` (SPEC §10.3), so every program with `thread`, a freestanding one too, now has it. Its mutex is one of `sync`, which in a freestanding program asks for two hooks more, `vr_os_cond_wait` and `vr_os_cond_broadcast`, though the program records nothing.
+
+**What I chose.** Accepted, as for `os` in step 26.2: SPEC §13.1 says so, `TestFreestandingMistakes` lists the seven hooks, and `-no-fate` needs the five as before. `examples/kernel` supplies them all.
+
+**If you choose otherwise.** The compiler could leave the `grow` statements out of a program that never assigns `context.fate`: nothing could record there, and `destiny` would not be loaded for them.

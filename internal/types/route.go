@@ -136,13 +136,14 @@ func (check *Checker) stepMethods(typ, name string) (tags []*TagName, isType, fo
 }
 
 // lentTag reports whether a function of a package with //vare:nostep,
-// among the packages that this one imports, has a tag with the name
-// given. Such a function is no step (SPEC §12.3): an error that it makes
-// has the route of its caller, so its tag may end a route after the name
-// of any function that calls it. Which functions do is known to the
-// check of the whole program (SPEC §8.6), which looks at such a route
-// again.
+// among the packages that this one imports, has a tag or an outcome with
+// the name given. Such a function is no step (SPEC §12.3): an error that
+// it makes and a leaf that it grows have the route of its caller, so the
+// name may end a route after the name of any function that calls it.
+// Which functions do is known to the check of the whole program (SPEC
+// §8.6), which looks at such a route again.
 func (check *Checker) lentTag(name string) bool {
+	has := func(f *Func) bool { return hasTag(f.tags, name) || hasTag(f.grows, name) }
 	for _, p := range check.program() {
 		if !p.noStep || p == check.pkg {
 			continue
@@ -150,13 +151,13 @@ func (check *Checker) lentTag(name string) bool {
 		for _, obj := range p.scope.elems {
 			switch obj := obj.(type) {
 			case *Func:
-				if hasTag(obj.tags, name) {
+				if has(obj) {
 					return true
 				}
 			case *TypeName:
 				if g := obj.generic; g != nil {
 					for _, m := range g.methods {
-						if hasTag(m.tags, name) {
+						if hasTag(m.tags, name) || hasTag(m.grows, name) {
 							return true
 						}
 					}
@@ -164,7 +165,7 @@ func (check *Checker) lentTag(name string) bool {
 				}
 				if named, _ := obj.typ.(*Named); named != nil && !obj.alias {
 					for _, m := range named.allMethods() {
-						if hasTag(m.tags, name) {
+						if hasTag(m.tags, name) || hasTag(m.grows, name) {
 							return true
 						}
 					}

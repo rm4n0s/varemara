@@ -181,7 +181,9 @@ A tree that records (SPEC §10.4) gets a leaf for what the package did to files 
 
 The standard input, output and error output are files like any other: a write to `os.Stdout`, by `fmt.Println` too, is `File.Write.Written` with the name `/dev/stdout`. The builtins `print` and `println` are of the runtime and grow nothing.
 
-**The name of a `File` must live while the file is used** (above, "Changed"): a tree that records copies it at each read, write and close.
+**The name of a `File` must live while the file is used** (above, "Changed"): a tree that records copies it at each read, write and close. **So must the name that `StartProcess` was given**, while the `Process` is waited for, killed or signalled: its `path` is a view of that name. It is `""` for a `Process` of `FindProcess` and for one that a program wrote.
+
+**`Kill` does its work in an unexported function**, `kill`, which stops the recording below itself: it is a step in the routes of the errors of `Kill`, `Process.Kill->Process.kill->Process.Signal.Done`, whose tags are those of `Signal` as before.
 
 **`RemoveAll` grows one leaf.** It does its work in an unexported function, `removeTree`, which stops the recording below itself. That function is a step: an error that `RemoveAll` passes on has the route `RemoveAll->removeTree->Remove.Permission`, and `RemoveAll->Remove` is no part of it.
 
@@ -208,6 +210,10 @@ The standard input, output and error output are files like any other: a write to
 | `Chdir`, `File.Chdir` | `Changed` | `name`: the directory |
 | `File.ReadDir` | `Listed` | `name` of the directory; `entries`: how many this call returned. A call with `n > 0` that finds the end fails and has no leaf |
 | `Pipe` | `Opened` | none: the two ends have no names of the program's (`File.Name` says "\|0" and "\|1") |
+| `StartProcess` | `Started` | `path`: the name of the program as it was given; `args`: the number of the arguments, `argv[0]` included, never their text |
+| `Process.Wait` | `Exited` | `path`; `code`: the exit code, -1 for a process that a signal ended |
+| `Process.Kill` | `Killed` | `path`. One leaf: no `Signaled` beside it |
+| `Process.Signal` | `Signaled` | `path`; `signal`: the number. The signal 0 sends nothing and has no leaf |
 
 ### Grows nothing
 
@@ -224,9 +230,6 @@ The standard input, output and error output are files like any other: a write to
 | `Hostname` | `runtime.Hostname` | it reads the program's own state. A name that is cut off is read from a file, which is on the tree as any file |
 | `File.Seek` | `runtime.FileSeek` | it moves the position of the open file, which is state of the program: nothing outside changes |
 | `Exit` | `runtime.Exit` | the program ends there: nothing can read a leaf afterwards |
-| `StartProcess` | `runtime.ProcessStart`, `runtime.FileStatAt` | step 26.3 grows `Started` here and takes this row away |
-| `Process.Wait` | `runtime.ProcessAwait`, `runtime.ProcessWait` | step 26.3 grows `Exited` here and takes this row away |
-| `Process.Signal` | `runtime.ProcessSignal` | step 26.3 grows `Signaled`, and `Process.Kill.Killed`, and takes this row away |
 
 ## SIMD
 
@@ -234,7 +237,7 @@ Nothing in this package is a loop over bytes or numbers that vectors would help:
 
 ## Tests
 
-147 tests, and six more in `std/testing/fstest` (below). The 14 of `varemara_outcomes_test.vare` are not from Go: each records, does one thing and asks the tree for the outcome by its route and its values, and two check what grows nothing (a call that fails, and what only reads). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
+151 tests, and six more in `std/testing/fstest` (below). The 18 of `varemara_outcomes_test.vare` are not from Go: each records, does one thing and asks the tree for the outcome by its route and its values, and three check what grows nothing (a call that fails, of the files and of the processes, and what only reads). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

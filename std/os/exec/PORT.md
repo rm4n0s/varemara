@@ -70,13 +70,25 @@ A program that does not exist is the tag `NotExist` of `os.StartProcess`, passed
 - `Cmd.StdinPipe`, `Cmd.StdoutPipe` and `Cmd.StderrPipe` return files of the `Cmd`: `Wait` closes them, and `Free` gives them back.
 - `Start` starts a thread for every stream that is no file, and one that waits for the token when there is one, whose memory is of the `Cmd` and is given back by `Wait`. What it needs only while it runs (the list of the environment, the one of the files) is freed before it returns.
 
+## Outcomes
+
+The package grows no outcome of its own (SPEC §17.5): a tree that records gets what `os.StartProcess`, `os.Process`, the files and `thread` grow, with `Cmd.Start`, `Cmd.Wait`, `Cmd.Run`, `Cmd.Output` and `Cmd.CombinedOutput` as steps of the routes. So `Run` of a program grows `Cmd.Run->Cmd.Start->StartProcess.Started` and `Cmd.Run->Cmd.Wait->Process.Wait.Exited`, the files of the null device or of the pipes that are opened and closed, and for a stream that is no file `Cmd.Run->Cmd.Start.Started` and `Cmd.Run->Cmd.Wait.Joined` of the thread that copies it, which reads and writes the pipe on the same tree. The arguments of the program are never a value: `Started` counts them.
+
+The threads that copy grow on the tree of the function that called `Start`, while that function goes on. A tree takes its memory from its allocator on each thread that grows on it, so a tree that records a command with such a stream is made with an allocator that is safe for several threads (the heap, or `mem.NewLocked`), also when everything else of the program that the threads touch is its own arena.
+
+### Grows nothing
+
+| Function | Calls | Why |
+|---|---|---|
+| `Cmd.Wait` | `runtime.Nanotime` | it reads the program's own state: a clock, for `WaitDelay` |
+
 ## SIMD
 
 Nothing: the work is done by the system and by the other program. The copying is `io.Copy`. Go has no assembly for the package.
 
 ## Tests
 
-50 tests. Go's tests start the program of the tests again as a helper ("echo", "cat", "pipetest", "exit", "yes", …). The tests here run `/bin/sh` with a script of a line or two that does the same; where there is no `/bin/sh` they do nothing.
+52 tests. Go's tests start the program of the tests again as a helper ("echo", "cat", "pipetest", "exit", "yes", …). The tests here run `/bin/sh` with a script of a line or two that does the same; where there is no `/bin/sh` they do nothing.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -86,6 +98,6 @@ Nothing: the work is done by the system and by the other program. The copying is
 | `dot_test.go`, `lp_test.go`, `lp_unix_test.go`, `lp_linux_test.go` | 4 | 3, all in `TestLookPath` | `TestFindExecutableVsNoexec` (it mounts a file system) |
 | the files for Windows, `bench_test.go`, `example_test.go` | | | another system; the benchmarks and the examples |
 
-Added: `TestContextDone`, `TestContextUnused`, `TestContextLiteral`, `TestWaitDelayStdin`, `TestPipeEnd`, `TestTags` (the tags that no test of Go asks for), `TestFreeWaits`, `TestCancelContext` (what `Cmd.Cancel` sees in `context.cancel`), `TestFreeClosesPipes`, `TestFailedStartKeepsPipes`, `TestFailedStartKeepsErr`, `TestEnvironNULDir`, `TestArenaAndThreads` and `TestArenaAndCancel` (which the thread sanitizer looks at), `TestTwoWritersFail`, and a writer that fails beside a command that ends well in `TestClosePipeOnCopyError`.
+Added: `TestContextDone`, `TestContextUnused`, `TestContextLiteral`, `TestWaitDelayStdin`, `TestPipeEnd`, `TestTags` (the tags that no test of Go asks for), `TestFreeWaits`, `TestCancelContext` (what `Cmd.Cancel` sees in `context.cancel`), `TestFreeClosesPipes`, `TestFailedStartKeepsPipes`, `TestFailedStartKeepsErr`, `TestEnvironNULDir`, `TestArenaAndThreads` and `TestArenaAndCancel` (which the thread sanitizer looks at), `TestTwoWritersFail`, and a writer that fails beside a command that ends well in `TestClosePipeOnCopyError`. `TestRunOutcomes` and `TestOutputOutcomes` (`varemara_outcomes_test.vare`) ask a tree for what a command grows.
 
 The program `testdata/run/19.11-exec` prints what the same program prints in Go.

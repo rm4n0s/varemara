@@ -89,7 +89,8 @@ func (g *Game) side() {
 }
 
 // workers starts two threads under the tree of the frame: their routes
-// continue the route of the function that started them.
+// continue the route of the function that started them. thread.Start and
+// Join grow leaves of their own (SPEC §17.5), sync.WaitGroup.Go none.
 func (g *Game) workers() {
 	context.fate = g.fate
 	wg := new(sync.WaitGroup)

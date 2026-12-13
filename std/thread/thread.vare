@@ -8,6 +8,9 @@
 //
 //	Service.Run->Service.Run.func1->Service.worker->Service.load.LoadFailed
 //
+// A tree that records (SPEC §17.5) gets the outcome Started for a thread
+// that was started and Joined for one that was joined.
+//
 // The functions of this package are no steps of a route (SPEC §12.3).
 //
 //vare:nostep
@@ -53,7 +56,10 @@ func roundUp(n uintptr) uintptr {
 //
 // The thread has the allocator and the fate of the call, a temporary
 // arena of its own, and that route (SPEC §12.1).
-func Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant StartFailed {
+//
+// A tree that records gets the outcome Started of the thread that calls
+// Start, before f runs.
+func Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant StartFailed grows Started {
 	if f == nil {
 		panic("thread: Start of a nil function")
 	}
@@ -91,10 +97,16 @@ func Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant Star
 		fail StartFailed("no memory for the route of the thread")
 	}
 	t.at = at
+	// The mutex holds the new thread back until the leaf is on the tree:
+	// what it records comes behind its start.
+	runtime.MutexLock(t.mutex)
 	if !runtime.StartThread(run, block) {
+		runtime.MutexUnlock(t.mutex)
 		t.release()
 		fail StartFailed("the system has no thread to give")
 	}
+	grow Started()
+	runtime.MutexUnlock(t.mutex)
 	return t
 }
 
@@ -102,6 +114,9 @@ func Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant Star
 // function that called Start.
 func run(arg unsafe.Pointer) {
 	t := (*Thread)(arg)
+	// Start holds the mutex until the thread is on the tree.
+	runtime.MutexLock(t.mutex)
+	runtime.MutexUnlock(t.mutex)
 	var err error
 	resume t.at {
 		err = t.f()
@@ -153,7 +168,10 @@ func (t *Thread) give(join bool) {
 // what Start took, and returns the error that the function ended with,
 // or nil. The caller holds that error (SPEC §9.6). The Thread is gone
 // afterwards: it must not be used again.
-func (t *Thread) Join() error {
+//
+// A tree that records gets the outcome Joined, behind the leaves of the
+// thread.
+func (t *Thread) Join() error grows Joined {
 	runtime.MutexLock(t.mutex)
 	t.give(true)
 	for !t.done {
@@ -162,6 +180,7 @@ func (t *Thread) Join() error {
 	runtime.MutexUnlock(t.mutex)
 	err := t.err
 	t.release()
+	grow Joined()
 	return err
 }
 

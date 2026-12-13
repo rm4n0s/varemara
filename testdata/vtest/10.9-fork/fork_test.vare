@@ -74,7 +74,10 @@ func TestFork_CarriesThePathToAGoroutine(t *testing.T) {
 
 	w.plan()
 
-	wantRoutes(t, tree, TestFork_CarriesThePathToAGoroutine->World.plan->World.plan.func1->World.think.PathFound)
+	wantRoutes(t, tree,
+		TestFork_CarriesThePathToAGoroutine->World.plan.Started,
+		TestFork_CarriesThePathToAGoroutine->World.plan->World.plan.func1->World.think.PathFound,
+		TestFork_CarriesThePathToAGoroutine->World.plan.Joined)
 }
 
 func TestFork_WithoutItAGoroutineStartsItsOwnRoute(t *testing.T) {
@@ -142,7 +145,12 @@ func TestFork_OfAForkKeepsBothParents(t *testing.T) {
 
 	start()
 
-	wantRoutes(t, tree, TestFork_OfAForkKeepsBothParents->TestFork_OfAForkKeepsBothParents.func1->TestFork_OfAForkKeepsBothParents.func2->World.relay->World.relay.func1->World.think.PathFound)
+	wantRoutes(t, tree,
+		TestFork_OfAForkKeepsBothParents->TestFork_OfAForkKeepsBothParents.func1.Started,
+		TestFork_OfAForkKeepsBothParents->TestFork_OfAForkKeepsBothParents.func1->TestFork_OfAForkKeepsBothParents.func2->World.relay.Started,
+		TestFork_OfAForkKeepsBothParents->TestFork_OfAForkKeepsBothParents.func1->TestFork_OfAForkKeepsBothParents.func2->World.relay->World.relay.func1->World.think.PathFound,
+		TestFork_OfAForkKeepsBothParents->TestFork_OfAForkKeepsBothParents.func1->TestFork_OfAForkKeepsBothParents.func2->World.relay.Joined,
+		TestFork_OfAForkKeepsBothParents->TestFork_OfAForkKeepsBothParents.func1.Joined)
 }
 
 func TestFork_OfABranchKeepsTheName(t *testing.T) {
@@ -163,5 +171,8 @@ func TestFork_OfABranchKeepsTheName(t *testing.T) {
 
 	spawn()
 
-	wantRoutes(t, tree, TestFork_OfABranchKeepsTheName->Orc->TestFork_OfABranchKeepsTheName.func2->World.think.PathFound)
+	wantRoutes(t, tree,
+		TestFork_OfABranchKeepsTheName->Orc.Started,
+		TestFork_OfABranchKeepsTheName->Orc->TestFork_OfABranchKeepsTheName.func2->World.think.PathFound,
+		TestFork_OfABranchKeepsTheName->Orc.Joined)
 }

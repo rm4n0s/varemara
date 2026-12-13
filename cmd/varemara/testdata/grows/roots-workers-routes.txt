@@ -1,3 +1,5 @@
+Game.workers.Joined
+Game.workers.Started
 Game.workers->Game.workers.func1->score.Scored
 Game.workers->Game.workers.func2->score.Scored
 Game.workers->open.DoorOpened

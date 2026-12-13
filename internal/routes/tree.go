@@ -388,6 +388,22 @@ func (g *Graph) Routes(root *Node) []string {
 // leaf grows wherever the route goes, so the tree is the one of the
 // calls.
 
+// outcomes returns the outcomes whose leaves have a route that ends with
+// this function: those of its grows list, and behind them, in the order of
+// their names, those of the functions that it calls and that are no steps
+// (SPEC §12.3).
+func (n *Node) outcomes() []string {
+	out := n.Grows[:len(n.Grows):len(n.Grows)]
+	lent := append([]string(nil), n.lentOut...)
+	sort.Strings(lent)
+	for _, tag := range lent {
+		if !hasString(out, tag) {
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
 // growers returns the functions that have an outcome, or that a route
 // to one goes through.
 func (g *Graph) growers() map[*Node]bool {
@@ -402,7 +418,7 @@ func (g *Graph) growers() map[*Node]bool {
 		for _, s := range n.sets {
 			readers[s] = append(readers[s], n)
 		}
-		if len(n.Grows) > 0 {
+		if len(n.Grows) > 0 || len(n.lentOut) > 0 {
 			reach[n] = true
 			todo = append(todo, n)
 		}
@@ -522,8 +538,9 @@ func (g *Graph) GrowsTree(root *Node) string {
 		sb.WriteByte('\n')
 		path = append(path, n)
 		below := g.grown(n, reach, index)
-		for i, tag := range n.Grows {
-			if i == len(n.Grows)-1 && len(below) == 0 {
+		outcomes := n.outcomes()
+		for i, tag := range outcomes {
+			if i == len(outcomes)-1 && len(below) == 0 {
 				sb.WriteString(indent + "└── [" + tag + "]\n")
 			} else {
 				sb.WriteString(indent + "├── [" + tag + "]\n")
@@ -565,7 +582,7 @@ func (g *Graph) GrowsRoutes(root *Node) []string {
 			name = "(" + name + ")"
 		}
 		names = append(names[:len(names):len(names)], name)
-		for _, tag := range n.Grows {
+		for _, tag := range n.outcomes() {
 			r := strings.Join(names, "->") + "." + tag
 			if !seen[r] {
 				seen[r] = true

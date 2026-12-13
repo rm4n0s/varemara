@@ -8,7 +8,9 @@ the tree of side:
     Game.side->score.Scored
 two threads:
     Game.workers->Game.workers.func1->score.Scored
+    Game.workers.Started
     Game.workers->Game.workers.func2->score.Scored
+    Game.workers.Joined
 a thread without the route of its starter:
     bareWork->score.Scored
 main as the root:

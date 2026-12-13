@@ -3,7 +3,10 @@
 // between.
 package main
 
-import "relay"
+import (
+	"destiny"
+	"relay"
+)
 
 func work() cant Broken {
 	fail Broken("the work broke")
@@ -33,6 +36,10 @@ func keeper() place {
 
 func later(at place) cant {
 	try relay.Under(at, work)
+}
+
+func noted() {
+	relay.Note()
 }
 
 func main() {
@@ -67,4 +74,14 @@ func main() {
 	println("  ", err.HasRoute(keeper->work.Broken), err.HasRoute(later))
 	free(err)
 	free(at)
+
+	tree := destiny.NewTree()
+	context.fate = tree
+	noted()
+	println("an outcome of the package:", tree.HasRoute(noted.Noted), tree.HasRoute(main->noted.Noted))
+	for _, r := range tree.Routes(context.temp) {
+		println("  ", r)
+	}
+	context.fate = nil
+	tree.Free()
 }

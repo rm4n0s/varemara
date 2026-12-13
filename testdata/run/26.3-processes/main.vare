@@ -1,0 +1,45 @@
+// A thread and a program that are started, and their ends, are on the tree
+// (SPEC §17.5). A route names the function that called thread.Start and Join,
+// which are no steps (SPEC §12.3).
+package main
+
+import (
+	"destiny"
+	"fmt"
+	"os/exec"
+	"thread"
+)
+
+func work() cant grows Worked {
+	grow Worked()
+}
+
+func pool() {
+	t, err := thread.Start(func() cant { try work() })
+	if err != nil {
+		panic("no thread")
+	}
+	free(t.Join())
+}
+
+func shell() {
+	cmd := exec.Command("/bin/sh", "-c", "exit 3")
+	defer cmd.Free()
+	err := cmd.Run()
+	free(err)
+}
+
+func record(tree *destiny.Tree) {
+	context.fate = tree
+	pool()
+	shell()
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	record(tree)
+	fmt.Println(tree.String())
+	fmt.Println(tree.HasRoute(pool.Started), tree.HasRoute(pool.Joined))
+	fmt.Println(tree.HasRoute(Cmd.Start->StartProcess.Started), tree.HasRoute(Cmd.Wait->Process.Wait.Exited))
+}

@@ -1,0 +1,81 @@
+// The outcomes of the programs that the package runs (SPEC §17.5). The
+// package grows none of its own: what it does is grown by os.StartProcess,
+// Process.Wait, thread.Start and Thread.Join, and the functions of the
+// package are steps in the routes of their leaves. Written for Varemara.
+
+package exec
+
+import (
+	"destiny"
+	"os"
+	"strings"
+	"testing"
+)
+
+// valuesOf returns the one leaf of the tree along r.
+func valuesOf(t *testing.T, tree *destiny.Tree, r route) *destiny.Leaf {
+	found := tree.Find(r)
+	defer free(found)
+	if len(found) != 1 {
+		t.Fatalf("%d leaves along %s, want 1:\n%s", len(found), r, tree.String())
+	}
+	return found[0]
+}
+
+// A program without streams of the test's own: it is started and waited for,
+// without a thread.
+func TestRunOutcomes(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+	cmd := helper("exit 3")
+	defer cmd.Free()
+	err := cmd.Run()
+	if err == nil {
+		t.Fatal("exit 3 did not fail")
+	}
+	free(err)
+
+	// The null device is opened for each of the three streams.
+	if !tree.HasRoute(Cmd.Run->Cmd.Start->StartProcess.Started) || !tree.HasRoute(Cmd.Run->Cmd.Wait->Process.Wait.Exited) {
+		t.Fatalf("the tree of Run:\n%s", tree.String())
+	}
+	started := valuesOf(t, tree, os.StartProcess.Started)
+	path, _ := started.String("path")
+	args, _ := started.Int("args")
+	if path != "/bin/sh" || args != 4 {
+		t.Errorf("Started: %s", tree.String())
+	}
+	code, ok := valuesOf(t, tree, os.Process.Wait.Exited).Int("code")
+	if !ok || code != 3 {
+		t.Errorf("Exited, want code=3: %s", tree.String())
+	}
+	drawn := tree.String()
+	if strings.Contains(drawn, "exit 3") {
+		t.Errorf("an argument of the program is in the tree:\n%s", drawn)
+	}
+}
+
+// Output is copied by a thread, which is started and joined.
+func TestOutputOutcomes(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+	cmd := helper(`echo hello`)
+	defer cmd.Free()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	free(out)
+
+	if !tree.HasRoute(Cmd.Output->Cmd.Run->Cmd.Start.Started) || !tree.HasRoute(Cmd.Output->Cmd.Run->Cmd.Wait.Joined) || !tree.HasRoute(Cmd.Output->Cmd.Run->Cmd.Wait->Process.Wait.Exited) {
+		t.Fatalf("the tree of Output:\n%s", tree.String())
+	}
+}

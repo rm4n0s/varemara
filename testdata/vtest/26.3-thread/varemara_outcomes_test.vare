@@ -1,0 +1,142 @@
+// The outcomes of the package thread (SPEC §17.5): a test records, starts
+// threads and asks the tree for the routes. The tests stand here and not
+// beside the package: its functions, those of its own test files included, are
+// no steps of a route (SPEC §12.3), and these are.
+
+package outcomes
+
+import (
+	"destiny"
+	"testing"
+	"thread"
+)
+
+// work is what a thread of a test does: it grows a leaf of its own.
+func work(n int) cant grows Worked {
+	grow Worked(n: n)
+}
+
+// broken is what a thread does that fails.
+func broken() cant Broken {
+	fail Broken("broken")
+}
+
+func TestStartedAndJoined(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	th, err := thread.Start(func() cant { try work(1) })
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if e := th.Join(); e != nil {
+		t.Fatal(e.Message)
+	}
+
+	if !tree.HasRoute(TestStartedAndJoined.Started) || !tree.HasRoute(TestStartedAndJoined.Joined) || !tree.HasRoute(TestStartedAndJoined->TestStartedAndJoined.func1->work.Worked) {
+		t.Fatalf("the tree of a thread:\n%s", tree.String())
+	}
+	if tree.Len() != 3 || tree.At(0).Tag != "Started" || tree.At(1).Tag != "Worked" || tree.At(2).Tag != "Joined" {
+		t.Fatalf("the leaves of a thread:\n%s", tree.String())
+	}
+	if len(tree.At(0).Keys()) != 0 || len(tree.At(2).Keys()) != 0 {
+		t.Errorf("Started and Joined have values:\n%s", tree.String())
+	}
+}
+
+// The leaf of Started is on the tree before the new thread runs.
+func TestStartedBeforeTheThreadRuns(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	late := 0
+	wrong := &late
+	for i := 0; i < 50; i++ {
+		grown, want := tree, i+1
+		th, err := thread.Start(func() cant {
+			if grown.Len() < 2*want-1 {
+				*wrong = *wrong + 1
+			}
+		})
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		free(th.Join())
+	}
+	if late != 0 {
+		t.Errorf("%d threads ran before their Started was on the tree", late)
+	}
+	if !tree.HasRoute(TestStartedBeforeTheThreadRuns.Started) || tree.Len() != 100 {
+		t.Errorf("%d leaves, want 100", tree.Len())
+	}
+}
+
+// Four threads grow at once, each a leaf of the test's own.
+func TestFourThreads(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	var threads [4]*thread.Thread
+	for i := range threads {
+		n := i
+		th, err := thread.Start(func() cant { try work(n) })
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		threads[i] = th
+	}
+	for i := range threads {
+		free(threads[i].Join())
+	}
+
+	worked := tree.Find(TestFourThreads->TestFourThreads.func1->work.Worked)
+	defer free(worked)
+	started := tree.Find(TestFourThreads.Started)
+	defer free(started)
+	joined := tree.Find(TestFourThreads.Joined)
+	defer free(joined)
+	if len(worked) != 4 || len(started) != 4 || len(joined) != 4 || tree.Len() != 12 {
+		t.Fatalf("four threads:\n%s", tree.String())
+	}
+	sum := 0
+	for _, l := range worked {
+		n, _ := l.Int("n")
+		sum += 1 << n
+	}
+	if sum != 15 {
+		t.Errorf("not every thread grew its leaf:\n%s", tree.String())
+	}
+}
+
+// A thread that was not started has no leaf, and one whose function fails
+// was joined all the same.
+func TestStartFailedAndFailedFunction(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	_, err := thread.Start(func() cant {}, nil)
+	if err == nil || !err.HasRoute(TestStartFailedAndFailedFunction.StartFailed) {
+		t.Fatalf("Start without an allocator: %v", err)
+	}
+	free(err)
+	if tree.Len() != 0 {
+		t.Fatalf("a Start that failed grew:\n%s", tree.String())
+	}
+
+	th, err := thread.Start(func() cant { try broken() })
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	e := th.Join()
+	if e == nil {
+		t.Fatal("no error of the thread")
+	}
+	free(e)
+	if !tree.HasRoute(TestStartFailedAndFailedFunction.Joined) || tree.Len() != 2 {
+		t.Errorf("the tree of a thread that failed:\n%s", tree.String())
+	}
+}

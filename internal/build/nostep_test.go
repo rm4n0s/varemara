@@ -44,12 +44,14 @@ its own tag: ask.Refused: the relay refuses
    true true
    no reason
 ask.Refused
-    ask at example.com/nostep/main.vare:20, fail at std/relay/relay.vare:24
+    ask at example.com/nostep/main.vare:23, fail at std/relay/relay.vare:24
 a method: boxed->work.Broken: the work broke true
 the tag of a method: boxed.Empty: the box is empty true
 a place: main->keeper
 under the place: keeper->work.Broken: the work broke
    true false
+an outcome of the package: true true
+   main->noted.Noted
 `
 
 // TestNoStep builds and runs a program over a package of the standard
@@ -117,7 +119,12 @@ func ask() cant {
 
 func idle() {}
 
+func noted() {
+	relay.Note()
+}
+
 func main() {
+
 	err := direct()
 	println(err.HasRoute(direct->Call->work.Broken))
 	println(err.HasRoute(idle->work))
@@ -125,12 +132,15 @@ func main() {
 	println(err.HasRoute(main->ask.Empty))
 	println(err.HasRoute(idle.Refused))
 	println(err.HasRoute(ask.Refused), err.HasRoute(main->ask.Refused))
+	println(err.HasRoute(main->noted.Noted), err.HasRoute(noted.Noted))
+	println(err.HasRoute(main->idle.Noted))
 	free(err)
 	err = ask()
 	free(err)
 	err = other()
 	free(err)
 	idle()
+	noted()
 }
 `)
 	set := source.NewSet()
@@ -140,11 +150,12 @@ func main() {
 		t.Fatal(err)
 	}
 	got := strings.ReplaceAll(diagnostics(t, set, &diags), dir+"/", "")
-	want := `main.vare:25:31: route: Call never stands in a route: a function of the package relay is no step (SPEC §12.3)
-main.vare:26:29: route: idle never calls work
-main.vare:27:36: route: direct has no tag Refused: it has no tags of its own
-main.vare:28:33: route: ask has no tag Empty: it has no tags of its own
-main.vare:29:28: route: idle has no tag Refused: it has no tags of its own
+	want := `main.vare:30:31: route: Call never stands in a route: a function of the package relay is no step (SPEC §12.3)
+main.vare:31:29: route: idle never calls work
+main.vare:32:36: route: direct has no tag Refused: it has no tags of its own
+main.vare:33:33: route: ask has no tag Empty: it has no tags of its own
+main.vare:34:28: route: idle has no tag Refused: it has no tags of its own
+main.vare:37:34: route: idle has no tag Noted: it has no tags of its own
 `
 	if got != want {
 		t.Errorf("diagnostics:\n%s\nwant:\n%s", got, want)
@@ -217,6 +228,33 @@ func TestNoStepTree(t *testing.T) {
 				t.Errorf("the routes: %s, want %s", got, tt.wantRoutes)
 			}
 		})
+	}
+}
+
+// TestNoStepGrows checks what "varemara grows" shows of a function that
+// calls a package with //vare:nostep: the outcomes of the package stand
+// below the function that called.
+func TestNoStepGrows(t *testing.T) {
+	set := source.NewSet()
+	var diags source.Diagnostics
+	conf := relayLibrary()
+	pkgs, err := conf.LoadProgram(testdata+"nostep", set, &diags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("diagnostics:\n%s", diagnostics(t, set, &diags))
+	}
+	g := CallGraph(pkgs)
+	nodes := g.Find("noted")
+	if len(nodes) != 1 {
+		t.Fatalf("Find(noted) has %d functions", len(nodes))
+	}
+	if got, want := g.GrowsTree(nodes[0]), "noted\n└── [Noted]"; got != want {
+		t.Errorf("the tree:\n%s\nwant:\n%s", got, want)
+	}
+	if got := strings.Join(g.GrowsRoutes(nodes[0]), " "); got != "noted.Noted" {
+		t.Errorf("the routes: %s, want noted.Noted", got)
 	}
 }
 

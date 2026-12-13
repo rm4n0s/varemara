@@ -597,3 +597,139 @@ func TestReadsOfStateGrowNothing(t *testing.T) {
 		t.Errorf("reads of state grew:\n%s", tree.String())
 	}
 }
+
+// A program that is started and its end. The arguments are counted and never
+// written.
+func TestStartedAndExited(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+	p, err := StartProcess(shell, []string{"sh", "-c", "exit 3"}, nil)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	state, err := p.Wait()
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+
+	started := leafAt(t, tree, StartProcess.Started)
+	if str(t, started, "path") != shell || num(t, started, "args") != 3 || len(started.Keys()) != 2 {
+		t.Errorf("Started: %s", tree.String())
+	}
+	exited := leafAt(t, tree, Process.Wait.Exited)
+	if str(t, exited, "path") != shell || num(t, exited, "code") != 3 || state.ExitCode() != 3 {
+		t.Errorf("Exited: %s", tree.String())
+	}
+	if tree.Len() != 2 {
+		t.Errorf("%d leaves, want 2:\n%s", tree.Len(), tree.String())
+	}
+}
+
+// Kill is one leaf, Killed, and no Signaled, also for a Process of
+// FindProcess, which has no path.
+func TestKilled(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	p, in := startBlocked(t)
+	defer func() { _ = in.Close() }()
+	q, other := startBlocked(t)
+	defer func() { _ = other.Close() }()
+	found := FindProcess(q.Pid)
+
+	context.fate = tree
+	if err := p.Kill(); err != nil {
+		t.Fatal(err.Message)
+	}
+	if str(t, leafAt(t, tree, Process.Kill.Killed), "path") != shell || tree.Len() != 1 {
+		t.Errorf("Killed: %s", tree.String())
+	}
+	if err := found.Kill(); err != nil {
+		t.Fatal(err.Message)
+	}
+	if tree.Len() != 2 || str(t, tree.At(1), "path") != "" {
+		t.Errorf("Killed of a found process: %s", tree.String())
+	}
+	state, err := p.Wait()
+	_, qerr := q.Wait()
+	if err != nil || qerr != nil || state.Signal() != Kill {
+		t.Fatalf("Wait: %s %s", msg(err), msg(qerr))
+	}
+	if num(t, tree.At(2), "code") != -1 {
+		t.Errorf("Exited of a process that was killed: %s", tree.String())
+	}
+}
+
+// The signal 0 asks whether the process is there and sends nothing.
+func TestSignaled(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	p, in := startBlocked(t)
+	defer func() { _ = in.Close() }()
+
+	context.fate = tree
+	if err := p.Signal(0); err != nil {
+		t.Fatal(err.Message)
+	}
+	if tree.Len() != 0 {
+		t.Errorf("Signal(0) grew: %s", tree.String())
+	}
+	if err := p.Signal(Terminate); err != nil {
+		t.Fatal(err.Message)
+	}
+	sent := leafAt(t, tree, Process.Signal.Signaled)
+	if str(t, sent, "path") != shell || num(t, sent, "signal") != int64(Terminate) || tree.Len() != 1 {
+		t.Errorf("Signaled: %s", tree.String())
+	}
+	if _, err := p.Wait(); err != nil {
+		t.Fatal(err.Message)
+	}
+}
+
+// A program that is not there is not started, and a process that has ended or
+// was released is not waited for, signalled or killed.
+func TestFailedProcessCallsGrowNothing(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	missing := in(dir, "missing")
+	p, err := StartProcess(shell, []string{"sh", "-c", ""}, nil)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := p.Wait(); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	context.fate = tree
+	_, e1 := StartProcess(missing, []string{"missing"}, nil)
+	e2 := p.Signal(Terminate)
+	e3 := p.Kill()
+	_, e4 := p.Wait()
+	p.Release()
+	e5 := p.Kill()
+	_, e6 := p.Wait()
+	errs := [...]error{e1, e2, e3, e4, e5, e6}
+	for i := range errs {
+		if errs[i] == nil {
+			t.Errorf("call %d did not fail", i+1)
+		}
+		free(errs[i])
+	}
+	if tree.Len() != 0 {
+		t.Errorf("failed calls grew:\n%s", tree.String())
+	}
+}

@@ -1,4 +1,6 @@
 Game.workers
+├── [Joined]
+├── [Started]
 ├── Game.workers.func1
 │   └── score
 │       └── [Scored]

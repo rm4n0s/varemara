@@ -421,11 +421,13 @@ func TestFreestandingMistakes(t *testing.T) {
 			"main.vare:1:9: freestanding: the package main has the C file twice.c: build it with your C compiler and link it with the object file of this program (SPEC §13.1)\n"},
 		{"two functions with a name", map[string]string{"main.vare": freeHook + "\n//vare:export kmain\nfunc one() {}\n\n//vare:export kmain\nfunc two() {}\n"},
 			"main.vare:13:6: two functions have the name kmain in C: main.one and main.two\n"},
+		// The tree that thread.Start grows its leaf on has a mutex of sync,
+		// which waits with the condition variables of the layer.
 		{"a thread without its layer", map[string]string{"main.vare": strings.Replace(freeHook, "main\n", "main\n"+freeStart, 1)},
-			missing("vr_os_cond_signal", "vr_os_mutex_lock", "vr_os_mutex_unlock", "vr_os_thread_exit", "vr_os_thread_start")},
+			missing("vr_os_cond_broadcast", "vr_os_cond_signal", "vr_os_cond_wait", "vr_os_mutex_lock", "vr_os_mutex_unlock", "vr_os_thread_exit", "vr_os_thread_start")},
 		{"a thread with a part of its layer, in assembly", map[string]string{"main.vare": strings.Replace(freeHook, "main\n", "main\n"+freeStart, 1),
 			"hooks_amd64.s": ".text\n.global vr_os_thread_start, vr_os_thread_exit, vr_os_mutex_lock, vr_os_mutex_unlock\nvr_os_thread_start:\nvr_os_thread_exit:\nvr_os_mutex_lock:\nvr_os_mutex_unlock:\n\tret\n"},
-			missing("vr_os_cond_signal")},
+			missing("vr_os_cond_broadcast", "vr_os_cond_signal", "vr_os_cond_wait")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

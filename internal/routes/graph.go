@@ -54,6 +54,7 @@ type Node struct {
 	anyName  bool           // it calls branch with a name that is not a constant: it may give any name
 	here     bool           // it calls here(): what a resume block calls may stand below it (SPEC §8.4)
 	lent     []string       // the tags of the functions that it calls and that are no steps (Through)
+	lentOut  []string       // and their outcomes: a leaf that grows there has the route of this function
 	passes   []*pass        // what it can pass an error on from, in the order of the source (tree.go)
 	noCant   bool           // a declared function without cant: behind a method that can fail it adds nothing (tree.go)
 }
@@ -707,6 +708,12 @@ func (g *Graph) resolve() {
 				for _, tag := range append(append([]string(nil), t.Tags...), t.lent...) {
 					if !hasString(n.lent, tag) {
 						n.lent = append(n.lent, tag)
+						changed = true
+					}
+				}
+				for _, tag := range append(append([]string(nil), t.Grows...), t.lentOut...) {
+					if !hasString(n.lentOut, tag) {
+						n.lentOut = append(n.lentOut, tag)
 						changed = true
 					}
 				}

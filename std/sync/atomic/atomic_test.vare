@@ -9,9 +9,51 @@ package atomic
 import (
 	"runtime"
 	"testing"
-	"thread"
 	"unsafe"
 )
+
+// The tests start their threads with the layer of the runtime: the package
+// thread grows outcomes (SPEC §17.5), so it imports destiny, which imports
+// this package, and a test of this package cannot import it.
+
+// A worker is a thread of a test.
+type worker struct {
+	f    func() cant
+	done uint32
+}
+
+// start runs a clone of f, on copies of the variables that it uses, on a
+// thread of its own.
+func start(f func() cant) *worker {
+	g, ok := clone(f, context.allocator)
+	if !ok {
+		panic("no memory for the function of a thread")
+	}
+	w := new(worker)
+	w.f = g
+	if !runtime.StartThread(work, unsafe.Pointer(w)) {
+		panic("no thread")
+	}
+	return w
+}
+
+// work is what the thread of a worker runs.
+func work(arg unsafe.Pointer) {
+	w := (*worker)(arg)
+	err := w.f()
+	free(err)
+	StoreUint32(&w.done, 1)
+	runtime.Wake(&w.done)
+}
+
+// join waits until the function of the worker has returned, and frees it.
+func (w *worker) join() {
+	for LoadUint32(&w.done) == 0 {
+		runtime.Wait(&w.done, 0)
+	}
+	free(w.f)
+	free(w)
+}
 
 // Tests of correct behavior, without contention.
 // (Does the function work as advertised?)
@@ -2061,18 +2103,14 @@ func TestHammer32(t *testing.T) {
 		var val uint32
 		addr := &val
 		testf := h.f
-		var threads [p]*thread.Thread
+		var threads [p]*worker
 		for i := 0; i < p; i++ {
-			started, err := thread.Start(func() cant {
+			threads[i] = start(func() cant {
 				testf(addr, n)
 			})
-			if err != nil {
-				t.Fatalf("%s: no thread: %v", h.name, err)
-			}
-			threads[i] = started
 		}
 		for i := 0; i < p; i++ {
-			_ = threads[i].Join()
+			threads[i].join()
 		}
 		if !hasPrefix(h.name, "Swap") && val != uint32(n)*p {
 			t.Fatalf("%s: val=%d want %d", h.name, val, n*p)
@@ -2311,18 +2349,14 @@ func TestHammer64(t *testing.T) {
 		var val uint64
 		addr := &val
 		testf := h.f
-		var threads [p]*thread.Thread
+		var threads [p]*worker
 		for i := 0; i < p; i++ {
-			started, err := thread.Start(func() cant {
+			threads[i] = start(func() cant {
 				testf(addr, n)
 			})
-			if err != nil {
-				t.Fatalf("%s: no thread: %v", h.name, err)
-			}
-			threads[i] = started
 		}
 		for i := 0; i < p; i++ {
-			_ = threads[i].Join()
+			threads[i].join()
 		}
 		if !hasPrefix(h.name, "Swap") && val != uint64(n)*p {
 			t.Fatalf("%s: val=%d want %d", h.name, val, n*p)
@@ -2587,20 +2621,16 @@ func TestHammerStoreLoad(t *testing.T) {
 		var bad Int32
 		addr, failed := &val, &bad
 		f := tt.f
-		var threads [procs]*thread.Thread
+		var threads [procs]*worker
 		for p := 0; p < procs; p++ {
-			started, err := thread.Start(func() cant {
+			threads[p] = start(func() cant {
 				for i := 0; i < n; i++ {
 					f(failed, unsafe.Pointer(addr))
 				}
 			})
-			if err != nil {
-				t.Fatalf("%s: no thread: %v", tt.name, err)
-			}
-			threads[p] = started
 		}
 		for p := 0; p < procs; p++ {
-			_ = threads[p].Join()
+			threads[p].join()
 		}
 		if bad.Load() != 0 {
 			t.Fatalf("%s: a load saw half of a store, %d times", tt.name, bad.Load())
@@ -2616,10 +2646,10 @@ func TestStoreLoadSeqCst32(t *testing.T) {
 	// methods of t are for the thread of the test.
 	var invalid, inconsistent Int32
 	x, acks, bad, worse := &X, &ack, &invalid, &inconsistent
-	var threads [2]*thread.Thread
+	var threads [2]*worker
 	for p := 0; p < 2; p++ {
 		me := p
-		started, err := thread.Start(func() cant {
+		threads[p] = start(func() cant {
 			he := 1 - me
 			for i := int32(1); i < N; i++ {
 				StoreInt32(&x[me], i)
@@ -2642,13 +2672,9 @@ func TestStoreLoadSeqCst32(t *testing.T) {
 				StoreInt32(&acks[me][(i-1)%3], -1)
 			}
 		})
-		if err != nil {
-			t.Fatalf("no thread: %v", err)
-		}
-		threads[p] = started
 	}
 	for p := 0; p < 2; p++ {
-		_ = threads[p].Join()
+		threads[p].join()
 	}
 	if invalid.Load() != 0 {
 		t.Errorf("invalid values")
@@ -2666,10 +2692,10 @@ func TestStoreLoadSeqCst64(t *testing.T) {
 	// methods of t are for the thread of the test.
 	var invalid, inconsistent Int32
 	x, acks, bad, worse := &X, &ack, &invalid, &inconsistent
-	var threads [2]*thread.Thread
+	var threads [2]*worker
 	for p := 0; p < 2; p++ {
 		me := p
-		started, err := thread.Start(func() cant {
+		threads[p] = start(func() cant {
 			he := 1 - me
 			for i := int64(1); i < N; i++ {
 				StoreInt64(&x[me], i)
@@ -2692,13 +2718,9 @@ func TestStoreLoadSeqCst64(t *testing.T) {
 				StoreInt64(&acks[me][(i-1)%3], -1)
 			}
 		})
-		if err != nil {
-			t.Fatalf("no thread: %v", err)
-		}
-		threads[p] = started
 	}
 	for p := 0; p < 2; p++ {
-		_ = threads[p].Join()
+		threads[p].join()
 	}
 	if invalid.Load() != 0 {
 		t.Errorf("invalid values")
@@ -2720,10 +2742,10 @@ func TestStoreLoadRelAcq32(t *testing.T) {
 	var X Data
 	var incorrect Int32
 	x, bad := &X, &incorrect
-	var threads [2]*thread.Thread
+	var threads [2]*worker
 	for p := int32(0); p < 2; p++ {
 		me := p
-		started, err := thread.Start(func() cant {
+		threads[p] = start(func() cant {
 			for i := int32(1); i < N; i++ {
 				if (i+me)%2 == 0 {
 					x.data1 = i
@@ -2744,13 +2766,9 @@ func TestStoreLoadRelAcq32(t *testing.T) {
 				}
 			}
 		})
-		if err != nil {
-			t.Fatalf("no thread: %v", err)
-		}
-		threads[p] = started
 	}
 	for p := 0; p < 2; p++ {
-		_ = threads[p].Join()
+		threads[p].join()
 	}
 	if incorrect.Load() != 0 {
 		t.Errorf("incorrect data")
@@ -2769,10 +2787,10 @@ func TestStoreLoadRelAcq64(t *testing.T) {
 	var X Data
 	var incorrect Int32
 	x, bad := &X, &incorrect
-	var threads [2]*thread.Thread
+	var threads [2]*worker
 	for p := int64(0); p < 2; p++ {
 		me := p
-		started, err := thread.Start(func() cant {
+		threads[p] = start(func() cant {
 			for i := int64(1); i < N; i++ {
 				if (i+me)%2 == 0 {
 					x.data1 = i
@@ -2793,13 +2811,9 @@ func TestStoreLoadRelAcq64(t *testing.T) {
 				}
 			}
 		})
-		if err != nil {
-			t.Fatalf("no thread: %v", err)
-		}
-		threads[p] = started
 	}
 	for p := 0; p < 2; p++ {
-		_ = threads[p].Join()
+		threads[p].join()
 	}
 	if incorrect.Load() != 0 {
 		t.Errorf("incorrect data")

@@ -1,0 +1,32 @@
+record
+├── pool
+│   ├── [Started]
+│   ├── pool.func1
+│   │   └── work
+│   │       └── [Worked]
+│   └── [Joined]
+└── shell
+    └── Cmd.Run
+        ├── Cmd.Start
+        │   ├── Cmd.childStdin
+        │   │   └── Open
+        │   │       └── OpenFile
+        │   │           └── [Opened] flag=0 name=/dev/null
+        │   ├── Cmd.writerDescriptor
+        │   │   └── OpenFile
+        │   │       └── [Opened] flag=1 name=/dev/null
+        │   ├── Cmd.childStderr
+        │   │   └── Cmd.writerDescriptor
+        │   │       └── OpenFile
+        │   │           └── [Opened] flag=1 name=/dev/null
+        │   ├── StartProcess
+        │   │   └── [Started] args=3 path=/bin/sh
+        │   └── Cmd.Start.func1
+        │       └── closeAll
+        │           └── File.Close
+        │               └── [Shut] x3
+        └── Cmd.Wait
+            └── Process.Wait
+                └── [Exited] code=3 path=/bin/sh
+true true
+true true

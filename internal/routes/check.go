@@ -164,11 +164,12 @@ func (g *Graph) Calls(a, b string) bool {
 }
 
 // hasTag reports whether a function with the name given has the tag: in
-// its cant list, or in that of a function that it calls and that is no
-// step, whose error has the route of its caller (SPEC §12.3).
+// its cant or its grows list, or in that of a function that it calls and
+// that is no step, whose error or leaf has the route of its caller (SPEC
+// §12.3).
 func (g *Graph) hasTag(name, tag string) bool {
 	for _, n := range append(g.byName[name][:len(g.byName[name]):len(g.byName[name])], g.givers(name)...) {
-		if hasString(n.Tags, tag) || hasString(n.lent, tag) || hasString(n.Grows, tag) {
+		if hasString(n.Tags, tag) || hasString(n.lent, tag) || hasString(n.Grows, tag) || hasString(n.lentOut, tag) {
 			return true
 		}
 	}

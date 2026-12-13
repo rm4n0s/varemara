@@ -1,0 +1,62 @@
+// The package grows no outcome (SPEC §17.5): a sleep, a timer and a ticker
+// read a clock and wait. A function of AfterFunc is the program's, and what
+// it grows stands on the tree of the function that called AfterFunc.
+// Written for Varemara.
+
+package time
+
+import (
+	"destiny"
+	"sync/atomic"
+	"testing"
+)
+
+func TestSleepAndTimersGrowNothing(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	Sleep(Millisecond)
+	timer := NewTimer(Millisecond)
+	defer timer.Free()
+	_, _ = timer.C.Recv()
+	timer.Reset(Hour)
+	timer.Stop()
+	ticker := NewTicker(Millisecond)
+	defer ticker.Free()
+	_, _ = ticker.C.Recv()
+	ticker.Reset(Millisecond)
+	_, _ = ticker.C.Recv()
+	ticker.Stop()
+	after := After(Millisecond)
+	_, _ = after.Recv()
+	after.Free()
+
+	if tree.Len() != 0 {
+		t.Errorf("the package grew:\n%s", tree.String())
+	}
+}
+
+// ring is a function of AfterFunc that grows a leaf of the test's own.
+func ring(done *uint32) cant grows Rang {
+	grow Rang()
+	atomic.StoreUint32(done, 1)
+}
+
+func TestAfterFuncTree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	var done uint32
+	d := &done
+	timer := AfterFunc(Millisecond, func() { _ = ring(d) })
+	defer timer.Free() // before the tree: Free waits for the function
+	for atomic.LoadUint32(&done) == 0 {
+		Sleep(Millisecond)
+	}
+
+	if !tree.HasRoute(TestAfterFuncTree->AfterFunc->TestAfterFuncTree.func1->ring.Rang) || tree.Len() != 1 {
+		t.Errorf("the tree of a function of AfterFunc:\n%s", tree.String())
+	}
+}
