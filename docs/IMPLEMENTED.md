@@ -3307,3 +3307,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The guides:** `docs/AI_GUIDE.md` and SPEC §13.2 (the functions of `//vare:export`) said to set `context.temp` before `fmt`; they name `Tprintf` and the scanning functions now. The scanning functions of `fmt` still take `context.temp` for a long token: the answer is about printed text.
   - **A `String(a)` method that returns a constant** ends the program that prints it, or damages its heap: `docs/QUESTIONS.md` 243.
 
+## 53.10 The tests of the library leave the compiler
+
+- **Date:** 2026-12-13
+- **Branch:** stack/53.10
+- **Summary:** The compiler carries the files of the library that a build reads, and no test file, `testdata` directory or document (answer S2). The files are named in `std/embed_gen.go`, which `go generate ./std` writes with the new command `cmd/stdembed` and `std/embed_test.go` holds to the tree. The rule is in SPEC §16.7.
+- **Main files:** `cmd/stdembed/{main.go,main_test.go,testdata}`, `std/{embed.go,embed_gen.go,embed_test.go}`, `docs/SPEC.md` (§16.7, §26.8), `docs/IMPLEMENTATION.md` (Conventions), `scripts/README.md`.
+- **Tests:** `TestList` (the lines for a small tree with a test file, two `testdata` directories, assembly, C and documents), `TestCommandErrors` (each of the five tags by its route), `TestRunReports`, `TestEmbedList` (fails for a file of `std` that the list does not have, tried with one) and `TestEmbeddedFiles`. No test cases ported.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · `go test` of every package of the module but `internal/e2e` ✅, `-race` for `cmd/stdembed` and `std` · `varemara test` of every package of `std` with tests natively, `compress/flate` with its `testdata` among them ✅ · every program of `testdata/run` and `examples` natively ✅ · C backend and sanitizers: the three variants of the programs of this milestone, not of every program · the whole `go test ./...` not run by this step
+- **Proof:** none
+- **Sizes:** `go build ./cmd/varemara`: 27,771,687 bytes before, 17,429,239 bytes after, 10.3 MB less. The test files and the `testdata` directories of `std` are 9.2 MB and its documents 1.1 MB.
+- **Deviations and follow-ups:**
+  - **Every step that adds, renames or removes a file of `std`** runs `go generate ./std`, which the Conventions of `docs/IMPLEMENTATION.md` say now.
+  - **The answer measured 7.6 MB**; the library has more tests since.
+

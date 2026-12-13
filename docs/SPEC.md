@@ -1647,6 +1647,8 @@ Below it is the **layer to the system**: get and give back pages of memory, star
 - `std/`: the standard library in Varemara, the runtime included, embedded in the compiler
 - `examples/`, `testdata/`
 
+The compiler carries the files of `std` that a build reads: the `.vare` files that are no test files, and the assembly and C files. It carries no test file, no `testdata` directory and no document; `varemara test std/<package>` reads the tree (§15). A pattern of Go's `embed` cannot leave a file out, so the files are a written list, `std/embed_gen.go`, which `go generate ./std` writes (`cmd/stdembed`) and a test holds to the tree (P70).
+
 ## 17. The standard library
 
 ### 17.1 Go's library is the model (O18)
@@ -2823,7 +2825,7 @@ The rule is in §11.2: `free(s)` and `free(s, a)` free a string, and `strings.Fr
 Each rule is now in the `PORT.md` of its package: the `Close` of the reader in `std/compress/bzip2`, the tag `CommentTooLong` of `CreateHeader` and `CreateRaw` in `std/archive/zip`, and the memory of a long text in `std/fmt`.
 
 ### 26.8 What the compiler carries of the library (O50, P70, step 53.10)
-The compiler carries the source files of the library that a build reads: the `.vare` files that are no test files, and the assembly and C files. It carries no test file and no `testdata` directory; `varemara test std/<package>` reads the tree (§15). Go's `embed` cannot leave files out by a pattern, so the files are a written list, `std/embed_gen.go`, which `go generate ./std` writes and a test holds to the tree.
+The rule is now in §16.7: the source files that a build reads, and no test file, in the written list `std/embed_gen.go`.
 
 ### 26.9 Test files of another package (O45, P66, steps 37.3 and 37.4)
 ```go

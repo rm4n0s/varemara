@@ -143,6 +143,7 @@ A port of one of them means: the same file names (ending in `.vare`), the same n
 6. Add the package to the list in `std/README.md` with its tier, the Go version it was ported from and the number of tests.
 7. The step is done when `varemara test std/<path>` passes with every backend that exists, and the standard checks pass.
 8. From M26 on (SPEC §17.5, the owner's rule of 2026-12-12): a function of the package that touches the outside grows its outcome, `PORT.md` has the section "Outcomes", each outcome has its test in `varemara_outcomes_test.vare`, and `go run ./cmd/portcheck -outcomes <path>` prints nothing.
+9. From step 53.10 on: a step that adds, renames or removes a file of `std` runs `go generate ./std` and commits `std/embed_gen.go`, the list of what the compiler carries (SPEC §16.7). That holds for every step that does so, a port or not.
 
 ---
 
