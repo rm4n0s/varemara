@@ -12,9 +12,11 @@ package os
 import (
 	"io/fs"
 	"mem"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // testdata makes what Go has in testdata/dirfs: the empty files a and b, and
@@ -496,5 +498,60 @@ func TestLinkTags(t *testing.T) {
 	fsys := DirFS(tmp)
 	if _, err = fsys.Open("file"); err == nil || !err.HasRoute(DirTree.Open.Permission) || text(err, "path") != "file" {
 		t.Errorf("Open of a closed file: %v", err)
+	}
+}
+
+// A scrub is an allocator that overwrites a block when it is given back, so
+// that a read of it afterwards shows. It knows its first eight blocks.
+type scrub struct {
+	from  mem.Allocator
+	ptrs  [8]unsafe.Pointer
+	sizes [8]uintptr
+	n     int
+}
+
+func (s *scrub) Alloc(size, align uintptr) unsafe.Pointer {
+	p := s.from.Alloc(size, align)
+	if s.n < len(s.ptrs) {
+		s.ptrs[s.n], s.sizes[s.n] = p, size
+		s.n++
+	}
+	return p
+}
+
+func (s *scrub) Free(p unsafe.Pointer) {
+	for i := 0; i < s.n; i++ {
+		if s.ptrs[i] == p {
+			for j := uintptr(0); j < s.sizes[i]; j++ {
+				*(*byte)(unsafe.Add(p, j)) = 'x'
+			}
+		}
+	}
+	s.from.Free(p)
+}
+
+func (s *scrub) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return s.from.Resize(p, oldSize, newSize, align)
+}
+
+func (s *scrub) FreeAll() {}
+
+// The error of a Close that fails names the file, whose name is memory that
+// the Close gives back.
+func TestDirFSCloseNamesTheFile(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	fsys := DirFS(testdata(t, tmp))
+
+	a := scrub{from: context.allocator}
+	file, err := fsys.Open("a", &a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The descriptor is closed behind the back of the file.
+	_ = runtime.FileClose(int(file.(*dirFile).f.Fd()))
+	err = file.Close()
+	if want := in(tmp, "dirfs/a"); err == nil || !err.HasRoute(File.Close.Failed) || text(err, "path") != want {
+		t.Errorf("Close: %s, path %s, want %s", msg(err), text(err, "path"), want)
 	}
 }

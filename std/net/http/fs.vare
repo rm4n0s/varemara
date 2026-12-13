@@ -137,11 +137,12 @@ func (f *osFile) Readdir(count int, a mem.Allocator = context.allocator) []fs.Fi
 	return infoList(infos[:], a)
 }
 
-// Close closes the file and gives back its memory.
+// Close closes the file and gives back its memory. The name goes last: the
+// File views it, and an error of the closing copies it.
 func (f *osFile) Close() cant {
-	file := f.f
-	strings.Free(f.name, f.alloc)
-	free(f, f.alloc)
+	file, name, a := f.f, f.name, f.alloc
+	free(f, a)
+	defer strings.Free(name, a)
 	try file.Close()
 }
 

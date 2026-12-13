@@ -63,11 +63,12 @@ func (d *dirFile) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry
 	return try d.f.ReadDir(n, a)
 }
 
-// Close closes the file and gives back its memory.
+// Close closes the file and gives back its memory. The name goes last: the
+// File views it, and an error of the closing copies it.
 func (d *dirFile) Close() cant {
-	f := d.f
-	strings.Free(d.name, d.alloc)
-	free(d, d.alloc)
+	f, name, a := d.f, d.name, d.alloc
+	free(d, a)
+	defer strings.Free(name, a)
 	try f.Close()
 }
 
