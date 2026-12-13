@@ -3185,3 +3185,11 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What it costs.** What a method takes from `a` and frees while it runs is held until the text is written, and a method whose text does not fit in the 128 bytes of the first chunk, with what is left of the array, takes a block where it might not have. A method that takes memory elsewhere than from `a` leaks it, as in 0.6.
 
 **If you choose otherwise.** The methods could get the printer's memory itself, and the printer free the result; then every such method has to return memory of `a`, and `docs/RELEASES.md` has to say so.
+
+## 244. `map[K]V{}` is nil, and a function that is given it panics (2026-12-13, review of M53)
+
+**The question.** An empty map literal is nil (SPEC §5), where Go's makes a map. In 0.6, `m := map[string]int{}; add(m)` compiled, and what `add` stored was lost without a word. Since step 53.2 it is a panic, `assignment to entry in nil map`, and it is what somebody who writes Go writes. Should `map[K]V{}` make a map, now that the difference from Go is a panic?
+
+**What I chose.** No behaviour changes in a fix of a review. `docs/GUIDE.md`, `docs/AI_GUIDE.md` (rule M9) and `docs/RELEASES.md` say to make the map with `make(map[K]V)`.
+
+**If you choose otherwise.** `map[K]V{}` takes memory of `context.allocator`, as `make(map[K]V)` does, also where nothing is ever stored in it: a program that writes it and never frees it then leaks, and SPEC §5 says that an empty literal is nil, for a dynamic array too.

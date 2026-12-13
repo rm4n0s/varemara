@@ -109,7 +109,7 @@ free(s)
 
 ### Maps
 
-A map keeps the order in which its keys were added, and `range` reads them in it. The zero value can be assigned to: the map is made when the first key comes. A parameter or a receiver is different: an assignment through its name when the map is nil is a panic, as in Go, since the caller would never see the new map (make the map at the caller, or pass a pointer to the variable). A map is freed.
+A map keeps the order in which its keys were added, and `range` reads them in it. The zero value can be assigned to: the map is made when the first key comes. A parameter or a receiver is different: an assignment through its name when the map is nil is a panic, as in Go, since the caller would never see the new map. Make the map at the caller with `make(map[K]V)`, or pass a pointer to the variable. `map[K]V{}` is nil, as `var m map[K]V` is: it does not make a map to give to a function. A map is freed.
 
 ```vare
 func main() {

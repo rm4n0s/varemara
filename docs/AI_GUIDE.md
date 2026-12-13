@@ -261,6 +261,34 @@ func add(list *[dynamic]int, v int) {
 
 A field of a struct is reached through the pointer that the method has: `func (s *Stack) Push(v int)`, never `func (s Stack) Push(v int)`.
 
+### M9. An empty map literal is nil: make a map that a function writes to with `make`.
+
+`map[K]V{}` is no map yet, as `var m map[K]V` is none. A variable and a field get one at the first assignment. A function that is given the nil map panics at its first assignment: `assignment to entry in nil map`.
+
+```vare
+// WRONG: seen is nil, and mark panics.
+func countWrong(words []string) int {
+	seen := map[string]bool{}
+	defer free(seen)
+	for _, w := range words {
+		mark(seen, w)
+	}
+	return len(seen)
+}
+
+// RIGHT
+func count(words []string) int {
+	seen := make(map[string]bool)
+	defer free(seen)
+	for _, w := range words {
+		mark(seen, w)
+	}
+	return len(seen)
+}
+
+func mark(seen map[string]bool, word string) { seen[word] = true }
+```
+
 ## 4. Errors
 
 ### E1. A function lists what it can't do itself, and only that.
