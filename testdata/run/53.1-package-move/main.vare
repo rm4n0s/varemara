@@ -1,0 +1,81 @@
+// A variable of a package that is given an error from a place takes it,
+// as a variable of a function does: the place is left nil (SPEC §9.6).
+// Each error here is freed through its new holder and then through the
+// place that it came from, which must be a free of nil.
+package main
+
+func broken(key string) cant Broken {
+	fail Broken("broken", key: key)
+}
+
+type box struct{ err error }
+
+var byKey = makeMap()
+var holder = makeBox()
+var list = makeList()
+
+var fromMap error = byKey["a"]
+var fromField error = holder.err
+var fromElement error = list[0]
+var fromPair, found = byKey["b"]
+var converted error = error(byKey["c"])
+var asAny any = byKey["d"]
+var other = byKey["e"]
+var fromVariable error = other
+var _, kept = byKey["f"]
+
+func makeMap() map[string]error {
+	m := make(map[string]error)
+	m["a"] = broken("a")
+	m["b"] = broken("b")
+	m["c"] = broken("c")
+	m["d"] = broken("d")
+	m["e"] = broken("e")
+	m["f"] = broken("f")
+	return m
+}
+
+func makeBox() box {
+	var b box
+	b.err = broken("field")
+	return b
+}
+
+func makeList() [dynamic]error {
+	var list [dynamic]error
+	e := broken("element")
+	list = append(list, e)
+	return list
+}
+
+func main() {
+	println("map:", fromMap != nil, byKey["a"] == nil)
+	println("field:", fromField != nil, holder.err == nil)
+	println("element:", fromElement != nil, list[0] == nil)
+	println("pair:", fromPair != nil, found, byKey["b"] == nil)
+	println("conversion:", converted != nil, byKey["c"] == nil)
+	a := asAny.(error)
+	println("interface:", a != nil, byKey["d"] == nil)
+	println("variable:", fromVariable != nil, other == nil, byKey["e"] == nil)
+	println("blank:", kept, byKey["f"] != nil, len(byKey))
+
+	free(fromMap)
+	free(fromField)
+	free(fromElement)
+	free(fromPair)
+	free(converted)
+	free(asAny.(error))
+	free(fromVariable)
+
+	free(byKey["a"])
+	free(holder.err)
+	free(list[0])
+	free(byKey["b"])
+	free(byKey["c"])
+	free(byKey["d"])
+	free(byKey["e"])
+	free(other)
+	free(byKey["f"])
+	free(byKey)
+	free(list)
+}

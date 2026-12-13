@@ -24,6 +24,7 @@ What the owner's answers to the open questions change in what 0.6 published: fix
 - **A view of a stack that is gone does not compile**: `return []T{...}` (the empty literal too), `return a[:]` of an array of the function and a slice of an array literal are diagnostics, as `return &x` is. Take the memory from an allocator with `make`; a function that returned `[]T{}` for no elements returns `make([]T, 0, a)`, which takes nothing from `a`.
 - **An error in a `range` with `=`.** `for _, err = range errs` is a diagnostic: the element still holds the error, and `err` would be a second holder, which freed it twice. Use `:=`, and `Clone()` to keep one.
 - **`e, ok := m[k]` of a map of errors** moves the error, as `e := m[k]` does: the map has nil under the key. To look only, ask `m[k] != nil`, with `_, ok := m[k]` for whether the key is there.
+- **A variable of a package that is given an error from a place** takes it, as a variable of a function does (`var last error = byName["a"]`, a field, an element, `var e, ok = m[k]`): the place is nil afterwards. In 0.6 the place kept the error too, and freeing both freed it twice.
 - **A `range` with `=`** stores into an element of a map (before, nothing was stored), and works out where each value goes before it stores one: `for i, a[i] = range x` writes to the element of the `i` of before, as in Go.
 - **A comment of a file in a zip archive** has at most 65535 bytes: `CreateHeader` and `CreateRaw` fail with `CommentTooLong` for a longer one, where 0.6 wrote a broken archive.
 

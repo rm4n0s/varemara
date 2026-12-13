@@ -514,7 +514,13 @@ func (l *lowerer) lowerInits(pkg Package) {
 			if isInterface(in.Lhs[0].Type()) {
 				// The value goes into an interface while the program
 				// starts: its copy is a hidden variable of the package.
-				if x := l.value(in.Rhs, in.Lhs[0].Type()); g != nil && x != nil {
+				var x Expr
+				if g != nil {
+					x = l.moved(in.Rhs, in.Lhs[0].Type())
+				} else {
+					x = l.value(in.Rhs, in.Lhs[0].Type())
+				}
+				if g != nil && x != nil {
 					l.namedVars[g] = true
 					l.assign(&GlobalRef{Global: g}, x)
 				}
@@ -549,24 +555,32 @@ func (l *lowerer) lowerInits(pkg Package) {
 					continue
 				}
 			}
-			x := l.expr(in.Rhs)
+			var x Expr
+			if g != nil {
+				// An error that is read from a place is moved to the
+				// variable (errlife.go).
+				x = l.moved(in.Rhs, in.Lhs[0].Type())
+			} else {
+				x = l.expr(in.Rhs)
+			}
 			if g != nil && x != nil {
 				l.namedVars[g] = true
 				l.assign(&GlobalRef{Global: g}, x)
 			}
 			continue
 		}
+		// Several variables of one value, as in a declaration in a
+		// function: "var e, ok = m[k]" moves the error of the map.
+		places := make([]Place, len(in.Lhs))
 		kinds := make([]types.Type, len(in.Lhs))
 		for i, v := range in.Lhs {
 			kinds[i] = v.Type()
-		}
-		values := l.flowResults(l.callResults(in.Rhs), in.Rhs, kinds)
-		for i, v := range in.Lhs {
-			if g := l.globals[v]; g != nil && i < len(values) {
+			if g := l.globals[v]; g != nil {
 				l.namedVars[g] = true
-				l.assign(&GlobalRef{Global: g}, values[i])
+				places[i] = &GlobalRef{Global: g}
 			}
 		}
+		l.assignValues(places, kinds, []ast.Expr{in.Rhs})
 	}
 	if len(init.Body) > 0 {
 		// The function is a step, init: its frame is pushed in front
