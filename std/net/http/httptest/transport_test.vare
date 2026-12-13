@@ -16,6 +16,7 @@ import (
 	"compress/gzip"
 	"crypto/tls"
 	"io"
+	"log"
 	"mem"
 	"net"
 	"net/http"
@@ -29,6 +30,20 @@ import (
 	"time"
 )
 
+// Not Go's: Close breaks off the handshake of a client that has sent nothing,
+// and the server logs it. Nothing of that is printed.
+func TestHandshakeBrokenOffByCloseIsNotPrinted(t *testing.T) {
+	ts := startServer(true, http.NotFoundHandler())
+	defer ts.Free()
+	c, err := net.Dial("tcp", ts.Listener.Addr().String(context.temp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer drop(c)
+	time.Sleep(100 * time.Millisecond) // the server has accepted it and waits
+	ts.Close()
+}
+
 // both runs a test for HTTP and for HTTPS. (Go runs them for HTTP/2 too.)
 func both(t *testing.T, f func(t *testing.T, secure bool)) {
 	t.Run("http1", func(t *testing.T) { f(t, false) })
@@ -36,7 +51,12 @@ func both(t *testing.T, f func(t *testing.T, secure bool)) {
 }
 
 // startServer returns a server that runs, with or without TLS.
+//
+// A server logs what goes wrong with a connection, such as a handshake that
+// Close breaks off because the client dialed one connection more than it used.
+// Go's tests send that to the log of the test; here it is thrown away.
 func startServer(secure bool, h http.Handler) *Server {
+	log.SetOutput(io.Discard)
 	if secure {
 		return NewTLSServer(h)
 	}
@@ -753,7 +773,7 @@ func TestTLSServerClosesConnection(t *testing.T) {
 		}
 		say(w, "hello")
 	})
-	ts := NewTLSServer(h)
+	ts := startServer(true, h)
 	defer ts.Free()
 	c := ts.Client()
 	tr := transportOf(c)
@@ -878,7 +898,7 @@ func TestTransportDialTLS(t *testing.T) {
 	gotReq := int32(0)
 	got := &gotReq
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { atomic.StoreInt32(got, 1) })
-	ts := NewTLSServer(h)
+	ts := startServer(true, h)
 	defer ts.Free()
 	c := ts.Client()
 	tr := transportOf(c)
@@ -923,7 +943,7 @@ func testTransportDialContext(t *testing.T, secure bool) {
 
 func TestTransportDialTLSContext(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
-	ts := NewTLSServer(h)
+	ts := startServer(true, h)
 	defer ts.Free()
 	c := ts.Client()
 	tr := transportOf(c)
@@ -1405,9 +1425,9 @@ func onProxyConnectResponse(t *testing.T, proxyStatusCode int) {
 		}
 		into.up, into.down = up, down
 	})
-	ts := NewTLSServer(target)
+	ts := startServer(true, target)
 	defer ts.Free()
-	proxy := NewTLSServer(proxying)
+	proxy := startServer(true, proxying)
 	defer proxy.Free()
 	defer into.wait()
 
