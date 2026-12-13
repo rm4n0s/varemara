@@ -42,9 +42,9 @@ Every function of this package is a loop over bytes. Go has 46 files of assembly
 
 | Function | With vectors | Where the method comes from |
 |---|---|---|
-| `IndexByte`, `IndexByteString` | 16 bytes compared at once and the mask of the equal ones counted from its low end; 64 bytes a turn from 64 on; with AVX2 128 a turn | Go's `indexbyte_amd64.s` |
+| `IndexByte`, `IndexByteString` | the first 16 bytes compared in the function itself, before any call, so that an early byte costs little; then 16 bytes at once and the mask of the equal ones counted from its low end; 64 bytes a turn from 64 on; with AVX2 128 a turn | Go's `indexbyte_amd64.s` |
 | `LastIndexByte`, `LastIndexByteString` | the same from the end, with the highest bit of the mask | the same; Go has no assembly for the two |
-| `Count`, `CountString` | from 128 bytes on (the loop below); counters of 8 bits, 16 or 32 of them, emptied before they are full; AVX2 too | Go's `count_amd64.s`, and the usual counters |
+| `Count`, `CountString` | from 256 bytes on (the loop below); counters of 8 bits, 16 or 32 of them, emptied before they are full; AVX2 too | Go's `count_amd64.s`, and the usual counters |
 | `Compare`, `CompareString` | the first 16 bytes here, the rest with the runtime's comparison of strings: `memcmp` of the C library, or the SSE2 routine of the native runtime | the vector compare of Go's `compare_amd64.s` |
 | `Index`, `IndexString` | the first and the last byte of `b` compared at 16 places at once, 64 with AVX2, and the places where both match compared whole; the search of Rabin and Karp takes over when too many are wrong | Wojciech Muła, "SIMD-friendly Rabin-Karp" (`NOTICE`) |
 | `Equal` | none: the ported body is the runtime's comparison already, which a version with `simd` did not beat (`docs/SIMD.md`) | |
@@ -64,6 +64,8 @@ The package also has the loops with vectors of the functions of `bytes` and `str
 | `ByteBits` (`byte.vare`) | the places of one byte in 64 bytes as bits | the same |
 
 No function reads outside its slices: a load is a slice of the data and checked like any other. Data of less than 16 bytes is read by a loop.
+
+The functions that do the work of a search take a `string`, and a slice is viewed as one: a string goes to a function in two registers, and a slice goes there in memory, which through C cost more than the search of 64 bytes where the slice had just been made (`indexbyte.vare`).
 
 A block that ends at its last byte is what `testing/simdtest` gives each version, and every version is compared with its reference on every length from 0 to 257 at 64 offsets and on random data.
 

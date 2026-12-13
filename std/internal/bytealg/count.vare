@@ -26,9 +26,9 @@ func Count(b []byte, c byte) int {
 			}
 			return n
 		case hasAVX2:
-			return countAVX2(b, c)
+			return countAVX2(view(b), c)
 		default:
-			return count64(b, c)
+			return count64(view(b), c)
 		}
 	}
 	return CountGeneric(b, c)
@@ -38,7 +38,10 @@ func Count(b []byte, c byte) int {
 func CountString(s string, c byte) int {
 	if simd.Enabled() {
 		if len(s) >= 256 {
-			return Count(bytesOf(s), c)
+			if hasAVX2 {
+				return countAVX2(s, c)
+			}
+			return count64(s, c)
 		}
 		n := 0
 		for i := 0; i < len(s); i++ {
@@ -55,7 +58,8 @@ func CountString(s string, c byte) int {
 // of 255 vectors, and puts those into the total before they are full. b has 64
 // bytes or more. The bytes that are left after the turns of 64 are taken with
 // the last 64 of b, of which the ones that were counted before are shifted out.
-func count64(b []byte, c byte) int {
+func count64(s string, c byte) int {
+	b := bytesOf(s)
 	want, one := simd.SplatU8x16(c), simd.SplatU8x16(1)
 	total := 0
 	i := 0
@@ -85,7 +89,8 @@ func count64(b []byte, c byte) int {
 // one part, and the rest with the last 64 bytes of b, where the ones that were
 // counted before are shifted out.
 //vare:cpu avx2
-func countAVX2(b []byte, c byte) int {
+func countAVX2(s string, c byte) int {
+	b := bytesOf(s)
 	want, one := simd.SplatU8x32(c), simd.SplatU8x32(1)
 	total := 0
 	i := 0

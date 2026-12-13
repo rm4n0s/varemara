@@ -17,9 +17,9 @@ func LastIndex(a, b []byte) int {
 		// The number of places where b may start, less one.
 		if last := len(a) - len(b); last >= 15 {
 			if last >= 63 && hasAVX2 {
-				return lastIndexAVX2(a, b)
+				return lastIndexAVX2(view(a), view(b))
 			}
-			return lastIndex16(a, b)
+			return lastIndex16(view(a), view(b))
 		}
 	}
 	if len(b) > len(a) {
@@ -31,8 +31,11 @@ func LastIndex(a, b []byte) int {
 // LastIndexString is LastIndex for strings.
 func LastIndexString(a, b string) int {
 	if simd.Enabled() {
-		if len(a)-len(b) >= 15 {
-			return LastIndex(bytesOf(a), bytesOf(b))
+		if last := len(a) - len(b); last >= 15 {
+			if last >= 63 && hasAVX2 {
+				return lastIndexAVX2(a, b)
+			}
+			return lastIndex16(a, b)
 		}
 	}
 	if len(b) > len(a) {
@@ -47,10 +50,11 @@ func LastIndexString(a, b string) int {
 // The last turn takes the first 16 places: it may meet some again, which were
 // looked at and are not the answer. Where the two bytes match often and b
 // seldom does, the search of Rabin and Karp takes over.
-func lastIndex16(a, b []byte) int {
+func lastIndex16(a, b string) int {
 	n := len(b)
 	places := len(a) - n + 1
-	ends := a[n-1:]
+	data := bytesOf(a)
+	ends := data[n-1:]
 	first, last := simd.SplatU8x16(b[0]), simd.SplatU8x16(b[n-1])
 	fails := 0
 	for i := places - 16; ; i -= 16 {
@@ -60,11 +64,11 @@ func lastIndex16(a, b []byte) int {
 			}
 			i = 0
 		}
-		m := simd.LoadU8x16(a[i:]).Eq(first).And(simd.LoadU8x16(ends[i:]).Eq(last)).Bits()
+		m := simd.LoadU8x16(data[i:]).Eq(first).And(simd.LoadU8x16(ends[i:]).Eq(last)).Bits()
 		for m != 0 {
 			top := bits.Len32(uint32(m)) - 1
 			k := i + top
-			if view(a[k:k+n]) == view(b) {
+			if a[k:k+n] == b {
 				return k
 			}
 			fails++
@@ -78,7 +82,7 @@ func lastIndex16(a, b []byte) int {
 
 // lastIndexRest goes on with the search of Rabin and Karp before the place i,
 // none from it on being the answer.
-func lastIndexRest(a, b []byte, i int) int {
+func lastIndexRest(a, b string, i int) int {
 	if i <= 0 {
 		return -1
 	}
@@ -88,10 +92,11 @@ func lastIndexRest(a, b []byte, i int) int {
 // lastIndexAVX2 is lastIndex16 with 64 places in each turn, for 64 places or
 // more.
 //vare:cpu avx2
-func lastIndexAVX2(a, b []byte) int {
+func lastIndexAVX2(a, b string) int {
 	n := len(b)
 	places := len(a) - n + 1
-	ends := a[n-1:]
+	data := bytesOf(a)
+	ends := data[n-1:]
 	first, last := simd.SplatU8x32(b[0]), simd.SplatU8x32(b[n-1])
 	fails := 0
 	for i := places - 64; ; i -= 64 {
@@ -101,7 +106,7 @@ func lastIndexAVX2(a, b []byte) int {
 			}
 			i = 0
 		}
-		p, q := a[i:i+64], ends[i:i+64]
+		p, q := data[i:i+64], ends[i:i+64]
 		m0 := simd.LoadU8x32(p).Eq(first).And(simd.LoadU8x32(q).Eq(last))
 		m1 := simd.LoadU8x32(p[32:]).Eq(first).And(simd.LoadU8x32(q[32:]).Eq(last))
 		if !m0.Or(m1).Any() {
@@ -111,7 +116,7 @@ func lastIndexAVX2(a, b []byte) int {
 		for m != 0 {
 			top := bits.Len64(m) - 1
 			k := i + top
-			if view(a[k:k+n]) == view(b) {
+			if a[k:k+n] == b {
 				return k
 			}
 			fails++

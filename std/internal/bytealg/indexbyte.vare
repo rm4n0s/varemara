@@ -8,13 +8,25 @@ package bytealg
 import (
 	"math/bits"
 	"simd"
+	"unsafe"
 )
 
 // Every function of this file and of lastindexbyte.vare and count.vare has
-// three versions besides Go's: for 16 to 63 bytes, and from 64 bytes on with
-// the instructions of every processor or with those of AVX2. Below 16 bytes
-// Go's loop runs, written here once more: a call of the Generic function costs
+// versions besides Go's: for 16 to 63 bytes, and from 64 bytes on with the
+// instructions of every processor or with those of AVX2. Below 16 bytes Go's
+// loop runs, written here once more: a call of the Generic function costs
 // more than the loop does for a few bytes.
+//
+// A search for a byte compares its first 16 bytes itself, before it calls the
+// function for its length, so that a byte that is found early costs little
+// more than a few turns of the loop.
+//
+// The functions of the longer data take a string, and a slice is viewed as one.
+// A string goes to a function in two registers. A slice goes there in memory,
+// and one that was just made there, as the view of a string as bytes is, is
+// written in parts of 8 bytes and read in one of 16: the processor cannot hand
+// on such a write and waits until it is done, which cost more than the search
+// of 64 bytes (docs/SIMD.md). Inside one function a view costs nothing.
 //
 // A load is a slice of the data, so it is checked like any other: none reads
 // outside the data.
@@ -22,21 +34,21 @@ import (
 // IndexByte returns the index of the first byte of b that is c, or -1.
 func IndexByte(b []byte, c byte) int {
 	if simd.Enabled() {
-		switch {
-		case len(b) < 16:
+		if len(b) < 16 {
 			for i, x := range b {
 				if x == c {
 					return i
 				}
 			}
 			return -1
-		case len(b) < 64:
-			return indexByte16(b, c)
-		case hasAVX2:
-			return indexByteAVX2(b, c)
-		default:
-			return indexByte64(b, c)
 		}
+		if m := simd.LoadU8x16(b).Eq(simd.SplatU8x16(c)).Bits(); m != 0 {
+			return bits.TrailingZeros32(uint32(m))
+		}
+		if len(b) == 16 {
+			return -1
+		}
+		return indexByteRest(view(b), c)
 	}
 	return IndexByteGeneric(b, c)
 }
@@ -44,25 +56,49 @@ func IndexByte(b []byte, c byte) int {
 // IndexByteString is IndexByte for a string.
 func IndexByteString(s string, c byte) int {
 	if simd.Enabled() {
-		if len(s) >= 16 {
-			return IndexByte(bytesOf(s), c)
-		}
-		for i := 0; i < len(s); i++ {
-			if s[i] == c {
-				return i
+		if len(s) < 16 {
+			for i := 0; i < len(s); i++ {
+				if s[i] == c {
+					return i
+				}
 			}
+			return -1
 		}
-		return -1
+		// The first 16 bytes as an array: a call of bytesOf, which the native
+		// backend does not take into its caller, costs more than the search.
+		head := (*[16]byte)(unsafe.Pointer(unsafe.StringData(s)))
+		if m := simd.LoadU8x16(head[:]).Eq(simd.SplatU8x16(c)).Bits(); m != 0 {
+			return bits.TrailingZeros32(uint32(m))
+		}
+		if len(s) == 16 {
+			return -1
+		}
+		return indexByteRest(s, c)
 	}
 	return IndexByteStringGeneric(s, c)
 }
 
+// indexByteRest searches 16 bytes and more, whose first 16 have no c, in the
+// function for their length. It is a function of its own so that IndexByte and
+// IndexByteString stay small, and a byte that is found early costs little.
+func indexByteRest(s string, c byte) int {
+	switch {
+	case len(s) < 64:
+		return indexByte16(s, c)
+	case hasAVX2:
+		return indexByteAVX2(s, c)
+	default:
+		return indexByte64(s, c)
+	}
+}
+
 // indexByte16 compares 16 bytes with c at once; the mask of the equal ones has
-// the first of them as its lowest bit. b has 16 bytes or more.
+// the first of them as its lowest bit. s has 16 bytes or more.
 //
 // The last load is of the last 16 bytes: it may meet bytes again that were
 // looked at and are not c.
-func indexByte16(b []byte, c byte) int {
+func indexByte16(s string, c byte) int {
+	b := bytesOf(s)
 	want := simd.SplatU8x16(c)
 	i := 0
 	for ; i+16 <= len(b); i += 16 {
@@ -78,9 +114,10 @@ func indexByte16(b []byte, c byte) int {
 }
 
 // indexByte64 looks at 64 bytes in each turn, and finds the place in them when
-// one is c. b has 64 bytes or more. The last turn, for the bytes that are
+// one is c. s has 64 bytes or more. The last turn, for the bytes that are
 // left, takes the last 64.
-func indexByte64(b []byte, c byte) int {
+func indexByte64(s string, c byte) int {
+	b := bytesOf(s)
 	want := simd.SplatU8x16(c)
 	for i := 0; ; i += 64 {
 		if i+64 > len(b) {
@@ -104,10 +141,11 @@ func bits64(m0, m1, m2, m3 simd.Mask8x16) uint64 {
 	return low | uint64(m2.Bits())<<32 | uint64(m3.Bits())<<48
 }
 
-// indexByteAVX2 has 32 bytes in a vector and 128 in a turn. b has 32 bytes or
+// indexByteAVX2 has 32 bytes in a vector and 128 in a turn. s has 32 bytes or
 // more.
 //vare:cpu avx2
-func indexByteAVX2(b []byte, c byte) int {
+func indexByteAVX2(s string, c byte) int {
+	b := bytesOf(s)
 	want := simd.SplatU8x32(c)
 	i := 0
 	for ; i+128 <= len(b); i += 128 {

@@ -851,3 +851,43 @@ func BenchmarkGenericReplacerWriteGeneric(b *testing.B) {
 		return n
 	}, "<<", "1", "<>", "2")
 }
+
+// The searches that find one byte early, at the place of the name among 64
+// bytes (docs/SIMD.md, "Short calls").
+var earlyPlaces = [...]struct {
+	name string
+	at   int
+}{{"3-of-64", 3}, {"12-of-64", 12}}
+
+func benchFound(b *testing.B, f func(s string) int) {
+	for _, e := range earlyPlaces {
+		b.Run(e.name, func(b *testing.B) {
+			p := make([]byte, 64)
+			defer free(p)
+			for i := range p {
+				p[i] = 'a' + byte(i%16)
+			}
+			p[e.at] = '='
+			s := view(p)
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(s))
+			}
+		})
+	}
+}
+
+func BenchmarkIndexByteFound(b *testing.B) {
+	benchFound(b, func(s string) int { return IndexByte(s, '=') })
+}
+
+func BenchmarkIndexOneByteFound(b *testing.B) {
+	benchFound(b, func(s string) int { return Index(s, "=") })
+}
+
+func BenchmarkCutFound(b *testing.B) {
+	benchFound(b, func(s string) int {
+		before, _, _ := Cut(s, "=")
+		return len(before)
+	})
+}

@@ -52,49 +52,81 @@ Versions of step 25.10 itself:
 - `ToValidUTF8` of text that is not ASCII (`Greek`), 0.83 to 0.94 at 64 and 128 bytes, and `utf16` with pairs: the look for ASCII is lost.
 - `Read` of the `DotReader` of `net/textproto` natively, at 128 bytes of lines of 76: 1.37 (1.51 and 1.53 through C; 1.9 to 2.2 at 256).
 
-### Short calls, against the library before the vectors
+### Short calls, against 0.5.1
 
-Below the length where a version begins, the function chooses and calls the ported code. To see what that costs a program, public functions were measured as they are now and as they were in step 25.1, built with the compiler of that time, at a load of 1. ns, then and now:
+What a call on a few bytes costs a program: public functions as they are now and as they were in 0.5.1, the release before the vectors, each built with the compiler of its time. ns for one call, the least of 10 runs in turns through gcc and clang and of 2 natively, at a load average of 16 to 33, so that single figures can be a few ns off and two that differ by less than that are the same. Measured after the review of M25.
 
-| function | bytes | gcc | clang |
-|---|---|---|---|
-| `bytes.Split` | 8 | 55.3, 82.8 | 48.5, 50.6 |
-| `bytes.ToUpper` | 8 | 27.9, 42.3 | 24.8, 25.0 |
-| `utf16.Encode` and `Decode` | 8 | 74.7, 93.2 | 77.3, 82.9 |
-| `strconv.Unquote` | 16 | 89.3, 116.9 | 83.6, 103.5 |
-| `bytes.ToValidUTF8` | 8 | 49.5, 61.9 | 38.2, 39.3 |
-| `bytes.Fields` | 8 | 33.5, 45.7 | 27.5, 28.8 |
-| `url.QueryUnescape` | 16 | 67.1, 82.1 | 62.6, 58.6 |
-| `strings.Index` | 32 | 22.5, 34.6 | 19.8, 24.6 |
-| `bytes.EqualFold` | 32 | 38.0, 53.7 | 33.0, 32.6 |
-| `bytes.IndexByte` | 16 | 15.2, 20.9 | 7.4, 8.8 |
-| `slices.Compare` | 8 | 14.2, 18.2 | 8.3, 12.4 |
-| `adler32.Checksum` | 8 | 19.1, 22.8 | 7.7, 12.9 |
+| function | data, bytes | gcc: 0.5.1, now | clang: 0.5.1, now | native: 0.5.1, now |
+|---|---|---|---|---|
+| `bytes.IndexByte` | found at 3 of 64 | 3.6, 3.2 | 4.0, 2.2 | 16.8, 12.9 |
+| `strings.IndexByte` | found at 3 of 64 | 4.0, 6.4 | 4.0, 2.7 | 19.5, 18.1 |
+| `strings.Index` | one byte, found at 3 of 64 | 11.5, 11.4 | 4.4, 8.7 | 33.2, 33.8 |
+| `strings.Cut` | found at 3 of 64 | 11.3, 13.1 | 5.7, 9.2 | 51.4, 54.2 |
+| `bytes.IndexByte` | found at 12 of 64 | 8.4, 3.1 | 10.1, 2.3 | 33.1, 12.9 |
+| `strings.IndexByte` | found at 12 of 64 | 10.1, 6.7 | 9.7, 2.9 | 36.8, 18.2 |
+| `strings.Index` | one byte, found at 12 of 64 | 18.1, 12.0 | 9.9, 8.5 | 50.0, 33.8 |
+| `strings.Cut` | found at 12 of 64 | 17.8, 13.2 | 10.7, 8.8 | 68.3, 54.2 |
+| `bytes.IndexByte` | 16, not found | 14.5, 3.9 | 11.1, 3.0 | 39.6, 12.0 |
+| `strings.IndexByte` | 64, not found | 50.5, 13.0 | 26.0, 11.7 | 141, 54.4 |
+| `strings.Index` | 32, not found | 31.2, 25.8 | 32.6, 23.2 | 89.0, 66.4 |
+| `bytes.Index` | 16, not found | 21.7, 50.8 | 31.3, 34.9 | 58.2, 68.7 |
+| `bytes.EqualFold` | 16 | 34.8, 38.8 | 36.6, 34.5 | 74.7, 80.5 |
+| `bytes.EqualFold` | 32 | 62.4, 65.5 | 64.7, 58.4 | 136, 139 |
+| `bytes.EqualFold` | 64 | 125, 34.2 | 124, 33.8 | 242, 139 |
+| `strings.EqualFold` | 64 | 116, 22.1 | 121, 20.7 | 209, 116 |
+| `adler32.Checksum` | 8 | 13.9, 13.9 | 6.1, 8.0 | 38.3, 38.4 |
+| `adler32.Checksum` | 64 | 34.0, 36.7 | 34.0, 33.5 | 256, 256 |
+| `slices.Compare` | 8 | 10.6, 15.0 | 5.0, 9.8 | 153, 152 |
+| `bytes.Split` | 8 | 65.0, 87.8 | 57.7, 60.2 | 169, 151 |
+| `strings.Split` | 16 | 95.7, 106 | 64.3, 80.5 | 274, 274 |
+| `strings.Split` | 32 | 162, 141 | 116, 117 | 481, 481 |
+| `bytes.ToUpper` | 8 | 43.4, 41.5 | 32.0, 33.5 | 139, 146 |
+| `bytes.Fields` | 8 | 47.0, 45.6 | 45.8, 44.0 | 143, 142 |
+| `bytes.ToValidUTF8` | 8 | 45.4, 48.1 | 33.4, 38.6 | 110, 115 |
+| `utf16.Encode` and `Decode` | 8 | 100, 101 | 92.8, 103 | 296, 316 |
+| `strconv.Unquote` | 16 | 106, 58.8 | 99.0, 74.1 | 373, 322 |
+| `url.QueryUnescape` | 16 | 99.2, 102 | 106, 113 | 332, 301 |
+| `hex.EncodeToString` | 8 | 36.0, 36.4 | 28.9, 34.9 | 119, 120 |
 
-`utf8.Valid`, `ValidString` and `RuneCount` are not slower than they were (17.5 and 17.0 ns, 14.5 and 14.5, 15.4 and 15.8 through gcc for 8 bytes): where a table below shows them slower than the function with the suffix `Generic`, that is how a C compiler writes that one into the benchmark. Natively most functions differ by less than 10 ns; `EqualFold` of 16 bytes costs 19 ns more. No length where a version begins takes this cost away. `docs/QUESTIONS.md` has the question.
+**Slower than in 0.5.1, by more than the noise:**
+
+- `bytes.Index` of fewer places than a vector has (16 bytes and a needle of 2): through gcc 22 to 51 ns, natively 58 to 69, through clang 31 to 35. 0.5.1 had the loop in `bytes.Index`; now the ported search is two calls away, with two slices to pass.
+- `bytes.Split` of 8 bytes through gcc, 65 to 88 ns.
+- `slices.Compare` of 8 bytes, 11 to 15 ns through gcc and 5 to 10 through clang.
+- `strings.Split` of 16 bytes, 96 to 106 ns through gcc and 64 to 81 through clang.
+- Through clang: `strings.Index` of one byte and `strings.Cut` that find at 3 (4.4 to 8.7 and 5.7 to 9.2 ns), `utf16.Encode` and `Decode` of 8 (93 to 103), `hex.EncodeToString` of 8 bytes (29 to 35) and `bytes.ToValidUTF8` of 8 (33 to 39).
+- `bytes.EqualFold` of 16 bytes through gcc, 35 to 39 ns.
+
+A search for a byte compares its first 16 bytes before it calls anything, and the functions of longer data take a string (`std/internal/bytealg/indexbyte.vare`). Until the review of M25 a search that found its byte early took 7 ns through gcc and clang on a slice and 18 to 25 ns on a string, mostly a wait of the processor for a slice that had just been written to memory.
+
+For the functions that are slower, no length where a version begins takes the cost away: the function has to choose, the ported code is then one call away, and a C compiler no longer writes a function that has grown into its caller. `utf8.Valid`, `ValidString` and `RuneCount` were not slower when step 25.10 measured them (17.5 and 17.0 ns, 14.5 and 14.5, 15.4 and 15.8 through gcc for 8 bytes): where a table below shows them slower than the function with the suffix `Generic`, that is how a C compiler writes that one into the benchmark. `docs/QUESTIONS.md` has the question.
 
 ## The table
 
-Measured again in step 25.10 (see "What step 25.10 measured again").
+Measured again in step 25.10 (see "What step 25.10 measured again"). The review of M25 measured again the rows of `IndexByte`, `LastIndexByte`, `Compare` and `Index` of `internal/bytealg`, and further down those of `hash/adler32` and of `EqualFold` of `bytes` and `strings`, whose code it changed, and added the rows `IndexByteFound` and `IndexByteStringFound`, a byte found at 3 and at 12 of 64: the least of 7 runs of 20ms, at a load average of about 20, so their times are higher than those of the rows around them; how many times as fast one is than the other is what to compare.
 
 | function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `internal/bytealg.IndexByte` | 8 | 12.31 | 12.31 | 1.00 | 5.435 | 6.128 | 0.89 | 23.01 | 23.77 | 0.97 |
-| `internal/bytealg.IndexByte` | 16 | 14.84 | 16.92 | 0.88 | 8.370 | 5.538 | 1.51 | 36.52 | 19.33 | 1.89 |
-| `internal/bytealg.IndexByte` | 32 | 19.70 | 17.23 | 1.14 | 13.81 | 6.152 | 2.24 | 63.72 | 23.19 | 2.75 |
-| `internal/bytealg.IndexByte` | 64 | 37.53 | 17.84 | 2.10 | 22.95 | 6.483 | 3.54 | 128.1 | 38.10 | 3.36 |
-| `internal/bytealg.IndexByte` | 128 | 56.28 | 18.91 | 2.98 | 50.84 | 6.355 | 8.00 | 235.9 | 50.08 | 4.71 |
-| `internal/bytealg.IndexByte` | 256 | 95.58 | 20.03 | 4.77 | 90.34 | 7.335 | 12.32 | 456.5 | 73.15 | 6.24 |
-| `internal/bytealg.IndexByte` | 1024 | 331.5 | 27.68 | 11.98 | 326.1 | 18.36 | 17.76 | 1757 | 216.3 | 8.12 |
-| `internal/bytealg.IndexByte` | 65536 | 20188 | 661.8 | 30.50 | 20155 | 656.0 | 30.72 | 111589 | 12260 | 9.10 |
-| `internal/bytealg.LastIndexByte` | 8 | 14.15 | 14.64 | 0.97 | 8.077 | 8.435 | 0.96 | 21.89 | 22.29 | 0.98 |
-| `internal/bytealg.LastIndexByte` | 16 | 18.62 | 16.93 | 1.10 | 11.68 | 6.772 | 1.72 | 36.56 | 19.27 | 1.90 |
-| `internal/bytealg.LastIndexByte` | 32 | 27.21 | 17.48 | 1.56 | 18.32 | 7.142 | 2.57 | 66.31 | 22.80 | 2.91 |
-| `internal/bytealg.LastIndexByte` | 64 | 52.01 | 17.98 | 2.89 | 41.80 | 8.306 | 5.03 | 134.8 | 37.44 | 3.60 |
-| `internal/bytealg.LastIndexByte` | 128 | 86.10 | 19.54 | 4.41 | 71.03 | 7.522 | 9.44 | 253.7 | 46.62 | 5.44 |
-| `internal/bytealg.LastIndexByte` | 256 | 155.0 | 20.35 | 7.62 | 130.1 | 8.918 | 14.59 | 492.1 | 71.92 | 6.84 |
-| `internal/bytealg.LastIndexByte` | 1024 | 567.7 | 27.99 | 20.28 | 484.3 | 18.78 | 25.79 | 1920 | 212.7 | 9.03 |
-| `internal/bytealg.LastIndexByte` | 65536 | 35279 | 661.4 | 53.34 | 30231 | 656.6 | 46.04 | 122049 | 12133 | 10.06 |
+| `internal/bytealg.IndexByte` | 8 | 14.31 | 14.06 | 1.02 | 10.53 | 10.93 | 0.96 | 35.79 | 41.16 | 0.87 |
+| `internal/bytealg.IndexByte` | 16 | 18.78 | 15.23 | 1.23 | 18.14 | 6.767 | 2.68 | 56.90 | 20.88 | 2.73 |
+| `internal/bytealg.IndexByte` | 32 | 29.38 | 18.59 | 1.58 | 29.77 | 15.08 | 1.97 | 99.15 | 87.71 | 1.13 |
+| `internal/bytealg.IndexByte` | 64 | 60.36 | 19.86 | 3.04 | 62.42 | 18.52 | 3.37 | 197.5 | 95.58 | 2.07 |
+| `internal/bytealg.IndexByte` | 128 | 105.6 | 20.19 | 5.23 | 105.5 | 18.09 | 5.83 | 370.7 | 108.8 | 3.41 |
+| `internal/bytealg.IndexByte` | 256 | 200.9 | 20.94 | 9.59 | 189.8 | 19.76 | 9.61 | 722.0 | 138.5 | 5.21 |
+| `internal/bytealg.IndexByte` | 1024 | 763.1 | 35.63 | 21.42 | 733.4 | 30.79 | 23.82 | 2820 | 310.3 | 9.09 |
+| `internal/bytealg.IndexByte` | 65536 | 46105 | 1340 | 34.41 | 47263 | 1041 | 45.40 | 177968 | 15049 | 11.83 |
+| `internal/bytealg.IndexByteFound` | 3-of-64 | 13.19 | 15.04 | 0.88 | 6.559 | 6.078 | 1.08 | 25.45 | 20.19 | 1.26 |
+| `internal/bytealg.IndexByteFound` | 12-of-64 | 15.97 | 14.99 | 1.07 | 13.61 | 6.082 | 2.24 | 50.48 | 20.02 | 2.52 |
+| `internal/bytealg.IndexByteStringFound` | 3-of-64 | 12.93 | 16.62 | 0.78 | 6.071 | 6.163 | 0.99 | 41.79 | 45.68 | 0.91 |
+| `internal/bytealg.IndexByteStringFound` | 12-of-64 | 16.46 | 16.59 | 0.99 | 12.45 | 6.042 | 2.06 | 78.99 | 45.52 | 1.74 |
+| `internal/bytealg.LastIndexByte` | 8 | 17.01 | 17.48 | 0.97 | 12.76 | 17.97 | 0.71 | 32.40 | 36.26 | 0.89 |
+| `internal/bytealg.LastIndexByte` | 16 | 24.27 | 16.16 | 1.50 | 20.47 | 7.052 | 2.90 | 53.84 | 25.98 | 2.07 |
+| `internal/bytealg.LastIndexByte` | 32 | 37.63 | 19.24 | 1.96 | 33.09 | 15.28 | 2.17 | 97.24 | 106.0 | 0.92 |
+| `internal/bytealg.LastIndexByte` | 64 | 65.37 | 19.74 | 3.31 | 79.08 | 19.49 | 4.06 | 193.8 | 104.2 | 1.86 |
+| `internal/bytealg.LastIndexByte` | 128 | 169.5 | 20.85 | 8.13 | 199.4 | 18.78 | 10.62 | 364.2 | 115.9 | 3.14 |
+| `internal/bytealg.LastIndexByte` | 256 | 334.6 | 21.64 | 15.46 | 368.7 | 21.63 | 17.05 | 702.7 | 144.1 | 4.88 |
+| `internal/bytealg.LastIndexByte` | 1024 | 1105 | 33.63 | 32.86 | 1370 | 32.93 | 41.60 | 2743 | 315.7 | 8.69 |
+| `internal/bytealg.LastIndexByte` | 65536 | 55728 | 1026 | 54.32 | 55128 | 1231 | 44.78 | 181995 | 14755 | 12.33 |
 | `internal/bytealg.Count` | 8 | 12.26 | 13.15 | 0.93 | 4.924 | 5.232 | 0.94 | 22.17 | 22.39 | 0.99 |
 | `internal/bytealg.Count` | 16 | 18.85 | 19.19 | 0.98 | 7.524 | 7.660 | 0.98 | 34.86 | 34.41 | 1.01 |
 | `internal/bytealg.Count` | 32 | 22.24 | 22.45 | 0.99 | 13.34 | 13.34 | 1.00 | 60.38 | 58.46 | 1.03 |
@@ -103,29 +135,29 @@ Measured again in step 25.10 (see "What step 25.10 measured again").
 | `internal/bytealg.Count` | 256 | 69.70 | 32.49 | 2.15 | 100.5 | 10.48 | 9.59 | 426.1 | 108.3 | 3.93 |
 | `internal/bytealg.Count` | 1024 | 232.2 | 40.35 | 5.75 | 398.5 | 18.68 | 21.33 | 1642 | 252.8 | 6.50 |
 | `internal/bytealg.Count` | 65536 | 13884 | 683.8 | 20.30 | 24906 | 660.9 | 37.68 | 103946 | 12432 | 8.36 |
-| `internal/bytealg.Compare` | differ-early | 15.08 | 19.78 | 0.76 | 10.16 | 8.646 | 1.18 | 53.53 | 20.14 | 2.66 |
-| `internal/bytealg.Compare` | 8 | 16.93 | 15.49 | 1.09 | 10.47 | 8.835 | 1.19 | 52.12 | 34.58 | 1.51 |
-| `internal/bytealg.Compare` | 16 | 23.10 | 16.63 | 1.39 | 16.93 | 7.699 | 2.20 | 91.74 | 33.80 | 2.71 |
-| `internal/bytealg.Compare` | 32 | 35.38 | 18.87 | 1.87 | 29.40 | 9.730 | 3.02 | 176.5 | 48.35 | 3.65 |
-| `internal/bytealg.Compare` | 64 | 67.67 | 18.80 | 3.60 | 62.76 | 10.63 | 5.90 | 335.6 | 48.56 | 6.91 |
-| `internal/bytealg.Compare` | 128 | 116.8 | 19.56 | 5.97 | 112.0 | 12.86 | 8.71 | 649.6 | 50.52 | 12.86 |
-| `internal/bytealg.Compare` | 256 | 215.3 | 22.12 | 9.73 | 210.3 | 15.72 | 13.38 | 1285 | 53.64 | 23.96 |
-| `internal/bytealg.Compare` | 1024 | 805.8 | 33.65 | 23.95 | 800.7 | 25.52 | 31.38 | 5058 | 73.03 | 69.26 |
-| `internal/bytealg.Compare` | 65536 | 50399 | 1286 | 39.19 | 50388 | 1278 | 39.43 | 323740 | 1478 | 219.04 |
-| `internal/bytealg.Compare` | differ-8 | 15.99 | 15.08 | 1.06 | 9.542 | 8.544 | 1.12 | 48.78 | 34.06 | 1.43 |
-| `internal/bytealg.Compare` | differ-16 | 22.18 | 20.01 | 1.11 | 15.69 | 8.673 | 1.81 | 88.19 | 20.03 | 4.40 |
-| `internal/bytealg.Compare` | differ-32 | 34.47 | 21.84 | 1.58 | 27.99 | 12.62 | 2.22 | 180.5 | 63.87 | 2.83 |
-| `internal/bytealg.Compare` | differ-64 | 66.70 | 22.93 | 2.91 | 62.11 | 13.24 | 4.69 | 336.3 | 63.39 | 5.31 |
-| `internal/bytealg.Compare` | differ-1024 | 805.4 | 52.14 | 15.45 | 799.8 | 39.64 | 20.18 | 5059 | 107.5 | 47.06 |
-| `internal/bytealg.Compare` | differ-65536 | 115.9 | 25.65 | 4.52 | 111.3 | 15.29 | 7.28 | 651.0 | 65.69 | 9.91 |
-| `internal/bytealg.Index` | 8 | 21.59 | 25.10 | 0.86 | 10.48 | 13.35 | 0.79 | 62.86 | 68.33 | 0.92 |
-| `internal/bytealg.Index` | 32 | 32.91 | 25.81 | 1.28 | 27.40 | 15.06 | 1.82 | 128.6 | 74.86 | 1.72 |
-| `internal/bytealg.Index` | 64 | 57.82 | 25.62 | 2.26 | 51.67 | 17.27 | 2.99 | 216.9 | 88.34 | 2.46 |
-| `internal/bytealg.Index` | 1024 | 783.7 | 41.27 | 18.99 | 757.9 | 29.96 | 25.30 | 2698 | 460.0 | 5.87 |
-| `internal/bytealg.Index` | 65536 | 49131 | 1297 | 37.88 | 47846 | 1027 | 46.59 | 167694 | 24220 | 6.92 |
-| `internal/bytealg.Index` | often-64 | 115.7 | 142.2 | 0.81 | 108.2 | 128.5 | 0.84 | 396.1 | 573.4 | 0.69 |
-| `internal/bytealg.Index` | often-1024 | 1303 | 1330 | 0.98 | 1598 | 1623 | 0.98 | 5112 | 5332 | 0.96 |
-| `internal/bytealg.Index` | often-65536 | 80600 | 80701 | 1.00 | 100781 | 100877 | 1.00 | 323026 | 323702 | 1.00 |
+| `internal/bytealg.Compare` | differ-early | 23.46 | 19.90 | 1.18 | 21.69 | 12.93 | 1.68 | 78.27 | 96.28 | 0.81 |
+| `internal/bytealg.Compare` | 8 | 22.87 | 20.68 | 1.11 | 20.11 | 15.75 | 1.28 | 73.92 | 52.49 | 1.41 |
+| `internal/bytealg.Compare` | 16 | 35.59 | 16.14 | 2.21 | 33.45 | 12.17 | 2.75 | 130.1 | 114.5 | 1.14 |
+| `internal/bytealg.Compare` | 32 | 62.92 | 18.73 | 3.36 | 60.09 | 16.89 | 3.56 | 253.6 | 115.9 | 2.19 |
+| `internal/bytealg.Compare` | 64 | 122.3 | 19.30 | 6.34 | 119.2 | 18.01 | 6.62 | 479.7 | 115.3 | 4.16 |
+| `internal/bytealg.Compare` | 128 | 234.6 | 20.85 | 11.25 | 225.6 | 19.18 | 11.76 | 909.6 | 115.8 | 7.85 |
+| `internal/bytealg.Compare` | 256 | 457.9 | 23.27 | 19.68 | 445.2 | 21.68 | 20.54 | 1834 | 121.4 | 15.11 |
+| `internal/bytealg.Compare` | 1024 | 1796 | 35.71 | 50.29 | 1693 | 31.90 | 53.07 | 7139 | 149.8 | 47.66 |
+| `internal/bytealg.Compare` | 65536 | 109936 | 1605 | 68.50 | 109365 | 1617 | 67.63 | 448258 | 2364 | 189.62 |
+| `internal/bytealg.Compare` | differ-8 | 21.76 | 20.17 | 1.08 | 19.97 | 15.24 | 1.31 | 71.60 | 52.39 | 1.37 |
+| `internal/bytealg.Compare` | differ-16 | 32.99 | 19.64 | 1.68 | 34.50 | 11.22 | 3.07 | 127.0 | 97.67 | 1.30 |
+| `internal/bytealg.Compare` | differ-32 | 58.37 | 23.92 | 2.44 | 60.75 | 23.27 | 2.61 | 260.5 | 133.9 | 1.95 |
+| `internal/bytealg.Compare` | differ-64 | 116.5 | 26.05 | 4.47 | 119.9 | 23.96 | 5.00 | 474.4 | 140.0 | 3.39 |
+| `internal/bytealg.Compare` | differ-1024 | 1735 | 62.51 | 27.76 | 1764 | 55.18 | 31.97 | 7472 | 206.3 | 36.22 |
+| `internal/bytealg.Compare` | differ-65536 | 215.5 | 28.27 | 7.62 | 219.6 | 26.57 | 8.26 | 871.1 | 143.8 | 6.06 |
+| `internal/bytealg.Index` | 8 | 28.62 | 32.59 | 0.88 | 21.52 | 26.10 | 0.82 | 106.8 | 109.1 | 0.98 |
+| `internal/bytealg.Index` | 32 | 51.00 | 29.16 | 1.75 | 45.05 | 26.89 | 1.68 | 203.2 | 138.0 | 1.47 |
+| `internal/bytealg.Index` | 64 | 85.62 | 35.75 | 2.39 | 75.82 | 33.79 | 2.24 | 337.1 | 155.4 | 2.17 |
+| `internal/bytealg.Index` | 1024 | 1156 | 60.53 | 19.10 | 998.1 | 59.76 | 16.70 | 4443 | 584.1 | 7.61 |
+| `internal/bytealg.Index` | 65536 | 68095 | 2210 | 30.81 | 61796 | 2549 | 24.24 | 279899 | 29466 | 9.50 |
+| `internal/bytealg.Index` | often-64 | 144.2 | 187.4 | 0.77 | 144.5 | 174.7 | 0.83 | 666.2 | 913.1 | 0.73 |
+| `internal/bytealg.Index` | often-1024 | 1858 | 1830 | 1.02 | 1833 | 1849 | 0.99 | 9060 | 9908 | 0.91 |
+| `internal/bytealg.Index` | often-65536 | 112785 | 109813 | 1.03 | 113465 | 112949 | 1.00 | 567151 | 585749 | 0.97 |
 
 A case is the number of bytes of the data. In the rows of `Compare` the two slices are the same, in `differ-N` they differ in their last byte, and in `differ-early` they are 1024 bytes that differ in the 9th. In the rows of `Index` the needle has 4 bytes and is at the end; in `often-N` its first and last byte match at every place of the data.
 
@@ -225,13 +257,13 @@ Measured again in step 25.10 (see "What step 25.10 measured again").
 | `bytes.ToTitle` | 128 | 3417 | 86.39 | 39.55 | 913.8 | 64.04 | 14.27 | 6319 | 333.2 | 18.96 |
 | `bytes.ToTitle` | 1024 | 27197 | 168.2 | 161.69 | 7134 | 145.9 | 48.90 | 49609 | 1355 | 36.61 |
 | `bytes.ToTitle` | 65536 | 1738143 | 7576 | 229.43 | 465983 | 6606 | 70.54 | 3209048 | 113347 | 28.31 |
-| `bytes.EqualFold` | 8 | 16.31 | 22.59 | 0.72 | 16.01 | 19.88 | 0.81 | 100.1 | 106.6 | 0.94 |
-| `bytes.EqualFold` | 16 | 27.40 | 33.41 | 0.82 | 28.34 | 31.95 | 0.89 | 165.4 | 172.3 | 0.96 |
+| `bytes.EqualFold` | 8 | 16.30 | 22.59 | 0.72 | 15.79 | 19.07 | 0.83 | 107.5 | 123.7 | 0.87 |
+| `bytes.EqualFold` | 16 | 27.37 | 33.44 | 0.82 | 26.45 | 29.84 | 0.89 | 184.7 | 195.4 | 0.95 |
 | `bytes.EqualFold` | 32 | 49.85 | 45.31 | 1.10 | 52.93 | 33.26 | 1.59 | 306.7 | 91.34 | 3.36 |
-| `bytes.EqualFold` | 64 | 99.34 | 45.34 | 2.19 | 108.3 | 37.71 | 2.87 | 569.6 | 106.3 | 5.36 |
-| `bytes.EqualFold` | 128 | 188.0 | 49.85 | 3.77 | 206.8 | 40.62 | 5.09 | 1092 | 155.6 | 7.02 |
-| `bytes.EqualFold` | 1024 | 1427 | 98.59 | 14.47 | 1583 | 87.41 | 18.11 | 8476 | 795.6 | 10.65 |
-| `bytes.EqualFold` | 65536 | 90700 | 3832 | 23.67 | 100743 | 3816 | 26.40 | 540073 | 47189 | 11.44 |
+| `bytes.EqualFold` | 64 | 99.28 | 30.46 | 3.26 | 99.59 | 19.57 | 5.09 | 625.5 | 147.1 | 4.25 |
+| `bytes.EqualFold` | 128 | 187.9 | 33.20 | 5.66 | 188.0 | 22.92 | 8.20 | 1208 | 192.2 | 6.29 |
+| `bytes.EqualFold` | 1024 | 1427 | 93.44 | 15.27 | 1426 | 72.86 | 19.57 | 9383 | 802.4 | 11.69 |
+| `bytes.EqualFold` | 65536 | 90618 | 4440 | 20.41 | 90672 | 3803 | 23.84 | 600079 | 45044 | 13.32 |
 | `bytes.Runes` | 8 | 55.51 | 54.05 | 1.03 | 36.97 | 42.19 | 0.88 | 295.3 | 293.3 | 1.01 |
 | `bytes.Runes` | 16 | 73.24 | 66.98 | 1.09 | 60.28 | 46.37 | 1.30 | 465.9 | 224.4 | 2.08 |
 | `bytes.Runes` | 32 | 113.9 | 75.68 | 1.51 | 103.1 | 54.34 | 1.90 | 831.5 | 286.2 | 2.91 |
@@ -295,13 +327,13 @@ Measured again in step 25.10 (see "What step 25.10 measured again").
 | `strings.ToTitle` | 128 | 526.3 | 90.54 | 5.81 | 576.2 | 81.93 | 7.03 | 3931 | 376.1 | 10.45 |
 | `strings.ToTitle` | 1024 | 3843 | 180.0 | 21.35 | 4295 | 182.8 | 23.50 | 29758 | 1388 | 21.44 |
 | `strings.ToTitle` | 65536 | 242962 | 6964 | 34.89 | 281839 | 6122 | 46.04 | 1935809 | 113589 | 17.04 |
-| `strings.EqualFold` | 8 | 13.83 | 15.06 | 0.92 | 14.76 | 16.01 | 0.92 | 96.52 | 103.0 | 0.94 |
-| `strings.EqualFold` | 16 | 24.89 | 26.12 | 0.95 | 25.82 | 27.04 | 0.95 | 162.1 | 169.6 | 0.96 |
-| `strings.EqualFold` | 32 | 47.06 | 25.30 | 1.86 | 47.97 | 22.25 | 2.16 | 298.1 | 102.2 | 2.92 |
-| `strings.EqualFold` | 64 | 97.58 | 26.14 | 3.73 | 98.42 | 26.64 | 3.69 | 561.1 | 120.4 | 4.66 |
-| `strings.EqualFold` | 128 | 186.0 | 28.99 | 6.42 | 187.0 | 29.45 | 6.35 | 1086 | 167.3 | 6.49 |
-| `strings.EqualFold` | 1024 | 1426 | 77.81 | 18.33 | 1427 | 76.84 | 18.57 | 8467 | 809.8 | 10.46 |
-| `strings.EqualFold` | 65536 | 90680 | 3815 | 23.77 | 90693 | 3813 | 23.79 | 541343 | 47269 | 11.45 |
+| `strings.EqualFold` | 8 | 14.13 | 15.06 | 0.94 | 14.75 | 15.98 | 0.92 | 101.5 | 108.7 | 0.93 |
+| `strings.EqualFold` | 16 | 25.19 | 26.13 | 0.96 | 25.80 | 27.04 | 0.95 | 176.6 | 185.7 | 0.95 |
+| `strings.EqualFold` | 32 | 47.32 | 48.23 | 0.98 | 47.93 | 49.14 | 0.98 | 325.6 | 335.0 | 0.97 |
+| `strings.EqualFold` | 64 | 98.08 | 13.84 | 7.09 | 98.33 | 13.53 | 7.27 | 616.8 | 123.7 | 4.99 |
+| `strings.EqualFold` | 128 | 186.5 | 17.53 | 10.64 | 186.8 | 17.22 | 10.85 | 1199 | 170.2 | 7.04 |
+| `strings.EqualFold` | 1024 | 1425 | 69.20 | 20.59 | 1425 | 68.89 | 20.69 | 9382 | 780.9 | 12.01 |
+| `strings.EqualFold` | 65536 | 90619 | 3799 | 23.85 | 90605 | 3795 | 23.87 | 599468 | 44900 | 13.35 |
 | `strings.ByteStringReplacerWrite` | 8 | 30.39 | 32.54 | 0.93 | 28.11 | 29.12 | 0.97 | 99.05 | 105.5 | 0.94 |
 | `strings.ByteStringReplacerWrite` | 16 | 32.54 | 34.02 | 0.96 | 30.20 | 30.52 | 0.99 | 122.9 | 129.4 | 0.95 |
 | `strings.ByteStringReplacerWrite` | 32 | 40.69 | 42.58 | 0.96 | 34.34 | 39.62 | 0.87 | 170.3 | 178.8 | 0.95 |
@@ -345,7 +377,7 @@ Measured again in step 25.10 (see "What step 25.10 measured again").
 | `bytes.ToLower` | 1024 | 1317 | 118.6 | 11.10 | 701.9 | 114.3 | 6.14 | 9454 | 882.8 | 10.71 |
 | `bytes.ToLower` | 65536 | 88447 | 5656 | 15.64 | 43572 | 5079 | 8.58 | 640492 | 83914 | 7.63 |
 
-A function that has its version from a length on runs the ported code for less, after one comparison of the length: from 16 bytes `bytes.IndexAny` and `LastIndexAny`, `Runes`, and `strings.ToUpper`, `ToLower` and `ToTitle`; from 16 places `LastIndex`; from 32 bytes `strings.IndexAny` and `LastIndexAny`, and `EqualFold`; from 64 `Split`, `Fields`, `bytes.ToTitle` and `WriteString` of the `Replacer` of several strings; from 128 `bytes.ToUpper` and `ToLower`, which with clang are 1.3 times as fast at 64 bytes, and `WriteString` of the `Replacer` with single bytes for strings (below).
+A function that has its version from a length on runs the ported code for less, after one comparison of the length: from 16 bytes `bytes.IndexAny` and `LastIndexAny`, `Runes`, and `strings.ToUpper`, `ToLower` and `ToTitle`; from 16 places `LastIndex`; from 32 bytes `strings.IndexAny` and `LastIndexAny`; from 64 `EqualFold` (from 32 before the review of M25), `Split`, `Fields`, `bytes.ToTitle` and `WriteString` of the `Replacer` of several strings; from 128 `bytes.ToUpper` and `ToLower`, which with clang are 1.3 times as fast at 64 bytes, and `WriteString` of the `Replacer` with single bytes for strings (below).
 
 ### Where a row is not 1.5 times as fast
 
@@ -956,11 +988,11 @@ A case is the number of bytes of the slice. `Index` searches for a value that is
 | `slices.ReverseUint8` | 64 | 62.45 | 20.54 | 3.04 | 52.98 | 9.607 | 5.51 | 211.6 | 40.30 | 5.25 |
 | `slices.ReverseUint8` | 1024 | 775.4 | 39.28 | 19.74 | 753.1 | 26.26 | 28.68 | 3257 | 279.5 | 11.65 |
 | `slices.ReverseUint8` | 65536 | 50025 | 1503 | 33.28 | 49366 | 1492 | 33.09 | 208486 | 16651 | 12.52 |
-| `hash/adler32.Checksum` | 8 | 16.03 | 19.53 | 0.82 | 7.081 | 9.886 | 0.72 | 37.91 | 44.42 | 0.85 |
-| `hash/adler32.Checksum` | 64 | 33.23 | 36.60 | 0.91 | 22.47 | 26.66 | 0.84 | 256.4 | 263.4 | 0.97 |
-| `hash/adler32.Checksum` | 128 | 52.91 | 26.03 | 2.03 | 42.16 | 14.54 | 2.90 | 504.9 | 131.1 | 3.85 |
-| `hash/adler32.Checksum` | 1024 | 328.4 | 103.5 | 3.17 | 321.3 | 51.43 | 6.25 | 4017 | 540.4 | 7.43 |
-| `hash/adler32.Checksum` | 65536 | 20193 | 4816 | 4.19 | 20206 | 2723 | 7.42 | 343445 | 30441 | 11.28 |
+| `hash/adler32.Checksum` | 8 | 18.59 | 24.26 | 0.77 | 13.26 | 9.968 | 1.33 | 56.29 | 58.78 | 0.96 |
+| `hash/adler32.Checksum` | 64 | 41.28 | 45.56 | 0.91 | 37.82 | 37.11 | 1.02 | 322.2 | 330.8 | 0.97 |
+| `hash/adler32.Checksum` | 128 | 70.38 | 39.95 | 1.76 | 65.92 | 36.79 | 1.79 | 627.0 | 204.3 | 3.07 |
+| `hash/adler32.Checksum` | 1024 | 446.3 | 123.5 | 3.61 | 477.2 | 81.97 | 5.82 | 4805 | 669.2 | 7.18 |
+| `hash/adler32.Checksum` | 65536 | 27342 | 5681 | 4.81 | 29474 | 3772 | 7.81 | 381849 | 36924 | 10.34 |
 
 ### Where a row of step 25.7 is not 1.5 times as fast
 

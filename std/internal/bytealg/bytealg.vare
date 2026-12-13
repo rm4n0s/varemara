@@ -149,7 +149,8 @@ func view(b []byte) string {
 var hasAVX2 = cpu.Has(cpu.AVX2)
 
 // bytesOf returns the bytes of s as a slice, without a copy. s is not empty,
-// and the slice is only read.
+// and the slice is only read. The slice stays where it was made: the functions
+// with vectors take the string and call bytesOf themselves (indexbyte.vare).
 func bytesOf(s string) []byte {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))

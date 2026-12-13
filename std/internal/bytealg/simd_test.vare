@@ -12,6 +12,22 @@ import (
 
 func number(x int) uint64 { return uint64(x) }
 
+// The functions with vectors take a string: here they take its bytes, as the
+// ported loops do.
+func indexByte16Of(b []byte, c byte) int   { return indexByte16(view(b), c) }
+func indexByte64Of(b []byte, c byte) int   { return indexByte64(view(b), c) }
+func indexByteAVX2Of(b []byte, c byte) int { return indexByteAVX2(view(b), c) }
+
+func lastIndexByte16Of(b []byte, c byte) int   { return lastIndexByte16(view(b), c) }
+func lastIndexByte64Of(b []byte, c byte) int   { return lastIndexByte64(view(b), c) }
+func lastIndexByteAVX2Of(b []byte, c byte) int { return lastIndexByteAVX2(view(b), c) }
+func count64Of(b []byte, c byte) int           { return count64(view(b), c) }
+func countAVX2Of(b []byte, c byte) int         { return countAVX2(view(b), c) }
+func index16Of(a, b []byte) int                { return index16(view(a), view(b)) }
+func indexAVX2Of(a, b []byte) int              { return indexAVX2(view(a), view(b)) }
+func lastIndex16Of(a, b []byte) int            { return lastIndex16(view(a), view(b)) }
+func lastIndexAVX2Of(a, b []byte) int          { return lastIndexAVX2(view(a), view(b)) }
+
 // byteFrom is what f finds, for n bytes or more, and what slow finds for the
 // rest.
 func byteFrom(b []byte, c byte, n int, f, slow func(b []byte, c byte) int) uint64 {
@@ -25,10 +41,10 @@ func TestIndexByteSIMD(t *testing.T) {
 	slow := func(b []byte, c byte) uint64 { return number(IndexByteGeneric(b, c)) }
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(IndexByte(b, c)) }, slow)
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(IndexByteString(view(b), c)) }, slow)
-	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 16, indexByte16, IndexByteGeneric) }, slow)
-	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, indexByte64, IndexByteGeneric) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 16, indexByte16Of, IndexByteGeneric) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, indexByte64Of, IndexByteGeneric) }, slow)
 	if hasAVX2 {
-		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 32, indexByteAVX2, IndexByteGeneric) }, slow)
+		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 32, indexByteAVX2Of, IndexByteGeneric) }, slow)
 	}
 }
 
@@ -36,10 +52,10 @@ func TestLastIndexByteSIMD(t *testing.T) {
 	slow := func(b []byte, c byte) uint64 { return number(LastIndexByteGeneric(b, c)) }
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(LastIndexByte(b, c)) }, slow)
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(LastIndexByteString(view(b), c)) }, slow)
-	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 16, lastIndexByte16, LastIndexByteGeneric) }, slow)
-	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, lastIndexByte64, LastIndexByteGeneric) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 16, lastIndexByte16Of, LastIndexByteGeneric) }, slow)
+	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, lastIndexByte64Of, LastIndexByteGeneric) }, slow)
 	if hasAVX2 {
-		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 32, lastIndexByteAVX2, LastIndexByteGeneric) }, slow)
+		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 32, lastIndexByteAVX2Of, LastIndexByteGeneric) }, slow)
 	}
 }
 
@@ -48,10 +64,10 @@ func TestCountSIMD(t *testing.T) {
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(Count(b, c)) }, slow)
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(CountString(view(b), c)) }, slow)
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 {
-		return byteFrom(b, c, 64, count64, CountGeneric)
+		return byteFrom(b, c, 64, count64Of, CountGeneric)
 	}, slow)
 	if hasAVX2 {
-		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, countAVX2, CountGeneric) }, slow)
+		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, countAVX2Of, CountGeneric) }, slow)
 	}
 }
 
@@ -63,11 +79,11 @@ func TestCountLong(t *testing.T) {
 		b[i] = 'x'
 	}
 	for _, n := range [...]int{255 * 16, 255 * 64, 63*64 + 1, 63*128 + 1, 64 * 1024, 100_000} {
-		if got := count64(b[:n], 'x'); got != n {
+		if got := count64Of(b[:n], 'x'); got != n {
 			t.Errorf("count64 of %d equal bytes = %d", n, got)
 		}
 		if hasAVX2 {
-			if got := countAVX2(b[:n], 'x'); got != n {
+			if got := countAVX2Of(b[:n], 'x'); got != n {
 				t.Errorf("countAVX2 of %d equal bytes = %d", n, got)
 			}
 		}
@@ -119,9 +135,9 @@ func TestIndexSIMD(t *testing.T) {
 	slow := func(a, b []byte) uint64 { return search(a, b, 0, IndexGeneric) }
 	simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 0, Index) }, slow)
 	simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 0, indexOfStrings) }, slow)
-	simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 16, index16) }, slow)
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 16, index16Of) }, slow)
 	if hasAVX2 {
-		simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 64, indexAVX2) }, slow)
+		simdtest.PairTwo(t, func(a, b []byte) uint64 { return search(a, b, 64, indexAVX2Of) }, slow)
 	}
 }
 
@@ -157,11 +173,11 @@ func TestIndexOften(t *testing.T) {
 			if got := IndexString(view(a), view(sep)); got != want {
 				t.Fatalf("IndexString with %d bytes at %d = %d; want %d", n, at, got, want)
 			}
-			if got := index16(a, sep); got != want {
+			if got := index16Of(a, sep); got != want {
 				t.Fatalf("index16 with %d bytes at %d = %d; want %d", n, at, got, want)
 			}
 			if hasAVX2 {
-				if got := indexAVX2(a, sep); got != want {
+				if got := indexAVX2Of(a, sep); got != want {
 					t.Fatalf("indexAVX2 with %d bytes at %d = %d; want %d", n, at, got, want)
 				}
 			}
@@ -212,6 +228,35 @@ func BenchmarkLastIndexByte(b *testing.B)        { benchByte(b, LastIndexByte, t
 func BenchmarkLastIndexByteGeneric(b *testing.B) { benchByte(b, LastIndexByteGeneric, true) }
 func BenchmarkCount(b *testing.B)                { benchByte(b, Count, false) }
 func BenchmarkCountGeneric(b *testing.B)         { benchByte(b, CountGeneric, false) }
+
+// A byte that is found early, at the place of the name among 64 bytes: what a
+// search costs where a few turns of a loop are enough.
+var early = [...]struct {
+	name string
+	at   int
+}{{"3-of-64", 3}, {"12-of-64", 12}}
+
+func benchFound(b *testing.B, f func(p []byte, c byte) int) {
+	for _, e := range early {
+		b.Run(e.name, func(b *testing.B) {
+			p := text(64)
+			defer free(p)
+			p[e.at] = 'z'
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(p, 'z'))
+			}
+		})
+	}
+}
+
+func stringFound(p []byte, c byte) int        { return IndexByteString(view(p), c) }
+func stringFoundGeneric(p []byte, c byte) int { return IndexByteStringGeneric(view(p), c) }
+
+func BenchmarkIndexByteFound(b *testing.B)              { benchFound(b, IndexByte) }
+func BenchmarkIndexByteFoundGeneric(b *testing.B)       { benchFound(b, IndexByteGeneric) }
+func BenchmarkIndexByteStringFound(b *testing.B)        { benchFound(b, stringFound) }
+func BenchmarkIndexByteStringFoundGeneric(b *testing.B) { benchFound(b, stringFoundGeneric) }
 
 // Compare of two slices that are the same, of two that differ in their last
 // byte, which is two passes of the runtime, and of two that differ in their
@@ -806,9 +851,9 @@ func TestLastIndexSIMD(t *testing.T) {
 	slow := func(a, b []byte) uint64 { return searchLast(a, b, 0, lastIndexPlain) }
 	simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 0, LastIndex) }, slow)
 	simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 0, lastIndexOfStrings) }, slow)
-	simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 16, lastIndex16) }, slow)
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 16, lastIndex16Of) }, slow)
 	if hasAVX2 {
-		simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 64, lastIndexAVX2) }, slow)
+		simdtest.PairTwo(t, func(a, b []byte) uint64 { return searchLast(a, b, 64, lastIndexAVX2Of) }, slow)
 	}
 }
 

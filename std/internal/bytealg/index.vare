@@ -30,9 +30,9 @@ func Index(a, b []byte) int {
 		// The number of places where b may start, less one.
 		if last := len(a) - len(b); last >= 15 {
 			if last >= 63 && hasAVX2 {
-				return indexAVX2(a, b)
+				return indexAVX2(view(a), view(b))
 			}
-			return index16(a, b)
+			return index16(view(a), view(b))
 		}
 	}
 	return IndexGeneric(a, b)
@@ -42,8 +42,11 @@ func Index(a, b []byte) int {
 // Requires 2 <= len(b) <= MaxLen.
 func IndexString(a, b string) int {
 	if simd.Enabled() {
-		if len(a)-len(b) >= 15 {
-			return Index(bytesOf(a), bytesOf(b))
+		if last := len(a) - len(b); last >= 15 {
+			if last >= 63 && hasAVX2 {
+				return indexAVX2(a, b)
+			}
+			return index16(a, b)
 		}
 	}
 	return IndexStringGeneric(a, b)
@@ -66,10 +69,11 @@ func Cutover(n int) int {
 // looked at and are not the answer. Where the two bytes match often and b
 // seldom does, the search of Rabin and Karp takes over, as in bytes.Index, so
 // that the time stays in proportion to the length of a.
-func index16(a, b []byte) int {
+func index16(a, b string) int {
 	n := len(b)
 	places := len(a) - n + 1
-	ends := a[n-1:]
+	data := bytesOf(a)
+	ends := data[n-1:]
 	first, last := simd.SplatU8x16(b[0]), simd.SplatU8x16(b[n-1])
 	fails := 0
 	for i := 0; ; i += 16 {
@@ -79,10 +83,10 @@ func index16(a, b []byte) int {
 			}
 			i = places - 16
 		}
-		m := simd.LoadU8x16(a[i:]).Eq(first).And(simd.LoadU8x16(ends[i:]).Eq(last)).Bits()
+		m := simd.LoadU8x16(data[i:]).Eq(first).And(simd.LoadU8x16(ends[i:]).Eq(last)).Bits()
 		for ; m != 0; m &= m - 1 {
 			k := i + bits.TrailingZeros32(uint32(m))
-			if view(a[k:k+n]) == view(b) {
+			if a[k:k+n] == b {
 				return k
 			}
 			fails++
@@ -95,7 +99,7 @@ func index16(a, b []byte) int {
 
 // indexRest goes on with the search of Rabin and Karp from the place i on,
 // none before it being the answer.
-func indexRest(a, b []byte, i int) int {
+func indexRest(a, b string, i int) int {
 	if i > len(a)-len(b) {
 		return -1
 	}
@@ -108,10 +112,11 @@ func indexRest(a, b []byte, i int) int {
 
 // indexAVX2 is index16 with 64 places in each turn, for 64 places or more.
 //vare:cpu avx2
-func indexAVX2(a, b []byte) int {
+func indexAVX2(a, b string) int {
 	n := len(b)
 	places := len(a) - n + 1
-	ends := a[n-1:]
+	data := bytesOf(a)
+	ends := data[n-1:]
 	first, last := simd.SplatU8x32(b[0]), simd.SplatU8x32(b[n-1])
 	fails := 0
 	for i := 0; ; i += 64 {
@@ -121,7 +126,7 @@ func indexAVX2(a, b []byte) int {
 			}
 			i = places - 64
 		}
-		p, q := a[i:i+64], ends[i:i+64]
+		p, q := data[i:i+64], ends[i:i+64]
 		m0 := simd.LoadU8x32(p).Eq(first).And(simd.LoadU8x32(q).Eq(last))
 		m1 := simd.LoadU8x32(p[32:]).Eq(first).And(simd.LoadU8x32(q[32:]).Eq(last))
 		if !m0.Or(m1).Any() {
@@ -129,7 +134,7 @@ func indexAVX2(a, b []byte) int {
 		}
 		for m := uint64(m0.Bits()) | uint64(m1.Bits())<<32; m != 0; m &= m - 1 {
 			k := i + bits.TrailingZeros64(m)
-			if view(a[k:k+n]) == view(b) {
+			if a[k:k+n] == b {
 				return k
 			}
 			fails++

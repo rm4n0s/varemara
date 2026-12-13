@@ -6,26 +6,27 @@ package bytealg
 import (
 	"math/bits"
 	"simd"
+	"unsafe"
 )
 
 // LastIndexByte returns the index of the last byte of s that is c, or -1.
 func LastIndexByte(s []byte, c byte) int {
 	if simd.Enabled() {
-		switch {
-		case len(s) < 16:
+		if len(s) < 16 {
 			for i := len(s) - 1; i >= 0; i-- {
 				if s[i] == c {
 					return i
 				}
 			}
 			return -1
-		case len(s) < 64:
-			return lastIndexByte16(s, c)
-		case hasAVX2:
-			return lastIndexByteAVX2(s, c)
-		default:
-			return lastIndexByte64(s, c)
 		}
+		if m := simd.LoadU8x16(s[len(s)-16:]).Eq(simd.SplatU8x16(c)).Bits(); m != 0 {
+			return len(s) - 17 + bits.Len32(uint32(m))
+		}
+		if len(s) == 16 {
+			return -1
+		}
+		return lastIndexByteRest(view(s), c)
 	}
 	return LastIndexByteGeneric(s, c)
 }
@@ -33,25 +34,47 @@ func LastIndexByte(s []byte, c byte) int {
 // LastIndexByteString is LastIndexByte for a string.
 func LastIndexByteString(s string, c byte) int {
 	if simd.Enabled() {
-		if len(s) >= 16 {
-			return LastIndexByte(bytesOf(s), c)
-		}
-		for i := len(s) - 1; i >= 0; i-- {
-			if s[i] == c {
-				return i
+		if len(s) < 16 {
+			for i := len(s) - 1; i >= 0; i-- {
+				if s[i] == c {
+					return i
+				}
 			}
+			return -1
 		}
-		return -1
+		// The last 16 bytes as an array, as in IndexByteString.
+		tail := (*[16]byte)(unsafe.Add(unsafe.Pointer(unsafe.StringData(s)), len(s)-16))
+		if m := simd.LoadU8x16(tail[:]).Eq(simd.SplatU8x16(c)).Bits(); m != 0 {
+			return len(s) - 17 + bits.Len32(uint32(m))
+		}
+		if len(s) == 16 {
+			return -1
+		}
+		return lastIndexByteRest(s, c)
 	}
 	return LastIndexByteStringGeneric(s, c)
 }
 
+// lastIndexByteRest is indexByteRest for the search from the end: the last 16
+// bytes of s have no c.
+func lastIndexByteRest(s string, c byte) int {
+	switch {
+	case len(s) < 64:
+		return lastIndexByte16(s, c)
+	case hasAVX2:
+		return lastIndexByteAVX2(s, c)
+	default:
+		return lastIndexByte64(s, c)
+	}
+}
+
 // lastIndexByte16 is indexByte16 from the end: the highest bit of a mask is
-// the last of its bytes. s has 16 bytes or more.
+// the last of its bytes. t has 16 bytes or more.
 //
 // i is the end of what is left. The last load is of the first 16 bytes: it
 // may meet bytes again that were looked at and are not c.
-func lastIndexByte16(s []byte, c byte) int {
+func lastIndexByte16(t string, c byte) int {
+	s := bytesOf(t)
 	want := simd.SplatU8x16(c)
 	for i := len(s); i >= 16; i -= 16 {
 		if m := simd.LoadU8x16(s[i-16:]).Eq(want).Bits(); m != 0 {
@@ -61,9 +84,10 @@ func lastIndexByte16(s []byte, c byte) int {
 	return bits.Len32(uint32(simd.LoadU8x16(s).Eq(want).Bits())) - 1
 }
 
-// lastIndexByte64 looks at 64 bytes in each turn. s has 64 bytes or more. The
+// lastIndexByte64 looks at 64 bytes in each turn. t has 64 bytes or more. The
 // last turn, for the bytes that are left at the front, takes the first 64.
-func lastIndexByte64(s []byte, c byte) int {
+func lastIndexByte64(t string, c byte) int {
+	s := bytesOf(t)
 	want := simd.SplatU8x16(c)
 	for i := len(s); ; i -= 64 {
 		if i < 64 {
@@ -81,10 +105,11 @@ func lastIndexByte64(s []byte, c byte) int {
 	}
 }
 
-// lastIndexByteAVX2 has 32 bytes in a vector and 128 in a turn. s has 32 bytes
+// lastIndexByteAVX2 has 32 bytes in a vector and 128 in a turn. t has 32 bytes
 // or more.
 //vare:cpu avx2
-func lastIndexByteAVX2(s []byte, c byte) int {
+func lastIndexByteAVX2(t string, c byte) int {
+	s := bytesOf(t)
 	want := simd.SplatU8x32(c)
 	i := len(s)
 	for ; i >= 128; i -= 128 {
