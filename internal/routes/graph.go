@@ -425,6 +425,10 @@ func (g *Graph) instance(fn *types.Func) *Node {
 // and nil otherwise.
 func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, root *Node, lits *int) {
 	callees := map[ast.Node]bool{} // the names that stand where a call names its function
+	// The function literals that are called where they stand, "defer
+	// func() { ... }()", and give no error: nothing else can call one, so
+	// it is no value, and the call runs nothing else.
+	direct := map[*ast.FuncLit]bool{}
 	flow := &passing{info: info}
 	flow.results(typ)
 	var resumes [][2]source.Pos // the blocks of the resume statements met so far
@@ -446,7 +450,9 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 			if sig, ok := info.TypeOf(x).(*types.Signature); ok {
 				lit.Tags = sig.Tags()
 				lit.Grows = sig.Grows()
-				g.valuesOf(sig).add(lit)
+				if !direct[x] {
+					g.valuesOf(sig).add(lit)
+				}
 			}
 			cur.below(lit)
 			g.walk(x.Type, nil, info, lit, root, lits)
@@ -475,6 +481,11 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 					}
 					g.AddBranch(cur, name)
 				}
+			}
+			if lit, ok := unparen(x.Fun).(*ast.FuncLit); ok && !mayPassOn(x, info) {
+				// The literal stands below cur, as every literal does.
+				direct[lit] = true
+				return true
 			}
 			from := cur
 			if inResume(x.Pos()) {

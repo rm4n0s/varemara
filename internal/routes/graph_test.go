@@ -1,6 +1,8 @@
 package routes_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/build"
@@ -266,5 +268,57 @@ func TestResumeTree(t *testing.T) {
 	}
 	if got := g.Routes(flush[0]); len(got) != 0 {
 		t.Errorf("routes: %q, want none", got)
+	}
+}
+
+// TestCalledLiteral: a function literal that is called where it stands runs
+// there and nowhere else (SPEC §16.1). It is no value that a call of a
+// function value could run, and its call runs no value.
+func TestCalledLiteral(t *testing.T) {
+	const program = `package main
+
+var n int
+
+func quiet() { n++ }
+
+func run(f func()) { f() }
+
+func late() { defer func() { n++ }() }
+
+func now() { func() { n++ }() }
+
+func main() {
+	run(quiet)
+	late()
+	now()
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(program), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g, diags := load(t, dir)
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	for _, tt := range []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{"the function value that is given", "run", "quiet", true},
+		{"a deferred literal is below its function", "late", "late.func1", true},
+		{"a called literal is below its function", "now", "now.func1", true},
+		{"a deferred literal is no value", "run", "late.func1", false},
+		{"a called literal is no value", "run", "now.func1", false},
+		{"deferring a literal runs no value", "late", "quiet", false},
+		{"calling a literal runs no value", "now", "quiet", false},
+		{"nor another literal", "now", "late.func1", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := g.Calls(tt.a, tt.b); got != tt.want {
+				t.Errorf("%s -> %s: %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
 	}
 }
