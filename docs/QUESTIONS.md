@@ -3331,3 +3331,27 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** `version` is "1.3" or "1.2"; `suite` is the name as `CipherSuiteName` writes it; `server` is the name that went over the wire (SNI), so "" for an address, on both sides; `resumed` is always false, and stays in the leaf for the day when there are tickets. A server's `server` is what the client sent, which anybody can choose.
 
 **If you choose otherwise.** A client could write `Config.ServerName`, which for an address is that address: then the two sides of a connection would differ.
+
+## 262. `Server.Close` and `Shutdown` do not end the threads of the connections (2026-12-13, step 26.6)
+
+**The question.** Task 4 of step 26.6 says that `Server.Shutdown` and `Server.Close` end the threads of the connections before they return, and that a port which does not do that is a mistake to fix there. SPEC §17.5 says the opposite since the review of M22 (the question "Which call of a Server ends its threads"): only `Free` waits, since a handler may call `Close`.
+
+**What I chose.** The spec, which decides when the two disagree: nothing changed. The threads of the connections now grow `conn.serve.Received` and `conn.serve.Sent` on the tree of the function that called `Serve`, so a tree may be freed behind `Server.Free` only, or behind `httptest.Server.Free`. `net/http/PORT.md` says so.
+
+**If you choose otherwise.** `Shutdown` could wait for the threads of the connections that it has closed itself and for no hijacked one, and `Close` cannot wait without a way to know that it is called by a handler.
+
+## 263. When a request has its `Sent` (2026-12-13, step 26.6)
+
+**The question.** The step asks for `Transport.RoundTrip.Sent` and `Received`. A request is written before the response is read, by the thread of `RoundTrip` or, for a large or unknown body, by a thread of its own, and `RoundTrip` can fail between the two.
+
+**What I chose.** `Sent` grows as soon as the request is written, so a request that no response came for has `Sent` and no `Received`. `persistConn.roundTrip` is split for that: `persistConn.send` writes, `roundTrip` reads, and the error of a write now has `persistConn.send` in its route. A request that a thread of its own writes has its `Sent` when the response is there, and none when no response comes: the thread that writes is no `RoundTrip`, and a leaf of it would have another route. A request that is tried again has a `Sent` for each time it was written.
+
+**If you choose otherwise.** `Sent` could grow only beside `Received`, when `RoundTrip` succeeds, and then the two say the same thing about when.
+
+## 264. The values of the outcomes of HTTP, and what of it has no leaf (2026-12-13, step 26.6)
+
+**The question.** The step gives the names of the values and forbids the query, the user, the password, headers, cookies and bodies. It does not say which host a request has, what `bytes` of a server is, or which requests of a server and which answers have leaves.
+
+**What I chose.** `host` is `URL.Host`: the field `Request.Host` is a header. `path` is `URL.Path`, decoded, so what a program puts into a path (a token in a link) is in the tree. `bytes` of `conn.serve.Sent` counts the body that the handler wrote, without the header or the framing of chunks, 0 for a `HEAD`. A request that the server refuses before a handler (400, 431, 501, 503, 417) has no leaf, and neither has a hijacked connection's response or a response that could not be written. `Reused` has no value. A `RoundTripper` of another protocol has neither `Sent` nor `Received`.
+
+**If you choose otherwise.** `path` could be left out, or the answers of the server itself could have a `Sent` with their status.

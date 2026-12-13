@@ -472,9 +472,13 @@ func (t *Transport) alternateRoundTripper(req *Request) RoundTripper {
 // the response, and later every Read of the Body: the one of the thread that
 // reads.
 //
+// A tree that records gets Reused for a connection that is taken from the pool,
+// Sent when the request is written, and Received when the response is there
+// (SPEC §17.5).
+//
 // Allocates: the response is memory of a, which [Response.Free] gives back. It has
 // to be freed before the Request is, and before the Transport.
-func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, InvalidHeader, InvalidTrailer, UnsupportedScheme, InvalidMethod, NoHost, UnsupportedProxy, CannotRewind, ServerClosed, HeaderTooLarge, Timeout {
+func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, InvalidHeader, InvalidTrailer, UnsupportedScheme, InvalidMethod, NoHost, UnsupportedProxy, CannotRewind, ServerClosed, HeaderTooLarge, Timeout grows Sent, Received, Reused {
 	if req.URL == nil {
 		_ = req.closeBody()
 		fail NilURL("http: nil Request.URL")
@@ -578,9 +582,26 @@ func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator)
 			fail err
 		}
 		reused := pc.reused
-		how := nothingWrong
-		resp, err := pc.roundTrip(req, rewind, &how, a)
+		if reused {
+			grow Reused()
+		}
+		how := otherFailure
+		var resp *Response
+		sent, err := pc.send(req, rewind)
 		if err == nil {
+			// A value never has the query or the user of the URL.
+			if sent {
+				grow Sent(method: valueOrDefault(req.Method, "GET"), host: req.URL.Host, path: req.URL.Path)
+			}
+			resp, err = pc.roundTrip(req, &how, a)
+		}
+		if err == nil {
+			// A request that a thread of its own writes, or one whose writing
+			// broke off, was answered all the same.
+			if !sent {
+				grow Sent(method: valueOrDefault(req.Method, "GET"), host: req.URL.Host, path: req.URL.Path)
+			}
+			grow Received(status: resp.StatusCode, bytes: resp.ContentLength)
 			return resp
 		}
 		if !reused || !shouldRetryRequest(req, how) {
@@ -1498,6 +1519,11 @@ type outgoing struct {
 	body   trackedBody
 	expect bool // whether the body waits for 100 Continue
 
+	// What send leaves for roundTrip. The thread does not touch these.
+	before        int64 // nwrite of the connection before the request
+	werr          error // of a request that send has written itself
+	requestedGzip bool  // Accept-Encoding: gzip is the Transport's own
+
 	// The thread that writes, when there is one. The other fields are its own
 	// until it was joined.
 	thread   *thread.Thread
@@ -1645,11 +1671,10 @@ func (b *trackedBody) Close() cant {
 	}
 }
 
-// roundTrip sends a request and reads the header of the response. The connection
-// goes with the Body of the response, and is closed when roundTrip fails: how then
-// says whether another attempt makes sense.
-func (pc *persistConn) roundTrip(req *Request, rewind bool, how *failure, a mem.Allocator) *Response cant {
-	*how = otherFailure
+// send writes a request on pc, or starts the thread that writes it, and
+// roundTrip then reads the response. It reports whether the request is written
+// already. When it fails, the connection is closed.
+func (pc *persistConn) send(req *Request, rewind bool) (sent bool) cant {
 	t := pc.t
 	out := &pc.out
 	*out = outgoing{pc: pc, req: *req}
@@ -1677,7 +1702,6 @@ func (pc *persistConn) roundTrip(req *Request, rewind bool, how *failure, a mem.
 	// own value for Accept-Encoding. We only attempt to
 	// uncompress the gzip stream if we were the layer that
 	// requested it.
-	requestedGzip := false
 	if !t.DisableCompression &&
 		req.Header.Get("Accept-Encoding") == "" &&
 		req.Header.Get("Range") == "" &&
@@ -1694,7 +1718,7 @@ func (pc *persistConn) roundTrip(req *Request, rewind bool, how *failure, a mem.
 		// We don't request gzip if the request is for a range, since
 		// auto-decoding a portion of a gzipped document will just fail
 		// anyway. See https://golang.org/issue/8923
-		requestedGzip = true
+		out.requestedGzip = true
 		out.setExtra("Accept-Encoding", "gzip")
 	}
 	if t.DisableKeepAlives &&
@@ -1707,18 +1731,34 @@ func (pc *persistConn) roundTrip(req *Request, rewind bool, how *failure, a mem.
 	// Write the request concurrently with waiting for a response,
 	// in case the server decides to reply before reading our full
 	// request body.
-	startBytesWritten := pc.nwrite
-	var werr error
+	out.before = pc.nwrite
 	if n := out.req.outgoingLength(); !out.expect && 0 <= n && n <= smallBody {
-		werr = out.write()
-		if werr != nil {
+		out.werr = out.write()
+		if out.werr != nil {
 			breakOff(pc.conn)
 		}
-	} else if err := out.start(); err != nil {
+		return out.werr == nil
+	}
+	if err := out.start(); err != nil {
 		_ = out.req.closeBody()
 		pc.close()
 		fail err
 	}
+	return false
+}
+
+// roundTrip reads the header of the response to the request that send has
+// written, or is writing. The connection goes with the Body of the response, and
+// is closed when roundTrip fails: how then says whether another attempt makes
+// sense.
+func (pc *persistConn) roundTrip(req *Request, how *failure, a mem.Allocator) *Response cant {
+	*how = otherFailure
+	t := pc.t
+	out := &pc.out
+	startBytesWritten := out.before
+	requestedGzip := out.requestedGzip
+	werr := out.werr
+	out.werr = nil
 
 	if pc.watcher == nil {
 		pc.readLimit = t.maxHeaderResponseSize() // else rest has set it

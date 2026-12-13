@@ -110,6 +110,35 @@ Errors of `url.ParseRequestURI`, `url.Parse`, `textproto.Reader.ReadMIMEHeader`,
 - `StatusText` does not allocate: the texts are constants.
 - `Request.Write` and `Response.Write` need a kilobyte on the stack, and `context.temp` for a header that is larger. A body is copied through 32 KB of the stack, where Go has a pool of buffers.
 
+## Outcomes
+
+A tree that records (SPEC §10.4) gets a leaf for each step of the protocol (SPEC §17.5): a request that was sent or received, a response, a redirect. The connections below are on the tree through `net` and `crypto/tls`, with their bytes.
+
+**The client.** `Sent` grows in `Transport.RoundTrip` when the request is written, before the response is read, so a request that no response came for has its `Sent` and no `Received`. A request with a body of more than 4 KB, of unknown length or with `Expect: 100-continue` is written by a thread of its own, and one whose writing broke off may be answered all the same: their `Sent` grows when the response is there, and they have none when no response comes. A request that is tried again on another connection was sent again, and has a `Sent` for each attempt that was written. `Received` grows when `RoundTrip` has the response; a status that says failure is a response like any other. A `RoundTripper` of another protocol (`RegisterProtocol`, `NewFileTransport`) has neither.
+
+**The server.** `Received` and `Sent` grow in `conn.serve`, which the thread of a connection runs, around the handler: the outcomes of a handler stand under `conn.serve`, between the two. A request that the server answers itself (400, 431, 501, 503 for a server that is full, 417 for an `Expect` that it does not know) has neither. A connection that a handler has hijacked, and a response that could not be written, have no `Sent`. The thread of a connection records with the tree of the function that called `Serve`, and its routes start there, `Server.Serve->Server.newConn->conn.serve`. `Server.Free` waits for these threads, and a tree may be freed behind it; `Close` and `Shutdown` do not wait (SPEC §17.5). A client may have its response before the thread of the server has grown `Sent`: ask the tree behind `Server.Free`.
+
+**No value is content.** `host` and `path` are those of the URL, without its query, its user and its password; never a header, a cookie or a body. A path is as the program or the client wrote it, decoded: what a program puts into a path is in the tree.
+
+### Outcomes
+
+| Function | Outcome | Values |
+|---|---|---|
+| `Transport.RoundTrip` | `Reused` | none. A connection was taken from the pool for the request that follows |
+| `Transport.RoundTrip` | `Sent` | `method`, "GET" for an empty one; `host`: `URL.Host`, not the field `Host` of the request, which is a header; `path`: `URL.Path` |
+| `Transport.RoundTrip` | `Received` | `status`; `bytes`: the `ContentLength` of the response, -1 when it names none |
+| `Client.Do` | `Redirected` | `status` of the response that sends the client on; `host`, `path`: where it goes on. A redirect that `CheckRedirect` does not follow, or that is one too many, has no leaf |
+| `Server.Serve` | `Serving` | `address`: of the listener |
+| `conn.serve` | `Received` | `method`; `path`: `URL.Path`; `remote`: the address of the client |
+| `conn.serve` | `Sent` | `status`; `bytes`: of the body that the handler wrote, without the header and the framing of chunks; 0 for a `HEAD` |
+
+### Grows nothing
+
+| Function | Calls | Why |
+|---|---|---|
+| `connReader.Read` | `runtime.Nanotime` | it reads a clock. The connection below grows what was read |
+| `bodyEOFSignal.Close` | `runtime.WaitFor` | it waits for a word of the program |
+
 ## SIMD
 
 Go has no assembly for this package. These functions look at every byte:
@@ -139,7 +168,7 @@ Go has no assembly for this package. These functions look at every byte:
 | `request_test.go` | 48, 8 benchmarks | 45 | `TestRequestClonePathValue` (`TestPathValueAndPattern` and `TestSetPathValue` clone); `TestWithContextNilURL`, `TestErrNotSupported` |
 | `http_test.go` | 5, 2 benchmarks | 2 | two tests of the tree of Go, and the one of the protocols |
 
-86 tests are Go's. 26 are of this port: 23 in `varemara_test.vare` (every tag with its route, the limits for a server, what tells one message from the next on a connection, the ends of a body, the waiting for a body, and who owns and frees what), `TestCookieLimit`, `TestParseSetCookieAttributes`, and `TestCloneNilURL` in place of `TestWithContextNilURL`. 114 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`). `gotext_test.vare` has no test: its functions put the text of Go's error together, which Go's tables compare. The program `testdata/run/22.6-messages` is a client and a server of a few lines over two pipes.
+86 tests are Go's. 26 are of this port: 23 in `varemara_test.vare` (every tag with its route, the limits for a server, what tells one message from the next on a connection, the ends of a body, the waiting for a body, and who owns and frees what), `TestCookieLimit`, `TestParseSetCookieAttributes`, and `TestCloneNilURL` in place of `TestWithContextNilURL`. 114 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`). `gotext_test.vare` has no test: its functions put the text of Go's error together, which Go's tables compare. The 4 tests of `varemara_outcomes_test.vare` are not from Go: a server and a client record, with a redirect, with requests that fail, with a large body and a `HEAD`, and over TLS, and ask the tree for the routes and the values; the dump of the first has no query, user, password, header, cookie or body. The program `testdata/run/22.6-messages` is a client and a server of a few lines over two pipes.
 
 **Compared with Go.** Once, with programs that are not kept: a program in Go and one in Varemara read the same 102000 generated texts: 42% requests, 38% responses (to `GET`, `HEAD` and `CONNECT`), cookies, and URLs for `NewRequest`. A third of the messages were damaged: bytes deleted, changed and put in, lines doubled and swapped, the end cut off. From each text both read up to four messages one after the other with a buffer of 64 bytes, and wrote every field, the body, the trailer and the text of every error. They wrote each message again with `Write` and `WriteProxy`, and parsed its two forms. 15000 of the texts also ran with gcc and the sanitizers. After every text the tracking allocator had no block. All results were the same but for these, which are meant:
 

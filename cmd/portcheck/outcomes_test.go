@@ -213,6 +213,9 @@ func TestOutcomesInOrder(t *testing.T) {
 		"net",
 		"crypto/tls",
 		"crypto/x509",
+		"net/http",
+		"net/http/httptest",
+		"net/http/httputil",
 	} {
 		t.Run(pkg, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer

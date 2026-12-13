@@ -381,7 +381,7 @@ func redirectBehavior(reqMethod string, resp *Response, ireq *Request) (redirect
 //
 // Allocates: the response, and the requests of the redirects, are memory of a,
 // which [Response.Free] gives back. The response is freed before req.
-func (c *Client) Do(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, HasRequestURI, TooManyRedirects {
+func (c *Client) Do(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, HasRequestURI, TooManyRedirects grows Redirected {
 	if req.URL == nil {
 		_ = req.closeBody()
 		req.freeHop()
@@ -483,6 +483,8 @@ func (c *Client) Do(req *Request, a mem.Allocator = context.allocator) *Response
 			next.freeHop()
 			fail TooManyRedirects("stopped after 10 redirects", n: n)
 		}
+		// Where it goes on, without the user and the query of the URL.
+		grow Redirected(status: resp.StatusCode, host: next.URL.Host, path: next.URL.Path)
 		req = next
 	}
 }

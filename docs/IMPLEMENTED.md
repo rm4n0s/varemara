@@ -3437,3 +3437,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`Shut`, not `Closed`** (`docs/QUESTIONS.md` 260).
   - **The values of `Done`** (261).
   - **Threads and timers** (task of the milestone): `crypto/tls` and `crypto/x509` start none. The roots of the system are read by the first `Verify` that needs them, on the thread and the tree of its caller.
+
+## 26.6 `net/http`
+
+- **Date:** 2026-12-13
+- **Branch:** stack/26.6
+- **Summary:** Requests and responses are on the tree: `Transport.RoundTrip.Reused`, `Sent` (`method`, `host`, `path`) and `Received` (`status`, `bytes`), `Client.Do.Redirected`, `Server.Serve.Serving` (`address`), and `conn.serve.Received` (`method`, `path`, `remote`) and `Sent` (`status`, `bytes`) around the handler, whose outcomes stand between the two. No value is a query, a user, a password, a header, a cookie or a body. For the routes, the loop of `conn.serveRequests` is in `conn.serve`, as in Go, and `persistConn.roundTrip` has `send` in front of it.
+- **Main files:** `std/net/http/{transport.vare,client.vare,server.vare,varemara_outcomes_test.vare,PORT.md}`, `std/README.md`, `cmd/portcheck/outcomes_test.go`.
+- **Tests:** 4 in `std/net/http/varemara_outcomes_test.vare`, written for this step: a server and a client with a redirect (every outcome by its route and values, the order on each side, the handler's outcome under `conn.serve`, the dump without the query, user, password, header, cookie and body), requests that fail, a large body and a `HEAD`, and TLS. `net/http`, `net/http/httptest` and `net/http/httputil` in `TestOutcomesInOrder`; the last two have no outcome of their own. The HTTP tests of M22 are unchanged. No cases ported from the two libraries.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (on the Go that changed) · tests of what the step touches, not the whole `go test ./...` (the machine was shared), without `-race`: `go test ./cmd/portcheck ./docs ./std`; `TestRun` of the programs `22.6-messages` and `examples/http` in every variant; `TestNoBareCant`, `TestThreadsHaveTsan`, `TestRecordingOfHandshake`; `varemara test` of `std/net/http`, `net/http/httptest` and `net/http/httputil` natively and with gcc under the sanitizers, and the 4 outcome tests under the thread sanitizer (clang) · native ✅ · gcc sanitizers ✅ · thread sanitizer ✅ (the outcome tests) · not run for the three packages: gcc and clang plain and `-release`, clang with `-sanitize`, the whole of them under the thread sanitizer
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **Task 4** is not done as written: `Close` and `Shutdown` wait for no thread, as SPEC §17.5 says (`docs/QUESTIONS.md` 262).
+  - **When `Sent` grows** (263), and **the values and what has no leaf** (264).
+  - **Threads and timers** (task of the milestone), looked at again with the new outcomes: the threads of the connections grow on the tree of `Serve` and `Server.Free` waits for them; the watcher of a server grows nothing; the idle timer of a `Transport` and the thread that reads an idle connection record nothing; the thread that writes a large request records its writes on the tree of that request and is joined with the response; the thread of a `NewFileTransport` is joined with its response.

@@ -1501,8 +1501,11 @@ func runConn(arg unsafe.Pointer) {
 	s.connDone() // the last use of s
 }
 
-// Serve a new connection.
-func (c *conn) serve() {
+// Serve a new connection. A tree that records gets Received for each request
+// that a handler is called for, and Sent when the response has gone out.
+//
+// (Go's serve defers its end; here it stands behind the loop, which breaks.)
+func (c *conn) serve() grows Received, Sent {
 	// The connection has no token but while a handler runs: what ends the waiting
 	// for the next request is the server, which breaks the connection off.
 	context.cancel = nil
@@ -1511,45 +1514,21 @@ func (c *conn) serve() {
 		c.remoteAddr = ra.String()
 	}
 
-	c.serveRequests()
-	if req := c.res.req; req != nil {
-		// Nothing more is read from the connection here, as in Go: what is left of
-		// the body belongs to who took the connection, who may have freed it by
-		// now, or the connection ends and nobody wants it.
-		req.own.abandon()
-		req.finish()
-		c.res.req = nil
-	}
-	if c.hijacked() {
-		return
-	}
-	_ = c.bufw.Flush()
-	_ = c.rwc.Close()
-	c.setState(StateClosed)
-}
-
-// A connectionStater is a connection that says what TLS it has.
-type connectionStater interface {
-	ConnectionState() tls.ConnectionState
-}
-
-func (c *conn) serveRequests() {
+	ready := true // whether requests can be read
 	if tlsConn, ok := c.rwc.(*tls.Conn); ok {
-		if !c.handshake(tlsConn) {
-			return
-		}
+		ready = c.handshake(tlsConn)
 	} else if cs, ok := c.rwc.(connectionStater); ok {
 		// Set Request.TLS if the conn is not a *tls.Conn, but implements
 		// ConnectionState.
 		c.tlsState, c.isTLS = cs.ConnectionState(), true
 	}
 
-	if d := c.server.readHeaderTimeout(); d > 0 {
+	if d := c.server.readHeaderTimeout(); d > 0 && ready {
 		_ = c.rwc.SetReadDeadline(time.Now().Add(d))
 	}
 	atEnd := c.startWatching
 
-	for {
+	for ready {
 		err := c.readRequest()
 		if c.r.remain != c.server.initialReadLimitSize() {
 			// If we read any bytes off the wire, we're active.
@@ -1557,18 +1536,18 @@ func (c *conn) serveRequests() {
 		}
 		if c.server.shuttingDown() {
 			free(err)
-			return
+			break
 		}
 		if err != nil {
 			c.refuse(err)
 			free(err)
-			return
+			break
 		}
 
 		// The server may have given the place of this connection to another one
 		// at this very moment: then no handler runs.
 		if !atomic.CompareAndSwapUint32(&c.phase, connAwaits, connServes) {
-			return
+			break
 		}
 
 		// Expect 100 Continue support
@@ -1584,7 +1563,7 @@ func (c *conn) serveRequests() {
 			}
 		} else if req.Header.get("Expect") != "" {
 			w.sendExpectationFailed()
-			return
+			break
 		}
 
 		// From now on the server looks whether the client goes away
@@ -1604,23 +1583,33 @@ func (c *conn) serveRequests() {
 		// in parallel even if their responses need to be serialized.
 		// But we're not going to implement HTTP pipelining because it
 		// was never deployed in the wild and the answer is HTTP/2.
+
+		// A value never has the query or the user of the URL.
+		grow Received(method: req.Method, path: req.URL.Path, remote: c.remoteAddr)
 		c.handle(w, req)
 		c.stopWatching()
 		if c.hijacked() {
 			w.disableWriteContinue(true)
-			return
+			break
 		}
 		w.finishRequest()
+		if !c.werr {
+			sent := w.written // bytes of the body
+			if req.Method == "HEAD" {
+				sent = 0 // none goes out
+			}
+			grow Sent(status: w.status, bytes: sent)
+		}
 		_ = c.rwc.SetWriteDeadline(time.Time{})
 		if !w.shouldReuseConnection() {
 			if w.requestBodyLimitHit || w.closedRequestBodyEarly() {
 				c.closeWriteAndWait()
 			}
-			return
+			break
 		}
 		atomic.StoreInt64(&c.since, runtime.Nanotime())
 		if !atomic.CompareAndSwapUint32(&c.phase, connServes, connAwaits) {
-			return
+			break
 		}
 		c.setState(StateIdle)
 		// The memory of the request and of the response is there for the next ones.
@@ -1635,7 +1624,7 @@ func (c *conn) serveRequests() {
 			// to the user without "Connection: close" and
 			// they might think they can send another
 			// request, but such is life with HTTP/1.1.
-			return
+			break
 		}
 
 		if d := c.server.idleTimeout(); d > 0 {
@@ -1651,7 +1640,7 @@ func (c *conn) serveRequests() {
 		c.r.setInfiniteReadLimit()
 		if peek, err := c.bufr.Peek(4); err != nil || len(peek) < 4 {
 			free(err)
-			return
+			break
 		}
 
 		if d := c.server.readHeaderTimeout(); d > 0 {
@@ -1660,6 +1649,25 @@ func (c *conn) serveRequests() {
 			_ = c.rwc.SetReadDeadline(time.Time{})
 		}
 	}
+	if req := c.res.req; req != nil {
+		// Nothing more is read from the connection here, as in Go: what is left of
+		// the body belongs to who took the connection, who may have freed it by
+		// now, or the connection ends and nobody wants it.
+		req.own.abandon()
+		req.finish()
+		c.res.req = nil
+	}
+	if c.hijacked() {
+		return
+	}
+	_ = c.bufw.Flush()
+	_ = c.rwc.Close()
+	c.setState(StateClosed)
+}
+
+// A connectionStater is a connection that says what TLS it has.
+type connectionStater interface {
+	ConnectionState() tls.ConnectionState
 }
 
 // abandon closes the body of a request without reading what is left of it. b may be
@@ -3126,7 +3134,7 @@ var testHookServerServe func(s *Server, l net.Listener) // used if non-nil
 // [cancel.Check]; the handlers that run have a child of that token. The connections
 // go on when Serve has returned, until [Server.Close], [Server.Shutdown] or
 // [Server.Free].
-func (s *Server) Serve(l net.Listener) cant ServerClosed {
+func (s *Server) Serve(l net.Listener) cant ServerClosed grows Serving {
 	ln := trackedListener{l: l}
 	if l == nil || !s.trackListener(&ln) {
 		if l != nil {
@@ -3140,6 +3148,14 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed {
 		fn(s, l)
 	}
 	try s.startWatcher()
+	if context.fate != nil {
+		var room scratch
+		address := ""
+		if at := l.Addr(); at != nil {
+			address = at.String(room.allocator())
+		}
+		grow Serving(address: address)
+	}
 
 	tempDelay := time.Duration(0) // how long to sleep on accept failure
 	for {

@@ -1,0 +1,339 @@
+// The outcomes of the package (SPEC §17.5): a test records, has a server and a
+// client on the loopback address, and asks the tree for the routes and the
+// values. Written for Varemara.
+
+package http
+
+import (
+	"bytes"
+	"destiny"
+	"io"
+	"net"
+	"strings"
+	"testing"
+	"thread"
+)
+
+// visit is the handler of the tests: "/old" goes on to "/new", which greets.
+func visit(w ResponseWriter, r *Request) grows Greeted {
+	if r.URL.Path == "/old" {
+		Redirect(w, r, "/new?token=NEXTSECRET", StatusFound)
+		return
+	}
+	grow Greeted()
+	w.Header().Set("Set-Cookie", "session=COOKIESECRET")
+	_, _ = io.WriteString(w, "BODYSECRET-down")
+}
+
+// leavesAlong returns the leaves along r, in the order in which they grew, as
+// their numbers in the tree, in context.temp.
+func leavesAlong(tree *destiny.Tree, r route) []int {
+	list := make([dynamic]int, context.temp)
+	for i := 0; i < tree.Len(); i++ {
+		if tree.At(i).HasRoute(r) {
+			list = append(list, i)
+		}
+	}
+	return list[:]
+}
+
+// textOf is the string value key of the leaf with the number i.
+func textOf(tree *destiny.Tree, i int, key string) string {
+	s, _ := tree.At(i).String(key)
+	return s
+}
+
+// numberOf is the number value key of the leaf with the number i, or -100.
+func numberOf(tree *destiny.Tree, i int, key string) int64 {
+	n, ok := tree.At(i).Int(key)
+	if !ok {
+		return -100
+	}
+	return n
+}
+
+// ordered fails the test unless the leaves grew in the order of the list.
+func ordered(t *testing.T, tree *destiny.Tree, what string, list []int) {
+	for i := 1; i < len(list); i++ {
+		if list[i-1] >= list[i] {
+			t.Errorf("%s did not happen in the order %v:\n%s", what, list, tree.String())
+			return
+		}
+	}
+}
+
+// send does the request and returns the status and the body, in context.temp.
+func send(t *testing.T, c *Client, req *Request) (int, string) {
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	defer res.Free()
+	var body bytes.Buffer
+	_, err = io.Copy(&body, res.Body)
+	if err != nil {
+		t.Fatalf("the body: %v", err)
+	}
+	s := strings.Clone(view(body.Bytes()), context.temp)
+	body.Free()
+	return res.StatusCode, s
+}
+
+// A server and a client, with a redirect: every step of the two is on the tree,
+// in the order of what happened on the one connection, and no query, user,
+// password, header, cookie or body is.
+func TestOutcomesClientServer(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	handler := HandlerFunc(visit)
+	cs := newServer(t, &handler)
+	running := true
+	defer func() {
+		if running {
+			cs.Free()
+		}
+	}()
+	addr := strings.Clone(cs.addr, context.temp)
+
+	// A GET with a query, a header and a cookie, which is redirected, and a
+	// POST with a user, a password and a body on the connection that is left.
+	get := newTestRequest(t, "GET", strings.Concat(context.temp, cs.url, "/old?token=QUERYSECRET"), nil)
+	defer get.Free()
+	get.Header.Set("Authorization", "Bearer HEADERSECRET")
+	get.Header.Set("Cookie", "session=JARSECRET")
+	if status, body := send(t, &cs.c, get); status != 200 || body != "BODYSECRET-down" {
+		t.Errorf("GET: %d %q", status, body)
+	}
+	up := strings.NewReader("BODYSECRET-up")
+	post := newTestRequest(t, "POST", strings.Concat(context.temp, "http://someuser:PASSSECRET@", addr, "/new"), &up)
+	defer post.Free()
+	if status, _ := send(t, &cs.c, post); status != 200 {
+		t.Errorf("POST: %d", status)
+	}
+	// The threads of the server end before the tree is asked.
+	running = false
+	cs.Free()
+
+	serving := leavesAlong(tree, Server.Serve.Serving)
+	sent := leavesAlong(tree, Transport.RoundTrip.Sent)
+	received := leavesAlong(tree, Transport.RoundTrip.Received)
+	reused := leavesAlong(tree, Transport.RoundTrip.Reused)
+	redirected := leavesAlong(tree, Client.Do.Redirected)
+	asked := leavesAlong(tree, conn.serve.Received)
+	answered := leavesAlong(tree, conn.serve.Sent)
+	greeted := leavesAlong(tree, visit.Greeted)
+	if len(serving) != 1 || len(sent) != 3 || len(received) != 3 || len(reused) != 2 || len(redirected) != 1 || len(asked) != 3 || len(answered) != 3 || len(greeted) != 2 {
+		t.Fatalf("the leaves:\n%s", tree.String())
+	}
+	if got := textOf(tree, serving[0], "address"); got != addr {
+		t.Errorf("Serving at %q, want %q", got, addr)
+	}
+	for i, want := range [][2]string{{"GET", "/old"}, {"GET", "/new"}, {"POST", "/new"}} {
+		if textOf(tree, sent[i], "method") != want[0] || textOf(tree, sent[i], "host") != addr || textOf(tree, sent[i], "path") != want[1] {
+			t.Errorf("request %d was sent as %s %s %s", i, textOf(tree, sent[i], "method"), textOf(tree, sent[i], "host"), textOf(tree, sent[i], "path"))
+		}
+		if textOf(tree, asked[i], "method") != want[0] || textOf(tree, asked[i], "path") != want[1] || !strings.HasPrefix(textOf(tree, asked[i], "remote"), "127.0.0.1:") {
+			t.Errorf("request %d was received as %s %s from %q", i, textOf(tree, asked[i], "method"), textOf(tree, asked[i], "path"), textOf(tree, asked[i], "remote"))
+		}
+		status := int64(200)
+		if i == 0 {
+			status = 302
+		}
+		if numberOf(tree, received[i], "status") != status || numberOf(tree, answered[i], "status") != status {
+			t.Errorf("response %d: received %d, sent %d, want %d", i, numberOf(tree, received[i], "status"), numberOf(tree, answered[i], "status"), status)
+		}
+		if n := numberOf(tree, answered[i], "bytes"); n <= 0 || n != numberOf(tree, received[i], "bytes") {
+			t.Errorf("response %d: %d bytes sent, %d received", i, n, numberOf(tree, received[i], "bytes"))
+		}
+	}
+	if numberOf(tree, answered[1], "bytes") != int64(len("BODYSECRET-down")) {
+		t.Errorf("%d bytes", numberOf(tree, answered[1], "bytes"))
+	}
+	r := redirected[0]
+	if numberOf(tree, r, "status") != 302 || textOf(tree, r, "host") != addr || textOf(tree, r, "path") != "/new" {
+		t.Errorf("redirected %d to %s %s", numberOf(tree, r, "status"), textOf(tree, r, "host"), textOf(tree, r, "path"))
+	}
+
+	// Each side in the order of what happened on the connection. Between the
+	// sides there is no order: they are two threads.
+	client := [9]int{sent[0], received[0], redirected[0], reused[0], sent[1], received[1], reused[1], sent[2], received[2]}
+	ordered(t, tree, "the client", client[:])
+	server := [9]int{serving[0], asked[0], answered[0], asked[1], greeted[0], answered[1], asked[2], greeted[1], answered[2]}
+	ordered(t, tree, "the server", server[:])
+
+	// The thread of the connection records under the Serve of the caller, and
+	// the outcome of a handler stands under conn.serve.
+	for _, i := range greeted {
+		leaf := tree.At(i)
+		if !leaf.HasRoute(Server.Serve->Server.newConn->conn.serve) || !leaf.HasRoute(conn.serve->conn.handle->serverHandler.ServeHTTP) {
+			t.Errorf("the handler's outcome: %s", leaf.Route())
+		}
+	}
+
+	var dump bytes.Buffer
+	defer dump.Free()
+	if err := tree.Dump(&dump); err != nil {
+		t.Fatalf("Dump: %v", err)
+	}
+	written := view(dump.Bytes())
+	for _, there := range []string{"/old", "/new", "Greeted"} {
+		if !strings.Contains(written, there) {
+			t.Errorf("the dump has no %s", there)
+		}
+	}
+	basic := basicAuth("someuser", "PASSSECRET", context.temp)
+	for _, secret := range []string{"SECRET", "token", "someuser", "Bearer", "session", basic} {
+		if strings.Contains(written, secret) {
+			t.Errorf("the dump has %q:\n%s", secret, written)
+		}
+	}
+}
+
+// What fails grows nothing. A request that nobody answers was sent and has no
+// Received.
+func TestOutcomesFailures(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	url := strings.Concat(context.temp, "http://", l.Addr().String(context.temp), "/gone")
+	th, err := thread.Start(func() cant {
+		c := try l.Accept()
+		defer c.Free()
+		var buf [4096]byte
+		_ = try c.Read(buf[:])
+		try c.Close()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	res, err := c.Get(url)
+	if err == nil {
+		res.Free()
+		t.Error("a server that answers nothing gave a response")
+	}
+	if err := th.Join(); err != nil {
+		t.Fatalf("the server: %v", err)
+	}
+	sent := leavesAlong(tree, Transport.RoundTrip.Sent)
+	if len(sent) != 1 || len(leavesAlong(tree, Transport.RoundTrip.Received)) != 0 {
+		t.Errorf("a request without an answer:\n%s", tree.String())
+	}
+
+	// Nobody listens: nothing was sent.
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := tree.Len()
+	res, err = c.Get(url)
+	if err == nil {
+		res.Free()
+		t.Error("a port that nobody listens on gave a response")
+	}
+	if len(leavesAlong(tree, Transport.RoundTrip.Sent)) != 1 || len(leavesAlong(tree, Transport.RoundTrip.Received)) != 0 {
+		t.Errorf("%d leaves before, then:\n%s", before, tree.String())
+	}
+
+	// A Serve that cannot serve.
+	server := Server{Memory: context.allocator}
+	defer server.Free()
+	if err := server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err = server.ListenAndServe()
+	if err == nil || len(leavesAlong(tree, Server.Serve.Serving)) != 0 {
+		t.Errorf("a server that is closed: %v\n%s", err, tree.String())
+	}
+}
+
+// A request that a thread of its own writes has its Sent before its Received,
+// once, and a HEAD has a response of no bytes.
+func TestOutcomesLargeBodyAndHead(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	handler := HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = io.WriteString(w, "done")
+	})
+	cs := newServer(t, &handler)
+	running := true
+	defer func() {
+		if running {
+			cs.Free()
+		}
+	}()
+	body := make([]byte, 64<<10, context.temp)
+	large := bytes.NewReader(body)
+	post := newTestRequest(t, "POST", strings.Concat(context.temp, cs.url, "/up"), &large)
+	defer post.Free()
+	if status, got := send(t, &cs.c, post); status != 200 || got != "done" {
+		t.Errorf("POST: %d %q", status, got)
+	}
+	head := newTestRequest(t, "HEAD", strings.Concat(context.temp, cs.url, "/up"), nil)
+	defer head.Free()
+	if status, got := send(t, &cs.c, head); status != 200 || got != "" {
+		t.Errorf("HEAD: %d %q", status, got)
+	}
+	running = false
+	cs.Free()
+
+	sent := leavesAlong(tree, Transport.RoundTrip.Sent)
+	received := leavesAlong(tree, Transport.RoundTrip.Received)
+	answered := leavesAlong(tree, conn.serve.Sent)
+	if len(sent) != 2 || len(received) != 2 || len(answered) != 2 {
+		t.Fatalf("the leaves:\n%s", tree.String())
+	}
+	order := [4]int{sent[0], received[0], sent[1], received[1]}
+	ordered(t, tree, "the client", order[:])
+	if numberOf(tree, received[1], "bytes") != 4 || numberOf(tree, answered[1], "bytes") != 0 {
+		t.Errorf("the HEAD: %d bytes named, %d sent", numberOf(tree, received[1], "bytes"), numberOf(tree, answered[1], "bytes"))
+	}
+}
+
+// Over TLS the handshakes are on the tree too, below the connection of each side.
+func TestOutcomesTLS(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	handler := HandlerFunc(visit)
+	cs := prepareServer(t, &handler)
+	cs.startTLS()
+	running := true
+	defer func() {
+		if running {
+			cs.Free()
+		}
+	}()
+	get := newTestRequest(t, "GET", strings.Concat(context.temp, cs.url, "/new"), nil)
+	defer get.Free()
+	if status, _ := send(t, &cs.c, get); status != 200 {
+		t.Errorf("GET: %d", status)
+	}
+	running = false
+	cs.Free()
+
+	for _, r := range []route{
+		Transport.dialConn->Transport.addTLS->Conn.Handshake.Done,
+		conn.serve->conn.handshake->Conn.Handshake.Done,
+		conn.serve.Received,
+		conn.serve.Sent,
+		Transport.RoundTrip.Received,
+	} {
+		if !tree.HasRoute(r) {
+			t.Errorf("no leaf along %s:\n%s", r, tree.String())
+		}
+	}
+}
