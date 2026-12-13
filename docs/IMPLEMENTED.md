@@ -3140,3 +3140,25 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Rows below the mark that stay**: `docs/QUESTIONS.md` 223.
   - **Cryptography and `hash/crc32`** keep the numbers of step 25.9.
   - **Tags and publishing** wait for the review of the milestone.
+
+## M25 review
+
+- **Date:** 2026-12-13
+- **Branch:** fix/m25-review
+- **Summary:** The review of the milestone found no wrong result. It found searches and other short calls slower than in 0.5.1, statements of SPEC §17.4 and §5.4 that the library does not hold to, and small things; the full run of the tests found one failure. Each was reproduced, or read in the code, before it was changed. None was answered instead of fixed.
+- **Fixed, with the test or the benchmark:**
+  - `TestUnmarshalMaxDepth` of `encoding/json` ran out of stack with clang, `-sanitize -no-simd`: the wrappers `scanWhile` and `unquote` were taken into the recursive decoder, each with a route frame that the address sanitizer gives stack of its own. Each is one function now (the test itself; `docs/QUESTIONS.md` 226).
+  - A search of a string that found its byte early took 18 to 25 ns through gcc and clang, where 0.5.1 took 2 to 9: the slice made of the string was written to memory in parts and read at once, and the vector function cost its calls. The first 16 bytes are compared before any call, and the functions of longer data take strings (`BenchmarkIndexByteFound`, `IndexByteStringFound`, `IndexOneByteFound`, `CutFound`; `docs/SIMD.md`, "Short calls").
+  - `adler32.Checksum` of less than 128 bytes paid a call for Go's loop, which doubled the time of 8 bytes through clang: the loop stands in `update` again (`BenchmarkChecksum`).
+  - `EqualFold` begins at 64 bytes, not at 32 (`BenchmarkEqualFold`).
+  - A native `-no-simd` build read a tar header in 14.2 us, 11.4 in 0.5.1: `bytealg.IndexNonASCII` did not ask `simd.Enabled` (`BenchmarkNextHeader` of `archive/tar`).
+  - SPEC §5.4 and §17.4 and the release notes say what a `-no-simd` build has the same, and no more: results, failures and routes of errors (`testdata/run/25.10-nosimd-routes`; `docs/QUESTIONS.md` 225). §17.4 no longer says that every ported function is kept unchanged, that every version is 1.5 times as fast and no short call slower, or that the tables of AES had no index that depends on the key (`docs/QUESTIONS.md` 222 to 224).
+  - Five programs with known answers of hashes and ciphers never ran with `-no-simd` or `-cpu avx2`: they have a file `simd`.
+  - `testing/simdtest` ended near 3257 bytes, below the 4032 bytes where counters of 8 bits are emptied: it compares about 16500 bytes too (`testdata/vtest/25.2-simdtest`).
+  - Text: `NOTICE` names xorshift64 and FNV-1a of the tests with vectors; `docs/SIMD.md` says that its numbers are of x86-64, what the versions cost a build, and that `indexAVX2` is not faster natively; `std/crypto/aes` promises nothing for arm64; step 36.7 measures again there; the loops written more than once are `docs/QUESTIONS.md` 227.
+- **Not fixed:** `bytes.Index` in fewer places than a vector has is slower than in 0.5.1 (22 and 51 ns through gcc for 16 bytes and a needle of 2); the review did not name it. A few other short calls stay 4 to 23 ns slower (`docs/SIMD.md`, "Short calls"; `docs/QUESTIONS.md` 222). Natively, a search for a byte that finds nothing in 17 to 63 bytes gives up much of what it had before the review (`docs/QUESTIONS.md` 223).
+- **Tests:** every variant of the tests of `internal/bytealg`, `bytes`, `strings`, `hash/adler32`, `unicode/utf16`, `archive/tar`, `encoding/json`, `regexp`, `crypto/aes` and `testdata/vtest/25.2-simdtest` (`TestVaremaraTests`); the packages with `testing/simdtest` natively; `testdata/run/25.10-nosimd-routes` and the five programs of the known answers in every variant (`TestRun`); `TestKernel`, `TestNoMemory`, `TestLibraryVariants`, `TestThreadsHaveTsan` and `TestThreadPackages`; `go test` of `docs`, `cmd/...` and `internal/{build,routes,types,lower,cgen}`. No Go file changed, so `gofmt`, `go vet` and `golangci-lint` have nothing new to look at.
+- **Deviations and follow-ups:**
+  - **The whole `go test ./...` was not run** by this review's fixes; the full run of the tests is made beside them.
+  - **The speeds** were measured on a machine with other work, at loads of 3 to 35, the old and the new in turns.
+  - **Not tried on arm64.**

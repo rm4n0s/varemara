@@ -2966,7 +2966,7 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 
 **If you choose otherwise.** Delete the version of the function; its ported loop is beside it under the name with `Generic`.
 
-**After the review of M25.** `EqualFold` of 64 bytes is 3 to 7 times as fast as the ported code, with `bytes` and `strings` and every backend. A search for a byte that finds it early is not 1.5 times as fast and cannot be: at 3 of 64 bytes `IndexByte` is 0.88 to 1.26 times as fast as the loop and `IndexByteString` 0.78 to 0.99, at 12 of 64 the two are 0.99 to 2.5 (`docs/SIMD.md`, `IndexByteFound`). I read the rule as above: a run of 3 or 12 bytes is no data of 64.
+**After the review of M25.** `EqualFold` of 64 bytes is 3 to 7 times as fast as the ported code, with `bytes` and `strings` and every backend. A search for a byte that finds it early is not 1.5 times as fast and cannot be: at 3 of 64 bytes `IndexByte` is 0.88 to 1.26 times as fast as the loop and `IndexByteString` 0.78 to 0.99, at 12 of 64 the two are 0.99 to 2.5 (`docs/SIMD.md`, `IndexByteFound`). I read the rule as above: a run of 3 or 12 bytes is no data of 64. The same change costs something natively where nothing is found in 17 to 63 bytes, since the first block is compared and then two or three calls follow: `IndexByte` of 32 bytes is 1.13 times and `LastIndexByte` 0.92 times as fast as the loop, where they were 2.75 and 2.91 times before the review. They are not slower than in 0.5.1 by more than the noise; I took this for the early hits of every backend and the strings of the C builds.
 
 ## 224. Where the ported loop of a version with vectors stands (2026-12-13, review of M25)
 
