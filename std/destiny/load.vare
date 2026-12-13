@@ -21,6 +21,21 @@ import (
 // Go's encoding/json.
 const nesting = 10000
 
+// maxTick is the last tick that a recording may name: a tree goes on
+// from it, and no number of the ticks behind it overflows. No game gets
+// there. farTick is what is wrong with a line that names a later one, or a
+// tick before the first one on the tape.
+const (
+	maxTick = 1 << 62
+	farTick = "a tick of a recording is out of range"
+)
+
+// onTape reports whether the tape can have the tick, and repeat more
+// ticks behind it.
+func onTape(tick, repeat int) bool {
+	return tick >= 0 && tick <= maxTick && repeat <= maxTick-tick
+}
+
 // A lineReader reads one value of a recording.
 type lineReader struct {
 	t    *Tree
@@ -484,6 +499,10 @@ func (r *lineReader) tapeList(list *[dynamic]taped, noList, noObject string) {
 		if one.more < 0 {
 			one.more = 0
 		}
+		if !onTape(one.tick, one.more) {
+			r.wrong(farTick)
+			return
+		}
 		*list = append(*list, one)
 	}
 }
@@ -641,6 +660,9 @@ func (r *lineReader) leafList() {
 		}
 		if !r.bad && (path < 0 || path >= len(r.paths) || r.paths[path] == nil) {
 			r.wrong("a leaf of a recording names a path that its line does not have")
+		}
+		if tick > maxTick {
+			r.wrong(farTick)
 		}
 		if r.bad {
 			r.release()
@@ -905,6 +927,9 @@ func (t *Tree) read(src io.Reader) (int, string) {
 // lines are put together: equal inputs on both sides of a dump are one
 // run again, and an input for a tick that an earlier line gave replaces
 // it.
+//
+// A line that names a tick past 1<<62, or a tick before the first one on
+// the tape, is no line of a recording: a tree could not go on from it.
 //
 // When the reader fails, or a line is not a line of a recording (the
 // last line of a game that crashed while writing, for example), Load

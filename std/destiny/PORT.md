@@ -11,6 +11,7 @@ The package is built up over the steps of milestone M10. This file lists what is
 - **Memory.** `NewTree(a)` takes an allocator, and `Free` gives the tree and its leaves back (SPEC §17.1). The library never frees.
 - **A leaf holds its metadata in a record of the runtime**, the one of an error without its steps, and not in a `map[string]any`: the values are those of `fail` (a bool, an integer, a float, a string, a tag). The getters come with step 10.3.
 - **The functions of the package are no steps** (`//vare:nostep`), as those of `thread` and `sync`.
+- **A tick is checked.** A line of a recording that names a tick past 1<<62, or a negative one on the tape, is wrong, and `FromJson` leaves out what names one; an input that replaces the inputs of earlier ticks does so run by run, where the library goes tick by tick. A text from outside cannot make the reading take longer than its length.
 
 ## Here (steps 10.1 to 10.9)
 

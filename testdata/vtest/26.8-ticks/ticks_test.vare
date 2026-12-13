@@ -1,0 +1,154 @@
+package ticks
+
+import (
+	"bytes"
+	"destiny"
+	"strings"
+	"testing"
+)
+
+// load reads line into a tree, and returns it with what was wrong.
+func load(t *testing.T, line string) (*destiny.Tree, string) {
+	var src bytes.Buffer
+	defer src.Free()
+	src.WriteString(line)
+	tree := destiny.NewTree()
+	err := tree.Load(&src)
+	if err == nil {
+		return tree, ""
+	}
+	why, _ := err.String("why")
+	return tree, strings.Clone(why, context.temp)
+}
+
+// An input that is given again for ticks that the tape has takes the
+// place of what they had. There may be more of them than a loop over
+// ticks could ever visit.
+func TestLongRepeat(t *testing.T) {
+	const line = `{"Paths":[],"Leaves":[],"Starts":[{"Value":0}],"Inputs":[{"Value":1},{"Tick":2,"Repeat":4,"Value":2},{"Tick":8,"Value":3},{"Tick":3,"Value":4},{"Repeat":1000000000000000,"Value":5},{"Tick":500,"Repeat":10,"Value":6}]}`
+	tree, why := load(t, line)
+	defer tree.Free()
+	if why != "" {
+		t.Fatal(why)
+	}
+	take := tree.TakeAt(0)
+	defer take.Free()
+	if take.Last != 1000000000000000 {
+		t.Errorf("Last = %d", take.Last)
+	}
+	tests := []struct{ tick, want int }{{0, 5}, {3, 5}, {8, 5}, {499, 5}, {500, 6}, {510, 6}, {511, 5}, {1000000000000000, 5}}
+	for _, tt := range tests {
+		got := 0
+		ok, err := take.ReadInput(tt.tick, &got)
+		if err != nil || !ok || got != tt.want {
+			t.Errorf("the input of tick %d is %d, %v, want %d", tt.tick, got, ok, tt.want)
+		}
+	}
+}
+
+// inputs returns the inputs of the ticks 0 to 11 of the tree, one byte
+// for each, "." for a tick without.
+func inputs(t *testing.T, tree *destiny.Tree) string {
+	take := tree.TakeAt(0)
+	defer take.Free()
+	text := [12]byte{}
+	for i := range text {
+		got := 0
+		ok, err := take.ReadInput(i, &got)
+		switch {
+		case err != nil:
+			t.Error(err)
+		case ok:
+			text[i] = byte('0' + got)
+		default:
+			text[i] = '.'
+		}
+	}
+	return strings.Clone(strings.FromBytes(text[:], context.temp), context.temp)
+}
+
+// Every way in which a run that is read lies over runs that are there.
+func TestOverlaps(t *testing.T) {
+	tests := []struct {
+		name string
+		last string // the input that is read behind the others
+		want string
+	}{
+		{"nothing more", "", "1111155.222."},
+		{"inside one run", `,{"Tick":2,"Value":9}`, "1191155.222."},
+		{"the end of one and the start of the next", `,{"Tick":4,"Repeat":1,"Value":9}`, "1111995.222."},
+		{"a whole run and more", `,{"Tick":4,"Repeat":4,"Value":9}`, "11119999922."},
+		{"all of them", `,{"Repeat":11,"Value":9}`, "999999999999"},
+		{"between two", `,{"Tick":7,"Value":9}`, "11111559222."},
+		{"behind the last", `,{"Tick":11,"Value":9}`, "1111155.2229"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			line := strings.Concat(context.temp, `{"Inputs":[{"Repeat":4,"Value":1},{"Tick":5,"Repeat":1,"Value":5},{"Tick":8,"Repeat":2,"Value":2}`, tt.last, `]}`)
+			tree, why := load(t, line)
+			defer tree.Free()
+			if why != "" {
+				t.Fatal(why)
+			}
+			if got := inputs(t, tree); got != tt.want {
+				t.Errorf("the inputs are %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+// A tick that no tree can have makes the line wrong: a negative one on the
+// tape, one that the ticks of a tree could not go on from, and a run that
+// would end at one.
+func TestTicksOutOfRange(t *testing.T) {
+	const path = `"Paths":[{"StackFrames":[{"FuncName":"f"}]}]`
+	tests := []struct {
+		name string
+		line string
+	}{
+		{"an input before the first tick", `{"Starts":[{"Tick":5}],"Inputs":[{"Tick":-3,"Value":1}]}`},
+		{"a start before the first tick", `{"Starts":[{"Tick":-1}]}`},
+		{"an input too far", `{"Inputs":[{"Tick":4611686018427387905,"Value":1}]}`},
+		{"a run that ends too far", `{"Inputs":[{"Tick":1,"Repeat":4611686018427387904,"Value":1}]}`},
+		{"a run that ends behind the largest number", `{"Inputs":[{"Tick":9223372036854775807,"Repeat":9223372036854775807,"Value":1}]}`},
+		{"a start too far", `{"Starts":[{"Tick":9223372036854775807}]}`},
+		{"a leaf too far", `{` + path + `,"Leaves":[{"Tag":"T","Path":0,"Tick":9223372036854775807}]}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree, why := load(t, tt.line)
+			defer tree.Free()
+			if why != "a tick of a recording is out of range" {
+				t.Errorf("why = %q", why)
+				return
+			}
+			if tree.Len() != 0 || tree.Tick() != 1 {
+				t.Error("the tree has something of the line")
+			}
+		})
+	}
+}
+
+// FromJson has no error to give: what is at a tick that no tree can have
+// is left out.
+func TestFromJsonOutOfRange(t *testing.T) {
+	var one destiny.StackFrame = destiny.StackFrame{FuncName: "f"}
+	frames := []destiny.StackFrame{one}
+	paths := []destiny.PathJson{{StackFrames: frames}}
+	leaves := []destiny.LeafJson{{Tag: "far", Tick: 9223372036854775807}, {Tag: "here", Tick: 3}}
+	starts := []destiny.StartJson{{Tick: -1}, {Tick: 9223372036854775807}}
+	inputs := []destiny.InputJson{{Tick: -3}, {Tick: 1, Repeat: 9223372036854775807}}
+	tj := destiny.TreeJson{Paths: paths, Leaves: leaves, Starts: starts, Inputs: inputs}
+	tree := destiny.FromJson(&tj)
+	defer tree.Free()
+	if tree.Len() != 1 || tree.At(0).Tag != "here" {
+		t.Errorf("%d leaves", tree.Len())
+	}
+	if takes := tree.Takes(); takes != nil {
+		t.Errorf("%d takes", len(takes))
+		destiny.FreeTakes(takes)
+	}
+	if n := tree.Tick(); n != 4 {
+		t.Errorf("Tick() = %d, want 4", n)
+	}
+}

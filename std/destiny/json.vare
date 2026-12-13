@@ -246,7 +246,9 @@ func boxed(l *Leaf, key string, arena *mem.Arena) any {
 // A value of the metadata is read whether it is a pointer, as ToJson
 // makes it, or the value itself: a bool, a number of any type, a string,
 // a route or a tag. A value of another kind is left out, and so is a
-// leaf whose Path is no path of the TreeJson, or a path without steps.
+// leaf whose Path is no path of the TreeJson, or a path without steps,
+// and what names a tick that no tree can have: a negative one on the tape,
+// or one past 1<<62.
 //
 // The leaves of the tree are read as those of a tree that Load returned.
 func FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree {
@@ -276,7 +278,7 @@ func FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree {
 	texts := make([dynamic]string, 0, 8, a)
 	for i := range tj.Leaves {
 		lj := &tj.Leaves[i]
-		if lj.Path < 0 || lj.Path >= len(paths) || paths[lj.Path] == nil {
+		if lj.Path < 0 || lj.Path >= len(paths) || paths[lj.Path] == nil || lj.Tick > maxTick {
 			continue
 		}
 		metas = metas[:0]
@@ -306,6 +308,9 @@ func FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree {
 	}
 	for i := range tj.Starts {
 		s := &tj.Starts[i]
+		if !onTape(s.Tick, 0) {
+			continue
+		}
 		t.setStart(tapeStart{tick: s.Tick, value: t.copyValue([]byte(s.Value))})
 	}
 	for i := range tj.Inputs {
@@ -313,6 +318,9 @@ func FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree {
 		more := in.Repeat
 		if more < 0 {
 			more = 0
+		}
+		if !onTape(in.Tick, more) {
+			continue
 		}
 		t.setInput(in.Tick, more, t.copyValue([]byte(in.Value)))
 	}

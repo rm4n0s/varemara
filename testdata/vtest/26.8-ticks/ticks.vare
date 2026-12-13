@@ -1,0 +1,4 @@
+// A recording may come from anywhere (step 26.8): the ticks that it names
+// are checked, and reading it takes time for its text and not for the
+// numbers that stand in it. The tests are in ticks_test.vare.
+package ticks

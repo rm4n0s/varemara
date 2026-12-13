@@ -116,24 +116,33 @@ func (tp *tape) insertRun(i int, r tapeRun) {
 }
 
 // clearInput takes the input of one tick away.
-func (t *Tree) clearInput(tick int) {
+func (t *Tree) clearInput(tick int) { t.clearInputs(tick, tick) }
+
+// clearInputs takes the inputs of the ticks from first to last away. It
+// works run by run, so how many ticks there are does not matter: a
+// recording may name more of them than a loop could visit.
+func (t *Tree) clearInputs(first, last int) {
 	tp := &t.tape
-	i, ok := runAt(tp.runs[:], tick)
-	if !ok {
-		return
-	}
-	switch r := tp.runs[i]; {
-	case r.more == 0:
-		t.freeValue(r.value)
-		copy(tp.runs[i:], tp.runs[i+1:])
-		tp.runs = tp.runs[:len(tp.runs)-1]
-	case tick == r.tick:
-		tp.runs[i].tick, tp.runs[i].more = r.tick+1, r.more-1
-	case tick == r.tick+r.more:
-		tp.runs[i].more--
-	default: // in the middle: two runs, each with the value for itself
-		tp.runs[i].more = tick - r.tick - 1
-		tp.insertRun(i+1, tapeRun{tick: tick + 1, more: r.tick + r.more - tick - 1, value: t.copyValue(r.value)})
+	i, _ := runAt(tp.runs[:], first) // the first run that does not end before first
+	for i < len(tp.runs) && tp.runs[i].tick <= last {
+		r := tp.runs[i]
+		end := r.tick + r.more
+		switch {
+		case r.tick >= first && end <= last: // all of it
+			t.freeValue(r.value)
+			copy(tp.runs[i:], tp.runs[i+1:])
+			tp.runs = tp.runs[:len(tp.runs)-1]
+		case r.tick < first && end > last: // the middle: two runs, each with the value for itself
+			tp.runs[i].more = first - 1 - r.tick
+			tp.insertRun(i+1, tapeRun{tick: last + 1, more: end - last - 1, value: t.copyValue(r.value)})
+			return
+		case r.tick < first: // its end
+			tp.runs[i].more = first - 1 - r.tick
+			i++
+		default: // its beginning
+			tp.runs[i].tick, tp.runs[i].more = last+1, end-last-1
+			return
+		}
 	}
 }
 
@@ -184,9 +193,7 @@ func (tp *tape) clearFailed(first, last int) {
 func (t *Tree) setInput(tick, more int, value []byte) {
 	tp := &t.tape
 	if n := len(tp.runs); n > 0 && tick <= tp.runs[n-1].tick+tp.runs[n-1].more {
-		for at := tick; at <= tick+more; at++ {
-			t.clearInput(at)
-		}
+		t.clearInputs(tick, tick+more)
 	}
 	tp.clearFailed(tick, tick+more)
 	if n := len(tp.runs); n > 0 {
