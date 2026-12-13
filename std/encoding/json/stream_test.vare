@@ -8,7 +8,6 @@ package json
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"mem"
 	"strings"
@@ -459,10 +458,10 @@ func wantSyntax(t *testing.T, name string, err error, want string) {
 		return
 	}
 	offset, _ := err.Int("offset")
-	got := fmt.Tprintf("%s: %d", err.Message, offset)
+	got := sprintf(context.temp, "%s: %d", err.Message, offset)
 	if char, ok := err.String("char"); ok {
 		where, _ := err.String("where")
-		got = fmt.Tprintf("%s %s %s: %d", err.Message, char, where, offset)
+		got = sprintf(context.temp, "%s %s %s: %d", err.Message, char, where, offset)
 	}
 	if got != want {
 		t.Errorf("%s:\n\tgot error:  %s\n\twant error: %s", name, got, want)
@@ -472,8 +471,8 @@ func wantSyntax(t *testing.T, name string, err error, want string) {
 func TestDecodeInStream(t *testing.T) {
 	long := strings.Repeat("a", 513)
 	defer strings.Free(long)
-	longJSON := fmt.Tprintf(`{ "%s" 1 }`, long)
-	longToken := fmt.Tprintf(`"%s"`, long)
+	longJSON := sprintf(context.temp, `{ "%s" 1 }`, long)
+	longToken := sprintf(context.temp, `"%s"`, long)
 	// The tokens are written one after the other with a | between them:
 	// what Decode reads starts with "=", and an error with "!".
 	tests := [...]struct {
@@ -499,7 +498,7 @@ func TestDecodeInStream(t *testing.T) {
 		{`{"obj": {"a": 1}}`, `{|"obj"|={"a":1}|}`},
 		{`{"obj": [{"a": 1}]}`, `{|"obj"|=[{"a":1}]|}`},
 		{` [{"a": 1} {"a": 2}] `, `[|={"a":1}|=!expected comma after array element: 11`},
-		{longJSON, fmt.Tprintf(`{|%s|=!expected colon after object key: 518`, longToken)},
+		{longJSON, sprintf(context.temp, `{|%s|=!expected colon after object key: 518`, longToken)},
 		{`{ "\a" }`, `{|!invalid character 'a' in string escape code: 3`},
 		{` \a`, `!invalid character '\\' looking for beginning of value: 1`},
 		{`,`, `!invalid character ',' looking for beginning of value: 0`},

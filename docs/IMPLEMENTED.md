@@ -3379,3 +3379,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`destiny.Dump` of the step is `Tree.Dump`:** the package has no function of that name.
   - **The command does not follow unexported functions**, prints a fourth kind of line and does not ask the six packages what they call (`docs/QUESTIONS.md` 245).
   - **For steps 26.3 to 26.6:** add the package to the list of `TestOutcomesInOrder` when it is in order; step 26.9 replaces the list by the table of `std/README.md`.
+
+## 26.2 `os`: files and directories
+
+- **Date:** 2026-12-13
+- **Branch:** stack/26.2
+- **Summary:** What `os` does to files and directories is on the tree: opening, reading, writing, closing, syncing, truncating, making, removing, renaming, linking, changing and listing, and `Pipe`, each grown behind the call of the layer that succeeded, with the name of the file and a number where there is one. The standard streams are files like any other. `RemoveAll` grows one leaf with the number of what is gone.
+- **Main files:** `std/os/{file.vare,dir.vare,path.vare,pipe.vare,varemara_outcomes_test.vare,PORT.md}`, `std/encoding/json/{marshaler_test.vare,stream_test.vare}`, `std/README.md`, `docs/SPEC.md` (§10.2, §17.5), `cmd/varemara/grows_test.go`, `testdata/run/26.2-stdout/`, `testdata/run/26.1-dump/`, `cmd/portcheck/outcomes_test.go`.
+- **Tests:** 14 in `std/os/varemara_outcomes_test.vare`, written for this step: every outcome by its route and values, a list of calls that fail and leave the tree empty, and what only reads; `testdata/run/26.2-stdout`; `os` in `TestOutcomesInOrder`. No cases ported from the two libraries. Two commits before the step, each with a test that fails without it: `Close` of a file of `os.DirFS` and of `http.Dir` freed the name before closing; and the call graph took the call of a function literal where it stands for a call of any function value (`internal/routes`, `TestCalledLiteral`). `TestGrows` cuts `game-main` to the two branches of the game; its golden file is unchanged.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (on the Go that changed) · tests of what the step touches, not the whole `go test ./...` (the machine was shared), without `-race`: `go test ./cmd/portcheck ./cmd/varemara ./internal/routes ./internal/types ./internal/build ./docs ./std`; `TestRun` of the programs `26.*`, `10.*`, `11.15`, `19.10`, `19.11`, `19.14` and the examples; `TestVaremaraTests` of `std/os`, `std/destiny/cmd/destiny` and `10.*`; `TestNoBareCant`, `TestThreadsHaveTsan`; `varemara test` of `std/encoding/json`, `std/net/http` and `std/testing/fstest`, natively and with gcc; with the native backend alone, the 108 programs of `testdata/run` and `examples` that reach `os` (built, run and compared) ✅. The tests of the other packages of the library were not run · C backend with gcc and clang ✅ · sanitizers ✅ · native backend gives the same ✅
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **`Shut`, not `Closed`** (`docs/QUESTIONS.md` 246); **the routes of `ReadFile`** (247); **the outcomes that are not as the step lists them** (248): five more, and no `ReadDir.Listed`.
+  - **Free a tree behind what was deferred before it** (249), and **what growing costs** (250), with the change of the tests of `encoding/json`.
+  - **`varemara grows` now draws the library** below a function that reaches it (251).
+  - **`RemoveAll` works in an unexported `removeTree`**, which sets `context.fate = nil` and is a step in the routes of the errors that `RemoveAll` passes on.
+  - **For step 26.3:** take the rows of `StartProcess`, `Process.Wait` and `Process.Signal` out of "Grows nothing" (the command says so when they grow).

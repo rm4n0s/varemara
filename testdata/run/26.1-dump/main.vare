@@ -34,7 +34,10 @@ func work(n int) grows Done {
 func record(tree *destiny.Tree, path string) cant {
 	f := try os.Create(path)
 	w := Watched{f}
-	defer func() { _ = w.f.Close() }()
+	defer func() {
+		context.fate = nil // the closing is not what is looked at here
+		_ = w.f.Close()
+	}()
 
 	context.fate = tree
 	work(1)
@@ -51,7 +54,10 @@ func record(tree *destiny.Tree, path string) cant {
 func show(tree *destiny.Tree, path string) cant {
 	f := try os.Open(path)
 	r := Watched{f}
-	defer func() { _ = r.f.Close() }()
+	defer func() {
+		context.fate = nil
+		_ = r.f.Close()
+	}()
 
 	context.fate = tree
 	read := try destiny.Load(&r)

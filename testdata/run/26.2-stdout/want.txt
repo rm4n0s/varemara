@@ -1,0 +1,6 @@
+hello
+and goodbye
+println is no write of the package os
+record->greet->Println->Fprintln->File.Write.Written /dev/stdout 6
+record->greet->File.WriteString->File.Write.Written /dev/stdout 12
+record->greet->File.WriteString->File.Write.Written /dev/stderr 20

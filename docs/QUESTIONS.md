@@ -3203,3 +3203,51 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** The command looks at the body of each function, its function literals included, and no further, as the step says. I tried following the unexported functions of the package as well: `time` went from 1 line to 38 and `net` from 1 to 40, nearly all of them lazy reads of the environment, of a clock or of a lock, so the rows would have been noise. What is lost: a helper that calls the layer and should grow is not named, and so whoever brings a package in order reads its unexported functions too. For `runtime`, `mem`, `sync`, `sync/atomic`, `destiny`, `testing` and `unsafe` the command prints a `grow` statement and nothing about calls. It prints one thing beside the three of the step: a function with a `grow` statement that still has a row in "Grows nothing". The form of the two tables is in `std/PORT-TEMPLATE.md`.
 
 **If you choose otherwise.** Following the helpers is a few lines in `cmd/portcheck/outcomes.go` (the uses of a function become a list, and a search through it), and every package then needs its rows for them.
+
+## 246. The outcome of `File.Close` cannot be `Closed` (2026-12-13, step 26.2)
+
+**The question.** Step 26.2 and SPEC §17.5 ask for `File.Close.Closed`. `File.Close` also fails with the tag `Closed` (Go's `ErrClosed`), and by §10.1 a name stands after `cant` or after `grows`, not after both. The same holds for `Close` of the connections and listeners of `net` (step 26.4) and of `tls.Conn` (step 26.5).
+
+**What I chose.** The outcome is `Shut`: `File.Close.Shut`. The tag of the error stays, since M26 changes no name of Go's and programs ask for it. SPEC §17.5 says so, for every `Close` of the kind; steps 26.4 and 26.5 should do the same. `tree.HasRoute(File.Close.Closed)` still compiles, as the route of an error, and is false for every tree.
+
+**If you choose otherwise.** Either another word, which is a change of one line in each `Close`, or a tag of one name in both lists, which is a change of the language: an expression `File.Close.Closed` would then have to mean one of the two.
+
+## 247. The steps of the routes of `ReadFile` (2026-12-13, step 26.2)
+
+**The question.** SPEC §17.5 drew `ReadFile->OpenFile.Opened` and `ReadFile->File.Close.Closed`, and the step asks a test for the first. `ReadFile` calls `Open`, as Go's does, and closes in a deferred function literal, which is a step of a route like any other.
+
+**What I chose.** `ReadFile` stays as it is, so its routes are `ReadFile->Open->OpenFile.Opened`, `ReadFile->File.Read.Read` and `ReadFile->ReadFile.func1->File.Close.Shut`, and its errors keep theirs. The drawing and the text of §17.5 are corrected.
+
+**If you choose otherwise.** `ReadFile` calls `OpenFile` itself and the routes of its errors change with it; for the close without the literal the language would need `defer f.Close()` of a call that can fail.
+
+## 248. What `os` grows that the step does not list, and what it lists that `os` does not grow (2026-12-13, step 26.2)
+
+**The question.** The step lists the outcomes. Five functions that call the layer and change something are not in the list, one function of the list calls no layer, and several outcomes of the list have no values.
+
+**What I chose.** By SPEC §17.5 and P62 the function that calls the layer grows: `File.Chmod.Changed`, `File.Chown.Changed`, `File.Chdir.Changed`, `Lchown.Changed` and `Truncate.Truncated` are added. `ReadDir` grows nothing, though the step names `ReadDir.Listed`: it calls `Open`, `File.ReadDir` and `Close`, and one listing is one leaf, `ReadDir->File.ReadDir.Listed`. Every outcome but `Pipe.Opened` has `name`; `Chmod` has `mode`, `Chown` has `uid` and `gid`; `Symlink` and `Link` have `from` and `to`. An empty read or write has no leaf, nor has a `RemoveAll` that removed nothing or a `Chtimes` with two zero times. `File.Seek` moves a position of the program and grows nothing. `StartProcess`, `Process.Wait` and `Process.Signal` have rows in "Grows nothing" until step 26.3 takes them.
+
+**If you choose otherwise.** Each is a line in `std/os` and a row in its `PORT.md`. For `ReadDir.Listed` it is a `grow` statement in `ReadDir`, and a listing then has two leaves.
+
+## 249. A call deferred before `defer tree.Free()` grows on a freed tree (2026-12-13, step 26.2)
+
+**The question.** A deferred call runs with the context of the moment it runs in. So a call that was deferred before `defer tree.Free()` runs after it, with `context.fate` still the freed tree. Until the library grew, a program had to grow something of its own there for that to matter. Now `defer os.RemoveAll(dir)` or `defer f.Close()` above the line that makes the tree is a use of freed memory: a test of this step that did so hung on the lock of the tree. Nothing warns of it.
+
+**What I chose.** Nothing changes in the language or in the library. SPEC §10.2 and `std/os/PORT.md` say to make the tree and defer its `Free` first, and the release notes too; the rule L6 of step 26.9 should say it.
+
+**If you choose otherwise.** `Tree.Free` could be made to leave the small head of the tree behind, marked as freed, so that a late `grow` does nothing: it costs a block for every tree that is never given back. Or the compiler gives every deferred call the `context.fate` of its `defer` statement, as it does the allocator of a deferred `free`: a late call then grows on the tree of the caller, which is right, and §11.1 gets a second exception.
+
+## 250. What it costs that `os` grows (2026-12-13, step 26.2)
+
+**The question.** A package with a `grow` statement has the package `destiny` without importing it (SPEC §10.3). So every program with `os`, and with it every program with `fmt`, now loads `destiny`, `encoding/json` and what they import, whether it records or not; `-no-fate` takes the statements out, not the package.
+
+**What I chose.** Accepted, as the owner asked for the outcomes (O39). Measured on this machine, under load, with an empty cache, native: a program that prints with `fmt` built in 0.41 s and now in 0.51 s, and is 19 KB larger (312 to 331 KB); one that reads a file with `os` 0.33 s and now 0.49 s, 11 KB larger (77 to 88 KB). A second thing: a test of a package that `destiny` imports cannot import `os` or `fmt` any more, which is a cycle. Only the tests of `encoding/json` did: they have a `sprintf` of their own now for the four verbs that they use. Step 26.3, where `thread` begins to grow, will meet the same in the tests of `sync/atomic`, which import `thread`. And `destiny.Never()` without arguments now lists the outcomes of the library that a program reaches, as §10.3 says: every outcome of the program.
+
+**If you choose otherwise.** The tape of `destiny` is what imports `encoding/json`: a tape that takes its JSON through a function that only a program with `Start` or `Input` links would take most of the cost away, and the cycle with it. `Never()` could leave out the outcomes of packages of the library.
+
+## 251. `varemara grows` draws the library too (2026-12-13, step 26.2)
+
+**The question.** `grows` draws every outcome that may be below a function, "by any call". With `os` growing, that is much of the library for a function that reaches it: a call through `io.Reader` has every reader of the program behind it. `varemara grows examples/outcomes main` was 40 lines and is 21112 (the list of its routes 5270), most of them below the `Read` of whatever reader `destiny.Load` is given. `World.Step` of the same program, which touches no file, is as before. It will grow further with steps 26.3 to 26.6.
+
+**What I chose.** The command is not changed. The golden file of `game-main` keeps the two branches of the game, unchanged, and the test cuts the others out of the drawing, after it asks that the library's are there. One thing that made every drawing large was a mistake of the call graph, and is fixed in a commit before the step: a function literal that is called where it stands (`defer func() { ... }()`, of which the library is full) was taken for a call of any function value of its type, so `World.Step` was 284 lines.
+
+**If you choose otherwise.** `grows` could leave out what grows in the packages of the library unless a flag asks for it, or draw a function once and name it afterwards. The graph could also leave out what `destiny.Load` and `Tree.Dump` call, since nothing grows there when a program runs.

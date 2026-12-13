@@ -1,0 +1,46 @@
+// The standard streams are files like any other (SPEC §17.5): a write to
+// os.Stdout or os.Stderr, by fmt too, is an outcome of File.Write with the
+// name of the stream and the number of bytes. The builtin println is of the
+// runtime and grows nothing, and a write of nothing reaches no file.
+package main
+
+import (
+	"destiny"
+	"fmt"
+	"os"
+)
+
+func greet() cant {
+	fmt.Println("hello")
+	_ = try os.Stdout.WriteString("and goodbye\n")
+	_ = try os.Stderr.WriteString("to the error output\n")
+	_ = try os.Stdout.WriteString("")
+	println("println is no write of the package os")
+}
+
+// show prints the value "name" and the number of bytes of each leaf.
+func show(tree *destiny.Tree) {
+	for i := 0; i < tree.Len(); i++ {
+		l := tree.At(i)
+		name, _ := l.String("name")
+		bytes, _ := l.Int("bytes")
+		println(l.Route(), name, bytes)
+	}
+}
+
+// record greets under a tree, and prints the tree behind it, when nothing
+// records any more.
+func record(tree *destiny.Tree) cant {
+	context.fate = tree
+	try greet()
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	if err := record(tree); err != nil {
+		println(err.Trace())
+		return
+	}
+	show(tree)
+}

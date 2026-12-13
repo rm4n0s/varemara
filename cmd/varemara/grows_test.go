@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -20,45 +22,50 @@ func TestGrows(t *testing.T) {
 	tests := []struct {
 		golden string // under testdata/grows, without ".txt"
 		args   []string
+		keep   []string // when set, the golden file has these branches below the function only
 	}{
 		// The game of step 10.9: the frame function, with a behaviour
 		// tree that one recursive function names with branch, and a
 		// door that opens below the function that kept the place.
-		{"game-step", []string{exampleData + "outcomes", "World.Step"}},
-		{"game-step-routes", []string{"-routes", exampleData + "outcomes", "World.Step"}},
-		{"game-hurt", []string{exampleData + "outcomes", "Orc.hurt"}},
-		{"game-hurt-routes", []string{"-routes", exampleData + "outcomes", "Orc.hurt"}},
+		{"game-step", []string{exampleData + "outcomes", "World.Step"}, nil},
+		{"game-step-routes", []string{"-routes", exampleData + "outcomes", "World.Step"}, nil},
+		{"game-hurt", []string{exampleData + "outcomes", "Orc.hurt"}, nil},
+		{"game-hurt-routes", []string{"-routes", exampleData + "outcomes", "Orc.hurt"}, nil},
 		// The function that plays the game twice: by any call, not only
-		// below the function that sets the tree.
-		{"game-main", []string{exampleData + "outcomes", "main"}},
+		// below the function that sets the tree. It also reads and writes
+		// the recording, and the library grows there (SPEC §17.5): the
+		// drawing has 21000 lines more, most of them below the Read of
+		// any reader of the library that destiny.Load may be given. The
+		// golden file has the two branches of the game.
+		{"game-main", []string{exampleData + "outcomes", "main"}, []string{"World.Step", "replay"}},
 		// A function below which nothing grows is its name alone, and
 		// has no route.
-		{"game-pad", []string{exampleData + "outcomes", "pad"}},
-		{"game-pad-routes", []string{"-routes", exampleData + "outcomes", "pad"}},
+		{"game-pad", []string{exampleData + "outcomes", "pad"}, nil},
+		{"game-pad-routes", []string{"-routes", exampleData + "outcomes", "pad"}, nil},
 		// One function below another.
-		{"outcomes-step", []string{runData + "10.1-outcomes", "World.Step"}},
-		{"outcomes-step-routes", []string{"-routes", runData + "10.1-outcomes", "World.Step"}},
+		{"outcomes-step", []string{runData + "10.1-outcomes", "World.Step"}, nil},
+		{"outcomes-step-routes", []string{"-routes", runData + "10.1-outcomes", "World.Step"}, nil},
 		// A generic function with a function literal, the function
 		// literals of two threads, and what a resume block calls, which
 		// stands below the function that kept the place.
-		{"roots-each", []string{runData + "10.1-roots", "Each"}},
-		{"roots-workers", []string{runData + "10.1-roots", "Game.workers"}},
-		{"roots-workers-routes", []string{"-routes", runData + "10.1-roots", "Game.workers"}},
-		{"roots-physics", []string{runData + "10.1-roots", "Game.physics"}},
+		{"roots-each", []string{runData + "10.1-roots", "Each"}, nil},
+		{"roots-workers", []string{runData + "10.1-roots", "Game.workers"}, nil},
+		{"roots-workers-routes", []string{"-routes", runData + "10.1-roots", "Game.workers"}, nil},
+		{"roots-physics", []string{runData + "10.1-roots", "Game.physics"}, nil},
 		// Names that branch gives: constants, and one that is not.
-		{"branch-guard", []string{runData + "10.2-branch", "Guard.update"}},
-		{"branch-guard-routes", []string{"-routes", runData + "10.2-branch", "Guard.update"}},
-		{"branch-think", []string{runData + "10.2-branch", "Brain.think"}},
-		{"branch-think-routes", []string{"-routes", runData + "10.2-branch", "Brain.think"}},
+		{"branch-guard", []string{runData + "10.2-branch", "Guard.update"}, nil},
+		{"branch-guard-routes", []string{"-routes", runData + "10.2-branch", "Guard.update"}, nil},
+		{"branch-think", []string{runData + "10.2-branch", "Brain.think"}, nil},
+		{"branch-think-routes", []string{"-routes", runData + "10.2-branch", "Brain.think"}, nil},
 		// A thread: the function literal that it runs stands below the
 		// function that started it, and the package thread is no step.
-		{"threads-main", []string{runData + "10.3-threads", "main"}},
-		{"threads-main-routes", []string{"-routes", runData + "10.3-threads", "main"}},
+		{"threads-main", []string{runData + "10.3-threads", "main"}, nil},
+		{"threads-main-routes", []string{"-routes", runData + "10.3-threads", "main"}, nil},
 		// Two packages, each with a tag Opened.
-		{"never-main", []string{runData + "10.6-never", "main"}},
-		{"never-main-routes", []string{"-routes", runData + "10.6-never", "main"}},
+		{"never-main", []string{runData + "10.6-never", "main"}, nil},
+		{"never-main-routes", []string{"-routes", runData + "10.6-never", "main"}, nil},
 		// A program without an outcome.
-		{"reader-copy", []string{runData + "7.8-reader", "Copy"}},
+		{"reader-copy", []string{runData + "7.8-reader", "Copy"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {
@@ -68,8 +75,16 @@ func TestGrows(t *testing.T) {
 				t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
 			}
 			file := filepath.Join(growsData, tt.golden+".txt")
+			got := stdout.String()
+			if tt.keep != nil {
+				// What the library grows below the function is there too.
+				if !strings.Contains(got, "── WriteFile\n") || !strings.Contains(got, "── [Written]\n") {
+					t.Errorf("no outcome of the library in the drawing")
+				}
+				got = keepBranches(got, tt.keep)
+			}
 			if *update {
-				if err := os.WriteFile(file, stdout.Bytes(), 0o644); err != nil {
+				if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
 					t.Fatal(err)
 				}
 				return
@@ -78,11 +93,51 @@ func TestGrows(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if stdout.String() != string(want) {
-				t.Errorf("output:\n%swant:\n%s", stdout.String(), want)
+			if got != string(want) {
+				t.Errorf("output:\n%swant:\n%s", got, want)
 			}
 		})
 	}
+}
+
+// keepBranches returns the drawing with those branches below its first
+// line only whose names are given, drawn as if there were no others.
+func keepBranches(drawing string, names []string) string {
+	lines := strings.SplitAfter(drawing, "\n")
+	var kept [][]string
+	keeping := false
+	for _, line := range lines[1:] {
+		name, head := strings.CutPrefix(line, "├── ")
+		if !head {
+			name, head = strings.CutPrefix(line, "└── ")
+		}
+		if head {
+			keeping = slices.Contains(names, strings.TrimSuffix(name, "\n"))
+			if keeping {
+				kept = append(kept, []string{name})
+			}
+			continue
+		}
+		// A line below a branch: four columns of the drawing, and then
+		// what the line says.
+		if keeping && line != "" {
+			runes := []rune(line)
+			kept[len(kept)-1] = append(kept[len(kept)-1], string(runes[4:]))
+		}
+	}
+	var out strings.Builder
+	out.WriteString(lines[0])
+	for i, branch := range kept {
+		head, indent := "├── ", "│   "
+		if i == len(kept)-1 {
+			head, indent = "└── ", "    "
+		}
+		out.WriteString(head + branch[0])
+		for _, line := range branch[1:] {
+			out.WriteString(indent + line)
+		}
+	}
+	return out.String()
 }
 
 // TestGrowsBackend gives the command each backend: the output is the one

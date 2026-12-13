@@ -206,6 +206,7 @@ func TestOutcomesInOrder(t *testing.T) {
 		"strings",
 		"bytes",
 		"encoding/json",
+		"os",
 	} {
 		t.Run(pkg, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer

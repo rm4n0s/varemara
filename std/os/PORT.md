@@ -175,13 +175,66 @@ A `File`, a `FileInfo` and a `DirEntry` hold no memory of their own.
 
 A path is copied to a buffer of 4096 bytes on the stack to get its final zero byte; a directory is read through a buffer of 8192 bytes on the stack.
 
+## Outcomes
+
+A tree that records (SPEC §10.4) gets a leaf for what the package did to files and directories (SPEC §17.5). A leaf grows behind the call of the layer that succeeded; a call that fails grows nothing. A value is the name of a file as the program gave it (`File.Name` for the methods of a `File`), a number or a mode, never what was read or written. A function that only calls others is a step in the routes of their leaves: `Open`, `Create`, `ReadFile`, `WriteFile`, `ReadDir`, `MkdirAll`, `MkdirTemp`, `CreateTemp`, `CopyFS`, the methods of `DirTree`. So `ReadFile` of a file that has something in it grows `ReadFile->Open->OpenFile.Opened`, `ReadFile->File.Read.Read` and `ReadFile->ReadFile.func1->File.Close.Shut` (the close is deferred in a function literal, which is a step).
+
+The standard input, output and error output are files like any other: a write to `os.Stdout`, by `fmt.Println` too, is `File.Write.Written` with the name `/dev/stdout`. The builtins `print` and `println` are of the runtime and grow nothing.
+
+**The name of a `File` must live while the file is used** (above, "Changed"): a tree that records copies it at each read, write and close.
+
+**`RemoveAll` grows one leaf.** It does its work in an unexported function, `removeTree`, which stops the recording below itself. That function is a step: an error that `RemoveAll` passes on has the route `RemoveAll->removeTree->Remove.Permission`, and `RemoveAll->Remove` is no part of it.
+
+**Free the tree behind what reaches the system.** A call that is deferred before `defer tree.Free()` runs after it, with the tree still in the context: `defer os.RemoveAll(dir)` above `tree := destiny.NewTree()` grows on a freed tree. Make the tree and defer its `Free` first (SPEC §10.2).
+
+### Outcomes
+
+| Function | Outcome | Values |
+|---|---|---|
+| `OpenFile` | `Opened` | `name`; `flag`: the flags `O_...` of the program |
+| `File.Read`, `File.ReadAt` | `Read` | `name`; `bytes`: how many were read. An empty read, and one that finds only the end, have no leaf |
+| `File.Write`, `File.WriteAt` | `Written` | `name`; `bytes`: how many were written. An empty write has no leaf |
+| `File.Close` | `Shut` | `name`. Not `Closed`, which is the tag of the error of a second `Close`, and a name stands after `cant` or after `grows` (SPEC §10.1) |
+| `File.Sync` | `Synced` | `name` |
+| `File.Truncate`, `Truncate` | `Truncated` | `name`; `size`: the new size |
+| `Mkdir` | `Created` | `name` |
+| `Remove` | `Removed` | `name` |
+| `RemoveAll` | `Removed` | `name`; `entries`: the files and directories that are gone, one leaf for all of them. Nothing removed, no leaf |
+| `Rename` | `Renamed` | `from`, `to` |
+| `Symlink`, `Link` | `Linked` | `from`: what the link names (`oldname`); `to`: the link that was made (`newname`) |
+| `Chmod`, `File.Chmod` | `Changed` | `name`; `mode`: the `FileMode` that the program gave |
+| `Chown`, `Lchown`, `File.Chown` | `Changed` | `name`; `uid`, `gid`: as the program gave them, -1 for one that stays |
+| `Chtimes` | `Changed` | `name`. Two zero times change nothing and have no leaf |
+| `Chdir`, `File.Chdir` | `Changed` | `name`: the directory |
+| `File.ReadDir` | `Listed` | `name` of the directory; `entries`: how many this call returned. A call with `n > 0` that finds the end fails and has no leaf |
+| `Pipe` | `Opened` | none: the two ends have no names of the program's (`File.Name` says "\|0" and "\|1") |
+
+### Grows nothing
+
+| Function | Calls | Why |
+|---|---|---|
+| `Stat`, `Lstat` | `runtime.FileStatAt` | it reads the program's own state: what the system says of a file |
+| `File.Stat` | `runtime.FileStatOf` | the same |
+| `Readlink` | `runtime.Readlink` | it reads the program's own state: what a link says |
+| `Getwd` | `runtime.FileStatAt`, `runtime.Getcwd` | it reads the program's own state |
+| `Environ`, `LookupEnv` | `runtime.NumEnv`, `runtime.Env` | it reads the program's own state: the environment |
+| `Getpid`, `Getppid` | `runtime.Getpid`, `runtime.Getppid` | it reads the program's own state |
+| `Getuid`, `Geteuid`, `Getgid`, `Getegid`, `Getgroups` | the functions of those names | it reads the program's own state |
+| `Getpagesize` | `runtime.PageSize` | it reads the program's own state |
+| `Hostname` | `runtime.Hostname` | it reads the program's own state. A name that is cut off is read from a file, which is on the tree as any file |
+| `File.Seek` | `runtime.FileSeek` | it moves the position of the open file, which is state of the program: nothing outside changes |
+| `Exit` | `runtime.Exit` | the program ends there: nothing can read a leaf afterwards |
+| `StartProcess` | `runtime.ProcessStart`, `runtime.FileStatAt` | step 26.3 grows `Started` here and takes this row away |
+| `Process.Wait` | `runtime.ProcessAwait`, `runtime.ProcessWait` | step 26.3 grows `Exited` here and takes this row away |
+| `Process.Signal` | `runtime.ProcessSignal` | step 26.3 grows `Signaled`, and `Process.Kill.Killed`, and takes this row away |
+
 ## SIMD
 
 Nothing in this package is a loop over bytes or numbers that vectors would help: the work is done by the system. Go has no assembly for the package. (`cpath` looks for a zero byte in a name, a few dozen bytes; it becomes a call of `bytealg.IndexByte` if a measurement of step 25.2 says so.)
 
 ## Tests
 
-132 tests, and six more in `std/testing/fstest` (below). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
+147 tests, and six more in `std/testing/fstest` (below). The 14 of `varemara_outcomes_test.vare` are not from Go: each records, does one thing and asks the tree for the outcome by its route and its values, and two check what grows nothing (a call that fails, and what only reads). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

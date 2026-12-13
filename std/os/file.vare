@@ -82,7 +82,8 @@ const (
 // It is safe to call Name after [Close].
 //
 // The name is a view of the string that the File was opened with, which
-// must live as long as the name is used.
+// must live as long as the name is used: a tree that records (SPEC §17.5)
+// copies it at each read, write and close of the File.
 func (f *File) Name() string { return f.name }
 
 // Stdin, Stdout, and Stderr are open Files pointing to the standard input,
@@ -201,7 +202,7 @@ func (f *File) Fd() uintptr {
 // It returns the number of bytes read.
 // At end of file, Read fails with EOF, which is [io.Reader]'s:
 // err.Tag == io.Reader.Read.EOF.
-func (f *File) Read(b []byte) (n int) cant EOF, Closed, Invalid, Failed {
+func (f *File) Read(b []byte) (n int) cant EOF, Closed, Invalid, Failed grows Read {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "read")
@@ -224,6 +225,9 @@ func (f *File) Read(b []byte) (n int) cant EOF, Closed, Invalid, Failed {
 	if n == 0 && len(b) > 0 {
 		fail EOF("EOF")
 	}
+	if n > 0 {
+		grow Read(name: f.name, bytes: n)
+	}
 	return n
 }
 
@@ -232,7 +236,7 @@ func (f *File) Read(b []byte) (n int) cant EOF, Closed, Invalid, Failed {
 // ReadAt returns fewer than len(b) bytes only at the end of the file; when
 // there is no byte at off, it fails with EOF. (In Go it returns the bytes
 // and io.EOF together.)
-func (f *File) ReadAt(b []byte, off int64) (n int) cant EOF, Closed, Invalid, NegativeOffset, Failed {
+func (f *File) ReadAt(b []byte, off int64) (n int) cant EOF, Closed, Invalid, NegativeOffset, Failed grows Read {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "read")
@@ -264,6 +268,9 @@ func (f *File) ReadAt(b []byte, off int64) (n int) cant EOF, Closed, Invalid, Ne
 		b = b[m:]
 		off += int64(m)
 	}
+	if n > 0 {
+		grow Read(name: f.name, bytes: n)
+	}
 	return n
 }
 
@@ -271,7 +278,7 @@ func (f *File) ReadAt(b []byte, off int64) (n int) cant EOF, Closed, Invalid, Ne
 // It returns the number of bytes written, len(b), or fails. The error of a
 // failure has the metadata "written": the bytes of this call that the system
 // took before it, which a program that tries again must not send again.
-func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed {
+func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed grows Written {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "write", written: n)
@@ -304,6 +311,9 @@ func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed {
 		}
 		n += m
 	}
+	if n > 0 {
+		grow Written(name: f.name, bytes: n)
+	}
 	return n
 }
 
@@ -313,7 +323,7 @@ func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed {
 //
 // If file was opened with the [O_APPEND] flag, WriteAt fails with
 // AppendMode.
-func (f *File) WriteAt(b []byte, off int64) (n int) cant Closed, Invalid, NegativeOffset, AppendMode, Failed {
+func (f *File) WriteAt(b []byte, off int64) (n int) cant Closed, Invalid, NegativeOffset, AppendMode, Failed grows Written {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "write", written: n)
@@ -345,6 +355,9 @@ func (f *File) WriteAt(b []byte, off int64) (n int) cant Closed, Invalid, Negati
 		b = b[m:]
 		off += int64(m)
 	}
+	if n > 0 {
+		grow Written(name: f.name, bytes: n)
+	}
 	return n
 }
 
@@ -375,7 +388,10 @@ func (f *File) Seek(offset int64, whence int) (ret int64) cant Closed, Invalid, 
 
 // Close closes the [File], rendering it unusable for I/O.
 // Close fails with Closed if it has already been called.
-func (f *File) Close() cant Closed, Invalid, Failed {
+//
+// A tree that records gets the outcome Shut. It cannot be named Closed, which
+// is the tag of the error of a second Close (SPEC §10.1).
+func (f *File) Close() cant Closed, Invalid, Failed grows Shut {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "close")
@@ -389,12 +405,13 @@ func (f *File) Close() cant Closed, Invalid, Failed {
 	if e != 0 && e != runtime.EINTR {
 		fail Failed("system error", op: "close", path: f.name, errno: e, text: errnoText(e))
 	}
+	grow Shut(name: f.name)
 }
 
 // Sync commits the current contents of the file to stable storage.
 // Typically, this means flushing the file system's in-memory copy
 // of recently written data to disk.
-func (f *File) Sync() cant Closed, Invalid, Failed {
+func (f *File) Sync() cant Closed, Invalid, Failed grows Synced {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "sync")
@@ -411,11 +428,12 @@ func (f *File) Sync() cant Closed, Invalid, Failed {
 	if e != 0 {
 		fail Failed("system error", op: "sync", path: f.name, errno: e, text: errnoText(e))
 	}
+	grow Synced(name: f.name)
 }
 
 // Truncate changes the size of the file.
 // It does not change the I/O offset.
-func (f *File) Truncate(size int64) cant Closed, Invalid, Failed {
+func (f *File) Truncate(size int64) cant Closed, Invalid, Failed grows Truncated {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "truncate")
@@ -432,11 +450,12 @@ func (f *File) Truncate(size int64) cant Closed, Invalid, Failed {
 	if e != 0 {
 		fail Failed("system error", op: "truncate", path: f.name, errno: e, text: errnoText(e))
 	}
+	grow Truncated(name: f.name, size: size)
 }
 
 // Chmod changes the mode of the file to mode.
 // A failure has the metadata "op" ("chmod"), "path", "errno" and "text".
-func (f *File) Chmod(mode FileMode) cant Closed, Invalid, Failed {
+func (f *File) Chmod(mode FileMode) cant Closed, Invalid, Failed grows Changed {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "chmod")
@@ -453,6 +472,7 @@ func (f *File) Chmod(mode FileMode) cant Closed, Invalid, Failed {
 	if e != 0 {
 		fail Failed("system error", op: "chmod", path: f.name, errno: e, text: errnoText(e))
 	}
+	grow Changed(name: f.name, mode: uint32(mode))
 }
 
 // Chmod changes the mode of the named file to mode.
@@ -461,7 +481,7 @@ func (f *File) Chmod(mode FileMode) cant Closed, Invalid, Failed {
 //
 // The mode's permission bits, [ModeSetuid], [ModeSetgid], and
 // [ModeSticky] are used.
-func Chmod(name string, mode FileMode) cant NotExist, Permission, Invalid, Failed {
+func Chmod(name string, mode FileMode) cant NotExist, Permission, Invalid, Failed grows Changed {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
 	if e == runtime.EINVAL {
@@ -483,12 +503,13 @@ func Chmod(name string, mode FileMode) cant NotExist, Permission, Invalid, Faile
 		}
 		fail Failed("system error", op: "chmod", path: name, errno: e, text: errnoText(e))
 	}
+	grow Changed(name: name, mode: uint32(mode))
 }
 
 // Truncate changes the size of the named file.
 // If the file is a symbolic link, it changes the size of the link's target.
 // A failure has the metadata "op" ("truncate"), "path", "errno" and "text".
-func Truncate(name string, size int64) cant NotExist, Permission, Invalid, Failed {
+func Truncate(name string, size int64) cant NotExist, Permission, Invalid, Failed grows Truncated {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
 	if e == runtime.EINVAL {
@@ -510,6 +531,7 @@ func Truncate(name string, size int64) cant NotExist, Permission, Invalid, Faile
 		}
 		fail Failed("system error", op: "truncate", path: name, errno: e, text: errnoText(e))
 	}
+	grow Truncated(name: name, size: size)
 }
 
 // Open opens the named file for reading. If successful, methods on
@@ -540,7 +562,7 @@ func Create(name string) File cant {
 //
 // The File keeps name as its name, as a view: the string must live as
 // long as [File.Name] is used.
-func OpenFile(name string, flag int, perm FileMode) File cant NotExist, Exist, Permission, Invalid, Failed {
+func OpenFile(name string, flag int, perm FileMode) File cant NotExist, Exist, Permission, Invalid, Failed grows Opened {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
 	if e == runtime.EINVAL {
@@ -565,13 +587,14 @@ func OpenFile(name string, flag int, perm FileMode) File cant NotExist, Exist, P
 		}
 		fail Failed("system error", op: "open", path: name, errno: e, text: errnoText(e))
 	}
+	grow Opened(name: name, flag: flag)
 	return File{fd: fd, state: fileOpen, name: name, appendMode: flag&O_APPEND != 0}
 }
 
 // Mkdir creates a new directory with the specified name and permission
 // bits (before umask).
 // A failure has the metadata "op" ("mkdir"), "path", "errno" and "text".
-func Mkdir(name string, perm FileMode) cant NotExist, Exist, Permission, Invalid, Failed {
+func Mkdir(name string, perm FileMode) cant NotExist, Exist, Permission, Invalid, Failed grows Created {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
 	if e == runtime.EINVAL {
@@ -595,11 +618,12 @@ func Mkdir(name string, perm FileMode) cant NotExist, Exist, Permission, Invalid
 		}
 		fail Failed("system error", op: "mkdir", path: name, errno: e, text: errnoText(e))
 	}
+	grow Created(name: name)
 }
 
 // Chdir changes the current working directory to the named directory.
 // A failure has the metadata "op" ("chdir"), "path", "errno" and "text".
-func Chdir(dir string) cant NotExist, Permission, Invalid, Failed {
+func Chdir(dir string) cant NotExist, Permission, Invalid, Failed grows Changed {
 	var buf pathBuf
 	p, e := cpath(dir, &buf)
 	if e == runtime.EINVAL {
@@ -617,13 +641,14 @@ func Chdir(dir string) cant NotExist, Permission, Invalid, Failed {
 		}
 		fail Failed("system error", op: "chdir", path: dir, errno: e, text: errnoText(e))
 	}
+	grow Changed(name: dir)
 }
 
 // Chown changes the numeric uid and gid of the named file.
 // If the file is a symbolic link, it changes the uid and gid of the link's target.
 // A uid or gid of -1 means to not change that value.
 // A failure has the metadata "op" ("chown"), "path", "errno" and "text".
-func Chown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed {
+func Chown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed grows Changed {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
 	if e == runtime.EINVAL {
@@ -645,12 +670,13 @@ func Chown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed
 		}
 		fail Failed("system error", op: "chown", path: name, errno: e, text: errnoText(e))
 	}
+	grow Changed(name: name, uid: uid, gid: gid)
 }
 
 // Lchown changes the numeric uid and gid of the named file.
 // If the file is a symbolic link, it changes the uid and gid of the link itself.
 // A failure has the metadata "op" ("lchown"), "path", "errno" and "text".
-func Lchown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed {
+func Lchown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed grows Changed {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
 	if e == runtime.EINVAL {
@@ -672,11 +698,12 @@ func Lchown(name string, uid, gid int) cant NotExist, Permission, Invalid, Faile
 		}
 		fail Failed("system error", op: "lchown", path: name, errno: e, text: errnoText(e))
 	}
+	grow Changed(name: name, uid: uid, gid: gid)
 }
 
 // Chown changes the numeric uid and gid of the named file.
 // A failure has the metadata "op" ("chown"), "path", "errno" and "text".
-func (f *File) Chown(uid, gid int) cant Closed, Invalid, Failed {
+func (f *File) Chown(uid, gid int) cant Closed, Invalid, Failed grows Changed {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "chown")
@@ -693,6 +720,7 @@ func (f *File) Chown(uid, gid int) cant Closed, Invalid, Failed {
 	if e != 0 {
 		fail Failed("system error", op: "chown", path: f.name, errno: e, text: errnoText(e))
 	}
+	grow Changed(name: f.name, uid: uid, gid: gid)
 }
 
 // Chtimes changes the access and modification times of the named
@@ -702,7 +730,7 @@ func (f *File) Chown(uid, gid int) cant Closed, Invalid, Failed {
 // The underlying filesystem may truncate or round the values to a
 // less precise time unit.
 // A failure has the metadata "op" ("chtimes"), "path", "errno" and "text".
-func Chtimes(name string, atime time.Time, mtime time.Time) cant NotExist, Permission, Invalid, Failed {
+func Chtimes(name string, atime time.Time, mtime time.Time) cant NotExist, Permission, Invalid, Failed grows Changed {
 	times := [4]int64{0, runtime.UTIME_OMIT, 0, runtime.UTIME_OMIT}
 	if !atime.IsZero() {
 		times[0], times[1] = atime.Unix(), int64(atime.Nanosecond())
@@ -731,12 +759,17 @@ func Chtimes(name string, atime time.Time, mtime time.Time) cant NotExist, Permi
 		}
 		fail Failed("system error", op: "chtimes", path: name, errno: e, text: errnoText(e))
 	}
+	// Two zero times leave the file as it is, and the system does not even
+	// look for it.
+	if !atime.IsZero() || !mtime.IsZero() {
+		grow Changed(name: name)
+	}
 }
 
 // Chdir changes the current working directory to the file,
 // which must be a directory.
 // A failure has the metadata "op" ("chdir"), "path", "errno" and "text".
-func (f *File) Chdir() cant Closed, Invalid, Failed {
+func (f *File) Chdir() cant Closed, Invalid, Failed grows Changed {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "chdir")
@@ -753,6 +786,7 @@ func (f *File) Chdir() cant Closed, Invalid, Failed {
 	if e != 0 {
 		fail Failed("system error", op: "chdir", path: f.name, errno: e, text: errnoText(e))
 	}
+	grow Changed(name: f.name)
 }
 
 // Rename renames (moves) oldpath to newpath.
@@ -761,7 +795,7 @@ func (f *File) Chdir() cant Closed, Invalid, Failed {
 // OS-specific restrictions may apply when oldpath and newpath are in different directories.
 // A failure has the metadata "op" ("rename"), "old", "new", "errno" and
 // "text" (it is a *LinkError in Go).
-func Rename(oldpath, newpath string) cant NotExist, Exist, Permission, Invalid, Failed {
+func Rename(oldpath, newpath string) cant NotExist, Exist, Permission, Invalid, Failed grows Renamed {
 	var oldBuf, newBuf pathBuf
 	from, e := cpath(oldpath, &oldBuf)
 	to, e2 := cpath(newpath, &newBuf)
@@ -801,12 +835,13 @@ func Rename(oldpath, newpath string) cant NotExist, Exist, Permission, Invalid, 
 		}
 		fail Failed("system error", op: "rename", old: oldpath, new: newpath, errno: e, text: errnoText(e))
 	}
+	grow Renamed(from: oldpath, to: newpath)
 }
 
 // Link creates newname as a hard link to the oldname file.
 // A failure has the metadata "op" ("link"), "old", "new", "errno" and
 // "text" (it is a *LinkError in Go).
-func Link(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Failed {
+func Link(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Failed grows Linked {
 	var oldBuf, newBuf pathBuf
 	from, e := cpath(oldname, &oldBuf)
 	to, e2 := cpath(newname, &newBuf)
@@ -834,6 +869,7 @@ func Link(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Fa
 		}
 		fail Failed("system error", op: "link", old: oldname, new: newname, errno: e, text: errnoText(e))
 	}
+	grow Linked(from: oldname, to: newname)
 }
 
 // Symlink creates newname as a symbolic link to oldname.
@@ -841,7 +877,7 @@ func Link(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Fa
 // if oldname is later created as a directory the symlink will not work.
 // A failure has the metadata "op" ("symlink"), "old", "new", "errno" and
 // "text" (it is a *LinkError in Go).
-func Symlink(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Failed {
+func Symlink(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Failed grows Linked {
 	var oldBuf, newBuf pathBuf
 	from, e := cpath(oldname, &oldBuf)
 	to, e2 := cpath(newname, &newBuf)
@@ -869,6 +905,7 @@ func Symlink(oldname, newname string) cant NotExist, Exist, Permission, Invalid,
 		}
 		fail Failed("system error", op: "symlink", old: oldname, new: newname, errno: e, text: errnoText(e))
 	}
+	grow Linked(from: oldname, to: newname)
 }
 
 // Readlink returns the destination of the named symbolic link.
@@ -908,7 +945,7 @@ func Readlink(name string, a mem.Allocator = context.allocator) string cant NotE
 
 // Remove removes the named file or (empty) directory.
 // A failure has the metadata "op" ("remove"), "path", "errno" and "text".
-func Remove(name string) cant NotExist, Exist, Permission, Invalid, Failed {
+func Remove(name string) cant NotExist, Exist, Permission, Invalid, Failed grows Removed {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
 	if e == runtime.EINVAL {
@@ -926,6 +963,7 @@ func Remove(name string) cant NotExist, Exist, Permission, Invalid, Failed {
 			}
 		}
 		if e == 0 {
+			grow Removed(name: name)
 			return
 		}
 		var e1 int
@@ -936,6 +974,7 @@ func Remove(name string) cant NotExist, Exist, Permission, Invalid, Failed {
 			}
 		}
 		if e1 == 0 {
+			grow Removed(name: name)
 			return
 		}
 

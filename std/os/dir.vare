@@ -71,7 +71,7 @@ func direntType(typ uint8) (FileMode, bool) {
 // are one block of a,
 // which the caller frees with free(entries, a). Nothing is allocated when
 // ReadDir fails or the list is empty.
-func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry cant EOF, Closed, Invalid, Failed {
+func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry cant EOF, Closed, Invalid, Failed grows Listed {
 	switch f.state {
 	case fileNone:
 		fail Invalid("invalid argument", op: "readdirent")
@@ -132,6 +132,7 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 		if n > 0 {
 			fail EOF("EOF")
 		}
+		grow Listed(name: f.name, entries: 0)
 		return nil
 	}
 
@@ -159,6 +160,7 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 	for i, r := range recs {
 		entries[i] = fs.NewDirEntry(unsafe.String((*byte)(unsafe.Add(text, r.start)), r.n), r.typ, dir, nil, entryInfo)
 	}
+	grow Listed(name: f.name, entries: len(entries))
 	return entries
 }
 

@@ -1,0 +1,599 @@
+// The outcomes of the package (SPEC §17.5), one test for each: it records,
+// does the thing in a temporary directory and asks the tree for the route
+// and the values. Written for Varemara.
+
+package os
+
+import (
+	"destiny"
+	"strings"
+	"testing"
+	"time"
+)
+
+// leafAt returns the one leaf of the tree along r.
+func leafAt(t *testing.T, tree *destiny.Tree, r route) *destiny.Leaf {
+	found := tree.Find(r)
+	defer free(found)
+	if len(found) != 1 {
+		t.Fatalf("%d leaves along %s, want 1:\n%s", len(found), r, tree.String())
+	}
+	return found[0]
+}
+
+// str and num are the values of a leaf, which must be there.
+func str(t *testing.T, l *destiny.Leaf, key string) string {
+	v, ok := l.String(key)
+	if !ok {
+		t.Errorf("%s has no string %s", l.Tag, key)
+	}
+	return v
+}
+
+func num(t *testing.T, l *destiny.Leaf, key string) int64 {
+	v, ok := l.Int(key)
+	if !ok {
+		t.Errorf("%s has no number %s", l.Tag, key)
+	}
+	return v
+}
+
+// named asks for the one leaf along r and for its value "name".
+func named(t *testing.T, tree *destiny.Tree, r route, name string) {
+	if got := str(t, leafAt(t, tree, r), "name"); got != name {
+		t.Errorf("%s: name %s, want %s", r, got, name)
+	}
+}
+
+// madeFile writes a file with the text in dir, and returns its path in
+// temporary memory. It is called before a test records.
+func madeFile(t *testing.T, dir, name, text string) string {
+	path := in(dir, name)
+	if err := WriteFile(path, bytesOf(text), 0644); err != nil {
+		t.Fatalf("WriteFile: %s", err.Message)
+	}
+	return path
+}
+
+func TestOpenedReadShut(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := madeFile(t, dir, "conf", "hello, world")
+
+	context.fate = tree
+	data, err := ReadFile(path)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	free(data)
+
+	if !tree.HasRoute(ReadFile->Open->OpenFile.Opened) || !tree.HasRoute(ReadFile->File.Read.Read) || !tree.HasRoute(ReadFile->ReadFile.func1->File.Close.Shut) {
+		t.Fatalf("the tree of ReadFile:\n%s", tree.String())
+	}
+	opened := leafAt(t, tree, OpenFile.Opened)
+	if str(t, opened, "name") != path || num(t, opened, "flag") != int64(O_RDONLY) {
+		t.Errorf("Opened: %s", tree.String())
+	}
+	read := leafAt(t, tree, File.Read.Read)
+	if str(t, read, "name") != path || num(t, read, "bytes") != 12 {
+		t.Errorf("Read: %s", tree.String())
+	}
+	named(t, tree, File.Close.Shut, path)
+	// The read that finds the end of the file fails, and Stat reads only.
+	if tree.Len() != 3 {
+		t.Errorf("%d leaves, want 3:\n%s", tree.Len(), tree.String())
+	}
+}
+
+func TestWritten(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := in(dir, "out")
+
+	context.fate = tree
+	if err := WriteFile(path, bytesOf("four"), 0600); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	written := leafAt(t, tree, WriteFile->File.Write.Written)
+	if str(t, written, "name") != path || num(t, written, "bytes") != 4 {
+		t.Errorf("Written: %s", tree.String())
+	}
+	opened := leafAt(t, tree, WriteFile->OpenFile.Opened)
+	if num(t, opened, "flag") != int64(O_WRONLY|O_CREATE|O_TRUNC) {
+		t.Errorf("Opened: %s", tree.String())
+	}
+	if !tree.HasRoute(WriteFile->File.Close.Shut) || tree.Len() != 3 {
+		t.Errorf("the tree of WriteFile:\n%s", tree.String())
+	}
+}
+
+func TestReadAtAndWriteAt(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := madeFile(t, dir, "at", "0123456789")
+	f, err := OpenFile(path, O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+
+	context.fate = tree
+	var buf [16]byte
+	if _, err := f.WriteAt(bytesOf("ab"), 2); err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := f.ReadAt(buf[:], 4); err != nil {
+		t.Fatal(err.Message)
+	}
+	written := leafAt(t, tree, File.WriteAt.Written)
+	if str(t, written, "name") != path || num(t, written, "bytes") != 2 {
+		t.Errorf("Written: %s", tree.String())
+	}
+	read := leafAt(t, tree, File.ReadAt.Read)
+	if str(t, read, "name") != path || num(t, read, "bytes") != 6 {
+		t.Errorf("Read: %s", tree.String())
+	}
+	if tree.Len() != 2 {
+		t.Errorf("%d leaves, want 2:\n%s", tree.Len(), tree.String())
+	}
+}
+
+// An empty read or write asks nothing of the system.
+func TestEmptyReadsAndWrites(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := madeFile(t, dir, "empty", "x")
+	f, err := OpenFile(path, O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+
+	context.fate = tree
+	var none []byte
+	_, rerr := f.Read(none)
+	_, aerr := f.ReadAt(none, 0)
+	_, werr := f.Write(none)
+	_, serr := f.WriteString("")
+	_, oerr := f.WriteAt(none, 0)
+	if rerr != nil || aerr != nil || werr != nil || serr != nil || oerr != nil {
+		t.Fatalf("an empty read or write fails: %s %s %s %s %s", msg(rerr), msg(aerr), msg(werr), msg(serr), msg(oerr))
+	}
+	if tree.Len() != 0 {
+		t.Errorf("leaves of empty reads and writes:\n%s", tree.String())
+	}
+}
+
+func TestSyncedAndTruncated(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := madeFile(t, dir, "cut", "0123456789")
+	f, err := OpenFile(path, O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+
+	context.fate = tree
+	if err := f.Sync(); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, File.Sync.Synced, path)
+	if err := f.Truncate(4); err != nil {
+		t.Fatal(err.Message)
+	}
+	cut := leafAt(t, tree, File.Truncate.Truncated)
+	if str(t, cut, "name") != path || num(t, cut, "size") != 4 {
+		t.Errorf("File.Truncate: %s", tree.String())
+	}
+	if err := Truncate(path, 2); err != nil {
+		t.Fatal(err.Message)
+	}
+	var byName *destiny.Leaf
+	for i := 0; i < tree.Len(); i++ {
+		if l := tree.At(i); l.TagFunc == "Truncate" {
+			byName = l
+		}
+	}
+	if byName == nil || !tree.HasRoute(TestSyncedAndTruncated->Truncate.Truncated) || str(t, byName, "name") != path || num(t, byName, "size") != 2 {
+		t.Errorf("Truncate: %s", tree.String())
+	}
+}
+
+func TestCreatedRemovedRenamed(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	made, moved := in(dir, "made"), in(dir, "moved")
+	path := madeFile(t, dir, "file", "x")
+
+	context.fate = tree
+	if err := Mkdir(made, 0755); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, Mkdir.Created, made)
+	if err := Rename(made, moved); err != nil {
+		t.Fatal(err.Message)
+	}
+	renamed := leafAt(t, tree, Rename.Renamed)
+	if str(t, renamed, "from") != made || str(t, renamed, "to") != moved {
+		t.Errorf("Renamed: %s", tree.String())
+	}
+	// A directory and a file: Remove asks the system for each in turn.
+	if err := Remove(moved); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, Remove.Removed, moved)
+	if err := Remove(path); err != nil {
+		t.Fatal(err.Message)
+	}
+	if found := tree.Find(Remove.Removed); len(found) != 2 {
+		t.Errorf("%d leaves of Remove, want 2:\n%s", len(found), tree.String())
+		free(found)
+	} else {
+		if str(t, found[1], "name") != path {
+			t.Errorf("Removed: %s", tree.String())
+		}
+		free(found)
+	}
+	if tree.Len() != 4 {
+		t.Errorf("%d leaves, want 4:\n%s", tree.Len(), tree.String())
+	}
+}
+
+// RemoveAll grows one leaf with the number of what it removed, not one for
+// each, and nothing of how it read the directories.
+func TestRemovedAll(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	top := in(dir, "top")
+	if err := MkdirAll(in(top, "a/b"), 0755); err != nil {
+		t.Fatal(err.Message)
+	}
+	madeFile(t, top, "one", "1")
+	madeFile(t, top, "a/two", "2")
+	madeFile(t, top, "a/b/three", "3")
+	lone := madeFile(t, dir, "lone", "4")
+	missing := in(dir, "missing")
+	given := in(dir, "top/")
+
+	context.fate = tree
+	if err := RemoveAll(given); err != nil {
+		t.Fatal(err.Message)
+	}
+	all := leafAt(t, tree, RemoveAll.Removed)
+	if str(t, all, "name") != given || num(t, all, "entries") != 6 || tree.Len() != 1 {
+		t.Errorf("RemoveAll of a tree of 6:\n%s", tree.String())
+	}
+	if err := RemoveAll(lone); err != nil {
+		t.Fatal(err.Message)
+	}
+	if found := tree.Find(RemoveAll.Removed); len(found) == 2 {
+		if str(t, found[1], "name") != lone || num(t, found[1], "entries") != 1 {
+			t.Errorf("RemoveAll of a file:\n%s", tree.String())
+		}
+		free(found)
+	} else {
+		t.Errorf("%d leaves of RemoveAll, want 2:\n%s", len(found), tree.String())
+		free(found)
+	}
+	// Nothing was there: nothing was removed.
+	if err := RemoveAll(missing); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := RemoveAll(""); err != nil {
+		t.Fatal(err.Message)
+	}
+	if tree.Len() != 2 {
+		t.Errorf("RemoveAll of nothing grew:\n%s", tree.String())
+	}
+}
+
+func TestLinked(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := madeFile(t, dir, "file", "x")
+	soft, hard := in(dir, "soft"), in(dir, "hard")
+
+	context.fate = tree
+	if err := Symlink(path, soft); err != nil {
+		t.Fatal(err.Message)
+	}
+	s := leafAt(t, tree, Symlink.Linked)
+	if str(t, s, "from") != path || str(t, s, "to") != soft {
+		t.Errorf("Symlink: %s", tree.String())
+	}
+	if err := Link(path, hard); err != nil {
+		t.Fatal(err.Message)
+	}
+	var h *destiny.Leaf
+	for i := 0; i < tree.Len(); i++ {
+		if l := tree.At(i); l.TagFunc == "Link" {
+			h = l
+		}
+	}
+	if h == nil || !tree.HasRoute(TestLinked->Link.Linked) || str(t, h, "from") != path || str(t, h, "to") != hard {
+		t.Errorf("Link: %s", tree.String())
+	}
+	if tree.Len() != 2 {
+		t.Errorf("%d leaves, want 2:\n%s", tree.Len(), tree.String())
+	}
+}
+
+func TestChanged(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := madeFile(t, dir, "file", "x")
+	soft := in(dir, "soft")
+	if err := Symlink(path, soft); err != nil {
+		t.Fatal(err.Message)
+	}
+	f, err := Open(path)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+	uid, gid := Getuid(), Getgid()
+
+	context.fate = tree
+	if err := Chmod(path, 0600); err != nil {
+		t.Fatal(err.Message)
+	}
+	if l := leafAt(t, tree, TestChanged->Chmod.Changed); str(t, l, "name") != path || num(t, l, "mode") != 0600 {
+		t.Errorf("Chmod: %s", tree.String())
+	}
+	if err := f.Chmod(0640); err != nil {
+		t.Fatal(err.Message)
+	}
+	if l := leafAt(t, tree, File.Chmod.Changed); str(t, l, "name") != path || num(t, l, "mode") != 0640 {
+		t.Errorf("File.Chmod: %s", tree.String())
+	}
+	if err := Chown(path, -1, gid); err != nil {
+		t.Fatal(err.Message)
+	}
+	if l := leafAt(t, tree, TestChanged->Chown.Changed); str(t, l, "name") != path || num(t, l, "uid") != -1 || num(t, l, "gid") != int64(gid) {
+		t.Errorf("Chown: %s", tree.String())
+	}
+	if err := Lchown(soft, uid, -1); err != nil {
+		t.Fatal(err.Message)
+	}
+	if l := leafAt(t, tree, Lchown.Changed); str(t, l, "name") != soft || num(t, l, "uid") != int64(uid) || num(t, l, "gid") != -1 {
+		t.Errorf("Lchown: %s", tree.String())
+	}
+	if err := f.Chown(uid, gid); err != nil {
+		t.Fatal(err.Message)
+	}
+	if l := leafAt(t, tree, File.Chown.Changed); str(t, l, "name") != path || num(t, l, "uid") != int64(uid) || num(t, l, "gid") != int64(gid) {
+		t.Errorf("File.Chown: %s", tree.String())
+	}
+	when := time.Unix(1700000000, 0)
+	if err := Chtimes(path, when, when); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, Chtimes.Changed, path)
+	// Two zero times change nothing.
+	if err := Chtimes(path, time.Time{}, time.Time{}); err != nil {
+		t.Fatal(err.Message)
+	}
+	if tree.Len() != 6 {
+		t.Errorf("%d leaves, want 6:\n%s", tree.Len(), tree.String())
+	}
+}
+
+func TestChdirChanged(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chdir(old) }()
+	d, err := Open(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = d.Close() }()
+
+	context.fate = tree
+	if err := Chdir("/"); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, Chdir.Changed, "/")
+	if err := d.Chdir(); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, File.Chdir.Changed, dir)
+	if tree.Len() != 2 {
+		t.Errorf("%d leaves, want 2:\n%s", tree.Len(), tree.String())
+	}
+}
+
+func TestListed(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := sysDir(t)
+	defer removeAll(t, dir)
+
+	context.fate = tree
+	entries, err := ReadDir(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	free(entries)
+	listed := leafAt(t, tree, ReadDir->File.ReadDir.Listed)
+	if str(t, listed, "name") != dir || num(t, listed, "entries") != int64(len(dirFiles)) {
+		t.Errorf("Listed: %s", tree.String())
+	}
+	if !tree.HasRoute(ReadDir->Open->OpenFile.Opened) || !tree.HasRoute(ReadDir->ReadDir.func1->File.Close.Shut) || tree.Len() != 3 {
+		t.Errorf("the tree of ReadDir:\n%s", tree.String())
+	}
+
+	// A part of a directory at a time, to its end, which is a failure.
+	f, err := Open(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+	part := tree.Len()
+	for {
+		some, err := f.ReadDir(2)
+		if err != nil {
+			if err.Tag != File.ReadDir.EOF {
+				t.Fatal(err.Message)
+			}
+			break
+		}
+		free(some)
+	}
+	// Two parts, and nothing for the call that found the end.
+	if tree.Len() != part+2 || num(t, tree.At(part), "entries") != 2 || num(t, tree.At(part+1), "entries") != 1 {
+		t.Errorf("ReadDir(2):\n%s", tree.String())
+	}
+
+	// A directory without a file is listed too.
+	empty := tempDir(t)
+	defer removeAll(t, empty)
+	context.fate = tree
+	none, err := ReadDir(empty)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	free(none)
+	if num(t, tree.At(tree.Len()-2), "entries") != 0 {
+		t.Errorf("an empty directory:\n%s", tree.String())
+	}
+}
+
+func TestPipeOpened(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+	r, w, err := Pipe()
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+	defer func() { _ = w.Close() }()
+	if keys := leafAt(t, tree, Pipe.Opened).Keys(); len(keys) != 0 {
+		t.Errorf("Pipe.Opened has values: %s", tree.String())
+	}
+	if _, err := w.WriteString("hi"); err != nil {
+		t.Fatal(err.Message)
+	}
+	var buf [8]byte
+	if _, err := r.Read(buf[:]); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, File.Write.Written, "|1")
+	named(t, tree, File.Read.Read, "|0")
+}
+
+// A failure is no outcome: a call that fails leaves the tree as it was.
+func TestFailedCallsGrowNothing(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := madeFile(t, dir, "file", "x")
+	missing, under := in(dir, "missing"), in(dir, "file/under")
+	closed, err := Open(path)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := closed.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	context.fate = tree
+	var buf [4]byte
+	_, e1 := Open(missing)
+	e2 := Mkdir(dir, 0755)
+	e3 := Remove(missing)
+	e4 := Rename(missing, path)
+	e5 := Symlink(path, path)
+	e6 := Link(missing, under)
+	e7 := Chmod(missing, 0600)
+	e8 := Chown(missing, -1, -1)
+	e9 := Lchown(missing, -1, -1)
+	e10 := Chtimes(missing, time.Unix(1700000000, 0), time.Time{})
+	e11 := Chdir(missing)
+	e12 := Truncate(missing, 0)
+	e13 := closed.Close()
+	_, e14 := closed.Read(buf[:])
+	_, e15 := closed.Write(buf[:])
+	e16 := closed.Sync()
+	e17 := closed.Truncate(0)
+	e18 := closed.Chmod(0600)
+	e19 := closed.Chown(-1, -1)
+	e20 := closed.Chdir()
+	_, e21 := closed.ReadDir(-1)
+	_, e22 := ReadDir(under)
+	e23 := RemoveAll(strings.Concat(context.temp, dir, "/."))
+	errs := [...]error{e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22, e23}
+	for i := range errs {
+		if errs[i] == nil {
+			t.Errorf("call %d did not fail", i+1)
+		}
+		free(errs[i])
+	}
+	if tree.Len() != 0 {
+		t.Errorf("failed calls grew:\n%s", tree.String())
+	}
+}
+
+// What reads the state of the process or of a file grows nothing.
+func TestReadsOfStateGrowNothing(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := madeFile(t, dir, "file", "x")
+	soft := in(dir, "soft")
+	if err := Symlink(path, soft); err != nil {
+		t.Fatal(err.Message)
+	}
+	f, err := Open(path)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+
+	context.fate = tree
+	_, e1 := Stat(path)
+	_, e2 := Lstat(soft)
+	_, e3 := f.Stat()
+	_, e4 := f.Seek(0, 0)
+	_, e5 := Getwd(context.temp)
+	_, e6 := Readlink(soft, context.temp)
+	_, e7 := Hostname(context.temp)
+	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || e5 != nil || e6 != nil || e7 != nil {
+		t.Errorf("a call fails: %s %s %s %s %s %s %s", msg(e1), msg(e2), msg(e3), msg(e4), msg(e5), msg(e6), msg(e7))
+	}
+	_ = Getenv("HOME")
+	free(Environ(context.temp), context.temp)
+	_, _, _ = Getpid(), Getppid(), Getpagesize()
+	// Hostname reads the file of the kernel when the name is long.
+	if tree.Len() != 0 {
+		t.Errorf("reads of state grew:\n%s", tree.String())
+	}
+}
