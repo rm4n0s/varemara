@@ -2999,3 +2999,87 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** To leave them for this release and record them: a follow-up moves the two scans into `internal/bytescan` and uses one view, and measures that the calls cost nothing that shows.
 
 **If you choose otherwise.** Do it before the release.
+
+## 228. Where the fix steps of the answers stand, and the versions after the new order (2026-12-12, plan)
+
+**The question.** `docs/ANSWERS.md` gives the order M26, M37 to M45, M27 to M36, M46 to M52, and says that the ids stay. It does not say where the fix steps of F2 to F5 stand, nor what the versions are when a milestone that was planned as 0.12 is published before one that was planned as 0.7.
+
+**What I chose.**
+- *The fixes are a milestone of their own, M53, before M26* (steps 53.1 to 53.11; SPEC P71). M26 goes through every package of the library and writes rules into the two guides; after M53 it does that on the signatures that stay (`b.Write(p)` without an error, a walk with three parameters). 53 is the next free number; the plan says at its head that the order is that of the file and not of the numbers.
+- *The versions go up in the order of the work.* M0 to M25 keep theirs. Then: M53 0.6.1, M26 0.6.2 (it was 0.6.1), M37 to M39 0.6.3 to 0.6.5, M40 0.7.0, M41 0.8.0, M42 and M43 0.8.1 and 0.8.2, M44 0.9.0, M45 0.10.0, M27 0.11.0, M28 and M29 0.11.1 and 0.11.2, M30 0.12.0, M31 and M32 0.12.1 and 0.12.2, M33 0.13.0, M34 0.13.1, M35 0.14.0, M36 0.15.0. M46 to M52 keep 0.16.0 to 0.19.0. Each milestone that was a release with a new second number is one still.
+- *Three steps were added inside a milestone and stand before its last step*, which keeps its id: 36.9 before 36.8, and 41.10 and 41.11 before 41.9. In M37 the new steps 37.3 to 37.5 stand at the end, and 37.5 closes the milestone in place of 37.2.
+- *F5* is step 53.1: the commit `c7046b2` of `fix/det-keygen-licence` is taken onto the branch of that step.
+
+**A line of `CLAUDE.md` that is yours to change.** "Steps are given to one agent at a time, in the order of their ids" is no longer true: it is the order of `docs/IMPLEMENTATION.md`. I did not edit `CLAUDE.md`.
+
+**If you choose otherwise.** The fixes behind M26 keep M26 at 0.6.1 and make M53 0.6.2; M26 then writes guide examples that M53 changes again. Other versions are a change of rule 14, of the titles of ten steps and of SPEC §18.
+
+## 229. What a moved step gave up, and which step took it (2026-12-12, plan)
+
+**The question.** F1 asks to look at what a moved step needs from one that now stands behind it. Step 34.2 was the one that the answers knew of. I found these.
+
+**What I chose.**
+
+| The step that moved | What it leaned on | What the plan says now |
+|---|---|---|
+| 42.11 (fuzzing) | the counters of `-cover`, step 27.8 | 42.11 writes the counters of statements (`internal/lower/cover.go`, `std/runtime/cover.vare`), without a flag; 27.8 builds `-cover`, the profile and `varemara cover` on them |
+| 42.7 (`vare/load`) | targets and tags of a build, steps 34.1 and 34.2 | 42.7 ports the loader as it is today; 34.1 and 34.2 change the loader and `std/vare/load` together, and give `vet` and `doc` the flags `-target` and `-tags` |
+| 43.3 (debug information for arm64) | the arm64 backend, M36 | 43.3 only measures what debug information costs; the new step 36.9 does for arm64 what M40 to M43 did for x86-64: the debugger, the CPU profile, signals, `reflect.Value.Call`, the tools |
+| 44.4 (modules and the rest of the compiler) | the manifest (32.3), SP-7 (31.3), the test of the same bytes (32.1) | those three tasks moved to 32.3, 31.3 and 32.1; 44.4 keeps `doc` and `vet` for modules, and the release |
+| 44.1 (`vare.mod`) | the lines `unsafe` and `profile`, steps 31.3 and 31.1 | 44.1 reads, keeps and writes back both lines; nothing acts on them before M31 |
+| 40.6 | SP-11, the safety profile | SP-11 is built by 31.3 |
+| 40.5 (`reflect.Value.Call`) | "a piece of assembly for each processor" | x86-64 in 40.5; arm64 in 36.9, RISC-V in 47.4, a Mac in 51.4 |
+| 37.2 (`init`) | a library that is loaded (34.5), a start function of the profile (31.2) | 34.5 runs the `init` functions of a library, and 31.2 makes an `init` a start function |
+| 41.6, 41.9 | Android | signals on Android are a task of 35.3; the packages of M41 run on Android in 35.6 |
+| 41.6, 43.4 | the names of the layer after step 34.1 | they use the names of today (`signal_linux.vare`, `profile_libc.vare`); 34.1 and 34.3 rename and split them with the others |
+| the rule "a change of the language is done everywhere" of M37 to M49 | identifiers, shapes documents, the validator, the generator of random programs | M37 to M45 do none of that: 27.1 to 27.3 mark every rule, and M29 and M30 are written for the whole language (a new rule 9 of M27 to M33). M46 to M49 got a short part of their own that keeps the full rule |
+
+M27 to M36 also learned that there are two front ends (rule 10 of M27 to M33, rule 7 of the part on other systems): a new directive (`//vare:startup`, `//vare:panic`, `//vare:stack`) is ported to `std/vare/types` in its step.
+
+**One thing that the new order raised.** Debug information (43.1) now exists before the checked mode (29.1). I chose that `-checked` writes none and refuses `-debug` (SPEC P69): the validator accounts for every byte of the file, and the sections of a debugger are not in the lowered form.
+
+**A gap that is older than the new order, which I did not close.** No step of M48 or M49 gives Windows the assembly of `reflect.Value.Call`, `os/signal` or the CPU profile. I added the three to step 47.4 for RISC-V, where it was one sentence.
+
+**If you choose otherwise.** Debug information in a checked build would be a part of step 30.6: the validator reads the `.debug` sections as "not shown" and checks that the loader does not map them.
+
+## 230. A method that cannot fail, in generic code and in the library (2026-12-12, plan)
+
+**The question.** D3 lets a method without `cant` satisfy a method of an interface with `cant`. It does not say what a generic function does. A copy of a generic function is checked with the method of its type argument (P31), and after D3 a type whose `Write` has `cant` and one whose `Write` has none both satisfy one constraint. `crypto/hmac` is generic over its hash and writes `_, _ = h.Write(p)`; when the hashes lose their `cant`, that line no longer compiles for them, and `h.Write(p)` would not compile for a hash of a program that fails.
+
+**What I chose** (step 53.3, SPEC P65). In the body of a generic function, of a method of a generic type and of a function literal in one, a call of a method that cannot fail may be written in the forms of a call that can: `try`, `v, err :=` (a nil `err`), `_ =`. One body serves both. Outside generic code `try` of a call that cannot fail stays a diagnostic.
+
+For the library (step 53.4): a new command `varemara dev nofail <dir>` lists every declared function with a bare `cant` whose body has no `fail`, no `try` and no call of anything with `cant`. The `cant` of each goes, and a test holds the list empty but for the lines of `std/nofail.txt`, each with its reason.
+
+Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is not a `func([]byte) int cant`.
+
+**If you choose otherwise.** A narrower rule (only where the constraint of the type parameter declares the method with `cant`) needs the checker to know, in a copy, which constraint a receiver came from; it does not know that today.
+
+## 231. Test files of another package, the lock of `varemara cant`, and the pool of threads: their shapes (2026-12-12, plan)
+
+**The question.** D6 and D12 say that the three are planned. They do not say what each looks like.
+
+**What I chose.**
+- *`package x_test`* (steps 37.3 and 37.4, SPEC §26.9, P66). The files with that clause are a second package that exists only in the program of `varemara test`. It may import a package that imports `x`. Its functions are steps of a route also when `x` has `//vare:nostep`. The tests of `x` run first, then the outer ones (Go's order), and both mark the tags of the ledger. Step 37.4 moves only the tests that had been bent: the 53 tests of `net/http` in `httptest` and the two in `httputil`, the tests of `io/fs` and of `os.DirFS` in `testing/fstest`, `cmp.TestSort`, `hash.TestMarshalHash` (it was left out), and tests for `thread` beside the package. A test that passes inside its package stays there.
+- *The lock* (step 37.5, SPEC §26.10, P67). A text file `cant.lock` beside a package, with the tree of each locked function as `varemara cant` draws it. `varemara cant -lock [dir] <Func>` writes a part, `-lock -all` every part again, `-check` compares. `varemara test` compares when the tests have passed, as it checks the ledger; `-no-lock` turns that off.
+- *The pool* (step 41.11, SPEC §26.12, P68). `thread.NewPool(threads, a)`, `Go(f func() cant)`, `Wait() error`, `Close() error`. A task has the route, the allocator, the tree and the cancel token of the function that gave it. The list of tasks has no limit. The pool keeps the first error. Nothing of the library uses it yet: `net/http` and `net` keep their threads, and SPEC §19 says so.
+- *The calls of `os` that take a directory* (step 41.10) follow the port's choices for `File`: `OpenRoot` returns a value.
+- *The recording of a tool* (a task of step 42.4): the variable is `VAREMARA_RECORD=<file>`; the file is what `Tree.Dump` writes.
+
+**If you choose otherwise.** Each is one step, or one task, to write again before it is built.
+
+## 232. Small choices in the fix steps (2026-12-12, plan)
+
+**The question.** The answers D2, D4, D7 and S2 to S8 leave these open.
+
+**What I chose.**
+- *D2.* A receiver is a parameter (`func (s Set) Add(k string)` panics for a nil `s`), and a named result is not. The panic has Go's text, `assignment to entry in nil map`; the older panic for a map that is no variable keeps its own text. A field of a parameter and the variable of a `range` go on making the map.
+- *D4, S1.* Every error of `File.Write` and `File.WriteAt` has `written`, also where it is 0, so that a program asks one way.
+- *D7.* The three walks change, `fs.WalkDir` with the two of `filepath`. Go's `SkipAll` stays a failure of the function with a tag of its own. A caller that has no use for the error fails with `err.Clone()`.
+- *S2.* The files that the compiler carries are a written list, `std/embed_gen.go`, which `go generate ./std` writes and a test holds to the tree (SPEC P70): a pattern of Go's `embed` cannot leave files out. Every step that adds a file to the library runs the command from then on.
+- *S3.* The two new diagnostics look only at the return statement, as the one of `return &x` does. A slice of an array that is a parameter is reported too.
+- *S4.* `strings.Free` stays, as the same call: some 600 places use it.
+- *S5.* `Close` of the reader of `bzip2` has no `cant` (D3 lets it fit `io.ReadCloser`), and does what `Free` does.
+- *S7.* The check is named `stdmethods`, after Go's, and looks at the three `Unmarshal` methods only.
+- *S8.* No function of `fmt` gets a parameter: the allocator behind the 512 bytes is `context.allocator`.
+
+**If you choose otherwise.** Each is a line of its step.
