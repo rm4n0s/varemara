@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"cancel"
 	"io"
+	"os"
 	"runtime"
 	"testing"
 	"thread"
@@ -724,6 +725,49 @@ func TestBuffersWriteToPartly(t *testing.T) {
 	join(t, reader)
 	if len(v) != 2 || view(v[0]) != "ree" || view(v[1]) != "four" {
 		t.Errorf("what is left: %q", v)
+	}
+}
+
+// TestBuffersWriteToFile is not in Go's form: a write of a file that fails says
+// in "written" what went out, and a w that is the file itself has that taken out
+// of the buffers (SPEC §17.1).
+func TestBuffersWriteToFile(t *testing.T) {
+	const read = 65536
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	// The reading side takes a part of what is written and is closed.
+	reader := spawn(t, func() cant {
+		defer func() { _ = r.Close() }()
+		var b [4096]byte
+		for got := 0; got < read; {
+			want := len(b)
+			if read-got < want {
+				want = read - got
+			}
+			got += try r.Read(b[:want])
+		}
+	})
+	data := make([]byte, 4<<20)
+	defer free(data)
+	for i := range data {
+		data[i] = byte(i % 251)
+	}
+	all := [3][]byte{temp("one"), data, temp("four")}
+	v := Buffers(all[:])
+	_, err = v.WriteTo(&w)
+	join(t, reader)
+	if err == nil || !err.HasRoute(Buffers.WriteTo->File.Write.Failed) {
+		t.Fatalf("WriteTo: %v", err)
+	}
+	n, ok := err.Int("written")
+	if !ok || n < read-3 || n >= int64(len(data)) {
+		t.Fatalf("written: %d, want at least %d and less than %d", n, read-3, len(data))
+	}
+	if len(v) != 2 || int64(len(v[0])) != int64(len(data))-n || v[0][0] != data[n] || view(v[1]) != "four" {
+		t.Errorf("what is left after %d bytes: %d buffers, the first of %d bytes", n, len(v), len(v[0]))
 	}
 }
 

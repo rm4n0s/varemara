@@ -806,8 +806,9 @@ func (b *Writer) Reset(w io.Writer) {
 }
 
 // Flush writes any buffered data to the underlying [io.Writer].
-// When the writer fails, the buffer keeps its data: a Write that fails
-// does not say how many bytes it wrote.
+// When the writer fails, the buffer keeps its data: the count that a failed
+// Write may give in "written", as one of a file does, can be that of a writer
+// below, so it is not used.
 func (b *Writer) Flush() cant ShortWrite {
 	b.flush()
 	switch b.end {

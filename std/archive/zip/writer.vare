@@ -355,9 +355,9 @@ func (w *Writer) copyExtra(extra []byte, more int) []byte {
 // It fails with Algorithm when the Method is not built in and not registered;
 // with NameTooLong and ExtraTooLong when the name or the extra data, of which
 // 9 bytes are for the time Modified, have more than 65535 bytes; with
-// CommentTooLong when the comment has, where Go writes an archive that is
-// broken; and after Close with Closed. There is no new file then. An error of the underlying
-// writer, or of a compressor, is passed on as it is, also the one of finishing
+// CommentTooLong when the comment has more than 65535 bytes, where Go writes an
+// archive that is broken; and after Close with Closed. There is no new file then.
+// An error of the underlying writer, or of a compressor, is passed on as it is, also the one of finishing
 // the file before.
 func (w *Writer) CreateHeader(fh *FileHeader) *FileWriter cant Algorithm, NameTooLong, ExtraTooLong, CommentTooLong, Closed {
 	if w.closed {
