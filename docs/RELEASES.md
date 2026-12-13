@@ -21,7 +21,7 @@ The library is faster: its functions use vectors (SIMD) and the instructions of 
 - [SIMD.md](SIMD.md) has the numbers for gcc, clang and the native backend, what was tried and deleted, and every function that has no version with the reason.
 - Short data runs the code that was ported from Go. A version starts where it is at least 1.5 times as fast; SIMD.md names the few rows that are below that.
 - A call on a few bytes can cost more than in 0.5, since the function has to choose its code first: 3 to 30 ns through gcc for some, such as `bytes.Split` of 8 bytes (55 ns before, 83 now). SIMD.md, "Short calls", has them.
-- `-no-simd` builds a program in which the library runs its plain code.
+- `-no-simd` builds a program in which the library runs its plain code. The library gives the same results with it and without it, fails in the same cases and with the same routes of errors. What it does below one of its functions is not the same: a route that an allocator reads there, as in a leak report, and the sizes that it asks an allocator for can differ.
 - TLS now puts AES-GCM before ChaCha20-Poly1305 on a processor with instructions for AES, as Go does.
 - Without the instructions for AES, the AES of the library still reads tables at places that depend on the key.
 

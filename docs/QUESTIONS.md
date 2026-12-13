@@ -2960,3 +2960,11 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The versions stay. I read "from 64 bytes on" as the length of what a version passes, a run, and these rows are kinds of data with no long run, or a single length of one backend.
 
 **If you choose otherwise.** Delete the version of the function; its ported loop is beside it under the name with `Generic`.
+
+## 225. What a build with `-no-simd` has the same as a default one (2026-12-13, review of M25)
+
+**The question.** SPEC §5.4 says that a program does the same with and without vectors. For the library that is not so in all that can be seen: the ported code and the version with vectors are not the same functions, so the route that an allocator reads differs (a leak report names `TestLeakLong->ToUpper->toUpperSIMD` in one build and `...->toUpperGeneric->Builder.Grow->Builder.growBy` in the other, and the same for `Fields`), and some sizes and counts of allocations differ (`strings.ToTitle` asks for n bytes against n+4; `strconv.Unquote` in 23 cases of the review's).
+
+**What I chose.** To say so (SPEC §5.4 and §17.4, `docs/RELEASES.md`): results, the cases that fail and the routes of errors are the same; the functions below a library function and the sizes that it asks an allocator for are not part of that. `testdata/run/25.10-nosimd-routes` asks for the first. I did not make the routes and the sizes equal: each version would then have to allocate as the ported code does, through the same functions.
+
+**If you choose otherwise.** Make each version allocate as its ported code does, and give the two the same names in a route, which the compiler would have to do.

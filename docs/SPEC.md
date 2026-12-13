@@ -586,7 +586,7 @@ As in Go, with these differences.
 - In a route a generic function has its name without the type arguments.
 
 ### 5.4 Vectors (O27, P35, P36)
-A vector is a fixed number of numbers that the processor works on together (SIMD). The types are in the package `simd`, and the compiler knows them: both backends turn an operation on a vector into the instructions of the target (SSE2 and, where allowed, AVX2 on x86-64; NEON on arm64), and into a loop over the elements for a target or an operation that has none. A program does the same either way (§7.1): only its speed differs. As for single floats, the bits of a NaN result are not part of that (§7.1).
+A vector is a fixed number of numbers that the processor works on together (SIMD). The types are in the package `simd`, and the compiler knows them: both backends turn an operation on a vector into the instructions of the target (SSE2 and, where allowed, AVX2 on x86-64; NEON on arm64), and into a loop over the elements for a target or an operation that has none. A program does the same either way (§7.1): only its speed differs. (A build with `-no-simd` also runs the plain functions of the library, and §17.4 says what of them is the same.) As for single floats, the bits of a NaN result are not part of that (§7.1).
 
 ```go
 import "simd"
@@ -1696,6 +1696,7 @@ Go hands a `context.Context` down by hand so that a call can be cancelled or giv
 A function of the library whose work is a loop over bytes or numbers has a SIMD version (§5.4) where that is faster, whether or not Go's package has one. Go has assembly for some of them, which is not ported (§17.1); here the fast version is Varemara.
 
 - **The ported code stays.** The function as it was ported from Go keeps its body under the name with the suffix `Generic`, unchanged. It is what a build with `-no-simd` runs (the SIMD version asks `simd.Enabled()`, §5.4), and it is the reference.
+- **The same with and without vectors.** With an allocator that gives what it is asked for, a function of the library gives the same results, fails in the same cases and with the same routes of errors in a default build and in one with `-no-simd`. What it does below that is not part of the promise: the functions that it calls, so the route that an allocator reads there (`here()`, the route in a leak report of the tracking allocator), the sizes that it asks an allocator for, and how often it grows a block (`docs/QUESTIONS.md` 225).
 - **The same result for every input.** A test runs the SIMD version and the reference on every length from 0 to 257, at every one of 64 offsets from an address that is a multiple of 64, and on random data, and compares; it runs under the sanitizers, with both backends and with `-no-simd`. A SIMD version never reads or writes outside its slices, not even a byte that could be read safely.
 - **Measured.** A SIMD version stays only when `varemara test -bench` shows it at least 1.5 times as fast as the reference for data of 64 bytes and more, and not slower for less. The numbers are in `docs/SIMD.md`, a line for each function, and are measured again for a release.
 - **One executable.** The version for all processors of the target comes first. A version for more (`//vare:cpu avx2`) is added where it is measured faster again, and is chosen once, when the program starts, through `cpu.Has`.

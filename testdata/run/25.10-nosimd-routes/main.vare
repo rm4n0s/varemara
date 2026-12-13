@@ -1,0 +1,88 @@
+// What a build with -no-simd has the same as a default one (SPEC §17.4): the
+// results of the functions of the library, the cases in which they fail and
+// the routes of their errors. The texts are long enough for the versions with
+// vectors. What stands below a function, the route that an allocator reads and
+// the sizes that it is asked for, is not asked here.
+package main
+
+import (
+	"bytes"
+	"encoding/base32"
+	"encoding/base64"
+	"encoding/csv"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// long returns a text of n letters with one other string behind them, and 100
+// letters behind that.
+func long(n int, other string) string {
+	return strings.Concat(context.temp, strings.Repeat("a", n), other, strings.Repeat("b", 100))
+}
+
+// failed prints the route of err, or that there is none.
+func failed(name string, err error) {
+	if err == nil {
+		fmt.Println(name, "no error")
+		return
+	}
+	fmt.Println(name, err.Route())
+}
+
+// full takes nothing: every write fails.
+type full struct{}
+
+func (f *full) Write(p []byte) int cant Full {
+	fail Full("no room")
+}
+
+func main() {
+	context.allocator = context.temp
+
+	text := long(300, "=")
+	b := strings.Bytes(text)
+	fmt.Println(strings.IndexByte(text, '='), bytes.IndexByte(b, '='), strings.LastIndexByte(text, '='))
+	fmt.Println(strings.Index(text, "=b"), strings.LastIndex(text, "a="), strings.Count(text, "a"))
+	fmt.Println(len(strings.ToUpper(text)), strings.EqualFold(text, strings.ToUpper(text)), strings.Compare(text, text))
+	fmt.Println(utf8.ValidString(text), utf8.RuneCountInString(text), utf8.ValidString(long(300, "\xff")))
+
+	_, err := strconv.Unquote(strings.Concat(context.temp, "\"", long(300, "\\q"), "\""))
+	failed("strconv.Unquote", err)
+	_, err = hex.DecodeString(long(300, "x"))
+	failed("hex.DecodeString", err)
+	_, err = base64.StdEncoding.DecodeString(long(300, "!"))
+	failed("base64.DecodeString", err)
+	_, err = base32.StdEncoding.DecodeString(long(300, "1"))
+	failed("base32.DecodeString", err)
+	_, err = url.QueryUnescape(long(300, "%zz"))
+	failed("url.QueryUnescape", err)
+	_, err = url.Parse(long(300, "\x01"))
+	failed("url.Parse", err)
+
+	var v any
+	err = json.Unmarshal(strings.Bytes(strings.Concat(context.temp, "\"", long(300, "\x01"), "\"")), &v)
+	failed("json.Unmarshal", err)
+	fmt.Println(json.Valid(strings.Bytes(strings.Concat(context.temp, "\"", long(300, "\\n"), "\""))))
+
+	var source strings.Reader
+	source.Reset(strings.Concat(context.temp, long(300, "\""), "\n"))
+	reader := csv.NewReader(&source)
+	_, err = reader.ReadAll()
+	failed("csv.ReadAll", err)
+
+	// The two kinds of Replacer that have loops with vectors.
+	var out full
+	var w io.Writer = &out
+	single := strings.NewReplacer(context.temp, "=", "-")
+	_, err = single.WriteString(w, text)
+	failed("Replacer.WriteString, single bytes", err)
+	several := strings.NewReplacer(context.temp, "=", "--", "b=", "c")
+	_, err = several.WriteString(w, text)
+	failed("Replacer.WriteString, strings", err)
+}

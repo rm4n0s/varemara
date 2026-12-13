@@ -1,0 +1,1 @@
+The library's versions with vectors are asked for the same results and routes of errors as its plain functions: it is also built with -no-simd and, where the processor has AVX2, with -cpu avx2 (SPEC §17.4).

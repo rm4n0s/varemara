@@ -1,0 +1,15 @@
+300 300 300
+300 299 300
+401 true 0
+true 401 false
+strconv.Unquote Unquote.Syntax
+hex.DecodeString DecodeString.InvalidByte
+base64.DecodeString Encoding.DecodeString.CorruptInput
+base32.DecodeString Encoding.DecodeString.CorruptInput
+url.QueryUnescape QueryUnescape.InvalidEscape
+url.Parse Parse.InvalidURL
+json.Unmarshal Unmarshal.Syntax
+true
+csv.ReadAll Reader.ReadAll.BareQuote
+Replacer.WriteString, single bytes Replacer.WriteString->byteReplacer.WriteString->WriteString->full.Write.Full
+Replacer.WriteString, strings Replacer.WriteString->genericReplacer.WriteString->WriteString->full.Write.Full
