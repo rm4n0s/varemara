@@ -123,8 +123,8 @@ func f(a any) {
 
 // TestReturnedAddress checks what a return statement may not return: the
 // address of a variable of the function or of a literal, and, from step
-// 53.7 on, a slice literal and a slice of an array of the function (SPEC
-// §11.2). Each case is a function of its own; want is a part of its one
+// 53.7 on, a slice literal and a slice of an array of the function, also
+// through an address that stands in front of the array (SPEC §11.2). Each case is a function of its own; want is a part of its one
 // diagnostic, or empty when the function is right.
 func TestReturnedAddress(t *testing.T) {
 	const (
@@ -163,6 +163,15 @@ var global [4]int
 		{"array literal", `func f() []int { return [2]int{1, 2}[:] }`, ofLit},
 		{"named array literal", `func f() []int { return (Row{1})[1:] }`, ofLit},
 		{"in a function literal", `func f() { _ = func() []int { var a [4]int; return a[:] } }`, "cannot return a slice of a: a" + gone},
+		{"address of an array", `func f() []int { var a [4]int; return (&a)[:] }`, "cannot return a slice of a: a" + gone},
+		{"address of a part", `func f() []int { var b Box; return (&(b.rows[1]))[1:] }`, "cannot return a slice of b.rows[1]: b" + gone},
+		{"address of an array literal", `func f() []int { return (&[3]int{1, 2, 3})[:] }`, ofLit},
+		{"address of a named array literal", `func f() []int { return ((&Row{}))[:2] }`, ofLit},
+		{"address of the package", `func f() []int { return (&global)[:] }`, ""},
+		{"address through a pointer", `func f(p *Box) []int { return (&p.rows[0])[:] }`, ""},
+		{"address of what a pointer leads to", `func f(q *[4]int) []int { return (&*q)[:] }`, ""},
+		{"address kept", `func f() []int { var a [4]int; p := &a; return p[:] }`, ""},
+		{"slice of a slice of an array", `func f() []int { var a [4]int; return a[:][1:] }`, ""},
 		{"literal elsewhere", `func f() int { s := [2]int{1, 2}[:]; return len(s) }`, "(slice of unaddressable value)"},
 		{"literal in a call", `func g(s []int) int { return len(s) }; func f() int { return g([2]int{1, 2}[:]) }`, "(slice of unaddressable value)"},
 

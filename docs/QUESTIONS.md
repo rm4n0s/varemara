@@ -3154,11 +3154,11 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 
 ## 240. A view of a stack that the return statement still lets through (2026-12-13, step 53.7)
 
-**The question.** Step 53.7 reports a slice literal and a slice of an array of the function in a `return` statement. Two forms that a return statement itself writes are the same mistake and are not reported, because the operand of the slice is a pointer and not an array: `return (&a)[:]` and `return (&[3]int{1, 2, 3})[:]`. Both compile and give a view of a stack that is gone. A view inside a value that is returned is not looked at either (`return Box{s: a[:]}`, as `return Box{p: &x}` was not before).
+**The question.** Step 53.7 reports a slice literal and a slice of an array of the function in a `return` statement. A view inside a value that is returned is not looked at (`return Box{s: a[:]}`, as `return Box{p: &x}` was not before), nor is a slice of a slice (`return a[:][1:]`) or a slice through a pointer that a variable holds (`p := &a; return p[:]`). All three compile and give a view of a stack that is gone.
 
-**What I chose.** The forms of the step and no more. The two with `&` are forms that nobody writes by accident, and the step says that a slice of what a pointer leads to is not reported.
+**What I chose.** The forms of the step, and the two that the review of M53 added, where the address stands in front of the array, `return (&a)[:]` and `return (&[3]int{1, 2, 3})[:]`: the return statement itself writes whose view it is. The step says that a slice of what a pointer leads to is not reported.
 
-**If you choose otherwise.** Report a slice whose operand is `&` of a variable of the function or of a literal (some lines in `returnedAddress`); looking into the parts of a returned literal is a wider rule.
+**If you choose otherwise.** Looking into the parts of a returned literal and into the operand of a slice of a slice is a wider rule; what a variable holds is an analysis of the whole function.
 
 ## 241. A `range` with `=` cannot assign an error (2026-12-13, fix behind step 53.2)
 

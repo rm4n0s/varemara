@@ -84,6 +84,16 @@ func inLiteral() func() []int {
 	}
 }
 
+// The address of an array that stands in front of it changes nothing.
+func address() []int {
+	var a [4]int
+	return (&a)[:] // ERROR "cannot return a slice of a: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make"
+}
+
+func addressOfLiteral() []int {
+	return (&[3]int{1, 2, 3})[:] // ERROR "cannot return a slice of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make"
+}
+
 // Elsewhere a slice of a literal of an array is what it was before.
 func elsewhere() int {
 	s := [3]int{1, 2, 3}[:] // ERROR "(slice of unaddressable value)"
@@ -113,6 +123,12 @@ func throughPointer(p *Box, q *[4]int) ([]int, []int, []int, []int) {
 
 func ofPackage() []int {
 	return global[:]
+}
+
+func throughKept() []int {
+	var a [4]int
+	p := &a
+	return p[:]
 }
 
 // A literal of a dynamic array or of an array is a value.
@@ -148,7 +164,9 @@ func main() {
 	_, _, _ = field(0), parameter([4]int{}), r.receiver()
 	_, _ = result()
 	_, _, _ = arrayLiteral(), countedLiteral(), inLiteral()
+	_, _ = address(), addressOfLiteral()
 	_ = elsewhere()
+	_ = throughKept()
 	_, _ = variable(), inCall()
 	_, _ = ofSlice(nil)
 	_, _, _, _ = throughPointer(&b, &q)

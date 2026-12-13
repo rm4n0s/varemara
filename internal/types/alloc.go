@@ -356,7 +356,8 @@ func (check *Checker) deferStmt(s *ast.DeferStmt) {
 // a variable of the function being checked, or a view of one: the
 // variable is gone when the function has returned (SPEC §11.2). A literal
 // is a hidden variable of the function, so the address of one and a slice
-// literal are reported too, and so is a slice of an array of the function.
+// literal are reported too, and so is a slice of an array of the function
+// (returnedSlice).
 // Only what the return statement itself writes is seen; a pointer or a
 // slice that leaves the function another way is not. A slice of a literal
 // of an array is reported by sliceExpr, which finds it without an address.
@@ -382,13 +383,37 @@ func (check *Checker) returnedAddress(s *ast.ReturnStmt) {
 				check.errorf(e.Pos(), "cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make")
 			}
 		case *ast.SliceExpr:
-			if _, ok := check.underlyingOf(x.X).(*Array); !ok {
-				continue
-			}
-			if v := check.localRoot(x.X); v != nil {
-				check.errorf(e.Pos(), "cannot return a slice of %s: %s is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make", ExprString(x.X), v.name)
-			}
+			check.returnedSlice(e, x)
 		}
+	}
+}
+
+// returnedSlice reports the result e of a return statement, the slice
+// expression x, when it is a view of an array of the function being
+// checked: of a variable or a literal that is sliced itself, or through
+// the address of it that is written in front, "(&a)[:]".
+func (check *Checker) returnedSlice(e ast.Expr, x *ast.SliceExpr) {
+	operand := x.X
+	switch t := check.underlyingOf(x.X).(type) {
+	case *Array:
+	case *Pointer:
+		if _, ok := t.Elem().Underlying().(*Array); !ok {
+			return
+		}
+		u, ok := unparenExpr(x.X).(*ast.UnaryExpr)
+		if !ok || u.Op != token.And {
+			return // what a pointer leads to is not looked at
+		}
+		if _, ok := unparenExpr(u.X).(*ast.CompositeLit); ok {
+			check.errorf(e.Pos(), "cannot return a slice of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make")
+			return
+		}
+		operand = unparenExpr(u.X)
+	default:
+		return
+	}
+	if v := check.localRoot(operand); v != nil {
+		check.errorf(e.Pos(), "cannot return a slice of %s: %s is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make", ExprString(operand), v.name)
 	}
 }
 
