@@ -120,8 +120,10 @@ func flipCaseAVX2(dst, src []byte, first byte) {
 
 // IndexNotFold returns the number of bytes at the start of s and t that are
 // all ASCII and the same when the case of a letter does not count: the first
-// place where they are not, or len(s). Requires 16 <= len(s) == len(t).
-func IndexNotFold(s, t []byte) int {
+// place where they are not, or len(s). Requires 16 <= len(s) == len(t). It
+// takes strings, which bytes views its slices as: two slices that were just
+// cut off cost a wait of the processor on the way (indexbyte.vare).
+func IndexNotFold(s, t string) int {
 	if len(s) >= 64 && hasAVX2 {
 		return indexNotFoldAVX2(s, t)
 	}
@@ -129,7 +131,8 @@ func IndexNotFold(s, t []byte) int {
 }
 
 // indexNotFold16 is IndexNotFold with 16 bytes in a vector.
-func indexNotFold16(s, t []byte) int {
+func indexNotFold16(a, b string) int {
+	s, t := bytesOf(a), bytesOf(b)
 	base, letters := simd.SplatU8x16('A'), simd.SplatU8x16(26)
 	small, none := simd.SplatU8x16(0x20), simd.U8x16{}
 	high := simd.SplatU8x16(0x80)
@@ -148,7 +151,8 @@ func indexNotFold16(s, t []byte) int {
 }
 
 //vare:cpu avx2
-func indexNotFoldAVX2(s, t []byte) int {
+func indexNotFoldAVX2(a, b string) int {
+	s, t := bytesOf(a), bytesOf(b)
 	base, letters := simd.SplatU8x32('A'), simd.SplatU8x32(26)
 	small, none := simd.SplatU8x32(0x20), simd.U8x32{}
 	high := simd.SplatU8x32(0x80)

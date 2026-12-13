@@ -1374,7 +1374,7 @@ func ReplaceAll(s, old, new []byte, a mem.Allocator = context.allocator) []byte 
 // form of case-insensitivity.
 func EqualFold(s, t []byte) bool {
 	if simd.Enabled() {
-		if len(s) >= 32 && len(t) >= 32 {
+		if len(s) >= 64 && len(t) >= 64 {
 			return equalFoldSIMD(s, t)
 		}
 	}

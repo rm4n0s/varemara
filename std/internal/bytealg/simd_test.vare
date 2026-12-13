@@ -445,8 +445,8 @@ func TestIndexNotFoldSIMD(t *testing.T) {
 		if n < 16 {
 			return 0
 		}
-		got := indexNotFold16(s[:n], u[:n])
-		if n >= 64 && hasAVX2 && indexNotFoldAVX2(s[:n], u[:n]) != got {
+		got := indexNotFold16(view(s[:n]), view(u[:n]))
+		if n >= 64 && hasAVX2 && indexNotFoldAVX2(view(s[:n]), view(u[:n])) != got {
 			return 1 << 40
 		}
 		return number(got)

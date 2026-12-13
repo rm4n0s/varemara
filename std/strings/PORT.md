@@ -134,7 +134,7 @@ The versions with vectors (step 25.3, SPEC §17.4) are in `simd.vare`, over the 
 | `Split`, `SplitN`, `SplitAfter`, `SplitAfterN` on a separator of one byte, 64 bytes and more | the places of the separator in 64 bytes as the bits of one number; parts of 64 bytes and more on the average are the ported code's, which finds each with `IndexByte` | the usual bit scan |
 | `Fields`, 128 bytes and more | the fields counted, and their ends found, in the bits of the white space of 64 bytes | the usual bit scan |
 | `ToUpper`, `ToLower`, `ToTitle` | ASCII and its letters looked for, and the case changed, 16 or 32 bytes at once; `ToTitle` of ASCII is `ToUpper` | the usual range comparison |
-| `EqualFold`, 32 bytes and more | what is ASCII and the same at the start, 16 or 32 bytes at once; the ported code goes on from there | the same |
+| `EqualFold`, 64 bytes and more | what is ASCII and the same at the start, 16 or 32 bytes at once; the ported code goes on from there | the same |
 | `ToValidUTF8`, 128 bytes and more | a string that is all ASCII, or that `utf8.ValidString` accepts with vectors, is copied at once | step 25.4 |
 | `HasPrefix`, `HasSuffix`, `CutPrefix`, `CutSuffix`, `TrimPrefix`, `TrimSuffix` | the comparison of strings of the runtime, which has vectors (step 25.2) |  |
 | `Replacer` with single bytes for strings, `WriteString`, 128 bytes and more | the bytes to replace found with the set, in the bits of 64 bytes. All of them must be ASCII | the set as above |

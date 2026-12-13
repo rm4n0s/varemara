@@ -233,11 +233,11 @@ func toValidUTF8SIMD(s, replacement string, a mem.Allocator) string {
 	return Clone(s, a)
 }
 
-// equalFoldSIMD is EqualFold for 16 bytes and more: what is ASCII and the same
+// equalFoldSIMD is EqualFold for 64 bytes and more: what is ASCII and the same
 // at the start is left out, and the ported code goes on where that ends.
 func equalFoldSIMD(s, t string) bool {
 	n := min(len(s), len(t))
-	i := bytealg.IndexNotFold(bytesOf(s[:n]), bytesOf(t[:n]))
+	i := bytealg.IndexNotFold(s[:n], t[:n])
 	return equalFoldGeneric(s[i:], t[i:])
 }
 
