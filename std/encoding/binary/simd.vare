@@ -1,0 +1,75 @@
+// The loops of decoder.values and encoder.values with vectors (SPEC §17.4). Go
+// has no assembly for this package; its compiler turns each ByteOrder call into
+// one load or store. Here the loop calls a method of an interface for every
+// number, so for the orders of the package the whole slice is moved as one
+// block: a copy in the order of the processor, and in the other one a shuffle
+// that turns the bytes of 8, 4 or 2 numbers about at once.
+
+package binary
+
+import (
+	"cpu"
+	"simd"
+	"unsafe"
+)
+
+// hasSSSE3 is asked once, when the program starts. Both ways of moving a block
+// are taken only with it, so that a test turns them off with it and has Go's
+// loops.
+var hasSSSE3 = cpu.Has(cpu.SSSE3)
+
+// bulkFrom is the number of bytes from which a slice is moved as one block.
+const bulkFrom = 64
+
+// copyValues writes the numbers of size bytes of src, 2, 4 or 8, into dst,
+// which has the length of src, one of them in the order of the processor and
+// the other one in order. It reports false, and writes nothing, for an order
+// that is none of the package and for memory that src and dst share.
+func copyValues(dst, src []byte, order ByteOrder, size uintptr) bool {
+	if !hasSSSE3 || uintptr(unsafe.Pointer(&dst[0])) <= uintptr(unsafe.Pointer(&src[len(src)-1])) &&
+		uintptr(unsafe.Pointer(&src[0])) <= uintptr(unsafe.Pointer(&dst[len(dst)-1])) {
+		return false
+	}
+	switch order.(type) {
+	case littleEndian, nativeEndian:
+		copy(dst, src)
+	case bigEndian:
+		swapBytes(dst, src, size)
+	default:
+		return false
+	}
+	return true
+}
+
+// swapBytes writes src into dst with the bytes of each number of size bytes in
+// the other order. Both have the same length, a multiple of size, of 16 bytes
+// or more.
+//vare:cpu ssse3
+func swapBytes(dst, src []byte, size uintptr) {
+	var turned simd.U8x16
+	switch size {
+	case 2:
+		turned = simd.U8x16{1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14}
+	case 4:
+		turned = simd.U8x16{3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12}
+	default:
+		turned = simd.U8x16{7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8}
+	}
+	i := 0
+	for ; i+32 <= len(src); i += 32 {
+		x := simd.LoadU8x16(src[i:]).Lookup(turned)
+		y := simd.LoadU8x16(src[i+16:]).Lookup(turned)
+		x.Store(dst[i:])
+		y.Store(dst[i+16:])
+	}
+	if i+16 <= len(src) {
+		simd.LoadU8x16(src[i:]).Lookup(turned).Store(dst[i:])
+		i += 16
+	}
+	// The numbers that are left are in the last 16 bytes, some of which are
+	// written a second time.
+	if i < len(src) {
+		n := len(src) - 16
+		simd.LoadU8x16(src[n:]).Lookup(turned).Store(dst[n:])
+	}
+}

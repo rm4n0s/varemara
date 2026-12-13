@@ -2797,6 +2797,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 
 **If you choose otherwise.** `Index` could leave data of up to 64 bytes to `IndexGeneric`, and `Count` could begin at 128 bytes, which gives up 2 to 3 times at 64 bytes with clang and natively.
 
+**Step 25.10, measured again at a low load.** `Count` now begins at 256 bytes (gcc: 1.31 at 64 and 1.28 at 128; its loop for 16 to 63 bytes, 0.86 at 16, is deleted). `Compare` of data that differ early and `Index` where the needle nearly matches stay as they were (question 223). What a short call costs is question 222.
+
 ## 206. Which searches of `bytes` and `strings` got no version with vectors (2026-12-12, step 25.3)
 
 **The question.** Step 25.3 names the scan of `TrimSpace` among those to write with vectors, and `docs/SPEC.md` §17.4 names it too. Rule 4 of M25 deletes a version that is not 1.5 times as fast from 64 bytes on, or is slower below. `TrimSpace` cuts a few bytes in the usual call, and there the version took longer than the ported loop. The same held for `Trim`, `TrimLeft` and `TrimRight`, for `IndexRune` of `utf8.RuneError`, for `strings.Runes`, and for three parts of `strings.Replacer`.
@@ -2821,6 +2823,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 
 **If you choose otherwise.** They can begin at 64 bytes, for the gain on short ASCII at the price of short text that is not ASCII. `docs/SIMD.md` has both numbers.
 
+**Step 25.10.** `ValidString` now begins at 256 bytes (through gcc it was 1.42 times as fast at 128). `Valid` and the two counts stay at 128.
+
 ## 209. What the choice of a version costs through gcc (2026-12-12, step 25.4)
 
 **The question.** Rule 4 of M25 asks that a version with vectors be not slower than the ported code below 64 bytes. Since the ported code keeps its body in a function of its own, a short call goes through the function with Go's name into the one with the suffix `Generic`, which gcc does not put into its caller. For `utf8.Valid` of 8 to 32 bytes that is 8 to 14 ns, as long as the call itself takes or half of it; clang and the native backend show 0 to 3 ns.
@@ -2828,6 +2832,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The versions stay. Every function with a version pays this call, and `IndexByte` of step 25.2 did too.
 
 **If you choose otherwise.** The compiler could be told to put a `...Generic` function into its caller.
+
+**Step 25.10, measured again at a low load.** Against the library as it was in step 25.1, `utf8.Valid`, `ValidString` and `RuneCount` of 8 to 32 bytes are not slower through gcc (17.5 and 17.0 ns for `Valid` of 8): the gap to the `Generic` function is how gcc writes that one into the benchmark. Other functions are slower: question 222.
 
 ## 210. The loops of `encoding/json` that step the scanner (2026-12-12, step 25.5)
 
@@ -2837,6 +2843,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 
 **If you choose otherwise.** The five could keep a version that asks for a run only after 16 bytes of a string: a long string, such as data in base64, would be many times as fast, and another document as fast as now. It is about 150 lines of copies of the ported loops.
 
+**Step 25.10.** Unchanged. `stringEnd` asks for a run after 7 bytes and not 8: a string of 64 bytes was 1.49 times as fast through gcc and is 1.50.
+
 ## 211. Rows of step 25.5 that are not as fast as the rule asks (2026-12-12, step 25.5)
 
 **The question.** Rule 4 of M25 asks for 1.5 times the speed from 64 bytes on and not less speed below. The tables of `docs/SIMD.md` for step 25.5 have rows that miss it, in three kinds: data full of the bytes that end a run; data of 8 bytes, where the version costs a few nanoseconds more for being chosen; and a few single rows.
@@ -2844,6 +2852,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The versions stay where data with long runs is at least 1.5 times as fast from 64 bytes on with all three compilers. `html.EscapeString` and `url.escape` miss that at 64 bytes with clang (1.05 and 1.11) and stay too, since they are 1.5 times as fast there with gcc and natively, and 4.7 times or more with clang at 1024 bytes; `docs/SIMD.md`, "Where a row of step 25.5 is not 1.5 times as fast", names each row that misses and by how much.
 
 **If you choose otherwise.** Delete the version of a function there; its ported loop is beside it under the name with `Generic`, and the delegation is a few lines.
+
+**Step 25.10, measured again at a low load.** `html.EscapeString` now begins at 128 bytes (clang: 1.49 at 64) and `url.escape` at 256 (gcc: 1.06 at 64 and 1.11 at 128). `stringEnd` is 1.50 (the question of the loops of `encoding/json`). `ScanWhileIndented` stays at 1.16 to 1.22 (question 223).
 
 ## 212. base64 has no version with vectors for SSE2 alone when it encodes (2026-12-12, step 25.6)
 
@@ -2861,6 +2871,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 
 **If you choose otherwise.** The compiler could write a call of a function that only calls another as that call (inlining), or a rule could allow a few nanoseconds below 64 bytes, as the table of step 25.2 does in some rows; then each choice is in one place again.
 
+**Step 25.10.** The vectors of `hex.decode` now begin at 128 characters (through gcc they were 1.42 times as fast at 64).
+
 ## 214. `base64.Encoding.Encode` of 64 bytes through gcc (2026-12-12, step 25.6)
 
 **The question.** The fourth rule of M25 keeps a version with vectors only when it is 1.5 times as fast as the ported code from 64 bytes on. The encoder of base64 is 1.7 to 2.3 times as fast at 64 bytes with clang and natively, and 5 to 8 times as fast from 1024 bytes on with all three, but with gcc it is 1.33 to 1.66 times as fast at 64 bytes, the lower numbers when the machine is loaded.
@@ -2868,6 +2880,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** It stays, as step 25.2 kept `Count` of 64 bytes with 1.32: to delete it for this gives up all of the speed, and a larger threshold would leave 64 bytes at the speed of Go's loop, which misses the rule as well.
 
 **If you choose otherwise.** `Encode` would call Go's loop alone, and the functions `encodeSSSE3` and `encodeAVX2` go.
+
+**Step 25.10, measured again at a low load.** `Encode` of 64 bytes is 1.56 times as fast through gcc: it reaches the rule, and nothing changed.
 
 ## 215. How `slices` finds its element type, and for which types it has vectors (2026-12-12, step 25.7)
 
@@ -2885,6 +2899,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 
 **If you choose otherwise.** Delete the version of a function; its ported loop is beside it under the name with `Generic`.
 
+**Step 25.10, measured again at a low load.** `update` of `hash/adler32` now begins at 128 bytes (gcc: 1.46 at 64). The rows of 8 bytes of `slices` and `adler32` are still 2 to 5 ns slower through gcc and clang, also against the library before the vectors, and no length removes that (question 222). The versions stay.
+
 ## 217. `compress/flate`: the moves of the tables miss 1.5 times through clang, and run almost never (2026-12-12, step 25.8)
 
 **The question.** The fourth rule of M25 keeps a version with vectors only when it is 1.5 times as fast as the ported code from 64 bytes on, and the seventh gives a version to every function that can have one. `shiftTable`, `shiftPairTable` and `shiftChain` move the offsets of a compressor's tables down, once in 2 GB of input (levels 1 to 6) and once in 256 MB (levels 7 to 9). Through gcc the versions are 5 to 13 times as fast and natively 2.7 to 7, but clang makes vectors of the ported loop itself: there `shiftTable` is 1.1 times as fast at the size of the tables, `shiftChain` 1.3 to 1.9 (`docs/SIMD.md`).
@@ -2893,6 +2909,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 
 **If you choose otherwise.** `shiftTable` and `shiftChain`, or all three, go, with `shiftOffsets`, `shiftHashes` and their AVX2 forms. No program would be measurably slower.
 
+**Step 25.10, measured again at a low load.** The versions of `shiftTable` and `shiftChain` are deleted: at the sizes of the tables clang was 1.43 times as fast for the first, and 1.37 to 2.36 for the second, by where the table lies in memory. `shiftPrevTable` and `shiftPairTable` stay (1.9 to 2.6 through clang).
+
 ## 218. `compress/flate`: thresholds above 64 bytes, and rows at the limit (2026-12-12, step 25.8)
 
 **The question.** The fourth rule of M25 speaks of every size from 64 bytes on. `bitLength` and `canEncodeLen` take their vectors from 128 symbols (256 bytes): at 64 symbols they are 1.3 to 1.5 times as fast through gcc and clang, and the only table of the package that is longer than 30 has 257 to 286. `bulkHash4` of 64 bytes through gcc is 1.38 to 1.9 times as fast, `bitLength` and `canEncodeLen` of 128 symbols 1.54 to 1.62. `matchLen` below 64 bytes is up to 4 ns slower through clang and 9 ns natively.
@@ -2900,6 +2918,8 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** They stay as they are: the threshold leaves out sizes that no program meets, and the rows below the mark are few and near it.
 
 **If you choose otherwise.** A threshold of 64 bytes for the two sums needs a version that is faster there, which gcc did not give; or they are deleted, and the 1.6 times through gcc and 2 to 4 through the others at the size of the literals with them.
+
+**Step 25.10, measured again at a low load.** `bulkHash4` now begins at 128 bytes (gcc: 1.42 at 64). `bitLength` and `canEncodeLen` stay at 128 symbols, 1.55 and 1.62 times as fast there through gcc.
 
 ## 219. From which length a version with vectors has to be 1.5 times as fast (2026-12-13, step 25.9)
 
@@ -2916,3 +2936,27 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** It asks now: on a processor with AES and the multiplication without carries, a client and a server put AES-GCM before ChaCha20-Poly1305, as Go's do. The tests set it to false, as Go's `TestMain` does, and Go's two tests of the preference have all their cases again.
 
 **If you choose otherwise.** Make it false again in `std/crypto/tls/cipher_suites.vare`.
+
+## 221. What step 25.10 wrote a version with vectors for, and what it left (2026-12-13, step 25.10)
+
+**The question.** Rule 7 of M25 gives a version to every function that can have one. The steps 25.2 to 25.9 named their functions; the `PORT.md` files list more.
+
+**What I chose.** Step 25.10 wrote versions for `computeChecksum` and `isASCII` of `archive/tar`, `findSignatureInBlock` and `detectUTF8` of `archive/zip`, the CRC of `compress/bzip2`, the check of the bytes in `compress/lzw`, `encoding/base32`, the numbers of `encoding/binary`, `fieldNeedsQuotes` of `encoding/csv`, the spaces of `encoding/pem`, CRC-64, `%x` of `fmt`, the header value of `internal/httpguts` and of `net/textproto`, `needsQuoting` of `log/slog`, two checks of `net/http` and one of `net/http/internal`, the long lines of the `DotReader` and the `DotWriter`, the `Writer` of `mime/quotedprintable`, `QuoteMeta` of `regexp` and `split` of `text/tabwriter`. The rest of the lists has its line in `docs/SIMD.md`, "Every function of the PORT.md files", which `go test ./docs` asks for. Some of these lines give the sizes of the data as the reason (a number of `internal/strconv`, a name of a certificate) and not a measurement.
+
+**If you choose otherwise.** Name a function there that should be measured.
+
+## 222. A call on a few bytes costs more than before the vectors (2026-12-13, step 25.10)
+
+**The question.** Rule 4 of M25 asks that a version be not slower below 64 bytes. The tables measure against the function with the suffix `Generic`. Step 25.10 also measured public functions as they are and as they were in step 25.1, built with the compiler of that time (load 1): `utf8.Valid`, `ValidString` and `RuneCount` are not slower, but others are, at 8 to 32 bytes: `bytes.Split` of 8 bytes 55 and 83 ns through gcc, `bytes.ToUpper` 28 and 42, `utf16.Encode` and `Decode` 75 and 93, `strconv.Unquote` of 16 bytes 89 and 117, `strings.Index` of 32 bytes 22 and 35, `slices.Compare` of 8 bytes 14 and 18, `adler32.Checksum` of 8 bytes 8 and 13 through clang (`docs/SIMD.md`, "Short calls"). No length where a version begins removes this: the function has to choose, the ported code is then one call away, and a C compiler no longer writes a function that has grown into its caller. The compiler itself changed between the two, too.
+
+**What I chose.** The versions stay, which is not the letter of rule 4: deleting them gives up 2 to 100 times the speed on long data. Where the step's own versions paid for a call, Go's loop now stands in the function that chooses (`archive/zip`, `compress/lzw`, `compress/bzip2`).
+
+**If you choose otherwise.** Delete the versions of the functions above; or write Go's loop a second time in each of them, as `encoding/hex` does (the question of step 25.6); or have the compiler write a call of a `...Generic` function into the function that chooses.
+
+## 223. Rows that stay below the mark of rule 4 (2026-12-13, step 25.10)
+
+**The question.** After the lengths were moved (`docs/SIMD.md`, "What the rule changed"), some rows are still not 1.5 times as fast from 64 bytes on: `ScanWhileIndented` of `encoding/json` (1.16 to 1.22), the white space of a whole document in runs of a few bytes; `Compare` of data that differ in the 9th byte (0.76 with gcc); `Index` where the needle nearly matches everywhere (0.68 to 1.00); the data of step 25.5 that is full of what ends a run, and `SplitLong`; `ToValidUTF8` of text that is not ASCII; and the `DotReader` natively at 128 bytes (1.37). `stringEnd` of `encoding/json` of 64 bytes is 1.50 times as fast through gcc, at the mark.
+
+**What I chose.** The versions stay. I read "from 64 bytes on" as the length of what a version passes, a run, and these rows are kinds of data with no long run, or a single length of one backend.
+
+**If you choose otherwise.** Delete the version of the function; its ported loop is beside it under the name with `Generic`.

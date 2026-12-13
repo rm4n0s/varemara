@@ -22,7 +22,9 @@ import (
 // escape returns s itself when there is nothing to escape, and memory of a
 // otherwise.
 func escape(s string, mode encoding, a mem.Allocator) string {
-	if simd.Enabled() && len(s) >= 16 && bytescan.UnreservedRun(bytescan.Bytes(s)) == len(s) {
+	// Below 256 bytes the run is not looked for: with gcc that was not 1.5
+	// times as fast (docs/SIMD.md).
+	if simd.Enabled() && len(s) >= 256 && bytescan.UnreservedRun(bytescan.Bytes(s)) == len(s) {
 		return s
 	}
 	return escapeGeneric(s, mode, a)

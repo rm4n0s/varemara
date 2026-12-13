@@ -78,7 +78,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 ## SIMD
 
-Go has no assembly for this package. The versions with vectors are in `url_simd.vare`; each keeps Go's body in `url.vare` with the suffix `Generic`, which `-no-simd` and texts of less than 16 bytes run. The runs are found with `internal/bytescan`, by the method of Go's assembly for a search of a byte (`indexbyte_amd64.s`). Measured in `docs/SIMD.md`.
+Go has no assembly for this package. The versions with vectors are in `url_simd.vare`; each keeps Go's body in `url.vare` with the suffix `Generic`, which `-no-simd` and texts of less than 16 bytes run (`escape`: 128). The runs are found with `internal/bytescan`, by the method of Go's assembly for a search of a byte (`indexbyte_amd64.s`). Measured in `docs/SIMD.md`.
 
 | Function | With vectors |
 |---|---|

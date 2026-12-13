@@ -74,6 +74,7 @@ const (
 // Write writes b with the dots and the line endings of the encoding.
 func (d *DotWriter) Write(b []byte) (n int) cant {
 	bw := d.w.W
+	line := 0 // bytes of this line that the loop took
 	for n < len(b) {
 		c := b[n]
 		switch d.state {
@@ -102,6 +103,15 @@ func (d *DotWriter) Write(b []byte) (n int) cant {
 		}
 		try bw.WriteByte(c)
 		n++
+		// The rest of a long line at once (simd.vare).
+		if d.state != wstateData {
+			line = 0
+		} else if line++; line == runAfter && vectors {
+			if len(b)-n >= runFrom {
+				n += d.copyRun(b[n:])
+			}
+			line = 0
+		}
 	}
 	return n
 }

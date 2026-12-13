@@ -49,12 +49,16 @@ An input without any byte fails with `UnexpectedEOF`, as in Go.
 
 ## SIMD
 
-Go has no assembly for this package. The loops, for M25:
+The version with vectors (step 25.10, SPEC §17.4) is in `simd.vare`; the ported code keeps its body as `updateCRCGeneric`. `simd_test.vare` compares the two and has the benchmarks; the numbers are in `docs/SIMD.md`. Go has no assembly for this package.
 
-- **`updateCRC`**: a table look-up for every byte that is read. It is the CRC-32 of `hash/crc32` with the bits in the other order. Carry-less multiplication folds 64 bytes at a time (`PCLMULQDQ`, `PMULL`); without it, eight tables take 8 bytes at a time.
-- **`moveToFrontDecoder.Decode`** moves up to 255 bytes by one place with the built-in `copy`: the vectors are in the copy of `runtime`. Most moves are shorter than 64 bytes.
-- **The run in `readBlock`** writes the same 32-bit number `repeat` times: a fill, and one addition to the counter `c` instead of one for each.
-- **`inverseBWT`** and **`readFromBlock`** follow an index through the whole block, and every step needs the one before. There is no vector form. They wait for the memory; only a prefetch could help.
+| Function | With vectors | How |
+|---|---|---|
+| `updateCRC` | from 64 bytes on, behind `cpu.Has(cpu.PCLMUL)` (with `SSSE3`) or `PMULL` | 64 bytes folded at a time with the multiplication without carries, then 16, and the last 16 through the table; after V. Gopal et al. (`NOTICE`), written anew |
+
+Without a version:
+- **The run in `readBlock`** writes the same number `repeat` times. A fill with vectors was tried and was not 1.5 times as fast at 64 bytes (`docs/SIMD.md`).
+- **`moveToFrontDecoder.Decode`** moves at most 255 bytes by one place with `copy`.
+- **`inverseBWT`** and **`readFromBlock`** follow an index through the whole block, and every step needs the one before.
 - `huffmanTree.Decode` takes one bit after the other.
 
 ## Tests
@@ -70,6 +74,6 @@ What changed in the tests that were ported:
 - `TestReader` also asks for the tag of a failure: the stream of issue 8363 ends too early, the other three that fail are `Structural`.
 - The field `fail` of the tables is `failed`: `fail` is a keyword.
 
-Six tests are of this port, in `varemara_test.vare`: `TestCRCTable` (the table against Go's way to make it), `TestFile` (100 KB through buffers of four sizes), `TestWhat` (eight texts of `Structural`, and what is read before), `TestCut` (an input that ends, and one that fails, behind every byte of two files), `TestCutByteReader` (a cut file under a `ByteReader` that passes on the `EOF` of another reader) and `TestMemory`. 10 tests in all.
+Six tests are of this port, in `varemara_test.vare`: `TestCRCTable` (the table against Go's way to make it), `TestFile` (100 KB through buffers of four sizes), `TestWhat` (eight texts of `Structural`, and what is read before), `TestCut` (an input that ends, and one that fails, behind every byte of two files), `TestCutByteReader` (a cut file under a `ByteReader` that passes on the `EOF` of another reader) and `TestMemory`. 12 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`).
 
 Beyond the tests of the package, the reader was compared once with Go's over 6007 files, valid, cut, damaged and with several blocks, under the sanitizers: the same bytes and the same failures, but for the unverified block named above.

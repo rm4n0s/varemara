@@ -3126,3 +3126,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **TLS prefers AES-GCM**: `docs/QUESTIONS.md` 220.
   - **No version for SHA-512, MD5, SHA-3 and `ConstantTimeLessOrEqBytes`**, and none for SHA-1 and SHA-256 without the SHA instructions: `docs/SIMD.md`.
   - **The routes of an allocator of the program**: a function that allocates below a choice between `...Generic` and a version with vectors has one step more in a route that the allocator reads there (`here()`). This step did not look at that.
+
+## 25.10 Release 0.6
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-25.10-release
+- **Summary:** Version 0.6.0. Every function that a `PORT.md` lists under "SIMD" has a version with vectors or its line in `docs/SIMD.md`, which a new test asks for; the functions that no step had named got versions or were measured and left. Every row of `docs/SIMD.md` outside cryptography was measured again at a low load, and rule 4 was applied: several versions begin at a greater length, and those of `flate.shiftTable` and `flate.shiftChain` are deleted. `docs/RELEASES.md` has the release.
+- **Main files:** `docs/SIMD.md`, `docs/simd_test.go`, the `simd.vare` and `simd_test.vare` of the packages named in question 221, `std/internal/bytealg/count.vare`, the `PORT.md` files, `docs/RELEASES.md`, `docs/GUIDE.md`, `README.md`, `cmd/varemara/run.go`, `NOTICE`.
+- **Tests:** the tests of every package of `std` and of the examples natively, with `-no-simd`, through gcc with the sanitizers, through clang with `-release` and with `-cpu avx2` (719 runs; the one that failed is `examples/threads` under `-sanitize-threads`, a program without tests, which runs as `want.txt` says); every program of `testdata/run` and `examples` natively, with `-no-simd`, through gcc with the sanitizers and through clang with `-release` (all but `examples/kernel`, which `TestKernel` builds in its own way and passes); the changed packages again after the measurements; `go test` of `docs`, `cmd/...`, `internal/{lower,cgen,types,native,build,routes,testutil,destinycompat}` and `TestKernel`, `TestNoMemory` and `TestVectorOps` of `internal/e2e`; TLS against `openssl` 4.0.3 (`TestOpenSSLServer`, `TestOpenSSLClient`) and the HTTP tests of M22.
+- **Deviations and follow-ups:**
+  - **The whole `go test ./...` was not run** by this step.
+  - **A call on a few bytes is slower than before the vectors** for several functions: `docs/QUESTIONS.md` 222.
+  - **Rows below the mark that stay**: `docs/QUESTIONS.md` 223.
+  - **Cryptography and `hash/crc32`** keep the numbers of step 25.9.
+  - **Tags and publishing** wait for the review of the milestone.

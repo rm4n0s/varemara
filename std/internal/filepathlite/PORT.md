@@ -55,6 +55,8 @@ Nothing of the files for Unix. Go's `path_windows.go` and `path_plan9.go` are no
 
 Go has no assembly for the package.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 Go's package has no tests of its own: "Tests for these functions are in path/filepath". They are in `std/path/filepath` here too, and run under the tracking allocator.

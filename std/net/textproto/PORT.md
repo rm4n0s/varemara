@@ -75,8 +75,9 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 Go has no assembly for this package. These are loops over bytes:
 
-- **`isHeaderKey`, `isCanonical` and `validHeaderValueByte`** test each byte of a header against a set. Two tables of 16 entries, by the halves of the byte, give it for 16 or 32 bytes at once.
-- **`DotReader.Read` and `DotWriter.Write`** look at every byte of a block. Only `\r`, `\n` and a dot at the start of a line change something, so a search for the next `\r` or `\n` and a copy of what is before it would do most of the work.
+- **`DotReader.Read` and `DotWriter.Write`** look at every byte of a block. In the middle of a line only `\r` and `\n` change the state: when the loop has taken 16 bytes of a line and 64 more are there, the bytes up to the next of them are copied at once (`simd.vare`).
+- **`validHeaderValueByte` over a value**: from 128 bytes on, the blocks of 16 with no control character and no DEL are passed at once.
+- **`isHeaderKey` and `isCanonical`** test each byte of a key of a header, some 15 bytes: no version.
 - The ends of lines and the colons are found by functions of `bytes` and `bufio`.
 
 ## Tests
@@ -87,6 +88,6 @@ Go has no assembly for this package. These are loops over bytes:
 | `reader_test.go` | 21, 2 benchmarks | 19 | `TestCommonHeaders` and `TestIssue46363` (the table of common keys), the benchmarks (`varemara test` has none yet) |
 | `writer_test.go` | 4 | 4 | |
 
-Seven tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestDotReader`, `TestMemory` (who owns what, under an allocator that counts), `TestConn`, `TestDial` (a server and a client over TCP), `TestPipeline` and `TestPipelineWaiters` (threads that take their turns). 32 tests in all. The ported tests keep their data, and the Readers that they read with, in `context.temp`, and free what the package makes, so the leak check of the test runner looks at it.
+Seven tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestDotReader`, `TestMemory` (who owns what, under an allocator that counts), `TestConn`, `TestDial` (a server and a client over TCP), `TestPipeline` and `TestPipelineWaiters` (threads that take their turns). 34 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`). The ported tests keep their data, and the Readers that they read with, in `context.temp`, and free what the package makes, so the leak check of the test runner looks at it.
 
 Besides, the package was compared with Go's once, when it was ported, together with `mime` and its two packages: 122166 texts, the ones of Go's tests and others put together at random, right and damaged, through the functions of the four packages, with the whole text of every error: 1786490 equal lines. Of those texts 20242 went through this package.

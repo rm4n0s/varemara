@@ -243,11 +243,9 @@ func (b *block) setFormat(format Format) {
 	field[7] = ' '
 }
 
-// computeChecksum computes the checksum for the header block.
-// POSIX specifies a sum of the unsigned byte values, but the Sun tar used
-// signed byte values.
-// We compute and return both.
-func (b *block) computeChecksum() (unsigned, signed int64) {
+// computeChecksumGeneric is Go's computeChecksum: computeChecksum (simd.vare)
+// calls it in a build without vectors.
+func (b *block) computeChecksumGeneric() (unsigned, signed int64) {
 	for i, c := range b {
 		if 148 <= i && i < 156 {
 			c = ' ' // Treat the checksum field itself as all spaces.

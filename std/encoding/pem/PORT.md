@@ -59,7 +59,9 @@ Nothing.
 
 Go has no assembly for this package. Decoding and encoding are the work of `encoding/base64`, and the search for the next line is `bytes.IndexByte` and `bytes.Index`. What is left:
 
-- `removeSpacesAndTabs`: a compare with the two characters and a blend with a newline, 16 bytes at a time, for the few files that have spaces inside.
+- `removeSpacesAndTabs`: from 128 bytes on, a block of 16 without a space and a tab is copied as a whole, the others byte by byte as Go does (`simd.vare`).
+
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 ## Tests
 
@@ -72,6 +74,6 @@ Go has no assembly for this package. Decoding and encoding are the work of `enco
 - `TestCVE202224675` has a million lines where Go's has ten.
 - `TestBadEncode` asks for the tag by its route.
 
-`TestWriterPassesOn`, `TestHeaders` and `TestMemory` are of this port, in `varemara_test.vare`. 14 tests in all.
+`TestWriterPassesOn`, `TestHeaders` and `TestMemory` are of this port, in `varemara_test.vare`. 15 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`).
 
 Beyond the tests, it was compared once with Go's over 30000 inputs, under the sanitizers: the PEM files and texts of Go's tests, and copies of them that were changed, cut and joined. Every block, what is left after it, and the text that `EncodeToMemory` makes of it are the same.

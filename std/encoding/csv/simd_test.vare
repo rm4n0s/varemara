@@ -1,0 +1,89 @@
+package csv
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The version with vectors against Go's loop (SPEC §17.4).
+
+// needsQuotesGeneric is Go's loop over a field for a comma of one byte.
+func needsQuotesGeneric(field string, comma byte) bool {
+	for i := 0; i < len(field); i++ {
+		c := field[i]
+		if c == '\n' || c == '\r' || c == '"' || c == comma {
+			return true
+		}
+	}
+	return false
+}
+
+// needsQuotes is that loop behind the blocks that the vectors pass, as
+// fieldNeedsQuotes has it.
+func needsQuotes(field string, comma byte) bool {
+	from := 0
+	if len(field) >= 64 {
+		from = plainPrefix(field, comma)
+	}
+	return needsQuotesGeneric(field[from:], comma)
+}
+
+func TestFieldNeedsQuotesSIMD(t *testing.T) {
+	quotes := func(data []byte, c byte, f func(field string, comma byte) bool) uint64 {
+		p := make([]byte, len(data))
+		defer free(p)
+		for i := range len(data) {
+			p[i] = 'a' + data[i]%26
+		}
+		if len(p) > 0 {
+			p[(int(data[0])*31+int(c))%len(p)] = c
+		}
+		var s string
+		if len(p) > 0 {
+			s = unsafe.String(&p[0], len(p))
+		}
+		h := uint64(0)
+		for _, comma := range [2]byte{',', ';'} {
+			h *= 3
+			if f(s, comma) {
+				h++
+			}
+		}
+		return h
+	}
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return quotes(data, c, needsQuotes) },
+		func(data []byte, c byte) uint64 { return quotes(data, c, needsQuotesGeneric) })
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+func benchmarkNeedsQuotes(b *testing.B, f func(field string, comma byte) bool) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+			}
+			s := unsafe.String(&p[0], len(p))
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				if f(s, ',') {
+					unsafe.Store(&simdSink, 1)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkFieldNeedsQuotes(b *testing.B) { benchmarkNeedsQuotes(b, needsQuotes) }
+
+func BenchmarkFieldNeedsQuotesGeneric(b *testing.B) { benchmarkNeedsQuotes(b, needsQuotesGeneric) }

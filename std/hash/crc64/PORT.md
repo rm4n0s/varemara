@@ -47,8 +47,7 @@ Nothing.
 ## SIMD
 
 Go has no assembly for this package. Loops over bytes:
-
-- `slicingUpdate`: eight bytes at a time through eight tables. Carry-less multiplication (`simd.CLMul`) folds 16 or 64 bytes at a time, as for `hash/crc32`, with the constants of a polynomial of 64 bits.
+- `slicingUpdate`: eight bytes at a time through eight tables. For ISO and ECMA, from 128 bytes on and on a processor with the multiplication without carries, `foldUpdate` in `crc64_simd.vare` folds 16 or 64 bytes at a time in its place (step 25.10; after V. Gopal et al., `NOTICE`). `simd_test.vare` compares the two and has the benchmarks; the numbers are in `docs/SIMD.md`. Another polynomial has no constants.
 - The loop at the end of `update`: a byte at a time through one table, for what is left over and for short data.
 - `update` compares the table with those of ECMA and ISO, 2 KB each, at every call with 64 bytes or more: the comparison of memory of the runtime.
 - `populateTable` and `makeSlicingBy8Table` run once for each table, the second at every long call for another polynomial.

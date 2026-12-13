@@ -51,6 +51,8 @@ Free zeroes nothing, here as in Go. A program that minds what a key leaves in me
 
 Nothing here by itself: an HMAC is as fast as its hash, and the candidates are in the PORT.md of each. Two blocks of the same length under two keys (the inner and the outer pad in `New`) are independent of each other, so `New` could hash both at once; PBKDF2 could hash several blocks at once (`std/crypto/pbkdf2/PORT.md`).
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

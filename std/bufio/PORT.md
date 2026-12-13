@@ -126,7 +126,7 @@ Go's code never frees: every function was read for what it allocates.
 
 ## SIMD
 
-Go has no assembly for this package. The functions whose work is a loop over bytes, for M25:
+Go has no assembly for this package. The functions whose work is a loop over bytes. What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 - `Reader.ReadSlice` (and through it `ReadLine`, `ReadBytes`, `ReadString`) and `ScanLines` look for one byte with `bytes.IndexByte`, which is on the list of `bytes` (`std/bytes/PORT.md`): they get the vectors with it, and need none of their own.
 - `ScanWords` decodes rune by rune and asks `isSpace` for each. For text that is ASCII, a vector can compare 16 or 32 bytes at once with the six ASCII spaces and give the position of the first space or the first byte that is none; a byte above 0x7F in the block sends it back to the loop.

@@ -1,0 +1,115 @@
+package regexp
+
+import (
+	"strings"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The first search of QuoteMeta with vectors against Go's loop (SPEC §17.4).
+
+// metaPrefixGeneric is the loop of Go's QuoteMeta up to the first
+// metacharacter.
+func metaPrefixGeneric(s string) int {
+	var i int
+	for i = 0; i < len(s); i++ {
+		if special(s[i]) {
+			break
+		}
+	}
+	return i
+}
+
+func TestQuoteMetaSIMD(t *testing.T) {
+	// Letters with the byte c at a place that the data gives, and the data as
+	// it is.
+	quoted := func(data []byte, c byte) uint64 {
+		p := make([]byte, len(data))
+		defer free(p)
+		for i := range len(data) {
+			p[i] = 'a' + data[i]%26
+		}
+		if len(p) > 0 {
+			p[(int(data[0])*31+int(c))%len(p)] = c
+		}
+		h := uint64(0)
+		for _, q := range [2][]byte{p, data} {
+			var s string
+			if len(q) > 0 {
+				s = unsafe.String(&q[0], len(q))
+			}
+			out := QuoteMeta(s)
+			h = h*31 + uint64(len(out))
+			for i := 0; i < len(out); i++ {
+				h = h*31 + uint64(out[i])
+			}
+			strings.Free(out)
+		}
+		return h
+	}
+	slow := func(data []byte, c byte) uint64 {
+		p := make([]byte, len(data))
+		defer free(p)
+		for i := range len(data) {
+			p[i] = 'a' + data[i]%26
+		}
+		if len(p) > 0 {
+			p[(int(data[0])*31+int(c))%len(p)] = c
+		}
+		h := uint64(0)
+		for _, q := range [2][]byte{p, data} {
+			n := len(q)
+			for i := range len(q) {
+				if special(q[i]) {
+					n++
+				}
+			}
+			h = h*31 + uint64(n)
+			for i := range len(q) {
+				if special(q[i]) {
+					h = h*31 + '\\'
+				}
+				h = h*31 + uint64(q[i])
+			}
+		}
+		return h
+	}
+	simdtest.PairByte(t, quoted, slow)
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+func benchmarkMetaPrefix(b *testing.B, f func(s string) int) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+			}
+			s := unsafe.String(&p[0], len(p))
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(s))
+			}
+		})
+	}
+}
+
+func BenchmarkMetaPrefix(b *testing.B) {
+	benchmarkMetaPrefix(b, func(s string) int {
+		if len(s) >= 64 {
+			return metaPrefix(s)
+		}
+		return metaPrefixGeneric(s)
+	})
+}
+
+func BenchmarkMetaPrefixGeneric(b *testing.B) { benchmarkMetaPrefix(b, metaPrefixGeneric) }

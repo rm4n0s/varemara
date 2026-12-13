@@ -42,9 +42,9 @@ A negative `minwidth`, `tabwidth` or `padding` is a panic, as in Go.
 
 ## SIMD
 
-Go has no assembly for this package. The loops, for M25:
+Go has no assembly for this package. With vectors:
 
-- **`Writer.split`**, the body of Go's `Write`, looks at every byte for one of `\t`, `\v`, `\n`, `\f` (a range, 9 to 12), `Escape`, `<` and `&`. 16 bytes at a time: one subtraction with an unsigned compare for the range, three compares for equality, and a mask of the bytes that mean something; the bytes between them are copied with one `append`, as now. Inside an escape it is `bytes.IndexByte` of the character that ends it.
+- **`Writer.split`**, the body of Go's `Write`, looks at every byte for one of `\t`, `\v`, `\n`, `\f` (a range, 9 to 12), `Escape`, `<` and `&`. When it has passed 16 bytes of a cell and 64 more are there, the rest of the run is found 16 at a time and copied with one `append`, as before (`simd.vare`). Inside an escape it is `bytes.IndexByte` of the character that ends it.
 - **`Writer.updateWidth`** counts the characters with `utf8.RuneCount`, which has its own entry in `std/unicode/utf8/PORT.md`.
 
 ## Tests

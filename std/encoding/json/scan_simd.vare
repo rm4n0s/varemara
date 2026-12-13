@@ -75,12 +75,13 @@ func (dec *Decoder) peek() (byte, streamEnd) {
 // whose first byte after the opening quote is data[i].
 //
 // A string is mostly short: its first bytes are read here as stringEndGeneric
-// reads them, and the runs after them are found with vectors.
+// reads them, and the runs after them are found with vectors. (7 of them: with
+// 8, a string of 64 bytes was not 1.5 times as fast with gcc.)
 func stringEnd(data []byte, i int) int {
 	if !simd.Enabled() {
 		return stringEndGeneric(data, i)
 	}
-	end := i + 8
+	end := i + 7
 	if end > len(data) {
 		end = len(data)
 	}

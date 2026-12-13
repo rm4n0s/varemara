@@ -66,6 +66,8 @@ Go has no assembly for the package (its runtime has some for ChaCha8, which is n
 - `runtimeSource.read` can mix 2 or 4 counters at once, where the processor multiplies lanes of 64 bits.
 - `Perm` and `Shuffle` swap one pair at a time, each index from the generator; `ExpFloat64`, `NormFloat64` and `Zipf.Uint64` give one number: no vectors.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

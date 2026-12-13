@@ -2,6 +2,7 @@ package destiny
 
 import (
 	"encoding/json"
+	"internal/bytealg"
 	"mem"
 )
 
@@ -138,15 +139,8 @@ func (t *Tree) clearInput(tick int) {
 
 // sameBytes reports whether the two are the same bytes.
 func sameBytes(a, b []byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+	// The comparison of the runtime, which has vectors (SPEC §17.4).
+	return bytealg.Equal(a, b)
 }
 
 // copyValue returns a copy of the JSON as a block of the tree. No

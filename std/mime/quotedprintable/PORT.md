@@ -43,8 +43,8 @@ Nothing.
 
 Go has no assembly for this package. Both directions look at every byte:
 
-- **`Writer.Write`** writes most bytes as they are. A test of 16 or 32 bytes at once against the bytes that must be encoded (two tables of 16 entries, by the halves of the byte) would find how much can be copied, up to the end of the line of 76 characters.
-- **`Reader.Read`** copies until the next `=` or a byte that is not allowed; the same test finds it.
+- **`Writer.Write`** (the loops of `Write` and `write`): has vectors for runs of more than 16 bytes that need no encoding (`simd.vare`): they are found 16 at a time, up to the end of the line of 76 characters.
+- **`Reader.Read`** copies until the next `=` or a byte that is not allowed, a line of at most 76 characters at a time: it runs Go's loop. A version with vectors was tried (`docs/SIMD.md`, "Step 25.10: tried and not kept").
 
 ## Tests
 
@@ -54,4 +54,4 @@ Go has no assembly for this package. Both directions look at every byte:
 | `writer_test.go` | 3, 1 benchmark | 3 | the benchmark (`varemara test` has none yet) |
 | `example_test.go` | 2 examples | | all: `varemara test` has no example tests. They are in the program `20.9-mime` |
 
-Three tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestUnexpectedEOF` and `TestBroken` (the errors of the reader and the writer under it). 8 tests in all. The package was also compared with Go's once, see `std/net/textproto/PORT.md`: of those texts 20312 went through this package, both ways, in pieces of three sizes.
+Three tests are of this port, in `varemara_test.vare`: `TestTags` (every tag with its route and its metadata), `TestUnexpectedEOF` and `TestBroken` (the errors of the reader and the writer under it). 9 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`). The package was also compared with Go's once, see `std/net/textproto/PORT.md`: of those texts 20312 went through this package, both ways, in pieces of three sizes.

@@ -170,14 +170,9 @@ func allCoded(hist []uint16, codes []uint32) bool {
 // loop of a C compiler.
 const shiftFrom = 1024
 
-// offsets returns a table of entries as the offsets that they are, in the
-// same memory.
-func offsets(table []tableEntry) []int32 {
-	return *(*[]int32)(unsafe.Pointer(&table))
-}
-
-// pairOffsets is offsets for the entries of two offsets: the current one of an
-// entry and then the previous one.
+// pairOffsets returns a table of entries of two offsets as the offsets that they
+// are, in the same memory: the current one of an entry and then the previous
+// one.
 func pairOffsets(table []tableEntryPrev) []int32 {
 	h := *(*sliceHeader)(unsafe.Pointer(&table))
 	h.len *= 2
@@ -288,41 +283,6 @@ func shiftPairsTail(t []int32, minOff, sub int32) {
 				t[i+1] -= sub
 			}
 		}
-	}
-}
-
-// shiftHashes sets every entry of t to max(v-delta, 0).
-func shiftHashes(t []int32, delta int32) {
-	less := simd.SplatI32x4(delta)
-	var zero simd.I32x4
-	i := 0
-	for ; i+16 <= len(t); i += 16 {
-		p := t[i : i+16]
-		(simd.LoadI32x4(p) - less).Max(zero).Store(p)
-		(simd.LoadI32x4(p[4:]) - less).Max(zero).Store(p[4:])
-		(simd.LoadI32x4(p[8:]) - less).Max(zero).Store(p[8:])
-		(simd.LoadI32x4(p[12:]) - less).Max(zero).Store(p[12:])
-	}
-	for ; i < len(t); i++ {
-		t[i] = max(t[i]-delta, 0)
-	}
-}
-
-// shiftHashesAVX2 is shiftHashes with 32 entries in a turn.
-//vare:cpu avx2
-func shiftHashesAVX2(t []int32, delta int32) {
-	less := simd.SplatI32x8(delta)
-	var zero simd.I32x8
-	i := 0
-	for ; i+32 <= len(t); i += 32 {
-		p := t[i : i+32]
-		(simd.LoadI32x8(p) - less).Max(zero).Store(p)
-		(simd.LoadI32x8(p[8:]) - less).Max(zero).Store(p[8:])
-		(simd.LoadI32x8(p[16:]) - less).Max(zero).Store(p[16:])
-		(simd.LoadI32x8(p[24:]) - less).Max(zero).Store(p[24:])
-	}
-	for ; i < len(t); i++ {
-		t[i] = max(t[i]-delta, 0)
 	}
 }
 

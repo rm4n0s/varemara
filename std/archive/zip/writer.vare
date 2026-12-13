@@ -286,10 +286,9 @@ func (w *Writer) Create(name string) *FileWriter cant {
 	return try w.CreateHeader(&header)
 }
 
-// detectUTF8 reports whether s is a valid UTF-8 string, and whether the string
-// must be considered UTF-8 encoding (i.e., not compatible with CP-437, ASCII,
-// or any other common encoding).
-func detectUTF8(s string) (valid, require bool) {
+// detectUTF8Generic is Go's detectUTF8: detectUTF8 (simd.vare) calls it, for a
+// long string behind the plain text at its start.
+func detectUTF8Generic(s string) (valid, require bool) {
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		i += size

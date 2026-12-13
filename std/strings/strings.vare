@@ -464,7 +464,7 @@ var asciiSpace = [256]uint8{'\t': 1, '\n': 1, '\v': 1, '\f': 1, '\r': 1, ' ': 1}
 // free(list, a). The substrings are parts of s, and are not freed.
 func Fields(s string, al mem.Allocator = context.allocator) []string {
 	if simd.Enabled() {
-		if len(s) >= 64 {
+		if len(s) >= 128 {
 			return fieldsSIMD(s, al)
 		}
 	}

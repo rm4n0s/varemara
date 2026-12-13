@@ -128,12 +128,12 @@ The library's command, `cmd/destiny`, is the program `std/destiny/cmd/destiny` (
 
 ## SIMD
 
-The functions of this package whose work is a loop over bytes (SPEC §17.4), for M25:
+The functions of this package whose work is a loop over bytes (SPEC §17.4). What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 - `Routes` in `read.vare`: compares the text of a new route with the routes found so far, byte by byte (the comparison of strings of the runtime, listed there). A tree with thousands of different routes would want a table.
 - `(*drawing).draw` and `metadata` in `draw.vare`: copy the indentation and the names into the text, and sort the few keys of a leaf by insertion.
 - `appendNumber` in `read.vare` is `AppendFloat` of `internal/strconv`, listed there.
-- `hashSteps` in `path.vare`: FNV-1a over the bytes of the addresses and names of the steps of a route. A route has a few steps, so the data is short; M25 measures whether a hash of 8 bytes at a time is faster.
+- `hashSteps` in `path.vare`: FNV-1a over the bytes of the addresses and names of the steps of a route. A route has a few steps, so the data is short; there is no version (`docs/SIMD.md`).
 
 - `TaggedIn` in `filter.vare`: compares the tag of every leaf with each of the names given, as strings.
 - `sameValue` in `filter.vare`: compares two texts, and a tag with a string in three pieces.
@@ -142,10 +142,10 @@ The functions of this package whose work is a loop over bytes (SPEC §17.4), for
 - `endsRoute` in `ask.vare`: compares the end of a route with a text.
 - `neverGrown` in `ask.vare`: looks for each outcome of the program in the list of the tags of the tree, a loop over addresses.
 - `(*lineWriter).str` and `path` in `dump.vare` are `AppendString` and `AppendEscaped` of `internal/jsonwire`, listed there; `value` is `AppendInt` and `AppendFloat` of `internal/strconv`.
-- `(*Tree).read` in `load.vare`: looks at every byte of the file once to find where a value ends (quotes, backslashes and brackets). Vectors would find the quotes and brackets of 16 or 32 bytes at once, as simdjson does.
-- `(*lineReader).skip`, `token` and `number` in `load.vare`: the check that a value is JSON, byte by byte; `token` is `Unquote` of `internal/jsonwire`.
+- `(*Tree).read` in `load.vare`: looks at every byte of the file once to find where a value ends (quotes, backslashes and brackets). Inside a string it passes to the next quote or backslash with `bytescan.QuoteRun` (step 25.10).
+- `(*lineReader).skip`, `token` and `number` in `load.vare`: the check that a value is JSON, byte by byte; `token` looks for the end of a string with `bytescan.QuoteRun` (step 25.10) and is then `Unquote` of `internal/jsonwire`.
 - `keyIs` in `load.vare`: compares a key with a name, letters of either case.
-- `sameBytes` in `tape.vare`: compares the JSON of an input with that of the tick before, byte by byte; it runs once for every `Input`. A comparison of 16 or 32 bytes at a time is the same as the runtime's comparison of strings, listed there.
+- `sameBytes` in `tape.vare`: compares the JSON of an input with that of the tick before, byte by byte; it runs once for every `Input`. It is the comparison of the runtime (`bytealg.Equal`, step 25.10).
 - `copyValue` and `arenaBytes` in `tape.vare`: copy the JSON of a value (the runtime's `memMove`).
 - `sortRoutes` in `tape.vare`: sorts the few routes of one tick of a divergence, by insertion, comparing strings.
 - `(*lineWriter).tape` in `dump.vare`: copies the JSON of each value into the line.

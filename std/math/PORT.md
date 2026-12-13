@@ -38,7 +38,7 @@ No function takes memory. The tables (`_gamP`, `mPi4`, the coefficients of the s
 
 ## SIMD
 
-No function of the package has a loop over a list of numbers: each takes one number, or two or three. What a processor can do for them is one instruction, or a shorter method with instructions that not every processor has. For M24 and M25, with the Go code that is here as the reference and a test that compares:
+No function of the package has a loop over a list of numbers: each takes one number, or two or three. What a processor can do for them is one instruction, or a shorter method with instructions that not every processor has. None of them is work for vectors; with the Go code that is here as the reference and a test that compares, the compiler could write these as instructions:
 
 - **Done: `Sqrt`** is the instruction of the processor (`sqrtsd`; `fsqrt` on arm64).
 - `Floor`, `Ceil`, `Trunc`, `RoundToEven` (and `Round`, `Modf`): `roundsd`, which needs SSE4.1 on amd64 and is always there on arm64 (`frintm`, `frintp`, `frintz`, `frintn`). Go has assembly for the first three on 386, amd64, arm64, loong64, ppc64, riscv64, s390x and wasm.

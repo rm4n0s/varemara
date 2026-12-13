@@ -41,7 +41,7 @@ None: no function of the package can fail. A rune that is no character (negative
 
 ## SIMD
 
-Go has no assembly for this package. The functions whose work is a loop over numbers, for M25:
+Go has no assembly for this package. The functions whose work is a loop over numbers. What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 - `is16` and `is32`, behind `Is`, `In`, `IsOneOf` and every `Is...` question for a rune above Latin-1: a linear walk over at most 18 ranges (`linearMax`), or over the ranges of Latin-1, and a binary search over longer tables. A range is three numbers (`Lo`, `Hi`, `Stride`). Vectors could compare one rune with the `Lo` and `Hi` of four or eight ranges at once in the linear walk, if the table had `Lo` and `Hi` each in an array of its own; with Go's layout the numbers have to be gathered first, and Go's measurement (`TestCalibrate`) put the limit at 18 ranges for that reason: the walk is short. Measure before keeping.
 - `lookupCaseRange` (behind `To`, `ToUpper`, `ToLower`, `ToTitle`) and `SimpleFold`: a binary search over `CaseRanges` (336 ranges) and `caseOrbit` (94 pairs). A search of that size is no work for vectors.

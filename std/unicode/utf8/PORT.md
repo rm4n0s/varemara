@@ -36,7 +36,7 @@ None: no function of the package can fail. What is no UTF-8 is the rune `RuneErr
 
 ## SIMD
 
-Go has no assembly for this package. The versions with vectors (step 25.4, SPEC §17.4) are in `simd.vare`; the ported code of each keeps its body under its name with the suffix `Generic`, and is what runs with `-no-simd` and for fewer than 128 bytes. `simd_test.vare` compares the two and has the benchmarks; the numbers are in `docs/SIMD.md`.
+Go has no assembly for this package. The versions with vectors (step 25.4, SPEC §17.4) are in `simd.vare`; the ported code of each keeps its body under its name with the suffix `Generic`, and is what runs with `-no-simd` and for fewer than 128 bytes (256 for `ValidString`). `simd_test.vare` compares the two and has the benchmarks; the numbers are in `docs/SIMD.md`.
 
 | Function | With vectors | Where the method comes from |
 |---|---|---|

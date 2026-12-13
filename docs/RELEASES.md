@@ -2,6 +2,31 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.6.0 (2026-12-13)
+
+The library is faster: its functions use vectors (SIMD) and the instructions of the processor where that is measured faster. A program changes nothing for it, and gets the same results as before.
+
+**What is new**
+
+- **Text:** searching, comparing, splitting and changing the case in `bytes` and `strings`; checking and converting UTF-8 and UTF-16; quoting in `strconv`, the strings of JSON, escaping in `html` and `net/url`; `%x` of long data.
+- **Encodings:** hex, base32, base64, numbers in `encoding/binary`, quoted-printable, the lines of `net/textproto`.
+- **Cryptography and checksums:** AES with the instructions of the processor, which is then constant in time; GCM; ChaCha20 and Poly1305; SHA-1 and SHA-256 with the SHA instructions; CRC-32, CRC-64, Adler-32 and the CRC of bzip2.
+- **The rest:** `compress/flate`, `slices` for elements of one byte, the headers of tar and zip.
+- **Benchmarks:** `varemara test -bench <regexp>` runs the `Benchmark` functions of a package and prints Go's lines.
+- **`testing/simdtest`** compares a version with vectors with the plain one, for a program that writes its own.
+- **`cpu.Hide`** takes a feature of the processor out of what `cpu.Has` says, for a test.
+
+**What to know**
+
+- [SIMD.md](SIMD.md) has the numbers for gcc, clang and the native backend, what was tried and deleted, and every function that has no version with the reason.
+- Short data runs the code that was ported from Go. A version starts where it is at least 1.5 times as fast; SIMD.md names the few rows that are below that.
+- A call on a few bytes can cost more than in 0.5, since the function has to choose its code first: 3 to 30 ns through gcc for some, such as `bytes.Split` of 8 bytes (55 ns before, 83 now). SIMD.md, "Short calls", has them.
+- `-no-simd` builds a program in which the library runs its plain code.
+- TLS now puts AES-GCM before ChaCha20-Poly1305 on a processor with instructions for AES, as Go does.
+- Without the instructions for AES, the AES of the library still reads tables at places that depend on the key.
+
+**What it has not:** another system than Linux.
+
 ## 0.5.1 (2026-12-12)
 
 Vectors (SIMD), with both backends. They add no keyword and no predeclared name.

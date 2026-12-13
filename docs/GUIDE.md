@@ -18,7 +18,7 @@ This guide has every difference from Go that a program meets, in the order of th
 14. [Programs without an operating system](#14-programs-without-an-operating-system)
 15. [The two backends](#15-the-two-backends)
 16. [Vectors](#16-vectors)
-17. [Not yet in 0.5.1](#17-not-yet-in-051)
+17. [Not yet in 0.6](#17-not-yet-in-06)
 
 ## 1. Source files
 
@@ -984,8 +984,9 @@ func main() {
 - **The result is the same everywhere.** The compiler takes the instructions that every processor of the target has, and a loop where there is none. `-no-simd` makes loops of all of them, and `simd.Enabled()` is `false` then: a function that has a plain version beside the one with vectors takes the plain one.
 - **`Load` and `Store` check the slice** as an index does, and need no alignment. `LoadPart` and `StorePart` are for the end of the data: what is not there is zero, or is not written.
 - **Newer instructions** are for a function with `//vare:cpu avx2` above it, which the program calls only where `cpu.Has(cpu.AVX2)` says yes. A vector of 256 bits works without them too, as two halves.
+- **The library has them already.** `strings`, `bytes`, `strconv`, `unicode/utf8`, the encodings, the hashes, the ciphers and many more of its functions use vectors, with the same results as Go's code; a program changes nothing for that. [SIMD.md](SIMD.md) has the numbers.
 - **Nothing is turned into a vector by itself** by the native backend: write the loop with `simd` where it matters, keep the plain one beside it, and compare the two in a test. [`examples/simd-sum`](../examples/simd-sum), [`simd-find`](../examples/simd-find) and [`simd-gray`](../examples/simd-gray) do that, and [SPEC §5.4](SPEC.md) has all the functions.
 
-## 17. Not yet in 0.5.1
+## 17. Not yet in 0.6
 
-The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 (`net/http`), logs with structure (`log/slog`) and databases (`database/sql`) are already there. These come with the versions after it: the library's own functions written with vectors (0.6). The compiler refuses a program that asks for one of them. [std/README.md](../std/README.md) has the table of the packages.
+The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 (`net/http`), logs with structure (`log/slog`) and databases (`database/sql`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

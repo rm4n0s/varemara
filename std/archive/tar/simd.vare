@@ -1,0 +1,70 @@
+// The loops over the bytes of a block and of a name with vectors (SPEC §17.4).
+// Go has no assembly for this package. The sum of a block is written anew from
+// the two sums: the signed one is the unsigned one less 256 for every byte
+// above 127.
+
+package tar
+
+import (
+	"internal/bytealg"
+	"simd"
+	"unsafe"
+)
+
+// computeChecksum computes the checksum for the header block.
+// POSIX specifies a sum of the unsigned byte values, but the Sun tar used
+// signed byte values.
+// We compute and return both.
+func (b *block) computeChecksum() (unsigned, signed int64) {
+	if simd.Enabled() {
+		return b.computeChecksumVector()
+	}
+	return b.computeChecksumGeneric()
+}
+
+// computeChecksumVector adds the 512 bytes, 32 in a turn: a place of the sum of
+// 16 bits takes 4 bytes in a turn, 64 in all.
+func (b *block) computeChecksumVector() (unsigned, signed int64) {
+	var sum, high simd.U16x8
+	low8, ones := simd.SplatU16x8(0xff), simd.SplatU16x8(1)
+	p := b[:]
+	for i := 0; i+32 <= len(p); i += 32 {
+		x := simd.LoadU8x16(p[i:]).AsU16x8()
+		y := simd.LoadU8x16(p[i+16:]).AsU16x8()
+		sum += (x & low8) + (x >> 8) + (y & low8) + (y >> 8)
+		high += (x >> 15) + (x >> 7 & ones) + (y >> 15) + (y >> 7 & ones)
+	}
+	low16 := simd.SplatU32x4(0xffff)
+	s, h := sum.AsU32x4(), high.AsU32x4()
+	unsigned = int64(((s & low16) + (s >> 16)).Sum())
+	signed = unsigned - 256*int64(((h & low16) + (h >> 16)).Sum())
+	// The checksum field itself counts as all spaces.
+	for _, c := range b[148:156] {
+		unsigned += ' ' - int64(c)
+		signed += ' ' - int64(int8(c))
+	}
+	return unsigned, signed
+}
+
+// isASCII reports whether the input is an ASCII C-style string.
+func isASCII(s string) bool {
+	if simd.Enabled() {
+		if len(s) >= 64 {
+			p := bytesView(s)
+			return bytealg.IndexNonASCII(p) == len(p) && bytealg.IndexByte(p, 0) < 0
+		}
+	}
+	return isASCIIGeneric(s)
+}
+
+// bytesView is the memory of s as a slice, to read it only.
+func bytesView(s string) []byte {
+	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// sliceHeader is what a slice is made of (SPEC §21.1).
+type sliceHeader struct {
+	data     unsafe.Pointer
+	len, cap int
+}

@@ -92,10 +92,12 @@ Scanning fails with tags of `Fscan`, `Fscanln` and `Fscanf`, which `Scan`, `Ssca
 
 Scanning has no such function: it reads one rune at a time from its reader.
 
-- `fmtSbx` (`%x` of a string or bytes): two hexadecimal digits for every byte, a table lookup that vectors do 16 or 32 bytes at a time.
+- `fmtSbx` (`%x` of a string or bytes): two hexadecimal digits for every byte. From 64 bytes on and without the flag for spaces, `writeHex` in `simd.vare` looks the digits of 16 bytes up at once (step 25.10, SSSE3 or NEON); `simd_test.vare` compares the two, and `docs/SIMD.md` has the numbers.
 - `fmtInteger` writes one digit at a time from the right; no vector form is worth it for at most 64 digits.
 - `writePadding`: filling with one byte, a vector store.
-- `truncate`, `truncateString`, `pad` and `padString` count runes (`utf8.RuneCount`): what `unicode/utf8` gets in M25.
+- `truncate`, `truncateString`, `pad` and `padString` count runes (`utf8.RuneCount`): which have vectors (step 25.4).
+
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 ## Tests
 
@@ -113,4 +115,4 @@ Added in `varemara_test.vare` (10 tests): errors with every verb, a nil error, e
 
 `scan_test.vare` reads Go's `n` beside an error from the metadata `scanned`, and builds Go's text of an error from the message and the metadata, so that Go's checks of the text stay. Added in `varemara_scan_test.vare` (5 tests): every tag of scanning with its route, the four messages of `InputMismatch`, the readers of the package, an error of the reader that passes through, and the memory of a scanned string.
 
-62 tests in all; they run under the tracking allocator: no leak.
+63 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`); they run under the tracking allocator: no leak.

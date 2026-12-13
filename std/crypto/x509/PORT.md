@@ -120,6 +120,8 @@ Go has no assembly for this package. The hashes, the signatures and the arithmet
 - `parseASN1String` of a `T61String` or a `BMPString`: the conversion to UTF-8 of runs of ASCII.
 - `parseRFC2821Mailbox`: the search for the end of an atom.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 103 tests, 4 of them in `pkix`. The certificates that Go's tests make when they run, this port cannot make: `internal/x509testgen`, a program in Go, makes them once and writes them with Go's answers to `testdata/*.json.gz`, which the tests read.

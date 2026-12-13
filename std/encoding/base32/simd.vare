@@ -1,0 +1,162 @@
+// The loops of base32.vare with vectors (SPEC §17.4). Go has no assembly for
+// this package. The methods are written for this port, after those of base64
+// (std/encoding/base64/simd.vare):
+//
+//   - To encode, a shuffle puts the two bytes that hold each number of 5 bits
+//     into a place of 16 bits, a multiplication by a power of two for each
+//     place and a shift move the number to the bottom, and the numbers become
+//     characters by two lookups in the alphabet, one for each half of it, so
+//     that any alphabet is served.
+//   - To decode, two comparisons say in which of the two ranges of an alphabet
+//     a character stands; shifts put the numbers together into 40 bits, and a
+//     shuffle takes their 5 bytes. Only StdEncoding and HexEncoding, with any
+//     padding, are decoded so.
+
+package base32
+
+import (
+	"cpu"
+	"simd"
+	"unsafe"
+)
+
+// hasSSSE3 is asked once, when the program starts. The vectors are taken only
+// with it, the two searches for new lines too, so that a test turns all of
+// them off with it and has Go's loops.
+var hasSSSE3 = cpu.Has(cpu.SSSE3)
+
+// The lengths from which the vectors are taken.
+const (
+	encodeFrom = 128 // bytes
+	decodeFrom = 64 // characters
+	linesFrom  = 64 // characters, for the new lines
+)
+
+// --- encoding ---
+
+// overlaps reports whether x and y share a byte.
+func overlaps(x, y []byte) bool {
+	return len(x) > 0 && len(y) > 0 &&
+		uintptr(unsafe.Pointer(&x[0])) <= uintptr(unsafe.Pointer(&y[len(y)-1])) &&
+		uintptr(unsafe.Pointer(&y[0])) <= uintptr(unsafe.Pointer(&x[len(x)-1]))
+}
+
+// encodeVector encodes 10 bytes into 16 characters in each turn, while 16
+// bytes are there to read and dst has room for 16. It returns the number of
+// bytes that it took, a multiple of 10. dst shares nothing with src.
+//vare:cpu ssse3
+func (enc *Encoding) encodeVector(dst, src []byte) int {
+	// The place k of a group of 5 bytes has its number from the bit 5*k on:
+	// it takes the byte that this bit is in, as the upper half, and the next.
+	first := simd.U8x16{1, 0, 1, 0, 2, 1, 2, 1, 3, 2, 4, 3, 4, 3, 5, 4}
+	second := simd.U8x16{6, 5, 6, 5, 7, 6, 7, 6, 8, 7, 9, 8, 9, 8, 10, 9}
+	// One for each bit that stands before the number in those 16.
+	places := simd.U16x8{1, 32, 4, 128, 16, 2, 64, 8}
+	// The two halves of the numbers lie as a0 b0 a1 b1 in a vector.
+	apart := simd.U8x16{0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15}
+	low, high := simd.LoadU8x16(enc.encode[:]), simd.LoadU8x16(enc.encode[16:])
+	half := simd.SplatI8x16(15)
+	i, j := 0, 0
+	for ; i+16 <= len(src) && j+16 <= len(dst); i, j = i+10, j+16 {
+		x := simd.LoadU8x16(src[i:])
+		a := (x.Lookup(first).AsU16x8() * places) >> 11
+		b := (x.Lookup(second).AsU16x8() * places) >> 11
+		v := (a | b<<8).AsU8x16().Lookup(apart)
+		v.AsI8x16().Gt(half).Select(high.Lookup(v), low.Lookup(v)).Store(dst[j:])
+	}
+	return i
+}
+
+// --- decoding ---
+
+// standard reports whether the alphabet is that of name.
+func (enc *Encoding) standard(name string) bool {
+	a := bytesOf(name)
+	return simd.LoadU8x16(enc.encode[:]).Eq(simd.LoadU8x16(a)).And(simd.LoadU8x16(enc.encode[16:]).Eq(simd.LoadU8x16(a[16:]))).All()
+}
+
+// decodeVector decodes blocks of 16 symbols into 10 bytes from the start of
+// src, while dst has room for them. It returns the number of characters that
+// it took and of bytes that it wrote. A block with a character that is no
+// symbol, padding among them, and every block of another alphabet are left.
+//vare:cpu ssse3
+func (enc *Encoding) decodeVector(dst, src []byte) (used, done int) {
+	// The first range of the alphabet, and how many symbols it has; the
+	// second one has the rest, up to 32.
+	var from1, from2, count1 byte
+	switch {
+	case enc.standard("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"):
+		from1, count1, from2 = 'A', 26, '2'
+	case enc.standard("0123456789ABCDEFGHIJKLMNOPQRSTUV"):
+		from1, count1, from2 = '0', 10, 'A'
+	default:
+		return 0, 0
+	}
+	f1, f2 := simd.SplatU8x16(from1), simd.SplatU8x16(from2)
+	n1, n2 := simd.SplatU8x16(count1), simd.SplatU8x16(32-count1)
+	lowByte := simd.SplatU16x8(0xff)
+	lowWord := simd.SplatU32x4(0xffff)
+	lowHalf := simd.SplatU64x2(0xffffffff)
+	// The 5 bytes of each half, the highest first. 0x80 gives zero.
+	order := simd.U8x16{4, 3, 2, 1, 0, 12, 11, 10, 9, 8, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80}
+	i, j := 0, 0
+	for ; i+16 <= len(src) && j+10 <= len(dst); i, j = i+16, j+10 {
+		c := simd.LoadU8x16(src[i:])
+		a, b := c-f1, c-f2
+		in1 := a.Lt(n1)
+		if !in1.Or(b.Lt(n2)).All() {
+			break
+		}
+		v := in1.Select(a, b+n1).AsU16x8()
+		// Two numbers of 5 bits, four, eight.
+		two := ((v & lowByte) << 5 | v >> 8).AsU32x4()
+		four := ((two & lowWord) << 10 | two >> 16).AsU64x2()
+		eight := (four & lowHalf) << 20 | four >> 32
+		eight.AsU8x16().Lookup(order).StorePart(dst[j:j+10])
+	}
+	return i, j
+}
+
+// --- new lines ---
+
+// newlineBlocks looks at blocks of 64 bytes for '\r' and '\n'. It returns -1
+// when one has either, and else where the blocks end.
+func newlineBlocks(src []byte) int {
+	cr, lf := simd.SplatU8x16('\r'), simd.SplatU8x16('\n')
+	i := 0
+	for ; i+64 <= len(src); i += 64 {
+		a, b := simd.LoadU8x16(src[i:]), simd.LoadU8x16(src[i+16:])
+		c, d := simd.LoadU8x16(src[i+32:]), simd.LoadU8x16(src[i+48:])
+		m := a.Eq(cr).Or(a.Eq(lf)).Or(b.Eq(cr)).Or(b.Eq(lf))
+		m = m.Or(c.Eq(cr)).Or(c.Eq(lf)).Or(d.Eq(cr)).Or(d.Eq(lf))
+		if m.Any() {
+			return -1
+		}
+	}
+	return i
+}
+
+// stripBlocks is stripNewlines for the whole blocks of 16 bytes of src. A
+// block without a new line is moved as a whole. dst may be src itself: a block
+// is read before it is written, and nothing behind it is written over. It
+// returns how many bytes it took and how many it wrote.
+func stripBlocks(dst, src []byte) (used, done int) {
+	cr, lf := simd.SplatU8x16('\r'), simd.SplatU8x16('\n')
+	i, offset := 0, 0
+	for ; i+16 <= len(src); i += 16 {
+		v := simd.LoadU8x16(src[i:])
+		if !v.Eq(cr).Or(v.Eq(lf)).Any() {
+			v.Store(dst[offset:])
+			offset += 16
+			continue
+		}
+		for _, b := range src[i : i+16] {
+			if b == '\r' || b == '\n' {
+				continue
+			}
+			dst[offset] = b
+			offset++
+		}
+	}
+	return i, offset
+}

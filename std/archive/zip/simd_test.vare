@@ -1,0 +1,125 @@
+package zip
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors against Go's loops (SPEC §17.4).
+
+// withSignature is data with a record of the end of a directory, or a part of
+// one, at the places that c gives.
+func withSignature(data []byte, c byte, f func(b []byte) int) uint64 {
+	p := make([]byte, len(data))
+	defer free(p)
+	copy(p, data)
+	record := [8]byte{'P', 'K', 0x05, 0x06, 0, 0, 0, 0}
+	for _, at := range [2]int{int(c) * 3, int(c)} {
+		if at < len(p) {
+			copy(p[at:], record[:])
+			// A comment that fits, or does not, by the lowest bit of c.
+			if at+directoryEndLen <= len(p) {
+				n := len(p) - at - directoryEndLen + int(c&1)
+				p[at+20], p[at+21] = byte(n), byte(n>>8)
+			}
+		}
+	}
+	return uint64(f(p))
+}
+
+func TestFindSignatureSIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return withSignature(data, c, findSignatureInBlock) },
+		func(data []byte, c byte) uint64 { return withSignature(data, c, findSignatureInBlockGeneric) })
+}
+
+// detected is data as plain text with the character c at one place.
+func detected(data []byte, c byte, f func(s string) (bool, bool)) uint64 {
+	p := make([]byte, len(data))
+	defer free(p)
+	for i := range len(data) {
+		p[i] = 'a' + data[i]%26
+	}
+	if len(p) > 0 {
+		p[(int(data[0])+int(c))%len(p)] = c
+	}
+	valid, require := f(view(p))
+	r := uint64(0)
+	if valid {
+		r = 1
+	}
+	if require {
+		r |= 2
+	}
+	return r
+}
+
+func TestDetectUTF8SIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return detected(data, c, detectUTF8) },
+		func(data []byte, c byte) uint64 { return detected(data, c, detectUTF8Generic) })
+}
+
+// view is the bytes of p as a string.
+func view(p []byte) string {
+	if len(p) == 0 {
+		return ""
+	}
+	return unsafe.String(&p[0], len(p))
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}}
+
+// The record is at the start of the block, which the search reaches last.
+func benchmarkFind(b *testing.B, f func(b []byte) int) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n+directoryEndLen)
+			defer free(p)
+			record := [4]byte{'P', 'K', 0x05, 0x06}
+			copy(p, record[:])
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(p))
+			}
+		})
+	}
+}
+
+func BenchmarkFindSignatureInBlock(b *testing.B) { benchmarkFind(b, findSignatureInBlock) }
+func BenchmarkFindSignatureInBlockGeneric(b *testing.B) {
+	benchmarkFind(b, findSignatureInBlockGeneric)
+}
+
+func benchmarkDetect(b *testing.B, f func(s string) (bool, bool)) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+			}
+			s := view(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				valid, _ := f(s)
+				if valid {
+					unsafe.Store(&simdSink, 1)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkDetectUTF8(b *testing.B)        { benchmarkDetect(b, detectUTF8) }
+func BenchmarkDetectUTF8Generic(b *testing.B) { benchmarkDetect(b, detectUTF8Generic) }

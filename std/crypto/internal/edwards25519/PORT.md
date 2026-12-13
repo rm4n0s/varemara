@@ -42,6 +42,8 @@ No function takes memory.
 - The formulas of the group (`projP1xP1.Add`, `AddAffine`, `Double`) are four independent products each: with the four coordinates in one vector they are the fastest use of AVX2 and AVX-512 IFMA for this curve (Hisil and others, "Twisted Edwards Curves Revisited", section 4; `curve25519-dalek`). Go has no such code.
 - `projLookupTable.SelectInto` (1.3 KB) and `affineLookupTable.SelectInto` (1 KB) go through a whole table with a mask: vectors do 32 or 64 bytes at a time.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

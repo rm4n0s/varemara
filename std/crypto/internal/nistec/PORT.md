@@ -53,6 +53,8 @@ Only `Bytes(a)`, `BytesX(a)` and `BytesCompressed(a)` allocate: one block of `a`
 - `p256Table.Select`, `p256AffineTable.Select` and `Select` of the tables of the other curves: each goes through a whole table with a mask, 1.5 KB for P-256 and 3.2 KB for P-521, which vectors do 32 or 64 bytes at a time. Go's assembly for amd64 does it with SSE2 and AVX2.
 - The field arithmetic needs products of 64 bits with a carry, which vectors do not have. Go's assembly for P-256 is scalar (`MULX`, `ADCX`). `Add` has products that do not depend on each other, so four could be done at once in limbs of 52 bits (AVX-512 IFMA).
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

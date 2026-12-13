@@ -6,7 +6,10 @@
 
 package internal
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"simd"
+)
 
 // The algorithm uses at most SniffLen bytes to make its decision.
 const SniffLen = 512
@@ -300,6 +303,13 @@ func (mp4Sig) match(data []byte, firstNonWS int) string {
 type textSig struct{}
 
 func (textSig) match(data []byte, firstNonWS int) string {
+	// The blocks at the start that have no byte of binary data with vectors
+	// (simd.vare).
+	if simd.Enabled() {
+		if len(data)-firstNonWS >= textFrom {
+			firstNonWS += textPrefix(data[firstNonWS:])
+		}
+	}
 	// c.f. section 5, step 4.
 	for _, b := range data[firstNonWS:] {
 		switch {

@@ -44,7 +44,7 @@ Every function of this package is a loop over bytes. Go has 46 files of assembly
 |---|---|---|
 | `IndexByte`, `IndexByteString` | 16 bytes compared at once and the mask of the equal ones counted from its low end; 64 bytes a turn from 64 on; with AVX2 128 a turn | Go's `indexbyte_amd64.s` |
 | `LastIndexByte`, `LastIndexByteString` | the same from the end, with the highest bit of the mask | the same; Go has no assembly for the two |
-| `Count`, `CountString` | the bits of the masks counted below 64 bytes; from 64 on counters of 8 bits, 16 or 32 of them, emptied before they are full; AVX2 too | Go's `count_amd64.s`, and the usual counters |
+| `Count`, `CountString` | from 128 bytes on (the loop below); counters of 8 bits, 16 or 32 of them, emptied before they are full; AVX2 too | Go's `count_amd64.s`, and the usual counters |
 | `Compare`, `CompareString` | the first 16 bytes here, the rest with the runtime's comparison of strings: `memcmp` of the C library, or the SSE2 routine of the native runtime | the vector compare of Go's `compare_amd64.s` |
 | `Index`, `IndexString` | the first and the last byte of `b` compared at 16 places at once, 64 with AVX2, and the places where both match compared whole; the search of Rabin and Karp takes over when too many are wrong | Wojciech Muła, "SIMD-friendly Rabin-Karp" (`NOTICE`) |
 | `Equal` | none: the ported body is the runtime's comparison already, which a version with `simd` did not beat (`docs/SIMD.md`) | |

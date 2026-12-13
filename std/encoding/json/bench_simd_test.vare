@@ -14,7 +14,7 @@ var sink int
 var sizes = [...]struct {
 	name string
 	n    int
-}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+}{{"8", 8}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}}
 
 // spaceRun returns a text with a run of n bytes of white space behind its first
 // byte, and more text behind the run.

@@ -1,0 +1,60 @@
+// The loop of fmtSbx without spaces with vectors (SPEC §17.4). Go has no
+// assembly for this package; the method is that of encoding/hex: each half of
+// a byte looks its digit up in the 16 digits.
+
+package fmt
+
+import (
+	"cpu"
+	"simd"
+	"unsafe"
+)
+
+// hexFrom is the number of bytes from which %x takes the vectors.
+const hexFrom = 64
+
+// vectors says whether writeHex is taken: the lookup is an instruction of
+// SSSE3 or NEON. It is a variable so that a test has Go's loop alone.
+var vectors = hasLookup()
+
+func hasLookup() bool {
+	if simd.Enabled() {
+		return cpu.Has(cpu.SSSE3) || cpu.Has(cpu.NEON)
+	}
+	return false
+}
+
+// writeHex writes the digits of the whole blocks of 16 bytes of the first
+// length bytes of b, or of s when b is nil, and returns how many bytes those
+// are.
+//vare:cpu ssse3
+func (f *fmt) writeHex(s string, b []byte, length int, digits string) int {
+	data := b
+	if data == nil {
+		data = readOnly(s)
+	}
+	table := simd.LoadU8x16(readOnly(digits))
+	low := simd.SplatU8x16(0x0f)
+	// The high and the low digit of 8 bytes lie as h0..h7 l0..l7.
+	first := simd.U8x16{0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15}
+	i := 0
+	var out [32]byte
+	for ; i+16 <= length; i += 16 {
+		x := simd.LoadU8x16(data[i:])
+		h := table.Lookup((x.AsU16x8() >> 4).AsU8x16() & low).AsU64x2()
+		l := table.Lookup(x & low).AsU64x2()
+		simd.U64x2{h[0], l[0]}.AsU8x16().Lookup(first).Store(out[:])
+		simd.U64x2{h[1], l[1]}.AsU8x16().Lookup(first).Store(out[16:])
+		f.buf.write(out[:])
+	}
+	return i
+}
+
+// readOnly is the memory of s as a slice, to read it only.
+func readOnly(s string) []byte {
+	h := struct {
+		data     unsafe.Pointer
+		len, cap int
+	}{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}

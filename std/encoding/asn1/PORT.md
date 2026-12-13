@@ -37,7 +37,9 @@ No function of the package fails.
 
 ## SIMD
 
-- `BitString.RightAlign` shifts a string of bytes by one to seven bits: two loads a byte apart, two shifts and an or, 16 or 32 bytes at once. The bit strings of certificates have no padding bits, so it is a copy there.
+- `BitString.RightAlign` shifts a string of bytes by one to seven bits: no version. Two loads a byte apart, two shifts and an or, 16 bytes at once, were slower than the ported loop through clang, which makes vectors of it itself (`docs/SIMD.md`, "Step 25.10: tried and not kept"). The bit strings of certificates have no padding bits, so it is a copy there.
+
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 ## Tests
 

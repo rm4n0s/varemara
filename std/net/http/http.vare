@@ -51,9 +51,12 @@
 package http
 
 import (
+	"internal/bytealg"
+	"internal/bytescan"
 	"internal/httpguts"
 	"io"
 	"mem"
+	"simd"
 	"unsafe"
 )
 
@@ -85,7 +88,14 @@ func isToken(v string) bool {
 
 // stringContainsCTLByte reports whether s contains any ASCII control character.
 func stringContainsCTLByte(s string) bool {
-	for i := 0; i < len(s); i++ {
+	// The run at the start with no control character (internal/bytescan).
+	from := 0
+	if simd.Enabled() {
+		if len(s) >= 64 {
+			from = bytescan.CTLFreeRun(bytescan.Bytes(s))
+		}
+	}
+	for i := from; i < len(s); i++ {
 		b := s[i]
 		if b < ' ' || b == 0x7f {
 			return true
@@ -97,6 +107,13 @@ func stringContainsCTLByte(s string) bool {
 // hexEscapeNonASCII returns s itself when it is ASCII, and new memory of a
 // otherwise.
 func hexEscapeNonASCII(s string, a mem.Allocator) string {
+	// A long string that is ASCII from end to end, the usual one, is seen at
+	// once (strings.ToValidUTF8 and utf8 look for it so too).
+	if simd.Enabled() {
+		if len(s) >= 64 && bytealg.IndexNonASCII(bytescan.Bytes(s)) == len(s) {
+			return s
+		}
+	}
 	newLen := 0
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {

@@ -57,12 +57,14 @@ Nothing but the type of the error, which is a tag (next section).
 
 ## SIMD
 
-Go has no assembly for this package. The loops, for M25:
+Go has no assembly for this package. The versions with vectors (step 25.10, SPEC §17.4) are in `simd.vare`; Go's loops stand behind them in `base32.vare` and take what they leave. `simd_test.vare` compares the loops with and without them and has the benchmarks; the numbers are in `docs/SIMD.md`.
 
-- **`Encoding.Encode`**: 5 bytes become 8 characters. 10 bytes at a time: a shuffle puts the two bytes that hold each number of 5 bits into a lane of 16 bits, a multiply by a power of two for each lane and a shift move the number to its place, and the numbers become characters. For the two alphabets of the package that is one compare and an addition (`StdEncoding`: from 26 on the digits; `HexEncoding`: from 10 on the letters); any alphabet is a table of 32 bytes, two shuffles. Padding and the last block stay in the loop. `AppendEncode`, `EncodeToString` and `Encoder.Write` (640 bytes at a time) go through it.
-- **`Encoding.decode`**: 16 characters become 10 bytes: the numbers by two ranges, with a mask of the characters that are in none; multiply-and-adds pack two numbers into 10 bits and four into 20, and shifts and a shuffle close the gaps. A block with a character that is no symbol goes to the loop, which knows about padding and the places of the errors; so do the last 8 characters, behind which padding is allowed. It writes 5 bytes for 8 characters and never behind them. `Decode`, `DecodeString`, `AppendDecode` and the `Decoder` (1024 characters at a time) go through it.
-- **`hasNewlines`** (of this port) looks for `\r` or `\n`: two compares of 16 or 32 bytes at once.
-- **`stripNewlines`** copies what is neither: a block without one is moved as a whole, the others are closed up by a shuffle from a table or by the loop. `DecodeString` and the reader under a `Decoder` call it for every input.
+| Function | With vectors | How |
+|---|---|---|
+| `Encoding.Encode` | from 128 bytes on, with SSSE3 or NEON | 10 bytes become 16 characters: a shuffle, a multiplication by a power of two for each number and two lookups in the alphabet, which may be any. `AppendEncode`, `EncodeToString` and `Encoder.Write` go through it |
+| `Encoding.decode` | from 64 characters on, for `StdEncoding` and `HexEncoding` with any padding | 16 characters become 10 bytes; a block with anything that is no symbol is left to Go's loop, which gives Go's offsets. `Decode`, `DecodeString`, `AppendDecode` and the `Decoder` go through it |
+| `hasNewlines` | from 64 bytes on | 64 bytes at once |
+| `stripNewlines` | from 64 bytes on | a block of 16 without a new line is moved as a whole |
 
 ## Tests
 
@@ -71,7 +73,7 @@ Go has no assembly for this package. The loops, for M25:
 | `base32_test.go` | 26, 4 benchmarks | 26 | the benchmarks (`varemara test` has none yet) |
 | `example_test.go` | 5 examples | | all: `varemara test` has no example tests. The program `11.26-encodings` has their cases |
 
-Nine tests are of this port, in `varemara_test.vare`: those of `encoding/base64` for this package (`TestTables`, `TestFailures`, `TestDecoderEnd`, `TestDecoderFailures` with reads of 1 to 14 bytes and with data behind the end, `TestEncoderPassesOn`, `TestHighPadding`, `TestLengths` with four encodings, `TestMemory`), and `TestDecoderRawPieces`. 35 tests in all. `varemara test` asks for the 6 tags and gets them. Two tests use threads (the pipes of `TestBufferedDecodingSameError` and `TestBufferedDecodingPadding`); the tests also pass under the thread sanitizer.
+Nine tests are of this port, in `varemara_test.vare`: those of `encoding/base64` for this package (`TestTables`, `TestFailures`, `TestDecoderEnd`, `TestDecoderFailures` with reads of 1 to 14 bytes and with data behind the end, `TestEncoderPassesOn`, `TestHighPadding`, `TestLengths` with four encodings, `TestMemory`), and `TestDecoderRawPieces`. 38 tests in all, of which 3 are of the versions with vectors (`simd_test.vare`). `varemara test` asks for the 6 tags and gets them. Two tests use threads (the pipes of `TestBufferedDecodingSameError` and `TestBufferedDecodingPadding`); the tests also pass under the thread sanitizer.
 
 Programs under `testdata/run`: `11.26-encodings` and `11.26-decode-all`, whose lines are Go's (`std/encoding/hex/PORT.md`; here every text of up to 7 characters of `A`, `7`, `=` and a new line, up to 8 of three characters behind a block, and up to 9 of `C` and `=` behind 7 characters, with three encodings). Five end with a panic of Go's message and the exit code 2; Go does not test these: `11.26-base32-alphabet-length`, `11.26-base32-alphabet-newline`, `11.26-base32-alphabet-twice`, `11.26-base32-padding-invalid`, `11.26-base32-padding-in-alphabet`.
 

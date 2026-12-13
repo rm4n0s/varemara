@@ -1,0 +1,85 @@
+package crc64
+
+import (
+	"cpu"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// ISO and ECMA with the multiplication without carries against slicing by 8
+// (SPEC §17.4). On a processor without the instruction both sides are the
+// ported code.
+
+const clmul = cpu.PCLMUL | cpu.PMULL
+
+// sums runs Update with both polynomials from several sums over data.
+func sums(data []byte) uint64 {
+	h := uint64(0)
+	for _, poly := range []uint64{ISO, ECMA} {
+		tab := MakeTable(poly)
+		for _, crc := range []uint64{0, 1, 0x8000000000000000, 0xFFFFFFFFFFFFFFFF, 0x0123456789ABCDEF} {
+			h = h*31 + Update(crc, tab, data)
+		}
+	}
+	return h
+}
+
+func TestCRC64SIMD(t *testing.T) {
+	// The tables are made first, outside of what is compared.
+	MakeTable(ISO)
+	simdtest.Pair(t, sums, func(data []byte) uint64 {
+		defer cpu.Restore(cpu.Hide(clmul))
+		return sums(data)
+	})
+}
+
+// Both polynomials against a table of one byte at a time, which shares no
+// constant with the folding, over lengths around the ends of its turns.
+func TestCRC64AgainstSimple(t *testing.T) {
+	data := make([]byte, 64*20+15, context.temp)
+	for i := range data {
+		data[i] = byte(i*7 + i*i)
+	}
+	for _, poly := range []uint64{ISO, ECMA} {
+		tab := MakeTable(poly)
+		for n := range len(data) {
+			crc := ^uint64(0)
+			for _, v := range data[:n] {
+				crc = tab[byte(crc)^v] ^ (crc >> 8)
+			}
+			if got, want := Checksum(data[:n], tab), ^crc; got != want {
+				t.Fatalf("polynomial %x, %d bytes: %016x, want %016x", poly, n, got, want)
+			}
+		}
+	}
+}
+
+// --- benchmarks ---
+
+var simdSink uint64
+
+func benchmarkChecksum(b *testing.B) {
+	tab := MakeTable(ECMA)
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, Checksum(p, tab))
+			}
+		})
+	}
+}
+
+func BenchmarkChecksum(b *testing.B) { benchmarkChecksum(b) }
+
+func BenchmarkChecksumGeneric(b *testing.B) {
+	defer cpu.Restore(cpu.Hide(clmul))
+	benchmarkChecksum(b)
+}

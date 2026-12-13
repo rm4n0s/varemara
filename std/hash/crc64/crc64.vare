@@ -209,9 +209,9 @@ func update(crc uint64, tab *Table, p []byte) uint64 {
 	// Table comparison is somewhat expensive, so avoid it for small sizes
 	if len(p) >= 64 {
 		if *tab == slicing8TableECMA[0] {
-			crc, p = slicingUpdate(crc, &slicing8TableECMA, p)
+			crc, p = foldUpdate(crc, &slicing8TableECMA, p)
 		} else if *tab == slicing8TableISO[0] {
-			crc, p = slicingUpdate(crc, &slicing8TableISO, p)
+			crc, p = foldUpdate(crc, &slicing8TableISO, p)
 			// For smaller sizes creating extended table takes too much time
 		} else if len(p) >= 2048 {
 			// According to the tests between various x86 and arm CPUs, 2k is a reasonable

@@ -516,7 +516,17 @@ func (b *Writer) Write(buf []byte) (n int) cant ShortWrite {
 func (b *Writer) split(buf []byte) cant {
 	// split text into cells
 	n := 0
-	for i, ch := range buf {
+	for i := 0; i < len(buf); i++ {
+		// The rest of a long cell at once (simd.vare).
+		if i-n == runAfter && b.endChar == 0 {
+			if vectors && len(buf)-i >= runFrom {
+				i += cellRun(buf[i:])
+				if i == len(buf) {
+					break
+				}
+			}
+		}
+		ch := buf[i]
 		if b.endChar == 0 {
 			// outside escape
 			switch ch {

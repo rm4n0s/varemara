@@ -39,7 +39,7 @@ Go has no assembly for this package.
 
 | Function | With vectors |
 |---|---|
-| `EscapeString` (`escape_simd.vare`) | both passes, the one that counts and the one that writes, skip the runs without one of the five characters, found 16 or 32 bytes at once with `internal/bytescan`; `escapeStringGeneric` is Go's body |
+| `EscapeString` (`escape_simd.vare`) | both passes, the one that counts and the one that writes, skip the runs without one of the five characters, found 16 or 32 bytes at once with `internal/bytescan`; `escapeStringGeneric` is Go's body, which a text of less than 128 bytes runs |
 | `UnescapeString` | none of its own: it searches for `&` with `strings.IndexByte`, which has vectors (step 25.2) |
 
 The method is the one of Go's assembly for a search of a byte (`indexbyte_amd64.s`): a comparison of a whole vector and the bits of its mask. Measured in `docs/SIMD.md`.

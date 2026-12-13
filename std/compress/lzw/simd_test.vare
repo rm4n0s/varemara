@@ -1,0 +1,58 @@
+package lzw
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The version with vectors against Go's loop (SPEC §17.4).
+
+func TestIndexAboveSIMD(t *testing.T) {
+	// The bytes of data below 128, but for one byte at a place that c gives.
+	at := func(data []byte, c byte, f func(p []byte, max byte) int) uint64 {
+		p := make([]byte, len(data))
+		defer free(p)
+		for i := range len(data) {
+			p[i] = data[i] & 0x7f
+		}
+		if len(p) > 0 && c >= 0x80 {
+			p[(int(c)*7+int(data[0]))%len(p)] = c
+		}
+		return uint64(f(p, 0x7f))
+	}
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return at(data, c, indexAbove) },
+		func(data []byte, c byte) uint64 { return at(data, c, indexAboveGeneric) })
+	// Any data against any limit.
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return uint64(indexAbove(data, c)) },
+		func(data []byte, c byte) uint64 { return uint64(indexAboveGeneric(data, c)) })
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+func benchmarkIndexAbove(b *testing.B, f func(p []byte, max byte) int) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = byte(i % 100)
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(p, 127))
+			}
+		})
+	}
+}
+
+func BenchmarkIndexAbove(b *testing.B)        { benchmarkIndexAbove(b, indexAbove) }
+func BenchmarkIndexAboveGeneric(b *testing.B) { benchmarkIndexAbove(b, indexAboveGeneric) }

@@ -29,7 +29,7 @@ No function takes memory. The tables (`ntz8tab`, `pop8tab`, `rev8tab`, `len8tab`
 
 ## SIMD
 
-No function of the package has a loop over bytes or numbers: each works on one word, or two. Go has no assembly for the package either; its compiler replaces most of these functions by one instruction of the processor where it has one, and that is what M24 and M25 can do here, for the list below. The bodies stay as the reference, and a test compares.
+No function of the package has a loop over bytes or numbers: each works on one word, or two. Go has no assembly for the package either; its compiler replaces most of these functions by one instruction of the processor where it has one, and that is what the compiler can do here, for the list below. The bodies stay as the reference, and a test compares.
 
 - `LeadingZeros*` and `Len*`: `lzcnt`, or `bsr`; `clz` on arm64.
 - `TrailingZeros*`: `tzcnt`, or `bsf`; `rbit` and `clz` on arm64.

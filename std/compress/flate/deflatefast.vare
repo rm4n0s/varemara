@@ -211,20 +211,9 @@ func hashLen(u uint64, b, n uint8) uint32 {
 // becomes 0, and cur becomes maxMatchOffset. The loops stand in Go in the
 // encode of each level.
 
-// shiftTable moves the entries of one offset.
+// shiftTable moves the entries of one offset. It has no version with vectors:
+// clang makes vectors of this loop itself (docs/SIMD.md).
 func shiftTable(table []tableEntry, minOff, cur int32) {
-	if simd.Enabled() && len(table) >= shiftFrom {
-		if hasAVX2 {
-			shiftOffsetsAVX2(offsets(table), minOff, cur-maxMatchOffset)
-		} else {
-			shiftOffsets(offsets(table), minOff, cur-maxMatchOffset)
-		}
-		return
-	}
-	shiftTableGeneric(table, minOff, cur)
-}
-
-func shiftTableGeneric(table []tableEntry, minOff, cur int32) {
 	for i := range table {
 		v := table[i].offset
 		if v <= minOff {

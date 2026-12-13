@@ -99,7 +99,7 @@ A handler of a program looks at an error with a type switch or with `err, ok := 
 
 ## SIMD
 
-- `needsQuoting` looks at every byte of every key and string of the text handler for one that needs quotes: 16 or 32 bytes at a time, up to the first byte of 0x80 or above.
+- `needsQuoting` looks at every byte of every key and string of the text handler for one that needs quotes: from 64 bytes on, the blocks of 16 at the start that are plain ASCII are passed at once (`simd.vare`, step 25.10); Go's loop reads the rest. `simd_test.vare` compares the two; the numbers are in `docs/SIMD.md`.
 - `jsonwire.AppendPlain`, the escapes of a JSON string: listed with `internal/jsonwire`.
 
 ## Tests
@@ -120,4 +120,4 @@ A handler of a program looks at an error with a type switch or with `err, ok := 
 
 What changed in the ported tests: a line is compared with a pattern that has words for the time and the line number, since there is no `regexp` yet; `testing.AllocsPerRun` is a `mem.NewFailing(-1)` as both allocators of the context (`wantAllocs`), and the numbers that Go allows are 0 here; `TestCallDepthConnection` calls the functions of `log` that return, where Go starts a program for each function that ends it, and looks at the `Site` of the record; `TestContext` asks the handler for the allocator and the route of the caller; `TestConcurrentWrites` has 8 threads with 125 records each for Go's 1000 goroutines; `TestSetDefault` has no deadline; `TestLoggerNoOps` expects another `Logger` with the same handler; `TestReplaceAttrGroups` writes the calls into one text.
 
-Added: 12 tests. `TestHandlerSeesCancel`, `TestAttrString`, `TestGroupValueLives` (a group that a function returns), `TestRecordAlloc`, and in `error_test.vare`: `TestLogValue_ReplaysAsErrorJson` (of the package `errors`), `TestErrorAttr`, `TestFailingWriter` (the route of an error of the destination), `TestLineAllocs`, `TestLongLine`, `TestHandlerKeepsCopies`, `TestTempOfLine`, `TestThreads`; and cases in the ported ones, which say so. 72 tests in all. They run under the tracking allocator, and under the thread sanitizer.
+Added: 12 tests. `TestHandlerSeesCancel`, `TestAttrString`, `TestGroupValueLives` (a group that a function returns), `TestRecordAlloc`, and in `error_test.vare`: `TestLogValue_ReplaysAsErrorJson` (of the package `errors`), `TestErrorAttr`, `TestFailingWriter` (the route of an error of the destination), `TestLineAllocs`, `TestLongLine`, `TestHandlerKeepsCopies`, `TestTempOfLine`, `TestThreads`; and cases in the ported ones, which say so. 73 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`). They run under the tracking allocator, and under the thread sanitizer.

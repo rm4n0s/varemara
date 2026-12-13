@@ -83,6 +83,7 @@ import (
 	"io"
 	"mem"
 	"regexp/syntax"
+	"simd"
 	"strconv"
 	"strings"
 	"sync"
@@ -801,7 +802,13 @@ func special(b byte) bool {
 func QuoteMeta(s string, a mem.Allocator = context.allocator) string {
 	// A byte loop is correct because all metacharacters are ASCII.
 	var i int
-	for i = 0; i < len(s); i++ {
+	// A long text is searched with vectors (simd.vare).
+	if simd.Enabled() {
+		if len(s) >= 128 {
+			i = metaPrefix(s)
+		}
+	}
+	for ; i < len(s); i++ {
 		if special(s[i]) {
 			break
 		}

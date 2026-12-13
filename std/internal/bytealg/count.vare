@@ -11,11 +11,13 @@ import (
 	"simd"
 )
 
-// Count returns how many bytes of b are c.
+// Count returns how many bytes of b are c. Its versions with vectors begin at
+// 256 bytes, where they are 1.5 times as fast as the loop with every compiler
+// (docs/SIMD.md).
 func Count(b []byte, c byte) int {
 	if simd.Enabled() {
 		switch {
-		case len(b) < 16:
+		case len(b) < 256:
 			n := 0
 			for _, x := range b {
 				if x == c {
@@ -23,8 +25,6 @@ func Count(b []byte, c byte) int {
 				}
 			}
 			return n
-		case len(b) < 64:
-			return count16(b, c)
 		case hasAVX2:
 			return countAVX2(b, c)
 		default:
@@ -37,7 +37,7 @@ func Count(b []byte, c byte) int {
 // CountString is Count for a string.
 func CountString(s string, c byte) int {
 	if simd.Enabled() {
-		if len(s) >= 16 {
+		if len(s) >= 256 {
 			return Count(bytesOf(s), c)
 		}
 		n := 0
@@ -49,23 +49,6 @@ func CountString(s string, c byte) int {
 		return n
 	}
 	return CountStringGeneric(s, c)
-}
-
-// count16 gathers the bits of the equal bytes in one number. b has 16 to 63
-// bytes.
-//
-// The last load is of the last 16 bytes. Its first bytes were counted before:
-// their bits are shifted out.
-func count16(b []byte, c byte) int {
-	want := simd.SplatU8x16(c)
-	set := uint64(0)
-	i := 0
-	for ; i+16 <= len(b); i += 16 {
-		set |= uint64(simd.LoadU8x16(b[i:]).Eq(want).Bits()) << uint(i)
-	}
-	last := uint64(simd.LoadU8x16(b[len(b)-16:]).Eq(want).Bits())
-	// The shift leaves the bytes from i on: none when i is len(b).
-	return bits.OnesCount64(set | last>>uint(16-(len(b)-i))<<uint(i))
 }
 
 // count64 adds the equal bytes up in 16 counters of 8 bits, which hold the sum

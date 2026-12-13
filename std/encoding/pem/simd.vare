@@ -1,0 +1,30 @@
+// The loop of removeSpacesAndTabs with vectors (SPEC §17.4). Go has no assembly
+// for this package; the loop is written anew.
+
+package pem
+
+import "simd"
+
+// copyBlocks is the loop for the whole blocks of 16 bytes of data: one without
+// a space and a tab is copied as a whole. dst has the length of data. It
+// returns how many bytes it took and how many it wrote.
+func copyBlocks(dst, data []byte) (used, n int) {
+	space, tab := simd.SplatU8x16(' '), simd.SplatU8x16('\t')
+	i := 0
+	for ; i+16 <= len(data); i += 16 {
+		x := simd.LoadU8x16(data[i:])
+		if !x.Eq(space).Or(x.Eq(tab)).Any() {
+			x.Store(dst[n:])
+			n += 16
+			continue
+		}
+		for _, b := range data[i : i+16] {
+			if b == ' ' || b == '\t' {
+				continue
+			}
+			dst[n] = b
+			n++
+		}
+	}
+	return i, n
+}

@@ -67,14 +67,15 @@ Go has no assembly for this package. The vectors are in `simd.vare`; the methods
 With a version:
 
 - **`matchLen`**, the length of the common start of two slices: the first 8 bytes as Go compares them, then 16 bytes at a time, and 32 with AVX2 for 128 bytes and more. A mask of the bytes that are the same, and the count of its trailing ones.
-- **`bulkHash4`**: a byte shuffle makes the 4-byte windows of 4 places out of one load, then one multiplication and shift for 4 places, 8 with AVX2. It needs SSSE3 and SSE4.1; without them the ported loop. Below 32 bytes the callers take `bulkHash4Generic`.
+- **`bulkHash4`**: a byte shuffle makes the 4-byte windows of 4 places out of one load, then one multiplication and shift for 4 places, 8 with AVX2. It needs SSSE3 and SSE4.1; without them the ported loop. Below 128 bytes the callers take `bulkHash4Generic`.
 - **`bitLength`** and **`canEncodeLen`**: 8 symbols at a time, for 128 symbols and more, which the tables of the literals are.
 - **`canReuse`**: 8 counts at a time against the codes; the three lists are looked through to their ends.
 - **`tokens.EstimatedBits`**: the logarithm and the product of 4 literals at a time; the terms are added one after the other, as the ported loop adds them, so the sum of the floats is the same to the last bit.
-- **The loops that move the tables down**, at the start of `encode` in the levels 1 to 6 (`shiftTable`, `shiftPrevTable`, `shiftPairTable`) and in `fillDeflate` (`shiftChain`): 16 entries at a time, 32 with AVX2, for 1024 entries and more. A compare and a choice, or a subtraction and a maximum. They run once in 2 GB of input, those of `fillDeflate` once in 256 MB.
+- **The loops that move the tables down**, at the start of `encode` in the levels 1 to 6 (`shiftPrevTable`, `shiftPairTable`): 16 entries at a time, 32 with AVX2, for 1024 entries and more. A compare and a choice. They run once in 2 GB of input.
 
 Without one:
 
+- **`shiftTable`**, the move of the table of one offset, and **`shiftChain`**, that of the chains in `fillDeflate`: clang makes vectors of the ported loops itself (`docs/SIMD.md`).
 - **`histogram`** and **`histogramSplit`**: counting has no plain vector form. Four tables that vectors add up were tried and were not faster.
 - **`bitLengthRaw`**: a look-up in a table of 256 lengths for every byte, where `simd` has a table of 16. A version with 16 look-ups was 4 to 20 times slower.
 - **`extraBitSize`**: tried, and slower through gcc.

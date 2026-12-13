@@ -26,6 +26,7 @@ package binary
 import (
 	"io"
 	"runtime"
+	"simd"
 	"slices"
 	"strings"
 	"unsafe"
@@ -564,6 +565,13 @@ func (d *decoder) values(t *runtime.Type, p unsafe.Pointer, n int) {
 		return
 	}
 	bs := d.next(n * int(t.Size))
+	// Many numbers in an order of the package are moved as one block
+	// (simd.vare).
+	if simd.Enabled() {
+		if len(bs) >= bulkFrom && t.Size > 1 && copyValues(view[byte](p, len(bs)), bs, d.order, t.Size) {
+			return
+		}
+	}
 	switch t.Size {
 	case 1:
 		copy(view[byte](p, n), bs)
@@ -631,6 +639,12 @@ func (e *encoder) values(t *runtime.Type, p unsafe.Pointer, n int) {
 		return
 	}
 	bs := e.next(n * int(t.Size))
+	// As in decoder.values.
+	if simd.Enabled() {
+		if len(bs) >= bulkFrom && t.Size > 1 && copyValues(bs, view[byte](p, len(bs)), e.order, t.Size) {
+			return
+		}
+	}
 	switch t.Size {
 	case 1: // a bool is a byte that is 1 or 0
 		copy(bs, view[byte](p, n))

@@ -1,0 +1,97 @@
+// The loop of slicingUpdate with the multiplication without carries (SPEC
+// §17.4). Go has no assembly for this package: the folding is that of
+// hash/crc32 (V. Gopal et al., "Fast CRC Computation for Generic Polynomials
+// Using PCLMULQDQ Instruction", Intel, 2009) for a polynomial of 64 bits,
+// written anew.
+//
+// 64 bytes are folded into 64 at a time, then into 16, and those 16 bytes go
+// through the tables from a sum of zero, which is what stands for the whole of
+// the data before them. So there is no reduction of its own and there are no
+// constants for one. The constants of a fold over D bits are x^(D+63) mod P
+// for the first half of a vector and x^(D-1) mod P for the second, with their
+// bits in the order of the polynomial (reflected). Each was compared with the
+// sum a bit at a time.
+//
+// Only the polynomials of the package, ISO and ECMA, have their constants.
+// Another one takes the ported code.
+//
+// Constant time: a CRC is no secret.
+
+package crc64
+
+import (
+	"cpu"
+	"simd"
+)
+
+// supportsCLMul reports whether the processor multiplies without carries. It
+// asks at every call, so that a test can hide the instruction (cpu.Hide).
+func supportsCLMul() bool {
+	if simd.Enabled() {
+		return cpu.Has(cpu.PCLMUL) || cpu.Has(cpu.PMULL)
+	}
+	return false
+}
+
+// foldUpdate is slicingUpdate, which it takes the place of from 128 bytes on:
+// it adds the bytes of p to crc until at most eight are left, and returns
+// them. helperTable is the tables of ISO or of ECMA.
+func foldUpdate(crc uint64, helperTable *[8]Table, p []byte) (uint64, []byte) {
+	if len(p) >= 128 {
+		if supportsCLMul() {
+			n := len(p) &^ 15
+			var x simd.U64x2
+			if helperTable == &slicing8TableECMA {
+				x = foldCLMUL(crc, p[:n], simd.U64x2{0x6ae3efbb9dd441f3, 0x081f6054a7842df4},
+					simd.U64x2{0xe05dd497ca393ae4, 0xdabe95afc7875f40})
+			} else {
+				x = foldCLMUL(crc, p[:n], simd.U64x2{0x01b001b1b0000001, 0xb100010100000001},
+					simd.U64x2{0x6b70000000000001, 0xf500000000000001})
+			}
+			crc = sliceWord(helperTable, x[0])
+			crc = sliceWord(helperTable, crc^x[1])
+			p = p[n:]
+		}
+	}
+	return slicingUpdate(crc, helperTable, p)
+}
+
+// sliceWord is one turn of slicingUpdate: w is the sum with the next eight
+// bytes added to it.
+func sliceWord(helperTable *[8]Table, w uint64) uint64 {
+	return helperTable[7][w&0xff] ^
+		helperTable[6][(w>>8)&0xff] ^
+		helperTable[5][(w>>16)&0xff] ^
+		helperTable[4][(w>>24)&0xff] ^
+		helperTable[3][(w>>32)&0xff] ^
+		helperTable[2][(w>>40)&0xff] ^
+		helperTable[1][(w>>48)&0xff] ^
+		helperTable[0][w>>56]
+}
+
+// foldCLMUL folds p, which has 64 bytes or more and a multiple of 16, into 16
+// bytes. crc is the sum before p, without its inversion. k512 are the
+// constants of a fold over 512 bits and k128 of one over 128.
+//vare:cpu pclmul,pmull
+func foldCLMUL(crc uint64, p []byte, k512, k128 simd.U64x2) simd.U64x2 {
+	x1 := simd.LoadU8x16(p).AsU64x2() ^ simd.U64x2{crc, 0}
+	x2 := simd.LoadU8x16(p[16:]).AsU64x2()
+	x3 := simd.LoadU8x16(p[32:]).AsU64x2()
+	x4 := simd.LoadU8x16(p[48:]).AsU64x2()
+	p = p[64:]
+	for len(p) >= 64 {
+		x1 = simd.CLMul(x1, k512, 0) ^ simd.CLMul(x1, k512, 3) ^ simd.LoadU8x16(p).AsU64x2()
+		x2 = simd.CLMul(x2, k512, 0) ^ simd.CLMul(x2, k512, 3) ^ simd.LoadU8x16(p[16:]).AsU64x2()
+		x3 = simd.CLMul(x3, k512, 0) ^ simd.CLMul(x3, k512, 3) ^ simd.LoadU8x16(p[32:]).AsU64x2()
+		x4 = simd.CLMul(x4, k512, 0) ^ simd.CLMul(x4, k512, 3) ^ simd.LoadU8x16(p[48:]).AsU64x2()
+		p = p[64:]
+	}
+	x1 = simd.CLMul(x1, k128, 0) ^ simd.CLMul(x1, k128, 3) ^ x2
+	x1 = simd.CLMul(x1, k128, 0) ^ simd.CLMul(x1, k128, 3) ^ x3
+	x1 = simd.CLMul(x1, k128, 0) ^ simd.CLMul(x1, k128, 3) ^ x4
+	for len(p) >= 16 {
+		x1 = simd.CLMul(x1, k128, 0) ^ simd.CLMul(x1, k128, 3) ^ simd.LoadU8x16(p).AsU64x2()
+		p = p[16:]
+	}
+	return x1
+}

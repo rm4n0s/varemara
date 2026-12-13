@@ -51,7 +51,9 @@ Nothing.
 
 ## SIMD
 
-| Function | What vectors would do |
+Since step 25.10, `decoder.values` and `encoder.values` move a slice of numbers of one of the orders of the package as one block from 64 bytes on (`simd.vare`): a copy in the order of the processor, and a shuffle of 16 bytes at once in the other one, with SSSE3 or NEON. The loop over another `ByteOrder` is Go's. `simd_test.vare` compares the two; the numbers, and why bools have no version, are in `docs/SIMD.md`. What the loops are:
+
+| Function | What vectors do |
 |---|---|
 | `decoder.values`, `encoder.values` | The loops over slices and arrays of numbers. In the byte order of the processor a block is a copy (`copy` is one already for elements of one byte). In the other order a shuffle turns the bytes of 8 numbers of 16 bits, 4 of 32 or 2 of 64 in 16 bytes at once (`PSHUFB`, `REV16`, `REV32`, `REV64`). The call of a method of the `ByteOrder` for every number goes away: the two orders of the package are recognised once for the whole slice |
 | `decoder.values` for bools | compare 16 bytes with zero and keep one bit of each |
@@ -69,6 +71,6 @@ Go has no assembly for this package; its compiler turns the byte orders into sin
 
 The struct of Go's tests has two fields of complex numbers more. The tables that Go's tests walk by reflection (`TestSliceRoundTrip`) are calls of a generic function.
 
-Added, in `varemara_test.vare` (9 tests): the tags and their metadata, a writer that fails, values inside values, dynamic arrays, the memory of long values, values without bytes, floats, the names of the orders, and the failures of `ReadVarint`. 38 tests in all.
+Added, in `varemara_test.vare` (9 tests): the tags and their metadata, a writer that fails, values inside values, dynamic arrays, the memory of long values, values without bytes, floats, the names of the orders, and the failures of `ReadVarint`. 40 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`).
 
 `testdata/run/11.25-binary` prints what the same program prints in Go.

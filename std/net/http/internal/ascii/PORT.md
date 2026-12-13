@@ -34,6 +34,8 @@ None.
 
 The texts are tokens of a few bytes in `net/http`, so the gain is small. Go has no assembly for them.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

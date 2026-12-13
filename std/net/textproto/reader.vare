@@ -419,6 +419,7 @@ func (d *DotReader) Read(b []byte) (n int) cant EOF, UnexpectedEOF {
 	)
 	fail d.err
 	br := d.r.R
+	line := 0 // bytes of this line that the loop took
 	for n < len(b) && d.state != stateEOF {
 		c, err := br.ReadByte()
 		if err != nil {
@@ -489,6 +490,15 @@ func (d *DotReader) Read(b []byte) (n int) cant EOF, UnexpectedEOF {
 		}
 		b[n] = c
 		n++
+		// The rest of a long line at once (simd.vare).
+		if d.state != stateData {
+			line = 0
+		} else if line++; line == runAfter && vectors {
+			if len(b)-n >= runFrom && br.Buffered() >= runFrom {
+				n += d.readRun(b[n:])
+			}
+			line = 0
+		}
 	}
 	if d.state == stateEOF {
 		d.open = false
@@ -676,7 +686,15 @@ func (r *Reader) readMIMEHeader(m *MIMEHeader, maxMemory, maxHeaders int64) wron
 		}
 		canonicalMIMEHeaderKey(k)
 		key := view(k)
-		for _, c := range v {
+		// The blocks at the start of a long value with no control character
+		// with vectors (simd.vare).
+		from := 0
+		if vectors {
+			if len(v) >= valueFrom {
+				from = valuePrefix(v)
+			}
+		}
+		for _, c := range v[from:] {
 			if !validHeaderValueByte(c) {
 				return wrong{badLine, "malformed MIME header line", view(kv)}
 			}

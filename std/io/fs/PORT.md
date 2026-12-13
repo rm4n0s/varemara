@@ -64,6 +64,8 @@ The package has the interfaces of a file system (`FS`, `File`, `ReadDirFile`, an
 
 Go has no assembly for this package. `ValidPath` looks at each byte of a short path for a slash; `utf8.ValidString`, which it calls first, has its own entry in `std/unicode/utf8/PORT.md`. There is no other loop.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 A test of this package cannot import `testing/fstest` or `os`, which import it. So Go's tests that need a file system are in `std/testing/fstest/iofs_test.vare`.

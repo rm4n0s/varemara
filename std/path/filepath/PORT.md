@@ -101,6 +101,8 @@ Go's files `path_windows.go`, `path_plan9.go`, `symlink_windows.go` and `symlink
 
 Go has no assembly for the package.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 41 tests: 33 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, and 2 for memory. Go's tests take a directory from `t.TempDir` and go into it with `t.Chdir`; here a test makes its directory with `os.MkdirTemp`, removes it with `os.RemoveAll`, and goes back to the directory where it started. The tests of permissions need a user that is not root.

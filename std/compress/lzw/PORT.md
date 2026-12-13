@@ -54,11 +54,10 @@ Go's errors have no exported names here.
 
 ## SIMD
 
-Go has no assembly for this package. The loops, for M25:
-
-- **The check of the bytes in `encode`**, "is a byte above `maxLit`", for every `Write` with a `litWidth` below 8: a compare of 16 or 32 bytes and a test of the mask. The byte that is found goes into the metadata, so the place counts.
-- **The clearing of the table** in `incHi` and in `Reset`: 64 KB of zeros, about every 4000 codes. It is the work of `mem.Zero`.
-- The rest is one code after the other: each code depends on the table that the codes before it made. The expansion in `decode` follows a chain from the last byte to the first. The copy behind it is the built-in `copy`.
+Go has no assembly for this package. `simd_test.vare` compares the version with Go's loop and has the benchmarks; the numbers are in `docs/SIMD.md`.
+- **The check of the bytes in `encode`**, "is a byte above `maxLit`", for every `Write` with a `litWidth` below 8, is `indexAbove` in `simd.vare` (step 25.10): from 32 bytes on 16 or 64 are compared at once. `indexAboveGeneric` is Go's loop.
+- **The clearing of the table** in `incHi` and in `Reset` has no version: gcc and clang make `memset` of the loop, and natively it was not tried apart from `sync.clearBytes` (`docs/SIMD.md`).
+- The rest is one code after the other: each code depends on the table that the codes before it made. The expansion in `decode` follows a chain from the last byte to the first. The copy behind it is `copy`.
 
 ## Tests
 
@@ -75,6 +74,6 @@ What changed in the tests that were ported:
 - `TestWriterReset` compares with a copy of the first stream. Go's keeps a view of the buffer, which the second stream is then written over, so it compares the second stream with itself. It also asks for a `Reset` without a `Close` before it.
 - `TestSmallLitWidth` also asks for the metadata and for the failure of `Close`.
 
-Six tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes for two texts in both orders at all seven widths, and the way back), `TestWrongArguments`, `TestReaderEnds`, `TestWriterPassesOn` (a writer that fails at each byte of a stream), `TestCutByteReader` (a cut stream under a `ByteReader` that passes on the `EOF` of another reader) and `TestMemory`. 15 tests in all.
+Six tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes for two texts in both orders at all seven widths, and the way back), `TestWrongArguments`, `TestReaderEnds`, `TestWriterPassesOn` (a writer that fails at each byte of a stream), `TestCutByteReader` (a cut stream under a `ByteReader` that passes on the `EOF` of another reader) and `TestMemory`. 16 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`).
 
 Beyond the tests of the package, it was compared once with Go's over 53 files, under the sanitizers: 742 outputs (both orders, all seven widths), all the same; and 8904 streams, many of them cut or damaged: the same bytes and the same failures.

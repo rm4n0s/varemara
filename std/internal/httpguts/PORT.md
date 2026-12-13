@@ -26,12 +26,12 @@ Nothing.
 
 Go has no assembly for this package.
 
-| Function | What vectors would do |
+| Function | With vectors |
 |---|---|
-| `ValidHeaderFieldName`, `ValidHostHeader` | 16 or 32 bytes at once against a set of ASCII bytes, with a table of two shuffles |
-| `ValidHeaderFieldValue` | a comparison with 0x20 and 0x7f, and the exception for tabs |
+| `ValidHeaderFieldValue` | from 64 bytes on, the blocks of 16 at the start with no control character are passed at once (`simd.vare`, step 25.10); Go's loop reads the rest. `simd_test.vare` compares the two; the numbers are in `docs/SIMD.md` |
+| `ValidHeaderFieldName`, `ValidHostHeader` | none: a name of a header or of a host is shorter than the 64 bytes from which a version has to pay |
 
-`net/http` calls them for every line of a header that it writes. They are the first candidates of the package `net/http`.
+`net/http` calls them for every line of a header that it writes.
 
 ## Tests
 
@@ -41,4 +41,4 @@ Go's copy in the `vendor` directory comes without its tests. They are from the m
 |---|---|---|---|
 | `http/httpguts/httplex_test.go` | 4, 2 benchmarks | 4 | the benchmarks (`varemara test` has none yet) |
 
-Four tests are of this port: `TestPunycodeHostPortErrors`, `TestValidHeaderFieldValue`, `TestValidHostHeader` and `TestValidTrailerHeader`. 8 tests in all.
+Four tests are of this port: `TestPunycodeHostPortErrors`, `TestValidHeaderFieldValue`, `TestValidHostHeader` and `TestValidTrailerHeader`. 9 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`).

@@ -1,0 +1,111 @@
+package tabwriter
+
+import (
+	"bytes"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The run of a long cell that split passes at once, against Go's loop (SPEC
+// §17.4).
+
+// plain turns the vectors off, and vectorsAgain turns them on.
+func plain() { vectors = false }
+
+func vectorsAgain() { vectors = true }
+
+// cells is data as text with a byte that means something after every c bytes or
+// so.
+func cells(data []byte, c byte) []byte {
+	p := make([]byte, len(data))
+	every := int(c) + 1
+	special := "\t\t\v\n\f\xff<&;>"
+	for i := range len(p) {
+		p[i] = 'a' + data[i]%26
+		if i%every == every-1 {
+			p[i] = special[int(data[i])%len(special)]
+		}
+	}
+	return p
+}
+
+// written is what a Writer makes of p with the flags, given in two parts.
+func written(p []byte, flags uint) uint64 {
+	var out bytes.Buffer
+	defer out.Free()
+	w := NewWriter(&out, 4, 4, 1, ' ', flags)
+	defer w.Free()
+	n1, err1 := w.Write(p[:len(p)/3])
+	n2, err2 := w.Write(p[len(p)/3:])
+	err3 := w.Flush()
+	if err1 != nil || err2 != nil || err3 != nil {
+		return 1
+	}
+	return simdtest.Hash(out.Bytes()) + uint64(n1)*31 + uint64(n2)
+}
+
+func TestSplitSIMD(t *testing.T) {
+	all := func(data []byte, c byte) uint64 {
+		p := cells(data, c)
+		defer free(p)
+		return written(p, 0)*31 + written(p, FilterHTML|AlignRight)*7 + written(p, StripEscape|Debug)
+	}
+	simdtest.PairByte(t, all, func(data []byte, c byte) uint64 {
+		plain()
+		defer vectorsAgain()
+		return all(data, c)
+	})
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+// A case is the number of bytes of the text, in one cell or in cells of 8.
+func benchmarkSplit(b *testing.B, every int) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+				if every > 0 && i%every == every-1 {
+					p[i] = '\t'
+				}
+			}
+			p[len(p)-1] = '\n'
+			var out bytes.Buffer
+			defer out.Free()
+			w := NewWriter(&out, 4, 4, 1, ' ', 0)
+			defer w.Free()
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				out.Reset()
+				n, _ := w.Write(p)
+				_ = w.Flush()
+				unsafe.Store(&simdSink, n)
+			}
+		})
+	}
+}
+
+func BenchmarkWrite(b *testing.B) { benchmarkSplit(b, 0) }
+
+func BenchmarkWriteGeneric(b *testing.B) {
+	plain()
+	defer vectorsAgain()
+	benchmarkSplit(b, 0)
+}
+
+func BenchmarkWriteShortCells(b *testing.B) { benchmarkSplit(b, 8) }
+
+func BenchmarkWriteShortCellsGeneric(b *testing.B) {
+	plain()
+	defer vectorsAgain()
+	benchmarkSplit(b, 8)
+}

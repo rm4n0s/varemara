@@ -25,7 +25,9 @@ import (
 // Allocates: the string is new memory of a, also when nothing is escaped. The
 // caller frees it with strings.Free(s, a).
 func EscapeString(s string, a mem.Allocator = context.allocator) string {
-	if !simd.Enabled() {
+	// With clang a text of 64 bytes is not 1.5 times as fast with the
+	// vectors (docs/SIMD.md).
+	if !simd.Enabled() || len(s) < 128 {
 		return escapeStringGeneric(s, a)
 	}
 	// Both passes read the bytes after one of the five one at a time, up to

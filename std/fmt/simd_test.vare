@@ -1,0 +1,76 @@
+package fmt
+
+import (
+	"testing"
+	"strings"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// %x and %X with vectors against Go's loop (SPEC §17.4).
+
+// plain turns the vectors off, and vectorsAgain turns them on.
+func plain() { vectors = false }
+
+func vectorsAgain() { vectors = hasLookup() }
+
+func hexed(data []byte, c byte) uint64 {
+	h := uint64(0)
+	formats := [5]string{"%x", "%X", "%#x", "%.99x", "%200x"}
+	for _, format := range formats {
+		a := Sprintf(format, data)
+		var b string
+		if len(data) > 0 {
+			b = Sprintf(format, unsafe.String(&data[0], len(data)))
+		}
+		for i := 0; i < len(a); i++ {
+			h = h*31 + uint64(a[i])
+		}
+		for i := 0; i < len(b); i++ {
+			h = h*31 + uint64(b[i])
+		}
+		freeAll(context.temp)
+		strings.Free(a)
+		strings.Free(b)
+	}
+	return h
+}
+
+func TestHexSIMD(t *testing.T) {
+	simdtest.PairByte(t, hexed, func(data []byte, c byte) uint64 {
+		plain()
+		defer vectorsAgain()
+		return hexed(data, c)
+	})
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+func benchmarkHex(b *testing.B) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				text := Sprintf("%x", p)
+				unsafe.Store(&simdSink, len(text))
+				strings.Free(text)
+			}
+		})
+	}
+}
+
+func BenchmarkHex(b *testing.B) { benchmarkHex(b) }
+
+func BenchmarkHexGeneric(b *testing.B) {
+	plain()
+	defer vectorsAgain()
+	benchmarkHex(b)
+}

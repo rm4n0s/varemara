@@ -10,6 +10,7 @@ package base32
 import (
 	"io"
 	"mem"
+	"simd"
 	"slices"
 	"unsafe"
 )
@@ -134,6 +135,13 @@ func (enc Encoding) WithPadding(padding rune) Encoding {
 func (enc *Encoding) Encode(dst, src []byte) {
 	if len(src) == 0 {
 		return
+	}
+	// Groups of 10 bytes with vectors (simd.vare).
+	if simd.Enabled() {
+		if len(src) >= encodeFrom && hasSSSE3 && !overlaps(dst, src) {
+			n := enc.encodeVector(dst, src)
+			dst, src = dst[n/5*8:], src[n:]
+		}
 	}
 
 	for len(src) >= 5 {
@@ -361,6 +369,18 @@ const noCorruption = -1
 func (enc *Encoding) decode(dst, src []byte) (n int, end bool, corrupt int) {
 	dsti := 0
 	olen := len(src)
+
+	// The blocks of 16 symbols at the start with vectors (simd.vare). A
+	// destination that begins behind the source would be read after it was
+	// written in another order than by the loop.
+	if simd.Enabled() {
+		if len(src) >= decodeFrom && hasSSSE3 &&
+			(!overlaps(dst, src) || uintptr(unsafe.Pointer(&dst[0])) <= uintptr(unsafe.Pointer(&src[0]))) {
+			used, done := enc.decodeVector(dst, src)
+			src = src[used:]
+			n, dsti = done, done
+		}
+	}
 
 	for len(src) > 0 && !end {
 		// Decode quantum using the base32 alphabet
@@ -692,6 +712,15 @@ type newlineFilteringReader struct {
 
 // hasNewlines reports whether src has a newline character.
 func hasNewlines(src []byte) bool {
+	if simd.Enabled() {
+		if len(src) >= linesFrom && hasSSSE3 {
+			i := newlineBlocks(src)
+			if i < 0 {
+				return true
+			}
+			src = src[i:]
+		}
+	}
 	for _, b := range src {
 		if b == '\r' || b == '\n' {
 			return true
@@ -704,6 +733,12 @@ func hasNewlines(src []byte) bool {
 // of non-newline characters copied to dst.
 func stripNewlines(dst, src []byte) int {
 	offset := 0
+	if simd.Enabled() {
+		if len(src) >= linesFrom && hasSSSE3 {
+			used, done := stripBlocks(dst, src)
+			offset, src = done, src[used:]
+		}
+	}
 	for _, b := range src {
 		if b == '\r' || b == '\n' {
 			continue

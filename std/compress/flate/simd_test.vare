@@ -288,15 +288,11 @@ func TestEstimatedBitsSIMD(t *testing.T) {
 func TestShiftSIMD(t *testing.T) {
 	r := random(0xD1B54A32D192ED03)
 	const most = shiftFrom + 80
-	a := make([]tableEntry, most)
-	b := make([]tableEntry, most)
 	p := make([]tableEntryPrev, most)
 	q := make([]tableEntryPrev, most)
 	x := make([]int32, most)
 	y := make([]int32, most)
 	z := make([]int32, most)
-	defer free(a)
-	defer free(b)
 	defer free(p)
 	defer free(q)
 	defer free(x)
@@ -352,33 +348,17 @@ func TestShiftSIMD(t *testing.T) {
 			copy(x[:even], z[:even])
 			same(even, "shiftPairsAVX2")
 		}
-		fill(n)
-		shiftHashes(x[:n], minOff)
-		shiftChainGeneric(y[:n], minOff)
-		same(n, "shiftHashes")
-		if hasAVX2 {
-			shiftHashesAVX2(z[:n], minOff)
-			copy(x[:n], z[:n])
-			same(n, "shiftHashesAVX2")
-		}
 	}
 	for n := shiftFrom - 40; n <= most; n++ {
 		fill(n)
-		shiftChain(x[:n], minOff)
-		shiftChainGeneric(y[:n], minOff)
-		same(n, "shiftChain")
 		for i := range n {
-			a[i] = tableEntry{offset()}
-			b[i] = a[i]
 			p[i] = tableEntryPrev{tableEntry{offset()}, tableEntry{offset()}}
 			q[i] = p[i]
 		}
-		shiftTable(a[:n], minOff, cur)
-		shiftTableGeneric(b[:n], minOff, cur)
 		shiftPrevTable(p[:n], minOff, cur)
 		shiftPrevTableGeneric(q[:n], minOff, cur)
 		for i := range n {
-			if a[i] != b[i] || p[i] != q[i] {
+			if p[i] != q[i] {
 				t.Fatalf("%d entries: entry %d differs", n, i)
 			}
 		}
@@ -399,7 +379,7 @@ var sink int
 var sizes = [...]struct {
 	name string
 	n    int
-}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"258", 258}, {"1024", 1024}, {"65536", 65536}}
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"128", 128}, {"258", 258}, {"1024", 1024}, {"65536", 65536}}
 
 // A case of matchLen is the number of bytes that are the same: all of the
 // first slice. "differ-3" and "differ-20" are two slices of 258 bytes that
@@ -568,52 +548,40 @@ var tables = [...]struct {
 	n    int
 }{{"64", 16}, {"1024", 256}, {"4096", 1024}, {"65536", 16384}, {"131072", 32768}}
 
-func benchShift(b *testing.B, f func(t []tableEntry, p []tableEntryPrev, x []int32, which int), which int) {
+func benchShift(b *testing.B, f func(p []tableEntryPrev, which int), which int) {
 	for _, size := range tables {
 		b.Run(size.name, func(b *testing.B) {
-			t := make([]tableEntry, size.n)
 			p := make([]tableEntryPrev, size.n/2)
-			x := make([]int32, size.n)
-			defer free(t)
 			defer free(p)
-			defer free(x)
 			b.SetBytes(int64(size.n * 4))
 			b.ResetTimer()
 			for range b.N {
 				// What is moved down once is zero the second time, so every
 				// turn takes entries of both kinds.
-				f(t, p, x, which)
-				unsafe.Store(&sink, int(x[0]))
+				f(p, which)
+				unsafe.Store(&sink, int(p[0].cur.offset))
 			}
 		})
 	}
 }
 
-func shifts(t []tableEntry, p []tableEntryPrev, x []int32, which int) {
-	switch which {
-	case 0:
-		shiftTable(t, -1, 100)
-	case 1:
+func shifts(p []tableEntryPrev, which int) {
+	if which == 0 {
+		shiftPrevTable(p, -1, 100)
+	} else {
 		shiftPairTable(p, -1, 100)
-	default:
-		shiftChain(x, 1)
 	}
 }
 
-func shiftsGeneric(t []tableEntry, p []tableEntryPrev, x []int32, which int) {
-	switch which {
-	case 0:
-		shiftTableGeneric(t, -1, 100)
-	case 1:
+func shiftsGeneric(p []tableEntryPrev, which int) {
+	if which == 0 {
+		shiftPrevTableGeneric(p, -1, 100)
+	} else {
 		shiftPairTableGeneric(p, -1, 100)
-	default:
-		shiftChainGeneric(x, 1)
 	}
 }
 
-func BenchmarkShiftTable(b *testing.B)        { benchShift(b, shifts, 0) }
-func BenchmarkShiftTableGeneric(b *testing.B) { benchShift(b, shiftsGeneric, 0) }
+func BenchmarkShiftPrev(b *testing.B)         { benchShift(b, shifts, 0) }
+func BenchmarkShiftPrevGeneric(b *testing.B)  { benchShift(b, shiftsGeneric, 0) }
 func BenchmarkShiftPair(b *testing.B)         { benchShift(b, shifts, 1) }
 func BenchmarkShiftPairGeneric(b *testing.B)  { benchShift(b, shiftsGeneric, 1) }
-func BenchmarkShiftChain(b *testing.B)        { benchShift(b, shifts, 2) }
-func BenchmarkShiftChainGeneric(b *testing.B) { benchShift(b, shiftsGeneric, 2) }

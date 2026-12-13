@@ -30,9 +30,9 @@ In Go the package stands on the scheduler of goroutines: `runtime_Semacquire`, `
 
 ## SIMD
 
-The functions of this package whose work is a loop over bytes (SPEC §17.4). They wait for the vectors of M24, and M25 measures them:
+The functions of this package whose work is a loop over bytes (SPEC §17.4). What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
-- `move` and `clearBytes` in `chan.vare`: they copy a value into and out of a slot of a channel, and clear the variable of a receive on a closed channel, byte by byte. With step 25.2 they become the runtime's `memMove` and `memZero`, which work on 16 bytes and more at once.
+- `move` and `clearBytes` in `chan.vare`: they copy a value into and out of a slot of a channel, and clear the variable of a receive on a closed channel, byte by byte. The runtime's `memMove` and `memZero` in their place were measured (step 25.10): through gcc and clang, which make the same of the loops, they are not 1.5 times as fast, so the loops stay.
 
 Nothing else here is such a loop: a lock, a wait group and a condition variable work on single words. Go has no assembly for this package.
 

@@ -10,6 +10,7 @@ import (
 	"internal/idna"
 	"mem"
 	"net"
+	"simd"
 	"strings"
 	"unicode/utf8"
 )
@@ -303,7 +304,15 @@ var validHostByte = [256]bool{
 // This function does not (yet?) properly handle the rejection of
 // strings that begin or end with SP or HTAB.
 func ValidHeaderFieldValue(v string) bool {
-	for i := 0; i < len(v); i++ {
+	// The blocks at the start with no control character with vectors
+	// (simd.vare).
+	from := 0
+	if simd.Enabled() {
+		if len(v) >= 64 {
+			from = fieldPrefix(v)
+		}
+	}
+	for i := from; i < len(v); i++ {
 		b := v[i]
 		if isCTL(b) && !isLWS(b) {
 			return false

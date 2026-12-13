@@ -60,13 +60,13 @@ Go has no assembly for this package. Each loop has a version with vectors in `si
 | Ported function | With vectors | How |
 |---|---|---|
 | `encodeGeneric`, which is `Encode` | `encodeSSE2`, `encodeSSSE3`, `encodeAVX2`, from 16 bytes on (AVX2 from 32) | each byte widened to 16 bits and its two halves put into the two bytes of that number; a half becomes its character by a shuffle of `hextable`, or, without SSSE3, by adding what a digit or a letter needs |
-| `decodeGeneric`, which is Go's `Decode` | `decode16` (SSE2) and `decodeAVX2`, from 64 characters on | a digit or a letter by two comparisons each; its value is its low half, and 9 more for a letter; two neighbours become a byte in 16 bits. A block with a character that is neither is left to Go's loop, which finds the first one: the tag and its metadata are the same, and nothing of the block is written by the vectors |
+| `decodeGeneric`, which is Go's `Decode` | `decode16` (SSE2) and `decodeAVX2`, from 128 characters on | a digit or a letter by two comparisons each; its value is its low half, and 9 more for a letter; two neighbours become a byte in 16 bits. A block with a character that is neither is left to Go's loop, which finds the first one: the tag and its metadata are the same, and nothing of the block is written by the vectors |
 | `dumpGeneric`, which is `Dump` | `dumpVector`, from 16 bytes on | each line is made whole in the memory of the result: 16 bytes through the method of `Encode`, spread to their columns by shuffles (without SSSE3, pair by pair), and `toChar` for 16 bytes with two comparisons |
 
 - `AppendEncode`, `EncodeToString` and `Encoder.Write` go through `Encode`; `DecodeString`, `AppendDecode` and `Decoder.Read` through `decode`.
 - **`dumper.Write` has no version.** It writes 3 to 5 bytes to its writer for each byte of data, and the sizes of those writes are what a writer sees: between two of them there is one byte, and nothing for a vector. `Dump` has the memory itself, so its version is free to make a line at once.
 - **A destination in the memory of the source.** `Encode` takes the vectors only when `dst` shares nothing with `src`, and `decode` also when `dst` starts at or in front of `src`. Otherwise Go's loop runs alone, which reads what it has written.
-- **Short data.** `Encode` of fewer than 16 bytes and `decode` of fewer than 64 characters have Go's loop written a second time: a call of the `Generic` function costs more than a few turns of the loop.
+- **Short data.** `Encode` of fewer than 16 bytes and `decode` of fewer than 128 characters have Go's loop written a second time: a call of the `Generic` function costs more than a few turns of the loop.
 
 ## Tests
 

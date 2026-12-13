@@ -40,6 +40,8 @@ The package has no error.
 
 Go has no assembly for this package. `appendEscaped` looks at each character of a value for one that needs a backslash: 16 bytes at a time. Values are short.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 4 tests. Go's package has none of its own: what tests it is in `crypto/x509`, where `TestPKIXNameString` and `TestMultipleRDN` are ported. Added: the text of sequences and of values of every type, and the memory.

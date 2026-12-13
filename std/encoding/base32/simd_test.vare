@@ -1,0 +1,243 @@
+package base32
+
+import (
+	"cpu"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors against Go's loops (SPEC §17.4): the loops are what
+// the functions run without the vectors.
+
+// plain turns the vectors off, and vectors turns them on again.
+func plain() { hasSSSE3 = false }
+
+func vectors() { hasSSSE3 = cpu.Has(cpu.SSSE3) }
+
+// odd is an alphabet of none of the two ranges.
+const odd = "!\"#$%&'()*+,-./0123456789:;<>?@A"
+
+func encodings() [3]Encoding {
+	return [3]Encoding{*StdEncoding, HexEncoding.WithPadding(NoPadding), NewEncoding(odd)}
+}
+
+// encoded encodes data with every encoding, into memory of 0xAA, so that a byte
+// too many shows.
+func encoded(data []byte, f func(enc *Encoding, dst, src []byte)) uint64 {
+	h := uint64(0)
+	for _, enc := range encodings() {
+		n := enc.EncodedLen(len(data))
+		dst := make([]byte, n+24)
+		for i := range len(dst) {
+			dst[i] = 0xAA
+		}
+		f(&enc, dst, data)
+		h = h*31 + simdtest.Hash(dst)
+		free(dst)
+	}
+	return h
+}
+
+func TestEncodeSIMD(t *testing.T) {
+	simdtest.Pair(t,
+		func(data []byte) uint64 {
+			return encoded(data, func(enc *Encoding, dst, src []byte) { enc.Encode(dst, src) })
+		},
+		func(data []byte) uint64 {
+			plain()
+			defer vectors()
+			return encoded(data, func(enc *Encoding, dst, src []byte) { enc.Encode(dst, src) })
+		})
+}
+
+// decoded decodes what data encodes to, with the byte c at a place that the
+// data gives when c is not 0, in memory of its own and in place.
+func decoded(data []byte, c byte, f func(enc *Encoding, dst, src []byte) (int, bool, int)) uint64 {
+	h := uint64(0)
+	for _, enc := range encodings() {
+		text := make([]byte, enc.EncodedLen(len(data)))
+		enc.Encode(text, data)
+		if len(text) > 0 && c != 0 {
+			text[(int(data[0])*31+int(c))%len(text)] = c
+		}
+		dst := make([]byte, len(text)/8*5+8)
+		for i := range len(dst) {
+			dst[i] = 0xAA
+		}
+		n, end, corrupt := f(&enc, dst, text)
+		h = h*31 + uint64(n)*1000003 + uint64(corrupt+2)*97
+		if end {
+			h++
+		}
+		h = h*31 + simdtest.Hash(dst)
+		m, _, at := f(&enc, text, text) // as DecodeString does
+		h = h*31 + uint64(m)*7 + uint64(at+2)
+		h = h*31 + simdtest.Hash(text[:m])
+		free(dst)
+		free(text)
+	}
+	return h
+}
+
+func TestDecodeSIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 {
+			return decoded(data, c, func(enc *Encoding, dst, src []byte) (int, bool, int) { return enc.decode(dst, src) })
+		},
+		func(data []byte, c byte) uint64 {
+			plain()
+			defer vectors()
+			return decoded(data, c, func(enc *Encoding, dst, src []byte) (int, bool, int) { return enc.decode(dst, src) })
+		})
+}
+
+// lines is data as text with '\r' and '\n' at the places that c gives, or with
+// none.
+func lines(data []byte, c byte, has func(src []byte) bool, strip func(dst, src []byte) int) uint64 {
+	p := make([]byte, len(data))
+	defer free(p)
+	for i := range len(data) {
+		p[i] = 'A' + data[i]%26
+		if c > 0 && (i+int(data[0]))%int(c) == 0 {
+			p[i] = '\n' + byte(i%2)*3 // '\n' or '\r'
+		}
+	}
+	h := uint64(0)
+	if has(p) {
+		h = 1
+	}
+	dst := make([]byte, len(p))
+	defer free(dst)
+	n := strip(dst, p)
+	h = h*31 + simdtest.Hash(dst[:n]) + uint64(n)
+	m := strip(p, p) // in place, as the reader does
+	return h*31 + simdtest.Hash(p[:m]) + uint64(m)
+}
+
+func TestNewlinesSIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return lines(data, c, hasNewlines, stripNewlines) },
+		func(data []byte, c byte) uint64 {
+			plain()
+			defer vectors()
+			return lines(data, c, hasNewlines, stripNewlines)
+		})
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"128", 128}, {"256", 256}, {"1024", 1024}, {"65536", 65536}}
+
+// A case is the number of bytes that are encoded.
+func benchmarkEncode(b *testing.B, f func(enc *Encoding, dst, src []byte)) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			dst := make([]byte, StdEncoding.EncodedLen(size.n))
+			defer free(dst)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(StdEncoding, dst, p)
+			}
+			unsafe.Store(&simdSink, int(dst[0]))
+		})
+	}
+}
+
+func BenchmarkEncode(b *testing.B) {
+	benchmarkEncode(b, func(enc *Encoding, dst, src []byte) { enc.Encode(dst, src) })
+}
+
+func BenchmarkEncodeGeneric(b *testing.B) {
+	plain()
+	defer vectors()
+	BenchmarkEncode(b)
+}
+
+// A case of a decoding is the number of characters.
+func benchmarkDecode(b *testing.B, f func(enc *Encoding, dst, src []byte) (int, bool, int)) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'A' + byte(i%26)
+			}
+			dst := make([]byte, size.n)
+			defer free(dst)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				n, _, _ := f(StdEncoding, dst, p)
+				unsafe.Store(&simdSink, n)
+			}
+		})
+	}
+}
+
+func BenchmarkDecode(b *testing.B) {
+	benchmarkDecode(b, func(enc *Encoding, dst, src []byte) (int, bool, int) { return enc.decode(dst, src) })
+}
+
+func BenchmarkDecodeGeneric(b *testing.B) {
+	plain()
+	defer vectors()
+	BenchmarkDecode(b)
+}
+
+// The text of the two searches for new lines has none, but for those of
+// StripNewlines, which has one in every 76 characters.
+func benchmarkLines(b *testing.B, every int, f func(p, dst []byte) int) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'A' + byte(i%26)
+				if every > 0 && i%every == every-1 {
+					p[i] = '\n'
+				}
+			}
+			dst := make([]byte, size.n)
+			defer free(dst)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(p, dst))
+			}
+		})
+	}
+}
+
+func BenchmarkHasNewlines(b *testing.B) {
+	benchmarkLines(b, 0, func(p, dst []byte) int {
+		if hasNewlines(p) {
+			return 1
+		}
+		return 0
+	})
+}
+
+func BenchmarkHasNewlinesGeneric(b *testing.B) {
+	plain()
+	defer vectors()
+	BenchmarkHasNewlines(b)
+}
+
+func BenchmarkStripNewlines(b *testing.B) {
+	benchmarkLines(b, 76, func(p, dst []byte) int { return stripNewlines(dst, p) })
+}
+
+func BenchmarkStripNewlinesGeneric(b *testing.B) {
+	plain()
+	defer vectors()
+	BenchmarkStripNewlines(b)
+}

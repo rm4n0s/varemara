@@ -35,6 +35,8 @@ No function takes memory.
 - `feMulGeneric`, `feSquare`, `feSquareN`: one product is a chain of carries, which vectors do not help. Four independent ones at a time, in ten limbs of 25 and 26 bits with AVX2 or in five of 51 with AVX-512 IFMA, are what the fast implementations of Curve25519 do in the formulas of the group and in the steps of the ladder (Chou, "Sandy2x"; `curve25519-dalek`). Go has no such code. Its assembly for amd64 is the scalar product with `MULQ`.
 - `Select` and `Swap`: 40 bytes each, two vectors.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

@@ -60,6 +60,8 @@ Nothing but the two error values, which are tags (next section).
 
 Go has no assembly for this package, and it has no loop of its own over the data: the work is that of `crc32.Update` (the loop `slicingUpdate` of `hash/crc32`) and of `compress/flate`. `readString` and `writeString` look at the bytes of a name one at a time, at most 512 of them.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

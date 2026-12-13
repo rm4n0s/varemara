@@ -8,6 +8,7 @@ package tar
 
 import (
 	"bytes"
+	"internal/bytealg"
 	"io"
 	"mem"
 	"slices"
@@ -523,11 +524,8 @@ func (tr *Reader) readHeader() status {
 
 			// For Format detection, check if block is properly formatted since
 			// the parser is more liberal than what USTAR actually permits.
-			for _, c := range tr.blk {
-				if c >= 0x80 {
-					hdr.Format = FormatUnknown // Non-ASCII characters in block.
-					break
-				}
+			if bytealg.IndexNonASCII(tr.blk[:]) != len(tr.blk) {
+				hdr.Format = FormatUnknown // Non-ASCII characters in block.
 			}
 			nul := func(b []byte) bool { return int(b[len(b)-1]) == 0 }
 			if !(nul(v7.size()) && nul(v7.mode()) && nul(v7.uid()) && nul(v7.gid()) &&
@@ -687,11 +685,7 @@ func (tr *Reader) readGNUSparseMap1x0(r fileReader) status {
 			if end := mustReadFull(r, blk); end != statusOK {
 				return end
 			}
-			for _, c := range blk {
-				if c == '\n' {
-					cntNewline++
-				}
-			}
+			cntNewline += int64(bytealg.Count(blk, '\n'))
 		}
 		return statusOK
 	}

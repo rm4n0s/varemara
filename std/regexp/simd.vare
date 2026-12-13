@@ -1,0 +1,27 @@
+// The first loop of QuoteMeta with vectors (SPEC §17.4). Go has no assembly for
+// this package; the search is that of internal/bytealg for a byte of a set.
+
+package regexp
+
+import (
+	"internal/bytealg"
+	"unsafe"
+)
+
+// metaPrefix returns where the first byte of s is that special accepts, or
+// len(s); on a processor without a shuffle of bytes it returns 0, and the
+// loop of QuoteMeta looks from there.
+func metaPrefix(s string) int {
+	if bytealg.HasShuffle {
+		h := struct {
+			data     unsafe.Pointer
+			len, cap int
+		}{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+		i, _ := bytealg.IndexAnyOf(*(*[]byte)(unsafe.Pointer(&h)), `\.+*?()|[]{}^$`)
+		if i < 0 {
+			return len(s)
+		}
+		return i
+	}
+	return 0
+}

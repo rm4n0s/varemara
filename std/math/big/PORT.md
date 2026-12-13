@@ -118,6 +118,8 @@ The functions over words, which Go has in assembly for every processor (`arith_3
 - `itoaTo` and `nat.scan` for the bases 2, 4, 8, 16 and 32: spreading and packing bits and a shuffle as a table of digits. For base 10 the division of one word into 19 digits can go over 8 digits at a time.
 - `randomTo` takes its words from a `rand.Rand` one by one; the functions over primes and fractions are made of the ones above.
 
+None of these has a version: `docs/SIMD.md` says why, with the numbers of the ones that were tried.
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

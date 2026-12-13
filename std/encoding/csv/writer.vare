@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"io"
 	"mem"
+	"simd"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -166,7 +167,15 @@ func (w *Writer) fieldNeedsQuotes(field string) bool {
 	}
 
 	if w.Comma < utf8.RuneSelf {
-		for i := 0; i < len(field); i++ {
+		// The blocks at the start of a long field with none of the four with
+		// vectors (simd.vare).
+		from := 0
+		if simd.Enabled() {
+			if len(field) >= 64 {
+				from = plainPrefix(field, byte(w.Comma))
+			}
+		}
+		for i := from; i < len(field); i++ {
 			c := field[i]
 			if c == '\n' || c == '\r' || c == '"' || c == byte(w.Comma) {
 				return true

@@ -32,7 +32,18 @@ func NewWriter(w io.Writer) Writer {
 // underlying [io.Writer]. It limits line length to 76 characters. The encoded
 // bytes are not necessarily flushed until the [Writer] is closed.
 func (w *Writer) Write(p []byte) (n int) cant {
-	for i, b := range p {
+	plain := 0 // where the last bytes that need nothing begin
+	for i := 0; i < len(p); i++ {
+		// The rest of a long run of them at once (simd.vare).
+		if i-plain == runAfter {
+			if vectors && len(p)-i >= runFrom {
+				i += plainRun(p[i:], w.Binary)
+				if i == len(p) {
+					break
+				}
+			}
+		}
+		b := p[i]
 		switch {
 		// Simple writes are done in batch.
 		case b >= '!' && b <= '~' && b != '=':
@@ -48,6 +59,7 @@ func (w *Writer) Write(p []byte) (n int) cant {
 
 		try w.encode(b)
 		n++
+		plain = i + 1
 	}
 
 	if n == len(p) {
@@ -69,7 +81,8 @@ func (w *Writer) Close() cant {
 
 // write limits text encoded in quoted-printable to 76 characters per line.
 func (w *Writer) write(p []byte) cant {
-	for _, b := range p {
+	for i := 0; i < len(p); i++ {
+		b := p[i]
 		if b == '\n' || b == '\r' {
 			// If the previous byte was \r, the CRLF has already been inserted.
 			if w.cr && b == '\n' {
@@ -93,6 +106,17 @@ func (w *Writer) write(p []byte) cant {
 		w.line[w.i] = b
 		w.i++
 		w.cr = false
+		// The rest of a long line at once: what has room before the soft
+		// line break and ends no line (simd.vare).
+		if w.i == runAfter {
+			if vectors && len(p)-i > runFrom {
+				rest := p[i+1 : i+1+(lineMaxLen-1-runAfter)]
+				k := lineRun(rest)
+				copy(w.line[w.i:], rest[:k])
+				w.i += k
+				i += k
+			}
+		}
 	}
 
 }

@@ -4,63 +4,137 @@ The functions of the library that have a SIMD version ([SPEC §17.4](SPEC.md)), 
 
 A SIMD version stays only when it is at least 1.5 times as fast as the ported code from 64 bytes on, and not slower below. What was tried and did not get there is listed under the table, with its numbers.
 
+## What step 25.10 measured again
+
+Step 25.10 measured every row of this document again but those of cryptography and `hash/crc32`, which step 25.9 measured at a low load. The program of tests of each package was built once with each compiler, on an AMD Ryzen 9 6900HX with Radeon Graphics of sixteen processors, and the three were run in turns; each number is the least of 7 runs of 20ms. Other work ran on the machine: the load average of the last minute was 43 at the start of the first round and between 1.2 and 1.7 in the last three, so that every row has runs on a quiet machine. The rows that decided something were measured again, 7 to 15 runs each, at a load of 1 to 4. A load that a section below names is that of measurements beside the tables, which were not made again.
+
+### What the rule changed
+
+The older measurements were made under loads up to 40 and more. At a low load these did not reach the rule, and where a version starts was moved, or the version deleted. The figures are times as fast as the ported code, with gcc, clang and the native backend, at the length that decided.
+
+| function | began at | begins at now | what decided |
+|---|---|---|---|
+| `Count` of `internal/bytealg` | 16 bytes | 256 | gcc: 0.86 at 16 bytes, 1.31 at 64, 1.28 at 128 |
+| `utf8.ValidString` | 128 bytes | 256 | gcc: 1.42 at 128 |
+| `escape` of `net/url` | 16 bytes | 256 | gcc: 1.06 at 64 bytes, 1.11 at 128 |
+| `html.EscapeString` | any length | 128 | clang: 1.49 at 64 |
+| `strings.Fields` | 64 bytes | 128 | clang: 1.48 at 64 |
+| `bulkHash4` of `compress/flate` | 32 bytes | 128 | gcc: 1.42 at 64 |
+| `update` of `hash/adler32` | 64 bytes | 128 | gcc: 1.46 |
+| `decode` of `encoding/hex` | 64 characters | 128 | gcc: 1.42 |
+| `stringEnd` of `encoding/json` | after 8 bytes | after 7 | gcc: 1.49 for a string of 64 bytes, 1.50 now |
+| `shiftTable` of `compress/flate` | 1024 entries | deleted | clang: 1.43 at the sizes of the tables |
+| `shiftChain` of `compress/flate` | 1024 entries | deleted | clang: 1.37 to 1.59 at 65536 bytes, 1.41 to 2.36 at 131072, by where the table lies |
+
+Versions of step 25.10 itself:
+
+| function | began at | begins at now | what decided |
+|---|---|---|---|
+| `Encode` of `encoding/base32` | 64 bytes | 128 | gcc: 1.34 |
+| `update` of `hash/crc64` | 64 bytes | 128 | clang: 1.29, native: 1.37 |
+| `removeSpacesAndTabs` of `encoding/pem` | 64 bytes | 128 | gcc: 1.37 |
+| `match` of `textSig`, `net/http/internal` | 128 bytes | 256 | gcc: 1.49 |
+| the header value of `net/textproto` | 64 bytes | 128 | gcc: 1.45 |
+| `QuoteMeta` of `regexp` | 64 bytes | 128 | clang: 1.42 |
+| `BitString.RightAlign` of `encoding/asn1` | 64 bytes | deleted | clang: 0.43 |
+| `Read` of the `Reader` of `mime/quotedprintable` | runs of 16 bytes | deleted | gcc: 1.23, clang: 1.20 at 64 |
+
+### What is still below the mark
+
+- `Compare` of 1024 bytes and more that differ in the 9th (`differ-early`): 0.76 with gcc. Go's loop is done after 9 steps.
+- `Index` where the first and the last byte of the needle match at every place (`often-N`): 0.68 to 1.00, the same search of Rabin and Karp after a look that is lost.
+- `ScanWhileIndented` of `encoding/json`, the white space of a whole indented document: 1.16, 1.22 and 1.18. It is many runs of a few bytes. The rule counts the bytes of a run here: a run of 64 bytes and more is 1.5 times as fast and more (the rows of `ScanWhile`), and no run is slower.
+- The cases `often-N` of step 25.5 and `SplitLong`, data full of what ends a run or without it: there is nothing to skip.
+- `ToValidUTF8` of text that is not ASCII (`Greek`), 0.83 to 0.94 at 64 and 128 bytes, and `utf16` with pairs: the look for ASCII is lost.
+- `Read` of the `DotReader` of `net/textproto` natively, at 128 bytes of lines of 76: 1.37 (1.51 and 1.53 through C; 1.9 to 2.2 at 256).
+
+### Short calls, against the library before the vectors
+
+Below the length where a version begins, the function chooses and calls the ported code. To see what that costs a program, public functions were measured as they are now and as they were in step 25.1, built with the compiler of that time, at a load of 1. ns, then and now:
+
+| function | bytes | gcc | clang |
+|---|---|---|---|
+| `bytes.Split` | 8 | 55.3, 82.8 | 48.5, 50.6 |
+| `bytes.ToUpper` | 8 | 27.9, 42.3 | 24.8, 25.0 |
+| `utf16.Encode` and `Decode` | 8 | 74.7, 93.2 | 77.3, 82.9 |
+| `strconv.Unquote` | 16 | 89.3, 116.9 | 83.6, 103.5 |
+| `bytes.ToValidUTF8` | 8 | 49.5, 61.9 | 38.2, 39.3 |
+| `bytes.Fields` | 8 | 33.5, 45.7 | 27.5, 28.8 |
+| `url.QueryUnescape` | 16 | 67.1, 82.1 | 62.6, 58.6 |
+| `strings.Index` | 32 | 22.5, 34.6 | 19.8, 24.6 |
+| `bytes.EqualFold` | 32 | 38.0, 53.7 | 33.0, 32.6 |
+| `bytes.IndexByte` | 16 | 15.2, 20.9 | 7.4, 8.8 |
+| `slices.Compare` | 8 | 14.2, 18.2 | 8.3, 12.4 |
+| `adler32.Checksum` | 8 | 19.1, 22.8 | 7.7, 12.9 |
+
+`utf8.Valid`, `ValidString` and `RuneCount` are not slower than they were (17.5 and 17.0 ns, 14.5 and 14.5, 15.4 and 15.8 through gcc for 8 bytes): where a table below shows them slower than the function with the suffix `Generic`, that is how a C compiler writes that one into the benchmark. Natively most functions differ by less than 10 ns; `EqualFold` of 16 bytes costs 19 ns more. No length where a version begins takes this cost away. `docs/QUESTIONS.md` has the question.
+
 ## The table
 
-Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 7 runs of 100ms each. The load average was 32.04 29.64 29.92 at the start and 6.67 19.45 26.28 at the end. Sixteen processors were shared with test suites and other work, so the last digit of a row means nothing, and a difference of a tenth little.
+Measured again in step 25.10 (see "What step 25.10 measured again").
 
 | function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `internal/bytealg.IndexByte` | 8 | 12.31 | 12.30 | 1.00 | 5.363 | 5.828 | 0.92 | 24.00 | 23.51 | 1.02 |
-| `internal/bytealg.IndexByte` | 16 | 14.88 | 16.91 | 0.88 | 9.344 | 5.546 | 1.68 | 38.38 | 19.21 | 2.00 |
-| `internal/bytealg.IndexByte` | 32 | 19.72 | 17.23 | 1.14 | 14.25 | 6.160 | 2.31 | 66.61 | 23.27 | 2.86 |
-| `internal/bytealg.IndexByte` | 64 | 36.96 | 17.84 | 2.07 | 32.11 | 6.771 | 4.74 | 134.9 | 38.75 | 3.48 |
-| `internal/bytealg.IndexByte` | 1024 | 331.9 | 27.39 | 12.12 | 332.5 | 18.25 | 18.22 | 1894 | 217.5 | 8.71 |
-| `internal/bytealg.IndexByte` | 65536 | 20214 | 663.5 | 30.47 | 20167 | 656.3 | 30.73 | 120609 | 12247 | 9.85 |
-| `internal/bytealg.LastIndexByte` | 8 | 14.16 | 14.47 | 0.98 | 6.798 | 7.963 | 0.85 | 21.32 | 20.62 | 1.03 |
-| `internal/bytealg.LastIndexByte` | 16 | 18.66 | 16.98 | 1.10 | 11.74 | 6.466 | 1.82 | 35.70 | 19.23 | 1.86 |
-| `internal/bytealg.LastIndexByte` | 32 | 27.25 | 17.49 | 1.56 | 16.91 | 7.152 | 2.36 | 64.60 | 22.66 | 2.85 |
-| `internal/bytealg.LastIndexByte` | 64 | 52.04 | 18.01 | 2.89 | 41.99 | 7.597 | 5.53 | 131.2 | 37.68 | 3.48 |
-| `internal/bytealg.LastIndexByte` | 1024 | 568.7 | 27.61 | 20.60 | 485.1 | 18.64 | 26.02 | 1853 | 213.2 | 8.69 |
-| `internal/bytealg.LastIndexByte` | 65536 | 35300 | 664.4 | 53.13 | 30295 | 658.5 | 46.01 | 117618 | 12165 | 9.67 |
-| `internal/bytealg.Count` | 8 | 12.29 | 14.54 | 0.85 | 4.617 | 5.405 | 0.85 | 22.15 | 22.37 | 0.99 |
-| `internal/bytealg.Count` | 16 | 18.84 | 21.88 | 0.86 | 7.682 | 7.548 | 1.02 | 34.78 | 29.75 | 1.17 |
-| `internal/bytealg.Count` | 32 | 22.23 | 22.01 | 1.01 | 13.36 | 8.157 | 1.64 | 60.33 | 33.76 | 1.79 |
-| `internal/bytealg.Count` | 64 | 28.99 | 21.92 | 1.32 | 26.39 | 7.611 | 3.47 | 122.5 | 53.58 | 2.29 |
-| `internal/bytealg.Count` | 1024 | 232.3 | 40.07 | 5.80 | 400.2 | 19.14 | 20.91 | 1652 | 247.9 | 6.66 |
-| `internal/bytealg.Count` | 65536 | 13891 | 683.1 | 20.34 | 24965 | 662.2 | 37.70 | 103939 | 12424 | 8.37 |
-| `internal/bytealg.Compare` | differ-early | 15.09 | 19.76 | 0.76 | 10.16 | 8.626 | 1.18 | 52.25 | 18.63 | 2.80 |
-| `internal/bytealg.Compare` | 8 | 16.94 | 15.26 | 1.11 | 10.34 | 8.790 | 1.18 | 52.14 | 34.42 | 1.51 |
-| `internal/bytealg.Compare` | 16 | 23.14 | 16.64 | 1.39 | 16.98 | 7.998 | 2.12 | 91.56 | 34.03 | 2.69 |
-| `internal/bytealg.Compare` | 32 | 35.41 | 19.16 | 1.85 | 29.49 | 10.68 | 2.76 | 175.6 | 49.54 | 3.54 |
-| `internal/bytealg.Compare` | 64 | 67.41 | 18.50 | 3.64 | 54.05 | 10.07 | 5.37 | 328.7 | 50.42 | 6.52 |
-| `internal/bytealg.Compare` | 1024 | 805.7 | 33.79 | 23.84 | 801.4 | 25.34 | 31.63 | 5030 | 72.79 | 69.10 |
-| `internal/bytealg.Compare` | 65536 | 50410 | 1287 | 39.17 | 50572 | 1279 | 39.54 | 321275 | 1493 | 215.19 |
-| `internal/bytealg.Compare` | differ-8 | 16.01 | 15.10 | 1.06 | 9.570 | 8.808 | 1.09 | 48.32 | 34.55 | 1.40 |
-| `internal/bytealg.Compare` | differ-16 | 22.49 | 20.06 | 1.12 | 15.72 | 8.790 | 1.79 | 87.92 | 20.18 | 4.36 |
-| `internal/bytealg.Compare` | differ-32 | 34.80 | 21.88 | 1.59 | 28.03 | 12.63 | 2.22 | 179.7 | 63.45 | 2.83 |
-| `internal/bytealg.Compare` | differ-64 | 66.53 | 23.12 | 2.88 | 54.77 | 13.36 | 4.10 | 335.9 | 64.25 | 5.23 |
-| `internal/bytealg.Compare` | differ-1024 | 805.1 | 52.42 | 15.36 | 800.8 | 39.75 | 20.15 | 5048 | 106.8 | 47.27 |
-| `internal/bytealg.Compare` | differ-65536 | 50422 | 2555 | 19.73 | 50723 | 2544 | 19.94 | 322180 | 2921 | 110.30 |
-| `internal/bytealg.Index` | 8 | 21.67 | 24.96 | 0.87 | 10.54 | 13.32 | 0.79 | 63.27 | 68.20 | 0.93 |
-| `internal/bytealg.Index` | 32 | 33.02 | 25.64 | 1.29 | 22.90 | 16.62 | 1.38 | 124.9 | 75.76 | 1.65 |
-| `internal/bytealg.Index` | 64 | 57.59 | 24.36 | 2.36 | 38.35 | 17.85 | 2.15 | 215.1 | 89.92 | 2.39 |
-| `internal/bytealg.Index` | 1024 | 784.9 | 39.73 | 19.76 | 489.2 | 30.19 | 16.20 | 2703 | 454.5 | 5.95 |
-| `internal/bytealg.Index` | 65536 | 46872 | 1334 | 35.14 | 30482 | 1201 | 25.38 | 168288 | 24256 | 6.94 |
-| `internal/bytealg.Index` | often-64 | 115.3 | 139.2 | 0.83 | 108.0 | 129.6 | 0.83 | 388.4 | 567.5 | 0.68 |
-| `internal/bytealg.Index` | often-1024 | 1303 | 1332 | 0.98 | 1597 | 1626 | 0.98 | 4985 | 5195 | 0.96 |
-| `internal/bytealg.Index` | often-65536 | 80657 | 80689 | 1.00 | 100766 | 100764 | 1.00 | 314565 | 314927 | 1.00 |
+| `internal/bytealg.IndexByte` | 8 | 12.31 | 12.31 | 1.00 | 5.435 | 6.128 | 0.89 | 23.01 | 23.77 | 0.97 |
+| `internal/bytealg.IndexByte` | 16 | 14.84 | 16.92 | 0.88 | 8.370 | 5.538 | 1.51 | 36.52 | 19.33 | 1.89 |
+| `internal/bytealg.IndexByte` | 32 | 19.70 | 17.23 | 1.14 | 13.81 | 6.152 | 2.24 | 63.72 | 23.19 | 2.75 |
+| `internal/bytealg.IndexByte` | 64 | 37.53 | 17.84 | 2.10 | 22.95 | 6.483 | 3.54 | 128.1 | 38.10 | 3.36 |
+| `internal/bytealg.IndexByte` | 128 | 56.28 | 18.91 | 2.98 | 50.84 | 6.355 | 8.00 | 235.9 | 50.08 | 4.71 |
+| `internal/bytealg.IndexByte` | 256 | 95.58 | 20.03 | 4.77 | 90.34 | 7.335 | 12.32 | 456.5 | 73.15 | 6.24 |
+| `internal/bytealg.IndexByte` | 1024 | 331.5 | 27.68 | 11.98 | 326.1 | 18.36 | 17.76 | 1757 | 216.3 | 8.12 |
+| `internal/bytealg.IndexByte` | 65536 | 20188 | 661.8 | 30.50 | 20155 | 656.0 | 30.72 | 111589 | 12260 | 9.10 |
+| `internal/bytealg.LastIndexByte` | 8 | 14.15 | 14.64 | 0.97 | 8.077 | 8.435 | 0.96 | 21.89 | 22.29 | 0.98 |
+| `internal/bytealg.LastIndexByte` | 16 | 18.62 | 16.93 | 1.10 | 11.68 | 6.772 | 1.72 | 36.56 | 19.27 | 1.90 |
+| `internal/bytealg.LastIndexByte` | 32 | 27.21 | 17.48 | 1.56 | 18.32 | 7.142 | 2.57 | 66.31 | 22.80 | 2.91 |
+| `internal/bytealg.LastIndexByte` | 64 | 52.01 | 17.98 | 2.89 | 41.80 | 8.306 | 5.03 | 134.8 | 37.44 | 3.60 |
+| `internal/bytealg.LastIndexByte` | 128 | 86.10 | 19.54 | 4.41 | 71.03 | 7.522 | 9.44 | 253.7 | 46.62 | 5.44 |
+| `internal/bytealg.LastIndexByte` | 256 | 155.0 | 20.35 | 7.62 | 130.1 | 8.918 | 14.59 | 492.1 | 71.92 | 6.84 |
+| `internal/bytealg.LastIndexByte` | 1024 | 567.7 | 27.99 | 20.28 | 484.3 | 18.78 | 25.79 | 1920 | 212.7 | 9.03 |
+| `internal/bytealg.LastIndexByte` | 65536 | 35279 | 661.4 | 53.34 | 30231 | 656.6 | 46.04 | 122049 | 12133 | 10.06 |
+| `internal/bytealg.Count` | 8 | 12.26 | 13.15 | 0.93 | 4.924 | 5.232 | 0.94 | 22.17 | 22.39 | 0.99 |
+| `internal/bytealg.Count` | 16 | 18.85 | 19.19 | 0.98 | 7.524 | 7.660 | 0.98 | 34.86 | 34.41 | 1.01 |
+| `internal/bytealg.Count` | 32 | 22.24 | 22.45 | 0.99 | 13.34 | 13.34 | 1.00 | 60.38 | 58.46 | 1.03 |
+| `internal/bytealg.Count` | 64 | 29.03 | 29.42 | 0.99 | 26.14 | 27.04 | 0.97 | 122.1 | 117.3 | 1.04 |
+| `internal/bytealg.Count` | 128 | 42.55 | 42.76 | 1.00 | 50.02 | 50.59 | 0.99 | 223.3 | 216.0 | 1.03 |
+| `internal/bytealg.Count` | 256 | 69.70 | 32.49 | 2.15 | 100.5 | 10.48 | 9.59 | 426.1 | 108.3 | 3.93 |
+| `internal/bytealg.Count` | 1024 | 232.2 | 40.35 | 5.75 | 398.5 | 18.68 | 21.33 | 1642 | 252.8 | 6.50 |
+| `internal/bytealg.Count` | 65536 | 13884 | 683.8 | 20.30 | 24906 | 660.9 | 37.68 | 103946 | 12432 | 8.36 |
+| `internal/bytealg.Compare` | differ-early | 15.08 | 19.78 | 0.76 | 10.16 | 8.646 | 1.18 | 53.53 | 20.14 | 2.66 |
+| `internal/bytealg.Compare` | 8 | 16.93 | 15.49 | 1.09 | 10.47 | 8.835 | 1.19 | 52.12 | 34.58 | 1.51 |
+| `internal/bytealg.Compare` | 16 | 23.10 | 16.63 | 1.39 | 16.93 | 7.699 | 2.20 | 91.74 | 33.80 | 2.71 |
+| `internal/bytealg.Compare` | 32 | 35.38 | 18.87 | 1.87 | 29.40 | 9.730 | 3.02 | 176.5 | 48.35 | 3.65 |
+| `internal/bytealg.Compare` | 64 | 67.67 | 18.80 | 3.60 | 62.76 | 10.63 | 5.90 | 335.6 | 48.56 | 6.91 |
+| `internal/bytealg.Compare` | 128 | 116.8 | 19.56 | 5.97 | 112.0 | 12.86 | 8.71 | 649.6 | 50.52 | 12.86 |
+| `internal/bytealg.Compare` | 256 | 215.3 | 22.12 | 9.73 | 210.3 | 15.72 | 13.38 | 1285 | 53.64 | 23.96 |
+| `internal/bytealg.Compare` | 1024 | 805.8 | 33.65 | 23.95 | 800.7 | 25.52 | 31.38 | 5058 | 73.03 | 69.26 |
+| `internal/bytealg.Compare` | 65536 | 50399 | 1286 | 39.19 | 50388 | 1278 | 39.43 | 323740 | 1478 | 219.04 |
+| `internal/bytealg.Compare` | differ-8 | 15.99 | 15.08 | 1.06 | 9.542 | 8.544 | 1.12 | 48.78 | 34.06 | 1.43 |
+| `internal/bytealg.Compare` | differ-16 | 22.18 | 20.01 | 1.11 | 15.69 | 8.673 | 1.81 | 88.19 | 20.03 | 4.40 |
+| `internal/bytealg.Compare` | differ-32 | 34.47 | 21.84 | 1.58 | 27.99 | 12.62 | 2.22 | 180.5 | 63.87 | 2.83 |
+| `internal/bytealg.Compare` | differ-64 | 66.70 | 22.93 | 2.91 | 62.11 | 13.24 | 4.69 | 336.3 | 63.39 | 5.31 |
+| `internal/bytealg.Compare` | differ-1024 | 805.4 | 52.14 | 15.45 | 799.8 | 39.64 | 20.18 | 5059 | 107.5 | 47.06 |
+| `internal/bytealg.Compare` | differ-65536 | 115.9 | 25.65 | 4.52 | 111.3 | 15.29 | 7.28 | 651.0 | 65.69 | 9.91 |
+| `internal/bytealg.Index` | 8 | 21.59 | 25.10 | 0.86 | 10.48 | 13.35 | 0.79 | 62.86 | 68.33 | 0.92 |
+| `internal/bytealg.Index` | 32 | 32.91 | 25.81 | 1.28 | 27.40 | 15.06 | 1.82 | 128.6 | 74.86 | 1.72 |
+| `internal/bytealg.Index` | 64 | 57.82 | 25.62 | 2.26 | 51.67 | 17.27 | 2.99 | 216.9 | 88.34 | 2.46 |
+| `internal/bytealg.Index` | 1024 | 783.7 | 41.27 | 18.99 | 757.9 | 29.96 | 25.30 | 2698 | 460.0 | 5.87 |
+| `internal/bytealg.Index` | 65536 | 49131 | 1297 | 37.88 | 47846 | 1027 | 46.59 | 167694 | 24220 | 6.92 |
+| `internal/bytealg.Index` | often-64 | 115.7 | 142.2 | 0.81 | 108.2 | 128.5 | 0.84 | 396.1 | 573.4 | 0.69 |
+| `internal/bytealg.Index` | often-1024 | 1303 | 1330 | 0.98 | 1598 | 1623 | 0.98 | 5112 | 5332 | 0.96 |
+| `internal/bytealg.Index` | often-65536 | 80600 | 80701 | 1.00 | 100781 | 100877 | 1.00 | 323026 | 323702 | 1.00 |
 
 A case is the number of bytes of the data. In the rows of `Compare` the two slices are the same, in `differ-N` they differ in their last byte, and in `differ-early` they are 1024 bytes that differ in the 9th. In the rows of `Index` the needle has 4 bytes and is at the end; in `often-N` its first and last byte match at every place of the data.
 
 ## Where a row is not 1.5 times as fast
 
-From 64 bytes on:
+From 64 bytes on, where a version has begun:
 
-- `Count` at 64 bytes with gcc: 1.32 (3.5 with clang, 2.3 natively, and 5.8 with gcc at 1024).
 - `Compare`, `differ-early`: 0.76 with gcc and 1.18 with clang. Go's loop is done after 9 steps; the size of the data is not what it costs.
-- `Index`, `often-N`: 0.68 to 1.00. Both end in the same search of Rabin and Karp, and the look with vectors before it is lost: at 64 bytes 20 to 180 ns, at 1024 and more 4 per cent or less.
+- `Index`, `often-N`: 0.68 to 1.00. Both end in the same search of Rabin and Karp, and the look with vectors before it is lost.
 
-Below 64 bytes a version must not be slower, and some rows are, by 0.5 to 5 ns. `IndexByte` of 8 and 16 bytes, `LastIndexByte` of 8 and `Count` of 8 and 16 are down to 0.85: what it costs to choose the version and to set up a single vector. `Index` of 8 bytes is down to 0.79: it has one more call, to `IndexGeneric`. The versions stay.
+`Count` begins at 256 bytes: with gcc it is 1.3 times as fast at 64 and 128. Its loop for 16 to 63 bytes, which gathered the bits of the equal bytes, is deleted. That gives up 2 to 5 times with clang and natively between 32 and 255 bytes.
+
+Below 64 bytes some rows are slower than the ported code by a few ns: what it costs to choose the version and to set up a single vector ("Short calls" above).
 
 ## With AVX2
 
@@ -94,119 +168,188 @@ A build through C takes these from the C library, which has its own vector code.
 
 The versions of step 25.3, each against the function under its name with the suffix `Generic`. The benchmarks are in `std/bytes/simd_test.vare` and `std/strings/simd_test.vare`, and their data is what costs the loop the most: what is looked for is at the far end, or nowhere.
 
-Measured on the same machine, the least of 5 runs of 8ms each, with a load average between 10 and 46.
+Measured again in step 25.10 (see "What step 25.10 measured again").
 
 | function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `bytes.IndexAny` | 8 | 37.83 | 43.86 | 0.86 | 25.86 | 28.42 | 0.91 | 164.4 | 171.6 | 0.96 |
-| `bytes.IndexAny` | 64 | 41.86 | 23.95 | 1.75 | 53.82 | 24.12 | 2.23 | 523.3 | 106.1 | 4.93 |
-| `bytes.IndexAny` | 1024 | 342.4 | 68.13 | 5.03 | 406.1 | 61.46 | 6.61 | 5889 | 394.8 | 14.92 |
-| `bytes.IndexAny` | 65536 | 20231 | 2921 | 6.93 | 23620 | 2707 | 8.73 | 368655 | 18840 | 19.57 |
-| `bytes.LastIndexAny` | 8 | 39.53 | 41.13 | 0.96 | 27.70 | 31.14 | 0.89 | 158.2 | 163.8 | 0.97 |
-| `bytes.LastIndexAny` | 64 | 54.18 | 24.46 | 2.22 | 66.22 | 23.74 | 2.79 | 529.4 | 110.6 | 4.79 |
-| `bytes.LastIndexAny` | 1024 | 625.8 | 66.94 | 9.35 | 662.9 | 55.99 | 11.84 | 6015 | 398.9 | 15.08 |
-| `bytes.LastIndexAny` | 65536 | 36882 | 2737 | 13.48 | 40308 | 2350 | 17.15 | 374017 | 19470 | 19.21 |
-| `bytes.LastIndex` | 8 | 27.71 | 33.63 | 0.82 | 26.21 | 26.38 | 0.99 | 90.57 | 96.33 | 0.94 |
-| `bytes.LastIndex` | 64 | 94.35 | 26.87 | 3.51 | 123.9 | 24.76 | 5.00 | 366.2 | 74.06 | 4.94 |
-| `bytes.LastIndex` | 1024 | 1277 | 63.47 | 20.12 | 1826 | 47.05 | 38.81 | 4918 | 432.8 | 11.36 |
-| `bytes.LastIndex` | 65536 | 80675 | 2877 | 28.04 | 114842 | 1642 | 69.94 | 312377 | 24437 | 12.78 |
-| `bytes.Split` | 8 | 76.41 | 85.91 | 0.89 | 50.60 | 59.66 | 0.85 | 229.8 | 227.9 | 1.01 |
-| `bytes.Split` | 64 | 326.7 | 96.49 | 3.39 | 205.5 | 64.10 | 3.21 | 703.8 | 366.6 | 1.92 |
-| `bytes.Split` | 1024 | 4693 | 516.8 | 9.08 | 2960 | 315.6 | 9.38 | 11106 | 2508 | 4.43 |
-| `bytes.Split` | 65536 | 294500 | 28890 | 10.19 | 189752 | 16565 | 11.45 | 804304 | 251602 | 3.20 |
-| `bytes.SplitLong` | 8 | 77.24 | 87.36 | 0.88 | 51.42 | 60.13 | 0.86 | 237.6 | 237.1 | 1.00 |
-| `bytes.SplitLong` | 64 | 92.66 | 84.39 | 1.10 | 63.07 | 55.02 | 1.15 | 321.0 | 277.9 | 1.16 |
-| `bytes.SplitLong` | 1024 | 120.1 | 134.0 | 0.90 | 84.67 | 96.51 | 0.88 | 702.1 | 728.1 | 0.96 |
-| `bytes.SplitLong` | 65536 | 1411 | 1428 | 0.99 | 1377 | 1382 | 1.00 | 24887 | 24880 | 1.00 |
-| `bytes.Fields` | 8 | 32.14 | 32.94 | 0.98 | 28.40 | 33.96 | 0.84 | 194.0 | 204.7 | 0.95 |
-| `bytes.Fields` | 64 | 120.3 | 63.76 | 1.89 | 111.1 | 71.73 | 1.55 | 678.9 | 363.7 | 1.87 |
-| `bytes.Fields` | 1024 | 1555 | 780.3 | 1.99 | 1401 | 651.2 | 2.15 | 8609 | 3652 | 2.36 |
-| `bytes.Fields` | 65536 | 97343 | 47163 | 2.06 | 88049 | 39069 | 2.25 | 680270 | 365754 | 1.86 |
-| `bytes.ToTitle` | 8 | 240.4 | 250.1 | 0.96 | 73.00 | 81.67 | 0.89 | 533.1 | 530.5 | 1.00 |
-| `bytes.ToTitle` | 64 | 1722 | 83.41 | 20.65 | 467.9 | 57.32 | 8.16 | 3322 | 264.2 | 12.57 |
-| `bytes.ToTitle` | 1024 | 27131 | 164.5 | 164.93 | 7124 | 148.3 | 48.04 | 51061 | 1384 | 36.89 |
-| `bytes.ToTitle` | 65536 | 1735318 | 6956 | 249.47 | 472478 | 6318 | 74.78 | 3313495 | 113977 | 29.07 |
-| `bytes.EqualFold` | 8 | 16.50 | 21.81 | 0.76 | 15.81 | 19.39 | 0.82 | 105.6 | 115.2 | 0.92 |
-| `bytes.EqualFold` | 64 | 98.76 | 48.46 | 2.04 | 99.59 | 37.38 | 2.66 | 569.4 | 105.4 | 5.40 |
-| `bytes.EqualFold` | 1024 | 1427 | 103.0 | 13.85 | 1427 | 86.83 | 16.43 | 8428 | 792.1 | 10.64 |
-| `bytes.EqualFold` | 65536 | 90665 | 4147 | 21.86 | 90688 | 3820 | 23.74 | 540504 | 47160 | 11.46 |
-| `bytes.Runes` | 8 | 46.84 | 44.82 | 1.05 | 34.72 | 39.60 | 0.88 | 279.4 | 291.8 | 0.96 |
-| `bytes.Runes` | 64 | 200.2 | 84.50 | 2.37 | 189.3 | 78.54 | 2.41 | 1520 | 385.5 | 3.94 |
-| `bytes.Runes` | 1024 | 2634 | 575.2 | 4.58 | 2595 | 842.8 | 3.08 | 22272 | 3425 | 6.50 |
-| `bytes.Runes` | 65536 | 165567 | 33355 | 4.96 | 165310 | 50720 | 3.26 | 1561410 | 347810 | 4.49 |
-| `bytes.RunesGreek` | 8 | 62.35 | 61.31 | 1.02 | 43.75 | 48.47 | 0.90 | 302.8 | 310.1 | 0.98 |
-| `bytes.RunesGreek` | 64 | 303.8 | 145.3 | 2.09 | 270.4 | 147.6 | 1.83 | 1644 | 818.4 | 2.01 |
-| `bytes.RunesGreek` | 1024 | 4498 | 1924 | 2.34 | 3888 | 2040 | 1.91 | 24294 | 10940 | 2.22 |
-| `bytes.RunesGreek` | 65536 | 286322 | 119925 | 2.39 | 247497 | 128312 | 1.93 | 1688362 | 816400 | 2.07 |
-| `strings.LastIndex` | 8 | 16.90 | 18.45 | 0.92 | 14.75 | 16.61 | 0.89 | 80.59 | 86.08 | 0.94 |
-| `strings.LastIndex` | 64 | 100.2 | 26.16 | 3.83 | 94.12 | 23.11 | 4.07 | 349.1 | 87.81 | 3.98 |
-| `strings.LastIndex` | 1024 | 1581 | 65.06 | 24.30 | 1575 | 50.23 | 31.36 | 4747 | 451.6 | 10.51 |
-| `strings.LastIndex` | 65536 | 97465 | 2871 | 33.95 | 100711 | 1630 | 61.79 | 301848 | 24557 | 12.29 |
-| `strings.Split` | 8 | 39.99 | 46.35 | 0.86 | 34.55 | 36.65 | 0.94 | 221.1 | 226.7 | 0.98 |
-| `strings.Split` | 64 | 251.7 | 94.64 | 2.66 | 198.3 | 62.74 | 3.16 | 811.0 | 346.9 | 2.34 |
-| `strings.Split` | 1024 | 3625 | 523.1 | 6.93 | 2991 | 300.0 | 9.97 | 12406 | 2249 | 5.52 |
-| `strings.Split` | 65536 | 227962 | 28468 | 8.01 | 191742 | 15223 | 12.60 | 873019 | 204380 | 4.27 |
-| `strings.SplitLong` | 8 | 39.97 | 45.90 | 0.87 | 34.51 | 36.77 | 0.94 | 221.2 | 228.0 | 0.97 |
-| `strings.SplitLong` | 64 | 87.54 | 80.23 | 1.09 | 65.29 | 54.37 | 1.20 | 311.5 | 275.3 | 1.13 |
-| `strings.SplitLong` | 1024 | 115.6 | 122.6 | 0.94 | 87.62 | 99.38 | 0.88 | 693.8 | 718.2 | 0.97 |
-| `strings.SplitLong` | 65536 | 1411 | 1414 | 1.00 | 1378 | 1385 | 0.99 | 24857 | 24877 | 1.00 |
-| `strings.Fields` | 8 | 28.75 | 29.27 | 0.98 | 28.62 | 30.23 | 0.95 | 197.6 | 197.4 | 1.00 |
-| `strings.Fields` | 64 | 112.4 | 71.76 | 1.57 | 116.0 | 71.51 | 1.62 | 673.0 | 368.5 | 1.83 |
-| `strings.Fields` | 1024 | 1430 | 656.3 | 2.18 | 1541 | 597.9 | 2.58 | 8335 | 3500 | 2.38 |
-| `strings.Fields` | 65536 | 90908 | 39557 | 2.30 | 97366 | 35376 | 2.75 | 621108 | 311331 | 2.00 |
-| `strings.ToUpper` | 8 | 56.51 | 57.50 | 0.98 | 41.08 | 43.06 | 0.95 | 323.2 | 331.3 | 0.98 |
-| `strings.ToUpper` | 64 | 258.1 | 58.04 | 4.45 | 206.3 | 53.02 | 3.89 | 1492 | 233.6 | 6.39 |
-| `strings.ToUpper` | 1024 | 3522 | 131.8 | 26.72 | 2901 | 141.5 | 20.50 | 20965 | 904.4 | 23.18 |
-| `strings.ToUpper` | 65536 | 223662 | 5393 | 41.47 | 184160 | 4854 | 37.94 | 1380097 | 85244 | 16.19 |
-| `strings.ToLower` | 8 | 56.88 | 57.29 | 0.99 | 41.08 | 42.90 | 0.96 | 325.9 | 337.1 | 0.97 |
-| `strings.ToLower` | 64 | 256.6 | 57.94 | 4.43 | 208.2 | 53.45 | 3.90 | 1475 | 232.7 | 6.34 |
-| `strings.ToLower` | 1024 | 3517 | 131.2 | 26.81 | 3021 | 143.3 | 21.08 | 21138 | 903.1 | 23.41 |
-| `strings.ToLower` | 65536 | 223730 | 5369 | 41.67 | 194368 | 5258 | 36.97 | 1387974 | 85182 | 16.29 |
-| `strings.ToTitle` | 8 | 75.61 | 76.28 | 0.99 | 77.00 | 76.90 | 1.00 | 480.2 | 475.1 | 1.01 |
-| `strings.ToTitle` | 64 | 288.7 | 82.57 | 3.50 | 309.4 | 72.15 | 4.29 | 2084 | 293.3 | 7.11 |
-| `strings.ToTitle` | 1024 | 3849 | 179.3 | 21.47 | 4246 | 182.0 | 23.33 | 29376 | 1395 | 21.06 |
-| `strings.ToTitle` | 65536 | 243128 | 6964 | 34.91 | 278791 | 6269 | 44.47 | 1908864 | 114477 | 16.67 |
-| `strings.EqualFold` | 8 | 15.09 | 16.30 | 0.93 | 14.45 | 15.98 | 0.90 | 98.57 | 103.4 | 0.95 |
-| `strings.EqualFold` | 64 | 107.2 | 25.90 | 4.14 | 98.03 | 26.09 | 3.76 | 561.1 | 121.2 | 4.63 |
-| `strings.EqualFold` | 1024 | 1584 | 78.10 | 20.28 | 1425 | 77.15 | 18.47 | 8414 | 814.6 | 10.33 |
-| `strings.EqualFold` | 65536 | 101325 | 3817 | 26.55 | 90675 | 3812 | 23.79 | 545166 | 47533 | 11.47 |
-| `strings.ByteStringReplacerWrite` | 8 | 30.24 | 32.48 | 0.93 | 28.03 | 29.16 | 0.96 | 99.74 | 107.2 | 0.93 |
-| `strings.ByteStringReplacerWrite` | 64 | 68.29 | 69.65 | 0.98 | 58.61 | 53.55 | 1.09 | 263.9 | 276.1 | 0.96 |
-| `strings.ByteStringReplacerWrite` | 128 | 132.2 | 81.79 | 1.62 | 120.2 | 79.02 | 1.52 | 516.6 | 279.2 | 1.85 |
-| `strings.ByteStringReplacerWrite` | 1024 | 1032 | 476.1 | 2.17 | 871.0 | 470.0 | 1.85 | 3972 | 1919 | 2.07 |
-| `strings.ByteStringReplacerWrite` | 65536 | 65555 | 28837 | 2.27 | 55273 | 28587 | 1.93 | 253401 | 119460 | 2.12 |
-| `strings.GenericReplacerWrite` | 8 | 31.16 | 32.10 | 0.97 | 30.45 | 31.61 | 0.96 | 173.4 | 183.5 | 0.94 |
-| `strings.GenericReplacerWrite` | 64 | 107.7 | 54.40 | 1.98 | 108.8 | 54.10 | 2.01 | 486.2 | 241.8 | 2.01 |
-| `strings.GenericReplacerWrite` | 1024 | 1487 | 556.1 | 2.67 | 1493 | 520.8 | 2.87 | 6454 | 2239 | 2.88 |
-| `strings.GenericReplacerWrite` | 65536 | 93830 | 33432 | 2.81 | 94241 | 31474 | 2.99 | 406703 | 134183 | 3.03 |
-| `strings.IndexAny` | 8 | 61.03 | 66.22 | 0.92 | 91.50 | 113.2 | 0.81 | 478.9 | 495.6 | 0.97 |
-| `strings.IndexAny` | 64 | 48.43 | 30.06 | 1.61 | 88.09 | 39.52 | 2.23 | 818.7 | 274.3 | 2.98 |
-| `strings.IndexAny` | 1024 | 389.1 | 72.85 | 5.34 | 963.1 | 107.5 | 8.96 | 10561 | 756.4 | 13.96 |
-| `strings.IndexAny` | 65536 | 23039 | 2931 | 7.86 | 55346 | 4607 | 12.01 | 667155 | 40150 | 16.62 |
-| `strings.LastIndexAny` | 8 | 74.27 | 75.07 | 0.99 | 129.0 | 132.1 | 0.98 | 532.7 | 542.4 | 0.98 |
-| `strings.LastIndexAny` | 64 | 54.59 | 28.38 | 1.92 | 132.1 | 41.39 | 3.19 | 815.9 | 197.9 | 4.12 |
-| `strings.LastIndexAny` | 1024 | 651.9 | 69.70 | 9.35 | 1722 | 107.3 | 16.05 | 10390 | 789.0 | 13.17 |
-| `strings.LastIndexAny` | 65536 | 40381 | 2936 | 13.75 | 106208 | 4423 | 24.01 | 651302 | 40690 | 16.01 |
-| `bytes.ToUpper` | 8 | 28.34 | 30.60 | 0.93 | 25.46 | 30.02 | 0.85 | 196.2 | 201.0 | 0.98 |
-| `bytes.ToUpper` | 64 | 107.1 | 106.1 | 1.01 | 61.35 | 65.85 | 0.93 | 745.2 | 747.6 | 1.00 |
-| `bytes.ToUpper` | 128 | 194.1 | 55.94 | 3.47 | 115.4 | 54.14 | 2.13 | 1394 | 259.1 | 5.38 |
-| `bytes.ToUpper` | 1024 | 1344 | 134.9 | 9.96 | 735.8 | 136.6 | 5.39 | 9489 | 914.6 | 10.38 |
-| `bytes.ToUpper` | 65536 | 88991 | 5445 | 16.34 | 43345 | 4775 | 9.08 | 646181 | 85005 | 7.60 |
-| `bytes.ToLower` | 8 | 27.76 | 29.46 | 0.94 | 24.52 | 28.59 | 0.86 | 198.5 | 219.0 | 0.91 |
-| `bytes.ToLower` | 64 | 105.2 | 107.8 | 0.98 | 61.05 | 66.19 | 0.92 | 746.6 | 751.4 | 0.99 |
-| `bytes.ToLower` | 128 | 198.1 | 55.72 | 3.56 | 116.9 | 54.46 | 2.15 | 1367 | 262.4 | 5.21 |
-| `bytes.ToLower` | 1024 | 1357 | 144.2 | 9.41 | 715.0 | 133.4 | 5.36 | 9518 | 920.7 | 10.34 |
-| `bytes.ToLower` | 65536 | 88952 | 5426 | 16.39 | 43255 | 4910 | 8.81 | 646156 | 84598 | 7.64 |
+| `bytes.IndexAny` | 8 | 36.00 | 39.62 | 0.91 | 26.14 | 28.51 | 0.92 | 155.4 | 166.5 | 0.93 |
+| `bytes.IndexAny` | 16 | 24.74 | 19.90 | 1.24 | 33.74 | 21.53 | 1.57 | 238.8 | 71.58 | 3.34 |
+| `bytes.IndexAny` | 32 | 31.15 | 21.15 | 1.47 | 42.59 | 22.32 | 1.91 | 326.8 | 81.14 | 4.03 |
+| `bytes.IndexAny` | 64 | 41.70 | 23.91 | 1.74 | 62.93 | 23.98 | 2.62 | 513.6 | 100.1 | 5.13 |
+| `bytes.IndexAny` | 128 | 66.73 | 29.65 | 2.25 | 106.0 | 25.41 | 4.17 | 868.3 | 118.6 | 7.32 |
+| `bytes.IndexAny` | 1024 | 342.2 | 68.03 | 5.03 | 658.0 | 61.61 | 10.68 | 5867 | 393.3 | 14.92 |
+| `bytes.IndexAny` | 65536 | 20247 | 2913 | 6.95 | 40328 | 2732 | 14.76 | 366854 | 18847 | 19.46 |
+| `bytes.LastIndexAny` | 8 | 38.18 | 40.61 | 0.94 | 30.78 | 33.12 | 0.93 | 154.5 | 162.1 | 0.95 |
+| `bytes.LastIndexAny` | 16 | 28.96 | 20.14 | 1.44 | 36.05 | 21.74 | 1.66 | 235.9 | 91.38 | 2.58 |
+| `bytes.LastIndexAny` | 32 | 36.65 | 22.64 | 1.62 | 44.83 | 23.01 | 1.95 | 341.1 | 101.2 | 3.37 |
+| `bytes.LastIndexAny` | 64 | 54.24 | 24.44 | 2.22 | 63.76 | 24.66 | 2.59 | 536.5 | 124.4 | 4.31 |
+| `bytes.LastIndexAny` | 128 | 99.77 | 31.86 | 3.13 | 110.8 | 25.34 | 4.37 | 908.2 | 124.3 | 7.31 |
+| `bytes.LastIndexAny` | 1024 | 583.4 | 66.78 | 8.74 | 660.5 | 57.77 | 11.43 | 6027 | 402.4 | 14.98 |
+| `bytes.LastIndexAny` | 65536 | 36962 | 2737 | 13.50 | 40342 | 2551 | 15.81 | 372889 | 19539 | 19.08 |
+| `bytes.LastIndex` | 8 | 27.70 | 33.72 | 0.82 | 26.21 | 26.35 | 0.99 | 90.07 | 96.71 | 0.93 |
+| `bytes.LastIndex` | 16 | 35.54 | 41.97 | 0.85 | 38.58 | 38.63 | 1.00 | 136.0 | 143.6 | 0.95 |
+| `bytes.LastIndex` | 32 | 56.88 | 24.23 | 2.35 | 63.37 | 23.38 | 2.71 | 209.4 | 58.82 | 3.56 |
+| `bytes.LastIndex` | 64 | 101.2 | 26.81 | 3.77 | 113.0 | 24.61 | 4.59 | 359.1 | 72.12 | 4.98 |
+| `bytes.LastIndex` | 128 | 190.8 | 26.99 | 7.07 | 211.4 | 23.80 | 8.88 | 650.3 | 94.37 | 6.89 |
+| `bytes.LastIndex` | 1024 | 1430 | 60.63 | 23.59 | 1588 | 47.18 | 33.66 | 4749 | 436.0 | 10.89 |
+| `bytes.LastIndex` | 65536 | 90763 | 2565 | 35.39 | 100791 | 1646 | 61.23 | 299536 | 24472 | 12.24 |
+| `bytes.Split` | 8 | 71.38 | 81.37 | 0.88 | 55.17 | 64.56 | 0.85 | 228.9 | 231.0 | 0.99 |
+| `bytes.Split` | 16 | 113.9 | 124.4 | 0.92 | 77.50 | 88.13 | 0.88 | 294.1 | 295.4 | 1.00 |
+| `bytes.Split` | 32 | 186.0 | 195.7 | 0.95 | 124.0 | 136.1 | 0.91 | 428.5 | 429.0 | 1.00 |
+| `bytes.Split` | 64 | 327.8 | 96.45 | 3.40 | 221.1 | 78.66 | 2.81 | 731.8 | 402.3 | 1.82 |
+| `bytes.Split` | 128 | 622.7 | 138.1 | 4.51 | 419.8 | 116.8 | 3.59 | 1456 | 647.1 | 2.25 |
+| `bytes.Split` | 1024 | 4606 | 515.8 | 8.93 | 2984 | 315.1 | 9.47 | 10875 | 2512 | 4.33 |
+| `bytes.Split` | 65536 | 294309 | 28738 | 10.24 | 191139 | 16903 | 11.31 | 792137 | 248885 | 3.18 |
+| `bytes.SplitLong` | 8 | 71.65 | 81.33 | 0.88 | 55.19 | 64.36 | 0.86 | 229.0 | 233.1 | 0.98 |
+| `bytes.SplitLong` | 16 | 86.36 | 94.88 | 0.91 | 60.57 | 71.41 | 0.85 | 241.6 | 249.1 | 0.97 |
+| `bytes.SplitLong` | 32 | 88.97 | 97.84 | 0.91 | 64.46 | 77.37 | 0.83 | 272.0 | 274.8 | 0.99 |
+| `bytes.SplitLong` | 64 | 96.28 | 84.25 | 1.14 | 78.08 | 68.15 | 1.15 | 370.9 | 338.1 | 1.10 |
+| `bytes.SplitLong` | 128 | 113.4 | 120.6 | 0.94 | 104.0 | 114.4 | 0.91 | 476.8 | 496.4 | 0.96 |
+| `bytes.SplitLong` | 1024 | 118.9 | 125.1 | 0.95 | 85.23 | 96.98 | 0.88 | 708.3 | 716.5 | 0.99 |
+| `bytes.SplitLong` | 65536 | 1410 | 1418 | 0.99 | 1373 | 1383 | 0.99 | 25432 | 25183 | 1.01 |
+| `bytes.Fields` | 8 | 32.04 | 32.91 | 0.97 | 28.47 | 34.75 | 0.82 | 204.9 | 203.2 | 1.01 |
+| `bytes.Fields` | 16 | 43.69 | 44.67 | 0.98 | 40.18 | 45.28 | 0.89 | 272.0 | 282.8 | 0.96 |
+| `bytes.Fields` | 32 | 68.63 | 68.86 | 1.00 | 62.41 | 68.48 | 0.91 | 410.5 | 418.4 | 0.98 |
+| `bytes.Fields` | 64 | 119.9 | 62.31 | 1.92 | 109.8 | 70.15 | 1.57 | 688.8 | 368.6 | 1.87 |
+| `bytes.Fields` | 128 | 223.9 | 94.13 | 2.38 | 194.3 | 102.7 | 1.89 | 1242 | 573.4 | 2.17 |
+| `bytes.Fields` | 1024 | 1552 | 782.6 | 1.98 | 1411 | 669.8 | 2.11 | 8712 | 3727 | 2.34 |
+| `bytes.Fields` | 65536 | 97238 | 47063 | 2.07 | 87611 | 39883 | 2.20 | 688718 | 370521 | 1.86 |
+| `bytes.ToTitle` | 8 | 236.9 | 250.6 | 0.95 | 72.44 | 81.27 | 0.89 | 518.9 | 524.9 | 0.99 |
+| `bytes.ToTitle` | 16 | 451.1 | 463.2 | 0.97 | 128.2 | 137.3 | 0.93 | 907.9 | 916.4 | 0.99 |
+| `bytes.ToTitle` | 32 | 874.5 | 887.2 | 0.99 | 238.1 | 251.9 | 0.95 | 1687 | 1683 | 1.00 |
+| `bytes.ToTitle` | 64 | 1721 | 89.23 | 19.29 | 468.4 | 59.18 | 7.91 | 3227 | 264.8 | 12.19 |
+| `bytes.ToTitle` | 128 | 3417 | 86.39 | 39.55 | 913.8 | 64.04 | 14.27 | 6319 | 333.2 | 18.96 |
+| `bytes.ToTitle` | 1024 | 27197 | 168.2 | 161.69 | 7134 | 145.9 | 48.90 | 49609 | 1355 | 36.61 |
+| `bytes.ToTitle` | 65536 | 1738143 | 7576 | 229.43 | 465983 | 6606 | 70.54 | 3209048 | 113347 | 28.31 |
+| `bytes.EqualFold` | 8 | 16.31 | 22.59 | 0.72 | 16.01 | 19.88 | 0.81 | 100.1 | 106.6 | 0.94 |
+| `bytes.EqualFold` | 16 | 27.40 | 33.41 | 0.82 | 28.34 | 31.95 | 0.89 | 165.4 | 172.3 | 0.96 |
+| `bytes.EqualFold` | 32 | 49.85 | 45.31 | 1.10 | 52.93 | 33.26 | 1.59 | 306.7 | 91.34 | 3.36 |
+| `bytes.EqualFold` | 64 | 99.34 | 45.34 | 2.19 | 108.3 | 37.71 | 2.87 | 569.6 | 106.3 | 5.36 |
+| `bytes.EqualFold` | 128 | 188.0 | 49.85 | 3.77 | 206.8 | 40.62 | 5.09 | 1092 | 155.6 | 7.02 |
+| `bytes.EqualFold` | 1024 | 1427 | 98.59 | 14.47 | 1583 | 87.41 | 18.11 | 8476 | 795.6 | 10.65 |
+| `bytes.EqualFold` | 65536 | 90700 | 3832 | 23.67 | 100743 | 3816 | 26.40 | 540073 | 47189 | 11.44 |
+| `bytes.Runes` | 8 | 55.51 | 54.05 | 1.03 | 36.97 | 42.19 | 0.88 | 295.3 | 293.3 | 1.01 |
+| `bytes.Runes` | 16 | 73.24 | 66.98 | 1.09 | 60.28 | 46.37 | 1.30 | 465.9 | 224.4 | 2.08 |
+| `bytes.Runes` | 32 | 113.9 | 75.68 | 1.51 | 103.1 | 54.34 | 1.90 | 831.5 | 286.2 | 2.91 |
+| `bytes.Runes` | 64 | 199.0 | 99.38 | 2.00 | 163.7 | 70.20 | 2.33 | 1538 | 406.7 | 3.78 |
+| `bytes.Runes` | 128 | 316.1 | 99.44 | 3.18 | 274.9 | 65.89 | 4.17 | 2753 | 437.4 | 6.29 |
+| `bytes.Runes` | 1024 | 1996 | 303.4 | 6.58 | 1986 | 231.4 | 8.58 | 20649 | 1787 | 11.56 |
+| `bytes.Runes` | 65536 | 133269 | 14975 | 8.90 | 146323 | 11046 | 13.25 | 1454949 | 236516 | 6.15 |
+| `bytes.RunesGreek` | 8 | 67.51 | 67.93 | 0.99 | 46.40 | 50.76 | 0.91 | 310.8 | 310.5 | 1.00 |
+| `bytes.RunesGreek` | 16 | 103.7 | 71.06 | 1.46 | 80.61 | 57.68 | 1.40 | 499.0 | 334.9 | 1.49 |
+| `bytes.RunesGreek` | 32 | 167.0 | 99.08 | 1.69 | 144.6 | 90.65 | 1.60 | 870.6 | 498.9 | 1.75 |
+| `bytes.RunesGreek` | 64 | 301.9 | 149.1 | 2.02 | 276.5 | 157.1 | 1.76 | 1615 | 800.7 | 2.02 |
+| `bytes.RunesGreek` | 128 | 549.4 | 257.2 | 2.14 | 475.6 | 260.2 | 1.83 | 2899 | 1302 | 2.23 |
+| `bytes.RunesGreek` | 1024 | 3817 | 1477 | 2.58 | 3563 | 1500 | 2.38 | 20502 | 7880 | 2.60 |
+| `bytes.RunesGreek` | 65536 | 237107 | 94559 | 2.51 | 235947 | 88060 | 2.68 | 1422538 | 601219 | 2.37 |
+| `strings.LastIndex` | 8 | 16.70 | 18.13 | 0.92 | 15.01 | 16.85 | 0.89 | 80.27 | 85.72 | 0.94 |
+| `strings.LastIndex` | 16 | 24.94 | 26.20 | 0.95 | 25.62 | 26.84 | 0.95 | 126.5 | 132.9 | 0.95 |
+| `strings.LastIndex` | 32 | 47.04 | 24.48 | 1.92 | 44.82 | 22.23 | 2.02 | 199.4 | 74.50 | 2.68 |
+| `strings.LastIndex` | 64 | 96.06 | 25.45 | 3.77 | 94.07 | 22.96 | 4.10 | 350.5 | 88.10 | 3.98 |
+| `strings.LastIndex` | 128 | 172.8 | 28.57 | 6.05 | 199.6 | 23.16 | 8.62 | 641.8 | 107.8 | 5.95 |
+| `strings.LastIndex` | 1024 | 1275 | 60.74 | 20.99 | 1579 | 46.58 | 33.90 | 4742 | 443.5 | 10.69 |
+| `strings.LastIndex` | 65536 | 80586 | 2567 | 31.39 | 100789 | 1644 | 61.31 | 300385 | 24505 | 12.26 |
+| `strings.Split` | 8 | 40.01 | 46.02 | 0.87 | 33.25 | 35.97 | 0.92 | 224.8 | 224.2 | 1.00 |
+| `strings.Split` | 16 | 66.19 | 73.56 | 0.90 | 55.96 | 58.30 | 0.96 | 310.6 | 311.7 | 1.00 |
+| `strings.Split` | 32 | 131.1 | 139.0 | 0.94 | 103.7 | 108.0 | 0.96 | 486.3 | 490.1 | 0.99 |
+| `strings.Split` | 64 | 257.1 | 99.05 | 2.60 | 203.4 | 63.11 | 3.22 | 870.9 | 394.1 | 2.21 |
+| `strings.Split` | 128 | 515.1 | 141.8 | 3.63 | 400.0 | 100.3 | 3.99 | 1802 | 622.7 | 2.89 |
+| `strings.Split` | 1024 | 3563 | 522.2 | 6.82 | 2988 | 293.4 | 10.18 | 12741 | 2268 | 5.62 |
+| `strings.Split` | 65536 | 226723 | 28349 | 8.00 | 191010 | 15261 | 12.52 | 871528 | 202817 | 4.30 |
+| `strings.SplitLong` | 8 | 40.01 | 45.73 | 0.87 | 32.96 | 35.93 | 0.92 | 223.7 | 224.1 | 1.00 |
+| `strings.SplitLong` | 16 | 58.89 | 67.24 | 0.88 | 47.77 | 53.03 | 0.90 | 255.6 | 254.8 | 1.00 |
+| `strings.SplitLong` | 32 | 72.46 | 80.27 | 0.90 | 53.63 | 60.56 | 0.89 | 280.9 | 279.8 | 1.00 |
+| `strings.SplitLong` | 64 | 99.52 | 87.72 | 1.13 | 66.53 | 53.18 | 1.25 | 361.2 | 334.6 | 1.08 |
+| `strings.SplitLong` | 128 | 139.0 | 114.5 | 1.21 | 92.21 | 100.4 | 0.92 | 466.3 | 502.9 | 0.93 |
+| `strings.SplitLong` | 1024 | 116.2 | 120.5 | 0.96 | 89.26 | 100.7 | 0.89 | 709.5 | 738.7 | 0.96 |
+| `strings.SplitLong` | 65536 | 1407 | 1415 | 0.99 | 1379 | 1388 | 0.99 | 24991 | 25065 | 1.00 |
+| `strings.Fields` | 8 | 29.02 | 29.53 | 0.98 | 27.38 | 29.96 | 0.91 | 195.9 | 203.8 | 0.96 |
+| `strings.Fields` | 16 | 38.28 | 38.92 | 0.98 | 38.11 | 40.21 | 0.95 | 259.3 | 266.2 | 0.97 |
+| `strings.Fields` | 32 | 61.40 | 60.94 | 1.01 | 63.57 | 66.16 | 0.96 | 398.0 | 396.1 | 1.00 |
+| `strings.Fields` | 64 | 111.0 | 111.3 | 1.00 | 114.7 | 118.2 | 0.97 | 662.5 | 659.3 | 1.00 |
+| `strings.Fields` | 128 | 205.8 | 101.2 | 2.03 | 207.0 | 101.9 | 2.03 | 1174 | 555.3 | 2.11 |
+| `strings.Fields` | 1024 | 1429 | 653.2 | 2.19 | 1538 | 611.5 | 2.52 | 8317 | 3570 | 2.33 |
+| `strings.Fields` | 65536 | 89700 | 38435 | 2.33 | 96894 | 35684 | 2.72 | 618682 | 309862 | 2.00 |
+| `strings.ToUpper` | 8 | 55.73 | 56.67 | 0.98 | 39.90 | 41.79 | 0.95 | 338.8 | 344.0 | 0.98 |
+| `strings.ToUpper` | 16 | 83.70 | 54.13 | 1.55 | 63.94 | 45.13 | 1.42 | 505.7 | 200.2 | 2.53 |
+| `strings.ToUpper` | 32 | 148.6 | 57.59 | 2.58 | 114.4 | 47.78 | 2.39 | 830.2 | 210.2 | 3.95 |
+| `strings.ToUpper` | 64 | 256.1 | 58.54 | 4.37 | 208.5 | 53.98 | 3.86 | 1453 | 235.5 | 6.17 |
+| `strings.ToUpper` | 128 | 473.6 | 62.26 | 7.61 | 401.7 | 60.22 | 6.67 | 2739 | 284.1 | 9.64 |
+| `strings.ToUpper` | 1024 | 3514 | 131.6 | 26.70 | 3016 | 142.3 | 21.19 | 20616 | 898.9 | 22.93 |
+| `strings.ToUpper` | 65536 | 222903 | 5351 | 41.66 | 192507 | 4701 | 40.95 | 1352084 | 84621 | 15.98 |
+| `strings.ToLower` | 8 | 55.59 | 56.66 | 0.98 | 40.76 | 42.50 | 0.96 | 336.1 | 340.6 | 0.99 |
+| `strings.ToLower` | 16 | 83.79 | 54.24 | 1.54 | 64.20 | 45.10 | 1.42 | 504.5 | 200.6 | 2.51 |
+| `strings.ToLower` | 32 | 138.6 | 57.09 | 2.43 | 115.4 | 47.75 | 2.42 | 829.6 | 210.9 | 3.93 |
+| `strings.ToLower` | 64 | 257.0 | 58.39 | 4.40 | 208.9 | 54.06 | 3.86 | 1482 | 233.6 | 6.34 |
+| `strings.ToLower` | 128 | 474.2 | 62.52 | 7.58 | 400.1 | 60.24 | 6.64 | 2763 | 283.1 | 9.76 |
+| `strings.ToLower` | 1024 | 3511 | 132.2 | 26.56 | 2989 | 143.5 | 20.83 | 20867 | 898.9 | 23.21 |
+| `strings.ToLower` | 65536 | 222844 | 5348 | 41.67 | 191109 | 4707 | 40.60 | 1363716 | 84141 | 16.21 |
+| `strings.ToTitle` | 8 | 74.91 | 75.85 | 0.99 | 76.15 | 76.56 | 0.99 | 465.3 | 470.9 | 0.99 |
+| `strings.ToTitle` | 16 | 103.4 | 78.76 | 1.31 | 110.9 | 61.88 | 1.79 | 692.7 | 249.8 | 2.77 |
+| `strings.ToTitle` | 32 | 162.2 | 82.85 | 1.96 | 173.8 | 66.93 | 2.60 | 1161 | 264.3 | 4.39 |
+| `strings.ToTitle` | 64 | 288.0 | 85.35 | 3.37 | 307.1 | 73.14 | 4.20 | 2094 | 302.9 | 6.91 |
+| `strings.ToTitle` | 128 | 526.3 | 90.54 | 5.81 | 576.2 | 81.93 | 7.03 | 3931 | 376.1 | 10.45 |
+| `strings.ToTitle` | 1024 | 3843 | 180.0 | 21.35 | 4295 | 182.8 | 23.50 | 29758 | 1388 | 21.44 |
+| `strings.ToTitle` | 65536 | 242962 | 6964 | 34.89 | 281839 | 6122 | 46.04 | 1935809 | 113589 | 17.04 |
+| `strings.EqualFold` | 8 | 13.83 | 15.06 | 0.92 | 14.76 | 16.01 | 0.92 | 96.52 | 103.0 | 0.94 |
+| `strings.EqualFold` | 16 | 24.89 | 26.12 | 0.95 | 25.82 | 27.04 | 0.95 | 162.1 | 169.6 | 0.96 |
+| `strings.EqualFold` | 32 | 47.06 | 25.30 | 1.86 | 47.97 | 22.25 | 2.16 | 298.1 | 102.2 | 2.92 |
+| `strings.EqualFold` | 64 | 97.58 | 26.14 | 3.73 | 98.42 | 26.64 | 3.69 | 561.1 | 120.4 | 4.66 |
+| `strings.EqualFold` | 128 | 186.0 | 28.99 | 6.42 | 187.0 | 29.45 | 6.35 | 1086 | 167.3 | 6.49 |
+| `strings.EqualFold` | 1024 | 1426 | 77.81 | 18.33 | 1427 | 76.84 | 18.57 | 8467 | 809.8 | 10.46 |
+| `strings.EqualFold` | 65536 | 90680 | 3815 | 23.77 | 90693 | 3813 | 23.79 | 541343 | 47269 | 11.45 |
+| `strings.ByteStringReplacerWrite` | 8 | 30.39 | 32.54 | 0.93 | 28.11 | 29.12 | 0.97 | 99.05 | 105.5 | 0.94 |
+| `strings.ByteStringReplacerWrite` | 16 | 32.54 | 34.02 | 0.96 | 30.20 | 30.52 | 0.99 | 122.9 | 129.4 | 0.95 |
+| `strings.ByteStringReplacerWrite` | 32 | 40.69 | 42.58 | 0.96 | 34.34 | 39.62 | 0.87 | 170.3 | 178.8 | 0.95 |
+| `strings.ByteStringReplacerWrite` | 64 | 68.28 | 69.88 | 0.98 | 58.45 | 65.67 | 0.89 | 273.5 | 274.8 | 1.00 |
+| `strings.ByteStringReplacerWrite` | 128 | 132.9 | 81.52 | 1.63 | 126.6 | 79.16 | 1.60 | 531.1 | 272.6 | 1.95 |
+| `strings.ByteStringReplacerWrite` | 1024 | 1033 | 477.3 | 2.16 | 880.2 | 483.7 | 1.82 | 4095 | 1938 | 2.11 |
+| `strings.ByteStringReplacerWrite` | 65536 | 65592 | 28953 | 2.27 | 55850 | 28573 | 1.95 | 260564 | 120233 | 2.17 |
+| `strings.GenericReplacerWrite` | 8 | 31.09 | 32.16 | 0.97 | 31.41 | 31.36 | 1.00 | 170.4 | 180.1 | 0.95 |
+| `strings.GenericReplacerWrite` | 16 | 41.76 | 40.40 | 1.03 | 41.29 | 40.32 | 1.02 | 214.3 | 224.4 | 0.95 |
+| `strings.GenericReplacerWrite` | 32 | 61.29 | 55.23 | 1.11 | 62.04 | 67.43 | 0.92 | 310.3 | 319.7 | 0.97 |
+| `strings.GenericReplacerWrite` | 64 | 107.7 | 55.06 | 1.96 | 107.4 | 54.07 | 1.99 | 485.7 | 236.5 | 2.05 |
+| `strings.GenericReplacerWrite` | 128 | 206.8 | 87.96 | 2.35 | 207.2 | 84.59 | 2.45 | 902.6 | 367.0 | 2.46 |
+| `strings.GenericReplacerWrite` | 1024 | 1489 | 556.0 | 2.68 | 1484 | 507.1 | 2.93 | 6561 | 2207 | 2.97 |
+| `strings.GenericReplacerWrite` | 65536 | 93891 | 33480 | 2.80 | 93629 | 30404 | 3.08 | 413675 | 133287 | 3.10 |
+| `strings.IndexAny` | 8 | 58.47 | 62.58 | 0.93 | 44.26 | 46.76 | 0.95 | 288.7 | 295.7 | 0.98 |
+| `strings.IndexAny` | 16 | 23.07 | 24.37 | 0.95 | 24.52 | 26.90 | 0.91 | 202.7 | 235.3 | 0.86 |
+| `strings.IndexAny` | 32 | 31.09 | 27.41 | 1.13 | 32.22 | 27.39 | 1.18 | 291.0 | 91.31 | 3.19 |
+| `strings.IndexAny` | 64 | 49.61 | 29.69 | 1.67 | 52.45 | 28.88 | 1.82 | 484.5 | 110.5 | 4.38 |
+| `strings.IndexAny` | 128 | 68.00 | 35.93 | 1.89 | 85.44 | 30.36 | 2.81 | 851.8 | 127.5 | 6.68 |
+| `strings.IndexAny` | 1024 | 356.5 | 72.29 | 4.93 | 498.6 | 67.83 | 7.35 | 5994 | 405.3 | 14.79 |
+| `strings.IndexAny` | 65536 | 21164 | 2922 | 7.24 | 30305 | 2735 | 11.08 | 380219 | 19025 | 19.99 |
+| `strings.LastIndexAny` | 8 | 73.83 | 73.88 | 1.00 | 62.40 | 63.93 | 0.98 | 318.8 | 325.5 | 0.98 |
+| `strings.LastIndexAny` | 16 | 24.37 | 25.67 | 0.95 | 26.87 | 28.18 | 0.95 | 197.4 | 201.6 | 0.98 |
+| `strings.LastIndexAny` | 32 | 34.55 | 25.72 | 1.34 | 36.65 | 28.02 | 1.31 | 301.0 | 99.17 | 3.04 |
+| `strings.LastIndexAny` | 64 | 54.19 | 28.14 | 1.93 | 59.15 | 29.72 | 1.99 | 483.4 | 120.0 | 4.03 |
+| `strings.LastIndexAny` | 128 | 98.29 | 34.98 | 2.81 | 102.0 | 30.46 | 3.35 | 840.5 | 129.5 | 6.49 |
+| `strings.LastIndexAny` | 1024 | 649.3 | 69.61 | 9.33 | 653.6 | 59.52 | 10.98 | 5833 | 407.3 | 14.32 |
+| `strings.LastIndexAny` | 65536 | 40329 | 2639 | 15.28 | 40319 | 2380 | 16.94 | 367684 | 19539 | 18.82 |
+| `bytes.ToUpper` | 8 | 27.94 | 28.39 | 0.98 | 23.89 | 28.57 | 0.84 | 197.9 | 201.4 | 0.98 |
+| `bytes.ToUpper` | 16 | 37.64 | 37.97 | 0.99 | 30.96 | 34.64 | 0.89 | 270.4 | 274.4 | 0.99 |
+| `bytes.ToUpper` | 32 | 57.82 | 57.89 | 1.00 | 40.05 | 44.85 | 0.89 | 427.4 | 431.7 | 0.99 |
+| `bytes.ToUpper` | 64 | 103.7 | 104.5 | 0.99 | 60.94 | 64.70 | 0.94 | 720.1 | 724.9 | 0.99 |
+| `bytes.ToUpper` | 128 | 191.5 | 55.26 | 3.47 | 113.7 | 53.31 | 2.13 | 1302 | 251.1 | 5.19 |
+| `bytes.ToUpper` | 1024 | 1318 | 118.8 | 11.09 | 701.5 | 114.2 | 6.14 | 9415 | 881.6 | 10.68 |
+| `bytes.ToUpper` | 65536 | 88533 | 5634 | 15.71 | 43554 | 4896 | 8.90 | 638965 | 84023 | 7.60 |
+| `bytes.ToLower` | 8 | 28.02 | 28.44 | 0.99 | 24.09 | 28.64 | 0.84 | 196.5 | 203.0 | 0.97 |
+| `bytes.ToLower` | 16 | 38.27 | 39.00 | 0.98 | 30.94 | 34.38 | 0.90 | 269.1 | 276.1 | 0.97 |
+| `bytes.ToLower` | 32 | 58.52 | 58.57 | 1.00 | 40.21 | 44.88 | 0.90 | 427.2 | 430.6 | 0.99 |
+| `bytes.ToLower` | 64 | 104.5 | 103.8 | 1.01 | 61.09 | 65.28 | 0.94 | 719.8 | 731.3 | 0.98 |
+| `bytes.ToLower` | 128 | 191.7 | 55.50 | 3.45 | 113.9 | 53.32 | 2.14 | 1305 | 257.0 | 5.08 |
+| `bytes.ToLower` | 1024 | 1317 | 118.6 | 11.10 | 701.9 | 114.3 | 6.14 | 9454 | 882.8 | 10.71 |
+| `bytes.ToLower` | 65536 | 88447 | 5656 | 15.64 | 43572 | 5079 | 8.58 | 640492 | 83914 | 7.63 |
 
 A function that has its version from a length on runs the ported code for less, after one comparison of the length: from 16 bytes `bytes.IndexAny` and `LastIndexAny`, `Runes`, and `strings.ToUpper`, `ToLower` and `ToTitle`; from 16 places `LastIndex`; from 32 bytes `strings.IndexAny` and `LastIndexAny`, and `EqualFold`; from 64 `Split`, `Fields`, `bytes.ToTitle` and `WriteString` of the `Replacer` of several strings; from 128 `bytes.ToUpper` and `ToLower`, which with clang are 1.3 times as fast at 64 bytes, and `WriteString` of the `Replacer` with single bytes for strings (below).
 
 ### Where a row is not 1.5 times as fast
 
-From 64 bytes on, one kind of row: `SplitLong`, data of 64 bytes and more with one separator (0.88 to 1.2). Parts that long are for the ported code, whose `Count` and `IndexByte` have vectors since step 25.2, so no more is to be had; what the version adds is a count and a call, 10 to 15 ns at 1024 bytes and nothing that shows at 65536. With separators every few bytes (`Split`) it is many times as fast.
+From 64 bytes on, one kind of row: `SplitLong`, data of 64 bytes and more with one separator (0.83 to 1.25). Parts that long are for the ported code, whose `Count` and `IndexByte` have vectors since step 25.2, so no more is to be had; what the version adds is a count and a call, 10 to 15 ns at 1024 bytes and nothing that shows at 65536. With separators every few bytes (`Split`) it is many times as fast.
 
 Both writes of `Replacer` had their loop with vectors in a function of its own, which the route of an error of the writer then named: the loops that call the writer now stand in `WriteString` itself, so that a program has the same routes in every build. So written, the one with single bytes for strings was 1.1 times as fast at 64 bytes with clang (it was 1.8 before), and it begins at 128. Their rows were measured again, the least of 7 runs of 30ms each at a load average of about 2 to 12.
 
-`bytes.ToUpper` and `ToLower` begin at 128 bytes. At 64 they were measured 2 to 3 times as fast with gcc and natively, and 1.2 to 1.3 times with clang, whose ported loop is quick.
+`strings.Fields` begins at 128 bytes: at 64 it was 1.48 times as fast with clang. `bytes.ToUpper` and `ToLower` begin at 128 bytes. At 64 they were measured 2 to 3 times as fast with gcc and natively, and 1.2 to 1.3 times with clang, whose ported loop is quick.
 
 Below the length where a version begins, both columns run the ported code, after a comparison of the length. Most rows differ by 5 ns or less, some by up to 22: the comparison, one more call, what the compiler puts into the caller, and the noise of the machine.
 
@@ -231,98 +374,138 @@ The loops of step 25.3 take 32 bytes in a vector on a processor with AVX2, from 
 
 The versions of step 25.4, each against the function under its name with the suffix `Generic`, and `ToValidUTF8` of `bytes` and `strings`, which copies at once what `utf8.Valid` accepts. The data of `utf8` is ASCII, Greek words with spaces (`Greek`) and Han characters (`Han`); that of `utf16` is ASCII, or has a pair in every eight words or runes (`Pairs`). The sizes are bytes of the data: half as many words for `Decode`, a quarter as many runes for `Encode`.
 
-Measured on the same machine, the least of 7 runs of 6ms each at a load average of 36 to 41; the rows of `ToValidUTF8` the least of 5 runs at a load average of 3 to 6.
+Measured again in step 25.10 (see "What step 25.10 measured again").
 
 | function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `unicode/utf8.Valid` | 8 | 12.61 | 30.66 | 0.41 | 11.86 | 12.56 | 0.94 | 120.3 | 127.6 | 0.94 |
-| `unicode/utf8.Valid` | 64 | 83.93 | 105.0 | 0.80 | 82.61 | 81.94 | 1.01 | 224.3 | 272.2 | 0.82 |
-| `unicode/utf8.Valid` | 128 | 164.6 | 41.07 | 4.01 | 164.3 | 8.334 | 19.71 | 328.9 | 94.15 | 3.49 |
-| `unicode/utf8.Valid` | 1024 | 1306 | 50.73 | 25.74 | 1312 | 23.43 | 56.00 | 1806 | 243.5 | 7.42 |
-| `unicode/utf8.Valid` | 65536 | 83703 | 772.9 | 108.30 | 84336 | 649.4 | 129.87 | 107985 | 13437 | 8.04 |
-| `unicode/utf8.ValidGreek` | 8 | 20.83 | 24.50 | 0.85 | 12.98 | 13.65 | 0.95 | 126.0 | 132.7 | 0.95 |
-| `unicode/utf8.ValidGreek` | 64 | 176.4 | 159.0 | 1.11 | 116.6 | 117.0 | 1.00 | 873.2 | 889.1 | 0.98 |
-| `unicode/utf8.ValidGreek` | 128 | 376.6 | 71.85 | 5.24 | 264.4 | 27.27 | 9.70 | 1751 | 337.8 | 5.18 |
-| `unicode/utf8.ValidGreek` | 1024 | 3115 | 202.9 | 15.35 | 2226 | 88.24 | 25.23 | 13802 | 1374 | 10.05 |
-| `unicode/utf8.ValidGreek` | 65536 | 158069 | 6570 | 24.06 | 143783 | 3819 | 37.65 | 883613 | 75169 | 11.76 |
-| `unicode/utf8.ValidHan` | 8 | 11.62 | 23.22 | 0.50 | 12.35 | 12.39 | 1.00 | 108.5 | 116.3 | 0.93 |
-| `unicode/utf8.ValidHan` | 64 | 57.55 | 60.12 | 0.96 | 51.65 | 52.58 | 0.98 | 770.7 | 720.6 | 1.07 |
-| `unicode/utf8.ValidHan` | 128 | 108.8 | 71.46 | 1.52 | 104.9 | 27.40 | 3.83 | 1414 | 337.6 | 4.19 |
-| `unicode/utf8.ValidHan` | 1024 | 756.6 | 170.9 | 4.43 | 748.1 | 86.55 | 8.64 | 11047 | 1371 | 8.06 |
-| `unicode/utf8.ValidHan` | 65536 | 48682 | 4570 | 10.65 | 47093 | 3713 | 12.68 | 735807 | 75053 | 9.80 |
-| `unicode/utf8.ValidString` | 8 | 13.24 | 18.62 | 0.71 | 10.47 | 11.06 | 0.95 | 126.1 | 131.4 | 0.96 |
-| `unicode/utf8.ValidString` | 64 | 28.60 | 33.94 | 0.84 | 26.45 | 26.45 | 1.00 | 233.1 | 234.3 | 0.99 |
-| `unicode/utf8.ValidString` | 128 | 43.47 | 31.34 | 1.39 | 44.89 | 16.42 | 2.73 | 333.1 | 100.5 | 3.31 |
-| `unicode/utf8.ValidString` | 1024 | 285.7 | 43.05 | 6.64 | 303.1 | 29.23 | 10.37 | 1740 | 259.6 | 6.70 |
-| `unicode/utf8.ValidString` | 65536 | 17285 | 695.5 | 24.85 | 18913 | 656.6 | 28.80 | 102977 | 13422 | 7.67 |
-| `unicode/utf8.RuneCount` | 8 | 6.785 | 8.191 | 0.83 | 6.636 | 7.034 | 0.94 | 23.13 | 25.88 | 0.89 |
-| `unicode/utf8.RuneCount` | 64 | 31.71 | 36.25 | 0.87 | 25.04 | 25.43 | 0.98 | 132.2 | 135.3 | 0.98 |
-| `unicode/utf8.RuneCount` | 128 | 51.36 | 24.23 | 2.12 | 52.89 | 9.860 | 5.36 | 267.1 | 76.30 | 3.50 |
-| `unicode/utf8.RuneCount` | 1024 | 536.9 | 33.96 | 15.81 | 328.2 | 22.63 | 14.50 | 1896 | 233.7 | 8.11 |
-| `unicode/utf8.RuneCount` | 65536 | 23736 | 666.8 | 35.60 | 20141 | 649.5 | 31.01 | 123043 | 13440 | 9.15 |
-| `unicode/utf8.RuneCountGreek` | 8 | 15.40 | 22.47 | 0.69 | 13.52 | 15.37 | 0.88 | 101.9 | 104.1 | 0.98 |
-| `unicode/utf8.RuneCountGreek` | 64 | 83.45 | 88.71 | 0.94 | 73.58 | 80.87 | 0.91 | 602.3 | 606.7 | 0.99 |
-| `unicode/utf8.RuneCountGreek` | 128 | 227.9 | 78.41 | 2.91 | 147.8 | 39.13 | 3.78 | 1190 | 373.2 | 3.19 |
-| `unicode/utf8.RuneCountGreek` | 1024 | 1127 | 185.7 | 6.07 | 1097 | 102.6 | 10.69 | 9190 | 1371 | 6.70 |
-| `unicode/utf8.RuneCountGreek` | 65536 | 72895 | 6720 | 10.85 | 72276 | 4091 | 17.67 | 589992 | 74847 | 7.88 |
-| `unicode/utf8.RuneCountHan` | 8 | 13.30 | 14.90 | 0.89 | 11.78 | 13.31 | 0.89 | 93.38 | 93.93 | 0.99 |
-| `unicode/utf8.RuneCountHan` | 64 | 75.05 | 85.69 | 0.88 | 75.31 | 77.54 | 0.97 | 649.3 | 648.3 | 1.00 |
-| `unicode/utf8.RuneCountHan` | 128 | 155.6 | 76.30 | 2.04 | 155.5 | 39.17 | 3.97 | 1252 | 374.9 | 3.34 |
-| `unicode/utf8.RuneCountHan` | 1024 | 1127 | 204.5 | 5.51 | 1169 | 101.5 | 11.52 | 9752 | 1362 | 7.16 |
-| `unicode/utf8.RuneCountHan` | 65536 | 71652 | 5545 | 12.92 | 76750 | 4087 | 18.78 | 628878 | 74834 | 8.40 |
-| `unicode/utf8.RuneCountInString` | 8 | 13.93 | 14.25 | 0.98 | 14.08 | 20.15 | 0.70 | 104.0 | 105.7 | 0.98 |
-| `unicode/utf8.RuneCountInString` | 64 | 75.83 | 76.43 | 0.99 | 81.22 | 74.11 | 1.10 | 604.2 | 609.4 | 0.99 |
-| `unicode/utf8.RuneCountInString` | 128 | 152.9 | 88.01 | 1.74 | 164.2 | 44.37 | 3.70 | 1182 | 413.2 | 2.86 |
-| `unicode/utf8.RuneCountInString` | 1024 | 1090 | 242.8 | 4.49 | 1477 | 124.9 | 11.83 | 9184 | 1389 | 6.61 |
-| `unicode/utf8.RuneCountInString` | 65536 | 71776 | 5413 | 13.26 | 79811 | 4093 | 19.50 | 589714 | 74972 | 7.87 |
-| `unicode/utf16.Decode` | 8 | 45.65 | 43.36 | 1.05 | 27.22 | 33.54 | 0.81 | 149.5 | 155.1 | 0.96 |
-| `unicode/utf16.Decode` | 64 | 90.14 | 87.28 | 1.03 | 89.15 | 94.56 | 0.94 | 497.7 | 471.9 | 1.05 |
-| `unicode/utf16.Decode` | 128 | 129.5 | 78.25 | 1.65 | 142.2 | 59.24 | 2.40 | 826.1 | 213.9 | 3.86 |
-| `unicode/utf16.Decode` | 1024 | 710.0 | 191.3 | 3.71 | 947.7 | 157.2 | 6.03 | 5755 | 659.6 | 8.72 |
-| `unicode/utf16.Decode` | 65536 | 42090 | 7765 | 5.42 | 54579 | 6923 | 7.88 | 437286 | 103068 | 4.24 |
-| `unicode/utf16.DecodePairs` | 8 | 45.78 | 43.26 | 1.06 | 27.10 | 30.90 | 0.88 | 152.0 | 155.0 | 0.98 |
-| `unicode/utf16.DecodePairs` | 64 | 76.35 | 73.48 | 1.04 | 76.72 | 79.47 | 0.97 | 512.6 | 521.8 | 0.98 |
-| `unicode/utf16.DecodePairs` | 128 | 129.8 | 144.5 | 0.90 | 147.9 | 157.2 | 0.94 | 925.5 | 958.2 | 0.97 |
-| `unicode/utf16.DecodePairs` | 1024 | 728.9 | 739.6 | 0.99 | 974.3 | 978.3 | 1.00 | 6545 | 6631 | 0.99 |
-| `unicode/utf16.DecodePairs` | 65536 | 43201 | 44532 | 0.97 | 59371 | 59392 | 1.00 | 478991 | 478067 | 1.00 |
-| `unicode/utf16.Encode` | 8 | 37.92 | 35.91 | 1.06 | 17.53 | 22.37 | 0.78 | 134.1 | 140.0 | 0.96 |
-| `unicode/utf16.Encode` | 64 | 56.89 | 52.40 | 1.09 | 34.78 | 38.61 | 0.90 | 294.9 | 350.8 | 0.84 |
-| `unicode/utf16.Encode` | 128 | 81.25 | 72.96 | 1.11 | 54.69 | 57.97 | 0.94 | 452.2 | 481.8 | 0.94 |
-| `unicode/utf16.Encode` | 1024 | 470.4 | 212.5 | 2.21 | 329.8 | 94.39 | 3.49 | 2657 | 744.3 | 3.57 |
-| `unicode/utf16.Encode` | 65536 | 24154 | 9884 | 2.44 | 19853 | 3677 | 5.40 | 161102 | 36521 | 4.41 |
-| `unicode/utf16.EncodePairs` | 8 | 37.87 | 36.89 | 1.03 | 18.46 | 22.32 | 0.83 | 134.4 | 147.0 | 0.91 |
-| `unicode/utf16.EncodePairs` | 64 | 54.15 | 51.50 | 1.05 | 36.48 | 40.27 | 0.91 | 328.4 | 333.4 | 0.99 |
-| `unicode/utf16.EncodePairs` | 128 | 77.70 | 74.55 | 1.04 | 58.07 | 65.51 | 0.89 | 529.4 | 535.6 | 0.99 |
-| `unicode/utf16.EncodePairs` | 1024 | 439.4 | 450.9 | 0.97 | 363.7 | 376.6 | 0.97 | 3430 | 3360 | 1.02 |
-| `unicode/utf16.EncodePairs` | 65536 | 25360 | 24440 | 1.04 | 21957 | 21916 | 1.00 | 293153 | 231333 | 1.27 |
-| `bytes.ToValidUTF8` | 8 | 56.73 | 48.69 | 1.17 | 38.43 | 46.58 | 0.83 | 175.8 | 180.5 | 0.97 |
-| `bytes.ToValidUTF8` | 64 | 211.7 | 39.00 | 5.43 | 113.7 | 44.19 | 2.57 | 389.1 | 182.0 | 2.14 |
-| `bytes.ToValidUTF8` | 128 | 387.8 | 44.42 | 8.73 | 200.0 | 49.12 | 4.07 | 629.6 | 193.9 | 3.25 |
-| `bytes.ToValidUTF8` | 1024 | 2877 | 81.99 | 35.09 | 1411 | 102.9 | 13.71 | 4024 | 377.6 | 10.66 |
-| `bytes.ToValidUTF8` | 65536 | 182060 | 3571 | 50.98 | 90474 | 4776 | 18.94 | 289849 | 53534 | 5.41 |
-| `bytes.ToValidUTF8Greek` | 8 | 75.74 | 69.66 | 1.09 | 45.26 | 58.11 | 0.78 | 202.7 | 211.5 | 0.96 |
-| `bytes.ToValidUTF8Greek` | 64 | 373.9 | 370.0 | 1.01 | 191.6 | 215.6 | 0.89 | 633.7 | 691.2 | 0.92 |
-| `bytes.ToValidUTF8Greek` | 128 | 715.4 | 693.4 | 1.03 | 358.7 | 389.2 | 0.92 | 1126 | 1189 | 0.95 |
-| `bytes.ToValidUTF8Greek` | 1024 | 5482 | 211.9 | 25.87 | 2696 | 151.3 | 17.82 | 8013 | 1573 | 5.09 |
-| `bytes.ToValidUTF8Greek` | 65536 | 349123 | 6577 | 53.08 | 171543 | 5739 | 29.89 | 545880 | 120262 | 4.54 |
-| `strings.ToValidUTF8` | 8 | 33.98 | 35.09 | 0.97 | 24.62 | 26.14 | 0.94 | 226.7 | 235.6 | 0.96 |
-| `strings.ToValidUTF8` | 64 | 60.43 | 66.58 | 0.91 | 65.50 | 67.03 | 0.98 | 391.5 | 388.9 | 1.01 |
-| `strings.ToValidUTF8` | 128 | 80.63 | 41.53 | 1.94 | 106.4 | 38.92 | 2.73 | 596.0 | 203.6 | 2.93 |
-| `strings.ToValidUTF8` | 1024 | 369.1 | 81.27 | 4.54 | 663.9 | 93.86 | 7.07 | 3225 | 391.1 | 8.25 |
-| `strings.ToValidUTF8` | 65536 | 22082 | 3842 | 5.75 | 42415 | 4788 | 8.86 | 235829 | 53642 | 4.40 |
-| `strings.ToValidUTF8Greek` | 8 | 36.68 | 37.50 | 0.98 | 27.98 | 30.01 | 0.93 | 241.9 | 247.1 | 0.98 |
-| `strings.ToValidUTF8Greek` | 64 | 69.78 | 75.18 | 0.93 | 70.64 | 72.26 | 0.98 | 519.3 | 517.5 | 1.00 |
-| `strings.ToValidUTF8Greek` | 128 | 117.5 | 142.4 | 0.83 | 127.0 | 141.8 | 0.90 | 832.3 | 877.2 | 0.95 |
-| `strings.ToValidUTF8Greek` | 1024 | 680.6 | 210.9 | 3.23 | 841.5 | 141.2 | 5.96 | 5026 | 1571 | 3.20 |
-| `strings.ToValidUTF8Greek` | 65536 | 42228 | 6583 | 6.41 | 54799 | 5791 | 9.46 | 350141 | 120226 | 2.91 |
+| `unicode/utf8.Valid` | 8 | 12.51 | 21.01 | 0.60 | 11.64 | 12.44 | 0.94 | 120.1 | 126.6 | 0.95 |
+| `unicode/utf8.Valid` | 16 | 22.93 | 35.15 | 0.65 | 20.93 | 20.19 | 1.04 | 141.5 | 149.6 | 0.95 |
+| `unicode/utf8.Valid` | 32 | 43.45 | 55.54 | 0.78 | 40.06 | 40.32 | 0.99 | 172.3 | 179.7 | 0.96 |
+| `unicode/utf8.Valid` | 64 | 83.89 | 95.61 | 0.88 | 82.46 | 81.95 | 1.01 | 225.3 | 231.4 | 0.97 |
+| `unicode/utf8.Valid` | 128 | 164.9 | 35.57 | 4.64 | 163.9 | 7.817 | 20.97 | 330.3 | 86.40 | 3.82 |
+| `unicode/utf8.Valid` | 256 | 325.4 | 36.98 | 8.80 | 327.3 | 10.21 | 32.06 | 540.8 | 135.8 | 3.98 |
+| `unicode/utf8.Valid` | 1024 | 1289 | 44.98 | 28.66 | 1313 | 22.47 | 58.43 | 1811 | 241.9 | 7.49 |
+| `unicode/utf8.Valid` | 65536 | 82734 | 674.0 | 122.75 | 84222 | 649.7 | 129.63 | 107538 | 13235 | 8.13 |
+| `unicode/utf8.ValidGreek` | 8 | 12.31 | 23.93 | 0.51 | 12.85 | 13.23 | 0.97 | 121.9 | 130.7 | 0.93 |
+| `unicode/utf8.ValidGreek` | 16 | 19.15 | 27.33 | 0.70 | 18.17 | 18.78 | 0.97 | 221.7 | 231.3 | 0.96 |
+| `unicode/utf8.ValidGreek` | 32 | 53.35 | 66.99 | 0.80 | 50.88 | 50.07 | 1.02 | 443.6 | 452.9 | 0.98 |
+| `unicode/utf8.ValidGreek` | 64 | 125.8 | 137.7 | 0.91 | 116.8 | 117.0 | 1.00 | 871.0 | 883.4 | 0.99 |
+| `unicode/utf8.ValidGreek` | 128 | 290.2 | 69.64 | 4.17 | 264.8 | 26.95 | 9.83 | 1753 | 337.3 | 5.20 |
+| `unicode/utf8.ValidGreek` | 256 | 595.4 | 116.3 | 5.12 | 543.8 | 40.00 | 13.59 | 3463 | 439.5 | 7.88 |
+| `unicode/utf8.ValidGreek` | 1024 | 2447 | 171.6 | 14.26 | 2226 | 86.06 | 25.87 | 13793 | 1320 | 10.45 |
+| `unicode/utf8.ValidGreek` | 65536 | 158051 | 4571 | 34.58 | 143549 | 3717 | 38.62 | 879182 | 75078 | 11.71 |
+| `unicode/utf8.ValidHan` | 8 | 11.42 | 23.16 | 0.49 | 12.02 | 12.29 | 0.98 | 108.9 | 114.6 | 0.95 |
+| `unicode/utf8.ValidHan` | 16 | 17.24 | 26.87 | 0.64 | 16.93 | 17.55 | 0.96 | 189.8 | 195.3 | 0.97 |
+| `unicode/utf8.ValidHan` | 32 | 28.93 | 36.85 | 0.79 | 28.31 | 28.92 | 0.98 | 361.5 | 366.5 | 0.99 |
+| `unicode/utf8.ValidHan` | 64 | 51.73 | 67.58 | 0.77 | 51.41 | 52.00 | 0.99 | 720.2 | 723.0 | 1.00 |
+| `unicode/utf8.ValidHan` | 128 | 105.6 | 69.83 | 1.51 | 104.6 | 27.19 | 3.85 | 1389 | 333.5 | 4.16 |
+| `unicode/utf8.ValidHan` | 256 | 196.6 | 116.4 | 1.69 | 196.0 | 39.86 | 4.92 | 2733 | 441.1 | 6.20 |
+| `unicode/utf8.ValidHan` | 1024 | 748.1 | 171.7 | 4.36 | 747.2 | 86.05 | 8.68 | 10813 | 1320 | 8.19 |
+| `unicode/utf8.ValidHan` | 65536 | 47033 | 4578 | 10.27 | 47015 | 3717 | 12.65 | 688954 | 75177 | 9.16 |
+| `unicode/utf8.ValidString` | 8 | 12.92 | 13.54 | 0.95 | 9.537 | 10.38 | 0.92 | 125.9 | 132.4 | 0.95 |
+| `unicode/utf8.ValidString` | 16 | 14.46 | 15.09 | 0.96 | 12.31 | 12.30 | 1.00 | 148.9 | 155.9 | 0.96 |
+| `unicode/utf8.ValidString` | 32 | 18.78 | 19.39 | 0.97 | 16.92 | 16.92 | 1.00 | 177.9 | 185.3 | 0.96 |
+| `unicode/utf8.ValidString` | 64 | 26.77 | 27.38 | 0.98 | 26.15 | 26.14 | 1.00 | 228.2 | 236.0 | 0.97 |
+| `unicode/utf8.ValidString` | 128 | 43.41 | 44.01 | 0.99 | 44.61 | 44.63 | 1.00 | 330.5 | 337.9 | 0.98 |
+| `unicode/utf8.ValidString` | 256 | 77.58 | 31.86 | 2.44 | 81.44 | 17.61 | 4.62 | 533.2 | 150.7 | 3.54 |
+| `unicode/utf8.ValidString` | 1024 | 281.2 | 40.66 | 6.92 | 302.7 | 28.65 | 10.57 | 1759 | 259.6 | 6.78 |
+| `unicode/utf8.ValidString` | 65536 | 17017 | 669.3 | 25.43 | 18898 | 654.9 | 28.86 | 104023 | 13244 | 7.85 |
+| `unicode/utf8.RuneCount` | 8 | 6.041 | 7.793 | 0.78 | 7.691 | 6.487 | 1.19 | 24.13 | 27.86 | 0.87 |
+| `unicode/utf8.RuneCount` | 16 | 9.442 | 10.47 | 0.90 | 12.61 | 9.828 | 1.28 | 39.58 | 43.53 | 0.91 |
+| `unicode/utf8.RuneCount` | 32 | 15.44 | 16.96 | 0.91 | 23.40 | 16.12 | 1.45 | 70.79 | 74.36 | 0.95 |
+| `unicode/utf8.RuneCount` | 64 | 33.13 | 35.81 | 0.93 | 43.06 | 24.92 | 1.73 | 139.9 | 144.4 | 0.97 |
+| `unicode/utf8.RuneCount` | 128 | 52.34 | 23.98 | 2.18 | 86.72 | 9.713 | 8.93 | 263.2 | 73.73 | 3.57 |
+| `unicode/utf8.RuneCount` | 256 | 91.72 | 25.71 | 3.57 | 165.3 | 11.46 | 14.42 | 512.9 | 122.3 | 4.19 |
+| `unicode/utf8.RuneCount` | 1024 | 327.8 | 33.67 | 9.74 | 637.7 | 22.93 | 27.81 | 2005 | 231.1 | 8.68 |
+| `unicode/utf8.RuneCount` | 65536 | 20166 | 660.8 | 30.52 | 40286 | 648.5 | 62.12 | 127620 | 13207 | 9.66 |
+| `unicode/utf8.RuneCountGreek` | 8 | 14.77 | 16.31 | 0.91 | 12.64 | 14.01 | 0.90 | 103.8 | 103.3 | 1.00 |
+| `unicode/utf8.RuneCountGreek` | 16 | 21.85 | 23.08 | 0.95 | 20.94 | 22.46 | 0.93 | 166.9 | 167.0 | 1.00 |
+| `unicode/utf8.RuneCountGreek` | 32 | 41.25 | 42.47 | 0.97 | 40.64 | 42.15 | 0.96 | 315.6 | 317.0 | 1.00 |
+| `unicode/utf8.RuneCountGreek` | 64 | 78.10 | 79.34 | 0.98 | 79.06 | 80.58 | 0.98 | 604.1 | 606.9 | 1.00 |
+| `unicode/utf8.RuneCountGreek` | 128 | 154.5 | 68.24 | 2.26 | 159.6 | 37.57 | 4.25 | 1189 | 356.6 | 3.33 |
+| `unicode/utf8.RuneCountGreek` | 256 | 296.7 | 123.7 | 2.40 | 307.9 | 51.66 | 5.96 | 2351 | 471.3 | 4.99 |
+| `unicode/utf8.RuneCountGreek` | 1024 | 1153 | 185.8 | 6.21 | 1204 | 101.6 | 11.85 | 9350 | 1391 | 6.72 |
+| `unicode/utf8.RuneCountGreek` | 65536 | 72935 | 5267 | 13.85 | 79207 | 4096 | 19.34 | 595115 | 75016 | 7.93 |
+| `unicode/utf8.RuneCountHan` | 8 | 12.93 | 14.78 | 0.87 | 12.33 | 11.70 | 1.05 | 95.73 | 93.60 | 1.02 |
+| `unicode/utf8.RuneCountHan` | 16 | 21.85 | 23.69 | 0.92 | 21.83 | 21.54 | 1.01 | 186.8 | 186.2 | 1.00 |
+| `unicode/utf8.RuneCountHan` | 32 | 37.54 | 39.40 | 0.95 | 39.42 | 39.43 | 1.00 | 341.4 | 342.3 | 1.00 |
+| `unicode/utf8.RuneCountHan` | 64 | 71.02 | 72.93 | 0.97 | 76.19 | 76.38 | 1.00 | 678.4 | 687.6 | 0.99 |
+| `unicode/utf8.RuneCountHan` | 128 | 143.0 | 68.72 | 2.08 | 154.7 | 37.77 | 4.10 | 1327 | 358.3 | 3.70 |
+| `unicode/utf8.RuneCountHan` | 256 | 275.2 | 123.4 | 2.23 | 298.6 | 52.13 | 5.73 | 2644 | 471.8 | 5.60 |
+| `unicode/utf8.RuneCountHan` | 1024 | 1062 | 184.1 | 5.77 | 1165 | 101.9 | 11.43 | 10500 | 1390 | 7.55 |
+| `unicode/utf8.RuneCountHan` | 65536 | 67194 | 5272 | 12.75 | 73884 | 4094 | 18.05 | 671258 | 75253 | 8.92 |
+| `unicode/utf8.RuneCountInString` | 8 | 13.84 | 14.15 | 0.98 | 12.32 | 13.54 | 0.91 | 103.9 | 105.3 | 0.99 |
+| `unicode/utf8.RuneCountInString` | 16 | 20.93 | 21.25 | 0.98 | 19.71 | 21.54 | 0.92 | 167.3 | 170.0 | 0.98 |
+| `unicode/utf8.RuneCountInString` | 32 | 40.33 | 41.36 | 0.98 | 38.46 | 40.94 | 0.94 | 318.1 | 318.3 | 1.00 |
+| `unicode/utf8.RuneCountInString` | 64 | 77.24 | 77.51 | 1.00 | 72.35 | 79.44 | 0.91 | 608.2 | 608.4 | 1.00 |
+| `unicode/utf8.RuneCountInString` | 128 | 153.6 | 75.29 | 2.04 | 145.2 | 44.29 | 3.28 | 1192 | 390.9 | 3.05 |
+| `unicode/utf8.RuneCountInString` | 256 | 295.7 | 129.1 | 2.29 | 281.0 | 58.23 | 4.83 | 2355 | 523.7 | 4.50 |
+| `unicode/utf8.RuneCountInString` | 1024 | 1151 | 192.1 | 5.99 | 1095 | 110.0 | 9.95 | 9344 | 1409 | 6.63 |
+| `unicode/utf8.RuneCountInString` | 65536 | 72942 | 5281 | 13.81 | 72284 | 4094 | 17.66 | 595561 | 75168 | 7.92 |
+| `unicode/utf16.Decode` | 8 | 44.85 | 43.11 | 1.04 | 27.15 | 32.07 | 0.85 | 150.0 | 158.3 | 0.95 |
+| `unicode/utf16.Decode` | 16 | 48.48 | 45.57 | 1.06 | 33.07 | 36.97 | 0.89 | 193.0 | 200.2 | 0.96 |
+| `unicode/utf16.Decode` | 32 | 57.12 | 54.49 | 1.05 | 44.99 | 49.14 | 0.92 | 280.2 | 288.4 | 0.97 |
+| `unicode/utf16.Decode` | 64 | 90.33 | 87.44 | 1.03 | 95.75 | 101.3 | 0.95 | 478.3 | 481.8 | 0.99 |
+| `unicode/utf16.Decode` | 128 | 130.7 | 76.69 | 1.70 | 152.2 | 57.78 | 2.63 | 833.3 | 214.8 | 3.88 |
+| `unicode/utf16.Decode` | 1024 | 709.3 | 185.8 | 3.82 | 1013 | 161.4 | 6.28 | 5819 | 643.2 | 9.05 |
+| `unicode/utf16.Decode` | 65536 | 41725 | 7550 | 5.53 | 61927 | 7161 | 8.65 | 437207 | 102464 | 4.27 |
+| `unicode/utf16.DecodePairs` | 8 | 44.92 | 42.89 | 1.05 | 27.18 | 31.05 | 0.88 | 150.3 | 157.6 | 0.95 |
+| `unicode/utf16.DecodePairs` | 16 | 48.33 | 45.90 | 1.05 | 32.81 | 36.72 | 0.89 | 207.2 | 213.6 | 0.97 |
+| `unicode/utf16.DecodePairs` | 32 | 57.08 | 54.46 | 1.05 | 43.60 | 47.46 | 0.92 | 308.4 | 312.8 | 0.99 |
+| `unicode/utf16.DecodePairs` | 64 | 75.02 | 72.13 | 1.04 | 74.25 | 78.56 | 0.95 | 520.8 | 527.0 | 0.99 |
+| `unicode/utf16.DecodePairs` | 128 | 124.3 | 137.0 | 0.91 | 143.3 | 149.0 | 0.96 | 932.0 | 960.7 | 0.97 |
+| `unicode/utf16.DecodePairs` | 1024 | 721.7 | 733.9 | 0.98 | 986.5 | 993.6 | 0.99 | 6599 | 6613 | 1.00 |
+| `unicode/utf16.DecodePairs` | 65536 | 42819 | 42825 | 1.00 | 60475 | 60433 | 1.00 | 479994 | 479614 | 1.00 |
+| `unicode/utf16.Encode` | 8 | 37.08 | 35.26 | 1.05 | 17.86 | 22.17 | 0.81 | 139.4 | 143.6 | 0.97 |
+| `unicode/utf16.Encode` | 16 | 38.32 | 35.86 | 1.07 | 20.07 | 25.00 | 0.80 | 168.1 | 171.4 | 0.98 |
+| `unicode/utf16.Encode` | 32 | 40.90 | 38.54 | 1.06 | 25.21 | 29.42 | 0.86 | 210.9 | 214.6 | 0.98 |
+| `unicode/utf16.Encode` | 64 | 53.00 | 51.20 | 1.04 | 34.56 | 38.80 | 0.89 | 293.3 | 295.2 | 0.99 |
+| `unicode/utf16.Encode` | 128 | 74.07 | 73.54 | 1.01 | 53.56 | 57.72 | 0.93 | 453.7 | 450.7 | 1.01 |
+| `unicode/utf16.Encode` | 1024 | 411.3 | 208.9 | 1.97 | 330.7 | 95.43 | 3.47 | 2661 | 732.2 | 3.63 |
+| `unicode/utf16.Encode` | 65536 | 23374 | 9653 | 2.42 | 19880 | 3699 | 5.37 | 160491 | 36542 | 4.39 |
+| `unicode/utf16.EncodePairs` | 8 | 37.06 | 36.96 | 1.00 | 17.88 | 22.26 | 0.80 | 140.8 | 143.2 | 0.98 |
+| `unicode/utf16.EncodePairs` | 16 | 38.39 | 35.66 | 1.08 | 20.02 | 25.40 | 0.79 | 168.5 | 172.4 | 0.98 |
+| `unicode/utf16.EncodePairs` | 32 | 41.11 | 40.64 | 1.01 | 26.07 | 30.09 | 0.87 | 229.2 | 232.1 | 0.99 |
+| `unicode/utf16.EncodePairs` | 64 | 54.16 | 51.36 | 1.05 | 36.36 | 40.91 | 0.89 | 332.9 | 334.5 | 1.00 |
+| `unicode/utf16.EncodePairs` | 128 | 76.89 | 74.06 | 1.04 | 56.48 | 61.55 | 0.92 | 539.0 | 542.8 | 0.99 |
+| `unicode/utf16.EncodePairs` | 1024 | 434.7 | 434.6 | 1.00 | 360.1 | 376.4 | 0.96 | 3349 | 3363 | 1.00 |
+| `unicode/utf16.EncodePairs` | 65536 | 25028 | 24153 | 1.04 | 21789 | 21811 | 1.00 | 232356 | 232772 | 1.00 |
+| `bytes.ToValidUTF8` | 8 | 56.47 | 47.91 | 1.18 | 38.69 | 46.04 | 0.84 | 174.7 | 182.6 | 0.96 |
+| `bytes.ToValidUTF8` | 16 | 77.78 | 72.73 | 1.07 | 50.97 | 57.42 | 0.89 | 202.6 | 213.4 | 0.95 |
+| `bytes.ToValidUTF8` | 32 | 122.9 | 114.7 | 1.07 | 70.37 | 79.53 | 0.88 | 264.5 | 269.5 | 0.98 |
+| `bytes.ToValidUTF8` | 64 | 211.5 | 38.86 | 5.44 | 114.3 | 43.54 | 2.63 | 384.1 | 182.1 | 2.11 |
+| `bytes.ToValidUTF8` | 128 | 389.1 | 44.40 | 8.76 | 201.1 | 49.29 | 4.08 | 613.4 | 196.9 | 3.12 |
+| `bytes.ToValidUTF8` | 1024 | 2879 | 82.24 | 35.01 | 1404 | 103.0 | 13.63 | 3865 | 374.5 | 10.32 |
+| `bytes.ToValidUTF8` | 65536 | 182348 | 3572 | 51.05 | 88307 | 4799 | 18.40 | 280108 | 52923 | 5.29 |
+| `bytes.ToValidUTF8Greek` | 8 | 73.69 | 70.61 | 1.04 | 45.62 | 58.58 | 0.78 | 204.9 | 213.6 | 0.96 |
+| `bytes.ToValidUTF8Greek` | 16 | 113.4 | 112.7 | 1.01 | 72.75 | 80.01 | 0.91 | 273.6 | 280.9 | 0.97 |
+| `bytes.ToValidUTF8Greek` | 32 | 194.1 | 198.6 | 0.98 | 110.4 | 123.8 | 0.89 | 402.3 | 409.4 | 0.98 |
+| `bytes.ToValidUTF8Greek` | 64 | 357.4 | 383.7 | 0.93 | 195.0 | 221.1 | 0.88 | 648.2 | 705.8 | 0.92 |
+| `bytes.ToValidUTF8Greek` | 128 | 677.3 | 724.9 | 0.93 | 368.2 | 395.6 | 0.93 | 1145 | 1207 | 0.95 |
+| `bytes.ToValidUTF8Greek` | 1024 | 5382 | 224.9 | 23.93 | 2777 | 152.1 | 18.26 | 8151 | 1601 | 5.09 |
+| `bytes.ToValidUTF8Greek` | 65536 | 327576 | 6678 | 49.05 | 175629 | 5783 | 30.37 | 552945 | 121037 | 4.57 |
+| `strings.ToValidUTF8` | 8 | 32.62 | 33.68 | 0.97 | 23.73 | 25.86 | 0.92 | 222.0 | 230.8 | 0.96 |
+| `strings.ToValidUTF8` | 16 | 34.85 | 36.06 | 0.97 | 28.00 | 29.87 | 0.94 | 246.4 | 253.8 | 0.97 |
+| `strings.ToValidUTF8` | 32 | 39.40 | 41.62 | 0.95 | 37.50 | 39.44 | 0.95 | 295.1 | 303.6 | 0.97 |
+| `strings.ToValidUTF8` | 64 | 57.55 | 65.32 | 0.88 | 63.96 | 66.32 | 0.96 | 392.3 | 398.1 | 0.99 |
+| `strings.ToValidUTF8` | 128 | 79.51 | 41.77 | 1.90 | 104.9 | 38.88 | 2.70 | 602.3 | 214.9 | 2.80 |
+| `strings.ToValidUTF8` | 1024 | 369.9 | 81.73 | 4.53 | 665.4 | 93.72 | 7.10 | 3183 | 375.2 | 8.48 |
+| `strings.ToValidUTF8` | 65536 | 22117 | 3569 | 6.20 | 42384 | 4658 | 9.10 | 232786 | 53100 | 4.38 |
+| `strings.ToValidUTF8Greek` | 8 | 34.79 | 36.07 | 0.96 | 27.08 | 28.31 | 0.96 | 244.3 | 247.1 | 0.99 |
+| `strings.ToValidUTF8Greek` | 16 | 39.10 | 40.74 | 0.96 | 38.51 | 33.73 | 1.14 | 283.4 | 287.1 | 0.99 |
+| `strings.ToValidUTF8Greek` | 32 | 49.56 | 52.56 | 0.94 | 48.50 | 46.45 | 1.04 | 366.0 | 362.5 | 1.01 |
+| `strings.ToValidUTF8Greek` | 64 | 68.66 | 73.49 | 0.93 | 73.84 | 70.35 | 1.05 | 506.8 | 517.7 | 0.98 |
+| `strings.ToValidUTF8Greek` | 128 | 116.2 | 141.1 | 0.82 | 128.1 | 136.5 | 0.94 | 801.2 | 877.5 | 0.91 |
+| `strings.ToValidUTF8Greek` | 1024 | 681.3 | 221.4 | 3.08 | 800.7 | 143.1 | 5.60 | 4950 | 1587 | 3.12 |
+| `strings.ToValidUTF8Greek` | 65536 | 42281 | 6681 | 6.33 | 50896 | 5754 | 8.85 | 344876 | 119640 | 2.88 |
 
 `Valid`, `ValidString`, `RuneCount` and `RuneCountInString` begin at 128 bytes. Data that is not ASCII is checked with vectors when 128 bytes or more are left behind the ASCII at its start, and with 32 bytes in a vector from 256. `Decode` begins at 64 words (128 bytes), `Encode` at 128 runes (512 bytes), `bytes.ToValidUTF8` at 64 bytes and that of `strings` at 128.
 
 ### Where a row is not 1.5 times as fast
 
-From 128 bytes on, one row of a version that takes vectors: `ValidString` of 128 bytes through gcc, 1.39 in this run, and 2.15 at a load average of 3.
+From where a version has begun there is none. `ValidString` begins at 256 bytes: at 128 it was 1.42 times as fast through gcc.
 
-Where a version has not begun, or leaves the data to the ported code, both columns run the same code: `utf8` below 128 bytes, `Decode` below 128 bytes, `Encode` below 512, `strings.ToValidUTF8` below 128 and `bytes.ToValidUTF8` below 64, and `DecodePairs` and `EncodePairs`, whose first block has a pair. Those rows differ by the comparisons before the ported code and by one more call. Through gcc that call costs `utf8.Valid` and `ValidString` 8 to 14 ns at a load average of 3, and up to 22 at 38: the body that gcc put into the caller is now behind the function with Go's name (`docs/QUESTIONS.md`). clang and the native backend show little of it.
+Where a version has not begun, or leaves the data to the ported code, both columns run the same code: `Valid` and `RuneCount` below 128 bytes, `ValidString` below 256, `Decode` below 128, `Encode` below 512, `strings.ToValidUTF8` below 128 and `bytes.ToValidUTF8` below 64, and `DecodePairs` and `EncodePairs`, whose first block has a pair. Those rows differ by the comparisons before the ported code and by one more call. Some rows of `Valid` through gcc are 8 to 14 ns apart; a program is not slower than it was before the vectors ("Short calls" at the top).
 
 ### With AVX2
 
@@ -428,172 +611,184 @@ Of `bytes` and `strings`: `IndexFunc`, `LastIndexFunc`, `ContainsFunc`, `FieldsF
 
 `strconv`, `encoding/json`, `internal/jsonwire`, `html` and `net/url` look for the first byte of a text that they cannot take as it is. The searches are in `internal/bytescan`, whose `PORT.md` has the set of bytes of each: 16 bytes are compared at once, and 32 with AVX2 once a run has gone on for 32. A function that uses them handles single bytes itself and asks for a run only after 16 plain bytes, or when the text begins with them, so that a text full of escapes costs one comparison more for a byte and no call.
 
-Measured on: AMD Ryzen 9 6900HX with Radeon Graphics, sixteen processors shared with test suites and other work. Each number is the least of 8 runs of 3ms each, of programs built once for each compiler and run one after the other. The load average of the last minute was between 2.5 and 3.3 at the starts of the packages; that of the last fifteen was 16 to 18.
+Measured again in step 25.10 (see "What step 25.10 measured again").
 
 A case is the number of bytes of the text. A case of `often-N` has a byte that ends a run in every few.
 
 | function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `strconv.AppendQuote` | 8 | 288.1 | 54.83 | 5.25 | 210.6 | 23.39 | 9.00 | 427 | 116.1 | 3.68 |
-| `strconv.AppendQuote` | 64 | 2014 | 61.84 | 32.57 | 1488 | 36.25 | 41.05 | 3107 | 138.4 | 22.45 |
-| `strconv.AppendQuote` | 1024 | 3.157e+04 | 114.7 | 275.24 | 2.334e+04 | 84.83 | 275.14 | 4.888e+04 | 393.7 | 124.16 |
-| `strconv.AppendQuote` | 65536 | 2.025e+06 | 3161 | 640.62 | 1.501e+06 | 3126 | 480.17 | 3.198e+06 | 3.636e+04 | 87.95 |
-| `strconv.AppendQuote` | often-64 | 1984 | 555.2 | 3.57 | 1449 | 592.1 | 2.45 | 3280 | 1515 | 2.17 |
-| `strconv.AppendQuote` | often-1024 | 3.102e+04 | 7989 | 3.88 | 2.266e+04 | 9090 | 2.49 | 5.189e+04 | 2.269e+04 | 2.29 |
-| `strconv.CanBackquote` | 8 | 28.26 | 11.37 | 2.49 | 17.81 | 13.21 | 1.35 | 154.1 | 76.32 | 2.02 |
-| `strconv.CanBackquote` | 64 | 206.1 | 23.47 | 8.78 | 126.5 | 19.56 | 6.47 | 1134 | 102.9 | 11.02 |
-| `strconv.CanBackquote` | 1024 | 3154 | 59.69 | 52.84 | 1895 | 53.85 | 35.19 | 1.773e+04 | 320.1 | 55.39 |
-| `strconv.CanBackquote` | 65536 | 2.013e+05 | 1935 | 104.03 | 1.208e+05 | 1929 | 62.62 | 1.132e+06 | 1.378e+04 | 82.15 |
-| `strconv.Unquote` | 8 | 52.57 | 56.86 | 0.92 | 53.95 | 55.92 | 0.96 | 383.7 | 402.3 | 0.95 |
-| `strconv.Unquote` | 64 | 362.6 | 172.7 | 2.10 | 419.4 | 177.8 | 2.36 | 2224 | 1063 | 2.09 |
-| `strconv.Unquote` | 1024 | 5131 | 256.2 | 20.03 | 6058 | 260.5 | 23.26 | 3.16e+04 | 1537 | 20.56 |
-| `strconv.Unquote` | 65536 | 3.274e+05 | 4977 | 65.78 | 3.846e+05 | 4972 | 77.35 | 2.051e+06 | 7.209e+04 | 28.45 |
-| `strconv.Unquote` | often-64 | 285.7 | 323.9 | 0.88 | 341.3 | 370.6 | 0.92 | 1864 | 2225 | 0.84 |
-| `strconv.Unquote` | often-1024 | 3749 | 4274 | 0.88 | 4727 | 5198 | 0.91 | 2.552e+04 | 3.129e+04 | 0.82 |
-| `html.EscapeString` | 8 | 41.17 | 42.46 | 0.97 | 22.77 | 25.59 | 0.89 | 264.4 | 292.9 | 0.90 |
-| `html.EscapeString` | 64 | 164.6 | 36.09 | 4.56 | 43.24 | 41.34 | 1.05 | 970.8 | 282.2 | 3.44 |
-| `html.EscapeString` | 1024 | 2320 | 93.98 | 24.69 | 447.5 | 88.28 | 5.07 | 1.302e+04 | 541.3 | 24.05 |
-| `html.EscapeString` | 65536 | 1.482e+05 | 3876 | 38.24 | 2.839e+04 | 3846 | 7.38 | 8.674e+05 | 5.859e+04 | 14.80 |
-| `html.EscapeString` | often-64 | 403 | 473.4 | 0.85 | 132.5 | 159.6 | 0.83 | 2157 | 2171 | 0.99 |
-| `html.EscapeString` | often-1024 | 6153 | 7199 | 0.85 | 1797 | 2280 | 0.79 | 3.205e+04 | 3.22e+04 | 1.00 |
-| `net/url.Escape` | 8 | 10.14 | 11.38 | 0.89 | 8.295 | 9.223 | 0.90 | 86.44 | 93.69 | 0.92 |
-| `net/url.Escape` | 64 | 50.08 | 29.73 | 1.68 | 26.41 | 23.72 | 1.11 | 447.6 | 122.4 | 3.66 |
-| `net/url.Escape` | 1024 | 639.5 | 98.41 | 6.50 | 326.2 | 68.87 | 4.74 | 6496 | 367.2 | 17.69 |
-| `net/url.Escape` | 65536 | 4.023e+04 | 4081 | 9.86 | 2.019e+04 | 2560 | 7.89 | 4.158e+05 | 1.628e+04 | 25.54 |
-| `net/url.Escape` | often-64 | 136.4 | 154.8 | 0.88 | 116.7 | 125.9 | 0.93 | 1313 | 1398 | 0.94 |
-| `net/url.Escape` | often-1024 | 1825 | 1842 | 0.99 | 1500 | 1514 | 0.99 | 1.832e+04 | 1.84e+04 | 1.00 |
-| `net/url.Unescape` | 8 | 16 | 21.63 | 0.74 | 14.76 | 15.38 | 0.96 | 80.97 | 94.74 | 0.85 |
-| `net/url.Unescape` | 64 | 73.72 | 40.31 | 1.83 | 72.89 | 22.03 | 3.31 | 364.8 | 128.2 | 2.85 |
-| `net/url.Unescape` | 1024 | 958.1 | 72.12 | 13.28 | 957.1 | 53.05 | 18.04 | 5108 | 291.3 | 17.54 |
-| `net/url.Unescape` | 65536 | 6.039e+04 | 1748 | 34.55 | 6.041e+04 | 1620 | 37.29 | 3.247e+05 | 9811 | 33.10 |
-| `net/url.Unescape` | often-64 | 124.7 | 153.7 | 0.81 | 132.8 | 160 | 0.83 | 934.4 | 867.8 | 1.08 |
-| `net/url.Unescape` | often-1024 | 794.2 | 793 | 1.00 | 734.7 | 868.9 | 0.85 | 6407 | 4586 | 1.40 |
-| `net/url.ValidEncoded` | 8 | 13.83 | 14.27 | 0.97 | 12.91 | 10.46 | 1.23 | 128.8 | 134 | 0.96 |
-| `net/url.ValidEncoded` | 64 | 86.23 | 28.49 | 3.03 | 85.35 | 22.93 | 3.72 | 844.8 | 128.9 | 6.55 |
-| `net/url.ValidEncoded` | 1024 | 1320 | 96.68 | 13.65 | 1319 | 67.54 | 19.53 | 1.316e+04 | 370.1 | 35.56 |
-| `net/url.ValidEncoded` | 65536 | 8.395e+04 | 4102 | 20.47 | 8.392e+04 | 2561 | 32.77 | 8.416e+05 | 1.632e+04 | 51.57 |
-| `net/url.ValidEncoded` | often-64 | 80.99 | 90.05 | 0.90 | 79.15 | 73.39 | 1.08 | 774.3 | 839.9 | 0.92 |
-| `net/url.ValidEncoded` | often-1024 | 1143 | 1151 | 0.99 | 1140 | 919.6 | 1.24 | 1.202e+04 | 1.193e+04 | 1.01 |
-| `net/url.ValidUserinfo` | 8 | 10.77 | 10.56 | 1.02 | 12.3 | 12.31 | 1.00 | 73 | 78.33 | 0.93 |
-| `net/url.ValidUserinfo` | 64 | 52.43 | 29.37 | 1.79 | 66.67 | 23.95 | 2.78 | 443.7 | 129.7 | 3.42 |
-| `net/url.ValidUserinfo` | 1024 | 804 | 97.71 | 8.23 | 979.9 | 69.16 | 14.17 | 6860 | 371.7 | 18.46 |
-| `net/url.ValidUserinfo` | 65536 | 4.961e+04 | 4087 | 12.14 | 6.213e+04 | 2565 | 24.22 | 4.39e+05 | 1.629e+04 | 26.95 |
-| `net/url.ValidUserinfo` | often-64 | 66.61 | 78.23 | 0.85 | 70.77 | 83.21 | 0.85 | 525.2 | 607.1 | 0.87 |
-| `net/url.ValidUserinfo` | often-1024 | 894.2 | 912.1 | 0.98 | 1050 | 1063 | 0.99 | 8047 | 8145 | 0.99 |
-| `net/url.StringContainsCTLByte` | 8 | 7.075 | 7.478 | 0.95 | 4.927 | 8.29 | 0.59 | 44.64 | 48.48 | 0.92 |
-| `net/url.StringContainsCTLByte` | 64 | 39.31 | 21.38 | 1.84 | 30.7 | 17.22 | 1.78 | 240.3 | 89.45 | 2.69 |
-| `net/url.StringContainsCTLByte` | 1024 | 481.5 | 55.22 | 8.72 | 479.9 | 49.28 | 9.74 | 3485 | 244.7 | 14.24 |
-| `net/url.StringContainsCTLByte` | 65536 | 3.023e+04 | 1928 | 15.68 | 3.019e+04 | 1612 | 18.73 | 2.227e+05 | 9752 | 22.84 |
-| `net/url.StringContainsCTLByte` | often-64 | 39.32 | 21.36 | 1.84 | 30.71 | 17.3 | 1.78 | 239.9 | 89.25 | 2.69 |
-| `net/url.StringContainsCTLByte` | often-1024 | 481.4 | 55.16 | 8.73 | 480.1 | 49.28 | 9.74 | 3500 | 245.8 | 14.24 |
-| `internal/jsonwire.AppendEscaped` | 8 | 50.3 | 37.79 | 1.33 | 21.23 | 21.51 | 0.99 | 133.7 | 138.4 | 0.97 |
-| `internal/jsonwire.AppendEscaped` | 64 | 171.5 | 55 | 3.12 | 72.21 | 37.51 | 1.93 | 819.5 | 126.1 | 6.50 |
-| `internal/jsonwire.AppendEscaped` | 1024 | 2250 | 116.5 | 19.31 | 1042 | 84.88 | 12.28 | 1.257e+04 | 371.1 | 33.87 |
-| `internal/jsonwire.AppendEscaped` | 65536 | 1.422e+05 | 3775 | 37.67 | 6.55e+04 | 3130 | 20.93 | 8.137e+05 | 1.6e+04 | 50.86 |
-| `internal/jsonwire.AppendEscaped` | often-64 | 214.8 | 251 | 0.86 | 158.6 | 191.7 | 0.83 | 1101 | 1169 | 0.94 |
-| `internal/jsonwire.AppendEscaped` | often-1024 | 3087 | 3504 | 0.88 | 2502 | 2821 | 0.89 | 1.708e+04 | 1.756e+04 | 0.97 |
-| `internal/jsonwire.AppendPlain` | 8 | 52.83 | 52.97 | 1.00 | 23.96 | 24.32 | 0.99 | 86.5 | 93.23 | 0.93 |
-| `internal/jsonwire.AppendPlain` | 64 | 190.8 | 54.56 | 3.50 | 77.49 | 36.9 | 2.10 | 390.9 | 125.5 | 3.11 |
-| `internal/jsonwire.AppendPlain` | 1024 | 2565 | 105.2 | 24.38 | 976.9 | 84.62 | 11.54 | 5544 | 332.6 | 16.67 |
-| `internal/jsonwire.AppendPlain` | 65536 | 1.624e+05 | 3145 | 51.64 | 6.16e+04 | 3125 | 19.71 | 3.592e+05 | 1.352e+04 | 26.57 |
-| `internal/jsonwire.AppendPlain` | often-64 | 241.2 | 256 | 0.94 | 159.4 | 194.1 | 0.82 | 634.5 | 743.8 | 0.85 |
-| `internal/jsonwire.AppendPlain` | often-1024 | 3384 | 3429 | 0.99 | 2369 | 2776 | 0.85 | 9527 | 9879 | 0.96 |
-| `internal/jsonwire.Unquote` | 8 | 20.32 | 21.12 | 0.96 | 13.85 | 15.38 | 0.90 | 60.17 | 65.34 | 0.92 |
-| `internal/jsonwire.Unquote` | 64 | 105.3 | 57.87 | 1.82 | 99.89 | 46.47 | 2.15 | 328.5 | 200.9 | 1.64 |
-| `internal/jsonwire.Unquote` | 1024 | 1581 | 107.8 | 14.67 | 1581 | 96.16 | 16.44 | 4780 | 424.5 | 11.26 |
-| `internal/jsonwire.Unquote` | 65536 | 1.008e+05 | 3152 | 31.98 | 1.007e+05 | 3131 | 32.16 | 3.092e+05 | 1.374e+04 | 22.50 |
-| `internal/jsonwire.Unquote` | often-64 | 87.53 | 95.05 | 0.92 | 81.4 | 93.86 | 0.87 | 330 | 361.1 | 0.91 |
-| `internal/jsonwire.Unquote` | often-1024 | 1348 | 1315 | 1.03 | 1267 | 1481 | 0.86 | 4792 | 5311 | 0.90 |
-| `encoding/json.ScanWhile` | 8 | 36.34 | 43.06 | 0.84 | 36.89 | 33.35 | 1.11 | 260.3 | 186.9 | 1.39 |
-| `encoding/json.ScanWhile` | 64 | 163.8 | 45.66 | 3.59 | 182.2 | 34.69 | 5.25 | 1277 | 208.8 | 6.12 |
-| `encoding/json.ScanWhile` | 1024 | 2227 | 81.57 | 27.30 | 2541 | 73.05 | 34.78 | 1.843e+04 | 410.8 | 44.86 |
-| `encoding/json.ScanWhile` | 65536 | 1.409e+05 | 1968 | 71.60 | 1.611e+05 | 1961 | 82.15 | 1.17e+06 | 1.288e+04 | 90.84 |
-| `encoding/json.ScanWhileIndented` | - | 4578 | 3995 | 1.15 | 5063 | 4017 | 1.26 | 2.166e+04 | 1.886e+04 | 1.15 |
-| `encoding/json.Peek` | 8 | 11.98 | 16.31 | 0.73 | 10.76 | 13.83 | 0.78 | 101.1 | 111.5 | 0.91 |
-| `encoding/json.Peek` | 64 | 62.71 | 31.74 | 1.98 | 70.33 | 27.79 | 2.53 | 665.3 | 210.5 | 3.16 |
-| `encoding/json.Peek` | 1024 | 800.3 | 72.74 | 11.00 | 955.4 | 63.82 | 14.97 | 1.019e+04 | 413.5 | 24.64 |
-| `encoding/json.Peek` | 65536 | 5.035e+04 | 1953 | 25.78 | 6.039e+04 | 1942 | 31.10 | 6.54e+05 | 1.291e+04 | 50.66 |
-| `encoding/json.NonSpace` | 8 | 16.32 | 15.98 | 1.02 | 7.069 | 9.221 | 0.77 | 87.3 | 91.36 | 0.96 |
-| `encoding/json.NonSpace` | 64 | 70.93 | 24.33 | 2.92 | 50.4 | 9.536 | 5.29 | 593 | 78.78 | 7.53 |
-| `encoding/json.NonSpace` | 1024 | 956.3 | 59.18 | 16.16 | 640.4 | 46.66 | 13.72 | 9213 | 280.6 | 32.83 |
-| `encoding/json.NonSpace` | 65536 | 6.039e+04 | 1936 | 31.19 | 4.026e+04 | 1922 | 20.95 | 5.867e+05 | 1.285e+04 | 45.66 |
-| `encoding/json.StringEnd` | 8 | 13.26 | 16.67 | 0.80 | 6.149 | 7.378 | 0.83 | 26.71 | 27.22 | 0.98 |
-| `encoding/json.StringEnd` | 64 | 55 | 37.32 | 1.47 | 41.5 | 20.6 | 2.01 | 200.3 | 104.7 | 1.91 |
-| `encoding/json.StringEnd` | 1024 | 644.6 | 70.78 | 9.11 | 640.4 | 52.05 | 12.30 | 2948 | 258.9 | 11.39 |
-| `encoding/json.StringEnd` | 65536 | 4.031e+04 | 1750 | 23.03 | 4.026e+04 | 1317 | 30.57 | 1.881e+05 | 9769 | 19.25 |
-| `encoding/json.DecodeUnquote` | 8 | 26.55 | 27.83 | 0.95 | 14.32 | 14.78 | 0.97 | 69.34 | 71.38 | 0.97 |
-| `encoding/json.DecodeUnquote` | 64 | 85.41 | 43.42 | 1.97 | 78.06 | 29.51 | 2.65 | 305.6 | 113.5 | 2.69 |
-| `encoding/json.DecodeUnquote` | 1024 | 969.8 | 77.56 | 12.50 | 961.5 | 62.59 | 15.36 | 4296 | 307.7 | 13.96 |
-| `encoding/json.DecodeUnquote` | 65536 | 6.046e+04 | 1951 | 30.99 | 6.039e+04 | 1934 | 31.23 | 2.759e+05 | 1.21e+04 | 22.80 |
-| `encoding/json.AppendHTMLEscape` | 8 | 17.86 | 22.18 | 0.81 | 12.97 | 14.75 | 0.88 | 84.12 | 66.18 | 1.27 |
-| `encoding/json.AppendHTMLEscape` | 64 | 63.67 | 39.64 | 1.61 | 60.6 | 23.89 | 2.54 | 498.4 | 94.11 | 5.30 |
-| `encoding/json.AppendHTMLEscape` | 1024 | 665.2 | 87.33 | 7.62 | 803.1 | 71.17 | 11.28 | 7493 | 310.7 | 24.12 |
-| `encoding/json.AppendHTMLEscape` | 65536 | 4.157e+04 | 3297 | 12.61 | 5.172e+04 | 3277 | 15.78 | 4.809e+05 | 1.328e+04 | 36.21 |
-| `encoding/json.AppendHTMLEscape` | often-64 | 164.2 | 201.2 | 0.82 | 139 | 165.7 | 0.84 | 886.2 | 795.9 | 1.11 |
-| `encoding/json.AppendHTMLEscape` | often-1024 | 2526 | 2709 | 0.93 | 2054 | 2319 | 0.89 | 1.39e+04 | 1.162e+04 | 1.20 |
-| `encoding/json.EqualFold` | 8 | 18.73 | 19.96 | 0.94 | 15.66 | 17.5 | 0.89 | 133.2 | 138.3 | 0.96 |
-| `encoding/json.EqualFold` | 64 | 134.3 | 15.67 | 8.57 | 102.9 | 13.52 | 7.61 | 828 | 114.6 | 7.23 |
-| `encoding/json.EqualFold` | 1024 | 2002 | 144.7 | 13.84 | 1479 | 129.8 | 11.39 | 1.256e+04 | 805.8 | 15.59 |
-| `encoding/json.EqualFold` | 65536 | 1.275e+05 | 8827 | 14.44 | 9.393e+04 | 7566 | 12.41 | 8.147e+05 | 4.668e+04 | 17.45 |
-| `internal/bytescan.QuotedRun` | 8 | 15.15 | 18.19 | 0.83 | 6.465 | 7.549 | 0.86 | 55.8 | 54.79 | 1.02 |
-| `internal/bytescan.QuotedRun` | 64 | 66.07 | 23.57 | 2.80 | 40.88 | 9.834 | 4.16 | 369.7 | 74.28 | 4.98 |
-| `internal/bytescan.QuotedRun` | 1024 | 950.6 | 57.6 | 16.50 | 641.3 | 46.52 | 13.79 | 5672 | 280.5 | 20.22 |
-| `internal/bytescan.QuotedRun` | 65536 | 6.037e+04 | 1931 | 31.26 | 4.027e+04 | 1918 | 21.00 | 3.635e+05 | 1.272e+04 | 28.58 |
-| `internal/bytescan.BackquoteRun` | 8 | 14.77 | 15.06 | 0.98 | 9.524 | 10.42 | 0.91 | 48.53 | 49.29 | 0.98 |
-| `internal/bytescan.BackquoteRun` | 64 | 55.94 | 20.73 | 2.70 | 60.87 | 10.45 | 5.82 | 326.5 | 68.95 | 4.74 |
-| `internal/bytescan.BackquoteRun` | 1024 | 646 | 55.23 | 11.70 | 798.7 | 51.04 | 15.65 | 4992 | 271.5 | 18.39 |
-| `internal/bytescan.BackquoteRun` | 65536 | 4.03e+04 | 1927 | 20.91 | 5.032e+04 | 2544 | 19.78 | 3.203e+05 | 1.276e+04 | 25.10 |
-| `internal/bytescan.JSONRun` | 8 | 15.22 | 14.83 | 1.03 | 7.378 | 7.077 | 1.04 | 50.88 | 50.85 | 1.00 |
-| `internal/bytescan.JSONRun` | 64 | 55.9 | 19.83 | 2.82 | 42.71 | 9.22 | 4.63 | 344.6 | 65.56 | 5.26 |
-| `internal/bytescan.JSONRun` | 1024 | 645.5 | 52.89 | 12.20 | 640 | 45.33 | 14.12 | 5253 | 255.9 | 20.53 |
-| `internal/bytescan.JSONRun` | 65536 | 4.027e+04 | 1923 | 20.94 | 4.028e+04 | 1916 | 21.02 | 3.382e+05 | 1.204e+04 | 28.09 |
-| `internal/bytescan.JSONHTMLRun` | 8 | 14.4 | 14.28 | 1.01 | 6.454 | 7.071 | 0.91 | 74.54 | 75.85 | 0.98 |
-| `internal/bytescan.JSONHTMLRun` | 64 | 67.61 | 21.41 | 3.16 | 46.74 | 10.46 | 4.47 | 536 | 76.28 | 7.03 |
-| `internal/bytescan.JSONHTMLRun` | 1024 | 951.8 | 65.54 | 14.52 | 604.7 | 49.3 | 12.27 | 8374 | 299.5 | 27.96 |
-| `internal/bytescan.JSONHTMLRun` | 65536 | 6.041e+04 | 2558 | 23.62 | 3.763e+04 | 1923 | 19.57 | 5.36e+05 | 1.436e+04 | 37.33 |
-| `internal/bytescan.HTMLRun` | 8 | 14.23 | 12.96 | 1.10 | 8.297 | 6.556 | 1.27 | 59.93 | 60.83 | 0.99 |
-| `internal/bytescan.HTMLRun` | 64 | 50.09 | 19.73 | 2.54 | 48.26 | 10.45 | 4.62 | 415.8 | 69.95 | 5.94 |
-| `internal/bytescan.HTMLRun` | 1024 | 639.7 | 53.89 | 11.87 | 637.7 | 47.12 | 13.53 | 6430 | 278.2 | 23.11 |
-| `internal/bytescan.HTMLRun` | 65536 | 4.03e+04 | 1926 | 20.92 | 4.025e+04 | 1920 | 20.96 | 4.118e+05 | 1.276e+04 | 32.27 |
-| `internal/bytescan.MarkRun` | 8 | 15.23 | 15.08 | 1.01 | 7.371 | 8.299 | 0.89 | 50.88 | 51.38 | 0.99 |
-| `internal/bytescan.MarkRun` | 64 | 55.93 | 19.86 | 2.82 | 47.63 | 9.84 | 4.84 | 344.8 | 68.39 | 5.04 |
-| `internal/bytescan.MarkRun` | 1024 | 645.5 | 53.02 | 12.17 | 637 | 44.65 | 14.27 | 5297 | 264.5 | 20.03 |
-| `internal/bytescan.MarkRun` | 65536 | 4.028e+04 | 1924 | 20.94 | 4.024e+04 | 1917 | 20.99 | 3.392e+05 | 1.178e+04 | 28.79 |
-| `internal/bytescan.SpaceRun` | 8 | 14.09 | 13.44 | 1.05 | 5.297 | 6.041 | 0.88 | 45.09 | 47.55 | 0.95 |
-| `internal/bytescan.SpaceRun` | 64 | 49.17 | 20.29 | 2.42 | 31.06 | 9.536 | 3.26 | 302.1 | 70.89 | 4.26 |
-| `internal/bytescan.SpaceRun` | 1024 | 638.6 | 55.58 | 11.49 | 482.7 | 46.41 | 10.40 | 4610 | 271.8 | 16.96 |
-| `internal/bytescan.SpaceRun` | 65536 | 4.025e+04 | 1927 | 20.89 | 3.021e+04 | 1918 | 15.75 | 2.973e+05 | 1.267e+04 | 23.46 |
-| `internal/bytescan.QuoteRun` | 8 | 12.91 | 13.23 | 0.98 | 5.254 | 7.991 | 0.66 | 31 | 32.45 | 0.96 |
-| `internal/bytescan.QuoteRun` | 64 | 46 | 18.37 | 2.50 | 31.05 | 9.224 | 3.37 | 191.6 | 59.43 | 3.22 |
-| `internal/bytescan.QuoteRun` | 1024 | 488 | 51.77 | 9.43 | 482.7 | 42.26 | 11.42 | 2837 | 221.6 | 12.80 |
-| `internal/bytescan.QuoteRun` | 65536 | 3.022e+04 | 1748 | 17.29 | 3.021e+04 | 1602 | 18.86 | 1.804e+05 | 9737 | 18.53 |
-| `internal/bytescan.UnreservedRun` | 8 | 13.47 | 13.46 | 1.00 | 9.222 | 10.92 | 0.84 | 77.13 | 78.9 | 0.98 |
-| `internal/bytescan.UnreservedRun` | 64 | 48.94 | 23.56 | 2.08 | 70.39 | 11.99 | 5.87 | 550.4 | 85.16 | 6.46 |
-| `internal/bytescan.UnreservedRun` | 1024 | 598.5 | 93 | 6.44 | 954.9 | 58.57 | 16.30 | 8574 | 341 | 25.14 |
-| `internal/bytescan.UnreservedRun` | 65536 | 3.72e+04 | 4083 | 9.11 | 6.04e+04 | 2551 | 23.68 | 5.515e+05 | 1.598e+04 | 34.51 |
-| `internal/bytescan.CTLFreeRun` | 8 | 12.93 | 13.24 | 0.98 | 5.272 | 5.991 | 0.88 | 31.09 | 33.35 | 0.93 |
-| `internal/bytescan.CTLFreeRun` | 64 | 48.26 | 19.67 | 2.45 | 31.07 | 9.23 | 3.37 | 191 | 58.77 | 3.25 |
-| `internal/bytescan.CTLFreeRun` | 1024 | 637.7 | 53.04 | 12.02 | 482.6 | 42.22 | 11.43 | 2803 | 227.3 | 12.33 |
-| `internal/bytescan.CTLFreeRun` | 65536 | 4.028e+04 | 1922 | 20.96 | 3.021e+04 | 1602 | 18.86 | 1.803e+05 | 1.058e+04 | 17.04 |
-| `internal/bytescan.PercentRun` | 8 | 12.92 | 13.24 | 0.98 | 5.268 | 5.999 | 0.88 | 30.95 | 32.47 | 0.95 |
-| `internal/bytescan.PercentRun` | 64 | 46.39 | 18.37 | 2.53 | 31.04 | 8.916 | 3.48 | 190.7 | 58.71 | 3.25 |
-| `internal/bytescan.PercentRun` | 1024 | 488 | 51.91 | 9.40 | 482.7 | 42.19 | 11.44 | 2822 | 226.2 | 12.48 |
-| `internal/bytescan.PercentRun` | 65536 | 3.023e+04 | 1750 | 17.27 | 3.021e+04 | 1601 | 18.87 | 1.808e+05 | 1.038e+04 | 17.42 |
+| `strconv.AppendQuote` | 8 | 288.1 | 55.31 | 5.21 | 211.4 | 23.45 | 9.01 | 433.3 | 124.9 | 3.47 |
+| `strconv.AppendQuote` | 64 | 2012 | 62.21 | 32.34 | 1495 | 37.39 | 39.98 | 3141 | 153.4 | 20.48 |
+| `strconv.AppendQuote` | 1024 | 31593 | 114.5 | 275.92 | 23373 | 85.23 | 274.23 | 49211 | 394.7 | 124.68 |
+| `strconv.AppendQuote` | 65536 | 2025348 | 3155 | 641.95 | 1504113 | 3129 | 480.70 | 3169342 | 35754 | 88.64 |
+| `strconv.AppendQuote` | often-64 | 1981 | 558.1 | 3.55 | 1454 | 593.3 | 2.45 | 3275 | 1506 | 2.17 |
+| `strconv.AppendQuote` | often-1024 | 31088 | 7999 | 3.89 | 22820 | 9078 | 2.51 | 51575 | 21951 | 2.35 |
+| `strconv.CanBackquote` | 8 | 28.27 | 11.87 | 2.38 | 18.14 | 13.53 | 1.34 | 155.1 | 76.02 | 2.04 |
+| `strconv.CanBackquote` | 64 | 206.2 | 23.58 | 8.74 | 126.7 | 18.77 | 6.75 | 1148 | 103.1 | 11.13 |
+| `strconv.CanBackquote` | 1024 | 3158 | 59.89 | 52.73 | 1898 | 53.75 | 35.31 | 17854 | 320.0 | 55.79 |
+| `strconv.CanBackquote` | 65536 | 201538 | 1937 | 104.05 | 120862 | 1931 | 62.59 | 1145744 | 13851 | 82.72 |
+| `strconv.Unquote` | 8 | 50.17 | 55.11 | 0.91 | 53.97 | 56.31 | 0.96 | 382.9 | 415.5 | 0.92 |
+| `strconv.Unquote` | 64 | 355.4 | 172.4 | 2.06 | 419.6 | 179.2 | 2.34 | 2185 | 1071 | 2.04 |
+| `strconv.Unquote` | 1024 | 5127 | 256.5 | 19.99 | 6066 | 261.9 | 23.16 | 31120 | 1575 | 19.76 |
+| `strconv.Unquote` | 65536 | 327509 | 4992 | 65.61 | 384578 | 4968 | 77.41 | 2021582 | 71312 | 28.35 |
+| `strconv.Unquote` | often-64 | 285.0 | 321.7 | 0.89 | 340.8 | 371.4 | 0.92 | 1824 | 2261 | 0.81 |
+| `strconv.Unquote` | often-1024 | 3818 | 4276 | 0.89 | 4737 | 5204 | 0.91 | 25034 | 32126 | 0.78 |
+| `html.EscapeString` | 8 | 41.22 | 44.44 | 0.93 | 22.47 | 23.40 | 0.96 | 266.7 | 279.0 | 0.96 |
+| `html.EscapeString` | 64 | 175.5 | 163.6 | 1.07 | 42.34 | 43.64 | 0.97 | 954.6 | 971.2 | 0.98 |
+| `html.EscapeString` | 128 | 335.6 | 53.51 | 6.27 | 68.81 | 45.70 | 1.51 | 1729 | 301.9 | 5.73 |
+| `html.EscapeString` | 1024 | 2510 | 92.40 | 27.16 | 418.4 | 85.62 | 4.89 | 12594 | 532.1 | 23.67 |
+| `html.EscapeString` | 65536 | 160283 | 3875 | 41.36 | 26581 | 3856 | 6.89 | 838075 | 57288 | 14.63 |
+| `html.EscapeString` | often-64 | 406.1 | 407.8 | 1.00 | 131.7 | 134.7 | 0.98 | 2195 | 2230 | 0.98 |
+| `html.EscapeString` | often-1024 | 6181 | 6766 | 0.91 | 1822 | 2689 | 0.68 | 33004 | 32631 | 1.01 |
+| `net/url.Escape` | 8 | 8.888 | 10.03 | 0.89 | 8.605 | 9.241 | 0.93 | 85.14 | 94.51 | 0.90 |
+| `net/url.Escape` | 64 | 31.39 | 32.64 | 0.96 | 26.75 | 27.05 | 0.99 | 446.8 | 454.9 | 0.98 |
+| `net/url.Escape` | 128 | 51.25 | 52.30 | 0.98 | 51.33 | 51.64 | 0.99 | 850.4 | 857.5 | 0.99 |
+| `net/url.Escape` | 256 | 90.58 | 51.30 | 1.77 | 90.68 | 41.99 | 2.16 | 1658 | 184.0 | 9.01 |
+| `net/url.Escape` | 1024 | 326.9 | 98.73 | 3.31 | 326.7 | 69.59 | 4.69 | 6510 | 371.3 | 17.53 |
+| `net/url.Escape` | 65536 | 20646 | 4078 | 5.06 | 20185 | 2565 | 7.87 | 413664 | 16277 | 25.41 |
+| `net/url.Escape` | often-64 | 123.5 | 124.2 | 0.99 | 117.8 | 123.5 | 0.95 | 1306 | 1308 | 1.00 |
+| `net/url.Escape` | often-1024 | 1581 | 1622 | 0.97 | 1508 | 1524 | 0.99 | 18453 | 18554 | 0.99 |
+| `net/url.Unescape` | 8 | 17.24 | 21.59 | 0.80 | 14.77 | 15.69 | 0.94 | 80.66 | 93.66 | 0.86 |
+| `net/url.Unescape` | 64 | 74.72 | 40.43 | 1.85 | 72.03 | 21.84 | 3.30 | 371.1 | 122.0 | 3.04 |
+| `net/url.Unescape` | 128 | 133.9 | 55.88 | 2.40 | 131.1 | 34.58 | 3.79 | 692.6 | 142.2 | 4.87 |
+| `net/url.Unescape` | 256 | 251.8 | 56.89 | 4.43 | 249.2 | 36.39 | 6.85 | 1339 | 169.2 | 7.91 |
+| `net/url.Unescape` | 1024 | 960.6 | 72.21 | 13.30 | 957.1 | 51.50 | 18.58 | 5211 | 286.3 | 18.20 |
+| `net/url.Unescape` | 65536 | 60470 | 1758 | 34.40 | 60402 | 1933 | 31.25 | 330439 | 9838 | 33.59 |
+| `net/url.Unescape` | often-64 | 124.6 | 137.7 | 0.90 | 142.4 | 159.5 | 0.89 | 964.8 | 912.7 | 1.06 |
+| `net/url.Unescape` | often-1024 | 789.5 | 658.8 | 1.20 | 733.2 | 868.8 | 0.84 | 6472 | 4572 | 1.42 |
+| `net/url.ValidEncoded` | 8 | 11.68 | 12.00 | 0.97 | 10.45 | 10.45 | 1.00 | 136.0 | 140.2 | 0.97 |
+| `net/url.ValidEncoded` | 64 | 67.79 | 28.48 | 2.38 | 68.22 | 23.01 | 2.96 | 906.4 | 128.8 | 7.04 |
+| `net/url.ValidEncoded` | 128 | 139.3 | 44.61 | 3.12 | 138.3 | 38.60 | 3.58 | 1784 | 149.7 | 11.92 |
+| `net/url.ValidEncoded` | 256 | 266.2 | 49.73 | 5.35 | 268.8 | 41.45 | 6.48 | 3540 | 187.1 | 18.92 |
+| `net/url.ValidEncoded` | 1024 | 1035 | 97.03 | 10.67 | 1034 | 68.91 | 15.01 | 14097 | 371.7 | 37.93 |
+| `net/url.ValidEncoded` | 65536 | 65019 | 4103 | 15.85 | 65203 | 2561 | 25.46 | 899230 | 16291 | 55.20 |
+| `net/url.ValidEncoded` | often-64 | 67.36 | 78.63 | 0.86 | 70.51 | 74.18 | 0.95 | 844.0 | 904.2 | 0.93 |
+| `net/url.ValidEncoded` | often-1024 | 919.0 | 937.0 | 0.98 | 921.7 | 931.7 | 0.99 | 13001 | 13094 | 0.99 |
+| `net/url.ValidUserinfo` | 8 | 13.83 | 10.77 | 1.28 | 12.30 | 12.91 | 0.95 | 75.39 | 78.92 | 0.96 |
+| `net/url.ValidUserinfo` | 64 | 68.36 | 29.45 | 2.32 | 67.75 | 24.00 | 2.82 | 484.7 | 130.7 | 3.71 |
+| `net/url.ValidUserinfo` | 128 | 134.9 | 45.05 | 2.99 | 135.3 | 38.77 | 3.49 | 933.0 | 150.4 | 6.20 |
+| `net/url.ValidUserinfo` | 256 | 260.0 | 51.25 | 5.07 | 263.0 | 42.70 | 6.16 | 1873 | 187.8 | 9.97 |
+| `net/url.ValidUserinfo` | 1024 | 1007 | 98.05 | 10.27 | 996.9 | 69.76 | 14.29 | 7387 | 371.4 | 19.89 |
+| `net/url.ValidUserinfo` | 65536 | 63848 | 3994 | 15.99 | 64509 | 2565 | 25.15 | 470175 | 16289 | 28.86 |
+| `net/url.ValidUserinfo` | often-64 | 67.57 | 78.12 | 0.86 | 80.29 | 83.42 | 0.96 | 526.9 | 609.1 | 0.87 |
+| `net/url.ValidUserinfo` | often-1024 | 894.0 | 913.0 | 0.98 | 1143 | 1063 | 1.08 | 8097 | 8156 | 0.99 |
+| `net/url.StringContainsCTLByte` | 8 | 7.093 | 7.149 | 0.99 | 7.069 | 7.991 | 0.88 | 46.31 | 49.92 | 0.93 |
+| `net/url.StringContainsCTLByte` | 64 | 40.91 | 21.41 | 1.91 | 42.43 | 16.92 | 2.51 | 247.9 | 90.40 | 2.74 |
+| `net/url.StringContainsCTLByte` | 128 | 69.51 | 36.10 | 1.93 | 86.67 | 30.29 | 2.86 | 468.3 | 106.9 | 4.38 |
+| `net/url.StringContainsCTLByte` | 256 | 128.6 | 40.30 | 3.19 | 165.4 | 33.12 | 4.99 | 903.7 | 133.5 | 6.77 |
+| `net/url.StringContainsCTLByte` | 1024 | 482.9 | 55.31 | 8.73 | 637.6 | 48.97 | 13.02 | 3528 | 246.7 | 14.30 |
+| `net/url.StringContainsCTLByte` | 65536 | 30276 | 1932 | 15.67 | 40311 | 1615 | 24.96 | 225722 | 9733 | 23.19 |
+| `net/url.StringContainsCTLByte` | often-64 | 39.96 | 21.43 | 1.86 | 42.44 | 16.99 | 2.50 | 245.2 | 90.26 | 2.72 |
+| `net/url.StringContainsCTLByte` | often-1024 | 482.6 | 55.35 | 8.72 | 637.4 | 48.94 | 13.02 | 3524 | 247.5 | 14.24 |
+| `internal/jsonwire.AppendEscaped` | 8 | 50.04 | 37.74 | 1.33 | 21.22 | 21.59 | 0.98 | 134.4 | 138.7 | 0.97 |
+| `internal/jsonwire.AppendEscaped` | 64 | 171.5 | 55.20 | 3.11 | 86.43 | 37.24 | 2.32 | 824.5 | 126.5 | 6.52 |
+| `internal/jsonwire.AppendEscaped` | 1024 | 2253 | 116.0 | 19.42 | 1429 | 88.87 | 16.08 | 12577 | 370.0 | 33.99 |
+| `internal/jsonwire.AppendEscaped` | 65536 | 142355 | 3785 | 37.61 | 91678 | 3756 | 24.41 | 806198 | 15824 | 50.95 |
+| `internal/jsonwire.AppendEscaped` | often-64 | 211.5 | 241.8 | 0.87 | 173.8 | 214.7 | 0.81 | 1084 | 1157 | 0.94 |
+| `internal/jsonwire.AppendEscaped` | often-1024 | 2980 | 3349 | 0.89 | 2771 | 3236 | 0.86 | 16884 | 17375 | 0.97 |
+| `internal/jsonwire.AppendPlain` | 8 | 52.60 | 52.49 | 1.00 | 24.00 | 24.29 | 0.99 | 86.22 | 93.58 | 0.92 |
+| `internal/jsonwire.AppendPlain` | 64 | 190.7 | 54.58 | 3.49 | 81.05 | 36.88 | 2.20 | 390.9 | 128.2 | 3.05 |
+| `internal/jsonwire.AppendPlain` | 1024 | 2568 | 105.5 | 24.34 | 976.1 | 83.40 | 11.70 | 5554 | 334.6 | 16.60 |
+| `internal/jsonwire.AppendPlain` | 65536 | 162669 | 3146 | 51.71 | 61582 | 3130 | 19.67 | 355242 | 13390 | 26.53 |
+| `internal/jsonwire.AppendPlain` | often-64 | 241.8 | 256.3 | 0.94 | 159.5 | 198.4 | 0.80 | 649.1 | 758.4 | 0.86 |
+| `internal/jsonwire.AppendPlain` | often-1024 | 3402 | 3433 | 0.99 | 2371 | 2855 | 0.83 | 9802 | 9917 | 0.99 |
+| `internal/jsonwire.Unquote` | 8 | 20.36 | 21.12 | 0.96 | 13.54 | 15.99 | 0.85 | 61.50 | 65.27 | 0.94 |
+| `internal/jsonwire.Unquote` | 64 | 105.7 | 58.36 | 1.81 | 99.78 | 47.16 | 2.12 | 329.1 | 202.8 | 1.62 |
+| `internal/jsonwire.Unquote` | 1024 | 1582 | 107.0 | 14.79 | 1582 | 97.00 | 16.31 | 4784 | 425.1 | 11.25 |
+| `internal/jsonwire.Unquote` | 65536 | 100833 | 3151 | 32.00 | 100839 | 3132 | 32.20 | 305289 | 13590 | 22.46 |
+| `internal/jsonwire.Unquote` | often-64 | 88.70 | 97.30 | 0.91 | 81.19 | 102.3 | 0.79 | 330.8 | 361.5 | 0.92 |
+| `internal/jsonwire.Unquote` | often-1024 | 1372 | 1317 | 1.04 | 1269 | 1504 | 0.84 | 4839 | 5292 | 0.91 |
+| `encoding/json.ScanWhile` | 8 | 36.02 | 43.16 | 0.83 | 39.68 | 33.00 | 1.20 | 269.4 | 183.4 | 1.47 |
+| `encoding/json.ScanWhile` | 64 | 163.8 | 45.38 | 3.61 | 202.6 | 34.74 | 5.83 | 1294 | 209.6 | 6.17 |
+| `encoding/json.ScanWhile` | 128 | 301.9 | 60.40 | 5.00 | 379.4 | 48.42 | 7.84 | 2466 | 221.5 | 11.13 |
+| `encoding/json.ScanWhile` | 1024 | 2230 | 81.65 | 27.31 | 2859 | 72.91 | 39.21 | 18741 | 417.5 | 44.89 |
+| `encoding/json.ScanWhile` | 65536 | 141029 | 1970 | 71.59 | 181345 | 1962 | 92.43 | 1200683 | 13896 | 86.40 |
+| `encoding/json.ScanWhileIndented` | - | 4636 | 3987 | 1.16 | 4716 | 3863 | 1.22 | 22318 | 18908 | 1.18 |
+| `encoding/json.Peek` | 8 | 13.21 | 16.62 | 0.79 | 10.76 | 13.82 | 0.78 | 103.6 | 114.9 | 0.90 |
+| `encoding/json.Peek` | 64 | 72.24 | 31.78 | 2.27 | 70.12 | 27.99 | 2.51 | 683.1 | 219.0 | 3.12 |
+| `encoding/json.Peek` | 128 | 131.3 | 47.14 | 2.79 | 129.2 | 42.20 | 3.06 | 1327 | 232.7 | 5.70 |
+| `encoding/json.Peek` | 1024 | 957.7 | 72.47 | 13.22 | 955.3 | 63.68 | 15.00 | 10364 | 429.9 | 24.11 |
+| `encoding/json.Peek` | 65536 | 60488 | 1953 | 30.97 | 60450 | 1944 | 31.10 | 661602 | 13906 | 47.58 |
+| `encoding/json.NonSpace` | 8 | 15.83 | 16.11 | 0.98 | 7.074 | 9.632 | 0.73 | 87.59 | 88.97 | 0.98 |
+| `encoding/json.NonSpace` | 64 | 66.29 | 24.34 | 2.72 | 50.73 | 10.15 | 5.00 | 597.5 | 77.77 | 7.68 |
+| `encoding/json.NonSpace` | 128 | 115.6 | 37.83 | 3.06 | 90.19 | 20.13 | 4.48 | 1171 | 97.88 | 11.96 |
+| `encoding/json.NonSpace` | 1024 | 804.5 | 59.57 | 13.51 | 640.9 | 47.16 | 13.59 | 9242 | 291.0 | 31.76 |
+| `encoding/json.NonSpace` | 65536 | 50392 | 1936 | 26.03 | 40293 | 1921 | 20.98 | 589712 | 13719 | 42.99 |
+| `encoding/json.StringEnd` | 8 | 13.23 | 16.94 | 0.78 | 6.156 | 7.852 | 0.78 | 27.29 | 27.67 | 0.99 |
+| `encoding/json.StringEnd` | 64 | 55.95 | 37.40 | 1.50 | 40.64 | 19.69 | 2.06 | 200.0 | 103.7 | 1.93 |
+| `encoding/json.StringEnd` | 128 | 94.46 | 51.69 | 1.83 | 89.22 | 34.21 | 2.61 | 381.3 | 116.8 | 3.26 |
+| `encoding/json.StringEnd` | 1024 | 645.2 | 70.73 | 9.12 | 641.1 | 53.26 | 12.04 | 2937 | 261.9 | 11.21 |
+| `encoding/json.StringEnd` | 65536 | 40332 | 1956 | 20.62 | 40420 | 1782 | 22.68 | 186847 | 10457 | 17.87 |
+| `encoding/json.DecodeUnquote` | 8 | 26.50 | 27.76 | 0.95 | 14.27 | 14.74 | 0.97 | 66.71 | 72.89 | 0.92 |
+| `encoding/json.DecodeUnquote` | 64 | 98.65 | 43.24 | 2.28 | 74.78 | 29.28 | 2.55 | 305.0 | 111.6 | 2.73 |
+| `encoding/json.DecodeUnquote` | 128 | 177.3 | 57.54 | 3.08 | 133.8 | 42.54 | 3.15 | 570.0 | 130.4 | 4.37 |
+| `encoding/json.DecodeUnquote` | 1024 | 1279 | 77.72 | 16.46 | 960.4 | 62.73 | 15.31 | 4314 | 285.8 | 15.09 |
+| `encoding/json.DecodeUnquote` | 65536 | 80620 | 1954 | 41.26 | 60400 | 1937 | 31.18 | 274819 | 10860 | 25.31 |
+| `encoding/json.AppendHTMLEscape` | 8 | 17.85 | 22.31 | 0.80 | 15.95 | 18.16 | 0.88 | 83.61 | 67.26 | 1.24 |
+| `encoding/json.AppendHTMLEscape` | 64 | 63.82 | 39.93 | 1.60 | 77.94 | 24.46 | 3.19 | 466.3 | 94.20 | 4.95 |
+| `encoding/json.AppendHTMLEscape` | 1024 | 665.6 | 88.37 | 7.53 | 1058 | 71.43 | 14.81 | 6779 | 315.2 | 21.51 |
+| `encoding/json.AppendHTMLEscape` | 65536 | 41620 | 3283 | 12.68 | 67897 | 3288 | 20.65 | 434781 | 13488 | 32.23 |
+| `encoding/json.AppendHTMLEscape` | often-64 | 164.3 | 201.4 | 0.82 | 144.8 | 177.2 | 0.82 | 881.4 | 798.5 | 1.10 |
+| `encoding/json.AppendHTMLEscape` | often-1024 | 2452 | 2786 | 0.88 | 2166 | 2583 | 0.84 | 13821 | 11632 | 1.19 |
+| `encoding/json.EqualFold` | 8 | 18.75 | 20.91 | 0.90 | 15.38 | 17.84 | 0.86 | 133.0 | 137.5 | 0.97 |
+| `encoding/json.EqualFold` | 64 | 134.3 | 16.00 | 8.39 | 103.0 | 14.16 | 7.27 | 825.3 | 114.3 | 7.22 |
+| `encoding/json.EqualFold` | 128 | 258.0 | 24.62 | 10.48 | 194.6 | 21.53 | 9.04 | 1603 | 159.3 | 10.06 |
+| `encoding/json.EqualFold` | 1024 | 2004 | 145.2 | 13.80 | 1480 | 130.5 | 11.34 | 12536 | 802.7 | 15.62 |
+| `encoding/json.EqualFold` | 65536 | 130700 | 8838 | 14.79 | 94026 | 7579 | 12.41 | 802864 | 46566 | 17.24 |
+| `internal/bytescan.QuotedRun` | 8 | 15.18 | 18.24 | 0.83 | 6.457 | 7.835 | 0.82 | 55.84 | 54.91 | 1.02 |
+| `internal/bytescan.QuotedRun` | 64 | 56.03 | 23.56 | 2.38 | 40.88 | 9.851 | 4.15 | 368.7 | 74.59 | 4.94 |
+| `internal/bytescan.QuotedRun` | 1024 | 646.0 | 57.49 | 11.24 | 642.2 | 46.72 | 13.75 | 5628 | 288.8 | 19.49 |
+| `internal/bytescan.QuotedRun` | 65536 | 40287 | 1934 | 20.83 | 40313 | 1921 | 20.99 | 363303 | 13319 | 27.28 |
+| `internal/bytescan.BackquoteRun` | 8 | 15.08 | 14.95 | 1.01 | 9.540 | 10.01 | 0.95 | 50.21 | 49.54 | 1.01 |
+| `internal/bytescan.BackquoteRun` | 64 | 56.00 | 20.74 | 2.70 | 60.25 | 9.849 | 6.12 | 345.8 | 69.84 | 4.95 |
+| `internal/bytescan.BackquoteRun` | 1024 | 645.9 | 55.53 | 11.63 | 796.5 | 48.45 | 16.44 | 5297 | 299.8 | 17.67 |
+| `internal/bytescan.BackquoteRun` | 65536 | 40315 | 1929 | 20.90 | 50417 | 1921 | 26.25 | 337961 | 13706 | 24.66 |
+| `internal/bytescan.JSONRun` | 8 | 15.11 | 15.07 | 1.00 | 7.385 | 7.155 | 1.03 | 52.22 | 51.32 | 1.02 |
+| `internal/bytescan.JSONRun` | 64 | 56.29 | 19.34 | 2.91 | 42.77 | 8.922 | 4.79 | 360.7 | 65.26 | 5.53 |
+| `internal/bytescan.JSONRun` | 1024 | 645.9 | 52.70 | 12.26 | 641.0 | 45.90 | 13.97 | 5561 | 237.4 | 23.42 |
+| `internal/bytescan.JSONRun` | 65536 | 40287 | 1926 | 20.92 | 40323 | 1916 | 21.05 | 356139 | 10755 | 33.11 |
+| `internal/bytescan.JSONHTMLRun` | 8 | 14.46 | 14.23 | 1.02 | 5.649 | 6.804 | 0.83 | 75.28 | 76.38 | 0.99 |
+| `internal/bytescan.JSONHTMLRun` | 64 | 68.25 | 21.46 | 3.18 | 45.59 | 9.865 | 4.62 | 541.7 | 76.06 | 7.12 |
+| `internal/bytescan.JSONHTMLRun` | 1024 | 954.3 | 65.18 | 14.64 | 594.9 | 49.44 | 12.03 | 8379 | 294.0 | 28.50 |
+| `internal/bytescan.JSONHTMLRun` | 65536 | 60406 | 2561 | 23.59 | 37684 | 1923 | 19.60 | 535699 | 13845 | 38.69 |
+| `internal/bytescan.HTMLRun` | 8 | 14.00 | 12.99 | 1.08 | 6.087 | 6.819 | 0.89 | 59.55 | 61.13 | 0.97 |
+| `internal/bytescan.HTMLRun` | 64 | 50.22 | 19.96 | 2.52 | 32.40 | 9.264 | 3.50 | 413.8 | 69.96 | 5.91 |
+| `internal/bytescan.HTMLRun` | 1024 | 640.4 | 53.76 | 11.91 | 327.3 | 47.35 | 6.91 | 6432 | 271.7 | 23.67 |
+| `internal/bytescan.HTMLRun` | 65536 | 40285 | 1927 | 20.91 | 20164 | 1921 | 10.50 | 410607 | 12148 | 33.80 |
+| `internal/bytescan.MarkRun` | 8 | 15.10 | 15.10 | 1.00 | 7.689 | 7.689 | 1.00 | 52.16 | 51.79 | 1.01 |
+| `internal/bytescan.MarkRun` | 64 | 55.74 | 20.10 | 2.77 | 47.95 | 9.533 | 5.03 | 367.1 | 68.10 | 5.39 |
+| `internal/bytescan.MarkRun` | 1024 | 645.9 | 52.83 | 12.23 | 637.8 | 45.75 | 13.94 | 5582 | 268.9 | 20.76 |
+| `internal/bytescan.MarkRun` | 65536 | 40309 | 1925 | 20.94 | 40346 | 1918 | 21.04 | 356314 | 11981 | 29.74 |
+| `internal/bytescan.SpaceRun` | 8 | 14.07 | 13.43 | 1.05 | 5.314 | 5.902 | 0.90 | 46.22 | 46.17 | 1.00 |
+| `internal/bytescan.SpaceRun` | 64 | 51.97 | 20.36 | 2.55 | 31.06 | 9.234 | 3.36 | 316.6 | 70.45 | 4.49 |
+| `internal/bytescan.SpaceRun` | 1024 | 640.3 | 55.77 | 11.48 | 483.4 | 47.25 | 10.23 | 4878 | 285.6 | 17.08 |
+| `internal/bytescan.SpaceRun` | 65536 | 40293 | 1928 | 20.90 | 30241 | 1919 | 15.76 | 310787 | 13718 | 22.66 |
+| `internal/bytescan.QuoteRun` | 8 | 12.93 | 13.23 | 0.98 | 5.367 | 5.944 | 0.90 | 31.06 | 32.31 | 0.96 |
+| `internal/bytescan.QuoteRun` | 64 | 45.92 | 18.43 | 2.49 | 31.08 | 8.003 | 3.88 | 192.3 | 58.67 | 3.28 |
+| `internal/bytescan.QuoteRun` | 1024 | 488.8 | 52.13 | 9.38 | 483.4 | 40.45 | 11.95 | 2839 | 226.9 | 12.51 |
+| `internal/bytescan.QuoteRun` | 65536 | 30225 | 1750 | 17.27 | 30230 | 1500 | 20.15 | 179940 | 10389 | 17.32 |
+| `internal/bytescan.UnreservedRun` | 8 | 13.47 | 13.76 | 0.98 | 9.235 | 10.77 | 0.86 | 76.97 | 79.09 | 0.97 |
+| `internal/bytescan.UnreservedRun` | 64 | 48.37 | 23.60 | 2.05 | 70.74 | 12.00 | 5.89 | 551.1 | 85.45 | 6.45 |
+| `internal/bytescan.UnreservedRun` | 1024 | 591.0 | 92.70 | 6.38 | 956.2 | 59.80 | 15.99 | 8612 | 336.8 | 25.57 |
+| `internal/bytescan.UnreservedRun` | 65536 | 37210 | 4130 | 9.01 | 60450 | 2553 | 23.68 | 550709 | 16150 | 34.10 |
+| `internal/bytescan.CTLFreeRun` | 8 | 12.92 | 13.23 | 0.98 | 5.316 | 7.397 | 0.72 | 31.16 | 32.33 | 0.96 |
+| `internal/bytescan.CTLFreeRun` | 64 | 46.03 | 19.81 | 2.32 | 31.07 | 8.236 | 3.77 | 192.0 | 58.57 | 3.28 |
+| `internal/bytescan.CTLFreeRun` | 1024 | 488.5 | 53.03 | 9.21 | 483.4 | 42.59 | 11.35 | 2816 | 218.8 | 12.87 |
+| `internal/bytescan.CTLFreeRun` | 65536 | 30242 | 1924 | 15.72 | 30216 | 1603 | 18.85 | 180227 | 9763 | 18.46 |
+| `internal/bytescan.PercentRun` | 8 | 12.94 | 13.24 | 0.98 | 7.387 | 5.934 | 1.24 | 31.01 | 32.87 | 0.94 |
+| `internal/bytescan.PercentRun` | 64 | 45.93 | 18.46 | 2.49 | 42.77 | 8.617 | 4.96 | 191.1 | 59.78 | 3.20 |
+| `internal/bytescan.PercentRun` | 1024 | 488.8 | 51.65 | 9.46 | 636.7 | 40.44 | 15.74 | 2826 | 220.1 | 12.84 |
+| `internal/bytescan.PercentRun` | 65536 | 30228 | 1751 | 17.26 | 40280 | 1295 | 31.10 | 181163 | 9691 | 18.69 |
 
 ### Where a row of step 25.5 is not 1.5 times as fast
 
-From 64 bytes on, in data with long runs:
+From where a version has begun, in data with long runs, none but `ScanWhileIndented`, the white space of a whole indented document (1.16 to 1.22): its runs are a few bytes long, and the rows of `ScanWhile` are one run.
 
-- `html.EscapeString` at 64 bytes with clang: 1.05 (4.6 with gcc, 3.4 natively, and 5.1 with clang at 1024). The result is new memory in both, and with clang Go's two loops read 64 bytes in about the time of the two searches.
-- `url.escape` (the rows of `Escape`) at 64 bytes with clang: 1.11 (1.7 with gcc, 3.7 natively, 4.7 with clang at 1024): Go's loop is fast there too.
-- `stringEnd` of `encoding/json` at 64 bytes with gcc: 1.47 (2.0 with clang, 1.9 natively).
-- `ScanWhileIndented`, the white space of a whole indented document: 1.15 to 1.26. Its runs are a few bytes long. The rows of `ScanWhile` are one run.
+`html.EscapeString` begins at 128 bytes and `url.escape` at 256: below, one compiler or more did not reach 1.5 times. That gives up 3 to 6 times at 64 bytes with gcc and natively. `stringEnd` of `encoding/json` reads 7 bytes by its loop before it asks for a run (8 before), with which a string of 64 bytes is 1.50 times as fast through gcc and not 1.49; a string of 8 bytes is 4 ns slower than the ported code through gcc, as it was.
 
-In the cases `often-N`, where a byte that ends a run stands in every few, most versions are as fast as Go's loop or slower, down to 0.79: there is nothing to skip, and the version pays one comparison more for a byte. `AppendQuote` and `StringContainsCTLByte` are faster there too.
+In the cases `often-N`, where a byte that ends a run stands in every few, most versions are as fast as Go's loop or slower, down to 0.7: there is nothing to skip, and the version pays one comparison more for a byte.
 
-In the cases of 8 bytes, which the loops read, a version must not be slower, and many are, most by 0.3 to 7 ns for a call with gcc and clang: `url.unescape` is down to 0.74, `Peek` to 0.73, `NonSpace` to 0.77, `StringEnd` to 0.80, `StringContainsCTLByte` to 0.59 with clang (3 ns), `bytescan.QuoteRun` to 0.66 (3 ns). Natively some differ by more: 29 ns of 290 for `EscapeString`, 19 ns of 400 for `Unquote`, 14 ns for `unescape`.
-
-The versions stay. `docs/QUESTIONS.md` has the question.
+In the cases of 8 bytes, which the loops read, many versions are slower by 2 to 5 ns through C.
 
 ### Step 25.5: tried and not kept
 
@@ -626,52 +821,53 @@ Each was measured in the package itself or in a package of its own, the least of
 
 ## `encoding/hex` and `encoding/base64` (step 25.6)
 
-Measured on the same processor as the table above, at another time and under another load: the test program of each compiler was built once and run 100 times, 4ms a benchmark, the three in turns, and each number is the least. The load is in the line above the table. A case of a decoding is the number of characters; `lines-N` has them in lines of 76 with `\r\n`, as in a mail.
-
-`encoding/hex`: Each number is the least of 100 runs of 4ms each. The load average was 32.75 32.66 30.68 at the start and 46.37 39.47 33.64 at the end. `encoding/base64`: Each number is the least of 100 runs of 4ms each. The load average was 39.64 36.91 31.80 at the start and 32.75 32.66 30.68 at the end.
+Measured again in step 25.10 (see "What step 25.10 measured again"). A case of a decoding is the number of characters; `lines-N` has them in lines of 76 with `\r\n`, as in a mail.
 
 | function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `encoding/hex.Encode` | 8 | 25.72 | 26.71 | 0.96 | 17.86 | 20.91 | 0.85 | 85.00 | 89.76 | 0.95 |
-| `encoding/hex.Encode` | 16 | 38.76 | 33.15 | 1.17 | 31.64 | 21.78 | 1.45 | 155.9 | 94.47 | 1.65 |
-| `encoding/hex.Encode` | 32 | 67.38 | 32.98 | 2.04 | 58.59 | 21.17 | 2.77 | 310.6 | 102.9 | 3.02 |
-| `encoding/hex.Encode` | 64 | 126.5 | 44.31 | 2.85 | 111.8 | 26.72 | 4.18 | 604.8 | 135.8 | 4.45 |
-| `encoding/hex.Encode` | 1024 | 1867 | 127.6 | 14.63 | 1669 | 124.5 | 13.41 | 9755 | 1063 | 9.18 |
-| `encoding/hex.Encode` | 65536 | 122195 | 6429 | 19.01 | 107605 | 7084 | 15.19 | 674773 | 65875 | 10.24 |
-| `encoding/hex.Decode` | 8 | 21.43 | 21.50 | 1.00 | 17.52 | 19.40 | 0.90 | 64.03 | 60.24 | 1.06 |
-| `encoding/hex.Decode` | 16 | 28.60 | 28.39 | 1.01 | 26.39 | 28.82 | 0.92 | 112.7 | 103.5 | 1.09 |
-| `encoding/hex.Decode` | 32 | 50.30 | 42.42 | 1.19 | 48.57 | 49.28 | 0.99 | 212.1 | 188.8 | 1.12 |
-| `encoding/hex.Decode` | 64 | 93.32 | 45.78 | 2.04 | 89.20 | 30.52 | 2.92 | 404.5 | 128.3 | 3.15 |
-| `encoding/hex.Decode` | 1024 | 1294 | 206.1 | 6.28 | 1282 | 111.9 | 11.46 | 6077 | 1195 | 5.09 |
-| `encoding/hex.Decode` | 65536 | 80709 | 10758 | 7.50 | 80809 | 5365 | 15.06 | 423771 | 75348 | 5.62 |
-| `encoding/hex.Dump` | 8 | 537.4 | 541.6 | 0.99 | 517.4 | 544.0 | 0.95 | 1403 | 1410 | 1.00 |
-| `encoding/hex.Dump` | 16 | 659.2 | 98.20 | 6.71 | 644.2 | 70.47 | 9.14 | 1748 | 389.3 | 4.49 |
-| `encoding/hex.Dump` | 32 | 1256 | 136.1 | 9.23 | 1262 | 90.70 | 13.91 | 3158 | 531.9 | 5.94 |
-| `encoding/hex.Dump` | 64 | 2514 | 229.1 | 10.97 | 2503 | 130.0 | 19.25 | 5840 | 806.2 | 7.24 |
-| `encoding/hex.Dump` | 1024 | 36144 | 2787 | 12.97 | 39274 | 1378 | 28.50 | 91032 | 8425 | 10.80 |
-| `encoding/hex.Dump` | 65536 | 2300512 | 170923 | 13.46 | 2502772 | 88098 | 28.41 | 5921014 | 792828 | 7.47 |
-| `encoding/base64.Encode` | 8 | 19.23 | 19.38 | 0.99 | 12.89 | 13.80 | 0.93 | 66.21 | 69.28 | 0.96 |
-| `encoding/base64.Encode` | 16 | 25.65 | 25.09 | 1.02 | 17.81 | 18.94 | 0.94 | 130.1 | 134.4 | 0.97 |
-| `encoding/base64.Encode` | 32 | 34.80 | 28.58 | 1.22 | 26.31 | 21.90 | 1.20 | 238.6 | 180.3 | 1.32 |
-| `encoding/base64.Encode` | 64 | 55.53 | 35.89 | 1.55 | 43.49 | 25.73 | 1.69 | 475.1 | 209.0 | 2.27 |
-| `encoding/base64.Encode` | 1024 | 650.9 | 104.0 | 6.26 | 564.8 | 99.24 | 5.69 | 7409 | 960.3 | 7.72 |
-| `encoding/base64.Encode` | 65536 | 40643 | 5091 | 7.98 | 36211 | 5083 | 7.12 | 480928 | 55783 | 8.62 |
-| `encoding/base64.Decode` | 8 | 52.53 | 53.39 | 0.98 | 29.38 | 30.62 | 0.96 | 110.2 | 110.5 | 1.00 |
-| `encoding/base64.Decode` | 16 | 64.60 | 66.55 | 0.97 | 35.91 | 37.06 | 0.97 | 167.0 | 171.8 | 0.97 |
-| `encoding/base64.Decode` | 32 | 92.35 | 48.69 | 1.90 | 48.32 | 30.22 | 1.60 | 283.4 | 189.3 | 1.50 |
-| `encoding/base64.Decode` | 64 | 148.5 | 65.02 | 2.28 | 71.91 | 38.33 | 1.88 | 505.6 | 269.3 | 1.88 |
-| `encoding/base64.Decode` | 1024 | 1833 | 290.0 | 6.32 | 815.9 | 160.5 | 5.08 | 7206 | 1700 | 4.24 |
-| `encoding/base64.Decode` | 65536 | 115434 | 14713 | 7.85 | 50388 | 8108 | 6.21 | 461491 | 98383 | 4.69 |
-| `encoding/base64.Decode` | lines-1024 | 1949 | 890.8 | 2.19 | 969.0 | 598.3 | 1.62 | 7813 | 3936 | 1.99 |
-| `encoding/base64.Decode` | lines-65536 | 122487 | 50746 | 2.41 | 59738 | 34297 | 1.74 | 497377 | 236257 | 2.11 |
-| `encoding/base64.StripNewlines` | 8 | 13.82 | 14.14 | 0.98 | 7.989 | 7.681 | 1.04 | 37.91 | 37.70 | 1.01 |
-| `encoding/base64.StripNewlines` | 16 | 18.76 | 16.70 | 1.12 | 13.83 | 6.145 | 2.25 | 63.49 | 18.58 | 3.42 |
-| `encoding/base64.StripNewlines` | 32 | 28.57 | 18.09 | 1.58 | 23.67 | 7.066 | 3.35 | 115.1 | 23.56 | 4.89 |
-| `encoding/base64.StripNewlines` | 64 | 55.62 | 18.90 | 2.94 | 51.08 | 9.218 | 5.54 | 223.9 | 33.93 | 6.60 |
-| `encoding/base64.StripNewlines` | 1024 | 645.1 | 93.24 | 6.92 | 640.7 | 89.09 | 7.19 | 3305 | 349.6 | 9.45 |
-| `encoding/base64.StripNewlines` | 65536 | 40272 | 5056 | 7.97 | 40262 | 5046 | 7.98 | 212119 | 21157 | 10.03 |
-| `encoding/base64.StripNewlines` | lines-1024 | 916.9 | 279.3 | 3.28 | 1021 | 182.0 | 5.61 | 4588 | 1499 | 3.06 |
-| `encoding/base64.StripNewlines` | lines-65536 | 57897 | 16872 | 3.43 | 66674 | 11982 | 5.56 | 298350 | 94940 | 3.14 |
+| `encoding/hex.Encode` | 8 | 17.91 | 18.12 | 0.99 | 10.89 | 12.07 | 0.90 | 59.29 | 63.07 | 0.94 |
+| `encoding/hex.Encode` | 16 | 25.50 | 24.69 | 1.03 | 17.71 | 11.60 | 1.53 | 108.8 | 63.11 | 1.72 |
+| `encoding/hex.Encode` | 32 | 39.64 | 25.12 | 1.58 | 32.06 | 11.78 | 2.72 | 208.1 | 66.39 | 3.13 |
+| `encoding/hex.Encode` | 64 | 67.30 | 33.57 | 2.00 | 61.02 | 16.44 | 3.71 | 415.1 | 85.04 | 4.88 |
+| `encoding/hex.Encode` | 128 | 130.1 | 28.27 | 4.60 | 126.4 | 15.48 | 8.17 | 813.1 | 130.6 | 6.23 |
+| `encoding/hex.Encode` | 1024 | 956.5 | 76.24 | 12.55 | 952.8 | 58.21 | 16.37 | 6425 | 708.1 | 9.07 |
+| `encoding/hex.Encode` | 65536 | 60609 | 3983 | 15.22 | 60552 | 3201 | 18.92 | 413707 | 41157 | 10.05 |
+| `encoding/hex.Decode` | 8 | 15.99 | 16.22 | 0.99 | 9.502 | 9.737 | 0.98 | 44.51 | 40.72 | 1.09 |
+| `encoding/hex.Decode` | 16 | 19.86 | 19.39 | 1.02 | 13.43 | 13.94 | 0.96 | 78.69 | 70.55 | 1.12 |
+| `encoding/hex.Decode` | 32 | 29.14 | 28.49 | 1.02 | 21.48 | 22.09 | 0.97 | 146.3 | 129.8 | 1.13 |
+| `encoding/hex.Decode` | 64 | 46.68 | 45.37 | 1.03 | 37.60 | 38.26 | 0.98 | 291.7 | 258.1 | 1.13 |
+| `encoding/hex.Decode` | 128 | 85.88 | 41.43 | 2.07 | 78.28 | 24.43 | 3.20 | 563.9 | 158.3 | 3.56 |
+| `encoding/hex.Decode` | 1024 | 573.9 | 162.7 | 3.53 | 534.1 | 66.71 | 8.01 | 4364 | 1039 | 4.20 |
+| `encoding/hex.Decode` | 65536 | 35873 | 8889 | 4.04 | 33377 | 3306 | 10.10 | 278591 | 64699 | 4.31 |
+| `encoding/hex.Dump` | 8 | 437.0 | 439.5 | 0.99 | 448.5 | 451.8 | 0.99 | 917.7 | 922.8 | 0.99 |
+| `encoding/hex.Dump` | 16 | 551.9 | 72.70 | 7.59 | 559.2 | 47.25 | 11.83 | 1149 | 265.9 | 4.32 |
+| `encoding/hex.Dump` | 32 | 1059 | 100.1 | 10.58 | 1088 | 66.89 | 16.27 | 2104 | 369.8 | 5.69 |
+| `encoding/hex.Dump` | 64 | 2073 | 156.8 | 13.22 | 2139 | 99.67 | 21.46 | 4036 | 574.0 | 7.03 |
+| `encoding/hex.Dump` | 128 | 4124 | 272.4 | 15.14 | 4238 | 168.9 | 25.09 | 7884 | 970.5 | 8.12 |
+| `encoding/hex.Dump` | 1024 | 32461 | 1904 | 17.05 | 33766 | 1144 | 29.52 | 62334 | 6496 | 9.60 |
+| `encoding/hex.Dump` | 65536 | 2086542 | 121463 | 17.18 | 2176294 | 72527 | 30.01 | 4154468 | 578458 | 7.18 |
+| `encoding/base64.Encode` | 8 | 20.05 | 19.93 | 1.01 | 13.25 | 14.11 | 0.94 | 67.11 | 71.41 | 0.94 |
+| `encoding/base64.Encode` | 16 | 26.51 | 26.16 | 1.01 | 17.97 | 19.17 | 0.94 | 131.4 | 136.3 | 0.96 |
+| `encoding/base64.Encode` | 32 | 36.11 | 28.73 | 1.26 | 26.48 | 22.19 | 1.19 | 240.2 | 181.3 | 1.32 |
+| `encoding/base64.Encode` | 64 | 56.32 | 36.07 | 1.56 | 44.69 | 26.81 | 1.67 | 482.2 | 211.0 | 2.29 |
+| `encoding/base64.Encode` | 1024 | 652.5 | 104.1 | 6.27 | 573.3 | 99.68 | 5.75 | 7453 | 981.7 | 7.59 |
+| `encoding/base64.Encode` | 65536 | 40664 | 5090 | 7.99 | 36172 | 5083 | 7.12 | 477116 | 54406 | 8.77 |
+| `encoding/base64.Decode` | 8 | 53.64 | 53.63 | 1.00 | 29.60 | 30.75 | 0.96 | 116.1 | 114.9 | 1.01 |
+| `encoding/base64.Decode` | 16 | 65.49 | 66.81 | 0.98 | 35.58 | 36.90 | 0.96 | 175.8 | 174.3 | 1.01 |
+| `encoding/base64.Decode` | 32 | 92.70 | 49.00 | 1.89 | 48.11 | 30.48 | 1.58 | 290.3 | 200.8 | 1.45 |
+| `encoding/base64.Decode` | 64 | 149.0 | 65.55 | 2.27 | 72.76 | 38.52 | 1.89 | 513.8 | 281.5 | 1.83 |
+| `encoding/base64.Decode` | 1024 | 1844 | 296.1 | 6.23 | 816.1 | 167.6 | 4.87 | 7221 | 1695 | 4.26 |
+| `encoding/base64.Decode` | 65536 | 115742 | 14781 | 7.83 | 50414 | 8173 | 6.17 | 456940 | 97425 | 4.69 |
+| `encoding/base64.Decode` | lines-1024 | 1982 | 903.5 | 2.19 | 956.6 | 601.5 | 1.59 | 7855 | 4013 | 1.96 |
+| `encoding/base64.Decode` | lines-65536 | 123715 | 52108 | 2.37 | 58821 | 34079 | 1.73 | 497438 | 240283 | 2.07 |
+| `encoding/base64.StripNewlines` | 8 | 13.85 | 14.16 | 0.98 | 7.387 | 7.384 | 1.00 | 35.68 | 35.65 | 1.00 |
+| `encoding/base64.StripNewlines` | 16 | 18.78 | 16.72 | 1.12 | 12.62 | 6.458 | 1.95 | 61.44 | 17.72 | 3.47 |
+| `encoding/base64.StripNewlines` | 32 | 28.61 | 18.11 | 1.58 | 22.46 | 7.694 | 2.92 | 112.4 | 22.77 | 4.94 |
+| `encoding/base64.StripNewlines` | 64 | 55.69 | 18.99 | 2.93 | 51.69 | 10.15 | 5.09 | 223.0 | 33.04 | 6.75 |
+| `encoding/base64.StripNewlines` | 1024 | 646.8 | 93.40 | 6.93 | 641.8 | 89.88 | 7.14 | 3298 | 350.1 | 9.42 |
+| `encoding/base64.StripNewlines` | 65536 | 40313 | 5062 | 7.96 | 40322 | 5054 | 7.98 | 210238 | 21150 | 9.94 |
+| `encoding/base64.StripNewlines` | lines-1024 | 924.1 | 285.8 | 3.23 | 900.8 | 200.8 | 4.49 | 4620 | 1525 | 3.03 |
+| `encoding/base64.StripNewlines` | lines-65536 | 58316 | 17051 | 3.42 | 66451 | 12990 | 5.12 | 299013 | 94563 | 3.16 |
 
 - Below 64 bytes a version is at most 3 ns slower than the ported code, under loads of 30 to 46: the worst rows are `hex.Encode` of 8 bytes with clang (0.85), the decoding of 8 and 16 characters of hex with clang (0.90, 0.92) and `base64.Encoding.Encode` of 8 bytes with clang (0.93). The loop is the same there; what costs is the start of a function that has both ways in it. The functions reach this with Go's loop written a second time for short data (`docs/QUESTIONS.md`).
 - `base64.Encoding.Encode` of 64 bytes with gcc is at the limit: 1.55 here, and 1.33 to 1.66 in other runs, lower when the processor is shared with more work. The vectors take 60 of the bytes; what is left of the time is the call, the constants and the look at the alphabet. A version with AVX2 from 64 bytes on was no better (1.46 and 1.42 side by side). It stays, since it is 5 to 8 times as fast from 1024 bytes on (`docs/QUESTIONS.md`).
@@ -716,56 +912,57 @@ Measured on the same processor as the table above, at another time and under ano
 
 ## Sums and searches over numbers (step 25.7)
 
-`hash/adler32` adds 16 or 32 bytes at once. `slices` has no body of its own for one type argument, so a generic function asks what its element type is: its size and, for a type of 1 byte, whether it is an integer or a bool, which for a named type it asks of the runtime (`runtime.TypeOf` of a zero value). The versions with vectors are for elements of 1 byte, from 64 on. For every other type, and for shorter slices, Go's loop runs.
+`hash/adler32` adds 16 or 32 bytes at once. `slices` has no body of its own for one type argument, so a generic function asks what its element type is: its size and, for a type of 1 byte, whether it is an integer or a bool, which for a named type it asks of the runtime (`runtime.TypeOf` of a zero value). The versions with vectors are for elements of 1 byte, from 64 on (`hash/adler32`: from 128 bytes). For every other type, and for shorter slices, Go's loop runs.
 
-Measured on: AMD Ryzen 9 6900HX with Radeon Graphics, sixteen processors shared with test suites and other work. Each number is the least of 12 runs of 3ms each, of programs built once for each compiler and run one after the other. The load average of the last minute was between 34 and 42 while they ran.
+Measured again in step 25.10 (see "What step 25.10 measured again").
 
 A case is the number of bytes of the slice. `Index` searches for a value that is not there, `Equal` and `Compare` get equal slices, `IsSorted` a sorted one, and `Compact` one without repeats.
 
 | function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `slices.IndexUint8` | 8 | 15.46 | 19.25 | 0.80 | 9.711 | 11.35 | 0.86 | 43.64 | 43.01 | 1.01 |
-| `slices.IndexUint8` | 64 | 59.64 | 28.88 | 2.07 | 51.83 | 16.57 | 3.13 | 239.9 | 83.94 | 2.86 |
-| `slices.IndexUint8` | 1024 | 747.1 | 41.28 | 18.10 | 753.6 | 31.42 | 23.98 | 3402 | 301.8 | 11.27 |
-| `slices.IndexUint8` | 65536 | 4.882e+04 | 1069 | 45.67 | 4.836e+04 | 1115 | 43.37 | 2.196e+05 | 1.516e+04 | 14.49 |
-| `slices.IndexNamed` | 8 | 14.86 | 20.15 | 0.74 | 9.698 | 11.51 | 0.84 | 42.98 | 44.57 | 0.96 |
-| `slices.IndexNamed` | 64 | 57.19 | 27.96 | 2.05 | 51.36 | 19.99 | 2.57 | 255.2 | 99.15 | 2.57 |
-| `slices.IndexNamed` | 1024 | 751.3 | 41.01 | 18.32 | 706.1 | 31.7 | 22.27 | 3973 | 323 | 12.30 |
-| `slices.IndexNamed` | 65536 | 4.728e+04 | 1131 | 41.80 | 4.627e+04 | 1125 | 41.13 | 2.557e+05 | 1.531e+04 | 16.70 |
-| `slices.CompareUint8` | 8 | 19.44 | 23.25 | 0.84 | 15.39 | 22.86 | 0.67 | 236.8 | 257.2 | 0.92 |
-| `slices.CompareUint8` | 64 | 79.73 | 35.01 | 2.28 | 77.59 | 25.92 | 2.99 | 1777 | 138.7 | 12.81 |
-| `slices.CompareUint8` | 1024 | 1061 | 54.4 | 19.50 | 1093 | 44.86 | 24.36 | 2.897e+04 | 427.2 | 67.81 |
-| `slices.CompareUint8` | 65536 | 6.745e+04 | 1642 | 41.08 | 6.638e+04 | 1558 | 42.61 | 2.003e+06 | 2.497e+04 | 80.22 |
-| `slices.IsSortedUint8` | 8 | 21.18 | 23.21 | 0.91 | 15.3 | 16.02 | 0.96 | 180.1 | 182.3 | 0.99 |
-| `slices.IsSortedUint8` | 64 | 70.09 | 25.96 | 2.70 | 100.5 | 19.49 | 5.16 | 1414 | 123.7 | 11.43 |
-| `slices.IsSortedUint8` | 1024 | 869.6 | 63.23 | 13.75 | 1548 | 40.06 | 38.64 | 2.218e+04 | 626.9 | 35.38 |
-| `slices.IsSortedUint8` | 65536 | 5.505e+04 | 2693 | 20.44 | 1.005e+05 | 2452 | 40.99 | 1.402e+06 | 3.658e+04 | 38.33 |
-| `slices.IsSortedInt8` | 8 | 22.8 | 21.15 | 1.08 | 12.12 | 17.12 | 0.71 | 173.5 | 175.8 | 0.99 |
-| `slices.IsSortedInt8` | 64 | 84.39 | 25.93 | 3.25 | 60.76 | 17.2 | 3.53 | 1280 | 120.7 | 10.60 |
-| `slices.IsSortedInt8` | 1024 | 1127 | 61.97 | 18.19 | 914 | 51.04 | 17.91 | 2.186e+04 | 626.1 | 34.91 |
-| `slices.IsSortedInt8` | 65536 | 6.821e+04 | 2784 | 24.50 | 5.469e+04 | 2680 | 20.41 | 1.394e+06 | 3.586e+04 | 38.87 |
-| `slices.EqualUint8` | 8 | 21.15 | 22.07 | 0.96 | 15.81 | 11.04 | 1.43 | 50.77 | 61.29 | 0.83 |
-| `slices.EqualUint8` | 64 | 104.1 | 25.94 | 4.01 | 99.65 | 9.141 | 10.90 | 326.6 | 82.79 | 3.94 |
-| `slices.EqualUint8` | 1024 | 1477 | 43.84 | 33.69 | 1509 | 26.23 | 57.53 | 4842 | 117.5 | 41.21 |
-| `slices.EqualUint8` | 65536 | 9.104e+04 | 1637 | 55.61 | 9.528e+04 | 1622 | 58.74 | 3.36e+05 | 3009 | 111.67 |
-| `slices.CompactUint8` | 8 | 27.05 | 34.68 | 0.78 | 11.78 | 12.95 | 0.91 | 50.12 | 70.74 | 0.71 |
-| `slices.CompactUint8` | 64 | 108.9 | 36.74 | 2.96 | 52.1 | 18.79 | 2.77 | 356.5 | 116.9 | 3.05 |
-| `slices.CompactUint8` | 1024 | 1571 | 57.88 | 27.14 | 744.7 | 49.58 | 15.02 | 5207 | 526.3 | 9.89 |
-| `slices.CompactUint8` | 65536 | 9.959e+04 | 2078 | 47.93 | 4.726e+04 | 2120 | 22.29 | 3.539e+05 | 2.983e+04 | 11.86 |
-| `slices.ReverseUint8` | 8 | 20.38 | 18.76 | 1.09 | 11.46 | 14.87 | 0.77 | 53.28 | 49.92 | 1.07 |
-| `slices.ReverseUint8` | 64 | 61.54 | 24.74 | 2.49 | 51.14 | 16.8 | 3.04 | 309.3 | 59.85 | 5.17 |
-| `slices.ReverseUint8` | 1024 | 972 | 53.41 | 18.20 | 978.8 | 44.82 | 21.84 | 4835 | 450.2 | 10.74 |
-| `slices.ReverseUint8` | 65536 | 6.186e+04 | 2658 | 23.27 | 6.317e+04 | 2346 | 26.93 | 3.384e+05 | 2.655e+04 | 12.75 |
-| `hash/adler32.Checksum` | 8 | 19.22 | 23.8 | 0.81 | 13.11 | 19.72 | 0.66 | 56.98 | 69.21 | 0.82 |
-| `hash/adler32.Checksum` | 64 | 43.39 | 25.58 | 1.70 | 36.41 | 24.11 | 1.51 | 330.2 | 134 | 2.46 |
-| `hash/adler32.Checksum` | 1024 | 464.6 | 118.9 | 3.91 | 452.3 | 79.66 | 5.68 | 5148 | 689.6 | 7.47 |
-| `hash/adler32.Checksum` | 65536 | 2.783e+04 | 5592 | 4.98 | 3.053e+04 | 4124 | 7.40 | 3.826e+05 | 3.709e+04 | 10.32 |
+| `slices.IndexUint8` | 8 | 12.78 | 15.72 | 0.81 | 4.779 | 5.540 | 0.86 | 26.55 | 26.91 | 0.99 |
+| `slices.IndexUint8` | 64 | 37.58 | 23.42 | 1.60 | 22.79 | 9.540 | 2.39 | 153.4 | 50.37 | 3.05 |
+| `slices.IndexUint8` | 1024 | 333.3 | 33.54 | 9.94 | 327.6 | 20.94 | 15.64 | 2213 | 228.2 | 9.70 |
+| `slices.IndexUint8` | 65536 | 20170 | 688.1 | 29.31 | 20146 | 659.4 | 30.55 | 140687 | 12191 | 11.54 |
+| `slices.IndexNamed` | 8 | 12.64 | 15.71 | 0.80 | 4.640 | 5.465 | 0.85 | 26.17 | 27.40 | 0.96 |
+| `slices.IndexNamed` | 64 | 36.40 | 23.49 | 1.55 | 22.45 | 9.058 | 2.48 | 146.4 | 61.02 | 2.40 |
+| `slices.IndexNamed` | 1024 | 332.0 | 33.55 | 9.90 | 327.9 | 20.92 | 15.67 | 2094 | 237.2 | 8.83 |
+| `slices.IndexNamed` | 65536 | 20157 | 688.0 | 29.30 | 20195 | 659.6 | 30.62 | 133236 | 12177 | 10.94 |
+| `slices.CompareUint8` | 8 | 14.36 | 18.15 | 0.79 | 8.307 | 12.65 | 0.66 | 157.1 | 157.6 | 1.00 |
+| `slices.CompareUint8` | 64 | 49.45 | 29.83 | 1.66 | 42.74 | 20.18 | 2.12 | 1166 | 86.00 | 13.56 |
+| `slices.CompareUint8` | 1024 | 646.7 | 45.61 | 14.18 | 641.5 | 33.55 | 19.12 | 18179 | 288.9 | 62.92 |
+| `slices.CompareUint8` | 65536 | 40274 | 1297 | 31.05 | 40330 | 1287 | 31.34 | 1262246 | 17141 | 73.64 |
+| `slices.IsSortedUint8` | 8 | 17.07 | 17.07 | 1.00 | 8.279 | 9.523 | 0.87 | 107.9 | 110.2 | 0.98 |
+| `slices.IsSortedUint8` | 64 | 51.49 | 22.24 | 2.32 | 43.04 | 9.338 | 4.61 | 822.9 | 79.92 | 10.30 |
+| `slices.IsSortedUint8` | 1024 | 649.5 | 40.07 | 16.21 | 637.9 | 27.27 | 23.39 | 12982 | 517.2 | 25.10 |
+| `slices.IsSortedUint8` | 65536 | 40289 | 1607 | 25.07 | 40291 | 1337 | 30.14 | 839351 | 30227 | 27.77 |
+| `slices.IsSortedInt8` | 8 | 17.10 | 16.97 | 1.01 | 7.766 | 9.648 | 0.80 | 113.7 | 110.8 | 1.03 |
+| `slices.IsSortedInt8` | 64 | 51.51 | 21.48 | 2.40 | 33.02 | 9.235 | 3.58 | 846.2 | 79.98 | 10.58 |
+| `slices.IsSortedInt8` | 1024 | 650.0 | 38.78 | 16.76 | 483.6 | 25.93 | 18.65 | 13421 | 502.3 | 26.72 |
+| `slices.IsSortedInt8` | 65536 | 40339 | 1605 | 25.13 | 30227 | 1281 | 23.60 | 852794 | 30117 | 28.32 |
+| `slices.EqualUint8` | 8 | 16.53 | 16.33 | 1.01 | 7.078 | 7.282 | 0.97 | 37.28 | 37.65 | 0.99 |
+| `slices.EqualUint8` | 64 | 50.59 | 21.17 | 2.39 | 42.47 | 5.852 | 7.26 | 213.1 | 51.00 | 4.18 |
+| `slices.EqualUint8` | 1024 | 640.3 | 36.35 | 17.61 | 636.9 | 20.97 | 30.37 | 3097 | 75.84 | 40.84 |
+| `slices.EqualUint8` | 65536 | 40288 | 1289 | 31.26 | 40300 | 1276 | 31.58 | 207019 | 1864 | 111.06 |
+| `slices.CompactUint8` | 8 | 23.86 | 29.39 | 0.81 | 6.790 | 7.544 | 0.90 | 32.15 | 42.58 | 0.76 |
+| `slices.CompactUint8` | 64 | 49.62 | 30.19 | 1.64 | 24.88 | 10.34 | 2.41 | 222.6 | 82.40 | 2.70 |
+| `slices.CompactUint8` | 1024 | 498.4 | 46.20 | 10.79 | 328.3 | 27.13 | 12.10 | 3349 | 429.7 | 7.79 |
+| `slices.CompactUint8` | 65536 | 30235 | 1390 | 21.75 | 20629 | 1306 | 15.80 | 213570 | 24482 | 8.72 |
+| `slices.ReverseUint8` | 8 | 15.50 | 15.23 | 1.02 | 7.915 | 10.22 | 0.77 | 34.33 | 34.33 | 1.00 |
+| `slices.ReverseUint8` | 64 | 62.45 | 20.54 | 3.04 | 52.98 | 9.607 | 5.51 | 211.6 | 40.30 | 5.25 |
+| `slices.ReverseUint8` | 1024 | 775.4 | 39.28 | 19.74 | 753.1 | 26.26 | 28.68 | 3257 | 279.5 | 11.65 |
+| `slices.ReverseUint8` | 65536 | 50025 | 1503 | 33.28 | 49366 | 1492 | 33.09 | 208486 | 16651 | 12.52 |
+| `hash/adler32.Checksum` | 8 | 16.03 | 19.53 | 0.82 | 7.081 | 9.886 | 0.72 | 37.91 | 44.42 | 0.85 |
+| `hash/adler32.Checksum` | 64 | 33.23 | 36.60 | 0.91 | 22.47 | 26.66 | 0.84 | 256.4 | 263.4 | 0.97 |
+| `hash/adler32.Checksum` | 128 | 52.91 | 26.03 | 2.03 | 42.16 | 14.54 | 2.90 | 504.9 | 131.1 | 3.85 |
+| `hash/adler32.Checksum` | 1024 | 328.4 | 103.5 | 3.17 | 321.3 | 51.43 | 6.25 | 4017 | 540.4 | 7.43 |
+| `hash/adler32.Checksum` | 65536 | 20193 | 4816 | 4.19 | 20206 | 2723 | 7.42 | 343445 | 30441 | 11.28 |
 
 ### Where a row of step 25.7 is not 1.5 times as fast
 
 From 64 bytes on there is none: every version is 1.5 times as fast or more with all three compilers.
 
-In the cases of 8 bytes, which run Go's loop, many versions are slower than the ported code, since what chooses them is in front of the loop and the function is no longer small enough to be written into its caller: `CompactUint8` 0.71, `CompareUint8` 0.67 (clang), `Checksum` 0.66 (clang), `IndexNamed` 0.74, `IsSortedInt8` 0.71 (clang), `ReverseUint8` 0.77 (clang), `IndexUint8` 0.80, `EqualUint8` 0.83. With gcc and clang that is up to 8 ns for a call, natively up to 21 ns under the load of these runs. The versions stay. `docs/QUESTIONS.md` has the question.
+In the cases of 8 bytes, which run Go's loop, many versions are slower than the ported code, by 2 to 5 ns with gcc and clang and up to 11 natively: what chooses them is in front of the loop. `update` of `hash/adler32` begins at 128 bytes (64 before): at 64 it was 1.46 times as fast through gcc. The versions stay. `docs/QUESTIONS.md` has the question.
 
 `IndexNamed` searches a slice of a named type of 1 byte. Its kind is asked of the runtime, which gcc and clang work out when they build the program and which natively costs 15 to 40 ns a call.
 
@@ -833,53 +1030,49 @@ Three other loops for `update` of `hash/adler32` were measured with gcc at 64 by
 
 ## `compress/flate` (step 25.8)
 
-Measured on the same processor as above, at another time and under another load, in the way of step 25.6: the test program of each compiler was built once and the three were run in turns. Each number is the least of 50 runs of 3ms each. The load average was 18.74 32.19 34.47 at the start and 38.21 33.74 34.65 at the end.
+Measured again in step 25.10 (see "What step 25.10 measured again").
 
 A case of `matchLen` is the number of bytes that are the same; `differ-N` are 258 bytes that differ at place N, the usual call. A case of `bulkHash4` and of the tables that are moved down is bytes. A case of `bitLength` and `canEncodeLen` is symbols. `canReuse` and `EstimatedBits` have the tables of a block, whose sizes are fixed.
 
 | function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `compress/flate.matchLen` | differ-3 | 40.19 | 19.79 | 2.03 | 7.369 | 8.322 | 0.89 | 56.99 | 59.68 | 0.95 |
-| `compress/flate.matchLen` | differ-20 | 79.97 | 19.72 | 4.06 | 7.729 | 7.381 | 1.05 | 144.3 | 87.43 | 1.65 |
-| `compress/flate.matchLen` | 8 | 39.47 | 19.68 | 2.01 | 7.366 | 6.461 | 1.14 | 72.70 | 81.41 | 0.89 |
-| `compress/flate.matchLen` | 16 | 59.61 | 38.06 | 1.57 | 7.072 | 11.03 | 0.64 | 117.8 | 122.8 | 0.96 |
-| `compress/flate.matchLen` | 32 | 98.35 | 19.71 | 4.99 | 9.548 | 7.028 | 1.36 | 203.2 | 82.32 | 2.47 |
-| `compress/flate.matchLen` | 64 | 179.6 | 20.09 | 8.94 | 14.51 | 7.995 | 1.81 | 377.4 | 94.85 | 3.98 |
-| `compress/flate.matchLen` | 258 | 658.7 | 38.27 | 17.21 | 44.93 | 25.74 | 1.75 | 1390 | 154.2 | 9.01 |
-| `compress/flate.matchLen` | 1024 | 2575 | 54.43 | 47.31 | 168.5 | 42.62 | 3.95 | 5393 | 282.6 | 19.08 |
-| `compress/flate.matchLen` | 65536 | 163636 | 1658 | 98.69 | 13075 | 1590 | 8.22 | 348234 | 11239 | 30.98 |
-| `compress/flate.bulkHash4` | 8 | 20.48 | 24.15 | 0.85 | 8.593 | 11.96 | 0.72 | 62.53 | 62.67 | 1.00 |
-| `compress/flate.bulkHash4` | 16 | 28.01 | 29.62 | 0.95 | 17.12 | 19.99 | 0.86 | 119.6 | 118.8 | 1.01 |
-| `compress/flate.bulkHash4` | 32 | 43.49 | 41.82 | 1.04 | 30.77 | 25.59 | 1.20 | 230.9 | 129.9 | 1.78 |
-| `compress/flate.bulkHash4` | 64 | 75.65 | 54.85 | 1.38 | 62.67 | 41.90 | 1.50 | 451.9 | 197.8 | 2.28 |
-| `compress/flate.bulkHash4` | 258 | 272.4 | 71.68 | 3.80 | 263.0 | 59.77 | 4.40 | 1784 | 425.1 | 4.20 |
-| `compress/flate.bulkHash4` | 1024 | 1045 | 147.3 | 7.09 | 1033 | 123.0 | 8.40 | 7020 | 1274 | 5.51 |
-| `compress/flate.bulkHash4` | 65536 | 66212 | 7097 | 9.33 | 66133 | 5492 | 12.04 | 470922 | 80887 | 5.82 |
-| `compress/flate.bitLength` | 19 | 23.63 | 24.13 | 0.98 | 14.92 | 14.70 | 1.01 | 132.5 | 137.2 | 0.97 |
-| `compress/flate.bitLength` | 30 | 28.82 | 29.06 | 0.99 | 22.66 | 22.36 | 1.01 | 199.1 | 203.3 | 0.98 |
-| `compress/flate.bitLength` | 128 | 93.83 | 60.24 | 1.56 | 95.53 | 35.71 | 2.68 | 790.5 | 235.1 | 3.36 |
-| `compress/flate.bitLength` | 286 | 190.2 | 115.8 | 1.64 | 203.4 | 74.81 | 2.72 | 1739 | 510.6 | 3.41 |
-| `compress/flate.canEncodeLen` | 19 | 26.30 | 26.64 | 0.99 | 16.85 | 17.59 | 0.96 | 180.5 | 185.7 | 0.97 |
-| `compress/flate.canEncodeLen` | 30 | 33.61 | 33.79 | 0.99 | 26.56 | 25.44 | 1.04 | 273.5 | 277.7 | 0.98 |
-| `compress/flate.canEncodeLen` | 128 | 107.1 | 66.30 | 1.62 | 103.8 | 50.71 | 2.05 | 1104 | 317.0 | 3.48 |
-| `compress/flate.canEncodeLen` | 286 | 221.5 | 131.3 | 1.69 | 216.9 | 108.9 | 1.99 | 2432 | 683.7 | 3.56 |
-| `compress/flate.canReuse` | tables | 210.1 | 83.58 | 2.51 | 146.2 | 36.58 | 4.00 | 1867 | 538.9 | 3.46 |
-| `compress/flate.tokens.EstimatedBits` | tables | 824.6 | 450.3 | 1.83 | 753.4 | 420.2 | 1.79 | 12793 | 4535 | 2.82 |
-| `compress/flate.shiftTable` | 64 | 21.35 | 25.09 | 0.85 | 5.266 | 8.540 | 0.62 | 83.14 | 86.77 | 0.96 |
-| `compress/flate.shiftTable` | 1024 | 149.6 | 155.3 | 0.96 | 26.46 | 31.05 | 0.85 | 1107 | 1119 | 0.99 |
-| `compress/flate.shiftTable` | 4096 | 546.2 | 90.96 | 6.00 | 101.2 | 63.09 | 1.60 | 4358 | 1101 | 3.96 |
-| `compress/flate.shiftTable` | 65536 | 8769 | 1377 | 6.37 | 1502 | 1336 | 1.12 | 70930 | 17269 | 4.11 |
-| `compress/flate.shiftTable` | 131072 | 17399 | 2727 | 6.38 | 2984 | 2651 | 1.13 | 144672 | 34991 | 4.13 |
-| `compress/flate.shiftPairTable` | 64 | 22.32 | 26.15 | 0.85 | 6.214 | 9.033 | 0.69 | 67.73 | 69.74 | 0.97 |
-| `compress/flate.shiftPairTable` | 1024 | 111.5 | 114.4 | 0.97 | 47.20 | 51.91 | 0.91 | 882.1 | 903.8 | 0.98 |
-| `compress/flate.shiftPairTable` | 4096 | 382.5 | 388.0 | 0.99 | 177.9 | 190.7 | 0.93 | 3576 | 3591 | 1.00 |
-| `compress/flate.shiftPairTable` | 65536 | 5974 | 1199 | 4.98 | 2724 | 1120 | 2.43 | 56731 | 21165 | 2.68 |
-| `compress/flate.shiftPairTable` | 131072 | 11875 | 2367 | 5.02 | 5431 | 2319 | 2.34 | 115857 | 43186 | 2.68 |
-| `compress/flate.shiftChain` | 64 | 24.98 | 27.76 | 0.90 | 5.026 | 8.722 | 0.58 | 112.7 | 117.3 | 0.96 |
-| `compress/flate.shiftChain` | 1024 | 172.5 | 175.8 | 0.98 | 26.14 | 30.76 | 0.85 | 1506 | 1511 | 1.00 |
-| `compress/flate.shiftChain` | 4096 | 644.7 | 72.09 | 8.94 | 101.0 | 58.13 | 1.74 | 5941 | 881.5 | 6.74 |
-| `compress/flate.shiftChain` | 65536 | 10140 | 1196 | 8.48 | 1552 | 1214 | 1.28 | 96415 | 13818 | 6.98 |
-| `compress/flate.shiftChain` | 131072 | 20208 | 1576 | 12.82 | 3070 | 1594 | 1.93 | 197572 | 28025 | 7.05 |
+| `compress/flate.matchLen` | differ-3 | 37.82 | 20.12 | 1.88 | 7.383 | 8.315 | 0.89 | 57.49 | 59.40 | 0.97 |
+| `compress/flate.matchLen` | differ-20 | 77.52 | 19.81 | 3.91 | 7.823 | 7.318 | 1.07 | 142.5 | 87.78 | 1.62 |
+| `compress/flate.matchLen` | 8 | 37.51 | 19.71 | 1.90 | 7.381 | 8.618 | 0.86 | 73.12 | 81.44 | 0.90 |
+| `compress/flate.matchLen` | 16 | 57.23 | 38.13 | 1.50 | 7.086 | 10.95 | 0.65 | 116.1 | 124.3 | 0.93 |
+| `compress/flate.matchLen` | 32 | 97.11 | 19.86 | 4.89 | 9.547 | 6.602 | 1.45 | 200.9 | 77.33 | 2.60 |
+| `compress/flate.matchLen` | 64 | 177.7 | 20.38 | 8.72 | 14.47 | 8.315 | 1.74 | 363.7 | 95.36 | 3.81 |
+| `compress/flate.matchLen` | 258 | 659.3 | 37.28 | 17.69 | 44.97 | 25.61 | 1.76 | 1340 | 152.4 | 8.79 |
+| `compress/flate.matchLen` | 1024 | 2579 | 54.05 | 47.72 | 168.0 | 42.97 | 3.91 | 5236 | 292.8 | 17.88 |
+| `compress/flate.matchLen` | 65536 | 164388 | 1622 | 101.35 | 11764 | 1587 | 7.41 | 332128 | 12053 | 27.56 |
+| `compress/flate.bulkHash4` | 8 | 19.07 | 22.55 | 0.85 | 8.592 | 11.50 | 0.75 | 61.43 | 62.60 | 0.98 |
+| `compress/flate.bulkHash4` | 16 | 26.72 | 30.11 | 0.89 | 16.46 | 20.25 | 0.81 | 117.9 | 118.3 | 1.00 |
+| `compress/flate.bulkHash4` | 32 | 42.97 | 46.27 | 0.93 | 30.76 | 36.43 | 0.84 | 227.2 | 227.0 | 1.00 |
+| `compress/flate.bulkHash4` | 64 | 75.48 | 79.38 | 0.95 | 62.89 | 68.82 | 0.91 | 450.8 | 444.6 | 1.01 |
+| `compress/flate.bulkHash4` | 128 | 140.6 | 58.38 | 2.41 | 132.3 | 47.29 | 2.80 | 886.5 | 272.3 | 3.26 |
+| `compress/flate.bulkHash4` | 258 | 273.1 | 69.35 | 3.94 | 263.4 | 59.31 | 4.44 | 1769 | 426.7 | 4.15 |
+| `compress/flate.bulkHash4` | 1024 | 1046 | 147.3 | 7.10 | 1034 | 119.3 | 8.67 | 6998 | 1319 | 5.31 |
+| `compress/flate.bulkHash4` | 65536 | 66297 | 7135 | 9.29 | 66003 | 5986 | 11.03 | 444433 | 79046 | 5.62 |
+| `compress/flate.bitLength` | 19 | 23.68 | 24.08 | 0.98 | 14.95 | 16.01 | 0.93 | 132.9 | 138.0 | 0.96 |
+| `compress/flate.bitLength` | 30 | 29.10 | 29.16 | 1.00 | 22.47 | 23.44 | 0.96 | 197.5 | 202.7 | 0.97 |
+| `compress/flate.bitLength` | 128 | 93.91 | 60.52 | 1.55 | 94.86 | 35.40 | 2.68 | 776.0 | 236.8 | 3.28 |
+| `compress/flate.bitLength` | 286 | 190.7 | 115.6 | 1.65 | 204.2 | 74.45 | 2.74 | 1702 | 516.6 | 3.29 |
+| `compress/flate.canEncodeLen` | 19 | 26.41 | 26.68 | 0.99 | 16.66 | 19.12 | 0.87 | 177.6 | 182.6 | 0.97 |
+| `compress/flate.canEncodeLen` | 30 | 33.63 | 33.92 | 0.99 | 25.17 | 28.78 | 0.87 | 269.4 | 275.1 | 0.98 |
+| `compress/flate.canEncodeLen` | 128 | 107.1 | 66.19 | 1.62 | 103.6 | 50.78 | 2.04 | 1095 | 310.2 | 3.53 |
+| `compress/flate.canEncodeLen` | 286 | 222.8 | 131.2 | 1.70 | 217.0 | 108.9 | 1.99 | 2422 | 676.4 | 3.58 |
+| `compress/flate.canReuse` | tables | 218.2 | 83.69 | 2.61 | 145.6 | 36.69 | 3.97 | 1851 | 536.1 | 3.45 |
+| `compress/flate.tokens.EstimatedBits` | tables | 826.4 | 451.9 | 1.83 | 753.3 | 419.5 | 1.80 | 12496 | 4477 | 2.79 |
+| `compress/flate.shiftPairTable` | 64 | 19.63 | 25.06 | 0.78 | 5.455 | 8.313 | 0.66 | 64.91 | 67.78 | 0.96 |
+| `compress/flate.shiftPairTable` | 1024 | 112.3 | 117.0 | 0.96 | 49.66 | 51.22 | 0.97 | 877.8 | 881.7 | 1.00 |
+| `compress/flate.shiftPairTable` | 4096 | 380.6 | 390.4 | 0.97 | 175.7 | 188.2 | 0.93 | 3478 | 3480 | 1.00 |
+| `compress/flate.shiftPairTable` | 65536 | 5972 | 1152 | 5.18 | 2723 | 1130 | 2.41 | 55956 | 20967 | 2.67 |
+| `compress/flate.shiftPairTable` | 131072 | 11892 | 2254 | 5.28 | 5433 | 2252 | 2.41 | 111776 | 42159 | 2.65 |
+| `compress/flate.shiftPrevTable` | 64 | 21.34 | 26.89 | 0.79 | 4.407 | 7.257 | 0.61 | 65.23 | 73.32 | 0.89 |
+| `compress/flate.shiftPrevTable` | 1024 | 135.1 | 140.4 | 0.96 | 28.63 | 31.13 | 0.92 | 878.8 | 881.9 | 1.00 |
+| `compress/flate.shiftPrevTable` | 4096 | 484.1 | 486.9 | 0.99 | 113.5 | 116.3 | 0.98 | 3479 | 3505 | 0.99 |
+| `compress/flate.shiftPrevTable` | 65536 | 7560 | 923.6 | 8.19 | 1700 | 916.6 | 1.85 | 55839 | 16778 | 3.33 |
+| `compress/flate.shiftPrevTable` | 131072 | 15070 | 1809 | 8.33 | 3388 | 1812 | 1.87 | 111879 | 33574 | 3.33 |
 
 A whole `Writer`, which is what the versions are for: 200000 bytes of text (sixteen words and some other bytes), ms, with `-no-simd` and with the vectors, the least of 15 runs of 100ms, load 25 to 35. `-no-simd` turns off the vectors of every package, and of this one almost all the time is its own.
 
@@ -893,10 +1086,10 @@ A whole `Writer`, which is what the versions are for: 200000 bytes of text (sixt
 What the rows say:
 
 - `matchLen` below 64 bytes is slower than the ported code in some rows, through clang by at most 4 ns (7 become 11 for 16 bytes) and natively by at most 9 (73 become 81 for 8 bytes, which is met only at the end of a block; `differ-3`, the usual call, goes from 57 to 60). The first 8 bytes are compared as before; what costs is the size of the function.
-- `bulkHash4` of 64 bytes through gcc is 1.38 here and 1.5 to 1.9 in other runs. Below 32 bytes the callers take `bulkHash4Generic`, so the 8 and 16 byte rows are not what a program does: they are the price of one more call in the benchmark, up to 4 ns.
+- `bulkHash4` begins at 128 bytes: at 64 it was 1.42 times as fast through gcc. Below 128 the callers take `bulkHash4Generic`, so the rows below are that loop, and what the compiler makes of the benchmark around it.
 - `bitLength` and `canEncodeLen` take the vectors from 128 symbols, which only the table of the literals has (257 to 286). At 64 symbols `canEncodeLen` was 1.3 to 1.4 times as fast through gcc and clang and `bitLength` 1.5 through gcc, and at 32 neither was more than 1.1 times as fast through gcc. The tables of the offsets (30) and of the code lengths (19) take the ported loop.
-- The tables are moved down with vectors from 1024 entries on, and a compressor has 32768 and more. Shorter ones take the ported loop, after one test that costs up to 4 ns.
-- **Where the rule is missed.** Through clang, which makes vectors of the ported loop itself, `shiftTable` is 1.1 times as fast at the size of the tables and `shiftChain` 1.3 to 1.9; `shiftPairTable` 2.3. Through gcc they are 5 to 13 times as fast and natively 2.7 to 7, so they stay (`docs/QUESTIONS.md`). All three run rarely: the tables of the levels 1 to 6 are moved once in 2 GB of input, the chains of the levels 7 to 9 once in 256 MB.
+- The tables of the levels 3, 5 and 6 (`shiftPrevTable`, `shiftPairTable`) are moved down with vectors from 1024 entries on, and a compressor has 32768 and more: 1.9 to 8 times as fast. Shorter ones take the ported loop, after one test that costs up to 4 ns.
+- `shiftTable` and `shiftChain` have no version. clang makes vectors of the two ported loops itself, and at the sizes of the tables the versions were not 1.5 times as fast ("Step 25.10: tried and not kept").
 
 With AVX2 and without it (turned off in the source), ns at 65536 bytes, without and with. The load was 44 in the run without and 19 in the run with.
 
@@ -904,9 +1097,7 @@ With AVX2 and without it (turned off in the source), ns at 65536 bytes, without 
 |---|---|---|---|
 | `matchLen` | 6660, 1642 | 7406, 1597 | 34624, 11337 |
 | `bulkHash4` | 15592, 7133 | 15640, 6113 | 172994, 81385 |
-| `shiftTable` | 3094, 1378 | 2983, 1327 | 39899, 17063 |
 | `shiftPairTable` | 5322, 1193 | 5679, 1153 | 47097, 21220 |
-| `shiftChain` | 2810, 1203 | 3415, 1220 | 37462, 13770 |
 
 `canReuse`, `bitLength`, `canEncodeLen` and `EstimatedBits` have no version with AVX2: they run once in a block over at most 286 counts.
 
@@ -1087,3 +1278,610 @@ The rounds alone, with the words given, are 1.6 to 2.0 times as fast as the whol
 - **The permutation of SHA-3** (`keccakF1600Generic`): its 25 words of 64 bits are each rotated by a count of their own, and `simd` shifts all elements of a vector by one count. Four states at once would gain, which the package has no function for.
 - **`ConstantTimeLessOrEqBytes`**: the borrow of a subtraction goes from each word to the next.
 - **`simpleUpdate` of `hash/crc32`**, for other polynomials than IEEE and Castagnoli: it is given a table and not the constants of the folding, which would be made at each call, some 1,000 steps of a shift register, the work of 1,000 bytes of the ported loop. `simplePopulateTable` and `slicingPopulateTable` run once for a table; `hasMagic` compares 4 bytes.
+
+## The rest of the library (step 25.10)
+
+The versions that no step before had named: step 25.10 went through the functions that the `PORT.md` files list. Each is measured against the ported loop. The benchmarks are in the `simd_test.vare` of each package.
+
+Measured again in step 25.10 (see "What step 25.10 measured again").
+
+A case is the number of bytes. The cases `Dense` have a byte that needs something in every 8, and `ShortLines` and `ShortCells` lines and cells of a few bytes, which take the ported loop: there both columns are the same.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `archive/tar.ComputeChecksum` | 512 | 480.3 | 34.85 | 13.78 | 244.0 | 29.92 | 8.16 | 1476 | 256.1 | 5.76 |
+| `archive/tar.IsASCII` | 8 | 8.605 | 9.533 | 0.90 | 12.30 | 10.46 | 1.18 | 45.15 | 49.11 | 0.92 |
+| `archive/tar.IsASCII` | 64 | 48.28 | 25.08 | 1.93 | 82.06 | 23.96 | 3.42 | 298.5 | 71.54 | 4.17 |
+| `archive/tar.IsASCII` | 1024 | 638.3 | 65.48 | 9.75 | 1267 | 75.17 | 16.86 | 4528 | 390.3 | 11.60 |
+| `archive/tar.IsASCII` | 65536 | 40319 | 2563 | 15.73 | 80643 | 3508 | 22.99 | 290577 | 20826 | 13.95 |
+| `archive/zip.FindSignatureInBlock` | 8 | 17.84 | 18.27 | 0.98 | 10.03 | 11.38 | 0.88 | 50.15 | 51.07 | 0.98 |
+| `archive/zip.FindSignatureInBlock` | 64 | 58.94 | 62.22 | 0.95 | 46.90 | 52.00 | 0.90 | 287.5 | 285.1 | 1.01 |
+| `archive/zip.FindSignatureInBlock` | 128 | 98.07 | 47.73 | 2.05 | 76.96 | 33.68 | 2.29 | 541.1 | 170.9 | 3.17 |
+| `archive/zip.FindSignatureInBlock` | 1024 | 649.0 | 85.50 | 7.59 | 510.4 | 56.26 | 9.07 | 4161 | 504.3 | 8.25 |
+| `archive/zip.FindSignatureInBlock` | 65536 | 40372 | 2889 | 13.97 | 37862 | 1832 | 20.67 | 266153 | 24527 | 10.85 |
+| `archive/zip.DetectUTF8` | 8 | 28.59 | 28.28 | 1.01 | 15.37 | 15.37 | 1.00 | 147.7 | 147.9 | 1.00 |
+| `archive/zip.DetectUTF8` | 64 | 206.0 | 10.46 | 19.69 | 100.0 | 7.696 | 12.99 | 1106 | 43.36 | 25.51 |
+| `archive/zip.DetectUTF8` | 128 | 402.8 | 14.16 | 28.45 | 189.8 | 11.39 | 16.66 | 2190 | 56.86 | 38.52 |
+| `archive/zip.DetectUTF8` | 1024 | 3158 | 65.85 | 47.96 | 1442 | 68.98 | 20.90 | 17397 | 277.7 | 62.65 |
+| `archive/zip.DetectUTF8` | 65536 | 201571 | 3795 | 53.11 | 92062 | 3792 | 24.28 | 1112754 | 15801 | 70.42 |
+| `compress/bzip2.UpdateCRC` | 8 | 10.38 | 11.58 | 0.90 | 9.234 | 10.22 | 0.90 | 32.75 | 59.38 | 0.55 |
+| `compress/bzip2.UpdateCRC` | 64 | 148.8 | 84.75 | 1.76 | 145.8 | 70.81 | 2.06 | 240.5 | 150.8 | 1.59 |
+| `compress/bzip2.UpdateCRC` | 1024 | 2806 | 132.5 | 21.18 | 2807 | 130.4 | 21.53 | 3804 | 424.7 | 8.96 |
+| `compress/bzip2.UpdateCRC` | 65536 | 181273 | 5133 | 35.32 | 181751 | 5139 | 35.37 | 243527 | 19065 | 12.77 |
+| `compress/lzw.IndexAbove` | 8 | 12.42 | 12.73 | 0.98 | 4.426 | 5.777 | 0.77 | 24.35 | 33.69 | 0.72 |
+| `compress/lzw.IndexAbove` | 64 | 35.69 | 15.21 | 2.35 | 23.35 | 5.847 | 3.99 | 129.3 | 44.60 | 2.90 |
+| `compress/lzw.IndexAbove` | 1024 | 331.2 | 45.44 | 7.29 | 326.5 | 28.93 | 11.29 | 1801 | 300.3 | 6.00 |
+| `compress/lzw.IndexAbove` | 65536 | 20180 | 2227 | 9.06 | 20165 | 1587 | 12.71 | 114048 | 17186 | 6.64 |
+| `encoding/base32.Encode` | 8 | 18.21 | 18.22 | 1.00 | 18.07 | 18.15 | 1.00 | 65.70 | 65.30 | 1.01 |
+| `encoding/base32.Encode` | 64 | 48.41 | 48.58 | 1.00 | 53.20 | 53.18 | 1.00 | 396.1 | 397.7 | 1.00 |
+| `encoding/base32.Encode` | 128 | 85.80 | 48.78 | 1.76 | 95.06 | 44.66 | 2.13 | 801.5 | 265.3 | 3.02 |
+| `encoding/base32.Encode` | 256 | 158.5 | 76.05 | 2.08 | 177.9 | 67.77 | 2.63 | 1576 | 437.5 | 3.60 |
+| `encoding/base32.Encode` | 1024 | 606.4 | 243.4 | 2.49 | 680.0 | 216.9 | 3.14 | 6150 | 1490 | 4.13 |
+| `encoding/base32.Encode` | 65536 | 37733 | 14189 | 2.66 | 42324 | 12159 | 3.48 | 395121 | 87610 | 4.51 |
+| `encoding/base32.Decode` | 8 | 26.36 | 25.67 | 1.03 | 18.41 | 18.52 | 0.99 | 118.0 | 118.1 | 1.00 |
+| `encoding/base32.Decode` | 64 | 96.21 | 35.39 | 2.72 | 74.29 | 27.12 | 2.74 | 803.5 | 202.1 | 3.98 |
+| `encoding/base32.Decode` | 128 | 174.2 | 47.55 | 3.66 | 138.3 | 37.27 | 3.71 | 1582 | 317.0 | 4.99 |
+| `encoding/base32.Decode` | 256 | 329.5 | 72.38 | 4.55 | 272.7 | 58.20 | 4.69 | 3126 | 546.4 | 5.72 |
+| `encoding/base32.Decode` | 1024 | 1268 | 223.2 | 5.68 | 1040 | 189.3 | 5.49 | 12445 | 1924 | 6.47 |
+| `encoding/base32.Decode` | 65536 | 80047 | 12781 | 6.26 | 65763 | 10763 | 6.11 | 796262 | 117995 | 6.75 |
+| `encoding/base32.HasNewlines` | 8 | 16.62 | 16.62 | 1.00 | 7.188 | 7.156 | 1.00 | 34.98 | 34.35 | 1.02 |
+| `encoding/base32.HasNewlines` | 64 | 50.11 | 21.94 | 2.28 | 33.35 | 8.315 | 4.01 | 200.5 | 62.41 | 3.21 |
+| `encoding/base32.HasNewlines` | 128 | 80.43 | 24.11 | 3.34 | 72.92 | 12.44 | 5.86 | 380.3 | 91.49 | 4.16 |
+| `encoding/base32.HasNewlines` | 256 | 138.9 | 26.79 | 5.18 | 131.9 | 15.70 | 8.40 | 747.2 | 146.0 | 5.12 |
+| `encoding/base32.HasNewlines` | 1024 | 492.8 | 62.25 | 7.92 | 486.3 | 45.23 | 10.75 | 2916 | 476.8 | 6.12 |
+| `encoding/base32.HasNewlines` | 65536 | 30263 | 3173 | 9.54 | 30227 | 2533 | 11.93 | 186137 | 28346 | 6.57 |
+| `encoding/base32.StripNewlines` | 8 | 17.15 | 17.09 | 1.00 | 11.06 | 11.07 | 1.00 | 43.66 | 44.15 | 0.99 |
+| `encoding/base32.StripNewlines` | 64 | 58.70 | 23.79 | 2.47 | 55.46 | 14.35 | 3.86 | 258.6 | 62.55 | 4.13 |
+| `encoding/base32.StripNewlines` | 128 | 105.8 | 37.73 | 2.80 | 100.9 | 27.10 | 3.72 | 513.0 | 167.6 | 3.06 |
+| `encoding/base32.StripNewlines` | 256 | 202.0 | 77.68 | 2.60 | 194.7 | 51.46 | 3.78 | 1011 | 376.3 | 2.69 |
+| `encoding/base32.StripNewlines` | 1024 | 759.9 | 301.3 | 2.52 | 816.0 | 184.5 | 4.42 | 3994 | 1491 | 2.68 |
+| `encoding/base32.StripNewlines` | 65536 | 47821 | 18729 | 2.55 | 46975 | 10952 | 4.29 | 259871 | 96031 | 2.71 |
+| `encoding/binary.DecodeValues` | 8 | 55.27 | 57.38 | 0.96 | 38.00 | 38.55 | 0.99 | 200.2 | 201.6 | 0.99 |
+| `encoding/binary.DecodeValues` | 64 | 216.2 | 52.65 | 4.11 | 185.9 | 30.23 | 6.15 | 431.1 | 195.7 | 2.20 |
+| `encoding/binary.DecodeValues` | 1024 | 2802 | 99.26 | 28.23 | 2699 | 68.16 | 39.60 | 4163 | 605.7 | 6.87 |
+| `encoding/binary.DecodeValues` | 65536 | 176517 | 3227 | 54.70 | 171441 | 2574 | 66.60 | 254307 | 27071 | 9.39 |
+| `encoding/csv.FieldNeedsQuotes` | 8 | 7.680 | 8.931 | 0.86 | 7.071 | 7.697 | 0.92 | 60.38 | 66.45 | 0.91 |
+| `encoding/csv.FieldNeedsQuotes` | 64 | 47.96 | 10.77 | 4.45 | 46.77 | 8.000 | 5.85 | 427.6 | 59.92 | 7.14 |
+| `encoding/csv.FieldNeedsQuotes` | 1024 | 638.2 | 75.39 | 8.47 | 636.9 | 78.16 | 8.15 | 6705 | 370.1 | 18.12 |
+| `encoding/csv.FieldNeedsQuotes` | 65536 | 40330 | 4424 | 9.12 | 40319 | 4421 | 9.12 | 424472 | 20906 | 20.30 |
+| `encoding/pem.RemoveSpacesAndTabs` | 8 | 13.42 | 14.25 | 0.94 | 8.028 | 9.222 | 0.87 | 40.98 | 44.82 | 0.91 |
+| `encoding/pem.RemoveSpacesAndTabs` | 64 | 55.99 | 56.99 | 0.98 | 51.02 | 52.32 | 0.98 | 279.3 | 260.0 | 1.07 |
+| `encoding/pem.RemoveSpacesAndTabs` | 128 | 96.54 | 47.94 | 2.01 | 99.48 | 31.86 | 3.12 | 541.7 | 239.0 | 2.27 |
+| `encoding/pem.RemoveSpacesAndTabs` | 1024 | 740.6 | 313.1 | 2.37 | 831.9 | 186.9 | 4.45 | 4096 | 1567 | 2.61 |
+| `encoding/pem.RemoveSpacesAndTabs` | 65536 | 47652 | 18729 | 2.54 | 47083 | 10750 | 4.38 | 261713 | 97054 | 2.70 |
+| `fmt.Hex` | 8 | 133.4 | 136.8 | 0.98 | 129.1 | 131.1 | 0.98 | 771.1 | 773.2 | 1.00 |
+| `fmt.Hex` | 64 | 418.5 | 129.5 | 3.23 | 395.4 | 104.3 | 3.79 | 1912 | 771.1 | 2.48 |
+| `fmt.Hex` | 1024 | 6218 | 1802 | 3.45 | 5894 | 1443 | 4.08 | 23078 | 4878 | 4.73 |
+| `fmt.Hex` | 65536 | 421536 | 142120 | 2.97 | 401556 | 117214 | 3.43 | 1519953 | 356441 | 4.26 |
+| `hash/crc64.Checksum` | 8 | 30.45 | 30.56 | 1.00 | 30.29 | 30.30 | 1.00 | 73.17 | 73.26 | 1.00 |
+| `hash/crc64.Checksum` | 64 | 238.8 | 240.3 | 0.99 | 135.7 | 135.7 | 1.00 | 711.1 | 707.9 | 1.00 |
+| `hash/crc64.Checksum` | 128 | 355.5 | 153.3 | 2.32 | 174.1 | 109.0 | 1.60 | 969.3 | 539.7 | 1.80 |
+| `hash/crc64.Checksum` | 1024 | 1983 | 209.4 | 9.47 | 685.5 | 167.3 | 4.10 | 4379 | 800.4 | 5.47 |
+| `hash/crc64.Checksum` | 65536 | 119250 | 5193 | 22.96 | 37682 | 5158 | 7.31 | 249235 | 19131 | 13.03 |
+| `internal/httpguts.ValidHeaderFieldValue` | 8 | 6.624 | 8.001 | 0.83 | 7.377 | 9.524 | 0.77 | 76.77 | 77.04 | 1.00 |
+| `internal/httpguts.ValidHeaderFieldValue` | 64 | 39.72 | 9.536 | 4.17 | 46.79 | 7.860 | 5.95 | 523.0 | 39.58 | 13.21 |
+| `internal/httpguts.ValidHeaderFieldValue` | 1024 | 483.0 | 64.93 | 7.44 | 637.2 | 68.91 | 9.25 | 8052 | 256.0 | 31.45 |
+| `internal/httpguts.ValidHeaderFieldValue` | 65536 | 30238 | 3794 | 7.97 | 40310 | 3793 | 10.63 | 515731 | 14544 | 35.46 |
+| `log/slog.NeedsQuoting` | 8 | 9.529 | 9.539 | 1.00 | 12.00 | 11.99 | 1.00 | 51.43 | 50.66 | 1.02 |
+| `log/slog.NeedsQuoting` | 64 | 50.11 | 11.70 | 4.28 | 63.62 | 8.923 | 7.13 | 359.8 | 49.95 | 7.20 |
+| `log/slog.NeedsQuoting` | 1024 | 640.5 | 76.34 | 8.39 | 955.2 | 70.20 | 13.61 | 5500 | 314.1 | 17.51 |
+| `log/slog.NeedsQuoting` | 65536 | 40314 | 4427 | 9.11 | 60444 | 3795 | 15.93 | 351194 | 17712 | 19.83 |
+| `mime/quotedprintable.Writer` | 8 | 67.46 | 69.47 | 0.97 | 52.18 | 51.22 | 1.02 | 177.7 | 182.2 | 0.98 |
+| `mime/quotedprintable.Writer` | 64 | 221.7 | 221.3 | 1.00 | 211.1 | 211.2 | 1.00 | 850.3 | 852.7 | 1.00 |
+| `mime/quotedprintable.Writer` | 96 | 330.4 | 191.9 | 1.72 | 322.6 | 165.5 | 1.95 | 1292 | 654.7 | 1.97 |
+| `mime/quotedprintable.Writer` | 128 | 416.8 | 252.9 | 1.65 | 411.5 | 227.9 | 1.81 | 1671 | 892.6 | 1.87 |
+| `mime/quotedprintable.Writer` | 1024 | 3037 | 1211 | 2.51 | 3089 | 1181 | 2.62 | 12888 | 4643 | 2.78 |
+| `mime/quotedprintable.Writer` | 65536 | 191687 | 70579 | 2.72 | 196968 | 69431 | 2.84 | 826330 | 274719 | 3.01 |
+| `mime/quotedprintable.WriterDense` | 8 | 67.61 | 68.20 | 0.99 | 52.68 | 52.56 | 1.00 | 186.6 | 186.8 | 1.00 |
+| `mime/quotedprintable.WriterDense` | 64 | 256.0 | 256.9 | 1.00 | 266.1 | 265.5 | 1.00 | 1106 | 1108 | 1.00 |
+| `mime/quotedprintable.WriterDense` | 96 | 352.3 | 352.6 | 1.00 | 370.8 | 373.8 | 0.99 | 1595 | 1601 | 1.00 |
+| `mime/quotedprintable.WriterDense` | 128 | 465.6 | 469.9 | 0.99 | 497.3 | 502.2 | 0.99 | 2137 | 2141 | 1.00 |
+| `mime/quotedprintable.WriterDense` | 1024 | 3444 | 3454 | 1.00 | 3698 | 3707 | 1.00 | 16684 | 16683 | 1.00 |
+| `mime/quotedprintable.WriterDense` | 65536 | 219971 | 219132 | 1.00 | 239239 | 238773 | 1.00 | 1066787 | 1068433 | 1.00 |
+| `net/http.StringContainsCTLByte` | 8 | 9.220 | 8.639 | 1.07 | 6.745 | 9.832 | 0.69 | 35.05 | 36.03 | 0.97 |
+| `net/http.StringContainsCTLByte` | 64 | 48.86 | 24.85 | 1.97 | 41.16 | 18.02 | 2.28 | 235.0 | 79.95 | 2.94 |
+| `net/http.StringContainsCTLByte` | 1024 | 638.9 | 58.66 | 10.89 | 636.2 | 49.69 | 12.80 | 3524 | 235.6 | 14.96 |
+| `net/http.StringContainsCTLByte` | 65536 | 40270 | 1934 | 20.82 | 40277 | 1613 | 24.97 | 224541 | 9871 | 22.75 |
+| `net/http.HexEscapeNonASCII` | 8 | 7.268 | 8.617 | 0.84 | 7.378 | 7.385 | 1.00 | 25.40 | 27.24 | 0.93 |
+| `net/http.HexEscapeNonASCII` | 64 | 33.46 | 20.02 | 1.67 | 34.66 | 20.17 | 1.72 | 137.1 | 41.52 | 3.30 |
+| `net/http.HexEscapeNonASCII` | 1024 | 325.4 | 45.64 | 7.13 | 537.3 | 60.56 | 8.87 | 1920 | 174.0 | 11.03 |
+| `net/http.HexEscapeNonASCII` | 65536 | 20181 | 1919 | 10.52 | 34044 | 2860 | 11.90 | 122015 | 8879 | 13.74 |
+| `net/http/internal.TextSig` | 8 | 13.24 | 16.47 | 0.80 | 9.544 | 12.09 | 0.79 | 57.38 | 58.32 | 0.98 |
+| `net/http/internal.TextSig` | 64 | 36.75 | 41.42 | 0.89 | 61.20 | 55.79 | 1.10 | 343.2 | 324.9 | 1.06 |
+| `net/http/internal.TextSig` | 128 | 56.36 | 63.05 | 0.89 | 126.0 | 114.6 | 1.10 | 665.4 | 632.8 | 1.05 |
+| `net/http/internal.TextSig` | 256 | 95.64 | 51.53 | 1.86 | 244.4 | 28.35 | 8.62 | 1327 | 165.3 | 8.03 |
+| `net/http/internal.TextSig` | 512 | 174.5 | 80.83 | 2.16 | 480.5 | 50.48 | 9.52 | 2616 | 288.4 | 9.07 |
+| `net/textproto.DotWriter` | 8 | 61.00 | 62.22 | 0.98 | 66.18 | 66.34 | 1.00 | 243.8 | 247.5 | 0.99 |
+| `net/textproto.DotWriter` | 64 | 310.8 | 309.5 | 1.00 | 330.8 | 333.3 | 0.99 | 1226 | 1261 | 0.97 |
+| `net/textproto.DotWriter` | 128 | 597.5 | 391.7 | 1.53 | 633.9 | 393.4 | 1.61 | 2342 | 1472 | 1.59 |
+| `net/textproto.DotWriter` | 256 | 1172 | 517.8 | 2.26 | 1240 | 516.3 | 2.40 | 4571 | 1835 | 2.49 |
+| `net/textproto.DotWriter` | 1024 | 4592 | 1725 | 2.66 | 4864 | 1722 | 2.82 | 17970 | 6019 | 2.99 |
+| `net/textproto.DotWriter` | 65536 | 292325 | 101814 | 2.87 | 310033 | 102549 | 3.02 | 1138066 | 352797 | 3.23 |
+| `net/textproto.DotWriterShortLines` | 8 | 54.82 | 54.83 | 1.00 | 59.99 | 59.81 | 1.00 | 226.0 | 226.4 | 1.00 |
+| `net/textproto.DotWriterShortLines` | 64 | 309.9 | 310.0 | 1.00 | 323.0 | 322.6 | 1.00 | 1198 | 1196 | 1.00 |
+| `net/textproto.DotWriterShortLines` | 128 | 592.8 | 592.5 | 1.00 | 615.8 | 615.8 | 1.00 | 2305 | 2290 | 1.01 |
+| `net/textproto.DotWriterShortLines` | 256 | 1158 | 1159 | 1.00 | 1202 | 1200 | 1.00 | 4494 | 4480 | 1.00 |
+| `net/textproto.DotWriterShortLines` | 1024 | 4553 | 4553 | 1.00 | 4717 | 4710 | 1.00 | 17626 | 17630 | 1.00 |
+| `net/textproto.DotWriterShortLines` | 65536 | 289863 | 289835 | 1.00 | 299985 | 299708 | 1.00 | 1120763 | 1129548 | 0.99 |
+| `net/textproto.DotReader` | 8 | 174.0 | 173.5 | 1.00 | 175.1 | 176.0 | 0.99 | 721.4 | 720.4 | 1.00 |
+| `net/textproto.DotReader` | 64 | 503.2 | 502.1 | 1.00 | 478.6 | 482.7 | 0.99 | 1596 | 1649 | 0.97 |
+| `net/textproto.DotReader` | 128 | 860.7 | 568.4 | 1.51 | 851.9 | 557.2 | 1.53 | 2616 | 1905 | 1.37 |
+| `net/textproto.DotReader` | 256 | 1541 | 700.1 | 2.20 | 1514 | 693.6 | 2.18 | 4626 | 2386 | 1.94 |
+| `net/textproto.DotReader` | 1024 | 5661 | 2035 | 2.78 | 5643 | 2069 | 2.73 | 16623 | 6880 | 2.42 |
+| `net/textproto.DotReader` | 65536 | 356563 | 119288 | 2.99 | 351656 | 121107 | 2.90 | 1049263 | 413426 | 2.54 |
+| `net/textproto.DotReaderShortLines` | 8 | 175.1 | 174.5 | 1.00 | 175.9 | 175.2 | 1.00 | 702.9 | 704.5 | 1.00 |
+| `net/textproto.DotReaderShortLines` | 64 | 512.8 | 509.3 | 1.01 | 479.4 | 478.0 | 1.00 | 1604 | 1592 | 1.01 |
+| `net/textproto.DotReaderShortLines` | 128 | 862.5 | 862.1 | 1.00 | 814.1 | 807.0 | 1.01 | 2589 | 2591 | 1.00 |
+| `net/textproto.DotReaderShortLines` | 256 | 1565 | 1566 | 1.00 | 1459 | 1461 | 1.00 | 4590 | 4621 | 0.99 |
+| `net/textproto.DotReaderShortLines` | 1024 | 5744 | 5751 | 1.00 | 5388 | 5394 | 1.00 | 16588 | 16543 | 1.00 |
+| `net/textproto.DotReaderShortLines` | 65536 | 359651 | 359578 | 1.00 | 337122 | 336772 | 1.00 | 1043295 | 1043262 | 1.00 |
+| `net/textproto.ValidHeaderValue` | 8 | 15.56 | 30.59 | 0.51 | 11.44 | 13.23 | 0.86 | 63.47 | 71.71 | 0.89 |
+| `net/textproto.ValidHeaderValue` | 64 | 56.57 | 75.22 | 0.75 | 74.86 | 73.54 | 1.02 | 401.5 | 414.0 | 0.97 |
+| `net/textproto.ValidHeaderValue` | 128 | 94.68 | 42.02 | 2.25 | 155.1 | 12.02 | 12.90 | 773.9 | 57.16 | 13.54 |
+| `net/textproto.ValidHeaderValue` | 256 | 173.0 | 47.02 | 3.68 | 296.9 | 18.46 | 16.08 | 1530 | 93.89 | 16.30 |
+| `net/textproto.ValidHeaderValue` | 1024 | 644.9 | 90.44 | 7.13 | 1166 | 68.64 | 16.99 | 6069 | 319.2 | 19.01 |
+| `net/textproto.ValidHeaderValue` | 65536 | 40316 | 3821 | 10.55 | 74477 | 3793 | 19.64 | 385112 | 18763 | 20.53 |
+| `regexp.MetaPrefix` | 8 | 8.306 | 9.379 | 0.89 | 7.996 | 7.987 | 1.00 | 73.18 | 78.32 | 0.93 |
+| `regexp.MetaPrefix` | 64 | 58.25 | 32.10 | 1.81 | 54.96 | 38.59 | 1.42 | 506.7 | 179.5 | 2.82 |
+| `regexp.MetaPrefix` | 128 | 106.8 | 39.57 | 2.70 | 98.92 | 39.71 | 2.49 | 986.7 | 194.2 | 5.08 |
+| `regexp.MetaPrefix` | 1024 | 795.5 | 75.50 | 10.54 | 720.2 | 72.87 | 9.88 | 7703 | 465.6 | 16.54 |
+| `regexp.MetaPrefix` | 65536 | 50392 | 2894 | 17.41 | 45557 | 2763 | 16.49 | 492120 | 18914 | 26.02 |
+| `text/tabwriter.Write` | 8 | 184.6 | 185.8 | 0.99 | 166.9 | 169.2 | 0.99 | 528.5 | 532.4 | 0.99 |
+| `text/tabwriter.Write` | 64 | 307.6 | 308.1 | 1.00 | 305.6 | 305.0 | 1.00 | 1040 | 1040 | 1.00 |
+| `text/tabwriter.Write` | 128 | 420.8 | 266.3 | 1.58 | 445.2 | 247.3 | 1.80 | 1611 | 952.5 | 1.69 |
+| `text/tabwriter.Write` | 1024 | 1810 | 350.1 | 5.17 | 2094 | 317.6 | 6.59 | 7910 | 1672 | 4.73 |
+| `text/tabwriter.Write` | 65536 | 104359 | 8377 | 12.46 | 124642 | 8349 | 14.93 | 465995 | 52560 | 8.87 |
+| `text/tabwriter.WriteShortCells` | 8 | 185.7 | 185.1 | 1.00 | 167.5 | 166.3 | 1.01 | 527.4 | 529.1 | 1.00 |
+| `text/tabwriter.WriteShortCells` | 64 | 896.6 | 886.9 | 1.01 | 796.0 | 797.6 | 1.00 | 2774 | 2785 | 1.00 |
+| `text/tabwriter.WriteShortCells` | 128 | 1758 | 1753 | 1.00 | 1564 | 1557 | 1.00 | 5312 | 5301 | 1.00 |
+| `text/tabwriter.WriteShortCells` | 1024 | 13866 | 13844 | 1.00 | 12259 | 12204 | 1.00 | 39066 | 39084 | 1.00 |
+| `text/tabwriter.WriteShortCells` | 65536 | 947987 | 954752 | 0.99 | 808885 | 811410 | 1.00 | 2529851 | 2536661 | 1.00 |
+
+### Where a row of step 25.10 is not 1.5 times as fast
+
+Where a version has begun, only `DotReader` natively at 128 bytes (1.37), and the cases `Dense` and `Short`, which are the ported loop. A version begins: in `archive/zip` at 128 bytes for `findSignatureInBlock` and 64 for `detectUTF8`; `bzip2`'s CRC at 64; `lzw`'s check at 32; `base32`'s `Encode` at 128 and its decoding and new lines at 64; `binary` at 64; `csv` at 64; `pem` at 128; `crc64` at 128; `fmt` at 64; `httpguts` and `slog` at 64; `net/http` at 64; `textSig` at 256; `textproto` with 16 bytes of a line behind it and 64 ahead, and a header value at 128; `quotedprintable` and `tabwriter` with 16 bytes behind and 64 ahead; `regexp` at 128. Below, both columns run the ported code after a comparison; a row of 8 bytes can be a few ns apart, and `ValidHeaderValue` of 8 and 64 bytes and `RemoveSpacesAndTabs` of 8 through gcc up to 19 ns, by what gcc makes of the two loops of the benchmark.
+
+### Step 25.10: tried and not kept
+
+ns, the ported loop and the version with vectors, gcc, clang and the native backend. The versions of the first five entries were written in a package of their own, against the ported loop over the same data, and measured with the rows of the tables above (load 1 to 4).
+
+**The shifts, the logic and the comparison of `math/big`** (`lshVU`, `and`, `cmp`), two words or four in a vector. A case is bytes.
+
+| case | gcc | clang | native |
+|---|---|---|---|
+| `lshVU`, 64 | 23.8, 21.7 | 14.3, 14.8 | 42.2, 59.4 |
+| `lshVU`, 256 | 41.5, 27.3 | 28.5, 19.7 | 145, 123 |
+| `lshVU`, 1024 | 136, 53.6 | 94.4, 40.7 | 564, 377 |
+| `and`, 64 | 16.1, 15.8 | 11.0, 8.69 | 38.8, 52.2 |
+| `and`, 1024 | 91.8, 86.6 | 31.8, 64.0 | 527, 591 |
+| `cmp`, 64 | 19.2, 31.6 | 13.6, 18.2 | 38.8, 56.0 |
+| `cmp`, 1024 | 99.6, 83.0 | 95.4, 54.0 | 474, 514 |
+
+The shift does not reach 1.5 times natively up to 1024 bytes, which is a number of 8192 bits. gcc and clang make vectors of the loop of `and` themselves, and natively two words in a vector are slower than two words. A comparison of numbers ends at the first word that differs, which is the first for almost all. `addVV` and the others that pass a carry were not tried.
+
+**A choice by a mask** of the words of two numbers (`bigmod`, `nistec`, `edwards25519`), with a condition that is not known. A case is bytes.
+
+| case | gcc | clang | native |
+|---|---|---|---|
+| 64 | 14.5, 28.7 | 13.4, 10.6 | 51.9, 74.4 |
+| 256 | 26.7, 39.9 | 15.1, 25.2 | 180, 204 |
+| 1024 | 93.5, 98.9 | 37.2, 84.3 | 698, 727 |
+
+**The seed of `math/rand`**, 607 steps of its generator, 4 at once: gcc 1301, 1227; clang 1291, 689; native 3437, 4317.
+
+**The linear search of `unicode.is16`**, 4 ranges of 6 bytes gathered into vectors with shuffles: gcc 14.5, 217; clang 6.45, 183; native 52.9, 377. The ranges would have to lie otherwise in memory, which is Go's table.
+
+**The bools that `encoding/binary` decodes**, 16 bytes at once with the smaller of each byte and 1. Encoding is a `copy` already.
+
+| bytes | gcc | clang | native |
+|---|---|---|---|
+| 64 | 39.7, 11.7 | 21.2, 6.94 | 191, 31.2 |
+| 1024 | 482, 62.8 | 40.3, 70.8 | 2888, 434 |
+| 65536 | 37115, 3794 | 1874, 3798 | 183844, 27807 |
+
+clang makes vectors of 32 bytes of the ported loop itself.
+
+The next ones were written in their packages and measured there.
+
+**`BitString.RightAlign` of `encoding/asn1`**, two loads a byte apart, two shifts and an or (load 1 to 4):
+
+| bytes | gcc | clang | native |
+|---|---|---|---|
+| 64 | 91.8, 43.3 | 19.7, 45.9 | 535, 245 |
+| 1024 | 1144, 146 | 79.7, 145 | 6983, 915 |
+| 65536 | 71239, 7244 | 5692, 6818 | 493912, 83911 |
+
+clang makes vectors of the ported loop itself.
+
+**The `Reader` of `mime/quotedprintable`**, the rest of a long line at once. It reads a line of at most 76 characters at a time, which bounds what there is to gain (load 1 to 4; a case is the bytes of the text):
+
+| bytes | gcc | clang | native |
+|---|---|---|---|
+| 64 | 750, 608 | 609, 508 | 4044, 2758 |
+| 1024 | 6664, 4545 | 3916, 2761 | 38940, 21648 |
+| 65536 | 396064, 263910 | 221917, 149266 | 2374363, 1267845 |
+
+**`shiftTable` and `shiftChain` of `compress/flate`** had versions since step 25.8. clang makes vectors of the ported loops, and at the sizes of the tables the versions were not 1.5 times as fast, so they are deleted. `shiftTable` (load 1 to 4):
+
+| bytes | gcc | clang | native |
+|---|---|---|---|
+| 4096 | 549, 91.3 | 127, 61.6 | 4269, 1099 |
+| 65536 | 8711, 1371 | 1901, 1323 | 68375, 17039 |
+| 131072 | 17375, 2713 | 3791, 2654 | 137313, 34083 |
+
+`shiftChain`, in two runs of the same programs at a load of 1 to 4. Where the table lies in memory moves the time of the version with 32 bytes in a vector:
+
+| bytes | gcc | clang | native |
+|---|---|---|---|
+| 65536 | 10149, 1199 | 1640, 1197 | 98010, 14047 |
+| 131072 | 20234, 1576 | 3213, 1599 | 196381, 28102 |
+| 131072 again | 20224, 2467 | 3407, 2420 | 196420, 27063 |
+
+**The move and the clearing of the elements of a channel** (`move` and `clearBytes` of `sync`), as `mem.Copy` and `mem.Zero`: the clearing in the tables of `compress/lzw` and in `regexp` is the same loop. ns for 64 bytes, the loop and the routine of `mem` (load 25):
+
+| | gcc | clang | native |
+|---|---|---|---|
+| move | 35.8, 7.1 | 3.1, 5.4 | 127, 16 |
+| clear | 6.0, 6.9 | 5.5, 5.9 | 104, 14 |
+
+The C compilers make vectors of these loops, and clang turns the copy into the moves of its size; only the native backend would gain.
+
+**The run of one byte in `readBlock` of `compress/bzip2`**, written with a fill: at 64 bytes 1.1 times as fast through gcc, 0.8 through clang, which makes vectors of the loop itself, and 1.2 natively.
+
+## Every function of the PORT.md files
+
+The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose work is a loop over bytes or numbers. Each of them is answered here: it has a version, whose numbers are a row of the tables; or it is one call of something that has one; or it has none, for the reason given. `go test ./docs` fails for a function that is missing here.
+
+### `archive/tar`
+
+- `computeChecksum`, `isASCII`: versions (step 25.10, the tables).
+- `readHeader`: the look for a byte above 127 in a block is `bytealg.IndexNonASCII`. `readGNUSparseMap1x0` counts its new lines with `bytealg.Count`. `hasNUL` is `strings.Contains`.
+
+### `archive/zip`
+
+- `findSignatureInBlock` (`bytes.LastIndex`, from 128 bytes) and `detectUTF8`: versions (step 25.10, the tables).
+
+### `bufio`
+
+- `ReadSlice`, `ReadLine`, `ReadBytes`, `ReadString` and `ScanLines` look for their byte with `bytes.IndexByte`. `Read`, `Write`, `WriteString` and `fill` are `copy`.
+- `ScanWords` and its `isSpace`: none. They decode a rune a turn and stop at the first space, and a word of a text has some 5 bytes, far below the 64 of the rule. `ScanRunes` and `ScanBytes` take one rune or byte a call.
+
+### `bytes`
+
+- Versions (steps 25.2 to 25.4, the tables): `IndexByte`, `LastIndexByte`, `Count`, `Compare`, `Index`, `LastIndex`, `IndexAny`, `ContainsAny`, `LastIndexAny`, `Split`, `SplitN`, `SplitAfter`, `SplitAfterN`, `Fields`, `ToUpper`, `ToLower`, `ToTitle`, `EqualFold`, `ToValidUTF8`, `Runes`; and `Contains`, `Cut`, `CutLast` and `Replace` through these.
+- `Equal`, `HasPrefix`, `HasSuffix`, `CutPrefix`, `CutSuffix`, `TrimPrefix` and `TrimSuffix` are the comparison of the runtime ("Tried and not kept", `Equal`).
+- None, with numbers in "Tried and not kept": `Trim`, `TrimLeft`, `TrimRight`, `TrimSpace`, `IndexRune` of `utf8.RuneError`. None, "Without a version": `Map`, `ToUpperSpecial`, `ToLowerSpecial`, `ToTitleSpecial`, `IndexFunc`, `LastIndexFunc`, `ContainsFunc`, `FieldsFunc`, `TrimFunc`, `TrimLeftFunc`, `TrimRightFunc`.
+- `Repeat`, `Join`, `Clone`, `ReadBytes` and `ReadString` are `copy` and `IndexByte`.
+
+### `cmp`
+
+- `Compare`, `Less` and `Or`: none. They look at the two values, or the few, that they are given.
+
+### `compress/bzip2`
+
+- `updateCRC` (`updateCRCGeneric` is the ported loop): a version (step 25.10, the tables). `readBlock` calls `Decode` of the move-to-front list, which is a `copy` of at most 255 bytes.
+- The run in `readBlock`: none, tried ("Step 25.10: tried and not kept"). `inverseBWT` and `readFromBlock`: none. They follow an index through the block, and each step needs the one before.
+
+### `compress/flate`
+
+- Versions (step 25.8, the tables): `matchLen`, `bulkHash4` (and `bulkHash4Generic`, its loop), `bitLength`, `canEncodeLen`, `canReuse`, `EstimatedBits`, `shiftPairTable` and `shiftPrevTable`, which `encode` calls. `shiftTable`, and `shiftChain` of `fillDeflate`: none, tried ("Step 25.10: tried and not kept").
+- None, "Tried and not kept" of step 25.8: `histogram`, `histogramSplit`, `bitLengthRaw`, `extraBitSize`, `writeCopy`, `tryWriteCopy`, and the look for a stored block in `writeBlockHuff`. `writeTokens`, `huffSym` and the rest of `writeBlockHuff` put bits together one code after the other. `clear` is `mem.Zero`.
+
+### `compress/gzip`
+
+- `readString` and `writeString`: none. The first reads a name a byte a call, and there is no slice to look at; the second looks at the runes of a name or a comment that a program gives, a few dozen bytes, once for a file.
+
+### `compress/lzw`
+
+- `encode`, and so `Write`: the check of the bytes against `litWidth` has a version, `indexAbove` for `indexAboveGeneric` (step 25.10, the tables).
+- The clearing of the table in `incHi` and `Reset`: none, the loop that `sync.clearBytes` is ("Step 25.10: tried and not kept"). `decode` follows a chain a code at a time.
+
+### `crypto/chacha20`
+
+- `XORKeyStream` (`xorKeyStreamBlocks`, `xorKeyStreamBlocksGeneric`, `addXor`): versions (step 25.9, `xorBlocks4` and `xorBlocks8`). `SetCounter` sets one number.
+
+### `crypto/cryptobyte`
+
+- `AddBytes` is `copy`.
+
+### `crypto/hmac`
+
+- `New`: none. Its two blocks under two keys would need a hash of several messages at once, which no package has; with the instructions for SHA one block takes some 50 ns.
+
+### `crypto/internal/aes`
+
+- Versions (step 25.9, the tables): `encryptBlockGeneric` (`encryptBlockAES`), `decryptBlockGeneric` (`decryptBlockAES`), `ctrBlocksGeneric` (`ctrBlocksAES`), `cryptBlocksEncGeneric` (`cryptBlocksEncAES`), `cryptBlocksDecGeneric` (`cryptBlocksDecAES`), `expandKeyGeneric` (`expandKeyAES`) and `GCMCounterCrypt`.
+
+### `crypto/internal/aes/gcm`
+
+- Versions (step 25.9, the tables): `ghash` (`ghashCLMul` for `ghashGeneric`, with its `ghashBlock` and `ghashMul`), `seal` and `open` (`sealGeneric`, `openGeneric`, with `gcmCounterCrypt` for `gcmCounterCryptGeneric`).
+
+### `crypto/internal/bigmod`
+
+- None for any of them. `addMulVVW` and `montgomeryMul` need products of 64 bits with 128 of result, which `simd` does not have (nor the 52-bit ones of AVX-512 IFMA). `add`, `addIf`, `sub`, `subIf`, `cmpGeq`, `rshift1`, `ShiftRightVarTime`, `shiftIn` and `Mod` pass a carry from word to word.
+- `assign`, the choice in `Exp`, `Equal`, `IsZero`, `IsOne` and `IsMinusOne` are loops over at most 64 words with a mask: "a choice by a mask" in "Step 25.10: tried and not kept". `setBytes` and `Bytes` turn the bytes of 32 to 64 words about, once for a key or a message of RSA, a part in some thousand of its time.
+
+### `crypto/internal/edwards25519`
+
+- `Add`, `AddAffine` and `Double`: none, four products at once need AVX-512 IFMA or a form of the numbers that Go does not have. `SelectInto`: none, "a choice by a mask" in "Step 25.10: tried and not kept".
+
+### `crypto/internal/edwards25519/field`
+
+- `feMulGeneric`, `feSquare`, `feSquareN`: none, one product is a chain of carries. `Select` and `Swap` are of 40 bytes, below the 64 of the rule.
+
+### `crypto/internal/nistec`
+
+- `Add`: none, the arithmetic of the field needs products of 64 bits with a carry. `Select`: none, "a choice by a mask" in "Step 25.10: tried and not kept".
+
+### `crypto/internal/poly1305`
+
+- `updateGeneric`: a version (step 25.9, `updateAVX2`), which `update` chooses and `write` calls.
+
+### `crypto/internal/rsa`
+
+- `mgf1XOR`: none. It xors one hash, of 20 to 64 bytes, into the text a turn.
+
+### `crypto/internal/sha3`
+
+- `keccakF1600Generic`: none ("Step 25.9: without a version"). `writeGeneric` xors with `subtle.XORBytes`.
+
+### `crypto/md5`
+
+- `blockGeneric`: none ("Step 25.9: without a version").
+
+### `crypto/pbkdf2`
+
+- `Key`: none. A key of one block is one chain of hashes, and the xor beside it is of at most 64 bytes; several blocks at once need a hash of several messages, which no package has.
+
+### `crypto/rand`
+
+- `Prime`: none of its own: `math/big`.
+
+### `crypto/sha1`
+
+- `blockGeneric`: a version with the SHA instructions (step 25.9, `blockSHANI`); none without them ("Step 25.9: without a version").
+
+### `crypto/subtle`
+
+- `XORBytes`, `ConstantTimeCompare`, `ConstantTimeCopy`: versions (step 25.9, the tables).
+
+### `crypto/tls`
+
+- `decrypt` looks for the padding, a loop that ends at the first byte that is not zero: one step for nearly every record. `illegalClientHelloChange` goes over short lists. None.
+
+### `crypto/x509`
+
+- `isPrintable`, `isIA5String`, `parseASN1String`, `domainNameValid`, `validHostname`, `equalASCII`, `dnsCompare`, `dnsHasSuffix` and `parseRFC2821Mailbox`: none. They read names of a certificate: RFC 5280 bounds its attributes at 64 characters (128 for an address of mail) and DNS a label at 63 bytes and a name at 253, and the names of hosts are some 20. The rule counts from 64 bytes on.
+
+### `crypto/x509/pkix`
+
+- `appendEscaped`: none, a value of a name is at most 64 characters (RFC 5280).
+
+### `destiny`
+
+- `token` and `read` of a recording pass the insides of strings with `bytescan.QuoteRun`; `sameBytes` is the comparison of the runtime (`bytealg.Equal`). `str`, `path`, `value` and `appendNumber` are `jsonwire` and `internal/strconv`. `copyValue`, `arenaBytes`, `part` and `tape` copy with `copy`.
+- None for the others, which run in tests of a program: `Routes`, `TaggedIn`, `sameValue`, `endsRoute` and `keyIs` compare short names; `draw`, `metadata` and `sortRoutes` sort and place a few entries; `hashSteps` is FNV-1a, each step of which needs the one before; `sortInts`, `searchInts` and `Around` sort and search ticks by halves; `neverGrown` looks through a list of the tags of a program; `skip` and `number` of the reader and `Input` decide at each byte of a short value. `HasRoute` is the matching of the runtime.
+
+### `destiny/cmd/destiny`
+
+- `byCount`: none, it sorts names.
+
+### `encoding/asn1`
+
+- `RightAlign`: none, tried ("Step 25.10: tried and not kept"): clang makes vectors of the ported loop itself. The bit strings of certificates have no padding bits, so it is a copy there.
+
+### `encoding/base32`
+
+- `Encode`, `decode`, `hasNewlines`, `stripNewlines`: versions (step 25.10, the tables), which `AppendEncode`, `EncodeToString`, `Write`, `Decode`, `DecodeString` and `AppendDecode` go through. The decoding of an alphabet other than `StdEncoding` and `HexEncoding` is Go's loop.
+
+### `encoding/base64`
+
+- Versions (step 25.6, the tables): `Encode` (`encodeGeneric`, `encodeSSSE3`, `encodeAVX2`), `decode` (`decodeGeneric`, `decodeSSE2`, `decodeSSSE3`, `decodeAVX2`), and the filter of new lines of `Read` (`stripNewlinesGeneric`, `stripNewlines16`). `decodeQuantum` is the turn of Go's loop that the versions leave a block with something else to. `AppendEncode`, `EncodeToString`, `Write`, `Decode`, `DecodeString`, `AppendDecode` and `Strict` go through them.
+
+### `encoding/binary`
+
+- `values`: a version for the orders of the package, from 64 bytes on (step 25.10, the tables). Bools: none ("Step 25.10: tried and not kept"). `Uvarint` and `ReadUvarint` read one number of at most 10 bytes.
+
+### `encoding/csv`
+
+- `fieldNeedsQuotes`: a version (step 25.10, the tables). `Write` looks with `strings.IndexAny` and `readRecord` with `bytes.IndexByte` and `IndexRune`.
+
+### `encoding/hex`
+
+- Versions (step 25.6, the tables): `Encode` (`encodeGeneric`, `encodeSSE2`, `encodeSSSE3`, `encodeAVX2`), `decode` (`decodeGeneric`, `decode16`, `decodeAVX2`) and `Dump` (`dumpGeneric`, `dumpVector`, `toChar`), which `AppendEncode`, `EncodeToString`, `Decode`, `DecodeString`, `AppendDecode` and `Read` go through. `Write` of a `Dumper`: none ("Without a version" of step 25.6).
+
+### `encoding/json`
+
+- Versions (step 25.5, the tables): `unquote`, `stringEnd`, `scanWhile`, `peek`, `nonSpace`, `appendHTMLEscape`, `equalFold`; `appendString` with the escapes of HTML through `internal/jsonwire`.
+- None ("Step 25.5: tried and not kept"): `checkValid`, `readValue`, `skip`, `appendCompact`, `appendIndent`, `countArray`, `numberEnd`, `appendString` without the escapes. `isZeroValue` cannot compare memory. `Valid` and `Decode` are these; `Free` is `mem.Zero`.
+
+### `encoding/pem`
+
+- `removeSpacesAndTabs`: a version from 128 bytes on (step 25.10, the tables). The rest is `encoding/base64` and the searches of `bytes`.
+
+### `flag`
+
+- `UnquoteUsage`: none. It looks for two back quotes in the usage text of one flag, when the help is printed.
+
+### `fmt`
+
+- `fmtSbx` (`%x` without spaces): a version from 64 bytes on, `writeHex` (step 25.10, the tables).
+- `fmtInteger` writes at most 64 digits one at a time. `writePadding` fills the width that was asked for, the loop of "a run of one number" in "Step 25.10: tried and not kept". `truncate`, `truncateString`, `pad` and `padString` count with `utf8.RuneCount`.
+
+### `hash/adler32`
+
+- `update`, under `Checksum` and `Write` (`updateGeneric`): versions (step 25.7, the tables). `hasMagic` compares 4 bytes.
+
+### `hash/crc32`
+
+- `slicingUpdate`, under `archUpdateIEEE` and Castagnoli: versions (step 25.9, `foldCLMUL`). `simpleUpdate`, `simplePopulateTable`, `slicingPopulateTable`: none ("Step 25.9: without a version"). `hasMagic` compares 4 bytes.
+
+### `hash/crc64`
+
+- `update` for ISO and ECMA: a version in the place of `slicingUpdate`, `foldUpdate` (step 25.10, the tables). Another polynomial has no constants and takes the ported loop. `populateTable` and `makeSlicingBy8Table` run once for a table; `hasMagic` compares 4 bytes.
+
+### `hash/fnv`
+
+- `Write` and `hasMagic`: none. Each step of the hash needs the one before, and `hasMagic` compares 4 bytes.
+
+### `html`
+
+- `EscapeString` (`escapeStringGeneric`): a version (step 25.5, the tables). `UnescapeString` searches with `strings.IndexByte`.
+
+### `internal/bytealg`
+
+- Versions (steps 25.2 and 25.3, the tables): `IndexByte`, `IndexByteString`, `LastIndexByte`, `LastIndexByteString`, `Count`, `CountString`, `Compare`, `CompareString`, `Index`, `IndexString`. The loops with vectors of `bytes` and `strings` are here: `LastIndex`, `LastIndexString`, `IndexAnyOf`, `LastIndexAnyOf`, `IndexInSet`, `SetBits`, `ScanLetters`, `FlipCase`, `IndexNotFold`, `IndexNonASCII`, `WidenASCII`, `SpaceBits`, `CountFields`, `ByteBits`.
+- None: `Equal` ("Tried and not kept"), and `compare` which is the runtime's comparison; `IndexRabinKarp`, `LastIndexRabinKarp`, `hashStr` and `hashStrRev` are rolling hashes; `same` compares where the hashes are equal.
+
+### `internal/bytescan`
+
+- `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables).
+
+### `internal/filepathlite`
+
+- `localize` looks with `bytealg.IndexByteString`. `replaceStringByte` (`ToSlash`, `FromSlash`) replaces nothing here, since the separator is the slash. `Clean`, `Split`, `Ext`, `Base`: none, they decide at each byte of a path.
+
+### `internal/httpguts`
+
+- `ValidHeaderFieldValue`: a version from 64 bytes on (step 25.10, the tables). `ValidHeaderFieldName` and `ValidHostHeader`: none, a name of a header and of a host is some 20 bytes, below the 64 of the rule.
+
+### `internal/jsonwire`
+
+- `AppendEscaped`, `AppendString`, `AppendPlain`, `Unquote`: versions (step 25.5, the tables).
+
+### `internal/strconv`
+
+- None: these read and write one number, and the rule counts from 64 bytes on. A `uint64` has at most 20 decimal digits and 64 binary ones (`formatBase10`, `formatBits`, `fmtX`, `underscoreOK`, `commonPrefixLenIgnoreCase`), a number of a text is some 20 bytes (`readFloat`, `set`), and the digits that are written are 17 at most (`fmtEFG`, `setDigits`, `trim`, `digitZero`, `prefixIsLessThan`, `Assign`, `RoundedInteger`). `leftShift` and `rightShift` pass a carry from digit to digit.
+
+### `internal/stringslite`
+
+- `IndexByte` and `Index` are `internal/bytealg`; `HasPrefix`, `HasSuffix` the comparison of the runtime; `Clone` is `copy`.
+
+### `io`
+
+- `MultiWriterIn`, `Read` and `Write`: none, a call for each reader or writer. The bytes are moved by `copy`.
+
+### `io/fs`
+
+- `ValidPath`: `utf8.ValidString` has its version; the loop beside it goes from slash to slash through a path.
+
+### `log`
+
+- `formatHeader` writes a few digits.
+
+### `log/slog`
+
+- `needsQuoting`: a version from 64 bytes on (step 25.10, the tables).
+
+### `maps`
+
+- `Keys` and `Values`: none, one entry of the runtime's map at a time.
+
+### `math`
+
+- None: each takes one number, or two or three, and there is no loop over numbers: `Abs`, `Acos`, `Asin`, `Atan`, `Atan2`, `Cbrt`, `Ceil`, `Copysign`, `Cos`, `Dim`, `Erf`, `Erfc`, `Exp`, `Exp2`, `Expm1`, `FMA`, `Float64bits`, `Floor`, `Hypot`, `Log`, `Log10`, `Log1p`, `Max`, `Min`, `Modf`, `Pow`, `Round`, `RoundToEven`, `Signbit`, `Sin`, `Sqrt`, `Tan`, `Trunc`.
+
+### `math/big`
+
+- None. `addVV`, `subVV`, `addVW`, `subVW` and `subMod2NTo` pass a carry from word to word; `addMulVVWW`, `mulAddVWW`, `basicMul`, `basicSqr`, `montgomery`, `divBasic`, `karatsuba` and `divWVW` need products and quotients of 64 bits, which vectors do not have. `lshVU`, `rshVU`, `and`, `andNot`, `or`, `xor`, `cmp` and `trailingZeroBits` were tried ("Step 25.10: tried and not kept"); `clearWords` is the clearing tried there too.
+- `setBytes`, `bytesTo`, `itoaTo` and `scan` convert a number once for a text or a key, and most of the time of the text ones is the division by the base. `randomTo` takes a word a call from the generator.
+
+### `math/bits`
+
+- None: each works on one word or two, and what a processor has for them is one instruction, not a vector: `Add*`, `Sub*`, `Mul*`, `Div*`, `LeadingZeros*`, `TrailingZeros*`, `Len*`, `OnesCount*`, `Reverse*`, `ReverseBytes*`, `RotateLeft*`.
+
+### `math/rand`
+
+- `Seed`, and so `NewSource`: none, tried ("Step 25.10: tried and not kept"). `Uint64` adds two numbers and gives one; `Read` and `read` take the bytes of one such number at a time, so vectors would need numbers made ahead, which Go's source does not have. `Perm` and `Shuffle` swap a pair a turn; `ExpFloat64` and `NormFloat64` give one number.
+
+### `mime`
+
+- `isToken`, `isTSpecial`, `needsEncoding`, `qDecode`, `writeQString`: none. They read a parameter of a header or an encoded word, which RFC 2047 bounds at 75 bytes; the usual one has some 10.
+
+### `mime/quotedprintable`
+
+- `Write` of the `Writer` (with its `write`): a version for runs of bytes that stay as they are (step 25.10, the tables). `Read` of the `Reader`: none, tried ("Step 25.10: tried and not kept").
+
+### `net/http`
+
+- `stringContainsCTLByte` and `hexEscapeNonASCII`: versions from 64 bytes on (step 25.10, the tables). `newlineToSpace` looks with `strings.IndexByte`. `validCookieValueByte` and `validCookiePathByte` are functions that `sanitizeOrWarn` is given and calls for every byte.
+
+### `net/http/internal`
+
+- `match` of `textSig`: a version from 256 bytes on (step 25.10, the tables). The other signatures compare a few bytes.
+
+### `net/http/internal/ascii`
+
+- `EqualFold`, `Is`, `IsPrint`: none, they read a token of `net/http`, a few bytes.
+
+### `net/textproto`
+
+- `Read` of the `DotReader` and `Write` of the `DotWriter`: versions for long lines (step 25.10, the tables). `validHeaderValueByte` over a value: a version from 128 bytes on. `isHeaderKey` and `isCanonical`: none, a key of a header is some 15 bytes.
+
+### `net/url`
+
+- `escape`, `unescape`, `validEncoded`, `validUserinfo`, `stringContainsCTLByte`: versions (step 25.5, the tables).
+
+### `os`
+
+- `cpath`: none, it looks for a zero byte in the name of a file, a few dozen bytes, before a call of the system.
+
+### `path`
+
+- `Split`, `Base` and `Match` look with `bytealg`. `Clean` and `Ext`: none, they decide at each byte of a path.
+
+### `path/filepath`
+
+- `Rel`, `Match` and `hasMeta` use `bytealg` and `strings`, and walk the rest of a path or a pattern with a decision at each byte.
+
+### `regexp`
+
+- `QuoteMeta` (with `special`): a version of its first search from 128 bytes on (step 25.10, the tables). `index` is `strings.Index` and `bytes.Index`. The clearing in `reset`: none, the loop that `sync.clearBytes` is ("Step 25.10: tried and not kept").
+
+### `regexp/syntax`
+
+- `checkUTF8` asks `utf8.ValidString` first. `MatchRunePos` searches 4 ranges one after the other, 32 bytes, and more by halves. `Equal` is `slices.Equal`. `appendRange`, `cleanClass`, `negateClass`: each range depends on the one before. `isCanonicalName` compares a short name.
+
+### `slices`
+
+- Versions for elements of 1 byte (step 25.7, the tables): `Index`, `Contains`, `Equal`, `Compare`, `IsSorted`, `Compact`, `Reverse`. None ("Step 25.7: tried and not kept"): `Min`, `Max`, `Sort`, and wider elements. `Repeat`, `Insert`, `Delete`, `Replace` and `Clone` are `copy`; `BinarySearch` looks at one element a step; `IndexFunc`, `SortFunc` and `CompactFunc` call a function of the program for each.
+
+### `sort`
+
+- `Ints`, `Float64s`, `Strings`: `slices.Sort`. `insertionSort` calls a method or a function for every comparison. None.
+
+### `strconv`
+
+- Versions (step 25.5, the tables): `appendQuotedWith`, under `Quote`, `AppendQuote`, `QuoteToASCII` and `QuoteToGraphic`; `CanBackquote`; `unquote`, under `Unquote` and `QuotedPrefix`. `index` and `contains` are `bytealg`.
+- None ("Step 25.5: tried and not kept"): `unquoteChar`, and `bsearch` under `IsPrint` and `IsGraphic`.
+
+### `strings`
+
+- Versions (steps 25.2 to 25.4, the tables): `IndexByte`, `LastIndexByte`, `Count`, `Compare`, `Index`, `LastIndex`, `IndexAny`, `ContainsAny`, `LastIndexAny`, `Split`, `SplitN`, `SplitAfter`, `SplitAfterN`, `Fields`, `ToUpper`, `ToLower`, `ToTitle`, `EqualFold`, `ToValidUTF8`, and `WriteString` of two kinds of `Replacer`; `Contains`, `Cut`, `CutLast` and `Replace` through these.
+- `HasPrefix`, `HasSuffix`, `CutPrefix`, `CutSuffix`, `TrimPrefix` and `TrimSuffix` are the comparison of the runtime. None, with numbers in "Tried and not kept": `Trim`, `TrimLeft`, `TrimRight`, `TrimSpace`, `IndexRune` of `utf8.RuneError`, `Runes`, `next` of `stringFinder`. None, "Without a version": `Map`, `ToUpperSpecial`, `ToLowerSpecial`, `ToTitleSpecial`, `IndexFunc`, `LastIndexFunc`, `ContainsFunc`, `FieldsFunc`, `TrimFunc`, `TrimLeftFunc`, `TrimRightFunc`.
+- `Repeat`, `Join`, `Concat`, `Clone`, `Bytes` and `FromBytes` are `copy`.
+
+### `sync`
+
+- `move` and `clearBytes` of a channel: none, tried ("Step 25.10: tried and not kept").
+
+### `text/tabwriter`
+
+- `split`, the body of `Write`: a version for the rest of a long cell (step 25.10, the tables). The cell is copied by `append`, and `updateWidth` counts it with `utf8.RuneCount`.
+
+### `time`
+
+- `byteString` looks with `bytealg.IndexByte`.
+
+### `unicode`
+
+- `is16` and `is32`, behind `Is`, `In`, `IsOneOf` and the `Is...` questions: none, tried ("Step 25.10: tried and not kept"). `IsUpper`, `IsLower`, `IsLetter`, `IsDigit`, `IsNumber`, `IsSpace`, `IsControl`, `IsPunct`, `IsSymbol`, `IsMark`, `IsGraphic` and `IsPrint` read one byte of a table for a rune of Latin-1.
+- `lookupCaseRange`, under `To`, `ToUpper`, `ToLower` and `ToTitle`, and `SimpleFold` search a table by halves.
+
+### `unicode/utf16`
+
+- `Encode`, `Decode`: versions (step 25.4, the tables). `EncodeRune`, `DecodeRune`, `AppendRune`, `RuneLen`, `IsSurrogate` look at one rune.
+
+### `unicode/utf8`
+
+- `Valid`, `ValidString`, `RuneCount`, `RuneCountInString`: versions (step 25.4, the tables). `DecodeLastRune` and `DecodeLastRuneInString` go back at most 4 bytes; `FullRune`, `DecodeRune`, `EncodeRune`, `AppendRune`, `RuneLen`, `RuneStart`, `ValidRune` look at one rune.

@@ -1,0 +1,82 @@
+package internal
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The version with vectors against Go's loop (SPEC §17.4).
+
+// textSigMatchGeneric is Go's textSig.match.
+func textSigMatchGeneric(data []byte, firstNonWS int) string {
+	for _, b := range data[firstNonWS:] {
+		switch {
+		case b <= 0x08,
+			b == 0x0B,
+			0x0E <= b && b <= 0x1A,
+			0x1C <= b && b <= 0x1F:
+			return ""
+		}
+	}
+	return "text/plain; charset=utf-8"
+}
+
+func TestTextSigSIMD(t *testing.T) {
+	// Text, with the byte c at a place that the data gives.
+	sig := func(data []byte, c byte, f func(data []byte, firstNonWS int) string) uint64 {
+		p := make([]byte, len(data))
+		defer free(p)
+		for i := range len(data) {
+			p[i] = 'a' + data[i]%26
+		}
+		if len(p) > 0 {
+			p[(int(data[0])*31+int(c))%len(p)] = c
+		}
+		from := 0
+		if len(p) > 0 {
+			from = int(data[0]) % 3 % len(p)
+		}
+		return uint64(len(f(p, from)))
+	}
+	match := func(data []byte, firstNonWS int) string {
+		var s textSig
+		return s.match(data, firstNonWS)
+	}
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return sig(data, c, match) },
+		func(data []byte, c byte) uint64 { return sig(data, c, textSigMatchGeneric) })
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+func benchmarkTextSig(b *testing.B, f func(data []byte, firstNonWS int) string) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"128", 128}, {"256", 256}, {"512", 512}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, len(f(p, 0)))
+			}
+		})
+	}
+}
+
+func BenchmarkTextSig(b *testing.B) {
+	benchmarkTextSig(b, func(data []byte, firstNonWS int) string {
+		var s textSig
+		return s.match(data, firstNonWS)
+	})
+}
+
+func BenchmarkTextSigGeneric(b *testing.B) { benchmarkTextSig(b, textSigMatchGeneric) }

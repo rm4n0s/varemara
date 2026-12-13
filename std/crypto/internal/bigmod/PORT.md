@@ -77,6 +77,8 @@ Go has assembly for the package on every processor: `nat_386.s`, `nat_amd64.s`, 
 - `shiftIn`: 64 rounds of a doubling and a subtraction; a Barrett reduction would serve `Mod` better than vectors.
 - `setBytes`, `Bytes`: the bytes of each limb in the other order.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

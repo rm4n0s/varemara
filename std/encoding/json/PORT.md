@@ -117,7 +117,7 @@ Go's package has no assembly. The versions with vectors are in `scan_simd.vare`;
 | `jsonwire.AppendString` | yes: `internal/jsonwire/PORT.md` |
 | `jsonwire.Unquote` | yes: the same |
 | `(*decodeState).unquote` | the check that a string has nothing to change skips the runs of ASCII |
-| `stringEnd` | the runs without a quote and a backslash are skipped, after the first 8 bytes |
+| `stringEnd` | the runs without a quote and a backslash are skipped, after the first 7 bytes |
 | `(*decodeState).scanWhile`, `(*Decoder).peek`, `nonSpace` | runs of white space between two values are skipped |
 | `appendHTMLEscape` | the runs without `<`, `>`, `&` and 0xE2 are skipped |
 | `equalFold` | 16 bytes of ASCII of each name compared at once |

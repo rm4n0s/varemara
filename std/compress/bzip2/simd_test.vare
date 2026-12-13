@@ -1,0 +1,68 @@
+package bzip2
+
+import (
+	"cpu"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors against Go's loops (SPEC §17.4). On a processor
+// without the instructions both sides are the ported code.
+
+const clmul = cpu.PCLMUL | cpu.PMULL
+
+// sums runs updateCRC from several sums over data with f.
+func sums(data []byte, f func(val uint32, b []byte) uint32) uint64 {
+	h := uint64(0)
+	for _, crc := range []uint32{0, 1, 0x80000000, 0xFFFFFFFF, 0x12345678} {
+		h = h*31 + uint64(f(crc, data))
+	}
+	return h
+}
+
+func TestUpdateCRCSIMD(t *testing.T) {
+	simdtest.Pair(t,
+		func(data []byte) uint64 { return sums(data, updateCRC) },
+		func(data []byte) uint64 { return sums(data, updateCRCGeneric) })
+}
+
+// The loop of a byte at a time was compared with Go's vectors by TestReader;
+// here lengths around the ends of the turns of the folding.
+func TestUpdateCRCLengths(t *testing.T) {
+	data := make([]byte, 64*20+15, context.temp)
+	for i := range data {
+		data[i] = byte(i*7 + i*i)
+	}
+	for n := range len(data) {
+		if got, want := updateCRC(7, data[:n]), updateCRCGeneric(7, data[:n]); got != want {
+			t.Fatalf("%d bytes: %08x, want %08x", n, got, want)
+		}
+	}
+}
+
+// --- benchmarks ---
+
+var simdSink uint32
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+func benchmarkCRC(b *testing.B, f func(val uint32, b []byte) uint32) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(1, p))
+			}
+		})
+	}
+}
+
+func BenchmarkUpdateCRC(b *testing.B)        { benchmarkCRC(b, updateCRC) }
+func BenchmarkUpdateCRCGeneric(b *testing.B) { benchmarkCRC(b, updateCRCGeneric) }

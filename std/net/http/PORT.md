@@ -114,15 +114,16 @@ Errors of `url.ParseRequestURI`, `url.Parse`, `textproto.Reader.ReadMIMEHeader`,
 
 Go has no assembly for this package. These functions look at every byte:
 
-| Function | What vectors would do |
+| Function | With vectors |
 |---|---|
-| `internal/httpguts`, `ValidHeaderFieldName`, `ValidHeaderFieldValue`, `ValidHostHeader` | 16 or 32 bytes at once against a set, with a table of two shuffles; they run for every line of a header that is written |
-| `validCookieValueByte` and `validCookiePathByte` over a text | the same |
-| `stringContainsCTLByte` | a comparison with 0x20 and 0x7f |
-| `newlineToSpace`, `hexEscapeNonASCII` | the search for the first byte that changes |
-| the search for `;`, `=` and `,` in cookies and lists | done with `strings.IndexByte` already |
+| `internal/httpguts`, `ValidHeaderFieldName`, `ValidHeaderFieldValue`, `ValidHostHeader` | in the `PORT.md` of that package |
+| `stringContainsCTLByte` | from 64 bytes on, `bytescan.CTLFreeRun` passes the start without a control character (step 25.10) |
+| `hexEscapeNonASCII` | from 64 bytes on, a string that is ASCII from end to end is seen as such with `bytealg.IndexNonASCII` (step 25.10) |
+| `newlineToSpace` | looks with `strings.IndexByte` |
+| `validCookieValueByte` and `validCookiePathByte` over a text | none: `sanitizeOrWarn` is given them and calls one for every byte |
+| the search for `;`, `=` and `,` in cookies and lists | done with `strings.IndexByte` |
 
-The ends of lines, the keys and the values of a header that is read are the work of `bufio` and `net/textproto`.
+`simd_test.vare` compares the versions with Go's loops; the numbers are in `docs/SIMD.md`. The ends of lines, the keys and the values of a header that is read are the work of `bufio` and `net/textproto`.
 
 ## Tests
 
@@ -138,7 +139,7 @@ The ends of lines, the keys and the values of a header that is read are the work
 | `request_test.go` | 48, 8 benchmarks | 45 | `TestRequestClonePathValue` (`TestPathValueAndPattern` and `TestSetPathValue` clone); `TestWithContextNilURL`, `TestErrNotSupported` |
 | `http_test.go` | 5, 2 benchmarks | 2 | two tests of the tree of Go, and the one of the protocols |
 
-86 tests are Go's. 26 are of this port: 23 in `varemara_test.vare` (every tag with its route, the limits for a server, what tells one message from the next on a connection, the ends of a body, the waiting for a body, and who owns and frees what), `TestCookieLimit`, `TestParseSetCookieAttributes`, and `TestCloneNilURL` in place of `TestWithContextNilURL`. 112 tests in all. `gotext_test.vare` has no test: its functions put the text of Go's error together, which Go's tables compare. The program `testdata/run/22.6-messages` is a client and a server of a few lines over two pipes.
+86 tests are Go's. 26 are of this port: 23 in `varemara_test.vare` (every tag with its route, the limits for a server, what tells one message from the next on a connection, the ends of a body, the waiting for a body, and who owns and frees what), `TestCookieLimit`, `TestParseSetCookieAttributes`, and `TestCloneNilURL` in place of `TestWithContextNilURL`. 114 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`). `gotext_test.vare` has no test: its functions put the text of Go's error together, which Go's tables compare. The program `testdata/run/22.6-messages` is a client and a server of a few lines over two pipes.
 
 **Compared with Go.** Once, with programs that are not kept: a program in Go and one in Varemara read the same 102000 generated texts: 42% requests, 38% responses (to `GET`, `HEAD` and `CONNECT`), cookies, and URLs for `NewRequest`. A third of the messages were damaged: bytes deleted, changed and put in, lines doubled and swapped, the end cut off. From each text both read up to four messages one after the other with a buffer of 64 bytes, and wrote every field, the body, the trailer and the text of every error. They wrote each message again with `Write` and `WriteProxy`, and parsed its two forms. 15000 of the texts also ran with gcc and the sanitizers. After every text the tracking allocator had no block. All results were the same but for these, which are meant:
 

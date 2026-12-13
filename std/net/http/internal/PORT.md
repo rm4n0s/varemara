@@ -56,9 +56,9 @@ An error of the reader below is passed on.
 
 Go has no assembly for this package.
 
-| Function | What vectors would do |
+| Function | With vectors |
 |---|---|
-| `textSig.match` | 16 or 32 of the first 512 bytes at once, compared with the ranges of the bytes of binary data |
+| `textSig.match` | from 256 bytes on, the blocks of 16 without a byte of binary data are passed at once (`simd.vare`, step 25.10; `simd_test.vare` compares the two, `docs/SIMD.md` has the numbers) |
 | `exactSig.match`, `maskedSig.match`, `htmlSig.match`, `mp4Sig.match` | nothing: a few bytes |
 
 In the chunks there is nothing to gain: their lengths have a few digits, the ends of lines are found by `bufio`, and the data is copied by the runtime.
@@ -69,4 +69,4 @@ In the chunks there is nothing to gain: their lengths have a few digits, the end
 |---|---|---|---|
 | `chunked_test.go` | 11 | 11 | `TestChunkReaderByteAtATime` reads 64 KB and not 1 MB |
 
-Two tests are of this port: `TestChunkLongLine` and `TestChunkedWriter`. 13 tests in all; every tag is tested with its route. `DetectContentType` is tested in `net/http` (`sniff_test.vare`), as in Go. The tests of `net/http` compare the reader with Go's, see its `PORT.md`.
+Two tests are of this port: `TestChunkLongLine` and `TestChunkedWriter`. 14 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`); every tag is tested with its route. `DetectContentType` is tested in `net/http` (`sniff_test.vare`), as in Go. The tests of `net/http` compare the reader with Go's, see its `PORT.md`.

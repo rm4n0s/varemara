@@ -1,0 +1,168 @@
+package http
+
+import (
+	"mem"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The version with vectors against Go's loop (SPEC §17.4).
+
+// stringContainsCTLByteGeneric is Go's stringContainsCTLByte.
+func stringContainsCTLByteGeneric(s string) bool {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < ' ' || b == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+// with is f of data made plain, with the byte c at a place that the data gives.
+func with(data []byte, c byte, f func(s string) bool) uint64 {
+	p := make([]byte, len(data))
+	defer free(p)
+	for i := range len(data) {
+		p[i] = 'a' + data[i]%26
+	}
+	if len(p) > 0 {
+		p[(int(data[0])*31+int(c))%len(p)] = c
+	}
+	if f(view(p)) {
+		return 1
+	}
+	return 0
+}
+
+func TestStringContainsCTLByteSIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return with(data, c, func(s string) bool { return stringContainsCTLByte(s) }) },
+		func(data []byte, c byte) uint64 { return with(data, c, func(s string) bool { return stringContainsCTLByteGeneric(s) }) })
+	// Data as it is.
+	simdtest.Pair(t,
+		func(data []byte) uint64 {
+			s := view(data)
+			if stringContainsCTLByte(s) {
+				return 1
+			}
+			return 0
+		},
+		func(data []byte) uint64 {
+			s := view(data)
+			if stringContainsCTLByteGeneric(s) {
+				return 1
+			}
+			return 0
+		})
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+func benchmarkStringContainsCTLByte(b *testing.B, f func(s string) bool) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+			}
+			s := view(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				if f(s) {
+					unsafe.Store(&simdSink, 1)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkStringContainsCTLByte(b *testing.B) {
+	benchmarkStringContainsCTLByte(b, func(s string) bool { return stringContainsCTLByte(s) })
+}
+
+func BenchmarkStringContainsCTLByteGeneric(b *testing.B) {
+	benchmarkStringContainsCTLByte(b, func(s string) bool { return stringContainsCTLByteGeneric(s) })
+}
+
+// hexEscapeNonASCIIGeneric is Go's hexEscapeNonASCII.
+func hexEscapeNonASCIIGeneric(s string, a mem.Allocator) string {
+	newLen := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			newLen += 3
+		} else {
+			newLen++
+		}
+	}
+	if newLen == len(s) {
+		return s
+	}
+	const hex = "0123456789abcdef"
+	b := make([dynamic]byte, 0, newLen, a)
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= 0x80 {
+			b = append(b, '%', hex[c>>4], hex[c&15])
+		} else {
+			b = append(b, c)
+		}
+	}
+	return view(b[:])
+}
+
+func TestHexEscapeNonASCIISIMD(t *testing.T) {
+	escaped := func(data []byte, c byte, f func(s string, a mem.Allocator) string) uint64 {
+		p := make([]byte, len(data))
+		defer free(p)
+		for i := range len(data) {
+			p[i] = data[i] & 0x7f
+		}
+		if len(p) > 0 {
+			p[(int(data[0])*31+int(c))%len(p)] = c
+		}
+		s := f(view(p), context.temp)
+		h := uint64(len(s))
+		for i := 0; i < len(s); i++ {
+			h = h*31 + uint64(s[i])
+		}
+		freeAll(context.temp)
+		return h
+	}
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return escaped(data, c, hexEscapeNonASCII) },
+		func(data []byte, c byte) uint64 { return escaped(data, c, hexEscapeNonASCIIGeneric) })
+}
+
+func benchmarkHexEscapeNonASCII(b *testing.B, f func(s string, a mem.Allocator) string) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+			}
+			s := view(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, len(f(s, context.temp)))
+			}
+		})
+	}
+}
+
+func BenchmarkHexEscapeNonASCII(b *testing.B) { benchmarkHexEscapeNonASCII(b, hexEscapeNonASCII) }
+func BenchmarkHexEscapeNonASCIIGeneric(b *testing.B) {
+	benchmarkHexEscapeNonASCII(b, hexEscapeNonASCIIGeneric)
+}

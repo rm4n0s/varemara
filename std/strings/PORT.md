@@ -132,7 +132,7 @@ The versions with vectors (step 25.3, SPEC §17.4) are in `simd.vare`, over the 
 | `LastIndex`, `CutLast` | the first and the last byte of a needle of 2 to 64 bytes compared at 16 places at once, 64 with AVX2, from the end | Wojciech Muła, "SIMD-friendly Rabin-Karp" (`NOTICE`), from the end |
 | `IndexAny`, `ContainsAny`, `LastIndexAny`, for 32 bytes and more and a set of ASCII characters | two tables of 16 entries for the halves of a byte, looked up at 16 or 32 places at once; any number of characters. It needs SSSE3 or NEON: without them the ported code | Wojciech Muła, "SIMDized check which bytes are in a set" (`NOTICE`) |
 | `Split`, `SplitN`, `SplitAfter`, `SplitAfterN` on a separator of one byte, 64 bytes and more | the places of the separator in 64 bytes as the bits of one number; parts of 64 bytes and more on the average are the ported code's, which finds each with `IndexByte` | the usual bit scan |
-| `Fields`, 64 bytes and more | the fields counted, and their ends found, in the bits of the white space of 64 bytes | the usual bit scan |
+| `Fields`, 128 bytes and more | the fields counted, and their ends found, in the bits of the white space of 64 bytes | the usual bit scan |
 | `ToUpper`, `ToLower`, `ToTitle` | ASCII and its letters looked for, and the case changed, 16 or 32 bytes at once; `ToTitle` of ASCII is `ToUpper` | the usual range comparison |
 | `EqualFold`, 32 bytes and more | what is ASCII and the same at the start, 16 or 32 bytes at once; the ported code goes on from there | the same |
 | `ToValidUTF8`, 128 bytes and more | a string that is all ASCII, or that `utf8.ValidString` accepts with vectors, is copied at once | step 25.4 |

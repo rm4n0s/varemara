@@ -69,13 +69,17 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 ## SIMD
 
-Go has no assembly for this package. The loops, for M25:
+The versions with vectors (step 25.10, SPEC §17.4) are in `simd.vare`; the ported code of each keeps its body under its name with the suffix `Generic`. They are written for Varemara. `simd_test.vare` compares the two and has the benchmarks; the numbers are in `docs/SIMD.md`. Go has no assembly for this package.
 
-- **`block.computeChecksum`**: the sum of the 512 bytes of a block, unsigned and signed, for every header that is read or written. `PSADBW` adds 16 or 32 bytes to one number; the signed sum is the unsigned one less 256 for every byte above 127, which is a compare and another sum. The eight bytes of the field itself count as spaces: they are taken off at the end.
-- **The test for bytes above 127** in `readHeader`, over a block: an or of all bytes, and one test.
-- **`isASCII`** and **`hasNUL`** look at the bytes of a name; most are shorter than 100 bytes. A load of 16, a test of the upper bits and a compare with zero.
-- **Counting the newlines** of a sparse map in `readGNUSparseMap1x0`: a compare and a sum, 512 bytes at a time.
-- The comparison with a block of zeros is `bytes.Equal`, the zeros of a hole are `mem.Zero`, and the data of a file is copied by `io.Copy` and the reader underneath.
+| Function | With vectors | How |
+|---|---|---|
+| `block.computeChecksum` | yes | the 512 bytes added 32 at a time, and the bytes above 127 counted beside them: the signed sum is the unsigned one less 256 for each |
+| `isASCII` | from 64 bytes on | `bytealg.IndexNonASCII`, and `bytealg.IndexByte` for a zero byte |
+| the test for bytes above 127 in `readHeader` | `bytealg.IndexNonASCII` over the block | step 25.3 |
+| the count of new lines in `readGNUSparseMap1x0` | `bytealg.Count` | step 25.2 |
+| `hasNUL` | `strings.Contains` | step 25.2 |
+
+The comparison with a block of zeros is `bytes.Equal`, the zeros of a hole are `mem.Zero`, and the data of a file is copied by `io.Copy`.
 
 ## Tests
 
@@ -99,6 +103,6 @@ What changed in the tests that were ported:
 - `TestInsecurePaths` asks `filepath.IsLocal` for the names.
 - `TestWriterErrors` asks for the tag of each failure by its route.
 
-Ten tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of eleven archives that Go 1.27.3 writes), `TestWhy` (Go's texts for twelve headers that cannot be written), `TestReaderTags`, `TestReaderPassesOn`, `TestWriterPassesOn` (a writer that fails at each write, in each format), `TestFileInfoTags`, `TestFileInfoName`, `TestFormatString`, `TestMemoryOfRecords` (what many short PAX records cost) and `TestMemory`. 52 tests in all.
+Ten tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of eleven archives that Go 1.27.3 writes), `TestWhy` (Go's texts for twelve headers that cannot be written), `TestReaderTags`, `TestReaderPassesOn`, `TestWriterPassesOn` (a writer that fails at each write, in each format), `TestFileInfoTags`, `TestFileInfoName`, `TestFormatString`, `TestMemoryOfRecords` (what many short PAX records cost) and `TestMemory`. 55 tests in all, of which 3 are of the versions with vectors (`simd_test.vare`).
 
 Beyond the tests of the package, it was compared once with Go's over 12046 archives, under the sanitizers: the files of `testdata`, and copies of them that were cut, joined and changed, most with a checksum that fits again. Every field of every header, the data of the files and the failures are the same, and so is what a `Writer` makes of each header.

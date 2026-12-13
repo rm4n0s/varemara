@@ -12,6 +12,7 @@ import (
 	"io"
 	"mem"
 	"runtime"
+	"simd"
 	"strconv"
 	"unicode"
 	"unicode/utf8"
@@ -198,7 +199,14 @@ func needsQuoting(s string) bool {
 	if len(s) == 0 {
 		return true
 	}
-	for i := 0; i < len(s); {
+	// The blocks of plain ASCII at the start with vectors (simd.vare).
+	from := 0
+	if simd.Enabled() {
+		if len(s) >= 64 {
+			from = plainPrefix(s)
+		}
+	}
+	for i := from; i < len(s); {
 		b := s[i]
 		if b < utf8.RuneSelf {
 			// Quote anything except a backslash that would need quoting in a

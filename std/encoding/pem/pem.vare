@@ -15,6 +15,7 @@ import (
 	"io"
 	"maps"
 	"mem"
+	"simd"
 	"slices"
 	"strings"
 	"unsafe"
@@ -102,7 +103,14 @@ func removeSpacesAndTabs(data []byte, a mem.Allocator) ([]byte, bool) {
 	result := make([]byte, len(data), a)
 	n := 0
 
-	for _, b := range data {
+	// The blocks without either at once (simd.vare).
+	from := 0
+	if simd.Enabled() {
+		if len(data) >= 128 {
+			from, n = copyBlocks(result, data)
+		}
+	}
+	for _, b := range data[from:] {
 		if b == ' ' || b == '\t' {
 			continue
 		}

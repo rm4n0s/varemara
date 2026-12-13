@@ -55,11 +55,11 @@ The message is Go's text without the place: Go's `ParseError` writes "parse erro
 
 ## SIMD
 
-Go has no assembly for this package. The loops, for M25:
+Go has no assembly for this package. With vectors:
 
-- **`Writer.fieldNeedsQuotes`**: is one of four bytes (`\n`, `\r`, `"` and `Comma`) in the field? 16 or 32 bytes at a time, four compares for equality joined by "or", and a mask that is zero for most fields.
+- **`Writer.fieldNeedsQuotes`**: is one of four bytes (`\n`, `\r`, `"` and `Comma`) in the field? From 64 bytes on, four compares for equality joined by "or", 16 at a time, for a `Comma` of one byte (`simd.vare`).
 - **`Writer.Write`** looks for the three bytes that are written differently with `strings.IndexAny`, which has its own entry in `std/strings/PORT.md`.
-- **`Reader.readRecord`** finds the delimiter and the quotes with `bytes.IndexRune` and `bytes.IndexByte`, a call for every field: the vectors are in `bytes`. Fields are short, so a larger gain would be one pass over the line that makes a mask of the delimiters and the quotes of 64 bytes and walks its bits. That is another algorithm than Go's, to be tried only against a measurement.
+- **`Reader.readRecord`** finds the delimiter and the quotes with `bytes.IndexRune` and `bytes.IndexByte`, a call for every field: the vectors are in `bytes`. Fields are short, so a larger gain would be one pass over the line that makes a mask of the delimiters and the quotes of 64 bytes and walks its bits. That is another algorithm than Go's and is not written.
 
 ## Tests
 

@@ -48,10 +48,7 @@ func TestCountSIMD(t *testing.T) {
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(Count(b, c)) }, slow)
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 { return number(CountString(view(b), c)) }, slow)
 	simdtest.PairByte(t, func(b []byte, c byte) uint64 {
-		if len(b) >= 64 {
-			return number(count64(b, c))
-		}
-		return byteFrom(b, c, 16, count16, CountGeneric)
+		return byteFrom(b, c, 64, count64, CountGeneric)
 	}, slow)
 	if hasAVX2 {
 		simdtest.PairByte(t, func(b []byte, c byte) uint64 { return byteFrom(b, c, 64, countAVX2, CountGeneric) }, slow)
@@ -177,7 +174,7 @@ func TestIndexOften(t *testing.T) {
 var sizes = [...]struct {
 	name string
 	n    int
-}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"128", 128}, {"256", 256}, {"1024", 1024}, {"65536", 65536}}
 
 var sink int
 

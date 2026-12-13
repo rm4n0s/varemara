@@ -114,7 +114,7 @@ var cases = [...]struct {
 	n     int
 	often bool
 }{
-	{"8", 8, false}, {"64", 64, false}, {"1024", 1024, false}, {"65536", 65536, false},
+	{"8", 8, false}, {"64", 64, false}, {"128", 128, false}, {"256", 256, false}, {"1024", 1024, false}, {"65536", 65536, false},
 	{"often-64", 64, true}, {"often-1024", 1024, true},
 }
 

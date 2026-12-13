@@ -1,0 +1,285 @@
+package textproto
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The runs that the DotReader and the DotWriter copy at once, against Go's
+// loops (SPEC §17.4).
+
+// plain turns the runs off, and vectorsAgain turns them on.
+func plain() { vectors = false }
+
+func vectorsAgain() { vectors = true }
+
+// message is data as lines of the length that c gives, with dots and both
+// endings of lines among them.
+func message(data []byte, c byte) []byte {
+	p := make([]byte, len(data))
+	copy(p, data)
+	every := int(c) + 1
+	for i := range len(p) {
+		if p[i] == '\r' || p[i] == '\n' || p[i] == '.' {
+			p[i] = 'x'
+		}
+		if i%every == 0 && i > 0 {
+			switch data[i] % 4 {
+			case 0:
+				p[i] = '\r'
+			case 1:
+				p[i] = '\n'
+			case 2:
+				p[i] = '.'
+			}
+		}
+		if i%every == 1 && p[i-1] == '\r' && data[i]&1 == 0 {
+			p[i] = '\n'
+		}
+	}
+	return p
+}
+
+// written is what a DotWriter with a buffer of size bytes makes of p, given in
+// two parts.
+func written(p []byte, size int) uint64 {
+	var out bytes.Buffer
+	defer out.Free()
+	bw := bufio.NewWriterSize(&out, size)
+	defer bw.Free()
+	w := NewWriter(&bw)
+	d := w.DotWriter()
+	n1, err1 := d.Write(p[:len(p)/3])
+	n2, err2 := d.Write(p[len(p)/3:])
+	err3 := d.Close()
+	if err1 != nil || err2 != nil || err3 != nil {
+		return 1
+	}
+	return simdtest.Hash(out.Bytes()) + uint64(n1)*31 + uint64(n2)
+}
+
+// readBack is what a DotReader with a buffer of size bytes reads from p, a
+// chunk of chunk bytes at a time.
+func readBack(p []byte, size, chunk int) uint64 {
+	var in bytes.Reader
+	in.Reset(p)
+	br := bufio.NewReaderSize(&in, size)
+	defer br.Free()
+	r := NewReader(&br)
+	defer r.Free()
+	d := r.DotReader()
+	buf := make([]byte, chunk)
+	defer free(buf)
+	h := uint64(0)
+	for {
+		n, err := d.Read(buf)
+		h = h*31 + simdtest.Hash(buf[:n]) + uint64(n)
+		if err != nil {
+			if err.Tag == DotReader.Read.EOF {
+				h++
+			}
+			break
+		}
+	}
+	// What stays in the input behind the end.
+	rest, _ := io.ReadAll(&br)
+	defer free(rest)
+	return h*31 + simdtest.Hash(rest)
+}
+
+func TestDotSIMD(t *testing.T) {
+	both := func(data []byte, c byte) uint64 {
+		p := message(data, c)
+		defer free(p)
+		h := written(p, 16)*31 + written(p, 100)*7 + written(p, 4096)
+		h = h*31 + readBack(p, 16, 512) + readBack(p, 100, 70)*3 + readBack(p, 4096, 4096)*5
+		return h
+	}
+	simdtest.PairByte(t, both, func(data []byte, c byte) uint64 {
+		plain()
+		defer vectorsAgain()
+		return both(data, c)
+	})
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"128", 128}, {"256", 256}, {"1024", 1024}, {"65536", 65536}}
+
+// textLines is n bytes of lines of the length every, with "\r\n".
+func textLines(n, every int) []byte {
+	p := make([]byte, n)
+	for i := range len(p) {
+		p[i] = 'a' + byte(i%26)
+		if i%every == every-2 {
+			p[i] = '\r'
+		}
+		if i%every == every-1 {
+			p[i] = '\n'
+		}
+	}
+	return p
+}
+
+// A case is the number of bytes of the lines, of 76 bytes, or of 8.
+func benchmarkDotWriter(b *testing.B, every int) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := textLines(size.n, every)
+			defer free(p)
+			bw := bufio.NewWriterSize(io.Discard, 4096)
+			defer bw.Free()
+			w := NewWriter(&bw)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				d := w.DotWriter()
+				n, _ := d.Write(p)
+				_ = d.Close()
+				unsafe.Store(&simdSink, n)
+			}
+		})
+	}
+}
+
+func BenchmarkDotWriter(b *testing.B) { benchmarkDotWriter(b, 76) }
+
+func BenchmarkDotWriterGeneric(b *testing.B) {
+	plain()
+	defer vectorsAgain()
+	benchmarkDotWriter(b, 76)
+}
+
+func BenchmarkDotWriterShortLines(b *testing.B) { benchmarkDotWriter(b, 8) }
+
+func BenchmarkDotWriterShortLinesGeneric(b *testing.B) {
+	plain()
+	defer vectorsAgain()
+	benchmarkDotWriter(b, 8)
+}
+
+func benchmarkDotReader(b *testing.B, every int) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := textLines(size.n, every)
+			defer free(p)
+			var text bytes.Buffer
+			defer text.Free()
+			_, _ = text.Write(p)
+			_, _ = text.WriteString("\r\n.\r\n")
+			buf := make([]byte, 4096)
+			defer free(buf)
+			var in bytes.Reader
+			br := bufio.NewReaderSize(&in, 4096)
+			defer br.Free()
+			r := NewReader(&br)
+			defer r.Free()
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				in.Reset(text.Bytes())
+				br.Reset(&in)
+				d := r.DotReader()
+				for {
+					n, err := d.Read(buf)
+					unsafe.Store(&simdSink, n)
+					if err != nil {
+						break
+					}
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkDotReader(b *testing.B) { benchmarkDotReader(b, 76) }
+
+func BenchmarkDotReaderGeneric(b *testing.B) {
+	plain()
+	defer vectorsAgain()
+	benchmarkDotReader(b, 76)
+}
+
+func BenchmarkDotReaderShortLines(b *testing.B) { benchmarkDotReader(b, 8) }
+
+func BenchmarkDotReaderShortLinesGeneric(b *testing.B) {
+	plain()
+	defer vectorsAgain()
+	benchmarkDotReader(b, 8)
+}
+
+// validValueGeneric is the loop of Go's readMIMEHeader over a value.
+func validValueGeneric(v []byte) bool {
+	for _, c := range v {
+		if !validHeaderValueByte(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// validValue is that loop behind the blocks that the vectors pass, as
+// readMIMEHeader has it.
+func validValue(v []byte) bool {
+	from := 0
+	if len(v) >= valueFrom {
+		from = valuePrefix(v)
+	}
+	return validValueGeneric(v[from:])
+}
+
+func TestValidValueSIMD(t *testing.T) {
+	valid := func(data []byte, c byte, f func(v []byte) bool) uint64 {
+		p := make([]byte, len(data))
+		defer free(p)
+		for i := range len(data) {
+			p[i] = 'a' + data[i]%26
+		}
+		if len(p) > 0 {
+			p[(int(data[0])*31+int(c))%len(p)] = c
+		}
+		h := uint64(0)
+		if f(p) {
+			h = 1
+		}
+		if f(data) {
+			h += 2
+		}
+		return h
+	}
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return valid(data, c, validValue) },
+		func(data []byte, c byte) uint64 { return valid(data, c, validValueGeneric) })
+}
+
+func benchmarkValidValue(b *testing.B, f func(v []byte) bool) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				if f(p) {
+					unsafe.Store(&simdSink, 1)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkValidHeaderValue(b *testing.B) { benchmarkValidValue(b, validValue) }
+
+func BenchmarkValidHeaderValueGeneric(b *testing.B) { benchmarkValidValue(b, validValueGeneric) }

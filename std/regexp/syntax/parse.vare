@@ -2304,6 +2304,11 @@ func (ra ranges) Swap(i, j int) {
 }
 
 func checkUTF8(s string) parseError {
+	// A valid text, the usual one, is seen as such with vectors (SPEC §17.4);
+	// the loop finds where another one is wrong.
+	if utf8.ValidString(s) {
+		return parseError{}
+	}
 	for s != "" {
 		rune, size := utf8.DecodeRuneInString(s)
 		if rune == utf8.RuneError && size == 1 {

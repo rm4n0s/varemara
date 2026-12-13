@@ -420,7 +420,12 @@ func (f *fmt) fmtSbx(s string, b []byte, digits string) {
 		f.buf.writeByte(digits[16])
 	}
 	var c byte
-	for i := 0; i < length; i++ {
+	i := 0
+	// Without spaces, 16 bytes at once with vectors (simd.vare).
+	if vectors && !f.space && length >= hexFrom {
+		i = f.writeHex(s, b, length, digits)
+	}
+	for ; i < length; i++ {
 		if f.space && i > 0 {
 			// Separate elements with a space.
 			f.buf.writeByte(' ')

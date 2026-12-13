@@ -1,0 +1,119 @@
+package quotedprintable
+
+import (
+	"bytes"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The runs that the Writer passes at once, against Go's loops
+// (SPEC §17.4).
+
+// plain turns the vectors off, and vectorsAgain turns them on.
+func plain() { vectors = false }
+
+func vectorsAgain() { vectors = true }
+
+// text is data as letters with a byte that needs something after every c bytes
+// or so.
+func text(data []byte, c byte) []byte {
+	p := make([]byte, len(data))
+	every := int(c) + 1
+	special := "=\r\n \t\x00\x7f\x80\xff.=41"
+	for i := range len(p) {
+		p[i] = 'a' + data[i]%26
+		if i%every == every-1 {
+			p[i] = special[int(data[i])%len(special)]
+		}
+		if i%every == 0 && i > 0 && p[i-1] == '\r' && data[i]&1 == 0 {
+			p[i] = '\n'
+		}
+	}
+	return p
+}
+
+// encoded is what a Writer makes of p, given in two parts.
+func encoded(p []byte, binary bool, out *bytes.Buffer) uint64 {
+	w := NewWriter(out)
+	w.Binary = binary
+	n1, err1 := w.Write(p[:len(p)/3])
+	n2, err2 := w.Write(p[len(p)/3:])
+	err3 := w.Close()
+	if err1 != nil || err2 != nil || err3 != nil {
+		return 1
+	}
+	return simdtest.Hash(out.Bytes()) + uint64(n1)*31 + uint64(n2)
+}
+
+func TestWriterSIMD(t *testing.T) {
+	all := func(data []byte, c byte) uint64 {
+		p := text(data, c)
+		defer free(p)
+		h := uint64(0)
+		for _, binary := range []bool{false, true} {
+			var out bytes.Buffer
+			h = h*31 + encoded(p, binary, &out)
+			out.Free()
+		}
+		return h
+	}
+	simdtest.PairByte(t, all, func(data []byte, c byte) uint64 {
+		plain()
+		defer vectorsAgain()
+		return all(data, c)
+	})
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"96", 96}, {"128", 128}, {"1024", 1024}, {"65536", 65536}}
+
+// A case is the number of bytes of the text, which has a byte to encode in
+// every every bytes, or none.
+func benchmarkWriter(b *testing.B, every int) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+				if every > 0 && i%every == every-1 {
+					p[i] = '='
+				}
+			}
+			var out bytes.Buffer
+			defer out.Free()
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				out.Reset()
+				w := NewWriter(&out)
+				n, _ := w.Write(p)
+				_ = w.Close()
+				unsafe.Store(&simdSink, n)
+			}
+		})
+	}
+}
+
+func BenchmarkWriter(b *testing.B) { benchmarkWriter(b, 0) }
+
+func BenchmarkWriterGeneric(b *testing.B) {
+	plain()
+	defer vectorsAgain()
+	benchmarkWriter(b, 0)
+}
+
+func BenchmarkWriterDense(b *testing.B) { benchmarkWriter(b, 8) }
+
+func BenchmarkWriterDenseGeneric(b *testing.B) {
+	plain()
+	defer vectorsAgain()
+	benchmarkWriter(b, 8)
+}

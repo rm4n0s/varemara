@@ -145,7 +145,7 @@ func Decode(dst, src []byte) int cant InvalidByte, Length {
 // how the decoding ended, with the place of an invalid byte in src.
 func decode(dst, src []byte) (n, at int, end decodeEnd) {
 	if simd.Enabled() {
-		if len(src) < 64 {
+		if len(src) < 128 {
 			// Go's loop, written here once more: a call of decodeGeneric,
 			// with its two slices and three results, costs as much as the
 			// loop does for a few characters.

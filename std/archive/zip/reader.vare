@@ -906,7 +906,9 @@ func readDirectory64End(r io.ReaderAt, offset int64, d *directoryEnd) (status, e
 	return statusOK, nil
 }
 
-func findSignatureInBlock(b []byte) int {
+// findSignatureInBlockGeneric is Go's findSignatureInBlock:
+// findSignatureInBlock (simd.vare) calls it for a short block.
+func findSignatureInBlockGeneric(b []byte) int {
 	for i := len(b) - directoryEndLen; i >= 0; i-- {
 		// defined from directoryEndSignature in struct.go
 		if b[i] == 'P' && b[i+1] == 'K' && b[i+2] == 0x05 && b[i+3] == 0x06 {

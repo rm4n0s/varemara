@@ -1,0 +1,81 @@
+// The loop of updateCRC with vectors (SPEC §17.4).
+// Go has no assembly for this package.
+//
+// The CRC of bzip2 is that of IEEE with its bits in the other order. It is
+// folded with the multiplication without carries, after V. Gopal et al., "Fast
+// CRC Computation for Generic Polynomials Using PCLMULQDQ Instruction" (Intel,
+// 2009), written anew: 64 bytes are folded into 64 at a time, then into 16,
+// and those 16 bytes go through the table from a sum of zero, which is what
+// stands for the whole of the data before them. A vector holds its 16 bytes in
+// the other order, so that the first byte is the highest. The constants of a
+// fold over D bits are x^D mod P for the lower half of a vector and x^(D+64)
+// mod P for the upper one. They were compared with the sum a bit at a time.
+//
+// Constant time: a CRC is no secret.
+
+package bzip2
+
+import (
+	"cpu"
+	"simd"
+)
+
+// supportsCLMul reports whether the processor multiplies without carries and
+// shuffles bytes. It asks at every call, so that a test can hide an
+// instruction (cpu.Hide).
+func supportsCLMul() bool {
+	if simd.Enabled() {
+		return cpu.Has(cpu.PCLMUL) && cpu.Has(cpu.SSSE3) || cpu.Has(cpu.PMULL)
+	}
+	return false
+}
+
+// updateCRC updates the crc value to incorporate the data in b.
+// The initial value is 0.
+func updateCRC(val uint32, b []byte) uint32 {
+	if len(b) >= 64 {
+		if supportsCLMul() {
+			n := len(b) &^ 15
+			var x [16]byte
+			foldCRC(^val, b[:n], x[:])
+			// From ^0, a sum of zero.
+			val = updateCRCGeneric(0xffffffff, x[:])
+			b = b[n:]
+		}
+	}
+	// Go's loop, here too: a short b costs no call.
+	crc := ^val
+	for _, v := range b {
+		crc = crctab[byte(crc>>24)^v] ^ (crc << 8)
+	}
+	return ^crc
+}
+
+// foldCRC folds b, which has 64 bytes or more and a multiple of 16, into the
+// 16 bytes of out. crc is the sum before b, without its inversion.
+//vare:cpu ssse3,pclmul,pmull
+func foldCRC(crc uint32, b, out []byte) {
+	other := simd.U8x16{15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}
+	k512 := simd.U64x2{0xe6228b11, 0x8833794c}
+	k128 := simd.U64x2{0xe8a45605, 0xc5b9cd4c}
+	x1 := simd.LoadU8x16(b).Lookup(other).AsU64x2() ^ simd.U64x2{0, uint64(crc) << 32}
+	x2 := simd.LoadU8x16(b[16:]).Lookup(other).AsU64x2()
+	x3 := simd.LoadU8x16(b[32:]).Lookup(other).AsU64x2()
+	x4 := simd.LoadU8x16(b[48:]).Lookup(other).AsU64x2()
+	b = b[64:]
+	for len(b) >= 64 {
+		x1 = simd.CLMul(x1, k512, 0) ^ simd.CLMul(x1, k512, 3) ^ simd.LoadU8x16(b).Lookup(other).AsU64x2()
+		x2 = simd.CLMul(x2, k512, 0) ^ simd.CLMul(x2, k512, 3) ^ simd.LoadU8x16(b[16:]).Lookup(other).AsU64x2()
+		x3 = simd.CLMul(x3, k512, 0) ^ simd.CLMul(x3, k512, 3) ^ simd.LoadU8x16(b[32:]).Lookup(other).AsU64x2()
+		x4 = simd.CLMul(x4, k512, 0) ^ simd.CLMul(x4, k512, 3) ^ simd.LoadU8x16(b[48:]).Lookup(other).AsU64x2()
+		b = b[64:]
+	}
+	x1 = simd.CLMul(x1, k128, 0) ^ simd.CLMul(x1, k128, 3) ^ x2
+	x1 = simd.CLMul(x1, k128, 0) ^ simd.CLMul(x1, k128, 3) ^ x3
+	x1 = simd.CLMul(x1, k128, 0) ^ simd.CLMul(x1, k128, 3) ^ x4
+	for len(b) >= 16 {
+		x1 = simd.CLMul(x1, k128, 0) ^ simd.CLMul(x1, k128, 3) ^ simd.LoadU8x16(b).Lookup(other).AsU64x2()
+		b = b[16:]
+	}
+	x1.AsU8x16().Lookup(other).Store(out)
+}

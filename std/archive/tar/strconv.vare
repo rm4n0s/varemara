@@ -41,8 +41,9 @@ func hasNUL(s string) bool {
 	return strings.Contains(s, "\x00")
 }
 
-// isASCII reports whether the input is an ASCII C-style string.
-func isASCII(s string) bool {
+// isASCIIGeneric is Go's isASCII: isASCII (simd.vare) calls it for a short
+// input.
+func isASCIIGeneric(s string) bool {
 	for _, c := range s {
 		if c >= 0x80 || c == 0x00 {
 			return false

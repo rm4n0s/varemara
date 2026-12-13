@@ -71,7 +71,7 @@ The package has no tags: its errors are the values of Go's type `Error`, as the 
 
 ## SIMD
 
-None of these functions has a SIMD version yet (SPEC §17.4; the vectors come with M24, and M25 works from this list). Go has no assembly for this package. The functions whose work is a loop over bytes or numbers:
+None of these functions has a version with vectors (SPEC §17.4): each reads or writes one number, of far less than the 64 bytes from which a version has to pay (`docs/SIMD.md`). Go has no assembly for this package. The functions whose work is a loop over bytes or numbers:
 
 - `readFloat` (`atof.vare`): reads the digits one by one into the mantissa. Vectors would find the run of digits and turn 8 or 16 of them into a number at once (as the fast_float library does with SWAR).
 - `(*decimal).set` (`atof.vare`): copies the digits into the decimal. Vectors would find the run of digits and copy it whole.
@@ -82,7 +82,7 @@ None of these functions has a SIMD version yet (SPEC §17.4; the vectors come wi
 - `fmtX` (`ftoa.vare`): the hexadecimal digits of the mantissa, one nibble per round, as `formatBits` for base 16.
 - `fmtEFG` (`ftoa.vare`): copies the digits and writes runs of `'0'` byte by byte. Vectors would copy and fill 16 bytes at once.
 - `digitZero`, `trim`, `prefixIsLessThan`, `(*decimal).Assign`, `(*decimal).RoundedInteger` (`decimal.vare`): fill with `'0'`, find the last digit that is not `'0'`, compare with a prefix, write digits reversed, read digits into a number. Vectors would fill, search and compare 16 bytes at once, and read 8 or 16 digits at once.
-- `leftShift`, `rightShift` (`decimal.vare`): each digit depends on the carry of the one before it. Vectors would not help without another method; M25 measures and records it.
+- `leftShift`, `rightShift` (`decimal.vare`): each digit depends on the carry of the one before it. Vectors would not help without another method.
 - `setDigits` (`uscale.vare`): finds the trailing `'0'` digits, as `trim`.
 
 ## Left out

@@ -72,9 +72,9 @@ The package has no tags of its own. An expression that cannot be parsed is the e
 Go has no assembly for this package. A search is a step for each character with a decision that depends on the last one; the loops for vectors are around it:
 
 - **The search for the prefix** (`inputString.index`, `inputBytes.index`) is `strings.Index` and `bytes.Index`, which are in the lists of those packages. It is the only fast way over text that cannot match.
-- **A class or a few characters at the start of an expression** have no such way, as in Go: a search for the next byte that can begin a match (by the two halves of the byte in two tables, 16 or 32 bytes at once) would be new, and not a port.
-- **`special` in `QuoteMeta`**, which looks for the next byte to escape: `specialBytes` is the table of that very shuffle, 16 bytes by the lower half of the byte, with a bit for the upper half.
-- **`bitState.reset`** makes up to 32 KB zero in a loop, for each search: a fill.
+- **A class or a few characters at the start of an expression** have no such way, as in Go: a search for the next byte that can begin a match would be new, and not a port.
+- **`special` in `QuoteMeta`**, which looks for the next byte to escape: from 128 bytes on the first search is `bytealg.IndexAnyOf` with the bytes of `specialBytes` (`simd.vare`).
+- **`bitState.reset`** makes up to 32 KB zero in a loop, for each search. It is the loop that `sync.clearBytes` is, which was measured (`docs/SIMD.md`, "Step 25.10: tried and not kept").
 - **`Inst.MatchRunePos`** of `regexp/syntax` is in the list of that package.
 
 ## Tests
@@ -88,7 +88,7 @@ Go has no assembly for this package. A search is a step for each character with 
 | `onepass_test.go` | 3 | 3 | |
 | `example_test.go` | 31 examples | | all: `varemara test` has no example tests. The program `19.4-regexp` is made of them |
 
-Nine tests are of this port, in `varemara_test.vare`: `TestErrors` (the route through every function that compiles), `TestMatchFunctions`, `TestAllocator` (everything comes from the allocator that is named, and goes back there; a list of lists is one block), `TestNoMemory`, `TestUnmarshalTwice`, `TestLongChain` (20000 branches and captures without a character), `TestManyGroups` and `TestThreads` (four threads with one `Regexp`; the package runs under the thread sanitizer too) and `TestOnePassWorkMemory` (a one-pass program keeps nothing of the memory it was made with). 52 tests in all. They run under the tracking allocator: no leak.
+Nine tests are of this port, in `varemara_test.vare`: `TestErrors` (the route through every function that compiles), `TestMatchFunctions`, `TestAllocator` (everything comes from the allocator that is named, and goes back there; a list of lists is one block), `TestNoMemory`, `TestUnmarshalTwice`, `TestLongChain` (20000 branches and captures without a character), `TestManyGroups` and `TestThreads` (four threads with one `Regexp`; the package runs under the thread sanitizer too) and `TestOnePassWorkMemory` (a one-pass program keeps nothing of the memory it was made with). 53 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`). They run under the tracking allocator: no leak.
 
 The tests read `testdata` with `os` and a relative path: `varemara test` runs a package in its directory.
 

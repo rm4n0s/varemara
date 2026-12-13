@@ -1,0 +1,115 @@
+package slog
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unicode"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// The version with vectors against Go's loop (SPEC §17.4).
+
+// needsQuotingGeneric is Go's needsQuoting.
+func needsQuotingGeneric(s string) bool {
+	if len(s) == 0 {
+		return true
+	}
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if b <= ' ' || b == '=' || b == '"' {
+				return true
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError || unicode.IsSpace(r) || !unicode.IsPrint(r) {
+			return true
+		}
+		i += size
+	}
+	return false
+}
+
+// view is the bytes of p as a string.
+func view(p []byte) string {
+	if len(p) == 0 {
+		return ""
+	}
+	return unsafe.String(&p[0], len(p))
+}
+
+// with is f of data made plain, with the byte c at a place that the data gives.
+func with(data []byte, c byte, f func(s string) bool) uint64 {
+	p := make([]byte, len(data))
+	defer free(p)
+	for i := range len(data) {
+		p[i] = 'a' + data[i]%26
+	}
+	if len(p) > 0 {
+		p[(int(data[0])*31+int(c))%len(p)] = c
+	}
+	if f(view(p)) {
+		return 1
+	}
+	return 0
+}
+
+func TestNeedsQuotingSIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return with(data, c, func(s string) bool { return needsQuoting(s) }) },
+		func(data []byte, c byte) uint64 { return with(data, c, func(s string) bool { return needsQuotingGeneric(s) }) })
+	// Data as it is.
+	simdtest.Pair(t,
+		func(data []byte) uint64 {
+			s := view(data)
+			if needsQuoting(s) {
+				return 1
+			}
+			return 0
+		},
+		func(data []byte) uint64 {
+			s := view(data)
+			if needsQuotingGeneric(s) {
+				return 1
+			}
+			return 0
+		})
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+func benchmarkNeedsQuoting(b *testing.B, f func(s string) bool) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+			}
+			s := view(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				if f(s) {
+					unsafe.Store(&simdSink, 1)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkNeedsQuoting(b *testing.B) {
+	benchmarkNeedsQuoting(b, func(s string) bool { return needsQuoting(s) })
+}
+
+func BenchmarkNeedsQuotingGeneric(b *testing.B) {
+	benchmarkNeedsQuoting(b, func(s string) bool { return needsQuotingGeneric(s) })
+}

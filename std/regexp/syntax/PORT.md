@@ -82,10 +82,12 @@ All are tags of `Parse`. The message is Go's text without the expression, and th
 Go has no assembly for this package. Most of it walks trees, a node at a time, with a decision at each. The loops over runes:
 
 - **`Inst.MatchRunePos`**, which every step of a match calls for a class: a linear search in up to 4 ranges and a binary search in more. A vector of 4 or 8 lanes compares the character with the lower and the upper ends of 4 or 8 ranges at once, so the classes of up to 8 ranges are one or two comparisons; a larger class is searched down to 8 ranges and ends in that comparison. The lower and the upper ends lie beside each other and are taken apart by a shuffle.
-- **`checkUTF8`** reads the characters of the whole text one by one; `utf8.ValidString` has the vector version (`std/unicode/utf8/PORT.md`), and only a text that is wrong needs the loop for its place.
+- **`checkUTF8`** asks `utf8.ValidString` first, which has a version with vectors (step 25.10); only a text that is wrong needs the loop for its place.
 - **`Regexp.Equal`** compares two lists of runes with `slices.Equal`, which is in the list of that package.
 - **`isCanonicalName`** compares short names and skips some of their bytes: too short for vectors.
 - `appendRange`, `cleanClass`, `negateClass`: each range depends on the one before it. The sort of `cleanClass` is `sort.Sort`.
+
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 ## Tests
 

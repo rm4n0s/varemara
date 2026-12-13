@@ -86,10 +86,12 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 ## SIMD
 
-Go has no assembly for this package. The checksum is the one of `hash/crc32`, and the compression the one of `compress/flate`, which have their own lists. The loops that are left, for M25:
+The versions with vectors (step 25.10, SPEC §17.4) are in `simd.vare`; the ported code of each keeps its body under its name with the suffix `Generic`. They are written for Varemara. `simd_test.vare` compares the two and has the benchmarks; the numbers are in `docs/SIMD.md`. Go has no assembly for this package. The checksum is the one of `hash/crc32` and the compression that of `compress/flate`.
 
-- **`findSignatureInBlock`** looks for the four bytes `PK\x05\x06` from the end of up to 65 KB, one place at a time: a compare of 16 or 32 bytes with `P` and one with `K` a byte later, an and of the two, and the last bit of the mask. An archive without a long comment has the signature in the first load.
-- **`detectUTF8`** looks at each character of a name: for a name of plain text a compare of 16 bytes with the lower and the upper limit and with the backslash, and the loop of today when one is outside.
+| Function | With vectors | How |
+|---|---|---|
+| `findSignatureInBlock` | from 128 bytes on | `bytes.LastIndex` of the four bytes, then Go's check of the comment |
+| `detectUTF8` | from 64 bytes on | the plain text at the start, 16 bytes at once; Go's loop goes on from there |
 
 ## Tests
 
@@ -118,6 +120,6 @@ What changed besides:
 - `TestHeaderTooLongErr` also reads the archive, which has no file.
 - The checksum is left out in the tests with large files by a function in a field of `FileWriter` and `FileReader`, where Go's put a `fakeHash32` into the interface `hash.Hash32`.
 
-Thirteen tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of nine archives that Go 1.27.3 writes), `TestReaderTags`, `TestSection`, `TestDirectories`, `TestWriterTags`, `TestDirectorySizePlaceholder`, `TestReaderPassesOn` (an input that fails at each read, and an archive that is cut at each byte), `TestWriterPassesOn` (a writer that fails at each write), `TestRegister`, `TestCompressorFails`, `TestFileReaderStat`, `TestNewReaderEOF` (where Go's `NewReader` returns `io.EOF`) and `TestMemory`. 66 tests in all.
+Thirteen tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of nine archives that Go 1.27.3 writes), `TestReaderTags`, `TestSection`, `TestDirectories`, `TestWriterTags`, `TestDirectorySizePlaceholder`, `TestReaderPassesOn` (an input that fails at each read, and an archive that is cut at each byte), `TestWriterPassesOn` (a writer that fails at each write), `TestRegister`, `TestCompressorFails`, `TestFileReaderStat`, `TestNewReaderEOF` (where Go's `NewReader` returns `io.EOF`) and `TestMemory`. 68 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`).
 
 Beyond the tests of the package, it was compared with Go's over 48000 archives, under the sanitizers: the files of `testdata`, archives of Python's `zipfile`, and copies of them that were cut, joined and changed. Every field of every header, the offsets, the data of the files, the failures, the walk over the `fs.FS`, and the two archives that a `Writer` makes of each one (with `CreateHeader` and with `Copy`) are the same, but for the differences that stand above.

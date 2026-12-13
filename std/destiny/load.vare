@@ -1,6 +1,7 @@
 package destiny
 
 import (
+	"internal/bytescan"
 	"internal/jsonwire"
 	"internal/strconv"
 	"io"
@@ -127,6 +128,11 @@ func (r *lineReader) token() []byte {
 	}
 	i := r.at + 1
 	for i < len(r.data) {
+		// A run without a quote and a backslash at once (SPEC §17.4).
+		i += bytescan.QuoteRun(r.data[i:])
+		if i == len(r.data) {
+			break
+		}
 		c := r.data[i]
 		if c == '"' {
 			tok := r.data[r.at : i+1]
@@ -819,6 +825,12 @@ func (t *Tree) read(src io.Reader) (int, string) {
 				}
 				depth = 1
 			case inString:
+				// A run without a quote and a backslash at once
+				// (SPEC §17.4).
+				if !escaped && c != '"' && c != '\\' {
+					looked += bytescan.QuoteRun(buf[looked:used])
+					continue
+				}
 				switch {
 				case escaped:
 					escaped = false

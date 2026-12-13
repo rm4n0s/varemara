@@ -156,21 +156,9 @@ func (d *compressor) fillDeflate(b []byte) int {
 }
 
 // shiftChain moves the places of a hash table or of its chain down by delta;
-// one below that becomes 0.
+// one below that becomes 0. It has no version with vectors: clang makes vectors
+// of this loop itself (docs/SIMD.md).
 func shiftChain(t []int32, delta int32) {
-	if simd.Enabled() && len(t) >= shiftFrom {
-		if hasAVX2 {
-			shiftHashesAVX2(t, delta)
-		} else {
-			shiftHashes(t, delta)
-		}
-		return
-	}
-	shiftChainGeneric(t, delta)
-}
-
-// shiftChainGeneric is the loop of Go's fillDeflate.
-func shiftChainGeneric(t []int32, delta int32) {
 	for i, v := range t {
 		t[i] = max(v-delta, 0)
 	}
@@ -359,15 +347,15 @@ func hash4u(u uint32, h uint8) uint32 {
 
 // Below vectorHashFrom bytes a caller takes Go's loop itself: the call of
 // bulkHash4 would cost as much as the hashes of a few places.
-const vectorHashFrom = 32
+const vectorHashFrom = 128
 
 // bulkHash4 sets dst[i] = hash4(b[i:i+4]) for all i <= len(b)-4.
 func bulkHash4(b []byte, dst []uint32) {
 	// The vectors take the places from the front, and Go's loop the ones that
 	// are left.
-	if simd.Enabled() && hasSSE41 && len(b) >= 32 && len(dst) >= len(b)-3 {
+	if simd.Enabled() && hasSSE41 && len(b) >= vectorHashFrom && len(dst) >= len(b)-3 {
 		var done int
-		if hasAVX2 && len(b) >= 64 {
+		if hasAVX2 {
 			done = bulkHash4AVX2(b, dst)
 		} else {
 			done = bulkHash4SSE41(b, dst)

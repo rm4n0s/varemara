@@ -569,7 +569,7 @@ func validGeneric(p []byte) bool {
 // ValidString reports whether s consists entirely of valid UTF-8-encoded runes.
 func ValidString(s string) bool {
 	if simd.Enabled() {
-		if len(s) >= 128 {
+		if len(s) >= 256 {
 			return validSIMD(sliceOf(s))
 		}
 	}

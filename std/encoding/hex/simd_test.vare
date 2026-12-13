@@ -274,7 +274,7 @@ var sink int
 var sizes = [...]struct {
 	name string
 	n    int
-}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}}
 
 func benchEncode(b *testing.B, f func(dst, src []byte) int) {
 	for _, size := range sizes {

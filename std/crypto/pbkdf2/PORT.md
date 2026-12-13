@@ -40,6 +40,8 @@ Free zeroes nothing, here as in Go. A program that minds what a key leaves in me
 - `Key`: the blocks of the key are independent of each other, so a key that is longer than its hash can be made with vectors, one lane for each block: 4 (SSE) or 8 (AVX2) SHA-256 at once. A key of one block, the usual case, is one chain and gains only from the SHA instructions (`std/crypto/sha256/PORT.md`).
 - `T[x] ^= U[x]`: 16 or 32 bytes at once. It is small beside the hashes.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

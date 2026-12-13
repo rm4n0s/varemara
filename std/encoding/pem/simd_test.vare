@@ -1,0 +1,93 @@
+package pem
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The version with vectors against Go's loop (SPEC §17.4).
+
+// removeGeneric is the loop of Go's removeSpacesAndTabs.
+func removeGeneric(dst, data []byte) int {
+	n := 0
+	for _, b := range data {
+		if b == ' ' || b == '\t' {
+			continue
+		}
+		dst[n] = b
+		n++
+	}
+	return n
+}
+
+// remove is that loop behind the blocks that the vectors copy, as
+// removeSpacesAndTabs has it.
+func remove(dst, data []byte) int {
+	from, n := 0, 0
+	if len(data) >= 128 {
+		from, n = copyBlocks(dst, data)
+	}
+	for _, b := range data[from:] {
+		if b == ' ' || b == '\t' {
+			continue
+		}
+		dst[n] = b
+		n++
+	}
+	return n
+}
+
+func TestRemoveSpacesSIMD(t *testing.T) {
+	removed := func(data []byte, c byte, f func(dst, data []byte) int) uint64 {
+		p := make([]byte, len(data))
+		defer free(p)
+		every := int(c) + 1
+		for i := range len(data) {
+			p[i] = data[i]
+			if i%every == every-1 {
+				p[i] = " \t"[int(data[i])&1]
+			}
+		}
+		dst := make([]byte, len(data))
+		defer free(dst)
+		n := f(dst, p)
+		return simdtest.Hash(dst[:n]) + uint64(n)
+	}
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return removed(data, c, remove) },
+		func(data []byte, c byte) uint64 { return removed(data, c, removeGeneric) })
+}
+
+// --- benchmarks ---
+
+var simdSink int
+
+func benchmarkRemove(b *testing.B, f func(dst, data []byte) int) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"128", 128}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range len(p) {
+				p[i] = 'a' + byte(i%26)
+				if i%76 == 0 {
+					p[i] = ' '
+				}
+			}
+			dst := make([]byte, size.n)
+			defer free(dst)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(dst, p))
+			}
+		})
+	}
+}
+
+func BenchmarkRemoveSpacesAndTabs(b *testing.B) { benchmarkRemove(b, remove) }
+
+func BenchmarkRemoveSpacesAndTabsGeneric(b *testing.B) { benchmarkRemove(b, removeGeneric) }

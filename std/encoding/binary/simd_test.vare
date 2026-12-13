@@ -1,0 +1,112 @@
+package binary
+
+import (
+	"cpu"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The loops over numbers with a block at once against Go's loops (SPEC §17.4):
+// the loops are what runs without the vectors.
+
+// plain turns the blocks off, and vectors turns them on again.
+func plain() { hasSSSE3 = false }
+
+func vectors() { hasSSSE3 = cpu.Has(cpu.SSSE3) }
+
+// moved decodes data as numbers of each size in each order, and encodes them
+// again.
+func moved(data []byte) uint64 {
+	h := uint64(0)
+	orders := [3]ByteOrder{BigEndian, LittleEndian, NativeEndian}
+	for _, order := range orders {
+		a := make([]uint16, len(data)/2)
+		b := make([]int32, len(data)/4)
+		c := make([]float64, len(data)/8)
+		for _, v := range [3]any{a, b, c} {
+			d := decoder{order: order, buf: data}
+			t, p := indirect(v)
+			d.value(t, p)
+			out := make([]byte, d.offset+8)
+			e := encoder{order: order, buf: out}
+			e.value(t, p)
+			h = h*31 + simdtest.Hash(out) + uint64(d.offset)*7 + uint64(e.offset)
+			free(out)
+		}
+		for _, x := range a {
+			h = h*31 + uint64(x)
+		}
+		for _, x := range b {
+			h = h*31 + uint64(x)
+		}
+		for _, x := range c {
+			h = h*31 + uint64(int64(x*0))
+		}
+		free(a)
+		free(b)
+		free(c)
+	}
+	return h
+}
+
+func TestValuesSIMD(t *testing.T) {
+	simdtest.Pair(t, moved, func(data []byte) uint64 {
+		plain()
+		defer vectors()
+		return moved(data)
+	})
+}
+
+// Data and buffer in the same memory are left to Go's loop.
+func TestValuesShared(t *testing.T) {
+	var got, want [32]uint32
+	for i := range 32 {
+		got[i] = uint32(i)*0x01020304 + 5
+	}
+	want = got
+	h := sliceHeader{unsafe.Pointer(&got[0]), 128, 128}
+	if _, err := Encode(*(*[]byte)(unsafe.Pointer(&h)), BigEndian, got[:]); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 32 {
+		x := want[i]
+		want[i] = x<<24 | x>>24 | x<<8&0xff0000 | x>>8&0xff00
+	}
+	if got != want {
+		t.Error("the numbers in place differ")
+	}
+}
+
+// --- benchmarks ---
+
+var simdSink uint32
+
+// A case is the number of bytes of the numbers, of 32 bits.
+func benchmarkDecodeValues(b *testing.B) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			v := make([]uint32, size.n/4)
+			defer free(v)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				_, _ = Decode(p, BigEndian, v)
+			}
+			unsafe.Store(&simdSink, v[0])
+		})
+	}
+}
+
+func BenchmarkDecodeValues(b *testing.B) { benchmarkDecodeValues(b) }
+
+func BenchmarkDecodeValuesGeneric(b *testing.B) {
+	plain()
+	defer vectors()
+	benchmarkDecodeValues(b)
+}

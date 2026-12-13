@@ -198,12 +198,10 @@ func (w *encoder) encode(p []byte) {
 		return
 	}
 	if maxLit := uint8(1<<w.litWidth - 1); maxLit != 0xff {
-		for _, x := range p {
-			if x > maxLit {
-				w.end = writeByteTooLarge
-				w.badByte = x
-				return
-			}
+		if i := indexAbove(p, maxLit); i >= 0 {
+			w.end = writeByteTooLarge
+			w.badByte = p[i]
+			return
 		}
 	}
 	code := w.savedCode

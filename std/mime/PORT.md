@@ -63,6 +63,8 @@ Go has no assembly for this package. These are loops over bytes, over texts that
 - **`qDecode` and `writeQString`** change single bytes and copy the others; a search for the next byte of the set and a copy would do the same.
 - Base64 is the loop of `encoding/base64`.
 
+What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |
