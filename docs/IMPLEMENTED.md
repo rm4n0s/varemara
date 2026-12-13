@@ -3409,3 +3409,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A route of an outcome of `thread`** names the caller (`docs/QUESTIONS.md` 252); **the tests of `thread`** are a package under `testdata/vtest` (253).
   - **The values and the leaf of `Kill`** (254); **threads without a leaf**, and the allocator of a tree that library threads grow on (255).
   - **What growing in `thread` costs** (256): two hooks more for a freestanding program with threads.
+
+## 26.4 `net`
+
+- **Date:** 2026-12-13
+- **Branch:** stack/26.4
+- **Summary:** Connections and lookups are on the tree: `Dialed`, `Listening`, `Accepted` (with the addresses), `Read` and `Written` (with the other side and the number of bytes), `Shut`, and `Resolved` (with the name and the number of answers). A call that fails, and a wait that a deadline or a cancelling ends, have no leaf; setting an option or a deadline has a row in "Grows nothing". The idle timer of an `http.Transport` records nothing.
+- **Main files:** `std/net/{sock.vare,dial.vare,tcpsock.vare,udpsock.vare,unixsock.vare,lookup.vare,varemara_outcomes_test.vare,PORT.md}`, `std/net/http/{transport.vare,varemara_conns_test.vare,PORT.md}`, `std/README.md`, `cmd/portcheck/outcomes_test.go`, `testdata/run/26.4-net/`.
+- **Tests:** 9 in `std/net/varemara_outcomes_test.vare`, written for this step: a server and a client on the loopback address, TCP, UDP, Unix sockets of both kinds, multicast, every lookup with a name server of the test, `localhost`, and what grows nothing; `TestIdleTimerRecordsNothing` in `std/net/http`, which fails without the change of `transport.vare`; `testdata/run/26.4-net`; `net` in `TestOutcomesInOrder`. The tests ported from Go are unchanged. No cases ported from the two libraries.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (on the Go that changed) · tests of what the step touches, not the whole `go test ./...` (the machine was shared), without `-race`: `go test ./cmd/portcheck ./cmd/varemara ./docs ./std`; `TestRun` of the programs `26.4`, `20.*`, `22.6`, `22.8`; `TestNoBareCant`, `TestThreadsHaveTsan`; `TestVaremaraTests` of `std/net` in every variant and of `std/net/http` with gcc and under the thread sanitizer; natively `varemara test` of `std/net`, `net/textproto`, `net/http`, `net/http/httptest`, `net/http/httputil`, `internal/netfd`, `internal/httpguts`, `internal/httpproxy`, `crypto/tls`, `crypto/x509`, `mime`, `mime/multipart` and `database/sql`, and the programs `21.12`, `22.1`, `23.3*` and `examples/http`. `std/net/http` was not run with the other variants of the C backend or under the sanitizers: its build alone took longer than the limit on the loaded machine · C backend with gcc and clang ✅ · sanitizers ✅ · thread sanitizer ✅ · native backend gives the same ✅
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **`DialTCP`, `ListenTCP`, `AcceptTCP` and their kin grow their own** (`docs/QUESTIONS.md` 257), as they do not go through the functions that the step names.
+  - **What has no leaf** (258): `Free`, the lookup inside a dial, `LookupPort`.
+  - **Threads and timers that outlive their call** (259), a change in `net/http`.

@@ -887,7 +887,12 @@ func (t *Transport) setTimerLocked(d time.Duration) {
 
 // closeOldConns closes the connections that were idle for IdleConnTimeout. (In Go
 // each connection has a timer of its own.)
+//
+// What it closes is on no tree. The function of a timer has the tree of the
+// call that set the timer first (SPEC §10.2): that of an old request, which
+// may be freed by now.
 func (t *Transport) closeOldConns() {
+	context.fate = nil
 	t.mu.Lock()
 	t.timerSet = false
 	for t.oldest != nil {

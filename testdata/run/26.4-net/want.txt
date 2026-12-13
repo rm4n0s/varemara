@@ -1,0 +1,10 @@
+record->talk->Listen->ListenConfig.Listen.Listening
+record->talk->Dial->Dialer.Dial.Dialed
+record->talk->TCPListener.Accept.Accepted
+record->talk->TCPConn.Write.Written 5
+record->talk->TCPConn.Read.Read 5
+record->talk->TCPConn.Write.Written 2
+record->talk->TCPConn.Read.Read 2
+record->talk->TCPConn.Close.Shut
+record->talk->TCPConn.Close.Shut
+record->talk->TCPListener.Close.Shut

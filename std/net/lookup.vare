@@ -176,7 +176,7 @@ func LookupHost(host string, a mem.Allocator = context.allocator) (addrs []strin
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(addrs, a).
-func (r *Resolver) LookupHost(host string, a mem.Allocator = context.allocator) (addrs []string) cant {
+func (r *Resolver) LookupHost(host string, a mem.Allocator = context.allocator) (addrs []string) cant grows Resolved {
 	var one [1]string
 	if _, err := netip.ParseAddr(host); err == nil {
 		one[0] = host
@@ -195,6 +195,7 @@ func (r *Resolver) LookupHost(host string, a mem.Allocator = context.allocator) 
 		for _, addr := range static {
 			names = append(names, addr.String(g.a))
 		}
+		grow Resolved(name: host, answers: len(names))
 		return listOf(names[:], a)
 	}
 	ips, _ := try r.lookupIPs(0, false, host)
@@ -205,6 +206,7 @@ func (r *Resolver) LookupHost(host string, a mem.Allocator = context.allocator) 
 	for i := range ips {
 		names = append(names, ips[i].String(g.a))
 	}
+	grow Resolved(name: host, answers: len(names))
 	return listOf(names[:], a)
 }
 
@@ -221,7 +223,7 @@ func LookupIP(host string, a mem.Allocator = context.allocator) []IP cant {
 // first (RFC 6724).
 //
 // Allocates: the list is memory of a, which the caller frees with free(addrs, a).
-func (r *Resolver) LookupIPAddr(host string, a mem.Allocator = context.allocator) []IPAddr cant {
+func (r *Resolver) LookupIPAddr(host string, a mem.Allocator = context.allocator) []IPAddr cant grows Resolved {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		// The zone is in the block of the list: it is whatever the caller's
 		// text says, and keepZone would keep every one for ever.
@@ -234,6 +236,7 @@ func (r *Resolver) LookupIPAddr(host string, a mem.Allocator = context.allocator
 	defer func() { free(ips) }()
 	list, _ := oneBlock[IPAddr](len(ips), 0, a)
 	copy(list, ips[:])
+	grow Resolved(name: host, answers: len(list))
 	return list
 }
 
@@ -243,12 +246,15 @@ func (r *Resolver) LookupIPAddr(host string, a mem.Allocator = context.allocator
 // network must be one of "ip", "ip4" or "ip6".
 //
 // Allocates: the list is memory of a, which the caller frees with free(ips, a).
-func (r *Resolver) LookupIP(network, host string, a mem.Allocator = context.allocator) []IP cant {
+func (r *Resolver) LookupIP(network, host string, a mem.Allocator = context.allocator) []IP cant grows Resolved {
 	ends := try r.lookupNetwork(network, host)
 	defer func() { free(ends) }()
 	list, _ := oneBlock[IP](len(ends), 0, a)
 	for i := range ends {
 		list[i] = ends[i].IP
+	}
+	if !isLiteral(host) {
+		grow Resolved(name: host, answers: len(list))
 	}
 	return list
 }
@@ -264,14 +270,24 @@ func (r *Resolver) LookupIP(network, host string, a mem.Allocator = context.allo
 // answered is not. [netip.Addr.Unmap] makes them alike.
 //
 // Allocates: the list is memory of a, which the caller frees with free(ips, a).
-func (r *Resolver) LookupNetIP(network, host string, a mem.Allocator = context.allocator) []netip.Addr cant {
+func (r *Resolver) LookupNetIP(network, host string, a mem.Allocator = context.allocator) []netip.Addr cant grows Resolved {
 	ends := try r.lookupNetwork(network, host)
 	defer func() { free(ends) }()
 	list, _ := oneBlock[netip.Addr](len(ends), 0, a)
 	for i := range ends {
 		list[i] = ends[i].IP.netipAddr()
 	}
+	if !isLiteral(host) {
+		grow Resolved(name: host, answers: len(list))
+	}
 	return list
+}
+
+// isLiteral reports whether host is an address already, so that nothing is
+// looked up for it.
+func isLiteral(host string) bool {
+	name, _ := splitHostZone(host)
+	return ParseIP(name).n != 0
 }
 
 func (r *Resolver) lookupNetwork(network, host string) [dynamic]endpoint cant NoSuchHost {
@@ -432,12 +448,13 @@ func LookupCNAME(host string, a mem.Allocator = context.allocator) (cname string
 //
 // Allocates: the name is new memory of a, which the caller frees with
 // strings.Free(cname, a).
-func (r *Resolver) LookupCNAME(host string, a mem.Allocator = context.allocator) string cant {
+func (r *Resolver) LookupCNAME(host string, a mem.Allocator = context.allocator) string cant grows Resolved {
 	ips, cname := try r.lookupIPs(0, true, host)
 	free(ips)
 	if !isDomainName(view(cname.Bytes())) {
 		try someLeft(0, 1, host)
 	}
+	grow Resolved(name: host, answers: 1)
 	return strings.FromBytes(cname.Bytes(), a)
 }
 
@@ -514,7 +531,7 @@ func LookupSRV(service, proto, name string, a mem.Allocator = context.allocator)
 //
 // Allocates: cname is new memory of a, and the list with its strings is one block
 // of it. The caller frees them with strings.Free(cname, a) and free(addrs, a).
-func (r *Resolver) LookupSRV(service, proto, name string, a mem.Allocator = context.allocator) (cname string, addrs []SRV) cant {
+func (r *Resolver) LookupSRV(service, proto, name string, a mem.Allocator = context.allocator) (cname string, addrs []SRV) cant grows Resolved {
 	g := newGather()
 	defer g.free()
 	target := name
@@ -560,6 +577,7 @@ func (r *Resolver) LookupSRV(service, proto, name string, a mem.Allocator = cont
 		list[i] = s
 		list[i].Target = put(&room, s.Target)
 	}
+	grow Resolved(name: target, answers: len(list))
 	return strings.Clone(cname, a), list
 }
 
@@ -591,7 +609,7 @@ func LookupMX(name string, a mem.Allocator = context.allocator) []MX cant { retu
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(list, a).
-func (r *Resolver) LookupMX(name string, a mem.Allocator = context.allocator) []MX cant {
+func (r *Resolver) LookupMX(name string, a mem.Allocator = context.allocator) []MX cant grows Resolved {
 	var ans answer
 	defer func() { ans.free() }()
 	try r.lookup(&ans, name, dnsmessage.TypeMX)
@@ -631,6 +649,7 @@ func (r *Resolver) LookupMX(name string, a mem.Allocator = context.allocator) []
 	for i, m := range found {
 		list[i] = MX{put(&room, m.Host), m.Pref}
 	}
+	grow Resolved(name: name, answers: len(list))
 	return list
 }
 
@@ -652,7 +671,7 @@ func LookupNS(name string, a mem.Allocator = context.allocator) []NS cant { retu
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(list, a).
-func (r *Resolver) LookupNS(name string, a mem.Allocator = context.allocator) []NS cant {
+func (r *Resolver) LookupNS(name string, a mem.Allocator = context.allocator) []NS cant grows Resolved {
 	var ans answer
 	defer func() { ans.free() }()
 	try r.lookup(&ans, name, dnsmessage.TypeNS)
@@ -685,6 +704,7 @@ func (r *Resolver) LookupNS(name string, a mem.Allocator = context.allocator) []
 	for i, host := range found {
 		list[i].Host = put(&room, host)
 	}
+	grow Resolved(name: name, answers: len(list))
 	return list
 }
 
@@ -701,7 +721,7 @@ func LookupTXT(name string, a mem.Allocator = context.allocator) []string cant {
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(list, a).
-func (r *Resolver) LookupTXT(name string, a mem.Allocator = context.allocator) []string cant {
+func (r *Resolver) LookupTXT(name string, a mem.Allocator = context.allocator) []string cant grows Resolved {
 	var ans answer
 	defer func() { ans.free() }()
 	try r.lookup(&ans, name, dnsmessage.TypeTXT)
@@ -734,6 +754,7 @@ func (r *Resolver) LookupTXT(name string, a mem.Allocator = context.allocator) [
 		}
 		found = append(found, text(joined))
 	}
+	grow Resolved(name: name, answers: len(found))
 	return listOf(found[:], a)
 }
 
@@ -754,7 +775,7 @@ func LookupAddr(addr string, a mem.Allocator = context.allocator) (names []strin
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(names, a).
-func (r *Resolver) LookupAddr(addr string, a mem.Allocator = context.allocator) (names []string) cant InvalidIP {
+func (r *Resolver) LookupAddr(addr string, a mem.Allocator = context.allocator) (names []string) cant InvalidIP grows Resolved {
 	g := newGather()
 	defer g.free()
 	found := make([dynamic]string, g.a)
@@ -805,6 +826,7 @@ func (r *Resolver) LookupAddr(addr string, a mem.Allocator = context.allocator) 
 		}
 	}
 	try someLeft(n, dropped, addr)
+	grow Resolved(name: addr, answers: n)
 	return listOf(found[:n], a)
 }
 

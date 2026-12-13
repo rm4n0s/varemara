@@ -216,7 +216,7 @@ func DialTimeout(network, address string, timeout time.Duration, a mem.Allocator
 // and "call", which is "lookup". The failures of the connecting are those
 // of openSocket: Refused, Timeout, Unreachable and others, for which
 // [IsRefused] and [IsTimeout] ask.
-func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocator) Conn cant MissingAddress, MismatchedLocalAddr, NoSuitableAddress, Timeout {
+func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocator) Conn cant MissingAddress, MismatchedLocalAddr, NoSuitableAddress, Timeout grows Dialed {
 	net := try parseNetwork(network, kindTCP, kindUDP, kindUnix, kindUnixgram, kindUnixpacket)
 	if address == "" {
 		fail MissingAddress("missing address", op: "dial", net: network)
@@ -245,7 +245,9 @@ func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocat
 	}
 	if unix {
 		remote := UnixAddr{address, net.name}
-		return try d.dialUnix(net, unixLocal, &remote, deadline, a)
+		c := try d.dialUnix(net, unixLocal, &remote, deadline, a)
+		grow Dialed(network: net.name, address: c.raddr.Name)
+		return c
 	}
 
 	// The deadline is one for the looking up of the name too: in Go it is that
@@ -290,6 +292,13 @@ func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocat
 		}
 		c, err := d.dialOne(net, laddr, &addrs[i], address, partial, a)
 		if err == nil {
+			// The address that was reached, not the name that was asked
+			// for.
+			if context.fate != nil {
+				at := c.RemoteAddr().String()
+				grow Dialed(network: net.name, address: at)
+				strings.Free(at)
+			}
 			return c
 		}
 		if first == nil {
@@ -348,26 +357,42 @@ type ListenConfig struct {
 //
 // See func Listen for a description of the network and address
 // parameters.
-func (lc *ListenConfig) Listen(network, address string, a mem.Allocator = context.allocator) Listener cant {
+func (lc *ListenConfig) Listen(network, address string, a mem.Allocator = context.allocator) Listener cant grows Listening {
 	net := try parseNetwork(network, kindTCP, kindUnix, kindUnixpacket)
+	var l Listener
 	if net.kind != kindTCP {
-		return try lc.listenUnix(net, address, a)
+		l = try lc.listenUnix(net, address, a)
+	} else {
+		local := try resolveOne(net, address)
+		l = try lc.listenTCP(net, &local, address, a)
 	}
-	local := try resolveOne(net, address)
-	return try lc.listenTCP(net, &local, address, a)
+	if context.fate != nil {
+		at := l.Addr().String()
+		grow Listening(network: net.name, address: at)
+		strings.Free(at)
+	}
+	return l
 }
 
 // ListenPacket announces on the local network address.
 //
 // See func ListenPacket for a description of the network and address
 // parameters.
-func (lc *ListenConfig) ListenPacket(network, address string, a mem.Allocator = context.allocator) PacketConn cant {
+func (lc *ListenConfig) ListenPacket(network, address string, a mem.Allocator = context.allocator) PacketConn cant grows Listening {
 	net := try parseNetwork(network, kindUDP, kindUnixgram)
+	var c PacketConn
 	if net.kind == kindUnixgram {
-		return try lc.listenUnixgram(net, address, a)
+		c = try lc.listenUnixgram(net, address, a)
+	} else {
+		local := try resolveOne(net, address)
+		c = try lc.listenUDP(net, &local, address, a)
 	}
-	local := try resolveOne(net, address)
-	return try lc.listenUDP(net, &local, address, a)
+	if context.fate != nil {
+		at := c.LocalAddr().String()
+		grow Listening(network: net.name, address: at)
+		strings.Free(at)
+	}
+	return c
 }
 
 // Listen announces on the local network address.

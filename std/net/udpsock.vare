@@ -98,14 +98,39 @@ type UDPConn struct {
 }
 
 // Read implements the Conn Read method.
-func (c *UDPConn) Read(b []byte) (n int) cant { return try c.conn.Read(b) }
+func (c *UDPConn) Read(b []byte) (n int) cant grows Read {
+	n = try c.conn.Read(b)
+	// An empty b asks the system for nothing.
+	if context.fate != nil && len(b) > 0 {
+		from := c.conn.peer()
+		grow Read(remote: from, bytes: n)
+		strings.Free(from)
+	}
+	return n
+}
 
 // Write implements the Conn Write method.
-func (c *UDPConn) Write(b []byte) (n int) cant { return try c.conn.Write(b) }
+func (c *UDPConn) Write(b []byte) (n int) cant grows Written {
+	n = try c.conn.Write(b)
+	if context.fate != nil && c.conn.written(n) {
+		to := c.conn.peer()
+		grow Written(remote: to, bytes: n)
+		strings.Free(to)
+	}
+	return n
+}
 
 // Close closes the connection.
 // Any blocked Read or Write operations will be unblocked and fail.
-func (c *UDPConn) Close() cant { try c.conn.Close() }
+func (c *UDPConn) Close() cant grows Shut {
+	try c.conn.Close()
+	if context.fate != nil {
+		local, remote := c.conn.ends()
+		grow Shut(local: local, remote: remote)
+		strings.Free(local)
+		strings.Free(remote)
+	}
+}
 
 // Free closes the connection, if that was not done, and gives its memory back.
 func (c *UDPConn) Free() {
@@ -267,7 +292,7 @@ func newUDPConn(fd *netfd.FD, net string, connected bool, a mem.Allocator) *UDPC
 // local system is assumed.
 //
 // The connection is memory of a, which [UDPConn.Free] gives back.
-func DialUDP(network string, laddr, raddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant MissingAddress {
+func DialUDP(network string, laddr, raddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant MissingAddress grows Dialed {
 	net := try parseNetwork(network, kindUDP)
 	if raddr == nil {
 		fail MissingAddress("missing address", op: "dial", net: network)
@@ -276,11 +301,19 @@ func DialUDP(network string, laddr, raddr *UDPAddr, a mem.Allocator = context.al
 	address := raddr.String()
 	defer strings.Free(address)
 	remote := raddr.endpoint()
-	if laddr == nil {
-		return try d.dialUDP(net, nil, &remote, address, a)
+	var local endpoint
+	from := (*endpoint)(nil)
+	if laddr != nil {
+		local = laddr.endpoint()
+		from = &local
 	}
-	local := laddr.endpoint()
-	return try d.dialUDP(net, &local, &remote, address, a)
+	c := try d.dialUDP(net, from, &remote, address, a)
+	if context.fate != nil {
+		at := c.conn.peer()
+		grow Dialed(network: net.name, address: at)
+		strings.Free(at)
+	}
+	return c
 }
 
 func (d *Dialer) dialUDP(net network, laddr, raddr *endpoint, address string, a mem.Allocator) *UDPConn cant {
@@ -300,7 +333,7 @@ func (d *Dialer) dialUDP(net network, laddr, raddr *endpoint, address string, a 
 // chosen.
 //
 // The connection is memory of a, which [UDPConn.Free] gives back.
-func ListenUDP(network string, laddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant {
+func ListenUDP(network string, laddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant grows Listening {
 	net := try parseNetwork(network, kindUDP)
 	at := UDPAddr{}
 	if laddr != nil {
@@ -310,7 +343,13 @@ func ListenUDP(network string, laddr *UDPAddr, a mem.Allocator = context.allocat
 	address := at.String()
 	defer strings.Free(address)
 	var lc ListenConfig
-	return try lc.listenUDP(net, &local, address, a)
+	c := try lc.listenUDP(net, &local, address, a)
+	if context.fate != nil {
+		at := c.laddr.String()
+		grow Listening(network: net.name, address: at)
+		strings.Free(at)
+	}
+	return c
 }
 
 func (lc *ListenConfig) listenUDP(net network, laddr *endpoint, address string, a mem.Allocator) *UDPConn cant {
@@ -338,7 +377,7 @@ func (lc *ListenConfig) listenUDP(net network, laddr *endpoint, address string, 
 //
 // Note that ListenMulticastUDP will set the IP_MULTICAST_LOOP socket option
 // to 0 under IPPROTO_IP, to disable loopback of multicast packets.
-func ListenMulticastUDP(network, ifi string, gaddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant MissingAddress, UnknownInterface {
+func ListenMulticastUDP(network, ifi string, gaddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant MissingAddress, UnknownInterface grows Listening {
 	net := try parseNetwork(network, kindUDP)
 	if gaddr == nil || gaddr.IP.n == 0 {
 		fail MissingAddress("missing address", op: "listen", net: network)
@@ -357,6 +396,11 @@ func ListenMulticastUDP(network, ifi string, gaddr *UDPAddr, a mem.Allocator = c
 	if err := c.join(gaddr.IP, index); err != nil {
 		c.Free()
 		fail err
+	}
+	if context.fate != nil {
+		at := c.laddr.String()
+		grow Listening(network: net.name, address: at)
+		strings.Free(at)
 	}
 	return c
 }

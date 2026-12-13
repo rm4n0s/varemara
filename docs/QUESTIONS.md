@@ -3291,3 +3291,27 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** Accepted, as for `os` in step 26.2: SPEC §13.1 says so, `TestFreestandingMistakes` lists the seven hooks, and `-no-fate` needs the five as before. `examples/kernel` supplies them all.
 
 **If you choose otherwise.** The compiler could leave the `grow` statements out of a program that never assigns `context.fate`: nothing could record there, and `destiny` would not be loaded for them.
+
+## 257. Which functions of `net` grow, where the port has no one function for a thing (2026-12-13, step 26.4)
+
+**The question.** The step names `Dialer.Dial.Dialed`, `ListenConfig.Listen.Listening` and `TCPListener.Accept.Accepted`, and says that `DialTCP` and the like call these and grow nothing. They do not call them: as in Go, `DialTCP`, `DialUDP`, `DialUnix`, `ListenTCP`, `ListenUDP`, `AcceptTCP` and their kin go to unexported functions beside `Dialer.Dial`, `ListenConfig.Listen` and `Accept`. A grow statement in an unexported function would put a name such as `Dialer.dialTCP.Dialed` into the routes.
+
+**What I chose.** Every exported function that does not go through one of the named ones grows the outcome of the same name itself (`DialTCP.Dialed`, `ListenTCP.Listening`, `TCPListener.AcceptTCP.Accepted`), so there is one leaf for a thing and the routes of the errors are as before. `ListenConfig.ListenPacket` grows `Listening` too, and `DialUnix` grows `Listening` for a socket of datagrams with a path and no other side. The packets of `ReadFrom`, `WriteTo` and the methods that call them are grown by the two methods that all of them go through, `conn.ReadFrom.Read` and `conn.WriteTo.Written`, and the runs of `Buffers.WriteTo` by `conn.writeBuffers.Written`.
+
+**If you choose otherwise.** `DialTCP` could be written over `Dialer.Dial` (and `AcceptTCP` over `Accept`), which changes the routes of their errors and, for `DialTCP`, turns an address into a text and back.
+
+## 258. What of the network has no leaf (2026-12-13, step 26.4)
+
+**The question.** The step does not say what a `Free` of an open connection is, whether the lookup inside a `Dial` of a name is a `Resolved`, what `LookupPort` and a lookup of an address are, or what an empty read is.
+
+**What I chose.** `Free` closes without a leaf; `Close` grows `Shut`, with `local` and `remote` (a listener: `address`). A dial of a name has no `Resolved`: only the lookup functions grow it, and the dial's traffic with the name server and its reads of the files are on the tree anyway. A host that is an address already is not looked up. `LookupPort` asks no name server and grows nothing. A read into an empty buffer and a write of nothing to a stream have no leaf; an empty packet has one. `Pipe` is memory and grows nothing.
+
+**If you choose otherwise.** `Free` could call `Close` for a socket that is open; `Resolved` could be grown by the unexported function that `Dial` and the lookups share, with its own name in the route.
+
+## 259. A thread that outlives the call that started it records on an old tree (2026-12-13, step 26.4)
+
+**The question.** A thread has the tree of the function that started it, and so has the function of a timer (SPEC §10.2). Now that `net` grows, a part of the library that keeps such a thing beyond the call records on a tree that may be freed: the idle timer of an `http.Transport` closed connections on the tree of the request that set it first, which the default `Transport` does 90 seconds later.
+
+**What I chose.** `closeOldConns` stops the recording (`context.fate = nil`), with a test. `database/sql`'s cleaner and the watcher of a `Transport` did so already. What the timer closes is on no tree. The threads of an HTTP server are step 26.6's: `Server.Free` ends them.
+
+**If you choose otherwise.** The language could give such a place a way to have no tree without a line in each, for example `AfterFunc` of the library's own packages starting with none.

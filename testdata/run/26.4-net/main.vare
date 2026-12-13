@@ -1,0 +1,56 @@
+// A server and a client on the loopback address are on the tree (SPEC §17.5):
+// listening, dialing, accepting, the writes and reads with their numbers of
+// bytes, and the ends. The port is not printed: it differs from run to run.
+package main
+
+import (
+	"destiny"
+	"fmt"
+	"net"
+	"strings"
+)
+
+func talk() cant {
+	ln := try net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Free()
+	address := ln.Addr().String()
+	defer strings.Free(address)
+	client := try net.Dial("tcp", address)
+	defer client.Free()
+	server := try ln.Accept()
+	defer server.Free()
+
+	var buf [16]byte
+	_ = try client.Write(strings.Bytes("hello", context.temp))
+	_ = try server.Read(buf[:])
+	_ = try server.Write(strings.Bytes("hi", context.temp))
+	_ = try client.Read(buf[:])
+
+	try client.Close()
+	try server.Close()
+	try ln.Close()
+}
+
+func record(tree *destiny.Tree) cant {
+	context.fate = tree
+	try talk()
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	if err := record(tree); err != nil {
+		fmt.Println(err.Message)
+		free(err)
+		return
+	}
+	for i := range tree.Len() {
+		leaf := tree.At(i)
+		n, ok := leaf.Int("bytes")
+		if ok {
+			fmt.Println(leaf.Route(), n)
+		} else {
+			fmt.Println(leaf.Route())
+		}
+	}
+}

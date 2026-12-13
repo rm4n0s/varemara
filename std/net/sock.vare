@@ -519,6 +519,47 @@ func (c *conn) where() string {
 	return ""
 }
 
+// The texts of the addresses of a connection are worked out for the leaves of
+// a tree that records (SPEC §17.5), and only then: the caller asks whether
+// there is one, and frees what it gets.
+
+// peer is the address of the other side, "" for a socket that is not
+// connected.
+func (c *conn) peer() string {
+	if c.remote == nil {
+		return ""
+	}
+	return c.remote.String()
+}
+
+// ends are the address of this side and that of the other.
+func (c *conn) ends() (local, remote string) {
+	if c.local != nil {
+		local = c.local.String()
+	}
+	return local, c.peer()
+}
+
+// sender is the address that a packet came from: the other side of the
+// connection where the system names none, as on a stream.
+func (c *conn) sender(from *runtime.SockAddr) string {
+	switch from.Family() {
+	case runtime.AF_INET, runtime.AF_INET6:
+		a := udpAddrOf(from)
+		return a.String()
+	case runtime.AF_UNIX:
+		var name [108]byte
+		if n := from.Unix(&name); n > 0 {
+			return strings.Clone(view(name[:n]))
+		}
+	}
+	return c.peer()
+}
+
+// written reports whether a Write that took n bytes did something: a packet
+// of no bytes is sent, and nothing of a stream.
+func (c *conn) written(n int) bool { return n > 0 || c.fd.Kind != runtime.SOCK_STREAM }
+
 func (c *conn) Read(b []byte) (n int) cant EOF, Timeout, Closed, Reset, Failed {
 	n, why, e := c.fd.Read(b)
 	switch why {
@@ -564,11 +605,16 @@ func (c *conn) Write(b []byte) (n int) cant Timeout, Closed, Reset, Failed {
 }
 
 // writeBuffers is Write for several runs of bytes.
-func (c *conn) writeBuffers(v *Buffers) int64 cant Timeout, Closed, Reset, Failed {
+func (c *conn) writeBuffers(v *Buffers) int64 cant Timeout, Closed, Reset, Failed grows Written {
 	n, why, e := c.fd.WriteBuffers([][]byte(*v))
 	v.consume(int64(n))
 	switch why {
 	case netfd.OK:
+		if context.fate != nil && n > 0 {
+			to := c.peer()
+			grow Written(remote: to, bytes: n)
+			strings.Free(to)
+		}
 		return int64(n)
 	case netfd.Stopped:
 		try cancel.Check()
@@ -650,7 +696,7 @@ func (c *conn) control(do func(fd int)) cant Closed {
 
 // ReadFrom takes the next datagram. The address is kept in the connection; for a
 // call that has a datagram of its own it is nil, and the call has who sent it.
-func (c *conn) ReadFrom(p []byte) (n int, addr Addr) cant EOF, Timeout, Closed, Failed {
+func (c *conn) ReadFrom(p []byte) (n int, addr Addr) cant EOF, Timeout, Closed, Failed grows Read {
 	var own datagram
 	s, d := c.socket(&own)
 	why, e := netfd.OK, 0
@@ -663,6 +709,11 @@ func (c *conn) ReadFrom(p []byte) (n int, addr Addr) cant EOF, Timeout, Closed, 
 	}
 	switch why {
 	case netfd.OK:
+		if context.fate != nil {
+			sender := s.sender(&d.from)
+			grow Read(remote: sender, bytes: n)
+			strings.Free(sender)
+		}
 		if c.of != nil {
 			return n, nil
 		}
@@ -717,7 +768,7 @@ func (m *packets) keep(from *runtime.SockAddr, net string) Addr {
 // It fails with WriteToConnected for an address when the connection has another
 // side, with MissingAddress when it has none, and with WrongAddress for the
 // address of another network.
-func (c *conn) WriteTo(p []byte, addr Addr) (n int) cant WriteToConnected, MissingAddress, WrongAddress, Timeout, Closed, Failed {
+func (c *conn) WriteTo(p []byte, addr Addr) (n int) cant WriteToConnected, MissingAddress, WrongAddress, Timeout, Closed, Failed grows Written {
 	var own datagram
 	s, d := c.socket(&own)
 	message := d.message
@@ -756,6 +807,16 @@ func (c *conn) WriteTo(p []byte, addr Addr) (n int) cant WriteToConnected, Missi
 	}
 	switch why {
 	case netfd.OK:
+		if context.fate != nil {
+			to := ""
+			if addr != nil {
+				to = addr.String()
+			} else {
+				to = s.peer()
+			}
+			grow Written(remote: to, bytes: n)
+			strings.Free(to)
+		}
 		return n
 	case netfd.Stopped:
 		try cancel.Check()

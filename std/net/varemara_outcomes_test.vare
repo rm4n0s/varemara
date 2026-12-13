@@ -1,0 +1,523 @@
+// The outcomes of the package (SPEC §17.5): a test records, does the thing on
+// the loopback address, on a socket in a directory of its own or with a name
+// server of the test, and asks the tree for the route and the values. Written
+// for Varemara.
+
+package net
+
+import (
+	"cancel"
+	"destiny"
+	"internal/dnsmessage"
+	"strings"
+	"testing"
+	"time"
+)
+
+// onlyLeaf returns the one leaf of the tree along r.
+func onlyLeaf(t *testing.T, tree *destiny.Tree, r route) *destiny.Leaf {
+	found := tree.Find(r)
+	defer free(found)
+	if len(found) != 1 {
+		t.Fatalf("%d leaves along %s, want 1:\n%s", len(found), r, tree.String())
+	}
+	return found[0]
+}
+
+// wantText asks the leaf for the string value key.
+func wantText(t *testing.T, l *destiny.Leaf, key, want string) {
+	got, ok := l.String(key)
+	if !ok || got != want {
+		t.Errorf("%s: %s is %q, want %q", l.Tag, key, got, want)
+	}
+}
+
+// wantNumber asks the leaf for the number key.
+func wantNumber(t *testing.T, l *destiny.Leaf, key string, want int) {
+	got, ok := l.Int(key)
+	if !ok || got != int64(want) {
+		t.Errorf("%s: %s is %d, want %d", l.Tag, key, got, want)
+	}
+}
+
+// done runs f, a call that returns only an error, and ends the test when it
+// fails.
+func done(t *testing.T, what string, f func() cant) {
+	err := f()
+	check(t, what, err)
+}
+
+// A server and a client on the loopback address: every step of the two is on
+// the tree, and nothing else.
+func TestOutcomesTCP(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	ln, err := Listen("tcp", "127.0.0.1:0")
+	check(t, "Listen", err)
+	defer ln.Free()
+	address := ln.Addr().String(context.temp)
+	listening := onlyLeaf(t, tree, Listen->ListenConfig.Listen.Listening)
+	wantText(t, listening, "network", "tcp")
+	wantText(t, listening, "address", address)
+
+	client, err := Dial("tcp", address)
+	check(t, "Dial", err)
+	defer client.Free()
+	dialed := onlyLeaf(t, tree, Dial->Dialer.Dial.Dialed)
+	wantText(t, dialed, "network", "tcp")
+	wantText(t, dialed, "address", address)
+	from := client.LocalAddr().String(context.temp)
+
+	server, err := ln.Accept()
+	check(t, "Accept", err)
+	defer server.Free()
+	accepted := onlyLeaf(t, tree, TCPListener.Accept.Accepted)
+	wantText(t, accepted, "local", address)
+	wantText(t, accepted, "remote", from)
+
+	var buf [16]byte
+	_, err = client.Write(temp("hello"))
+	check(t, "Write", err)
+	_, err = server.Read(buf[:])
+	check(t, "Read", err)
+	_, err = server.Write(temp("hi"))
+	check(t, "Write", err)
+	_, err = client.Read(buf[:])
+	check(t, "Read", err)
+
+	written := tree.Find(TCPConn.Write.Written)
+	defer free(written)
+	read := tree.Find(TCPConn.Read.Read)
+	defer free(read)
+	if len(written) != 2 || len(read) != 2 {
+		t.Fatalf("the writes and the reads:\n%s", tree.String())
+	}
+	wantText(t, written[0], "remote", address)
+	wantNumber(t, written[0], "bytes", 5)
+	wantText(t, read[0], "remote", from)
+	wantNumber(t, read[0], "bytes", 5)
+	wantText(t, written[1], "remote", from)
+	wantNumber(t, written[1], "bytes", 2)
+	wantText(t, read[1], "remote", address)
+	wantNumber(t, read[1], "bytes", 2)
+
+	done(t, "Close", func() cant { try client.Close() })
+	done(t, "Close", func() cant { try server.Close() })
+	done(t, "Close", func() cant { try ln.Close() })
+	shut := tree.Find(TCPConn.Close.Shut)
+	defer free(shut)
+	if len(shut) != 2 {
+		t.Fatalf("the connections that were closed:\n%s", tree.String())
+	}
+	wantText(t, shut[0], "local", from)
+	wantText(t, shut[0], "remote", address)
+	wantText(t, shut[1], "local", address)
+	wantText(t, shut[1], "remote", from)
+	wantText(t, onlyLeaf(t, tree, TCPListener.Close.Shut), "address", address)
+
+	// Listening, Dialed, Accepted, two writes, two reads, three closes.
+	if tree.Len() != 10 {
+		t.Errorf("%d leaves, want 10:\n%s", tree.Len(), tree.String())
+	}
+}
+
+// DialTCP and ListenTCP do not go through Dial and Listen and grow their own.
+// An empty read or write of a stream does nothing and has no leaf.
+func TestOutcomesDialTCP(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	at := TCPAddr{IP: IPv4(127, 0, 0, 1)}
+	ln, err := ListenTCP("tcp", &at)
+	check(t, "ListenTCP", err)
+	defer ln.Free()
+	to := ln.Addr().(*TCPAddr)
+	address := to.String(context.temp)
+	wantText(t, onlyLeaf(t, tree, ListenTCP.Listening), "address", address)
+
+	client, err := DialTCP("tcp", nil, to)
+	check(t, "DialTCP", err)
+	defer client.Free()
+	wantText(t, onlyLeaf(t, tree, DialTCP.Dialed), "address", address)
+
+	server, err := ln.AcceptTCP()
+	check(t, "AcceptTCP", err)
+	defer server.Free()
+	onlyLeaf(t, tree, TCPListener.AcceptTCP.Accepted)
+
+	before := tree.Len()
+	var none []byte
+	_, rerr := server.Read(none)
+	_, werr := client.Write(none)
+	if rerr != nil || werr != nil || tree.Len() != before {
+		t.Errorf("an empty read and an empty write: %v %v\n%s", rerr, werr, tree.String())
+	}
+
+	runs := [2][]byte{temp("ab"), temp("cde")}
+	v := Buffers(runs[:])
+	_, err = v.WriteTo(client)
+	check(t, "WriteTo", err)
+	written := onlyLeaf(t, tree, Buffers.WriteTo->TCPConn.writeBuffers->conn.writeBuffers.Written)
+	wantText(t, written, "remote", address)
+	wantNumber(t, written, "bytes", 5)
+}
+
+// Packets over UDP, to a socket that is connected and to one that is not.
+func TestOutcomesUDP(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	at := UDPAddr{IP: IPv4(127, 0, 0, 1)}
+	server, err := ListenUDP("udp", &at)
+	check(t, "ListenUDP", err)
+	defer server.Free()
+	address := server.LocalAddr().String(context.temp)
+	wantText(t, onlyLeaf(t, tree, ListenUDP.Listening), "address", address)
+
+	to := server.LocalAddr().(*UDPAddr)
+	client, err := DialUDP("udp", nil, to)
+	check(t, "DialUDP", err)
+	defer client.Free()
+	wantText(t, onlyLeaf(t, tree, DialUDP.Dialed), "address", address)
+	from := client.LocalAddr().String(context.temp)
+
+	var buf [16]byte
+	_, err = client.Write(temp("abc"))
+	check(t, "Write", err)
+	written := onlyLeaf(t, tree, UDPConn.Write.Written)
+	wantText(t, written, "remote", address)
+	wantNumber(t, written, "bytes", 3)
+
+	_, sender, err := server.ReadFrom(buf[:])
+	check(t, "ReadFrom", err)
+	got := onlyLeaf(t, tree, UDPConn.ReadFrom->conn.ReadFrom.Read)
+	wantText(t, got, "remote", from)
+	wantNumber(t, got, "bytes", 3)
+
+	_, err = server.WriteTo(temp("defg"), sender)
+	check(t, "WriteTo", err)
+	sent := onlyLeaf(t, tree, UDPConn.WriteTo->conn.WriteTo.Written)
+	wantText(t, sent, "remote", from)
+	wantNumber(t, sent, "bytes", 4)
+
+	_, err = client.Read(buf[:])
+	check(t, "Read", err)
+	read := onlyLeaf(t, tree, UDPConn.Read.Read)
+	wantText(t, read, "remote", address)
+	wantNumber(t, read, "bytes", 4)
+
+	// A packet of no bytes is a packet.
+	_, err = client.Write(nil)
+	check(t, "Write", err)
+	_, _, err = server.ReadFromUDP(buf[:])
+	check(t, "ReadFromUDP", err)
+	wantNumber(t, onlyLeaf(t, tree, UDPConn.ReadFromUDP->conn.ReadFrom.Read), "bytes", 0)
+	empty := tree.Find(UDPConn.Write.Written)
+	defer free(empty)
+	if len(empty) != 2 {
+		t.Fatalf("an empty packet:\n%s", tree.String())
+	}
+	wantNumber(t, empty[1], "bytes", 0)
+
+	done(t, "Close", func() cant { try client.Close() })
+	wantText(t, onlyLeaf(t, tree, UDPConn.Close.Shut), "remote", address)
+
+	packets, err := ListenPacket("udp", "127.0.0.1:0")
+	check(t, "ListenPacket", err)
+	defer packets.Free()
+	listening := onlyLeaf(t, tree, ListenPacket->ListenConfig.ListenPacket.Listening)
+	wantText(t, listening, "address", packets.LocalAddr().String(context.temp))
+}
+
+// Streams over Unix sockets.
+func TestOutcomesUnix(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := testDir(t)
+	defer removeDir(dir)
+	path := in(dir, "s")
+	context.fate = tree
+
+	at := UnixAddr{path, "unix"}
+	ln, err := ListenUnix("unix", &at)
+	check(t, "ListenUnix", err)
+	defer ln.Free()
+	wantText(t, onlyLeaf(t, tree, ListenUnix.Listening), "address", path)
+
+	client, err := DialUnix("unix", nil, &at)
+	check(t, "DialUnix", err)
+	defer client.Free()
+	wantText(t, onlyLeaf(t, tree, DialUnix.Dialed), "address", path)
+
+	server, err := ln.AcceptUnix()
+	check(t, "AcceptUnix", err)
+	defer server.Free()
+	accepted := onlyLeaf(t, tree, UnixListener.AcceptUnix.Accepted)
+	wantText(t, accepted, "local", path)
+	wantText(t, accepted, "remote", "")
+
+	var buf [16]byte
+	_, err = client.Write(temp("hello"))
+	check(t, "Write", err)
+	_, err = server.Read(buf[:])
+	check(t, "Read", err)
+	written := onlyLeaf(t, tree, UnixConn.Write.Written)
+	wantText(t, written, "remote", path)
+	wantNumber(t, written, "bytes", 5)
+	wantNumber(t, onlyLeaf(t, tree, UnixConn.Read.Read), "bytes", 5)
+
+	done(t, "Close", func() cant { try client.Close() })
+	done(t, "Close", func() cant { try ln.Close() })
+	wantText(t, onlyLeaf(t, tree, UnixConn.Close.Shut), "remote", path)
+	wantText(t, onlyLeaf(t, tree, UnixListener.Close.Shut), "address", path)
+
+	// Dial and Listen reach a Unix socket too.
+	other := in(dir, "o")
+	second, err := Listen("unix", other)
+	check(t, "Listen", err)
+	defer second.Free()
+	reached, err := Dial("unix", other)
+	check(t, "Dial", err)
+	defer reached.Free()
+	wantText(t, onlyLeaf(t, tree, Listen->ListenConfig.Listen.Listening), "address", other)
+	wantText(t, onlyLeaf(t, tree, Dial->Dialer.Dial.Dialed), "address", other)
+	taken, err := second.Accept()
+	check(t, "Accept", err)
+	defer taken.Free()
+	wantText(t, onlyLeaf(t, tree, UnixListener.Accept.Accepted), "local", other)
+}
+
+// Packets over Unix sockets: a socket with a path and no other side listens.
+func TestOutcomesUnixgram(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := testDir(t)
+	defer removeDir(dir)
+	path, own := in(dir, "r"), in(dir, "w")
+	context.fate = tree
+
+	at := UnixAddr{path, "unixgram"}
+	server, err := ListenUnixgram("unixgram", &at)
+	check(t, "ListenUnixgram", err)
+	defer server.Free()
+	wantText(t, onlyLeaf(t, tree, ListenUnixgram.Listening), "address", path)
+
+	local := UnixAddr{own, "unixgram"}
+	client, err := DialUnix("unixgram", &local, nil)
+	check(t, "DialUnix", err)
+	defer client.Free()
+	wantText(t, onlyLeaf(t, tree, DialUnix.Listening), "address", own)
+
+	_, err = client.WriteToUnix(temp("xy"), &at)
+	check(t, "WriteToUnix", err)
+	sent := onlyLeaf(t, tree, UnixConn.WriteToUnix->UnixConn.WriteTo->conn.WriteTo.Written)
+	wantText(t, sent, "remote", path)
+	wantNumber(t, sent, "bytes", 2)
+
+	var buf [16]byte
+	_, _, err = server.ReadFromUnix(buf[:])
+	check(t, "ReadFromUnix", err)
+	got := onlyLeaf(t, tree, UnixConn.ReadFromUnix->UnixConn.ReadFrom->conn.ReadFrom.Read)
+	wantText(t, got, "remote", own)
+	wantNumber(t, got, "bytes", 2)
+}
+
+// A socket that is a member of a group of multicast.
+func TestOutcomesMulticast(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	group := UDPAddr{IP: IPv4(224, 0, 0, 254)}
+	c, err := ListenMulticastUDP("udp4", "lo", &group)
+	if err != nil {
+		// A system without the interface, or without multicast.
+		t.Logf("no multicast here: %v", err)
+		return
+	}
+	defer c.Free()
+	wantText(t, onlyLeaf(t, tree, ListenMulticastUDP.Listening), "address", c.LocalAddr().String(context.temp))
+}
+
+// Every lookup, with a name server of the test.
+func TestOutcomesLookups(t *testing.T) {
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		b := q.reply(recursive)
+		n := q.name
+		good := dnsName("good.golang.org.")
+		switch q.q.Type {
+		case dnsmessage.TypeA, dnsmessage.TypeAAAA:
+			q.address(&b)
+		case dnsmessage.TypeSRV:
+			b.SRVResource(q.head(n), dnsmessage.SRVResource{Priority: 1, Port: 80, Target: good})
+		case dnsmessage.TypeMX:
+			b.MXResource(q.head(n), dnsmessage.MXResource{10, good})
+		case dnsmessage.TypeNS:
+			b.NSResource(q.head(n), dnsmessage.NSResource{good})
+		case dnsmessage.TypePTR:
+			b.PTRResource(q.head(n), dnsmessage.PTRResource{good})
+		case dnsmessage.TypeTXT:
+			b.TXTResource(q.head(n), "one")
+			b.TXTResource(q.head(n), "two")
+		}
+		return b
+	}
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	r := s.start(t, "nameserver 192.0.2.1")
+	defer s.stop()
+	context.fate = tree
+
+	hosts, err := r.LookupHost("www.golang.org.")
+	check(t, "LookupHost", err)
+	free(hosts)
+	leaf := onlyLeaf(t, tree, Resolver.LookupHost.Resolved)
+	wantText(t, leaf, "name", "www.golang.org.")
+	wantNumber(t, leaf, "answers", 2)
+
+	ips, err := r.LookupIPAddr("www.golang.org.")
+	check(t, "LookupIPAddr", err)
+	free(ips)
+	wantNumber(t, onlyLeaf(t, tree, Resolver.LookupIPAddr.Resolved), "answers", 2)
+
+	four, err := r.LookupIP("ip4", "www.golang.org.")
+	check(t, "LookupIP", err)
+	free(four)
+	wantNumber(t, onlyLeaf(t, tree, Resolver.LookupIP.Resolved), "answers", 1)
+
+	net, err := r.LookupNetIP("ip6", "www.golang.org.")
+	check(t, "LookupNetIP", err)
+	free(net)
+	wantNumber(t, onlyLeaf(t, tree, Resolver.LookupNetIP.Resolved), "answers", 1)
+
+	cname, err := r.LookupCNAME("www.golang.org.")
+	check(t, "LookupCNAME", err)
+	strings.Free(cname)
+	wantNumber(t, onlyLeaf(t, tree, Resolver.LookupCNAME.Resolved), "answers", 1)
+
+	full, srvs, err := r.LookupSRV("target", "tcp", "golang.org")
+	check(t, "LookupSRV", err)
+	strings.Free(full)
+	free(srvs)
+	leaf = onlyLeaf(t, tree, Resolver.LookupSRV.Resolved)
+	wantText(t, leaf, "name", "_target._tcp.golang.org")
+	wantNumber(t, leaf, "answers", 1)
+
+	mxs, err := r.LookupMX("golang.org")
+	check(t, "LookupMX", err)
+	free(mxs)
+	wantNumber(t, onlyLeaf(t, tree, Resolver.LookupMX.Resolved), "answers", 1)
+
+	nss, err := r.LookupNS("golang.org")
+	check(t, "LookupNS", err)
+	free(nss)
+	wantNumber(t, onlyLeaf(t, tree, Resolver.LookupNS.Resolved), "answers", 1)
+
+	txt, err := r.LookupTXT("golang.org")
+	check(t, "LookupTXT", err)
+	free(txt)
+	wantNumber(t, onlyLeaf(t, tree, Resolver.LookupTXT.Resolved), "answers", 2)
+
+	names, err := r.LookupAddr("192.0.2.42")
+	check(t, "LookupAddr", err)
+	free(names)
+	leaf = onlyLeaf(t, tree, Resolver.LookupAddr.Resolved)
+	wantText(t, leaf, "name", "192.0.2.42")
+	wantNumber(t, leaf, "answers", 1)
+
+	// An address is not looked up.
+	before := tree.Only(route("Resolved"))
+	defer before.Free()
+	a, err := r.LookupHost("192.0.2.9")
+	check(t, "LookupHost", err)
+	free(a)
+	b, err := r.LookupIPAddr("2001:db8::1")
+	check(t, "LookupIPAddr", err)
+	free(b)
+	c, err := r.LookupIP("ip", "192.0.2.9")
+	check(t, "LookupIP", err)
+	free(c)
+	d, err := r.LookupNetIP("ip", "192.0.2.9")
+	check(t, "LookupNetIP", err)
+	free(d)
+	after := tree.Only(route("Resolved"))
+	defer after.Free()
+	if after.Len() != before.Len() {
+		t.Errorf("an address was looked up:\n%s", after.String())
+	}
+}
+
+// The name of the loopback address, by the resolver of the package.
+func TestOutcomesLocalhost(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	addrs, err := LookupHost("localhost")
+	check(t, "LookupHost", err)
+	n := len(addrs)
+	free(addrs)
+	leaf := onlyLeaf(t, tree, LookupHost->Resolver.LookupHost.Resolved)
+	wantText(t, leaf, "name", "localhost")
+	wantNumber(t, leaf, "answers", n)
+}
+
+// A call that fails, and a wait that a deadline or a cancelling ends, are
+// errors and no leaves. Setting an option or a deadline is none either.
+func TestOutcomesOfFailures(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	ln, err := Listen("tcp", "127.0.0.1:0")
+	check(t, "Listen", err)
+	defer ln.Free()
+	client, err := Dial("tcp", ln.Addr().String(context.temp))
+	check(t, "Dial", err)
+	defer client.Free()
+	server, err := ln.Accept()
+	check(t, "Accept", err)
+	defer server.Free()
+	closed, err := Listen("tcp", "127.0.0.1:0")
+	check(t, "Listen", err)
+	gone := closed.Addr().String(context.temp)
+	done(t, "Close", func() cant { try closed.Close() })
+	defer closed.Free()
+
+	context.fate = tree
+	tc := client.(*TCPConn)
+	done(t, "SetNoDelay", func() cant { try tc.SetNoDelay(true) })
+	done(t, "SetKeepAlive", func() cant { try tc.SetKeepAlive(true) })
+	done(t, "SetLinger", func() cant { try tc.SetLinger(1) })
+	done(t, "SetReadBuffer", func() cant { try tc.SetReadBuffer(4096) })
+	done(t, "SetDeadline", func() cant { try client.SetDeadline(time.Now().Add(-time.Second)) })
+	done(t, "SetDeadline", func() cant { try ln.(*TCPListener).SetDeadline(time.Now().Add(-time.Second)) })
+	var buf [4]byte
+	_, e1 := client.Read(buf[:])
+	_, e2 := client.Write(temp("x"))
+	_, e3 := ln.Accept()
+	done(t, "SetDeadline", func() cant { try server.SetDeadline(time.Time{}) })
+	source := cancel.New()
+	defer source.Free()
+	source.Cancel()
+	outer := context.cancel
+	context.cancel = source.Token()
+	_, e4 := server.Read(buf[:])
+	_, e5 := Dial("tcp", gone)
+	context.cancel = outer
+	_, e6 := Dial("tcp", gone)
+	e7 := closed.Close()
+	errs := [...]error{e1, e2, e3, e4, e5, e6, e7}
+	for i := range errs {
+		if errs[i] == nil {
+			t.Errorf("call %d did not fail", i+1)
+		}
+		free(errs[i])
+	}
+	if tree.Len() != 0 {
+		t.Errorf("leaves of calls that failed:\n%s", tree.String())
+	}
+}

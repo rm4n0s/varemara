@@ -14,6 +14,7 @@ import (
 	"cancel"
 	"crypto/tls"
 	"crypto/x509"
+	"destiny"
 	"io"
 	"mem"
 	"net"
@@ -901,4 +902,35 @@ func TestFullServerCloses(t *testing.T) {
 	_ = busy.Close()
 	busy.Free()
 	cs.Free()
+}
+
+// The idle timer of a Transport closes a connection long after the request
+// that left it, when the tree that the request was recorded on may be freed:
+// what the timer closes is on no tree.
+func TestIdleTimerRecordsNothing(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	f := newFake(t, func(x *exchange) bool {
+		x.ok("ok")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	tr.IdleConnTimeout = 10 * time.Millisecond
+	c := Client{Transport: &tr}
+
+	context.fate = tree
+	_ = get(t, &c, f.url)
+	waitUntil(t, "the connection is closed", func() bool {
+		_, all := tr.counts()
+		return all == 0
+	})
+	tr.Free() // waits for the function of the timer
+
+	if !tree.HasRoute(net.Dialer.Dial.Dialed) {
+		t.Errorf("the request is not on the tree:\n%s", tree.String())
+	}
+	if tree.HasRoute(net.TCPConn.Close.Shut) {
+		t.Errorf("the timer closed on the tree of the request:\n%s", tree.String())
+	}
 }

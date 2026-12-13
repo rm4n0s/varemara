@@ -167,17 +167,42 @@ const (
 )
 
 // Read implements the Conn Read method.
-func (c *TCPConn) Read(b []byte) (n int) cant { return try c.conn.Read(b) }
+func (c *TCPConn) Read(b []byte) (n int) cant grows Read {
+	n = try c.conn.Read(b)
+	// An empty b asks the system for nothing.
+	if context.fate != nil && len(b) > 0 {
+		from := c.conn.peer()
+		grow Read(remote: from, bytes: n)
+		strings.Free(from)
+	}
+	return n
+}
 
 // Write implements the Conn Write method.
-func (c *TCPConn) Write(b []byte) (n int) cant { return try c.conn.Write(b) }
+func (c *TCPConn) Write(b []byte) (n int) cant grows Written {
+	n = try c.conn.Write(b)
+	if context.fate != nil && c.conn.written(n) {
+		to := c.conn.peer()
+		grow Written(remote: to, bytes: n)
+		strings.Free(to)
+	}
+	return n
+}
 
 // writeBuffers is for [Buffers.WriteTo].
 func (c *TCPConn) writeBuffers(v *Buffers) int64 cant { return try c.conn.writeBuffers(v) }
 
 // Close closes the connection.
 // Any blocked Read or Write operations will be unblocked and fail.
-func (c *TCPConn) Close() cant { try c.conn.Close() }
+func (c *TCPConn) Close() cant grows Shut {
+	try c.conn.Close()
+	if context.fate != nil {
+		local, remote := c.conn.ends()
+		grow Shut(local: local, remote: remote)
+		strings.Free(local)
+		strings.Free(remote)
+	}
+}
 
 // Free closes the connection, if that was not done, and gives its memory back.
 func (c *TCPConn) Free() {
@@ -361,7 +386,7 @@ func tcpAddrs(fd *netfd.FD) (local, remote TCPAddr) {
 // local system is assumed.
 //
 // The connection is memory of a, which [TCPConn.Free] gives back.
-func DialTCP(network string, laddr, raddr *TCPAddr, a mem.Allocator = context.allocator) *TCPConn cant MissingAddress {
+func DialTCP(network string, laddr, raddr *TCPAddr, a mem.Allocator = context.allocator) *TCPConn cant MissingAddress grows Dialed {
 	net := try parseNetwork(network, kindTCP)
 	if raddr == nil {
 		fail MissingAddress("missing address", op: "dial", net: network)
@@ -370,11 +395,19 @@ func DialTCP(network string, laddr, raddr *TCPAddr, a mem.Allocator = context.al
 	address := raddr.String()
 	defer strings.Free(address)
 	remote := raddr.endpoint()
-	if laddr == nil {
-		return try d.dialTCP(net, nil, &remote, address, time.Time{}, a)
+	var local endpoint
+	from := (*endpoint)(nil)
+	if laddr != nil {
+		local = laddr.endpoint()
+		from = &local
 	}
-	local := laddr.endpoint()
-	return try d.dialTCP(net, &local, &remote, address, time.Time{}, a)
+	c := try d.dialTCP(net, from, &remote, address, time.Time{}, a)
+	if context.fate != nil {
+		at := c.conn.peer()
+		grow Dialed(network: net.name, address: at)
+		strings.Free(at)
+	}
+	return c
 }
 
 func (d *Dialer) dialTCP(net network, laddr, raddr *endpoint, address string, deadline time.Time, a mem.Allocator) *TCPConn cant {
@@ -450,20 +483,41 @@ type TCPListener struct {
 
 // AcceptTCP accepts the next incoming call and returns the new
 // connection, in memory of a. Its failures are those of [TCPListener.Accept].
-func (l *TCPListener) AcceptTCP(a mem.Allocator = context.allocator) *TCPConn cant {
-	c := try l.listener.Accept(a)
-	return c.(*TCPConn)
+func (l *TCPListener) AcceptTCP(a mem.Allocator = context.allocator) *TCPConn cant grows Accepted {
+	accepted := try l.listener.Accept(a)
+	c := accepted.(*TCPConn)
+	if context.fate != nil {
+		local, remote := c.conn.ends()
+		grow Accepted(local: local, remote: remote)
+		strings.Free(local)
+		strings.Free(remote)
+	}
+	return c
 }
 
 // Accept implements the Accept method in the [Listener] interface; it
 // waits for the next call and returns a generic [Conn], in memory of a.
-func (l *TCPListener) Accept(a mem.Allocator = context.allocator) Conn cant {
-	return try l.listener.Accept(a)
+func (l *TCPListener) Accept(a mem.Allocator = context.allocator) Conn cant grows Accepted {
+	c := try l.listener.Accept(a)
+	if context.fate != nil {
+		local, remote := c.LocalAddr().String(), c.RemoteAddr().String()
+		grow Accepted(local: local, remote: remote)
+		strings.Free(local)
+		strings.Free(remote)
+	}
+	return c
 }
 
 // Close stops listening on the TCP address.
 // Already Accepted connections are not closed.
-func (l *TCPListener) Close() cant { try l.listener.Close() }
+func (l *TCPListener) Close() cant grows Shut {
+	try l.listener.Close()
+	if context.fate != nil {
+		at := l.laddr.String()
+		grow Shut(address: at)
+		strings.Free(at)
+	}
+}
 
 // Free stops listening, if that was not done, and gives the memory of the
 // listener back. No thread may use it any more.
@@ -492,7 +546,7 @@ func (l *TCPListener) SetDeadline(t time.Time) cant { try l.listener.SetDeadline
 // chosen.
 //
 // The listener is memory of a, which [TCPListener.Free] gives back.
-func ListenTCP(network string, laddr *TCPAddr, a mem.Allocator = context.allocator) *TCPListener cant {
+func ListenTCP(network string, laddr *TCPAddr, a mem.Allocator = context.allocator) *TCPListener cant grows Listening {
 	net := try parseNetwork(network, kindTCP)
 	var lc ListenConfig
 	at := TCPAddr{}
@@ -502,7 +556,13 @@ func ListenTCP(network string, laddr *TCPAddr, a mem.Allocator = context.allocat
 	local := at.endpoint()
 	address := at.String()
 	defer strings.Free(address)
-	return try lc.listenTCP(net, &local, address, a)
+	l := try lc.listenTCP(net, &local, address, a)
+	if context.fate != nil {
+		at := l.laddr.String()
+		grow Listening(network: net.name, address: at)
+		strings.Free(at)
+	}
+	return l
 }
 
 func (lc *ListenConfig) listenTCP(net network, laddr *endpoint, address string, a mem.Allocator) *TCPListener cant {

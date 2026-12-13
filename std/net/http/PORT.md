@@ -368,7 +368,7 @@ The tests of Go use `httptest`, which imports this package; here `testserver_tes
 | `csrf_test.go` | 7 | 7 | |
 | `sniff_test.go` | 5 | 5 | |
 
-In `serveconn_test.vare` eleven tests are of this port: the limit of the connections, the tags with their routes, the functions of the package, what `HandleFunc` clones, a client that closes its side and reads on, what stays to whoever took a connection, and a refused request whose body never comes. `varemara_conns_test.vare`, also of this port, has the connections of the client and of the server: a response that nobody asked for, over every kind of connection; a body that never ends; which call of a `Server` ends its threads; and a full server.
+In `serveconn_test.vare` eleven tests are of this port: the limit of the connections, the tags with their routes, the functions of the package, what `HandleFunc` clones, a client that closes its side and reads on, what stays to whoever took a connection, and a refused request whose body never comes. `varemara_conns_test.vare`, also of this port, has the connections of the client and of the server: a response that nobody asked for, over every kind of connection; a body that never ends; which call of a `Server` ends its threads; a full server; and that what the idle timer of a `Transport` closes is on no tree (the function of the timer has the tree of an old request, so `closeOldConns` stops the recording, SPEC §17.5).
 
 ## The files
 

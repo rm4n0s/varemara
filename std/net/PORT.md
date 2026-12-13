@@ -121,6 +121,43 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 - A lookup works in an arena and some blocks of `context.allocator`, and frees them before it returns.
 - The method `Network` of each address (`IPAddr.Network`, `IPNet.Network`, `TCPAddr.Network`, `UDPAddr.Network`, `UnixAddr.Network`) does not allocate: it returns a constant or a part of the value. `IPAddr.String(a)`, `TCPAddr.String(a)`, `UDPAddr.String(a)` and `UnixAddr.String(a)` allocate.
 
+## Outcomes
+
+A tree that records (SPEC §10.4) gets a leaf for what the package did on the network (SPEC §17.5): a connection that was dialed, accepted, read, written or closed, a socket that listens, and a name that was looked up. A leaf grows behind the call that succeeded; a call that fails grows nothing, and so does a wait that a deadline or the token of `context.cancel` ends, which is a failure with its route. A value is an address as `String` writes it, the name of a network or of what was looked up, or a number; never what was sent.
+
+The functions that only call others are steps in the routes of the leaves: `Dial`, `DialTimeout`, `Listen`, `ListenPacket`, the package's `Lookup...`, `ReadFromUDP` and the others. So `Dial` grows `Dial->Dialer.Dial.Dialed`, and a server grows `Listen->ListenConfig.Listen.Listening`. `DialTCP`, `DialUDP`, `DialUnix`, `ListenTCP`, `ListenUDP` and the like, `AcceptTCP` and `AcceptUnix` do not go through `Dialer.Dial`, `ListenConfig.Listen` or `Accept`, as Go's do not, and grow outcomes of their own with the same names.
+
+**Close, not Free.** `Close` grows `Shut` (`Closed` is the tag of the error of a second `Close`, and a name stands after `cant` or after `grows`, SPEC §10.1). `Free` of a connection or a listener that was not closed closes it and grows nothing: a program that wants the end on the tree calls `Close`.
+
+**A lookup inside a dial** has no `Resolved`: `Dial("tcp", "example.com:80")` grows the reads of `/etc/hosts` and of the configuration, the connections to the name server with their writes and reads, and `Dialed` with the address that was reached.
+
+`Pipe` is memory of the program and grows nothing. Without a tree nothing is worked out for a leaf, and reading and writing allocate nothing; with one, the texts of the addresses are taken from `context.allocator` and given back at once.
+
+### Outcomes
+
+| Function | Outcome | Values |
+|---|---|---|
+| `Dialer.Dial`, `DialTCP`, `DialUDP`, `DialUnix` | `Dialed` | `network`: "tcp", "udp4", "unix"; `address`: the address that was reached |
+| `ListenConfig.Listen`, `ListenConfig.ListenPacket`, `ListenTCP`, `ListenUDP`, `ListenMulticastUDP`, `ListenUnix`, `ListenUnixgram`, `DialUnix` | `Listening` | `network`; `address`: the address that the socket has, with the port that the system gave. `DialUnix` grows it for a socket of datagrams with a path and no other side |
+| `TCPListener.Accept`, `TCPListener.AcceptTCP`, `UnixListener.Accept`, `UnixListener.AcceptUnix` | `Accepted` | `local`; `remote` ("" for a Unix socket without a path) |
+| `TCPConn.Read`, `UDPConn.Read`, `UnixConn.Read`, `conn.ReadFrom` | `Read` | `remote`: the other side, for `ReadFrom` the sender of the packet; `bytes`. A read into an empty buffer has no leaf |
+| `TCPConn.Write`, `UDPConn.Write`, `UnixConn.Write`, `conn.WriteTo`, `conn.writeBuffers` | `Written` | `remote`: the other side, for `WriteTo` the address that it was sent to; `bytes`. A write of nothing to a stream has no leaf; an empty packet has one |
+| `TCPConn.Close`, `UDPConn.Close`, `UnixConn.Close` | `Shut` | `local`; `remote`, "" for a socket that is not connected |
+| `TCPListener.Close`, `UnixListener.Close` | `Shut` | `address` |
+| `Resolver.LookupHost`, `Resolver.LookupIPAddr`, `Resolver.LookupIP`, `Resolver.LookupNetIP`, `Resolver.LookupCNAME`, `Resolver.LookupSRV`, `Resolver.LookupMX`, `Resolver.LookupNS`, `Resolver.LookupTXT`, `Resolver.LookupAddr` | `Resolved` | `name`: what was asked for (of `LookupSRV` the whole name, "_service._proto.name"); `answers`: how many, not which. A host that is an address already is not looked up and has no leaf |
+
+`LookupPort` asks no name server: it reads the list of the package or a file of the system, which is on the tree as any file.
+
+### Grows nothing
+
+| Function | Calls | Why |
+|---|---|---|
+| `TCPConn.SetLinger` | `runtime.Setsockopt` | an option of a socket is state of the program: nothing goes over the network |
+| `TCPConn.SetNoDelay`, `TCPConn.SetKeepAlive`, `TCPConn.SetKeepAlivePeriod`, `TCPConn.SetKeepAliveConfig`, `TCPConn.SetReadBuffer`, `TCPConn.SetWriteBuffer`, `UDPConn.SetReadBuffer`, `UDPConn.SetWriteBuffer`, `UnixConn.SetReadBuffer`, `UnixConn.SetWriteBuffer` | none directly: `internal/netfd` | the same |
+| `TCPConn.SetDeadline`, `TCPConn.SetReadDeadline`, `TCPConn.SetWriteDeadline`, `UDPConn.SetDeadline`, `UDPConn.SetReadDeadline`, `UDPConn.SetWriteDeadline`, `UnixConn.SetDeadline`, `UnixConn.SetReadDeadline`, `UnixConn.SetWriteDeadline`, `TCPListener.SetDeadline`, `UnixListener.SetDeadline` | none directly: `internal/netfd` | a deadline is state of the program |
+| `TCPConn.CloseRead`, `TCPConn.CloseWrite`, `UnixConn.CloseRead`, `UnixConn.CloseWrite` | none directly: `internal/netfd` | it shuts one direction of a connection; `Close` grows `Shut` |
+| `TCPConn.Control`, `UDPConn.Control`, `UnixConn.Control` | none directly: `internal/netfd` | the function of the program does what it does |
+
 ## SIMD
 
 Nothing here is a loop over many bytes: an address has sixteen, and the bytes of a connection are moved by the system.
@@ -143,4 +180,4 @@ Nothing here is a loop over many bytes: an address has sixteen, and the bytes of
 | `dnsclient_unix_test.go`, `lookup_test.go` | 77 | 17 | as fewer tests with the same cases: a server inside the test, as Go's. Left out: what asks servers of the internet, the caching of the file (`TestUpdateResolvConf`, `TestDNSConfigNoReload` and others), the merging of lookups, values of a context, and the order of the files and the DNS |
 | `nettest/conntest.go` | 11 | 11 | as 8 tests, each for TCP, the two kinds of Unix sockets and the pipe |
 
-Added by step 20.7: `TestLookupServiceFile`, `TestDialName`, `TestDefaultResolver`, `TestBadAnswers`, `TestLookupFromFile`. Added by step 20.6: `TestUDPErrors`, `TestUDPClosed`, `TestListenMulticastUDP`, `TestUnixRights`, `TestUnixErrors`, `TestUnixAllocs`, `TestResolveUnixAddr`, `TestBuffersErrors`. Added by step 20.5: `TestEcho`, `TestConnAddrs`, `TestReset`, `TestFailed`, `TestCancelWaiting`, `TestDialErrors`, `TestListenErrors`, `TestOpenErrors`, `TestPathTooLong`, `TestTCPAddrString`, `TestWildcardListener`. Added by step 20.4: `TestSlices`, `TestHostPortTags`, `TestNextField`, `TestText`. Added after the review of the milestone: `TestCancelBehindAnother`, `TestZeroValues`, `TestUDPCancelBehindAnother`, `TestUDPManyReaders`, `TestUDPReadNothing`, `TestUnixCancelBehindAnother`, `TestPipeSecondWrite`, `TestPipeFarDeadline`, `TestBuffersWriteToPartly`, `TestDialTimeoutLookup`, `TestZoneOfALiteral`, `TestStrictErrorsOfAClosedStream`, `TestLookupForms`, `TestDamagedRecords`. `netip_test.vare` holds `TestNetipParsesAsIP`, the comparison of Go's `FuzzParse` in `net/netip`.
+Added by step 20.7: `TestLookupServiceFile`, `TestDialName`, `TestDefaultResolver`, `TestBadAnswers`, `TestLookupFromFile`. Added by step 20.6: `TestUDPErrors`, `TestUDPClosed`, `TestListenMulticastUDP`, `TestUnixRights`, `TestUnixErrors`, `TestUnixAllocs`, `TestResolveUnixAddr`, `TestBuffersErrors`. Added by step 20.5: `TestEcho`, `TestConnAddrs`, `TestReset`, `TestFailed`, `TestCancelWaiting`, `TestDialErrors`, `TestListenErrors`, `TestOpenErrors`, `TestPathTooLong`, `TestTCPAddrString`, `TestWildcardListener`. Added by step 20.4: `TestSlices`, `TestHostPortTags`, `TestNextField`, `TestText`. Added after the review of the milestone: `TestCancelBehindAnother`, `TestZeroValues`, `TestUDPCancelBehindAnother`, `TestUDPManyReaders`, `TestUDPReadNothing`, `TestUnixCancelBehindAnother`, `TestPipeSecondWrite`, `TestPipeFarDeadline`, `TestBuffersWriteToPartly`, `TestDialTimeoutLookup`, `TestZoneOfALiteral`, `TestStrictErrorsOfAClosedStream`, `TestLookupForms`, `TestDamagedRecords`. `netip_test.vare` holds `TestNetipParsesAsIP`, the comparison of Go's `FuzzParse` in `net/netip`. Added by step 26.4: the 9 tests of `varemara_outcomes_test.vare`, which record and ask the tree for every outcome by its route and its values, and one for what grows nothing (a call that fails, a wait that a deadline or a cancelling ends, an option).

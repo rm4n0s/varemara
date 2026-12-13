@@ -72,17 +72,42 @@ type UnixConn struct {
 }
 
 // Read implements the Conn Read method.
-func (c *UnixConn) Read(b []byte) (n int) cant { return try c.conn.Read(b) }
+func (c *UnixConn) Read(b []byte) (n int) cant grows Read {
+	n = try c.conn.Read(b)
+	// An empty b asks the system for nothing.
+	if context.fate != nil && len(b) > 0 {
+		from := c.conn.peer()
+		grow Read(remote: from, bytes: n)
+		strings.Free(from)
+	}
+	return n
+}
 
 // Write implements the Conn Write method.
-func (c *UnixConn) Write(b []byte) (n int) cant { return try c.conn.Write(b) }
+func (c *UnixConn) Write(b []byte) (n int) cant grows Written {
+	n = try c.conn.Write(b)
+	if context.fate != nil && c.conn.written(n) {
+		to := c.conn.peer()
+		grow Written(remote: to, bytes: n)
+		strings.Free(to)
+	}
+	return n
+}
 
 // writeBuffers is for [Buffers.WriteTo].
 func (c *UnixConn) writeBuffers(v *Buffers) int64 cant { return try c.conn.writeBuffers(v) }
 
 // Close closes the connection.
 // Any blocked Read or Write operations will be unblocked and fail.
-func (c *UnixConn) Close() cant { try c.conn.Close() }
+func (c *UnixConn) Close() cant grows Shut {
+	try c.conn.Close()
+	if context.fate != nil {
+		local, remote := c.conn.ends()
+		grow Shut(local: local, remote: remote)
+		strings.Free(local)
+		strings.Free(remote)
+	}
+}
 
 // Free closes the connection, if that was not done, and gives its memory back.
 func (c *UnixConn) Free() {
@@ -221,10 +246,18 @@ func newUnixConn(fd *netfd.FD, net string, connected bool, a mem.Allocator) *Uni
 // connection.
 //
 // The connection is memory of a, which [UnixConn.Free] gives back.
-func DialUnix(network string, laddr, raddr *UnixAddr, a mem.Allocator = context.allocator) *UnixConn cant {
+func DialUnix(network string, laddr, raddr *UnixAddr, a mem.Allocator = context.allocator) *UnixConn cant grows Dialed, Listening {
 	net := try parseNetwork(network, kindUnix, kindUnixgram, kindUnixpacket)
 	var d Dialer
-	return try d.dialUnix(net, laddr, raddr, time.Time{}, a)
+	c := try d.dialUnix(net, laddr, raddr, time.Time{}, a)
+	// A socket of datagrams with a path of its own and none of the other
+	// side reaches nothing: it takes what is sent to it.
+	if c.conn.connected {
+		grow Dialed(network: net.name, address: c.raddr.Name)
+	} else {
+		grow Listening(network: net.name, address: c.laddr.Name)
+	}
+	return c
 }
 
 func (d *Dialer) dialUnix(net network, laddr, raddr *UnixAddr, deadline time.Time, a mem.Allocator) *UnixConn cant MissingAddress {
@@ -260,22 +293,37 @@ type UnixListener struct {
 
 // AcceptUnix accepts the next incoming call and returns the new
 // connection, in memory of a.
-func (l *UnixListener) AcceptUnix(a mem.Allocator = context.allocator) *UnixConn cant {
-	c := try l.listener.Accept(a)
-	return c.(*UnixConn)
+func (l *UnixListener) AcceptUnix(a mem.Allocator = context.allocator) *UnixConn cant grows Accepted {
+	accepted := try l.listener.Accept(a)
+	c := accepted.(*UnixConn)
+	if context.fate != nil {
+		local, remote := c.conn.ends()
+		grow Accepted(local: local, remote: remote)
+		strings.Free(local)
+		strings.Free(remote)
+	}
+	return c
 }
 
 // Accept implements the Accept method in the [Listener] interface; it
 // waits for the next call and returns a generic [Conn], in memory of a.
-func (l *UnixListener) Accept(a mem.Allocator = context.allocator) Conn cant {
-	return try l.listener.Accept(a)
+func (l *UnixListener) Accept(a mem.Allocator = context.allocator) Conn cant grows Accepted {
+	c := try l.listener.Accept(a)
+	if context.fate != nil {
+		local, remote := c.LocalAddr().String(), c.RemoteAddr().String()
+		grow Accepted(local: local, remote: remote)
+		strings.Free(local)
+		strings.Free(remote)
+	}
+	return c
 }
 
 // Close stops listening on the Unix address. Already accepted
 // connections are not closed.
-func (l *UnixListener) Close() cant {
+func (l *UnixListener) Close() cant grows Shut {
 	l.unlink()
 	try l.listener.Close()
+	grow Shut(address: l.laddr.Name)
 }
 
 // unlink removes the file of the socket, once.
@@ -326,13 +374,15 @@ func (l *UnixListener) SetUnlinkOnClose(unlink bool) { l.keep = !unlink }
 // The network must be "unix" or "unixpacket".
 //
 // The listener is memory of a, which [UnixListener.Free] gives back.
-func ListenUnix(network string, laddr *UnixAddr, a mem.Allocator = context.allocator) *UnixListener cant MissingAddress {
+func ListenUnix(network string, laddr *UnixAddr, a mem.Allocator = context.allocator) *UnixListener cant MissingAddress grows Listening {
 	net := try parseNetwork(network, kindUnix, kindUnixpacket)
 	if laddr == nil {
 		fail MissingAddress("missing address", op: "listen", net: network)
 	}
 	var lc ListenConfig
-	return try lc.listenUnix(net, laddr.Name, a)
+	l := try lc.listenUnix(net, laddr.Name, a)
+	grow Listening(network: net.name, address: l.laddr.Name)
+	return l
 }
 
 func (lc *ListenConfig) listenUnix(net network, path string, a mem.Allocator) *UnixListener cant {
@@ -357,13 +407,15 @@ func (lc *ListenConfig) listenUnix(net network, path string, a mem.Allocator) *U
 //
 // The connection is memory of a, which [UnixConn.Free] gives back. The file of
 // the socket stays when it is closed.
-func ListenUnixgram(network string, laddr *UnixAddr, a mem.Allocator = context.allocator) *UnixConn cant MissingAddress {
+func ListenUnixgram(network string, laddr *UnixAddr, a mem.Allocator = context.allocator) *UnixConn cant MissingAddress grows Listening {
 	net := try parseNetwork(network, kindUnixgram)
 	if laddr == nil {
 		fail MissingAddress("missing address", op: "listen", net: network)
 	}
 	var lc ListenConfig
-	return try lc.listenUnixgram(net, laddr.Name, a)
+	c := try lc.listenUnixgram(net, laddr.Name, a)
+	grow Listening(network: net.name, address: c.laddr.Name)
+	return c
 }
 
 func (lc *ListenConfig) listenUnixgram(net network, path string, a mem.Allocator) *UnixConn cant {
