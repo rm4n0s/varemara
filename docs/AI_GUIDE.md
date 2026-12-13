@@ -165,6 +165,11 @@ type Node struct{ value int }
 func newNode(v int) *Node {
 	return &Node{value: v} // ERROR "cannot return the address of a literal"
 }
+
+// The elements of a slice literal are such memory too: this does not compile.
+func defaults() []int {
+	return []int{1, 2, 3} // ERROR "cannot return a slice literal"
+}
 ```
 
 ```vare

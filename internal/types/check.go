@@ -241,6 +241,7 @@ type Checker struct {
 	methodList      []*Func                 // the methods declared in the package, in the order of the source
 	methodsResolved bool                    // resolveMethods has run
 	imports         []importUse             // the import declarations of the files
+	returning       []ast.Expr              // the results of the return statement being checked
 	appendDst       ast.Expr                // the left side of "a = append(a, x)" while its right side is checked
 	single          bool                    // the assignment being checked has one place and one value
 	errorTaken      map[*ast.CallExpr]int   // for the call on the right of an assignment: how many places stand on the left (cant.go)

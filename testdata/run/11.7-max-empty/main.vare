@@ -10,7 +10,7 @@ import "slices"
 // none gives a slice without elements through a call, so that the
 // compiler does not know its length.
 func none() []int {
-	return []int{}
+	return make([]int, 0)
 }
 
 func main() {

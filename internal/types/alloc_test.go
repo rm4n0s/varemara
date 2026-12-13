@@ -120,3 +120,76 @@ func f(a any) {
 		t.Errorf("diagnostics:\n%s\nwant:\n%s", strings.Join(diags, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestReturnedAddress checks what a return statement may not return: the
+// address of a variable of the function or of a literal, and, from step
+// 53.7 on, a slice literal and a slice of an array of the function (SPEC
+// §11.2). Each case is a function of its own; want is a part of its one
+// diagnostic, or empty when the function is right.
+func TestReturnedAddress(t *testing.T) {
+	const (
+		literal = "cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make"
+		ofLit   = "cannot return a slice of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make"
+		gone    = " is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make"
+	)
+	const decls = `package p
+
+type List []int
+
+type Row [4]int
+
+type Box struct {
+	rows [2][4]int
+	p    *[4]int
+}
+
+var global [4]int
+
+`
+	for _, tc := range []struct{ name, src, want string }{
+		{"address", `func f() *int { var x int; return &x }`, "cannot return the address of x: x is a variable of this function"},
+		{"address of a literal", `func f() *Row { return &Row{} }`, "cannot return the address of a literal"},
+		{"slice literal", `func f() []int { return []int{1} }`, literal},
+		{"empty slice literal", `func f() []int { return []int{} }`, literal},
+		{"named slice literal", `func f() List { return List{1} }`, literal},
+		{"in parentheses", `func f() []int { return ([]int{1}) }`, literal},
+		{"second result", `func f() (int, []int) { return 1, []int{1} }`, literal},
+		{"array", `func f() []int { var a [4]int; return a[:] }`, "cannot return a slice of a: a" + gone},
+		{"part", `func f() []int { var a [4]int; return a[1:3] }`, "cannot return a slice of a: a" + gone},
+		{"three indexes", `func f() []int { var a Row; return (a[0:1:2]) }`, "cannot return a slice of a: a" + gone},
+		{"field", `func f() []int { var b Box; return b.rows[1][:] }`, "cannot return a slice of b.rows[1]: b" + gone},
+		{"parameter", `func f(a [4]int) []int { return a[:] }`, "cannot return a slice of a: a" + gone},
+		{"receiver", `func (r Row) f() []int { return r[:] }`, "cannot return a slice of r: r" + gone},
+		{"array literal", `func f() []int { return [2]int{1, 2}[:] }`, ofLit},
+		{"named array literal", `func f() []int { return (Row{1})[1:] }`, ofLit},
+		{"in a function literal", `func f() { _ = func() []int { var a [4]int; return a[:] } }`, "cannot return a slice of a: a" + gone},
+		{"literal elsewhere", `func f() int { s := [2]int{1, 2}[:]; return len(s) }`, "(slice of unaddressable value)"},
+		{"literal in a call", `func g(s []int) int { return len(s) }; func f() int { return g([2]int{1, 2}[:]) }`, "(slice of unaddressable value)"},
+
+		{"through a variable", `func f() []int { s := []int{1}; return s }`, ""},
+		{"inside a call", `func g(s []int) []int { return s }; func f() []int { return g([]int{1}) }`, ""},
+		{"slice of a slice", `func f(s []int) []int { return s[1:] }`, ""},
+		{"through a pointer", `func f(p *Box) []int { return p.rows[0][:] }`, ""},
+		{"pointer to an array", `func f(q *[4]int) []int { return q[:] }`, ""},
+		{"pointer in a field", `func f() []int { var b Box; return b.p[:] }`, ""},
+		{"of the package", `func f() []int { return global[:] }`, ""},
+		{"array value", `func f() [2]int { return [2]int{1, 2} }`, ""},
+		{"dynamic literal", `func f() [dynamic]int { return [dynamic]int{1} }`, ""},
+		{"dynamic array", `func f() []int { d := [dynamic]int{1}; return d[:] }`, ""},
+		{"string", `func f(s string) string { return s[1:] }`, ""},
+		{"of the function around", `func f() int { var a [4]int; g := func() []int { return a[:] }; return len(g()) }`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, diags := checkConfig(t, &Config{Path: "p"}, decls+tc.src+"\n")
+			if tc.want == "" {
+				if len(diags) != 0 {
+					t.Errorf("diagnostics:\n%s", strings.Join(diags, "\n"))
+				}
+				return
+			}
+			if len(diags) != 1 || !strings.Contains(diags[0], tc.want) {
+				t.Errorf("diagnostics:\n%s\nwant one with %q", strings.Join(diags, "\n"), tc.want)
+			}
+		})
+	}
+}

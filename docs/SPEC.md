@@ -1051,7 +1051,12 @@ At the start of `main`, `context.allocator` is the heap of the runtime, safe for
 - `freeAll(a)` frees everything an allocator gave out, when the allocator can do that: it calls `a.FreeAll()`.
 - `new`, `make`, `clone` and `here` panic when the allocator returns no memory (`out of memory`). With a second result they do not: `p, ok := new(T)`, `s, ok := make([]T, n)`, `g, ok := clone(f)` and `p, ok := here()` give nil and false (P12). An allocator that is nil has no memory.
 - In `make([]T, n, x)` the argument `x` is the capacity when it is a number, and the allocator otherwise.
-- The address of a variable of a function is gone when the function returns, and a literal is such a variable (§11.3). `return &x` and `return &T{...}` are therefore diagnostics, which name the way: `p := new(T); *p = T{...}; return p`. Only the return statement itself is looked at; a pointer that leaves a function another way is the program's mistake (§7.1). (From step 53.7 on a slice literal and a slice of an array of the function are diagnostics in the same way: §26.5.)
+- The address of a variable of a function is gone when the function returns, and a literal is such a variable (§11.3). `return &x` and `return &T{...}` are therefore diagnostics, which name the way: `p := new(T); *p = T{...}; return p`. A view of such a variable is gone with it, so three results more are diagnostics, which say to take the memory from an allocator with `make`:
+  - a slice literal, the empty one included, of a slice type by its underlying type: `cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make`;
+  - a slice of an array of the function, a parameter and a receiver included (`a[:]`, `a[i:j]`, every form of it): `cannot return a slice of a.rows: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make`;
+  - a slice of an array literal: `cannot return a slice of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make`. (Anywhere else an array literal is not sliced: `slice of unaddressable value`, as in Go.)
+
+  Only the return statement itself is looked at, without the parentheses around a result: a variable that holds a view (`s := []int{1}; return s`), a literal inside a call, a slice of a slice and a slice of what a pointer leads to (`return p.arr[:]`) are not reported, and a pointer or a view that leaves a function another way is the program's mistake (§7.1). In a function literal the variables that count are those of the literal.
 
 ### 11.3 What allocates
 Only these: `new`, `make`, `clone` and `here`, through the allocator they are given or `context.allocator`; `append` and an assignment to a map element, through the allocator the value holds; a literal of a dynamic array or of a map that has elements, which is the appends and the assignments that it stands for, through `context.allocator`; `fail`, through `context.allocator` (§9.4); and functions of the standard library, through their allocator parameter. No operator, no conversion, no `defer`, no closure, no interface value, no `...` argument and no `grow` on a nil tree allocates.
@@ -2809,14 +2814,7 @@ The rule is now in §17.1, the row of a value and an error together.
 The rule is now in `std/io/fs/PORT.md` and `std/path/filepath/PORT.md`.
 
 ### 26.5 A view of a stack that is gone (O50, step 53.7)
-```go
-func table() []int { return []int{1, 2, 3} } // a diagnostic: the elements are a variable of table
-func part() []byte {
-	var buf [64]byte
-	return buf[:8] // a diagnostic: buf is gone after the return
-}
-```
-`return &x` and `return &T{...}` are diagnostics (§11.2). A slice literal and a slice of an array of the function are the same mistake, and get the same diagnostic. As there, only the return statement itself is looked at.
+The rule is in §11.2: `return []T{...}` and `return a[:]` of an array of the function are diagnostics, as `return &x` is.
 
 ### 26.6 `free` of a string (O50, step 53.8)
 ```go

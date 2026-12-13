@@ -3250,3 +3250,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - The tests of Go's `walk_test.go` need `testing/fstest` and `os`, which import `io/fs`: `TestIssue51617` is in `testing/fstest/iofs_test.vare` with the other two, and `std/io/fs/walk_test.vare` has two tests of this port.
   - `testing` has no `Skip`: the tests that take permissions away say "skipping as root" and return for root.
   - A directory whose reading fails has nothing below it visited, where Go walks the entries that were read before the failure; the reading here gives a list or fails.
+
+## 53.7 A view of a stack that is gone
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-53.7-stack-view
+- **Summary:** A `return` statement whose result is a slice literal, a slice of an array of the function (a parameter and a receiver included) or a slice of an array literal is a diagnostic, as `return &x` is (answer S3). A generic function is reported for the instance that makes the mistake, as for `&x`.
+- **Main files:** `internal/types/{alloc.go,alloc_test.go,stmt.go,index.go,check.go}`, `testdata/errors/53.7-view.vare`, `docs/SPEC.md` (§11.2, §26.5), `docs/AI_GUIDE.md` (rule M5).
+- **Tests:** `testdata/errors/53.7-view.vare`; `TestReturnedAddress`, table-driven. No test cases ported.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (the changed packages) · go test of `internal/types`, `docs` and the four changed programs of `testdata/run` ✅ · C backend with gcc and clang ✅ · sanitizers ✅ · native backend gives the same ✅ · the whole `go test ./...` not run by this step
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **What the diagnostic found:** no place of `std` or of the examples. Four programs of `testdata/run` returned `[]int{}` to give a slice without elements: `11.7-min-empty`, `11.7-max-empty`, `11.7-minfunc-empty`, `11.7-maxfunc-empty`. They return `make([]int, 0)`; what they print is as before.
+  - **A slice of an array literal did not compile before** (`slice of unaddressable value`, as in Go). In a `return` statement it now has the message of the step, in place of that one.
+  - **The empty literal is reported too** (`return []int{}`), as the step says, although nothing can be read through it.
+  - **What the return statement still lets through:** `docs/QUESTIONS.md` 240.

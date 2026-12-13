@@ -201,7 +201,11 @@ func (check *Checker) sliceExpr(x *operand, e *ast.SliceExpr) {
 		valid = true
 		length = u.len
 		if x.mode != variable {
-			check.errorf(x.Pos(), invalidOp+"%s (slice of unaddressable value)", x)
+			if _, lit := unparenExpr(e.X).(*ast.CompositeLit); lit && check.isReturned(e) {
+				check.errorf(x.Pos(), "cannot return a slice of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make")
+			} else {
+				check.errorf(x.Pos(), invalidOp+"%s (slice of unaddressable value)", x)
+			}
 			check.use(e.Low, e.High, e.Max)
 			x.mode = invalid
 			return

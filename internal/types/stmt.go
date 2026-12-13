@@ -603,7 +603,10 @@ func (check *Checker) returnStmt(s *ast.ReturnStmt) {
 		if res != nil {
 			vars = res.vars
 		}
+		outer := check.returning
+		check.returning = s.Results
 		check.initVars(vars, s.Results, s)
+		check.returning = outer
 		check.returnedClosures(s)
 		check.returnedAddress(s)
 	}

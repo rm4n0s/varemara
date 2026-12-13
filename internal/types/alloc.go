@@ -346,27 +346,63 @@ func (check *Checker) deferStmt(s *ast.DeferStmt) {
 }
 
 // returnedAddress reports a return statement that returns the address of
-// a variable of the function being checked, or of a literal, which is a
-// hidden variable of it: the variable is gone when the function has
-// returned (SPEC §11.2). Only what the return statement itself writes is
-// seen; a pointer that leaves the function another way is not.
+// a variable of the function being checked, or a view of one: the
+// variable is gone when the function has returned (SPEC §11.2). A literal
+// is a hidden variable of the function, so the address of one and a slice
+// literal are reported too, and so is a slice of an array of the function.
+// Only what the return statement itself writes is seen; a pointer or a
+// slice that leaves the function another way is not. A slice of a literal
+// of an array is reported by sliceExpr, which finds it without an address.
 func (check *Checker) returnedAddress(s *ast.ReturnStmt) {
 	if check.sig == nil {
 		return
 	}
 	for _, e := range s.Results {
-		u, ok := unparenExpr(e).(*ast.UnaryExpr)
-		if !ok || u.Op != token.And {
-			continue
-		}
-		if lit, ok := unparenExpr(u.X).(*ast.CompositeLit); ok {
-			check.errorf(e.Pos(), "cannot return the address of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator: p := new(%s); *p = %s; return p", check.literalType(lit), ExprString(lit))
-			continue
-		}
-		if v := check.localRoot(u.X); v != nil {
-			check.errorf(e.Pos(), "cannot return the address of %s: %s is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new", ExprString(u.X), v.name)
+		switch x := unparenExpr(e).(type) {
+		case *ast.UnaryExpr:
+			if x.Op != token.And {
+				continue
+			}
+			if lit, ok := unparenExpr(x.X).(*ast.CompositeLit); ok {
+				check.errorf(e.Pos(), "cannot return the address of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator: p := new(%s); *p = %s; return p", check.literalType(lit), ExprString(lit))
+				continue
+			}
+			if v := check.localRoot(x.X); v != nil {
+				check.errorf(e.Pos(), "cannot return the address of %s: %s is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new", ExprString(x.X), v.name)
+			}
+		case *ast.CompositeLit:
+			if _, ok := check.underlyingOf(x).(*Slice); ok {
+				check.errorf(e.Pos(), "cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make")
+			}
+		case *ast.SliceExpr:
+			if _, ok := check.underlyingOf(x.X).(*Array); !ok {
+				continue
+			}
+			if v := check.localRoot(x.X); v != nil {
+				check.errorf(e.Pos(), "cannot return a slice of %s: %s is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make", ExprString(x.X), v.name)
+			}
 		}
 	}
+}
+
+// underlyingOf returns the underlying type that was recorded for the
+// expression e, or nil when none was.
+func (check *Checker) underlyingOf(e ast.Expr) Type {
+	if tv, ok := check.info.Types[e]; ok && tv.Type != nil {
+		return tv.Type.Underlying()
+	}
+	return nil
+}
+
+// isReturned reports whether e, without its parentheses, is one of the
+// results of the return statement that is being checked.
+func (check *Checker) isReturned(e ast.Expr) bool {
+	for _, r := range check.returning {
+		if unparenExpr(r) == e {
+			return true
+		}
+	}
+	return false
 }
 
 // literalType writes the type of the composite literal lit for a message.
