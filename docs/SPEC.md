@@ -1235,7 +1235,7 @@ A channel with size 0 hands a value over directly, as Go's unbuffered channel: `
 A thread of such a program has the allocator of the one that started it, as any thread, and no temporary memory: `context.temp` is nil until the thread sets it. `examples/kernel` has the whole layer, for threads that take turns.
 
 ### 13.2 Functions without a context
-A function with `//vare:export` is called by C, by assembly or by the processor's start-up code, none of which pass a context. It starts with an empty one: no allocator, no temporary allocator, no fate, an empty route. It sets what it needs: `context.allocator`, and `context.temp` for what uses the temporary memory (`fmt` does). Its parameters and its result are numbers and pointers (P23). It handles its errors itself: it has no `cant`, no type parameters and no `...`, and is no method.
+A function with `//vare:export` is called by C, by assembly or by the processor's start-up code, none of which pass a context. It starts with an empty one: no allocator, no temporary allocator, no fate, an empty route. It sets what it needs: `context.allocator`, and `context.temp` for what uses the temporary memory (`fmt.Tprintf` and the scanning functions of `fmt` do). Its parameters and its result are numbers and pointers (P23). It handles its errors itself: it has no `cant`, no type parameters and no `...`, and is no method.
 
 Its name is for C and for assembly alone. The program does not call it and does not use it as a function value; `unsafe.FuncAddr(f)` gives the address that C gets (§14.4). It is always a part of the program, whether something in the program names it or not.
 
@@ -2820,9 +2820,7 @@ The rule is in §11.2: `return []T{...}` and `return a[:]` of an array of the fu
 The rule is in §11.2: `free(s)` and `free(s, a)` free a string, and `strings.Free(s, a)` is the same call.
 
 ### 26.7 Three small things of the library (O50, step 53.9)
-- The reader of `compress/bzip2` has `Close` beside `Free`, so that all five readers of `compress` are an `io.ReadCloser`.
-- `CreateHeader` and `CreateRaw` of `archive/zip` fail with the tag `CommentTooLong` for a comment of more than 65535 bytes, where Go writes an archive that is broken.
-- The memory that `fmt` takes for a text of more than 512 bytes comes from `context.allocator` and is given back before the function that prints returns. It came from `context.temp`, so a program that printed long lines and never emptied `context.temp` grew.
+Each rule is now in the `PORT.md` of its package: the `Close` of the reader in `std/compress/bzip2`, the tag `CommentTooLong` of `CreateHeader` and `CreateRaw` in `std/archive/zip`, and the memory of a long text in `std/fmt`.
 
 ### 26.8 What the compiler carries of the library (O50, P70, step 53.10)
 The compiler carries the source files of the library that a build reads: the `.vare` files that are no test files, and the assembly and C files. It carries no test file and no `testdata` directory; `varemara test std/<package>` reads the tree (§15). Go's `embed` cannot leave files out by a pattern, so the files are a written list, `std/embed_gen.go`, which `go generate ./std` writes and a test holds to the tree.

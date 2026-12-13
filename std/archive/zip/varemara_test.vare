@@ -408,6 +408,52 @@ func TestDirectories(t *testing.T) {
 	}
 }
 
+// TestLongFileComment: the comment of a file has at most 65535 bytes. Go
+// writes a longer one with its length cut, and its archive is broken.
+func TestLongFileComment(t *testing.T) {
+	long := strings.Repeat("c", uint16max+1, context.temp)
+	var buf bytes.Buffer
+	defer buf.Free()
+	w := NewWriter(&buf)
+
+	fits := FileHeader{Name: "header", Method: Store, Comment: long[:uint16max]}
+	if _, err := w.CreateHeader(&fits); err != nil {
+		t.Fatal(err)
+	}
+	fits.Name = "raw"
+	if _, err := w.CreateRaw(&fits); err != nil {
+		t.Fatal(err)
+	}
+	over := FileHeader{Name: "over", Method: Store, Comment: long}
+	if _, err := w.CreateHeader(&over); !err.HasRoute(Writer.CreateHeader.CommentTooLong) {
+		t.Errorf("CreateHeader: %v", err)
+	}
+	over.Name = "over raw"
+	if _, err := w.CreateRaw(&over); !err.HasRoute(Writer.CreateRaw.CommentTooLong) {
+		t.Errorf("CreateRaw: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	data := buf.Bytes()
+	in := bytes.NewReader(data)
+	z, err := NewReader(&in, int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Free()
+	if len(z.File) != 2 {
+		t.Fatalf("the archive has %d entries, want 2", len(z.File))
+	}
+	for i, name := range []string{"header", "raw"} {
+		f := z.File[i]
+		if f.FileHeader.Name != name || f.FileHeader.Comment != long[:uint16max] {
+			t.Errorf("entry %d: %s with a comment of %d bytes", i, f.FileHeader.Name, len(f.FileHeader.Comment))
+		}
+	}
+}
+
 // TestWriterTags asks for every failure of a Writer by its route, and goes on
 // after it.
 func TestWriterTags(t *testing.T) {
@@ -441,6 +487,13 @@ func TestWriterTags(t *testing.T) {
 	h.Modified = time.Unix(1, 0)
 	if _, err := w.CreateHeader(&h); !err.HasRoute(Writer.CreateHeader.ExtraTooLong) {
 		t.Errorf("extra data and the time: %v", err)
+	}
+	h = FileHeader{Name: "x", Comment: long}
+	if _, err := w.CreateHeader(&h); !err.HasRoute(Writer.CreateHeader.CommentTooLong) {
+		t.Errorf("long comment of a file: %v", err)
+	}
+	if _, err := w.CreateRaw(&h); !err.HasRoute(Writer.CreateRaw.CommentTooLong) {
+		t.Errorf("long comment of a file, raw: %v", err)
 	}
 	h = FileHeader{Name: "x", Method: 99}
 	_, err := w.CreateHeader(&h)

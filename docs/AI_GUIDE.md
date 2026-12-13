@@ -739,7 +739,7 @@ func count(n int) int cant {
 
 ## 9. C, assembly and kernels
 
-- A function with `//vare:export` starts with an empty context. Set `context.allocator` before anything that allocates, and `context.temp` before `fmt`. It has no `cant`: handle every error in it.
+- A function with `//vare:export` starts with an empty context. Set `context.allocator` before anything that allocates (the printing functions of `fmt` do for a long text), and `context.temp` before `fmt.Tprintf` and the scanning functions. It has no `cant`: handle every error in it.
 - The program cannot call an exported function. Put what it does into an ordinary one, and call that from both.
 - `unsafe.FuncAddr(f)` is the function pointer for C. A function value is none.
 - Parameters and results are integers, floats and pointers. A `bool` is an `int32`, a string is a pointer and a length, a struct goes by its address.

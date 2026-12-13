@@ -27,7 +27,8 @@ The string of Sprint, Sprintln and Sprintf is new memory of context.allocator,
 which the caller frees with strings.Free; [SprintIn], [SprintlnIn] and
 [SprintfIn] take the allocator as their first argument, and [Tprintf] uses
 context.temp. Print, Fprint and the others make their text in an array of
-their own, and in context.temp when it does not fit. Print, Println and
+their own, and in memory of context.allocator when it does not fit, which
+they give back before they return. Print, Println and
 Printf do not fail: a write error of the standard output is not reported,
 and Fprint, Fprintln and Fprintf to [os.Stdout] give it. Fprint, Fprintln
 and Fprintf fail with what the Write method of their [io.Writer] fails with.

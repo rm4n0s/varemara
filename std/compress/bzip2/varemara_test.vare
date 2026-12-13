@@ -202,6 +202,25 @@ func TestMemory(t *testing.T) {
 	}
 }
 
+// TestClose: a Reader is an io.ReadCloser, and Close gives back what Free
+// gives back.
+func TestClose(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	data := mustLoadFile("testdata/e.txt.bz2")
+	var rc io.ReadCloser = NewReader(&lostReader{data}, track)
+	n, err := io.CopyN(io.Discard, rc, 100003)
+	if err != nil || n != 100003 {
+		t.Errorf("read %d bytes, %v", n, err)
+	}
+	if err := rc.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks after Close, %d double frees", track.Live(), track.DoubleFrees())
+	}
+}
+
 // A readByter has a ReadByte written over its Read, which passes on what the
 // reader inside fails with: its end is the EOF of a Read, not of a ReadByte.
 type readByter struct{ r io.Reader }

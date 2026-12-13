@@ -64,7 +64,9 @@ type Formatter interface {
 // A String method that takes the allocator of its result, as the
 // methods of the library do (String(a mem.Allocator) string, of
 // time.Duration for one), is used the same way: the printer gives it
-// memory of its own and frees the result.
+// memory of its own and frees the result. So the result is memory that
+// the method took from a, or the empty string: a constant or a part of
+// another string is no memory of a, and freeing it ends the program.
 type Stringer interface {
 	String() string
 }
@@ -144,7 +146,8 @@ const stackBytes = 512
 
 // pp is used to store a printer's state. Go reuses it with sync.Pool to
 // avoid allocations; here it is a variable of the function that prints,
-// and its memory is an array of its own, then context.temp.
+// and its memory is an array of its own, then context.allocator, which
+// gets every block back before that function returns.
 type pp struct {
 	buf buffer
 	tmp buffer // where the formatter writes a number or a quoted text before it pads it
@@ -160,7 +163,7 @@ type pp struct {
 	erroring bool
 
 	// alloc gives buf and tmp their memory: stack first, then
-	// context.temp. Its allocator is its address: a pp stays where
+	// context.allocator. Its allocator is its address: a pp stays where
 	// it is.
 	alloc mem.StackFallback
 	stack [stackBytes]byte
@@ -168,13 +171,13 @@ type pp struct {
 
 // init readies the printer p, which stays where it is until free.
 func (p *pp) init() {
-	p.alloc = mem.NewStackFallback(p.stack[:], context.temp)
+	p.alloc = mem.NewStackFallback(p.stack[:], context.allocator)
 	p.buf = make(buffer, 0, stackBytes/2, &p.alloc)
 	p.tmp = make(buffer, 0, 64, &p.alloc)
 	p.fmt.init(&p.buf, &p.tmp)
 }
 
-// free gives back the memory that p took from context.temp.
+// free gives back the memory that p took from context.allocator.
 func (p *pp) free() {
 	free(p.buf)
 	free(p.tmp)
@@ -231,8 +234,8 @@ func (p *pp) WriteString(s string) (ret int) {
 // It returns the number of bytes written; it fails with what the Write
 // of w fails with.
 //
-// The text is made in memory of context.temp, unless it fits into an
-// array of the function.
+// The text is made in an array of the function; what does not fit is
+// memory of context.allocator, which is given back before Fprintf returns.
 func Fprintf(w io.Writer, format string, a ...any) (n int) cant {
 	var p pp
 	p.init()

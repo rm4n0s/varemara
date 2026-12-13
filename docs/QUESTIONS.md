@@ -3175,3 +3175,12 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** Not changed: it is a diagnostic, and no program does something else than it says. `rangeBasic` of `internal/types/string.go` looks a name up.
 
 **If you choose otherwise.** `rangeStmt` checks the left side first and hands its type to `rangeBasic`, as Go's checker does.
+
+## 243. A `String(a)` method that returns a constant, now that `fmt` frees it on the heap (2026-12-13, step 53.9)
+
+**The question.** `fmt` calls a method `String(a mem.Allocator) string` (and `GoString(a)`) with memory of its own and frees the result, which the comment of `Stringer` has said since step 11.18. A method that returns a constant, `return "red"`, or a part of another string does not keep that: what is freed is no memory of `a`. It did no harm while the memory behind the printer was `context.temp`, an arena, whose `Free` does nothing. With answer S8 it is `context.allocator`: with the C backend the heap of the C library ends such a program (`free(): invalid size`), and the heap of the native backend puts the constant into its list of free blocks without a word. The answer does not say anything of these methods. No method of the library returns such a text but the empty one, which `free` does nothing with.
+
+**What I chose.** As the step says: the printer frees what the method returns, from `context.allocator`. The comment of `Stringer`, `std/fmt/PORT.md` and `docs/RELEASES.md` say that the text is memory that the method took from `a` (`strings.Clone("red", a)`), or empty.
+
+**If you choose otherwise.** The methods could get an allocator of their own, an arena over the printer's memory that is destroyed with the printer: `Free` of the arena does nothing, so a constant does no harm again, and the arena's chunks go back to `context.allocator` as the step asks. The texts of one call are then all held until it has returned.
+

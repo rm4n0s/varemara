@@ -6,6 +6,7 @@ package fmt
 // Their names have the prefix vt.
 
 import (
+	"io"
 	"mem"
 	"strings"
 	"testing"
@@ -290,7 +291,7 @@ func TestVaremaraMemory(t *testing.T) {
 	strings.Free(s2)
 
 	// A text longer than the printer's array: the rest comes from
-	// context.temp, and the result is whole.
+	// context.allocator, not from counter, and the result is whole.
 	long := strings.Repeat("ab", 1000, context.temp)
 	s = SprintfIn(&counter, "[%s|%s]", long, long)
 	if len(s) != 4003 || s[:3] != "[ab" || s[2001:2003] != "|a" || counter.Allocations() != 3 {
@@ -310,5 +311,61 @@ func TestVaremaraMemory(t *testing.T) {
 	free(b)
 	if counter.Allocations() != 5 {
 		t.Errorf("Append: %d blocks", counter.Allocations())
+	}
+}
+
+// TestVaremaraLongText: what a printer takes beyond its array is memory of
+// context.allocator, which it gives back before it returns; context.temp is
+// not used.
+func TestVaremaraLongText(t *testing.T) {
+	long := strings.Repeat("x", 4000, context.temp)
+	short := long[:100]
+	entries := make(map[int]string, context.temp)
+	for i := range 100 {
+		entries[i] = "entry"
+	}
+
+	blocks := mem.NewTracking()
+	defer blocks.Destroy()
+	under := mem.NewTracking()
+	defer under.Destroy()
+	temp := mem.NewArena(4096, under)
+	defer temp.Destroy()
+	counter := mem.NewFailing(-1)
+
+	allocator, temporary := context.allocator, context.temp
+	context.temp = temp
+
+	// A text that fits takes no block at all.
+	context.allocator = &counter
+	n, err := Fprintf(io.Discard, "%s", short)
+	context.allocator = allocator
+	if n != 100 || err != nil || counter.Allocations() != 0 {
+		t.Errorf("a short text: %d bytes, %v, %d blocks", n, err, counter.Allocations())
+	}
+
+	// A long one gives back every block: of the buffer, of the text of a
+	// String method, and of the sorted entries of a map.
+	context.allocator = blocks
+	failed := 0
+	for range 1000 {
+		n, err = Fprintf(io.Discard, "%s", long)
+		if n != 4000 || err != nil {
+			failed++
+		}
+	}
+	_, err1 := Fprint(io.Discard, vtAllocStringer(2000), entries)
+	_, err2 := Fprintln(io.Discard, long, long)
+	context.allocator, context.temp = allocator, temporary
+
+	if failed != 0 || err1 != nil || err2 != nil {
+		t.Errorf("%d prints failed, %v, %v", failed, err1, err2)
+	}
+	// The arena itself is the one block of under.
+	if under.Live() != 1 || temp.Used() != 0 {
+		t.Errorf("context.temp: %d blocks, %d bytes used", under.Live(), temp.Used())
+	}
+	if blocks.Live() != 0 || blocks.DoubleFrees() != 0 {
+		t.Errorf("context.allocator: %d blocks left, %d double frees", blocks.Live(), blocks.DoubleFrees())
 	}
 }

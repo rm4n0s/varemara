@@ -15,8 +15,9 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `func NewReader(r io.Reader) io.Reader` | `func NewReader(r io.Reader, a mem.Allocator = context.allocator) *Reader` | new memory, which somebody must free |
 | `type reader struct` | `type Reader struct` | a program names it, for a field that holds one and for the tags of `Read` |
 | | `func (bz2 *Reader) Free()` | gives the memory back |
+| | `func (bz2 *Reader) Close()` | the same, with the name of an `io.ReadCloser` |
 
-- **`Free`, not `Close`.** Go's reader has no `Close`, and here a `Close` would only free. `NewReader` returns the address of one block, and `Free` gives the block back, as in `encoding/hex`.
+- **`Free` and `Close`.** Go's reader has no `Close`, and here both only free. `NewReader` returns the address of one block, and `Free` gives the block back, as in `encoding/hex`. `Close` does the same and cannot fail, so that the five readers of `compress` (`bzip2`, `flate`, `gzip`, `lzw` and `zlib`) are each an `io.ReadCloser`. A program calls exactly one of the two, once.
 - **A `Read` returns bytes or fails**, the rule of `io`. A failure is kept, and every later `Read` fails in the same way, as in Go.
 - **An input that ends inside a block** gives nothing of that block, only `UnexpectedEOF`. Go's `Read` returns the first buffer of the block together with `io.ErrUnexpectedEOF`: data whose checksum was never compared.
 - After a failure the input is not asked again; Go's `bitReader` may ask it some more times.
@@ -45,7 +46,7 @@ An input without any byte fails with `UnexpectedEOF`, as in Go.
 
 - `NewReader(r, a)` allocates the `Reader`, 48 KB, and a buffer of 4 KB when `r` has no `ReadByte`.
 - The first `Read` allocates four bytes for each byte of the block size that the file says: 400 KB to 3.6 MB. No later block takes more, unless a following file has larger blocks.
-- `Reader.Free` gives everything back. `Read` allocates nothing else, except the error that it fails with: `EOF` is one.
+- `Reader.Free`, or `Reader.Close`, gives everything back. `Read` allocates nothing else, except the error that it fails with: `EOF` is one.
 
 ## SIMD
 
@@ -74,6 +75,6 @@ What changed in the tests that were ported:
 - `TestReader` also asks for the tag of a failure: the stream of issue 8363 ends too early, the other three that fail are `Structural`.
 - The field `fail` of the tables is `failed`: `fail` is a keyword.
 
-Six tests are of this port, in `varemara_test.vare`: `TestCRCTable` (the table against Go's way to make it), `TestFile` (100 KB through buffers of four sizes), `TestWhat` (eight texts of `Structural`, and what is read before), `TestCut` (an input that ends, and one that fails, behind every byte of two files), `TestCutByteReader` (a cut file under a `ByteReader` that passes on the `EOF` of another reader) and `TestMemory`. 12 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`).
+Seven tests are of this port, in `varemara_test.vare`: `TestCRCTable` (the table against Go's way to make it), `TestFile` (100 KB through buffers of four sizes), `TestWhat` (eight texts of `Structural`, and what is read before), `TestCut` (an input that ends, and one that fails, behind every byte of two files), `TestCutByteReader` (a cut file under a `ByteReader` that passes on the `EOF` of another reader), `TestClose` (the `Reader` as an `io.ReadCloser`) and `TestMemory`. 13 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`).
 
 Beyond the tests of the package, the reader was compared once with Go's over 6007 files, valid, cut, damaged and with several blocks, under the sanitizers: the same bytes and the same failures, but for the unverified block named above.

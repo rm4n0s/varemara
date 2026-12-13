@@ -37,7 +37,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 - **The lengths of the name and of the extra data are asked before the file is in the directory.** In Go `CreateHeader` fails too, but `Close` then writes the entry, with a length that is cut to 16 bits, and the archive is broken.
 - **`Writer.Close` gives the memory back also when it fails**, and a second `Close` does nothing; Go returns "zip: writer closed twice". After `Close` the other methods fail with `Closed`; Go writes on into its buffer.
 - **`AddFS` stops at the first file that it cannot add**, as in Go, and copies through one buffer.
-- **A comment of a file with more than 65535 bytes** makes a broken archive, as in Go: nobody asks for its length. `SetComment`, the one for the archive, does.
+- **A comment of a file with more than 65535 bytes is refused.** `CreateHeader` and `CreateRaw` fail with `CommentTooLong` before anything of the file is written. Go asks for no length, writes it cut to 16 bits, and its archive is broken. (`SetComment`, the one for the archive, asks in Go too.)
 
 ## Left out
 
@@ -65,6 +65,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | "zip: FileHeader.Name too long" | the tag `NameTooLong` of `Writer.CreateHeader` and `Writer.CreateRaw` | |
 | "zip: FileHeader.Extra too long" | the tag `ExtraTooLong` of the same two | |
 | "zip: Writer.Comment too long" | the tag `CommentTooLong` of `Writer.SetComment` | |
+| | the tag `CommentTooLong` of `Writer.CreateHeader` and `Writer.CreateRaw`, "zip: FileHeader.Comment too long"; Go has no such error | |
 | "zip: write to directory" | the tag `Directory` of `FileWriter.Write` | |
 | "zip: write to closed file" | the tag `Closed` of `FileWriter.Write` | |
 | | the tag `Closed` of `Writer.CreateHeader`, `CreateRaw`, `SetComment` and `Flush`, after `Close` | |
@@ -119,6 +120,6 @@ What changed besides:
 - `TestHeaderTooLongErr` also reads the archive, which has no file.
 - The checksum is left out in the tests with large files by a function in a field of `FileWriter` and `FileReader`, where Go's put a `fakeHash32` into the interface `hash.Hash32`.
 
-Thirteen tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of nine archives that Go 1.27.3 writes), `TestReaderTags`, `TestSection`, `TestDirectories`, `TestWriterTags`, `TestDirectorySizePlaceholder`, `TestReaderPassesOn` (an input that fails at each read, and an archive that is cut at each byte), `TestWriterPassesOn` (a writer that fails at each write), `TestRegister`, `TestCompressorFails`, `TestFileReaderStat`, `TestNewReaderEOF` (where Go's `NewReader` returns `io.EOF`) and `TestMemory`. 68 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`).
+Fourteen tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of nine archives that Go 1.27.3 writes), `TestReaderTags`, `TestSection`, `TestDirectories`, `TestWriterTags`, `TestLongFileComment`, `TestDirectorySizePlaceholder`, `TestReaderPassesOn` (an input that fails at each read, and an archive that is cut at each byte), `TestWriterPassesOn` (a writer that fails at each write), `TestRegister`, `TestCompressorFails`, `TestFileReaderStat`, `TestNewReaderEOF` (where Go's `NewReader` returns `io.EOF`) and `TestMemory`. 69 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`).
 
 Beyond the tests of the package, it was compared with Go's over 48000 archives, under the sanitizers: the files of `testdata`, archives of Python's `zipfile`, and copies of them that were cut, joined and changed. Every field of every header, the offsets, the data of the files, the failures, the walk over the `fs.FS`, and the two archives that a `Writer` makes of each one (with `CreateHeader` and with `Copy`) are the same, but for the differences that stand above.

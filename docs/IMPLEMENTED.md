@@ -3293,3 +3293,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A `range` with `=` cannot assign an error:** `docs/QUESTIONS.md` 241.
   - **`for m["a"] = range 4`** still asks for a map of `int`: `docs/QUESTIONS.md` 242.
   - **Looked at and right:** `+=`, `++` and the other operators on an element, assignments of several values from expressions, a call, a comma-ok form and a channel's `Recv`, and `append` to an element. The checker refuses an element of an array or of a struct in an element of a map, and its address, also as the receiver of `RecvCase`.
+
+## 53.9 Three small things of the library
+
+- **Date:** 2026-12-13
+- **Branch:** stack/53.9
+- **Summary:** The reader of `compress/bzip2` has `Close`, without `cant`, beside `Free`, so the five readers of `compress` are each an `io.ReadCloser` (answer S5). `CreateHeader` and `CreateRaw` of `archive/zip` fail with `CommentTooLong` for a comment of more than 65535 bytes, before anything of the file is written (S6). The memory that a printer of `fmt` takes beyond its 512 bytes comes from `context.allocator` and is given back before the function returns (S8). SPEC §26.7 points to the three `PORT.md` files.
+- **Main files:** `std/compress/bzip2/{bzip2.vare,varemara_test.vare,PORT.md}`, `std/archive/zip/{writer.vare,varemara_test.vare,PORT.md}`, `std/fmt/{print.vare,doc.vare,varemara_test.vare,PORT.md}`, `std/README.md`, `docs/SPEC.md`, `docs/AI_GUIDE.md`.
+- **Tests:** `TestClose` of `bzip2`; `TestLongFileComment` of `zip`, and two routes more in `TestWriterTags`; `TestVaremaraLongText` of `fmt` (a text of 100 bytes takes no block; 1000 prints of 4000 bytes, a `String(a)` text and a map of 100 entries leave no block in `context.allocator` and none in `context.temp`), which fails without the change. No test cases ported.
+- **Checks:** gofmt, go vet and golangci-lint none (no Go file changed) · `varemara test` of the three packages natively, with `-no-simd`, and through gcc and clang plain, with `-sanitize` and with `-release` ✅ · `portcheck` prints nothing for the three ✅ · `varemara test` of every package of `std` with tests natively ✅ · every program of `testdata/run` and `examples` natively, `TestNoBareCant` ✅ · the whole `go test ./...` not run by this step
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **The guides:** `docs/AI_GUIDE.md` and SPEC §13.2 (the functions of `//vare:export`) said to set `context.temp` before `fmt`; they name `Tprintf` and the scanning functions now. The scanning functions of `fmt` still take `context.temp` for a long token: the answer is about printed text.
+  - **A `String(a)` method that returns a constant** ends the program that prints it, or damages its heap: `docs/QUESTIONS.md` 243.
+

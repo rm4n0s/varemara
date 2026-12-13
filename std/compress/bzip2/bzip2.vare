@@ -57,7 +57,7 @@ type Reader struct {
 // Allocates: the Reader is a block of a of 48 KB, with 4 KB more when r does
 // not implement [io.ByteReader]. The first Read takes a block for the data,
 // four bytes for each byte of the block size that the file says: 400 KB to
-// 3.6 MB. [Reader.Free] gives all of it back.
+// 3.6 MB. [Reader.Free] or [Reader.Close] gives all of it back.
 func NewReader(r io.Reader, a mem.Allocator = context.allocator) *Reader {
 	bz2 := new(Reader, a)
 	bz2.alloc = a
@@ -68,12 +68,23 @@ func NewReader(r io.Reader, a mem.Allocator = context.allocator) *Reader {
 // Free gives the Reader back to the allocator that it came from, with the
 // block of its data. It does not touch the input. It is not in Go, where the
 // collector frees.
+//
+// Exactly one of Free and [Reader.Close] is called, once, and the Reader is
+// not used after it.
 func (bz2 *Reader) Free() {
 	a := bz2.alloc
 	bz2.br.free()
 	free(bz2.tt, a)
 	free(bz2, a)
 }
+
+// Close gives back what [Reader.Free] gives back, so that a Reader is an
+// [io.ReadCloser], as the readers of the other packages of compress are. It
+// cannot fail and does not touch the input. It is not in Go.
+//
+// Exactly one of Close and [Reader.Free] is called, once, and the Reader is
+// not used after it.
+func (bz2 *Reader) Close() { bz2.Free() }
 
 const bzip2FileMagic = 0x425a // "BZ"
 const bzip2BlockMagic = 0x314159265359
