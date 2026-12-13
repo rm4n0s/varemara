@@ -1,6 +1,7 @@
 package tar
 
 import (
+	"bytes"
 	"testing"
 	"testing/simdtest"
 	"unsafe"
@@ -121,3 +122,26 @@ func benchmarkIsASCII(b *testing.B, f func(s string) bool) {
 
 func BenchmarkIsASCII(b *testing.B)        { benchmarkIsASCII(b, isASCII) }
 func BenchmarkIsASCIIGeneric(b *testing.B) { benchmarkIsASCII(b, isASCIIGeneric) }
+
+// The reading of one header of an archive of the format USTAR, in whose block
+// a byte that is not ASCII is looked for (bytealg.IndexNonASCII). With
+// -no-simd that is a loop again.
+func BenchmarkNextHeader(b *testing.B) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	tw := NewWriter(&buf)
+	_ = tw.WriteHeader(&Header{Name: "dir/name.txt", Mode: 0o600, Format: FormatUSTAR})
+	_ = tw.Close()
+	data := buf.Bytes()
+	var source bytes.Reader
+	b.ResetTimer()
+	for range b.N {
+		source.Reset(data)
+		tr := NewReader(&source)
+		h, err := tr.Next()
+		if err == nil {
+			unsafe.Store(&simdSink, int64(len(h.Name)))
+		}
+		tr.Free()
+	}
+}

@@ -167,9 +167,11 @@ func indexNotFoldAVX2(s, t []byte) int {
 }
 
 // IndexNonASCII returns the index of the first byte of s that is 0x80 or more,
-// or len(s).
+// or len(s). Callers that are no version with vectors themselves call it too
+// (archive/tar), so it asks simd.Enabled: with -no-simd every byte is looked
+// at by the loop.
 func IndexNonASCII(s []byte) int {
-	if len(s) < 16 {
+	if !simd.Enabled() || len(s) < 16 {
 		for i, c := range s {
 			if c >= 0x80 {
 				return i
