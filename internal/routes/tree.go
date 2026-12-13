@@ -274,7 +274,11 @@ func (g *Graph) behind(p *pass) []*Node {
 // line "resume": its errors have the route of the place. A function of
 // a package with //vare:nostep has "(no step)" after its name. A
 // function that is already on the way from the root is drawn once more,
-// with "(recursive)", and not again below.
+// with "(recursive)", and not again below. A function that passes an
+// error on from others and was drawn before, somewhere else in the tree,
+// is drawn once more with "(drawn above)", and not again below, as for
+// GrowsTree: the drawing is as long as the call graph, and not as long
+// as the number of ways through it.
 func (g *Graph) Tree(root *Node) string {
 	var sb strings.Builder
 	type line struct {
@@ -283,6 +287,7 @@ func (g *Graph) Tree(root *Node) string {
 		list  []*Node // or the functions behind an interface or a value
 		under []line  // or what a resume block passes on
 	}
+	drawn := map[*Node]bool{}
 	var draw func(l line, path []*Node, branch, indent string)
 	draw = func(l line, path []*Node, branch, indent string) {
 		sb.WriteString(branch)
@@ -299,6 +304,11 @@ func (g *Graph) Tree(root *Node) string {
 			if l.node.Through {
 				sb.WriteString(" (no step)")
 			}
+			if len(l.node.passes) > 0 && drawn[l.node] {
+				sb.WriteString(" (drawn above)\n")
+				return
+			}
+			drawn[l.node] = true
 			path = append(path, l.node)
 			for _, tag := range l.node.Tags {
 				below = append(below, line{text: "[" + tag + "]"})
@@ -344,11 +354,24 @@ func (g *Graph) Tree(root *Node) string {
 // //vare:nostep: its tags end the route of its caller. What a resume
 // block passes on is left out: its route starts where the place was
 // made.
-func (g *Graph) Routes(root *Node) []string {
-	var out []string
+//
+// The number of routes doubles with each layer of calls that two
+// functions share, so the list stops at limit routes: more is true when
+// there are more than that, and the routes returned are then only the
+// first limit of them. The search itself is bounded too, by a number of
+// steps that is a multiple of the limit.
+func (g *Graph) Routes(root *Node, limit int) (out []string, more bool) {
 	seen := map[string]bool{}
+	budget := 50*limit + 1000 // the steps of the search, each one a call of visit
 	var visit func(n *Node, path []*Node, names []string)
 	visit = func(n *Node, path []*Node, names []string) {
+		if more {
+			return
+		}
+		if budget--; budget < 0 {
+			more = true
+			return
+		}
 		for _, on := range path {
 			if on == n {
 				return
@@ -361,6 +384,10 @@ func (g *Graph) Routes(root *Node) []string {
 		for _, tag := range n.Tags {
 			r := strings.Join(names, "->") + "." + tag
 			if !seen[r] {
+				if len(out) == limit {
+					more = true
+					return
+				}
 				seen[r] = true
 				out = append(out, r)
 			}
@@ -379,7 +406,7 @@ func (g *Graph) Routes(root *Node) []string {
 		}
 	}
 	visit(root, nil, nil)
-	return out
+	return out, more
 }
 
 // What a function grows (SPEC §16.1, the command grows): its own

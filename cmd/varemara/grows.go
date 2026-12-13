@@ -34,7 +34,7 @@ func cmdGrows(args []string, stdout, stderr io.Writer) (int, error) {
 	fs := flag.NewFlagSet("grows", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asRoutes := fs.Bool("routes", false, "")
-	limit := fs.Int("limit", defaultGrowsLimit, "")
+	limit := fs.Int("limit", defaultRoutesLimit, "")
 	backend := fs.String("backend", "", "")
 	if err := fs.Parse(args); err != nil {
 		return exitError, errors.NewErr(tagGrowsUsage, err).SetMetadata("command", "grows")
@@ -130,9 +130,9 @@ func withPackages(found []*routes.Node) []string {
 
 const growsUsage = "usage: varemara grows [-routes [-limit n]] [-backend native|c] [dir] <Func>"
 
-// defaultGrowsLimit is the most routes that "grows -routes" prints when
-// -limit does not say.
-const defaultGrowsLimit = 10000
+// defaultRoutesLimit is the most routes that "cant -routes" and "grows
+// -routes" print when -limit does not say.
+const defaultRoutesLimit = 10000
 
 const (
 	tagGrowsUsage      = "GrowsUsage"

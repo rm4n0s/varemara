@@ -5,6 +5,8 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -16,10 +18,11 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 const (
-	runData     = "../../testdata/run/"
-	exampleData = "../../examples/"
-	errorData   = "../../testdata/errors/"
-	cantData    = "testdata/cant/"
+	runData       = "../../testdata/run/"
+	exampleData   = "../../examples/"
+	errorData     = "../../testdata/errors/"
+	cantData      = "testdata/cant/"
+	denseCantData = "../../internal/routes/testdata/densecant"
 )
 
 // TestCant draws what functions of the test programs can't do, and
@@ -29,6 +32,10 @@ func TestCant(t *testing.T) {
 		golden string // under testdata/cant, without ".txt"
 		args   []string
 	}{
+		// A dense call graph: each of 16 layers has two functions that
+		// pass on the errors of both of the next layer. Each function that
+		// passes errors on is drawn once.
+		{"dense-run", []string{denseCantData, "Run"}},
 		// The challenge of the two libraries (SPEC §9.5).
 		{"challenge-f4", []string{runData + "7.6-challenge", "f4"}},
 		{"challenge-f4-routes", []string{"-routes", runData + "7.6-challenge", "f4"}},
@@ -170,6 +177,8 @@ func TestCantErrors(t *testing.T) {
 		wantMeta  map[string]any
 	}{
 		{"no function is named", []string{"cant"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
+		{"more routes than the limit", []string{"cant", "-routes", "-limit", "100", denseCantData, "Run"}, ok, ok, tagCantTooManyRoutes, "dispatch->cmdCant.CantTooManyRoutes", map[string]any{"function": "Run", "limit": 100}},
+		{"a limit of none", []string{"cant", "-routes", "-limit", "0", denseCantData, "Run"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant", "limit": 0}},
 		{"three arguments", []string{"cant", "a", "b", "c"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", nil},
 		{"a flag that does not exist", []string{"cant", "-tree", "F"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
 		{"no such backend", []string{"cant", "-backend", "llvm", runData + "7.8-reader", "Copy"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant", "backend": "llvm"}},
@@ -203,5 +212,31 @@ func TestCantErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCantRoutesLimit checks the limit of "cant -routes": the dense
+// program has 131070 routes, which a limit of that many prints, and one
+// less does not print at all.
+func TestCantRoutesLimit(t *testing.T) {
+	const routes = 1<<17 - 2
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"cant", "-routes", "-limit", strconv.Itoa(routes), denseCantData, "Run"}, &stdout, &stderr)
+	if code != exitOK || stderr.Len() != 0 {
+		t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
+	if len(lines) != routes {
+		t.Errorf("%d routes, want %d", len(lines), routes)
+	}
+	if lines[0] != "Run->f0a.T0a" {
+		t.Errorf("the first route is %s, want Run->f0a.T0a", lines[0])
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"cant", "-routes", "-limit", strconv.Itoa(routes - 1), denseCantData, "Run"}, &stdout, &stderr)
+	if code != exitError || stdout.Len() != 0 {
+		t.Errorf("one route over the limit: exit code %d, %d bytes printed, want exit code %d and nothing printed", code, stdout.Len(), exitError)
 	}
 }

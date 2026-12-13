@@ -266,7 +266,7 @@ func TestResumeTree(t *testing.T) {
 	if got := g.Tree(flush[0]); got != want {
 		t.Errorf("tree:\n%s\nwant:\n%s", got, want)
 	}
-	if got := g.Routes(flush[0]); len(got) != 0 {
+	if got, _ := g.Routes(flush[0], 100); len(got) != 0 {
 		t.Errorf("routes: %q, want none", got)
 	}
 }

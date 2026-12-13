@@ -16,7 +16,10 @@ import (
 // (SPEC §16.1): it draws what the function can't do, as a tree: its own
 // tags, and under each function that it passes an error on from, what
 // that one can't do. With -routes it prints every route from the function
-// to a tag, one a line, as a route literal that a test can ask for.
+// to a tag, one a line, as a route literal that a test can ask for: not
+// more than -limit of them (10000 when left out), as for "grows". More
+// are an error, and nothing is printed. A function that was drawn before
+// is drawn again as its name and "(drawn above)".
 //
 // The function is named as a route names it, "Copy" or
 // "UserService.CreateUser"; when several packages have one with that
@@ -32,12 +35,16 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 	fs := flag.NewFlagSet("cant", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asRoutes := fs.Bool("routes", false, "")
+	limit := fs.Int("limit", defaultRoutesLimit, "")
 	backend := fs.String("backend", "", "")
 	if err := fs.Parse(args); err != nil {
 		return exitError, errors.NewErr(tagCantUsage, err).SetMetadata("command", "cant")
 	}
 	if !build.HasBackend(*backend) {
 		return exitError, errors.New(tagCantUsage, cantUsage, "command", "cant", "backend", *backend)
+	}
+	if *limit < 1 {
+		return exitError, errors.New(tagCantUsage, cantUsage, "command", "cant", "limit", *limit)
 	}
 	dir, name := ".", fs.Arg(0)
 	switch fs.NArg() {
@@ -72,9 +79,15 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, errors.New(tagCantSeveral, "several packages have a function with that name: name it with its package", "function", name, "functions", strings.Join(withPackages(found), ", "))
 	}
 
-	out := g.Tree(found[0])
+	out := ""
 	if *asRoutes {
-		out = strings.Join(g.Routes(found[0]), "\n")
+		list, more := g.Routes(found[0], *limit)
+		if more {
+			return exitError, errors.New(tagCantTooManyRoutes, "the function has more routes to a tag than the limit (name a function lower down, or draw the tree, which shows each function once, or raise -limit)", "function", name, "limit", *limit)
+		}
+		out = strings.Join(list, "\n")
+	} else {
+		out = g.Tree(found[0])
 	}
 	if out != "" {
 		out += "\n"
@@ -85,10 +98,12 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-const cantUsage = "usage: varemara cant [-routes] [-backend native|c] [dir] <Func>"
+const cantUsage = "usage: varemara cant [-routes [-limit n]] [-backend native|c] [dir] <Func>"
 
 const (
 	tagCantUsage      = "CantUsage"
 	tagCantNoFunction = "CantNoFunction"
 	tagCantSeveral    = "CantSeveral"
+
+	tagCantTooManyRoutes = "CantTooManyRoutes"
 )

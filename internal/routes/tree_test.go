@@ -57,7 +57,8 @@ func TestRoutes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := strings.Join(g.Routes(find(t, g, tt.fn)), " ")
+			routes, _ := g.Routes(find(t, g, tt.fn), 100)
+			got := strings.Join(routes, " ")
 			if got != tt.want {
 				t.Errorf("routes of %s:\n%s\nwant:\n%s", tt.fn, got, tt.want)
 			}
@@ -154,6 +155,80 @@ func TestFind(t *testing.T) {
 			}
 			if got := strings.Join(pkgs, " "); got != tt.want {
 				t.Errorf("Find(%q): %q, want %q", tt.fn, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestTreeOfADenseGraph checks that the drawing of what a function can't
+// do is as long as the call graph is, as the drawing of what grows is
+// (below): 16 layers of two functions that each pass on the errors of
+// both functions of the next layer.
+func TestTreeOfADenseGraph(t *testing.T) {
+	g, diags := load(t, "testdata/densecant")
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	tree := g.Tree(find(t, g, "Run"))
+	lines := strings.Split(tree, "\n")
+	if len(lines) > 120 {
+		t.Errorf("the drawing has %d lines, want at most 120", len(lines))
+	}
+	for i := 0; i < 16; i++ {
+		for _, k := range []string{"a", "b"} {
+			tag := "[T" + strconv.Itoa(i) + k + "]"
+			want := 1
+			if i == 15 {
+				want = 2 // a function with nothing below it is drawn where it is called
+			}
+			if n := strings.Count(tree, tag); n != want {
+				t.Errorf("%s is drawn %d times, want %d", tag, n, want)
+			}
+		}
+	}
+	depth := func(line string) int { return utf8.RuneCountInString(line[:strings.Index(line, "── ")]) }
+	again := 0
+	for i, line := range lines {
+		if !strings.HasSuffix(line, " (drawn above)") {
+			continue
+		}
+		again++
+		if i+1 < len(lines) && depth(lines[i+1]) > depth(line) {
+			t.Errorf("a function that is drawn above has a drawing below it:\n%s\n%s", line, lines[i+1])
+		}
+	}
+	if again == 0 || !strings.Contains(tree, "f9b (drawn above)\n") {
+		t.Errorf("no function is drawn above in:\n%s", tree)
+	}
+}
+
+// TestRoutesLimit checks that the list of routes stops at the limit, and
+// says that it did.
+func TestRoutesLimit(t *testing.T) {
+	g, diags := load(t, "testdata/densecant")
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	root := find(t, g, "Run")
+	const all = 1<<17 - 2
+	for _, tt := range []struct {
+		name     string
+		limit    int
+		wantLen  int
+		wantMore bool
+	}{
+		{"every route", all, all, false},
+		{"one route too many", all - 1, all - 1, true},
+		{"a hundred", 100, 100, true},
+		{"one", 1, 1, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, more := g.Routes(root, tt.limit)
+			if len(got) != tt.wantLen || more != tt.wantMore {
+				t.Errorf("Routes(%d) = %d routes, more %v; want %d routes, more %v", tt.limit, len(got), more, tt.wantLen, tt.wantMore)
+			}
+			if len(got) > 0 && got[0] != "Run->f0a.T0a" {
+				t.Errorf("the first route is %s", got[0])
 			}
 		})
 	}

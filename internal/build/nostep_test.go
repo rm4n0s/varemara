@@ -224,7 +224,8 @@ func TestNoStepTree(t *testing.T) {
 			if got := g.Tree(nodes[0]); got != tt.wantTree {
 				t.Errorf("the tree:\n%s\nwant:\n%s", got, tt.wantTree)
 			}
-			if got := strings.Join(g.Routes(nodes[0]), " "); got != tt.wantRoutes {
+			routes, _ := g.Routes(nodes[0], 100)
+			if got := strings.Join(routes, " "); got != tt.wantRoutes {
 				t.Errorf("the routes: %s, want %s", got, tt.wantRoutes)
 			}
 		})
