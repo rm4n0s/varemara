@@ -322,3 +322,56 @@ func main() {
 		})
 	}
 }
+
+// TestCalledLiteralUnderAPlace: a function literal that is called where it
+// stands, inside a resume block, runs under the place (SPEC §8.4, §8.6): it
+// stands below the function that kept the place, as what any other call in
+// the block does, and not only below the function that the block is in. A
+// route literal that the program can take is not refused (the compiler of
+// 0.6.1 took it, and the commit that made a called literal no value lost it).
+func TestCalledLiteralUnderAPlace(t *testing.T) {
+	const program = `package main
+
+func work() {}
+
+func keep() place { return here() }
+
+func later(p place) {
+	resume p {
+		func() { work() }()
+	}
+}
+
+func outside() { func() { work() }() }
+
+func main() {
+	later(keep())
+	outside()
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(program), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g, diags := load(t, dir)
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	for _, tt := range []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{"the literal of the block is below the place", "keep", "later.func1", true},
+		{"and below the function that it is written in", "later", "later.func1", true},
+		{"what it calls is below it", "later.func1", "work", true},
+		{"a literal called outside a block is not below the place", "keep", "outside.func1", false},
+		{"nor what it calls", "keep", "work", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := g.Calls(tt.a, tt.b); got != tt.want {
+				t.Errorf("%s -> %s: %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+}

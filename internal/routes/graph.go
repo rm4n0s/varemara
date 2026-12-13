@@ -456,6 +456,11 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 				}
 			}
 			cur.below(lit)
+			if direct[x] && inResume(x.Pos()) {
+				// Called where it stands, in a block that resumes a place:
+				// it runs under the place, as every call in the block does.
+				g.resumed.below(lit)
+			}
 			g.walk(x.Type, nil, info, lit, root, lits)
 			g.walk(x.Body, x.Type, info, lit, root, lits)
 			return false
