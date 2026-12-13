@@ -3105,3 +3105,24 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The moves of the tables miss the rule through clang**: `docs/QUESTIONS.md` 217.
   - **Thresholds above 64 bytes and rows at the limit**: `docs/QUESTIONS.md` 218.
   - **Seen on the way, not changed (the C backend):** `simd.Join` of two vectors of 16 bytes goes through memory in gcc, so a load of 32 bytes right after it waits for the two stores; a hash kernel built on it was no faster than the ported loop.
+
+## 25.3 fix: the route of a failing `Replacer.WriteString`
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-25.9-simd-crypto
+- **Summary:** Since step 25.3, the route of an error of the writer named one function more (`writeStringGeneric` or `writeStringSIMD`), also with `-no-simd`. Both loops that call the writer now stand in `WriteString`; the vectors only find places. Through clang the loop inside `WriteString` is 1.5 times as fast from 128 bytes only, so the `Replacer` with single bytes for strings now has its version from 128 bytes and not from 64 (`docs/SIMD.md`).
+- **Tests:** `TestReplacerWriteRoute` in `std/strings/simd_test.vare` asks for the whole route of every write, for texts on both sides of 64 bytes; it fails without the fix. The other functions of M25 that have a `cant` list or pass an error on were looked through: `json.Decoder.peek` already kept its route, and no other calls a function that can fail through a new one.
+
+## 25.9 Cryptography
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-25.9-simd-crypto
+- **Summary:** `XORBytes`, `ConstantTimeCompare` and `ConstantTimeCopy` have versions with vectors; ChaCha20 makes 4 or 8 blocks at once and Poly1305 takes 4 (AVX2); AES, the modes CTR and CBC, GCM and GHASH use the instructions of the processor, with which AES is constant in time; SHA-1 and SHA-256 use the SHA instructions; CRC-32 of IEEE and of Castagnoli folds with the multiplication without carries. `cpu.Hide` and `cpu.Restore` are new, for tests. TLS prefers AES-GCM where the processor has AES.
+- **Main files:** `std/crypto/internal/{subtle,aes,aes/gcm,poly1305}/simd.vare`, `std/crypto/chacha20/simd.vare`, `std/crypto/sha1/sha1block_shani.vare`, `std/crypto/internal/sha256/sha256block_shani.vare`, `std/hash/crc32/crc32_simd.vare` (in place of `crc32_otherarch.vare`), their tests, `std/cpu/cpu.vare`, `std/crypto/tls/cipher_suites.vare`, the `PORT.md` files, `docs/SIMD.md`, `docs/SPEC.md` §5.4.
+- **Tests:** each version against the ported code through `testing/simdtest`, and the vectors of the packages again with the instructions hidden.
+- **Deviations and follow-ups:**
+  - **No vectors of Wycheproof**: they are not in Go's source (the `PORT.md` of the packages).
+  - **Several versions begin above 64 bytes**: `docs/QUESTIONS.md` 219.
+  - **TLS prefers AES-GCM**: `docs/QUESTIONS.md` 220.
+  - **No version for SHA-512, MD5, SHA-3 and `ConstantTimeLessOrEqBytes`**, and none for SHA-1 and SHA-256 without the SHA instructions: `docs/SIMD.md`.
+  - **The routes of an allocator of the program**: a function that allocates below a choice between `...Generic` and a version with vectors has one step more in a route that the allocator reads there (`here()`). This step did not look at that.

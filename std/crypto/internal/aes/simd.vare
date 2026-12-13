@@ -1,0 +1,473 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/aes/aes_generic.go.
+// expandKeyAES is expandKeyGeneric of that file with instructions in place of
+// its tables; the rest is written for Varemara.
+
+// AES with the instructions of the processor for it (SPEC §17.4): AESENC,
+// AESENCLAST, AESDEC and AESDECLAST on x86-64, AESE, AESMC, AESD and AESIMC on
+// arm64, which are the functions simd.AESEnc and its three neighbours (SPEC
+// §5.4). Go has assembly for this (aes_amd64.s, aes_arm64.s, ctr_amd64.s);
+// these functions are written anew after the structure of its aes_asm.go. A
+// processor without the instructions runs the ported code.
+//
+// The key schedule is the one that the ported code has, in the same words, so
+// that both run on a Block of either. The instructions take the bytes of a
+// round key in their order in memory: each word is turned about when it is
+// loaded.
+//
+// Constant time: the instructions take the same time for every byte, they read
+// no table, and no branch and no index of this file depends on a key or on a
+// text. The branches are on the size of the key and on the lengths.
+
+package aes
+
+import (
+	"cpu"
+	"internal/byteorder"
+	"math/bits"
+	"simd"
+)
+
+// supportsAES reports whether the processor has the instructions, and the
+// shuffle of bytes that they are used with. It asks at every call, so that a
+// test can hide them (cpu.Hide).
+//
+// Constant time: the answer is the same for every key.
+func supportsAES() bool {
+	if simd.Enabled() {
+		return cpu.Has(cpu.AES|cpu.SSSE3) || cpu.Has(cpu.AES|cpu.NEON)
+	}
+	return false
+}
+
+// expandKey is expandKeyGeneric, with the instructions where the processor has
+// them.
+//
+// Constant time: the branch is on the processor. Without the instructions the
+// ported code reads tables at places that depend on the key.
+func expandKey(c *Block, key []byte) {
+	if simd.Enabled() {
+		if supportsAES() {
+			expandKeyAES(c, key)
+			return
+		}
+	}
+	expandKeyGeneric(c, key)
+}
+
+// Constant time: the branch is on the processor. Without the instructions the
+// ported code is not constant time.
+func encryptBlock(c *Block, dst, src []byte) {
+	if simd.Enabled() {
+		if supportsAES() {
+			encryptBlockAES(c, dst, src)
+			return
+		}
+	}
+	encryptBlockGeneric(c, dst, src)
+}
+
+// Constant time: the branch is on the processor. Without the instructions the
+// ported code is not constant time.
+func decryptBlock(c *Block, dst, src []byte) {
+	if simd.Enabled() {
+		if supportsAES() {
+			decryptBlockAES(c, dst, src)
+			return
+		}
+	}
+	decryptBlockGeneric(c, dst, src)
+}
+
+// wordsTurned is the shuffle that turns the bytes of each word about, so the
+// words of the key schedule become the bytes of a round key, and back.
+func wordsTurned() simd.U8x16 {
+	return simd.U8x16{3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12}
+}
+
+// keys has the round keys of one direction as the instructions take them.
+type keys [15]simd.U8x16
+
+// load fills k with the round keys of the words xk, which are enc or dec of a
+// Block.
+//
+// Constant time: the loop counts the rounds, which are the size of the key.
+//vare:cpu aes,ssse3
+func (k *keys) load(xk []uint32, rounds int) {
+	turn := wordsTurned()
+	for r := 0; r <= rounds; r++ {
+		k[r] = simd.LoadU32x4(xk[4*r:]).AsU8x16().Lookup(turn)
+	}
+}
+
+// encrypt encrypts one block with the round keys k.
+//
+// Constant time: the loop counts the rounds; no table.
+//vare:cpu aes,ssse3
+func encrypt(k *keys, rounds int, s simd.U8x16) simd.U8x16 {
+	s ^= k[0]
+	for r := 1; r < rounds; r++ {
+		s = simd.AESEnc(s, k[r])
+	}
+	return simd.AESEncLast(s, k[rounds])
+}
+
+// decrypt decrypts one block with the round keys k of the decryption.
+//
+// Constant time: the loop counts the rounds; no table.
+//vare:cpu aes,ssse3
+func decrypt(k *keys, rounds int, s simd.U8x16) simd.U8x16 {
+	s ^= k[0]
+	for r := 1; r < rounds; r++ {
+		s = simd.AESDec(s, k[r])
+	}
+	return simd.AESDecLast(s, k[rounds])
+}
+
+// encryptBlockAES and decryptBlockAES are encrypt and decrypt for one block:
+// each round key is loaded where it is used, so no array of them is made.
+//vare:cpu aes,ssse3
+func encryptBlockAES(c *Block, dst, src []byte) {
+	turn := wordsTurned()
+	last := 4 * c.rounds
+	xk := c.enc[:last+4]
+	s := simd.LoadU8x16(src) ^ simd.LoadU32x4(xk).AsU8x16().Lookup(turn)
+	for r := 4; r < last; r += 4 {
+		s = simd.AESEnc(s, simd.LoadU32x4(xk[r:]).AsU8x16().Lookup(turn))
+	}
+	simd.AESEncLast(s, simd.LoadU32x4(xk[last:]).AsU8x16().Lookup(turn)).Store(dst)
+}
+
+//vare:cpu aes,ssse3
+func decryptBlockAES(c *Block, dst, src []byte) {
+	turn := wordsTurned()
+	last := 4 * c.rounds
+	xk := c.dec[:last+4]
+	s := simd.LoadU8x16(src) ^ simd.LoadU32x4(xk).AsU8x16().Lookup(turn)
+	for r := 4; r < last; r += 4 {
+		s = simd.AESDec(s, simd.LoadU32x4(xk[r:]).AsU8x16().Lookup(turn))
+	}
+	simd.AESDecLast(s, simd.LoadU32x4(xk[last:]).AsU8x16().Lookup(turn)).Store(dst)
+}
+
+// subwAES is subw: AESENCLAST with a key of zeros takes every byte through the
+// S-box and moves the rows, which changes nothing when the four columns are
+// the same.
+//
+// Constant time: one instruction and no table.
+//vare:cpu aes,ssse3
+func subwAES(w uint32) uint32 {
+	var zero simd.U8x16
+	return simd.AESEncLast(simd.SplatU32x4(w).AsU8x16(), zero).AsU32x4()[0]
+}
+
+// expandKeyAES is expandKeyGeneric without a table: SubWord is subwAES, and
+// InvMixColumns of a round key is AESDEC of AESENCLAST of it, both with a key
+// of zeros, since what the one substitutes and moves the other one puts back.
+//
+// Constant time: the branches and the index of powx are on the number of the
+// word and the size of the key, and no word of the schedule is an index or a
+// condition.
+//vare:cpu aes,ssse3
+func expandKeyAES(c *Block, key []byte) {
+	// Encryption key setup.
+	var i int
+	nk := len(key) / 4
+	for i = 0; i < nk; i++ {
+		c.enc[i] = byteorder.BEUint32(key[4*i:])
+	}
+	for ; i < c.roundKeysSize(); i++ {
+		t := c.enc[i-1]
+		if i%nk == 0 {
+			t = subwAES(rotw(t)) ^ (uint32(powx[i/nk-1]) << 24)
+		} else if nk > 6 && i%nk == 4 {
+			t = subwAES(t)
+		}
+		c.enc[i] = c.enc[i-nk] ^ t
+	}
+
+	// Derive decryption key from encryption key.
+	// Reverse the 4-word round key sets from enc to produce dec.
+	// All sets but the first and last get the MixColumn transform applied.
+	var zero simd.U8x16
+	turn := wordsTurned()
+	n := c.roundKeysSize()
+	for i := 0; i < n; i += 4 {
+		x := simd.LoadU32x4(c.enc[n-i-4:])
+		if i > 0 && i+4 < n {
+			k := x.AsU8x16().Lookup(turn)
+			x = simd.AESDec(simd.AESEncLast(k, zero), zero).Lookup(turn).AsU32x4()
+		}
+		x.Store(c.dec[i:])
+	}
+}
+
+// counterBlock returns the block of the counter whose halves are lo and hi:
+// the 16 bytes of the number, the highest first.
+//
+// Constant time: shifts and moves.
+//vare:cpu aes,ssse3
+func counterBlock(lo, hi uint64) simd.U8x16 {
+	return simd.U64x2{bits.ReverseBytes64(hi), bits.ReverseBytes64(lo)}.AsU8x16()
+}
+
+// ctrBlocksAES is ctrBlocksGeneric, for a dst that is src or lies apart from it,
+// as XORKeyStreamAt gives it. The blocks do not depend on each other, so
+// the rounds of eight of them, and of four, are written side by side: the
+// processor works on them at once.
+//
+// Constant time: the branches are on the length and the rounds.
+//vare:cpu aes,ssse3
+func ctrBlocksAES(b *Block, dst, src []byte, ivlo, ivhi uint64) {
+	var k keys
+	k.load(b.enc[:], b.rounds)
+	dst = dst[:len(src)]
+	i := 0
+	for ; i+8*BlockSize <= len(src); i += 8 * BlockSize {
+		lo1, hi1 := add128(ivlo, ivhi, 1)
+		lo2, hi2 := add128(ivlo, ivhi, 2)
+		lo3, hi3 := add128(ivlo, ivhi, 3)
+		lo4, hi4 := add128(ivlo, ivhi, 4)
+		lo5, hi5 := add128(ivlo, ivhi, 5)
+		lo6, hi6 := add128(ivlo, ivhi, 6)
+		lo7, hi7 := add128(ivlo, ivhi, 7)
+		key := k[0]
+		b0 := counterBlock(ivlo, ivhi) ^ key
+		b1 := counterBlock(lo1, hi1) ^ key
+		b2 := counterBlock(lo2, hi2) ^ key
+		b3 := counterBlock(lo3, hi3) ^ key
+		b4 := counterBlock(lo4, hi4) ^ key
+		b5 := counterBlock(lo5, hi5) ^ key
+		b6 := counterBlock(lo6, hi6) ^ key
+		b7 := counterBlock(lo7, hi7) ^ key
+		for r := 1; r < b.rounds; r++ {
+			key = k[r]
+			b0 = simd.AESEnc(b0, key)
+			b1 = simd.AESEnc(b1, key)
+			b2 = simd.AESEnc(b2, key)
+			b3 = simd.AESEnc(b3, key)
+			b4 = simd.AESEnc(b4, key)
+			b5 = simd.AESEnc(b5, key)
+			b6 = simd.AESEnc(b6, key)
+			b7 = simd.AESEnc(b7, key)
+		}
+		key = k[b.rounds]
+		s, d := src[i:i+8*BlockSize], dst[i:i+8*BlockSize]
+		(simd.AESEncLast(b0, key) ^ simd.LoadU8x16(s)).Store(d)
+		(simd.AESEncLast(b1, key) ^ simd.LoadU8x16(s[16:])).Store(d[16:])
+		(simd.AESEncLast(b2, key) ^ simd.LoadU8x16(s[32:])).Store(d[32:])
+		(simd.AESEncLast(b3, key) ^ simd.LoadU8x16(s[48:])).Store(d[48:])
+		(simd.AESEncLast(b4, key) ^ simd.LoadU8x16(s[64:])).Store(d[64:])
+		(simd.AESEncLast(b5, key) ^ simd.LoadU8x16(s[80:])).Store(d[80:])
+		(simd.AESEncLast(b6, key) ^ simd.LoadU8x16(s[96:])).Store(d[96:])
+		(simd.AESEncLast(b7, key) ^ simd.LoadU8x16(s[112:])).Store(d[112:])
+		ivlo, ivhi = add128(ivlo, ivhi, 8)
+	}
+	if i+4*BlockSize <= len(src) {
+		lo1, hi1 := add128(ivlo, ivhi, 1)
+		lo2, hi2 := add128(ivlo, ivhi, 2)
+		lo3, hi3 := add128(ivlo, ivhi, 3)
+		key := k[0]
+		b0 := counterBlock(ivlo, ivhi) ^ key
+		b1 := counterBlock(lo1, hi1) ^ key
+		b2 := counterBlock(lo2, hi2) ^ key
+		b3 := counterBlock(lo3, hi3) ^ key
+		for r := 1; r < b.rounds; r++ {
+			key = k[r]
+			b0 = simd.AESEnc(b0, key)
+			b1 = simd.AESEnc(b1, key)
+			b2 = simd.AESEnc(b2, key)
+			b3 = simd.AESEnc(b3, key)
+		}
+		key = k[b.rounds]
+		s, d := src[i:i+4*BlockSize], dst[i:i+4*BlockSize]
+		(simd.AESEncLast(b0, key) ^ simd.LoadU8x16(s)).Store(d)
+		(simd.AESEncLast(b1, key) ^ simd.LoadU8x16(s[16:])).Store(d[16:])
+		(simd.AESEncLast(b2, key) ^ simd.LoadU8x16(s[32:])).Store(d[32:])
+		(simd.AESEncLast(b3, key) ^ simd.LoadU8x16(s[48:])).Store(d[48:])
+		ivlo, ivhi = add128(ivlo, ivhi, 4)
+		i += 4 * BlockSize
+	}
+	for ; i < len(src); i += BlockSize {
+		(encrypt(&k, b.rounds, counterBlock(ivlo, ivhi)) ^ simd.LoadU8x16(src[i:])).Store(dst[i:])
+		ivlo, ivhi = add128(ivlo, ivhi, 1)
+	}
+}
+
+// cryptBlocksEncAES is cryptBlocksEncGeneric: each block needs the one before
+// it, so there is one at a time.
+//
+// Constant time: the branches are on the length and the rounds.
+//vare:cpu aes,ssse3
+func cryptBlocksEncAES(b *Block, civ *[BlockSize]byte, dst, src []byte) {
+	var k keys
+	k.load(b.enc[:], b.rounds)
+	iv := simd.LoadU8x16(civ[:])
+	for i := 0; i < len(src); i += BlockSize {
+		iv = encrypt(&k, b.rounds, simd.LoadU8x16(src[i:])^iv)
+		iv.Store(dst[i:])
+	}
+	iv.Store(civ[:])
+}
+
+// cryptBlocksDecAES is cryptBlocksDecGeneric, from the front, four blocks at
+// once: what a block is xored with is the text before it, which is loaded
+// before anything is written over it, so dst may be src.
+//
+// Constant time: the branches are on the length and the rounds.
+//vare:cpu aes,ssse3
+func cryptBlocksDecAES(b *Block, civ *[BlockSize]byte, dst, src []byte) {
+	var k keys
+	k.load(b.dec[:], b.rounds)
+	dst = dst[:len(src)]
+	prev := simd.LoadU8x16(civ[:])
+	i := 0
+	for ; i+4*BlockSize <= len(src); i += 4 * BlockSize {
+		s, d := src[i:i+4*BlockSize], dst[i:i+4*BlockSize]
+		c0 := simd.LoadU8x16(s)
+		c1 := simd.LoadU8x16(s[16:])
+		c2 := simd.LoadU8x16(s[32:])
+		c3 := simd.LoadU8x16(s[48:])
+		key := k[0]
+		b0, b1, b2, b3 := c0^key, c1^key, c2^key, c3^key
+		for r := 1; r < b.rounds; r++ {
+			key = k[r]
+			b0 = simd.AESDec(b0, key)
+			b1 = simd.AESDec(b1, key)
+			b2 = simd.AESDec(b2, key)
+			b3 = simd.AESDec(b3, key)
+		}
+		key = k[b.rounds]
+		(simd.AESDecLast(b0, key) ^ prev).Store(d)
+		(simd.AESDecLast(b1, key) ^ c0).Store(d[16:])
+		(simd.AESDecLast(b2, key) ^ c1).Store(d[32:])
+		(simd.AESDecLast(b3, key) ^ c2).Store(d[48:])
+		prev = c3
+	}
+	for ; i < len(src); i += BlockSize {
+		c := simd.LoadU8x16(src[i:])
+		(decrypt(&k, b.rounds, c) ^ prev).Store(dst[i:])
+		prev = c
+	}
+	prev.Store(civ[:])
+}
+
+// Instructions reports whether this program encrypts with the instructions of
+// the processor for AES: the package gcm asks.
+func Instructions() bool { return supportsAES() }
+
+// cryptBlocksEnc is cryptBlocksEncGeneric, with the instructions where the
+// processor has them.
+//
+// Constant time: the branch is on the processor.
+func cryptBlocksEnc(b *Block, civ *[BlockSize]byte, dst, src []byte) {
+	if simd.Enabled() {
+		if supportsAES() {
+			cryptBlocksEncAES(b, civ, dst, src)
+			return
+		}
+	}
+	cryptBlocksEncGeneric(b, civ, dst, src)
+}
+
+// cryptBlocksDec is cryptBlocksDecGeneric, with the instructions where the
+// processor has them.
+//
+// Constant time: the branch is on the processor.
+func cryptBlocksDec(b *Block, civ *[BlockSize]byte, dst, src []byte) {
+	if simd.Enabled() {
+		if supportsAES() {
+			cryptBlocksDecAES(b, civ, dst, src)
+			return
+		}
+	}
+	cryptBlocksDecGeneric(b, civ, dst, src)
+}
+
+// ctrBlocks is ctrBlocksGeneric, with the instructions where the processor has
+// them.
+//
+// Constant time: the branch is on the processor.
+func ctrBlocks(b *Block, dst, src []byte, ivlo, ivhi uint64) {
+	if simd.Enabled() {
+		if supportsAES() {
+			ctrBlocksAES(b, dst, src, ivlo, ivhi)
+			return
+		}
+	}
+	ctrBlocksGeneric(b, dst, src, ivlo, ivhi)
+}
+
+// GCMCounterCrypt is gcmCounterCryptGeneric of the package gcm with the
+// instructions of the processor, which Instructions says it has: AES in the
+// counter mode of GCM, whose counter is the last 32 bits of the block, over
+// eight blocks at once. out is at least as long as src, and overlaps it exactly
+// or not at all. counter is left at the block behind the last one used, a part
+// of a block counted.
+//
+// Constant time: the branches are on the lengths and the size of the key.
+//vare:cpu aes,ssse3
+func GCMCounterCrypt(b *Block, out, src []byte, counter *[BlockSize]byte) {
+	var k keys
+	k.load(b.enc[:], b.rounds)
+	out = out[:len(src)]
+	first := simd.LoadU8x16(counter[:]).AsU32x4()
+	n := byteorder.BEUint32(counter[12:])
+	i := 0
+	for ; i+8*BlockSize <= len(src); i += 8 * BlockSize {
+		c0, c1, c2, c3, c4, c5, c6, c7 := first, first, first, first, first, first, first, first
+		c0[3] = bits.ReverseBytes32(n)
+		c1[3] = bits.ReverseBytes32(n + 1)
+		c2[3] = bits.ReverseBytes32(n + 2)
+		c3[3] = bits.ReverseBytes32(n + 3)
+		c4[3] = bits.ReverseBytes32(n + 4)
+		c5[3] = bits.ReverseBytes32(n + 5)
+		c6[3] = bits.ReverseBytes32(n + 6)
+		c7[3] = bits.ReverseBytes32(n + 7)
+		key := k[0]
+		b0, b1, b2, b3 := c0.AsU8x16()^key, c1.AsU8x16()^key, c2.AsU8x16()^key, c3.AsU8x16()^key
+		b4, b5, b6, b7 := c4.AsU8x16()^key, c5.AsU8x16()^key, c6.AsU8x16()^key, c7.AsU8x16()^key
+		for r := 1; r < b.rounds; r++ {
+			key = k[r]
+			b0 = simd.AESEnc(b0, key)
+			b1 = simd.AESEnc(b1, key)
+			b2 = simd.AESEnc(b2, key)
+			b3 = simd.AESEnc(b3, key)
+			b4 = simd.AESEnc(b4, key)
+			b5 = simd.AESEnc(b5, key)
+			b6 = simd.AESEnc(b6, key)
+			b7 = simd.AESEnc(b7, key)
+		}
+		key = k[b.rounds]
+		s, d := src[i:i+8*BlockSize], out[i:i+8*BlockSize]
+		(simd.AESEncLast(b0, key) ^ simd.LoadU8x16(s)).Store(d)
+		(simd.AESEncLast(b1, key) ^ simd.LoadU8x16(s[16:])).Store(d[16:])
+		(simd.AESEncLast(b2, key) ^ simd.LoadU8x16(s[32:])).Store(d[32:])
+		(simd.AESEncLast(b3, key) ^ simd.LoadU8x16(s[48:])).Store(d[48:])
+		(simd.AESEncLast(b4, key) ^ simd.LoadU8x16(s[64:])).Store(d[64:])
+		(simd.AESEncLast(b5, key) ^ simd.LoadU8x16(s[80:])).Store(d[80:])
+		(simd.AESEncLast(b6, key) ^ simd.LoadU8x16(s[96:])).Store(d[96:])
+		(simd.AESEncLast(b7, key) ^ simd.LoadU8x16(s[112:])).Store(d[112:])
+		n += 8
+	}
+	for ; i+BlockSize <= len(src); i += BlockSize {
+		c := first
+		c[3] = bits.ReverseBytes32(n)
+		(encrypt(&k, b.rounds, c.AsU8x16()) ^ simd.LoadU8x16(src[i:])).Store(out[i:])
+		n++
+	}
+	if i < len(src) {
+		c := first
+		c[3] = bits.ReverseBytes32(n)
+		var mask [BlockSize]byte
+		encrypt(&k, b.rounds, c.AsU8x16()).Store(mask[:])
+		for j := range len(src) - i {
+			out[i+j] = src[i+j] ^ mask[j]
+		}
+		n++
+	}
+	byteorder.BEPutUint32(counter[12:], n)
+}

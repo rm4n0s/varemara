@@ -14,6 +14,7 @@ Numbers of 64 bits with `bits.Mul64` and `bits.Add64`, which have no branch. The
 
 - `New` returns a `MAC`, a value. `MAC.Write` returns nothing, and `MAC.Sum` writes to an array of the caller, where Go appends.
 - `mac` is the field of `MAC` that Go embeds, since no file chooses it by the processor.
+- `macGeneric.write` calls `update`, as `mac.Write` of Go's `sum_asm.go` does, where Go's generic code calls `updateGeneric`.
 
 ## Left out
 
@@ -29,7 +30,14 @@ No function takes memory.
 
 ## SIMD
 
-- `updateGeneric`: with the powers r² and r⁴ of the key, two or four blocks are multiplied at once, in limbs of 26 bits (`_mm256_mul_epu32`, `vmull_u32`) or of 52 (AVX-512 IFMA). Go's AEAD has this for AVX2 in `chacha20poly1305_amd64.s`. For short texts the scalar code is as good.
+The version with vectors (step 25.9) is `updateAVX2` in `simd.vare`, for a processor with AVX2, from 512 bytes on; `macGeneric.write` calls `update`, which chooses. `updateGeneric` keeps its body. Go has no assembly for this package that takes several blocks at once (`sum_amd64.s` takes one). `simd_test.vare`, written for Varemara, compares the version with `updateGeneric`, over data in one piece and in several.
+
+| Ported function | With vectors | How |
+|---|---|---|
+| `updateGeneric` | `updateAVX2`: four blocks at once | in limbs of 26 bits, one lane for every fourth block, each multiplied by r⁴, and the last time by r⁴, r³, r² and r; then the lanes are added. After M. Goll and S. Gueron, "Vectorization of Poly1305 Message Authentication Code" (2015), written anew (`NOTICE`) |
+
+- **Constant time.** Multiplications, additions, shifts and masks; the branches are on the length.
+- **Without AVX2** the ported code runs: two lanes of SSE2 were not 1.5 times as fast (`docs/SIMD.md`).
 
 ## Tests
 

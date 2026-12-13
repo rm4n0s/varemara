@@ -6,7 +6,10 @@
 
 package subtle
 
-import "crypto/internal/alias"
+import (
+	"crypto/internal/alias"
+	"simd"
+)
 
 // XORBytes sets dst[i] = x[i] ^ y[i] for all i < n = min(len(x), len(y)),
 // returning n, the number of bytes written to dst.
@@ -30,6 +33,12 @@ func XORBytes(dst, x, y []byte) int {
 	if alias.InexactOverlap(dst[:n], x[:n]) || alias.InexactOverlap(dst[:n], y[:n]) {
 		panic("subtle.XORBytes: invalid overlap")
 	}
-	xorBytes(dst[:n], x[:n], y[:n])
+	if simd.Enabled() {
+		if n >= xorFrom {
+			xorBytesVector(dst[:n], x[:n], y[:n])
+			return n
+		}
+	}
+	xorBytesGeneric(dst[:n], x[:n], y[:n])
 	return n
 }

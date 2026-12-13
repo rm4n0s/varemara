@@ -48,11 +48,14 @@ Free zeroes nothing, here as in Go: the memory of a digest keeps what was hashed
 
 ## SIMD
 
-Go has assembly with the SHA instructions and with AVX2 (`crypto/internal/fips140/sha256/sha256block_amd64.s`, `sha256block_386.s`, `sha256block_arm64.s`, `sha256block_loong64.s`, `sha256block_ppc64x.s`, `sha256block_riscv64.s`, `sha256block_s390x.s`). A digest is one chain: each block needs the one before it, so vectors help inside a block and for several digests at once.
+The version with vectors (step 25.9) is `blockSHANI` of `crypto/internal/sha256`, for a processor with the SHA instructions of x86-64; `blockGeneric` keeps its body. It is Go's `blockSHANI` of `sha256block_amd64.s`, instruction for instruction (`NOTICE`).
 
-- `blockGeneric`: with the SHA instructions of x86-64 (in the package `simd`, SPEC §5.4) or of arm64, two rounds are one instruction: some ten times faster. This is the one that TLS, HMAC and every signature wait for.
-- `blockGeneric` without them: the schedule `w[16..63]` is made 4 (SSE) or 8 words (AVX2, two blocks at once) at a time; the rounds stay scalar. Go's AVX2 version does that.
-- Reading a block: 16 words with their bytes in the other order are one load and one shuffle for each 4 or 8.
+| Ported function | With vectors | How |
+|---|---|---|
+| `blockGeneric` | `blockSHANI`, behind `cpu.Has(cpu.SHA)` | two rounds are one instruction, and two make the words of the message |
+
+- **Without the instructions** the ported code runs. Go has a version with AVX2 for them, with the schedule 8 words at a time, which is not here. The same for the instructions of arm64, which `simd` does not have.
+- **Constant time.** The one branch of `blockSHANI` is on the number of blocks.
 
 ## Tests
 
@@ -62,4 +65,4 @@ Go has assembly with the SHA instructions and with AVX2 (`crypto/internal/fips14
 
 Go's tests are written out for each hash; here they go over a table of the kinds. The tables of vectors are Go's, whole. Added in `varemara_test.vare`: `TestUnmarshalErrors` (the two tags by their routes) and `TestClone`. The program `testdata/run/21.2-hashes` prints what it prints in Go: sums over all lengths to 699.
 
-Speed, measured on a busy machine: about 20 MB/s natively, 80 MB/s with clang in a release.
+The numbers of speed are in `docs/SIMD.md`. `simd_test.vare`, written for Varemara, compares the sums with and without the instructions and runs Go's vectors with them hidden.

@@ -1451,7 +1451,8 @@ func TestConfig(t *testing.T) {
 		t.Errorf("versions up to 1.1: %v", v)
 	}
 
-	// AES is not preferred, whatever the peer says: it has no instructions.
+	// AES is not preferred, whatever the peer says, without instructions for it
+	// (handshake_test.vare).
 	list := []uint16{0x0a0a, TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256}
 	if isAESGCMPreferred(list) || !beginsWithAESGCM(list) || beginsWithAESGCM(list[2:]) || beginsWithAESGCM(nil) {
 		t.Error("the preference of AES")

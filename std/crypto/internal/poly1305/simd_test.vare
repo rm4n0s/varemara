@@ -1,0 +1,133 @@
+package poly1305
+
+import (
+	"cpu"
+	"testing"
+	"testing/simdtest"
+)
+
+// Four blocks at once against one (SPEC §17.4). On a processor without AVX2
+// both sides are the ported code. The two may leave different numbers in the
+// state that are the same modulo 2¹³⁰ - 5, so the tags are compared.
+
+// tags runs f over data from several states and keys and returns a hash of the
+// tags.
+func tags(data []byte, f func(state *macState, msg []byte)) uint64 {
+	h := uint64(0)
+	for _, tt := range []struct {
+		fill byte
+		h    [3]uint64
+	}{
+		{0x35, [3]uint64{0, 0, 0}},
+		{0xFF, [3]uint64{0xFFFFFFFFFFFFFFFF, 0xFFFFFFFFFFFFFFFF, 3}},
+		{0xFF, [3]uint64{0xFFFFFFFFFFFFFFF5, 0xFFFFFFFFFFFFFFFF, 7}},
+		{0x00, [3]uint64{1, 2, 3}},
+	} {
+		var key [32]byte
+		for i := range key {
+			key[i] = tt.fill ^ byte(i)*(tt.fill&1^1)
+		}
+		var m macState
+		initialize(&key, &m)
+		m.h = tt.h
+		f(&m, data)
+		var out [TagSize]byte
+		finalize(&out, &m.h, &m.s)
+		h = h*31 + simdtest.Hash(out[:])
+		// h stays below 2·(2¹³⁰ - 5).
+		if m.h[2] > 7 || m.h[2] == 7 && m.h[1] == 0xFFFFFFFFFFFFFFFF && m.h[0] > 0xFFFFFFFFFFFFFFF5 {
+			h++
+		}
+	}
+	return h
+}
+
+func TestUpdateSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 { return tags(data, update) },
+		func(data []byte) uint64 { return tags(data, updateGeneric) })
+}
+
+// Messages of all ones, the largest limbs, at every length around the groups.
+func TestUpdateOnes(t *testing.T) {
+	data := make([]byte, 64*40+63, context.temp)
+	for i := range data {
+		data[i] = 0xFF
+	}
+	for _, n := range []int{256, 257, 271, 319, 320, 384, 447, 512, 1024, 2048, 2560, 2623} {
+		if x, y := tags(data[:n], update), tags(data[:n], updateGeneric); x != y {
+			t.Errorf("%d bytes differ", n)
+		}
+	}
+}
+
+// The tag of a message that is written in pieces of every size.
+func TestPiecesSIMD(t *testing.T) {
+	data := make([]byte, 3000, context.temp)
+	for i := range data {
+		data[i] = byte(i * 37)
+	}
+	var key [32]byte
+	for i := range key {
+		key[i] = byte(i*5 + 1)
+	}
+	var want [TagSize]byte
+	Sum(&want, data, &key)
+	var plain [TagSize]byte
+	func() {
+		defer cpu.Restore(cpu.Hide(cpu.AVX2))
+		Sum(&plain, data, &key)
+	}()
+	if want != plain {
+		t.Errorf("Sum = %x, want %x", want, plain)
+	}
+	for _, size := range []int{1, 15, 16, 17, 255, 256, 257, 300, 1000} {
+		m := New(&key)
+		for p := data; len(p) > 0; {
+			n := size
+			if n > len(p) {
+				n = len(p)
+			}
+			m.Write(p[:n])
+			p = p[n:]
+		}
+		var got [TagSize]byte
+		m.Sum(&got)
+		if got != want {
+			t.Errorf("in pieces of %d: %x, want %x", size, got, want)
+		}
+	}
+}
+
+// --- benchmarks ---
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"256", 256}, {"512", 512}, {"1024", 1024}, {"65536", 65536}}
+
+var simdSink [TagSize]byte
+
+func benchmarkSum(b *testing.B) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			var key [32]byte
+			for i := range key {
+				key[i] = byte(i + 1)
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				Sum(&simdSink, p, &key)
+			}
+		})
+	}
+}
+
+func BenchmarkSum(b *testing.B) { benchmarkSum(b) }
+
+func BenchmarkSumGeneric(b *testing.B) {
+	defer cpu.Restore(cpu.Hide(cpu.AVX2))
+	benchmarkSum(b)
+}

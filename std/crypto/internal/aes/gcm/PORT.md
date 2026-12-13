@@ -8,9 +8,10 @@ Galois Counter Mode over AES, and GHASH for the GCM of `crypto/cipher` over othe
 
 ## Constant time
 
-- **GHASH** multiplies with integers and masks (Thomas Pornin's way, as Go): no table and no branch. `MUL` takes the same time for all numbers on the processors that the compiler has a backend for; on a processor where it does not (some small ARM and PowerPC), Go's generic code has the same weakness. The machine code of gcc and clang in a release was read: `ghashMul` has no jump, and those of `ghashBlock` are the counts of its loops and the checks of lengths.
+- **With `PCLMULQDQ` or `PMULL`** GHASH takes the same time for every key and text: no table is read and no branch depends on them.
+- **Without it, GHASH** multiplies with integers and masks (Thomas Pornin's way, as Go): no table and no branch. `MUL` takes the same time for all numbers on the processors that the compiler has a backend for; on a processor where it does not (some small ARM and PowerPC), Go's generic code has the same weakness. The machine code of gcc and clang in a release was read: `ghashMul` has no jump, and those of `ghashBlock` are the counts of its loops and the checks of lengths.
 - **The tag** is compared with `ConstantTimeCompare`. `openGeneric` deciphers nothing when the tag is wrong, and `Open` overwrites the room for the text with zeros.
-- AES itself reads tables: `std/crypto/internal/aes/PORT.md`.
+- AES itself reads tables on a processor without instructions for it: `std/crypto/internal/aes/PORT.md`.
 
 ## Changed
 
@@ -38,10 +39,16 @@ None.
 
 ## SIMD
 
-- `ghashBlock`: `PCLMULQDQ` (x86-64) and `PMULL` (arm64) multiply 64 by 64 bits without carries, which is what `ghashMul` does nine times for 32 by 32. Some twenty times faster, and eight blocks can be reduced at once with the powers of the key, as Go's assembly does.
-- `gcmCounterCryptGeneric`: the blocks are independent, eight at a time as in `ctrBlocks`.
-- Both in one loop over the text, as Go's `gcm_amd64.s`.
+The versions with vectors (step 25.9) are in `simd.vare`; the ported code of each keeps its body. They are written anew; Go's `gcm_amd64.s` is not ported.
+
+| Ported function | With vectors | How |
+|---|---|---|
+| `ghashGeneric` (Go's `ghash` with `ghashBlock` and `ghashMul`) | `ghashCLMul`, behind `cpu.Has(cpu.PCLMUL)` or `PMULL` | the multiplication without carries: four products for one of 128 bits, the shift and the reduction of `ghashBlock`, and from 64 bytes on four blocks to one reduction with the powers of the key. The method of S. Gueron and M. Kounavis (`NOTICE`) |
+| `gcmCounterCryptGeneric` | `aes.GCMCounterCrypt`, behind `cpu.Has(cpu.AES)` | 8 blocks at once |
+
+- `seal` and `open` are `sealGeneric` and `openGeneric` with `gcmCounterCrypt`; `ghash` chooses by the processor, so GHASH has the instruction also over a block of the tables.
+- One loop over the text for both, as Go's assembly has, is not here.
 
 ## Tests
 
-None of its own: the vectors are in `crypto/cipher`.
+`simd_test.vare`, written for Varemara, compares the versions with vectors with the ported code. The vectors are in `crypto/cipher`.

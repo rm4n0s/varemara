@@ -49,11 +49,14 @@ Free zeroes nothing, here as in Go: the memory of a digest keeps what was hashed
 
 ## SIMD
 
-Go has assembly (`sha1block_386.s`, `sha1block_amd64.s` with AVX2 and the SHA instructions, `sha1block_arm.s`, `sha1block_arm64.s`, `sha1block_loong64.s`, `sha1block_riscv64.s`, `sha1block_s390x.s`). A digest is one chain: each block needs the one before it, so vectors help inside a block and for several digests at once.
+The version with vectors (step 25.9) is `blockSHANI` in `sha1block_shani.vare`, for a processor with the SHA instructions of x86-64; `blockGeneric` keeps its body. It is Go's `blockSHANI` of `sha1block_amd64.s`, instruction for instruction (`NOTICE`).
 
-- `blockGeneric`: with the SHA instructions of x86-64 or arm64, four rounds are one instruction.
-- `blockGeneric` without them: the schedule 4 words at a time, with a correction for the word that needs the one before it (the method of Max Locktyukhin); Go's AVX2 version does that for two blocks.
-- Reading a block: a shuffle of the bytes for each 4 words.
+| Ported function | With vectors | How |
+|---|---|---|
+| `blockGeneric` | `blockSHANI`, behind `cpu.Has(cpu.SHA)` | four rounds are one instruction, and two make the words of the message |
+
+- **Without the instructions** the ported code runs. Go has a version with AVX2 for them, with the schedule 4 words at a time (the method of Max Locktyukhin), which is not here. The same for the instructions of arm64, which `simd` does not have.
+- **Constant time.** The one branch of `blockSHANI` is on the number of blocks.
 
 ## Tests
 
@@ -63,4 +66,4 @@ Go has assembly (`sha1block_386.s`, `sha1block_amd64.s` with AVX2 and the SHA in
 
 Go's tests are written out for each hash; here they go over a table of the kinds. The tables of vectors are Go's, whole. Added in `varemara_test.vare`: `TestUnmarshalErrors` (the two tags by their routes) and `TestClone`. The program `testdata/run/21.2-hashes` prints what it prints in Go: sums over all lengths to 699.
 
-Speed, measured on a busy machine: about 28 MB/s natively, 200 MB/s with clang in a release.
+The numbers of speed are in `docs/SIMD.md`. `simd_test.vare`, written for Varemara, compares `blockSHANI` with `blockGeneric` and runs Go's vectors with the instructions hidden.

@@ -2,10 +2,33 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/sha256/sha256block_noasm.go.
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/sha256:
+// sha256block_noasm.go and sha256block_amd64.go.
 
 package sha256
 
+import (
+	"cpu"
+	"simd"
+)
+
+// supportsSHA reports whether the processor has the instructions for SHA, and
+// the shuffle of bytes that they are used with. It asks at every call, so that
+// a test can hide them (cpu.Hide).
+func supportsSHA() bool {
+	if simd.Enabled() {
+		return cpu.Has(cpu.SHA) && cpu.Has(cpu.SSSE3)
+	}
+	return false
+}
+
+// Constant time: the branch is on the processor.
 func block(dig *Digest, p []byte) {
+	if simd.Enabled() {
+		if supportsSHA() {
+			blockSHANI(dig, p)
+			return
+		}
+	}
 	blockGeneric(dig, p)
 }

@@ -8,7 +8,8 @@ The functions of `crypto/subtle` that work on slices, and `ConstantTimeLessOrEqB
 
 ## Changed
 
-- `xorBytes` takes the three slices, and Go's the addresses of their first bytes, for its assembly. It takes words one after the other where Go makes slices of words.
+- `XORBytes` calls `xorBytesVector` for long slices and `xorBytesGeneric` otherwise, where Go calls `xorBytes`, which is assembly or generic by the processor.
+- `xorBytesGeneric` takes the three slices, and Go's `xorBytes` the addresses of their first bytes, for its assembly. It takes words one after the other where Go makes slices of words.
 - The two buffers of 8 bytes in `ConstantTimeLessOrEqBytes` are arrays, so it takes no memory.
 
 ## Left out
@@ -25,7 +26,7 @@ No function takes memory.
 
 ## SIMD
 
-See `std/crypto/subtle/PORT.md`.
+See `std/crypto/subtle/PORT.md`. `simd_test.vare`, written for Varemara, compares each version with the ported code.
 
 ## Tests
 

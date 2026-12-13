@@ -59,10 +59,10 @@ func (h *macGeneric) write(p []byte) {
 		}
 		p = p[n:]
 		h.offset = 0
-		updateGeneric(&h.state, h.buffer[:])
+		update(&h.state, h.buffer[:])
 	}
 	if n := len(p) - (len(p) % TagSize); n > 0 {
-		updateGeneric(&h.state, p[:n])
+		update(&h.state, p[:n])
 		p = p[n:]
 	}
 	if len(p) > 0 {

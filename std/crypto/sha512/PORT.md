@@ -50,7 +50,7 @@ Free zeroes nothing, here as in Go: the memory of a digest keeps what was hashed
 
 Go has assembly (`crypto/internal/fips140/sha512/sha512block_amd64.s` with AVX2, `sha512block_arm64.s`, `sha512block_loong64.s`, `sha512block_ppc64x.s`, `sha512block_riscv64.s`, `sha512block_s390x.s`). A digest is one chain: each block needs the one before it, so vectors help inside a block and for several digests at once.
 
-- `blockGeneric`: the schedule `w[16..79]` is made 2 (SSE), 4 (AVX2) words at a time; the rounds stay scalar. The newest processors have instructions for SHA-512 (SHA512 of x86-64, of arm64), two rounds each.
+- `blockGeneric`: the schedule `w[16..79]` made 2 (SSE) or 4 (AVX2) words at a time was tried and was not 1.5 times as fast (step 25.9, `docs/SIMD.md`); the rounds stay scalar. The newest processors have instructions for SHA-512 (SHA512 of x86-64, of arm64), two rounds each, which `simd` does not have.
 - Reading a block: 16 words of 64 bits with their bytes in the other order are one load and one shuffle for each 2 or 4.
 
 ## Tests

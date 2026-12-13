@@ -36,7 +36,7 @@ See `std/crypto/sha3/PORT.md`: only a cSHAKE has memory.
 
 Go has assembly: `sha3_amd64.s`, `sha3_arm64.s`, `sha3_s390x.s`.
 
-- `keccakF1600Generic`: 25 words of 64 bits, mixed 24 times. arm64 has instructions for it (`EOR3`, `RAX1`, `XAR`, `BCAX`), which Go uses. On x86-64, AVX-512 has three-way logic and rotations (`VPTERNLOGQ`, `VPROLQ`) for five words at a time; with AVX2 one state gains little, and four states at once (four messages) gain nearly four times.
+- `keccakF1600Generic`: 25 words of 64 bits, mixed 24 times. arm64 has instructions for it (`EOR3`, `RAX1`, `XAR`, `BCAX`), which Go uses. On x86-64, AVX-512 has three-way logic and rotations (`VPTERNLOGQ`, `VPROLQ`) for five words at a time; with AVX2 one state gains little, and four states at once (four messages) gain nearly four times. It has no version (step 25.9, `docs/SIMD.md`): the rotations of its lanes are all different, and `simd` shifts every element of a vector by one count.
 - `Digest.writeGeneric` xors a block into the state: `XORBytes` of `crypto/internal/subtle`.
 
 ## Tests

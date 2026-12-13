@@ -1,0 +1,14 @@
+package chacha20poly1305
+
+import (
+	"cpu"
+	"testing"
+)
+
+// The vectors with AVX2 hidden: ChaCha20 then takes four blocks at once and
+// Poly1305 one (SPEC §17.4). Without this test they run as the processor is.
+func TestWithoutInstructions(t *testing.T) {
+	defer cpu.Restore(cpu.Hide(cpu.AVX2))
+	TestVectors(t)
+	TestAEAD(t)
+}

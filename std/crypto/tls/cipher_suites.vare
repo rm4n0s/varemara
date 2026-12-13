@@ -7,12 +7,14 @@
 package tls
 
 import (
+	"cpu"
 	"crypto"
 	"crypto/aes"
 	"crypto/chacha20poly1305"
 	"crypto/cipher"
 	"fmt"
 	"mem"
+	"simd"
 	"strings"
 )
 
@@ -202,12 +204,12 @@ var cipherSuitesPreferenceOrderNoAES = []uint16{
 	TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
 }
 
-// hasAESGCMHardwareSupport says whether crypto/aes uses the instructions of the
-// processor. It is false for as long as crypto/aes works with tables, on every
-// machine: its AES is neither faster than ChaCha20 nor constant in time, which is
-// what the preference is about. Who gives crypto/aes the instructions puts the
-// question to the processor here, as Go does.
-const hasAESGCMHardwareSupport = false
+// hasAESGCMHardwareSupport says whether crypto/aes and GCM use the instructions
+// of the processor, as those packages ask for them. Without them AES is neither
+// faster than ChaCha20 nor constant in time, which is what the preference is
+// about. It is asked once; the tests set it, as Go's TestMain does.
+var hasAESGCMHardwareSupport = simd.Enabled() &&
+	(cpu.Has(cpu.AES|cpu.PCLMUL|cpu.SSSE3) || cpu.Has(cpu.AES|cpu.PMULL|cpu.NEON))
 
 // isAESGCM reports whether the cipher suite has AES-GCM.
 func isAESGCM(id uint16) bool {

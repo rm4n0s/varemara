@@ -85,7 +85,7 @@ func (g *GCM) Seal(dst [dynamic]byte, nonce, plaintext, data []byte) [dynamic]by
 		panic("crypto/cipher: invalid buffer overlap of output and additional data")
 	}
 
-	sealGeneric(out, g, nonce, plaintext, data)
+	seal(out, g, nonce, plaintext, data)
 	return dst
 }
 
@@ -131,7 +131,7 @@ func (g *GCM) OpenTo(out, nonce, ciphertext, data []byte) bool {
 		panic("crypto/cipher: invalid buffer overlap of output and additional data")
 	}
 
-	if !openGeneric(out, g, nonce, ciphertext, data) {
+	if !open(out, g, nonce, ciphertext, data) {
 		// We sometimes decrypt and authenticate concurrently, so we overwrite
 		// dst in the event of a tag mismatch. To be consistent across platforms
 		// and to avoid releasing unauthenticated plaintext, we clear the buffer

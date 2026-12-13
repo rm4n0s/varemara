@@ -1,0 +1,33 @@
+package cipher
+
+import (
+	"cpu"
+	"testing"
+)
+
+// The vectors of this package's tests with the instructions hidden, one kind at
+// a time and both, so that the ported code is run on every machine and meets
+// the other one (SPEC §17.4). Without this test they run as the processor is.
+func TestWithoutInstructions(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		hide cpu.Feature
+	}{
+		{"AES", cpu.AES},
+		{"PCLMUL", cpu.PCLMUL | cpu.PMULL},
+		{"both", cpu.AES | cpu.PCLMUL | cpu.PMULL},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			defer cpu.Restore(cpu.Hide(tt.hide))
+			TestAESGCM(t)
+			TestGCMCounterWrap(t)
+			TestTagFailureOverwrite(t)
+			TestCBCEncrypterAES(t)
+			TestCBCDecrypterAES(t)
+			TestCTR_AES(t)
+			TestCTR_AES_multiblock_overflow_IV(t)
+			TestCFBVectors(t)
+			TestOFB(t)
+		})
+	}
+}

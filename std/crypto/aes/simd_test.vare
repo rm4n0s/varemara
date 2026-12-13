@@ -1,0 +1,18 @@
+package aes
+
+import (
+	"cpu"
+	"testing"
+)
+
+// The vectors of this package with the instructions hidden, so that the ported
+// code is run on every machine (SPEC §17.4). Without this test they run as the
+// processor is.
+func TestWithoutInstructions(t *testing.T) {
+	t.Run("AES", func(t *testing.T) {
+		defer cpu.Restore(cpu.Hide(cpu.AES))
+		TestCipherEncrypt(t)
+		TestCipherDecrypt(t)
+		TestAESBlock(t)
+	})
+}

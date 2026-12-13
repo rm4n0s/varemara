@@ -7,10 +7,13 @@
 // Package aes implements AES encryption (formerly Rijndael), as defined in
 // U.S. Federal Information Processing Standards Publication 197.
 //
-// The AES operations in this package are not implemented using constant-time algorithms:
-// they read tables at places that depend on the key and on the data, as Go's do
-// on a processor without instructions for AES.
-// The GHASH operation that cipher.NewGCM uses is constant-time.
+// The AES operations in this package are not implemented using constant-time algorithms.
+// An exception is when the program runs on a processor with instructions for AES
+// (cpu.Has(cpu.AES): amd64 with AES-NI, arm64 with the AES extension), which the
+// package then uses: these operations are constant-time there. Without them, and
+// in a build with -no-simd, tables are read at places that depend on the key and
+// on the data, as by Go's code for such a processor.
+// The GHASH operation that cipher.NewGCM uses is constant-time on every processor.
 package aes
 
 import (

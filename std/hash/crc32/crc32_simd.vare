@@ -1,0 +1,142 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/hash/crc32/crc32_amd64.go and the
+// function ieeeCLMUL of crc32_amd64.s, its part with vectors of 16 bytes, which
+// is after V. Gopal et al., "Fast CRC Computation for Generic Polynomials Using
+// PCLMULQDQ Instruction" (Intel, 2009). The constants are those of Go.
+
+// IEEE and Castagnoli with the multiplication without carries (SPEC §17.4): 64
+// bytes are folded into 64 at a time, then into 16, and those into the 32 bits
+// of the sum. The rest of less than 16 bytes, and data of less than 64, is the
+// ported code's (slicing by 8). A processor without the instruction runs the
+// ported code for all.
+//
+// Go uses the folding for IEEE only, and for Castagnoli the CRC32 instruction
+// of SSE4.2, which simd does not have. The constants of Castagnoli are those of
+// the paper for that polynomial, P(x) = 0x11EDC6F41, made as those of IEEE:
+// with the same code the constants of IEEE come out as Go has them.
+//
+// Constant time: a CRC is no secret, and the time does not depend on the data
+// all the same: no table is read at places of the data in the part with
+// vectors.
+
+package crc32
+
+import (
+	"cpu"
+	"simd"
+)
+
+// supportsCLMul reports whether the processor multiplies without carries. It
+// asks at every call, so that a test can hide the instruction (cpu.Hide).
+func supportsCLMul() bool {
+	if simd.Enabled() {
+		return cpu.Has(cpu.PCLMUL) || cpu.Has(cpu.PMULL)
+	}
+	return false
+}
+
+func archAvailableIEEE() bool { return supportsCLMul() }
+
+func archInitIEEE() {
+	if !supportsCLMul() {
+		panic("arch-specific crc32 instruction for IEEE not available")
+	}
+	// We still use slicing-by-8 for small buffers.
+	slicingPopulateTable(IEEE, &ieeeTable8)
+}
+
+func archUpdateIEEE(crc uint32, p []byte) uint32 {
+	if len(p) >= 64 {
+		if supportsCLMul() {
+			left := len(p) & 15
+			chunk := len(p) - left
+			// r2r1, r4r3, r5 and the polynomial with its inverse.
+			crc = ^foldCLMUL(^crc, p[:chunk], simd.U64x2{0x154442bd4, 0x1c6e41596},
+				simd.U64x2{0x1751997d0, 0x0ccaa009e}, 0x163cd6124, simd.U64x2{0x1db710641, 0x1f7011641})
+			p = p[chunk:]
+		}
+	}
+	if len(p) == 0 {
+		return crc
+	}
+	return slicingUpdate(crc, &ieeeTable8, p)
+}
+
+func archAvailableCastagnoli() bool { return supportsCLMul() }
+
+func archInitCastagnoli() {
+	if !supportsCLMul() {
+		panic("arch-specific crc32 instruction for Castagnoli not available")
+	}
+	slicingPopulateTable(Castagnoli, &castagnoliTable8)
+}
+
+func archUpdateCastagnoli(crc uint32, p []byte) uint32 {
+	if len(p) >= 64 {
+		if supportsCLMul() {
+			left := len(p) & 15
+			chunk := len(p) - left
+			crc = ^foldCLMUL(^crc, p[:chunk], simd.U64x2{0x740eef02, 0x9e4addf8},
+				simd.U64x2{0xf20c0dfe, 0x14cd00bd6}, 0xdd45aab8, simd.U64x2{0x105ec76f1, 0xdea713f1})
+			p = p[chunk:]
+		}
+	}
+	if len(p) == 0 {
+		return crc
+	}
+	return slicingUpdate(crc, &castagnoliTable8, p)
+}
+
+// fold moves the 128 bits of x forward over the distance of the constants k,
+// and adds the data that stands there.
+//vare:cpu pclmul,pmull
+func fold(x, k simd.U64x2, data []byte) simd.U64x2 {
+	return simd.CLMul(x, k, 0) ^ simd.CLMul(x, k, 3) ^ simd.LoadU8x16(data).AsU64x2()
+}
+
+// foldCLMUL returns the CRC, without the inversion at its start and its end,
+// of p, which has 64 bytes or more, a multiple of 16. It is Go's ieeeCLMUL
+// with the constants of the polynomial as parameters.
+//vare:cpu pclmul,pmull
+func foldCLMUL(crc uint32, p []byte, r2r1, r4r3 simd.U64x2, r5 uint64, upoly simd.U64x2) uint32 {
+	x1 := simd.LoadU8x16(p).AsU64x2()
+	x2 := simd.LoadU8x16(p[16:]).AsU64x2()
+	x3 := simd.LoadU8x16(p[32:]).AsU64x2()
+	x4 := simd.LoadU8x16(p[48:]).AsU64x2()
+	x1 ^= simd.U64x2{uint64(crc), 0}
+	p = p[64:]
+
+	k := r2r1
+	for len(p) >= 64 {
+		x1 = fold(x1, k, p)
+		x2 = fold(x2, k, p[16:])
+		x3 = fold(x3, k, p[32:])
+		x4 = fold(x4, k, p[48:])
+		p = p[64:]
+	}
+
+	// Fold result into a single register (x1).
+	k = r4r3
+	x1 = simd.CLMul(x1, k, 0) ^ simd.CLMul(x1, k, 3) ^ x2
+	x1 = simd.CLMul(x1, k, 0) ^ simd.CLMul(x1, k, 3) ^ x3
+	x1 = simd.CLMul(x1, k, 0) ^ simd.CLMul(x1, k, 3) ^ x4
+	for len(p) >= 16 {
+		x1 = fold(x1, k, p)
+		p = p[16:]
+	}
+
+	// Fold the final result into 32 bits and return it: 128 bits to 96, to
+	// 64, and then the reduction of Barrett.
+	x0 := simd.CLMul(k, x1, 1)
+	x1 = simd.U64x2{x1[1], 0} ^ x0
+	mask := simd.U64x2{0x00000000FFFFFFFF, 0x00000000FFFFFFFF}
+	high := simd.U64x2{x1[0]>>32 | x1[1]<<32, x1[1] >> 32}
+	x1 = simd.CLMul(x1&mask, simd.U64x2{r5, 0}, 0) ^ high
+	t := simd.CLMul(x1&mask, upoly, 2)
+	t = simd.CLMul(t&mask, upoly, 0)
+	x1 ^= t
+	return uint32(x1[0] >> 32)
+}

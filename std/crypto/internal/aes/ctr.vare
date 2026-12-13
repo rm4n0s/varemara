@@ -113,11 +113,11 @@ func (c *CTR) XORKeyStreamAt(dst, src []byte, offset uint64) {
 	}
 }
 
-// ctrBlocks XORs src with the keystream of its blocks, eight at most, and stores
-// it in dst. src is loaded in full before storing dst, so they can overlap even
-// inexactly. The starting counter value is passed in as a pair of little-endian
-// 64-bit integers.
-func ctrBlocks(b *Block, dst, src []byte, ivlo, ivhi uint64) {
+// ctrBlocksGeneric XORs src with the keystream of its blocks, eight at most, and
+// stores it in dst. src is loaded in full before storing dst, so they can overlap
+// even inexactly. The starting counter value is passed in as a pair of
+// little-endian 64-bit integers.
+func ctrBlocksGeneric(b *Block, dst, src []byte, ivlo, ivhi uint64) {
 	var blocks [8 * BlockSize]byte
 	buf := blocks[:len(src)]
 	for i := 0; i < len(buf); i += BlockSize {

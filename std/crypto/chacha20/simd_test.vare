@@ -1,0 +1,177 @@
+package chacha20
+
+import (
+	"cpu"
+	"crypto/internal/alias"
+	"testing"
+	"testing/simdtest"
+)
+
+// The key stream with vectors against the ported code (SPEC §17.4). The
+// reference gives XORKeyStream 64 bytes at a time, which the ported code
+// makes.
+
+func testCipher(counter uint32) Cipher {
+	var key [KeySize]byte
+	var nonce [NonceSize]byte
+	for i := range key {
+		key[i] = byte(i*11 + 3)
+	}
+	for i := range nonce {
+		nonce[i] = byte(i*29 + 7)
+	}
+	c, _ := NewUnauthenticatedCipher(key[:], nonce[:])
+	c.SetCounter(counter)
+	return c
+}
+
+// whole xors the key stream into data with one call, and then 100 bytes more,
+// which show where the cipher stands.
+func whole(data []byte, counter uint32) uint64 {
+	c := testCipher(counter)
+	c.XORKeyStream(data, data)
+	var after [100]byte
+	c.XORKeyStream(after[:], after[:])
+	return simdtest.Hash(data)*31 + simdtest.Hash(after[:])
+}
+
+func byBlocks(data []byte, counter uint32) uint64 {
+	c := testCipher(counter)
+	for i := 0; i < len(data); i += blockSize {
+		end := i + blockSize
+		if end > len(data) {
+			end = len(data)
+		}
+		c.XORKeyStream(data[i:end], data[i:end])
+	}
+	var after [100]byte
+	c.XORKeyStream(after[:], after[:])
+	return simdtest.Hash(data)*31 + simdtest.Hash(after[:])
+}
+
+func TestXORKeyStreamSIMD(t *testing.T) {
+	run := func(t *testing.T) {
+		simdtest.Pair(t, func(data []byte) uint64 { return whole(data, 1) },
+			func(data []byte) uint64 { return byBlocks(data, 1) })
+	}
+	t.Run("all", run)
+	t.Run("without AVX2", func(t *testing.T) {
+		defer cpu.Restore(cpu.Hide(cpu.AVX2))
+		run(t)
+	})
+}
+
+// The lengths around the groups of 3, 4 and 8 blocks, and counters that run
+// into their end.
+func TestXORKeyStreamLengths(t *testing.T) {
+	run := func(t *testing.T) {
+		for _, n := range []int{191, 192, 193, 255, 256, 257, 319, 320, 448, 511, 512, 513, 640, 704, 768, 960, 1023, 1024, 1536, 4096, 4097} {
+			// The last counter is the highest one from which these bytes and
+			// the 100 behind them can be made.
+			blocks := uint32((n + blockSize - 1) / blockSize)
+			for _, counter := range []uint32{0, 1, 0x7FFFFFFD, 0xFFFFFFFD - blocks - 1} {
+				a := make([]byte, n, context.temp)
+				b := make([]byte, n, context.temp)
+				for i := range a {
+					a[i] = byte(i * 13)
+				}
+				copy(b, a)
+				if x, y := whole(a, counter), byBlocks(b, counter); x != y {
+					t.Errorf("%d bytes from the counter %d differ", n, counter)
+				}
+			}
+			// The last blocks of all.
+			c := testCipher(0 - blocks)
+			d := testCipher(0 - blocks)
+			a := make([]byte, n, context.temp)
+			b := make([]byte, n, context.temp)
+			c.XORKeyStream(a, a)
+			for i := 0; i < n; i += blockSize {
+				end := i + blockSize
+				if end > n {
+					end = n
+				}
+				d.XORKeyStream(b[i:end], b[i:end])
+			}
+			if simdtest.Hash(a) != simdtest.Hash(b) {
+				t.Errorf("the last %d bytes differ", n)
+			}
+		}
+	}
+	t.Run("all", run)
+	t.Run("without AVX2", func(t *testing.T) {
+		defer cpu.Restore(cpu.Hide(cpu.AVX2))
+		run(t)
+	})
+}
+
+// --- benchmarks ---
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"128", 128}, {"192", 192}, {"256", 256}, {"512", 512}, {"1024", 1024}, {"65536", 65536}}
+
+func benchmarkStream(b *testing.B, f func(c *Cipher, p []byte)) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			c := testCipher(0)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				// Below 2³² blocks, and so without an end.
+				c.counter = 0
+				c.len = 0
+				f(&c, p)
+			}
+		})
+	}
+}
+
+func BenchmarkXORKeyStream(b *testing.B) {
+	benchmarkStream(b, func(c *Cipher, p []byte) { c.XORKeyStream(p, p) })
+}
+
+
+func BenchmarkXORKeyStreamGeneric(b *testing.B) {
+	benchmarkStream(b, func(c *Cipher, p []byte) { portedXORKeyStream(c, p) })
+}
+
+// portedXORKeyStream is XORKeyStream as it was ported, for a cipher that has
+// no key stream left over.
+func portedXORKeyStream(s *Cipher, src []byte) {
+	s.checkMade()
+	dst := src
+	if len(src) == 0 {
+		return
+	}
+	if len(dst) < len(src) {
+		panic("chacha20: output smaller than input")
+	}
+	dst = dst[:len(src)]
+	if alias.InexactOverlap(dst, src) {
+		panic("chacha20: invalid buffer overlap")
+	}
+	if s.len != 0 {
+		panic("chacha20: key stream left over")
+	}
+	numBlocks := (uint64(len(src)) + blockSize - 1) / blockSize
+	if s.overflow || uint64(s.counter)+numBlocks > 1<<32 {
+		panic("chacha20: counter overflow")
+	} else if uint64(s.counter)+numBlocks == 1<<32 {
+		s.overflow = true
+	}
+	full := len(src) - len(src)%bufSize
+	if full > 0 {
+		s.xorKeyStreamBlocksGeneric(dst[:full], src[:full])
+	}
+	dst, src = dst[full:], src[full:]
+	if len(src) > 0 {
+		s.buf = [bufSize]byte{}
+		copy(s.buf[:], src)
+		s.xorKeyStreamBlocksGeneric(s.buf[:], s.buf[:])
+		s.len = bufSize - copy(dst, s.buf[:])
+	}
+}

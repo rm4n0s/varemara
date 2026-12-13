@@ -33,5 +33,5 @@ func SealWithRandomNonce(g *GCM, nonce, out, plaintext, additionalData []byte) {
 		panic("crypto/cipher: invalid buffer overlap of output and additional data")
 	}
 	rand.Read(nonce)
-	sealGeneric(out, g, nonce, plaintext, additionalData)
+	seal(out, g, nonce, plaintext, additionalData)
 }

@@ -1763,9 +1763,10 @@ func TestCertificateSelection(t *testing.T) {
 	}
 }
 
-// TestAESCipherReorderingTLS13 is Go's test, with the cases of a server without
-// AES in its processor: this package has no other.
+// TestAESCipherReorderingTLS13 is Go's test.
 func TestAESCipherReorderingTLS13(t *testing.T) {
+	saved := hasAESGCMHardwareSupport
+	defer func() { hasAESGCMHardwareSupport = saved }()
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -1773,10 +1774,15 @@ func TestAESCipherReorderingTLS13(t *testing.T) {
 	tests := []struct {
 		name          string
 		clientCiphers []uint16
+		serverHasAES  bool
+		want          uint16
 	}{
-		{"neither server nor client have hardware AES (pick ChaCha)", []uint16{TLS_CHACHA20_POLY1305_SHA256, TLS_AES_128_GCM_SHA256}},
-		{"client prefers AES, server doesn't have hardware (pick ChaCha)", []uint16{TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256}},
-		{"client prefers AES and sends GREASE, server doesn't have hardware (pick ChaCha)", []uint16{0x0A0A, TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256}},
+		{"neither server nor client have hardware AES (pick ChaCha)", []uint16{TLS_CHACHA20_POLY1305_SHA256, TLS_AES_128_GCM_SHA256}, false, TLS_CHACHA20_POLY1305_SHA256},
+		{"client prefers AES, server doesn't have hardware (pick ChaCha)", []uint16{TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256}, false, TLS_CHACHA20_POLY1305_SHA256},
+		{"client prefers AES and sends GREASE, server doesn't have hardware (pick ChaCha)", []uint16{0x0A0A, TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256}, false, TLS_CHACHA20_POLY1305_SHA256},
+		{"server has hardware AES, client doesn't (pick ChaCha)", []uint16{TLS_CHACHA20_POLY1305_SHA256, TLS_AES_128_GCM_SHA256}, true, TLS_CHACHA20_POLY1305_SHA256},
+		{"client prefers AES, server has hardware AES (pick AES)", []uint16{TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256}, true, TLS_AES_128_GCM_SHA256},
+		{"client prefers AES and sends GREASE, server has hardware AES (pick AES)", []uint16{0x0A0A, TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256}, true, TLS_AES_128_GCM_SHA256},
 	}
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
@@ -1786,6 +1792,7 @@ func TestAESCipherReorderingTLS13(t *testing.T) {
 	shares[0] = keyShare{group: X25519, data: key.PublicKey().Bytes(a)}
 	curves := []CurveID{X25519}
 	for _, test := range tests {
+		hasAESGCMHardwareSupport = test.serverHasAES
 		var conn discardConn
 		config := Config{}
 		server := Server(&conn, &config)
@@ -1800,7 +1807,7 @@ func TestAESCipherReorderingTLS13(t *testing.T) {
 		hs := serverHandshakeStateTLS13{c: server, clientHello: hello}
 		if err := hs.processClientHello(a); err != nil {
 			t.Errorf("%s: %v", test.name, err)
-		} else if hs.suite.id != TLS_CHACHA20_POLY1305_SHA256 {
+		} else if hs.suite.id != test.want {
 			t.Errorf("%s: suite %x", test.name, hs.suite.id)
 		}
 	}

@@ -14,7 +14,7 @@ The scope is TLS 1.3 with its three cipher suites, and TLS 1.2 with ECDHE and AE
 
 Nothing here branches on a secret or uses one as an index, with these exceptions, which are Go's. This comes from reading the code: no tool has checked it.
 
-- **AES.** The AES of the library reads tables at places that depend on the key (`std/crypto/aes/PORT.md`). So `hasAESGCMHardwareSupport` is false on every machine, and ChaCha20-Poly1305 stands before AES-GCM in every list of preference, as in Go on a machine without instructions for AES. When `crypto/aes` gets the instructions, that constant is where it is said.
+- **AES.** On a processor without instructions for AES the AES of the library reads tables at places that depend on the key (`std/crypto/aes/PORT.md`). There `hasAESGCMHardwareSupport` is false, and ChaCha20-Poly1305 stands before AES-GCM in every list of preference; on a processor with AES and the multiplication without carries it is true, and AES-GCM stands first, as in Go (step 25.9).
 - **The padding of a TLS 1.3 record** is counted from the end, after the record was authenticated. Its length shows in the time, as in Go.
 
 A record that cannot be opened is `BadRecordMAC`, whatever is wrong with it: a changed bit, the wrong sequence number, or no room for the tag or the nonce. There is one `fail` statement for all of them, without metadata, and one alert. `TestChangedBit` changes every bit of a record for every suite and compares.

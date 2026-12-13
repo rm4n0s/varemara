@@ -10,8 +10,9 @@ import "unsafe"
 
 const wordSize = int(unsafe.Sizeof(uintptr(0)))
 
-// xorBytes sets dst to x ^ y. The three have the same length, which is not 0.
-func xorBytes(dst, x, y []byte) {
+// xorBytesGeneric is xorBytes, a word or a byte at a time, as it was ported:
+// the reference of the version with vectors in simd.vare.
+func xorBytesGeneric(dst, x, y []byte) {
 	// Go reads words at any address where the processor can. Here a pointer
 	// to a word is at a multiple of its size (SPEC §7.1), so the words are
 	// for slices that start at one.

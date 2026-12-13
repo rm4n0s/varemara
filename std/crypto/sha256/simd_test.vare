@@ -1,0 +1,81 @@
+package sha256
+
+import (
+	"cpu"
+	"testing"
+	"testing/simdtest"
+)
+
+// SHA-256 and SHA-224 with the instructions of the processor against the
+// ported code (SPEC §17.4). The blocks are those of crypto/internal/sha256,
+// which these tests run through Sum and Write: with the instructions hidden it
+// takes its ported code. On a processor without them both sides are that code.
+
+// sum hashes data in one call and in three.
+func sum(data []byte) uint64 {
+	one := Sum256(data)
+	short := Sum224(data)
+	d := New()
+	a, b := len(data)/7, len(data)/2
+	_, _ = d.Write(data[:a])
+	_, _ = d.Write(data[a:b])
+	_, _ = d.Write(data[b:])
+	three := d.Sum(make([dynamic]byte, 0, Size, context.temp))
+	return (simdtest.Hash(one[:])*31+simdtest.Hash(three[:]))*31 + simdtest.Hash(short[:])
+}
+
+func TestSumSIMD(t *testing.T) {
+	simdtest.Pair(t, sum, func(data []byte) uint64 {
+		defer cpu.Restore(cpu.Hide(cpu.SHA))
+		return sum(data)
+	})
+}
+
+// Long data: more blocks than one call of the block function takes.
+func TestSumLongSIMD(t *testing.T) {
+	data := make([]byte, 3*65536+100, context.temp)
+	for i := range data {
+		data[i] = byte(i * 251)
+	}
+	a := Sum256(data)
+	defer cpu.Restore(cpu.Hide(cpu.SHA))
+	if b := Sum256(data); a != b {
+		t.Errorf("%x, want %x", a, b)
+	}
+}
+
+// Go's vectors with the instructions hidden.
+func TestGoldenGeneric(t *testing.T) {
+	defer cpu.Restore(cpu.Hide(cpu.SHA))
+	TestGolden(t)
+}
+
+// --- benchmarks ---
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+var simdSink [Size]byte
+
+func benchmarkSum256(b *testing.B) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				simdSink = Sum256(p)
+			}
+		})
+	}
+}
+
+func BenchmarkSum256(b *testing.B) { benchmarkSum256(b) }
+
+func BenchmarkSum256Generic(b *testing.B) {
+	defer cpu.Restore(cpu.Hide(cpu.SHA))
+	benchmarkSum256(b)
+}

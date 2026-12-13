@@ -1,0 +1,195 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/aes/gcm/gcm_generic.go.
+// seal and open are sealGeneric and openGeneric of that file, and reduce is the
+// end of ghashBlock of ghash.go; the rest is written for Varemara.
+
+// GCM with the instructions of the processor (SPEC §17.4): GHASH with the
+// multiplication without carries (PCLMULQDQ, PMULL: simd.CLMul), and the
+// counter mode with those for AES (aes.GCMCounterCrypt). Go has assembly for
+// GCM (gcm_amd64.s, gcm_arm64.s); these functions are written anew. The
+// multiplication is that of Shay Gueron and Michael Kounavis, "Intel Carry-Less
+// Multiplication Instruction and its Usage for Computing the GCM Mode": the
+// blocks and the key with their bytes turned about, four products for one of
+// 128 bits, a shift by one bit and the reduction, and four blocks to a
+// reduction with the powers of the key.
+//
+// Constant time: the instructions take the same time for every value, no table
+// is read, and no branch and no index of this file depends on a key, on a text
+// or on the hash. The branches are on the lengths.
+
+package gcm
+
+import (
+	"cpu"
+	"crypto/internal/aes"
+	"crypto/internal/subtle"
+	"simd"
+)
+
+// supportsCLMul reports whether the processor multiplies without carries, and
+// has the shuffle of bytes that is used with it. It asks at every call, so that
+// a test can hide them (cpu.Hide).
+//
+// Constant time: the answer is the same for every key.
+func supportsCLMul() bool {
+	if simd.Enabled() {
+		return cpu.Has(cpu.PCLMUL) && cpu.Has(cpu.SSSE3) || cpu.Has(cpu.PMULL)
+	}
+	return false
+}
+
+// seal is sealGeneric with the counter mode of gcmCounterCrypt.
+//
+// Constant time: the branches are on the lengths and the processor.
+func seal(out []byte, g *GCM, nonce, plaintext, additionalData []byte) {
+	if simd.Enabled() {
+		var H, counter, tagMask [gcmBlockSize]byte
+		aes.EncryptBlockInternal(&g.cipher, H[:], H[:])
+		deriveCounterGeneric(&H, &counter, nonce)
+		gcmCounterCrypt(&g.cipher, tagMask[:], tagMask[:], &counter)
+
+		gcmCounterCrypt(&g.cipher, out, plaintext, &counter)
+
+		var tag [gcmTagSize]byte
+		gcmAuthGeneric(tag[:], &H, &tagMask, out[:len(plaintext)], additionalData)
+		copy(out[len(plaintext):], tag[:])
+		return
+	}
+	sealGeneric(out, g, nonce, plaintext, additionalData)
+}
+
+// open is openGeneric with the counter mode of gcmCounterCrypt.
+//
+// Constant time: as openGeneric, the one branch on what is secret is on
+// whether the tag is right, which the caller is told.
+func open(out []byte, g *GCM, nonce, ciphertext, additionalData []byte) bool {
+	if simd.Enabled() {
+		var H, counter, tagMask [gcmBlockSize]byte
+		aes.EncryptBlockInternal(&g.cipher, H[:], H[:])
+		deriveCounterGeneric(&H, &counter, nonce)
+		gcmCounterCrypt(&g.cipher, tagMask[:], tagMask[:], &counter)
+
+		tag := ciphertext[len(ciphertext)-g.tagSize:]
+		ciphertext = ciphertext[:len(ciphertext)-g.tagSize]
+
+		var expectedTag [gcmTagSize]byte
+		gcmAuthGeneric(expectedTag[:], &H, &tagMask, ciphertext, additionalData)
+		if subtle.ConstantTimeCompare(expectedTag[:g.tagSize], tag) != 1 {
+			return false
+		}
+
+		gcmCounterCrypt(&g.cipher, out, ciphertext, &counter)
+
+		return true
+	}
+	return openGeneric(out, g, nonce, ciphertext, additionalData)
+}
+
+// gcmCounterCrypt is gcmCounterCryptGeneric, with the instructions for AES
+// where the processor has them.
+//
+// Constant time: the branch is on the processor.
+func gcmCounterCrypt(b *aes.Block, out, src []byte, counter *[gcmBlockSize]byte) {
+	if simd.Enabled() {
+		if aes.Instructions() {
+			aes.GCMCounterCrypt(b, out, src, counter)
+			return
+		}
+	}
+	gcmCounterCryptGeneric(b, out, src, counter)
+}
+
+// ghash is ghashGeneric, with the multiplication without carries where the
+// processor has it.
+//
+// Constant time: the branch is on the processor.
+func ghash(out, H *[gcmBlockSize]byte, inputs ...[]byte) {
+	if simd.Enabled() {
+		if supportsCLMul() {
+			ghashCLMul(out, H, inputs...)
+			return
+		}
+	}
+	ghashGeneric(out, H, inputs...)
+}
+
+// product returns the product without carries of the two numbers of 128 bits a
+// and b, in three parts: lo + mid·2⁶⁴ + hi·2¹²⁸.
+//
+// Constant time: four instructions.
+//vare:cpu pclmul,pmull
+func product(a, b simd.U64x2) (lo, mid, hi simd.U64x2) {
+	lo = simd.CLMul(a, b, 0)
+	hi = simd.CLMul(a, b, 3)
+	mid = simd.CLMul(a, b, 1) ^ simd.CLMul(a, b, 2)
+	return lo, mid, hi
+}
+
+// reduce shifts a product of 256 bits, or a sum of such, by one bit, as GHASH
+// with its bits in the other order asks, and takes it modulo the polynomial of
+// the field. It is the end of ghashBlock, with shifts and xors alone.
+//
+// Constant time: shifts and xors.
+func reduce(lo, mid, hi simd.U64x2) simd.U64x2 {
+	z0 := lo[0]
+	z1 := lo[1] ^ mid[0]
+	z2 := hi[0] ^ mid[1]
+	z3 := hi[1]
+	z3 = z3<<1 | z2>>63
+	z2 = z2<<1 | z1>>63
+	z1 = z1<<1 | z0>>63
+	z0 <<= 1
+	z2 ^= z0 ^ (z0 >> 1) ^ (z0 >> 2) ^ (z0 >> 7)
+	z1 ^= (z0 << 63) ^ (z0 << 62) ^ (z0 << 57)
+	z3 ^= z1 ^ (z1 >> 1) ^ (z1 >> 2) ^ (z1 >> 7)
+	z2 ^= (z1 << 63) ^ (z1 << 62) ^ (z1 << 57)
+	return simd.U64x2{z2, z3}
+}
+
+// ghashCLMul is ghashGeneric.
+//
+// Constant time: the loops and branches are on the lengths.
+//vare:cpu pclmul,pmull,ssse3
+func ghashCLMul(out, H *[gcmBlockSize]byte, inputs ...[]byte) {
+	turn := simd.U8x16{15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}
+	h := simd.LoadU8x16(H[:]).Lookup(turn).AsU64x2()
+	// The powers of the key, for the inputs of 64 bytes and more.
+	var h2, h3, h4 simd.U64x2
+	powers := false
+	var y simd.U64x2
+	for _, input := range inputs {
+		if len(input) >= 4*gcmBlockSize {
+			if !powers {
+				h2 = reduce(product(h, h))
+				h3 = reduce(product(h2, h))
+				h4 = reduce(product(h3, h))
+				powers = true
+			}
+			for len(input) >= 4*gcmBlockSize {
+				x0 := simd.LoadU8x16(input).Lookup(turn).AsU64x2() ^ y
+				x1 := simd.LoadU8x16(input[16:]).Lookup(turn).AsU64x2()
+				x2 := simd.LoadU8x16(input[32:]).Lookup(turn).AsU64x2()
+				x3 := simd.LoadU8x16(input[48:]).Lookup(turn).AsU64x2()
+				lo, mid, hi := product(x0, h4)
+				lo1, mid1, hi1 := product(x1, h3)
+				lo2, mid2, hi2 := product(x2, h2)
+				lo3, mid3, hi3 := product(x3, h)
+				y = reduce(lo^lo1^lo2^lo3, mid^mid1^mid2^mid3, hi^hi1^hi2^hi3)
+				input = input[4*gcmBlockSize:]
+			}
+		}
+		for len(input) >= gcmBlockSize {
+			y = reduce(product(simd.LoadU8x16(input).Lookup(turn).AsU64x2()^y, h))
+			input = input[gcmBlockSize:]
+		}
+		if len(input) > 0 {
+			var partialBlock [gcmBlockSize]byte
+			copy(partialBlock[:], input)
+			y = reduce(product(simd.LoadU8x16(partialBlock[:]).Lookup(turn).AsU64x2()^y, h))
+		}
+	}
+	y.AsU8x16().Lookup(turn).Store(out[:])
+}

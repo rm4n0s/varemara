@@ -1,0 +1,416 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/vendor/golang.org/x/crypto/chacha20/chacha_generic.go.
+// The quarter round and the order of the rounds are that file's; the rest is
+// written for Varemara.
+
+// ChaCha20 with vectors (SPEC §17.4): four blocks of the key stream at once in
+// vectors of 16 bytes, eight with AVX2. Each vector holds one of the 16 words
+// of the state for all the blocks, and the counter counts up from lane to
+// lane. Go has this for arm64, ppc64 and s390x (chacha_arm64.s and the
+// others), and none of it is ported: it is written anew from the cipher as
+// chacha_generic.vare has it.
+//
+// Constant time: ChaCha20 has additions, xors and rotations alone, and so has
+// this file. Its branches are on the length of the text, and no index depends
+// on the key, on the key stream or on the text.
+
+package chacha20
+
+import (
+	"cpu"
+	"simd"
+)
+
+// vectorFrom is the number of bytes from which the vectors make the key
+// stream: at 192 bytes they are not yet 1.5 times as fast as the ported code
+// with every backend (docs/SIMD.md).
+const vectorFrom = 256
+
+// xorKeyStreamBlocks is xorKeyStreamBlocksGeneric with several blocks at once.
+// dst and src have the same length, a multiple of 64, and overlap exactly or
+// not at all.
+//
+// It is small, and the vectors are in a function of their own: for a short
+// text nothing is paid for their variables.
+//
+// Constant time: the branches are on the length of the text.
+func (s *Cipher) xorKeyStreamBlocks(dst, src []byte) {
+	if simd.Enabled() {
+		if len(src) >= vectorFrom && len(dst) == len(src) && len(src)%blockSize == 0 {
+			s.xorKeyStreamVectors(dst, src)
+			return
+		}
+	}
+	s.xorKeyStreamBlocksGeneric(dst, src)
+}
+
+// xorKeyStreamVectors is xorKeyStreamBlocks for vectorFrom bytes or more.
+//
+// Constant time: the branches are on the length of the text and on what the
+// processor has.
+func (s *Cipher) xorKeyStreamVectors(dst, src []byte) {
+	done := 0
+	if len(src) >= 512 && cpu.Has(cpu.AVX2) {
+		done = s.xorBlocks8(dst, src)
+	}
+	done += s.xorBlocks4(dst[done:], src[done:])
+	dst, src = dst[done:], src[done:]
+	if len(src) == 3*blockSize {
+		// Three blocks: they are made with a fourth, which is thrown away.
+		var buf [4 * blockSize]byte
+		copy(buf[:], src)
+		s.xorBlocks4(buf[:], buf[:])
+		copy(dst, buf[:len(src)])
+		s.counter -= 1
+		return
+	}
+	if len(src) > 0 {
+		s.xorKeyStreamBlocksGeneric(dst, src)
+	}
+}
+
+// xorWords4 xors into dst the words w to w+3 of four blocks of key stream,
+// which stand from the place 4*w of each block of 64 bytes. a has the word w
+// of each block, b the word w+1, and so on: the vectors are turned about, so
+// that each has four words of one block.
+//
+// Constant time: no branch; the places are fixed.
+func xorWords4(dst, src []byte, a, b, c, d simd.U32x4) {
+	low := simd.SplatU64x2(0x00000000FFFFFFFF)
+	high := simd.SplatU64x2(0xFFFFFFFF00000000)
+	x, y := a.AsU64x2(), b.AsU64x2()
+	ab0 := ((x & low) | y<<32).AsU32x4() // a0 b0 a2 b2
+	ab1 := (x>>32 | (y & high)).AsU32x4() // a1 b1 a3 b3
+	x, y = c.AsU64x2(), d.AsU64x2()
+	cd0 := ((x & low) | y<<32).AsU32x4()
+	cd1 := (x>>32 | (y & high)).AsU32x4()
+	first := simd.U32x4{1, 1, 0, 0}.Eq(simd.SplatU32x4(1))
+	r0 := first.Select(ab0, cd0.Permute(2, 3, 0, 1))
+	r1 := first.Select(ab1, cd1.Permute(2, 3, 0, 1))
+	r2 := first.Select(ab0.Permute(2, 3, 0, 1), cd0)
+	r3 := first.Select(ab1.Permute(2, 3, 0, 1), cd1)
+	_, _ = src[207], dst[207]
+	(simd.LoadU8x16(src) ^ r0.AsU8x16()).Store(dst)
+	(simd.LoadU8x16(src[64:]) ^ r1.AsU8x16()).Store(dst[64:])
+	(simd.LoadU8x16(src[128:]) ^ r2.AsU8x16()).Store(dst[128:])
+	(simd.LoadU8x16(src[192:]) ^ r3.AsU8x16()).Store(dst[192:])
+}
+
+// xorBlocks4 does the groups of four blocks at the start of src and returns
+// the number of their bytes. The counter goes on as in
+// xorKeyStreamBlocksGeneric.
+//
+// The eight quarter rounds of a double round are written out: as a function
+// that takes and returns four vectors it is not written into its caller by gcc
+// or the native backend, and the calls cost more than the arithmetic.
+//
+// Constant time: the loops count the length and the rounds; the state is only
+// added, xored and shifted.
+func (s *Cipher) xorBlocks4(dst, src []byte) int {
+	c0, c1, c2, c3 := simd.SplatU32x4(j0), simd.SplatU32x4(j1), simd.SplatU32x4(j2), simd.SplatU32x4(j3)
+	c4, c5, c6, c7 := simd.SplatU32x4(s.key[0]), simd.SplatU32x4(s.key[1]), simd.SplatU32x4(s.key[2]), simd.SplatU32x4(s.key[3])
+	c8, c9, c10, c11 := simd.SplatU32x4(s.key[4]), simd.SplatU32x4(s.key[5]), simd.SplatU32x4(s.key[6]), simd.SplatU32x4(s.key[7])
+	c13, c14, c15 := simd.SplatU32x4(s.nonce[0]), simd.SplatU32x4(s.nonce[1]), simd.SplatU32x4(s.nonce[2])
+	four := simd.SplatU32x4(4)
+	c12 := simd.SplatU32x4(s.counter) + simd.U32x4{0, 1, 2, 3}
+	i := 0
+	for ; i+4*blockSize <= len(src); i += 4 * blockSize {
+		x0, x1, x2, x3 := c0, c1, c2, c3
+		x4, x5, x6, x7 := c4, c5, c6, c7
+		x8, x9, x10, x11 := c8, c9, c10, c11
+		x12, x13, x14, x15 := c12, c13, c14, c15
+		for range 10 {
+			// Column round.
+			x0 += x4
+			x12 ^= x0
+			x12 = x12<<16 | x12>>16
+			x8 += x12
+			x4 ^= x8
+			x4 = x4<<12 | x4>>20
+			x0 += x4
+			x12 ^= x0
+			x12 = x12<<8 | x12>>24
+			x8 += x12
+			x4 ^= x8
+			x4 = x4<<7 | x4>>25
+			x1 += x5
+			x13 ^= x1
+			x13 = x13<<16 | x13>>16
+			x9 += x13
+			x5 ^= x9
+			x5 = x5<<12 | x5>>20
+			x1 += x5
+			x13 ^= x1
+			x13 = x13<<8 | x13>>24
+			x9 += x13
+			x5 ^= x9
+			x5 = x5<<7 | x5>>25
+			x2 += x6
+			x14 ^= x2
+			x14 = x14<<16 | x14>>16
+			x10 += x14
+			x6 ^= x10
+			x6 = x6<<12 | x6>>20
+			x2 += x6
+			x14 ^= x2
+			x14 = x14<<8 | x14>>24
+			x10 += x14
+			x6 ^= x10
+			x6 = x6<<7 | x6>>25
+			x3 += x7
+			x15 ^= x3
+			x15 = x15<<16 | x15>>16
+			x11 += x15
+			x7 ^= x11
+			x7 = x7<<12 | x7>>20
+			x3 += x7
+			x15 ^= x3
+			x15 = x15<<8 | x15>>24
+			x11 += x15
+			x7 ^= x11
+			x7 = x7<<7 | x7>>25
+
+			// Diagonal round.
+			x0 += x5
+			x15 ^= x0
+			x15 = x15<<16 | x15>>16
+			x10 += x15
+			x5 ^= x10
+			x5 = x5<<12 | x5>>20
+			x0 += x5
+			x15 ^= x0
+			x15 = x15<<8 | x15>>24
+			x10 += x15
+			x5 ^= x10
+			x5 = x5<<7 | x5>>25
+			x1 += x6
+			x12 ^= x1
+			x12 = x12<<16 | x12>>16
+			x11 += x12
+			x6 ^= x11
+			x6 = x6<<12 | x6>>20
+			x1 += x6
+			x12 ^= x1
+			x12 = x12<<8 | x12>>24
+			x11 += x12
+			x6 ^= x11
+			x6 = x6<<7 | x6>>25
+			x2 += x7
+			x13 ^= x2
+			x13 = x13<<16 | x13>>16
+			x8 += x13
+			x7 ^= x8
+			x7 = x7<<12 | x7>>20
+			x2 += x7
+			x13 ^= x2
+			x13 = x13<<8 | x13>>24
+			x8 += x13
+			x7 ^= x8
+			x7 = x7<<7 | x7>>25
+			x3 += x4
+			x14 ^= x3
+			x14 = x14<<16 | x14>>16
+			x9 += x14
+			x4 ^= x9
+			x4 = x4<<12 | x4>>20
+			x3 += x4
+			x14 ^= x3
+			x14 = x14<<8 | x14>>24
+			x9 += x14
+			x4 ^= x9
+			x4 = x4<<7 | x4>>25
+		}
+		s4, d4 := src[i:i+4*blockSize], dst[i:i+4*blockSize]
+		xorWords4(d4, s4, x0+c0, x1+c1, x2+c2, x3+c3)
+		xorWords4(d4[16:], s4[16:], x4+c4, x5+c5, x6+c6, x7+c7)
+		xorWords4(d4[32:], s4[32:], x8+c8, x9+c9, x10+c10, x11+c11)
+		xorWords4(d4[48:], s4[48:], x12+c12, x13+c13, x14+c14, x15+c15)
+		c12 += four
+		s.counter += 4
+	}
+	return i
+}
+
+// xorWords8 is xorWords4 for eight blocks: the lower half of each vector that
+// is turned about belongs to one of the first four blocks and the upper one to
+// the block four further.
+//
+// Constant time: no branch; the places are fixed.
+//vare:cpu avx2
+func xorWords8(dst, src []byte, a, b, c, d *simd.U32x8) {
+	low := simd.SplatU64x4(0x00000000FFFFFFFF)
+	high := simd.SplatU64x4(0xFFFFFFFF00000000)
+	x, y := a.AsU64x4(), b.AsU64x4()
+	ab0 := ((x & low) | y<<32).AsU32x8()
+	ab1 := (x>>32 | (y & high)).AsU32x8()
+	x, y = c.AsU64x4(), d.AsU64x4()
+	cd0 := ((x & low) | y<<32).AsU32x8()
+	cd1 := (x>>32 | (y & high)).AsU32x8()
+	first := simd.U32x8{1, 1, 0, 0, 1, 1, 0, 0}.Eq(simd.SplatU32x8(1))
+	r0 := first.Select(ab0, cd0.Permute(2, 3, 0, 1, 6, 7, 4, 5))
+	r1 := first.Select(ab1, cd1.Permute(2, 3, 0, 1, 6, 7, 4, 5))
+	r2 := first.Select(ab0.Permute(2, 3, 0, 1, 6, 7, 4, 5), cd0)
+	r3 := first.Select(ab1.Permute(2, 3, 0, 1, 6, 7, 4, 5), cd1)
+	_, _ = src[463], dst[463]
+	(simd.LoadU8x16(src) ^ r0.Lo().AsU8x16()).Store(dst)
+	(simd.LoadU8x16(src[64:]) ^ r1.Lo().AsU8x16()).Store(dst[64:])
+	(simd.LoadU8x16(src[128:]) ^ r2.Lo().AsU8x16()).Store(dst[128:])
+	(simd.LoadU8x16(src[192:]) ^ r3.Lo().AsU8x16()).Store(dst[192:])
+	(simd.LoadU8x16(src[256:]) ^ r0.Hi().AsU8x16()).Store(dst[256:])
+	(simd.LoadU8x16(src[320:]) ^ r1.Hi().AsU8x16()).Store(dst[320:])
+	(simd.LoadU8x16(src[384:]) ^ r2.Hi().AsU8x16()).Store(dst[384:])
+	(simd.LoadU8x16(src[448:]) ^ r3.Hi().AsU8x16()).Store(dst[448:])
+}
+
+// xorBlocks8 is xorBlocks4 for groups of eight blocks.
+//
+// Constant time: as xorBlocks4; the shuffles have constant indexes, which do
+// not come from the state.
+//vare:cpu avx2
+func (s *Cipher) xorBlocks8(dst, src []byte) int {
+	// The rotations by 16 and by 8 are shuffles of the bytes.
+	half16 := simd.U8x16{2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13}
+	half8 := simd.U8x16{3, 0, 1, 2, 7, 4, 5, 6, 11, 8, 9, 10, 15, 12, 13, 14}
+	by16, by8 := simd.Join(half16, half16), simd.Join(half8, half8)
+	c0, c1, c2, c3 := simd.SplatU32x8(j0), simd.SplatU32x8(j1), simd.SplatU32x8(j2), simd.SplatU32x8(j3)
+	c4, c5, c6, c7 := simd.SplatU32x8(s.key[0]), simd.SplatU32x8(s.key[1]), simd.SplatU32x8(s.key[2]), simd.SplatU32x8(s.key[3])
+	c8, c9, c10, c11 := simd.SplatU32x8(s.key[4]), simd.SplatU32x8(s.key[5]), simd.SplatU32x8(s.key[6]), simd.SplatU32x8(s.key[7])
+	c13, c14, c15 := simd.SplatU32x8(s.nonce[0]), simd.SplatU32x8(s.nonce[1]), simd.SplatU32x8(s.nonce[2])
+	eight := simd.SplatU32x8(8)
+	c12 := simd.SplatU32x8(s.counter) + simd.U32x8{0, 1, 2, 3, 4, 5, 6, 7}
+	i := 0
+	for ; i+8*blockSize <= len(src); i += 8 * blockSize {
+		x0, x1, x2, x3 := c0, c1, c2, c3
+		x4, x5, x6, x7 := c4, c5, c6, c7
+		x8, x9, x10, x11 := c8, c9, c10, c11
+		x12, x13, x14, x15 := c12, c13, c14, c15
+		for range 10 {
+			// Column round.
+			x0 += x4
+			x12 ^= x0
+			x12 = x12.AsU8x32().Lookup(by16).AsU32x8()
+			x8 += x12
+			x4 ^= x8
+			x4 = x4<<12 | x4>>20
+			x0 += x4
+			x12 ^= x0
+			x12 = x12.AsU8x32().Lookup(by8).AsU32x8()
+			x8 += x12
+			x4 ^= x8
+			x4 = x4<<7 | x4>>25
+			x1 += x5
+			x13 ^= x1
+			x13 = x13.AsU8x32().Lookup(by16).AsU32x8()
+			x9 += x13
+			x5 ^= x9
+			x5 = x5<<12 | x5>>20
+			x1 += x5
+			x13 ^= x1
+			x13 = x13.AsU8x32().Lookup(by8).AsU32x8()
+			x9 += x13
+			x5 ^= x9
+			x5 = x5<<7 | x5>>25
+			x2 += x6
+			x14 ^= x2
+			x14 = x14.AsU8x32().Lookup(by16).AsU32x8()
+			x10 += x14
+			x6 ^= x10
+			x6 = x6<<12 | x6>>20
+			x2 += x6
+			x14 ^= x2
+			x14 = x14.AsU8x32().Lookup(by8).AsU32x8()
+			x10 += x14
+			x6 ^= x10
+			x6 = x6<<7 | x6>>25
+			x3 += x7
+			x15 ^= x3
+			x15 = x15.AsU8x32().Lookup(by16).AsU32x8()
+			x11 += x15
+			x7 ^= x11
+			x7 = x7<<12 | x7>>20
+			x3 += x7
+			x15 ^= x3
+			x15 = x15.AsU8x32().Lookup(by8).AsU32x8()
+			x11 += x15
+			x7 ^= x11
+			x7 = x7<<7 | x7>>25
+
+			// Diagonal round.
+			x0 += x5
+			x15 ^= x0
+			x15 = x15.AsU8x32().Lookup(by16).AsU32x8()
+			x10 += x15
+			x5 ^= x10
+			x5 = x5<<12 | x5>>20
+			x0 += x5
+			x15 ^= x0
+			x15 = x15.AsU8x32().Lookup(by8).AsU32x8()
+			x10 += x15
+			x5 ^= x10
+			x5 = x5<<7 | x5>>25
+			x1 += x6
+			x12 ^= x1
+			x12 = x12.AsU8x32().Lookup(by16).AsU32x8()
+			x11 += x12
+			x6 ^= x11
+			x6 = x6<<12 | x6>>20
+			x1 += x6
+			x12 ^= x1
+			x12 = x12.AsU8x32().Lookup(by8).AsU32x8()
+			x11 += x12
+			x6 ^= x11
+			x6 = x6<<7 | x6>>25
+			x2 += x7
+			x13 ^= x2
+			x13 = x13.AsU8x32().Lookup(by16).AsU32x8()
+			x8 += x13
+			x7 ^= x8
+			x7 = x7<<12 | x7>>20
+			x2 += x7
+			x13 ^= x2
+			x13 = x13.AsU8x32().Lookup(by8).AsU32x8()
+			x8 += x13
+			x7 ^= x8
+			x7 = x7<<7 | x7>>25
+			x3 += x4
+			x14 ^= x3
+			x14 = x14.AsU8x32().Lookup(by16).AsU32x8()
+			x9 += x14
+			x4 ^= x9
+			x4 = x4<<12 | x4>>20
+			x3 += x4
+			x14 ^= x3
+			x14 = x14.AsU8x32().Lookup(by8).AsU32x8()
+			x9 += x14
+			x4 ^= x9
+			x4 = x4<<7 | x4>>25
+		}
+		x0 += c0
+		x1 += c1
+		x2 += c2
+		x3 += c3
+		x4 += c4
+		x5 += c5
+		x6 += c6
+		x7 += c7
+		x8 += c8
+		x9 += c9
+		x10 += c10
+		x11 += c11
+		x12 += c12
+		x13 += c13
+		x14 += c14
+		x15 += c15
+		s8, d8 := src[i:i+8*blockSize], dst[i:i+8*blockSize]
+		xorWords8(d8, s8, &x0, &x1, &x2, &x3)
+		xorWords8(d8[16:], s8[16:], &x4, &x5, &x6, &x7)
+		xorWords8(d8[32:], s8[32:], &x8, &x9, &x10, &x11)
+		xorWords8(d8[48:], s8[48:], &x12, &x13, &x14, &x15)
+		c12 += eight
+		s.counter += 8
+	}
+	return i
+}

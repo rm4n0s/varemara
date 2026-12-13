@@ -53,7 +53,7 @@ Free zeroes nothing, here as in Go: a program that minds overwrites the variable
 
 ## SIMD
 
-Nothing of its own: ChaCha20 and Poly1305 are the candidates. Go's assembly for amd64 does both in one loop over the text, which saves reading it twice.
+Nothing of its own: the package calls ChaCha20 and Poly1305, which have their versions with vectors (step 25.9, the `PORT.md` of each). Go's assembly for amd64 does both in one loop over the text, which saves reading it twice; that loop is not here. `simd_test.vare` runs the vectors of this package with AVX2 hidden.
 
 ## Tests
 

@@ -29,6 +29,16 @@ import (
 	"time"
 )
 
+// Go's TestMain does this: the preference of the cipher suites depends on the
+// processor, and the tests, the recordings among them, are written for a server
+// without instructions for AES.
+var withoutAES = forgetAES()
+
+func forgetAES() bool {
+	hasAESGCMHardwareSupport = false
+	return true
+}
+
 // goRandomHex is the start of the random stream of Go's tests, which is the one
 // of math/rand/v2.NewChaCha8 with a seed of zeros
 // (testing/cryptotest.SetGlobalRandom(t, 0)), made with Go 1.27.3.

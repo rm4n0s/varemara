@@ -66,7 +66,8 @@ Free zeroes nothing, here as in Go. A program that minds what a key leaves in me
 ## SIMD
 
 - For AES: `std/crypto/internal/aes/PORT.md` and `std/crypto/internal/aes/gcm/PORT.md`.
-- The modes over another cipher call `Encrypt` of an interface for each block and gain nothing. What they xor goes through `subtle.XORBytes`, which is a candidate itself.
+- The modes over another cipher call `Encrypt` of an interface for each block and gain nothing. What they xor goes through `subtle.XORBytes`, which has a version with vectors from 512 bytes on (step 25.9); no mode gives it that much at once but CTR, whose buffer is 512 bytes.
+- With AES the modes of `crypto/internal/aes` and `gcm` have their versions (step 25.9). `simd_test.vare` runs the vectors of this package with the instructions hidden.
 
 ## Tests
 

@@ -46,7 +46,7 @@ func (c *CBCEncrypter) CryptBlocks(dst, src []byte) {
 	if len(src) == 0 {
 		return
 	}
-	cryptBlocksEncGeneric(&c.b, &c.iv, dst, src)
+	cryptBlocksEnc(&c.b, &c.iv, dst, src)
 }
 
 // SetIV begins another chain with the given initialization vector.
@@ -109,7 +109,7 @@ func (c *CBCDecrypter) CryptBlocks(dst, src []byte) {
 	if len(src) == 0 {
 		return
 	}
-	cryptBlocksDecGeneric(&c.b, &c.iv, dst, src)
+	cryptBlocksDec(&c.b, &c.iv, dst, src)
 }
 
 // SetIV begins another chain with the given initialization vector.

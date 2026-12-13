@@ -38,12 +38,16 @@ No function takes memory.
 
 ## SIMD
 
-Go has assembly for `XORBytes`: `xor_amd64.s`, `xor_arm64.s`, `xor_loong64.s`, `xor_ppc64x.s`, `xor_riscv64.s`.
+The versions with vectors (step 25.9) are in `std/crypto/internal/subtle/simd.vare`; the ported code of each keeps its body under its name with the suffix `Generic`, and is what runs with `-no-simd` and below the length in the table. `docs/SIMD.md` has the numbers. Go has assembly for `XORBytes` (`xor_amd64.s`, `xor_arm64.s`, `xor_loong64.s`, `xor_ppc64x.s`, `xor_riscv64.s`) and for none of the others; all three are written anew.
 
-- `XORBytes` (`xorBytes` of `crypto/internal/subtle`): 16 or 32 bytes at a time, loaded from any address. Every stream cipher and every mode of a block cipher ends in it.
-- `ConstantTimeCompare`: the or of the differences of 16 or 32 bytes, then of its parts. It stays constant in time, since it reads everything.
-- `ConstantTimeCopy`: a blend with one mask for all bytes.
-- `ConstantTimeLessOrEqBytes` (of `crypto/internal/subtle`) passes a borrow from word to word: no vectors.
+| Ported function | With vectors | From |
+|---|---|---|
+| `XORBytes` (`xorBytesGeneric` of `crypto/internal/subtle`) | `xorBytesVector`: 16 bytes at a time, loaded from any address, the last 16 made before anything is written | 1024 bytes: below, gcc makes vectors of the ported loop of words itself. A version with 32 bytes and AVX2 was not faster |
+| `ConstantTimeCompare` | `compare16`: the or of the differences of 16 bytes, then of the parts of that, without a comparison | 32 bytes |
+| `ConstantTimeCopy` | `copy16`: one mask, all ones or all zeros, for all bytes. Slices that overlap in part are the ported loop's | 32 bytes |
+
+- **Constant time.** No branch and no index of the three depends on a byte or on `v`: the branches are on the lengths and, for the check of an overlap, on the addresses.
+- `ConstantTimeLessOrEqBytes` (of `crypto/internal/subtle`) has no version: a borrow goes from word to word (`docs/SIMD.md`, "Step 25.9: without a version").
 
 ## Tests
 

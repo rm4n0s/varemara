@@ -1181,9 +1181,10 @@ func TestSNIGivenOnFailure(t *testing.T) {
 	}
 }
 
-// TestAESCipherReordering is Go's test, with the cases whose outcome a server
-// without AES in its processor has: this package has no other.
+// TestAESCipherReordering is Go's test.
 func TestAESCipherReordering(t *testing.T) {
+	saved := hasAESGCMHardwareSupport
+	defer func() { hasAESGCMHardwareSupport = saved }()
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -1199,16 +1200,22 @@ func TestAESCipherReordering(t *testing.T) {
 		clientCiphers []uint16
 		serverCiphers []uint16
 		want          uint16
+		serverHasAES  bool
 	}{
-		{"client doesn't have hardware AES (pick ChaCha)", []uint16{chacha, aes128, cbc}, nil, chacha},
-		{"client prefers AES-GCM, server doesn't have hardware AES (pick ChaCha)", []uint16{aes128, chacha, cbc}, nil, chacha},
-		{"client prefers AES-GCM and doesn't support ChaCha (pick AES-GCM)", []uint16{aes128, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, cbc}, nil, aes128},
-		{"client prefers AES-GCM and AES-CBC over ChaCha (pick ChaCha)", []uint16{aes128, cbc, chacha}, nil, chacha},
-		{"client prefers AES-GCM over ChaCha and sends GREASE (pick ChaCha)", []uint16{0x0A0A, aes128, chacha, cbc}, nil, chacha},
-		{"server has no ChaCha (AES-GCM)", []uint16{aes256, chacha, aes128}, []uint16{aes256, aes128}, aes128},
-		{"client prefers AES-GCM, server takes no AES (pick ChaCha)", []uint16{aes128, chacha, cbc}, []uint16{chacha}, chacha},
+		{"client doesn't have hardware AES (pick ChaCha)", []uint16{chacha, aes128, cbc}, nil, chacha, false},
+		{"client prefers AES-GCM, server doesn't have hardware AES (pick ChaCha)", []uint16{aes128, chacha, cbc}, nil, chacha, false},
+		{"client prefers AES-GCM and doesn't support ChaCha (pick AES-GCM)", []uint16{aes128, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, cbc}, nil, aes128, false},
+		{"client prefers AES-GCM and AES-CBC over ChaCha (pick ChaCha)", []uint16{aes128, cbc, chacha}, nil, chacha, false},
+		{"client prefers AES-GCM over ChaCha and sends GREASE (pick ChaCha)", []uint16{0x0A0A, aes128, chacha, cbc}, nil, chacha, false},
+		{"server has no ChaCha (AES-GCM)", []uint16{aes256, chacha, aes128}, []uint16{aes256, aes128}, aes128, false},
+		{"client prefers AES-GCM, server takes no AES (pick ChaCha)", []uint16{aes128, chacha, cbc}, []uint16{chacha}, chacha, false},
+		{"server has hardware AES, client doesn't (pick ChaCha)", []uint16{chacha, aes128, cbc}, nil, chacha, true},
+		{"client prefers AES-GCM, server has hardware AES (pick AES-GCM)", []uint16{aes128, chacha, cbc}, nil, aes128, true},
+		{"client prefers AES-GCM and sends GREASE, server has hardware AES (pick AES-GCM)", []uint16{0x0A0A, aes128, chacha, cbc}, nil, aes128, true},
+		{"client prefers AES-GCM, server has hardware but doesn't support AES (pick ChaCha)", []uint16{aes128, chacha, cbc}, []uint16{chacha}, chacha, true},
 	}
 	for _, test := range tests {
+		hasAESGCMHardwareSupport = test.serverHasAES
 		var conn discardConn
 		config := Config{CipherSuites: test.serverCiphers}
 		server := Server(&conn, &config)

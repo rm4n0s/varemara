@@ -1,0 +1,194 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, the function blockSHANI of
+// src/crypto/sha1/sha1block_amd64.s, which src/crypto/sha1/_asm/
+// sha1block_amd64_shani.go writes, after S. Gulley et al., "New Instructions
+// Supporting the Secure Hash Algorithm on Intel Architecture Processors"
+// (2013).
+
+// SHA-1 with the instructions of the processor for it (SPEC §17.4): one of
+// them does four rounds, and two make the words of the message.
+//
+// Constant time: the instructions take the same time for every value, no table
+// is read, and no branch and no index depends on the message or on the state.
+// The one branch is on the number of blocks.
+
+package sha1
+
+import "simd"
+
+// blockSHANI is blockGeneric.
+//
+// Constant time: the loop counts the blocks; the places in p are fixed.
+//vare:cpu sha,ssse3
+func blockSHANI(dig *Digest, p []byte) {
+	// In the vectors of the instructions the first word has the index 3.
+	abcd := simd.U32x4{dig.h[3], dig.h[2], dig.h[1], dig.h[0]}
+	e0 := simd.U32x4{0, 0, 0, dig.h[4]}
+	// The 16 bytes of 4 words of the message, the last first.
+	turn := simd.U8x16{15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}
+	for len(p) >= chunk {
+		abcdSave, eSave := abcd, e0
+
+		// Rounds 0-3.
+		m0 := simd.LoadU8x16(p).Lookup(turn).AsU32x4()
+		e0 += m0
+		e1 := abcd
+		abcd = simd.SHA1Rounds4(abcd, e0, 0)
+
+		// Rounds 4-7.
+		m1 := simd.LoadU8x16(p[16:]).Lookup(turn).AsU32x4()
+		e1 = simd.SHA1NextE(e1, m1)
+		e0 = abcd
+		abcd = simd.SHA1Rounds4(abcd, e1, 0)
+		m0 = simd.SHA1Msg1(m0, m1)
+
+		// Rounds 8-11.
+		m2 := simd.LoadU8x16(p[32:]).Lookup(turn).AsU32x4()
+		e0 = simd.SHA1NextE(e0, m2)
+		e1 = abcd
+		abcd = simd.SHA1Rounds4(abcd, e0, 0)
+		m1 = simd.SHA1Msg1(m1, m2)
+		m0 ^= m2
+
+		// Rounds 12-15.
+		m3 := simd.LoadU8x16(p[48:]).Lookup(turn).AsU32x4()
+		e1 = simd.SHA1NextE(e1, m3)
+		e0 = abcd
+		m0 = simd.SHA1Msg2(m0, m3)
+		abcd = simd.SHA1Rounds4(abcd, e1, 0)
+		m2 = simd.SHA1Msg1(m2, m3)
+		m1 ^= m3
+
+		// Rounds 16-19.
+		e0 = simd.SHA1NextE(e0, m0)
+		e1 = abcd
+		m1 = simd.SHA1Msg2(m1, m0)
+		abcd = simd.SHA1Rounds4(abcd, e0, 0)
+		m3 = simd.SHA1Msg1(m3, m0)
+		m2 ^= m0
+
+		// Rounds 20-23.
+		e1 = simd.SHA1NextE(e1, m1)
+		e0 = abcd
+		m2 = simd.SHA1Msg2(m2, m1)
+		abcd = simd.SHA1Rounds4(abcd, e1, 1)
+		m0 = simd.SHA1Msg1(m0, m1)
+		m3 ^= m1
+
+		// Rounds 24-27.
+		e0 = simd.SHA1NextE(e0, m2)
+		e1 = abcd
+		m3 = simd.SHA1Msg2(m3, m2)
+		abcd = simd.SHA1Rounds4(abcd, e0, 1)
+		m1 = simd.SHA1Msg1(m1, m2)
+		m0 ^= m2
+
+		// Rounds 28-31.
+		e1 = simd.SHA1NextE(e1, m3)
+		e0 = abcd
+		m0 = simd.SHA1Msg2(m0, m3)
+		abcd = simd.SHA1Rounds4(abcd, e1, 1)
+		m2 = simd.SHA1Msg1(m2, m3)
+		m1 ^= m3
+
+		// Rounds 32-35.
+		e0 = simd.SHA1NextE(e0, m0)
+		e1 = abcd
+		m1 = simd.SHA1Msg2(m1, m0)
+		abcd = simd.SHA1Rounds4(abcd, e0, 1)
+		m3 = simd.SHA1Msg1(m3, m0)
+		m2 ^= m0
+
+		// Rounds 36-39.
+		e1 = simd.SHA1NextE(e1, m1)
+		e0 = abcd
+		m2 = simd.SHA1Msg2(m2, m1)
+		abcd = simd.SHA1Rounds4(abcd, e1, 1)
+		m0 = simd.SHA1Msg1(m0, m1)
+		m3 ^= m1
+
+		// Rounds 40-43.
+		e0 = simd.SHA1NextE(e0, m2)
+		e1 = abcd
+		m3 = simd.SHA1Msg2(m3, m2)
+		abcd = simd.SHA1Rounds4(abcd, e0, 2)
+		m1 = simd.SHA1Msg1(m1, m2)
+		m0 ^= m2
+
+		// Rounds 44-47.
+		e1 = simd.SHA1NextE(e1, m3)
+		e0 = abcd
+		m0 = simd.SHA1Msg2(m0, m3)
+		abcd = simd.SHA1Rounds4(abcd, e1, 2)
+		m2 = simd.SHA1Msg1(m2, m3)
+		m1 ^= m3
+
+		// Rounds 48-51.
+		e0 = simd.SHA1NextE(e0, m0)
+		e1 = abcd
+		m1 = simd.SHA1Msg2(m1, m0)
+		abcd = simd.SHA1Rounds4(abcd, e0, 2)
+		m3 = simd.SHA1Msg1(m3, m0)
+		m2 ^= m0
+
+		// Rounds 52-55.
+		e1 = simd.SHA1NextE(e1, m1)
+		e0 = abcd
+		m2 = simd.SHA1Msg2(m2, m1)
+		abcd = simd.SHA1Rounds4(abcd, e1, 2)
+		m0 = simd.SHA1Msg1(m0, m1)
+		m3 ^= m1
+
+		// Rounds 56-59.
+		e0 = simd.SHA1NextE(e0, m2)
+		e1 = abcd
+		m3 = simd.SHA1Msg2(m3, m2)
+		abcd = simd.SHA1Rounds4(abcd, e0, 2)
+		m1 = simd.SHA1Msg1(m1, m2)
+		m0 ^= m2
+
+		// Rounds 60-63.
+		e1 = simd.SHA1NextE(e1, m3)
+		e0 = abcd
+		m0 = simd.SHA1Msg2(m0, m3)
+		abcd = simd.SHA1Rounds4(abcd, e1, 3)
+		m2 = simd.SHA1Msg1(m2, m3)
+		m1 ^= m3
+
+		// Rounds 64-67.
+		e0 = simd.SHA1NextE(e0, m0)
+		e1 = abcd
+		m1 = simd.SHA1Msg2(m1, m0)
+		abcd = simd.SHA1Rounds4(abcd, e0, 3)
+		m3 = simd.SHA1Msg1(m3, m0)
+		m2 ^= m0
+
+		// Rounds 68-71.
+		e1 = simd.SHA1NextE(e1, m1)
+		e0 = abcd
+		m2 = simd.SHA1Msg2(m2, m1)
+		abcd = simd.SHA1Rounds4(abcd, e1, 3)
+		m3 ^= m1
+
+		// Rounds 72-75.
+		e0 = simd.SHA1NextE(e0, m2)
+		e1 = abcd
+		m3 = simd.SHA1Msg2(m3, m2)
+		abcd = simd.SHA1Rounds4(abcd, e0, 3)
+
+		// Rounds 76-79.
+		e1 = simd.SHA1NextE(e1, m3)
+		e0 = abcd
+		abcd = simd.SHA1Rounds4(abcd, e1, 3)
+
+		// Add the state of before.
+		e0 = simd.SHA1NextE(e0, eSave)
+		abcd += abcdSave
+
+		p = p[chunk:]
+	}
+	dig.h[0], dig.h[1], dig.h[2], dig.h[3], dig.h[4] = abcd[3], abcd[2], abcd[1], abcd[0], e0[3]
+}

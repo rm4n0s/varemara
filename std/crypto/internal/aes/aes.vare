@@ -76,7 +76,7 @@ func New(key []byte) Block cant InvalidKeySize {
 	default:
 		fail InvalidKeySize("crypto/aes: invalid key size", size: len(key))
 	}
-	expandKeyGeneric(&c, key)
+	expandKey(&c, key)
 	return c
 }
 
@@ -99,7 +99,7 @@ func (c *Block) Encrypt(dst, src []byte) {
 	if alias.InexactOverlap(dst[:BlockSize], src[:BlockSize]) {
 		panic("crypto/aes: invalid buffer overlap")
 	}
-	encryptBlockGeneric(c, dst, src)
+	encryptBlock(c, dst, src)
 }
 
 // Decrypt decrypts the first block of src into dst. The two overlap entirely or
@@ -115,7 +115,7 @@ func (c *Block) Decrypt(dst, src []byte) {
 	if alias.InexactOverlap(dst[:BlockSize], src[:BlockSize]) {
 		panic("crypto/aes: invalid buffer overlap")
 	}
-	decryptBlockGeneric(c, dst, src)
+	decryptBlock(c, dst, src)
 }
 
 // EncryptBlockInternal applies the AES encryption function to one block.
@@ -123,5 +123,5 @@ func (c *Block) Decrypt(dst, src []byte) {
 // It checks nothing: it is an internal function meant only for the gcm package.
 func EncryptBlockInternal(c *Block, dst, src []byte) {
 	CheckMade(c)
-	encryptBlockGeneric(c, dst, src)
+	encryptBlock(c, dst, src)
 }

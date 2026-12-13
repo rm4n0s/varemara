@@ -1,0 +1,168 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, the function blockSHANI of
+// src/crypto/internal/fips140/sha256/sha256block_amd64.s, which
+// _asm/sha256block_amd64_shani.go beside it writes, after S. Gulley et al.,
+// "New Instructions Supporting the Secure Hash Algorithm on Intel Architecture
+// Processors" (2013).
+
+// SHA-256 with the instructions of the processor for it (SPEC §17.4): one of
+// them does two rounds, and two make the words of the message.
+//
+// Constant time: the instructions take the same time for every value, the
+// table _K is read in its order, and no branch and no index depends on the
+// message or on the state. The one branch is on the number of blocks.
+
+package sha256
+
+import "simd"
+
+// blockSHANI is blockGeneric.
+//
+// Constant time: the loop counts the blocks; the places in _K and in p are
+// fixed.
+//vare:cpu sha,ssse3
+func blockSHANI(dig *Digest, p []byte) {
+	// The state as the instructions take it: the words a, b, e, f from the
+	// index 3 down, and c, d, g, h.
+	abef := simd.U32x4{dig.h[5], dig.h[4], dig.h[1], dig.h[0]}
+	cdgh := simd.U32x4{dig.h[7], dig.h[6], dig.h[3], dig.h[2]}
+	// The bytes of each word of the message turned about.
+	turn := simd.U8x16{3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12}
+	// Where a word of the message is put together out of two vectors: the
+	// words 1, 2 and 3 of the one and the word 0 of the other.
+	last := simd.U32x4{0, 0, 0, 1}.Eq(simd.SplatU32x4(1))
+	for len(p) >= chunk {
+		abefSave, cdghSave := abef, cdgh
+
+		// Rounds 0-3.
+		m0 := simd.LoadU8x16(p).Lookup(turn).AsU32x4()
+		wk := m0 + simd.LoadU32x4(_K[0:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+
+		// Rounds 4-7.
+		m1 := simd.LoadU8x16(p[16:]).Lookup(turn).AsU32x4()
+		wk = m1 + simd.LoadU32x4(_K[4:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m0 = simd.SHA256Msg1(m0, m1)
+
+		// Rounds 8-11.
+		m2 := simd.LoadU8x16(p[32:]).Lookup(turn).AsU32x4()
+		wk = m2 + simd.LoadU32x4(_K[8:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m1 = simd.SHA256Msg1(m1, m2)
+
+		// Rounds 12-15.
+		m3 := simd.LoadU8x16(p[48:]).Lookup(turn).AsU32x4()
+		wk = m3 + simd.LoadU32x4(_K[12:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m0 += last.Select(m3.Permute(0, 0, 0, 0), m2.Permute(1, 2, 3, 3))
+		m0 = simd.SHA256Msg2(m0, m3)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m2 = simd.SHA256Msg1(m2, m3)
+
+		// Rounds 16-19.
+		wk = m0 + simd.LoadU32x4(_K[16:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m1 += last.Select(m0.Permute(0, 0, 0, 0), m3.Permute(1, 2, 3, 3))
+		m1 = simd.SHA256Msg2(m1, m0)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m3 = simd.SHA256Msg1(m3, m0)
+
+		// Rounds 20-23.
+		wk = m1 + simd.LoadU32x4(_K[20:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m2 += last.Select(m1.Permute(0, 0, 0, 0), m0.Permute(1, 2, 3, 3))
+		m2 = simd.SHA256Msg2(m2, m1)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m0 = simd.SHA256Msg1(m0, m1)
+
+		// Rounds 24-27.
+		wk = m2 + simd.LoadU32x4(_K[24:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m3 += last.Select(m2.Permute(0, 0, 0, 0), m1.Permute(1, 2, 3, 3))
+		m3 = simd.SHA256Msg2(m3, m2)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m1 = simd.SHA256Msg1(m1, m2)
+
+		// Rounds 28-31.
+		wk = m3 + simd.LoadU32x4(_K[28:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m0 += last.Select(m3.Permute(0, 0, 0, 0), m2.Permute(1, 2, 3, 3))
+		m0 = simd.SHA256Msg2(m0, m3)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m2 = simd.SHA256Msg1(m2, m3)
+
+		// Rounds 32-35.
+		wk = m0 + simd.LoadU32x4(_K[32:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m1 += last.Select(m0.Permute(0, 0, 0, 0), m3.Permute(1, 2, 3, 3))
+		m1 = simd.SHA256Msg2(m1, m0)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m3 = simd.SHA256Msg1(m3, m0)
+
+		// Rounds 36-39.
+		wk = m1 + simd.LoadU32x4(_K[36:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m2 += last.Select(m1.Permute(0, 0, 0, 0), m0.Permute(1, 2, 3, 3))
+		m2 = simd.SHA256Msg2(m2, m1)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m0 = simd.SHA256Msg1(m0, m1)
+
+		// Rounds 40-43.
+		wk = m2 + simd.LoadU32x4(_K[40:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m3 += last.Select(m2.Permute(0, 0, 0, 0), m1.Permute(1, 2, 3, 3))
+		m3 = simd.SHA256Msg2(m3, m2)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m1 = simd.SHA256Msg1(m1, m2)
+
+		// Rounds 44-47.
+		wk = m3 + simd.LoadU32x4(_K[44:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m0 += last.Select(m3.Permute(0, 0, 0, 0), m2.Permute(1, 2, 3, 3))
+		m0 = simd.SHA256Msg2(m0, m3)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m2 = simd.SHA256Msg1(m2, m3)
+
+		// Rounds 48-51.
+		wk = m0 + simd.LoadU32x4(_K[48:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m1 += last.Select(m0.Permute(0, 0, 0, 0), m3.Permute(1, 2, 3, 3))
+		m1 = simd.SHA256Msg2(m1, m0)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+		m3 = simd.SHA256Msg1(m3, m0)
+
+		// Rounds 52-55.
+		wk = m1 + simd.LoadU32x4(_K[52:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m2 += last.Select(m1.Permute(0, 0, 0, 0), m0.Permute(1, 2, 3, 3))
+		m2 = simd.SHA256Msg2(m2, m1)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+
+		// Rounds 56-59.
+		wk = m2 + simd.LoadU32x4(_K[56:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		m3 += last.Select(m2.Permute(0, 0, 0, 0), m1.Permute(1, 2, 3, 3))
+		m3 = simd.SHA256Msg2(m3, m2)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+
+		// Rounds 60-63.
+		wk = m3 + simd.LoadU32x4(_K[60:])
+		cdgh = simd.SHA256Rounds2(cdgh, abef, wk)
+		abef = simd.SHA256Rounds2(abef, cdgh, wk.Permute(2, 3, 0, 1))
+
+		// Add the state of before.
+		abef += abefSave
+		cdgh += cdghSave
+
+		p = p[chunk:]
+	}
+	dig.h[0], dig.h[1], dig.h[4], dig.h[5] = abef[3], abef[2], abef[1], abef[0]
+	dig.h[2], dig.h[3], dig.h[6], dig.h[7] = cdgh[3], cdgh[2], cdgh[1], cdgh[0]
+}

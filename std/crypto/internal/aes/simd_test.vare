@@ -1,0 +1,254 @@
+package aes
+
+import (
+	"cpu"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The functions with the instructions for AES against the ported ones (SPEC
+// §17.4). On a processor without the instructions both sides of each test are
+// the ported code.
+
+// hidden runs f as on a processor without the instructions.
+func hidden(f func()) {
+	defer cpu.Restore(cpu.Hide(cpu.AES))
+	f()
+}
+
+var keySizes = []int{16, 24, 32}
+
+// testBlock returns a cipher with a key that the seed makes.
+func testBlock(size, seed int) Block {
+	var key [32]byte
+	for i := range key {
+		key[i] = byte(seed*31 + i*i*7 + i)
+	}
+	c, _ := New(key[:size])
+	return c
+}
+
+// The two key expansions make the same words.
+func TestExpandKeySIMD(t *testing.T) {
+	for _, size := range keySizes {
+		for seed := range 300 {
+			c := testBlock(size, seed)
+			var d Block
+			hidden(func() { d = testBlock(size, seed) })
+			if c.rounds != d.rounds {
+				t.Fatalf("%d, %d: %d rounds and %d", size, seed, c.rounds, d.rounds)
+			}
+			for i := range c.roundKeysSize() {
+				if c.enc[i] != d.enc[i] || c.dec[i] != d.dec[i] {
+					t.Fatalf("%d, %d: word %d is %08x, %08x and %08x, %08x", size, seed, i, c.enc[i], c.dec[i], d.enc[i], d.dec[i])
+				}
+			}
+		}
+	}
+}
+
+// blocks runs f over the whole blocks at the start of data with each size of
+// key and returns a hash of what it left.
+func blocks(data []byte, f func(c *Block, p []byte)) uint64 {
+	p := data[:len(data)-len(data)%BlockSize]
+	h := uint64(0)
+	for _, size := range keySizes {
+		c := testBlock(size, len(data))
+		f(&c, p)
+		h = h*31 + simdtest.Hash(p)
+	}
+	return h
+}
+
+// pairBlocks compares f with the instructions and without.
+func pairBlocks(t *testing.T, f func(c *Block, p []byte)) {
+	simdtest.Pair(t, func(data []byte) uint64 { return blocks(data, f) }, func(data []byte) uint64 {
+		var h uint64
+		hidden(func() { h = blocks(data, f) })
+		return h
+	})
+}
+
+func TestEncryptDecryptSIMD(t *testing.T) {
+	pairBlocks(t, func(c *Block, p []byte) {
+		for i := 0; i < len(p); i += BlockSize {
+			c.Encrypt(p[i:], p[i:])
+		}
+	})
+	pairBlocks(t, func(c *Block, p []byte) {
+		for i := 0; i < len(p); i += BlockSize {
+			c.Decrypt(p[i:], p[i:])
+		}
+	})
+}
+
+func TestCBCSIMD(t *testing.T) {
+	iv := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+	// In place, the initialization vector of the next call in the data.
+	pairBlocks(t, func(c *Block, p []byte) {
+		e := NewCBCEncrypter(c, iv)
+		e.CryptBlocks(p, p)
+		e.CryptBlocks(p, p)
+	})
+	pairBlocks(t, func(c *Block, p []byte) {
+		d := NewCBCDecrypter(c, iv)
+		d.CryptBlocks(p, p)
+		d.CryptBlocks(p, p)
+	})
+	// And apart.
+	pairBlocks(t, func(c *Block, p []byte) {
+		out := make([]byte, len(p), context.temp)
+		d := NewCBCDecrypter(c, iv)
+		d.CryptBlocks(out, p)
+		e := NewCBCEncrypter(c, iv)
+		e.CryptBlocks(p, out)
+		d.CryptBlocks(out, p)
+		copy(p, out)
+	})
+}
+
+// counterIV returns an initialization vector whose counter carries from one
+// half into the other one, and from the other one out, at the given block.
+func counterIV(which int) [BlockSize]byte {
+	var iv [BlockSize]byte
+	for i := range iv {
+		iv[i] = byte(i * 17)
+	}
+	if which > 0 {
+		for i := 8; i < BlockSize; i++ {
+			iv[i] = 0xFF
+		}
+		iv[15] = byte(256 - which)
+	}
+	if which > 4 {
+		for i := range 8 {
+			iv[i] = 0xFF
+		}
+	}
+	return iv
+}
+
+func TestCTRSIMD(t *testing.T) {
+	for _, which := range []int{0, 1, 3, 5, 9} {
+		iv := counterIV(which)
+		run := func(data []byte) uint64 {
+			h := uint64(0)
+			for _, size := range keySizes {
+				c := testBlock(size, len(data))
+				ctr := NewCTR(&c, iv[:])
+				// Two calls, so that the second one starts where the first
+				// ended, inside a block.
+				n := len(data) / 3
+				ctr.XORKeyStream(data[:n], data[:n])
+				ctr.XORKeyStream(data[n:], data[n:])
+				h = h*31 + simdtest.Hash(data)
+			}
+			return h
+		}
+		simdtest.Pair(t, run, func(data []byte) uint64 {
+			var h uint64
+			hidden(func() { h = run(data) })
+			return h
+		})
+	}
+}
+
+// The known answers of FIPS 197 and of SP 800-38A with the instructions
+// hidden.
+func TestKnownAnswerGeneric(t *testing.T) {
+	defer cpu.Restore(cpu.Hide(cpu.AES))
+	TestKnownAnswer(t)
+	TestRoundToBlock(t)
+}
+
+// --- benchmarks ---
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"16", 16}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+var simdSink uint32
+
+func benchmarkBlocks(b *testing.B, f func(c *Block, p []byte)) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			c := testBlock(16, 1)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(&c, p)
+			}
+		})
+	}
+}
+
+func encryptAll(c *Block, p []byte) {
+	for i := 0; i < len(p); i += BlockSize {
+		c.Encrypt(p[i:], p[i:])
+	}
+}
+
+func decryptAll(c *Block, p []byte) {
+	for i := 0; i < len(p); i += BlockSize {
+		c.Decrypt(p[i:], p[i:])
+	}
+}
+
+func ctrAll(c *Block, p []byte) {
+	var iv [BlockSize]byte
+	ctr := NewCTR(c, iv[:])
+	ctr.XORKeyStream(p, p)
+}
+
+func cbcEncryptAll(c *Block, p []byte) {
+	var iv [BlockSize]byte
+	e := NewCBCEncrypter(c, iv[:])
+	e.CryptBlocks(p, p)
+}
+
+func cbcDecryptAll(c *Block, p []byte) {
+	var iv [BlockSize]byte
+	d := NewCBCDecrypter(c, iv[:])
+	d.CryptBlocks(p, p)
+}
+
+func benchmarkHidden(b *testing.B, f func(c *Block, p []byte)) {
+	defer cpu.Restore(cpu.Hide(cpu.AES))
+	benchmarkBlocks(b, f)
+}
+
+func BenchmarkEncrypt(b *testing.B)           { benchmarkBlocks(b, encryptAll) }
+func BenchmarkEncryptGeneric(b *testing.B)    { benchmarkHidden(b, encryptAll) }
+func BenchmarkDecrypt(b *testing.B)           { benchmarkBlocks(b, decryptAll) }
+func BenchmarkDecryptGeneric(b *testing.B)    { benchmarkHidden(b, decryptAll) }
+func BenchmarkCTR(b *testing.B)               { benchmarkBlocks(b, ctrAll) }
+func BenchmarkCTRGeneric(b *testing.B)        { benchmarkHidden(b, ctrAll) }
+func BenchmarkCBCEncrypt(b *testing.B)        { benchmarkBlocks(b, cbcEncryptAll) }
+func BenchmarkCBCEncryptGeneric(b *testing.B) { benchmarkHidden(b, cbcEncryptAll) }
+func BenchmarkCBCDecrypt(b *testing.B)        { benchmarkBlocks(b, cbcDecryptAll) }
+func BenchmarkCBCDecryptGeneric(b *testing.B) { benchmarkHidden(b, cbcDecryptAll) }
+
+func benchmarkNew(b *testing.B) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"AES-128", 16}, {"AES-256", 32}} {
+		b.Run(size.name, func(b *testing.B) {
+			for i := range b.N {
+				c := testBlock(size.n, i)
+				unsafe.Store(&simdSink, c.enc[9]^c.dec[9])
+			}
+		})
+	}
+}
+
+func BenchmarkExpandKey(b *testing.B) { benchmarkNew(b) }
+
+func BenchmarkExpandKeyGeneric(b *testing.B) {
+	defer cpu.Restore(cpu.Hide(cpu.AES))
+	benchmarkNew(b)
+}

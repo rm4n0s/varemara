@@ -1,0 +1,178 @@
+// Poly1305 with four blocks at once (SPEC §17.4), for a processor with AVX2.
+// Go has no assembly for this package that does so (sum_amd64.s takes one block
+// at a time); it is written anew after the method of Martin Goll and Shay
+// Gueron, "Vectorization of Poly1305 Message Authentication Code" (2015).
+//
+// The numbers modulo 2¹³⁰ - 5 are in five limbs of 26 bits, so that the
+// product of two limbs, and the sum of five such products, stays within 64
+// bits. Each of four lanes takes every fourth block and multiplies by r⁴; the
+// last time the lanes multiply by r⁴, r³, r² and r, and are added.
+//
+// Constant time: additions, multiplications of numbers of 64 bits, shifts and
+// masks. No table is read and no branch or index depends on the key, on the
+// sum or on the message; the branches are on the length.
+//
+// Without AVX2 the ported code runs: with the two lanes of SSE2 the loop was not
+// 1.5 times as fast (docs/SIMD.md).
+
+package poly1305
+
+import (
+	"cpu"
+	"simd"
+)
+
+// vectorFrom is the number of bytes from which four blocks are taken at once.
+const vectorFrom = 512
+
+// update is updateGeneric, with four blocks at once for long messages where
+// the processor has AVX2. It asks at every call, so that a test can hide it
+// (cpu.Hide).
+//
+// Constant time: the branches are on the length and the processor.
+func update(state *macState, msg []byte) {
+	if simd.Enabled() {
+		if len(msg) >= vectorFrom && cpu.Has(cpu.AVX2) {
+			n := len(msg) - len(msg)%(4*TagSize)
+			updateAVX2(state, msg[:n])
+			msg = msg[n:]
+		}
+	}
+	updateGeneric(state, msg)
+}
+
+const limbMask = 0x3ffffff
+
+// limbs returns the number lo + hi·2⁶⁴ + top·2¹²⁸ in limbs of 26 bits, the
+// lowest first.
+//
+// Constant time: shifts and masks.
+func limbs(lo, hi, top uint64) [5]uint64 {
+	return [5]uint64{
+		lo & limbMask,
+		lo >> 26 & limbMask,
+		(lo>>52 | hi<<12) & limbMask,
+		hi >> 14 & limbMask,
+		hi>>40 | top<<24,
+	}
+}
+
+// mul26 returns a·b modulo 2¹³⁰ - 5, partly reduced: each limb is below 2²⁷.
+//
+// Constant time: multiplications, additions, shifts and masks.
+func mul26(a, b [5]uint64) [5]uint64 {
+	s1, s2, s3, s4 := b[1]*5, b[2]*5, b[3]*5, b[4]*5
+	d0 := a[0]*b[0] + a[1]*s4 + a[2]*s3 + a[3]*s2 + a[4]*s1
+	d1 := a[0]*b[1] + a[1]*b[0] + a[2]*s4 + a[3]*s3 + a[4]*s2
+	d2 := a[0]*b[2] + a[1]*b[1] + a[2]*b[0] + a[3]*s4 + a[4]*s3
+	d3 := a[0]*b[3] + a[1]*b[2] + a[2]*b[1] + a[3]*b[0] + a[4]*s4
+	d4 := a[0]*b[4] + a[1]*b[3] + a[2]*b[2] + a[3]*b[1] + a[4]*b[0]
+	d1 += d0 >> 26
+	d2 += d1 >> 26
+	d3 += d2 >> 26
+	d4 += d3 >> 26
+	d0 = d0&limbMask + (d4>>26)*5
+	return [5]uint64{d0 & limbMask, d1&limbMask + d0>>26, d2 & limbMask, d3 & limbMask, d4 & limbMask}
+}
+
+// updateAVX2 is updateGeneric for a message of 64 bytes or more, a multiple of
+// 64. It leaves in state.h a number that is below 2·(2¹³⁰ - 5) and that
+// is the one of updateGeneric modulo 2¹³⁰ - 5.
+//
+// Constant time: the branches are on the length alone, the choice of the
+// powers for the last group among them.
+//vare:cpu avx2
+func updateAVX2(state *macState, msg []byte) {
+	r := limbs(state.r[0], state.r[1], 0)
+	r2 := mul26(r, r)
+	r3 := mul26(r2, r)
+	r4 := mul26(r2, r2)
+
+	q0, q1, q2, q3, q4 := simd.SplatU64x4(r4[0]), simd.SplatU64x4(r4[1]), simd.SplatU64x4(r4[2]), simd.SplatU64x4(r4[3]), simd.SplatU64x4(r4[4])
+	five := simd.SplatU64x4(5)
+	s1, s2, s3, s4 := q1*five, q2*five, q3*five, q4*five
+
+	// The sum so far goes into the first lane.
+	h := limbs(state.h[0], state.h[1], state.h[2])
+	h0 := simd.U64x4{h[0], 0, 0, 0}
+	h1 := simd.U64x4{h[1], 0, 0, 0}
+	h2 := simd.U64x4{h[2], 0, 0, 0}
+	h3 := simd.U64x4{h[3], 0, 0, 0}
+	h4 := simd.U64x4{h[4], 0, 0, 0}
+
+	mask := simd.SplatU64x4(limbMask)
+	// The bit behind the 16 bytes of a block, 2¹²⁸, in the last limb.
+	bit := simd.SplatU64x4(1 << 24)
+	firstTwo := simd.U64x4{1, 1, 0, 0}.Eq(simd.SplatU64x4(1))
+	for {
+		// The low and the high word of four blocks.
+		a := simd.LoadU8x32(msg).AsU64x4()
+		b := simd.LoadU8x32(msg[32:]).AsU64x4()
+		lo := firstTwo.Select(a.Permute(0, 2, 0, 2), b.Permute(0, 2, 0, 2))
+		hi := firstTwo.Select(a.Permute(1, 3, 1, 3), b.Permute(1, 3, 1, 3))
+		h0 += lo & mask
+		h1 += lo >> 26 & mask
+		h2 += (lo>>52 | hi<<12) & mask
+		h3 += hi >> 14 & mask
+		h4 += hi>>40 | bit
+		msg = msg[4*TagSize:]
+
+		last := len(msg) < 4*TagSize
+		if last {
+			q0 = simd.U64x4{r4[0], r3[0], r2[0], r[0]}
+			q1 = simd.U64x4{r4[1], r3[1], r2[1], r[1]}
+			q2 = simd.U64x4{r4[2], r3[2], r2[2], r[2]}
+			q3 = simd.U64x4{r4[3], r3[3], r2[3], r[3]}
+			q4 = simd.U64x4{r4[4], r3[4], r2[4], r[4]}
+			s1, s2, s3, s4 = q1*five, q2*five, q3*five, q4*five
+		}
+
+		d0 := h0*q0 + h1*s4 + h2*s3 + h3*s2 + h4*s1
+		d1 := h0*q1 + h1*q0 + h2*s4 + h3*s3 + h4*s2
+		d2 := h0*q2 + h1*q1 + h2*q0 + h3*s4 + h4*s3
+		d3 := h0*q3 + h1*q2 + h2*q1 + h3*q0 + h4*s4
+		d4 := h0*q4 + h1*q3 + h2*q2 + h3*q1 + h4*q0
+		d1 += d0 >> 26
+		h0 = d0 & mask
+		d2 += d1 >> 26
+		h1 = d1 & mask
+		d3 += d2 >> 26
+		h2 = d2 & mask
+		d4 += d3 >> 26
+		h3 = d3 & mask
+		c := d4 >> 26
+		h4 = d4 & mask
+		h0 += c + c<<2
+		h1 += h0 >> 26
+		h0 &= mask
+
+		if last {
+			break
+		}
+	}
+
+	// The sum of the lanes, carried until the limbs are of 26 bits again.
+	t0, t1, t2, t3, t4 := h0.Sum(), h1.Sum(), h2.Sum(), h3.Sum(), h4.Sum()
+	t1 += t0 >> 26
+	t0 &= limbMask
+	t2 += t1 >> 26
+	t1 &= limbMask
+	t3 += t2 >> 26
+	t2 &= limbMask
+	t4 += t3 >> 26
+	t3 &= limbMask
+	t0 += (t4 >> 26) * 5
+	t4 &= limbMask
+	t1 += t0 >> 26
+	t0 &= limbMask
+	t2 += t1 >> 26
+	t1 &= limbMask
+	t3 += t2 >> 26
+	t2 &= limbMask
+	t4 += t3 >> 26
+	t3 &= limbMask
+
+	state.h[0] = t0 | t1<<26 | t2<<52
+	state.h[1] = t2>>12 | t3<<14 | t4<<40
+	state.h[2] = t4 >> 24
+}

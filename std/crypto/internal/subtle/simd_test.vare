@@ -1,0 +1,229 @@
+package subtle
+
+import (
+	"crypto/internal/alias"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors against the ported code (SPEC §17.4). Each test
+// runs the two on the lengths 0 to 257 at 64 offsets and on random data.
+
+// pair splits the data in two halves.
+func pair(data []byte) (x, y []byte) {
+	n := len(data) / 2
+	return data[:n], data[n : 2*n]
+}
+
+// xorWays runs f with dst apart from x and y, then as x, then as y, then with
+// all three the same, and returns a hash of what it wrote.
+func xorWays(data []byte, f func(dst, x, y []byte)) uint64 {
+	x, y := pair(data)
+	if len(x) == 0 {
+		return 0
+	}
+	dst := make([]byte, len(x), context.temp)
+	f(dst, x, y)
+	h := simdtest.Hash(dst)
+	f(x, x, y)
+	h = h*31 + simdtest.Hash(x)
+	f(y, x, y)
+	h = h*31 + simdtest.Hash(y)
+	f(x, x, x)
+	return h*31 + simdtest.Hash(x)
+}
+
+// xorAll is XORBytes without its checks.
+func xorAll(dst, x, y []byte) { XORBytes(dst, x, y) }
+
+// xorVector runs xorBytesVector for every length that it takes, and not only
+// from xorFrom on.
+func xorVector(dst, x, y []byte) {
+	if len(dst) < 16 {
+		xorBytesGeneric(dst, x, y)
+		return
+	}
+	xorBytesVector(dst, x, y)
+}
+
+// xorPorted is XORBytes as it was ported, behind a function like xorAll, so
+// that a benchmark of either has the same calls.
+func xorPorted(dst, x, y []byte) { portedXORBytes(dst, x, y) }
+
+func portedXORBytes(dst, x, y []byte) int {
+	n := len(x)
+	if len(y) < n {
+		n = len(y)
+	}
+	if n == 0 {
+		return 0
+	}
+	if n > len(dst) {
+		panic("subtle.XORBytes: dst too short")
+	}
+	if alias.InexactOverlap(dst[:n], x[:n]) || alias.InexactOverlap(dst[:n], y[:n]) {
+		panic("subtle.XORBytes: invalid overlap")
+	}
+	xorBytesGeneric(dst[:n], x[:n], y[:n])
+	return n
+}
+
+func TestXORBytesSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 { return xorWays(data, xorAll) },
+		func(data []byte) uint64 { return xorWays(data, xorPorted) })
+	simdtest.Pair(t, func(data []byte) uint64 { return xorWays(data, xorVector) },
+		func(data []byte) uint64 { return xorWays(data, xorPorted) })
+}
+
+// compareWays runs f on slices that differ, on equal ones, and on ones that
+// differ in one bit of one byte, at each end and in the middle.
+func compareWays(data []byte, f func(x, y []byte) int) uint64 {
+	x, y := pair(data)
+	h := uint64(f(x, y))
+	copy(y, x)
+	h = h*31 + uint64(f(x, y))
+	n := len(x)
+	for _, i := range []int{0, n / 2, n - 17, n - 1} {
+		if i < 0 || i >= n {
+			continue
+		}
+		y[i] ^= 0x80
+		h = h*31 + uint64(f(x, y))
+		y[i] ^= 0x81
+		h = h*31 + uint64(f(x, y))
+		y[i] ^= 0x01
+	}
+	if n > 0 {
+		h = h*31 + uint64(f(x, y[:n-1]))
+	}
+	return h
+}
+
+func TestConstantTimeCompareSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 { return compareWays(data, ConstantTimeCompare) },
+		func(data []byte) uint64 { return compareWays(data, ConstantTimeCompareGeneric) })
+}
+
+// Every place of a difference, for the lengths around the vectors.
+func TestConstantTimeCompareEveryByte(t *testing.T) {
+	for _, n := range []int{1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 80, 127, 200} {
+		x := make([]byte, n, context.temp)
+		y := make([]byte, n, context.temp)
+		for i := range x {
+			x[i] = byte(i * 7)
+		}
+		copy(y, x)
+		if ConstantTimeCompare(x, y) != 1 {
+			t.Errorf("%d bytes: equal slices differ", n)
+		}
+		for i := range n {
+			for bit := range 8 {
+				y[i] ^= byte(1) << uint(bit)
+				if ConstantTimeCompare(x, y) != 0 {
+					t.Errorf("%d bytes: a difference at %d in bit %d is not seen", n, i, bit)
+				}
+				y[i] ^= byte(1) << uint(bit)
+			}
+		}
+	}
+}
+
+// copyWays runs f with a v of 0 and of 1, on slices apart, the same, and
+// overlapping in part.
+func copyWays(data []byte, f func(v int, x, y []byte)) uint64 {
+	x, y := pair(data)
+	f(0, x, y)
+	h := simdtest.Hash(x)*31 + simdtest.Hash(y)
+	f(1, x, y)
+	h = h*31 + simdtest.Hash(x)*31 + simdtest.Hash(y)
+	f(1, x, x)
+	f(0, y, y)
+	h = h*31 + simdtest.Hash(data)
+	if n := len(data); n > 3 {
+		f(1, data[:n-3], data[3:])
+		h = h*31 + simdtest.Hash(data)
+		f(1, data[1:], data[:n-1])
+		h = h*31 + simdtest.Hash(data)
+	}
+	return h
+}
+
+func TestConstantTimeCopySIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 { return copyWays(data, ConstantTimeCopy) },
+		func(data []byte) uint64 { return copyWays(data, ConstantTimeCopyGeneric) })
+}
+
+// --- benchmarks ---
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"512", 512}, {"1024", 1024}, {"65536", 65536}}
+
+var simdSink int
+
+func benchmarkXOR(b *testing.B, f func(dst, x, y []byte)) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			dst := make([]byte, size.n)
+			x := make([]byte, size.n)
+			y := make([]byte, size.n)
+			defer free(dst)
+			defer free(x)
+			defer free(y)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(dst, x, y)
+			}
+		})
+	}
+}
+
+func BenchmarkXORBytes(b *testing.B)        { benchmarkXOR(b, xorAll) }
+func BenchmarkXORBytesGeneric(b *testing.B) { benchmarkXOR(b, xorPorted) }
+
+func benchmarkCompare(b *testing.B, f func(x, y []byte) int) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			x := make([]byte, size.n)
+			y := make([]byte, size.n)
+			defer free(x)
+			defer free(y)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, f(x, y))
+			}
+		})
+	}
+}
+
+func BenchmarkConstantTimeCompare(b *testing.B) { benchmarkCompare(b, ConstantTimeCompare) }
+
+func BenchmarkConstantTimeCompareGeneric(b *testing.B) {
+	benchmarkCompare(b, ConstantTimeCompareGeneric)
+}
+
+func benchmarkCopy(b *testing.B, f func(v int, x, y []byte)) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			x := make([]byte, size.n)
+			y := make([]byte, size.n)
+			defer free(x)
+			defer free(y)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for i := range b.N {
+				f(i&1, x, y)
+			}
+		})
+	}
+}
+
+func BenchmarkConstantTimeCopy(b *testing.B) { benchmarkCopy(b, ConstantTimeCopy) }
+
+func BenchmarkConstantTimeCopyGeneric(b *testing.B) {
+	benchmarkCopy(b, ConstantTimeCopyGeneric)
+}

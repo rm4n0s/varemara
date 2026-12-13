@@ -1,0 +1,153 @@
+package crc32
+
+import (
+	"cpu"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// IEEE and Castagnoli with the multiplication without carries against slicing
+// by 8 (SPEC
+// §17.4). On a processor without the instruction both sides are the ported
+// code.
+
+const clmul = cpu.PCLMUL | cpu.PMULL
+
+// sums runs ChecksumIEEE and Update from several sums over data.
+func sums(data []byte) uint64 {
+	h := uint64(ChecksumIEEE(data))
+	for _, crc := range []uint32{1, 0x80000000, 0xFFFFFFFF, 0x12345678} {
+		h = h*31 + uint64(Update(crc, IEEETable, data))
+	}
+	return h
+}
+
+func TestIEEESIMD(t *testing.T) {
+	// The tables are made first: with the instruction hidden, a package that
+	// has not started yet would take slicing for good.
+	ieeeInitOnce()
+	simdtest.Pair(t, sums, func(data []byte) uint64 {
+		defer cpu.Restore(cpu.Hide(clmul))
+		return sums(data)
+	})
+}
+
+// sumsCastagnoli is sums for Castagnoli.
+func sumsCastagnoli(data []byte) uint64 {
+	tab := MakeTable(Castagnoli)
+	h := uint64(Checksum(data, tab))
+	for _, crc := range []uint32{1, 0x80000000, 0xFFFFFFFF, 0x12345678} {
+		h = h*31 + uint64(Update(crc, tab, data))
+	}
+	return h
+}
+
+func TestCastagnoliSIMD(t *testing.T) {
+	castagnoliInitOnce()
+	simdtest.Pair(t, sumsCastagnoli, func(data []byte) uint64 {
+		defer cpu.Restore(cpu.Hide(clmul))
+		return sumsCastagnoli(data)
+	})
+}
+
+// Castagnoli against the table of one byte at a time, which shares no constant
+// with the folding.
+func TestCastagnoliAgainstSimple(t *testing.T) {
+	castagnoliInitOnce()
+	tab := MakeTable(Castagnoli)
+	data := make([]byte, 16*40+7, context.temp)
+	for i := range data {
+		data[i] = byte(i*7 + i*i)
+	}
+	for n := range len(data) {
+		if got, want := Checksum(data[:n], tab), simpleUpdate(0, tab, data[:n]); got != want {
+			t.Errorf("%d bytes: %08x, want %08x", n, got, want)
+		}
+	}
+}
+
+// Every byte set, where the products are largest.
+func TestIEEEOnes(t *testing.T) {
+	ieeeInitOnce()
+	data := make([]byte, 16*40+7, context.temp)
+	for i := range data {
+		data[i] = 0xFF
+	}
+	var table slicing8Table
+	slicingPopulateTable(IEEE, &table)
+	for n := range len(data) {
+		for _, crc := range []uint32{0, 0xFFFFFFFF} {
+			if got, want := Update(crc, IEEETable, data[:n]), slicingUpdate(crc, &table, data[:n]); got != want {
+				t.Errorf("%d bytes from %08x: %08x, want %08x", n, crc, got, want)
+			}
+		}
+	}
+}
+
+// Go's vectors with the instruction hidden.
+func TestGoldenGeneric(t *testing.T) {
+	ieeeInitOnce()
+	defer cpu.Restore(cpu.Hide(clmul))
+	TestGolden(t)
+}
+
+// --- benchmarks ---
+
+var simdSizes = []struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+var simdSink uint32
+
+func benchmarkIEEE(b *testing.B) {
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, ChecksumIEEE(p))
+			}
+		})
+	}
+}
+
+func BenchmarkIEEE(b *testing.B) {
+	ieeeInitOnce()
+	benchmarkIEEE(b)
+}
+
+func BenchmarkIEEEGeneric(b *testing.B) {
+	ieeeInitOnce()
+	defer cpu.Restore(cpu.Hide(clmul))
+	benchmarkIEEE(b)
+}
+
+func benchmarkCastagnoli(b *testing.B) {
+	tab := MakeTable(Castagnoli)
+	for _, size := range simdSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&simdSink, Checksum(p, tab))
+			}
+		})
+	}
+}
+
+func BenchmarkCastagnoli(b *testing.B) {
+	castagnoliInitOnce()
+	benchmarkCastagnoli(b)
+}
+
+func BenchmarkCastagnoliGeneric(b *testing.B) {
+	castagnoliInitOnce()
+	defer cpu.Restore(cpu.Hide(clmul))
+	benchmarkCastagnoli(b)
+}

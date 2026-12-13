@@ -236,7 +236,7 @@ func (s *Cipher) XORKeyStream(dst, src []byte) {
 
 	full := len(src) - len(src)%bufSize
 	if full > 0 {
-		s.xorKeyStreamBlocksGeneric(dst[:full], src[:full])
+		s.xorKeyStreamBlocks(dst[:full], src[:full])
 	}
 	dst, src = dst[full:], src[full:]
 
@@ -245,7 +245,7 @@ func (s *Cipher) XORKeyStream(dst, src []byte) {
 	if len(src) > 0 {
 		s.buf = [bufSize]byte{}
 		copy(s.buf[:], src)
-		s.xorKeyStreamBlocksGeneric(s.buf[:], s.buf[:])
+		s.xorKeyStreamBlocks(s.buf[:], s.buf[:])
 		s.len = bufSize - copy(dst, s.buf[:])
 	}
 }

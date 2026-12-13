@@ -2900,3 +2900,19 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** They stay as they are: the threshold leaves out sizes that no program meets, and the rows below the mark are few and near it.
 
 **If you choose otherwise.** A threshold of 64 bytes for the two sums needs a version that is faster there, which gcc did not give; or they are deleted, and the 1.6 times through gcc and 2 to 4 through the others at the size of the literals with them.
+
+## 219. From which length a version with vectors has to be 1.5 times as fast (2026-12-13, step 25.9)
+
+**The question.** Rule 4 of M25 asks for 1.5 times the speed from 64 bytes on. Several versions of step 25.9 cannot reach it at 64 bytes: ChaCha20 has one block there and nothing to do side by side; gcc makes vectors of the ported loop of `XORBytes` itself, and the call is most of the time of either; Poly1305 first works out the powers of its key.
+
+**What I chose.** As in steps 25.3 to 25.8 (the question of step 25.8 is the same): such a version begins at the length from which it is 1.5 times as fast in all three backends, and below it the ported code runs, so nothing is slower. `XORBytes` from 1024 bytes, Poly1305 from 512, ChaCha20 from 256, `ConstantTimeCompare` and `ConstantTimeCopy` from 32, and the `Replacer` with single bytes for strings (step 25.3) from 128.
+
+**If you choose otherwise.** If a version that does not reach 1.5 times at 64 bytes is to be deleted, those of `XORBytes`, ChaCha20 and Poly1305 go; their ported code is beside them.
+
+## 220. TLS prefers AES-GCM on a processor with instructions for AES (2026-12-13, step 25.9)
+
+**The question.** The step does not name `crypto/tls`. Its constant `hasAESGCMHardwareSupport` was false with a note that whoever gives `crypto/aes` the instructions asks the processor there, as Go does.
+
+**What I chose.** It asks now: on a processor with AES and the multiplication without carries, a client and a server put AES-GCM before ChaCha20-Poly1305, as Go's do. The tests set it to false, as Go's `TestMain` does, and Go's two tests of the preference have all their cases again.
+
+**If you choose otherwise.** Make it false again in `std/crypto/tls/cipher_suites.vare`.

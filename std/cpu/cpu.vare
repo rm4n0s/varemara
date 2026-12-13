@@ -50,5 +50,25 @@ var features = load()
 // compiler names it is the constant true.
 func Has(f Feature) bool { return features&f == f }
 
+// Hide takes the features of f out of what Has says, and returns what there
+// was before, for Restore. It is for the tests of a function that has a version
+// for some processors and another one for the rest, so that both run on one
+// machine:
+//
+//	defer cpu.Restore(cpu.Hide(cpu.AES))
+//
+// What was chosen before the call, in a variable of a package, stays chosen. A
+// feature that the flag -cpu of the compiler names cannot be hidden: Has of it
+// is the constant true. No other thread may call Has while Hide or Restore
+// runs.
+func Hide(f Feature) Feature {
+	before := features
+	features &^= f
+	return before
+}
+
+// Restore gives Has the answers again that it gave when Hide returned before.
+func Restore(before Feature) { features = before }
+
 // load asks the processor. The compiler writes its body.
 func load() Feature { return 0 }

@@ -948,3 +948,142 @@ It is 3 times as fast for a run of one byte and slower for text, and natively sl
 | 8 | 20.9, 317 | 16.8, 83.2 | 118, 2682 |
 | 64 | 84.9, 1822 | 102, 1526 | 699, 4851 |
 | 1024 | 1105, 23658 | 1595, 23743 | 11039, 39754 |
+
+## Cryptography and `hash/crc32` (step 25.9)
+
+The versions of step 25.9, each against the ported code. The benchmarks are in the `simd_test.vare` of each package. Where the version is chosen at each call by what the processor has, the column "ported" is the same function with the instructions hidden (`cpu.Hide`), which is what a processor without them runs.
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics, sixteen processors shared with test suites and other work. Each number is the least of 5 runs of 30ms each or more. The load average of the last minute was between 1 and 44 while they ran; the rows near the mark were measured again below 10.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `crypto/internal/subtle.ConstantTimeCompare` | 8 | 17.67 | 17.80 | 0.99 | 10.19 | 7.590 | 1.34 | 40.29 | 40.95 | 0.98 |
+| `crypto/internal/subtle.ConstantTimeCompare` | 64 | 42.08 | 24.21 | 1.74 | 32.34 | 9.574 | 3.38 | 228.9 | 77.73 | 2.94 |
+| `crypto/internal/subtle.ConstantTimeCompare` | 512 | 240.8 | 36.30 | 6.63 | 237.7 | 25.35 | 9.38 | 1713 | 247.2 | 6.93 |
+| `crypto/internal/subtle.ConstantTimeCompare` | 1024 | 466.9 | 53.56 | 8.72 | 469.7 | 42.42 | 11.07 | 3403 | 441.6 | 7.71 |
+| `crypto/internal/subtle.ConstantTimeCompare` | 65536 | 28264 | 2231 | 12.67 | 28663 | 2221 | 12.91 | 233718 | 25474 | 9.17 |
+| `crypto/internal/subtle.ConstantTimeCopy` | 8 | 17.79 | 18.63 | 0.95 | 8.842 | 8.985 | 0.98 | 44.21 | 46.43 | 0.95 |
+| `crypto/internal/subtle.ConstantTimeCopy` | 64 | 57.30 | 23.79 | 2.41 | 52.46 | 9.225 | 5.69 | 302.6 | 76.49 | 3.96 |
+| `crypto/internal/subtle.ConstantTimeCopy` | 512 | 337.2 | 38.15 | 8.84 | 329.4 | 31.15 | 10.57 | 2303 | 294.0 | 7.83 |
+| `crypto/internal/subtle.ConstantTimeCopy` | 1024 | 656.5 | 58.59 | 11.20 | 646.1 | 61.41 | 10.52 | 4593 | 525.7 | 8.74 |
+| `crypto/internal/subtle.ConstantTimeCopy` | 65536 | 40915 | 2549 | 16.05 | 40952 | 3162 | 12.95 | 294950 | 29499 | 10.00 |
+| `crypto/internal/poly1305.Sum` | 8 | 74.60 | 75.59 | 0.99 | 61.93 | 61.80 | 1.00 | 448.5 | 448.3 | 1.00 |
+| `crypto/internal/poly1305.Sum` | 64 | 139.9 | 140.3 | 1.00 | 102.8 | 102.8 | 1.00 | 1032 | 1034 | 1.00 |
+| `crypto/internal/poly1305.Sum` | 256 | 377.0 | 377.3 | 1.00 | 265.2 | 265.1 | 1.00 | 3502 | 3511 | 1.00 |
+| `crypto/internal/poly1305.Sum` | 512 | 695.0 | 443.8 | 1.57 | 481.5 | 280.2 | 1.72 | 6799 | 1110 | 6.13 |
+| `crypto/internal/poly1305.Sum` | 1024 | 2620 | 862.8 | 3.04 | 1507 | 702.9 | 2.14 | 18047 | 2203 | 8.19 |
+| `crypto/internal/poly1305.Sum` | 65536 | 176249 | 35668 | 4.94 | 103836 | 35337 | 2.94 | 1173681 | 99037 | 11.85 |
+| `crypto/internal/aes.Encrypt` | 16 | 85.64 | 35.03 | 2.44 | 71.38 | 32.47 | 2.20 | 527.4 | 98.99 | 5.33 |
+| `crypto/internal/aes.Encrypt` | 64 | 325.8 | 130.5 | 2.50 | 272.1 | 117.2 | 2.32 | 2101 | 366.0 | 5.74 |
+| `crypto/internal/aes.Encrypt` | 1024 | 5127 | 2022 | 2.54 | 4291 | 1817 | 2.36 | 33083 | 5692 | 5.81 |
+| `crypto/internal/aes.Encrypt` | 65536 | 328158 | 131628 | 2.49 | 274266 | 116440 | 2.36 | 2147918 | 363967 | 5.90 |
+| `crypto/internal/aes.Decrypt` | 16 | 85.91 | 35.28 | 2.44 | 73.86 | 32.06 | 2.30 | 511.3 | 99.70 | 5.13 |
+| `crypto/internal/aes.Decrypt` | 64 | 325.0 | 130.1 | 2.50 | 281.7 | 116.8 | 2.41 | 2017 | 372.8 | 5.41 |
+| `crypto/internal/aes.Decrypt` | 1024 | 5122 | 2015 | 2.54 | 4442 | 1816 | 2.45 | 31997 | 5828 | 5.49 |
+| `crypto/internal/aes.Decrypt` | 65536 | 327554 | 130058 | 2.52 | 285161 | 116100 | 2.46 | 2059463 | 372083 | 5.53 |
+| `crypto/internal/aes.CTR` | 16 | 235.1 | 122.2 | 1.92 | 149.6 | 75.75 | 1.97 | 940.7 | 407.1 | 2.31 |
+| `crypto/internal/aes.CTR` | 64 | 526.1 | 160.2 | 3.28 | 347.8 | 76.64 | 4.54 | 2598 | 504.6 | 5.15 |
+| `crypto/internal/aes.CTR` | 1024 | 6805 | 927.4 | 7.34 | 4615 | 335.2 | 13.77 | 36499 | 3852 | 9.48 |
+| `crypto/internal/aes.CTR` | 65536 | 428631 | 54505 | 7.86 | 292059 | 18570 | 15.73 | 2326043 | 233503 | 9.96 |
+| `crypto/internal/aes.CBCEncrypt` | 16 | 220.3 | 122.0 | 1.81 | 172.1 | 97.88 | 1.76 | 819.7 | 297.4 | 2.76 |
+| `crypto/internal/aes.CBCEncrypt` | 64 | 574.8 | 161.4 | 3.56 | 438.5 | 136.9 | 3.20 | 2613 | 459.2 | 5.69 |
+| `crypto/internal/aes.CBCEncrypt` | 1024 | 7702 | 936.1 | 8.23 | 5745 | 911.7 | 6.30 | 38044 | 3669 | 10.37 |
+| `crypto/internal/aes.CBCEncrypt` | 65536 | 485328 | 53135 | 9.13 | 363210 | 53023 | 6.85 | 2422343 | 218709 | 11.08 |
+| `crypto/internal/aes.CBCDecrypt` | 16 | 216.6 | 122.5 | 1.77 | 170.7 | 95.71 | 1.78 | 819.3 | 306.5 | 2.67 |
+| `crypto/internal/aes.CBCDecrypt` | 64 | 576.2 | 124.3 | 4.64 | 443.6 | 97.01 | 4.57 | 2595 | 329.2 | 7.88 |
+| `crypto/internal/aes.CBCDecrypt` | 1024 | 7770 | 246.3 | 31.55 | 5898 | 200.5 | 29.42 | 37706 | 1296 | 29.09 |
+| `crypto/internal/aes.CBCDecrypt` | 65536 | 491911 | 8273 | 59.46 | 372685 | 7355 | 50.67 | 2402280 | 65761 | 36.53 |
+| `crypto/internal/aes.ExpandKey` | AES-128 | 236.2 | 187.6 | 1.26 | 236.8 | 186.7 | 1.27 | 1505 | 960.6 | 1.57 |
+| `crypto/internal/aes.ExpandKey` | AES-256 | 294.4 | 214.7 | 1.37 | 384.3 | 312.8 | 1.23 | 1937 | 1185 | 1.63 |
+| `crypto/internal/aes/gcm.GHASH` | 8 | 122.1 | 52.76 | 2.31 | 125.2 | 49.18 | 2.55 | 510.1 | 153.1 | 3.33 |
+| `crypto/internal/aes/gcm.GHASH` | 64 | 382.2 | 72.16 | 5.30 | 384.1 | 55.64 | 6.90 | 1354 | 290.1 | 4.67 |
+| `crypto/internal/aes/gcm.GHASH` | 1024 | 5399 | 288.1 | 18.74 | 5220 | 265.1 | 19.69 | 18143 | 1641 | 11.06 |
+| `crypto/internal/aes/gcm.GHASH` | 65536 | 341161 | 15210 | 22.43 | 330043 | 14543 | 22.69 | 1142543 | 89976 | 12.70 |
+| `crypto/internal/aes/gcm.Seal` | 8 | 685.6 | 287.7 | 2.38 | 585.9 | 235.9 | 2.48 | 3395 | 1041 | 3.26 |
+| `crypto/internal/aes/gcm.Seal` | 64 | 1344 | 323.9 | 4.15 | 1111 | 250.5 | 4.44 | 6641 | 1324 | 5.02 |
+| `crypto/internal/aes/gcm.Seal` | 1024 | 14272 | 633.9 | 22.51 | 11366 | 559.6 | 20.31 | 67152 | 3637 | 18.46 |
+| `crypto/internal/aes/gcm.Seal` | 65536 | 887101 | 23428 | 37.86 | 699700 | 22249 | 31.45 | 4134135 | 168867 | 24.48 |
+| `hash/crc32.IEEE` | 8 | 34.79 | 34.97 | 0.99 | 33.93 | 33.95 | 1.00 | 65.79 | 66.17 | 0.99 |
+| `hash/crc32.IEEE` | 64 | 136.4 | 33.64 | 4.05 | 60.94 | 36.74 | 1.66 | 273.0 | 136.8 | 2.00 |
+| `hash/crc32.IEEE` | 1024 | 1767 | 91.86 | 19.24 | 498.1 | 95.84 | 5.20 | 3396 | 655.5 | 5.18 |
+| `hash/crc32.IEEE` | 65536 | 111350 | 5064 | 21.99 | 29947 | 5071 | 5.91 | 212939 | 35172 | 6.05 |
+| `hash/crc32.Castagnoli` | 8 | 43.52 | 43.59 | 1.00 | 37.02 | 37.02 | 1.00 | 72.68 | 72.34 | 1.00 |
+| `hash/crc32.Castagnoli` | 64 | 145.4 | 43.36 | 3.35 | 64.26 | 40.61 | 1.58 | 274.8 | 143.1 | 1.92 |
+| `hash/crc32.Castagnoli` | 1024 | 1784 | 101.8 | 17.52 | 501.6 | 98.41 | 5.10 | 3422 | 650.1 | 5.26 |
+| `hash/crc32.Castagnoli` | 65536 | 111990 | 5081 | 22.04 | 29922 | 5072 | 5.90 | 213120 | 35123 | 6.07 |
+| `crypto/sha1.Sum` | 8 | 231.6 | 92.38 | 2.51 | 225.3 | 91.16 | 2.47 | 1326 | 350.5 | 3.78 |
+| `crypto/sha1.Sum` | 64 | 418.8 | 139.5 | 3.00 | 395.6 | 134.9 | 2.93 | 2418 | 463.0 | 5.22 |
+| `crypto/sha1.Sum` | 1024 | 3112 | 698.1 | 4.46 | 2922 | 693.0 | 4.22 | 18736 | 2316 | 8.09 |
+| `crypto/sha1.Sum` | 65536 | 183786 | 38307 | 4.80 | 172437 | 38179 | 4.52 | 1113850 | 126289 | 8.82 |
+| `crypto/sha256.Sum256` | 8 | 386.9 | 140.1 | 2.76 | 339.6 | 115.0 | 2.95 | 1746 | 552.6 | 3.16 |
+| `crypto/sha256.Sum256` | 64 | 683.7 | 188.0 | 3.64 | 608.8 | 156.9 | 3.88 | 3136 | 703.0 | 4.46 |
+| `crypto/sha256.Sum256` | 1024 | 5082 | 784.7 | 6.48 | 4650 | 753.7 | 6.17 | 23958 | 3278 | 7.31 |
+| `crypto/sha256.Sum256` | 65536 | 299490 | 40870 | 7.33 | 275249 | 40817 | 6.74 | 1423562 | 174032 | 8.18 |
+| `crypto/internal/subtle.XORBytes` | 8 | 57.35 | 56.95 | 1.01 | 19.86 | 20.27 | 0.98 | 95.29 | 107.7 | 0.88 |
+| `crypto/internal/subtle.XORBytes` | 64 | 62.42 | 62.58 | 1.00 | 31.17 | 30.05 | 1.04 | 180.3 | 190.4 | 0.95 |
+| `crypto/internal/subtle.XORBytes` | 512 | 103.2 | 103.4 | 1.00 | 81.84 | 81.53 | 1.00 | 812.6 | 823.1 | 0.99 |
+| `crypto/internal/subtle.XORBytes` | 1024 | 159.0 | 93.53 | 1.70 | 146.5 | 57.53 | 2.55 | 1521 | 653.4 | 2.33 |
+| `crypto/internal/subtle.XORBytes` | 65536 | 6371 | 2663 | 2.39 | 7599 | 2657 | 2.86 | 96332 | 34795 | 2.77 |
+| `crypto/chacha20.XORKeyStream` | 8 | 517.6 | 525.1 | 0.99 | 146.0 | 147.8 | 0.99 | 1664 | 1665 | 1.00 |
+| `crypto/chacha20.XORKeyStream` | 64 | 514.2 | 521.5 | 0.99 | 143.0 | 144.6 | 0.99 | 1638 | 1647 | 0.99 |
+| `crypto/chacha20.XORKeyStream` | 128 | 991.7 | 998.1 | 0.99 | 268.2 | 269.4 | 1.00 | 3199 | 3190 | 1.00 |
+| `crypto/chacha20.XORKeyStream` | 192 | 1470 | 1475 | 1.00 | 394.3 | 396.0 | 1.00 | 4746 | 4736 | 1.00 |
+| `crypto/chacha20.XORKeyStream` | 256 | 1951 | 302.2 | 6.46 | 518.5 | 243.6 | 2.13 | 6305 | 2853 | 2.21 |
+| `crypto/chacha20.XORKeyStream` | 512 | 3863 | 370.2 | 10.43 | 1022 | 221.6 | 4.61 | 12511 | 2123 | 5.89 |
+| `crypto/chacha20.XORKeyStream` | 1024 | 7694 | 597.3 | 12.88 | 2030 | 401.0 | 5.06 | 24896 | 4090 | 6.09 |
+| `crypto/chacha20.XORKeyStream` | 65536 | 489231 | 29093 | 16.82 | 129040 | 23009 | 5.61 | 1587747 | 252108 | 6.30 |
+
+A case is the number of bytes. `ExpandKey` has the size of the key in its place, and the rows of AES count whole blocks.
+
+The lengths from which a version is taken; below, the ported code runs: `XORBytes` 1024, `ConstantTimeCompare` and `ConstantTimeCopy` 32, ChaCha20 256, Poly1305 512, GHASH and AES from one block, `hash/crc32` 64.
+
+### Where a row of step 25.9 is not 1.5 times as fast
+
+From 64 bytes on, no row of a version that has begun is below the mark. Below 64 bytes, and below the length where a version begins, both columns run the ported code after a comparison: they differ by the noise of the runs, but `XORBytes` natively at 8 bytes, which is 12 ns of 95 slower, and `ConstantTimeCopy`, 1 to 2 ns.
+
+- `XORBytes` begins at 1024 bytes. gcc makes vectors of the ported loop of words itself: with 16 bytes at a time the version was 1.0 to 1.2 times as fast at 64 and 128 bytes and 1.5 at 256 (gcc, 20.6 and 17.3 ns, 24.2 and 19.9, 35.8 and 23.6), and at 256 with the checks of `XORBytes` around both 1.2. With the checks around both it was 1.41 times as fast at 512 bytes through gcc (104 and 74 ns, measured twice), and 1.7 at 1024.
+- ChaCha20 has one block at 64 bytes and nothing to do side by side. At 192 bytes, three blocks made with a fourth that is thrown away were 1.47 times as fast with clang (394 and 267 ns), and 4.5 and 1.6 with gcc and natively.
+- Poly1305 first works out r², r³ and r⁴: at 256 bytes it was 1.1 times as fast through gcc and 1.4 through clang (379 and 341 ns, 266 and 190).
+
+`ExpandKey` is 1.2 to 1.6 times as fast. Its keys are of 16 to 32 bytes, below the 64 of the rule, and the version is what makes the schedule constant in time.
+
+### Step 25.9: with AVX2
+
+ChaCha20 takes 8 blocks from 512 bytes on. ns for 65536 bytes, four blocks and eight: gcc 93959, 29493; clang 51317, 23015; native 693073, 253102 (load 7).
+
+Poly1305 has its version with AVX2 only. The loop of four lanes in two vectors of 16 bytes, without it, was measured on its own against `updateGeneric`, ns for 1024 and 65536 bytes (load 9):
+
+| | gcc | clang | native |
+|---|---|---|---|
+| ported | 1457, 93129 | 791.6, 50592 | 13119, 840644 |
+| two vectors of SSE2 | 922.8, 50240 | 711.0, 45123 | 1673, 105704 |
+| AVX2 | 472.9, 23013 | 389.4, 24409 | 1474, 93358 |
+
+With SSE2 it is 1.1 times as fast through clang, so there is none.
+
+`XORBytes` had a version with 32 bytes in a vector too: through gcc it was slower than 16 at 64 and 1024 bytes (97.9 and 20.7 ns, 117.5 and 50.9) and gained little at 65536 (2474 and 2440), so it was deleted.
+
+`crypto/internal/sha256` asks nothing of AVX2: with the SHA instructions it works in vectors of 16 bytes.
+
+### Step 25.9: tried and not kept
+
+**The schedule of SHA-512 with vectors**, 2 words at a time (SSSE3) or 4 (AVX2), and the rounds as ported. ns, ported and vectors (load 1 to 9):
+
+| bytes | gcc | clang | native |
+|---|---|---|---|
+| 128, SSSE3 | 415.3, 421.6 | 362.5, 344.7 | 1897, 1796 |
+| 65536, SSSE3 | 207996, 213240 | 180425, 169524 | 940460, 852993 |
+| 128, AVX2 | 415.8, 374.4 | 363.1, 383.0 | 1893, 1602 |
+| 65536, AVX2 | 208422, 182252 | 180318, 194146 | 940647, 765070 |
+
+The rounds alone, with the words given, are 1.6 to 2.0 times as fast as the whole (65536 bytes: gcc 219671 and 113691, clang 179993 and 110318, native 939267 and 464542), so half of the time is the schedule, and vectors did not make it much faster: two words need two words that were just made, and the rotations are two shifts and an or.
+
+**The quarter round of ChaCha20 as a function** of four vectors: through gcc the version with AVX2 was then slower than the one with SSE2 (65536 bytes: 107634 and 93959), and natively both were 2.5 to 3 times slower than written out.
+
+### Step 25.9: without a version
+
+- **SHA-1 and SHA-256 without the SHA instructions** run the ported code. A schedule with vectors as Go's AVX2 versions have it was not written: the schedule of SHA-512, which is the same work on words twice as wide, gave at most 1.23 times.
+- **MD5** (`crypto/md5`): each of its 64 steps needs the one before, and there is no schedule. Vectors help only several digests at once, which the package has no function for.
+- **The permutation of SHA-3** (`keccakF1600Generic`): its 25 words of 64 bits are each rotated by a count of their own, and `simd` shifts all elements of a vector by one count. Four states at once would gain, which the package has no function for.
+- **`ConstantTimeLessOrEqBytes`**: the borrow of a subtraction goes from each word to the next.
+- **`simpleUpdate` of `hash/crc32`**, for other polynomials than IEEE and Castagnoli: it is given a table and not the constants of the folding, which would be made at each call, some 1,000 steps of a shift register, the work of 1,000 bytes of the ported loop. `simplePopulateTable` and `slicingPopulateTable` run once for a table; `hasMagic` compares 4 bytes.

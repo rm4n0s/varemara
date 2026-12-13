@@ -10,7 +10,7 @@ The block cipher AES. All of Go's package is here. The work is in `crypto/intern
 
 ## Constant time
 
-The same as Go's generic code, which is the only one here: **AES reads tables at places that depend on the key and on the data**, so its time depends on them through the caches of the processor. Go has this on a processor without instructions for AES, and says so in the package comment; on x86-64 and arm64 it uses the instructions, and this port does not yet (section SIMD). A program whose attacker can measure times on the same machine should use `crypto/chacha20poly1305`, which has no tables.
+As Go: on a processor with instructions for AES the package uses them, and encryption, decryption and the expansion of the key are constant in time. On a processor without them, and in a build with `-no-simd`, **AES reads tables at places that depend on the key and on the data**, so its time depends on them through the caches of the processor. A program that may run on such a processor, and whose attacker can measure times on the same machine, should use `crypto/chacha20poly1305`, which has no tables.
 
 ## Changed
 
@@ -43,7 +43,7 @@ Free zeroes nothing, here as in Go. A program that minds what a key leaves in me
 
 ## SIMD
 
-See `std/crypto/internal/aes/PORT.md`: the instructions of the processor for AES are the most important candidate of the library.
+Nothing of its own: the work is in `crypto/internal/aes`, which has the versions with the instructions for AES (step 25.9, its `PORT.md`). `simd_test.vare` runs the vectors of this package with the instructions hidden.
 
 ## Tests
 
