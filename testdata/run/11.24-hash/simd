@@ -1,0 +1,1 @@
+The library has versions with vectors of what this program calls: it is also built with -no-simd and, where the processor has AVX2, with -cpu avx2 (SPEC §17.4).
