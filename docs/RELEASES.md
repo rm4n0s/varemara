@@ -4,7 +4,7 @@ Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. Thi
 
 ## 0.6.0 (2026-12-13)
 
-The library is faster: its functions use vectors (SIMD) and the instructions of the processor where that is measured faster. A program changes nothing for it, and gets the same results as before.
+The library is faster on long data: its functions use vectors (SIMD) and the instructions of the processor where that is measured faster. A call on a few bytes can be slower than in 0.5 (below). A program changes nothing for it, and gets the same results as before.
 
 **What is new**
 
@@ -19,8 +19,9 @@ The library is faster: its functions use vectors (SIMD) and the instructions of 
 **What to know**
 
 - [SIMD.md](SIMD.md) has the numbers for gcc, clang and the native backend, what was tried and deleted, and every function that has no version with the reason.
-- Short data runs the code that was ported from Go. A version starts where it is at least 1.5 times as fast; SIMD.md names the few rows that are below that.
-- A call on a few bytes can cost more than in 0.5, since the function has to choose its code first: 3 to 30 ns through gcc for some, such as `bytes.Split` of 8 bytes (55 ns before, 83 now). SIMD.md, "Short calls", has them.
+- Short data mostly runs the code that was ported from Go. A version starts where it is at least 1.5 times as fast; SIMD.md names the rows that are below that.
+- A call on a few bytes can cost more than in 0.5, since the function has to choose its code first: `bytes.Index` in 16 bytes (22 ns before through gcc, 51 now), `bytes.Split` of 8 bytes (65, 88), and by 4 to 16 ns `strings.Split` of 16 bytes, `slices.Compare` of 8, and through clang `strings.Cut` and `strings.Index` of one byte that find early, `utf16.Encode` and `hex.EncodeToString` of a few values. SIMD.md, "Short calls", has them.
+- The numbers are of x86-64. A build takes longer and is larger than in 0.5: a program that imports `fmt` and `strings` compiles in 0.31 s natively (0.28 before) and in 3.72 s with gcc and `-release` (2.76).
 - `-no-simd` builds a program in which the library runs its plain code. The library gives the same results with it and without it, fails in the same cases and with the same routes of errors. What it does below one of its functions is not the same: a route that an allocator reads there, as in a leak report, and the sizes that it asks an allocator for can differ.
 - TLS now puts AES-GCM before ChaCha20-Poly1305 on a processor with instructions for AES, as Go does.
 - Without the instructions for AES, the AES of the library still reads tables at places that depend on the key.

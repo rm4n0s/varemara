@@ -2953,6 +2953,11 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 
 **If you choose otherwise.** Delete the versions of the functions above; or write Go's loop a second time in each of them, as `encoding/hex` does (the question of step 25.6); or have the compiler write a call of a `...Generic` function into the function that chooses.
 
+**After the review of M25.** The review found more of it than this entry said, the worst in the searches of strings (18 to 25 ns for a byte found early, where 0.5.1 took 2 to 9, through gcc and clang). That, `adler32.Checksum` and `EqualFold` below 64 bytes are fixed: a search compares its first 16 bytes before any call and the functions behind it take strings, Go's loop stands in `update` again, and `EqualFold` begins at 64. `docs/SIMD.md`, "Short calls", measures the public functions against 0.5.1. Slower by more than the noise still: `bytes.Index` of 16 bytes (through gcc 22 and 51 ns: M25 made it slower, the review did not name it, and it is not fixed), `bytes.Split` of 8 bytes through gcc (65, 88), `slices.Compare` of 8 bytes (11, 15 through gcc; 5, 10 through clang), `strings.Split` of 16 bytes (96, 106 and 64, 81), through clang `strings.Index` of one byte and `strings.Cut` that find early (by 4 ns), `utf16.Encode` and `Decode` of 8 (93, 103), `hex.EncodeToString` of 8 bytes (29, 35) and `bytes.ToValidUTF8` of 8 (33, 39), and `bytes.EqualFold` of 16 through gcc (35, 39). SPEC §17.4 says that rule 4 is not met there.
+
+**If you choose otherwise.** As above; for `bytes.Index`, ask `bytealg.Index` only where it has 16 places.
+
+
 ## 223. Rows that stay below the mark of rule 4 (2026-12-13, step 25.10)
 
 **The question.** After the lengths were moved (`docs/SIMD.md`, "What the rule changed"), some rows are still not 1.5 times as fast from 64 bytes on: `ScanWhileIndented` of `encoding/json` (1.16 to 1.22), the white space of a whole document in runs of a few bytes; `Compare` of data that differ in the 9th byte (0.76 with gcc); `Index` where the needle nearly matches everywhere (0.68 to 1.00); the data of step 25.5 that is full of what ends a run, and `SplitLong`; `ToValidUTF8` of text that is not ASCII; and the `DotReader` natively at 128 bytes (1.37). `stringEnd` of `encoding/json` of 64 bytes is 1.50 times as fast through gcc, at the mark.
@@ -2960,6 +2965,16 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The versions stay. I read "from 64 bytes on" as the length of what a version passes, a run, and these rows are kinds of data with no long run, or a single length of one backend.
 
 **If you choose otherwise.** Delete the version of the function; its ported loop is beside it under the name with `Generic`.
+
+**After the review of M25.** `EqualFold` of 64 bytes is 3 to 7 times as fast as the ported code, with `bytes` and `strings` and every backend. A search for a byte that finds it early is not 1.5 times as fast and cannot be: at 3 of 64 bytes `IndexByte` is 0.88 to 1.26 times as fast as the loop and `IndexByteString` 0.78 to 0.99, at 12 of 64 the two are 0.99 to 2.5 (`docs/SIMD.md`, `IndexByteFound`). I read the rule as above: a run of 3 or 12 bytes is no data of 64.
+
+## 224. Where the ported loop of a version with vectors stands (2026-12-13, review of M25)
+
+**The question.** SPEC §17.4 said that the ported function keeps its body, unchanged, under its name with `Generic`. That was not so everywhere: some were changed in place so that choosing costs no call, with the reference only in the test.
+
+**What I chose.** The ported loop stays as the reference of its version: in the package, or in its test file where the function that chooses holds the loop itself. The review added three such places. `scanWhile` and `unquote` of `encoding/json`, because a wrapper that only chooses is taken into the recursive decoder with a route frame of its own (226); and `update` of `hash/adler32`, where the call of the loop doubled the time of 8 bytes through clang.
+
+**If you choose otherwise.** Keep every ported function in the package and have it called: then those three cost the call.
 
 ## 225. What a build with `-no-simd` has the same as a default one (2026-12-13, review of M25)
 
