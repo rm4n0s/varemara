@@ -1,0 +1,38 @@
+try: 6
+assigned: 9 true
+declared: 12 true
+literal: 18 21 24 true
+close of a Buffer
+closed: true
+close of a Buffer
+close of a Buffer
+close of a Buffer
+close of a Buffer
+buffer no error
+try: 3
+assigned: 3 true
+declared: 3 true
+literal: 3 3 3 true
+closed: true
+open file File.Close.Twice save->File.Close.Twice
+closed file File.Write.Closed save->File.Write.Closed
+try: 6
+assigned: 9 true
+declared: 12 true
+literal: 18 21 24 true
+close of a Buffer
+closed: true
+close of a Buffer
+close of a Buffer
+close of a Buffer
+close of a Buffer
+store no error
+put buffer no error
+put buffer no error
+total: 9
+put file File.Write.Closed Writer.Put->File.Write.Closed
+fresh: 3 true
+fresh no error
+close of a Buffer
+close of a Buffer
+drop: true

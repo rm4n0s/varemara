@@ -3193,3 +3193,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`docs/AI_GUIDE.md` did not change:** it says nowhere that an assignment makes a nil map. `docs/RELEASES.md` gets its line with the release (step 53.11).
   - **`Header.Set`, `MIMEHeader.Set` and `Values.Set` on a nil parameter** still make a map that is lost: `docs/QUESTIONS.md` 234.
   - **`range` that assigns to an element of a map** stores nothing, before this step and after it: `docs/QUESTIONS.md` 235.
+
+## 53.3 A method that cannot fail, in an interface that can
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-53.3-nofail-method
+- **Summary:** A method without `cant` satisfies a method of an interface with `cant`, and an interface without it is assignable to one with it (SPEC §6). The `Itab` then holds a second function, which calls the method and returns a nil error (§21). In generic code a call of a method that cannot fail may be written as a call that can (§5.3). `varemara dev nofail <dir>` lists the functions that have a bare `cant` and cannot fail.
+- **Main files:** `internal/types/{interface,assert,call,cant,check,stmt,instantiate,generictype}.go`, `internal/lower/{iface,call}.go`, `internal/routes/{nofail,graph,tree}.go`, `internal/build/load.go` (`LoadPackage`), `cmd/varemara/dev.go`, `docs/SPEC.md` (§5.3, §6, §9.1, §16.1, §21, §26.2), `docs/GUIDE.md`, `docs/AI_GUIDE.md` (rule E7).
+- **Tests:** `testdata/run/53.3-nofail-method` and `53.3-generic`, `testdata/errors/53.3-cant.vare`, the rows of `interface_test.go`, four drawings of `varemara cant`, `TestDevNoFail` over `cmd/varemara/testdata/nofail` and three route tests of `dev nofail`. None ported from the two libraries. No test of the library changed.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test (`internal/{types,lower,routes,build,cgen,native}`, `cmd/varemara`, `docs`) ✅, without `-race` and not the whole `./...`; `TestFreestandingThreads` timed out once on a loaded machine and passed alone · C backend with gcc and clang ✅ (the two programs of this step in every way; those of M4, M5, M7 and M8 natively and with gcc) · sanitizers ✅ · native backend gives the same ✅
+- **Proof:** none.
+- **Deviations and follow-ups:**
+  - **Files that the step does not name:** `internal/types/assert.go`, since an assertion from an interface with `cant` to one without is possible now (a type whose method cannot fail has both) and was a diagnostic; and `internal/routes`, for the tree of `varemara cant` and for the list of `dev nofail`.
+  - **The lines of `testdata/errors/4.2-interfaces.vare` and `7.2-cant.vare`** that asked for the old diagnostic are lines without one now.
+  - **A generic function of which the program has no copy**, and a method of a generic type that nothing uses, have no types: `dev nofail` names one only when it calls nothing but builtins.
+  - **A behaviour of a program changes:** a method without `cant` is now found where an interface with `cant` is asked for at run time (`json.Marshaler`, `io.WriterTo`). `docs/RELEASES.md` says it.
+  - **`fail x.M()`** in generic code: `docs/QUESTIONS.md` 236. **The tree of `cant`:** 237.

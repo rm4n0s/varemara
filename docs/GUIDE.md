@@ -194,6 +194,26 @@ func total(squares []Square) int {
 }
 ```
 
+A method without `cant` fits a method of an interface that has it, when the parameters and the results are the same; a method that can fail does not fit one that cannot. Through the interface it is a call that can fail, whose error is nil, and on the value it is a plain call:
+
+```vare
+type Buffer struct{ buf [dynamic]byte }
+
+func (b *Buffer) Write(p []byte) int { // no cant: it never fails
+	b.buf = append(b.buf, p...)
+	return len(p)
+}
+
+func use(b *Buffer) cant {
+	b.Write(nil)          // the method itself: no error to take
+	var w io.Writer = b   // io.Writer has Write(p []byte) int cant
+	n := try w.Write(nil) // through the interface: a cant function
+	_ = n
+}
+```
+
+The value `b.Write` is a `func([]byte) int`, which is no `func([]byte) int cant`.
+
 ### Closures
 
 A function literal points at the variables around it and takes no memory. It is good for as long as they are, which is enough for every callback that is called before the function returns. One that is kept longer is cloned: the clone has its own copies of the variables, in one block, and is freed.
@@ -220,7 +240,7 @@ func main() {
 
 ### Type parameters
 
-They are Go's, and each set of type arguments is compiled by itself. A body is checked for the types that use it, so a mistake in a generic function that nothing calls is not found. A type with type parameters is written with them everywhere, `Stack[int]`.
+They are Go's, and each set of type arguments is compiled by itself. A body is checked for the types that use it, so a mistake in a generic function that nothing calls is not found. One body serves a type argument whose method can fail and one whose method cannot: in generic code a call of a method that cannot fail may be written as one that can, `try w.Close()`, `n, err := w.Write(p)` with a nil `err`, `_ = w.Close()`. A type with type parameters is written with them everywhere, `Stack[int]`.
 
 ## 4. Functions
 
@@ -400,6 +420,8 @@ func main() {
 ```
 
 A deferred call is a call too. `defer func() { _ = f.Close() }()` says that the error does not matter.
+
+A method that cannot fail has no `cant`, also when it stands behind a method of an interface that has one ([Interfaces](#interfaces-and-any)): the call on the value has no error to take, and the call through the interface gives a nil one.
 
 **Reading one.**
 

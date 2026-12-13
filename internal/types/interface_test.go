@@ -79,6 +79,7 @@ var (
 	shape  Shape
 	namer  Namer
 	sizer  Sizer
+	failing Failing
 	list   []Rect
 )
 `
@@ -135,10 +136,11 @@ var (
 		{"sizer", "Shape", ""},
 		{"shape", "Sizer", "missing method Size"},
 		{"shape", "Shape", ""},
-		{"rect", "Failing", "method Area cannot fail and the method of the interface can: it needs cant too (SPEC §6)"},
+		{"rect", "Failing", ""}, // a method that cannot fail satisfies one that can
 		{"loud", "Failing", ""},
 		{"loud", "Shape", "method Area can fail (cant) and the method of the interface cannot"},
-		{"shape", "Failing", "method Area cannot fail and the method of the interface can: it needs cant too (SPEC §6)"},
+		{"shape", "Failing", ""},
+		{"failing", "Shape", "method Area can fail (cant) and the method of the interface cannot"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.value+" as "+tt.iface, func(t *testing.T) {

@@ -3115,3 +3115,19 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** Not changed: it is not what step 53.2 is about. Seen with a program of three lines.
 
 **If you choose otherwise.** (It is a bug rather than a choice.) A fix step gives `range` with `=` the slot of a map element that an assignment has, so that the element is stored and the rule for a nil parameter holds there too, with a test program.
+
+## 236. `fail x.M()` in generic code for a method that cannot fail (2026-12-13, step 53.3)
+
+**The question.** Step 53.3 names three forms of a call that can fail in which generic code may write a call of a method that cannot: `try`, `n, err :=` and `_ =`. SPEC §9.2 has a fourth place for such a call, `fail f()`, which passes on the error of a function without results.
+
+**What I chose.** `fail h.Close()` is accepted in generic code too, and goes on: a body that passes on the error of `Close` would else not serve a type argument whose `Close` cannot fail. SPEC §5.3 says it.
+
+**If you choose otherwise.** Take `places < 0` out of `writtenAsCant` (`internal/types/cant.go`); the call is then a diagnostic in such a copy.
+
+## 237. What `varemara cant` draws for a method that cannot fail behind an interface (2026-12-13, step 53.3)
+
+**The question.** A call through an interface is drawn with every method behind it. Step 53.3 says that the command "prints nothing below the interface for the type that cannot fail". A method with a bare `cant` that never fails has been drawn as a line without anything below it.
+
+**What I chose.** Behind a method that can fail, a method without `cant` has no line at all, unless it returns an error as a result that it passes on. A call of such a method that generic code writes with `try` or `err :=` is no line either.
+
+**If you choose otherwise.** Draw it as its name alone, as the bare `cant` methods are drawn: two conditions in `internal/routes/tree.go` go.

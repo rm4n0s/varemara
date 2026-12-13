@@ -539,7 +539,7 @@ func (check *Checker) useMethod(m *Func, pos source.Pos) {
 			if d == nil || c != check {
 				d = &declInfo{fdecl: inst.Decl}
 			}
-			c.funcBody(d, sig, inst.Decl.Body)
+			c.genericBody(d, sig, inst.Decl.Body)
 			c.unusedTags(sig)
 		})
 		if c != check {

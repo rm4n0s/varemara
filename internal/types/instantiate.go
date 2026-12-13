@@ -189,7 +189,7 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos source.Pos) *Func {
 				if d == nil {
 					d = &declInfo{file: g.file, fdecl: decl}
 				}
-				c.funcBody(d, sig, decl.Body)
+				c.genericBody(d, sig, decl.Body)
 				c.unusedTags(sig)
 			}
 		})
@@ -199,6 +199,15 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos source.Pos) *Func {
 		}
 	})
 	return inst
+}
+
+// genericBody checks the body of a copy of a generic function, or of a
+// method of a generic type.
+func (check *Checker) genericBody(decl *declInfo, sig *Signature, body *ast.BlockStmt) {
+	saved := check.generic
+	check.generic = true
+	check.funcBody(decl, sig, body)
+	check.generic = saved
 }
 
 // sub returns a checker for a piece of the package pkg, which was checked

@@ -67,6 +67,36 @@ func Load(path string, set *source.Set, diags *source.Diagnostics) ([]*Package, 
 	return (&Config{}).Load(path, set, diags)
 }
 
+// LoadPackage is Load for a package that is looked at and not built, as
+// "varemara dev nofail" does. A directory of the tree that the standard
+// library is written in (the module std) is then the package of the
+// library that every program knows by its import path, and is checked
+// with the library of that tree, as LoadTest does it. path is a
+// directory, or one source file, as for Load.
+func (c *Config) LoadPackage(path string, set *source.Set, diags *source.Diagnostics) ([]*Package, error) {
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return c.load(path, set, diags, false)
+	}
+	dir := path
+	// Where the directory is says how it is loaded. What is wrong with
+	// the module is said by the load below.
+	var found source.Diagnostics
+	mod, err := c.findModule(dir, set, &found)
+	if err != nil {
+		return nil, err
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, errors.NewErr(TagModuleNotFound, err).SetMetadata("dir", dir)
+	}
+	if rel, err := filepath.Rel(mod.Dir, abs); err == nil && rel != "." && isStdModule(mod) {
+		std := *c
+		std.library, std.Std = true, os.DirFS(mod.Dir)
+		return std.load(filepath.ToSlash(rel), set, diags, false)
+	}
+	return c.load(dir, set, diags, false)
+}
+
 // LoadProgram is Load for a package that is built into a program: the
 // package runtime, which every program has without importing it (SPEC
 // §16.6), is loaded too, and comes first, with what it imports. It fails

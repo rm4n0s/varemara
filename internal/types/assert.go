@@ -47,6 +47,8 @@ func (check *Checker) typeAssertion(x *operand, e *ast.TypeAssertExpr) {
 // never hold a value of the type T, or "" when it can. A type that is no
 // interface must have the methods of xt. An interface type must not ask
 // for a method of xt with other parameters or results: no type has both.
+// Methods that differ in cant alone are had by a type whose method cannot
+// fail (SPEC §6).
 func (check *Checker) impossibleAssertion(xt, T Type) string {
 	ti, _ := T.Underlying().(*Interface)
 	if ti == nil {
@@ -62,7 +64,7 @@ func (check *Checker) impossibleAssertion(xt, T Type) string {
 		have[m.id()] = m
 	}
 	for _, m := range ti.methodSet() {
-		if other := have[m.id()]; other != nil && wrongMethod(other, m) != "" {
+		if other := have[m.id()]; other != nil && wrongMethod(other, m) != "" && wrongMethod(m, other) != "" {
 			return check.sprintf("%s and %s have the method %s with different types", xt, T, m.name)
 		}
 	}

@@ -107,6 +107,29 @@ func TestDevDiagnostics(t *testing.T) {
 	}
 }
 
+// TestDevNoFail runs dev nofail on a package with functions that have a
+// cant and cannot fail, and others that only look so, and on a package
+// with a mistake.
+func TestDevNoFail(t *testing.T) {
+	want, err := os.ReadFile("testdata/nofail/want.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"dev", "nofail", "testdata/nofail"}, &stdout, &stderr); code != exitOK || stderr.Len() != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr.String())
+	}
+	if got := filepath.ToSlash(stdout.String()); got != string(want) {
+		t.Errorf("stdout differs from testdata/nofail/want.txt:\n%s", got)
+	}
+
+	bad := writeTemp(t, "bad.vare", []byte("package p\nvar x =\n"))
+	stdout.Reset()
+	if code := run([]string{"dev", "nofail", bad}, &stdout, &stderr); code != exitDiagnostics || stdout.Len() != 0 || stderr.Len() == 0 {
+		t.Errorf("with a mistake: exit code = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	}
+}
+
 // TestDevErrors checks the errors of the compiler that dev can end with:
 // each has exit code 2 and its route.
 func TestDevErrors(t *testing.T) {
@@ -140,6 +163,9 @@ func TestDevErrors(t *testing.T) {
 		{"diagnostics of check cannot be written", []string{"dev", "check", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devCheck->Diagnostics.Print.DiagnosticsWriteFailed"},
 		{"lowered form cannot be written", []string{"dev", "lower", lowerable}, fails, ok, lower.TagDumpWriteFailed, "dispatch->cmdDev->devCheck->Dump.DumpWriteFailed"},
 		{"lower of a path that does not exist", []string{"dev", "lower", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devCheck->Load->Config.Load->Config.load->Config.findModule->FindModule.ModuleNotFound"},
+		{"nofail of a path that does not exist", []string{"dev", "nofail", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devNoFail->Config.LoadPackage->Config.findModule->FindModule.ModuleNotFound"},
+		{"diagnostics of nofail cannot be written", []string{"dev", "nofail", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devNoFail->Diagnostics.Print.DiagnosticsWriteFailed"},
+		{"lines of nofail cannot be written", []string{"dev", "nofail", "testdata/nofail"}, fails, ok, tagOutputWriteFailed, "dispatch->cmdDev->devNoFail.OutputWriteFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

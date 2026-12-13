@@ -92,6 +92,11 @@ func (check *Checker) callFunc(x *operand, e *ast.CallExpr, callee *operand, sig
 		x.expr = e
 		return statement
 	}
+	if check.writtenAsCant(x, e, sig) {
+		x.val = nil
+		x.expr = e
+		return statement
+	}
 
 	switch sig.results.Len() {
 	case 0:

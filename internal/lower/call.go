@@ -108,8 +108,10 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	}
 	// The error of a function that can fail is one of the values of the
 	// call, the last, where an assignment takes it (SPEC §9.1).
-	// Otherwise the call stands under try.
-	withError := sig.Cant() && l.info.ErrorCalls[e]
+	// Otherwise the call stands under try. In generic code a method that
+	// cannot fail may be written so too: its error is nil (SPEC §5.3).
+	taken := l.info.ErrorCalls[e]
+	withError := sig.Cant() && taken
 	// SPEC §21: the results are written through pointers.
 	for _, t := range through {
 		local := l.newLocal("t", t)
@@ -137,6 +139,9 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 		local.Temp = true
 		call.Dst = &LocalRef{Local: local}
 		results = []Expr{&Load{X: call.Dst}}
+	}
+	if taken && !sig.Cant() {
+		results = append(results, zero(ErrorType))
 	}
 	if l.keep == e {
 		// The call of a defer statement (defer.go): what it calls and

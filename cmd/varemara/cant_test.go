@@ -67,6 +67,13 @@ func TestCant(t *testing.T) {
 		{"events-flush-routes", []string{"-routes", runData + "9.1-events", "World.Flush"}},
 		{"resume-ways", []string{runData + "9.1-resume", "ways"}},
 		{"resume-ways-routes", []string{"-routes", runData + "9.1-resume", "ways"}},
+		// A method that cannot fail stands behind a method that can
+		// (SPEC §6): there is nothing below the interface for its type.
+		{"nofail-fill", []string{runData + "53.3-nofail-method", "fill"}},
+		{"nofail-fill-routes", []string{"-routes", runData + "53.3-nofail-method", "fill"}},
+		// One generic body with both kinds of type argument.
+		{"generic-put", []string{runData + "53.3-generic", "Writer.Put"}},
+		{"generic-fresh", []string{runData + "53.3-generic", "fresh"}},
 		// Two packages that are imported have an Open.
 		{"several-both", []string{cantData + "several", "both"}},
 		{"several-both-routes", []string{"-routes", cantData + "several", "both"}},

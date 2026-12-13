@@ -183,7 +183,7 @@ func (g *Graph) passOn(cur *Node, f *passing) {
 	sort.SliceStable(calls, func(i, j int) bool { return calls[i].Pos() < calls[j].Pos() })
 	for _, call := range calls {
 		c := g.callee(call, f.info, nil)
-		if c == nil {
+		if c == nil || !mayPassOn(call, f.info) {
 			continue
 		}
 		for _, r := range f.resumes {
@@ -203,6 +203,38 @@ func (g *Graph) passOn(cur *Node, f *passing) {
 	}
 }
 
+// mayPassOn reports whether the call can give the function that makes it
+// an error: what it calls can fail, or has a result of the type error. It
+// is false for a method that cannot fail which generic code writes as a
+// call that can (SPEC §5.3).
+func mayPassOn(call *ast.CallExpr, info *types.Info) bool {
+	t := info.TypeOf(call.Fun)
+	if t == nil {
+		return true
+	}
+	sig, ok := t.Underlying().(*types.Signature)
+	if !ok || sig.Cant() {
+		return true
+	}
+	for i := 0; i < sig.Results().Len(); i++ {
+		if isErrorType(sig.Results().At(i).Type()) {
+			return true
+		}
+	}
+	return false
+}
+
+// cant reports whether the method with the name given of the interface
+// can fail.
+func cant(iface *types.Interface, method string) bool {
+	for i := 0; i < iface.NumMethods(); i++ {
+		if m := iface.Method(i); m.Name() == method {
+			return m.Signature() != nil && m.Signature().Cant()
+		}
+	}
+	return false
+}
+
 // behind returns the functions that a call through an interface or
 // through a function value may run, each once.
 func (g *Graph) behind(p *pass) []*Node {
@@ -216,7 +248,14 @@ func (g *Graph) behind(p *pass) []*Node {
 	}
 	switch {
 	case p.iface != nil:
-		for _, n := range g.implementers(p.iface, p.name[strings.LastIndex(p.name, ".")+1:]) {
+		method := p.name[strings.LastIndex(p.name, ".")+1:]
+		canFail := cant(p.iface, method)
+		for _, n := range g.implementers(p.iface, method) {
+			// A method that cannot fail satisfies a method that can
+			// (SPEC §6): there is nothing that it cannot do.
+			if canFail && n.noCant && len(n.passes) == 0 {
+				continue
+			}
 			add(n)
 		}
 	case p.sig != nil:

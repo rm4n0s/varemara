@@ -55,7 +55,8 @@ func LookupMethod(t Type, m *Func) *Func {
 
 // Implements reports whether a value of type v can be put into the
 // interface t (Go's rules): v has every method of t, with the same
-// parameters and results and the same cant. A type with a name has its
+// parameters and results, and with cant only where the method of t has
+// it (SPEC §6). A type with a name has its
 // methods with a value receiver; a pointer to it has all of them. The
 // methods of the packages involved must be resolved, as they are once
 // their packages are checked.
@@ -109,7 +110,9 @@ func missingMethod(v Type, t *Interface) string {
 
 // wrongMethod returns why the method have cannot stand for the method
 // want of an interface, or "" when it can: the two have the same
-// parameters and results, and both can fail or neither can (SPEC §6).
+// parameters and results, and either both can fail or neither can, or
+// only want can: a method that cannot fail does all that one which may
+// fail promises (SPEC §6).
 func wrongMethod(have, want *Func) string {
 	h, w := have.Signature(), want.Signature()
 	if h == nil || w == nil {
@@ -120,7 +123,7 @@ func wrongMethod(have, want *Func) string {
 	}
 	if h.cant != w.cant && Identical(h.params, w.params) && Identical(h.results, w.results) && h.variadic == w.variadic {
 		if w.cant {
-			return "method " + want.name + " cannot fail and the method of the interface can: it needs cant too (SPEC §6)"
+			return ""
 		}
 		return "method " + want.name + " can fail (cant) and the method of the interface cannot"
 	}

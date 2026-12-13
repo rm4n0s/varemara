@@ -103,10 +103,13 @@ type itabKey struct {
 
 // A wrapperKey names the function that an Itab holds for a method. direct
 // says that the data of the interface is the receiver itself, and not a
-// pointer to it: the type of the receiver is a map.
+// pointer to it: the type of the receiver is a map. nilError says that the
+// method cannot fail and the method of the interface can, so the function
+// has the shape of a cant function (SPEC §6).
 type wrapperKey struct {
-	method *types.Func
-	direct bool
+	method   *types.Func
+	direct   bool
+	nilError bool
 }
 
 // ifaceState is what the lowering knows about the interfaces of the
@@ -295,7 +298,7 @@ func (l *lowerer) itab(iface, t types.Type) *Global {
 		methods := &StaticList{Typ: st.Fields[2].Type}
 		for i := 0; i < n; i++ {
 			var fn Static
-			if w := l.wrapper(types.LookupMethod(t, it.Method(i)), t); w != nil {
+			if w := l.wrapper(types.LookupMethod(t, it.Method(i)), it.Method(i), t); w != nil {
 				fn = &FuncAddr{Fn: w}
 			}
 			methods.Elems = append(methods.Elems, fn)
@@ -308,19 +311,22 @@ func (l *lowerer) itab(iface, t types.Type) *Global {
 	return g
 }
 
-// wrapper returns the function that an Itab holds for the method m: it
-// takes the data pointer of the interface as its receiver, gives the
+// wrapper returns the function that an Itab holds for the method m of the
+// type t, which stands for the method want of the interface: it takes the data pointer of the interface as its receiver, gives the
 // method the pointer itself or the value it points to, and passes the
 // other parameters on. One function serves a type and the pointer to it,
 // unless a value of the type t is one pointer and so is the data itself: a
 // map with methods of its own has one function for the map and one for the
-// pointer to a variable that holds it.
-func (l *lowerer) wrapper(m *types.Func, t types.Type) *Func {
+// pointer to a variable that holds it. The function has the shape of the
+// method of the interface: where that one can fail and m cannot, it is
+// another function, which returns a nil error (SPEC §21).
+func (l *lowerer) wrapper(m, want *types.Func, t types.Type) *Func {
 	if m == nil {
 		return nil
 	}
 	_, isPointer := t.Underlying().(*types.Pointer)
-	key := wrapperKey{m, !isPointer && onePointer(kindOf(t))}
+	nilError := want.Signature().Cant() && !m.Signature().Cant()
+	key := wrapperKey{m, !isPointer && onePointer(kindOf(t)), nilError}
 	if w, ok := l.iface.wrappers[key]; ok {
 		return w
 	}
@@ -328,8 +334,12 @@ func (l *lowerer) wrapper(m *types.Func, t types.Type) *Func {
 	if fn == nil || len(fn.Params) < 2 {
 		return nil
 	}
+	suffix := "_iface"
+	if nilError {
+		suffix = "_iface_cant"
+	}
 	w := &Func{
-		Symbol:  l.unique(fn.Symbol+"_iface", "the function for "+fn.Name+" in an Itab"),
+		Symbol:  l.unique(fn.Symbol+suffix, "the function for "+fn.Name+" in an Itab"),
 		Name:    fn.Name,
 		Result:  fn.Result,
 		HasBody: true,
@@ -351,13 +361,28 @@ func (l *lowerer) wrapper(m *types.Func, t types.Type) *Func {
 	}
 	call := &CallStmt{At: fn.Pos, Fn: &FuncAddr{Fn: fn}, Args: args}
 	ret := &Return{At: fn.Pos}
+	var result *Local
 	if fn.Result != nil {
-		result := &Local{Name: "result", Type: fn.Result, Temp: true}
+		result = &Local{Name: "result", Type: fn.Result, Temp: true}
 		w.Locals = []*Local{result}
 		call.Dst = &LocalRef{Local: result}
 		ret.Value = &Load{X: &LocalRef{Local: result}}
 	}
-	w.Body = []Stmt{call, ret}
+	w.Body = []Stmt{call}
+	if nilError {
+		// A cant function returns its error and writes every result
+		// through a pointer (resultShape). A method that cannot fail
+		// does the latter already, unless it returns its one result.
+		w.Result = ErrorType
+		ret.Value = zero(ErrorType)
+		if result != nil {
+			out := &Local{Name: "r0", Type: &Ptr{Elem: fn.Result}}
+			w.Params = append(w.Params, out)
+			dst := &Deref{Ptr: &Load{X: &LocalRef{Local: out}}}
+			w.Body = append(w.Body, &Assign{At: fn.Pos, Dst: dst, Src: &Load{X: &LocalRef{Local: result}}})
+		}
+	}
+	w.Body = append(w.Body, ret)
 	l.bySymbol[w.Symbol] = w
 	l.prog.Funcs = append(l.prog.Funcs, w)
 	return w

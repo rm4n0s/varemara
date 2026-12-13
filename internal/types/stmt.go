@@ -42,7 +42,8 @@ type labelScope struct {
 func (check *Checker) funcBody(decl *declInfo, sig *Signature, body *ast.BlockStmt) {
 	saved := check.context
 	savedLabels := check.labels
-	check.context = context{decl: decl, scope: sig.scope, sig: sig}
+	// The body of a function literal is part of the body around it.
+	check.context = context{decl: decl, scope: sig.scope, sig: sig, generic: saved.generic}
 	check.labels = &labelScope{declared: map[string]*label{}}
 	defer func() {
 		check.context = saved

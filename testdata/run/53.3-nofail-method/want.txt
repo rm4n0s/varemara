@@ -1,0 +1,61 @@
+try: 5
+try: 5 buffer
+err: true 5 true 5 buffer true
+dropped: 5
+buffer no error
+direct: 5 5
+direct: 10 buffer
+value: 5
+reset of a Counter at 40
+try: 45
+try: 40 counter
+reset of a Counter at 40
+err: true 45 true 40 counter true
+reset of a Counter at 40
+dropped: 45
+counter no error
+reset of a Counter at 40
+try: 45
+try: 40 counter
+reset of a Counter at 40
+err: true 45 true 40 counter true
+reset of a Counter at 40
+dropped: 45
+pointer to counter no error
+try: 5
+try: 1 table
+err: true 5 true 1 table true
+dropped: 10
+table no error
+try: 5
+try: 1 table
+err: true 5 true 1 table true
+dropped: 10
+pointer to table no error
+quiet: 5
+try: 5
+try: 5 buffer
+err: true 5 true 5 buffer true
+dropped: 5
+from quiet no error
+from quiet: 45 true 45
+closed file File.check.Closed fill->File.Reset->File.check.Closed
+try: 5
+try: 1 file
+err: true 5 true 1 file true
+dropped: 5
+open file no error
+8 9 10 2 true
+0 1 2 0 false true
+placer no error
+assertion: 4 true
+switch: 14 buffer true
+assertion: 44 true
+switch: 40 counter true
+assertion: 14 true
+switch: 1 table true
+assertion: 4 true
+switch: 1 file true
+switch: no Sink
+quiet: 3
+not quiet

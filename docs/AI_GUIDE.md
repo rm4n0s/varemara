@@ -404,6 +404,26 @@ An error that you find in an `any`, with `err, ok := v.(error)` or a type switch
 
 An error in a variable of a function needs no `free`: it goes with its block. After `return err`, `fail err` or `x = err` the variable is nil.
 
+### E7. A method that cannot fail has no `cant`, also behind an interface that has it.
+
+A method without `cant` satisfies a method of an interface with `cant` when the parameters and the results are the same; the other way round is refused. So write `cant` on a method only when it can fail. On the value the call takes no error; through the interface it is a cant call whose error is nil; the value `b.Write` is a `func([]byte) int`, not a `func([]byte) int cant`.
+
+```vare
+type Buffer struct{ buf [dynamic]byte }
+
+func (b *Buffer) Write(p []byte) int { // no cant: it never fails
+	b.buf = append(b.buf, p...)
+	return len(p)
+}
+
+func use(b *Buffer) cant {
+	b.Write(nil)          // the method itself: no error to take
+	var w io.Writer = b   // io.Writer has Write(p []byte) int cant
+	n := try w.Write(nil) // through the interface: a cant function
+	_ = n
+}
+```
+
 ## 5. Routes in tests
 
 ### R1. Assert the whole route from the function that the test calls.

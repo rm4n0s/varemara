@@ -1,0 +1,125 @@
+// The functions of this package that have a bare cant and cannot fail are
+// the lines of want.txt: what "varemara dev nofail" prints.
+package main
+
+type Sink interface {
+	Write(p []byte) int cant
+}
+
+type Quiet interface {
+	Write(p []byte) int
+}
+
+type Buffer struct{ n int }
+
+// Named: it only counts.
+func (b *Buffer) Write(p []byte) int cant {
+	b.n += len(p)
+	return len(p)
+}
+
+// Not named: it has no cant.
+func (b *Buffer) Len() int { return b.n }
+
+// Named: its calls cannot fail: a builtin, a conversion, a method, a
+// function and a function value without cant.
+func (b *Buffer) Reset() cant {
+	var p []byte
+	b.n = len(p[:int(int64(b.Len()))])
+	f := b.Len
+	_ = f() + size(nil)
+}
+
+func size(p []byte) int { return len(p) }
+
+// Not named: it has a tag.
+func (b *Buffer) Grow(n int) cant TooLong {
+	if n > 10 {
+		fail TooLong("too long")
+	}
+}
+
+// Not named: it has a fail.
+func again() cant {
+	var err error
+	fail err
+}
+
+// Not named: it has a try.
+func twice(s Sink) cant {
+	try s.Write(nil)
+}
+
+// Not named: it calls a function that can fail, and looks at its error.
+func look() bool cant {
+	err := again()
+	return err == nil
+}
+
+// Not named: a method of an interface with cant.
+func drop(s Sink) cant {
+	_, _ = s.Write(nil)
+}
+
+// Not named: a function value with cant.
+func run(f func() cant) cant {
+	_ = f()
+}
+
+// Named: a method of an interface without cant.
+func quiet(q Quiet) cant {
+	q.Write(nil)
+}
+
+// Named: what a function literal in it does is not what it does.
+func literal(s Sink) cant {
+	_ = func() cant { try s.Write(nil) }
+}
+
+// Named: every copy of it calls what cannot fail.
+func size2[T interface{ Len() int }](v T) int cant {
+	return v.Len()
+}
+
+// Not named: one of its copies calls a method that can fail.
+func send[W interface{ Write(p []byte) int cant }](w W) cant {
+	_, _ = w.Write(nil)
+}
+
+type Loud struct{}
+
+func (Loud) Write(p []byte) int cant Loud {
+	fail Loud("loud")
+}
+
+// Stack is generic: its methods are judged by the copies.
+type Stack[T any] struct{ items [dynamic]T }
+
+// Named.
+func (s *Stack[T]) Push(v T) cant {
+	s.items = append(s.items, v)
+}
+
+// Named, although nothing calls it: it calls nothing but builtins.
+func (s *Stack[T]) Count() int cant {
+	return len(s.items)
+}
+
+// Not named: nothing calls it, so what it calls is not known.
+func (s *Stack[T]) Fill(v T) cant {
+	s.Push(v)
+}
+
+// Named: no copy of it, and nothing but builtins.
+func unused[T any](s []T) int cant {
+	return len(s)
+}
+
+func main() {
+	var b Buffer
+	_, _ = size2(&b)
+	_ = send(&b)
+	_ = send(Loud{})
+	var s Stack[int]
+	_ = s.Push(1)
+}

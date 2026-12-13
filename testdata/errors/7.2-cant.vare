@@ -128,7 +128,7 @@ func types() {
 	var c func() cant = none
 	var d func() int cant = one
 	var r Reader = File{}
-	var q Reader = Quiet{} // ERROR "Quiet does not implement Reader (method Read cannot fail and the method of the interface can: it needs cant too (SPEC §6))"
+	var q Reader = Quiet{} // a method that cannot fail satisfies one that can (SPEC §6)
 	_, _, _, _, _, _ = a, b, c, d, r, q
 }
 

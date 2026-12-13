@@ -1,0 +1,65 @@
+// The other direction of SPEC §6 stays a mistake, and so does everything
+// that a method that cannot fail is not.
+package main
+
+type Sink interface {
+	Write(p []byte) int cant
+}
+
+type Quiet interface {
+	Write(p []byte) int
+}
+
+type Buffer struct{}
+
+func (b *Buffer) Write(p []byte) int { return len(p) }
+func (b *Buffer) Close()             {}
+
+type File struct{}
+
+func (f *File) Write(p []byte) int cant { return len(p) }
+
+type Short struct{}
+
+func (s *Short) Write(p []byte) {}
+
+func plain(p []byte) int { return len(p) }
+
+func count(p []byte) cant {
+	var b Buffer
+	var f File
+	var q Quiet = &f // ERROR "method Write can fail (cant) and the method of the interface cannot"
+	var s Sink = &f
+	q = s                                // ERROR "method Write can fail (cant) and the method of the interface cannot"
+	s = &Short{}                         // ERROR "wrong type for method Write"
+	var v func([]byte) int cant = b.Write // ERROR "cannot use b.Write (value of type func(p []byte) int) as func([]byte) int cant value"
+	_, _, _ = q, s, v
+	try b.Write(p)            // ERROR "try of b.Write(p), which cannot fail"
+	n, err := b.Write(p)      // ERROR "assignment mismatch"
+	_, _ = b.Write(p)         // ERROR "assignment mismatch"
+	cerr := b.Close()         // ERROR "used as value"
+	_, _, _ = n, err, cerr
+}
+
+// In a generic body the rule is one of methods: a function that cannot
+// fail is written as one.
+func generic[W Sink](w W, p []byte) cant {
+	try plain(p)         // ERROR "try of plain(p), which cannot fail"
+	n, err := plain(p)   // ERROR "assignment mismatch"
+	value := w.Write
+	try value(p)         // ERROR "try of value(p), which cannot fail"
+	a, b, c := w.Write(p) // ERROR "assignment mismatch"
+	_, _, _, _, _ = n, err, a, b, c
+}
+
+// try still needs a function that can fail.
+func silent[W Sink](w W, p []byte) {
+	try w.Write(p) // ERROR "try in a function without cant"
+}
+
+func main() {
+	var b Buffer
+	_ = count(nil)
+	_ = generic(&b, nil)
+	silent(&b, nil)
+}

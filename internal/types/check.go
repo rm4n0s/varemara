@@ -202,6 +202,11 @@ type context struct {
 	iota   constant.Value // the value of iota in a constant declaration, or nil
 	errpos source.Pos     // when valid, where the mistakes of a repeated constant expression are reported
 	sig    *Signature     // the function whose body is being checked, or nil
+
+	// generic says that the body being checked is that of a generic
+	// function, of a method of a generic type, or of a function literal
+	// in one: a copy of it (SPEC §5.3).
+	generic bool
 }
 
 // A Checker checks one package.

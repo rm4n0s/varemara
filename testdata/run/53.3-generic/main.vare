@@ -1,0 +1,128 @@
+// One generic body serves a type argument whose method can fail and one
+// whose method cannot (SPEC §5.3): a call of a method that cannot fail
+// may be written there as a call of one that can.
+package main
+
+import "fmt"
+
+type Store interface {
+	Write(p []byte) int cant
+	Close() cant
+}
+
+type Buffer struct{ n int }
+
+func (b *Buffer) Write(p []byte) int { b.n += len(p); return b.n }
+func (b *Buffer) Close()             { fmt.Println("close of a Buffer") }
+
+type File struct{ open bool }
+
+func (f *File) Write(p []byte) int cant Closed {
+	if !f.open {
+		fail Closed("the file is closed")
+	}
+	return len(p)
+}
+
+func (f *File) Close() cant Twice {
+	if !f.open {
+		fail Twice("the file was closed before")
+	}
+	f.open = false
+}
+
+// save calls the methods of its type argument in the three forms.
+func save[W Store](w W, p []byte) cant {
+	try w.Write(p)
+	n := try w.Write(p)
+	fmt.Println("try:", n)
+
+	m, err := w.Write(p)
+	fmt.Println("assigned:", m, err == nil)
+	var k, verr = w.Write(p)
+	fmt.Println("declared:", k, verr == nil)
+	_, _ = w.Write(p)
+	j, _ := w.Write(p)
+	_ = w.Write
+
+	// A function literal of the generic function is part of its body.
+	again := func() cant {
+		v := try w.Write(p)
+		l, lerr := w.Write(p)
+		fmt.Println("literal:", j, v, l, lerr == nil)
+	}
+	try again()
+	defer func() { _ = w.Close() }()
+
+	cerr := w.Close()
+	fmt.Println("closed:", cerr == nil)
+	_ = w.Close()
+	fail w.Close()
+	try w.Close()
+}
+
+// Writer is a generic type that calls a method of its type argument.
+type Writer[W Store] struct {
+	w     W
+	total int
+}
+
+func (s *Writer[W]) Put(p []byte) cant {
+	s.total += try s.w.Write(p)
+}
+
+// Init takes the type whose methods have a pointer receiver (SPEC §5.3).
+func fresh[H any, P interface {
+	*H
+	Store
+}](p []byte) cant {
+	var h H
+	w := P(&h)
+	n := try w.Write(p)
+	_, werr := w.Write(p)
+	fmt.Println("fresh:", n, werr == nil)
+}
+
+// drop takes a constraint without cant: the method cannot fail for any
+// type argument.
+func drop[C interface{ Close() }](c C) {
+	err := c.Close()
+	_ = c.Close()
+	fmt.Println("drop:", err == nil)
+}
+
+func report(name string, err error) {
+	if err != nil {
+		fmt.Println(name, err.Tag, err.Route())
+	} else {
+		fmt.Println(name, "no error")
+	}
+}
+
+func main() {
+	p := []byte{'a', 'b', 'c'}
+	err := save(&Buffer{}, p)
+	report("buffer", err)
+	err = save(&File{open: true}, p)
+	report("open file", err)
+	err = save(&File{}, p)
+	report("closed file", err)
+	// The interface itself as the type argument.
+	var s Store = &Buffer{}
+	err = save(s, p)
+	report("store", err)
+
+	b := Writer[*Buffer]{w: &Buffer{}}
+	err = b.Put(p)
+	report("put buffer", err)
+	err = b.Put(p)
+	report("put buffer", err)
+	fmt.Println("total:", b.total)
+	f := Writer[*File]{w: &File{}}
+	err = f.Put(p)
+	report("put file", err)
+
+	err = fresh[Buffer](p)
+	report("fresh", err)
+	drop(&Buffer{})
+}

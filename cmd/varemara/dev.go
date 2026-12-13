@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"sort"
 
 	"github.com/rm4n0s/errors"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/lexer"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/parser"
+	"github.com/rm4n0s/varemara/internal/routes"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/token"
 )
@@ -23,6 +25,8 @@ import (
 //	varemara dev check <path>    what the checker says of the package that
 //	                             the file or the directory holds
 //	varemara dev lower <path>    the lowered form of that package
+//	varemara dev nofail <dir>    the functions of that package that have a
+//	                             bare cant and cannot fail, one a line
 //	varemara dev cache clean     remove what the cache of the user holds
 //	varemara dev gen-bench -funcs N -o dir
 //	                             write a program with N functions into dir
@@ -43,6 +47,8 @@ func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
 		return devCheck(args[1], stdout, stderr)
 	case "cache":
 		return devCache(args[1])
+	case "nofail":
+		return devNoFail(args[1], stdout, stderr)
 	}
 	var show func(file *source.File, diags *source.Diagnostics, stdout io.Writer) error
 	switch args[0] {
@@ -157,6 +163,44 @@ func devCheck(path string, lowered, stderr io.Writer) (int, error) {
 	return exitDiagnostics, nil
 }
 
-const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev cache clean, or varemara dev gen-bench -funcs N -o <directory>"
+// devNoFail loads and checks the package at path and writes a line for
+// each of its declared functions and methods that has a bare cant and
+// cannot fail (routes.Graph.NoFail), sorted by file and line:
+// "<file>:<line>: <name> has cant and cannot fail".
+func devNoFail(path string, stdout, stderr io.Writer) (int, error) {
+	set := source.NewSet()
+	var diags source.Diagnostics
+	pkgs, err := (&build.Config{}).LoadPackage(path, set, &diags)
+	if err != nil {
+		return exitError, err
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			return exitError, err
+		}
+		return exitDiagnostics, nil
+	}
+	// The package at path is the last one. The call graph has looked at
+	// the copies of its generic functions.
+	p := pkgs[len(pkgs)-1]
+	found := build.CallGraph(pkgs).NoFail(routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info})
+	sort.SliceStable(found, func(i, j int) bool {
+		a, b := set.Position(found[i].Pos), set.Position(found[j].Pos)
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		return a.Line < b.Line
+	})
+	for _, f := range found {
+		at := set.Position(f.Pos)
+		if _, err := fmt.Fprintf(stdout, "%s:%d: %s has cant and cannot fail\n", at.File, at.Line, f.Name); err != nil {
+			return exitError, errors.NewErr(tagOutputWriteFailed, err)
+		}
+	}
+	return exitOK, nil
+}
+
+const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev nofail <directory>, varemara dev cache clean, or varemara dev gen-bench -funcs N -o <directory>"
 
 const tagDevUsage = "DevUsage"

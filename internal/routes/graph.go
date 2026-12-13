@@ -55,6 +55,7 @@ type Node struct {
 	here     bool           // it calls here(): what a resume block calls may stand below it (SPEC §8.4)
 	lent     []string       // the tags of the functions that it calls and that are no steps (Through)
 	passes   []*pass        // what it can pass an error on from, in the order of the source (tree.go)
+	noCant   bool           // a declared function without cant: behind a method that can fail it adds nothing (tree.go)
 }
 
 // A pass is one thing that a function passes an error on from: a
@@ -279,6 +280,7 @@ func Build(pkgs []Package) *Graph {
 				}
 				n := g.node(p.Path, stepName(decl), decl.Name.Pos())
 				g.decls[decl] = n
+				n.noCant = decl.Type != nil && decl.Type.Cant == nil
 				if decl.Type != nil && decl.Type.Cant != nil {
 					for _, t := range decl.Type.Cant.Tags {
 						n.Tags = append(n.Tags, t.Name)

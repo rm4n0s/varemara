@@ -1,0 +1,186 @@
+// A method that cannot fail satisfies a method of an interface that can
+// (SPEC §6). The function that the Itab holds calls it and returns no
+// error. The method as a value, and called on the value itself, stays a
+// function that cannot fail.
+package main
+
+import "fmt"
+
+// Sink has a method with no result, one with one and one with two.
+type Sink interface {
+	Reset() cant
+	Write(p []byte) int cant
+	Span() (int, string) cant
+}
+
+// Quiet is Sink without cant: a value of it is assigned to a Sink.
+type Quiet interface {
+	Reset()
+	Write(p []byte) int
+	Span() (int, string)
+}
+
+// Big is a result that is wider than a word.
+type Point struct{ x, y, z int }
+
+type Placer interface {
+	Place(n int) (Point, float64, bool) cant
+}
+
+type Buffer struct{ buf [dynamic]byte }
+
+func (b *Buffer) Reset()              { b.buf = b.buf[:0] }
+func (b *Buffer) Write(p []byte) int  { b.buf = append(b.buf, p...); return len(p) }
+func (b *Buffer) Span() (int, string) { return len(b.buf), "buffer" }
+func (b *Buffer) Place(n int) (Point, float64, bool) {
+	return Point{n, n + 1, n + 2}, float64(n) / 4, n > 0
+}
+
+// Counter has its receiver by value.
+type Counter struct{ n int }
+
+func (c Counter) Reset()              { fmt.Println("reset of a Counter at", c.n) }
+func (c Counter) Write(p []byte) int  { return c.n + len(p) }
+func (c Counter) Span() (int, string) { return c.n, "counter" }
+
+// Table is a map with methods: an interface holds the map itself.
+type Table map[string]int
+
+func (t Table) Reset()              { delete(t, "writes") }
+func (t Table) Write(p []byte) int  { t["writes"] += len(p); return t["writes"] }
+func (t Table) Span() (int, string) { return len(t), "table" }
+
+// File can fail, and stands behind the same interface.
+type File struct{ open bool }
+
+func (f *File) Reset() cant { try f.check() }
+func (f *File) Write(p []byte) int cant {
+	try f.check()
+	return len(p)
+}
+func (f *File) Span() (int, string) cant {
+	try f.check()
+	return 1, "file"
+}
+func (f *File) check() cant Closed {
+	if !f.open {
+		fail Closed("the file is closed")
+	}
+}
+
+// fill calls the three methods in the three forms, through the interface.
+func fill(s Sink, p []byte) cant {
+	try s.Reset()
+	n := try s.Write(p)
+	fmt.Println("try:", n)
+	size, name := try s.Span()
+	fmt.Println("try:", size, name)
+
+	err := s.Reset()
+	m, werr := s.Write(p)
+	span, sname, serr := s.Span()
+	fmt.Println("err:", err == nil, m, werr == nil, span, sname, serr == nil)
+
+	_ = s.Reset()
+	_, _ = s.Write(p)
+	_, _, _ = s.Span()
+	k, _ := s.Write(p)
+	fmt.Println("dropped:", k)
+}
+
+func place(p Placer) cant {
+	pt, q, ok := try p.Place(8)
+	fmt.Println(pt.x, pt.y, pt.z, q, ok)
+	pt2, q2, ok2, err := p.Place(0)
+	fmt.Println(pt2.x, pt2.y, pt2.z, q2, ok2, err == nil)
+}
+
+func report(name string, err error) {
+	if err != nil {
+		fmt.Println(name, err.Tag, err.Route())
+	} else {
+		fmt.Println(name, "no error")
+	}
+}
+
+// look asks what stands in a value: the interface with cant is found for
+// a type whose methods cannot fail.
+func look(x any) {
+	if s, ok := x.(Sink); ok {
+		n, err := s.Write([]byte{'l', 'o', 'o', 'k'})
+		fmt.Println("assertion:", n, err == nil)
+	}
+	switch s := x.(type) {
+	case Sink:
+		size, name, err := s.Span()
+		fmt.Println("switch:", size, name, err == nil)
+	default:
+		fmt.Println("switch: no Sink")
+	}
+}
+
+// narrow asserts from the interface with cant to the one without.
+func narrow(s Sink) {
+	if q, ok := s.(Quiet); ok {
+		fmt.Println("quiet:", q.Write([]byte{'a', 'b', 'c'}))
+	} else {
+		fmt.Println("not quiet")
+	}
+}
+
+func main() {
+	p := []byte{'h', 'e', 'l', 'l', 'o'}
+
+	var b Buffer
+	defer free(b.buf)
+	err := fill(&b, p)
+	report("buffer", err)
+	// The method itself has no error to take.
+	b.Reset()
+	fmt.Println("direct:", b.Write(p), b.Write(p))
+	size, name := b.Span()
+	fmt.Println("direct:", size, name)
+	var w func([]byte) int = b.Write
+	fmt.Println("value:", w(p))
+
+	c := Counter{40}
+	err = fill(c, p)
+	report("counter", err)
+	err = fill(&c, p)
+	report("pointer to counter", err)
+
+	t := make(Table)
+	defer free(t)
+	err = fill(t, p)
+	report("table", err)
+	err = fill(&t, p)
+	report("pointer to table", err)
+
+	// The same method in the Itab of the interface without cant.
+	var q Quiet = &b
+	fmt.Println("quiet:", q.Write(p))
+	// An interface without cant is assigned to one with.
+	var s Sink = q
+	err = fill(s, p)
+	report("from quiet", err)
+	q = c
+	s = q
+	n, werr := s.Write(p)
+	fmt.Println("from quiet:", n, werr == nil, q.Write(p))
+
+	err = fill(&File{}, p)
+	report("closed file", err)
+	err = fill(&File{open: true}, p)
+	report("open file", err)
+
+	err = place(&b)
+	report("placer", err)
+
+	look(&b)
+	look(c)
+	look(t)
+	look(&File{open: true})
+	look(7)
+	narrow(&b)
+	narrow(&File{open: true})
+}

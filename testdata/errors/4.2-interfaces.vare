@@ -117,8 +117,9 @@ func values(r Rect, sq Square, l Line, o Odd, f File, loud Loud) {
 	var pn *Namer = &n
 	_ = pn.Name() // ERROR "pn.Name undefined (type *Namer has no field or method Name: a pointer to an interface is not followed)"
 
-	// A method that can fail and one that cannot are different methods.
-	var rd Reader = f    // ERROR "cannot use f (variable of type File) as Reader value in variable declaration: File does not implement Reader (method Read cannot fail and the method of the interface can: it needs cant too (SPEC §6))"
+	// A method that cannot fail satisfies one that can, and not the other
+	// way round (SPEC §6).
+	var rd Reader = f
 	var q Quiet = loud   // ERROR "cannot use loud (variable of type Loud) as Quiet value in variable declaration: Loud does not implement Quiet (method Read can fail (cant) and the method of the interface cannot)"
 	var rd2 Reader = loud
 	var q2 Quiet = f
