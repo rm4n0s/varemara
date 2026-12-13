@@ -2,6 +2,10 @@
 
 The functions of the library that have a SIMD version ([SPEC §17.4](SPEC.md)), each measured against the code that was ported from Go, with gcc, clang and the native backend. `scripts/bench-simd.sh` writes the table.
 
+**All numbers in this document are of x86-64.** Nothing of it has run on arm64: there the lengths where the versions begin, and whether a version stays, are measured again (step 36.7).
+
+The versions have a cost that is not in the tables, in the time and the size of a build: a program that imports `fmt` and `strings` compiles in 0.31 s natively where it took 0.28 s before them, and in 3.72 s with gcc and `-release` where it took 2.76 s; its native executable has 369 KB where it had 288.
+
 A SIMD version stays only when it is at least 1.5 times as fast as the ported code from 64 bytes on, and not slower below. What was tried and did not get there is listed under the table, with its numbers.
 
 ## What step 25.10 measured again
@@ -147,7 +151,7 @@ From 64 bytes on (`Index`: from 64 places on) a processor with AVX2 takes the ve
 | `Count` | 1097, 683 | 1382, 662 | 23510, 12424 |
 | `Index` | 6361, 1334 | 5901, 1201 | 22794, 24256 |
 
-`Index` gains nothing natively, and `Count` with gcc nothing at 1024 bytes (32 ns with SSE2, 40 with AVX2).
+`Index` gains nothing natively: by these numbers `indexAVX2` is not faster there than the search with SSE2 (24256 and 22794 ns), and it is kept for the builds through C. `Count` with gcc gains nothing at 1024 bytes (32 ns with SSE2, 40 with AVX2).
 
 ## The runtime
 

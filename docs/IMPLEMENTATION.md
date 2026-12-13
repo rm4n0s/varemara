@@ -3737,6 +3737,7 @@ Step 36.9 came with the owner's order of 2026-12-12; it stands before 36.8, whic
 1. The encodings of the vector instructions, with the comparison of step 36.1.
 2. Every operation of §5.4 for the types of 128 bits; a vector of 256 bits as two halves; what NEON lacks as the loop.
 3. `cpu.Has` for arm64 from the words that the kernel gives a program, and the instructions for AES, carry-less multiplication and SHA behind `//vare:cpu`.
+4. The SIMD functions of the library (M25) are measured again on an arm64 processor: the length from which each version begins, and whether it stays at all, were measured on x86-64 (`docs/SIMD.md`).
 **Tests:** the vector programs of M24 four ways for arm64 (through C and natively, with vectors and with `-no-simd`), under the emulator and on the device; the SIMD functions of the library (M25) against their plain versions there.
 
 ### 36.9 Debuggers, profiles, signals and `reflect` on arm64

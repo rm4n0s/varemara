@@ -9,11 +9,14 @@
 //
 // The AES operations in this package are not implemented using constant-time algorithms.
 // An exception is when the program runs on a processor with instructions for AES
-// (cpu.Has(cpu.AES): amd64 with AES-NI, arm64 with the AES extension), which the
-// package then uses: these operations are constant-time there. Without them, and
-// in a build with -no-simd, tables are read at places that depend on the key and
-// on the data, as by Go's code for such a processor.
-// The GHASH operation that cipher.NewGCM uses is constant-time on every processor.
+// (cpu.Has(cpu.AES)), which the package then uses: these operations are
+// constant-time there. Without them, and in a build with -no-simd, tables are
+// read at places that depend on the key and on the data, as by Go's code for
+// such a processor. The GHASH operation that cipher.NewGCM uses is constant-time
+// on every processor.
+//
+// All of this is said of x86-64, with AES-NI. The package is written for the AES
+// extension of arm64 too, and nothing of it has run on that processor yet.
 package aes
 
 import (
