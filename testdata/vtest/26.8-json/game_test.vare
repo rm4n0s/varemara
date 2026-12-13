@@ -247,6 +247,56 @@ func TestTicks(t *testing.T) {
 	}
 }
 
+// A leaf whose tick is the last that a recording may name moves the tree to
+// it, and the tree goes on from there without passing it: a leaf that the
+// tree grows then has that tick, and what it writes is read back, as a tree
+// and as a leaf. Before, the tree went on to the tick behind the last, which
+// a recording may not name, and neither could be read.
+func TestTickStopsAtTheLast(t *testing.T) {
+	const last = 1 << 62
+	tree := destiny.NewTree()
+	defer tree.Free()
+	far, err := tree.LeafFromJson(bytesOf(`{"Tag":"Far","Tick":4611686018427387904,"StackFrames":[{"FuncName":"f"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if far.Tick != last {
+		t.Fatalf("the leaf has tick %d, want %d", far.Tick, last)
+	}
+	for i := 0; i < 3; i++ {
+		if n := tree.Tick(); n != last {
+			t.Errorf("Tick() = %d, want %d", n, last)
+		}
+	}
+	{
+		context.fate = tree
+		Door{}.Open(1)
+	}
+	own := tree.At(tree.Len() - 1)
+	if own.Tag != "Opened" || own.Tick != last {
+		t.Fatalf("the leaf of the tree is %s at tick %d, want Opened at %d", own.Tag, own.Tick, last)
+	}
+	data := tree.Json()
+	defer free(data)
+	back, err := openTree(data)
+	if err != nil {
+		why, _ := err.String("why")
+		t.Fatalf("the tree is not read back: %s", why)
+	}
+	defer back.Free()
+	if back.Len() != tree.Len() {
+		t.Errorf("%d leaves read back, want %d", back.Len(), tree.Len())
+	}
+	one := own.Json()
+	defer free(one)
+	other := destiny.NewTree()
+	defer other.Free()
+	if _, err := growLeaf(other, one); err != nil {
+		why, _ := err.String("why")
+		t.Errorf("the leaf is not read back: %s", why)
+	}
+}
+
 // What a leaf may have besides, as a line of a recording may.
 func TestLeafRead(t *testing.T) {
 	tree := destiny.NewTree()

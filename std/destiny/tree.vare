@@ -124,13 +124,17 @@ func (t *Tree) Free() {
 // Tick ends the current tick and starts the next one. It returns the
 // number of the tick that starts. A game calls it at the end of each
 // frame: every leaf then knows in which frame it grew (Leaf.Tick),
-// counted from 0.
+// counted from 0. A tree that is at the last tick that a recording may name
+// (1<<62, which a leaf read from outside can bring it to) stays there: what it
+// writes would not be read back if it went on.
 func (t *Tree) Tick() int {
 	if t == nil {
 		return 0
 	}
 	t.mu.Lock()
-	t.tick++
+	if t.tick < maxTick {
+		t.tick++
+	}
 	n := t.tick
 	t.mu.Unlock()
 	return n
