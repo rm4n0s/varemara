@@ -95,11 +95,11 @@ func TestClone(t *testing.T) {
 	if c != s || unsafe.StringData(c) == unsafe.StringData(s) || count.Allocations() != 1 {
 		t.Errorf("Clone(%q) = %q in %d blocks; want a copy in 1", s, c, count.Allocations())
 	}
-	a.Free(unsafe.Pointer(unsafe.StringData(c)))
+	free(c, a)
 	if c = Clone("", a); c != "" || count.Allocations() != 1 {
 		t.Errorf("Clone of the empty string = %q, %d blocks; want no block more", c, count.Allocations())
 	}
 	// With the allocator of the test, which reports what is left.
 	c = Clone(s)
-	context.allocator.Free(unsafe.Pointer(unsafe.StringData(c)))
+	free(c)
 }

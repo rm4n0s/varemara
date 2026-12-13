@@ -64,13 +64,13 @@ println(hello, len(b))
 ```vare,fragment
 name := "ann"
 hello := strings.Concat(context.allocator, "hello, ", name)
-defer strings.Free(hello)
+defer free(hello)
 b := strings.Bytes(name)
 defer free(b)
 println(hello, len(b), hello[7:]) // a part of a string is the same memory
 ```
 
-A string that a function made is freed with `strings.Free`; `free` is for what `new` and `make` gave. Two constants may be joined with `+`.
+A string that a function made is freed with `free(s)`, as a slice is: `strings.Free(s)` is the same call. A constant is not freed, and neither is a part of a string such as `hello[7:]`. Two constants may be joined with `+`.
 
 ### Arrays, slices and dynamic arrays
 
@@ -253,7 +253,7 @@ func repeat(word string, times int = 2, a mem.Allocator = context.allocator) str
 
 func main() {
 	long := repeat("ha", 3)
-	defer strings.Free(long)
+	defer free(long)
 	short := repeat("ha", 2, context.temp) // gone with freeAll(context.temp)
 	println(long, short)
 }
@@ -567,7 +567,7 @@ func main() {
 
 **What takes memory** is this and nothing else: `new`, `make`, `clone`, `here`; `append` and an assignment to a map; a literal of a dynamic array or a map with elements; `fail`; and the functions of the library that have an allocator as their last parameter.
 
-**What is given back:** `free(x)` for a pointer from `new`, a slice from `make`, a dynamic array, a map, a clone, a place, and `strings.Free(s)` for a string. A pointer, a slice and a string do not know where they came from: `free(x, a)` and `strings.Free(s, a)` name the allocator when it is not the one of the context. The others hold theirs.
+**What is given back:** `free(x)` for a pointer from `new`, a slice from `make`, a string that a function made, a dynamic array, a map, a clone and a place. A pointer, a slice and a string do not know where they came from: `free(x, a)` names the allocator when it is not the one of the context. The others hold theirs.
 
 ```vare,fragment
 arena := mem.NewArena(4 * mem.KB)

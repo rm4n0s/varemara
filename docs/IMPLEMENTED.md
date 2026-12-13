@@ -3265,3 +3265,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A slice of an array literal did not compile before** (`slice of unaddressable value`, as in Go). In a `return` statement it now has the message of the step, in place of that one.
   - **The empty literal is reported too** (`return []int{}`), as the step says, although nothing can be read through it.
   - **What the return statement still lets through:** `docs/QUESTIONS.md` 240.
+
+## 53.8 `free` of a string
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-53.8-free-string
+- **Summary:** `free(s)` and `free(s, a)` free a string (answer S4): a value whose underlying type is `string`, by the address of its first byte, through the runtime's `dealloc` as a slice. For a string of the length 0 nothing is called, which is asked when the program runs; a constant is refused. `strings.Free(s, a)` stays, with the body `free(s, a)`.
+- **Main files:** `internal/types/alloc.go`, `internal/lower/alloc.go`, `std/strings/memory.vare`, `std/{destiny,fmt,strconv}` and `std/internal/{strconv,stringslite}` (the places that freed a string by hand), `docs/SPEC.md` (§11.2, §17.1, §26.6), `docs/GUIDE.md`, `docs/AI_GUIDE.md`, `std/README.md`.
+- **Tests:** `testdata/run/53.8-free-string`, `testdata/errors/53.8-free.vare`; a function of `testdata/lower/alloc` frees a string (its golden file was read); `testdata/errors/5.2-free.vare` accepts `free(str)` now. No test cases ported.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (the changed packages) · go test of `internal/{types,lower}`, `docs` and `testdata/run/53.8-free-string` ✅ · the tests of `strings`, `strconv`, `internal/strconv`, `internal/stringslite` and `fmt` ✅ · C backend with gcc and clang ✅ · sanitizers ✅ · native backend gives the same ✅ · the whole `go test ./...` not run by this step
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **All 13 places of task 4** are changed: nine calls, among them `strings.Free`, and four comments or lines of a `PORT.md` that showed the old form. `std/fmt/print.vare` names the allocator as `&p.alloc`, as the other frees of that file do.
+  - **`encoding/json` gives the key of a map back with `release`**, its own function, which also takes pointers: not one of the places of the step, and left.
+  - **`std/PORT-TEMPLATE.md`** and the comments of the library go on saying `strings.Free`, which is the same call.

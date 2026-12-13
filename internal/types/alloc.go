@@ -164,9 +164,10 @@ func isSize(x *operand) bool {
 	return isNumeric(x.typ)
 }
 
-// builtinFree checks "free(x)" and "free(x, a)": x is a pointer from new
-// or a slice from make, whose memory goes back to a, or to
-// context.allocator (SPEC §11.2). "free(nil)" does nothing.
+// builtinFree checks "free(x)" and "free(x, a)": x is a pointer from new,
+// a slice from make or a string, whose memory goes back to a, or to
+// context.allocator, or a value that holds its allocator (SPEC §11.2).
+// "free(nil)" does nothing.
 func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 	x.mode = invalid
 	if !check.argCount(e, "free", 1, 2) {
@@ -181,7 +182,7 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 			check.errorf(v.Pos(), invalidArg+"%s for built-in free: %s", &v, why)
 			ok = false
 		}
-		const takes = "free takes a pointer from new, a slice from make, a dynamic array, a map, a cloned function, a place or an error"
+		const takes = "free takes a pointer from new, a slice from make, a string, a dynamic array, a map, a cloned function, a place or an error"
 		switch t := v.typ.Underlying().(type) {
 		case *Pointer, *Slice:
 		case *Dynamic:
@@ -218,6 +219,12 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 			}
 		case *Basic:
 			switch t.kind {
+			case String, UntypedString:
+				// Its bytes go back as those of a slice do. The bytes
+				// of a constant are in the program.
+				if v.mode == constant_ {
+					refused("a constant string is no memory of an allocator")
+				}
 			case Error:
 				// It goes back to the allocator that it holds, and a
 				// variable is left nil (SPEC §9.6).

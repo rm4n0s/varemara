@@ -61,7 +61,7 @@ const (
 // for all formats other than 'b', it will be at least two digits.
 //
 // FormatFloat allocates: the string is the start of one block of a,
-// which the caller gives back with a.Free(unsafe.Pointer(unsafe.StringData(s))).
+// which the caller gives back with free(s, a).
 // The block may be a few bytes longer than the string.
 func FormatFloat(f float64, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string {
 	if bitSize == 32 {

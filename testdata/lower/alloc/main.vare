@@ -34,6 +34,12 @@ func try2(a mem.Allocator, n int) bool {
 	return ok && ok2
 }
 
+// text: a string goes back as a slice does, when it has bytes.
+func text(s string, a mem.Allocator) {
+	defer free(s)
+	free(s, a)
+}
+
 // block: the deferred calls of a block, the last one first, at its end.
 func block(x int) {
 	defer note(x)
@@ -91,6 +97,7 @@ func main() {
 	v.reset()
 	allocate(nil, 0)
 	try2(nil, 0)
+	text("", nil)
 	block(0)
 	ways(&v, 0)
 	release(0)

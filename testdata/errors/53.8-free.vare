@@ -1,0 +1,28 @@
+// What free refuses of a string (step 53.8, SPEC §11.2).
+package main
+
+import "mem"
+
+type Name string
+
+const word = "word"
+
+const typed Name = "typed"
+
+func frees(s string, n Name, a, b mem.Allocator) {
+	free(s)
+	free(n)
+	free(s, a)
+	free(n, b)
+	free("text")    // ERROR "invalid argument: "text" (untyped string constant) for built-in free: a constant string is no memory of an allocator"
+	free(word)      // ERROR "for built-in free: a constant string is no memory of an allocator"
+	free(typed, a)  // ERROR "for built-in free: a constant string is no memory of an allocator"
+	free(Name("x")) // ERROR "for built-in free: a constant string is no memory of an allocator"
+	free("")        // ERROR "for built-in free: a constant string is no memory of an allocator"
+	free(s, a, b)   // ERROR "too many arguments for free (expected 1 to 2, found 3)"
+	free(s, "a")    // ERROR "as mem.Allocator value in argument to free"
+}
+
+func main() {
+	frees(word, typed, context.allocator, context.temp)
+}

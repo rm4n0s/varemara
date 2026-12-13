@@ -38,13 +38,11 @@ func Concat(a mem.Allocator, parts ...string) string {
 // Replace, ToUpper and the others whose comment says "Allocates"), or the
 // string of a Builder that was not freed, or a string that another
 // package says is freed this way: one that starts where its block starts.
-// The empty string is no memory, and Free does nothing for it.
+// The empty string is no memory, and Free does nothing for it. It is the
+// builtin free(s, a), which a program calls too.
 //
 // Free must not be given a part of another string (the result of Trim, of
 // Cut, of an element of Split, of s[i:j]), nor a constant.
 func Free(s string, a mem.Allocator = context.allocator) {
-	if len(s) == 0 {
-		return
-	}
-	a.Free(unsafe.Pointer(unsafe.StringData(s)))
+	free(s, a)
 }

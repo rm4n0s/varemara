@@ -458,7 +458,7 @@ func QuotedPrefix(s string) string cant Syntax {
 func Unquote(s string, a mem.Allocator = context.allocator) string cant Syntax {
 	out, rem, bad := unquote(s, true, a)
 	if len(rem) > 0 {
-		a.Free(unsafe.Pointer(unsafe.StringData(out)))
+		free(out, a)
 		fail Syntax("invalid syntax")
 	}
 	if bad {

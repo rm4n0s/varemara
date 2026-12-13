@@ -161,10 +161,10 @@ func (l *lowerer) makeSlice(e *ast.CallExpr) []Expr {
 	return []Expr{&Load{X: mp}, got}
 }
 
-// free lowers "free(x)" and "free(x, a)" for a pointer and a slice: the
-// address of the memory goes back to the allocator. Neither remembers
-// where it came from, so the allocator is the one named, or the one of
-// the context. "free(nil)" does nothing.
+// free lowers "free(x)" and "free(x, a)" for a pointer, a slice and a
+// string: the address of the memory goes back to the allocator. None of
+// them remembers where it came from, so the allocator is the one named,
+// or the one of the context. "free(nil)" does nothing.
 func (l *lowerer) free(e *ast.CallExpr) {
 	var arg ast.Expr
 	if len(e.Args) == 2 {
@@ -200,6 +200,10 @@ func (l *lowerer) free(e *ast.CallExpr) {
 		x = l.temp(x)
 	}
 	a := l.allocator(e, arg)
+	if isString(l.typeOf(e.Args[0])) {
+		l.freeString(x, a)
+		return
+	}
 	var p Expr
 	if _, isSlice := l.typeOf(e.Args[0]).Underlying().(*types.Slice); isSlice {
 		p = &Load{X: &FieldOf{X: l.asPlace(x), Index: 0}}
@@ -207,6 +211,19 @@ func (l *lowerer) free(e *ast.CallExpr) {
 		p = &Convert{To: RawPtr, X: x}
 	}
 	l.callRuntime(l.runtimeFunc("dealloc", nil, InterfaceType, RawPtr), a, p)
+}
+
+// freeString gives the bytes of the string s back to the allocator a, by
+// the address of the first one. A string without bytes is no memory,
+// whatever address it has: the program asks for its length, and nothing
+// is called for none.
+func (l *lowerer) freeString(s, a Expr) {
+	place := l.asPlace(s)
+	length := &Load{X: &FieldOf{X: place, Index: 1}}
+	l.emit(&If{At: l.pos, Cond: &Binary{Op: Ne, X: length, Y: intConst(0)}, Then: l.block(func() {
+		p := &Convert{To: RawPtr, X: &Load{X: &FieldOf{X: place, Index: 0}}}
+		l.callRuntime(l.runtimeFunc("dealloc", nil, InterfaceType, RawPtr), a, p)
+	})})
 }
 
 // freeAll lowers "freeAll(a)".

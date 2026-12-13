@@ -92,6 +92,25 @@ func main_try2(ctx *Context, a Interface, n int64) bool {
 	return t_3
 }
 
+func main_text(ctx *Context, s String, a Interface) {
+	var frame Frame
+	var t String
+	var t_1 Interface
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_text_step)
+	(*ctx).route = &frame
+	t = s
+	t_1 = (*ctx).allocator
+	if (s.len != 0) {
+		call runtime_dealloc(ctx, a, convert(ptr, s.data))
+	}
+	if (t.len != 0) {
+		call runtime_dealloc(ctx, t_1, convert(ptr, t.data))
+	}
+	(*ctx).route = frame.parent
+	return
+}
+
 func main_block(ctx *Context, x int64) {
 	var frame Frame
 	var t int64
@@ -230,6 +249,7 @@ func main_main(ctx *Context) {
 	call main_Vec_reset(ctx, &v)
 	call main_allocate(ctx, zero(Interface), 0)
 	t = call main_try2(ctx, zero(Interface), 0)
+	call main_text(ctx, @str_18, zero(Interface))
 	call main_block(ctx, 0)
 	t_1 = call main_ways(ctx, &v, 0)
 	t_2 = call main_release(ctx, 0)

@@ -60,7 +60,7 @@ The package has no tags: its errors are the values of Go's type `Error`, as the 
 
 ## Memory
 
-- `FormatFloat` allocates one block of `a`, which grows when the string is longer than `max(prec+4, 24)`. The caller gives it back with `a.Free(unsafe.Pointer(unsafe.StringData(s)))` (with `strings.Free` from step 11.12 on).
+- `FormatFloat` allocates one block of `a`, which grows when the string is longer than `max(prec+4, 24)`. The caller gives it back with `free(s, a)` (`strings.Free(s, a)` is the same).
 - `FormatUint`, `FormatInt` and `Itoa` allocate one block of `a`, which never grows, and the caller gives it back the same way.
 - `AppendFloat`, `AppendInt`, `AppendUint` and `AppendBool` allocate nothing but the growth of `dst`.
 - `ParseFloat`, `ParseUint`, `ParseInt`, `Atoi` and `ParseBool` allocate nothing, also for a text that they cannot read. `RuntimeFormatBase10` writes into the bytes that it is given.

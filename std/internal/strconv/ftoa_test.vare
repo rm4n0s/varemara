@@ -265,7 +265,7 @@ func TestFtoa(t *testing.T) {
 // freeString gives a string of FormatFloat back to context.allocator,
 // where it came from.
 func freeString(s string) {
-	context.allocator.Free(unsafe.Pointer(unsafe.StringData(s)))
+	free(s)
 }
 
 // view is the string of the bytes of b, without a copy.
@@ -393,7 +393,7 @@ func TestAllocations(t *testing.T) {
 	if format != 1 {
 		t.Errorf("FormatFloat: %d allocations, want 1", format)
 	}
-	count.Allocator().Free(unsafe.Pointer(unsafe.StringData(s)))
+	free(s, count.Allocator())
 }
 
 // splitMix64 stands for math/rand, which is not ported yet: the generator

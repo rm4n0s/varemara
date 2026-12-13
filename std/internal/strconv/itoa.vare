@@ -17,7 +17,7 @@ import (
 // for digit values >= 10.
 //
 // FormatUint allocates: the string is the start of one block of a,
-// which the caller gives back with a.Free(unsafe.Pointer(unsafe.StringData(s))).
+// which the caller gives back with free(s, a).
 // The block may be a few bytes longer than the string. (In Go a number
 // below 100 in base 10 is a part of a constant; here every result is a
 // block, so that every result is freed the same way.)

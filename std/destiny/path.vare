@@ -83,7 +83,7 @@ func (t *Tree) freeLines(p *Path) {
 	for ln := &p.first; ln != nil; {
 		next := ln.next
 		if ln.route != route("") {
-			t.alloc.Free(unsafe.Pointer(unsafe.StringData(string(ln.route))))
+			free(string(ln.route), t.alloc)
 		}
 		if ln != &p.first {
 			free(ln, t.alloc)

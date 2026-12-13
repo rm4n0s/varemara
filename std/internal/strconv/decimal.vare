@@ -27,9 +27,9 @@ type decimal struct {
 }
 
 // String allocates: the string is one block of al, which the caller gives
-// back with al.Free(unsafe.Pointer(unsafe.StringData(s))). In Go it is
-// the constant "0" for zero; here that too is written into the block, so
-// that every result is freed the same way.
+// back with free(s, al). In Go it is the constant "0" for zero; here that
+// too is written into the block, so that every result is freed the same
+// way.
 func (a *decimal) String(al mem.Allocator = context.allocator) string {
 	n := 10 + a.nd
 	if a.dp > 0 {

@@ -1,0 +1,17 @@
+of the context 1 14
+freed: 0 0 0
+made: 5 41 0
+freed: 0 0 0
+the allocator is asked for
+empty: 1 4 0
+freed: 0 0 0
+in deferred: deferred deferred and named 1 1
+in deferred: another
+after deferred: 0 0 0
+the other: 0 0 0
+turn 0 0 0
+turn 1 2 1
+turn 2 4 1
+after the loop: 0 0 0
+a part freed: 1 6 1
+freed: 0 0 1

@@ -17,7 +17,7 @@ func one() int             { return 1 }
 func two() (int, int)      { return 1, 2 }
 func alloc() mem.Allocator { return nil }
 
-// free takes a pointer or a slice, and an allocator after it.
+// free takes a pointer, a slice or a string, and an allocator after it.
 func frees(a mem.Allocator, p *int, s []int, v Vec, arr [4]int, u unsafe.Pointer, f func(), d [dynamic]int, m map[string]int, e error, i any, str string, n int) {
 	free()        // ERROR "not enough arguments for free (expected 1 to 2, found 0)"
 	free(p, a, a) // ERROR "too many arguments for free (expected 1 to 2, found 3)"
@@ -33,10 +33,11 @@ func frees(a mem.Allocator, p *int, s []int, v Vec, arr [4]int, u unsafe.Pointer
 	free(p, mem.Heap())
 	free(p, context.temp)
 
-	free(v)   // ERROR "invalid argument: v (variable of type Vec) for built-in free: free takes a pointer from new, a slice from make, a dynamic array, a map, a cloned function, a place or an error"
+	free(v)   // ERROR "invalid argument: v (variable of type Vec) for built-in free: free takes a pointer from new, a slice from make, a string, a dynamic array, a map, a cloned function, a place or an error"
 	free(arr) // ERROR "arr (variable of type [4]int) for built-in free"
 	free(n)   // ERROR "n (variable of type int) for built-in free"
-	free(str) // ERROR "str (variable of type string) for built-in free"
+	free(str)
+	free(str, a)
 	free(i)   // ERROR "i (variable of type any) for built-in free"
 	free(a)   // ERROR "a (variable of type mem.Allocator) for built-in free"
 	free(one()) // ERROR "one() (value of type int) for built-in free"

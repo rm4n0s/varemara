@@ -71,7 +71,7 @@ func total(values []int) int {
 }
 ```
 
-The comment of a library function says "Allocates" when its result must be freed, and its last parameter is an allocator. A string is freed with `strings.Free(s)`, a type that owns memory with its method `Free`.
+The comment of a library function says "Allocates" when its result must be freed, and its last parameter is an allocator. A string is freed with `free(s)`, or `free(s, a)` when the allocator is named (`strings.Free(s, a)` is the same call), and a type that owns memory with its method `Free`.
 
 ### M2. `defer` runs at the end of its block, not of the function.
 
@@ -141,7 +141,7 @@ Inside, the working memory that the caller does not get comes from `context.temp
 // WRONG: word is a part of line, and line is gone.
 func firstWordWrong(text string) string {
 	line := strings.ToUpper(text)
-	defer strings.Free(line)
+	defer free(line)
 	word, _, _ := strings.Cut(line, " ")
 	return word
 }
@@ -149,7 +149,7 @@ func firstWordWrong(text string) string {
 // RIGHT: a copy of its own.
 func firstWord(text string, a mem.Allocator = context.allocator) string {
 	line := strings.ToUpper(text)
-	defer strings.Free(line)
+	defer free(line)
 	word, _, _ := strings.Cut(line, " ")
 	return strings.Clone(word, a)
 }

@@ -31,7 +31,6 @@ import (
 	"mem"
 	"runtime"
 	"sync"
-	"unsafe"
 )
 
 // A Tree collects leaves. The code that is watched adds to it while it
@@ -113,7 +112,7 @@ func (t *Tree) Free() {
 	free(t.spare)
 	t.freeTape(&t.tape)
 	for text := range t.texts {
-		a.Free(unsafe.Pointer(unsafe.StringData(text)))
+		free(text, a)
 	}
 	free(t.texts)
 	free(t.scratch)

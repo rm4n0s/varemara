@@ -1,0 +1,125 @@
+// free of a string (step 53.8, SPEC §11.2): free(s) and free(s, a) give
+// the bytes of s back as they give back a slice. The empty string is
+// nobody's block, and a deferred free uses the allocator that the context
+// has at the defer statement. Every block is counted by a tracking
+// allocator, which holds nothing at the end.
+package main
+
+import (
+	"mem"
+	"strings"
+)
+
+type Name string
+
+type Record struct{ name, note string }
+
+func report(what string, track *mem.Tracking) {
+	println(what, track.Live(), track.Bytes(), track.DoubleFrees())
+}
+
+// ofContext frees a string with the allocator of the context.
+func ofContext(track *mem.Tracking) {
+	context.allocator = track
+	s := strings.Clone("of the context")
+	println(s, track.Live(), track.Bytes())
+	free(s)
+	report("freed:", track)
+}
+
+// named frees strings with the allocator that is named: a variable, a
+// field, an element, the result of a call and a type whose underlying
+// type is string.
+func named(track *mem.Tracking) {
+	s := strings.Clone("of another allocator", track)
+	r := Record{name: strings.Clone("name", track), note: strings.Clone("note", track)}
+	list := []string{strings.Clone("element", track)}
+	n := Name(strings.Clone("a name", track))
+	report("made:", track)
+	free(s, track)
+	free(r.name, track)
+	free(r.note, track)
+	free(list[0], track)
+	free(n, track)
+	free(strings.Clone("at once", track), track)
+	report("freed:", track)
+}
+
+func asked(a *mem.Tracking) mem.Allocator {
+	println("the allocator is asked for")
+	return a
+}
+
+// empty frees strings without bytes, also one that is an end of another
+// string and so has an address: nothing goes to the allocator, which
+// would count a free of no block of its own. Its arguments are worked out
+// all the same.
+func empty(track *mem.Tracking, index int) {
+	var zero string
+	cloned := strings.Clone("", track)
+	s := strings.Clone("text", track)
+	end := s[index:]
+	free(zero, track)
+	free(cloned, track)
+	free(end, track)
+	free(s[:index-index], track)
+	free(end, asked(track))
+	context.allocator = track
+	free(zero)
+	free(end)
+	report("empty:", track)
+	free(s)
+	report("freed:", track)
+}
+
+// deferred frees at the end of its block with the allocator that the
+// context had at the defer statement, whatever it is assigned afterwards.
+func deferred(track, other *mem.Tracking) {
+	context.allocator = track
+	s := strings.Clone("deferred")
+	defer free(s)
+	var zero string
+	defer free(zero)
+	t := strings.Clone("deferred and named", other)
+	defer free(t, other)
+	context.allocator = other
+	// The value of s at the defer statement is freed, not this one.
+	println("in deferred:", s, t, track.Live(), other.Live())
+	s = "another"
+	println("in deferred:", s)
+}
+
+// inLoop frees the string of each turn at the end of the turn.
+func inLoop(track *mem.Tracking) {
+	for i := 0; i < 3; i++ {
+		s := strings.Repeat("ab", i, track)
+		defer free(s, track)
+		println("turn", i, len(s), track.Live())
+	}
+	report("after the loop:", track)
+}
+
+// part frees a part of a string, which starts where no block starts. The
+// tracking allocator counts it and passes nothing on.
+func part(track *mem.Tracking) {
+	s := strings.Clone("a part", track)
+	free(s[2:], track)
+	report("a part freed:", track)
+	free(s, track)
+	report("freed:", track)
+}
+
+func main() {
+	track := mem.NewTracking()
+	defer track.Destroy()
+	other := mem.NewTracking()
+	defer other.Destroy()
+	ofContext(track)
+	named(track)
+	empty(track, 4)
+	deferred(track, other)
+	report("after deferred:", track)
+	report("the other:", other)
+	inLoop(track)
+	part(track)
+}
