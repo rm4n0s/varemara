@@ -3321,3 +3321,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Every step that adds, renames or removes a file of `std`** runs `go generate ./std`, which the Conventions of `docs/IMPLEMENTATION.md` say now.
   - **The answer measured 7.6 MB**; the library has more tests since.
 
+## 53.11 Release 0.6.1
+
+- **Date:** 2026-12-13
+- **Branch:** stack/53.11
+- **Summary:** `varemara version` prints 0.6.1. The part 0.6.1 of `docs/RELEASES.md` says what is new and, line by line, what a program of 0.6 has to change. Every part of SPEC §26 that this milestone built is one line that names where its rule is now; §26.9 to §26.12 wait for M37 and M41. The next step is 26.1.
+- **Main files:** `cmd/varemara/{run,run_test}.go`, `docs/RELEASES.md`.
+- **Tests:** the version of `run_test.go`. No test cases ported.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · `go test` of every package of the module but `internal/e2e` ✅ · the programs of `testdata/run` of this milestone with both backends, through gcc and clang, plain, sanitized and optimized ✅ · the whole `go test ./...` and `-race` of it not run by this step: they are run on the commits of the milestone before its review
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **Not tagged, merged or published:** the milestone waits for its review.
+  - **The fix of branch `fix/writeto-partial`** is not part of the release: `docs/QUESTIONS.md`, the question of step 53.5 on the `Reader` of memory.
+

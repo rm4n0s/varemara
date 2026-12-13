@@ -4,6 +4,8 @@ Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. Thi
 
 ## 0.6.1 (2026-12-13)
 
+What the owner's answers to the open questions change in what 0.6 published: fixes of the language and of the library, and a few small additions. A program of 0.6 may have to change (below).
+
 **What is new**
 
 - **A method that cannot fail fits an interface whose method can.** `func (b *Buffer) Write(p []byte) int` satisfies `io.Writer`: on the value it is a plain call, through the interface a call whose error is nil. In generic code `try h.Write(p)` and `n, err := h.Write(p)` work for a type argument whose method can fail and for one whose method cannot.
