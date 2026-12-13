@@ -1,0 +1,11 @@
+// "m[k] += v" assigns to an entry: for a nil map that is a parameter it
+// is a panic (SPEC §5).
+package main
+
+func add(m map[string]int, n int) { m["a"] += n }
+
+func main() {
+	println("before")
+	add(nil, 2)
+	println("after")
+}

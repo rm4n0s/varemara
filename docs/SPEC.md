@@ -496,9 +496,14 @@ As in Go, with these differences.
   - **A literal** `[dynamic]T{x, y}` is the array with those elements, in memory from `context.allocator` (see maps, below); an empty one is nil.
 - **Maps** `map[K]V` hold their allocator like a dynamic array. `m[k] = v`, `v, ok := m[k]`, `delete(m, k)` and `free(m)`. `range` reads the keys in the order they were added (P16).
   - **Keys** are of a type with `==`: numbers, strings, bools, pointers, arrays and structs of those, and interfaces. Two keys are one key when `==` says so: `+0` and `-0` are one key, and a NaN is never found again. A key of an interface type that holds a value without `==` (a slice) is a panic, `hash of unhashable type []int`, as the comparison is (§5.1).
-  - **nil** is a map with no memory: it is read (`m[k]` is the zero value), measured, ranged over and deleted from like an empty one. **An assignment to an element makes the map** when the variable that holds it is nil, with `context.allocator`: `var m map[string]int; m["a"] = 1` works. A nil map that is no variable (the result of a function) has nowhere to be kept: assigning to its element is a panic. (From step 53.2 on it is a panic for a parameter too, as in Go: §26.1.) A map is compared with nil only.
+  - **nil** is a map with no memory: it is read (`m[k]` is the zero value), measured, ranged over and deleted from like an empty one. **An assignment to an element makes the map** when the variable that holds it is nil, with `context.allocator`: `var m map[string]int; m["a"] = 1` works. A nil map that is no variable (the result of a function) has nowhere to be kept: assigning to its element is a panic. **A parameter is no place to keep it either:** when the map is written as the name of a parameter or of a receiver and is nil, the assignment is a panic, `assignment to entry in nil map`, as in Go. The map would be made in the copy that the function has, the caller would never see it, and nobody would free it.
+    ```go
+    func add(m map[string]int) { m["a"] = 1 }  // a panic when m is nil
+    func (s Set) Add(k string) { s[k] = true } // the same: a receiver is a parameter
+    ```
+    A function literal has parameters of its own, and those of the functions around it are parameters in it too. A named result is no parameter: the map that is made goes back to the caller. A field of a parameter and `(*p)[k]` make the map. The rule holds for every assignment to an element (`m[k] = v`, `m[k] += v`, `m[k]++`, `append` to an element), and it looks at the map when the element is stored, after what stands on the right has run. A map is compared with nil only.
   - **`make(map[K]V)`** takes a number of entries to have room for and an allocator after the type, each of which can be left out. The map holds that allocator, or the one of the context, and grows through it.
-  - **A map is one pointer**: a copy (an assignment, an argument) is the same map. A parameter that is nil and is assigned to gets a map of its own, which the caller does not see.
+  - **A map is one pointer**: a copy (an assignment, an argument) is the same map. A map that a function puts into its parameter (with `make`) is its own: the caller does not see it.
   - **An element** `m[k]` is a value: the zero value when the map does not have the key. It is assigned as a whole (`m[k] = v`, `m[k] += 1`, `m[k]++`) and has no address; `m[k].f = v` is a diagnostic. `m[k] = append(m[k], x)` grows a dynamic array that is an element.
   - **`delete(m, k)`** needs no memory and never fails. The other entries keep their order. A key that is added again is added at the end.
   - **The hashes of the keys have a seed**, which a program on an operating system takes from the random bytes of the system when it starts, as Go seeds its maps: whoever chooses the keys of a map, the bytes of a certificate or of a message, cannot choose keys that all have one place in its index table. Nothing that a program does depends on a hash, since the order of a map is the order of its keys. A freestanding program has a fixed seed, and so has a program whose system gives no random bytes when it starts.
@@ -2788,14 +2793,7 @@ A page with an editor and the buttons Run, Format and Vet. The server is this ma
 The owner answered the open questions of `docs/QUESTIONS.md` on 2026-12-12; `docs/ANSWERS.md` has every answer. Most say that a choice stands. The ones that change something, or add something, are described here, as §24 describes the additions to the language: nothing of this section is built when it is written, and the step that builds a part moves its rule into the section where it belongs and leaves here one line that says where it is now. Each part names its step of `docs/IMPLEMENTATION.md`.
 
 ### 26.1 A nil map that is a parameter (O42, step 53.2)
-```go
-func add(m map[string]int) { m["a"] = 1 }  // a panic when m is nil: assignment to entry in nil map
-func (s Set) Add(k string) { s[k] = true } // the same: a receiver is a parameter
-func fill(p *map[string]int) { (*p)["a"] = 1 } // makes the map, in the variable of the caller
-```
-- An assignment to an entry of a nil map makes the map when the map is a variable of a function or of a package, or a field (§5). When it is a parameter or a receiver, it is a panic, as in Go: the map would be made in the copy that the function has, the caller would never see it, and nobody would free it.
-- A named result is no parameter: the map that is made goes back to the caller.
-- `maps.Copy` into a nil map panics by this rule, and needs no check of its own.
+The rule is in §5, in the item on maps.
 
 ### 26.2 A method that cannot fail, in an interface that can (O43, P65, steps 53.3 and 53.4)
 ```go

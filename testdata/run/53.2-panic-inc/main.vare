@@ -1,0 +1,11 @@
+// "m[k]++" assigns to an entry: for a nil map that is a parameter it is
+// a panic (SPEC §5).
+package main
+
+func count(m map[string]int) { m["a"]++ }
+
+func main() {
+	println("before")
+	count(nil)
+	println("after")
+}

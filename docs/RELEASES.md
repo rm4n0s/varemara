@@ -2,6 +2,12 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.6.1 (2026-12-13)
+
+**What to change in a program of 0.6**
+
+- **A nil map that is a parameter.** `m[k] = v`, `m[k] += v`, `m[k]++` and `append` to an element now panic with `assignment to entry in nil map`, as in Go, when `m` is the name of a parameter or of a receiver and the map is nil. Before, they made a map that only the function had. Make the map at the caller, or pass a pointer to the variable and write `(*p)[k]`. A variable of a function or of a package, a named result and a field get a map as before.
+
 ## 0.6.0 (2026-12-13)
 
 The library is faster on long data: its functions use vectors (SIMD) and the instructions of the processor where that is measured faster. A call on a few bytes can be slower than in 0.5 (below). A program changes nothing for it, and gets the same results as before.

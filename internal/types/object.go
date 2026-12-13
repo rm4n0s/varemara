@@ -130,6 +130,7 @@ type Var struct {
 	object
 	isField bool
 	isParam bool
+	result  bool // with isParam: the variable is a named or unnamed result
 	used    bool
 	lent    lentKind // for a variable that only looks at an error that something else holds (SPEC §9.6)
 	dflt    ast.Expr // the default value of a parameter of a declared function or method, or nil
@@ -150,7 +151,8 @@ func NewVar(pos source.Pos, pkg *Package, name string, typ Type) *Var {
 	return &Var{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}}
 }
 
-// NewParam returns a parameter or a result of a function.
+// NewParam returns a parameter or a result of a function. The checker
+// marks the results of a signature as such.
 func NewParam(pos source.Pos, pkg *Package, name string, typ Type) *Var {
 	return &Var{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}, isParam: true, used: true}
 }
@@ -165,6 +167,10 @@ func (v *Var) IsField() bool { return v.isField }
 
 // IsParam reports whether the variable is a parameter or a result.
 func (v *Var) IsParam() bool { return v.isParam }
+
+// IsResult reports whether the variable is a result of a function. A
+// receiver and a parameter are not.
+func (v *Var) IsResult() bool { return v.result }
 
 // Default returns the default value of a parameter of a declared function
 // or method (SPEC §6), and nil for every other variable. The expression

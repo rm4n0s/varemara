@@ -169,13 +169,14 @@ func (l *lowerer) mapGet(mt *types.Map, m, key Expr, pair bool) []Expr {
 // key worked out and the element not yet looked up: what stands on the
 // right of the assignment runs first, and may change the map.
 type mapSlot struct {
-	l    *lowerer
-	mt   *types.Map
-	at   source.Pos
-	vp   Expr // the address of the variable that holds the map
-	m    Expr // the map, when it is no variable
-	key  Expr // the address of the key
-	elem Type
+	l     *lowerer
+	mt    *types.Map
+	at    source.Pos
+	vp    Expr // the address of the variable that holds the map
+	param bool // that variable is a parameter or a receiver
+	m     Expr // the map, when it is no variable
+	key   Expr // the address of the key
+	elem  Type
 }
 
 // mapSlotOf works out the map and the key of the element e.
@@ -183,8 +184,10 @@ func (l *lowerer) mapSlotOf(e *ast.IndexExpr) *mapSlot {
 	mt := l.mapOf(e.X)
 	s := &mapSlot{l: l, mt: mt, at: l.pos, elem: l.typ(mt.Elem())}
 	if l.info.Types[unparen(e.X)].Addressable() {
-		// A variable that holds no map gets one at the assignment.
+		// A variable that holds no map gets one at the assignment,
+		// unless it is a parameter.
 		s.vp = l.temp(&Convert{To: RawPtr, X: &AddrOf{X: l.settlePlace(l.place(e.X))}})
+		s.param = l.isParamName(e.X)
 	} else {
 		s.m = l.temp(l.expr(e.X))
 	}
@@ -192,14 +195,31 @@ func (l *lowerer) mapSlotOf(e *ast.IndexExpr) *mapSlot {
 	return s
 }
 
+// isParamName reports whether e is written as the name of a parameter or
+// of a receiver, of this function or of one around a function literal
+// (SPEC §5). A result is neither.
+func (l *lowerer) isParamName(e ast.Expr) bool {
+	id, ok := unparen(e).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := l.info.Uses[id].(*types.Var)
+	return ok && v.IsParam() && !v.IsResult()
+}
+
 // read returns the value of the element as it is now.
 func (s *mapSlot) read() Expr {
 	l := s.l
 	m := s.m
 	if s.vp != nil {
-		m = &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: RawPtr}, X: s.vp}}}
+		m = s.variable()
 	}
 	return l.mapGet(s.mt, m, s.key, false)[0]
+}
+
+// variable returns the map that the variable of the element holds now.
+func (s *mapSlot) variable() Expr {
+	return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: RawPtr}, X: s.vp}}}
 }
 
 // place looks the element up, adds it when the map does not have the
@@ -208,19 +228,30 @@ func (s *mapSlot) read() Expr {
 func (s *mapSlot) place() Place {
 	l := s.l
 	vp := s.vp
+	if s.param {
+		// The map that would be made would stay in this function.
+		s.panicIfNil(s.variable(), "panicNilMapParam")
+	}
 	if vp == nil {
 		// Not a variable: there is nowhere to keep a new map.
-		nilMap := l.block(func() {
-			l.callRuntime(l.runtimeFunc("panicNilMap", nil))
-			l.emit(&Panic{At: l.pos, Kind: Unreachable})
-		})
-		l.emit(&If{At: l.pos, Cond: &Binary{Op: Eq, X: s.m, Y: zero(RawPtr)}, Then: nilMap})
+		s.panicIfNil(s.m, "panicNilMap")
 		holder := l.newLocal("map", RawPtr)
 		l.assign(&LocalRef{Local: holder}, s.m)
 		vp = &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: holder}}}
 	}
 	p := l.callRuntime(l.runtimeFunc("mapSet", RawPtr, RawPtr, RawPtr, RawPtr), l.mapTypeAddr(s.mt), vp, s.key)
 	return &Deref{Ptr: &Convert{To: &Ptr{Elem: s.elem}, X: p}}
+}
+
+// panicIfNil ends the program in the function of the runtime with the
+// name fn when the map m is nil.
+func (s *mapSlot) panicIfNil(m Expr, fn string) {
+	l := s.l
+	nilMap := l.block(func() {
+		l.callRuntime(l.runtimeFunc(fn, nil))
+		l.emit(&Panic{At: l.pos, Kind: Unreachable})
+	})
+	l.emit(&If{At: l.pos, Cond: &Binary{Op: Eq, X: m, Y: zero(RawPtr)}, Then: nilMap})
 }
 
 // store is "m[k] = v".

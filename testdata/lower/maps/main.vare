@@ -13,8 +13,9 @@ func read(m map[Point]int64, k Point) (int64, bool) {
 	return a + b, ok
 }
 
-// write: the variable that holds the map goes to the runtime, which makes
-// the map when there is none; the value is stored where the runtime says.
+// write: the variable that holds the map goes to the runtime, and the value
+// is stored where the runtime says. The variable is a parameter, so a map
+// that is nil is a panic before the call.
 func write(m map[Point]int64, k Point, v int64) int {
 	m[k] = v
 	m[k] += v
@@ -30,6 +31,14 @@ func loop(m map[Point]int64) int64 {
 		sum += int64(k.X) + v
 	}
 	return sum
+}
+
+// own: a variable of the function goes to the runtime as it is, which makes
+// the map when there is none.
+func own(k Point) int {
+	var m map[Point]int64
+	m[k] = 1
+	return len(m)
 }
 
 // made: with room, with an allocator, and freed.
@@ -55,4 +64,5 @@ func main() {
 	loop(m)
 	made(0)
 	grouped(g, 0, 0)
+	own(Point{})
 }

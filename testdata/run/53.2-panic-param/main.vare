@@ -1,0 +1,17 @@
+// An assignment to an entry of a nil map that is a parameter is a panic,
+// as in Go: the map would be made in the copy that the function has, the
+// caller would never see it, and nobody would free it (SPEC §5). A map
+// that is there is assigned to.
+package main
+
+func add(m map[string]int) { m["a"] = 1 }
+
+func main() {
+	m := make(map[string]int)
+	defer free(m)
+	add(m)
+	println("added:", len(m), m["a"])
+	var none map[string]int
+	add(none)
+	println("add of a nil map did not panic")
+}

@@ -13,9 +13,8 @@ The package: `Equal`, `EqualFunc`, `Clone`, `Copy`, `DeleteFunc`, and of the ite
 | `func Clone[M ~map[K]V, K comparable, V any](m M) M`, which calls `clone` of Go's runtime to copy the memory of the map | `func Clone[M ~map[K]V, K comparable, V any](m M, a mem.Allocator = context.allocator) M`, which makes a map with room for the entries and adds them one by one | new memory; and the runtime has no function that copies a map. The clone holds `a` and has the entries in the order of `m` |
 | `func Keys[Map ~map[K]V, K comparable, V any](m Map) iter.Seq[K]` | `func Keys[Map ~map[K]V, K comparable, V any](m Map, a mem.Allocator = context.allocator) []K` | the plan's note for this step: there are no iterators, so the keys are a slice. They are in the order in which they were added to the map (SPEC P16); Go's come in no order that can be relied on |
 | `func Values[Map ~map[K]V, K comparable, V any](m Map) iter.Seq[V]` | `func Values[Map ~map[K]V, K comparable, V any](m Map, a mem.Allocator = context.allocator) []V` | the same |
-| `Copy(dst, src)` with a nil `dst` and an entry in `src` panics in the assignment `dst[k] = v` | `Copy` asks first and panics with Go's message, `assignment to entry in nil map` | here an assignment to an entry of a parameter that is nil makes a map that the caller does not see (SPEC §5): the entries would be lost, and the map with them |
 
-`Equal`, `EqualFunc` and `DeleteFunc` are Go's. `DeleteFunc` deletes while it ranges over the map, which the language defines (SPEC §5): an entry that is deleted before its turn does not come.
+`Equal`, `EqualFunc`, `Copy` and `DeleteFunc` are Go's. `Copy` with a nil `dst` and an entry in `src` panics in the assignment `dst[k] = v`, with Go's message, `assignment to entry in nil map`: `dst` is a parameter (SPEC §5). `DeleteFunc` deletes while it ranges over the map, which the language defines (SPEC §5): an entry that is deleted before its turn does not come.
 
 ## Left out
 

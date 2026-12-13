@@ -228,7 +228,8 @@ func mapGet(tp, mp, key unsafe.Pointer) unsafe.Pointer {
 // the map whose variable is at vp, for the compiler to store v there. A
 // key that the map does not have is added at the end, with a zero value.
 // A variable that holds no map gets one first, with the allocator of the
-// context. No memory ends the program.
+// context; the compiler asks before for a variable that is a parameter.
+// No memory ends the program.
 func mapSet(tp, vp, key unsafe.Pointer) unsafe.Pointer {
 	t := (*MapType)(tp)
 	variable := (*unsafe.Pointer)(vp)
@@ -367,6 +368,14 @@ func mapFree(mp unsafe.Pointer) {
 // new map.
 func panicNilMap() {
 	panicMessage("assignment to an entry of a nil map that is not a variable")
+}
+
+// panicNilMapParam ends the program for an assignment to an element of a
+// map that is nil and that is a parameter or a receiver: the map that
+// would be made would stay in the function, and the caller would never
+// see it (SPEC §5).
+func panicNilMapParam() {
+	panicMessage("assignment to entry in nil map")
 }
 
 // panicUnhashable ends the program for a key of an interface type that

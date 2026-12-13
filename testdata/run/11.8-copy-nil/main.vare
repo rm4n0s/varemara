@@ -1,9 +1,8 @@
 // maps.Copy into a nil map panics when there is an entry to copy, as
-// the assignment to an entry of a nil map does in Go. In Varemara such
-// an assignment to a parameter would make a map that the caller does
-// not see (SPEC §5), so Copy asks first: this program must end with
-// the message of the panic and the exit code 2, after the lines of the
-// copies that do not panic.
+// in Go: the map is a parameter of Copy, and an assignment to an entry
+// of a nil map that is one is a panic (SPEC §5). This program must end
+// with the message of the panic and the exit code 2, after the lines of
+// the copies that do not panic.
 package main
 
 import "maps"

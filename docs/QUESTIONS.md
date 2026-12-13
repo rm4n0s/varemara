@@ -3089,3 +3089,29 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 - *S8.* No function of `fmt` gets a parameter: the allocator behind the 512 bytes is `context.allocator`.
 
 **If you choose otherwise.** Each is a line of its step.
+
+## 233. When a parameter that is nil is looked at (2026-12-13, step 53.2)
+
+**The question.** Task 3 of step 53.2 takes a parameter the way of a map that is no variable: its map is read before the right side of the assignment runs. That also changes what a parameter that is not nil does when the right side gives it another map (`m["a"] = replace(&m)`): the entry would go into the old map, where a variable of a function gets it into the new one. And a parameter that the right side makes a map for would panic.
+
+**What I chose.** The variable of the parameter is kept, as for every variable, and the look for nil is made when the element is stored, after the right side has run (SPEC §5). Only a map that is nil at that moment behaves otherwise than before.
+
+**What may differ from Go.** In `m, m["a"] = other, 1` the entry goes into `other`, for a parameter and for a variable alike, since the map is read when the element is stored; Go works the operands of an index out before it assigns, and stores into the old map.
+
+**If you choose otherwise.** The map of every element on the left side, of a variable too, could be read before the right side runs, with the variable kept only for one that is nil then.
+
+## 234. `Header.Set` on a header that is a nil parameter makes a map that is lost (2026-12-13, step 53.2)
+
+**The question.** `Set` and `Add` of `http.Header`, `textproto.MIMEHeader` and `url.Values` have a pointer receiver, so that a variable that holds no map gets one. A parameter is such a variable: `func put(h http.Header) { h.Set("A", "b") }` with a nil `h` makes a map that only `put` has, and leaks it. Go panics there. The rule of step 53.2 is about `m[k]` written with the name of a parameter; here the assignment is `(*m)[k]`, in `std/internal/multimap`. The same holds for a function of a program that takes `&m` of its parameter and assigns through the pointer.
+
+**What I chose.** Nothing changes: the step says what the rule of the language is, and these methods assign through a pointer.
+
+**If you choose otherwise.** The rule could also cover `&h` of a parameter that a method with a pointer receiver takes by itself (a diagnostic or a panic), or the three types could get value receivers, as in Go, with a `Set` that panics for a nil map and a way to make the map in a variable.
+
+## 235. `range` that assigns to an element of a map stores nothing (2026-12-13, seen in step 53.2)
+
+**The question.** In `for _, m["a"] = range s {}` the value is assigned to a copy of the element: after the loop the map has no key `a`, and a map that is nil is neither made nor a panic. Go stores into the map. The checker accepts the statement; `rangeVar` of `internal/lower/stmt.go` asks `place` for the left side, which gives a copy for an element of a map. It was so before step 53.2.
+
+**What I chose.** Not changed: it is not what step 53.2 is about. Seen with a program of three lines.
+
+**If you choose otherwise.** (It is a bug rather than a choice.) A fix step gives `range` with `=` the slot of a map element that an assignment has, so that the element is stored and the rule for a nil parameter holds there too, with a test program.

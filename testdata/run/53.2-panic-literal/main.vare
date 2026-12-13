@@ -1,0 +1,20 @@
+// A parameter of the function around a function literal is a parameter
+// in the literal too: an assignment through it to a nil map is a panic
+// (SPEC §5).
+package main
+
+func each(m map[string]int, keys []string) {
+	set := func(k string) { m[k] = 1 }
+	for _, k := range keys {
+		set(k)
+	}
+}
+
+func main() {
+	println("before")
+	// Nothing to assign: no panic.
+	each(nil, nil)
+	println("no key")
+	each(nil, []string{"a"})
+	println("after")
+}

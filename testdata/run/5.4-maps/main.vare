@@ -62,12 +62,11 @@ func fill(m map[string]int, n int) {
 	m["filled"] = n
 }
 
-// lost assigns to a parameter that is nil: the new map is its own.
-func lost(m map[string]int) int {
-	m["x"] = 1
-	n := len(m)
-	free(m)
-	return n
+// set assigns through a pointer to the variable of the caller, where a
+// nil map is made. (A parameter that is nil is no place for a new map:
+// testdata/run/53.2-panic-param.)
+func set(p *map[string]int) {
+	(*p)["x"] = 1
 }
 
 var calls = 0
@@ -141,7 +140,10 @@ func main() {
 	other["seven"] = 7
 	fill(m, 9)
 	println("shared:", len(m), len(other), m["seven"], other["filled"], other == nil)
-	println("lost:", lost(nil))
+	var made map[string]int
+	set(&made)
+	println("through a pointer:", len(made), made["x"])
+	free(made)
 
 	// free gives both blocks back and leaves the variable nil.
 	free(m)

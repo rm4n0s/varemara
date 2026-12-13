@@ -380,3 +380,109 @@ func TestAtomic(t *testing.T) {
 		t.Error("a program with locks has no atomic operation of the runtime")
 	}
 }
+
+// TestNilMapParam asks which assignments to an element of a map look for a
+// parameter that is nil (SPEC §5): those through the name of a parameter
+// or of a receiver, and no other.
+func TestNilMapParam(t *testing.T) {
+	const src = `package main
+
+type Set map[string]int
+
+type Box struct{ m map[string]int }
+
+var global map[string]int
+
+func (s Set) receiver()                        { s["a"] = 1 }
+func param(m map[string]int)                   { m["a"] = 1 }
+func parens(m map[string]int)                  { (m)["a"] = 1 }
+func add(m map[string]int)                     { m["a"] += 1 }
+func inc(m map[string]int)                     { m["a"]++ }
+func tuple(m map[string]int)                   { m["a"], global = 1, nil }
+func appended(m map[string][dynamic]int)       { m["a"] = append(m["a"], 1) }
+func literal(m map[string]int)                 { func() { m["a"] = 1 }() }
+func generic[M ~map[string]int](m M)           { m["a"] = 1 }
+
+func result() (m map[string]int)               { m["a"] = 1; return }
+func deref(p *map[string]int)                  { (*p)["a"] = 1 }
+func field(b Box)                              { b.m["a"] = 1 }
+func local(p map[string]int)                   { m := p; m["a"] = 1 }
+func package_()                                { global["a"] = 1 }
+func ranged(all []map[string]int)              { for _, m := range all { m["a"] = 1 } }
+func read(m map[string]int) int                { return m["a"] }
+func literalResult(p map[string]int) {
+	func() (m map[string]int) { m["a"] = 1; return }()
+}
+
+func main() {
+	Set(nil).receiver()
+	param(nil)
+	parens(nil)
+	add(nil)
+	inc(nil)
+	tuple(nil)
+	appended(nil)
+	literal(nil)
+	generic(global)
+	result()
+	deref(&global)
+	field(Box{})
+	local(nil)
+	package_()
+	ranged(nil)
+	read(nil)
+	literalResult(nil)
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prog, _ := loadProgram(t, dir)
+	var out bytes.Buffer
+	if err := lower.Dump(&out, prog); err != nil {
+		t.Fatal(err)
+	}
+	blocks := strings.Split(mainFuncs(out.String()), "\n}\n")
+	tests := []struct {
+		name  string // as the dump names the function, without "main_"
+		looks bool
+	}{
+		{"Set_receiver", true},
+		{"param", true},
+		{"parens", true},
+		{"add", true},
+		{"inc", true},
+		{"tuple", true},
+		{"appended", true},
+		{"literal_func1", true},
+		{"generic", true},
+		{"result", false},
+		{"deref", false},
+		{"field", false},
+		{"local", false},
+		{"package_", false},
+		{"ranged", false},
+		{"read", false},
+		{"literalResult_func1", false},
+	}
+	for _, tt := range tests {
+		found := false
+		for _, block := range blocks {
+			head, _, _ := strings.Cut(strings.TrimLeft(block, "\n"), "(")
+			if head != "func main_"+tt.name && !strings.HasPrefix(head, "func main_"+tt.name+"__") {
+				continue
+			}
+			found = true
+			if got := strings.Contains(block, "panicNilMapParam"); got != tt.looks {
+				t.Errorf("%s: a look for a nil parameter is %t, want %t:\n%s", tt.name, got, tt.looks, block)
+			}
+		}
+		if !found {
+			t.Errorf("no function main_%s in the dump", tt.name)
+		}
+	}
+	if t.Failed() {
+		t.Log(mainFuncs(out.String()))
+	}
+}

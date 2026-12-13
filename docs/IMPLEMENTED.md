@@ -3176,3 +3176,20 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The tree was looked through** with `git grep -l det-keygen`, and for the strings of the two files of vectors in every file of the repository: M22 to M25 added no file of those vectors, so `NOTICE` has no further line. The one string that another file has in common (`std/crypto/tls/testcert_test.vare`) is the start of every PKCS #8 key of its kind.
   - **`pss-vect.txt` and `sign.input`** are still without a stated licence.
   - **The local branch `fix/det-keygen-licence`** is deleted when this milestone is on `main`; nothing is deleted on `origin`.
+
+## 53.2 A nil map that is a parameter
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-53.2-nil-map-param
+- **Summary:** An assignment to an entry of a nil map that is written as the name of a parameter or of a receiver is a panic, `assignment to entry in nil map`, as in Go (answer D2, SPEC §5). That holds for `=`, `+=`, `++`, a tuple assignment and `append` to an element, in the function and in the function literals in it; a named result, a variable, a field and `(*p)[k]` make the map as before. `types.Var.IsResult` tells a result from a parameter, and `maps.Copy` has no check of its own any more.
+- **Main files:** `internal/types/{object,typexpr}.go`, `internal/lower/map.go`, `std/runtime/map.vare` (`panicNilMapParam`), `std/maps/{maps.vare,PORT.md}`, `docs/SPEC.md` (§5, §26.1), `docs/GUIDE.md`.
+- **Tests:** `TestIsResult`; `TestNilMapParam` (which assignments of the lowered form look for a nil parameter, 17 functions); the programs `testdata/run/53.2-nil-map-param`, `53.2-panic-param`, `53.2-panic-receiver`, `53.2-panic-add`, `53.2-panic-inc` and `53.2-panic-literal`. Nothing is ported from `rm4n0s/errors` or `rm4n0s/destiny`.
+- **Checks:** gofmt ✅ · go vet ✅ (the packages that changed, and `docs`) · golangci-lint ✅ (`internal/types`, `internal/lower`) · go test -race: not run; without `-race` `go test` of `docs` and `internal/{types,lower,cgen,routes,native,build}`, 21 programs of `testdata/run` in every variant, and the tests of `std/{maps,testing/fstest,net/textproto,net/url,internal/multimap}` in every variant ✅; the whole suite was not run by this step · C backend with gcc and clang ✅ · sanitizers ✅ · native backend gives the same ✅
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **The variable of a parameter is kept** and looked at when the element is stored, where task 3 takes the way of a map that is no variable: `docs/QUESTIONS.md` 233.
+  - **One program of the tests relied on a map that was lost:** `testdata/run/5.4-maps` (`lost`); it now makes a map through a pointer, and its line of output changed with it. No program of the library or of the examples assigns to a map parameter that can be nil, by a look at every assignment through the name of a parameter in every `.vare` file. `testdata/lower/maps` assigns to nil parameters and is only lowered, never run; it got a function `own`, so that its golden file keeps the way without the look.
+  - **The golden file `testdata/lower/maps/main.lir`** has the look before each store to a parameter.
+  - **`docs/AI_GUIDE.md` did not change:** it says nowhere that an assignment makes a nil map. `docs/RELEASES.md` gets its line with the release (step 53.11).
+  - **`Header.Set`, `MIMEHeader.Set` and `Values.Set` on a nil parameter** still make a map that is lost: `docs/QUESTIONS.md` 234.
+  - **`range` that assigns to an element of a map** stores nothing, before this step and after it: `docs/QUESTIONS.md` 235.

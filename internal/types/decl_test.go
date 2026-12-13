@@ -484,3 +484,51 @@ func lineOf(t *testing.T, src string, e ast.Node) string {
 	}
 	return strconv.Itoa(1 + strings.Count(src[:offset], "\n"))
 }
+
+// TestIsResult asks that a result of a function, named or not, is a
+// parameter that is marked as a result, and that a parameter and a
+// receiver are not.
+func TestIsResult(t *testing.T) {
+	res := mustCheck(t, `package p
+
+type T map[int]int
+
+func (recv T) method(param int, rest ...int) (named, other T) {
+	func(inner int) (within T) { return within }(param)
+	return
+}
+
+func unnamed(only int) (int, bool) { return only, true }
+`)
+	want := map[string]bool{
+		"recv": false, "param": false, "rest": false, "named": true, "other": true,
+		"inner": false, "within": true, "only": false,
+	}
+	seen := 0
+	for _, obj := range res.Info.Defs {
+		v, ok := obj.(*Var)
+		if !ok || v.IsField() {
+			continue
+		}
+		result, ok := want[v.Name()]
+		if !ok {
+			continue
+		}
+		seen++
+		if !v.IsParam() || v.IsResult() != result {
+			t.Errorf("%s: IsParam %t and IsResult %t, want true and %t", v.Name(), v.IsParam(), v.IsResult(), result)
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("%d of %d variables found", seen, len(want))
+	}
+	sig := lookup(t, res, "unnamed").(*Func).Signature()
+	for i := range sig.Results().Len() {
+		if !sig.Results().At(i).IsResult() {
+			t.Errorf("result %d of unnamed is not marked as a result", i)
+		}
+	}
+	if sig.Params().At(0).IsResult() {
+		t.Error("the parameter of unnamed is marked as a result")
+	}
+}

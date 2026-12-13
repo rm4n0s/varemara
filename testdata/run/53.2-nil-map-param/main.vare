@@ -1,0 +1,137 @@
+// An assignment to an entry of a nil map makes the map (SPEC §5) in
+// every place that keeps it: a named result, the variable that a pointer
+// parameter points at, a variable of a function, a field, a variable of
+// a package, the variable of a range. A parameter that is nil is such a
+// place for none: the programs 53.2-panic-* show the panic. A parameter
+// that holds a map by the time of the assignment is assigned to.
+package main
+
+type Set map[string]bool
+
+type Box struct {
+	m map[string]int
+}
+
+var global map[string]int
+
+// make1 makes the map: m is a result, not a parameter.
+func make1() (m map[string]int) {
+	m["a"] = 1
+	return
+}
+
+// fill makes the map in the variable of the caller.
+func fill(p *map[string]int) {
+	(*p)["a"] = 1
+}
+
+// local makes the map in a variable of its own, a copy of a parameter
+// included.
+func local(param map[string]int) int {
+	var m map[string]int
+	defer free(m)
+	m["a"] = 1
+	c := param
+	defer free(c)
+	c["b"] = 2
+	return m["a"] + c["b"] + len(param)
+}
+
+// field makes the map in a field of what the parameter points at.
+func field(b *Box) {
+	b.m["a"] = 1
+}
+
+// given makes the map first, and then assigns to its entries in every
+// way.
+func given(m map[string]int, s Set, lists map[string][dynamic]int) {
+	if m == nil {
+		m = make(map[string]int)
+	}
+	defer free(m)
+	if s == nil {
+		s = make(Set)
+	}
+	defer free(s)
+	if lists == nil {
+		lists = make(map[string][dynamic]int)
+	}
+	defer free(lists)
+	m["a"] = 1
+	m["a"] += 10
+	m["b"]++
+	m["c"], m["d"] = 3, 4
+	s["x"] = true
+	lists["l"] = append(lists["l"], 7, 8)
+	l := lists["l"]
+	defer free(l)
+	println("given:", len(m), m["a"], m["b"], m["c"], m["d"], s["x"], len(l))
+}
+
+// through assigns through a function literal, to a map that is there, to
+// a parameter of the literal and to its named result.
+func through(m map[string]int) {
+	set := func(k string) { m[k] = 1 }
+	set("x")
+	set("y")
+	add := func(n map[string]int) { n["z"] = 3 }
+	add(m)
+	fresh := func() (r map[string]int) {
+		r["q"] = 4
+		return
+	}
+	r := fresh()
+	defer free(r)
+	println("through:", len(m), m["x"] + m["y"] + m["z"], len(r), r["q"])
+}
+
+// replace puts a new map in the variable and returns a number.
+func replace(p *map[string]int) int {
+	*p = make(map[string]int)
+	return 5
+}
+
+// later shows that the map is looked at when the element is stored:
+// what stands on the right runs first, and gives the parameter a map.
+func later(m map[string]int) {
+	m["a"] = replace(&m)
+	defer free(m)
+	println("later:", len(m), m["a"])
+}
+
+func main() {
+	a := make1()
+	defer free(a)
+	println("result:", len(a), a["a"])
+
+	var b map[string]int
+	fill(&b)
+	defer free(b)
+	println("pointer:", len(b), b["a"])
+
+	println("local:", local(nil))
+
+	var box Box
+	field(&box)
+	defer free(box.m)
+	println("field:", len(box.m), box.m["a"])
+
+	global["g"] = 1
+	defer free(global)
+	println("package:", len(global), global["g"])
+
+	all := []map[string]int{nil}
+	for _, m := range all {
+		m["r"] = 1
+		println("range:", len(m), len(all[0]))
+		free(m)
+	}
+
+	given(nil, nil, nil)
+
+	m := make(map[string]int)
+	defer free(m)
+	through(m)
+
+	later(nil)
+}
