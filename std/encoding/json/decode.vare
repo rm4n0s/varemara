@@ -16,7 +16,6 @@ import (
 	"internal/strconv"
 	"mem"
 	"runtime"
-	"unicode/utf8"
 	"unsafe"
 )
 
@@ -374,23 +373,6 @@ func (d *decodeState) scanNext() {
 		d.opcode = d.scan.eof()
 		d.off = len(d.data) + 1 // mark processed EOF with len+1
 	}
-}
-
-// scanWhileGeneric is scanWhile as it was ported, one byte at a time: the
-// reference of the version with vectors in scan_simd.vare.
-func (d *decodeState) scanWhileGeneric(op int) {
-	s, data, i := &d.scan, d.data, d.off
-	for i < len(data) {
-		newOp := s.step(s, data[i])
-		i++
-		if newOp != op {
-			d.opcode = newOp
-			d.off = i
-			return
-		}
-	}
-	d.off = len(data) + 1 // mark processed EOF with len+1
-	d.opcode = d.scan.eof()
 }
 
 // rescanLiteral is similar to scanWhile(scanContinue), but it specialises the
@@ -1367,50 +1349,6 @@ func (d *decodeState) bytesStore(item []byte, typ *runtime.Type, p unsafe.Pointe
 	if typ.Kind == runtime.KindDynamic {
 		(*dynamicHeader)(p).alloc = d.a
 	}
-}
-
-// unquoteGeneric is unquote as it was ported, one byte at a time: the
-// reference of the version with vectors in scan_simd.vare.
-func (d *decodeState) unquoteGeneric(s []byte) ([]byte, bool) {
-	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
-		panic(phasePanicMsg)
-	}
-	inner := s[1 : len(s)-1]
-
-	// Check for unusual characters. If there are none,
-	// then no unquoting is needed, so return a slice of the
-	// original bytes.
-	r := 0
-	for r < len(inner) {
-		c := inner[r]
-		if c == '\\' || c == '"' || c < ' ' {
-			break
-		}
-		if c < utf8.RuneSelf {
-			r++
-			continue
-		}
-		rr, size := utf8.DecodeRune(inner[r:])
-		if rr == utf8.RuneError && size == 1 {
-			break
-		}
-		r += size
-	}
-	if r == len(inner) {
-		return inner, false
-	}
-
-	n, ok := jsonwire.Unquote(nil, s)
-	if !ok {
-		panic(phasePanicMsg)
-	}
-	if n == 0 {
-		return inner[:0], false
-	}
-	out := sliceHeader{data: d.alloc(uintptr(n), 1), len: n, cap: n}
-	b := *(*[]byte)(unsafe.Pointer(&out))
-	jsonwire.Unquote(b, s)
-	return b, true
 }
 
 // What Unmarshal puts into an interface is one block of the allocator for

@@ -12,7 +12,14 @@ package json
 // assembly for them. They look for the end of a run with internal/bytescan:
 // of a string, of the white space between two values, and of the text that
 // HTML needs no escape in. Every function has its ported form, with the suffix
-// Generic, for -no-simd.
+// Generic, as the reference of its test: beside it, or in scan_simd_test.vare.
+//
+// scanWhile and unquote are one function each with vectors and without, and do
+// not call a second one: the decoder calls them at every level of a nested
+// value. A function that only chooses between two is taken into its caller by
+// a C compiler, with a route frame of its own, and under the address sanitizer
+// every such frame takes stack of its own: with -no-simd, the 10000 levels that
+// the decoder takes did not fit on a stack of 8 MB.
 //
 // The scanner takes one byte at a time through the function of its state, and
 // the functions that run it over a whole document have no version here: a
@@ -116,9 +123,6 @@ func stringEnd(data []byte, i int) int {
 // is false. Otherwise it is a block of the allocator, which the caller
 // gives back with Free, and the second result is true.
 func (d *decodeState) unquote(s []byte) ([]byte, bool) {
-	if !simd.Enabled() {
-		return d.unquoteGeneric(s)
-	}
 	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
 		panic(phasePanicMsg)
 	}
@@ -132,13 +136,14 @@ func (d *decodeState) unquote(s []byte) ([]byte, bool) {
 	if len(inner) < 16 {
 		mark = -1
 	}
+	vectors := simd.Enabled()
 	for r < len(inner) {
 		c := inner[r]
 		if c == '\\' || c == '"' || c < ' ' {
 			break
 		}
 		if c < utf8.RuneSelf {
-			if r == mark {
+			if r == mark && vectors {
 				r += bytescan.JSONRun(inner[r+1:])
 			}
 			r++
@@ -171,10 +176,7 @@ func (d *decodeState) unquote(s []byte) ([]byte, bool) {
 // scanWhile processes bytes in d.data[d.off:] until it
 // receives a scan code not equal to op.
 func (d *decodeState) scanWhile(op int) {
-	if !simd.Enabled() || op != scanSkipSpace {
-		d.scanWhileGeneric(op)
-		return
-	}
+	skip := op == scanSkipSpace && simd.Enabled()
 	s, data, i := &d.scan, d.data, d.off
 	for i < len(data) {
 		newOp := s.step(s, data[i])
@@ -185,7 +187,9 @@ func (d *decodeState) scanWhile(op int) {
 			return
 		}
 		// The white space that follows is skipped as this byte was.
-		i += bytescan.SpaceRun(data[i:])
+		if skip {
+			i += bytescan.SpaceRun(data[i:])
+		}
 	}
 	d.off = len(data) + 1 // mark processed EOF with len+1
 	d.opcode = d.scan.eof()

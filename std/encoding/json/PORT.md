@@ -110,7 +110,7 @@ The names of types are those of the descriptions of the compiler, with the packa
 
 ## SIMD
 
-Go's package has no assembly. The versions with vectors are in `scan_simd.vare`; each keeps its ported body with the suffix `Generic`, which `-no-simd` runs. The runs are found with `internal/bytescan`, by the method of Go's assembly for a search of a byte (`indexbyte_amd64.s`). Measured in `docs/SIMD.md`, which has the numbers of every "none" below.
+Go's package has no assembly. The versions with vectors are in `scan_simd.vare`; each has its ported body with the suffix `Generic`, the reference of its test, which `-no-simd` runs. Those of `scanWhile` and `unquote` are in `scan_simd_test.vare`, and `-no-simd` runs the same loop inside the function itself: the decoder calls both at every level of a nested value, and a function that only chooses between two costs stack there under the address sanitizer. The runs are found with `internal/bytescan`, by the method of Go's assembly for a search of a byte (`indexbyte_amd64.s`). Measured in `docs/SIMD.md`, which has the numbers of every "none" below.
 
 | Function | With vectors |
 |---|---|
