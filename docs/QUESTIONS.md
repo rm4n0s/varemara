@@ -2991,3 +2991,11 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** To take the wrappers out, which puts the need back where it was before M25, about 6 to 6.5 MB. No limit and no stack size is changed. A further function taken into the recursion, or a C compiler that lays frames out otherwise, can use up the rest; `TestUnmarshalMaxDepth` then says so.
 
 **If you choose otherwise.** A greater stack for a build with `-sanitize` (the program would have to run `main` on a stack of its own), or a lower depth in the test under a sanitizer, which a test cannot ask about today.
+
+## 227. Scans and views that are written more than once (2026-12-13, review of M25)
+
+**The question.** M25 wrote the same loops in several packages: the search for the end of a line in `net/textproto` (`lineEnd`) and in `mime/quotedprintable` (`lineRun`); the look for a control character or DEL in `internal/httpguts` (`fieldPrefix`), in `net/textproto` (`valuePrefix`) and in `internal/bytescan` (`CTLFreeRun`). The view of a string as bytes (`bytesOf`, `bytesView`, `bytescan.Bytes`) stands in many packages, seven of those copies new with M25.
+
+**What I chose.** To leave them for this release and record them: a follow-up moves the two scans into `internal/bytescan` and uses one view, and measures that the calls cost nothing that shows.
+
+**If you choose otherwise.** Do it before the release.
