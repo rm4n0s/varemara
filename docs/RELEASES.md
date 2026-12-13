@@ -13,7 +13,7 @@ What the owner's answers to the open questions change in what 0.6 published: fix
 - **A write to a file says how far it came.** An error of `os.File.Write` and of `WriteAt` has the metadata `written`, the number of bytes of the call that went out before the failure, as an error of a connection of `net` has. `net.Buffers.WriteTo` to a file takes them out of its buffers, so a second call does not send them again.
 - **`free` takes a string**: `free(s)` and `free(s, a)` free a string that a function made, as they free a slice. `strings.Free(s, a)` stays and is the same call.
 - **All five readers of `compress` are an `io.ReadCloser`:** the reader of `bzip2` has `Close` beside `Free`; a program calls one of the two.
-- **`fmt` gives back what it takes.** A printed text of more than 512 bytes takes memory of `context.allocator`, which is given back before the function that prints returns. It came from `context.temp`, so a program that printed long lines and never emptied `context.temp` grew.
+- **`fmt` gives back what it takes.** A printed text of more than 512 bytes takes memory of `context.allocator`, which is given back before the function that prints returns. It came from `context.temp`, so a program that printed long lines and never emptied `context.temp` grew. A `String(a)` or `GoString(a)` method of your own has nothing to change: what it takes from `a` is taken back whole, and it may return a constant.
 
 **What to change in a program of 0.6**
 
@@ -26,7 +26,6 @@ What the owner's answers to the open questions change in what 0.6 published: fix
 - **`e, ok := m[k]` of a map of errors** moves the error, as `e := m[k]` does: the map has nil under the key. To look only, ask `m[k] != nil`, with `_, ok := m[k]` for whether the key is there.
 - **A `range` with `=`** stores into an element of a map (before, nothing was stored), and works out where each value goes before it stores one: `for i, a[i] = range x` writes to the element of the `i` of before, as in Go.
 - **A comment of a file in a zip archive** has at most 65535 bytes: `CreateHeader` and `CreateRaw` fail with `CommentTooLong` for a longer one, where 0.6 wrote a broken archive.
-- **A `String(a)` or `GoString(a)` method of your own** returns memory that it took from `a`, or the empty string: write `return strings.Clone("red", a)`, not `return "red"`. `fmt` frees the result. In 0.6 the memory behind it was `context.temp`, where freeing does nothing, so a constant did no harm; now it ends the program or damages its heap.
 
 ## 0.6.0 (2026-12-13)
 

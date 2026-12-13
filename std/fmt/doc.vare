@@ -212,8 +212,9 @@ be formatted as required by the verb (if any).
 
 A String or GoString method that takes the allocator of its result,
 String(a mem.Allocator) string as the library writes them, counts as
-the method of rule 2 or 3: the printer gives it memory and frees the
-string afterwards.
+the method of rule 2 or 3: the printer gives it memory, which it takes
+back whole when it has written the string. So such a method may also
+return a constant, when the printer alone calls it.
 
 An error is no value with a method (it has no Error method): its
 message is the string that is formatted, as by rule 3. With %+v the

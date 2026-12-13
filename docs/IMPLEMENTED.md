@@ -3305,7 +3305,7 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof:** none
 - **Deviations and follow-ups:**
   - **The guides:** `docs/AI_GUIDE.md` and SPEC §13.2 (the functions of `//vare:export`) said to set `context.temp` before `fmt`; they name `Tprintf` and the scanning functions now. The scanning functions of `fmt` still take `context.temp` for a long token: the answer is about printed text.
-  - **A `String(a)` method that returns a constant** ends the program that prints it, or damages its heap: `docs/QUESTIONS.md` 243.
+  - **A `String(a)` method that returns a constant** ended the program that printed it, or damaged its heap: fixed by the entry "53.9 fix" below.
 
 ## 53.10 The tests of the library leave the compiler
 
@@ -3333,4 +3333,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **Not tagged, merged or published:** the milestone waits for its review.
   - **The fix of branch `fix/writeto-partial`** is not part of the release: `docs/QUESTIONS.md`, the question of step 53.5 on the `Reader` of memory.
+
+## 53.9 fix: a `String(a)` method of `fmt` may return a constant
+
+- **Date:** 2026-12-13
+- **Branch:** stack/M53review
+- **Summary:** Step 53.9 moved the memory behind the printer of `fmt` from `context.temp` to `context.allocator`, and the printer went on freeing the text of a `String(a)` or `GoString(a)` method. For a method that returns a constant or a part of a string that was a free on the heap of what is no block of it: the program ended through C, and the native heap took the constant into a free list. The two methods get an arena over the printer's memory now (`pp.texts`), reset when the text is written and destroyed with the printer.
+- **Main files:** `std/fmt/{print.vare,doc.vare,varemara_test.vare,PORT.md}`, `testdata/run/53.9-fmt-constant-text`, `std/README.md`, `docs/{RELEASES,QUESTIONS}.md`.
+- **Tests:** `TestVaremaraMethodText` (every printing function and the `In` ones, `Tprintf`, a method that calls `fmt`, a writer that fails, short texts that take no block, nothing left in `context.allocator` or `context.temp`) and the program `testdata/run/53.9-fmt-constant-text`, with threads; both fail without the fix, natively and through C. No test cases ported.
+- **Checks:** gofmt, go vet and golangci-lint none (no Go file changed) · `varemara test std/fmt` natively, with `-no-simd`, and through gcc and clang plain, with `-sanitize`, with `-release` and with `-sanitize-threads` (clang) ✅ · the program in every variant ✅ · `go test ./docs`, `TestNoBareCant` ✅ · the whole `go test ./...` not run
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **The memory of the methods** and what it costs: `docs/QUESTIONS.md` 243.
+  - **A method that panics** ends the program, as before; a method with `cant` is not taken for a `String` method (SPEC §6), so none fails.
 

@@ -1,0 +1,5 @@
+red a constant name that is longer than the smallest classes of the heap blue
+colour(red) red|"blue"|726564
+wrong: 0
+wrong in the threads: 0
+wrong: 0 blocks left: 0 bad frees: 0

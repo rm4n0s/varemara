@@ -369,3 +369,120 @@ func TestVaremaraLongText(t *testing.T) {
 		t.Errorf("context.allocator: %d blocks left, %d double frees", blocks.Live(), blocks.DoubleFrees())
 	}
 }
+
+// vtColour returns constants, as a method of a program may: what it returns
+// is no memory of a.
+type vtColour int
+
+func (c vtColour) String(a mem.Allocator = context.allocator) string {
+	if c == 0 {
+		return "red"
+	}
+	return "a colour with a constant name that is longer than the printer's array of five hundred and twelve bytes: ................................................................................................................................................................................................................................................................................................................................................................................................................................................."
+}
+
+func (c vtColour) GoString(a mem.Allocator = context.allocator) string { return "vtColour(red)" }
+
+// vtPart returns a part of a string that it has.
+type vtPart struct{ name string }
+
+func (p vtPart) String(a mem.Allocator = context.allocator) string { return p.name[1:] }
+
+// vtBusy makes its text with fmt, in memory of a and elsewhere, leaves a
+// temporary block in a and gives another one back.
+type vtBusy int
+
+func (n vtBusy) String(a mem.Allocator = context.allocator) string {
+	left := make([]byte, 700, a)
+	left[0] = 'x'
+	back := make([]byte, 40, a)
+	free(back, a)
+	inner := Sprintf("%v", vtColour(0))
+	defer free(inner)
+	return SprintfIn(a, "<%s %s>", inner, strings.Repeat("n", int(n), a))
+}
+
+// TestVaremaraMethodText: the memory of a String(a) or GoString(a) method is
+// taken back whole, so the method may return a constant or a part of a
+// string, and no print leaves a block behind.
+func TestVaremaraMethodText(t *testing.T) {
+	blocks := mem.NewTracking()
+	defer blocks.Destroy()
+	under := mem.NewTracking()
+	defer under.Destroy()
+	temp := mem.NewArena(4096, under)
+	defer temp.Destroy()
+	counter := mem.NewFailing(-1)
+	part := vtPart{"xred"}
+	byColour := map[vtColour]time.Duration{0: time.Hour, 1: time.Minute}
+	defer free(byColour)
+
+	allocator, temporary := context.allocator, context.temp
+	context.temp = temp
+
+	// Short texts of methods take no block, also many of them.
+	context.allocator = &counter
+	seconds := [...]time.Duration{time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second}
+	n, err := Fprintf(io.Discard, "%v %#v %v %v", vtColour(0), vtColour(0), part, seconds)
+	context.allocator = allocator
+	if n != 59 || err != nil || counter.Allocations() != 0 {
+		t.Errorf("short texts: %d bytes, %v, %d blocks", n, err, counter.Allocations())
+	}
+
+	context.allocator = blocks
+	wrong := 0
+	for range 100 {
+		s := Sprintf("%v|%#v|%s|%q", vtColour(0), vtColour(0), part, part)
+		if s != `red|vtColour(red)|red|"red"` {
+			wrong++
+		}
+		free(s)
+		s = SprintfIn(blocks, "%v %v", vtBusy(2), vtBusy(900))
+		if len(s) != len("<red nn> <red >")+900 {
+			wrong++
+		}
+		free(s, blocks)
+		s = Sprint(vtColour(0), vtColour(1))
+		free(s)
+		s = Sprintln(part)
+		free(s)
+		s = SprintIn(blocks, []vtColour{0, 1, 0})
+		free(s, blocks)
+		s = SprintlnIn(blocks, byColour)
+		free(s, blocks)
+		b := make([dynamic]byte, blocks)
+		b = Append(b, vtColour(0))
+		b = Appendf(b, "%x", vtColour(0))
+		b = Appendln(b, vtColour(0))
+		if stringOf(b[:]) != "red726564red\n" {
+			wrong++
+		}
+		free(b)
+	}
+	_, err1 := Fprint(io.Discard, vtColour(1), vtBusy(3))
+	_, err2 := Fprintln(io.Discard, vtColour(1), vtBusy(3))
+	// A writer that fails: the printer gives its memory back all the same.
+	full := 0
+	{
+		w := vtWriter{full: true}
+		_, err := Fprintf(&w, "%v %v", vtBusy(900), vtColour(1))
+		if err != nil && err.HasRoute(Fprintf->vtWriter.Write.Full) {
+			full++
+		}
+	}
+	context.allocator = allocator
+
+	// Tprintf keeps its result in context.temp, and nothing else.
+	context.temp = temporary
+	red := Tprintf("%v %v", vtColour(0), part)
+
+	if wrong != 0 || full != 1 || err1 != nil || err2 != nil || red != "red red" {
+		t.Errorf("%d wrong texts, %d failed writers, %v, %v, %q", wrong, full, err1, err2, red)
+	}
+	if under.Live() != 1 || temp.Used() != 0 {
+		t.Errorf("context.temp: %d blocks, %d bytes used", under.Live(), temp.Used())
+	}
+	if blocks.Live() != 0 || blocks.DoubleFrees() != 0 {
+		t.Errorf("context.allocator: %d blocks left, %d bad frees", blocks.Live(), blocks.DoubleFrees())
+	}
+}

@@ -64,9 +64,11 @@ type Formatter interface {
 // A String method that takes the allocator of its result, as the
 // methods of the library do (String(a mem.Allocator) string, of
 // time.Duration for one), is used the same way: the printer gives it
-// memory of its own and frees the result. So the result is memory that
-// the method took from a, or the empty string: a constant or a part of
-// another string is no memory of a, and freeing it ends the program.
+// memory of its own, which it takes back whole when it has written the
+// text. Free of one block does nothing there, so the text may also be a
+// constant or a part of another string. What the method took from a is
+// gone then. (A method that others call returns memory of a, as every
+// function that takes an allocator does (SPEC §17.1): they free it.)
 type Stringer interface {
 	String() string
 }
@@ -144,6 +146,12 @@ func (b *buffer) writeRune(r rune) {
 // fits needs no other.
 const stackBytes = 512
 
+// textBytes is the size of a chunk of the memory that a String(a) or
+// GoString(a) method gets. With the header of the chunk it fits into what
+// the two buffers of a new printer leave of its array, so that a method
+// with a short text takes no block.
+const textBytes = 128
+
 // pp is used to store a printer's state. Go reuses it with sync.Pool to
 // avoid allocations; here it is a variable of the function that prints,
 // and its memory is an array of its own, then context.allocator, which
@@ -167,6 +175,11 @@ type pp struct {
 	// it is.
 	alloc mem.StackFallback
 	stack [stackBytes]byte
+
+	// texts gives a String(a) or GoString(a) method its memory: an arena
+	// over alloc, so that freeing a constant through it does nothing. It
+	// takes its first chunk when a method asks for memory.
+	texts mem.Arena
 }
 
 // init readies the printer p, which stays where it is until free.
@@ -174,11 +187,13 @@ func (p *pp) init() {
 	p.alloc = mem.NewStackFallback(p.stack[:], context.allocator)
 	p.buf = make(buffer, 0, stackBytes/2, &p.alloc)
 	p.tmp = make(buffer, 0, 64, &p.alloc)
+	p.texts.Init(textBytes, &p.alloc)
 	p.fmt.init(&p.buf, &p.tmp)
 }
 
 // free gives back the memory that p took from context.allocator.
 func (p *pp) free() {
+	p.texts.Destroy()
 	free(p.buf)
 	free(p.tmp)
 }
@@ -763,12 +778,6 @@ func (p *pp) nilReceiver(arg any) bool {
 	return true
 }
 
-// freeText gives back the memory of s, a text that a method returned
-// with p.alloc.
-func (p *pp) freeText(s string) {
-	free(s, &p.alloc)
-}
-
 func (p *pp) handleMethods(arg any, value value, verb rune) (handled bool) {
 	if p.erroring {
 		return
@@ -801,9 +810,8 @@ func (p *pp) handleMethods(arg any, value value, verb rune) (handled bool) {
 			if p.nilReceiver(arg) {
 				return true
 			}
-			s := stringer.GoString(&p.alloc)
-			p.fmt.fmtS(s)
-			p.freeText(s)
+			p.fmt.fmtS(stringer.GoString(&p.texts))
+			p.texts.Reset()
 			return true
 		}
 	} else {
@@ -825,9 +833,8 @@ func (p *pp) handleMethods(arg any, value value, verb rune) (handled bool) {
 				if p.nilReceiver(arg) {
 					return true
 				}
-				s := stringer.String(&p.alloc)
-				p.fmtString(arg, value, s, verb)
-				p.freeText(s)
+				p.fmtString(arg, value, stringer.String(&p.texts), verb)
+				p.texts.Reset()
 				return true
 			}
 		}
@@ -1120,7 +1127,7 @@ func (p *pp) printError(value value, verb rune) {
 		copyString(text[len(msg)+1:], trace)
 		p.fmt.fmtS(unsafe.String(&text[0], len(text)))
 		free(text, &p.alloc)
-		p.freeText(trace)
+		free(trace, &p.alloc)
 	default:
 		p.fmtString(nil, value, msg, verb)
 	}

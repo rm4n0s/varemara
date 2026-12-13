@@ -1,0 +1,81 @@
+// A String(a) or GoString(a) method may return a constant: fmt gives it
+// memory on which a free does nothing, and takes the memory back whole. A
+// free of the constant on the heap ends a program that is built through C,
+// and puts the constant into the list of free blocks of the native heap.
+// The threads print at the same time, each with its own memory.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"sync"
+)
+
+type colour int
+
+func (c colour) String(a mem.Allocator = context.allocator) string {
+	if c == 0 {
+		return "red"
+	}
+	return "a constant name that is longer than the smallest classes of the heap"
+}
+
+func (c colour) GoString(a mem.Allocator = context.allocator) string { return "colour(red)" }
+
+// part returns a part of a string that it has.
+type part struct{ name string }
+
+func (p part) String(a mem.Allocator = context.allocator) string { return p.name[1:] }
+
+// print makes texts with the two methods and gives them back, and reports
+// how many are wrong.
+func print(times int) int {
+	wrong := 0
+	for range times {
+		s := fmt.Sprintf("%v %#v %v", colour(0), colour(0), part{"xblue"})
+		if s != "red colour(red) blue" {
+			wrong++
+		}
+		free(s)
+		s = fmt.Sprint(colour(1))
+		if len(s) != len(colour(1).String()) {
+			wrong++
+		}
+		free(s)
+		// Blocks of the heap that the program writes: a free that put a
+		// constant into the list of free blocks would hand it out here.
+		small := make([]byte, 3)
+		large := make([]byte, 64)
+		small[0], large[0] = 'x', 'y'
+		free(small)
+		free(large)
+	}
+	return wrong
+}
+
+func main() {
+	fmt.Println(colour(0), colour(1), part{"xblue"})
+	fmt.Printf("%#v %s|%q|%x\n", colour(0), colour(0), part{"xblue"}, colour(0))
+	println("wrong:", print(1000))
+
+	wrong := [4]int{}
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for i := range 4 {
+		wg.Go(func() {
+			wrong[i] = print(200)
+		})
+	}
+	wg.Wait()
+	println("wrong in the threads:", wrong[0]+wrong[1]+wrong[2]+wrong[3])
+
+	// The same under a tracking allocator, which counts a free of what is
+	// no block of it.
+	track := mem.NewTracking()
+	defer track.Destroy()
+	allocator := context.allocator
+	context.allocator = track
+	n := print(10)
+	context.allocator = allocator
+	println("wrong:", n, "blocks left:", track.Live(), "bad frees:", track.DoubleFrees())
+}
