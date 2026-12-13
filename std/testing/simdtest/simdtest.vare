@@ -4,7 +4,8 @@
 //
 // Each function of the package runs both versions on every length from 0 to
 // 257, at every one of 64 offsets from an address that is a multiple of 64,
-// with several kinds of content, and then on longer random data. The versions
+// with several kinds of content, then on longer random data, and on about
+// 16500 bytes. The versions
 // return a number that says what they found, or a hash of it. They get the
 // same bytes, each in memory of its own, and may change them: the memory is
 // compared after the two calls, with the bytes in front of the data.
@@ -28,6 +29,7 @@ const (
 
 	longLen   = 3000 // random data is shorter than this
 	longTimes = 150  // how many of it
+	longest   = 16500
 )
 
 // The kinds of content.
@@ -153,6 +155,14 @@ func each(r *random, f func(n, o, kind int)) {
 	}
 	for i := range longTimes {
 		f(maxLen+1+r.below(longLen), r.below(offsets), i%kinds)
+	}
+	// Counters of 8 bits, one in each byte of a vector, are full after 255
+	// vectors: a version that adds up in them empties them in time, after 4032,
+	// 8064 or 8128 bytes, and the data above ends before the first of these.
+	for i, o := range [...]int{0, 1, 63} {
+		for kind := range kinds {
+			f(longest+i, o, kind)
+		}
 	}
 }
 

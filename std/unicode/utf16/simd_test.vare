@@ -81,7 +81,7 @@ func sumRunes(s []rune) uint64 {
 	return h
 }
 
-const most = 4096 // longer than the data of simdtest
+const most = 20000 // longer than the data of simdtest
 
 // plainWords returns what plain16 and plain32 have to say of s for blocks of
 // size words: the start of the block with the first surrogate, or len(s).

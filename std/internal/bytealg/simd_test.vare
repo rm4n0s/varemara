@@ -376,7 +376,7 @@ func TestScanLettersSIMD(t *testing.T) {
 }
 
 func TestFlipCaseSIMD(t *testing.T) {
-	var out, other [4096]byte
+	var out, other [20000]byte
 	o, p := out[:], other[:]
 	for _, first := range [...]byte{'a', 'A'} {
 		simdtest.Pair(t, func(s []byte) uint64 {
@@ -501,7 +501,7 @@ func TestIndexNonASCIISIMD(t *testing.T) {
 }
 
 func TestWidenASCIISIMD(t *testing.T) {
-	var runes [4096]rune
+	var runes [20000]rune
 	r := runes[:]
 	for _, rare := range [...]bool{false, true} {
 		simdtest.Pair(t, func(s []byte) uint64 {

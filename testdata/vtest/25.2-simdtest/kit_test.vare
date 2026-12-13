@@ -83,3 +83,14 @@ func TestTwo(t *testing.T) {
 		return uint64(len(a))
 	}, func(a, b []byte) uint64 { return uint64(len(b)) })
 }
+
+// A version that goes wrong only past 16000 bytes, as one does whose counters
+// run over.
+func TestLongest(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		if len(data) > 16000 {
+			return 0
+		}
+		return 1
+	}, func(data []byte) uint64 { return 1 })
+}
