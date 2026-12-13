@@ -850,7 +850,7 @@ func hearFrom(data []byte) error { return nil }
 ```vare
 // relay passes on an error that another program wrote.
 func relay(data []byte) cant Malformed {
-	e, bad := errors.FromJson(data, context.temp)
+	e, bad := errors.FromJson(data) // not in context.temp: the error goes to whoever has this function, maybe on another thread
 	if bad != nil {
 		fail Malformed("not an error")
 	}

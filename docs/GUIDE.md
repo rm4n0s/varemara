@@ -610,7 +610,7 @@ for _, r := range []route{
 println(n)
 ```
 
-`println(tree.Without(os.File.Read.Read).String())`, with the reads and the writes cut out, draws what one run did (the name of the directory and the port differ from run to run):
+`tree.String()` of the tree without the reads and the writes, which are many in a program that moves much data, draws what one run did (the name of the directory and the port differ from run to run). `tree.Without(route)` gives a new tree without the leaves that have the route, which is freed, so the test cuts four, one after the other: `os.File.Read.Read`, `os.File.Write.Written`, `net.TCPConn.Read.Read` and `net.TCPConn.Write.Written` (`quiet` in `examples/recording/main_test.vare`):
 
 ```
 record

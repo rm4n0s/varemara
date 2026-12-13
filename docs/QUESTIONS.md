@@ -3468,3 +3468,19 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 
 **If you choose otherwise.** The test could stay as it was and fail one run in seven, or it could ask for more runs than five. What the sanitizer misses is worth a look in a step of its own: its output for a run that has no report, `TSAN_OPTIONS` such as `history_size`, and a second compiler (gcc's library is missing here, question 276).
 
+## 279. The zone database is read by `time` and grows no leaf (2026-12-14, review of M26)
+
+**The question.** `time.LoadLocation`, `LoadLocationFromTZData` (which reads nothing) and the first use of `Local` open, read and close files of the system, `/usr/share/zoneinfo` and `/etc/localtime`, through `runtime.FileOpen`, `FileRead` and `FileClose` in the unexported `readFile`. SPEC §17.5 says that a file that is opened, read or closed grows a leaf, and that reading the program's own state from the system (a clock, the environment, what `Stat` says) does not. `portcheck` cannot see the case, since the call is in an unexported function, and `std/time/PORT.md` did not list it.
+
+**What I chose.** The zone database is what the system knows about time, as a clock is, and not a file of the program: a program asks for a zone by its name and gets a `Location`. It grows nothing, and the row in "Grows nothing" of `std/time/PORT.md` says why and what to do for a program that wants its zone files on the tree: read them with `os.ReadFile` and give the bytes to `LoadLocationFromTZData`. `readFile` is a copy of `os.ReadFile` since `os` imports `time`, so a leaf there would be one of `os` only by a second copy of its code.
+
+**If you choose otherwise.** `readFile` could grow `Opened`, `Read` and `Shut` with the names of the files that it reads: the package `time` has no `grow` today, and a program that records would then show the paths of the zone database for every `LoadLocation`, which is noise in most recordings.
+
+## 280. `TreeFromJson` takes time that grows with the square of the number of inputs (2026-12-14, review of M26)
+
+**The question.** A text of 1 MB with about 65000 inputs or starts whose ticks fall takes about 2.7 s to read natively, against 0.27 s for 1 MB of paths and leaves (`std/destiny/tape.vare`, `insertRun` and `setStart`: each takes its place among those before it). The text is bounded by the limit of 1 MB, so it ends, and SPEC §10.3 says that reading takes time for its text.
+
+**What I chose.** Nothing was changed: the text is from outside, the limit bounds the time to a few seconds, and a faster way (a tape that keeps its inputs sorted as they come, or sorts them once behind the last) is a change of the structure of the tape, which belongs to a step of its own.
+
+**If you choose otherwise.** `TreeFromJson` and `Load` could read the inputs into a list and sort it once, which is linear in the text and `n log n` in the number of inputs.
+
