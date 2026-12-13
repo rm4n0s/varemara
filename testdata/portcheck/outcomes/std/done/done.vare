@@ -1,0 +1,54 @@
+// Package done is in order for "portcheck -outcomes".
+package done
+
+import rt "runtime"
+
+// A File is an open file.
+type File struct{ fd int }
+
+// Open opens a file and grows for it.
+func Open(name string) File grows Opened {
+	fd := rt.FileOpen(name)
+	grow Opened(name: name)
+	return File{fd}
+}
+
+// Create only calls a function that grows.
+func Create(name string) File {
+	return Open(name)
+}
+
+// Close grows from a function literal, which is part of its body.
+func (f *File) Close() grows Closed {
+	func() grows Closed {
+		rt.FileClose(f.fd)
+		grow Closed()
+	}()
+}
+
+// Stat reads and changes nothing: it has its row.
+func (f *File) Stat() int64 {
+	return rt.Nanotime()
+}
+
+// Join calls a function of the runtime that is not of the layer.
+func Join(a, b string) string {
+	return rt.Concat(a, b) + rt.Concat(b, a) + string(rt.Pages())
+}
+
+// serve is not exported: what it grows is listed, and no row is asked for
+// what it calls.
+func (f *File) serve() grows Served {
+	rt.Socket()
+	grow Served()
+}
+
+func quiet() int {
+	return rt.Syscall()
+}
+
+// Quiet calls a function that calls the layer: the command looks at the
+// body of a function and no further.
+func Quiet() int {
+	return quiet()
+}

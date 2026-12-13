@@ -1,0 +1,12 @@
+after a dump through a writer that grows: 0
+(empty tree)
+after a dump to the file itself: 0
+after a load: 0
+record
+└── work
+    └── [Done] x2
+after a load into the recording tree: 2
+record
+└── work
+    └── [Done] x2
+after a read of the program: 1

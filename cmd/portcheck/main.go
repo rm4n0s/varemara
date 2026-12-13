@@ -3,6 +3,7 @@
 // docs/IMPLEMENTATION.md step 11.1).
 //
 //	go run ./cmd/portcheck [-go dir] [-std dir] [-tags list] [-count] <import path>
+//	go run ./cmd/portcheck -outcomes [-std dir] <import path>
 //
 // It reads the Go package from reference/go/src (-go) with go/parser
 // and the Varemara package from std (-std) with the parser of the
@@ -37,6 +38,11 @@
 // cryptographic module, and a package under crypto that Go has in
 // neither place in the copy of golang.org/x/crypto that Go has under
 // vendor.
+//
+// The "grows" list of a function is no difference from Go's function: the
+// command compares the names, the results and the parameters. With
+// -outcomes it asks something else, what outcomes.go says: whether the
+// package grows an outcome where it reaches the system.
 //
 // Its exit code is 1 when it prints anything, and 2 when it could not
 // do its work. A step of the library is done only when it is silent for
@@ -122,6 +128,7 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 	stdDir := fs.String("std", "std", "")
 	tags := fs.String("tags", "", "")
 	count := fs.Bool("count", false, "")
+	outcomes := fs.Bool("outcomes", false, "")
 	if err := fs.Parse(args); err != nil {
 		return exitError, errors.NewErr(tagUsage, err)
 	}
@@ -129,6 +136,12 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, errors.New(tagUsage, usage)
 	}
 	path := fs.Arg(0)
+	if *outcomes {
+		if *count {
+			return exitError, errors.New(tagUsage, usage)
+		}
+		return checkOutcomes(*stdDir, path, stdout, stderr)
+	}
 
 	var buildTags []string
 	if *tags != "" {
@@ -540,7 +553,7 @@ func vareFunc(typ *ast.FuncType) name {
 	return n
 }
 
-const usage = "usage: portcheck [-go dir] [-std dir] [-tags list] [-count] <import path>"
+const usage = "usage: portcheck [-go dir] [-std dir] [-tags list] [-count] <import path>\n       portcheck -outcomes [-std dir] <import path>"
 
 const (
 	tagUsage               = "PortcheckUsage"

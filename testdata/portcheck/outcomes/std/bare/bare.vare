@@ -1,0 +1,7 @@
+// Package bare has no PORT.md.
+package bare
+
+import "runtime"
+
+// Open calls the layer.
+func Open() int { return runtime.FileOpen("x") }

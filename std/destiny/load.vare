@@ -911,7 +911,12 @@ func (t *Tree) read(src io.Reader) (int, string) {
 // can't decode: the error has the number of the line under "line" and
 // what was wrong under "why", and the tree is freed. To keep the lines
 // before the one that is wrong, make a tree and call its method Load.
+//
+// Load records nothing below itself (SPEC §17.5): a reader that grows
+// outcomes, as a file of the package os does, grows none while it reads
+// a recording.
 func Load(r io.Reader, a mem.Allocator = context.allocator) *Tree cant LoadDecodeFailed {
+	context.fate = nil // the reader must not grow while a tree is read
 	t := NewTree(a)
 	line, why := t.read(r)
 	if line != 0 {
@@ -924,11 +929,13 @@ func Load(r io.Reader, a mem.Allocator = context.allocator) *Tree cant LoadDecod
 // Load reads a recording as the function Load does, and adds its leaves
 // to the tree, after the ones that it has. When it can't decode, the
 // tree has the leaves of the lines before the one that is wrong, and
-// none of that line. A nil tree reads nothing.
+// none of that line. A nil tree reads nothing. It records nothing below
+// itself, as the function Load.
 func (t *Tree) Load(r io.Reader) cant LoadDecodeFailed {
 	if t == nil {
 		return
 	}
+	context.fate = nil // the reader must not grow on the tree that is read into
 	line, why := t.read(r)
 	if line != 0 {
 		fail LoadDecodeFailed("the recording could not be read", line: line, why: why)

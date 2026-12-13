@@ -1,0 +1,16 @@
+// Package mem has the path of a package that never grows: it is not asked
+// what it calls, and a grow statement of it is printed.
+package mem
+
+import "runtime"
+
+// Alloc calls the layer.
+func Alloc() int {
+	return runtime.FileOpen("pages")
+}
+
+// Free has a grow statement, which a package that never grows cannot have.
+func Free() grows Freed {
+	_ = runtime.FileClose(0)
+	grow Freed()
+}

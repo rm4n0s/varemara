@@ -3365,3 +3365,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof:** none
 - **Deviations and follow-ups:**
   - **The whole `go test ./...` was not run** by this review's fixes; the full run of the tests is made beside them.
+
+## 26.1 The rule, and the command that checks it
+
+- **Date:** 2026-12-13
+- **Branch:** stack/26.1
+- **Summary:** `go run ./cmd/portcheck -outcomes <import path>` says what of SPEC §17.5 a package does not keep: an exported function or method that calls the layer of the runtime, grows nothing and has no row in "Grows nothing" of its `PORT.md`; an outcome without a row in "Outcomes"; a row without its `grow` statement; and a row of "Grows nothing" whose function grows. `std/PORT-TEMPLATE.md` has the section "Outcomes" with the form of the two tables, a Go test keeps `grow` out of the six packages that the tree stands on, and `Tree.Dump`, `destiny.Load` and `Tree.Load` record nothing below themselves.
+- **Main files:** `cmd/portcheck/{outcomes.go,outcomes_test.go,main.go}`, `testdata/portcheck/outcomes/`, `testdata/portcheck/std-done/fake/fake.vare`, `testdata/run/26.1-dump/`, `std/destiny/{dump.vare,load.vare}`, `std/PORT-TEMPLATE.md`, `std/README.md` (convention 12), `docs/SPEC.md` (§17.5).
+- **Tests:** `TestOutcomes`, `TestLayerFile`, `TestOutcomesErrors` (each error by its route), `TestNeverGrow` and `TestOutcomesInOrder` in `cmd/portcheck`; `testdata/portcheck/std-done` has functions with a `grows` list, which the comparison with Go passes by (it compared names, parameters and results already: nothing of it changed); the program `testdata/run/26.1-dump`, which fails without the change of `destiny`. No cases ported from the two libraries.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (on what changed) · tests of what the step touches, not the whole `go test ./...` (the machine was shared): `go test ./cmd/portcheck ./docs ./std ./internal/destinycompat`, `TestRun` of the programs `10.*` and `26.1-dump`, `TestVaremaraTests` of `10.*`, `TestNoBareCant`, `TestThreadsHaveTsan` ✅, without `-race` · C backend with gcc and clang ✅ · sanitizers ✅ · native backend gives the same ✅
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **`destiny.Dump` of the step is `Tree.Dump`:** the package has no function of that name.
+  - **The command does not follow unexported functions**, prints a fourth kind of line and does not ask the six packages what they call (`docs/QUESTIONS.md` 245).
+  - **For steps 26.3 to 26.6:** add the package to the list of `TestOutcomesInOrder` when it is in order; step 26.9 replaces the list by the table of `std/README.md`.

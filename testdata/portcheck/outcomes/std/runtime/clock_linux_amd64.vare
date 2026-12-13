@@ -1,0 +1,4 @@
+package runtime
+
+// Nanotime is of the layer by the name of a system.
+func Nanotime() int64 { return 0 }

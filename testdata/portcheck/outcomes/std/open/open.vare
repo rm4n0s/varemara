@@ -1,0 +1,36 @@
+// Package open has one of each thing that "portcheck -outcomes" prints.
+package open
+
+import "runtime"
+
+// A Conn is a connection.
+type Conn struct{ fd int }
+
+// Dial calls the layer and grows nothing.
+func Dial() Conn {
+	fd := runtime.Socket()
+	_ = runtime.Syscall()
+	return Conn{fd}
+}
+
+// Close passes a function of the layer on as a value.
+func (c *Conn) Close() {
+	close := runtime.FileClose
+	close(c.fd)
+}
+
+// Listen grows an outcome that the table lacks.
+func Listen() grows Listening {
+	grow Listening()
+}
+
+// Accept is listed in the table, and grows only one of its two rows.
+func Accept() grows Accepted {
+	grow Accepted()
+}
+
+// Now stands in "Grows nothing" and grows.
+func Now() grows Read {
+	_ = runtime.Nanotime()
+	grow Read()
+}

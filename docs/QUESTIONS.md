@@ -3195,3 +3195,11 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** No behaviour changes in a fix of a review. `docs/GUIDE.md`, `docs/AI_GUIDE.md` (rule M9) and `docs/RELEASES.md` say to make the map with `make(map[K]V)`.
 
 **If you choose otherwise.** `map[K]V{}` takes memory of `context.allocator`, as `make(map[K]V)` does, also where nothing is ever stored in it: a program that writes it and never frees it then leaks, and SPEC §5 says that an empty literal is nil, for a dynamic array too.
+
+## 245. What `portcheck -outcomes` looks at, and what it does not (2026-12-13, step 26.1)
+
+**The question.** The step says that the command looks whether the body of an exported function calls a function of the layer. It does not say what becomes of a call that an unexported function makes for it, what the command does for the packages that never grow (SPEC §17.5), which have no reason of the two for their calls, and how a `PORT.md` table is read.
+
+**What I chose.** The command looks at the body of each function, its function literals included, and no further, as the step says. I tried following the unexported functions of the package as well: `time` went from 1 line to 38 and `net` from 1 to 40, nearly all of them lazy reads of the environment, of a clock or of a lock, so the rows would have been noise. What is lost: a helper that calls the layer and should grow is not named, and so whoever brings a package in order reads its unexported functions too. For `runtime`, `mem`, `sync`, `sync/atomic`, `destiny`, `testing` and `unsafe` the command prints a `grow` statement and nothing about calls. It prints one thing beside the three of the step: a function with a `grow` statement that still has a row in "Grows nothing". The form of the two tables is in `std/PORT-TEMPLATE.md`.
+
+**If you choose otherwise.** Following the helpers is a few lines in `cmd/portcheck/outcomes.go` (the uses of a function become a list, and a search through it), and every package then needs its rows for them.

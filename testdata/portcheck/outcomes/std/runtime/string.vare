@@ -1,0 +1,4 @@
+package runtime
+
+// Concat is no function of the layer: the name of its file says so.
+func Concat(a, b string) string { return a }

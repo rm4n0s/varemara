@@ -1,0 +1,4 @@
+package runtime
+
+// Syscall is of the layer by "_sys".
+func Syscall() int { return 0 }

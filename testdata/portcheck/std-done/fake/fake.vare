@@ -19,7 +19,8 @@ type Buffer struct {
 }
 
 // New returns an empty buffer.
-func New(a mem.Allocator = context.allocator) *Buffer {
+func New(a mem.Allocator = context.allocator) *Buffer cant grows Made {
+	grow Made()
 	return new(Buffer, a)
 }
 
@@ -36,8 +37,10 @@ func (b *Buffer) Bytes() []byte {
 	return b.data[:]
 }
 
-// Len returns the number of bytes.
-func (b *Buffer) Len() int {
+// Len returns the number of bytes. The "grows" list is no difference from
+// Go's method.
+func (b *Buffer) Len() int grows Counted {
+	grow Counted(n: len(b.data))
 	return len(b.data)
 }
 

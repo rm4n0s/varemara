@@ -1,0 +1,15 @@
+// Package runtime stands for the runtime of the tests of "portcheck
+// -outcomes": a file with "_hosted" in its name is of the layer.
+package runtime
+
+// FileOpen opens a file.
+func FileOpen(name string) int { return len(name) }
+
+// FileClose closes a file.
+func FileClose(fd int) int { return fd }
+
+// Info is no function, and so not of the layer.
+type Info struct{ Size int }
+
+// Seek is a method, and no function of the layer.
+func (i *Info) Seek() int { return i.Size }

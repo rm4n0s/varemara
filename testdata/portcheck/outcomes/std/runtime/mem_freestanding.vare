@@ -1,0 +1,4 @@
+package runtime
+
+// Pages is of a freestanding program, which has no system.
+func Pages() int { return 0 }

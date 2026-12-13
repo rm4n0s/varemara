@@ -337,10 +337,15 @@ func (w *lineWriter) tape(tp *tape) {
 // A start value or an input that JSON could not hold is not on the
 // tape: Dump writes the rest and then can't encode, once, with the tick
 // of the first such value under "tick".
+//
+// Dump records nothing below itself (SPEC §17.5): a writer that grows
+// outcomes, as a file of the package os does, grows none while it writes
+// a recording.
 func (t *Tree) Dump(w io.Writer) cant DumpWriteFailed, TapeEncodeFailed {
 	if t == nil {
 		return
 	}
+	context.fate = nil // the writer must not grow on the tree that is written
 	t.dumping.Lock()
 	defer t.dumping.Unlock()
 

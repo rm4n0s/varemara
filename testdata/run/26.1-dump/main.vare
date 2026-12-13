@@ -1,0 +1,95 @@
+// Dump and Load record nothing below themselves (SPEC §17.5): a tree that
+// records is written to a file and read back through a writer and a reader
+// that grow an outcome for each call, and neither the tree that records nor
+// the file has a leaf of the writing or of the reading.
+package main
+
+import (
+	"destiny"
+	"os"
+	"strings"
+)
+
+// A Watched is a file that grows an outcome for what goes through it.
+type Watched struct{ f os.File }
+
+func (w *Watched) Write(p []byte) int cant grows Wrote {
+	n := try w.f.Write(p)
+	grow Wrote(bytes: n)
+	return n
+}
+
+func (w *Watched) Read(p []byte) int cant grows Took {
+	n := try w.f.Read(p)
+	grow Took(bytes: n)
+	return n
+}
+
+func work(n int) grows Done {
+	grow Done(step: n)
+}
+
+// record grows a leaf, dumps the tree to the file at path, and dumps a
+// second leaf to the same file, without the writer that grows.
+func record(tree *destiny.Tree, path string) cant {
+	f := try os.Create(path)
+	w := Watched{f}
+	defer func() { _ = w.f.Close() }()
+
+	context.fate = tree
+	work(1)
+	try tree.Dump(&w)
+	println("after a dump through a writer that grows:", tree.Len())
+	println(tree.String())
+	work(2)
+	try tree.Dump(&w.f)
+	println("after a dump to the file itself:", tree.Len())
+}
+
+// show reads the file at path while a tree records: into a new tree with
+// Load, and into the tree that records with its method Load.
+func show(tree *destiny.Tree, path string) cant {
+	f := try os.Open(path)
+	r := Watched{f}
+	defer func() { _ = r.f.Close() }()
+
+	context.fate = tree
+	read := try destiny.Load(&r)
+	defer read.Free()
+	println("after a load:", tree.Len())
+	println(read.String())
+
+	_ = try r.f.Seek(0, 0)
+	try tree.Load(&r)
+	println("after a load into the recording tree:", tree.Len())
+	println(tree.String())
+
+	// The reader grows when it is called by the program itself.
+	_ = try r.f.Seek(0, 0)
+	var buf [16]byte
+	_ = try r.Read(buf[:])
+	took := tree.Find(Watched.Read.Took)
+	defer free(took)
+	println("after a read of the program:", len(took))
+}
+
+func run() cant {
+	dir := try os.MkdirTemp("", "dump")
+	defer func() {
+		_ = os.RemoveAll(dir)
+		free(dir)
+	}()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	name := strings.Concat(context.allocator, dir, "/recording")
+	defer strings.Free(name)
+	try record(tree, name)
+	try show(tree, name)
+}
+
+func main() {
+	err := run()
+	if err != nil {
+		println(err.Trace())
+	}
+}

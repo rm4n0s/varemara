@@ -1,0 +1,4 @@
+package runtime
+
+// Socket is of the layer by "_libc".
+func Socket() int { return 0 }
