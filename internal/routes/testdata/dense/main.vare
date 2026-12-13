@@ -1,0 +1,211 @@
+// A call graph that is dense: 16 layers of two functions, and each function
+// calls both functions of the next layer. Each has an outcome. The number of
+// ways from World.Step to the last layer is 2 to the power of 16, so a
+// drawing of what grows that draws every way is 262141 lines long, and the
+// list of the routes has 131070 of them. It is the program of the tests of
+// "grows" for the size of its answers: a call graph of a real program, with
+// the outcomes of the library below net/http, is as dense as this.
+package main
+
+import "destiny"
+
+type World struct{ fate *destiny.Tree }
+
+func main() {
+	w := &World{}
+	w.Step()
+}
+
+func (w *World) Step() {
+	context.fate = w.fate
+	f0a()
+	f0b()
+}
+
+func f0a() grows Out0a {
+	grow Out0a(layer: 0)
+	f1a()
+	f1b()
+}
+
+func f0b() grows Out0b {
+	grow Out0b(layer: 0)
+	f1a()
+	f1b()
+}
+
+func f1a() grows Out1a {
+	grow Out1a(layer: 1)
+	f2a()
+	f2b()
+}
+
+func f1b() grows Out1b {
+	grow Out1b(layer: 1)
+	f2a()
+	f2b()
+}
+
+func f2a() grows Out2a {
+	grow Out2a(layer: 2)
+	f3a()
+	f3b()
+}
+
+func f2b() grows Out2b {
+	grow Out2b(layer: 2)
+	f3a()
+	f3b()
+}
+
+func f3a() grows Out3a {
+	grow Out3a(layer: 3)
+	f4a()
+	f4b()
+}
+
+func f3b() grows Out3b {
+	grow Out3b(layer: 3)
+	f4a()
+	f4b()
+}
+
+func f4a() grows Out4a {
+	grow Out4a(layer: 4)
+	f5a()
+	f5b()
+}
+
+func f4b() grows Out4b {
+	grow Out4b(layer: 4)
+	f5a()
+	f5b()
+}
+
+func f5a() grows Out5a {
+	grow Out5a(layer: 5)
+	f6a()
+	f6b()
+}
+
+func f5b() grows Out5b {
+	grow Out5b(layer: 5)
+	f6a()
+	f6b()
+}
+
+func f6a() grows Out6a {
+	grow Out6a(layer: 6)
+	f7a()
+	f7b()
+}
+
+func f6b() grows Out6b {
+	grow Out6b(layer: 6)
+	f7a()
+	f7b()
+}
+
+func f7a() grows Out7a {
+	grow Out7a(layer: 7)
+	f8a()
+	f8b()
+}
+
+func f7b() grows Out7b {
+	grow Out7b(layer: 7)
+	f8a()
+	f8b()
+}
+
+func f8a() grows Out8a {
+	grow Out8a(layer: 8)
+	f9a()
+	f9b()
+}
+
+func f8b() grows Out8b {
+	grow Out8b(layer: 8)
+	f9a()
+	f9b()
+}
+
+func f9a() grows Out9a {
+	grow Out9a(layer: 9)
+	f10a()
+	f10b()
+}
+
+func f9b() grows Out9b {
+	grow Out9b(layer: 9)
+	f10a()
+	f10b()
+}
+
+func f10a() grows Out10a {
+	grow Out10a(layer: 10)
+	f11a()
+	f11b()
+}
+
+func f10b() grows Out10b {
+	grow Out10b(layer: 10)
+	f11a()
+	f11b()
+}
+
+func f11a() grows Out11a {
+	grow Out11a(layer: 11)
+	f12a()
+	f12b()
+}
+
+func f11b() grows Out11b {
+	grow Out11b(layer: 11)
+	f12a()
+	f12b()
+}
+
+func f12a() grows Out12a {
+	grow Out12a(layer: 12)
+	f13a()
+	f13b()
+}
+
+func f12b() grows Out12b {
+	grow Out12b(layer: 12)
+	f13a()
+	f13b()
+}
+
+func f13a() grows Out13a {
+	grow Out13a(layer: 13)
+	f14a()
+	f14b()
+}
+
+func f13b() grows Out13b {
+	grow Out13b(layer: 13)
+	f14a()
+	f14b()
+}
+
+func f14a() grows Out14a {
+	grow Out14a(layer: 14)
+	f15a()
+	f15b()
+}
+
+func f14b() grows Out14b {
+	grow Out14b(layer: 14)
+	f15a()
+	f15b()
+}
+
+func f15a() grows Out15a {
+	grow Out15a(layer: 15)
+}
+
+func f15b() grows Out15b {
+	grow Out15b(layer: 15)
+}

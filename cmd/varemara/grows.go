@@ -17,9 +17,12 @@ import (
 // <Func>" (SPEC §16.1): it draws what grows below the function, as a tree: its own outcomes,
 // and under each function that may stand below it in a route, by any
 // call, what grows there. A function that leads to no outcome is left
-// out. With -routes it prints every route from the function to an
-// outcome, one a line, as a route literal that a test can ask a tree
-// for.
+// out, and one that was drawn before is drawn again as its name and
+// "(drawn above)". With -routes it prints every route from the function
+// to an outcome, one a line, as a route literal that a test can ask a
+// tree for: not more than -limit of them (10000 when left out), since
+// the number of routes doubles with each layer of calls that two
+// functions share. More are an error, and nothing is printed.
 //
 // The function is named as for "varemara cant": as a route names it,
 // with its package in front when several packages have one with that
@@ -31,12 +34,16 @@ func cmdGrows(args []string, stdout, stderr io.Writer) (int, error) {
 	fs := flag.NewFlagSet("grows", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asRoutes := fs.Bool("routes", false, "")
+	limit := fs.Int("limit", defaultGrowsLimit, "")
 	backend := fs.String("backend", "", "")
 	if err := fs.Parse(args); err != nil {
 		return exitError, errors.NewErr(tagGrowsUsage, err).SetMetadata("command", "grows")
 	}
 	if !build.HasBackend(*backend) {
 		return exitError, errors.New(tagGrowsUsage, growsUsage, "command", "grows", "backend", *backend)
+	}
+	if *limit < 1 {
+		return exitError, errors.New(tagGrowsUsage, growsUsage, "command", "grows", "limit", *limit)
 	}
 	dir, name := ".", fs.Arg(0)
 	switch fs.NArg() {
@@ -71,9 +78,15 @@ func cmdGrows(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, errors.New(tagGrowsSeveral, "several packages have a function with that name: name it with its package", "function", name, "functions", strings.Join(withPackages(found), ", "))
 	}
 
-	out := g.GrowsTree(found[0])
+	out := ""
 	if *asRoutes {
-		out = strings.Join(g.GrowsRoutes(found[0]), "\n")
+		list, more := g.GrowsRoutes(found[0], *limit)
+		if more {
+			return exitError, errors.New(tagGrowsTooManyRoutes, "the function has more routes to an outcome than the limit (name a function lower down, or draw the tree, which shows each function once, or raise -limit)", "function", name, "limit", *limit)
+		}
+		out = strings.Join(list, "\n")
+	} else {
+		out = g.GrowsTree(found[0])
 	}
 	if out != "" {
 		out += "\n"
@@ -115,10 +128,16 @@ func withPackages(found []*routes.Node) []string {
 	return which
 }
 
-const growsUsage = "usage: varemara grows [-routes] [-backend native|c] [dir] <Func>"
+const growsUsage = "usage: varemara grows [-routes [-limit n]] [-backend native|c] [dir] <Func>"
+
+// defaultGrowsLimit is the most routes that "grows -routes" prints when
+// -limit does not say.
+const defaultGrowsLimit = 10000
 
 const (
 	tagGrowsUsage      = "GrowsUsage"
 	tagGrowsNoFunction = "GrowsNoFunction"
 	tagGrowsSeveral    = "GrowsSeveral"
+
+	tagGrowsTooManyRoutes = "GrowsTooManyRoutes"
 )

@@ -514,7 +514,12 @@ func branchNote(n *Node) string {
 // out, so a function without outcomes below it is its name alone. A
 // function that names its step with branch has the names after it. A
 // function that is already on the way from the root is drawn once
-// more, with "(recursive)", and not again below.
+// more, with "(recursive)", and not again below. A function with
+// functions below it that was drawn before, somewhere else in the tree,
+// is drawn once more with "(drawn above)", and not again below: a
+// function that many others call is drawn in full once, so that the
+// drawing is as long as the call graph and not as long as the number of
+// ways through it, which doubles with each layer of calls.
 //
 // The tree is the one of the call graph that the route literals are
 // checked against (Check): behind a call of a function value stands
@@ -524,6 +529,7 @@ func branchNote(n *Node) string {
 func (g *Graph) GrowsTree(root *Node) string {
 	reach, index := g.growers(), g.indexes()
 	var sb strings.Builder
+	drawn := map[*Node]bool{}
 	var draw func(n *Node, path []*Node, branch, indent string)
 	draw = func(n *Node, path []*Node, branch, indent string) {
 		sb.WriteString(branch)
@@ -535,9 +541,14 @@ func (g *Graph) GrowsTree(root *Node) string {
 			}
 		}
 		sb.WriteString(branchNote(n))
+		below := g.grown(n, reach, index)
+		if len(below) > 0 && drawn[n] {
+			sb.WriteString(" (drawn above)\n")
+			return
+		}
+		drawn[n] = true
 		sb.WriteByte('\n')
 		path = append(path, n)
-		below := g.grown(n, reach, index)
 		outcomes := n.outcomes()
 		for i, tag := range outcomes {
 			if i == len(outcomes)-1 && len(below) == 0 {
@@ -565,12 +576,25 @@ func (g *Graph) GrowsTree(root *Node) string {
 // route of a leaf its names stand there, and with more than one name
 // more than one step (SPEC §8.3). A function is on a route once: the
 // routes of a function that calls itself are those of its first call.
-func (g *Graph) GrowsRoutes(root *Node) []string {
+//
+// The number of routes doubles with each layer of calls that two
+// functions share, so the list stops at limit routes: more is true when
+// there are more than that, and the routes returned are then only the
+// first limit of them. The search itself is bounded too, by a number of
+// steps that is a multiple of the limit.
+func (g *Graph) GrowsRoutes(root *Node, limit int) (out []string, more bool) {
 	reach, index := g.growers(), g.indexes()
-	var out []string
 	seen := map[string]bool{}
+	budget := 50*limit + 1000 // the steps of the search, each one a call of visit
 	var visit func(n *Node, path []*Node, names []string)
 	visit = func(n *Node, path []*Node, names []string) {
+		if more {
+			return
+		}
+		if budget--; budget < 0 {
+			more = true
+			return
+		}
 		for _, on := range path {
 			if on == n {
 				return
@@ -585,6 +609,10 @@ func (g *Graph) GrowsRoutes(root *Node) []string {
 		for _, tag := range n.outcomes() {
 			r := strings.Join(names, "->") + "." + tag
 			if !seen[r] {
+				if len(out) == limit {
+					more = true
+					return
+				}
 				seen[r] = true
 				out = append(out, r)
 			}
@@ -594,7 +622,7 @@ func (g *Graph) GrowsRoutes(root *Node) []string {
 		}
 	}
 	visit(root, nil, nil)
-	return out
+	return out, more
 }
 
 // Find returns the functions that name names: "Func" or "Type.Method"

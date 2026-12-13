@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,7 +15,10 @@ import (
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
-const growsData = "testdata/grows/"
+const (
+	growsData = "testdata/grows/"
+	denseData = "../../internal/routes/testdata/dense"
+)
 
 // TestGrows draws what grows below functions of the test programs, and
 // compares each drawing, and each list of routes, with its golden file.
@@ -34,9 +38,11 @@ func TestGrows(t *testing.T) {
 		// The function that plays the game twice: by any call, not only
 		// below the function that sets the tree. It also reads and writes
 		// the recording, and the library grows there (SPEC §17.5): the
-		// drawing has 21000 lines more, most of them below the Read of
-		// any reader of the library that destiny.Load may be given. The
-		// golden file has the two branches of the game.
+		// drawing has some thousand lines more, most of them below the
+		// Read of any reader of the library that destiny.Load may be
+		// given. The golden file has the two branches of the game: the
+		// second one plays with the function that the first one drew, so
+		// it has it as "(drawn above)".
 		{"game-main", []string{exampleData + "outcomes", "main"}, []string{"World.Step", "replay"}},
 		// A function below which nothing grows is its name alone, and
 		// has no route.
@@ -66,6 +72,9 @@ func TestGrows(t *testing.T) {
 		{"never-main-routes", []string{"-routes", runData + "10.6-never", "main"}, nil},
 		// A program without an outcome.
 		{"reader-copy", []string{runData + "7.8-reader", "Copy"}, nil},
+		// A dense graph: each of 16 layers has two functions that call both
+		// of the next layer. Each function is drawn once.
+		{"dense-step", []string{denseData, "World.Step"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.golden, func(t *testing.T) {
@@ -213,6 +222,8 @@ func TestGrowsErrors(t *testing.T) {
 		{"no such package", []string{"grows", exampleData + "outcomes", "disk.pad"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "disk.pad"}},
 		{"a function of a package that is no step", []string{"grows", exampleData + "outcomes", "Tree.Tick"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", nil},
 		{"two packages have the function", []string{"grows", cantData + "several", "Open"}, ok, ok, tagGrowsSeveral, "dispatch->cmdGrows.GrowsSeveral", map[string]any{"function": "Open", "functions": "a.Open, b.Open"}},
+		{"more routes than the limit", []string{"grows", "-routes", "-limit", "100", denseData, "World.Step"}, ok, ok, tagGrowsTooManyRoutes, "dispatch->cmdGrows.GrowsTooManyRoutes", map[string]any{"function": "World.Step", "limit": 100}},
+		{"a limit of none", []string{"grows", "-routes", "-limit", "0", denseData, "World.Step"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows", "limit": 0}},
 		{"the tree cannot be written", []string{"grows", exampleData + "outcomes", "World.Step"}, fails, ok, tagOutputWriteFailed, "dispatch->cmdGrows.OutputWriteFailed", nil},
 		{"the diagnostics cannot be written", []string{"grows", errorData + "7.7-routes.vare", "f4"}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdGrows->Diagnostics.Print.DiagnosticsWriteFailed", nil},
 	}
@@ -238,5 +249,31 @@ func TestGrowsErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestGrowsRoutesLimit checks the limit of "grows -routes": the dense
+// program has 131070 routes, which a limit of that many prints, and one
+// less does not print at all.
+func TestGrowsRoutesLimit(t *testing.T) {
+	const routes = 1<<17 - 2
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"grows", "-routes", "-limit", strconv.Itoa(routes), denseData, "World.Step"}, &stdout, &stderr)
+	if code != exitOK || stderr.Len() != 0 {
+		t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
+	if len(lines) != routes {
+		t.Errorf("%d routes, want %d", len(lines), routes)
+	}
+	if lines[0] != "World.Step->f0a.Out0a" {
+		t.Errorf("the first route is %s, want World.Step->f0a.Out0a", lines[0])
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"grows", "-routes", "-limit", strconv.Itoa(routes - 1), denseData, "World.Step"}, &stdout, &stderr)
+	if code != exitError || stdout.Len() != 0 {
+		t.Errorf("one route over the limit: exit code %d, %d bytes printed, want exit code %d and nothing printed", code, stdout.Len(), exitError)
 	}
 }

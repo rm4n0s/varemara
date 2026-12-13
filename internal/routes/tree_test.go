@@ -1,8 +1,10 @@
 package routes_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/rm4n0s/varemara/internal/routes"
 )
@@ -152,6 +154,88 @@ func TestFind(t *testing.T) {
 			}
 			if got := strings.Join(pkgs, " "); got != tt.want {
 				t.Errorf("Find(%q): %q, want %q", tt.fn, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestGrowsTreeOfADenseGraph checks that the drawing of what grows is as
+// long as the call graph is, and not as long as the number of ways
+// through it: 16 layers of two functions that each call both functions of
+// the next layer have 2 to the power of 16 ways, and the drawing used to
+// be 262141 lines long, and to double with each layer (a real program
+// that calls net/http filled the memory of the machine).
+func TestGrowsTreeOfADenseGraph(t *testing.T) {
+	g, diags := load(t, "testdata/dense")
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	tree := g.GrowsTree(find(t, g, "World.Step"))
+	if lines := strings.Count(tree, "\n") + 1; lines > 120 {
+		t.Errorf("the drawing has %d lines, want at most 120", lines)
+	}
+	// Each outcome is drawn once, but those of the last layer: a function
+	// with nothing below it is drawn in full where it is called, and both
+	// functions of the layer before call both of them.
+	for i := 0; i < 16; i++ {
+		for _, k := range []string{"a", "b"} {
+			outcome := "[Out" + strconv.Itoa(i) + k + "]"
+			want := 1
+			if i == 15 {
+				want = 2
+			}
+			if n := strings.Count(tree, outcome); n != want {
+				t.Errorf("%s is drawn %d times, want %d", outcome, n, want)
+			}
+		}
+	}
+	// A function that was drawn is named again, and not drawn again: the
+	// line after it is no deeper than it.
+	depth := func(line string) int { return utf8.RuneCountInString(line[:strings.Index(line, "── ")]) }
+	lines := strings.Split(tree, "\n")
+	again := 0
+	for i, line := range lines {
+		if !strings.HasSuffix(line, " (drawn above)") {
+			continue
+		}
+		again++
+		if i+1 < len(lines) && depth(lines[i+1]) > depth(line) {
+			t.Errorf("a function that is drawn above has a drawing below it:\n%s\n%s", line, lines[i+1])
+		}
+	}
+	if again == 0 || !strings.Contains(tree, "f9b (drawn above)\n") {
+		t.Errorf("no function is drawn above in:\n%s", tree)
+	}
+}
+
+// TestGrowsRoutesLimit checks that the list of routes stops at the limit,
+// and says that it did.
+func TestGrowsRoutesLimit(t *testing.T) {
+	g, diags := load(t, "testdata/dense")
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	root := find(t, g, "World.Step")
+	const all = 1<<17 - 2
+	tests := []struct {
+		name     string
+		limit    int
+		wantLen  int
+		wantMore bool
+	}{
+		{"every route", all, all, false},
+		{"one route too many", all - 1, all - 1, true},
+		{"a hundred", 100, 100, true},
+		{"one", 1, 1, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, more := g.GrowsRoutes(root, tt.limit)
+			if len(got) != tt.wantLen || more != tt.wantMore {
+				t.Errorf("GrowsRoutes(%d) = %d routes, more %v; want %d routes, more %v", tt.limit, len(got), more, tt.wantLen, tt.wantMore)
+			}
+			if len(got) > 0 && got[0] != "World.Step->f0a.Out0a" {
+				t.Errorf("the first route is %s", got[0])
 			}
 		})
 	}
