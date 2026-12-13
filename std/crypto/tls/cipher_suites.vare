@@ -78,6 +78,17 @@ func CipherSuiteName(id uint16, a mem.Allocator = context.allocator) string {
 	return fmt.SprintfIn(a, "0x%04X", id)
 }
 
+// suiteName is CipherSuiteName for a suite that a handshake here can agree on:
+// a view of the table, for the value of an outcome.
+func suiteName(id uint16) string {
+	for i := range allCipherSuites {
+		if c := &allCipherSuites[i]; c.ID == id {
+			return c.Name
+		}
+	}
+	return ""
+}
+
 const (
 	// suiteECDHE indicates that the cipher suite involves elliptic curve
 	// Diffie-Hellman. This means that it should only be selected when the

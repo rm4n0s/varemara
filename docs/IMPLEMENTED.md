@@ -3423,3 +3423,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`DialTCP`, `ListenTCP`, `AcceptTCP` and their kin grow their own** (`docs/QUESTIONS.md` 257), as they do not go through the functions that the step names.
   - **What has no leaf** (258): `Free`, the lookup inside a dial, `LookupPort`.
   - **Threads and timers that outlive their call** (259), a change in `net/http`.
+
+## 26.5 `crypto/tls` and `crypto/x509`
+
+- **Date:** 2026-12-13
+- **Branch:** stack/26.5
+- **Summary:** A handshake of TLS (`Conn.Handshake.Done`, once for a connection, on both sides, with `version`, `suite`, `server`, `resumed`), the `Close` of a connection of TLS (`Conn.Close.Shut`) and a chain of certificates that was checked (`Certificate.Verify.Verified`, with `subject` and `chains`) are on the tree. `Conn.Read` and `Conn.Write` grow nothing: the connection below grows the bytes of the wire.
+- **Main files:** `std/crypto/tls/{conn.vare,cipher_suites.vare,varemara_outcomes_test.vare,PORT.md}`, `std/crypto/x509/{verify.vare,varemara_outcomes_test.vare,PORT.md}`, `internal/e2e/{tlsrecord_test.go,testdata/26.5-tls-record}`, `std/README.md`, `cmd/portcheck/outcomes_test.go`.
+- **Tests:** 4 in `std/crypto/tls` (over a pipe, over the loopback address with TLS 1.2, a handshake that fails, the two forms of `Close`), 1 in `std/crypto/x509` (a chain that verifies and three that do not), written for this step. `TestRecordingOfHandshake`: a program records two handshakes and dumps the tree; the test makes the keys and certificates itself and finds no run of 8 bytes of the private key, of a secret or a random number of the sessions or of a certificate in the dump, raw, in hex, in base64 or as numbers. `crypto/tls` and `crypto/x509` in `TestOutcomesInOrder`. The tests ported from Go are unchanged. No cases ported from the two libraries.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (on the Go that changed) · tests of what the step touches, not the whole `go test ./...` (the machine was shared), without `-race`: `go test ./cmd/portcheck ./docs ./std`; `TestRun` of the programs `21.12-*`, `22.1-names` and `examples/http` in every variant; `TestNoBareCant`, `TestThreadsHaveTsan`, `TestRecordingOfHandshake` (native and gcc); `varemara test` of `std/crypto/tls` and `std/crypto/x509` natively and with gcc under the sanitizers · native ✅ · gcc sanitizers ✅ · thread sanitizer (clang) over the 4 outcome tests of `crypto/tls` ✅ · not run for the two packages: gcc and clang plain and `-release`, clang with `-sanitize`, the whole of them under the thread sanitizer
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **`Shut`, not `Closed`** (`docs/QUESTIONS.md` 260).
+  - **The values of `Done`** (261).
+  - **Threads and timers** (task of the milestone): `crypto/tls` and `crypto/x509` start none. The roots of the system are read by the first `Verify` that needs them, on the thread and the tree of its caller.

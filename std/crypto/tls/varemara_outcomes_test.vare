@@ -1,0 +1,259 @@
+// The outcomes of the package (SPEC §17.5): a test records, does handshakes
+// over a pipe and over the loopback address, and asks the tree for the routes
+// and the values. Written for Varemara.
+
+package tls
+
+import (
+	"crypto/x509"
+	"destiny"
+	"io"
+	"mem"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+// handshakeClient and handshakeServer are steps of their own in the routes, so
+// that the leaf of the client and the one of the server can be told apart.
+func handshakeClient(c *Conn) cant { try c.Handshake() }
+
+func handshakeServer(c *Conn) cant { try c.Handshake() }
+
+// wantDone asks the tree for the one leaf along r, and the leaf for the values
+// of a handshake of the connection c.
+func wantDone(t *testing.T, tree *destiny.Tree, r route, c *Conn, version, server string) {
+	found := tree.Find(r)
+	defer free(found)
+	if len(found) != 1 {
+		t.Fatalf("%d leaves along %s, want 1:\n%s", len(found), r, tree.String())
+	}
+	l := found[0]
+	suite := CipherSuiteName(c.ConnectionState().CipherSuite, context.temp)
+	for _, want := range [][2]string{{"version", version}, {"suite", suite}, {"server", server}} {
+		if got, ok := l.String(want[0]); !ok || got != want[1] {
+			t.Errorf("%s: %s is %q, want %q", r, want[0], got, want[1])
+		}
+	}
+	if !strings.HasPrefix(suite, "TLS_") {
+		t.Errorf("the suite %q", suite)
+	}
+	if resumed, ok := l.Bool("resumed"); !ok || resumed {
+		t.Errorf("%s: resumed is %v", r, resumed)
+	}
+	keys := l.Keys()
+	if len(keys) != 4 {
+		t.Errorf("%s has %d values, want 4: %v", r, len(keys), keys)
+	}
+}
+
+// leaves returns the number of the leaves along r.
+func leaves(tree *destiny.Tree, r route) int {
+	found := tree.Find(r)
+	defer free(found)
+	return len(found)
+}
+
+// configsOfOutcomes returns the two sides of a handshake that verifies.
+func configsOfOutcomes(a mem.Allocator) (client, server *Config) {
+	client, server = testConfigClient(a), testConfigServer(a)
+	client.Certificates = nil
+	return
+}
+
+// Over a pipe of the test: each side grows Done once, however often Handshake
+// is called, and the client the Verified of the chain of the server.
+func TestOutcomesPipe(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	clientConfig, serverConfig := configsOfOutcomes(arena.Allocator())
+	c, s := net.Pipe()
+	deadline := time.Now().Add(30 * time.Second)
+	_ = c.SetDeadline(deadline)
+	_ = s.SetDeadline(deadline)
+	client, server := Client(c, clientConfig), Server(s, serverConfig)
+	defer client.Free()
+	defer server.Free()
+
+	th := start(t, func() cant { try handshakeClient(client) })
+	serverErr := handshakeServer(server)
+	if err := th.Join(); err != nil || serverErr != nil {
+		t.Fatalf("the handshake: %v and %v", err, serverErr)
+	}
+	done := func() cant {
+		try handshakeClient(client)
+		try handshakeServer(server)
+	}
+	if err := done(); err != nil {
+		t.Fatalf("a second Handshake: %v", err)
+	}
+
+	wantDone(t, tree, handshakeClient->Conn.Handshake.Done, client, "1.3", "test.golang.example")
+	wantDone(t, tree, handshakeServer->Conn.Handshake.Done, server, "1.3", "test.golang.example")
+	if n := leaves(tree, Conn.Handshake.Done); n != 2 {
+		t.Errorf("%d handshakes, want 2:\n%s", n, tree.String())
+	}
+	if n := leaves(tree, Conn.verifyServerCertificate->Certificate.Verify.Verified); n != 1 {
+		t.Errorf("%d chains that the client verified, want 1:\n%s", n, tree.String())
+	}
+}
+
+// Over the loopback address, with TLS 1.2: Dial and the Accept of a listener,
+// and Close of both sides. A second Close fails and has no leaf.
+func TestOutcomesLoopback(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	clientConfig, serverConfig := configsOfOutcomes(arena.Allocator())
+	serverConfig.MaxVersion = VersionTLS12
+	l, err := Listen("tcp", "127.0.0.1:0", serverConfig)
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	defer l.Free()
+	address := l.Addr().String(context.temp)
+
+	var server *Conn
+	accepted := &server // the thread has a copy of what it uses
+	defer func() {
+		if server != nil {
+			server.Free()
+		}
+	}()
+	th := start(t, func() cant {
+		c := try l.Accept()
+		*accepted = c.(*Conn)
+		try c.SetDeadline(time.Now().Add(30 * time.Second))
+		var line [5]byte
+		// The first Read runs the handshake.
+		_ = try io.ReadFull(c, line[:])
+		_ = try c.Write(line[:])
+	})
+	client, err := Dial("tcp", address, clientConfig)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer client.Free()
+	var line [5]byte
+	_, writeErr := client.Write(strings.Bytes("ping\n", context.temp))
+	_, readErr := io.ReadFull(client, line[:])
+	if err := th.Join(); err != nil || writeErr != nil || readErr != nil {
+		t.Fatalf("the server %v, the client %v and %v", err, writeErr, readErr)
+	}
+
+	wantDone(t, tree, dial->Conn.Handshake.Done, client, "1.2", "test.golang.example")
+	wantDone(t, tree, Conn.Read->Conn.Handshake.Done, server, "1.2", "test.golang.example")
+	if n := leaves(tree, x509.Certificate.Verify.Verified); n != 1 {
+		t.Errorf("%d chains verified, want 1:\n%s", n, tree.String())
+	}
+
+	// The connection below grows the bytes of the wire: Read and Write of TLS
+	// have no leaf of their own.
+	if leaves(tree, Conn.write->TCPConn.Write.Written) == 0 {
+		t.Errorf("no write of the connection below:\n%s", tree.String())
+	}
+	for i := 0; i < tree.Len(); i++ {
+		l := tree.At(i)
+		if (l.Tag == "Written" && l.TagFunc != "TCPConn.Write") || (l.Tag == "Read" && l.TagFunc != "TCPConn.Read") {
+			t.Errorf("%s.%s is a leaf", l.TagFunc, l.Tag)
+		}
+	}
+
+	if err := client.Close(); err != nil {
+		t.Errorf("Close of the client: %v", err)
+	}
+	if err := server.Close(); err != nil {
+		t.Errorf("Close of the server: %v", err)
+	}
+	again := client.Close()
+	if again == nil {
+		t.Error("a second Close did not fail")
+	}
+	if n := leaves(tree, Conn.Close.Shut); n != 2 {
+		t.Errorf("%d connections of TLS closed, want 2:\n%s", n, tree.String())
+	}
+}
+
+// A handshake that fails grows no Done, on neither side, and the chain that was
+// refused no Verified. Neither does the next call, which fails as the first.
+func TestOutcomesFailedHandshake(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	clientConfig, serverConfig := configsOfOutcomes(arena.Allocator())
+	clientConfig.ServerName = "other.golang.example"
+	p := newPair(t, clientConfig, serverConfig)
+	defer p.free()
+
+	th := start(t, func() cant { try handshakeClient(p.client) })
+	serverErr := handshakeServer(p.server)
+	if err := th.Join(); err == nil || serverErr == nil {
+		t.Fatalf("the handshake did not fail: %v and %v", err, serverErr)
+	}
+	if err := handshakeClient(p.client); err == nil {
+		t.Error("the second Handshake did not fail")
+	}
+	if n := leaves(tree, Conn.Handshake.Done) + leaves(tree, x509.Certificate.Verify.Verified); n != 0 {
+		t.Errorf("%d leaves of a handshake that failed:\n%s", n, tree.String())
+	}
+}
+
+// Close while a Write is under way shuts the connection without an alert and is
+// Shut all the same. A Close whose alert cannot be sent fails, and has no leaf.
+func TestOutcomesClose(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	clientConfig, serverConfig := configsOfOutcomes(arena.Allocator())
+	c, s := net.Pipe()
+	deadline := time.Now().Add(30 * time.Second)
+	_ = c.SetDeadline(deadline)
+	_ = s.SetDeadline(deadline)
+	client, server := Client(c, clientConfig), Server(s, serverConfig)
+	defer client.Free()
+	defer server.Free()
+	th := start(t, func() cant { try client.Handshake() })
+	serverErr := server.Handshake()
+	if err := th.Join(); err != nil || serverErr != nil {
+		t.Fatalf("the handshake: %v and %v", err, serverErr)
+	}
+
+	// Nobody reads, so the Write stays in the pipe.
+	writer := start(t, func() cant {
+		_ = try client.Write(strings.Bytes("ping\n", context.temp))
+	})
+	for client.activeCall.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := client.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if err := writer.Join(); err == nil {
+		t.Error("the Write did not fail")
+	}
+	if n := leaves(tree, Conn.Close.Shut); n != 1 {
+		t.Errorf("%d connections of TLS closed, want 1:\n%s", n, tree.String())
+	}
+
+	// The other end is shut: the alert of the server cannot be sent.
+	if err := server.Close(); err == nil {
+		t.Error("Close of the server did not fail")
+	}
+	if n := leaves(tree, Conn.Close.Shut); n != 1 {
+		t.Errorf("%d connections of TLS closed, want 1:\n%s", n, tree.String())
+	}
+}

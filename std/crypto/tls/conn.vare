@@ -1274,7 +1274,7 @@ func (c *Conn) readApplicationData() cant {
 }
 
 // Close closes the connection. It fails with Closed when that was done before.
-func (c *Conn) Close() cant Closed {
+func (c *Conn) Close() cant Closed grows Shut {
 	// Interlock with Conn.Write above.
 	var x int32
 	for {
@@ -1294,6 +1294,7 @@ func (c *Conn) Close() cant Closed {
 		// avoid sending the alertCloseNotify, which may block
 		// waiting on handshakeMutex or the c.out mutex.
 		try c.conn.Close()
+		grow Shut()
 		return
 	}
 
@@ -1305,6 +1306,7 @@ func (c *Conn) Close() cant Closed {
 	try c.conn.Close()
 	// The alert could not be sent, but the connection was closed anyway.
 	fail alertErr
+	grow Shut()
 }
 
 // CloseWrite shuts down the writing side of the connection. It should only be
@@ -1349,7 +1351,7 @@ func (c *Conn) closeNotify() cant {
 //
 // All memory of the handshake, the messages above all, is one arena, which goes
 // when Handshake returns. What the connection keeps is copied.
-func (c *Conn) Handshake() cant {
+func (c *Conn) Handshake() cant grows Done {
 	// Fast sync/atomic-based exit if there is no handshake in flight and the
 	// last one succeeded without an error. Avoids the mutex for most Read and
 	// Write calls.
@@ -1395,6 +1397,19 @@ func (c *Conn) Handshake() cant {
 	}
 
 	fail err
+	// Once for a connection: what gets here has run the handshake itself. A
+	// value never has a key, a secret or a random number of it. No session
+	// is ever resumed here.
+	grow Done(version: versionNumber(c.vers), suite: suiteName(c.cipherSuite), server: c.serverName, resumed: false)
+}
+
+// versionNumber returns the number of a version of TLS that a handshake here
+// can agree on, as an outcome has it.
+func versionNumber(version uint16) string {
+	if version == VersionTLS12 {
+		return "1.2"
+	}
+	return "1.3"
 }
 
 // ConnectionState returns basic TLS details about the connection.

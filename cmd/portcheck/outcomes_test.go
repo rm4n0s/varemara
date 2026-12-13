@@ -211,6 +211,8 @@ func TestOutcomesInOrder(t *testing.T) {
 		"os/exec",
 		"time",
 		"net",
+		"crypto/tls",
+		"crypto/x509",
 	} {
 		t.Run(pkg, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer

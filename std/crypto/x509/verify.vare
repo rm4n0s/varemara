@@ -350,7 +350,7 @@ func (c *Certificate) isValid(certType int, currentChain []*Certificate, opts *V
 // Allocates: the chains are one block of a, which the caller frees with
 // free(chains, a). The certificates in them are c and the ones of the two pools, which
 // must live as long.
-func (c *Certificate) Verify(opts VerifyOptions, a mem.Allocator = context.allocator) [][]*Certificate cant NotParsed, NoSystemRoots, IncompatibleUsage, CANotAuthorizedForThisName, NoValidChains {
+func (c *Certificate) Verify(opts VerifyOptions, a mem.Allocator = context.allocator) [][]*Certificate cant NotParsed, NoSystemRoots, IncompatibleUsage, CANotAuthorizedForThisName, NoValidChains grows Verified {
 	if len(c.Raw) == 0 {
 		fail NotParsed(textNotParsed)
 	}
@@ -442,7 +442,9 @@ func (c *Certificate) Verify(opts VerifyOptions, a mem.Allocator = context.alloc
 		fail NoValidChains("x509: no valid chains built", detail: detail)
 	}
 
-	return packChains(candidateChains, a)
+	chains := packChains(candidateChains, a)
+	grow Verified(subject: c.Subject.CommonName, chains: len(chains))
+	return chains
 }
 
 // textNotParsed is for a certificate without ASN.1 contents, such as one that a

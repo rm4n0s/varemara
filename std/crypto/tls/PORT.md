@@ -168,6 +168,28 @@ Every message of Go's list is written and read with every field, except:
 
 Free zeroes nothing, here as in Go. The arena of a handshake has secrets in it when it goes, and so has the block of a connection.
 
+## Outcomes
+
+A tree that records (SPEC §10.4) gets a leaf for the two things that this package ends: a handshake and a connection (SPEC §17.5). `Done` grows in `Conn.Handshake`, behind the handshake that succeeded, once for a connection, on the client as on the server, whoever asked for it: `Handshake`, the first `Read` or `Write`, `Dial` or `DialWithDialer`. So the leaf of a `Dial` has the route `Dial->DialWithDialer->dial->Conn.Handshake.Done`, and the one of a server that only reads `Conn.Read->Conn.Handshake.Done`. A handshake that fails grows nothing, and so does every later call of it. The chain that was checked is the `Verified` of `x509`, below `Conn.verifyServerCertificate` in a client and `Conn.processCertsFromClient` in a server.
+
+No value is content: the version, the name of the suite, the name that the client asked for, which travels in the clear, and whether a session was resumed. Never a key, a secret, a ticket, a certificate or a random number of the handshake; `internal/e2e` reads the recording of a handshake for them.
+
+### Outcomes
+
+| Function | Outcome | Values |
+|---|---|---|
+| `Conn.Handshake` | `Done` | `version`: "1.3" or "1.2"; `suite`: the name of the cipher suite, as `CipherSuiteName` writes it; `server`: the name that the client asked for, "" when it asked for none, as for an address; `resumed`: false, since no session is resumed here |
+| `Conn.Close` | `Shut` | none: the connection below grows its own `Shut` with the addresses, below `Conn.Close`. Not `Closed`, which is the tag of the error of a second `Close`, and a name stands after `cant` or after `grows` (SPEC §10.1). A `Close` that fails, also one whose close_notify could not be sent, has no leaf, and `Free` has none |
+
+### Grows nothing
+
+`Read` and `Write` of a connection of TLS reach the network through the `net.Conn` below, which grows what went over the wire, with the bytes of it, records included.
+
+| Function | Calls | Why |
+|---|---|---|
+| `Conn.Read` | the `Read` of the connection below | another function grows for it: that `Read`, `TCPConn.Read.Read` for a connection of TCP |
+| `Conn.Write` | the `Write` of the connection below | another function grows for it: that `Write`, `TCPConn.Write.Written` for a connection of TCP |
+
 ## SIMD
 
 Nothing of its own. The work of a record is in `crypto/aes` with GCM, ChaCha20 and Poly1305, and the one of a handshake in SHA-2 and the curves. The scan for the padding in `halfConn.decrypt` is a loop over bytes, which ends at the first one that is not zero: one step for a record without padding, which is nearly every record. The loops of a handshake, as the one of `illegalClientHelloChange`, go over the lists of a ClientHello, which are short.
@@ -185,6 +207,8 @@ Nothing of its own. The work of a record is in `crypto/aes` with GCM, ChaCha20 a
 | `handshake_server_test.go` | 61 | 50 | `TestHandshakeServerRSARC4`, `TestHandshakeServerRSA3DES`, `TestHandshakeServerRSAAES` (suites that are not here); `TestTLS12OnlyCipherSuites` (TLS 1.1); `TestCrossVersionResume`, `TestHandshakeChainExpiryResumption`, `TestHandshakeGetConfigForClientDifferentClientCAs`, `TestHandshakeChangeRootCAsResumption` (resumption); `TestHandshakeContextHierarchy`, `TestServerHandshakeContextCancellation` (P33); `TestCloneHash` (the function is for pre-shared keys) |
 | `handshake_test.go` | 5 | 4 | `TestMain`, which starts the recording of new flows |
 | `tls_test.go` | 34 | 22 | `TestRealResumption` and `TestVerifyHostname` of the servers of the internet (the test of this name here is another one); `TestCloneFuncFields`, `TestCloneNonFuncFields`, `TestCloneNilConfig` (no `Clone`), `TestConnectionStateMarshal` (it marshals the struct), `TestBuildNameToCertificate_doesntModifyCertificates`, `TestHandshakeMLKEM`, `TestSupportedSignatureAlgorithmsMLDSAGating`, `TestHandshakeMLDSA`, `TestECH`, `TestLocalCertificateResumption` |
+
+The 4 tests of `varemara_outcomes_test.vare` are not from Go: they record handshakes over a pipe and over the loopback address, one that fails and the two forms of `Close`, and ask the tree for the routes and the values.
 
 A Go test with several cases may be cases of a table here, under another name. Where a test of Go runs with TLS 1.0 and 1.1 too, those runs are left out. `TestCertificateSelection` expects for `foo.example.com` the certificate of the wildcard, which stands before the one of that name: there is no `NameToCertificate`. `TestAESCipherReorderingTLS13` and `TestAESCipherReordering` have the cases whose outcome a server without AES in its processor has, `TestHandshakeRace` 8 connections and not 32.
 

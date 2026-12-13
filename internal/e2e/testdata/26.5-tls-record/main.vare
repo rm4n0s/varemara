@@ -1,0 +1,94 @@
+// The program of TestRecordingOfHandshake (internal/e2e, step 26.5): a server
+// and a client of TLS on the loopback address record all that they do, with a
+// key log that the test reads the secrets of the sessions from. The argument
+// is a directory with the certificates and the key of the server, which the
+// test makes; the program writes the key log and the dump of the tree there.
+package main
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"destiny"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"thread"
+	"time"
+)
+
+// read returns a file of dir.
+func read(dir, name string) []byte cant {
+	path := strings.Concat(context.temp, dir, "/", name)
+	return try os.ReadFile(path, context.temp)
+}
+
+func serve(l net.Listener) cant {
+	c := try l.Accept()
+	defer c.Free()
+	try c.SetDeadline(time.Now().Add(30 * time.Second))
+	var line [5]byte
+	_ = try io.ReadFull(c, line[:])
+	_ = try c.Write(line[:])
+	try c.Close()
+}
+
+func ask(address string, config *tls.Config) cant {
+	c := try tls.Dial("tcp", address, config)
+	defer c.Free()
+	try c.SetDeadline(time.Now().Add(30 * time.Second))
+	_ = try c.Write(strings.Bytes("ping\n", context.temp))
+	var line [5]byte
+	_ = try io.ReadFull(c, line[:])
+	try c.Close()
+}
+
+// exchange is one connection of the version given.
+func exchange(version uint16, server, client *tls.Config) cant {
+	server.MaxVersion = version
+	l := try tls.Listen("tcp", "127.0.0.1:0", server)
+	defer l.Free()
+	address := l.Addr().String(context.temp)
+	th := try thread.Start(func() cant { try serve(l) })
+	asked := ask(address, client)
+	served := th.Join()
+	try l.Close()
+	fail asked
+	fail served
+}
+
+func run(dir string) cant {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+
+	pair := try tls.X509KeyPair(try read(dir, "cert.pem"), try read(dir, "key.pem"))
+	defer pair.Free()
+	roots := x509.NewCertPool()
+	defer roots.Free()
+	_ = roots.AppendCertsFromPEM(try read(dir, "root.pem"))
+
+	keyLog := try os.Create(strings.Concat(context.temp, dir, "/keys.log"))
+	defer func() { _ = keyLog.Close() }()
+	certificates := [1]tls.Certificate{pair}
+	server := tls.Config{Certificates: certificates[:], KeyLogWriter: &keyLog}
+	client := tls.Config{RootCAs: &roots, ServerName: "tls.test", KeyLogWriter: &keyLog}
+	try exchange(tls.VersionTLS13, &server, &client)
+	try exchange(tls.VersionTLS12, &server, &client)
+
+	dump := try os.Create(strings.Concat(context.temp, dir, "/dump.json"))
+	defer func() { _ = dump.Close() }()
+	try tree.Dump(&dump)
+}
+
+func main() {
+	if len(os.Args) != 2 {
+		println("usage: a directory")
+		os.Exit(2)
+	}
+	err := run(os.Args[1])
+	if err != nil {
+		println(err.Trace())
+		os.Exit(1)
+	}
+}

@@ -1,0 +1,75 @@
+// The outcomes of the package (SPEC §17.5): a test records, checks a chain and
+// asks the tree for the route and the values. Written for Varemara.
+
+package x509
+
+import (
+	"destiny"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A chain that verifies is one leaf, with the common name of the certificate
+// that was asked about and the number of chains. A chain that does not is an
+// error and no leaf.
+func TestOutcomesVerify(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	intermediates, roots := NewCertPool(), NewCertPool()
+	defer intermediates.Free()
+	defer roots.Free()
+	if !roots.AppendCertsFromPEM(strings.Bytes(gtsRoot, context.temp)) {
+		t.Fatal("the root")
+	}
+	if !intermediates.AppendCertsFromPEM(strings.Bytes(gtsIntermediate, context.temp)) {
+		t.Fatal("the intermediate")
+	}
+	leaf := certificateFromPEM(t, googleLeaf)
+	defer leaf.Free()
+	options := VerifyOptions{
+		Roots:         &roots,
+		Intermediates: &intermediates,
+		DNSName:       "www.google.com",
+		CurrentTime:   time.Unix(1677615892, 0),
+	}
+
+	// Too late, another name, and no root that the chain ends at.
+	late := options
+	late.CurrentTime = time.Unix(1877615892, 0)
+	elsewhere := options
+	elsewhere.DNSName = "www.example.com"
+	none := NewCertPool()
+	defer none.Free()
+	unknown := options
+	unknown.Roots = &none
+	for i, refused := range []VerifyOptions{late, elsewhere, unknown} {
+		chains, err := leaf.Verify(refused)
+		if err == nil {
+			free(chains)
+			t.Errorf("case %d verified", i)
+		}
+	}
+	if tree.Len() != 0 {
+		t.Fatalf("leaves of chains that were refused:\n%s", tree.String())
+	}
+
+	chains, err := leaf.Verify(options)
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	defer free(chains)
+	found := tree.Find(Certificate.Verify.Verified)
+	defer free(found)
+	if len(found) != 1 || tree.Len() != 1 {
+		t.Fatalf("%d leaves along the route of Verified, want the one leaf:\n%s", len(found), tree.String())
+	}
+	if subject, ok := found[0].String("subject"); !ok || subject != "www.google.com" {
+		t.Errorf("subject %q", subject)
+	}
+	if n, ok := found[0].Int("chains"); !ok || n != int64(len(chains)) {
+		t.Errorf("chains %d, want %d", n, len(chains))
+	}
+}

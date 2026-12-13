@@ -3315,3 +3315,19 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** `closeOldConns` stops the recording (`context.fate = nil`), with a test. `database/sql`'s cleaner and the watcher of a `Transport` did so already. What the timer closes is on no tree. The threads of an HTTP server are step 26.6's: `Server.Free` ends them.
 
 **If you choose otherwise.** The language could give such a place a way to have no tree without a line in each, for example `AfterFunc` of the library's own packages starting with none.
+
+## 260. `Close` of a TLS connection grows `Shut`, not `Closed`, and has no value (2026-12-13, step 26.5)
+
+**The question.** The step asks for `Conn.Close.Closed`. `Closed` is the tag of the error of a second `Close`, and a name stands after `cant` or after `grows`, not after both (SPEC §10.1). The step gives it no value either.
+
+**What I chose.** `Conn.Close.Shut`, as the files and the connections of `net` have it, with no value: the connection below grows its own `Shut` with `local` and `remote`, under `Conn.Close`. A `Close` that fails has no leaf, also the one whose close_notify could not be sent although the connection below was closed, and `Free` has none. A `Close` while a `Write` is under way sends no alert and has its `Shut`.
+
+**If you choose otherwise.** The leaf could have the name that the client asked for, `server`.
+
+## 261. What the values of `Conn.Handshake.Done` are (2026-12-13, step 26.5)
+
+**The question.** The step names `version` (`1.3`), `suite`, `server` and `resumed`. TLS 1.2 is here too, no session is ever resumed, and a client that dials an address sends no name.
+
+**What I chose.** `version` is "1.3" or "1.2"; `suite` is the name as `CipherSuiteName` writes it; `server` is the name that went over the wire (SNI), so "" for an address, on both sides; `resumed` is always false, and stays in the leaf for the day when there are tickets. A server's `server` is what the client sent, which anybody can choose.
+
+**If you choose otherwise.** A client could write `Config.ServerName`, which for an address is that address: then the two sides of a connection would differ.

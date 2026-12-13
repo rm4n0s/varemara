@@ -107,6 +107,18 @@ Name constraints have no tags: `checkChainConstraints` returns a text, "" for no
 - `ParseECPrivateKey` does not allocate. `CheckSignature`, `CheckSignatureFrom` and `VerifyHostname` keep nothing.
 - `CertPool.AppendCertsFromPEM` allocates from the allocator of the pool.
 
+## Outcomes
+
+A tree that records (SPEC §10.4) gets a leaf for a chain of certificates that was checked (SPEC §17.5). A chain that is refused is an error with its route and no leaf. Reading the roots of the system, which the first `Verify` of a program without `Roots` does, is on the tree as any reading of files is, below that `Verify`; a later one has them and reads nothing.
+
+The value is the name that a certificate gives itself, never its bytes and never a key.
+
+### Outcomes
+
+| Function | Outcome | Values |
+|---|---|---|
+| `Certificate.Verify` | `Verified` | `subject`: the common name of the certificate that was asked about, "" when it has none; `chains`: how many chains to a root there are |
+
 ## SIMD
 
 Go has no assembly for this package. The hashes, the signatures and the arithmetic of the keys are in other packages. The loops over bytes here are over names, which are mostly shorter than 64 bytes:
@@ -124,7 +136,7 @@ What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 ## Tests
 
-103 tests, 4 of them in `pkix`. The certificates that Go's tests make when they run, this port cannot make: `internal/x509testgen`, a program in Go, makes them once and writes them with Go's answers to `testdata/*.json.gz`, which the tests read.
+104 tests, 4 of them in `pkix` and one in `varemara_outcomes_test.vare`, which records a `Verify` and asks the tree for the route and the values. The certificates that Go's tests make when they run, this port cannot make: `internal/x509testgen`, a program in Go, makes them once and writes them with Go's answers to `testdata/*.json.gz`, which the tests read.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
