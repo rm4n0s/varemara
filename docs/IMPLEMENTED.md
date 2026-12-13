@@ -3226,3 +3226,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Calls in generic code stay** as they were written (`crypto/hmac`, `hkdf`, `pbkdf2` and the generic bodies of the tests), as step 53.3 allows.
   - **`_ = x.Close()` in a `defer func() {...}()`** became `x.Close()` in the same literal; it was not rewritten to `defer x.Close()`.
   - **Tags and publishing** wait for the review of the milestone.
+
+## 53.5 A write to a file says how far it came
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-53.5-write-written
+- **Summary:** Every error of `os.File.Write` and of `File.WriteAt` has the metadata `written`, the bytes of the call that the system took before the failure; 0 for a file that is closed or was never opened, for `AppendMode` and for `NegativeOffset` (O44). SPEC §17.1 has the row of a value and an error together, and §26.3 is one line.
+- **Main files:** `std/os/{file.vare,os_test.vare,tags_test.vare,PORT.md}`, `std/README.md`, `docs/SPEC.md`.
+- **Tests:** `TestWriteWritten` (a pipe whose reading side leaves after 65536 bytes of 4 MB) and `TestWriteNothingWritten`, and `TestBadDescriptor` asks for `written` 0; the three fail without the change. `varemara test std/os` natively, and through gcc and clang plain, with `-sanitize` and with `-release`; with `-no-simd`; `TestWrite*` through clang with `-sanitize-threads`; `std/net` and `std/net/http` natively; `portcheck os`; `go test ./docs`.
+- **Deviations and follow-ups:**
+  - `-sanitize-threads` with gcc was not run: `libtsan` is not installed on this machine.
+  - `bytes.Reader.WriteTo` and `strings.Reader.WriteTo` do not read `written`: `docs/QUESTIONS.md` 239.

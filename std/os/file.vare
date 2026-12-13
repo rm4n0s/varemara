@@ -268,13 +268,15 @@ func (f *File) ReadAt(b []byte, off int64) (n int) cant EOF, Closed, Invalid, Ne
 }
 
 // Write writes len(b) bytes from b to the File.
-// It returns the number of bytes written, len(b), or fails.
+// It returns the number of bytes written, len(b), or fails. The error of a
+// failure has the metadata "written": the bytes of this call that the system
+// took before it, which a program that tries again must not send again.
 func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed {
 	switch f.state {
 	case fileNone:
-		fail Invalid("invalid argument", op: "write")
+		fail Invalid("invalid argument", op: "write", written: n)
 	case fileClosed:
-		fail Closed("file already closed", op: "write", path: f.name)
+		fail Closed("file already closed", op: "write", path: f.name, written: n)
 	}
 	for n < len(b) {
 		chunk := b[n:]
@@ -295,10 +297,10 @@ func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed {
 		if e == 0 && m == 0 {
 			// The system took nothing and said nothing
 			// (io.ErrUnexpectedEOF in Go).
-			fail Failed("system error", op: "write", path: f.name, errno: 0, text: "unexpected EOF")
+			fail Failed("system error", op: "write", path: f.name, errno: 0, text: "unexpected EOF", written: n)
 		}
 		if e != 0 {
-			fail Failed("system error", op: "write", path: f.name, errno: e, text: errnoText(e))
+			fail Failed("system error", op: "write", path: f.name, errno: e, text: errnoText(e), written: n)
 		}
 		n += m
 	}
@@ -306,22 +308,23 @@ func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed {
 }
 
 // WriteAt writes len(b) bytes to the File starting at byte offset off.
-// It returns the number of bytes written, len(b), or fails.
+// It returns the number of bytes written, len(b), or fails. The error of a
+// failure has the metadata "written", as the one of [File.Write].
 //
 // If file was opened with the [O_APPEND] flag, WriteAt fails with
 // AppendMode.
 func (f *File) WriteAt(b []byte, off int64) (n int) cant Closed, Invalid, NegativeOffset, AppendMode, Failed {
 	switch f.state {
 	case fileNone:
-		fail Invalid("invalid argument", op: "write")
+		fail Invalid("invalid argument", op: "write", written: n)
 	case fileClosed:
-		fail Closed("file already closed", op: "write", path: f.name)
+		fail Closed("file already closed", op: "write", path: f.name, written: n)
 	}
 	if f.appendMode {
-		fail AppendMode("os: invalid use of WriteAt on file opened with O_APPEND", op: "writeat", path: f.name)
+		fail AppendMode("os: invalid use of WriteAt on file opened with O_APPEND", op: "writeat", path: f.name, written: n)
 	}
 	if off < 0 {
-		fail NegativeOffset("negative offset", op: "writeat", path: f.name, off: off)
+		fail NegativeOffset("negative offset", op: "writeat", path: f.name, off: off, written: n)
 	}
 	for len(b) > 0 {
 		chunk := b
@@ -333,10 +336,10 @@ func (f *File) WriteAt(b []byte, off int64) (n int) cant Closed, Invalid, Negati
 			continue
 		}
 		if e == 0 && m == 0 {
-			fail Failed("system error", op: "write", path: f.name, errno: 0, text: "unexpected EOF")
+			fail Failed("system error", op: "write", path: f.name, errno: 0, text: "unexpected EOF", written: n)
 		}
 		if e != 0 {
-			fail Failed("system error", op: "write", path: f.name, errno: e, text: errnoText(e))
+			fail Failed("system error", op: "write", path: f.name, errno: e, text: errnoText(e), written: n)
 		}
 		n += m
 		b = b[m:]

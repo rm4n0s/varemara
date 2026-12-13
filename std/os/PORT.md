@@ -20,7 +20,7 @@ The files have Go's names (ending in `.vare`) where one file of Go became one fi
 
 **Go's errors are tags, each of the function that fails** (below), and what `PathError`, `LinkError` and `SyscallError` hold is metadata.
 
-**A read returns its bytes or fails** (SPEC §9.1, `std/io/PORT.md`). `File.ReadAt` returns fewer bytes than `len(b)` when the file ends inside them, without an error, and fails with `EOF` only when there is no byte at the offset; Go returns the bytes and `io.EOF` together. `File.Write` and `File.WriteAt` return the count or fail: the bytes that went out before a failure are not counted.
+**A read returns its bytes or fails** (SPEC §9.1, `std/io/PORT.md`). `File.ReadAt` returns fewer bytes than `len(b)` when the file ends inside them, without an error, and fails with `EOF` only when there is no byte at the offset; Go returns the bytes and `io.EOF` together. `File.Write` and `File.WriteAt` return the count or fail (Go returns `n` beside the error), and every error of the two has the metadata `written`: the number of bytes of this call that the system took before the failure, so that a program that tries again sends no byte twice. It is 0 for a `File` that is closed or was never opened, for `AppendMode` and for `NegativeOffset`. `WriteString` passes the error on. It is the name that the errors of a connection of `net` have, so `net.Buffers.WriteTo` takes out of its buffers what a file took.
 
 **The signatures**, Go's beside what is here (a function that is not in the table has Go's signature, or Go's with `cant` in place of the `error` result, as SPEC §17.1 says):
 
@@ -122,8 +122,8 @@ The functions and their tags (141 in all):
 | `Stat`, `Lstat`, `Chdir`, `Chmod`, `Truncate`, `Readlink` | `NotExist`, `Permission`, `Invalid`, `Failed` |
 | `File.Read`, `File.ReadDir` | `EOF`, `Closed`, `Invalid`, `Failed` |
 | `File.ReadAt` | `EOF`, `Closed`, `Invalid`, `NegativeOffset`, `Failed` |
-| `File.Write`, `File.Seek`, `File.Close`, `File.Sync`, `File.Truncate`, `File.Chmod`, `File.Stat` | `Closed`, `Invalid`, `Failed` |
-| `File.WriteAt` | `Closed`, `Invalid`, `NegativeOffset`, `AppendMode`, `Failed` |
+| `File.Write` (each with the metadata `written`), `File.Seek`, `File.Close`, `File.Sync`, `File.Truncate`, `File.Chmod`, `File.Stat` | `Closed`, `Invalid`, `Failed` |
+| `File.WriteAt` (each with the metadata `written`) | `Closed`, `Invalid`, `NegativeOffset`, `AppendMode`, `Failed` |
 | `Chown`, `Lchown`, `Chtimes` | `NotExist`, `Permission`, `Invalid`, `Failed` |
 | `Link` | `NotExist`, `Exist`, `Permission`, `Invalid`, `Failed` (`old` and `new` as for `Rename`) |
 | `File.Chown`, `File.Chdir` | `Closed`, `Invalid`, `Failed` |
@@ -181,7 +181,7 @@ Nothing in this package is a loop over bytes or numbers that vectors would help:
 
 ## Tests
 
-130 tests, and six more in `std/testing/fstest` (below). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
+132 tests, and six more in `std/testing/fstest` (below). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -205,6 +205,6 @@ Go's nine benchmarks of `os_test.go` and the ones of `env_test.go` and `removeal
 
 The tests of links and of `DirFS` are in `dirfs_test.vare`. The ones of `DirFS` and `CopyFS` that call `fstest.TestFS` are in `std/testing/fstest/dirfs_test.vare`, since a test of `os` cannot import a package that imports `os`.
 
-Added, 23 tests: `left_test.vare` has `TestIDs` and `TestLeftTags` (step 19.14); `exec_test.vare` has `TestPipeFails`, `TestFileNumbers`, `TestEnvOfProcess` and `TestStartProcessTags` (step 19.11), and `TestSignalWithoutName` and `TestKeyWithEquals`; `dirfs_test.vare` has `TestCopyFSTags` and `TestLinkTags` (step 19.10), and `TestCopyFSOutside`; `stat_test.vare` has `TestDirEntryInfo` (step 19.10) and `TestModTime` (step 11.17); `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
+Added, 25 tests: `os_test.vare` has `TestWriteWritten` (a pipe whose reader leaves in the middle of a write) and `TestWriteNothingWritten` (step 53.5); `left_test.vare` has `TestIDs` and `TestLeftTags` (step 19.14); `exec_test.vare` has `TestPipeFails`, `TestFileNumbers`, `TestEnvOfProcess` and `TestStartProcessTags` (step 19.11), and `TestSignalWithoutName` and `TestKeyWithEquals`; `dirfs_test.vare` has `TestCopyFSTags` and `TestLinkTags` (step 19.10), and `TestCopyFSOutside`; `stat_test.vare` has `TestDirEntryInfo` (step 19.10) and `TestModTime` (step 11.17); `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
 
 Two programs: `testdata/run/11.15-os` prints what a session with files gives (create, write, read, seek, stat, rename, a directory with its entries, the errors with their metadata, the environment, the arguments) and is compared with the same program in Go, line by line; `testdata/run/11.15-exit` ends with `os.Exit(3)` after a line of output, and its deferred call does not run.

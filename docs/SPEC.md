@@ -1652,6 +1652,7 @@ What differs, always in the same way (P26):
 | In Go | In Varemara |
 |---|---|
 | a function returns a new string, slice or map | it takes the memory from its last parameter, `a mem.Allocator = context.allocator`, its comment says "Allocates", and the caller frees the result. The result is new memory in every case, also where Go returns its argument because nothing changed (`strings.ToUpper` of a string without small letters, `strings.Replace` that finds nothing): the caller must know what to free. The empty string and a slice without elements are no memory, and freeing them does nothing. A string is freed with `strings.Free(s, a)` |
+| a function returns a value and an error together (`Read` with its last bytes and `EOF`, `Write` with `n`, `ParseInt` with the nearest number) | it returns its results or fails, never both (§9.1): a read gives its last bytes without an error and fails at the next call; a count or a value that Go returns beside an error is metadata of the error (`scanned`, `written`, the nearest number of `strconv`). So an error of `os.File.Write` and of `WriteAt` says in `written` how many bytes of the call went out before the failure, as an error of a write to a connection of `net` does, and a program that tries again sends no byte twice |
 | a function with a `...` parameter returns new memory (`fmt.Sprintf`) | a function with a `...` parameter has no default values (§6), so the allocator cannot be last: the function takes the memory of `context.allocator`, and a second one with the suffix `In` takes the allocator first, `fmt.SprintfIn(a, format, args...)` (§11.2) |
 | a function appends to a slice that it was given (`strconv.AppendInt(dst []byte, ...) []byte`) | it works on a dynamic array, which grows through the allocator that it holds: `AppendInt(dst [dynamic]byte, ...) [dynamic]byte` |
 | memory that a function needs only while it runs is left to the collector | it is taken from `context.temp`, or freed before the function returns |
@@ -2802,7 +2803,7 @@ The rule is in §5, in the item on maps.
 The rule of the language is in §6, for generic code in §5.3 (P65), for the calls in §9.1 and for the function of an `Itab` in §21; the rule of the library is in §17.1, with `std/nofail.txt`.
 
 ### 26.3 A result beside an error (O44, step 53.5)
-A function returns its results or fails (§9.1). That stays, and no function returns both. Where Go returns a value and an error together, the library keeps the rule that it has had since M11: a read gives its last bytes without an error and fails at the next call; a count or a value that Go returns beside an error is metadata of the error (`scanned`, `written`, the nearest number of `strconv`). One hole is closed: an error of `os.File.Write` and of `WriteAt` says in `written` how many bytes went out before the failure, as an error of a connection of `net` does, so that a program that tries again sends no byte twice.
+The rule is now in §17.1, the row of a value and an error together.
 
 ### 26.4 The function of a walk (O46, step 53.6)
 ```go

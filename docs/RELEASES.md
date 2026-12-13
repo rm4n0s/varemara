@@ -8,6 +8,7 @@ Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. Thi
 
 - **A method that cannot fail fits an interface whose method can.** `func (b *Buffer) Write(p []byte) int` satisfies `io.Writer`: on the value it is a plain call, through the interface a call whose error is nil. In generic code `try h.Write(p)` and `n, err := h.Write(p)` work for a type argument whose method can fail and for one whose method cannot.
 - **The methods of the library that never fail have no `cant`:** the writes of `bytes.Buffer` and `strings.Builder`, `Write` and `Clone` of the hashes, `Close` of the two ends of an `io.Pipe`, `Read` of a `rand.Rand`, the `Marshal...` and `Append...` methods of types that cannot fail to be written, and more: `b.Write(p)` is written as in Go. Each is still an `io.Writer`, an `io.Closer` and so on.
+- **A write to a file says how far it came.** An error of `os.File.Write` and of `WriteAt` has the metadata `written`, the number of bytes of the call that went out before the failure, as an error of a connection of `net` has. `net.Buffers.WriteTo` to a file takes them out of its buffers, so a second call does not send them again.
 
 **What to change in a program of 0.6**
 

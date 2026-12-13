@@ -97,12 +97,12 @@ func TestBadDescriptor(t *testing.T) {
 	}
 	_, err = f.Write(b[:])
 	check("Write", err)
-	if err == nil || !err.HasRoute(File.Write.Failed) {
+	if err == nil || !err.HasRoute(File.Write.Failed) || written(err) != 0 {
 		t.Errorf("Write: %s", msg(err))
 	}
 	_, err = f.WriteAt(b[:], 0)
 	check("WriteAt", err)
-	if err == nil || !err.HasRoute(File.WriteAt.Failed) {
+	if err == nil || !err.HasRoute(File.WriteAt.Failed) || written(err) != 0 {
 		t.Errorf("WriteAt: %s", msg(err))
 	}
 	_, err = f.Stat()
