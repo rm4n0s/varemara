@@ -1,0 +1,10 @@
+// A string of a leaf that starts as the mark of a value of a recording
+// does (the JSON of an object, an array or null) must not break what the
+// tree writes (step 26.8): it may be a string that came from outside. The
+// tests are in raw_test.vare.
+package raw
+
+// Got records a text as it is.
+func Got(text string) grows Text {
+	grow Text(value: text)
+}

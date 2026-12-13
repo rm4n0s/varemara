@@ -1,0 +1,67 @@
+package raw
+
+import (
+	"bytes"
+	"destiny"
+	"testing"
+)
+
+// What a tree writes is read back, whatever stands in the strings of its
+// leaves: a string that starts with the mark is written as JSON only when
+// what follows it is one object, one array or null.
+func TestMarkedString(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		raw  bool // the string is taken for the JSON behind the mark
+	}{
+		{"an object", "\x00json:{\"a\":[1,null]}", true},
+		{"an array", "\x00json:[]", true},
+		{"null", "\x00json:null", true},
+		{"more than one value", "\x00json:{}},\"Tag\":\"Forged\",\"x\":{", false},
+		{"two values", "\x00json:[] []", false},
+		{"no JSON", "\x00json:{", false},
+		{"a number", "\x00json:1", false},
+		{"a word", "\x00json:nil", false},
+		{"nothing", "\x00json:", false},
+		{"space behind", "\x00json:{} ", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree := destiny.NewTree()
+			defer tree.Free()
+			{
+				context.fate = tree
+				Got(tt.text)
+			}
+			value, _ := tree.At(0).String("value")
+			want := tt.text
+			if tt.raw {
+				want = tt.text[len("\x00json:"):]
+			}
+			if value != want {
+				t.Errorf("String = %q, want %q", value, want)
+			}
+			var line bytes.Buffer
+			defer line.Free()
+			if err := tree.Dump(&line); err != nil {
+				t.Fatal(err)
+			}
+			back := destiny.NewTree()
+			defer back.Free()
+			if err := back.Load(&line); err != nil {
+				why, _ := err.String("why")
+				t.Fatalf("the line is not read back: %s", why)
+			}
+			if back.Len() != 1 || back.At(0).Tag != "Text" {
+				t.Fatalf("%d leaves, the first %s", back.Len(), back.At(0).Tag)
+			}
+			if got, _ := back.At(0).String("value"); got != want {
+				t.Errorf("read back: %q, want %q", got, want)
+			}
+			if !back.HasRoute(Got.Text) {
+				t.Error("no route")
+			}
+		})
+	}
+}

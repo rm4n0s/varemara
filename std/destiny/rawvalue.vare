@@ -2,10 +2,14 @@ package destiny
 
 // A value of a recording that metadata cannot hold, an object, an array
 // or null (the Go package keeps any value that JSON has), is a string
-// here: the JSON that it was read as, behind a mark that no string of a
-// program starts with by chance. String gives the JSON without the
-// mark, CountsBy counts it as that text, as the Go package does, and
-// Dump writes it back as the value that it was.
+// here: the JSON that it was read as, behind a mark. String gives the JSON
+// without the mark, CountsBy counts it as that text, as the Go package
+// does, and Dump writes it back as the value that it was.
+//
+// A string of a program, or one that came from outside, may start with the
+// mark too. What is behind it is taken for such a value, and written as it
+// stands, only when it is one object, one array or null and nothing more:
+// a string cannot put anything else into what a tree writes.
 
 // rawMark stands in front of the JSON of such a value: the byte 0 and
 // the name of the format.
@@ -14,8 +18,23 @@ const rawMark = "\x00json:"
 // rawValue returns the JSON of a value that was kept as its text, and
 // whether s is such a value.
 func rawValue(s string) (string, bool) {
-	if len(s) > len(rawMark) && s[:len(rawMark)] == rawMark {
+	if len(s) > len(rawMark) && s[:len(rawMark)] == rawMark && oneValue(s[len(rawMark):]) {
 		return s[len(rawMark):], true
 	}
 	return "", false
+}
+
+// oneValue reports whether s is one object, one array or null, from its
+// first byte to its last.
+func oneValue(s string) bool {
+	if c := s[0]; c != '{' && c != '[' && c != 'n' {
+		return false
+	}
+	if last := s[len(s)-1]; last != '}' && last != ']' && last != 'l' {
+		return false
+	}
+	var r lineReader
+	r.data = bytesOf(s)
+	r.skip(0)
+	return !r.bad && r.at == len(s)
 }
