@@ -20,6 +20,8 @@ func TestMarkedString(t *testing.T) {
 		{"null", "\x00json:null", true},
 		{"more than one value", "\x00json:{}},\"Tag\":\"Forged\",\"x\":{", false},
 		{"two values", "\x00json:[] []", false},
+		{"an escape that JSON does not have", "\x00json:[\"\\'\"]", false},
+		{"the same in an object", "\x00json:{\"a\\'b\":1}", false},
 		{"no JSON", "\x00json:{", false},
 		{"a number", "\x00json:1", false},
 		{"a word", "\x00json:nil", false},

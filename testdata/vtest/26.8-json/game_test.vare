@@ -306,6 +306,8 @@ func TestLeafRefused(t *testing.T) {
 		{"a tick that is a string", `{"Tag":"T","Tick":"1",` + f + `}`, "a number of a recording is no number"},
 		{"a tick with a point", `{"Tag":"T","Tick":1.5,` + f + `}`, "a number of a recording is no whole number"},
 		{"a tick too far", `{"Tag":"T","Tick":9223372036854775807,` + f + `}`, "a tick of a recording is out of range"},
+		{"an escape that JSON does not have", `{"Tag":"T\'x",` + f + `}`, "a recording is not JSON"},
+		{"the same in a key", `{"Tag":"T","a\'b":1,` + f + `}`, "a recording is not JSON"},
 		{"metadata that is a list", `{"Tag":"T","Metadata":[],` + f + `}`, "the metadata of a leaf is no object"},
 		{"a number out of range", `{"Tag":"T","Metadata":{"n":1e999},` + f + `}`, "a number of a recording is out of range"},
 		{"nested too deep", strings.Concat(context.temp, `{"Tag":"T","x":`, strings.Repeat("[", 20000, context.temp), `}`), "a recording is nested too deep"},

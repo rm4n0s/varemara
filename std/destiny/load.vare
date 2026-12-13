@@ -159,6 +159,12 @@ func (r *lineReader) token() []byte {
 			return tok
 		}
 		if c == '\\' {
+			// Unquote takes \' too, which JSON has not: a line that has it is
+			// not one that Go's encoding/json, and so the Go package, reads.
+			if i+1 < len(r.data) && r.data[i+1] == '\'' {
+				r.wrong("a recording is not JSON")
+				return nil
+			}
 			i++
 		}
 		i++
