@@ -143,6 +143,7 @@ The package grows no outcome (SPEC §17.5): it reads clocks and waits. `Sleep`, 
 | `Sleep` | `runtime.Sleep` | it reads the program's own state: a clock, and waits |
 | `NewTimer`, `After`, `AfterFunc`, `Timer.Reset` | `runtime.Nanotime`, `runtime.StartThread` in an unexported function | it reads the program's own state: a clock. The one thread of the timers is the package's |
 | `NewTicker`, `Ticker.Reset`, `Tick` | `runtime.Nanotime` in an unexported function | the same |
+| `LoadLocation`, `LoadLocationFromTZData`, and the first use of `Local` | `runtime.FileOpen`, `runtime.FileRead`, `runtime.FileClose`, in the unexported `readFile` | it reads the zone database of the system, which is what the system knows of time, as a clock is, and no file of the program's own (SPEC §17.5, "Which do not"); `readFile` does what `os.ReadFile` does without importing `os`, which imports this package. A program that wants its zone files on the tree reads them with `os.ReadFile` and gives the bytes to `LoadLocationFromTZData` (question 279) |
 
 ## SIMD
 
