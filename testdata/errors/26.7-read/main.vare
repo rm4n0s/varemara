@@ -1,0 +1,12 @@
+// errors.FromJson can fail as every function that reads can: its error is
+// used (step 26.7, SPEC §9.1, §9.8).
+package main
+
+import "errors"
+
+func main() {
+	var data []byte
+	e := errors.FromJson(data) // ERROR "is not used"
+	_, _ = errors.FromJson(data, nil)
+	println(e)
+}

@@ -3355,3 +3355,51 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** `host` is `URL.Host`: the field `Request.Host` is a header. `path` is `URL.Path`, decoded, so what a program puts into a path (a token in a link) is in the tree. `bytes` of `conn.serve.Sent` counts the body that the handler wrote, without the header or the framing of chunks, 0 for a `HEAD`. A request that the server refuses before a handler (400, 431, 501, 503, 417) has no leaf, and neither has a hijacked connection's response or a response that could not be written. `Reused` has no value. A `RoundTripper` of another protocol has neither `Sent` nor `Received`.
 
 **If you choose otherwise.** `path` could be left out, or the answers of the server itself could have a `Sent` with their status.
+
+## 265. The order of the frames of an error as JSON (2026-12-13, step 26.7)
+
+**The question.** SPEC §9.8 said that `StackFrames` has "the steps of the whole route from its outermost step to the function that failed", and also that the form is the `ErrorJson` of `rm4n0s/errors` (P63). That package has them the other way round: the function that failed comes first, and `ErrorJson.Route` turns them over (`reference/errors/utils.go`, `buildRoute`). `std/log` writes them that way too.
+
+**What I chose.** The order of the library: from the function that failed outwards. Written the other way, a Go program would read every route backwards, and task 6 of the step asks that both sides agree. SPEC §9.8 and its example say so now. (A tree and a leaf keep the order of `destiny`, from the root.)
+
+**If you choose otherwise.** `std/internal/errjson` and `std/errors` turn the two loops over, and a Go program can no longer read the errors.
+
+## 266. A reduced error as JSON has no step, so its tag is not found again (2026-12-13, step 26.7)
+
+**The question.** A reduced error (SPEC §9.4) has a tag, a message and one step, the function of its `fail`. SPEC §9.8 and the step say that its JSON has no steps, and also that the tag of an error that is read is found by the last step. The **Tests** line of the step lists "reduced" among the errors that come back equal in tag and route, which cannot both hold.
+
+**What I chose.** The spec: no steps. The error that is read back has a tag from outside with the name (`Func` is empty), and its route is that name alone. A server that ran out of memory therefore sends an error whose tag a client cannot `switch` on.
+
+**If you choose otherwise.** `err.Json()` writes the one step that a reduced error has (`Site.Fn`), and nothing else changes: the tag and the route then come back.
+
+## 267. An error that failed under a name of branch comes back with a tag from outside (2026-12-13, step 26.7)
+
+**The question.** The tag of an error that is read is looked for at "the function that is the last step" (SPEC §9.8). A function that called `branch("Chasing")` has the step `Chasing`, and its JSON is `{"FuncName":"Chasing"}`: it names no function, type or package, so no tag of the program is found, also between a program and itself.
+
+**What I chose.** What the spec says: a tag from outside. The route comes back right, so it can be asked by its route.
+
+**If you choose otherwise.** `err.Json()` could write the type and the package of the function behind such a step too (the Go package ignores what it does not know, but would show the type in the route), or a key of its own with the function of the tag, which only Varemara would read.
+
+## 268. An error from outside that there is no memory to copy (2026-12-13, step 26.7)
+
+**The question.** `Clone` always gives an error, and without memory it is the reduced one, a constant of the program (SPEC §9.3, §9.4). An error from outside has no constant behind it: its `Site` and, when the program has no such tag, its tag are in the block.
+
+**What I chose.** The program has, beside the list of the tags that `errors.FromJson` looks in, a constant reduced error for each: an error from outside with such a tag is copied without memory to that one. One with a tag from outside becomes a reduced error with the tag `Lost`, and both have the message `an error from outside that there was no memory for`. `FromJson` itself does the same when its allocator gives nothing. SPEC §9.8 says so.
+
+**If you choose otherwise.** It could panic as `new` does, but then `Clone` would be the one way of an error that ends the program.
+
+## 269. A tag from outside that is kept as a value of the metadata (2026-12-13, step 26.7)
+
+**The question.** A tag from outside lives as long as its error (SPEC §9.8). `fail X(cause: back.Tag)` and `grow X(tag: back.Tag)` store a tag by its address, so the new error or leaf would point into memory that is freed with `back`, at the end of its block.
+
+**What I chose.** Such a value is copied, the tag and its two names, into the block of the new error or leaf, so that "the error depends on nothing else" (§9.4) still holds. The copy is equal to no other tag, the one that it was made from included. A tag kept in a variable, a field or a map is still the program's to keep no longer than its error, as a string of `err.String` is.
+
+**If you choose otherwise.** Without the copy `fail` is a little smaller and a use of freed memory is one easy line away.
+
+## 270. A program in a directory with the name of a package of the library cannot import it (2026-12-13, seen in step 26.7)
+
+**The question.** A program without a `vare.mod` has the name of its directory as its path, so a `main.vare` in a directory `strings` that imports `"strings"` gets `import cycle: strings imports strings`. The new package `errors` makes it easier to meet: a directory of examples or of error programs is likely to be called so (`testdata/errors/*.vare` cannot import `errors`).
+
+**What I chose.** Not changed: it is not of this step, and it was so before for every package of the library. The one program of the step that imports `errors` and must not compile is a directory of its own, `testdata/errors/26.7-read`.
+
+**If you choose otherwise.** `internal/build` gives the package of a program without a module a path that no import can have, or `main`.

@@ -634,6 +634,7 @@ func ifaceEqual(tabA, dataA, tabB, dataB unsafe.Pointer) bool { return callEqual
 func TestRuntimeMismatch(t *testing.T) {
 	const decl, typeDesc, funcDesc, current, other = "lowerer.runtimeDecl", "lowerer.typeDescType", "lowerer.funcDescType", "lowerer.writeCurrentContext", "lowerer.runtimeStruct"
 	const outcomes = "lowerer.writeOutcomes"
+	const outside = "lowerer.writeOutsideTags"
 	// A program that fails, and what a runtime needs for it.
 	const failing = "package main\n\nfunc f() cant Bad { fail Bad(\"bad\", n: 1) }\n\nfunc main() { _ = f() }\n"
 	const errors73 = "\ntype Tag struct{ Name, Func, Pkg string }\n\ntype Site struct {\n\tTag *Tag\n\tMessage, File string\n\tLine int\n\tFn *FuncDesc\n}\n\ntype Meta struct {\n\tKey string\n\tKind uint8\n\tBits uint64\n}\n\nfunc newError(site *Site, metas *Meta, n int) error { return nil }\n\nfunc freeError(e error) {}\n"
@@ -723,6 +724,20 @@ func TestRuntimeMismatch(t *testing.T) {
 			"",
 			strings.Replace(smallRuntime, "func runMain() { started = false }", "func runMain() { started = outcomeList() == nil && outcomeCount() }\n\nfunc outcomeList() unsafe.Pointer { return nil }\n\nfunc outcomeCount() bool { return false }", 1), outcomes,
 			"runtime.outcomeCount", "", "a function of the package runtime does not have the signature that the compiler writes it with",
+			"func(*Context) bool", "func(*Context) int64",
+		},
+		{
+			"the function that gives the tags from outside returns no address",
+			"",
+			strings.Replace(smallRuntime, "func runMain() { started = false }", "func runMain() { started = outsideTags() == outsideTagCount() }\n\nfunc outsideTags() int { return 0 }\n\nfunc outsideTagCount() int { return 0 }", 1), outside,
+			"runtime.outsideTags", "", "a function of the package runtime does not have the signature that the compiler writes it with",
+			"func(*Context) int64", "func(*Context) ptr",
+		},
+		{
+			"the function that counts the tags from outside returns no number",
+			"",
+			strings.Replace(smallRuntime, "func runMain() { started = false }", "func runMain() { started = outsideTags() == nil && outsideTagCount() }\n\nfunc outsideTags() unsafe.Pointer { return nil }\n\nfunc outsideTagCount() bool { return false }", 1), outside,
+			"runtime.outsideTagCount", "", "a function of the package runtime does not have the signature that the compiler writes it with",
 			"func(*Context) bool", "func(*Context) int64",
 		},
 		{

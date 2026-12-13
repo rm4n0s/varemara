@@ -198,8 +198,13 @@ func (w *lineWriter) value(l *Leaf, key string) {
 		return
 	}
 	if tg, ok := l.TagOf(key); ok {
+		// The names of a tag from outside (SPEC §9.8) are escaped.
 		w.out = append(w.out, '"')
-		w.out = appendTag(w.out, tg)
+		if tg.Func != "" {
+			w.out = jsonwire.AppendEscaped(w.out, bytesOf(tg.Func))
+			w.out = append(w.out, '.')
+		}
+		w.out = jsonwire.AppendEscaped(w.out, bytesOf(tg.Name))
 		w.out = append(w.out, '"')
 		return
 	}

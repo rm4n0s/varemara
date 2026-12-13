@@ -1,0 +1,66 @@
+{"Tag":"Taken","Message":"name is taken","Metadata":{"name":"ann"},"StackFrames":[{"FuncName":"Save","StructName":"Repo","PackageName":"store"},{"FuncName":"Create","StructName":"Service","PackageName":"main"},{"FuncName":"handle","PackageName":"main"},{"FuncName":"roundTrip","PackageName":"main"},{"FuncName":"run","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+read: true
+  Repo.Save.Taken name is taken true
+  main->run->roundTrip->handle->Service.Create->Repo.Save.Taken
+  name = ann
+  true false true
+  true true true
+  taken, by its route
+main->run->roundTrip->handle->Service.Create->Repo.Save.Taken
+    main at (from outside)
+    run at (from outside)
+    roundTrip at (from outside)
+    handle at (from outside)
+    Service.Create at (from outside)
+    Repo.Save at (from outside)
+ the same text again: true
+passed on: true
+  Repo.Save.Full the store is full true
+  main->run->passedOn->handle->Service.Create->Repo.Save.Full
+  rows = 3
+two packages: false false true
+  Repo.Save.Exists name is kept true
+  main->run->fromOutside->Repo.Save.Exists
+  name = bob
+  another tag from outside: false
+unknown: Gone Repo.Drop false
+  Repo.Drop.Gone no such thing true
+  Repo.Drop.Gone
+no steps: [ Exists ] true false [  ]
+Exists
+{"Tag":"Inner","Message":"inside a literal","Metadata":{},"StackFrames":[{"FuncName":"later.func1","PackageName":"main"},{"FuncName":"later","PackageName":"main"},{"FuncName":"names","PackageName":"main"},{"FuncName":"run","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+a literal: true main->run->names->later->later.func1.Inner
+{"Tag":"Lost","Message":"the thief is gone","Metadata":{},"StackFrames":[{"FuncName":"Chasing"},{"FuncName":"names","PackageName":"main"},{"FuncName":"run","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+a branch: main->run->names->Chasing.Lost false
+{"Tag":"Empty","Message":"nothing to pop","Metadata":{"n":0},"StackFrames":[{"FuncName":"Pop","StructName":"Stack","PackageName":"main"},{"FuncName":"names","PackageName":"main"},{"FuncName":"run","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+a generic method: true main->run->names->Stack.Pop.Empty
+kept:
+  Repo.Drop.Gone it left true
+  serve->Repo.Drop.Gone
+  who = ann
+  n = 7
+serve->Repo.Drop.Gone
+    serve at (from outside)
+    Repo.Drop at (from outside)
+wrapped:
+  wrap.Wrapped an error of another program true
+  keep->wrap.Wrapped
+  cause is the tag Repo.Drop.Gone
+  own is the tag Repo.Save.Full
+copied:
+  wrap.Wrapped an error of another program true
+  keep->wrap.Wrapped
+  cause is the tag Repo.Drop.Gone
+  own is the tag Repo.Save.Full
+no memory:
+  Repo.Save.Full an error from outside that there was no memory for false
+  Repo.Save.Full
+  Lost an error from outside that there was no memory for false
+  Lost
+a copy without memory: true false
+  Repo.Save.Full an error from outside that there was no memory for false
+  Repo.Save.Full
+thread: true
+  true main->run->threaded->handle->Service.Create->Repo.Save.Taken
+  main->run->threaded->handle->Service.Create->Repo.Save.Taken
+blocks left: 0 freed twice: 0

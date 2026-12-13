@@ -264,8 +264,9 @@ func (l *lowerer) errorMethod(e *ast.CallExpr) (ast.Expr, string) {
 // call of the runtime with the error and the arguments. A value of the
 // metadata comes back with whether the key has one of that type, through
 // two pointers. Route and Trace write their text with the allocator that
-// the call names, or context.temp; Clone with the one it names, or
-// context.allocator.
+// the call names, or context.temp; Clone and Json with the one it names,
+// or context.allocator. Json is no function of the runtime: the package
+// internal/errjson writes the text (errjson.go).
 func (l *lowerer) errorCall(e *ast.CallExpr, recv ast.Expr, name string) []Expr {
 	err := l.expr(recv)
 	if !stable(err) && l.anyMayCall(e.Args) {
@@ -305,6 +306,8 @@ func (l *lowerer) errorCall(e *ast.CallExpr, recv ast.Expr, name string) []Expr 
 		return []Expr{l.callRuntime(l.runtimeFunc("errRoute", StringType, ErrorType, InterfaceType), err, allocator("temp"))}
 	case "Trace":
 		return []Expr{l.callRuntime(l.runtimeFunc("errTrace", StringType, ErrorType, InterfaceType), err, allocator("temp"))}
+	case "Json":
+		return []Expr{l.callRuntime(l.jsonWriter(), err, allocator("allocator"))}
 	default:
 		l.bug(e.Pos(), e)
 		return l.zeroResults(e)

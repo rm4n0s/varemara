@@ -1,0 +1,261 @@
+// An error as JSON, and back (step 26.7, SPEC §9.8): err.Json() writes it
+// and errors.FromJson makes an error of it again, which is asked, copied
+// and passed on as any other. The error that comes back has the program's
+// tag when the program has one tag with the name at the function of the
+// step that failed, and a tag from outside otherwise.
+package main
+
+import (
+	"errors"
+	"mem"
+	"strings"
+	"thread"
+
+	other "example.com/shop/other/store"
+	"example.com/shop/store"
+)
+
+// A Service saves users.
+type Service struct{ repo store.Repo }
+
+func (s *Service) Create(name string) cant {
+	try s.repo.Save(name)
+}
+
+func handle(name string) cant {
+	var s Service
+	try s.Create(name)
+}
+
+// receive reads the text and passes the error on, as if it had failed.
+func receive(data []byte) cant Malformed {
+	e, bad := errors.FromJson(data)
+	if bad != nil {
+		fail Malformed("no error in the text")
+	}
+	fail e
+}
+
+func forward(data []byte) cant {
+	try receive(data)
+}
+
+type Guard struct{}
+
+func (Guard) Watch() cant Lost {
+	branch("Chasing")
+	fail Lost("the thief is gone")
+}
+
+type Stack[T any] struct{ n int }
+
+func (s *Stack[T]) Pop() cant Empty {
+	fail Empty("nothing to pop", n: s.n)
+}
+
+func later() cant {
+	check := func() cant Inner {
+		fail Inner("inside a literal")
+	}
+	try check()
+}
+
+func show(data []byte) {
+	println(strings.FromBytes(data, context.temp))
+}
+
+// ask writes what an error says.
+func ask(e error) {
+	println(" ", e.Tag, e.Message, e.Full())
+	println(" ", e.Route())
+	for _, key := range e.Keys() {
+		if s, ok := e.String(key); ok {
+			println(" ", key, "=", s)
+		}
+		if n, ok := e.Int(key); ok {
+			println(" ", key, "=", n)
+		}
+		if t, ok := e.TagOf(key); ok {
+			println(" ", key, "is the tag", t)
+		}
+	}
+}
+
+func roundTrip() {
+	err := handle("ann")
+	data := err.Json()
+	defer free(data)
+	show(data)
+	back, bad := errors.FromJson(data)
+	println("read:", bad == nil)
+	ask(back)
+	println(" ", back.Tag == store.Repo.Save.Taken, back.Tag == store.Repo.Save.Exists, back.Tag == err.Tag)
+	println(" ", back.HasRoute(Service.Create->Repo.Save.Taken), back.HasRoute(store.Repo.Save), back.HasRoute(Service.Create))
+	switch back {
+	case store.Repo.Save.Full:
+		println("  full")
+	case Service.Create->Repo.Save.Taken:
+		println("  taken, by its route")
+	}
+	println(back.Trace())
+	again := back.Json()
+	defer free(again)
+	println(" the same text again:", strings.FromBytes(again, context.temp) == strings.FromBytes(data, context.temp))
+}
+
+func passedOn() {
+	err := handle("")
+	data := err.Json()
+	defer free(data)
+	got := forward(data)
+	println("passed on:", got.Tag == store.Repo.Save.Full)
+	ask(got)
+}
+
+func fromOutside() {
+	// Two packages have the last name "store": the tag is none of theirs.
+	var o other.Repo
+	err := o.Save("bob")
+	data := err.Json()
+	defer free(data)
+	back, _ := errors.FromJson(data)
+	println("two packages:", back.Tag == other.Repo.Save.Exists, back.Tag == store.Repo.Save.Exists, back.Tag == back.Tag)
+	ask(back)
+	again, _ := errors.FromJson(data)
+	println("  another tag from outside:", again.Tag == back.Tag)
+
+	// A tag that the program does not have.
+	unknown, _ := errors.FromJson(bytesOf(`{"Tag":"Gone","Message":"no such thing","StackFrames":[{"FuncName":"Drop","StructName":"Repo","PackageName":"store"}]}`))
+	println("unknown:", unknown.Tag.Name, unknown.Tag.Func, unknown.Tag == store.Repo.Save.Exists)
+	ask(unknown)
+
+	// No steps at all.
+	none, _ := errors.FromJson(bytesOf(`{"Tag":"Exists"}`))
+	println("no steps:", "[", none.Route(), "]", none.HasRoute(route("Exists")), none.HasRoute(route("Save")), "[", none.Tag.Func, "]")
+	println(none.Trace())
+}
+
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), context.temp)
+	for i := range b {
+		b[i] = s[i]
+	}
+	return b
+}
+
+func names() {
+	l := later()
+	lit := l.Json()
+	defer free(lit)
+	show(lit)
+	inner, _ := errors.FromJson(lit)
+	println("a literal:", inner.Tag == l.Tag, inner.Route())
+
+	var g Guard
+	err := g.Watch()
+	data := err.Json()
+	defer free(data)
+	show(data)
+	back, _ := errors.FromJson(data)
+	println("a branch:", back.Route(), back.Tag == Guard.Watch.Lost)
+
+	var s Stack[int]
+	popped := s.Pop()
+	text := popped.Json()
+	defer free(text)
+	show(text)
+	got, _ := errors.FromJson(text)
+	println("a generic method:", got.Tag == popped.Tag, got.Route())
+}
+
+// An error from outside that the program keeps a copy of, and whose tag
+// it keeps as a value, goes on when the error is gone.
+func copies(a mem.Allocator) {
+	text := bytesOf(`{"Tag":"Gone","Message":"it left","Metadata":{"who":"ann","n":7},"StackFrames":[{"FuncName":"Drop","StructName":"Repo","PackageName":"store"},{"FuncName":"serve","PackageName":"api"}]}`)
+	var kept, wrapped error
+	{
+		back, _ := errors.FromJson(text, a)
+		kept = back.Clone(a)
+		wrapped = keep(back.Tag, a)
+	}
+	println("kept:")
+	ask(kept)
+	println(kept.Trace())
+	println("wrapped:")
+	ask(wrapped)
+	copied := wrapped.Clone(a)
+	free(wrapped)
+	println("copied:")
+	ask(copied)
+	free(copied)
+	free(kept)
+}
+
+func keep(t tag, a mem.Allocator) error {
+	context.allocator = a
+	err := wrap(t)
+	return err
+}
+
+func wrap(t tag) cant Wrapped {
+	fail Wrapped("an error of another program", cause: t, own: store.Repo.Save.Full)
+}
+
+// Without memory, the error that is read is the reduced one.
+func noMemory() {
+	text := bytesOf(`{"Tag":"Full","Message":"the store is full","Metadata":{"rows":3},"StackFrames":[{"FuncName":"Save","StructName":"Repo","PackageName":"store"}]}`)
+	var nothing mem.Failing = mem.NewFailing(0, mem.Heap())
+	ours, _ := errors.FromJson(text, nothing.Allocator())
+	println("no memory:")
+	ask(ours)
+	theirs, _ := errors.FromJson(bytesOf(`{"Tag":"Gone","Message":"it left"}`), nil)
+	ask(theirs)
+
+	read, _ := errors.FromJson(text)
+	short := read.Clone(nothing.Allocator())
+	println("a copy without memory:", short.Tag == read.Tag, short.Full())
+	ask(short)
+}
+
+// A thread's error is written, read and handed back through a thread.
+type Job struct{ data []byte }
+
+func (j *Job) Run() cant {
+	try receive(j.data)
+}
+
+func threaded() {
+	err := handle("cy")
+	data := err.Json()
+	defer free(data)
+	j := Job{data: data}
+	t, started := thread.Start(j.Run)
+	println("thread:", started == nil)
+	got := t.Join()
+	println(" ", got.Tag == store.Repo.Save.Taken, got.Route())
+	sent := got.Json()
+	defer free(sent)
+	back, _ := errors.FromJson(sent)
+	println(" ", back.Route())
+}
+
+func main() {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	{
+		context.allocator = track
+		run(track)
+	}
+	println("blocks left:", track.Live(), "freed twice:", track.DoubleFrees())
+}
+
+func run(a mem.Allocator) {
+	context.allocator = a
+	roundTrip()
+	passedOn()
+	fromOutside()
+	names()
+	copies(a)
+	noMemory()
+	threaded()
+}

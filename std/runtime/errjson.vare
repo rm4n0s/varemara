@@ -1,0 +1,374 @@
+package runtime
+
+import "unsafe"
+
+// An error as JSON, and back (SPEC §9.8, §21). The text is written by
+// the package internal/errjson and read by the package errors. Here is
+// what both need of the memory of an error: the steps that it holds, and
+// the block of an error that was read from outside, which is made of
+// parts that are no constants of the program.
+
+// outsideLine is the Line of the Site of an error from outside and of the
+// description of each of its steps: they stand in no file of the
+// program.
+const outsideLine = -1
+
+// outsideMark is where the empty Pkg of a tag of an error from outside
+// starts. Such a tag is a part of the block of its error and not constant
+// data: whoever keeps one as a value of the metadata keeps a copy.
+var outsideMark byte
+
+// outsideTail stands in the block of an error from outside behind the
+// values of its metadata.
+type outsideTail struct {
+	Site     Site    // the Site of the record
+	Size     uintptr // the bytes of the whole block
+	Fallback *Site   // the reduced error that stands for this one when there is no memory to copy it
+	Tag      Tag     // the tag of the record, when the program has no such tag
+}
+
+// The error from outside that there is no memory for, when the program
+// has no tag for it: its names are gone with the block that did not come
+// to be.
+var lostTag = Tag{Name: "Lost"}
+
+var lostSite = Site{Tag: &lostTag, Message: "an error from outside that there was no memory for", Line: outsideLine}
+
+// isOutsideTag reports whether t is the tag of an error from outside that
+// lies in a block of an allocator.
+func isOutsideTag(t *Tag) bool {
+	return (*stringHeader)(unsafe.Pointer(&t.Pkg)).data == &outsideMark
+}
+
+// ErrorRecordSteps returns every step that the error which the pointer p
+// is holds, from the outermost inwards, as a view that lives as long as
+// the error: none for no error and for a reduced error.
+func ErrorRecordSteps(p unsafe.Pointer) []Step {
+	if uintptr(p) == 0 || uintptr(p)&1 != 0 {
+		return nil
+	}
+	rec := (*ErrorRecord)(p)
+	view := sliceHeader{data: unsafe.Pointer(recordSteps(rec)), len: rec.NSteps, cap: rec.NSteps}
+	return *(*[]Step)(unsafe.Pointer(&view))
+}
+
+// carriedSize returns the bytes that a record needs for its own copy of
+// the tag at the address bits, a value of the metadata: the tag and its
+// two names, rounded up to a word. A tag that is constant data, and the
+// zero tag, need none.
+func carriedSize(bits uint64) uintptr {
+	if bits == 0 {
+		return 0
+	}
+	t := (*Tag)(unsafe.Pointer(uintptr(bits)))
+	if !isOutsideTag(t) {
+		return 0
+	}
+	n := unsafe.Sizeof(Tag{}) + uintptr(len(t.Name)) + uintptr(len(t.Func))
+	return (n + 7) &^ 7
+}
+
+// carryTag copies the tag of an error from outside, at the address bits,
+// into the block at p at the place at, which it moves on, and returns the
+// address of the copy: a record depends on nothing outside itself, and
+// the tag of another error is gone with that error.
+func carryTag(p unsafe.Pointer, at *uintptr, bits uint64) uint64 {
+	from := (*Tag)(unsafe.Pointer(uintptr(bits)))
+	to := (*Tag)(unsafe.Add(p, *at))
+	*to = *from
+	next := *at + unsafe.Sizeof(Tag{})
+	to.Name = copyInto(p, &next, from.Name)
+	to.Func = copyInto(p, &next, from.Func)
+	*at = (next + 7) &^ 7
+	return uint64(uintptr(unsafe.Pointer(to)))
+}
+
+// copyInto copies the bytes of s into the block at p at the place at,
+// which it moves on, and returns them as a string.
+func copyInto(p unsafe.Pointer, at *uintptr, s string) string {
+	if len(s) == 0 {
+		return ""
+	}
+	to := (*byte)(unsafe.Add(p, *at))
+	memMove(unsafe.Pointer(to), unsafe.Pointer(unsafe.StringData(s)), uintptr(len(s)))
+	*at += uintptr(len(s))
+	return unsafe.String(to, len(s))
+}
+
+// A moved is a block that was copied: where the old one stood, its size,
+// and how far the new one is from it.
+type moved struct {
+	old, size, delta uintptr
+}
+
+// shift moves the pointer at p, or the data pointer of the string at p,
+// along with the block when it points into the old one.
+func (m *moved) shift(p unsafe.Pointer) {
+	at := (*uintptr)(p)
+	if *at >= m.old && *at < m.old+m.size {
+		*at += m.delta
+	}
+}
+
+// tag moves what the names of the tag point to.
+func (m *moved) tag(t *Tag) {
+	m.shift(unsafe.Pointer(&t.Name))
+	m.shift(unsafe.Pointer(&t.Func))
+	m.shift(unsafe.Pointer(&t.Pkg))
+}
+
+// moveRecord corrects what the copy at p of the record of size bytes,
+// which stood at old, points to inside itself: the tags that it carries,
+// and, for an error from outside, its Site, its steps and its keys.
+func moveRecord(p unsafe.Pointer, old, size uintptr) {
+	m := moved{old: old, size: size, delta: uintptr(p) - old}
+	rec := (*ErrorRecord)(p)
+	for i := 0; i < rec.NMeta; i++ {
+		v := recordValue(rec, i)
+		if v.Kind != metaTag || uintptr(v.Bits) < old || uintptr(v.Bits) >= old+size {
+			continue
+		}
+		v.Bits += uint64(m.delta)
+		m.tag((*Tag)(unsafe.Pointer(uintptr(v.Bits))))
+	}
+	if rec.Site == nil || rec.Site.Line != outsideLine {
+		return
+	}
+	m.shift(unsafe.Pointer(&rec.Site))
+	tail := (*outsideTail)(unsafe.Pointer(rec.Site))
+	m.shift(unsafe.Pointer(&tail.Site.Tag))
+	m.shift(unsafe.Pointer(&tail.Site.Message))
+	m.shift(unsafe.Pointer(&tail.Site.File))
+	m.shift(unsafe.Pointer(&tail.Site.Fn))
+	m.tag(&tail.Tag)
+	for i := 0; i < rec.NMeta; i++ {
+		m.shift(unsafe.Pointer(recordKey(rec, i)))
+	}
+	for i := 0; i < rec.NSteps; i++ {
+		s := stepAt(recordSteps(rec), i)
+		m.shift(unsafe.Pointer(&s.Fn))
+		m.shift(unsafe.Pointer(&s.Fn.Name))
+		m.shift(unsafe.Pointer(&s.Fn.Pkg))
+		m.shift(unsafe.Pointer(&s.Fn.File))
+	}
+}
+
+// outsideTags returns the address of the Site of the first tag that an
+// error from outside can have, and outsideTagCount how many there are:
+// one Site for each tag of a cant list that the program names. The
+// compiler writes both bodies (internal/lower, errjson.go) in a program
+// that reads errors.
+func outsideTags() unsafe.Pointer { return nil }
+
+func outsideTagCount() int { return 0 }
+
+// lastPart returns the last part of an import path: the name of the
+// package.
+func lastPart(path string) string {
+	for i := len(path) - 1; i >= 0; i-- {
+		if path[i] == '/' {
+			return path[i+1:]
+		}
+	}
+	return path
+}
+
+// isJoined reports whether name is the two parts with a dot between them,
+// or the second part alone when the first is empty.
+func isJoined(name, first, second string) bool {
+	if len(first) == 0 {
+		return stringEqual(name, second)
+	}
+	n := len(first)
+	return len(name) == n+1+len(second) && stringEqual(name[:n], first) && name[n] == '.' && stringEqual(name[n+1:], second)
+}
+
+// outsideSiteOf returns the Site of the one tag of the program that has
+// the name tag and belongs to the function with the names given (SPEC
+// §9.8): the type or "", the function, and the last part of the path of
+// its package. It returns nil when the program has no such tag, and when
+// it has more than one.
+func outsideSiteOf(tag, structName, funcName, pkg string) *Site {
+	first := outsideTags()
+	var found *Site
+	for i := 0; i < outsideTagCount(); i++ {
+		s := (*Site)(unsafe.Add(first, uintptr(i)*unsafe.Sizeof(Site{})))
+		if !stringEqual(s.Tag.Name, tag) || !isJoined(s.Tag.Func, structName, funcName) || !stringEqual(lastPart(s.Tag.Pkg), pkg) {
+			continue
+		}
+		if found != nil {
+			return nil
+		}
+		found = s
+	}
+	return found
+}
+
+// NoMemoryOutsideError returns the error that stands for an error from
+// outside that there is no memory for: the reduced error of the tag of
+// the program with these names, and otherwise one with the tag Lost.
+func NoMemoryOutsideError(tag, structName, funcName, pkg string) error {
+	if s := outsideSiteOf(tag, structName, funcName, pkg); s != nil {
+		return reducedError(s)
+	}
+	return reducedError(&lostSite)
+}
+
+// An OutsideError is the block of an error from outside while it is
+// written (SPEC §9.8, §21). Whoever writes it asks NewOutsideError for
+// the block, takes the places of its texts with Reserve, sets its steps
+// and its values, and gets the error from Finish. Every string that it
+// is given is one of Reserve, or a part of one.
+type OutsideError struct {
+	rec     *ErrorRecord
+	funcs   unsafe.Pointer // the descriptions of the steps, one for each
+	at      uintptr        // where the next text goes, from the start of the block
+	end     uintptr        // the size of the block
+	written int            // the pairs of the metadata that are set
+}
+
+// NewOutsideError asks a for the one block of an error from outside with
+// the number of steps given, room for that many pairs of metadata, and
+// text bytes of names and strings. Failed reports whether there is none.
+func NewOutsideError(steps, pairs, text int, a Allocator) OutsideError {
+	var o OutsideError
+	if a == nil {
+		return o
+	}
+	tailAt := recordFixed(steps, pairs)
+	funcsAt := tailAt + unsafe.Sizeof(outsideTail{})
+	textAt := funcsAt + uintptr(steps)*unsafe.Sizeof(FuncDesc{})
+	size := textAt + uintptr(text)
+	p := a.Alloc(size, unsafe.Alignof(ErrorRecord{}))
+	if p == nil {
+		return o
+	}
+	rec := (*ErrorRecord)(p)
+	rec.Alloc = a
+	rec.NSteps = steps
+	rec.NMeta = pairs
+	tail := (*outsideTail)(unsafe.Add(p, tailAt))
+	tail.Size = size
+	tail.Site.Line = outsideLine
+	rec.Site = &tail.Site
+	o.rec = rec
+	o.funcs = unsafe.Add(p, funcsAt)
+	o.at = textAt
+	o.end = size
+	return o
+}
+
+// Failed reports whether there was no memory for the block.
+func (o *OutsideError) Failed() bool { return o.rec == nil }
+
+// Reserve returns the next n bytes of the room for text, nil when n is 0.
+func (o *OutsideError) Reserve(n int) []byte {
+	if n <= 0 {
+		return nil
+	}
+	if uintptr(n) > o.end-o.at {
+		panicMessage("an error from outside has more text than was asked for")
+	}
+	view := sliceHeader{data: unsafe.Add(unsafe.Pointer(o.rec), o.at), len: n, cap: n}
+	o.at += uintptr(n)
+	return *(*[]byte)(unsafe.Pointer(&view))
+}
+
+// SetStep sets the step i, from the outermost inwards: name is the name
+// of the step as a route has it, whose first structLen bytes are the name
+// of the type when the function is a method, and pkg the last part of the
+// path of its package. A step that branch made has a name alone.
+func (o *OutsideError) SetStep(i int, name string, structLen int, pkg string) {
+	if i < 0 || i >= o.rec.NSteps {
+		panicMessage("an error from outside has no step with that number")
+	}
+	fd := (*FuncDesc)(unsafe.Add(o.funcs, uintptr(i)*unsafe.Sizeof(FuncDesc{})))
+	fd.Name = name
+	fd.Pkg = pkg
+	if structLen > 0 {
+		fd.File = name[:structLen] // there is no file: the field holds the type
+	}
+	fd.Line = outsideLine
+	stepAt(recordSteps(o.rec), i).Fn = fd
+}
+
+// valueOf returns the number of the pair with the key, or -1.
+func (o *OutsideError) valueOf(key string) int {
+	for i := 0; i < o.written; i++ {
+		if stringEqual(*recordKey(o.rec, i), key) {
+			return i
+		}
+	}
+	return -1
+}
+
+// Has reports whether a value was set under the key.
+func (o *OutsideError) Has(key string) bool { return o.valueOf(key) >= 0 }
+
+// SetValue sets the value under the key: a MetaBool, MetaInt or MetaFloat
+// has its bits, as in a Meta, and a MetaString has text, a string of
+// Reserve. A key that is set again gets the later value.
+func (o *OutsideError) SetValue(key string, kind uint8, bits uint64, text string) {
+	i := o.valueOf(key)
+	if i < 0 {
+		if o.written >= o.rec.NMeta {
+			panicMessage("an error from outside has more values than were asked for")
+		}
+		i = o.written
+		o.written++
+		*recordKey(o.rec, i) = key
+	}
+	v := recordValue(o.rec, i)
+	v.Kind = kind
+	v.Bits = bits
+	if kind == metaString {
+		v.Bits = 0
+		if len(text) > 0 {
+			at := uintptr(unsafe.Pointer(unsafe.StringData(text))) - uintptr(unsafe.Pointer(o.rec))
+			v.Bits = uint64(at)<<32 | uint64(len(text))
+		}
+	}
+}
+
+// Finish returns the error with the tag named and the message, both
+// strings of Reserve. The tag is the tag of the program when the program
+// has exactly one with that name at the function of the innermost step;
+// otherwise it is a tag of the block, equal to no other.
+func (o *OutsideError) Finish(name, message string) error {
+	rec := o.rec
+	// The values go down to where the record has them with the number of
+	// keys that are there: a key that stood twice took one place.
+	if o.written < rec.NMeta {
+		from := recordValue(rec, 0)
+		rec.NMeta = o.written
+		if o.written > 0 {
+			memMove(unsafe.Pointer(recordValue(rec, 0)), unsafe.Pointer(from), uintptr(o.written)*unsafe.Sizeof(Value{}))
+		}
+	}
+	tail := (*outsideTail)(unsafe.Pointer(rec.Site))
+	tail.Site.Message = message
+	var found *Site
+	structName, funcName := "", ""
+	if rec.NSteps > 0 {
+		fd := stepAt(recordSteps(rec), rec.NSteps-1).Fn
+		tail.Site.Fn = fd
+		funcName = fd.Name
+		if len(fd.File) > 0 {
+			structName, funcName = fd.File, funcName[len(fd.File)+1:]
+		}
+		found = outsideSiteOf(name, structName, funcName, fd.Pkg)
+	}
+	if found != nil {
+		tail.Site.Tag = found.Tag
+		tail.Fallback = found
+	} else {
+		tail.Tag.Name = name
+		if tail.Site.Fn != nil {
+			tail.Tag.Func = tail.Site.Fn.Name
+		}
+		(*stringHeader)(unsafe.Pointer(&tail.Tag.Pkg)).data = &outsideMark
+		tail.Site.Tag = &tail.Tag
+		tail.Fallback = &lostSite
+	}
+	return error(unsafe.Pointer(rec))
+}

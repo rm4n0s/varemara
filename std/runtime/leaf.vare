@@ -82,6 +82,7 @@ func CloneRecord(rec unsafe.Pointer, a Allocator) unsafe.Pointer {
 		return nil
 	}
 	memMove(p, rec, size)
+	moveRecord(p, uintptr(rec), size)
 	(*ErrorRecord)(p).Alloc = a
 	return p
 }

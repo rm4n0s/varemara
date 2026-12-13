@@ -42,6 +42,9 @@ func TestPortcheck(t *testing.T) {
 			nil,
 		},
 		{"a port that is done", "std-done", exitOK, nil, nil},
+		// The row of std/README.md says that the package is no port.
+		{"a package of its own with a name of Go's", "own", exitOK, nil, nil},
+		{"the count of a package of its own", "own", exitOK, []string{"fake: Varemara's own, compared with nothing"}, []string{"-count"}},
 		// 18 names: 11 are here, Buffer.Clone and the three of Reader are named, Fields and the two of Writer are not.
 		{"the count of a port with names missing", "std", exitOK, []string{"fake: 18 exported names in Go, 11 here, 4 named in PORT.md, 3 missing"}, []string{"-count"}},
 		{"the count of a port that is done", "std-done", exitOK, []string{"fake: 18 exported names in Go, 12 here, 6 named in PORT.md, 0 missing"}, []string{"-count"}},
@@ -169,6 +172,11 @@ func TestPortcheckErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	readmeDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(readmeDir, "README.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
 	goSrc := data + "go/src"
 	tests := []struct {
 		name      string
@@ -189,6 +197,8 @@ func TestPortcheckErrors(t *testing.T) {
 		{"a package of Varemara with a syntax error", []string{"-go", goSrc, "-std", broken, "fake"}, &bytes.Buffer{}, tagPackageHasMistakes, "check.PackageHasMistakes", nil},
 		{"a PORT.md that cannot be read", []string{"-go", goSrc, "-std", portDir, "fake"}, &bytes.Buffer{}, tagPortFileReadFailed, "check.PortFileReadFailed", nil},
 		{"the findings cannot be written", []string{"-go", goSrc, "-std", data + "std", "fake"}, failingWriter{}, tagOutputWriteFailed, "check.OutputWriteFailed", nil},
+		{"the README of the library cannot be read", []string{"-go", goSrc, "-std", readmeDir, "fake"}, &bytes.Buffer{}, tagReadmeReadFailed, "check->ownPackage.ReadmeReadFailed", nil},
+		{"the count of a package of its own cannot be written", []string{"-std", data + "own", "-count", "fake"}, failingWriter{}, tagOutputWriteFailed, "check.OutputWriteFailed", nil},
 		{"the count cannot be written", []string{"-go", goSrc, "-std", data + "std", "-count", "fake"}, failingWriter{}, tagOutputWriteFailed, "check.OutputWriteFailed", nil},
 	}
 	for _, tt := range tests {

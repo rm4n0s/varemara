@@ -35,6 +35,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `sync/atomic` | 0 | Go 1.27.3 | 89 / 5 / 0 of 94 | 85 |
 | `sync` | 0 | Go 1.27.3, and channels of its own | 28 / 14 / 0 of 42 | 36 |
 | `cancel` | 0 | Varemara's own (SPEC §17.3), in the place of Go's `context` | | 13, and the program `testdata/run/20.1-cancel` |
+| `errors` | 0 | Varemara's own (SPEC §9.8): an error that was written as JSON is read back, `FromJson`; Go's package of the name is not ported | | 21, with 12 cases of `rm4n0s/errors`, the programs `testdata/run/26.7-*` and `internal/errorscompat` |
 | `internal/dnsmessage` | 3 | `golang.org/x/net/dns/dnsmessage` of Go 1.27.3, for `net`: a parser that allocates nothing and a builder | no `Message`, no SVCB | 6 |
 | `internal/errno` | 2 | Go 1.27.3, the table of `syscall`: the texts of the error numbers, for `os` and `net` | | 1 |
 | `internal/netfd` | 3 | Varemara's own, in the place of Go's `internal/poll`: sockets that a deadline, a close from another thread and `context.cancel` wake up | | 12, and the program `testdata/run/20.2-layout` |
@@ -44,6 +45,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `internal/bytealg` | 1 | Go 1.27.3, the files that are written in Go: what Go has for a processor without assembly. To find and to count a byte, to compare, and the search of Rabin and Karp, for `bytes`, `strings` and `strconv`; with versions that use vectors where Go has assembly | 17 / 0 / 0 of 17 | 22, written for the port: Go's package has none |
 | `internal/stringslite` | 1 | Go 1.27.3: ten functions of `strings` that need only `internal/bytealg`, which `strings` calls | 10 / 0 / 0 of 10 | 3, written for the port: Go's package has none |
 | `internal/jsonwire` | 1 | Go 1.27.3: the text of a string of JSON, shared by `encoding/json`, `destiny`, `log` and `log/slog`; no package of Go | | 6 |
+| `internal/errjson` | 0 | Varemara's own: the writer of `err.Json()` (SPEC §9.8), which the compiler loads for a program that calls it; no package of Go | | those of `errors` |
 | `internal/bytescan` | 0 | Varemara's own (step 25.5): where a run of plain bytes ends, found with vectors, for `strconv`, `encoding/json`, `internal/jsonwire`, `html` and `net/url`; no package of Go | | 12 |
 | `internal/multimap` | 1 | Varemara's own: a map from a key to a list of strings that owns its strings, shared by `net/url` and `net/textproto`; no package of Go | | 3 |
 | `unicode/utf8` | 1 | Go 1.27.3 | 19 / 0 / 0 of 19 | 21 |
@@ -171,7 +173,6 @@ SPEC §17.2 also names packages of Varemara's own, which have no Go package and 
 | Package | Reason |
 |---|---|
 | `context` | the name is a keyword. Cancelling and deadlines are in the implicit context: `context.cancel` and the package `cancel` (SPEC P33) |
-| `errors` | errors are part of the language: tags, routes, `fail` and `try` (SPEC §9) |
 | `iter` | there are no functions as iterators. `slices` and `maps` have the functions that return a slice |
 | `unique`, `weak`, `arena`, `structs` | they are about the garbage collector and the layout of Go's structs. An allocator is an argument here, and `mem.Arena` is the arena |
 | `builtin` | a page of Go's documentation and no package |

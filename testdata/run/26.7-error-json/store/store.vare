@@ -1,0 +1,17 @@
+// Package store keeps users.
+package store
+
+// A Repo is where they are kept.
+type Repo struct{}
+
+// Save refuses every name. The package other/store has a Repo.Save with
+// the tag Exists too.
+func (Repo) Save(name string) cant Taken, Exists, Full {
+	if name == "" {
+		fail Full("the store is full", rows: 3)
+	}
+	if name == "eve" {
+		fail Exists("user exists", name: name)
+	}
+	fail Taken("name is taken", name: name)
+}

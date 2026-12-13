@@ -1,0 +1,920 @@
+package errors
+
+import (
+	"bytes"
+	"destiny"
+	"log"
+	"math"
+	"mem"
+	"strings"
+	"testing"
+	"thread"
+)
+
+// A Repo is what the errors of these tests come from.
+type Repo struct{}
+
+// Save fails with every kind of value of the metadata.
+func (Repo) Save(text string) cant Exists {
+	fail Exists("it \"exists\"\n",
+		yes: true, no: false,
+		low: -9223372036854775808, high: 9223372036854775807, zero: 0,
+		whole: 2.0, part: -0.25, big: 1e300, small: 1e-7,
+		text: text, empty: "",
+		own: Repo.Save.Exists)
+}
+
+func (Repo) Odd() cant Odd {
+	var none float64
+	var t tag
+	fail Odd("floats that JSON has no number for", nan: none / none, up: 1.0 / none, down: -1.0 / none, nothing: t)
+}
+
+func (Repo) Plain() cant Plain {
+	fail Plain("no values")
+}
+
+func handle(text string) cant {
+	var r Repo
+	try r.Save(text)
+}
+
+// hard is a string that needs every escape, and bytes that are no UTF-8.
+const hard = "a\"b\\c/d\b\f\n\r\t\x00\x1f\x7f<>& é 漢    \U0001F600"
+
+// bytesOf returns a copy of s in context.temp.
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), context.temp)
+	for i := range b {
+		b[i] = s[i]
+	}
+	return b
+}
+
+func textOf(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// read reads text, which is an error as JSON.
+func read(t *testing.T, text string, a mem.Allocator = context.allocator) error {
+	e, bad := FromJson(bytesOf(text), a)
+	if bad != nil {
+		t.Fatalf("FromJson(%q): %v", text, bad)
+	}
+	return e
+}
+
+// same checks that back has what want has.
+func same(t *testing.T, want, back error) {
+	if back.Tag != want.Tag {
+		t.Errorf("the tag is %v, want the tag %v itself", back.Tag, want.Tag)
+	}
+	if back.Message != want.Message {
+		t.Errorf("Message = %q, want %q", back.Message, want.Message)
+	}
+	// The route that was read is the whole one, which the reader here
+	// reads of want from its beginning too.
+	if got := string(back.Route(context.temp)); !strings.HasSuffix(got, string(want.Route(context.temp))) {
+		t.Errorf("Route() = %q, want it to end with %q", got, want.Route(context.temp))
+	}
+	keys, other := want.Keys(), back.Keys()
+	if len(keys) != len(other) {
+		t.Fatalf("Keys() = %v, want %v", other, keys)
+	}
+	for i, key := range keys {
+		if other[i] != key {
+			t.Errorf("Keys()[%d] = %q, want %q", i, other[i], key)
+		}
+		if v, ok := want.Int(key); ok {
+			if got, has := back.Int(key); !has || got != v {
+				t.Errorf("Int(%q) = %d, %v, want %d", key, got, has, v)
+			}
+		} else if v, ok := want.Float(key); ok {
+			_, isInt := back.Int(key)
+			if got, has := back.Float(key); !has || got != v || isInt {
+				t.Errorf("Float(%q) = %v, %v (an integer: %v), want the float %v", key, got, has, isInt, v)
+			}
+		}
+		if v, ok := want.Bool(key); ok {
+			if got, has := back.Bool(key); !has || got != v {
+				t.Errorf("Bool(%q) = %v, %v, want %v", key, got, has, v)
+			}
+		}
+		if v, ok := want.String(key); ok {
+			if got, has := back.String(key); !has || got != v {
+				t.Errorf("String(%q) = %q, %v, want %q", key, got, has, v)
+			}
+		}
+		// A tag among the values comes back as the string that names it.
+		if v, ok := want.TagOf(key); ok {
+			name := strings.Concat(context.allocator, v.Func, ".", v.Name)
+			if got, has := back.String(key); !has || got != name {
+				t.Errorf("String(%q) = %q, %v, want the name of the tag %q", key, got, has, name)
+			}
+			free(name)
+		}
+	}
+}
+
+func TestRoundTrip(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"plain", "ann"},
+		{"every escape", hard},
+		{"empty", ""},
+		{"long", "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := handle(tt.text)
+			data := err.Json()
+			defer free(data)
+			back := read(t, textOf(data))
+			same(t, err, back)
+			if !back.Full() {
+				t.Error("an error that was read has no route")
+			}
+			if !back.HasRoute(handle->Repo.Save.Exists) {
+				t.Errorf("unexpected route: %v", back.Route(context.temp))
+			}
+			again := back.Json()
+			defer free(again)
+			if textOf(again) != textOf(data) {
+				t.Errorf("written again:\n%s\nwant\n%s", textOf(again), textOf(data))
+			}
+		})
+	}
+}
+
+func TestForm(t *testing.T) {
+	var r Repo
+	err := r.Odd()
+	data := err.Json()
+	defer free(data)
+	text := textOf(data)
+	want := `{"Tag":"Odd","Message":"floats that JSON has no number for","Metadata":{"nan":"NaN","up":"+Inf","down":"-Inf","nothing":"null"},"StackFrames":[`
+	if !strings.HasPrefix(text, want) {
+		// The zero tag has no name.
+		want = `{"Tag":"Odd","Message":"floats that JSON has no number for","Metadata":{"nan":"NaN","up":"+Inf","down":"-Inf","nothing":""},"StackFrames":[`
+		if !strings.HasPrefix(text, want) {
+			t.Errorf("Json() = %s", text)
+		}
+	}
+	if !strings.Contains(text, `{"FuncName":"Odd","StructName":"Repo","PackageName":"errors"},{"FuncName":"TestForm","PackageName":"errors"}`) {
+		t.Errorf("the frames do not stand from the function that failed outwards: %s", text)
+	}
+	back := read(t, text)
+	if v, ok := back.String("up"); !ok || v != "+Inf" {
+		t.Errorf("up = %q, %v", v, ok)
+	}
+	if back.Tag != err.Tag {
+		t.Errorf("the tag is %v", back.Tag)
+	}
+}
+
+func TestNil(t *testing.T) {
+	var r Repo
+	err := r.Plain()
+	data := err.Json()
+	defer free(data)
+	if !strings.Contains(textOf(data), `"Metadata":{},`) {
+		t.Errorf("an error without values: %s", textOf(data))
+	}
+	if back := read(t, textOf(data)); len(back.Keys()) != 0 {
+		t.Errorf("Keys() = %v", back.Keys())
+	}
+}
+
+// failing gives no memory.
+func reduced() cant Low {
+	var none mem.Failing = mem.NewFailing(0, mem.Heap())
+	context.allocator = none.Allocator()
+	fail Low("no memory for the error", n: 1)
+}
+
+func TestReduced(t *testing.T) {
+	err := reduced()
+	if err.Full() {
+		t.Fatal("the error has memory")
+	}
+	data := err.Json()
+	defer free(data)
+	want := `{"Tag":"Low","Message":"no memory for the error","Metadata":{},"StackFrames":[]}`
+	if textOf(data) != want {
+		t.Fatalf("Json() = %s, want %s", textOf(data), want)
+	}
+	// Without a step there is no function to find the tag at (SPEC §9.8).
+	back := read(t, textOf(data))
+	if back.Tag == err.Tag || back.Tag.Name != "Low" || back.Tag.Func != "" {
+		t.Errorf("the tag is %v", back.Tag)
+	}
+	if back.Message != err.Message || string(back.Route(context.temp)) != "Low" || len(back.Keys()) != 0 {
+		t.Errorf("read back: %q, %v, %v", back.Message, back.Route(context.temp), back.Keys())
+	}
+	if !back.HasRoute(route("Low")) {
+		t.Error("HasRoute(Low) = false")
+	}
+	if trace := back.Trace(); trace != "Low" {
+		t.Errorf("Trace() = %q", trace)
+	}
+}
+
+type job struct{}
+
+func (j *job) Run() cant {
+	try handle("on a thread")
+}
+
+func TestThread(t *testing.T) {
+	var j job
+	started, err := thread.Start(j.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := started.Join()
+	data := failed.Json()
+	defer free(data)
+	back := read(t, textOf(data))
+	same(t, failed, back)
+	if !back.HasRoute(TestThread->job.Run->handle->Repo.Save.Exists) {
+		t.Errorf("unexpected route: %v", back.Route(context.temp))
+	}
+}
+
+// pass passes on the error that text is.
+func pass(text []byte) cant {
+	e := try FromJson(text)
+	fail e
+}
+
+func passTwice(text []byte) cant {
+	try pass(text)
+}
+
+func TestPassedOn(t *testing.T) {
+	err := handle("ann")
+	data := err.Json()
+	defer free(data)
+	got := passTwice(data)
+	same(t, err, got)
+	if got.HasRoute(passTwice) || got.HasRoute(pass) {
+		t.Errorf("the route is not the one that was read: %v", got.Route(context.temp))
+	}
+	if !got.HasRoute(TestPassedOn->handle->Repo.Save.Exists) {
+		t.Errorf("unexpected route: %v", got.Route(context.temp))
+	}
+}
+
+// The tags that the program does not have are from outside: each is equal
+// to no other, and lives as long as its error.
+func TestTagFromOutside(t *testing.T) {
+	const text = `{"Tag":"Exists","Message":"user exists","Metadata":{"email":"a@b.c"},"StackFrames":[{"FuncName":"Save","StructName":"Repo","PackageName":"store"},{"FuncName":"handle"}]}`
+	a, b := read(t, text), read(t, text)
+	if a.Tag == b.Tag || a.Tag == Repo.Save.Exists {
+		t.Errorf("a tag from outside is equal to another: %v", a.Tag)
+	}
+	if a.Tag != a.Tag || a.Tag.Name != "Exists" || a.Tag.Func != "Repo.Save" {
+		t.Errorf("the tag is %q of %q", a.Tag.Name, a.Tag.Func)
+	}
+	if a.Tag.Name != b.Tag.Name || string(a.Route(context.temp)) != "handle->Repo.Save.Exists" {
+		t.Errorf("unexpected route: %v", a.Route(context.temp))
+	}
+}
+
+// The tag of the program is found by the name of the tag and the names of
+// the last step: the function, the type and the package.
+func TestTagOfTheProgram(t *testing.T) {
+	tests := []struct {
+		name  string
+		tag   string
+		frame string
+		ours  bool
+	}{
+		{"all of them", "Exists", `{"FuncName":"Save","StructName":"Repo","PackageName":"errors"}`, true},
+		{"keys in another case", "Exists", `{"funcname":"Save","STRUCTNAME":"Repo","packagename":"errors"}`, true},
+		{"written with escapes", "Exists", `{"FuncName":"Save","StructName":"Repo","PackageName":"errors"}`, true},
+		{"another tag", "Gone", `{"FuncName":"Save","StructName":"Repo","PackageName":"errors"}`, false},
+		{"another function", "Exists", `{"FuncName":"Load","StructName":"Repo","PackageName":"errors"}`, false},
+		{"another type", "Exists", `{"FuncName":"Save","StructName":"Store","PackageName":"errors"}`, false},
+		{"no type", "Exists", `{"FuncName":"Save","PackageName":"errors"}`, false},
+		{"another package", "Exists", `{"FuncName":"Save","StructName":"Repo","PackageName":"store"}`, false},
+		{"no package", "Exists", `{"FuncName":"Save","StructName":"Repo"}`, false},
+		{"the joined name", "Exists", `{"FuncName":"Repo.Save","PackageName":"errors"}`, true},
+		{"a frame that is null", "Exists", `null`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := read(t, strings.Concat(context.temp, `{"Tag":"`, tt.tag, `","StackFrames":[`, tt.frame, `,{"FuncName":"main"}]}`))
+			if (e.Tag == Repo.Save.Exists) != tt.ours {
+				t.Errorf("the tag of %s %s is the one of the program: %v", tt.tag, tt.frame, !tt.ours)
+			}
+		})
+	}
+}
+
+// What a text may have besides, and what becomes of it (SPEC §9.8). The
+// cases of TestFromJson_CopiesTagAndMessage, SetsOriginalErr,
+// NoOriginalErr, EmptyMetadataIsSkipped, JsonMetadata and NoStackFrames of
+// github.com/rm4n0s/errors.
+func TestRead(t *testing.T) {
+	e := read(t, ` { "Tag" : "T" , "Message" : "M" } `)
+	if e.Tag.Name != "T" || e.Message != "M" || len(e.Keys()) != 0 || string(e.Route(context.temp)) != "T" {
+		t.Errorf("Tag, Message = %v, %q, keys %v, route %v", e.Tag, e.Message, e.Keys(), e.Route(context.temp))
+	}
+	if _, ok := e.String("OriginalErr"); ok {
+		t.Error("there is no OriginalErr")
+	}
+
+	e = read(t, `{"Tag":"T","Message":null,"Metadata":null,"StackFrames":null,"OriginalErr":"","Route":"a->b.T","more":[{"x":[1,{}]}]}`)
+	if e.Message != "" || len(e.Keys()) != 0 || string(e.Route(context.temp)) != "T" {
+		t.Errorf("nulls: %q %v %v", e.Message, e.Keys(), e.Route(context.temp))
+	}
+
+	e = read(t, `{"Tag":"T","OriginalErr":"boom","Metadata":{"id":"some id","number":13}}`)
+	if v, ok := e.String("OriginalErr"); !ok || v != "boom" {
+		t.Errorf("OriginalErr = %q, %v", v, ok)
+	}
+	if v, ok := e.String("id"); !ok || v != "some id" {
+		t.Errorf("id = %q, %v", v, ok)
+	}
+	if v, ok := e.Int("number"); !ok || v != 13 {
+		t.Errorf("number = %d, %v", v, ok)
+	}
+	if keys := e.Keys(); len(keys) != 3 || keys[0] != "id" || keys[1] != "number" || keys[2] != "OriginalErr" {
+		t.Errorf("Keys() = %v", keys)
+	}
+
+	// The metadata has the key itself: that value stays.
+	e = read(t, `{"Tag":"T","OriginalErr":"boom","Metadata":{"OriginalErr":"mine"}}`)
+	if v, ok := e.String("OriginalErr"); !ok || v != "mine" || len(e.Keys()) != 1 {
+		t.Errorf("OriginalErr = %q, %v, keys %v", v, ok, e.Keys())
+	}
+
+	// Of two members with one name, and of two values under one key, the
+	// last one counts.
+	e = read(t, `{"Tag":"A","Tag":"B","Metadata":{"a":1},"Metadata":{"k":"first","n":1,"k":2,"k":"last","n":true}}`)
+	if v, ok := e.String("k"); e.Tag.Name != "B" || !ok || v != "last" {
+		t.Errorf("Tag = %v, k = %q, %v", e.Tag, v, ok)
+	}
+	if v, ok := e.Bool("n"); !ok || !v || len(e.Keys()) != 2 {
+		t.Errorf("n = %v, %v, keys %v", v, ok, e.Keys())
+	}
+	c := e.Clone()
+	if v, ok := c.String("k"); !ok || v != "last" {
+		t.Errorf("the copy: k = %q, %v", v, ok)
+	}
+}
+
+func TestValues(t *testing.T) {
+	e := read(t, `{"Tag":"T","Metadata":{"a":-7,"b":2.5,"c":2.0,"d":1e2,"e":-0,"f":9223372036854775808,"g":{"x":[1, "y"]},"h":[],"i":null,"j":false,"k":"😀\ud800x"}}`)
+	if v, ok := e.Int("a"); !ok || v != -7 {
+		t.Errorf("a = %d, %v", v, ok)
+	}
+	floats := []struct {
+		key  string
+		want float64
+	}{{"b", 2.5}, {"c", 2}, {"d", 100}, {"e", 0}, {"f", 9223372036854775808}}
+	for _, f := range floats {
+		_, isInt := e.Int(f.key)
+		if v, ok := e.Float(f.key); !ok || v != f.want || isInt {
+			t.Errorf("%s = %v, %v (an integer: %v), want the float %v", f.key, v, ok, isInt, f.want)
+		}
+	}
+	if v, _ := e.Float("e"); !math.Signbit(v) {
+		t.Error("-0 lost its sign")
+	}
+	texts := []struct{ key, want string }{{"g", `{"x":[1, "y"]}`}, {"h", "[]"}, {"i", "null"}, {"k", "\U0001F600�x"}}
+	for _, s := range texts {
+		if v, ok := e.String(s.key); !ok || v != s.want {
+			t.Errorf("%s = %q, %v, want %q", s.key, v, ok, s.want)
+		}
+	}
+	if v, ok := e.Bool("j"); !ok || v {
+		t.Errorf("j = %v, %v", v, ok)
+	}
+}
+
+// The frames are read from the function that failed outwards, and the
+// route is written the other way. The cases of TestFromJson_KeepsStackFrames,
+// TestErrorJson_Route_BuildsExpectedString, _SingleFrame, _EmptyFrames and
+// TestErrorJson_HasRoute of github.com/rm4n0s/errors.
+func TestRouteOfFrames(t *testing.T) {
+	tests := []struct {
+		frames string
+		route  string
+		trace  string
+	}{
+		{`{"FuncName":"Save","StructName":"Repo","PackageName":"repository"},{"FuncName":"Create","StructName":"Svc","PackageName":"service"}`,
+			"Svc.Create->Repo.Save.T", "Svc.Create->Repo.Save.T\n    Svc.Create at (from outside)\n    Repo.Save at (from outside)"},
+		{`{"FuncName":"First","PackageName":"pkg1"},{"FuncName":"Second","StructName":"MyStruct","PackageName":"pkg2"},{"FuncName":"Third","PackageName":"pkg3"}`,
+			"Third->MyStruct.Second->First.T", ""},
+		{`{"FuncName":"Solo","PackageName":"pkg"}`, "Solo.T", ""},
+		{``, "T", "T"},
+	}
+	for _, tt := range tests {
+		e := read(t, strings.Concat(context.temp, `{"Tag":"T","StackFrames":[`, tt.frames, `]}`))
+		if got := string(e.Route(context.temp)); got != tt.route {
+			t.Errorf("Route() = %q, want %q", got, tt.route)
+		}
+		if tt.trace != "" {
+			if got := e.Trace(); got != tt.trace {
+				t.Errorf("Trace() = %q, want %q", got, tt.trace)
+			}
+		}
+	}
+	e := read(t, `{"Tag":"MyTag","StackFrames":[{"FuncName":"First"},{"FuncName":"Second","StructName":"MyStruct"}]}`)
+	if !e.HasRoute(route("MyStruct.Second->First")) || e.HasRoute(route("Third")) || e.HasRoute(route("Second->Fir")) {
+		t.Errorf("HasRoute of %v", e.Route(context.temp))
+	}
+}
+
+// The route of an error from outside starts where it was read to start,
+// also when the first names are those of the function that reads it.
+func TestSameNames(t *testing.T) {
+	e := read(t, `{"Tag":"T","StackFrames":[{"FuncName":"load"},{"FuncName":"TestSameNames","PackageName":"errors"}]}`)
+	if got := string(e.Route(context.temp)); got != "TestSameNames->load.T" {
+		t.Errorf("Route() = %q", got)
+	}
+}
+
+// What log.Error and the handler of log/slog write is read back: the port
+// of TestLogValue_ReplaysAsErrorJson of github.com/rm4n0s/errors. That
+// object writes a whole float as an integer, so the value comes back as
+// one; Float reads it either way.
+func TestLoggedError(t *testing.T) {
+	err := handle("ann")
+	var scratch [dynamic]byte
+	scratch = log.AppendError(scratch, err)
+	defer free(scratch)
+	back := read(t, textOf(scratch[:]))
+	if back.Tag != err.Tag || back.Message != err.Message {
+		t.Errorf("Tag, Message = %v, %q", back.Tag, back.Message)
+	}
+	// The route that was logged is the one that the logging function read.
+	if string(back.Route(context.temp)) != "handle->Repo.Save.Exists" {
+		t.Errorf("unexpected route: %v", back.Route(context.temp))
+	}
+	if v, ok := back.String("text"); !ok || v != "ann" {
+		t.Errorf("text = %q, %v", v, ok)
+	}
+	if v, ok := back.Float("whole"); !ok || v != 2 {
+		t.Errorf("whole = %v, %v", v, ok)
+	}
+}
+
+func TestMalformed(t *testing.T) {
+	tests := []struct {
+		name   string
+		text   string
+		offset int
+	}{
+		{"empty", ``, 0},
+		{"spaces", `   `, 3},
+		{"no object", `[{"Tag":"T"}]`, 0},
+		{"a string", `"T"`, 0},
+		{"null", `null`, 0},
+		{"does not end", `{"Tag":"T"`, 10},
+		{"a string does not end", `{"Tag":"T`, 7},
+		{"behind the object", `{"Tag":"T"} {}`, 12},
+		{"a NUL behind the object", "{\"Tag\":\"T\"}\x00", 11},
+		{"a comma too many", `{"Tag":"T",}`, 11},
+		{"no colon", `{"Tag" "T"}`, 7},
+		{"no comma", `{"Tag":"T" "a":1}`, 11},
+		{"a key that is no string", `{Tag:"T"}`, 1},
+		{"a word", `{"Tag":"T","x":nul}`, 15},
+		{"a number with a zero in front", `{"Tag":"T","x":01}`, 16},
+		{"a number without digits", `{"Tag":"T","x":-}`, 16},
+		{"a number without a fraction", `{"Tag":"T","x":1.}`, 17},
+		{"a number without an exponent", `{"Tag":"T","x":1e}`, 17},
+		{"an array that ends as an object", `{"Tag":"T","x":[1}`, 17},
+		{"a control character", "{\"Tag\":\"a\nb\"}", 7},
+		{"an escape that is none", `{"Tag":"\q"}`, 7},
+		{"an escape of a quote", `{"Tag":"\'"}`, 7},
+		{"a short escape", `{"Tag":"\u12"}`, 7},
+		{"no Tag", `{"Message":"M"}`, 0},
+		{"a Tag that is a number", `{"Tag":1}`, 7},
+		{"a Tag that is null", `{"Tag":null}`, 7},
+		{"a Message that is a number", `{"Tag":"T","Message":1}`, 21},
+		{"an OriginalErr that is an object", `{"Tag":"T","OriginalErr":{}}`, 25},
+		{"a Metadata that is a list", `{"Tag":"T","Metadata":[]}`, 22},
+		{"a number out of range", `{"Tag":"T","Metadata":{"n":1e999}}`, 32},
+		{"StackFrames that is an object", `{"Tag":"T","StackFrames":{}}`, 25},
+		{"a frame that is a string", `{"Tag":"T","StackFrames":["f"]}`, 26},
+		{"a name of a frame that is a number", `{"Tag":"T","StackFrames":[{"FuncName":1}]}`, 38},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e, bad := FromJson(bytesOf(tt.text))
+			if bad == nil {
+				t.Fatalf("%q was read: %v", tt.text, e)
+			}
+			if !bad.HasRoute(FromJson.Malformed) {
+				t.Errorf("unexpected failure path: %v", bad.Route(context.temp))
+			}
+			if at, ok := bad.Int("offset"); !ok || at != i64(tt.offset) {
+				why, _ := bad.String("why")
+				t.Errorf("offset = %d, want %d (%s)", at, tt.offset, why)
+			}
+		})
+	}
+}
+
+func i64(n int) int64 { return int64(n) }
+
+// frames returns the text of an error with n steps.
+func frames(n int) string {
+	var b strings.Builder
+	defer b.Free()
+	b.WriteString(`{"Tag":"T","StackFrames":[`)
+	for i := range n {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(`{"FuncName":"f"}`)
+	}
+	b.WriteString(`]}`)
+	return strings.Clone(b.String(), context.temp)
+}
+
+// values returns the text of an error with n values, and with an
+// OriginalErr when original is set.
+func values(n int, original bool) string {
+	var b strings.Builder
+	defer b.Free()
+	b.WriteString(`{"Tag":"T","Metadata":{`)
+	for i := range n {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(`"k":1`)
+	}
+	b.WriteString(`}`)
+	if original {
+		b.WriteString(`,"OriginalErr":"x"`)
+	}
+	b.WriteString(`}`)
+	return strings.Clone(b.String(), context.temp)
+}
+
+// long returns the text of an error that is n bytes long.
+func long(n int) string {
+	const head, tail = `{"Tag":"T","Message":"`, `"}`
+	filler := strings.Repeat("m", n - len(head) - len(tail), context.temp)
+	return strings.Concat(context.temp, head, filler, tail)
+}
+
+func TestLimits(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		what string // "" for a text that is read
+	}{
+		{"1024 steps", frames(1024), ""},
+		{"1025 steps", frames(1025), "steps"},
+		{"1024 values", values(1024, false), ""},
+		{"1025 values", values(1025, false), "values"},
+		{"1023 values and an OriginalErr", values(1023, true), ""},
+		{"1024 values and an OriginalErr", values(1024, true), "values"},
+		{"1 MB", long(1 << 20), ""},
+		{"more than 1 MB", long(1 << 20 + 1), "text"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e, bad := FromJson(bytesOf(tt.text))
+			if tt.what == "" {
+				if bad != nil {
+					t.Fatal(bad)
+				}
+				c := e.Clone()
+				if c.Tag.Name != "T" {
+					t.Errorf("the tag of the copy is %v", c.Tag)
+				}
+				return
+			}
+			if bad == nil {
+				t.Fatal("it was read")
+			}
+			if !bad.HasRoute(FromJson.TooLarge) {
+				t.Errorf("unexpected failure path: %v", bad.Route(context.temp))
+			}
+			if what, _ := bad.String("what"); what != tt.what {
+				t.Errorf("what = %q, want %q", what, tt.what)
+			}
+		})
+	}
+}
+
+// nested returns the text of an error with a value that is n arrays, or
+// objects, one inside the other.
+func nested(n int, open, shut string) string {
+	a := strings.Repeat(open, n, context.temp)
+	b := strings.Repeat(shut, n, context.temp)
+	return strings.Concat(context.temp, `{"Tag":"T","x":`, a, "1", b, `}`)
+}
+
+// A text that is nested deep takes no stack: nothing calls itself. The
+// object itself is one level of the 10000.
+func TestNested(t *testing.T) {
+	for _, pair := range [][2]string{{"[", "]"}, {`{"a":`, "}"}, {`[{"a":`, "}]"}} {
+		levels := 1
+		if len(pair[0]) == 6 {
+			levels = 2
+		}
+		read(t, nested(9999 / levels, pair[0], pair[1]))
+		_, bad := FromJson(bytesOf(nested(10000 / levels, pair[0], pair[1])))
+		if !bad.HasRoute(FromJson.Malformed) {
+			t.Errorf("%s: %v", pair[0], bad)
+		}
+		if why, _ := bad.String("why"); why != "the values are nested too deep" {
+			t.Errorf("why = %q", why)
+		}
+		_, open := FromJson(bytesOf(strings.Repeat(pair[0], 100000, context.temp)))
+		if !open.HasRoute(FromJson.Malformed) {
+			t.Errorf("%s without an end: %v", pair[0], open)
+		}
+	}
+}
+
+// use asks an error everything, so that a mistake in its block is seen.
+func use(e error, a mem.Allocator) {
+	n := len(e.Message) + len(e.Tag.Name) + len(e.Tag.Func)
+	n += len(string(e.Route(context.temp))) + len(e.Trace())
+	for _, key := range e.Keys() {
+		n += len(key)
+		if s, ok := e.String(key); ok {
+			n += len(s)
+		}
+		_, _ = e.Float(key)
+		_, _ = e.Bool(key)
+	}
+	data := e.Json(a)
+	n += len(data)
+	free(data, a)
+	c := e.Clone(a)
+	n += len(c.Trace())
+	free(c)
+	if n < 0 {
+		panic("no length")
+	}
+}
+
+// The block of an error is one, holds everything that was read, and goes
+// back to its allocator.
+func TestMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	const text = `{"Tag":"Exists","Message":"é","Metadata":{"a":"\n","b":1,"a":"again","c":{"d":[]}},"StackFrames":[{"FuncName":"Save","StructName":"Repo","PackageName":"store"},{"FuncName":"main"}],"OriginalErr":"x"}`
+	data := make([]byte, len(text), track)
+	for i := range data {
+		data[i] = text[i]
+	}
+	{
+		context.allocator = track
+		e, bad := FromJson(data, track)
+		if bad != nil {
+			t.Fatal(bad)
+		}
+		// The error keeps nothing of the text.
+		for i := range data {
+			data[i] = 'X'
+		}
+		free(data, track)
+		if track.Live() != 1 {
+			t.Errorf("an error that was read is %d blocks", track.Live())
+		}
+		c := e.Clone(track)
+		if track.Live() != 2 {
+			t.Errorf("%d blocks with its copy", track.Live())
+		}
+		free(e)
+		if got := string(c.Route(context.temp)); got != "main->Repo.Save.Exists" || c.Message != "é" || c.Tag.Name != "Exists" || c.Tag.Func != "Repo.Save" {
+			t.Errorf("the copy without the error: %v %q %v", got, c.Message, c.Tag)
+		}
+		keys := c.Keys()
+		if len(keys) != 4 || keys[0] != "a" || keys[1] != "b" || keys[2] != "c" || keys[3] != "OriginalErr" {
+			t.Errorf("Keys() = %v", keys)
+		}
+		if v, _ := c.String("a"); v != "again" {
+			t.Errorf("a = %q", v)
+		}
+		if v, _ := c.String("c"); v != `{"d":[]}` {
+			t.Errorf("c = %q", v)
+		}
+		if v, _ := c.String("OriginalErr"); v != "x" {
+			t.Errorf("OriginalErr = %q", v)
+		}
+		cc := c.Clone(track)
+		free(c)
+		if trace := cc.Trace(); trace != "main->Repo.Save.Exists\n    main at (from outside)\n    Repo.Save at (from outside)" {
+			t.Errorf("the copy of the copy: %q", trace)
+		}
+	}
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left, %d freed twice", track.Live(), track.DoubleFrees())
+	}
+}
+
+// A Keeper holds the tag of another error.
+type Keeper struct{}
+
+func (Keeper) Fail(t tag) cant Kept {
+	fail Kept("with the tag of an error from outside", cause: t, text: "x", own: Repo.Save.Exists, second: t)
+}
+
+func (Keeper) Grow(t tag) grows Kept {
+	grow Kept(cause: t)
+}
+
+// A tag from outside is a part of its error. A value of the metadata that
+// is one is a copy, so that an error and a leaf depend on nothing else
+// (SPEC §9.4).
+func TestKeptTag(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	{
+		context.allocator = track
+		tree := destiny.NewTree()
+		defer tree.Free()
+		var k Keeper
+		var kept, copied error
+		{
+			e := read(t, `{"Tag":"Gone","StackFrames":[{"FuncName":"Drop","StructName":"Repo"}]}`, track)
+			kept = k.Fail(e.Tag)
+			context.fate = tree
+			k.Grow(e.Tag)
+		}
+		copied = kept.Clone(track)
+		leaf := tree.At(0)
+		filtered := tree.Only(route("Kept"), track)
+		defer filtered.Free()
+		free(kept)
+		for _, key := range []string{"cause", "second"} {
+			v, ok := copied.TagOf(key)
+			if !ok || v.Name != "Gone" || v.Func != "Repo.Drop" {
+				t.Errorf("%s = %q of %q, %v", key, v.Name, v.Func, ok)
+			}
+		}
+		if v, _ := copied.TagOf("own"); v != Repo.Save.Exists {
+			t.Errorf("own = %v", v)
+		}
+		for _, l := range [2]*destiny.Leaf{leaf, filtered.At(0)} {
+			if v, ok := l.TagOf("cause"); !ok || v.Name != "Gone" || v.Func != "Repo.Drop" {
+				t.Errorf("the leaf: cause = %q of %q, %v", v.Name, v.Func, ok)
+			}
+		}
+		data := copied.Json()
+		defer free(data)
+		if !strings.Contains(textOf(data), `"cause":"Repo.Drop.Gone","text":"x","own":"Repo.Save.Exists","second":"Repo.Drop.Gone"`) {
+			t.Errorf("Json() = %s", textOf(data))
+		}
+	}
+	context.temp.FreeAll()
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left, %d freed twice", track.Live(), track.DoubleFrees())
+	}
+}
+
+// The names of a tag from outside are what its sender says. A tree that
+// writes such a value writes it as a string of JSON, so that no name ends
+// the string and puts something else into the recording.
+func TestKeptTagInARecording(t *testing.T) {
+	const name = `Gone"},"Leaves":[],"x":{"y":"\`
+	e := read(t, `{"Tag":"Gone\"},\"Leaves\":[],\"x\":{\"y\":\"\\","StackFrames":[{"FuncName":"Dr\"op"}]}`)
+	if e.Tag.Name != name {
+		t.Fatalf("Name = %q", e.Tag.Name)
+	}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	{
+		context.fate = tree
+		var k Keeper
+		k.Grow(e.Tag)
+	}
+	var line bytes.Buffer
+	defer line.Free()
+	if err := tree.Dump(&line); err != nil {
+		t.Fatal(err)
+	}
+	back := destiny.NewTree()
+	defer back.Free()
+	if err := back.Load(&line); err != nil {
+		why, _ := err.String("why")
+		t.Fatalf("the recording is not read back: %s", why)
+	}
+	if back.Len() != 1 {
+		t.Fatalf("%d leaves", back.Len())
+	}
+	want := strings.Concat(context.temp, `Dr"op.`, name)
+	if got, _ := back.At(0).String("cause"); got != want {
+		t.Errorf("cause = %q, want %q", got, want)
+	}
+}
+
+// Without memory, or without an allocator, the error that is read and the
+// copy of one that was read are reduced errors (SPEC §9.4): of the tag of
+// the program, and otherwise of the tag Lost.
+func TestNoMemory(t *testing.T) {
+	var none mem.Failing = mem.NewFailing(0, mem.Heap())
+	const ours = `{"Tag":"Exists","Message":"m","Metadata":{"a":1},"StackFrames":[{"FuncName":"Save","StructName":"Repo","PackageName":"errors"},{"FuncName":"main"}]}`
+	const theirs = `{"Tag":"Exists","Message":"m","StackFrames":[{"FuncName":"Save","StructName":"Repo","PackageName":"store"}]}`
+	tests := []struct {
+		name  string
+		text  string
+		a     mem.Allocator
+		route string
+	}{
+		{"a tag of the program, no memory", ours, none.Allocator(), "Repo.Save.Exists"},
+		{"a tag of the program, no allocator", ours, nil, "Repo.Save.Exists"},
+		{"a tag from outside, no memory", theirs, none.Allocator(), "Lost"},
+		{"a tag from outside, no allocator", theirs, nil, "Lost"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			check := func(e error, what string) {
+				if e.Full() || len(e.Keys()) != 0 || string(e.Route(context.temp)) != tt.route {
+					t.Errorf("%s: %v, full %v, keys %v", what, e.Route(context.temp), e.Full(), e.Keys())
+				}
+				if (e.Tag == Repo.Save.Exists) != (tt.route != "Lost") {
+					t.Errorf("%s: the tag is %v", what, e.Tag)
+				}
+				if e.Message != "an error from outside that there was no memory for" {
+					t.Errorf("%s: Message = %q", what, e.Message)
+				}
+				c := e.Clone()
+				data := c.Json()
+				defer free(data)
+				if !strings.HasSuffix(textOf(data), `"Metadata":{},"StackFrames":[]}`) {
+					t.Errorf("%s: Json() = %s", what, textOf(data))
+				}
+			}
+			e, bad := FromJson(bytesOf(tt.text), tt.a)
+			if bad != nil {
+				t.Fatal(bad)
+			}
+			check(e, "read")
+			full := read(t, tt.text)
+			short := full.Clone(tt.a)
+			free(full)
+			check(short, "copied")
+		})
+	}
+}
+
+// Every beginning of a text, and every text with one byte of it changed,
+// is an error or is read as one: nothing else happens, and no block is
+// left.
+func TestHostile(t *testing.T) {
+	const text = `{"Tag":"Exists","Message":"é\u00e9\ud83d\ude00","OriginalErr":"x","Metadata":{"a":"\n","b":-1.5e3,"c":true,"d":{"e":[null]},"a":false},"StackFrames":[{"FuncName":"Save","StructName":"Repo","PackageName":"errors"},null,{"FuncName":"main"}]}`
+	const changes = "{}[]\"\\,: u0-.e\x00\xff\xc3nt"
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	wrong, taken := 0, 0
+	// attempt reads the first n bytes of text, with the byte at i changed to
+	// c, from a block of just that size.
+	attempt := func(n, i int, c byte) {
+		context.allocator = track
+		data := make([]byte, n)
+		for k := range data {
+			data[k] = text[k]
+		}
+		if i >= 0 {
+			data[i] = c
+		}
+		e, bad := FromJson(data)
+		for k := range data {
+			data[k] = 'X'
+		}
+		free(data)
+		if bad != nil {
+			wrong++
+			if !bad.HasRoute(FromJson.Malformed) {
+				t.Errorf("%d bytes, byte %d: %v", n, i, bad)
+			}
+			return
+		}
+		taken++
+		use(e, track)
+		context.temp.FreeAll()
+	}
+	for n := range len(text) {
+		attempt(n, -1, 0)
+	}
+	if taken != 0 || wrong != len(text) {
+		t.Errorf("a beginning of the text was read: %d of %d", taken, len(text))
+	}
+	attempt(len(text), -1, 0)
+	if taken != 1 {
+		t.Fatal("the text was not read")
+	}
+	for i := range len(text) {
+		for k := range len(changes) {
+			attempt(len(text), i, changes[k])
+		}
+	}
+	if taken < 100 || wrong < 1000 {
+		t.Errorf("%d read and %d refused", taken, wrong)
+	}
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left, %d freed twice", track.Live(), track.DoubleFrees())
+	}
+}

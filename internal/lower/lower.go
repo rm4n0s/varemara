@@ -183,6 +183,7 @@ type lowerer struct {
 	shapes     bool             // the program reaches a function of a package that walks values: the types get their shapes (shape.go)
 	grow       *Func            // destiny.growLeaf, once a grow statement was lowered (grow.go)
 	printFloat *Func            // strconv.printFloat, once a float was printed (print.go)
+	writeJSON  *Func            // errjson.write, once the JSON of an error was asked for (errjson.go)
 	iface      ifaceState       // the descriptions of types and the Itabs
 
 	// The package being lowered.
@@ -1294,7 +1295,9 @@ func (l *lowerer) start() {
 	for _, init := range l.prog.Inits {
 		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: init}, Args: []Expr{ctx}})
 	}
-	if list := l.testTags(); list != nil {
+	list := l.testTags()
+	l.writeOutsideTags() // behind testTags, which names tags too
+	if list != nil {
 		set := l.runtimeFunc("setTestTags", nil, RawPtr, IntType)
 		if l.err != nil {
 			return

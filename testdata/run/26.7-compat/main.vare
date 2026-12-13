@@ -1,0 +1,203 @@
+// Errors as JSON between Varemara and the Go package
+// github.com/rm4n0s/errors (step 26.7, SPEC §9.8). go_errors.vare has
+// what that package writes, and the program reads it; the program writes
+// errors of its own, and the test of internal/errorscompat hands them to
+// the Go package. Both print what each error answers, and must agree. The
+// functions have the names of the ones in the Go program, so that the tags
+// of its errors are found here.
+package main
+
+import (
+	"errors"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"thread"
+)
+
+type Repo struct{}
+
+func (r *Repo) Save(email string) cant Exists {
+	fail Exists("user exists", email: email, rows: 3, share: 2.5, ok: true)
+}
+
+type Service struct{ repo Repo }
+
+func (s Service) Create(email string) cant {
+	try s.repo.Save(email)
+}
+
+func handle(email string) cant {
+	var s Service
+	try s.Create(email)
+}
+
+func load(path string) cant Read {
+	var zero float64
+	fail Read("unexpected EOF", path: path, size: 1 << 40, below: -7, whole: 2.0, part: -0.25, big: 1e21, tiny: 1e-7,
+		none: zero / zero, up: math.Inf(1), empty: "", tag: Repo.Save.Exists, no: false)
+}
+
+func parse(text string) cant Bad {
+	fail Bad("cannot parse \"x\\ty\"")
+}
+
+func nested() cant Deep {
+	fail Deep("values that metadata cannot hold", controls: "\x00\b\f\n\r\t\x1f\x7f", wide: "é \U0001F600", bytes: "\xff")
+}
+
+func closure() cant {
+	check := func() cant Inner {
+		fail Inner("inside a literal")
+	}
+	try check()
+}
+
+type Stack[T any] struct{ n int }
+
+func (s *Stack[T]) Pop() cant Empty {
+	fail Empty("nothing to pop", n: s.n)
+}
+
+func popped() cant {
+	var s Stack[int]
+	try s.Pop()
+}
+
+func pursue() cant Lost {
+	branch("Chasing")
+	fail Lost("the thief is gone")
+}
+
+type job struct{}
+
+func (j *job) Run() cant {
+	try handle("async@b.c")
+}
+
+func worker() cant {
+	var j job
+	t := try thread.Start(j.Run)
+	fail t.Join()
+}
+
+var routes = [...]string{
+	"handle->Service.Create->Repo.Save.Exists",
+	"Service.Create->Repo.Save",
+	"Repo.Save",
+	"->Repo.Save.",
+	"Repo.Load",
+	"Exists",
+	"load.Read",
+	"parse.Bad",
+	"worker",
+}
+
+// answer prints what the error says, as internal/errorscompat/gen does.
+func answer(e error) {
+	println("error", e.Tag.Name, strconv.Quote(e.Message, context.temp))
+	println("  route", e.Route())
+	keys := slices.Clone(e.Keys(), context.temp)
+	slices.Sort(keys)
+	for _, key := range keys {
+		if v, ok := e.Bool(key); ok {
+			println(" ", key, v)
+		}
+		if v, ok := e.Int(key); ok {
+			println(" ", key, v)
+		} else if v, ok := e.Float(key); ok {
+			println(" ", key, strconv.FormatFloat(v, 'f', -1, 64, context.temp))
+		}
+		if v, ok := e.String(key); ok {
+			println(" ", key, strconv.Quote(v, context.temp))
+		}
+	}
+	for _, r := range routes {
+		println("  has", r, e.HasRoute(route(r)))
+	}
+}
+
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), context.temp)
+	for i := range b {
+		b[i] = s[i]
+	}
+	return b
+}
+
+func written(which int) error {
+	switch which {
+	case 0:
+		e := handle("a@b.c\n\"<>&\\ é 漢")
+		return e
+	case 1:
+		e := load("/etc/x")
+		return e
+	case 2:
+		e := parse("x\ty")
+		return e
+	case 3:
+		e := nested()
+		return e
+	case 4:
+		e := closure()
+		return e
+	case 5:
+		e := popped()
+		return e
+	case 6:
+		e := pursue()
+		return e
+	}
+	e := worker()
+	return e
+}
+
+const count = 8
+
+func main() {
+	println("== written")
+	for i := range count {
+		err := written(i)
+		println(strings.FromBytes(err.Json(context.temp), context.temp))
+	}
+	println("== the answers to what was written")
+	for i := range count {
+		err := written(i)
+		back, bad := errors.FromJson(err.Json(context.temp))
+		if bad != nil {
+			println(bad)
+			continue
+		}
+		answer(back)
+	}
+	println("== the answers to what Go wrote")
+	for _, line := range goErrors {
+		back, bad := errors.FromJson(bytesOf(line))
+		if bad != nil {
+			println(bad)
+			continue
+		}
+		answer(back)
+	}
+	println("== the tags that the program has")
+	// The tag of a function literal is one that no case can name: it is
+	// compared with that of an error of this program.
+	inner := closure()
+	for _, line := range goErrors {
+		back, _ := errors.FromJson(bytesOf(line))
+		switch back {
+		case Repo.Save.Exists:
+			println("Repo.Save.Exists")
+		case load.Read:
+			println("load.Read")
+		case parse.Bad:
+			println("parse.Bad")
+		case nested.Deep:
+			println("nested.Deep")
+		default:
+			println("the tag of the literal:", back.Tag, back.Tag == inner.Tag)
+		}
+	}
+}

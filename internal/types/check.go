@@ -100,6 +100,11 @@ type Info struct {
 	// the float (SPEC §4.4), whether a package imports it or not.
 	PrintsFloat source.Pos
 
+	// WritesErrorJSON is where the package first calls the method Json of
+	// an error (SPEC §9.8): a program that does has the package that
+	// writes the text.
+	WritesErrorJSON source.Pos
+
 	// ErrorCalls has the calls of functions that can fail whose error is
 	// one of their values, the last: the right side of "v, err := f()"
 	// (SPEC §9.1). A call of such a function that is not here stands

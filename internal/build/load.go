@@ -238,35 +238,57 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	return order, nil
 }
 
-// floats gives a program that writes a float with print or println the
-// package that formats it (lower.StrconvPath, SPEC §4.4), when nothing
-// of the program imports that package: it loads and checks the package
-// and what it imports, and returns the packages of the program with the
-// new ones in their place: after the runtime, which stays first, and
-// after the packages of the program that they import. Whether a package
-// prints a float is known when it is checked, so this comes last; a
-// program that prints none does not pay for the package.
+// floats gives a program the packages of the library that the compiler
+// calls without an import of the program: the one that formats a float,
+// for a program that writes one with print or println (lower.StrconvPath,
+// SPEC §4.4), and the one that writes an error as JSON, for a program that
+// calls the method Json of an error (lower.ErrJSONPath, SPEC §9.8).
+// Whether a package does either is known when it is checked, so this
+// comes last; a program that does neither does not pay for them.
 //
-// A program with a mistake is returned as it is. A library without the
-// package is a diagnostic at the first float that is printed.
+// A program with a mistake is returned as it is. A library without one of
+// the packages is a diagnostic at the first use that needs it.
 func (ld *loader) floats(runtime *Package, before int) ([]*Package, error) {
 	if ld.syntaxErrors || ld.diags.Len() != before || runtime == nil {
 		return ld.order, nil
 	}
-	at := source.NoPos
+	printed, written := source.NoPos, source.NoPos
 	for _, p := range ld.order {
-		if p.Result != nil && p.Result.Info != nil && p.Result.Info.PrintsFloat.IsValid() {
-			at = p.Result.Info.PrintsFloat
-			break
+		if p.Result == nil || p.Result.Info == nil {
+			continue
+		}
+		if !printed.IsValid() {
+			printed = p.Result.Info.PrintsFloat
+		}
+		if !written.IsValid() {
+			written = p.Result.Info.WritesErrorJSON
 		}
 	}
-	if _, seen := ld.pkgs[lower.StrconvPath]; !at.IsValid() || seen {
-		return ld.order, nil
+	// The writer of JSON imports the formatter of floats, so it comes
+	// first: what it brought is not loaded again.
+	for _, need := range []struct {
+		path string
+		at   source.Pos
+	}{{lower.ErrJSONPath, written}, {lower.StrconvPath, printed}} {
+		if _, seen := ld.pkgs[need.path]; !need.at.IsValid() || seen {
+			continue
+		}
+		if err := ld.also(runtime, need.path, need.at); err != nil {
+			return nil, err
+		}
 	}
+	return ld.order, nil
+}
+
+// also loads and checks the package with the import path, which nothing
+// of the program imports, and what it imports, and puts the new packages
+// in their place among those of the program: after the runtime, which
+// stays first, and after the packages of the program that they import.
+func (ld *loader) also(runtime *Package, path string, at source.Pos) error {
 	ld.timings.start(StageParse)
 	n := len(ld.order)
-	if _, err := ld.load(lower.StrconvPath, at, runtime); err != nil {
-		return nil, err
+	if _, err := ld.load(path, at, runtime); err != nil {
+		return err
 	}
 	added := append([]*Package{}, ld.order[n:]...)
 	for _, p := range added {
@@ -291,7 +313,7 @@ func (ld *loader) floats(runtime *Package, before int) ([]*Package, error) {
 	order = append(order, added...)
 	order = append(order, ld.order[after:n]...)
 	ld.order = order
-	return ld.order, nil
+	return nil
 }
 
 // check runs the checker over the package p, once: with what it imports,

@@ -1,0 +1,22 @@
+package repo
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestFromOutside(t *testing.T) {
+	const text = `{"Tag":"Missing","StackFrames":[{"FuncName":"Load","PackageName":"26.7-ledger"}]}`
+	data := make([]byte, len(text))
+	defer free(data)
+	for i := range data {
+		data[i] = text[i]
+	}
+	err, bad := errors.FromJson(data)
+	if bad != nil {
+		t.Fatal(bad)
+	}
+	if err.Tag != Load.Missing || !err.HasRoute(Load.Missing) {
+		t.Errorf("the error that was read: %v", err)
+	}
+}

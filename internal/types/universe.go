@@ -60,6 +60,7 @@ const (
 	builtinErrHasRoute
 	builtinErrTrace
 	builtinErrFull
+	builtinErrJSON
 
 	// Every function of the package simd and every method of a vector
 	// (SPEC §5.4): the Builtin says which (vector.go).
@@ -114,6 +115,7 @@ var builtins = [...]struct {
 	builtinErrHasRoute: {name: "HasRoute", step: "7.4", method: true},
 	builtinErrTrace:    {name: "Trace", step: "7.4", method: true},
 	builtinErrFull:     {name: "Full", step: "7.4", method: true},
+	builtinErrJSON:     {name: "Json", step: "26.7", method: true},
 
 	builtinVector: {name: "a function of simd", step: "24.1", method: true},
 }

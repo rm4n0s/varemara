@@ -1,0 +1,212 @@
+== written
+{"Tag":"Exists","Message":"user exists","Metadata":{"email":"a@b.c\n\"\u003c\u003e\u0026\\ é 漢","rows":3,"share":2.5,"ok":true},"StackFrames":[{"FuncName":"Save","StructName":"Repo","PackageName":"main"},{"FuncName":"Create","StructName":"Service","PackageName":"main"},{"FuncName":"handle","PackageName":"main"},{"FuncName":"written","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+{"Tag":"Read","Message":"unexpected EOF","Metadata":{"path":"/etc/x","size":1099511627776,"below":-7,"whole":2.0,"part":-0.25,"big":1e+21,"tiny":1e-7,"none":"NaN","up":"+Inf","empty":"","tag":"Repo.Save.Exists","no":false},"StackFrames":[{"FuncName":"load","PackageName":"main"},{"FuncName":"written","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+{"Tag":"Bad","Message":"cannot parse \"x\\ty\"","Metadata":{},"StackFrames":[{"FuncName":"parse","PackageName":"main"},{"FuncName":"written","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+{"Tag":"Deep","Message":"values that metadata cannot hold","Metadata":{"controls":"\u0000\b\f\n\r\t\u001f","wide":"é\u2028😀","bytes":"\ufffd"},"StackFrames":[{"FuncName":"nested","PackageName":"main"},{"FuncName":"written","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+{"Tag":"Inner","Message":"inside a literal","Metadata":{},"StackFrames":[{"FuncName":"closure.func1","PackageName":"main"},{"FuncName":"closure","PackageName":"main"},{"FuncName":"written","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+{"Tag":"Empty","Message":"nothing to pop","Metadata":{"n":0},"StackFrames":[{"FuncName":"Pop","StructName":"Stack","PackageName":"main"},{"FuncName":"popped","PackageName":"main"},{"FuncName":"written","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+{"Tag":"Lost","Message":"the thief is gone","Metadata":{},"StackFrames":[{"FuncName":"Chasing"},{"FuncName":"written","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+{"Tag":"Exists","Message":"user exists","Metadata":{"email":"async@b.c","rows":3,"share":2.5,"ok":true},"StackFrames":[{"FuncName":"Save","StructName":"Repo","PackageName":"main"},{"FuncName":"Create","StructName":"Service","PackageName":"main"},{"FuncName":"handle","PackageName":"main"},{"FuncName":"Run","StructName":"job","PackageName":"main"},{"FuncName":"worker","PackageName":"main"},{"FuncName":"written","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+== the answers to what was written
+error Exists "user exists"
+  route main->written->handle->Service.Create->Repo.Save.Exists
+  email "a@b.c\n\"<>&\\ é 漢"
+  ok true
+  rows 3
+  share 2.5
+  has handle->Service.Create->Repo.Save.Exists true
+  has Service.Create->Repo.Save true
+  has Repo.Save true
+  has ->Repo.Save. true
+  has Repo.Load false
+  has Exists true
+  has load.Read false
+  has parse.Bad false
+  has worker false
+error Read "unexpected EOF"
+  route main->written->load.Read
+  below -7
+  big 1000000000000000000000
+  empty ""
+  no false
+  none "NaN"
+  part -0.25
+  path "/etc/x"
+  size 1099511627776
+  tag "Repo.Save.Exists"
+  tiny 0.0000001
+  up "+Inf"
+  whole 2
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read true
+  has parse.Bad false
+  has worker false
+error Bad "cannot parse \"x\\ty\""
+  route main->written->parse.Bad
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read false
+  has parse.Bad true
+  has worker false
+error Deep "values that metadata cannot hold"
+  route main->written->nested.Deep
+  bytes "�"
+  controls "\x00\b\f\n\r\t\x1f\x7f"
+  wide "é\u2028😀"
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read false
+  has parse.Bad false
+  has worker false
+error Inner "inside a literal"
+  route main->written->closure->closure.func1.Inner
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read false
+  has parse.Bad false
+  has worker false
+error Empty "nothing to pop"
+  route main->written->popped->Stack.Pop.Empty
+  n 0
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read false
+  has parse.Bad false
+  has worker false
+error Lost "the thief is gone"
+  route main->written->Chasing.Lost
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read false
+  has parse.Bad false
+  has worker false
+error Exists "user exists"
+  route main->written->worker->job.Run->handle->Service.Create->Repo.Save.Exists
+  email "async@b.c"
+  ok true
+  rows 3
+  share 2.5
+  has handle->Service.Create->Repo.Save.Exists true
+  has Service.Create->Repo.Save true
+  has Repo.Save true
+  has ->Repo.Save. true
+  has Repo.Load false
+  has Exists true
+  has load.Read false
+  has parse.Bad false
+  has worker true
+== the answers to what Go wrote
+error Exists "user exists"
+  route handle->Service.Create->Repo.Save.Exists
+  email "a@b.c\n\"<>&\\ é 漢"
+  ok true
+  rows 3
+  share 2.5
+  has handle->Service.Create->Repo.Save.Exists true
+  has Service.Create->Repo.Save true
+  has Repo.Save true
+  has ->Repo.Save. true
+  has Repo.Load false
+  has Exists true
+  has load.Read false
+  has parse.Bad false
+  has worker false
+error Read "unexpected EOF"
+  route load.Read
+  OriginalErr "unexpected EOF"
+  below -7
+  path "/etc/x"
+  size 1099511627776
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read true
+  has parse.Bad false
+  has worker false
+error Bad "cannot parse \"x\\ty\""
+  route parse.Bad
+  OriginalErr "cannot parse \"x\\ty\""
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read false
+  has parse.Bad true
+  has worker false
+error Deep "values that metadata cannot hold"
+  route nested.Deep
+  list "[\"x\\u003cy\\u003e\\u0026\",\"é\\u2028\"]"
+  nothing "null"
+  object "{\"a\":null,\"b\":[1,2]}"
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read false
+  has parse.Bad false
+  has worker false
+error Inner "inside a literal"
+  route closure->closure.func1.Inner
+  has handle->Service.Create->Repo.Save.Exists false
+  has Service.Create->Repo.Save false
+  has Repo.Save false
+  has ->Repo.Save. false
+  has Repo.Load false
+  has Exists false
+  has load.Read false
+  has parse.Bad false
+  has worker false
+error Exists "user exists"
+  route worker->worker.func1->handle->Service.Create->Repo.Save.Exists
+  email "async@b.c"
+  ok true
+  rows 3
+  share 2.5
+  has handle->Service.Create->Repo.Save.Exists true
+  has Service.Create->Repo.Save true
+  has Repo.Save true
+  has ->Repo.Save. true
+  has Repo.Load false
+  has Exists true
+  has load.Read false
+  has parse.Bad false
+  has worker true
+== the tags that the program has
+Repo.Save.Exists
+load.Read
+parse.Bad
+nested.Deep
+the tag of the literal: closure.func1.Inner true
+Repo.Save.Exists

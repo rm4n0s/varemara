@@ -1,0 +1,5 @@
+// Package fake is of Varemara's own, and has one function that the Go
+// package of the name does not have.
+package fake
+
+func Other() {}

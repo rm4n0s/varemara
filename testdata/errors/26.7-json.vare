@@ -1,0 +1,26 @@
+// err.Json() is a method of an error as Route is (step 26.7, SPEC §9.8):
+// it takes an allocator or nothing, it is called and is no value, and
+// what it gives is bytes. The parts of an error are for the standard
+// library: a program makes an error with fail.
+package main
+
+import (
+	"runtime"
+)
+
+func open() cant Missing {
+	fail Missing("no such thing")
+}
+
+func main() {
+	err := open()
+	var text string = err.Json()      // ERROR "cannot use err.Json() (value of type []byte) as string value"
+	data := err.Json(1)               // ERROR "cannot use 1"
+	two := err.Json(nil, nil)         // ERROR "too many arguments"
+	f := err.Json                     // ERROR "must be called"
+	var o runtime.OutsideError        // ERROR "runtime.OutsideError is for the standard library: a program makes an error with fail"
+	_ = runtime.NewOutsideError       // ERROR "runtime.NewOutsideError is for the standard library"
+	_ = runtime.NoMemoryOutsideError  // ERROR "runtime.NoMemoryOutsideError is for the standard library"
+	_ = runtime.ErrorRecordSteps      // ERROR "runtime.ErrorRecordSteps is for the standard library"
+	println(text, data, two, f, o)
+}

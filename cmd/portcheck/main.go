@@ -20,6 +20,10 @@
 //     comment of Go and does not go on with the line "Ported to Varemara
 //     from Go <version>, <path>." (SPEC §17.1), its test files included.
 //
+// A package whose row in the table of std/README.md says "Varemara's own"
+// in the column "From" has no port of Go behind it, also when Go has a
+// package of the name (errors): only the last of the three is looked at.
+//
 // With -count it prints one line instead, for the table of
 // std/README.md: how many exported names the Go package has, how many
 // of them are in the Varemara package, how many its PORT.md names as
@@ -147,9 +151,17 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 	if *tags != "" {
 		buildTags = strings.Split(*tags, ",")
 	}
-	goNames, err := goPackage(goPath(*goDir, path), buildTags)
+	// A package of Varemara's own that has a name of Go's is no port of
+	// it: nothing of Go is compared with it.
+	own, err := ownPackage(*stdDir, path)
 	if err != nil {
 		return exitError, err
+	}
+	var goNames map[string]name
+	if !own {
+		if goNames, err = goPackage(goPath(*goDir, path), buildTags); err != nil {
+			return exitError, err
+		}
 	}
 	dir := filepath.Join(*stdDir, filepath.FromSlash(path))
 	set := source.NewSet()
@@ -204,6 +216,12 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 		if !noted(port, n) {
 			fmt.Fprintf(&out, "allocates: %s returns %s in Go, and here it has no parameter of the type mem.Allocator and no \"does not allocate\" note in PORT.md\n", n, g.allocates)
 		}
+	}
+	if *count && own {
+		if _, err := fmt.Fprintf(stdout, "%s: Varemara's own, compared with nothing\n", path); err != nil {
+			return exitError, errors.NewErr(tagOutputWriteFailed, err)
+		}
+		return exitOK, nil
 	}
 	if *count {
 		line := fmt.Sprintf("%s: %d exported names in Go, %d here, %d named in PORT.md, %d missing\n", path, len(sorted), here, leftOut, missing)
@@ -562,4 +580,5 @@ const (
 	tagPackageHasMistakes  = "PackageHasMistakes"
 	tagPortFileReadFailed  = "PortFileReadFailed"
 	tagOutputWriteFailed   = "OutputWriteFailed"
+	tagReadmeReadFailed    = "ReadmeReadFailed"
 )

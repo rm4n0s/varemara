@@ -1,0 +1,11 @@
+// Package store is another package with the last name "store": its
+// Repo.Save has a tag of the same name, and is another tag.
+package store
+
+// A Repo is where they are kept.
+type Repo struct{}
+
+// Save refuses every name.
+func (Repo) Save(name string) cant Exists {
+	fail Exists("name is kept", name: name)
+}

@@ -75,6 +75,8 @@ func stepAt(first *Step, i int) *Step {
 // made under, without the beginning that they share with the route of
 // the reader, compared from the outermost step inwards. The last step
 // always stays. A reduced error has the one step of its fail statement.
+// The steps of an error from outside are none of the program, so its
+// route is the whole one that was read (SPEC §9.8); it may have none.
 //
 // After stackFrames of github.com/rm4n0s/errors v0.3.2 (errors.go, MIT,
 // see NOTICE), which cuts the stack of the error at the function that
@@ -88,6 +90,9 @@ func (v *routeView) of(e error, reader *Frame) {
 		v.one = Step{Fn: v.site.Fn}
 		v.first = &v.one
 		v.n = 1
+		if v.site.Fn == nil {
+			v.n = 0 // an error from outside without steps: the tag alone
+		}
 		return
 	}
 	steps := recordSteps(rec)
@@ -298,11 +303,15 @@ func writeRoute(b *textBuf, v *routeView, trace bool) {
 		b.str(stepName(s))
 		if s.Fn != nil {
 			b.str(" at ")
-			b.str(s.Fn.File)
-			b.str(":")
-			b.num(s.Fn.Line)
+			if s.Fn.Line == outsideLine {
+				b.str("(from outside)")
+			} else {
+				b.str(s.Fn.File)
+				b.str(":")
+				b.num(s.Fn.Line)
+			}
 		}
-		if i == v.n-1 {
+		if i == v.n-1 && v.site.Line != outsideLine {
 			b.str(", fail at ")
 			b.str(v.site.File)
 			b.str(":")
@@ -327,7 +336,9 @@ func errHasRoute(e error, r route) bool {
 	if !v.has(string(r)) {
 		return false
 	}
-	if ledgerSeen != nil && (v.n == 1 || hasArrow(string(r))) {
+	// An error from outside is what its sender says, and no failure of the
+	// code under test: it marks nothing.
+	if ledgerSeen != nil && v.site.Line != outsideLine && (v.n == 1 || hasArrow(string(r))) {
 		markTag(v.site.Tag)
 	}
 	return true
@@ -451,13 +462,16 @@ func printError(e error) {
 }
 
 // printTag is println of a tag: the function it belongs to and its
-// name, and nothing for the zero value.
+// name, and nothing for the zero value. A tag from outside whose error
+// had no steps (SPEC §9.8) belongs to no function: its name alone.
 func printTag(t tag) {
 	p := (*Tag)(unsafe.Pointer(t))
 	if p == nil {
 		return
 	}
-	writeString(printFD, p.Func)
-	writeString(printFD, ".")
+	if p.Func != "" {
+		writeString(printFD, p.Func)
+		writeString(printFD, ".")
+	}
 	writeString(printFD, p.Name)
 }

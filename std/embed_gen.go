@@ -88,6 +88,7 @@ import "embed"
 //go:embed encoding/hex/hex.vare encoding/hex/simd.vare
 //go:embed encoding/json/decode.vare encoding/json/encode.vare encoding/json/fold.vare encoding/json/free.vare encoding/json/indent.vare encoding/json/number.vare encoding/json/scan_simd.vare encoding/json/scanner.vare encoding/json/stream.vare
 //go:embed encoding/pem/pem.vare encoding/pem/simd.vare
+//go:embed errors/errors.vare
 //go:embed flag/flag.vare
 //go:embed fmt/doc.vare fmt/format.vare fmt/print.vare fmt/print_hosted.vare fmt/scan.vare fmt/scan_hosted.vare fmt/simd.vare
 //go:embed hash/hash.vare
@@ -100,6 +101,7 @@ import "embed"
 //go:embed internal/byteorder/byteorder.vare
 //go:embed internal/bytescan/bytescan.vare internal/bytescan/bytescan_generic.vare
 //go:embed internal/dnsmessage/builder.vare internal/dnsmessage/message.vare
+//go:embed internal/errjson/errjson.vare
 //go:embed internal/errno/errno.vare
 //go:embed internal/filepathlite/path.vare internal/filepathlite/path_nonwindows.vare internal/filepathlite/path_unix.vare
 //go:embed internal/fmtsort/sort.vare
@@ -142,7 +144,7 @@ import "embed"
 //go:embed path/filepath/match.vare path/filepath/path.vare path/filepath/path_unix.vare path/filepath/symlink.vare
 //go:embed regexp/backtrack.vare regexp/exec.vare regexp/memory.vare regexp/onepass.vare regexp/regexp.vare regexp/simd.vare
 //go:embed regexp/syntax/compile.vare regexp/syntax/doc.vare regexp/syntax/memory.vare regexp/syntax/op_string.vare regexp/syntax/parse.vare regexp/syntax/perl_groups.vare regexp/syntax/prog.vare regexp/syntax/regexp.vare regexp/syntax/simplify.vare
-//go:embed runtime/alloc.vare runtime/arena.vare runtime/closure.vare runtime/context.vare runtime/dynamic.vare runtime/error.vare runtime/file_hosted.vare runtime/hash.vare runtime/heap_linux.vare runtime/iface.vare runtime/jump.vare runtime/kernel_hosted.vare runtime/leaf.vare runtime/map.vare runtime/match.vare runtime/mem_freestanding.vare runtime/memory_hosted.vare runtime/net_hosted.vare runtime/net_libc.vare runtime/net_linux.vare runtime/os_freestanding.vare runtime/os_libc.vare runtime/os_linux.vare runtime/panic.vare runtime/place.vare runtime/print.vare runtime/process_hosted.vare runtime/process_libc.vare runtime/process_linux.vare runtime/program_hosted.vare runtime/random_freestanding.vare runtime/random_hosted.vare runtime/random_libc.vare runtime/random_linux.vare runtime/route.vare runtime/runtime.vare runtime/shape.vare runtime/start_freestanding.vare runtime/start_hosted.vare runtime/start_linux_amd64.s runtime/string.vare runtime/sys_linux_amd64.s runtime/thread.vare runtime/thread_freestanding.vare runtime/thread_hosted.vare runtime/thread_linux_amd64.s runtime/time_hosted.vare
+//go:embed runtime/alloc.vare runtime/arena.vare runtime/closure.vare runtime/context.vare runtime/dynamic.vare runtime/errjson.vare runtime/error.vare runtime/file_hosted.vare runtime/hash.vare runtime/heap_linux.vare runtime/iface.vare runtime/jump.vare runtime/kernel_hosted.vare runtime/leaf.vare runtime/map.vare runtime/match.vare runtime/mem_freestanding.vare runtime/memory_hosted.vare runtime/net_hosted.vare runtime/net_libc.vare runtime/net_linux.vare runtime/os_freestanding.vare runtime/os_libc.vare runtime/os_linux.vare runtime/panic.vare runtime/place.vare runtime/print.vare runtime/process_hosted.vare runtime/process_libc.vare runtime/process_linux.vare runtime/program_hosted.vare runtime/random_freestanding.vare runtime/random_hosted.vare runtime/random_libc.vare runtime/random_linux.vare runtime/route.vare runtime/runtime.vare runtime/shape.vare runtime/start_freestanding.vare runtime/start_hosted.vare runtime/start_linux_amd64.s runtime/string.vare runtime/sys_linux_amd64.s runtime/thread.vare runtime/thread_freestanding.vare runtime/thread_hosted.vare runtime/thread_linux_amd64.s runtime/time_hosted.vare
 //go:embed simd/crypto.vare simd/simd.vare
 //go:embed slices/simd.vare slices/slices.vare slices/sort.vare slices/vectors.vare slices/zsortanyfunc.vare slices/zsortordered.vare
 //go:embed sort/search.vare sort/slice.vare sort/sort.vare sort/zsortfunc.vare sort/zsortinterface.vare

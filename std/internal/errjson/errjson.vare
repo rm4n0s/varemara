@@ -1,0 +1,210 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/encode.go: the
+// form of a float (floatEncoder).
+
+// Package errjson writes an error as JSON: it is what "err.Json(a)" of a
+// program calls (SPEC §9.8). The object is the ErrorJson of the Go package
+// github.com/rm4n0s/errors: Tag, Message, Metadata and StackFrames, the
+// frames from the function that failed outwards, as that package has them
+// (see NOTICE).
+//
+// A program has this package when it calls the method, without importing
+// it, and not encoding/json: the text is written here, value by value.
+//
+//vare:nostep
+package errjson
+
+import (
+	"internal/jsonwire"
+	"internal/strconv"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// write returns the error e as one object of JSON. Allocates: the text
+// is one block of a, which the caller frees. A nil error is the panic
+// "nil error". A reduced error (SPEC §9.4) has its tag and its message,
+// no metadata and no frames.
+func write(e error, a mem.Allocator) []byte {
+	name := e.Tag.Name // a nil error ends the program here
+	out := make([dynamic]byte, 0, 256, a)
+	out = append(out, `{"Tag":`...)
+	out = text(out, name)
+	out = append(out, `,"Message":`...)
+	out = text(out, e.Message)
+
+	out = append(out, `,"Metadata":{`...)
+	for i, key := range e.Keys() {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = text(out, key)
+		out = append(out, ':')
+		out = value(out, e, key)
+	}
+
+	out = append(out, `},"StackFrames":[`...)
+	steps := runtime.ErrorRecordSteps(*(*unsafe.Pointer)(unsafe.Pointer(&e)))
+	for i := len(steps) - 1; i >= 0; i-- {
+		out = frame(out, &steps[i])
+		if i > 0 {
+			out = append(out, ',')
+		}
+	}
+	out = append(out, "]}"...)
+	return out[:]
+}
+
+// A sliceHeader is what a slice is made of (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// bytesOf returns the bytes of the string as a view: nothing writes to
+// them.
+func bytesOf(s string) []byte {
+	h := sliceHeader{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// text appends s as a string of JSON, with the escapes that Go's Marshal
+// writes.
+func text(out [dynamic]byte, s string) [dynamic]byte {
+	if len(s) == 0 {
+		out = append(out, `""`...)
+		return out
+	}
+	return jsonwire.AppendString(out, bytesOf(s))
+}
+
+// value appends the value of key in the metadata of e: a tag as the
+// string that names it.
+func value(out [dynamic]byte, e error, key string) [dynamic]byte {
+	if n, ok := e.Int(key); ok {
+		return strconv.AppendInt(out, n, 10)
+	}
+	if f, ok := e.Float(key); ok {
+		return float(out, f)
+	}
+	if b, ok := e.Bool(key); ok {
+		return strconv.AppendBool(out, b)
+	}
+	if s, ok := e.String(key); ok {
+		return text(out, s)
+	}
+	if t, ok := e.TagOf(key); ok {
+		out = append(out, '"')
+		if t.Func != "" {
+			out = jsonwire.AppendEscaped(out, bytesOf(t.Func))
+			out = append(out, '.')
+		}
+		out = jsonwire.AppendEscaped(out, bytesOf(t.Name))
+		out = append(out, '"')
+		return out
+	}
+	out = append(out, "null"...)
+	return out
+}
+
+// float appends the number f as Go's encoding/json writes it, with ".0"
+// behind a whole one, so that it is read back as a float and not as an
+// integer. A float that JSON has no form for is the word for it, "NaN",
+// "+Inf" or "-Inf".
+func float(out [dynamic]byte, f float64) [dynamic]byte {
+	if f-f != 0 {
+		out = append(out, '"')
+		out = strconv.AppendFloat(out, f, 'g', -1, 64)
+		out = append(out, '"')
+		return out
+	}
+	abs := f
+	if abs < 0 {
+		abs = -abs
+	}
+	var format byte = 'f'
+	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		format = 'e'
+	}
+	start := len(out)
+	out = strconv.AppendFloat(out, f, format, -1, 64)
+	if format == 'e' {
+		// clean up e-09 to e-9
+		n := len(out)
+		if n >= 4 && out[n-4] == 'e' && (out[n-3] == '-' || out[n-3] == '+') && out[n-2] == '0' {
+			out[n-2] = out[n-1]
+			out = out[:n-1]
+		}
+		return out
+	}
+	for i := start; i < len(out); i++ {
+		if out[i] == '.' {
+			return out
+		}
+	}
+	out = append(out, ".0"...)
+	return out
+}
+
+// frame appends the step s as a StackFrame: the function, the type it is
+// a method of, and the last part of the import path of its package. A
+// step that branch made has its name alone.
+func frame(out [dynamic]byte, s *runtime.Step) [dynamic]byte {
+	structName, funcName, pkg := names(s)
+	out = append(out, `{"FuncName":`...)
+	out = text(out, funcName)
+	if structName != "" {
+		out = append(out, `,"StructName":`...)
+		out = text(out, structName)
+	}
+	if pkg != "" {
+		out = append(out, `,"PackageName":`...)
+		out = text(out, pkg)
+	}
+	out = append(out, '}')
+	return out
+}
+
+// names returns the three names of the step. "Type.Method" has a type;
+// "Outer.func1", a function literal, has none. A step of an error that
+// was read from outside has the names that were read.
+func names(s *runtime.Step) (structName, funcName, pkg string) {
+	fd := s.Fn
+	if s.Name != "" || fd == nil {
+		return "", s.Name, ""
+	}
+	funcName = fd.Name
+	if fd.Line < 0 {
+		if fd.File != "" {
+			structName, funcName = fd.File, funcName[len(fd.File)+1:]
+		}
+		return structName, funcName, fd.Pkg
+	}
+	for i := 0; i < len(funcName); i++ {
+		if funcName[i] == '.' {
+			if !literal(funcName[i+1:]) {
+				structName, funcName = funcName[:i], funcName[i+1:]
+			}
+			break
+		}
+	}
+	pkg = fd.Pkg
+	for i := len(pkg) - 1; i >= 0; i-- {
+		if pkg[i] == '/' {
+			pkg = pkg[i+1:]
+			break
+		}
+	}
+	return structName, funcName, pkg
+}
+
+// literal reports whether name is the one of a function literal, func
+// and a number, with what is inside it.
+func literal(name string) bool {
+	return len(name) > 4 && name[:4] == "func" && '0' <= name[4] && name[4] <= '9'
+}

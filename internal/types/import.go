@@ -150,6 +150,10 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 		check.errorf(e.Sel.Pos(), "runtime.%s is for the standard library: a program has no reflection (SPEC §5.1)", sel)
 		return
 	}
+	if pn.imported.path == RuntimePath && !check.pkg.std && errorParts[sel] {
+		check.errorf(e.Sel.Pos(), "runtime.%s is for the standard library: a program makes an error with fail (SPEC §9.2)", sel)
+		return
+	}
 	check.recordUse(e.Sel, obj)
 	if b, ok := obj.(*Builtin); ok {
 		// A function of the package unsafe or of simd.
@@ -192,4 +196,12 @@ var stdOnly = map[string]bool{
 	"Shape": true, "ShapeField": true, "TypeOf": true, "DataOf": true, "IfaceOf": true, "OnePointer": true, "ZeroBlock": true,
 	"InterfaceOf": true, "ErrorMessage": true, "ErrorTag": true, "ErrorTrace": true, "ErrorSteps": true, "PlaceSteps": true, "PlaceStep": true,
 	"MapIter": true, "MapLen": true, "MapAllocator": true, "MapNext": true, "MapMake": true, "MapSet": true, "MapFree": true,
+}
+
+// errorParts has the names of the package runtime that only a package of
+// the standard library may write, since with them an error is made of
+// parts (std/runtime/errjson.vare): the one way to an error other than
+// fail is errors.FromJson (SPEC §9.8).
+var errorParts = map[string]bool{
+	"OutsideError": true, "NewOutsideError": true, "NoMemoryOutsideError": true, "ErrorRecordSteps": true,
 }

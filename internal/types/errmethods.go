@@ -8,13 +8,16 @@ import (
 // fields; the rest is asked with what looks like a method and is a call
 // of the runtime: a value of the metadata by its key, the keys, the
 // route, whether the route has another, the trace, a copy, and whether
-// the error is whole. None of them is a value: each can only be called.
+// the error is whole. The error as JSON (SPEC §9.8) is a method of the
+// same kind, whose text the package internal/errjson writes. None of them
+// is a value: each can only be called.
 
 // errorMethods has the builtin of each method of an error.
 var errorMethods = map[string]builtinID{
 	"Int": builtinErrInt, "Float": builtinErrFloat, "Bool": builtinErrBool, "String": builtinErrString,
 	"TagOf": builtinErrTagOf, "Keys": builtinErrKeys, "Clone": builtinErrClone, "Route": builtinErrRoute,
 	"HasRoute": builtinErrHasRoute, "Trace": builtinErrTrace, "Full": builtinErrFull,
+	"Json": builtinErrJSON,
 }
 
 // errorMember checks "x.sel" for an error x, and reports whether sel is
@@ -52,7 +55,7 @@ func (check *Checker) errorMethod(x *operand, e *ast.CallExpr, id builtinID) exp
 	switch id {
 	case builtinErrInt, builtinErrFloat, builtinErrBool, builtinErrString, builtinErrTagOf, builtinErrHasRoute:
 		low, high = 1, 1
-	case builtinErrClone, builtinErrRoute, builtinErrTrace:
+	case builtinErrClone, builtinErrRoute, builtinErrTrace, builtinErrJSON:
 		high = 1 // the allocator
 	}
 	if !check.argCount(e, name, low, high) {
@@ -66,7 +69,7 @@ func (check *Checker) errorMethod(x *operand, e *ast.CallExpr, id builtinID) exp
 			check.expr(&arg, e.Args[0])
 		}
 		switch id {
-		case builtinErrClone, builtinErrRoute, builtinErrTrace:
+		case builtinErrClone, builtinErrRoute, builtinErrTrace, builtinErrJSON:
 			ok = check.allocatorArg(&arg, name)
 		case builtinErrHasRoute:
 			check.assignment(&arg, Typ[Route], "argument to "+name)
@@ -105,6 +108,11 @@ func (check *Checker) errorMethod(x *operand, e *ast.CallExpr, id builtinID) exp
 		x.typ = Typ[String]
 	case builtinErrHasRoute, builtinErrFull:
 		x.typ = Typ[Bool]
+	case builtinErrJSON:
+		x.typ = NewSlice(byteType)
+		if !check.info.WritesErrorJSON.IsValid() {
+			check.info.WritesErrorJSON = e.Pos()
+		}
 	}
 	return expression
 }

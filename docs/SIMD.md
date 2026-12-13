@@ -1735,6 +1735,11 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `removeSpacesAndTabs`: a version from 128 bytes on (step 25.10, the tables). The rest is `encoding/base64` and the searches of `bytes`.
 
+### `errors`
+
+- `FromJson`: the runs of a string without a quote and a backslash are found with `bytescan.QuoteRun`, and the strings are unescaped by `jsonwire.Unquote`; both have versions.
+- `skip` and `keyIs`: none. `skip` decides at each token of a text what comes behind it, and `keyIs` compares a key of at most eleven letters.
+
 ### `flag`
 
 - `UnquoteUsage`: none. It looks for two back quotes in the usage text of one flag, when the help is printed.
@@ -1772,6 +1777,11 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `internal/bytescan`
 
 - `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables).
+
+### `internal/errjson`
+
+- `write`, `text`, `value`: the strings are written by `jsonwire.AppendString` and `jsonwire.AppendEscaped`, which have versions.
+- `float`, `names`, `literal`: none, they look through the digits of a number and the name of a function.
 
 ### `internal/filepathlite`
 

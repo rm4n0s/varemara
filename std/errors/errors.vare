@@ -1,0 +1,734 @@
+// Package errors makes an error again that was written as JSON (SPEC
+// §9.8): the one that "err.Json()" of a Varemara program writes, or the
+// ErrorJson of the Go package github.com/rm4n0s/errors.
+//
+//	data := err.Json()                 // []byte, memory of context.allocator
+//	back := try errors.FromJson(data)  // an error again
+//
+// The package is Varemara's own and has this one function: Go's package
+// of the name is not ported, since errors are part of the language (SPEC
+// §9).
+//
+// The text is one that came from outside, so nothing in it is taken on
+// trust: all of it is checked before the error is made, no function of the
+// package calls itself, and a text that asks for too much is refused.
+package errors
+
+import (
+	"internal/bytescan"
+	"internal/jsonwire"
+	"internal/strconv"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// The limits of what is read (SPEC §9.8), and how deep the values of the
+// text may be nested, as in Go's encoding/json.
+const (
+	maxText   = 1 << 20
+	maxSteps  = 1024
+	maxValues = 1024
+	maxDepth  = 10000
+)
+
+// originalKey is the key of the value that the text of an OriginalErr
+// becomes.
+const originalKey = "OriginalErr"
+
+// FromJson makes an error of the object of JSON in data (SPEC §9.8), which
+// a program holds, asks and passes on as any other: it is one block of a,
+// which holds everything that was read, so data may go. Its route is the
+// whole one that was read, and its steps are names: "Route", "HasRoute",
+// "Trace" and the reading of the values work as on any error. When the
+// program has exactly one tag of that name at the function of the step
+// that failed, the error has that tag; otherwise it has a tag of its own,
+// which lives as long as the error.
+//
+// What comes in is what its sender says: it may name any function and any
+// tag.
+//
+// FromJson can't read a text that is no JSON, or no object with a Tag that
+// is a string (Malformed, with the place in the text under "offset" and
+// what was wrong under "why"), or one with more than 1 MB of text, more
+// than 1024 steps or more than 1024 values (TooLarge, with "what").
+//
+// Without an allocator, or when it has no memory, the error is the reduced
+// one (SPEC §9.4): of the tag of the program with the names that were
+// read, and otherwise of the tag Lost.
+//
+// Allocates: the error that it returns is one block of a.
+func FromJson(data []byte, a mem.Allocator = context.allocator) error cant Malformed, TooLarge {
+	if len(data) > maxText {
+		fail TooLarge("an error from outside has too much text", what: "text", bytes: len(data))
+	}
+	var r reader
+	r.data = data
+	var m members
+	if !r.object(&m) {
+		fail Malformed("the text is no error as JSON", offset: r.at, why: r.why)
+	}
+	var n sizes
+	if !r.measure(&m, &n) {
+		fail Malformed("the text is no error as JSON", offset: r.at, why: r.why)
+	}
+	if n.steps > maxSteps {
+		fail TooLarge("an error from outside has too many steps", what: "steps", steps: n.steps)
+	}
+	if n.values > maxValues {
+		fail TooLarge("an error from outside has too many values", what: "values", values: n.values)
+	}
+	return r.build(&m, &n, a)
+}
+
+// A reader walks the text of an error.
+type reader struct {
+	data []byte
+	at   int
+	why  string // what is wrong, when something is
+	// The open objects and arrays of the value that skip passes: a bit
+	// for each level, set for an object.
+	objects [maxDepth/64 + 1]uint64
+}
+
+// members has where the values of the members of the object stand that an
+// error is made of, -1 for one that is not there. Of two members with one
+// name the last one counts, as in Go's encoding/json.
+type members struct {
+	tag, message, metadata, frames, original int
+}
+
+// sizes says how much the block of the error needs.
+type sizes struct {
+	steps, values, text int
+}
+
+// wrong notes what is wrong at the place the reader is at, and returns
+// false.
+func (r *reader) wrong(why string) bool {
+	if r.why == "" {
+		r.why = why
+	}
+	return false
+}
+
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+// peek returns the next byte that is no space, or 0 at the end.
+func (r *reader) peek() byte {
+	for r.at < len(r.data) && isSpace(r.data[r.at]) {
+		r.at++
+	}
+	if r.at < len(r.data) {
+		return r.data[r.at]
+	}
+	return 0
+}
+
+// eat passes the byte c when it is next, and reports whether it was.
+func (r *reader) eat(c byte) bool {
+	if r.peek() == c && r.at < len(r.data) {
+		r.at++
+		return true
+	}
+	return false
+}
+
+// word passes the letters of w, which are next.
+func (r *reader) word(w string) bool {
+	if len(r.data)-r.at < len(w) || unsafe.String(&r.data[r.at], len(w)) != w {
+		return r.wrong("no JSON")
+	}
+	r.at += len(w)
+	return true
+}
+
+// token passes a string, checks that it is one of JSON, and returns it
+// with its quotes.
+func (r *reader) token() ([]byte, bool) {
+	if r.peek() != '"' {
+		r.wrong("no JSON")
+		return nil, false
+	}
+	i := r.at + 1
+	for i < len(r.data) {
+		// A run without a quote and a backslash at once (SPEC §17.4).
+		i += bytescan.QuoteRun(r.data[i:])
+		if i == len(r.data) {
+			break
+		}
+		c := r.data[i]
+		if c == '"' {
+			tok := r.data[r.at : i+1]
+			if _, ok := jsonwire.Unquote(nil, tok); !ok {
+				r.wrong("a string with a byte that JSON does not take")
+				return nil, false
+			}
+			r.at = i + 1
+			return tok, true
+		}
+		if c == '\\' {
+			// Unquote takes \' too, which JSON has not.
+			if i+1 < len(r.data) && r.data[i+1] == '\'' {
+				r.wrong("a string with an escape that JSON does not have")
+				return nil, false
+			}
+			i++
+		}
+		i++
+	}
+	r.wrong("a string that does not end")
+	return nil, false
+}
+
+// digits passes the digits that are next, and reports whether there was
+// one.
+func (r *reader) digits() bool {
+	start := r.at
+	for r.at < len(r.data) && r.data[r.at] >= '0' && r.data[r.at] <= '9' {
+		r.at++
+	}
+	return r.at > start
+}
+
+// number passes a number, checks that it is one of JSON, and returns its
+// text.
+func (r *reader) number() ([]byte, bool) {
+	r.peek()
+	start := r.at
+	if r.at < len(r.data) && r.data[r.at] == '-' {
+		r.at++
+	}
+	if r.at < len(r.data) && r.data[r.at] == '0' {
+		r.at++
+	} else if !r.digits() {
+		r.wrong("no JSON")
+		return nil, false
+	}
+	if r.at < len(r.data) && r.data[r.at] == '.' {
+		r.at++
+		if !r.digits() {
+			r.wrong("no JSON")
+			return nil, false
+		}
+	}
+	if r.at < len(r.data) && (r.data[r.at] == 'e' || r.data[r.at] == 'E') {
+		r.at++
+		if r.at < len(r.data) && (r.data[r.at] == '+' || r.data[r.at] == '-') {
+			r.at++
+		}
+		if !r.digits() {
+			r.wrong("no JSON")
+			return nil, false
+		}
+	}
+	return r.data[start:r.at], true
+}
+
+// key passes a key of an object and the colon behind it.
+func (r *reader) key() bool {
+	if _, ok := r.token(); !ok {
+		return false
+	}
+	if !r.eat(':') {
+		return r.wrong("no JSON")
+	}
+	return true
+}
+
+// open notes that the value at depth is an object or an array.
+func (r *reader) open(depth int, object bool) {
+	bit := uint64(1) << (depth % 64)
+	if object {
+		r.objects[depth/64] |= bit
+	} else {
+		r.objects[depth/64] &^= bit
+	}
+}
+
+// skip passes one value of any kind and checks that it is JSON. It does
+// not call itself: how deep the value is, is counted.
+func (r *reader) skip() bool {
+	depth := 0 // how many objects and arrays are open
+	for {
+		// A value starts here.
+		switch c := r.peek(); {
+		case c == '{' || c == '[':
+			r.at++
+			object := c == '{'
+			if object && r.eat('}') || !object && r.eat(']') {
+				break
+			}
+			if depth == maxDepth {
+				return r.wrong("the values are nested too deep")
+			}
+			r.open(depth, object)
+			depth++
+			if object && !r.key() {
+				return false
+			}
+			continue
+		case c == '"':
+			if _, ok := r.token(); !ok {
+				return false
+			}
+		case c == 't':
+			if !r.word("true") {
+				return false
+			}
+		case c == 'f':
+			if !r.word("false") {
+				return false
+			}
+		case c == 'n':
+			if !r.word("null") {
+				return false
+			}
+		case c == '-' || c >= '0' && c <= '9':
+			if _, ok := r.number(); !ok {
+				return false
+			}
+		default:
+			return r.wrong("no JSON")
+		}
+		// The value is done: close what ends behind it.
+		for {
+			if depth == 0 {
+				return true
+			}
+			top := depth - 1
+			object := r.objects[top/64]&(uint64(1)<<(top%64)) != 0
+			if r.eat(',') {
+				if object && !r.key() {
+					return false
+				}
+				break
+			}
+			if object && r.eat('}') || !object && r.eat(']') {
+				depth--
+				continue
+			}
+			return r.wrong("no JSON")
+		}
+	}
+}
+
+// The functions from here on walk a value that skip has passed once: it
+// is JSON, and what they check is that it is the kind of value that its
+// place asks for.
+
+// member passes to the next member of the object that is read and returns
+// its key, with its quotes; false at the end of the object. first is true
+// before the first member.
+func (r *reader) member(first *bool) ([]byte, bool) {
+	if r.eat('}') {
+		return nil, false
+	}
+	if !*first {
+		r.eat(',')
+	}
+	*first = false
+	key, ok := r.token()
+	r.eat(':')
+	r.peek()
+	return key, ok
+}
+
+// element passes to the next element of the array that is read; false at
+// its end.
+func (r *reader) element(first *bool) bool {
+	if r.eat(']') {
+		return false
+	}
+	if !*first {
+		r.eat(',')
+	}
+	*first = false
+	r.peek()
+	return true
+}
+
+// keyIs reports whether the key is the name, whatever the case of its
+// letters: Go's encoding/json takes a key so.
+func keyIs(key []byte, name string) bool {
+	if len(key) != len(name)+2 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		a, b := key[i+1], name[i]
+		if a >= 'A' && a <= 'Z' {
+			a += 'a' - 'A'
+		}
+		if b >= 'A' && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		if a != b {
+			return false
+		}
+	}
+	return true
+}
+
+// object checks that the text is one object of JSON and nothing behind it,
+// and notes where the members stand that an error is made of.
+func (r *reader) object(m *members) bool {
+	m.tag, m.message, m.metadata, m.frames, m.original = -1, -1, -1, -1, -1
+	if r.peek() != '{' {
+		return r.wrong("no JSON object")
+	}
+	start := r.at
+	if !r.skip() {
+		return false
+	}
+	r.peek()
+	if r.at < len(r.data) {
+		return r.wrong("something stands behind the object")
+	}
+	r.at = start + 1
+	first := true
+	for {
+		key, ok := r.member(&first)
+		if !ok {
+			return true
+		}
+		switch {
+		case keyIs(key, "Tag"):
+			m.tag = r.at
+		case keyIs(key, "Message"):
+			m.message = r.at
+		case keyIs(key, "Metadata"):
+			m.metadata = r.at
+		case keyIs(key, "StackFrames"):
+			m.frames = r.at
+		case keyIs(key, "OriginalErr"):
+			m.original = r.at
+		}
+		r.skip()
+	}
+}
+
+// text reads a string, or null, for which the token is nil. why says what
+// is wrong with anything else.
+func (r *reader) text(why string) ([]byte, bool) {
+	switch r.peek() {
+	case 'n':
+		return nil, r.word("null")
+	case '"':
+		return r.token()
+	}
+	return nil, r.wrong(why)
+}
+
+// textAt reads the string, or null, at the place at of a member, nil when
+// the member is not there.
+func (r *reader) textAt(at int, why string) ([]byte, bool) {
+	if at < 0 {
+		return nil, true
+	}
+	r.at = at
+	return r.text(why)
+}
+
+// container passes the opening byte c of the object or the array at the
+// place at of a member, and reports whether there is one to walk: a member
+// that is not there, and null, have none.
+func (r *reader) container(at int, c byte, why string) (bool, bool) {
+	if at < 0 {
+		return false, true
+	}
+	r.at = at
+	if r.peek() == 'n' {
+		return false, r.word("null")
+	}
+	if !r.eat(c) {
+		return false, r.wrong(why)
+	}
+	return true, true
+}
+
+// A frameText is one StackFrame as its three strings stand in the text,
+// nil for one that it does not have.
+type frameText struct {
+	funcName, structName, pkg []byte
+}
+
+// frame reads one element of StackFrames: an object, or null for a frame
+// without names.
+func (r *reader) frame(f *frameText) bool {
+	*f = frameText{}
+	if r.peek() == 'n' {
+		return r.word("null")
+	}
+	if !r.eat('{') {
+		return r.wrong("a frame is no object")
+	}
+	first := true
+	for {
+		key, ok := r.member(&first)
+		if !ok {
+			return r.why == ""
+		}
+		switch {
+		case keyIs(key, "FuncName"):
+			f.funcName, ok = r.text("a name of a frame is no string")
+		case keyIs(key, "StructName"):
+			f.structName, ok = r.text("a name of a frame is no string")
+		case keyIs(key, "PackageName"):
+			f.pkg, ok = r.text("a name of a frame is no string")
+		default:
+			ok = r.skip()
+		}
+		if !ok {
+			return false
+		}
+	}
+}
+
+// A valueText is one value of the metadata as it stands in the text: its
+// kind, the bits of a bool or a number, and the string, with its quotes,
+// or the JSON of a value that metadata cannot hold.
+type valueText struct {
+	kind uint8
+	bits uint64
+	str  []byte
+	raw  []byte
+}
+
+// value reads one value of the metadata. A whole number is an integer and
+// another number a float; an object, an array and null are kept as their
+// JSON.
+func (r *reader) value(v *valueText) bool {
+	*v = valueText{kind: runtime.MetaString}
+	switch c := r.peek(); c {
+	case '"':
+		tok, ok := r.token()
+		v.str = tok
+		return ok
+	case 't':
+		v.kind, v.bits = runtime.MetaBool, 1
+		return r.word("true")
+	case 'f':
+		v.kind = runtime.MetaBool
+		return r.word("false")
+	case '{', '[', 'n':
+		start := r.at
+		if !r.skip() {
+			return false
+		}
+		v.raw = r.data[start:r.at]
+		return true
+	}
+	num, ok := r.number()
+	if !ok {
+		return false
+	}
+	whole := true
+	for _, d := range num {
+		if d == '.' || d == 'e' || d == 'E' {
+			whole = false
+		}
+	}
+	// -0 is a float, which alone has a zero with a sign.
+	if n, err := strconv.ParseInt(unsafe.String(&num[0], len(num)), 10, 64); whole && err == 0 && (n != 0 || num[0] != '-') {
+		v.kind, v.bits = runtime.MetaInt, uint64(n)
+		return true
+	}
+	f, err := strconv.ParseFloat(unsafe.String(&num[0], len(num)), 64)
+	if err != 0 {
+		return r.wrong("a number is out of range")
+	}
+	v.kind, v.bits = runtime.MetaFloat, *(*uint64)(unsafe.Pointer(&f))
+	return true
+}
+
+// length returns the number of bytes of the string that the token stands
+// for, 0 for no token.
+func length(tok []byte) int {
+	if tok == nil {
+		return 0
+	}
+	n, _ := jsonwire.Unquote(nil, tok)
+	return n
+}
+
+// joined returns the number of bytes of the name of the step of a frame,
+// "Type.Method" or the function alone, and the number of those of the
+// type.
+func joined(f *frameText) (int, int) {
+	s, n := length(f.structName), length(f.funcName)
+	if s > 0 {
+		n += s + 1
+	}
+	return n, s
+}
+
+// measure checks the kinds of what an error is made of, and counts its
+// steps, its values and the bytes of its texts. Counting stops where one
+// is over its limit.
+func (r *reader) measure(m *members, n *sizes) bool {
+	if m.tag < 0 {
+		r.at = 0
+		return r.wrong("no Tag")
+	}
+	r.at = m.tag
+	if r.peek() != '"' {
+		return r.wrong("the Tag is no string")
+	}
+	name, _ := r.token()
+	n.text = length(name)
+
+	message, ok := r.textAt(m.message, "the Message is no string")
+	if !ok {
+		return false
+	}
+	n.text += length(message)
+
+	walk, ok := r.container(m.frames, '[', "StackFrames is no array")
+	if !ok {
+		return false
+	}
+	first := true
+	for walk && r.element(&first) {
+		var f frameText
+		if !r.frame(&f) {
+			return false
+		}
+		name, _ := joined(&f)
+		n.text += name + length(f.pkg)
+		n.steps++
+		if n.steps > maxSteps {
+			return true
+		}
+	}
+
+	walk, ok = r.container(m.metadata, '{', "the Metadata is no object")
+	if !ok {
+		return false
+	}
+	first = true
+	for walk {
+		key, more := r.member(&first)
+		if !more {
+			break
+		}
+		var v valueText
+		if !r.value(&v) {
+			return false
+		}
+		n.text += length(key) + length(v.str) + len(v.raw)
+		n.values++
+		if n.values > maxValues {
+			return true
+		}
+	}
+
+	original, ok := r.textAt(m.original, "the OriginalErr is no string")
+	if !ok {
+		return false
+	}
+	if l := length(original); l > 0 {
+		n.text += l
+		n.values++
+	}
+	return true
+}
+
+// copyText writes the string that the token stands for into the block,
+// and returns it.
+func copyText(o *runtime.OutsideError, tok []byte) string {
+	n := length(tok)
+	if n == 0 {
+		return ""
+	}
+	buf := o.Reserve(n)
+	jsonwire.Unquote(buf, tok)
+	return unsafe.String(&buf[0], n)
+}
+
+// inside returns the bytes of the token between its quotes, as they stand.
+func inside(tok []byte) string {
+	if len(tok) <= 2 {
+		return ""
+	}
+	return unsafe.String(&tok[1], len(tok)-2)
+}
+
+// build writes the block of the error. The text was checked and measured:
+// nothing in it is wrong.
+func (r *reader) build(m *members, n *sizes, a mem.Allocator) error {
+	o := runtime.NewOutsideError(n.steps, n.values, n.text, a)
+	r.at = m.tag
+	name, _ := r.token()
+	if o.Failed() {
+		return r.noMemory(m, name)
+	}
+
+	message, _ := r.textAt(m.message, "")
+	messageText := copyText(&o, message)
+
+	// The frames stand from the function that failed outwards, and the
+	// steps of an error from the outermost inwards.
+	walk, _ := r.container(m.frames, '[', "")
+	first := true
+	for i := n.steps - 1; walk && r.element(&first); i-- {
+		var f frameText
+		r.frame(&f)
+		total, typeLen := joined(&f)
+		full := ""
+		if total > 0 {
+			buf := o.Reserve(total)
+			funcAt := 0
+			if typeLen > 0 {
+				jsonwire.Unquote(buf[:typeLen], f.structName)
+				buf[typeLen] = '.'
+				funcAt = typeLen + 1
+			}
+			if funcAt < total {
+				jsonwire.Unquote(buf[funcAt:], f.funcName)
+			}
+			full = unsafe.String(&buf[0], total)
+		}
+		o.SetStep(i, full, typeLen, copyText(&o, f.pkg))
+	}
+
+	walk, _ = r.container(m.metadata, '{', "")
+	first = true
+	for walk {
+		tok, more := r.member(&first)
+		if !more {
+			break
+		}
+		var v valueText
+		r.value(&v)
+		key := copyText(&o, tok)
+		text := copyText(&o, v.str)
+		if len(v.raw) > 0 {
+			buf := o.Reserve(len(v.raw))
+			copy(buf, v.raw)
+			text = unsafe.String(&buf[0], len(buf))
+		}
+		o.SetValue(key, v.kind, v.bits, text)
+	}
+
+	original, _ := r.textAt(m.original, "")
+	if length(original) > 0 && !o.Has(originalKey) {
+		// The key is a constant of this package, which outlives the error.
+		o.SetValue(originalKey, runtime.MetaString, 0, copyText(&o, original))
+	}
+	return o.Finish(copyText(&o, name), messageText)
+}
+
+// noMemory returns the error for one that there is no block for. The names
+// are read as they stand in the text: a name that is written with an
+// escape is no name of the program.
+func (r *reader) noMemory(m *members, name []byte) error {
+	var f frameText
+	walk, _ := r.container(m.frames, '[', "")
+	first := true
+	if walk && r.element(&first) {
+		r.frame(&f)
+	}
+	return runtime.NoMemoryOutsideError(inside(name), inside(f.structName), inside(f.funcName), inside(f.pkg))
+}
