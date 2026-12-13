@@ -505,7 +505,9 @@ func TestDecryption(t *testing.T) {
 	same.look(t, "another label", check(c, nil))
 	same.look(t, "a long text", check(large[:], label))
 	same.look(t, "a large text", check(large[:64], label))
-	same.look(t, "a short text", check(c[1:], label))
+	// The last byte is left out: without the first, a text that starts with a
+	// zero is still the same number, and is decrypted.
+	same.look(t, "a short text", check(c[:len(c)-1], label))
 	same.look(t, "no text", check(nil, label))
 	for i := range 64 {
 		changed := bytes.Clone(c, context.temp)
