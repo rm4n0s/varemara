@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"flag"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,11 +19,12 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 const (
-	runData       = "../../testdata/run/"
-	exampleData   = "../../examples/"
-	errorData     = "../../testdata/errors/"
-	cantData      = "testdata/cant/"
-	denseCantData = "../../internal/routes/testdata/densecant"
+	runData        = "../../testdata/run/"
+	exampleData    = "../../examples/"
+	errorData      = "../../testdata/errors/"
+	cantData       = "testdata/cant/"
+	denseCantData  = "../../internal/routes/testdata/densecant"
+	tangleCantData = "../../internal/routes/testdata/tanglecant"
 )
 
 // TestCant draws what functions of the test programs can't do, and
@@ -179,6 +181,7 @@ func TestCantErrors(t *testing.T) {
 		{"no function is named", []string{"cant"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
 		{"more routes than the limit", []string{"cant", "-routes", "-limit", "100", denseCantData, "Run"}, ok, ok, tagCantTooManyRoutes, "dispatch->cmdCant.CantTooManyRoutes", map[string]any{"function": "Run", "limit": 100}},
 		{"a limit of none", []string{"cant", "-routes", "-limit", "0", denseCantData, "Run"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant", "limit": 0}},
+		{"a search that is longer than its limit allows", []string{"cant", "-routes", "-limit", "10", tangleCantData, "World.Run"}, ok, ok, tagCantSearchTooLong, "dispatch->cmdCant.CantSearchTooLong", map[string]any{"function": "World.Run", "limit": 10}},
 		{"three arguments", []string{"cant", "a", "b", "c"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", nil},
 		{"a flag that does not exist", []string{"cant", "-tree", "F"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
 		{"no such backend", []string{"cant", "-backend", "llvm", runData + "7.8-reader", "Copy"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant", "backend": "llvm"}},
@@ -238,5 +241,22 @@ func TestCantRoutesLimit(t *testing.T) {
 	code = run([]string{"cant", "-routes", "-limit", strconv.Itoa(routes - 1), denseCantData, "Run"}, &stdout, &stderr)
 	if code != exitError || stdout.Len() != 0 {
 		t.Errorf("one route over the limit: exit code %d, %d bytes printed, want exit code %d and nothing printed", code, stdout.Len(), exitError)
+	}
+}
+
+// TestCantHugeLimit: a limit that no number can multiply is a limit, and
+// the routes of a function that has few are those few.
+func TestCantHugeLimit(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"cant", "-routes", "-limit", strconv.Itoa(math.MaxInt), runData + "7.6-challenge", "f4"}, &stdout, &stderr)
+	if code != exitOK || stderr.Len() != 0 {
+		t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
+	}
+	want, err := os.ReadFile(filepath.Join(cantData, "challenge-f4-routes.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != string(want) {
+		t.Errorf("output:\n%swant:\n%s", stdout.String(), want)
 	}
 }

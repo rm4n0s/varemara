@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,8 +17,9 @@ import (
 )
 
 const (
-	growsData = "testdata/grows/"
-	denseData = "../../internal/routes/testdata/dense"
+	growsData  = "testdata/grows/"
+	denseData  = "../../internal/routes/testdata/dense"
+	tangleData = "../../internal/routes/testdata/tangle"
 )
 
 // TestGrows draws what grows below functions of the test programs, and
@@ -224,6 +226,7 @@ func TestGrowsErrors(t *testing.T) {
 		{"two packages have the function", []string{"grows", cantData + "several", "Open"}, ok, ok, tagGrowsSeveral, "dispatch->cmdGrows.GrowsSeveral", map[string]any{"function": "Open", "functions": "a.Open, b.Open"}},
 		{"more routes than the limit", []string{"grows", "-routes", "-limit", "100", denseData, "World.Step"}, ok, ok, tagGrowsTooManyRoutes, "dispatch->cmdGrows.GrowsTooManyRoutes", map[string]any{"function": "World.Step", "limit": 100}},
 		{"a limit of none", []string{"grows", "-routes", "-limit", "0", denseData, "World.Step"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows", "limit": 0}},
+		{"a search that is longer than its limit allows", []string{"grows", "-routes", "-limit", "10", tangleData, "World.Run"}, ok, ok, tagGrowsSearchTooLong, "dispatch->cmdGrows.GrowsSearchTooLong", map[string]any{"function": "World.Run", "limit": 10}},
 		{"the tree cannot be written", []string{"grows", exampleData + "outcomes", "World.Step"}, fails, ok, tagOutputWriteFailed, "dispatch->cmdGrows.OutputWriteFailed", nil},
 		{"the diagnostics cannot be written", []string{"grows", errorData + "7.7-routes.vare", "f4"}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdGrows->Diagnostics.Print.DiagnosticsWriteFailed", nil},
 	}
@@ -275,5 +278,22 @@ func TestGrowsRoutesLimit(t *testing.T) {
 	code = run([]string{"grows", "-routes", "-limit", strconv.Itoa(routes - 1), denseData, "World.Step"}, &stdout, &stderr)
 	if code != exitError || stdout.Len() != 0 {
 		t.Errorf("one route over the limit: exit code %d, %d bytes printed, want exit code %d and nothing printed", code, stdout.Len(), exitError)
+	}
+}
+
+// TestGrowsHugeLimit: a limit that no number can multiply is a limit: the
+// routes of a function that has four are the four, and not an error.
+func TestGrowsHugeLimit(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"grows", "-routes", "-limit", strconv.Itoa(math.MaxInt), exampleData + "outcomes", "Orc.hurt"}, &stdout, &stderr)
+	if code != exitOK || stderr.Len() != 0 {
+		t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
+	}
+	want, err := os.ReadFile(filepath.Join(growsData, "game-hurt-routes.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != string(want) {
+		t.Errorf("output:\n%swant:\n%s", stdout.String(), want)
 	}
 }

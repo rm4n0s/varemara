@@ -1,0 +1,146 @@
+// A call graph that comes back on itself, for "varemara grows -routes": nine
+// functions that each call the eight others and World.Run, which grows Done.
+// There are 9! ways through the calls and one route, World.Run.Done: a search
+// for the routes with a small limit ends because of its steps, which is not
+// "more routes than the limit". See ../tanglecant for the same for "cant".
+package main
+
+import "destiny"
+
+type World struct{ fate *destiny.Tree }
+
+func main() {
+	w := &World{}
+	w.Run()
+}
+
+func (w *World) Run() grows Done {
+	context.fate = w.fate
+	grow Done()
+	f0()
+	f1()
+	f2()
+	f3()
+	f4()
+	f5()
+	f6()
+	f7()
+	f8()
+}
+
+func f0() {
+	f1()
+	f2()
+	f3()
+	f4()
+	f5()
+	f6()
+	f7()
+	f8()
+	var w World
+	w.Run()
+}
+
+func f1() {
+	f0()
+	f2()
+	f3()
+	f4()
+	f5()
+	f6()
+	f7()
+	f8()
+	var w World
+	w.Run()
+}
+
+func f2() {
+	f0()
+	f1()
+	f3()
+	f4()
+	f5()
+	f6()
+	f7()
+	f8()
+	var w World
+	w.Run()
+}
+
+func f3() {
+	f0()
+	f1()
+	f2()
+	f4()
+	f5()
+	f6()
+	f7()
+	f8()
+	var w World
+	w.Run()
+}
+
+func f4() {
+	f0()
+	f1()
+	f2()
+	f3()
+	f5()
+	f6()
+	f7()
+	f8()
+	var w World
+	w.Run()
+}
+
+func f5() {
+	f0()
+	f1()
+	f2()
+	f3()
+	f4()
+	f6()
+	f7()
+	f8()
+	var w World
+	w.Run()
+}
+
+func f6() {
+	f0()
+	f1()
+	f2()
+	f3()
+	f4()
+	f5()
+	f7()
+	f8()
+	var w World
+	w.Run()
+}
+
+func f7() {
+	f0()
+	f1()
+	f2()
+	f3()
+	f4()
+	f5()
+	f6()
+	f8()
+	var w World
+	w.Run()
+}
+
+func f8() {
+	f0()
+	f1()
+	f2()
+	f3()
+	f4()
+	f5()
+	f6()
+	f7()
+	var w World
+	w.Run()
+}

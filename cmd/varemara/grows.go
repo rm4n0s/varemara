@@ -80,9 +80,12 @@ func cmdGrows(args []string, stdout, stderr io.Writer) (int, error) {
 
 	out := ""
 	if *asRoutes {
-		list, more := g.GrowsRoutes(found[0], *limit)
-		if more {
+		list, end := g.GrowsRoutes(found[0], *limit)
+		switch end {
+		case routes.RoutesTooMany:
 			return exitError, errors.New(tagGrowsTooManyRoutes, "the function has more routes to an outcome than the limit (name a function lower down, or draw the tree, which shows each function once, or raise -limit)", "function", name, "limit", *limit)
+		case routes.RoutesTooLong:
+			return exitError, errors.New(tagGrowsSearchTooLong, "the search for the routes of the function took more steps than the limit allows, which a function whose calls come back to each other needs also when it has few routes (name a function lower down, or raise -limit)", "function", name, "limit", *limit)
 		}
 		out = strings.Join(list, "\n")
 	} else {
@@ -140,4 +143,5 @@ const (
 	tagGrowsSeveral    = "GrowsSeveral"
 
 	tagGrowsTooManyRoutes = "GrowsTooManyRoutes"
+	tagGrowsSearchTooLong = "GrowsSearchTooLong"
 )

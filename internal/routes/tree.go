@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"math"
 	"sort"
 	"strings"
 
@@ -356,20 +357,20 @@ func (g *Graph) Tree(root *Node) string {
 // made.
 //
 // The number of routes doubles with each layer of calls that two
-// functions share, so the list stops at limit routes: more is true when
-// there are more than that, and the routes returned are then only the
-// first limit of them. The search itself is bounded too, by a number of
-// steps that is a multiple of the limit.
-func (g *Graph) Routes(root *Node, limit int) (out []string, more bool) {
+// functions share, so the list stops at limit routes: the end is
+// RoutesTooMany when there are more than that, and the routes returned are
+// then only the first limit of them. The search itself is bounded too, by a
+// number of steps that is a multiple of the limit (RoutesTooLong).
+func (g *Graph) Routes(root *Node, limit int) (out []string, end RoutesEnd) {
 	seen := map[string]bool{}
-	budget := 50*limit + 1000 // the steps of the search, each one a call of visit
+	budget := searchBudget(limit) // the steps of the search, each one a call of visit
 	var visit func(n *Node, path []*Node, names []string)
 	visit = func(n *Node, path []*Node, names []string) {
-		if more {
+		if end != RoutesComplete {
 			return
 		}
 		if budget--; budget < 0 {
-			more = true
+			end = RoutesTooLong
 			return
 		}
 		for _, on := range path {
@@ -385,7 +386,7 @@ func (g *Graph) Routes(root *Node, limit int) (out []string, more bool) {
 			r := strings.Join(names, "->") + "." + tag
 			if !seen[r] {
 				if len(out) == limit {
-					more = true
+					end = RoutesTooMany
 					return
 				}
 				seen[r] = true
@@ -406,7 +407,7 @@ func (g *Graph) Routes(root *Node, limit int) (out []string, more bool) {
 		}
 	}
 	visit(root, nil, nil)
-	return out, more
+	return out, end
 }
 
 // What a function grows (SPEC §16.1, the command grows): its own
@@ -533,6 +534,32 @@ func branchNote(n *Node) string {
 	return ""
 }
 
+// RoutesEnd says how a search for the routes of a function ended.
+type RoutesEnd int
+
+const (
+	// RoutesComplete: the list has every route.
+	RoutesComplete RoutesEnd = iota
+	// RoutesTooMany: there are more routes than the limit; the list has the
+	// first limit of them.
+	RoutesTooMany
+	// RoutesTooLong: the search used the steps that the limit allows before
+	// it was done, which a function whose calls come back to each other can
+	// need without having many routes; the list has what was found.
+	RoutesTooLong
+)
+
+// searchBudget returns the steps of a search for the routes of a function
+// with a limit of routes: a multiple of the limit, and never more than a
+// number can hold.
+func searchBudget(limit int) int {
+	const perRoute, base = 200, 10000
+	if limit > (math.MaxInt-base)/perRoute {
+		return math.MaxInt
+	}
+	return perRoute*limit + base
+}
+
 // GrowsTree draws what the function root grows, as Tree draws what it
 // can't do: the function; below it its own outcomes, in brackets and in
 // the order of its grows list; then every function that may stand
@@ -605,21 +632,21 @@ func (g *Graph) GrowsTree(root *Node) string {
 // routes of a function that calls itself are those of its first call.
 //
 // The number of routes doubles with each layer of calls that two
-// functions share, so the list stops at limit routes: more is true when
-// there are more than that, and the routes returned are then only the
-// first limit of them. The search itself is bounded too, by a number of
-// steps that is a multiple of the limit.
-func (g *Graph) GrowsRoutes(root *Node, limit int) (out []string, more bool) {
+// functions share, so the list stops at limit routes: the end is
+// RoutesTooMany when there are more than that, and the routes returned are
+// then only the first limit of them. The search itself is bounded too, by a
+// number of steps that is a multiple of the limit (RoutesTooLong).
+func (g *Graph) GrowsRoutes(root *Node, limit int) (out []string, end RoutesEnd) {
 	reach, index := g.growers(), g.indexes()
 	seen := map[string]bool{}
-	budget := 50*limit + 1000 // the steps of the search, each one a call of visit
+	budget := searchBudget(limit) // the steps of the search, each one a call of visit
 	var visit func(n *Node, path []*Node, names []string)
 	visit = func(n *Node, path []*Node, names []string) {
-		if more {
+		if end != RoutesComplete {
 			return
 		}
 		if budget--; budget < 0 {
-			more = true
+			end = RoutesTooLong
 			return
 		}
 		for _, on := range path {
@@ -637,7 +664,7 @@ func (g *Graph) GrowsRoutes(root *Node, limit int) (out []string, more bool) {
 			r := strings.Join(names, "->") + "." + tag
 			if !seen[r] {
 				if len(out) == limit {
-					more = true
+					end = RoutesTooMany
 					return
 				}
 				seen[r] = true
@@ -649,7 +676,7 @@ func (g *Graph) GrowsRoutes(root *Node, limit int) (out []string, more bool) {
 		}
 	}
 	visit(root, nil, nil)
-	return out, more
+	return out, end
 }
 
 // Find returns the functions that name names: "Func" or "Type.Method"

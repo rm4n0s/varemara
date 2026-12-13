@@ -9,6 +9,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/routes"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -81,9 +82,12 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 
 	out := ""
 	if *asRoutes {
-		list, more := g.Routes(found[0], *limit)
-		if more {
+		list, end := g.Routes(found[0], *limit)
+		switch end {
+		case routes.RoutesTooMany:
 			return exitError, errors.New(tagCantTooManyRoutes, "the function has more routes to a tag than the limit (name a function lower down, or draw the tree, which shows each function once, or raise -limit)", "function", name, "limit", *limit)
+		case routes.RoutesTooLong:
+			return exitError, errors.New(tagCantSearchTooLong, "the search for the routes of the function took more steps than the limit allows, which a function whose calls come back to each other needs also when it has few routes (name a function lower down, or raise -limit)", "function", name, "limit", *limit)
 		}
 		out = strings.Join(list, "\n")
 	} else {
@@ -106,4 +110,5 @@ const (
 	tagCantSeveral    = "CantSeveral"
 
 	tagCantTooManyRoutes = "CantTooManyRoutes"
+	tagCantSearchTooLong = "CantSearchTooLong"
 )

@@ -1,6 +1,10 @@
 package routes_test
 
 import (
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -212,20 +216,21 @@ func TestRoutesLimit(t *testing.T) {
 	root := find(t, g, "Run")
 	const all = 1<<17 - 2
 	for _, tt := range []struct {
-		name     string
-		limit    int
-		wantLen  int
-		wantMore bool
+		name    string
+		limit   int
+		wantLen int
+		wantEnd routes.RoutesEnd
 	}{
-		{"every route", all, all, false},
-		{"one route too many", all - 1, all - 1, true},
-		{"a hundred", 100, 100, true},
-		{"one", 1, 1, true},
+		{"every route", all, all, routes.RoutesComplete},
+		{"one route too many", all - 1, all - 1, routes.RoutesTooMany},
+		{"a hundred", 100, 100, routes.RoutesTooMany},
+		{"one", 1, 1, routes.RoutesTooMany},
+		{"a limit that no number holds", math.MaxInt, all, routes.RoutesComplete},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, more := g.Routes(root, tt.limit)
-			if len(got) != tt.wantLen || more != tt.wantMore {
-				t.Errorf("Routes(%d) = %d routes, more %v; want %d routes, more %v", tt.limit, len(got), more, tt.wantLen, tt.wantMore)
+			got, end := g.Routes(root, tt.limit)
+			if len(got) != tt.wantLen || end != tt.wantEnd {
+				t.Errorf("Routes(%d) = %d routes, end %v; want %d routes, end %v", tt.limit, len(got), end, tt.wantLen, tt.wantEnd)
 			}
 			if len(got) > 0 && got[0] != "Run->f0a.T0a" {
 				t.Errorf("the first route is %s", got[0])
@@ -293,24 +298,95 @@ func TestGrowsRoutesLimit(t *testing.T) {
 	root := find(t, g, "World.Step")
 	const all = 1<<17 - 2
 	tests := []struct {
-		name     string
-		limit    int
-		wantLen  int
-		wantMore bool
+		name    string
+		limit   int
+		wantLen int
+		wantEnd routes.RoutesEnd
 	}{
-		{"every route", all, all, false},
-		{"one route too many", all - 1, all - 1, true},
-		{"a hundred", 100, 100, true},
-		{"one", 1, 1, true},
+		{"every route", all, all, routes.RoutesComplete},
+		{"one route too many", all - 1, all - 1, routes.RoutesTooMany},
+		{"a hundred", 100, 100, routes.RoutesTooMany},
+		{"one", 1, 1, routes.RoutesTooMany},
+		{"a limit that no number holds", math.MaxInt, all, routes.RoutesComplete},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, more := g.GrowsRoutes(root, tt.limit)
-			if len(got) != tt.wantLen || more != tt.wantMore {
-				t.Errorf("GrowsRoutes(%d) = %d routes, more %v; want %d routes, more %v", tt.limit, len(got), more, tt.wantLen, tt.wantMore)
+			got, end := g.GrowsRoutes(root, tt.limit)
+			if len(got) != tt.wantLen || end != tt.wantEnd {
+				t.Errorf("GrowsRoutes(%d) = %d routes, end %v; want %d routes, end %v", tt.limit, len(got), end, tt.wantLen, tt.wantEnd)
 			}
 			if len(got) > 0 && got[0] != "World.Step->f0a.Out0a" {
 				t.Errorf("the first route is %s", got[0])
+			}
+		})
+	}
+}
+
+// tangle writes a program of n functions that call each other, and one of
+// them that is called by a function with one route: there are n! ways
+// through the calls and one route. what is "grows" or "cant".
+func tangle(t *testing.T, what string, n int) string {
+	t.Helper()
+	var b strings.Builder
+	call, calls, head := "w.Run()", "w.Run()", "func (w *World) Run() grows Done {\n\tcontext.fate = w.fate\n\tgrow Done()\n"
+	fhead := "func f%d() {\n"
+	if what == "cant" {
+		// every function passes on the errors of the others
+		call, calls = "_ = w.Run()", "try w.Run()"
+		head = "func (w *World) Run() cant Done {\n\tif w.fate == nil {\n\t\tfail Done(\"done\")\n\t}\n"
+		fhead = "func f%d() cant {\n"
+	}
+	try := ""
+	if what == "cant" {
+		try = "try "
+	}
+	b.WriteString("package main\n\nimport \"destiny\"\n\ntype World struct{ fate *destiny.Tree }\n\nfunc main() { w := &World{}; " + call + " }\n\n")
+	b.WriteString(head)
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "\t%sf%d()\n", try, i)
+	}
+	b.WriteString("}\n\n")
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, fhead, i)
+		for j := 0; j < n; j++ {
+			if j != i {
+				fmt.Fprintf(&b, "\t%sf%d()\n", try, j)
+			}
+		}
+		b.WriteString("\tvar w World\n\t" + calls + "\n}\n\n")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// TestRoutesSearchEnds: a function whose calls come back to each other has
+// n! ways through them and one route: the search ends because of its steps
+// and says so, and not that there are more routes than the limit, which
+// there are not; with the steps that a larger limit gives it is done.
+func TestRoutesSearchEnds(t *testing.T) {
+	for _, what := range []string{"grows", "cant"} {
+		t.Run(what, func(t *testing.T) {
+			g, diags := load(t, tangle(t, what, 8))
+			if diags.Len() != 0 {
+				t.Fatalf("%d diagnostics", diags.Len())
+			}
+			root := find(t, g, "World.Run")
+			routesOf := func(limit int) ([]string, routes.RoutesEnd) {
+				if what == "grows" {
+					return g.GrowsRoutes(root, limit)
+				}
+				return g.Routes(root, limit)
+			}
+			got, end := routesOf(10)
+			if end != routes.RoutesTooLong {
+				t.Errorf("limit 10: the end is %v with %d routes, want RoutesTooLong", end, len(got))
+			}
+			got, end = routesOf(10000)
+			if end != routes.RoutesComplete || len(got) != 1 {
+				t.Errorf("limit 10000: the end is %v with %d routes %q, want RoutesComplete and one", end, len(got), got)
 			}
 		})
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/routes"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/std"
 )
@@ -254,9 +255,9 @@ func TestNoStepGrows(t *testing.T) {
 	if got, want := g.GrowsTree(nodes[0]), "noted\n└── [Noted]"; got != want {
 		t.Errorf("the tree:\n%s\nwant:\n%s", got, want)
 	}
-	list, more := g.GrowsRoutes(nodes[0], 100)
-	if got := strings.Join(list, " "); got != "noted.Noted" || more {
-		t.Errorf("the routes: %s (more: %v), want noted.Noted", got, more)
+	list, end := g.GrowsRoutes(nodes[0], 100)
+	if got := strings.Join(list, " "); got != "noted.Noted" || end != routes.RoutesComplete {
+		t.Errorf("the routes: %s (end: %v), want noted.Noted", got, end)
 	}
 }
 
