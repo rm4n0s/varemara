@@ -19,6 +19,17 @@ type threadStart struct {
 // without memory, and not when vr_os_thread_start says no.
 func StartThread(run func(arg unsafe.Pointer), arg unsafe.Pointer) bool {
 	c := currentContext()
+	return startThread(run, arg, c.Fate, c.Cancel)
+}
+
+// StartThreadFate is StartThread with the tree fate and no cancel token: what
+// the timers of the package time use (thread_hosted.vare).
+func StartThreadFate(run func(arg unsafe.Pointer), arg, fate unsafe.Pointer) bool {
+	return startThread(run, arg, fate, nil)
+}
+
+func startThread(run func(arg unsafe.Pointer), arg, fate, cancel unsafe.Pointer) bool {
+	c := currentContext()
 	allocator := c.Allocator
 	s := (*threadStart)(tryAlloc(allocator, unsafe.Sizeof(threadStart{}), unsafe.Alignof(threadStart{})))
 	if s == nil {
@@ -27,8 +38,8 @@ func StartThread(run func(arg unsafe.Pointer), arg unsafe.Pointer) bool {
 	s.run = run
 	s.arg = arg
 	s.allocator = allocator
-	s.fate = c.Fate
-	s.cancel = c.Cancel
+	s.fate = fate
+	s.cancel = cancel
 	if osStart(unsafe.FuncAddr(threadEntry), unsafe.Pointer(s)) == 0 {
 		allocator.Free(unsafe.Pointer(s))
 		return false

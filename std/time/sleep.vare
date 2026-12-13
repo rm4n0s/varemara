@@ -50,6 +50,7 @@ type timer struct {
 	c       *sync.Chan[Time] // where the time is sent, or nil
 	f       func()           // for AfterFunc: a clone of the function
 	at      place            // for AfterFunc: the route of the function that called it
+	fate    unsafe.Pointer // for AfterFunc: context.fate of that function
 	index   int              // where it is in the heap, -1 when it is not
 	running int              // for AfterFunc: the threads that run f now
 	auto    bool             // for After: the timer thread frees the timer when it has fired
@@ -200,7 +201,9 @@ func (t *timer) fire(delta int64) {
 	if t.f != nil {
 		// Go: go arg.(func())()
 		t.running++
-		if !runtime.StartThread(funcThread, unsafe.Pointer(t)) {
+		// Not the tree and the token that this thread has: they are
+		// those of whoever made the first timer of the program.
+		if !runtime.StartThreadFate(funcThread, unsafe.Pointer(t), t.fate) {
 			panic("time: no thread could be started for the function of AfterFunc")
 		}
 		return
@@ -414,8 +417,9 @@ func After(d Duration, a mem.Allocator = context.allocator) *sync.Chan[Time] {
 // The thread is one of the operating system (SPEC §12.1). It works on a
 // clone of f, on its own copies of the variables that f uses as they are
 // when AfterFunc is called, it has the route of the function that called
-// AfterFunc, and its allocator is the heap of the program. A function
-// that Reset lets run a second time runs on the same clone.
+// AfterFunc, its allocator is the heap of the program, its context.fate is
+// the tree of the function that called AfterFunc, and it has no cancel
+// token. A function that Reset lets run a second time runs on the same clone.
 //
 // Allocates: the Timer, the clone of f and the route are memory of a,
 // which [Timer.Free] gives back.
@@ -430,7 +434,7 @@ func AfterFunc(d Duration, f func(), a mem.Allocator = context.allocator) *Timer
 		panic("time: AfterFunc: out of memory")
 	}
 	t.initTimer = true
-	t.r = timer{when: when(d), f: g, at: at, index: -1, a: a}
+	t.r = timer{when: when(d), f: g, at: at, fate: runtime.Fate(), index: -1, a: a}
 	timersMu.Lock()
 	t.r.add()
 	timersMu.Unlock()

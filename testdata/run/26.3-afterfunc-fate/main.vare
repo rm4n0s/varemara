@@ -1,0 +1,49 @@
+// A function of time.AfterFunc records with the tree of the function that
+// called AfterFunc, and has its token (none), not those of the function
+// that made the first timer of the program.
+package main
+
+import (
+	"cancel"
+	"destiny"
+	"fmt"
+	"sync/atomic"
+	"time"
+)
+
+func ring(done *uint32, stopped *uint32) grows Rang {
+	grow Rang()
+	if context.cancel != nil {
+		atomic.StoreUint32(stopped, 1)
+	}
+	atomic.StoreUint32(done, 1)
+}
+
+// after calls ring on a timer and waits for it.
+func after(tree *destiny.Tree, token *cancel.Token) (stopped bool) {
+	context.fate = tree
+	context.cancel = token
+	var done, has uint32
+	d, h := &done, &has
+	timer := time.AfterFunc(time.Millisecond, func() { ring(d, h) })
+	defer timer.Free()
+	for atomic.LoadUint32(&done) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	return atomic.LoadUint32(&has) != 0
+}
+
+func main() {
+	first := destiny.NewTree()
+	defer first.Free()
+	second := destiny.NewTree()
+	defer second.Free()
+	source := cancel.New()
+	defer source.Free()
+
+	a := after(first, source.Token())
+	b := after(second, nil)
+	fmt.Println(first.Len(), a)
+	fmt.Println(second.Len(), b)
+	fmt.Println(second.String())
+}

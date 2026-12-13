@@ -30,6 +30,19 @@ type threadStart struct {
 // run is a function of a package, not a literal that uses variables of
 // the function around it: the thread may outlive them.
 func StartThread(run func(arg unsafe.Pointer), arg unsafe.Pointer) bool {
+	c := currentContext()
+	return startThread(run, arg, c.Fate, c.Cancel)
+}
+
+// StartThreadFate is StartThread for a thread that is started for another
+// function than the one that asks: it records with the tree fate (see Fate),
+// and it has no cancel token. It is what the timers of the package time use
+// for a function of AfterFunc, which their own thread starts.
+func StartThreadFate(run func(arg unsafe.Pointer), arg, fate unsafe.Pointer) bool {
+	return startThread(run, arg, fate, nil)
+}
+
+func startThread(run func(arg unsafe.Pointer), arg, fate, cancel unsafe.Pointer) bool {
 	s := (*threadStart)(osAlloc(unsafe.Sizeof(threadStart{}), unsafe.Alignof(threadStart{})))
 	if s == nil {
 		return false
@@ -38,8 +51,8 @@ func StartThread(run func(arg unsafe.Pointer), arg unsafe.Pointer) bool {
 	s.run = run
 	s.arg = arg
 	s.allocator = c.Allocator
-	s.fate = c.Fate
-	s.cancel = c.Cancel
+	s.fate = fate
+	s.cancel = cancel
 	if !osThreadStart(unsafe.Pointer(s)) {
 		osFree(unsafe.Pointer(s))
 		return false

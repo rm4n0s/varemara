@@ -91,3 +91,11 @@ func CallerFunc(skip int) *FuncDesc {
 	}
 	return nil
 }
+
+// Fate returns context.fate of the function that asks, as a pointer: for a
+// package that keeps it for a thread that starts later (StartThreadFate) and
+// that does not name context.fate, which would give it the package destiny
+// (SPEC §10.2).
+func Fate() unsafe.Pointer {
+	return currentContext().Fate
+}
