@@ -11,6 +11,7 @@ Read this whole file before you write Varemara. The language looks like Go, and 
 - A function **can't** do something, and says what: `cant NotFound, Closed`. A tag names one thing that one function can't do.
 - An error carries its **route**, the functions between the one that looks at it and the one that failed. It is made once, where the thing fails, and is passed up untouched.
 - Tests ask for the route, not only for an error.
+- A route says which way a program went, not that it did all that it had to do (O5).
 - Nothing allocates unless it is written: no operator, conversion, closure, `defer` or interface value does.
 
 ## 2. What to write instead of Go
@@ -530,6 +531,128 @@ varemara destiny -where orc=Zug -last 10 game.destiny    # how it ended for one 
 
 `-h` lists the flags. The exit code is 1 when a file could not be read to its end; what could be read is printed all the same.
 
+### O5. A right route does not show that all of it happened.
+
+`Worker.Step->Worker.complete.Completed` is in the tree when `complete` grew it, also when one of the things that completing has to do was never written. `untested tags:` cannot see that: it knows the tags that are in the code, and a line that is missing has none. Only an assertion that comes from the specification finds it.
+
+So, before you write the function, list from the specification every effect of the operation: what is added, what is used up, what is counted, marked, cleared, sent or recorded, and which limits hold. Then write the test from that list, before the function, and not from what the function does.
+
+```vare
+type State struct {
+	done, streak, quota, notices int
+	finished, waiting, current   int // current is a job, 0 is none
+}
+
+type Worker struct {
+	fate  *destiny.Tree
+	state State
+}
+
+func (w *Worker) Step() cant {
+	context.fate = w.fate
+	try w.complete()
+}
+
+// The specification of completing a job: one more is done, one more in a row, the
+// quota grows by 10 and is at most 50, one notice is to be sent, the job is
+// marked as finished, and no job is current.
+//
+// WRONG: the notice is missing.
+func (w *Worker) complete() cant NoJob grows Completed {
+	s := &w.state
+	if s.current == 0 {
+		fail NoJob("no job is current")
+	}
+	s.done++
+	s.streak++
+	s.quota += 10
+	if s.quota > 50 {
+		s.quota = 50
+	}
+	s.finished |= 1 << s.current
+	grow Completed(job: s.current, done: s.done)
+	s.current = 0
+}
+
+// WRONG: passes. It asks for the route, and for what the code was seen to do.
+func TestCompleteWeak(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	w := Worker{fate: tree, state: State{current: 2}}
+	if err := w.Step(); err != nil {
+		t.Fatal(err)
+	}
+	if !tree.HasRoute(Worker.Step->Worker.complete.Completed) {
+		t.Error("nothing was completed")
+	}
+	if w.state.done != 1 || w.state.streak != 1 || w.state.quota != 10 {
+		t.Errorf("%+v", w.state)
+	}
+}
+
+// RIGHT: fails, and shows notices:2 where 3 is wanted.
+func TestComplete(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	// No field starts at zero, and the quota is near its limit.
+	w := Worker{fate: tree, state: State{done: 500, streak: 3, quota: 45,
+		notices: 2, finished: 0b0010, waiting: 4, current: 2}}
+	// Every field afterwards, from the specification.
+	want := State{
+		done:     501,    // one more
+		streak:   4,      // one more in a row
+		quota:    50,     // +10, at most 50
+		notices:  3,      // one notice to send
+		finished: 0b0110, // job 2 is finished
+		waiting:  4,      // not named: as before
+		current:  0,      // no job is current
+	}
+	if err := w.Step(); err != nil {
+		t.Fatal(err)
+	}
+	if w.state != want {
+		t.Errorf("state %+v, want %+v", w.state, want)
+	}
+	hits := tree.Find(Worker.Step->Worker.complete.Completed, context.temp)
+	if len(hits) != 1 {
+		t.Fatalf("not once in the tree:\n%s", tree.String())
+	}
+	job, _ := hits[0].Int("job")
+	done, _ := hits[0].Int("done")
+	if job != 2 || done != 501 {
+		t.Errorf("the leaf has job %d, done %d", job, done)
+	}
+}
+
+// RIGHT: what is refused changes nothing, and nothing grows.
+func TestCompleteWithoutJob(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	before := State{done: 500, quota: 45, notices: 2, waiting: 4}
+	w := Worker{fate: tree, state: before}
+	err := w.Step()
+	if err == nil || !err.HasRoute(Worker.Step->Worker.complete.NoJob) {
+		t.Errorf("Step: %v", err)
+	}
+	if w.state != before || tree.Len() != 0 {
+		t.Errorf("state %+v, %d leaves", w.state, tree.Len())
+	}
+}
+```
+
+`want` is written out and not copied from the state before, so that each field is decided. Comparing the whole struct then finds what is missing and what changed without cause. A field with a slice or a map cannot be compared with `!=`: compare it on a line of its own.
+
+### O6. One good case is not the specification.
+
+Also test:
+
+- every limit below it, at it and above it: here a quota of 39, 40 and 41;
+- every refusal: the route of the error, the state as before, no leaf;
+- the same thing twice in a row: a counter, a flag that is set already;
+- two things in one step (a completion and a cancellation of the same job): which goes first, and that neither loses what the other did.
+
+Then take out the line of one effect at a time and run the tests: one must fail for each. An effect that can be taken out unnoticed is not tested.
+
 ## 7. Closures
 
 ### C1. A closure is good while its variables are. One that is kept is cloned, and freed.
@@ -606,6 +729,8 @@ func count(n int) int cant {
 3. Every `new`, `make`, `clone`, `here` and every library function whose comment says "Allocates" has its `free`, its `Free`, or an arena that goes.
 4. Every function that returns new memory says so, and has an allocator as its last parameter.
 5. No `defer` stands in an `if` or a loop that ends too early.
-6. Every tag has a test that asks for the whole route, and every outcome one that asks the tree.
+6. Every tag has a test that asks for the whole route, and every outcome one that asks the tree. That covers the code that is there, not the specification: see 9 and 10.
 7. No `_ =` hides an error that somebody should see.
 8. Nothing that is kept (a field, a queue, a map) points at a variable of a function: no `&T{...}`, no value in an interface, no closure without `clone`.
+9. Read the specification once more, sentence by sentence, not the code: every effect that it names has an assertion that fails without it.
+10. Every change of state is tested as a whole: what changes, what stays, the limits, the refusals, and what happens at once (O5, O6).
