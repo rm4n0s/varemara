@@ -811,11 +811,11 @@ type discard struct{}
 // discard implements ReaderFrom as an optimization so Copy to
 // io.Discard can avoid doing unnecessary work.
 
-func (*discard) Write(p []byte) int cant {
+func (*discard) Write(p []byte) int {
 	return len(p)
 }
 
-func (*discard) WriteString(s string) int cant {
+func (*discard) WriteString(s string) int {
 	return len(s)
 }
 
@@ -863,7 +863,7 @@ func (c *nopCloser) Read(p []byte) int cant {
 	return try c.r.Read(p)
 }
 
-func (*nopCloser) Close() cant {}
+func (*nopCloser) Close() {}
 
 func (c *nopCloser) WriteTo(w Writer) int64 cant {
 	return try Copy(w, c.r)

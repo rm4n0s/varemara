@@ -20,7 +20,7 @@ type end struct {
 func (e *end) Read(p []byte) int cant  { return try e.r.Read(p) }
 func (e *end) Write(p []byte) int cant { return try e.w.Write(p) }
 func (e *end) Close() cant {
-	try e.w.Close()
+	e.w.Close()
 }
 
 const mail = "Subject: hello\r\nto: one\r\nTo: two\r\n  and three\r\n\r\n.A line with a dot\r\nand another\r\n"

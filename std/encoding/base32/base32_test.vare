@@ -704,7 +704,7 @@ func writeChunks(wg *sync.WaitGroup, pw *io.PipeWriter, chunks []string) {
 		for _, chunk := range chunks {
 			_, _ = pw.Write(bytesOf(chunk))
 		}
-		_ = pw.Close()
+		pw.Close()
 	})
 }
 
@@ -774,7 +774,7 @@ func TestBufferedDecodingSameError(t *testing.T) {
 			decoder := NewDecoder(StdEncoding, pr)
 			defer decoder.Free()
 			_, err := io.ReadAll(decoder, context.temp)
-			_ = pr.Close()
+			pr.Close()
 			wg.Wait()
 
 			if (err != nil) != testcase.expected || err != nil && !err.HasRoute(ReadAll->Decoder.Read.UnexpectedEOF) {
@@ -829,7 +829,7 @@ func TestBufferedDecodingPadding(t *testing.T) {
 		decoder := NewDecoder(StdEncoding, pr)
 		defer decoder.Free()
 		_, err := io.ReadAll(decoder, context.temp)
-		_ = pr.Close()
+		pr.Close()
 		wg.Wait()
 
 		switch {

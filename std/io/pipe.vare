@@ -190,8 +190,8 @@ func (r *PipeReader) Read(data []byte) int cant EOF, ClosedPipe {
 // write half of the pipe will fail with the tag ClosedPipe of
 // PipeWriter.Write (Go's [ErrClosedPipe]).
 //
-// Close does not fail: it has cant to be the Close of a [Closer].
-func (r *PipeReader) Close() cant {
+// Close does not fail.
+func (r *PipeReader) Close() {
 	r.CloseWithError(nil)
 }
 
@@ -225,8 +225,8 @@ func (w *PipeWriter) Write(data []byte) int cant ClosedPipe {
 // Close closes the writer; subsequent reads from the
 // read half of the pipe will return no bytes and EOF.
 //
-// Close does not fail: it has cant to be the Close of a [Closer].
-func (w *PipeWriter) Close() cant {
+// Close does not fail.
+func (w *PipeWriter) Close() {
 	w.CloseWithError(nil)
 }
 

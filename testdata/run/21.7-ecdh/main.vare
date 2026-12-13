@@ -43,9 +43,9 @@ func exchange(curve ecdh.Curve, size int, r *source) cant {
 		peer := try curve.NewPublicKey(public)
 		secret := try a.ECDH(&peer, context.temp)
 		other := try c.ECDH(a.PublicKey(), context.temp)
-		_, _ = all.Write(public)
-		_, _ = all.Write(secret)
-		_, _ = all.Write(other)
+		all.Write(public)
+		all.Write(secret)
+		all.Write(other)
 		if i < 2 {
 			fmt.Printf("%s %x %x\n", curve, public, secret)
 		}

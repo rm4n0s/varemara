@@ -138,15 +138,15 @@ const (
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
-	b := try d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
+func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
+	b := d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
 	return b[:]
 }
 
 // AppendBinary appends the state of the hash to b and returns the extended
 // array. It never fails. The state has the bytes that wait for a full block, as
 // they were written.
-func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	switch d.size {
 	case size384:
 		b = append(b, magic384...)
@@ -228,7 +228,7 @@ func consumeUint64(b []byte) ([]byte, uint64) {
 //
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
-func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	r := new(Digest, a)
 	*r = *d
 	return r
@@ -271,7 +271,7 @@ func (d *Digest) Size() int {
 func (d *Digest) BlockSize() int { return blockSize }
 
 // Write adds p to the running hash. It returns len(p) and never fails.
-func (d *Digest) Write(p []byte) int cant {
+func (d *Digest) Write(p []byte) int {
 	d.write(p)
 	return len(p)
 }

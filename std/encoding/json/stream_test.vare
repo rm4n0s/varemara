@@ -235,7 +235,7 @@ func TestDecoder(t *testing.T) {
 		defer buf.Free()
 		for _, c := range nlines(streamEncoded, i) {
 			if c != '\n' {
-				_, _ = buf.WriteRune(c)
+				buf.WriteRune(c)
 			}
 		}
 		dec := NewDecoder(&buf)
@@ -342,9 +342,9 @@ var _ Unmarshaler = (*RawMessage)(nil)
 // The two methods of a RawMessage, which Marshal and Unmarshal do not call.
 func TestRawMessageMethods(t *testing.T) {
 	var m RawMessage
-	b, err := m.MarshalJSON()
-	if err != nil || stringOf(b) != "null" {
-		t.Errorf("MarshalJSON of nil = %s, %v", b, err)
+	b := m.MarshalJSON()
+	if stringOf(b) != "null" {
+		t.Errorf("MarshalJSON of nil = %s", b)
 	}
 	free(b)
 	if err := m.UnmarshalJSON(bytesOf(`[1]`)); err != nil {
@@ -353,14 +353,14 @@ func TestRawMessageMethods(t *testing.T) {
 	if err := m.UnmarshalJSON(bytesOf(`[1,2]`)); err != nil {
 		t.Fatalf("UnmarshalJSON error: %v", err)
 	}
-	b, err = m.MarshalJSON()
-	if err != nil || stringOf(b) != "[1,2]" {
-		t.Errorf("MarshalJSON = %s, %v", b, err)
+	b = m.MarshalJSON()
+	if stringOf(b) != "[1,2]" {
+		t.Errorf("MarshalJSON = %s", b)
 	}
 	free(b)
 	Free(&m)
 	var none *RawMessage
-	err = none.UnmarshalJSON(bytesOf(`1`))
+	err := none.UnmarshalJSON(bytesOf(`1`))
 	if !err.HasRoute(RawMessage.UnmarshalJSON.NilPointer) {
 		t.Errorf("unexpected path: %s", err.Route())
 	}

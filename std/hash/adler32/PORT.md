@@ -13,10 +13,10 @@ The Adler-32 checksum of RFC 1950, which zlib uses. All of it is here.
 | `func New() hash.Hash32` | `func New() Digest` | a hash has no memory of its own: the value is returned, and `&h` is the `hash.Hash32` (`std/hash/PORT.md`) |
 | `digest` | `Digest` | exported, so that a program can name it and its tags |
 | `Sum(in []byte) []byte` | `Sum(in [dynamic]byte) [dynamic]byte` | it appends |
-| `AppendBinary(b []byte) ([]byte, error)` | `AppendBinary(b [dynamic]byte) [dynamic]byte cant` | it appends. It never fails, and has `cant` for the interface `encoding.BinaryAppender` |
-| `MarshalBinary() ([]byte, error)` | `MarshalBinary(a mem.Allocator = context.allocator) []byte cant` | new memory |
+| `AppendBinary(b []byte) ([]byte, error)` | `AppendBinary(b [dynamic]byte) [dynamic]byte` | it appends. It never fails, and fits the interface `encoding.BinaryAppender` all the same (SPEC §6) |
+| `MarshalBinary() ([]byte, error)` | `MarshalBinary(a mem.Allocator = context.allocator) []byte` | new memory; it never fails |
 | `UnmarshalBinary(b []byte) error` | `UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize` | the method of `encoding.BinaryUnmarshaler`: the hash takes no memory |
-| `Clone() (hash.Cloner, error)` | `Clone(a mem.Allocator = context.allocator) hash.Cloner cant` | new memory, freed with `hash.Free` |
+| `Clone() (hash.Cloner, error)` | `Clone(a mem.Allocator = context.allocator) hash.Cloner` | new memory, freed with `hash.Free`; it never fails |
 
 The state that `MarshalBinary` gives is Go's, byte for byte.
 

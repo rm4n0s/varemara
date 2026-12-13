@@ -12,11 +12,8 @@ import (
 
 func TestUnmarshalErrors(t *testing.T) {
 	h := New256()
-	_, _ = h.Write(view("abc"))
-	state, err := h.MarshalBinary()
-	if err != nil {
-		t.Fatalf("MarshalBinary: %v", err)
-	}
+	h.Write(view("abc"))
+	state := h.MarshalBinary()
 	defer free(state)
 	before := sumOf(&h)
 
@@ -71,16 +68,13 @@ func TestUnmarshalErrors(t *testing.T) {
 // TestClone: a clone and a copy go on by themselves.
 func TestClone(t *testing.T) {
 	h := New384()
-	_, _ = h.Write(view("abc"))
+	h.Write(view("abc"))
 	before := sumOf(&h)
-	c, err := h.Clone()
-	if err != nil {
-		t.Fatalf("Clone: %v", err)
-	}
+	c := h.Clone()
 	defer hash.Free(c)
 	d := h
 	_, _ = c.Write(view("d"))
-	_, _ = d.Write(view("d"))
+	d.Write(view("d"))
 	if !bytes.Equal(sumOf(&h), before) {
 		t.Error("a Write to a clone changed the hash")
 	}
@@ -102,24 +96,21 @@ func TestCSHAKEMemory(t *testing.T) {
 	n[0], s[0] = 'x', 'x' // they were copied
 	c.Reset()
 	var want, got [32]byte
-	_, _ = c.Read(want[:])
+	c.Read(want[:])
 	c.Reset()
 
-	state, err := c.MarshalBinary()
-	if err != nil {
-		t.Fatalf("MarshalBinary: %v", err)
-	}
+	state := c.MarshalBinary()
 	defer free(state)
 	other := NewCSHAKE256(n, nil, a)
 	if err := other.UnmarshalBinary(state); err != nil {
 		t.Fatalf("UnmarshalBinary: %v", err)
 	}
-	_, _ = other.Read(got[:])
+	other.Read(got[:])
 	if got != want {
 		t.Errorf("got %x, want %x", got, want)
 	}
 	other.Reset()
-	_, _ = other.Read(got[:])
+	other.Read(got[:])
 	if got != want {
 		t.Errorf("after Reset: got %x, want %x", got, want)
 	}

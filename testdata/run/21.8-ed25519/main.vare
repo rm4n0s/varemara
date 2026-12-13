@@ -71,8 +71,8 @@ func main() {
 		if i < 6 {
 			fmt.Printf("%x %x\n", public, sig)
 		}
-		_, _ = all.Write(public[:])
-		_, _ = all.Write(sig)
+		all.Write(public[:])
+		all.Write(sig)
 
 		var v [4]byte
 		v[0] = verdict(public, m, sig, &opts)
@@ -84,7 +84,7 @@ func main() {
 		random = public
 		random[int(seed[2])%32] ^= 1 << (seed[3] % 8)
 		v[3] = verdict(random, m, sig, &opts)
-		_, _ = all.Write(v[:])
+		all.Write(v[:])
 		for _, c := range v {
 			counts[c]++
 		}

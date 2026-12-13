@@ -15,7 +15,7 @@ The package is the network: addresses and their texts, connections over TCP, UDP
 | `ip == nil`, `len(ip)`, `ip[i]` | `ip.Len() == 0`, `ip.Len()`, `ip.Bytes()[i]` | `Bytes` is a view of the variable. The zero value is what nil is in Go |
 | | `ip == x` | true for the same bytes in the same form; `Equal` as in Go |
 | `func (ip IP) String() string`, and `String` of `IPMask`, `IPNet`, `HardwareAddr` | the same with `a mem.Allocator = context.allocator` | new memory |
-| `func (ip IP) AppendText(b []byte) ([]byte, error)`, `MarshalText() ([]byte, error)` | `AppendText(b [dynamic]byte) [dynamic]byte cant`, `MarshalText(a) []byte cant` | they cannot fail here: an `IP` of another length does not exist |
+| `func (ip IP) AppendText(b []byte) ([]byte, error)`, `MarshalText() ([]byte, error)` | `AppendText(b [dynamic]byte) [dynamic]byte`, `MarshalText(a) []byte` | they cannot fail here: an `IP` of another length does not exist |
 | `func (ip *IP) UnmarshalText(text []byte) error` | `UnmarshalText(text []byte, _ mem.Allocator = context.allocator) cant InvalidIP` | the form of the package `encoding` |
 | `func ParseCIDR(s string) (IP, *IPNet, error)` | `func ParseCIDR(s string) (IP, IPNet) cant InvalidCIDR` | a value |
 | `func ParseMAC(s string) (hw HardwareAddr, err error)` | `func ParseMAC(s string) (hw HardwareAddr) cant InvalidMAC` | |

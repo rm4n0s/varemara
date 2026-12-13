@@ -32,18 +32,16 @@ func TestBuilder(t *testing.T) {
 	var b Builder
 	defer b.Free()
 	check(t, &b, "")
-	n, err := b.WriteString("hello")
-	if err != nil || n != 5 {
-		t.Errorf("WriteString: got %d,%v; want 5,nil", n, err)
+	n := b.WriteString("hello")
+	if n != 5 {
+		t.Errorf("WriteString: got %d; want 5", n)
 	}
 	check(t, &b, "hello")
-	if err = b.WriteByte(' '); err != nil {
-		t.Errorf("WriteByte: %v", err)
-	}
+	b.WriteByte(' ')
 	check(t, &b, "hello ")
-	n, err = b.WriteString("world")
-	if err != nil || n != 5 {
-		t.Errorf("WriteString: got %d,%v; want 5,nil", n, err)
+	n = b.WriteString("world")
+	if n != 5 {
+		t.Errorf("WriteString: got %d; want 5", n)
 	}
 	check(t, &b, "hello world")
 }
@@ -56,13 +54,13 @@ func TestBuilder(t *testing.T) {
 func TestBuilderString(t *testing.T) {
 	var b Builder
 	defer b.Free()
-	_, _ = b.WriteString("alpha")
+	b.WriteString("alpha")
 	check(t, &b, "alpha")
 	s1 := Clone(b.String(), context.temp)
-	_, _ = b.WriteString("beta")
+	b.WriteString("beta")
 	check(t, &b, "alphabeta")
 	s2 := Clone(b.String(), context.temp)
-	_, _ = b.WriteString("gamma")
+	b.WriteString("gamma")
 	check(t, &b, "alphabetagamma")
 	s3 := b.String()
 
@@ -87,7 +85,7 @@ func TestBuilderReset(t *testing.T) {
 	b := NewBuilder(count.Allocator())
 	defer b.Free()
 	check(t, &b, "")
-	_, _ = b.WriteString("aaa")
+	b.WriteString("aaa")
 	check(t, &b, "aaa")
 	c, allocs := b.Cap(), count.Allocations()
 	b.Reset()
@@ -96,7 +94,7 @@ func TestBuilderReset(t *testing.T) {
 		t.Errorf("Cap after Reset: got %d; want %d", b.Cap(), c)
 	}
 
-	_, _ = b.WriteString("bbb")
+	b.WriteString("bbb")
 	check(t, &b, "bbb")
 	if n := count.Allocations() - allocs; n != 0 {
 		t.Errorf("a write after Reset: %d allocations; want 0", n)
@@ -115,7 +113,7 @@ func TestBuilderGrow(t *testing.T) {
 		if b.Cap() < growLen {
 			t.Fatalf("growLen=%d: Cap() is lower than growLen", growLen)
 		}
-		_, _ = b.Write(p)
+		b.Write(p)
 		if b.String() != view(p) {
 			t.Fatalf("growLen=%d: bad data written after Grow", growLen)
 		}
@@ -140,25 +138,25 @@ func TestBuilderWrite2(t *testing.T) {
 	}{
 		{
 			"Write",
-			func(b *Builder) int cant { return try b.Write(bytesOf(s0)) },
+			func(b *Builder) int cant { return b.Write(bytesOf(s0)) },
 			len(s0),
 			s0,
 		},
 		{
 			"WriteRune",
-			func(b *Builder) int cant { return try b.WriteRune('a') },
+			func(b *Builder) int cant { return b.WriteRune('a') },
 			1,
 			"a",
 		},
 		{
 			"WriteRuneWide",
-			func(b *Builder) int cant { return try b.WriteRune('世') },
+			func(b *Builder) int cant { return b.WriteRune('世') },
 			3,
 			"世",
 		},
 		{
 			"WriteString",
-			func(b *Builder) int cant { return try b.WriteString(s0) },
+			func(b *Builder) int cant { return b.WriteString(s0) },
 			len(s0),
 			s0,
 		},
@@ -190,12 +188,8 @@ func TestBuilderWrite2(t *testing.T) {
 func TestBuilderWriteByte(t *testing.T) {
 	var b Builder
 	defer b.Free()
-	if err := b.WriteByte('a'); err != nil {
-		t.Error(err)
-	}
-	if err := b.WriteByte(0); err != nil {
-		t.Error(err)
-	}
+	b.WriteByte('a')
+	b.WriteByte(0)
 	check(t, &b, "a\x00")
 }
 
@@ -208,7 +202,7 @@ func TestBuilderAllocs(t *testing.T) {
 	count := mem.NewFailing(-1) // counts the allocations, refuses none
 	b := NewBuilder(count.Allocator())
 	b.Grow(5)
-	_, _ = b.WriteString("abcde")
+	b.WriteString("abcde")
 	_ = b.String()
 	if n := count.Allocations(); n != 1 {
 		t.Errorf("Builder allocs = %v; want 1", n)
@@ -224,7 +218,7 @@ func TestBuilderAllocs(t *testing.T) {
 func TestBuilderCopyPanic(t *testing.T) {
 	var a Builder
 	defer a.Free()
-	_ = a.WriteByte('x')
+	a.WriteByte('x')
 	b := a
 	if b.String() != "x" || b.Len() != 1 || b.Cap() < 1 {
 		t.Errorf("a copy: %q, Len %d, Cap %d", b.String(), b.Len(), b.Cap())
@@ -236,7 +230,7 @@ func TestBuilderWriteInvalidRune(t *testing.T) {
 	// utf8.RuneError.
 	for _, r := range []rune{-1, utf8.MaxRune + 1} {
 		var b Builder
-		_, _ = b.WriteRune(r)
+		b.WriteRune(r)
 		check(t, &b, "�")
 		b.Free()
 	}
@@ -253,7 +247,7 @@ func TestBuilderMemory(t *testing.T) {
 	if count.Allocations() != 0 || b.Cap() != 0 {
 		t.Errorf("NewBuilder: %d allocations, Cap %d; want none", count.Allocations(), b.Cap())
 	}
-	_, _ = b.WriteString("kept")
+	b.WriteString("kept")
 	s := b.String()
 	// b is not freed and not used again: s is the block.
 	Free(s, a)
@@ -261,8 +255,8 @@ func TestBuilderMemory(t *testing.T) {
 	// With the allocator of the test, which reports what is left: a
 	// string that is kept, and a Builder that is freed and used again.
 	var zero Builder
-	_, _ = zero.WriteString("hello, ")
-	_, _ = zero.WriteString("world")
+	zero.WriteString("hello, ")
+	zero.WriteString("world")
 	kept := zero.String()
 	if kept != "hello, world" {
 		t.Errorf("String = %q", kept)
@@ -270,12 +264,12 @@ func TestBuilderMemory(t *testing.T) {
 	Free(kept)
 
 	var again Builder
-	_, _ = again.WriteString("one")
+	again.WriteString("one")
 	again.Free()
 	if again.Len() != 0 || again.Cap() != 0 || again.String() != "" {
 		t.Errorf("after Free: Len %d, Cap %d", again.Len(), again.Cap())
 	}
-	_, _ = again.WriteString("two")
+	again.WriteString("two")
 	check(t, &again, "two")
 	again.Free()
 	again.Free() // a second Free does nothing

@@ -51,11 +51,8 @@ func TestIntJSONEncoding(t *testing.T) {
 
 func TestIntJSONEncodingNil(t *testing.T) {
 	var x *Int
-	b, err := x.MarshalJSON()
+	b := x.MarshalJSON()
 	defer free(b)
-	if err != nil {
-		t.Fatalf("marshaling of nil failed: %s", err)
-	}
 	got := viewOf(b)
 	want := "null"
 	if got != want {
@@ -72,12 +69,8 @@ func TestIntAppendText(t *testing.T) {
 			defer rx.Free()
 			tx.SetString(x, 10)
 			buf := make([dynamic]byte, 4, 32)
-			b, err := tx.AppendText(buf)
+			b := tx.AppendText(buf)
 			defer free(b)
-			if err != nil {
-				t.Errorf("marshaling of %s failed: %s", &tx, err)
-				continue
-			}
 			if err := rx.UnmarshalText(b[4:]); err != nil {
 				t.Errorf("unmarshaling of %s failed: %s", &tx, err)
 				continue
@@ -92,7 +85,7 @@ func TestIntAppendText(t *testing.T) {
 func TestIntAppendTextNil(t *testing.T) {
 	var x *Int
 	data := make([dynamic]byte, 4, 16)
-	data, _ = x.AppendText(data)
+	data = x.AppendText(data)
 	defer free(data)
 	if viewOf(data[4:]) != "<nil>" {
 		t.Errorf("got %q, want <nil>", data[4:])

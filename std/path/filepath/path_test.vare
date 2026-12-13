@@ -609,8 +609,8 @@ func TestWalkFileError(t *testing.T) {
 	got := strings.NewBuilder(context.temp)
 	err := Walk(td, func(path string, fi os.FileInfo) bool cant {
 		rel, _ := Rel(td, path, context.temp)
-		_, _ = got.WriteString(rel)
-		_ = got.WriteByte(' ')
+		got.WriteString(rel)
+		got.WriteByte(' ')
 		return true
 	})
 	if err == nil || !os.IsPermission(err) || text(err, "op") != "lstat" || text(err, "path") != JoinIn(context.temp, dir, "baz") {
@@ -623,8 +623,8 @@ func TestWalkFileError(t *testing.T) {
 	got.Reset()
 	err = WalkDir(td, func(path string, d os.DirEntry) bool cant {
 		rel, _ := Rel(td, path, context.temp)
-		_, _ = got.WriteString(rel)
-		_ = got.WriteByte(' ')
+		got.WriteString(rel)
+		got.WriteByte(' ')
 		return true
 	})
 	if err != nil {
@@ -1062,15 +1062,15 @@ func text(err error, key string) string {
 // slice of strings.
 func list(elem []string) string {
 	b := strings.NewBuilder(context.temp)
-	_ = b.WriteByte('[')
+	b.WriteByte('[')
 	for i, e := range elem {
 		if i > 0 {
-			_ = b.WriteByte(' ')
+			b.WriteByte(' ')
 		}
-		_ = b.WriteByte('"')
-		_, _ = b.WriteString(e)
-		_ = b.WriteByte('"')
+		b.WriteByte('"')
+		b.WriteString(e)
+		b.WriteByte('"')
 	}
-	_ = b.WriteByte(']')
+	b.WriteByte(']')
 	return b.String()
 }

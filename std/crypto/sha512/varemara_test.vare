@@ -9,11 +9,8 @@ import (
 
 func TestUnmarshalErrors(t *testing.T) {
 	h := New()
-	_, _ = h.Write(view("abc"))
-	state, err := h.MarshalBinary()
-	if err != nil {
-		t.Fatalf("MarshalBinary: %v", err)
-	}
+	h.Write(view("abc"))
+	state := h.MarshalBinary()
 	defer free(state)
 	before := sumOf(&h)
 
@@ -43,16 +40,13 @@ func TestUnmarshalErrors(t *testing.T) {
 // TestClone: a clone and a copy go on by themselves.
 func TestClone(t *testing.T) {
 	h := New()
-	_, _ = h.Write(view("abc"))
+	h.Write(view("abc"))
 	before := sumOf(&h)
-	c, err := h.Clone()
-	if err != nil {
-		t.Fatalf("Clone: %v", err)
-	}
+	c := h.Clone()
 	defer hash.Free(c)
 	d := h
 	_, _ = c.Write(view("d"))
-	_, _ = d.Write(view("d"))
+	d.Write(view("d"))
 	if sumOf(&h) != before {
 		t.Error("a Write to a clone changed the hash")
 	}

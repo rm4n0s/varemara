@@ -30,10 +30,10 @@ func showPeople(what string, people []person) {
 	var b strings.Builder
 	defer b.Free()
 	for _, p := range people {
-		_, _ = b.WriteString(" ")
-		_, _ = b.WriteString(p.name)
-		_, _ = b.WriteString(":")
-		_, _ = b.WriteString(strconv.Itoa(p.age, context.temp))
+		b.WriteString(" ")
+		b.WriteString(p.name)
+		b.WriteString(":")
+		b.WriteString(strconv.Itoa(p.age, context.temp))
 	}
 	println(what, b.String())
 }
@@ -43,8 +43,8 @@ func showInts(what string, x []int) {
 	var b strings.Builder
 	defer b.Free()
 	for _, v := range x {
-		_, _ = b.WriteString(" ")
-		_, _ = b.WriteString(strconv.Itoa(v, context.temp))
+		b.WriteString(" ")
+		b.WriteString(strconv.Itoa(v, context.temp))
 	}
 	println(what, b.String())
 }
@@ -54,8 +54,8 @@ func showFloats(what string, x []float64) {
 	var b strings.Builder
 	defer b.Free()
 	for _, v := range x {
-		_, _ = b.WriteString(" ")
-		_, _ = b.WriteString(strconv.FormatFloat(v, 'g', -1, 64, context.temp))
+		b.WriteString(" ")
+		b.WriteString(strconv.FormatFloat(v, 'g', -1, 64, context.temp))
 	}
 	println(what, b.String())
 }
@@ -65,8 +65,8 @@ func showStrings(what string, x []string) {
 	var b strings.Builder
 	defer b.Free()
 	for _, v := range x {
-		_, _ = b.WriteString(" ")
-		_, _ = b.WriteString(v)
+		b.WriteString(" ")
+		b.WriteString(v)
 	}
 	println(what, b.String())
 }

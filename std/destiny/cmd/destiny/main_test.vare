@@ -77,7 +77,7 @@ func session(t *testing.T, d *dir, name, more string) string {
 	var file bytes.Buffer
 	defer file.Free()
 	recording(t, &file)
-	_, _ = file.WriteString(more)
+	file.WriteString(more)
 	return d.write(t, name, file.Bytes())
 }
 

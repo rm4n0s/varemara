@@ -102,10 +102,7 @@ func main() {
 	// A state that is saved and read again, and one that does not fit.
 	first := crc32.NewIEEE()
 	_, _ = io.WriteString(&first, "The tunneling gopher digs downwards, ")
-	state, err := first.MarshalBinary()
-	if err != nil {
-		fmt.Println("marshal:", err)
-	}
+	state := first.MarshalBinary()
 	defer free(state)
 	fmt.Printf("state %x\n", state)
 	second := crc32.NewIEEE()

@@ -88,7 +88,7 @@ func TestUnalignedWrite(t *testing.T) {
 	for _, test := range testDigests {
 		d := test.new()
 		d.Reset()
-		_, _ = d.Write(buf)
+		d.Write(buf)
 		want := sumOf(&d)
 		d.Reset()
 		writeUnaligned(&d, buf)
@@ -105,11 +105,11 @@ func TestUnalignedWrite(t *testing.T) {
 		defer d.Free()
 
 		d.Reset()
-		_, _ = d.Write(buf)
-		_, _ = d.Read(want[:])
+		d.Write(buf)
+		d.Read(want[:])
 		d.Reset()
 		writeUnaligned(&d, buf)
-		_, _ = d.Read(got[:])
+		d.Read(got[:])
 		if got != want {
 			t.Errorf("Unaligned writes, alg=%s\ngot %x, want %x", df.name, got, want)
 		}
@@ -125,7 +125,7 @@ func TestAppend(t *testing.T) {
 		buf := make([dynamic]byte, 2, capacity)
 		defer free(buf)
 		d.Reset()
-		_, _ = d.Write([]byte{0xcc})
+		d.Write([]byte{0xcc})
 		buf = d.Sum(buf)
 		expected := "0000DF70ADC49B2E76EEE3A6931B93FA41841C3AF2CDF5B32A18B5478C39"
 		if got := strings.ToUpper(hex.EncodeToString(buf[:], context.temp), context.temp); got != expected {
@@ -139,7 +139,7 @@ func TestAppendNoRealloc(t *testing.T) {
 	defer free(buf)
 	start := &buf[0]
 	d := New224()
-	_, _ = d.Write([]byte{0xcc})
+	d.Write([]byte{0xcc})
 	buf = d.Sum(buf)
 	expected := "00DF70ADC49B2E76EEE3A6931B93FA41841C3AF2CDF5B32A18B5478C39"
 	if got := strings.ToUpper(hex.EncodeToString(buf[:], context.temp), context.temp); got != expected {
@@ -154,16 +154,16 @@ func TestSqueezing(t *testing.T) {
 	for _, v := range testShakes {
 		d0 := v.constructor(view(v.defAlgoName), view(v.defCustomStr), context.allocator)
 		defer d0.Free()
-		_, _ = d0.Write(view(testString))
+		d0.Write(view(testString))
 		var ref, multiple [32]byte
-		_, _ = d0.Read(ref[:])
+		d0.Read(ref[:])
 
 		d1 := v.constructor(view(v.defAlgoName), view(v.defCustomStr), context.allocator)
 		defer d1.Free()
-		_, _ = d1.Write(view(testString))
+		d1.Write(view(testString))
 		for i := range ref {
-			_, _ = d1.Read(nil)
-			_, _ = d1.Read(multiple[i : i+1])
+			d1.Read(nil)
+			d1.Read(multiple[i : i+1])
 		}
 		if ref != multiple {
 			t.Errorf("%s: squeezing %d bytes one at a time failed", v.name, len(ref))
@@ -189,13 +189,13 @@ func TestReset(t *testing.T) {
 		// Calculate hash for the first time
 		c := v.constructor(nil, []byte{0x99, 0x98}, context.allocator)
 		defer c.Free()
-		_, _ = c.Write(sequentialBytes(0x100))
-		_, _ = c.Read(out1[:])
+		c.Write(sequentialBytes(0x100))
+		c.Read(out1[:])
 
 		// Calculate hash again
 		c.Reset()
-		_, _ = c.Write(sequentialBytes(0x100))
-		_, _ = c.Read(out2[:])
+		c.Write(sequentialBytes(0x100))
+		c.Read(out2[:])
 
 		if out1 != out2 {
 			t.Errorf("%s: expected %x, got %x", v.name, out1, out2)
@@ -213,17 +213,17 @@ func TestAllocations(t *testing.T) {
 	context.allocator = counting.Allocator()
 
 	h := New256()
-	_, _ = h.Write(b)
+	h.Write(b)
 	out = h.Sum(out)
 
 	var buf [32]byte
 	s := NewSHAKE128()
-	_, _ = s.Write(b)
-	_, _ = s.Read(buf[:])
+	s.Write(b)
+	s.Read(buf[:])
 	c := NewCSHAKE128(nil, nil) // a SHAKE128
-	_, _ = c.Write(b)
+	c.Write(b)
 	var buf2 [32]byte
-	_, _ = c.Read(buf2[:])
+	c.Read(buf2[:])
 	if buf != buf2 {
 		t.Error("a cSHAKE128 without N and S is no SHAKE128")
 	}
@@ -296,10 +296,10 @@ func testCSHAKEAccumulated(t *testing.T, newCSHAKE func(N, S []byte, a mem.Alloc
 	var bufN, bufS [200]byte
 	for n := 0; n < len(bufN); n++ {
 		N := bufN[:n]
-		_, _ = rnd.Read(N)
+		rnd.Read(N)
 		for s := 0; s < len(bufS); s++ {
 			S := bufS[:s]
-			_, _ = rnd.Read(S)
+			rnd.Read(S)
 
 			c := newCSHAKE(N, S, context.allocator)
 			_, _ = io.CopyN(&c, &rnd, 100) // < rate
@@ -316,7 +316,7 @@ func testCSHAKEAccumulated(t *testing.T, newCSHAKE func(N, S []byte, a mem.Alloc
 		}
 	}
 	var out [32]byte
-	_, _ = acc.Read(out[:])
+	acc.Read(out[:])
 	if got := hex.EncodeToString(out[:], context.temp); got != exp {
 		t.Errorf("got %s, want %s", got, exp)
 	}
@@ -328,12 +328,12 @@ func TestCSHAKELargeS(t *testing.T) {
 	S := make([]byte, s)
 	defer free(S)
 	rnd := NewSHAKE128()
-	_, _ = rnd.Read(S)
+	rnd.Read(S)
 	c := NewCSHAKE128(nil, S, context.allocator)
 	defer c.Free()
 	_, _ = io.CopyN(&c, &rnd, 1000)
 	var out [32]byte
-	_, _ = c.Read(out[:])
+	c.Read(out[:])
 
 	// Generated with pycryptodome@3.20.0
 	//
@@ -366,22 +366,19 @@ func TestMarshalUnmarshal(t *testing.T) {
 
 func testMarshalUnmarshal(t *testing.T, r *rand.Rand, name string, h *SHA3) {
 	var buf, zero [200]byte
-	_, _ = r.Read(buf[:])
+	r.Read(buf[:])
 	n := r.Intn(200)
-	_, _ = h.Write(buf[:])
+	h.Write(buf[:])
 	want := sumOf(h)
 	h.Reset()
-	_, _ = h.Write(buf[:n])
-	b, err := h.MarshalBinary()
-	if err != nil {
-		t.Errorf("%s: MarshalBinary: %v", name, err)
-	}
+	h.Write(buf[:n])
+	b := h.MarshalBinary()
 	defer free(b)
-	_, _ = h.Write(zero[:])
+	h.Write(zero[:])
 	if err := h.UnmarshalBinary(b); err != nil {
 		t.Errorf("%s: UnmarshalBinary: %v", name, err)
 	}
-	_, _ = h.Write(buf[n:])
+	h.Write(buf[n:])
 	got := sumOf(h)
 	if !bytes.Equal(got, want) {
 		t.Errorf("%s: got %x, want %x", name, got, want)
@@ -390,24 +387,21 @@ func testMarshalUnmarshal(t *testing.T, r *rand.Rand, name string, h *SHA3) {
 
 func testMarshalUnmarshalSHAKE(t *testing.T, r *rand.Rand, name string, h *SHAKE) {
 	var buf, zero [200]byte
-	_, _ = r.Read(buf[:])
+	r.Read(buf[:])
 	n := r.Intn(200)
-	_, _ = h.Write(buf[:])
+	h.Write(buf[:])
 	var want, got [32]byte
-	_, _ = h.Read(want[:])
+	h.Read(want[:])
 	h.Reset()
-	_, _ = h.Write(buf[:n])
-	b, err := h.MarshalBinary()
-	if err != nil {
-		t.Errorf("%s: MarshalBinary: %v", name, err)
-	}
+	h.Write(buf[:n])
+	b := h.MarshalBinary()
 	defer free(b)
-	_, _ = h.Write(zero[:])
+	h.Write(zero[:])
 	if err := h.UnmarshalBinary(b); err != nil {
 		t.Errorf("%s: UnmarshalBinary: %v", name, err)
 	}
-	_, _ = h.Write(buf[n:])
-	_, _ = h.Read(got[:])
+	h.Write(buf[n:])
+	h.Read(got[:])
 	if got != want {
 		t.Errorf("%s: got %x, want %x", name, got, want)
 	}

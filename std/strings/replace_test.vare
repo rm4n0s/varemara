@@ -458,24 +458,24 @@ func TestGenericTrieBuilding(t *testing.T) {
 func (r *genericReplacer) printNode(b *Builder, t *trieNode, depth int) {
 	dots := func() {
 		for range depth {
-			_ = b.WriteByte('.')
+			b.WriteByte('.')
 		}
 	}
 	if t.priority > 0 {
-		_, _ = b.WriteString("+\n")
+		b.WriteString("+\n")
 	} else {
-		_, _ = b.WriteString("-\n")
+		b.WriteString("-\n")
 	}
 
 	if t.prefix != "" {
 		dots()
-		_, _ = b.WriteString(t.prefix)
+		b.WriteString(t.prefix)
 		r.printNode(b, t.next, depth+len(t.prefix))
 	} else if t.table != nil {
 		for i, m := range r.mapping {
 			if int(m) != r.tableSize && t.table[m] != nil {
 				dots()
-				_ = b.WriteByte(byte(i))
+				b.WriteByte(byte(i))
 				r.printNode(b, t.table[m], depth+1)
 			}
 		}

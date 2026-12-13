@@ -3131,3 +3131,11 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** Behind a method that can fail, a method without `cant` has no line at all, unless it returns an error as a result that it passes on. A call of such a method that generic code writes with `try` or `err :=` is no line either.
 
 **If you choose otherwise.** Draw it as its name alone, as the bare `cant` methods are drawn: two conditions in `internal/routes/tree.go` go.
+
+## 238. Which packages of the library are held to "no cant that nothing needs" (2026-12-13, step 53.4)
+
+**The question.** Step 53.4 runs `varemara dev nofail` for every package of the table of `std/README.md`. The table has no package under `internal/`, and `crypto/sha256.Digest` and `crypto/sha512.Digest` are types of `crypto/internal/sha256` and `sha512`: the two hashes would have kept their `cant`, and the `Write` of SHA-3 too, which the answer D3 names with "the hashes".
+
+**What I chose.** Every package under `std` with a source file is looked at, by the step and by `TestNoBareCant`: the ones of the table are among them.
+
+**If you choose otherwise.** Read the table in `internal/e2e/nofail_test.go` in place of the walk of `std.FS`; the changes under `internal/` can stay.

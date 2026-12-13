@@ -671,12 +671,8 @@ func TestUnmarshalText(t *testing.T) {
 	for i := range goodRe {
 		re := compileTest(t, goodRe[i], "")
 		defer re.Free()
-		marshaled, err := re.MarshalText()
+		marshaled := re.MarshalText()
 		defer free(marshaled)
-		if err != nil {
-			t.Errorf("regexp %#q failed to marshal: %s", re, err)
-			continue
-		}
 		if err := unmarshaled.UnmarshalText(marshaled); err != nil {
 			t.Errorf("regexp %#q failed to unmarshal: %s", re, err)
 			continue
@@ -686,12 +682,8 @@ func TestUnmarshalText(t *testing.T) {
 		}
 
 		buf := make([dynamic]byte, 4, 32)
-		buf, err = re.AppendText(buf)
+		buf = re.AppendText(buf)
 		defer free(buf)
-		if err != nil {
-			t.Errorf("regexp %#q failed to marshal: %s", re, err)
-			continue
-		}
 		marshalAppend := buf[4:]
 		if err := unmarshaled.UnmarshalText(marshalAppend); err != nil {
 			t.Errorf("regexp %#q failed to unmarshal: %s", re, err)

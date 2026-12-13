@@ -13,10 +13,10 @@ SHA-256 and SHA-224. All of Go's package is here. The work is in `crypto/interna
 | Go | Here | Why |
 |---|---|---|
 | `func New() hash.Hash`, `New224` | `func New() Digest` | a value, as the hashes of `std/hash`: nothing is allocated. `Digest` is the type of `crypto/internal/sha256`; Go hides it behind the interface |
-| `MarshalBinary() ([]byte, error)`, `AppendBinary(b []byte) ([]byte, error)` | `MarshalBinary(a mem.Allocator = context.allocator) []byte cant`, `AppendBinary(b [dynamic]byte) [dynamic]byte cant` | new memory, and they never fail. `cant` is there for the interfaces of `encoding` |
+| `MarshalBinary() ([]byte, error)`, `AppendBinary(b []byte) ([]byte, error)` | `MarshalBinary(a mem.Allocator = context.allocator) []byte`, `AppendBinary(b [dynamic]byte) [dynamic]byte` | new memory, and they never fail; they fit the interfaces of `encoding` all the same (SPEC §6) |
 | `UnmarshalBinary(b []byte) error` | `UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant ...` | the allocator is for the interface of `encoding`; this method takes no memory |
 | `Sum(in []byte) []byte` | `Sum(in [dynamic]byte) [dynamic]byte` | it appends |
-| `Clone() (hash.Cloner, error)` | `Clone(a mem.Allocator = context.allocator) hash.Cloner cant` | new memory, as in `std/hash` |
+| `Clone() (hash.Cloner, error)` | `Clone(a mem.Allocator = context.allocator) hash.Cloner` | new memory, as in `std/hash`; it never fails |
 
 - **Nothing is registered when the program starts.** Go's package calls `crypto.RegisterHash` in an `init` function, and Varemara has none. Here `crypto.Hash.New` knows the hashes of the library (`std/crypto/PORT.md`).
 - **The rotations are written out**, `x>>7 | x<<25` for Go's `bits.RotateLeft32(x, -7)`, as Go's SHA-3 has them. The native backend puts no call inline, and with the calls sha256 took twice the time there. A C compiler makes one instruction of either.

@@ -286,7 +286,7 @@ func TestHandler(h slog.Handler, results func() []map[string]any) cant ResultCou
 		for j := range c.checks {
 			if problem := c.checks[j].run(got); problem != "" {
 				if count > 0 {
-					_ = problems.WriteByte('\n')
+					problems.WriteByte('\n')
 				}
 				_, _ = fmt.Fprintf(&problems, "%s: %s", problem, c.explanation)
 				count++

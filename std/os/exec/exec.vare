@@ -453,11 +453,11 @@ func (c *Cmd) String(a mem.Allocator = context.allocator) string {
 	}
 	// report the exact executable path (plus args)
 	b := strings.NewBuilder(a)
-	_, _ = b.WriteString(c.Path)
+	b.WriteString(c.Path)
 	if len(c.Args) > 0 {
 		for _, arg := range c.Args[1:] {
-			_ = b.WriteByte(' ')
-			_, _ = b.WriteString(arg)
+			b.WriteByte(' ')
+			b.WriteString(arg)
 		}
 	}
 	s := strings.Clone(b.String(), a)
@@ -975,7 +975,7 @@ type gather struct {
 	data [dynamic]byte
 }
 
-func (g *gather) Write(p []byte) int cant {
+func (g *gather) Write(p []byte) int {
 	g.data = append(g.data, p...)
 	return len(p)
 }
@@ -1055,7 +1055,7 @@ func (c *Cmd) CombinedOutput(a mem.Allocator = context.allocator) []byte cant St
 			status, _ := err.String("status")
 			saver := prefixSuffixSaver{N: 32 << 10}
 			defer saver.free()
-			_, _ = saver.Write(both.data[:])
+			saver.Write(both.data[:])
 			said := saver.String()
 			defer strings.Free(said)
 			fail Exit("the command failed", code: c.ProcessState.ExitCode(), signal: int(c.ProcessState.Signal()), status: status, output: said)
@@ -1147,7 +1147,7 @@ type prefixSuffixSaver struct {
 	skipped   int64
 }
 
-func (w *prefixSuffixSaver) Write(p []byte) int cant {
+func (w *prefixSuffixSaver) Write(p []byte) int {
 	lenp := len(p)
 	p = w.fill(&w.prefix, p)
 

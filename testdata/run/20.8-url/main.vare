@@ -215,7 +215,7 @@ func exampleURL_JoinPath() cant {
 
 func exampleURL_MarshalBinary() cant {
 	u, _ := url.Parse("https://example.org")
-	b := try u.MarshalBinary()
+	b := u.MarshalBinary()
 	fmt.Printf("%s\n", b)
 }
 

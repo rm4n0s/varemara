@@ -352,7 +352,7 @@ func (ip IP) addr() netip.Addr {
 // AppendText implements the [encoding.TextAppender] interface.
 // The encoding is the same as returned by [IP.String], with one exception:
 // For the zero IP it appends nothing.
-func (ip IP) AppendText(b [dynamic]byte) [dynamic]byte cant {
+func (ip IP) AppendText(b [dynamic]byte) [dynamic]byte {
 	if ip.n == 0 {
 		return b
 	}
@@ -365,9 +365,9 @@ func (ip IP) AppendText(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the text is one block of a, which the caller frees with
 // free(text, a).
-func (ip IP) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+func (ip IP) MarshalText(a mem.Allocator = context.allocator) []byte {
 	// 24 is satisfied with all IPv4 addresses and short IPv6 addresses
-	b := try ip.AppendText(make([dynamic]byte, 0, 24, a))
+	b := ip.AppendText(make([dynamic]byte, 0, 24, a))
 	return b[:]
 }
 

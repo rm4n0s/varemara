@@ -1657,6 +1657,7 @@ What differs, always in the same way (P26):
 | memory that a function needs only while it runs is left to the collector | it is taken from `context.temp`, or freed before the function returns |
 | a result of type `error` | `cant`, with a tag per failure, named after Go's error: `os.ErrNotExist` is the tag `NotExist` of the function that reports it |
 | a type with a method `Error() string` (`*strconv.NumError`, `*fs.PathError`) | a tag whose metadata has the fields of that type, each under the name of the field with a small first letter: `Num` is `num`, `Path` is `path`. A field whose name is then a keyword gets a name that the package's `PORT.md` lists (`Func` is `fn`), and a field that holds the error behind it (`Err`) is not metadata: it is the tag (`NotExist` with `op` and `path`) |
+| a method whose `error` is always nil, so that it fits an interface (`bytes.Buffer.Write`) | no `cant`: a function that cannot fail has none, also when it is a method that fits an interface whose method has one (§6). The few functions that keep a bare `cant` though they never fail (a value of a function type that has it) are in `std/nofail.txt`, one a line with the reason, and a test fails for any other |
 | `io.EOF` and other errors that code asks for through an interface | a tag of the interface method (§9.2) |
 | `errors.Is`, `errors.As`, `fmt.Errorf` with `%w` | none: an error is not wrapped (P6) |
 | a goroutine | a thread (§12), where the package needs one |
@@ -2798,9 +2799,7 @@ The owner answered the open questions of `docs/QUESTIONS.md` on 2026-12-12; `doc
 The rule is in §5, in the item on maps.
 
 ### 26.2 A method that cannot fail, in an interface that can (O43, P65, steps 53.3 and 53.4)
-The rule of the language is in §6, for generic code in §5.3 (P65), for the calls in §9.1 and for the function of an `Itab` in §21.
-
-- The library loses the bare `cant` of its methods that never fail (`bytes.Buffer`, `strings.Builder`, the hashes, every writer to memory), and a program writes `b.Write(p)`.
+The rule of the language is in §6, for generic code in §5.3 (P65), for the calls in §9.1 and for the function of an `Itab` in §21; the rule of the library is in §17.1, with `std/nofail.txt`.
 
 ### 26.3 A result beside an error (O44, step 53.5)
 A function returns its results or fails (§9.1). That stays, and no function returns both. Where Go returns a value and an error together, the library keeps the rule that it has had since M11: a read gives its last bytes without an error and fails at the next call; a count or a value that Go returns beside an error is metadata of the error (`scanned`, `written`, the nearest number of `strconv`). One hole is closed: an error of `os.File.Write` and of `WriteAt` says in `written` how many bytes went out before the failure, as an error of a connection of `net` does, so that a program that tries again sends no byte twice.

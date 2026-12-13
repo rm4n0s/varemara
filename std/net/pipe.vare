@@ -180,7 +180,7 @@ func (p *pipe) Write(b []byte) (n int) cant Timeout, Closed, Reset {
 }
 
 // Close closes this end. Closing it again does nothing, as in Go.
-func (p *pipe) Close() cant { p.shut() }
+func (p *pipe) Close() { p.shut() }
 
 func (p *pipe) shut() {
 	p.both.mutex.Lock()

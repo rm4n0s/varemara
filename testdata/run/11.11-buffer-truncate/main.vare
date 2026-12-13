@@ -16,7 +16,7 @@ func length(n int) int {
 func main() {
 	var b bytes.Buffer
 	defer b.Free()
-	_, _ = b.WriteString("ten bytes!")
+	b.WriteString("ten bytes!")
 	b.Truncate(length(3))
 	println("Truncate(3):", b.String())
 

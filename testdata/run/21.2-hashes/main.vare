@@ -41,7 +41,7 @@ func main() {
 	var out [500]byte
 	s := sha3.NewCSHAKE256(data[:200], data[200:500])
 	defer s.Free()
-	_, _ = s.Write(data[:])
-	_, _ = s.Read(out[:])
+	s.Write(data[:])
+	s.Read(out[:])
 	fmt.Printf("%x\n", sha3.SumSHAKE128(out[:], 64, context.temp))
 }

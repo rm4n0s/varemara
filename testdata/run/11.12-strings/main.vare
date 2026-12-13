@@ -18,10 +18,10 @@ import (
 func greet(name string, times int, a mem.Allocator) string {
 	b := strings.NewBuilder(a)
 	for i := 0; i < times; i++ {
-		_, _ = b.WriteString("hello, ")
+		b.WriteString("hello, ")
 	}
-	_, _ = b.WriteString(name)
-	_ = b.WriteByte('!')
+	b.WriteString(name)
+	b.WriteByte('!')
 	return b.String()
 }
 
@@ -81,9 +81,9 @@ func main() {
 	defer line.Free()
 	for i, w := range words[:3] {
 		line.Reset()
-		_, _ = line.WriteString(w)
-		_, _ = line.WriteRune('→')
-		_, _ = line.WriteString(strings.ToUpper(w, tmp))
+		line.WriteString(w)
+		line.WriteRune('→')
+		line.WriteString(strings.ToUpper(w, tmp))
 		println(i, line.String(), line.Len())
 	}
 

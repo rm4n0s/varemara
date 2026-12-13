@@ -466,7 +466,7 @@ func (c *response) SetWriteDeadline(deadline time.Time) cant {
 	try c.conn.rwc.SetWriteDeadline(deadline)
 }
 
-func (c *response) EnableFullDuplex() cant {
+func (c *response) EnableFullDuplex() {
 	c.fullDuplex = true
 }
 
@@ -1999,19 +1999,19 @@ func htmlEscape(s string, a mem.Allocator) string {
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; c {
 		case '&':
-			_, _ = b.WriteString("&amp;")
+			b.WriteString("&amp;")
 		case '<':
-			_, _ = b.WriteString("&lt;")
+			b.WriteString("&lt;")
 		case '>':
-			_, _ = b.WriteString("&gt;")
+			b.WriteString("&gt;")
 		case '"':
 			// "&#34;" is shorter than "&quot;".
-			_, _ = b.WriteString("&#34;")
+			b.WriteString("&#34;")
 		case '\'':
 			// "&#39;" is shorter than "&apos;" and apos was not in HTML until HTML5.
-			_, _ = b.WriteString("&#39;")
+			b.WriteString("&#39;")
 		default:
-			_ = b.WriteByte(c)
+			b.WriteByte(c)
 		}
 	}
 	return b.String()
@@ -3709,7 +3709,7 @@ func (tw *timeoutWriter) Write(p []byte) (n int) cant HandlerTimeout {
 	if !tw.wroteHeader {
 		tw.writeHeaderLocked(StatusOK)
 	}
-	return try tw.wbuf.Write(p)
+	return tw.wbuf.Write(p)
 }
 
 func (tw *timeoutWriter) writeHeaderLocked(code int) {

@@ -18,7 +18,7 @@ import (
 func Sum224(data []byte) [28]byte {
 	var out [28]byte
 	h := sha3.New224()
-	_, _ = h.Write(data)
+	h.Write(data)
 	sha3.PutSum(&h, out[:])
 	return out
 }
@@ -27,7 +27,7 @@ func Sum224(data []byte) [28]byte {
 func Sum256(data []byte) [32]byte {
 	var out [32]byte
 	h := sha3.New256()
-	_, _ = h.Write(data)
+	h.Write(data)
 	sha3.PutSum(&h, out[:])
 	return out
 }
@@ -36,7 +36,7 @@ func Sum256(data []byte) [32]byte {
 func Sum384(data []byte) [48]byte {
 	var out [48]byte
 	h := sha3.New384()
-	_, _ = h.Write(data)
+	h.Write(data)
 	sha3.PutSum(&h, out[:])
 	return out
 }
@@ -45,7 +45,7 @@ func Sum384(data []byte) [48]byte {
 func Sum512(data []byte) [64]byte {
 	var out [64]byte
 	h := sha3.New512()
-	_, _ = h.Write(data)
+	h.Write(data)
 	sha3.PutSum(&h, out[:])
 	return out
 }
@@ -58,8 +58,8 @@ func Sum512(data []byte) [64]byte {
 func SumSHAKE128(data []byte, length int, a mem.Allocator = context.allocator) []byte {
 	out := make([]byte, length, a)
 	h := sha3.NewShake128()
-	_, _ = h.Write(data)
-	_, _ = h.Read(out)
+	h.Write(data)
+	h.Read(out)
 	return out
 }
 
@@ -71,8 +71,8 @@ func SumSHAKE128(data []byte, length int, a mem.Allocator = context.allocator) [
 func SumSHAKE256(data []byte, length int, a mem.Allocator = context.allocator) []byte {
 	out := make([]byte, length, a)
 	h := sha3.NewShake256()
-	_, _ = h.Write(data)
-	_, _ = h.Read(out)
+	h.Write(data)
+	h.Read(out)
 	return out
 }
 
@@ -113,9 +113,9 @@ func (s *SHA3) init() {
 
 // Write absorbs more data into the hash's state. It returns len(p) and never
 // fails.
-func (s *SHA3) Write(p []byte) int cant {
+func (s *SHA3) Write(p []byte) int {
 	s.init()
-	return try s.s.Write(p)
+	return s.s.Write(p)
 }
 
 // Sum appends the current hash to b and returns the resulting array. It does not
@@ -148,16 +148,16 @@ func (s *SHA3) BlockSize() int {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (s *SHA3) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+func (s *SHA3) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	s.init()
-	return try s.s.MarshalBinary(a)
+	return s.s.MarshalBinary(a)
 }
 
 // AppendBinary appends the state to p and returns the extended array. It never
 // fails.
-func (s *SHA3) AppendBinary(p [dynamic]byte) [dynamic]byte cant {
+func (s *SHA3) AppendBinary(p [dynamic]byte) [dynamic]byte {
 	s.init()
-	return try s.s.AppendBinary(p)
+	return s.s.AppendBinary(p)
 }
 
 // UnmarshalBinary sets the hash to a state that MarshalBinary or AppendBinary of
@@ -176,7 +176,7 @@ func (s *SHA3) UnmarshalBinary(data []byte, _ mem.Allocator = context.allocator)
 //
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
-func (d *SHA3) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+func (d *SHA3) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	r := new(SHA3, a)
 	*r = *d
 	return r
@@ -239,17 +239,17 @@ func NewCSHAKE256(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
 //
 // It panics if any output has already been read. It returns len(p) and never
 // fails.
-func (s *SHAKE) Write(p []byte) int cant {
+func (s *SHAKE) Write(p []byte) int {
 	s.init()
-	return try s.s.Write(p)
+	return s.s.Write(p)
 }
 
 // Read squeezes more output from the XOF.
 //
 // Any call to Write after a call to Read will panic. It fills p and never fails.
-func (s *SHAKE) Read(p []byte) int cant {
+func (s *SHAKE) Read(p []byte) int {
 	s.init()
-	return try s.s.Read(p)
+	return s.s.Read(p)
 }
 
 // Reset resets the XOF to its initial state.
@@ -268,16 +268,16 @@ func (s *SHAKE) BlockSize() int {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (s *SHAKE) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+func (s *SHAKE) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	s.init()
-	return try s.s.MarshalBinary(a)
+	return s.s.MarshalBinary(a)
 }
 
 // AppendBinary appends the state to p and returns the extended array. It never
 // fails.
-func (s *SHAKE) AppendBinary(p [dynamic]byte) [dynamic]byte cant {
+func (s *SHAKE) AppendBinary(p [dynamic]byte) [dynamic]byte {
 	s.init()
-	return try s.s.AppendBinary(p)
+	return s.s.AppendBinary(p)
 }
 
 // UnmarshalBinary sets the XOF to a state that MarshalBinary or AppendBinary of

@@ -441,9 +441,9 @@ func writeMatchingPath(b *strings.Builder, segs []segment) {
 }
 
 func writeSegment(b *strings.Builder, s segment) {
-	_ = b.WriteByte('/')
+	b.WriteByte('/')
 	if !s.multi && s.s != "/" {
-		_, _ = b.WriteString(s.s)
+		b.WriteString(s.s)
 	}
 }
 
@@ -478,7 +478,7 @@ func differencePath(p1, p2 *pattern, a mem.Allocator) string {
 		s2 := segs2[0]
 		if s1.multi && s2.multi {
 			// From here the patterns match the same paths, so we must have found a difference earlier.
-			_ = b.WriteByte('/')
+			b.WriteByte('/')
 			return b.String()
 
 		}
@@ -487,12 +487,12 @@ func differencePath(p1, p2 *pattern, a mem.Allocator) string {
 			// A trailing slash will distinguish them, unless s2 ends in "{$}",
 			// in which case any segment will do; prefer the wildcard name if
 			// it has one.
-			_ = b.WriteByte('/')
+			b.WriteByte('/')
 			if s2.s == "/" {
 				if s1.s != "" {
-					_, _ = b.WriteString(s1.s)
+					b.WriteString(s1.s)
 				} else {
-					_, _ = b.WriteString("x")
+					b.WriteString("x")
 				}
 			}
 			return b.String()
@@ -511,9 +511,9 @@ func differencePath(p1, p2 *pattern, a mem.Allocator) string {
 			if s1.s != s2.s {
 				writeSegment(&b, s1)
 			} else {
-				_ = b.WriteByte('/')
-				_, _ = b.WriteString(s2.s)
-				_, _ = b.WriteString("x")
+				b.WriteByte('/')
+				b.WriteString(s2.s)
+				b.WriteString("x")
 			}
 		} else if !s1.wild && s2.wild {
 			writeSegment(&b, s1)

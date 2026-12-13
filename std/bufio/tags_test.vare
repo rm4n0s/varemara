@@ -436,8 +436,8 @@ func TestScannerFinal(t *testing.T) {
 		s.Split(stopAt)
 		got := strings.NewBuilder(context.temp)
 		for s.Scan() {
-			_, _ = got.WriteString(s.Text())
-			_ = got.WriteByte('|')
+			got.WriteString(s.Text())
+			got.WriteByte('|')
 		}
 		if err := s.Err(); err != nil || got.String() != test.want {
 			t.Errorf("%q: %q, %s; want %q", test.in, got.String(), msg(err), test.want)

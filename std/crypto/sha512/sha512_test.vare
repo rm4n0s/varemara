@@ -718,17 +718,9 @@ func TestGoldenMarshal(t *testing.T) {
 
 			_, _ = io.WriteString(&h, g.in[:len(g.in)/2])
 
-			state, err := h.MarshalBinary(context.temp)
-			if err != nil {
-				t.Errorf("could not marshal: %v", err)
-				continue
-			}
+			state := h.MarshalBinary(context.temp)
 
-			appended, err2 := h.AppendBinary(make([dynamic]byte, 4, 32, context.temp))
-			if err2 != nil {
-				t.Errorf("could not marshal: %v", err2)
-				continue
-			}
+			appended := h.AppendBinary(make([dynamic]byte, 4, 32, context.temp))
 
 			if strings.FromBytes(state, context.temp) != g.halfState {
 				t.Errorf("%s(%q) state = %q, want %q", k.name, g.in, state, g.halfState)
@@ -763,11 +755,7 @@ func TestMarshalMismatch(t *testing.T) {
 			}
 			h1 := k1.new()
 			h2 := k2.new()
-			state, err := h1.MarshalBinary(context.temp)
-			if err != nil {
-				t.Errorf("i=%d: could not marshal: %v", i, err)
-				continue
-			}
+			state := h1.MarshalBinary(context.temp)
 			if err := h2.UnmarshalBinary(state); err == nil || !err.HasRoute(Digest.UnmarshalBinary.InvalidIdentifier) {
 				t.Errorf("i=%d, j=%d: got %v, expected another error", i, j, err)
 			}
@@ -840,15 +828,11 @@ func TestAllocations(t *testing.T) {
 	for _, k := range kinds {
 		h := k.new()
 		h.Reset()
-		_, _ = h.Write(in)
+		h.Write(in)
 		out = out[:0]
 		out = h.Sum(out)
 		out = out[:0]
-		var err error
-		out, err = h.AppendBinary(out)
-		if err != nil {
-			t.Errorf("AppendBinary: %v", err)
-		}
+		out = h.AppendBinary(out)
 		if err := h.UnmarshalBinary(out[:]); err != nil {
 			t.Errorf("UnmarshalBinary: %v", err)
 		}

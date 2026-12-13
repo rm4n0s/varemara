@@ -239,7 +239,7 @@ func TestRatScan(t *testing.T) {
 	for i, test := range setStringTests {
 		x := p.r()
 		buf.Reset()
-		_, _ = buf.WriteString(test.in)
+		buf.WriteString(test.in)
 
 		_, err := fmt.Fscanf(&buf, "%v", x)
 		if err == nil != test.ok {

@@ -54,7 +54,7 @@ func TestEscapeUnescape(t *testing.T) {
 	for range 20000 {
 		var b strings.Builder
 		for range r.Intn(9) {
-			_, _ = b.WriteString(pieces[r.Intn(len(pieces))])
+			b.WriteString(pieces[r.Intn(len(pieces))])
 		}
 		v := b.String()
 		e := EscapeString(v)

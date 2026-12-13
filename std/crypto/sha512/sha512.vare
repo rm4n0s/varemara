@@ -63,7 +63,7 @@ func New384() Digest {
 // Sum512 returns the SHA512 checksum of the data.
 func Sum512(data []byte) [Size]byte {
 	h := New()
-	_, _ = h.Write(data)
+	h.Write(data)
 	var sum [Size]byte
 	sha512.PutSum(&h, sum[:])
 	return sum
@@ -72,7 +72,7 @@ func Sum512(data []byte) [Size]byte {
 // Sum384 returns the SHA384 checksum of the data.
 func Sum384(data []byte) [Size384]byte {
 	h := New384()
-	_, _ = h.Write(data)
+	h.Write(data)
 	var sum [Size384]byte
 	sha512.PutSum(&h, sum[:])
 	return sum
@@ -81,7 +81,7 @@ func Sum384(data []byte) [Size384]byte {
 // Sum512_224 returns the Sum512/224 checksum of the data.
 func Sum512_224(data []byte) [Size224]byte {
 	h := New512_224()
-	_, _ = h.Write(data)
+	h.Write(data)
 	var sum [Size224]byte
 	sha512.PutSum(&h, sum[:])
 	return sum
@@ -90,7 +90,7 @@ func Sum512_224(data []byte) [Size224]byte {
 // Sum512_256 returns the Sum512/256 checksum of the data.
 func Sum512_256(data []byte) [Size256]byte {
 	h := New512_256()
-	_, _ = h.Write(data)
+	h.Write(data)
 	var sum [Size256]byte
 	sha512.PutSum(&h, sum[:])
 	return sum

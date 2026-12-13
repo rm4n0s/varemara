@@ -15,10 +15,10 @@ The hash functions FNV-1 and FNV-1a of Glenn Fowler, Landon Curt Noll and Phong 
 | `func New128() hash.Hash`, `New128a` | `func New128() Sum128`, `New128a() Sum128a` | the same |
 | `sum32`, `sum32a`, `sum64`, `sum64a`, `sum128`, `sum128a` | `Sum32`, `Sum32a`, `Sum64`, `Sum64a`, `Sum128`, `Sum128a` | exported, so that a program can name them and their tags |
 | `Sum(in []byte) []byte` | `Sum(in [dynamic]byte) [dynamic]byte` | it appends |
-| `AppendBinary(b []byte) ([]byte, error)` | `AppendBinary(b [dynamic]byte) [dynamic]byte cant` | it appends. It never fails, and has `cant` for the interface `encoding.BinaryAppender` |
-| `MarshalBinary() ([]byte, error)` | `MarshalBinary(a mem.Allocator = context.allocator) []byte cant` | new memory |
+| `AppendBinary(b []byte) ([]byte, error)` | `AppendBinary(b [dynamic]byte) [dynamic]byte` | it appends. It never fails, and fits the interface `encoding.BinaryAppender` all the same (SPEC §6) |
+| `MarshalBinary() ([]byte, error)` | `MarshalBinary(a mem.Allocator = context.allocator) []byte` | new memory; it never fails |
 | `UnmarshalBinary(b []byte) error` | `UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize` | the method of `encoding.BinaryUnmarshaler`: the hash takes no memory |
-| `Clone() (hash.Cloner, error)` | `Clone(a mem.Allocator = context.allocator) hash.Cloner cant` | new memory, freed with `hash.Free` |
+| `Clone() (hash.Cloner, error)` | `Clone(a mem.Allocator = context.allocator) hash.Cloner` | new memory, freed with `hash.Free`; it never fails |
 
 The zero value of the types is no start of a hash: it comes from a `New` function or from `Reset`. The state that `MarshalBinary` gives is Go's, byte for byte.
 

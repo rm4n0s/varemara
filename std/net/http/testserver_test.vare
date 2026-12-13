@@ -50,7 +50,7 @@ type lockedBuffer struct {
 func (b *lockedBuffer) Write(p []byte) int cant {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return try b.buf.Write(p)
+	return b.buf.Write(p)
 }
 
 // text returns what was written, in context.temp.
@@ -316,7 +316,7 @@ func (c *testConn) Read(p []byte) (n int) cant EOF, Timeout {
 func (c *testConn) Write(p []byte) (n int) cant {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return try c.out.Write(p)
+	return c.out.Write(p)
 }
 
 func (c *testConn) Close() cant {

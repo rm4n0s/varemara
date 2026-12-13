@@ -287,10 +287,10 @@ type openMapFile struct {
 	alloc  mem.Allocator
 }
 
-func (f *openMapFile) Stat() fs.FileInfo cant { return f.f.info(path.Base(f.path)) }
+func (f *openMapFile) Stat() fs.FileInfo { return f.f.info(path.Base(f.path)) }
 
 // Close gives back the memory of the open file.
-func (f *openMapFile) Close() cant {
+func (f *openMapFile) Close() {
 	strings.Free(f.path, f.alloc)
 	free(f, f.alloc)
 }
@@ -342,10 +342,10 @@ type mapDir struct {
 	alloc  mem.Allocator
 }
 
-func (d *mapDir) Stat() fs.FileInfo cant { return d.f.info(path.Base(d.path)) }
+func (d *mapDir) Stat() fs.FileInfo { return d.f.info(path.Base(d.path)) }
 
 // Close gives back the memory of the open directory.
-func (d *mapDir) Close() cant {
+func (d *mapDir) Close() {
 	strings.Free(d.path, d.alloc)
 	free(d.entry)
 	free(d, d.alloc)

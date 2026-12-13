@@ -47,7 +47,7 @@ Beyond the conventions of SPEC §17.1 (`std/README.md`):
 | | `func (b *Builder) Free()` | new: it gives the bytes back and leaves the zero value |
 | `func (b *Builder) String() string` | the same | the string is a view of the bytes of the `Builder`, valid until the next write, `Reset` or `Free`. In Go a string that was returned stays as it is, whatever is written after it. A program that keeps the string either clones it, or writes no more, does not free the `Builder`, and frees the string with `Free(s, a)`: the string is the start of the one block |
 | `func (b *Builder) Reset()` | the same | it keeps the memory for the next string, which is written over the last one. Go's lets the memory go to the string that was returned and leaves a `Builder` that may be copied; here a copy stays a copy that must not be written to |
-| `func (b *Builder) Write(p []byte) (int, error)`, and `WriteByte`, `WriteRune`, `WriteString` | `Write(p []byte) int cant`, `WriteByte(c byte) cant`, the others alike | they never fail; the `cant` is for the interfaces of `io` (`std/bytes/PORT.md`, and `docs/QUESTIONS.md` 61). Inside the package the calls are `_, _ = b.WriteString(s)` |
+| `func (b *Builder) Write(p []byte) (int, error)`, and `WriteByte`, `WriteRune`, `WriteString` | `Write(p []byte) int`, `WriteByte(c byte)`, the others alike | they never fail, and have no `cant`; a `*Builder` fits the interfaces of `io` all the same (SPEC §6, `std/bytes/PORT.md`) |
 | `grow`, which copies to a new slice of `bytealg.MakeNoZero` | `growBy`, which grows the array where it is when its allocator can | `grow` is a keyword; the new capacity is Go's, twice the old one and `n` |
 | `copyCheck` through `abi.NoEscape` | `copyCheck` without it | the call is about Go's escape analysis |
 

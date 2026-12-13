@@ -213,14 +213,14 @@ func (p *pp) Flag(b int) bool {
 
 // Write implements [io.Writer] so we can call [Fprintf] on a pp (through [State]), for
 // recursive use in custom verbs. It never fails.
-func (p *pp) Write(b []byte) (ret int) cant {
+func (p *pp) Write(b []byte) (ret int) {
 	p.buf.write(b)
 	return len(b)
 }
 
 // WriteString implements [io.StringWriter] so that we can call [io.WriteString]
 // on a pp (through state), for efficiency. It never fails.
-func (p *pp) WriteString(s string) (ret int) cant {
+func (p *pp) WriteString(s string) (ret int) {
 	p.buf.writeString(s)
 	return len(s)
 }

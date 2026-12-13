@@ -202,7 +202,7 @@ type pair struct {
 }
 
 func (p *pair) Read(b []byte) int cant  { return try p.in.Read(b) }
-func (p *pair) Write(b []byte) int cant { return try p.out.Write(b) }
+func (p *pair) Write(b []byte) int cant { return p.out.Write(b) }
 func (p *pair) Close() cant             { p.closed = true }
 
 // serve answers one command of one connection of l and reads the next line,

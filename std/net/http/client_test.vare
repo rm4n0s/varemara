@@ -607,7 +607,7 @@ type testJar struct {
 }
 
 func (j *testJar) SetCookies(u *url.URL, cookies []*Cookie) {
-	_, _ = j.urls.WriteString(cat("<", u.String(context.temp), " ", itoa(len(cookies)), ">"))
+	j.urls.WriteString(cat("<", u.String(context.temp), " ", itoa(len(cookies)), ">"))
 	for _, c := range cookies {
 		if j.cookies == nil {
 			j.cookies = make(map[string]string, context.temp)
@@ -617,7 +617,7 @@ func (j *testJar) SetCookies(u *url.URL, cookies []*Cookie) {
 }
 
 func (j *testJar) Cookies(u *url.URL, a mem.Allocator = context.allocator) []*Cookie {
-	_, _ = j.urls.WriteString(cat("(", u.String(context.temp), ")"))
+	j.urls.WriteString(cat("(", u.String(context.temp), ")"))
 	var list [dynamic]*Cookie
 	for _, name := range []string{"Cookie4", "Cookie5", "Cookie3", "Cycle"} {
 		if value, ok := j.cookies[name]; ok {
@@ -1181,17 +1181,17 @@ type jarLog struct {
 func (j *jarLog) SetCookies(u *url.URL, cookies []*Cookie) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	_, _ = j.log.WriteString(cat("SetCookie(\"", u.String(context.temp), "\""))
+	j.log.WriteString(cat("SetCookie(\"", u.String(context.temp), "\""))
 	for _, c := range cookies {
-		_, _ = j.log.WriteString(cat(", ", c.Name, "=", c.Value))
+		j.log.WriteString(cat(", ", c.Name, "=", c.Value))
 	}
-	_, _ = j.log.WriteString(")\n")
+	j.log.WriteString(")\n")
 }
 
 func (j *jarLog) Cookies(u *url.URL, a mem.Allocator = context.allocator) []*Cookie {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	_, _ = j.log.WriteString(cat("Cookies(\"", u.String(context.temp), "\")\n"))
+	j.log.WriteString(cat("Cookies(\"", u.String(context.temp), "\")\n"))
 	return nil
 }
 

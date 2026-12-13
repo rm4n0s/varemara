@@ -94,17 +94,9 @@ func TestGoldenMarshal(t *testing.T) {
 
 			_, _ = io.WriteString(&h, g.in[:len(g.in)/2])
 
-			state, err := h.MarshalBinary(context.temp)
-			if err != nil {
-				t.Errorf("could not marshal: %v", err)
-				continue
-			}
+			state := h.MarshalBinary(context.temp)
 
-			appended, err2 := h.AppendBinary(make([dynamic]byte, 4, 32, context.temp))
-			if err2 != nil {
-				t.Errorf("could not marshal: %v", err2)
-				continue
-			}
+			appended := h.AppendBinary(make([dynamic]byte, 4, 32, context.temp))
 			stateAppend := appended[4:]
 
 			if strings.FromBytes(state, context.temp) != g.halfStateISO {
@@ -138,17 +130,9 @@ func TestGoldenMarshal(t *testing.T) {
 
 			_, _ = io.WriteString(&h, g.in[:len(g.in)/2])
 
-			state, err := h.MarshalBinary(context.temp)
-			if err != nil {
-				t.Errorf("could not marshal: %v", err)
-				continue
-			}
+			state := h.MarshalBinary(context.temp)
 
-			appended, err2 := h.AppendBinary(make([dynamic]byte, 4, 32, context.temp))
-			if err2 != nil {
-				t.Errorf("could not marshal: %v", err2)
-				continue
-			}
+			appended := h.AppendBinary(make([dynamic]byte, 4, 32, context.temp))
 			stateAppend := appended[4:]
 
 			if strings.FromBytes(state, context.temp) != g.halfStateECMA {
@@ -180,10 +164,7 @@ func TestMarshalTableMismatch(t *testing.T) {
 	h1 := New(MakeTable(ISO))
 	h2 := New(MakeTable(ECMA))
 
-	state1, err := h1.MarshalBinary(context.temp)
-	if err != nil {
-		t.Errorf("could not marshal: %v", err)
-	}
+	state1 := h1.MarshalBinary(context.temp)
 
 	if err := h2.UnmarshalBinary(state1); err == nil {
 		t.Errorf("no error when one was expected")

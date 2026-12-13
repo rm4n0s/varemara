@@ -371,11 +371,11 @@ func TestWalkDir(t *testing.T) {
 	}
 	saw := strings.NewBuilder(context.temp)
 	err := fs.WalkDir(m, ".", func(path string, d fs.DirEntry) bool cant {
-		_, _ = saw.WriteString(path)
+		saw.WriteString(path)
 		if d.IsDir() && path != "." {
-			_ = saw.WriteByte('/')
+			saw.WriteByte('/')
 		}
-		_ = saw.WriteByte('\n')
+		saw.WriteByte('\n')
 		return true
 	})
 	if err != nil {
@@ -429,8 +429,8 @@ func TestWalkDirSkip(t *testing.T) {
 	}
 	saw := strings.NewBuilder(context.temp)
 	err := fs.WalkDir(m, ".", func(name string, d fs.DirEntry) bool cant {
-		_, _ = saw.WriteString(name)
-		_ = saw.WriteByte(' ')
+		saw.WriteString(name)
+		saw.WriteByte(' ')
 		// The directory a, and what comes after b/2.
 		return name != "a" && path.Base(name) != "2"
 	})

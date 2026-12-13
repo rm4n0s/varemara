@@ -777,7 +777,7 @@ func (c *Conn) nextRecord(expectChangeCipherSpec bool) (dropped bool) cant NotTL
 			_ = c.sendAlert(alertUnexpectedMessage)
 			fail UnexpectedMessage("tls: unexpected handshake record", length: len(data))
 		}
-		_, _ = c.hand.Write(data)
+		c.hand.Write(data)
 		return false
 	}
 

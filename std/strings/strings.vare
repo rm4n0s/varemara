@@ -608,10 +608,10 @@ func Join(elems []string, sep string, a mem.Allocator = context.allocator) strin
 
 	b := NewBuilder(a)
 	b.Grow(n)
-	_, _ = b.WriteString(elems[0])
+	b.WriteString(elems[0])
 	for _, s := range elems[1:] {
-		_, _ = b.WriteString(sep)
-		_, _ = b.WriteString(s)
+		b.WriteString(sep)
+		b.WriteString(s)
 	}
 	return b.String()
 }
@@ -659,9 +659,9 @@ func Map(mapping func(rune) rune, s string, a mem.Allocator = context.allocator)
 		}
 
 		b.Grow(len(s) + utf8.UTFMax)
-		_, _ = b.WriteString(s[:i])
+		b.WriteString(s[:i])
 		if r >= 0 {
-			_, _ = b.WriteRune(r)
+			b.WriteRune(r)
 		}
 
 		s = s[i+width:]
@@ -682,10 +682,10 @@ func Map(mapping func(rune) rune, s string, a mem.Allocator = context.allocator)
 			// Due to inlining, it is more performant to determine if WriteByte should be
 			// invoked rather than always call WriteRune
 			if r < utf8.RuneSelf {
-				_ = b.WriteByte(byte(r))
+				b.WriteByte(byte(r))
 			} else {
 				// r is not an ASCII rune.
-				_, _ = b.WriteRune(r)
+				b.WriteRune(r)
 			}
 		}
 	}
@@ -752,10 +752,10 @@ func Repeat(s string, count int, a mem.Allocator = context.allocator) string {
 
 	b := NewBuilder(a)
 	b.Grow(n)
-	_, _ = b.WriteString(s)
+	b.WriteString(s)
 	for b.Len() < n {
 		chunk := min(min(n-b.Len(), b.Len()), chunkMax)
-		_, _ = b.WriteString(b.String()[:chunk])
+		b.WriteString(b.String()[:chunk])
 	}
 	return b.String()
 }
@@ -799,14 +799,14 @@ func toUpperGeneric(s string, a mem.Allocator) string {
 			if 'a' <= c && c <= 'z' {
 				c -= 'a' - 'A'
 				if pos < i {
-					_, _ = b.WriteString(s[pos:i])
+					b.WriteString(s[pos:i])
 				}
-				_ = b.WriteByte(c)
+				b.WriteByte(c)
 				pos = i + 1
 			}
 		}
 		if pos < len(s) {
-			_, _ = b.WriteString(s[pos:])
+			b.WriteString(s[pos:])
 		}
 		return b.String()
 	}
@@ -852,14 +852,14 @@ func toLowerGeneric(s string, a mem.Allocator) string {
 			if 'A' <= c && c <= 'Z' {
 				c += 'a' - 'A'
 				if pos < i {
-					_, _ = b.WriteString(s[pos:i])
+					b.WriteString(s[pos:i])
 				}
-				_ = b.WriteByte(c)
+				b.WriteByte(c)
 				pos = i + 1
 			}
 		}
 		if pos < len(s) {
-			_, _ = b.WriteString(s[pos:])
+			b.WriteString(s[pos:])
 		}
 		return b.String()
 	}
@@ -943,7 +943,7 @@ func toValidUTF8Generic(s, replacement string, a mem.Allocator) string {
 		_, wid := utf8.DecodeRuneInString(s[i:])
 		if wid == 1 {
 			b.Grow(len(s) + len(replacement))
-			_, _ = b.WriteString(s[:i])
+			b.WriteString(s[:i])
 			s = s[i:]
 			break
 		}
@@ -961,7 +961,7 @@ func toValidUTF8Generic(s, replacement string, a mem.Allocator) string {
 		if c < utf8.RuneSelf {
 			i++
 			invalid = false
-			_ = b.WriteByte(c)
+			b.WriteByte(c)
 			continue
 		}
 		_, wid := utf8.DecodeRuneInString(s[i:])
@@ -969,12 +969,12 @@ func toValidUTF8Generic(s, replacement string, a mem.Allocator) string {
 			i++
 			if !invalid {
 				invalid = true
-				_, _ = b.WriteString(replacement)
+				b.WriteString(replacement)
 			}
 			continue
 		}
 		invalid = false
-		_, _ = b.WriteString(s[i : i+wid])
+		b.WriteString(s[i : i+wid])
 		i += wid
 	}
 
@@ -1278,21 +1278,21 @@ func Replace(s, old, new string, n int, a mem.Allocator = context.allocator) str
 	if len(old) > 0 {
 		for range n {
 			j := start + Index(s[start:], old)
-			_, _ = b.WriteString(s[start:j])
-			_, _ = b.WriteString(new)
+			b.WriteString(s[start:j])
+			b.WriteString(new)
 			start = j + len(old)
 		}
 	} else { // len(old) == 0
-		_, _ = b.WriteString(new)
+		b.WriteString(new)
 		for range n - 1 {
 			_, wid := utf8.DecodeRuneInString(s[start:])
 			j := start + wid
-			_, _ = b.WriteString(s[start:j])
-			_, _ = b.WriteString(new)
+			b.WriteString(s[start:j])
+			b.WriteString(new)
 			start = j
 		}
 	}
-	_, _ = b.WriteString(s[start:])
+	b.WriteString(s[start:])
 	return b.String()
 }
 

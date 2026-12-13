@@ -89,13 +89,13 @@ func TestFirstValues(t *testing.T) {
 
 	r.Seed(1)
 	var b [16]byte
-	n, err := r.Read(b[:5])
-	if n != 5 || err != nil {
-		t.Errorf("Read of 5 bytes = %d, %v", n, err)
+	n := r.Read(b[:5])
+	if n != 5 {
+		t.Errorf("Read of 5 bytes = %d", n)
 	}
-	n, err = r.Read(b[5:])
-	if n != 11 || err != nil {
-		t.Errorf("Read of 11 bytes = %d, %v", n, err)
+	n = r.Read(b[5:])
+	if n != 11 {
+		t.Errorf("Read of 11 bytes = %d", n)
 	}
 	if b != firstRead {
 		t.Errorf("Read gives %x, want %x", b[:], firstRead[:])
@@ -215,7 +215,7 @@ func TestOtherSource(t *testing.T) {
 	checkFirst(t, "Int63", firstInt63[:], r.Int63)
 	r.Seed(1)
 	var b [16]byte
-	_, _ = r.Read(b[:])
+	r.Read(b[:])
 	if b != firstRead {
 		t.Errorf("Read gives %x, want %x", b[:], firstRead[:])
 	}
@@ -259,7 +259,7 @@ func TestMemory(t *testing.T) {
 		Seed(1)
 	}
 	resetDefault()
-	_, _ = r.Read(b[:])
+	r.Read(b[:])
 	r.Seed(2)
 	r.Shuffle(5, func(i, j int) {})
 	if n := none.Allocations(); n != 0 {

@@ -142,14 +142,8 @@ func TestNetipParsesAsIP(t *testing.T) {
 		if !ip.IsValid() || ip.Is4In6() {
 			return
 		}
-		buf, err := ip.MarshalText(context.temp)
-		if err != nil {
-			t.Fatal(err)
-		}
-		buf2, err2 := stdip.MarshalText(context.temp)
-		if err2 != nil {
-			t.Fatal(err2)
-		}
+		buf := ip.MarshalText(context.temp)
+		buf2 := stdip.MarshalText(context.temp)
 		if !bytes.Equal(buf, buf2) {
 			t.Errorf("Addr.MarshalText() != net.IP.MarshalText(): ip=%q stdip=%q", ip, stdip)
 		}

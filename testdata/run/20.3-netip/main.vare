@@ -59,7 +59,7 @@ func main() {
 
 	// The binary form has the zone behind the 16 bytes. What is read from it
 	// owns its zone.
-	data, _ := netip.MustParseAddr("fe80::1%eth0").MarshalBinary()
+	data := netip.MustParseAddr("fe80::1%eth0").MarshalBinary()
 	var back netip.Addr
 	if err := back.UnmarshalBinary(data); err != nil {
 		fmt.Println(err)

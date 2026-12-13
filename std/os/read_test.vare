@@ -162,8 +162,8 @@ func TestReadDir(t *testing.T) {
 	// The entries are sorted by their names.
 	names := strings.NewBuilder(context.temp)
 	for _, e := range list {
-		_, _ = names.WriteString(e.Name())
-		_ = names.WriteByte(' ')
+		names.WriteString(e.Name())
+		names.WriteByte(' ')
 	}
 	if names.String() != "exec foo group hosts passwd " {
 		t.Fatalf("ReadDir %s: %q", dirname, names.String())

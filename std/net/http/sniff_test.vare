@@ -190,7 +190,7 @@ func TestContentTypeWithVariousSources(t *testing.T) {
 		{"copy from bytes.Buffer", func(w ResponseWriter) int cant {
 			var buf bytes.Buffer
 			defer buf.Free()
-			try buf.WriteString(input)
+			buf.WriteString(input)
 			return int(try io.Copy(w, &buf))
 		}},
 		// Use io.Copy from a Reader that returns one byte at a time.

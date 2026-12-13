@@ -20,7 +20,7 @@ JSON to and from the values of a program, one value at a time or as a stream. St
 | `func Indent(dst *bytes.Buffer, src []byte, prefix, indent string) error` | `func Indent(dst *bytes.Buffer, src []byte, prefix, indent string) cant Syntax` | |
 | `type Marshaler interface { MarshalJSON() ([]byte, error) }` | `type Marshaler interface { MarshalJSON(a mem.Allocator = context.allocator) []byte cant }` | the JSON is memory of `a`, which the encoder gives back |
 | `type Unmarshaler interface { UnmarshalJSON([]byte) error }` | `type Unmarshaler interface { UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant }` | what the value keeps is memory of `a`. A method that needs none has the parameter `_ mem.Allocator = context.allocator` |
-| `func (m RawMessage) MarshalJSON() ([]byte, error)` | `func (m RawMessage) MarshalJSON(a mem.Allocator = context.allocator) []byte cant` | a copy: what `Marshaler` asks for |
+| `func (m RawMessage) MarshalJSON() ([]byte, error)` | `func (m RawMessage) MarshalJSON(a mem.Allocator = context.allocator) []byte` | a copy: what `Marshaler` asks for. It never fails |
 | `func (m *RawMessage) UnmarshalJSON(data []byte) error` | `func (m *RawMessage) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant NilPointer` | a copy, as in Go |
 | `func (n Number) Float64() (float64, error)`, `func (n Number) Int64() (int64, error)` | `func (n Number) Float64() float64 cant`, `func (n Number) Int64() int64 cant` | the errors are those of `strconv` |
 | `func NewDecoder(r io.Reader) *Decoder` | `func NewDecoder(r io.Reader, a mem.Allocator = context.allocator) *Decoder` | the decoder and its buffer are memory of `a` |

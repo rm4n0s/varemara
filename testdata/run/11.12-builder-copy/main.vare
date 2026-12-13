@@ -10,10 +10,10 @@ import "strings"
 func main() {
 	var a strings.Builder
 	defer a.Free()
-	_, _ = a.WriteString("x")
+	a.WriteString("x")
 	b := a
 	println("the copy reads:", b.String(), b.Len(), b.Cap() >= 1)
 
-	_, _ = b.WriteString("y")
+	b.WriteString("y")
 	println("the copy wrote without a panic:", b.String())
 }

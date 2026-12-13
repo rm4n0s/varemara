@@ -442,7 +442,7 @@ type RawMessage []byte
 //
 // Allocates: the result is a copy in memory of a, which the caller frees
 // with free(b, a). (Marshal itself does not need the copy.)
-func (m RawMessage) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+func (m RawMessage) MarshalJSON(a mem.Allocator = context.allocator) []byte {
 	src := []byte(m)
 	if m == nil {
 		src = bytesOf("null")

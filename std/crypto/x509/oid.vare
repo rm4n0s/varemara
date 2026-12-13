@@ -127,7 +127,7 @@ func appendBase128BigInt(dst [dynamic]byte, n *big.Int) [dynamic]byte {
 }
 
 // AppendText implements [encoding.TextAppender]
-func (o OID) AppendText(b [dynamic]byte) [dynamic]byte cant {
+func (o OID) AppendText(b [dynamic]byte) [dynamic]byte {
 	b = o.appendTo(b)
 	return b
 }
@@ -135,7 +135,7 @@ func (o OID) AppendText(b [dynamic]byte) [dynamic]byte cant {
 // MarshalText implements [encoding.TextMarshaler]
 //
 // Allocates: the text is new memory of a, which the caller frees with free(b, a).
-func (o OID) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+func (o OID) MarshalText(a mem.Allocator = context.allocator) []byte {
 	text := o.String()
 	defer strings.Free(text)
 	return strings.Bytes(text, a)
@@ -219,7 +219,7 @@ func parseOIDText(oid string, a mem.Allocator) (OID, bool) {
 }
 
 // AppendBinary implements [encoding.BinaryAppender]
-func (o OID) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (o OID) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	b = append(b, o.der...)
 	return b
 }
@@ -227,7 +227,7 @@ func (o OID) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 // MarshalBinary implements [encoding.BinaryMarshaler]
 //
 // Allocates: the bytes are new memory of a, which the caller frees with free(b, a).
-func (o OID) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+func (o OID) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	return bytes.Clone(o.der, a)
 }
 

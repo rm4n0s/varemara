@@ -330,7 +330,7 @@ func TestReaderPassesOn(t *testing.T) {
 	var zero Decompressor
 	for _, p := range []*Decompressor{&r, &zero} {
 		again := bytes.NewReader(b.Bytes())
-		_ = p.Reset(&again, nil)
+		p.Reset(&again, nil)
 		got, err = readAll(p)
 		if text(got) != "hello, world" || err.Tag != Decompressor.Read.EOF {
 			t.Errorf("after Reset: %q, %s", got, err.Route())
@@ -460,7 +460,7 @@ func TestShiftOfHashChains(t *testing.T) {
 	var data bytes.Buffer
 	defer data.Free()
 	for range 10 {
-		_, _ = data.Write(piece)
+		data.Write(piece)
 	}
 
 	for level := 7; level <= 9; level++ {

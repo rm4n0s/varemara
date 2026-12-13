@@ -3209,3 +3209,20 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A generic function of which the program has no copy**, and a method of a generic type that nothing uses, have no types: `dev nofail` names one only when it calls nothing but builtins.
   - **A behaviour of a program changes:** a method without `cant` is now found where an interface with `cant` is asked for at run time (`json.Marshaler`, `io.WriterTo`). `docs/RELEASES.md` says it.
   - **`fail x.M()`** in generic code: `docs/QUESTIONS.md` 236. **The tree of `cant`:** 237.
+
+## 53.4 The library loses the `cant` that nothing needs
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-53.4-library-nofail
+- **Summary:** 169 functions and methods of the library that never fail have no `cant` any more: the writes of `bytes.Buffer` and `strings.Builder`, `Write`, `Clone`, `MarshalBinary` and `AppendBinary` of the hashes, the writes to memory inside other packages, the `Close` of the ends of a pipe and of many readers, and the `Marshal...` and `Append...` methods. Their callers call them as in Go. Nine functions keep a bare `cant`; `std/nofail.txt` lists them, and `TestNoBareCant` fails for any other. The step was not split.
+- **Main files:** the packages of `std`, their tests and `PORT.md` files, `std/nofail.txt`, `std/README.md`, `internal/e2e/nofail_test.go`, 18 programs of `testdata/run`, `docs/SPEC.md` (§17.1, §26.2).
+- **Tests:** `TestNoBareCant`. The tests of the library lost the checks of errors that cannot be any more. None ported.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (`internal`, `cmd`) · `varemara test` of the 135 packages of `std` with tests, natively and through C (gcc) under the sanitizers ✅ · `portcheck` prints nothing for the changed packages ✅ · every program of `testdata/run` and `examples` natively ✅, the edited ones in every way ✅ · `internal/{types,lower,routes,build,cgen,native,testutil,destinycompat,mathcompat}`, `cmd/...`, `docs` ✅ · not run: the whole `go test ./...`, and `-race`
+- **Proof:** none.
+- **Deviations and follow-ups:**
+  - **Kept, first case of the step** (a value of a function type with `cant`): `bufio.ScanBytes`, `ScanLines`, `ScanRunes`, `ScanWords` (`SplitFunc`); `io/fs.infoItself`, `archive/zip.entryInfo`, `testing/fstest.entryInfo` (`fs.InfoFunc`); `database/sql.DB.connectionCleaner` and `Tx.awaitDone` (the function of a thread).
+  - **Kept, second case** (Go returns an error that the port does not make yet): none.
+  - **The packages under `internal/`** are looked at too: `docs/QUESTIONS.md` 238.
+  - **Calls in generic code stay** as they were written (`crypto/hmac`, `hkdf`, `pbkdf2` and the generic bodies of the tests), as step 53.3 allows.
+  - **`_ = x.Close()` in a `defer func() {...}()`** became `x.Close()` in the same literal; it was not rewritten to `defer x.Close()`.
+  - **Tags and publishing** wait for the review of the milestone.

@@ -446,7 +446,7 @@ type FileReader struct {
 func updateCRC32(crc uint32, p []byte) uint32 { return crc32.Update(crc, crc32.IEEETable, p) }
 
 // Stat describes the file, as the FileInfo of its FileHeader.
-func (r *FileReader) Stat() fs.FileInfo cant {
+func (r *FileReader) Stat() fs.FileInfo {
 	return r.f.FileHeader.FileInfo()
 }
 
@@ -1185,7 +1185,7 @@ type openDir struct {
 }
 
 // Close gives the memory of the open directory back. It is called once.
-func (d *openDir) Close() cant {
+func (d *openDir) Close() {
 	free(d, d.alloc)
 }
 

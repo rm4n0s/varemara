@@ -21,7 +21,7 @@ import (
 func HTMLEscape(dst *bytes.Buffer, src []byte) {
 	b := make([dynamic]byte, 0, len(src))
 	appendHTMLEscape(&b, src)
-	_, _ = dst.Write(b[:]) // a Buffer does not fail
+	dst.Write(b[:]) // a Buffer does not fail
 	free(b)
 }
 
@@ -64,7 +64,7 @@ func Compact(dst *bytes.Buffer, src []byte) cant Syntax {
 		var q [10]byte
 		fail Syntax("invalid character", char: scan.char(&q), where: scan.errContext, offset: scan.errOffset)
 	}
-	_ = try dst.Write(b[:])
+	_ = dst.Write(b[:])
 }
 
 // appendCompact appends to dst the JSON-encoded src with insignificant
@@ -157,7 +157,7 @@ func Indent(dst *bytes.Buffer, src []byte, prefix, indent string) cant Syntax {
 		var q [10]byte
 		fail Syntax("invalid character", char: scan.char(&q), where: scan.errContext, offset: scan.errOffset)
 	}
-	_ = try dst.Write(b[:])
+	_ = dst.Write(b[:])
 }
 
 // appendIndent appends to dst an indented form of src. It reports whether

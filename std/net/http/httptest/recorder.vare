@@ -150,7 +150,7 @@ func (rw *ResponseRecorder) Write(buf []byte) int cant BodyNotAllowed {
 	// Record the write, even if we're going to return an error.
 	rw.writeHeader(buf, "")
 	if rw.Body != nil {
-		_ = try rw.Body.Write(buf)
+		_ = rw.Body.Write(buf)
 	}
 	if !bodyAllowedForStatus(rw.Code) {
 		fail BodyNotAllowed("http: request method or response status code does not allow body")
@@ -164,7 +164,7 @@ func (rw *ResponseRecorder) WriteString(str string) int cant BodyNotAllowed {
 	// Record the write, even if we're going to return an error.
 	rw.writeHeader(nil, str)
 	if rw.Body != nil {
-		_ = try rw.Body.WriteString(str)
+		_ = rw.Body.WriteString(str)
 	}
 	if !bodyAllowedForStatus(rw.Code) {
 		fail BodyNotAllowed("http: request method or response status code does not allow body")

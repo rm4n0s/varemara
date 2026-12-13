@@ -27,7 +27,7 @@ func main() {
 		}
 		for n := range 600 {
 			c.XORKeyStream(out[:], data[n:n+n])
-			_, _ = h.Write(out[:n])
+			h.Write(out[:n])
 			if n%50 == 49 {
 				c.SetCounter(uint32(n * n))
 			}
@@ -49,7 +49,7 @@ func main() {
 	for _, a := range []cipher.AEAD{&aead, &xaead} {
 		for n := range 600 {
 			sealed := a.Seal(nil, data[n:n+a.NonceSize()], data[:n], data[n:n+n/3])
-			_, _ = h.Write(sealed[:])
+			h.Write(sealed[:])
 			free(sealed)
 		}
 		sum := h.Sum(nil)

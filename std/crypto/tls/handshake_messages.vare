@@ -1222,7 +1222,7 @@ type certificateMsg struct {
 	certificates [][]byte
 }
 
-func (m *certificateMsg) marshal(a mem.Allocator) []byte cant {
+func (m *certificateMsg) marshal(a mem.Allocator) []byte {
 	var i int
 	for _, slice := range m.certificates {
 		i += len(slice)
@@ -1431,7 +1431,7 @@ type serverKeyExchangeMsg struct {
 	key []byte
 }
 
-func (m *serverKeyExchangeMsg) marshal(a mem.Allocator) []byte cant {
+func (m *serverKeyExchangeMsg) marshal(a mem.Allocator) []byte {
 	length := len(m.key)
 	x := make([]byte, length+4, a)
 	x[0] = typeServerKeyExchange
@@ -1483,7 +1483,7 @@ func (m *certificateStatusMsg) unmarshal(data []byte, a mem.Allocator) bool {
 
 type serverHelloDoneMsg struct{}
 
-func (m *serverHelloDoneMsg) marshal(a mem.Allocator) []byte cant {
+func (m *serverHelloDoneMsg) marshal(a mem.Allocator) []byte {
 	x := make([]byte, 4, a)
 	x[0] = typeServerHelloDone
 	return x
@@ -1497,7 +1497,7 @@ type clientKeyExchangeMsg struct {
 	ciphertext []byte
 }
 
-func (m *clientKeyExchangeMsg) marshal(a mem.Allocator) []byte cant {
+func (m *clientKeyExchangeMsg) marshal(a mem.Allocator) []byte {
 	length := len(m.ciphertext)
 	x := make([]byte, length+4, a)
 	x[0] = typeClientKeyExchange
@@ -1548,7 +1548,7 @@ type certificateRequestMsg struct {
 	certificateAuthorities       [][]byte
 }
 
-func (m *certificateRequestMsg) marshal(a mem.Allocator) []byte cant {
+func (m *certificateRequestMsg) marshal(a mem.Allocator) []byte {
 	// See RFC 4346, Section 7.4.4.
 	length := 1 + len(m.certificateTypes) + 2
 	casLength := 0
@@ -1697,7 +1697,7 @@ type newSessionTicketMsg struct {
 	ticket []byte
 }
 
-func (m *newSessionTicketMsg) marshal(a mem.Allocator) []byte cant {
+func (m *newSessionTicketMsg) marshal(a mem.Allocator) []byte {
 	// See RFC 5077, Section 3.3.
 	ticketLen := len(m.ticket)
 	length := 2 + 4 + ticketLen
@@ -1736,7 +1736,7 @@ func (m *newSessionTicketMsg) unmarshal(data []byte, a mem.Allocator) bool {
 type helloRequestMsg struct {
 }
 
-func (m *helloRequestMsg) marshal(a mem.Allocator) []byte cant {
+func (m *helloRequestMsg) marshal(a mem.Allocator) []byte {
 	x := make([]byte, 4, a)
 	x[0] = typeHelloRequest
 	return x

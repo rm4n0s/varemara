@@ -1395,9 +1395,8 @@ func (re *Regexp) Split(s string, n int, a mem.Allocator = context.allocator) []
 // those for which the [Regexp.Longest] method has been called.
 //
 // The text is appended to b, which grows through its own allocator. The method
-// never fails; it has cant, as the other two, to be the method of an interface
-// whose methods can.
-func (re *Regexp) AppendText(b [dynamic]byte) [dynamic]byte cant {
+// never fails.
+func (re *Regexp) AppendText(b [dynamic]byte) [dynamic]byte {
 	b = append(b, re.String()...)
 	return b
 }
@@ -1409,7 +1408,7 @@ func (re *Regexp) AppendText(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the text is new memory of a, which the caller frees with
 // free(text, a).
-func (re *Regexp) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+func (re *Regexp) MarshalText(a mem.Allocator = context.allocator) []byte {
 	return strings.Bytes(re.String(), a)
 }
 

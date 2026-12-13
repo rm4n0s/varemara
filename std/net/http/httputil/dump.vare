@@ -68,7 +68,7 @@ type dumpConn struct {
 }
 
 func (c *dumpConn) Write(p []byte) int cant {
-	_ = try c.d.buf.Write(p)
+	_ = c.d.buf.Write(p)
 	return try c.d.pw.Write(p)
 }
 
@@ -81,17 +81,17 @@ func (c *dumpConn) Read(p []byte) int cant {
 
 // Close unblocks a Read: the Transport closes the connection when the writing
 // of the request fails.
-func (c *dumpConn) Close() cant                        { c.d.answer() }
+func (c *dumpConn) Close()                        { c.d.answer() }
 func (c *dumpConn) Free()                              { free(c, c.alloc) }
 func (c *dumpConn) LocalAddr() net.Addr                { return nil }
 func (c *dumpConn) RemoteAddr() net.Addr               { return nil }
-func (c *dumpConn) SetDeadline(t time.Time) cant       {}
-func (c *dumpConn) SetReadDeadline(t time.Time) cant   {}
-func (c *dumpConn) SetWriteDeadline(t time.Time) cant  {}
+func (c *dumpConn) SetDeadline(t time.Time)       {}
+func (c *dumpConn) SetReadDeadline(t time.Time)   {}
+func (c *dumpConn) SetWriteDeadline(t time.Time)  {}
 
 type neverEnding byte
 
-func (b neverEnding) Read(p []byte) int cant {
+func (b neverEnding) Read(p []byte) int {
 	for i := range p {
 		p[i] = byte(b)
 	}
@@ -193,8 +193,7 @@ func DumpRequestOut(req *http.Request, body bool, a mem.Allocator = context.allo
 	if err == nil {
 		resp.Free()
 	}
-	closeErr := pw.Close()
-	free(closeErr)
+	pw.Close()
 	joinErr := reader.Join()
 	free(joinErr)
 	fail err
@@ -270,7 +269,7 @@ func DumpRequest(req *http.Request, body bool, a mem.Allocator = context.allocat
 		reqURI = req.URL.RequestURI(context.temp)
 	}
 
-	_ = try b.WriteString(strings.Concat(context.temp, valueOrDefault(req.Method, "GET"), " ", reqURI,
+	_ = b.WriteString(strings.Concat(context.temp, valueOrDefault(req.Method, "GET"), " ", reqURI,
 		" HTTP/", strconv.Itoa(req.ProtoMajor, context.temp), ".", strconv.Itoa(req.ProtoMinor, context.temp), "\r\n"))
 
 	absRequestURI := strings.HasPrefix(req.RequestURI, "http://") || strings.HasPrefix(req.RequestURI, "https://")
@@ -280,13 +279,13 @@ func DumpRequest(req *http.Request, body bool, a mem.Allocator = context.allocat
 			host = req.URL.Host
 		}
 		if host != "" {
-			_ = try b.WriteString(strings.Concat(context.temp, "Host: ", host, "\r\n"))
+			_ = b.WriteString(strings.Concat(context.temp, "Host: ", host, "\r\n"))
 		}
 	}
 
 	chunked := len(req.TransferEncoding) > 0 && req.TransferEncoding[0] == "chunked"
 	if len(req.TransferEncoding) > 0 {
-		_ = try b.WriteString(strings.Concat(context.temp, "Transfer-Encoding: ", strings.Join(req.TransferEncoding, ",", context.temp), "\r\n"))
+		_ = b.WriteString(strings.Concat(context.temp, "Transfer-Encoding: ", strings.Join(req.TransferEncoding, ",", context.temp), "\r\n"))
 	}
 
 	exclude := make(map[string]bool, context.temp)
@@ -295,14 +294,14 @@ func DumpRequest(req *http.Request, body bool, a mem.Allocator = context.allocat
 	exclude["Trailer"] = true
 	try req.Header.WriteSubset(&b, exclude)
 
-	_ = try b.WriteString("\r\n")
+	_ = b.WriteString("\r\n")
 
 	if send != nil {
 		if chunked {
 			dest := NewChunkedWriter(&b)
 			_ = try io.Copy(&dest, send)
 			try dest.Close()
-			_ = try b.WriteString("\r\n")
+			_ = b.WriteString("\r\n")
 		} else {
 			_ = try io.Copy(&b, send)
 		}
@@ -319,7 +318,7 @@ func DumpRequest(req *http.Request, body bool, a mem.Allocator = context.allocat
 type failureToReadBody struct{}
 
 func (*failureToReadBody) Read([]byte) int cant NoBody { fail NoBody("sentinel error value") }
-func (*failureToReadBody) Close() cant                 {}
+func (*failureToReadBody) Close()                 {}
 
 var theFailureToReadBody failureToReadBody
 
@@ -327,7 +326,7 @@ var theFailureToReadBody failureToReadBody
 type emptyBody struct{}
 
 func (*emptyBody) Read([]byte) int cant EOF { fail EOF("EOF") }
-func (*emptyBody) Close() cant              {}
+func (*emptyBody) Close()              {}
 
 var theEmptyBody emptyBody
 

@@ -1,0 +1,13 @@
+# The functions of the library that have a bare cant and cannot fail, one a
+# line: the import path, the name, and why the cant stays (SPEC §6).
+# TestNoBareCant of internal/e2e does what "varemara dev nofail" does for
+# every package under std and compares.
+archive/zip entryInfo it is a value of the function type fs.InfoFunc, which has cant
+bufio ScanBytes it is a value of the function type SplitFunc, which has cant
+bufio ScanLines it is a value of the function type SplitFunc, which has cant
+bufio ScanRunes it is a value of the function type SplitFunc, which has cant
+bufio ScanWords it is a value of the function type SplitFunc, which has cant
+database/sql DB.connectionCleaner it is the function of a thread, a value of the type func() cant that thread.Start takes
+database/sql Tx.awaitDone it is the function of a thread, a value of the type func() cant that thread.Start takes
+io/fs infoItself it is a value of the function type InfoFunc, which has cant
+testing/fstest entryInfo it is a value of the function type fs.InfoFunc, which has cant

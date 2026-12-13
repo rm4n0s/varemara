@@ -74,7 +74,7 @@ func parseJSON(line string) map[string]any cant {
 func parseText(line string) map[string]any cant NoEqual {
 	var b strings.Builder
 	defer b.Free()
-	_ = b.WriteByte('{')
+	b.WriteByte('{')
 	open := "" // the groups that are open, with a dot after each
 	sep := ""
 	for s := line; len(s) > 0; {
@@ -86,24 +86,24 @@ func parseText(line string) map[string]any cant NoEqual {
 		i := strings.LastIndexByte(k, '.') + 1
 		for !strings.HasPrefix(k[:i], open) {
 			open = open[:strings.LastIndexByte(open[:len(open)-1], '.')+1]
-			_ = b.WriteByte('}')
+			b.WriteByte('}')
 			sep = ","
 		}
 		for len(open) < i {
 			name, _, _ := strings.Cut(k[len(open):i], ".")
-			_, _ = b.WriteString(sep)
-			_, _ = b.WriteString(strings.Concat(context.temp, `"`, name, `":{`))
+			b.WriteString(sep)
+			b.WriteString(strings.Concat(context.temp, `"`, name, `":{`))
 			open = k[:len(open)+len(name)+1]
 			sep = ""
 		}
-		_, _ = b.WriteString(sep)
-		_, _ = b.WriteString(strings.Concat(context.temp, `"`, k[i:], `":"`, value, `"`))
+		b.WriteString(sep)
+		b.WriteString(strings.Concat(context.temp, `"`, k[i:], `":"`, value, `"`))
 		sep = ","
 		s = rest
 	}
 	for range strings.Count(open, ".") {
-		_ = b.WriteByte('}')
+		b.WriteByte('}')
 	}
-	_ = b.WriteByte('}')
+	b.WriteByte('}')
 	return try parseJSON(b.String())
 }

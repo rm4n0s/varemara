@@ -1589,7 +1589,7 @@ func (o *outgoing) stop() error {
 	o.answer(2)
 	if !o.waitForDone(maxWriteWaitBeforeConnReuse) {
 		if p, ok := o.body.rc.(*io.PipeReader); ok {
-			_ = p.Close()
+			p.Close()
 		}
 	}
 	err := o.thread.Join()

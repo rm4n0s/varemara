@@ -27,8 +27,8 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `func QuoteMeta(s string) string` | `func QuoteMeta(s string, a mem.Allocator = context.allocator) string` | new memory in every case |
 | the 16 methods with `Find` in their name that return a list, `Split` | the same with `a mem.Allocator = context.allocator` | the list is new memory |
 | `func (re *Regexp) Expand(dst []byte, template []byte, src []byte, match []int) []byte`, `ExpandString` | `dst` and the result are `[dynamic]byte` | appends to a dynamic array |
-| `func (re *Regexp) AppendText(b []byte) ([]byte, error)` | `func (re *Regexp) AppendText(b [dynamic]byte) [dynamic]byte cant` | the same; never fails |
-| `func (re *Regexp) MarshalText() ([]byte, error)` | `func (re *Regexp) MarshalText(a mem.Allocator = context.allocator) []byte cant` | new memory; never fails |
+| `func (re *Regexp) AppendText(b []byte) ([]byte, error)` | `func (re *Regexp) AppendText(b [dynamic]byte) [dynamic]byte` | the same; never fails |
+| `func (re *Regexp) MarshalText() ([]byte, error)` | `func (re *Regexp) MarshalText(a mem.Allocator = context.allocator) []byte` | new memory; never fails |
 | `func (re *Regexp) UnmarshalText(text []byte) error` | `func (re *Regexp) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant` | gives back what `re` had, and takes its memory from `a` |
 | | `func (re *Regexp) Free()` | not in Go, where the collector frees |
 

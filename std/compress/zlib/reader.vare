@@ -164,7 +164,7 @@ func (z *Reader) read(p []byte) int {
 	n, err := z.decompressor.Read(p)
 	if err == nil {
 		// In the normal case we return here.
-		_, _ = z.digest.Write(p[0:n])
+		z.digest.Write(p[0:n])
 		return n
 	}
 	switch err.Tag {
@@ -318,7 +318,7 @@ func (z *Reader) readHeader(dict []byte) readEnd {
 		}
 		z.inflating = true
 	} else {
-		_ = z.decompressor.Reset(z.r, dict) // never fails
+		z.decompressor.Reset(z.r, dict) // never fails
 	}
 	z.digest = adler32.New()
 	return readOK

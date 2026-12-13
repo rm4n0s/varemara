@@ -841,11 +841,11 @@ func (c *Certificate) hostnameDetail(host string) string {
 		}
 		for _, san := range c.IPAddresses {
 			if valid.Len() > 0 {
-				_, _ = valid.WriteString(", ")
+				valid.WriteString(", ")
 			}
 			text := san.String()
 			defer strings.Free(text)
-			_, _ = valid.WriteString(text)
+			valid.WriteString(text)
 		}
 	} else {
 		if len(c.DNSNames) >= maxNamesIncluded {
@@ -853,9 +853,9 @@ func (c *Certificate) hostnameDetail(host string) string {
 		}
 		for i, name := range c.DNSNames {
 			if i > 0 {
-				_, _ = valid.WriteString(", ")
+				valid.WriteString(", ")
 			}
-			_, _ = valid.WriteString(name)
+			valid.WriteString(name)
 		}
 	}
 

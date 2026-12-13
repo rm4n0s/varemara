@@ -100,7 +100,7 @@ func TestReader(t *testing.T) {
 		litWidth, _ := strconv.Atoi(d[2])
 		in := strings.NewReader(tt.compressed)
 		rc := NewReader(&in, order, litWidth)
-		defer func() { _ = rc.Close() }()
+		defer func() { rc.Close() }()
 		b.Reset()
 		_, err := io.Copy(&b, &rc)
 		s := b.String()
@@ -140,7 +140,7 @@ func TestReaderReset(t *testing.T) {
 		litWidth, _ := strconv.Atoi(d[2])
 		in := strings.NewReader(tt.compressed)
 		rc := NewReader(&in, order, litWidth)
-		defer func() { _ = rc.Close() }()
+		defer func() { rc.Close() }()
 		b.Reset()
 		_, err := io.Copy(&b, &rc)
 		b1 := bytes.Clone(b.Bytes(), context.temp)
@@ -184,7 +184,7 @@ func (devZero) Read(p []byte) int cant {
 
 func TestHiCodeDoesNotOverflow(t *testing.T) {
 	r := NewReader(&devZero{}, LSB, 8)
-	defer func() { _ = r.Close() }()
+	defer func() { r.Close() }()
 	d := r.d
 	var buf [1024]byte
 	oldHi := uint16(0)
@@ -261,7 +261,7 @@ func TestNoLongerSavingPriorExpansions(t *testing.T) {
 
 	src := bytes.NewReader(in[:])
 	r := NewReader(&src, LSB, 8)
-	defer func() { _ = r.Close() }()
+	defer func() { r.Close() }()
 	nDecoded, err := io.Copy(io.Discard, &r)
 	if err != nil {
 		t.Fatalf("Copy: %v", err)

@@ -191,10 +191,7 @@ func TestParseAddr(t *testing.T) {
 			if jsgot != got {
 				t.Errorf("UnmarshalText(%q) = %#v, want %#v", test.in, jsgot, got)
 			}
-			jsb, err := jsgot.MarshalText()
-			if err != nil {
-				t.Fatal(err)
-			}
+			jsb := jsgot.MarshalText()
 			jsback := strings.FromBytes(jsb)
 			if jsback != wants {
 				t.Errorf("MarshalText(UnmarshalText(%q)) = %s, want %s", test.in, jsback, wants)
@@ -350,11 +347,8 @@ func TestAddrAppendText(t *testing.T) {
 		ip := tc.ip
 
 		mtAppendAll := make([dynamic]byte, 4, 32)
-		mtAppendAll, err := ip.AppendText(mtAppendAll)
+		mtAppendAll = ip.AppendText(mtAppendAll)
 		mtAppend := mtAppendAll[4:]
-		if err != nil {
-			t.Fatal(err)
-		}
 		if strings.FromBytes(mtAppend) != tc.want {
 			t.Errorf("%d. for (%v) AppendText = %q; want %q", i, ip, mtAppend, tc.want)
 		}
@@ -378,10 +372,7 @@ func TestAddrMarshalUnmarshalBinary(t *testing.T) {
 		if len(tc.ip) > 0 {
 			ip = mustIP(tc.ip)
 		}
-		b, err := ip.MarshalBinary()
-		if err != nil {
-			t.Fatal(err)
-		}
+		b := ip.MarshalBinary()
 		if len(b) != tc.wantSize {
 			t.Fatalf("%q encoded to size %d; want %d", tc.ip, len(b), tc.wantSize)
 		}
@@ -394,11 +385,8 @@ func TestAddrMarshalUnmarshalBinary(t *testing.T) {
 		}
 
 		bAppendAll := make([dynamic]byte, 4, 32)
-		bAppendAll, err = ip.AppendBinary(bAppendAll)
+		bAppendAll = ip.AppendBinary(bAppendAll)
 		bAppend := bAppendAll[4:]
-		if err != nil {
-			t.Fatal(err)
-		}
 		if len(bAppend) != tc.wantSize {
 			t.Fatalf("%q encoded to size %d; want %d", tc.ip, len(bAppend), tc.wantSize)
 		}
@@ -437,22 +425,14 @@ func TestAddrPortMarshalTextString(t *testing.T) {
 		if got := tt.in.String(); got != tt.want {
 			t.Errorf("%d. for (%v, %v) String = %q; want %q", i, tt.in.Addr(), tt.in.Port(), got, tt.want)
 		}
-		mt, err := tt.in.MarshalText()
-		if err != nil {
-			t.Errorf("%d. for (%v, %v) MarshalText error: %v", i, tt.in.Addr(), tt.in.Port(), err)
-			continue
-		}
+		mt := tt.in.MarshalText()
 		if strings.FromBytes(mt) != tt.want {
 			t.Errorf("%d. for (%v, %v) MarshalText = %q; want %q", i, tt.in.Addr(), tt.in.Port(), mt, tt.want)
 		}
 
 		mtAppendAll := make([dynamic]byte, 4, 32)
-		mtAppendAll, err = tt.in.AppendText(mtAppendAll)
+		mtAppendAll = tt.in.AppendText(mtAppendAll)
 		mtAppend := mtAppendAll[4:]
-		if err != nil {
-			t.Errorf("%d. for (%v, %v) AppendText error: %v", i, tt.in.Addr(), tt.in.Port(), err)
-			continue
-		}
 		if strings.FromBytes(mtAppend) != tt.want {
 			t.Errorf("%d. for (%v, %v) AppendText = %q; want %q", i, tt.in.Addr(), tt.in.Port(), mtAppend, tt.want)
 		}
@@ -475,10 +455,7 @@ func TestAddrPortMarshalUnmarshalBinary(t *testing.T) {
 		if len(tc.ipport) > 0 {
 			ipport = mustIPPort(tc.ipport)
 		}
-		b, err := ipport.MarshalBinary()
-		if err != nil {
-			t.Fatal(err)
-		}
+		b := ipport.MarshalBinary()
 		if len(b) != tc.wantSize {
 			t.Fatalf("%q encoded to size %d; want %d", tc.ipport, len(b), tc.wantSize)
 		}
@@ -491,11 +468,8 @@ func TestAddrPortMarshalUnmarshalBinary(t *testing.T) {
 		}
 
 		bAppendAll := make([dynamic]byte, 4, 32)
-		bAppendAll, err = ipport.AppendBinary(bAppendAll)
+		bAppendAll = ipport.AppendBinary(bAppendAll)
 		bAppend := bAppendAll[4:]
-		if err != nil {
-			t.Fatal(err)
-		}
 		if len(bAppend) != tc.wantSize {
 			t.Fatalf("%q encoded to size %d; want %d", tc.ipport, len(bAppend), tc.wantSize)
 		}
@@ -533,22 +507,14 @@ func TestPrefixMarshalTextString(t *testing.T) {
 		if got := tt.in.String(); got != tt.want {
 			t.Errorf("%d. for %v String = %q; want %q", i, tt.in, got, tt.want)
 		}
-		mt, err := tt.in.MarshalText()
-		if err != nil {
-			t.Errorf("%d. for %v MarshalText error: %v", i, tt.in, err)
-			continue
-		}
+		mt := tt.in.MarshalText()
 		if strings.FromBytes(mt) != tt.want {
 			t.Errorf("%d. for %v MarshalText = %q; want %q", i, tt.in, mt, tt.want)
 		}
 
 		mtAppendAll := make([dynamic]byte, 4, 64)
-		mtAppendAll, err = tt.in.AppendText(mtAppendAll)
+		mtAppendAll = tt.in.AppendText(mtAppendAll)
 		mtAppend := mtAppendAll[4:]
-		if err != nil {
-			t.Errorf("%d. for %v AppendText error: %v", i, tt.in, err)
-			continue
-		}
 		if strings.FromBytes(mtAppend) != tt.want {
 			t.Errorf("%d. for %v AppendText = %q; want %q", i, tt.in, mtAppend, tt.want)
 		}
@@ -571,10 +537,7 @@ func TestPrefixMarshalUnmarshalBinary(t *testing.T) {
 	tests = append(tests, testCase{PrefixFrom(tests[1].prefix.Addr(), 129), tests[1].wantSize})
 	for _, tc := range tests {
 		prefix := tc.prefix
-		b, err := prefix.MarshalBinary()
-		if err != nil {
-			t.Fatal(err)
-		}
+		b := prefix.MarshalBinary()
 		if len(b) != tc.wantSize {
 			t.Fatalf("%q encoded to size %d; want %d", tc.prefix, len(b), tc.wantSize)
 		}
@@ -587,11 +550,8 @@ func TestPrefixMarshalUnmarshalBinary(t *testing.T) {
 		}
 
 		bAppendAll := make([dynamic]byte, 4, 32)
-		bAppendAll, err = prefix.AppendBinary(bAppendAll)
+		bAppendAll = prefix.AppendBinary(bAppendAll)
 		bAppend := bAppendAll[4:]
-		if err != nil {
-			t.Fatal(err)
-		}
 		if len(bAppend) != tc.wantSize {
 			t.Fatalf("%q encoded to size %d; want %d", tc.prefix, len(bAppend), tc.wantSize)
 		}
@@ -627,10 +587,7 @@ func TestAddrMarshalUnmarshal(t *testing.T) {
 		t.Errorf("Unmarshal(%q) is not the zero Addr", orig)
 	}
 
-	jsb, err := ip.MarshalText()
-	if err != nil {
-		t.Fatalf("Marshal(%v) got error %v", ip, err)
-	}
+	jsb := ip.MarshalText()
 	back := strings.FromBytes(jsb)
 	if back != orig {
 		t.Errorf("Marshal(Unmarshal(%q)) got %q, want %q", orig, back, orig)
@@ -1400,10 +1357,7 @@ func TestPrefixMarshalUnmarshal(t *testing.T) {
 				t.Fatalf("failed to unmarshal: %v", err)
 			}
 
-			pb, err := p.MarshalText()
-			if err != nil {
-				t.Fatalf("failed to marshal: %v", err)
-			}
+			pb := p.MarshalText()
 
 			back := strings.FromBytes(pb)
 			if orig != back {

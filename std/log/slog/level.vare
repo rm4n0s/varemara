@@ -97,7 +97,7 @@ func (l Level) AppendString(b [dynamic]byte) [dynamic]byte {
 // by quoting the output of [Level.String].
 //
 // Allocates: the bytes are one block of a, which the caller frees.
-func (l Level) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+func (l Level) MarshalJSON(a mem.Allocator = context.allocator) []byte {
 	// Quotes are sufficient for JSON-encoding all Level strings.
 	// They don't contain any runes that would produce invalid JSON
 	// when escaped.
@@ -126,7 +126,7 @@ func (l *Level) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) 
 
 // AppendText implements [encoding.TextAppender]
 // by calling [Level.String].
-func (l Level) AppendText(b [dynamic]byte) [dynamic]byte cant {
+func (l Level) AppendText(b [dynamic]byte) [dynamic]byte {
 	return l.AppendString(b)
 }
 
@@ -134,7 +134,7 @@ func (l Level) AppendText(b [dynamic]byte) [dynamic]byte cant {
 // by calling [Level.AppendText].
 //
 // Allocates: the text is one block of a, which the caller frees.
-func (l Level) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+func (l Level) MarshalText(a mem.Allocator = context.allocator) []byte {
 	var room [levelBytes]byte
 	fixed := mem.NewFixed(room[:])
 	b := make([dynamic]byte, 0, levelBytes, &fixed)
@@ -218,7 +218,7 @@ func (v *LevelVar) String(a mem.Allocator = context.allocator) string {
 
 // AppendText implements [encoding.TextAppender]
 // by calling [Level.AppendText].
-func (v *LevelVar) AppendText(b [dynamic]byte) [dynamic]byte cant {
+func (v *LevelVar) AppendText(b [dynamic]byte) [dynamic]byte {
 	return v.Level().AppendString(b)
 }
 
@@ -226,8 +226,8 @@ func (v *LevelVar) AppendText(b [dynamic]byte) [dynamic]byte cant {
 // by calling [LevelVar.AppendText].
 //
 // Allocates: the text is one block of a, which the caller frees.
-func (v *LevelVar) MarshalText(a mem.Allocator = context.allocator) []byte cant {
-	text := try v.Level().MarshalText(a)
+func (v *LevelVar) MarshalText(a mem.Allocator = context.allocator) []byte {
+	text := v.Level().MarshalText(a)
 	return text
 }
 

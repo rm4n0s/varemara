@@ -295,7 +295,7 @@ func (z *Reader) readHeader() (hdr Header, end readEnd) {
 		z.decompressor = flate.NewReader(z.r, z.alloc)
 		z.inflating = true
 	} else {
-		_ = z.decompressor.Reset(z.r, nil) // never fails
+		z.decompressor.Reset(z.r, nil) // never fails
 	}
 	return hdr, readOK
 }

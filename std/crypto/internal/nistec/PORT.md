@@ -22,7 +22,7 @@ What depends on the numbers, as in Go: `Bytes`, `BytesX` and `BytesCompressed` a
 |---|---|---|
 | `NewP256Point() *P256Point` | `NewP256Point() P256Point` | a value without memory of its own. `SetBytes`, `ScalarMult` and `ScalarBaseMult` set the whole point, so a variable need not be made with it |
 | `Bytes() []byte`, `BytesCompressed() []byte`, `BytesX() ([]byte, error)` | with `a mem.Allocator = context.allocator`, `BytesX` with `cant PointAtInfinity` | new memory. In Go the caller's stack has it |
-| `SetBytes`, `ScalarMult` and `ScalarBaseMult` return `(*P256Point, error)` | `*P256Point cant` | errors. `ScalarMult` of P-224, P-384 and P-521 is a cant function that never fails, so that the four types have the same methods |
+| `SetBytes`, `ScalarMult` and `ScalarBaseMult` return `(*P256Point, error)` | `*P256Point cant` | errors. `ScalarMult` of P-224, P-384 and P-521 never fails and has no `cant`; the four types still satisfy one interface whose `ScalarMult` has it (SPEC §6) |
 
 - The coordinates of P-224, P-384 and P-521 are in the point, where Go has pointers to them.
 - `p256PrecomputedEmbed` is an array of numbers, where Go has their bytes: an array of bytes may lie at any address. `TestP256PrecomputedTable` works every entry out.

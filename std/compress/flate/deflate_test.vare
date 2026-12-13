@@ -223,7 +223,7 @@ func (b *syncBuffer) Read(p []byte) (n int) cant EOF, Blocked {
 	return try b.buf.Read(p)
 }
 
-func (b *syncBuffer) Write(p []byte) (n int) cant { return try b.buf.Write(p) }
+func (b *syncBuffer) Write(p []byte) (n int) cant { return b.buf.Write(p) }
 
 func testSync(t *testing.T, level int, input []byte, name string) {
 	if len(input) == 0 {
@@ -461,7 +461,7 @@ func TestNonCompressedBlockDoesntLeakDict(t *testing.T) {
 	data := make([]byte, 763, context.temp)
 	rng := rand.New(rand.NewSource(42))
 	defer rng.Free()
-	_, _ = rng.Read(data)
+	rng.Read(data)
 	dict := bytesOf("0123456789abcdefghij")
 	for l := range BestCompression + 1 {
 		t.Run(fmt.SprintfIn(context.temp, "level=%d", l), func(t *testing.T) {

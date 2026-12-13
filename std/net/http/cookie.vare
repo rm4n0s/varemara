@@ -407,12 +407,12 @@ func (c *Cookie) String(a mem.Allocator = context.allocator) string {
 	var s scratch
 	b := strings.NewBuilder(a)
 	b.Grow(len(c.Name) + len(c.Value) + len(c.Domain) + len(c.Path) + extraCookieLength)
-	_, _ = b.WriteString(c.Name)
-	_ = b.WriteByte('=')
+	b.WriteString(c.Name)
+	b.WriteByte('=')
 	sanitizeCookieValue(&b, c.Value, c.Quoted)
 
 	if len(c.Path) > 0 {
-		_, _ = b.WriteString("; Path=")
+		b.WriteString("; Path=")
 		sanitizeCookiePath(&b, c.Path)
 	}
 	if len(c.Domain) > 0 {
@@ -425,40 +425,40 @@ func (c *Cookie) String(a mem.Allocator = context.allocator) string {
 			if d[0] == '.' {
 				d = d[1:]
 			}
-			_, _ = b.WriteString("; Domain=")
-			_, _ = b.WriteString(d)
+			b.WriteString("; Domain=")
+			b.WriteString(d)
 		} else {
 			log.Printf("net/http: invalid Cookie.Domain %q; dropping domain attribute", c.Domain)
 		}
 	}
 	if validCookieExpires(c.Expires) {
-		_, _ = b.WriteString("; Expires=")
-		_, _ = b.WriteString(c.Expires.UTC().Format(TimeFormat, s.allocator()))
+		b.WriteString("; Expires=")
+		b.WriteString(c.Expires.UTC().Format(TimeFormat, s.allocator()))
 	}
 	if c.MaxAge > 0 {
-		_, _ = b.WriteString("; Max-Age=")
-		_, _ = b.WriteString(strconv.Itoa(c.MaxAge, s.allocator()))
+		b.WriteString("; Max-Age=")
+		b.WriteString(strconv.Itoa(c.MaxAge, s.allocator()))
 	} else if c.MaxAge < 0 {
-		_, _ = b.WriteString("; Max-Age=0")
+		b.WriteString("; Max-Age=0")
 	}
 	if c.HttpOnly {
-		_, _ = b.WriteString("; HttpOnly")
+		b.WriteString("; HttpOnly")
 	}
 	if c.Secure {
-		_, _ = b.WriteString("; Secure")
+		b.WriteString("; Secure")
 	}
 	switch c.SameSite {
 	case SameSiteDefaultMode:
 		// Skip, default mode is obtained by not emitting the attribute.
 	case SameSiteNoneMode:
-		_, _ = b.WriteString("; SameSite=None")
+		b.WriteString("; SameSite=None")
 	case SameSiteLaxMode:
-		_, _ = b.WriteString("; SameSite=Lax")
+		b.WriteString("; SameSite=Lax")
 	case SameSiteStrictMode:
-		_, _ = b.WriteString("; SameSite=Strict")
+		b.WriteString("; SameSite=Strict")
 	}
 	if c.Partitioned {
-		_, _ = b.WriteString("; Partitioned")
+		b.WriteString("; Partitioned")
 	}
 	return b.String()
 }
@@ -659,7 +659,7 @@ func sanitizeCookieName(b *strings.Builder, n string) {
 		if c == '\n' || c == '\r' {
 			c = '-'
 		}
-		_ = b.WriteByte(c)
+		b.WriteByte(c)
 	}
 }
 
@@ -680,11 +680,11 @@ func sanitizeCookieName(b *strings.Builder, n string) {
 func sanitizeCookieValue(b *strings.Builder, v string, quoted bool) {
 	quoted = quoted || strings.ContainsAny(v, " ,") // both are valid, and stay
 	if quoted {
-		_ = b.WriteByte('"')
+		b.WriteByte('"')
 	}
 	sanitizeOrWarn(b, "Cookie.Value", validCookieValueByte, v)
 	if quoted {
-		_ = b.WriteByte('"')
+		b.WriteByte('"')
 	}
 }
 
@@ -714,12 +714,12 @@ func sanitizeOrWarn(b *strings.Builder, fieldName string, valid func(byte) bool,
 		break
 	}
 	if ok {
-		_, _ = b.WriteString(v)
+		b.WriteString(v)
 		return
 	}
 	for i := 0; i < len(v); i++ {
 		if valid(v[i]) {
-			_ = b.WriteByte(v[i])
+			b.WriteByte(v[i])
 		}
 	}
 }

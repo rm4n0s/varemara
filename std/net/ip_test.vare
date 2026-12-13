@@ -85,15 +85,15 @@ func TestMarshalEmptyIP(t *testing.T) {
 		t.Errorf("UnmarshalText of nothing = %v, %v", out, err)
 	}
 	var ip IP
-	got, err := ip.MarshalText()
-	if err != nil || len(got) != 0 {
-		t.Errorf("MarshalText = %q, %v", got, err)
+	got := ip.MarshalText()
+	if len(got) != 0 {
+		t.Errorf("MarshalText = %q", got)
 	}
 	free(got)
 	buf := make([dynamic]byte, 4, 8, context.temp)
-	buf, err = ip.AppendText(buf)
-	if err != nil || view(buf[:]) != "\x00\x00\x00\x00" {
-		t.Errorf("AppendText = %q, %v", buf[:], err)
+	buf = ip.AppendText(buf)
+	if view(buf[:]) != "\x00\x00\x00\x00" {
+		t.Errorf("AppendText = %q", buf[:])
 	}
 }
 
@@ -177,15 +177,15 @@ func TestIPString(t *testing.T) {
 		if tt.in.Len() == 0 {
 			want = ""
 		}
-		b, err := tt.in.MarshalText()
-		if view(b) != want || err != nil {
-			t.Errorf("IP.MarshalText(%v) = %q, %v, want %q", tt.in, b, err, want)
+		b := tt.in.MarshalText()
+		if view(b) != want {
+			t.Errorf("IP.MarshalText(%v) = %q, want %q", tt.in, b, want)
 		}
 		free(b)
 		buf := make([dynamic]byte, 4, 64, context.temp)
-		buf, err = tt.in.AppendText(buf)
-		if view(buf[4:]) != want || err != nil {
-			t.Errorf("IP.AppendText(%v) = %q, %v, want %q", tt.in, buf[4:], err, want)
+		buf = tt.in.AppendText(buf)
+		if view(buf[4:]) != want {
+			t.Errorf("IP.AppendText(%v) = %q, want %q", tt.in, buf[4:], want)
 		}
 		if tt.in.Len() != 0 {
 			back := ParseIP(want)
@@ -205,7 +205,7 @@ func TestIPAppendTextNoAllocs(t *testing.T) {
 	for _, tt := range ipStringTests[:len(ipStringTests)-1] {
 		before := counter.Allocations()
 		for range 100 {
-			_, _ = tt.in.AppendText(buf)
+			tt.in.AppendText(buf)
 		}
 		if n := counter.Allocations() - before; n != 0 {
 			t.Errorf("IP(%q) AppendText: %d allocations, want 0", tt.str, n)

@@ -732,9 +732,9 @@ func TestReplaceAttrGroups(t *testing.T) {
 		}
 		for i, g := range gs {
 			if i > 0 {
-				_ = got.WriteByte(',')
+				got.WriteByte(',')
 			}
-			_, _ = got.WriteString(g)
+			got.WriteString(g)
 		}
 		_, _ = fmt.Fprintf(&got, " %s %s;", a.Key, v)
 		return a

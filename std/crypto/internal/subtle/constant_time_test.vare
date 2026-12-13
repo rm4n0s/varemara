@@ -25,8 +25,8 @@ func TestConstantTimeLessOrEqBytes(t *testing.T) {
 		a := make([]byte, l, context.temp)
 		b := make([]byte, l, context.temp)
 		empty := make([]byte, l, context.temp)
-		_, _ = r.Read(a)
-		_, _ = r.Read(b)
+		r.Read(a)
+		r.Read(b)
 		exp := 0
 		if bytes.Compare(a, b) <= 0 {
 			exp = 1

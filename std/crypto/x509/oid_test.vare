@@ -204,21 +204,18 @@ func TestOIDMarshal(t *testing.T) {
 			t.Errorf("(*OID).UnmarshalText(%q) = %x; want = %x", in, o2.der, out.der)
 		}
 
-		marshalled, err := o.MarshalText(context.temp)
-		if viewOf(marshalled) != in || err != nil {
-			t.Errorf("(%x).MarshalText() = %s, %v; want = %s", o.der, marshalled, err, in)
+		marshalled := o.MarshalText(context.temp)
+		if viewOf(marshalled) != in {
+			t.Errorf("(%x).MarshalText() = %s; want = %s", o.der, marshalled, in)
 		}
 
 		textAppend := make([dynamic]byte, 4, context.temp)
-		textAppend, err = o.AppendText(textAppend)
-		if viewOf(textAppend[4:]) != in || err != nil {
-			t.Errorf("(%x).AppendText() = %s, %v; want = %s", o.der, textAppend[4:], err, in)
+		textAppend = o.AppendText(textAppend)
+		if viewOf(textAppend[4:]) != in {
+			t.Errorf("(%x).AppendText() = %s; want = %s", o.der, textAppend[4:], in)
 		}
 
-		binary, err := o.MarshalBinary(context.temp)
-		if err != nil {
-			t.Errorf("(%x).MarshalBinary(): %v", o.der, err)
-		}
+		binary := o.MarshalBinary(context.temp)
 		var o3 OID
 		if err := o3.UnmarshalBinary(binary); err != nil {
 			t.Errorf("(*OID).UnmarshalBinary(%v): %v", binary, err)
@@ -229,10 +226,7 @@ func TestOIDMarshal(t *testing.T) {
 		}
 
 		binaryAppend := make([dynamic]byte, 4, context.temp)
-		binaryAppend, err = o.AppendBinary(binaryAppend)
-		if err != nil {
-			t.Errorf("(%x).AppendBinary(): %v", o.der, err)
-		}
+		binaryAppend = o.AppendBinary(binaryAppend)
 		var o4 OID
 		if err := o4.UnmarshalBinary(binaryAppend[4:]); err != nil {
 			t.Errorf("(*OID).UnmarshalBinary(%v): %v", binaryAppend[4:], err)

@@ -157,7 +157,7 @@ func TestUnmarshalOwnsZone(t *testing.T) {
 			t.Errorf("after an error: %v, want %v", ip, was)
 		}
 
-		data, _ := ip.MarshalBinary(context.temp)
+		data := ip.MarshalBinary(context.temp)
 		text2 := ip.String(context.temp)
 		if err := ip.UnmarshalBinary(data, a); err != nil || ip.String(context.temp) != text2 {
 			t.Errorf("UnmarshalBinary(MarshalBinary(%s)) = %v: %v", text2, ip, err)
@@ -170,7 +170,7 @@ func TestUnmarshalOwnsZone(t *testing.T) {
 		if err := ap.UnmarshalText(strings.Bytes(s, context.temp), a); err != nil || ap.String(context.temp) != s {
 			t.Errorf("UnmarshalText(%q) = %v: %v", s, ap, err)
 		}
-		data, _ := ap.MarshalBinary(context.temp)
+		data := ap.MarshalBinary(context.temp)
 		if err := ap.UnmarshalBinary(data, a); err != nil || ap.String(context.temp) != s {
 			t.Errorf("UnmarshalBinary(MarshalBinary(%s)) = %v: %v", s, ap, err)
 		}
@@ -204,14 +204,14 @@ func TestMemory(t *testing.T) {
 		}
 		one("String", func() { _ = ip.String() })
 		one("StringExpanded", func() { _ = ip.StringExpanded() })
-		one("MarshalText", func() { _, _ = ip.MarshalText() })
-		one("MarshalBinary", func() { _, _ = ip.MarshalBinary() })
+		one("MarshalText", func() { ip.MarshalText() })
+		one("MarshalBinary", func() { ip.MarshalBinary() })
 		one("AddrPort.String", func() { _ = AddrPortFrom(ip, 65535).String() })
-		one("AddrPort.MarshalText", func() { _, _ = AddrPortFrom(ip, 65535).MarshalText() })
-		one("AddrPort.MarshalBinary", func() { _, _ = AddrPortFrom(ip, 65535).MarshalBinary() })
+		one("AddrPort.MarshalText", func() { AddrPortFrom(ip, 65535).MarshalText() })
+		one("AddrPort.MarshalBinary", func() { AddrPortFrom(ip, 65535).MarshalBinary() })
 		one("Prefix.String", func() { _ = PrefixFrom(ip, ip.BitLen()).String() })
-		one("Prefix.MarshalText", func() { _, _ = PrefixFrom(ip, ip.BitLen()).MarshalText() })
-		one("Prefix.MarshalBinary", func() { _, _ = PrefixFrom(ip, ip.BitLen()).MarshalBinary() })
+		one("Prefix.MarshalText", func() { PrefixFrom(ip, ip.BitLen()).MarshalText() })
+		one("Prefix.MarshalBinary", func() { PrefixFrom(ip, ip.BitLen()).MarshalBinary() })
 
 		for _, x := range []netipType{ip, AddrPortFrom(ip, 65535), PrefixFrom(ip, ip.BitLen()), PrefixFrom(ip, 129)} {
 			strings.Free(x.String())

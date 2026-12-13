@@ -289,10 +289,7 @@ func TestParseAddrPort(t *testing.T) {
 			if got != test.want {
 				t.Errorf("got %v; want %v", got, test.want)
 			}
-			gotb, err := got.MarshalText()
-			if err != nil {
-				t.Fatal(err)
-			}
+			gotb := got.MarshalText()
 			if strings.FromBytes(gotb) != test.in {
 				t.Errorf("MarshalText = %q; want %q", gotb, test.in)
 			}
@@ -318,10 +315,7 @@ func TestAddrPortMarshalUnmarshal(t *testing.T) {
 				t.Fatalf("failed to unmarshal: %v", err)
 			}
 
-			ippb, err := ipp.MarshalText()
-			if err != nil {
-				t.Fatalf("failed to marshal: %v", err)
-			}
+			ippb := ipp.MarshalText()
 
 			back := strings.FromBytes(ippb)
 			if orig != back {

@@ -32,8 +32,8 @@ Beyond the conventions of SPEC §17.1 (`std/README.md`):
 
 | Go | Here | Why |
 |---|---|---|
-| `func (b *Buffer) Write(p []byte) (n int, err error)`, and `WriteString`, `WriteRune` | `func (b *Buffer) Write(p []byte) int cant`, the others alike | they never fail. The `cant` is there because a method that cannot fail does not satisfy a method of an interface that can (SPEC §6), and a `Buffer` is an `io.Writer`, an `io.StringWriter` and an `io.ByteWriter`. A caller writes `_, _ = b.Write(p)` or uses `try` (`docs/QUESTIONS.md` 61) |
-| `func (b *Buffer) WriteByte(c byte) error` | `func (b *Buffer) WriteByte(c byte) cant` | the same |
+| `func (b *Buffer) Write(p []byte) (n int, err error)`, and `WriteString`, `WriteRune` | `func (b *Buffer) Write(p []byte) int`, the others alike | they never fail, and have no `cant`. A `Buffer` is an `io.Writer`, an `io.StringWriter` and an `io.ByteWriter` all the same (SPEC §6): through such an interface the call is one that can fail, and its error is nil |
+| `func (b *Buffer) WriteByte(c byte) error` | `func (b *Buffer) WriteByte(c byte)` | the same |
 | `func (b *Buffer) Read(p []byte) (n int, err error)` | `func (b *Buffer) Read(p []byte) int cant EOF` | the tag `EOF` of the method `Read` of `io.Reader` |
 | `func (b *Buffer) ReadByte() (byte, error)`, `func (b *Buffer) ReadRune() (r rune, size int, err error)` | `ReadByte() byte cant EOF`, `ReadRune() (r rune, size int) cant EOF` | |
 | `func (b *Buffer) UnreadByte() error`, `func (b *Buffer) UnreadRune() error` | `UnreadByte() cant NotRead`, `UnreadRune() cant NotReadRune` | |

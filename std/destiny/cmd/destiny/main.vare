@@ -110,7 +110,7 @@ func newList(a mem.Allocator) list { return list{make([dynamic]string, 0, 0, a)}
 
 func (l *list) String(a mem.Allocator) string { return strings.Join(l.values[:], ",", a) }
 
-func (l *list) Set(v string) cant { l.values = append(l.values, v) }
+func (l *list) Set(v string) { l.values = append(l.values, v) }
 
 // routes returns the values as routes, in memory of a.
 func (l *list) routes(a mem.Allocator) []route {
@@ -555,7 +555,7 @@ func followed(out [dynamic]byte, counts map[string]*count, a mem.Allocator) [dyn
 // A line is what a FlagSet prints: the text of a mistake.
 type line struct{ text [dynamic]byte }
 
-func (l *line) Write(p []byte) int cant {
+func (l *line) Write(p []byte) int {
 	l.text = append(l.text, p...)
 	return len(p)
 }

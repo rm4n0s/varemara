@@ -296,10 +296,9 @@ func (r *Rand) Shuffle(n int, swap func(i, j int)) {
 }
 
 // Read generates len(p) random bytes and writes them into p. It
-// always returns len(p) and never fails: it is cant so that a *Rand is an
-// [io.Reader].
+// always returns len(p) and never fails. A *Rand is an [io.Reader].
 // Read should not be called concurrently with any other Rand method.
-func (r *Rand) Read(p []byte) int cant {
+func (r *Rand) Read(p []byte) int {
 	return read(p, r.src, &r.readVal, &r.readPos)
 }
 

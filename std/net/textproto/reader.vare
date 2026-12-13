@@ -348,18 +348,18 @@ func (r *Reader) ReadResponse(expectCode int, a mem.Allocator = context.allocato
 
 	all := strings.NewBuilder(a)
 	defer all.Free()
-	_, _ = all.WriteString(first)
+	all.WriteString(first)
 	for continued {
 		line, _ := try r.readLineSlice(-1)
 
 		code2, more, moreMessage, err := parseCodeLine(view(line), 0)
-		_ = all.WriteByte('\n')
+		all.WriteByte('\n')
 		if err.kind != nothing || code2 != code {
-			_, _ = all.WriteString(strings.TrimRight(view(line), "\r\n"))
+			all.WriteString(strings.TrimRight(view(line), "\r\n"))
 			continue
 		}
 		continued = more
-		_, _ = all.WriteString(moreMessage)
+		all.WriteString(moreMessage)
 	}
 	if why.kind == badCode {
 		// one line error message, or all lines (full message)

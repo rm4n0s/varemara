@@ -178,4 +178,4 @@ func (f Subtree) Glob(pattern string, a mem.Allocator = context.allocator) []str
 // pattern before it opens a file.
 type noFiles struct{}
 
-func (noFiles) Open(name string, a mem.Allocator = context.allocator) File cant { return nil }
+func (noFiles) Open(name string, a mem.Allocator = context.allocator) File { return nil }

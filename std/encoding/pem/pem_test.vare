@@ -297,7 +297,7 @@ func TestFuzz(t *testing.T) {
 			}
 		}
 		block.Bytes = make([]byte, r.Intn(200), context.temp)
-		_, _ = r.Read(block.Bytes)
+		r.Read(block.Bytes)
 		testRoundtrip(&block)
 	}
 }

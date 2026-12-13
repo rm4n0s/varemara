@@ -454,14 +454,14 @@ func (r *singleStringReplacer) Replace(s string, a mem.Allocator) string {
 		}
 		matched = true
 		b.Grow(match + len(r.value))
-		_, _ = b.WriteString(s[i : i+match])
-		_, _ = b.WriteString(r.value)
+		b.WriteString(s[i : i+match])
+		b.WriteString(r.value)
 		i += match + len(r.finder.pattern)
 	}
 	if !matched {
 		return Clone(s, a)
 	}
-	_, _ = b.WriteString(s[i:])
+	b.WriteString(s[i:])
 	if b.Len() == 0 {
 		b.Free()
 		return ""

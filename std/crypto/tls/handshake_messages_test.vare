@@ -172,7 +172,7 @@ func TestFuzz(t *testing.T) {
 
 func randomBytes(n int, rand *rand.Rand, a mem.Allocator) []byte {
 	r := make([]byte, n, a)
-	_, _ = rand.Read(r)
+	rand.Read(r)
 	return r
 }
 

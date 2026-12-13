@@ -86,7 +86,7 @@ func TestDictDecoder(t *testing.T) {
 
 			length -= cnt
 			if dd.availWrite() == 0 {
-				_, _ = got.Write(dd.readFlush())
+				got.Write(dd.readFlush())
 			}
 		}
 	}
@@ -96,13 +96,13 @@ func TestDictDecoder(t *testing.T) {
 			str = str[cnt:]
 			dd.writeMark(cnt)
 			if dd.availWrite() == 0 {
-				_, _ = got.Write(dd.readFlush())
+				got.Write(dd.readFlush())
 			}
 		}
 	}
 
 	writeString(".")
-	_ = want.WriteByte('.')
+	want.WriteByte('.')
 
 	str := poem
 	for _, ref := range poemRefs {
@@ -113,31 +113,31 @@ func TestDictDecoder(t *testing.T) {
 		}
 		str = str[ref.length:]
 	}
-	_, _ = want.WriteString(poem)
+	want.WriteString(poem)
 
 	writeCopy(dd.histSize(), 33)
-	_, _ = want.Write(bytes.Clone(want.Bytes()[:33], context.temp))
+	want.Write(bytes.Clone(want.Bytes()[:33], context.temp))
 
 	writeString(abc)
 	writeCopy(len(abc), 59*len(abc))
-	_, _ = want.WriteString(strings.Repeat(abc, 60, context.temp))
+	want.WriteString(strings.Repeat(abc, 60, context.temp))
 
 	writeString(fox)
 	writeCopy(len(fox), 9*len(fox))
-	_, _ = want.WriteString(strings.Repeat(fox, 10, context.temp))
+	want.WriteString(strings.Repeat(fox, 10, context.temp))
 
 	writeString(".")
 	writeCopy(1, 9)
-	_, _ = want.WriteString(strings.Repeat(".", 10, context.temp))
+	want.WriteString(strings.Repeat(".", 10, context.temp))
 
 	writeString(strings.ToUpper(poem, context.temp))
 	writeCopy(len(poem), 7*len(poem))
-	_, _ = want.WriteString(strings.Repeat(strings.ToUpper(poem, context.temp), 8, context.temp))
+	want.WriteString(strings.Repeat(strings.ToUpper(poem, context.temp), 8, context.temp))
 
 	writeCopy(dd.histSize(), 10)
-	_, _ = want.Write(bytes.Clone(want.Bytes()[want.Len()-dd.histSize():][:10], context.temp))
+	want.Write(bytes.Clone(want.Bytes()[want.Len()-dd.histSize():][:10], context.temp))
 
-	_, _ = got.Write(dd.readFlush())
+	got.Write(dd.readFlush())
 	if got.String() != want.String() {
 		t.Errorf("final string mismatch:\ngot  %q\nwant %q", got.String(), want.String())
 	}

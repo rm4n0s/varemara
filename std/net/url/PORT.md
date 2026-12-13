@@ -34,8 +34,8 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `func (v Values) Set(key, value string)`, `Add` | `func (v *Values) Set(key, value string)`, `Add` alike | see above |
 | `func (vs Values) Clone() Values` | `func (vs Values) Clone(a mem.Allocator = context.allocator) Values` | new memory |
 | `func (v Values) Encode() string` | `func (v Values) Encode(a mem.Allocator = context.allocator) string` | new memory |
-| `func (u *URL) MarshalBinary() (text []byte, err error)` | `func (u *URL) MarshalBinary(a mem.Allocator = context.allocator) (text []byte) cant` | new memory; never fails |
-| `func (u *URL) AppendBinary(b []byte) ([]byte, error)` | `func (u *URL) AppendBinary(b [dynamic]byte) [dynamic]byte cant` | appends to a dynamic array; never fails |
+| `func (u *URL) MarshalBinary() (text []byte, err error)` | `func (u *URL) MarshalBinary(a mem.Allocator = context.allocator) (text []byte)` | new memory; never fails |
+| `func (u *URL) AppendBinary(b []byte) ([]byte, error)` | `func (u *URL) AppendBinary(b [dynamic]byte) [dynamic]byte` | appends to a dynamic array; never fails |
 | `func (u *URL) UnmarshalBinary(text []byte) error` | `func (u *URL) UnmarshalBinary(text []byte, a mem.Allocator = context.allocator) cant` | the texts are a block of `a` |
 | | `func (u *URL) Free()`, `func (vs Values) Free()` | not in Go, where the collector frees |
 

@@ -918,7 +918,7 @@ func (f *Decompressor) Close() cant UnexpectedEOF, CorruptInput {
 //
 // Allocates: after Close the memory is taken again, from the allocator of
 // NewReader, and Close gives it back.
-func (f *Decompressor) Reset(r io.Reader, dict []byte) cant {
+func (f *Decompressor) Reset(r io.Reader, dict []byte) {
 	if f.d == nil {
 		if f.alloc == nil {
 			f.alloc = context.allocator // a Decompressor that was never made

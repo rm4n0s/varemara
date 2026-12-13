@@ -43,10 +43,7 @@ func TestLegacyKeccak(t *testing.T) {
 		if got := hex.EncodeToString(sum[:], context.temp); got != test.want {
 			t.Errorf("got %s, want %s", got, test.want)
 		}
-		state, err := test.h.MarshalBinary()
-		if err != nil {
-			t.Fatalf("MarshalBinary: %v", err)
-		}
+		state := test.h.MarshalBinary()
 		defer free(state)
 		if err := test.h.UnmarshalBinary(state); err != nil {
 			t.Errorf("UnmarshalBinary: %v", err)
@@ -57,11 +54,11 @@ func TestLegacyKeccak(t *testing.T) {
 // TestSum: the sum of a SHAKE is the first bytes that it gives.
 func TestSum(t *testing.T) {
 	s := NewShake128()
-	_, _ = s.Write([]byte{1, 2, 3})
+	s.Write([]byte{1, 2, 3})
 	sum := s.Sum(nil)
 	defer free(sum)
 	var out [32]byte
-	_, _ = s.Read(out[:])
+	s.Read(out[:])
 	if len(sum) != s.Size() || s.Size() != 32 {
 		t.Fatalf("%d bytes, Size() = %d", len(sum), s.Size())
 	}
@@ -74,10 +71,7 @@ func TestSum(t *testing.T) {
 
 func TestUnmarshalErrors(t *testing.T) {
 	s := NewShake128()
-	state, err := s.MarshalBinary()
-	if err != nil {
-		t.Fatalf("MarshalBinary: %v", err)
-	}
+	state := s.MarshalBinary()
 	defer free(state)
 	if err := s.UnmarshalBinary(state[:9]); err == nil || !err.HasRoute(SHAKE.UnmarshalBinary.InvalidSize) {
 		t.Errorf("a short state: %v", err)

@@ -1240,7 +1240,7 @@ func parseRange(s string, size int64, a mem.Allocator) []httpRange cant InvalidR
 // countingWriter counts how many bytes have been written to it.
 type countingWriter int64
 
-func (w *countingWriter) Write(p []byte) int cant {
+func (w *countingWriter) Write(p []byte) int {
 	*w += countingWriter(len(p))
 	return len(p)
 }

@@ -24,8 +24,8 @@ import (
 // it is one of two: the program calls [Builder.Free], and the string is
 // gone with it; or the program keeps the string and lets the Builder go
 // without Free, and frees the string with [Free]. A method that writes
-// cannot fail; it has "cant" to be a method of the interfaces of io,
-// whose methods can.
+// cannot fail and has no cant; it is a method of the interfaces of io all
+// the same, whose methods can.
 type Builder struct {
 	addr *Builder // of receiver, to detect copies by value
 
@@ -122,7 +122,7 @@ func (b *Builder) Grow(n int) {
 
 // Write appends the contents of p to b's buffer.
 // Write always returns len(p); it never fails.
-func (b *Builder) Write(p []byte) int cant {
+func (b *Builder) Write(p []byte) int {
 	b.copyCheck()
 	b.buf = append(b.buf, p...)
 	return len(p)
@@ -130,14 +130,14 @@ func (b *Builder) Write(p []byte) int cant {
 
 // WriteByte appends the byte c to b's buffer.
 // It never fails.
-func (b *Builder) WriteByte(c byte) cant {
+func (b *Builder) WriteByte(c byte) {
 	b.copyCheck()
 	b.buf = append(b.buf, c)
 }
 
 // WriteRune appends the UTF-8 encoding of Unicode code point r to b's buffer.
 // It returns the number of bytes written; it never fails.
-func (b *Builder) WriteRune(r rune) int cant {
+func (b *Builder) WriteRune(r rune) int {
 	b.copyCheck()
 	n := len(b.buf)
 	b.buf = utf8.AppendRune(b.buf, r)
@@ -146,7 +146,7 @@ func (b *Builder) WriteRune(r rune) int cant {
 
 // WriteString appends the contents of s to b's buffer.
 // It returns the length of s; it never fails.
-func (b *Builder) WriteString(s string) int cant {
+func (b *Builder) WriteString(s string) int {
 	b.copyCheck()
 	b.buf = append(b.buf, s...)
 	return len(s)

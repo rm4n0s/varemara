@@ -23,8 +23,8 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `func (ip Addr) String() string`, `StringExpanded`, and `String` of `AddrPort` and `Prefix` | the same with `a mem.Allocator = context.allocator` | new memory |
 | `func (ip Addr) AsSlice() []byte` | `func (ip Addr) AsSlice(a mem.Allocator = context.allocator) []byte` | new memory |
 | `AppendTo(b []byte) []byte` of the three types | `AppendTo(b [dynamic]byte) [dynamic]byte` | appends to a dynamic array |
-| `AppendText(b []byte) ([]byte, error)`, `AppendBinary` | `AppendText(b [dynamic]byte) [dynamic]byte cant`, `AppendBinary` alike | the same; they never fail |
-| `MarshalText() ([]byte, error)`, `MarshalBinary` | `MarshalText(a mem.Allocator = context.allocator) []byte cant`, `MarshalBinary` alike | new memory; they never fail |
+| `AppendText(b []byte) ([]byte, error)`, `AppendBinary` | `AppendText(b [dynamic]byte) [dynamic]byte`, `AppendBinary` alike | the same; they never fail |
+| `MarshalText() ([]byte, error)`, `MarshalBinary` | `MarshalText(a mem.Allocator = context.allocator) []byte`, `MarshalBinary` alike | new memory; they never fail |
 | `func (ip *Addr) UnmarshalText(text []byte) error`, and of `AddrPort` | `func (ip *Addr) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant` | the zone is memory of `a` |
 | `func (ip *Addr) UnmarshalBinary(b []byte) error`, and of `AddrPort` | `func (ip *Addr) UnmarshalBinary(b []byte, a mem.Allocator = context.allocator) cant InvalidLength` | the same |
 | `UnmarshalText` and `UnmarshalBinary` of `Prefix` | the same with `_ mem.Allocator = context.allocator` | the form of the interfaces of `encoding`; they take no memory |

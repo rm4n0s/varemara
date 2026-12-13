@@ -25,8 +25,8 @@ const smallBufferSize = 64
 // The bytes are a dynamic array: a zero Buffer takes its memory from the
 // allocator of the context at its first write, and one made by [NewBuffer]
 // from the allocator of the array it was given. [Buffer.Free] gives the
-// memory back. A method that writes cannot fail; it has "cant" to be a
-// method of the interfaces of io, whose methods can.
+// memory back. A method that writes cannot fail and has no cant; it is a
+// method of the interfaces of io all the same, whose methods can.
 type Buffer struct {
 	buf      [dynamic]byte // contents are the bytes buf[off : len(buf)]
 	off      int    // read at &buf[off], write at &buf[len(buf)]
@@ -214,9 +214,9 @@ func (b *Buffer) Grow(n int) {
 }
 
 // Write appends the contents of p to the buffer, growing the buffer as
-// needed. The return value n is the length of p; err is always nil. If the
+// needed. The return value n is the length of p. It never fails. If the
 // buffer becomes too large, Write will panic with [ErrTooLarge].
-func (b *Buffer) Write(p []byte) int cant {
+func (b *Buffer) Write(p []byte) int {
 	b.lastRead = opInvalid
 	m, ok := b.tryGrowByReslice(len(p))
 	if !ok {
@@ -226,9 +226,9 @@ func (b *Buffer) Write(p []byte) int cant {
 }
 
 // WriteString appends the contents of s to the buffer, growing the buffer as
-// needed. The return value n is the length of s; err is always nil. If the
+// needed. The return value n is the length of s. It never fails. If the
 // buffer becomes too large, WriteString will panic with [ErrTooLarge].
-func (b *Buffer) WriteString(s string) int cant {
+func (b *Buffer) WriteString(s string) int {
 	b.lastRead = opInvalid
 	m, ok := b.tryGrowByReslice(len(s))
 	if !ok {
@@ -315,10 +315,9 @@ func (b *Buffer) WriteTo(w io.Writer) int64 cant ShortWrite {
 }
 
 // WriteByte appends the byte c to the buffer, growing the buffer as needed.
-// It never fails; "cant" is included to match [bufio.Writer]'s
-// WriteByte. If the buffer becomes too large, WriteByte will panic with
+// It never fails. If the buffer becomes too large, WriteByte will panic with
 // [ErrTooLarge].
-func (b *Buffer) WriteByte(c byte) cant {
+func (b *Buffer) WriteByte(c byte) {
 	b.lastRead = opInvalid
 	m, ok := b.tryGrowByReslice(1)
 	if !ok {
@@ -328,13 +327,13 @@ func (b *Buffer) WriteByte(c byte) cant {
 }
 
 // WriteRune appends the UTF-8 encoding of Unicode code point r to the
-// buffer, returning the number of bytes written. It never fails;
-// "cant" is included to match [bufio.Writer]'s WriteRune. The buffer is grown
-// as needed; if it becomes too large, WriteRune will panic with [ErrTooLarge].
-func (b *Buffer) WriteRune(r rune) int cant {
+// buffer, returning the number of bytes written. It never fails. The buffer
+// is grown as needed; if it becomes too large, WriteRune will panic with
+// [ErrTooLarge].
+func (b *Buffer) WriteRune(r rune) int {
 	// Compare as uint32 to correctly handle negative runes.
 	if uint32(r) < utf8.RuneSelf {
-		try b.WriteByte(byte(r))
+		b.WriteByte(byte(r))
 		return 1
 	}
 	b.lastRead = opInvalid

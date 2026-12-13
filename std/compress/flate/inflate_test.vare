@@ -97,7 +97,7 @@ func TestResetDict(t *testing.T) {
 
 	f := NewReader(nil)
 	for i := range inflated {
-		_ = f.Reset(&deflated[i], dict)
+		f.Reset(&deflated[i], dict)
 		_, _ = io.Copy(&inflated[i], &f)
 	}
 	_ = f.Close()
@@ -121,7 +121,7 @@ func TestReaderReusesReaderBuffer(t *testing.T) {
 			t.Fatalf("bufio.Reader should be created")
 		}
 		// The bufio.Reader is a field here: its buffer is what is reused.
-		_ = f.Reset(&encodedNotByteReader, nil)
+		f.Reset(&encodedNotByteReader, nil)
 		if now, ok := f.d.r.(*bufio.Reader); !ok || now != bufioR {
 			t.Fatalf("bufio.Reader was not reused")
 		}
@@ -132,7 +132,7 @@ func TestReaderReusesReaderBuffer(t *testing.T) {
 		if _, ok := f.d.r.(*bufio.Reader); !ok {
 			t.Fatalf("bufio.Reader should be created")
 		}
-		_ = f.Reset(&encodedReader, nil)
+		f.Reset(&encodedReader, nil)
 		if r, ok := f.d.r.(*bytes.Reader); !ok || r != &encodedReader {
 			t.Fatalf("provided io.ByteReader should be used directly")
 		}
@@ -146,7 +146,7 @@ func TestReaderReusesReaderBuffer(t *testing.T) {
 			if f.d.r != r.(Reader) {
 				t.Fatalf("provided io.ByteReader should be used directly, i=%d", i)
 			}
-			_ = f.Reset(&encodedNotByteReader, nil)
+			f.Reset(&encodedNotByteReader, nil)
 			if p, ok := f.d.r.(*bufio.Reader); !ok || p != &f.d.rBuf {
 				t.Fatalf("bufio.Reader should be created, i=%d", i)
 			}

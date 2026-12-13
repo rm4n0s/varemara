@@ -77,8 +77,8 @@ func TestRegress(t *testing.T) {
 	turns("Read", func(repeat int, want any) bool {
 		var buf [10]byte
 		got := buf[:regressReadBufferSizes[repeat%len(regressReadBufferSizes)]]
-		n, err := r.Read(got)
-		return err == nil && n == len(got) && slices.Equal(got, want.([]byte))
+		n := r.Read(got)
+		return n == len(got) && slices.Equal(got, want.([]byte))
 	})
 	turns("Uint32", func(repeat int, want any) bool { return r.Uint32() == want.(uint32) })
 	turns("Uint64", func(repeat int, want any) bool { return r.Uint64() == want.(uint64) })

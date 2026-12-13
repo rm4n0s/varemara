@@ -506,11 +506,11 @@ func (r *Request) AddCookie(c *Cookie) {
 	var s scratch
 	b := strings.NewBuilder(s.allocator())
 	if c := r.Header.Get("Cookie"); c != "" {
-		_, _ = b.WriteString(c)
-		_, _ = b.WriteString("; ")
+		b.WriteString(c)
+		b.WriteString("; ")
 	}
 	sanitizeCookieName(&b, c.Name)
-	_ = b.WriteByte('=')
+	b.WriteByte('=')
 	sanitizeCookieValue(&b, c.Value, c.Quoted)
 	r.Header.Set("Cookie", b.String())
 }

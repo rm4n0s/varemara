@@ -188,7 +188,7 @@ type lineWriter struct {
 	s *handleState
 }
 
-func (w *lineWriter) Write(p []byte) int cant {
+func (w *lineWriter) Write(p []byte) int {
 	w.s.buf = append(w.s.buf, p...)
 	return len(p)
 }

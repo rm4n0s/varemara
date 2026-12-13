@@ -29,7 +29,7 @@ func Read(b []byte) {
 type reader struct{}
 
 // Read fills b. It never fails.
-func (r *reader) Read(b []byte) int cant {
+func (r *reader) Read(b []byte) int {
 	Read(b)
 	return len(b)
 }

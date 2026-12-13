@@ -1017,7 +1017,7 @@ func (ip Addr) StringExpanded(a mem.Allocator = context.allocator) string {
 // AppendText implements the [encoding.TextAppender] interface.
 // The encoding is the same as returned by [Addr.AppendTo].
 // It never fails.
-func (ip Addr) AppendText(b [dynamic]byte) [dynamic]byte cant {
+func (ip Addr) AppendText(b [dynamic]byte) [dynamic]byte {
 	return ip.AppendTo(b)
 }
 
@@ -1028,7 +1028,7 @@ func (ip Addr) AppendText(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (ip Addr) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+func (ip Addr) MarshalText(a mem.Allocator = context.allocator) []byte {
 	if ip.z == z0 {
 		return nil
 	}
@@ -1073,7 +1073,7 @@ func (ip *Addr) Free(a mem.Allocator = context.allocator) {
 
 // AppendBinary implements the [encoding.BinaryAppender] interface.
 // It never fails.
-func (ip Addr) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (ip Addr) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	return ip.appendBinary(b)
 }
 
@@ -1110,7 +1110,7 @@ func (ip Addr) marshalBinarySize() int {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (ip Addr) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+func (ip Addr) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := ip.appendBinary(make([dynamic]byte, 0, ip.marshalBinarySize(), a))
 	return b[:]
 }
@@ -1319,7 +1319,7 @@ func (p AddrPort) AppendTo(b [dynamic]byte) [dynamic]byte {
 // AppendText implements the [encoding.TextAppender] interface.
 // The encoding is the same as returned by [AddrPort.AppendTo].
 // It never fails.
-func (p AddrPort) AppendText(b [dynamic]byte) [dynamic]byte cant {
+func (p AddrPort) AppendText(b [dynamic]byte) [dynamic]byte {
 	return p.AppendTo(b)
 }
 
@@ -1330,7 +1330,7 @@ func (p AddrPort) AppendText(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (p AddrPort) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+func (p AddrPort) MarshalText(a mem.Allocator = context.allocator) []byte {
 	if p.ip.z == z0 {
 		return nil
 	}
@@ -1365,7 +1365,7 @@ func (p *AddrPort) Free(a mem.Allocator = context.allocator) {
 // It returns [Addr.AppendBinary] with an additional two bytes appended
 // containing the port in little-endian.
 // It never fails.
-func (p AddrPort) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (p AddrPort) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	return byteorder.LEAppendUint16(p.ip.appendBinary(b), p.Port())
 }
 
@@ -1376,7 +1376,7 @@ func (p AddrPort) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (p AddrPort) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+func (p AddrPort) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := make([dynamic]byte, 0, p.Addr().marshalBinarySize()+2, a)
 	b = byteorder.LEAppendUint16(p.ip.appendBinary(b), p.Port())
 	return b[:]
@@ -1652,7 +1652,7 @@ func (p Prefix) AppendTo(b [dynamic]byte) [dynamic]byte {
 // AppendText implements the [encoding.TextAppender] interface.
 // It is the same as [Prefix.AppendTo].
 // It never fails.
-func (p Prefix) AppendText(b [dynamic]byte) [dynamic]byte cant {
+func (p Prefix) AppendText(b [dynamic]byte) [dynamic]byte {
 	return p.AppendTo(b)
 }
 
@@ -1663,7 +1663,7 @@ func (p Prefix) AppendText(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (p Prefix) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+func (p Prefix) MarshalText(a mem.Allocator = context.allocator) []byte {
 	if p.isZero() {
 		return nil
 	}
@@ -1690,7 +1690,7 @@ func (p *Prefix) UnmarshalText(text []byte, _ mem.Allocator = context.allocator)
 // It returns [Addr.AppendBinary] with an additional byte appended
 // containing the prefix bits.
 // It never fails.
-func (p Prefix) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (p Prefix) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	b = p.Addr().withoutZone().appendBinary(b)
 	b = append(b, uint8(p.Bits()))
 	return b
@@ -1703,7 +1703,7 @@ func (p Prefix) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (p Prefix) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+func (p Prefix) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	// without the zone the max length is 16, plus an additional byte is 17
 	b := make([dynamic]byte, 0, p.Addr().withoutZone().marshalBinarySize()+1, a)
 	b = p.Addr().withoutZone().appendBinary(b)

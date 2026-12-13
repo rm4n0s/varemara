@@ -316,6 +316,6 @@ func TestResponseControllerEnableFullDuplex(t *testing.T) {
 			t.Fatalf("read byte %v, want %v", buf[0], i)
 		}
 	}
-	_ = pw.Close()
+	pw.Close()
 	res.Free()
 }

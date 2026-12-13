@@ -39,18 +39,18 @@ func main() {
 		// Blocks and CBC.
 		for n := 0; n+16 <= len(data); n += 16 {
 			block.Encrypt(out[:], data[n:])
-			_, _ = h.Write(out[:16])
+			h.Write(out[:16])
 			block.Decrypt(out[:], data[n:])
-			_, _ = h.Write(out[:16])
+			h.Write(out[:16])
 		}
 		fmt.Println("block", part(&h))
 		enc := cipher.NewCBCEncrypter(&block, data[7:23])
 		dec := cipher.NewCBCDecrypter(&block, data[7:23])
 		for n := 0; n < 40; n++ {
 			enc.CryptBlocks(out[:], data[:16*n])
-			_, _ = h.Write(out[:16*n])
+			h.Write(out[:16*n])
 			dec.CryptBlocks(out[:], data[:16*n])
-			_, _ = h.Write(out[:16*n])
+			h.Write(out[:16*n])
 		}
 		fmt.Println("CBC", part(&h))
 
@@ -62,7 +62,7 @@ func main() {
 		for i, s := range []cipher.Stream{&ctr, &ofb, &cfbEnc, &cfbDec} {
 			for n := range 400 {
 				s.XORKeyStream(out[:n], data[n/2:n/2+n])
-				_, _ = h.Write(out[:n])
+				h.Write(out[:n])
 			}
 			fmt.Println([]string{"CTR", "OFB", "CFB", "CFB back"}[i], part(&h))
 		}
@@ -75,7 +75,7 @@ func main() {
 		}
 		for n := range 300 {
 			sealed := gcm.Seal(nil, data[n:n+12], data[:n], data[n:n+n/3])
-			_, _ = h.Write(sealed[:])
+			h.Write(sealed[:])
 			free(sealed)
 		}
 		fmt.Println("GCM", part(&h))
@@ -86,7 +86,7 @@ func main() {
 				return
 			}
 			sealed := gcm.Seal(nil, data[n:n+n], data[:n], data[n:n+n/3])
-			_, _ = h.Write(sealed[:])
+			h.Write(sealed[:])
 			free(sealed)
 		}
 		fmt.Println("nonces", part(&h))

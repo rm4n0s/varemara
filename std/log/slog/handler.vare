@@ -776,7 +776,7 @@ var discarded discardHandler
 type discardHandler struct{}
 
 func (dh *discardHandler) Enabled(level Level) bool { return false }
-func (dh *discardHandler) Handle(r Record) cant     { return }
+func (dh *discardHandler) Handle(r Record)     { return }
 func (dh *discardHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
 	return dh
 }

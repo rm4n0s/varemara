@@ -26,7 +26,7 @@ defer free(p)
 | | `func (r *Rand) Free()` | new. It gives back the source that `NewSource` made, so that `New(NewSource(1))` needs no name for the source. A source of the program is left alone |
 | `func NewZipf(r *Rand, s, v float64, imax uint64) *Zipf` | the same with `a mem.Allocator = context.allocator` as its last parameter | new memory. It stays a pointer because nil is its answer to numbers that make no distribution |
 | `func (r *Rand) Perm(n int) []int`, `func Perm(n int) []int` | the same with `a` | new memory |
-| `func (r *Rand) Read(p []byte) (n int, err error)` | `func (r *Rand) Read(p []byte) int cant` | it never fails, and has no tag; it is `cant` so that a `*Rand` is an `io.Reader` |
+| `func (r *Rand) Read(p []byte) (n int, err error)` | `func (r *Rand) Read(p []byte) int` | it never fails; a `*Rand` is an `io.Reader` all the same (SPEC §6) |
 | `func Read(p []byte) (n int, err error)` | `func Read(p []byte) int` | it never fails |
 | `Perm` of a negative n: `makeslice: len out of range` | `make: length -1 out of range` | the panic of `make` |
 

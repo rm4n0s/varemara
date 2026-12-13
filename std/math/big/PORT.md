@@ -24,9 +24,9 @@ z.Mul(&x, &x)
 | `func NewRat(a, b int64) *Rat` | `func NewRat(a, b int64, al mem.Allocator = context.allocator) Rat` | the same |
 | | `func (x *Int) Free()`, `func (x *Rat) Free()` | new: they give the words back |
 | `func (x *Int) String() string`, `Text(base int) string`, `Bytes() []byte`, `func (x *Rat) String() string`, `RatString() string`, `FloatString(prec int) string` | the same with `a mem.Allocator = context.allocator` as the last parameter | new memory |
-| `func (x *Int) MarshalText() (text []byte, err error)`, `MarshalJSON`, `func (x *Rat) MarshalText` | `func (x *Int) MarshalText(a mem.Allocator = context.allocator) []byte cant`, and so on | new memory; they never fail, and have `cant` for the interfaces of `encoding` and `encoding/json` |
+| `func (x *Int) MarshalText() (text []byte, err error)`, `MarshalJSON`, `func (x *Rat) MarshalText` | `func (x *Int) MarshalText(a mem.Allocator = context.allocator) []byte`, and so on | new memory; they never fail, and fit the interfaces of `encoding` and `encoding/json` all the same (SPEC §6) |
 | `func (x *Int) Append(buf []byte, base int) []byte` | `func (x *Int) Append(buf [dynamic]byte, base int) [dynamic]byte` | what is appended to is a dynamic array (SPEC §17.1) |
-| `func (x *Int) AppendText(b []byte) (text []byte, err error)`, `func (x *Rat) AppendText` | `func (x *Int) AppendText(b [dynamic]byte) [dynamic]byte cant` | the same; it never fails |
+| `func (x *Int) AppendText(b []byte) (text []byte, err error)`, `func (x *Rat) AppendText` | `func (x *Int) AppendText(b [dynamic]byte) [dynamic]byte` | the same; it never fails |
 | `func (z *Int) UnmarshalText(text []byte) error`, `UnmarshalJSON`, `func (z *Rat) UnmarshalText` | `func (z *Int) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant`, and so on | a number without words takes them from `a` |
 | `func (z *Int) SetBits(abs []Word) *Int` keeps `abs` | the same signature; it copies `abs` | an `Int` owns its words |
 

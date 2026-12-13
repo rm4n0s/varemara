@@ -56,10 +56,7 @@ func TestLevelVar(t *testing.T) {
 func TestLevelMarshalJSON(t *testing.T) {
 	want := LevelWarn - 3
 	wantData := `"INFO+1"`
-	data, err := want.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := want.MarshalJSON()
 	defer free(data)
 	if textOf(data) != wantData {
 		t.Errorf("got %s, want %s", textOf(data), wantData)
@@ -76,10 +73,7 @@ func TestLevelMarshalJSON(t *testing.T) {
 func TestLevelMarshalText(t *testing.T) {
 	want := LevelWarn - 3
 	wantData := "INFO+1"
-	data, err := want.MarshalText()
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := want.MarshalText()
 	defer free(data)
 	if textOf(data) != wantData {
 		t.Errorf("got %s, want %s", textOf(data), wantData)
@@ -98,10 +92,7 @@ func TestLevelAppendText(t *testing.T) {
 	defer free(buf)
 	want := LevelWarn - 3
 	wantData := "\x00\x00\x00\x00INFO+1"
-	data, err := want.AppendText(buf)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := want.AppendText(buf)
 	buf = data
 	if textOf(buf[:]) != wantData {
 		t.Errorf("got %s, want %s", textOf(buf[:]), wantData)
@@ -183,10 +174,7 @@ func TestLevelFlag(t *testing.T) {
 func TestLevelVarMarshalText(t *testing.T) {
 	var v LevelVar
 	v.Set(LevelWarn)
-	data, err := v.MarshalText()
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := v.MarshalText()
 	defer free(data)
 	var v2 LevelVar
 	if err := v2.UnmarshalText(data); err != nil {
@@ -202,10 +190,7 @@ func TestLevelVarAppendText(t *testing.T) {
 	v.Set(LevelWarn)
 	buf := make([dynamic]byte, 4, 16)
 	defer free(buf)
-	data, err := v.AppendText(buf)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := v.AppendText(buf)
 	buf = data
 	var v2 LevelVar
 	if err := v2.UnmarshalText(buf[4:]); err != nil {

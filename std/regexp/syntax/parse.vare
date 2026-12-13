@@ -1816,7 +1816,7 @@ func canonicalName(name string, a mem.Allocator) string {
 				c += 'a' - 'A'
 			}
 		}
-		_ = b.WriteByte(c)
+		b.WriteByte(c)
 	}
 	return b.String()
 }

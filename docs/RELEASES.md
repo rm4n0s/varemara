@@ -7,11 +7,13 @@ Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. Thi
 **What is new**
 
 - **A method that cannot fail fits an interface whose method can.** `func (b *Buffer) Write(p []byte) int` satisfies `io.Writer`: on the value it is a plain call, through the interface a call whose error is nil. In generic code `try h.Write(p)` and `n, err := h.Write(p)` work for a type argument whose method can fail and for one whose method cannot.
+- **The methods of the library that never fail have no `cant`:** the writes of `bytes.Buffer` and `strings.Builder`, `Write` and `Clone` of the hashes, `Close` of the two ends of an `io.Pipe`, `Read` of a `rand.Rand`, the `Marshal...` and `Append...` methods of types that cannot fail to be written, and more: `b.Write(p)` is written as in Go. Each is still an `io.Writer`, an `io.Closer` and so on.
 
 **What to change in a program of 0.6**
 
 - **A nil map that is a parameter.** `m[k] = v`, `m[k] += v`, `m[k]++` and `append` to an element now panic with `assignment to entry in nil map`, as in Go, when `m` is the name of a parameter or of a receiver and the map is nil. Before, they made a map that only the function had. Make the map at the caller, or pass a pointer to the variable and write `(*p)[k]`. A variable of a function or of a package, a named result and a field get a map as before.
 - A type that has a method without `cant` with the name, the parameters and the results of a method with `cant` of an interface now satisfies that interface, also where the program or the library asks at run time (`x.(json.Marshaler)`, `io.Copy` looking for `io.WriterTo`): the method is called where 0.6 passed it by. Rename the method if it was not meant for that.
+- `try b.Write(p)` and `_, _ = b.Write(p)` of such a method are diagnostics now: write `b.Write(p)`. `n, err := b.Write(p)` is `n := b.Write(p)`, and the code that looked at `err` goes; `_ = r.Close()` is `r.Close()`; the method as a value is a `func([]byte) int`, without `cant`. Through an interface (`io.Writer`, `hash.Hash`) and in generic code the calls are written as before.
 
 ## 0.6.0 (2026-12-13)
 

@@ -171,7 +171,7 @@ func TestTexts(t *testing.T) {
 		strings.Free(u.EscapedFragment())
 		strings.Free(u.RequestURI())
 		strings.Free(u.User.String())
-		data, _ := u.MarshalBinary()
+		data := u.MarshalBinary()
 		free(data)
 		joined, err := JoinPath(s, "a b", "c")
 		if err != nil {

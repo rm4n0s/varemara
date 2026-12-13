@@ -62,12 +62,8 @@ func TestRatAppendText(t *testing.T) {
 			defer rx.Free()
 			tx.SetString(concat(num, "/", denom))
 			buf := make([dynamic]byte, 4, 32)
-			b, err := tx.AppendText(buf)
+			b := tx.AppendText(buf)
 			defer free(b)
-			if err != nil {
-				t.Errorf("marshaling of %s failed: %s", &tx, err)
-				continue
-			}
 			if err := rx.UnmarshalText(b[4:]); err != nil {
 				t.Errorf("unmarshaling of %s failed: %s", &tx, err)
 				continue

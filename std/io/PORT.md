@@ -47,7 +47,7 @@ The other functions, Go's beside what is here:
 | `func Copy(dst Writer, src Reader) (written int64, err error)` | `func Copy(dst Writer, src Reader) int64 cant ShortWrite, InvalidWrite` |
 | `func CopyBuffer(dst Writer, src Reader, buf []byte) (written int64, err error)` | `func CopyBuffer(dst Writer, src Reader, buf []byte) int64 cant ShortWrite, InvalidWrite` |
 | `func CopyN(dst Writer, src Reader, n int64) (written int64, err error)` | `func CopyN(dst Writer, src Reader, n int64) int64 cant EOF, ShortWrite, InvalidWrite` |
-| `Close() error` of `Closer`, `PipeReader`, `PipeWriter` | `Close() cant` |
+| `Close() error` of `Closer`, `PipeReader`, `PipeWriter` | `Close() cant` of `Closer`; the `Close` of a `PipeReader` and of a `PipeWriter` never fails and has no `cant` |
 | `CloseWithError(err error) error` of the two halves of a pipe | `CloseWithError(err error)`: Go's always returns nil |
 | `Seek(offset int64, whence int) (int64, error)` | `Seek(offset int64, whence int) int64 cant` in `Seeker`; `cant Whence, Offset` for `SectionReader` and `OffsetWriter` |
 | the methods of the other interfaces | each returns its result and has `cant`, with the tag `EOF` for `Read`, `ReadAt`, `ReadByte` and `ReadRune` |

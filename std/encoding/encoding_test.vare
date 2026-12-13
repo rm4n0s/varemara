@@ -57,8 +57,8 @@ func TestTimeHasAll(t *testing.T) {
 func TestHashesHaveBinary(t *testing.T) {
 	c1, c2 := crc32.NewIEEE(), crc32.NewIEEE()
 	f1, f2 := fnv.New64a(), fnv.New64a()
-	_, _ = c1.Write(strings.Bytes("state", context.temp))
-	_, _ = f1.Write(strings.Bytes("state", context.temp))
+	c1.Write(strings.Bytes("state", context.temp))
+	f1.Write(strings.Bytes("state", context.temp))
 	for _, tt := range [...]struct {
 		from BinaryMarshaler
 		to   BinaryUnmarshaler

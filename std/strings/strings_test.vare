@@ -1104,7 +1104,7 @@ func TestReadByte(t *testing.T) {
 				t.Errorf("Reading %q: %v", s, e)
 				break
 			}
-			_ = res.WriteByte(b)
+			res.WriteByte(b)
 			// unread and read again
 			e = reader.UnreadByte()
 			if e != nil {
@@ -1146,7 +1146,7 @@ func TestReadRune(t *testing.T) {
 				t.Errorf("Reading %q: %v", s, e)
 				break
 			}
-			_, _ = res.WriteRune(r)
+			res.WriteRune(r)
 			// unread and read again
 			e = reader.UnreadRune()
 			if e != nil {
@@ -1264,11 +1264,11 @@ func TestFuzzReplace(t *testing.T) {
 		}
 		for i := 0; i < len(in); {
 			if n == 0 {
-				_, _ = out.WriteString(in[i:])
+				out.WriteString(in[i:])
 				break
 			}
 			if HasPrefix(in[i:], old) {
-				_, _ = out.WriteString(new)
+				out.WriteString(new)
 				i += len(old)
 				n--
 				if len(old) != 0 {
@@ -1280,15 +1280,15 @@ func TestFuzzReplace(t *testing.T) {
 			}
 			if len(old) == 0 {
 				_, length := utf8.DecodeRuneInString(in[i:])
-				_, _ = out.WriteString(in[i : i+length])
+				out.WriteString(in[i : i+length])
 				i += length
 			} else {
-				_ = out.WriteByte(in[i])
+				out.WriteByte(in[i])
 				i++
 			}
 		}
 		if len(old) == 0 && n != 0 {
-			_, _ = out.WriteString(new)
+			out.WriteString(new)
 		}
 	}
 	for _, tt := range ReplaceTests {

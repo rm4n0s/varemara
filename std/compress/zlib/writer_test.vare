@@ -50,7 +50,7 @@ func testLevelDict(t *testing.T, fn string, b0 []byte, level int, d string) {
 	piper, pipew := io.Pipe()
 	defer pipew.Free()
 	writer, err := thread.Start(func() cant {
-		defer func() { _ = pipew.Close() }()
+		defer func() { pipew.Close() }()
 		zlibw := try NewWriterLevelDict(pipew, level, dict)
 		defer func() { _ = zlibw.Close() }()
 		_ = try zlibw.Write(b0)
@@ -60,7 +60,7 @@ func testLevelDict(t *testing.T, fn string, b0 []byte, level int, d string) {
 		t.Fatal(err)
 	}
 	defer func() {
-		_ = piper.Close()
+		piper.Close()
 		if err := writer.Join(); err != nil {
 			t.Errorf("%s (level=%d, dict=%q): the writer: %v", fn, level, d, err)
 		}

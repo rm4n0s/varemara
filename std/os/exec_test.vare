@@ -47,7 +47,7 @@ func run(t *testing.T, script string, attr ProcAttr) (string, ProcessState) {
 		if err != nil {
 			break
 		}
-		_, _ = out.Write(buf[:n])
+		out.Write(buf[:n])
 	}
 	state, err := p.Wait()
 	if err != nil {
@@ -298,7 +298,7 @@ func TestPipeEOF(t *testing.T) {
 			}
 			break
 		}
-		_, _ = got.Write(buf[:n])
+		got.Write(buf[:n])
 	}
 	if err := writer.Join(); err != nil {
 		t.Errorf("error writing to pipe: %v", err)

@@ -434,7 +434,7 @@ type appender struct {
 	buf *[dynamic]byte
 }
 
-func (a appender) Write(p []byte) int cant {
+func (a appender) Write(p []byte) int {
 	*a.buf = append(*a.buf, p...)
 	return len(p)
 }

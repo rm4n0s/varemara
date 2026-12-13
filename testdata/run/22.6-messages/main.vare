@@ -34,7 +34,7 @@ func talk() cant {
 		}
 	}()
 	// The server ends when nothing more is sent.
-	defer func() { _ = toServer.Close() }()
+	defer func() { toServer.Close() }()
 	answers := bufio.NewReader(responses)
 	defer answers.Free()
 

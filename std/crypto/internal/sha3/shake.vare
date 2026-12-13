@@ -88,13 +88,13 @@ func (s *SHAKE) Sum(in [dynamic]byte) [dynamic]byte {
 // Write absorbs more data into the hash's state.
 // It panics if any output has already been read.
 // It returns len(p) and never fails.
-func (s *SHAKE) Write(p []byte) int cant {
+func (s *SHAKE) Write(p []byte) int {
 	s.d.write(p)
 	return len(p)
 }
 
 // Read squeezes more output from the XOF. It fills out and never fails.
-func (s *SHAKE) Read(out []byte) int cant {
+func (s *SHAKE) Read(out []byte) int {
 	// Note that read is not exposed on Digest since SHA-3 does not offer
 	// variable output length. It is only used internally by Sum.
 	s.d.read(out)
@@ -114,15 +114,15 @@ func (s *SHAKE) Reset() {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (s *SHAKE) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
-	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize+len(s.initBlock), a))
+func (s *SHAKE) MarshalBinary(a mem.Allocator = context.allocator) []byte {
+	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize+len(s.initBlock), a))
 	return b[:]
 }
 
 // AppendBinary appends the state to b and returns the extended array. It never
 // fails.
-func (s *SHAKE) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
-	b = try s.d.AppendBinary(b)
+func (s *SHAKE) AppendBinary(b [dynamic]byte) [dynamic]byte {
+	b = s.d.AppendBinary(b)
 	b = append(b, s.initBlock[:]...)
 	return b
 }

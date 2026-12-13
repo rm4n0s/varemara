@@ -332,7 +332,7 @@ func (table *p521Table) Select(p *P521Point, n uint8) {
 }
 
 // ScalarMult sets p = scalar * q, and returns p. It never fails.
-func (p *P521Point) ScalarMult(q *P521Point, scalar []byte) *P521Point cant {
+func (p *P521Point) ScalarMult(q *P521Point, scalar []byte) *P521Point {
 	// Compute a p521Table for the base point q.
 	var table p521Table
 	table[0].Set(q)

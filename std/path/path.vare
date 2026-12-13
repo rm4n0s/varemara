@@ -213,9 +213,9 @@ func JoinIn(a mem.Allocator, elem ...string) string {
 	for _, e := range elem {
 		if buf.Len() > 0 || e != "" {
 			if buf.Len() > 0 {
-				_ = buf.WriteByte('/')
+				buf.WriteByte('/')
 			}
-			_, _ = buf.WriteString(e)
+			buf.WriteString(e)
 		}
 	}
 	return Clean(buf.String(), a)

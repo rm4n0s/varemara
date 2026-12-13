@@ -22,11 +22,11 @@ func checkSize(t *testing.T, err error, size, want int) {
 
 func TestTags32(t *testing.T) {
 	h := New32()
-	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	h.Write(strings.Bytes("abc", context.temp))
 	before := h
-	state, err := h.MarshalBinary(context.temp)
-	if err != nil || len(state) != 8 {
-		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	state := h.MarshalBinary(context.temp)
+	if len(state) != 8 {
+		t.Fatalf("MarshalBinary: %d bytes", len(state))
 	}
 	err2 := h.UnmarshalBinary(state[:3])
 	if err2 == nil || !err2.HasRoute(Sum32.UnmarshalBinary.InvalidIdentifier) {
@@ -50,11 +50,11 @@ func TestTags32(t *testing.T) {
 
 func TestTags32a(t *testing.T) {
 	h := New32a()
-	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	h.Write(strings.Bytes("abc", context.temp))
 	before := h
-	state, err := h.MarshalBinary(context.temp)
-	if err != nil || len(state) != 8 {
-		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	state := h.MarshalBinary(context.temp)
+	if len(state) != 8 {
+		t.Fatalf("MarshalBinary: %d bytes", len(state))
 	}
 	err2 := h.UnmarshalBinary(state[:3])
 	if err2 == nil || !err2.HasRoute(Sum32a.UnmarshalBinary.InvalidIdentifier) {
@@ -78,11 +78,11 @@ func TestTags32a(t *testing.T) {
 
 func TestTags64(t *testing.T) {
 	h := New64()
-	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	h.Write(strings.Bytes("abc", context.temp))
 	before := h
-	state, err := h.MarshalBinary(context.temp)
-	if err != nil || len(state) != 12 {
-		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	state := h.MarshalBinary(context.temp)
+	if len(state) != 12 {
+		t.Fatalf("MarshalBinary: %d bytes", len(state))
 	}
 	err2 := h.UnmarshalBinary(state[:3])
 	if err2 == nil || !err2.HasRoute(Sum64.UnmarshalBinary.InvalidIdentifier) {
@@ -106,11 +106,11 @@ func TestTags64(t *testing.T) {
 
 func TestTags64a(t *testing.T) {
 	h := New64a()
-	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	h.Write(strings.Bytes("abc", context.temp))
 	before := h
-	state, err := h.MarshalBinary(context.temp)
-	if err != nil || len(state) != 12 {
-		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	state := h.MarshalBinary(context.temp)
+	if len(state) != 12 {
+		t.Fatalf("MarshalBinary: %d bytes", len(state))
 	}
 	err2 := h.UnmarshalBinary(state[:3])
 	if err2 == nil || !err2.HasRoute(Sum64a.UnmarshalBinary.InvalidIdentifier) {
@@ -134,11 +134,11 @@ func TestTags64a(t *testing.T) {
 
 func TestTags128(t *testing.T) {
 	h := New128()
-	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	h.Write(strings.Bytes("abc", context.temp))
 	before := h
-	state, err := h.MarshalBinary(context.temp)
-	if err != nil || len(state) != 20 {
-		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	state := h.MarshalBinary(context.temp)
+	if len(state) != 20 {
+		t.Fatalf("MarshalBinary: %d bytes", len(state))
 	}
 	err2 := h.UnmarshalBinary(state[:3])
 	if err2 == nil || !err2.HasRoute(Sum128.UnmarshalBinary.InvalidIdentifier) {
@@ -162,11 +162,11 @@ func TestTags128(t *testing.T) {
 
 func TestTags128a(t *testing.T) {
 	h := New128a()
-	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	h.Write(strings.Bytes("abc", context.temp))
 	before := h
-	state, err := h.MarshalBinary(context.temp)
-	if err != nil || len(state) != 20 {
-		t.Fatalf("MarshalBinary: %d bytes, %v", len(state), err)
+	state := h.MarshalBinary(context.temp)
+	if len(state) != 20 {
+		t.Fatalf("MarshalBinary: %d bytes", len(state))
 	}
 	err2 := h.UnmarshalBinary(state[:3])
 	if err2 == nil || !err2.HasRoute(Sum128a.UnmarshalBinary.InvalidIdentifier) {
@@ -235,7 +235,7 @@ func TestNoMemory(t *testing.T) {
 		_, _ = h.Write(data)
 	}
 	d := h32a // a copy is a clone
-	_, _ = d.Write(data)
+	d.Write(data)
 	if d.Sum32() == h32a.Sum32() {
 		t.Errorf("a copy of a hash is not a hash of its own")
 	}
@@ -253,7 +253,7 @@ func TestCopy(t *testing.T) {
 	if err != nil || n != int64(len(data)) {
 		t.Fatalf("io.Copy = %d, %v, want %d", n, err, len(data))
 	}
-	_, _ = h2.Write(strings.Bytes(data, context.temp))
+	h2.Write(strings.Bytes(data, context.temp))
 	if h.Sum64() != h2.Sum64() {
 		t.Errorf("after io.Copy: 0x%x, want 0x%x", h.Sum64(), h2.Sum64())
 	}

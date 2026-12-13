@@ -289,7 +289,7 @@ loop:
 // Close closes the [Reader], gives its memory back, and makes any future read
 // operation fail with Closed.
 // It does not close the underlying [io.Reader]. It never fails.
-func (r *Reader) Close() cant {
+func (r *Reader) Close() {
 	if r.d != nil {
 		r.d.free()
 		r.d = nil

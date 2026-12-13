@@ -627,7 +627,7 @@ func makePositions(text string) markers {
 		case '\n':
 			line++
 			col = 1
-			_ = m.input.WriteByte('\n')
+			m.input.WriteByte('\n')
 		case '§':
 			m.fields = append(m.fields, marker{recNum, line, col})
 		case '¶':
@@ -635,7 +635,7 @@ func makePositions(text string) markers {
 		case '∑':
 			m.errs = append(m.errs, marker{recNum, line, col})
 		default:
-			_, _ = m.input.WriteString(text[:size])
+			m.input.WriteString(text[:size])
 			col += size
 		}
 		text = text[size:]

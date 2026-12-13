@@ -2541,7 +2541,7 @@ func TestTransportFlushesBodyChunks(t *testing.T) {
 	}
 	bodyr, bodyw := io.Pipe()
 	th, err := thread.Start(func() cant {
-		defer func() { _ = bodyw.Close() }()
+		defer func() { bodyw.Close() }()
 		for i := range 3 {
 			_ = try io.WriteString(bodyw, cat("num", itoa(i), "\n"))
 		}

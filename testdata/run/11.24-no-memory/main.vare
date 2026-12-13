@@ -47,18 +47,12 @@ func main() {
 	tab := crc32.MakeTable(crc32.Koopman, t)
 	blocks("a table:", t)
 	h := crc32.New(tab)
-	_, _ = h.Write(data[:])
+	h.Write(data[:])
 	sum := h.Sum(make([dynamic]byte, 0, h.Size(), t))
 	blocks("and a sum:", t)
-	state, err := h.MarshalBinary(t)
-	if err != nil {
-		println(err.Message)
-	}
+	state := h.MarshalBinary(t)
 	blocks("and a state:", t)
-	c, err2 := h.Clone(t)
-	if err2 != nil {
-		println(err2.Message)
-	}
+	c := h.Clone(t)
 	blocks("and a clone:", t)
 	_, _ = c.Write(data[:1])
 	println("the clone went on by itself:", c.(*crc32.Digest).Sum32() == crc32.Update(h.Sum32(), tab, data[:1]))

@@ -174,8 +174,8 @@ func benchmarkDotReader(b *testing.B, every int) {
 			defer free(p)
 			var text bytes.Buffer
 			defer text.Free()
-			_, _ = text.Write(p)
-			_, _ = text.WriteString("\r\n.\r\n")
+			text.Write(p)
+			text.WriteString("\r\n.\r\n")
 			buf := make([]byte, 4096)
 			defer free(buf)
 			var in bytes.Reader

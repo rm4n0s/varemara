@@ -336,10 +336,7 @@ func testReadUniformity(t *testing.T, n int, seed int64) {
 	defer r.Free()
 	buf := make([]byte, n)
 	defer free(buf)
-	nRead, err := r.Read(buf)
-	if err != nil {
-		t.Errorf("Read err %v", err)
-	}
+	nRead := r.Read(buf)
 	if nRead != n {
 		t.Errorf("Read returned unexpected n; %d != %d", nRead, n)
 	}
@@ -378,10 +375,7 @@ func TestReadEmpty(t *testing.T) {
 	r := New(NewSource(1))
 	defer r.Free()
 	buf := make([]byte, 0)
-	n, err := r.Read(buf)
-	if err != nil {
-		t.Errorf("Read err into empty buffer; %v", err)
-	}
+	n := r.Read(buf)
 	if n != 0 {
 		t.Errorf("Read into empty buffer returned unexpected n of %d", n)
 	}
@@ -399,10 +393,7 @@ func TestReadByOneByte(t *testing.T) {
 	r2 := New(NewSource(1))
 	defer r2.Free()
 	b2 := make([]byte, 100, context.temp)
-	_, err = r2.Read(b2)
-	if err != nil {
-		t.Errorf("read: %v", err)
-	}
+	r2.Read(b2)
 	if !bytes.Equal(b1, b2) {
 		t.Errorf("read by one byte vs single read:\n%x\n%x", b1, b2)
 	}
@@ -426,16 +417,10 @@ func TestReadSeedReset(t *testing.T) {
 	r := New(NewSource(42))
 	defer r.Free()
 	b1 := make([]byte, 128, context.temp)
-	_, err := r.Read(b1)
-	if err != nil {
-		t.Errorf("read: %v", err)
-	}
+	r.Read(b1)
 	r.Seed(42)
 	b2 := make([]byte, 128, context.temp)
-	_, err = r.Read(b2)
-	if err != nil {
-		t.Errorf("read: %v", err)
-	}
+	r.Read(b2)
 	if !bytes.Equal(b1, b2) {
 		t.Errorf("mismatch after re-seed:\n%x\n%x", b1, b2)
 	}

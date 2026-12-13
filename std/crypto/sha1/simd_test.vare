@@ -33,9 +33,9 @@ func sum(data []byte) uint64 {
 	one := Sum(data)
 	d := New()
 	a, b := len(data)/7, len(data)/2
-	_, _ = d.Write(data[:a])
-	_, _ = d.Write(data[a:b])
-	_, _ = d.Write(data[b:])
+	d.Write(data[:a])
+	d.Write(data[a:b])
+	d.Write(data[b:])
 	three := d.Sum(make([dynamic]byte, 0, Size, context.temp))
 	return simdtest.Hash(one[:])*31 + simdtest.Hash(three[:])
 }

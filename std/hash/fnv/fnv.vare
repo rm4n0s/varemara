@@ -143,7 +143,7 @@ func (s *Sum64) Sum64() uint64 { return uint64(*s) }
 func (s *Sum64a) Sum64() uint64 { return uint64(*s) }
 
 // Write adds data to the hash. It returns len(data) and never fails.
-func (s *Sum32) Write(data []byte) int cant {
+func (s *Sum32) Write(data []byte) int {
 	hash := *s
 	for _, c := range data {
 		hash *= prime32
@@ -154,7 +154,7 @@ func (s *Sum32) Write(data []byte) int cant {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
-func (s *Sum32a) Write(data []byte) int cant {
+func (s *Sum32a) Write(data []byte) int {
 	hash := *s
 	for _, c := range data {
 		hash ^= Sum32a(c)
@@ -165,7 +165,7 @@ func (s *Sum32a) Write(data []byte) int cant {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
-func (s *Sum64) Write(data []byte) int cant {
+func (s *Sum64) Write(data []byte) int {
 	hash := *s
 	for _, c := range data {
 		hash *= prime64
@@ -176,7 +176,7 @@ func (s *Sum64) Write(data []byte) int cant {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
-func (s *Sum64a) Write(data []byte) int cant {
+func (s *Sum64a) Write(data []byte) int {
 	hash := *s
 	for _, c := range data {
 		hash ^= Sum64a(c)
@@ -187,7 +187,7 @@ func (s *Sum64a) Write(data []byte) int cant {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
-func (s *Sum128) Write(data []byte) int cant {
+func (s *Sum128) Write(data []byte) int {
 	for _, c := range data {
 		// Compute the multiplication
 		s0, s1 := bits.Mul64(prime128Lower, s[1])
@@ -201,7 +201,7 @@ func (s *Sum128) Write(data []byte) int cant {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
-func (s *Sum128a) Write(data []byte) int cant {
+func (s *Sum128a) Write(data []byte) int {
 	for _, c := range data {
 		s[1] ^= uint64(c)
 		// Compute the multiplication
@@ -318,7 +318,7 @@ const (
 
 // AppendBinary appends the state of the hash to b and returns the
 // extended array. It never fails.
-func (s *Sum32) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (s *Sum32) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	b = append(b, magic32...)
 	b = byteorder.BEAppendUint32(b, uint32(*s))
 	return b
@@ -328,14 +328,14 @@ func (s *Sum32) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (s *Sum32) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
-	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize32, a))
+func (s *Sum32) MarshalBinary(a mem.Allocator = context.allocator) []byte {
+	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize32, a))
 	return b[:]
 }
 
 // AppendBinary appends the state of the hash to b and returns the
 // extended array. It never fails.
-func (s *Sum32a) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (s *Sum32a) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	b = append(b, magic32a...)
 	b = byteorder.BEAppendUint32(b, uint32(*s))
 	return b
@@ -345,14 +345,14 @@ func (s *Sum32a) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (s *Sum32a) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
-	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize32, a))
+func (s *Sum32a) MarshalBinary(a mem.Allocator = context.allocator) []byte {
+	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize32, a))
 	return b[:]
 }
 
 // AppendBinary appends the state of the hash to b and returns the
 // extended array. It never fails.
-func (s *Sum64) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (s *Sum64) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	b = append(b, magic64...)
 	b = byteorder.BEAppendUint64(b, uint64(*s))
 	return b
@@ -362,14 +362,14 @@ func (s *Sum64) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (s *Sum64) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
-	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize64, a))
+func (s *Sum64) MarshalBinary(a mem.Allocator = context.allocator) []byte {
+	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize64, a))
 	return b[:]
 }
 
 // AppendBinary appends the state of the hash to b and returns the
 // extended array. It never fails.
-func (s *Sum64a) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (s *Sum64a) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	b = append(b, magic64a...)
 	b = byteorder.BEAppendUint64(b, uint64(*s))
 	return b
@@ -379,14 +379,14 @@ func (s *Sum64a) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (s *Sum64a) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
-	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize64, a))
+func (s *Sum64a) MarshalBinary(a mem.Allocator = context.allocator) []byte {
+	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize64, a))
 	return b[:]
 }
 
 // AppendBinary appends the state of the hash to b and returns the
 // extended array. It never fails.
-func (s *Sum128) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (s *Sum128) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	b = append(b, magic128...)
 	b = byteorder.BEAppendUint64(b, s[0])
 	b = byteorder.BEAppendUint64(b, s[1])
@@ -397,14 +397,14 @@ func (s *Sum128) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (s *Sum128) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
-	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize128, a))
+func (s *Sum128) MarshalBinary(a mem.Allocator = context.allocator) []byte {
+	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize128, a))
 	return b[:]
 }
 
 // AppendBinary appends the state of the hash to b and returns the
 // extended array. It never fails.
-func (s *Sum128a) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (s *Sum128a) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	b = append(b, magic128a...)
 	b = byteorder.BEAppendUint64(b, s[0])
 	b = byteorder.BEAppendUint64(b, s[1])
@@ -415,8 +415,8 @@ func (s *Sum128a) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (s *Sum128a) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
-	b := try s.AppendBinary(make([dynamic]byte, 0, marshaledSize128, a))
+func (s *Sum128a) MarshalBinary(a mem.Allocator = context.allocator) []byte {
+	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize128, a))
 	return b[:]
 }
 
@@ -543,7 +543,7 @@ func (s *Sum128a) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator)
 //
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
-func (d *Sum32) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+func (d *Sum32) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	r := new(Sum32, a)
 	*r = *d
 	return r
@@ -555,7 +555,7 @@ func (d *Sum32) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
 //
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
-func (d *Sum32a) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+func (d *Sum32a) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	r := new(Sum32a, a)
 	*r = *d
 	return r
@@ -567,7 +567,7 @@ func (d *Sum32a) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
 //
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
-func (d *Sum64) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+func (d *Sum64) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	r := new(Sum64, a)
 	*r = *d
 	return r
@@ -579,7 +579,7 @@ func (d *Sum64) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
 //
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
-func (d *Sum64a) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+func (d *Sum64a) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	r := new(Sum64a, a)
 	*r = *d
 	return r
@@ -591,7 +591,7 @@ func (d *Sum64a) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
 //
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
-func (d *Sum128) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+func (d *Sum128) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	r := new(Sum128, a)
 	*r = *d
 	return r
@@ -603,7 +603,7 @@ func (d *Sum128) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
 //
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
-func (d *Sum128a) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+func (d *Sum128a) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	r := new(Sum128a, a)
 	*r = *d
 	return r

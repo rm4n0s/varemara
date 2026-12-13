@@ -141,7 +141,7 @@ const (
 
 // AppendBinary appends the state of the hash to b and returns the
 // extended array: a sum of the table and the checksum. It never fails.
-func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	b = append(b, magic...)
 	b = byteorder.BEAppendUint64(b, tableSum(d.tab))
 	b = byteorder.BEAppendUint64(b, d.crc)
@@ -152,8 +152,8 @@ func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
-func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
-	b := try d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
+func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
+	b := d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
 	return b[:]
 }
 
@@ -197,7 +197,7 @@ func hasMagic(b []byte) bool {
 //
 // Allocates: the clone is one block of a, which the caller frees with
 // hash.Free(c, a).
-func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	r := new(Digest, a)
 	*r = *d
 	return r
@@ -260,7 +260,7 @@ func Update(crc uint64, tab *Table, p []byte) uint64 {
 }
 
 // Write adds p to the checksum. It returns len(p) and never fails.
-func (d *Digest) Write(p []byte) int cant {
+func (d *Digest) Write(p []byte) int {
 	d.crc = update(d.crc, d.tab, p)
 	return len(p)
 }

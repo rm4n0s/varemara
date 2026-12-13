@@ -16,7 +16,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `func NewWriterDict(w io.Writer, level int, dict []byte) (*Writer, error)` | `func NewWriterDict(w io.Writer, level int, dict []byte, a mem.Allocator = context.allocator) Writer cant` | the same; `BadLevel` is the tag of `NewWriter`, which it calls |
 | `func NewReader(r io.Reader) io.ReadCloser` | `func NewReader(r io.Reader, a mem.Allocator = context.allocator) Decompressor` | the same |
 | `func NewReaderDict(r io.Reader, dict []byte) io.ReadCloser` | `func NewReaderDict(r io.Reader, dict []byte, a mem.Allocator = context.allocator) Decompressor` | the same |
-| `Reset(r io.Reader, dict []byte) error` of `Resetter` | `Reset(r io.Reader, dict []byte) cant` | the one of a `Decompressor` never fails; the one of `compress/zlib` may |
+| `Reset(r io.Reader, dict []byte) error` of `Resetter` | `Reset(r io.Reader, dict []byte) cant` | the one of a `Decompressor` never fails and has no `cant`; the one of `compress/zlib` may |
 
 - **`Close` gives the memory back**, of a `Writer` and of a reader, also when it fails. `Reset` after `Close` takes new memory from the allocator of the constructor, so Go's order of calls works: `Write`, `Close`, `Reset`, `Write`, `Close`. There is no `Free`.
 - **A `Writer` and a reader are values**, a pointer to their state and the allocator. Their address is the `io.WriteCloser` or the `io.ReadCloser`. The variable stays after `Close`, so a second `Close` does nothing, as in Go, and a `Write`, a `Flush` or a `Read` after it fails with the tag `Closed`. (In Go a reader can still be read after `Close`.)

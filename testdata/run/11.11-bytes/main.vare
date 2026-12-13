@@ -68,11 +68,11 @@ func main() {
 	// finds its WriteTo.
 	var buf bytes.Buffer
 	defer buf.Free()
-	_, _ = buf.WriteString("first line\n")
-	_, _ = buf.Write(upper[:9])
-	_ = buf.WriteByte('\n')
-	_, _ = buf.WriteRune('λ')
-	_, _ = buf.WriteString(" is the last, without a newline")
+	buf.WriteString("first line\n")
+	buf.Write(upper[:9])
+	buf.WriteByte('\n')
+	buf.WriteRune('λ')
+	buf.WriteString(" is the last, without a newline")
 	println(buf.Len(), buf.Cap() >= buf.Len())
 	for {
 		s, err := buf.ReadString('\n', context.temp)
@@ -84,7 +84,7 @@ func main() {
 		println(len(s), s[len(s)-1] == '\n')
 	}
 
-	_, _ = buf.WriteString("copied through io")
+	buf.WriteString("copied through io")
 	var to counter
 	n, err := io.Copy(&to, &buf)
 	println(n, to.n, err == nil, buf.Len())

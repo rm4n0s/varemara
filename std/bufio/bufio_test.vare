@@ -104,7 +104,7 @@ func readLines(b *Reader) string {
 			}
 			continue
 		}
-		_, _ = s.WriteString(s1)
+		s.WriteString(s1)
 	}
 	return s.String()
 }
@@ -149,8 +149,8 @@ func TestReader(t *testing.T) {
 	all := strings.NewBuilder(context.temp)
 	for i := 0; i < len(texts)-1; i++ {
 		texts[i] = strings.Concat(context.temp, str.String(), "\n")
-		_, _ = all.WriteString(texts[i])
-		_ = str.WriteByte(byte(i%26 + 'a'))
+		all.WriteString(texts[i])
+		str.WriteByte(byte(i%26 + 'a'))
 	}
 	texts[len(texts)-1] = all.String()
 
@@ -231,7 +231,7 @@ func readRuneSegments(t *testing.T, segments []string) {
 			}
 			break
 		}
-		_, _ = got.WriteRune(r)
+		got.WriteRune(r)
 	}
 	if got.String() != want {
 		t.Errorf("segments=%s got=%s want=%s", strings.Join(segments, "|", context.temp), got.String(), want)
@@ -271,7 +271,7 @@ func TestUnreadRune(t *testing.T) {
 			}
 			break
 		}
-		_, _ = got.WriteRune(r1)
+		got.WriteRune(r1)
 		// Put it back and read it again.
 		if err = r.UnreadRune(); err != nil {
 			t.Fatalf("unexpected error on UnreadRune: %s", err.Message)
@@ -373,7 +373,7 @@ func TestUnreadByte(t *testing.T) {
 			}
 			break
 		}
-		_ = got.WriteByte(b1)
+		got.WriteByte(b1)
 		// Put it back and read it again.
 		if err = r.UnreadByte(); err != nil {
 			t.Fatalf("unexpected error on UnreadByte: %s", err.Message)
@@ -443,7 +443,7 @@ func TestUnreadByteOthers(t *testing.T) {
 		const n = 10
 		buf := bytes.NewBuffer(make([dynamic]byte, 0, 0, context.temp))
 		for i := 0; i < n; i++ {
-			_, _ = buf.WriteString("abcdefg")
+			buf.WriteString("abcdefg")
 		}
 
 		r := NewReaderSize(&buf, minReadBufferSize, context.temp)

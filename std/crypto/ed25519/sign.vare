@@ -45,7 +45,7 @@ func newExpandedKey(priv *PrivateKey) expandedKey {
 	var k expandedKey
 	var h [sha512Size]byte
 	hs := sha512.New()
-	_, _ = hs.Write(priv[:SeedSize])
+	hs.Write(priv[:SeedSize])
 	sha512.PutSum(&hs, h[:])
 
 	if _, err := k.s.SetBytesWithClamping(h[:32]); err != nil {
@@ -100,15 +100,15 @@ func writeDom(h *sha512.Digest, domPrefix, ctx string) {
 	for i := range len(ctx) {
 		buf[n+i] = ctx[i]
 	}
-	_, _ = h.Write(buf[:n+len(ctx)])
+	h.Write(buf[:n+len(ctx)])
 }
 
 // signWithDom writes the signature of message to signature.
 func signWithDom(signature []byte, priv *expandedKey, message []byte, domPrefix, ctx string) {
 	mh := sha512.New()
 	writeDom(&mh, domPrefix, ctx)
-	_, _ = mh.Write(priv.prefix[:])
-	_, _ = mh.Write(message)
+	mh.Write(priv.prefix[:])
+	mh.Write(message)
 	var messageDigest [sha512Size]byte
 	sha512.PutSum(&mh, messageDigest[:])
 	var r, k, S edwards25519.Scalar
@@ -121,9 +121,9 @@ func signWithDom(signature []byte, priv *expandedKey, message []byte, domPrefix,
 
 	kh := sha512.New()
 	writeDom(&kh, domPrefix, ctx)
-	_, _ = kh.Write(rBytes[:])
-	_, _ = kh.Write(priv.pub[:])
-	_, _ = kh.Write(message)
+	kh.Write(rBytes[:])
+	kh.Write(priv.pub[:])
+	kh.Write(message)
 	var hramDigest [sha512Size]byte
 	sha512.PutSum(&kh, hramDigest[:])
 	if _, err := k.SetUniformBytes(hramDigest[:]); err != nil {
@@ -145,9 +145,9 @@ func verifyWithDom(pub *decodedKey, message, sig []byte, domPrefix, ctx string) 
 
 	kh := sha512.New()
 	writeDom(&kh, domPrefix, ctx)
-	_, _ = kh.Write(sig[:32])
-	_, _ = kh.Write(pub.aBytes[:])
-	_, _ = kh.Write(message)
+	kh.Write(sig[:32])
+	kh.Write(pub.aBytes[:])
+	kh.Write(message)
 	var hramDigest [sha512Size]byte
 	sha512.PutSum(&kh, hramDigest[:])
 	var k, S edwards25519.Scalar

@@ -102,7 +102,7 @@ func TestSameAsGo(t *testing.T) {
 			if err != nil || !bytes.Equal(got, data) {
 				t.Errorf("%s, order %d, litWidth %d: read back %d bytes, %v", tt.file, int(order), tt.litWidth, len(got), err)
 			}
-			_ = r.Close()
+			r.Close()
 		}
 	}
 }
@@ -136,14 +136,12 @@ func TestWrongArguments(t *testing.T) {
 	if n, err := r.Read(buf[:]); err != nil || text(buf[:n]) != "Hi" {
 		t.Errorf("Read after Reset: %q, %v", buf[:n], err)
 	}
-	_ = r.Close()
+	r.Close()
 	_, err := r.Read(buf[:])
 	if !err.HasRoute(Reader.Read.Closed) {
 		t.Errorf("Read after Close: %s", err.Route())
 	}
-	if err := r.Close(); err != nil {
-		t.Errorf("a second Close: %s", err.Route())
-	}
+	r.Close()
 
 	w := NewWriter(io.Discard, 2, 8)
 	for range 2 {
@@ -182,7 +180,7 @@ func TestReaderEnds(t *testing.T) {
 	var buf [10]byte
 	in := strings.NewReader("\x80Hi\x90")
 	r := NewReader(&in, LSB, 7)
-	defer func() { _ = r.Close() }()
+	defer func() { r.Close() }()
 	if n, err := r.Read(buf[:]); err != nil || text(buf[:n]) != "Hi" {
 		t.Errorf("the bytes before: %q, %v", buf[:n], err)
 	}
@@ -320,7 +318,7 @@ func TestMemory(t *testing.T) {
 	if track.Live() != 2 {
 		t.Errorf("%d blocks after Reset", track.Live())
 	}
-	_ = r.Close()
+	r.Close()
 	if track.Live() != 0 || track.DoubleFrees() != 0 {
 		t.Errorf("%d blocks after Close, %d double frees", track.Live(), track.DoubleFrees())
 	}
@@ -346,7 +344,7 @@ func TestCutByteReader(t *testing.T) {
 		src := strings.NewReader(in)
 		byter := readByter{&src}
 		r := NewReader(&byter, LSB, 7)
-		defer func() { _ = r.Close() }()
+		defer func() { r.Close() }()
 		var err error
 		for err == nil {
 			_, err = r.Read(buf[:])

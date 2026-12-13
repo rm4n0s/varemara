@@ -617,7 +617,7 @@ func TestRequestWriteWaitsForBody(t *testing.T) {
 			if text != "" {
 				_ = try io.WriteString(pw, text)
 			}
-			try pw.Close()
+			pw.Close()
 		})
 		if err != nil {
 			t.Fatal(err)

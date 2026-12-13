@@ -228,7 +228,7 @@ func (hs *clientHandshakeState) handshake(a mem.Allocator) cant IllegalParameter
 
 	c.buffering = true
 	try hs.doFullHandshake(a)
-	try hs.establishKeys(a)
+	hs.establishKeys(a)
 	try hs.sendFinished(c.clientFinished[:], a)
 	try c.flush()
 	c.clientFinishedIsFirst = true
@@ -384,7 +384,7 @@ func (hs *clientHandshakeState) doFullHandshake(a mem.Allocator) cant Unexpected
 	hs.finishedHash.discardHandshakeBuffer()
 }
 
-func (hs *clientHandshakeState) establishKeys(a mem.Allocator) cant {
+func (hs *clientHandshakeState) establishKeys(a mem.Allocator) {
 	c := hs.c
 
 	clientKey, serverKey, clientIV, serverIV :=

@@ -47,8 +47,8 @@ func TestPipe1(t *testing.T) {
 		t.Errorf("short write: %d != %d", wrote, len(data))
 	}
 	wg.Wait()
-	_ = r.Close()
-	_ = w.Close()
+	r.Close()
+	w.Close()
 }
 
 // reader sends the size of every Read, 0 at EOF, and -1 for any other
@@ -92,7 +92,7 @@ func TestPipe2(t *testing.T) {
 			t.Errorf("wrote %d, read got %d", n, nn)
 		}
 	}
-	_ = w.Close()
+	w.Close()
 	nn, _ := c.Recv()
 	if nn != 0 {
 		t.Errorf("final read got %d", nn)
@@ -223,9 +223,7 @@ func TestPipeReadClose(t *testing.T) {
 		if n != 0 {
 			t.Errorf("read on closed pipe returned %d", n)
 		}
-		if err := r.Close(); err != nil {
-			t.Errorf("r.Close: %v", err)
-		}
+		r.Close()
 		w.Free()
 		c.Free()
 	}
@@ -273,9 +271,7 @@ func TestPipeWriteClose(t *testing.T) {
 		if n != 0 {
 			t.Errorf("write on closed pipe returned %d", n)
 		}
-		if err := w.Close(); err != nil {
-			t.Errorf("w.Close: %v", err)
-		}
+		w.Close()
 		w.Free()
 		c.Free()
 	}
@@ -304,12 +300,12 @@ func TestWriteEmpty(t *testing.T) {
 	wg.Go(func() {
 		var none [1]byte
 		_, _ = w.Write(none[:0])
-		_ = w.Close()
+		w.Close()
 	})
 	var b [2]byte
 	_, _ = ReadFull(r, b[0:2])
 	wg.Wait()
-	_ = r.Close()
+	r.Close()
 }
 
 func TestWriteNil(t *testing.T) {
@@ -318,12 +314,12 @@ func TestWriteNil(t *testing.T) {
 	wg := &sync.WaitGroup{}
 	wg.Go(func() {
 		_, _ = w.Write(nil)
-		_ = w.Close()
+		w.Close()
 	})
 	var b [2]byte
 	_, _ = ReadFull(r, b[0:2])
 	wg.Wait()
-	_ = r.Close()
+	r.Close()
 }
 
 func TestWriteAfterWriterClose(t *testing.T) {
@@ -340,7 +336,7 @@ func TestWriteAfterWriterClose(t *testing.T) {
 		if err != nil {
 			wrong = 1
 		}
-		_ = w.Close()
+		w.Close()
 		_, writeErr := w.Write(bytesOf("world"))
 		if !writeErr.HasRoute(PipeWriter.Write.ClosedPipe) {
 			wrong = 2
@@ -368,7 +364,7 @@ func TestWriteAfterWriterClose(t *testing.T) {
 	case 2:
 		t.Errorf("the Write after Close did not fail with ClosedPipe")
 	}
-	_ = r.Close()
+	r.Close()
 }
 
 // In Go the two errors are two types, and the test compares the error

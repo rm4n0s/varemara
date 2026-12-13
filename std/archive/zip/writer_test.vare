@@ -276,7 +276,7 @@ func TestWriterOffset(t *testing.T) {
 	var buf bytes.Buffer
 	defer buf.Free()
 	existingData := [...]byte{1, 2, 3, 1, 2, 3, 1, 2, 3}
-	n, _ := buf.Write(existingData[:])
+	n := buf.Write(existingData[:])
 	w := NewWriter(&buf)
 	defer func() { _ = w.Close() }()
 	w.SetOffset(int64(n))

@@ -62,7 +62,7 @@ func onePassPrefix(p *syntax.Prog, a mem.Allocator) (prefix string, complete boo
 	// Have prefix; gather characters.
 	buf := strings.NewBuilder(a)
 	for iop(i) == syntax.InstRune && len(i.Rune) == 1 && syntax.Flags(i.Arg)&syntax.FoldCase == 0 && i.Rune[0] != utf8.RuneError {
-		_, _ = buf.WriteRune(i.Rune[0])
+		buf.WriteRune(i.Rune[0])
 		pc, i = i.Out, &p.Inst[i.Out]
 	}
 	if i.Op == syntax.InstEmptyWidth &&

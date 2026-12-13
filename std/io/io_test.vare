@@ -351,7 +351,7 @@ func TestTeeReader(t *testing.T) {
 	rb = newBuffer(src)
 	pr, pw := Pipe()
 	defer pw.Free()
-	_ = pr.Close()
+	pr.Close()
 	r = TeeReader(rb, pw, context.temp)
 	if n, err := ReadFull(r, dst); n != 0 || !err.HasRoute(ReadFull->readAtLeast->teeReader.Read->PipeWriter.Write.ClosedPipe) {
 		t.Errorf("closed tee: ReadFull(r, dst) = %d, %v; want 0, EPIPE", n, err)
@@ -509,9 +509,7 @@ func TestNopCloserWriterToForwarding(t *testing.T) {
 	if n, err := Copy(sink, nc); n != 14 || err != nil || sink.String() != "not a WriterTo" {
 		t.Errorf("Copy from the NopCloser of a reader without WriteTo = %d, %v, %q", n, err, sink.String())
 	}
-	if err := nc.Close(); err != nil {
-		t.Errorf("Close: %v", err)
-	}
+	nc.Close()
 
 	full := new(fullBuffer, context.temp)
 	_, _ = full.WriteString("a WriterTo")

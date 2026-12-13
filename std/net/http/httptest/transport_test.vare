@@ -864,7 +864,7 @@ func TestTransportNoReuseAfterEarlyResponse(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 		_, err := io.WriteString(finalW, "x")
 		free(err)
-		try finalW.Close()
+		finalW.Close()
 	})
 	if err != nil {
 		t.Fatal(err)

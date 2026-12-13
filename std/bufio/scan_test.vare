@@ -179,13 +179,13 @@ func genLine(buf *bytes.Buffer, lineNum, n int, addNewline bool) {
 		if c == '\n' || c == '\r' { // Don't confuse us.
 			c = 'N'
 		}
-		_ = buf.WriteByte(c)
+		buf.WriteByte(c)
 	}
 	if addNewline {
 		if doCR {
-			_ = buf.WriteByte('\r')
+			buf.WriteByte('\r')
 		}
-		_ = buf.WriteByte('\n')
+		buf.WriteByte('\n')
 	}
 }
 
@@ -204,7 +204,7 @@ func TestScanLongLines(t *testing.T) {
 		} else {
 			j--
 		}
-		_, _ = buf.Write(tmp.Bytes())
+		buf.Write(tmp.Bytes())
 		lineNum++
 	}
 	slow := slowReader{1, &buf}
@@ -243,7 +243,7 @@ func TestScanLineTooLong(t *testing.T) {
 	for i := 0; i < 2*smallMaxTokenSize; i++ {
 		genLine(&tmp, lineNum, j, true)
 		j++
-		_, _ = buf.Write(tmp.Bytes())
+		buf.Write(tmp.Bytes())
 		lineNum++
 	}
 	slow := slowReader{3, &buf}

@@ -37,7 +37,7 @@ func testFile(t *testing.T, fn string, order Order, litWidth int) {
 	piper, pipew := io.Pipe()
 	defer pipew.Free()
 	writer, err := thread.Start(func() cant {
-		defer func() { _ = pipew.Close() }()
+		defer func() { pipew.Close() }()
 		raw := try os.Open(fn)
 		defer func() { _ = raw.Close() }()
 		lzww := NewWriter(pipew, order, litWidth)
@@ -59,13 +59,13 @@ func testFile(t *testing.T, fn string, order Order, litWidth int) {
 		t.Fatal(err)
 	}
 	defer func() {
-		_ = piper.Close()
+		piper.Close()
 		if err := writer.Join(); err != nil {
 			t.Errorf("%s (order=%d litWidth=%d): the writer: %v", fn, order, litWidth, err)
 		}
 	}()
 	lzwr := NewReader(piper, order, litWidth)
-	defer func() { _ = lzwr.Close() }()
+	defer func() { lzwr.Close() }()
 
 	// Compare the two.
 	b1, err1 := io.ReadAll(&lzwr)

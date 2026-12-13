@@ -261,7 +261,7 @@ func (ns *NullString) Scan(value any) cant {
 }
 
 // Value implements the [driver.Valuer] interface.
-func (ns NullString) Value() driver.Value cant {
+func (ns NullString) Value() driver.Value {
 	if !ns.Valid {
 		return driver.Value{}
 	}
@@ -288,7 +288,7 @@ func (n *NullInt64) Scan(value any) cant {
 }
 
 // Value implements the [driver.Valuer] interface.
-func (n NullInt64) Value() driver.Value cant {
+func (n NullInt64) Value() driver.Value {
 	if !n.Valid {
 		return driver.Value{}
 	}
@@ -315,7 +315,7 @@ func (n *NullInt32) Scan(value any) cant {
 }
 
 // Value implements the [driver.Valuer] interface.
-func (n NullInt32) Value() driver.Value cant {
+func (n NullInt32) Value() driver.Value {
 	if !n.Valid {
 		return driver.Value{}
 	}
@@ -342,7 +342,7 @@ func (n *NullInt16) Scan(value any) cant {
 }
 
 // Value implements the [driver.Valuer] interface.
-func (n NullInt16) Value() driver.Value cant {
+func (n NullInt16) Value() driver.Value {
 	if !n.Valid {
 		return driver.Value{}
 	}
@@ -369,7 +369,7 @@ func (n *NullByte) Scan(value any) cant {
 }
 
 // Value implements the [driver.Valuer] interface.
-func (n NullByte) Value() driver.Value cant {
+func (n NullByte) Value() driver.Value {
 	if !n.Valid {
 		return driver.Value{}
 	}
@@ -396,7 +396,7 @@ func (n *NullFloat64) Scan(value any) cant {
 }
 
 // Value implements the [driver.Valuer] interface.
-func (n NullFloat64) Value() driver.Value cant {
+func (n NullFloat64) Value() driver.Value {
 	if !n.Valid {
 		return driver.Value{}
 	}
@@ -423,7 +423,7 @@ func (n *NullBool) Scan(value any) cant {
 }
 
 // Value implements the [driver.Valuer] interface.
-func (n NullBool) Value() driver.Value cant {
+func (n NullBool) Value() driver.Value {
 	if !n.Valid {
 		return driver.Value{}
 	}
@@ -450,7 +450,7 @@ func (n *NullTime) Scan(value any) cant {
 }
 
 // Value implements the [driver.Valuer] interface.
-func (n NullTime) Value() driver.Value cant {
+func (n NullTime) Value() driver.Value {
 	if !n.Valid {
 		return driver.Value{}
 	}

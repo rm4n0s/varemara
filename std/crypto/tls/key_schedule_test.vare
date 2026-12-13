@@ -50,7 +50,7 @@ func TestACVPVectors(t *testing.T) {
 
 	es := tls13.NewEarlySecret(crypto.SHA256, psk)
 
-	_, _ = transcript.Write(helloClientRandom)
+	transcript.Write(helloClientRandom)
 
 	if got := es.ClientEarlyTrafficSecret(&transcript, context.temp); !bytes.Equal(got, clientEarlyTrafficSecret) {
 		t.Errorf("clientEarlyTrafficSecret = %x, want %x", got, clientEarlyTrafficSecret)
@@ -62,7 +62,7 @@ func TestACVPVectors(t *testing.T) {
 
 	hs := es.HandshakeSecret(dhe)
 
-	_, _ = transcript.Write(helloServerRandom)
+	transcript.Write(helloServerRandom)
 
 	if got := hs.ClientHandshakeTrafficSecret(&transcript, context.temp); !bytes.Equal(got, clientHandshakeTrafficSecret) {
 		t.Errorf("clientHandshakeTrafficSecret = %x, want %x", got, clientHandshakeTrafficSecret)
@@ -73,7 +73,7 @@ func TestACVPVectors(t *testing.T) {
 
 	ms := hs.MasterSecret()
 
-	_, _ = transcript.Write(finishedServerRandom)
+	transcript.Write(finishedServerRandom)
 
 	if got := ms.ClientApplicationTrafficSecret(&transcript, context.temp); !bytes.Equal(got, clientApplicationTrafficSecret) {
 		t.Errorf("clientApplicationTrafficSecret = %x, want %x", got, clientApplicationTrafficSecret)
@@ -86,7 +86,7 @@ func TestACVPVectors(t *testing.T) {
 		t.Errorf("exporterMasterSecret = %x, want %x", got, exporterMasterSecret)
 	}
 
-	_, _ = transcript.Write(finishedClientRandom)
+	transcript.Write(finishedClientRandom)
 
 	if got := ms.ResumptionMasterSecret(&transcript, context.temp); !bytes.Equal(got, resumptionMasterSecret) {
 		t.Errorf("resumptionMasterSecret = %x, want %x", got, resumptionMasterSecret)

@@ -343,7 +343,7 @@ func dumpRegexp(b *strings.Builder, re *Regexp) {
 			bw(b, opNames[re.Op])
 		case OpStar, OpPlus, OpQuest, OpRepeat:
 			if re.Flags&NonGreedy != 0 {
-				_ = b.WriteByte('n')
+				b.WriteByte('n')
 			}
 			bw(b, opNames[re.Op])
 		case OpLiteral:
@@ -362,7 +362,7 @@ func dumpRegexp(b *strings.Builder, re *Regexp) {
 			}
 		}
 	}
-	_ = b.WriteByte('{')
+	b.WriteByte('{')
 	switch re.Op {
 	case OpEndText:
 		if re.Flags&WasDollar == 0 {
@@ -384,7 +384,7 @@ func dumpRegexp(b *strings.Builder, re *Regexp) {
 	case OpCapture:
 		if re.Name != "" {
 			bw(b, re.Name)
-			_ = b.WriteByte(':')
+			b.WriteByte(':')
 		}
 		dumpRegexp(b, re.Sub[0])
 	case OpCharClass:
@@ -400,7 +400,7 @@ func dumpRegexp(b *strings.Builder, re *Regexp) {
 			}
 		}
 	}
-	_ = b.WriteByte('}')
+	b.WriteByte('}')
 }
 
 func mkCharClass(f func(rune) bool) string {

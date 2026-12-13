@@ -261,9 +261,9 @@ func TestHandlerBodyClose(t *testing.T) {
 		{1 << 20, false, true, false, false},
 	} {
 		in := strings.NewBuilder(context.temp)
-		_, _ = in.WriteString("POST / HTTP/1.1\r\nHost: test\r\n")
+		in.WriteString("POST / HTTP/1.1\r\nHost: test\r\n")
 		if tt.reqConnClose {
-			_, _ = in.WriteString("Connection: close\r\n")
+			in.WriteString("Connection: close\r\n")
 		}
 		if tt.bodyChunked {
 			_, _ = fmt.Fprintf(&in, "Transfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n", tt.bodySize, strings.Repeat("x", tt.bodySize, context.temp))
@@ -271,7 +271,7 @@ func TestHandlerBodyClose(t *testing.T) {
 			_, _ = fmt.Fprintf(&in, "Content-Length: %d\r\n\r\n%s", tt.bodySize, strings.Repeat("x", tt.bodySize, context.temp))
 		}
 		if !tt.reqConnClose {
-			_, _ = in.WriteString("GET / HTTP/1.1\r\nHost: test\r\n\r\n")
+			in.WriteString("GET / HTTP/1.1\r\nHost: test\r\n\r\n")
 		}
 		c := testConn{in: in.String()}
 		numReqs, size0, size1 := 0, 0, 0
@@ -1001,7 +1001,7 @@ func TestServerReaderFromOrder(t *testing.T) {
 			t.Errorf("handler Copy = %d, %v; want %d", n, err, size)
 		}
 		_, _ = io.WriteString(pw, "hi")
-		_ = pw.Close()
+		pw.Close()
 		wg.Wait()
 	}))
 	defer cs.Free()
@@ -2677,7 +2677,7 @@ func TestServerNoReadTimeout(t *testing.T) {
 		if _, err := io.WriteString(pw, reqBody); err != nil {
 			t.Error(err)
 		}
-		_ = pw.Close()
+		pw.Close()
 		if got := text(t, res); got != resBody {
 			t.Errorf("client read response body: got %v, want %q", got, resBody)
 		}

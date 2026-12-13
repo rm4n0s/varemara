@@ -39,11 +39,11 @@ func testXORBytes(t *testing.T, r *rand.Rand, n, alignP, alignQ, alignD int) {
 	} else {
 		q = q[:n]
 	}
-	_, _ = r.Read(p)
-	_, _ = r.Read(q)
+	r.Read(p)
+	r.Read(q)
 
 	d := make([]byte, alignD+n+100, context.temp)
-	_, _ = r.Read(d)
+	r.Read(d)
 
 	want := bytes.Clone(d, context.temp)
 	for i := range n {

@@ -156,8 +156,7 @@ func (pr *populateResponse) finish() {
 	if atomic.LoadUint32(&pr.sent) == 0 {
 		pr.sendResponse()
 	}
-	err := pr.pw.Close()
-	free(err)
+	pr.pw.Close()
 }
 
 func (pr *populateResponse) sendResponse() {
@@ -206,14 +205,13 @@ func (pr *populateResponse) Read(p []byte) int cant ReadAfterClose {
 
 // Close ends the reading: a Write of the handler fails from now on. It waits for
 // the handler.
-func (pr *populateResponse) Close() cant {
+func (pr *populateResponse) Close() {
 	if pr.closed {
 		return
 	}
 	pr.closed = true
-	err := pr.pr.Close()
-	free(err)
-	err = pr.thread.Join()
+	pr.pr.Close()
+	err := pr.thread.Join()
 	free(err)
 	pr.pw.Free()
 }

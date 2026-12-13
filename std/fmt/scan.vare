@@ -472,7 +472,7 @@ func (s *ss) mustReadRune() (r rune) {
 }
 
 // UnreadRune never fails.
-func (s *ss) UnreadRune() cant {
+func (s *ss) UnreadRune() {
 	s.unread()
 	return
 }

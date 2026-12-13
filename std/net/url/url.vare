@@ -1461,13 +1461,13 @@ func splitHostPort(hostPort string) (host, port string) {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(text, a).
-func (u *URL) MarshalBinary(a mem.Allocator = context.allocator) (text []byte) cant {
+func (u *URL) MarshalBinary(a mem.Allocator = context.allocator) (text []byte) {
 	b := u.appendTo(make([dynamic]byte, 0, u.size(), a))
 	return b[:]
 }
 
 // AppendBinary appends the text of [URL.String] to b. It never fails.
-func (u *URL) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+func (u *URL) AppendBinary(b [dynamic]byte) [dynamic]byte {
 	return u.appendTo(b)
 }
 

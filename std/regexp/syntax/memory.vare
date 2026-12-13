@@ -111,11 +111,11 @@ func cloneRunes(r, short []rune, a mem.Allocator) []rune {
 // Builder never fail.)
 func bw(b *strings.Builder, args ...string) {
 	for _, s := range args {
-		_, _ = b.WriteString(s)
+		b.WriteString(s)
 	}
 }
 
 // br writes the character r to b.
 func br(b *strings.Builder, r rune) {
-	_, _ = b.WriteRune(r)
+	b.WriteRune(r)
 }

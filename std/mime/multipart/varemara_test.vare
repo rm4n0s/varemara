@@ -131,7 +131,7 @@ func TestTagsOfReadForm(t *testing.T) {
 	b.Grow(20000)
 	defer b.Free()
 	for range maxFormParts + 1 {
-		_, _ = b.WriteString("--b\r\nA: 1\r\n\r\n\r\n")
+		b.WriteString("--b\r\nA: 1\r\n\r\n\r\n")
 	}
 	r := NewReader(text(b.String()), "b")
 	defer r.Free()
@@ -536,11 +536,11 @@ func TestReadFormScratch(t *testing.T) {
 	var b strings.Builder
 	defer b.Free()
 	for range parts {
-		_, _ = b.WriteString("--b\r\nContent-Disposition: form-data; name=a; x=\"")
-		_, _ = b.WriteString(long)
-		_, _ = b.WriteString("\"\r\n\r\nv\r\n")
+		b.WriteString("--b\r\nContent-Disposition: form-data; name=a; x=\"")
+		b.WriteString(long)
+		b.WriteString("\"\r\n\r\nv\r\n")
 	}
-	_, _ = b.WriteString("--b--\r\n")
+	b.WriteString("--b--\r\n")
 	from := strings.NewReader(b.String())
 	r := NewReader(&from, "b")
 	defer r.Free()

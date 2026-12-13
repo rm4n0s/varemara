@@ -13,11 +13,8 @@ import (
 
 func TestTags(t *testing.T) {
 	h := New()
-	_, _ = h.Write(strings.Bytes("abc", context.temp))
-	state, err := h.MarshalBinary(context.temp)
-	if err != nil {
-		t.Fatalf("MarshalBinary: %v", err)
-	}
+	h.Write(strings.Bytes("abc", context.temp))
+	state := h.MarshalBinary(context.temp)
 	sum := h.Sum32()
 
 	err2 := h.UnmarshalBinary(state[:3])
@@ -52,7 +49,7 @@ func TestTags(t *testing.T) {
 // under an allocator that reports what is left.
 func TestMemory(t *testing.T) {
 	h := New()
-	_, _ = h.Write(strings.Bytes("abc", context.temp))
+	h.Write(strings.Bytes("abc", context.temp))
 
 	sum := h.Sum(nil)
 	if len(sum) != h.Size() {
@@ -60,19 +57,13 @@ func TestMemory(t *testing.T) {
 	}
 	free(sum)
 
-	state, err := h.MarshalBinary()
-	if err != nil {
-		t.Fatalf("MarshalBinary: %v", err)
-	}
+	state := h.MarshalBinary()
 	if len(state) != marshaledSize {
 		t.Errorf("len(MarshalBinary()) = %d, want %d", len(state), marshaledSize)
 	}
 	free(state)
 
-	c, err2 := h.Clone()
-	if err2 != nil {
-		t.Fatalf("Clone: %v", err2)
-	}
+	c := h.Clone()
 	_, _ = c.Write(strings.Bytes("d", context.temp))
 	if c.(*Digest).Sum32() == h.Sum32() {
 		t.Errorf("a Write to the clone changed the hash")
@@ -88,10 +79,10 @@ func TestNoMemory(t *testing.T) {
 	context.allocator = counting.Allocator()
 	h := New()
 	for i := 0; i < 3; i++ {
-		_, _ = h.Write(data)
+		h.Write(data)
 	}
 	d := h // a copy is a clone
-	_, _ = d.Write(data)
+	d.Write(data)
 	if d.Sum32() == h.Sum32() {
 		t.Errorf("a copy of a hash is not a hash of its own")
 	}

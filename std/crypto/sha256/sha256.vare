@@ -39,7 +39,7 @@ func New224() Digest {
 // Sum256 returns the SHA256 checksum of the data.
 func Sum256(data []byte) [Size]byte {
 	h := New()
-	_, _ = h.Write(data)
+	h.Write(data)
 	var sum [Size]byte
 	sha256.PutSum(&h, sum[:])
 	return sum
@@ -48,7 +48,7 @@ func Sum256(data []byte) [Size]byte {
 // Sum224 returns the SHA224 checksum of the data.
 func Sum224(data []byte) [Size224]byte {
 	h := New224()
-	_, _ = h.Write(data)
+	h.Write(data)
 	var sum [Size224]byte
 	sha256.PutSum(&h, sum[:])
 	return sum

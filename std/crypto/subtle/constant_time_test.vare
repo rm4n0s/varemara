@@ -125,8 +125,8 @@ func TestConstantTimeCopy(t *testing.T) {
 	for range randoms {
 		v := r.Intn(2)
 		n, m := r.Intn(50), r.Intn(50)
-		_, _ = r.Read(x1[:n])
-		_, _ = r.Read(y[:m])
+		r.Read(x1[:n])
+		r.Read(y[:m])
 		x2 = x1
 		got, want := constantTimeCopyWrapper(v, x1[:n], y[:m]), makeCopy(v, x2[:n], y[:m])
 		if !bytes.Equal(got, want) {

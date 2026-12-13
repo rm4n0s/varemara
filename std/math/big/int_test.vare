@@ -23,8 +23,8 @@ func quickCheck(t *testing.T, name string, f func(a, b []byte) bool) {
 	for range 100 {
 		var buf [2][50]byte
 		a, b := buf[0][:r.Intn(51)], buf[1][:r.Intn(51)]
-		_, _ = r.Read(a)
-		_, _ = r.Read(b)
+		r.Read(a)
+		r.Read(b)
 		if !f(a, b) {
 			t.Errorf("%s failed for %x, %x", name, a, b)
 		}

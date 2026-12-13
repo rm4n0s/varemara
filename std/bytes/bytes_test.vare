@@ -1321,11 +1321,11 @@ func TestFuzzReplace(t *testing.T) {
 		}
 		for i := 0; i < len(in); {
 			if n == 0 {
-				_, _ = out.Write(in[i:])
+				out.Write(in[i:])
 				break
 			}
 			if HasPrefix(in[i:], old) {
-				_, _ = out.Write(new)
+				out.Write(new)
 				i += len(old)
 				n--
 				if len(old) != 0 {
@@ -1337,15 +1337,15 @@ func TestFuzzReplace(t *testing.T) {
 			}
 			if len(old) == 0 {
 				_, length := utf8.DecodeRune(in[i:])
-				_, _ = out.Write(in[i : i+length])
+				out.Write(in[i : i+length])
 				i += length
 			} else {
-				_ = out.WriteByte(in[i])
+				out.WriteByte(in[i])
 				i++
 			}
 		}
 		if len(old) == 0 && n != 0 {
-			_, _ = out.Write(new)
+			out.Write(new)
 		}
 	}
 	for _, tt := range ReplaceTests {

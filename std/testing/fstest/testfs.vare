@@ -101,7 +101,7 @@ type fsTester struct {
 // errorf adds an error to the list of errors.
 func (t *fsTester) errorf(format string, args ...any) {
 	if t.count > 0 {
-		_ = t.report.WriteByte('\n')
+		t.report.WriteByte('\n')
 	}
 	t.count++
 	_, _ = fmt.Fprintf(&t.report, format, args...)
@@ -334,7 +334,7 @@ func (t *fsTester) checkGlob(dir string, list []fs.DirEntry) {
 		for _, r := range dir {
 			switch {
 			case r == '/':
-				_ = glob.WriteByte('/')
+				glob.WriteByte('/')
 				i++
 				j = 0
 				continue
@@ -356,7 +356,7 @@ func (t *fsTester) checkGlob(dir string, list []fs.DirEntry) {
 			}
 			j++
 		}
-		_ = glob.WriteByte('/')
+		glob.WriteByte('/')
 	}
 
 	// Test that malformed patterns are detected.

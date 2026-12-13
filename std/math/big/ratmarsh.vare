@@ -17,20 +17,20 @@ import (
 // Varemara does not have.
 
 // AppendText implements the [encoding.TextAppender] interface. It never
-// fails: it has cant because the method of the interface has.
-func (x *Rat) AppendText(b [dynamic]byte) [dynamic]byte cant {
+// fails.
+func (x *Rat) AppendText(b [dynamic]byte) [dynamic]byte {
 	if x.IsInt() {
-		return try x.a.AppendText(b)
+		return x.a.AppendText(b)
 	}
 	return x.marshal(b)
 }
 
 // MarshalText implements the [encoding.TextMarshaler] interface. It
-// never fails: it has cant because the method of the interface has.
+// never fails.
 //
 // Allocates: the bytes are one block of a, which the caller frees with
 // free(b, a).
-func (x *Rat) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+func (x *Rat) MarshalText(a mem.Allocator = context.allocator) []byte {
 	s := x.RatString(a)
 	return bytesAt(unsafe.Pointer(unsafe.StringData(s)), len(s))
 }
