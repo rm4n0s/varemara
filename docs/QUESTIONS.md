@@ -2983,3 +2983,11 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** To say so (SPEC §5.4 and §17.4, `docs/RELEASES.md`): results, the cases that fail and the routes of errors are the same; the functions below a library function and the sizes that it asks an allocator for are not part of that. `testdata/run/25.10-nosimd-routes` asks for the first. I did not make the routes and the sizes equal: each version would then have to allocate as the ported code does, through the same functions.
 
 **If you choose otherwise.** Make each version allocate as its ported code does, and give the two the same names in a route, which the compiler would have to do.
+
+## 226. Go's 10000 levels of nested JSON and the stack of a sanitized build (2026-12-13, review of M25)
+
+**The question.** A program of Varemara has a stack of 8 MB, and `encoding/json` takes values 10000 deep, as Go does, whose stacks grow. Under the address sanitizer the two functions of the decoder that call each other take 600 to 700 bytes a level through clang, which leaves little room. With M25 a test of the package ran out of it with `-sanitize -no-simd`: two wrappers were taken into the recursion (224), and it needed between 8.5 and 9 MB.
+
+**What I chose.** To take the wrappers out, which puts the need back where it was before M25, about 6 to 6.5 MB. No limit and no stack size is changed. A further function taken into the recursion, or a C compiler that lays frames out otherwise, can use up the rest; `TestUnmarshalMaxDepth` then says so.
+
+**If you choose otherwise.** A greater stack for a build with `-sanitize` (the program would have to run `main` on a stack of its own), or a lower depth in the test under a sanitizer, which a test cannot ask about today.
