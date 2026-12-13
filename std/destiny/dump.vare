@@ -135,6 +135,13 @@ func (w *lineWriter) leaf(l *Leaf) {
 	w.str(l.Tag)
 	w.out = append(w.out, `,"Path":`...)
 	w.out = strconv.AppendInt(w.out, int64(l.line.path.index), 10)
+	w.tickAndMetadata(l)
+	w.out = append(w.out, '}')
+}
+
+// tickAndMetadata writes the members Tick and Metadata of a leaf, each
+// left out when there is none.
+func (w *lineWriter) tickAndMetadata(l *Leaf) {
 	if l.Tick != 0 {
 		w.out = append(w.out, `,"Tick":`...)
 		w.out = strconv.AppendInt(w.out, int64(l.Tick), 10)
@@ -159,7 +166,6 @@ func (w *lineWriter) leaf(l *Leaf) {
 		}
 		w.out = append(w.out, '}')
 	}
-	w.out = append(w.out, '}')
 }
 
 // value writes the value under the key of the metadata of the leaf: a

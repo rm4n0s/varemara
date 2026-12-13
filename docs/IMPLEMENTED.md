@@ -3472,3 +3472,23 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`log.AppendError`** writes a whole float as `2`, so an error that goes through a log comes back with an integer there; `Float` reads both. Not changed.
   - **The Go package reads every number as a `float64`**, so an integer beyond 2^53 loses digits there.
   - **A program in a directory named `errors`** cannot import the package: question 270.
+
+## 26.8 A leaf and a tree as JSON, and back
+
+- **Date:** 2026-12-13
+- **Branch:** stack/26.8
+- **Summary:** `tree.Json(a)` writes a tree as the line that `Dump` writes for all of it and frees nothing, `destiny.TreeFromJson(data, a)` makes a tree of one, `leaf.Json(a)` writes one leaf that stands alone and `tree.LeafFromJson(data)` grows it on a tree. What is read is checked and limited; a leaf that is refused leaves the tree as it was. The Go package loads what `tree.Json` writes, and `TreeFromJson` reads the lines of the Go package.
+- **Main files:** `std/destiny/{leafjson.vare,dump.vare,PORT.md}` (`tickAndMetadata` is taken out of `leaf` in `dump.vare`), `std/embed_gen.go`, `testdata/vtest/26.8-json`, `testdata/run/26.8-tree-json`, `internal/destinycompat/{compat_test.go,testdata/varemara-json.txt}`, `docs/SPEC.md` (§10.3), `docs/SIMD.md`, `std/README.md`. Of the two bugs: `std/destiny/{tape.vare,load.vare,json.vare,rawvalue.vare}`, `testdata/vtest/{26.8-ticks,26.8-raw}`.
+- **Tests:** `testdata/vtest/26.8-json` has 13 test functions: a tree with leaves on several paths, a tape and every kind of value, there and back, with the same answers and the same bytes; every leaf sent one by one; a leaf behind and ahead of the tick; each refusal by its route; the limits from both sides; every beginning and many changes of one byte of a leaf and of a tree; no block left under the tracking allocator. The program `26.8-tree-json` sends leaves through a thread. `internal/destinycompat` has the Go package read the line of `tree.Json`, and compare what it reads from its own lines and from the ones that Varemara read and wrote again.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race: not run as a whole, since other agents worked on the machine; without `-race` the packages `docs`, `std`, `cmd/portcheck` and `internal/destinycompat`, and of `internal/e2e` the programs `26.8-tree-json` and `10.*`, the test packages `26.8-*`, `10.*` and `std/destiny`, `TestThreadsHaveTsan` and `TestNoBareCant` · C backend with gcc and clang ✅ · sanitizers ✅ (the thread sanitizer for the program that starts threads) · native backend gives the same ✅
+- **Proof:** none
+- **Two bugs of `destiny` that were there before**, each in a commit of its own with a test that failed without the fix:
+  - *Check the ticks of a recording and replace inputs run by run:* a line with a tape input that repeats very often made `Load` loop over every tick (it did not end in the time of the test), and a negative tick on the tape could crash `Takes`. A tick past 1<<62 or a negative one of the tape is now wrong.
+  - *Write a marked string of a leaf as JSON only when it is one value:* a string of the metadata that began with the mark of a value that metadata cannot hold was written into the line as it was, so that it could add leaves to what the line says.
+- **Deviations and follow-ups:**
+  - **The limits of a tree** are those of an error: question 271.
+  - **`Never()` differs** for an outcome under a name of `branch`: question 272.
+  - **The tick of a leaf** that is ahead moves the tree: question 273.
+  - **`Json` writes no end of line**, and a nil tree is a tree without leaves. A value of the tape that JSON could not hold is left out without an error, since `Json` cannot fail.
+  - **`std/destiny/json.vare`** is not changed for the four new functions, which are in `leafjson.vare`.
+  - **Paths with the same names are one path** of a tree that was read, so a line of the Go package with a path twice is written back with one.

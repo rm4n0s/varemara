@@ -77,7 +77,7 @@ import "embed"
 //go:embed database/sql/closemu.vare database/sql/convert.vare database/sql/ctxutil.vare database/sql/sql.vare
 //go:embed database/sql/driver/driver.vare database/sql/driver/types.vare database/sql/driver/value.vare
 //go:embed database/sql/internal/sql.vare
-//go:embed destiny/ask.vare destiny/draw.vare destiny/dump.vare destiny/filter.vare destiny/grow.vare destiny/json.vare destiny/leaf.vare destiny/load.vare destiny/loaded.vare destiny/path.vare destiny/rawvalue.vare destiny/read.vare destiny/tape.vare destiny/tree.vare
+//go:embed destiny/ask.vare destiny/draw.vare destiny/dump.vare destiny/filter.vare destiny/grow.vare destiny/json.vare destiny/leaf.vare destiny/leafjson.vare destiny/load.vare destiny/loaded.vare destiny/path.vare destiny/rawvalue.vare destiny/read.vare destiny/tape.vare destiny/tree.vare
 //go:embed destiny/cmd/destiny/main.vare
 //go:embed encoding/encoding.vare
 //go:embed encoding/asn1/asn1.vare encoding/asn1/common.vare

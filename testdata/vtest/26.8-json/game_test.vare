@@ -1,0 +1,557 @@
+package game
+
+import (
+	"bytes"
+	"destiny"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// growLeaf and openTree call the two functions that read: the package
+// destiny is no step (SPEC §12.3), so what they can't do is in the route
+// of whoever called them.
+func growLeaf(tree *destiny.Tree, data []byte) *destiny.Leaf cant {
+	return try tree.LeafFromJson(data)
+}
+
+func openTree(data []byte) *destiny.Tree cant {
+	return try destiny.TreeFromJson(data)
+}
+
+// never returns the outcomes of the program that the tree has not.
+func never(tree *destiny.Tree) string {
+	b := make([dynamic]byte, context.temp)
+	for _, r := range tree.NeverIn(context.temp) {
+		b = append(b, string(r)...)
+		b = append(b, ' ')
+	}
+	return strings.FromBytes(b[:], context.temp)
+}
+
+// drawing returns what a tree answers, as one text.
+func drawing(tree *destiny.Tree) string {
+	b := make([dynamic]byte, context.temp)
+	b = append(b, tree.String()...)
+	routes := tree.Routes(context.temp)
+	for _, r := range routes {
+		b = append(b, "\nroute "...)
+		b = append(b, string(r)...)
+	}
+	counts := tree.Counts(context.temp)
+	for _, r := range routes {
+		b = appendCount(b, string(r), counts[r])
+	}
+	found := tree.Find(Orc.Hurt.Damaged, context.temp)
+	b = appendCount(b, "found", len(found))
+	for i := range tree.Len() {
+		l := tree.At(i)
+		b = appendCount(b, l.Tag, l.Tick)
+	}
+	return strings.FromBytes(b[:], context.temp)
+}
+
+func appendCount(b [dynamic]byte, name string, n int) [dynamic]byte {
+	b = append(b, '\n')
+	b = append(b, name...)
+	b = append(b, ' ')
+	for ; n >= 10; n /= 10 {
+		b = append(b, byte('0' + n % 10))
+	}
+	b = append(b, byte('0' + n))
+	return b
+}
+
+func textOf(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), context.temp)
+	for i := range b {
+		b[i] = s[i]
+	}
+	return b
+}
+
+func TestTreeThereAndBack(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	Play(tree)
+	if !tree.HasRoute(route("Running away.Fled")) {
+		t.Errorf("routes: %v", tree.Routes(context.temp))
+	}
+	before := tree.Len()
+	data := tree.Json()
+	defer free(data)
+	if tree.Len() != before {
+		t.Errorf("Json left %d leaves of %d", tree.Len(), before)
+	}
+	back, err := destiny.TreeFromJson(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer back.Free()
+	if got, want := drawing(back), drawing(tree); got != want {
+		t.Errorf("the tree that was read:\n%s\nwant:\n%s", got, want)
+	}
+	// A leaf that was read back has no function but its last step (SPEC
+	// §10.3): the one that grew under a name of branch is not counted for
+	// its function.
+	if got, want := never(tree), "Door.Shut.Shut "; got != want {
+		t.Errorf("Never of the tree: %q, want %q", got, want)
+	}
+	if got, want := never(back), "Door.Shut.Shut flee.Fled "; got != want {
+		t.Errorf("Never of the tree that was read: %q, want %q", got, want)
+	}
+	if back.Len() != before || !back.HasRoute(Play->Orc.Hurt.Damaged) || !back.HasRoute(route("Running away.Fled")) || !back.HasRoute(Play->Door.Open.Opened) || !back.HasRoute(Orc.Hurt.Died) || !back.HasRoute(Play.Over) {
+		t.Errorf("routes of %d leaves: %v", back.Len(), back.Routes(context.temp))
+	}
+	take := back.TakeAt(0)
+	defer take.Free()
+	level := ""
+	input := 0
+	if ok, err := take.ReadStart(&level, context.temp); err != nil || !ok || level != "level one" {
+		t.Errorf("the start is %q, %v, %v", level, ok, err)
+	}
+	if ok, err := take.ReadInput(3, &input, context.temp); err != nil || !ok || input != 1 {
+		t.Errorf("the input of tick 3 is %d, %v, %v", input, ok, err)
+	}
+	again := back.Json()
+	defer free(again)
+	if textOf(again) != textOf(data) {
+		t.Errorf("written again:\n%s\nwant:\n%s", textOf(again), textOf(data))
+	}
+}
+
+// The text is the line that Dump writes, without the end of the line.
+func TestJsonIsTheLineOfDump(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	Play(tree)
+	data := tree.Json()
+	defer free(data)
+	var line bytes.Buffer
+	defer line.Free()
+	if err := tree.Dump(&line); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Concat(context.temp, textOf(data), "\n")
+	if line.String() != want {
+		t.Errorf("Dump wrote:\n%sJson gives:\n%s", line.String(), want)
+	}
+}
+
+func TestEmptyTree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var none *destiny.Tree
+	for _, one := range [2]*destiny.Tree{tree, none} {
+		data := one.Json()
+		defer free(data)
+		if textOf(data) != `{"Paths":[],"Leaves":[]}` {
+			t.Errorf("Json() = %s", textOf(data))
+		}
+		back, err := destiny.TreeFromJson(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer back.Free()
+		if back.Len() != 0 {
+			t.Errorf("%d leaves", back.Len())
+		}
+	}
+}
+
+// Every leaf of a tree sent to a second tree, which then has the routes
+// and the ticks of the first.
+func TestLeavesOneByOne(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	Play(tree)
+	second := destiny.NewTree()
+	defer second.Free()
+	for i := range tree.Len() {
+		data := tree.At(i).Json()
+		defer free(data)
+		leaf, err := second.LeafFromJson(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if leaf != second.At(i) || leaf.Tick != tree.At(i).Tick || leaf.Tag != tree.At(i).Tag {
+			t.Errorf("leaf %d: %s of tick %d", i, leaf.Tag, leaf.Tick)
+		}
+		again := leaf.Json()
+		defer free(again)
+		if textOf(again) != textOf(data) {
+			t.Errorf("leaf %d written again:\n%s\nwant:\n%s", i, textOf(again), textOf(data))
+		}
+	}
+	if got, want := drawing(second), drawing(tree); got != want {
+		t.Errorf("the second tree:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestLeafForm(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	{
+		context.fate = tree
+		var d Door
+		d.Shut()
+		tree.Tick()
+		d.Open(7)
+	}
+	if !tree.HasRoute(Door.Shut.Shut) {
+		t.Errorf("routes: %v", tree.Routes(context.temp))
+	}
+	first := tree.At(0).Json()
+	defer free(first)
+	const shut = `{"Tag":"Shut","StackFrames":[{"FuncName":"TestLeafForm","PackageName":"26.8-json"},{"FuncName":"Shut","StructName":"Door","PackageName":"26.8-json"}]}`
+	if textOf(first) != shut {
+		t.Errorf("Json() = %s, want %s", textOf(first), shut)
+	}
+	second := tree.At(1).Json()
+	defer free(second)
+	const open = `{"Tag":"Opened","Tick":1,"Metadata":{"key":7},"StackFrames":[{"FuncName":"TestLeafForm","PackageName":"26.8-json"},{"FuncName":"Open","StructName":"Door","PackageName":"26.8-json"}]}`
+	if textOf(second) != open {
+		t.Errorf("Json() = %s, want %s", textOf(second), open)
+	}
+}
+
+// A leaf keeps its tick unless the tree is past it, and the tree goes on
+// to that tick.
+func TestTicks(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	const at = `{"Tag":"T","Tick":%,"StackFrames":[{"FuncName":"f"}]}`
+	steps := []struct {
+		tick string
+		want int
+	}{{"5", 5}, {"3", 5}, {"5", 5}, {"0", 5}, {"-9", 5}, {"9", 9}, {"null", 9}}
+	for _, step := range steps {
+		text := strings.Replace(at, "%", step.tick, 1, context.temp)
+		leaf, err := tree.LeafFromJson(bytesOf(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if leaf.Tick != step.want {
+			t.Errorf("a leaf of tick %s has tick %d, want %d", step.tick, leaf.Tick, step.want)
+		}
+	}
+	if n := tree.Tick(); n != 10 {
+		t.Errorf("Tick() = %d, want 10", n)
+	}
+	var none *destiny.Tree
+	leaf, err := none.LeafFromJson(bytesOf(`{"Tag":"T","StackFrames":[{"FuncName":"f"}]}`))
+	if leaf != nil || err != nil {
+		t.Errorf("a nil tree grew %v, %v", leaf, err)
+	}
+}
+
+// What a leaf may have besides, as a line of a recording may.
+func TestLeafRead(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	leaf, err := tree.LeafFromJson(bytesOf(` { "tag" : "T" , "more" : [1] , "Metadata" : { "o" : {"a":[1, null]} , "n" : null , "k" : 1 , "k" : "last" } , "StackFrames" : [ {"FuncName":"Run","StructName":"Job","PackageName":"main"} , null ] } `))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := leaf.String("o"); v != `{"a":[1, null]}` {
+		t.Errorf("o = %q", v)
+	}
+	if v, _ := leaf.String("n"); v != "null" {
+		t.Errorf("n = %q", v)
+	}
+	if v, _ := leaf.String("k"); v != "last" || len(leaf.Keys()) != 3 {
+		t.Errorf("k = %q, keys %v", v, leaf.Keys())
+	}
+	if leaf.Tag != "T" || leaf.TagFunc != "" || string(leaf.Route()) != "Job.Run->.T" {
+		t.Errorf("Tag = %q of %q, route %v", leaf.Tag, leaf.TagFunc, leaf.Route())
+	}
+}
+
+// frames returns a leaf with n steps, and values one with n values.
+func frames(n int) string {
+	return strings.Concat(context.temp, `{"Tag":"T","StackFrames":[`, strings.Repeat(`{"FuncName":"f"},`, n - 1, context.temp), `{"FuncName":"f"}]}`)
+}
+
+func values(n int) string {
+	return strings.Concat(context.temp, `{"Tag":"T","StackFrames":[{"FuncName":"f"}],"Metadata":{`, strings.Repeat(`"k":1,`, n - 1, context.temp), `"k":1}}`)
+}
+
+// long returns text with a space behind it for every byte up to n.
+func long(text string, n int) string {
+	return strings.Concat(context.temp, text, strings.Repeat(" ", n - len(text), context.temp))
+}
+
+func TestLeafRefused(t *testing.T) {
+	const f = `"StackFrames":[{"FuncName":"f"}]`
+	tests := []struct {
+		name string
+		text string
+		why  string
+	}{
+		{"empty", ``, "the text is no JSON object"},
+		{"a list", `[]`, "the text is no JSON object"},
+		{"does not end", `{"Tag":"T"`, "a recording is not JSON"},
+		{"behind the object", `{"Tag":"T"}x`, "something stands behind the object"},
+		{"a NUL behind the object", "{\"Tag\":\"T\"}\x00", "something stands behind the object"},
+		{"no Tag", `{` + f + `}`, "a leaf has no Tag"},
+		{"a Tag that is a number", `{"Tag":1,` + f + `}`, "the Tag is no string"},
+		{"no steps", `{"Tag":"T"}`, "a leaf has no route"},
+		{"steps that are null", `{"Tag":"T","StackFrames":null}`, "a leaf has no route"},
+		{"no step", `{"Tag":"T","StackFrames":[]}`, "a leaf has no route"},
+		{"steps that are no list", `{"Tag":"T","StackFrames":{}}`, "the steps of a path are no list"},
+		{"a step that is a string", `{"Tag":"T","StackFrames":["f"]}`, "a step of a path is no object"},
+		{"a name that is a number", `{"Tag":"T","StackFrames":[{"FuncName":1}]}`, "a name of a recording is no string"},
+		{"a tick that is a string", `{"Tag":"T","Tick":"1",` + f + `}`, "a number of a recording is no number"},
+		{"a tick with a point", `{"Tag":"T","Tick":1.5,` + f + `}`, "a number of a recording is no whole number"},
+		{"a tick too far", `{"Tag":"T","Tick":9223372036854775807,` + f + `}`, "a tick of a recording is out of range"},
+		{"metadata that is a list", `{"Tag":"T","Metadata":[],` + f + `}`, "the metadata of a leaf is no object"},
+		{"a number out of range", `{"Tag":"T","Metadata":{"n":1e999},` + f + `}`, "a number of a recording is out of range"},
+		{"nested too deep", strings.Concat(context.temp, `{"Tag":"T","x":`, strings.Repeat("[", 20000, context.temp), `}`), "a recording is nested too deep"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree := destiny.NewTree()
+			defer tree.Free()
+			leaf, err := growLeaf(tree, bytesOf(tt.text))
+			if !err.HasRoute(growLeaf.Malformed) {
+				t.Fatalf("unexpected failure path: %v", err)
+			}
+			if why, _ := err.String("why"); why != tt.why {
+				t.Errorf("why = %q, want %q", why, tt.why)
+			}
+			if _, ok := err.Int("offset"); !ok {
+				t.Error("no offset")
+			}
+			if leaf != nil || tree.Len() != 0 || tree.Tick() != 1 {
+				t.Error("the tree has something of the text")
+			}
+		})
+	}
+}
+
+func TestLeafTooLarge(t *testing.T) {
+	const one = `{"Tag":"T","StackFrames":[{"FuncName":"f"}]}`
+	tests := []struct {
+		name string
+		text string
+		what string // "" for a text that is read
+	}{
+		{"1024 steps", frames(1024), ""},
+		{"1025 steps", frames(1025), "steps"},
+		{"1024 values", values(1024), ""},
+		{"1025 values", values(1025), "values"},
+		{"1 MB", long(one, 1 << 20), ""},
+		{"more than 1 MB", long(one, 1 << 20 + 1), "text"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree := destiny.NewTree()
+			defer tree.Free()
+			_, err := growLeaf(tree, bytesOf(tt.text))
+			if tt.what == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if !err.HasRoute(growLeaf.TooLarge) {
+				t.Fatalf("unexpected failure path: %v", err)
+			}
+			if what, _ := err.String("what"); what != tt.what {
+				t.Errorf("what = %q, want %q", what, tt.what)
+			}
+		})
+	}
+}
+
+// tree returns a tree of one path with n steps and one leaf with m values.
+func tree(n, m int) string {
+	return strings.Concat(context.temp, `{"Paths":[{"StackFrames":[`, strings.Repeat(`{"FuncName":"f"},`, n - 1, context.temp), `{"FuncName":"f"}]}],"Leaves":[{"Tag":"T","Path":0,"Metadata":{`, strings.Repeat(`"k":1,`, m - 1, context.temp), `"k":1}}]}`)
+}
+
+func TestTreeRefused(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		why  string
+	}{
+		{"empty", ``, "the text is no JSON object"},
+		{"null", `null`, "the text is no JSON object"},
+		{"does not end", `{"Paths":[`, "a recording is not JSON"},
+		{"two lines", "{}\n{}", "something stands behind the object"},
+		{"a NUL behind the object", "{}\x00{", "something stands behind the object"},
+		{"paths that are no list", `{"Paths":1}`, "the paths of a recording are no list"},
+		{"a path that is not there", `{"Leaves":[{"Tag":"T","Path":3}]}`, "a leaf of a recording names a path that its line does not have"},
+		{"a tick too far", `{"Inputs":[{"Tick":-1,"Value":1}]}`, "a tick of a recording is out of range"},
+		{"nested too deep", strings.Concat(context.temp, `{"x":`, strings.Repeat("[", 20000, context.temp), `}`), "a recording is nested too deep"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			back, err := openTree(bytesOf(tt.text))
+			if !err.HasRoute(openTree.Malformed) {
+				t.Fatalf("unexpected failure path: %v", err)
+			}
+			if why, _ := err.String("why"); why != tt.why {
+				t.Errorf("why = %q, want %q", why, tt.why)
+			}
+			if back != nil {
+				t.Error("there is a tree")
+			}
+		})
+	}
+}
+
+func TestTreeTooLarge(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		what string
+	}{
+		{"1024 steps and values", tree(1024, 1024), ""},
+		{"1025 steps", tree(1025, 1), "steps"},
+		{"1025 values", tree(1, 1025), "values"},
+		{"1 MB", long(`{}`, 1 << 20), ""},
+		{"more than 1 MB", long(`{}`, 1 << 20 + 1), "text"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			back, err := openTree(bytesOf(tt.text))
+			if tt.what == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				back.Free()
+				return
+			}
+			if !err.HasRoute(openTree.TooLarge) {
+				t.Fatalf("unexpected failure path: %v", err)
+			}
+			if what, _ := err.String("what"); what != tt.what {
+				t.Errorf("what = %q, want %q", what, tt.what)
+			}
+		})
+	}
+}
+
+// exactly returns the first n bytes of text, with the byte at i changed to
+// c when i is not negative, as a block of a of just that size.
+func exactly(text string, n, i int, c byte, a mem.Allocator) []byte {
+	data := make([]byte, n, a)
+	for k := range data {
+		data[k] = text[k]
+	}
+	if i >= 0 {
+		data[i] = c
+	}
+	return data
+}
+
+// read reads data as a leaf and as a tree, gives data back, and asks what
+// was read everything.
+func read(t *testing.T, data []byte, a mem.Allocator) int {
+	context.allocator = a
+	grown := destiny.NewTree()
+	defer grown.Free()
+	leaf, notLeaf := growLeaf(grown, data)
+	whole, notTree := openTree(data)
+	for i := range data {
+		data[i] = 'X'
+	}
+	free(data, a)
+	read := 0
+	if notLeaf == nil {
+		read++
+		_ = drawing(grown)
+		text := leaf.Json()
+		free(text)
+	} else if !notLeaf.HasRoute(growLeaf.Malformed) {
+		t.Errorf("unexpected failure path: %v", notLeaf)
+	}
+	if notTree == nil {
+		read++
+		defer whole.Free()
+		_ = drawing(whole)
+		takes := whole.Takes()
+		destiny.FreeTakes(takes)
+		text := whole.Json()
+		free(text)
+	} else if !notTree.HasRoute(openTree.Malformed) {
+		t.Errorf("unexpected failure path: %v", notTree)
+	}
+	context.temp.FreeAll()
+	return read
+}
+
+// Every beginning of a text, and every text with one byte of it changed,
+// is an error or is read: nothing else happens, and no block is left.
+func TestHostile(t *testing.T) {
+	const leaf = `{"Tag":"Té","Tick":12,"Metadata":{"a":"\n","b":-1.5e3,"c":true,"d":{"e":[null]},"a":false},"StackFrames":[{"FuncName":"f","StructName":"S","PackageName":"p"},null]}`
+	const whole = `{"Paths":[{"Route":"f","StackFrames":[{"FuncName":"f","PackageName":"p"}]}],"Leaves":[{"Tag":"T","Path":0,"Tick":12,"Metadata":{"a":"\n","d":[{}]}}],"Starts":[{"Tick":1,"Value":{"a":1}}],"Inputs":[{"Tick":1,"Repeat":20,"Value":[1,2]},{"Tick":5,"Value":3}]}`
+	const changes = "{}[]\"\\,: u0-9.e\x00\xff\xc3nt"
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	for _, text := range [2]string{leaf, whole} {
+		taken := 0
+		for n := range len(text) {
+			taken += read(t, exactly(text, n, -1, 0, track), track)
+		}
+		if taken != 0 {
+			t.Errorf("%d beginnings of a text were read", taken)
+		}
+		if n := read(t, exactly(text, len(text), -1, 0, track), track); n == 0 {
+			t.Fatalf("the text was not read: %s", text)
+		}
+		for i := range len(text) {
+			for k := range len(changes) {
+				taken += read(t, exactly(text, len(text), i, changes[k], track), track)
+			}
+		}
+		if taken < 100 {
+			t.Errorf("%d texts were read", taken)
+		}
+	}
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left, %d freed twice", track.Live(), track.DoubleFrees())
+	}
+}
+
+// The texts and the trees go back to their allocator.
+func TestMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	{
+		context.allocator = track
+		t_ := destiny.NewTree()
+		defer t_.Free()
+		Play(t_)
+		blocks := track.Live()
+		data := t_.Json(track)
+		if track.Live() != blocks + 1 {
+			t.Errorf("Json takes %d blocks", track.Live() - blocks)
+		}
+		one := t_.At(0).Json(track)
+		if track.Live() != blocks + 2 {
+			t.Errorf("Leaf.Json takes %d blocks", track.Live() - blocks - 1)
+		}
+		back, err := destiny.TreeFromJson(data, track)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, bad := back.LeafFromJson(one)
+		if bad != nil {
+			t.Fatal(bad)
+		}
+		back.Free()
+		free(data, track)
+		free(one, track)
+		if track.Live() != blocks {
+			t.Errorf("%d blocks more than before", track.Live() - blocks)
+		}
+	}
+	context.temp.FreeAll()
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left, %d freed twice", track.Live(), track.DoubleFrees())
+	}
+}

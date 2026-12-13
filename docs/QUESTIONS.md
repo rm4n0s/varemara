@@ -3403,3 +3403,27 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** Not changed: it is not of this step, and it was so before for every package of the library. The one program of the step that imports `errors` and must not compile is a directory of its own, `testdata/errors/26.7-read`.
 
 **If you choose otherwise.** `internal/build` gives the package of a program without a module a path that no import can have, or `main`.
+
+## 271. The limits of a tree as JSON (2026-12-13, step 26.8)
+
+**The question.** Task 4 of the step gives `TreeFromJson` the limits of step 26.7: 1 MB of text, 1024 steps, 1024 values. For an error that is generous. A leaf of a tree is 60 to 100 bytes of text, so a tree of some ten thousand leaves is past 1 MB: `tree.Json()` writes it, and `TreeFromJson` refuses it. `Load`, which reads the same line from a file, has no limit.
+
+**What I chose.** What the step says. SPEC §10.3 names the limits, and `std/destiny/PORT.md` says that `Load` has none. A program with a larger tree sends the leaves one by one, or reads the line with `tree.Load`.
+
+**If you choose otherwise.** `TreeFromJson` takes a limit of bytes as a parameter, with 1 MB as its default, or has none, as `Load` (then what comes from a stranger is limited by the program that reads it from the connection).
+
+## 272. A leaf under a name of branch, and Never of a tree that was read (2026-12-13, step 26.8)
+
+**The question.** The Tests line of the step says that `TreeFromJson(tree.Json())` answers `Never` as the tree does. A step that `branch` named is `{"FuncName":"Running away"}` in the form of the Go package: it does not say which function called `branch`. `Never()` takes a leaf that was read for the outcome with its name at the function of its last step, so a `Fled` that `flee` grew under `branch("Running away")` is listed as never grown in the tree that was read. `Load` has done so since step 10.7.
+
+**What I chose.** Not changed: the form is the one that the two languages share. SPEC §10.3 says it, and `testdata/vtest/26.8-json` shows the difference.
+
+**If you choose otherwise.** `tickAndMetadata` or the frames write one more key, the function behind a step that `branch` named, which the Go package skips.
+
+## 273. A leaf from another program can move the tick of the tree far ahead (2026-12-13, step 26.8)
+
+**The question.** Task 3 says that a leaf keeps its tick when the tree is not past it, and that the tree moves on to that tick. The sender of the leaf therefore sets the clock of the receiver: one leaf with a large `Tick` puts every later leaf of the tree, and its own, at that tick or after it.
+
+**What I chose.** What the step says, with a bound: a tick past 1<<62 is `Malformed`, so that the ticks can go on. A receiver that does not trust its senders reads `Tick` of the leaf that is returned, or grows each sender's leaves on a tree of its own.
+
+**If you choose otherwise.** `LeafFromJson` gives every leaf the tick of the tree, or takes how far ahead a leaf may be.

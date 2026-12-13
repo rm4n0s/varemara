@@ -1697,6 +1697,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `token` and `read` of a recording pass the insides of strings with `bytescan.QuoteRun`; `sameBytes` is the comparison of the runtime (`bytealg.Equal`). `str`, `path`, `value` and `appendNumber` are `jsonwire` and `internal/strconv`. `copyValue`, `arenaBytes`, `part` and `tape` copy with `copy`.
 - None for the others, which run in tests of a program: `Routes`, `TaggedIn`, `sameValue`, `endsRoute` and `keyIs` compare short names; `draw`, `metadata` and `sortRoutes` sort and place a few entries; `hashSteps` is FNV-1a, each step of which needs the one before; `sortInts`, `searchInts` and `Around` sort and search ticks by halves; `neverGrown` looks through a list of the tags of a program; `skip` and `number` of the reader and `Input` decide at each byte of a short value. `HasRoute` is the matching of the runtime.
+- `overTree`, `count`, `checkMetadata` and `checkFrames` of a tree or a leaf as JSON: none, they walk the members through `member`, `element` and `skip`, which pass the insides of strings with `bytescan.QuoteRun`, and have no loop over bytes of their own.
 
 ### `destiny/cmd/destiny`
 

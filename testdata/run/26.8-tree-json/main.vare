@@ -1,0 +1,149 @@
+// A leaf and a tree as JSON, and back (step 26.8, SPEC §10.3): tree.Json()
+// writes a tree in one call and destiny.TreeFromJson makes one of it;
+// leaf.Json() and tree.LeafFromJson send the leaves of one tree to another
+// one by one. The test of internal/destinycompat hands the lines that are
+// printed here to the Go package github.com/rm4n0s/destiny.
+package main
+
+import (
+	"destiny"
+	"strings"
+	"thread"
+)
+
+type Orc struct {
+	name string
+	hp   int
+}
+
+func (o *Orc) hurt(damage int) grows Damaged, Died {
+	o.hp -= damage
+	grow Damaged(orc: o.name, hp: o.hp, share: 0.5)
+	if o.hp <= 0 {
+		grow Died(orc: o.name, as: Orc.hurt.Died)
+	}
+}
+
+func flee(name string) grows Fled {
+	branch("Running away")
+	grow Fled(orc: name, fast: true)
+}
+
+func battle(tree *destiny.Tree) {
+	context.fate = tree
+	tree.Start("a \"battle\"")
+	var grok Orc = Orc{name: "Grok", hp: 10}
+	for i := range 3 {
+		tree.Input(i > 0)
+		grok.hurt(4)
+		if grok.hp < 5 {
+			flee(grok.name)
+		}
+		tree.Tick()
+	}
+}
+
+func text(data []byte) string {
+	return strings.FromBytes(data, context.temp)
+}
+
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), context.temp)
+	for i := range b {
+		b[i] = s[i]
+	}
+	return b
+}
+
+// openTree and growLeaf call the functions that read: the package destiny
+// is no step, so their tags are in the route of whoever called them.
+func openTree(data []byte) *destiny.Tree cant {
+	return try destiny.TreeFromJson(data)
+}
+
+func growLeaf(tree *destiny.Tree, data []byte) *destiny.Leaf cant {
+	return try tree.LeafFromJson(data)
+}
+
+// A sender hands each leaf of the tree to a receiver as it is, one JSON
+// object at a time.
+type receiver struct {
+	tree *destiny.Tree
+	text []byte
+}
+
+func (r *receiver) Run() cant {
+	_ = try r.tree.LeafFromJson(r.text)
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	battle(tree)
+
+	println("== the tree")
+	data := tree.Json()
+	defer free(data)
+	println(text(data))
+
+	back, err := openTree(data)
+	if err != nil {
+		println(err)
+		return
+	}
+	defer back.Free()
+	println("== read back")
+	println(back.String())
+	println(back.Len(), back.HasRoute(battle->Orc.hurt.Damaged), back.HasRoute(route("Running away.Fled")))
+	again := back.Json()
+	defer free(again)
+	println("written again the same:", text(again) == text(data))
+
+	println("== one leaf")
+	second := destiny.NewTree()
+	defer second.Free()
+	for i := range tree.Len() {
+		one := tree.At(i).Json()
+		defer free(one)
+		if i == 0 {
+			println(text(one))
+		}
+		r := receiver{tree: second, text: one}
+		t, started := thread.Start(r.Run)
+		if started != nil {
+			println(started)
+			return
+		}
+		if failed := t.Join(); failed != nil {
+			println(failed)
+		}
+	}
+	println(second.String())
+
+	// A leaf that is behind the tick of the tree gets the tick of the tree.
+	late, _ := second.LeafFromJson(bytesOf(`{"Tag":"Late","Tick":1,"StackFrames":[{"FuncName":"f"}]}`))
+	early, _ := second.LeafFromJson(bytesOf(`{"Tag":"Early","Tick":9,"StackFrames":[{"FuncName":"f"}]}`))
+	println("ticks:", late.Tick, early.Tick, second.Tick())
+
+	println("== refused")
+	_, bad := openTree(bytesOf(`{"Leaves":[{"Tag":"T"}]}`))
+	why, _ := bad.String("why")
+	println(bad.Tag, bad.HasRoute(openTree.Malformed), why)
+	_, worse := growLeaf(second, bytesOf(`{"Tag":"T"`))
+	at, _ := worse.Int("offset")
+	println(worse.Tag, worse.HasRoute(growLeaf.Malformed), at)
+
+	println("== the lines of the Go package, written by Varemara")
+	for _, line := range goLines {
+		theirs, failed := openTree(bytesOf(line))
+		if failed != nil {
+			why, _ := failed.String("why")
+			println(failed, why)
+			continue
+		}
+		defer theirs.Free()
+		ours := theirs.Json()
+		defer free(ours)
+		println(text(ours))
+	}
+}

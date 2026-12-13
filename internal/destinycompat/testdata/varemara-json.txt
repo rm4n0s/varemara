@@ -1,0 +1,31 @@
+leaves: 6
+next tick: 3
+route: 3 battle->Orc.hurt.Damaged
+route: 2 battle->Running away.Fled
+route: 1 battle->Orc.hurt.Died
+tag: 3 Damaged
+tag: 1 Died
+tag: 2 Fled
+by as: 1 Orc.hurt.Died
+by fast: 2 true
+by hp: 1 -2
+by hp: 1 2
+by hp: 1 6
+by orc: 6 Grok
+by share: 3 0.5
+leaf 0: tick 0 battle->Orc.hurt.Damaged
+leaf 1: tick 1 battle->Orc.hurt.Damaged
+leaf 2: tick 1 battle->Running away.Fled
+leaf 3: tick 2 battle->Orc.hurt.Damaged
+leaf 4: tick 2 battle->Orc.hurt.Died
+leaf 5: tick 2 battle->Running away.Fled
+battle
+├── Orc.hurt
+│   ├── [Damaged] x3
+│   └── [Died] as=Orc.hurt.Died orc=Grok
+└── Running away
+    └── [Fled] x2
+take 0: ticks 0 to 2, start "a \"battle\""
+input 0: false
+input 1: true
+input 2: true

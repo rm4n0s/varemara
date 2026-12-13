@@ -1,0 +1,26 @@
+== the tree
+{"Paths":[{"Route":"battle-\u003eOrc.hurt","StackFrames":[{"FuncName":"battle","PackageName":"main"},{"FuncName":"hurt","StructName":"Orc","PackageName":"main"}]},{"Route":"battle-\u003eRunning away","StackFrames":[{"FuncName":"battle","PackageName":"main"},{"FuncName":"Running away"}]}],"Leaves":[{"Tag":"Damaged","Path":0,"Metadata":{"hp":6,"orc":"Grok","share":0.5}},{"Tag":"Damaged","Path":0,"Tick":1,"Metadata":{"hp":2,"orc":"Grok","share":0.5}},{"Tag":"Fled","Path":1,"Tick":1,"Metadata":{"fast":true,"orc":"Grok"}},{"Tag":"Damaged","Path":0,"Tick":2,"Metadata":{"hp":-2,"orc":"Grok","share":0.5}},{"Tag":"Died","Path":0,"Tick":2,"Metadata":{"as":"Orc.hurt.Died","orc":"Grok"}},{"Tag":"Fled","Path":1,"Tick":2,"Metadata":{"fast":true,"orc":"Grok"}}],"Starts":[{"Value":"a \"battle\""}],"Inputs":[{"Value":false},{"Tick":1,"Repeat":1,"Value":true}]}
+== read back
+battle
+├── Orc.hurt
+│   ├── [Damaged] x3
+│   └── [Died] as=Orc.hurt.Died orc=Grok
+└── Running away
+    └── [Fled] x2
+6 true true
+written again the same: true
+== one leaf
+{"Tag":"Damaged","Metadata":{"hp":6,"orc":"Grok","share":0.5},"StackFrames":[{"FuncName":"battle","PackageName":"main"},{"FuncName":"hurt","StructName":"Orc","PackageName":"main"}]}
+battle
+├── Orc.hurt
+│   ├── [Damaged] x3
+│   └── [Died] as=Orc.hurt.Died orc=Grok
+└── Running away
+    └── [Fled] x2
+ticks: 2 9 10
+== refused
+TreeFromJson.Malformed true a leaf of a recording names a path that its line does not have
+Tree.LeafFromJson.Malformed true 10
+== the lines of the Go package, written by Varemara
+{"Paths":[{"Route":"zoo.night-\u003eNorth-\u003eLions \u0026 \u003cTigers\u003e","StackFrames":[{"FuncName":"night","StructName":"zoo","PackageName":"main"},{"FuncName":"North"},{"FuncName":"Lions \u0026 \u003cTigers\u003e"}]},{"Route":"zoo.night-\u003ezoo.night.func1","StackFrames":[{"FuncName":"night","StructName":"zoo","PackageName":"main"},{"FuncName":"night.func1","StructName":"zoo","PackageName":"main"}]},{"Route":"zoo.night-\u003eSouth","StackFrames":[{"FuncName":"night","StructName":"zoo","PackageName":"main"},{"FuncName":"South"}]}],"Leaves":[{"Tag":"Counted","Path":0,"Metadata":{"animals":3,"fed":true}},{"Tag":"Startled","Path":1,"Metadata":{"at":{"Col":9,"Row":0},"by":"a \"keeper\"","loud":0}},{"Tag":"Counted","Path":0,"Tick":1,"Metadata":{"animals":4,"fed":false}},{"Tag":"Startled","Path":1,"Tick":1,"Metadata":{"at":{"Col":9,"Row":1},"by":"a \"keeper\"","loud":2.5}},{"Tag":"Escaped","Path":2,"Tick":1,"Metadata":{"big":1152921504606846976,"far":1e+21,"ids":[4,5],"none":0,"seen":null,"small":1e-7,"species":"ostrich\tй","weight":0.1}},{"Tag":"Counted","Path":0,"Tick":2,"Metadata":{"animals":5,"fed":true}},{"Tag":"Startled","Path":1,"Tick":2,"Metadata":{"at":{"Col":9,"Row":2},"by":"a \"keeper\"","loud":5}}]}
+{"Paths":[{"Route":"walk.Step-\u003ewalk.move","StackFrames":[{"FuncName":"Step","StructName":"walk","PackageName":"main"},{"FuncName":"move","StructName":"walk","PackageName":"main"}]},{"Route":"walk.Step-\u003ewalk.jump","StackFrames":[{"FuncName":"Step","StructName":"walk","PackageName":"main"},{"FuncName":"jump","StructName":"walk","PackageName":"main"}]}],"Leaves":[{"Tag":"Crossed","Path":0,"Tick":1,"Metadata":{"at":1}},{"Tag":"Crossed","Path":0,"Tick":3,"Metadata":{"at":1}},{"Tag":"Crossed","Path":0,"Tick":4,"Metadata":{"at":2}},{"Tag":"Crossed","Path":0,"Tick":5,"Metadata":{"at":3}},{"Tag":"Jumped","Path":1,"Tick":5,"Metadata":{"jumps":1}}],"Starts":[{"Tick":2,"Value":{"Level":"pier","Seed":7,"Slip":0.25}}],"Inputs":[{"Repeat":4,"Value":{"Move":0.5,"Seats":null}},{"Tick":5,"Value":{"Move":0.5,"Jump":true,"Seats":null}},{"Tick":6,"Value":{"Move":0.5,"Seats":null}}]}

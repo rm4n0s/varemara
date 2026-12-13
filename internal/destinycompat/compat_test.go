@@ -63,7 +63,10 @@ func golden(t *testing.T, name string, got []byte) {
 // The same holds for a recording with a tape (step 10.8): go-walk.destiny
 // is the Go package's, and testdata/run/10.8-tape writes the same walk
 // in Varemara, whose takes, start values and inputs the Go package
-// reads as it reads its own.
+// reads as it reads its own. And for a tree as JSON by one call (step
+// 26.8), testdata/run/26.8-tree-json: the Go package reads the line that
+// tree.Json writes, and the lines of the Go package that the program
+// reads with TreeFromJson and writes again mean the same to it.
 func TestRecordings(t *testing.T) {
 	root := filepath.Join("..", "..")
 	if _, err := os.Stat(filepath.Join(root, "reference", "destiny", "go.mod")); err != nil {
@@ -170,6 +173,53 @@ func TestRecordings(t *testing.T) {
 		}
 		if !bytes.Equal(tape(got), tape(walk)) {
 			t.Errorf("the tape of the recording of Varemara:%s\nwant that of the Go package:%s", tape(got), tape(walk))
+		}
+	})
+
+	t.Run("the Go package reads a tree as JSON, and Varemara one of the Go package", func(t *testing.T) {
+		program := filepath.Join(root, "testdata", "run", "26.8-tree-json")
+		out, err := os.ReadFile(filepath.Join(program, "want.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(out), "\n")
+		// after returns the n lines of the output that follow the heading.
+		after := func(heading string, n int) []string {
+			for i, line := range lines {
+				if line == heading && i+n < len(lines) {
+					return lines[i+1 : i+1+n]
+				}
+			}
+			t.Fatalf("the output of the program has no %d lines after %q", n, heading)
+			return nil
+		}
+		read := func(line string) []byte {
+			path := filepath.Join(t.TempDir(), "line.destiny")
+			if err := os.WriteFile(path, []byte(line+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return gen(t, "read", path)
+		}
+		golden(t, "varemara-json.txt", read(after("== the tree", 1)[0]))
+
+		given, err := os.ReadFile(filepath.Join(program, "go_lines.vare"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := []string{"go-zoo.destiny", "go-walk.destiny"}
+		ours := after("== the lines of the Go package, written by Varemara", len(names))
+		for i, name := range names {
+			recording, err := os.ReadFile(filepath.Join(compat, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			line, _, _ := strings.Cut(string(recording), "\n")
+			if !bytes.Contains(given, []byte("`"+line+"`")) {
+				t.Errorf("go_lines.vare does not have the first line of %s", name)
+			}
+			if theirs, again := read(line), read(ours[i]); !bytes.Equal(again, theirs) {
+				t.Errorf("the line of %s that Varemara read and wrote again:\n%s\nwant what the Go package reads from its own:\n%s", name, again, theirs)
+			}
 		}
 	})
 }

@@ -13,7 +13,7 @@ The package is built up over the steps of milestone M10. This file lists what is
 - **The functions of the package are no steps** (`//vare:nostep`), as those of `thread` and `sync`.
 - **A tick is checked.** A line of a recording that names a tick past 1<<62, or a negative one on the tape, is wrong, and `FromJson` leaves out what names one; an input that replaces the inputs of earlier ticks does so run by run, where the library goes tick by tick. A text from outside cannot make the reading take longer than its length.
 
-## Here (steps 10.1 to 10.9)
+## Here (steps 10.1 to 10.9, and 26.8)
 
 | Library | Here |
 |---|---|
@@ -59,6 +59,7 @@ The package is built up over the steps of milestone M10. This file lists what is
 | `Divergence.Tick`, `Missing`, `Extra []string` | the same; `Missing` and `Extra` are `[]route` |
 | `StartJson`, `InputJson`, `TreeJson.Starts`, `TreeJson.Inputs` | the same fields with the same names |
 | | `(*Tree).Free()`, which the library has no need of |
+| | `(*Tree).Json(a)`, `destiny.TreeFromJson(data, a)`, `(*Leaf).Json(a)`, `(*Tree).LeafFromJson(data)`: Varemara's own (step 26.8, below) |
 
 Paths are stored once (`path.vare`): the steps of a leaf are looked up in a table of the tree by a hash of the functions and of the names that `branch` gave, and a leaf holds the address of its path. The library does the same with the program counters of the call stack (`path.go`).
 
@@ -113,6 +114,15 @@ Ported from `tape.go`: the starts of the takes and the runs of equal inputs, eac
 - **In the file** the tape is `"Starts"` and `"Inputs"` of a line, each left out when it is empty, with `Tick` and `Repeat` left out when zero, as the library's `omitempty` does. `Load` takes them from any line, and a later line replaces the input of a tick, as there. Both directions are held to the Go package by `testdata/vtest/10.7-compat` and `internal/destinycompat`.
 - **`Sequels`** does not cross the start of a take (`ask.vare`), as in the library.
 
+### A tree and a leaf as JSON (`leafjson.vare`)
+
+Varemara's own (step 26.8, SPEC §10.3): the library has `ToJson` and `FromJson`, and leaves the text to `encoding/json`. The form is that of its `TreeJson`, so that the Go package loads the line that `tree.Json` writes, and `TreeFromJson` reads a line of the Go package (`internal/destinycompat`, `testdata/run/26.8-tree-json`).
+
+- **The writer is that of `Dump`** (`line`, `tickAndMetadata`, `frame`), without the end of the line, and `Json` frees nothing. The text of one leaf is a `LeafJson` with `Tag` first and `StackFrames` where the `Path` of a line stands.
+- **The reader is that of `Load`.** `TreeFromJson` reads the text as one line. Paths with the same names are one path of the tree, so a line of the Go package that has a path twice (two places of one function) is written back with one; its routes and its leaves are the same.
+- **The limits** (SPEC §9.8): 1 MB of text, 1024 steps in a path and 1024 values in a leaf, counted before a tree is made. `Load` has none, since a file is the program's own.
+- **A leaf is checked whole before the tree gets any of it** (`leafText`, `checkMetadata`, `checkFrames`), so a text that is refused leaves the tree as it was, its tables of names included.
+
 ## The command
 
 The library's command, `cmd/destiny`, is the program `std/destiny/cmd/destiny` (step 19.15), which `varemara destiny` builds and runs. It has a `PORT.md` of its own.
@@ -152,6 +162,8 @@ The functions of this package whose work is a loop over bytes (SPEC §17.4). Wha
 - `(*lineWriter).tape` in `dump.vare`: copies the JSON of each value into the line.
 - `runtime.MarkOutcome`, which the questions call while a ledger is open: compares the end of the route with the name of the tag, and looks for the tag in the list of the package, a loop over addresses. It runs in tests only.
 
+- `overTree`, `count`, `checkMetadata` and `checkFrames` in `leafjson.vare`: walk the members of a text through `member`, `element` and `skip` of `load.vare`.
+
 Growing a leaf otherwise copies a few words and the bytes of its strings with the runtime's `memMove`, and `Leaf.HasRoute` is the runtime's matching of a route (`std/runtime/match.vare`, listed with the runtime in step 25.2).
 
 ## Tests
@@ -172,8 +184,11 @@ The package is no step of a route, so its tests are packages of their own, each 
 | `testdata/vtest/10.8-tape` | 21 | `tape_test.go` (21 of 21) |
 | `testdata/vtest/10.9-fork` | 8 | `fork_test.go` (8 of 8) |
 | `testdata/vtest/10.9-ledger` | 7 | written for step 10.9: the ledger of outcomes, which fails for the four of ten that no test asks for by a route |
+| `testdata/vtest/26.8-json` | 13 | written for step 26.8: a tree and a leaf as JSON and back, what is refused, hostile texts, the memory |
+| `testdata/vtest/26.8-ticks` | 4 | the ticks of a recording that are out of range, and inputs that replace long runs |
+| `testdata/vtest/26.8-raw` | 1 | a string that starts with the mark of a value that metadata cannot hold |
 
-The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never`, `10.7-recording`, `10.8-tape` and `10.8-replay` show the same as text, and `examples/outcomes` is a whole small game: a grid, a behaviour tree named with `branch`, an event that opens a door a tick later, a tape, and a replay.
+The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never`, `10.7-recording`, `10.8-tape`, `10.8-replay` and `26.8-tree-json` show the same as text, and `examples/outcomes` is a whole small game: a grid, a behaviour tree named with `branch`, an event that opens a door a tick later, a tape, and a replay.
 
 Every test file of the library is ported now, but `bench_test.go` (benchmarks come with `testing.B`, SPEC P37) and what the tables of the `PORT.md` files leave out: a handle of `Branch`. `internal/destinycompat` is the test in Go that the Go package and this one read each other's recordings.
 

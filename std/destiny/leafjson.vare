@@ -1,0 +1,423 @@
+package destiny
+
+import (
+	"internal/strconv"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// A tree and a leaf as JSON by one call, and made again by another (SPEC
+// §10.3), so that one program sends its leaves to another. The text is
+// written by the writer of Dump (dump.vare), and read by the reader of
+// Load (load.vare), with the limits of an error that is read (SPEC §9.8):
+// it may come from anywhere.
+
+// The limits of what is read (SPEC §9.8).
+const (
+	maxText   = 1 << 20
+	maxSteps  = 1024
+	maxValues = 1024
+)
+
+// Json returns the tree as one object of JSON: the line that Dump writes
+// for all that the tree holds, its leaves and its tape, without the end of
+// the line. The tree keeps them: Json frees nothing of it. A nil tree is
+// a tree without leaves. Allocates: the text is one block of a, which the
+// caller frees with free(data, a).
+//
+// A value of the tape that JSON could not hold is not on it; Dump says so.
+func (t *Tree) Json(a mem.Allocator = context.allocator) []byte {
+	context.fate = nil // the allocator must not grow on the tree that is read
+	var w lineWriter
+	if t == nil {
+		w.out = make([dynamic]byte, 0, 32, a)
+		w.out = append(w.out, `{"Paths":[],"Leaves":[]}`...)
+		return w.out[:]
+	}
+	t.dumping.Lock()
+	defer t.dumping.Unlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	w.out = make([dynamic]byte, 0, 64*len(t.leaves)+256, a)
+	w.keys = make([dynamic]string, 0, 8, t.alloc)
+	t.line(&w, t.leaves[:], &t.tape)
+	free(w.keys)
+	return w.out[:len(w.out)-1]
+}
+
+// TreeFromJson makes a tree of one object of JSON, a line that Json or
+// Dump wrote, or one of the Go package github.com/rm4n0s/destiny: what
+// Load makes of a file with that one line. Allocates: the tree is memory
+// of a, which the caller frees with Free.
+//
+// TreeFromJson can't read a text that is no JSON or no such line
+// (Malformed, with the place in the text under "offset" and what was wrong
+// under "why"), or one with more than 1 MB of text, a path of more than
+// 1024 steps or a leaf with more than 1024 values (TooLarge, with "what").
+// There is no tree then.
+func TreeFromJson(data []byte, a mem.Allocator = context.allocator) *Tree cant Malformed, TooLarge {
+	context.fate = nil
+	if len(data) > maxText {
+		fail TooLarge("a tree as JSON has too much text", what: "text", bytes: len(data))
+	}
+	var r lineReader
+	r.data = data
+	over := ""
+	if r.one() {
+		over = r.overTree()
+	}
+	if over != "" {
+		fail TooLarge("a tree as JSON has a path with too many steps or a leaf with too many values", what: over)
+	}
+	if r.bad {
+		fail Malformed("the text is no tree as JSON", offset: r.at, why: r.why)
+	}
+	t := NewTree(a)
+	r.start(t)
+	r.tree()
+	if !r.bad {
+		r.record()
+	}
+	r.end()
+	if r.bad {
+		t.Free()
+		fail Malformed("the text is no tree as JSON", offset: r.at, why: r.why)
+	}
+	return t
+}
+
+// Json returns the leaf as one object of JSON that stands alone: its Tag,
+// its Tick, its Metadata and the StackFrames of its route from the root of
+// its tree, as Dump writes them; a tick 0 and metadata without a key are
+// left out. LeafFromJson grows it on another tree. Allocates: the text is
+// one block of a, which the caller frees with free(data, a).
+func (l *Leaf) Json(a mem.Allocator = context.allocator) []byte {
+	context.fate = nil
+	var w lineWriter
+	w.out = make([dynamic]byte, 0, 256, a)
+	w.keys = make([dynamic]string, 0, 8, a)
+	w.out = append(w.out, `{"Tag":`...)
+	w.str(l.Tag)
+	w.tickAndMetadata(l)
+	w.out = append(w.out, `,"StackFrames":[`...)
+	steps := l.line.path.steps
+	for i := range steps {
+		if i > 0 {
+			w.out = append(w.out, ',')
+		}
+		w.frame(&steps[i])
+	}
+	w.out = append(w.out, "]}"...)
+	free(w.keys)
+	return w.out[:]
+}
+
+// LeafFromJson grows on the tree the leaf that data is, one object of
+// JSON as Leaf.Json writes it, and returns it: it belongs to the tree. It
+// is kept as a leaf of a recording is, with steps and a tag that are
+// names, so that every question of the tree finds it. It keeps its tick
+// when the tree is not past it, and the tree goes on to that tick;
+// otherwise it gets the tick of the tree, since the ticks of a tree never
+// go back. A nil tree grows nothing, and the leaf is nil.
+//
+// LeafFromJson can't read a text that is no JSON or no such leaf, a leaf
+// without a Tag or without a step included (Malformed, with "offset" and
+// "why"), or one with more than 1 MB of text, more than 1024 steps or more
+// than 1024 values (TooLarge, with "what"). The tree is then as before:
+// all of the text is checked before anything of it goes into the tree.
+func (t *Tree) LeafFromJson(data []byte) *Leaf cant Malformed, TooLarge {
+	context.fate = nil
+	if len(data) > maxText {
+		fail TooLarge("a leaf as JSON has too much text", what: "text", bytes: len(data))
+	}
+	var r lineReader
+	r.data = data
+	var m leafText
+	if r.one() {
+		r.leafText(&m)
+	}
+	if r.bad {
+		fail Malformed("the text is no leaf as JSON", offset: r.at, why: r.why)
+	}
+	if m.steps > maxSteps {
+		fail TooLarge("a leaf as JSON has too many steps", what: "steps", steps: m.steps)
+	}
+	if m.values > maxValues {
+		fail TooLarge("a leaf as JSON has too many values", what: "values", values: m.values)
+	}
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	r.start(t)
+	l := r.grown(&m)
+	r.end()
+	t.mu.Unlock()
+	return l
+}
+
+// A leafText says where the members of a leaf stand in its text, -1 for
+// one that is not there, and how much it has.
+type leafText struct {
+	tag, metadata, frames int
+	tick                  int
+	steps, values         int
+}
+
+// one checks that the text is one object of JSON with nothing behind it.
+func (r *lineReader) one() bool {
+	if r.peek() != '{' {
+		r.wrong("the text is no JSON object")
+		return false
+	}
+	r.skip(0)
+	r.peek()
+	if !r.bad && r.at < len(r.data) {
+		r.wrong("something stands behind the object")
+	}
+	return !r.bad
+}
+
+// openObject passes the brace of the object that the reader, at the start
+// of a value that was checked, stands at.
+func (r *lineReader) openObject() bool { return r.peek() == '{' && r.eat('{') }
+
+// overTree returns "steps" when a path of the tree that the text is has
+// more than maxSteps of them, "values" when a leaf has more than
+// maxValues, and "" otherwise. The text was checked to be JSON; what has
+// another form than a tree is left for the reading to find.
+func (r *lineReader) overTree() string {
+	r.at = 0
+	r.openObject()
+	first := true
+	for {
+		key, ok := r.member(&first)
+		if !ok {
+			return ""
+		}
+		var name string
+		switch {
+		case keyIs(key, "Paths"):
+			name = "StackFrames"
+		case keyIs(key, "Leaves"):
+			name = "Metadata"
+		}
+		if name == "" || r.peek() != '[' {
+			r.skip(0)
+			continue
+		}
+		r.eat('[')
+		element := true
+		for r.element(&element) {
+			if !r.openObject() {
+				r.skip(0)
+				continue
+			}
+			one := true
+			for {
+				inner, more := r.member(&one)
+				if !more {
+					break
+				}
+				switch {
+				case !keyIs(inner, name):
+					r.skip(0)
+				case name == "StackFrames":
+					if r.count() > maxSteps {
+						return "steps"
+					}
+				default:
+					if r.count() > maxValues {
+						return "values"
+					}
+				}
+			}
+		}
+	}
+}
+
+// count passes a value that was checked and returns how many elements or
+// members it has, 0 when it is no array and no object.
+func (r *lineReader) count() int {
+	n := 0
+	switch r.peek() {
+	case '[':
+		r.at++
+		first := true
+		for r.element(&first) {
+			r.skip(0)
+			n++
+		}
+	case '{':
+		r.at++
+		first := true
+		for {
+			if _, ok := r.member(&first); !ok {
+				break
+			}
+			r.skip(0)
+			n++
+		}
+	default:
+		r.skip(0)
+	}
+	return n
+}
+
+// leafText checks the kinds of the members of the leaf that the text is,
+// and notes where they stand: all that could be wrong with it, so that
+// grown cannot fail. Of two members with one name the last one counts.
+func (r *lineReader) leafText(m *leafText) {
+	m.tag, m.metadata, m.frames = -1, -1, -1
+	r.at = 0
+	r.openObject()
+	first := true
+	for !r.bad {
+		key, ok := r.member(&first)
+		if !ok {
+			break
+		}
+		r.peek()
+		switch {
+		case keyIs(key, "Tag"):
+			m.tag = r.at
+		case keyIs(key, "Metadata"):
+			m.metadata = r.at
+		case keyIs(key, "StackFrames"):
+			m.frames = r.at
+		case keyIs(key, "Tick"):
+			m.tick = r.integer()
+			if m.tick > maxTick {
+				r.wrong(farTick)
+			}
+			continue
+		}
+		r.skip(0)
+	}
+	if r.bad {
+		return
+	}
+	if m.tag < 0 {
+		r.at = 0
+		r.wrong("a leaf has no Tag")
+		return
+	}
+	r.at = m.tag
+	if r.peek() != '"' {
+		r.wrong("the Tag is no string")
+		return
+	}
+	if m.metadata >= 0 {
+		r.at = m.metadata
+		r.checkMetadata(m)
+	}
+	if r.bad {
+		return
+	}
+	if m.frames >= 0 {
+		r.at = m.frames
+		r.checkFrames(m)
+	}
+	if !r.bad && m.steps == 0 {
+		r.wrong("a leaf has no route")
+	}
+}
+
+// checkMetadata checks the Metadata of a leaf, an object or null, and
+// counts its values.
+func (r *lineReader) checkMetadata(m *leafText) {
+	if r.peek() == 'n' {
+		return
+	}
+	if !r.openObject() {
+		r.wrong("the metadata of a leaf is no object")
+		return
+	}
+	first := true
+	for !r.bad {
+		if _, ok := r.member(&first); !ok {
+			return
+		}
+		m.values++
+		if c := r.peek(); c != '-' && (c < '0' || c > '9') {
+			r.skip(0)
+			continue
+		}
+		num := r.number()
+		if _, err := strconv.ParseFloat(unsafe.String(&num[0], len(num)), 64); err != 0 {
+			r.wrong("a number of a recording is out of range")
+		}
+	}
+}
+
+// checkFrames checks the StackFrames of a leaf, an array of objects and
+// nulls whose names are strings, or null, and counts its steps.
+func (r *lineReader) checkFrames(m *leafText) {
+	if r.peek() == 'n' {
+		return
+	}
+	if !r.eat('[') {
+		r.wrong("the steps of a path are no list")
+		return
+	}
+	first := true
+	for !r.bad && r.element(&first) {
+		m.steps++
+		switch r.peek() {
+		case 'n':
+			r.skip(0)
+		case '{':
+			r.at++
+			one := true
+			for !r.bad {
+				key, ok := r.member(&one)
+				if !ok {
+					break
+				}
+				name := keyIs(key, "FuncName") || keyIs(key, "StructName") || keyIs(key, "PackageName")
+				if c := r.peek(); name && c != '"' && c != 'n' {
+					r.wrong("a name of a recording is no string")
+				}
+				r.skip(0)
+			}
+		default:
+			r.wrong("a step of a path is no object")
+		}
+	}
+}
+
+// grown puts the leaf that was checked on the tree of the reader. The
+// mutex is held.
+func (r *lineReader) grown(m *leafText) *Leaf {
+	t := r.t
+	// The steps first: reading them gives back the strings that were
+	// written out before.
+	r.at = m.frames
+	r.frames()
+	p := t.loadedPath(r.steps[:])
+	r.at = m.tag
+	name := r.text()
+	r.metas = r.metas[:0]
+	r.texts = r.texts[:0]
+	if m.metadata >= 0 {
+		r.at = m.metadata
+		r.metadata()
+	}
+	// The strings do not move any more: a Meta gets the address of its own.
+	for i := range r.metas {
+		if meta := &r.metas[i]; meta.Kind == runtime.MetaString {
+			meta.Bits = stringBits(&r.texts[int(meta.Bits)])
+		}
+	}
+	var metas *runtime.Meta
+	if len(r.metas) > 0 {
+		metas = &r.metas[0]
+	}
+	tick := m.tick
+	if tick < t.tick {
+		tick = t.tick
+	}
+	t.addLoaded(p, name, tick, metas, len(r.metas))
+	return t.leaves[len(t.leaves)-1]
+}
