@@ -225,3 +225,29 @@ func needCC(t *testing.T, names ...string) {
 		t.Skip("no C compiler is installed: gcc or clang is needed for this test")
 	}
 }
+
+// TestCFilesOfTests builds and runs the tests of a package with a file of C:
+// the package main of the test program stands in the same directory, and the
+// file is compiled once.
+func TestCFilesOfTests(t *testing.T) {
+	needCC(t)
+	dir := t.TempDir()
+	write(t, dir, "vare.mod", "module example.com/two\n")
+	write(t, dir, "two.c", "int two(void) { return 2; }\n")
+	write(t, dir, "two.vare", "package two\n\n//vare:extern\nfunc two() int32\n")
+	write(t, dir, "two_test.vare", "package two\n\nimport \"testing\"\n\nfunc TestTwo(t *testing.T) {\n\tif two() != 2 {\n\t\tt.Error(two())\n\t}\n}\n")
+	for _, backend := range []string{BackendNative, BackendC} {
+		bin := filepath.Join(t.TempDir(), "tests")
+		res, err := Build(Options{Dir: dir, Output: bin, Backend: backend, Test: true})
+		if err != nil {
+			t.Fatalf("%s: %v", backend, err)
+		}
+		if res.Diags.Len() != 0 {
+			t.Fatalf("%s: diagnostics:\n%s", backend, diagnostics(t, res.Set, res.Diags))
+		}
+		out, err := exec.Command("timeout", "-k", "5", "60", bin).CombinedOutput()
+		if err != nil || string(out) != "PASS\nok  \texample.com/two\n" {
+			t.Errorf("%s: %v\n%s", backend, err, out)
+		}
+	}
+}

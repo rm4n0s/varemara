@@ -18,14 +18,18 @@ import (
 
 // cFiles returns the files of C of the packages of the program, in the
 // order of the packages. A package that is one source file has none, and
-// neither has one of the standard library.
+// neither has one of the standard library. Each file is listed once: in a
+// test program the package main stands in the directory of the package
+// under test.
 func cFiles(pkgs []*Package) ([]string, error) {
 	var files []string
+	seen := map[string]bool{}
 	for _, p := range pkgs {
 		dir, ok := sourceDir(p)
-		if !ok {
+		if !ok || seen[dir] {
 			continue
 		}
+		seen[dir] = true
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", dir)
