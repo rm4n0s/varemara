@@ -3347,3 +3347,20 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The memory of the methods** and what it costs: `docs/QUESTIONS.md` 243.
   - **A method that panics** ends the program, as before; a method with `cant` is not taken for a `String` method (SPEC §6), so none fails.
 
+
+## M53 review
+
+- **Date:** 2026-12-13
+- **Branch:** stack/M53review
+- **Summary:** The review of the milestone found an error that a variable of a package did not move, a panic that the notes did not prepare a Go programmer for, two forms of a returned view that compiled, and small things of the notes and comments. Each was reproduced, or read in the code, before it was changed. None was answered instead of fixed; what the review asks of the language is question 244.
+- **Fixed, with the test:**
+  - `var last error = byName["a"]` outside a function, and the same with a field, an element of a dynamic array and `var e, ok = m[k]`, left the error in its place too: freeing both was a use after free (SPEC §9.6). The values of the variables of a package are lowered with the moves of a declaration in a function (`testdata/run/53.1-package-move`, which fails without the fix in every variant).
+  - `m := map[string]int{}; add(m)` panics since step 53.2, since the empty literal is nil. No behaviour changes: the release notes, `docs/GUIDE.md` and the new rule M9 of `docs/AI_GUIDE.md`, whose code `go test ./docs` compiles, say to use `make` (`docs/QUESTIONS.md` 244).
+  - `return (&a)[:]` and `return (&[3]int{1, 2, 3})[:]` compiled: they are reported with the two messages there are (four rows of `TestReturnedAddress`, which fail without the fix, and `testdata/errors/53.7-view.vare`; SPEC §11.2; `docs/QUESTIONS.md` 240).
+  - The release notes said that `net.Buffers.WriteTo` to a file takes what went out from its buffers. That holds for a file that is given itself, which has a test now (`TestBuffersWriteToFile` of `net`); behind a `bufio.Writer` the count is of the writer below (`docs/QUESTIONS.md` 239).
+  - Text: the comments of `WriteTo` of `bytes.Reader` and `strings.Reader` and of `bufio.Writer.Flush` no longer say that a failed write has no count; a sentence of `zip.Writer.CreateHeader` is whole; the release notes say that the scanning functions of `fmt` take `context.temp`, and that a method with a pointer receiver on a map type still makes a map that is lost on a nil parameter (`docs/QUESTIONS.md` 234).
+- **Tests:** named with each fix above. No test cases ported.
+- **Checks:** gofmt ✅ · go vet ✅ and golangci-lint ✅ (`internal/types`, `internal/lower`) · `go test` of `docs`, `std` and `internal/{lower,types,cgen,routes,native,build}` ✅, without `-race` · `TestNoBareCant` ✅ · every program of `testdata/run` and `examples` natively and with gcc under the sanitizers ✅ · `testdata/run/53.1-package-move` in every variant ✅ · `varemara test` of `net`, `bytes`, `strings`, `bufio` and `archive/zip` natively and through gcc and clang, plain, with `-sanitize` and with `-release` ✅ · of every package of `std` with tests natively ✅ (135)
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **The whole `go test ./...` was not run** by this review's fixes; the full run of the tests is made beside them.
