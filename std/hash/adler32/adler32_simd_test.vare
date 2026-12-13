@@ -8,6 +8,37 @@ import (
 
 // The versions with vectors against Go's loop (SPEC §17.4).
 
+// updateGeneric is Go's body of update as it was ported: the reference of
+// the versions with vectors.
+func updateGeneric(d Digest, p []byte) Digest {
+	s1, s2 := uint32(d&0xffff), uint32(d>>16)
+	for len(p) > 0 {
+		var q []byte
+		if len(p) > nmax {
+			p, q = p[:nmax], p[nmax:]
+		}
+		for len(p) >= 4 {
+			s1 += uint32(p[0])
+			s2 += s1
+			s1 += uint32(p[1])
+			s2 += s1
+			s1 += uint32(p[2])
+			s2 += s1
+			s1 += uint32(p[3])
+			s2 += s1
+			p = p[4:]
+		}
+		for _, x := range p {
+			s1 += uint32(x)
+			s2 += s1
+		}
+		s1 %= mod
+		s2 %= mod
+		p = q
+	}
+	return Digest(s2<<16 | s1)
+}
+
 // seeded is the checksum of data from a state that the byte c gives, so that
 // both sums start at many values, those above mod among them, which
 // UnmarshalBinary can set.

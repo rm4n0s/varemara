@@ -13,20 +13,14 @@ import (
 // hasAVX2 is asked once, when the program starts (SPEC §17.4).
 var hasAVX2 = cpu.Has(cpu.AVX2)
 
-// Add p to the running checksum d.
-//
-// From 128 bytes on the data is taken in blocks with vectors, of 16 bytes here
-// or, from 256 bytes on and with AVX2, of 32. The blocks of 16 are written
-// here: a call of their own costs a fifth of the time at 64 bytes with gcc.
+// updateSIMD is update for 128 bytes and more: the data is taken in blocks
+// with vectors, of 16 bytes here or, from 256 bytes on and with AVX2, of 32.
 //
 // They go in chunks of 16 at most. A chunk keeps a column of sums for every
 // place in a block, those of even and of odd places in two vectors of 16 bits:
 // a column of 16 bytes times its weight, 16 at most, fits. before is the sum of
 // the bytes in front of each block of the chunk.
-func update(d Digest, p []byte) Digest {
-	if !simd.Enabled() || len(p) < 128 {
-		return updateGeneric(d, p)
-	}
+func updateSIMD(d Digest, p []byte) Digest {
 	if len(p) >= 256 && hasAVX2 {
 		return updateAVX2(d, p)
 	}

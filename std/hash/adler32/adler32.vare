@@ -19,6 +19,7 @@ import (
 	"hash"
 	"internal/byteorder"
 	"mem"
+	"simd"
 )
 
 const (
@@ -125,8 +126,15 @@ func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
 	return r
 }
 
-// updateGeneric is Go's body of update, in adler32_simd.vare.
-func updateGeneric(d Digest, p []byte) Digest {
+// Add p to the running checksum d.
+//
+// From 128 bytes on it is taken with vectors, in adler32_simd.vare. Below that
+// Go's loop runs here: in a function of its own it cost a call, which doubled
+// the time of 8 bytes through clang.
+func update(d Digest, p []byte) Digest {
+	if simd.Enabled() && len(p) >= 128 {
+		return updateSIMD(d, p)
+	}
 	s1, s2 := uint32(d&0xffff), uint32(d>>16)
 	for len(p) > 0 {
 		var q []byte

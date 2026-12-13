@@ -40,7 +40,7 @@ Nothing.
 
 ## SIMD
 
-Go has no assembly for this package. The versions with vectors are in `adler32_simd.vare`; Go's loop stays in `adler32.vare` as `updateGeneric`, which `-no-simd` and data of less than 128 bytes run. They are written from the two sums themselves: after a block of n bytes `s1` has grown by their sum, and `s2` by n times the `s1` from before and by each byte times its distance from the end of the block. Measured in `docs/SIMD.md`.
+Go has no assembly for this package. The versions with vectors are in `adler32_simd.vare`; Go's loop stays in `update`, in `adler32.vare`, which runs it with `-no-simd` and for data of less than 128 bytes, and has a copy of its own in `adler32_simd_test.vare` as `updateGeneric`, the reference of the test. They are written from the two sums themselves: after a block of n bytes `s1` has grown by their sum, and `s2` by n times the `s1` from before and by each byte times its distance from the end of the block. Measured in `docs/SIMD.md`.
 
 | Function | With vectors |
 |---|---|
