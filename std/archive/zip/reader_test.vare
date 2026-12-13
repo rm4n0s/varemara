@@ -1276,16 +1276,27 @@ func TestFSWalk(t *testing.T) {
 			}
 			defer func() { _ = z.Close() }()
 			files := make([dynamic]string, context.temp)
-			err = fs.WalkDir(z, ".", func(path string, d fs.DirEntry) bool cant {
+			sawErr := false
+			err = fs.WalkDir(z, ".", func(path string, d fs.DirEntry, err error) bool cant {
+				if err != nil {
+					if !test.wantErr {
+						t.Errorf("%s: %v", path, err)
+					} else if err.Tag != openDir.ReadDir.Duplicate {
+						t.Errorf("%s: %v, want Duplicate", path, err)
+					}
+					sawErr = true
+					return true
+				}
 				files = append(files, cat(path))
 				return true
 			})
-			if test.wantErr {
-				if err == nil || err.Tag != openDir.ReadDir.Duplicate {
-					t.Errorf("fs.WalkDir error: %v, want Duplicate", err)
-				}
-			} else if err != nil {
+			if err != nil {
 				t.Errorf("fs.WalkDir error: %v", err)
+			}
+			if test.wantErr && !sawErr {
+				t.Error("succeeded but want error")
+			} else if !test.wantErr && sawErr {
+				t.Error("unexpected error")
 			}
 			if test.want != nil && !slices.Equal(files[:], test.want) {
 				t.Errorf("got %v want %v", files[:], test.want)
@@ -1322,15 +1333,18 @@ func TestFSWalkBadFile(t *testing.T) {
 	}
 	defer zr.Free()
 	count := 0
-	err = fs.WalkDir(zr, ".", func(p string, d fs.DirEntry) bool cant {
+	err = fs.WalkDir(zr, ".", func(p string, d fs.DirEntry, err error) bool cant Repeat {
 		count++
+		if count > 2 { // once for directory read, once for the error
+			fail Repeat("repeated call to path")
+		}
+		if err != nil {
+			fail err.Clone()
+		}
 		return true
 	})
 	if err == nil || err.Tag != openDir.ReadDir.InvalidName {
 		t.Fatalf("got %v, expected error from invalid file name", err)
-	}
-	if count != 1 { // the directory itself
-		t.Fatalf("%d calls of the function", count)
 	}
 }
 

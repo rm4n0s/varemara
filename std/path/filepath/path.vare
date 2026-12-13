@@ -341,28 +341,47 @@ func Rel(basePath, targPath string, a mem.Allocator = context.allocator) string 
 // parent directory). If the function fails,
 // Walk stops entirely and fails with that error.
 //
-// In Go the function has a third parameter, err, with the error of the
-// [os.Lstat] or of the reading of a directory that the walk could not do,
-// and decides how to go on. Here such an error ends the walk: Walk fails
-// with it.
-type WalkFunc func(path string, info fs.FileInfo) bool cant
+// The err argument is nil in an ordinary call. Otherwise it is an error of
+// the walk about path, and Walk will not walk into that directory; the
+// function decides how to go on. Walk calls it with an error in two cases.
+//
+// If [os.Lstat] on the root directory or a directory or file in the tree
+// fails, Walk calls the function with path set to that path, info set to
+// the zero FileInfo and err set to the error. For a path below the root the
+// walk goes on with what comes next, whatever the function returns.
+//
+// If the names of a directory cannot be read, Walk calls the function with
+// path set to the directory's path, info set to an [fs.FileInfo] describing
+// the directory and err set to the error of [os.ReadDir].
+//
+// The error is lent to the function (SPEC §9.6): the walk holds it and frees
+// it when the function has returned. To end the walk with it, the function
+// fails with a copy, fail err.Clone().
+type WalkFunc func(path string, info fs.FileInfo, err error) bool cant
 
 // walkDir recursively descends path, calling walkDirFn.
 // It returns false when the directory that path is in is to be skipped:
 // a file for which the function returned false.
 func walkDir(path string, d fs.DirEntry, walkDirFn fs.WalkDirFunc) bool cant {
-	more := try walkDirFn(path, d)
-	if !more || !d.IsDir() {
-		if !more && d.IsDir() {
-			// Successfully skipped directory.
-			return true
-		}
+	more := try walkDirFn(path, d, nil)
+	if !d.IsDir() {
 		return more
+	}
+	if !more {
+		// Successfully skipped directory.
+		return true
 	}
 
 	// The list is memory of context.allocator, freed when the directory
 	// is done.
-	dirs := try os.ReadDir(path)
+	dirs, err := os.ReadDir(path)
+	if err != nil {
+		// Second call, to report ReadDir error. There is no list: what
+		// comes next is what follows the directory, whatever the
+		// function says.
+		_ = try walkDirFn(path, d, err)
+		return true
+	}
 	defer free(dirs)
 
 	for _, d1 := range dirs {
@@ -380,24 +399,31 @@ func walkDir(path string, d fs.DirEntry, walkDirFn fs.WalkDirFunc) bool cant {
 // It returns false when the function returned false for path.
 func walk(path string, info fs.FileInfo, walkFn WalkFunc) bool cant {
 	if !info.IsDir() {
-		return try walkFn(path, info)
+		return try walkFn(path, info, nil)
 	}
 
-	more := try walkFn(path, info)
-	if !more {
-		// walkFn wants walk to skip this directory.
-		return false
-	}
-	// Go reads the names (readDirNames) before it calls walkFn, to hand
-	// it the error. The entries are memory of context.allocator, freed
-	// when the directory is done.
-	names := try os.ReadDir(path)
+	// Go reads the names (readDirNames) before it calls walkFn, to hand it
+	// the error. The entries are memory of context.allocator, freed when the
+	// directory is done.
+	names, err := os.ReadDir(path)
 	defer free(names)
+	more := try walkFn(path, info, err)
+	// If err is not nil, walk cannot walk into this directory. And walkFn
+	// may want walk to skip it.
+	if err != nil || !more {
+		return more
+	}
 
 	for _, name := range names {
 		filename := Join(path, name.Name())
 		defer strings.Free(filename)
-		fileInfo := try os.Lstat(filename)
+		fileInfo, err := os.Lstat(filename)
+		if err != nil {
+			// As in Go, a walk goes on after a file that it cannot
+			// describe also when the function returns false.
+			_ = try walkFn(filename, fileInfo, err)
+			continue
+		}
 		more := try walk(filename, fileInfo, walkFn)
 		if !more && !fileInfo.IsDir() {
 			return false
@@ -409,9 +435,9 @@ func walk(path string, info fs.FileInfo, walkFn WalkFunc) bool cant {
 // WalkDir walks the file tree rooted at root, calling fn for each file or
 // directory in the tree, including root.
 //
-// An error that arises visiting a file or a directory ends the walk:
-// WalkDir fails with the error of [os.Lstat] for root, of [os.ReadDir]
-// for a directory, or of fn. See the [fs.WalkDirFunc] documentation.
+// All errors that arise visiting files and directories are handed to fn:
+// see the [fs.WalkDirFunc] documentation for details. WalkDir fails only
+// when fn fails.
 //
 // The files are walked in lexical order, which makes the output deterministic
 // but requires WalkDir to read an entire directory into memory before proceeding
@@ -422,16 +448,20 @@ func walk(path string, info fs.FileInfo, walkFn WalkFunc) bool cant {
 // WalkDir calls fn with paths that use the separator character appropriate
 // for the operating system.
 func WalkDir(root string, fn fs.WalkDirFunc) cant {
-	info := try os.Lstat(root)
+	info, err := os.Lstat(root)
+	if err != nil {
+		_ = try fn(root, fs.DirEntry{}, err)
+		return
+	}
 	_ = try walkDir(root, fs.FileInfoToDirEntry(&info), fn)
 }
 
 // Walk walks the file tree rooted at root, calling fn for each file or
 // directory in the tree, including root.
 //
-// An error that arises visiting a file or a directory ends the walk:
-// Walk fails with the error of [os.Lstat], of [os.ReadDir] or of fn.
-// See the [WalkFunc] documentation.
+// All errors that arise visiting files and directories are handed to fn:
+// see the [WalkFunc] documentation for details. Walk fails only when fn
+// fails.
 //
 // The files are walked in lexical order, which makes the output deterministic
 // but requires Walk to read an entire directory into memory before proceeding
@@ -442,7 +472,11 @@ func WalkDir(root string, fn fs.WalkDirFunc) cant {
 // Walk is less efficient than [WalkDir], introduced in Go 1.16,
 // which avoids calling os.Lstat on every visited file or directory.
 func Walk(root string, fn WalkFunc) cant {
-	info := try os.Lstat(root)
+	info, err := os.Lstat(root)
+	if err != nil {
+		_ = try fn(root, info, err)
+		return
+	}
 	_ = try walk(root, info, fn)
 }
 

@@ -10,25 +10,44 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 ## Changed
 
-**The function of a walk returns a bool and gets no error.** In Go a `WalkFunc` is `func(path string, info fs.FileInfo, err error) error` and an `fs.WalkDirFunc` is `func(path string, d fs.DirEntry, err error) error`; the error that it returns is `nil` to go on, `SkipDir` to skip a directory, `SkipAll` to end the walk, or any other error, which ends the walk and is what `Walk` returns. Here (step 11.16 of the plan):
+**The function of a walk returns a bool.** In Go a `WalkFunc` is `func(path string, info fs.FileInfo, err error) error` and an `fs.WalkDirFunc` is `func(path string, d fs.DirEntry, err error) error`; the error that it returns is `nil` to go on, `SkipDir` to skip a directory, `SkipAll` to end the walk, or any other error, which ends the walk and is what `Walk` returns. Here (steps 11.16 and 53.6 of the plan):
 
 | Go | Here |
 |---|---|
-| `type WalkFunc func(path string, info fs.FileInfo, err error) error` | `type WalkFunc func(path string, info fs.FileInfo) bool cant` |
-| `fs.WalkDirFunc`, `func(path string, d fs.DirEntry, err error) error` | `fs.WalkDirFunc`, `func(path string, d fs.DirEntry) bool cant` (a type of this package until step 19.10) |
+| `type WalkFunc func(path string, info fs.FileInfo, err error) error` | `type WalkFunc func(path string, info fs.FileInfo, err error) bool cant` |
+| `fs.WalkDirFunc`, `func(path string, d fs.DirEntry, err error) error` | `fs.WalkDirFunc`, `func(path string, d fs.DirEntry, err error) bool cant` (a type of this package until step 19.10) |
 | `func Walk(root string, fn WalkFunc) error` | `func Walk(root string, fn WalkFunc) cant` |
 | `func WalkDir(root string, fn fs.WalkDirFunc) error` | `func WalkDir(root string, fn fs.WalkDirFunc) cant` |
 | `return nil` | `return true` |
 | `return filepath.SkipDir` | `return false`: the directory is skipped, or for a file the rest of its directory |
 | `return filepath.SkipAll` | the function fails with a tag of its own, which the caller of the walk finds in the error (`err.Tag.Name`, or its route) |
 | `return err` | the function fails: `fail`, or `try` in front of what it calls |
-| the parameter `err`: the error of `os.Lstat` for a file, or of the reading of a directory, which the function may ignore | no such parameter: the error ends the walk, which fails with it (the tags of `os.Lstat` and `os.ReadDir`, passed on) |
+| the parameter `err`: the error of `os.Lstat` for the root or for a file, or of the reading of a directory, which the function decides about | the same (the tags of `os.Lstat` and `os.ReadDir`), in the same calls and the same order. The error is **lent** to the function (SPEC §9.6): the walk holds it and frees it when the function has returned |
 
-So a walk cannot go past a directory that it cannot read, unless its function knows the directory and returns false for it before the walk reads it (`WalkDir` calls the function first). `docs/QUESTIONS.md` 66 has the other form, with the error as a third parameter.
+The function may read the error. `fail err` is a diagnostic, as for every parameter of the type `error`; a function that ends the walk with it fails with a copy, and the walk fails with the tag and the route of that error:
 
+```go
+err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) bool cant {
+	if err != nil {
+		if err.Tag == os.OpenFile.Permission {
+			return false // a directory that may not be read: skip it, and go on
+		}
+		fail err.Clone() // any other error ends the walk
+	}
+	println(path)
+	return true
+})
+```
+
+A function that has no use for the error ends the walk with it: `if err != nil { fail err.Clone() }` as its first statement.
+
+- *What the calls with an error are.* `WalkDir` calls the function for a directory with a nil error and reads the directory then; when the reading fails, it calls it a second time for the same directory, with the error, and true and false both go on with what comes after the directory. `Walk` reads the names of a directory before it calls the function for it, and hands it the error of that reading in that one call; it also hands over the error of the `os.Lstat` of a file, and goes on whatever the function returns. A root that `os.Lstat` cannot describe is one call, and the walk then returns without a failure unless the function fails.
+- *The zero value where Go has nil.* For a root that cannot be described `d` is the zero `fs.DirEntry`, and for a file that cannot be described `info` is the zero `fs.FileInfo`: their names are empty, where the methods of Go's nil would panic.
+- *Nothing below a directory that could not be read is visited.* Go's `os.ReadDir` can return entries beside its error, which Go's walk goes through when the function returns nil; the reading here gives a list or fails.
 - *The path that the function gets is memory of the walk*, freed when the function returns; a function keeps `strings.Clone(path)`. The `fs.DirEntry` of `WalkDir` is gone with the list of its directory in the same way, and the name of the `fs.FileInfo` of `Walk` is a part of the path.
-- *`Walk` calls its function for a directory before it reads the directory*; Go reads the names first, to hand the error to the function. Without that parameter the order cannot be seen. It reads with `os.ReadDir` (sorted), where Go has `readDirNames` over `File.Readdirnames`.
-- *Go's variable `lstat`*, which a test replaces, is not here: `Walk` calls `os.Lstat`.
+- *`Walk` reads the names of a directory with `os.ReadDir`* (sorted), where Go has `readDirNames` over `File.Readdirnames`.
+- *Go's variable `lstat`*, which a test replaces, is not here: `Walk` calls `os.Lstat`. So `TestWalkFileError` has its files in a directory that may be read and not searched, which the system refuses to describe: `Walk` hands the `Permission` of `os.Lstat` to the function for each of the two and goes on, and `WalkDir`, which does not ask about the files, visits them all.
+- *The tests that take away permissions* (`TestWalk`, `TestWalkDir`, `TestWalkUnreadable`, `TestWalkFileError`, `TestIssue51617`) ask for a user that is not root: for root they say so and stop there, where Go skips, since `testing` has no `Skip` yet.
 
 **The other signatures:**
 
@@ -74,7 +93,7 @@ Go's files `path_windows.go`, `path_plan9.go`, `symlink_windows.go` and `symlink
 | "EvalSymlinks: too many links" | the tag `TooManyLinks` of `EvalSymlinks`, with the same message, after 255 links | `path`, as it was given |
 | the errors of `os.Lstat` and `os.Readlink` from `EvalSymlinks` | their tags, passed on: `os.IsNotExist(err)` for a link to nothing | as there |
 | the error of `os.Getwd` from `Abs` | the tags of `os.Getwd`, passed on | as there |
-| the errors that a walk hands to its function | the tags of `os.Lstat`, `os.ReadDir` (`os.OpenFile`, `os.File.ReadDir`) and of the function, passed on by `Walk` and `WalkDir` | as there |
+| the errors that a walk hands to its function, and the ones that it returns | handed over: the tags of `os.Lstat` and `os.ReadDir` (`os.OpenFile`, `os.File.ReadDir`). `Walk` and `WalkDir` fail with the error of their function only, passed on | as there |
 
 ## Memory
 
@@ -105,7 +124,7 @@ What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 ## Tests
 
-41 tests: 33 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, and 2 for memory. Go's tests take a directory from `t.TempDir` and go into it with `t.Chdir`; here a test makes its directory with `os.MkdirTemp`, removes it with `os.RemoveAll`, and goes back to the directory where it started. The tests of permissions need a user that is not root.
+43 tests: 33 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, 2 for memory, and `TestWalkUnreadable` and `TestWalkRootError`. Go's tests take a directory from `t.TempDir` and go into it with `t.Chdir`; here a test makes its directory with `os.MkdirTemp`, removes it with `os.RemoveAll`, and goes back to the directory where it started. The tests of permissions need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -116,15 +135,12 @@ What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 Tests that changed with the function of a walk:
 
-- `TestWalk` and `TestWalkDir`: the walk without errors is Go's. In Go's second part two directories lose their permissions, the function gets the two errors and the walk goes on, or stops when the function returns the error. Here the walk fails at the first of the two, with the `Permission` of `os.OpenFile` and the path of that directory, and the test asks which files were visited before.
 - `TestWalkSkipAllOnFile`: the function fails with its tag `SkipAll` where Go's returns the error `SkipAll`, and the test asks that the walk ended with that tag and visited nothing after.
-- `TestWalkFileError`: Go puts a function that fails in place of `os.Lstat`. Here the files are in a directory that may be read and not searched, so that the system refuses to describe them: `Walk` fails with the `Permission` of `os.Lstat`, and `WalkDir`, which does not ask about the files, visits them all.
-- `TestIssue51617`: Go's function returns `SkipDir` when it is handed the error of the directory that cannot be read. Here it returns false for that directory by its name, and a second walk without that fails.
 - `TestBug3486` walks the directory `unicode` of Go's source in Go, and a directory of the test with `utf16` and `utf8` here. `TestGlob` and `TestNonWindowsGlobEscape` run in the directory of the package in Go, where `match.go` is, and in a directory of the test with that file here.
 - `TestClean`: Go asks that `Clean` of a clean path allocates nothing; here that every call is one block.
 - `TestVolumeName` has Go's table for Windows only, and returns at once elsewhere; here it asks for "" for five paths.
 - `TestGlob` also asks, beyond Go's, that the matches are all there and sorted.
 
-Added: `memory_test.vare` with `TestMemory` (every function that returns new memory, with the allocator of the context, each result freed the way its comment says; `Glob` with a bad pattern at both places where it is found; the two walks) and `TestNoMemory` (the functions that return a part of their argument, counted with `mem.NewFailing(-1)`). Every tag is asserted by its route, which `varemara test` asks for: `Match.BadPattern` in `TestMatch`, `Glob.BadPattern` in `TestGlobError` and `TestCVE202230632`, `Rel.CantMakeRelative` in `TestRel`, `Localize.InvalidPath` in `TestLocalize`.
+Added: `memory_test.vare` with `TestMemory` (every function that returns new memory, with the allocator of the context, each result freed the way its comment says; `Glob` with a bad pattern at both places where it is found; the two walks) and `TestNoMemory` (the functions that return a part of their argument, counted with `mem.NewFailing(-1)`). Two more tests are of this port, in `path_test.vare`: `TestWalkUnreadable` (a tree with a directory without permissions: every other file is visited by both walks) and `TestWalkRootError` (a root that is not there). Every tag is asserted by its route, which `varemara test` asks for: `Match.BadPattern` in `TestMatch`, `Glob.BadPattern` in `TestGlobError` and `TestCVE202230632`, `Rel.CantMakeRelative` in `TestRel`, `Localize.InvalidPath` in `TestLocalize`.
 
 The tests run under the tracking allocator: no leak. The program `testdata/run/11.16-path` prints the 88 lines that the same program prints in Go: the cases of Go's examples of `path` and of this package, and a tree that is walked both ways and globbed.

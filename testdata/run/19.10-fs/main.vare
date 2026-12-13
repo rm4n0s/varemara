@@ -27,7 +27,10 @@ func text(b []byte) string { return strings.FromBytes(b, context.temp) }
 
 // show prints what a program asks a file system for.
 func show(fsys fs.FS) cant {
-	try fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry) bool cant {
+	try fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
 		info := try d.Info()
 		size := info.Size()
 		if d.IsDir() {

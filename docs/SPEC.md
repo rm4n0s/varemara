@@ -2806,21 +2806,7 @@ The rule of the language is in §6, for generic code in §5.3 (P65), for the cal
 The rule is now in §17.1, the row of a value and an error together.
 
 ### 26.4 The function of a walk (O46, step 53.6)
-```go
-err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) bool cant {
-	if err != nil {
-		if err.Tag == os.OpenFile.Permission {
-			return false // a directory that may not be read: skip it, and go on
-		}
-		fail err.Clone() // any other error ends the walk
-	}
-	println(path)
-	return true
-})
-```
-- `fs.WalkDirFunc` is `func(path string, d DirEntry, err error) bool cant`, and `filepath.WalkFunc` is `func(path string, info fs.FileInfo, err error) bool cant`. `fs.WalkDir`, `filepath.WalkDir` and `filepath.Walk` hand an error of the walk itself (a directory that cannot be read, a file that cannot be described) to the function, where they ended with it before.
-- The function returns true to go on and false to skip, as before; a function that fails ends the walk.
-- The error is lent (§9.6): the walk holds it. A function that ends the walk with it fails with `err.Clone()`.
+The rule is now in `std/io/fs/PORT.md` and `std/path/filepath/PORT.md`.
 
 ### 26.5 A view of a stack that is gone (O50, step 53.7)
 ```go

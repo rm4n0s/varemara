@@ -297,7 +297,10 @@ func TestWalkSymlinkRoot(t *testing.T) {
 	for _, root := range []string{link, abslink, linklink} {
 		for _, slash := range []bool{false, true} {
 			walked := make([dynamic]string, context.temp)
-			visit := func(path string, _ fs.FileInfo) bool cant {
+			visit := func(path string, _ fs.FileInfo, err error) bool cant {
+				if err != nil {
+					fail err.Clone()
+				}
 				walked = append(walked, Clean(path, context.temp))
 				return true
 			}
@@ -324,7 +327,10 @@ func TestWalkSymlink(t *testing.T) {
 	defer removeAll(t, tmpDir)
 	symlink(t, tmpDir, simpleJoin(tmpDir, "link"))
 	visited := make([dynamic]string, context.temp)
-	err := Walk(tmpDir, func(path string, _ fs.FileInfo) bool cant {
+	err := Walk(tmpDir, func(path string, _ fs.FileInfo, err error) bool cant {
+		if err != nil {
+			t.Fatal(err)
+		}
 		visited = append(visited, try Rel(tmpDir, path, context.temp))
 		return true
 	})

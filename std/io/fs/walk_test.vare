@@ -1,0 +1,122 @@
+package fs
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The tests of this file are not in Go: the calls that WalkDir makes for an
+// error of the walk, with a file system that says which of its directories
+// cannot be read. Go's tests of walk.go take their files from testing/fstest
+// and from os, which import this package: they are in
+// std/testing/fstest/iofs_test.vare.
+
+// locked has the directory "a" with the file "a/x", the directory "bad",
+// which cannot be read, and the file "c". It has no root when gone is set.
+type locked struct {
+	gone bool
+}
+
+func (l locked) Open(name string, a mem.Allocator = context.allocator) File cant NotExist {
+	fail NotExist("file does not exist", op: "open", path: name)
+}
+
+func (l locked) Stat(name string) FileInfo cant NotExist {
+	if l.gone || name != "." {
+		fail NotExist("file does not exist", op: "stat", path: name)
+	}
+	return NewFileInfo(".", 0, ModeDir|0555, time.Time{}, nil)
+}
+
+func (l locked) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Permission {
+	switch name {
+	case ".":
+		list := make([]DirEntry, 3, a)
+		list[0] = NewDirEntry("a", ModeDir, "", nil, nil)
+		list[1] = NewDirEntry("bad", ModeDir, "", nil, nil)
+		list[2] = NewDirEntry("c", 0, "", nil, nil)
+		return list
+	case "a":
+		list := make([]DirEntry, 1, a)
+		list[0] = NewDirEntry("x", 0, "", nil, nil)
+		return list
+	}
+	fail Permission("permission denied", op: "readdir", path: name)
+}
+
+// TestWalkDirReadError: the function is called for a directory before it is
+// read, and a second time with the error of the reading. True and false both
+// go on with what comes after the directory; false at the first call avoids
+// the reading.
+func TestWalkDirReadError(t *testing.T) {
+	for _, test := range []struct {
+		first, second bool // what the function says about "bad"
+		want          string
+	}{
+		{true, true, ". a a/x bad bad:Permission c "},
+		{true, false, ". a a/x bad bad:Permission c "},
+		{false, true, ". a a/x bad c "},
+	} {
+		saw := make([dynamic]string, 0, 8, context.temp)
+		err := WalkDir(locked{}, ".", func(path string, d DirEntry, err error) bool cant {
+			if err == nil {
+				saw = append(saw, strings.Concat(context.temp, path, " "))
+				if path == "bad" {
+					return test.first
+				}
+				return true
+			}
+			if err.Tag != locked.ReadDir.Permission || path != "bad" || d.Name() != "bad" || !d.IsDir() {
+				t.Errorf("the walk handed %v for %q, the entry %q", err, path, d.Name())
+			}
+			saw = append(saw, strings.Concat(context.temp, path, ":", err.Tag.Name, " "))
+			return test.second
+		})
+		got := strings.Join(saw[:], "", context.temp)
+		if err != nil || got != test.want {
+			t.Errorf("first %t, second %t: the walk saw %q, %v; want %q", test.first, test.second, got, err, test.want)
+		}
+	}
+
+	// A function that fails with a copy ends the walk with the tag and the
+	// route of the reading.
+	calls := 0
+	err := WalkDir(locked{}, ".", func(path string, d DirEntry, err error) bool cant {
+		calls++
+		if err != nil {
+			fail err.Clone()
+		}
+		return true
+	})
+	if err == nil || err.Tag != locked.ReadDir.Permission || !err.HasRoute(ReadDir->locked.ReadDir.Permission) || calls != 5 {
+		t.Errorf("after %d calls the walk ended with %v", calls, err)
+	}
+}
+
+// TestWalkDirRootError: a root that Stat cannot describe is one call, with
+// the zero DirEntry and the error, and the walk fails only when the function
+// does.
+func TestWalkDirRootError(t *testing.T) {
+	calls := 0
+	err := WalkDir(locked{gone: true}, ".", func(path string, d DirEntry, err error) bool cant {
+		calls++
+		if path != "." || d.Name() != "" || d.IsDir() || err == nil || err.Tag != locked.Stat.NotExist {
+			t.Errorf("the walk handed %v for %q, the entry %q", err, path, d.Name())
+		}
+		return true
+	})
+	if err != nil || calls != 1 {
+		t.Errorf("after %d calls the walk ended with %v", calls, err)
+	}
+	err = WalkDir(locked{gone: true}, ".", func(path string, d DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
+		return true
+	})
+	if err == nil || err.Tag != locked.Stat.NotExist || !err.HasRoute(Stat->locked.Stat.NotExist) {
+		t.Errorf("the walk ended with %v", err)
+	}
+}

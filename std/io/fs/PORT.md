@@ -12,7 +12,7 @@ The package has the interfaces of a file system (`FS`, `File`, `ReadDirFile`, an
 
 **A `File` is freed by its `Close`.** `Open` allocates it, and nothing of it is used after `Close`, which is called once. (In Go a second `Close` fails with `ErrClosed`.) The name of the `FileInfo` that `File.Stat` returns may be in the file, so it may be gone then too.
 
-**The function of a walk returns a bool and gets no error**, as the ones of `path/filepath` since step 11.16 (`std/path/filepath/PORT.md`, `docs/QUESTIONS.md` 66): false is `SkipDir`, a failure of its own ends the walk, and a directory that cannot be read ends it with the error of `ReadDir`. `filepath.WalkDir` takes this `WalkDirFunc`.
+**The function of a walk returns a bool** and gets Go's three parameters, as the ones of `path/filepath` (`std/path/filepath/PORT.md`, which has the table of what stands for Go's `return`, and an example): false is `SkipDir`, and a failure of the function ends the walk. An error of the walk itself is handed to the function, lent (SPEC §9.6): the walk holds it, and a function that ends the walk with it fails with `err.Clone()`. `WalkDir` calls the function for a directory with a nil error and reads the directory then; when the reading fails, it calls it a second time for the same directory, with the error of `ReadDir`, and true and false both go on with what comes after the directory. When the `Stat` of the root fails, the function is called once, with the zero `DirEntry` and the error, and `WalkDir` returns without a failure unless the function fails. Nothing below a directory that could not be read is visited: Go's `ReadDir` can return entries beside its error, which Go's walk goes through; the one here gives a list or fails. `filepath.WalkDir` takes this `WalkDirFunc`.
 
 | Go | Here | Why |
 |---|---|---|
@@ -21,7 +21,7 @@ The package has the interfaces of a file system (`FS`, `File`, `ReadDirFile`, an
 | `ReadDir`, `ReadFile`, `ReadLink`, `Glob` of the interfaces, and the functions of these names | the same with `a mem.Allocator = context.allocator` at the end | new memory |
 | `func Sub(fsys FS, dir string) (FS, error)` | `func Sub(fsys FS, dir string) Subtree cant Invalid` | a `Subtree` is a value that holds `fsys` and `dir`: an interface in its place would need memory that nobody could free |
 | `func FileInfoToDirEntry(info FileInfo) DirEntry` | `func FileInfoToDirEntry(info *FileInfo) DirEntry` | the entry keeps the pointer |
-| `type WalkDirFunc func(path string, d DirEntry, err error) error` | `type WalkDirFunc func(path string, d DirEntry) bool cant` | above |
+| `type WalkDirFunc func(path string, d DirEntry, err error) error` | `type WalkDirFunc func(path string, d DirEntry, err error) bool cant` | above |
 | `func FormatFileInfo(info FileInfo) string`, `func FormatDirEntry(dir DirEntry) string`, `func (m FileMode) String() string` | the same with an allocator at the end | new memory |
 | | `NewFileInfo`, `FileInfo.WithName`, `FileInfo.FileID`, `FileInfo.WithFileID`, `NewDirEntry`, the type `InfoFunc` | not in Go: what makes the two values. `FileID` is what `os.SameFile` compares, which Go reads from `Sys()` |
 
@@ -80,9 +80,9 @@ A test of this package cannot import `testing/fstest` or `os`, which import it. 
 | `readlink_test.go` | 2 | 2 | |
 | `stat_test.go` | 1 | 1 | |
 | `sub_test.go` | 1 | 1; the path of the error is the one in the file system behind | |
-| `walk_test.go` | 3 | 2 | `TestIssue51617`: its function skips a directory when it is handed the error of the directory. `path/filepath` has that test with the function of a walk that is here |
+| `walk_test.go` | 3 | 3 | in `testing/fstest` (`iofs_test.vare`), as the other tests that need `MapFS` or `os` |
 | `example_test.go` | 5 examples | | the program below has their cases |
 
-Five tests are of this port: `TestTags` (every tag with its route), `TestOpenOnly` (a file system that has only `Open`, and the files that stay open: none) and `TestFileInfo` in `varemara_test.vare`, and `TestWalkDirSkip` and `TestReadEmptyFile` in `testing/fstest`.
+Seven tests are of this port: `TestTags` (every tag with its route), `TestOpenOnly` (a file system that has only `Open`, and the files that stay open: none) and `TestFileInfo` in `varemara_test.vare`, `TestWalkDirReadError` and `TestWalkDirRootError` in `walk_test.vare` (the calls of a walk with an error, with a file system that says which directory cannot be read), and `TestWalkDirSkip` and `TestReadEmptyFile` in `testing/fstest`.
 
 The program `testdata/run/19.10-fs` uses the package over a map in memory and over a directory of the system; its output is what the same program prints in Go.

@@ -194,7 +194,10 @@ func CopyFS(dir string, fsys fs.FS) cant Invalid, InvalidPath {
 	refused := copyDone
 	refusedPath := ""
 	defer func() { strings.Free(refusedPath) }()
-	try fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry) bool cant {
+	try fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
 		if refused != copyDone {
 			return false
 		}

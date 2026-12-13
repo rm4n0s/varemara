@@ -41,7 +41,10 @@ func TestDirFS(t *testing.T) {
 
 // verifyCopyFS compares the files of two file systems.
 func verifyCopyFS(t *testing.T, originFS, copiedFS fs.FS) {
-	err := fs.WalkDir(originFS, ".", func(name string, d fs.DirEntry) bool cant {
+	err := fs.WalkDir(originFS, ".", func(name string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
 		if d.IsDir() {
 			// the dir . is not the dir created by CopyFS so skip checking its permissions.
 			if name == "." {

@@ -641,7 +641,10 @@ func (w *Writer) AddFS(fsys fs.FS) cant NotRegular {
 	defer free(buf, w.alloc)
 	found, notRegular := false, ""
 	defer func() { strings.Free(notRegular) }()
-	try fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry) bool cant {
+	try fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
 		if found {
 			return false
 		}

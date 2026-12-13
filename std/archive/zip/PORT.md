@@ -116,7 +116,6 @@ What changed besides:
 - `TestReader` reads the files at the same time on threads, as Go's does. A thread returns what is wrong as a string, since the methods of `t` are for the thread of the test.
 - The tests that Go marks with `t.Parallel` run one after the other.
 - `TestCVE202127919`, `TestOpenReaderInsecurePath`, `TestCVE202141772` and `TestInsecurePaths` have no `GODEBUG`: the archive is read, and `filepath.IsLocal` is asked for the names.
-- `TestFSWalk` and `TestFSWalkBadFile` end at the first error, since `fs.WalkDir` does here.
 - `TestHeaderTooLongErr` also reads the archive, which has no file.
 - The checksum is left out in the tests with large files by a function in a field of `FileWriter` and `FileReader`, where Go's put a `fakeHash32` into the interface `hash.Hash32`.
 

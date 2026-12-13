@@ -96,11 +96,11 @@ func TestMemory(t *testing.T) {
 	}
 
 	seen := 0
-	err4 := WalkDir(root, func(path string, d os.DirEntry) bool cant {
+	err4 := WalkDir(root, func(path string, d os.DirEntry, _ error) bool cant {
 		seen++
 		return true
 	})
-	err5 := Walk(root, func(path string, info os.FileInfo) bool cant {
+	err5 := Walk(root, func(path string, info os.FileInfo, _ error) bool cant {
 		seen++
 		return true
 	})

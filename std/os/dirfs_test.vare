@@ -119,7 +119,10 @@ func TestDirFSPathsValid(t *testing.T) {
 
 	fsys := DirFS(d)
 	n := 0
-	err := fs.WalkDir(fsys, ".", func(path string, e fs.DirEntry) bool cant {
+	err := fs.WalkDir(fsys, ".", func(path string, e fs.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
 		n++
 		if !fs.ValidPath(e.Name()) {
 			t.Errorf("%q INVALID", e.Name())

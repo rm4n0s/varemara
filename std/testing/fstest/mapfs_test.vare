@@ -54,7 +54,10 @@ func TestMapFSChmodDot(t *testing.T) {
 	put(m, "a/b.txt", "", 0666)
 	put(m, ".", "", 0777|fs.ModeDir)
 	buf := strings.NewBuilder(context.temp)
-	err := fs.WalkDir(m, ".", func(path string, d fs.DirEntry) bool cant {
+	err := fs.WalkDir(m, ".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
 		fi := try d.Info()
 		_ = try fmt.Fprintf(&buf, "%s: %v\n", path, fi.Mode())
 		return true

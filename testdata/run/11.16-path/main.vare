@@ -112,7 +112,10 @@ func main() {
 	abs, err4 := filepath.Abs(root, tmp)
 	println("Abs", abs == filepath.Clean(root, tmp), err4 == nil)
 
-	err5 := filepath.Walk(root, func(p string, info os.FileInfo) bool cant {
+	err5 := filepath.Walk(root, func(p string, info os.FileInfo, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
 		rel, _ := filepath.Rel(root, p, tmp)
 		if info.IsDir() && info.Name() == "skip" {
 			println("Walk skipping", rel)
@@ -123,7 +126,10 @@ func main() {
 	})
 	println("Walk", err5 == nil)
 
-	err5 = filepath.WalkDir(root, func(p string, d os.DirEntry) bool cant {
+	err5 = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
 		rel, _ := filepath.Rel(root, p, tmp)
 		println("WalkDir", rel, d.IsDir(), d.Name() == filepath.Base(p))
 		if d.Name() == "b.txt" {

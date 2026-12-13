@@ -396,73 +396,217 @@ func checkMarks(t *testing.T, report bool) {
 }
 
 // Assumes that each node name is unique. Good enough for a test.
-// (Go's mark also gathers the errors that the walk hands to its function;
-// a walk hands none here.)
-func mark(name string) {
+// If clear is true, any incoming error is cleared before return. The errors
+// are always accumulated, though.
+func mark(d fs.DirEntry, err error, errors *[dynamic]error, clear bool) bool cant {
+	name := d.Name()
 	walkTree(&tree, tree.name, func(path string, n *Node) {
 		if n.name == name {
 			n.mark++
 		}
 	})
+	if err != nil {
+		*errors = append(*errors, err.Clone(context.temp))
+		if clear {
+			return true
+		}
+		fail err.Clone()
+	}
+	return true
 }
 
 func TestWalk(t *testing.T) {
 	walk := func(root string, fn fs.WalkDirFunc) cant {
-		try Walk(root, func(path string, info os.FileInfo) bool cant {
-			return try fn(path, fs.FileInfoToDirEntry(&info))
+		try Walk(root, func(path string, info os.FileInfo, err error) bool cant {
+			return try fn(path, fs.FileInfoToDirEntry(&info), err)
 		})
 	}
-	testWalk(t, walk)
+	testWalk(t, walk, 1)
 }
 
 func TestWalkDir(t *testing.T) {
-	testWalk(t, WalkDir)
+	testWalk(t, WalkDir, 2)
 }
 
-func testWalk(t *testing.T, walk func(string, fs.WalkDirFunc) cant) {
+// errVisit is how often the walk calls its function for a directory that it
+// cannot read.
+func testWalk(t *testing.T, walk func(string, fs.WalkDirFunc) cant, errVisit int) {
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 
 	makeTree(t, dir)
 	root := JoinIn(context.temp, dir, tree.name)
-	markFn := func(path string, d os.DirEntry) bool cant {
-		mark(d.Name())
-		return true
+	errors := make([dynamic]error, 0, 10, context.temp)
+	clear := true
+	markFn := func(path string, d fs.DirEntry, err error) bool cant {
+		return try mark(d, err, &errors, clear)
 	}
 	// Expect no errors.
 	err := walk(root, markFn)
 	if err != nil {
 		t.Fatalf("no error expected, found: %s", err.Message)
 	}
+	if len(errors) != 0 {
+		t.Fatalf("unexpected errors: %v", errors[:])
+	}
 	checkMarks(t, true)
 
-	// Test permission errors. Only possible if we're not root.
-	// In Go the function of the walk gets the error of a directory that
-	// cannot be read and lets the walk go on. Here the walk ends there,
-	// with the error of os.ReadDir.
+	t.Run("PermErr", func(t *testing.T) {
+		// Test permission errors. Only possible if we're not root.
+		if os.Getuid() == 0 {
+			t.Log("skipping as root")
+			return
+		}
+		first := JoinIn(context.temp, root, tree.entries[1].name)
+		second := JoinIn(context.temp, root, tree.entries[3].name)
 
-	// introduce 2 errors: chmod top-level directories to 0
-	_ = os.Chmod(JoinIn(context.temp, root, tree.entries[1].name), 0)
-	_ = os.Chmod(JoinIn(context.temp, root, tree.entries[3].name), 0)
-	// restore permissions
-	defer func() {
-		_ = os.Chmod(JoinIn(context.temp, root, tree.entries[1].name), 0770)
-		_ = os.Chmod(JoinIn(context.temp, root, tree.entries[3].name), 0770)
-	}()
+		// introduce 2 errors: chmod top-level directories to 0
+		_ = os.Chmod(first, 0)
+		_ = os.Chmod(second, 0)
+		// restore permissions
+		defer func() {
+			_ = os.Chmod(first, 0770)
+			_ = os.Chmod(second, 0770)
+		}()
 
-	err = walk(root, markFn)
-	if err == nil {
-		t.Fatalf("expected error return from Walk")
+		// 3) capture errors, expect two.
+		// mark respective subtrees manually
+		markTree(&tree.entries[1])
+		markTree(&tree.entries[3])
+		// correct double-marking of directory itself
+		tree.entries[1].mark -= errVisit
+		tree.entries[3].mark -= errVisit
+		err := walk(root, markFn)
+		if err != nil {
+			t.Fatalf("expected no error return from Walk, got %s", err.Message)
+		}
+		if len(errors) != 2 {
+			t.Fatalf("expected 2 errors, got %d: %v", len(errors), errors[:])
+		}
+		// the inaccessible subtrees were marked manually
+		checkMarks(t, true)
+		errors = make([dynamic]error, 0, 10, context.temp)
+
+		// 4) capture errors, stop after first error.
+		// mark respective subtrees manually
+		markTree(&tree.entries[1])
+		markTree(&tree.entries[3])
+		// correct double-marking of directory itself
+		tree.entries[1].mark -= errVisit
+		tree.entries[3].mark -= errVisit
+		clear = false // error will stop processing
+		err = walk(root, markFn)
+		if err == nil {
+			t.Fatalf("expected error return from Walk")
+		}
+		if len(errors) != 1 {
+			t.Fatalf("expected 1 error, got %d: %v", len(errors), errors[:])
+		}
+		// The walk fails with the tag and the route of the error of the
+		// reading.
+		if err.Tag != os.OpenFile.Permission || err.Route(context.temp) != errors[0].Route(context.temp) || text(err, "path") != first {
+			t.Errorf("the walk failed with %q for %q, at %v", err.Message, text(err, "path"), err.Route(context.temp))
+		}
+		// the inaccessible subtrees were marked manually
+		checkMarks(t, false)
+	})
+}
+
+// TestWalkUnreadable is not in Go: a walk gets past a directory that it may
+// not read, and visits every other file.
+func TestWalkUnreadable(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Log("skipping as root")
+		return
 	}
-	if !os.IsPermission(err) || text(err, "op") != "open" || text(err, "path") != JoinIn(context.temp, root, tree.entries[1].name) {
-		t.Errorf("the walk failed with %q for %q", err.Message, text(err, "path"))
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	for _, sub := range []string{"a", "b", "c"} {
+		if err := os.Mkdir(JoinIn(context.temp, dir, sub), 0755); err != nil {
+			t.Fatal(err.Message)
+		}
+		touch(t, JoinIn(context.temp, dir, sub, "f"))
 	}
-	// The walk stopped at the first directory that it could not read:
-	// testdata, a and b are marked.
-	if tree.mark != 1 || tree.entries[0].mark != 1 || tree.entries[1].mark != 1 || tree.entries[2].mark != 0 || tree.entries[3].mark != 0 {
-		t.Errorf("marks %d %d %d %d %d, want 1 1 1 0 0", tree.mark, tree.entries[0].mark, tree.entries[1].mark, tree.entries[2].mark, tree.entries[3].mark)
+	touch(t, JoinIn(context.temp, dir, "d"))
+	bad := JoinIn(context.temp, dir, "b")
+	if err := os.Chmod(bad, 0); err != nil {
+		t.Fatal(err.Message)
 	}
-	checkMarks(t, false)
+	defer func() { _ = os.Chmod(bad, 0755) }()
+
+	seen := make([dynamic]string, 0, 8, context.temp)
+	visit := func(path string, err error) bool cant {
+		rel := try Rel(dir, path, context.temp)
+		if err == nil {
+			seen = append(seen, rel)
+			return true
+		}
+		if err.Tag != os.OpenFile.Permission || text(err, "path") != bad {
+			t.Errorf("the walk handed %q for %q", err.Message, rel)
+		}
+		seen = append(seen, strings.Concat(context.temp, rel, "!"))
+		return false
+	}
+	err := WalkDir(dir, func(path string, _ os.DirEntry, err error) bool cant { return try visit(path, err) })
+	// WalkDir calls for b before it reads it, and again with the error.
+	want := []string{".", "a", "a/f", "b", "b!", "c", "c/f", "d"}
+	if err != nil || !slices.Equal(seen[:], want) {
+		t.Errorf("WalkDir saw %s, %s; want %s", list(seen[:]), msg(err), list(want))
+	}
+
+	seen = make([dynamic]string, 0, 8, context.temp)
+	err = Walk(dir, func(path string, _ os.FileInfo, err error) bool cant { return try visit(path, err) })
+	// Walk reads the names first, and calls once.
+	want = []string{".", "a", "a/f", "b!", "c", "c/f", "d"}
+	if err != nil || !slices.Equal(seen[:], want) {
+		t.Errorf("Walk saw %s, %s; want %s", list(seen[:]), msg(err), list(want))
+	}
+}
+
+// TestWalkRootError is not in Go: a root that os.Lstat cannot describe is one
+// call of the function, with the error, and the walk fails only when the
+// function does.
+func TestWalkRootError(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	gone := JoinIn(context.temp, dir, "gone")
+
+	calls := 0
+	check := func(path string, name string, err error) {
+		calls++
+		if path != gone || name != "" || err == nil || err.Tag != os.Lstat.NotExist {
+			t.Errorf("the walk handed %s for %q, the name %q", msg(err), path, name)
+		}
+	}
+	err := WalkDir(gone, func(path string, d os.DirEntry, err error) bool cant {
+		check(path, d.Name(), err)
+		return true
+	})
+	if err != nil || calls != 1 {
+		t.Errorf("WalkDir: %d calls, %s", calls, msg(err))
+	}
+	err = Walk(gone, func(path string, info os.FileInfo, err error) bool cant {
+		check(path, info.Name(), err)
+		return false
+	})
+	if err != nil || calls != 2 {
+		t.Errorf("Walk: %d calls, %s", calls, msg(err))
+	}
+
+	stop := func(err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
+		return true
+	}
+	err = WalkDir(gone, func(path string, _ os.DirEntry, err error) bool cant { return try stop(err) })
+	if err == nil || err.Tag != os.Lstat.NotExist || text(err, "path") != gone {
+		t.Errorf("WalkDir: %s", msg(err))
+	}
+	err = Walk(gone, func(path string, _ os.FileInfo, err error) bool cant { return try stop(err) })
+	if err == nil || err.Tag != os.Lstat.NotExist || text(err, "path") != gone {
+		t.Errorf("Walk: %s", msg(err))
+	}
 }
 
 func touch(t *testing.T, name string) {
@@ -496,8 +640,8 @@ func TestWalkSkipDirOnFile(t *testing.T) {
 		}
 		return true
 	}
-	walkFn := func(path string, _ os.FileInfo) bool cant { return walker(path) }
-	walkDirFn := func(path string, _ os.DirEntry) bool cant { return walker(path) }
+	walkFn := func(path string, _ os.FileInfo, _ error) bool cant { return walker(path) }
+	walkDirFn := func(path string, _ os.DirEntry, _ error) bool cant { return walker(path) }
 
 	check := func(t *testing.T, walk func(root string) cant, root string) {
 		sawFoo2 = false
@@ -558,8 +702,8 @@ func TestWalkSkipAllOnFile(t *testing.T) {
 		return true
 	}
 
-	walkFn := func(path string, _ os.FileInfo) bool cant { return try walker(path) }
-	walkDirFn := func(path string, _ os.DirEntry) bool cant { return try walker(path) }
+	walkFn := func(path string, _ os.FileInfo, _ error) bool cant { return try walker(path) }
+	walkDirFn := func(path string, _ os.DirEntry, _ error) bool cant { return try walker(path) }
 
 	check := func(t *testing.T, walk func(root string) cant, root string) {
 		remainingWereSkipped = true
@@ -586,10 +730,14 @@ func TestWalkSkipAllOnFile(t *testing.T) {
 
 // Go's test puts a function that fails in place of os.Lstat, and asks
 // that Walk hands its error to the function of the walk and goes on. Here
-// the file is one that the system refuses to describe (its directory may
-// be read and not searched), and the walk ends with the error of
-// os.Lstat. WalkDir does not ask about the files, and visits them all.
+// the files are ones that the system refuses to describe: their directory
+// may be read and not searched. WalkDir does not ask about the files, and
+// visits them all.
 func TestWalkFileError(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Log("skipping as root")
+		return
+	}
 	td := tempDir(t)
 	defer removeAll(t, td)
 
@@ -606,32 +754,40 @@ func TestWalkFileError(t *testing.T) {
 	}
 	defer func() { _ = os.Chmod(dir, 0755) }()
 
-	got := strings.NewBuilder(context.temp)
-	err := Walk(td, func(path string, fi os.FileInfo) bool cant {
+	// A name with "!" is one for which the function was handed an error.
+	got := make([dynamic]string, 0, 8, context.temp)
+	err := Walk(td, func(path string, fi os.FileInfo, err error) bool cant {
 		rel, _ := Rel(td, path, context.temp)
-		got.WriteString(rel)
-		got.WriteByte(' ')
+		if err != nil {
+			if !os.IsPermission(err) || text(err, "op") != "lstat" || text(err, "path") != path {
+				t.Errorf("%s: %s for %q", rel, err.Message, text(err, "path"))
+			}
+			rel = strings.Concat(context.temp, rel, "!")
+		}
+		got = append(got, rel)
 		return true
 	})
-	if err == nil || !os.IsPermission(err) || text(err, "op") != "lstat" || text(err, "path") != JoinIn(context.temp, dir, "baz") {
-		t.Errorf("Walk error: %s for %q", msg(err), text(err, "path"))
+	if err != nil {
+		t.Errorf("Walk error: %s", err.Message)
 	}
-	if want := ". bar dir "; got.String() != want {
-		t.Errorf("Walked %q; want %q", got.String(), want)
+	if want := []string{".", "bar", "dir", "dir/baz!", "dir/stat-error!", "foo"}; !slices.Equal(got[:], want) {
+		t.Errorf("Walked %s; want %s", list(got[:]), list(want))
 	}
 
-	got.Reset()
-	err = WalkDir(td, func(path string, d os.DirEntry) bool cant {
+	got = make([dynamic]string, 0, 8, context.temp)
+	err = WalkDir(td, func(path string, d os.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
 		rel, _ := Rel(td, path, context.temp)
-		got.WriteString(rel)
-		got.WriteByte(' ')
+		got = append(got, rel)
 		return true
 	})
 	if err != nil {
 		t.Errorf("WalkDir error: %s", err.Message)
 	}
-	if want := ". bar dir dir/baz dir/stat-error foo "; got.String() != want {
-		t.Errorf("Walked %q; want %q", got.String(), want)
+	if want := []string{".", "bar", "dir", "dir/baz", "dir/stat-error", "foo"}; !slices.Equal(got[:], want) {
+		t.Errorf("Walked %s; want %s", list(got[:]), list(want))
 	}
 }
 
@@ -911,7 +1067,11 @@ func TestBug3486(t *testing.T) { // https://golang.org/issue/3486
 	seenUTF16 := false
 	seenUTF8 := false
 	inUTF16 := false
-	err := Walk(root, func(pth string, info os.FileInfo) bool cant {
+	err := Walk(root, func(pth string, info os.FileInfo, err error) bool cant {
+		if err != nil {
+			t.Fatal(err)
+		}
+
 		if strings.HasPrefix(pth, utf16) && pth != utf16 {
 			inUTF16 = true
 		}
@@ -938,12 +1098,11 @@ func TestBug3486(t *testing.T) { // https://golang.org/issue/3486
 	}
 }
 
-// Issue 30520 part 1.
-// In Go the function of the walk returns SkipDir when it is handed the
-// error of the directory that cannot be read. Here it knows the directory
-// by its name and returns false before the walk reads it; a walk that
-// reads it fails.
 func TestIssue51617(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Log("skipping as root")
+		return
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	for _, sub := range []string{"a", "a/bad", "a/next"} {
@@ -957,7 +1116,10 @@ func TestIssue51617(t *testing.T) {
 	}
 	defer func() { _ = os.Chmod(bad, 0700) }() // avoid errors on cleanup
 	saw := make([dynamic]string, 0, 4, context.temp)
-	err := WalkDir(dir, func(path string, d os.DirEntry) bool cant {
+	err := WalkDir(dir, func(path string, d os.DirEntry, err error) bool cant {
+		if err != nil {
+			return false
+		}
 		if d.IsDir() {
 			rel, err := Rel(dir, path, context.temp)
 			if err != nil {
@@ -965,7 +1127,7 @@ func TestIssue51617(t *testing.T) {
 			}
 			saw = append(saw, rel)
 		}
-		return path != bad
+		return true
 	})
 	if err != nil {
 		t.Fatal(err.Message)
@@ -973,11 +1135,6 @@ func TestIssue51617(t *testing.T) {
 	want := []string{".", "a", "a/bad", "a/next"}
 	if !slices.Equal(saw[:], want) {
 		t.Errorf("got directories %s, want %s", list(saw[:]), list(want))
-	}
-
-	err = WalkDir(dir, func(path string, d os.DirEntry) bool cant { return true })
-	if err == nil || !os.IsPermission(err) || text(err, "path") != bad {
-		t.Errorf("a walk into %q ended with %s", bad, msg(err))
 	}
 }
 

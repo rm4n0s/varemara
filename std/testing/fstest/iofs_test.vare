@@ -370,7 +370,10 @@ func TestWalkDir(t *testing.T) {
 		}
 	}
 	saw := strings.NewBuilder(context.temp)
-	err := fs.WalkDir(m, ".", func(path string, d fs.DirEntry) bool cant {
+	err := fs.WalkDir(m, ".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
 		saw.WriteString(path)
 		if d.IsDir() && path != "." {
 			saw.WriteByte('/')
@@ -405,7 +408,10 @@ func TestWalkDirSymlink(t *testing.T) {
 		{"link/d", fs.ModeSymlink},
 	}
 	at := 0
-	err := fs.WalkDir(m, "link", func(path string, d fs.DirEntry) bool cant {
+	err := fs.WalkDir(m, "link", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			t.Errorf("Walking %s: %v", path, err)
+		}
 		if at >= len(wants) || wants[at].path != path || wants[at].typ != d.Type() {
 			t.Errorf("step %d of the walk is %s, %v", at, path, d.Type())
 		}
@@ -428,7 +434,7 @@ func TestWalkDirSkip(t *testing.T) {
 		put(m, name, "")
 	}
 	saw := strings.NewBuilder(context.temp)
-	err := fs.WalkDir(m, ".", func(name string, d fs.DirEntry) bool cant {
+	err := fs.WalkDir(m, ".", func(name string, d fs.DirEntry, _ error) bool cant {
 		saw.WriteString(name)
 		saw.WriteByte(' ')
 		// The directory a, and what comes after b/2.
@@ -438,7 +444,10 @@ func TestWalkDirSkip(t *testing.T) {
 		t.Errorf("the walk saw %q, %v", saw.String(), err)
 	}
 
-	enough := func(name string, d fs.DirEntry) bool cant Enough {
+	enough := func(name string, d fs.DirEntry, err error) bool cant Enough {
+		if err != nil {
+			fail err.Clone()
+		}
 		if name == "b/1" {
 			fail Enough("enough")
 		}
@@ -449,6 +458,47 @@ func TestWalkDirSkip(t *testing.T) {
 	}
 	if err := fs.WalkDir(m, "gone", enough); err == nil || err.Tag != MapFS.Open.NotExist {
 		t.Errorf("the walk from a file that is not there: %v", err)
+	}
+}
+
+// TestIssue51617 is in Go's walk_test.go: the function skips the directory
+// when it is handed the error of its reading, and the walk goes on.
+func TestIssue51617(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Log("skipping as root")
+		return
+	}
+	dir, err := os.MkdirTemp("", "issue51617", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	for _, sub := range []string{"a", "a/bad", "a/next"} {
+		if err := os.Mkdir(strings.Concat(context.temp, dir, "/", sub), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bad := strings.Concat(context.temp, dir, "/a/bad")
+	if err := os.Chmod(bad, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(bad, 0700) }() // avoid errors on cleanup
+	saw := make([dynamic]string, 0, 4, context.temp)
+	err2 := fs.WalkDir(os.DirFS(dir), ".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			return false
+		}
+		if d.IsDir() {
+			saw = append(saw, strings.Clone(path, context.temp))
+		}
+		return true
+	})
+	if err2 != nil {
+		t.Fatal(err2)
+	}
+	want := []string{".", "a", "a/bad", "a/next"}
+	if !slices.Equal(saw[:], want) {
+		t.Errorf("got directories %v, want %v", saw[:], want)
 	}
 }
 

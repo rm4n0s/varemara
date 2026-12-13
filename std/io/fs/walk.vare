@@ -29,18 +29,35 @@ import (
 // that error. A walk is ended as Go's SkipAll ends it by a function that fails
 // with a tag of its own, which the caller of WalkDir then finds.
 //
-// WalkDir calls the function for a directory before it reads the
-// directory, so that a function which returns false avoids the reading.
-// A directory that cannot be read ends the walk: WalkDir fails with the
-// error of [ReadDir]. (Go's function has a third parameter for that
-// error, and is called a second time with it.)
-type WalkDirFunc func(path string, d DirEntry) bool cant
+// The err argument is nil in an ordinary call. Otherwise it is an error of
+// the walk about path, and WalkDir will not walk into that directory; the
+// function decides how to go on. WalkDir calls it with an error in two
+// cases.
+//
+// First, if the initial [Stat] on the root directory fails, WalkDir calls
+// the function with path set to root, d set to the zero DirEntry and err set
+// to the error of Stat, and then returns, without a failure unless the
+// function fails.
+//
+// Second, if a directory cannot be read ([ReadDir] fails), WalkDir calls the
+// function with path set to the directory's path, d set to the DirEntry of
+// the directory and err set to the error of ReadDir. The function is then
+// called twice with the path of the directory: the first call is before the
+// reading and has a nil err, which gives the function a chance to return
+// false and avoid the reading; the second is after the reading that failed.
+// At the second call true and false both go on with what comes after the
+// directory.
+//
+// The error is lent to the function (SPEC §9.6): the walk holds it and frees
+// it when the function has returned. To end the walk with it, the function
+// fails with a copy, fail err.Clone().
+type WalkDirFunc func(path string, d DirEntry, err error) bool cant
 
 // walkDir recursively descends path, calling walkDirFn.
 // It returns false when the directory that path is in is to be skipped:
 // a file for which the function returned false.
 func walkDir(fsys FS, name string, d DirEntry, walkDirFn WalkDirFunc) bool cant {
-	more := try walkDirFn(name, d)
+	more := try walkDirFn(name, d, nil)
 	if !d.IsDir() {
 		return more
 	}
@@ -51,7 +68,14 @@ func walkDir(fsys FS, name string, d DirEntry, walkDirFn WalkDirFunc) bool cant 
 
 	// The list is memory of context.allocator, freed when the directory
 	// is done.
-	dirs := try ReadDir(fsys, name)
+	dirs, err := ReadDir(fsys, name)
+	if err != nil {
+		// Second call, to report ReadDir error. There is no list: what
+		// comes next is what follows the directory, whatever the
+		// function says.
+		_ = try walkDirFn(name, d, err)
+		return true
+	}
 	defer free(dirs)
 
 	for _, d1 := range dirs {
@@ -68,9 +92,9 @@ func walkDir(fsys FS, name string, d DirEntry, walkDirFn WalkDirFunc) bool cant 
 // WalkDir walks the file tree rooted at root, calling fn for each file or
 // directory in the tree, including root.
 //
-// An error that arises visiting a file or a directory ends the walk: WalkDir
-// fails with the error of [Stat] for root, of [ReadDir] for a directory, or
-// of fn. See the [WalkDirFunc] documentation for details.
+// All errors that arise visiting files and directories are handed to fn:
+// see the [WalkDirFunc] documentation for details. WalkDir fails only when
+// fn fails.
 //
 // The files are walked in lexical order, which makes the output deterministic
 // but requires WalkDir to read an entire directory into memory before proceeding
@@ -79,6 +103,10 @@ func walkDir(fsys FS, name string, d DirEntry, walkDirFn WalkDirFunc) bool cant 
 // WalkDir does not follow symbolic links found in directories,
 // but if root itself is a symbolic link, its target will be walked.
 func WalkDir(fsys FS, root string, fn WalkDirFunc) cant {
-	info := try Stat(fsys, root)
+	info, err := Stat(fsys, root)
+	if err != nil {
+		_ = try fn(root, DirEntry{}, err)
+		return
+	}
 	_ = try walkDir(fsys, root, FileInfoToDirEntry(&info), fn)
 }

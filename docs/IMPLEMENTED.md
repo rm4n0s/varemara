@@ -3237,3 +3237,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - `-sanitize-threads` with gcc was not run: `libtsan` is not installed on this machine.
   - `bytes.Reader.WriteTo` and `strings.Reader.WriteTo` do not read `written`: `docs/QUESTIONS.md` 239.
+
+## 53.6 The function of a walk gets the error
+
+- **Date:** 2026-12-13
+- **Branch:** feat/step-53.6-walk-error
+- **Summary:** `fs.WalkDirFunc` and `filepath.WalkFunc` have Go's parameter `err error`, and `fs.WalkDir`, `filepath.WalkDir` and `filepath.Walk` hand the errors of the walk to their function, in Go's order of calls, where they ended with them before (O46). The error is lent. SPEC §26.4 is one line; the rule is in the two `PORT.md` files.
+- **Main files:** `std/io/fs/{walk.vare,walk_test.vare,PORT.md}`, `std/path/filepath/{path.vare,path_test.vare,symlink_test.vare,memory_test.vare,PORT.md}`, `std/os/dirfs.vare`, `std/archive/{tar,zip}/writer.vare`, the tests of `std/os`, `std/testing/fstest` and `std/archive/zip`, `testdata/run/{11.16-path,19.10-fs}`, `testdata/errors/53.6-fail-lent.vare`, `std/README.md`.
+- **Tests:** ported as Go has them: `TestWalk` and `TestWalkDir` with the two directories without permissions, `TestWalkFileError` (without the replaced `os.Lstat`), `TestIssue51617` of `path/filepath` and of `io/fs`, `TestWalkSymlinkRoot`, and `TestFSWalk` and `TestFSWalkBadFile` of `archive/zip`; new: `TestWalkUnreadable`, `TestWalkRootError`, `TestWalkDirReadError`, `TestWalkDirRootError`. `varemara test` of `io/fs`, `path/filepath`, `testing/fstest`, `os`, `archive/zip` and `archive/tar` natively, and through gcc and clang plain, with `-sanitize` and with `-release`, under the tracking allocator; `go test` of `internal/e2e` for the programs `11.16-path` and `19.10-fs`, of `internal/types` for the error test, of `./docs` and `./cmd/portcheck`; `portcheck path/filepath` and `io/fs` print nothing.
+- **Deviations and follow-ups:**
+  - `zip.Writer.AddFS` walks with `fs.WalkDir` too, which the step did not name: it ends the walk with the error, as `os.CopyFS` and `tar.Writer.AddFS` do.
+  - The tests of Go's `walk_test.go` need `testing/fstest` and `os`, which import `io/fs`: `TestIssue51617` is in `testing/fstest/iofs_test.vare` with the other two, and `std/io/fs/walk_test.vare` has two tests of this port.
+  - `testing` has no `Skip`: the tests that take permissions away say "skipping as root" and return for root.
+  - A directory whose reading fails has nothing below it visited, where Go walks the entries that were read before the failure; the reading here gives a list or fails.
