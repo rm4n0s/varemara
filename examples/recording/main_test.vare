@@ -1,0 +1,110 @@
+package main
+
+import (
+	"destiny"
+	"net"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+// record runs fetch on a file of settings with the text that is given, against
+// a server of its own, and returns what the library did, on a tree that the
+// caller frees.
+//
+// The tree is made first, so that it is freed last: the server is shut down
+// and its threads have ended before the tree goes (the rule L6 of
+// docs/AI_GUIDE.md). The recording starts at the call of fetch and ends behind
+// it: what the test does to make the scene and to take it down is not of
+// interest, and the server's threads, started before, have no tree.
+func record(t *testing.T, text string) (tree *destiny.Tree, n int, err error) {
+	tree = destiny.NewTree()
+	defer freeAll(context.temp) // the names below; the last to go, after the directory is removed
+	dir, derr := os.MkdirTemp("", "recording", context.temp)
+	if derr != nil {
+		t.Fatal(derr.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	settings := strings.Concat(context.temp, dir, "/settings")
+	out := strings.Concat(context.temp, dir, "/motd")
+	if werr := os.WriteFile(settings, strings.Bytes(text, context.temp), 0o644); werr != nil {
+		t.Fatal(werr.Route())
+	}
+	mux := newMux()
+	defer mux.Free()
+	ts := httptest.NewServer(mux)
+	defer ts.Free()
+
+	context.fate = tree
+	n, err = fetch(ts.URL, settings, out)
+	context.fate = nil
+	return tree, n, err
+}
+
+// quiet returns the tree without the reads and the writes, of the files and
+// of the connection: a program that moves much data has many of them (the
+// rule L7 of docs/AI_GUIDE.md), and the drawing is for the opens, the sends and
+// the closes.
+func quiet(tree *destiny.Tree) *destiny.Tree {
+	noFileRead := tree.Without(os.File.Read.Read)
+	noFileWrite := noFileRead.Without(os.File.Write.Written)
+	noNetRead := noFileWrite.Without(net.TCPConn.Read.Read)
+	noNetWrite := noNetRead.Without(net.TCPConn.Write.Written)
+	noFileRead.Free()
+	noFileWrite.Free()
+	noNetRead.Free()
+	return noNetWrite
+}
+
+// What the program did to the outside is on the tree, and nothing in fetch
+// says so: the library grew a leaf behind every call that reached the file
+// system or the network. The test asks for three routes, in place of a fake of
+// the files and of the server (the rule L2).
+func TestFetchRecords(t *testing.T) {
+	tree, n, err := record(t, "path=/motd\n")
+	defer tree.Free()
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if n != 23 {
+		t.Errorf("fetch wrote %d bytes, want 23", n)
+	}
+	for _, r := range []route{
+		fetch->ReadFile->Open->OpenFile.Opened,                                         // the settings were opened
+		fetch->Get->Client.Get->Client.Do->Client.send->Transport.RoundTrip.Sent,      // the request went out
+		fetch->WriteFile->File.Write.Written,                                           // the answer was written
+	} {
+		if !tree.HasRoute(r) {
+			t.Errorf("the program did not do %s:\n%s", r, tree.String())
+		}
+	}
+	shown := quiet(tree)
+	defer shown.Free()
+	t.Logf("\n%s", shown.String())
+}
+
+// A refusal is an error with its route, and no outcome: the settings have no
+// path, so fetch fails behind the read of the file, and the tree shows what
+// did not happen too: no connection was made, and nothing was written.
+func TestFetchWithoutAPath(t *testing.T) {
+	tree, _, err := record(t, "colour=red\n")
+	defer tree.Free()
+	if err == nil {
+		t.Fatal("fetch did not fail")
+	}
+	if !err.HasRoute(fetch->pathOf.NoPath) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if !tree.HasRoute(fetch->ReadFile->Open->OpenFile.Opened) {
+		t.Errorf("the settings were not opened:\n%s", tree.String())
+	}
+	for _, r := range []route{
+		fetch->Get->Client.Get->Client.Do->Client.send->Transport.RoundTrip.Sent,
+		fetch->WriteFile->OpenFile.Opened,
+	} {
+		if tree.HasRoute(r) {
+			t.Errorf("the program did %s, and had no path:\n%s", r, tree.String())
+		}
+	}
+}

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -107,5 +109,75 @@ func TestREADME(t *testing.T) {
 		if !inGo[name] {
 			t.Errorf("std/README.md says that %s is not ported, and Go has no such package", name)
 		}
+	}
+}
+
+// outcomesCell is the last cell of a row of the table of the packages: the number of
+// outcomes of the package, or "none".
+var outcomesCell = regexp.MustCompile("(?m)^\\| `([^`|]+)` \\|.* \\| (none|[0-9]+) \\|$")
+
+// libraryRows returns the packages of the table of std/README.md, with the last cell
+// of each row.
+func libraryRows(t *testing.T) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "std", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packages, _, ok := strings.Cut(string(data), "\n## Not ported\n")
+	if !ok {
+		t.Fatal("std/README.md has no list of the packages that are not ported")
+	}
+	rows := map[string]string{}
+	for _, m := range outcomesCell.FindAllStringSubmatch(packages, -1) {
+		rows[m[1]] = m[2]
+	}
+	if len(rows) < 100 {
+		t.Fatalf("%d rows with a column of outcomes in std/README.md, want more than a hundred", len(rows))
+	}
+	return rows
+}
+
+// TestREADMEOutcomes: the column "Outcomes" of std/README.md is the number of
+// different outcomes that the grow statements of the package have.
+func TestREADMEOutcomes(t *testing.T) {
+	std := filepath.Join("..", "..", "std")
+	for pkg, cell := range libraryRows(t) {
+		t.Run(pkg, func(t *testing.T) {
+			var stderr bytes.Buffer
+			files, err := parseDir(filepath.Join(std, filepath.FromSlash(pkg)), func(string) bool { return true }, &stderr)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, stderr.String())
+			}
+			found := map[string]bool{}
+			for _, f := range functions(files, nil) {
+				for _, tag := range f.outcomes {
+					found[tag] = true
+				}
+			}
+			want := "none"
+			if len(found) > 0 {
+				want = strconv.Itoa(len(found))
+			}
+			if cell != want {
+				t.Errorf("the column of outcomes of %s is %s, and its files grow %d: %s", pkg, cell, len(found), want)
+			}
+		})
+	}
+}
+
+// TestOutcomesOfTheLibrary: "portcheck -outcomes" prints nothing for any package of the
+// table of std/README.md (SPEC §17.5): every function that reaches the system grows an
+// outcome or is in the table "Grows nothing" of its PORT.md, and the tables are true.
+func TestOutcomesOfTheLibrary(t *testing.T) {
+	std := filepath.Join("..", "..", "std")
+	for pkg := range libraryRows(t) {
+		t.Run(pkg, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code, err := checkOutcomes(std, pkg, &stdout, &stderr)
+			if err != nil || code != exitOK || stdout.Len() != 0 {
+				t.Errorf("portcheck -outcomes %s: exit code %d, error %v, it printed:\n%s%s", pkg, code, err, stdout.String(), stderr.String())
+			}
+		})
 	}
 }

@@ -706,6 +706,160 @@ Also test:
 
 Then take out the line of one effect at a time and run the tests: one must fail for each. An effect that can be taken out unnoticed is not tested.
 
+### What the library records, and JSON
+
+The library grows outcomes of its own (SPEC §17.5): behind every call that reaches the outside, a leaf on the tree that the context has. A program does not have to write any of them for a file, a connection, a program, a thread or a step of HTTP or TLS, and a test sees them. `examples/recording` is a program with a test that follows the ten rules below.
+
+#### L1. The library grows an outcome where it touches the outside. A test that sets `context.fate` sees it, and needs nothing else.
+
+```vare,fragment
+tree := destiny.NewTree()
+defer tree.Free()
+context.fate = tree
+data := try os.ReadFile("settings", context.temp)
+println(len(data), tree.Len()) // the leaves of the open, the read and the close
+```
+
+The leaf is at the function that did the thing, behind the call that worked: `ReadFile->Open->OpenFile.Opened`. A call that failed grows nothing: it is an error with its route (L5).
+
+#### L2. Ask the tree what the code did to the outside, by its route. Do not make a fake of the file system or of the network.
+
+```vare,fragment
+tree := destiny.NewTree()
+defer tree.Free()
+context.fate = tree
+_ = os.WriteFile("out", strings.Bytes("done", context.temp), 0o644)
+if !tree.HasRoute(WriteFile->File.Write.Written) {
+	println("the file was not written:", tree.String())
+}
+if tree.HasRoute(os.Remove.Removed) {
+	println("it removed a file, and was not asked to")
+}
+```
+
+A test then shows that the code did the thing, and also what it did not do: no connection was made, nothing was written, the file was not removed. A fake shows neither, and goes out of date.
+
+#### L3. In your own code, grow an outcome in every function that touches the outside through something that the library does not see, and where your program decides something that a reader of a recording wants to know. A function that only calls others that grow needs none.
+
+<!-- vare
+func deviceRead(id int) int { return id * 2 } // in a real program: a function of C
+-->
+```vare
+// sample asks a device that the library knows nothing of.
+func sample(sensor int) int grows Sampled {
+	value := deviceRead(sensor)
+	grow Sampled(sensor: sensor, value: value)
+	return value
+}
+
+// average only calls sample: its leaves are those of sample, at average->sample.
+func average(sensors []int) int {
+	total := 0
+	for _, id := range sensors {
+		total += sample(id)
+	}
+	return total / len(sensors)
+}
+```
+
+#### L4. A value says which thing and how much: a name, an address, a count, a code. It is a bool, a number, a string or a tag, and a pointer cannot be one. Never the content.
+
+<!-- vare
+func send(name string, key []byte) cant {}
+-->
+```vare
+func upload(name string, key []byte, body []byte) cant grows Uploaded {
+	try send(name, key)
+	// RIGHT: which thing, and how much.
+	grow Uploaded(name: name, bytes: len(body))
+	// WRONG, and never in a recording: the bytes, the key, a password, a header, the query of a URL,
+	// the arguments of a program that was started, a value of the environment.
+}
+```
+
+A recording is a file that leaves the machine (`Dump`, `Json`), and whoever reads it must not find in it what the program was trusted with. A descriptor or the id of a process is no value either: it differs from run to run and names nothing.
+
+#### L5. A failure is an error with its route, and no outcome. Do not grow `Failed`.
+
+```vare
+func load(name string) cant NoName grows Loaded {
+	if name == "" {
+		fail NoName("no name was given") // an error, with its route; nothing is grown
+	}
+	grow Loaded(name: name)
+}
+```
+
+An outcome says that something happened. What did not happen is the error, and the tree shows it as the leaves that are not there (L2).
+
+#### L6. Free a tree only when nothing can still grow on it. Join the threads that were started under it, and shut a server down, first.
+
+```vare,fragment
+tree := destiny.NewTree()
+defer tree.Free() // runs last
+mux := http.NewServeMux()
+defer mux.Free()
+ts := httptest.NewServer(mux)
+defer ts.Free() // its threads end here, before the tree goes
+context.fate = tree
+```
+
+A thread keeps the tree of the function that started it. A call that is deferred above the tree (`defer os.RemoveAll(dir)` before `tree := destiny.NewTree()`) runs behind its `Free` with the tree still in the context, and grows on a tree that is gone.
+
+#### L7. The reads and the writes of a busy program are many leaves. Cut a tree with `Without` and `Only` before you print it, and stop the recording below a function with `context.fate = nil` where a part is of no interest.
+
+<!-- vare
+func compress(name string) cant {}
+-->
+```vare,fragment
+tree := destiny.NewTree()
+defer tree.Free()
+context.fate = tree
+try compress("big.log")
+context.fate = nil // what comes after is not of interest
+
+quiet := tree.Without(os.File.Read.Read)
+defer quiet.Free()
+println(quiet.String())
+```
+
+`Only(route)` is the other way: the leaves below one function, or with one tag. Both give a new tree, which is freed.
+
+#### L8. `runtime`, `mem`, `sync`, `destiny` and `testing` grow nothing, and code that an allocator calls must not grow.
+
+An allocator that grew a leaf would allocate in order to say that it did, and a lock that grew one would take itself. So the thread of a `sync.WaitGroup` has no leaf, and the memory that a tree takes comes from its allocator without one. Do not write `grow` in a method of an allocator.
+
+#### L9. `err.Json()`, `leaf.Json()` and `tree.Json()` write JSON. `errors.FromJson`, `tree.LeafFromJson` and `destiny.TreeFromJson` read it back.
+
+```vare,fragment
+tree := destiny.NewTree()
+defer tree.Free()
+data := tree.Json(context.temp)
+back := try destiny.TreeFromJson(data, context.temp)
+defer back.Free()
+println(back.Len() == tree.Len())
+```
+
+`encoding/json` does not do it by itself: a struct with an error in it is written field by field. What goes out is every value of the error or of the leaf, so L4 holds for the values of a `fail` too when its error may leave the program: `fail NotFound("no such user", name: name)` has the name in the text that is sent.
+
+#### L10. An error that was read back is an error: hold it, ask it, pass it on with `fail`. JSON from outside is not to be trusted.
+
+<!-- vare
+func hearFrom(data []byte) error { return nil }
+-->
+```vare
+// relay passes on an error that another program wrote.
+func relay(data []byte) cant Malformed {
+	e, bad := errors.FromJson(data, context.temp)
+	if bad != nil {
+		fail Malformed("not an error")
+	}
+	fail e // as it is: its tag and its route are the other program's
+}
+```
+
+Its tag is your program's tag when your program has one tag of that name at that function. Otherwise ask it by its route, which is matched as text, and do not keep its tag longer than the error. `FromJson` refuses what is too large, and a tag or a route that the text carries is a claim of whoever sent it: do not make a decision of safety on it.
+
 ## 7. Closures
 
 ### C1. A closure is good while its variables are. One that is kept is cloned, and freed.
@@ -876,3 +1030,4 @@ The test runs every length from 0 to a few vectors, and slices that start at eve
 8. Nothing that is kept (a field, a queue, a map) points at a variable of a function: no `&T{...}`, no value in an interface, no closure without `clone`.
 9. Read the specification once more, sentence by sentence, not the code: every effect that it names has an assertion that fails without it.
 10. Every change of state is tested as a whole: what changes, what stays, the limits, the refusals, and what happens at once (O5, O6).
+11. Every function of yours that touches the outside grows an outcome (L3), unless the library does it for you, and no value of an outcome carries content (L4).

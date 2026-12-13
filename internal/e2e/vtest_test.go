@@ -67,6 +67,10 @@ var threadPackages = map[string]bool{
 	"std/net/http/internal": true,
 	// A server answers on threads of its own, and the test is its client.
 	"examples/http": true,
+	// A server answers on threads of its own, and fetch is its client.
+	"examples/recording": true,
+	// A function that fails runs on a thread, and its error is asked on the other (step 26.7).
+	"std/errors": true,
 	// A Tx and a Rows under a token have a thread, and a DB is for many.
 	"std/database/sql": true,
 }

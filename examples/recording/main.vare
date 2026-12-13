@@ -1,0 +1,94 @@
+// A program that reads a file of settings, asks a server over HTTP on the
+// loopback address for the path that the settings name, and writes what it
+// got to a file. Nothing in it records: the library does, behind every call
+// that reaches the file system or the network (SPEC §17.5), when the
+// context has a tree. main_test.vare sets one, and asks it what the
+// program did.
+//
+// The server is one of net/http/httptest, as in examples/http.
+//
+// Run it, and its test, with
+//
+//	varemara run examples/recording
+//	varemara test examples/recording
+//	varemara grows examples/recording os.WriteFile
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+)
+
+// pathOf returns the value of the line "path=..." of the settings.
+func pathOf(settings string) string cant NoPath {
+	rest := settings
+	for rest != "" {
+		line, after, _ := strings.Cut(rest, "\n")
+		rest = after
+		if path, ok := strings.CutPrefix(strings.TrimSpace(line), "path="); ok {
+			return path
+		}
+	}
+	fail NoPath("the settings have no line path=")
+}
+
+// fetch reads the settings in the file settings, asks the server at base for
+// the path that they name, and writes the answer to the file out. It returns
+// how many bytes it wrote.
+//
+// It grows nothing itself: the library does, in every call that touches the
+// outside. Its memory is of context.temp, which the caller empties.
+func fetch(base, settings, out string) int cant {
+	text := try os.ReadFile(settings, context.temp)
+	path := try pathOf(strings.FromBytes(text, context.temp))
+	res := try http.Get(strings.Concat(context.temp, base, path), context.temp)
+	defer res.Free()
+	body := try io.ReadAll(res.Body, context.temp)
+	try os.WriteFile(out, body, 0o644)
+	return len(body)
+}
+
+// newMux makes the one route of the server.
+func newMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /motd", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintln(w, "apples are cheap today")
+	})
+	return mux
+}
+
+func main() {
+	dir, err := os.MkdirTemp("", "recording", context.temp)
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	settings := strings.Concat(context.temp, dir, "/settings")
+	out := strings.Concat(context.temp, dir, "/motd")
+	if err := os.WriteFile(settings, strings.Bytes("path=/motd\n", context.temp), 0o644); err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+
+	mux := newMux()
+	defer mux.Free()
+	ts := httptest.NewServer(mux)
+	defer ts.Free()
+
+	n, err := fetch(ts.URL, settings, out)
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	got, err := os.ReadFile(out, context.temp)
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	fmt.Printf("%d bytes: %s", n, got)
+}

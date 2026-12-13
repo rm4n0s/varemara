@@ -532,6 +532,117 @@ varemara destiny -never Died,Fled game.destiny           # which of these never 
 
 The tick of a leaf is the one that a replay goes to. `-h` lists all flags.
 
+### What the library records
+
+The library grows outcomes of its own (SPEC §17.5). A call that reaches the outside leaves a leaf on the tree that the context has: a file that is opened, read, written or closed, a connection that is dialled, accepted, read or written, a name that is looked up, a program or a thread that is started and ends, a request of HTTP that was sent and a response that came. Nothing in the program says so, and without a tree it costs one comparison with nil.
+
+`examples/recording` reads a file of settings, asks a server over HTTP on the loopback address for the path that the settings name, and writes the answer to a file. It records nothing, and calls no function of `destiny`:
+
+```vare
+// pathOf returns the value of the line "path=..." of the settings.
+func pathOf(settings string) string cant NoPath {
+	rest := settings
+	for rest != "" {
+		line, after, _ := strings.Cut(rest, "\n")
+		rest = after
+		if path, ok := strings.CutPrefix(strings.TrimSpace(line), "path="); ok {
+			return path
+		}
+	}
+	fail NoPath("the settings have no line path=")
+}
+
+// fetch reads the settings in the file settings, asks the server at base for
+// the path that they name, and writes the answer to the file out.
+func fetch(base, settings, out string) int cant {
+	text := try os.ReadFile(settings, context.temp)
+	path := try pathOf(strings.FromBytes(text, context.temp))
+	res := try http.Get(strings.Concat(context.temp, base, path), context.temp)
+	defer res.Free()
+	body := try io.ReadAll(res.Body, context.temp)
+	try os.WriteFile(out, body, 0o644)
+	return len(body)
+}
+```
+
+Its test makes a tree, sets it as `context.fate` for the call of `fetch`, and asks it:
+
+<!-- vare
+func pathOf(settings string) string cant NoPath {
+	rest := settings
+	for rest != "" {
+		line, after, _ := strings.Cut(rest, "\n")
+		rest = after
+		if path, ok := strings.CutPrefix(strings.TrimSpace(line), "path="); ok {
+			return path
+		}
+	}
+	fail NoPath("the settings have no line path=")
+}
+
+func fetch(base, settings, out string) int cant {
+	text := try os.ReadFile(settings, context.temp)
+	path := try pathOf(strings.FromBytes(text, context.temp))
+	res := try http.Get(strings.Concat(context.temp, base, path), context.temp)
+	defer res.Free()
+	body := try io.ReadAll(res.Body, context.temp)
+	try os.WriteFile(out, body, 0o644)
+	return len(body)
+}
+
+var url, settings, out string // the address of the server of the test, and two files
+-->
+```vare,fragment
+tree := destiny.NewTree()
+defer tree.Free()
+context.fate = tree
+n := try fetch(url, settings, out)
+context.fate = nil
+for _, r := range []route{
+	fetch->ReadFile->Open->OpenFile.Opened,                                    // the settings were opened
+	fetch->Get->Client.Get->Client.Do->Client.send->Transport.RoundTrip.Sent, // the request went out
+	fetch->WriteFile->File.Write.Written,                                      // the answer was written
+} {
+	if !tree.HasRoute(r) {
+		println("the program did not do", r)
+	}
+}
+println(n)
+```
+
+`println(tree.Without(os.File.Read.Read).String())`, with the reads and the writes cut out, draws what one run did (the name of the directory and the port differ from run to run):
+
+```
+record
+└── fetch
+    ├── ReadFile
+    │   ├── Open
+    │   │   └── OpenFile
+    │   │       └── [Opened] flag=0 name=/tmp/recording1359158570/settings
+    │   └── ReadFile.func1
+    │       └── File.Close
+    │           └── [Shut] name=/tmp/recording1359158570/settings
+    ├── Get
+    │   └── Client.Get
+    │       └── Client.Do
+    │           └── Client.send
+    │               └── Transport.RoundTrip
+    │                   ├── Transport.getConn
+    │                   │   └── Transport.dialConn
+    │                   │       └── defaultDial
+    │                   │           └── Dialer.Dial
+    │                   │               └── [Dialed] address=127.0.0.1:40585 network=tcp
+    │                   ├── [Sent] host=127.0.0.1:40585 method=GET path=/motd
+    │                   └── [Received] bytes=23 status=200
+    └── WriteFile
+        ├── OpenFile
+        │   └── [Opened] flag=577 name=/tmp/recording1359158570/motd
+        └── File.Close
+            └── [Shut] name=/tmp/recording1359158570/motd
+```
+
+The leaves say which thing and how much, and never what was read or written: a recording is a file that leaves the machine. A failure is no leaf: it is the error, with its route. A test of the settings without a path asks the tree for what did not happen too, no `Dialer.Dial.Dialed` and no `OpenFile.Opened` of the answer, which a fake of the network cannot say. A server that the test starts is shut down, and its threads end, before the tree is freed. `varemara grows examples/recording os.WriteFile` draws what a function may grow before it runs, and the rules for your own code, the cutting of a busy tree and the JSON of an error, a leaf and a tree are in section 6 of `AI_GUIDE.md`.
+
 ## 9. Memory
 
 **The context** is a value that every function receives from its caller, without writing it. `context.allocator` is where memory comes from when none is named. An assignment holds for the rest of the function and for everything that it calls, and ends when it returns.

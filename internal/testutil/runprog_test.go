@@ -210,15 +210,26 @@ func TestRunProgram(t *testing.T) {
 	}
 }
 
-// racy is a program whose two threads add to one number without a lock.
+// racy is a program whose two threads add to one number without a lock. Each
+// waits for the other behind a barrier before it adds, so that the two always
+// add at the same time: a thread that has added all of its 1000 times before
+// the other has begun is no race, and the thread sanitizer says so.
 const racy = `// Two threads and one number, with no care taken.
 package main
 
-import "thread"
+import (
+	"sync/atomic"
+	"thread"
+)
+
+var ready atomic.Int32
 
 func count(n *int) cant NoNumber {
 	if n == nil {
 		fail NoNumber("no number to count in")
+	}
+	ready.Add(1)
+	for ready.Load() < 2 {
 	}
 	for i := 0; i < 1000; i++ {
 		*n++
@@ -358,11 +369,22 @@ func TestThreadVariant(t *testing.T) {
 		t.Errorf("the plain build: %q", diffs)
 	}
 	// The thread sanitizer reports the two threads, and the program
-	// ends with the code of a report.
-	got = BuildAndRun(t, compiler, dir, variants[len(variants)-1])
+	// ends with the code of a report. It does not see every race in every
+	// run (a run of this program in some twenty has no report, with the
+	// threads at the same time, in the compiler of step 26.2 as in the one
+	// of step 26.9), so the program is run again, up to five times, until
+	// there is one: a program that has none in five runs is not racy for it.
 	want := Expectation{Output: []byte("counted\n"), Exit: 66, Stderr: []string{"WARNING: ThreadSanitizer: data race..."}}
-	if diffs := Compare(want, got); len(diffs) != 0 {
-		t.Errorf("under the thread sanitizer: %q", diffs)
+	for attempt := 1; ; attempt++ {
+		got = BuildAndRun(t, compiler, dir, variants[len(variants)-1])
+		diffs := Compare(want, got)
+		if len(diffs) == 0 {
+			break
+		}
+		if attempt == 5 {
+			t.Errorf("under the thread sanitizer, in %d runs: %q", attempt, diffs)
+			break
+		}
 	}
 	// So the comparison with a program that expects no report fails.
 	if diffs := Compare(Expectation{Output: []byte("counted\n")}, got); len(diffs) != 2 {

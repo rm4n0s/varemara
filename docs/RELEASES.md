@@ -2,6 +2,26 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.6.2 (2026-12-13)
+
+The library records what a program does to the outside, and errors, leaves and trees can be written as JSON and read back. A program of 0.6.1 builds and runs as before. Two commands draw differently (below).
+
+**What is new**
+
+- **What a program does to the outside is on the tree.** A program whose context has a tree (`context.fate`) gets a leaf behind every call of the library that reached the outside, with nothing written for it (SPEC §17.5): a file or a directory (`os`: `Opened`, `Read`, `Written`, `Shut`, `Synced`, `Truncated`, `Created`, `Removed`, `Renamed`, `Linked`, `Changed`, `Listed`; the standard streams are files like any other), a program or a thread (`Started`, `Exited`, `Killed`, `Signaled`; `thread.Start.Started`, `Thread.Join.Joined`), a connection or a lookup (`net`: `Dialed`, `Listening`, `Accepted`, `Read`, `Written`, `Shut`, `Resolved`), a handshake and a chain of certificates (`crypto/tls`: `Done`, `Shut`; `crypto/x509`: `Verified`) and a request or a response of HTTP (`net/http`: `Reused`, `Sent`, `Received`, `Redirected`, `Serving`). A test sees them without anything else, and asks the tree for a route in place of a fake of the files or of the network. Without a tree a `grow` is one comparison with nil.
+- **A value says which thing and how much**, and never what was read or written: a name, an address, a number of bytes, a status. No key, no password, no header, no cookie, no query of a URL, no arguments of a program.
+- **A failure is no leaf.** A call that fails is an error with its route, as before.
+- **JSON.** `err.Json()`, `leaf.Json()` and `tree.Json()` write an error, a leaf and a tree, in the forms of `rm4n0s/errors` and `rm4n0s/destiny`; `errors.FromJson`, `tree.LeafFromJson` and `destiny.TreeFromJson` read them back and refuse what is too large or malformed. An error that was read back is an error: it is asked, cloned, freed and passed on with `fail`. The Go package `destiny` loads what `tree.Json` writes, and the other way round.
+- **`go run ./cmd/portcheck -outcomes <import path>`** says what of SPEC §17.5 a package does not keep, and the table of `std/README.md` has the column "Outcomes". A test runs it for every package of the table.
+- **The guides.** `docs/AI_GUIDE.md`, section 6, has the ten rules L1 to L10 for code that records and for its tests, and `docs/GUIDE.md`, section 8, the part "What the library records". `examples/recording` is a program that reads a file, asks a server over HTTP and writes a file, with a test that records and asks three routes.
+
+**What changes**
+
+- **`varemara grows` and `varemara cant` draw each function once.** A function with something below it that was drawn before is its name and `(drawn above)`, and not drawn again. Before, a drawing had a line for every way through the call graph, which doubles with each layer of calls that two functions share: `varemara grows` of a function that calls `http.Get` filled more than 6 GB of memory, and `varemara cant examples/http ask` ran for minutes. Now they take seconds and under 400 MB (SPEC §16.1).
+- **`-routes` lists at most `-limit` routes, 10000 when `-limit` is left out.** More is an error, `GrowsTooManyRoutes` or `CantTooManyRoutes`, with nothing printed: name a function lower down, draw the tree, or raise `-limit`.
+- **A function literal that is called where it stands** (`defer func() { ... }()`) is taken for no value of its type: a route literal that the program could never take is a diagnostic now, and `varemara grows` has fewer lines that cannot happen.
+- **Fixes that came with it.** `Close` of a file of `os.DirFS` or `http.Dir` no longer frees the name that the file inside views before it closes it, which copied freed memory into the error. A function of `time.AfterFunc` has the tree and the cancel token of the caller that made it, and not those of whoever made the first timer. `destiny.Load` of a recording with a large `Repeat` no longer loops tick by tick without end, and a negative tick no longer crashes `Takes`: the ticks of a recording that may come from anywhere are checked.
+
 ## 0.6.1 (2026-12-13)
 
 What the owner's answers to the open questions change in what 0.6 published: fixes of the language and of the library, and a few small additions. A program of 0.6 may have to change (below).
