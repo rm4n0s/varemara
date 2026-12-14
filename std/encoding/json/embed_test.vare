@@ -744,6 +744,68 @@ func TestEmbeddedMethods(t *testing.T) {
 	wantJSON(t, "Named", &Named{jsonint(5), 2}, `{"JI":5}`)
 }
 
+// A struct type without a name that embeds a type has the methods of the
+// field too, with Go's rules for values and pointers: the pointer methods of
+// a promoted type are found from an address, in a struct, a slice and a
+// pointer, as for a type with a name. The wanted values are those of Go
+// 1.27.3, with GOEXPERIMENT=nojsonv2.
+type EmbT struct{ A int }
+
+func (t *EmbT) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `"custom"`)
+}
+
+// UnmarshalJSON reads a number of digits.
+func (t *EmbT) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant {
+	n := 0
+	for _, c := range data {
+		n = n*10 + int(c-'0')
+	}
+	t.A = n
+}
+
+type EmbV struct{ B int }
+
+func (v EmbV) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `"byvalue"`)
+}
+
+type EmbNamed struct{ EmbT }
+
+type EmbHolder struct {
+	In struct{ EmbT }
+	N  EmbNamed
+	S  []struct{ EmbT }
+	W  struct{ EmbV }
+	P  *struct{ EmbT }
+}
+
+func TestEmbeddedMethodsOfUnnamed(t *testing.T) {
+	o := EmbHolder{S: make([]struct{ EmbT }, 1), P: new(struct{ EmbT })}
+	defer free(o.S)
+	defer free(o.P)
+	// An address: every pointer method is found.
+	wantJSON(t, "&o", &o, `{"In":"custom","N":"custom","S":["custom"],"W":"byvalue","P":"custom"}`)
+	// A value has no address: the pointer methods of In and N are not found,
+	// the ones of the element of a slice and of a pointer are.
+	wantJSON(t, "o", o, `{"In":{"A":0},"N":{"A":0},"S":["custom"],"W":"byvalue","P":"custom"}`)
+	x := struct{ EmbT }{}
+	wantJSON(t, "&x", &x, `"custom"`)
+	wantJSON(t, "x", x, `{"A":0}`)
+
+	var u EmbHolder
+	if err := Unmarshal(bytesOf(`{"In":1,"N":42,"S":[3],"P":42}`), &u); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if len(u.S) != 1 || u.P == nil {
+		t.Fatalf("Unmarshal stored %d elements and a pointer %v, want 1 and one", len(u.S), u.P)
+	}
+	if u.In.A != 1 || u.N.A != 42 || u.S[0].A != 3 || u.P.A != 42 {
+		t.Errorf("Unmarshal set In.A N.A S[0].A P.A = %d %d %d %d, want 1 42 3 42", u.In.A, u.N.A, u.S[0].A, u.P.A)
+	}
+	Free(&u)
+}
+
 // An embedded interface is a field with the name of the interface, which
 // is written as any field is when its name is exported.
 type Namer interface{ Name() string }

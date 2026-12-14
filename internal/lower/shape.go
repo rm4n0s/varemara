@@ -176,8 +176,8 @@ func (l *lowerer) linkPointer(d *typeDesc) bool {
 	if d.linked || len(l.iface.pointed) == 0 {
 		return false
 	}
-	if _, named := d.typ.(*types.Named); !named {
-		return false // it has no methods
+	if !hasMethods(d.typ) {
+		return false
 	}
 	if kind := kindOf(d.typ); kind == KindPointer || kind == KindInterface {
 		return false // neither has a pointer to it
@@ -194,6 +194,17 @@ func (l *lowerer) linkPointer(d *typeDesc) bool {
 		}
 	}
 	return false
+}
+
+// hasMethods reports whether the type t may have methods: it has a name, or
+// it is a struct without a name that embeds a type, which has the methods of
+// the field (SPEC §24.3).
+func hasMethods(t types.Type) bool {
+	if _, named := t.(*types.Named); named {
+		return true
+	}
+	st, isStruct := t.(*types.Struct)
+	return isStruct && hasEmbedded(st)
 }
 
 // writeShape writes the shape of the type of d, when the type is made of
