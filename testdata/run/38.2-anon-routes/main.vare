@@ -1,0 +1,85 @@
+// Review of M38: a struct type without a name that embeds a type with a
+// method that can fail, put into an interface, is a type that the call graph
+// knows (SPEC §8.6, §24.3): the route of an error through the interface goes
+// to Purse.Take, and the route literal and `varemara cant` see it. The type
+// stands in a variable, in the field of a declared struct, and in a slice.
+package main
+
+import "mem"
+
+type Taker interface {
+	Take(d int) int cant Empty
+	Look() int
+}
+
+type Purse struct{ coins int }
+
+func (p *Purse) Take(d int) int cant Empty {
+	if p.coins < d {
+		fail Empty("not enough", wanted: d, have: p.coins)
+	}
+	p.coins -= d
+	return p.coins
+}
+
+type Eye struct{}
+
+func (Eye) Look() int { return 1 }
+
+func anon(d int) cant {
+	a := struct {
+		Purse
+		Eye
+	}{}
+	var t Taker = &a
+	_ = try t.Take(d)
+}
+
+type Holder struct {
+	name string
+	in   struct {
+		Purse
+		Eye
+	}
+}
+
+func field(d int) cant {
+	h := &Holder{name: "h"}
+	var t Taker = &h.in
+	_ = try t.Take(d)
+}
+
+func slice(d int) cant {
+	s := make([]struct {
+		Purse
+		Eye
+	}, 1)
+	var t Taker = &s[0]
+	_ = try t.Take(d)
+}
+
+func show(name string, err error) {
+	if err == nil {
+		println(name, "fine")
+		return
+	}
+	println(name, err)
+	println("  Purse.Take:", err.HasRoute(Purse.Take), "tag:", err.HasRoute(Purse.Take.Empty))
+}
+
+func main() {
+	arena := mem.NewArena(1 << 14)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	var err error
+	err = anon(5)
+	show("anon", err)
+	println(err.HasRoute(anon->Purse.Take.Empty))
+	err = field(5)
+	show("field", err)
+	println(err.HasRoute(field->Purse.Take.Empty))
+	err = slice(5)
+	show("slice", err)
+	println(err.HasRoute(slice->Purse.Take.Empty))
+}

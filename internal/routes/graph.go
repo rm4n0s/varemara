@@ -108,7 +108,7 @@ type Graph struct {
 
 	funcs     map[*types.Func]*Node   // the declared functions and methods that are not generic
 	decls     map[*ast.FuncDecl]*Node // every declaration
-	types     []*types.Named          // the types that can stand behind an interface: declared ones, and instances
+	types     []types.Type            // the types that can stand behind an interface: declared ones, instances, and the structs without a name that embed
 	values    map[string][]*funcSet   // the functions that are used as values, by the shape of the type of each use
 	iface     []ifaceCall             // the calls of methods of interfaces, and their uses as values
 	impl      map[ifaceMethod][]*Node // what implementers returned, while types has implTypes types
@@ -371,6 +371,7 @@ func Build(pkgs []Package) *Graph {
 				g.addType(named)
 			}
 		}
+		g.addStructs(p.Info)
 	}
 
 	g.resolve()
@@ -390,6 +391,45 @@ func (g *Graph) addType(named *types.Named) {
 			g.byType[named] = append(g.byType[named], n)
 		}
 	}
+}
+
+// addStructs notes the struct types without a name that embed a field and
+// that the package writes (SPEC §8.6, §24.3): such a type has the methods of
+// its embedded fields, may be put into an interface, and is in no declaration.
+// A type is noted once, however often it is written.
+func (g *Graph) addStructs(info *types.Info) {
+	var found []ast.Expr
+	for e, tv := range info.Types {
+		if st, ok := tv.Type.(*types.Struct); ok && tv.IsType() && embeds(st) {
+			found = append(found, e)
+		}
+	}
+	// In the order of the source, so that the graph does not depend on the
+	// order of a map.
+	sort.Slice(found, func(i, j int) bool { return found[i].Pos() < found[j].Pos() })
+	for _, e := range found {
+		st := info.Types[e].Type
+		known := false
+		for _, t := range g.types {
+			if _, isStruct := t.(*types.Struct); isStruct && types.Identical(t, st) {
+				known = true
+				break
+			}
+		}
+		if !known {
+			g.types = append(g.types, st)
+		}
+	}
+}
+
+// embeds reports whether the struct type st has a field without a name.
+func embeds(st *types.Struct) bool {
+	for i := 0; i < st.NumFields(); i++ {
+		if st.Field(i).Embedded() {
+			return true
+		}
+	}
+	return false
 }
 
 // funcNode returns the node of the function fn: of its declaration, or
@@ -693,12 +733,12 @@ func (g *Graph) collect(iface *types.Interface, method string, seen map[ifaceMet
 		}
 	}
 	var out []*Node
-	for _, named := range g.types {
-		if !types.Implements(named, iface) && !types.Implements(types.NewPointer(named), iface) {
+	for _, typ := range g.types {
+		if !types.Implements(typ, iface) && !types.Implements(types.NewPointer(typ), iface) {
 			continue
 		}
 		if want != nil {
-			if p := types.LookupPromoted(types.NewPointer(named), want); p != nil && len(p.Path) > 0 {
+			if p := types.LookupPromoted(types.NewPointer(typ), want); p != nil && len(p.Path) > 0 {
 				if inner, held := p.Holder.Underlying().(*types.Interface); held {
 					out = append(out, g.collect(inner, method, seen)...)
 					continue
@@ -708,6 +748,11 @@ func (g *Graph) collect(iface *types.Interface, method string, seen map[ifaceMet
 				}
 				continue
 			}
+		}
+		// A struct without a name has no method of its own.
+		named, ok := typ.(*types.Named)
+		if !ok {
+			continue
 		}
 		for i := 0; i < named.NumMethods(); i++ {
 			if m := named.Method(i); m.Name() == method {

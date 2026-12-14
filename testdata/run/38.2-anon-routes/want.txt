@@ -1,0 +1,9 @@
+anon anon->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true
+true
+field field->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true
+true
+slice slice->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true
+true

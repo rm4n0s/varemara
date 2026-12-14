@@ -3649,13 +3649,15 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 
 **If you choose otherwise.** `tagSelector` and `namedStep` (`internal/types/tag.go`, `route.go`) would look a name `T.m` up with `lookupMember` when `T` has no method of that name, and answer with the method found; the route text would still be `Counter.Add`. About thirty lines and a table of tests.
 
-## 300. A type without a name that embeds, put into an interface, is no type of the call graph (2026-12-14, step 38.2)
+## 300. A type without a name that embeds, put into an interface, is no type of the call graph (2026-12-14, step 38.2; fixed in the review of M38)
 
 **The question.** `varemara cant` and the check of route literals (SPEC §8.6) take the types that can stand behind an interface from the declarations of the program, which are the types with a name (`Graph.types`). A struct type without a name (`struct{ Counter }`) has promoted methods and may be put into an interface (the checker and both backends handle it, and `testdata/run/38.2-promoted` has one), but it is in no declaration, so no edge of the graph goes from a call through the interface to the method that it promotes.
 
 **What I chose.** Left as it is: the types with a name are the ones that every program of the libraries uses, and a struct without a name that embeds a type with a cant method, put into an interface and called there, is rare. The effect is only on the tools: the error has the right route when the program runs, and `varemara cant` and a route literal that names that path may be refused as a route that cannot happen.
 
 **If you choose otherwise.** `build.CallGraph` could also collect the struct types without a name that an expression of the program has (`Info.Types`) and call `addType`-like code on them, with their promoted methods: about forty lines in `internal/routes/graph.go` and a test program.
+
+**Fixed (review of M38).** The review found that this is no rare corner: a route that the program takes was refused (`route: anon never calls Purse.Take`), which SPEC §8.6 says the check never does. The graph now also takes every struct type without a name that has an embedded field and that the program writes (`Graph.addStructs`, from `Info.Types`: a variable, the field of a struct, an element of a slice), and `varemara cant`, `-routes` and the route literals see `Purse.Take` behind it. Tests: `TestAnonymousGraph`, the programs `testdata/run/38.2-anon-routes` and two goldens of `TestCant`.
 
 ## 301. The methods of an embedded type that is no struct (2026-12-14, step 38.3)
 

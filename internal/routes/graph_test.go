@@ -137,6 +137,35 @@ func TestPromotedGraph(t *testing.T) {
 	}
 }
 
+// TestAnonymousGraph checks the edges of a call through an interface that has
+// a struct type without a name behind it, which embeds a type with the method
+// (SPEC §8.6, §24.3): the type is in a variable, in the field of a declared
+// struct and in a slice, and the call reaches Purse.Take in each.
+func TestAnonymousGraph(t *testing.T) {
+	g, diags := load(t, "../../testdata/run/38.2-anon-routes")
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	tests := []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{"a variable", "anon", "Purse.Take", true},
+		{"the field of a struct", "field", "Purse.Take", true},
+		{"a slice", "slice", "Purse.Take", true},
+		{"a method that is no step", "anon", "Eye.Look", false},
+		{"not the other way round", "Purse.Take", "anon", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := g.Calls(tt.a, tt.b); got != tt.want {
+				t.Errorf("%s -> %s: %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestNodes checks what the graph knows of single functions: the tags
 // of a function, of a method and of a function literal, the functions
 // that are no steps, and a name that two packages have.

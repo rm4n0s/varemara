@@ -96,6 +96,9 @@ func TestCant(t *testing.T) {
 		{"promoted-both", []string{runData + "38.2-promoted-routes", "useBoth"}},
 		{"promoted-both-routes", []string{"-routes", runData + "38.2-promoted-routes", "useBoth"}},
 		{"promoted-value", []string{runData + "38.2-promoted-routes", "value"}},
+		// The same through a struct type without a name that embeds.
+		{"anon-routes-anon", []string{runData + "38.2-anon-routes", "anon"}},
+		{"anon-routes-field-routes", []string{"-routes", runData + "38.2-anon-routes", "field"}},
 		// Two packages that are imported have an Open.
 		{"several-both", []string{cantData + "several", "both"}},
 		{"several-both-routes", []string{"-routes", cantData + "several", "both"}},

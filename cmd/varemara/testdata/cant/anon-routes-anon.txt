@@ -1,0 +1,4 @@
+anon
+└── Taker.Take
+    └── Purse.Take
+        └── [Empty]
