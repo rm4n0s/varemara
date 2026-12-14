@@ -1,0 +1,248 @@
+package fmt
+
+// The tests of structs with embedded fields (step 38.3), written for
+// Varemara after the row of Go's fmt_test.go that prints one (C{1, B{2, 3}},
+// which fmt_test.vare has as Go does); the expected texts are what Go 1.27.3
+// prints for the same types.
+
+import (
+	"testing"
+)
+
+// A struct with an embedded field prints as one with a field of the name of
+// the type (SPEC §24.3): Go's printer reads the name of the field with
+// reflect, which is the name of the type.
+
+type embCounter struct{ n int }
+
+func (c embCounter) Value() int { return c.n }
+
+type EmbCounter struct {
+	N int
+	M string
+}
+
+type embMeter struct {
+	embCounter
+	Unit string
+}
+
+type EmbMeter struct {
+	EmbCounter
+	Unit string
+}
+
+type EmbPtr struct {
+	*EmbCounter
+	Unit string
+}
+
+type embNamer interface{ Name() string }
+
+type embNamed string
+
+func (n embNamed) Name() string { return string(n) }
+
+type EmbHolder struct {
+	embNamer
+	X int
+}
+
+// A type that prints itself by a method, which an outer type that embeds it
+// has as well.
+type EmbStr struct{ N int }
+
+func (s EmbStr) String() string { return Tprintf("<%d>", s.N) }
+
+type embStr struct{ N int }
+
+func (s embStr) String() string { return Tprintf("<<%d>>", s.N) }
+
+type EmbOuter struct {
+	EmbStr
+	Z int
+}
+
+type EmbOuterOwn struct {
+	EmbStr
+	Z int
+}
+
+func (o EmbOuterOwn) String() string { return Tprintf("own %d", o.Z) }
+
+type EmbHidden struct {
+	embStr
+	Z int
+}
+
+type EmbFieldOf struct {
+	A embStr
+	B EmbStr
+	C EmbOuter
+	D embMeter
+	E EmbPtr
+}
+
+type EmbDeep struct {
+	EmbMeter
+	W bool
+}
+
+type EmbGoStr struct{ N int }
+
+func (s EmbGoStr) GoString() string { return Tprintf("GoStr(%d)", s.N) }
+
+type EmbWithGoStr struct {
+	EmbGoStr
+	Z int
+}
+
+type EmbFormat struct{ N int }
+
+func (f EmbFormat) Format(s State, c rune) {
+	_, _ = Fprintf(s, "<%c=%d>", c, f.N)
+}
+
+type EmbWithFormat struct {
+	EmbFormat
+	Z int
+}
+
+// An unexported embedded type that has an exported field of a type with a
+// String method.
+type embIn struct {
+	S EmbStr
+	s EmbStr
+}
+
+type EmbOutr struct {
+	embIn
+	T EmbStr
+}
+
+type EmbNamedIn struct {
+	in embIn
+	T  EmbStr
+}
+
+type embDeep struct {
+	embIn
+	N int
+}
+
+type EmbOutr2 struct {
+	embDeep
+}
+
+// An unexported embedded field does not hide what is exported behind it
+// from the methods that print (Go's flagEmbedRO is not inherited), where a
+// field that is not embedded does (flagStickyRO).
+func TestEmbeddedUnexported(t *testing.T) {
+	tests := [...]struct {
+		fmt string
+		in  any
+		out string
+	}{
+		{"%v", EmbOutr{embIn{EmbStr{1}, EmbStr{2}}, EmbStr{3}}, `{{<1> {2}} <3>}`},
+		{"%+v", EmbOutr{embIn{EmbStr{1}, EmbStr{2}}, EmbStr{3}}, `{embIn:{S:<1> s:{N:2}} T:<3>}`},
+		{"%v", EmbNamedIn{embIn{EmbStr{1}, EmbStr{2}}, EmbStr{3}}, `{{{1} {2}} <3>}`},
+		{"%+v", EmbNamedIn{embIn{EmbStr{1}, EmbStr{2}}, EmbStr{3}}, `{in:{S:{N:1} s:{N:2}} T:<3>}`},
+		{"%v", EmbOutr2{embDeep{embIn{EmbStr{1}, EmbStr{2}}, 4}}, `{{{<1> {2}} 4}}`},
+		{"%v", &EmbOutr{embIn{EmbStr{1}, EmbStr{2}}, EmbStr{3}}, `&{{<1> {2}} <3>}`},
+		{"%v", []EmbOutr{{embIn{EmbStr{1}, EmbStr{2}}, EmbStr{3}}}, `[{{<1> {2}} <3>}]`},
+	}
+	for _, tt := range tests {
+		got := Tprintf(tt.fmt, tt.in)
+		if got != tt.out {
+			t.Errorf("Sprintf(%q, %T): got %s, want %s", tt.fmt, tt.in, got, tt.out)
+		}
+	}
+}
+
+func TestEmbeddedFields(t *testing.T) {
+	m := EmbMeter{EmbCounter{1, "x"}, "kWh"}
+	slice := []EmbMeter{m, {}}
+	byName := map[string]embMeter{"a": {embCounter{9}, "w"}}
+	defer free(byName)
+	tests := [...]struct {
+		fmt string
+		in  any
+		out string
+	}{
+		{"%v", m, `{{1 x} kWh}`},
+		{"%+v", m, `{EmbCounter:{N:1 M:x} Unit:kWh}`},
+		{"%#v", m, `fmt.EmbMeter{EmbCounter:fmt.EmbCounter{N:1, M:"x"}, Unit:"kWh"}`},
+		{"%v", &m, `&{{1 x} kWh}`},
+		{"%+v", &m, `&{EmbCounter:{N:1 M:x} Unit:kWh}`},
+		{"%#v", &m, `&fmt.EmbMeter{EmbCounter:fmt.EmbCounter{N:1, M:"x"}, Unit:"kWh"}`},
+		{"%v", embMeter{embCounter{2}, "u"}, `{{2} u}`},
+		{"%+v", embMeter{embCounter{2}, "u"}, `{embCounter:{n:2} Unit:u}`},
+		{"%#v", embMeter{embCounter{2}, "u"}, `fmt.embMeter{embCounter:fmt.embCounter{n:2}, Unit:"u"}`},
+		// An embedded pointer is a field like any other: the nil one is nil.
+		{"%v", EmbPtr{nil, "p"}, `{<nil> p}`},
+		{"%+v", EmbPtr{nil, "p"}, `{EmbCounter:<nil> Unit:p}`},
+		{"%#v", EmbPtr{nil, "p"}, `fmt.EmbPtr{EmbCounter:(*fmt.EmbCounter)(nil), Unit:"p"}`},
+		// An embedded interface has the name of the interface.
+		{"%v", EmbHolder{embNamed("a"), 3}, `{a 3}`},
+		{"%+v", EmbHolder{embNamed("a"), 3}, `{embNamer:a X:3}`},
+		{"%#v", EmbHolder{embNamed("a"), 3}, `fmt.EmbHolder{embNamer:"a", X:3}`},
+		{"%v", EmbHolder{}, `{<nil> 0}`},
+		{"%+v", EmbHolder{}, `{embNamer:<nil> X:0}`},
+		{"%#v", EmbHolder{}, `fmt.EmbHolder{embNamer:fmt.embNamer(nil), X:0}`},
+		// Two levels.
+		{"%v", EmbDeep{m, true}, `{{{1 x} kWh} true}`},
+		{"%+v", EmbDeep{m, true}, `{EmbMeter:{EmbCounter:{N:1 M:x} Unit:kWh} W:true}`},
+		// The String method of the embedded type is the method of the outer
+		// type, which prints in its place, as in Go.
+		{"%v", EmbOuter{EmbStr{1}, 2}, `<1>`},
+		{"%+v", EmbOuter{EmbStr{1}, 2}, `<1>`},
+		{"%s", EmbOuter{EmbStr{1}, 2}, `<1>`},
+		{"%d", EmbOuter{EmbStr{1}, 2}, `{{1} 2}`},
+		{"%#v", EmbOuter{EmbStr{1}, 2}, `fmt.EmbOuter{EmbStr:fmt.EmbStr{N:1}, Z:2}`},
+		{"%v", &EmbOuter{EmbStr{1}, 2}, `<1>`},
+		// The method of the outer type hides the promoted one.
+		{"%v", EmbOuterOwn{EmbStr{1}, 2}, `own 2`},
+		{"%v", EmbHidden{embStr{4}, 5}, `<<4>>`},
+		// A GoString and a Format are promoted too.
+		{"%#v", EmbWithGoStr{EmbGoStr{7}, 8}, `GoStr(7)`},
+		{"%v", EmbWithGoStr{EmbGoStr{7}, 8}, `{{7} 8}`},
+		{"%v", EmbWithFormat{EmbFormat{9}, 1}, `<v=9>`},
+		{"%x", EmbWithFormat{EmbFormat{9}, 1}, `<x=9>`},
+		// Fields that hold such types: a field that is exported is handed to the
+		// methods of its type, whatever the type is called; one that is not,
+		// as an embedded field of a type that is not exported, is not.
+		{"%v", EmbFieldOf{embStr{1}, EmbStr{2}, EmbOuter{EmbStr{3}, 4}, embMeter{embCounter{5}, "u"}, EmbPtr{nil, "p"}},
+			`{<<1>> <2> <3> {{5} u} {<nil> p}}`},
+		{"%+v", EmbFieldOf{embStr{1}, EmbStr{2}, EmbOuter{EmbStr{3}, 4}, embMeter{embCounter{5}, "u"}, EmbPtr{nil, "p"}},
+			`{A:<<1>> B:<2> C:<3> D:{embCounter:{n:5} Unit:u} E:{EmbCounter:<nil> Unit:p}}`},
+		// A struct without a name, and a slice, an array and a map of them.
+		{"%v", struct {
+			EmbStr
+			K int
+		}{EmbStr{6}, 7}, `<6>`},
+		{"%+v", struct {
+			embCounter
+			K int
+		}{embCounter{6}, 7}, `{embCounter:{n:6} K:7}`},
+		{"%v", slice, `[{{1 x} kWh} {{0 } }]`},
+		{"%v", [1]embMeter{{embCounter{8}, "v"}}, `[{{8} v}]`},
+		{"%v", byName, `map[a:{{9} w}]`},
+	}
+	for _, tt := range tests {
+		got := Tprintf(tt.fmt, tt.in)
+		if got != tt.out {
+			t.Errorf("Sprintf(%q, %T): got %s, want %s", tt.fmt, tt.in, got, tt.out)
+		}
+	}
+}
+
+// Sprint and Sprintln of values that embed.
+func TestEmbeddedSprint(t *testing.T) {
+	m := EmbMeter{EmbCounter{1, "x"}, "kWh"}
+	if got := SprintIn(context.temp, m, EmbOuter{EmbStr{1}, 2}); got != `{{1 x} kWh} <1>` {
+		t.Errorf("Sprint: got %s", got)
+	}
+	if got := SprintlnIn(context.temp, EmbHolder{embNamed("a"), 3}); got != "{a 3}\n" {
+		t.Errorf("Sprintln: got %q", got)
+	}
+}

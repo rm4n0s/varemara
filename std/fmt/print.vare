@@ -402,6 +402,7 @@ type value struct {
 	ptr  unsafe.Pointer // the address of the value; nil when the value is one pointer that word holds
 	word unsafe.Pointer // the value, when it is one pointer that an interface held
 	ro   bool           // it was reached through a field that is not exported: no method of it is called (Go's CanInterface)
+	emb  bool           // ro, and only because it is an embedded field that is not exported: the fields of it that are exported are not ro (Go's flagEmbedRO, where the others are flagStickyRO)
 }
 
 // IsValid reports whether v is a value.
@@ -522,7 +523,13 @@ func copyString(dst []byte, s string) int {
 // the thing inside the interface, not the interface itself.
 func getField(v *value, i int, at unsafe.Pointer) value {
 	f := &v.typ.Shape.Fields[i]
-	val := value{typ: f.Typ, ptr: at, ro: v.ro || f.Flags&runtime.FieldExported == 0}
+	// What was reached through a field that is not exported stays out of
+	// reach, but for the exported fields of an embedded field that is not
+	// exported: reflect inherits no flagEmbedRO.
+	sticky := v.ro && !v.emb
+	exported := f.Flags&runtime.FieldExported != 0
+	val := value{typ: f.Typ, ptr: at, ro: sticky || !exported,
+		emb: !sticky && !exported && f.Flags&runtime.FieldEmbedded != 0}
 	if val.typ.Kind == runtime.KindInterface {
 		if e := interfaceElem(&val); e.IsValid() {
 			return e

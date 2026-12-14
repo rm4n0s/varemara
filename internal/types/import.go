@@ -200,7 +200,7 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 // that read a value through it (SPEC P17, std/runtime/shape.vare). A
 // program has no reflection.
 var stdOnly = map[string]bool{
-	"Shape": true, "ShapeField": true, "TypeOf": true, "DataOf": true, "IfaceOf": true, "OnePointer": true, "ZeroBlock": true,
+	"Shape": true, "ShapeField": true, "ShapeVia": true, "TypeOf": true, "DataOf": true, "IfaceOf": true, "OnePointer": true, "ZeroBlock": true,
 	"InterfaceOf": true, "ErrorMessage": true, "ErrorTag": true, "ErrorTrace": true, "ErrorSteps": true, "PlaceSteps": true, "PlaceStep": true,
 	"MapIter": true, "MapLen": true, "MapAllocator": true, "MapNext": true, "MapMake": true, "MapSet": true, "MapFree": true,
 }

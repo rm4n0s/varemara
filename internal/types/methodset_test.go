@@ -41,6 +41,20 @@ func (*Box[X]) Ptr() int { return 0 }
 type G struct{ Box[int] }
 type GP struct{ *Box[int] }
 
+type Num int
+
+func (Num) Val() int  { return 0 }
+func (*Num) Ptr() int { return 0 }
+
+type Names []string
+
+func (Names) Val() int { return 0 }
+
+type SN struct{ Num }
+type SNP struct{ *Num }
+type SS struct{ Names }
+type SSN struct{ SN }
+
 `
 	const nope = "does not implement"
 	tests := []struct {
@@ -74,6 +88,12 @@ type GP struct{ *Box[int] }
 		{"a struct without a name", "struct{ T }{}", "V", true, ""},
 		{"a struct without a name, pointer method", "struct{ T }{}", "P", false, "method Ptr has pointer receiver"},
 		{"a pointer to a struct without a name", "&struct{ T }{}", "P", true, ""},
+		{"an embedded number has its value method", "SN{}", "V", true, ""},
+		{"an embedded number has no pointer method in a value", "SN{}", "P", false, "method Ptr has pointer receiver"},
+		{"an embedded number has its pointer method behind a pointer", "&SN{}", "P", true, ""},
+		{"an embedded pointer to a number has both", "SNP{}", "Both", true, ""},
+		{"an embedded slice type has its method", "SS{}", "V", true, ""},
+		{"an embedded number two levels down", "&SSN{}", "Both", true, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

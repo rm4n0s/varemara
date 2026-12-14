@@ -1,0 +1,699 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/encode_test.go and
+// decode_test.go: the tests about embedded fields.
+
+package json
+
+import (
+	"testing"
+)
+
+// The tests of Go's encode_test.go and decode_test.go about embedded
+// structs (step 38.3): which fields an embedded struct gives to the one
+// that holds it, which of them is hidden by another of the same name, and
+// what happens when the embedded value is a pointer. PORT.md says what
+// changed from Go's tests: the type image.Point has no package here, and
+// the values are compared as JSON, as in json_test.vare.
+
+// Test data structures for anonymous fields (decode_test.go).
+
+// A point with two numbers, where Go's tests have image.Point.
+type xyPoint struct {
+	X, Y int
+}
+
+type Top struct {
+	Level0 int
+	Embed0
+	*Embed0a
+	*Embed0b `json:"e,omitempty"` // treated as named
+	Embed0c  `json:"-"`           // ignored
+	Loop
+	Embed0p // has a point with X, Y, used
+	Embed0q // has Point with Z, used
+	embed   // contains exported field
+}
+
+type Embed0 struct {
+	Level1a int // overridden by Embed0a's Level1a with json tag
+	Level1b int // used because Embed0a's Level1b is renamed
+	Level1c int // used because Embed0a's Level1c is ignored
+	Level1d int // annihilated by Embed0a's Level1d
+	Level1e int `json:"x"` // annihilated by Embed0a.Level1e
+}
+
+type Embed0a struct {
+	Level1a int `json:"Level1a,omitempty"`
+	Level1b int `json:"LEVEL1B,omitempty"`
+	Level1c int `json:"-"`
+	Level1d int // annihilated by Embed0's Level1d
+	Level1f int `json:"x"` // annihilated by Embed0's Level1e
+}
+
+type Embed0b Embed0
+
+type Embed0c Embed0
+
+type Embed0p struct {
+	xyPoint
+}
+
+type Embed0q struct {
+	Point
+}
+
+type embed struct {
+	Q int
+}
+
+type Loop struct {
+	Loop1 int `json:",omitempty"`
+	Loop2 int `json:",omitempty"`
+	*Loop
+}
+
+// From reflect test:
+// The X in S6 and S7 annihilate, but they also block the X in S8.S9.
+type S5 struct {
+	S6
+	S7
+	S8
+}
+
+type S6 struct {
+	X int
+}
+
+type S7 S6
+
+type S8 struct {
+	S9
+}
+
+type S9 struct {
+	X int
+	Y int
+}
+
+// From reflect test:
+// The X in S11.S6 and S12.S6 annihilate, but they also block the X in S13.S8.S9.
+type S10 struct {
+	S11
+	S12
+	S13
+}
+
+type S11 struct {
+	S6
+}
+
+type S12 struct {
+	S6
+}
+
+type S13 struct {
+	S8
+}
+
+type unexportedWithMethods struct{}
+
+func (unexportedWithMethods) F() {}
+
+type BugB struct {
+	BugA
+	S string
+}
+
+type BugC struct {
+	S string
+}
+
+// Legal Go: We never use the repeated embedded field (S).
+type BugX struct {
+	A int
+	BugA
+	BugB
+}
+
+func TestAnonymousFields(t *testing.T) {
+	// Both S1 and S2 have a field named X. From the perspective of S,
+	// it is ambiguous which one X refers to.
+	// This should not serialize either field.
+	{
+		type (
+			S1 struct{ x, X int }
+			S2 struct{ x, X int }
+			S  struct {
+				S1
+				S2
+			}
+		)
+		v := S{S1{1, 2}, S2{3, 4}}
+		wantJSON(t, "AmbiguousField", &v, `{}`)
+	}
+	// Both S1 and S2 have a field named X, but since S has an X field as
+	// well, it takes precedence over S1.X and S2.X.
+	{
+		type (
+			S1 struct{ x, X int }
+			S2 struct{ x, X int }
+			S  struct {
+				S1
+				S2
+				x, X int
+			}
+		)
+		v := S{S1{1, 2}, S2{3, 4}, 5, 6}
+		wantJSON(t, "DominantField", &v, `{"X":6}`)
+	}
+	// Unexported embedded field of non-struct type should not be serialized.
+	{
+		type (
+			myInt int
+			S     struct{ myInt }
+		)
+		v := S{5}
+		wantJSON(t, "UnexportedEmbeddedInt", &v, `{}`)
+	}
+	// Exported embedded field of non-struct type should be serialized.
+	{
+		type (
+			MyInt int
+			S     struct{ MyInt }
+		)
+		v := S{5}
+		wantJSON(t, "ExportedEmbeddedInt", &v, `{"MyInt":5}`)
+	}
+	// Unexported embedded field of pointer to non-struct type
+	// should not be serialized.
+	{
+		type (
+			myInt int
+			S     struct{ *myInt }
+		)
+		v := S{new(myInt)}
+		defer free(v.myInt)
+		*v.myInt = 5
+		wantJSON(t, "UnexportedEmbeddedIntPointer", &v, `{}`)
+	}
+	// Exported embedded field of pointer to non-struct type
+	// should be serialized.
+	{
+		type (
+			MyInt int
+			S     struct{ *MyInt }
+		)
+		v := S{new(MyInt)}
+		defer free(v.MyInt)
+		*v.MyInt = 5
+		wantJSON(t, "ExportedEmbeddedIntPointer", &v, `{"MyInt":5}`)
+	}
+	// Exported fields of embedded structs should have their
+	// exported fields be serialized regardless of whether the struct types
+	// themselves are exported.
+	{
+		type (
+			s1 struct{ x, X int }
+			S2 struct{ y, Y int }
+			S  struct {
+				s1
+				S2
+			}
+		)
+		v := S{s1{1, 2}, S2{3, 4}}
+		wantJSON(t, "EmbeddedStruct", &v, `{"X":2,"Y":4}`)
+	}
+	// Exported fields of pointers to embedded structs should have their
+	// exported fields be serialized regardless of whether the struct types
+	// themselves are exported.
+	{
+		type (
+			s1 struct{ x, X int }
+			S2 struct{ y, Y int }
+			S  struct {
+				*s1
+				*S2
+			}
+		)
+		v := S{&s1{1, 2}, &S2{3, 4}}
+		wantJSON(t, "EmbeddedStructPointer", &v, `{"X":2,"Y":4}`)
+	}
+	// Exported fields on embedded unexported structs at multiple levels
+	// of nesting should still be serialized.
+	{
+		type (
+			MyInt1 int
+			MyInt2 int
+			myInt  int
+			s2     struct {
+				MyInt2
+				myInt
+			}
+			s1 struct {
+				MyInt1
+				myInt
+				s2
+			}
+			S struct {
+				s1
+				myInt
+			}
+		)
+		v := S{s1{1, 2, s2{3, 4}}, 6}
+		wantJSON(t, "NestedStructAndInts", &v, `{"MyInt1":1,"MyInt2":3}`)
+	}
+	// If an anonymous struct pointer field is nil, we should ignore
+	// the embedded fields behind it. Not properly doing so may
+	// result in the wrong output or a read of address zero.
+	{
+		type (
+			S2 struct{ Field string }
+			S  struct{ *S2 }
+		)
+		v := S{}
+		wantJSON(t, "EmbeddedFieldBehindNilPointer", &v, `{}`)
+	}
+}
+
+// Issue 5245.
+func TestEmbeddedBug(t *testing.T) {
+	v := BugB{
+		BugA{"A"},
+		"B",
+	}
+	wantJSON(t, "BugB", &v, `{"S":"B"}`)
+	// Now check that the duplicate field, S, does not appear.
+	x := BugX{
+		A: 23,
+	}
+	wantJSON(t, "BugX", &x, `{"A":23}`)
+}
+
+func TestMarshalEmbeds(t *testing.T) {
+	top := &Top{
+		Level0: 1,
+		Embed0: Embed0{
+			Level1b: 2,
+			Level1c: 3,
+		},
+		Embed0a: &Embed0a{
+			Level1a: 5,
+			Level1b: 6,
+		},
+		Embed0b: &Embed0b{
+			Level1a: 8,
+			Level1b: 9,
+			Level1c: 10,
+			Level1d: 11,
+			Level1e: 12,
+		},
+		Loop: Loop{
+			Loop1: 13,
+			Loop2: 14,
+		},
+		Embed0p: Embed0p{
+			xyPoint: xyPoint{X: 15, Y: 16},
+		},
+		Embed0q: Embed0q{
+			Point: Point{Z: 17},
+		},
+		embed: embed{
+			Q: 18,
+		},
+	}
+	want := "{\"Level0\":1,\"Level1b\":2,\"Level1c\":3,\"Level1a\":5,\"LEVEL1B\":6,\"e\":{\"Level1a\":8,\"Level1b\":9,\"Level1c\":10,\"Level1d\":11,\"x\":12},\"Loop1\":13,\"Loop2\":14,\"X\":15,\"Y\":16,\"Z\":17,\"Q\":18}"
+	wantJSON(t, "Top", top, want)
+}
+
+// topIn is the input of the rows of Go's TestUnmarshal that decode into a
+// Top.
+const topIn = `{
+			"Level0": 1,
+			"Level1b": 2,
+			"Level1c": 3,
+			"x": 4,
+			"Level1a": 5,
+			"LEVEL1B": 6,
+			"e": {
+				"Level1a": 8,
+				"Level1b": 9,
+				"Level1c": 10,
+				"Level1d": 11,
+				"x": 12
+			},
+			"Loop1": 13,
+			"Loop2": 14,
+			"X": 15,
+			"Y": 16,
+			"Z": 17,
+			"Q": 18`
+
+// topInExtra has a key that Embed0b has no field for.
+const topInExtra = `{
+			"Level0": 1,
+			"Level1b": 2,
+			"Level1c": 3,
+			"x": 4,
+			"Level1a": 5,
+			"LEVEL1B": 6,
+			"e": {
+				"Level1a": 8,
+				"Level1b": 9,
+				"Level1c": 10,
+				"Level1d": 11,
+				"x": 12,
+				"extra": null
+			},
+			"Loop1": 13,
+			"Loop2": 14,
+			"X": 15,
+			"Y": 16,
+			"Z": 17,
+			"Q": 18
+		}`
+
+// topOut is what Marshal writes for the Top that those rows decode.
+const topOut = "{\"Level0\":1,\"Level1b\":2,\"Level1c\":3,\"Level1a\":5,\"LEVEL1B\":6,\"e\":{\"Level1a\":8,\"Level1b\":9,\"Level1c\":10,\"Level1d\":11,\"x\":12},\"Loop1\":13,\"Loop2\":14,\"X\":15,\"Y\":16,\"Z\":17,\"Q\":18}"
+
+// The rows of Go's TestUnmarshal that have embedded fields.
+func TestUnmarshalEmbedded(t *testing.T) {
+	roundTrip[Top](t, topIn+"\n\t\t}", topOut)
+
+	// The values that the fields take, as Go's row has them.
+	var top Top
+	if err := Unmarshal(bytesOf(topIn+"\n\t\t}"), &top); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if top.Level0 != 1 || top.Embed0.Level1b != 2 || top.Embed0.Level1c != 3 || top.Embed0.Level1a != 0 ||
+		top.Embed0.Level1d != 0 || top.Embed0.Level1e != 0 {
+		t.Errorf("Unmarshal stored %+v in Level0 and Embed0, want 1 and {0 2 3 0 0}", top.Embed0)
+	}
+	if top.Embed0a == nil || *top.Embed0a != (Embed0a{Level1a: 5, Level1b: 6}) {
+		t.Errorf("Unmarshal stored %+v in Embed0a, want {5 6 0 0 0}", top.Embed0a)
+	}
+	if top.Embed0b == nil || *top.Embed0b != (Embed0b{Level1a: 8, Level1b: 9, Level1c: 10, Level1d: 11, Level1e: 12}) {
+		t.Errorf("Unmarshal stored %+v in Embed0b, want {8 9 10 11 12}", top.Embed0b)
+	}
+	if top.Loop.Loop1 != 13 || top.Loop.Loop2 != 14 || top.Loop.Loop != nil {
+		t.Errorf("Unmarshal stored %+v in Loop, want {13 14 nil}", top.Loop)
+	}
+	if top.Embed0p.xyPoint != (xyPoint{15, 16}) || top.Embed0q.Point != (Point{17}) || top.embed.Q != 18 {
+		t.Errorf("Unmarshal stored %v, %v and %d in Embed0p, Embed0q and embed, want {15 16}, {17} and 18",
+			top.Embed0p.xyPoint, top.Embed0q.Point, top.embed.Q)
+	}
+	Free(&top)
+
+	roundTrip[S5](t, `{"X": 1,"Y":2}`, `{"Y":2}`)
+	roundTrip[S10](t, `{"X": 1,"Y":2}`, `{"Y":2}`)
+
+	// A value that does not go into the field of an embedded struct is
+	// reported with the path of the fields (Go's UnmarshalTypeError.Field).
+	failTrip[Top](t, `{"Level1a": "hello"}`, `{"Level0":0,"Level1b":0,"Level1c":0,"X":0,"Y":0,"Z":0,"Q":0}`,
+		typeError{"string", "int", 19, "json.Top", "Embed0a.Level1a"})
+}
+
+// The rows of Go's TestUnmarshal that have an embedded field and an option
+// of the Decoder.
+func TestDecoderOptionsEmbedded(t *testing.T) {
+	unknown[S5](t, `{"X": 1,"Y":2}`, `{"Y":2}`, "X", "json.S5")
+	unknown[S10](t, `{"X": 1,"Y":2}`, `{"Y":2}`, "X", "json.S10")
+	unknown[Top](t, topIn+",\n\t\t\t\"extra\": true\n\t\t}", topOut, "extra", "json.Top")
+	// The same for a name that the struct behind a name in JSON does not have.
+	unknown[Top](t, topInExtra, topOut, "extra", "json.Embed0b")
+}
+
+// golang.org/issue/21357 and others: an embedded pointer to a struct that
+// is not exported cannot be set by the decoder.
+//
+// (Issue 28145) If the embedded struct is given an explicit name and has
+// exported methods, don't cause a panic trying to get its value.
+func TestUnmarshalEmbeddedUnexported(t *testing.T) {
+	type (
+		embed1 struct{ Q int }
+		embed2 struct{ Q int }
+		embed3 struct {
+			Q int64 `json:",string"`
+		}
+		S1 struct {
+			*embed1
+			R int
+		}
+		S2 struct {
+			*embed1
+			Q int
+		}
+		S3 struct {
+			embed1
+			R int
+		}
+		S4 struct {
+			*embed1
+			embed2
+		}
+		S5 struct {
+			*embed3
+			R int
+		}
+		S6 struct {
+			embed1 `json:"embed1"`
+		}
+		S7 struct {
+			embed1 `json:"embed1"`
+			embed2
+		}
+		S8 struct {
+			embed1 `json:"embed1"`
+			embed2 `json:"embed2"`
+			Q      int
+		}
+		S9 struct {
+			unexportedWithMethods `json:"embed"`
+		}
+	)
+
+	// Error since we cannot set S1.embed1, but still able to set S1.R.
+	embedError[S1](t, `{"R":2,"Q":1}`, `{"R":2}`, "json.embed1")
+	// The top level Q field takes precedence.
+	embedError[S2](t, `{"Q":1}`, `{"Q":1}`, "")
+	// No issue with non-pointer variant.
+	embedError[S3](t, `{"R":2,"Q":1}`, `{"Q":1,"R":2}`, "")
+	// No error since both embedded structs have field R, which annihilate each other.
+	// Thus, no attempt is made at setting S4.embed1.
+	embedError[S4](t, `{"R":2}`, `{}`, "")
+	// Error since we cannot set S5.embed1, but still able to set S5.R.
+	embedError[S5](t, `{"R":2,"Q":1}`, `{"R":2}`, "json.embed3")
+	// Issue 24152, ensure decodeState.indirect does not panic.
+	embedError[S6](t, `{"embed1": {"Q": 1}}`, `{"embed1":{"Q":1}}`, "")
+	// Issue 24153, check that we can still set forwarded fields even in
+	// the presence of a name conflict.
+	embedError[S7](t, `{"embed1": {"Q": 1}, "Q": 2}`, `{"embed1":{"Q":1},"Q":2}`, "")
+	// Issue 24153, similar to the S7 case.
+	embedError[S8](t, `{"embed1": {"Q": 1}, "embed2": {"Q": 2}, "Q": 3}`, `{"embed1":{"Q":1},"embed2":{"Q":2},"Q":3}`, "")
+	// Issue 228145, similar to the cases above.
+	embedError[S9](t, `{"embed": {}}`, `{"embed":{}}`, "")
+}
+
+// embedError decodes in into a zero T and checks that Unmarshal fails with
+// the message about an embedded pointer to the unexported struct typeName,
+// or with nothing when typeName is empty, and that Marshal then writes out.
+func embedError[T any](t *testing.T, in, out, typeName string) {
+	var v T
+	err := Unmarshal(bytesOf(in), &v)
+	switch {
+	case typeName == "" && err != nil:
+		t.Errorf("Unmarshal(%s) fails with %s: %s", in, err.Tag.Name, err.Message)
+	case typeName != "":
+		got, _ := err.String("typeName")
+		if err == nil || !err.HasRoute(Unmarshal.UnmarshalType) ||
+			err.Message != "json: cannot set embedded pointer to unexported struct" || got != typeName {
+			t.Errorf("Unmarshal(%s) error: got %v, want UnmarshalType for the embedded pointer to %s", in, err, typeName)
+		}
+	}
+	wantJSON(t, in, &v, out)
+	Free(&v)
+}
+
+// The tests that Go does not have: memory, and what a type is made of that
+// Go does not have.
+
+// An embedded pointer that is nil gets a value when a field behind it is
+// read, and Free gives that value back.
+func TestEmbeddedPointerDecoded(t *testing.T) {
+	type Inner struct {
+		A    int
+		Name string
+		List []int
+	}
+	type Outer struct {
+		*Inner
+		B int
+	}
+	var v Outer
+	if err := Unmarshal(bytesOf(`{"B":1}`), &v); err != nil || v.Inner != nil || v.B != 1 {
+		t.Errorf("Unmarshal({\"B\":1}) = %v, Inner %v, B %d, want nothing behind the pointer", err, v.Inner, v.B)
+	}
+	if err := Unmarshal(bytesOf(`{"B":2,"A":3,"Name":"n","List":[4,5]}`), &v); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if v.Inner == nil || v.A != 3 || v.Name != "n" || len(v.List) != 2 || v.List[1] != 5 || v.B != 2 {
+		t.Errorf("Unmarshal stored %+v, want A 3, Name n, List [4 5], B 2", v)
+	}
+	wantJSON(t, "Outer", &v, `{"A":3,"Name":"n","List":[4,5],"B":2}`)
+	// A second value goes into the same Inner.
+	if err := Unmarshal(bytesOf(`{"A":6}`), &v); err != nil || v.A != 6 || v.Name != "n" {
+		t.Errorf("Unmarshal into an Inner that is there: %v, A %d, Name %q, want A 6 and n", err, v.A, v.Name)
+	}
+	Free(&v) // the Inner, its name and its list
+	if v.Inner != nil {
+		t.Errorf("Free left the pointer to the embedded struct")
+	}
+	// null for the embedded pointer itself, by its name.
+	var w struct {
+		*Inner `json:"inner"`
+	}
+	if err := Unmarshal(bytesOf(`{"inner":{"A":1}}`), &w); err != nil || w.Inner == nil || w.A != 1 {
+		t.Errorf("Unmarshal named embedded: %v", err)
+	}
+	if err := Unmarshal(bytesOf(`{"inner":null}`), &w); err != nil || w.Inner != nil {
+		t.Errorf("Unmarshal null into a named embedded pointer: %v, %v", err, w.Inner)
+	}
+	Free(&w)
+}
+
+// The path of the fields in an error goes through the embedded structs,
+// and an embedded struct that is a part of two others is read by its
+// shortest path.
+func TestEmbeddedErrorPath(t *testing.T) {
+	type Deep struct{ N int }
+	type Mid struct{ Deep }
+	type Top struct {
+		Mid
+		M int `json:"m"`
+	}
+	var v Top
+	err := Unmarshal(bytesOf(`{"m":1,"N":"x"}`), &v)
+	checkTypeError(t, `{"m":1,"N":"x"}`, err, typeError{value: "string", typeName: "int", offset: 14, structName: "json.Top", field: "Mid.Deep.N"})
+	Free(&v)
+}
+
+// Fields of an embedded struct come in the order of the fields, the way
+// Go's typeFields sorts them by their index, and with the other fields of
+// the struct between them.
+func TestEmbeddedOrder(t *testing.T) {
+	type A struct{ A1, A2 int }
+	type B struct{ B1 int }
+	type S struct {
+		First int
+		A
+		Middle int
+		*B
+		Last int
+	}
+	v := S{First: 1, A: A{2, 3}, Middle: 4, B: &B{5}, Last: 6}
+	wantJSON(t, "S", &v, `{"First":1,"A1":2,"A2":3,"Middle":4,"B1":5,"Last":6}`)
+	// A name is found without regard to the case of its letters, the
+	// first of the fields in this order first.
+	roundTrip[S](t, `{"a1":7,"MIDDLE":8,"b1":9}`, `{"First":0,"A1":7,"A2":0,"Middle":8,"B1":9,"Last":0}`)
+}
+
+// A tag on an embedded struct names it, and the options of the tags work
+// on the fields that come from an embedded struct.
+func TestEmbeddedOptions(t *testing.T) {
+	type Opt struct {
+		E int    `json:",omitempty"`
+		Z int    `json:",omitzero"`
+		Q int64  `json:",string"`
+		S string `json:"s"`
+	}
+	type S struct {
+		Opt
+		Named Opt `json:"named"`
+	}
+	v := S{}
+	wantJSON(t, "S", &v, `{"Q":"0","s":"","named":{"Q":"0","s":""}}`)
+	roundTrip[S](t, `{"Q":"5","named":{"E":1,"Q":"6"}}`, `{"Q":"5","s":"","named":{"E":1,"Q":"6","s":""}}`)
+	// A struct that embeds a struct with a name in JSON has no fields of
+	// its own from it.
+	type T struct {
+		Opt `json:"opt"`
+	}
+	wantJSON(t, "T", &T{}, `{"opt":{"Q":"0","s":""}}`)
+}
+
+// A method of an embedded type is a method of the type that holds it, so
+// the whole struct is written by it, in Go and here: the methods that the
+// types of marshaler_test.vare have.
+func TestEmbeddedMethods(t *testing.T) {
+	type ByValue struct {
+		jsonint
+		X int
+	}
+	wantJSON(t, "ByValue", &ByValue{jsonint(5), 2}, `{"JI":5}`)
+	// A method with a pointer receiver is the method of the struct when
+	// the embedded field is a pointer, and of a pointer to the struct
+	// otherwise, which Marshal finds when it has the address.
+	type ByPointer struct {
+		*byteWithPtrMarshalJSON
+		X int
+	}
+	b := byteWithPtrMarshalJSON(0xab)
+	wantJSON(t, "ByPointer", &ByPointer{&b, 2}, `"Zab"`)
+	type Inside struct {
+		byteWithPtrMarshalJSON
+		X int
+	}
+	in := Inside{0xab, 2}
+	wantJSON(t, "&Inside", &in, `"Zab"`)
+	wantJSON(t, "Inside", in, `{"X":2}`)
+	// A name in the tag does not take the methods away: Go's too.
+	type Named struct {
+		jsonint `json:"n"`
+		X       int
+	}
+	wantJSON(t, "Named", &Named{jsonint(5), 2}, `{"JI":5}`)
+}
+
+// An embedded interface is a field with the name of the interface, which
+// is written as any field is when its name is exported.
+type Namer interface{ Name() string }
+
+type named struct{ N string }
+
+func (n named) Name() string { return n.N }
+
+func TestEmbeddedInterface(t *testing.T) {
+	type Holder struct {
+		Namer
+		X int
+	}
+	h := Holder{named{"a"}, 1}
+	wantJSON(t, "Holder", &h, `{"Namer":{"N":"a"},"X":1}`)
+	wantJSON(t, "Holder{}", &Holder{X: 2}, `{"Namer":null,"X":2}`)
+	type hidden struct {
+		any
+		X int
+	}
+	wantJSON(t, "hidden", &hidden{1, 3}, `{"X":3}`)
+}
+
+// A packed struct has its fields where they lie, and an embedded pointer
+// that does not lie at a multiple of eight is read and set all the same.
+//vare:packed
+type packedEmbed struct {
+	B byte
+	*Embed0a
+	C byte
+}
+
+func TestEmbeddedPacked(t *testing.T) {
+	v := packedEmbed{B: 1, C: 2}
+	wantJSON(t, "packedEmbed", &v, `{"B":1,"C":2}`)
+	if err := Unmarshal(bytesOf(`{"B":3,"Level1a":4,"x":5,"C":6}`), &v); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	wantJSON(t, "packedEmbed", &v, `{"B":3,"Level1a":4,"Level1d":0,"x":5,"C":6}`)
+	Free(&v)
+}

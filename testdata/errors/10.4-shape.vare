@@ -19,6 +19,8 @@ var shape *runtime.Shape // ERROR "runtime.Shape is for the standard library"
 
 var field runtime.ShapeField // ERROR "runtime.ShapeField is for the standard library"
 
+var via runtime.ShapeVia // ERROR "runtime.ShapeVia is for the standard library"
+
 func words(v any, m map[string]int) {
 	_ = runtime.DataOf(v)                      // ERROR "runtime.DataOf is for the standard library"
 	_, _ = runtime.IfaceOf(unsafe.Pointer(&v)) // ERROR "runtime.IfaceOf is for the standard library"

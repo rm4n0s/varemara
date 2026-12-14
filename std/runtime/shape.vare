@@ -21,15 +21,26 @@ type Shape struct {
 	Map    *MapType     // of a map: what the functions of maps in this file ask for
 	Fields []ShapeField // the fields of a struct, in their order
 	Ptr    *Type        // of a type T with a name, the description of *T, when *T satisfies an interface that encoding/json asserts to and T does not; nil otherwise
+	JSON   []ShapeField // of a struct with an embedded field: the fields that encoding/json writes and reads, in the order of their paths; nil for a struct without one, whose Fields are those
 }
 
 // A ShapeField is one field of a struct.
 type ShapeField struct {
-	Name   string  // as the source writes it
-	Key    string  // its name in JSON: the one of its tag `json:"name"`, or Name
-	Offset uintptr // where it starts in the struct
-	Typ    *Type
-	Flags  uint8 // FieldExported and the others
+	Name   string     // as the source writes it
+	Key    string     // its name in JSON: the one of its tag `json:"name"`, or Name
+	Offset uintptr    // where it starts in the struct; in the list JSON of a Shape, in the last struct of Via
+	Typ    *Type      // its type
+	Flags  uint8      // FieldExported and the others
+	Via    []ShapeVia // in the list JSON: the embedded fields to go through to reach the field, outermost first
+}
+
+// A ShapeVia is an embedded field on the way to a field of an embedded
+// struct, in the list JSON of a Shape.
+type ShapeVia struct {
+	Name   string  // the name of the embedded field
+	Offset uintptr // where it starts in the struct that has it
+	Typ    *Type   // its type: a struct, or a pointer to one, which is followed
+	Flags  uint8   // FieldExported and FieldEmbedded
 }
 
 // The flags of a ShapeField. The compiler has the same numbers
@@ -40,6 +51,7 @@ const (
 	FieldOmitEmpty             // the tag has the option omitempty
 	FieldOmitZero              // the tag has the option omitzero
 	FieldQuoted                // the tag has the option string, and the type is one the option is for
+	FieldEmbedded              // the field has no name in the source: its name is the one of its type (SPEC §24.3)
 )
 
 // The words of an interface value.

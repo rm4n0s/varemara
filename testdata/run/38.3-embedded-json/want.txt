@@ -1,0 +1,33 @@
+cm
+{ID:7 Name:pen}
+{{1 a} <nil> {5 6} 0 {} }
+{Base:{ID:1 Name:a} Extra:<nil> hidden:{Shown:5 secret:6} Level:0 Tagged:{Kind:} Unit:}
+main.Item{Base:main.Base{ID:1, Name:"a"}, Extra:(*main.Extra)(nil), hidden:main.hidden{Shown:5, secret:6}, Level:0, Tagged:main.Tagged{Kind:""}, Unit:""}
+{{1 2} {3 4} 5} {A:{X:1 W:2} B:{X:3 V:4} Y:5}
+<stringy 1> <stringy 1> main.Wrapped{Stringy:main.Stringy{N:1}, Z:2}
+<stringy 3> {Level:9}
+21 degrees 22 degrees 23 degrees
+reading "T21"
+item {"ID":7,"name":"pen","Note":"memo","Shown":3,"Level":2,"tag":{"Kind":"tool"},"Unit":"cm"}
+plain {"ID":1,"name":"a","Shown":5,"Level":0,"tag":{"Kind":""},"Unit":""}
+both {"W":2,"V":4,"Y":5}
+nearer {"W":2,"X":"x"}
+tagwins {"W":2,"X":3}
+outer {"Value":8,"Plain":9}
+outer nil {"Plain":9}
+wrapped {"N":1,"Z":2}
+item ok
+11 cup hot 12 13 dish ml true
+true
+no pointer ok
+2 true
+both ok
+{0 2} {0 3} 4
+wrong fails UnmarshalType int Base.ID
+x
+wrong pointer fails UnmarshalType string Extra.Note
+outer fails UnmarshalType main.inner 
+1 true
+outer set ok
+1 2
+blocks left: 0 bad frees: 0

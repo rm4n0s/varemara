@@ -511,16 +511,18 @@ type BugD struct { // Same as BugA after tagging.
 	XXX string `json:"S"`
 }
 
-// BugD's tagged S field should dominate BugA's. Go's test has the two
-// structs embedded; without embedding the two fields are in one struct.
+// BugD's tagged S field should dominate BugA's.
 type BugY struct {
-	S   string
-	XXX string `json:"S"`
+	BugA
+	BugD
 }
 
 // Test that a field with a tag dominates untagged fields.
 func TestTaggedFieldDominates(t *testing.T) {
-	v := BugY{"BugA", "BugD"}
+	v := BugY{
+		BugA{"BugA"},
+		BugD{"BugD"},
+	}
 	wantJSON(t, "BugY", &v, `{"S":"BugD"}`)
 	// The name finds the same field when it is read.
 	var back BugY
@@ -533,18 +535,38 @@ func TestTaggedFieldDominates(t *testing.T) {
 	Free(&back)
 }
 
-// Two fields that both take the name from their tags: S should not
-// appear.
+// There are no tags here, so S should not appear.
 type BugZ struct {
+	BugA
+	BugC
+	BugY // Contains a tagged S field through BugD; should not dominate.
+}
+
+func TestDuplicatedFieldDisappears(t *testing.T) {
+	v := BugZ{
+		BugA{"BugA"},
+		BugC{"BugC"},
+		BugY{
+			BugA{"nested BugA"},
+			BugD{"nested BugD"},
+		},
+	}
+	wantJSON(t, "BugZ", &v, `{}`)
+}
+
+// Two fields that both take the name from their tags: S should not
+// appear. (The tests of Go have them in two embedded structs, which
+// TestDuplicatedFieldDisappears has.)
+type BugTwoTags struct {
 	A string `json:"S"`
 	B string `json:"S"`
 	C int
 }
 
-func TestDuplicatedFieldDisappears(t *testing.T) {
-	v := BugZ{"BugA", "BugC", 7}
-	wantJSON(t, "BugZ", &v, `{"C":7}`)
-	var back BugZ
+func TestTwoTagsOneName(t *testing.T) {
+	v := BugTwoTags{"BugA", "BugC", 7}
+	wantJSON(t, "BugTwoTags", &v, `{"C":7}`)
+	var back BugTwoTags
 	if err := Unmarshal(bytesOf(`{"S":"x","C":1}`), &back); err != nil {
 		t.Fatalf("Unmarshal error: %s", err.Message)
 	}

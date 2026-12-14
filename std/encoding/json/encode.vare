@@ -924,17 +924,77 @@ func isValidNumber(s string) bool {
 	return s == ""
 }
 
+// jsonFields returns the fields that JSON has for the struct that sh is the
+// shape of: its own fields, or for a struct with embedded fields the list
+// that the compiler made from them (SPEC §21, Go's typeFields).
+func jsonFields(sh *runtime.Shape) []runtime.ShapeField {
+	if sh.JSON != nil {
+		return sh.JSON
+	}
+	return sh.Fields
+}
+
+// loadPointer returns the pointer that lies at at, which may be a field of
+// a packed struct, and so not at a multiple of its alignment.
+func loadPointer(at unsafe.Pointer) unsafe.Pointer {
+	if uintptr(at)%unsafe.Alignof(at) == 0 {
+		return *(*unsafe.Pointer)(at)
+	}
+	var q unsafe.Pointer
+	for i := uintptr(0); i < unsafe.Sizeof(q); i++ {
+		*(*byte)(unsafe.Add(unsafe.Pointer(&q), i)) = *(*byte)(unsafe.Add(at, i))
+	}
+	return q
+}
+
+// storePointer is loadPointer the other way: it writes q at at.
+func storePointer(at unsafe.Pointer, q unsafe.Pointer) {
+	if uintptr(at)%unsafe.Alignof(at) == 0 {
+		*(*unsafe.Pointer)(at) = q
+		return
+	}
+	for i := uintptr(0); i < unsafe.Sizeof(q); i++ {
+		*(*byte)(unsafe.Add(at, i)) = *(*byte)(unsafe.Add(unsafe.Pointer(&q), i))
+	}
+}
+
+// throughEmbedded returns the struct that holds the field f of a list of
+// JSON, given the struct at p that has the list: the embedded fields on
+// the way are followed, and a pointer among them that is nil makes the
+// result nil (Go skips such a field when it writes). The second result says
+// whether a pointer was followed: what lies behind one has an address.
+func throughEmbedded(f *runtime.ShapeField, p unsafe.Pointer) (inner unsafe.Pointer, pointed bool) {
+	for i := range f.Via {
+		step := &f.Via[i]
+		p = unsafe.Add(p, step.Offset)
+		if step.Typ.Kind == runtime.KindPointer {
+			if p = loadPointer(p); p == nil {
+				return nil, pointed
+			}
+			pointed = true
+		}
+	}
+	return p, pointed
+}
+
 // structValue writes a struct as an object: its fields in their order.
 func (e *encodeState) structValue(typ *runtime.Type, p unsafe.Pointer, addr bool) bool {
 	var next byte = '{'
 	outer := e.field
-	for i := range typ.Shape.Fields {
-		f := &typ.Shape.Fields[i]
+	fields := jsonFields(typ.Shape)
+	for i := range fields {
+		f := &fields[i]
 		if f.Flags&runtime.FieldSkip != 0 {
 			continue
 		}
+		// A field of an embedded struct is behind its embedded fields: one
+		// that is a nil pointer leaves the fields behind it out.
+		holder, pointed := throughEmbedded(f, p)
+		if holder == nil {
+			continue
+		}
 		// A field of a packed struct may lie where its value cannot be read.
-		fp, moved := runtime.Realign(unsafe.Add(p, f.Offset), f.Typ)
+		fp, moved := runtime.Realign(unsafe.Add(holder, f.Offset), f.Typ)
 		defer runtime.Unalign(moved)
 		if f.Flags&runtime.FieldOmitEmpty != 0 && isEmptyValue(f.Typ, fp) ||
 			f.Flags&runtime.FieldOmitZero != 0 && isZeroField(f.Typ, fp) {
@@ -945,7 +1005,7 @@ func (e *encodeState) structValue(typ *runtime.Type, p unsafe.Pointer, addr bool
 		e.string(bytesOf(f.Key))
 		e.buf = append(e.buf, ':')
 		e.field = f.Name
-		if !e.value(f.Typ, fp, f.Flags&runtime.FieldQuoted != 0, addr) {
+		if !e.value(f.Typ, fp, f.Flags&runtime.FieldQuoted != 0, addr || pointed) {
 			return false
 		}
 	}

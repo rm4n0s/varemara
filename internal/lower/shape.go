@@ -1,7 +1,9 @@
 package lower
 
 import (
+	"cmp"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -38,6 +40,7 @@ const (
 	shapeMap
 	shapeFieldList
 	shapePtr
+	shapeJSON
 	shapeParts
 )
 
@@ -47,7 +50,16 @@ const (
 	fieldOffset
 	fieldTyp
 	fieldFlags
+	fieldVia
 	fieldParts
+)
+
+const (
+	viaName = iota
+	viaOffset
+	viaTyp
+	viaFlags
+	viaParts
 )
 
 // The flags of a runtime.ShapeField. The runtime has the same numbers
@@ -58,18 +70,26 @@ const (
 	FieldOmitEmpty             // the tag has the option omitempty
 	FieldOmitZero              // the tag has the option omitzero
 	FieldQuoted                // the tag has the option string, and the type is one the option is for
+	FieldEmbedded              // the field has no name in the source: it is the name of its type (SPEC §24.3)
 )
 
 // shapeType and shapeFieldType are runtime.Shape and runtime.ShapeField.
 func (l *lowerer) shapeType() *Struct {
 	return l.runtimeStruct("Shape", []Field{
-		{"Elem", RawPtr}, {"Key", RawPtr}, {"Len", IntType}, {"Map", RawPtr}, {"Fields", SliceType}, {"Ptr", RawPtr},
+		{"Elem", RawPtr}, {"Key", RawPtr}, {"Len", IntType}, {"Map", RawPtr}, {"Fields", SliceType}, {"Ptr", RawPtr}, {"JSON", SliceType},
 	})
 }
 
 func (l *lowerer) shapeFieldType() *Struct {
 	return l.runtimeStruct("ShapeField", []Field{
-		{"Name", StringType}, {"Key", StringType}, {"Offset", UintType}, {"Typ", RawPtr}, {"Flags", Uint8Type},
+		{"Name", StringType}, {"Key", StringType}, {"Offset", UintType}, {"Typ", RawPtr}, {"Flags", Uint8Type}, {"Via", SliceType},
+	})
+}
+
+// shapeViaType is runtime.ShapeVia.
+func (l *lowerer) shapeViaType() *Struct {
+	return l.runtimeStruct("ShapeVia", []Field{
+		{"Name", StringType}, {"Offset", UintType}, {"Typ", RawPtr}, {"Flags", Uint8Type},
 	})
 }
 
@@ -202,7 +222,14 @@ func (l *lowerer) writeShape(d *typeDesc) {
 	case *types.Struct:
 		elems := l.shapeElems(d)
 		if u.NumFields() > 0 {
-			elems[shapeFieldList] = l.shapeFields(d, u)
+			var flat []FlatField
+			if hasEmbedded(u) {
+				flat = JSONFlat(d.typ)
+			}
+			elems[shapeFieldList] = l.shapeFields(d, u, flat)
+			if hasEmbedded(u) {
+				elems[shapeJSON] = l.shapeJSON(d, u, flat)
+			}
 		}
 	case *types.Interface:
 		if n := u.NumMethods(); n > 0 {
@@ -213,14 +240,21 @@ func (l *lowerer) writeShape(d *typeDesc) {
 }
 
 // shapeFields writes the table of the fields of the struct type u, the
-// type of d, and returns the slice of it.
-func (l *lowerer) shapeFields(d *typeDesc, u *types.Struct) Static {
+// type of d, and returns the slice of it. The fields that encoding/json
+// writes from the fields of the embedded structs of u are flat; they are
+// nil for a struct without an embedded field.
+func (l *lowerer) shapeFields(d *typeDesc, u *types.Struct, flat []FlatField) Static {
 	ft := l.shapeFieldType()
 	n := u.NumFields()
 	arr := &Array{Len: int64(n), Elem: ft}
 	list := &StaticList{Typ: arr}
 	offsets := types.Offsetsof(u)
-	keys := JSONFields(u)
+	var keys []JSONField
+	if hasEmbedded(u) {
+		keys = directFields(u, flat)
+	} else {
+		keys = JSONFields(u)
+	}
 	for i := 0; i < n; i++ {
 		f := u.Field(i)
 		elems := make([]Static, fieldParts)
@@ -235,11 +269,93 @@ func (l *lowerer) shapeFields(d *typeDesc, u *types.Struct) Static {
 		elems[fieldFlags] = &Const{Typ: Uint8Type, Bits: uint64(keys[i].Flags)}
 		list.Elems = append(list.Elems, &StaticList{Typ: ft, Elems: elems})
 	}
-	table := &Global{Symbol: d.global.Symbol + "_fields", Type: arr, Init: list, ReadOnly: true}
+	return l.fieldTable(d, "_fields", arr, list, n)
+}
+
+// fieldTable stores a table of fields as a global with the name of d and
+// the suffix, and returns the slice of its n elements.
+func (l *lowerer) fieldTable(d *typeDesc, suffix string, arr *Array, list *StaticList, n int) Static {
+	table := &Global{Symbol: d.global.Symbol + suffix, Type: arr, Init: list, ReadOnly: true}
 	l.symbols[table.Symbol] = "the fields of a type"
 	l.prog.Globals = append(l.prog.Globals, table)
 	count := intConst(int64(n))
 	return &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: table}, count, count}}
+}
+
+// shapeJSON writes the table of the fields that encoding/json writes for
+// the struct type u, the type of d, which has embedded fields: the fields
+// of u and of the structs that it embeds, each with the embedded fields
+// that lead to it (SPEC §21). When no field is left, the table has one
+// entry that JSON skips, so that it is not the table of a struct without
+// embedded fields, which is the one of its fields.
+func (l *lowerer) shapeJSON(d *typeDesc, u *types.Struct, flat []FlatField) Static {
+	ft := l.shapeFieldType()
+	via := l.shapeViaType()
+	list := &StaticList{}
+	for k, f := range flat {
+		holder := f.Structs[len(f.Structs)-1]
+		sf := holder.Field(f.Index[len(f.Index)-1])
+		elems := make([]Static, fieldParts)
+		elems[fieldName] = l.stringStatic(sf.Name())
+		elems[fieldKey] = l.stringStatic(f.Key)
+		elems[fieldOffset] = &Const{Typ: UintType, Bits: uint64(types.Offsetsof(holder)[f.Index[len(f.Index)-1]])}
+		if sf.Exported() {
+			elems[fieldTyp] = l.openPartOf(d, sf.Type())
+		} else {
+			elems[fieldTyp] = l.partOf(sf.Type())
+		}
+		elems[fieldFlags] = &Const{Typ: Uint8Type, Bits: uint64(f.Flags)}
+		if steps := len(f.Index) - 1; steps > 0 {
+			varr := &Array{Len: int64(steps), Elem: via}
+			vlist := &StaticList{Typ: varr}
+			for j := 0; j < steps; j++ {
+				step := f.Structs[j].Field(f.Index[j])
+				flags := FieldEmbedded
+				if step.Exported() {
+					flags |= FieldExported
+				}
+				vlist.Elems = append(vlist.Elems, &StaticList{Typ: via, Elems: []Static{
+					viaName:   l.stringStatic(step.Name()),
+					viaOffset: &Const{Typ: UintType, Bits: uint64(types.Offsetsof(f.Structs[j])[f.Index[j]])},
+					viaTyp:    l.partOf(step.Type()),
+					viaFlags:  &Const{Typ: Uint8Type, Bits: uint64(flags)},
+				}})
+			}
+			table := &Global{Symbol: d.global.Symbol + "_via" + strconv.Itoa(k), Type: varr, Init: vlist, ReadOnly: true}
+			l.symbols[table.Symbol] = "the embedded fields that lead to a field"
+			l.prog.Globals = append(l.prog.Globals, table)
+			count := intConst(int64(steps))
+			elems[fieldVia] = &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: table}, count, count}}
+		}
+		list.Elems = append(list.Elems, &StaticList{Typ: ft, Elems: elems})
+	}
+	if len(flat) == 0 {
+		elems := make([]Static, fieldParts)
+		for i := 0; i < u.NumFields(); i++ {
+			if f := u.Field(i); f.Embedded() {
+				elems[fieldName] = l.stringStatic(f.Name())
+				elems[fieldKey] = l.stringStatic(f.Name())
+				elems[fieldOffset] = &Const{Typ: UintType, Bits: uint64(types.Offsetsof(u)[i])}
+				elems[fieldTyp] = l.partOf(f.Type())
+				break
+			}
+		}
+		elems[fieldFlags] = &Const{Typ: Uint8Type, Bits: uint64(FieldSkip | FieldEmbedded)}
+		list.Elems = append(list.Elems, &StaticList{Typ: ft, Elems: elems})
+	}
+	arr := &Array{Len: int64(len(list.Elems)), Elem: ft}
+	list.Typ = arr
+	return l.fieldTable(d, "_json", arr, list, len(list.Elems))
+}
+
+// hasEmbedded reports whether a field of the struct type u is embedded.
+func hasEmbedded(u *types.Struct) bool {
+	for i := 0; i < u.NumFields(); i++ {
+		if u.Field(i).Embedded() {
+			return true
+		}
+	}
+	return false
 }
 
 // A JSONField says how encoding/json names one field of a struct.
@@ -248,13 +364,45 @@ type JSONField struct {
 	Flags int    // FieldExported and the others
 }
 
+// jsonTag returns the part of the tag of the field i of u that
+// encoding/json reads.
+func jsonTag(u *types.Struct, i int) string {
+	if written := u.Tag(i); written != "" {
+		if text, err := strconv.Unquote(written); err == nil {
+			return reflect.StructTag(text).Get("json")
+		}
+	}
+	return ""
+}
+
+// jsonOptions adds the flags of the options of a tag to flags, for a
+// field of the type t.
+func jsonOptions(flags int, options string, t types.Type) int {
+	for options != "" {
+		var option string
+		option, options, _ = strings.Cut(options, ",")
+		switch option {
+		case "omitempty":
+			flags |= FieldOmitEmpty
+		case "omitzero":
+			flags |= FieldOmitZero
+		case "string":
+			if quotable(t) {
+				flags |= FieldQuoted
+			}
+		}
+	}
+	return flags
+}
+
 // JSONFields returns, for every field of the struct type u, its name in
 // JSON and its flags, by the rules of Go's encoding/json for a struct
 // without embedded fields: a field that is not exported has no place in
 // JSON, nor has one with the tag `json:"-"`; the name is the one of the
 // tag when the tag has a name that is valid, and the name of the field
 // otherwise; of two fields with one name the one whose name comes from
-// its tag stays, and none of them when both or neither do.
+// its tag stays, and none of them when both or neither do. A struct with
+// embedded fields has JSONFlat and the fields that directFields tells.
 func JSONFields(u *types.Struct) []JSONField {
 	n := u.NumFields()
 	fields := make([]JSONField, n)
@@ -267,12 +415,7 @@ func JSONFields(u *types.Struct) []JSONField {
 			continue
 		}
 		fields[i].Flags = FieldExported
-		tag := ""
-		if written := u.Tag(i); written != "" {
-			if text, err := strconv.Unquote(written); err == nil {
-				tag = reflect.StructTag(text).Get("json")
-			}
-		}
+		tag := jsonTag(u, i)
 		if tag == "-" {
 			fields[i].Flags |= FieldSkip
 			continue
@@ -282,20 +425,7 @@ func JSONFields(u *types.Struct) []JSONField {
 			fields[i].Key = name
 			tagged[i] = true
 		}
-		for options != "" {
-			var option string
-			option, options, _ = strings.Cut(options, ",")
-			switch option {
-			case "omitempty":
-				fields[i].Flags |= FieldOmitEmpty
-			case "omitzero":
-				fields[i].Flags |= FieldOmitZero
-			case "string":
-				if quotable(f.Type()) {
-					fields[i].Flags |= FieldQuoted
-				}
-			}
-		}
+		fields[i].Flags = jsonOptions(fields[i].Flags, options, f.Type())
 	}
 	// Two fields with one name.
 	for i := 0; i < n; i++ {
@@ -323,6 +453,223 @@ func JSONFields(u *types.Struct) []JSONField {
 				fields[j].Flags |= FieldSkip
 			}
 		}
+	}
+	return fields
+}
+
+// A FlatField is a field that encoding/json writes for a struct that has
+// embedded fields: a field of the struct itself, or one that it has from an
+// embedded struct, at any depth (Go's typeFields).
+type FlatField struct {
+	JSONField
+	// Index is the path to the field: the number of the embedded field to go
+	// through at each level, and the number of the field itself last.
+	Index []int
+	// Structs has the struct that the field of each number of Index is in.
+	Structs []*types.Struct
+	tagged  bool // the name comes from the tag
+}
+
+// JSONFlat returns the fields that encoding/json writes and reads for the
+// struct type typ, which has embedded fields, in the order of their paths:
+// Go's typeFields. A name that fields of several depths have belongs to the
+// one that is nearest; of those of one depth the one whose name comes from
+// its tag, and none when there are several or none of them; an embedded
+// struct without a name in its tag has its fields in place of itself, and
+// an embedded field that is not exported and no struct has none.
+func JSONFlat(typ types.Type) []FlatField {
+	type queued struct {
+		typ     types.Type
+		index   []int
+		structs []*types.Struct
+	}
+	type counted struct {
+		typ types.Type
+		n   int
+	}
+	same := func(list []counted, t types.Type) int {
+		for i := range list {
+			if types.Identical(list[i].typ, t) {
+				return i
+			}
+		}
+		return -1
+	}
+	var current []queued
+	next := []queued{{typ: typ}}
+	var count, nextCount []counted // how often a type was queued at the level before
+	var visited []types.Type
+	var fields []FlatField
+	for len(next) > 0 {
+		current, next = next, nil
+		count, nextCount = nextCount, nil
+		for _, f := range current {
+			seen := false
+			for _, v := range visited {
+				seen = seen || types.Identical(v, f.typ)
+			}
+			if seen {
+				continue
+			}
+			visited = append(visited, f.typ)
+			u := f.typ.Underlying().(*types.Struct)
+			structs := append(slices.Clone(f.structs), u)
+			// Scan f.typ for fields to include.
+			for i := 0; i < u.NumFields(); i++ {
+				sf := u.Field(i)
+				if sf.Embedded() {
+					t := sf.Type()
+					if p, ok := t.(*types.Pointer); ok {
+						t = p.Elem()
+					}
+					if _, isStruct := t.Underlying().(*types.Struct); !sf.Exported() && !isStruct {
+						// Ignore embedded fields of unexported non-struct types.
+						continue
+					}
+					// Do not ignore embedded fields of unexported struct types
+					// since they may have exported fields.
+				} else if !sf.Exported() {
+					// Ignore unexported non-embedded fields.
+					continue
+				}
+				tag := jsonTag(u, i)
+				if tag == "-" {
+					continue
+				}
+				name, options, _ := strings.Cut(tag, ",")
+				if !validJSONName(name) {
+					name = ""
+				}
+				index := append(slices.Clone(f.index), i)
+
+				ft := sf.Type()
+				if p, ok := ft.(*types.Pointer); ok {
+					// Follow pointer.
+					ft = p.Elem()
+				}
+				_, isStruct := ft.Underlying().(*types.Struct)
+
+				// Record found field and index sequence.
+				if name != "" || !sf.Embedded() || !isStruct {
+					field := FlatField{Index: index, Structs: structs, tagged: name != ""}
+					field.Key = name
+					if name == "" {
+						field.Key = sf.Name()
+					}
+					if sf.Exported() {
+						field.Flags = FieldExported
+					}
+					field.Flags = jsonOptions(field.Flags, options, sf.Type())
+					fields = append(fields, field)
+					if k := same(count, f.typ); k >= 0 && count[k].n > 1 {
+						// If there were multiple instances, add a second,
+						// so that the annihilation code will see a duplicate.
+						// It only cares about the distinction between 1 and 2,
+						// so don't bother generating any more copies.
+						fields = append(fields, field)
+					}
+					continue
+				}
+
+				// Record new anonymous struct to explore in next round.
+				k := same(nextCount, ft)
+				if k < 0 {
+					nextCount = append(nextCount, counted{ft, 0})
+					k = len(nextCount) - 1
+				}
+				nextCount[k].n++
+				if nextCount[k].n == 1 {
+					next = append(next, queued{typ: ft, index: index, structs: structs})
+				}
+			}
+		}
+	}
+
+	// Sort the fields by name, breaking ties with depth, then with "name
+	// came from json tag", then with the index sequence.
+	slices.SortStableFunc(fields, func(a, b FlatField) int {
+		if c := cmp.Compare(a.Key, b.Key); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(len(a.Index), len(b.Index)); c != 0 {
+			return c
+		}
+		if a.tagged != b.tagged {
+			if a.tagged {
+				return -1
+			}
+			return +1
+		}
+		return slices.Compare(a.Index, b.Index)
+	})
+
+	// Delete all fields that are hidden by the Go rules for embedded fields,
+	// except that fields with JSON tags are promoted: loop over the names,
+	// and for each choose the one dominant field that survives.
+	out := fields[:0]
+	for advance, i := 0, 0; i < len(fields); i += advance {
+		fi := fields[i]
+		for advance = 1; i+advance < len(fields); advance++ {
+			if fields[i+advance].Key != fi.Key {
+				break
+			}
+		}
+		if advance == 1 { // Only one field with this name
+			out = append(out, fi)
+			continue
+		}
+		// The first field is the dominant one, unless two are at the top
+		// level, both tagged or neither.
+		if first, second := fields[i], fields[i+1]; len(first.Index) == len(second.Index) && first.tagged == second.tagged {
+			continue
+		}
+		out = append(out, fi)
+	}
+	fields = out
+	slices.SortFunc(fields, func(a, b FlatField) int { return slices.Compare(a.Index, b.Index) })
+	return fields
+}
+
+// directFields returns, for every field of the struct type u, which has
+// embedded fields, what the table of its fields says: the name and the
+// flags of the field in JSON, as flat has it, FieldSkip for a field that
+// JSON has not (a field that is not exported, one with the tag `json:"-"`,
+// one whose name another field has), FieldEmbedded for an embedded field.
+// An embedded struct that JSON writes in place of itself has no FieldSkip,
+// since what is behind it is part of the value that JSON reads and writes.
+func directFields(u *types.Struct, flat []FlatField) []JSONField {
+	fields := make([]JSONField, u.NumFields())
+	for i := range fields {
+		f := u.Field(i)
+		fields[i].Key = f.Name()
+		if f.Exported() {
+			fields[i].Flags = FieldExported
+		}
+		if f.Embedded() {
+			fields[i].Flags |= FieldEmbedded
+		}
+		found := false
+		for _, ff := range flat {
+			if len(ff.Index) == 1 && ff.Index[0] == i {
+				fields[i].Key = ff.Key
+				fields[i].Flags |= ff.Flags
+				found = true
+			}
+		}
+		if found {
+			continue
+		}
+		if f.Embedded() {
+			t := f.Type()
+			if p, ok := t.(*types.Pointer); ok {
+				t = p.Elem()
+			}
+			_, isStruct := t.Underlying().(*types.Struct)
+			if jsonTag(u, i) != "-" && isStruct {
+				continue // its fields are in the list of JSON
+			}
+		}
+		fields[i].Flags |= FieldSkip
 	}
 	return fields
 }

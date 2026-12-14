@@ -109,8 +109,15 @@ func lookupMember(typ Type, name string, pkg *Package, exact bool, resolve func(
 					if p, ok := ft.(*Pointer); ok {
 						ft, viaPtr = p.base, true
 					}
+					// A type with a name has methods whatever it is made of
+					// (an embedded number or slice type); one without a name
+					// has fields or methods only as a struct or an interface.
+					_, named := ft.(*Named)
 					switch ft.Underlying().(type) {
 					case *Struct, *Interface:
+						named = true
+					}
+					if named {
 						next = append(next, embeddedType{
 							typ:       ft,
 							holder:    f.typ,

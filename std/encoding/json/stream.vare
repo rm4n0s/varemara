@@ -166,6 +166,8 @@ func (dec *Decoder) Decode(v any, a mem.Allocator = context.allocator) cant EOF,
 			fail UnmarshalType("json: illegal base64 data", typeName: d.errType, offset: d.errOffset)
 		case errNumber:
 			fail UnmarshalType("json: invalid number literal", value: value, typeName: d.errType)
+		case errEmbedded:
+			fail UnmarshalType("json: cannot set embedded pointer to unexported struct", typeName: d.errType)
 		case errUnknown:
 			fail UnknownField("json: unknown field", field: stringOf(d.errField[:d.errFieldLen]), structName: d.errType, offset: d.errOffset)
 		}

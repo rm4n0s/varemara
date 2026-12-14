@@ -94,11 +94,9 @@ type B struct {
 	j int
 }
 
-// C embeds B in Go. Varemara has no embedded fields: the field is named
-// B, as Go names the embedded one, and prints the same.
 type C struct {
 	i int
-	B B
+	B
 }
 
 type F int

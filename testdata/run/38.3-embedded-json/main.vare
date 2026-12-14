@@ -1,0 +1,189 @@
+// Embedded fields in the description of a type (step 38.3, SPEC §21,
+// §24.3): fmt prints them as Go does, by the name of their type, and
+// encoding/json treats the fields of an embedded struct by Go's rules:
+// they are written and read as fields of the struct that embeds it, the
+// nearest of two of one name wins, a name in a tag makes the embedded field
+// a field of its own, an embedded pointer is followed when it is written and
+// made when it is read, and the exported fields of an embedded struct that
+// is not exported are there too. A type that is no struct has methods that
+// the struct which embeds it has as well (String, MarshalText). The program
+// counts its blocks: none is left.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"mem"
+	"strings"
+)
+
+type Base struct {
+	ID   int
+	Name string `json:"name"`
+}
+
+type Tagged struct{ Kind string }
+
+type Extra struct{ Note string }
+
+type hidden struct {
+	Shown  int
+	secret int
+}
+
+type Level int
+
+type Item struct {
+	Base
+	*Extra
+	hidden
+	Level
+	Tagged `json:"tag"`
+	Unit   string
+}
+
+// Names of one depth: the fields X of A and of B hide each other.
+type A struct{ X, W int }
+type B struct{ X, V int }
+
+type Both struct {
+	A
+	B
+	Y int
+}
+
+// A field of the struct itself is nearer than the ones of the embedded.
+type Nearer struct {
+	A
+	X string
+}
+
+// A name from a tag stays where the other has none.
+type Q struct {
+	T int `json:"X"`
+}
+
+type Tagwins struct {
+	A
+	Q
+}
+
+// An embedded pointer to a struct that is not exported cannot be made.
+type inner struct{ Value int }
+
+type Outer struct {
+	*inner
+	Plain int
+}
+
+type Stringy struct{ N int }
+
+func (s Stringy) String() string { return fmt.Tprintf("<stringy %d>", s.N) }
+
+type Wrapped struct {
+	Stringy
+	Z int
+}
+
+// A type that is no struct has methods, and a struct that embeds it has them
+// too: fmt and encoding/json call them for the struct.
+type Temp int
+
+func (t Temp) String() string { return fmt.Tprintf("%d degrees", int(t)) }
+
+func (t Temp) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(fmt.Tprintf("T%d", int(t)), a)
+}
+
+type Reading struct {
+	Temp
+	Place string
+}
+
+func show(label string, v any, a mem.Allocator) {
+	b, err := json.Marshal(v, a)
+	if err != nil {
+		fmt.Println(label, "fails")
+		return
+	}
+	fmt.Printf("%s %s\n", label, b)
+	free(b, a)
+}
+
+// load decodes text into v and tells which field failed, if one did.
+func load(label, text string, v any, a mem.Allocator) {
+	err := json.Unmarshal(strings.Bytes(text, context.temp), v, a)
+	if err == nil {
+		fmt.Println(label, "ok")
+		return
+	}
+	field, _ := err.String("field")
+	typeName, _ := err.String("typeName")
+	fmt.Println(label, "fails", err.Tag.Name, typeName, field)
+	free(err)
+}
+
+func main() {
+	count := mem.NewTracking(mem.Heap(), false)
+	context.allocator = count
+
+	extra := &Extra{"memo"}
+	item := Item{Base{7, "pen"}, extra, hidden{3, 4}, 2, Tagged{"tool"}, "cm"}
+	fmt.Printf("%v\n%+v\n", item.Unit, item.Base)
+	// The embedded pointer is an address in %v, so it is nil in what is printed.
+	plain := Item{Base: Base{1, "a"}, hidden: hidden{5, 6}}
+	fmt.Printf("%v\n%+v\n%#v\n", plain, plain, plain)
+	fmt.Printf("%v %+v\n", Both{A{1, 2}, B{3, 4}, 5}, Both{A{1, 2}, B{3, 4}, 5})
+	fmt.Printf("%v %+v %#v\n", Wrapped{Stringy{1}, 2}, &Wrapped{Stringy{1}, 2}, Wrapped{Stringy{1}, 2})
+	fmt.Printf("%v %+v\n", struct {
+		Stringy
+		hidden
+	}{Stringy{3}, hidden{1, 2}}, struct{ Level }{9})
+
+	fmt.Printf("%v %s %+v\n", Reading{21, "lab"}, &Reading{22, "yard"}, struct{ Temp }{23})
+	show("reading", &Reading{21, "lab"}, count)
+	show("item", &item, count)
+	show("plain", &plain, count)
+	show("both", &Both{A{1, 2}, B{3, 4}, 5}, count)
+	show("nearer", &Nearer{A{1, 2}, "x"}, count)
+	show("tagwins", &Tagwins{A{1, 2}, Q{3}}, count)
+	show("outer", &Outer{&inner{8}, 9}, count)
+	show("outer nil", &Outer{nil, 9}, count)
+	show("wrapped", &Wrapped{Stringy{1}, 2}, count)
+
+	var got Item
+	load("item", `{"ID":11,"name":"cup","Note":"hot","Shown":12,"Level":13,"tag":{"Kind":"dish"},"Unit":"ml","Value":1}`, &got, count)
+	fmt.Println(got.ID, got.Name, got.Note, got.Shown, int(got.Level), got.Tagged.Kind, got.Unit, got.Extra != nil)
+	json.Free(&got, count)
+	fmt.Println(got.Extra == nil)
+
+	var plainGot Item
+	load("no pointer", `{"ID":2}`, &plainGot, count)
+	fmt.Println(plainGot.ID, plainGot.Extra == nil)
+	json.Free(&plainGot, count)
+
+	var both Both
+	load("both", `{"X":1,"W":2,"V":3,"Y":4}`, &both, count)
+	fmt.Println(both.A, both.B, both.Y)
+	json.Free(&both, count)
+
+	var wrong Item
+	load("wrong", `{"name":"x","ID":"seven"}`, &wrong, count)
+	fmt.Println(wrong.Name)
+	json.Free(&wrong, count)
+	var wrongPtr Item
+	load("wrong pointer", `{"Note":3}`, &wrongPtr, count)
+	json.Free(&wrongPtr, count)
+
+	var out Outer
+	load("outer", `{"Plain":1,"Value":2}`, &out, count)
+	fmt.Println(out.Plain, out.inner == nil)
+	json.Free(&out, count)
+	out2 := Outer{&inner{4}, 0}
+	load("outer set", `{"Plain":1,"Value":2}`, &out2, count)
+	fmt.Println(out2.Plain, out2.Value)
+
+	context.allocator = mem.Heap()
+	fmt.Println("blocks left:", count.Live(), "bad frees:", len(count.BadFrees()))
+	count.Destroy()
+}

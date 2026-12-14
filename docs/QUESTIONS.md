@@ -3656,3 +3656,35 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** Left as it is: the types with a name are the ones that every program of the libraries uses, and a struct without a name that embeds a type with a cant method, put into an interface and called there, is rare. The effect is only on the tools: the error has the right route when the program runs, and `varemara cant` and a route literal that names that path may be refused as a route that cannot happen.
 
 **If you choose otherwise.** `build.CallGraph` could also collect the struct types without a name that an expression of the program has (`Info.Types`) and call `addType`-like code on them, with their promoted methods: about forty lines in `internal/routes/graph.go` and a test program.
+
+## 301. The methods of an embedded type that is no struct (2026-12-14, step 38.3)
+
+**The question.** The search of step 38.2 (`lookupMember`, `internal/types/methodset.go`) went on to the next depth only through embedded fields whose type is a struct or an interface, so the methods of `struct{ MyInt }` for a `type MyInt int` with methods (or of a slice type, a map type, a function type) were not promoted: `HA does not implement MA (missing method F)`. Go's `lookupFieldOrMethod` queues every embedded type (`go/types`, lookup.go: "only Named, Struct, and Interface types need to be considered"). Found when `encoding/json` was given a struct that embeds a `jsonint` with a `MarshalJSON`.
+
+**What I chose.** Fixed in this step, since the JSON of such a struct is written by the promoted method as in Go: a type with a name is queued whatever it is made of; a type without a name only as a struct or an interface. `TestMethodSets` has six cases for it (a number, a pointer to a number, a slice type, two levels). SPEC §5 says it in "Promoted methods".
+
+**If you choose otherwise.** Nothing else depends on it: the one condition in `lookupMember` is put back and the tests of `encoding/json` that use `TestEmbeddedMethods` lose their rows.
+
+## 302. `Shape.JSON`: the fields that JSON has are a list of their own, worked out by the compiler (2026-12-14, step 38.3)
+
+**The question.** Go builds the fields of a struct for JSON when the type is first seen (`typeFields`, with a cache). Here the compiler writes the shape, and the rules for embedded structs (depth, tags, dominance, embedded pointers, types that are no struct) need the types of the program. Where should they be worked out, and in what form should the library get them?
+
+**What I chose.** The compiler works them out (`JSONFlat` in `internal/lower/shape.go` is Go's `typeFields` over the types of the checker, with Go's sort and `dominantField`) and writes them as a second table in the shape of a struct that has an embedded field, `Shape.JSON`: the fields in the order of their paths, each with `Via`, the embedded fields that lead to it (name, offset, type, flags). `Fields` stays the fields of the struct as written, for `fmt`, `encoding/binary` and `Free`, with the flag `FieldEmbedded` (32). Nothing is built while the program runs, and a struct without an embedded field has no second table and pays nothing. A list that has no field is one entry with the flags `FieldSkip|FieldEmbedded`, so that `JSON == nil` means "no embedded field" and nothing else. In `Fields` the flag `FieldSkip` is kept for what JSON leaves out (so `Free` leaves it alone), and an embedded struct that JSON replaces by its fields has none, so that `Free` goes through it.
+
+**If you choose otherwise.** The library could build the list when it is first asked (Go's way, with a cache in the shape or a table of the program): about 150 lines of `std/encoding/json` over the shapes that exist, and it allocates; or the shape could hold only the flag and a tree, with the rules in `encoding/json` alone. Both change `internal/lower/shape.go`, `std/runtime/shape.vare` and the three places in `std/encoding/json` that read `Via`.
+
+## 303. A nil embedded pointer to a struct that is not exported is the failure `UnmarshalType` (2026-12-14, step 38.3)
+
+**The question.** Go's decoder saves the error `json: cannot set embedded pointer to unexported struct: T` (a plain `fmt.Errorf`) when a field lies behind such a pointer, skips the value and goes on (`TestUnmarshalEmbeddedUnexported`, rows S1 and S5). `Unmarshal` and `Decode` of this port fail with the tags `Syntax`, `UnmarshalType` and `NotAPointer` (`Decode` also with `UnknownField`); the error has no tag of its own.
+
+**What I chose.** `UnmarshalType`, with the message `json: cannot set embedded pointer to unexported struct` and the metadata `typeName` (the struct that the pointer points to, `json.embed1`). It is a value that cannot be put where it should go, as the other failures of the tag are, and no new tag changes the `cant` lists of `Unmarshal`, `Decode` and every function that calls them. The first error still wins, as in Go, and the rest of the value is decoded.
+
+**If you choose otherwise.** A tag of its own (`UnsettableEmbedded`) is one line in the `cant` lists of `Unmarshal` and `Decode`, the two `fail` lines in `decode.vare` and `stream.vare`, `PORT.md`, and the ledger of the tests.
+
+## 304. `encoding/binary` reads an embedded struct that is not exported as Go does not (2026-12-14, step 38.3)
+
+**The question.** Go's `binary.Read` goes into a field that is an embedded struct that is not exported (`reflect` gives it `flagEmbedRO`, which its exported fields do not inherit, so they can be set); a field that is not exported and not embedded is a panic. This port panics for every field that is not exported (`std/encoding/binary/binary.vare`, `decoder.value`), the embedded ones included. `Write` and `Size` are as Go's.
+
+**What I chose.** Nothing changes in this step, which is about `fmt` and `encoding/json`: the shape has the flag `FieldEmbedded` now, so the fix is a condition of two terms in `decoder.value`.
+
+**If you choose otherwise.** In `decoder.value`, `if f.Flags&runtime.FieldExported == 0 && !(f.Flags&runtime.FieldEmbedded != 0 && f.Typ.Kind == runtime.KindStruct)` before the panic, a test in `varemara_test.vare` of `encoding/binary` (Go's own tests have none for it), and a line in its `PORT.md`. Step 38.4 may take it with the other packages that it finds.

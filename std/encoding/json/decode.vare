@@ -155,6 +155,8 @@ func Unmarshal(data []byte, v any, a mem.Allocator = context.allocator) cant Syn
 			fail UnmarshalType("json: illegal base64 data", typeName: d.errType, offset: d.errOffset)
 		case errNumber:
 			fail UnmarshalType("json: invalid number literal", value: value, typeName: d.errType)
+		case errEmbedded:
+			fail UnmarshalType("json: cannot set embedded pointer to unexported struct", typeName: d.errType)
 		}
 		fail UnmarshalType("json: cannot unmarshal the value into the type", value: value, typeName: d.errType,
 			offset: d.errOffset, structName: d.errStruct, field: stringOf(d.errField[:d.errFieldLen]))
@@ -190,6 +192,7 @@ const (
 	errUnquoted               // such a field has a value that is no string
 	errBase64                 // the string for a []byte is no base64
 	errUnknown                // an object has a key that the struct has no field for
+	errEmbedded               // a field is behind a nil embedded pointer to a struct that is not exported
 )
 
 // maxFieldDepth is how many fields the path to a field has in the
@@ -902,15 +905,31 @@ func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer) (subt *runt
 			scratch = false // the text stays until dropEntry
 		}
 	default:
-		if f := findField(typ.Shape.Fields, key); f != nil {
-			subt = f.Typ
-			subp = unsafe.Add(p, f.Offset)
+		if f := findField(jsonFields(typ.Shape), key); f != nil {
 			destring = f.Flags&runtime.FieldQuoted != 0
 			d.ctxStruct = typ.Name
+			// The embedded fields on the way to the field are in the path
+			// of the error, by the names that the source gives them.
+			for i := range f.Via {
+				if d.fieldDepth < maxFieldDepth {
+					d.fieldStack[d.fieldDepth] = f.Via[i].Name
+				}
+				d.fieldDepth++
+			}
 			if d.fieldDepth < maxFieldDepth {
 				d.fieldStack[d.fieldDepth] = f.Key
 			}
 			d.fieldDepth++
+			holder, blocked := d.embeddedPlace(f, p)
+			if blocked != nil {
+				// A nil embedded pointer to a struct that is not exported
+				// cannot be set: the value is skipped.
+				d.saveOther(errEmbedded, nil, blocked.Typ.Shape.Elem, d.readIndex())
+				destring = false
+			} else {
+				subt = f.Typ
+				subp = unsafe.Add(holder, f.Offset)
+			}
 		} else if d.disallowUnknownFields && !d.saved {
 			d.record(errUnknown, "", nil, typ, d.readIndex())
 			d.errFieldLen = copy(d.errField[:], key)
@@ -952,6 +971,33 @@ func (d *decodeState) dropEntry(bad *badKey, typ *runtime.Type, p unsafe.Pointer
 		d.a.Free(unsafe.Pointer(&bad.text[0]))
 	}
 	d.a.Free(unsafe.Pointer(bad))
+}
+
+// embeddedPlace returns the struct that holds the field f of a list of
+// JSON, given the struct at p that has the list: the embedded fields on the
+// way are followed, and a pointer among them that is nil gets a value of
+// the allocator, as Go's decoder makes it. The second result is the
+// embedded field of such a pointer that cannot be set since its name is
+// not exported, and the result is then nil.
+func (d *decodeState) embeddedPlace(f *runtime.ShapeField, p unsafe.Pointer) (unsafe.Pointer, *runtime.ShapeVia) {
+	for i := range f.Via {
+		step := &f.Via[i]
+		p = unsafe.Add(p, step.Offset)
+		if step.Typ.Kind != runtime.KindPointer {
+			continue
+		}
+		q := loadPointer(p)
+		if q == nil {
+			if step.Flags&runtime.FieldExported == 0 {
+				return nil, step
+			}
+			elem := step.Typ.Shape.Elem
+			q = d.alloc(elem.Size, elem.Align)
+			storePointer(p, q)
+		}
+		p = q
+	}
+	return p, nil
 }
 
 // findField returns the field that the key of an object names: the one
