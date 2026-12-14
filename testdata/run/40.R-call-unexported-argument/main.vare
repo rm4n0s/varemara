@@ -1,0 +1,25 @@
+// An argument of Call that was obtained through an unexported field is a panic,
+// as in Go (M40 review, finding 11).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type T struct {
+	Open   string
+	secret string
+}
+
+func show(s string) int { return len(s) }
+
+func main() {
+	rv := reflect.ValueOf(T{"open", "secret"})
+	f := reflect.ValueOf(show)
+	out, _ := f.Call([]reflect.Value{rv.Field(0)})
+	fmt.Println(out[0].Int())
+	reflect.FreeResults(out)
+	out, _ = f.Call([]reflect.Value{rv.Field(1)})
+	fmt.Println("leaked", out[0].Int())
+}

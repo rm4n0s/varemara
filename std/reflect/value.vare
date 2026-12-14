@@ -2175,6 +2175,7 @@ func AppendIn(a mem.Allocator, s Value, x ...Value) Value {
 	if len(x) > 0 {
 		tmp = scratch(uintptr(len(x))*elem.Size, maxAlign(elem.Align))
 		for i, xv := range x {
+			xv.flag.mustBeExported("reflect.Value.Set") // Go sets the element: do not let unexported x leak
 			assignInto(elem, unsafe.Add(tmp, uintptr(i)*elem.Size), xv, "reflect.Set", nil)
 		}
 	}
@@ -2201,6 +2202,9 @@ func AppendSlice(s, t Value, a mem.Allocator = context.allocator) Value {
 		panic(valueErrorText("reflect.AppendSlice", k))
 	}
 	typesMustMatch("reflect.AppendSlice", elemOf(s.typ()), elemOf(t.typ()))
+	// Go copies t with Copy, a function that is no method of Value, whose
+	// panic names no method; do not let the elements of an unexported t leak.
+	t.flag.mustBeExported("unknown method")
 	elem := elemOf(s.typ())
 	ns := s.Len()
 	nt := t.Len()

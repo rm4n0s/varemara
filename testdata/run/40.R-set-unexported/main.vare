@@ -1,0 +1,24 @@
+// Set of a value that was obtained through an unexported field is a panic, as
+// in Go: the field's value must not leak out of its package (M40 review,
+// finding 9 and 11).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type T struct {
+	Open   string
+	secret string
+}
+
+func main() {
+	rv := reflect.ValueOf(T{"open", "secret"})
+	var dst string
+	d := reflect.ValueOf(&dst).Elem()
+	d.Set(rv.Field(0))
+	fmt.Println(dst)
+	d.Set(rv.Field(1))
+	fmt.Println("leaked", dst)
+}

@@ -1,0 +1,25 @@
+// AppendSlice of a slice that was obtained through an unexported field is a
+// panic, as in Go, whose AppendSlice copies it with Copy and says "unknown
+// method" (M40 review, finding 9).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type T struct {
+	Open   []int
+	secret []int
+}
+
+func main() {
+	rv := reflect.ValueOf(T{[]int{1, 2}, []int{7, 8, 9}})
+	ints := reflect.MakeSlice(reflect.TypeOf([]int{}), 0, 0)
+	r := reflect.AppendSlice(ints, rv.Field(0))
+	fmt.Println(r.Len(), r.Index(1).Interface())
+	reflect.FreeData(r)
+	reflect.Free(r)
+	r = reflect.AppendSlice(ints, rv.Field(1))
+	fmt.Println("leaked", r.Len(), r.Index(0).CanInterface())
+}
