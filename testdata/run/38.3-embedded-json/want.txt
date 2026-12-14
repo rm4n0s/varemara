@@ -30,4 +30,4 @@ outer fails UnmarshalType main.inner
 1 true
 outer set ok
 1 2
-blocks left: 0 bad frees: 0
+blocks left: 0 double frees: 0 bad frees: 0

@@ -124,7 +124,7 @@ func load(label, text string, v any, a mem.Allocator) {
 }
 
 func main() {
-	count := mem.NewTracking(mem.Heap(), false)
+	count := mem.NewTracking(mem.Heap(), true) // with routes: BadFrees has entries only then
 	context.allocator = count
 
 	extra := &Extra{"memo"}
@@ -184,6 +184,10 @@ func main() {
 	fmt.Println(out2.Plain, out2.Value)
 
 	context.allocator = mem.Heap()
-	fmt.Println("blocks left:", count.Live(), "bad frees:", len(count.BadFrees()))
+	// Both counts can fail: DoubleFrees counts every address that was freed and was no
+	// block in use, BadFrees (with routes on) names where.
+	bad := count.BadFrees()
+	fmt.Println("blocks left:", count.Live(), "double frees:", count.DoubleFrees(), "bad frees:", len(bad))
+	free(bad)
 	count.Destroy()
 }
