@@ -1,0 +1,364 @@
+package lower
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// What reflect reads of a type (SPEC §21, §24.6): the package and the name
+// of a type that has one, the methods with their types, the tags and the
+// packages of the fields, the parameters and the results of a function
+// type. It is a runtime.Refl, which the shape of the type points to from
+// behind its fields, for a program that reaches runtime.ReflOf and for no
+// other. The methods that a
+// program may call (runtime.ReflMethod.Func) are there for a program that
+// reaches runtime.MethodFunc, which asks for a method by its name.
+
+// The fields of a runtime.Refl, a runtime.ReflMethod, a runtime.ReflField
+// and a runtime.ReflFunc.
+const (
+	reflPkg = iota
+	reflIdent
+	reflFlags
+	reflMethods
+	reflFields
+	reflFunc
+	reflParts
+)
+
+const (
+	methodName = iota
+	methodPkg
+	methodTyp
+	methodFunc
+	methodParts
+)
+
+const (
+	rfieldTag = iota
+	rfieldPkg
+	rfieldParts
+)
+
+const (
+	rfuncIn = iota
+	rfuncOut
+	rfuncFlags
+	rfuncParts
+)
+
+// The flags of a runtime.Refl and of a runtime.ReflFunc. The runtime has
+// the same numbers (std/runtime/reflect.vare).
+const (
+	ReflComparable = 1 << iota // values of the type can be compared with ==
+	ReflVector                 // a vector: its kind is the one of an array
+	ReflMask                   // a mask: its kind is the one of an array
+)
+
+// The flags of a runtime.ReflFunc.
+const (
+	FuncVariadic = 1 << iota // the last parameter takes any number of values
+	FuncCant                 // the function can fail
+)
+
+func (l *lowerer) reflType() *Struct {
+	return l.runtimeStruct("Refl", []Field{
+		{"Pkg", StringType}, {"Ident", StringType}, {"Flags", Uint8Type}, {"Methods", SliceType}, {"Fields", SliceType}, {"Func", RawPtr},
+	})
+}
+
+func (l *lowerer) reflMethodType() *Struct {
+	return l.runtimeStruct("ReflMethod", []Field{{"Name", StringType}, {"Pkg", StringType}, {"Typ", RawPtr}, {"Func", RawPtr}})
+}
+
+func (l *lowerer) reflFieldType() *Struct {
+	return l.runtimeStruct("ReflField", []Field{{"Tag", StringType}, {"Pkg", StringType}})
+}
+
+func (l *lowerer) reflFuncType() *Struct {
+	return l.runtimeStruct("ReflFunc", []Field{{"In", SliceType}, {"Out", SliceType}, {"Flags", Uint8Type}})
+}
+
+// A reflMethod is a method in the table of a description: the element of
+// the table, which gets its function when the program asks for methods by
+// their names, and the method itself.
+type reflMethod struct {
+	elems []Static
+	via   *types.Promotion // nil for a method of an interface
+}
+
+// reachRuntime notes what a function of the package runtime that the
+// program reaches means for its descriptions: ReflOf reads what reflect
+// needs of a type, MethodFunc the function of a method.
+func (l *lowerer) reachRuntime(d *funcBody) {
+	if sig := d.obj.Signature(); sig == nil || sig.Recv() != nil {
+		return
+	}
+	switch d.obj.Name() {
+	case "ReflOf":
+		l.shapes, l.reflect = true, true
+	case "MethodFunc":
+		l.shapes, l.reflect, l.reflectFns = true, true, true
+	}
+}
+
+// reflectStep writes, for every type that has a shape, what reflect reads
+// of it and has not been written yet, and reports whether it wrote any.
+// The table of methods of a type that is not an interface is written when
+// the type is held, which it may become after its shape was written; the
+// functions of the methods when the program reaches MethodFunc, which it
+// may do after both.
+func (l *lowerer) reflectStep() bool {
+	if !l.reflect {
+		return false
+	}
+	made := false
+	for i := 0; i < len(l.iface.descs); i++ {
+		d := l.iface.descs[i]
+		if !d.shaped && d.shape == nil {
+			continue
+		}
+		if d.refl == nil {
+			l.writeRefl(d)
+			made = true
+		}
+		if d.held && !d.methodsDone {
+			l.writeMethods(d)
+			made = true
+		}
+		if l.reflectFns && d.methodsDone && !d.kept {
+			l.keepMethods(d)
+			made = true
+		}
+	}
+	return made
+}
+
+// reflNames returns the import path of the package of the type t and its
+// name without it, for a type that has a name; both are empty for any
+// other.
+func reflNames(t types.Type) (pkg, ident string) {
+	switch t := t.(type) {
+	case *types.Named:
+		name := types.ReflectString(t, packageName)
+		ident = name
+		if i := strings.IndexByte(name, '.'); i >= 0 {
+			ident = name[i+1:]
+		}
+		if p := t.Obj().Pkg(); p != nil {
+			pkg = p.Path()
+		}
+	case *types.Basic:
+		name := types.ReflectString(t, packageName)
+		if i := strings.IndexByte(name, '.'); i >= 0 {
+			return name[:i], name[i+1:]
+		}
+		ident = name
+	}
+	return pkg, ident
+}
+
+// writeRefl writes the Refl of the type of d, without its methods.
+func (l *lowerer) writeRefl(d *typeDesc) {
+	t := d.typ
+	rt := l.reflType()
+	elems := make([]Static, reflParts)
+	pkg, ident := reflNames(t)
+	elems[reflPkg] = l.stringStatic(pkg)
+	elems[reflIdent] = l.stringStatic(ident)
+	flags := 0
+	if types.Comparable(t) {
+		flags |= ReflComparable
+	}
+	switch t.Underlying().(type) {
+	case *types.Vector:
+		flags |= ReflVector
+	case *types.Mask:
+		flags |= ReflMask
+	}
+	if flags != 0 {
+		elems[reflFlags] = &Const{Typ: Uint8Type, Bits: uint64(flags)}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		if n := u.NumFields(); n > 0 {
+			elems[reflFields] = l.reflFields(d, u)
+		}
+	case *types.Signature:
+		elems[reflFunc] = l.reflFunc(d, u)
+	case *types.Interface:
+		l.writeInterfaceMethods(d, elems, u)
+	}
+	g := &Global{Symbol: d.global.Symbol + "_refl", Type: rt, ReadOnly: true}
+	d.refl = &StaticList{Typ: rt, Elems: elems}
+	g.Init = d.refl
+	l.symbols[g.Symbol] = "what reflect reads of a type"
+	l.prog.Globals = append(l.prog.Globals, g)
+	l.shapeElems(d)
+	d.reflAddr = &GlobalAddr{Global: g}
+}
+
+// shapeReflType is runtime.shapeRefl: a runtime.Shape and, behind it, the
+// address of the Refl of the type.
+func (l *lowerer) shapeReflType() *Struct {
+	return l.runtimeStruct("shapeRefl", []Field{{"Shape", l.shapeType()}, {"Refl", RawPtr}})
+}
+
+// finishRefl gives the shape of every type that has a Refl the address of
+// it, behind the fields of a runtime.Shape: the shape of a program that
+// reaches runtime.ReflOf is a runtime.shapeRefl, and that of any other is
+// a runtime.Shape, which has no room for what reflect reads and costs
+// nothing for it. It is the end of the descriptions, when it is known which
+// the program is.
+func (l *lowerer) finishRefl() {
+	if !l.reflect {
+		return
+	}
+	st := l.shapeReflType()
+	for _, d := range l.iface.descs {
+		if d.shape == nil || d.reflAddr == nil {
+			continue
+		}
+		d.shapeGlobal.Type = st
+		d.shapeGlobal.Init = &StaticList{Typ: st, Elems: []Static{d.shape, d.reflAddr}}
+	}
+}
+
+// reflFields writes the table of the tags and the packages of the fields
+// of the struct type u, the type of d.
+func (l *lowerer) reflFields(d *typeDesc, u *types.Struct) Static {
+	ft := l.reflFieldType()
+	n := u.NumFields()
+	arr := &Array{Len: int64(n), Elem: ft}
+	list := &StaticList{Typ: arr}
+	for i := 0; i < n; i++ {
+		f := u.Field(i)
+		elems := make([]Static, rfieldParts)
+		if written := u.Tag(i); written != "" {
+			if text, err := strconv.Unquote(written); err == nil {
+				elems[rfieldTag] = l.stringStatic(text)
+			}
+		}
+		if !f.Exported() && f.Pkg() != nil {
+			elems[rfieldPkg] = l.stringStatic(f.Pkg().Path())
+		}
+		list.Elems = append(list.Elems, &StaticList{Typ: ft, Elems: elems})
+	}
+	return l.refTable(d, "_rfields", arr, list, n)
+}
+
+// reflFunc writes the Func of the function type u, the type of d, and
+// returns its address.
+func (l *lowerer) reflFunc(d *typeDesc, u *types.Signature) Static {
+	ft := l.reflFuncType()
+	elems := make([]Static, rfuncParts)
+	elems[rfuncIn] = l.typeTable(d, "_in", u.Params())
+	elems[rfuncOut] = l.typeTable(d, "_out", u.Results())
+	flags := 0
+	if u.Variadic() {
+		flags |= FuncVariadic
+	}
+	if u.Cant() {
+		flags |= FuncCant
+	}
+	if flags != 0 {
+		elems[rfuncFlags] = &Const{Typ: Uint8Type, Bits: uint64(flags)}
+	}
+	g := &Global{Symbol: d.global.Symbol + "_func", Type: ft, Init: &StaticList{Typ: ft, Elems: elems}, ReadOnly: true}
+	l.symbols[g.Symbol] = "the parameters and results of a function type"
+	l.prog.Globals = append(l.prog.Globals, g)
+	return &GlobalAddr{Global: g}
+}
+
+// typeTable writes the descriptions of the types of the variables of
+// tuple as a table of addresses, and returns the slice of it, nil for none.
+func (l *lowerer) typeTable(d *typeDesc, suffix string, tuple *types.Tuple) Static {
+	n := tuple.Len()
+	if n == 0 {
+		return nil
+	}
+	arr := &Array{Len: int64(n), Elem: RawPtr}
+	list := &StaticList{Typ: arr}
+	for i := 0; i < n; i++ {
+		list.Elems = append(list.Elems, l.partOf(tuple.At(i).Type()))
+	}
+	return l.refTable(d, suffix, arr, list, n)
+}
+
+// refTable stores a table as a global with the name of d and the suffix,
+// and returns the slice of its n elements.
+func (l *lowerer) refTable(d *typeDesc, suffix string, arr *Array, list *StaticList, n int) Static {
+	table := &Global{Symbol: d.global.Symbol + suffix, Type: arr, Init: list, ReadOnly: true}
+	l.symbols[table.Symbol] = "what reflect reads of a type"
+	l.prog.Globals = append(l.prog.Globals, table)
+	count := intConst(int64(n))
+	return &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: table}, count, count}}
+}
+
+// writeInterfaceMethods writes the table of the methods of the interface
+// type u, the type of d, which has all of them in the order of an Itab.
+func (l *lowerer) writeInterfaceMethods(d *typeDesc, elems []Static, u *types.Interface) {
+	n := u.NumMethods()
+	if n > 0 {
+		var table []*reflMethod
+		for i := 0; i < n; i++ {
+			m := u.Method(i)
+			e := make([]Static, methodParts)
+			e[methodName] = l.stringStatic(m.Name())
+			if !m.Exported() && m.Pkg() != nil {
+				e[methodPkg] = l.stringStatic(m.Pkg().Path())
+			}
+			if sig := m.Signature(); sig != nil {
+				e[methodTyp] = l.partOf(sig)
+			}
+			table = append(table, &reflMethod{elems: e})
+		}
+		elems[reflMethods] = l.methodTable(d, table)
+	}
+	d.methodsDone = true
+}
+
+// writeMethods writes the table of the methods of the type of d, which
+// is held: the exported methods of its method set.
+func (l *lowerer) writeMethods(d *typeDesc) {
+	d.methodsDone = true
+	var table []*reflMethod
+	for _, p := range types.ExportedMethods(d.typ) {
+		e := make([]Static, methodParts)
+		e[methodName] = l.stringStatic(p.Method.Name())
+		e[methodTyp] = l.partOf(p.Method.Signature().WithReceiver(d.typ))
+		table = append(table, &reflMethod{elems: e, via: p})
+	}
+	if len(table) > 0 {
+		d.refl.Elems[reflMethods] = l.methodTable(d, table)
+	}
+}
+
+// methodTable writes the table of the methods and returns the slice of it.
+func (l *lowerer) methodTable(d *typeDesc, table []*reflMethod) Static {
+	mt := l.reflMethodType()
+	arr := &Array{Len: int64(len(table)), Elem: mt}
+	list := &StaticList{Typ: arr}
+	for _, m := range table {
+		list.Elems = append(list.Elems, &StaticList{Typ: mt, Elems: m.elems})
+	}
+	d.methods = table
+	return l.refTable(d, "_methods", arr, list, len(table))
+}
+
+// keepMethods gives the methods of the type of d their functions, which
+// are those of an Itab (SPEC §21): they are a part of the program from
+// here on, and so is what they reach.
+func (l *lowerer) keepMethods(d *typeDesc) {
+	d.kept = true
+	for _, m := range d.methods {
+		if m.via == nil {
+			continue
+		}
+		if w := l.wrapperFor(d.typ, m.via.Method); w != nil {
+			m.elems[methodFunc] = &FuncAddr{Fn: w}
+		}
+	}
+}

@@ -1,0 +1,9 @@
+// A program that prints one number (step 40.1, SPEC §24.6): it has no
+// package reflect, so what reflect reads of a description is not in it.
+// The descriptions that it has, which descriptions_test.go dumps, have no
+// method and no tag.
+package main
+
+import "fmt"
+
+func main() { fmt.Println(42) }

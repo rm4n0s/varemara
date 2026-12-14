@@ -96,6 +96,14 @@ type typeDesc struct {
 	shaped bool        // the shape is written, when the type has one
 	shape  *StaticList // that shape, or nil
 	linked bool        // the shape has the description of the pointer to the type (shape.go, linkPointer)
+
+	// What reflect reads (reflect.go).
+	shapeGlobal *Global       // the global of the shape, or nil
+	refl        *StaticList   // the Refl of the type, or nil while it has none
+	reflAddr    Static        // its address
+	methodsDone bool          // the table of the methods is written
+	kept        bool          // the methods have their functions
+	methods     []*reflMethod // the methods of the table, in its order
 }
 
 // An itabKey names the pair of an Itab by the descriptions of its types.
@@ -569,6 +577,7 @@ func (l *lowerer) finishInterfaces() {
 			break
 		}
 	}
+	l.finishRefl()
 	for _, d := range l.iface.descs {
 		if d.linked {
 			d.hasMethods()
@@ -649,6 +658,9 @@ func (l *lowerer) interfaceStep() bool {
 	if l.shapeStep() {
 		// The key types of the maps of the new shapes get their
 		// functions in the next round.
+		made = true
+	}
+	if l.reflectStep() {
 		made = true
 	}
 	return made || len(l.deferred) > 0

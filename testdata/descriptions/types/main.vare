@@ -1,0 +1,107 @@
+// What a description of a type tells reflect (step 40.1, SPEC §21, §24.6):
+// the package and the name of a type, its methods with their types, the
+// tags and the packages of the fields, the parameters and the results of a
+// function type, and the functions of the methods when a program asks for a
+// method by its name. The test reads the descriptions of the types named
+// in descriptions_test.go out of the lowered program; the program is never
+// run, and imports a package that the test adds to the library (probe/call).
+package main
+
+import (
+	_ "probe/call"
+	"mem"
+)
+
+// A struct with tags, an exported and a field that is not, an embedded type.
+type Point struct {
+	X, Y   int `json:"x,omitempty" env:"POINT_X"`
+	label  string
+	Tagged bool "raw tag"
+}
+
+func (p Point) Dist(q Point) float64 { return 0 }
+
+func (p *Point) Move(dx, dy int) { p.X += dx; p.Y += dy }
+
+func (p Point) hidden() {}
+
+type Named string
+
+func (n Named) String() string { return string(n) }
+
+type Number int
+
+func (n Number) Abs() Number { return n }
+
+func (n *Number) Inc() { *n++ }
+
+// A type that gets methods from the types it embeds.
+type Base struct{ id int }
+
+func (b Base) ID() int       { return b.id }
+func (b *Base) SetID(id int) { b.id = id }
+
+type Mid struct{ Base }
+
+type Top struct {
+	*Mid
+	Name string
+}
+
+func (t Top) Describe(prefix string, rest ...int) (string, int) { return t.Name, len(rest) + len(prefix) }
+
+// Interfaces, with a method that is not exported, and one that can fail.
+type Speaker interface {
+	Speak(words string) int
+	Volume() Number
+}
+
+type Hidden interface {
+	secret()
+	Name() string
+}
+
+type Repo struct{ items []string }
+
+func (r Repo) Find(name string) int cant Missing {
+	fail Missing("no such item", name: name)
+}
+
+// Function types.
+type Handler func(name string, args ...any) (int, error)
+
+type Opener func(path string) mem.Allocator cant Denied
+
+type Pair[A, B any] struct {
+	First  A
+	Second B
+}
+
+func (p Pair[A, B]) Swap() Pair[B, A] { return Pair[B, A]{p.Second, p.First} }
+
+type Vec [4]int
+
+type Table map[string][]Point
+
+func (t Table) Len() int { return len(t) }
+
+var sink []any
+
+func main() {
+	var s Speaker
+	var h Hidden
+	var dyn [dynamic]Point
+	var err error
+	var n Number
+	sink = []any{
+		Point{}, &Point{}, Named(""), Number(0), Top{}, &Top{}, Repo{},
+		Pair[int, string]{}, Table{}, Vec{}, dyn, complex128(0), err,
+		func(a int, b ...string) bool { return false },
+		Handler(nil), Opener(nil),
+		struct {
+			A int `k:"v"`
+			Base
+		}{},
+		&s, &h, &n,
+	}
+}

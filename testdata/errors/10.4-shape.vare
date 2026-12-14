@@ -30,6 +30,19 @@ func words(v any, m map[string]int) {
 	_ = it
 }
 
+// What reflect reads of a description (SPEC §24.6) is for the library too.
+func reflected(t *runtime.Type) {
+	_ = runtime.ReflOf(t)           // ERROR "runtime.ReflOf is for the standard library"
+	var m runtime.ReflMethod        // ERROR "runtime.ReflMethod is for the standard library"
+	_ = runtime.MethodFunc(&m)      // ERROR "runtime.MethodFunc is for the standard library"
+	var r *runtime.Refl             // ERROR "runtime.Refl is for the standard library"
+	var f runtime.ReflField         // ERROR "runtime.ReflField is for the standard library"
+	var g *runtime.ReflFunc         // ERROR "runtime.ReflFunc is for the standard library"
+	_ = runtime.FuncVariadic        // ERROR "runtime.FuncVariadic is for the standard library"
+	_ = runtime.ReflComparable      // ERROR "runtime.ReflComparable is for the standard library"
+	_, _, _ = r, f, g
+}
+
 func main() {
 	// The description of a type itself, and the rest of the package.
 	var t runtime.Type

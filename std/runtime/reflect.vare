@@ -1,0 +1,99 @@
+package runtime
+
+import "unsafe"
+
+// What reflect reads of the description of a type besides its shape (SPEC
+// §21, §24.6): the package and the name of a type that has one, the
+// methods, the tags and the packages of the fields, the parameters and the
+// results of a function type. The compiler writes it, as constant data,
+// for a program that reaches ReflOf, and not for any other: a program
+// that does not import reflect has none of it.
+//
+// There is no reflection for a program (SPEC §5.1): only the standard
+// library can name what is declared in this file.
+
+// A shapeRefl is the shape of a type in a program that reaches ReflOf: a
+// Shape, and behind it the address of what reflect reads. The compiler
+// writes every shape of such a program so; a program that does not reach
+// ReflOf has Shapes, which are no bigger for it.
+type shapeRefl struct {
+	Shape
+	Refl *Refl
+}
+
+// A Refl is what reflect reads of a type. Every type that a program puts
+// into an interface has one when the program reaches ReflOf, and every type
+// that such a type is made of.
+type Refl struct {
+	Pkg     string       // the import path of the package of a type with a name; empty for any other type, and for the types of the language (int, error)
+	Ident   string       // the name of a type with a name, without its package: Point, Pair[int,string], int; empty for any other type
+	Flags   uint8        // ReflComparable and the others
+	Methods []ReflMethod // see ReflMethod; sorted by name
+	Fields  []ReflField  // of a struct: one for each of the Fields of its Shape, in their order
+	Func    *ReflFunc    // of a function type
+}
+
+// A ReflMethod is a method of a type.
+//
+// A type that is no interface has the exported methods of its method set
+// (a type with a name the ones with a value receiver, a pointer to it all
+// of them, and the ones that an embedded field gives it, SPEC §24.3), when
+// a value of it is put into an interface somewhere; any other type has
+// none. An interface type has all its methods, those of the interfaces
+// that it embeds included.
+type ReflMethod struct {
+	Name string
+	Pkg  string         // the import path of the package of a name that is not exported, which only an interface has; empty otherwise
+	Typ  *Type          // the type of the method as a function: with the receiver as its first parameter, except for a method of an interface, which has none
+	Func unsafe.Pointer // the function that an Itab holds for the method (SPEC §21): the context, the data word of an interface that holds a value of the type, then the parameters; nil unless the program reaches MethodFunc, and always for a method of an interface
+}
+
+// A ReflField says of the field of a struct what its Shape does not.
+type ReflField struct {
+	Tag string // the tag as the source wrote it, without the quotes of the literal and with its escapes read; empty for none
+	Pkg string // the import path of the package of a name that is not exported; empty for an exported field
+}
+
+// A ReflFunc is the parameters and the results of a function type.
+type ReflFunc struct {
+	In    []*Type // the types of the parameters; the last of a variadic function is the slice
+	Out   []*Type // the types of the results
+	Flags uint8   // FuncVariadic and FuncCant
+}
+
+// The flags of a Refl. The compiler has the same numbers (internal/lower,
+// ReflComparable and the others).
+const (
+	ReflComparable = 1 << iota // values of the type can be compared with ==
+	ReflVector                 // a vector (SPEC §5.4): its Kind is the one of an array
+	ReflMask                   // a mask (SPEC §5.4): its Kind is the one of an array
+)
+
+// The flags of a ReflFunc.
+const (
+	FuncVariadic = 1 << iota // the last parameter takes any number of values
+	FuncCant                 // the function can fail (SPEC §9.1)
+)
+
+// ReflOf returns what reflect reads of the type t, and nil for no type.
+// A program that reaches it has the shape of every type that has one behind
+// which the Refl stands (shapeRefl), and the compiler writes one for every
+// type that goes into an interface.
+func ReflOf(t *Type) *Refl {
+	if t == nil || t.Shape == nil {
+		return nil
+	}
+	return (*shapeRefl)(unsafe.Pointer(t.Shape)).Refl
+}
+
+// MethodFunc returns the function of the method m, nil for none. A
+// program that reaches it keeps every exported method of every type that
+// it puts into an interface, as a program that asks for a method by its
+// name must (SPEC §24.6); one that does not reach it has the name and
+// the type of a method, and no function.
+func MethodFunc(m *ReflMethod) unsafe.Pointer {
+	if m == nil {
+		return nil
+	}
+	return m.Func
+}

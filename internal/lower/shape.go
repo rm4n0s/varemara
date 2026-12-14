@@ -159,6 +159,7 @@ func (l *lowerer) shapeElems(d *typeDesc) []Static {
 		st := l.shapeType()
 		d.shape = &StaticList{Typ: st, Elems: make([]Static, shapeParts)}
 		g := &Global{Symbol: d.global.Symbol + "_shape", Type: st, Init: d.shape, ReadOnly: true}
+		d.shapeGlobal = g
 		l.symbols[g.Symbol] = "the shape of a type"
 		l.prog.Globals = append(l.prog.Globals, g)
 		d.global.Init.(*StaticList).Elems[typeShape] = &GlobalAddr{Global: g}

@@ -24,9 +24,15 @@ func loadProgram(t *testing.T, dir string) (*lower.Program, []*build.Package) {
 // loadProgramWith is loadProgram with options for the lowering.
 func loadProgramWith(t *testing.T, dir string, opts lower.Options) (*lower.Program, []*build.Package) {
 	t.Helper()
+	return loadProgramIn(t, dir, &build.Config{}, opts)
+}
+
+// loadProgramIn is loadProgramWith with a configuration of the loader: a
+// library that is not the one of the compiler, for one.
+func loadProgramIn(t *testing.T, dir string, conf *build.Config, opts lower.Options) (*lower.Program, []*build.Package) {
+	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
-	conf := &build.Config{}
 	pkgs, err := conf.LoadProgram(dir, set, &diags)
 	if err != nil {
 		t.Fatal(err)

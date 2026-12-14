@@ -1,0 +1,314 @@
+// Varemara's own tests (step 40.1, SPEC §21, §24.6): what reflect reads of
+// the description of a type, as the compiler writes it for a program that
+// reaches runtime.ReflOf, and, since this one reaches runtime.MethodFunc,
+// the functions of the exported methods. The test is a program: what it
+// reads is what the backend that built it wrote.
+
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+type Point struct {
+	X, Y   int `json:"x,omitempty" env:"POINT_X"`
+	label  string
+	Tagged bool "raw tag"
+}
+
+func (p Point) Dist(q Point) int { return p.X - q.X }
+
+func (p *Point) Move(dx, dy int) { p.X += dx; p.Y += dy }
+
+func (p Point) hidden() {}
+
+type Base struct{ id int }
+
+func (b Base) ID() int       { return b.id }
+func (b *Base) SetID(id int) { b.id = id }
+
+type Mid struct{ Base }
+
+type Top struct {
+	*Mid
+	Name string
+}
+
+func (t Top) Describe(prefix string, rest ...int) (string, int) { return t.Name, len(rest) + len(prefix) }
+
+type Speaker interface {
+	Speak(words string) int
+	Volume() int
+	secret()
+}
+
+type Pair[A, B any] struct {
+	First  A
+	Second B
+}
+
+func (p Pair[A, B]) Swap() Pair[B, A] { return Pair[B, A]{p.Second, p.First} }
+
+type Handler func(name string, args ...any) (int, error)
+
+type Opener func(path string) int cant Denied
+
+func (Opener) never() cant Denied { fail Denied("never") }
+
+type Vec [4]int
+
+var held = []any{
+	Point{}, &Point{}, Top{}, &Top{}, Pair[int, string]{}, Vec{}, struct{ A int }{},
+	Handler(nil), Opener(nil), func(a int, b ...string) bool { return false },
+}
+
+// find returns the description of the type with the name, from the
+// descriptions of the values that the program puts into interfaces.
+func find(t *testing.T, name string) *runtime.Type {
+	for _, v := range held {
+		if typ := runtime.TypeOf(v); typ.Name == name {
+			return typ
+		}
+	}
+	t.Fatalf("no description of %s", name)
+	return nil
+}
+
+func refl(t *testing.T, name string) *runtime.Refl {
+	r := runtime.ReflOf(find(t, name))
+	if r == nil {
+		t.Fatalf("%s has no Refl", name)
+	}
+	return r
+}
+
+// sameMethods reports whether the methods of r are the ones named, in
+// their order.
+func sameMethods(r *runtime.Refl, want []string) bool {
+	if len(r.Methods) != len(want) {
+		return false
+	}
+	for i := range want {
+		if r.Methods[i].Name != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestNames(t *testing.T) {
+	tests := []struct {
+		typ, pkg, ident string
+	}{
+		{"runtime_test.Point", "runtime_test", "Point"},
+		{"*runtime_test.Point", "", ""},
+		{"runtime_test.Pair[int,string]", "runtime_test", "Pair[int,string]"},
+		{"runtime_test.Handler", "runtime_test", "Handler"},
+		{"runtime_test.Vec", "runtime_test", "Vec"},
+		{"struct { A int }", "", ""},
+		{"func(int, ...string) bool", "", ""},
+	}
+	for _, tt := range tests {
+		r := refl(t, tt.typ)
+		if r.Pkg != tt.pkg || r.Ident != tt.ident {
+			t.Errorf("%s: package %q, name %q; want %q, %q", tt.typ, r.Pkg, r.Ident, tt.pkg, tt.ident)
+		}
+	}
+	// The types of the language have a name and no package.
+	if r := runtime.ReflOf(runtime.TypeOf(1)); r != nil && (r.Pkg != "" || r.Ident != "int") {
+		t.Errorf("int: package %q, name %q", r.Pkg, r.Ident)
+	}
+}
+
+func TestMethods(t *testing.T) {
+	tests := []struct {
+		typ  string
+		want []string
+	}{
+		{"runtime_test.Point", []string{"Dist"}},
+		{"*runtime_test.Point", []string{"Dist", "Move"}},
+		{"runtime_test.Top", []string{"Describe", "ID", "SetID"}},
+		{"*runtime_test.Top", []string{"Describe", "ID", "SetID"}},
+		{"runtime_test.Pair[int,string]", []string{"Swap"}},
+		{"runtime_test.Vec", nil},
+		{"runtime_test.Opener", nil},
+	}
+	for _, tt := range tests {
+		if r := refl(t, tt.typ); !sameMethods(r, tt.want) {
+			t.Errorf("%s has %d methods, want %v", tt.typ, len(r.Methods), tt.want)
+		}
+	}
+}
+
+// TestMethodTypes checks the type of a method as a function with its
+// receiver first, and that the program has the function of each (it
+// reaches MethodFunc).
+func TestMethodTypes(t *testing.T) {
+	tests := []struct {
+		typ, method, want string
+	}{
+		{"runtime_test.Point", "Dist", "func(runtime_test.Point, runtime_test.Point) int"},
+		{"*runtime_test.Point", "Dist", "func(*runtime_test.Point, runtime_test.Point) int"},
+		{"*runtime_test.Point", "Move", "func(*runtime_test.Point, int, int)"},
+		{"runtime_test.Top", "Describe", "func(runtime_test.Top, string, ...int) (string, int)"},
+		{"runtime_test.Top", "SetID", "func(runtime_test.Top, int)"},
+		{"runtime_test.Pair[int,string]", "Swap", "func(runtime_test.Pair[int,string]) runtime_test.Pair[string,int]"},
+	}
+	for _, tt := range tests {
+		r := refl(t, tt.typ)
+		found := false
+		for i := range r.Methods {
+			m := &r.Methods[i]
+			if m.Name != tt.method {
+				continue
+			}
+			found = true
+			if m.Typ == nil || m.Typ.Name != tt.want {
+				t.Errorf("%s.%s has the type %v, want %s", tt.typ, tt.method, m.Typ, tt.want)
+			}
+			if m.Typ != nil && m.Typ.Kind != runtime.KindFunc {
+				t.Errorf("%s.%s: the kind of its type is %d, want %d", tt.typ, tt.method, m.Typ.Kind, runtime.KindFunc)
+			}
+			if runtime.MethodFunc(m) == nil {
+				t.Errorf("%s.%s has no function", tt.typ, tt.method)
+			}
+			if m.Pkg != "" {
+				t.Errorf("%s.%s: the package of an exported name is %q", tt.typ, tt.method, m.Pkg)
+			}
+		}
+		if !found {
+			t.Errorf("%s has no method %s", tt.typ, tt.method)
+		}
+	}
+	// Two types of one method share its function: the one of an Itab
+	// serves a type and the pointer to it.
+	a, b := refl(t, "runtime_test.Point"), refl(t, "*runtime_test.Point")
+	if runtime.MethodFunc(&a.Methods[0]) != runtime.MethodFunc(&b.Methods[0]) {
+		t.Error("Dist of Point and of *Point are two functions")
+	}
+}
+
+func TestFields(t *testing.T) {
+	r := refl(t, "runtime_test.Point")
+	typ := find(t, "runtime_test.Point")
+	if typ.Shape == nil || len(typ.Shape.Fields) != 4 || len(r.Fields) != 4 {
+		t.Fatalf("Point has %d fields in its shape and %d in its Refl, want 4", len(typ.Shape.Fields), len(r.Fields))
+	}
+	tests := []struct {
+		name, tag, pkg string
+	}{
+		{"X", `json:"x,omitempty" env:"POINT_X"`, ""},
+		{"Y", `json:"x,omitempty" env:"POINT_X"`, ""},
+		{"label", "", "runtime_test"},
+		{"Tagged", "raw tag", ""},
+	}
+	for i, tt := range tests {
+		if typ.Shape.Fields[i].Name != tt.name || r.Fields[i].Tag != tt.tag || r.Fields[i].Pkg != tt.pkg {
+			t.Errorf("field %d is %s with the tag %q and the package %q, want %s, %q, %q",
+				i, typ.Shape.Fields[i].Name, r.Fields[i].Tag, r.Fields[i].Pkg, tt.name, tt.tag, tt.pkg)
+		}
+	}
+	// The tag of a struct without a name, and the field that is embedded.
+	if r := refl(t, "struct { A int }"); len(r.Fields) != 1 || r.Fields[0].Tag != "" {
+		t.Errorf("struct { A int }: %v", r.Fields)
+	}
+	top := find(t, "runtime_test.Top")
+	if top.Shape.Fields[0].Flags&runtime.FieldEmbedded == 0 {
+		t.Error("the first field of Top is not embedded")
+	}
+}
+
+func TestFuncs(t *testing.T) {
+	tests := []struct {
+		typ     string
+		in, out []string
+		flags   uint8
+	}{
+		{"runtime_test.Handler", []string{"string", "[]interface {}"}, []string{"int", "error"}, runtime.FuncVariadic},
+		{"runtime_test.Opener", []string{"string"}, []string{"int"}, runtime.FuncCant},
+		{"func(int, ...string) bool", []string{"int", "[]string"}, []string{"bool"}, runtime.FuncVariadic},
+	}
+	for _, tt := range tests {
+		f := refl(t, tt.typ).Func
+		if f == nil {
+			t.Errorf("%s has no Func", tt.typ)
+			continue
+		}
+		if f.Flags != tt.flags || len(f.In) != len(tt.in) || len(f.Out) != len(tt.out) {
+			t.Errorf("%s: %d parameters, %d results, flags %d; want %d, %d, %d", tt.typ, len(f.In), len(f.Out), f.Flags, len(tt.in), len(tt.out), tt.flags)
+			continue
+		}
+		for i, name := range tt.in {
+			if f.In[i].Name != name {
+				t.Errorf("%s: parameter %d is %s, want %s", tt.typ, i, f.In[i].Name, name)
+			}
+		}
+		for i, name := range tt.out {
+			if f.Out[i].Name != name {
+				t.Errorf("%s: result %d is %s, want %s", tt.typ, i, f.Out[i].Name, name)
+			}
+		}
+	}
+	if refl(t, "runtime_test.Point").Func != nil {
+		t.Error("Point has a Func")
+	}
+}
+
+func TestFlags(t *testing.T) {
+	if r := refl(t, "runtime_test.Point"); r.Flags&runtime.ReflComparable == 0 {
+		t.Error("Point is not comparable")
+	}
+	if r := refl(t, "runtime_test.Vec"); r.Flags&runtime.ReflComparable == 0 {
+		t.Error("[4]int is not comparable")
+	}
+	if r := refl(t, "runtime_test.Handler"); r.Flags&runtime.ReflComparable != 0 {
+		t.Error("a function type is comparable")
+	}
+	// A struct that holds a slice cannot be compared.
+	var sliced struct{ s []int }
+	if r := runtime.ReflOf(runtime.TypeOf(sliced)); r == nil || r.Flags&runtime.ReflComparable != 0 {
+		t.Errorf("a struct with a slice is comparable: %v", r)
+	}
+}
+
+// TestInterface checks the methods of an interface type, which has them all,
+// the ones that are not exported with their package, and none a function.
+func TestInterface(t *testing.T) {
+	var s Speaker
+	typ := runtime.TypeOf(&s).Shape.Elem
+	r := runtime.ReflOf(typ)
+	if r == nil || r.Ident != "Speaker" || r.Pkg != "runtime_test" {
+		t.Fatalf("Speaker: %v", r)
+	}
+	if len(r.Methods) != 3 {
+		t.Fatalf("Speaker has %d methods, want 3", len(r.Methods))
+	}
+	want := []struct{ name, pkg, typ string }{
+		{"Speak", "", "func(string) int"},
+		{"Volume", "", "func() int"},
+		{"secret", "runtime_test", "func()"},
+	}
+	for i, w := range want {
+		m := &r.Methods[i]
+		if m.Name != w.name || m.Pkg != w.pkg || m.Typ == nil || m.Typ.Name != w.typ || runtime.MethodFunc(m) != nil {
+			t.Errorf("method %d of Speaker is %s, package %q, type %v; want %s, %q, %s, and no function", i, m.Name, m.Pkg, m.Typ, w.name, w.pkg, w.typ)
+		}
+	}
+}
+
+// TestNil checks what the functions answer for nothing.
+func TestNil(t *testing.T) {
+	if runtime.ReflOf(nil) != nil {
+		t.Error("ReflOf(nil) is not nil")
+	}
+	if runtime.MethodFunc(nil) != nil {
+		t.Error("MethodFunc(nil) is not nil")
+	}
+	var zero runtime.Type
+	if runtime.ReflOf(&zero) != nil {
+		t.Error("a type without a shape has a Refl")
+	}
+	_ = unsafe.Pointer(nil)
+}

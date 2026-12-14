@@ -314,7 +314,12 @@ func TestArena(t *testing.T) {
 }
 `,
 		"runtime/outer_test.vare": "package runtime_test\n\nimport \"testing\"\n\nfunc TestRuntime(t *testing.T) {}\n",
-		"relay/relay.vare":        string(relay),
+		// The tree has the files of the real library for what it does not
+		// have: this one takes the place of the real tests of the runtime
+		// (std/runtime/reflect_test.vare), whose report is not the one
+		// that this test is about.
+		"runtime/reflect_test.vare": "package runtime_test\n",
+		"relay/relay.vare":          string(relay),
 		"relay/relay_test.vare": `package relay_test
 
 import (

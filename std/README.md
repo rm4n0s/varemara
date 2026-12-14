@@ -25,7 +25,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 
 | Package | Tier | From | Names: here / named in `PORT.md` / missing | Tests | Outcomes |
 |---|---|---|---|---|---|
-| `runtime` | 0 | Varemara's own (SPEC §16.6); parts after Go 1.27.3 and after the two libraries, which `NOTICE` lists | | the programs of `testdata/run`; 15 tests of `rm4n0s/errors` in `testdata/vtest/8.4-errors-port` | none |
+| `runtime` | 0 | Varemara's own (SPEC §16.6); parts after Go 1.27.3 and after the two libraries, which `NOTICE` lists | | the programs of `testdata/run`; 15 tests of `rm4n0s/errors` in `testdata/vtest/8.4-errors-port`; 8 tests of what `reflect` reads of a description (`reflect_test.vare`) | none |
 | `unsafe` | 0 | Varemara's own (SPEC §14) | | the programs of `testdata/run` | none |
 | `simd` | 0 | Varemara's own (SPEC §5.4): the vectors, which the compiler knows | | the programs `24.*` of `testdata/run` | none |
 | `cpu` | 0 | Varemara's own (SPEC §5.4): what the processor has | | the programs `24.5-*` of `testdata/run`, and `internal/cpu` | none |

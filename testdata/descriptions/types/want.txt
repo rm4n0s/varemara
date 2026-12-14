@@ -1,0 +1,471 @@
+type "main.Point"
+  Name: "main.Point"
+  Size: 40
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 4
+      [0]:
+        Name: "X"
+        Key: "x"
+        Offset: 0
+        Typ: &type "int"
+        Flags: 7
+      [1]:
+        Name: "Y"
+        Key: "x"
+        Offset: 8
+        Typ: &type "int"
+        Flags: 7
+      [2]:
+        Name: "label"
+        Key: "label"
+        Offset: 16
+        Typ: &type "string"
+        Flags: 2
+      [3]:
+        Name: "Tagged"
+        Key: "Tagged"
+        Offset: 32
+        Typ: &type "bool"
+        Flags: 1
+    Refl:
+      Pkg: "main"
+      Ident: "Point"
+      Flags: 1
+      Methods: 1
+        [0]:
+          Name: "Dist"
+          Typ: &type "func(main.Point, main.Point) float64"
+          Func: func main_Point_Dist_iface_1
+      Fields: 4
+        [0]:
+          Tag: "json:\"x,omitempty\" env:\"POINT_X\""
+        [1]:
+          Tag: "json:\"x,omitempty\" env:\"POINT_X\""
+        [2]:
+          Pkg: "main"
+        [3]:
+          Tag: "raw tag"
+
+type "*main.Point"
+  Name: "*main.Point"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "main.Point"
+    Refl:
+      Flags: 1
+      Methods: 2
+        [0]:
+          Name: "Dist"
+          Typ: &type "func(*main.Point, main.Point) float64"
+          Func: func main_Point_Dist_iface_1
+        [1]:
+          Name: "Move"
+          Typ: &type "func(*main.Point, int, int)"
+          Func: func main_Point_Move_iface_1
+
+type "main.Named"
+  Name: "main.Named"
+  Size: 16
+  Align: 8
+  Kind: 15
+  Shape:
+    Refl:
+      Pkg: "main"
+      Ident: "Named"
+      Flags: 1
+      Methods: 1
+        [0]:
+          Name: "String"
+          Typ: &type "func(main.Named) string"
+          Func: func main_Named_String_iface_1
+
+type "main.Number"
+  Name: "main.Number"
+  Size: 8
+  Align: 8
+  Kind: 2
+  Shape:
+    Refl:
+      Pkg: "main"
+      Ident: "Number"
+      Flags: 1
+      Methods: 1
+        [0]:
+          Name: "Abs"
+          Typ: &type "func(main.Number) main.Number"
+          Func: func main_Number_Abs_iface_1
+
+type "*main.Number"
+  Name: "*main.Number"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "main.Number"
+    Refl:
+      Flags: 1
+      Methods: 2
+        [0]:
+          Name: "Abs"
+          Typ: &type "func(*main.Number) main.Number"
+          Func: func main_Number_Abs_iface_1
+        [1]:
+          Name: "Inc"
+          Typ: &type "func(*main.Number)"
+          Func: func main_Number_Inc_iface_1
+
+type "main.Top"
+  Name: "main.Top"
+  Size: 24
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 2
+      [0]:
+        Name: "Mid"
+        Key: "Mid"
+        Offset: 0
+        Typ: &type "*main.Mid"
+        Flags: 33
+      [1]:
+        Name: "Name"
+        Key: "Name"
+        Offset: 8
+        Typ: &type "string"
+        Flags: 1
+    Refl:
+      Pkg: "main"
+      Ident: "Top"
+      Flags: 1
+      Methods: 3
+        [0]:
+          Name: "Describe"
+          Typ: &type "func(main.Top, string, ...int) (string, int)"
+          Func: func main_Top_Describe_iface_1
+        [1]:
+          Name: "ID"
+          Typ: &type "func(main.Top) int"
+          Func: func main_Top_ID_promoted_1
+        [2]:
+          Name: "SetID"
+          Typ: &type "func(main.Top, int)"
+          Func: func main_Top_SetID_promoted_1
+      Fields: 2
+        [0]:
+        [1]:
+
+type "*main.Top"
+  Name: "*main.Top"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "main.Top"
+    Refl:
+      Flags: 1
+      Methods: 3
+        [0]:
+          Name: "Describe"
+          Typ: &type "func(*main.Top, string, ...int) (string, int)"
+          Func: func main_Top_Describe_iface_1
+        [1]:
+          Name: "ID"
+          Typ: &type "func(*main.Top) int"
+          Func: func main_Top_ID_promoted_1
+        [2]:
+          Name: "SetID"
+          Typ: &type "func(*main.Top, int)"
+          Func: func main_Top_SetID_promoted_1
+
+type "main.Repo"
+  Name: "main.Repo"
+  Size: 24
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 1
+      [0]:
+        Name: "items"
+        Key: "items"
+        Offset: 0
+        Typ: &type "[]string"
+        Flags: 2
+    Refl:
+      Pkg: "main"
+      Ident: "Repo"
+      Methods: 1
+        [0]:
+          Name: "Find"
+          Typ: &type "func(main.Repo, string) int cant Missing"
+          Func: func main_Repo_Find_iface_1
+      Fields: 1
+        [0]:
+          Pkg: "main"
+
+type "main.Pair[int,string]"
+  Name: "main.Pair[int,string]"
+  Size: 24
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 2
+      [0]:
+        Name: "First"
+        Key: "First"
+        Offset: 0
+        Typ: &type "int"
+        Flags: 1
+      [1]:
+        Name: "Second"
+        Key: "Second"
+        Offset: 8
+        Typ: &type "string"
+        Flags: 1
+    Refl:
+      Pkg: "main"
+      Ident: "Pair[int,string]"
+      Flags: 1
+      Methods: 1
+        [0]:
+          Name: "Swap"
+          Typ: &type "func(main.Pair[int,string]) main.Pair[string,int]"
+          Func: func main_Pair__int__string_Swap_iface_1
+      Fields: 2
+        [0]:
+        [1]:
+
+type "main.Table"
+  Name: "main.Table"
+  Size: 8
+  Align: 8
+  Kind: 22
+  Shape:
+    Elem: &type "[]main.Point"
+    Key: &type "string"
+    Refl:
+      Pkg: "main"
+      Ident: "Table"
+      Methods: 1
+        [0]:
+          Name: "Len"
+          Typ: &type "func(main.Table) int"
+          Func: func main_Table_Len_iface_1
+
+type "main.Vec"
+  Name: "main.Vec"
+  Size: 32
+  Align: 8
+  Kind: 19
+  Shape:
+    Elem: &type "int"
+    Len: 4
+    Refl:
+      Pkg: "main"
+      Ident: "Vec"
+      Flags: 1
+
+type "[dynamic]main.Point"
+  Name: "[dynamic]main.Point"
+  Size: 40
+  Align: 8
+  Kind: 21
+  Shape:
+    Elem: &type "main.Point"
+    Refl:
+
+type "complex128"
+  Name: "complex128"
+  Size: 16
+  Align: 8
+  Kind: 30
+  Shape:
+    Refl:
+      Ident: "complex128"
+      Flags: 1
+
+type "error"
+  Name: "error"
+  Size: 8
+  Align: 8
+  Kind: 25
+  Shape:
+    Refl:
+      Ident: "error"
+
+type "main.Speaker"
+  Name: "main.Speaker"
+  Size: 16
+  Align: 8
+  Kind: 23
+  Shape:
+    Len: 2
+    Refl:
+      Pkg: "main"
+      Ident: "Speaker"
+      Flags: 1
+      Methods: 2
+        [0]:
+          Name: "Speak"
+          Typ: &type "func(string) int"
+        [1]:
+          Name: "Volume"
+          Typ: &type "func() main.Number"
+
+type "main.Hidden"
+  Name: "main.Hidden"
+  Size: 16
+  Align: 8
+  Kind: 23
+  Shape:
+    Len: 2
+    Refl:
+      Pkg: "main"
+      Ident: "Hidden"
+      Flags: 1
+      Methods: 2
+        [0]:
+          Name: "Name"
+          Typ: &type "func() string"
+        [1]:
+          Name: "secret"
+          Pkg: "main"
+          Typ: &type "func()"
+
+type "*main.Speaker"
+  Name: "*main.Speaker"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "main.Speaker"
+    Refl:
+      Flags: 1
+
+type "main.Handler"
+  Name: "main.Handler"
+  Size: 16
+  Align: 8
+  Kind: 24
+  Shape:
+    Refl:
+      Pkg: "main"
+      Ident: "Handler"
+      Func:
+        In: 2
+          [0]: &type "string"
+          [1]: &type "[]interface {}"
+        Out: 2
+          [0]: &type "int"
+          [1]: &type "error"
+        Flags: 1
+
+type "main.Opener"
+  Name: "main.Opener"
+  Size: 16
+  Align: 8
+  Kind: 24
+  Shape:
+    Refl:
+      Pkg: "main"
+      Ident: "Opener"
+      Func:
+        In: 1
+          [0]: &type "string"
+        Out: 1
+          [0]: &type "mem.Allocator"
+        Flags: 2
+
+type "func(int, ...string) bool"
+  Name: "func(int, ...string) bool"
+  Size: 16
+  Align: 8
+  Kind: 24
+  Shape:
+    Refl:
+      Func:
+        In: 2
+          [0]: &type "int"
+          [1]: &type "[]string"
+        Out: 1
+          [0]: &type "bool"
+        Flags: 1
+
+type "struct { A int \"k:\\\"v\\\"\"; main.Base }"
+  Name: "struct { A int \"k:\\\"v\\\"\"; main.Base }"
+  Size: 16
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 2
+      [0]:
+        Name: "A"
+        Key: "A"
+        Offset: 0
+        Typ: &type "int"
+        Flags: 1
+      [1]:
+        Name: "Base"
+        Key: "Base"
+        Offset: 8
+        Typ: &type "main.Base"
+        Flags: 33
+    Refl:
+      Flags: 1
+      Methods: 1
+        [0]:
+          Name: "ID"
+          Typ: &type "func(struct { A int \"k:\\\"v\\\"\"; main.Base }) int"
+          Func: func main_struct_ID_promoted_1
+      Fields: 2
+        [0]:
+          Tag: "k:\"v\""
+        [1]:
+
+type "func(main.Point, main.Point) float64"
+  Name: "func(main.Point, main.Point) float64"
+  Size: 16
+  Align: 8
+  Kind: 24
+  Shape:
+    Refl:
+      Func:
+        In: 2
+          [0]: &type "main.Point"
+          [1]: &type "main.Point"
+        Out: 1
+          [0]: &type "float64"
+
+type "func(*main.Point, int, int)"
+  Name: "func(*main.Point, int, int)"
+  Size: 16
+  Align: 8
+  Kind: 24
+  Shape:
+    Refl:
+      Func:
+        In: 3
+          [0]: &type "*main.Point"
+          [1]: &type "int"
+          [2]: &type "int"
+
+type "func(main.Top, string, ...int) (string, int)"
+  Name: "func(main.Top, string, ...int) (string, int)"
+  Size: 16
+  Align: 8
+  Kind: 24
+  Shape:
+    Refl:
+      Func:
+        In: 3
+          [0]: &type "main.Top"
+          [1]: &type "string"
+          [2]: &type "[]int"
+        Out: 2
+          [0]: &type "string"
+          [1]: &type "int"
+        Flags: 1
+

@@ -188,6 +188,8 @@ type lowerer struct {
 	noStep     map[string]bool  // the packages, by import path, whose functions are no steps of a route (SPEC P30)
 	runtimePkg *types.Package   // that package, or nil
 	shapes     bool             // the program reaches a function of a package that walks values: the types get their shapes (shape.go)
+	reflect    bool             // the program reaches runtime.ReflOf: the shapes carry what reflect reads (reflect.go)
+	reflectFns bool             // the program reaches runtime.MethodFunc: the exported methods of the held types stay (reflect.go)
 	grow       *Func            // destiny.growLeaf, once a grow statement was lowered (grow.go)
 	printFloat *Func            // strconv.printFloat, once a float was printed (print.go)
 	writeJSON  *Func            // errjson.write, once the JSON of an error was asked for (errjson.go)
@@ -776,6 +778,9 @@ func (l *lowerer) reach(fn *Func) *Func {
 		// The program calls into a package that walks values: from
 		// here on its types have their shapes (shape.go).
 		l.shapes = true
+	}
+	if d.pkg.Path == RuntimePath {
+		l.reachRuntime(d)
 	}
 	if threadLayer[fn.Extern] && l.hasRuntime && l.prog.Thread == nil {
 		// A program that uses the thread layer has the function that

@@ -1,0 +1,33 @@
+// One of three programs that differ only by what they import (step 40.1,
+// SPEC §24.6): size-plain has no package that reads what reflect needs of a
+// description, size-read reaches the functions that read it (probe/read, a
+// package that descriptions_test.go adds to the library) and size-call asks
+// for a method by a name (probe/call). Their sizes are compared.
+package main
+
+import (
+	"fmt"
+	_ "probe/call"
+)
+
+type Account struct {
+	Owner   string `json:"owner"`
+	Balance int    `json:"balance"`
+}
+
+func (a Account) String() string { return a.Owner }
+
+func (a *Account) Deposit(n int) { a.Balance += n }
+
+func (a Account) Rich() bool { return a.Balance > 1000 }
+
+type Shape interface{ Area() int }
+
+type Square struct{ side int }
+
+func (s Square) Area() int { return s.side * s.side }
+
+func main() {
+	var s Shape = Square{3}
+	fmt.Println(Account{"ann", 5}, s.Area())
+}

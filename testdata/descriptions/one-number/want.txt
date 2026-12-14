@@ -1,0 +1,602 @@
+type "io.Writer"
+  Name: "io.Writer"
+  Size: 16
+  Align: 8
+  Kind: 23
+
+type "*io.discard"
+  Name: "*io.discard"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "io.discard"
+
+type "mem.Allocator"
+  Name: "mem.Allocator"
+  Size: 16
+  Align: 8
+  Kind: 23
+  Shape:
+    Len: 4
+
+type "*mem.Arena"
+  Name: "*mem.Arena"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "mem.Arena"
+
+type "interface {}"
+  Name: "interface {}"
+  Size: 16
+  Align: 8
+  Kind: 23
+
+type "int"
+  Name: "int"
+  Size: 8
+  Align: 8
+  Kind: 2
+
+type "*runtime.heap"
+  Name: "*runtime.heap"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "runtime.heap"
+
+type "*os.File"
+  Name: "*os.File"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "os.File"
+
+type "*mem.StackFallback"
+  Name: "*mem.StackFallback"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "mem.StackFallback"
+
+type "bool"
+  Name: "bool"
+  Size: 1
+  Align: 1
+  Kind: 1
+
+type "float32"
+  Name: "float32"
+  Size: 4
+  Align: 4
+  Kind: 13
+
+type "float64"
+  Name: "float64"
+  Size: 8
+  Align: 8
+  Kind: 14
+
+type "complex64"
+  Name: "complex64"
+  Size: 8
+  Align: 4
+  Kind: 29
+
+type "complex128"
+  Name: "complex128"
+  Size: 16
+  Align: 8
+  Kind: 30
+
+type "int8"
+  Name: "int8"
+  Size: 1
+  Align: 1
+  Kind: 3
+
+type "int16"
+  Name: "int16"
+  Size: 2
+  Align: 2
+  Kind: 4
+
+type "int32"
+  Name: "int32"
+  Size: 4
+  Align: 4
+  Kind: 5
+
+type "int64"
+  Name: "int64"
+  Size: 8
+  Align: 8
+  Kind: 6
+
+type "uint"
+  Name: "uint"
+  Size: 8
+  Align: 8
+  Kind: 7
+
+type "uint8"
+  Name: "uint8"
+  Size: 1
+  Align: 1
+  Kind: 8
+
+type "uint16"
+  Name: "uint16"
+  Size: 2
+  Align: 2
+  Kind: 9
+
+type "uint32"
+  Name: "uint32"
+  Size: 4
+  Align: 4
+  Kind: 10
+
+type "uint64"
+  Name: "uint64"
+  Size: 8
+  Align: 8
+  Kind: 11
+
+type "uintptr"
+  Name: "uintptr"
+  Size: 8
+  Align: 8
+  Kind: 12
+
+type "string"
+  Name: "string"
+  Size: 16
+  Align: 8
+  Kind: 15
+
+type "[]uint8"
+  Name: "[]uint8"
+  Size: 24
+  Align: 8
+  Kind: 20
+  Shape:
+    Elem: &type "uint8"
+
+type "fmt.Formatter"
+  Name: "fmt.Formatter"
+  Size: 16
+  Align: 8
+  Kind: 23
+
+type "fmt.State"
+  Name: "fmt.State"
+  Size: 16
+  Align: 8
+  Kind: 23
+
+type "*fmt.pp"
+  Name: "*fmt.pp"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "fmt.pp"
+
+type "fmt.GoStringer"
+  Name: "fmt.GoStringer"
+  Size: 16
+  Align: 8
+  Kind: 23
+
+type "fmt.goStringerIn"
+  Name: "fmt.goStringerIn"
+  Size: 16
+  Align: 8
+  Kind: 23
+
+type "fmt.Stringer"
+  Name: "fmt.Stringer"
+  Size: 16
+  Align: 8
+  Kind: 23
+
+type "fmt.stringerIn"
+  Name: "fmt.stringerIn"
+  Size: 16
+  Align: 8
+  Kind: 23
+
+type "io.discard"
+  Name: "io.discard"
+  Size: 0
+  Align: 1
+  Kind: 18
+  Shape:
+
+type "mem.Arena"
+  Name: "mem.Arena"
+  Size: 56
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 6
+      [0]:
+        Name: "backing"
+        Key: "backing"
+        Offset: 0
+        Typ: &type "mem.Allocator"
+        Flags: 2
+      [1]:
+        Name: "chunkSize"
+        Key: "chunkSize"
+        Offset: 16
+        Typ: &type "uintptr"
+        Flags: 2
+      [2]:
+        Name: "first"
+        Key: "first"
+        Offset: 24
+        Typ: &type "*runtime.arenaChunk"
+        Flags: 2
+      [3]:
+        Name: "current"
+        Key: "current"
+        Offset: 32
+        Typ: &type "*runtime.arenaChunk"
+        Flags: 2
+      [4]:
+        Name: "last"
+        Key: "last"
+        Offset: 40
+        Typ: &type "unsafe.Pointer"
+        Flags: 2
+      [5]:
+        Name: "owned"
+        Key: "owned"
+        Offset: 48
+        Typ: &type "bool"
+        Flags: 2
+
+type "runtime.heap"
+  Name: "runtime.heap"
+  Size: 0
+  Align: 1
+  Kind: 18
+  Shape:
+
+type "os.File"
+  Name: "os.File"
+  Size: 40
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 5
+      [0]:
+        Name: "fd"
+        Key: "fd"
+        Offset: 0
+        Typ: &type "int"
+        Flags: 2
+      [1]:
+        Name: "state"
+        Key: "state"
+        Offset: 8
+        Typ: &type "os.fileState"
+        Flags: 2
+      [2]:
+        Name: "name"
+        Key: "name"
+        Offset: 16
+        Typ: &type "string"
+        Flags: 2
+      [3]:
+        Name: "appendMode"
+        Key: "appendMode"
+        Offset: 32
+        Typ: &type "bool"
+        Flags: 2
+      [4]:
+        Name: "pipe"
+        Key: "pipe"
+        Offset: 33
+        Typ: &type "bool"
+        Flags: 2
+
+type "mem.StackFallback"
+  Name: "mem.StackFallback"
+  Size: 64
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 2
+      [0]:
+        Name: "fixed"
+        Key: "fixed"
+        Offset: 0
+        Typ: &type "mem.Fixed"
+        Flags: 2
+      [1]:
+        Name: "backing"
+        Key: "backing"
+        Offset: 48
+        Typ: &type "mem.Allocator"
+        Flags: 2
+
+type "fmt.pp"
+  Name: "fmt.pp"
+  Size: 840
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 9
+      [0]:
+        Name: "buf"
+        Key: "buf"
+        Offset: 0
+        Typ: &type "fmt.buffer"
+        Flags: 2
+      [1]:
+        Name: "tmp"
+        Key: "tmp"
+        Offset: 40
+        Typ: &type "fmt.buffer"
+        Flags: 2
+      [2]:
+        Name: "fmt"
+        Key: "fmt"
+        Offset: 80
+        Typ: &type "fmt.fmt"
+        Flags: 2
+      [3]:
+        Name: "reordered"
+        Key: "reordered"
+        Offset: 200
+        Typ: &type "bool"
+        Flags: 2
+      [4]:
+        Name: "goodArgNum"
+        Key: "goodArgNum"
+        Offset: 201
+        Typ: &type "bool"
+        Flags: 2
+      [5]:
+        Name: "erroring"
+        Key: "erroring"
+        Offset: 202
+        Typ: &type "bool"
+        Flags: 2
+      [6]:
+        Name: "alloc"
+        Key: "alloc"
+        Offset: 208
+        Typ: &type "mem.StackFallback"
+        Flags: 2
+      [7]:
+        Name: "stack"
+        Key: "stack"
+        Offset: 272
+        Typ: &type "[512]uint8"
+        Flags: 2
+      [8]:
+        Name: "texts"
+        Key: "texts"
+        Offset: 784
+        Typ: &type "mem.Arena"
+        Flags: 2
+
+type "*runtime.arenaChunk"
+  Name: "*runtime.arenaChunk"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "runtime.arenaChunk"
+
+type "unsafe.Pointer"
+  Name: "unsafe.Pointer"
+  Size: 8
+  Align: 8
+  Kind: 16
+
+type "os.fileState"
+  Name: "os.fileState"
+  Size: 1
+  Align: 1
+  Kind: 8
+
+type "mem.Fixed"
+  Name: "mem.Fixed"
+  Size: 48
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 4
+      [0]:
+        Name: "buf"
+        Key: "buf"
+        Offset: 0
+        Typ: &type "[]uint8"
+        Flags: 2
+      [1]:
+        Name: "used"
+        Key: "used"
+        Offset: 24
+        Typ: &type "uintptr"
+        Flags: 2
+      [2]:
+        Name: "last"
+        Key: "last"
+        Offset: 32
+        Typ: &type "uintptr"
+        Flags: 2
+      [3]:
+        Name: "hasLast"
+        Key: "hasLast"
+        Offset: 40
+        Typ: &type "bool"
+        Flags: 2
+
+type "fmt.buffer"
+  Name: "fmt.buffer"
+  Size: 40
+  Align: 8
+  Kind: 21
+  Shape:
+    Elem: &type "uint8"
+
+type "fmt.fmt"
+  Name: "fmt.fmt"
+  Size: 120
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 14
+      [0]:
+        Name: "buf"
+        Key: "buf"
+        Offset: 0
+        Typ: &type "*fmt.buffer"
+        Flags: 2
+      [1]:
+        Name: "tmp"
+        Key: "tmp"
+        Offset: 8
+        Typ: &type "*fmt.buffer"
+        Flags: 2
+      [2]:
+        Name: "widPresent"
+        Key: "widPresent"
+        Offset: 16
+        Typ: &type "bool"
+        Flags: 2
+      [3]:
+        Name: "precPresent"
+        Key: "precPresent"
+        Offset: 17
+        Typ: &type "bool"
+        Flags: 2
+      [4]:
+        Name: "minus"
+        Key: "minus"
+        Offset: 18
+        Typ: &type "bool"
+        Flags: 2
+      [5]:
+        Name: "plus"
+        Key: "plus"
+        Offset: 19
+        Typ: &type "bool"
+        Flags: 2
+      [6]:
+        Name: "sharp"
+        Key: "sharp"
+        Offset: 20
+        Typ: &type "bool"
+        Flags: 2
+      [7]:
+        Name: "space"
+        Key: "space"
+        Offset: 21
+        Typ: &type "bool"
+        Flags: 2
+      [8]:
+        Name: "zero"
+        Key: "zero"
+        Offset: 22
+        Typ: &type "bool"
+        Flags: 2
+      [9]:
+        Name: "plusV"
+        Key: "plusV"
+        Offset: 23
+        Typ: &type "bool"
+        Flags: 2
+      [10]:
+        Name: "sharpV"
+        Key: "sharpV"
+        Offset: 24
+        Typ: &type "bool"
+        Flags: 2
+      [11]:
+        Name: "wid"
+        Key: "wid"
+        Offset: 32
+        Typ: &type "int"
+        Flags: 2
+      [12]:
+        Name: "prec"
+        Key: "prec"
+        Offset: 40
+        Typ: &type "int"
+        Flags: 2
+      [13]:
+        Name: "intbuf"
+        Key: "intbuf"
+        Offset: 48
+        Typ: &type "[68]uint8"
+        Flags: 2
+
+type "[512]uint8"
+  Name: "[512]uint8"
+  Size: 512
+  Align: 1
+  Kind: 19
+  Shape:
+    Elem: &type "uint8"
+    Len: 512
+
+type "runtime.arenaChunk"
+  Name: "runtime.arenaChunk"
+  Size: 32
+  Align: 8
+  Kind: 18
+  Shape:
+    Fields: 4
+      [0]:
+        Name: "next"
+        Key: "next"
+        Offset: 0
+        Typ: &type "*runtime.arenaChunk"
+        Flags: 2
+      [1]:
+        Name: "size"
+        Key: "size"
+        Offset: 8
+        Typ: &type "uintptr"
+        Flags: 2
+      [2]:
+        Name: "used"
+        Key: "used"
+        Offset: 16
+        Typ: &type "uintptr"
+        Flags: 2
+      [3]:
+        Name: "_"
+        Key: "_"
+        Offset: 24
+        Typ: &type "uintptr"
+        Flags: 2
+
+type "*fmt.buffer"
+  Name: "*fmt.buffer"
+  Size: 8
+  Align: 8
+  Kind: 17
+  Shape:
+    Elem: &type "fmt.buffer"
+
+type "[68]uint8"
+  Name: "[68]uint8"
+  Size: 68
+  Align: 1
+  Kind: 19
+  Shape:
+    Elem: &type "uint8"
+    Len: 68
+
