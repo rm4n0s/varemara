@@ -1,0 +1,61 @@
+// Free and FreeResults give back the block of each result of a call, and never
+// the map that a result holds: the callee's map is the callee's. A call that
+// fails leaves nothing, even when its results are a map and a number (M40 review,
+// finding 2). The address sanitizer finds the map that was freed and used again.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"reflect"
+)
+
+var global = map[string]int{"a": 1}
+
+func getMap() map[string]int { return global }
+
+func getPtr(p *int) *int { return p }
+
+func failing(n int) (map[string]int, int) cant Bad {
+	if n > 0 {
+		fail Bad("no")
+	}
+	return nil, 1
+}
+
+func main() {
+	track := mem.NewTracking()
+	a := track.Allocator()
+	context.allocator = a
+
+	n := 5
+	out, _ := reflect.ValueOf(getPtr).Call([]reflect.Value{reflect.ValueOf(&n)}, a)
+	fmt.Println(out[0].Elem().Int(), "blocks:", track.Live())
+	reflect.FreeResults(out, a)
+	fmt.Println("after FreeResults of a pointer:", track.Live())
+
+	_, err := reflect.ValueOf(failing).Call([]reflect.Value{reflect.ValueOf(1)}, a)
+	fmt.Println("failed:", err != nil)
+	free(err)
+	fmt.Println("after the failing call:", track.Live())
+
+	out, _ = reflect.ValueOf(getMap).Call(nil, a)
+	fmt.Println(out[0].Len(), "blocks:", track.Live())
+	reflect.FreeResults(out, a)
+	fmt.Println("after FreeResults of a map:", track.Live(), track.DoubleFrees())
+	global["b"] = 2
+	fmt.Println(global["a"], global["b"], len(global))
+
+	out, _ = reflect.ValueOf(getMap).Call(nil, a)
+	reflect.Free(out[0], a)
+	free(out, a)
+	fmt.Println("after Free of a map and free of the slice:", track.Live(), track.DoubleFrees())
+	fmt.Println(global["a"], global["b"], len(global))
+
+	m := reflect.MakeMap(reflect.TypeOf(global), a)
+	m.SetMapIndex(reflect.ValueOf("k"), reflect.ValueOf(7))
+	fmt.Println(m.Len(), m.MapIndex(reflect.ValueOf("k")).Int(), "blocks:", track.Live() > 0)
+	reflect.Free(m, a)
+	fmt.Println("after Free of the map of MakeMap:", track.Live(), track.DoubleFrees())
+	track.Destroy()
+}

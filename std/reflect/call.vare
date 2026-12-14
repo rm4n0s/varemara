@@ -169,9 +169,11 @@ func (st *callState) done() {
 // is the error of Call, untouched, with the route that it has, and Call
 // makes no result.
 //
-// Allocates: the slice of the results is one block of a, and each result of a
-// type that is no pointer and has bytes is one too, which [Free] gives back;
-// [FreeResults] gives back all of them.
+// Allocates: the slice of the results is one block of a, and each result that
+// has bytes is one too (a pointer, a map or an error as well as a number or a
+// struct: the callee writes through its address), which [Free] gives back and
+// never what the result holds; [FreeResults] gives back all of them. A call
+// that fails makes no result and leaves no block.
 func (v Value) Call(in []Value, a mem.Allocator = context.allocator) []Value cant {
 	v.mustBeFunc("reflect.Value.Call")
 	v.flag.mustBeExported("reflect.Value.Call")

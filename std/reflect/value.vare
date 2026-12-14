@@ -57,7 +57,10 @@ type Value struct {
 	//	- flagAddr: v.CanAddr is true (implies flagIndir and ptr is non-nil)
 	//	- flagOwned: ptr is a block that the function which made the Value took
 	//	  from an allocator, and that Free gives back (New, Zero, MakeSlice,
-	//	  MakeMap, Append, Convert and the others that make a Value)
+	//	  Append, Convert, the results of Call and the others that make a
+	//	  Value); the one exception is the Value of MakeMap, which is the map
+	//	  itself (no flagIndir): Free gives back the map, and it is the only
+	//	  Value that owns one
 	//	- flagMethodFn: the Value is the Func of a Method: ptr is its
 	//	  *runtime.ReflMethod, and the receiver is the first argument of a call
 	//	- flagMethod: the Value is a method of a receiver (Value.Method):
@@ -1773,19 +1776,26 @@ func New(typ Type, a mem.Allocator = context.allocator) Value {
 // Free gives back the block that the function which made v took from a: the
 // zero value of [New], the block of the value of [Zero], the header of
 // [MakeSlice], [Append], [AppendSlice], [Slice], [Slice3] and [Value.Convert],
-// the map of [MakeMap]. It does nothing for a Value that a function made
-// without a block (a pointer, a map, a value of no bytes, or any Value that
-// came from [ValueOf], [Value.Elem], [Value.Field] and the like), and what
-// the value holds (the elements of a slice, the entries of a map) is not
-// looked at: [FreeData] gives back the elements, and comes first, since it
-// reads them through the header that Free gives back. Free of a Value that it
-// freed already is a double free. It is no function of Go's: a program of
-// Go has a collector.
+// and the block of each result of [Value.Call] (a pointer, a map and a
+// number each have one), which is a block of the allocator that Call was
+// given. The one Value that owns more than a block is the map that
+// [MakeMap] made: Free gives the map back, with the allocator that the map
+// holds. A map that a function returned, or that a Value looks at, is never
+// freed by Free: the block of a result that is a map holds a pointer to the
+// map, and the map is the callee's. Free does nothing for a Value that a
+// function made without a block (a value of no bytes, or any Value that came
+// from [ValueOf], [Value.Elem], [Value.Field] and the like), and what the
+// value holds (the elements of a slice, the entries of a map) is not looked
+// at: [FreeData] gives back the elements, and comes first, since it reads
+// them through the header that Free gives back. Free of a Value that it freed
+// already is a double free. It is no function of Go's: a program of Go has a
+// collector.
 func Free(v Value, a mem.Allocator = context.allocator) {
 	if v.flag&flagOwned == 0 {
 		return
 	}
-	if v.kind() == Map {
+	if v.kind() == Map && v.flag&flagIndir == 0 {
+		// The Value of MakeMap: ptr is the map.
 		runtime.MapFree(v.pointer())
 		return
 	}

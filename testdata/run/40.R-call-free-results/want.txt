@@ -1,0 +1,11 @@
+5 blocks: 2
+after FreeResults of a pointer: 0
+failed: true
+after the failing call: 0
+1 blocks: 2
+after FreeResults of a map: 0 0
+1 2 2
+after Free of a map and free of the slice: 0 0
+1 2 2
+1 7 blocks: true
+after Free of the map of MakeMap: 0 0

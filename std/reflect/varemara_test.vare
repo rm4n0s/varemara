@@ -2567,3 +2567,79 @@ func TestCallVariadicMethod(t *testing.T) {
 		t.Errorf("Join, CallSlice: %v", err == nil)
 	}
 }
+
+// The results of a call that are a map: the callee's map is the callee's, and
+// Free and FreeResults give back the block that holds the pointer to it and
+// nothing else; a callee that fails, with a map among its results, leaves
+// nothing (M40 review, finding 2).
+
+var callTheMap = map[string]int{"a": 1}
+
+func callGetMap() map[string]int { return callTheMap }
+
+func callFailMap(n int) (map[string]int, int) cant Bad {
+	if n > 0 {
+		fail Bad("no")
+	}
+	return nil, 1
+}
+
+func TestCallResultIsAMap(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	context.allocator = a
+	V := reflect.ValueOf
+
+	out, err := V(callGetMap).Call(nil, a)
+	if err != nil || out[0].Len() != 1 || tracking.Live() != 2 {
+		t.Fatalf("Call: %v, %d blocks", err == nil, tracking.Live())
+	}
+	reflect.FreeResults(out, a)
+	if tracking.Live() != 0 || tracking.DoubleFrees() != 0 {
+		t.Errorf("FreeResults left %d blocks, %d double frees", tracking.Live(), tracking.DoubleFrees())
+	}
+	// The map is still the callee's: it can be used and it grows.
+	callTheMap["b"] = 2
+	callTheMap["c"] = 3
+	if len(callTheMap) != 3 || callTheMap["a"] != 1 || callTheMap["c"] != 3 {
+		t.Errorf("the map of the callee: %v", callTheMap)
+	}
+	delete(callTheMap, "b")
+	delete(callTheMap, "c")
+
+	// Free of one result, and the slice that holds the results.
+	out, _ = V(callGetMap).Call(nil, a)
+	reflect.Free(out[0], a)
+	free(out, a)
+	if tracking.Live() != 0 || tracking.DoubleFrees() != 0 || callTheMap["a"] != 1 || len(callTheMap) != 1 {
+		t.Errorf("Free of a map result: %d blocks left, %d double frees, %v", tracking.Live(), tracking.DoubleFrees(), callTheMap)
+	}
+
+	// A callee that fails, with a map and a number as its results.
+	for _, n := range []int{1, 0, 2} {
+		out, err = V(callFailMap).Call([]reflect.Value{V(n)}, a)
+		if (err != nil) != (n > 0) {
+			t.Fatalf("callFailMap(%d): err is %v", n, err)
+		}
+		if err != nil {
+			free(err)
+		} else {
+			reflect.FreeResults(out, a)
+		}
+		if tracking.Live() != 0 {
+			t.Errorf("callFailMap(%d) left %d blocks", n, tracking.Live())
+		}
+	}
+
+	// The map that MakeMap made is the one that Free gives back.
+	m := reflect.MakeMap(reflect.TypeOf(callTheMap), a)
+	m.SetMapIndex(V("k"), V(7))
+	if m.Len() != 1 || tracking.Live() == 0 {
+		t.Errorf("MakeMap: %d entries, %d blocks", m.Len(), tracking.Live())
+	}
+	reflect.Free(m, a)
+	if tracking.Live() != 0 || tracking.DoubleFrees() != 0 {
+		t.Errorf("Free of the map of MakeMap left %d blocks, %d double frees", tracking.Live(), tracking.DoubleFrees())
+	}
+}
