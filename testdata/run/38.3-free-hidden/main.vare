@@ -1,0 +1,83 @@
+// Review of M38: json.Free looks only at the fields that JSON has. A field of
+// an embedded struct that the outer struct hides (a nearer field of its name,
+// or two of one depth) is never written by Unmarshal, so it may hold a
+// constant string or memory of another allocator, and Free leaves it alone.
+// Before, Free gave it back: the abort of the C library for a block that the
+// heap does not have, and a count of frees of what is no block under the
+// tracking allocator.
+package main
+
+import (
+	"encoding/json"
+	"mem"
+	"strings"
+)
+
+type Inner struct{ Name string }
+
+type Outer struct {
+	Inner
+	Name string
+}
+
+type A struct{ Tags []int }
+
+type B struct{ Tags []int }
+
+type Both struct {
+	A
+	B
+	N string
+}
+
+type Leaf struct {
+	Name string
+	Hid  string
+}
+
+type Mid struct {
+	*Leaf
+	Hid  string
+	List []int
+}
+
+type Top struct {
+	Mid
+	Name string `json:"top"`
+}
+
+func main() {
+	// The heap of the program: a free of a constant would end it.
+	var o Outer
+	o.Inner.Name = "a constant"
+	err := json.Unmarshal(strings.Bytes(`{"Name":"x"}`, context.temp), &o)
+	println("outer:", err == nil, o.Name, o.Inner.Name)
+	json.Free(&o)
+	println("outer freed:", o.Name == "", o.Inner.Name == "")
+
+	// The tracking allocator counts what it is given that is no block.
+	count := mem.NewTracking(mem.Heap(), false)
+	defer count.Destroy()
+
+	var b Both
+	b.A.Tags = make([]int, 2) // not a block of count
+	tags := b.A.Tags
+	err = json.Unmarshal(strings.Bytes(`{"Tags":[1],"N":"n"}`, context.temp), &b, count)
+	println("both:", err == nil, len(b.A.Tags), b.B.Tags == nil, b.N)
+	json.Free(&b, count)
+	free(tags)
+
+	var o2 Outer
+	o2.Inner.Name = "a constant"
+	err = json.Unmarshal(strings.Bytes(`{"Name":"x"}`, context.temp), &o2, count)
+	json.Free(&o2, count)
+
+	// What JSON reaches is freed: behind a pointer, and next to a hidden field.
+	var t Top
+	err = json.Unmarshal(strings.Bytes(`{"Name":"n","Hid":"h","List":[1,2],"top":"t"}`, context.temp), &t, count)
+	println("top:", err == nil, t.Leaf != nil, t.Leaf.Name, t.Mid.Hid, len(t.List), t.Name)
+	json.Free(&t, count)
+	println("top freed:", t.Leaf == nil, t.Name == "")
+
+	println("double frees:", count.DoubleFrees(), "live:", count.Live())
+}

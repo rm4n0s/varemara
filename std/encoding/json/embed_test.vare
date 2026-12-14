@@ -8,6 +8,7 @@
 package json
 
 import (
+	"mem"
 	"testing"
 )
 
@@ -561,6 +562,93 @@ func TestEmbeddedPointerDecoded(t *testing.T) {
 		t.Errorf("Unmarshal null into a named embedded pointer: %v, %v", err, w.Inner)
 	}
 	Free(&w)
+}
+
+// Free looks only at the fields that JSON has: a field of an embedded struct
+// that the outer struct hides (a field of that name that is nearer, or two of
+// one depth) is never written by Unmarshal, so it may hold a value that is
+// no block of the allocator, and Free leaves it alone.
+func TestFreeHiddenFields(t *testing.T) {
+	count := mem.NewTracking(mem.Heap(), false)
+	defer count.Destroy()
+
+	// A name that a nearer field hides.
+	type Inner struct{ Name string }
+	type Outer struct {
+		Inner
+		Name string
+	}
+	var o Outer
+	o.Inner.Name = "a constant"
+	if err := Unmarshal(bytesOf(`{"Name":"x"}`), &o, count); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if o.Name != "x" || o.Inner.Name != "a constant" {
+		t.Errorf("Unmarshal stored %q and %q, want x and a constant", o.Name, o.Inner.Name)
+	}
+	Free(&o, count)
+	if n := count.DoubleFrees(); n != 0 {
+		t.Errorf("Free of a field that is hidden: %d frees of what is no block", n)
+	}
+	if n := count.Live(); n != 0 {
+		t.Errorf("%d blocks are left after the Free of Outer", n)
+	}
+
+	// Two embedded structs with the same name at one depth hide both.
+	type A struct{ Tags []int }
+	type B struct{ Tags []int }
+	type Both struct {
+		A
+		B
+		N string
+	}
+	var b Both
+	b.A.Tags = make([]int, 2) // not a block of count
+	if err := Unmarshal(bytesOf(`{"Tags":[1],"N":"n"}`), &b, count); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if len(b.A.Tags) != 2 || b.B.Tags != nil || b.N != "n" {
+		t.Errorf("Unmarshal stored %v, %v and %q, want the two Tags as they were and n", b.A.Tags, b.B.Tags, b.N)
+	}
+	tags := b.A.Tags
+	Free(&b, count)
+	if n := count.DoubleFrees(); n != 0 {
+		t.Errorf("Free of two fields that hide each other: %d frees of what is no block", n)
+	}
+	if n := count.Live(); n != 0 {
+		t.Errorf("%d blocks are left after the Free of Both", n)
+	}
+	free(tags)
+
+	// What JSON reaches is freed as before: through a pointer, at the
+	// second level, and next to a field that is hidden.
+	type Leaf struct {
+		Name string
+		Hid  string
+	}
+	type Mid struct {
+		*Leaf
+		Hid  string
+		List []int
+	}
+	type Top struct {
+		Mid
+		Name string `json:"top"`
+	}
+	var v Top
+	if err := Unmarshal(bytesOf(`{"Name":"n","Hid":"h","List":[1,2],"top":"t"}`), &v, count); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if v.Leaf == nil || v.Leaf.Name != "n" || v.Leaf.Hid != "" || v.Mid.Hid != "h" || v.Name != "t" {
+		t.Errorf("Unmarshal stored %+v", v)
+	}
+	Free(&v, count)
+	if n := count.DoubleFrees(); n != 0 {
+		t.Errorf("Free of fields behind a pointer: %d frees of what is no block", n)
+	}
+	if n := count.Live(); n != 0 {
+		t.Errorf("%d blocks are left after the Free of Top", n)
+	}
 }
 
 // The path of the fields in an error goes through the embedded structs,

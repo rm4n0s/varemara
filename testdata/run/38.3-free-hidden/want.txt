@@ -1,0 +1,6 @@
+outer: true x a constant
+outer freed: true true
+both: true 2 true n
+top: true true n h 2 t
+top freed: true true
+double frees: 0 live: 0

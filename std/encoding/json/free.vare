@@ -139,6 +139,10 @@ func freeValue(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 			release(a, ptr)
 		}
 	case runtime.KindStruct:
+		if typ.Shape.JSON != nil {
+			freeEmbedding(typ.Shape, p, a)
+			return
+		}
 		for i := range typ.Shape.Fields {
 			f := &typ.Shape.Fields[i]
 			if f.Flags&runtime.FieldSkip == 0 {
@@ -171,6 +175,71 @@ func freeValue(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 			freeAny(*(*any)(p), a)
 		}
 	}
+}
+
+// freeEmbedding is freeValue for a struct with embedded fields at p, with the
+// shape sh: it looks at the fields that JSON has, the list JSON of the shape,
+// and at nothing else. A field of an embedded struct that another field hides
+// is not in the list, Unmarshal never writes it, and so Free leaves it
+// alone. The embedded pointers on the way to a field are blocks that
+// Unmarshal made (embeddedPlace in decode.vare), and are given back once
+// the fields behind them are.
+func freeEmbedding(sh *runtime.Shape, p unsafe.Pointer, a mem.Allocator) {
+	fields := sh.JSON
+	longest := 0
+	for i := range fields {
+		f := &fields[i]
+		if f.Flags&runtime.FieldSkip != 0 {
+			continue
+		}
+		longest = max(longest, len(f.Via))
+		// A pointer on the way that is nil has nothing behind it.
+		holder, _ := throughEmbedded(f, p)
+		if holder == nil {
+			continue
+		}
+		fp := unsafe.Add(holder, f.Offset)
+		at, moved := runtime.Realign(fp, f.Typ)
+		defer runtime.Restore(moved, fp, f.Typ)
+		freeValue(f.Typ, at, a)
+	}
+	// The pointers, the deepest first: a pointer lies in the block of the
+	// one before it. Several fields have the same pointer, and the first to
+	// give it back clears it.
+	for depth := longest; depth > 0; depth-- {
+		for i := range fields {
+			f := &fields[i]
+			if f.Flags&runtime.FieldSkip != 0 || len(f.Via) < depth {
+				continue
+			}
+			if slot := viaSlot(f, p, depth); slot != nil {
+				if q := loadPointer(slot); q != nil {
+					release(a, q)
+					storePointer(slot, nil)
+				}
+			}
+		}
+	}
+}
+
+// viaSlot returns the address of the embedded pointer that is the step
+// number depth (counted from 1) on the way to the field f of the struct at p,
+// or nil when that step is no pointer or a pointer on the way to it is nil.
+func viaSlot(f *runtime.ShapeField, p unsafe.Pointer, depth int) unsafe.Pointer {
+	for i := 0; i < depth; i++ {
+		step := &f.Via[i]
+		p = unsafe.Add(p, step.Offset)
+		if step.Typ.Kind != runtime.KindPointer {
+			continue
+		}
+		if i == depth-1 {
+			return p
+		}
+		if p = loadPointer(p); p == nil {
+			return nil
+		}
+	}
+	return nil
 }
 
 // freeBlock gives back the block of the string, the slice or the dynamic
