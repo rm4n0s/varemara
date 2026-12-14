@@ -1560,9 +1560,18 @@ var n0 int
 // again, as a range loop does (SPEC §5, P16); the key and the value that it
 // gives are read again at every call, since the entries move when the map
 // grows.
+//
+// The maps get their blocks from an allocator that wipes every block that it
+// takes back, as one that gives memory to the system does (M40 review, finding
+// 11): a map that grows allocates a block, moves its entries into it and frees
+// the old block, and an iterator that kept the address of its key or its value
+// from before the growth would read the wipe.
 func TestSetMapIndexWhileIterating(t *testing.T) {
 	context.allocator = context.temp
-	m := make(map[int]int)
+	tracking := mem.NewTracking(&wiping{mem.Heap()}, false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	m := make(map[int]int, a)
 	for i := 0; i < 4; i++ {
 		m[i] = i * 10
 	}
@@ -1607,7 +1616,8 @@ func TestSetMapIndexWhileIterating(t *testing.T) {
 	}
 
 	// Delete the entry that the iterator is at, and the ones before it.
-	m2 := map[string]int{"a": 1, "b": 2, "c": 3, "d": 4}
+	m2 := make(map[string]int, a)
+	m2["a"], m2["b"], m2["c"], m2["d"] = 1, 2, 3, 4
 	v2 := reflect.ValueOf(m2)
 	it := v2.MapRange()
 	var order [dynamic]string
@@ -1625,7 +1635,8 @@ func TestSetMapIndexWhileIterating(t *testing.T) {
 	free(order)
 
 	// Clear in the walk, and then add again.
-	m3 := map[int]bool{1: true, 2: true, 3: true}
+	m3 := make(map[int]bool, a)
+	m3[1], m3[2], m3[3] = true, true, true
 	v3 := reflect.ValueOf(m3)
 	it = v3.MapRange()
 	steps := 0
@@ -1638,6 +1649,12 @@ func TestSetMapIndexWhileIterating(t *testing.T) {
 	}
 	if steps != 2 || len(m3) != 1 || !m3[9] {
 		t.Errorf("clear in the walk: %d steps, %v", steps, m3)
+	}
+	free(m)
+	free(m2)
+	free(m3)
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks left", tracking.Live())
 	}
 }
 
@@ -2839,6 +2856,45 @@ func (m *moving) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsaf
 		*(*byte)(unsafe.Add(p, i)) = 0xAA
 	}
 	m.Allocator.Free(p)
+	return q
+}
+
+// wiping is an allocator that writes over every block that it takes back, and
+// over the old block of a resize, as one that gives memory back to the system
+// may leave it: a pointer into a block that was freed reads 0xAA.
+type wiping struct{ mem.Allocator }
+
+func (w *wiping) Alloc(size, align uintptr) unsafe.Pointer {
+	hdr := max(align, 16)
+	raw := w.Allocator.Alloc(size+hdr, hdr)
+	if raw == nil {
+		return nil
+	}
+	p := unsafe.Add(raw, hdr)
+	*(*uintptr)(unsafe.Add(p, -8)) = size
+	*(*uintptr)(unsafe.Add(p, -16)) = hdr
+	return p
+}
+
+func (w *wiping) Free(p unsafe.Pointer) {
+	if p == nil {
+		return
+	}
+	size := *(*uintptr)(unsafe.Add(p, -8))
+	hdr := *(*uintptr)(unsafe.Add(p, -16))
+	for i := uintptr(0); i < size; i++ {
+		*(*byte)(unsafe.Add(p, i)) = 0xAA
+	}
+	w.Allocator.Free(unsafe.Add(p, -int(hdr)))
+}
+
+func (w *wiping) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := w.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	mem.Copy(q, p, min(oldSize, newSize))
+	w.Free(p)
 	return q
 }
 
