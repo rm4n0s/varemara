@@ -1,0 +1,322 @@
+// Complex numbers as values (SPEC §24.5, step 39.2): variables, parameters
+// and results, fields of structs, arrays, slices, maps with complex keys
+// and values, interfaces, closures, deferred calls, methods, pointers,
+// package variables and a switch. Every number is written as the bits of
+// its parts. The program is Go as well (internal/complexcompat runs it with
+// Go, where free does nothing), and its golden output is what Go prints.
+package main
+
+import "math"
+
+var (
+	nan     = math.NaN()
+	negzero = math.Copysign(0, -1)
+)
+
+func bits64(x float64) uint64 {
+	if x != x {
+		return 0x7ff8000000000001
+	}
+	return math.Float64bits(x)
+}
+
+func bits32(x float32) uint32 {
+	if x != x {
+		return 0x7fc00001
+	}
+	return math.Float32bits(x)
+}
+
+func show(name string, z complex128) {
+	println(name, bits64(real(z)), bits64(imag(z)))
+}
+
+func show64(name string, z complex64) {
+	println(name, bits32(real(z)), bits32(imag(z)))
+}
+
+// Z is a complex128 with methods.
+type Z complex128
+
+func (z Z) Scale(f float64) Z { return Z(complex(real(z)*f, imag(z)*f)) }
+
+func (z *Z) Conj() { *z = Z(complex(real(*z), -imag(*z))) }
+
+// Pair has padding between its fields, and complex numbers of both sizes.
+type Pair struct {
+	a float32
+	z complex128
+	b byte
+	w complex64
+}
+
+// Key is a struct that a map takes as a key.
+type Key struct {
+	z complex64
+	n int
+}
+
+// Matrix is an array of arrays.
+type Matrix [2][2]complex128
+
+func (m Matrix) Mul(o Matrix) Matrix {
+	var r Matrix
+	for i := 0; i < 2; i++ {
+		for j := 0; j < 2; j++ {
+			for k := 0; k < 2; k++ {
+				r[i][j] += m[i][k] * o[k][j]
+			}
+		}
+	}
+	return r
+}
+
+var (
+	g1    = 3 + 4i
+	g2    = mk(1, 2)
+	g3    complex64
+	g4    complex64 = 0.1 + 0.2i
+	table           = [...]complex128{1, 2i, 3 + 4i, -0.5}
+	pairs           = []Pair{{1, 2i, 3, 4i}, {a: 5, w: 6}}
+)
+
+func mk(re, im float64) complex128 { return complex(re, im) }
+
+func swap(a, b complex128) (complex128, complex128) { return b, a }
+
+func sum(zs []complex128) complex128 {
+	var s complex128
+	for _, z := range zs {
+		s += z
+	}
+	return s
+}
+
+func divide(a, b complex128) (q complex128, ok bool) {
+	if b == 0 {
+		return 0, false
+	}
+	return a / b, true
+}
+
+func apply(f func(complex128) complex128, z complex128) complex128 { return f(z) }
+
+func twice() (z complex128) {
+	defer func() { z *= 2 }()
+	z = 1 + 1i
+	return z + 1i
+}
+
+func widen(a [3]complex64) [3]complex128 {
+	var r [3]complex128
+	for i, z := range a {
+		r[i] = complex128(z)
+	}
+	return r
+}
+
+func kind(v any) string {
+	switch x := v.(type) {
+	case complex128:
+		if real(x) == 1 {
+			return "complex128 with real part 1"
+		}
+		return "complex128"
+	case complex64:
+		if imag(x) == 2 {
+			return "complex64 with imaginary part 2"
+		}
+		return "complex64"
+	case float64:
+		return "float64"
+	case Z:
+		return "Z"
+	case Pair:
+		return "Pair"
+	}
+	return "other"
+}
+
+func main() {
+	// Variables, parameters and results.
+	var z complex128
+	show("zero", z)
+	z = mk(1, -2)
+	a, b := swap(z, 3)
+	show("swap a", a)
+	show("swap b", b)
+	show("sum", sum([]complex128{z, a, b, 0.5i}))
+	q, ok := divide(z, 0)
+	show("div0", q)
+	println(ok)
+	q, ok = divide(z, complex(negzero, 2))
+	show("div", q)
+	println(ok)
+	show("apply", apply(func(w complex128) complex128 { return w * w }, z))
+	show("twice", twice())
+
+	// A closure that keeps a complex number.
+	acc := 1 + 0i
+	step := func(f complex128) { acc = acc*f + 1i }
+	step(2)
+	step(1 - 1i)
+	show("closure", acc)
+
+	// Methods, a pointer and a named type.
+	zz := Z(complex(3, 4))
+	zz.Conj()
+	show("conj", complex128(zz))
+	show("scale", complex128(zz.Scale(0.5)))
+	p := new(complex128)
+	*p = 1i
+	*p *= 1i
+	*p += complex(negzero, negzero)
+	show("pointer", *p)
+	free(p)
+
+	// Package variables.
+	show("g1", g1)
+	show("g2", g2)
+	show64("g3", g3)
+	show64("g4", g4)
+	g3 = complex64(g1) * g4
+	show64("g3 now", g3)
+	show("table", table[0]+table[1]*table[2]-table[3])
+	show("pairs", pairs[0].z*complex128(pairs[0].w))
+	show64("pairs w", pairs[1].w)
+	println(pairs[0].a, pairs[0].b, pairs[1].a, pairs[1].b)
+
+	// Structs and arrays are compared and copied as wholes.
+	p1 := Pair{1, 2 + 3i, 4, 5 + 6i}
+	p2 := p1
+	println(p1 == p2)
+	p2.w = 5 + 7i
+	println(p1 == p2, p1 != p2)
+	p2.w, p2.z = p1.w, complex(math.Copysign(2, -1), 3)
+	println(p1 == p2)
+	nanPair := Pair{z: complex(nan, 0)}
+	println(nanPair == nanPair)
+	var m1 Matrix = Matrix{{1, 1i}, {-1i, 1}}
+	m2 := m1.Mul(m1).Mul(Matrix{{2, 0}, {0, 2i}})
+	show("matrix 00", m2[0][0])
+	show("matrix 01", m2[0][1])
+	show("matrix 10", m2[1][0])
+	show("matrix 11", m2[1][1])
+	arr := [3]complex64{1, 2i, 3 + 3i}
+	arr2 := arr
+	arr2[1] = 2
+	println(arr == arr2, arr == [3]complex64{1, 2i, 3 + 3i})
+	wide := widen(arr)
+	show("widen", wide[0]+wide[1]+wide[2])
+
+	// Slices.
+	s := make([]complex128, 10)
+	for i := range s {
+		s[i] = complex(float64(i), float64(-i))
+	}
+	t := make([]complex128, 4)
+	n := copy(t, s[3:])
+	show("slice sum", sum(s))
+	show("copy", sum(t))
+	println(len(s), n, len(t[1:3]))
+	for i, w := range s[8:] {
+		show("range", w*complex(float64(i), 0))
+	}
+	free(s)
+	free(t)
+
+	// Maps with complex keys: the two zeros are one key, and a NaN is
+	// never found again.
+	m := map[complex128]int{}
+	m[1+2i] = 1
+	m[complex(0, 0)] = 2
+	m[complex(negzero, 0)] += 3
+	m[complex(0, negzero)] += 4
+	m[complex(nan, 0)] = 5
+	m[complex(nan, 0)] = 6
+	m[complex(0, nan)] = 7
+	m[complex(math.Inf(1), math.Inf(-1))] = 8
+	println(len(m), m[0], m[1+2i], m[complex(1, 2)], m[2+1i], m[complex(nan, 0)])
+	v, found := m[complex(math.Inf(1), math.Inf(-1))]
+	println(v, found)
+	_, found = m[complex(math.Inf(1), math.Inf(1))]
+	println(found)
+	total := 0
+	for k, v := range m {
+		if k == k {
+			total += v
+		}
+	}
+	println(total)
+	delete(m, 0)
+	delete(m, complex(nan, 0))
+	println(len(m), m[0])
+	for i := 0; i < 200; i++ {
+		m[complex(float64(i), float64(i*i))] = i
+	}
+	println(len(m), m[complex(199, 199*199)], m[complex(100, 10000)])
+	free(m)
+
+	mv := map[string]complex64{}
+	mv["a"] = 1 + 2i
+	mv["a"] *= 2i
+	mv["a"]++
+	mv["b"] += 3
+	mv["b"]--
+	show64("map a", mv["a"])
+	show64("map b", mv["b"])
+	show64("map c", mv["c"])
+	free(mv)
+
+	m64 := map[complex64]string{1.5 + 2i: "x", 0.1 + 0.2i: "y"}
+	println(m64[1.5+2i], m64[complex64(complex(0.1, 0.2))], m64[0.1+0.2i], len(m64[3]))
+	free(m64)
+
+	mkey := map[Key]int{}
+	mkey[Key{1 + 1i, 1}] = 1
+	mkey[Key{1 + 1i, 2}] = 2
+	mkey[Key{complex64(complex(negzero, 0)), 3}] = 3
+	mkey[Key{complex(0, 0), 3}] += 10
+	println(len(mkey), mkey[Key{1 + 1i, 2}], mkey[Key{0, 3}], mkey[Key{1, 1}])
+	free(mkey)
+
+	// Interfaces: the dynamic type is the one of the two sizes.
+	var x any = 1 + 2i
+	var y any = complex64(1 + 2i)
+	var f any = 1.0
+	println(x == y, x == any(1+2i), y == any(complex64(1+2i)), x == f)
+	println(kind(x), kind(y), kind(f), kind(Z(1)), kind(p1), kind(4+0i))
+	c128, ok := x.(complex128)
+	show("assert", c128)
+	println(ok)
+	_, ok = y.(complex128)
+	println(ok)
+	var anyNaN any = complex(nan, nan)
+	println(anyNaN == anyNaN)
+	mi := map[any]int{}
+	mi[1+2i] = 1
+	mi[complex64(1+2i)] = 2
+	mi[float64(1)] = 3
+	mi[complex(negzero, 0)] = 4
+	mi[0+0i] = 5
+	mi[Z(0)] = 6
+	mi[Key{1, 2}] = 7
+	println(len(mi), mi[1+2i], mi[complex64(1+2i)], mi[1.0], mi[0i], mi[Z(0)], mi[Key{1, 2}])
+	free(mi)
+
+	// A switch compares with ==.
+	for _, w := range []complex128{1, 2i, 1 + 2i, complex(1, negzero), complex(negzero, 2)} {
+		switch w {
+		case 1:
+			println("one")
+		case 2i:
+			println("two i")
+		case complex(0, 3):
+			println("zero three")
+		case 1 + 2i:
+			println("one two")
+		default:
+			println("other")
+		}
+	}
+}

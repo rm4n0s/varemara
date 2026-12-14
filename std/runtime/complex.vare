@@ -1,0 +1,134 @@
+package runtime
+
+import "unsafe"
+
+// Complex numbers (SPEC §24.5). The compiler writes + - and * of complex
+// numbers out as operations on their floats (internal/lower/complex.go);
+// only the division is a function, which both complex types call, as Go's
+// compiler does.
+
+// The functions of this file, but for printComplexSign, are those of Go
+// 1.27.3: complex128div and inf2one of src/runtime/complex.go, and isNaN,
+// isFinite, isInf, abs, copysign, float64bits and float64frombits of
+// src/runtime/float.go, Copyright (c) 2010 and 2017 The Go Authors, BSD
+// 3-Clause, see third_party/go/LICENSE. The bodies are Go's, word for word,
+// but for the number inf, which complex128div has as a variable of its own.
+
+// isNaN reports whether f is an IEEE 754 “not-a-number” value.
+func isNaN(f float64) (is bool) {
+	// IEEE 754 says that only NaNs satisfy f != f.
+	return f != f
+}
+
+// isFinite reports whether f is neither NaN nor an infinity.
+func isFinite(f float64) bool {
+	return !isNaN(f - f)
+}
+
+// isInf reports whether f is an infinity.
+func isInf(f float64) bool {
+	return !isNaN(f) && !isFinite(f)
+}
+
+// abs returns the absolute value of x.
+//
+// Special cases are:
+//
+//	abs(±Inf) = +Inf
+//	abs(NaN) = NaN
+func abs(x float64) float64 {
+	const sign = 1 << 63
+	return float64frombits(float64bits(x) &^ sign)
+}
+
+// copysign returns a value with the magnitude
+// of x and the sign of y.
+func copysign(x, y float64) float64 {
+	const sign = 1 << 63
+	return float64frombits(float64bits(x)&^sign | float64bits(y)&sign)
+}
+
+// float64bits returns the IEEE 754 binary representation of f.
+func float64bits(f float64) uint64 {
+	return *(*uint64)(unsafe.Pointer(&f))
+}
+
+// float64frombits returns the floating point number corresponding
+// the IEEE 754 binary representation b.
+func float64frombits(b uint64) float64 {
+	return *(*float64)(unsafe.Pointer(&b))
+}
+
+// inf2one returns a signed 1 if f is an infinity and a signed 0 otherwise.
+// The sign of the result is the sign of f.
+func inf2one(f float64) float64 {
+	g := 0.0
+	if isInf(f) {
+		g = 1.0
+	}
+	return copysign(g, f)
+}
+
+func complex128div(n complex128, m complex128) complex128 {
+	// Go has inf as a variable of the package, which is given its value
+	// when the program starts: here every program would have that
+	// statement, so the function has the number.
+	inf := float64frombits(0x7FF0000000000000)
+	var e, f float64 // complex(e, f) = n/m
+
+	// Algorithm for robust complex division as described in
+	// Robert L. Smith: Algorithm 116: Complex division. Commun. ACM 5(8): 435 (1962).
+	if abs(real(m)) >= abs(imag(m)) {
+		ratio := imag(m) / real(m)
+		denom := real(m) + ratio*imag(m)
+		e = (real(n) + imag(n)*ratio) / denom
+		f = (imag(n) - real(n)*ratio) / denom
+	} else {
+		ratio := real(m) / imag(m)
+		denom := imag(m) + ratio*real(m)
+		e = (real(n)*ratio + imag(n)) / denom
+		f = (imag(n)*ratio - real(n)) / denom
+	}
+
+	if isNaN(e) && isNaN(f) {
+		// Correct final result to infinities and zeros if applicable.
+		// Matches C99: ISO/IEC 9899:1999 - G.5.1  Multiplicative operators.
+
+		a, b := real(n), imag(n)
+		c, d := real(m), imag(m)
+
+		switch {
+		case m == 0 && (!isNaN(a) || !isNaN(b)):
+			e = copysign(inf, c) * a
+			f = copysign(inf, c) * b
+
+		case (isInf(a) || isInf(b)) && isFinite(c) && isFinite(d):
+			a = inf2one(a)
+			b = inf2one(b)
+			e = inf * (a*c + b*d)
+			f = inf * (b*c - a*d)
+
+		case (isInf(c) || isInf(d)) && isFinite(a) && isFinite(b):
+			c = inf2one(c)
+			d = inf2one(d)
+			e = 0 * (a*c + b*d)
+			f = 0 * (b*c - a*d)
+		}
+	}
+
+	return complex(e, f)
+}
+
+// printComplexSign writes the "+" that stands between the two parts of a
+// complex number that print and println write, when the text of the
+// imaginary part im has no sign of its own. Go's AppendComplex
+// (src/internal/strconv/ctoa.go) adds it unless the text starts with "+" or
+// "-"; of the texts that AppendFloat writes in the form 'g', only the one of
+// a negative number (a negative zero and -Inf too) starts with "-", and
+// only the one of +Inf with "+". NaN has no sign, whatever its bits are.
+// The compiler calls it.
+func printComplexSign(im float64) {
+	if isNaN(im) || float64bits(im)&(1<<63) == 0 && !isInf(im) {
+		printString("+")
+	}
+}

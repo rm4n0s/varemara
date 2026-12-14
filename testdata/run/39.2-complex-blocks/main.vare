@@ -1,0 +1,61 @@
+// What complex numbers take from the heap, counted by the tracking
+// allocator (SPEC §11, §24.5, step 39.2): a complex number is two floats and
+// takes nothing itself, and a map with complex keys, a slice and a channel
+// of them take blocks that free gives back. Nothing is left at the end, and
+// a number in an interface, a division and a comparison take nothing at all.
+package main
+
+import (
+	"mem"
+	"sync"
+)
+
+func main() {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	context.allocator = tracking.Allocator()
+
+	var z complex128 = 1 + 2i
+	var w complex64 = 3 - 1i
+	var a any = z
+	var b any = w
+	same := a == b
+	q := z / complex(0, 0)
+	r := w / w
+	println("no blocks for values:", tracking.Live(), same, a == any(z), real(r), imag(r), real(q) > 1e308)
+
+	m := map[complex128]complex64{}
+	for i := 0; i < 100; i++ {
+		m[complex(float64(i), -float64(i))] = complex(float32(i), 1)
+	}
+	m[0] = 5
+	m[complex(0, 0)] += 1i
+	println("map:", len(m), m[0] == 5+1i, m[complex(99, -99)] == 99+1i, tracking.Live() > 0)
+	free(m)
+	println("after free:", tracking.Live())
+
+	s := make([]complex64, 1000)
+	for i := range s {
+		s[i] = complex(float32(i), float32(-i)) * 2i
+	}
+	println("slice:", len(s), real(s[999]), imag(s[999]), tracking.Live())
+	free(s)
+
+	mi := map[any]int{}
+	mi[z] = 1
+	mi[w] = 2
+	mi[z*z] = 3
+	println("map of interfaces:", len(mi), mi[1+2i], mi[complex64(3-1i)], mi[-3+4i])
+	free(mi)
+
+	c := sync.NewChan[complex128](3)
+	c.Send(z)
+	c.Send(z * z)
+	x, _ := c.Recv()
+	y, _ := c.Recv()
+	println("channel:", x == z, y == -3+4i, c.Len())
+	c.Free()
+
+	println("blocks left:", tracking.Live())
+	context.allocator = mem.Heap()
+	tracking.Destroy()
+}

@@ -52,6 +52,8 @@ const (
 	KindTag
 	KindRoute
 	KindPlace
+	KindComplex64
+	KindComplex128
 )
 
 // onePointer reports whether a value of a type of the kind is one
@@ -204,6 +206,10 @@ func kindOf(t types.Type) int {
 			return KindFloat32
 		case types.Float64, types.UntypedFloat:
 			return KindFloat64
+		case types.Complex64:
+			return KindComplex64
+		case types.Complex128, types.UntypedComplex:
+			return KindComplex128
 		case types.String, types.UntypedString:
 			return KindString
 		case types.UnsafePointer:

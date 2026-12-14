@@ -180,7 +180,7 @@ type lowerer struct {
 	stringData map[string]*Data         // the bytes of every text of the program
 	runtime    map[string]*Func         // the functions of the runtime that the lowering calls
 	err        error                    // the first error of the compiler itself, which Lower returns
-	complexAt  map[source.Pos]bool      // the places where a complex number was reported (complex.go)
+	complexIn  [2]bool                  // complex64 and complex128 are among the Types of the program (complex.go)
 
 	bySymbol   map[string]*Func // every function, by its symbol
 	hasRuntime bool             // the package runtime is one of the packages
@@ -478,10 +478,6 @@ func (l *lowerer) declareInits(pkg Package) {
 // receiver of a method, the parameters, and a pointer for each result
 // when there are several (SPEC §21).
 func (l *lowerer) funcParams(fn *Func, sig *types.Signature) {
-	saved := l.pos
-	l.pos = fn.Pos // where a complex type of the signature is reported
-	defer func() { l.pos = saved }()
-	l.noComplexInSignature(fn.Pos, sig)
 	if fn.Extern == "" && fn.Export == "" {
 		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
 	}
@@ -534,11 +530,7 @@ func (l *lowerer) declareGlobals(pkg Package) error {
 					if obj == nil || name.Name == "_" {
 						continue
 					}
-					saved := l.pos
-					l.pos = name.Pos() // where a complex type is reported
-					l.noComplex(name.Pos(), obj.Type())
 					g := &Global{Symbol: l.prefix + "_" + obj.Name(), Type: l.typ(obj.Type())}
-					l.pos = saved
 					if isOuterTest(pkg) {
 						g.Symbol = l.symbol(g.Symbol, "the variable "+l.path+"."+obj.Name())
 					} else if err := l.declare(g.Symbol, "the variable "+l.path+"."+obj.Name()); err != nil {
@@ -610,6 +602,13 @@ func (l *lowerer) lowerInits(pkg Package) {
 			if c, ok := l.constOf(in.Rhs); ok && g != nil {
 				if !isZeroConst(c) {
 					g.Init = c
+				}
+				continue
+			}
+			if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && isComplex(g.Type) {
+				// A complex constant is the two floats of the variable.
+				if s := l.complexStatic(g.Type, tv.Value); s != nil {
+					g.Init = s
 				}
 				continue
 			}
@@ -1094,11 +1093,10 @@ func (l *lowerer) typ(t types.Type) Type {
 			return Float64Type
 		case types.String, types.UntypedString, types.Route:
 			return StringType
-		case types.Complex64, types.Complex128, types.UntypedComplex:
-			// Step 39.2 makes it two floats; until then a stand-in lets the
-			// lowering go on, and the program is not built.
-			l.complexNotYet(l.pos, "the type "+t.String())
-			return Float64Type
+		case types.Complex64:
+			return l.complexStruct(Complex64Type)
+		case types.Complex128, types.UntypedComplex:
+			return l.complexStruct(Complex128Type)
 		}
 		// nil without a type, an error, a tag, a place: one pointer.
 		return RawPtr

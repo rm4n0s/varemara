@@ -1,0 +1,56 @@
+// A channel of complex numbers (SPEC §12.2, §24.5, step 39.2): one thread,
+// a channel with room for four, then a closed one. The channel is the
+// library's, so the program is not Go: go.txt is the same program with
+// Go's channel, and the golden output is what that prints.
+package main
+
+import (
+	"math"
+	"sync"
+)
+
+func bits(z complex128) {
+	println(math.Float64bits(real(z)), math.Float64bits(imag(z)))
+}
+
+func main() {
+	c := sync.NewChan[complex128](4)
+	c.Send(1 + 2i)
+	c.Send(complex(math.Copysign(0, -1), math.Inf(1)))
+	big := complex(1e308, -1e-308)
+	c.Send(big * 2)
+	println("holds", c.Len(), "of", c.Cap())
+	for i := 0; i < 3; i++ {
+		z, ok := c.Recv()
+		bits(z)
+		println(ok)
+	}
+	c.Send(3 - 1i)
+	c.Close()
+	z, ok := c.Recv()
+	bits(z)
+	println(ok)
+	z, ok = c.Recv()
+	bits(z)
+	println(ok, z == 0)
+	c.Free()
+
+	small := sync.NewChan[complex64](2)
+	small.Send(complex64(0.1 + 0.2i))
+	small.Send(2i * 2i)
+	a, _ := small.Recv()
+	b, _ := small.Recv()
+	println(math.Float32bits(real(a)), math.Float32bits(imag(a)), math.Float32bits(real(b)), math.Float32bits(imag(b)))
+	small.Free()
+
+	// A channel of a struct that has complex numbers.
+	type pair struct {
+		z complex64
+		w complex128
+	}
+	pc := sync.NewChan[pair](1)
+	pc.Send(pair{1i, 2})
+	p, _ := pc.Recv()
+	println(p.z == 1i, p.w == 2)
+	pc.Free()
+}

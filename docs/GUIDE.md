@@ -45,7 +45,7 @@ There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` 
 | `a + b` on strings, `[]byte(s)`, `string(b)` | functions that say where the memory comes from ([3](#3-types)) |
 | embedded structs | embedded fields and their methods are Go's: `m.Add(2)` calls `m.Counter.Add(2)`, and `*Meter` satisfies an interface by it ([3](#structs)) |
 | `reflect` | `fmt` and `encoding/json` print and encode every value; a program cannot look into a type |
-| complex numbers, `goto`, iterator functions in `range` | |
+| `goto`, iterator functions in `range` | |
 
 ## 3. Types
 
@@ -182,6 +182,30 @@ func newOrc(name string, a mem.Allocator = context.allocator) *Orc {
 	o.name = name
 	return o
 }
+```
+
+### Complex numbers
+
+`complex64` and `complex128` are as in Go: two floats, the real part first, a literal that ends in `i`, the built-in functions `complex`, `real` and `imag`, and `+ - * /`, `==` and `!=` on two numbers of one type. There is no order, and a conversion goes from one complex type to the other only: `real(z)` and `imag(z)` take a part. The bits of every result are Go's, also for infinities, NaN and the two zeros: a `complex64` multiplies in `float64` and rounds the parts, and divides as a `complex128`. A division by zero is no panic. `println` writes a complex number as Go does. A complex number is a key of a map, a value in an interface and an element of a channel like any other value; `fmt` and `math/cmplx` for them come with the next step of the library.
+
+```vare
+func main() {
+	var z complex128 = complex(1, 2)
+	w := z * 2i
+	println(w, real(w), imag(w))
+	var half complex64 = 0.5i
+	zero := complex(0, 0)
+	println(half*half == -0.25, z/zero, z == z)
+	seen := map[complex128]int{w: 1}
+	defer free(seen)
+	seen[complex(-4, 2)]++
+	println(len(seen), seen[w])
+}
+```
+```output
+(-4+2i) -4 2
+true (+Inf+Infi) true
+1 2
 ```
 
 ### Interfaces and `any`

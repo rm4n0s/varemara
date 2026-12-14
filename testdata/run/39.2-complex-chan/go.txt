@@ -1,0 +1,48 @@
+// The program of main.vare with Go's channel: internal/complexcompat runs
+// this file with Go and compares what it prints with want.txt.
+package main
+
+import "math"
+
+func bits(z complex128) {
+	println(math.Float64bits(real(z)), math.Float64bits(imag(z)))
+}
+
+func main() {
+	c := make(chan complex128, 4)
+	c <- 1 + 2i
+	c <- complex(math.Copysign(0, -1), math.Inf(1))
+	big := complex(1e308, -1e-308)
+	c <- big * 2
+	println("holds", len(c), "of", cap(c))
+	for i := 0; i < 3; i++ {
+		z, ok := <-c
+		bits(z)
+		println(ok)
+	}
+	c <- 3 - 1i
+	close(c)
+	z, ok := <-c
+	bits(z)
+	println(ok)
+	z, ok = <-c
+	bits(z)
+	println(ok, z == 0)
+
+	small := make(chan complex64, 2)
+	small <- complex64(0.1 + 0.2i)
+	small <- 2i * 2i
+	a, _ := <-small
+	b, _ := <-small
+	println(math.Float32bits(real(a)), math.Float32bits(imag(a)), math.Float32bits(real(b)), math.Float32bits(imag(b)))
+
+	// A channel of a struct that has complex numbers.
+	type pair struct {
+		z complex64
+		w complex128
+	}
+	pc := make(chan pair, 1)
+	pc <- pair{1i, 2}
+	p, _ := <-pc
+	println(p.z == 1i, p.w == 2)
+}

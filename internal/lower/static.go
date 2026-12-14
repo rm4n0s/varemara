@@ -213,6 +213,9 @@ func (l *lowerer) staticValue(elt ast.Expr, t types.Type) (Static, bool) {
 		}
 		return l.stringStatic(constant.StringVal(tv.Value)), true
 	}
+	if isComplex(lt) {
+		return l.complexStatic(lt, tv.Value), true
+	}
 	c, ok := constValue(lt, tv.Value)
 	if !ok {
 		return nil, false

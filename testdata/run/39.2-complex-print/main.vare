@@ -1,0 +1,40 @@
+// print and println of complex numbers (SPEC §4.4, step 39.2): "(", the real
+// part, the imaginary part with a sign, "i)", each part written as a float
+// of its size is: the shortest text that reads back as the same value. The
+// program is Go as well, and its golden output is what Go prints.
+package main
+
+import "math"
+
+type Z complex128
+
+func values() (complex128, complex64) {
+	return 1.5 - 2i, 0.1 + 0.2i
+}
+
+func main() {
+	nan := math.NaN()
+	inf := math.Inf(1)
+	negzero := math.Copysign(0, -1)
+
+	println(1+2i, -1-2i, 0i, complex(negzero, negzero), complex(0, negzero))
+	println(complex(inf, -inf), complex(-inf, inf), complex(nan, nan), complex(nan, 1), complex(1, nan))
+	println(complex(1e21, 1e-7), complex(123456789, 0.000001), complex(1e300, -1e-300), complex(5e-324, 1.7976931348623157e308))
+	println(complex64(1+2i), complex64(-0.1-0.2i), complex64(complex(negzero, negzero)), complex64(complex(inf, nan)))
+	println(complex64(complex(16777217, 3.4e38)), complex64(complex(1e-45, 1e-46)), complex64(complex(0.3, 123456.789)))
+	var a complex128 = 0.1 + 0.2i
+	var b complex64 = 0.1 + 0.2i
+	println(a, b, complex128(b), complex64(a))
+	println(Z(2), Z(complex(0.5, negzero)))
+	x, y := values()
+	println(x, y)
+	println(values())
+	print(1+2i, "\n")
+	print(a, b, "|", true, 7, "|", 2.5, "\n")
+	println("a", 1, 2i, 3.5, "b", true)
+	var e any = 1 + 1i
+	_ = e
+	println(a*a, b*b, a/b2(b), -a)
+}
+
+func b2(b complex64) complex128 { return complex128(b) }

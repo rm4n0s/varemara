@@ -48,6 +48,14 @@ func TestShapes(t *testing.T) {
 			false,
 		},
 		{
+			// A complex number is made of nothing: its Kind says everything.
+			"a program with a struct that has complex numbers",
+			"../../testdata/run/39.2-complex-json",
+			[]string{"main.Wave", "main.Spectrum", "[2]complex128", "[]main.Wave"},
+			[]string{"complex64", "complex128", "string", "int"},
+			false,
+		},
+		{
 			"a program with encoding/binary",
 			"../../testdata/run/11.25-panic-unexported",
 			[]string{"*main.unexported", "main.unexported"},

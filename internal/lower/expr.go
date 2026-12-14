@@ -263,16 +263,10 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 		return values[0]
 	}
 	tv := l.info.Types[e]
-	if isComplexType(tv.Type) {
-		l.complexNotYet(e.Pos(), "the type "+tv.Type.String())
-		return zero(Float64Type)
-	}
-	switch e.(type) {
-	case *ast.CompositeLit, *ast.CallExpr:
-		// A map with complex keys, a slice of complex numbers: made here.
-		l.noComplex(e.Pos(), tv.Type)
-	}
 	if tv.Value != nil {
+		if lt := l.typ(tv.Type); isComplex(lt) {
+			return l.complexConst(lt, tv.Value)
+		}
 		if c, ok := constValue(l.typ(tv.Type), tv.Value); ok {
 			return c
 		}
@@ -722,6 +716,9 @@ func (l *lowerer) unary(e *ast.UnaryExpr) Expr {
 		if vecOf(x.Type()) != nil {
 			return l.vecUnary(op, x)
 		}
+		if isComplex(x.Type()) {
+			return l.complexNeg(x)
+		}
 		return &Unary{Op: op, X: x}
 	case token.Not:
 		return &Unary{Op: Not, X: l.expr(e.X)}
@@ -764,6 +761,9 @@ func (l *lowerer) binary(e *ast.BinaryExpr) Expr {
 func (l *lowerer) arith(op Op, x, y Expr) Expr {
 	if vecOf(x.Type()) != nil {
 		return l.vecArith(op, x, y)
+	}
+	if isComplex(x.Type()) {
+		return l.complexArith(op, x, y)
 	}
 	switch op {
 	case Div, Rem:
@@ -883,6 +883,9 @@ func boolBits(b bool) uint64 {
 func (l *lowerer) compare(op Op, x, y Expr, t types.Type) Expr {
 	if isInterface(t) {
 		return l.compareInterfaces(op, x, t, y, t)
+	}
+	if isComplex(x.Type()) {
+		return l.complexCompare(op, x, y)
 	}
 	switch x.Type().(type) {
 	case *Int, *Float, *Bool, *Ptr, *FuncPtr:
@@ -1026,6 +1029,9 @@ func (l *lowerer) conversion(e *ast.CallExpr) Expr {
 	if Same(from, to) {
 		return x
 	}
+	if isComplex(from) && isComplex(to) {
+		return l.complexTo(to, x)
+	}
 	switch to.(type) {
 	case *Int:
 		switch from.(type) {
@@ -1150,8 +1156,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		return nil
 
 	case "complex", "real", "imag":
-		l.complexNotYet(e.Pos(), "the built-in "+name)
-		return l.zeroResults(e)
+		return []Expr{l.complexBuiltin(e, name)}
 
 	case "panic":
 		// The runtime writes the message and ends the program. The
@@ -1275,6 +1280,11 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 				}
 				l.callRuntime(l.floatPrinter(), x, intConst(int64(bits)))
 				continue
+			case *Struct:
+				if isComplex(lt) {
+					l.printComplex(x, lt)
+					continue
+				}
 			}
 			switch u.Kind() {
 			case types.String, types.UntypedString, types.Route:

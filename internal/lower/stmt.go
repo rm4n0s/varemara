@@ -59,6 +59,10 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 		if ix := l.mapElem(s.X); ix != nil {
 			// "m[k]++": the element is read, then stored.
 			slot := l.mapSlotOf(ix)
+			if isComplex(slot.elem) {
+				slot.store(l.arith(op, slot.read(), l.complexOne(slot.elem)))
+				break
+			}
 			one := Expr(&Const{Typ: slot.elem, Bits: 1})
 			if _, isFloat := slot.elem.(*Float); isFloat {
 				one = &Const{Typ: slot.elem, Float: 1}
@@ -67,6 +71,10 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 			break
 		}
 		place := l.place(s.X)
+		if isComplex(place.Type()) {
+			l.assign(place, l.arith(op, &Load{X: place}, l.complexOne(place.Type())))
+			break
+		}
 		one := Expr(&Const{Typ: place.Type(), Bits: 1})
 		if _, isFloat := place.Type().(*Float); isFloat {
 			one = &Const{Typ: place.Type(), Float: 1}

@@ -36,6 +36,9 @@ func TestOnePointer(t *testing.T) {
 		{"uintptr", types.Typ[types.Uintptr], KindUintptr, false},
 		{"float32", types.Typ[types.Float32], KindFloat32, false},
 		{"float64", types.Typ[types.Float64], KindFloat64, false},
+		{"complex64", types.Typ[types.Complex64], KindComplex64, false},
+		{"complex128", types.Typ[types.Complex128], KindComplex128, false},
+		{"a complex number with a name", named("C", types.Typ[types.Complex64]), KindComplex64, false},
 		{"string", types.Typ[types.String], KindString, false},
 		{"unsafe.Pointer", types.Typ[types.UnsafePointer], KindUnsafePointer, true},
 		{"a pointer", types.NewPointer(types.Typ[types.Int]), KindPointer, true},
@@ -78,7 +81,7 @@ func TestOnePointer(t *testing.T) {
 		})
 		seen[tt.kind] = true
 	}
-	for kind := KindBool; kind <= KindPlace; kind++ {
+	for kind := KindBool; kind <= KindComplex128; kind++ {
 		if !seen[kind] {
 			t.Errorf("no type of the kind %d in the test", kind)
 		}

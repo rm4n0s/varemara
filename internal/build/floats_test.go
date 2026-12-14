@@ -11,6 +11,16 @@ import (
 	"github.com/rm4n0s/varemara/std"
 )
 
+// withComplex returns lib with a package whose function prints a complex64.
+func withComplex(lib fstest.MapFS) fstest.MapFS {
+	out := fstest.MapFS{}
+	for name, f := range lib {
+		out[name] = f
+	}
+	out["cplx/cplx.vare"] = &fstest.MapFile{Data: []byte("package cplx\n\nfunc Show(x complex64) { println(x / 2) }\n")}
+	return out
+}
+
 // TestFloats checks that a program which writes a float with print or
 // println has the package that formats it without importing it (SPEC
 // §4.4), in its place among the packages, and that a program which
@@ -53,6 +63,16 @@ func TestFloats(t *testing.T) {
 			"the package is in the program already",
 			"package main\n\nimport \"strconv\"\n\nfunc main() { println(1.5, strconv.IntSize) }\n",
 			lib, "runtime math/bits mem internal/strconv strconv main", "",
+		},
+		{
+			"a complex number in the package main",
+			"package main\n\nfunc main() { println(1.5i) }\n",
+			lib, "runtime math/bits mem internal/strconv main", "",
+		},
+		{
+			"a complex64 in a package that main imports",
+			"package main\n\nimport \"cplx\"\n\nfunc main() { cplx.Show(3) }\n",
+			withComplex(lib), "runtime math/bits mem internal/strconv cplx main", "",
 		},
 		{
 			"no float is printed",

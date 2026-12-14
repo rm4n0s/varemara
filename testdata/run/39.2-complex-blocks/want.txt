@@ -1,0 +1,7 @@
+no blocks for values: 0 false true 1 0 true
+map: 100 true true true
+after free: 0
+slice: 1000 1998 1998 1
+map of interfaces: 3 1 2 3
+channel: true true 0
+blocks left: 0

@@ -210,7 +210,7 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 			case *Vector, *Mask:
 				check.errorf(a.Pos(), invalidArg+"%s for built-in %s: a vector is printed element by element, or with fmt", a, name)
 			case *Basic:
-				if u.info&IsFloat != 0 && !check.info.PrintsFloat.IsValid() {
+				if u.info&(IsFloat|IsComplex) != 0 && !check.info.PrintsFloat.IsValid() {
 					check.info.PrintsFloat = a.Pos()
 				}
 			}

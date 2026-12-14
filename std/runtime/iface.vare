@@ -40,6 +40,8 @@ const (
 	KindTag
 	KindRoute
 	KindPlace
+	KindComplex64
+	KindComplex128
 )
 
 // A Type is the description of a type.

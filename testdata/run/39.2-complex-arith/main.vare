@@ -1,0 +1,165 @@
+// Complex arithmetic at the limits (SPEC §24.5, step 39.2): the results of
+// + - * / and == of complex128 and complex64, for zeros of both signs,
+// infinities, NaN, the largest and the smallest numbers, as the bits of
+// each part. The program is Go as well, and its golden output is what Go
+// prints for it (internal/complexcompat runs it): a complex64 multiplies in
+// float64 and is narrowed, and divides by making both numbers complex128,
+// calling the division of the runtime and narrowing the result.
+//
+// A NaN is written as one number whatever its sign and its payload: which
+// of two NaN operands an instruction gives back is the processor's, and the
+// order in which a compiler writes a sum is its own.
+package main
+
+import "math"
+
+var (
+	inf     = math.Inf(1)
+	nan     = math.NaN()
+	negzero = math.Copysign(0, -1)
+)
+
+// operands are the numbers that the lines of the first table are made of.
+var operands = [...]complex128{
+	complex(0, 0), complex(negzero, 0), complex(0, negzero), complex(1, 2),
+	complex(3, -4), complex(1e308, 1e308), complex(3e38, 3e38), complex(5e-324, 5e-324),
+	complex(inf, 0), complex(-inf, inf), complex(nan, 1), complex(1, nan),
+}
+
+// grid is where the second table takes the parts of its operands from.
+var grid = [...]float64{
+	0, negzero, 1, -1, 0.1, -2.5, 3, 1e-300, 1e300, 3e38, 1.5e-45, inf, -inf, nan,
+}
+
+func bits64(x float64) uint64 {
+	if x != x {
+		return 0x7ff8000000000001
+	}
+	return math.Float64bits(x)
+}
+
+func bits32(x float32) uint32 {
+	if x != x {
+		return 0x7fc00001
+	}
+	return math.Float32bits(x)
+}
+
+// mix64 is a step of FNV-1a, over a whole word.
+func mix64(h, x uint64) uint64 {
+	return (h ^ x) * 1099511628211
+}
+
+func line128(i, j int, a, b complex128) {
+	s, d, m, q := a+b, a-b, a*b, a/b
+	println(i, j,
+		bits64(real(s)), bits64(imag(s)), bits64(real(d)), bits64(imag(d)),
+		bits64(real(m)), bits64(imag(m)), bits64(real(q)), bits64(imag(q)),
+		a == b, a != b)
+}
+
+func line64(i, j int, a, b complex64) {
+	s, d, m, q := a+b, a-b, a*b, a/b
+	println(i, j,
+		bits32(real(s)), bits32(imag(s)), bits32(real(d)), bits32(imag(d)),
+		bits32(real(m)), bits32(imag(m)), bits32(real(q)), bits32(imag(q)),
+		a == b, a != b)
+}
+
+func main() {
+	println("complex128: i j, then the parts of a+b a-b a*b a/b, then a==b a!=b")
+	for i := range operands {
+		for j := range operands {
+			line128(i, j, operands[i], operands[j])
+		}
+	}
+	println("complex64")
+	for i := range operands {
+		for j := range operands {
+			line64(i, j, complex64(operands[i]), complex64(operands[j]))
+		}
+	}
+
+	// Every pair of the grid, the results of each operation as a hash.
+	var add, sub, mul, div, eq uint64 = 14695981039346656037, 14695981039346656037, 14695981039346656037, 14695981039346656037, 14695981039346656037
+	var add4, sub4, mul4, div4, eq4 uint64 = 14695981039346656037, 14695981039346656037, 14695981039346656037, 14695981039346656037, 14695981039346656037
+	n := 0
+	for _, ar := range grid {
+		for _, ai := range grid {
+			for _, br := range grid {
+				for _, bi := range grid {
+					a, b := complex(ar, ai), complex(br, bi)
+					s, d, m, q := a+b, a-b, a*b, a/b
+					add = mix64(mix64(add, bits64(real(s))), bits64(imag(s)))
+					sub = mix64(mix64(sub, bits64(real(d))), bits64(imag(d)))
+					mul = mix64(mix64(mul, bits64(real(m))), bits64(imag(m)))
+					div = mix64(mix64(div, bits64(real(q))), bits64(imag(q)))
+					if a == b {
+						eq = mix64(eq, uint64(n))
+					}
+					a4, b4 := complex64(a), complex64(b)
+					s4, d4, m4, q4 := a4+b4, a4-b4, a4*b4, a4/b4
+					add4 = mix64(mix64(add4, uint64(bits32(real(s4)))), uint64(bits32(imag(s4))))
+					sub4 = mix64(mix64(sub4, uint64(bits32(real(d4)))), uint64(bits32(imag(d4))))
+					mul4 = mix64(mix64(mul4, uint64(bits32(real(m4)))), uint64(bits32(imag(m4))))
+					div4 = mix64(mix64(div4, uint64(bits32(real(q4)))), uint64(bits32(imag(q4))))
+					if a4 == b4 {
+						eq4 = mix64(eq4, uint64(n))
+					}
+					n++
+				}
+			}
+		}
+	}
+	println("grid", n)
+	println("complex128 +", add)
+	println("complex128 -", sub)
+	println("complex128 *", mul)
+	println("complex128 /", div)
+	println("complex128 ==", eq)
+	println("complex64 +", add4)
+	println("complex64 -", sub4)
+	println("complex64 *", mul4)
+	println("complex64 /", div4)
+	println("complex64 ==", eq4)
+
+	// Negation, the conversions between the two types, and the
+	// assignment forms.
+	for i, z := range operands {
+		w := -z
+		c := complex64(z)
+		back := complex128(c)
+		println(i, bits64(real(w)), bits64(imag(w)), bits32(real(c)), bits32(imag(c)), bits64(real(back)), bits64(imag(back)))
+		z += 1
+		z -= 2i
+		y := z
+		y *= complex(2, -1)
+		y /= complex(0.5, 3)
+		z++
+		z--
+		z++
+		println(i, bits64(real(z)), bits64(imag(z)), bits64(real(y)), bits64(imag(y)))
+	}
+
+	// The two zeros through ++ and +=: -0 + 0 is +0.
+	z := complex(negzero, negzero)
+	z++
+	println(bits64(real(z)), bits64(imag(z)))
+	w := complex64(complex(negzero, negzero))
+	w += 0
+	println(bits32(real(w)), bits32(imag(w)))
+	w = complex(negzero32(), negzero32())
+	w = -w
+	println(bits32(real(w)), bits32(imag(w)))
+
+	// Constants are worked out exactly and rounded to a part once.
+	const k = 1 + 2i
+	var p complex64 = 0.1 + 0.2i
+	var q complex128 = k * k / 3
+	println(bits32(real(p)), bits32(imag(p)), bits64(real(q)), bits64(imag(q)))
+	println(real(k*k), imag(k*k), imag(complex(1, 2)*complex(3, 4)))
+}
+
+func negzero32() float32 {
+	return float32(negzero)
+}

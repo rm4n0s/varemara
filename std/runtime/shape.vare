@@ -8,7 +8,8 @@ import "unsafe"
 // program that has a package which walks values (encoding/json), for
 // every type that is put into an interface and for every type that such
 // a type is made of. A type that is made of nothing, a number or a
-// string, has none, unless it has a Ptr: its Kind says everything.
+// string or a complex number, has none, unless it has a Ptr: its Kind says
+// everything.
 //
 // There is no reflection (SPEC §5.1): only the standard library can name
 // what is declared in this file. A program cannot.

@@ -3749,6 +3749,8 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 
 **If you choose otherwise.** Say so, and the sentences are changed in one commit: §3 loses "imaginary literals" from "Removed" and gets "an integer or floating-point literal followed by `i` is an imaginary literal", §4.4 gets the five names, §5 gets the two types in "Numbers", and the table of the guides loses the row's first word.
 
+**Done in step 39.2** (the lowering runs, so the documents say it): SPEC §4.2 (the lexical elements; the question says §3), §4.4 (the two types and the three functions, and what `print` writes), §5 (Numbers), §16.4, §16.6 and §21 (the layout and the two kinds), §24.5; the table "What is not there" of `docs/GUIDE.md` lost its first word and the guide has a section on complex numbers, whose code `docs/docs_test.go` runs. `docs/AI_GUIDE.md` has nothing on them.
+
 ## 312. What the lowering does with complex numbers for now, and where the checker differs from Go (2026-12-14, step 39.1)
 
 **The question.** The step is the checker only. A program that passes the checker with a complex number must not crash the compiler, and the lowering must not build a wrong program (before this step the type was no case of `lowerer.typ`, so it became a pointer).
@@ -3756,3 +3758,45 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** `internal/lower/complex.go` (a stand-in until 39.2 replaces it): a complex type met by `typ`, an expression of a complex type, the built-ins `complex`, `real` and `imag`, and a signature, a package variable, a composite literal or a call (`make`) whose type has a complex type in it (`types.ContainsComplex`) each give one diagnostic with its place, `complex numbers are not built yet (step 39.2): the checker knows the type complex128, the lowering does not`, and the build ends with exit code 1. A constant that the checker folds (`real(1 + 2i)`, `float64(real(c))`, `int(2 + 0i)`, a comparison) never reaches the lowering, so a program that uses complex constants only for their parts builds and runs (`testdata/run/39.1-complex-constants`). Limits: every function is declared before it is known to be reached, so a function with a complex parameter is refused even when nothing calls it, as any signature that the lowering cannot make is; a local `var m map[complex128]int` that is only measured or freed, and never indexed, made or ranged over, has no diagnostic (what indexes it has a complex key, which has). Where the checker differs from Go: no `applyTypeFunc` (a generic function is checked for each set of type arguments, so the argument of `real` is never a type parameter); the complex case of `representation` says "truncated" for a constant with an imaginary part that goes to a real type (Go says "overflows" for a float and "truncated" for an integer), `<` and the like say `complex numbers have no order; compare their parts with real and imag`, and the conversions between a complex and a real type say `use real(z) or imag(z)` / `use complex(f, 0)`; `complex(1<<s, 0)` gives the diagnostic of the shift and then the ones that follow from the call being a value (as in Go, where each is one diagnostic of two on the line), so the file of the ported cases has the first only.
 
 **If you choose otherwise.** Putting the check where the checker finishes a package (a flag `Info.UsesComplex` and a walk over `Info.Types` and `Info.Defs`) would catch every use, also the map above, at the price of a walk of every package that has one; the lowering of 39.2 removes all of this anyway.
+
+**Done in step 39.2:** the stand-in, `types.ContainsComplex` and the diagnostic are gone; every limit above went with them (a map of complex keys that is only measured or freed is a map like any other).
+
+## 313. The numbers of the two new kinds of a type, and a complex number in a shape (2026-12-14, step 39.2)
+
+**The question.** SPEC §21 numbers the kinds of a description of a type 1 to 28, and the kinds are written in `internal/lower/iface.go` and `std/runtime/iface.vare`, and read as numbers by the whole library (`std/fmt`, `std/encoding/json`, `std/destiny`, `std/testing`, `std/encoding/binary`). Go's `reflect` puts `Complex64` and `Complex128` after `Float64`, which would move every kind from `string` on by two. The step names `std/runtime/shape.vare` and `internal/lower/shape.go` for "the two kinds", and a complex number needs no shape of its own.
+
+**What I chose.** `KindComplex64` is 29 and `KindComplex128` is 30, after `KindPlace`: no number that exists changes, so no golden file of a dump and no package that compares a kind with a literal is touched. A complex number has no shape (it is made of nothing, like a string): `shape.go` needs no change and `std/runtime/shape.vare` only says so in its first comment; `quotable` (the tag option `,string`) does not take them, as Go's. `Equal` and `Hash` of the two types are written by the lowering (`complexCompare`, the case in `hash`), and `ifaceEqual` and the maps use them like any other. SPEC §21 has the two numbers and the layout of the two types.
+
+**If you choose otherwise.** Go's order is a renumbering of `iface.go`, `iface.vare` and the table of SPEC §21 and a look at every `case runtime.Kind...` that compares with a number (there are none that do: they all use the names), at the price of the golden files of the dumps that print a kind (the descriptions in `internal/lower`'s tests).
+
+## 314. The bits of a NaN, and the tests that print them (2026-12-14, step 39.2)
+
+**The question.** The step asks for the bits of every result of an operation at the limits. A NaN has a sign and a payload, and which one an operation gives when both operands are NaN, or when it makes one, is the processor's (`addsd` gives the first operand's) and depends on the order in which a compiler writes a sum: C compilers and Go's swap the operands of `+` and `*`. The same Go program can print another payload after another version of the compiler.
+
+**What I chose.** The programs print a NaN as one number, `0x7ff8000000000001` for a `float64` and `0x7fc00001` for a `float32` (`bits64` and `bits32` in `testdata/run/39.2-complex-arith`), and every other value by its bits: the sign of a zero, an infinity, a subnormal number and every other bit of a result are what Go gives, in both backends and every mode of the C compiler (`-O2` and `-release` included). Whether a part is NaN is part of the golden output; its payload is not.
+
+**If you choose otherwise.** Printing the bits of a NaN as they come makes the golden output depend on the compiler that wrote Go's side, and the C backend would need to keep the order of the operands of every `+` and `*`, which no flag of gcc or clang promises.
+
+## 315. A switch with two cases that are the same complex constant (2026-12-14, step 39.2)
+
+**The question.** `case 2i` and `case complex(0, 2)` in one switch are a diagnostic of Varemara's checker (`duplicate case ... in expression switch`), as they are for every constant type. Go does not report them: `gc` checks duplicates for integers, floats and strings only (`goVal` in `src/go/types/stmt.go`), so Go builds the program and takes the first case.
+
+**What I chose.** Kept the diagnostic (it is a mistake that is never meant, and the step is not the checker's). The test program of the step has no such switch, since a program that is Go as well must build in both.
+
+**If you choose otherwise.** `caseValues` in `internal/types/stmt.go` leaves out a constant of a complex type from the table `seen`; a test of `internal/types` then says that Go's program is accepted.
+
+## 316. Where the "+" of a complex number that is printed comes from (2026-12-14, step 39.2)
+
+**The question.** Go prints a complex number with `AppendComplex` (`ctoa.go`), which writes the two floats with `AppendFloat` and puts a "+" in front of the second when its text has no sign. `print` and `println` in Varemara call `internal/strconv.printFloat` (SPEC §4.4), the one function whose signature the compiler knows; a second function of the package for a complex number would need every package of a program that has its own `internal/strconv` (the tests of `internal/build` have one) to have it too.
+
+**What I chose.** The lowering writes "(", the real part with `printFloat`, calls `runtime.printComplexSign(im)` (which writes "+" unless the text of `im` has a sign: only a negative number, a negative zero and `+Inf` have one, a NaN has none), the imaginary part with `printFloat`, and "i)". The package `internal/strconv` is loaded for a program that prints only a complex number: `Info.PrintsFloat` is set by a complex argument of `print` as well.
+
+**If you choose otherwise.** `printComplex(re, im float64, bitSize int)` in `std/internal/strconv/print.vare` with Go's `AppendComplex` body, and the lowering calls that; `printComplexSign` goes.
+
+## 317. The test that Go prints the golden output runs on amd64 only (2026-12-14, step 39.2)
+
+**The question.** Go's compiler fuses a product and a sum into one instruction on arm64, ppc64 and s390x (the language allows it), so the bits of `a*b - c*d` that Go prints there are not those of the golden files, which are Varemara's rule (SPEC §7.1: no fusing).
+
+**What I chose.** `internal/complexcompat` skips on a processor that is not amd64, with the reason, and when `go` is not installed. The end-to-end tests compare the golden files with both backends everywhere.
+
+**If you choose otherwise.** On arm64 a flag of Go's compiler, `-gcflags=-d=ssa/...`, does not exist for this; the program would have to be written with explicit `float64(a*b)` conversions (which stop the fusing in Go) to be the same on every processor.

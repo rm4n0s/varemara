@@ -369,6 +369,19 @@ func (l *lowerer) hash(p Place, t types.Type) Expr {
 	if isString(t) {
 		return l.callRuntime(l.runtimeFunc("hashString", UintType, StringType), &Load{X: p})
 	}
+	if isComplex(p.Type()) {
+		// The real part, then the imaginary part, as the fields of a
+		// struct; each is a float, with the two zeros as one.
+		float := func(i int) Expr {
+			part := Expr(&Load{X: &FieldOf{X: p, Index: i}})
+			if part.Type() != Float64Type {
+				part = &Convert{To: Float64Type, X: part}
+			}
+			return l.callRuntime(l.runtimeFunc("hashFloat", UintType, Float64Type), part)
+		}
+		h := l.callRuntime(combine, &Const{Typ: UintType}, float(complexRe))
+		return l.callRuntime(combine, h, float(complexIm))
+	}
 	x := Expr(&Load{X: p})
 	switch lt := p.Type().(type) {
 	case *Float:

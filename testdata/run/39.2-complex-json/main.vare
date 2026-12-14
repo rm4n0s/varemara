@@ -1,0 +1,63 @@
+// A struct that has complex numbers, seen by encoding/json through its
+// shape (SPEC §21, step 39.2): the two kinds of a complex number are known
+// to the library, which has no JSON for them, as Go's package has none: the
+// error Unsupported names the type and the field. The program counts its
+// blocks: none is left.
+package main
+
+import (
+	"encoding/json"
+	"mem"
+)
+
+type Wave struct {
+	Name  string
+	Phase complex64 `json:"phase"`
+}
+
+type Spectrum struct {
+	N     int
+	Bins  [2]complex128
+	Waves []Wave
+}
+
+// report prints what a function of the library failed with.
+func report(err error) {
+	print(err.Tag.Name, ": ", err.Message)
+	for _, key := range err.Keys() {
+		if s, ok := err.String(key); ok {
+			print(" ", key, "=", s)
+		}
+	}
+	println()
+}
+
+func main() {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	context.allocator = tracking.Allocator()
+
+	_, err := json.Marshal(Wave{"a", 1i})
+	report(err)
+	free(err)
+
+	_, err = json.Marshal(&Spectrum{N: 2})
+	report(err)
+	free(err)
+
+	// What is left of the struct when the complex fields are given up:
+	// nothing that is a mistake.
+	type plain struct {
+		Name string
+		N    int
+	}
+	out, err := json.Marshal(plain{"b", 3})
+	if err != nil {
+		report(err)
+	}
+	println(len(out), out[0] == '{')
+	free(out)
+
+	println("blocks left:", tracking.Live())
+	context.allocator = mem.Heap()
+	tracking.Destroy()
+}

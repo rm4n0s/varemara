@@ -1,0 +1,58 @@
+// Complex numbers in generic code, in a dynamic array and under the
+// functions of the library (SPEC §5.3, §24.5, step 39.2). Varemara's own
+// program (it has a dynamic array): its golden output was worked out by hand
+// from the language, line by line, and the program printed the same.
+package main
+
+import "slices"
+
+type Number interface {
+	~float32 | ~float64 | ~complex64 | ~complex128
+}
+
+func Sum[T Number](xs []T) T {
+	var s T
+	for _, x := range xs {
+		s += x
+	}
+	return s
+}
+
+func Mul[T Number](a, b T) T { return a * b }
+
+type Box[T any] struct{ v T }
+
+func (b Box[T]) Get() T { return b.v }
+
+type C complex64
+
+func main() {
+	xs := []complex128{1, 2i, 3 + 3i}
+	println(Sum(xs))
+	ys := []complex64{1, 2i}
+	println(Sum(ys), Sum([]float64{1, 2}), Mul(1+1i, 1-1i), Mul[C](2i, 2i))
+	b := Box[complex128]{1 + 2i}
+	println(b.Get(), Box[C]{3}.Get())
+	var d [dynamic]complex128
+	d = append(d, 1, 2i)
+	d = append(d, d[0]*d[1])
+	println(len(d), d[2], slices.Contains(d[:], 2i), slices.Index(d[:], 2i))
+	for i, z := range d {
+		println(i, z)
+	}
+	clear(d)
+	println(d[0], d[2])
+	free(d)
+	var arr [3]C
+	arr[1] = 5i
+	println(arr[1], arr == [3]C{0, 5i, 0})
+	f := func(z C) C { return z * z }
+	println(f(1i))
+	ch := make(map[C][dynamic]complex64)
+	v := ch[1]
+	v = append(v, 1)
+	ch[1] = v
+	println(len(ch[1]), ch[1][0])
+	free(v)
+	free(ch)
+}

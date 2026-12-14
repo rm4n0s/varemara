@@ -94,10 +94,11 @@ type Info struct {
 	// variable in each, of the type of the case.
 	Implicits map[*ast.CaseClause]*Var
 
-	// PrintsFloat is where the package first writes a float with print
-	// or println, and source.NoPos when it writes none: a program with
-	// such a package needs the package internal/strconv, which formats
-	// the float (SPEC §4.4), whether a package imports it or not.
+	// PrintsFloat is where the package first writes a float or a complex
+	// number with print or println, and source.NoPos when it writes none:
+	// a program with such a package needs the package internal/strconv,
+	// which formats the float (SPEC §4.4), whether a package imports it
+	// or not.
 	PrintsFloat source.Pos
 
 	// WritesErrorJSON is where the package first calls the method Json of
