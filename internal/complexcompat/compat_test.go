@@ -33,6 +33,7 @@ var programs = []struct{ name, twin string }{
 	{"39.2-complex-chan", "go.txt"},
 	{"39.3-complex-fmt", ""},
 	{"39.3-complex-parse", "go.txt"},
+	{"39.R-complex-spread", "go.txt"},
 }
 
 // notGo are the programs of the step that are not Go programs: they count
@@ -61,7 +62,7 @@ func goTool(t *testing.T) string {
 }
 
 // TestEveryProgramIsKnown checks that every program of the step that is
-// named testdata/run/39.2-complex-* or 39.3-complex-* is either run in Go here or says why it
+// named testdata/run/39.2-complex-*, 39.3-complex-* or 39.R-complex-* is either run in Go here or says why it
 // is not.
 func TestEveryProgramIsKnown(t *testing.T) {
 	entries, err := os.ReadDir(runDir)
@@ -76,7 +77,7 @@ func TestEveryProgramIsKnown(t *testing.T) {
 		known[name] = true
 	}
 	for _, e := range entries {
-		if e.IsDir() && (strings.HasPrefix(e.Name(), "39.2-complex-") || strings.HasPrefix(e.Name(), "39.3-complex-")) && !known[e.Name()] {
+		if e.IsDir() && (strings.HasPrefix(e.Name(), "39.2-complex-") || strings.HasPrefix(e.Name(), "39.3-complex-") || strings.HasPrefix(e.Name(), "39.R-complex-")) && !known[e.Name()] {
 			t.Errorf("testdata/run/%s is in neither programs nor notGo of this test", e.Name())
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"go/constant"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // Complex numbers (SPEC §24.5, §21). In the lowered form a complex number
@@ -229,7 +230,13 @@ func (l *lowerer) complexBuiltin(e *ast.CallExpr, name string) Expr {
 	if name == "complex" {
 		t := l.typ(l.typeOf(e))
 		part := complexPart(t)
-		ops := l.operands(e.Args, nil)
+		var ops []Expr
+		if _, several := l.typeOf(e.Args[0]).(*types.Tuple); several {
+			// "complex(f())": the two results of one call.
+			ops = l.callResults(e.Args[0])
+		} else {
+			ops = l.operands(e.Args, nil)
+		}
 		for i, x := range ops {
 			if x.Type() == part {
 				continue

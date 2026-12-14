@@ -2,13 +2,25 @@
 // allocator (SPEC §11, §24.5, step 39.2): a complex number is two floats and
 // takes nothing itself, and a map with complex keys, a slice and a channel
 // of them take blocks that free gives back. Nothing is left at the end, and
-// a number in an interface, a division and a comparison take nothing at all.
+// a number in an interface, a division and a comparison take nothing at all, and neither does
+// complex(f()) with a call that fails, once its error is freed.
 package main
 
 import (
 	"mem"
 	"sync"
 )
+
+func pair(n int) (float64, float64) cant Negative {
+	if n < 0 {
+		fail Negative("negative", n: n)
+	}
+	return float64(n), 0.5
+}
+
+func joined(n int) complex128 cant {
+	return complex(try pair(n))
+}
 
 func main() {
 	tracking := mem.NewTracking(mem.Heap(), false)
@@ -54,6 +66,15 @@ func main() {
 	y, _ := c.Recv()
 	println("channel:", x == z, y == -3+4i, c.Len())
 	c.Free()
+
+	// complex(f()) with a function that fails (the review of M39): the
+	// error that try passes on is freed with the variable that holds it.
+	j, err := joined(2)
+	println("complex(try f()):", j, err == nil, tracking.Live())
+	_, err = joined(-1)
+	println("it fails:", err.Message, tracking.Live() > 0)
+	err = nil
+	println("and is freed:", tracking.Live())
 
 	println("blocks left:", tracking.Live())
 	context.allocator = mem.Heap()

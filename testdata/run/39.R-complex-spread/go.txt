@@ -1,0 +1,60 @@
+// complex(f()) with a function that returns two values (the review of M39):
+// the arguments of complex are the results of one call, as they are for
+// min, max and print. Two float64, two float32, a defined float type, a call
+// that is worked out once, and a call with try that fails and one that does
+// not. The same program in Go is go.txt (it differs where a function fails
+// with a tag, which is an error there), and the golden output is what it
+// prints (internal/complexcompat).
+package main
+
+import "errors"
+
+type F float64
+
+var calls int
+
+func two() (float64, float64) {
+	calls++
+	return 1, 2
+}
+
+func fl() (float32, float32) { return 0.1, -0.2 }
+
+func defined() (F, F) { return 3.5, -4.25 }
+
+func fails(n int) (float64, float64, error) {
+	if n < 0 {
+		return 0, 0, errors.New("negative")
+	}
+	return float64(n), float64(n) / 2, nil
+}
+
+func spread(n int) (complex128, error) {
+	a, b, err := fails(n)
+	if err != nil {
+		return 0, err
+	}
+	return complex(a, b), nil
+}
+
+func msg(err error) string { return err.Error() }
+
+func main() {
+	z := complex(two())
+	println(z, calls)
+	var q complex64 = complex(fl())
+	println(q)
+	println(complex(fl()), real(complex(two())), imag(complex(two())), calls)
+	var w complex128 = complex(F(0), 0) + complex(defined())
+	println(w)
+	zs := []complex64{complex(fl()), 1}
+	println(zs[0], len(zs))
+	for _, n := range []int{3, -1, 0} {
+		c, err := spread(n)
+		if err != nil {
+			println("spread", n, "fails:", msg(err))
+			continue
+		}
+		println("spread", n, c)
+	}
+}
