@@ -86,13 +86,18 @@ func (l *cantLock) set(name, tree string) {
 
 // readCantLock reads the cant.lock of the directory dir. It returns nil
 // and no error when the directory has none. It fails with the tag
-// CantLockRead when the file cannot be read, and with CantLockMalformed
-// for text before the first part that is no comment, a part without a name
-// and a name twice, with the number of the line.
+// CantLockNoDir when the directory does not exist, with CantLockRead when
+// the file cannot be read, and with CantLockMalformed for text before the
+// first part that is no comment, a part without a name and a name twice,
+// with the number of the line.
 func readCantLock(dir string) (*cantLock, error) {
 	file := filepath.Join(dir, cantLockFile)
 	data, err := os.ReadFile(file)
 	if os.IsNotExist(err) {
+		// The file is missing, or the directory is.
+		if _, serr := os.Stat(dir); serr != nil {
+			return nil, errors.NewErr(tagCantLockNoDir, serr).SetMetadata("dir", dir)
+		}
 		return nil, nil
 	}
 	if err != nil {
@@ -282,6 +287,7 @@ func cantCheck(dir string, stdout, stderr io.Writer) (int, error) {
 }
 
 const (
+	tagCantLockNoDir     = "CantLockNoDir"
 	tagCantLockRead      = "CantLockRead"
 	tagCantLockMalformed = "CantLockMalformed"
 	tagCantLockWrite     = "CantLockWrite"

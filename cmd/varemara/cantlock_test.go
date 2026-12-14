@@ -374,6 +374,8 @@ func TestCantLockErrors(t *testing.T) {
 		{"a name twice", []string{"cant", "-check", withLock(part("Open", openV1) + part("Open", openV2))}, ok, nil, tagCantLockMalformed, "dispatch->cmdCant->cantCheck->readCantLock.CantLockMalformed", map[string]any{"line": 5, "name": "Open"}},
 		{"-lock -all of a malformed file", []string{"cant", "-lock", "-all", withLock("loose text\n")}, ok, nil, tagCantLockMalformed, "dispatch->cmdCant->lockCant->readCantLock.CantLockMalformed", map[string]any{"line": 1}},
 		{"the file cannot be written", []string{"cant", "-lock", readOnly, "Save"}, ok, func() bool { return os.Geteuid() == 0 }, tagCantLockWrite, "dispatch->cmdCant->lockCant->writeCantLock.CantLockWrite", map[string]any{"file": filepath.Join(readOnly, cantLockFile)}},
+		{"-check of a directory that does not exist", []string{"cant", "-check", filepath.Join(program, "nosuchdir")}, ok, nil, tagCantLockNoDir, "dispatch->cmdCant->cantCheck->readCantLock.CantLockNoDir", map[string]any{"dir": filepath.Join(program, "nosuchdir")}},
+		{"-lock -all of a directory that does not exist", []string{"cant", "-lock", "-all", filepath.Join(program, "nosuchdir")}, ok, nil, tagCantLockNoDir, "dispatch->cmdCant->lockCant->readCantLock.CantLockNoDir", nil},
 		{"-lock and -check", []string{"cant", "-lock", "-check", program}, ok, nil, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
 		{"-lock with -routes", []string{"cant", "-lock", "-routes", program, "Save"}, ok, nil, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
 		{"-check with -routes", []string{"cant", "-check", "-routes", program}, ok, nil, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
