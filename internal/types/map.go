@@ -37,7 +37,7 @@ func (check *Checker) mapIndex(x *operand, e *ast.IndexExpr, m *Map) {
 		return
 	}
 	var key operand
-	check.expr(&key, e.Indices[0])
+	check.exprFor(&key, e.Indices[0], m.key) // a route of one step, where the keys are routes
 	check.assignment(&key, m.key, "map index")
 	if key.mode == invalid {
 		return
@@ -55,7 +55,13 @@ func (check *Checker) builtinDelete(x *operand, e *ast.CallExpr) exprKind {
 	check.hasCall = true
 	var m, key operand
 	check.expr(&m, e.Args[0])
-	check.expr(&key, e.Args[1])
+	var keyType Type
+	if m.mode != invalid {
+		if mt, isMap := m.typ.Underlying().(*Map); isMap {
+			keyType = mt.key
+		}
+	}
+	check.exprFor(&key, e.Args[1], keyType) // a route of one step, where the keys are routes
 	if m.mode == invalid || key.mode == invalid {
 		return statement
 	}

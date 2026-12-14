@@ -294,7 +294,7 @@ func (check *Checker) defaultValues(fn *Func, sig *Signature) {
 			}
 			checked[p.dflt] = true
 			var x operand
-			check.expr(&x, p.dflt)
+			check.exprFor(&x, p.dflt, p.typ) // a route of one step, where a route is declared
 			check.assignment(&x, p.typ, "default value")
 		}
 	})

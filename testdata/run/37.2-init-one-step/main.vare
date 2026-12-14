@@ -1,0 +1,56 @@
+// The outcome of a function init is named init.Name where a route of one step
+// is expected (SPEC §6, §8.6): in a declaration of a variable, in a default
+// value and in the other places where the name of a function is one. Written
+// alone it is an outcome of an init of the package itself; another package's
+// is written with the package.
+package main
+
+import "example.com/onestep/lib"
+
+func init() grows Started {
+	grow Started(n: 1)
+}
+
+func register() grows Registered {
+	grow Registered(n: 2)
+}
+
+var started route = init.Started
+
+var first, second route = register.Registered, init.Started
+
+func show(label string, r route = init.Started) {
+	println(label, r)
+}
+
+type holder struct{ r route }
+
+func result() route { return init.Started }
+
+func main() {
+	var local route = init.Started
+	var a, b route = register.Registered, init.Started
+	var loaded route = lib.init.Loaded
+	println(started, first, second)
+	println(local, a, b, loaded)
+	show("default")
+	show("given", register.Registered)
+	h := holder{r: init.Started}
+	println(h.r, result())
+	m := map[route]int{init.Started: 1}
+	m[register.Registered] = 2
+	println(m[init.Started], m[register.Registered], len(m))
+	delete(m, init.Started)
+	println(len(m), local == started)
+	free(m)
+	// A function literal of an init is a step, as a literal of any function is.
+	var lit route = init.func1.Broken
+	println(lit)
+}
+
+func init() {
+	f := func() cant Broken { fail Broken("broken") }
+	err := f()
+	println(err.HasRoute(init.func1.Broken))
+	free(err)
+}

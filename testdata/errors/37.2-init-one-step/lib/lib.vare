@@ -1,0 +1,5 @@
+package lib
+
+func init() grows Loaded {
+	grow Loaded(what: "lib")
+}

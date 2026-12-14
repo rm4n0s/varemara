@@ -1,0 +1,9 @@
+true
+init.Started register.Registered init.Started
+init.Started register.Registered init.Started init.Loaded
+default init.Started
+given register.Registered
+init.Started init.Started
+1 2 2
+1 true
+init.func1.Broken

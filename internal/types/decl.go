@@ -528,7 +528,7 @@ func (check *Checker) varDecl(obj *Var, lhs []*Var, typ, init ast.Expr) {
 			return
 		}
 		var x operand
-		check.expr(&x, init)
+		check.exprFor(&x, init, obj.typ) // a route of one step, where a route is declared
 		check.initVar(obj, &x, "variable declaration")
 		return
 	}

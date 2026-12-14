@@ -1,0 +1,11 @@
+// Package lib has an init that grows an outcome. A route of one step that
+// names it from another package is written lib.init.Loaded.
+package lib
+
+func init() grows Loaded {
+	grow Loaded(what: "lib")
+}
+
+func Mark() grows Marked {
+	grow Marked(n: 1)
+}

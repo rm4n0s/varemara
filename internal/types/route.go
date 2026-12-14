@@ -479,20 +479,36 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 
 // initOutcome returns the route "init.Name", of an outcome of a function
 // init of pkg (SPEC §8.6), when rest is that name, and nil otherwise: the
-// function alone is no route, since the program cannot name it.
+// function alone is no route, since the program cannot name it. As for
+// any function, a function literal of init is a step too, "init.func1"
+// and "init.func1.Broken"; the literals are not looked up here.
 func (check *Checker) initOutcome(pkg *Package, rest []*ast.Ident) *SourceRoute {
-	if len(rest) != 1 {
+	switch {
+	case len(rest) == 0 || len(rest) > 2:
 		return nil
+	case isLitName(rest[0].Name) && !check.initGrows(pkg, rest[0].Name):
+		r := &SourceRoute{Steps: []string{"init." + rest[0].Name}}
+		if len(rest) == 2 {
+			r.Tag = rest[1].Name
+		}
+		return r
+	case len(rest) == 1 && check.initGrows(pkg, rest[0].Name):
+		return &SourceRoute{Steps: []string{"init"}, Tag: rest[0].Name}
 	}
+	return nil
+}
+
+// initGrows reports whether a function init of pkg has the outcome name.
+func (check *Checker) initGrows(pkg *Package, name string) bool {
 	for _, fn := range pkg.inits {
 		if pkg == check.pkg {
 			check.funcTags(fn) // resolves the declaration
 		}
-		if hasTag(fn.grows, rest[0].Name) {
-			return &SourceRoute{Steps: []string{"init"}, Tag: rest[0].Name}
+		if hasTag(fn.grows, name) {
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
 // methodOf returns the tags of the method with the name given of the

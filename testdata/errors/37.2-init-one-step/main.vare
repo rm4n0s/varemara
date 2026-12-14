@@ -1,0 +1,22 @@
+// init.Name is an outcome of an init of the package itself (SPEC §8.6): the
+// outcome of an init of another package is written with that package, and a
+// name that no init of the package has is no route.
+package main
+
+import "example.com/onestepbad/lib"
+
+func init() grows Started {
+	grow Started(n: 1)
+}
+
+var fine route = init.Started
+
+var other route = lib.init.Loaded
+
+var notHere route = init.Loaded // ERROR "undefined: init"
+
+var notThere route = lib.init.Started // ERROR "undefined: lib.init"
+
+func main() {
+	println(fine, other, notHere, notThere)
+}
