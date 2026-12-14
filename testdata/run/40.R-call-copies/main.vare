@@ -1,0 +1,113 @@
+// An argument that a function takes by its address, or in an interface, is a copy
+// that Call makes: the function may change the variable that the argument came
+// from through another pointer, and still reads what it was given. A direct call
+// and Go give the same numbers (M40 review, finding 3).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type S struct{ A, B, C int }
+
+func (s S) Peek(p *S) int {
+	p.A = 1000
+	return s.A
+}
+
+func f(s S, p *S) int {
+	p.A = 99
+	return s.A
+}
+
+func g(s string, p *string) string {
+	*p = "changed"
+	return s
+}
+
+func h(x any, p *any) any {
+	*p = nil
+	return x
+}
+
+func sl(x []int, p *[]int) int {
+	*p = nil
+	return len(x)
+}
+
+func arr(a [3]int, p *[3]int) int {
+	p[0], p[1], p[2] = 7, 7, 7
+	return a[0] + a[1] + a[2]
+}
+
+func k(x any, p *int) int {
+	*p = 77
+	return x.(int)
+}
+
+func m(x fmt.Stringer, p *S) int {
+	p.A = 5
+	return x.(S).A
+}
+
+func (s S) String() string { return "S" }
+
+// show calls f, a function or a method value, and prints its first result.
+func show(label string, fv reflect.Value, in ...reflect.Value) {
+	out, _ := fv.Call(in)
+	i := out[0].Interface()
+	fmt.Println(label, i)
+	reflect.FreeInterface(i)
+	reflect.FreeResults(out)
+}
+
+func main() {
+	V := reflect.ValueOf
+
+	x := S{1, 2, 3}
+	fmt.Println("direct:", f(x, &x))
+	x = S{1, 2, 3}
+	show("reflect:", V(f), V(&x).Elem(), V(&x))
+
+	s := "orig"
+	fmt.Println("direct:", g(s, &s))
+	s = "orig"
+	show("reflect:", V(g), V(&s).Elem(), V(&s))
+
+	xs := []int{1, 2, 3}
+	fmt.Println("direct:", sl(xs, &xs))
+	xs = []int{1, 2, 3}
+	show("reflect:", V(sl), V(&xs).Elem(), V(&xs))
+
+	a := [3]int{1, 2, 3}
+	fmt.Println("direct:", arr(a, &a))
+	a = [3]int{1, 2, 3}
+	show("reflect:", V(arr), V(&a).Elem(), V(&a))
+
+	var i any = 5
+	fmt.Println("direct:", h(i, &i))
+	i = 5
+	show("reflect:", V(h), V(&i).Elem(), V(&i))
+
+	n := 1
+	fmt.Println("direct:", k(n, &n))
+	n = 1
+	show("reflect:", V(k), V(&n).Elem(), V(&n))
+
+	st := S{1, 2, 3}
+	fmt.Println("direct:", m(st, &st))
+	st = S{1, 2, 3}
+	show("reflect:", V(m), V(&st).Elem(), V(&st))
+
+	// The receiver of a method that the argument points to.
+	r := S{1, 2, 3}
+	fmt.Println("direct:", r.Peek(&r))
+	r = S{1, 2, 3}
+	show("reflect:", V(r).MethodByName("Peek"), V(&r))
+	r = S{1, 2, 3}
+	show("reflect:", V(&r).Elem().MethodByName("Peek"), V(&r))
+	r = S{1, 2, 3}
+	pm, _ := reflect.TypeOf(r).MethodByName("Peek")
+	show("reflect:", pm.Func, V(&r).Elem(), V(&r))
+}

@@ -1089,7 +1089,13 @@ func Indirect(v Value) Value {
 // front. If it succeeds, the Value of the type dst looks at the same memory,
 // or, for an interface type, at target, which must have room for an
 // interface and is where the two words of the interface are written.
-func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer) Value {
+//
+// An interface holds the address of the value that it was made of (SPEC
+// §5.1). With sl nil that is the address of the memory that v looks at. With
+// sl, the value is copied into the scratch memory of sl when sl.always is set
+// (a call: the function may change the memory that v looks at while it reads
+// its argument).
+func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer, sl *scratchList) Value {
 	vt := v.valueType()
 	if v.flag&(flagMethod|flagMethodFn) != 0 && (directlyAssignable(dst, vt) || implements(dst, vt)) {
 		// A function value is a code and an environment, and the program has
@@ -1118,6 +1124,13 @@ func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer) V
 			t, data = ifaceWords(v.ptr)
 		} else if runtime.OnePointer(t) {
 			data = v.pointer()
+		}
+		if !runtime.OnePointer(t) && t.Size > 0 {
+			if sl != nil && sl.always {
+				p := sl.take(t.Size, t.Align)
+				mem.Copy(p, data, t.Size)
+				data = p
+			}
 		}
 		if r := runtime.ReflOf(dst); r == nil || len(r.Methods) == 0 {
 			// The empty interface has no shape, and the Itab of its value is
@@ -1403,12 +1416,12 @@ func (v Value) Addr() Value {
 
 // assignInto assigns x to the variable of the type dst at at, as Set does,
 // with what at the start of the text of the panic. The two may overlap.
-func assignInto(dst *runtime.Type, at unsafe.Pointer, x Value, what string) {
+func assignInto(dst *runtime.Type, at unsafe.Pointer, x Value, what string, sl *scratchList) {
 	var target unsafe.Pointer
 	if kindOf(dst) == Interface {
 		target = at
 	}
-	x = x.assignTo(what, dst, target)
+	x = x.assignTo(what, dst, target, sl)
 	if x.flag&flagIndir != 0 {
 		if x.ptr != at {
 			mem.Copy(at, x.ptr, dst.Size)
@@ -1429,7 +1442,7 @@ func assignInto(dst *runtime.Type, at unsafe.Pointer, x Value, what string) {
 func (v Value) Set(x Value) {
 	v.flag.mustBeAssignable("reflect.Value.Set")
 	x.flag.mustBeExported("reflect.Value.Set") // do not let unexported x leak
-	assignInto(v.typ(), v.ptr, x, "reflect.Set")
+	assignInto(v.typ(), v.ptr, x, "reflect.Set", nil)
 }
 
 // SetBool sets v's underlying value.
@@ -1909,7 +1922,7 @@ func (v Value) SetMapIndex(key, elem Value) {
 	// map changes. For an element to delete nothing else is needed.
 	var kb, eb smallBlock
 	k := kb.take(kt.Size, kt.Align)
-	assignInto(kt, k, key, "reflect.Value.SetMapIndex")
+	assignInto(kt, k, key, "reflect.Value.SetMapIndex", nil)
 	if elem.typ_ == nil {
 		runtime.MapDelete(shape.Map, v.pointer(), k)
 		kb.give(k)
@@ -1917,7 +1930,7 @@ func (v Value) SetMapIndex(key, elem Value) {
 	}
 	elem.flag.mustBeExported("reflect.Value.SetMapIndex")
 	e := eb.take(et.Size, et.Align)
-	assignInto(et, e, elem, "reflect.Value.SetMapIndex")
+	assignInto(et, e, elem, "reflect.Value.SetMapIndex", nil)
 
 	m := v.pointer()
 	if m == nil {
@@ -2110,7 +2123,7 @@ func AppendIn(a mem.Allocator, s Value, x ...Value) Value {
 	if len(x) > 0 {
 		tmp = scratch(uintptr(len(x))*elem.Size, maxAlign(elem.Align))
 		for i, xv := range x {
-			assignInto(elem, unsafe.Add(tmp, uintptr(i)*elem.Size), xv, "reflect.Set")
+			assignInto(elem, unsafe.Add(tmp, uintptr(i)*elem.Size), xv, "reflect.Set", nil)
 		}
 	}
 	s = extendSlice(s, len(x), a)
@@ -2266,7 +2279,7 @@ func (v Value) Convert(t Type, a mem.Allocator = context.allocator) Value {
 		// A value, or an interface of another type, becomes an interface of
 		// dst: the Itab is the one that the program has for the pair.
 		c := cellOf(dst, a, fl)
-		v.assignTo("reflect.Value.Convert", dst, c.ptr)
+		v.assignTo("reflect.Value.Convert", dst, c.ptr, nil)
 		return c
 	}
 	// The same underlying type, a pointer without a name, a string and a

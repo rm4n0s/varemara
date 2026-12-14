@@ -43,7 +43,7 @@ func (v Value) MapIndex(key Value) Value {
 	// of unexported fields.
 
 	var scratch [2]unsafe.Pointer // room for a key of an interface type
-	key = key.assignTo("reflect.Value.MapIndex", shape.Key, unsafe.Pointer(&scratch))
+	key = key.assignTo("reflect.Value.MapIndex", shape.Key, unsafe.Pointer(&scratch), nil)
 	var k unsafe.Pointer
 	if key.flag&flagIndir != 0 {
 		k = key.ptr
@@ -219,7 +219,7 @@ func (v Value) SetIterKey(iter *MapIter) {
 	iter.m.flag.mustBeExported("reflect.Value.SetIterKey") // do not let unexported m leak
 
 	key := iter.Key()
-	assignInto(v.typ(), v.ptr, key, "reflect.MapIter.SetKey")
+	assignInto(v.typ(), v.ptr, key, "reflect.MapIter.SetKey", nil)
 }
 
 // SetIterValue assigns to v the value of iter's current map entry.
@@ -239,5 +239,5 @@ func (v Value) SetIterValue(iter *MapIter) {
 	iter.m.flag.mustBeExported("reflect.Value.SetIterValue") // do not let unexported m leak
 
 	elem := iter.Value()
-	assignInto(v.typ(), v.ptr, elem, "reflect.MapIter.SetValue")
+	assignInto(v.typ(), v.ptr, elem, "reflect.MapIter.SetValue", nil)
 }

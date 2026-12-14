@@ -65,24 +65,24 @@ func (v Value) methodOf() *runtime.ReflMethod {
 }
 
 // dataWord returns what an interface that holds v has as its data word: the
-// value itself when it is one pointer, and its address otherwise. It is what
-// the function of a method takes for its receiver (SPEC §21), and what a
-// function takes for a parameter that is no number: the address of a value that
-// it reads and does not change. A value that lies at an address that is no
-// multiple of its alignment (a field of a packed struct, SPEC §5) is copied
-// into the scratch memory of the call first, so that the function reads it
-// where a function expects it.
+// value itself when it is one pointer, and the address of a copy of it, in
+// the scratch memory of the call, otherwise. It is what the function of a
+// method takes for its receiver (SPEC §21), and what a function takes for a
+// parameter that is no number: the address of a value that it reads and does
+// not change. SPEC §16.4 has that address be "a variable of the caller that no
+// pointer leads to, or a copy that the caller made", and reflect cannot know
+// whether a pointer leads to the memory that v looks at (the function may
+// change it through another argument, or a map may move it): it always copies.
+// The copy also lies where a function expects it, which the value may not (a
+// field of a packed struct, SPEC §5).
 func (st *callState) dataWord(v Value) unsafe.Pointer {
 	t := v.typ()
 	if runtime.OnePointer(t) {
 		return v.pointer()
 	}
-	if t.Align > 1 && uintptr(v.ptr)%t.Align != 0 {
-		p := st.take(t.Size, t.Align)
-		mem.Copy(p, v.ptr, t.Size)
-		return p
-	}
-	return v.ptr
+	p := st.take(t.Size, t.Align)
+	mem.Copy(p, v.ptr, t.Size)
+	return p
 }
 
 // resolve returns what to call for the Value v of a function, which is not a
@@ -122,36 +122,72 @@ type funcValue struct {
 // A callState is a call that is being made: the words of its frame, the
 // scratch memory that it took, and the results that it made.
 type callState struct {
-	fr      runtime.CallFrame
-	wbuf    [16]uint64 // the words, when there are no more
-	cbuf    [16]uint8  // their classes
-	scratch [64]unsafe.Pointer
-	nscr    int
-	cells   [4]Value // the results, when there are no more
-	out     []Value
+	scratchList
+	fr    runtime.CallFrame
+	wbuf  [16]uint64 // the words, when there are no more
+	cbuf  [16]uint8  // their classes
+	cells [4]Value   // the results, when there are no more
+	out   []Value
 }
 
-// take returns size zero bytes of the scratch memory of the call, which done
-// gives back.
-func (st *callState) take(size, align uintptr) unsafe.Pointer {
+// A scratchList is the scratch memory that a function took from context.temp
+// and gives back, last first, when it is done. It keeps the addresses of the
+// blocks in a list of its own, which has room for 16 of them, and for as many
+// as the function says (reserve) when it needs more.
+type scratchList struct {
+	inline [16]unsafe.Pointer
+	more   unsafe.Pointer // the block that holds the others, when 16 are not enough
+	room   int            // how many addresses the list has room for
+	n      int            // how many it holds
+	always bool           // assignTo copies every value that goes into an interface (a call)
+}
+
+// reserve makes room for n blocks in all. It is called before the first block
+// is taken, so that the list is the oldest block of context.temp and the last
+// one that is given back.
+func (sl *scratchList) reserve(n int) {
+	sl.room = len(sl.inline)
+	if n > sl.room {
+		sl.more = scratch(uintptr(n-sl.room)*unsafe.Sizeof(sl.more), 8)
+		sl.room = n
+	}
+}
+
+// take returns size zero bytes of the scratch memory, which done gives back.
+// A block that has no bytes is none. There is room for as many blocks as
+// reserve was given (16 when it was not called): one more is a mistake of the
+// function that takes them.
+func (sl *scratchList) take(size, align uintptr) unsafe.Pointer {
 	p := scratch(size, align)
 	if size == 0 {
 		return p
 	}
-	if st.nscr == len(st.scratch) {
+	if sl.room == 0 {
+		sl.room = len(sl.inline)
+	}
+	if sl.n == sl.room {
 		panic("reflect: too much scratch memory for a call")
 	}
-	st.scratch[st.nscr] = p
-	st.nscr++
+	if sl.n < len(sl.inline) {
+		sl.inline[sl.n] = p
+	} else {
+		*(*unsafe.Pointer)(unsafe.Add(sl.more, uintptr(sl.n-len(sl.inline))*unsafe.Sizeof(sl.more))) = p
+	}
+	sl.n++
 	return p
 }
 
-// done gives back the scratch memory of the call.
-func (st *callState) done() {
-	for i := st.nscr - 1; i >= 0; i-- {
-		release(context.temp, st.scratch[i])
+// done gives back the scratch memory, the list last.
+func (sl *scratchList) done() {
+	for i := sl.n - 1; i >= 0; i-- {
+		if i < len(sl.inline) {
+			release(context.temp, sl.inline[i])
+		} else {
+			release(context.temp, *(*unsafe.Pointer)(unsafe.Add(sl.more, uintptr(i-len(sl.inline))*unsafe.Sizeof(sl.more))))
+		}
 	}
-	st.nscr = 0
+	release(context.temp, sl.more)
+	sl.n, sl.room, sl.more = 0, 0, nil
 }
 
 // Call calls the function v with the input arguments in.
@@ -168,6 +204,12 @@ func (st *callState) done() {
 // the same route: when a function that can fail ([CantFunc]) fails, its error
 // is the error of Call, untouched, with the route that it has, and Call
 // makes no result.
+//
+// Every argument that is handed over by its address, or goes into an
+// interface, is a copy that Call makes in the scratch memory of the call
+// (context.temp, given back before Call returns, whichever way it returns):
+// the function may change the variable that an argument was read from, and
+// still reads what it was given.
 //
 // Allocates: the slice of the results is one block of a, and each result that
 // has bytes is one too (a pointer, a map or an error as well as a number or a
@@ -234,6 +276,7 @@ func (v Value) sig() *runtime.Type {
 // them into the frame of st, with an address for each result that the
 // function writes through. It panics for a call that is wrong.
 func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
+	st.always = true
 	c := v.resolve()
 	if c.code == nil {
 		if c.meth != nil {
@@ -277,6 +320,13 @@ func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
 		}
 	}
 
+	// The scratch memory of the call is a piece for the slice of "..." (two),
+	// the words (two), the results (one), the receiver, the room for the
+	// interfaces and, for each argument, a copy of it (two for an element
+	// of "..." that goes into an interface): the list of them has room for all
+	// that, so a call has no limit but the memory of context.temp.
+	st.reserve(2*len(in) + 8)
+
 	// The arguments that stand for "...": one slice, whose elements and
 	// header are scratch memory, which lives as long as the call.
 	nin := len(in)
@@ -297,7 +347,7 @@ func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
 		data := st.take(uintptr(m)*elem.Size, elem.Align)
 		put(hdr, sliceHeader{data, m, m})
 		for i := 0; i < m; i++ {
-			assignInto(elem, unsafe.Add(data, uintptr(i)*elem.Size), in[n+i], "reflect.Value.Set")
+			assignInto(elem, unsafe.Add(data, uintptr(i)*elem.Size), in[n+i], "reflect.Value.Set", &st.scratchList)
 		}
 		packed[0] = Value{toRType(sliceType), hdr, flagIndir | kindFlag(sliceType)}
 		nin = n + 1
@@ -387,7 +437,7 @@ func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
 		if target != nil {
 			slot = unsafe.Add(target, uintptr(i)*16)
 		}
-		x = x.assignTo("reflect.Value.Call", targ, slot)
+		x = x.assignTo("reflect.Value.Call", targ, slot, &st.scratchList)
 		if i == 0 && c.recv {
 			w[recvAt] = uint64(uintptr(st.dataWord(x)))
 			continue
@@ -398,7 +448,13 @@ func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
 			w[at], cl[at] = wordOf(x, targ)
 			at++
 		default:
-			w[at], cl[at] = uint64(uintptr(st.dataWord(x))), runtime.CallInt
+			// The address of what the function reads: the packed slice and
+			// an interface that assignTo made are scratch memory already.
+			word := x.ptr
+			if !(packedLast && i == n) && !(slot != nil && x.ptr == slot) {
+				word = st.dataWord(x)
+			}
+			w[at], cl[at] = uint64(uintptr(word)), runtime.CallInt
 			at++
 		}
 	}
