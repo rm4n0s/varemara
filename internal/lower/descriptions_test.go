@@ -280,8 +280,8 @@ func TestReflectSizes(t *testing.T) {
 
 // TestDescriptionsWithoutFunctions loads the program of TestDescriptions
 // with a function ask that only reads the descriptions (types/ask-read.txt):
-// the methods have their names and their types, and no function, no type
-// without a receiver and no number of a signature, and the exported methods
+// the methods have their names and their types with a receiver, and no
+// function, no type without it and no number of a signature, and the exported methods
 // that nothing else uses are not in the program (SPEC §24.6).
 func TestDescriptionsWithoutFunctions(t *testing.T) {
 	dir := t.TempDir()
@@ -302,11 +302,17 @@ func TestDescriptionsWithoutFunctions(t *testing.T) {
 		}
 	}
 	got := d.out.String()
-	if !strings.Contains(got, "Name: \"Dist\"") || !strings.Contains(got, "Typ: &type \"func(main.Point, main.Point) float64\"") {
+	if !strings.Contains(got, "Name: \"Dist\"") || !strings.Contains(got, "Full: &type \"func(main.Point, main.Point) float64\"") {
 		t.Errorf("the methods of main.Point are not there:\n%s", got)
 	}
-	if strings.Contains(got, "Func: func ") || strings.Contains(got, "Sig: ") || strings.Contains(got, "Shape: ") {
-		t.Errorf("a method has its function, its signature or a number, and nothing asked for one:\n%s", got)
+	// reflect.Type has Method, so the type with the receiver is there; the one
+	// without it is for a program that calls a method of a value, and none
+	// asks for a function or a number.
+	if strings.Contains(got, "Func: func ") || strings.Contains(got, "Typ: &type \"func(main.Point) float64\"") || strings.Contains(got, "Shape: ") {
+		t.Errorf("a method has its function, its type without the receiver or a number, and nothing asked for one:\n%s", got)
+	}
+	if strings.Contains(got, "PtrTo: ") {
+		t.Errorf("a description has the pointer to the type, and nothing asked for one:\n%s", got)
 	}
 	if len(prog.CallShapes) != 0 {
 		t.Errorf("the program has %d signatures to call", len(prog.CallShapes))
@@ -317,5 +323,91 @@ func TestDescriptionsWithoutFunctions(t *testing.T) {
 				t.Errorf("the program has the function %s, which nothing calls", f.Symbol)
 			}
 		}
+	}
+}
+
+// manyTypes writes a program with n struct types of 8 methods with a value
+// receiver and one with a pointer receiver each, a pointer to each of which is
+// put into an interface, and which reaches reflect.TypeOf and nothing else of
+// reflect (finding 6 of the review of M40).
+func manyTypes(n int) string {
+	var b strings.Builder
+	b.WriteString("package main\n\nimport (\n\t\"fmt\"\n\t\"reflect\"\n)\n\n")
+	for i := range n {
+		fmt.Fprintf(&b, "type T%d struct {\n\tA int\n\tB string\n\tC *T%d\n}\n", i, (i+1)%n)
+		for j := range 8 {
+			fmt.Fprintf(&b, "func (t T%d) M%d(a int, b T%d) (int, string) { return a + %d, t.B }\n", i, j, (i+j)%n, j)
+		}
+		fmt.Fprintf(&b, "func (t *T%d) P(a *T%d) { t.A++ }\n", i, (i+2)%n)
+	}
+	b.WriteString("\nfunc main() {\n\tsum := 0\n")
+	for i := range n {
+		fmt.Fprintf(&b, "\t{\n\t\tx := &T%d{A: %d}\n\t\tvar a any = x\n\t\t_ = a\n\t\tsum += x.A\n\t}\n", i, i)
+	}
+	b.WriteString("\tvar z any = &T0{}\n\tt := reflect.TypeOf(z)\n\tfmt.Println(sum, t.NumMethod(), t.Elem().Name())\n}\n")
+	return b.String()
+}
+
+// descriptionCount returns the number of descriptions of types in the
+// program that manyTypes(n) writes, the number of its globals, and the
+// names of the descriptions of pointers to the types of methods.
+func descriptionCount(t *testing.T, n int, extra string) (descs, globals int, pointers []string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(manyTypes(n)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if extra != "" {
+		if err := os.WriteFile(filepath.Join(dir, "extra.vare"), []byte(extra), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog, _ := loadProgramIn(t, dir, &build.Config{}, lower.Options{})
+	d := newDescriber(t, prog)
+	for name := range d.byName {
+		if strings.HasPrefix(name, "*func(") && strings.Contains(name, "main.T") {
+			pointers = append(pointers, name)
+		}
+	}
+	for _, g := range prog.Globals {
+		if isDescription(g) {
+			descs++
+		}
+	}
+	return descs, len(prog.Globals), pointers
+}
+
+// TestDescriptionsGrowLinearly counts what a program of many types and
+// methods that reaches reflect.TypeOf writes: the number of descriptions
+// and of globals grows by the same amount for each type, so the build of it
+// grows with the number of types and not with its square, and no pointer
+// is written to the type of a method, nor to any type, when the program
+// never asks for one (reflect.PointerTo, Addr, New). It counts and does not
+// measure a time.
+func TestDescriptionsGrowLinearly(t *testing.T) {
+	d0, g0, _ := descriptionCount(t, 20, "")
+	d1, g1, p1 := descriptionCount(t, 100, "")
+	d2, g2, p2 := descriptionCount(t, 300, "")
+	if len(p1)+len(p2) != 0 {
+		t.Errorf("the program has %d and %d descriptions of pointers to the types of methods, like %q", len(p1), len(p2), append(p1, p2...)[0])
+	}
+	perDesc, perGlobal := (d1-d0)/80, (g1-g0)/80
+	if d2 != d1+200*perDesc || g2 != g1+200*perGlobal {
+		t.Errorf("300 types have %d descriptions and %d globals; the line of 20 and 100 types (%d, %d and %d, %d) gives %d and %d", d2, g2, d0, g0, d1, g1, d1+200*perDesc, g1+200*perGlobal)
+	}
+	// What a type costs: its description, the pointer to it that the program
+	// puts into an interface, the types of its fields, and the type of each
+	// of its 9 methods with the receiver, and no more.
+	if perDesc > 24 || perGlobal > 120 {
+		t.Errorf("a type has %d descriptions and %d globals, want at most 24 and 120", perDesc, perGlobal)
+	}
+	// With the pointer to a type asked for, a type has the pointer to it and to
+	// each type it is made of (but none to the type of a method).
+	d3, _, p3 := descriptionCount(t, 100, "package main\n\nimport \"reflect\"\n\nfunc init() { _ = reflect.PointerTo(reflect.TypeOf(0)) }\n")
+	if len(p3) != 0 {
+		t.Errorf("the program that asks for a pointer has %d descriptions of pointers to the types of methods, like %q", len(p3), p3[0])
+	}
+	if d3 <= d1 || d3 > d1+d1*8 {
+		t.Errorf("100 types with pointers have %d descriptions, without %d", d3, d1)
 	}
 }

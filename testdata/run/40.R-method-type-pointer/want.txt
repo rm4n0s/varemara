@@ -1,0 +1,3 @@
+true Get func(main.T, int) string 2 main.T int string
+true
+*main.T

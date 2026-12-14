@@ -1,0 +1,27 @@
+// The type of a method (Method.Type, with the receiver first) is a type that no
+// variable has, and the program has no description of the pointer to it, as a
+// program cannot make a type while it runs: its name, its parameters and what
+// Implements says of the methods stay, and PointerTo of it is a panic (M40
+// review, finding 6).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type T struct{ A int }
+
+func (t T) Get(n int) string { return fmt.Sprint(t.A + n) }
+
+type Getter interface{ Get(n int) string }
+
+func main() {
+	t := reflect.TypeOf(T{})
+	m, ok := t.MethodByName("Get")
+	fmt.Println(ok, m.Name, m.Type, m.Type.NumIn(), m.Type.In(0), m.Type.In(1), m.Type.Out(0))
+	fmt.Println(t.Implements(reflect.TypeOf((*Getter)(nil)).Elem()))
+	fmt.Println(reflect.PointerTo(t))
+	reflect.PointerTo(m.Type)
+	fmt.Println("not reached")
+}

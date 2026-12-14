@@ -49,9 +49,9 @@ type Refl struct {
 type ReflMethod struct {
 	Name string
 	Pkg  string         // the import path of the package of a name that is not exported; empty for an exported name
-	Typ  *Type          // the type of the method as a function: with the receiver as its first parameter, except for a method of an interface, which has none
+	Typ  *Type          // the type of the method as a function without its receiver, which a value that has the method is called as (reflect.Value.Method); of a method of an interface and of one that is not exported, and, for any other, when the program reaches MethodFunc: nil otherwise (Full has the type, with the receiver)
 	Func unsafe.Pointer // the function that an Itab holds for the method (SPEC §21): the context, the data word of an interface that holds a value of the type, then the parameters; nil unless the program reaches MethodFunc, and always for a method of an interface and for one that is not exported
-	Sig  *Type          // the type of the method as a function without its receiver, which a value that has the method is called as (reflect.Value.Method); nil when Func is
+	Full *Type          // the type of the method as a function with the receiver as its first parameter (reflect.Method.Type); nil unless the program reaches MethodFull, and always for a method of an interface and for one that is not exported
 	Shape uintptr       // the number of the signature of Func, for the C backend (CallFrame.Shape); written only when the program reaches CallFunc
 }
 
@@ -107,6 +107,21 @@ func PtrOf(t *Type) *Type {
 		return nil
 	}
 	return r.PtrTo
+}
+
+// MethodFull returns the type of the method m with the receiver as its first
+// parameter, nil for none. A program that reaches it has that type of every
+// exported method of every type that it puts into an interface, as a program
+// that asks for a method of a type (reflect.Type.Method) or whether a type
+// implements an interface must; one that does not has only the types of the
+// methods that are not exported (Typ). Neither has a description of the
+// pointer to it: no variable has the type of a method (reflect.New and
+// PointerTo of it are a panic).
+func MethodFull(m *ReflMethod) *Type {
+	if m == nil {
+		return nil
+	}
+	return m.Full
 }
 
 // MethodFunc returns the function of the method m, nil for none. A

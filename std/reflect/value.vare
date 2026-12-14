@@ -879,11 +879,11 @@ func (v Value) Method(i int) Value {
 		return v.Elem().MethodByName(v.typ_.refl().Methods[i].Name)
 	}
 	m := &v.typ_.exportedMethods()[i]
-	if runtime.MethodFunc(m) == nil || m.Sig == nil {
+	if runtime.MethodFunc(m) == nil || m.Typ == nil {
 		panic(cat("reflect: the program has no function for the method ", m.Name, " of ", v.typ_.String()))
 	}
 	fl := v.flag.ro() | v.flag&flagIndir
-	fl |= flag(kindOf(m.Sig))
+	fl |= flag(kindOf(m.Typ))
 	fl |= flag(i)<<flagMethodShift | flagMethod
 	return Value{v.typ_, v.ptr, fl}
 }
@@ -1075,7 +1075,7 @@ func (v Value) Type() Type {
 		panic(valueErrorText("reflect.Value.Type", Invalid))
 	}
 	if v.flag&flagMethod != 0 {
-		return toType(v.methodOf().Sig)
+		return toType(v.methodOf().Typ)
 	}
 	return v.typ_
 }
@@ -1197,7 +1197,7 @@ func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer, s
 // type that [Value.Type] gives, and the type of the Value otherwise.
 func (v Value) valueType() *runtime.Type {
 	if v.flag&flagMethod != 0 {
-		return v.methodOf().Sig
+		return v.methodOf().Typ
 	}
 	return v.typ()
 }

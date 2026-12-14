@@ -190,6 +190,7 @@ type lowerer struct {
 	shapes       bool             // the program reaches a function of a package that walks values: the types get their shapes (shape.go)
 	reflect      bool             // the program reaches runtime.ReflOf: the shapes carry what reflect reads (reflect.go)
 	reflectFns   bool             // the program reaches runtime.MethodFunc: the exported methods of the held types stay (reflect.go)
+	reflectFull  bool             // the program reaches runtime.MethodFull: the exported methods of the held types have their types with the receiver (reflect.go)
 	reflectCalls bool             // the program reaches runtime.CallFunc: the function types and the methods of the descriptions have the number of their signature (reflect.go, callshape.go)
 	callShapeIDs map[string]int   // the number of each of them, by the text of the type
 	callShapes   []*FuncPtr       // the signatures that a call through reflect has, each once, in the order found

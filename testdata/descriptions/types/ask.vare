@@ -9,4 +9,8 @@ import "reflect"
 func ask(x any) {
 	out, _ := reflect.ValueOf(x).MethodByName("Dist").Call([]reflect.Value{reflect.ValueOf(Point{})})
 	reflect.FreeResults(out)
+	// And the pointer to a type: PtrTo of every description that is no
+	// pointer (the description of the pointer to the type of a method is
+	// not written).
+	_ = reflect.PointerTo(reflect.TypeOf(x))
 }

@@ -1,0 +1,22 @@
+// New of the type of a method is a panic for the same reason as PointerTo of it:
+// the program has no description of the pointer to it (M40 review, finding 6).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type T struct{ A int }
+
+func (t T) Get(n int) string { return fmt.Sprint(t.A + n) }
+
+func main() {
+	m, ok := reflect.TypeOf(T{}).MethodByName("Get")
+	fmt.Println(ok, m.Type)
+	p := reflect.New(reflect.TypeOf(T{}))
+	fmt.Println(p.Type())
+	reflect.Free(p)
+	reflect.New(m.Type)
+	fmt.Println("not reached")
+}

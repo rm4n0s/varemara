@@ -1,0 +1,2 @@
+true func(main.T, int) string
+*main.T

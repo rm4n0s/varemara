@@ -106,12 +106,13 @@ type Graph struct {
 	byName map[string][]*Node // by name: a route has no packages
 	list   []*Node            // in the order made
 
-	funcs     map[*types.Func]*Node   // the declared functions and methods that are not generic
-	decls     map[*ast.FuncDecl]*Node // every declaration
-	types     []types.Type            // the types that can stand behind an interface: declared ones, instances, and the structs without a name that embed
-	values    map[string][]*funcSet   // the functions that are used as values, by the shape of the type of each use
-	iface     []ifaceCall             // the calls of methods of interfaces, and their uses as values
-	impl      map[ifaceMethod][]*Node // what implementers returned, while types has implTypes types
+	funcs     map[*types.Func]*Node             // the declared functions and methods that are not generic
+	decls     map[*ast.FuncDecl]*Node           // every declaration
+	types     []types.Type                      // the types that can stand behind an interface: declared ones, instances, and the structs without a name that embed
+	values    map[string][]*funcSet             // the functions that are used as values, by the shape of the type of each use
+	iface     []ifaceCall                       // the calls of methods of interfaces, and their uses as values
+	impl      map[ifaceMethod][]*Node           // what implementers returned, while types has implTypes types
+	implOf    map[*types.Interface][]types.Type // the types that implement an interface, in the order of types, for as long as impl stands
 	implTypes int
 	infos     map[*types.Info]bool     // every Info that has a part of the program
 	seen      map[*types.Func]bool     // the instances whose bodies were looked at
@@ -707,6 +708,7 @@ func (g *Graph) usedInterface(cur *Node, iface *types.Interface, method string, 
 func (g *Graph) implementers(iface *types.Interface, method string) []*Node {
 	if g.impl == nil || g.implTypes != len(g.types) {
 		g.impl, g.implTypes = map[ifaceMethod][]*Node{}, len(g.types)
+		g.implOf = map[*types.Interface][]types.Type{}
 	}
 	key := ifaceMethod{iface, method}
 	if out, known := g.impl[key]; known {
@@ -715,6 +717,27 @@ func (g *Graph) implementers(iface *types.Interface, method string) []*Node {
 	out := g.collect(iface, method, map[ifaceMethod]bool{})
 	g.impl[key] = out
 	return out
+}
+
+// implementing returns the types, of those that can stand behind an
+// interface, that satisfy iface, or the pointer to them does. It is asked for
+// once for each method that a program calls through iface, so the answer is
+// kept: a program with many types and a package that calls many methods
+// through one interface (reflect.Type) spent most of its time here.
+func (g *Graph) implementing(iface *types.Interface) []types.Type {
+	if list, known := g.implOf[iface]; known {
+		return list
+	}
+	var list []types.Type
+	for _, typ := range g.types {
+		if types.Implements(typ, iface) || types.Implements(types.NewPointer(typ), iface) {
+			list = append(list, typ)
+		}
+	}
+	if g.implOf != nil {
+		g.implOf[iface] = list
+	}
+	return list
 }
 
 // collect collects the methods that implementers returns. seen holds the
@@ -733,10 +756,7 @@ func (g *Graph) collect(iface *types.Interface, method string, seen map[ifaceMet
 		}
 	}
 	var out []*Node
-	for _, typ := range g.types {
-		if !types.Implements(typ, iface) && !types.Implements(types.NewPointer(typ), iface) {
-			continue
-		}
+	for _, typ := range g.implementing(iface) {
 		if want != nil {
 			if p := types.LookupPromoted(types.NewPointer(typ), want); p != nil && len(p.Path) > 0 {
 				if inner, held := p.Holder.Underlying().(*types.Interface); held {

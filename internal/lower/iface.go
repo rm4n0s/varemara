@@ -95,6 +95,8 @@ type typeDesc struct {
 	open   []*typeDesc // what the type is made of, without the fields of a struct that are not exported
 	shaped bool        // the shape is written, when the type has one
 	shape  *StaticList // that shape, or nil
+	asked  int         // how many of the interface types that are targets (ifaceState.targets) have been asked whether the type implements them (interfaceStep)
+	noPtr  bool        // the type is only the type of a method: it has no description of the pointer to it (reflect.go, methodTypeOf)
 	linked bool        // the shape has the description of the pointer to the type (shape.go, linkPointer)
 
 	// What reflect reads (reflect.go).
@@ -106,6 +108,7 @@ type typeDesc struct {
 	wantMethods bool          // the type is the pointer to a held type: its methods are written as for a held one
 	targeted    bool          // the type is an interface type that a program that reaches reflect assigns to (reflect.go)
 	kept        bool          // the methods have their functions
+	full        bool          // the methods have their types with the receiver (reflect.go, writeFull)
 	methods     []*reflMethod // the methods of the table, in its order
 	funcElems   []Static      // the parts of the ReflFunc of a function type, which get the number of the signature at the end (callshape.go)
 	funcSig     *types.Signature
@@ -134,6 +137,7 @@ type wrapperKey struct {
 type ifaceState struct {
 	descType *Struct // the lowered runtime.Type
 	descs    []*typeDesc
+	byKey    map[string][]*typeDesc // the descriptions by types.IdentityKey: typeDesc looks only through the ones that may be the type
 	itabs    map[itabKey]*Global
 	itabType map[int]*Struct      // the struct of an Itab with n methods
 	wrappers map[wrapperKey]*Func // the function that an Itab holds for a method
@@ -257,11 +261,25 @@ func kindOf(t types.Type) int {
 }
 
 // typeDesc returns the description of the type t, which the program has
-// once.
+// once. A type that is asked for here is not only the type of a method
+// (methodTypeOf): it has the description of the pointer to it again.
 func (l *lowerer) typeDesc(t types.Type) *typeDesc {
-	for _, d := range l.iface.descs {
+	d, _ := l.findDesc(t)
+	if d.noPtr {
+		d.noPtr = false
+	}
+	return d
+}
+
+// findDesc returns the description of the type t, which it makes when the
+// program has none, and whether it made it. The descriptions are looked for
+// by types.IdentityKey, so that the time of a build grows with what it
+// writes and not with its square.
+func (l *lowerer) findDesc(t types.Type) (*typeDesc, bool) {
+	key := types.IdentityKey(t)
+	for _, d := range l.iface.byKey[key] {
 		if types.Identical(d.typ, t) {
-			return d
+			return d, false
 		}
 	}
 	name := types.ReflectString(t, packageName)
@@ -276,7 +294,11 @@ func (l *lowerer) typeDesc(t types.Type) *typeDesc {
 	l.prog.Globals = append(l.prog.Globals, g)
 	d := &typeDesc{typ: t, global: g}
 	l.iface.descs = append(l.iface.descs, d)
-	return d
+	if l.iface.byKey == nil {
+		l.iface.byKey = map[string][]*typeDesc{}
+	}
+	l.iface.byKey[key] = append(l.iface.byKey[key], d)
+	return d, true
 }
 
 // itabStruct returns the struct of an Itab with n methods: the
@@ -649,7 +671,11 @@ func (l *lowerer) interfaceStep() bool {
 		if !d.held {
 			continue
 		}
-		for _, target := range l.iface.targets {
+		// The targets that this type has been asked about stay behind it:
+		// the list only grows, and asking again is what made the time of a
+		// build grow with the square of the descriptions.
+		for ; d.asked < len(l.iface.targets); d.asked++ {
+			target := l.iface.targets[d.asked]
 			if types.Implements(d.typ, target.Underlying().(*types.Interface)) {
 				n := len(l.iface.itabs)
 				l.itab(target, d.typ)

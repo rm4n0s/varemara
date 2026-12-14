@@ -99,7 +99,7 @@ func (v Value) resolve() callee {
 	case v.flag&flagMethod != 0:
 		m := v.methodOf()
 		c.meth, c.rcvr = m, true
-		c.sig = m.Sig
+		c.sig = m.Typ
 		c.code = runtime.MethodFunc(m)
 		c.shape = m.Shape
 	default:
@@ -267,7 +267,7 @@ func (v Value) mustBeFunc(method string) {
 // sig returns the type of the function that v is called as.
 func (v Value) sig() *runtime.Type {
 	if v.flag&flagMethod != 0 {
-		return v.methodOf().Sig
+		return v.methodOf().Typ
 	}
 	return v.typ()
 }

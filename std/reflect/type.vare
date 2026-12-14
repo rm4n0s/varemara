@@ -592,8 +592,12 @@ func (t *rtype) Method(i int) (m Method) {
 	}
 	p := &methods[i]
 	m.Name = p.Name
-	m.Type = toType(p.Typ)
-	m.Func = Value{toRType(p.Typ), unsafe.Pointer(p), flagMethodFn | kindFlag(p.Typ)}
+	full := runtime.MethodFull(p)
+	if full == nil {
+		panic(cat("reflect: the program has no type with the receiver for the method ", p.Name, " of ", t.String()))
+	}
+	m.Type = toType(full)
+	m.Func = Value{toRType(full), unsafe.Pointer(p), flagMethodFn | kindFlag(full)}
 	m.Index = i
 	return m
 }
@@ -1154,11 +1158,16 @@ func PtrTo(t Type) Type { return PointerTo(t) }
 // A program cannot make a type while it runs (SPEC §24.6): the description
 // of the pointer to a type is written with the description of the type
 // (a program that reaches PointerTo has one for a pointer type too), and
-// PointerTo of a pointer to a pointer is a panic.
+// PointerTo of a pointer to a pointer, or of the type of a method that no
+// other type of the program is (Method.Type, Value.Method's Type), is a
+// panic.
 func PointerTo(t Type) Type {
 	rt := t.(*rtype)
 	if p := runtime.PtrOf(rt.common()); p != nil {
 		return toType(p)
+	}
+	if rt.Kind() != Pointer {
+		panic(cat("reflect: the program has no description of a pointer to ", rt.String(), ", the type of a method: a program cannot make a type while it runs"))
 	}
 	panic(cat("reflect: PointerTo of the pointer to a pointer type ", rt.String(), ": a program cannot make a type while it runs"))
 }
@@ -1212,13 +1221,24 @@ func implements(T, V *runtime.Type) bool {
 		return true
 	}
 	have := toRType(V).refl().Methods
-	viaInterface := kindOf(V) == Interface
 	for i := range want {
 		tm := &want[i]
 		found := false
 		for j := range have {
 			vm := &have[j]
-			if vm.Name == tm.Name && vm.Pkg == tm.Pkg && fits(vm.Typ, !viaInterface, tm.Typ) {
+			if vm.Name != tm.Name || vm.Pkg != tm.Pkg {
+				continue
+			}
+			// A method that is exported has its type with the receiver, and
+			// one that is not exported, and a method of an interface, the type
+			// without it (SPEC §21, MethodFull).
+			var ok bool
+			if full := runtime.MethodFull(vm); full != nil {
+				ok = fits(full, true, tm.Typ)
+			} else {
+				ok = fits(vm.Typ, false, tm.Typ)
+			}
+			if ok {
 				found = true
 				break
 			}

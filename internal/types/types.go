@@ -808,6 +808,81 @@ func IdenticalIgnoreTags(a, b Type) bool {
 	return identical(a, b, false)
 }
 
+// IdentityKey returns a string that two types that are Identical have in
+// common, so that a table can be indexed by it and the types behind one key
+// are compared with Identical: it is as coarse as is cheap (a type with a
+// name is its name, the tags and the packages of fields are left out), and
+// two types that are not identical may share it.
+func IdentityKey(t Type) string {
+	var b strings.Builder
+	writeIdentityKey(&b, t)
+	return b.String()
+}
+
+func writeIdentityKey(b *strings.Builder, t Type) {
+	switch t := t.(type) {
+	case *Basic:
+		b.WriteByte('b')
+		b.WriteString(strconv.Itoa(int(t.kind)))
+	case *Named:
+		b.WriteByte('n')
+		b.WriteString(t.obj.name)
+	case *Pointer:
+		b.WriteByte('*')
+		writeIdentityKey(b, t.base)
+	case *Array:
+		b.WriteByte('[')
+		writeIdentityKey(b, t.elem)
+	case *Slice:
+		b.WriteString("[]")
+		writeIdentityKey(b, t.elem)
+	case *Dynamic:
+		b.WriteString("[d]")
+		writeIdentityKey(b, t.elem)
+	case *Map:
+		b.WriteString("m[")
+		writeIdentityKey(b, t.key)
+		b.WriteByte(']')
+		writeIdentityKey(b, t.elem)
+	case *Struct:
+		b.WriteString("s{")
+		for _, f := range t.fields {
+			b.WriteString(f.name)
+			if f.embedded {
+				b.WriteByte('!')
+			}
+			b.WriteByte(' ')
+			writeIdentityKey(b, f.typ)
+			b.WriteByte(';')
+		}
+		b.WriteByte('}')
+	case *Signature:
+		b.WriteString("f(")
+		if t.variadic {
+			b.WriteByte('v')
+		}
+		if t.cant {
+			b.WriteByte('c')
+		}
+		writeIdentityTuple(b, t.params)
+		b.WriteByte(')')
+		writeIdentityTuple(b, t.results)
+	case *Tuple:
+		writeIdentityTuple(b, t)
+	case *Interface:
+		b.WriteByte('i')
+	default:
+		b.WriteByte('?')
+	}
+}
+
+func writeIdentityTuple(b *strings.Builder, t *Tuple) {
+	for i := 0; i < t.Len(); i++ {
+		writeIdentityKey(b, t.vars[i].typ)
+		b.WriteByte(',')
+	}
+}
+
 // identical is Identical; without tags, the tags of the fields of
 // structs do not count.
 func identical(a, b Type, tags bool) bool {

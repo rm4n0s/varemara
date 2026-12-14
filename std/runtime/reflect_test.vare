@@ -159,8 +159,8 @@ func TestUnexportedMethods(t *testing.T) {
 		}
 	}
 	m := &r.Methods[2]
-	if m.Name != "hidden" || m.Typ == nil || m.Typ.Name != "func(*runtime_test.Point)" || runtime.MethodFunc(m) != nil {
-		t.Errorf("hidden of *Point: %v, type %v, function %v", m.Name, m.Typ, runtime.MethodFunc(m))
+	if m.Name != "hidden" || m.Typ == nil || m.Typ.Name != "func()" || runtime.MethodFunc(m) != nil || runtime.MethodFull(m) != nil {
+		t.Errorf("hidden of *Point: %v, type %v, function %v, type with the receiver %v", m.Name, m.Typ, runtime.MethodFunc(m), runtime.MethodFull(m))
 	}
 	// Through an embedded field.
 	if r := refl(t, "runtime_test.Top"); len(r.Methods) != 3 {
@@ -213,18 +213,18 @@ func TestPtrTo(t *testing.T) {
 }
 
 // TestMethodTypes checks the type of a method as a function with its
-// receiver first, and that the program has the function of each (it
-// reaches MethodFunc).
+// receiver first (MethodFull) and without it (Typ), and that the program has
+// the function of each (it reaches MethodFunc).
 func TestMethodTypes(t *testing.T) {
 	tests := []struct {
-		typ, method, want string
+		typ, method, want, plain string
 	}{
-		{"runtime_test.Point", "Dist", "func(runtime_test.Point, runtime_test.Point) int"},
-		{"*runtime_test.Point", "Dist", "func(*runtime_test.Point, runtime_test.Point) int"},
-		{"*runtime_test.Point", "Move", "func(*runtime_test.Point, int, int)"},
-		{"runtime_test.Top", "Describe", "func(runtime_test.Top, string, ...int) (string, int)"},
-		{"runtime_test.Top", "SetID", "func(runtime_test.Top, int)"},
-		{"runtime_test.Pair[int,string]", "Swap", "func(runtime_test.Pair[int,string]) runtime_test.Pair[string,int]"},
+		{"runtime_test.Point", "Dist", "func(runtime_test.Point, runtime_test.Point) int", "func(runtime_test.Point) int"},
+		{"*runtime_test.Point", "Dist", "func(*runtime_test.Point, runtime_test.Point) int", "func(runtime_test.Point) int"},
+		{"*runtime_test.Point", "Move", "func(*runtime_test.Point, int, int)", "func(int, int)"},
+		{"runtime_test.Top", "Describe", "func(runtime_test.Top, string, ...int) (string, int)", "func(string, ...int) (string, int)"},
+		{"runtime_test.Top", "SetID", "func(runtime_test.Top, int)", "func(int)"},
+		{"runtime_test.Pair[int,string]", "Swap", "func(runtime_test.Pair[int,string]) runtime_test.Pair[string,int]", "func() runtime_test.Pair[string,int]"},
 	}
 	for _, tt := range tests {
 		r := refl(t, tt.typ)
@@ -235,11 +235,19 @@ func TestMethodTypes(t *testing.T) {
 				continue
 			}
 			found = true
-			if m.Typ == nil || m.Typ.Name != tt.want {
-				t.Errorf("%s.%s has the type %v, want %s", tt.typ, tt.method, m.Typ, tt.want)
+			full := runtime.MethodFull(m)
+			if full == nil || full.Name != tt.want {
+				t.Errorf("%s.%s has the type %v with its receiver, want %s", tt.typ, tt.method, full, tt.want)
 			}
-			if m.Typ != nil && m.Typ.Kind != runtime.KindFunc {
-				t.Errorf("%s.%s: the kind of its type is %d, want %d", tt.typ, tt.method, m.Typ.Kind, runtime.KindFunc)
+			if full != nil && full.Kind != runtime.KindFunc {
+				t.Errorf("%s.%s: the kind of its type is %d, want %d", tt.typ, tt.method, full.Kind, runtime.KindFunc)
+			}
+			if m.Typ == nil || m.Typ.Name != tt.plain {
+				t.Errorf("%s.%s has the type %v without its receiver, want %s", tt.typ, tt.method, m.Typ, tt.plain)
+			}
+			// No variable has the type of a method: it has no pointer.
+			if p := runtime.PtrOf(full); p != nil {
+				t.Errorf("%s.%s: the type of the method has a pointer type %v", tt.typ, tt.method, p)
 			}
 			if runtime.MethodFunc(m) == nil {
 				t.Errorf("%s.%s has no function", tt.typ, tt.method)

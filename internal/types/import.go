@@ -203,7 +203,7 @@ var stdOnly = map[string]bool{
 	"Shape": true, "ShapeField": true, "ShapeVia": true, "TypeOf": true, "DataOf": true, "IfaceOf": true, "OnePointer": true, "ZeroBlock": true,
 	"InterfaceOf": true, "ErrorMessage": true, "ErrorTag": true, "ErrorTrace": true, "ErrorSteps": true, "PlaceSteps": true, "PlaceStep": true,
 	"MapIter": true, "MapLen": true, "MapAllocator": true, "MapNext": true, "MapGet": true, "MapMake": true, "MapSet": true, "MapFree": true, "MapDelete": true, "MapClear": true, "MapCurrent": true,
-	"Refl": true, "ReflMethod": true, "ReflField": true, "ReflFunc": true, "ReflOf": true, "PtrOf": true, "MethodFunc": true, "AnyOf": true, "ItabOf": true,
+	"Refl": true, "ReflMethod": true, "ReflField": true, "ReflFunc": true, "ReflOf": true, "PtrOf": true, "MethodFunc": true, "MethodFull": true, "AnyOf": true, "ItabOf": true,
 	"ReflComparable": true, "ReflVector": true, "ReflMask": true, "FuncVariadic": true, "FuncCant": true,
 	"CallFrame": true, "CallFunc": true, "CallError": true, "CallInt": true, "CallFloat": true, "CallMaxWords": true,
 }

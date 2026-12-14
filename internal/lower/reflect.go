@@ -36,7 +36,7 @@ const (
 	methodPkg
 	methodTyp
 	methodFunc
-	methodSig
+	methodFull
 	methodShape
 	methodParts
 )
@@ -82,7 +82,7 @@ func (l *lowerer) itabPairType() *Struct {
 }
 
 func (l *lowerer) reflMethodType() *Struct {
-	return l.runtimeStruct("ReflMethod", []Field{{"Name", StringType}, {"Pkg", StringType}, {"Typ", RawPtr}, {"Func", RawPtr}, {"Sig", RawPtr}, {"Shape", UintType}})
+	return l.runtimeStruct("ReflMethod", []Field{{"Name", StringType}, {"Pkg", StringType}, {"Typ", RawPtr}, {"Func", RawPtr}, {"Full", RawPtr}, {"Shape", UintType}})
 }
 
 func (l *lowerer) reflFieldType() *Struct {
@@ -99,7 +99,8 @@ func (l *lowerer) reflFuncType() *Struct {
 type reflMethod struct {
 	elems []Static
 	via   *types.Promotion // nil for a method of an interface
-	sig   *types.Signature // the method without its receiver, once it has a function (keepMethods)
+	plain *types.Signature // the method without its receiver, for a method of a type that is no interface
+	sig   *types.Signature // the same, once the method has a function (keepMethods)
 }
 
 // reachRuntime notes what a function of the package runtime that the
@@ -119,6 +120,8 @@ func (l *lowerer) reachRuntime(d *funcBody) {
 		l.shapes, l.reflect, l.reflectCalls = true, true, true
 	case "PtrOf":
 		l.shapes, l.reflect, l.reflectPtr = true, true, true
+	case "MethodFull":
+		l.shapes, l.reflect, l.reflectFull = true, true, true
 	}
 }
 
@@ -141,7 +144,7 @@ func (l *lowerer) reflectStep() bool {
 		if d.refl == nil {
 			l.writeRefl(d)
 			made = true
-		} else if d.ptr == nil && l.canPointTo(d.typ) {
+		} else if d.ptr == nil && !d.noPtr && l.canPointTo(d.typ) {
 			// The program reached runtime.PtrOf after this Refl was written.
 			l.writePtrTo(d, d.refl.Elems)
 			made = true
@@ -170,6 +173,10 @@ func (l *lowerer) reflectStep() bool {
 		}
 		if l.reflectFns && d.methodsDone && !d.kept {
 			l.keepMethods(d)
+			made = true
+		}
+		if l.reflectFull && d.methodsDone && !d.full {
+			l.writeFull(d)
 			made = true
 		}
 	}
@@ -255,16 +262,18 @@ func (l *lowerer) writeRefl(d *typeDesc) {
 }
 
 // canPointTo reports whether the description of a type has that of the
-// pointer to it: every type that is no pointer, and a pointer to a type that
-// is no pointer when the program reaches runtime.PtrOf (reflect.PointerTo,
-// Addr, New and NewAt): New of a pointer type works, as a decoder needs for a
-// field of the type *T, and the chain of descriptions ends there, so that a
-// program that never asks for a pointer to a type pays nothing for it. A
-// pointer to a pointer has none.
+// pointer to it: when the program reaches runtime.PtrOf (reflect.PointerTo,
+// Addr, New and NewAt), which is all that reads it, and the type is no
+// pointer, or a pointer to a type that is no pointer: New of a pointer type
+// works, as a decoder needs for a field of the type *T, and the chain of
+// descriptions ends there. A pointer to a pointer has none. So a program that
+// never asks for a pointer to a type pays nothing for it, which is most of
+// what a description of a type with many parts cost (finding 6 of the review
+// of M40).
 func (l *lowerer) canPointTo(t types.Type) bool {
 	p, isPointer := t.Underlying().(*types.Pointer)
 	if !isPointer {
-		return true
+		return l.reflectPtr
 	}
 	_, twice := p.Elem().Underlying().(*types.Pointer)
 	return !twice && l.reflectPtr
@@ -274,7 +283,7 @@ func (l *lowerer) canPointTo(t types.Type) bool {
 // elems, the Refl of the type, when the type has one: a program cannot make
 // a type while it runs (SPEC §24.6).
 func (l *lowerer) writePtrTo(d *typeDesc, elems []Static) {
-	if d.ptr != nil || !l.canPointTo(d.typ) {
+	if d.ptr != nil || d.noPtr || !l.canPointTo(d.typ) {
 		return
 	}
 	ptr := types.NewPointer(d.typ)
@@ -400,7 +409,7 @@ func (l *lowerer) writeInterfaceMethods(d *typeDesc, elems []Static, u *types.In
 				e[methodPkg] = l.stringStatic(m.Pkg().Path())
 			}
 			if sig := m.Signature(); sig != nil {
-				e[methodTyp] = l.partOf(sig)
+				e[methodTyp] = l.methodTypeOf(sig)
 			}
 			table = append(table, &reflMethod{elems: e})
 		}
@@ -427,8 +436,13 @@ func (l *lowerer) writeMethods(d *typeDesc) {
 		} else if pkg := p.Method.Pkg(); pkg != nil {
 			e[methodPkg] = l.stringStatic(pkg.Path())
 		}
-		e[methodTyp] = l.partOf(p.Method.Signature().WithReceiver(d.typ))
-		table = append(table, &reflMethod{elems: e, via: call})
+		plain := p.Method.Signature().WithoutReceiver()
+		if call == nil {
+			// Implements asks for it, and has the type with the receiver
+			// for the others (writeFull).
+			e[methodTyp] = l.methodTypeOf(plain)
+		}
+		table = append(table, &reflMethod{elems: e, via: call, plain: plain})
 	}
 	if len(table) > 0 {
 		d.refl.Elems[reflMethods] = l.methodTable(d, table)
@@ -460,8 +474,39 @@ func (l *lowerer) keepMethods(d *typeDesc) {
 			m.elems[methodFunc] = &FuncAddr{Fn: w}
 			// The type of the method as a value that has it is called:
 			// the parameters behind the receiver (reflect.Value.Method).
-			m.sig = m.via.Method.Signature().WithoutReceiver()
-			m.elems[methodSig] = l.partOf(m.sig)
+			m.sig = m.plain
+			m.elems[methodTyp] = l.methodTypeOf(m.sig)
+		}
+	}
+}
+
+// methodTypeOf returns the address of the description of the type t, which
+// is the type of a method: with a shape and a Refl, as a part of a type has,
+// and with no description of the pointer to it, unless the program has the
+// type for another reason. No variable has the type of a method, so a
+// program that asks for the pointer to it (reflect.New and PointerTo of
+// Method.Type) is a panic, as for a pointer to a pointer; and a type with
+// 9 methods costs 9 descriptions, not 18 (finding 6 of the review of M40).
+func (l *lowerer) methodTypeOf(t types.Type) Static {
+	d, made := l.findDesc(t)
+	if made {
+		d.noPtr = true
+	}
+	d.part = true
+	return &GlobalAddr{Global: d.global}
+}
+
+// writeFull gives the methods of the type of d that a program can call
+// their types with the receiver as the first parameter, which Go's
+// Method.Type and Method.Func have: for a program that reaches
+// runtime.MethodFull, which reflect.Type.Method and MethodByName do. One that
+// does not, and only counts the methods, reads their names, or asks whether
+// the type implements an interface, has none of them.
+func (l *lowerer) writeFull(d *typeDesc) {
+	d.full = true
+	for _, m := range d.methods {
+		if m.via != nil && m.plain != nil {
+			m.elems[methodFull] = l.methodTypeOf(m.plain.WithReceiver(d.typ))
 		}
 	}
 }

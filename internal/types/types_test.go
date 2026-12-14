@@ -259,7 +259,26 @@ type B = `+tt.b+"\n")
 			if got := Identical(b, a); got != tt.want {
 				t.Errorf("Identical(%s, %s) = %v, want %v", b, a, got, tt.want)
 			}
+			// A table indexed by IdentityKey finds a type by the types that are
+			// identical to it, so identical types share a key.
+			if tt.want && IdentityKey(a) != IdentityKey(b) {
+				t.Errorf("IdentityKey(%s) = %q, IdentityKey(%s) = %q, but they are identical", a, IdentityKey(a), b, IdentityKey(b))
+			}
 		})
+	}
+}
+
+// TestIdentityKey checks that types that have little in common do not share
+// a key, which is what makes the lookup of a description a lookup.
+func TestIdentityKey(t *testing.T) {
+	keys := map[string]string{}
+	for _, name := range []string{"int", "string", "*int", "[]int", "[4]int", "[dynamic]int", "map[string]int", "func(int) bool", "func(int) bool cant", "func(...int)", "struct{ x int }", "Celsius", "Kelvin"} {
+		res := mustCheck(t, "package p\ntype Celsius float64\ntype Kelvin float64\ntype A = "+name+"\n")
+		key := IdentityKey(lookup(t, res, "A").Type())
+		if other, dup := keys[key]; dup {
+			t.Errorf("%s and %s have the key %q", name, other, key)
+		}
+		keys[key] = name
 	}
 }
 
