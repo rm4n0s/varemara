@@ -162,10 +162,21 @@ func (l *lowerer) reflectStep() bool {
 			}
 		}
 		// The pointer to a type that is held has the methods of the pointer,
-		// which PointerTo(t).Implements asks for.
-		if d.held && d.ptr != nil && !d.ptr.wantMethods {
-			d.ptr.wantMethods = true
-			made = true
+		// which PointerTo(t).Implements asks for, and its Itabs, which Set,
+		// Convert, Interface and TypeAssert of a value that Addr made need: what
+		// AssignableTo says of the pointer, they do. It is held, as a type that
+		// the program put into an interface is, when it may have a method (a
+		// pointer to a type without a name has none) and the program has a
+		// target for an Itab at all.
+		if d.held && d.ptr != nil {
+			if !d.ptr.wantMethods {
+				d.ptr.wantMethods = true
+				made = true
+			}
+			if !d.ptr.held && hasMethods(d.typ) && kindOf(d.typ) != KindPointer && kindOf(d.typ) != KindInterface {
+				d.ptr.held = true
+				made = true
+			}
 		}
 		if (d.held || d.wantMethods) && !d.methodsDone {
 			l.writeMethods(d)

@@ -1,0 +1,50 @@
+// The pointer to a type that the program holds has its Itabs too: what
+// AssignableTo and Implements say of it, Set, Interface and TypeAssert do (M40 review,
+// finding 8). Inner has its String on the pointer, and is only a field of a struct
+// that the program holds; its output is Go's.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Str interface{ String() string }
+
+type Inner struct{ N int }
+
+func (i *Inner) String() string { return "inner!" }
+
+type Outer struct {
+	In  Inner
+	Arr [2]Inner
+}
+
+func main() {
+	o := Outer{}
+	v := reflect.ValueOf(&o).Elem()
+	f := v.Field(0)
+	strT := reflect.TypeFor[Str]()
+	fmt.Println(f.Type().Implements(strT), reflect.PointerTo(f.Type()).Implements(strT), f.Addr().Type().NumMethod())
+	p := f.Addr().Interface()
+	s, ok := p.(Str)
+	fmt.Println(ok)
+	if ok {
+		fmt.Println(s.String())
+	}
+	_, ok2 := reflect.TypeAssert[Str](f.Addr())
+	fmt.Println(ok2)
+	var sv Str
+	fmt.Println(f.Addr().Type().AssignableTo(strT), f.Addr().Type().ConvertibleTo(strT))
+	reflect.ValueOf(&sv).Elem().Set(f.Addr())
+	fmt.Println(sv.String())
+	e := v.Field(1).Index(1).Addr()
+	out, _ := e.MethodByName("String").Call(nil)
+	fmt.Println(out[0].String())
+	reflect.FreeResults(out)
+	var sv2 Str
+	c := f.Addr().Convert(strT)
+	reflect.ValueOf(&sv2).Elem().Set(c)
+	fmt.Println(sv2.String())
+	reflect.Free(c)
+}
