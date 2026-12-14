@@ -20,7 +20,7 @@ All of the package: the byte orders, the varints, and `Read`, `Write`, `Encode`,
 
 - **Values are walked by their shapes** (SPEC §21), where Go uses reflection and, for the numbers and slices of numbers, a switch over their types. Here the numbers of one size are read and written by one loop, whatever their type, so a named type is as fast as the one that it is made of.
 - **A dynamic array is encoded as a slice**: its elements, without their number. Go has no such type.
-- **A type with complex numbers** cannot be written: the language has none.
+- **Complex numbers** (since the review of M39) are two floats of half their size, the real part first, in the byte order that is asked for: 8 bytes for a `complex64` and 16 for a `complex128`, as in Go. They are read and written by the loops of the floats (so with vectors from 64 bytes on), where Go has a case of its `switch` for each.
 - **A nil pointer** in `data` is an `InvalidType`. Go panics for a pointer to a number, and fails for any other.
 - **`Read` into a struct with a field that is not exported** is a panic, as in Go, with the name of the field. An embedded struct whose type is not exported is no such field: `Read` goes into its fields as Go's does, and a field of it that is not exported is a panic again (step 38.4, question 304). An embedded type that is not exported and no struct is a panic, as in Go.
 - **There is no cache of the sizes of structs** (Go's `structSize`): a size is the sum over constant data, and nothing is kept.
@@ -69,8 +69,8 @@ Go has no assembly for this package; its compiler turns the byte orders into sin
 | `varint_test.go` | 7 | 7 | |
 | `example_test.go` | 10 examples | | they are in the program `testdata/run/11.25-binary` |
 
-The struct of Go's tests has two fields of complex numbers more. The tables that Go's tests walk by reflection (`TestSliceRoundTrip`) are calls of a generic function.
+The struct of Go's tests has its two fields of complex numbers, and their bytes; the cases of the complex types in `TestSizeInvalid` and `TestSizeAllocs` are there. The tables that Go's tests walk by reflection (`TestSliceRoundTrip`) are calls of a generic function.
 
-Added, in `varemara_test.vare` (9 tests): the tags and their metadata, a writer that fails, values inside values, dynamic arrays, the memory of long values, values without bytes, floats, the names of the orders, and the failures of `ReadVarint`. 40 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`).
+Added, in `varemara_test.vare` (11 tests): the tags and their metadata, a writer that fails, values inside values, dynamic arrays, the memory of long values, values without bytes, floats, the names of the orders, the failures of `ReadVarint`, embedded structs that are not exported, and complex numbers (their bytes are those that Go 1.27.3 writes; the bits of the zeros, infinities and NaNs stay). 42 tests in all, of which 2 are of the versions with vectors (`simd_test.vare`, which moves slices of complex numbers too).
 
 `testdata/run/11.25-binary` prints what the same program prints in Go.

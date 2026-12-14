@@ -4,8 +4,7 @@
 //
 // Ported to Varemara from Go 1.27.3, src/encoding/binary/binary_test.go.
 //
-// The struct of the tests has no complex numbers, and the bytes none of
-// theirs. Not here: TestSizeStructCache (there is no cache: the size of a type
+// Not here: TestSizeStructCache (there is no cache: the size of a type
 // is worked out from constant data), and TestUnexportedRead and
 // TestEarlyBoundsChecks, which are the programs testdata/run/11.25-panic-*.
 
@@ -33,6 +32,8 @@ type Struct struct {
 	Uint64     uint64
 	Float32    float32
 	Float64    float64
+	Complex64  complex64
+	Complex128 complex128
 	Array      [4]uint8
 	Bool       bool
 	BoolArray  [4]bool
@@ -57,6 +58,14 @@ var s = Struct{
 
 	math.Float32frombits(0x1f202122),
 	math.Float64frombits(0x232425262728292a),
+	complex(
+		math.Float32frombits(0x2b2c2d2e),
+		math.Float32frombits(0x2f303132),
+	),
+	complex(
+		math.Float64frombits(0x333435363738393a),
+		math.Float64frombits(0x3b3c3d3e3f404142),
+	),
 	[4]uint8{0x43, 0x44, 0x45, 0x46},
 
 	true,
@@ -75,6 +84,8 @@ var big = []byte{
 
 	31, 32, 33, 34,
 	35, 36, 37, 38, 39, 40, 41, 42,
+	43, 44, 45, 46, 47, 48, 49, 50,
+	51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66,
 
 	67, 68, 69, 70,
 
@@ -94,6 +105,8 @@ var little = []byte{
 
 	34, 33, 32, 31,
 	42, 41, 40, 39, 38, 37, 36, 35,
+	46, 45, 44, 43, 50, 49, 48, 47,
+	58, 57, 56, 55, 54, 53, 52, 51, 66, 65, 64, 63, 62, 61, 60, 59,
 
 	67, 68, 69, 70,
 
@@ -394,6 +407,8 @@ func TestSizeInvalid(t *testing.T) {
 		(*uint64)(nil),
 		(*float32)(nil),
 		(*float64)(nil),
+		(*complex64)(nil),
+		(*complex128)(nil),
 	}
 	for _, tc := range testcases {
 		if got := Size(tc); got != -1 {
@@ -613,6 +628,8 @@ func TestSizeAllocs(t *testing.T) {
 		uint64(0),
 		float32(0),
 		float64(0),
+		complex64(0),
+		complex128(0),
 		s,
 		&s,
 		one[:],

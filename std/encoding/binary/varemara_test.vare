@@ -319,3 +319,124 @@ func TestEmbeddedUnexported(t *testing.T) {
 		t.Errorf("a slice: %+v, %v", two, err)
 	}
 }
+
+type withComplex struct {
+	A uint16
+	Z complex64
+	W complex128
+}
+
+// TestComplex (the review of M39): complex numbers are two floats of half
+// their size, the real part first, in the order that is asked for. The bytes
+// are those that Go 1.27.3 writes and reads.
+func TestComplex(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	write := func(order ByteOrder, data any) string {
+		buf.Reset()
+		if err := Write(&buf, order, data); err != nil {
+			t.Errorf("Write(%T): %v", data, err)
+		}
+		return buf.String()
+	}
+	if got := write(LittleEndian, complex64(1+2i)); got != "\x00\x00\x80\x3f\x00\x00\x00\x40" {
+		t.Errorf("complex64 little endian: %q", got)
+	}
+	if got := write(BigEndian, complex128(1+2i)); got != "\x3f\xf0\x00\x00\x00\x00\x00\x00\x40\x00\x00\x00\x00\x00\x00\x00" {
+		t.Errorf("complex128 big endian: %q", got)
+	}
+	s := withComplex{0x0102, complex(1.5, -2), complex(3, 0.25)}
+	want := "\x01\x02\x3f\xc0\x00\x00\xc0\x00\x00\x00\x40\x08\x00\x00\x00\x00\x00\x00\x3f\xd0\x00\x00\x00\x00\x00\x00"
+	if got := write(BigEndian, s); got != want {
+		t.Errorf("a struct: %q, want %q", got, want)
+	}
+	if got := write(BigEndian, &s); got != want {
+		t.Errorf("a pointer to a struct: %q, want %q", got, want)
+	}
+	if got := write(LittleEndian, []complex64{1, 2i}); got != "\x00\x00\x80\x3f\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x40" {
+		t.Errorf("a slice: %q", got)
+	}
+
+	for _, tt := range []struct {
+		v    any
+		want int
+	}{
+		{complex64(1), 8}, {complex128(1), 16}, {s, 26}, {&s, 26},
+		{[]complex64{1, 2}, 16}, {[3]complex128{}, 48}, {[]complex128(nil), 0},
+	} {
+		if got := Size(tt.v); got != tt.want {
+			t.Errorf("Size(%T) = %d, want %d", tt.v, got, tt.want)
+		}
+	}
+
+	// Back again, with Read and Decode.
+	var got withComplex
+	r := bytes.NewReader(strings.Bytes(want, context.temp))
+	if err := Read(&r, BigEndian, &got); err != nil || got != s {
+		t.Errorf("Read: %v, %v", got, err)
+	}
+	got = withComplex{}
+	if n, err := Decode(strings.Bytes(want, context.temp), BigEndian, &got); err != nil || n != 26 || got != s {
+		t.Errorf("Decode: %v, %d, %v", got, n, err)
+	}
+	var zs [2]complex64
+	if _, err := Decode(strings.Bytes("\x00\x00\x80\x3f\x00\x00\x00\x40\x00\x00\x00\x00\x00\x00\x80\xbf", context.temp), LittleEndian, &zs); err != nil || zs != [2]complex64{1 + 2i, -1i} {
+		t.Errorf("Decode into an array: %v, %v", zs, err)
+	}
+	out := make([]byte, 16, context.temp)
+	var z complex128
+	if n, err := Encode(out, BigEndian, complex128(-1.5+0.5i)); err != nil || n != 16 || strings.FromBytes(out, context.temp) != "\xbf\xf8\x00\x00\x00\x00\x00\x00\x3f\xe0\x00\x00\x00\x00\x00\x00" {
+		t.Errorf("Encode: %d, %v, % x", n, err, out)
+	}
+	if n, err := Decode(out, BigEndian, &z); err != nil || n != 16 || z != -1.5+0.5i {
+		t.Errorf("Decode: %d, %v, %v", n, err, z)
+	}
+	if n, err := Encode(out[:15], BigEndian, complex128(1)); err == nil || n != 0 || !err.HasRoute(Encode.BufferTooSmall) {
+		t.Errorf("Encode into 15 bytes: %d, %v", n, err)
+	}
+	var ap [dynamic]byte
+	defer free(ap)
+	ap, err := Append(ap, LittleEndian, []complex128{1i})
+	if err != nil || strings.FromBytes(ap[:], context.temp) != "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xf0\x3f" {
+		t.Errorf("Append: %v, % x", err, ap)
+	}
+
+	// The parts keep their bits: both zeros, infinities and a NaN.
+	nan := math.Float64frombits(0x7ff8000000000001)
+	negzero := math.Copysign(0, -1)
+	for _, order := range []ByteOrder{BigEndian, LittleEndian} {
+		in := []complex128{complex(negzero, math.Inf(-1)), complex(nan, negzero), complex(5e-324, math.MaxFloat64)}
+		back := make([]complex128, len(in), context.temp)
+		if err := Read(&r, order, back); err == nil {
+			t.Error("Read from an empty reader succeeded")
+		}
+		buf.Reset()
+		if err := Write(&buf, order, in); err != nil {
+			t.Fatal(err)
+		}
+		r = bytes.NewReader(buf.Bytes())
+		if err := Read(&r, order, back); err != nil {
+			t.Fatal(err)
+		}
+		for i := range in {
+			if math.Float64bits(real(back[i])) != math.Float64bits(real(in[i])) || math.Float64bits(imag(back[i])) != math.Float64bits(imag(in[i])) {
+				t.Errorf("%v: %v became %v", order, in[i], back[i])
+			}
+		}
+		in64 := []complex64{complex(float32(negzero), float32(math.Inf(1))), complex(float32(nan), 1e-45)}
+		back64 := make([]complex64, len(in64), context.temp)
+		buf.Reset()
+		if err := Write(&buf, order, in64); err != nil {
+			t.Fatal(err)
+		}
+		r = bytes.NewReader(buf.Bytes())
+		if err := Read(&r, order, back64); err != nil {
+			t.Fatal(err)
+		}
+		for i := range in64 {
+			if math.Float32bits(real(back64[i])) != math.Float32bits(real(in64[i])) || math.Float32bits(imag(back64[i])) != math.Float32bits(imag(in64[i])) {
+				t.Errorf("%v: %v became %v", order, in64[i], back64[i])
+			}
+		}
+	}
+}

@@ -24,7 +24,9 @@ func moved(data []byte) uint64 {
 		a := make([]uint16, len(data)/2)
 		b := make([]int32, len(data)/4)
 		c := make([]float64, len(data)/8)
-		for _, v := range [3]any{a, b, c} {
+		cs := make([]complex64, len(data)/8)
+		cd := make([]complex128, len(data)/16)
+		for _, v := range [5]any{a, b, c, cs, cd} {
 			d := decoder{order: order, buf: data}
 			t, p := indirect(v)
 			d.value(t, p)
@@ -46,6 +48,8 @@ func moved(data []byte) uint64 {
 		free(a)
 		free(b)
 		free(c)
+		free(cs)
+		free(cd)
 	}
 	return h
 }
