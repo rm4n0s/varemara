@@ -385,13 +385,8 @@ func (cw *ChunkedWriter) Close() cant {
 // trailers, but flush out chunks aggressively in the middle for
 // request bodies which may be generated slowly. See Issue 6574.
 type FlushAfterChunkWriter struct {
-	Writer *bufio.Writer
+	*bufio.Writer
 }
-
-// The methods are those of the [bufio.Writer], which Go embeds.
-func (w *FlushAfterChunkWriter) Write(p []byte) int cant       { return try w.Writer.Write(p) }
-func (w *FlushAfterChunkWriter) WriteString(s string) int cant { return try w.Writer.WriteString(s) }
-func (w *FlushAfterChunkWriter) Flush() cant                   { try w.Writer.Flush() }
 
 func parseHexUint(v []byte) (n uint64, end readEnd) {
 	if len(v) == 0 {

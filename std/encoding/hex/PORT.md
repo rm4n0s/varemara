@@ -88,5 +88,5 @@ What changed in the tests that were ported:
 - The column of the error in `errTests` has the byte or one of two constants, and the table one more column, the place of the byte. `checkErr` asserts the route, the message and the metadata where Go compares the error.
 - `TestDecodeStringErr` asks for the number of the decoded bytes where Go's compares the bytes; `TestDecodeErr` compares the bytes.
 - `TestDecoderErr` reads with `readAll`, which returns the bytes and the error: `io.ReadAll` gives no data when its reader fails.
-- `TestEncoderDecoder` hides `WriteTo` and `ReadFrom` with the types `reader` and `writer`, where Go embeds an interface in a struct.
+- `TestEncoderDecoder` hides `WriteTo` and `ReadFrom` with the types `reader` and `writer`, where Go embeds an interface in a struct (`struct{ io.Reader }`). The two types are test code inside the package, and stay as they were written (step 38.4).
 - `expectedHexDump` is a string.

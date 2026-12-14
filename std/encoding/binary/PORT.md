@@ -22,7 +22,7 @@ All of the package: the byte orders, the varints, and `Read`, `Write`, `Encode`,
 - **A dynamic array is encoded as a slice**: its elements, without their number. Go has no such type.
 - **A type with complex numbers** cannot be written: the language has none.
 - **A nil pointer** in `data` is an `InvalidType`. Go panics for a pointer to a number, and fails for any other.
-- **`Read` into a struct with a field that is not exported** is a panic, as in Go, with the name of the field.
+- **`Read` into a struct with a field that is not exported** is a panic, as in Go, with the name of the field. An embedded struct whose type is not exported is no such field: `Read` goes into its fields as Go's does, and a field of it that is not exported is a panic again (step 38.4, question 304). An embedded type that is not exported and no struct is a panic, as in Go.
 - **There is no cache of the sizes of structs** (Go's `structSize`): a size is the sum over constant data, and nothing is kept.
 - **`NativeEndian`** is little-endian on every processor that the compiler knows. `native_endian_big.go` is not here.
 

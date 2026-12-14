@@ -540,3 +540,57 @@ func TestReadWriter(t *testing.T) {
 		t.Errorf("WriteTo = %d, %s, wrote %q", n, msg(err), out.String())
 	}
 }
+
+// TestReadWriterEmbedded: the Reader and the Writer of a ReadWriter are embedded
+// fields, as in Go. A literal names them by their types, rw.Reader and rw.Writer
+// are the pointers, the methods of both are found through them, and a method
+// that both have (Size, Buffered, Reset, Free) is none of the ReadWriter's: it is
+// called on the field.
+func TestReadWriterEmbedded(t *testing.T) {
+	in := strings.NewReader("abcdef")
+	var out bytes.Buffer
+	defer out.Free()
+	r := NewReaderSize(&in, 16)
+	defer r.Free()
+	w := NewWriterSize(&out, 32)
+	defer w.Free()
+	rw := ReadWriter{Reader: &r, Writer: &w}
+	if rw.Reader != &r || rw.Writer != &w {
+		t.Fatalf("the fields are %p and %p, want %p and %p", rw.Reader, rw.Writer, &r, &w)
+	}
+	if rw.Reader.Size() != 16 || rw.Writer.Size() != 32 {
+		t.Errorf("Size of the fields: %d and %d, want 16 and 32", rw.Reader.Size(), rw.Writer.Size())
+	}
+	if b, err := rw.Peek(2); text(b) != "ab" || err != nil {
+		t.Errorf("Peek = %q, %s", text(b), msg(err))
+	}
+	if rw.Reader.Buffered() != 6 {
+		t.Errorf("Buffered of the reader = %d, want 6", rw.Reader.Buffered())
+	}
+	if n, err := rw.WriteString("xyz"); n != 3 || err != nil {
+		t.Errorf("WriteString = %d, %s", n, msg(err))
+	}
+	if rw.Writer.Buffered() != 3 {
+		t.Errorf("Buffered of the writer = %d, want 3", rw.Writer.Buffered())
+	}
+
+	// The same value from the function, and the interfaces that Go's ReadWriter has.
+	rw2 := NewReadWriter(&r, &w)
+	if rw2 != rw {
+		t.Errorf("NewReadWriter gives a different value")
+	}
+	var _ io.ReadWriter = &rw
+	var _ io.ByteScanner = &rw
+	var _ io.RuneScanner = &rw
+	var _ io.ByteWriter = &rw
+	var _ io.StringWriter = &rw
+	var _ io.ReaderFrom = &rw
+	var _ io.WriterTo = &rw
+	if _, err := rw.Discard(6); err != nil {
+		t.Errorf("Discard: %s", msg(err))
+	}
+	var p [2]byte
+	if _, err := rw.Read(p[:]); err == nil || err.Tag != Reader.Read.EOF || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("Read at the end: %s", msg(err))
+	}
+}

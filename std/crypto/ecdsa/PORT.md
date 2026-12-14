@@ -22,8 +22,8 @@ What Go's package comment says holds for the source. The scalar of a private key
 
 | Go | Here | Why |
 |---|---|---|
-| `PublicKey{elliptic.Curve; X, Y *big.Int}` | `PublicKey{Curve elliptic.Curve}` with the encoding of the point in an unexported field | a value without memory of its own, 176 bytes |
-| `PrivateKey{PublicKey; D *big.Int}` | `PrivateKey{PublicKey PublicKey}` with the bytes of the scalar in an unexported field | the same, 416 bytes |
+| `PublicKey{elliptic.Curve; X, Y *big.Int}` | `PublicKey{elliptic.Curve}` with the encoding of the point in an unexported field | a value without memory of its own, 176 bytes. `Curve` is embedded as in Go (step 38.4), so `pub.Params()` is the method of the curve |
+| `PrivateKey{PublicKey; D *big.Int}` | `PrivateKey{PublicKey}` with the bytes of the scalar in an unexported field | the same, 416 bytes. `PublicKey` is embedded as in Go (step 38.4): `priv.Curve` and `priv.Params()` are those of the public key; `priv.PublicKey.Curve` of an earlier version builds as it was |
 | `GenerateKey(c elliptic.Curve, r io.Reader) (*PrivateKey, error)`, `ParseRawPrivateKey`, `ParseUncompressedPublicKey` | `PrivateKey cant`, `PublicKey cant` | a value; the address of the variable is a `crypto.Signer` |
 | `SignASN1(...) ([]byte, error)`, `PrivateKey.Sign`, `PrivateKey.Bytes`, `PublicKey.Bytes` | `[]byte cant` with `a mem.Allocator = context.allocator` | new memory |
 | `Sign(rand, priv, hash) (r, s *big.Int, err error)` | `Sign(rand, priv, hash, a) (r, s big.Int) cant` | the same; each number has its `Free` |
@@ -36,7 +36,7 @@ What Go's package comment says holds for the source. The scalar of a private key
 
 ## Left out
 
-No exported function or type. `boring.go`, `notboring.go`, the checks of the mode FIPS 140-only, and the cache of checked keys, which saves Go the reading of `X`, `Y` and `D`.
+No exported function or type. `PublicKey.Add`, `PublicKey.Double`, `PublicKey.IsOnCurve`, `PublicKey.ScalarBaseMult`, `PublicKey.ScalarMult` and the same five of `PrivateKey`: Go's keys have them through the embedded `elliptic.Curve`, whose interface has them, deprecated, and the `Curve` of this port has `Params` only (`crypto/elliptic`). `boring.go`, `notboring.go`, the checks of the mode FIPS 140-only, and the cache of checked keys, which saves Go the reading of `X`, `Y` and `D`.
 
 ## Errors and their tags
 
@@ -78,6 +78,6 @@ Nothing of its own: see `crypto/internal/nistec`. Under load, natively and throu
 - **`TestVectors`** reads NIST's file as Go has it, 300 signatures. Of the 150 with P-384 and P-521 it takes every eighth, since they need ten seconds natively. With `allVectors` it takes all; that was run once, in a release.
 - `TestKeyGenerationVectors` compares the scalar and the point with the ones in the PKCS #8 form of Go's file. `TestInvalidPublicKeys` and `TestInvalidPrivateKeys` have no keys with wrong numbers in their fields, and refuse the same bytes.
 
-Added in `varemara_test.vare`: `TestErrors`, `TestNoKey`, `TestEncodings` (what is no DER, or another encoding of the same numbers), `TestMemory` and `TestReaderIsIgnored`.
+Added in `varemara_test.vare`: `TestErrors`, `TestNoKey`, `TestEncodings` (what is no DER, or another encoding of the same numbers), `TestMemory`, `TestReaderIsIgnored` and `TestEmbeddedFields` (step 38.4: the curve and `Params` of a key, through the embedded `elliptic.Curve` and `PublicKey`).
 
 `testdata/run/21.9-ecdsa` prints keys and deterministic signatures with the twelve hashes, and what a verification says of random ones, the same as the same program prints in Go. Beyond the tests, 1000 keys went each way between this package and Go's, 250 for each curve, with a random signature, a deterministic one and hashes of 1 to 70 bytes: each side verified the other's signatures, made the deterministic ones again with equal bytes, and refused the same 32000 signatures with one bit changed.

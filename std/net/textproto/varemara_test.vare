@@ -422,3 +422,39 @@ func TestPipelineWaiters(t *testing.T) {
 		}
 	}
 }
+
+// TestConnEmbedded (step 38.4): a Conn embeds its Reader, Writer and Pipeline, as
+// in Go. The methods of the three are the Conn's, with the route of the method
+// of the part, and each part is still named by its type.
+func TestConnEmbedded(t *testing.T) {
+	p := pair{in: strings.NewReader("one\r\n")}
+	defer p.out.Free()
+	c := NewConn(&p)
+	defer c.Free()
+
+	line, err := c.ReadLine()
+	defer strings.Free(line)
+	if line != "one" || err != nil {
+		t.Errorf("ReadLine = %q, %v", line, err)
+	}
+	// The same method through the field, and the route that names the method of the part.
+	if _, err := c.Reader.ReadLine(); err == nil || !err.HasRoute(Reader.ReadLine) {
+		t.Errorf("c.Reader.ReadLine at the end: %v", err)
+	}
+	if _, err := c.ReadLine(); err == nil || !err.HasRoute(Reader.ReadLine) || !err.HasRoute(bufio.Reader.ReadLine.EOF) {
+		t.Errorf("c.ReadLine at the end: %v", err)
+	}
+	if err := c.PrintfLine("%d", 5); err != nil || p.out.String() != "5\r\n" {
+		t.Errorf("PrintfLine wrote %q, %v", p.out.String(), err)
+	}
+	if err := c.Writer.PrintfLine("%d", 6); err != nil || p.out.String() != "5\r\n6\r\n" {
+		t.Errorf("Writer.PrintfLine wrote %q, %v", p.out.String(), err)
+	}
+	id, id2 := c.Next(), c.Pipeline.Next()
+	if id2 != id+1 {
+		t.Errorf("Next of the Conn and of its Pipeline: %d and %d", id, id2)
+	}
+	if c.Reader.R == nil || c.Writer.W == nil {
+		t.Errorf("the buffers of the parts: %p and %p", c.Reader.R, c.Writer.W)
+	}
+}

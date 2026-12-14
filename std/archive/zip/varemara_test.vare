@@ -932,3 +932,55 @@ func TestNewReaderEOF(t *testing.T) {
 		}
 	}
 }
+
+// TestEmbeddedFields (step 38.4): a ReadCloser embeds its Reader and a File its
+// FileHeader, as in Go: the fields and the methods of the inner type are the
+// outer one's, and the field is still there under the name of its type.
+func TestEmbeddedFields(t *testing.T) {
+	track := mem.NewTracking(context.allocator)
+	defer track.Destroy()
+	rc, err := OpenReader("testdata/subdir.zip", track)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rc.File) == 0 || len(rc.File) != len(rc.Reader.File) || rc.Comment != rc.Reader.Comment {
+		t.Fatalf("the files of the ReadCloser: %d, of its Reader: %d", len(rc.File), len(rc.Reader.File))
+	}
+	// A ReadCloser is an fs.FS by the Open of its Reader.
+	var fsys fs.FS = rc
+	fi, err := fs.Stat(fsys, "a")
+	if err != nil || !fi.IsDir() {
+		t.Errorf("Stat(a) = %v, %v", fi, err)
+	}
+	rc.RegisterDecompressor(1001, func(r io.Reader, a mem.Allocator) io.ReadCloser { return io.NopCloser(r) })
+
+	f := rc.File[0]
+	if f.Name != f.FileHeader.Name || f.Name == "" || f.Method != f.FileHeader.Method || f.Modified != f.FileHeader.Modified {
+		t.Errorf("the fields of the header of %q are not those of the File", f.FileHeader.Name)
+	}
+	if f.Mode() != f.FileHeader.Mode() || f.ModTime() != f.FileHeader.ModTime() {
+		t.Errorf("Mode and ModTime of the File: %v, %v; of its header: %v, %v", f.Mode(), f.ModTime(), f.FileHeader.Mode(), f.FileHeader.ModTime())
+	}
+	if info := f.FileInfo(); info.Name() != strings.TrimSuffix(f.Name, "/") || info.Size() != int64(f.UncompressedSize64) {
+		t.Errorf("FileInfo of the File: %s, %d", info.Name(), info.Size())
+	}
+	// The methods that change the header change the one in the File.
+	f.SetMode(0o640)
+	stamp := time.Date(2020, 2, 3, 4, 5, 6, 0, time.UTC)
+	f.SetModTime(stamp)
+	if f.FileHeader.Mode().Perm() != 0o640 || !f.FileHeader.ModTime().Equal(stamp) || !f.ModTime().Equal(stamp) {
+		t.Errorf("SetMode and SetModTime of the File: %v, %v", f.FileHeader.Mode(), f.FileHeader.ModTime())
+	}
+
+	// The Free that Reader has would give half of the memory back: here it is Close.
+	rc.Free()
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks after Free, %d double frees", track.Live(), track.DoubleFrees())
+	}
+
+	// A File of a Writer that was made by hand has the fields too.
+	hand := File{FileHeader: FileHeader{Name: "x", Method: Store}}
+	if hand.Name != "x" || hand.Method != Store || hand.FileInfo().Name() != "x" {
+		t.Errorf("a File made by hand: %q, %d", hand.Name, hand.Method)
+	}
+}

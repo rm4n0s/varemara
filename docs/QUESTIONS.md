@@ -3688,3 +3688,29 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** Nothing changes in this step, which is about `fmt` and `encoding/json`: the shape has the flag `FieldEmbedded` now, so the fix is a condition of two terms in `decoder.value`.
 
 **If you choose otherwise.** In `decoder.value`, `if f.Flags&runtime.FieldExported == 0 && !(f.Flags&runtime.FieldEmbedded != 0 && f.Typ.Kind == runtime.KindStruct)` before the panic, a test in `varemara_test.vare` of `encoding/binary` (Go's own tests have none for it), and a line in its `PORT.md`. Step 38.4 may take it with the other packages that it finds.
+
+**Done in step 38.4** as proposed: the condition in `decoder.value`, `TestEmbeddedUnexported` in `varemara_test.vare` of `encoding/binary`, and the program `testdata/run/38.4-binary-embedded-panic` (an embedded type that is not exported and no struct is still a panic, as in Go).
+
+## 305. `zip.ReadCloser` embeds `*Reader`, and gets a `Free` of its own (2026-12-14, step 38.4)
+
+**The question.** Go's `ReadCloser` embeds `Reader` by value. A `Reader` here is memory of an allocator and has `Free`, which `ReadCloser` would get by promotion and which gives back only the `Reader`, so that a `rc.Free()` frees half of the memory and a later `rc.Close()` frees the `Reader` twice. Should `ReadCloser` embed a pointer, and what should its `Free` do?
+
+**What I chose.** The embedded field is `*Reader` (a `Reader` cannot be a value of the struct: `NewReader` makes it in memory of the allocator and the port's `File`s point into it), and `ReadCloser` has a method `Free` that is `Close` and ignores what `Close` reports, so that the promoted one is hidden. It is the one new exported name of the step; `rc.Close()` is still what a program calls. `net/http/internal.FlushAfterChunkWriter` has the same hazard (the promoted `Free` of its `*bufio.Writer`) and no hiding method: the type is for the library's transport only, and its `PORT.md` says that the `Free` is not for a program to call.
+
+**If you choose otherwise.** Without the method, `ReadCloser.Free` is `Reader.Free` and `Close` must not be called after it (`PORT.md` would say so); or `Free` could do nothing but what `Close` does less the error, as it does now. A hiding `Free` for `FlushAfterChunkWriter` is two lines of `chunked.vare`.
+
+## 306. `portcheck` reads promoted methods from the syntax, not from `go/types` (2026-12-14, step 38.4)
+
+**The question.** The step says to look at how `cmd/portcheck` compares methods with the method sets of `go/types`. It does not use `go/types`: it reads Go's files with `go/parser` and takes a method from each `func (T) M`, so a method that a type has through an embedded field was never a name of the type, and a port could lack it without a finding.
+
+**What I chose.** Kept the way of the command (no type checking: `go/types` would need every package that Go's package imports, in source, for each of 140 ports). The command now reads the `type` declarations too: the embedded fields of structs and the interfaces in interfaces, in the package and, by the import path of the file, in the packages of Go that the file imports (read once each, from `-go`, `vendor` included). A type with embedded fields gets the exported methods that its embedded types have as names `Type.Method`, with Go's rules for depth (the nearest wins, two of one depth are none, a method of the type hides the rest) and the field that each comes through. The port has such a name when it declares the method on the type, or embeds the field it comes through and the type of that field has the method (a local type: its methods and its own embedded fields, recursively; a type of another package: taken to have it, that package is compared with Go's on its own). Fields that shadow a method, and the difference between value and pointer receivers, are not looked at. The new names changed the numbers of seven rows of `std/README.md`.
+
+**If you choose otherwise.** A check with `go/types` and a source importer over `reference/go/src` would replace `goReader.promoted` (`cmd/portcheck/embed.go`, about 150 lines) and make the command slower by the type checking of the imports; the fixtures stay.
+
+## 307. Embedded fields of types that are not exported stay as they were written (2026-12-14, step 38.4)
+
+**The question.** Several exported types of Go embed a type that is not exported: `net.TCPConn`, `UDPConn`, `UnixConn` and `IPConn` (`conn`), `os.File` (`*file`), `io.PipeReader` (`pipe`), `log/slog.TextHandler` and `JSONHandler` (`*commonHandler`), `testing.T` and `B` (`common`), `poly1305.MAC` (`mac`). The step says to embed where Go's exported type embeds, and to leave the embedding that is inside a package.
+
+**What I chose.** Left as they are. A program cannot name the field, and the exported methods that it would give the outer type are all there already (`portcheck`, which now counts promoted methods, is silent for every one of them). Making `TCPConn` embed `conn` would turn the methods `TCPConn.Read` and the others, which the ledger and the routes name (`TCPConn.Read`, `net.conn.Read.Timeout` in the tags of `net`), into promoted ones whose step is `conn.Read`, which changes the routes of errors that programs and tests ask for. `std/net/PORT.md` already says that the methods call those of `conn`.
+
+**If you choose otherwise.** Each is the field written without its name and the forwarding methods removed (about 25 lines for each connection type), with the routes of the tests of `net` and the table of the ledger changed from `TCPConn.Read` to `conn.Read`.

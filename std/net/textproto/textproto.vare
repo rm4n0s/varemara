@@ -31,7 +31,6 @@ package textproto
 import (
 	"bufio"
 	"io"
-	"math"
 	"mem"
 	"net"
 )
@@ -46,16 +45,15 @@ import (
 // A Conn represents a textual network protocol connection.
 // It consists of a [Reader] and [Writer] to manage I/O
 // and a [Pipeline] to sequence concurrent requests on the connection.
-// In Go these types are embedded and carry their methods with them. Here they
-// are fields, and a method that Go's Conn has through one of them is a function
-// that passes the call on; see the documentation of those types for details.
+// These types are embedded, as in Go, and carry their methods with them; see the
+// documentation of those types for details.
 //
 // A Conn owns its two buffers. [Conn.Close] closes the connection, and
 // [Conn.Free] gives the memory back.
 type Conn struct {
-	Reader   Reader
-	Writer   Writer
-	Pipeline Pipeline
+	Reader
+	Writer
+	Pipeline
 	conn     io.ReadWriteCloser
 	dialed   net.Conn     // the connection that Dial made, or nil
 	in       bufio.Reader // what Reader reads from
@@ -131,77 +129,6 @@ func (c *Conn) Cmd(format string, args ...any) (id uint) cant {
 	fail err
 	return id
 }
-
-// ReadLine calls the method of c.Reader, and so do the nine methods below.
-func (c *Conn) ReadLine(a mem.Allocator = context.allocator) string cant {
-	return try c.Reader.ReadLine(a)
-}
-
-// ReadLineBytes calls [Reader.ReadLineBytes].
-func (c *Conn) ReadLineBytes(a mem.Allocator = context.allocator) []byte cant {
-	return try c.Reader.ReadLineBytes(a)
-}
-
-// ReadContinuedLine calls [Reader.ReadContinuedLine].
-func (c *Conn) ReadContinuedLine(a mem.Allocator = context.allocator) string cant {
-	return try c.Reader.ReadContinuedLine(a)
-}
-
-// ReadContinuedLineBytes calls [Reader.ReadContinuedLineBytes].
-func (c *Conn) ReadContinuedLineBytes(a mem.Allocator = context.allocator) []byte cant {
-	return try c.Reader.ReadContinuedLineBytes(a)
-}
-
-// ReadCodeLine calls [Reader.ReadCodeLine].
-func (c *Conn) ReadCodeLine(expectCode int, a mem.Allocator = context.allocator) (code int, message string) cant {
-	return try c.Reader.ReadCodeLine(expectCode, a)
-}
-
-// ReadResponse calls [Reader.ReadResponse].
-func (c *Conn) ReadResponse(expectCode int, a mem.Allocator = context.allocator) (code int, message string) cant {
-	return try c.Reader.ReadResponse(expectCode, a)
-}
-
-// DotReader calls [Reader.DotReader].
-func (c *Conn) DotReader() *DotReader { return c.Reader.DotReader() }
-
-// ReadDotBytes calls [Reader.ReadDotBytes].
-func (c *Conn) ReadDotBytes(a mem.Allocator = context.allocator) []byte cant {
-	return try c.Reader.ReadDotBytes(a)
-}
-
-// ReadDotLines calls [Reader.ReadDotLines].
-func (c *Conn) ReadDotLines(a mem.Allocator = context.allocator) []string cant {
-	return try c.Reader.ReadDotLines(a)
-}
-
-// ReadMIMEHeader calls [Reader.ReadMIMEHeader].
-func (c *Conn) ReadMIMEHeader(a mem.Allocator = context.allocator, maxMemory int64 = math.MaxInt64, maxHeaders int64 = math.MaxInt64) MIMEHeader cant {
-	return try c.Reader.ReadMIMEHeader(a, maxMemory, maxHeaders)
-}
-
-// PrintfLine calls [Writer.PrintfLine].
-func (c *Conn) PrintfLine(format string, args ...any) cant {
-	try c.Writer.PrintfLine(format, args...)
-}
-
-// DotWriter calls [Writer.DotWriter].
-func (c *Conn) DotWriter() *DotWriter { return c.Writer.DotWriter() }
-
-// Next calls [Pipeline.Next].
-func (c *Conn) Next() uint { return c.Pipeline.Next() }
-
-// StartRequest calls [Pipeline.StartRequest].
-func (c *Conn) StartRequest(id uint) { c.Pipeline.StartRequest(id) }
-
-// EndRequest calls [Pipeline.EndRequest].
-func (c *Conn) EndRequest(id uint) { c.Pipeline.EndRequest(id) }
-
-// StartResponse calls [Pipeline.StartResponse].
-func (c *Conn) StartResponse(id uint) { c.Pipeline.StartResponse(id) }
-
-// EndResponse calls [Pipeline.EndResponse].
-func (c *Conn) EndResponse(id uint) { c.Pipeline.EndResponse(id) }
 
 // TrimString returns s without leading and trailing ASCII space.
 // The result is a part of s.

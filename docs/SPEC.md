@@ -2688,6 +2688,8 @@ func show() {
 - In a route the step is the method of the embedded type, `Counter.Add`; the small function that the compiler writes so that `*Meter` fits an interface is no step.
 - The description of a struct (§21) says which fields are embedded (step 38.3). `fmt` prints them as Go does, by the name of their type: the exported fields of an embedded field that is not exported are handed to the methods that print, as reflect has it, where those of a field that is not embedded are not. `encoding/json` treats them by Go's rules, which it could not before: the fields of an embedded struct are fields of the struct that holds it, with Go's rules for names that two have, for tags, for embedded pointers and for types that are no struct.
 
+- The library has the embedded fields that Go's exported types have (step 38.4): `bufio.ReadWriter` (`*Reader`, `*Writer`), `archive/zip` (`File` has `FileHeader`, `ReadCloser` has `*Reader`), `compress/gzip` (`Reader` and `Writer` have `Header`), `crypto/ecdsa` (`PublicKey` has `elliptic.Curve`, `PrivateKey` has `PublicKey`), `crypto/rsa` (`PrivateKey` has `PublicKey`), `net/textproto` (`Conn` has `Reader`, `Writer` and `Pipeline`) and `net/http/internal` (`FlushAfterChunkWriter` has `*bufio.Writer`), so a program written for Go's API fits and `portcheck` counts a method that Go's type has through an embedded field as the port's when its type has it the same way (§17.1). A program that named the field of an earlier version builds as before: the embedded field has that name. An embedding inside a package, or of a type that is not exported and has no method that the outer type lacks, stays as the port wrote it.
+
 ### 24.4 Tags of a build
 ```go
 //vare:build linux && (amd64 || arm64) && !tiny

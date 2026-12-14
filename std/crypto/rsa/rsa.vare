@@ -119,7 +119,7 @@ type OAEPOptions struct {
 //	priv.Precompute()
 //	try priv.Validate()
 type PrivateKey struct {
-	PublicKey PublicKey        // public part.
+	PublicKey                  // public part.
 	D         big.Int          // private exponent
 	Primes    [dynamic]big.Int // prime factors of N, has >= 2 elements.
 
@@ -139,9 +139,6 @@ func (priv *PrivateKey) Free() {
 	free(priv.Primes)
 	priv.Precomputed.Free()
 }
-
-// Size returns the modulus size in bytes, as [PublicKey.Size].
-func (priv *PrivateKey) Size() int { return priv.PublicKey.Size() }
 
 // Public returns the public key corresponding to priv: a *PublicKey that is a part
 // of priv and is freed with it.

@@ -442,3 +442,32 @@ func TestTemp(t *testing.T) {
 	}
 }
 
+
+// TestEmbeddedPublicKey (step 38.4): a PrivateKey embeds its PublicKey, as in Go.
+// N, E and the methods of the public key are the private key's, and the field is
+// still named by its type.
+func TestEmbeddedPublicKey(t *testing.T) {
+	k := test2048.key()
+	defer k.Free()
+	if k.N.BitLen() != 2048 || k.N.Cmp(&k.PublicKey.N) != 0 || k.E != k.PublicKey.E || k.E != 65537 {
+		t.Errorf("the numbers of the key: %d bits, E %d and %d", k.N.BitLen(), k.E, k.PublicKey.E)
+	}
+	if k.Size() != 256 || k.Size() != k.PublicKey.Size() {
+		t.Errorf("Size() is %d, of the public key %d", k.Size(), k.PublicKey.Size())
+	}
+	// Free and Equal are the private key's own, and not the public key's.
+	if !k.Equal(&k) || k.PublicKey.Equal(&k) {
+		t.Errorf("Equal: %v and %v", k.Equal(&k), k.PublicKey.Equal(&k))
+	}
+	// The public part is the embedded field; the same one that Public returns.
+	pub, ok := k.Public().(*PublicKey)
+	if !ok || pub.N.Cmp(&k.N) != 0 {
+		t.Errorf("Public() is %v", k.Public())
+	}
+	// A key made by a literal that names the field.
+	var made PrivateKey
+	made.PublicKey = PublicKey{E: 3}
+	if made.E != 3 {
+		t.Errorf("E of a key whose PublicKey was set: %d", made.E)
+	}
+}

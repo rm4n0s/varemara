@@ -30,13 +30,12 @@ The padding of PKCS #1 v1.5 is looked at with the functions of `crypto/subtle`. 
 | Go | Here | Why |
 |---|---|---|
 | `PublicKey{N *big.Int; E int}` | `PublicKey{N big.Int; E int}` with `Free()` | a key owns its numbers, as a `big.Int` owns its words. A number that is 0 stands for Go's nil |
-| `PrivateKey` with an embedded `PublicKey`, `D *big.Int`, `Primes []*big.Int` | a field `PublicKey`, `D big.Int`, `Primes [dynamic]big.Int`, with `Free()` | there is no embedding: `priv.N` is `priv.PublicKey.N`. The array holds its allocator, so `Free` needs none |
+| `PrivateKey` with an embedded `PublicKey`, `D *big.Int`, `Primes []*big.Int` | the embedded `PublicKey` (step 38.4), `D big.Int`, `Primes [dynamic]big.Int`, with `Free()` | `priv.N`, `priv.E` and `priv.Size()` are the public key's, as in Go; `priv.PublicKey.N` of an earlier version builds as it was. The array holds its allocator, so `Free` needs none |
 | `PrecomputedValues`, `CRTValue` with `*big.Int` | with `big.Int`, and `Free()` | the same; `PrivateKey.Free` frees them |
 | `GenerateKey(random io.Reader, bits int) (*PrivateKey, error)`, `GenerateMultiPrimeKey(...)` | `(_ io.Reader, bits int, a mem.Allocator = context.allocator) PrivateKey cant` | a value whose address is a `crypto.Signer`; its numbers are new memory |
 | `func (priv *PrivateKey) Precompute()` | `func (priv *PrivateKey) Precompute(a mem.Allocator = context.allocator)` | new memory |
 | `SignPSS`, `SignPKCS1v15`, `EncryptOAEP`, `EncryptOAEPWithOptions`, `EncryptPKCS1v15`, `DecryptOAEP`, `DecryptPKCS1v15`, `PrivateKey.Sign`, `PrivateKey.Decrypt` return `([]byte, error)` | `[]byte cant`, with `a` as the last parameter | new memory |
 | `VerifyPSS`, `VerifyPKCS1v15`, `DecryptPKCS1v15SessionKey`, `PrivateKey.Validate` return `error` | `cant` | SPEC §17.1 |
-| | `func (priv *PrivateKey) Size() int` | Go has it through the embedded key |
 
 - **The reader of `GenerateKey`, `GenerateMultiPrimeKey` and `EncryptPKCS1v15` is ignored**, and the bytes of the system are used, as in Go since 1.26. Go has a setting of the environment that brings the old behavior back; it is not here. `SignPSS`, `EncryptOAEP` and a session key in `PrivateKey.Decrypt` read from the reader that they are given, as in Go.
 - **Keys of less than 1024 bits are refused**, as in Go, and a program cannot turn that off: Go's `GODEBUG=rsa1024min=0` is only the variable `TestingOnlySmallKeys` of `crypto/internal/rsa`, for the tests of the library.
@@ -104,4 +103,4 @@ No function of the package is a loop over much data: see `std/crypto/internal/bi
 - **Smaller than in Go**, since the arithmetic is no assembly yet: `TestKeyGeneration` ends at 1024 bits and not 4096, `TestEverything` takes 31 sizes between 32 and 560 bits and not all 529 (and the keys of 1024 and 2048 bits, as Go does when it is told to be short), `TestTinyKeyGeneration` makes 200 keys and not 10,000, the tests of three and more primes have the sizes of Go's short run, `TestNotPrecomputed` has the key of 1024 bits, and `TestEncryptPKCS1v15` nine texts.
 - A nil number is no case of its own in `TestModifiedPrivateKey`: it is the number 0.
 
-Added in `varemara_test.vare`: `TestSignMessage` (of Go's package `crypto`, whose tests cannot import this one here), a test of every tag by its route, the two that compare the errors, `TestWrongExponent`, `TestMultiPrimeValues`, `TestMemory`, `TestTemp`.
+Added in `varemara_test.vare`: `TestSignMessage` (of Go's package `crypto`, whose tests cannot import this one here), a test of every tag by its route, the two that compare the errors, `TestWrongExponent`, `TestMultiPrimeValues`, `TestMemory`, `TestTemp` and `TestEmbeddedPublicKey` (step 38.4: `N`, `E` and `Size` through the embedded `PublicKey`).

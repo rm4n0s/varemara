@@ -39,6 +39,7 @@ Read this whole file before you write Varemara. The language looks like Go, and 
 | `clear(m)` to let go of a map or a slice | `clear` only empties a map and zeroes a slice or a dynamic array, and frees nothing: `free` it, as before. `min` and `max` are Go's |
 | `func init() { ... }` that stops the program with `log.Fatal` when it fails | `init` is Go's, with several to a package, and has no `cant`: it handles an error itself, and a `panic` in it ends the program. Nothing calls it or names it; in a route it is the step `init` |
 | `c.Add(2)` for a method of the embedded type `Counter` of `c` | the same: the fields and the methods of an embedded type are found by depth as in Go, `*Meter` satisfies the interfaces that `Counter` does, and in a route the step is `Counter.Add`; `fmt` and `encoding/json` treat embedded fields as Go's do |
+| `rw.ReadString('\n')` for a `bufio.ReadWriter`, `zr.Name` for a `gzip.Reader`, `priv.N` for an `rsa.PrivateKey`, `conn.ReadLine()` for a `textproto.Conn` | the same: the library's exported types embed what Go's do (`*Reader` and `*Writer`, `Header`, `PublicKey`, `Reader`, `Writer` and `Pipeline`), and `zr.Header.Name` is the same field |
 
 ## 3. Memory
 

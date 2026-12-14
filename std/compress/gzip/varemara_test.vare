@@ -414,3 +414,42 @@ func TestZeroWriter(t *testing.T) {
 		t.Errorf("%d blocks are in use after Close", n)
 	}
 }
+
+// TestEmbeddedHeader (step 38.4): the Header of a Reader and of a Writer is an
+// embedded field, as in Go. Its fields are the ones of the Reader and of the
+// Writer, and the field still has the name of its type.
+func TestEmbeddedHeader(t *testing.T) {
+	var b bytes.Buffer
+	defer b.Free()
+	w := NewWriter(&b)
+	w.Name = "a.txt"
+	w.Comment = "c"
+	w.OS = 3
+	if w.Header.Name != "a.txt" || w.Header.Comment != "c" || w.Header.OS != 3 {
+		t.Errorf("the fields of the Writer are not those of its Header: %v", w.Header)
+	}
+	w.Header.ModTime = time.Unix(1234567890, 0)
+	if !w.ModTime.Equal(time.Unix(1234567890, 0)) {
+		t.Errorf("ModTime of the Writer: %v", w.ModTime)
+	}
+	_, _ = w.Write(bytesOf("hello"))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewReader(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	if r.Name != "a.txt" || r.Comment != "c" || r.OS != 3 || r.ModTime.Unix() != 1234567890 {
+		t.Errorf("the header that the Reader read: %q %q %d %v", r.Name, r.Comment, r.OS, r.ModTime)
+	}
+	if r.Name != r.Header.Name || r.Comment != r.Header.Comment || r.OS != r.Header.OS {
+		t.Errorf("the fields of the Reader are not those of its Header")
+	}
+	// A Header is a value of the field's type.
+	var h Header = r.Header
+	if h.Name != "a.txt" {
+		t.Errorf("the Header of the Reader: %q", h.Name)
+	}
+}

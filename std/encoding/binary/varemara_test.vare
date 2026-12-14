@@ -257,3 +257,65 @@ func TestReadVarintFails(t *testing.T) {
 		t.Errorf("x = %d", x)
 	}
 }
+
+// An embedded struct whose type is not exported: its exported fields are fields of
+// the outer struct as far as a program can set them, and Go reads into them
+// (reflect marks the embedded field read-only but not the fields in it). A field
+// of it that is not exported is as unexported as any other.
+type header struct {
+	Tag  uint16
+	Size uint16
+}
+
+type withHeader struct {
+	header
+	Body [2]uint8
+}
+
+type deeper struct {
+	withHeader
+	Last int8
+}
+
+// TestEmbeddedUnexported (step 38.4, question 304): Read goes into the fields of an
+// embedded struct that is not exported, as Go's does, and Write and Size count it.
+func TestEmbeddedUnexported(t *testing.T) {
+	want := deeper{withHeader{header{0x0102, 0x0304}, [2]uint8{5, 6}}, -7}
+	var buf bytes.Buffer
+	defer buf.Free()
+	if err := Write(&buf, LittleEndian, &want); err != nil {
+		t.Fatal(err)
+	}
+	if got := Size(&want); got != 7 || buf.Len() != 7 {
+		t.Errorf("Size = %d, wrote %d bytes, want 7", got, buf.Len())
+	}
+	if got := buf.String(); got != "\x02\x01\x04\x03\x05\x06\xf9" {
+		t.Errorf("wrote %q", got)
+	}
+	for _, name := range []string{"Read", "Decode"} {
+		var got deeper
+		var err error
+		switch name {
+		case "Read":
+			r := bytes.NewReader(buf.Bytes())
+			err = Read(&r, LittleEndian, &got)
+		case "Decode":
+			_, err = Decode(buf.Bytes(), LittleEndian, &got)
+		}
+		if err != nil || got != want || got.Tag != 0x0102 || got.header.Size != 0x0304 {
+			t.Errorf("%s: %+v, %v; want %+v", name, got, err, want)
+		}
+	}
+	// And a slice of them.
+	var sb bytes.Buffer
+	defer sb.Free()
+	in := []withHeader{want.withHeader, {header{0xf906, 1}, [2]uint8{0, 0}}}
+	if err := Write(&sb, LittleEndian, in); err != nil {
+		t.Fatal(err)
+	}
+	two := make([]withHeader, 2, context.temp)
+	r := bytes.NewReader(sb.Bytes())
+	if err := Read(&r, LittleEndian, two); err != nil || two[0] != in[0] || two[1] != in[1] {
+		t.Errorf("a slice: %+v, %v", two, err)
+	}
+}

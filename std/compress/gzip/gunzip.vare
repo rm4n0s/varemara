@@ -67,10 +67,10 @@ type Header struct {
 // from NewReader, or from Reset, until Close. A copy of it is another name
 // for the same reader, of which one is closed.
 type Reader struct {
-	// Header is valid after NewReader or Reader.Reset. In Go it is an embedded
-	// field. Its strings and its Extra are memory of the Reader, until the
-	// next Reset or Close.
-	Header Header
+	// Header is valid after NewReader or Reader.Reset. It is an embedded
+	// field, as in Go. Its strings and its Extra are memory of the Reader, until
+	// the next Reset or Close.
+	Header
 
 	r            flate.Reader
 	rBuf         *bufio.Reader // made if provided io.Reader does not implement io.ByteReader

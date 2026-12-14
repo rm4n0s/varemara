@@ -40,8 +40,9 @@ import (
 // It is a value without memory of its own. The zero value is no key: nothing
 // verifies with it.
 type PublicKey struct {
-	// Curve is the curve of the key. A program reads it.
-	Curve elliptic.Curve
+	// The curve of the key, which a program reads: an embedded field, as in Go.
+	// A key has its Params through it.
+	elliptic.Curve
 
 	fips ecdsa.PublicKey // uncompressed
 }
@@ -141,9 +142,9 @@ func (pub *PublicKey) Bytes(a mem.Allocator = context.allocator) []byte cant NoK
 //
 // It is a value without memory of its own. The zero value is no key.
 type PrivateKey struct {
-	// PublicKey is the public part, which is also what [PrivateKey.Public] points
-	// to.
-	PublicKey PublicKey
+	// The public part, which is also what [PrivateKey.Public] points to: an
+	// embedded field, as in Go.
+	PublicKey
 
 	fips ecdsa.PrivateKey
 }

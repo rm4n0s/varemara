@@ -252,3 +252,40 @@ func TestMemory(t *testing.T) {
 		t.Errorf("%d bytes of context.temp", n)
 	}
 }
+
+// TestEmbeddedFields (step 38.4): a PublicKey embeds its elliptic.Curve and a
+// PrivateKey its PublicKey, as in Go. The curve and its Params are the key's,
+// and the fields are still named by their types.
+func TestEmbeddedFields(t *testing.T) {
+	for _, c := range []struct {
+		curve elliptic.Curve
+		name  string
+		bits  int
+	}{
+		{elliptic.P224(), "P-224", 224}, {elliptic.P256(), "P-256", 256},
+		{elliptic.P384(), "P-384", 384}, {elliptic.P521(), "P-521", 521},
+	} {
+		priv := newKey(t, c.curve)
+		pub := priv.PublicKey
+		if pub.Curve != c.curve || priv.Curve != c.curve {
+			t.Errorf("%s: the curve of the keys: %v and %v", c.name, pub.Curve, priv.Curve)
+		}
+		if p := pub.Params(); p.Name != c.name || p.BitSize != c.bits {
+			t.Errorf("%s: pub.Params() is %s, %d", c.name, p.Name, p.BitSize)
+		}
+		if p := priv.Params(); p != c.curve.Params() || priv.PublicKey.Params() != p {
+			t.Errorf("%s: priv.Params() is not the params of the curve", c.name)
+		}
+		// The key that was parsed has the same fields.
+		raw, err := pub.Bytes(context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := ParseUncompressedPublicKey(c.curve, raw)
+		if err != nil || back.Curve != c.curve || back.Params().Name != c.name {
+			t.Errorf("%s: the key that was read: %v", c.name, err)
+		}
+		var _ elliptic.Curve = pub
+		var _ elliptic.Curve = priv
+	}
+}

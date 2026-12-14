@@ -16,7 +16,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `func SliceStable(x any, less func(i, j int) bool)` | `func SliceStable[S ~[]E, E any](x S, less func(i, j int) bool)` | the same |
 | `func SliceIsSorted(x any, less func(i, j int) bool) bool` | `func SliceIsSorted[S ~[]E, E any](x S, less func(i, j int) bool) bool` | the same; only the length of `x` is read |
 | `func Reverse(data Interface) Interface`, which returns `&reverse{data}` | `func Reverse(data Interface) reverse` | the value is returned, and nothing is allocated. `sort.Sort(sort.Reverse(data))` is written as in Go: the value is put into the interface in the function that calls `Sort`, and lives there (SPEC §5.1). The type is not exported, as in Go, where it hides behind the interface |
-| `type reverse struct { Interface }`, with the methods `Len` and `Swap` of the embedded field | `type reverse struct { data Interface }`, with `Len` and `Swap` written out | Varemara has no embedded fields |
+| `type reverse struct { Interface }`, with the methods `Len` and `Swap` of the embedded field | `type reverse struct { data Interface }`, with `Len` and `Swap` written out | the embedding is inside the package: the type is not exported and stays as it was written (step 38.4) |
 
 `zsortinterface.vare` and `zsortfunc.vare` are Go's files with the line of the port. Go generates them, and the two files of `slices`, from `gen_sort_variants.go`.
 

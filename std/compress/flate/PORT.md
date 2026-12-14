@@ -27,7 +27,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 - **The overflow links of a `huffmanDecoder` are one block**, which the next table uses again. In Go every link table is a slice of its own, made anew for every block of the input.
 - The tables of the fixed code are variables of the package, filled at their first use with a `sync.Once`; Go takes three of the four from the heap.
 - There is no `goto` in Varemara: the `goto emitRemainder` of the levels 1 to 6 is a `break` out of the loop, the `goto next` of `findMatch` a condition, and the two labels of `huffmanBlock` the two halves of one loop.
-- There are no embedded fields: the `fastGen` of an encoder is its field `gen`, the `compressionLevel` of a `compressor` its field `lv`. `getFastGen`, which Go's tests ask for, is a method of the interface `fastEnc`.
+- The embedded fields are inside the package and stay as they were written (step 38.4): the `fastGen` of an encoder is its field `gen`, the `compressionLevel` of a `compressor` its field `lv`. `getFastGen`, which Go's tests ask for, is a method of the interface `fastEnc`.
 - `reg8SizeMask64`, the constant of the two `regmask` files, is written where it is used, as 63. A shift by 64 or more is defined in Varemara.
 
 ## Left out

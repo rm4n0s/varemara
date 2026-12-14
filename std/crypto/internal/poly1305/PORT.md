@@ -13,7 +13,7 @@ Numbers of 64 bits with `bits.Mul64` and `bits.Add64`, which have no branch. The
 ## Changed
 
 - `New` returns a `MAC`, a value. `MAC.Write` returns nothing, and `MAC.Sum` writes to an array of the caller, where Go appends.
-- `mac` is the field of `MAC` that Go embeds, since no file chooses it by the processor.
+- `mac` is the field of `MAC` that Go embeds, since no file chooses it by the processor. The embedded type is not exported and has no exported method that `MAC` lacks, so the field stays as it was written (step 38.4).
 - `macGeneric.write` calls `update`, as `mac.Write` of Go's `sum_asm.go` does, where Go's generic code calls `updateGeneric`.
 
 ## Left out

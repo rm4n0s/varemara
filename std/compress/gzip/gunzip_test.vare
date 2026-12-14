@@ -423,8 +423,8 @@ func TestDecompressor(t *testing.T) {
 			continue
 		}
 		defer func() { _ = r2.Close() }()
-		if tt.name != r2.Header.Name {
-			t.Errorf("%s: got name %s", tt.desc, r2.Header.Name)
+		if tt.name != r2.Name {
+			t.Errorf("%s: got name %s", tt.desc, r2.Name)
 		}
 		b.Reset()
 		n, err := io.Copy(&b, &r2)
@@ -443,8 +443,8 @@ func TestDecompressor(t *testing.T) {
 			t.Errorf("%s: Reset: %s", tt.desc, err)
 			continue
 		}
-		if tt.name != r1.Header.Name {
-			t.Errorf("%s: got name %s", tt.desc, r1.Header.Name)
+		if tt.name != r1.Name {
+			t.Errorf("%s: got name %s", tt.desc, r1.Name)
 		}
 		b.Reset()
 		n, err = io.Copy(&b, &r1)

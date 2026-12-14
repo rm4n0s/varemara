@@ -69,20 +69,22 @@ type Reader struct {
 }
 
 // A ReadCloser is a [Reader] that must be closed when no longer needed.
+//
+// The Reader is an embedded field, as in Go; here it is a pointer, since a
+// Reader is memory of an allocator.
 type ReadCloser struct {
-	// Reader is the archive: an embedded field in Go.
-	Reader *Reader
+	*Reader
 	f      os.File
 	name   string // of f
 	alloc  mem.Allocator
 }
 
 // A File is a single file in a ZIP archive.
-// The file information is in the field FileHeader, which is an embedded one in
-// Go.
+// The file information is in the embedded [FileHeader].
 // The file content can be accessed by calling [File.Open].
 type File struct {
-	FileHeader   FileHeader
+	FileHeader
+
 	zip          *Reader
 	zipr         io.ReaderAt
 	headerOffset int64 // includes overall ZIP archive baseOffset
@@ -267,11 +269,10 @@ func (rc *ReadCloser) Close() cant {
 	fail err
 }
 
-// Open opens the named file in the ZIP archive, as [Reader.Open]: a ReadCloser
-// is an [fs.FS].
-func (rc *ReadCloser) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
-	return try rc.Reader.Open(name, a)
-}
+// Free gives the memory of the ReadCloser back as [ReadCloser.Close] does,
+// and ignores what Close reports. It is here and not in Go: without it the
+// ReadCloser would have the Free of its Reader, which gives half of it back.
+func (rc *ReadCloser) Free() { _ = rc.Close() }
 
 // DataOffset returns the offset of the file's possibly-compressed
 // data, relative to the beginning of the zip file.

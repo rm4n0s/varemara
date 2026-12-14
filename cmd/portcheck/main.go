@@ -12,6 +12,10 @@
 //   - every exported name of Go that is neither in the Varemara package
 //     nor named in its PORT.md: a function, a type, a constant, a
 //     variable, and a method of an exported type as Type.Method;
+//     A method that an exported struct type has through an embedded field
+//     is a method of the type (step 38.4), and the port has it when its
+//     type has it written out, or embeds the same field and the type of
+//     the field has it (embed.go);
 //   - every function whose Go version returns a string, a slice or a map
 //     and whose Varemara version returns one too, has no parameter of
 //     the type mem.Allocator, and has no line in PORT.md that names it
@@ -58,9 +62,6 @@ import (
 	"flag"
 	"fmt"
 	goast "go/ast"
-	"go/build"
-	goparser "go/parser"
-	gotoken "go/token"
 	"io"
 	"os"
 	"path/filepath"
@@ -121,6 +122,7 @@ type name struct {
 	allocates string // for a function: what it returns that is new memory in Go ("a string", "a slice", "a map"), or ""
 	allocator bool   // for a function of Varemara: it has a parameter of the type mem.Allocator
 	variadic  bool   // for a function of Varemara: its last parameter is "...T"
+	via       string // for a method that Go's type has through an embedded field: the field
 }
 
 // check does the work of the command: it returns exitFindings when it
@@ -159,14 +161,14 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	var goNames map[string]name
 	if !own {
-		if goNames, err = goPackage(goPath(*goDir, path), buildTags); err != nil {
+		if goNames, err = goPackage(*goDir, goPath(*goDir, path), buildTags); err != nil {
 			return exitError, err
 		}
 	}
 	dir := filepath.Join(*stdDir, filepath.FromSlash(path))
 	set := source.NewSet()
 	var diags source.Diagnostics
-	names, unnamed, err := varePackage(dir, set, &diags)
+	names, unnamed, types, err := varePackage(dir, set, &diags)
 	if err != nil {
 		return exitError, err
 	}
@@ -195,6 +197,10 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 	for _, n := range sorted {
 		g := goNames[n]
 		v, ported := names[n]
+		if !ported && g.via != "" {
+			typ, method, _ := strings.Cut(n, ".")
+			ported = vareHasPromoted(types, typ, method, g.via)
+		}
 		if !ported {
 			if !named(port, n) && !typeLeftOut(port, n, names) {
 				missing++
@@ -321,71 +327,6 @@ func exported(n string) bool {
 	return unicode.IsUpper(r)
 }
 
-// goPackage returns the exported names of the Go package in dir: of the
-// files that a build for linux and amd64 without cgo has, with the
-// build tags given and none of the toolchain that runs the command (an
-// experiment that is on by default would choose other files), without
-// the tests.
-func goPackage(dir string, tags []string) (map[string]name, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, errors.NewErr(tagGoPackageReadFailed, err).SetMetadata("dir", dir)
-	}
-	ctx := build.Default
-	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = "linux", "amd64", false
-	ctx.ToolTags, ctx.BuildTags = nil, tags
-	names := map[string]name{}
-	fset := gotoken.NewFileSet()
-	files := 0
-	for _, entry := range entries {
-		file := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
-			continue
-		}
-		if ok, err := ctx.MatchFile(dir, file); err != nil {
-			return nil, errors.NewErr(tagGoPackageReadFailed, err).SetMetadata("dir", dir, "file", file)
-		} else if !ok {
-			continue
-		}
-		tree, err := goparser.ParseFile(fset, filepath.Join(dir, file), nil, goparser.SkipObjectResolution)
-		if err != nil {
-			return nil, errors.NewErr(tagGoPackageReadFailed, err).SetMetadata("dir", dir, "file", file)
-		}
-		files++
-		for _, decl := range tree.Decls {
-			switch d := decl.(type) {
-			case *goast.FuncDecl:
-				n := d.Name.Name
-				if d.Recv != nil && len(d.Recv.List) == 1 {
-					n = goReceiver(d.Recv.List[0].Type) + "." + n
-				}
-				if allExported(n) {
-					names[n] = name{allocates: goAllocates(d.Type)}
-				}
-			case *goast.GenDecl:
-				for _, spec := range d.Specs {
-					switch s := spec.(type) {
-					case *goast.TypeSpec:
-						if exported(s.Name.Name) {
-							names[s.Name.Name] = name{}
-						}
-					case *goast.ValueSpec:
-						for _, id := range s.Names {
-							if exported(id.Name) {
-								names[id.Name] = name{}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	if files == 0 {
-		return nil, errors.New(tagGoPackageReadFailed, "the directory has no Go file of the package", "dir", dir)
-	}
-	return names, nil
-}
-
 // allExported reports whether every part of "Func" or "Type.Method" is
 // exported.
 func allExported(n string) bool {
@@ -444,12 +385,13 @@ func goAllocates(typ *goast.FuncType) string {
 // dir, without its test files, and the files of the package, its test
 // files included, that have the copyright comment of Go and do not name
 // what they were ported from.
-func varePackage(dir string, set *source.Set, diags *source.Diagnostics) (map[string]name, []string, error) {
+func varePackage(dir string, set *source.Set, diags *source.Diagnostics) (map[string]name, []string, map[string]*vareType, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, nil, errors.NewErr(tagPackageReadFailed, err).SetMetadata("dir", dir)
+		return nil, nil, nil, errors.NewErr(tagPackageReadFailed, err).SetMetadata("dir", dir)
 	}
 	names := map[string]name{}
+	types := map[string]*vareType{}
 	var unnamed []string
 	files := 0
 	for _, entry := range entries {
@@ -459,7 +401,7 @@ func varePackage(dir string, set *source.Set, diags *source.Diagnostics) (map[st
 		}
 		src, err := source.ReadFile(filepath.Join(dir, file))
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if !ported(src.Content) {
 			unnamed = append(unnamed, src.Name)
@@ -481,7 +423,9 @@ func varePackage(dir string, set *source.Set, diags *source.Diagnostics) (map[st
 				}
 				n := d.Name.Name
 				if d.Recv != nil && len(d.Recv.List) == 1 {
-					n = vareReceiver(d.Recv.List[0].Type) + "." + n
+					recv := vareReceiver(d.Recv.List[0].Type)
+					vareTyp(types, recv).methods[n] = true
+					n = recv + "." + n
 				}
 				if allExported(n) {
 					names[n] = vareFunc(d.Type)
@@ -493,6 +437,9 @@ func varePackage(dir string, set *source.Set, diags *source.Diagnostics) (map[st
 				for _, spec := range d.Specs {
 					switch s := spec.(type) {
 					case *ast.TypeSpec:
+						if s.Name != nil {
+							vareAddType(types, s.Name.Name, s.Type)
+						}
 						if s.Name != nil && exported(s.Name.Name) {
 							names[s.Name.Name] = name{}
 						}
@@ -508,9 +455,9 @@ func varePackage(dir string, set *source.Set, diags *source.Diagnostics) (map[st
 		}
 	}
 	if files == 0 {
-		return nil, nil, errors.New(tagPackageReadFailed, "the directory has no file of Varemara", "dir", dir)
+		return nil, nil, nil, errors.New(tagPackageReadFailed, "the directory has no file of Varemara", "dir", dir)
 	}
-	return names, unnamed, nil
+	return names, unnamed, types, nil
 }
 
 // vareReceiver returns the name of the type of a receiver: T, *T, T[K].

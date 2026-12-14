@@ -1121,14 +1121,13 @@ func (b *Writer) ReadFrom(r io.Reader) (n int64) cant ShortWrite, NoProgress {
 // ReadWriter stores pointers to a [Reader] and a [Writer].
 // It implements [io.ReadWriter].
 //
-// In Go the two are embedded fields, and the ReadWriter has their methods.
-// Here they are fields of those names, and the methods that Go's
-// ReadWriter has are written out below: all but Size, Reset and Buffered,
-// which both have, so that Go's has none of them either. A ReadWriter owns
-// nothing: the Reader and the Writer are freed by whoever made them.
+// The two are embedded fields, as in Go, and the ReadWriter has their
+// methods: all but Size, Reset, Buffered and Free, which both have, so that
+// it has none of them. A ReadWriter owns nothing: the Reader and the Writer
+// are freed by whoever made them.
 type ReadWriter struct {
-	Reader *Reader
-	Writer *Writer
+	*Reader
+	*Writer
 }
 
 // NewReadWriter returns a new [ReadWriter] that dispatches to r and w.
@@ -1136,63 +1135,3 @@ type ReadWriter struct {
 func NewReadWriter(r *Reader, w *Writer) ReadWriter {
 	return ReadWriter{r, w}
 }
-
-// Peek is [Reader.Peek] of rw.Reader.
-func (rw *ReadWriter) Peek(n int) []byte cant { return try rw.Reader.Peek(n) }
-
-// Discard is [Reader.Discard] of rw.Reader.
-func (rw *ReadWriter) Discard(n int) int cant { return try rw.Reader.Discard(n) }
-
-// Read is [Reader.Read] of rw.Reader.
-func (rw *ReadWriter) Read(p []byte) int cant { return try rw.Reader.Read(p) }
-
-// ReadByte is [Reader.ReadByte] of rw.Reader.
-func (rw *ReadWriter) ReadByte() byte cant { return try rw.Reader.ReadByte() }
-
-// UnreadByte is [Reader.UnreadByte] of rw.Reader.
-func (rw *ReadWriter) UnreadByte() cant { try rw.Reader.UnreadByte() }
-
-// ReadRune is [Reader.ReadRune] of rw.Reader.
-func (rw *ReadWriter) ReadRune() (r rune, size int) cant { return try rw.Reader.ReadRune() }
-
-// UnreadRune is [Reader.UnreadRune] of rw.Reader.
-func (rw *ReadWriter) UnreadRune() cant { try rw.Reader.UnreadRune() }
-
-// ReadSlice is [Reader.ReadSlice] of rw.Reader.
-func (rw *ReadWriter) ReadSlice(delim byte) []byte cant { return try rw.Reader.ReadSlice(delim) }
-
-// ReadLine is [Reader.ReadLine] of rw.Reader.
-func (rw *ReadWriter) ReadLine() (line []byte, isPrefix bool) cant { return try rw.Reader.ReadLine() }
-
-// ReadBytes is [Reader.ReadBytes] of rw.Reader.
-func (rw *ReadWriter) ReadBytes(delim byte, a mem.Allocator = context.allocator) []byte cant { return try rw.Reader.ReadBytes(delim, a) }
-
-// ReadString is [Reader.ReadString] of rw.Reader.
-func (rw *ReadWriter) ReadString(delim byte, a mem.Allocator = context.allocator) string cant { return try rw.Reader.ReadString(delim, a) }
-
-// WriteTo is [Reader.WriteTo] of rw.Reader.
-func (rw *ReadWriter) WriteTo(w io.Writer) int64 cant { return try rw.Reader.WriteTo(w) }
-
-// Flush is [Writer.Flush] of rw.Writer.
-func (rw *ReadWriter) Flush() cant { try rw.Writer.Flush() }
-
-// Available is [Writer.Available] of rw.Writer.
-func (rw *ReadWriter) Available() int { return rw.Writer.Available() }
-
-// AvailableBuffer is [Writer.AvailableBuffer] of rw.Writer.
-func (rw *ReadWriter) AvailableBuffer() []byte { return rw.Writer.AvailableBuffer() }
-
-// Write is [Writer.Write] of rw.Writer.
-func (rw *ReadWriter) Write(p []byte) int cant { return try rw.Writer.Write(p) }
-
-// WriteByte is [Writer.WriteByte] of rw.Writer.
-func (rw *ReadWriter) WriteByte(c byte) cant { try rw.Writer.WriteByte(c) }
-
-// WriteRune is [Writer.WriteRune] of rw.Writer.
-func (rw *ReadWriter) WriteRune(r rune) int cant { return try rw.Writer.WriteRune(r) }
-
-// WriteString is [Writer.WriteString] of rw.Writer.
-func (rw *ReadWriter) WriteString(s string) int cant { return try rw.Writer.WriteString(s) }
-
-// ReadFrom is [Writer.ReadFrom] of rw.Writer.
-func (rw *ReadWriter) ReadFrom(r io.Reader) int64 cant { return try rw.Writer.ReadFrom(r) }

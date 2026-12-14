@@ -532,7 +532,10 @@ func (d *decoder) value(t *runtime.Type, p unsafe.Pointer) {
 				d.offset += sizeof(f.Typ)
 				continue
 			}
-			if f.Flags&runtime.FieldExported == 0 {
+			// An embedded struct that is not exported is read into: reflect
+			// marks the field itself read-only and not the fields in it, which
+			// stand or fall by their own names.
+			if f.Flags&runtime.FieldExported == 0 && !(f.Flags&runtime.FieldEmbedded != 0 && f.Typ.Kind == runtime.KindStruct) {
 				panic(strings.Concat(context.temp, "binary: cannot read into the field ", f.Name, " of ", t.Name, ": it is not exported"))
 			}
 			// A field of a packed struct may lie where its value cannot

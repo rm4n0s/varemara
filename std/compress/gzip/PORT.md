@@ -16,7 +16,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `func (z *Reader) Reset(r io.Reader) error` | `func (z *Reader) Reset(r io.Reader) cant EOF, UnexpectedEOF, Header` | |
 | `func NewWriter(w io.Writer) *Writer` | `func NewWriter(w io.Writer, a mem.Allocator = context.allocator) Writer` | new memory |
 | `func NewWriterLevel(w io.Writer, level int) (*Writer, error)` | `func NewWriterLevel(w io.Writer, level int, a mem.Allocator = context.allocator) Writer cant BadLevel` | the same |
-| `type Reader struct { Header; ... }`, `type Writer struct { Header; ... }` | the field `Header Header` | there are no embedded fields: `r.Header.Name` where Go has `r.Name` |
+| `type Reader struct { Header; ... }`, `type Writer struct { Header; ... }` | the same (step 38.4) | `r.Name` and `w.Name` are the fields of the embedded `Header`, as in Go; `r.Header.Name` of an earlier version builds as it was |
 
 - **`Reader` and `Writer` are values, and `Close` gives their memory back**, also when it fails, as in `compress/flate`. `Reset` after `Close` takes the memory again from the allocator of the constructor. A second `Close` does nothing. There is no `Free`.
 - **`Reset` makes a `Writer` of its zero value**, which stores without compressing, as in Go. It takes its memory from the `context.allocator` of the `Reset`.
@@ -76,7 +76,8 @@ What changed in the tests that were ported:
 
 - `TestIssue6550` copies in the thread of the test. Go's has a goroutine and a second of time to say that the copy hangs. It asks for the tag of the failure.
 - `TestCVE202230631` has 50000 streams where Go's has 4 million.
+- `gzip_test.vare` and `gunzip_test.vare` write `w.Name`, `r.Comment`, `r2.Name` as Go does (step 38.4: they said `w.Header.Name` while the `Header` was a field with a name).
 - `TestTruncatedStreams` reads once by itself before it copies.
 - `TestWriterReset` also asks for a `Reset` without a `Close` before it, `TestRoundTrip` that `Close` empties the header.
 
-Eight tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes at all 12 levels with a header that has every field, and every byte for a sentence), `TestBadLevel`, `TestWrongHeaders`, `TestWriterPassesOn` (a writer that fails at each write of a stream), `TestReaderPassesOn` (an input that fails behind every byte of a stream), `TestDamaged`, `TestZeroWriter` (a `Writer` that `NewWriter` did not make) and `TestMemory`. 22 tests in all.
+Nine tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes at all 12 levels with a header that has every field, and every byte for a sentence), `TestBadLevel`, `TestWrongHeaders`, `TestWriterPassesOn` (a writer that fails at each write of a stream), `TestReaderPassesOn` (an input that fails behind every byte of a stream), `TestDamaged`, `TestZeroWriter` (a `Writer` that `NewWriter` did not make), `TestMemory` and `TestEmbeddedHeader` (step 38.4: the fields of the embedded `Header` of a `Reader` and of a `Writer`). 23 tests in all.

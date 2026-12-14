@@ -80,7 +80,7 @@ func TestPortcheck(t *testing.T) {
 // the files of another system; what of a function is new memory, and
 // what takes an allocator.
 func TestPortcheckNames(t *testing.T) {
-	goNames, err := goPackage(filepath.Join(data, "go", "src", "fake"), nil)
+	goNames, err := goPackage(filepath.Join(data, "go", "src"), filepath.Join(data, "go", "src", "fake"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestPortcheckNames(t *testing.T) {
 	}
 
 	// A build tag adds the files that ask for it.
-	tagged, err := goPackage(filepath.Join(data, "go", "src", "fake"), []string{"experiment"})
+	tagged, err := goPackage(filepath.Join(data, "go", "src"), filepath.Join(data, "go", "src", "fake"), []string{"experiment"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestPortcheckNames(t *testing.T) {
 
 	set := source.NewSet()
 	var diags source.Diagnostics
-	names, unnamed, err := varePackage(filepath.Join(data, "std", "fake"), set, &diags)
+	names, unnamed, _, err := varePackage(filepath.Join(data, "std", "fake"), set, &diags)
 	if err != nil || diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, diags.Len())
 	}
@@ -135,6 +135,89 @@ func TestPortcheckNames(t *testing.T) {
 		} else if got != want {
 			t.Errorf("%s: %+v, want %+v", n, got, want)
 		}
+	}
+}
+
+// TestPortcheckEmbedded checks the methods that a type of Go has through an
+// embedded field (step 38.4): they are names of the type, and the port has them
+// when its type embeds the same field, or has the method written out.
+func TestPortcheckEmbedded(t *testing.T) {
+	bad := filepath.Join(data, "std-embed-bad", "embed")
+	missing := func(n string) string {
+		return "missing: " + n + " is neither in " + bad + " nor named in its PORT.md"
+	}
+	tests := []struct {
+		name     string
+		std      string
+		wantCode int
+		want     []string
+		flags    []string
+	}{
+		{"a port with the same embedded fields", "std-embed", exitOK, nil, nil},
+		{
+			"a port that lacks what Go's types have through embedded fields",
+			"std-embed-bad",
+			exitFindings,
+			[]string{
+				missing("Conn.Close"), missing("Conn.Flush"), missing("Conn.Ping"),
+				missing("Deep.Read"), missing("Deep.Write"), missing("ReadWriter.Write"), missing("Shadow.Reset"),
+			},
+			nil,
+		},
+		{"the count of a port that has them", "std-embed", exitOK, []string{"embed: 22 exported names in Go, 22 here, 0 named in PORT.md, 0 missing"}, []string{"-count"}},
+		{"the count of a port that lacks them", "std-embed-bad", exitOK, []string{"embed: 22 exported names in Go, 15 here, 0 named in PORT.md, 7 missing"}, []string{"-count"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			args := append(append([]string{"-go", data + "go/src", "-std", data + tt.std}, tt.flags...), "embed")
+			code := run(args, &stdout, &stderr)
+			if code != tt.wantCode || stderr.Len() != 0 {
+				t.Fatalf("exit code %d, want %d; stderr:\n%s", code, tt.wantCode, stderr.String())
+			}
+			want := ""
+			if len(tt.want) > 0 {
+				want = strings.Join(tt.want, "\n") + "\n"
+			}
+			if stdout.String() != want {
+				t.Errorf("output:\n%swant:\n%s", stdout.String(), want)
+			}
+		})
+	}
+}
+
+// TestGoPromotedMethods checks which methods the command gives a type of Go
+// through its embedded fields, and the field that each comes through: those of a
+// type of the package, of an interface of another package (with the interfaces
+// in it), of a type that is not exported; the nearest wins, two of one depth are
+// none, a method of the type hides the one of an embedded field.
+func TestGoPromotedMethods(t *testing.T) {
+	root := filepath.Join(data, "go", "src")
+	names, err := goPackage(root, filepath.Join(root, "embed"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{ // the method, and the field it comes through ("" for one of the type)
+		"Reader.Read": "", "Reader.Reset": "", "Writer.Write": "", "Writer.Reset": "",
+		"ReadWriter.Read": "Reader", "ReadWriter.Write": "Writer",
+		"Header.Describe": "", "Conn.Describe": "Header", "Conn.Close": "Closer", "Conn.Flush": "Closer", "Conn.Ping": "hidden",
+		"Shadow.Read": "", "Shadow.Reset": "Reader", "Deep.Read": "ReadWriter", "Deep.Write": "ReadWriter",
+	}
+	for n, via := range want {
+		got, ok := names[n]
+		if !ok {
+			t.Errorf("the Go package has no name %s", n)
+		} else if got.via != via {
+			t.Errorf("%s comes through %q, want %q", n, got.via, via)
+		}
+	}
+	for _, n := range []string{"ReadWriter.Reset", "Deep.Reset", "Conn.quiet", "Conn.Name"} {
+		if _, ok := names[n]; ok {
+			t.Errorf("the Go package has the name %s", n)
+		}
+	}
+	if len(names) != 22 {
+		t.Errorf("the Go package has %d names, want 22", len(names))
 	}
 }
 
@@ -189,9 +272,9 @@ func TestPortcheckErrors(t *testing.T) {
 		{"no package is named", []string{"-go", goSrc}, &bytes.Buffer{}, tagUsage, "check.PortcheckUsage", nil},
 		{"two packages are named", []string{"fake", "bytes"}, &bytes.Buffer{}, tagUsage, "check.PortcheckUsage", nil},
 		{"a flag that does not exist", []string{"-fix", "fake"}, &bytes.Buffer{}, tagUsage, "check.PortcheckUsage", nil},
-		{"no such Go package", []string{"-go", goSrc, "-std", data + "std", "nothing"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage.GoPackageReadFailed", map[string]any{"dir": filepath.Join(goSrc, "nothing")}},
-		{"a Go package without a file", []string{"-go", empty, "-std", data + "std", "fake"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage.GoPackageReadFailed", nil},
-		{"a Go file with a syntax error", []string{"-go", badGo, "-std", data + "std", "fake"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage.GoPackageReadFailed", map[string]any{"file": "fake.go"}},
+		{"no such Go package", []string{"-go", goSrc, "-std", data + "std", "nothing"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage->goReader.read.GoPackageReadFailed", map[string]any{"dir": filepath.Join(goSrc, "nothing")}},
+		{"a Go package without a file", []string{"-go", empty, "-std", data + "std", "fake"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage->goReader.read.GoPackageReadFailed", nil},
+		{"a Go file with a syntax error", []string{"-go", badGo, "-std", data + "std", "fake"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage->goReader.read.GoPackageReadFailed", map[string]any{"file": "fake.go"}},
 		{"no such package of Varemara", []string{"-go", goSrc, "-std", filepath.Join(empty, "none"), "fake"}, &bytes.Buffer{}, tagPackageReadFailed, "check->varePackage.PackageReadFailed", nil},
 		{"a package of Varemara without a file", []string{"-go", goSrc, "-std", empty, "fake"}, &bytes.Buffer{}, tagPackageReadFailed, "check->varePackage.PackageReadFailed", nil},
 		{"a package of Varemara with a syntax error", []string{"-go", goSrc, "-std", broken, "fake"}, &bytes.Buffer{}, tagPackageHasMistakes, "check.PackageHasMistakes", nil},
@@ -230,7 +313,7 @@ func TestPortcheckErrors(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		code := run([]string{"-go", goSrc, "-std", data + "std", "nothing"}, &stdout, &stderr)
 		if code != exitError || stdout.Len() != 0 ||
-			!strings.Contains(stderr.String(), "portcheck: ") || !strings.Contains(stderr.String(), "  route: check->goPackage.GoPackageReadFailed\n") {
+			!strings.Contains(stderr.String(), "portcheck: ") || !strings.Contains(stderr.String(), "  route: check->goPackage->goReader.read.GoPackageReadFailed\n") {
 			t.Errorf("exit code %d, stdout %q, stderr:\n%s", code, stdout.String(), stderr.String())
 		}
 	})

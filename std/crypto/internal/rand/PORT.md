@@ -9,7 +9,7 @@ The random bytes for the packages under `crypto`. They call this package and not
 ## Changed
 
 - One package for Go's two. `drbg.Read` passes the bytes through a generator of its own only under FIPS 140-3, and otherwise returns those of the system, which is what `Read` does here.
-- `IsDefaultReader` asks for the type of `Reader`. Go embeds a type for this, since two packages have such a reader.
+- `IsDefaultReader` asks for the type of `Reader`. Go embeds a type for this, since two packages have such a reader; the embedding is inside the package and stays as it was written (step 38.4).
 - The `Read` of a testing reader is repeated until the bytes are there, and a failure is a panic.
 
 ## Left out

@@ -34,7 +34,7 @@ func TestKeyGeneration(t *testing.T) {
 			t.Fatalf("GenerateKey(%d): %v", size, err)
 		}
 		defer priv.Free()
-		if bits := priv.PublicKey.N.BitLen(); bits != size {
+		if bits := priv.N.BitLen(); bits != size {
 			t.Errorf("key too short (%d vs %d)", bits, size)
 		}
 		testKeyBasics(t, &priv)
@@ -58,8 +58,8 @@ func testPrimes(t *testing.T, n, size int) {
 		t.Fatalf("failed to generate %d-prime key: %v", n, err)
 	}
 	defer priv.Free()
-	if priv.PublicKey.N.BitLen() != size || len(priv.Primes) != n || len(priv.Precomputed.CRTValues) != n-2 {
-		t.Errorf("%d primes: %d bits, %d primes, %d values", n, priv.PublicKey.N.BitLen(), len(priv.Primes), len(priv.Precomputed.CRTValues))
+	if priv.N.BitLen() != size || len(priv.Primes) != n || len(priv.Precomputed.CRTValues) != n-2 {
+		t.Errorf("%d primes: %d bits, %d primes, %d values", n, priv.N.BitLen(), len(priv.Primes), len(priv.Precomputed.CRTValues))
 	}
 	testKeyBasics(t, &priv)
 }
@@ -120,7 +120,7 @@ func testKeyBasics(t *testing.T, priv *PrivateKey) {
 	if err := priv.Validate(); err != nil {
 		t.Errorf("Validate() failed: %s", err)
 	}
-	if priv.D.Cmp(&priv.PublicKey.N) > 0 {
+	if priv.D.Cmp(&priv.N) > 0 {
 		t.Errorf("private exponent too large")
 	}
 
@@ -159,7 +159,7 @@ func TestEverything(t *testing.T) {
 			t.Fatalf("GenerateKey(%d): %v", size, err)
 		}
 		defer priv.Free()
-		if bits := priv.PublicKey.N.BitLen(); bits != size {
+		if bits := priv.N.BitLen(); bits != size {
 			t.Errorf("key too short (%d vs %d)", bits, size)
 		}
 		testEverything(t, &priv)
@@ -168,7 +168,7 @@ func TestEverything(t *testing.T) {
 
 // (What Go does here with crypto/x509, to write the key and to read it, is left out.)
 func testEverything(t *testing.T, priv *PrivateKey) {
-	size := priv.PublicKey.N.BitLen()
+	size := priv.N.BitLen()
 	if err := priv.Validate(); err != nil && len(priv.Primes) >= 2 {
 		t.Errorf("%d: Validate() failed: %s", size, err)
 	}
@@ -660,14 +660,14 @@ func TestModifiedPrivateKey(t *testing.T) {
 	})
 	testModifiedPrivateKey(t, "D+2", func(k *PrivateKey) { k.D.Add(&k.D, &two) })
 	testModifiedPrivateKey(t, "D=0", func(k *PrivateKey) { k.D.SetInt64(0) })
-	testModifiedPrivateKey(t, "N+2", func(k *PrivateKey) { k.PublicKey.N.Add(&k.PublicKey.N, &two) })
-	testModifiedPrivateKey(t, "N=0", func(k *PrivateKey) { k.PublicKey.N.SetInt64(0) })
+	testModifiedPrivateKey(t, "N+2", func(k *PrivateKey) { k.N.Add(&k.N, &two) })
+	testModifiedPrivateKey(t, "N=0", func(k *PrivateKey) { k.N.SetInt64(0) })
 	testModifiedPrivateKey(t, "P+2", func(k *PrivateKey) { k.Primes[0].Add(&k.Primes[0], &two) })
 	testModifiedPrivateKey(t, "P=0", func(k *PrivateKey) { k.Primes[0].SetInt64(0) })
 	testModifiedPrivateKey(t, "Q+2", func(k *PrivateKey) { k.Primes[1].Add(&k.Primes[1], &two) })
 	testModifiedPrivateKey(t, "Q=0", func(k *PrivateKey) { k.Primes[1].SetInt64(0) })
-	testModifiedPrivateKey(t, "E+2", func(k *PrivateKey) { k.PublicKey.E += 2 })
-	testModifiedPrivateKey(t, "E=0", func(k *PrivateKey) { k.PublicKey.E = 0 })
+	testModifiedPrivateKey(t, "E+2", func(k *PrivateKey) { k.E += 2 })
+	testModifiedPrivateKey(t, "E=0", func(k *PrivateKey) { k.E = 0 })
 }
 
 func testModifiedPrivateKey(t *testing.T, name string, f func(*PrivateKey)) {

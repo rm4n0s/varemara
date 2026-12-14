@@ -1,0 +1,2 @@
+panic: binary: cannot read into the field count of main.bad: it is not exported
+route: main->Read->decoder.value

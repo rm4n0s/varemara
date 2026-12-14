@@ -1,0 +1,50 @@
+// Package embed is a port of the Go package embed of the tests of cmd/portcheck that
+// does not have what Go has through embedded fields.
+package embed
+
+// Reader reads.
+type Reader struct{}
+
+// Read reads.
+func (r *Reader) Read(p []byte) int { return len(p) }
+
+// Reset resets.
+func (r *Reader) Reset() {}
+
+// Writer writes.
+type Writer struct{}
+
+// Write writes.
+func (w *Writer) Write(p []byte) int { return len(p) }
+
+// Reset resets.
+func (w *Writer) Reset() {}
+
+// ReadWriter has fields with a name, and the method Read written out.
+type ReadWriter struct {
+	Reader *Reader
+	Writer *Writer
+}
+
+// Read reads.
+func (rw *ReadWriter) Read(p []byte) int { return rw.Reader.Read(p) }
+
+// Header has a method.
+type Header struct{ Name string }
+
+// Describe describes.
+func (h Header) Describe() int { return 0 }
+
+// Conn embeds Header, and nothing else: no Close, Flush or Ping.
+type Conn struct {
+	Header
+}
+
+// Shadow has a Read of its own, and its Reader is no embedded field.
+type Shadow struct{ Reader Reader }
+
+// Read reads.
+func (s *Shadow) Read(p []byte) int { return 0 }
+
+// Deep embeds a type that has no method of its own and no embedded field.
+type Deep struct{ Header }

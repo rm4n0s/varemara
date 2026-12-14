@@ -1,0 +1,49 @@
+package main
+
+// Step 38.4, question 304: Read goes into an embedded struct that is not exported
+// (its exported fields can be set), and is a panic for an embedded type that is no
+// struct and not exported, as it is in Go: reflect cannot set it.
+import (
+	"bytes"
+	"encoding/binary"
+)
+
+type header struct {
+	Tag  uint16
+	Size uint16
+}
+
+type count int32
+
+type ok struct {
+	header
+	Rest uint8
+}
+
+type bad struct {
+	count
+	Rest uint8
+}
+
+func main() {
+	var buf bytes.Buffer
+	good := ok{header{1, 2}, 3}
+	if err := binary.Write(&buf, binary.LittleEndian, &good); err != nil {
+		println(err.Message)
+	}
+	println(buf.Len())
+	var back ok
+	if err := binary.Read(&buf, binary.LittleEndian, &back); err != nil {
+		println(err.Message)
+	}
+	println(back.Tag, back.Size, back.Rest)
+
+	b := bad{7, 8}
+	if err := binary.Write(&buf, binary.LittleEndian, &b); err != nil {
+		println(err.Message)
+	}
+	println(buf.Len())
+	var b2 bad
+	_ = binary.Read(&buf, binary.LittleEndian, &b2)
+	println("not reached")
+}

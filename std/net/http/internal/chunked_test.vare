@@ -408,6 +408,38 @@ func TestChunkedWriter(t *testing.T) {
 	}
 }
 
+// TestFlushAfterChunkWriterEmbedded (step 38.4): the *bufio.Writer is an embedded
+// field, as in Go, with all its methods.
+func TestFlushAfterChunkWriterEmbedded(t *testing.T) {
+	var b bytes.Buffer
+	defer b.Free()
+	buffered := bufio.NewWriterSize(&b, 16)
+	defer buffered.Free()
+	w := FlushAfterChunkWriter{Writer: &buffered}
+	if w.Writer != &buffered || w.Size() != 16 || w.Available() != 16 {
+		t.Errorf("the writer: %p, size %d, %d available", w.Writer, w.Size(), w.Available())
+	}
+	if n, err := w.WriteString("ab"); n != 2 || err != nil {
+		t.Errorf("WriteString = %d, %v", n, err)
+	}
+	if err := w.WriteByte('c'); err != nil {
+		t.Errorf("WriteByte: %v", err)
+	}
+	if n, err := w.Write(strings.Bytes("de", context.temp)); n != 2 || err != nil {
+		t.Errorf("Write = %d, %v", n, err)
+	}
+	if w.Buffered() != 5 || b.Len() != 0 {
+		t.Errorf("%d bytes buffered, %d written", w.Buffered(), b.Len())
+	}
+	if err := w.Flush(); err != nil || b.String() != "abcde" {
+		t.Errorf("Flush: %v, wrote %q", err, b.String())
+	}
+	var _ io.Writer = &w
+	var _ io.StringWriter = &w
+	var _ io.ReaderFrom = &w
+	var _ io.ByteWriter = &w
+}
+
 // A repeatReader gives chunk times times, and then last. (Go's funcReader calls
 // a function for each piece.)
 type repeatReader struct {

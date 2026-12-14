@@ -62,7 +62,7 @@ And what the two rules do not say:
 - **`ReadAll` reads into a dynamic array**, which grows by half when it is nearly full; Go gathers pieces of growing size and copies them once at the end.
 - **A pipe remembers how each end was closed**, not an error: `Close` and `CloseWithError(nil)` are the tag `EOF` of `PipeReader.Read` and `ClosedPipe` of `PipeWriter.Write` for the other end. `CloseWithError(err)` keeps a copy of `err`, which is lent to it (SPEC §9.6), and every `Read` or `Write` of the other end fails with a copy of that copy, which its caller holds. `PipeWriter.Free` is new: it gives back the block of the two halves, the three channels and the copies.
 - **Go's `select` in the pipe is `sync.Select`**, which takes the first case that can go, in the order they are written, where Go picks one at random.
-- **No embedded fields**: `PipeReader` has its `pipe` as the field `p`, `onceError` its mutex as `mu`, and `nopCloser` its reader as `r` with a `Read` of its own.
+- **The embedded fields are inside the package, and stay as they were written** (step 38.4 looked at them: the language has embedding now, and none of these is seen by a program): `PipeReader` has its `pipe` as the field `p`, `onceError` its mutex as `mu`, and `nopCloser` its reader as `r` with a `Read` of its own. The embedded `pipe` of Go's `PipeReader` and `PipeWriter` has no exported method, so a program sees the same type.
 
 ## Left out
 

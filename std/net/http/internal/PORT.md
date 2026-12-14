@@ -12,7 +12,7 @@ The transfer encoding "chunked" of HTTP/1.1: a reader that takes the chunks apar
 |---|---|---|
 | `func NewChunkedReader(r io.Reader) io.Reader` | `func NewChunkedReader(r io.Reader, a mem.Allocator = context.allocator) ChunkedReader` | a value with its state. `&cr` is the `io.Reader`. It takes memory only when `r` is no `*bufio.Reader` |
 | `func NewChunkedWriter(w io.Writer) io.WriteCloser` | `func NewChunkedWriter(w io.Writer) ChunkedWriter` | a value too |
-| `type FlushAfterChunkWriter struct { *bufio.Writer }` | `type FlushAfterChunkWriter struct { Writer *bufio.Writer }` with `Write`, `WriteString` and `Flush` | there are no embedded fields |
+| `type FlushAfterChunkWriter struct { *bufio.Writer }` | the same (step 38.4; before it was the field `Writer *bufio.Writer` with `Write`, `WriteString` and `Flush` written out) | the methods are the `bufio.Writer`'s, as in Go, and so is `Free`, which gives that writer back: a `FlushAfterChunkWriter` owns nothing, and its `Free` is not for a program to call |
 | | `func (cr *ChunkedReader) Free()` | gives back the `bufio.Reader` and the error of the reader |
 | | `func (cr *ChunkedReader) AtEOF() bool` | a body has to know that the last chunk was read when it gives the last bytes. Go gives `io.EOF` with them |
 
@@ -69,4 +69,4 @@ In the chunks there is nothing to gain: their lengths have a few digits, the end
 |---|---|---|---|
 | `chunked_test.go` | 11 | 11 | `TestChunkReaderByteAtATime` reads 64 KB and not 1 MB |
 
-Two tests are of this port: `TestChunkLongLine` and `TestChunkedWriter`. 14 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`); every tag is tested with its route. `DetectContentType` is tested in `net/http` (`sniff_test.vare`), as in Go. The tests of `net/http` compare the reader with Go's, see its `PORT.md`.
+Three tests are of this port: `TestChunkLongLine`, `TestChunkedWriter` and `TestFlushAfterChunkWriterEmbedded` (step 38.4: the methods of the embedded `*bufio.Writer`). 15 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`); every tag is tested with its route. `DetectContentType` is tested in `net/http` (`sniff_test.vare`), as in Go. The tests of `net/http` compare the reader with Go's, see its `PORT.md`.

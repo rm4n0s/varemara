@@ -174,6 +174,6 @@ What changed in the tests that were ported:
 - `TestWriteAppend` appends to a dynamic array that it makes in the slice of `AvailableBuffer`, after `Grow` (see "Changed").
 - `TestGrow` counts that the `Write` after a `Grow` allocates nothing, with the allocator of the buffer; Go averages over a hundred runs of both.
 - `TestReaderAtConcurrent` and `TestEmptyReaderConcurrent` start threads with `sync.WaitGroup.Go`; they also pass under the thread sanitizer with clang.
-- `TestReaderCopyNothing` has two types with a field and a method where Go embeds the interface, and compares the two counts and whether each call failed.
+- `TestReaderCopyNothing` has two types with a field and a method where Go embeds the interface (test code inside the package, left as it was written in step 38.4), and compares the two counts and whether each call failed.
 - `TestClone` compares where the bytes are with the first word of the slice (`dataOf`), Go's `unsafe.SliceData`.
 - The random numbers of `TestMixedReadsAndWrites` are SplitMix64 in place of `math/rand`, and `sprint` and `cat` stand for `fmt.Sprintf` and `+` of strings.

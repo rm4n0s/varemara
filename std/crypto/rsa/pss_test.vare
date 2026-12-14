@@ -98,9 +98,9 @@ func TestPSSGolden(t *testing.T) {
 		case newKeyMarker:
 			keys++
 			key = PrivateKey{}
-			key.PublicKey.N = number()
+			key.N = number()
 			e := number()
-			key.PublicKey.E = int(e.Int64())
+			key.E = int(e.Int64())
 			key.D = number()
 			key.Primes = make([dynamic]big.Int, 2, context.temp)
 			key.Primes[0] = number()

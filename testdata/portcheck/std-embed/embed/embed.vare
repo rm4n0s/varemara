@@ -1,0 +1,56 @@
+// Package embed is the port of the Go package embed of the tests of cmd/portcheck, with
+// the methods that Go has through embedded fields there too.
+package embed
+
+import "embed/inner"
+
+// Reader reads.
+type Reader struct{}
+
+// Read reads.
+func (r *Reader) Read(p []byte) int { return len(p) }
+
+// Reset resets.
+func (r *Reader) Reset() {}
+
+// Writer writes.
+type Writer struct{}
+
+// Write writes.
+func (w *Writer) Write(p []byte) int { return len(p) }
+
+// Reset resets.
+func (w *Writer) Reset() {}
+
+// ReadWriter has the methods of both.
+type ReadWriter struct {
+	*Reader
+	*Writer
+}
+
+// Header has a method.
+type Header struct{ Name string }
+
+// Describe describes.
+func (h Header) Describe() int { return 0 }
+
+// Conn has the methods of Header, of the interface and of hidden.
+type Conn struct {
+	Header
+	inner.Closer
+	hidden
+}
+
+type hidden struct{}
+
+// Ping is promoted to Conn.
+func (h hidden) Ping() {}
+
+// Shadow has a Read of its own.
+type Shadow struct{ Reader }
+
+// Read reads.
+func (s *Shadow) Read(p []byte) int { return 0 }
+
+// Deep has the methods of ReadWriter.
+type Deep struct{ ReadWriter }
