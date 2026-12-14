@@ -1,6 +1,7 @@
 package types
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -488,5 +489,25 @@ func (Part) Write(s string) int { return 0 }
 				}
 			}
 		})
+	}
+}
+
+// TestPortedSearchHasNotice checks that NOTICE names the search for a name
+// through embedded fields, which follows lookup.go of Go's go/types (CLAUDE.md:
+// whatever is ported gets a notice, with its source and licence).
+func TestPortedSearchHasNotice(t *testing.T) {
+	notice, err := os.ReadFile("../../NOTICE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"internal/types/methodset.go",
+		"src/go/types/lookup.go",
+		"BSD 3-Clause",
+		"third_party/go/LICENSE",
+	} {
+		if !strings.Contains(string(notice), want) {
+			t.Errorf("NOTICE does not contain %q", want)
+		}
 	}
 }
