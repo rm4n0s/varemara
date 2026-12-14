@@ -1,0 +1,37 @@
+package wallet
+
+import "testing"
+
+func TestSpend(t *testing.T) {
+	w := Wallet{cents: 10}
+	if err := w.Spend(4); err != nil || w.cents != 6 {
+		t.Fatalf("cents = %d", w.cents)
+	}
+	err := w.Spend(7)
+	if !err.HasRoute(Wallet.Spend.Broke) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	err = w.Spend(-1)
+	if !err.HasRoute(Wallet.Spend.Negative) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestEarn(t *testing.T) {
+	w := Wallet{}
+	err := w.Earn(-5)
+	if !err.HasRoute(Wallet.Earn.Negative) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestPay(t *testing.T) {
+	from, to := Wallet{cents: 10}, Wallet{}
+	if err := Pay(&from, &to, 3); err != nil || to.cents != 3 {
+		t.Fatalf("cents = %d", to.cents)
+	}
+	err := Pay(&from, &to, 50)
+	if !err.HasRoute(Pay->Wallet.Spend.Broke) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

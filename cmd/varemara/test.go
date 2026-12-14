@@ -28,7 +28,10 @@ import (
 // runs only the tests that have the text in their name, -v reports
 // every test, not only the ones that fail, -no-leak-check runs the
 // tests without looking for memory that they leak, and -no-ledger does
-// not ask whether every tag of the package has a test. -bench regexp runs
+// not ask whether every tag of the package has a test. When the directory
+// of a package has a file cant.lock, the command compares it with the
+// program once every test has passed (testPackage); not with -run, and
+// -no-lock turns it off (SPEC §15). -bench regexp runs
 // the benchmarks that match after the tests, each for the time or the
 // number of times of -benchtime (testbench.go).
 func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
@@ -37,7 +40,7 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 	if fs.NArg() > 1 {
-		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-no-leak-check] [-no-ledger] [-bench regexp] [-benchtime 1s|100x] [dir | dir/...]", "command", "test")
+		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [dir | dir/...]", "command", "test")
 	}
 	if opts.NoFate {
 		return exitError, errors.New(tagNoFateInTest, "varemara test does not take -no-fate: a tree of such a program never gets a leaf, and the tests of its routes would all fail (SPEC §10.4)", "command", "test")
@@ -62,6 +65,10 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	programArgs = append(programArgs, bench...)
 
+	// What is compared is the whole package, and a run of a part of its
+	// tests has not shown that the rest passes.
+	lock := fs.Lookup("no-lock").Value.String() != "true" && fs.Lookup("run").Value.String() == ""
+
 	dir := fs.Arg(0)
 	if root, ok := strings.CutSuffix(filepath.ToSlash(dir), "..."); ok && (root == "" || strings.HasSuffix(root, "/")) {
 		// Benchmarks are measured one package after the other, and what
@@ -71,16 +78,22 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 			atOnce = 1
 		}
 		verbose := fs.Lookup("v").Value.String() == "true" || opts.Loader.Bench
-		return testPackages(filepath.Clean(filepath.FromSlash(root)), opts, programArgs, atOnce, verbose, stdout, stderr)
+		return testPackages(filepath.Clean(filepath.FromSlash(root)), opts, programArgs, atOnce, verbose, lock, stdout, stderr)
 	}
 	opts.Dir = dir
-	return testPackage(opts, programArgs, stdout, stderr)
+	return testPackage(opts, programArgs, lock, stdout, stderr)
 }
 
 // testPackage builds the program that tests the package in opts.Dir and
 // runs it with the arguments given, in that directory, so that a test finds
-// the files that stand beside it (SPEC §15).
-func testPackage(opts build.Options, programArgs []string, stdout, stderr io.Writer) (int, error) {
+// the files that stand beside it (SPEC §15). With lock, and when the
+// directory has a cant.lock, the file is compared with the program when the
+// program has passed every test: a difference is written as "varemara cant
+// -check" writes it, and the line "ok" of the report, which was written for
+// a package that passes, becomes "FAIL" and "FAIL" with the import path, with
+// the exit code 1. The report of a package that has the file is written when
+// the program ends.
+func testPackage(opts build.Options, programArgs []string, lock bool, stdout, stderr io.Writer) (int, error) {
 	if opts.Timings != nil {
 		// Several packages are built at the same time, each with times of
 		// its own.
@@ -100,7 +113,51 @@ func testPackage(opts build.Options, programArgs []string, stdout, stderr io.Wri
 	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
 		return code, err
 	}
-	return runProgram(opts.Output, opts.Dir, programArgs, stdout, stderr)
+	if !lock || !hasCantLock(opts.Dir) {
+		return runProgram(opts.Output, opts.Dir, programArgs, stdout, stderr)
+	}
+	var report bytes.Buffer
+	code, err := runProgram(opts.Output, opts.Dir, programArgs, &report, stderr)
+	if err == nil && code == exitOK {
+		var diff bytes.Buffer
+		if code, err = cantCheck(opts.Dir, &diff, stderr); err == nil && code != exitOK {
+			passed, path := splitPassed(report.String())
+			if path == "" {
+				path = opts.Dir
+			}
+			report.Reset()
+			report.WriteString(passed)
+			report.Write(diff.Bytes())
+			report.WriteString("FAIL\nFAIL\t" + path + "\n")
+		}
+	}
+	if _, werr := report.WriteTo(stdout); werr != nil {
+		return exitError, errors.NewErr(tagOutputWriteFailed, werr)
+	}
+	if err != nil {
+		return exitError, err
+	}
+	return code, nil
+}
+
+// hasCantLock reports whether the directory has a file cant.lock, or
+// something that is called so and cannot be looked at (which cantCheck
+// then fails to read).
+func hasCantLock(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, cantLockFile))
+	return !os.IsNotExist(err)
+}
+
+// splitPassed takes the end that a report of tests that passed has, the
+// lines "PASS" and "ok" with the import path, off the report, and returns
+// what stands before them and the path. A report that does not end so is
+// returned as it is, with no path.
+func splitPassed(report string) (before, path string) {
+	at := strings.LastIndex(report, "PASS\nok  \t")
+	if at < 0 || strings.Count(report[at:], "\n") != 2 || !strings.HasSuffix(report, "\n") {
+		return report, ""
+	}
+	return report[:at], strings.TrimSuffix(report[at+len("PASS\nok  \t"):], "\n")
 }
 
 // A packageRun is the test of one package of several.
@@ -121,7 +178,7 @@ type packageRun struct {
 //
 // It fails with the tag NoPackages when there is no package, and with the
 // error of the first package that the compiler itself could not build.
-func testPackages(root string, opts build.Options, programArgs []string, atOnce int, verbose bool, stdout, stderr io.Writer) (int, error) {
+func testPackages(root string, opts build.Options, programArgs []string, atOnce int, verbose, lock bool, stdout, stderr io.Writer) (int, error) {
 	list, err := build.ListPackages(root)
 	if err != nil {
 		return exitError, err
@@ -144,7 +201,7 @@ func testPackages(root string, opts build.Options, programArgs []string, atOnce 
 		o := opts
 		o.Dir = list[i].Dir
 		work := errors.Async(func() error {
-			code, err := testPackage(o, programArgs, &r.stdout, &r.stderr)
+			code, err := testPackage(o, programArgs, lock, &r.stdout, &r.stderr)
 			r.code = code
 			return err
 		})

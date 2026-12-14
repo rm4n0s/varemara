@@ -1,0 +1,17 @@
+# varemara cant -lock wrote this file. varemara cant -check and varemara test compare it.
+
+== Pay
+Pay
+├── Wallet.Spend
+│   ├── [Broke]
+│   ├── [Frozen]
+│   └── [Negative]
+└── Wallet.Earn
+    └── [Negative]
+
+== Wallet.Spend
+Wallet.Spend
+├── [Broke]
+├── [Frozen]
+└── [Negative]
+

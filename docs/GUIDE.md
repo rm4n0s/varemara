@@ -513,6 +513,8 @@ signUp
     └── [Full]
 ```
 
+**The lock.** What a function can't do is a promise to the code that calls it. `varemara cant -lock . signUp` writes this tree into a file `cant.lock` beside the package (it is text, one part for each locked function, in the order of their names), and `varemara test` compares the file with the program once every test has passed: a tag that is new below `signUp`, or one that is gone, fails the test and prints the lines of the file with `- ` in front and those of the program with `+ `, and `FAIL`. `varemara cant -check .` does the same alone, and ends with 1 for a tree that changed. When the change is meant, `varemara cant -lock -all .` writes every part of the file again, and the review reads the difference of the file. `-no-lock` leaves the comparison out of `varemara test`, and so does `-run`, which has not run every test.
+
 ## 8. Outcomes
 
 An error says what could not be done. An outcome says what happened: `grow Damaged(hp: o.hp)` in a function that `grows Damaged` adds a leaf with its route to the tree in `context.fate`. Where no tree is set it does nothing and costs a comparison.

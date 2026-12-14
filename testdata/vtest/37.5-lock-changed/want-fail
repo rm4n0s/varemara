@@ -1,0 +1,24 @@
+cant.lock: the tree of Pay changed
+- Pay
+- ├── Wallet.Spend
+- │   ├── [Broke]
+- │   ├── [Frozen]
+- │   └── [Negative]
+- └── Wallet.Earn
+-     └── [Negative]
++ Pay
++ ├── Wallet.Spend
++ │   ├── [Broke]
++ │   └── [Negative]
++ └── Wallet.Earn
++     └── [Negative]
+cant.lock: the tree of Wallet.Spend changed
+- Wallet.Spend
+- ├── [Broke]
+- ├── [Frozen]
+- └── [Negative]
++ Wallet.Spend
++ ├── [Broke]
++ └── [Negative]
+FAIL
+FAIL	37.5-lock-changed

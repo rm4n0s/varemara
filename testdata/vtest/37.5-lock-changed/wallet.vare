@@ -1,0 +1,35 @@
+// Package wallet is the package of 37.5-lock with a cant.lock that is out of
+// date (step 37.5): the file names a tag, Frozen, that Wallet.Spend no longer
+// has, so "varemara test" prints the difference and fails after all the
+// tests have passed.
+package wallet
+
+// A Wallet holds money in cents.
+type Wallet struct {
+	cents int
+}
+
+// Spend takes n cents out of the wallet.
+func (w *Wallet) Spend(n int) cant Broke, Negative {
+	if n < 0 {
+		fail Negative("a negative amount", n: n)
+	}
+	if n > w.cents {
+		fail Broke("not enough money", cents: w.cents, asked: n)
+	}
+	w.cents -= n
+}
+
+// Earn puts n cents into the wallet.
+func (w *Wallet) Earn(n int) cant Negative {
+	if n < 0 {
+		fail Negative("a negative amount", n: n)
+	}
+	w.cents += n
+}
+
+// Pay moves n cents from one wallet to another.
+func Pay(from, to *Wallet, n int) cant {
+	try from.Spend(n)
+	try to.Earn(n)
+}

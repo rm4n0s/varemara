@@ -565,6 +565,27 @@ func TestPopEmpty(t *testing.T) {
 
 The ledger of R1 is that of `x`: its tags count, asked for by a test of either package.
 
+### R5. Lock the functions whose failures are a promise, and never write the lock again to make a test pass.
+
+What a function can't do is a promise to its callers: they handle `Empty` and `Full`, and a new tag below the function is a failure that none of them has met. `varemara cant -lock . Pay` writes the tree of `Pay`, as `varemara cant . Pay` draws it, into the file `cant.lock` beside the package, and `varemara test` compares the file with the program when every test has passed (`varemara cant -check` does it alone). Lock the functions that other packages call, an interface's methods that callers handle, the entry points of a service; not every function.
+
+```
+$ varemara cant -lock . UserService.CreateUser
+$ varemara test .
+cant.lock: the tree of UserService.CreateUser changed
+- UserService.CreateUser
+- └── UserRepo.Save
+-     └── [Exists]
++ UserService.CreateUser
++ └── UserRepo.Save
++     ├── [Exists]
++     └── [TooLong]
+FAIL
+FAIL	example.org/shop/users
+```
+
+When the tree changed on purpose, write the file again with `varemara cant -lock -all .` and read the difference of `cant.lock` as a reviewer would: every line that is new is a failure that the callers have to meet. When it changed and you did not mean it, the code is wrong, and the file stays. Never write the file again, never delete a part, and never use `-no-lock` to make a test pass: the test that fails is the one that does its work. A lock of a function that is gone is `cant.lock: no function Pay`; delete its part by hand, which is a change that a review sees.
+
 ## 6. Outcomes
 
 ### O1. The function that begins a frame sets `context.fate`.
@@ -1059,7 +1080,7 @@ The test runs every length from 0 to a few vectors, and slices that start at eve
 
 ## 11. Before you say that it is done
 
-1. `varemara test dir/...` passes, without `-no-ledger` and without `-no-leak-check`.
+1. `varemara test dir/...` passes, without `-no-ledger`, without `-no-lock` and without `-no-leak-check`.
 2. `varemara test -sanitize dir/...` passes (it needs gcc or clang; the other builds do not): it finds memory that is used after it was freed. With threads, `-sanitize-threads` too.
 3. Every `new`, `make`, `clone`, `here` and every library function whose comment says "Allocates" has its `free`, its `Free`, or an arena that goes.
 4. Every function that returns new memory says so, and has an allocator as its last parameter.

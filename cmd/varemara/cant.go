@@ -10,7 +10,6 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/routes"
-	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // cmdCant runs "varemara cant [-routes] [-backend native|c] [dir] <Func>"
@@ -29,6 +28,15 @@ import (
 // package in dir, the current directory when left out, with everything
 // that it imports. Its mistakes go to stderr, as those of a build.
 //
+// "varemara cant -lock [dir] <Func>" writes the tree into the file
+// cant.lock of dir (the part of that function is added or replaced), and
+// "-lock -all [dir]" writes every part of the file again; "-check [dir]"
+// compares the file with the program and exits with 1 when a tree
+// changed (cantlock.go, SPEC §15, §26.10). They use the tree that the
+// command draws, which has a line for each function that passes errors
+// on and for each tag below it, once, so that it is as long as the call
+// graph and has no limit to run into, as "-routes" has.
+//
 // The flag -backend of a build is accepted, so that the same flags can be
 // given to every command, and changes nothing: the tree is drawn from the
 // checked program, before any backend.
@@ -38,6 +46,9 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 	asRoutes := fs.Bool("routes", false, "")
 	limit := fs.Int("limit", defaultRoutesLimit, "")
 	backend := fs.String("backend", "", "")
+	lock := fs.Bool("lock", false, "")
+	check := fs.Bool("check", false, "")
+	all := fs.Bool("all", false, "")
 	if err := fs.Parse(args); err != nil {
 		return exitError, errors.NewErr(tagCantUsage, err).SetMetadata("command", "cant")
 	}
@@ -47,42 +58,45 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 	if *limit < 1 {
 		return exitError, errors.New(tagCantUsage, cantUsage, "command", "cant", "limit", *limit)
 	}
+	if (*lock && *check) || ((*lock || *check) && *asRoutes) || (*all && !*lock) {
+		return exitError, errors.New(tagCantUsage, cantUsage, "command", "cant")
+	}
+	// What the arguments are: [dir] <Func>, and [dir] for -check and
+	// -lock -all.
 	dir, name := ".", fs.Arg(0)
-	switch fs.NArg() {
-	case 1:
-	case 2:
+	switch n := fs.NArg(); {
+	case *check || (*lock && *all):
+		if n > 1 {
+			return exitError, errors.New(tagCantUsage, cantUsage, "command", "cant")
+		}
+		if n == 1 {
+			dir = fs.Arg(0)
+		}
+	case n == 1:
+	case n == 2:
 		dir, name = fs.Arg(0), fs.Arg(1)
 	default:
 		return exitError, errors.New(tagCantUsage, cantUsage, "command", "cant")
 	}
+	switch {
+	case *check:
+		return cantCheck(dir, stdout, stderr)
+	case *lock:
+		return lockCant(dir, name, *all, stderr)
+	}
 
-	set := source.NewSet()
-	var diags source.Diagnostics
-	pkgs, err := build.Load(dir, set, &diags)
+	g, pkgs, code, err := loadCant(dir, stderr)
+	if err != nil || code != exitOK {
+		return code, err
+	}
+	node, err := findCant(g, pkgs, name)
 	if err != nil {
 		return exitError, err
-	}
-	if diags.Len() > 0 {
-		diags.Sort(set)
-		if err := diags.Print(stderr, set); err != nil {
-			return exitError, err
-		}
-		return exitDiagnostics, nil
-	}
-
-	g := build.CallGraph(pkgs)
-	found := ownFirst(g.Find(name), pkgs)
-	switch len(found) {
-	case 0:
-		return exitError, errors.New(tagCantNoFunction, "the program has no function with that name (a function is named as a route names it: Func, Type.Method)", "function", name)
-	case 1:
-	default:
-		return exitError, errors.New(tagCantSeveral, "several packages have a function with that name: name it with its package", "function", name, "functions", strings.Join(withPackages(found), ", "))
 	}
 
 	out := ""
 	if *asRoutes {
-		list, end := g.Routes(found[0], *limit)
+		list, end := g.Routes(node, *limit)
 		switch end {
 		case routes.TooMany:
 			return exitError, errors.New(tagCantTooManyRoutes, "the function has more routes to a tag than the limit (name a function lower down, or draw the tree, which shows each function once, or raise -limit)", "function", name, "limit", *limit)
@@ -91,7 +105,7 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 		}
 		out = strings.Join(list, "\n")
 	} else {
-		out = g.Tree(found[0])
+		out = g.Tree(node)
 	}
 	if out != "" {
 		out += "\n"
@@ -102,7 +116,7 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-const cantUsage = "usage: varemara cant [-routes [-limit n]] [-backend native|c] [dir] <Func>"
+const cantUsage = "usage: varemara cant [-routes [-limit n]] [-backend native|c] [dir] <Func> | -lock [dir] <Func> | -lock -all [dir] | -check [dir]"
 
 const (
 	tagCantUsage      = "CantUsage"

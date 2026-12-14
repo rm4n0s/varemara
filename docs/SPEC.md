@@ -1403,6 +1403,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
   ```
   - The tags asked for are those of the `cant` lists (and of the `grows` lists, below) of the package under test, in the files that are no test files: of its functions, its methods, its generic functions and its function literals (`Each.func1.Zero`). The tag of a method of an interface is not one of them; the tags of the methods behind the interface are. The tags of other packages are asked for when those are tested.
   - The list is written only when all the tests ran and passed: not with `-run`, and not while a test fails, which is repaired first. `-no-ledger` turns it off.
+- **The lock (O48, §26.10).** When the directory of the package has a file `cant.lock`, `varemara test` compares it with the program where it checks the ledger: when every test has passed, not with `-run`, and not while a test fails. The file holds the tree of `varemara cant` (§16.1) of each function that was locked; a tree that differs is written as `varemara cant -check` writes it, with the lines of the file behind `- ` and those of the program behind `+ `, then `FAIL` and the line `FAIL` with the import path, and the exit code is 1. The tree is that of the package without its test files, with what it imports. `-no-lock` turns it off. A package without the file is not looked at.
 - **Every outcome has a test.** The same holds for the tags of the `grows` lists of the package (§10): they are in the list of the ledger, and `untested tags:` names the ones that no test asked a tree for. An outcome is marked when a test asks with a route that ends with its tag and names the function before it, `Orc.hurt.Damaged` or `World.Step->Orc.think->Orc.hurt.Damaged`, and a leaf with that tag is along the route: by `Tree.HasRoute` and `Leaf.HasRoute` that are true, by `Find` and `Only` for the leaves that they give, and by `Ends` for a route that ends with one of the ends given.
   - What marks nothing says that something happened and not how: the tag alone (`HasRoute(route("Damaged"))`, `Tagged`, `TagCounts`), a route that does not end with the tag (`Only(World.Step->Orc.think)`), a route that no leaf is along, and the text of a route that the test compares itself (`leaf.Route() == ...`, `Routes()`): a test that compares texts also asks the tree.
   - A tree that was read from a recording is asked like any other: its leaves have the names of their tags, and an outcome of the package with that name at that function is marked (§10.3).
@@ -1420,8 +1421,9 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 |---|---|
 | `varemara build [-o file] [dir]` | builds a program |
 | `varemara run [dir] [-- args]` | builds and runs; what follows `--` are the arguments of the program, and its exit code is the exit code of the command |
-| `varemara test [-run text] [-v] [-no-leak-check] [-no-ledger] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it |
+| `varemara test [-run text] [-v] [-no-leak-check] [-no-ledger] [-no-lock] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it. A package with a `cant.lock` has it compared when every test has passed (§15, §26.10) |
 | `varemara cant [-routes [-limit n]] [-backend native\|c] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line |
+| `varemara cant -lock [dir] <Func>`, `-lock -all [dir]`, `-check [dir]` | `-lock` writes the tree of a function into the file `cant.lock` of `dir` (the part of that function is added or written again; the other parts stay byte for byte), and `-lock -all` every part of the file again; `-check` compares the file with the program and ends with 1 when a line was printed (§26.10). The tree is the one that `cant` draws, each function once, so the file is as long as the call graph and has no `-limit`; `-lock` with `-check`, `-lock` or `-check` with `-routes`, and `-all` without `-lock` are usage errors |
 | `varemara grows [-routes [-limit n]] [-backend native\|c] [dir] <Func>` | the same for outcomes: what grows below a function, by any call, and with `-routes` every route from the function to an outcome, not more than `-limit` of them |
 | `varemara destiny [flags] FILE... [ROUTE]` | prints what is in a recording that `Tree.Dump` wrote (§10.3), plain or packed with gzip: its leaves, how often each route (`-counts`), each tag (`-tags`) or each value of the metadata (`-by KEY`) grew, what came of a route (`-from`) and what never grew (`-never`), of the whole or of a part of it; `-h` lists the flags |
 | `varemara version` | the version, and the backends that the compiler has |
@@ -1460,6 +1462,7 @@ Flags of `build`, `run` and `test`:
 | `-v` | says first, on the standard error output, which backend builds the program: `backend: native`. With `test` every test is reported too, not only the ones that fail |
 | `-no-leak-check` | `test` only: the tests run without looking for memory that they leak (§15) |
 | `-no-ledger` | `test` only: no list of the tags without a test (§15) |
+| `-no-lock` | `test` only: `cant.lock` is not compared (§15, §26.10) |
 | `-bench <regexp>` | `test` only: the benchmarks to run (§15) |
 | `-benchtime <time>\|<n>x` | with `-bench`: how long each benchmark runs at least, or how many times (§15) |
 | `-cover`, `-covermode statement\|decision\|mcdc`, `-coverprofile <file>` | count what runs: statements, decisions, or conditions by MC/DC (§22.3) |
@@ -2893,9 +2896,22 @@ cant.lock: the tree of UserService.CreateUser changed
 +     ├── [Exists]
 +     └── [TooLong]
 ```
-- `cant.lock` is a text file beside a package. It holds, for each function that was locked, the tree that `varemara cant` draws for it (§16.1).
-- `varemara cant -lock [dir] <Func>` writes the part of a function, and `-lock -all` every part again. `varemara cant -check [dir]` compares, and ends with 1 for a tree that changed.
-- `varemara test` compares too, when every test has passed, as it checks the ledger (§15); `-no-lock` turns that off.
+- `cant.lock` is a text file beside a package. It holds, for each function that was locked, the tree that `varemara cant` draws for it (§16.1):
+  ```
+  # varemara cant -lock wrote this file. varemara cant -check and varemara test compare it.
+
+  == Pay
+  <the tree, as "varemara cant <dir> Pay" prints it>
+
+  == UserService.CreateUser
+  <the tree>
+  ```
+  A part starts with `== ` and the name of the function as it was given to `-lock` (a route's way of writing it, `Pay` or `UserService.CreateUser`, or with its package in front when several packages have one) and ends with one empty line. The parts are in the order of their names, by their bytes. Before the first part there are comment lines, which start with `#`, and empty lines.
+- `varemara cant -lock [dir] <Func>` works out the tree as the command does without the flag and writes it into `cant.lock` of `dir`, which it makes when there is none: the part of that function is added where its name belongs, or written again where it is, and the other parts stay byte for byte. It prints nothing. `-lock -all [dir]` writes every part again for the functions that the file names, in the order of the names; a function that the program no longer has is the error `CantNoFunction`, and nothing is written; a directory without the file has nothing to write.
+- `varemara cant -check [dir]` works out the tree of every function of the file and compares the text. For a part that differs it prints `cant.lock: the tree of <Func> changed`, then the lines of the file with `- ` in front, then the lines of the program with `+ ` in front; for a function that the program no longer has, `cant.lock: no function <Func>`. It ends with 1 when it printed a line, and with 0 otherwise; a directory without the file is 0, and nothing is printed.
+- The tree is the one that `varemara cant` draws for the package in the directory and what it imports, without its test files: each function that passes errors on is drawn once and then as `(drawn above)` (§16.1). The drawing is as long as the call graph, and not as long as the number of ways through it, so a lock has no limit to reach, as `-routes` has `-limit`. A program with mistakes is not locked or checked: its diagnostics are printed, with the exit code 1.
+- `varemara test` compares too, when every test has passed, as it checks the ledger (§15): not with `-run`, and not after a failed test. A difference is printed as above, then `FAIL` and the line `FAIL` with the import path, and the exit code is 1. `-no-lock` turns that off.
+- The errors of the compiler are `CantLockRead` (the file cannot be read), `CantLockMalformed` (text before the first part that is no comment, a part without a name, a name twice, with the line) and `CantLockWrite`; `-lock` and `-check` together, `-lock` or `-check` with `-routes`, and `-all` without `-lock` are `CantUsage`.
 - This is step 4 of Can't Driven Development: what a function can't do is a promise to its callers, and a change of it shows in a review as a change of this file.
 
 ### 26.11 The calls of `os` that take a directory (O50, step 41.10)

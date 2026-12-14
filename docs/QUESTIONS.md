@@ -3548,3 +3548,27 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** `thread_test.vare` has the 9 cases and a tenth test, `TestStartedAndJoined`, written for Varemara, which records a tree, starts and joins a thread and asks the tree for `TestStartedAndJoined.Started` and `TestStartedAndJoined.Joined` (the outer test package has no `//vare:nostep`, so the test is a step of the route). The four tests of `26.3-thread` stay where they are: "nothing else moves", and they are tests of the language and of the tree.
 
 **If you choose otherwise.** The test would go, and `varemara test std/thread` would fail on the ledger until the four tests of `26.3-thread` were moved or the two tags were left out of the ledger of `thread`.
+
+## 289. The rule of `cant.lock` in the AI guide is R5, since R4 was taken by step 37.3 (2026-12-14, step 37.5)
+
+**The question.** Step 37.5 asks for "a rule R4" in section 5 of `docs/AI_GUIDE.md`. Step 37.3 wrote an R4 there already ("A test that needs a package which imports yours says `package x_test`").
+
+**What I chose.** The rule of the lock is R5, after R4. Nothing else in the guide or in the spec names the rule by its number (`grep` for "R4" finds the heading only), so no reference changes.
+
+**If you choose otherwise.** Renumber the two headings; no other text depends on the numbers.
+
+## 290. What `-lock -all` and `-check` do at the edges (2026-12-14, step 37.5)
+
+**The question.** The step fixes the format and the main cases and leaves some edges open: `-lock -all` with no file or with a part whose function is gone, `-check` with a name that two functions now have, `-check` or `-lock` with `-routes`, and the name that a part carries when the function was given with its package.
+
+**What I chose.**
+- `-lock -all` in a directory without `cant.lock` writes nothing and ends with 0 (no part to write again; a file with no part would be a file that says nothing). A part whose function the program no longer has is the error `CantNoFunction` and nothing is written: dropping the part by itself would remove a promise without anybody reading it; whoever means it deletes the part by hand, and a review sees that. `-check` prints `cant.lock: no function F` for the same part and ends with 1, as the step says.
+- `-check` for a name that two functions have now (a package was added that has an `Open` too) is the error `CantSeveral` (exit 2), as for `varemara cant`: the name no longer says which function was locked, and the part is to be named with its package, `-lock . ledger.Open`.
+- `-check` with `-routes` is `CantUsage`, as `-lock` with it is; `-all` with `-check` is `CantUsage` too (`-all` is "without `-lock`"). `-check` takes `[dir]` and `-lock -all` takes `[dir]`: a function name with them is `CantUsage`.
+- The part is named as the name was given to `-lock` (`ledger.Open` stays `ledger.Open`), and `-check` finds the function with the same name by the same rules as `varemara cant`.
+- A part may have any text under its name; `-check` compares the lines under it, without the empty lines behind them, with the tree. Parts and the text before them are written back as they were read (byte for byte), except that the part before a new part is given the empty line that it lacks. `-lock -all` writes every part again, in the order of the names, and keeps the comment above them.
+- The text of the lock goes to the standard output as `cant.lock: ...` lines, also in `varemara test`, where it is a part of the report; the file name in the message is the plain `cant.lock`, not the path.
+- While the report of a package with a `cant.lock` is held back until its program ends (so that the line "ok" can become `FAIL`), a package without the file is streamed as before.
+- The step says that §19 "loses Locking the architecture". §19 has no such sentence (a search of the spec for "architecture" finds nothing about a lock); the open item of the lock was already in §26.10 as a thing that is planned. So §19 is not changed; its line about "a lock for the tree of `varemara grows`" stays open.
+
+**If you choose otherwise.** Each is a few lines of `cmd/varemara/cantlock.go`: `-lock -all` could drop the parts of functions that are gone (one `continue`), `-check` could print a line for a name of several functions in place of the error, and the report could be streamed if the "ok" line were allowed before the lock was compared.
