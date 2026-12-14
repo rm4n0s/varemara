@@ -1,0 +1,84 @@
+package parse
+
+// The functions of this file are not in Go, whose collector frees what the
+// trees were made of. Here the nodes, the strings and the lists of a tree are
+// blocks of the allocator of the tree, which is an arena in every use that
+// frees them (the Template of text/template makes one for all of its trees).
+
+import (
+	"mem"
+	"strings"
+	"unsafe"
+)
+
+// A sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// grown returns s with room for n more elements behind it. It is what Go's
+// append does for a slice: s itself when it has the room, and otherwise a
+// block of at least twice its capacity from a. The block that s had is given
+// to Resize, which an arena answers by making its last block longer where it
+// is, and any other allocator by moving the elements.
+func grown[E any](s []E, n int, a mem.Allocator) []E {
+	if cap(s)-len(s) >= n {
+		return s
+	}
+	var e E
+	c := 2 * cap(s)
+	if c < len(s)+n {
+		c = len(s) + n
+	}
+	if c < 4 {
+		c = 4
+	}
+	var p unsafe.Pointer
+	if cap(s) > 0 {
+		p = unsafe.Pointer(&s[:1][0])
+	}
+	q := a.Resize(p, uintptr(cap(s))*unsafe.Sizeof(e), uintptr(c)*unsafe.Sizeof(e), unsafe.Alignof(e))
+	if q == nil {
+		panic("out of memory")
+	}
+	h := sliceHeader{data: q, len: len(s), cap: c}
+	return *(*[]E)(unsafe.Pointer(&h))
+}
+
+// appendTo is Go's append(s, x) for a slice whose memory is a's.
+func appendTo[E any](s []E, a mem.Allocator, x E) []E {
+	n := len(s)
+	s = grown(s, 1, a)[:n+1]
+	s[n] = x
+	return s
+}
+
+// ptr returns a pointer to a new variable of the allocator a that holds v:
+// what Go's &T{...} is.
+func ptr[T any](a mem.Allocator, v T) *T {
+	p := new(T, a)
+	*p = v
+	return p
+}
+
+// allocator returns the allocator of the memory of the tree, which is the one
+// of the context for a tree that was not made by New (a literal, or nil).
+func (t *Tree) allocator() mem.Allocator {
+	if t == nil || t.alloc == nil {
+		return context.allocator
+	}
+	return t.alloc
+}
+
+// cloneStrings returns a copy of s, and of each string in it, in the memory of
+// a: what a copy of a node across two trees needs, since the strings of a
+// node are parts of the text of its tree.
+func cloneStrings(s []string, a mem.Allocator) []string {
+	r := make([]string, len(s), a)
+	for i, x := range s {
+		r[i] = strings.Clone(x, a)
+	}
+	return r
+}

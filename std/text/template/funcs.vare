@@ -1,0 +1,806 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/text/template/funcs.go.
+
+package template
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"net/url"
+	"reflect"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// FuncMap is the type of the map defining the mapping from names to functions.
+// Each function must have a single return value, or can fail ("cant") and have
+// a single return value, where Go has a second value that is an error. In that
+// case, if the function fails during execution, execution terminates and
+// Execute returns an error with the tag Exec, whose metadata "cause" is the tag
+// of the failure of the function.
+//
+// When template execution invokes a function with an argument list, that list
+// must be assignable to the function's parameter types. Functions meant to
+// apply to arguments of arbitrary type can use parameters of type interface{} or
+// of type [reflect.Value]. Similarly, functions meant to return a result of arbitrary
+// type can return interface{} or [reflect.Value].
+//
+// A function value of the map is copied into the memory of the template by
+// [Template.Funcs]: a function of the program, or a closure that was cloned
+// (SPEC §5.2), and not a closure that points at variables that are gone when
+// the template runs.
+type FuncMap map[string]any
+
+// builtins puts the builtin functions into the memory of c: it is a method of
+// the common structure of a template, since a function that is put into an
+// interface is a variable of the function that does it, and the copy of it
+// must be made while that function runs. Go's builtins returns a FuncMap that
+// the package keeps; here the map of the functions that the parser asks about
+// and the map of their values are two maps of c.
+func (c *common) builtins() {
+	c.addBuiltin("and", and)
+	c.addBuiltin("call", emptyCall)
+	c.addBuiltin("html", HTMLEscaper)
+	c.addBuiltin("index", index)
+	c.addBuiltin("slice", slice)
+	c.addBuiltin("js", JSEscaper)
+	c.addBuiltin("len", length)
+	c.addBuiltin("not", not)
+	c.addBuiltin("or", or)
+	c.addBuiltin("print", fmt.Sprint)
+	c.addBuiltin("printf", fmt.Sprintf)
+	c.addBuiltin("println", fmt.Sprintln)
+	c.addBuiltin("urlquery", URLQueryEscaper)
+
+	// Comparisons
+	c.addBuiltin("eq", eq) // ==
+	c.addBuiltin("ge", ge) // >=
+	c.addBuiltin("gt", gt) // >
+	c.addBuiltin("le", le) // <=
+	c.addBuiltin("lt", lt) // <
+	c.addBuiltin("ne", ne) // !=
+}
+
+// addBuiltin adds the function fn, in the memory of c, to the maps of the
+// builtin functions.
+func (c *common) addBuiltin(name string, fn any) {
+	v := reflect.ValueOf(fn)
+	copied := copyFunc(v, c.arena.Allocator())
+	c.builtinFuncs[name] = copied
+	c.builtinNames[name] = reflect.New(v.Type(), c.arena.Allocator()).Interface()
+}
+
+// copyFunc returns a copy of the function value v in memory of a: a Value of
+// a function looks at the variable that holds it, which for the argument of
+// ValueOf is a variable of the caller, gone when the caller returns.
+func copyFunc(v reflect.Value, a mem.Allocator) reflect.Value {
+	p := reflect.New(v.Type(), a)
+	p.Elem().Set(v)
+	return p.Elem()
+}
+
+// addValueFuncs adds to values the functions in funcs, converting them to
+// reflect.Values, copies of the functions in the memory of a. Parse knows a
+// function by the pointer to its copy, which it keeps in names.
+func addValueFuncs(out map[string]reflect.Value, names FuncMap, in FuncMap, a mem.Allocator) {
+	for name, fn := range in {
+		if !goodName(name) {
+			panic(fmt.SprintfIn(context.temp, "function name %q is not a valid identifier", name))
+		}
+		v := reflect.ValueOf(fn)
+		if v.Kind() != reflect.Func && v.Kind() != reflect.CantFunc {
+			panic(strings.Concat(context.temp, "value for ", name, " not a function"))
+		}
+		if msg := goodFunc(name, v.Type()); msg != "" {
+			panic(msg)
+		}
+		p := reflect.New(v.Type(), a)
+		p.Elem().Set(v)
+		out[strings.Clone(name, a)] = p.Elem()
+		names[strings.Clone(name, a)] = p.Interface()
+	}
+}
+
+// goodFunc reports why the function or method does not have the right result
+// signature: the text of the reason, or "" when it does.
+func goodFunc(name string, typ reflect.Type) string {
+	// We allow functions with 1 result, and functions that can fail with 1 result.
+	switch numOut := typ.NumOut(); {
+	case numOut == 1:
+		return ""
+	default:
+		return fmt.SprintfIn(context.temp, "function %s has %d return values; should be 1", name, typ.NumOut())
+	}
+}
+
+// goodName reports whether the function name is a valid identifier.
+func goodName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i, r := range name {
+		switch {
+		case r == '_':
+		case i == 0 && !unicode.IsLetter(r):
+			return false
+		case !unicode.IsLetter(r) && !unicode.IsDigit(r):
+			return false
+		}
+	}
+	return true
+}
+
+// findFunction looks for a function in the template, and global map.
+func findFunction(name string, tmpl *Template) (v reflect.Value, isBuiltin, ok bool) {
+	if tmpl != nil && tmpl.common != nil {
+		tmpl.muFuncs.RLock()
+		defer tmpl.muFuncs.RUnlock()
+		if fn := tmpl.execFuncs[name]; fn.IsValid() {
+			return fn, false, true
+		}
+		if fn := tmpl.builtinFuncs[name]; fn.IsValid() {
+			return fn, true, true
+		}
+	}
+	return reflect.Value{}, false, false
+}
+
+// failed is how every function of this file fails: with the tag Failed, whose
+// message is constant and whose metadata text says what went wrong. Go's
+// errors of these functions are values of fmt.Errorf; the text is theirs.
+func failed(text string) cant Failed {
+	fail Failed("template function failed", text: text)
+}
+
+// prepareArg checks if value can be used as an argument of type argType, and
+// converts an invalid value to appropriate zero if possible.
+func prepareArg(value reflect.Value, argType reflect.Type) reflect.Value cant {
+	if !value.IsValid() {
+		if !canBeNil(argType) {
+			try failed(fmt.SprintfIn(context.temp, "value is nil; should be of type %s", argType))
+		}
+		value = reflect.Zero(argType)
+	}
+	if value.Type().AssignableTo(argType) {
+		return value
+	}
+	if intLike(value.Kind()) && intLike(argType.Kind()) && value.Type().ConvertibleTo(argType) {
+		value = value.Convert(argType)
+		return value
+	}
+	try failed(fmt.SprintfIn(context.temp, "value has type %s; should be %s", value.Type(), argType))
+	return reflect.Value{}
+}
+
+func intLike(typ reflect.Kind) bool {
+	switch typ {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return true
+	}
+	return false
+}
+
+// indexArg checks if a reflect.Value can be used as an index, and converts it to int if possible.
+func indexArg(index reflect.Value, cap int) int cant {
+	var x int64
+	switch index.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		x = index.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		x = int64(index.Uint())
+	case reflect.Invalid:
+		try failed("cannot index slice/array with nil")
+	default:
+		try failed(fmt.SprintfIn(context.temp, "cannot index slice/array with type %s", index.Type()))
+	}
+	if x < 0 || int(x) < 0 || int(x) > cap {
+		try failed(fmt.SprintfIn(context.temp, "index out of range: %d", x))
+	}
+	return int(x)
+}
+
+// Indexing.
+
+// index returns the result of indexing its first argument by the following
+// arguments. Thus "index x 1 2 3" is, in Go syntax, x[1][2][3]. Each
+// indexed item must be a map, slice, or array.
+func index(item reflect.Value, indexes ...reflect.Value) reflect.Value cant {
+	item = indirectInterface(item)
+	if !item.IsValid() {
+		try failed("index of untyped nil")
+	}
+	for _, index := range indexes {
+		index = indirectInterface(index)
+		var isNil bool
+		if item, isNil = indirect(item); isNil {
+			try failed("index of nil pointer")
+		}
+		switch item.Kind() {
+		case reflect.Array, reflect.Slice, reflect.String, reflect.Dynamic:
+			x := try indexArg(index, item.Len())
+			item = item.Index(x)
+		case reflect.Map:
+			index := try prepareArg(index, item.Type().Key())
+			if x := item.MapIndex(index); x.IsValid() {
+				item = x
+			} else {
+				item = reflect.Zero(item.Type().Elem())
+			}
+		case reflect.Invalid:
+			// the loop holds invariant: item.IsValid()
+			panic("unreachable")
+		default:
+			try failed(fmt.SprintfIn(context.temp, "can't index item of type %s", item.Type()))
+		}
+	}
+	return item
+}
+
+// Slicing.
+
+// slice returns the result of slicing its first argument by the remaining
+// arguments. Thus "slice x 1 2" is, in Go syntax, x[1:2], while "slice x"
+// is x[:], "slice x 1" is x[1:], and "slice x 1 2 3" is x[1:2:3]. The first
+// argument must be a string, slice, or array.
+func slice(item reflect.Value, indexes ...reflect.Value) reflect.Value cant {
+	item = indirectInterface(item)
+	if !item.IsValid() {
+		try failed("slice of untyped nil")
+	}
+	var isNil bool
+	if item, isNil = indirect(item); isNil {
+		try failed("slice of nil pointer")
+	}
+	if len(indexes) > 3 {
+		try failed(fmt.SprintfIn(context.temp, "too many slice indexes: %d", len(indexes)))
+	}
+	var cap int
+	switch item.Kind() {
+	case reflect.String:
+		if len(indexes) == 3 {
+			try failed("cannot 3-index slice a string")
+		}
+		cap = item.Len()
+	case reflect.Array, reflect.Slice, reflect.Dynamic:
+		cap = item.Cap()
+	default:
+		try failed(fmt.SprintfIn(context.temp, "can't slice item of type %s", item.Type()))
+	}
+	// set default values for cases item[:], item[i:].
+	idx := [3]int{0, item.Len()}
+	for i, index := range indexes {
+		x := try indexArg(index, cap)
+		idx[i] = x
+	}
+	// given item[i:j], make sure i <= j.
+	if idx[0] > idx[1] {
+		try failed(fmt.SprintfIn(context.temp, "invalid slice index: %d > %d", idx[0], idx[1]))
+	}
+	if len(indexes) < 3 {
+		return item.Slice(idx[0], idx[1])
+	}
+	// given item[i:j:k], make sure i <= j <= k.
+	if idx[1] > idx[2] {
+		try failed(fmt.SprintfIn(context.temp, "invalid slice index: %d > %d", idx[1], idx[2]))
+	}
+	return item.Slice3(idx[0], idx[1], idx[2])
+}
+
+// Length
+
+// length returns the length of the item, with an error if it has no defined length.
+func length(item reflect.Value) int cant {
+	item, isNil := indirect(item)
+	if isNil {
+		try failed("len of nil pointer")
+	}
+	switch item.Kind() {
+	case reflect.Array, reflect.Chan, reflect.Map, reflect.Slice, reflect.String, reflect.Dynamic:
+		return item.Len()
+	}
+	try failed(fmt.SprintfIn(context.temp, "len of type %s", item.Type()))
+	return 0
+}
+
+// Function invocation
+
+func emptyCall(fn reflect.Value, args ...reflect.Value) reflect.Value {
+	panic("unreachable") // implemented as a special case in evalCall
+}
+
+// call returns the result of evaluating the first argument as a function.
+// The function must return 1 result, which it fails to give when it can fail.
+func call(name string, fn reflect.Value, args ...reflect.Value) reflect.Value cant {
+	fn = indirectInterface(fn)
+	if !fn.IsValid() {
+		try failed("call of nil")
+	}
+	typ := fn.Type()
+	if typ.Kind() != reflect.Func && typ.Kind() != reflect.CantFunc {
+		try failed(fmt.SprintfIn(context.temp, "non-function %s of type %s", name, typ))
+	}
+
+	if msg := goodFunc(name, typ); msg != "" {
+		try failed(msg)
+	}
+	numIn := typ.NumIn()
+	var dddType reflect.Type
+	if typ.IsVariadic() {
+		if len(args) < numIn-1 {
+			try failed(fmt.SprintfIn(context.temp, "wrong number of args for %s: got %d want at least %d", name, len(args), numIn-1))
+		}
+		dddType = typ.In(numIn - 1).Elem()
+	} else {
+		if len(args) != numIn {
+			try failed(fmt.SprintfIn(context.temp, "wrong number of args for %s: got %d want %d", name, len(args), numIn))
+		}
+	}
+	argv := make([]reflect.Value, len(args))
+	for i, arg := range args {
+		arg = indirectInterface(arg)
+		// Compute the expected type. Clumsy because of variadics.
+		argType := dddType
+		if !typ.IsVariadic() || i < numIn-1 {
+			argType = typ.In(i)
+		}
+
+		v, err := prepareArg(arg, argType)
+		if err != nil {
+			text := errText(err)
+			try failed(fmt.SprintfIn(context.temp, "arg %d: %s", i, text))
+		}
+		argv[i] = v
+	}
+	return try safeCall(fn, argv)
+}
+
+// errText returns what an error says of itself: the metadata text of the errors
+// of this package, and the message of any other.
+func errText(err error) string {
+	if text, ok := err.String("text"); ok {
+		return text
+	}
+	return err.Message
+}
+
+// safeCall runs fun.Call(args), and returns the resulting value and its error,
+// if it fails. Go's recovers a panic of the function and returns it as an
+// error: there is no recover here, and a panic ends the program.
+func safeCall(fun reflect.Value, args []reflect.Value) reflect.Value cant {
+	ret := try fun.Call(args)
+	return ret[0]
+}
+
+// Boolean logic.
+
+func truth(arg reflect.Value) bool {
+	t, _ := isTrue(indirectInterface(arg))
+	return t
+}
+
+// and computes the Boolean AND of its arguments, returning
+// the first false argument it encounters, or the last argument.
+func and(arg0 reflect.Value, args ...reflect.Value) reflect.Value {
+	panic("unreachable") // implemented as a special case in evalCall
+}
+
+// or computes the Boolean OR of its arguments, returning
+// the first true argument it encounters, or the last argument.
+func or(arg0 reflect.Value, args ...reflect.Value) reflect.Value {
+	panic("unreachable") // implemented as a special case in evalCall
+}
+
+// not returns the Boolean negation of its argument.
+func not(arg reflect.Value) bool {
+	return !truth(arg)
+}
+
+// Comparison.
+
+// TODO: Perhaps allow comparison between signed and unsigned integers.
+
+// Go's errBadComparisonType and errNoComparison are the texts of the tag Failed
+// of the functions that compare.
+const (
+	errBadComparisonType = "invalid type for comparison"
+	errNoComparison      = "missing argument for comparison"
+)
+
+type kind int
+
+const (
+	invalidKind kind = iota
+	boolKind
+	complexKind
+	intKind
+	floatKind
+	stringKind
+	uintKind
+)
+
+// basicKind returns the kind of the values that can be ordered, and false for
+// the kind of another.
+func basicKind(v reflect.Value) (kind, bool) {
+	switch v.Kind() {
+	case reflect.Bool:
+		return boolKind, true
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return intKind, true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return uintKind, true
+	case reflect.Float32, reflect.Float64:
+		return floatKind, true
+	case reflect.Complex64, reflect.Complex128:
+		return complexKind, true
+	case reflect.String:
+		return stringKind, true
+	}
+	return invalidKind, false
+}
+
+// isNil returns true if v is the zero reflect.Value, or nil of its type.
+func isNil(v reflect.Value) bool {
+	if !v.IsValid() {
+		return true
+	}
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.CantFunc, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice,
+		reflect.Error, reflect.Tag, reflect.Place:
+		return v.IsNil()
+	}
+	return false
+}
+
+// canCompare reports whether v1 and v2 are both the same kind, or one is nil.
+// Called only when dealing with nillable types, or there's about to be an error.
+func canCompare(v1, v2 reflect.Value) bool {
+	k1 := v1.Kind()
+	k2 := v2.Kind()
+	if k1 == k2 {
+		return true
+	}
+	// We know the type can be compared to nil.
+	return k1 == reflect.Invalid || k2 == reflect.Invalid
+}
+
+// eq evaluates the comparison a == b || a == c || ...
+func eq(arg1 reflect.Value, arg2 ...reflect.Value) bool cant {
+	arg1 = indirectInterface(arg1)
+	if len(arg2) == 0 {
+		try failed(errNoComparison)
+	}
+	k1, _ := basicKind(arg1)
+	for _, arg := range arg2 {
+		arg = indirectInterface(arg)
+		k2, _ := basicKind(arg)
+		truth := false
+		if k1 != k2 {
+			// Special case: Can compare integer values regardless of type's sign.
+			switch {
+			case k1 == intKind && k2 == uintKind:
+				truth = arg1.Int() >= 0 && uint64(arg1.Int()) == arg.Uint()
+			case k1 == uintKind && k2 == intKind:
+				truth = arg.Int() >= 0 && arg1.Uint() == uint64(arg.Int())
+			default:
+				if arg1.IsValid() && arg.IsValid() {
+					try failed(fmt.SprintfIn(context.temp, "incompatible types for comparison: %v and %v", arg1.Type(), arg.Type()))
+				}
+			}
+		} else {
+			switch k1 {
+			case boolKind:
+				truth = arg1.Bool() == arg.Bool()
+			case complexKind:
+				truth = arg1.Complex() == arg.Complex()
+			case floatKind:
+				truth = arg1.Float() == arg.Float()
+			case intKind:
+				truth = arg1.Int() == arg.Int()
+			case stringKind:
+				truth = arg1.String() == arg.String()
+			case uintKind:
+				truth = arg1.Uint() == arg.Uint()
+			default:
+				if !canCompare(arg1, arg) {
+					try failed(fmt.SprintfIn(context.temp, "non-comparable types %s: %v, %s: %v", showValue(arg1), arg1.Type(), arg.Type(), showValue(arg)))
+				}
+				if isNil(arg1) || isNil(arg) {
+					truth = isNil(arg) == isNil(arg1)
+				} else {
+					if !arg.Type().Comparable() {
+						try failed(fmt.SprintfIn(context.temp, "non-comparable type %s: %v", showValue(arg), arg.Type()))
+					}
+					truth = arg1.Equal(arg)
+				}
+			}
+		}
+		if truth {
+			return true
+		}
+	}
+	return false
+}
+
+// ne evaluates the comparison a != b.
+func ne(arg1, arg2 reflect.Value) bool cant {
+	// != is the inverse of ==.
+	equal := try eq(arg1, arg2)
+	return !equal
+}
+
+// lt evaluates the comparison a < b.
+func lt(arg1, arg2 reflect.Value) bool cant {
+	arg1 = indirectInterface(arg1)
+	k1, ok := basicKind(arg1)
+	if !ok {
+		try failed(errBadComparisonType)
+	}
+	arg2 = indirectInterface(arg2)
+	k2, ok := basicKind(arg2)
+	if !ok {
+		try failed(errBadComparisonType)
+	}
+	truth := false
+	if k1 != k2 {
+		// Special case: Can compare integer values regardless of type's sign.
+		switch {
+		case k1 == intKind && k2 == uintKind:
+			truth = arg1.Int() < 0 || uint64(arg1.Int()) < arg2.Uint()
+		case k1 == uintKind && k2 == intKind:
+			truth = arg2.Int() >= 0 && arg1.Uint() < uint64(arg2.Int())
+		default:
+			try failed(fmt.SprintfIn(context.temp, "incompatible types for comparison: %v and %v", arg1.Type(), arg2.Type()))
+		}
+	} else {
+		switch k1 {
+		case boolKind, complexKind:
+			try failed(errBadComparisonType)
+		case floatKind:
+			truth = arg1.Float() < arg2.Float()
+		case intKind:
+			truth = arg1.Int() < arg2.Int()
+		case stringKind:
+			truth = arg1.String() < arg2.String()
+		case uintKind:
+			truth = arg1.Uint() < arg2.Uint()
+		default:
+			panic("invalid kind")
+		}
+	}
+	return truth
+}
+
+// le evaluates the comparison <= b.
+func le(arg1, arg2 reflect.Value) bool cant {
+	// <= is < or ==.
+	lessThan := try lt(arg1, arg2)
+	if lessThan {
+		return lessThan
+	}
+	return try eq(arg1, arg2)
+}
+
+// gt evaluates the comparison a > b.
+func gt(arg1, arg2 reflect.Value) bool cant {
+	// > is the inverse of <=.
+	lessOrEqual := try le(arg1, arg2)
+	return !lessOrEqual
+}
+
+// ge evaluates the comparison a >= b.
+func ge(arg1, arg2 reflect.Value) bool cant {
+	// >= is the inverse of <.
+	lessThan := try lt(arg1, arg2)
+	return !lessThan
+}
+
+// HTML escaping.
+
+const (
+	htmlQuot = "&#34;" // shorter than "&quot;"
+	htmlApos = "&#39;" // shorter than "&apos;" and apos was not in HTML until HTML5
+	htmlAmp  = "&amp;"
+	htmlLt   = "&lt;"
+	htmlGt   = "&gt;"
+	htmlNull = "�"
+)
+
+// HTMLEscape writes to w the escaped HTML equivalent of the plain text data b.
+// As in Go, an error of w is not reported.
+func HTMLEscape(w io.Writer, b []byte) {
+	last := 0
+	for i, c := range b {
+		var html string
+		switch c {
+		case '\000':
+			html = htmlNull
+		case '"':
+			html = htmlQuot
+		case '\'':
+			html = htmlApos
+		case '&':
+			html = htmlAmp
+		case '<':
+			html = htmlLt
+		case '>':
+			html = htmlGt
+		default:
+			continue
+		}
+		_, _ = w.Write(b[last:i])
+		_, _ = io.WriteString(w, html)
+		last = i + 1
+	}
+	_, _ = w.Write(b[last:])
+}
+
+// HTMLEscapeString returns the escaped HTML equivalent of the plain text data s.
+// Allocates: the caller frees the result with strings.Free(s, a).
+func HTMLEscapeString(s string, a mem.Allocator = context.allocator) string {
+	// Avoid allocation if we can.
+	if !strings.ContainsAny(s, "'\"&<>\000") {
+		return strings.Clone(s, a)
+	}
+	b := strings.NewBuilder(a)
+	HTMLEscape(&b, strings.Bytes(s, context.temp))
+	return b.String()
+}
+
+// HTMLEscaper returns the escaped HTML equivalent of the textual
+// representation of its arguments. Allocates from context.allocator: see
+// [HTMLEscaperIn].
+func HTMLEscaper(args ...any) string {
+	return HTMLEscapeString(evalArgs(args), context.allocator)
+}
+
+// HTMLEscaperIn is HTMLEscaper with the allocator first. Allocates: the caller
+// frees the result with strings.Free(s, a).
+func HTMLEscaperIn(a mem.Allocator, args ...any) string {
+	return HTMLEscapeString(evalArgs(args), a)
+}
+
+// JavaScript escaping.
+
+const (
+	jsLowUni = `\u00`
+	hex      = "0123456789ABCDEF"
+
+	jsBackslash = `\\`
+	jsApos      = `\'`
+	jsQuot      = `\"`
+	jsLt        = `<`
+	jsGt        = `>`
+	jsAmp       = `&`
+	jsEq        = `=`
+)
+
+// JSEscape writes to w the escaped JavaScript equivalent of the plain text data b.
+// As in Go, an error of w is not reported.
+func JSEscape(w io.Writer, b []byte) {
+	last := 0
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+
+		if !jsIsSpecial(rune(c)) {
+			// fast path: nothing to do
+			continue
+		}
+		_, _ = w.Write(b[last:i])
+
+		if c < utf8.RuneSelf {
+			// Quotes, slashes and angle brackets get quoted.
+			// Control characters get written as \u00XX.
+			switch c {
+			case '\\':
+				_, _ = io.WriteString(w, jsBackslash)
+			case '\'':
+				_, _ = io.WriteString(w, jsApos)
+			case '"':
+				_, _ = io.WriteString(w, jsQuot)
+			case '<':
+				_, _ = io.WriteString(w, jsLt)
+			case '>':
+				_, _ = io.WriteString(w, jsGt)
+			case '&':
+				_, _ = io.WriteString(w, jsAmp)
+			case '=':
+				_, _ = io.WriteString(w, jsEq)
+			default:
+				_, _ = io.WriteString(w, jsLowUni)
+				t, b := c>>4, c&0x0f
+				_, _ = io.WriteString(w, hex[t:t+1])
+				_, _ = io.WriteString(w, hex[b:b+1])
+			}
+		} else {
+			// Unicode rune.
+			r, size := utf8.DecodeRune(b[i:])
+			if unicode.IsPrint(r) {
+				_, _ = w.Write(b[i : i+size])
+			} else {
+				_, _ = fmt.Fprintf(w, "\\u%04X", r)
+			}
+			i += size - 1
+		}
+		last = i + 1
+	}
+	_, _ = w.Write(b[last:])
+}
+
+// JSEscapeString returns the escaped JavaScript equivalent of the plain text data s.
+// Allocates: the caller frees the result with strings.Free(s, a).
+func JSEscapeString(s string, a mem.Allocator = context.allocator) string {
+	// Avoid allocation if we can.
+	if strings.IndexFunc(s, jsIsSpecial) < 0 {
+		return strings.Clone(s, a)
+	}
+	b := strings.NewBuilder(a)
+	JSEscape(&b, strings.Bytes(s, context.temp))
+	return b.String()
+}
+
+func jsIsSpecial(r rune) bool {
+	switch r {
+	case '\\', '\'', '"', '<', '>', '&', '=':
+		return true
+	}
+	return r < ' ' || utf8.RuneSelf <= r
+}
+
+// JSEscaper returns the escaped JavaScript equivalent of the textual
+// representation of its arguments. Allocates from context.allocator: see
+// [JSEscaperIn].
+func JSEscaper(args ...any) string {
+	return JSEscapeString(evalArgs(args), context.allocator)
+}
+
+// JSEscaperIn is JSEscaper with the allocator first. Allocates: the caller
+// frees the result with strings.Free(s, a).
+func JSEscaperIn(a mem.Allocator, args ...any) string {
+	return JSEscapeString(evalArgs(args), a)
+}
+
+// URLQueryEscaper returns the escaped value of the textual representation of
+// its arguments in a form suitable for embedding in a URL query. Allocates
+// from context.allocator: see [URLQueryEscaperIn].
+func URLQueryEscaper(args ...any) string {
+	return url.QueryEscape(evalArgs(args), context.allocator)
+}
+
+// URLQueryEscaperIn is URLQueryEscaper with the allocator first. Allocates:
+// the caller frees the result with strings.Free(s, a).
+func URLQueryEscaperIn(a mem.Allocator, args ...any) string {
+	return url.QueryEscape(evalArgs(args), a)
+}
+
+// evalArgs formats the list of arguments into a string. It is therefore equivalent to
+//
+//	fmt.Sprint(args...)
+//
+// except that each argument is indirected (if a pointer), as required,
+// using the same rules as the default string evaluation during template
+// execution. The string is in context.temp.
+func evalArgs(args []any) string {
+	ok := false
+	var s string
+	// Fast path for simple common case.
+	if len(args) == 1 {
+		s, ok = args[0].(string)
+	}
+	if !ok {
+		for i, arg := range args {
+			a, ok := printableValue(reflect.ValueOf(arg), context.temp)
+			if ok {
+				args[i] = a
+			} // else let fmt do its thing
+		}
+		s = fmt.SprintIn(context.temp, args...)
+	}
+	return s
+}

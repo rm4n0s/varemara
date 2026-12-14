@@ -1,0 +1,1274 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/text/template/exec.go.
+
+package template
+
+import (
+	"fmt"
+	"internal/fmtsort"
+	"io"
+	"mem"
+	"reflect"
+	"runtime"
+	"strconv"
+	"strings"
+	"text/template/parse"
+	"unsafe"
+)
+
+// maxExecDepth specifies the maximum stack depth of templates within
+// templates. This limit is only practically reached by accidentally
+// recursive template invocations. This limit allows us to return
+// an error instead of triggering a stack overflow.
+var maxExecDepth = initMaxExecDepth()
+
+func initMaxExecDepth() int {
+	return 100000
+}
+
+// maxWalkDepth is how many nodes may be walked inside one another (a template
+// that is invoked is walked inside the node that invokes it). Go's stack
+// grows to a gigabyte, so its limit of 100000 templates within templates is
+// reached first. A thread here has a stack of 8 MB, and the walk of a node
+// uses 2 KB of it at most, so the same error is returned at 3000 nodes
+// (measured: a template that invokes itself has used up the stack at about
+// 16000 on every backend).
+const maxWalkDepth = 3000
+
+// state represents the state of an execution. It's not part of the
+// template so that multiple executions of the same template
+// can execute in parallel.
+type state struct {
+	tmpl      *Template
+	wr        io.Writer
+	node      parse.Node // current node, for errors
+	vars      [dynamic]variable // push-down stack of variable values.
+	depth     int        // the height of the stack of executing templates.
+	arena     *mem.Arena // the memory of the execution: what its evaluation makes
+	scratch   *mem.Arena // the text of a value that is printed, emptied after each print
+	base      mem.Allocator // the allocator of the caller of Execute: for the writer and for the errors
+	nodes     int           // the number of nodes that are being walked inside one another
+}
+
+// variable holds the dynamic value of a variable such as $, $x etc.
+type variable struct {
+	name  string
+	value reflect.Value
+}
+
+// push pushes a new variable on the stack.
+func (s *state) push(name string, value reflect.Value) {
+	s.vars = append(s.vars, variable{name, value})
+}
+
+// mark returns the length of the variable stack.
+func (s *state) mark() int {
+	return len(s.vars)
+}
+
+// pop pops the variable stack up to the mark.
+func (s *state) pop(mark int) {
+	s.vars = s.vars[:mark]
+}
+
+// setVar overwrites the last declared variable with the given name.
+// Used by variable assignments.
+func (s *state) setVar(name string, value reflect.Value) cant {
+	for i := s.mark() - 1; i >= 0; i-- {
+		if s.vars[i].name == name {
+			s.vars[i].value = value
+			return
+		}
+	}
+	try s.errorf("undefined variable: %s", name)
+}
+
+// setTopVar overwrites the top-nth variable on the stack. Used by range iterations.
+func (s *state) setTopVar(n int, value reflect.Value) {
+	s.vars[len(s.vars)-n].value = value
+}
+
+// varValue returns the value of the named variable.
+func (s *state) varValue(name string) reflect.Value cant {
+	for i := s.mark() - 1; i >= 0; i-- {
+		if s.vars[i].name == name {
+			return s.vars[i].value
+		}
+	}
+	try s.errorf("undefined variable: %s", name)
+	return zero
+}
+
+var zero reflect.Value
+
+type missingValType struct{}
+
+// missingVar is the value that stands for "no value" in the execution. Go's
+// missingVal is a package variable, made when the program starts.
+var missingVar missingValType
+
+var missingValReflectType = reflect.TypeFor[missingValType]()
+
+// missingVal returns the value of missingVar.
+func missingVal() reflect.Value {
+	return reflect.ValueOf(&missingVar).Elem()
+}
+
+func isMissing(v reflect.Value) bool {
+	return v.IsValid() && v.Type() == missingValReflectType
+}
+
+// at marks the state to be on node n, for error reporting.
+func (s *state) at(node parse.Node) {
+	s.node = node
+}
+
+// valueOf is reflect.ValueOf for a value that the evaluation keeps: a Value of
+// a value that is no pointer looks at a variable of the function that put it into
+// the interface (SPEC §5.1), gone when that function returns, so the Value is
+// of a copy in the memory of the execution.
+func (s *state) valueOf(x any) reflect.Value {
+	return copyValue(reflect.ValueOf(x), s.arena.Allocator())
+}
+
+// copyValue returns the value v as a variable of the allocator a. The zero
+// Value stays what it is.
+func copyValue(v reflect.Value, a mem.Allocator) reflect.Value {
+	if !v.IsValid() {
+		return v
+	}
+	p := reflect.New(v.Type(), a)
+	p.Elem().Set(v)
+	return p.Elem()
+}
+
+// valueOf is the same for the functions that are called by an execution, which
+// run with the memory of the execution as the allocator of their context.
+func valueOf(x any) reflect.Value {
+	return copyValue(reflect.ValueOf(x), context.allocator)
+}
+
+// showValue returns the text that Go's %v makes of the value: this port's fmt
+// does not know a reflect.Value. The text is in context.temp.
+func showValue(v reflect.Value) string {
+	if !v.IsValid() {
+		return "<invalid reflect.Value>"
+	}
+	iface, ok := printableValue(v, context.temp)
+	if !ok {
+		return fmt.SprintfIn(context.temp, "%v", v.Type())
+	}
+	return fmt.SprintIn(context.temp, iface)
+}
+
+// ExecError is the error of Execute when it has an error evaluating its
+// template: Go's type is the tag Exec here, whose metadata are name (the name
+// of the template), location ("name:line:col" of the node, when there is
+// one), line, and text, which is Go's whole message. When a function of the
+// template failed the metadata cause is the tag of its failure.
+
+// errorf records an error of the execution and terminates processing.
+func (s *state) errorf(format string, args ...any) cant {
+	try s.errorfCause(nil, format, args...)
+}
+
+// errorfCause is errorf for the failure of a function, whose error is cause.
+// The error is a block of the allocator of the caller of Execute, since the
+// memory of the execution is gone when Execute returns.
+func (s *state) errorfCause(cause error, format string, args ...any) cant Exec {
+	name := s.tmpl.Name()
+	msg := fmt.SprintfIn(context.temp, format, args...)
+	var text, location string
+	line := 0
+	if s.node == nil {
+		text = fmt.SprintfIn(context.temp, "template: %s: %s", name, msg)
+	} else {
+		var ctx string
+		location, ctx = s.tmpl.ErrorContext(s.node, context.temp)
+		text = fmt.SprintfIn(context.temp, "template: %s: executing %q at <%s>: %s", location, name, ctx, msg)
+		line = lineOf(location)
+	}
+	context.allocator = s.base
+	if cause != nil {
+		fail Exec("template: execution failed", name: name, location: location, line: line, text: text, cause: cause.Tag)
+	}
+	fail Exec("template: execution failed", name: name, location: location, line: line, text: text)
+}
+
+// lineOf returns the line of a location "name:line:col" that ErrorContext made.
+func lineOf(location string) int {
+	i := strings.LastIndex(location, ":")
+	if i < 0 {
+		return 0
+	}
+	j := strings.LastIndex(location[:i], ":")
+	if j < 0 {
+		return 0
+	}
+	n, err := strconv.Atoi(location[j+1 : i])
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// write writes p to the output of the template. The writer runs with the
+// allocator of the caller of Execute, not the memory of the execution.
+func (s *state) write(p []byte) cant {
+	context.allocator = s.base
+	_ = try s.wr.Write(p)
+}
+
+// ExecuteTemplate applies the template associated with t that has the given name
+// to the specified data object and writes the output to wr.
+// If an error occurs executing the template or writing its output,
+// execution stops, but partial results may already have been written to
+// the output writer.
+// A template may be executed safely in parallel, although if parallel
+// executions share a Writer the output may be interleaved.
+func (t *Template) ExecuteTemplate(wr io.Writer, name string, data any) cant Exec {
+	tmpl := t.Lookup(name)
+	if tmpl == nil {
+		fail Exec("template: no template associated", name: t.name,
+			text: fmt.SprintfIn(context.temp, "template: no template %q associated with template %q", name, t.name))
+	}
+	try tmpl.Execute(wr, data)
+}
+
+// Execute applies a parsed template to the specified data object,
+// and writes the output to wr.
+// If an error occurs executing the template or writing its output,
+// execution stops, but partial results may already have been written to
+// the output writer. An error of the writer is returned as it is; an error of
+// the evaluation is the tag Exec.
+// A template may be executed safely in parallel, although if parallel
+// executions share a Writer the output may be interleaved.
+//
+// If data is a [reflect.Value], the template applies to the concrete
+// value that the reflect.Value holds, as in [fmt.Print].
+//
+// What the evaluation makes (the values, the results of the functions and
+// methods that it calls, which run with this memory as context.allocator) is
+// memory of an arena that Execute destroys before it returns.
+func (t *Template) Execute(wr io.Writer, data any) cant Exec {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	scratch := mem.NewArena(1 * mem.KB)
+	defer scratch.Destroy()
+	err := t.execute(wr, data, arena, scratch)
+	if err != nil {
+		if err.Tag == state.errorfCause.Exec {
+			name, _ := err.String("name")
+			location, _ := err.String("location")
+			line, _ := err.Int("line")
+			text, _ := err.String("text")
+			if cause, ok := err.TagOf("cause"); ok {
+				fail Exec("template: execution failed", name: name, location: location, line: line, text: text, cause: cause)
+			}
+			fail Exec("template: execution failed", name: name, location: location, line: line, text: text)
+		}
+		fail err // an error of the writer
+	}
+}
+
+func (t *Template) execute(wr io.Writer, data any, arena, scratch *mem.Arena) cant {
+	state := &state{
+		tmpl:    t,
+		wr:      wr,
+		arena:   arena,
+		scratch: scratch,
+		base:    context.allocator,
+	}
+	context.allocator = arena.Allocator()
+	defer free(state.vars)
+	value, ok := data.(reflect.Value)
+	if !ok {
+		value = reflect.ValueOf(data)
+	}
+	state.vars = append(state.vars, variable{"$", value})
+	if t.Tree == nil || t.Root == nil {
+		try state.errorf("%q is an incomplete or empty template", t.Name())
+	}
+	_ = try state.walk(value, t.Root)
+}
+
+// DefinedTemplates returns a string listing the defined templates,
+// prefixed by the string "; defined templates are: ". If there are none,
+// it returns the empty string. For generating an error message here
+// and in [html/template]. Allocates: the caller frees the result with
+// strings.Free(s, a).
+func (t *Template) DefinedTemplates(a mem.Allocator = context.allocator) string {
+	if t.common == nil {
+		return ""
+	}
+	b := strings.NewBuilder(a)
+	t.muTmpl.RLock()
+	defer t.muTmpl.RUnlock()
+	for name, tmpl := range t.tmpl {
+		if tmpl.Tree == nil || tmpl.Root == nil {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteString("; defined templates are: ")
+		} else {
+			b.WriteString(", ")
+		}
+		b.WriteString(strconv.Quote(name, context.temp))
+	}
+	return b.String()
+}
+
+// The result of a walk: what the walk of a node says to the node that walks
+// it. Go signals an early exit from a range loop by a panic of two sentinel
+// errors, walkBreak and walkContinue, that the loop recovers: there is no
+// recover here, so the walk returns what happened.
+type flow int
+
+const (
+	flowNext     flow = iota // the walk went on to its end
+	flowBreak                // a {{break}} was walked
+	flowContinue             // a {{continue}} was walked
+)
+
+// Walk functions step through the major pieces of the template structure,
+// generating output as they go.
+func (s *state) walk(dot reflect.Value, node parse.Node) flow cant {
+	if s.nodes >= maxWalkDepth {
+		try s.errorf("exceeded maximum template depth (%v)", maxWalkDepth)
+	}
+	s.nodes++
+	defer s.leave()
+	s.at(node)
+	switch node := node.(type) {
+	case *parse.ActionNode:
+		// Do not pop variables so they persist until next end.
+		// Also, if the action declares variables, don't print the result.
+		val := try s.evalPipeline(dot, node.Pipe)
+		if len(node.Pipe.Decl) == 0 {
+			try s.printValue(node, val)
+		}
+	case *parse.BreakNode:
+		return flowBreak
+	case *parse.CommentNode:
+	case *parse.ContinueNode:
+		return flowContinue
+	case *parse.IfNode:
+		return try s.walkIfOrWith(parse.NodeIf, dot, node.Pipe, node.List, node.ElseList)
+	case *parse.ListNode:
+		for _, node := range node.Nodes {
+			f := try s.walk(dot, node)
+			if f != flowNext {
+				return f
+			}
+		}
+	case *parse.RangeNode:
+		try s.walkRange(dot, node)
+	case *parse.TemplateNode:
+		try s.walkTemplate(dot, node)
+	case *parse.TextNode:
+		try s.write(node.Text)
+	case *parse.WithNode:
+		return try s.walkIfOrWith(parse.NodeWith, dot, node.Pipe, node.List, node.ElseList)
+	default:
+		try s.errorf("unknown node: %s", node)
+	}
+	return flowNext
+}
+
+// leave is the end of a walk.
+func (s *state) leave() {
+	s.nodes--
+}
+
+// walkIfOrWith walks an 'if' or 'with' node. The two control structures
+// are identical in behavior except that 'with' sets dot.
+func (s *state) walkIfOrWith(typ parse.NodeType, dot reflect.Value, pipe *parse.PipeNode, list, elseList *parse.ListNode) flow cant {
+	defer s.pop(s.mark())
+	val := try s.evalPipeline(dot, pipe)
+	truth, ok := isTrue(indirectInterface(val))
+	if !ok {
+		try s.errorf("if/with can't use %v", showValue(val))
+	}
+	if truth {
+		if typ == parse.NodeWith {
+			return try s.walk(val, list)
+		} else {
+			return try s.walk(dot, list)
+		}
+	} else if elseList != nil {
+		return try s.walk(dot, elseList)
+	}
+	return flowNext
+}
+
+// IsTrue reports whether the value is 'true', in the sense of not the zero of its type,
+// and whether the value has a meaningful truth value. This is the definition of
+// truth used by if and other such actions.
+func IsTrue(val any) (truth, ok bool) {
+	return isTrue(reflect.ValueOf(val))
+}
+
+func isTrue(val reflect.Value) (truth, ok bool) {
+	if !val.IsValid() {
+		// Something like var x interface{}, never set. It's a form of nil.
+		return false, true
+	}
+	switch val.Kind() {
+	case reflect.Array, reflect.Map, reflect.Slice, reflect.String, reflect.Dynamic, reflect.Route, reflect.Vector, reflect.Mask:
+		truth = val.Len() > 0
+	case reflect.Bool:
+		truth = val.Bool()
+	case reflect.Complex64, reflect.Complex128:
+		truth = val.Complex() != 0
+	case reflect.Chan, reflect.Func, reflect.CantFunc, reflect.Pointer, reflect.UnsafePointer, reflect.Interface,
+		reflect.Error, reflect.Tag, reflect.Place:
+		truth = !val.IsNil()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		truth = val.Int() != 0
+	case reflect.Float32, reflect.Float64:
+		truth = val.Float() != 0
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		truth = val.Uint() != 0
+	case reflect.Struct:
+		truth = true // Struct values are always true.
+	default:
+		return
+	}
+	return truth, true
+}
+
+// oneIteration runs the body of a range for one element: it sets the
+// variables of the pipeline, walks the list, and takes the variables off the
+// stack again. It reports the flow of the body, where Go's recovers the panic
+// of {{continue}} and lets the loop recover that of {{break}}.
+func (s *state) oneIteration(r *parse.RangeNode, mark int, index, elem reflect.Value) flow cant {
+	if len(r.Pipe.Decl) > 0 {
+		if r.Pipe.IsAssign {
+			// With two variables, index comes first.
+			// With one, we use the element.
+			if len(r.Pipe.Decl) > 1 {
+				try s.setVar(r.Pipe.Decl[0].Ident[0], index)
+			} else {
+				try s.setVar(r.Pipe.Decl[0].Ident[0], elem)
+			}
+		} else {
+			// Set top var (lexically the second if there
+			// are two) to the element.
+			s.setTopVar(1, elem)
+		}
+	}
+	if len(r.Pipe.Decl) > 1 {
+		if r.Pipe.IsAssign {
+			try s.setVar(r.Pipe.Decl[1].Ident[0], elem)
+		} else {
+			// Set next var (lexically the first if there
+			// are two) to the index.
+			s.setTopVar(2, index)
+		}
+	}
+	defer s.pop(mark)
+	return try s.walk(elem, r.List)
+}
+
+func (s *state) walkRange(dot reflect.Value, r *parse.RangeNode) cant {
+	s.at(r)
+	defer s.pop(s.mark())
+	piped := try s.evalPipeline(dot, r.Pipe)
+	val, _ := indirect(piped)
+	// mark top of stack before any variables in the body are pushed.
+	mark := s.mark()
+	switch val.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if len(r.Pipe.Decl) > 1 {
+			try s.errorf("can't use %v to iterate over more than one variable", showValue(val))
+			break
+		}
+		// Go's val.Seq(): the numbers from 0 up to val, each a value of the
+		// type of val.
+		run := false
+		var n int64
+		signed := val.CanInt()
+		if signed {
+			n = val.Int()
+		} else {
+			n = int64(val.Uint())
+		}
+		for i := int64(0); i < n; i++ {
+			run = true
+			v := reflect.New(val.Type(), s.arena.Allocator()).Elem()
+			if signed {
+				v.SetInt(i)
+			} else {
+				v.SetUint(uint64(i))
+			}
+			// Pass element as second value, as we do for channels.
+			f := try s.oneIteration(r, mark, reflect.Value{}, v)
+			if f == flowBreak {
+				return
+			}
+		}
+		if !run {
+			break
+		}
+		return
+	case reflect.Array, reflect.Slice, reflect.Dynamic:
+		if val.Len() == 0 {
+			break
+		}
+		for i := 0; i < val.Len(); i++ {
+			f := try s.oneIteration(r, mark, s.valueOf(i), val.Index(i))
+			if f == flowBreak {
+				return
+			}
+		}
+		return
+	case reflect.Map:
+		if val.Len() == 0 {
+			break
+		}
+		om := s.sortedMap(val)
+		for _, m := range om {
+			f := try s.oneIteration(r, mark, m.Key, m.Value)
+			if f == flowBreak {
+				return
+			}
+		}
+		return
+	case reflect.Invalid:
+		break // An invalid value is likely a nil map, etc. and acts like an empty map.
+	default:
+		// Go has a channel here, and a function that is an iterator
+		// (range over func): neither is a kind that has a value here.
+		try s.errorf("range can't iterate over %v", showValue(val))
+	}
+	if r.ElseList != nil {
+		_ = try s.walk(dot, r.ElseList)
+	}
+}
+
+// keyValue is a key and the value of a map.
+type keyValue struct {
+	Key, Value reflect.Value
+}
+
+// sortedMap returns the entries of the map val in the order of
+// internal/fmtsort, as Go's fmtsort.Sort(val) does: the keys are the keys of
+// the map, and the values look at its entries (good until the map changes).
+func (s *state) sortedMap(val reflect.Value) []keyValue {
+	t := val.Type()
+	rtype := runtimeType(t)
+	// The map is the one pointer that the Value holds.
+	m := val.UnsafePointer()
+	sorted := fmtsort.Sort(rtype, m, s.arena.Allocator())
+	out := make([]keyValue, len(sorted), s.arena.Allocator())
+	for i, kv := range sorted {
+		out[i] = keyValue{
+			Key:   reflect.NewAt(t.Key(), kv.Key.Ptr).Elem(),
+			Value: reflect.NewAt(t.Elem(), kv.Value.Ptr).Elem(),
+		}
+	}
+	return out
+}
+
+// runtimeType returns the description of the compiler that a reflect.Type is:
+// a Type is an interface whose data word is the pointer to it (std/reflect).
+func runtimeType(t reflect.Type) *runtime.Type {
+	words := (*[2]unsafe.Pointer)(unsafe.Pointer(&t))
+	return (*runtime.Type)(words[1])
+}
+
+func (s *state) walkTemplate(dot reflect.Value, t *parse.TemplateNode) cant {
+	s.at(t)
+	tmpl := s.tmpl.Lookup(t.Name)
+	if tmpl == nil {
+		try s.errorf("template %q not defined", t.Name)
+	}
+	if s.depth == maxExecDepth {
+		try s.errorf("exceeded maximum template depth (%v)", maxExecDepth)
+	}
+	// Variables declared by the pipeline persist.
+	dot = try s.evalPipeline(dot, t.Pipe)
+	newState := *s
+	newState.depth++
+	newState.tmpl = tmpl
+	// No dynamic scoping: template invocations inherit no variables.
+	newState.vars = nil
+	newState.vars = append(newState.vars, variable{"$", dot})
+	defer free(newState.vars)
+	_ = try newState.walk(dot, tmpl.Root)
+}
+
+// Eval functions evaluate pipelines, commands, and their elements and extract
+// values from the data structure by examining fields, calling methods, and so on.
+// The printing of those values happens only through walk functions.
+
+// evalPipeline returns the value acquired by evaluating a pipeline. If the
+// pipeline has a variable declaration, the variable will be pushed on the
+// stack. Callers should therefore pop the stack after they are finished
+// executing commands depending on the pipeline value.
+func (s *state) evalPipeline(dot reflect.Value, pipe *parse.PipeNode) (value reflect.Value) cant {
+	if pipe == nil {
+		return
+	}
+	s.at(pipe)
+	value = missingVal()
+	for _, cmd := range pipe.Cmds {
+		value = try s.evalCommand(dot, cmd, value) // previous value is this one's final arg.
+		// If the object has type interface{}, dig down one level to the thing inside.
+		if value.Kind() == reflect.Interface && value.Type().NumMethod() == 0 {
+			value = value.Elem()
+		}
+	}
+	for _, variable := range pipe.Decl {
+		if pipe.IsAssign {
+			try s.setVar(variable.Ident[0], value)
+		} else {
+			s.push(variable.Ident[0], value)
+		}
+	}
+	return value
+}
+
+func (s *state) notAFunction(args []parse.Node, final reflect.Value) cant {
+	if len(args) > 1 || !isMissing(final) {
+		try s.errorf("can't give argument to non-function %s", args[0])
+	}
+}
+
+func (s *state) evalCommand(dot reflect.Value, cmd *parse.CommandNode, final reflect.Value) reflect.Value cant {
+	firstWord := cmd.Args[0]
+	switch n := firstWord.(type) {
+	case *parse.FieldNode:
+		return try s.evalFieldNode(dot, n, cmd.Args, final)
+	case *parse.ChainNode:
+		return try s.evalChainNode(dot, n, cmd.Args, final)
+	case *parse.IdentifierNode:
+		// Must be a function.
+		return try s.evalFunction(dot, n, cmd, cmd.Args, final)
+	case *parse.PipeNode:
+		// Parenthesized pipeline. The arguments are all inside the pipeline; final must be absent.
+		try s.notAFunction(cmd.Args, final)
+		return try s.evalPipeline(dot, n)
+	case *parse.VariableNode:
+		return try s.evalVariableNode(dot, n, cmd.Args, final)
+	}
+	s.at(firstWord)
+	try s.notAFunction(cmd.Args, final)
+	switch word := firstWord.(type) {
+	case *parse.BoolNode:
+		return s.valueOf(word.True)
+	case *parse.DotNode:
+		return dot
+	case *parse.NilNode:
+		try s.errorf("nil is not a command")
+	case *parse.NumberNode:
+		return try s.idealConstant(word)
+	case *parse.StringNode:
+		return s.valueOf(word.Text)
+	}
+	try s.errorf("can't evaluate command %q", firstWord)
+	panic("not reached")
+}
+
+// idealConstant is called to return the value of a number in a context where
+// we don't know the type. In that case, the syntax of the number tells us
+// its type, and we use Go rules to resolve. Note there is no such thing as
+// a uint ideal constant in this situation - the value must be of int type.
+func (s *state) idealConstant(constant *parse.NumberNode) reflect.Value cant {
+	// These are ideal constants but we don't know the type
+	// and we have no context.  (If it was a method argument,
+	// we'd know what we need.) The syntax guides us to some extent.
+	s.at(constant)
+	switch {
+	case constant.IsComplex:
+		return s.valueOf(constant.Complex128) // incontrovertible.
+
+	case constant.IsFloat &&
+		!isHexInt(constant.Text) && !isRuneInt(constant.Text) &&
+		strings.ContainsAny(constant.Text, ".eEpP"):
+		return s.valueOf(constant.Float64)
+
+	case constant.IsInt:
+		n := int(constant.Int64)
+		if int64(n) != constant.Int64 {
+			try s.errorf("%s overflows int", constant.Text)
+		}
+		return s.valueOf(n)
+
+	case constant.IsUint:
+		try s.errorf("%s overflows int", constant.Text)
+	}
+	return zero
+}
+
+func isRuneInt(s string) bool {
+	return len(s) > 0 && s[0] == '\''
+}
+
+func isHexInt(s string) bool {
+	return len(s) > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') && !strings.ContainsAny(s, "pP")
+}
+
+func (s *state) evalFieldNode(dot reflect.Value, field *parse.FieldNode, args []parse.Node, final reflect.Value) reflect.Value cant {
+	s.at(field)
+	return try s.evalFieldChain(dot, dot, field, field.Ident, args, final)
+}
+
+func (s *state) evalChainNode(dot reflect.Value, chain *parse.ChainNode, args []parse.Node, final reflect.Value) reflect.Value cant {
+	s.at(chain)
+	if len(chain.Field) == 0 {
+		try s.errorf("internal error: no fields in evalChainNode")
+	}
+	if chain.Node.Type() == parse.NodeNil {
+		try s.errorf("indirection through explicit nil in %s", chain)
+	}
+	// (pipe).Field1.Field2 has pipe as .Node, fields as .Field. Eval the pipeline, then the fields.
+	pipe := try s.evalArg(dot, nil, chain.Node)
+	return try s.evalFieldChain(dot, pipe, chain, chain.Field, args, final)
+}
+
+func (s *state) evalVariableNode(dot reflect.Value, variable *parse.VariableNode, args []parse.Node, final reflect.Value) reflect.Value cant {
+	// $x.Field has $x as the first ident, Field as the second. Eval the var, then the fields.
+	s.at(variable)
+	value := try s.varValue(variable.Ident[0])
+	if len(variable.Ident) == 1 {
+		try s.notAFunction(args, final)
+		return value
+	}
+	return try s.evalFieldChain(dot, value, variable, variable.Ident[1:], args, final)
+}
+
+// evalFieldChain evaluates .X.Y.Z possibly followed by arguments.
+// dot is the environment in which to evaluate arguments, while
+// receiver is the value being walked along the chain.
+func (s *state) evalFieldChain(dot, receiver reflect.Value, node parse.Node, ident []string, args []parse.Node, final reflect.Value) reflect.Value cant {
+	n := len(ident)
+	for i := 0; i < n-1; i++ {
+		receiver = try s.evalField(dot, ident[i], node, nil, missingVal(), receiver)
+	}
+	// Now if it's a method, it gets the arguments.
+	return try s.evalField(dot, ident[n-1], node, args, final, receiver)
+}
+
+func (s *state) evalFunction(dot reflect.Value, node *parse.IdentifierNode, cmd parse.Node, args []parse.Node, final reflect.Value) reflect.Value cant {
+	s.at(node)
+	name := node.Ident
+	function, isBuiltin, ok := findFunction(name, s.tmpl)
+	if !ok {
+		try s.errorf("%q is not a defined function", name)
+	}
+	return try s.evalCall(dot, function, isBuiltin, cmd, name, args, final)
+}
+
+// evalField evaluates an expression like (.Field) or (.Field arg1 arg2).
+// The 'final' argument represents the return value from the preceding
+// value of the pipeline, if any.
+func (s *state) evalField(dot reflect.Value, fieldName string, node parse.Node, args []parse.Node, final, receiver reflect.Value) reflect.Value cant {
+	if !receiver.IsValid() {
+		if s.tmpl.option.missingKey == mapError { // Treat invalid value as missing map key.
+			try s.errorf("nil data; no entry for key %q", fieldName)
+		}
+		return zero
+	}
+	typ := receiver.Type()
+	receiver, isNil := indirect(receiver)
+	if receiver.Kind() == reflect.Interface && isNil {
+		// Calling a method on a nil interface can't work. The
+		// MethodByName method call below would panic.
+		try s.errorf("nil pointer evaluating %s.%s", typ, fieldName)
+		return zero
+	}
+
+	// Unless it's an interface, need to get to a value of type *T to guarantee
+	// we see all methods of T and *T.
+	ptr := receiver
+	if ptr.Kind() != reflect.Interface && ptr.Kind() != reflect.Pointer && ptr.CanAddr() {
+		ptr = ptr.Addr()
+	}
+	if method := ptr.MethodByName(fieldName); method.IsValid() {
+		return try s.evalCall(dot, method, false, node, fieldName, args, final)
+	}
+	hasArgs := len(args) > 1 || !isMissing(final)
+	// It's not a method; must be a field of a struct or an element of a map.
+	switch receiver.Kind() {
+	case reflect.Struct:
+		tField, ok := receiver.Type().FieldByName(fieldName)
+		if ok {
+			field, err := receiver.FieldByIndexErr(tField.Index)
+			if !tField.IsExported() {
+				try s.errorf("%s is an unexported field of struct type %s", fieldName, typ)
+			}
+			if err != nil {
+				try s.errorf("%v", err.Message)
+			}
+			// If it's a function, we must call it.
+			if hasArgs {
+				try s.errorf("%s has arguments but cannot be invoked as function", fieldName)
+			}
+			return field
+		}
+	case reflect.Map:
+		// If it's a map, attempt to use the field name as a key.
+		nameVal := reflect.ValueOf(fieldName)
+		if nameVal.Type().AssignableTo(receiver.Type().Key()) {
+			if hasArgs {
+				try s.errorf("%s is not a method but has arguments", fieldName)
+			}
+			result := receiver.MapIndex(nameVal)
+			if !result.IsValid() {
+				switch s.tmpl.option.missingKey {
+				case mapInvalid:
+					// Just use the invalid value.
+				case mapZeroValue:
+					result = reflect.Zero(receiver.Type().Elem())
+				case mapError:
+					try s.errorf("map has no entry for key %q", fieldName)
+				}
+			}
+			return result
+		}
+	case reflect.Pointer:
+		etyp := receiver.Type().Elem()
+		if etyp.Kind() == reflect.Struct {
+			if _, ok := etyp.FieldByName(fieldName); !ok {
+				// If there's no such field, say "can't evaluate"
+				// instead of "nil pointer evaluating".
+				break
+			}
+		}
+		if isNil {
+			try s.errorf("nil pointer evaluating %s.%s", typ, fieldName)
+		}
+	}
+	try s.errorf("can't evaluate field %s in type %s", fieldName, typ)
+	panic("not reached")
+}
+
+var (
+	fmtStringerType  = reflect.TypeFor[fmt.Stringer]()
+	stringerInType   = reflect.TypeFor[interface{ String(a mem.Allocator) string }]()
+	allocatorType    = reflect.TypeFor[mem.Allocator]()
+	reflectValueType = reflect.TypeFor[reflect.Value]()
+)
+
+// evalCall executes a function or method call. If it's a method, fun already has the receiver bound, so
+// it looks just like a function call. The arg list, if non-nil, includes (in the manner of the shell), arg[0]
+// as the function itself.
+func (s *state) evalCall(dot, fun reflect.Value, isBuiltin bool, node parse.Node, name string, args []parse.Node, final reflect.Value) reflect.Value cant {
+	if args != nil {
+		args = args[1:] // Zeroth arg is function name/node; not passed to function.
+	}
+	typ := fun.Type()
+	numIn := len(args)
+	if !isMissing(final) {
+		numIn++
+	}
+	// The last parameter of a function of the library is the allocator of its
+	// result (SPEC §17.1), which the caller of Go's function leaves out where
+	// it has a default value. A template does the same: when the arguments
+	// are one fewer than the parameters and the last parameter is a
+	// mem.Allocator, the call is given the allocator of the execution.
+	wantIn := typ.NumIn()
+	fillAllocator := false
+	if !typ.IsVariadic() && wantIn > 0 && numIn == wantIn-1 && typ.In(wantIn-1) == allocatorType {
+		fillAllocator = true
+		wantIn--
+	}
+	numFixed := len(args)
+	if typ.IsVariadic() {
+		numFixed = typ.NumIn() - 1 // last arg is the variadic one.
+		if numIn < numFixed {
+			try s.errorf("wrong number of args for %s: want at least %d got %d", name, typ.NumIn()-1, len(args))
+		}
+	} else if numIn != wantIn {
+		try s.errorf("wrong number of args for %s: want %d got %d", name, wantIn, numIn)
+	}
+	if msg := goodFunc(name, typ); msg != "" {
+		try s.errorf("%v", msg)
+	}
+
+	// Special case for builtin and/or, which short-circuit.
+	if isBuiltin && (name == "and" || name == "or") {
+		argType := typ.In(0)
+		var v reflect.Value
+		for _, arg := range args {
+			a := try s.evalArg(dot, argType, arg)
+			v = a.Interface(s.arena.Allocator()).(reflect.Value)
+			if truth(v) == (name == "or") {
+				// This value was already unwrapped
+				// by the .Interface().(reflect.Value).
+				return v
+			}
+		}
+		if !final.Equal(missingVal()) {
+			// The last argument to and/or is coming from
+			// the pipeline. We didn't short circuit on an earlier
+			// argument, so we are going to return this one.
+			// We don't have to evaluate final, but we do
+			// have to check its type. Then, since we are
+			// going to return it, we have to unwrap it.
+			checked := try s.validateType(final, argType)
+			v = s.unwrap(checked)
+		}
+		return v
+	}
+
+	// Build the arg list.
+	argv := make([]reflect.Value, numIn)
+	// Args must be evaluated. Fixed args first.
+	i := 0
+	for ; i < numFixed && i < len(args); i++ {
+		argv[i] = try s.evalArg(dot, typ.In(i), args[i])
+	}
+	// Now the ... args.
+	if typ.IsVariadic() {
+		argType := typ.In(typ.NumIn() - 1).Elem() // Argument is a slice.
+		for ; i < len(args); i++ {
+			argv[i] = try s.evalArg(dot, argType, args[i])
+		}
+	}
+	// Add final value if necessary.
+	if !isMissing(final) {
+		t := typ.In(wantIn - 1)
+		if typ.IsVariadic() {
+			if numIn-1 < numFixed {
+				// The added final argument corresponds to a fixed parameter of the function.
+				// Validate against the type of the actual parameter.
+				t = typ.In(numIn - 1)
+			} else {
+				// The added final argument corresponds to the variadic part.
+				// Validate against the type of the elements of the variadic slice.
+				t = t.Elem()
+			}
+		}
+		argv[i] = try s.validateType(final, t)
+	}
+
+	// Special case for the "call" builtin.
+	// Insert the name of the callee function as the first argument.
+	if isBuiltin && name == "call" {
+		var calleeName string
+		if len(args) == 0 {
+			// final must be present or we would have errored out above.
+			calleeName = final.String()
+		} else {
+			calleeName = args[0].String(s.arena.Allocator())
+		}
+		withName := make([]reflect.Value, len(argv)+1, s.arena.Allocator())
+		withName[0] = s.valueOf(calleeName)
+		copy(withName[1:], argv)
+		argv = withName
+		fun = copyValue(reflect.ValueOf(call), s.arena.Allocator())
+	}
+
+	if fillAllocator {
+		argv = appendValue(argv, s.valueOf(s.arena.Allocator()), s.arena.Allocator())
+	}
+	out, err := fun.Call(argv, s.arena.Allocator())
+	// If we have an error that is not nil, stop execution and return that
+	// error to the caller.
+	if err != nil {
+		s.at(node)
+		try s.errorfCause(err, "error calling %s: %s", name, errText(err))
+	}
+	return s.unwrap(out[0])
+}
+
+// appendValue returns argv with v behind it: a new slice of a.
+func appendValue(argv []reflect.Value, v reflect.Value, a mem.Allocator) []reflect.Value {
+	r := make([]reflect.Value, len(argv)+1, a)
+	copy(r, argv)
+	r[len(argv)] = v
+	return r
+}
+
+// unwrap returns the value that a reflect.Value holds, when v is one: the
+// functions that take or return a reflect.Value for a value of any type.
+func (s *state) unwrap(v reflect.Value) reflect.Value {
+	if v.Type() == reflectValueType {
+		v = v.Interface(s.arena.Allocator()).(reflect.Value)
+	}
+	return v
+}
+
+// canBeNil reports whether an untyped nil can be assigned to the type. See reflect.Zero.
+func canBeNil(typ reflect.Type) bool {
+	switch typ.Kind() {
+	case reflect.Chan, reflect.Func, reflect.CantFunc, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice,
+		reflect.Error, reflect.Tag, reflect.Place:
+		return true
+	case reflect.Struct:
+		return typ == reflectValueType
+	}
+	return false
+}
+
+// validateType guarantees that the value is valid and assignable to the type.
+func (s *state) validateType(value reflect.Value, typ reflect.Type) reflect.Value cant {
+	if !value.IsValid() {
+		if typ == nil {
+			// An untyped nil interface{}. Accept as a proper nil value.
+			return reflect.ValueOf(nil)
+		}
+		if canBeNil(typ) {
+			// Like above, but use the zero value of the non-nil type.
+			return reflect.Zero(typ)
+		}
+		try s.errorf("invalid value; expected %s", typ)
+	}
+	if typ == reflectValueType && value.Type() != typ {
+		return s.valueOf(value)
+	}
+	if typ != nil && !value.Type().AssignableTo(typ) {
+		if value.Kind() == reflect.Interface && !value.IsNil() {
+			value = value.Elem()
+			if value.Type().AssignableTo(typ) {
+				return value
+			}
+			// fallthrough
+		}
+		// Does one dereference or indirection work? We could do more, as we
+		// do with method receivers, but that gets messy and method receivers
+		// are much more constrained, so it makes more sense there than here.
+		// Besides, one is almost always all you need.
+		switch {
+		case value.Kind() == reflect.Pointer && value.Type().Elem().AssignableTo(typ):
+			value = value.Elem()
+			if !value.IsValid() {
+				try s.errorf("dereference of nil pointer of type %s", typ)
+			}
+		case reflect.PointerTo(value.Type()).AssignableTo(typ) && value.CanAddr():
+			value = value.Addr()
+		default:
+			try s.errorf("wrong type for value; expected %s; got %s", typ, value.Type())
+		}
+	}
+	return value
+}
+
+func (s *state) evalArg(dot reflect.Value, typ reflect.Type, n parse.Node) reflect.Value cant {
+	s.at(n)
+	switch arg := n.(type) {
+	case *parse.DotNode:
+		return try s.validateType(dot, typ)
+	case *parse.NilNode:
+		if canBeNil(typ) {
+			return reflect.Zero(typ)
+		}
+		try s.errorf("cannot assign nil to %s", typ)
+	case *parse.FieldNode:
+		v := try s.evalFieldNode(dot, arg, []parse.Node{n}, missingVal())
+		return try s.validateType(v, typ)
+	case *parse.VariableNode:
+		v := try s.evalVariableNode(dot, arg, nil, missingVal())
+		return try s.validateType(v, typ)
+	case *parse.PipeNode:
+		v := try s.evalPipeline(dot, arg)
+		return try s.validateType(v, typ)
+	case *parse.IdentifierNode:
+		v := try s.evalFunction(dot, arg, arg, nil, missingVal())
+		return try s.validateType(v, typ)
+	case *parse.ChainNode:
+		v := try s.evalChainNode(dot, arg, nil, missingVal())
+		return try s.validateType(v, typ)
+	}
+	switch typ.Kind() {
+	case reflect.Bool:
+		return try s.evalBool(typ, n)
+	case reflect.Complex64, reflect.Complex128:
+		return try s.evalComplex(typ, n)
+	case reflect.Float32, reflect.Float64:
+		return try s.evalFloat(typ, n)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return try s.evalInteger(typ, n)
+	case reflect.Interface:
+		if typ.NumMethod() == 0 {
+			return try s.evalEmptyInterface(dot, n)
+		}
+	case reflect.Struct:
+		if typ == reflectValueType {
+			v := try s.evalEmptyInterface(dot, n)
+			return s.valueOf(v)
+		}
+	case reflect.String:
+		return try s.evalString(typ, n)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return try s.evalUnsignedInteger(typ, n)
+	}
+	try s.errorf("can't handle %s for arg of type %s", n, typ)
+	panic("not reached")
+}
+
+func (s *state) evalBool(typ reflect.Type, n parse.Node) reflect.Value cant {
+	s.at(n)
+	if n, ok := n.(*parse.BoolNode); ok {
+		value := reflect.New(typ, s.arena.Allocator()).Elem()
+		value.SetBool(n.True)
+		return value
+	}
+	try s.errorf("expected bool; found %s", n)
+	panic("not reached")
+}
+
+func (s *state) evalString(typ reflect.Type, n parse.Node) reflect.Value cant {
+	s.at(n)
+	if n, ok := n.(*parse.StringNode); ok {
+		value := reflect.New(typ, s.arena.Allocator()).Elem()
+		value.SetString(n.Text)
+		return value
+	}
+	try s.errorf("expected string; found %s", n)
+	panic("not reached")
+}
+
+func (s *state) evalInteger(typ reflect.Type, n parse.Node) reflect.Value cant {
+	s.at(n)
+	if n, ok := n.(*parse.NumberNode); ok && n.IsInt {
+		value := reflect.New(typ, s.arena.Allocator()).Elem()
+		value.SetInt(n.Int64)
+		return value
+	}
+	try s.errorf("expected integer; found %s", n)
+	panic("not reached")
+}
+
+func (s *state) evalUnsignedInteger(typ reflect.Type, n parse.Node) reflect.Value cant {
+	s.at(n)
+	if n, ok := n.(*parse.NumberNode); ok && n.IsUint {
+		value := reflect.New(typ, s.arena.Allocator()).Elem()
+		value.SetUint(n.Uint64)
+		return value
+	}
+	try s.errorf("expected unsigned integer; found %s", n)
+	panic("not reached")
+}
+
+func (s *state) evalFloat(typ reflect.Type, n parse.Node) reflect.Value cant {
+	s.at(n)
+	if n, ok := n.(*parse.NumberNode); ok && n.IsFloat {
+		value := reflect.New(typ, s.arena.Allocator()).Elem()
+		value.SetFloat(n.Float64)
+		return value
+	}
+	try s.errorf("expected float; found %s", n)
+	panic("not reached")
+}
+
+func (s *state) evalComplex(typ reflect.Type, n parse.Node) reflect.Value cant {
+	if n, ok := n.(*parse.NumberNode); ok && n.IsComplex {
+		value := reflect.New(typ, s.arena.Allocator()).Elem()
+		value.SetComplex(n.Complex128)
+		return value
+	}
+	try s.errorf("expected complex; found %s", n)
+	panic("not reached")
+}
+
+func (s *state) evalEmptyInterface(dot reflect.Value, n parse.Node) reflect.Value cant {
+	s.at(n)
+	switch n := n.(type) {
+	case *parse.BoolNode:
+		return s.valueOf(n.True)
+	case *parse.DotNode:
+		return dot
+	case *parse.FieldNode:
+		return try s.evalFieldNode(dot, n, nil, missingVal())
+	case *parse.IdentifierNode:
+		return try s.evalFunction(dot, n, n, nil, missingVal())
+	case *parse.NilNode:
+		// NilNode is handled in evalArg, the only place that calls here.
+		try s.errorf("evalEmptyInterface: nil (can't happen)")
+	case *parse.NumberNode:
+		return try s.idealConstant(n)
+	case *parse.StringNode:
+		return s.valueOf(n.Text)
+	case *parse.VariableNode:
+		return try s.evalVariableNode(dot, n, nil, missingVal())
+	case *parse.PipeNode:
+		return try s.evalPipeline(dot, n)
+	}
+	try s.errorf("can't handle assignment of %s to empty interface argument", n)
+	panic("not reached")
+}
+
+// indirect returns the item at the end of indirection, and a bool to indicate
+// if it's nil. If the returned bool is true, the returned value's kind will be
+// either a pointer or interface.
+func indirect(v reflect.Value) (rv reflect.Value, isNil bool) {
+	for ; v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface; v = v.Elem() {
+		if v.IsNil() {
+			return v, true
+		}
+	}
+	return v, false
+}
+
+// indirectInterface returns the concrete value in an interface value,
+// or else the zero reflect.Value.
+// That is, if v represents the interface value x, the result is the same as reflect.ValueOf(x):
+// the fact that x was an interface value is forgotten.
+func indirectInterface(v reflect.Value) reflect.Value {
+	if v.Kind() != reflect.Interface {
+		return v
+	}
+	if v.IsNil() {
+		return reflect.Value{}
+	}
+	return v.Elem()
+}
+
+// printValue writes the textual representation of the value to the output of
+// the template.
+func (s *state) printValue(n parse.Node, v reflect.Value) cant {
+	s.at(n)
+	// The text is made in the scratch memory, which is emptied for each
+	// value, with that memory as the allocator of the context: a String
+	// method that allocates does so there. The writer then runs with the
+	// allocator of the caller.
+	s.scratch.Reset()
+	context.allocator = s.scratch.Allocator()
+	iface, ok := printableValue(v, s.scratch.Allocator())
+	if !ok {
+		try s.errorf("can't print %s of type %s", n, v.Type())
+	}
+	text := fmt.SprintIn(s.scratch.Allocator(), iface)
+	context.allocator = s.base
+	_, err := io.WriteString(s.wr, text)
+	if err != nil {
+		fail err
+	}
+}
+
+// hasErrorOrString reports whether a value of the type is printed by its error
+// text or its String method.
+func hasErrorOrString(t reflect.Type) bool {
+	return t.Kind() == reflect.Error || t.Implements(fmtStringerType) || t.Implements(stringerInType)
+}
+
+// printableValue returns the, possibly indirected, interface value inside v that
+// is best for a call to formatted printer. Allocates: the interface of a value
+// that is no pointer is a copy in a.
+func printableValue(v reflect.Value, a mem.Allocator) (any, bool) {
+	if v.Kind() == reflect.Pointer {
+		v, _ = indirect(v) // fmt.Fprint handles nil.
+	}
+	if !v.IsValid() {
+		return reflect.ValueOf("<no value>").Interface(a), true
+	}
+
+	if !hasErrorOrString(v.Type()) {
+		if v.CanAddr() && hasErrorOrString(reflect.PointerTo(v.Type())) {
+			v = v.Addr()
+		} else {
+			switch v.Kind() {
+			case reflect.Chan, reflect.Func, reflect.CantFunc:
+				return nil, false
+			}
+		}
+	}
+	return v.Interface(a), true
+}

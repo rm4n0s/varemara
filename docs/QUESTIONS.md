@@ -4266,3 +4266,99 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 **What I chose.** It stays: `Equal` reads the pointer that an error is (`DeepEqual` documents the same: "an error, a tag and a place by the pointer that they are"), and `Value.Comparable`, which says whether `Equal` may be asked, is what a program checks first, as in Go (`Equal` of a value that is not comparable is a panic there: `Comparable` is the question). That `Equal` does not panic where `Comparable` is false is the difference.
 
 **If you choose otherwise.** `Equal` could panic ("reflect.Value.Equal: values of type error are not comparable") for the kinds that `Comparable` refuses.
+
+## 376. Go's panic and recover, in `text/template` (2026-12-14, step 41.1)
+
+**The question.** Go's parser and executor use `panic` and `recover` as their control flow: `Tree.errorf` panics and `Tree.Parse` recovers; `state.errorf` panics and `Execute` recovers (and turns a runtime error into an `ExecError`); `{{break}}` and `{{continue}}` panic with `walkBreak` and `walkContinue` and `walkRange` recovers them; `safeCall` recovers a panic of a called function. The language has no `recover` (SPEC P14, §2): a panic ends the program.
+
+**What I chose.** Every function of the parser and of the executor that Go's panics through is `cant` and passes the failure on with `try`, so the control flow is the language's own. `errorf` fails with a tag whose metadata is memory of the tree (or of the execution); `Tree.Parse` and `Template.Execute` are the only functions whose tag a program can name: they make the error again, from three values (`name`, `line`, `text`, and `location` and `cause` for `Exec`) and in the memory of the caller, before the arena of the work is destroyed (`TestSyntaxTags`, `TestExecuteTags`, `TestInnerExecuteRoute`). `break` and `continue` are the result of `walk`: a code `flow` (`flowNone`, `flowBreak`, `flowContinue`) that `walkRange` reads. `goto decls` of the parser is a labelled loop. A function of the program that panics ends the program, as it does anywhere. The tags: `Syntax` (`Tree.Parse`), `BadNumber` (`newNumber`), `Exec` (`Template.Execute`, `ExecuteTemplate`), `Failed` (the builtins), `NoFiles` and `NoMatch` (the helpers), each with its route test; `ExecError` is the tag `Exec` and is named in `PORT.md`. The tests of Go that are about a recovered panic (`TestBadFuncNames`, `TestExecutePanicDuringCall`, `TestExecError_CustomError`) are left out, except the one case of the second that is no panic (`TestExecuteErrorsDuringCall`).
+
+**If you choose otherwise.** A `recover` in the language (SPEC P14) would let the port be Go's line for line; it would also let a program go on after a fault of its own, which the language does not want.
+
+## 377. `Funcs` and `FuncMap` hold copies of the functions (2026-12-14, step 41.1)
+
+**The question.** `FuncMap` is `map[string]any`: a function value in it is a pointer to a closure that lives in a variable of the function that made it (SPEC §5.1), which is gone when that function returns; Go's collector keeps it. The template keeps the functions for as long as it lives and the map is the caller's.
+
+**What I chose.** `Funcs` copies each function value into the arena of the template (`copyFunc`: `reflect.New` of the type and `Set`) and keeps the copy, so the map may be freed or go out of scope at once (`TestFuncsOutliveTheirMap`). A function that is a closure over variables keeps pointing at them: a closure that outlives its function must be cloned by the program, as everywhere (AI_GUIDE, rule C1). `Funcs` checks the name (`goodName`) and the function (`goodFunc`: exactly one result; the second result of Go, the error, is the `cant` of the function) and panics with Go's text, as Go does. The builtins are in the common structure of each template set (a map that is made when the set is made), not in a variable of the package, which cannot start with a call.
+
+**If you choose otherwise.** The map could hold function values that must outlive the template (a documented rule), and `Funcs` would keep them without a copy, which is faster and moves the lifetime to the program.
+
+## 378. A function whose last parameter is a `mem.Allocator` is called without it (2026-12-14, step 41.1)
+
+**The question.** The library's functions take the allocator last (`strings.ToUpper(s, a)`), and Go's `FuncMap{"upper": strings.ToUpper}` is the usual way to give a template a function of the library. A template's call `{{upper .}}` has one argument, and `Call` would panic for a missing argument.
+
+**What I chose.** In `evalCall`, when the function is not variadic, has one more parameter than the call has arguments and the type of the last is `mem.Allocator`, the call gets the allocator of the execution (the arena of that execution) as the last argument; a call that names every argument is as it is (`TestAllocatorParameter`). So the library's functions are used as they are, and what they make is memory of the execution, which is gone when `Execute` returns. The rule is written in `PORT.md` and in GUIDE and AI_GUIDE.
+
+**If you choose otherwise.** A function must be wrapped (`func(s string) string { return strings.ToUpper(s) }`, whose result is memory of `context.allocator`, which in a call of the template is the arena of the execution too); or the parameter could be a named type that the template recognises.
+
+## 379. Who owns what in `text/template` (2026-12-14, step 41.1)
+
+**The question.** Go's package never frees. A template set is a graph (templates share a common structure, trees, names, functions, the result of parses); an execution makes many values.
+
+**What I chose.** (1) A set is one arena over the allocator that `New` was given, which `Template.Free` destroys, all at once, with the associated templates, their trees, strings, the copies of the functions; there is no function that frees one template of a set. A `Template` that is not made by `New` gets an arena from `context.allocator` at its first use. (2) `Clone(a)` makes an arena of its own and copies the trees (Go shares them) and the functions, so the original and the clone are freed in any order; `AddParseTree` copies the tree it is given; the tree of `parse.New` has the allocator that it was given and `Tree.Copy(a)` the one of `a` (`TestCopyOutlivesTheOriginal`, `TestAddParseTreeCopies`). (3) An execution makes an arena for the values (data it reads, results of functions and methods, copies of arguments), which `Execute` destroys before it returns, on every way out, and a small scratch arena for the text of each printed value; the functions and methods that the template calls run with the arena of the execution as `context.allocator`, so what they allocate is not left. (4) The writer runs with the allocator that the caller of `Execute` had, so that a growing buffer is the caller's; the errors are memory of that allocator too. (5) The parse of `ParseFiles`, `ParseGlob` and `ParseFS` frees the template that they made when they fail; a method of an existing template leaves its parts in the arena, which `Free` gives back. A `Parse` that fails returns no template, so the program holds the template and `defer`s `Free` before the `Parse` (GUIDE and AI_GUIDE say so).
+
+**If you choose otherwise.** Templates could be reference counted, or each could have its own arena and the set could share trees, at the cost of ownership rules between them.
+
+## 380. Methods are found by name, so the program carries them (2026-12-14, step 41.1)
+
+**The question.** A template calls `{{.Total 3}}`: the executor reads the method of the data by its name when the program runs, which the compiler cannot see. In the language a type keeps the code of the methods that a program calls and, for a type that is put into an interface, the methods of its method set.
+
+**What I chose.** Nothing new: `reflect.Value.MethodByName` (step 40.5) keeps every exported method of the types that the program puts into an interface (SPEC §16.5, as Go's linker does for a program that calls `MethodByName`), and the data of `Execute` is put into an `any`. So a program that imports `text/template` carries the code of every exported method of such a type, and nothing for the methods that are not exported (`TestMethodsByName`: the exported method is called, the one that is not exported is an error that says so). The cost of the program in the entry of 41.1 in `docs/IMPLEMENTED.md`: a program that parses and executes one template is 1,953,424 bytes natively (0.58 s to build, `-no-cache`), against 335,816 for `fmt.Println(42)`; a program that does not import `text/template` is not changed by a byte (the six programs of the measurements are the same to the byte).
+
+**If you choose otherwise.** An attribute on a type or a method that the program may call from a template (as `//vare:keep`) would let a program say which methods it keeps and a program that does not say would carry none.
+
+## 381. The builtins of a template (2026-12-14, step 41.1)
+
+**The question.** Go's builtins (`and`, `or`, `not`, `len`, `index`, `slice`, `html`, `js`, `print`, `printf`, `println`, `urlquery`, `call`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`) are in a map that is a variable of the package; the package has no `init`, and a variable of a package cannot start with a call that makes a map.
+
+**What I chose.** The map is made with each set (`common.builtins`) as function values in the arena of the set and again as a `FuncMap` of pointers for the parser; the builtins are Go's functions, with the errors as the tag `Failed` and the text of Go's message as the metadata `text` (route `index->failed.Failed`; the execution reports it as `Exec` with `cause` `Failed`). The comparisons use `reflect.Value.Equal`, so two values of a kind that `Equal` does not know are an error as in Go's `incompatible types for comparison`. `html`, `js` and `urlquery` are Go's escapers with the allocator rule (the `...In` forms exist, since they take `...any`). `print`, `printf` and `println` are `fmt.Sprint`, `Sprintf` and `Sprintln`, with the allocator of the execution.
+
+**If you choose otherwise.** The map could be a package variable, made by a function that every use calls first (a lock and a flag), which costs a check for each lookup.
+
+## 382. A map is ranged over in the order of its keys (2026-12-14, step 41.1)
+
+**The question.** `{{range $k, $v := .Map}}` visits a map in the order of its keys (Go: `internal/fmtsort`), and a map of the language is read in the order its keys were added (SPEC P16), which is not Go's order and not an order of the keys.
+
+**What I chose.** The same as Go, and not P16: the entries are sorted by `internal/fmtsort.Sort` on the description of the map (the order of the keys: integers, floats, strings, bools, pointers by address, as Go's), in the arena of the execution (`TestRangeKinds`, and Go's map rows of `execTests`). The output of a template is the same as Go's for the same data, which the tests of Go (its expected texts) need, and does not depend on how the map was made.
+
+**If you choose otherwise.** The order of insertion (P16), which is what `range` of the language does: a template would print a map in the order it was filled.
+
+## 383. What `range` takes in a template (2026-12-14, step 41.1)
+
+**The question.** Go's `walkRange` ranges over arrays, slices, maps, integers, channels and functions (`iter.Seq`, `iter.Seq2`).
+
+**What I chose.** An array, a slice, a dynamic array, a map and an integer (`{{range 4}}`, `{{range $i := 3}}`; zero is an empty range, which takes the `{{else}}`), with `{{else}}`, `{{break}}` and `{{continue}}`. A channel and a function fail with the tag `Exec` ("range can't iterate over ..."): `reflect` has no channel value and no iterator (SPEC §24.6) and the language has no `iter` package. The 11 rows of `execTests` that range over iterators, the 2 of `count`, and `TestIssue43065` are left out and named in `PORT.md`.
+
+**If you choose otherwise.** When `reflect` has a function value that can be called with a closure that the template makes (a `yield`), the ranges over functions can be ported; it needs `MakeFunc`, which nothing here can make while a program runs.
+
+## 384. Limits of depth, because the stack of a thread is 8 MB (2026-12-14, step 41.1)
+
+**The question.** Go's stack grows to a gigabyte: its parser stops at `maxStackDepth = 10000` parentheses and its executor at `maxExecDepth = 100000` templates within templates, and a template that nests `{{if}}` ten thousand deep parses (the limit of control structures does not exist). Here a thread has 8 MB, and the C backend's sanitizer variants use fake stacks, so a check by the address of the stack is wrong (a first try, `tooDeep()`, gave "template nests too deeply" under them).
+
+**What I chose.** Counters, not addresses, with limits that are under the measured crash in every variant. Measured (`TestNestingTooDeep`, `TestLimits`, and probes under `capped 6G`): the parser used up the stack at about 4000 levels of nesting (2000 is good) in the variant that crashed first; a template that invokes itself, at about 4000 levels in the same variant (2000 is good) and at about 16000 in the others. The limits: parentheses `maxStackDepth = 1000`, control structures (`if`, `range`, `with`, `define`, `block`) `maxControlDepth = 1000` (`Tree.ctlDepth`; both fail with the tag `Syntax`), and the execution 3000 nodes walked inside one another (`maxWalkDepth`, the error "exceeded maximum template depth (3000)", the same text as Go's); `maxExecDepth` is Go's 100000 and is not reached before. A text of 1 MB and a template with a very long pipeline parse and run (`TestHugeInput`).
+
+**If you choose otherwise.** The depth could be a field of the `Template` (`SetMaxDepth`), or the parser and the walker could use an explicit stack so that the limit is memory and not the thread's stack.
+
+## 385. A type with an `Error` method is not an error to a template (2026-12-14, step 41.1)
+
+**The question.** In Go a value whose type has `Error() string` is an `error`, and `fmt` and `printValue` print it with that method; the three rows of `execTests` with `W` (`W{888}.Error()` and its pointer and nil forms) print `[888]` and `nilW`. In the language an error is a tag, not an interface (SPEC §9), and `Error` is a method like any other.
+
+**What I chose.** `printableValue` calls `Error` or `String` of a value that has the method (`fmt`'s own rule: a `String` method is used, and `Error` too, through `fmt`); a type that is not the type `error` is not an error for the check "can this value be printed", and a nil pointer of a type with a `String` method prints `<nil>` without calling it (Go calls it, and it can panic). The three `W` rows are left out and named in `PORT.md`; `TestEvalFieldErrors` covers the errors that evaluation of fields makes.
+
+**If you choose otherwise.** The method `Error() string` could be treated as the one of `error` by `reflect.Type.Implements` and `fmt`, which is a decision of the language.
+
+## 386. A function of a template has one result; `Must` takes the two results (2026-12-14, step 41.1)
+
+**The question.** Go's `goodFunc` allows `(T)` and `(T, error)`; `Must(t *Template, err error)` is called as `template.Must(template.New("x").Parse(s))` with the two results of the call as its arguments, which the language does not allow for a call that can fail (`try` or an `err` is needed at the call).
+
+**What I chose.** A function of a template has exactly one result, and may be `cant`; the second result of Go is the `cant` of the function, and its failure is the error of the execution with the tag of the callee as `cause` (`TestFunctionFailure`). `Must(t, err)` is written as `t, err := template.New("x").Parse(s)` and then `t = template.Must(t, err)`; it panics with the text of the error (the metadata `text` of the tag, else the message).
+
+**If you choose otherwise.** `Must` could take the call that can fail as a function value, or a new form `try!` could be added.
+
+## 387. Safety and leaks of `text/template`, measured (2026-12-14, step 41.1)
+
+**The question.** What was checked for the cases of the task: depth of recursion, huge inputs, malformed templates, cycles in data, nil pointers, unexported fields, custom delimiters, `define` and `block`, `break` and `continue`, a failing writer, and leaks.
+
+**What I chose.** Each has a test; the tests run under the tracking allocator (`TestMemory` checks `Live()` and `DoubleFrees()`; every other test frees what it makes), in the 8 variants (native, native-libc, gcc and clang plain, sanitized with address, undefined behaviour and leak detection, and optimized) and under the thread sanitizer (`clang-threads`): malformed templates (`TestMalformedTemplates`: 28 texts, each a `Syntax` error with its route: cut off actions, an unclosed string, raw string, character and comment, a lone `end` or `else`, a missing name, a bad number, a nul byte, a `define` inside a `define`); huge inputs (`TestHugeInput`: 100000 actions and 1 MB of text, and a `range` over a million numbers whose iterations leave nothing in the memory that the walk made); depth (`TestLimits`: 5000 levels of `{{if}}` is an error, 900 runs, a template that invokes itself 100000 times is the error "exceeded maximum template depth", 100 levels run; `TestNestingTooDeep` of the parser); cycles in data (`TestMethodsByName`: a value whose `Next` is itself is read three steps deep and the template ends); nil pointers and nil interfaces (`TestEvalFieldErrors` and `TestExecuteErrorsDuringCall`: Go's text "nil pointer evaluating ..."); unexported fields and methods (`TestMethodsByName`: an error that says so); custom delimiters (`TestDelims` of Go, `TestOptionAndDelims`); `define` and `block` (`multi_test.vare` and `TestBlock` of Go); `break` and `continue` (the rows of `execTests` and `TestRangeKinds`); a writer that fails (`TestExecuteError` of Go, the tag `AlwaysFail` with its route); several threads executing one template (`TestParallelExecute`, `TestIssue39807`; clean under the thread sanitizer). Leaks: the tracking allocator in the tests, the sanitizers in the variants, and the sanitized run of the blocks of the documents that use a template. The peak memory of the commands is in the entry of 41.1 of `docs/IMPLEMENTED.md`.
+
+**If you choose otherwise.** A test with a time or a memory limit for the huge inputs (the tests have none: the capped run, 6 GB, passes with the peak that the entry reports).

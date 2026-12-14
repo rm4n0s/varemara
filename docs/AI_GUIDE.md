@@ -324,6 +324,40 @@ func qty(x any) int {
 }
 ```
 
+### M11. A template is one arena: `Free` it before you `Parse`, and read its errors as tags.
+
+`text/template` is `reflect` at run time (rule M10 applies: a program that imports it is about 1.9 MB natively, against 0.34 MB for one that prints with `fmt`).
+
+- **Ownership.** `template.New(name)` makes the template, its trees and the copies of its functions in one arena; `tmpl.Free()` gives all of it back. Write `defer tmpl.Free()` right after `New`, because a `Parse` that fails returns no template, and the chain `template.New(n).Parse(text)` loses the one it made.
+- **What `Execute` calls leaves nothing.** The functions and methods that a template calls run with the arena of that execution as `context.allocator`; a function whose last parameter is a `mem.Allocator` is called without that argument in the template (`FuncMap{"upper": strings.ToUpper}`).
+- **Errors are tags.** `Parse` fails with `Syntax`, `Execute` with `Exec`, with `name`, `line` and `text` as metadata (`err.String("text")` is Go's message), and `cause` (`err.TagOf("cause")`) is the tag of a function of the template that failed. Do not look for `recover`: there is none.
+- **Names are checked when it runs.** A misspelt field or method is an error of `Execute`; test every template with data.
+
+```vare
+type Item struct{ Name string }
+
+func render(text string, data any) string {
+	tmpl := template.New("t")
+	defer tmpl.Free() // WRONG would be: tmpl, err := template.New("t").Parse(text), which loses the template when Parse fails
+	if _, err := tmpl.Parse(text); err != nil {
+		return "syntax"
+	}
+	var out strings.Builder
+	defer out.Free()
+	if err := tmpl.Execute(&out, data); err != nil {
+		return "exec"
+	}
+	return strings.Clone(out.String(), context.temp)
+}
+
+func main() {
+	fmt.Println(render("{{.Name}}", Item{"tea"}), render("{{.Nme}}", Item{"tea"}), render("{{if}}", nil))
+}
+```
+```output
+tea exec syntax
+```
+
 ## 4. Errors
 
 ### E1. A function lists what it can't do itself, and only that.

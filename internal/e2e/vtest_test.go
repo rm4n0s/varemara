@@ -74,6 +74,8 @@ var threadPackages = map[string]bool{
 	"std/errors": true,
 	// A Tx and a Rows under a token have a thread, and a DB is for many.
 	"std/database/sql": true,
+	// Several threads execute one template at once.
+	"std/text/template": true,
 }
 
 // TestThreadPackages: a package of the library whose tests start a thread is in

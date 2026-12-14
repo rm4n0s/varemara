@@ -1,0 +1,152 @@
+package parse
+
+// Tests of this port: what Go's tests do not reach, and what is different
+// here: the tags with their routes, the memory of a tree, and a copy of a tree
+// into the memory of another.
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+func TestSyntaxTags(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	// Parse fails with the tag Syntax, whose metadata are the name of the
+	// template, the line, and Go's whole text.
+	_, err := New("x").Parse("a\n{{.X | 1}}", "", "", make(map[string]*Tree))
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !err.HasRoute(Tree.Parse.Syntax) {
+		t.Errorf("unexpected route: %s", err.Route())
+	}
+	name, _ := err.String("name")
+	line, _ := err.Int("line")
+	text, _ := err.String("text")
+	if name != "x" || line != 2 || text != "template: x:2: non executable command in pipeline stage 2" {
+		t.Errorf("name %q, line %d, text %q", name, line, text)
+	}
+
+	// The parser below Parse fails with the tag of errorf: the route says
+	// where in the parser.
+	tr := New("y")
+	err = tr.parseText("{{if .X}}", "", "", make(map[string]*Tree), nil)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !err.HasRoute(Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.ifControl->Tree.parseControl->Tree.itemList->Tree.errorf.Syntax) {
+		t.Errorf("unexpected route: %s", err.Route())
+	}
+
+	// A number that is none is the tag BadNumber of newNumber.
+	_, err = tr.newNumber(0, "0xi", itemNumber)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !err.HasRoute(Tree.newNumber.BadNumber) {
+		t.Errorf("unexpected route: %s", err.Route())
+	}
+	why, _ := err.String("text")
+	if why != `illegal number syntax: "0xi"` {
+		t.Errorf("text %q", why)
+	}
+}
+
+func TestParseIn(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	set, err := ParseIn(arena.Allocator(), "main", `a{{define "d"}}b{{end}}{{.X}}`, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set["main"] == nil || set["d"] == nil || len(set) != 2 {
+		t.Fatalf("trees: %d", len(set))
+	}
+	if g := set["main"].Root.String(context.temp); g != "a{{.X}}" {
+		t.Errorf("main = %q", g)
+	}
+}
+
+// A tree is copied into the memory of another allocator, with its text: the
+// first arena can go.
+func TestCopyOutlivesTheOriginal(t *testing.T) {
+	first := mem.NewArena(4 * mem.KB)
+	second := mem.NewArena(4 * mem.KB)
+	defer second.Destroy()
+	funcs := map[string]any{"printf": 1}
+	defer free(funcs)
+	tree, err := NewIn(first.Allocator(), "t").Parse(`x{{if .A}}{{.B.C | printf "%d" 1}}{{else}}{{template "u" $}}{{end}}`+"\n{{`raw`}}{{'c'}}{{1.5}}", "", "", make(map[string]*Tree, first.Allocator()), funcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := tree.Root.String(context.temp)
+	cp := tree.Copy(second.Allocator())
+	first.Destroy()
+	if got := cp.Root.String(context.temp); got != want {
+		t.Errorf("copy = %q, want %q", got, want)
+	}
+	// ErrorContext reads the text of the copy.
+	loc, ctx := cp.ErrorContext(cp.Root.Nodes[1], context.temp)
+	if loc != "t:1:6" || ctx != "{{if .A}}{{.B.C | printf \"%d\" 1}}{{else}}{{template \"u\" $}}{{end}}" {
+		t.Errorf("location %q, context %q", loc, ctx)
+	}
+}
+
+func TestNodeStrings(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	id := NewIdentifier("f")
+	if s := id.String(context.temp); s != "f" {
+		t.Errorf("identifier = %q", s)
+	}
+	tr := New("n")
+	if s := tr.newDot(0).String(context.temp); s != "." {
+		t.Errorf("dot = %q", s)
+	}
+	if s := tr.newNil(0).String(context.temp); s != "nil" {
+		t.Errorf("nil = %q", s)
+	}
+	if s := tr.newBool(0, true).String(context.temp); s != "true" {
+		t.Errorf("bool = %q", s)
+	}
+	if s := tr.newBool(0, false).String(context.temp); s != "false" {
+		t.Errorf("bool = %q", s)
+	}
+	n, _ := tr.newNumber(0, "0x1F", itemNumber)
+	if s := n.String(context.temp); s != "0x1F" || n.Int64 != 31 {
+		t.Errorf("number = %q %d", s, n.Int64)
+	}
+}
+
+// A template that nests deeper than the stack allows is refused, where Go
+// would run out of its gigabyte of stack: control structures at 1000, and
+// parentheses at 1000 where Go has 10000 (the stack of a thread here is 8 MB,
+// and the parser has used it up by about 3000 levels, on every backend).
+func TestNestingTooDeep(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	text := strings.Repeat("{{if 1}}", 200000)
+	_, err := New("deep").Parse(text, "", "", make(map[string]*Tree))
+	if err == nil || !err.HasRoute(Tree.Parse.Syntax) {
+		t.Fatalf("expected the tag Syntax")
+	}
+	msg, _ := err.String("text")
+	if msg != "template: deep:1: template nests too deeply" {
+		t.Errorf("text %q", msg)
+	}
+	text = strings.Repeat("(", 400000)
+	_, err = New("deep").Parse(strings.Concat(context.temp, "{{", text), "", "", make(map[string]*Tree))
+	if err == nil {
+		t.Fatalf("expected an error")
+	}
+	msg, _ = err.String("text")
+	if !strings.Contains(msg, "max expression depth exceeded") {
+		t.Errorf("text %q", msg)
+	}
+}

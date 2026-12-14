@@ -1932,6 +1932,14 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `split`, the body of `Write`: a version for the rest of a long cell (step 25.10, the tables). The cell is copied by `append`, and `updateWidth` counts it with `utf8.RuneCount`.
 
+### `text/template`
+
+- None (step 41.1). `HTMLEscape`, `HTMLEscapeString`, `JSEscape`, `JSEscapeString` and `URLQueryEscaper` look through the bytes of a text for the few that are written differently and copy the rest: the candidates for a version, which is not written here because the first measure that the step could make (a template that escapes a short text) is dominated by the call of the function through `reflect`, not by these loops. They are the functions to try when a package of M25's kind of work is done for `html` (`EscapeString` has its version). The evaluation of a template is a walk of a tree and the calls of functions through `reflect`: no loop over bytes or numbers.
+
+### `text/template/parse`
+
+- None (step 41.1). The lexer's loops look at one rune at a time and branch on it (`lexSpace`, `lexIdentifier`, `lexFieldOrVariable`, `scanNumber` with `accept` and `acceptRun`, `lexChar`, `lexQuote`, `lexRawQuote`); `lexText`, `lexComment` and `ignore` look for a delimiter with `strings.Index` and count lines with `strings.Count`, which have their versions.
+
 ### `time`
 
 - `byteString` looks with `bytealg.IndexByte`.

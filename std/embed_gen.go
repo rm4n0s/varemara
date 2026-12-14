@@ -160,6 +160,8 @@ import "embed"
 //go:embed testing/simdtest/simdtest.vare
 //go:embed testing/slogtest/slogtest.vare
 //go:embed text/tabwriter/simd.vare text/tabwriter/tabwriter.vare
+//go:embed text/template/doc.vare text/template/exec.vare text/template/funcs.vare text/template/helper.vare text/template/option.vare text/template/template.vare
+//go:embed text/template/parse/lex.vare text/template/parse/memory.vare text/template/parse/node.vare text/template/parse/parse.vare
 //go:embed thread/thread.vare
 //go:embed time/format.vare time/format_rfc3339.vare time/sleep.vare time/tick.vare time/time.vare time/zoneinfo.vare time/zoneinfo_read.vare time/zoneinfo_unix.vare
 //go:embed unicode/casetables.vare unicode/digit.vare unicode/graphic.vare unicode/letter.vare unicode/names.vare unicode/tables.vare

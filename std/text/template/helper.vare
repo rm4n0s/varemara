@@ -1,0 +1,207 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/text/template/helper.go.
+
+// Helper functions to make constructing templates easier.
+
+package template
+
+import (
+	"io/fs"
+	"mem"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+// Functions and methods to parse templates.
+
+// Must is a helper that checks the results of a call to a function returning
+// ([*Template], error) and panics if the error is non-nil. A call that can
+// fail cannot be an argument here, as Go's can be, so it is used as
+//
+//	t, err := template.New("name").Parse("text")
+//	t = template.Must(t, err)
+func Must(t *Template, err error) *Template {
+	if err != nil {
+		panic(errText(err))
+	}
+	return t
+}
+
+// ParseFiles creates a new [Template] and parses the template definitions from
+// the named files. The returned template's name will have the base name and
+// parsed contents of the first file. There must be at least one file.
+// If an error occurs, parsing stops and the template that was made is given
+// back.
+//
+// When parsing multiple files with the same name in different directories,
+// the last one mentioned will be the one that results.
+// For instance, ParseFiles("a/foo", "b/foo") stores "b/foo" as the template
+// named "foo", while "a/foo" is unavailable.
+//
+// Allocates from context.allocator, as [New] does: see [ParseFilesIn].
+func ParseFiles(filenames ...string) *Template cant {
+	return try parseFiles(context.allocator, nil, nil, filenames)
+}
+
+// ParseFilesIn is ParseFiles with the allocator first.
+func ParseFilesIn(a mem.Allocator, filenames ...string) *Template cant {
+	return try parseFiles(a, nil, nil, filenames)
+}
+
+// ParseFiles parses the named files and associates the resulting templates with
+// t. If an error occurs, parsing stops; otherwise the result is t. There must
+// be at least one file.
+// Since the templates created by ParseFiles are named by the base
+// (see [filepath.Base]) names of the argument files, t should usually have the
+// name of one of the (base) names of the files. If it does not, depending on
+// t's contents before calling ParseFiles, t.Execute may fail. In that
+// case use t.ExecuteTemplate to execute a valid template.
+//
+// When parsing multiple files with the same name in different directories,
+// the last one mentioned will be the one that results.
+func (t *Template) ParseFiles(filenames ...string) *Template cant {
+	t.init()
+	return try parseFiles(context.allocator, t, nil, filenames)
+}
+
+// parseFiles is the helper for the method and function. If the argument
+// template is nil, it is created from the first file. The files are read from
+// fsys, and from the operating system when it is nil. It fails with the tag
+// NoFiles when there is no file name: only a program of this package can name
+// the tag.
+func parseFiles(a mem.Allocator, t *Template, fsys fs.FS, filenames []string) *Template cant NoFiles {
+	if len(filenames) == 0 {
+		// Not really a problem, but be consistent.
+		fail NoFiles("template: no files named in call to ParseFiles")
+	}
+	created := false
+	for _, filename := range filenames {
+		name, b, err := readFile(fsys, filename)
+		if err != nil {
+			if created {
+				t.Free()
+			}
+			fail err
+		}
+		s := strings.FromBytes(b, context.temp)
+		// First template becomes return value if not already defined,
+		// and we use that one for subsequent New calls to associate
+		// all the templates together. Also, if this file has the same name
+		// as t, this file becomes the contents of t, so
+		//  t, err := New(name).Funcs(xxx).ParseFiles(name)
+		// works. Otherwise we create a new template associated with t.
+		var tmpl *Template
+		if t == nil {
+			t = New(name, a)
+			created = true
+		}
+		if name == t.Name() {
+			tmpl = t
+		} else {
+			tmpl = t.New(name)
+		}
+		_, err = tmpl.Parse(s)
+		if err != nil {
+			if created {
+				t.Free()
+			}
+			fail err
+		}
+	}
+	return t
+}
+
+// ParseGlob creates a new [Template] and parses the template definitions from
+// the files identified by the pattern. The files are matched according to the
+// semantics of [filepath.Match], and the pattern must match at least one file.
+// The returned template will have the [filepath.Base] name and (parsed)
+// contents of the first file matched by the pattern. ParseGlob is equivalent to
+// calling [ParseFiles] with the list of files matched by the pattern.
+//
+// When parsing multiple files with the same name in different directories,
+// the last one mentioned will be the one that results.
+//
+// Allocates: see [New].
+func ParseGlob(pattern string, a mem.Allocator = context.allocator) *Template cant {
+	return try parseGlob(a, nil, pattern)
+}
+
+// ParseGlob parses the template definitions in the files identified by the
+// pattern and associates the resulting templates with t. The files are matched
+// according to the semantics of [filepath.Match], and the pattern must match at
+// least one file. ParseGlob is equivalent to calling [Template.ParseFiles] with
+// the list of files matched by the pattern.
+//
+// When parsing multiple files with the same name in different directories,
+// the last one mentioned will be the one that results.
+func (t *Template) ParseGlob(pattern string) *Template cant {
+	t.init()
+	return try parseGlob(context.allocator, t, pattern)
+}
+
+// parseGlob is the implementation of the function and method ParseGlob. It
+// fails with the tag NoMatch when the pattern matches no file.
+func parseGlob(a mem.Allocator, t *Template, pattern string) *Template cant NoMatch {
+	filenames := try filepath.Glob(pattern, context.temp)
+	if len(filenames) == 0 {
+		fail NoMatch("template: pattern matches no files", pattern: pattern)
+	}
+	return try parseFiles(a, t, nil, filenames)
+}
+
+// ParseFS is like [Template.ParseFiles] or [Template.ParseGlob] but reads from the file system fsys
+// instead of the host operating system's file system.
+// It accepts a list of glob patterns (see [path.Match]).
+// (Note that most file names serve as glob patterns matching only themselves.)
+//
+// Allocates from context.allocator: see [ParseFSIn].
+func ParseFS(fsys fs.FS, patterns ...string) *Template cant {
+	return try parseFS(context.allocator, nil, fsys, patterns)
+}
+
+// ParseFSIn is ParseFS with the allocator first.
+func ParseFSIn(a mem.Allocator, fsys fs.FS, patterns ...string) *Template cant {
+	return try parseFS(a, nil, fsys, patterns)
+}
+
+// ParseFS is like [Template.ParseFiles] or [Template.ParseGlob] but reads from the file system fsys
+// instead of the host operating system's file system.
+// It accepts a list of glob patterns (see [path.Match]).
+// (Note that most file names serve as glob patterns matching only themselves.)
+func (t *Template) ParseFS(fsys fs.FS, patterns ...string) *Template cant {
+	t.init()
+	return try parseFS(context.allocator, t, fsys, patterns)
+}
+
+// parseFS fails with the tag NoMatch when a pattern matches no file.
+func parseFS(a mem.Allocator, t *Template, fsys fs.FS, patterns []string) *Template cant NoMatch {
+	var filenames [dynamic]string
+	defer free(filenames)
+	for _, pattern := range patterns {
+		list := try fs.Glob(fsys, pattern, context.temp)
+		if len(list) == 0 {
+			fail NoMatch("template: pattern matches no files", pattern: pattern)
+		}
+		filenames = append(filenames, list...)
+	}
+	return try parseFiles(a, t, fsys, filenames[:])
+}
+
+// readFile reads a file of the file system fsys, or of the host operating
+// system when fsys is nil, and returns the base name of the file and its
+// contents, which are in context.temp.
+func readFile(fsys fs.FS, file string) (name string, b []byte) cant {
+	if fsys == nil {
+		name = filepath.Base(file)
+		b = try os.ReadFile(file, context.temp)
+		return name, b
+	}
+	name = path.Base(file)
+	b = try fs.ReadFile(fsys, file, context.temp)
+	return name, b
+}

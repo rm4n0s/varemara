@@ -208,10 +208,10 @@ func TestCode(t *testing.T) {
 				for _, diff := range testutil.Compare(testutil.Expectation{Output: []byte(b.output)}, got) {
 					t.Error(diff)
 				}
-				// A program that makes memory with reflect is also run with a
+				// A program that makes memory with reflect or a template is also run with a
 				// leak check: the documents say that a test that forgets to give
 				// a block back fails, and what they show must not forget one.
-				if strings.Contains(b.code, "reflect.") {
+				if strings.Contains(b.code, "reflect.") || strings.Contains(b.code, "template.") {
 					for _, v := range variants {
 						if strings.HasSuffix(v.Name, "-sanitize") {
 							got := testutil.BuildAndRun(t, compiler, dir, v)

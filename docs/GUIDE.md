@@ -1315,6 +1315,60 @@ func main() {
 10 10
 ```
 
+**Templates** (`text/template` and `text/template/parse`) are Go's: `Parse` reads a text with actions in `{{ }}`, `Execute` writes it with the fields, the methods and the functions that the actions name, found by `reflect` while the template runs. So a program that imports it carries what `reflect` carries (about 1.9 MB natively for the program below, against 0.34 MB for one that only prints), and a mistake in the name of a field or a method is an error of `Execute`, not of the compiler. What differs from Go:
+
+- **The memory is one arena.** `template.New(name)` makes the template, the templates that are associated with it, their trees and the copies of their functions in an arena, and `tmpl.Free()` gives all of it back. An execution makes its own arena and destroys it before `Execute` returns; the functions and the methods that the template calls run with it as `context.allocator`, so they leave nothing. A function of the library whose last parameter is a `mem.Allocator` is used as it is (`strings.ToUpper`): the template leaves that argument out, and the call is given the allocator of the execution.
+- **Errors are tags.** `Parse` fails with `Syntax`, `Execute` with `Exec`, and both carry `name`, `line` and `text` (Go's whole message) as metadata; an `Exec` that was caused by a function that failed also has `cause`, the tag of that function. An error of the writer is passed on as it is. There is no `recover`: a function that panics ends the program, and one that can fail is `cant`.
+- **Deep templates are refused.** A template that nests control structures or parentheses more than 1000 deep, or that invokes itself more than 3000 levels, is an error and not a crash, as the stack of a thread is 8 MB.
+- **Not there:** `range` over a channel and over a function. A map is ranged over in the order of its keys, as in Go.
+
+```vare
+type Item struct {
+	Name string
+	Qty  int
+}
+
+// Total is found by its name, when the template runs.
+func (i Item) Total(price int) int { return i.Qty * price }
+
+type Order struct {
+	Customer string
+	Items    []Item
+}
+
+func main() {
+	funcs := template.FuncMap{"upper": strings.ToUpper}
+	defer free(funcs) // Funcs copies the functions: the map is the program's
+	tmpl := template.New("order").Funcs(funcs)
+	defer tmpl.Free() // before Parse: a Parse that fails returns no template
+	_, err := tmpl.Parse(
+		"Order for {{.Customer | upper}}\n{{range $i, $it := .Items}}{{$i}}: {{$it.Name}} x{{$it.Qty}} = {{$it.Total 3}}\n{{end}}")
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	order := Order{"ann", []Item{{"tea", 2}, {"jam", 5}}}
+	if err := tmpl.Execute(os.Stdout, order); err != nil {
+		text, _ := err.String("text")
+		fmt.Println(text)
+	}
+	// A template that does not parse fails with the tag Syntax and says where.
+	bad := template.New("bad")
+	defer bad.Free()
+	_, err = bad.Parse("{{if .X}}never closed")
+	if err != nil {
+		text, _ := err.String("text")
+		fmt.Println(text)
+	}
+}
+```
+```output
+Order for ANN
+0: tea x2 = 6
+1: jam x5 = 15
+template: bad:1: unexpected EOF
+```
+
 **The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
 
 ```vare
