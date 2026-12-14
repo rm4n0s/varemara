@@ -351,6 +351,80 @@ func TestSymbolClash(t *testing.T) {
 	}
 }
 
+// TestOuterTestSymbols checks that the names of an outer test package
+// (SPEC §15) never meet the names of the package that it tests: the symbol
+// of the function Helper of x_test is x_test_Helper, and so is the one of
+// test_Helper in x. The name of the outer package gets a number, and the
+// names that a route prints stay as they are.
+func TestOuterTestSymbols(t *testing.T) {
+	const inner = `package x
+
+func test_Helper() int { return 1 }
+
+var test_count = 3
+
+type test struct{ n int }
+
+func (t test) run() int { return t.n }
+
+func test_init() {}
+`
+	const outer = `package x_test
+
+func Helper() int { return 100 }
+
+var count = 300
+
+var computed = Helper() + 1
+
+func run() int { return 200 }
+
+func use() int { return Helper() + count + run() + computed }
+`
+	set := source.NewSet()
+	pkgs := []lower.Package{
+		{Path: "x", Result: checkPackage(t, set, "x.vare", inner)},
+		{Path: "x_test", Result: checkPackage(t, set, "x_test.vare", outer)},
+	}
+	var diags source.Diagnostics
+	prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+	if err != nil || diags.Len() != 0 {
+		t.Fatalf("err = %v, %d diagnostics", err, diags.Len())
+	}
+	var out bytes.Buffer
+	if err := lower.Dump(&out, prog); err != nil {
+		t.Fatal(err)
+	}
+	symbols := map[string]bool{}
+	for _, fn := range prog.Funcs {
+		if symbols[fn.Symbol] {
+			t.Errorf("the symbol %s is the symbol of two functions", fn.Symbol)
+		}
+		symbols[fn.Symbol] = true
+	}
+	for _, g := range prog.Globals {
+		if symbols[g.Symbol] {
+			t.Errorf("the symbol %s is the symbol of two things", g.Symbol)
+		}
+		symbols[g.Symbol] = true
+	}
+	// The package under test keeps the plain symbols, and the outer package
+	// has its own, which route steps do not show.
+	for _, want := range []string{
+		"func x_test_Helper(", "func x_test_Helper_1(", "global x_test_count int64 = 3\n", "global x_test_count_1 int64",
+		"func x_test_run(", "func x_test_run_1(",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out.String())
+		}
+	}
+	for _, fn := range prog.Funcs {
+		if strings.HasSuffix(fn.Name, "_1") {
+			t.Errorf("the name %s shows the number of its symbol", fn.Name)
+		}
+	}
+}
+
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }

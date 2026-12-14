@@ -324,6 +324,16 @@ func (l *lowerer) declare(symbol, what string) error {
 	return nil
 }
 
+// isOuterTest reports whether pkg is an outer test package (SPEC §15): its
+// path ends in "_test". Its names yield to the ones of the package that it
+// tests: the symbol of its Helper is x_test_Helper, and so is the symbol of
+// test_Helper in x, and neither name is wrong. The name that is declared
+// second (the outer package comes after the package that it imports) gets a
+// number behind it, as a made-up name does (symbol); the names that a route
+// prints are not changed. Any other package that meets a symbol is an
+// error (declare).
+func isOuterTest(pkg Package) bool { return strings.HasSuffix(pkg.Path, "_test") }
+
 // unique returns a symbol that starts with base and that nothing has, for
 // something the lowering makes itself.
 func (l *lowerer) unique(base, what string) string {
@@ -377,7 +387,9 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			if sig.Recv() != nil {
 				fn.Name = l.path + "." + methodBase(sig.Recv().Type()).Obj().Name() + "." + obj.Name()
 			}
-			if err := l.declare(fn.Symbol, what+fn.Name); err != nil {
+			if isOuterTest(pkg) {
+				fn.Symbol = l.symbol(fn.Symbol, what+fn.Name)
+			} else if err := l.declare(fn.Symbol, what+fn.Name); err != nil {
 				return err
 			}
 			// A function of C or of assembly receives no context (SPEC
@@ -518,7 +530,9 @@ func (l *lowerer) declareGlobals(pkg Package) error {
 						continue
 					}
 					g := &Global{Symbol: l.prefix + "_" + obj.Name(), Type: l.typ(obj.Type())}
-					if err := l.declare(g.Symbol, "the variable "+l.path+"."+obj.Name()); err != nil {
+					if isOuterTest(pkg) {
+						g.Symbol = l.symbol(g.Symbol, "the variable "+l.path+"."+obj.Name())
+					} else if err := l.declare(g.Symbol, "the variable "+l.path+"."+obj.Name()); err != nil {
 						return err
 					}
 					l.globals[obj] = g
@@ -545,7 +559,7 @@ func (l *lowerer) declareGlobals(pkg Package) error {
 // program that has the package.
 func (l *lowerer) lowerInits(pkg Package) {
 	init := &Func{
-		Symbol:  l.prefix + "_init",
+		Symbol:  l.symbol(l.prefix+"_init", "the start of the variables of the package "+l.path),
 		Name:    l.path + ".init",
 		HasBody: true,
 		Params:  []*Local{{Name: "ctx", Type: ContextPtr}},

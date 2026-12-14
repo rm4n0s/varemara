@@ -1,0 +1,20 @@
+// Package clash has names that the symbols of its outer test package could
+// meet: the symbol of a function Helper of clash_test is clash_test_Helper
+// (SPEC §16.5), and so is the symbol of test_Helper here.
+package clash
+
+func test_Helper() int { return 1 }
+
+type test struct{ n int }
+
+func (t test) run() int { return t.n }
+
+func run() int { return 2 }
+
+// The start of the variables of clash_test is clash_test_init.
+func test_init() int { return 4 }
+
+var test_count = 3
+
+// Sum adds what the names give.
+func Sum() int { return test_Helper() + test{n: 10}.run() + run() + test_count + test_init() }

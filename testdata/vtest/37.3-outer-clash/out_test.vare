@@ -1,0 +1,23 @@
+package clash_test
+
+import (
+	"example.org/kit/clash"
+	"testing"
+)
+
+func Helper() int { return 100 }
+
+func run() int { return 200 }
+
+var count = 300
+
+var computed = Helper() * 2
+
+func TestSum(t *testing.T) {
+	if got, want := clash.Sum(), 1+10+2+3+4; got != want {
+		t.Errorf("Sum() = %d, want %d", got, want)
+	}
+	if Helper()+run()+count+computed != 800 {
+		t.Errorf("the names of the outer package are mixed up: %d", Helper()+run()+count+computed)
+	}
+}
