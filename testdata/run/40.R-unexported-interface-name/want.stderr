@@ -1,0 +1,2 @@
+panic: interface conversion: *interface { main.hidden() int } is not *main.h
+route: main

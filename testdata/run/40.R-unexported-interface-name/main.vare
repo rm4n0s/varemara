@@ -1,0 +1,23 @@
+// The name of an interface type that has a method that is not exported has the
+// package in front of the method, as Go writes it: %T and the text of a failed
+// assertion say `*interface { main.hidden() int }`. Before the review of M40 a
+// program that did not reach reflect printed it without the package (finding
+// 7): the text is Go's now, for every program.
+package main
+
+import "fmt"
+
+type h interface{ hidden() int }
+
+type impl struct{}
+
+func (impl) hidden() int { return 1 }
+
+func main() {
+	var x interface{ hidden() int } = impl{}
+	p := &x
+	fmt.Printf("%T\n", p)
+	fmt.Printf("%T %T\n", x, []interface{ Show(); hidden() int }{})
+	var a any = p
+	_ = a.(*h)
+}
