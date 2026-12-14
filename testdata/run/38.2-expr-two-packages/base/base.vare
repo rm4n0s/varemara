@@ -1,0 +1,12 @@
+package base
+
+type Purse struct{ coins int }
+
+func NewPurse(coins int) Purse { return Purse{coins} }
+
+func (p *Purse) Add(d int) int {
+	p.coins += d
+	return p.coins
+}
+
+func (p Purse) Get() int { return p.coins }

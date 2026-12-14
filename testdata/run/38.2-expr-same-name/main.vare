@@ -1,0 +1,47 @@
+// Review of M38: the method expression of a promoted method is one function
+// for each type that has the method, not one for each name that a type is
+// printed with. Two local types of one name in two functions have a field
+// that comes before the embedded one in one of them and not in the other:
+// the function of the first, which looks at its offsets, must not be the one
+// of the second.
+package main
+
+type Purse struct{ coins int }
+
+func (p *Purse) Add(d int) int {
+	p.coins += d
+	return p.coins
+}
+
+func (p Purse) Get() int { return p.coins }
+
+func first() {
+	type L struct {
+		pad [4]int
+		Purse
+	}
+	l := L{Purse: Purse{100}}
+	add := (*L).Add
+	get := L.Get
+	a := add(&l, 1)
+	g := get(l)
+	println("first:", a, g, l.pad[0], l.coins)
+}
+
+func second() {
+	type L struct {
+		pad int
+		Purse
+	}
+	l := L{Purse: Purse{200}}
+	add := (*L).Add
+	get := L.Get
+	a := add(&l, 1)
+	g := get(l)
+	println("second:", a, g, l.pad, l.coins)
+}
+
+func main() {
+	first()
+	second()
+}

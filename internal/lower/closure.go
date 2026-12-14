@@ -59,9 +59,10 @@ type litName struct {
 type adapterKey struct {
 	kind  int
 	m     *types.Func
-	iface *Global // the description of the interface type, for a method of an interface
-	deref bool    // "(*T).m" for a method with a value receiver
-	via   string  // "T.m" for a method that an embedded field has: the type and the path
+	iface *Global    // the description of the interface type, for a method of an interface
+	deref bool       // "(*T).m" for a method with a value receiver
+	recv  types.Type // "T.m" for a method that an embedded field has: the struct type T, never a pointer to it
+	via   string     // and the path of embedded fields to the field
 }
 
 // The kinds of adapters.

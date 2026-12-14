@@ -224,7 +224,11 @@ func (l *lowerer) promotedExpr(sel *ast.SelectorExpr, s *types.Selection, sig *t
 	m := s.Method()
 	typeName := types.TypeString(s.Recv(), packageName)
 	_, byPointer := s.Recv().Underlying().(*types.Pointer)
-	key := adapterKey{kind: adaptExprPromoted, m: m, via: typeName + pathKey(s.Path())}
+	// The key holds the type itself, not its name: two types print the same
+	// when they are local types of one name in two functions, or types of one
+	// name in two packages whose names are the same, and their fields lie
+	// elsewhere.
+	key := adapterKey{kind: adaptExprPromoted, m: m, deref: byPointer, recv: baseOf(s.Recv()), via: pathKey(s.Path())}
 	w := l.adapter(key, l.ifaceSymbolOf(baseOf(s.Recv()), m)+"_expr", typeName+"."+m.Name(), m.Pos(), sig,
 		func(ctx, _ Expr, params []Expr) (Expr, []Expr) {
 			var cur Place

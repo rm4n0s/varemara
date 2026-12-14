@@ -1,0 +1,11 @@
+package x
+
+import "example.com/exprpkgs/base"
+
+// Wrap embeds a Purse behind a field of one word.
+type Wrap struct {
+	Pad int
+	base.Purse
+}
+
+func NewWrap(coins int) Wrap { return Wrap{Purse: base.NewPurse(coins)} }

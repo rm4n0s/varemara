@@ -1,0 +1,25 @@
+// Review of M38: two packages of one name, each with a type Wrap that embeds
+// the Purse of a third package behind a field of another size, give two
+// different functions for the method expressions (*Wrap).Add and Wrap.Get,
+// though both types print as "x.Wrap".
+package main
+
+import (
+	one "example.com/exprpkgs/one/x"
+	two "example.com/exprpkgs/two/x"
+)
+
+func main() {
+	a := one.NewWrap(100)
+	addA := (*one.Wrap).Add
+	getA := one.Wrap.Get
+	b := two.NewWrap(200)
+	addB := (*two.Wrap).Add
+	getB := two.Wrap.Get
+	ra := addA(&a, 1)
+	ga := getA(a)
+	rb := addB(&b, 1)
+	gb := getB(b)
+	println("one:", ra, ga, a.Pad[0])
+	println("two:", rb, gb, b.Pad)
+}
