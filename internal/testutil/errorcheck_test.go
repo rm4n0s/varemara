@@ -4,6 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/source"
 )
 
 func TestWantedErrors(t *testing.T) {
@@ -66,5 +70,43 @@ func TestErrorCheck(t *testing.T) {
 	}
 	if marks := ErrorCheck(t, syntax); marks != 1 {
 		t.Errorf("%d marks, want 1", marks)
+	}
+}
+
+// TestLoadErrors checks the two failures of load by their routes: the file
+// "tested" that cannot be read, and a path that is no pattern for Glob.
+func TestLoadErrors(t *testing.T) {
+	unreadable := t.TempDir()
+	if err := os.Mkdir(filepath.Join(unreadable, testedFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	badPattern := filepath.Join(t.TempDir(), "dir[")
+	if err := os.Mkdir(badPattern, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name      string
+		path      string
+		wantTag   string
+		wantRoute string
+	}{
+		{"the file tested cannot be read", unreadable, tagTestedUnread, "load.TestedUnread"},
+		{"the path is no pattern for Glob", badPattern, tagTestedGlobFailed, "load.TestedGlobFailed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var diags source.Diagnostics
+			_, err := load(tt.path, source.NewSet(), &diags)
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != tt.wantTag {
+				t.Errorf("tag = %q, want %q", appErr.Tag, tt.wantTag)
+			}
+			if !appErr.HasRoute(tt.wantRoute) {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+		})
 	}
 }

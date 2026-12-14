@@ -61,7 +61,7 @@ func load(path string, set *source.Set, diags *source.Diagnostics) ([]*build.Pac
 	}
 	tests, err := filepath.Glob(filepath.Join(dir, "*"+build.TestSuffix))
 	if err != nil {
-		return nil, errors.NewErr(tagTestedUnread, err)
+		return nil, errors.NewErr(tagTestedGlobFailed, err)
 	}
 	if len(tests) > 0 {
 		return (&build.Config{}).LoadTest(dir, set, diags)
@@ -69,7 +69,10 @@ func load(path string, set *source.Set, diags *source.Diagnostics) ([]*build.Pac
 	return build.Load(dir, set, diags)
 }
 
-const tagTestedUnread = "TestedUnread"
+const (
+	tagTestedUnread     = "TestedUnread"
+	tagTestedGlobFailed = "TestedGlobFailed"
+)
 
 // Check loads the package at path, a source file or a directory, with
 // the packages it imports, and returns the diagnostics sorted, with the
