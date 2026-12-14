@@ -76,6 +76,8 @@ var threadPackages = map[string]bool{
 	"std/database/sql": true,
 	// Several threads execute one template at once.
 	"std/text/template": true,
+	// Several threads execute the templates of one set, whose first execution escapes it.
+	"std/html/template": true,
 }
 
 // TestThreadPackages: a package of the library whose tests start a thread is in

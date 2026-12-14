@@ -1,0 +1,355 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/html/template/clone_test.go.
+
+package template
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"strings"
+	"sync"
+	"testing"
+	"text/template/parse"
+	"thread"
+)
+
+// mustClone is Go's Must(t.Clone()): the clone is a set of its own, which the
+// test frees.
+func mustClone(t *Template) *Template {
+	c, err := t.Clone()
+	if err != nil {
+		panic(errText(err))
+	}
+	return c
+}
+
+func TestAddParseTreeHTML(t *testing.T) {
+	root := must(New("root"), `{{define "a"}} {{.}} {{template "b"}} {{.}} "></a>{{end}}`)
+	defer root.Free()
+	// The trees are memory of an arena, which is given back when the test ends.
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	tree, err := parse.ParseIn(arena.Allocator(), "t", `{{define "b"}}<a href="{{end}}`, "", "", nil, nil)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	added, err := root.AddParseTree("b", tree["b"])
+	if err != nil {
+		t.Fatal(errText(err))
+	}
+	var b strings.Builder
+	defer b.Free()
+	err = added.ExecuteTemplate(&b, "a", "1>0")
+	if err != nil {
+		t.Fatal(errText(err))
+	}
+	if got, want := b.String(), ` 1&gt;0 <a href=" 1%3e0 "></a>`; got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+func TestClone(t *testing.T) {
+	// The {{.}} will be executed with data "<i>*/" in different contexts.
+	// In the t0 template, it will be in a text context.
+	// In the t1 template, it will be in a URL context.
+	// In the t2 template, it will be in a JavaScript context.
+	// In the t3 template, it will be in a CSS context.
+	const tmpl = `{{define "a"}}{{template "lhs"}}{{.}}{{template "rhs"}}{{end}}`
+	var b strings.Builder
+	defer b.Free()
+
+	// Create an incomplete template t0.
+	t0 := must(New("t0"), tmpl)
+	defer t0.Free()
+
+	// Clone t0 as t1.
+	t1 := mustClone(t0)
+	defer t1.Free()
+	must(t1, `{{define "lhs"}} <a href=" {{end}}`)
+	must(t1, `{{define "rhs"}} "></a> {{end}}`)
+
+	// Execute t1.
+	b.Reset()
+	if err := t1.ExecuteTemplate(&b, "a", "<i>*/"); err != nil {
+		t.Fatal(errText(err))
+	}
+	if got, want := b.String(), ` <a href=" %3ci%3e*/ "></a> `; got != want {
+		t.Errorf("t1: got %q want %q", got, want)
+	}
+
+	// Clone t0 as t2.
+	t2 := mustClone(t0)
+	defer t2.Free()
+	must(t2, `{{define "lhs"}} <p onclick="javascript: {{end}}`)
+	must(t2, `{{define "rhs"}} "></p> {{end}}`)
+
+	// Execute t2.
+	b.Reset()
+	if err := t2.ExecuteTemplate(&b, "a", "<i>*/"); err != nil {
+		t.Fatal(errText(err))
+	}
+	if got, want := b.String(), ` <p onclick="javascript: &#34;\u003ci\u003e*/&#34; "></p> `; got != want {
+		t.Errorf("t2: got %q want %q", got, want)
+	}
+
+	// Clone t0 as t3, but do not execute t3 yet.
+	t3 := mustClone(t0)
+	defer t3.Free()
+	must(t3, `{{define "lhs"}} <style> {{end}}`)
+	must(t3, `{{define "rhs"}} </style> {{end}}`)
+
+	// Complete t0.
+	must(t0, `{{define "lhs"}} ( {{end}}`)
+	must(t0, `{{define "rhs"}} ) {{end}}`)
+
+	// Clone t0 as t4. Redefining the "lhs" template should not fail.
+	t4 := mustClone(t0)
+	defer t4.Free()
+	if _, err := t4.Parse(`{{define "lhs"}} OK {{end}}`); err != nil {
+		t.Errorf(`redefine "lhs": got err %v want nil`, errText(err))
+	}
+	// Cloning t1 should fail as it has been executed.
+	if _, err := t1.Clone(); err == nil {
+		t.Error("cloning t1: got nil err want non-nil")
+	}
+	// Redefining the "lhs" template in t1 should fail as it has been executed.
+	if _, err := t1.Parse(`{{define "lhs"}} OK {{end}}`); err == nil {
+		t.Error(`redefine "lhs": got nil err want non-nil`)
+	}
+
+	// Execute t0.
+	b.Reset()
+	if err := t0.ExecuteTemplate(&b, "a", "<i>*/"); err != nil {
+		t.Fatal(errText(err))
+	}
+	if got, want := b.String(), ` ( &lt;i&gt;*/ ) `; got != want {
+		t.Errorf("t0: got %q want %q", got, want)
+	}
+
+	// Clone t0. This should fail, as t0 has already executed.
+	if _, err := t0.Clone(); err == nil {
+		t.Error(`t0.Clone(): got nil err want non-nil`)
+	}
+
+	// Similarly, cloning sub-templates should fail.
+	if _, err := t0.Lookup("a").Clone(); err == nil {
+		t.Error(`t0.Lookup("a").Clone(): got nil err want non-nil`)
+	}
+	if _, err := t0.Lookup("lhs").Clone(); err == nil {
+		t.Error(`t0.Lookup("lhs").Clone(): got nil err want non-nil`)
+	}
+
+	// Execute t3.
+	b.Reset()
+	if err := t3.ExecuteTemplate(&b, "a", "<i>*/"); err != nil {
+		t.Fatal(errText(err))
+	}
+	if got, want := b.String(), ` <style> ZgotmplZ </style> `; got != want {
+		t.Errorf("t3: got %q want %q", got, want)
+	}
+}
+
+func TestTemplates(t *testing.T) {
+	names := []string{"t0", "a", "lhs", "rhs"}
+	// Some template definitions borrowed from TestClone.
+	const tmpl = `
+		{{define "a"}}{{template "lhs"}}{{.}}{{template "rhs"}}{{end}}
+		{{define "lhs"}} <a href=" {{end}}
+		{{define "rhs"}} "></a> {{end}}`
+	t0 := must(New("t0"), tmpl)
+	defer t0.Free()
+	templates := t0.Templates()
+	defer free(templates)
+	if len(templates) != len(names) {
+		t.Errorf("expected %d templates; got %d", len(names), len(templates))
+	}
+	for _, name := range names {
+		found := false
+		for _, tmpl := range templates {
+			if name == tmpl.text.Name() {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Error("could not find template", name)
+		}
+	}
+}
+
+// This used to crash; https://golang.org/issue/3281
+func TestCloneCrash(t *testing.T) {
+	t1 := New("all")
+	defer t1.Free()
+	must(t1.New("t1"), `{{define "foo"}}foo{{end}}`)
+	c, err := t1.Clone()
+	if err != nil {
+		t.Fatal(errText(err))
+	}
+	c.Free()
+}
+
+// Ensure that this guarantee from the docs is upheld:
+// "Further calls to Parse in the copy will add templates
+// to the copy but not to the original."
+func TestCloneThenParse(t *testing.T) {
+	t0 := must(New("t0"), `{{define "a"}}{{template "embedded"}}{{end}}`)
+	defer t0.Free()
+	t1 := mustClone(t0)
+	defer t1.Free()
+	must(t1, `{{define "embedded"}}t1{{end}}`)
+	if len(t0.Templates(context.temp))+1 != len(t1.Templates(context.temp)) {
+		t.Error("adding a template to a clone added it to the original")
+	}
+	// double check that the embedded template isn't available in the original
+	err := t0.ExecuteTemplate(io.Discard, "a", nil)
+	if err == nil {
+		t.Error("expected 'no such template' error")
+	}
+}
+
+// failing is a function of a template that fails, as Go's func() (string, error)
+// of TestFuncMapWorksAfterClone, which returns the error "issue5980".
+func failing() string cant Issue5980 {
+	fail Issue5980("issue5980")
+}
+
+// https://golang.org/issue/5980
+func TestFuncMapWorksAfterClone(t *testing.T) {
+	funcs := FuncMap{"customFunc": failing}
+	defer free(funcs)
+
+	// get the expected error output (no clone)
+	uncloned := New("")
+	defer uncloned.Free()
+	must(uncloned.Funcs(funcs), "{{customFunc}}")
+	wantErr := uncloned.Execute(io.Discard, nil)
+
+	// toClone must be the same as uncloned. It has to be recreated from scratch,
+	// since cloning cannot occur after execution.
+	toClone := New("")
+	defer toClone.Free()
+	must(toClone.Funcs(funcs), "{{customFunc}}")
+	cloned := mustClone(toClone)
+	defer cloned.Free()
+	gotErr := cloned.Execute(io.Discard, nil)
+
+	if wantErr == nil || gotErr == nil {
+		t.Fatalf("clone error mismatch want %v got %v", wantErr, gotErr)
+	}
+	if errText(wantErr) != errText(gotErr) {
+		t.Errorf("clone error message mismatch want %q got %q", errText(wantErr), errText(gotErr))
+	}
+}
+
+// https://golang.org/issue/16101
+func TestTemplateCloneExecuteRace(t *testing.T) {
+	const (
+		input   = `<title>{{block "a" .}}a{{end}}</title><body>{{block "b" .}}b{{end}}<body>`
+		overlay = `{{define "b"}}A{{end}}`
+	)
+	outer := must(New("outer"), input)
+	defer outer.Free()
+	tmpl := mustClone(outer)
+	defer tmpl.Free()
+	must(tmpl, overlay)
+
+	// The threads count the failures, behind a lock; a closure given to a
+	// thread is a clone, so it holds pointers to what it shares.
+	var mu sync.Mutex
+	failures := 0
+	failed := &failures
+	lock := &mu
+	var threads [10]*thread.Thread
+	for i := range threads {
+		th, err := thread.Start(func() cant {
+			for i := 0; i < 100; i++ {
+				if err := tmpl.Execute(io.Discard, "data"); err != nil {
+					lock.Lock()
+					*failed++
+					lock.Unlock()
+				}
+			}
+		})
+		if err != nil {
+			t.Fatal("thread")
+		}
+		threads[i] = th
+	}
+	for _, th := range threads {
+		_ = th.Join()
+	}
+	if failures != 0 {
+		t.Errorf("%d executions failed", failures)
+	}
+}
+
+func TestTemplateCloneLookup(t *testing.T) {
+	// Template.escape makes an assumption that the template associated
+	// with t.Name() is t. Check that this holds.
+	tmpl := must(New("x"), "a")
+	defer tmpl.Free()
+	cloned := mustClone(tmpl)
+	defer cloned.Free()
+	if cloned.Lookup(cloned.Name()) != cloned {
+		t.Error("after Clone, tmpl.Lookup(tmpl.Name()) != tmpl")
+	}
+}
+
+func TestCloneGrowth(t *testing.T) {
+	tmpl := must(New("root"), `<title>{{block "B". }}Arg{{end}}</title>`)
+	defer tmpl.Free()
+	cloned := mustClone(tmpl)
+	defer cloned.Free()
+	must(cloned, `{{define "B"}}Text{{end}}`)
+	for i := 0; i < 10; i++ {
+		_ = cloned.Execute(io.Discard, nil)
+	}
+	defined := cloned.DefinedTemplates(context.temp)
+	if len(defined) > 200 {
+		t.Fatalf("too many templates: %v", len(defined))
+	}
+}
+
+// https://golang.org/issue/17735
+func TestCloneRedefinedName(t *testing.T) {
+	const base = `
+{{ define "a" -}}<title>{{ template "b" . -}}</title>{{ end -}}
+{{ define "b" }}{{ end -}}
+`
+	const page = `{{ template "a" . }}`
+
+	t1 := must(New("a"), base)
+	defer t1.Free()
+
+	for i := 0; i < 2; i++ {
+		t2 := mustClone(t1)
+		defer t2.Free()
+		t2 = must(t2.New(fmt.SprintfIn(context.temp, "%d", i)), page)
+		err := t2.Execute(io.Discard, nil)
+		if err != nil {
+			t.Fatal(errText(err))
+		}
+	}
+}
+
+// Issue 24791.
+func TestClonePipe(t *testing.T) {
+	a := must(New("a"), `{{define "a"}}{{range $v := .A}}{{$v}}{{end}}{{end}}`)
+	defer a.Free()
+	data := struct{ A []string }{A: []string{"hi"}}
+	b := mustClone(a)
+	defer b.Free()
+	var buf strings.Builder
+	defer buf.Free()
+	if err := b.Execute(&buf, &data); err != nil {
+		t.Fatal(errText(err))
+	}
+	if got, want := buf.String(), "hi"; got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}

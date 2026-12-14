@@ -97,6 +97,7 @@ import "embed"
 //go:embed hash/crc64/crc64.vare hash/crc64/crc64_simd.vare
 //go:embed hash/fnv/fnv.vare
 //go:embed html/entity.vare html/escape.vare html/escape_simd.vare
+//go:embed html/template/attr.vare html/template/attr_string.vare html/template/content.vare html/template/context.vare html/template/css.vare html/template/delim_string.vare html/template/doc.vare html/template/element_string.vare html/template/error.vare html/template/escape.vare html/template/html.vare html/template/js.vare html/template/jsctx_string.vare html/template/memory.vare html/template/state_string.vare html/template/template.vare html/template/transition.vare html/template/url.vare html/template/urlpart_string.vare
 //go:embed internal/bytealg/ascii.vare internal/bytealg/byte.vare internal/bytealg/bytealg.vare internal/bytealg/compare.vare internal/bytealg/compare_generic.vare internal/bytealg/count.vare internal/bytealg/count_generic.vare internal/bytealg/equal_generic.vare internal/bytealg/index.vare internal/bytealg/index_generic.vare internal/bytealg/indexbyte.vare internal/bytealg/indexbyte_generic.vare internal/bytealg/lastindex.vare internal/bytealg/lastindexbyte.vare internal/bytealg/lastindexbyte_generic.vare internal/bytealg/set.vare internal/bytealg/space.vare
 //go:embed internal/byteorder/byteorder.vare
 //go:embed internal/bytescan/bytescan.vare internal/bytescan/bytescan_generic.vare

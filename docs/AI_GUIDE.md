@@ -334,6 +334,14 @@ func qty(x any) int {
 - **Names are checked when it runs.** A misspelt field or method is an error of `Execute`; test every template with data.
 
 ```vare
+package main
+
+import (
+	"fmt"
+	"strings"
+	"text/template"
+)
+
 type Item struct{ Name string }
 
 func render(text string, data any) string {
@@ -356,6 +364,58 @@ func main() {
 ```
 ```output
 tea exec syntax
+```
+
+### M12. `html/template` escapes by the place of each action: give it the text, never the escaped text, and `Free` the set.
+
+`html/template` is `text/template` that follows the HTML, the attributes, the URLs, the CSS and the JavaScript of the text, and writes the escaper that fits into each `{{ }}` (`<a href="{{.}}">`, `<script>var x = {{.}}</script>` and `<p>{{.}}</p>` are three different escapings of the same value). A program that writes HTML with `text/template` and its own escaping is wrong the first time that a place is missed: use this package for every page.
+
+- **Ownership.** As M11: `defer tmpl.Free()` right after `New`. The set, its text templates and everything that escaping makes (the first `Execute` escapes the whole set) are memory of its arena.
+- **Escaping happens at the first `Execute`.** A template cannot be parsed, cloned or given a tree after that: the tag `Executed`. Parse and `Clone` first. `Clone` makes a set of its own.
+- **A context that cannot be followed is an error, not an output.** `Execute` fails with the tag `Escape` (and `code`, `name`, `line`, `description`, `text` as metadata) for `<a href="{{if .}}x{{end}}`, `<a href="{{.}}` (a text that ends inside an attribute), and the like, with no output, and fails the same way every time.
+- **Do not escape yourself.** `{{.X | html}}` before the last command of a pipeline is the error `ErrPredefinedEscaper`; the types `HTML`, `JS`, `URL`, `CSS`, `HTMLAttr`, `JSStr` and `Srcset` mark text that is already safe, from a source that you trust, and nothing else does.
+- **The escapers allocate from the context.** In a template they run in the arena of the execution; called by a program (`template.HTMLEscapeString(s)`) the result is memory of `context.allocator` that the caller frees.
+
+```vare
+package main
+
+import (
+	"fmt"
+	"html/template"
+	"os"
+)
+
+type Comment struct {
+	Author string
+	Text   string
+}
+
+func main() {
+	tmpl := template.New("page")
+	defer tmpl.Free()
+	_, err := tmpl.Parse(`<p title="{{.Author}}">{{.Text}}</p><a href="/by?name={{.Author}}">more</a>`)
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	// The same text in three places is escaped three ways.
+	if err := tmpl.Execute(os.Stdout, Comment{`Ann "the" <b>`, "1 < 2 && 3 > 2"}); err != nil {
+		text, _ := err.String("text")
+		fmt.Println(text)
+	}
+	fmt.Println()
+	// A place that cannot be followed is refused, before anything is written.
+	bad := template.New("bad")
+	defer bad.Free()
+	_, _ = bad.Parse(`<a href="{{.}}`)
+	err = bad.Execute(os.Stdout, true)
+	code, _ := err.Int("code")
+	fmt.Println(code == int64(template.ErrEndContext), err.HasRoute(route("escapeTemplate.Escape")))
+}
+```
+```output
+<p title="Ann &#34;the&#34; &lt;b&gt;">1 &lt; 2 &amp;&amp; 3 &gt; 2</p><a href="/by?name=Ann%20%22the%22%20%3cb%3e">more</a>
+true true
 ```
 
 ## 4. Errors

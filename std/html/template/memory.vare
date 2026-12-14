@@ -1,0 +1,53 @@
+package template
+
+// The functions of this file are not in Go, whose collector frees what the
+// package makes. Here everything that the escaping of a set of templates
+// makes is memory of one arena, the one of the name space, which the
+// function that escapes sets as context.allocator while it works (see
+// escapeTemplate); and what a template execution makes is memory of the
+// arena of that execution, which is the allocator of the context in the
+// functions that the template calls.
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// ptr returns a pointer to a new variable of the allocator a that holds v:
+// what Go's &T{...} is.
+func ptr[T any](a mem.Allocator, v T) *T {
+	p := new(T, a)
+	*p = v
+	return p
+}
+
+// view returns the bytes of b as a string, without a copy: where Go's code
+// has string(b) only to look at the bytes, or to hand on text that nobody
+// changes.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// bytesOf returns the bytes of s as a slice, without a copy: where Go's code
+// has []byte(s) only to read the bytes. Nobody writes to them.
+func bytesOf(s string) []byte {
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// appendInt is Go's append(s, v) for a view that does not grow: the result is
+// a new slice of the allocator of the context, with the elements of s and v.
+func appendInt(s []int, v int) []int {
+	n := make([]int, len(s)+1)
+	copy(n, s)
+	n[len(s)] = v
+	return n
+}

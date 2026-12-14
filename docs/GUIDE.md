@@ -1323,6 +1323,15 @@ func main() {
 - **Not there:** `range` over a channel and over a function. A map is ranged over in the order of its keys, as in Go.
 
 ```vare
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"text/template"
+)
+
 type Item struct {
 	Name string
 	Qty  int
@@ -1367,6 +1376,45 @@ Order for ANN
 0: tea x2 = 6
 1: jam x5 = 15
 template: bad:1: unexpected EOF
+```
+
+**HTML templates** (`html/template`) are `text/template` that knows where an action is: in the text of a page, in an attribute, in a URL, in a `style` or in a `<script>`, and puts the escaper of that place into the action, the first time that the set is executed. The three `{{.}}` of `<a href="/by?name={{.}}" title="{{.}}">{{.}}</a>` are escaped three ways, so that a value cannot become markup or code. It is the package for every page. What differs from Go is what differs in `text/template`, and:
+
+- **The set is one arena, and so is what escaping makes.** `template.New(name)` and `tmpl.Free()` as above; `Clone` makes a set of its own. A template that replaces another (`t.New(name)` for a name that exists) makes the old one empty and a part of the new set: its `Free` does nothing.
+- **Parse first, execute after.** The first `Execute` escapes the set; `Parse`, `AddParseTree`, `ParseFiles`, `ParseGlob`, `ParseFS` and `Clone` fail with the tag `Executed` after it.
+- **Escaping fails with a tag.** `Escape` has `code` (the number of `ErrAmbigContext`, `ErrBranchEnd`, `ErrEndContext` and the others, which are Go's constants), `name`, `line`, `description` and `text`; the error is kept, and every `Execute` of that template gives it again, before anything is written. `Incomplete` is a template without a body, `Undefined` a name that is not in the set.
+- **Regular expressions are scans.** `html/template` does not link `regexp`. A program that has an HTML template is about 2.6 MB natively (`fmt.Println(42)`: 0.34 MB), and builds in about 2.4 s.
+
+```vare
+package main
+
+import (
+	"fmt"
+	"html/template"
+	"os"
+)
+
+func main() {
+	tmpl := template.New("page")
+	defer tmpl.Free()
+	_, err := tmpl.Parse(`<a href="/by?name={{.}}" title="{{.}}" onclick="open({{.}})">{{.}}</a>` + "\n")
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	_ = tmpl.Execute(os.Stdout, `O'Neil <o@x.org>`)
+	// A text that is no place for an action is an error, and the set stays unusable.
+	bad := template.New("bad")
+	defer bad.Free()
+	_, _ = bad.Parse("<a href=\"{{.}}")
+	err = bad.Execute(os.Stdout, "x")
+	text, _ := err.String("text")
+	fmt.Println(text)
+}
+```
+```output
+<a href="/by?name=O%27Neil%20%3co%40x.org%3e" title="O&#39;Neil &lt;o@x.org&gt;" onclick="open(&#34;O&#39;Neil \u003co@x.org\u003e&#34;)">O&#39;Neil &lt;o@x.org&gt;</a>
+html/template:bad: ends in a non-text context: {stateURL delimDoubleQuote urlPartNone jsCtxRegexp [] attrURL elementNone <nil>}
 ```
 
 **The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.

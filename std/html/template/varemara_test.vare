@@ -1,0 +1,619 @@
+package template
+
+// Tests of this port and what the tests of Go's share: the tags of the
+// package with their routes, the memory of a set of templates, and the
+// helpers that stand where Go's tests write Must(New(name).Parse(text)).
+
+import (
+	"fmt"
+	"io"
+	"math/rand"
+	"mem"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"text/template/parse"
+	"thread"
+)
+
+// must parses text as the template tmpl, as Go's Must(tmpl.Parse(text)): the
+// template of New(name) is given, since a Parse that fails returns no
+// template to free. A failure ends the program, as Must's panic does.
+func must(tmpl *Template, text string) *Template {
+	_, err := tmpl.Parse(text)
+	if err != nil {
+		panic(errText(err))
+	}
+	return tmpl
+}
+
+
+// run executes the template to a string that the test frees.
+func run(t *testing.T, tmpl *Template, data any) (string, error) {
+	var b strings.Builder
+	defer b.Free()
+	err := tmpl.Execute(&b, data)
+	return strings.Clone(b.String(), context.temp), err
+}
+
+func TestParseTags(t *testing.T) {
+	// A template cannot be parsed, cloned or given a parse tree after it was executed.
+	tmpl := must(New("x"), "hello")
+	defer tmpl.Free()
+	if out, err := run(t, tmpl, nil); err != nil || out != "hello" {
+		t.Fatalf("out %q, err %v", out, err)
+	}
+	_, err := tmpl.Parse("again")
+	if err == nil || !err.HasRoute(Template.Parse->Template.checkCanParse.Executed) {
+		t.Fatalf("Parse after Execute: %v", err)
+	}
+	if text, _ := err.String("text"); text != "" {
+		t.Errorf("text %q", text)
+	}
+	if err.Message != "html/template: cannot Parse after Execute" {
+		t.Errorf("message %q", err.Message)
+	}
+	_, err = tmpl.AddParseTree("t1", tmpl.Tree)
+	if err == nil || !err.HasRoute(Template.AddParseTree->Template.checkCanParse.Executed) {
+		t.Fatalf("AddParseTree after Execute: %v", err)
+	}
+	_, err = tmpl.ParseFiles("testdata/file1.tmpl")
+	if err == nil || !err.HasRoute(Template.ParseFiles->parseFiles->Template.checkCanParse.Executed) {
+		t.Fatalf("ParseFiles after Execute: %v", err)
+	}
+	_, err = tmpl.ParseGlob("testdata/file*.tmpl")
+	if err == nil || !err.HasRoute(Template.ParseGlob->parseGlob->Template.checkCanParse.Executed) {
+		t.Fatalf("ParseGlob after Execute: %v", err)
+	}
+	fsys := os.DirFS("testdata")
+	_, err = tmpl.ParseFS(&fsys, "file1.tmpl")
+	if err == nil || !err.HasRoute(Template.ParseFS->parseFS->parseFiles->Template.checkCanParse.Executed) {
+		t.Fatalf("ParseFS after Execute: %v", err)
+	}
+	_, err = tmpl.Clone()
+	if err == nil || !err.HasRoute(Template.Clone.Executed) {
+		t.Fatalf("Clone after Execute: %v", err)
+	}
+	if text, _ := err.String("text"); text != `html/template: cannot Clone "x" after it has executed` {
+		t.Errorf("text %q", text)
+	}
+	if name, _ := err.String("name"); name != "x" {
+		t.Errorf("name %q", name)
+	}
+}
+
+func TestCloneOfASetThatHasExecutedASubtemplate(t *testing.T) {
+	// The root was never executed, but the template "a" was: the clone fails in the
+	// loop over the templates, with the same tag, and gives back what it made.
+	root := must(New("root"), `{{define "a"}}a{{end}}`)
+	defer root.Free()
+	var b strings.Builder
+	defer b.Free()
+	if err := root.ExecuteTemplate(&b, "a", nil); err != nil {
+		t.Fatal(errText(err))
+	}
+	_, err := root.Clone()
+	if err == nil || !err.HasRoute(Template.Clone.Executed) {
+		t.Fatalf("Clone: %v", err)
+	}
+}
+
+func TestParseHelperTags(t *testing.T) {
+	_, err := ParseFiles()
+	if err == nil || !err.HasRoute(ParseFiles->parseFiles.NoFiles) {
+		t.Errorf("ParseFiles(): %v", err)
+	}
+	_, err = ParseGlob("testdata/nothing*.tmpl")
+	if err == nil || !err.HasRoute(ParseGlob->parseGlob.NoMatch) {
+		t.Errorf("ParseGlob: %v", err)
+	} else if pattern, _ := err.String("pattern"); pattern != "testdata/nothing*.tmpl" {
+		t.Errorf("pattern %q", pattern)
+	}
+	fsys := os.DirFS("testdata")
+	_, err = ParseFS(&fsys, "nothing*.tmpl")
+	if err == nil || !err.HasRoute(ParseFS->parseFS.NoMatch) {
+		t.Errorf("ParseFS: %v", err)
+	}
+	// What the files cannot give is the error of os.
+	_, err = ParseFiles("testdata/no such file")
+	if err == nil {
+		t.Error("ParseFiles of no file")
+	}
+}
+
+func TestSyntaxPassesThrough(t *testing.T) {
+	tmpl := New("bad")
+	defer tmpl.Free()
+	_, err := tmpl.Parse("{{if}}")
+	if err == nil || !err.HasRoute(route("Template.Parse->Template.Parse->ParseIn->Tree.Parse.Syntax")) {
+		t.Fatalf("Parse: %v", err.Route())
+	}
+}
+
+func TestEscapeTags(t *testing.T) {
+	// The first Execute escapes: the tag Escape of escapeTemplate, with the code,
+	// the name, the line, the description and the text of Go's error.
+	tmpl := must(New("z"), "{{if .T}}<a href=\"{{end}}{{.X}}")
+	defer tmpl.Free()
+	err := tmpl.Execute(io.Discard, nil)
+	if err == nil || !err.HasRoute(Template.Execute->Template.escape->escapeTemplate.Escape) {
+		t.Fatalf("Execute: %v", err)
+	}
+	if code, _ := err.Int("code"); code != int64(ErrBranchEnd) {
+		t.Errorf("code %d, want %d", code, int(ErrBranchEnd))
+	}
+	if name, _ := err.String("name"); name != "z" {
+		t.Errorf("name %q", name)
+	}
+	if line, _ := err.Int("line"); line != 0 {
+		t.Errorf("line %d", line)
+	}
+	desc, _ := err.String("description")
+	if !strings.HasPrefix(desc, "{{if}} branches end in different contexts: {stateURL delimDoubleQuote") {
+		t.Errorf("description %q", desc)
+	}
+	text, _ := err.String("text")
+	if !strings.HasPrefix(text, "html/template:z:") || !strings.HasSuffix(text, desc) {
+		t.Errorf("text %q", text)
+	}
+	// The error is sticky: the second Execute has the same tag, in Execute's own
+	// route and the same metadata.
+	// (text is a view of the metadata of the first error, so that error is kept.)
+	err2 := tmpl.Execute(io.Discard, nil)
+	if err2 == nil || !err2.HasRoute(Template.Execute->Template.escape.Escape) {
+		t.Fatalf("second Execute: %v", err2)
+	}
+	if text2, _ := err2.String("text"); text2 != text {
+		t.Errorf("second text %q, want %q", text2, text)
+	}
+	if code, _ := err2.Int("code"); code != int64(ErrBranchEnd) {
+		t.Errorf("second code %d", code)
+	}
+
+	// A template with an error in a line says the line, and ends in a non-text context.
+	tmpl2 := must(New("line"), "<div>\n{{.A | html | print}}")
+	defer tmpl2.Free()
+	err = tmpl2.Execute(io.Discard, nil)
+	if err == nil || !err.HasRoute(Template.Execute->Template.escape->escapeTemplate.Escape) {
+		t.Fatalf("Execute: %v", err)
+	}
+	if code, _ := err.Int("code"); code != int64(ErrPredefinedEscaper) {
+		t.Errorf("code %d", code)
+	}
+	if line, _ := err.Int("line"); line != 2 {
+		t.Errorf("line %d", line)
+	}
+	tmpl3 := must(New("end"), "<a")
+	defer tmpl3.Free()
+	err = tmpl3.Execute(io.Discard, nil)
+	if err == nil || !err.HasRoute(escapeTemplate.Escape) {
+		t.Fatalf("Execute: %v", err)
+	}
+	if code, _ := err.Int("code"); code != int64(ErrEndContext) {
+		t.Errorf("code %d", code)
+	}
+}
+
+func TestExecuteTemplateTags(t *testing.T) {
+	root := must(New("root"), `{{define "bad"}}<a{{end}}{{define "ok"}}ok{{end}}`)
+	defer root.Free()
+	_ = root.New("empty") // named, never given a body
+	var b strings.Builder
+	defer b.Free()
+
+	err := root.ExecuteTemplate(&b, "nothing", nil)
+	if err == nil || !err.HasRoute(Template.ExecuteTemplate->Template.lookupAndEscapeTemplate.Undefined) {
+		t.Fatalf("undefined: %v", err)
+	}
+	if text, _ := err.String("text"); text != `html/template: "nothing" is undefined` {
+		t.Errorf("text %q", text)
+	}
+	if name, _ := err.String("name"); name != "nothing" {
+		t.Errorf("name %q", name)
+	}
+
+	err = root.ExecuteTemplate(&b, "empty", nil)
+	if err == nil || !err.HasRoute(Template.ExecuteTemplate->Template.lookupAndEscapeTemplate.Incomplete) {
+		t.Fatalf("incomplete: %v", err)
+	}
+	if text, _ := err.String("text"); text != `html/template: "empty" is an incomplete template` {
+		t.Errorf("text %q", text)
+	}
+
+	err = root.ExecuteTemplate(&b, "bad", nil)
+	if err == nil || !err.HasRoute(Template.ExecuteTemplate->Template.lookupAndEscapeTemplate->escapeTemplate.Escape) {
+		t.Fatalf("bad: %v", err)
+	}
+	if code, _ := err.Int("code"); code != int64(ErrEndContext) {
+		t.Errorf("code %d", code)
+	}
+	// The error is sticky for the named template.
+	err = root.ExecuteTemplate(&b, "bad", nil)
+	if err == nil || !err.HasRoute(Template.ExecuteTemplate->Template.lookupAndEscapeTemplate.Escape) {
+		t.Fatalf("bad again: %v", err)
+	}
+	if b.Len() != 0 {
+		t.Errorf("output %q despite the errors", b.String())
+	}
+	if err := root.ExecuteTemplate(&b, "ok", nil); err != nil || b.String() != "ok" {
+		t.Errorf("ok: %q, %v", b.String(), err)
+	}
+}
+
+func TestExecuteIncomplete(t *testing.T) {
+	tmpl := New("empty")
+	defer tmpl.Free()
+	err := tmpl.Execute(io.Discard, nil)
+	if err == nil || !err.HasRoute(Template.Execute->Template.escape.Incomplete) {
+		t.Fatalf("Execute: %v", err)
+	}
+	if text, _ := err.String("text"); text != `template: "empty" is an incomplete or empty template` {
+		t.Errorf("text %q", text)
+	}
+}
+
+func TestTextTagsPassThrough(t *testing.T) {
+	// The tags of text/template come through as they are: Exec for the execution.
+	tmpl := must(New("e"), "{{.X.Y}}")
+	defer tmpl.Free()
+	err := tmpl.Execute(io.Discard, 5)
+	if err == nil || !err.HasRoute(route("Template.Execute.Exec")) {
+		t.Fatalf("Execute: %v", err)
+	}
+	if text, _ := err.String("text"); !strings.Contains(text, "can't evaluate field X in type int") {
+		t.Errorf("text %q", text)
+	}
+}
+
+func TestErrorTexts(t *testing.T) {
+	// Go's four forms of the text of an error.
+	context.allocator = context.temp
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	tr := parse.NewIn(arena.Allocator(), "x")
+	if _, err := tr.Parse("a\n{{.A}}", "", "", make(map[string]*parse.Tree, arena.Allocator())); err != nil {
+		t.Fatal(err.Message)
+	}
+	action := tr.Root.Nodes[1]
+	tests := []struct {
+		e    escError
+		want string
+	}{
+		{escError{Node: action, Description: "d"}, "html/template:x:2:2: executing \"x\" at <{{.A}}>: d"},
+		{escError{Name: "n", Line: 3, Description: "d"}, "html/template:n:3: d"},
+		{escError{Name: "n", Description: "d"}, "html/template:n: d"},
+		{escError{Description: "d"}, "html/template: d"},
+	}
+	for i, test := range tests {
+		if got := test.e.Error(); i > 0 && got != test.want {
+			t.Errorf("%d: got %q, want %q", i, got, test.want)
+		} else if i == 0 && !strings.HasPrefix(got, "html/template:") {
+			// The location of a node is the one of text/template's ErrorContext.
+			t.Errorf("%d: got %q", i, got)
+		}
+	}
+}
+
+func TestErrorCodes(t *testing.T) {
+	// The codes are Go's values; the tag carries them as numbers.
+	codes := []ErrorCode{OK, ErrAmbigContext, ErrBadHTML, ErrBranchEnd, ErrEndContext, ErrNoSuchTemplate,
+		ErrOutputContext, ErrPartialCharset, ErrPartialEscape, ErrRangeLoopReentry, ErrSlashAmbig,
+		ErrPredefinedEscaper, ErrJSTemplate}
+	for i, c := range codes {
+		if int(c) != i {
+			t.Errorf("code %d is %d", i, int(c))
+		}
+	}
+}
+
+// Free gives back everything, in every state a set can be in. The harness
+// finds a block that is left, and the tracking allocator counts them.
+func TestMemory(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	funcs := FuncMap{"add": add}
+	defer free(funcs)
+	tmpl := New("m", tr.Allocator()).Funcs(funcs)
+	_, err := tmpl.Parse(`{{define "item"}}<a href="/x?q={{.}}">{{.}}</a>{{end}}<script>var x = {{.}};</script>{{range .}}{{template "item" .}}{{end}}{{add 1 2}}`)
+	if err != nil {
+		t.Fatal(errText(err))
+	}
+	clone, err := tmpl.Clone(tr.Allocator())
+	if err != nil {
+		t.Fatal(errText(err))
+	}
+	data := []string{"a", "<b>"}
+	for _, x := range []*Template{tmpl, clone} {
+		out, err := run(t, x, data)
+		if err != nil {
+			t.Fatal(errText(err))
+		}
+		const want = `<script>var x = ["a","\u003cb\u003e"];</script><a href="/x?q=a">a</a><a href="/x?q=%3cb%3e">&lt;b&gt;</a>3`
+		if out != want {
+			t.Errorf("output %q", out)
+		}
+	}
+	// An escaping that fails leaves nothing either, and neither does an error.
+	bad := must(New("bad", tr.Allocator()), "<a")
+	if err := bad.Execute(io.Discard, nil); err == nil {
+		t.Error("expected an error")
+	}
+	// A template that replaces another one: the replaced one has its own set, in the memory of the first.
+	first := must(New("first", tr.Allocator()), "one")
+	second := must(first.New("first"), "two")
+	if tr.Live() == 0 {
+		t.Error("the templates hold nothing")
+	}
+	first.Free() // does nothing: it is memory of the set that replaced it
+	second.Free()
+	bad.Free()
+	tmpl.Free()
+	clone.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+func TestFreeOfNilAndOfOrder(t *testing.T) {
+	var none *Template
+	none.Free() // does nothing
+	orig := must(New("o"), `{{define "d"}}{{.}}{{end}}x`)
+	clone, err := orig.Clone()
+	if err != nil {
+		t.Fatal(errText(err))
+	}
+	// The clone is a set of its own, with the trees copied: the original may go first.
+	orig.Free()
+	must(clone, `{{define "e"}}<{{.}}>{{end}}`)
+	var b strings.Builder
+	defer b.Free()
+	if err := clone.ExecuteTemplate(&b, "d", "<v>"); err != nil || b.String() != "&lt;v&gt;" {
+		t.Errorf("clone: %q, %v", b.String(), err)
+	}
+	clone.Free()
+}
+
+func TestAllocatorArgument(t *testing.T) {
+	// Everything that a set makes is memory of the arena that New was given.
+	arena := mem.NewArena(4 * mem.KB)
+	tr := mem.NewTracking(arena.Allocator())
+	tmpl := must(New("a", tr.Allocator()), `<a href="{{.}}">{{.}}</a>`)
+	out, err := run(t, tmpl, "/p?q=<1>")
+	if err != nil || out != `<a href="/p?q=%3c1%3e">/p?q=&lt;1&gt;</a>` {
+		t.Errorf("%q, %v", out, err)
+	}
+	if arena.Used() == 0 || tr.Live() == 0 {
+		t.Error("nothing was taken from the allocator")
+	}
+	tmpl.Free()
+	if tr.Live() != 0 {
+		t.Errorf("%d blocks left", tr.Live())
+	}
+	tr.Destroy()
+	arena.Destroy()
+}
+
+func TestTemplatesAndLookup(t *testing.T) {
+	root := must(New("root"), `{{define "a"}}a{{end}}{{define "b"}}b{{end}}`)
+	defer root.Free()
+	all := root.Templates()
+	defer free(all)
+	if len(all) != 3 {
+		t.Errorf("%d templates", len(all))
+	}
+	if root.Lookup("a") == nil || root.Lookup("nothing") != nil {
+		t.Error("Lookup")
+	}
+	if root.Lookup("a").Name() != "a" {
+		t.Error("Name")
+	}
+	if defined := root.DefinedTemplates(); !strings.HasPrefix(defined, "; defined templates are: ") {
+		t.Errorf("defined %q", defined)
+	} else {
+		free(defined)
+	}
+}
+
+func TestForwarders(t *testing.T) {
+	// The escapers that the package gives from text/template.
+	s := HTMLEscapeString("<a & 'b'>")
+	defer free(s)
+	if s != "&lt;a &amp; &#39;b&#39;&gt;" {
+		t.Errorf("HTMLEscapeString %q", s)
+	}
+	j := JSEscapeString("<a & 'b'>")
+	defer free(j)
+	if j != `\u003Ca \u0026 \'b\'\u003E` && j != `\u003Ca \u0026 \u0027b\u0027\u003E` {
+		t.Errorf("JSEscapeString %q", j)
+	}
+	h := HTMLEscaper("<", 1, "&")
+	defer free(h)
+	if h != "&lt;1&amp;" {
+		t.Errorf("HTMLEscaper %q", h)
+	}
+	u := URLQueryEscaper("a b", "&")
+	defer free(u)
+	if u != "a+b%26" {
+		t.Errorf("URLQueryEscaper %q", u)
+	}
+	js := JSEscaperIn(context.temp, "<")
+	if js != `\u003C` {
+		t.Errorf("JSEscaper %q", js)
+	}
+	var b strings.Builder
+	defer b.Free()
+	HTMLEscape(&b, strings.Bytes("<>", context.temp))
+	JSEscape(&b, strings.Bytes("'", context.temp))
+	if b.String() != `&lt;&gt;\'` {
+		t.Errorf("HTMLEscape and JSEscape %q", b.String())
+	}
+}
+
+// What the package scans for, in place of Go's regular expressions, is compared with them.
+func TestScriptTagScansAgainstRegexp(t *testing.T) {
+	context.allocator = context.temp
+	special := regexp.MustCompile("(?i)<(script|/script|!--)")
+	defer special.Free()
+	replace := regexp.MustCompile("(?i)<(/?)script")
+	defer replace.Free()
+	pieces := []string{"<", "<script", "</script", "<!--", "<!-", "<Script", "</SCRIPT", "<ScRiPt", "a", " ", "<<", "script", "/", "!--",
+		"<\u017fcript", "</\u017fcript", "<\u212a", "\xff", "<scrip", "</scrip", "<\u0131", ">"}
+	r := rand.New(rand.NewSource(7))
+	defer r.Free()
+	for n := 0; n < 3000; n++ {
+		var b strings.Builder
+		for k := r.Intn(6); k >= 0; k-- {
+			b.WriteString(pieces[r.Intn(len(pieces))])
+		}
+		text := strings.Clone(b.String(), context.temp)
+		b.Free()
+		in := bytesOf(text)
+		if got, want := containsSpecialScriptTag(in), special.Match(in); got != want {
+			t.Fatalf("contains %q: got %v, want %v", text, got, want)
+		}
+		if got, want := view(escapeSpecialScriptTags(in)), view(special.ReplaceAll(in, bytesOf("\\x3C$1"))); got != want {
+			t.Fatalf("escape %q: got %q, want %q", text, got, want)
+		}
+		if got, want := replaceScriptTags(text), view(replace.ReplaceAll(in, bytesOf("\\x3C${1}script"))); got != want {
+			t.Fatalf("replace %q: got %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestGodebugValue(t *testing.T) {
+	old := os.Getenv("GODEBUG")
+	defer func() { _ = os.Setenv("GODEBUG", old) }()
+	tests := []struct{ env, name, want string }{
+		{"", "x", ""},
+		{"x=1", "x", "1"},
+		{"a=2,x=1,b=3", "x", "1"},
+		{"x=1,x=0", "x", "0"},
+		{"xx=1", "x", ""},
+		{"x", "x", ""},
+		{"a=1", "x", ""},
+	}
+	for _, test := range tests {
+		if err := os.Setenv("GODEBUG", test.env); err != nil {
+			t.Fatal("Setenv")
+		}
+		if got := godebugValue(test.name); got != test.want {
+			t.Errorf("GODEBUG=%q, %q: got %q, want %q", test.env, test.name, got, test.want)
+		}
+	}
+}
+
+func TestAppendInt(t *testing.T) {
+	context.allocator = context.temp
+	var s []int
+	s = appendInt(s, 0)
+	t1 := appendInt(s, 5)
+	t2 := appendInt(s, 6)
+	if len(s) != 1 || len(t1) != 2 || t1[1] != 5 || t2[1] != 6 {
+		t.Errorf("%v %v %v", s, t1, t2)
+	}
+}
+
+func TestContextStringAndMangle(t *testing.T) {
+	context.allocator = context.temp
+	c := ctx{state: stateJS, delim: delimDoubleQuote, element: elementScript, jsBraceDepth: []int{1, 2}}
+	if got := c.String(); got != "{stateJS delimDoubleQuote urlPartNone jsCtxRegexp [1 2] attrNone elementScript <nil>}" {
+		t.Errorf("String %q", got)
+	}
+	if got := c.mangle("t"); got != "t$htmltemplate_stateJS_delimDoubleQuote_jsBraceDepth([1 2])_elementScript" {
+		t.Errorf("mangle %q", got)
+	}
+	if got := (ctx{}).mangle("t"); got != "t" {
+		t.Errorf("mangle of the start context %q", got)
+	}
+	d := c.clone()
+	d.jsBraceDepth[0] = 9
+	if c.jsBraceDepth[0] != 1 {
+		t.Error("clone shares the braces")
+	}
+	// An out of range state or attribute names its number.
+	if got := state(200).String(); got != "state(200)" {
+		t.Errorf("state %q", got)
+	}
+	if got := attr(100).String(); got != "attr(100)" {
+		t.Errorf("attr %q", got)
+	}
+}
+
+// Several threads execute the templates of one set: the first execution of each
+// escapes, under the lock of the set.
+func TestParallelExecute(t *testing.T) {
+	root := New("root")
+	defer root.Free()
+	const count = 8
+	for i := 0; i < count; i++ {
+		must(root.New(fmtName(i)), `<a href="/p?q={{.}}" onclick="f({{.}})">{{.}}</a>`)
+	}
+	var mu sync.Mutex
+	failures := 0
+	lock, failed := &mu, &failures
+	var threads [6]*thread.Thread
+	for k := range threads {
+		th, err := thread.Start(func() cant {
+			for round := 0; round < 20; round++ {
+				for i := 0; i < count; i++ {
+					var b strings.Builder
+					err := root.Lookup(fmtName(i)).Execute(&b, "<x>")
+					ok := err == nil && b.String() == `<a href="/p?q=%3cx%3e" onclick="f(&#34;\u003cx\u003e&#34;)">&lt;x&gt;</a>`
+					b.Free()
+					if !ok {
+						lock.Lock()
+						*failed++
+						lock.Unlock()
+					}
+				}
+			}
+		})
+		if err != nil {
+			t.Fatal("thread")
+		}
+		threads[k] = th
+	}
+	for _, th := range threads {
+		_ = th.Join()
+	}
+	if failures != 0 {
+		t.Errorf("%d executions failed", failures)
+	}
+}
+
+func fmtName(i int) string {
+	return fmt.SprintfIn(context.temp, "t%d", i)
+}
+
+// The set holds what it needs when it is huge, deep and strange.
+func TestHugeAndMalformed(t *testing.T) {
+	var src strings.Builder
+	defer src.Free()
+	for i := 0; i < 20000; i++ {
+		src.WriteString(`<p class="c{{.}}" title='{{.}}'>text</p>`)
+	}
+	tmpl := must(New("huge"), src.String())
+	defer tmpl.Free()
+	var b strings.Builder
+	defer b.Free()
+	if err := tmpl.Execute(&b, 7); err != nil {
+		t.Fatal(errText(err))
+	}
+	if !strings.HasPrefix(b.String(), `<p class="c7" title='7'>text</p>`) {
+		t.Errorf("output %q", b.String()[:60])
+	}
+	for _, text := range []string{
+		"{{", "{{.", `{{"`, "{{end}}", "{{else}}", "<a href='{{.}}", `<script>var a = "{{.}}`, "<style>{{.}}", "<!-- {{.}}",
+		"<a {{.}}={{.}}", `<a b={{.}}c={{.}}>`, "<textarea>{{.}}", "<a href=\"{{if .}}x{{end}}{{.}}",
+	} {
+		x := New("m")
+		_, err := x.Parse(text)
+		if err == nil {
+			// Escaping finds the rest: a text that parses is an error of Execute or runs.
+			_ = x.Execute(io.Discard, nil)
+		}
+		x.Free()
+	}
+}

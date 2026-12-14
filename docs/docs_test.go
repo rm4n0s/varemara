@@ -104,7 +104,14 @@ func libraryPaths(t *testing.T) map[string]string {
 		// have the name. What is below a directory cmd is a program, which
 		// nobody imports.
 		if err == nil && path.Ext(file) == ".vare" && !strings.HasPrefix(dir, "internal") && dir != "c" && !strings.Contains(dir, "/cmd/") {
-			paths[path.Base(dir)] = dir
+			// Two packages with one name (text/template and html/template) are
+			// imported by no block that does not write its import: the name
+			// stands for the empty path.
+			if old, ok := paths[path.Base(dir)]; ok && old != dir {
+				paths[path.Base(dir)] = ""
+			} else {
+				paths[path.Base(dir)] = dir
+			}
 		}
 		return err
 	})
@@ -126,6 +133,9 @@ func (b block) program(library map[string]string) string {
 	first.WriteString("package main; ")
 	var names []string
 	for name := range library {
+		if library[name] == "" {
+			continue
+		}
 		used := regexp.MustCompile(`(^|[^\w."])` + name + `\.[A-Za-z]`)
 		if used.MatchString(all) && !strings.Contains(all, `"`+library[name]+`"`) {
 			names = append(names, name)

@@ -4362,3 +4362,91 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 **What I chose.** Each has a test; the tests run under the tracking allocator (`TestMemory` checks `Live()` and `DoubleFrees()`; every other test frees what it makes), in the 8 variants (native, native-libc, gcc and clang plain, sanitized with address, undefined behaviour and leak detection, and optimized) and under the thread sanitizer (`clang-threads`): malformed templates (`TestMalformedTemplates`: 28 texts, each a `Syntax` error with its route: cut off actions, an unclosed string, raw string, character and comment, a lone `end` or `else`, a missing name, a bad number, a nul byte, a `define` inside a `define`); huge inputs (`TestHugeInput`: 100000 actions and 1 MB of text, and a `range` over a million numbers whose iterations leave nothing in the memory that the walk made); depth (`TestLimits`: 5000 levels of `{{if}}` is an error, 900 runs, a template that invokes itself 100000 times is the error "exceeded maximum template depth", 100 levels run; `TestNestingTooDeep` of the parser); cycles in data (`TestMethodsByName`: a value whose `Next` is itself is read three steps deep and the template ends); nil pointers and nil interfaces (`TestEvalFieldErrors` and `TestExecuteErrorsDuringCall`: Go's text "nil pointer evaluating ..."); unexported fields and methods (`TestMethodsByName`: an error that says so); custom delimiters (`TestDelims` of Go, `TestOptionAndDelims`); `define` and `block` (`multi_test.vare` and `TestBlock` of Go); `break` and `continue` (the rows of `execTests` and `TestRangeKinds`); a writer that fails (`TestExecuteError` of Go, the tag `AlwaysFail` with its route); several threads executing one template (`TestParallelExecute`, `TestIssue39807`; clean under the thread sanitizer). Leaks: the tracking allocator in the tests, the sanitizers in the variants, and the sanitized run of the blocks of the documents that use a template. The peak memory of the commands is in the entry of 41.1 of `docs/IMPLEMENTED.md`.
 
 **If you choose otherwise.** A test with a time or a memory limit for the huge inputs (the tests have none: the capped run, 6 GB, passes with the peak that the entry reports).
+
+## 388. The type `context` of `html/template` is called `ctx` (2026-12-15, step 41.2)
+
+**The question.** Go's `html/template` has a type `context` (the state of the escaper: state, delimiter, URL part, JS context, attribute, element, error). In the language `context` is a keyword.
+
+**What I chose.** The type is `ctx` and every name that mentions it (`ctx.String`, `ctx.mangle`, `ctx.clone`, the file `context.vare`) keeps Go's file and function names. `PORT.md` lists it in "Changed". The text of an error that prints a context (`{stateURL delimDoubleQuote ...}`) is Go's byte for byte, which the tests compare.
+
+**If you choose otherwise.** `ctx` could be `escapeContext`; it is a rename in 8 files and in the tests.
+
+## 389. One arena per name space; a replaced template is an empty part of the new set (2026-12-15, step 41.2)
+
+**The question.** Go's templates of one set share a `nameSpace` and the garbage collector frees all of it. Here every template and every derived template that escaping makes (`name$htmltemplate_stateHTML_...`) needs an owner.
+
+**What I chose.** `New(name, a)` makes a `mem.Arena` over the allocator `a`, and the name space owns it; the text templates of the set take their arena from it (`template.NewIn`), `t.New(name)` and the derived templates are parts of it, and `Free` of any template of the set frees the whole set once (a second `Free` and `Free` of nil do nothing). `Clone` makes a set of its own with its own arena. A template that replaces another of the same name (`t.New(name)` for a name that exists, `AddParseTree`) leaves the old one as an empty part of the set: its `Free` does nothing, and it is freed with the arena (`TestFreeOfNilAndOfOrder`). The memory of a set is garbage until its `Free`, as Go's is until the collector runs: nothing in it is freed one by one.
+
+**If you choose otherwise.** Each template could have an arena of its own, with reference counts for the set, at the price of a counter in every template and a rule for the order of the `Free`s. Or the sets could take the caller's allocator for every allocation and free the pieces one by one, which needs the pieces to be tracked.
+
+## 390. The tags of `html/template` (2026-12-15, step 41.2)
+
+**The question.** Go's errors are `*html/template.Error` (a code `ErrorCode`, a name, a line, a description) for the escaper, and plain `fmt.Errorf` and `errors.New` values for `Executed`, `Undefined`, an incomplete template, `ParseFiles` without files and `ParseGlob` without a match.
+
+**What I chose.** `Escape` (metadata `code`, the number of Go's constant `ErrorCode` (`ErrAmbigContext` and the others, which are Go's names and values), `name`, `line`, `description` and `text`, the whole text of `Error()`), `Incomplete`, `Undefined` (metadata `name`), `Executed`, `NoFiles` and `NoMatch`. The errors of `text/template` (`Syntax`, `Exec`) pass through with their own tags and routes. The escaping error is sticky as in Go: the first `Execute` stores it in the template and every later one gives the tag again, with the same metadata, from `Execute`'s own route (`TestEscapeTags`). `ErrorCode` is kept as a type with Go's constants (`ErrOK` and the others) in Go's order, so that the number is the same as in Go. Every tag has a route test (the ledger of the test harness checks it).
+
+**If you choose otherwise.** The code could be one tag per `ErrorCode` (`AmbigContext`, `BranchEnd`, ...), which would let a program branch with `HasRoute`; the metadata `code` is the one way that Go's programs branch (`errors.As` and `e.ErrorCode`).
+
+## 391. The two regular expressions of `html/template` are scans (2026-12-15, step 41.2)
+
+**The question.** `specialScriptTagRE` (`(?i)<(script|/script|!--)`) is compiled when the package starts and `scriptTagRe` of `jsValEscaper` is the same text. Linking `regexp` into every program that has a template adds the whole engine, and the program that never calls a regular expression pays for it.
+
+**What I chose.** `foldPrefix`, `foldEqual`, `specialScriptTagLen`, `containsSpecialScriptTag`, `escapeSpecialScriptTags` and `replaceScriptTags` (hand written, in `escape.vare`) do the same scan over the bytes; `TestScriptTagScansAgainstRegexp` compares them with the regular expression of Go on a table and on random texts. `PORT.md` has the row.
+
+**If you choose otherwise.** If a program of a user has `regexp` anyway the saving is nothing; the test compares the two, so the original could be put back in a line each.
+
+## 392. `internal/godebug` is read from the environment (2026-12-15, step 41.2)
+
+**The question.** `htmlmetacontenturlescape` is a `GODEBUG` setting that Go reads with `internal/godebug` and counts in its metrics.
+
+**What I chose.** `godebugValue(name)` reads the variable `GODEBUG` of the environment on each call and takes the last entry of the name, as Go's; no counting. `internal/godebug` is not ported (`PORT.md`, "Left out"). The default, an empty value, is taken as "1" as in Go. `TestGodebugValue` tests the parsing.
+
+**If you choose otherwise.** When a package `internal/godebug` is ported, `godebugValue` becomes its `Value()`.
+
+## 393. Escapers allocate from the context, and the set is garbage until `Free` (2026-12-15, step 41.2)
+
+**The question.** The escapers of Go (`htmlEscaper`, `jsValEscaper`, ...) are called by the executor with the values of the pipeline and return a string; the text of every action is a new string. A program that runs a template a million times must not grow without bound, and one that calls `HTMLEscapeString` needs to free the result.
+
+**What I chose.** The escapers allocate from `context.allocator`: while a template executes it is the arena of the execution (`Execute` destroys it before it returns, QUESTIONS 378), and when a program calls `template.HTMLEscapeString(s)` or the other forwarders, the result is memory of `context.allocator` that the caller frees (`...In` forms take the allocator as a parameter). While a set is escaped (`escapeTemplate`) `context.allocator` is the arena of the set, and it is restored to the caller's before a `fail` (a failure while it still pointed at the arena that `Free` destroyed crashed `TestClone`: the first version of `Clone`). `TestMemory` and the tracking allocator check that a parse, an escape, two executions, a clone and the frees leave `Live() == 0` and `DoubleFrees() == 0`.
+
+**If you choose otherwise.** The escaper could write to the writer without a string (a streaming version for `htmlReplacer`), which saves the copy; Go's API returns strings, so this is for a later step with SIMD.
+
+## 394. The text of a `MarshalJSON` that fails (2026-12-15, step 41.2)
+
+**The question.** In `jsValEscaper` Go formats the error of `json.Marshal` with `err.Error()` into the error text of the action ("... json: error calling MarshalJSON for type ...: ...").
+
+**What I chose.** An error is a tag with a constant message (SPEC §9.1): the text is the message of the failure of the method, then `: ` and the type that could not be encoded (the metadata `typeName`). The row of `TestEscape` that has a `MarshalJSON` that fails expects this text, and says so in `PORT.md`. `jsonErrType.MarshalJSON` of the tests is `cant Marshaling`.
+
+**If you choose otherwise.** The text could be reproduced if `encoding/json` makes its error text a metadata value `go`; nothing else needs it.
+
+## 395. Derived templates are added after the edits, and `Execute` clones per row of the test tables (2026-12-15, step 41.2)
+
+**The question.** Go's `escapeTemplate` calls `commit` to apply the edits of the escaper (`e.edit`, `e.output`, `e.derived`) and to add the derived templates with `AddParseTree`. Here `AddParseTree` copies the tree (`Tree.Copy` into the arena of the set), so a derived template that was added before the edits has none of them (found with `TestEscape`: the derived text was not escaped).
+
+**What I chose.** `commit` applies the edits first, and adds the derived templates after, as copies of the edited trees. For the tables of Go's tests (`TestEscape`, `testExecute`, `TestRedundantFuncs` and others) that parse a text and execute it many times, `testExecute` clones the template for each row (html forbids `Parse` after `Execute`, and a row that fails must not poison the next one), as `TestClone` does.
+
+**If you choose otherwise.** `AddParseTree` could share the tree (as Go does, with a reference count); it is a `text/template` change.
+
+## 396. SIMD for `html/template`: none written (2026-12-15, step 41.2)
+
+**The question.** The rule (SPEC O28, §17.4) is that a ported function whose work is a loop over bytes has a SIMD version, written with the port once the vectors exist.
+
+**What I chose.** None is written in this step, and `PORT.md` and `docs/SIMD.md` say why: the run of a template is dominated by the walk of the tree and the calls through `reflect`, and a measure of each function under the three backends was not made. They list the candidates: `htmlReplacer`, `replace`, `cssEscaper`, `processURLOnto`, `decodeCSS`, `stripTags`, `htmlNameFilter`, `isHTMLSpace`, `isHTMLSpaceOrASCIIAlnum`, the scans of the transition functions, `containsSpecialScriptTag` and `escapeSpecialScriptTags`. The ported bodies stay and become the `...Generic` ones when the vector versions are written.
+
+**If you choose otherwise.** Write `htmlReplacer` and `replace` first (they are behind every escaper) and measure them.
+
+## 397. A bug of step 41.1 found and fixed here: the JS escape constants (2026-12-15, step 41.2)
+
+**The question.** `text/template`'s `JSEscape` writes `\u003C`, `\u003E`, `\u0026`, `\u003D` for `<`, `>`, `&` and `=`. In 41.1 the tool that wrote `funcs.vare` and `exec_test.vare` turned those four escape sequences into the characters themselves, so `JSEscape` and the row of `TestJSEscaping` that checks it had become the identity for them, and the test passed because it had been changed in the same way.
+
+**What I chose.** The constants and the rows are Go's again (`\u003C` and the others, written as escapes), found by `html/template`'s `TestJSEscaper` and `TestEscapeText`, which depend on it. `std/text/template` passes with them.
+
+**If you choose otherwise.** None: this is a fix. The earlier step's `IMPLEMENTED` entry is not changed.
+
+## 398. Safety and leaks of `html/template`, measured (2026-12-15, step 41.2)
+
+**The question.** What was checked: nesting that is too deep, huge texts, malformed templates, templates that cannot be escaped, the second `Parse` after an `Execute`, many executions of one set from several threads, cycles in data, a failing writer, `Free` of nil and in the wrong order, and leaks.
+
+**What I chose.** Each has a test in `varemara_test.vare` (`TestHugeAndMalformed`, `TestParallelExecute`, and Go's `TestEscapeRace` and `TestTemplateCloneExecuteRace`, with the thread sanitizer, `TestFreeOfNilAndOfOrder`, `TestMemory`, `TestAllocatorArgument` and the tag tests). They run under the tracking allocator and in every variant of the e2e tests (native, native-libc, gcc and clang plain, sanitized, optimized, and the thread sanitizer: the directory has `tsan`). The thread sanitizer found one mistake of a test (a string that was a view of the metadata of an error that the next line freed), which is fixed in the test; the code has none. `Execute` of one set from several threads is safe once escaped (the name space has a mutex, as Go's); `Parse` and `Clone` on a set that is executed at the same time are not.
+
+**If you choose otherwise.** A test with a time or a memory limit for the huge inputs; the capped run (6 GB) passes with the peaks that the entry of `IMPLEMENTED.md` gives.

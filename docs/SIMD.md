@@ -1770,6 +1770,10 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `EscapeString` (`escapeStringGeneric`): a version (step 25.5, the tables). `UnescapeString` searches with `strings.IndexByte`.
 
+### `html/template`
+
+- None (step 41.2): not written, and not tried, which the step says in its entry. `htmlReplacer` (behind `htmlEscaper`, `attrEscaper`, `rcdataEscaper` and `htmlNospaceEscaper`), `replace` (behind `jsStrEscaper`, `jsRegexpEscaper` and `jsTmplLitEscaper`), `cssEscaper`, `processURLOnto` (behind `urlEscaper`, `urlNormalizer` and `srcsetFilterAndEscaper`), `decodeCSS`, `stripTags`, `htmlNameFilter`, `isHTMLSpace`, `isHTMLSpaceOrASCIIAlnum`, `containsSpecialScriptTag` and `escapeSpecialScriptTags` are loops over the bytes or the runes of a text that look for a few special ones and copy the rest: the candidates for the method of `html.EscapeString` (where a run of plain bytes ends, found with `internal/bytescan`). The escapers run in the execution of a template, which is a walk of a tree with calls through `reflect`; no measure of one of them alone has been made, and the version with vectors is to be written and measured with the packages of M41 that have loops over pixels (step 41.4). The scans of the transition functions use `bytes.IndexAny` and `bytes.Index`, which have their versions or are Go's.
+
 ### `internal/bytealg`
 
 - Versions (steps 25.2 and 25.3, the tables): `IndexByte`, `IndexByteString`, `LastIndexByte`, `LastIndexByteString`, `Count`, `CountString`, `Compare`, `CompareString`, `Index`, `IndexString`. The loops with vectors of `bytes` and `strings` are here: `LastIndex`, `LastIndexString`, `IndexAnyOf`, `LastIndexAnyOf`, `IndexInSet`, `SetBits`, `ScanLetters`, `FlipCase`, `IndexNotFold`, `IndexNonASCII`, `WidenASCII`, `SpaceBits`, `CountFields`, `ByteBits`.

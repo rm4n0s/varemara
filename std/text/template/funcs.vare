@@ -675,10 +675,10 @@ const (
 	jsBackslash = `\\`
 	jsApos      = `\'`
 	jsQuot      = `\"`
-	jsLt        = `<`
-	jsGt        = `>`
-	jsAmp       = `&`
-	jsEq        = `=`
+	jsLt        = `\u003C`
+	jsGt        = `\u003E`
+	jsAmp       = `\u0026`
+	jsEq        = `\u003D`
 )
 
 // JSEscape writes to w the escaped JavaScript equivalent of the plain text data b.
