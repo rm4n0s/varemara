@@ -48,7 +48,6 @@ The package imports `math/bits`, as Go's does. Until step 11.5 ported that packa
 | `formatBits` returns a new string or appends, by its parameter `append_` | it only appends: `FormatUint`, `FormatInt` and `Itoa` format into a dynamic array of `a` with room for the longest number (24 bytes in base 10, 65 in any other: `formatRoom`) and return a view of its bytes, as `FormatFloat` does |
 | `FormatUint`, `FormatInt` and `Itoa` return a part of the constant `smalls` for a number below 100 in base 10, without allocating | every result is a block of `a`, so that every result is freed the same way |
 | `AppendBool` returns `append(dst, "true"...)` | `append` is a statement of its own (SPEC §5): the array is appended to, then returned |
-| the built-in functions `min` and `max` | Varemara has none: `deps.vare` declares them for integers |
 
 ## Errors and their tags
 

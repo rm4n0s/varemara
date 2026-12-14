@@ -160,7 +160,7 @@ func (l *lowerer) asPlace(x Expr) Place {
 
 // mayCall reports whether working out e can run code that changes a
 // variable: it holds a call that is no conversion, no constant and none
-// of len, cap and unsafe.Add.
+// of len, cap, min, max and unsafe.Add.
 func (l *lowerer) mayCall(e ast.Expr) bool {
 	if e == nil {
 		return false
@@ -187,7 +187,7 @@ func (l *lowerer) mayCall(e ast.Expr) bool {
 		if name != nil {
 			if b, ok := l.info.Uses[name].(*types.Builtin); ok {
 				switch b.Name() {
-				case "len", "cap", "Add", "FuncAddr":
+				case "len", "cap", "min", "max", "Add", "FuncAddr":
 					return true // they run nothing but their arguments
 				}
 			}
@@ -1135,6 +1135,13 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 			&Load{X: &FieldOf{X: src, Index: 0}},
 			&Binary{Op: Mul, X: toUint(count), Y: size})
 		return []Expr{count}
+
+	case "min", "max":
+		return []Expr{l.minMax(e, name == "max")}
+
+	case "clear":
+		l.clearCall(e)
+		return nil
 
 	case "panic":
 		// The runtime writes the message and ends the program. The

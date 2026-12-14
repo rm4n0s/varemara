@@ -634,11 +634,3 @@ func ValidRune(r rune) bool {
 	}
 	return false
 }
-
-// max returns the larger of x and y. (In Go a builtin.)
-func max(x, y int) int {
-	if x > y {
-		return x
-	}
-	return y
-}

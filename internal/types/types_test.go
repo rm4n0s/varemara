@@ -267,7 +267,7 @@ func TestUniverse(t *testing.T) {
 	// SPEC §4.4.
 	types := strings.Fields("bool byte rune int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 string any comparable error tag route place")
 	consts := strings.Fields("true false iota")
-	funcs := strings.Fields("new make free freeAll clone append len cap copy delete panic print println here branch")
+	funcs := strings.Fields("new make free freeAll clone append len cap copy delete min max clear panic print println here branch")
 	for _, name := range types {
 		if _, ok := Universe.Lookup(name).(*TypeName); !ok {
 			t.Errorf("%s is not a predeclared type", name)

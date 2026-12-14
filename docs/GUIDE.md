@@ -45,7 +45,6 @@ There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` 
 | `a + b` on strings, `[]byte(s)`, `string(b)` | functions that say where the memory comes from ([3](#3-types)) |
 | embedded structs | a field with a name |
 | `reflect` | `fmt` and `encoding/json` print and encode every value; a program cannot look into a type |
-| `clear`, `min`, `max` | an `if`; `slices.Min` and `slices.Max` for a slice |
 | complex numbers, `goto`, iterator functions in `range` | |
 
 ## 3. Types
@@ -287,6 +286,24 @@ turn 1
 end of turn 1
 end of the if
 end of main
+```
+
+**`min`, `max` and `clear`** are Go's. `min` and `max` take one or more values of one ordered type. `clear` empties a map and zeroes the elements of a slice or of a dynamic array, whose length stays; it frees nothing.
+
+```vare
+func main() {
+	best := min(70, 30, 50)
+	seen := map[string]bool{"ann": true}
+	defer free(seen)
+	row := []int{1, 2, 3}
+	defer free(row)
+	clear(seen)
+	clear(row)
+	println(best, max(best, 100), len(seen), len(row), row[2])
+}
+```
+```output
+30 100 0 3 0
 ```
 
 **`panic`** is for mistakes of the programmer. It writes the message and the route, runs no deferred call, and ends the program with the exit code 2. What a function can't do is an error.

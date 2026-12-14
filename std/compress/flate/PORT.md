@@ -29,7 +29,6 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 - There is no `goto` in Varemara: the `goto emitRemainder` of the levels 1 to 6 is a `break` out of the loop, the `goto next` of `findMatch` a condition, and the two labels of `huffmanBlock` the two halves of one loop.
 - There are no embedded fields: the `fastGen` of an encoder is its field `gen`, the `compressionLevel` of a `compressor` its field `lv`. `getFastGen`, which Go's tests ask for, is a method of the interface `fastEnc`.
 - `reg8SizeMask64`, the constant of the two `regmask` files, is written where it is used, as 63. A shift by 64 or more is defined in Varemara.
-- `min`, `max` and `clear` are functions of the package.
 
 ## Left out
 
@@ -81,7 +80,6 @@ Without one:
 - **`extraBitSize`**: tried, and slower through gcc.
 - **The look at the histogram for a stored block** in `writeBlockHuff` (the squares of the differences from the average, over 256 counts): tried, and not 1.5 times as fast.
 - **`dictDecoder.writeCopy`** and **`tryWriteCopy`**: they copy with the built-in `copy`, which has its vectors in `runtime`. Copies of 16 bytes with `simd`, for a distance of 16 and more, were slower.
-- **`clear`** goes to `mem.Zero`.
 - `writeTokens`, `writeBlockHuff` and `huffSym` put bits together and take them apart one code after the other: there is no loop over independent elements in them.
 
 ## Tests

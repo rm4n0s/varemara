@@ -58,7 +58,6 @@ And the rest:
 - **`string(r)` in `IndexRune`** is the rune encoded into an array of the function, and a string over it.
 - **`TrimSpace` reads `s[lo]`** where Go ranges over `[]byte(s)`, a conversion that its compiler does not copy for.
 - **`FieldsFunc` keeps its list of spans in `context.temp`.**
-- **`min` is a function of the package**: Varemara has no built-in `min`, and Go's `min` of three numbers in `Repeat` is two calls.
 
 **A `Replacer` is a value that is built at once and freed:**
 

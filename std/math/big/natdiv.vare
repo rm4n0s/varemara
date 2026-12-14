@@ -776,7 +776,7 @@ var divRecursiveThreshold = 40 // see calibrate_test.go
 // This function is just for allocating and freeing temporaries
 // around divRecursiveStep, the real implementation.
 func divRecursive(stk *stack, z, u, v []Word) {
-	clearWords(z)
+	clear(z)
 	divRecursiveStep(stk, z, u, v, 0)
 }
 
@@ -792,7 +792,7 @@ func divRecursiveStep(stk *stack, z, u, v []Word, depth int) {
 	u = norm(u)
 	v = norm(v)
 	if len(u) == 0 {
-		clearWords(z)
+		clear(z)
 		return
 	}
 
@@ -847,7 +847,7 @@ func divRecursiveStep(stk *stack, z, u, v []Word, depth int) {
 
 		// Compute the 2-by-1 guess q̂, leaving r̂ in uu[s:B+n].
 		qhat := qhat0
-		clearWords(qhat)
+		clear(qhat)
 		divRecursiveStep(stk, qhat, uu[s:B+n], v[s:], depth+1)
 		qhat = norm(qhat)
 
@@ -865,7 +865,7 @@ func divRecursiveStep(stk *stack, z, u, v []Word, depth int) {
 		// and in long division, because we know that q̂ is wrong by at most one.
 		mark := stk.save()
 		qhatv := stk.nat(3 * n)
-		clearWords(qhatv)
+		clear(qhatv)
 		mulTo(stk, qhatv[:len(qhat)+s], qhat, v[:s])
 		qhatv = norm(qhatv)
 		for i := 0; i < 2; i++ {
@@ -898,11 +898,11 @@ func divRecursiveStep(stk *stack, z, u, v []Word, depth int) {
 	// Choose shift = B-1 again.
 	s := B - 1
 	qhat := qhat0
-	clearWords(qhat)
+	clear(qhat)
 	divRecursiveStep(stk, qhat, norm(u[s:]), v[s:], depth+1)
 	qhat = norm(qhat)
 	qhatv := stk.nat(3 * n)
-	clearWords(qhatv)
+	clear(qhatv)
 	mulTo(stk, qhatv[:len(qhat)+s], qhat, v[:s])
 	qhatv = norm(qhatv)
 	// Set the correct remainder as before.

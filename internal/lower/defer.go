@@ -133,7 +133,11 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 			if isErrorType(l.typeOf(arg)) && l.mapElem(arg) == nil && l.info.Types[unparen(arg)].Addressable() {
 				isDyn = true // an error in a variable: the one that it holds when the block ends
 			}
-			if isDyn && name == "free" {
+			// A deferred clear of a dynamic array in a variable clears it as
+			// it is when the block ends, too: by then it may have grown,
+			// and its memory of now is given back.
+			clearsDyn := name == "clear" && l.mapOf(arg) == nil && l.info.Types[unparen(arg)].Addressable()
+			if isDyn && (name == "free" || clearsDyn) {
 				// Not its value now: the array grows before the
 				// block ends.
 				if d.places == nil {

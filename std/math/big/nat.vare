@@ -82,13 +82,6 @@ func (z nat) norm() nat {
 	return z
 }
 
-// clearWords sets every word of z to 0: Go's clear(z).
-func clearWords(z []Word) {
-	if len(z) > 0 {
-		mem.Zero(unsafe.Pointer(&z[0]), uintptr(len(z))*_S)
-	}
-}
-
 func (z nat) make(n int) nat {
 	if n > cap(z) {
 		// Choosing a good value for e has significant performance impact
@@ -294,7 +287,7 @@ func montgomery(z, x, y, m []Word, k Word, n int) []Word {
 		panic("math/big: mismatched montgomery number lengths")
 	}
 	z = z[:n*2]
-	clearWords(z)
+	clear(z)
 	var c Word
 	for i := 0; i < n; i++ {
 		d := y[i]
@@ -651,7 +644,7 @@ func lshTo(z, x []Word, s uint) []Word {
 	} else {
 		z[n] = lshVU(z[n-m:n], x, s)
 	}
-	clearWords(z[0 : n-m])
+	clear(z[0 : n-m])
 
 	return norm(z)
 }
@@ -706,7 +699,7 @@ func (z nat) setBit(x []Word, i uint, b uint) nat {
 		if j >= n {
 			z, x, _ = z.makeFor(j+1, x, nil)
 			copy(z[:], x)
-			clearWords(z[n:])
+			clear(z[n:])
 		} else {
 			z = z.set(x)
 		}
@@ -1210,7 +1203,7 @@ func expNNMontgomery(stk *stack, res, x, y, m []Word) []Word {
 	mark := stk.save()
 	zz := lshTo(stk.nat(2*numWords+2), natOne[:], uint(2*numWords*_W))
 	_, r := divWords(stk, stk.nat(len(zz)-numWords+1), zz, m)
-	clearWords(RR)
+	clear(RR)
 	copy(RR, r)
 	stk.restore(mark)
 	// one = 1, with equal length to that of m
@@ -1273,7 +1266,7 @@ func expNNMontgomery(stk *stack, res, x, y, m []Word) []Word {
 // extend returns x with leading 0 digits, n words in all, on the stack.
 func extend(stk *stack, x []Word, n int) []Word {
 	z := stk.nat(n)
-	clearWords(z[copy(z, x):])
+	clear(z[copy(z, x):])
 	return z
 }
 
@@ -1395,7 +1388,7 @@ func subMod2NTo(z, x, y []Word, n uint) []Word {
 	// dropped is that number.
 	w := int((n + _W - 1) / _W)
 	z = z[:w]
-	clearWords(z[copy(z, x):])
+	clear(z[copy(z, x):])
 	if len(y) > w {
 		y = y[:w]
 	}

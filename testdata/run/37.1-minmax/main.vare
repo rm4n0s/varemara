@@ -1,0 +1,190 @@
+// min and max (SPEC §4.4): every ordered type, constants, NaN and the two
+// zeros, the order in which the arguments are worked out, and copies of a
+// generic function.
+package main
+
+import "mem"
+
+type meters int
+
+type name string
+
+type ratio float32
+
+const least = min(3, 1, 2)
+const most = max(1, 2.5)
+const first = min("pear", "apple")
+const small uint8 = min(200, 250)
+
+var lengths [max(2, least+2)]int
+
+// The value of a variable of a package.
+var biggest = max(seven(), 4)
+
+func seven() int { return 7 }
+
+func ints() {
+	a, b, c := 5, -7, 9
+	println("int", min(a, b, c), max(a, b, c), min(a), max(a), min(a, a), min(a, 3), max(100, a))
+	i8, j8 := int8(-128), int8(127)
+	i16, j16 := int16(-32768), int16(32767)
+	i32, j32 := int32(-2147483648), int32(2147483647)
+	i64, j64 := int64(-9223372036854775808), int64(9223372036854775807)
+	println("int8", min(j8, i8), max(i8, j8))
+	println("int16", min(j16, i16), max(i16, j16))
+	println("int32", min(j32, i32), max(i32, j32))
+	println("int64", min(j64, i64), max(i64, j64))
+	u, v := uint(0), uint(18446744073709551615)
+	u8, v8 := uint8(1), uint8(255)
+	u16, v16 := uint16(1), uint16(65535)
+	u32, v32 := uint32(1), uint32(4294967295)
+	u64, v64 := uint64(1), uint64(18446744073709551615)
+	p, q := uintptr(16), uintptr(18446744073709551600)
+	println("uint", min(v, u), max(u, v))
+	println("uint8", min(v8, u8), max(u8, v8))
+	println("uint16", min(v16, u16), max(u16, v16))
+	println("uint32", min(v32, u32), max(u32, v32))
+	println("uint64", min(v64, u64), max(u64, v64))
+	println("uintptr", min(q, p), max(p, q))
+	r, s := 'b', 'a'
+	var t, w byte = 200, 100
+	println("rune and byte", min(r, s), max(r, s), min(t, w), max(t, w))
+	var m, n meters = 3, 8
+	println("named", min(n, m), max(m, n, 5))
+}
+
+func strs() {
+	a, b, c := "pear", "apple", "fig"
+	println("string", min(a, b, c), max(a, b, c), min(a), max(b, b))
+	var x, y name = "ann", "an"
+	println("named string", min(x, y), max(x, y), min(x, ""), max(x, "z"))
+}
+
+// floats prints min and max of two values in both orders.
+func floats(what string, a, b float64) {
+	println(what, min(a, b), min(b, a), max(a, b), max(b, a))
+}
+
+func floats32(what string, a, b float32) {
+	println(what, min(a, b), min(b, a), max(a, b), max(b, a))
+}
+
+func specials() {
+	zero := 0.0
+	negZero := -zero
+	nan := zero / zero
+	inf := 1 / zero
+	floats("numbers", 1.5, -2)
+	floats("equal", 2.5, 2.5)
+	floats("zeros", zero, negZero)
+	floats("both zero", zero, zero)
+	floats("both negative zero", negZero, negZero)
+	floats("negative zero and one", negZero, 1)
+	floats("zero and minus one", zero, -1)
+	floats("infinity", inf, 1)
+	floats("minus infinity", -inf, 1)
+	floats("nan", nan, 1)
+	floats("nan and nan", nan, nan)
+	floats("nan and infinity", nan, inf)
+	floats("nan and minus infinity", nan, -inf)
+	floats("nan and zero", nan, negZero)
+
+	zero32 := float32(zero)
+	negZero32 := -zero32
+	nan32 := zero32 / zero32
+	floats32("numbers 32", 1.5, -2)
+	floats32("equal 32", -2.5, -2.5)
+	floats32("zeros 32", zero32, negZero32)
+	floats32("both zero 32", zero32, zero32)
+	floats32("both negative zero 32", negZero32, negZero32)
+	floats32("nan 32", nan32, 1)
+
+	var r, s ratio = 0.25, 0.75
+	println("named float", min(r, s), max(r, s))
+	println("three", min(1.0, nan, -1), max(zero, negZero, -1), min(zero, negZero, 1), max(negZero, negZero, zero))
+	// Of constants the result is a constant, and -0.0 is plain zero.
+	println("constant zeros", min(0.0, -0.0), max(-0.0, 0.0))
+	// A constant next to a value takes its type.
+	println("constant and value", min(negZero, 0), max(negZero, 0), min(nan, 0))
+}
+
+var order [dynamic]int
+
+func note(n int) int {
+	order = append(order, n)
+	return n
+}
+
+func bump(p *int) int {
+	*p = *p + 100
+	return *p
+}
+
+func two() (int, int) { return 8, 3 }
+
+func evaluation() {
+	println("order", min(note(3), note(1), note(2)), max(note(5), note(4)))
+	for _, n := range order {
+		println(" ", n)
+	}
+	free(order)
+
+	// The arguments are worked out from left to right.
+	x := 5
+	println("left to right", min(x, bump(&x)), x)
+	y := 5
+	println("and again", max(y, bump(&y), y))
+	z := 9
+	z = min(z, max(z-20, 1))
+	println("itself", z)
+	println("two results", min(two()), max(two()))
+
+	s := []int{4, 2, 6}
+	m := s[0]
+	for _, v := range s {
+		m = min(m, v)
+	}
+	println("in a loop", m)
+	// The right side of && runs only when the left one holds.
+	i := len(s)
+	println("short circuit", i < len(s) && min(s[i], 3) > 0)
+}
+
+type ordered interface {
+	~int | ~float64 | ~string
+}
+
+func clamp[T ordered](v, low, high T) T { return max(low, min(v, high)) }
+
+func least0[T ordered](v T) T {
+	var zero T
+	return min(v, zero)
+}
+
+func generic() {
+	println("generic", clamp(15, 0, 10), clamp(-1.5, 0, 10), clamp("m", "a", "c"))
+	println("zero", least0(3), least0(-3), least0("x") == "", clamp[meters](12, 1, 6))
+}
+
+// noMemory takes min and max of strings, floats and integers under a
+// tracking allocator: nothing is taken.
+func noMemory() {
+	t := mem.NewTracking()
+	defer t.Destroy()
+	context.allocator = t.Allocator()
+	a, b := "pear", "apple"
+	x, y := 2.5, -1.5
+	i, j := 3, 4
+	got := min(a, b, "fig")
+	println("no memory", got, max(a, b), min(x, y), max(x, y), min(i, j), max(i, j, 9), t.Live(), t.Bytes())
+}
+
+func main() {
+	println("constants", least, most, first, small, len(lengths), biggest)
+	ints()
+	strs()
+	specials()
+	evaluation()
+	generic()
+	noMemory()
+}

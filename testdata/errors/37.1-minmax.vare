@@ -1,0 +1,35 @@
+// min and max (SPEC §4.4) take one or more values of one ordered type.
+package main
+
+type point struct{ x, y int }
+
+type meters int
+
+func f(p point, s []int, b bool, m meters, n int, x float64, t string, a any) {
+	_ = min()              // ERROR "not enough arguments for min (expected 1, found 0)"
+	_ = max()              // ERROR "not enough arguments for max (expected 1, found 0)"
+	_ = min(p)             // ERROR "invalid argument: p (variable of type point) cannot be ordered"
+	_ = max(n, p)          // ERROR "cannot be ordered"
+	_ = min(s, s)          // ERROR "cannot be ordered"
+	_ = min(b, b)          // ERROR "cannot be ordered"
+	_ = max(true)          // ERROR "cannot be ordered"
+	_ = min(a, a)          // ERROR "cannot be ordered"
+	_ = min(nil)           // ERROR "cannot be ordered"
+	_ = min(&n)            // ERROR "cannot be ordered"
+	_ = min(m, n)          // ERROR "invalid argument: mismatched types meters (previous argument) and int (type of n)"
+	_ = max(n, x)          // ERROR "mismatched types int (previous argument) and float64 (type of x)"
+	_ = min(n, 1.5)        // ERROR "truncated"
+	_ = max(n, t)          // ERROR "mismatched types int (previous argument) and string (type of t)"
+	_ = min(1, "a")        // ERROR "mismatched types untyped int (previous argument) and untyped string"
+	_ = min(s...)          // ERROR "invalid use of ... with built-in min"
+	_ = max(int8(1), 1000) // ERROR "overflows"
+	min(n, 1)              // ERROR "is not used"
+	max(1, 2)              // ERROR "is not used"
+	defer min(n, 1)        // ERROR "defer discards result of min(n, 1)"
+	g := min               // ERROR "min (built-in) must be called"
+	var k [min(n, 2)]int   // ERROR "array length min(n, 2) (value of type int) must be constant"
+	var u uint8 = max(1, 300) // ERROR "overflows"
+	println(g, k[0], u)
+}
+
+func main() {}

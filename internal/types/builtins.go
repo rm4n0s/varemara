@@ -4,6 +4,7 @@ import (
 	"go/constant"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/token"
 )
 
 // builtinCall checks a call of the predeclared function id. x is the
@@ -60,6 +61,15 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		return check.builtinFreeAll(x, e)
 	case builtinDelete:
 		return check.builtinDelete(x, e)
+	case builtinMin, builtinMax:
+		check.builtinMinMax(x, e, id)
+		return expression
+	case builtinClear:
+		if !nargs(1) {
+			return statement
+		}
+		check.builtinClear(x, e)
+		return statement
 	case builtinAppend:
 		dst := check.appendDst
 		check.appendDst = nil
@@ -338,4 +348,100 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 	check.use(e.Args...)
 	check.notYet(e.Pos(), "the builtin "+name, builtins[id].step)
 	return statement
+}
+
+// builtinMinMax checks "min(a, b, ...)" and "max(a, b, ...)": one or more
+// values of one ordered type, as Go's (SPEC §4.4). Of constants the result
+// is a constant.
+func (check *Checker) builtinMinMax(x *operand, e *ast.CallExpr, id builtinID) {
+	name := builtins[id].name
+	if e.Ellipsis.IsValid() {
+		check.use(e.Args...)
+		check.errorf(e.Ellipsis, invalidOp+"invalid use of ... with built-in %s", name)
+		return
+	}
+	// As for a function, one call with several results gives all the
+	// values: "min(f())".
+	args := check.exprList(e.Args)
+	if len(args) == 0 {
+		check.errorf(e.Rparen, "not enough arguments for %s (expected 1, found 0)", name)
+		return
+	}
+
+	op := token.Lss
+	if id == builtinMax {
+		op = token.Gtr
+	}
+	for i, a := range args {
+		if a.mode == invalid {
+			x.mode = invalid
+			return
+		}
+		if !isBasic(a.typ, IsOrdered) {
+			check.errorf(a.Pos(), invalidArg+"%s cannot be ordered", a)
+			x.mode = invalid
+			return
+		}
+		if i == 0 {
+			*x = *a
+			continue
+		}
+		previous := x.typ
+		if !check.matchTypes(x, a) {
+			check.errorf(a.Pos(), invalidArg+"mismatched types %s (previous argument) and %s (type of %s)", previous, a.typ, ExprString(a.expr))
+			x.mode = invalid
+			return
+		}
+		if x.mode == invalid || a.mode == invalid {
+			x.mode = invalid
+			return
+		}
+		if !Identical(x.typ, a.typ) {
+			check.errorf(a.Pos(), invalidArg+"mismatched types %s (previous argument) and %s (type of %s)", x.typ, a.typ, ExprString(a.expr))
+			x.mode = invalid
+			return
+		}
+		if x.mode == constant_ && a.mode == constant_ {
+			if x.val.Kind() == constant.Unknown || a.val.Kind() == constant.Unknown {
+				x.val = constant.MakeUnknown()
+			} else if constant.Compare(a.val, goToken(op), x.val) {
+				*x = *a
+			}
+		} else {
+			x.mode = value
+		}
+	}
+
+	if x.mode != constant_ {
+		x.mode = value
+		// A value has a type: an untyped one takes its default type.
+		check.assignment(x, nil, "argument to built-in "+name)
+		if x.mode == invalid {
+			return
+		}
+		check.hasCall = true
+	}
+	// Every argument gets the type of the result.
+	for _, a := range args {
+		check.updateExprType(a.expr, x.typ, true)
+	}
+	x.expr = e
+}
+
+// builtinClear checks "clear(x)", of a map, a slice or a dynamic array
+// (SPEC §4.4).
+func (check *Checker) builtinClear(x *operand, e *ast.CallExpr) {
+	check.hasCall = true
+	check.expr(x, e.Args[0])
+	if x.mode == invalid {
+		return
+	}
+	switch x.typ.Underlying().(type) {
+	case *Map, *Slice, *Dynamic:
+	default:
+		check.errorf(x.Pos(), invalidArg+"cannot clear %s: argument must be a map, a slice or a dynamic array", x)
+		x.mode = invalid
+		return
+	}
+	x.mode = novalue
 }

@@ -76,12 +76,9 @@ const maxConsecutiveEmptyReads = 100
 // returned as a value: its methods are called on the variable that holds
 // it, and its address is what an interface of io takes.
 func NewReaderSize(rd io.Reader, size int, a mem.Allocator = context.allocator) Reader {
-	if size < minReadBufferSize {
-		size = minReadBufferSize
-	}
 	var r Reader
 	r.alloc = a
-	r.reset(make([]byte, size, a), rd)
+	r.reset(make([]byte, max(size, minReadBufferSize), a), rd)
 	return r
 }
 

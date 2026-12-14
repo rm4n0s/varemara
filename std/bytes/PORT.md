@@ -69,7 +69,6 @@ And the rest:
 - **`Equal` calls `bytealg.Equal`** where Go writes `string(a) == string(b)`, which its compiler turns into the same call. `view(b)`, a string over the bytes of `b` without a copy, stands for Go's `string(b)` wherever the bytes are only read.
 - **`Map` and `ToValidUTF8` build their result in a dynamic array** of `a`, which grows when the result is longer than the room that Go's code also starts with; Go grows a slice with `append`. `FieldsFunc` keeps its list of spans in `context.temp`.
 - **A copy is never nil.** Where Go writes `append([]byte(nil), b...)`, which is nil for an empty `b` (`Join` of one empty element, `Replace` in an empty slice), the result here is empty and not nil. `Clone(nil)` is nil, as in Go.
-- **`min` is a function of the package**: Varemara has no built-in `min`.
 - **The note about `go:linkname` above `Repeat`** is not kept: it is about a program that reaches into Go's package, and names no behaviour.
 
 ## Left out

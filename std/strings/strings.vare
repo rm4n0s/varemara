@@ -22,14 +22,6 @@ import (
 
 const maxInt = int(^uint(0) >> 1)
 
-// min returns the smaller of x and y: Varemara has no built-in min.
-func min(x, y int) int {
-	if x < y {
-		return x
-	}
-	return y
-}
-
 // view returns the bytes of b as a string, without a copy.
 func view(b []byte) string {
 	if len(b) == 0 {
@@ -754,7 +746,7 @@ func Repeat(s string, count int, a mem.Allocator = context.allocator) string {
 	b.Grow(n)
 	b.WriteString(s)
 	for b.Len() < n {
-		chunk := min(min(n-b.Len(), b.Len()), chunkMax)
+		chunk := min(n-b.Len(), b.Len(), chunkMax)
 		b.WriteString(b.String()[:chunk])
 	}
 	return b.String()

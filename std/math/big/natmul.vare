@@ -79,7 +79,7 @@ func mulTo(stk *stack, z, x, y []Word) {
 
 	switch {
 	case n == 0:
-		clearWords(z)
+		clear(z)
 		return
 	case n == 1:
 		z[m] = mulAddVWW(z[:m], x, y[0], 0)
@@ -95,7 +95,7 @@ func mulTo(stk *stack, z, x, y []Word) {
 	karatsuba(stk, z[:2*n], x[:n], y)
 
 	if n < m {
-		clearWords(z[2*n:])
+		clear(z[2*n:])
 		defer stk.restore(stk.save())
 		t := stk.nat(2 * n)
 		for i := n; i < m; i += n {
@@ -185,7 +185,7 @@ func basicSqr(stk *stack, z, x []Word) {
 
 	defer stk.restore(stk.save())
 	t := stk.nat(2 * n)
-	clearWords(t)
+	clear(t)
 	z[1], z[0] = mulWW(x[0], x[0]) // the initial square
 	for i := 1; i < n; i++ {
 		d := x[i]
@@ -215,7 +215,7 @@ func (z nat) mulAddWW(x []Word, y, r Word) nat {
 // basicMul multiplies x and y and leaves the result in z.
 // The (non-normalized) result is placed in z[0 : len(x) + len(y)].
 func basicMul(z, x, y []Word) {
-	clearWords(z[0 : len(x)+len(y)]) // initialize z
+	clear(z[0 : len(x)+len(y)]) // initialize z
 	for i, d := range y {
 		if d != 0 {
 			z[len(x)+i] = addMulVVWW(z[i:i+len(x)], z[i:i+len(x)], x, d, 0)
@@ -270,7 +270,7 @@ func karatsuba(stk *stack, z, x, y []Word) {
 	// that wraps around: the sum at the end is never negative.)
 	defer stk.restore(stk.save())
 	z1 := stk.nat(2*n2 + 2)
-	clearWords(z1)
+	clear(z1)
 
 	tx, xneg := diffTo(z[0:n2], x0, x1)
 	ty, yneg := diffTo(z[n2:2*n2], y1, y0)
@@ -279,7 +279,7 @@ func karatsuba(stk *stack, z, x, y []Word) {
 		negate(z1)
 	}
 
-	clearWords(z)
+	clear(z)
 	mulTo(stk, z0[:len(x0)+len(y0)], x0, y0)
 	mulTo(stk, z2[:len(x1)+len(y1)], x1, y1)
 	addTo(z1, z0)
@@ -336,13 +336,13 @@ func karatsubaSqr(stk *stack, z, x []Word) {
 	// Allocate temporary storage for z1; repurpose z0 to hold tx.
 	defer stk.restore(stk.save())
 	z1 := stk.nat(2*n2 + 2)
-	clearWords(z1)
+	clear(z1)
 
 	tx, _ := diffTo(z[0:n2], x0, x1)
 	sqrTo(stk, z1[:2*len(tx)], tx)
 	negate(z1)
 
-	clearWords(z)
+	clear(z)
 	sqrTo(stk, z0[:2*len(x0)], x0)
 	sqrTo(stk, z2[:2*len(x1)], x1)
 	addTo(z1, z0)

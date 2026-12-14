@@ -274,13 +274,6 @@ func PairTwo(t *testing.T, fast, slow func(a, b []byte) uint64) {
 	})
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 // Hash makes one number of bytes, for a version whose result is bytes: FNV-1a.
 func Hash(p []byte) uint64 {
 	h := uint64(14695981039346656037)

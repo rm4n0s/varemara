@@ -1,0 +1,22 @@
+// clear (SPEC §4.4) takes a map, a slice or a dynamic array.
+package main
+
+type point struct{ x int }
+
+func f(arr [3]int, p *[3]int, n int, s string, v []int, m map[int]int) {
+	clear()         // ERROR "not enough arguments for clear (expected 1, found 0)"
+	clear(v, v)     // ERROR "too many arguments for clear (expected 1, found 2)"
+	clear(arr)      // ERROR "invalid argument: cannot clear arr (variable of type [3]int): argument must be a map, a slice or a dynamic array"
+	clear(p)        // ERROR "cannot clear p"
+	clear(n)        // ERROR "cannot clear n"
+	clear(s)        // ERROR "cannot clear s"
+	clear(nil)      // ERROR "cannot clear nil"
+	clear(point{1}) // ERROR "cannot clear"
+	clear(v...)     // ERROR "invalid use of ... with built-in clear"
+	x := clear(v)   // ERROR "clear(v) (no value) used as value"
+	c := clear      // ERROR "clear (built-in) must be called"
+	clear(missing)  // ERROR "undefined: missing"
+	println(x, c, m)
+}
+
+func main() {}

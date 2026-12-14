@@ -1,0 +1,251 @@
+// clear (SPEC §4.4): a map is left without a key, the elements of a slice
+// and of a dynamic array are zero and the length stays. clear frees
+// nothing and allocates nothing.
+package main
+
+import (
+	"mem"
+)
+
+type point struct {
+	x, y int
+	tag  string
+	on   bool
+}
+
+type empty struct{}
+
+type key struct {
+	f float64
+	s string
+}
+
+func printMap(what string, m map[string]int) {
+	println(what, len(m))
+	for k, v := range m {
+		println(" ", k, v)
+	}
+}
+
+func maps() {
+	m := map[string]int{"a": 1, "b": 2, "c": 3}
+	defer free(m)
+	other := m
+	clear(m)
+	printMap("cleared", m)
+	v, ok := m["a"]
+	println("lookup", v, ok, len(other))
+	m["z"] = 26
+	m["a"] = 1
+	printMap("filled again", other)
+	delete(m, "z")
+	clear(m)
+	clear(m)
+	println("twice", len(m))
+
+	var none map[string]int
+	clear(none)
+	println("nil map", len(none), none == nil)
+
+	// A key that equals nothing, not even itself, goes too.
+	zero := 0.0
+	nan := zero / zero
+	f := map[float64]int{}
+	defer free(f)
+	f[nan] = 1
+	f[nan] = 2
+	println("nan keys", len(f))
+	clear(f)
+	println("after", len(f))
+
+	ks := map[key]point{{1, "one"}: {1, 2, "p", true}}
+	defer free(ks)
+	clear(ks)
+	println("struct keys", len(ks), ks[key{1, "one"}].on)
+
+	boxed := map[any]int{1: 1, "two": 2}
+	defer free(boxed)
+	clear(boxed)
+	println("interface keys", len(boxed))
+
+	// A range over a map that is cleared ends there; what is added after it
+	// comes in its turn.
+	r := map[int]int{}
+	defer free(r)
+	for i := range 20 {
+		r[i] = i
+	}
+	seen := 0
+	for k := range r {
+		seen++
+		if k == 3 {
+			clear(r)
+		}
+	}
+	println("cleared in a range", seen, len(r))
+	for i := range 20 {
+		r[i] = i
+	}
+	seen = 0
+	for k := range r {
+		seen++
+		if k == 3 {
+			clear(r)
+			r[100] = 1
+		}
+	}
+	println("cleared and added", seen, len(r))
+}
+
+func printInts(what string, s []int) {
+	println(what, len(s))
+	for _, v := range s {
+		println(" ", v)
+	}
+}
+
+func part() []int {
+	println("part is called")
+	return shared[1:3]
+}
+
+var shared = []int{1, 2, 3, 4}
+
+func slices() {
+	a := [6]int{1, 2, 3, 4, 5, 6}
+	clear(a[1:3])
+	printInts("part", a[:])
+	clear(a[6:])
+	clear(a[:0])
+	println("nothing", a[0], a[5])
+	clear(a[:])
+	println("all", a[0], a[3], a[5])
+
+	clear(part())
+	printInts("from a call", shared)
+
+	var none []int
+	clear(none)
+	println("nil slice", len(none), none == nil)
+
+	points := []point{{1, 2, "a", true}, {3, 4, "b", true}}
+	clear(points)
+	for _, p := range points {
+		println("point", p.x, p.y, len(p.tag), p.on)
+	}
+	words := []string{"a", "bb"}
+	clear(words)
+	println("strings", len(words), len(words[0]), len(words[1]), words[1] == "")
+	boxed := []any{1, "two"}
+	clear(boxed)
+	println("interfaces", len(boxed), boxed[0] == nil, boxed[1] == nil)
+	bytes := []byte{1, 2, 3}
+	clear(bytes)
+	println("bytes", bytes[0], bytes[1], bytes[2])
+	odd := [5]float32{1, 2, 3, 4, 5}
+	clear(odd[2:])
+	println("floats", odd[0], odd[1], odd[2], odd[4])
+	grid := [][2]int{{1, 2}, {3, 4}}
+	clear(grid)
+	println("arrays", grid[0][0], grid[1][1])
+	nothing := []empty{{}, {}}
+	clear(nothing)
+	println("elements of no bytes", len(nothing))
+}
+
+func dynamic() {
+	d := make([dynamic]int, 0, 8)
+	defer free(d)
+	d = append(d, 1, 2, 3)
+	clear(d)
+	println("dynamic", len(d), cap(d), d[0], d[1], d[2])
+	d = append(d, 4)
+	println("appended", len(d), cap(d), d[3])
+	var none [dynamic]int
+	clear(none)
+	println("nil dynamic", len(none), cap(none))
+}
+
+type set map[string]bool
+
+type row []float64
+
+func wipe[S ~[]E, E any](s S) { clear(s) }
+
+func forget[M ~map[K]V, K comparable, V any](m M) { clear(m) }
+
+func generic() {
+	r := row{1, 2}
+	wipe(r)
+	s := set{"a": true}
+	defer free(s)
+	forget(s)
+	println("generic", r[0], r[1], len(s))
+}
+
+var counts map[string]int
+
+func deferred() {
+	counts = map[string]int{"a": 1}
+	s := []int{1, 2, 3}
+	old := s
+	d := [dynamic]int{1, 2}
+	defer free(d)
+	late := [dynamic]int{}
+	defer free(late)
+	{
+		defer clear(counts)
+		defer clear(s)
+		// The dynamic array is cleared as it is when the block ends: it has
+		// grown by then, and its memory is another.
+		defer clear(d)
+		defer clear(late)
+		for i := range 100 {
+			d = append(d, i)
+		}
+		late = append(late, 7)
+		println("in the block", len(counts), s[0], d[0], len(d), late[0])
+		// The variable of a slice and that of a map are read at the defer
+		// statement.
+		s = []int{9}
+		println("another slice", s[0])
+	}
+	println("after the block", len(counts), s[0], old[0], old[2], d[0], d[101], len(d), late[0])
+	free(counts)
+}
+
+// noMemory clears under a tracking allocator: nothing is taken and nothing
+// is given back.
+func noMemory() {
+	t := mem.NewTracking()
+	defer t.Destroy()
+	context.allocator = t.Allocator()
+	m := map[int]int{}
+	for i := range 100 {
+		m[i] = i
+	}
+	d := make([dynamic]int, 10)
+	s := make([]int, 10)
+	live, size := t.Live(), t.Bytes()
+	clear(m)
+	clear(d)
+	clear(s)
+	println("blocks", live, t.Live(), size == t.Bytes())
+	for i := range 100 {
+		m[i] = i
+	}
+	println("filled", len(m), t.Live(), size == t.Bytes())
+	free(m)
+	free(d)
+	free(s)
+	println("freed", t.Live())
+}
+
+func main() {
+	maps()
+	slices()
+	dynamic()
+	generic()
+	deferred()
+	noMemory()
+}

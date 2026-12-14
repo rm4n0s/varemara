@@ -443,7 +443,19 @@ Go's `go`, `chan`, `select` and `goto` are not keywords and have no meaning.
 ### 4.4 Predeclared names
 - Types: `bool byte rune int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 string any comparable error tag route place`
 - Constants: `true false nil iota`
-- Functions: `new make free freeAll clone append len cap copy delete panic print println here branch`
+- Functions: `new make free freeAll clone append len cap copy delete min max clear panic print println here branch`
+
+**`min`, `max` and `clear`** (O35) are Go's:
+
+```go
+lo := min(a, b, 10)
+hi := max(x, 0.5)
+clear(seen)   // a map: no key is left, and its memory stays
+clear(row)    // a slice or a dynamic array: every element is zero, the length stays
+```
+
+- `min` and `max` take one or more values of one ordered type (integers, floats, strings), untyped constants among them taking that type; one call with several results gives all of them, `min(f())`. Of constants the result is a constant. With a NaN the result is NaN, and of the two zeros `min` gives the negative one and `max` the positive one (for values that are not constants: a constant `-0.0` is plain zero, as in Go). A string that they return is one of the arguments: nothing is allocated.
+- `clear` takes a map, a slice or a dynamic array; an array is cleared as `a[:]`. It frees nothing and allocates nothing: what an element or an entry pointed to is still there, and an error in one is not freed (§9.6). A nil map, slice or array is fine. A key of a map that is not equal to itself, a NaN, goes with the others, and a `range` over a map that is cleared goes on with the keys that are added behind the `clear`.
 
 `print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging. `println` puts a space between its arguments and a new line after them; one call with several results gives all of them, `println(f())`. They write a truth value, an integer, a float, a string, a pointer (in base 16), a slice (`[len/cap]` and the address of its elements), an interface (its two words in base 16, `(0x0,0x0)` for one that holds nothing), a function value (the address of its code), an error (its route for the function that prints it, then `: ` and its message; `nil` for no error), a tag (its function and its name, `UserRepo.Save.UserAlreadyExists`; nothing for the zero value), a route (its text) and a place (its route, `World.Step->Quest.onKill`; `nil` for none); a struct or an array is written field by field by the program. A float is written as the shortest number that reads back as the same value of its type, as Go writes it since 1.27 and as `strconv.FormatFloat(v, 'g', -1, 64)` does (32 for a `float32`): `1.5`, `0.1`, `1e+21`, `-0`, `+Inf`, `NaN`. (Until the package `strconv` was part of the library, with step 11.9, it was written with seven digits and an exponent, `+1.500000e+000`.) The text is made by the package `internal/strconv`, in an array of the function that writes it: a program that prints a float has that package without importing it (§16.6).
 
@@ -703,8 +715,8 @@ Go's, with these differences.
 
 - **`defer`** runs its call when the block that contains it ends, in the reverse order of the `defer` statements of that block (P11). `return`, `fail`, `try`, `break` and `continue` run the deferred calls of every block they leave. The arguments are evaluated when the `defer` statement runs.
   - A block is what Go calls one: the body of a function, of an `if`, an `else`, a loop, a case of a `switch`, or braces alone. A `defer` in the body of a loop runs at the end of every turn; one in a case runs before a `fallthrough` goes on.
-  - The call is of a function, a method, a function value, or a builtin that can stand as a statement (`free`, `freeAll`, `println`, `panic`, `copy`). Its results are dropped.
-  - Everything the call needs is worked out at the `defer` statement, once, and kept in hidden variables of the function, so `defer` needs no memory: the function value (a nil one is a panic there), the receiver of a method (the address of `x` for `defer x.Close()` with a pointer receiver, a copy of `x` with a value receiver), the arguments, the default values of parameters that the call leaves out, and for `defer free(p)` the allocator of the context.
+  - The call is of a function, a method, a function value, or a builtin that can stand as a statement (`free`, `freeAll`, `println`, `panic`, `copy`, `clear`). Its results are dropped.
+  - Everything the call needs is worked out at the `defer` statement, once, and kept in hidden variables of the function, so `defer` needs no memory: the function value (a nil one is a panic there), the receiver of a method (the address of `x` for `defer x.Close()` with a pointer receiver, a copy of `x` with a value receiver), the arguments, the default values of parameters that the call leaves out, and for `defer free(p)` the allocator of the context. A dynamic array in a variable is the exception: `defer free(d)` and `defer clear(d)` take the array that the variable holds when the block ends, since it may grow before that, and its memory of the `defer` statement is then gone.
   - A `return` works out its values first, then the deferred calls run, then the function returns. As in Go, the values are stored in the results when those have names, and a deferred function literal can still change them.
   - A way out that stands before a `defer` statement does not run its call. A `panic` runs no deferred call: the program ends where it is.
 - **`for`** has Go's four forms. Every iteration has its own variables.
@@ -2583,14 +2595,7 @@ The library does what Go's does on that system, by Go's files for it (`_android.
 The owner asked for these on 2026-12-12. They change P14, which had left two of them for later and one out for good. A panic stays what it was: it ends the program, or calls the panic handler (§22.10); there is no `recover`. Each is described here; the step that builds one moves its rules into the section where they belong (§4 to §12). They get their identifiers there with the other rules of this document (§22.2): since 2026-12-12 these additions are built before the evidence of §22 (O41). Where nothing else is said, a feature does what it does in Go.
 
 ### 24.1 `min`, `max` and `clear`
-```go
-lo := min(a, b, 10)
-hi := max(x, 0.5)
-clear(seen)   // a map: no key is left, and its memory stays
-clear(row)    // a slice or a dynamic array: every element is zero, the length stays
-```
-- `min` and `max` take one or more values of one ordered type (integers, floats, strings). Of constants the result is a constant. With a NaN the result is NaN, and of the two zeros `min` gives the negative one and `max` the positive one (for values that are not constants: a constant `-0.0` is plain zero, as in Go).
-- `clear` frees nothing.
+Built (step 37.1): the rules are in §4.4.
 
 ### 24.2 `init`
 ```go

@@ -33,24 +33,3 @@ func inf(sign int) float64 {
 func isNaN(f float64) (is bool) { return f != f }
 
 func nan() float64 { return float64frombits(0x7FF8000000000001) }
-
-// The built-in functions min and max of Go, which Varemara does not have,
-// for the integers that this package compares.
-
-type integer interface {
-	~int | ~uint | ~uint32 | ~uint64
-}
-
-func min[T integer](x, y T) T {
-	if x < y {
-		return x
-	}
-	return y
-}
-
-func max[T integer](x, y T) T {
-	if x > y {
-		return x
-	}
-	return y
-}

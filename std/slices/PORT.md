@@ -19,8 +19,6 @@ A slice is a view and does not grow (SPEC §5): what grows is a dynamic array, w
 | `func Concat[S ~[]E, E any](slices ...S) S` | the same, from `context.allocator`, and `func ConcatIn[S ~[]E, E any](a mem.Allocator, slices ...S) S` | new memory, and a `...` parameter (SPEC §17.1). One block of exactly the length; Go rounds the capacity up with `Grow` |
 | `func Repeat[S ~[]E, E any](x S, count int) S` | `func Repeat[S ~[]E, E any](x S, count int, a mem.Allocator = context.allocator) S` | new memory |
 | `s = append(s[:i], s[j:]...)` in `Delete` | `s = s[:i+copy(s[i:], s[j:])]` | no `append` on a slice; the same move |
-| the built-in `clear(s)` | a function `clear` of the package, at the end of `slices.vare` | Varemara has no `clear` |
-| the built-in `min` and `max` in `Min` and `Max` | functions `min` and `max` of the package, at the end of `sort.vare`, with `wordOf` | Varemara has neither. They do what Go's specification says of the built-in ones for two values of an ordered type: a NaN is the result when there is one, and the negative zero is less than the positive one. `TestMinMaxOfTwo` checks them |
 
 `Delete`, `DeleteFunc`, `Compact` and `CompactFunc` return a shorter view of the slice that they were given, as in Go, and zero what is left behind it. For a dynamic array `d` the call is `d = d[:len(slices.Delete(d[:], i, j))]`.
 
@@ -77,7 +75,7 @@ Go has no assembly for this package, and `slices` calls `internal/bytealg` for n
 | `iter_test.go` | 13 tests | | all: tests of `iter.go` |
 | `example_test.go` | 41 examples | | all: a test file of examples |
 
-47 of Go's 52 tests are tests here, and 2 more: `TestSortFloat64sCompare`, which is `TestSort` of Go's package `cmp` (that package cannot import this one for its tests), and `TestMinMaxOfTwo` for the functions `min` and `max`. Seven more, in `simd_test.vare`, are for the versions with vectors: six compare them with Go's loops through `testing/simdtest`, and `TestKindsSIMD` asserts that floats, structs and interfaces keep Go's answers and that bools and pointers are compared rightly; the file has their benchmarks. 56 tests in all. The package has no tag, so no test of a route is needed. The tests run under the tracking allocator: no leak.
+47 of Go's 52 tests are tests here, and 2 more: `TestSortFloat64sCompare`, which is `TestSort` of Go's package `cmp` (that package cannot import this one for its tests), and `TestMinMaxOfTwo` for the built-in `min` and `max` of two values, as `Min` and `Max` use them. Seven more, in `simd_test.vare`, are for the versions with vectors: six compare them with Go's loops through `testing/simdtest`, and `TestKindsSIMD` asserts that floats, structs and interfaces keep Go's answers and that bools and pointers are compared rightly; the file has their benchmarks. 56 tests in all. The package has no tag, so no test of a route is needed. The tests run under the tracking allocator: no leak.
 
 **The tests that recover a panic are programs**, since a panic ends a program of Varemara. Each makes a call that does not panic, prints a line, and must then end with the message of the panic, the route of the function and the exit code 2, with every build:
 

@@ -13,7 +13,6 @@ The whole package: the constants and every function. It imports nothing but `uns
 | `func AppendRune(p []byte, r rune) []byte` | `func AppendRune(p [dynamic]byte, r rune) [dynamic]byte` | a function that appends to a slice it was given works on a dynamic array (SPEC §17.1); `p = append(p, ...)` is a statement of its own, so the function assigns and then returns |
 | `RuneCountInString(string(p[n:]))` in `RuneCount` | `RuneCountInString(unsafe.String(&p[n], np-n))` | there is no conversion from bytes to a string; the string is a view of the bytes, which Go's compiler makes of the conversion too |
 | `func word[T string \| []byte](s T) uintptr` | `word(s []byte)` and `wordString(s string)` | a value of a type parameter is not indexed |
-| `max(end-UTFMax, 0)`, the builtin | a function `max` of the package, at the end of the file | Varemara has no builtin `max` |
 | `p = p[:len(p):len(p)]` at the start of `Valid` | left out | it tells Go's compiler something about the capacity; there is no slice expression with three indexes |
 
 `runtime.decodeRune` (`std/runtime/string.vare`, from Go's `runtime/utf8.go`) stays as it is: the runtime decodes the runes of a `range` loop over a string, and cannot import this package, since every package needs the runtime. The two are compared by `TestSequencing`, `TestRuntimeConversion` and `TestDecodeInvalidSequence`.

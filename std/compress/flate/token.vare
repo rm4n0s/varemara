@@ -7,11 +7,8 @@
 package flate
 
 import (
-	"cmp"
 	"math"
-	"mem"
 	"simd"
-	"unsafe"
 )
 
 const (
@@ -153,29 +150,6 @@ func (t *tokens) Reset() {
 	clear(t.litHist[:])
 	clear(t.extraHist[:])
 	clear(t.offHist[:])
-}
-
-// min and max are Go's built-in functions for two values, and clear is the
-// one for a slice: Varemara has none. No value is a NaN.
-
-func min[T cmp.Ordered](x, y T) T {
-	if y < x {
-		return y
-	}
-	return x
-}
-
-func max[T cmp.Ordered](x, y T) T {
-	if y > x {
-		return y
-	}
-	return x
-}
-
-func clear[E any](s []E) {
-	if len(s) > 0 {
-		mem.Zero(unsafe.Pointer(&s[0]), uintptr(len(s))*unsafe.Sizeof(s[0]))
-	}
 }
 
 // indexTokens creates tokens from a slice of unindexed tokens.

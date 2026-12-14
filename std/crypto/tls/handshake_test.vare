@@ -211,13 +211,6 @@ func (r *replayingConn) Write(b []byte) int cant Failed {
 	return len(b)
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func (r *replayingConn) Close() cant Failed {
 	if len(r.flows) > 0 {
 		r.t.Errorf("closed with unfinished flows: %d", len(r.flows))

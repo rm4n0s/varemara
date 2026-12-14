@@ -1,0 +1,55 @@
+constants 1 2.5 apple 200 3 7
+int -7 9 5 5 5 3 100
+int8 -128 127
+int16 -32768 32767
+int32 -2147483648 2147483647
+int64 -9223372036854775808 9223372036854775807
+uint 0 18446744073709551615
+uint8 1 255
+uint16 1 65535
+uint32 1 4294967295
+uint64 1 18446744073709551615
+uintptr 16 18446744073709551600
+rune and byte 97 98 100 200
+named 3 8
+string apple pear pear apple
+named string an ann  z
+numbers -2 -2 1.5 1.5
+equal 2.5 2.5 2.5 2.5
+zeros -0 -0 0 0
+both zero 0 0 0 0
+both negative zero -0 -0 -0 -0
+negative zero and one -0 -0 1 1
+zero and minus one -1 -1 0 0
+infinity 1 1 +Inf +Inf
+minus infinity -Inf -Inf 1 1
+nan NaN NaN NaN NaN
+nan and nan NaN NaN NaN NaN
+nan and infinity NaN NaN NaN NaN
+nan and minus infinity NaN NaN NaN NaN
+nan and zero NaN NaN NaN NaN
+numbers 32 -2 -2 1.5 1.5
+equal 32 -2.5 -2.5 -2.5 -2.5
+zeros 32 -0 -0 0 0
+both zero 32 0 0 0 0
+both negative zero 32 -0 -0 -0 -0
+nan 32 NaN NaN NaN NaN
+named float 0.25 0.75
+three NaN 0 -0 0
+constant zeros 0 0
+constant and value -0 0 NaN
+order 1 5
+  3
+  1
+  2
+  5
+  4
+left to right 5 105
+and again 105
+itself 1
+two results 3 8
+in a loop 2
+short circuit false
+generic 10 0 c
+zero 0 -3 true 6
+no memory apple pear -1.5 2.5 3 9 0 0

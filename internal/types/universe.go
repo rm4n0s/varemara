@@ -29,6 +29,9 @@ const (
 	builtinCap
 	builtinCopy
 	builtinDelete
+	builtinMin
+	builtinMax
+	builtinClear
 	builtinPanic
 	builtinPrint
 	builtinPrintln
@@ -87,6 +90,9 @@ var builtins = [...]struct {
 	builtinCap:     {name: "cap", step: "2.4"},
 	builtinCopy:    {name: "copy", step: "2.4"},
 	builtinDelete:  {name: "delete", step: "5.4"},
+	builtinMin:     {name: "min", step: "37.1"},
+	builtinMax:     {name: "max", step: "37.1"},
+	builtinClear:   {name: "clear", step: "37.1"},
 	builtinPanic:   {name: "panic", step: "3.4"},
 	builtinPrint:   {name: "print", step: "3.4"},
 	builtinPrintln: {name: "println", step: "3.4"},

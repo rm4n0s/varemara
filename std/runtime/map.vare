@@ -301,6 +301,23 @@ func mapDelete(tp, mp, key unsafe.Pointer) {
 	}
 }
 
+// mapClear is clear(m): no key is left, a key that is not equal to itself
+// neither, and the memory of the map stays. A nil map is fine. The entries
+// that are added later get higher sequence numbers, so a range that runs
+// finds its place.
+func mapClear(tp, mp unsafe.Pointer) {
+	t := (*MapType)(tp)
+	m := (*Map)(mp)
+	if m == nil || m.live == 0 {
+		return
+	}
+	memZero(m.entries, uintptr(m.used)*t.EntrySize)
+	memZero(m.index, uintptr(m.slots)*8)
+	m.used = 0
+	m.live = 0
+	m.rebuilds++
+}
+
 // mapLen is len(m).
 func mapLen(mp unsafe.Pointer) int {
 	m := (*Map)(mp)

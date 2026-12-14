@@ -583,12 +583,3 @@ func Repeat[S ~[]E, E any](x S, count int, a mem.Allocator = context.allocator) 
 	}
 	return newslice
 }
-
-// clear sets every element of s to its zero value: Go's built-in
-// function, for a slice. Varemara has none.
-func clear[E any](s []E) {
-	var zero E
-	for i := range s {
-		s[i] = zero
-	}
-}

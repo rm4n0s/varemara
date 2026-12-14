@@ -567,14 +567,6 @@ const sizeOfStability = 100000
 
 var sizesOfBM = [...]int{100, 1023, 1024, 1025}
 
-// min is Go's built-in min of two ints.
-func min(x, y int) int {
-	if x < y {
-		return x
-	}
-	return y
-}
-
 // random has the numbers of the tests, in place of Go's math/rand/v2:
 // SplitMix64 by Guy Steele, Doug Lea and Christine Flood.
 type random struct {

@@ -36,6 +36,7 @@ Read this whole file before you write Varemara. The language looks like Go, and 
 | `select` | `sync.Select(a.RecvCase(&v), b.SendCase(&w))` |
 | `import "C"` | `//vare:extern` above a function without a body; `//vare:export` above one that C calls |
 | `recover()` | nothing: `panic` ends the program |
+| `clear(m)` to let go of a map or a slice | `clear` only empties a map and zeroes a slice or a dynamic array, and frees nothing: `free` it, as before. `min` and `max` are Go's |
 | an embedded struct | a field with a name |
 
 ## 3. Memory

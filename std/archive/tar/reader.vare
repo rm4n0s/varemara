@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 )
 
 // A source is the io.Reader of an archive. Its Read says with a status what
@@ -886,9 +885,7 @@ func (sr *sparseFileReader) Read(b []byte) (n int, end status) {
 				bf = bf[:rest]
 			}
 			nf = len(bf)
-			if nf > 0 {
-				mem.Zero(unsafe.Pointer(&bf[0]), uintptr(nf))
-			}
+			clear(bf)
 		}
 		b = b[nf:]
 		sr.pos += int64(nf)

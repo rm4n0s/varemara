@@ -76,7 +76,6 @@ And what the three rules do not say:
 - **The `ReadWriter` has fields, and its methods are written out.** In Go the `*Reader` and the `*Writer` are embedded; here they are the fields `Reader` and `Writer`, and the twenty methods that Go's `ReadWriter` has through them are functions of one line that pass the call on (with a bare `cant` and `try`, so that the tag and the route are those of the method that failed). `Size`, `Reset` and `Buffered` are methods of both, so Go's `ReadWriter` has none of them, and neither has this one; nor `Free`: a `ReadWriter` owns nothing.
 - **Three panics stay panics**, with Go's messages: a reader that returns a negative count (`bufio: reader returned negative count from Read`), a split function that returns empty tokens at the end without end (`bufio.Scan: too many empty tokens without progressing`), and `Split` or `Buffer` after `Scan`. In Go the first panics with an error value; here the message is the panic.
 - **`errorRune`** is written as its three bytes; Go converts `string(utf8.RuneError)` when the program starts.
-- **Go's built-in `max` and `min`** are an `if` each (`NewReaderSize`, `Scan`).
 
 ## Left out
 

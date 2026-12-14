@@ -1,0 +1,45 @@
+// min and max of constants (SPEC §4.4): the result is a constant, untyped
+// constants of different kinds take the larger kind, a typed constant keeps
+// its type, and an untyped constant next to a value takes the type of the
+// value. The same source gives the same output in Go.
+package main
+
+import "cmp"
+
+const a = min(1, 2.5)
+const b = max('a', 1)
+const c = min(1.5, 'a')
+const d int8 = min(100, 120)
+const e float32 = max(1, 2.5)
+const typed int16 = 7
+const f = min(typed, 9)
+const g = max(typed, 3)
+const big = max(1<<100, 5) >> 98
+const s = max("a", "b", "ab")
+const one = min(7)
+const length = len(min("ab", "abc"))
+
+var array [length + max(0, 1)]int
+
+func lowest[T cmp.Ordered](xs ...T) T {
+	m := xs[0]
+	for _, x := range xs {
+		m = min(m, x)
+	}
+	return m
+}
+
+func main() {
+	println(a, b, c, d, e, f, g, big, s, one, length, len(array))
+	var u8 uint8 = 3
+	x := min(u8, 200)
+	var fl float32 = 2
+	y := max(fl, 1)
+	h := min(1, 2.5)
+	k := max('a', 3)
+	println(x, y, h, k, lowest(3, 1, 2), lowest("b", "a"))
+	println(min(1.5, 2) == 1.5)
+	println(min(3, 4)+1, -max(1, 2), float64(min(1, 2)))
+	var i8 int8 = -128
+	println(min(i8, 127), max(i8, -127), min(i8, 0, -1))
+}

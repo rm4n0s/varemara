@@ -1,0 +1,47 @@
+cleared 0
+lookup 0 false 0
+filled again 2
+  z 26
+  a 1
+twice 0
+nil map 0 true
+nan keys 2
+after 0
+struct keys 0 false
+interface keys 0
+cleared in a range 4 0
+cleared and added 5 1
+part 6
+  1
+  0
+  0
+  4
+  5
+  6
+nothing 1 6
+all 0 0 0
+part is called
+from a call 4
+  1
+  0
+  0
+  4
+nil slice 0 true
+point 0 0 0 false
+point 0 0 0 false
+strings 2 0 0 true
+interfaces 2 true true
+bytes 0 0 0
+floats 1 2 0 0
+arrays 0 0
+elements of no bytes 2
+dynamic 3 8 0 0 0
+appended 4 8 4
+nil dynamic 0 0
+generic 0 0 0
+in the block 1 1 1 102 7
+another slice 9
+after the block 0 9 0 0 0 0 102 0
+blocks 4 4 true
+filled 100 4 true
+freed 0

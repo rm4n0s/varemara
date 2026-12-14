@@ -112,7 +112,7 @@ The functions over words, which Go has in assembly for every processor (`arith_3
 - `lshVU`, `rshVU`: each word is made of two neighbours: two loads, two shifts and an or for 4 or 8 words at a time.
 - `mulAddVWW`, `addMulVVWW`: the inner loops of `basicMul`, `basicSqr`, `montgomery`, `divBasic` and `karatsuba`, where most time goes. With AVX-512 IFMA, or with digits of 26 to 28 bits in lanes of 64, several products are made at once and the carries are passed on at the end. That is worth most for `montgomery`, which RSA uses: many words in a row with one factor.
 - `divWVW`: one division after the other, each with the remainder of the one before: no vectors.
-- `nat.and`, `nat.or`, `nat.xor`, `nat.andNot`, `clearWords`, and the complement in `subMod2NTo`: one operation for each word, 4 or 8 at a time.
+- `nat.and`, `nat.or`, `nat.xor`, `nat.andNot`, and the complement in `subMod2NTo`: one operation for each word, 4 or 8 at a time.
 - `cmp` (from the top down) and `trailingZeroBits` (from the bottom up): a comparison of 4 or 8 words, then the place in the mask.
 - `setBytes` and `bytesTo`: the bytes of each word in the other order, which is one shuffle for 2 to 8 words.
 - `itoaTo` and `nat.scan` for the bases 2, 4, 8, 16 and 32: spreading and packing bits and a shuffle as a table of digits. For base 10 the division of one word into 19 digits can go over 8 digits at a time.

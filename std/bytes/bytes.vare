@@ -18,15 +18,6 @@ import (
 	"unsafe"
 )
 
-// The built-in function min of Go, which Varemara does not have, for the
-// lengths that this package compares.
-func min(x, y int) int {
-	if x < y {
-		return x
-	}
-	return y
-}
-
 // view returns the bytes of b as a string, without a copy: where Go's
 // code has string(b) only to look at the bytes.
 func view(b []byte) string {

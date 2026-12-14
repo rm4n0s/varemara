@@ -96,13 +96,6 @@ func TestCompareSIMD(t *testing.T) {
 	simdtest.PairTwo(t, func(a, b []byte) uint64 { return number(CompareString(view(a), view(b))) }, slow)
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 // needle cuts what is searched for out of the second slice of a pair: its last
 // 2 to 64 bytes, so that it ends where its block of memory ends.
 func needle(b []byte) []byte {
