@@ -1,0 +1,65 @@
+// The lowering of a method that an embedded field has (SPEC §24.3): a call
+// is the call of the inner method on the inner field, whichever the receiver;
+// the Itab of the outer type holds a small function that finds the field and
+// calls on, which makes no step of a route; a struct that embeds an interface
+// calls the method that the interface holds.
+package main
+
+type Counter struct{ n int }
+
+func (c *Counter) Add(d int) { c.n += d }
+
+func (c Counter) Value() int { return c.n }
+
+type Meter struct {
+	pad int
+	Counter
+}
+
+type Shared struct {
+	*Counter
+}
+
+type Valuer interface{ Value() int }
+
+type Failer interface{ Take(d int) int cant Empty }
+
+type Safe struct{}
+
+func (Safe) Take(d int) int { return d }
+
+type Bag struct{ Safe }
+
+type Writer interface{ Write(s string) int }
+
+type Logger struct {
+	Writer
+	level int
+}
+
+func call(m Meter, p *Meter, s Shared) int {
+	m.Add(1)
+	p.Add(2)
+	s.Add(3)
+	return m.Value() + p.Value() + s.Value()
+}
+
+func through(m *Meter, b *Bag) (Valuer, Failer) {
+	return m, b
+}
+
+func embedded(l Logger) int { return l.Write("x") }
+
+func value(m *Meter) func() int { return m.Value }
+
+func expr() func(Meter) int { return Meter.Value }
+
+func main() {
+	var m Meter
+	_ = call(m, &m, Shared{&m.Counter})
+	v, f := through(&m, &Bag{})
+	_, _ = v, f
+	_ = embedded(Logger{})
+	_ = value(&m)
+	_ = expr()
+}

@@ -1,0 +1,126 @@
+// The route of an error from a promoted method (step 38.2, SPEC §24.3,
+// §8.1): the step is the method of the embedded type, Purse.Take, whether it
+// is called by its name through the outer type, through the pointer in the
+// middle of two embedded fields, as a method value, or through an interface;
+// the small function of an Itab is no step. `varemara cant` over a function
+// that calls one draws the method of the embedded type.
+package main
+
+import "mem"
+
+type Taker interface {
+	Take(d int) int cant Empty
+}
+
+type Looker interface{ Look() int }
+
+type Both interface {
+	Taker
+	Looker
+}
+
+type Purse struct{ coins int }
+
+func (p *Purse) Take(d int) int cant Empty {
+	if p.coins < d {
+		fail Empty("not enough", wanted: d, have: p.coins)
+	}
+	p.coins -= d
+	return p.coins
+}
+
+func (p Purse) Peek() int cant Closed {
+	if p.coins == 0 {
+		fail Closed("nothing inside")
+	}
+	return p.coins
+}
+
+type Wallet struct {
+	Purse
+	owner string
+}
+
+type Pocket struct {
+	pad int
+	*Wallet
+}
+
+// A struct that embeds the interface Taker is a Both with a method of its
+// own.
+type Keeper struct{ Taker }
+
+func (Keeper) Look() int { return 1 }
+
+func direct(w *Wallet, d int) cant {
+	_ = try w.Take(d)
+}
+
+func deep(p Pocket, d int) cant {
+	_ = try p.Take(d)
+}
+
+func peek(w Wallet) cant {
+	_ = try w.Peek()
+}
+
+func spend(t Taker, d int) cant {
+	_ = try t.Take(d)
+}
+
+func useBoth(b Both, d int) cant {
+	_ = try b.Take(d)
+}
+
+func value(w *Wallet, d int) cant {
+	take := w.Take
+	_ = try take(d)
+}
+
+func expr(w *Wallet, d int) cant {
+	take := (*Wallet).Take
+	_ = try take(w, d)
+}
+
+func show(name string, err error) {
+	if err == nil {
+		println(name, "fine")
+		return
+	}
+	println(name, err)
+	println("  Purse.Take:", err.HasRoute(Purse.Take), "tag:", err.HasRoute(Purse.Take.Empty), "Wallet.Take:", err.HasRoute(route("Wallet.Take")))
+}
+
+func main() {
+	arena := mem.NewArena(1 << 14)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	w := &Wallet{Purse: Purse{coins: 3}, owner: "me"}
+	p := Pocket{Wallet: w}
+	var err error
+	err = direct(w, 1)
+	show("direct", err)
+	err = direct(w, 5)
+	show("direct", err)
+	err = deep(p, 5)
+	show("deep", err)
+	err = peek(*w)
+	show("peek", err)
+	err = peek(Wallet{})
+	show("peek of an empty wallet", err)
+	err = spend(w, 7)
+	show("spend", err)
+	err = spend(&Wallet{}, 1)
+	show("spend a Wallet, by pointer", err)
+	err = spend(p, 6)
+	show("spend a Pocket", err)
+	err = useBoth(Keeper{Taker: w}, 9)
+	show("useBoth", err)
+	err = value(w, 8)
+	show("value", err)
+	err = expr(w, 8)
+	show("expr", err)
+	err = direct(w, 1)
+	show("fine", err)
+}

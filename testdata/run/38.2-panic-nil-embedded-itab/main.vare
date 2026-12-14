@@ -1,0 +1,28 @@
+// The same through an interface: the Itab of a struct that embeds an
+// interface holds a function that calls the method of the field, and the
+// field holds nothing (SPEC §5.1, §21, §24.3).
+package main
+
+type Writer interface {
+	Write(s string) int
+}
+
+type Logger struct {
+	Writer
+	level int
+}
+
+func use(w Writer) int { return w.Write("x") }
+
+func main() {
+	println(use(&Logger{Writer: &Counter{}}))
+	println(use(&Logger{}))
+	println("not reached")
+}
+
+type Counter struct{ n int }
+
+func (c *Counter) Write(s string) int {
+	c.n += len(s)
+	return c.n
+}

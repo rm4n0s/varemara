@@ -83,6 +83,19 @@ func TestCant(t *testing.T) {
 		// One generic body with both kinds of type argument.
 		{"generic-put", []string{runData + "53.3-generic", "Writer.Put"}},
 		{"generic-fresh", []string{runData + "53.3-generic", "fresh"}},
+		// A method that an embedded field has: the step is the method of the
+		// embedded type, called by the outer type, through an interface (the
+		// small function of an Itab is no step), as a value, and behind a
+		// struct that embeds an interface (SPEC §24.3).
+		{"promoted-direct", []string{runData + "38.2-promoted-routes", "direct"}},
+		{"promoted-deep", []string{runData + "38.2-promoted-routes", "deep"}},
+		{"promoted-deep-routes", []string{"-routes", runData + "38.2-promoted-routes", "deep"}},
+		{"promoted-peek", []string{runData + "38.2-promoted-routes", "peek"}},
+		{"promoted-spend", []string{runData + "38.2-promoted-routes", "spend"}},
+		{"promoted-spend-routes", []string{"-routes", runData + "38.2-promoted-routes", "spend"}},
+		{"promoted-both", []string{runData + "38.2-promoted-routes", "useBoth"}},
+		{"promoted-both-routes", []string{"-routes", runData + "38.2-promoted-routes", "useBoth"}},
+		{"promoted-value", []string{runData + "38.2-promoted-routes", "value"}},
 		// Two packages that are imported have an Open.
 		{"several-both", []string{cantData + "several", "both"}},
 		{"several-both-routes", []string{"-routes", cantData + "several", "both"}},

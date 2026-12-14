@@ -1,0 +1,21 @@
+package lib
+
+// inner is not exported, and neither is its method hidden: a program that
+// imports lib reaches Shown through Outer, and nothing else.
+type inner struct{ X int }
+
+func (inner) Shown() int { return 1 }
+
+func (inner) hidden() int { return 2 }
+
+func (*inner) Bump() {}
+
+type Outer struct {
+	inner
+	Z int
+}
+
+func New() Outer { return Outer{} }
+
+// Both can call it.
+func Hidden(o Outer) int { return o.hidden() }

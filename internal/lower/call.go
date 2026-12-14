@@ -58,10 +58,11 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	if sel, ok := unparen(e.Fun).(*ast.SelectorExpr); ok {
 		if s := l.info.Selections[sel]; s != nil && s.Method() != nil && !s.MethodExpr() {
 			obj = s.Method()
-			if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
+			if iface, ok := s.Holder().Underlying().(*types.Interface); ok {
 				// A method of an interface: the function comes from
-				// the Itab of the value.
-				callee, recv = l.interfaceCallee(l.expr(sel.X), iface, obj, obj.Signature())
+				// the Itab of the value, or of the embedded field that
+				// has the method.
+				callee, recv = l.interfaceCallee(l.holderValue(sel, s), iface, obj, obj.Signature())
 			} else if l.funcOf(obj) != nil {
 				recv = l.receiver(sel, s)
 				if !stable(recv) && (l.anyMayCall(e.Args) || l.defaultsMayCall(e, obj.Signature())) {
@@ -315,6 +316,12 @@ func (l *lowerer) defaultsMayCall(e *ast.CallExpr, sig *types.Signature) bool {
 // gets x itself when x is a pointer, and the address of x otherwise; a
 // method with a value receiver gets what a pointer x points to, or x.
 func (l *lowerer) receiver(sel *ast.SelectorExpr, s *types.Selection) Expr {
+	if len(s.Path()) > 0 {
+		// A method of an embedded field (SPEC §24.3): the field is the
+		// receiver.
+		field, typ := l.holder(sel, s)
+		return holderReceiver(field, typ, s.Method())
+	}
 	_, wantsPointer := s.Method().Signature().Recv().Type().(*types.Pointer)
 	switch {
 	case wantsPointer && s.Indirect():

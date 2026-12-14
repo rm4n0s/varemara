@@ -1,0 +1,21 @@
+direct fine
+direct direct->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true Wallet.Take: false
+deep deep->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true Wallet.Take: false
+peek fine
+peek of an empty wallet peek->Purse.Peek.Closed: nothing inside
+  Purse.Take: false tag: false Wallet.Take: false
+spend spend->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true Wallet.Take: false
+spend a Wallet, by pointer spend->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true Wallet.Take: false
+spend a Pocket spend->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true Wallet.Take: false
+useBoth useBoth->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true Wallet.Take: false
+value value->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true Wallet.Take: false
+expr expr->Purse.Take.Empty: not enough
+  Purse.Take: true tag: true Wallet.Take: false
+fine fine

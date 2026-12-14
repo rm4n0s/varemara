@@ -110,7 +110,7 @@ func (check *Checker) methodExpr(x *operand, e *ast.SelectorExpr) {
 	}
 
 	var m *Func
-	indirect := false
+	hit := memberHit{holder: T}
 	if it, isInterface := T.Underlying().(*Interface); isInterface {
 		for _, f := range it.allMethods() {
 			if f.name == sel {
@@ -118,7 +118,17 @@ func (check *Checker) methodExpr(x *operand, e *ast.SelectorExpr) {
 			}
 		}
 	} else {
-		m, indirect = check.lookupMethod(T, sel, e.Sel.Pos())
+		// The methods of the type, and of the types that it embeds (SPEC
+		// §24.3).
+		hit = check.lookupMember(T, sel, true)
+		if hit.method == nil && !hit.ambiguous {
+			hit = check.lookupMember(T, sel, false)
+		}
+		if hit.ambiguous {
+			check.errorf(e.Sel.Pos(), "ambiguous selector %s.%s", e.X, sel)
+			return
+		}
+		m = hit.method
 	}
 	if m == nil {
 		check.errorf(e.Sel.Pos(), "%s.%s undefined (type %s has no method %s)", e.X, sel, T, sel)
@@ -135,7 +145,7 @@ func (check *Checker) methodExpr(x *operand, e *ast.SelectorExpr) {
 		return // the declaration of the method has a mistake
 	}
 	if sig.recv != nil {
-		if _, ptrRecv := sig.recv.typ.(*Pointer); ptrRecv && !indirect {
+		if _, ptrRecv := sig.recv.typ.(*Pointer); ptrRecv && !hit.indirect {
 			check.errorf(e.Pos(), "invalid method expression %s (the method %s has a pointer receiver: write (*%s).%s)", ast.Expr(e), sel, T, sel)
 			return
 		}
@@ -145,7 +155,11 @@ func (check *Checker) methodExpr(x *operand, e *ast.SelectorExpr) {
 	for _, p := range paramsOf(sig) {
 		params = append(params, NewParam(p.pos, p.pkg, p.name, p.typ)) // without the default value
 	}
-	check.info.Selections[e] = &Selection{recv: T, method: m, indirect: indirect, expr: true}
+	selection := &Selection{recv: T, method: m, indirect: hit.indirect, expr: true, path: hit.path}
+	if len(hit.path) > 0 {
+		selection.holder = hit.holder
+	}
+	check.info.Selections[e] = selection
 	x.mode = value
 	x.typ = &Signature{
 		params:   NewTuple(params...),

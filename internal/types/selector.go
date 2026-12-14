@@ -10,10 +10,11 @@ type Selection struct {
 	recv     Type  // the type of x
 	obj      *Var  // the field, or nil
 	index    int   // its index in its own struct
-	path     []int // the index of each field that the selector goes through, the field itself last
+	path     []int // the index of each field that the selector goes through, the field itself last; for a method the embedded fields up to the one that has it
 	method   *Func // the method, or nil
-	indirect bool  // x is a pointer to the struct, or to the type that has the method; for a field: a pointer is followed on the way
+	indirect bool  // a pointer is followed on the way: x is a pointer, or an embedded field on the path is
 	expr     bool  // x is a type: "T.m", the method as a function that takes its receiver first
+	holder   Type  // for a method of an embedded field (path is not empty): the type of that field, T or *T
 }
 
 // Recv returns the type of the expression before the period.
@@ -37,17 +38,17 @@ func (s *Selection) MethodExpr() bool { return s.expr }
 // (Path).
 func (s *Selection) Index() int { return s.index }
 
-// Path returns, for a field, the index of each field that the selector goes
-// through: the one of the struct that the expression before the period is
-// (or points to) first, and the field that the selector names last. A field
-// of an embedded struct (SPEC §24.3) has a path of more than one index. It
-// is nil for a method.
+// Path returns the index of each field that the selector goes through: the
+// one of the struct that the expression before the period is (or points to)
+// first, and for a field the field that the selector names last. A field of
+// an embedded struct (SPEC §24.3) has a path of more than one index. For a
+// method it is the embedded fields that lead to the type that has the method
+// (SPEC §24.3), and empty for a method of the type of the expression itself.
 func (s *Selection) Path() []int { return s.path }
 
 // Indirect reports whether the selector follows a pointer: the expression
 // before the period is a pointer to the struct or to the type with the
-// method, and for a field also an embedded field that is a pointer on the
-// path.
+// method, or an embedded field that is a pointer is on the path.
 func (s *Selection) Indirect() bool { return s.indirect }
 
 // selector checks "x.f".
@@ -96,12 +97,13 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 
-	// A field of a struct, of the struct a pointer points to, or of a struct
-	// that it embeds (SPEC §24.3); a name that is not exported counts as the
-	// name of the package that has it.
-	hit := check.lookupField(x.typ, sel, true)
-	if hit.field == nil && !hit.ambiguous {
-		hit = check.lookupField(x.typ, sel, false)
+	// A field or a method of the type, of the type a pointer points to, or
+	// of a type that it embeds (SPEC §24.3): the nearest finds the name; a
+	// name that is not exported counts as the name of the package that has
+	// it.
+	hit := check.lookupMember(x.typ, sel, true)
+	if hit.field == nil && hit.method == nil && !hit.ambiguous {
+		hit = check.lookupMember(x.typ, sel, false)
 	}
 	if hit.ambiguous {
 		check.errorf(e.Sel.Pos(), "ambiguous selector %s.%s", e.X, sel)
@@ -109,14 +111,6 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 	if f := hit.field; f != nil {
-		// A method of the type itself is nearer than a field of a struct
-		// that it embeds.
-		if len(hit.path) > 1 {
-			if m, viaPointer := check.lookupMethod(x.typ, sel, e.Sel.Pos()); m != nil {
-				check.methodSelector(x, e, m, viaPointer)
-				return
-			}
-		}
 		if check.hidden(f) {
 			check.errorf(e.Sel.Pos(), "%s.%s undefined (cannot refer to unexported field %s)", e.X, sel, sel)
 			x.mode = invalid
@@ -132,6 +126,10 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 			x.mode = value
 		}
 		x.typ = f.typ
+		return
+	}
+	if hit.method != nil {
+		check.methodSelector(x, e, hit)
 		return
 	}
 	indirect := false
@@ -161,37 +159,10 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 
-	// A method of an interface: one of its own, or of an interface that
-	// it embeds.
-	if it, isInterface := x.typ.Underlying().(*Interface); isInterface {
-		for _, m := range it.allMethods() {
-			if m.name != sel {
-				continue
-			}
-			if m.pkg != check.pkg && !m.Exported() {
-				check.errorf(e.Sel.Pos(), "%s.%s undefined (cannot refer to unexported method %s)", e.X, sel, sel)
-				x.mode = invalid
-				return
-			}
-			check.recordUse(e.Sel, m)
-			if m.Signature() == nil {
-				x.mode = invalid // the declaration of the method has a mistake
-				return
-			}
-			check.info.Selections[e] = &Selection{recv: x.typ, method: m}
-			x.mode = value
-			x.typ = m.typ
-			x.val = nil
-			return
-		}
+	// A method that an interface does not have.
+	if _, isInterface := x.typ.Underlying().(*Interface); isInterface {
 		check.errorf(e.Sel.Pos(), "%s.%s undefined (type %s has no method %s)", e.X, sel, x.typ, sel)
 		x.mode = invalid
-		return
-	}
-
-	// A method of the type, or of the type a pointer points to.
-	if m, viaPointer := check.lookupMethod(x.typ, sel, e.Sel.Pos()); m != nil {
-		check.methodSelector(x, e, m, viaPointer)
 		return
 	}
 	// The members of a tag (SPEC §9.3). A tag of an interface method

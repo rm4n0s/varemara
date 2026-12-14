@@ -1,0 +1,4 @@
+useBoth
+└── Both.Take
+    └── Purse.Take
+        └── [Empty]

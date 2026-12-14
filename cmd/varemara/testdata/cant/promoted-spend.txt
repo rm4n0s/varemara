@@ -1,0 +1,4 @@
+spend
+└── Taker.Take
+    └── Purse.Take
+        └── [Empty]

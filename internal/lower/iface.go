@@ -110,6 +110,8 @@ type wrapperKey struct {
 	method   *types.Func
 	direct   bool
 	nilError bool
+	outer    types.Type // for a method that an embedded field has: the struct type that has the field
+	path     string     // and the path of embedded fields to it
 }
 
 // ifaceState is what the lowering knows about the interfaces of the
@@ -298,7 +300,7 @@ func (l *lowerer) itab(iface, t types.Type) *Global {
 		methods := &StaticList{Typ: st.Fields[2].Type}
 		for i := 0; i < n; i++ {
 			var fn Static
-			if w := l.wrapper(types.LookupMethod(t, it.Method(i)), it.Method(i), t); w != nil {
+			if w := l.wrapperFor(t, it.Method(i)); w != nil {
 				fn = &FuncAddr{Fn: w}
 			}
 			methods.Elems = append(methods.Elems, fn)
@@ -309,6 +311,20 @@ func (l *lowerer) itab(iface, t types.Type) *Global {
 	l.prog.Globals = append(l.prog.Globals, g)
 	td.itabs = append(td.itabs, g)
 	return g
+}
+
+// wrapperFor returns the function that an Itab holds for the method want of
+// an interface, for the type t: the one of the method that t has, or of the
+// method that a type embedded in it has (SPEC §24.3).
+func (l *lowerer) wrapperFor(t types.Type, want *types.Func) *Func {
+	p := types.LookupPromoted(t, want)
+	switch {
+	case p == nil:
+		return nil
+	case len(p.Path) > 0:
+		return l.promotedWrapper(p, want, t)
+	}
+	return l.wrapper(p.Method, want, t)
 }
 
 // wrapper returns the function that an Itab holds for the method m of the
@@ -326,7 +342,7 @@ func (l *lowerer) wrapper(m, want *types.Func, t types.Type) *Func {
 	}
 	_, isPointer := t.Underlying().(*types.Pointer)
 	nilError := want.Signature().Cant() && !m.Signature().Cant()
-	key := wrapperKey{m, !isPointer && onePointer(kindOf(t)), nilError}
+	key := wrapperKey{method: m, direct: !isPointer && onePointer(kindOf(t)), nilError: nilError}
 	if w, ok := l.iface.wrappers[key]; ok {
 		return w
 	}

@@ -1,0 +1,54 @@
+package lib
+
+// Counter is embedded by the program that imports this package.
+type Counter struct {
+	N    int
+	step int
+}
+
+// New returns a counter with a step.
+func New(step int) Counter { return Counter{step: step} }
+
+// Next returns the number after n.
+func (c *Counter) Next() int { return c.N + c.step }
+
+// Bump adds the step to n.
+func (c *Counter) Bump() { c.N += c.step }
+
+// inner is not exported: a program reaches its exported methods through
+// Outer and cannot name the type.
+type inner struct {
+	X int
+	y int
+}
+
+// Sum is exported, so it is a method of Outer for every package.
+func (i inner) Sum() int { return i.X + i.y }
+
+// hidden is not exported: only this package can call it, also through
+// Outer.
+func (i inner) hidden() int { return i.y * 100 }
+
+// Outer embeds a type that is not exported.
+type Outer struct {
+	inner
+	Z int
+}
+
+// NewOuter returns an Outer.
+func NewOuter() Outer { return Outer{inner: inner{X: 1, y: 2}, Z: 3} }
+
+// Hidden calls the method that only this package can name, through an
+// interface that only this package can write.
+func Hidden(o Outer) int {
+	var h interface{ hidden() int } = o
+	return h.hidden() + o.hidden()
+}
+
+// Failing can fail, and its error has the route of this package.
+type Failing struct{}
+
+// Fail always fails.
+func (Failing) Fail(why string) int cant Broken {
+	fail Broken("it broke", why: why)
+}

@@ -145,7 +145,7 @@ var (
 	for _, tt := range tests {
 		t.Run(tt.value+" as "+tt.iface, func(t *testing.T) {
 			typ := res.Pkg.Scope().Lookup(tt.value).Type()
-			if got := missingMethod(typ, iface(tt.iface)); got != tt.cause {
+			if got := missingMethod(typ, iface(tt.iface), nil); got != tt.cause {
 				t.Errorf("the cause is %q, want %q", got, tt.cause)
 			}
 			if got := Implements(typ, iface(tt.iface)); got != (tt.cause == "") {

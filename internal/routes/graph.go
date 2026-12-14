@@ -536,7 +536,7 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 			if s := info.Selections[x]; s != nil && s.Method() != nil {
 				// A method as a value: of a value, or of a type.
 				callees[x.Sel] = true
-				if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
+				if iface, ok := s.Holder().Underlying().(*types.Interface); ok {
 					g.usedInterface(cur, iface, s.Method().Name(), info.TypeOf(x))
 				} else {
 					g.used(cur, s.Method(), info.TypeOf(x))
@@ -588,9 +588,9 @@ func (g *Graph) callee(e *ast.CallExpr, info *types.Info, callees map[ast.Node]b
 	case *ast.SelectorExpr:
 		if s := info.Selections[x]; s != nil && s.Method() != nil {
 			note(x)
-			if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
+			if iface, ok := s.Holder().Underlying().(*types.Interface); ok {
 				name := "interface"
-				recv := s.Recv()
+				recv := s.Holder()
 				if p, isPtr := recv.(*types.Pointer); isPtr {
 					recv = p.Elem()
 				}
@@ -659,7 +659,11 @@ func (g *Graph) usedInterface(cur *Node, iface *types.Interface, method string, 
 }
 
 // implementers returns the methods with the name given of the types
-// that satisfy the interface, by themselves or through a pointer.
+// that satisfy the interface, by themselves or through a pointer. A type
+// that has the method through a field that it embeds (SPEC §24.3) has the
+// method of that field: the small function of its Itab is no step. When the
+// field is an interface, the methods behind that one are what the call may
+// reach.
 func (g *Graph) implementers(iface *types.Interface, method string) []*Node {
 	if g.impl == nil || g.implTypes != len(g.types) {
 		g.impl, g.implTypes = map[ifaceMethod][]*Node{}, len(g.types)
@@ -668,10 +672,42 @@ func (g *Graph) implementers(iface *types.Interface, method string) []*Node {
 	if out, known := g.impl[key]; known {
 		return out
 	}
+	out := g.collect(iface, method, map[ifaceMethod]bool{})
+	g.impl[key] = out
+	return out
+}
+
+// collect collects the methods that implementers returns. seen holds the
+// interfaces that are being looked at: a struct may embed the interface that
+// it satisfies.
+func (g *Graph) collect(iface *types.Interface, method string, seen map[ifaceMethod]bool) []*Node {
+	key := ifaceMethod{iface, method}
+	if seen[key] {
+		return nil
+	}
+	seen[key] = true
+	var want *types.Func
+	for i := 0; i < iface.NumMethods(); i++ {
+		if m := iface.Method(i); m.Name() == method {
+			want = m
+		}
+	}
 	var out []*Node
 	for _, named := range g.types {
 		if !types.Implements(named, iface) && !types.Implements(types.NewPointer(named), iface) {
 			continue
+		}
+		if want != nil {
+			if p := types.LookupPromoted(types.NewPointer(named), want); p != nil && len(p.Path) > 0 {
+				if inner, held := p.Holder.Underlying().(*types.Interface); held {
+					out = append(out, g.collect(inner, method, seen)...)
+					continue
+				}
+				if n := g.funcNode(p.Method); n != nil {
+					out = append(out, n)
+				}
+				continue
+			}
 		}
 		for i := 0; i < named.NumMethods(); i++ {
 			if m := named.Method(i); m.Name() == method {

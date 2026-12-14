@@ -1,0 +1,4 @@
+value
+└── func(d int) int cant Empty
+    └── Purse.Take
+        └── [Empty]

@@ -1,16 +1,14 @@
 package types
 
 import (
-	"slices"
-
 	"github.com/rm4n0s/varemara/internal/ast"
 )
 
 // Embedded fields (SPEC §24.3). A field without a name has the name of its
 // type, and the fields of an embedded struct are fields of the outer struct
 // too: "x.f" is found by depth, the field of the struct itself first, then
-// those of the structs it embeds, and so on. The step that adds the methods
-// of an embedded type (38.2) looks along the same paths.
+// those of the structs it embeds, and so on. The methods of an embedded type
+// are looked for along the same paths, in the same search (methodset.go).
 
 // embeddedName returns the identifier that names the field written as the
 // type e without a name: T for "T", "*T", "pkg.T" and "T[A]". It returns
@@ -88,102 +86,6 @@ func (check *Checker) embeddedField(e ast.Expr, typ Type) *Var {
 	return fld
 }
 
-// An embeddedType is a struct type that the search of a field looks into,
-// with the path of fields that leads to it.
-type embeddedType struct {
-	typ       Type
-	path      []int // the index of each field that was followed
-	indirect  bool  // a pointer was followed on the way
-	multiples bool  // the type is found by more than one path at this depth
-}
-
-// A fieldHit is the result of a search for a field.
-type fieldHit struct {
-	field     *Var
-	path      []int // the index of each field from the outermost struct to field
-	indirect  bool  // a pointer is followed on the way, the first one too
-	ambiguous bool  // two fields of one depth have the name: field is nil
-}
-
-// lookupField looks for the field name in the struct that typ is, or that
-// typ points to, and in the structs that it embeds, depth by depth (as Go
-// does): the nearest field wins, and two of one depth make a name that
-// cannot be used. With exact a name that is not exported counts only in the
-// package that is being checked; without it every field of that name is
-// one.
-func (check *Checker) lookupField(typ Type, name string, exact bool) fieldHit {
-	indirect := false
-	if p, ok := typ.Underlying().(*Pointer); ok {
-		if _, isStruct := p.base.Underlying().(*Struct); isStruct {
-			typ, indirect = p.base, true
-		}
-	}
-	current := []embeddedType{{typ: typ, indirect: indirect}}
-	seen := map[*Named]bool{}
-	for len(current) > 0 {
-		var next []embeddedType
-		var hit fieldHit
-		for _, e := range current {
-			if n, ok := e.typ.(*Named); ok {
-				if seen[n] {
-					continue // a struct that embeds itself through a pointer
-				}
-				seen[n] = true
-			}
-			st, ok := e.typ.Underlying().(*Struct)
-			if !ok {
-				continue
-			}
-			for i, f := range st.fields {
-				if f.name == name && (!exact || f.Exported() || f.pkg == check.pkg) {
-					if hit.field != nil || e.multiples {
-						return fieldHit{ambiguous: true}
-					}
-					hit = fieldHit{field: f, path: append(slices.Clone(e.path), i), indirect: e.indirect}
-					continue
-				}
-				if hit.field != nil || !f.embedded {
-					continue
-				}
-				ft, viaPtr := f.typ, false
-				if p, ok := ft.(*Pointer); ok {
-					ft, viaPtr = p.base, true
-				}
-				if _, isStruct := ft.Underlying().(*Struct); isStruct {
-					next = append(next, embeddedType{
-						typ:       ft,
-						path:      append(slices.Clone(e.path), i),
-						indirect:  e.indirect || viaPtr,
-						multiples: e.multiples,
-					})
-				}
-			}
-		}
-		if hit.field != nil {
-			return hit
-		}
-		current = consolidateMultiples(next)
-	}
-	return fieldHit{}
-}
-
-// consolidateMultiples merges the entries of list that have the same type,
-// and marks them: a field that such a type has is found twice.
-func consolidateMultiples(list []embeddedType) []embeddedType {
-	if len(list) <= 1 {
-		return list
-	}
-	out := make([]embeddedType, 0, len(list))
-	for _, e := range list {
-		if i := slices.IndexFunc(out, func(o embeddedType) bool { return Identical(o.typ, e.typ) }); i >= 0 {
-			out[i].multiples = true
-			continue
-		}
-		out = append(out, e)
-	}
-	return out
-}
-
 // A pathStep is one field that a selection goes through.
 type pathStep struct {
 	strct    Type // the struct that has the field
@@ -193,10 +95,10 @@ type pathStep struct {
 }
 
 // steps returns the fields that the selection goes through, the one of the
-// outermost struct first, with the structs that have them. It is empty for
-// a method.
+// outermost struct first, with the structs that have them. For a method it
+// is the embedded fields up to the one that has the method.
 func (s *Selection) steps() []pathStep {
-	if s.obj == nil {
+	if s.obj == nil && s.method == nil {
 		return nil
 	}
 	t := s.recv
@@ -225,7 +127,7 @@ func (s *Selection) steps() []pathStep {
 // promotedName writes the path of a field that a search found in the struct
 // typ as the program has to write it: the names of the embedded fields and
 // the field, "Counter.n".
-func (check *Checker) promotedName(typ Type, hit fieldHit) string {
+func (check *Checker) promotedName(typ Type, hit memberHit) string {
 	sel := &Selection{recv: typ, obj: hit.field, path: hit.path}
 	var name string
 	for i, step := range sel.steps() {

@@ -61,15 +61,17 @@ type adapterKey struct {
 	m     *types.Func
 	iface *Global // the description of the interface type, for a method of an interface
 	deref bool    // "(*T).m" for a method with a value receiver
+	via   string  // "T.m" for a method that an embedded field has: the type and the path
 }
 
 // The kinds of adapters.
 const (
-	adaptFunc       = iota // a named function as a value
-	adaptBound             // "x.m": the receiver is behind env
-	adaptBoundIface        // "x.m" for a value x of an interface type
-	adaptExpr              // "T.m": the receiver is the first argument
-	adaptExprIface         // "I.m" for an interface type I
+	adaptFunc         = iota // a named function as a value
+	adaptBound               // "x.m": the receiver is behind env
+	adaptBoundIface          // "x.m" for a value x of an interface type
+	adaptExpr                // "T.m": the receiver is the first argument
+	adaptExprIface           // "I.m" for an interface type I
+	adaptExprPromoted        // "T.m" for a method that a type embedded in T has
 )
 
 // planLits looks at the function literals inside node, a declaration of
@@ -439,8 +441,8 @@ func (l *lowerer) methodValue(sel *ast.SelectorExpr, s *types.Selection) Expr {
 		return zero(FuncValueType)
 	}
 
-	if it, ok := s.Recv().Underlying().(*types.Interface); ok {
-		x := l.asPlace(l.expr(sel.X))
+	if it, ok := s.Holder().Underlying().(*types.Interface); ok {
+		x := l.asPlace(l.holderValue(sel, s))
 		l.emit(&If{
 			At:   l.pos,
 			Cond: &Binary{Op: Eq, X: &Load{X: &FieldOf{X: x, Index: 0}}, Y: zero(RawPtr)},
@@ -448,10 +450,10 @@ func (l *lowerer) methodValue(sel *ast.SelectorExpr, s *types.Selection) Expr {
 		})
 		hidden := l.hiddenPlace(InterfaceType)
 		l.assign(hidden, &Load{X: x})
-		key := adapterKey{kind: adaptBoundIface, m: m, iface: l.typeDesc(s.Recv()).global}
-		symbol := l.ifaceSymbol(s.Recv(), m) + "_bound"
-		st, desc := l.boundEnv(key, symbol, m.Name(), s.Recv())
-		w := l.adapter(key, symbol, types.TypeString(s.Recv(), packageName)+"."+m.Name(), m.Pos(), sig,
+		key := adapterKey{kind: adaptBoundIface, m: m, iface: l.typeDesc(s.Holder()).global}
+		symbol := l.ifaceSymbol(s.Holder(), m) + "_bound"
+		st, desc := l.boundEnv(key, symbol, m.Name(), s.Holder())
+		w := l.adapter(key, symbol, types.TypeString(s.Holder(), packageName)+"."+m.Name(), m.Pos(), sig,
 			func(ctx, env Expr, params []Expr) (Expr, []Expr) {
 				callee, data := l.interfaceCallee(&Load{X: envField(env, st, 0)}, it, m, m.Signature())
 				return callee, append([]Expr{ctx, data}, params...)
@@ -509,6 +511,9 @@ func (l *lowerer) methodExpr(sel *ast.SelectorExpr, s *types.Selection) Expr {
 	}
 	typeName := types.TypeString(s.Recv(), packageName)
 
+	if len(s.Path()) > 0 {
+		return l.promotedExpr(sel, s, sig)
+	}
 	if it, ok := s.Recv().Underlying().(*types.Interface); ok {
 		key := adapterKey{kind: adaptExprIface, m: m, iface: l.typeDesc(s.Recv()).global}
 		w := l.adapter(key, l.ifaceSymbol(s.Recv(), m)+"_expr", typeName+"."+m.Name(), m.Pos(), sig,

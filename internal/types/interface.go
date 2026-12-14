@@ -36,23 +36,6 @@ func (i *Interface) MethodIndex(m *Func) int {
 	return -1
 }
 
-// LookupMethod returns the method of the type t that stands for the
-// method m of an interface: the method with that name of t when t is a
-// type with a name, or of the type that t points to. It returns nil when
-// there is none. The type of the method is not compared.
-func LookupMethod(t Type, m *Func) *Func {
-	named, _ := receiverBase(t)
-	if named == nil {
-		return nil
-	}
-	for _, f := range named.allMethods() {
-		if f.id() == m.id() {
-			return f
-		}
-	}
-	return nil
-}
-
 // Implements reports whether a value of type v can be put into the
 // interface t (Go's rules): v has every method of t, with the same
 // parameters and results, and with cant only where the method of t has
@@ -61,13 +44,16 @@ func LookupMethod(t Type, m *Func) *Func {
 // methods of the packages involved must be resolved, as they are once
 // their packages are checked.
 func Implements(v Type, t *Interface) bool {
-	return missingMethod(v, t) == ""
+	return missingMethod(v, t, nil) == ""
 }
 
 // missingMethod returns why the type v does not implement the interface
 // t, naming the first method of t that v does not have as t wants it, or
-// "" when v implements t.
-func missingMethod(v Type, t *Interface) string {
+// "" when v implements t. A method of an embedded field is one of v (SPEC
+// §24.3): the nearest of the name, and with a pointer receiver only when v
+// is a pointer or a pointer is embedded on the way. q writes the name of a
+// type that a cause names.
+func missingMethod(v Type, t *Interface, q Qualifier) string {
 	methods := t.methodSet()
 	if len(methods) == 0 {
 		return ""
@@ -88,18 +74,30 @@ func missingMethod(v Type, t *Interface) string {
 		}
 		return ""
 	}
-	_, isPointer := v.(*Pointer)
 	for _, m := range methods {
-		f := LookupMethod(v, m)
-		if f == nil {
+		p, ambiguous := promotion(v, m)
+		if p == nil {
+			if ambiguous {
+				base := v
+				if ptr, ok := v.(*Pointer); ok {
+					base = ptr.base
+				}
+				return "ambiguous selector " + TypeString(base, q) + "." + m.name
+			}
 			return "missing method " + m.name
 		}
+		f := p.Method
 		sig := f.Signature()
-		if sig == nil || sig.recv == nil {
+		if sig == nil {
 			return "" // the declaration of the method has a mistake, which was reported
 		}
-		if _, ptrRecv := sig.recv.typ.(*Pointer); ptrRecv && !isPointer {
-			return "method " + m.name + " has pointer receiver"
+		if _, held := p.Holder.Underlying().(*Interface); !held {
+			if sig.recv == nil {
+				return ""
+			}
+			if _, ptrRecv := sig.recv.typ.(*Pointer); ptrRecv && !p.Indirect {
+				return "method " + m.name + " has pointer receiver"
+			}
 		}
 		if cause := wrongMethod(f, m); cause != "" {
 			return cause
@@ -144,7 +142,7 @@ func (check *Checker) implements(v Type, t Type) (bool, string) {
 		return false, ""
 	}
 	check.resolveMethods()
-	cause := missingMethod(v, ti)
+	cause := missingMethod(v, ti, check.qualifier)
 	if cause == "" {
 		return true, ""
 	}

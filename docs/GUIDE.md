@@ -43,7 +43,7 @@ There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` 
 | `context.Context` | the context that every function has ([9](#9-memory)) |
 | `append` on a slice | `append` on a `[dynamic]T` ([3](#3-types)) |
 | `a + b` on strings, `[]byte(s)`, `string(b)` | functions that say where the memory comes from ([3](#3-types)) |
-| embedded structs | embedded fields are Go's; the methods of an embedded type are not methods of the outer type yet (step 38.2), so call them through the field: `m.Counter.Add(2)` ([3](#structs)) |
+| embedded structs | embedded fields and their methods are Go's: `m.Add(2)` calls `m.Counter.Add(2)`, and `*Meter` satisfies an interface by it ([3](#structs)) |
 | `reflect` | `fmt` and `encoding/json` print and encode every value; a program cannot look into a type |
 | complex numbers, `goto`, iterator functions in `range` | |
 
@@ -134,23 +134,28 @@ A map does not own its keys and values: strings that were made for it are freed 
 
 A struct has the layout of a C struct, fields in the order written. `//vare:packed` above a struct type leaves out the padding.
 
-A field without a name, written as a type `T` or a pointer `*T` to one (`pkg.T` and `T[A]` too), is an embedded field, as in Go. It has the name of the type, and the fields of the embedded struct are fields of the outer struct. A name is found at the nearest depth: the outer struct's own field first, then those of the structs it embeds, and so on, through embedded pointers too. Two fields of one depth with the same name make a name that nobody can use: `x.n` is a diagnostic, `x.A.n` and `x.B.n` are not. A literal names the embedded field (`Meter{Counter: Counter{n: 1}}`), never a promoted one. The layout is that of a field with a name, and an embedded pointer owns nothing: who frees what does not change. A type that is a pointer, a pointer to an interface or a type parameter cannot be embedded. The methods of the embedded type are not promoted yet: until step 38.2, call them through the field.
+A field without a name, written as a type `T` or a pointer `*T` to one (`pkg.T` and `T[A]` too), is an embedded field, as in Go. It has the name of the type, and the fields of the embedded struct are fields of the outer struct. A name is found at the nearest depth: the outer struct's own field first, then those of the structs it embeds, and so on, through embedded pointers too. Two fields of one depth with the same name make a name that nobody can use: `x.n` is a diagnostic, `x.A.n` and `x.B.n` are not. A literal names the embedded field (`Meter{Counter: Counter{n: 1}}`), never a promoted one. The layout is that of a field with a name, and an embedded pointer owns nothing: who frees what does not change. A type that is a pointer, a pointer to an interface or a type parameter cannot be embedded. The methods of the embedded type are methods of the outer type, with Go's rules: `m.Add(4)` is `m.Counter.Add(4)`; the method set of `Meter` has the methods of `Counter` with a value receiver, and the one of `*Meter` has all of them (when the field is `*Counter`, `Meter` has all of them too), so a `Meter` that is no variable cannot call `Add`. A method of the outer type with the same name hides the promoted one, and a name that two embedded types of one depth have is `ambiguous selector`. A method value (`f := m.Add`) and `defer m.Add(1)` work out the receiver where they stand. A struct may embed an interface and has its methods then (a call of one when it holds nothing is a panic), and an interface may embed interfaces: `interface{ Reader; Writer }`. In a route the step is the method of the embedded type, `Counter.Add`, whichever way it was called.
 
 ```vare
 type Counter struct{ n int }
 
 func (c *Counter) Add(d int) { c.n += d }
 
+func (c Counter) Value() int { return c.n }
+
 type Meter struct {
 	Counter
 	Unit string
 }
 
+type Valuer interface{ Value() int }
+
 func main() {
 	m := Meter{Counter: Counter{n: 1}, Unit: "kWh"}
 	m.n += 2
-	m.Counter.Add(4)
-	println(m.n, m.Counter.n, m.Unit)
+	m.Add(4)
+	var v Valuer = &m // Meter has the method Value of Counter
+	println(m.n, v.Value(), m.Unit)
 }
 ```
 ```output

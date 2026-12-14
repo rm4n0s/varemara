@@ -1,0 +1,592 @@
+// Promoted methods and the interfaces they satisfy (step 38.2, SPEC §24.3,
+// §5.1, §21): the methods of an embedded field are methods of the outer
+// type, with Go's rules for values and pointers; a call of one is a call of
+// the inner method on the inner field; an Itab gets a small function that
+// finds the field and calls on. This program shows calls, the method sets of
+// S and *S with T and *T embedded, the method that is nearer than another,
+// calls through interfaces, method values and method expressions, deferred
+// calls, a struct that embeds an interface, an interface that embeds
+// interfaces, methods that can fail, generic and imported types, and memory.
+package main
+
+import (
+	"example.com/promoted/lib"
+	"mem"
+)
+
+type Counter struct{ n int }
+
+func (c *Counter) Add(d int) { c.n += d }
+
+func (c Counter) Value() int { return c.n }
+
+func (c Counter) Double() int { return c.n * 2 }
+
+func (c Counter) Show(tag string) { println(tag, c.n) }
+
+func (c *Counter) Both(a int, s string) (int, string) { return a + c.n, s }
+
+type Valuer interface{ Value() int }
+
+type Adder interface{ Add(d int) }
+
+// An interface that embeds two of them.
+type Accumulator interface {
+	Valuer
+	Adder
+}
+
+type Meter struct {
+	Counter
+	Unit string
+}
+
+func direct() {
+	m := Meter{Counter: Counter{n: 1}, Unit: "kWh"}
+	m.Add(2)
+	println("a pointer method of a variable:", m.Value(), m.Counter.Value(), m.Double(), m.n)
+	p := &m
+	p.Add(3)
+	println("through a pointer:", p.Value(), m.n, p.Unit)
+	a, s := m.Both(10, "ok")
+	println("several results:", a, s)
+	m.Show("shown:")
+	// A call of a method of a value that is not a variable.
+	println("of a result:", mk(5).Value(), mk(6).Double())
+	ms := []Meter{Meter{Counter: Counter{n: 1}}, Meter{Counter: Counter{n: 2}}}
+	ms[1].Add(40)
+	arr := [2]Meter{}
+	arr[0].Add(7)
+	mp := map[string]Meter{"a": Meter{Counter: Counter{n: 9}}}
+	println("places:", ms[0].Value(), ms[1].Value(), arr[0].Value(), arr[1].Value(), mp["a"].Value())
+	free(mp)
+}
+
+func mk(n int) Meter { return Meter{Counter: Counter{n: n}} }
+
+// A pointer that is embedded: the methods of both receivers are those of
+// the outer value as well as of a pointer to it.
+type Shared struct {
+	*Counter
+	name string
+}
+
+func pointers() {
+	c := Counter{n: 5}
+	s := Shared{Counter: &c, name: "s"}
+	s.Add(1)
+	println("an embedded pointer:", c.n, s.Value(), s.Double())
+	t := s // the copy shares the counter
+	t.Add(10)
+	println("the copy shares it:", c.n, s.n, t.n)
+	var v Accumulator = s // a value: the pointer inside gives the pointer method
+	v.Add(100)
+	println("Shared in an interface:", v.Value(), c.n)
+	var w Accumulator = &s
+	w.Add(1000)
+	println("*Shared in an interface:", w.Value(), c.n)
+}
+
+// The nearer method wins: by depth, and a method of the outer type beats
+// a promoted one.
+type Named struct{ name string }
+
+func (n Named) Name() string { return n.name }
+
+func (n Named) Hello() string { return "named" }
+
+type Person struct {
+	Named
+	age int
+}
+
+func (p Person) Hello() string { return "person" }
+
+type Employee struct {
+	Person
+	boss string
+}
+
+type Core struct{ Size int }
+
+type Mid struct{ Core }
+
+func (Mid) Size() string { return "the method of Mid" }
+
+type Out struct{ Mid }
+
+// A field of the outer struct is nearer than a method three deep.
+type Deep struct{ Employee }
+
+type Over struct {
+	Deep
+	Name string
+}
+
+func nearer() {
+	e := Employee{Person: Person{Named: Named{name: "ann"}, age: 30}, boss: "bob"}
+	println("the method of Person:", e.Hello(), e.Person.Hello(), e.Named.Hello())
+	println("a promoted method from two levels:", e.Name(), e.Person.Name(), e.Person.Named.Name())
+	o := Out{Mid{Core{Size: 7}}}
+	println("a method nearer than a field:", o.Size(), o.Mid.Core.Size)
+	ov := Over{Deep: Deep{Employee: e}, Name: "field"}
+	println("a field nearer than a method:", ov.Name, ov.Deep.Name(), ov.Hello())
+}
+
+// Interfaces: the method sets of S and *S with T and *T embedded.
+type Speaker interface{ Speak() string }
+
+type Dog struct{ sound string }
+
+func (d Dog) Speak() string { return d.sound }
+
+type Loud struct {
+	Dog
+	vol int
+}
+
+type LoudPtr struct {
+	*Dog
+	vol int
+}
+
+type Mutator interface{ Set(s string) }
+
+func (d *Dog) Set(s string) { d.sound = s }
+
+func speak(s Speaker) string { return s.Speak() }
+
+func sets() {
+	d := Dog{sound: "woof"}
+	l := Loud{Dog: d, vol: 3}
+	lp := LoudPtr{Dog: &d, vol: 4}
+	println("S has the methods of T:", speak(l), speak(&l), speak(lp), speak(&lp))
+	var m Mutator = &l // *S has the methods of *T
+	m.Set("grr")
+	println("*S has the methods of *T:", l.Speak(), d.Speak())
+	m = lp // S has the methods of *T when *T is embedded
+	m.Set("yip")
+	println("S with *T embedded:", d.Speak(), lp.Speak())
+	m = &lp
+	m.Set("hmm")
+	println("*S with *T embedded:", d.Speak())
+	// The same value in the interface through two types of interface.
+	var s Speaker = &l
+	if mm, ok := s.(Mutator); ok {
+		mm.Set("assert")
+		println("an assertion to the other interface:", s.Speak())
+	}
+	var s2 Speaker = l
+	_, ok := s2.(Mutator)
+	println("a value of S has no pointer method:", ok)
+	switch x := s.(type) {
+	case Loud:
+		println("not a pointer", x.vol)
+	case *Loud:
+		println("a type switch:", x.vol, x.Speak())
+	}
+}
+
+// A struct with the same promoted method twice, through two embedded
+// fields of two depths, is the nearer one.
+type Quiet struct{}
+
+func (Quiet) Speak() string { return "..." }
+
+type Pair struct {
+	Quiet
+	Wrap
+}
+
+type Wrap struct{ Dog }
+
+func (Pair) Which() string { return "pair" }
+
+func twice() {
+	p := Pair{Wrap: Wrap{Dog{"deep"}}}
+	println("the nearer of two:", p.Speak(), p.Wrap.Speak(), speak(p), speak(&p))
+}
+
+// Methods that can fail: the error of the inner method comes back with
+// the route of the inner method, through a call and through an Itab.
+type Taker interface {
+	Take(d int) int cant Empty
+}
+
+type Purse struct{ coins int }
+
+func (p *Purse) Take(d int) int cant Empty {
+	if p.coins < d {
+		fail Empty("not enough", wanted: d, have: p.coins)
+	}
+	p.coins -= d
+	return p.coins
+}
+
+type Wallet struct {
+	Purse
+	owner string
+}
+
+// A method that cannot fail stands behind a method of an interface that can
+// (SPEC §6).
+type Safe struct{}
+
+func (Safe) Take(d int) int { return d * 2 }
+
+type SafeWallet struct{ Safe }
+
+func spend(t Taker, d int) cant {
+	got := try t.Take(d)
+	println("took", d, "left", got)
+}
+
+func direct2(w *Wallet) cant {
+	got := try w.Take(5)
+	println("took 5, left", got)
+}
+
+func fails() {
+	w := Wallet{Purse: Purse{coins: 8}, owner: "me"}
+	first := direct2(&w)
+	println("the first call:", first == nil)
+	err := direct2(&w)
+	println("the route of a direct call:", err)
+	err = spend(&w, 9)
+	println("through an interface:", err)
+	println("the route names the inner type:", err.HasRoute(Purse.Take), err.HasRoute(spend->Purse.Take.Empty))
+	err3 := direct2(&w)
+	println("the tag:", which(err), which(nil), which(err3))
+	ok1 := spend(SafeWallet{}, 4)
+	ok2 := spend(&SafeWallet{}, 5)
+	println("a method that cannot fail:", ok1 == nil, ok2 == nil)
+	e2 := lent()
+	println("of a package:", e2, e2.HasRoute(lent->Failing.Fail.Broken), which(e2))
+}
+
+type Lent struct{ lib.Failing }
+
+func lent() cant {
+	_ = try Lent{}.Fail("lib")
+}
+
+func which(err error) string {
+	switch err {
+	case nil:
+		return "nil"
+	case Taker.Take.Empty:
+		return "Empty of a Take"
+	case lib.Failing.Fail.Broken:
+		return "Broken"
+	}
+	return "other"
+}
+
+// Method values bind the receiver now; method expressions take it first.
+func values() {
+	m := Meter{Counter: Counter{n: 1}}
+	val := m.Value // a copy of the Counter now
+	add := m.Add   // the address of the Counter
+	add(5)
+	add(5)
+	println("a method value of a value receiver:", val(), "of a pointer receiver:", m.n)
+	both := m.Both
+	x, s := both(1, "v")
+	println("several results:", x, s)
+	dbl := m.Double
+	m.Add(100)
+	println("bound at the evaluation:", dbl(), m.Double())
+	ev := Meter.Value
+	ea := (*Meter).Add
+	ed := (*Meter).Double
+	ea(&m, 1)
+	println("method expressions:", ev(m), ed(&m), Meter.Double(m))
+	var s2 Speaker = Loud{Dog: Dog{"woof"}}
+	sp := s2.Speak
+	println("a method value of an interface:", sp(), Speaker.Speak(s2))
+	l := Loud{Dog: Dog{"loud"}}
+	lsp := l.Speak
+	l.sound = "changed"
+	println("promoted, value receiver:", lsp(), l.Speak(), Loud.Speak(l))
+}
+
+// A deferred call of a promoted method: the receiver and the arguments
+// are worked out where the statement stands.
+func deferred() {
+	m := Meter{Counter: Counter{n: 1}}
+	func() {
+		defer m.Show("deferred value, copy of then:")
+		defer m.Add(50)
+		defer m.Counter.Show("deferred by the field name:")
+		m.n = 10
+		println("in the function:", m.n)
+	}()
+	println("after:", m.n)
+	p := &m
+	func() {
+		defer p.Add(1)
+		p = nil
+	}()
+	println("the pointer of the defer statement:", m.n)
+	func() {
+		var a Accumulator = &m
+		defer a.Add(1000)
+		a = nil
+	}()
+	println("through an interface:", m.n)
+}
+
+// A struct that embeds an interface: its methods are those of the
+// interface; a method of the struct may call the embedded one.
+type Writer interface {
+	Write(s string) int
+}
+
+type Console struct{ lines int }
+
+func (c *Console) Write(s string) int {
+	c.lines++
+	println("console:", s)
+	return len(s)
+}
+
+type Logger struct {
+	Writer
+	level int
+}
+
+type Counting struct {
+	Writer
+	bytes int
+}
+
+func (c *Counting) Write(s string) int {
+	n := c.Writer.Write(s)
+	c.bytes += n
+	return n
+}
+
+func log(w Writer, s string) int { return w.Write(s) }
+
+func embedsInterface() {
+	con := &Console{}
+	l := Logger{Writer: con, level: 1}
+	println("a call through the embedded interface:", l.Write("one"), l.level)
+	two := log(l, "two")
+	three := log(&l, "three")
+	println("in an interface:", two, three, con.lines)
+	cnt := &Counting{Writer: l}
+	four := log(cnt, "four")
+	println("a decorator:", four, cnt.bytes, con.lines)
+	var outer Writer = cnt
+	outer.Write("fifteen")
+	println("bytes:", cnt.bytes)
+	w := l.Write
+	println("a method value of the embedded interface:", w("five"))
+	f := Logger.Write
+	println("a method expression:", f(l, "six"))
+	defer l.Write("deferred")
+	// What the interface holds when the value is made is what is called.
+	l2 := l
+	l2.Writer = &Console{}
+	log(l2, "seven")
+	println("two consoles:", con.lines, l2.Writer.(*Console).lines)
+}
+
+// An interface that embeds interfaces.
+type Reader interface{ Read() string }
+
+type Closer interface{ Close() int }
+
+type ReadCloser interface {
+	Reader
+	Closer
+}
+
+type ReadWriteCloser interface {
+	ReadCloser
+	Writer
+}
+
+type File struct {
+	data    string
+	closed  int
+	written int
+}
+
+func (f *File) Read() string { return f.data }
+
+func (f *File) Close() int { f.closed++; return f.closed }
+
+func (f *File) Write(s string) int { f.written += len(s); return len(s) }
+
+// A struct that has the methods of an interface by embedding it.
+type Wrapped struct {
+	ReadCloser
+	extra int
+}
+
+func ifaces() {
+	f := &File{data: "x"}
+	var rwc ReadWriteCloser = f
+	rwc.Write("y")
+	println("an interface of three:", rwc.Read(), rwc.Close(), f.written)
+	var rc ReadCloser = rwc // to an interface with fewer methods
+	var r Reader = rc
+	println("to the interfaces inside:", rc.Read(), r.Read(), rc.Close())
+	w, ok := r.(Writer)
+	n := w.Write("z")
+	println("an assertion to another interface:", ok, n, f.written)
+	_, ok = r.(ReadWriteCloser)
+	println("and to the whole:", ok)
+	wr := Wrapped{ReadCloser: f, extra: 1}
+	var r2 Reader = wr
+	var c2 Closer = &wr
+	println("a struct that embeds an interface:", wr.Read(), r2.Read(), c2.Close(), wr.Close())
+	_, isW := r2.(Writer)
+	var rc2 ReadCloser = wr
+	println("and has no more methods than it:", isW, rc2.Read())
+	_, isW = rc2.(Writer)
+	println("also behind its own interface:", isW)
+}
+
+// Generic types and methods of imported types.
+type Box[T any] struct{ v T }
+
+func (b *Box[T]) Set(v T) { b.v = v }
+
+func (b Box[T]) Get() T { return b.v }
+
+type Getter[T any] interface{ Get() T }
+
+type IntBox struct {
+	Box[int]
+	label string
+}
+
+type Both2[T any] struct {
+	Box[T]
+	extra T
+}
+
+func generic() {
+	var b IntBox
+	b.Set(4)
+	println("a generic embedded type:", b.Get(), b.Box.Get())
+	var g Getter[int] = b
+	b.Set(5)
+	println("in an interface of its instance:", g.Get(), b.Get())
+	var g2 Getter[int] = &b
+	b.Set(6)
+	println("a pointer sees it:", g2.Get())
+	var bs Both2[string]
+	bs.Set("s")
+	println("a generic outer type:", bs.Get(), bs.extra == "")
+	var gs Getter[string] = &bs
+	println("through an interface:", gs.Get())
+	m1 := Meter{Counter: Counter{n: 3}}
+	m2 := Meter{Counter: Counter{n: 4}}
+	println("a type argument that has the method by embedding:", total(m1, m2), total(&m1, &m2))
+	println("and a method of the pointer:", bump(&m1, 5), m1.n)
+}
+
+func total[T Valuer](a, b T) int { return a.Value() + b.Value() }
+
+func bump[T Accumulator](a T, d int) int {
+	a.Add(d)
+	return a.Value()
+}
+
+type Metered struct {
+	lib.Counter
+	what string
+}
+
+func packages() {
+	m := Metered{Counter: lib.New(3), what: "w"}
+	m.Bump()
+	m.Bump()
+	println("a method of another package:", m.Next(), m.N, m.what)
+	o := lib.NewOuter()
+	println("an exported method of an embedded type that is not exported:", o.Sum(), lib.Hidden(o))
+	var s interface{ Sum() int } = o
+	var n interface{ Next() int } = &m
+	println("in interfaces:", s.Sum(), n.Next())
+}
+
+// Memory: what a promoted method allocates is freed through the outer
+// value, and the tracking allocator sees all of it.
+type Store struct{ items [dynamic]int }
+
+func (s *Store) Put(x int) { s.items = append(s.items, x) }
+
+func (s *Store) Release() { free(s.items) }
+
+func (s Store) Len() int { return len(s.items) }
+
+type Cache struct {
+	Store
+	hits int
+}
+
+type Releaser interface {
+	Put(x int)
+	Release()
+	Len() int
+}
+
+func memory() {
+	track := mem.NewTracking(mem.Heap(), false)
+	saved := context.allocator
+	context.allocator = track.Allocator()
+	var c Cache
+	for i := 0; i < 20; i++ {
+		c.Put(i)
+	}
+	println("grown by a promoted method:", c.Len(), track.Live() > 0)
+	var r Releaser = &c
+	r.Put(99)
+	println("and through an interface:", r.Len(), c.items[20])
+	r.Release()
+	println("freed by a promoted method:", track.Live())
+	var d Cache
+	d.Put(1)
+	f := d.Release
+	f()
+	println("freed by a method value:", track.Live())
+	context.allocator = saved
+	track.Destroy()
+}
+
+// A struct type without a name has the methods of what it embeds as well.
+func anonymous() {
+	var v Valuer = struct{ Counter }{Counter{n: 7}}
+	anon := &struct {
+		Counter
+		tag string
+	}{tag: "t"}
+	var a Adder = anon
+	a.Add(2)
+	a.Add(3)
+	println("a struct without a name:", v.Value(), anon.Value(), anon.n)
+	f := anon.Add
+	f(10)
+	println("its method value:", anon.Value())
+}
+
+func main() {
+	direct()
+	pointers()
+	nearer()
+	sets()
+	twice()
+	fails()
+	values()
+	deferred()
+	embedsInterface()
+	ifaces()
+	generic()
+	packages()
+	anonymous()
+	memory()
+}

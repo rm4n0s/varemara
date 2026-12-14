@@ -2,7 +2,6 @@ package types
 
 import (
 	"github.com/rm4n0s/varemara/internal/ast"
-	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // receiver checks the receiver of a method declaration and declares its
@@ -156,33 +155,15 @@ func (check *Checker) declaringMethod() bool {
 	return false
 }
 
-// lookupMethod returns the method with the name given of the type t or,
-// when t is a pointer, of the type it points to, and whether t is such a
-// pointer. A type with a name whose underlying type is a pointer has no
-// methods.
-func (check *Checker) lookupMethod(t Type, name string, pos source.Pos) (*Func, bool) {
-	named, ptr := receiverBase(t)
-	if named == nil {
-		return nil, false
-	}
-	if named.obj.pkg == check.pkg {
-		check.resolveMethods()
-	}
-	for _, m := range named.allMethods() {
-		if m.name == name {
-			check.useMethod(m, pos)
-			return m, ptr
-		}
-	}
-	return nil, ptr
-}
-
-// methodSelector checks "x.m" for the method m of the type of x, or of
-// the type that x points to. The address of x is taken for a method with
-// a pointer receiver, which needs x to have one; a pointer is followed
-// for a method with a value receiver (SPEC §6: as in Go). x becomes the
-// method as a value that can be called: its type is the signature.
-func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, m *Func, indirect bool) {
+// methodSelector checks "x.m" for the method m that the search found: a
+// method of the type of x, of the type that x points to, or of a type that
+// they embed (SPEC §24.3). The address of x is taken for a method with a
+// pointer receiver, which needs x to have one, or a pointer on the way; a
+// pointer is followed for a method with a value receiver (SPEC §6: as in
+// Go). x becomes the method as a value that can be called: its type is the
+// signature.
+func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, hit memberHit) {
+	m := hit.method
 	sel := e.Sel.Name
 	recvType := x.typ
 	if m.pkg != check.pkg && !m.Exported() {
@@ -191,6 +172,23 @@ func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, m *Func, i
 		return
 	}
 	check.recordUse(e.Sel, m)
+	s := &Selection{recv: recvType, method: m, path: hit.path, indirect: hit.indirect}
+	if len(hit.path) > 0 {
+		s.holder = hit.holder
+	}
+	if _, isInterface := hit.holder.Underlying().(*Interface); isInterface {
+		// A method of an interface: of the value, or of an embedded field.
+		if m.Signature() == nil {
+			x.mode = invalid // the declaration of the method has a mistake
+			return
+		}
+		check.info.Selections[e] = s
+		x.mode = value
+		x.typ = m.typ
+		x.val = nil
+		return
+	}
+	check.useMethod(m, e.Sel.Pos())
 	check.addDeclDep(m)
 	sig := m.Signature()
 	if sig == nil || sig.recv == nil {
@@ -198,16 +196,20 @@ func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, m *Func, i
 		return
 	}
 	_, ptrRecv := sig.recv.typ.(*Pointer)
-	if ptrRecv && !indirect && x.mode != variable {
+	if ptrRecv && !hit.indirect && x.mode != variable {
 		check.errorf(e.Pos(), "cannot call pointer method %s on %s: the value has no address", sel, recvType)
 		x.mode = invalid
 		return
 	}
-	if ptrRecv && !indirect && check.packedAddress(e.X, recvType, "call the pointer method "+sel+" on") {
+	if ptrRecv && len(hit.path) == 0 && !hit.indirect && check.packedAddress(e.X, recvType, "call the pointer method "+sel+" on") {
 		x.mode = invalid
 		return
 	}
-	check.info.Selections[e] = &Selection{recv: recvType, method: m, indirect: indirect}
+	if ptrRecv && len(hit.path) > 0 && check.packedPromoted(e, s, sel) {
+		x.mode = invalid
+		return
+	}
+	check.info.Selections[e] = s
 	x.mode = value
 	x.typ = sig
 	x.val = nil

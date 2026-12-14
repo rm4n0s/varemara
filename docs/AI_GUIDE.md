@@ -38,7 +38,7 @@ Read this whole file before you write Varemara. The language looks like Go, and 
 | `recover()` | nothing: `panic` ends the program |
 | `clear(m)` to let go of a map or a slice | `clear` only empties a map and zeroes a slice or a dynamic array, and frees nothing: `free` it, as before. `min` and `max` are Go's |
 | `func init() { ... }` that stops the program with `log.Fatal` when it fails | `init` is Go's, with several to a package, and has no `cant`: it handles an error itself, and a `panic` in it ends the program. Nothing calls it or names it; in a route it is the step `init` |
-| `c.Add(2)` for a method of the embedded type `Counter` of `c` | `c.Counter.Add(2)` until step 38.2 promotes the methods; the fields of `Counter` are fields of `c` already, found by depth as in Go |
+| `c.Add(2)` for a method of the embedded type `Counter` of `c` | the same: the fields and the methods of an embedded type are found by depth as in Go, `*Meter` satisfies the interfaces that `Counter` does, and in a route the step is `Counter.Add` |
 
 ## 3. Memory
 

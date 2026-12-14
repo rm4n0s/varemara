@@ -70,7 +70,7 @@ func (check *Checker) unsatisfied(targ, constraint Type) string {
 		}
 	}
 	check.resolveMethods()
-	if cause := missingMethod(targ, iface); cause != "" {
+	if cause := missingMethod(targ, iface, check.qualifier); cause != "" {
 		return check.sprintf("%s does not satisfy %s (%s)", targ, constraint, cause)
 	}
 	return ""

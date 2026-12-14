@@ -556,11 +556,33 @@ func (check *Checker) useMethod(m *Func, pos source.Pos) {
 // then on, through that interface or through another that the value is
 // asserted to, so the body of every one is checked (SPEC §5.3).
 func (check *Checker) useMethods(t Type, pos source.Pos) {
+	check.useMethodsOf(t, pos, map[*Named]bool{})
+}
+
+// useMethodsOf is useMethods, and goes into the types that t embeds too: the
+// methods of an embedded instance are methods of t (SPEC §24.3).
+func (check *Checker) useMethodsOf(t Type, pos source.Pos, seen map[*Named]bool) {
 	named, _ := receiverBase(t)
-	if named == nil || named.inst == nil {
-		return
+	if named != nil {
+		if seen[named] {
+			return
+		}
+		seen[named] = true
+		if named.inst != nil {
+			for _, m := range named.allMethods() {
+				check.useMethod(m, pos)
+			}
+		}
 	}
-	for _, m := range named.allMethods() {
-		check.useMethod(m, pos)
+	base := t
+	if p, ok := t.(*Pointer); ok {
+		base = p.base
+	}
+	if st, ok := base.Underlying().(*Struct); ok {
+		for _, f := range st.fields {
+			if f.embedded {
+				check.useMethodsOf(f.typ, pos, seen)
+			}
+		}
 	}
 }

@@ -1,0 +1,192 @@
+type main_Counter struct {
+	n int64
+}
+
+type main_Safe struct {
+}
+
+type main_Meter struct {
+	pad int64
+	Counter main_Counter
+}
+
+type main_Shared struct {
+	Counter *main_Counter
+}
+
+type main_Bag struct {
+	Safe main_Safe
+}
+
+type main_Logger struct {
+	Writer Interface
+	level int64
+}
+
+type runtime_Type_1 struct {
+	Name String
+	Size uint64
+	Align uint64
+	Kind uint8
+	Methods bool
+	Shape ptr
+	Hash ptr
+	Equal ptr
+	Itabs Slice
+}
+
+type itab1_1 struct {
+	iface ptr
+	typ ptr
+	methods [1]ptr
+}
+
+type main_Counter_Value_bound_env struct {
+	vars ptr
+	p0 *main_Counter
+}
+
+data str_1_data "main.Valuer"
+data str_2_data "*main.Meter"
+data str_3_data "main.Failer"
+data str_4_data "*main.Bag"
+data str_5_data "x"
+global type_1 runtime_Type_1 = {{&str_1_data, 11}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero, zero} readonly
+global type_2 runtime_Type_1 = {{&str_2_data, 11}, 8:uint64, 8:uint64, 17:uint8, zero, zero, zero, zero, zero} readonly
+global itab_1 itab1_1 = {&type_1, &type_2, {main_Meter_Value_promoted_1}} readonly
+global type_3 runtime_Type_1 = {{&str_3_data, 11}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero, zero} readonly
+global type_4 runtime_Type_1 = {{&str_4_data, 9}, 8:uint64, 8:uint64, 17:uint8, zero, zero, zero, zero, zero} readonly
+global itab_2 itab1_1 = {&type_3, &type_4, {main_Bag_Take_promoted_cant_1}} readonly
+global str_5 String = {&str_5_data, 1} readonly
+global main_Counter_Value_bound_vars [4]uint64 = {1:uint64, 8:uint64, 8:uint64, 0:uint64} readonly
+
+func main_Counter_Add(ctx *Context, c *main_Counter, d int64) {
+	(*c).n = ((*c).n + d)
+	return
+}
+
+func main_Counter_Value(ctx *Context, c main_Counter) int64 {
+	return c.n
+}
+
+func main_Safe_Take(ctx *Context, recv main_Safe, d int64) int64 {
+	return d
+}
+
+func main_call(ctx *Context, m main_Meter, p *main_Meter, s main_Shared) int64 {
+	var t int64
+	var t_1 int64
+	var t_2 int64
+	call main_Counter_Add(ctx, &m.Counter, 1)
+	call main_Counter_Add(ctx, &(*p).Counter, 2)
+	call main_Counter_Add(ctx, s.Counter, 3)
+	t = call main_Counter_Value(ctx, m.Counter)
+	t_1 = call main_Counter_Value(ctx, (*p).Counter)
+	t_2 = call main_Counter_Value(ctx, *s.Counter)
+	return ((t + t_1) + t_2)
+}
+
+func main_through(ctx *Context, m *main_Meter, b *main_Bag, result0 *Interface, result1 *Interface) {
+	var t Interface
+	var t_1 Interface
+	t.tab = convert(ptr, &@itab_1)
+	t.data = convert(ptr, m)
+	t_1.tab = convert(ptr, &@itab_2)
+	t_1.data = convert(ptr, b)
+	*result0 = t
+	*result1 = t_1
+	return
+}
+
+func main_embedded(ctx *Context, l main_Logger) int64 {
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 int64
+	t = l.Writer.tab
+	t_1 = l.Writer.data
+	if (t == nil) {
+		panic NilInterface()
+	}
+	t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 16))
+	t_3 = call convert(func(*Context, ptr, String) int64, t_2)(ctx, t_1, @str_5)
+	return t_3
+}
+
+func main_value(ctx *Context, m *main_Meter) FuncValue {
+	var hidden main_Counter
+	var hidden_1 main_Counter_Value_bound_env
+	var t FuncValue
+	hidden = (*m).Counter
+	hidden_1.vars = convert(ptr, &@main_Counter_Value_bound_vars)
+	hidden_1.p0 = &hidden
+	t.code = convert(ptr, main_Counter_Value_bound)
+	t.env = convert(ptr, &hidden_1)
+	return t
+}
+
+func main_expr(ctx *Context) FuncValue {
+	var t FuncValue
+	t.code = convert(ptr, main_Meter_Value_expr)
+	t.env = nil
+	return t
+}
+
+func main_main(ctx *Context) {
+	var m main_Meter
+	var lit main_Shared
+	var t int64
+	var v Interface
+	var f Interface
+	var lit_1 main_Bag
+	var hidden main_Bag
+	var t_1 Interface
+	var t_2 Interface
+	var t_3 Interface
+	var t_4 Interface
+	var lit_2 main_Logger
+	var t_5 int64
+	var t_6 FuncValue
+	var t_7 FuncValue
+	m = zero(main_Meter)
+	lit = zero(main_Shared)
+	lit.Counter = &m.Counter
+	t = call main_call(ctx, m, &m, lit)
+	lit_1 = zero(main_Bag)
+	hidden = lit_1
+	call main_through(ctx, &m, &hidden, &t_1, &t_2)
+	v = t_1
+	f = t_2
+	t_3 = v
+	t_4 = f
+	lit_2 = zero(main_Logger)
+	t_5 = call main_embedded(ctx, lit_2)
+	t_6 = call main_value(ctx, &m)
+	t_7 = call main_expr(ctx)
+	return
+}
+
+func main_Meter_Value_promoted_1(ctx *Context, data ptr) int64 {
+	var result int64
+	result = call main_Counter_Value(ctx, (*convert(*main_Meter, data)).Counter)
+	return result
+}
+
+func main_Bag_Take_promoted_cant_1(ctx *Context, data ptr, a0 int64, r0 *int64) ptr {
+	var result int64
+	result = call main_Safe_Take(ctx, (*convert(*main_Bag, data)).Safe, a0)
+	*r0 = result
+	return nil
+}
+
+func main_Counter_Value_bound(ctx *Context, env ptr) int64 {
+	var result int64
+	result = call main_Counter_Value(ctx, *(*convert(*main_Counter_Value_bound_env, env)).p0)
+	return result
+}
+
+func main_Meter_Value_expr(ctx *Context, env ptr, a0 main_Meter) int64 {
+	var result int64
+	result = call main_Counter_Value(ctx, a0.Counter)
+	return result
+}

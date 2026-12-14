@@ -1,0 +1,28 @@
+// A method that is not exported, promoted from a type that is not exported
+// (SPEC §24.3): the exported methods can be called, the others only in their
+// own package, and no interface of another package has them.
+package main
+
+import "example.com/promotedbad/lib"
+
+type Shower interface{ Shown() int }
+
+type Hider interface{ hidden() int }
+
+type Bumper interface{ Bump() }
+
+func main() {
+	o := lib.New()
+	println(o.Shown())
+	println(o.hidden())      // ERROR "o.hidden undefined (cannot refer to unexported method hidden)"
+	o.Bump()
+	var _ Shower = o
+	var _ Hider = o          // ERROR "lib.Outer does not implement Hider (missing method hidden)"
+	var _ Bumper = o         // ERROR "lib.Outer does not implement Bumper (method Bump has pointer receiver)"
+	var _ Bumper = &o
+	f := o.hidden            // ERROR "o.hidden undefined (cannot refer to unexported method hidden)"
+	_ = f
+	_ = lib.Outer.Shown
+	_ = lib.Outer.hidden     // ERROR "lib.Outer.hidden undefined (cannot refer to unexported method hidden)"
+	println(lib.Hidden(o))
+}

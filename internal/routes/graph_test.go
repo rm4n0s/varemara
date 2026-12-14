@@ -100,6 +100,43 @@ func TestInterfaceValue(t *testing.T) {
 	}
 }
 
+// TestPromotedGraph checks the edges of a call of a method that an embedded
+// field has (SPEC §24.3): the step is the method of the embedded type, also
+// through an interface, where the small function of the Itab is no step, and
+// when the embedded field is an interface itself.
+func TestPromotedGraph(t *testing.T) {
+	g, diags := load(t, "../../testdata/run/38.2-promoted-routes")
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	tests := []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{"by the outer type", "direct", "Purse.Take", true},
+		{"through a pointer in the middle", "deep", "Purse.Take", true},
+		{"a value receiver", "peek", "Purse.Peek", true},
+		{"the outer type is no step", "direct", "Wallet.Take", false},
+		{"through an interface", "spend", "Purse.Take", true},
+		{"through an interface that has more methods, the embedded interface", "useBoth", "Purse.Take", true},
+		{"not a method of another name", "useBoth", "Purse.Peek", false},
+		{"a method value", "value", "Purse.Take", true},
+		{"a method expression", "expr", "Purse.Take", true},
+		{"not the other way round", "Purse.Take", "direct", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := g.Calls(tt.a, tt.b); got != tt.want {
+				t.Errorf("%s -> %s: %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+	if nodes := g.Nodes("Wallet.Take"); len(nodes) != 0 {
+		t.Errorf("%d nodes for Wallet.Take, which is no function", len(nodes))
+	}
+}
+
 // TestNodes checks what the graph knows of single functions: the tags
 // of a function, of a method and of a function literal, the functions
 // that are no steps, and a name that two packages have.

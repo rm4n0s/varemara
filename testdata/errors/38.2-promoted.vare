@@ -1,0 +1,281 @@
+// Promoted methods (SPEC §24.3): the method sets of S and *S with T and *T
+// embedded, the places where a pointer method cannot be called, the name
+// that two embedded types of one depth have, a method against a field of
+// another depth, and what an interface cannot take.
+package p
+
+type Counter struct{ n int }
+
+func (c *Counter) Add(d int) {}
+
+func (c Counter) Value() int { return c.n }
+
+type Meter struct{ Counter }
+
+type MeterP struct{ *Counter }
+
+type Valuer interface{ Value() int }
+
+type Adder interface{ Add(d int) }
+
+func sets(m Meter, p MeterP) {
+	var _ Valuer = Meter{}
+	var _ Valuer = &Meter{}
+	var _ Valuer = MeterP{}
+	var _ Adder = Meter{} // ERROR "Meter does not implement Adder (method Add has pointer receiver)"
+	var _ Adder = &Meter{}
+	var _ Adder = m // ERROR "Meter does not implement Adder (method Add has pointer receiver)"
+	var _ Adder = &m
+	var _ Adder = p // the embedded pointer has it
+	var _ Adder = &p
+}
+
+func mk() Meter { return Meter{} }
+
+func mkp() MeterP { return MeterP{} }
+
+func addresses(m Meter, p *Meter, q MeterP, mp map[string]Meter, ms []Meter) {
+	m.Add(1)
+	p.Add(1)
+	q.Add(1)
+	ms[0].Add(1)
+	mkp().Add(1)    // the pointer is embedded: fine
+	mk().Add(1)     // ERROR "cannot call pointer method Add on Meter: the value has no address"
+	Meter{}.Add(1)  // ERROR "cannot call pointer method Add on Meter: the value has no address"
+	mp["a"].Add(1)  // ERROR "cannot call pointer method Add on Meter: the value has no address"
+	_ = mk().Add    // ERROR "cannot call pointer method Add on Meter: the value has no address"
+	_ = mk().Value  // a value method: fine
+	_ = m.Add
+	_ = Meter.Value
+	_ = Meter.Add   // ERROR "invalid method expression Meter.Add (the method Add has a pointer receiver: write (*Meter).Add)"
+	_ = (*Meter).Add
+	_ = MeterP.Add
+	_ = Meter.Missing // ERROR "Meter.Missing undefined (type Meter has no method Missing)"
+	defer mk().Add(1) // ERROR "cannot call pointer method Add on Meter: the value has no address"
+	defer m.Add(1)
+}
+
+// Two embedded types of one depth with the name: neither is promoted.
+type A struct{}
+
+func (A) M() {}
+
+func (A) F() {}
+
+type B struct{}
+
+func (B) M() {}
+
+type Fld struct{ M int }
+
+type Two struct {
+	A
+	B
+}
+
+type Mixed struct {
+	A
+	Fld
+}
+
+type Own struct { // a method of the outer type is nearer
+	A
+	B
+}
+
+func (Own) M() {}
+
+type Deeper struct { // M is at depth 2 twice, F at depth 1
+	Two
+	Fld
+}
+
+type Level struct{ Two }
+
+type Speaker interface{ M() }
+
+func ambiguous(t Two, m Mixed, o Own, d Deeper, l Level) {
+	t.M()       // ERROR "ambiguous selector t.M"
+	_ = t.M     // ERROR "ambiguous selector t.M"
+	t.A.M()
+	t.B.M()
+	t.F()       // fine
+	m.M()       // ERROR "ambiguous selector m.M"
+	_ = m.F
+	_ = m.Fld.M
+	o.M()
+	_ = d.M + 1 // the field M of Fld is nearer than the methods of A and B
+	d.F()
+	l.M()       // ERROR "ambiguous selector l.M"
+	_ = Two.M   // ERROR "ambiguous selector Two.M"
+	var _ Speaker = t // ERROR "Two does not implement Speaker (ambiguous selector Two.M)"
+	var _ Speaker = o
+	var _ Speaker = &m // ERROR "*Mixed does not implement Speaker (ambiguous selector Mixed.M)"
+}
+
+// A method of a nearer type against a field of a deeper one, and the other
+// way round.
+type Core struct{ Size int }
+
+type Mid struct{ Core }
+
+func (Mid) Size() string { return "" }
+
+type Out struct{ Mid }
+
+type Wide struct{ Out }
+
+type Held struct {
+	Size string
+	Wide
+}
+
+type Plain struct{ Core }
+
+type Meth struct{ Plain }
+
+func (Meth) Size() int { return 1 }
+
+type Top struct {
+	Meth
+	Size bool
+}
+
+func depths(w Wide, h Held, t Top, o Out) {
+	var _ string = w.Size()
+	var _ string = o.Size()
+	var _ string = h.Size
+	var _ bool = t.Size
+	var _ int = t.Meth.Size()
+	_ = w.Size + 1 // ERROR "invalid operation"
+}
+
+// A method that can fail stands behind one that cannot.
+type Safe interface{ Take(d int) int }
+
+type Fail interface{ Take(d int) int cant Empty }
+
+type Purse struct{}
+
+func (Purse) Take(d int) int cant Empty { fail Empty("empty") }
+
+type Wallet struct{ Purse }
+
+type NoFail struct{}
+
+func (NoFail) Take(d int) int { return d }
+
+type Bag struct{ NoFail }
+
+func fails() {
+	var _ Fail = Wallet{}
+	var _ Fail = Bag{} // a method that cannot fail does for one that can
+	var _ Safe = Wallet{} // ERROR "Wallet does not implement Safe (method Take can fail (cant) and the method of the interface cannot)"
+	var _ Safe = Bag{}
+}
+
+// A method that is not the one of the interface, and a method that the outer
+// type declares with another signature than the promoted one.
+type Taker interface{ Take(d string) int }
+
+type Retake struct{ NoFail }
+
+func (Retake) Take(d string) int { return 0 }
+
+func shadows() {
+	var _ Taker = Retake{}
+	var _ Taker = Bag{} // ERROR "Bag does not implement Taker (wrong type for method Take: have func(d int) int, want func(d string) int)"
+	var _ Safe = Retake{} // ERROR "Retake does not implement Safe (wrong type for method Take: have func(d string) int, want func(d int) int)"
+}
+
+// A method that the field of the same name hides, and a struct that has
+// both a field and a method of one name.
+type Namer struct{}
+
+func (Namer) Name() string { return "" }
+
+type Item struct {
+	Namer
+	Name string
+}
+
+type Clash struct{ Name int }
+
+func (Clash) Name() string { return "" } // ERROR "field and method with the same name Name"
+
+func names(i Item) {
+	_ = len(i.Name)
+	_ = i.Namer.Name()
+	_ = i.Name() // ERROR "invalid operation: cannot call non-function i.Name"
+}
+
+// An interface that embeds interfaces.
+type Reader interface{ Read() int }
+
+type Closer interface{ Close() }
+
+type ReadCloser interface {
+	Reader
+	Closer
+}
+
+type Both interface {
+	ReadCloser
+	Reader // the same method twice is one
+}
+
+type Clashing interface { // ERROR "duplicate method Read"
+	Reader
+	Read() string
+}
+
+type File struct{}
+
+func (File) Read() int { return 0 }
+
+func (File) Close() {}
+
+type Half struct{}
+
+func (Half) Read() int { return 0 }
+
+func interfaces(f File, h Half, rc ReadCloser) {
+	var _ ReadCloser = f
+	var _ Both = f
+	var _ ReadCloser = h // ERROR "Half does not implement ReadCloser (missing method Close)"
+	var _ Reader = rc
+	var _ Closer = rc
+	var _ ReadCloser = Reader(nil) // ERROR "Reader does not implement ReadCloser (missing method Close)"
+	rc.Read()
+	rc.Close()
+	rc.Open() // ERROR "rc.Open undefined (type ReadCloser has no method Open)"
+}
+
+// A struct that embeds an interface has its methods and no more.
+type Logger struct {
+	Reader
+	level int
+}
+
+func embedded(l Logger) {
+	_ = l.Read()
+	_ = l.Reader.Read()
+	l.Close() // ERROR "l.Close undefined (type Logger has no field or method Close)"
+	var _ Reader = l
+	var _ Closer = l // ERROR "Logger does not implement Closer (missing method Close)"
+}
+
+// A pointer in a packed struct is no address that a method may be given.
+//vare:packed
+type Packed struct {
+	tag uint8
+	Counter
+}
+
+func packed(p Packed, q *Packed) {
+	_ = p.Value()
+	p.Add(1) // ERROR "cannot call the pointer method Add on p.Counter: it lies in the packed struct Packed"
+	q.Add(1) // ERROR "cannot call the pointer method Add on q.Counter: it lies in the packed struct Packed"
+	_ = p.Add // ERROR "cannot call the pointer method Add on p.Counter"
+	p.Counter.Add(1) // ERROR "cannot call the pointer method Add on p.Counter"
+}

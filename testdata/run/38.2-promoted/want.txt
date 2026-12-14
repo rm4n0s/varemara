@@ -1,0 +1,83 @@
+a pointer method of a variable: 3 3 6 3
+through a pointer: 6 6 kWh
+several results: 16 ok
+shown: 6
+of a result: 5 12
+places: 1 42 7 0 9
+an embedded pointer: 6 6 12
+the copy shares it: 16 16 16
+Shared in an interface: 116 116
+*Shared in an interface: 1116 1116
+the method of Person: person person named
+a promoted method from two levels: ann ann ann
+a method nearer than a field: the method of Mid 7
+a field nearer than a method: field ann person
+S has the methods of T: woof woof woof woof
+*S has the methods of *T: grr woof
+S with *T embedded: yip yip
+*S with *T embedded: hmm
+an assertion to the other interface: assert
+a value of S has no pointer method: false
+a type switch: 3 assert
+the nearer of two: ... deep ... ...
+took 5, left 3
+the first call: true
+the route of a direct call: direct2->Purse.Take.Empty: not enough
+through an interface: spend->Purse.Take.Empty: not enough
+the route names the inner type: true true
+the tag: Empty of a Take nil Empty of a Take
+took 4 left 8
+took 5 left 10
+a method that cannot fail: true true
+of a package: lent->Failing.Fail.Broken: it broke true Broken
+a method value of a value receiver: 1 of a pointer receiver: 11
+several results: 12 v
+bound at the evaluation: 22 222
+method expressions: 112 224 224
+a method value of an interface: woof woof
+promoted, value receiver: loud changed changed
+in the function: 10
+deferred by the field name: 1
+deferred value, copy of then: 1
+after: 60
+the pointer of the defer statement: 61
+through an interface: 1061
+console: one
+a call through the embedded interface: 3 1
+console: two
+console: three
+in an interface: 3 5 3
+console: four
+a decorator: 4 4 4
+console: fifteen
+bytes: 11
+console: five
+a method value of the embedded interface: 4
+console: six
+a method expression: 3
+console: seven
+two consoles: 7 1
+console: deferred
+an interface of three: x 1 1
+to the interfaces inside: x x 2
+an assertion to another interface: true 1 2
+and to the whole: true
+a struct that embeds an interface: x x 3 4
+and has no more methods than it: false x
+also behind its own interface: false
+a generic embedded type: 4 4
+in an interface of its instance: 4 5
+a pointer sees it: 6
+a generic outer type: s true
+through an interface: s
+a type argument that has the method by embedding: 7 7
+and a method of the pointer: 8 8
+a method of another package: 9 6 w
+an exported method of an embedded type that is not exported: 3 400
+in interfaces: 3 9
+a struct without a name: 7 5 5
+its method value: 15
+grown by a promoted method: 20 true
+and through an interface: 21 99
+freed by a promoted method: 0
+freed by a method value: 0

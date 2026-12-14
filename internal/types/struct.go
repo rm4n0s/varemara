@@ -72,3 +72,44 @@ func (check *Checker) packedAddress(e ast.Expr, T Type, what string) bool {
 		what, ExprString(e), owner, align)
 	return true
 }
+
+// packedPromoted reports whether calling the method with a pointer receiver
+// that the selection s names, which an embedded field has (SPEC §24.3),
+// is refused because the field lies in a packed struct: the method is given
+// the address of the field, which need not be a multiple of its alignment.
+// A field that is a pointer is read, and needs no address.
+func (check *Checker) packedPromoted(e *ast.SelectorExpr, s *Selection, name string) bool {
+	if _, isPtr := s.holder.(*Pointer); isPtr || s.holder == nil || !isValid(s.holder) {
+		return false
+	}
+	align := Alignof(s.holder)
+	if align <= 1 {
+		return false
+	}
+	steps := s.steps()
+	var owner Type
+	crossed := false
+	for i := len(steps) - 1; i >= 0; i-- {
+		if st, ok := steps[i].strct.Underlying().(*Struct); ok && st.packed {
+			owner = steps[i].strct
+			break
+		}
+		if steps[i].viaPtr {
+			crossed = true // what lies behind a pointer is somewhere else
+			break
+		}
+	}
+	if owner == nil && !crossed {
+		owner = check.packedIn(e.X)
+	}
+	if owner == nil {
+		return false
+	}
+	place := ExprString(e.X)
+	for _, step := range steps {
+		place += "." + step.field.name
+	}
+	check.errorf(e.Pos(), invalidOp+"cannot call the pointer method %s on %s: it lies in the packed struct %s, where its address need not be a multiple of %d; copy it to a variable first",
+		name, place, owner, align)
+	return true
+}
