@@ -18,7 +18,7 @@ This guide has every difference from Go that a program meets, in the order of th
 14. [Programs without an operating system](#14-programs-without-an-operating-system)
 15. [The two backends](#15-the-two-backends)
 16. [Vectors](#16-vectors)
-17. [Not yet in 0.6](#17-not-yet-in-06)
+17. [Not yet in 0.7](#17-not-yet-in-07)
 
 ## 1. Source files
 
@@ -1139,7 +1139,7 @@ ls ended with 2
 
 **JSON** reads and writes any value that a program declares, without a description of it. A type that wants another form has the methods `MarshalJSON` and `UnmarshalJSON`, with Go's names and an allocator as their last parameter, and what they can't do comes out of `json.Marshal` with its route. `json.Free` gives back what `json.Unmarshal` took for a value.
 
-**Reflection** looks into a type: `reflect.TypeOf(x)` is a `Type`, as in Go, with its kind, its name, its size, the fields of a struct with their tags and the methods of a type. Two types are equal when they are the same type, so a `Type` is a key of a map. The types that only Varemara has are kinds behind Go's: `reflect.Dynamic`, `reflect.CantFunc`, `reflect.Vector`, `reflect.Mask`, `reflect.Error`, `reflect.Tag`, `reflect.Route` and `reflect.Place`. `Field(i)` makes the index of the field, which the caller frees (`free(f.Index)`, as for every function that makes memory); a tag read with `Get` is a part of the tag unless it has an escape. A program that imports `reflect` carries the descriptions that it reads (its types, their methods and tags), and one that does not is as big as it was. No function makes a type while the program runs: `PointerTo` gives the pointer to a type that the program has, and `SliceOf`, `StructOf` and `FuncOf` are not there. A `Value` is a view of a value: it owns nothing, and a map entry that it looks at is good until the map changes. `ValueOf(x).Interface()` is the one function that must copy, since an interface that is kept holds the address of a value, and the copy of a local variable would be gone: it takes an allocator, and `reflect.FreeInterface(i)` gives the copy back (a pointer, a map and a value of no bytes need none). A field that is not exported is read, not handed out (`CanInterface`, as in Go), a mistake is a panic with Go's text, and the entries of a map come in the order in which their keys were added. **Setting and making** are Go's too: `v.Set`, `SetInt`, `SetString` and the others write through a `Value` that `CanSet` (the one that `ValueOf(&x).Elem()` and its fields are, but not a field that is not exported), `SetMapIndex` adds, replaces and deletes entries through the allocator that the map holds, `Copy`, `Convert`, `DeepEqual` and `Swapper` are there, and so are `New`, `Zero`, `MakeSlice`, `MakeMap` and `Append`, which make memory: they take the allocator last (`Append` takes `context.allocator`, and `AppendIn` takes one first), and `reflect.Free(v)` gives back the block that the function made for a `Value`, `reflect.FreeData(v)` the elements of a slice that it made. `Swapper` returns a function that `free` gives back. The conversions of `Convert` are those of the language (a string does not convert to a slice), and a pointer to a pointer to a pointer has no type to make: `New` of a pointer to a pointer is a panic. `Call` comes with the next step of the milestone.
+**Reflection** looks into a type: `reflect.TypeOf(x)` is a `Type`, as in Go, with its kind, its name, its size, the fields of a struct with their tags and the methods of a type. Two types are equal when they are the same type, so a `Type` is a key of a map. The types that only Varemara has are kinds behind Go's: `reflect.Dynamic`, `reflect.CantFunc`, `reflect.Vector`, `reflect.Mask`, `reflect.Error`, `reflect.Tag`, `reflect.Route` and `reflect.Place`. `Field(i)` makes the index of the field, which the caller frees (`free(f.Index)`, as for every function that makes memory); a tag read with `Get` is a part of the tag unless it has an escape. A program that imports `reflect` carries the descriptions that it reads (its types, their methods and tags), and one that does not is as big as it was. No function makes a type while the program runs: `PointerTo` gives the pointer to a type that the program has, and `SliceOf`, `StructOf` and `FuncOf` are not there. A `Value` is a view of a value: it owns nothing, and a map entry that it looks at is good until the map changes. `ValueOf(x).Interface()` is the one function that must copy, since an interface that is kept holds the address of a value, and the copy of a local variable would be gone: it takes an allocator, and `reflect.FreeInterface(i)` gives the copy back (a pointer, a map and a value of no bytes need none). A field that is not exported is read, not handed out (`CanInterface`, as in Go), a mistake is a panic with Go's text, and the entries of a map come in the order in which their keys were added. **Setting and making** are Go's too: `v.Set`, `SetInt`, `SetString` and the others write through a `Value` that `CanSet` (the one that `ValueOf(&x).Elem()` and its fields are, but not a field that is not exported), `SetMapIndex` adds, replaces and deletes entries through the allocator that the map holds, `Copy`, `Convert`, `DeepEqual` and `Swapper` are there, and so are `New`, `Zero`, `MakeSlice`, `MakeMap` and `Append`, which make memory: they take the allocator last (`Append` takes `context.allocator`, and `AppendIn` takes one first), and `reflect.Free(v)` gives back the block that the function made for a `Value`, `reflect.FreeData(v)` the elements of a slice that it made. `Swapper` returns a function that `free` gives back. The conversions of `Convert` are those of the language (a string does not convert to a slice), and a pointer to a pointer to a pointer has no type to make: `New` of a pointer to a pointer is a panic.
 
 ```vare
 type Config struct {
@@ -1267,6 +1267,51 @@ func(int) int 12
 ```
 
 A method value of `Method` and `MethodByName` can be called and its type read, but it has no `Interface()`: nothing makes a function while the program runs. A program that calls through `reflect` keeps every exported method of the types that it puts into an interface, as in Go.
+
+**When not to reach for `reflect`.** Reflection is the last tool, not the first, and in this language it costs more than in Go.
+
+- **Bytes.** A program that does not import `reflect` carries none of it. One that does carries the description of every type that it puts into an interface, with the names and types of their methods, the tags of their fields and the parameters of their function types, and the code of `reflect` that it reaches. Measured natively in 0.7: a small program that prints with `fmt` is 336,920 bytes, 624,408 when it asks for the type of a value (+85%) and 753,184 when it also calls a method by its name, which keeps every exported method of the types that it holds (+124%); `23.1-slog` goes from 861,976 to 1,416,408 bytes (+64%), `20.9-mime` from 932,088 to 1,315,040 (+41%), `21.12-x509` from 2,652,464 to 3,312,032 (+25%) and `examples/http` from 4,935,952 to 6,699,152 (+36%), with one call of `reflect.TypeOf`; `PointerTo`, `Addr`, `New` and `NewAt` add 8% to 11% more. A program of a kernel or a small device cannot afford it.
+- **Ownership.** A `Value` is a view that owns nothing, and what `reflect` makes belongs to whoever asked: `Interface()` of a number is a copy that `reflect.FreeInterface` gives back, `New`, `Zero`, `MakeSlice`, `MakeMap`, `Append` and `Convert` make a block that `reflect.Free` gives back (the elements of a slice, `reflect.FreeData`), `Call` makes its results (`reflect.FreeResults`), and `Field` makes an index (`free(f.Index)`). Go has a collector and none of this is written there. A test that forgets one fails.
+- **The allocator.** Each of those functions takes the allocator as its last parameter, and the values that you put into a map or a struct through `Set` hold what the allocator gave them: pass an arena and free it once, as `testing/quick` does for the values of one iteration.
+- **Panics, and no `recover`.** A wrong `Kind` (`Int` of a string), a `Set` of what cannot be set, a call with the wrong arguments and an index past the end are a panic with Go's text, and a panic ends the program. In Go a program that reads values it does not know `recover`s and goes on; here the program must ask first (`Kind`, `CanSet`, `IsValid`, `NumIn`) and a mistake of the program is fatal.
+- **Nothing is checked when you compile.** `MethodByName("Aera")` and a tag that is misspelt are found when the program runs, if they are found at all. A call through `reflect` has no `cant` list of its own: the error that comes out is the callee's, and `varemara cant` cannot draw what it does not know.
+- **What the language gives you instead.** An interface (`Area() int`) and a type parameter check the call when the program is compiled and cost nothing at run time; a `switch x := v.(type)` covers the types that a function knows; code that is written by a program (a generator that writes the methods of a type) is read by a person and can be tested. `fmt` and `encoding/json` read the shape of your type without your writing `reflect`. Reach for `reflect` when the types are not known where the code is written: a decoder, a template, a test helper such as `testing/quick`, a plug-in table of functions.
+- **The safety profile.** Code under the profile (milestone M31) does not call through `reflect`, since the compiler cannot know what is called: rule SP-11, which the compiler checks when the profile exists (step 31.3). Until then it is a rule of yours.
+
+```vare
+type Area interface{ Area() int }
+
+type Square struct{ Side int }
+
+func (s Square) Area() int { return s.Side * s.Side }
+
+type Rect struct{ W, H int }
+
+func (r Rect) Area() int { return r.W * r.H }
+
+// With reflect the name of the method is a string, nobody checks it before
+// the program runs, and the results are memory that must be freed.
+func areaByName(x any) int {
+	out, err := reflect.ValueOf(x).MethodByName("Area").Call(nil)
+	if err != nil {
+		panic("call failed")
+	}
+	defer reflect.FreeResults(out)
+	return int(out[0].Int())
+}
+
+// With an interface the compiler checks the call, and nothing is allocated.
+func area(x Area) int { return x.Area() }
+
+func main() {
+	fmt.Println(areaByName(Square{3}), area(Square{3}))
+	fmt.Println(areaByName(Rect{2, 5}), area(Rect{2, 5}))
+}
+```
+```output
+9 9
+10 10
+```
 
 **The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
 
@@ -1406,6 +1451,6 @@ func main() {
 - **The library has them already.** `strings`, `bytes`, `strconv`, `unicode/utf8`, the encodings, the hashes, the ciphers and many more of its functions use vectors, with the same results as Go's code; a program changes nothing for that. [SIMD.md](SIMD.md) has the numbers.
 - **Nothing is turned into a vector by itself** by the native backend: write the loop with `simd` where it matters, keep the plain one beside it, and compare the two in a test. [`examples/simd-sum`](../examples/simd-sum), [`simd-find`](../examples/simd-find) and [`simd-gray`](../examples/simd-gray) do that, and [SPEC §5.4](SPEC.md) has all the functions.
 
-## 17. Not yet in 0.6
+## 17. Not yet in 0.7
 
-The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 (`net/http`), logs with structure (`log/slog`) and databases (`database/sql`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.
+The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 (`net/http`), logs with structure (`log/slog`), databases (`database/sql`) and reflection (`reflect`, `testing/quick`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

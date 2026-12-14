@@ -358,6 +358,11 @@ func (l *lowerer) reflFunc(d *typeDesc, u *types.Signature) Static {
 
 // typeTable writes the descriptions of the types of the variables of
 // tuple as a table of addresses, and returns the slice of it, nil for none.
+// The types are parts that a held function type hands on: reflect.Value.Call
+// makes values of them while the program runs, and a package that does so
+// (testing/quick makes the arguments of a function that it is given) asks
+// whether they satisfy an interface, so they are held with the function type
+// and get their Itabs (shapeStep).
 func (l *lowerer) typeTable(d *typeDesc, suffix string, tuple *types.Tuple) Static {
 	n := tuple.Len()
 	if n == 0 {
@@ -366,7 +371,7 @@ func (l *lowerer) typeTable(d *typeDesc, suffix string, tuple *types.Tuple) Stat
 	arr := &Array{Len: int64(n), Elem: RawPtr}
 	list := &StaticList{Typ: arr}
 	for i := 0; i < n; i++ {
-		list.Elems = append(list.Elems, l.partOf(tuple.At(i).Type()))
+		list.Elems = append(list.Elems, l.openPartOf(d, tuple.At(i).Type()))
 	}
 	return l.refTable(d, suffix, arr, list, n)
 }

@@ -174,7 +174,7 @@ func TestNeverGrow(t *testing.T) {
 	// A new directory under one of them is looked at here: is it a package of
 	// its own, or one that never grows?
 	t.Run("the directories below", func(t *testing.T) {
-		below := map[string]bool{"sync/atomic": true, "destiny/cmd": true, "testing/fstest": true, "testing/simdtest": true, "testing/slogtest": true}
+		below := map[string]bool{"sync/atomic": true, "destiny/cmd": true, "testing/fstest": true, "testing/quick": true, "testing/simdtest": true, "testing/slogtest": true}
 		for _, pkg := range neverGrow {
 			entries, err := fs.ReadDir(os.DirFS(std), pkg)
 			if err != nil {

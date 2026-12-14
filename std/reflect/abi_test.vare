@@ -10,8 +10,10 @@ package reflect_test
 
 import (
 	"math"
+	"math/rand"
 	"reflect"
 	"testing"
+	"testing/quick"
 )
 
 type StructWithMethods struct {
@@ -459,13 +461,15 @@ func TestMethodValueCallABI(t *testing.T) {
 	}
 }
 
+const genValueRandSeed = 0
+
 // TestReflectCallABI executes the functions defined above which all have the
 // same form and perform the same function: pass all arguments to return
 // values. The purpose is to test the call boundary and make sure it works.
-// Go draws the arguments with testing/quick, a package that is step 40.6: the
-// values here come from a small generator of the test's own, which gives the
-// same value for the same type every time, as Go's does.
+// The arguments come from testing/quick, as in Go's test, in memory of the
+// test (context.temp).
 func TestReflectCallABI(t *testing.T) {
+	r := rand.New(rand.NewSource(genValueRandSeed, context.temp))
 	for _, f := range abiCallTestCases {
 		fn := reflect.ValueOf(f)
 		t.Run(fn.Type().String(), func(t *testing.T) {
@@ -478,7 +482,7 @@ func TestReflectCallABI(t *testing.T) {
 			}
 			args, _ := make([]reflect.Value, typ.NumIn(), context.temp)
 			for j := range args {
-				args[j] = genValue(typ.In(j))
+				args[j] = genValue(t, typ.In(j), &r)
 			}
 			results := mustCall(t, fn, args...)
 			for j := range results {
@@ -492,74 +496,18 @@ func TestReflectCallABI(t *testing.T) {
 	}
 }
 
-// genValue generates a pseudorandom reflect.Value with type typ, in the
-// memory of the test. The reflect.Value produced by this function is always
-// the same for the same type.
-func genValue(typ reflect.Type) reflect.Value {
-	v := reflect.New(typ, context.temp).Elem()
-	seed := uint64(0x9e3779b97f4a7c15)
-	fillValue(v, &seed)
-	return v
-}
-
-func nextRandom(seed *uint64) uint64 {
-	x := *seed
-	x ^= x << 13
-	x ^= x >> 7
-	x ^= x << 17
-	*seed = x
-	return x
-}
-
-var genStrings = []string{"", "a", "hello", "abcdefghijklmnopqrstuvwxyz"}
-
-// fillValue sets v, which can be set, to a value that the seed gives.
-func fillValue(v reflect.Value, seed *uint64) {
-	switch v.Kind() {
-	case reflect.Bool:
-		v.SetBool(nextRandom(seed)&1 == 1)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		v.SetInt(int64(nextRandom(seed)) >> (64 - v.Type().Bits()))
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		v.SetUint(nextRandom(seed) >> (64 - v.Type().Bits()))
-	case reflect.Float32, reflect.Float64:
-		v.SetFloat(float64(int64(nextRandom(seed))>>40) / 64)
-	case reflect.Complex64, reflect.Complex128:
-		re := float64(int64(nextRandom(seed))>>40) / 64
-		im := float64(int64(nextRandom(seed))>>40) / 64
-		v.SetComplex(complex(re, im))
-	case reflect.String:
-		v.SetString(genStrings[nextRandom(seed)%uint64(len(genStrings))])
-	case reflect.Array:
-		for i := 0; i < v.Len(); i++ {
-			fillValue(v.Index(i), seed)
-		}
-	case reflect.Struct:
-		for i := 0; i < v.NumField(); i++ {
-			fillValue(v.Field(i), seed)
-		}
-	case reflect.Slice:
-		n := int(nextRandom(seed) % 5)
-		s := reflect.MakeSlice(v.Type(), n, n, context.temp)
-		for i := 0; i < n; i++ {
-			fillValue(s.Index(i), seed)
-		}
-		v.Set(s)
-	case reflect.Pointer:
-		p := reflect.New(v.Type().Elem(), context.temp)
-		fillValue(p.Elem(), seed)
-		v.Set(p)
-	case reflect.Map:
-		m := reflect.MakeMap(v.Type(), context.temp)
-		for n := int(nextRandom(seed) % 4); n > 0; n-- {
-			k := reflect.New(v.Type().Key(), context.temp).Elem()
-			e := reflect.New(v.Type().Elem(), context.temp).Elem()
-			fillValue(k, seed)
-			fillValue(e, seed)
-			m.SetMapIndex(k, e)
-		}
-		v.Set(m)
+// genValue generates a pseudorandom reflect.Value with type t, in memory of
+// the test. The reflect.Value produced by this function is always the same
+// for the same type.
+func genValue(t *testing.T, typ reflect.Type, r *rand.Rand) reflect.Value {
+	// Re-seed and reset the PRNG because we want each value with the
+	// same type to be the same random value.
+	r.Seed(genValueRandSeed)
+	v, ok := quick.Value(typ, r, context.temp)
+	if !ok {
+		t.Fatal("failed to generate value")
 	}
+	return v
 }
 
 func TestSignalingNaNArgument(t *testing.T) {

@@ -1,0 +1,61 @@
+// A type with a Generate method that no code of the program converts to
+// quick.Generator is found through the description of the parameter of the
+// function that Check is given (step 40.6): the types of the parameters and
+// the results of a function type that is put into an interface are held with
+// it, so they have their Itabs. The values of every iteration are made in an
+// arena and given back; the number of calls is as asked.
+package main
+
+import (
+	"fmt"
+	"math/rand"
+	"mem"
+	"reflect"
+	"testing/quick"
+)
+
+// Seven is always 7.
+type Seven struct{ n int }
+
+func (Seven) Generate(r *rand.Rand, size int, a mem.Allocator = context.allocator) reflect.Value {
+	p := new(Seven, a)
+	p.n = 7
+	return reflect.ValueOf(p).Elem()
+}
+
+// Wrapper holds one inside a slice and a map.
+type Wrapper struct {
+	List []Seven
+	Map  map[string]Seven
+}
+
+func main() {
+	calls := 0
+	allSeven := func(s Seven, w Wrapper) bool {
+		calls++
+		if s.n != 7 {
+			return false
+		}
+		for _, x := range w.List {
+			if x.n != 7 {
+				return false
+			}
+		}
+		for _, x := range w.Map {
+			if x.n != 7 {
+				return false
+			}
+		}
+		return true
+	}
+	err := quick.Check(allSeven, &quick.Config{MaxCount: 250})
+	fmt.Println(err == nil, calls)
+
+	notSeven := func(s Seven) bool { return s.n != 7 }
+	err = quick.Check(notSeven, nil)
+	if err != nil {
+		in, _ := err.String("in")
+		count, _ := err.Int("count")
+		fmt.Println(err.Tag == quick.Check.CheckError, count, in)
+	}
+}

@@ -1,0 +1,2 @@
+true 250
+true 1 main.Seven{n:7}

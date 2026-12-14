@@ -1,0 +1,347 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/testing/quick/quick_test.go.
+
+package quick
+
+import (
+	"math/rand"
+	"mem"
+	"reflect"
+	"testing"
+)
+
+func fArray(a [4]byte) [4]byte { return a }
+
+type TestArrayAlias [4]byte
+
+func fArrayAlias(a TestArrayAlias) TestArrayAlias { return a }
+
+func fBool(a bool) bool { return a }
+
+type TestBoolAlias bool
+
+func fBoolAlias(a TestBoolAlias) TestBoolAlias { return a }
+
+func fFloat32(a float32) float32 { return a }
+
+type TestFloat32Alias float32
+
+func fFloat32Alias(a TestFloat32Alias) TestFloat32Alias { return a }
+
+func fFloat64(a float64) float64 { return a }
+
+type TestFloat64Alias float64
+
+func fFloat64Alias(a TestFloat64Alias) TestFloat64Alias { return a }
+
+func fComplex64(a complex64) complex64 { return a }
+
+type TestComplex64Alias complex64
+
+func fComplex64Alias(a TestComplex64Alias) TestComplex64Alias { return a }
+
+func fComplex128(a complex128) complex128 { return a }
+
+type TestComplex128Alias complex128
+
+func fComplex128Alias(a TestComplex128Alias) TestComplex128Alias { return a }
+
+func fInt16(a int16) int16 { return a }
+
+type TestInt16Alias int16
+
+func fInt16Alias(a TestInt16Alias) TestInt16Alias { return a }
+
+func fInt32(a int32) int32 { return a }
+
+type TestInt32Alias int32
+
+func fInt32Alias(a TestInt32Alias) TestInt32Alias { return a }
+
+func fInt64(a int64) int64 { return a }
+
+type TestInt64Alias int64
+
+func fInt64Alias(a TestInt64Alias) TestInt64Alias { return a }
+
+func fInt8(a int8) int8 { return a }
+
+type TestInt8Alias int8
+
+func fInt8Alias(a TestInt8Alias) TestInt8Alias { return a }
+
+func fInt(a int) int { return a }
+
+type TestIntAlias int
+
+func fIntAlias(a TestIntAlias) TestIntAlias { return a }
+
+func fMap(a map[int]int) map[int]int { return a }
+
+type TestMapAlias map[int]int
+
+func fMapAlias(a TestMapAlias) TestMapAlias { return a }
+
+func fPtr(a *int) *int {
+	if a == nil {
+		return nil
+	}
+	b := new(int, context.temp) // a copy that outlives the call: &b is no result
+	*b = *a
+	return b
+}
+
+type TestPtrAlias *int
+
+func fPtrAlias(a TestPtrAlias) TestPtrAlias { return a }
+
+func fSlice(a []byte) []byte { return a }
+
+type TestSliceAlias []byte
+
+func fSliceAlias(a TestSliceAlias) TestSliceAlias { return a }
+
+func fString(a string) string { return a }
+
+type TestStringAlias string
+
+func fStringAlias(a TestStringAlias) TestStringAlias { return a }
+
+type TestStruct struct {
+	A int
+	B string
+}
+
+func fStruct(a TestStruct) TestStruct { return a }
+
+type TestStructAlias TestStruct
+
+func fStructAlias(a TestStructAlias) TestStructAlias { return a }
+
+func fUint16(a uint16) uint16 { return a }
+
+type TestUint16Alias uint16
+
+func fUint16Alias(a TestUint16Alias) TestUint16Alias { return a }
+
+func fUint32(a uint32) uint32 { return a }
+
+type TestUint32Alias uint32
+
+func fUint32Alias(a TestUint32Alias) TestUint32Alias { return a }
+
+func fUint64(a uint64) uint64 { return a }
+
+type TestUint64Alias uint64
+
+func fUint64Alias(a TestUint64Alias) TestUint64Alias { return a }
+
+func fUint8(a uint8) uint8 { return a }
+
+type TestUint8Alias uint8
+
+func fUint8Alias(a TestUint8Alias) TestUint8Alias { return a }
+
+func fUint(a uint) uint { return a }
+
+type TestUintAlias uint
+
+func fUintAlias(a TestUintAlias) TestUintAlias { return a }
+
+func fUintptr(a uintptr) uintptr { return a }
+
+type TestUintptrAlias uintptr
+
+func fUintptrAlias(a TestUintptrAlias) TestUintptrAlias { return a }
+
+// reportError notes that a check found an error. Go passes the error to
+// Errorf, which prints its message; here the message is the route of the
+// error and its metadata (QUESTIONS 360).
+func reportError(property string, err error, t *testing.T) {
+	if err != nil {
+		t.Errorf("%s: %s", property, err.Route())
+	}
+}
+
+// TestCheckEqual is Go's list of forty-four calls as a table: the function
+// and the same function, which must agree on every input.
+func TestCheckEqual(t *testing.T) {
+	tests := []struct {
+		name string
+		f    any
+	}{
+		{"fArray", fArray},
+		{"fArrayAlias", fArrayAlias},
+		{"fBool", fBool},
+		{"fBoolAlias", fBoolAlias},
+		{"fFloat32", fFloat32},
+		{"fFloat32Alias", fFloat32Alias},
+		{"fFloat64", fFloat64},
+		{"fFloat64Alias", fFloat64Alias},
+		{"fComplex64", fComplex64},
+		{"fComplex64Alias", fComplex64Alias},
+		{"fComplex128", fComplex128},
+		{"fComplex128Alias", fComplex128Alias},
+		{"fInt16", fInt16},
+		{"fInt16Alias", fInt16Alias},
+		{"fInt32", fInt32},
+		{"fInt32Alias", fInt32Alias},
+		{"fInt64", fInt64},
+		{"fInt64Alias", fInt64Alias},
+		{"fInt8", fInt8},
+		{"fInt8Alias", fInt8Alias},
+		{"fInt", fInt},
+		{"fIntAlias", fIntAlias},
+		{"fInt32", fInt32},
+		{"fInt32Alias", fInt32Alias},
+		{"fMap", fMap},
+		{"fMapAlias", fMapAlias},
+		{"fPtr", fPtr},
+		{"fPtrAlias", fPtrAlias},
+		{"fSlice", fSlice},
+		{"fSliceAlias", fSliceAlias},
+		{"fString", fString},
+		{"fStringAlias", fStringAlias},
+		{"fStruct", fStruct},
+		{"fStructAlias", fStructAlias},
+		{"fUint16", fUint16},
+		{"fUint16Alias", fUint16Alias},
+		{"fUint32", fUint32},
+		{"fUint32Alias", fUint32Alias},
+		{"fUint64", fUint64},
+		{"fUint64Alias", fUint64Alias},
+		{"fUint8", fUint8},
+		{"fUint8Alias", fUint8Alias},
+		{"fUint", fUint},
+		{"fUintAlias", fUintAlias},
+		{"fUintptr", fUintptr},
+		{"fUintptrAlias", fUintptrAlias},
+	}
+	for _, tt := range tests {
+		err := CheckEqual(tt.f, tt.f, nil)
+		reportError(tt.name, err, t)
+	}
+}
+
+// This tests that ArbitraryValue is working by checking that all the arbitrary
+// values of type MyStruct have x = 42.
+type myStruct struct {
+	x int
+}
+
+// Generate makes the value in memory of a, as a Generator must: a value of
+// ValueOf(myStruct{x: 42}) would look at a variable of this function, which
+// is gone when it returns.
+func (m myStruct) Generate(r *rand.Rand, _ int, a mem.Allocator = context.allocator) reflect.Value {
+	p := new(myStruct, a)
+	p.x = 42
+	return reflect.ValueOf(p).Elem()
+}
+
+func myStructProperty(in myStruct) bool { return in.x == 42 }
+
+func TestCheckProperty(t *testing.T) {
+	err := Check(myStructProperty, nil)
+	reportError("myStructProperty", err, t)
+}
+
+func TestFailure(t *testing.T) {
+	f := func(x int) bool { return false }
+	err := Check(f, nil)
+	if err == nil {
+		t.Errorf("Check didn't return an error")
+	} else if err.Tag != Check.CheckError {
+		t.Errorf("Error was not a CheckError: %s", err.Route())
+	}
+
+	err = CheckEqual(fUint, fUint32, nil)
+	if err == nil {
+		t.Errorf("#1 CheckEqual didn't return an error")
+	} else if err.Tag != CheckEqual.SetupError {
+		t.Errorf("#1 Error was not a SetupError: %s", err.Route())
+	}
+
+	err = CheckEqual(func(x, y int) {}, func(x int) {}, nil)
+	if err == nil {
+		t.Errorf("#2 CheckEqual didn't return an error")
+	} else if err.Tag != CheckEqual.SetupError {
+		t.Errorf("#2 Error was not a SetupError: %s", err.Route())
+	}
+
+	err = CheckEqual(func(x int) int { return 0 }, func(x int) int32 { return 0 }, nil)
+	if err == nil {
+		t.Errorf("#3 CheckEqual didn't return an error")
+	} else if err.Tag != CheckEqual.SetupError {
+		t.Errorf("#3 Error was not a SetupError: %s", err.Route())
+	}
+}
+
+// Recursive data structures didn't terminate.
+// Issues 8818 and 11148.
+func TestRecursive(t *testing.T) {
+	type R struct {
+		Ptr      *R
+		SliceP   []*R
+		Slice    []R
+		Map      map[int]R
+		MapP     map[int]*R
+		MapR     map[*R]*R
+		SliceMap []map[int]R
+	}
+
+	f := func(r R) bool { return true }
+	_ = Check(f, nil)
+}
+
+func TestEmptyStruct(t *testing.T) {
+	f := func(struct{}) bool { return true }
+	_ = Check(f, nil)
+}
+
+type (
+	A struct{ B *B }
+	B struct{ A *A }
+)
+
+func TestMutuallyRecursive(t *testing.T) {
+	f := func(a A) bool { return true }
+	_ = Check(f, nil)
+}
+
+// Some serialization formats (e.g. encoding/pem) cannot distinguish
+// between a nil and an empty map or slice, so avoid generating the
+// zero value for these.
+func TestNonZeroSliceAndMap(t *testing.T) {
+	type Q struct {
+		M map[int]int
+		S []int
+	}
+	f := func(q Q) bool {
+		return q.M != nil && q.S != nil
+	}
+	err := Check(f, nil)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+}
+
+func TestInt64(t *testing.T) {
+	var lo, hi int64
+	f := func(x int64) bool {
+		if x < lo {
+			lo = x
+		}
+		if x > hi {
+			hi = x
+		}
+		return true
+	}
+	cfg := &Config{MaxCount: 10000}
+	_ = Check(f, cfg)
+	if uint64(lo)>>62 == 0 || uint64(hi)>>62 == 0 {
+		t.Errorf("int64 returned range %x,%x; does not look like full range", lo, hi)
+	}
+}

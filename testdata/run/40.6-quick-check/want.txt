@@ -1,0 +1,7 @@
+pass: true
+Check.CheckError 1 2, "x"
+CheckEqual.CheckEqualError 2, "x" | 2, "x" | 4, "x"
+Check.SetupError argument is not a function
+Check.SetupError function does not return a bool
+Check.SetupError cannot create arbitrary value for an argument func() 0
+CheckEqual.SetupError functions have different types

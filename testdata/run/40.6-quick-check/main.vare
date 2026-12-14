@@ -1,0 +1,55 @@
+// testing/quick (step 40.6): Check and CheckEqual with the values that Config
+// gives, so that the output is the same on every run: the tag, the route, the
+// number of the iteration and the input and outputs as %#v writes them, and
+// the setup errors.
+package main
+
+import (
+	"fmt"
+	"math/rand"
+	"mem"
+	"reflect"
+	"testing/quick"
+)
+
+// two puts 2 and "x" in the two arguments.
+func two(args []reflect.Value, r *rand.Rand, a mem.Allocator) {
+	n := new(int, a)
+	*n = 2
+	args[0] = reflect.ValueOf(n).Elem()
+	s := new(string, a)
+	*s = "x"
+	args[1] = reflect.ValueOf(s).Elem()
+}
+
+func main() {
+	cfg := &quick.Config{Values: two, MaxCount: 3}
+
+	err := quick.Check(func(n int, s string) bool { return n == 2 && s == "x" }, cfg)
+	fmt.Println("pass:", err == nil)
+
+	err = quick.Check(func(n int, s string) bool { return s != "x" }, cfg)
+	in, _ := err.String("in")
+	count, _ := err.Int("count")
+	fmt.Println(err.Route(), count, in)
+
+	err = quick.CheckEqual(
+		func(n int, s string) (int, string) { return n, s },
+		func(n int, s string) (int, string) { return n * 2, s },
+		cfg)
+	in, _ = err.String("in")
+	out1, _ := err.String("out1")
+	out2, _ := err.String("out2")
+	fmt.Println(err.Route(), in, "|", out1, "|", out2)
+
+	err = quick.Check(42, nil)
+	fmt.Println(err.Route(), err.Message)
+	err = quick.Check(func(n int) int { return n }, nil)
+	fmt.Println(err.Route(), err.Message)
+	err = quick.Check(func(f func()) bool { return true }, nil)
+	typ, _ := err.String("typ")
+	arg, _ := err.Int("arg")
+	fmt.Println(err.Route(), err.Message, typ, arg)
+	err = quick.CheckEqual(func(n int) int { return n }, func(n int) int32 { return 0 }, nil)
+	fmt.Println(err.Route(), err.Message)
+}

@@ -294,6 +294,36 @@ func count(words []string) int {
 func mark(seen map[string]bool, word string) { seen[word] = true }
 ```
 
+### M10. `reflect` is the last tool: it costs bytes, memory that you free, and it panics.
+
+Do not write `reflect` where an interface, a type parameter or a `switch x := v.(type)` does the work: those are checked when the program is compiled, and cost nothing. Use it where the types are not known when the code is written (a decoder, a template, a test helper), and know what it costs.
+
+- **Bytes.** A program that imports `reflect` is 40% to 120% larger than the same program without it (a program that prints with `fmt`: 336,920 bytes, 624,408 with `reflect.TypeOf`, 753,184 with a call by name, which keeps every exported method of every type that it puts into an interface). A program that does not import it is as it was.
+- **Ownership.** A `Value` is a view and owns nothing. What `reflect` makes is yours: `v.Interface()` of a value that is no pointer is a copy (`reflect.FreeInterface(i)`), `New`, `Zero`, `MakeSlice`, `MakeMap`, `Append`, `Convert` and `Slice` make a block (`reflect.Free(v)`, and `reflect.FreeData(v)` first for the elements), `Call` makes its results (`reflect.FreeResults(out)`), `Field` of a `Type` makes an index (`free(f.Index)`).
+- **The allocator** is the last parameter of each of them (`AppendIn` takes it first). Give a function that makes many values an arena, and free the arena once.
+- **Panics.** A wrong `Kind`, a value that cannot be set, a call with the wrong arguments: a panic with Go's text, which ends the program (there is no `recover`). Ask first: `Kind`, `CanSet`, `CanInterface`, `IsValid`, `NumIn`.
+- **No call through `reflect` in code that has to pass the safety profile** (SP-11, checked from step 31.3): the compiler cannot know what is called, and `varemara cant` cannot draw it.
+
+```vare
+type Item struct {
+	Name string
+	Qty  int
+}
+
+// WRONG: Interface() of a number is a copy from context.allocator that nobody
+// frees. The leak is found when a test runs it.
+func qtyWrong(x any) int {
+	i := reflect.ValueOf(x).FieldByName("Qty").Interface()
+	return i.(int)
+}
+
+// RIGHT: read the number from the Value; nothing is made. (And when the type
+// is known, `x.Qty` of an `Item` needs no reflect at all.)
+func qty(x any) int {
+	return int(reflect.ValueOf(x).FieldByName("Qty").Int())
+}
+```
+
 ## 4. Errors
 
 ### E1. A function lists what it can't do itself, and only that.

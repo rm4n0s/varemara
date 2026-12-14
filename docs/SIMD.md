@@ -1924,6 +1924,10 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `move` and `clearBytes` of a channel: none, tried ("Step 25.10: tried and not kept").
 
+### `testing/quick`
+
+- None (step 40.6). `sizedValue` makes the elements of one value, at most 49 of them, each by a call that draws random numbers and sets a `Value`; `Check` and `CheckEqual` call the function under test once for each iteration. Nothing is a loop over many bytes or numbers that a vector could do at once.
+
 ### `text/tabwriter`
 
 - `split`, the body of `Write`: a version for the rest of a long cell (step 25.10, the tables). The cell is copied by `append`, and `updateWidth` counts it with `utf8.RuneCount`.

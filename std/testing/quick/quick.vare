@@ -1,0 +1,440 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/testing/quick/quick.go.
+
+// Package quick implements utility functions to help with black box testing.
+//
+// The testing/quick package is frozen and is not accepting new features.
+package quick
+
+import (
+	"fmt"
+	"math"
+	"math/rand"
+	"mem"
+	"reflect"
+	"strings"
+	"time"
+)
+
+// defaultMaxCount is the number of iterations of a check whose Config has
+// neither MaxCount nor MaxCountScale. Go reads it from the flag
+// -quickchecks, which a package of this library cannot define while the
+// program starts (PORT.md).
+const defaultMaxCount = 100
+
+// arenaChunk is the size of the chunks of the memory that Check and
+// CheckEqual make the values of one iteration in.
+const arenaChunk = 32 * mem.KB
+
+// A Generator can generate random values of its own type.
+type Generator interface {
+	// Generate returns a random instance of the type on which it is a
+	// method using the size as a size hint.
+	//
+	// Allocates: everything that the value has in memory (the block of the
+	// value itself, its strings, the elements of its slices, its maps and
+	// what its pointers point to) comes from a, and the caller gives it back
+	// with a, usually by freeing an arena all at once. The value must not
+	// look at a variable of the method: it is gone when the method returns.
+	Generate(rand *rand.Rand, size int, a mem.Allocator = context.allocator) reflect.Value
+}
+
+// randFloat32 generates a random float taking the full range of a float32.
+func randFloat32(rand *rand.Rand) float32 {
+	f := rand.Float64() * math.MaxFloat32
+	if rand.Int()&1 == 1 {
+		f = -f
+	}
+	return float32(f)
+}
+
+// randFloat64 generates a random float taking the full range of a float64.
+func randFloat64(rand *rand.Rand) float64 {
+	f := rand.Float64() * math.MaxFloat64
+	if rand.Int()&1 == 1 {
+		f = -f
+	}
+	return f
+}
+
+// randInt64 returns a random int64.
+func randInt64(rand *rand.Rand) int64 {
+	return int64(rand.Uint64())
+}
+
+// complexSize is the maximum length of arbitrary values that contain other
+// values.
+const complexSize = 50
+
+// Value returns an arbitrary value of the given type.
+// If the type implements the [Generator] interface, that will be used.
+// Note: To create arbitrary values for structs, all the fields must be exported.
+//
+// Allocates: the value lies in a block of a, and so does everything that it
+// holds (strings, the elements of slices, maps, what pointers point to). There
+// is no function that gives it back piece by piece: pass an arena
+// (mem.NewArena) and free it, or reset it, when the value is no longer used.
+// A type that has no arbitrary value (a dynamic array, a function, an
+// interface, a vector, an error, ...) gives ok == false.
+func Value(t reflect.Type, rand *rand.Rand, a mem.Allocator = context.allocator) (value reflect.Value, ok bool) {
+	return sizedValue(t, rand, complexSize, a)
+}
+
+// sizedValue returns an arbitrary value of the given type. The size
+// hint is used for shrinking as a function of indirection level so
+// that recursive data structures will terminate.
+func sizedValue(t reflect.Type, rand *rand.Rand, size int, a mem.Allocator) (value reflect.Value, ok bool) {
+	zero := reflect.Zero(t, a)
+	m, isGenerator := reflect.TypeAssert[Generator](zero)
+	if isGenerator {
+		v := m.Generate(rand, size, a)
+		reflect.Free(zero, a)
+		return v, true
+	}
+	reflect.Free(zero, a)
+
+	// reflect.New(t) is a pointer to t, a type that the program has for a
+	// pointer to a type that is no pointer, and for one more level when it
+	// reaches PtrOf; a pointer to a pointer is the last (PORT.md).
+	if t.Kind() == reflect.Pointer && t.Elem().Kind() == reflect.Pointer {
+		return reflect.Value{}, false
+	}
+	v := reflect.New(t, a).Elem()
+	switch concrete := t; concrete.Kind() {
+	case reflect.Bool:
+		v.SetBool(rand.Int()&1 == 0)
+	case reflect.Float32:
+		v.SetFloat(float64(randFloat32(rand)))
+	case reflect.Float64:
+		v.SetFloat(randFloat64(rand))
+	case reflect.Complex64:
+		v.SetComplex(complex(float64(randFloat32(rand)), float64(randFloat32(rand))))
+	case reflect.Complex128:
+		v.SetComplex(complex(randFloat64(rand), randFloat64(rand)))
+	case reflect.Int16:
+		v.SetInt(randInt64(rand))
+	case reflect.Int32:
+		v.SetInt(randInt64(rand))
+	case reflect.Int64:
+		v.SetInt(randInt64(rand))
+	case reflect.Int8:
+		v.SetInt(randInt64(rand))
+	case reflect.Int:
+		v.SetInt(randInt64(rand))
+	case reflect.Uint16:
+		v.SetUint(uint64(randInt64(rand)))
+	case reflect.Uint32:
+		v.SetUint(uint64(randInt64(rand)))
+	case reflect.Uint64:
+		v.SetUint(uint64(randInt64(rand)))
+	case reflect.Uint8:
+		v.SetUint(uint64(randInt64(rand)))
+	case reflect.Uint:
+		v.SetUint(uint64(randInt64(rand)))
+	case reflect.Uintptr:
+		v.SetUint(uint64(randInt64(rand)))
+	case reflect.Map:
+		numElems := rand.Intn(size)
+		v.Set(reflect.MakeMap(concrete, a))
+		for i := 0; i < numElems; i++ {
+			key, ok1 := sizedValue(concrete.Key(), rand, size, a)
+			value, ok2 := sizedValue(concrete.Elem(), rand, size, a)
+			if !ok1 || !ok2 {
+				return reflect.Value{}, false
+			}
+			v.SetMapIndex(key, value)
+		}
+	case reflect.Pointer:
+		if rand.Intn(size) == 0 {
+			v.SetZero() // Generate nil pointer.
+		} else {
+			elem, ok := sizedValue(concrete.Elem(), rand, size, a)
+			if !ok {
+				return reflect.Value{}, false
+			}
+			v.Set(reflect.New(concrete.Elem(), a))
+			v.Elem().Set(elem)
+		}
+	case reflect.Slice:
+		numElems := rand.Intn(size)
+		sizeLeft := size - numElems
+		header := reflect.MakeSlice(concrete, numElems, numElems, a)
+		v.Set(header)
+		reflect.Free(header, a) // v has the slice; its elements are the caller's
+		for i := 0; i < numElems; i++ {
+			elem, ok := sizedValue(concrete.Elem(), rand, sizeLeft, a)
+			if !ok {
+				return reflect.Value{}, false
+			}
+			v.Index(i).Set(elem)
+		}
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			elem, ok := sizedValue(concrete.Elem(), rand, size, a)
+			if !ok {
+				return reflect.Value{}, false
+			}
+			v.Index(i).Set(elem)
+		}
+	case reflect.String:
+		numChars := rand.Intn(complexSize)
+		codePoints := make([]rune, numChars, a)
+		for i := 0; i < numChars; i++ {
+			codePoints[i] = rune(rand.Intn(0x10ffff))
+		}
+		v.SetString(strings.FromRunes(codePoints, a))
+		free(codePoints, a)
+	case reflect.Struct:
+		n := v.NumField()
+		// Divide sizeLeft evenly among the struct fields.
+		sizeLeft := size
+		if n > sizeLeft {
+			sizeLeft = 1
+		} else if n > 0 {
+			sizeLeft /= n
+		}
+		for i := 0; i < n; i++ {
+			field := concrete.Field(i, a)
+			fieldType := field.Type
+			free(field.Index, a)
+			elem, ok := sizedValue(fieldType, rand, sizeLeft, a)
+			if !ok {
+				return reflect.Value{}, false
+			}
+			v.Field(i).Set(elem)
+		}
+	default:
+		return reflect.Value{}, false
+	}
+
+	return v, true
+}
+
+// A Config structure contains options for running a test.
+type Config struct {
+	// MaxCount sets the maximum number of iterations.
+	// If zero, MaxCountScale is used.
+	MaxCount int
+	// MaxCountScale is a non-negative scale factor applied to the
+	// default maximum.
+	// A count of zero implies the default, which is 100.
+	MaxCountScale float64
+	// Rand specifies a source of random numbers.
+	// If nil, a default pseudo-random source will be used.
+	Rand *rand.Rand
+	// Values specifies a function to generate a slice of
+	// arbitrary reflect.Values that are congruent with the
+	// arguments to the function being tested.
+	// If nil, the top-level Value function is used to generate them.
+	// The values lie in memory of the allocator that the function is
+	// given, which a check frees after each iteration.
+	Values func([]reflect.Value, *rand.Rand, mem.Allocator)
+}
+
+// getMaxCount returns the maximum number of iterations to run for a given
+// Config.
+func (c *Config) getMaxCount() (maxCount int) {
+	maxCount = c.MaxCount
+	if maxCount == 0 {
+		if c.MaxCountScale != 0 {
+			maxCount = int(c.MaxCountScale * float64(defaultMaxCount))
+		} else {
+			maxCount = defaultMaxCount
+		}
+	}
+
+	return
+}
+
+// Check looks for an input to f, any function that returns bool,
+// such that f returns false. It calls f repeatedly, with arbitrary
+// values for each argument. If f returns false on a given input,
+// Check fails with the tag CheckError, whose metadata has the number of the
+// iteration (count) and the input (in) as text, each value written as %#v
+// writes it.
+// For example:
+//
+//	func TestOddMultipleOfThree(t *testing.T) {
+//		f := func(x int) bool {
+//			y := OddMultipleOfThree(x)
+//			return y%2 == 1 && y%3 == 0
+//		}
+//		if err := quick.Check(f, nil); err != nil {
+//			t.Error(err.Route())
+//		}
+//	}
+//
+// It fails with the tag SetupError when f is no function, does not return
+// one bool, or has a parameter of a type that has no arbitrary value. The
+// values of each iteration are made in an arena of the allocator of the
+// context and given back before the next iteration, so f must not keep
+// what it is given.
+func Check(f any, config *Config) cant SetupError, CheckError {
+	var none Config
+	if config == nil {
+		config = &none
+	}
+
+	fVal, fType, ok := functionAndType(f)
+	if !ok {
+		fail SetupError("argument is not a function")
+	}
+
+	if fType.NumOut() != 1 {
+		fail SetupError("function does not return one value")
+	}
+	if fType.Out(0).Kind() != reflect.Bool {
+		fail SetupError("function does not return a bool")
+	}
+
+	arguments := make([]reflect.Value, fType.NumIn(), context.allocator)
+	defer free(arguments, context.allocator)
+	var own rand.Rand
+	rnd := config.Rand
+	if rnd == nil {
+		own = rand.New(rand.NewSource(time.Now().UnixNano()))
+		rnd = &own
+	}
+	defer own.Free() // nothing, when the Config has a Rand
+	maxCount := config.getMaxCount()
+
+	arena := mem.NewArena(arenaChunk)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	al := arena.Allocator()
+
+	for i := 0; i < maxCount; i++ {
+		arena.Reset()
+		if j := arbitraryValues(arguments, fType, config, rnd, al); j >= 0 {
+			fail SetupError("cannot create arbitrary value for an argument", typ: fType.In(j).String(), arg: j)
+		}
+
+		out := try fVal.Call(arguments, al)
+		if !out[0].Bool() {
+			fail CheckError("failed on input", count: i+1, in: toString(toInterfaces(arguments, al), al))
+		}
+	}
+
+	return
+}
+
+// CheckEqual looks for an input on which f and g return different results.
+// It calls f and g repeatedly with arbitrary values for each argument.
+// If f and g return different answers, CheckEqual fails with the tag
+// CheckEqualError, whose metadata has the number of the iteration (count),
+// the input (in) and the two outputs (out1 and out2), each as text.
+// It fails with the tag SetupError when f or g is no function, or when they
+// have different types.
+func CheckEqual(f, g any, config *Config) cant SetupError, CheckEqualError {
+	var none Config
+	if config == nil {
+		config = &none
+	}
+
+	x, xType, ok := functionAndType(f)
+	if !ok {
+		fail SetupError("f is not a function")
+	}
+	y, yType, ok := functionAndType(g)
+	if !ok {
+		fail SetupError("g is not a function")
+	}
+
+	if xType != yType {
+		fail SetupError("functions have different types")
+	}
+
+	arguments := make([]reflect.Value, xType.NumIn(), context.allocator)
+	defer free(arguments, context.allocator)
+	var own rand.Rand
+	rnd := config.Rand
+	if rnd == nil {
+		own = rand.New(rand.NewSource(time.Now().UnixNano()))
+		rnd = &own
+	}
+	defer own.Free() // nothing, when the Config has a Rand
+	maxCount := config.getMaxCount()
+
+	arena := mem.NewArena(arenaChunk)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	al := arena.Allocator()
+
+	for i := 0; i < maxCount; i++ {
+		arena.Reset()
+		if j := arbitraryValues(arguments, xType, config, rnd, al); j >= 0 {
+			fail SetupError("cannot create arbitrary value for an argument", typ: xType.In(j).String(), arg: j)
+		}
+
+		xResults := try x.Call(arguments, al)
+		yResults := try y.Call(arguments, al)
+		xOut := toInterfaces(xResults, al)
+		yOut := toInterfaces(yResults, al)
+
+		if !reflect.DeepEqual(xOut, yOut) {
+			fail CheckEqualError("failed on input",
+				count: i+1,
+				in:    toString(toInterfaces(arguments, al), al),
+				out1:  toString(xOut, al),
+				out2:  toString(yOut, al))
+		}
+	}
+
+	return
+}
+
+// arbitraryValues writes Values to args such that args contains Values
+// suitable for calling f, in memory of a. It returns -1, or the index of
+// the argument that has no arbitrary value (Go's SetupError).
+func arbitraryValues(args []reflect.Value, f reflect.Type, config *Config, rand *rand.Rand, a mem.Allocator) int {
+	if config.Values != nil {
+		config.Values(args, rand, a)
+		return -1
+	}
+
+	for j := 0; j < len(args); j++ {
+		var ok bool
+		args[j], ok = Value(f.In(j), rand, a)
+		if !ok {
+			return j
+		}
+	}
+
+	return -1
+}
+
+func functionAndType(f any) (v reflect.Value, t reflect.Type, ok bool) {
+	v = reflect.ValueOf(f)
+	ok = v.Kind() == reflect.Func
+	if !ok {
+		return
+	}
+	t = v.Type()
+	return
+}
+
+// toInterfaces returns the values as interfaces: copies in memory of a.
+func toInterfaces(values []reflect.Value, a mem.Allocator) []any {
+	ret := make([]any, len(values), a)
+	for i, v := range values {
+		ret[i] = v.Interface(a)
+	}
+	return ret
+}
+
+// toString writes the interfaces as %#v does, with ", " between them, in
+// memory of a.
+func toString(interfaces []any, a mem.Allocator) string {
+	s := make([]string, len(interfaces), a)
+	for i, v := range interfaces {
+		s[i] = fmt.SprintfIn(a, "%#v", v)
+	}
+	return strings.Join(s, ", ", a)
+}

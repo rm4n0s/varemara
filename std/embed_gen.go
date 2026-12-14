@@ -156,6 +156,7 @@ import "embed"
 //go:embed sync/atomic/doc.vare sync/atomic/doc_64.vare sync/atomic/type.vare
 //go:embed testing/benchmark.vare testing/format.vare testing/leak.vare testing/ledger.vare testing/match.vare testing/testing.vare
 //go:embed testing/fstest/mapfs.vare testing/fstest/reader.vare testing/fstest/testfs.vare
+//go:embed testing/quick/quick.vare
 //go:embed testing/simdtest/simdtest.vare
 //go:embed testing/slogtest/slogtest.vare
 //go:embed text/tabwriter/simd.vare text/tabwriter/tabwriter.vare
