@@ -53,7 +53,8 @@ func (l *cantLock) String() string {
 // name is written again where it is, and a new part stands in front of the
 // first part with a name that is greater, as the bytes of the names are
 // ordered. The other parts are not touched, but for an empty line that the
-// part before a new one is given when it has none.
+// part before a new one is given when it has none, and the newline that
+// the comment at the start is given when it has none.
 func (l *cantLock) set(name, tree string) {
 	part := lockPart{name: name, tree: tree, raw: "== " + name + "\n" + tree + "\n\n"}
 	at := len(l.parts)
@@ -65,6 +66,9 @@ func (l *cantLock) set(name, tree string) {
 		if p.name > name && at == len(l.parts) {
 			at = i
 		}
+	}
+	if at == 0 && l.header != "" && !strings.HasSuffix(l.header, "\n") {
+		l.header += "\n"
 	}
 	if at > 0 {
 		prev := &l.parts[at-1]

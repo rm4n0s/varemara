@@ -201,6 +201,7 @@ func TestCantLockCommands(t *testing.T) {
 			lockComment + part("Open", openV1) + part("Save", saveV1) + part("Zed", "Zed\n└── [Z]")},
 		{"-lock replaces a part, and the others stay as they are", 2, lockComment + "== Open\n" + openV1 + "\n\n\n" + part("Save", saveV1), []string{"-lock", "DIR", "Save"}, 0, "",
 			lockComment + "== Open\n" + openV1 + "\n\n\n" + part("Save", saveV2)},
+		{"-lock into a header that has no newline", 1, "# my locks", []string{"-lock", "DIR", "Save"}, 0, "", "# my locks\n" + part("Save", saveV1)},
 		{"-lock and then -check", 2, both, []string{"-lock", "DIR", "Save"}, 0, "", lockComment + part("Open", openV1) + part("Save", saveV2)},
 		{"-lock -all writes every part again", 2, both, []string{"-lock", "-all", "DIR"}, 0, "", lockComment + part("Open", openV2) + part("Save", saveV2)},
 		{"-lock -all in the current directory", 2, both, []string{"-lock", "-all"}, 0, "", lockComment + part("Open", openV2) + part("Save", saveV2)},
@@ -242,6 +243,26 @@ func TestCantLockCommands(t *testing.T) {
 				t.Errorf("cant.lock:\n%q\nwant:\n%q", got, tt.wantLock)
 			}
 		})
+	}
+}
+
+// TestCantLockHeaderWithoutNewline: a lock made into a file whose comment
+// has no newline at its end reads back, and the check passes.
+func TestCantLockHeaderWithoutNewline(t *testing.T) {
+	dir := lockProgram(t, 1)
+	if err := os.WriteFile(filepath.Join(dir, cantLockFile), []byte("# my locks"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"cant", "-lock", dir, "Save"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("-lock: exit code %d, stderr:\n%s", code, stderr.String())
+	}
+	lock, err := readCantLock(dir)
+	if err != nil || lock == nil || len(lock.parts) != 1 || lock.parts[0].name != "Save" {
+		t.Fatalf("read back: %+v, %v", lock, err)
+	}
+	if code := run([]string{"cant", "-check", dir}, &stdout, &stderr); code != 0 || stdout.Len() != 0 {
+		t.Errorf("-check: exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())
 	}
 }
 
