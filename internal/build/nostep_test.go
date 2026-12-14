@@ -256,7 +256,7 @@ func TestNoStepGrows(t *testing.T) {
 		t.Errorf("the tree:\n%s\nwant:\n%s", got, want)
 	}
 	list, end := g.GrowsRoutes(nodes[0], 100)
-	if got := strings.Join(list, " "); got != "noted.Noted" || end != routes.RoutesComplete {
+	if got := strings.Join(list, " "); got != "noted.Noted" || end != routes.Complete {
 		t.Errorf("the routes: %s (end: %v), want noted.Noted", got, end)
 	}
 }

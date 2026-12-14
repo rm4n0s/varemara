@@ -84,9 +84,9 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 	if *asRoutes {
 		list, end := g.Routes(found[0], *limit)
 		switch end {
-		case routes.RoutesTooMany:
+		case routes.TooMany:
 			return exitError, errors.New(tagCantTooManyRoutes, "the function has more routes to a tag than the limit (name a function lower down, or draw the tree, which shows each function once, or raise -limit)", "function", name, "limit", *limit)
-		case routes.RoutesTooLong:
+		case routes.TooLong:
 			return exitError, errors.New(tagCantSearchTooLong, "the search for the routes of the function took more steps than the limit allows, which a function whose calls come back to each other needs also when it has few routes (name a function lower down, or raise -limit)", "function", name, "limit", *limit)
 		}
 		out = strings.Join(list, "\n")

@@ -219,13 +219,13 @@ func TestRoutesLimit(t *testing.T) {
 		name    string
 		limit   int
 		wantLen int
-		wantEnd routes.RoutesEnd
+		wantEnd routes.End
 	}{
-		{"every route", all, all, routes.RoutesComplete},
-		{"one route too many", all - 1, all - 1, routes.RoutesTooMany},
-		{"a hundred", 100, 100, routes.RoutesTooMany},
-		{"one", 1, 1, routes.RoutesTooMany},
-		{"a limit that no number holds", math.MaxInt, all, routes.RoutesComplete},
+		{"every route", all, all, routes.Complete},
+		{"one route too many", all - 1, all - 1, routes.TooMany},
+		{"a hundred", 100, 100, routes.TooMany},
+		{"one", 1, 1, routes.TooMany},
+		{"a limit that no number holds", math.MaxInt, all, routes.Complete},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, end := g.Routes(root, tt.limit)
@@ -301,13 +301,13 @@ func TestGrowsRoutesLimit(t *testing.T) {
 		name    string
 		limit   int
 		wantLen int
-		wantEnd routes.RoutesEnd
+		wantEnd routes.End
 	}{
-		{"every route", all, all, routes.RoutesComplete},
-		{"one route too many", all - 1, all - 1, routes.RoutesTooMany},
-		{"a hundred", 100, 100, routes.RoutesTooMany},
-		{"one", 1, 1, routes.RoutesTooMany},
-		{"a limit that no number holds", math.MaxInt, all, routes.RoutesComplete},
+		{"every route", all, all, routes.Complete},
+		{"one route too many", all - 1, all - 1, routes.TooMany},
+		{"a hundred", 100, 100, routes.TooMany},
+		{"one", 1, 1, routes.TooMany},
+		{"a limit that no number holds", math.MaxInt, all, routes.Complete},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -374,19 +374,19 @@ func TestRoutesSearchEnds(t *testing.T) {
 				t.Fatalf("%d diagnostics", diags.Len())
 			}
 			root := find(t, g, "World.Run")
-			routesOf := func(limit int) ([]string, routes.RoutesEnd) {
+			routesOf := func(limit int) ([]string, routes.End) {
 				if what == "grows" {
 					return g.GrowsRoutes(root, limit)
 				}
 				return g.Routes(root, limit)
 			}
 			got, end := routesOf(10)
-			if end != routes.RoutesTooLong {
-				t.Errorf("limit 10: the end is %v with %d routes, want RoutesTooLong", end, len(got))
+			if end != routes.TooLong {
+				t.Errorf("limit 10: the end is %v with %d routes, want TooLong", end, len(got))
 			}
 			got, end = routesOf(10000)
-			if end != routes.RoutesComplete || len(got) != 1 {
-				t.Errorf("limit 10000: the end is %v with %d routes %q, want RoutesComplete and one", end, len(got), got)
+			if end != routes.Complete || len(got) != 1 {
+				t.Errorf("limit 10000: the end is %v with %d routes %q, want Complete and one", end, len(got), got)
 			}
 		})
 	}
