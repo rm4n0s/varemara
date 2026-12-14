@@ -73,9 +73,11 @@ func (v Value) MapIndex(key Value) Value {
 // It panics if v's Kind is not [Map].
 // It returns an empty slice if v represents a nil map.
 //
-// Allocates: the slice is one block of a, which the caller frees with
-// free(keys, a). The keys are views of the entries of the map: good until the
-// map changes.
+// Allocates: the slice and the keys are one block of a, which the caller
+// frees with free(keys, a). The keys are copies (of the bytes of each key: a
+// string key shares its text with the map), good after the map changes: the
+// idiom of Go, to walk MapKeys() and add entries to the map, is no use of a
+// block that the map has given back when it grew (M40 review, finding 13).
 func (v Value) MapKeys(a mem.Allocator = context.allocator) []Value {
 	v.mustBe(Map, "reflect.Value.MapKeys")
 	shape := v.mapShape()
@@ -85,7 +87,19 @@ func (v Value) MapKeys(a mem.Allocator = context.allocator) []Value {
 
 	m := v.pointer()
 	n := runtime.MapLen(m)
-	keys := make([]Value, n, a)
+	var keys []Value
+	var copies unsafe.Pointer // the room for the copies of the keys, behind the Values in the block
+	if n == 0 {
+		keys = make([]Value, 0, a)
+	} else {
+		// One block: the Values, and then the keys, each at a multiple of
+		// its alignment.
+		head := (uintptr(n)*unsafe.Sizeof(Value{}) + keyType.Align - 1) / keyType.Align * keyType.Align
+		p := alloc(a, head+uintptr(n)*keyType.Size, maxAlign(keyType.Align))
+		h := sliceHeader{data: p, len: n, cap: n}
+		keys = *(*[]Value)(unsafe.Pointer(&h))
+		copies = unsafe.Add(p, head)
+	}
 	var it runtime.MapIter
 	i := 0
 	for i < n {
@@ -95,7 +109,9 @@ func (v Value) MapKeys(a mem.Allocator = context.allocator) []Value {
 			// called MapLen above.
 			break
 		}
-		keys[i] = Value{toRType(keyType), key, fl}
+		at := unsafe.Add(copies, uintptr(i)*keyType.Size)
+		mem.Copy(at, key, keyType.Size)
+		keys[i] = Value{toRType(keyType), at, fl}
 		i++
 	}
 	return keys[:i]

@@ -3088,3 +3088,56 @@ func TestDeepEqualNilError(t *testing.T) {
 		t.Errorf("a nil error equals a nil pointer or 0, or a nil pointer equals nil")
 	}
 }
+
+// MapKeys gives copies of the keys: the idiom of Go, to walk MapKeys() and add
+// entries to the map, reads keys after the map has grown and given back the
+// block that its entries were in, which an allocator that wipes what it takes
+// back shows (M40 review, finding 13).
+func TestMapKeysAreCopies(t *testing.T) {
+	context.allocator = context.temp
+	tracking := mem.NewTracking(&wiping{mem.Heap()}, false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	m := make(map[int]int, a)
+	for i := 0; i < 4; i++ {
+		m[i] = i * 10
+	}
+	v := reflect.ValueOf(m)
+	keys := v.MapKeys(a)
+	before := tracking.Live()
+	for _, k := range keys {
+		for j := 0; j < 40; j++ {
+			v.SetMapIndex(reflect.ValueOf(int(k.Int())*1000+100+j), reflect.ValueOf(j))
+		}
+	}
+	sum := 0
+	for _, k := range keys {
+		sum += int(k.Int())
+	}
+	if len(keys) != 4 || sum != 0+1+2+3 || len(m) != 4+4*40 {
+		t.Errorf("after the map grew: %d keys, their sum is %d, the map has %d entries", len(keys), sum, len(m))
+	}
+	free(keys, a)
+	// The keys are a block with the slice: it is the one that was made first.
+	if tracking.Live() == before {
+		t.Errorf("the map grew and the keys did not stand in its blocks")
+	}
+	free(m)
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks left", tracking.Live())
+	}
+
+	// Keys that are strings, structs and an array: copies of the bytes.
+	ms := make(map[string][2]int64, a)
+	ms["a"], ms["b"] = [2]int64{1, 2}, [2]int64{3, 4}
+	ks := reflect.ValueOf(ms).MapKeys(a)
+	reflect.ValueOf(ms).SetMapIndex(reflect.ValueOf("c"), reflect.ValueOf([2]int64{5, 6}))
+	if len(ks) != 2 || ks[0].String() != "a" || ks[1].String() != "b" {
+		t.Errorf("string keys: %d, %v", len(ks), ks)
+	}
+	free(ks, a)
+	free(ms)
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks left", tracking.Live())
+	}
+}
