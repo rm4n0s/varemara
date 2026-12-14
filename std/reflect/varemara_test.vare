@@ -3003,3 +3003,32 @@ func TestPackedFieldsAreCopied(t *testing.T) {
 		t.Errorf("the packed struct as a whole has an address")
 	}
 }
+
+// DeepEqual of a nil error and nil is true, as in Go, where a nil error that
+// is put into an any is a nil any: the nil error of this language is an
+// interface that holds the type error and nothing else (SPEC §21), which
+// ValueOf takes as the zero Value (M40 review, finding 10).
+func TestDeepEqualNilError(t *testing.T) {
+	var e error
+	var p *int
+	// The arguments are made at the call, as an error that goes into an any
+	// there (a table of values of the type any makes a plain nil of it).
+	if !reflect.DeepEqual(error(nil), nil) {
+		t.Errorf("DeepEqual(error(nil), nil) is false")
+	}
+	if !reflect.DeepEqual(nil, error(nil)) {
+		t.Errorf("DeepEqual(nil, error(nil)) is false")
+	}
+	if !reflect.DeepEqual(e, nil) || !reflect.DeepEqual(nil, e) {
+		t.Errorf("DeepEqual of a nil error variable and nil is false")
+	}
+	if !reflect.DeepEqual(e, error(nil)) {
+		t.Errorf("DeepEqual of two nil errors is false")
+	}
+	if !reflect.DeepEqual(nil, nil) {
+		t.Errorf("DeepEqual(nil, nil) is false")
+	}
+	if reflect.DeepEqual(e, p) || reflect.DeepEqual(p, nil) || reflect.DeepEqual(e, 0) {
+		t.Errorf("a nil error equals a nil pointer or 0, or a nil pointer equals nil")
+	}
+}

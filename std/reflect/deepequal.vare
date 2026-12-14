@@ -269,15 +269,13 @@ func deepPtrval(v Value) unsafe.Pointer {
 // slices and the like allocates nothing, a large graph allocates in
 // proportion to the pairs that it visits, and none leaves a block behind.
 func DeepEqual(x, y any) bool {
-	if x == nil || y == nil {
-		return x == y
-	}
 	v1 := ValueOf(x)
 	v2 := ValueOf(y)
 	if !v1.IsValid() || !v2.IsValid() {
-		// A nil error that is put into an interface holds the type error and
-		// nothing else (SPEC §21), and ValueOf gives the zero Value for it,
-		// as Go does for a nil interface.
+		// A nil interface and a nil error that is put into an interface (it
+		// holds the type error and nothing else, SPEC §21) are both the zero
+		// Value, as in Go, where a nil error put into an any is a nil any:
+		// DeepEqual(error(nil), nil) is true.
 		return v1.IsValid() == v2.IsValid()
 	}
 	if v1.Type() != v2.Type() {
