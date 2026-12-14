@@ -1,0 +1,12 @@
+// The methods that bufio.ReadWriter had of its own, which forwarded to its Reader and
+// its Writer, are the Reader's and the Writer's since step 38.4 (SPEC §24.3), so the
+// step of a route is theirs: a route that named ReadWriter.ReadByte names
+// Reader.ReadByte, and the old name is no route (RELEASES.md, 0.6.4).
+package p
+
+import "bufio"
+
+func ask(err error) {
+	_ = err.HasRoute(bufio.ReadWriter.ReadByte) // ERROR "cannot use bufio.ReadWriter.ReadByte"
+	_ = err.HasRoute(bufio.Reader.ReadByte)
+}

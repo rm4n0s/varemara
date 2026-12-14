@@ -1,0 +1,40 @@
+// The route of an error from a method that a type has through an embedded field
+// (SPEC §24.3, release 0.6.4): before step 38.4 bufio.ReadWriter had a method
+// ReadByte of its own that called the one of its Reader, and the route of an
+// error was read->ReadWriter.ReadByte->Reader.ReadByte->... Now the method is the
+// Reader's, and the step of the outer type is gone: read->Reader.ReadByte->...
+// A program that asked err.HasRoute(Reader.ReadByte) is true before and after; one
+// that asked for ReadWriter.ReadByte is a diagnostic now (testdata/errors/
+// 38.4-forwarding-routes.vare). Same for the other types that RELEASES.md lists.
+package main
+
+import (
+	"bufio"
+	"io"
+)
+
+// broken is a reader that always fails with its own tag.
+type broken struct{}
+
+func (broken) Read(p []byte) int cant Gone {
+	fail Gone("the disk is gone")
+}
+
+func read(rw bufio.ReadWriter) byte cant {
+	return try rw.ReadByte()
+}
+
+func main() {
+	var in broken
+	r := bufio.NewReader(&in)
+	defer r.Free()
+	w := bufio.NewWriter(io.Discard)
+	defer w.Free()
+	rw := bufio.NewReadWriter(&r, &w)
+
+	_, err := read(rw)
+	println(err)
+	println("Reader.ReadByte:", err.HasRoute(read->Reader.ReadByte))
+	println("tag Gone:", err.Tag == broken.Read.Gone)
+	println("step Reader.ReadByte:", err.HasRoute(bufio.Reader.ReadByte))
+}

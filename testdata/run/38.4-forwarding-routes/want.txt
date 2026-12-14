@@ -1,0 +1,4 @@
+read->Reader.ReadByte->Reader.fill->broken.Read.Gone: the disk is gone
+Reader.ReadByte: true
+tag Gone: true
+step Reader.ReadByte: true
