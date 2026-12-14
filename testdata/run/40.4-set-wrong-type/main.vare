@@ -1,0 +1,23 @@
+// A value is assigned to a variable only when its type is assignable: Set of
+// a string to an int panics with Go's text (step 40.4, SPEC §24.6).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Celsius float64
+
+func main() {
+	var n int
+	var c Celsius
+	v := reflect.ValueOf(&n).Elem()
+	v.Set(reflect.ValueOf(5))
+	fmt.Println(n)
+	w := reflect.ValueOf(&c).Elem()
+	w.Set(reflect.ValueOf(Celsius(36.6)))
+	fmt.Println(c)
+	v.Set(reflect.ValueOf("five"))
+	fmt.Println("not reached")
+}

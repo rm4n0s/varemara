@@ -1,0 +1,2 @@
+panic: reflect: reflect.Value.SetInt using unaddressable value
+route: main->Value.SetInt->flag.mustBeAssignable

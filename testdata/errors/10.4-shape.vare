@@ -28,6 +28,9 @@ func words(v any, m map[string]int) {
 	_ = runtime.MapLen(unsafe.Pointer(&m))     // ERROR "runtime.MapLen is for the standard library"
 	_ = runtime.ZeroBlock()                    // ERROR "runtime.ZeroBlock is for the standard library"
 	_ = runtime.MapGet(nil, nil, nil)          // ERROR "runtime.MapGet is for the standard library"
+	runtime.MapDelete(nil, nil, nil)           // ERROR "runtime.MapDelete is for the standard library"
+	runtime.MapClear(nil, nil)                 // ERROR "runtime.MapClear is for the standard library"
+	_, _ = runtime.MapCurrent(nil, nil, &it)   // ERROR "runtime.MapCurrent is for the standard library"
 	_ = it
 }
 
@@ -35,7 +38,9 @@ func words(v any, m map[string]int) {
 func reflected(t *runtime.Type) {
 	_ = runtime.ReflOf(t)           // ERROR "runtime.ReflOf is for the standard library"
 	var m runtime.ReflMethod        // ERROR "runtime.ReflMethod is for the standard library"
+	_ = runtime.PtrOf(t) // ERROR "runtime.PtrOf is for the standard library"
 	_ = runtime.MethodFunc(&m)      // ERROR "runtime.MethodFunc is for the standard library"
+	_ = runtime.PtrOf(t)            // ERROR "runtime.PtrOf is for the standard library"
 	var r *runtime.Refl             // ERROR "runtime.Refl is for the standard library"
 	var f runtime.ReflField         // ERROR "runtime.ReflField is for the standard library"
 	var g *runtime.ReflFunc         // ERROR "runtime.ReflFunc is for the standard library"

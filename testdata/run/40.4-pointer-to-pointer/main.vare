@@ -1,0 +1,24 @@
+// A program cannot make a type while it runs (SPEC §24.6): the description of
+// a pointer to a pointer to a pointer is not there, so New of such a type
+// panics, where Go makes the type. A pointer to a pointer that the program has
+// is New's to make. Varemara's own difference, with its own text.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	var pp **int
+	t := reflect.TypeOf(pp) // **int
+	fmt.Println(t)
+	p := reflect.New(t.Elem()) // *int: a pointer to a pointer
+	fmt.Println(p.Type())
+	n := 7
+	p.Elem().Set(reflect.ValueOf(&n))
+	fmt.Println(*p.Interface().(**int) == &n)
+	reflect.Free(p)
+	reflect.New(t)
+	fmt.Println("not reached")
+}

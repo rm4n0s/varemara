@@ -1,0 +1,132 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/set_test.go (the tests of
+// the implicit conversions of SetMapIndex, Set and Append: PORT.md lists
+// the others).
+
+package reflect_test
+
+import (
+	"bytes"
+	"io"
+	"reflect"
+	"testing"
+	"unsafe"
+)
+
+// TestImplicitMapConversion: the conversion of channel directions, which
+// Go tests as #6, is left out (there is no channel type).
+func TestImplicitMapConversion(t *testing.T) {
+	context.allocator = context.temp
+	// Test implicit conversions in MapIndex and SetMapIndex.
+	{
+		// direct
+		m := make(map[int]int)
+		mv := reflect.ValueOf(m)
+		mv.SetMapIndex(reflect.ValueOf(1), reflect.ValueOf(2))
+		x, ok := m[1]
+		if x != 2 {
+			t.Errorf("#1 after SetMapIndex(1,2): %d, %t (map=%v)", x, ok, m)
+		}
+		if n := mv.MapIndex(reflect.ValueOf(1)).Interface(context.temp).(int); n != 2 {
+			t.Errorf("#1 MapIndex(1) = %d", n)
+		}
+	}
+	{
+		// convert interface key
+		m := make(map[any]int)
+		mv := reflect.ValueOf(m)
+		mv.SetMapIndex(reflect.ValueOf(1), reflect.ValueOf(2))
+		x, ok := m[1]
+		if x != 2 {
+			t.Errorf("#2 after SetMapIndex(1,2): %d, %t (map=%v)", x, ok, m)
+		}
+		if n := mv.MapIndex(reflect.ValueOf(1)).Interface(context.temp).(int); n != 2 {
+			t.Errorf("#2 MapIndex(1) = %d", n)
+		}
+	}
+	{
+		// convert interface value
+		m := make(map[int]any)
+		mv := reflect.ValueOf(m)
+		mv.SetMapIndex(reflect.ValueOf(1), reflect.ValueOf(2))
+		x, ok := m[1]
+		if x != 2 {
+			t.Errorf("#3 after SetMapIndex(1,2): %d, %t (map=%v)", x, ok, m)
+		}
+		if n := mv.MapIndex(reflect.ValueOf(1)).Interface(context.temp).(int); n != 2 {
+			t.Errorf("#3 MapIndex(1) = %d", n)
+		}
+	}
+	{
+		// convert both interface key and interface value
+		m := make(map[any]any)
+		mv := reflect.ValueOf(m)
+		mv.SetMapIndex(reflect.ValueOf(1), reflect.ValueOf(2))
+		x, ok := m[1]
+		if x != 2 {
+			t.Errorf("#4 after SetMapIndex(1,2): %d, %t (map=%v)", x, ok, m)
+		}
+		if n := mv.MapIndex(reflect.ValueOf(1)).Interface(context.temp).(int); n != 2 {
+			t.Errorf("#4 MapIndex(1) = %d", n)
+		}
+	}
+	{
+		// convert both, with non-empty interfaces
+		m := make(map[io.Reader]io.Writer)
+		mv := reflect.ValueOf(m)
+		b1 := new(bytes.Buffer)
+		b2 := new(bytes.Buffer)
+		mv.SetMapIndex(reflect.ValueOf(b1), reflect.ValueOf(b2))
+		x, ok := m[b1]
+		if x != b2 {
+			t.Errorf("#5 after SetMapIndex(b1, b2): %p (!= %p), %t (map=%v)", x, b2, ok, m)
+		}
+		if p := mv.MapIndex(reflect.ValueOf(b1)).Elem().UnsafePointer(); p != unsafe.Pointer(b2) {
+			t.Errorf("#5 MapIndex(b1) = %#x want %p", p, b2)
+		}
+	}
+	{
+		// convert identical underlying types
+		type MyBuffer bytes.Buffer
+		m := make(map[*MyBuffer]*bytes.Buffer)
+		mv := reflect.ValueOf(m)
+		b1 := new(MyBuffer)
+		b2 := new(bytes.Buffer)
+		mv.SetMapIndex(reflect.ValueOf(b1), reflect.ValueOf(b2))
+		x, ok := m[b1]
+		if x != b2 {
+			t.Errorf("#7 after SetMapIndex(b1, b2): %p (!= %p), %t (map=%v)", x, b2, ok, m)
+		}
+		if p := mv.MapIndex(reflect.ValueOf(b1)).UnsafePointer(); p != unsafe.Pointer(b2) {
+			t.Errorf("#7 MapIndex(b1) = %#x want %p", p, b2)
+		}
+	}
+}
+
+func TestImplicitSetConversion(t *testing.T) {
+	context.allocator = context.temp
+	// Assume TestImplicitMapConversion covered the basics.
+	// Just make sure conversions are being applied at all.
+	var r io.Reader
+	b := new(bytes.Buffer)
+	rv := reflect.ValueOf(&r).Elem()
+	rv.Set(reflect.ValueOf(b))
+	if r != b {
+		t.Errorf("after Set: r=%T(%v)", r, r)
+	}
+}
+
+func TestImplicitAppendConversion(t *testing.T) {
+	context.allocator = context.temp
+	// Arguments must be assignable to the slice's element type.
+	s := []io.Reader{}
+	sv := reflect.ValueOf(&s).Elem()
+	b := new(bytes.Buffer)
+	sv.Set(reflect.Append(sv, reflect.ValueOf(b)))
+	if len(s) != 1 || s[0] != b {
+		t.Errorf("after append: s=%v want [%p]", s, b)
+	}
+}

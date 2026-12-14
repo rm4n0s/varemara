@@ -140,6 +140,7 @@ type inference struct {
 	index map[string]int // the type parameters by name
 	targs []Type         // what is known; nil for one that is not
 	ok    bool           // no argument disagreed with another
+	given []bool         // the type arguments that the call writes: they are known before any argument is looked at
 }
 
 // infer fills in the type arguments of fn that are nil in targs, from
@@ -149,9 +150,19 @@ type inference struct {
 // not.
 func (check *Checker) infer(fn *Func, targs []Type, args []*operand, spread bool, pos source.Pos) bool {
 	g := fn.generic
-	inf := &inference{check: check, fn: fn, index: map[string]int{}, targs: targs, ok: true}
+	inf := &inference{check: check, fn: fn, index: map[string]int{}, targs: targs, ok: true, given: make([]bool, len(targs))}
 	for i, name := range g.names {
 		inf.index[name.Name] = i
+		// Go puts the type arguments that a call writes into the types of
+		// the parameters before it looks at the arguments: a parameter that
+		// is then no longer made of a type parameter takes any argument that
+		// can be assigned to it (f[any](x, y) with "y T"), and the call is
+		// checked against the instance afterwards. Here the type that an
+		// argument gives is matched with the one that is written, and it fits
+		// when the one that is written is an interface that the other
+		// implements; for any other difference the diagnostic is the one of
+		// two types that do not match.
+		inf.given[i] = targs[i] != nil
 	}
 
 	// From the typed arguments. An untyped constant waits: it has the
@@ -267,6 +278,9 @@ func (inf *inference) bind(i int, t Type, arg *operand) {
 		inf.targs[i] = t
 		return
 	}
+	if inf.given[i] && inf.fits(have, t) {
+		return
+	}
 	if Identical(have, t) || !inf.ok {
 		return
 	}
@@ -277,6 +291,14 @@ func (inf *inference) bind(i int, t Type, arg *operand) {
 		return
 	}
 	inf.check.errorf(inf.fn.generic.names[i].Pos(), "%s of %s cannot be both %s and %s", name, inf.fn.name, have, t)
+}
+
+// fits reports whether the type t, which an argument gives for a type
+// parameter whose type argument is written, is one that can be assigned to
+// it: the type argument is an interface type that t implements.
+func (inf *inference) fits(have, t Type) bool {
+	iface, ok := have.Underlying().(*Interface)
+	return ok && !constraintOnly(iface) && Implements(t, iface)
 }
 
 // unify lays the type expression p of the declaration over the type t,

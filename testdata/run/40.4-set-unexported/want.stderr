@@ -1,0 +1,2 @@
+panic: reflect: reflect.Value.SetInt using value obtained using unexported field
+route: main->Value.SetInt->flag.mustBeAssignable

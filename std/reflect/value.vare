@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/reflect/value.go (the part that
-// reads: PORT.md lists the rest).
+// reads, and the part that sets and makes: PORT.md lists the rest).
 
 package reflect
 
@@ -55,6 +55,9 @@ type Value struct {
 	//	- flagEmbedRO: obtained via unexported embedded field, so read-only
 	//	- flagIndir: val holds a pointer to the data
 	//	- flagAddr: v.CanAddr is true (implies flagIndir and ptr is non-nil)
+	//	- flagOwned: ptr is a block that the function which made the Value took
+	//	  from an allocator, and that Free gives back (New, Zero, MakeSlice,
+	//	  MakeMap, Append, Convert and the others that make a Value)
 	//
 	// TODO(step 40.5): flagMethod, for the value of a method.
 	flag
@@ -69,6 +72,7 @@ const (
 	flagEmbedRO   flag = 1 << 7
 	flagIndir     flag = 1 << 8
 	flagAddr      flag = 1 << 9
+	flagOwned     flag = 1 << 10
 	flagRO        flag = flagStickyRO | flagEmbedRO
 )
 
@@ -1042,8 +1046,7 @@ func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer) V
 
 // store writes the two words of an interface at p.
 func store(p, tab, data unsafe.Pointer) {
-	w := (*[2]unsafe.Pointer)(p)
-	w[0], w[1] = tab, data
+	put(p, [2]unsafe.Pointer{tab, data})
 }
 
 // Comparable reports whether the value v is comparable.
@@ -1156,4 +1159,1088 @@ func (v Value) Equal(u Value) bool {
 		break
 	}
 	panic(cat("reflect.Value.Equal: values of type ", v.Type().String(), " are not comparable"))
+}
+
+// What follows sets and makes values (step 40.4). A Value is a view
+// (SPEC §24.6): setting writes into the memory that it looks at, and the
+// functions that make a Value take its block from an allocator, say
+// "Allocates", and have it given back by Free (the block of the Value) and
+// FreeData (the elements of a slice that they made).
+
+// put writes x at p. A field of a packed struct (SPEC §5) may lie at an
+// address that is no multiple of the alignment of its type, and a pointer of
+// that kind is not written through (SPEC §7.1): the bytes are copied.
+func put[T any](p unsafe.Pointer, x T) {
+	if uintptr(p)%unsafe.Alignof(x) == 0 {
+		*(*T)(p) = x
+		return
+	}
+	mem.Copy(p, unsafe.Pointer(&x), unsafe.Sizeof(x))
+}
+
+// A dynamicHeader is the layout of a dynamic array (SPEC §21).
+type dynamicHeader struct {
+	sliceHeader
+	alloc mem.Allocator
+}
+
+// maxAlloc is the most bytes that a block can have.
+const maxAlloc = ^uintptr(0) >> 1
+
+// mustBeExported panics if f records that the value was obtained using an
+// unexported field, or that there is no value.
+func (f flag) mustBeExported(method string) {
+	if f == 0 {
+		panic(valueErrorText(method, Invalid))
+	}
+	if f&flagRO != 0 {
+		panic(cat("reflect: ", method, " using value obtained using unexported field"))
+	}
+}
+
+// mustBeAssignable panics if f records that the value is not assignable,
+// which is to say that either it was obtained using an unexported field or
+// it is not addressable.
+func (f flag) mustBeAssignable(method string) {
+	if f == 0 {
+		panic(valueErrorText(method, Invalid))
+	}
+	// Assignable if addressable and not read-only.
+	if f&flagRO != 0 {
+		panic(cat("reflect: ", method, " using value obtained using unexported field"))
+	}
+	if f&flagAddr == 0 {
+		panic(cat("reflect: ", method, " using unaddressable value"))
+	}
+}
+
+// ptrTo returns the description of the pointer to the type t, which the
+// compiler writes with the description of t (SPEC §21, Refl.PtrTo): a
+// program cannot make a type while it runs, and a pointer to a pointer has
+// none.
+func ptrTo(t *runtime.Type) *runtime.Type {
+	if p := runtime.PtrOf(t); p != nil {
+		return p
+	}
+	panic(cat("reflect: the program has no description of a pointer to ", toRType(t).String(), ": a program cannot make a type while it runs"))
+}
+
+// alloc returns size bytes of a, aligned to align and zero, and for no bytes
+// the address that stands for a block of none (runtime.ZeroBlock), which is
+// never given back. No memory is a panic, as for new and make.
+func alloc(a mem.Allocator, size, align uintptr) unsafe.Pointer {
+	if size == 0 {
+		return runtime.ZeroBlock()
+	}
+	p := a.Alloc(size, align)
+	if p == nil {
+		panic("reflect: out of memory")
+	}
+	return p
+}
+
+// release gives the block p back to a, but for the address that stands for
+// no bytes and for nil.
+func release(a mem.Allocator, p unsafe.Pointer) {
+	if p != nil && p != runtime.ZeroBlock() {
+		a.Free(p)
+	}
+}
+
+// scratch returns size bytes of the scratch memory, zero, for what a
+// function needs while it runs.
+func scratch(size, align uintptr) unsafe.Pointer {
+	if size == 0 {
+		return runtime.ZeroBlock()
+	}
+	if context.temp == nil {
+		panic("reflect: context.temp is needed for the scratch memory")
+	}
+	return alloc(context.temp, size, align)
+}
+
+// cellOf returns a Value of the type t that lies in a new block of a, zero,
+// with the flags fl and the kind of t: the Value owns the block (Free gives
+// it back), unless the type has no bytes.
+func cellOf(t *runtime.Type, a mem.Allocator, fl flag) Value {
+	p := alloc(a, t.Size, t.Align)
+	fl |= flagIndir | kindFlag(t)
+	if t.Size != 0 {
+		fl |= flagOwned
+	}
+	return Value{toRType(t), p, fl}
+}
+
+// Addr returns a pointer value representing the address of v.
+// It panics if [Value.CanAddr] returns false.
+// Addr is typically used to obtain a pointer to a struct field
+// or slice element in order to call a method that requires a
+// pointer receiver. A pointer to a type that is a pointer has no
+// description (SPEC §24.6): Addr of such a value is a panic.
+func (v Value) Addr() Value {
+	if v.flag&flagAddr == 0 {
+		panic("reflect.Value.Addr of unaddressable value")
+	}
+	// Preserve flagRO instead of using v.flag.ro() so that
+	// v.Addr().Elem() is equivalent to v (#32772)
+	fl := v.flag & flagRO
+	return Value{toRType(ptrTo(v.typ())), v.ptr, fl | flag(Pointer)}
+}
+
+// assignInto assigns x to the variable of the type dst at at, as Set does,
+// with what at the start of the text of the panic. The two may overlap.
+func assignInto(dst *runtime.Type, at unsafe.Pointer, x Value, what string) {
+	var target unsafe.Pointer
+	if kindOf(dst) == Interface {
+		target = at
+	}
+	x = x.assignTo(what, dst, target)
+	if x.flag&flagIndir != 0 {
+		if x.ptr != at {
+			mem.Copy(at, x.ptr, dst.Size)
+		}
+	} else {
+		put(at, x.ptr)
+	}
+}
+
+// Set assigns x to the value v.
+// It panics if [Value.CanSet] returns false.
+// As in Go, x's value must be assignable to v's type and
+// must not be derived from an unexported field.
+//
+// Set makes no memory. Assigning to an interface holds the address of the
+// value that x looks at, as converting a value to an interface does
+// (SPEC §5.1): x must live as long as v is used.
+func (v Value) Set(x Value) {
+	v.flag.mustBeAssignable("reflect.Value.Set")
+	x.flag.mustBeExported("reflect.Value.Set") // do not let unexported x leak
+	assignInto(v.typ(), v.ptr, x, "reflect.Set")
+}
+
+// SetBool sets v's underlying value.
+// It panics if v's Kind is not [Bool] or if [Value.CanSet] returns false.
+func (v Value) SetBool(x bool) {
+	v.flag.mustBeAssignable("reflect.Value.SetBool")
+	v.mustBe(Bool, "reflect.Value.SetBool")
+	put(v.ptr, x)
+}
+
+// SetBytes sets v's underlying value.
+// It panics if v's underlying value is not a slice of bytes
+// or if [Value.CanSet] returns false.
+func (v Value) SetBytes(x []byte) {
+	v.flag.mustBeAssignable("reflect.Value.SetBytes")
+	v.mustBe(Slice, "reflect.Value.SetBytes")
+	if elemKind(v.typ()) != Uint8 {
+		panic("reflect.Value.SetBytes of non-byte slice")
+	}
+	put(v.ptr, x)
+}
+
+// SetComplex sets v's underlying value to x.
+// It panics if v's Kind is not [Complex64] or [Complex128],
+// or if [Value.CanSet] returns false.
+func (v Value) SetComplex(x complex128) {
+	v.flag.mustBeAssignable("reflect.Value.SetComplex")
+	switch k := v.kind(); k {
+	default:
+		panic(valueErrorText("reflect.Value.SetComplex", v.kind()))
+	case Complex64:
+		put(v.ptr, complex64(x))
+	case Complex128:
+		put(v.ptr, x)
+	}
+}
+
+// SetFloat sets v's underlying value to x.
+// It panics if v's Kind is not [Float32] or [Float64],
+// or if [Value.CanSet] returns false.
+func (v Value) SetFloat(x float64) {
+	v.flag.mustBeAssignable("reflect.Value.SetFloat")
+	switch k := v.kind(); k {
+	default:
+		panic(valueErrorText("reflect.Value.SetFloat", v.kind()))
+	case Float32:
+		put(v.ptr, float32(x))
+	case Float64:
+		put(v.ptr, x)
+	}
+}
+
+// SetInt sets v's underlying value to x.
+// It panics if v's Kind is not [Int], [Int8], [Int16], [Int32], or [Int64],
+// or if [Value.CanSet] returns false.
+func (v Value) SetInt(x int64) {
+	v.flag.mustBeAssignable("reflect.Value.SetInt")
+	switch k := v.kind(); k {
+	default:
+		panic(valueErrorText("reflect.Value.SetInt", v.kind()))
+	case Int:
+		put(v.ptr, int(x))
+	case Int8:
+		put(v.ptr, int8(x))
+	case Int16:
+		put(v.ptr, int16(x))
+	case Int32:
+		put(v.ptr, int32(x))
+	case Int64:
+		put(v.ptr, x)
+	}
+}
+
+// SetLen sets v's length to n.
+// It panics if v's Kind is not [Slice] or [Dynamic], or if n is negative or
+// greater than the capacity of the slice,
+// or if [Value.CanSet] returns false.
+func (v Value) SetLen(n int) {
+	v.flag.mustBeAssignable("reflect.Value.SetLen")
+	if k := v.kind(); k != Slice && k != Dynamic {
+		panic(valueErrorText("reflect.Value.SetLen", k))
+	}
+	s := load[sliceHeader](v.ptr)
+	if uint(n) > uint(s.cap) {
+		panic("reflect: slice length out of range in SetLen")
+	}
+	s.len = n
+	put(v.ptr, s)
+}
+
+// SetCap sets v's capacity to n.
+// It panics if v's Kind is not [Slice], or if n is smaller than the length or
+// greater than the capacity of the slice,
+// or if [Value.CanSet] returns false. A dynamic array has the capacity of
+// its block, which only its allocator can change: SetCap of one is a panic.
+func (v Value) SetCap(n int) {
+	v.flag.mustBeAssignable("reflect.Value.SetCap")
+	v.mustBe(Slice, "reflect.Value.SetCap")
+	s := load[sliceHeader](v.ptr)
+	if n < s.len || n > s.cap {
+		panic("reflect: slice capacity out of range in SetCap")
+	}
+	s.cap = n
+	put(v.ptr, s)
+}
+
+// SetUint sets v's underlying value to x.
+// It panics if v's Kind is not [Uint], [Uintptr], [Uint8], [Uint16], [Uint32], or [Uint64],
+// or if [Value.CanSet] returns false.
+func (v Value) SetUint(x uint64) {
+	v.flag.mustBeAssignable("reflect.Value.SetUint")
+	switch k := v.kind(); k {
+	default:
+		panic(valueErrorText("reflect.Value.SetUint", v.kind()))
+	case Uint:
+		put(v.ptr, uint(x))
+	case Uint8:
+		put(v.ptr, uint8(x))
+	case Uint16:
+		put(v.ptr, uint16(x))
+	case Uint32:
+		put(v.ptr, uint32(x))
+	case Uint64:
+		put(v.ptr, x)
+	case Uintptr:
+		put(v.ptr, uintptr(x))
+	}
+}
+
+// SetPointer sets the [unsafe.Pointer] value v to x.
+// It panics if v's Kind is not [UnsafePointer]
+// or if [Value.CanSet] returns false.
+func (v Value) SetPointer(x unsafe.Pointer) {
+	v.flag.mustBeAssignable("reflect.Value.SetPointer")
+	v.mustBe(UnsafePointer, "reflect.Value.SetPointer")
+	put(v.ptr, x)
+}
+
+// SetString sets v's underlying value to x.
+// It panics if v's Kind is not [String] or if [Value.CanSet] returns false.
+// The string is not copied: v looks at the bytes that x looks at.
+func (v Value) SetString(x string) {
+	v.flag.mustBeAssignable("reflect.Value.SetString")
+	v.mustBe(String, "reflect.Value.SetString")
+	put(v.ptr, x)
+}
+
+// SetZero sets v to be the zero value of v's type.
+// It panics if [Value.CanSet] returns false. What v held is not given back:
+// a slice, a dynamic array, a map or a string that v looked at is as it was.
+func (v Value) SetZero() {
+	v.flag.mustBeAssignable("reflect.Value.SetZero")
+	mem.Zero(v.ptr, v.typ().Size)
+}
+
+// Clear clears the contents of a map or zeros the contents of a slice or of
+// a dynamic array. It panics if v's Kind is not [Map], [Slice] or [Dynamic].
+// What the entries or the elements held is not given back.
+func (v Value) Clear() {
+	switch v.Kind() {
+	case Slice, Dynamic:
+		s := load[sliceHeader](v.ptr)
+		mem.Zero(s.data, uintptr(s.len)*elemOf(v.typ()).Size)
+	case Map:
+		runtime.MapClear(v.mapShape().Map, v.pointer())
+	default:
+		panic(valueErrorText("reflect.Value.Clear", v.Kind()))
+	}
+}
+
+// Slice returns v[i:j].
+// It panics if v's Kind is not [Array], [Slice], [Dynamic] or [String], or
+// if v is an unaddressable array, or if the indexes are out of bounds.
+//
+// Allocates: the slice header of the result is a block of a, which
+// [Free] gives back; the elements are the ones of v, not a copy. The
+// slice of an array or of a dynamic array has the type of the slice of its
+// elements, which the description of the array carries (SPEC §21).
+func (v Value) Slice(i, j int, a mem.Allocator = context.allocator) Value {
+	var (
+		cap  int
+		typ  *runtime.Type
+		base unsafe.Pointer
+	)
+	switch kind := v.kind(); kind {
+	default:
+		panic(valueErrorText("reflect.Value.Slice", v.kind()))
+
+	case Array:
+		if v.flag&flagAddr == 0 {
+			panic("reflect.Value.Slice: slice of unaddressable array")
+		}
+		cap = lenOf(v.typ())
+		typ = sliceTypeOf(v.typ())
+		base = v.ptr
+
+	case Slice:
+		typ = v.typ()
+		s := load[sliceHeader](v.ptr)
+		base = s.data
+		cap = s.cap
+
+	case Dynamic:
+		typ = sliceTypeOf(v.typ())
+		s := load[sliceHeader](v.ptr)
+		base = s.data
+		cap = s.cap
+
+	case String, Route:
+		s := load[stringHeader](v.ptr)
+		if i < 0 || j < i || j > s.n {
+			panic("reflect.Value.Slice: string slice index out of bounds")
+		}
+		var t stringHeader
+		if i < s.n {
+			t = stringHeader{unsafe.Add(s.data, uintptr(i)), j - i}
+		}
+		c := cellOf(v.typ(), a, v.flag.ro())
+		put(c.ptr, t)
+		return c
+	}
+
+	if i < 0 || j < i || j > cap {
+		panic("reflect.Value.Slice: slice index out of bounds")
+	}
+	return sliceValue(v, typ, base, i, j, cap, a)
+}
+
+// Slice3 is the 3-index form of the slice operation: it returns v[i:j:k].
+// It panics if v's Kind is not [Array], [Slice] or [Dynamic], or if v is an
+// unaddressable array, or if the indexes are out of bounds.
+//
+// Allocates: as [Value.Slice]: the header of the result is a block of a.
+func (v Value) Slice3(i, j, k int, a mem.Allocator = context.allocator) Value {
+	var (
+		cap  int
+		typ  *runtime.Type
+		base unsafe.Pointer
+	)
+	switch kind := v.kind(); kind {
+	default:
+		panic(valueErrorText("reflect.Value.Slice3", v.kind()))
+
+	case Array:
+		if v.flag&flagAddr == 0 {
+			panic("reflect.Value.Slice3: slice of unaddressable array")
+		}
+		cap = lenOf(v.typ())
+		typ = sliceTypeOf(v.typ())
+		base = v.ptr
+
+	case Slice:
+		typ = v.typ()
+		s := load[sliceHeader](v.ptr)
+		base = s.data
+		cap = s.cap
+
+	case Dynamic:
+		typ = sliceTypeOf(v.typ())
+		s := load[sliceHeader](v.ptr)
+		base = s.data
+		cap = s.cap
+	}
+
+	if i < 0 || j < i || k < j || k > cap {
+		panic("reflect.Value.Slice3: slice index out of bounds")
+	}
+	return sliceValue(v, typ, base, i, j, k, a)
+}
+
+// sliceValue returns the slice [i:j:k] of the elements at base, of the slice
+// type typ, in a header of a. The elements are not moved: a slice that has
+// no room left does not advance the pointer past the end of the block.
+func sliceValue(v Value, typ *runtime.Type, base unsafe.Pointer, i, j, k int, a mem.Allocator) Value {
+	h := sliceHeader{len: j - i, cap: k - i}
+	if k-i > 0 {
+		h.data = unsafe.Add(base, uintptr(i)*elemOf(typ).Size)
+	} else {
+		// do not advance pointer, to avoid pointing beyond end of slice
+		h.data = base
+	}
+	c := cellOf(typ, a, v.flag.ro())
+	put(c.ptr, h)
+	return c
+}
+
+// sliceTypeOf returns the description of the slice of the elements of the
+// array or dynamic array type t (SPEC §21, Refl.Slice).
+func sliceTypeOf(t *runtime.Type) *runtime.Type {
+	if s := toRType(t).refl().Slice; s != nil {
+		return s
+	}
+	panic(cat("reflect: the program has no description of the slice of ", toRType(t).String()))
+}
+
+// NewAt returns a Value representing a pointer to a value of the
+// specified type, using p as that pointer.
+func NewAt(typ Type, p unsafe.Pointer) Value {
+	fl := flag(Pointer)
+	t := typ.common()
+	return Value{toRType(ptrTo(t)), p, fl}
+}
+
+// Zero returns a Value representing the zero value for the specified type.
+// The result is different from the zero value of the Value struct,
+// which represents no value at all.
+// For example, Zero(TypeOf(42)) returns a Value with Kind [Int] and value 0.
+// The returned value is neither addressable nor settable.
+//
+// Allocates: the value lies in a block of a, which [Free] gives back, but
+// for a type whose value is one pointer (a pointer, an unsafe.Pointer, a
+// map, an error, a tag or a place) or has no bytes, which has none.
+func Zero(typ Type, a mem.Allocator = context.allocator) Value {
+	if typ == nil {
+		panic("reflect: Zero(nil)")
+	}
+	t := typ.common()
+	if runtime.OnePointer(t) {
+		return Value{toRType(t), nil, kindFlag(t)}
+	}
+	return cellOf(t, a, 0)
+}
+
+// New returns a Value representing a pointer to a new zero value for the
+// specified type. That is, the returned Value's Type is [PointerTo](typ).
+//
+// Allocates: the zero value is a block of a, which [Free] gives back (for a
+// type of no bytes there is none). The pointer to a type that is a pointer has
+// no description (SPEC §24.6), and New of such a type is a panic.
+func New(typ Type, a mem.Allocator = context.allocator) Value {
+	if typ == nil {
+		panic("reflect: New(nil)")
+	}
+	t := typ.common()
+	pt := ptrTo(t)
+	p := alloc(a, t.Size, t.Align)
+	fl := flag(Pointer)
+	if t.Size != 0 {
+		fl |= flagOwned
+	}
+	return Value{toRType(pt), p, fl}
+}
+
+// Free gives back the block that the function which made v took from a: the
+// zero value of [New], the block of the value of [Zero], the header of
+// [MakeSlice], [Append], [AppendSlice], [Slice], [Slice3] and [Value.Convert],
+// the map of [MakeMap]. It does nothing for a Value that a function made
+// without a block (a pointer, a map, a value of no bytes, or any Value that
+// came from [ValueOf], [Value.Elem], [Value.Field] and the like), and what
+// the value holds (the elements of a slice, the entries of a map) is not
+// looked at: [FreeData] gives back the elements, and comes first, since it
+// reads them through the header that Free gives back. Free of a Value that it
+// freed already is a double free. It is no function of Go's: a program of
+// Go has a collector.
+func Free(v Value, a mem.Allocator = context.allocator) {
+	if v.flag&flagOwned == 0 {
+		return
+	}
+	if v.kind() == Map {
+		runtime.MapFree(v.pointer())
+		return
+	}
+	release(a, v.ptr)
+}
+
+// FreeData gives back the elements of the slice or the dynamic array v that
+// [MakeSlice], [Append], [AppendSlice] or [Value.Grow] made in a block of a
+// (a dynamic array gives it back to its own allocator, which is the one it
+// holds). A slice that shares the block of another (a result of [Value.Slice],
+// or of [Append] that had room) is not the one to free it: only the one that
+// the block belongs to is. It does nothing for a block of no bytes. It is no
+// function of Go's.
+func FreeData(v Value, a mem.Allocator = context.allocator) {
+	switch v.kind() {
+	case Slice:
+		release(a, load[sliceHeader](v.ptr).data)
+	case Dynamic:
+		h := load[dynamicHeader](v.ptr)
+		if h.alloc != nil {
+			release(h.alloc, h.data)
+		}
+	default:
+		panic(valueErrorText("reflect.FreeData", v.kind()))
+	}
+}
+
+// MakeSlice creates a new zero-initialized slice value
+// for the specified slice type, length, and capacity. The type may also be a
+// dynamic array type: the array then holds a as its allocator.
+//
+// Allocates: the elements are a block of a, and so is the header of the
+// result ([Free] and [FreeData] give them back).
+func MakeSlice(typ Type, len, cap int, a mem.Allocator = context.allocator) Value {
+	if k := typ.Kind(); k != Slice && k != Dynamic {
+		panic("reflect.MakeSlice of non-slice type")
+	}
+	if len < 0 {
+		panic("reflect.MakeSlice: negative len")
+	}
+	if cap < 0 {
+		panic("reflect.MakeSlice: negative cap")
+	}
+	if len > cap {
+		panic("reflect.MakeSlice: len > cap")
+	}
+	t := typ.common()
+	elem := elemOf(t)
+	if elem.Size != 0 && uintptr(cap) > maxAlloc/elem.Size {
+		panic("reflect.MakeSlice: len out of range")
+	}
+	c := cellOf(t, a, 0)
+	data := alloc(a, uintptr(cap)*elem.Size, elem.Align)
+	if kindOf(t) == Dynamic {
+		put(c.ptr, dynamicHeader{sliceHeader{data, len, cap}, a})
+	} else {
+		put(c.ptr, sliceHeader{data, len, cap})
+	}
+	return c
+}
+
+// MakeMap creates a new map with the specified type. The map holds a as the
+// allocator that it grows through (SPEC §5): SetMapIndex needs no other.
+//
+// Allocates: the map is blocks of a, which [Free] gives back.
+func MakeMap(typ Type, a mem.Allocator = context.allocator) Value {
+	return MakeMapWithSize(typ, 0, a)
+}
+
+// MakeMapWithSize creates a new map with the specified type
+// and initial space for approximately n elements.
+//
+// Allocates: as [MakeMap].
+func MakeMapWithSize(typ Type, n int, a mem.Allocator = context.allocator) Value {
+	if typ.Kind() != Map {
+		panic("reflect.MakeMapWithSize of non-map type")
+	}
+	t := typ.common()
+	if t.Shape == nil || t.Shape.Map == nil {
+		panic(cat("reflect: the program has no description of the map type ", typ.String()))
+	}
+	if n < 0 {
+		n = 0
+	}
+	return Value{toRType(t), runtime.MapMake(t.Shape.Map, a, n), flag(Map) | flagOwned}
+}
+
+// SetMapIndex sets the element associated with key in the map v to elem.
+// It panics if v's Kind is not [Map].
+// If elem is the zero Value, SetMapIndex deletes the key from the map.
+// Otherwise if v holds a nil map, SetMapIndex will panic, unless v is the
+// variable that holds the map (it is addressable): the map is then made with
+// context.allocator, as the assignment to an element of a nil map that is a
+// variable makes it (SPEC §5).
+// As in Go, key's elem must be assignable to the map's key type,
+// and elem's value must be assignable to the map's elem type.
+//
+// SetMapIndex takes no allocator: a map that grows does it through the
+// allocator that it holds, as m[k] = v does. The key and the element are
+// copied into the map, so that a view of an entry of this very map is fine
+// for either; what they point to (the bytes of a string) is not copied.
+func (v Value) SetMapIndex(key, elem Value) {
+	v.mustBe(Map, "reflect.Value.SetMapIndex")
+	v.flag.mustBeExported("reflect.Value.SetMapIndex")
+	key.flag.mustBeExported("reflect.Value.SetMapIndex")
+	shape := v.mapShape()
+	kt, et := shape.Key, shape.Elem
+
+	// The key goes to a variable of its own: an interface key is made there,
+	// and a key that is a view of an entry of this map is copied before the
+	// map changes. For an element to delete nothing else is needed.
+	var kb, eb smallBlock
+	k := kb.take(kt.Size, kt.Align)
+	assignInto(kt, k, key, "reflect.Value.SetMapIndex")
+	if elem.typ_ == nil {
+		runtime.MapDelete(shape.Map, v.pointer(), k)
+		kb.give(k)
+		return
+	}
+	elem.flag.mustBeExported("reflect.Value.SetMapIndex")
+	e := eb.take(et.Size, et.Align)
+	assignInto(et, e, elem, "reflect.Value.SetMapIndex")
+
+	m := v.pointer()
+	if m == nil {
+		if v.flag&flagAddr == 0 {
+			panic("assignment to entry in nil map")
+		}
+		m = runtime.MapMake(shape.Map, context.allocator, 0)
+		put(v.ptr, m)
+	}
+	_, ep, _ := runtime.MapSet(shape.Map, unsafe.Pointer(&m), k)
+	mem.Copy(ep, e, et.Size)
+	kb.give(k)
+	eb.give(e)
+}
+
+// A smallBlock is room for a value of up to 64 bytes, on the stack, so that
+// a call that sets a value takes no scratch memory for most of them.
+type smallBlock [8]uint64
+
+// take returns the room for a value of the size and alignment: this one when
+// it is big enough, a block of the scratch memory when it is not.
+func (b *smallBlock) take(size, align uintptr) unsafe.Pointer {
+	if size <= unsafe.Sizeof(*b) && align <= unsafe.Alignof(b[0]) {
+		return unsafe.Pointer(b)
+	}
+	return scratch(size, maxAlign(align))
+}
+
+// give returns what take returned.
+func (b *smallBlock) give(p unsafe.Pointer) {
+	if p != unsafe.Pointer(b) {
+		release(context.temp, p)
+	}
+}
+
+// maxAlign is the alignment that a scratch block gets: a value that is read
+// through its type needs an address that is a multiple of it.
+func maxAlign(align uintptr) uintptr {
+	if align < 8 {
+		return 8
+	}
+	return align
+}
+
+// Grow increases the slice's capacity, if necessary, to guarantee space for
+// another n elements. After Grow(n), at least n elements can be appended
+// to the slice without another allocation. A dynamic array grows through the
+// allocator that it holds, as append does.
+//
+// It panics if v's Kind is not a [Slice] or [Dynamic], or if n is negative or
+// too large to allocate the memory, or if [Value.CanSet] returns false.
+//
+// Allocates: a slice that has no room gets a new block of a for its elements,
+// which the caller gives back ([FreeData]); the old block is not freed, since
+// other slices may share it.
+func (v Value) Grow(n int, a mem.Allocator = context.allocator) {
+	v.flag.mustBeAssignable("reflect.Value.Grow")
+	growAt(v, v.ptr, n, a)
+}
+
+// growAt grows the slice or the dynamic array of v, whose header is at p.
+func growAt(v Value, p unsafe.Pointer, n int, a mem.Allocator) {
+	switch v.kind() {
+	case Slice:
+		growSlice(p, n, elemOf(v.typ()), a)
+	case Dynamic:
+		if n < 0 {
+			panic("reflect.Value.Grow: negative len")
+		}
+		elem := elemOf(v.typ())
+		h := load[dynamicHeader](p)
+		if h.len+n < 0 {
+			panic("reflect.Value.Grow: slice overflow")
+		}
+		runtime.GrowDynamic(unsafe.Pointer(&h), n, elem.Size, elem.Align)
+		put(p, h)
+	default:
+		panic(valueErrorText("reflect.Value.Grow", v.kind()))
+	}
+}
+
+// growSlice makes room for n more elements in the slice whose header is at
+// p, as Go's growslice does: the block grows by Go's rule for the capacity
+// (nextslicecap) without its rounding to the sizes of the allocator of Go.
+func growSlice(p unsafe.Pointer, n int, elem *runtime.Type, a mem.Allocator) {
+	h := load[sliceHeader](p)
+	switch {
+	case n < 0:
+		panic("reflect.Value.Grow: negative len")
+	case h.len+n < 0:
+		panic("reflect.Value.Grow: slice overflow")
+	case h.len+n <= h.cap:
+		return
+	}
+	newcap := nextslicecap(h.len+n, h.cap)
+	if elem.Size == 0 {
+		newcap = h.len + n
+	} else if uintptr(newcap) > maxAlloc/elem.Size {
+		panic("reflect.Value.Grow: slice overflow")
+	}
+	data := alloc(a, uintptr(newcap)*elem.Size, elem.Align)
+	if h.len > 0 {
+		mem.Copy(data, h.data, uintptr(h.len)*elem.Size)
+	}
+	h.data = data
+	h.cap = newcap
+	put(p, h)
+}
+
+// nextslicecap computes the next appropriate slice length.
+func nextslicecap(newLen, oldCap int) int {
+	newcap := oldCap
+	doublecap := newcap + newcap
+	if newLen > doublecap {
+		return newLen
+	}
+
+	const threshold = 256
+	if oldCap < threshold {
+		return doublecap
+	}
+	for {
+		// Transition from growing 2x for small slices
+		// to growing 1.25x for large slices. This formula
+		// gives a smooth-ish transition between the two.
+		newcap += (newcap + 3*threshold) >> 2
+
+		// We need to check `newcap >= newLen` and whether `newcap` overflowed
+		// to prevent an infinite loop.
+		if uint(newcap) >= uint(newLen) {
+			break
+		}
+	}
+
+	// Set newcap to the requested cap when
+	// the newcap calculation overflowed.
+	if newcap <= 0 {
+		return newLen
+	}
+	return newcap
+}
+
+// extendSlice returns the header of the slice or dynamic array s, in a new
+// block of a, with room for n more elements and n more in its length (the
+// new elements are zero). The original is not changed, but for a dynamic
+// array whose block moves: it is used as after a = append(a, x) (SPEC §5),
+// through the result.
+func extendSlice(v Value, n int, a mem.Allocator) Value {
+	t := v.typ()
+	c := cellOf(t, a, 0)
+	mem.Copy(c.ptr, v.ptr, t.Size)
+	growAt(c, c.ptr, n, a)
+	h := load[sliceHeader](c.ptr)
+	h.len += n
+	put(c.ptr, h)
+	return c
+}
+
+// Append appends the values x to a slice or a dynamic array s and returns
+// the resulting slice. As in Go, each x's value must be assignable to the
+// slice's element type.
+//
+// Allocates: the header of the result is a block of context.allocator, and
+// so are the elements, when the slice has no room for them (a dynamic array
+// grows through its own allocator): [Free] and [FreeData] give them back;
+// the old block of a slice is left to its owner. [AppendIn] takes the
+// allocator. The usual
+//
+//	r := reflect.Append(v, x)
+//	v.Set(r)
+//	reflect.Free(r) // the header that Append made: v has its own
+//
+// gives the header back; the elements are v's now.
+func Append(s Value, x ...Value) Value {
+	return AppendIn(context.allocator, s, x...)
+}
+
+// AppendIn is [Append] with the allocator a for the header and the elements,
+// first (a function with `...` has no default values, SPEC §17.1).
+func AppendIn(a mem.Allocator, s Value, x ...Value) Value {
+	s.flag.mustBeExported("reflect.Append")
+	if k := s.kind(); k != Slice && k != Dynamic {
+		panic(valueErrorText("reflect.Append", k))
+	}
+	elem := elemOf(s.typ())
+	n := s.Len()
+	// The values first: one of them may be an element of s, which the
+	// growth of a dynamic array moves.
+	var tmp unsafe.Pointer
+	if len(x) > 0 {
+		tmp = scratch(uintptr(len(x))*elem.Size, maxAlign(elem.Align))
+		for i, xv := range x {
+			assignInto(elem, unsafe.Add(tmp, uintptr(i)*elem.Size), xv, "reflect.Set")
+		}
+	}
+	s = extendSlice(s, len(x), a)
+	if len(x) > 0 {
+		h := load[sliceHeader](s.ptr)
+		mem.Copy(unsafe.Add(h.data, uintptr(n)*elem.Size), tmp, uintptr(len(x))*elem.Size)
+		release(context.temp, tmp) // not a defer: that would end with the block above
+	}
+	return s
+}
+
+// AppendSlice appends a slice t to a slice s and returns the resulting slice.
+// The slices s and t must have the same element type. Both may be dynamic
+// arrays too.
+//
+// Allocates: as [Append], with context.allocator.
+func AppendSlice(s, t Value, a mem.Allocator = context.allocator) Value {
+	s.flag.mustBeExported("reflect.AppendSlice")
+	if k := s.kind(); k != Slice && k != Dynamic {
+		panic(valueErrorText("reflect.AppendSlice", k))
+	}
+	if k := t.kind(); k != Slice && k != Dynamic {
+		panic(valueErrorText("reflect.AppendSlice", k))
+	}
+	typesMustMatch("reflect.AppendSlice", elemOf(s.typ()), elemOf(t.typ()))
+	elem := elemOf(s.typ())
+	ns := s.Len()
+	nt := t.Len()
+	ts := load[sliceHeader](t.ptr)
+	// The elements of t may be a part of the block of s, which the growth of
+	// a dynamic array moves: they are found again by where they lie in it.
+	ss := load[sliceHeader](s.ptr)
+	inside := ss.cap > 0 && elem.Size > 0 && uintptr(ts.data) >= uintptr(ss.data) &&
+		uintptr(ts.data) < uintptr(ss.data)+uintptr(ss.cap)*elem.Size
+	offset := uintptr(ts.data) - uintptr(ss.data)
+	s = extendSlice(s, nt, a)
+	if nt > 0 {
+		h := load[sliceHeader](s.ptr)
+		src := ts.data
+		if inside {
+			src = unsafe.Add(h.data, offset)
+		}
+		mem.Copy(unsafe.Add(h.data, uintptr(ns)*elem.Size), src, uintptr(nt)*elem.Size)
+	}
+	return s
+}
+
+// typesMustMatch panics if t1 and t2 are not the same type.
+func typesMustMatch(what string, t1, t2 *runtime.Type) {
+	if t1 != t2 {
+		panic(cat(what, ": ", toRType(t1).String(), " != ", toRType(t2).String()))
+	}
+}
+
+// Copy copies the contents of src into dst until either
+// dst has been filled or src has been exhausted.
+// It returns the number of elements copied.
+// Dst and src each must have kind [Slice], [Dynamic] or [Array], and
+// dst and src must have the same element type.
+// It dst is an [Array], it panics if [Value.CanSet] returns false.
+//
+// As a special case, src can have kind [String] if the element type of dst is kind [Uint8].
+//
+// Copy makes no memory. The two may overlap, as for copy.
+func Copy(dst, src Value) int {
+	dk := dst.kind()
+	if dk != Array && dk != Slice && dk != Dynamic {
+		panic(valueErrorText("reflect.Copy", dk))
+	}
+	if dk == Array {
+		dst.flag.mustBeAssignable("reflect.Copy")
+	}
+	dst.flag.mustBeExported("reflect.Copy")
+
+	sk := src.kind()
+	var stringCopy bool
+	if sk != Array && sk != Slice && sk != Dynamic {
+		stringCopy = sk == String && elemKind(dst.typ()) == Uint8
+		if !stringCopy {
+			panic(valueErrorText("reflect.Copy", sk))
+		}
+	}
+	src.flag.mustBeExported("reflect.Copy")
+
+	de := elemOf(dst.typ())
+	if !stringCopy {
+		typesMustMatch("reflect.Copy", de, elemOf(src.typ()))
+	}
+
+	var dd, sd unsafe.Pointer
+	var dn, sn int
+	if dk == Array {
+		dd, dn = dst.ptr, lenOf(dst.typ())
+	} else {
+		h := load[sliceHeader](dst.ptr)
+		dd, dn = h.data, h.len
+	}
+	switch {
+	case sk == Array:
+		sd, sn = src.ptr, lenOf(src.typ())
+	case stringCopy:
+		h := load[stringHeader](src.ptr)
+		sd, sn = h.data, h.n
+	default:
+		h := load[sliceHeader](src.ptr)
+		sd, sn = h.data, h.len
+	}
+	n := dn
+	if sn < n {
+		n = sn
+	}
+	if n > 0 {
+		mem.Copy(dd, sd, uintptr(n)*de.Size)
+	}
+	return n
+}
+
+// Convert returns the value v converted to type t.
+// If the usual Go conversion rules do not allow conversion
+// of the value v to type t, or if converting v to type t panics, Convert panics.
+// The conversions are those that the language has (SPEC §5, QUESTIONS 334):
+// numbers among themselves, a string and a route, a value to a type with the
+// same underlying type, a pointer to one with the same underlying type, a
+// pointer and an unsafe.Pointer or a uintptr, and a value to an interface that
+// it implements. A string does not convert to a slice and a number does not
+// convert to a string: they are functions of the library with an allocator.
+//
+// Allocates: the result is a new value, never a view of v, in a block of a
+// that [Free] gives back (a value that is one pointer has none). An interface
+// that Convert makes of a value that is no pointer holds the address of the
+// value that v looks at, as Set does.
+func (v Value) Convert(t Type, a mem.Allocator = context.allocator) Value {
+	if v.flag == 0 {
+		panic(valueErrorText("reflect.Value.Convert", Invalid))
+	}
+	dst := t.common()
+	if !convertible(dst, v.typ()) {
+		panic(cat("reflect.Value.Convert: value of type ", v.typ_.String(), " cannot be converted to type ", toRType(dst).String()))
+	}
+	fl := v.flag.ro()
+	sk, dk := v.kind(), kindOf(dst)
+	switch {
+	case isNumber(sk) && isNumber(dk):
+		return convertNumber(v, dst, a)
+	case (sk == Complex64 || sk == Complex128) && (dk == Complex64 || dk == Complex128):
+		return makeComplex(fl, v.Complex(), dst, a)
+	case sk == UnsafePointer && dk == Uintptr:
+		return makeInt(fl, uint64(uintptr(v.pointer())), dst, a)
+	case sk == Uintptr && dk == UnsafePointer:
+		return Value{toRType(dst), unsafe.Pointer(uintptr(v.Uint())), fl | kindFlag(dst)}
+	case dk == Interface && !haveIdenticalUnderlyingType(dst, v.typ(), false):
+		// A value, or an interface of another type, becomes an interface of
+		// dst: the Itab is the one that the program has for the pair.
+		c := cellOf(dst, a, fl)
+		v.assignTo("reflect.Value.Convert", dst, c.ptr)
+		return c
+	}
+	// The same underlying type, a pointer without a name, a string and a
+	// route: the value has the layout of the type that it is converted to.
+	return convertDirect(v, dst, a)
+}
+
+// CanConvert reports whether the value v can be converted to type t.
+// If v.CanConvert(t) returns true then v.Convert(t) will not panic.
+func (v Value) CanConvert(t Type) bool {
+	vt := v.Type()
+	return vt.ConvertibleTo(t)
+}
+
+// convertDirect is the conversion of a value to a type with the same layout:
+// the new value is a copy in a block of a, or the pointer itself.
+func convertDirect(v Value, dst *runtime.Type, a mem.Allocator) Value {
+	fl := v.flag.ro()
+	if runtime.OnePointer(dst) {
+		return Value{toRType(dst), v.pointer(), fl | kindFlag(dst)}
+	}
+	c := cellOf(dst, a, fl)
+	mem.Copy(c.ptr, v.ptr, dst.Size)
+	return c
+}
+
+// convertNumber converts the integer, unsigned integer or float v to the
+// type dst, which is one too.
+func convertNumber(v Value, dst *runtime.Type, a mem.Allocator) Value {
+	fl := v.flag.ro()
+	switch sk, dk := v.kind(), kindOf(dst); {
+	case sk <= Int64 && sk >= Int:
+		switch {
+		case dk == Float32 || dk == Float64:
+			return makeFloat(fl, float64(v.Int()), dst, a)
+		}
+		return makeInt(fl, uint64(v.Int()), dst, a)
+	case sk >= Uint && sk <= Uintptr:
+		switch {
+		case dk == Float32 || dk == Float64:
+			return makeFloat(fl, float64(v.Uint()), dst, a)
+		}
+		return makeInt(fl, v.Uint(), dst, a)
+	default: // a float
+		switch {
+		case dk == Float32 && sk == Float32:
+			// Don't do any conversion if both types have underlying type
+			// float32. This avoids converting to float64 and back, which
+			// will convert a signaling NaN to a quiet NaN.
+			return convertDirect(v, dst, a)
+		case dk == Float32 || dk == Float64:
+			return makeFloat(fl, v.Float(), dst, a)
+		case dk >= Int && dk <= Int64:
+			return makeInt(fl, uint64(int64(v.Float())), dst, a)
+		}
+		return makeInt(fl, uint64(v.Float()), dst, a)
+	}
+}
+
+// makeInt returns a Value of type dst of the integer kind, holding the low
+// bits of bits, in a block of a.
+func makeInt(f flag, bits uint64, dst *runtime.Type, a mem.Allocator) Value {
+	c := cellOf(dst, a, f)
+	switch dst.Size {
+	case 1:
+		put(c.ptr, uint8(bits))
+	case 2:
+		put(c.ptr, uint16(bits))
+	case 4:
+		put(c.ptr, uint32(bits))
+	case 8:
+		put(c.ptr, bits)
+	}
+	return c
+}
+
+// makeFloat returns a Value of type dst of a float kind, holding v, in a
+// block of a.
+func makeFloat(f flag, v float64, dst *runtime.Type, a mem.Allocator) Value {
+	c := cellOf(dst, a, f)
+	if dst.Size == 4 {
+		put(c.ptr, float32(v))
+	} else {
+		put(c.ptr, v)
+	}
+	return c
+}
+
+// makeComplex returns a Value of type dst of a complex kind, holding v, in
+// a block of a.
+func makeComplex(f flag, v complex128, dst *runtime.Type, a mem.Allocator) Value {
+	c := cellOf(dst, a, f)
+	if dst.Size == 8 {
+		put(c.ptr, complex64(v))
+	} else {
+		put(c.ptr, v)
+	}
+	return c
 }

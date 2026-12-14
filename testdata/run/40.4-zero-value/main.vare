@@ -1,0 +1,21 @@
+// The Elem of a nil pointer is the zero Value, and every setter of it panics
+// with Go's text (step 40.4, SPEC §24.6).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	var p *int
+	v := reflect.ValueOf(&p).Elem().Elem()
+	fmt.Println(v.IsValid(), reflect.ValueOf(&p).Elem().IsNil())
+	n := 1
+	reflect.ValueOf(&p).Elem().Set(reflect.ValueOf(&n))
+	fmt.Println(*p)
+	reflect.ValueOf(&p).Elem().Set(reflect.Zero(reflect.TypeOf(p)))
+	fmt.Println(p == nil)
+	v.SetInt(3)
+	fmt.Println("not reached")
+}

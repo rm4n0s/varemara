@@ -1,0 +1,25 @@
+// The indexes of Slice and the length of SetLen are checked, with Go's
+// texts (step 40.4, SPEC §24.6): a slice of a slice reaches as far as its
+// capacity, and no further.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	xs := make([]int, 3, 5)
+	for i := range xs {
+		xs[i] = i + 1
+	}
+	v := reflect.ValueOf(xs)
+	s := v.Slice(1, 5)
+	fmt.Println(s.Len(), s.Cap(), s.Index(0).Int())
+	fmt.Println(v.Slice3(0, 2, 4).Cap())
+	p := reflect.ValueOf(&xs).Elem()
+	p.SetLen(5)
+	fmt.Println(len(xs), cap(xs))
+	p.SetLen(6)
+	fmt.Println("not reached")
+}

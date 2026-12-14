@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/reflect/map.go (the part that
-// reads: PORT.md lists the rest).
+// reads and the part that sets: PORT.md lists the rest).
 
 package reflect
 
@@ -98,9 +98,21 @@ func (v Value) MapKeys(a mem.Allocator = context.allocator) []Value {
 type MapIter struct {
 	m     Value
 	it    runtime.MapIter
-	key   unsafe.Pointer // the key of the current entry; nil before the first Next and at the end
+	key   unsafe.Pointer // the key of the current entry as Next found it, which moves when the map grows: nil before the first Next and at the end
 	elem  unsafe.Pointer // its value
 	state int            // 0 before the first Next, 1 while it has entries, 2 when it has none
+}
+
+// entry returns the address of the key and of the value of the current
+// entry, as they are now: the map may have grown since Next gave them, and
+// then the entries are somewhere else (runtime.MapCurrent). It panics when
+// the entry was deleted from the map since.
+func (iter *MapIter) entry(method string) (key, elem unsafe.Pointer) {
+	k, e := runtime.MapCurrent(iter.m.mapShape().Map, iter.m.pointer(), &iter.it)
+	if k == nil {
+		panic(cat("MapIter.", method, ": the entry was deleted from the map"))
+	}
+	return k, e
 }
 
 // Key returns the key of iter's current map entry. It is a view of the entry.
@@ -113,7 +125,8 @@ func (iter *MapIter) Key() Value {
 	}
 
 	ktype := iter.m.mapShape().Key
-	return Value{toRType(ktype), iter.key, iter.m.flag.ro() | kindFlag(ktype) | flagIndir}
+	key, _ := iter.entry("Key")
+	return Value{toRType(ktype), key, iter.m.flag.ro() | kindFlag(ktype) | flagIndir}
 }
 
 // Value returns the value of iter's current map entry. It is a view of the
@@ -127,7 +140,8 @@ func (iter *MapIter) Value() Value {
 	}
 
 	vtype := iter.m.mapShape().Elem
-	return Value{toRType(vtype), iter.elem, iter.m.flag.ro() | kindFlag(vtype) | flagIndir}
+	_, elem := iter.entry("Value")
+	return Value{toRType(vtype), elem, iter.m.flag.ro() | kindFlag(vtype) | flagIndir}
 }
 
 // Next advances the map iterator and reports whether there is another
@@ -186,4 +200,44 @@ func (v Value) MapRange() MapIter {
 		v.mustBe(Map, "reflect.Value.MapRange")
 	}
 	return MapIter{m: v}
+}
+
+// SetIterKey assigns to v the key of iter's current map entry.
+// It is equivalent to v.Set(iter.Key()), but it avoids allocating a new Value.
+// As in Go, the key must be assignable to v's type and
+// must not be derived from an unexported field.
+// It panics if [Value.CanSet] returns false.
+func (v Value) SetIterKey(iter *MapIter) {
+	if iter.state == 0 {
+		panic("reflect: Value.SetIterKey called before Next")
+	}
+	if iter.key == nil {
+		panic("reflect: Value.SetIterKey called on exhausted iterator")
+	}
+
+	v.flag.mustBeAssignable("reflect.Value.SetIterKey")
+	iter.m.flag.mustBeExported("reflect.Value.SetIterKey") // do not let unexported m leak
+
+	key := iter.Key()
+	assignInto(v.typ(), v.ptr, key, "reflect.MapIter.SetKey")
+}
+
+// SetIterValue assigns to v the value of iter's current map entry.
+// It is equivalent to v.Set(iter.Value()), but it avoids allocating a new Value.
+// As in Go, the value must be assignable to v's type and
+// must not be derived from an unexported field.
+// It panics if [Value.CanSet] returns false.
+func (v Value) SetIterValue(iter *MapIter) {
+	if iter.state == 0 {
+		panic("reflect: Value.SetIterValue called before Next")
+	}
+	if iter.elem == nil {
+		panic("reflect: Value.SetIterValue called on exhausted iterator")
+	}
+
+	v.flag.mustBeAssignable("reflect.Value.SetIterValue")
+	iter.m.flag.mustBeExported("reflect.Value.SetIterValue") // do not let unexported m leak
+
+	elem := iter.Value()
+	assignInto(v.typ(), v.ptr, elem, "reflect.MapIter.SetValue")
 }

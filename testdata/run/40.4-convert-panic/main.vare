@@ -1,0 +1,21 @@
+// Convert panics for a value that cannot be converted, with Go's text (step
+// 40.4, SPEC §24.6). The conversions are those of the language: a number does
+// not convert to a string here (QUESTIONS 334), where Go makes the rune.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Celsius float64
+
+func main() {
+	v := reflect.ValueOf(36)
+	f := v.Convert(reflect.TypeOf(Celsius(0)))
+	fmt.Println(f.Type(), f.Float())
+	fmt.Println(v.CanConvert(reflect.TypeOf(0.5)), v.CanConvert(reflect.TypeOf([]int(nil))))
+	reflect.Free(f)
+	v.Convert(reflect.TypeOf([]int(nil)))
+	fmt.Println("not reached")
+}

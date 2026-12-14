@@ -1,0 +1,19 @@
+// A setter on a Value of another kind panics with Go's text, which names the
+// method and the kind (step 40.4, SPEC §24.6).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	s := "text"
+	n := 1
+	reflect.ValueOf(&n).Elem().SetInt(2)
+	fmt.Println(n)
+	reflect.ValueOf(&s).Elem().SetString("more")
+	fmt.Println(s)
+	reflect.ValueOf(&s).Elem().SetInt(3)
+	fmt.Println("not reached")
+}

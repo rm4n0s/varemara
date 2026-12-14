@@ -1,0 +1,23 @@
+// Append takes values that are assignable to the element type of the slice;
+// AppendSlice takes a slice of the same type (step 40.4, SPEC §24.6).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	var xs []int
+	v := reflect.ValueOf(&xs).Elem()
+	r := reflect.Append(v, reflect.ValueOf(1), reflect.ValueOf(2))
+	v.Set(r)
+	reflect.Free(r)
+	fmt.Println(xs)
+	r = reflect.AppendSlice(v, reflect.ValueOf([]int{3}))
+	v.Set(r)
+	reflect.Free(r)
+	fmt.Println(xs)
+	reflect.AppendSlice(v, reflect.ValueOf([]string{"x"}))
+	fmt.Println("not reached")
+}

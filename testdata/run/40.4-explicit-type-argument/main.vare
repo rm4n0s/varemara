@@ -1,0 +1,38 @@
+// A type argument that the call writes is put into the types of the
+// parameters before the arguments are looked at, as Go does (step 40.4,
+// QUESTIONS 342): f[any](x, y) with "y T" takes any y, since T is then any,
+// and is not matched with the type of y. Without that, the call was refused
+// with "type W of vv does not match any, which T of f is already".
+package main
+
+type W struct{ val string }
+
+func (w W) String() string { return w.val }
+
+func same[T comparable, V any](val V, want T) bool {
+	var x any = val
+	var y any = want
+	return x == y
+}
+
+func first[T any](xs []T, want T) T {
+	if len(xs) > 0 {
+		return xs[0]
+	}
+	return want
+}
+
+type Stringer interface{ String() string }
+
+func main() {
+	vv := W{"x"}
+	// T is any: vv is assigned to it.
+	println(same[any](vv, vv))
+	println(same[any](vv, W{"y"}))
+	// T is an interface with a method: so it is here.
+	println(same[Stringer](vv, vv))
+	// An argument that fixes the other type parameter still does.
+	println(same[any, W](vv, vv))
+	println(first[any]([]any{1, 2}, "none").(int))
+	println(first[any]([]any{}, "none").(string))
+}

@@ -104,6 +104,7 @@ type typeDesc struct {
 	methodsDone bool          // the table of the methods is written
 	ptr         *typeDesc     // the description of the pointer to the type, which its Refl has (reflect.go)
 	wantMethods bool          // the type is the pointer to a held type: its methods are written as for a held one
+	targeted    bool          // the type is an interface type that a program that reaches reflect assigns to (reflect.go)
 	kept        bool          // the methods have their functions
 	methods     []*reflMethod // the methods of the table, in its order
 }

@@ -1,0 +1,78 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/swapper.go.
+
+package reflect
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Swapper returns a function that swaps the elements in the provided
+// slice.
+//
+// Swapper panics if the provided interface is not a slice or a dynamic
+// array.
+//
+// Allocates: the function is one block of a, which holds what it needs (the
+// address of the elements, their number and their size, as they are when
+// Swapper is called: the function does not follow a change of the slice's
+// length), and is freed with free (SPEC §5.2). A closure that uses the
+// variables of Swapper cannot be returned, so it is cloned. For a slice of
+// no or of one element the function uses nothing, and there is no block.
+func Swapper(slice any, a mem.Allocator = context.allocator) func(i, j int) {
+	v := ValueOf(slice)
+	if k := v.Kind(); k != Slice && k != Dynamic {
+		panic(valueErrorText("Swapper", k))
+	}
+	h := load[sliceHeader](v.ptr)
+	data, n := h.data, h.len
+	size := elemOf(v.typ()).Size
+
+	// Fast path for slices of size 0 and 1. Nothing to swap.
+	switch n {
+	case 0:
+		return clone(func(i, j int) {
+			panic("reflect: slice index out of range")
+		}, a)
+	case 1:
+		return clone(func(i, j int) {
+			if i != 0 || j != 0 {
+				panic("reflect: slice index out of range")
+			}
+		}, a)
+	}
+
+	return clone(func(i, j int) {
+		if uint(i) >= uint(n) || uint(j) >= uint(n) {
+			panic("reflect: slice index out of range")
+		}
+		swapBytes(unsafe.Add(data, uintptr(i)*size), unsafe.Add(data, uintptr(j)*size), size)
+	}, a)
+}
+
+// swapBytes exchanges the n bytes at p with the n bytes at q, which are the
+// same or do not overlap. Elements of 8 bytes or a multiple of 8 that lie at
+// multiples of 8 go a word at a time; any other, a byte at a time (an element
+// of a packed struct may lie at any address, SPEC §7.1).
+func swapBytes(p, q unsafe.Pointer, n uintptr) {
+	if p == q {
+		return
+	}
+	if (uintptr(p)|uintptr(q)|n)&7 == 0 {
+		for off := uintptr(0); off < n; off += 8 {
+			x := *(*uint64)(unsafe.Add(p, off))
+			*(*uint64)(unsafe.Add(p, off)) = *(*uint64)(unsafe.Add(q, off))
+			*(*uint64)(unsafe.Add(q, off)) = x
+		}
+		return
+	}
+	for off := uintptr(0); off < n; off++ {
+		x := *(*byte)(unsafe.Add(p, off))
+		*(*byte)(unsafe.Add(p, off)) = *(*byte)(unsafe.Add(q, off))
+		*(*byte)(unsafe.Add(q, off)) = x
+	}
+}

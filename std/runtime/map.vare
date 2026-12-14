@@ -366,6 +366,41 @@ func mapNext(tp, mp, ip unsafe.Pointer) unsafe.Pointer {
 	return nil
 }
 
+// mapCurrent returns the address of the entry that the iterator at ip gave
+// last, which is still there when the map has changed since: the entry
+// moved (the entries move when the map grows and when deleted ones are
+// squeezed out) and is found again by its sequence number. It is nil for an
+// iterator that has given none and for an entry that was deleted.
+func mapCurrent(tp, mp, ip unsafe.Pointer) unsafe.Pointer {
+	t := (*MapType)(tp)
+	m := (*Map)(mp)
+	it := (*mapIter)(ip)
+	if m == nil || it.seq == 0 {
+		return nil
+	}
+	pos := it.pos - 1
+	if it.rebuilds != m.rebuilds {
+		lo, hi := 0, m.used
+		for lo < hi {
+			mid := (lo + hi) / 2
+			if *(*uint64)(mapEntry(t, m, mid))&^mapDeleted < it.seq {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		pos = lo
+	}
+	if pos < 0 || pos >= m.used {
+		return nil
+	}
+	e := mapEntry(t, m, pos)
+	if *(*uint64)(e) != it.seq {
+		return nil
+	}
+	return e
+}
+
 // mapFree is free(m): the two blocks of the map go back to the allocator
 // that it holds. A nil map has none.
 func mapFree(mp unsafe.Pointer) {

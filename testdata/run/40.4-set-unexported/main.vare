@@ -1,0 +1,25 @@
+// A field that is not exported cannot be set through reflect, though it can
+// be read: Go's rule (flagRO) and its panic text (step 40.4, SPEC §24.6).
+// What is printed before the panic is what the same program prints in Go.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Account struct {
+	Name   string
+	secret int
+}
+
+func main() {
+	a := Account{"ada", 42}
+	v := reflect.ValueOf(&a).Elem()
+	name, secret := v.Field(0), v.Field(1)
+	fmt.Println(name.CanSet(), secret.CanSet(), secret.Int())
+	name.SetString("grace")
+	fmt.Println(a.Name)
+	secret.SetInt(7)
+	fmt.Println("not reached")
+}

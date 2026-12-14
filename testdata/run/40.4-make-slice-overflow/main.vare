@@ -1,0 +1,22 @@
+// MakeSlice checks its arguments: a negative length, a length above the
+// capacity, and a size that does not fit in memory (step 40.4, SPEC §24.6).
+// Go panics for the last too, with the text of its runtime ("allocation size
+// out of range"); here the text is that of MakeSlice.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	t := reflect.TypeOf([]int(nil))
+	s := reflect.MakeSlice(t, 2, 4)
+	fmt.Println(s.Len(), s.Cap())
+	reflect.FreeData(s)
+	reflect.Free(s)
+	const big = 1e6
+	l := (1<<(8*8)-1)/uint(big) + 1
+	reflect.MakeSlice(reflect.TypeOf([][1000000]byte(nil)), int(l), int(l))
+	fmt.Println("not reached")
+}

@@ -27,6 +27,7 @@ const (
 	reflFunc
 	reflPtrTo
 	reflAny
+	reflSlice
 	reflParts
 )
 
@@ -67,7 +68,7 @@ const (
 
 func (l *lowerer) reflType() *Struct {
 	return l.runtimeStruct("Refl", []Field{
-		{"Pkg", StringType}, {"Ident", StringType}, {"Flags", Uint8Type}, {"Methods", SliceType}, {"Fields", SliceType}, {"Func", RawPtr}, {"PtrTo", RawPtr}, {"Any", l.itabPairType()},
+		{"Pkg", StringType}, {"Ident", StringType}, {"Flags", Uint8Type}, {"Methods", SliceType}, {"Fields", SliceType}, {"Func", RawPtr}, {"PtrTo", RawPtr}, {"Any", l.itabPairType()}, {"Slice", RawPtr},
 	})
 }
 
@@ -99,7 +100,8 @@ type reflMethod struct {
 
 // reachRuntime notes what a function of the package runtime that the
 // program reaches means for its descriptions: ReflOf reads what reflect
-// needs of a type, MethodFunc the function of a method.
+// needs of a type, MethodFunc the function of a method, PtrOf the
+// description of the pointer to a type, which a pointer has too.
 func (l *lowerer) reachRuntime(d *funcBody) {
 	if sig := d.obj.Signature(); sig == nil || sig.Recv() != nil {
 		return
@@ -109,6 +111,8 @@ func (l *lowerer) reachRuntime(d *funcBody) {
 		l.shapes, l.reflect = true, true
 	case "MethodFunc":
 		l.shapes, l.reflect, l.reflectFns = true, true, true
+	case "PtrOf":
+		l.shapes, l.reflect, l.reflectPtr = true, true, true
 	}
 }
 
@@ -131,6 +135,22 @@ func (l *lowerer) reflectStep() bool {
 		if d.refl == nil {
 			l.writeRefl(d)
 			made = true
+		} else if d.ptr == nil && l.canPointTo(d.typ) {
+			// The program reached runtime.PtrOf after this Refl was written.
+			l.writePtrTo(d, d.refl.Elems)
+			made = true
+		}
+		// reflect.Value.Set, Convert, MapIndex and the rest assign a value to
+		// a variable of any interface type that the program has: a type that
+		// satisfies it needs the Itab of the pair, which the runtime finds in
+		// Type.Itabs (SPEC §21). So every interface type with methods that
+		// has a description is a target, as if the program asserted to it.
+		if !d.targeted {
+			if it, ok := d.typ.Underlying().(*types.Interface); ok && it.NumMethods() > 0 {
+				d.targeted = true
+				l.addTarget(d.typ)
+				made = true
+			}
 		}
 		// The pointer to a type that is held has the methods of the pointer,
 		// which PointerTo(t).Implements asks for.
@@ -195,18 +215,20 @@ func (l *lowerer) writeRefl(d *typeDesc) {
 	if flags != 0 {
 		elems[reflFlags] = &Const{Typ: Uint8Type, Bits: uint64(flags)}
 	}
-	if _, isPointer := t.Underlying().(*types.Pointer); !isPointer {
-		// The description of the pointer to the type, for reflect.PointerTo:
-		// a program cannot make a type while it runs (SPEC §24.6). A pointer
-		// has none, which is where the chain ends.
-		ptr := types.NewPointer(t)
-		elems[reflPtrTo] = l.partOf(ptr)
-		d.ptr = l.typeDesc(ptr)
-	}
+	l.writePtrTo(d, elems)
 	// The Itab that an interface of the type any holds for a value of the
 	// type (runtime.AnyOf): reflect makes an interface of a value that it
 	// holds, and needs no variable for the Itab.
 	elems[reflAny] = &StaticList{Typ: l.itabPairType(), Elems: []Static{nil, &GlobalAddr{Global: d.global}}}
+	// The description of the slice that a slice expression of an array or of
+	// a dynamic array gives (reflect.Value.Slice), which the program may
+	// not have: a program cannot make a type while it runs.
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		elems[reflSlice] = l.partOf(types.NewSlice(u.Elem()))
+	case *types.Dynamic:
+		elems[reflSlice] = l.partOf(types.NewSlice(u.Elem()))
+	}
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
 		if n := u.NumFields(); n > 0 {
@@ -224,6 +246,34 @@ func (l *lowerer) writeRefl(d *typeDesc) {
 	l.prog.Globals = append(l.prog.Globals, g)
 	l.shapeElems(d)
 	d.reflAddr = &GlobalAddr{Global: g}
+}
+
+// canPointTo reports whether the description of a type has that of the
+// pointer to it: every type that is no pointer, and a pointer to a type that
+// is no pointer when the program reaches runtime.PtrOf (reflect.PointerTo,
+// Addr, New and NewAt): New of a pointer type works, as a decoder needs for a
+// field of the type *T, and the chain of descriptions ends there, so that a
+// program that never asks for a pointer to a type pays nothing for it. A
+// pointer to a pointer has none.
+func (l *lowerer) canPointTo(t types.Type) bool {
+	p, isPointer := t.Underlying().(*types.Pointer)
+	if !isPointer {
+		return true
+	}
+	_, twice := p.Elem().Underlying().(*types.Pointer)
+	return !twice && l.reflectPtr
+}
+
+// writePtrTo writes the description of the pointer to the type of d into
+// elems, the Refl of the type, when the type has one: a program cannot make
+// a type while it runs (SPEC §24.6).
+func (l *lowerer) writePtrTo(d *typeDesc, elems []Static) {
+	if d.ptr != nil || !l.canPointTo(d.typ) {
+		return
+	}
+	ptr := types.NewPointer(d.typ)
+	elems[reflPtrTo] = l.partOf(ptr)
+	d.ptr = l.typeDesc(ptr)
 }
 
 // shapeReflType is runtime.shapeRefl: a runtime.Shape and, behind it, the

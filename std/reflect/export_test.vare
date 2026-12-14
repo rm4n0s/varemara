@@ -2,7 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/reflect/export_test.go.
+// Ported to Varemara from Go 1.27.3, src/reflect/export_test.go (OtherPkgFields,
+// IsRO, MakeRO and InternalIsZero).
 
 package reflect
 
@@ -13,4 +14,21 @@ package reflect
 type OtherPkgFields struct {
 	OtherExported   int
 	otherUnexported int
+}
+
+// IsRO reports whether v was obtained by way of an unexported field.
+func IsRO(v Value) bool {
+	return v.flag&flagRO != 0
+}
+
+// MakeRO returns a copy of v marked read-only, as if it came from an
+// unexported embedded field.
+func MakeRO(v Value) Value {
+	v.flag |= flagEmbedRO
+	return v
+}
+
+// InternalIsZero is the function that IsZero uses for the bytes of a value.
+func InternalIsZero(b []byte) bool {
+	return isZero(b)
 }

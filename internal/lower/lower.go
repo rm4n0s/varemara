@@ -190,6 +190,7 @@ type lowerer struct {
 	shapes     bool             // the program reaches a function of a package that walks values: the types get their shapes (shape.go)
 	reflect    bool             // the program reaches runtime.ReflOf: the shapes carry what reflect reads (reflect.go)
 	reflectFns bool             // the program reaches runtime.MethodFunc: the exported methods of the held types stay (reflect.go)
+	reflectPtr bool             // the program reaches runtime.PtrOf: a pointer type has the description of the pointer to it too (reflect.go)
 	grow       *Func            // destiny.growLeaf, once a grow statement was lowered (grow.go)
 	printFloat *Func            // strconv.printFloat, once a float was printed (print.go)
 	writeJSON  *Func            // errjson.write, once the JSON of an error was asked for (errjson.go)

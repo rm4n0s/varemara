@@ -305,6 +305,7 @@ type "main.Vec"
       PtrTo: &type "*main.Vec"
       Any:
         Typ: &type "main.Vec"
+      Slice: &type "[]int"
 
 type "[dynamic]main.Point"
   Name: "[dynamic]main.Point"
@@ -317,6 +318,7 @@ type "[dynamic]main.Point"
       PtrTo: &type "*[dynamic]main.Point"
       Any:
         Typ: &type "[dynamic]main.Point"
+      Slice: &type "[]main.Point"
 
 type "complex128"
   Name: "complex128"

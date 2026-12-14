@@ -1,0 +1,24 @@
+// An entry of a map that is nil is set only through the variable that holds
+// it, which is then made (as m[k] = v makes it, SPEC §5); the Value of a nil
+// map that is no variable has nowhere to keep one, and Go's panic text
+// "assignment to entry in nil map" ends the program (step 40.4).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Table struct {
+	Rows map[string]int
+}
+
+func main() {
+	var t Table
+	v := reflect.ValueOf(&t).Elem().Field(0)
+	v.SetMapIndex(reflect.ValueOf("a"), reflect.ValueOf(1))
+	fmt.Println(len(t.Rows), t.Rows["a"])
+	var m map[string]int
+	reflect.ValueOf(m).SetMapIndex(reflect.ValueOf("a"), reflect.ValueOf(1))
+	fmt.Println("not reached")
+}

@@ -1,0 +1,18 @@
+// A value that is not addressable cannot be set: ValueOf(x) looks at a copy,
+// and only ValueOf(&x).Elem() is the variable (step 40.4, SPEC §24.6). Go's
+// panic text.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	x := 3
+	fmt.Println(reflect.ValueOf(x).CanSet(), reflect.ValueOf(&x).Elem().CanSet())
+	reflect.ValueOf(&x).Elem().SetInt(4)
+	fmt.Println(x)
+	reflect.ValueOf(x).SetInt(5)
+	fmt.Println("not reached")
+}

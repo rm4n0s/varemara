@@ -31,8 +31,9 @@ type Refl struct {
 	Methods []ReflMethod // see ReflMethod; sorted by name
 	Fields  []ReflField  // of a struct: one for each of the Fields of its Shape, in their order
 	Func    *ReflFunc    // of a function type
-	PtrTo   *Type        // the description of the pointer to the type, which reflect.PointerTo returns; nil for a type that is a pointer, which has none
+	PtrTo   *Type        // the description of the pointer to the type, which reflect.PointerTo and reflect.New use (PtrOf); nil for a pointer to a pointer, which has none, and for a pointer type in a program that does not reach PtrOf
 	Any     Itab         // the Itab that an interface of the type any holds for a value of the type: Iface nil, Typ the type (AnyOf)
+	Slice   *Type        // of an array and of a dynamic array: the description of the slice of its elements, which reflect.Value.Slice gives; nil for any other type
 }
 
 // A ReflMethod is a method of a type.
@@ -88,6 +89,21 @@ func ReflOf(t *Type) *Refl {
 		return nil
 	}
 	return (*shapeRefl)(unsafe.Pointer(t.Shape)).Refl
+}
+
+// PtrOf returns the description of the pointer to the type t, which
+// reflect.PointerTo, Addr, New and NewAt use, and nil for a type that has
+// none: a pointer to a pointer. A program that reaches it has the
+// description of the pointer to a pointer type too (a pointer type has the
+// description of a pointer to it, as every other type has); one that does
+// not has those of the types that are no pointers, which is all that Refl.PtrTo
+// of such a program holds.
+func PtrOf(t *Type) *Type {
+	r := ReflOf(t)
+	if r == nil {
+		return nil
+	}
+	return r.PtrTo
 }
 
 // MethodFunc returns the function of the method m, nil for none. A

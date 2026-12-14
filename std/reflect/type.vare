@@ -1146,15 +1146,15 @@ func PtrTo(t Type) Type { return PointerTo(t) }
 // For example, if t represents type Foo, PointerTo(t) represents *Foo.
 //
 // A program cannot make a type while it runs (SPEC §24.6): the description
-// of the pointer to a type is written with the description of the type,
-// when the type is not a pointer itself, and PointerTo of a pointer type
-// is a panic.
+// of the pointer to a type is written with the description of the type
+// (a program that reaches PointerTo has one for a pointer type too), and
+// PointerTo of a pointer to a pointer is a panic.
 func PointerTo(t Type) Type {
 	rt := t.(*rtype)
-	if p := rt.refl().PtrTo; p != nil {
+	if p := runtime.PtrOf(rt.common()); p != nil {
 		return toType(p)
 	}
-	panic(cat("reflect: PointerTo of the pointer type ", rt.String(), ": a program cannot make a type while it runs"))
+	panic(cat("reflect: PointerTo of the pointer to a pointer type ", rt.String(), ": a program cannot make a type while it runs"))
 }
 
 func (t *rtype) Implements(u Type) bool {

@@ -167,6 +167,19 @@ func MapNext(t *MapType, m unsafe.Pointer, it *MapIter) (unsafe.Pointer, unsafe.
 	return unsafe.Add(e, t.KeyOffset), unsafe.Add(e, t.ElemOffset)
 }
 
+// MapCurrent returns the address of the key and of the value of the entry
+// that the iterator it gave last, as they are now: the entries move when the
+// map grows or squeezes out deleted ones, and the addresses that MapNext
+// gave then are not good any more. It returns nil and nil for an iterator
+// that has given none, and for an entry that was deleted since.
+func MapCurrent(t *MapType, m unsafe.Pointer, it *MapIter) (unsafe.Pointer, unsafe.Pointer) {
+	e := mapCurrent(unsafe.Pointer(t), m, unsafe.Pointer(&it.it))
+	if e == nil {
+		return nil, nil
+	}
+	return unsafe.Add(e, t.KeyOffset), unsafe.Add(e, t.ElemOffset)
+}
+
 // MapGet returns the address of the value of the key at key in the map m of
 // the type t, which is the pointer that a variable of a map type holds, and
 // nil when the map has no such key. A key of an interface type that holds a
@@ -193,6 +206,16 @@ func MapSet(t *MapType, variable, key unsafe.Pointer) (unsafe.Pointer, unsafe.Po
 	k := unsafe.Pointer(uintptr(v) - t.ElemOffset + t.KeyOffset)
 	return k, v, mapLen(*(*unsafe.Pointer)(variable)) != before
 }
+
+// MapDelete is delete(m, k) for the map m of the type t, which is the
+// pointer that a variable of a map type holds, and the key at key: the
+// entry goes, with its key and its value zeroed. A key that the map does
+// not have, and a nil map, are fine. Deleting never needs memory.
+func MapDelete(t *MapType, m, key unsafe.Pointer) { mapDelete(unsafe.Pointer(t), m, key) }
+
+// MapClear is clear(m) for the map m of the type t: no key is left and the
+// memory of the map stays. A nil map is fine.
+func MapClear(t *MapType, m unsafe.Pointer) { mapClear(unsafe.Pointer(t), m) }
 
 // MapFree gives the memory of the map m back to the allocator that it
 // holds. Its keys and values are not looked at.

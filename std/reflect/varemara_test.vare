@@ -11,6 +11,7 @@ import (
 	"mem"
 	"reflect"
 	"simd"
+	"strconv"
 	"strings"
 	"testing"
 	"unsafe"
@@ -1211,5 +1212,820 @@ func TestTypeAssertMemory(t *testing.T) {
 	}
 	if counting.Allocations() != 0 {
 		t.Errorf("TypeAssert made %d blocks", counting.Allocations())
+	}
+}
+
+// Setting and making a Value (step 40.4).
+
+// A packed struct again, for what is written: a store through an address that
+// is no multiple of the alignment of its type is undefined (SPEC §7.1), and
+// the undefined behaviour sanitizer of the variants finds one.
+func TestSetPackedFields(t *testing.T) {
+	var p packedFields
+	n, m := 5, 6
+	v := reflect.ValueOf(&p).Elem()
+	v.Field(0).SetBool(true)
+	v.Field(1).SetInt(-1 << 41)
+	v.Field(2).SetFloat(-2.25)
+	v.Field(3).SetString("set")
+	v.Field(4).Set(reflect.ValueOf(&n))
+	v.Field(5).Set(reflect.ValueOf(&m)) // an interface at an address that is no multiple of 8
+	v.Field(6).SetComplex(1 - 2i)
+	v.Field(7).SetUint(1<<32 - 1)
+	if !p.Flag || p.Count != -1<<41 || p.Ratio != -2.25 || p.Name != "set" || p.Next != &n || p.Any.(*int) != &m || p.Z != 1-2i || p.Num != 1<<32-1 {
+		t.Errorf("after the setters: %+v", p)
+	}
+	// Set copies a whole value, a struct of such fields too.
+	var q packedFields
+	reflect.ValueOf(&q).Elem().Set(v)
+	if q.Name != "set" || q.Count != -1<<41 || q.Z != 1-2i {
+		t.Errorf("Set of a packed struct: %+v", q)
+	}
+	v.Field(1).SetZero()
+	v.Field(3).SetZero()
+	v.Field(4).SetZero()
+	v.Field(5).SetZero()
+	v.Field(6).SetZero()
+	if p.Count != 0 || p.Name != "" || p.Next != nil || p.Any != nil || p.Z != 0 || !p.Flag {
+		t.Errorf("after SetZero: %+v", p)
+	}
+	// A pointer at any address, set as a Value of the kind Pointer.
+	reflect.ValueOf(&p).Elem().Field(4).Set(reflect.ValueOf(&n))
+	if *p.Next != 5 {
+		t.Errorf("pointer field: %d", *p.Next)
+	}
+	// An element of an array of packed fields: Set and SetInt.
+	var arr [3]packedFields
+	av := reflect.ValueOf(&arr).Elem()
+	av.Index(1).Field(7).SetUint(9)
+	av.Index(2).Set(av.Index(1))
+	if arr[2].Num != 9 || arr[0].Num != 0 {
+		t.Errorf("array of packed fields: %v %v", arr[2].Num, arr[0].Num)
+	}
+}
+
+// What a function that sets makes: none of them takes memory of
+// context.allocator, which is an allocator that refuses everything here.
+func TestSettersMakeNothing(t *testing.T) {
+	type rec struct {
+		B  bool
+		I  int
+		U  uint16
+		F  float32
+		C  complex64
+		S  string
+		P  *int
+		M  map[string]int
+		L  []int
+		A  [3]int
+		An any
+		E  error
+	}
+	var r rec
+	n := 1
+	ml := make(map[string]int, mem.Heap())
+	defer free(ml)
+	elems := make([]int, 4, mem.Heap())
+	defer free(elems, mem.Heap())
+	refusing := mem.NewFailing(0)
+	context.allocator = refusing.Allocator()
+	v := reflect.ValueOf(&r).Elem()
+	v.Field(0).SetBool(true)
+	v.Field(1).SetInt(5)
+	v.Field(2).SetUint(6)
+	v.Field(3).SetFloat(1.5)
+	v.Field(4).SetComplex(2 + 1i)
+	v.Field(5).SetString("s")
+	v.Field(6).Set(reflect.ValueOf(&n))
+	v.Field(7).Set(reflect.ValueOf(ml))
+	v.Field(8).Set(reflect.ValueOf(elems))
+	v.Field(8).SetLen(2)
+	v.Field(8).SetCap(3)
+	v.Field(9).Index(1).SetInt(8)
+	v.Field(10).Set(reflect.ValueOf(&n))
+	v.Field(7).SetMapIndex(reflect.ValueOf("a"), reflect.ValueOf(1)) // the map has memory: it is made with the allocator that it holds
+	reflect.Copy(v.Field(9), reflect.ValueOf([2]int{1, 2}))
+	reflect.Copy(v.Field(8), reflect.ValueOf(elems))
+	v.Field(0).SetZero()
+	v.Field(7).SetMapIndex(reflect.ValueOf("a"), reflect.Value{})
+	v.Field(8).Clear()
+	v.Field(7).Clear()
+	if refusing.Allocations() != 0 {
+		t.Errorf("the setters asked context.allocator for %d blocks", refusing.Allocations())
+	}
+	if r.B || r.I != 5 || r.U != 6 || r.F != 1.5 || r.C != 2+1i || r.S != "s" || r.P != &n || len(r.L) != 2 || cap(r.L) != 3 || r.A[1] != 2 || r.An.(*int) != &n {
+		t.Errorf("after the setters: %+v", r)
+	}
+}
+
+// Every function that makes memory, under the tracking allocator: what each
+// takes, and that Free and FreeData give all of it back.
+func TestMakeAllocations(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	counting := mem.NewFailing(-1, a)
+	c := counting.Allocator()
+	context.allocator = refusingAllocator() // nothing here may use it
+
+	live := func() int { return tracking.Live() }
+	blocks := func(f func()) int {
+		before := counting.Allocations()
+		f()
+		return counting.Allocations() - before
+	}
+
+	intT := reflect.TypeOf(0)
+	structT := reflect.TypeOf(Counter{})
+	sliceT := reflect.TypeOf([]int(nil))
+	mapT := reflect.TypeOf(map[string]int(nil))
+	dynT := reflect.TypeOf([dynamic]int(nil))
+	cases := []struct {
+		name string
+		want int
+		make func() reflect.Value
+	}{
+		{"New of int", 1, func() reflect.Value { return reflect.New(intT, c) }},
+		{"New of struct", 1, func() reflect.Value { return reflect.New(structT, c) }},
+		{"New of no bytes", 0, func() reflect.Value { return reflect.New(reflect.TypeOf(struct{}{}), c) }},
+		{"Zero of int", 1, func() reflect.Value { return reflect.Zero(intT, c) }},
+		{"Zero of struct", 1, func() reflect.Value { return reflect.Zero(structT, c) }},
+		{"Zero of pointer", 0, func() reflect.Value { return reflect.Zero(reflect.TypeOf(&n0), c) }},
+		{"Zero of map", 0, func() reflect.Value { return reflect.Zero(mapT, c) }},
+		{"Zero of no bytes", 0, func() reflect.Value { return reflect.Zero(reflect.TypeOf(struct{}{}), c) }},
+		{"MakeSlice", 2, func() reflect.Value { return reflect.MakeSlice(sliceT, 3, 5, c) }},
+		{"MakeSlice of no elements", 1, func() reflect.Value { return reflect.MakeSlice(sliceT, 0, 0, c) }},
+		{"MakeSlice of a dynamic array", 2, func() reflect.Value { return reflect.MakeSlice(dynT, 2, 4, c) }},
+		{"MakeMap", 2, func() reflect.Value { return reflect.MakeMap(mapT, c) }},
+		{"MakeMapWithSize", 2, func() reflect.Value { return reflect.MakeMapWithSize(mapT, 100, c) }},
+	}
+	for _, tc := range cases {
+		var v reflect.Value
+		got := blocks(func() { v = tc.make() })
+		if tc.name == "MakeMap" || tc.name == "MakeMapWithSize" {
+			// The map has its header and its table: how many blocks depends on
+			// the hint, and Free gives back what there is.
+			if got < 1 {
+				t.Errorf("%s: %d blocks", tc.name, got)
+			}
+		} else if got != tc.want {
+			t.Errorf("%s: %d blocks, want %d", tc.name, got, tc.want)
+		}
+		if v.Kind() == reflect.Slice || v.Kind() == reflect.Dynamic {
+			reflect.FreeData(v, c)
+		}
+		reflect.Free(v, c)
+		if live() != 0 {
+			t.Errorf("%s: %d blocks are left after Free", tc.name, live())
+			tracking.FreeAll()
+		}
+	}
+
+	// Append: a slice with room takes the header; one without takes the
+	// elements too; a dynamic array grows through its own allocator.
+	s := make([]int, 2, 4, c)
+	sv := reflect.ValueOf(s)
+	var r reflect.Value
+	if got := blocks(func() { r = reflect.AppendIn(c, sv, reflect.ValueOf(7)) }); got != 1 {
+		t.Errorf("Append with room: %d blocks, want 1 (the header)", got)
+	}
+	if r.Len() != 3 || r.UnsafePointer() != sv.UnsafePointer() {
+		t.Errorf("Append with room: len %d, a new block %v", r.Len(), r.UnsafePointer() != sv.UnsafePointer())
+	}
+	reflect.Free(r, c)
+	if got := blocks(func() { r = reflect.AppendIn(c, sv, reflect.ValueOf(7), reflect.ValueOf(8), reflect.ValueOf(9)) }); got != 2 {
+		t.Errorf("Append without room: %d blocks, want 2 (the header and the elements)", got)
+	}
+	if r.Len() != 5 || r.Cap() < 5 || r.UnsafePointer() == sv.UnsafePointer() || r.Index(4).Int() != 9 || r.Index(0).Int() != 0 {
+		t.Errorf("Append without room: len %d cap %d", r.Len(), r.Cap())
+	}
+	reflect.FreeData(r, c)
+	reflect.Free(r, c)
+	if got := blocks(func() { r = reflect.AppendSlice(sv, reflect.ValueOf([]int{1, 2, 3}), c) }); got != 2 {
+		t.Errorf("AppendSlice without room: %d blocks, want 2", got)
+	}
+	reflect.FreeData(r, c)
+	reflect.Free(r, c)
+	free(s, c)
+	if live() != 0 {
+		t.Errorf("Append left %d blocks", live())
+		tracking.FreeAll()
+	}
+
+	d := make([dynamic]int, 0, 3, c)
+	d = append(d, 1, 2, 3)
+	dv := reflect.ValueOf(d)
+	before := counting.Allocations()
+	r = reflect.AppendIn(a, dv, reflect.ValueOf(4))
+	// The header is a block of a; the elements of a dynamic array come from
+	// the allocator that it holds, which is c, and the block that it had goes.
+	if r.Len() != 4 || r.Index(3).Int() != 4 || counting.Allocations()-before != 1 {
+		t.Errorf("Append to a dynamic array: len %d, %d blocks of c", r.Len(), counting.Allocations()-before)
+	}
+	reflect.FreeData(r) // the elements first: they are found through the header
+	reflect.Free(r, a)
+	if live() != 0 {
+		t.Errorf("Append to a dynamic array left %d blocks", live())
+	}
+
+	// Slice, Slice3 and Convert: one block, the header or the value.
+	arr := [6]int{1, 2, 3, 4, 5, 6}
+	av := reflect.ValueOf(&arr).Elem()
+	if got := blocks(func() { r = av.Slice(1, 4, c) }); got != 1 || r.Len() != 3 || r.Cap() != 5 || r.Index(0).Int() != 2 {
+		t.Errorf("Slice: %d blocks, len %d cap %d", got, r.Len(), r.Cap())
+	}
+	reflect.Free(r, c)
+	if got := blocks(func() { r = av.Slice3(1, 4, 5, c) }); got != 1 || r.Cap() != 4 {
+		t.Errorf("Slice3: %d blocks, cap %d", got, r.Cap())
+	}
+	reflect.Free(r, c)
+	if got := blocks(func() { r = reflect.ValueOf("hello").Slice(1, 3, c) }); got != 1 || r.String() != "el" {
+		t.Errorf("Slice of a string: %d blocks, %q", got, r.String())
+	}
+	reflect.Free(r, c)
+	if got := blocks(func() { r = reflect.ValueOf(3).Convert(reflect.TypeOf(float64(0)), c) }); got != 1 || r.Float() != 3 {
+		t.Errorf("Convert: %d blocks", got)
+	}
+	reflect.Free(r, c)
+	var np *int
+	if got := blocks(func() { r = reflect.ValueOf(np).Convert(reflect.TypeOf(unsafe.Pointer(nil)), c) }); got != 0 || r.Kind() != reflect.UnsafePointer {
+		t.Errorf("Convert of a pointer: %d blocks", got)
+	}
+	reflect.Free(r, c) // nothing to give back
+	if live() != 0 {
+		t.Errorf("Slice and Convert left %d blocks", live())
+	}
+
+	// Grow: a block of the allocator for the elements.
+	var gs []int
+	gv := reflect.ValueOf(&gs).Elem()
+	if got := blocks(func() { gv.Grow(10, c) }); got != 1 || gv.Cap() < 10 {
+		t.Errorf("Grow: %d blocks, cap %d", got, gv.Cap())
+	}
+	if got := blocks(func() { gv.Grow(5, c) }); got != 0 {
+		t.Errorf("Grow with room: %d blocks", got)
+	}
+	reflect.FreeData(gv, c)
+	if live() != 0 {
+		t.Errorf("Grow left %d blocks", live())
+	}
+
+	// Swapper: one block, which free gives back.
+	var swap func(i, j int)
+	xs := []int{1, 2, 3}
+	if got := blocks(func() { swap = reflect.Swapper(xs, c) }); got != 1 {
+		t.Errorf("Swapper: %d blocks", got)
+	}
+	swap(0, 2)
+	free(swap)
+	if xs[0] != 3 || xs[2] != 1 || live() != 0 {
+		t.Errorf("Swapper: %v, %d blocks left", xs, live())
+	}
+
+	// DeepEqual takes a map for the pointers that it has seen, and gives it
+	// back: nothing for numbers, strings and the like.
+	context.allocator = context.temp
+	x, y := &edge{Val: 1}, &edge{Val: 1}
+	x.Next, y.Next = x, y
+	ms1, ms2 := map[string]int{"a": 1}, map[string]int{"a": 2}
+	sl1, sl2 := []int{1, 2}, []int{1, 3}
+	context.allocator = c
+	before = counting.Allocations()
+	reflect.DeepEqual(1, 1)
+	reflect.DeepEqual("a", "a")
+	reflect.DeepEqual([3]int{1, 2, 3}, [3]int{1, 2, 3})
+	reflect.DeepEqual(Counter{n: 1}, Counter{n: 1})
+	if counting.Allocations() != before {
+		t.Errorf("DeepEqual of values without a pointer made %d blocks", counting.Allocations()-before)
+	}
+	before = counting.Allocations()
+	if !reflect.DeepEqual(x, y) || live() != 0 {
+		t.Errorf("DeepEqual of two cycles: %d blocks left", live())
+	}
+	if counting.Allocations() != before {
+		t.Errorf("DeepEqual of two cycles of one node made %d blocks: a few pairs are kept without a map", counting.Allocations()-before)
+	}
+	// More pairs than it keeps by itself: the map of the pairs seen takes
+	// memory, and gives it all back.
+	context.allocator = context.temp
+	listA, listB := chain(60), chain(60)
+	listC := chain(60)
+	listC.Next.Next.Next.Val = 99
+	context.allocator = c
+	before = counting.Allocations()
+	if !reflect.DeepEqual(listA, listB) || reflect.DeepEqual(listA, listC) || live() != 0 {
+		t.Errorf("DeepEqual of two lists: %d blocks left", live())
+	}
+	if counting.Allocations() == before {
+		t.Errorf("DeepEqual of two lists of 60 nodes needs the map of the pairs that it has seen")
+	}
+	if reflect.DeepEqual(sl1, sl2) || reflect.DeepEqual(ms1, ms2) || live() != 0 {
+		t.Errorf("DeepEqual left %d blocks", live())
+	}
+}
+
+// chain returns a list of n nodes of values 0 to n-1, in memory of
+// context.allocator.
+func chain(n int) *edge {
+	var head *edge
+	for i := n - 1; i >= 0; i-- {
+		node := new(edge) // &edge{} is a variable of this function, gone when it returns
+		node.Next, node.Val = head, i
+		head = node
+	}
+	return head
+}
+
+// refusingAllocator returns an allocator that has no memory: what a function
+// that must not use context.allocator is run with.
+func refusingAllocator() mem.Allocator {
+	return &noMemory
+}
+
+type refusing struct{}
+
+var noMemory refusing
+
+func (r *refusing) Alloc(size, align uintptr) unsafe.Pointer { return nil }
+func (r *refusing) Free(p unsafe.Pointer)                    {}
+func (r *refusing) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+func (r *refusing) FreeAll() {}
+
+var n0 int
+
+// A map is changed while it is walked: SetMapIndex adds, replaces and deletes
+// entries of the map that a MapIter walks, and the iterator finds its place
+// again, as a range loop does (SPEC §5, P16); the key and the value that it
+// gives are read again at every call, since the entries move when the map
+// grows.
+func TestSetMapIndexWhileIterating(t *testing.T) {
+	context.allocator = context.temp
+	m := make(map[int]int)
+	for i := 0; i < 4; i++ {
+		m[i] = i * 10
+	}
+	v := reflect.ValueOf(m)
+	iter := v.MapRange()
+	seen := 0
+	grown := 0
+	for iter.Next() {
+		k := int(iter.Key().Int())
+		val := int(iter.Value().Int())
+		if val != k*10 {
+			t.Errorf("key %d has the value %d", k, val)
+		}
+		seen++
+		if k < 4 {
+			// Growth: more entries than the map had room for, so that its blocks move.
+			for j := 0; j < 40; j++ {
+				key := 1000*(k+1) + j
+				v.SetMapIndex(reflect.ValueOf(key), reflect.ValueOf(key*10))
+				grown++
+			}
+			// The current entry is found again where it moved to.
+			if got := int(iter.Key().Int()); got != k {
+				t.Errorf("after the growth the key is %d, want %d", got, k)
+			}
+			if got := int(iter.Value().Int()); got != k*10 {
+				t.Errorf("after the growth the value is %d, want %d", got, k*10)
+			}
+			// Replace the value in the walk.
+			v.SetMapIndex(iter.Key(), reflect.ValueOf(k*10+1))
+			if got := int(iter.Value().Int()); got != k*10+1 {
+				t.Errorf("after the replacement the value is %d", got)
+			}
+		}
+	}
+	// The entries that were added came in their turn, as for a range loop.
+	if seen != 4+grown || len(m) != 4+grown {
+		t.Errorf("the walk saw %d entries and the map has %d, want %d", seen, len(m), 4+grown)
+	}
+	if m[2] != 21 {
+		t.Errorf("m[2] = %d, want 21", m[2])
+	}
+
+	// Delete the entry that the iterator is at, and the ones before it.
+	m2 := map[string]int{"a": 1, "b": 2, "c": 3, "d": 4}
+	v2 := reflect.ValueOf(m2)
+	it := v2.MapRange()
+	var order [dynamic]string
+	for it.Next() {
+		k := it.Key().String()
+		order = append(order, k)
+		v2.SetMapIndex(it.Key(), reflect.Value{}) // a view of the key of the entry that is deleted
+		if len(m2) != 4-len(order) {
+			t.Errorf("after deleting %s the map has %d entries", k, len(m2))
+		}
+	}
+	if strings.Join(order[:], ",", context.temp) != "a,b,c,d" || len(m2) != 0 {
+		t.Errorf("deleting in the walk: %v, %d left", order[:], len(m2))
+	}
+	free(order)
+
+	// Clear in the walk, and then add again.
+	m3 := map[int]bool{1: true, 2: true, 3: true}
+	v3 := reflect.ValueOf(m3)
+	it = v3.MapRange()
+	steps := 0
+	for it.Next() {
+		steps++
+		if steps == 1 {
+			v3.Clear()
+			v3.SetMapIndex(reflect.ValueOf(9), reflect.ValueOf(true))
+		}
+	}
+	if steps != 2 || len(m3) != 1 || !m3[9] {
+		t.Errorf("clear in the walk: %d steps, %v", steps, m3)
+	}
+}
+
+// What a map grows through: the allocator that it holds (SPEC §5), and the
+// map of a variable that is nil is made with context.allocator, as m[k] = v
+// makes it; any other nil map is a panic (testdata/run/40.4-nil-map).
+func TestSetMapIndexAllocator(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	context.allocator = refusingAllocator() // nothing may take from it
+
+	mv := reflect.MakeMap(reflect.TypeOf(map[string]int(nil)), a)
+	for i := 0; i < 500; i++ {
+		mv.SetMapIndex(reflect.ValueOf(strconv.Itoa(i, context.temp)), reflect.ValueOf(i))
+	}
+	if mv.Len() != 500 || tracking.Live() < 2 {
+		t.Errorf("a map that grew: %d entries, %d blocks of its allocator", mv.Len(), tracking.Live())
+	}
+	if got := mv.MapIndex(reflect.ValueOf("321")).Int(); got != 321 {
+		t.Errorf("MapIndex: %d", got)
+	}
+	reflect.Free(mv, a)
+	if tracking.Live() != 0 {
+		t.Errorf("Free of the map left %d blocks", tracking.Live())
+	}
+
+	// A map that is a variable, nil: made with context.allocator.
+	context.allocator = a
+	var holder struct{ M map[string]int }
+	hv := reflect.ValueOf(&holder).Elem().Field(0)
+	hv.SetMapIndex(reflect.ValueOf("x"), reflect.ValueOf(1))
+	if holder.M["x"] != 1 || len(holder.M) != 1 || tracking.Live() < 1 {
+		t.Errorf("the map of a variable that was nil: %v, %d blocks", holder.M, tracking.Live())
+	}
+	free(holder.M)
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks are left", tracking.Live())
+	}
+
+	// A key and a value that are views of entries of the same map: the map
+	// copies them before it changes.
+	context.allocator = context.temp
+	m := map[string]string{"k": "v"}
+	view := reflect.ValueOf(m)
+	view.SetMapIndex(view.MapIndex(reflect.ValueOf("k")), view.MapIndex(reflect.ValueOf("k"))) // "v" -> "v"
+	view.SetMapIndex(reflect.ValueOf("a"), view.MapIndex(reflect.ValueOf("k")))
+	if m["v"] != "v" || m["a"] != "v" || len(m) != 3 {
+		t.Errorf("entries as keys and values: %v", m)
+	}
+	// A NaN key is added each time and found never: its key is a view of the
+	// entry that the growth moves.
+	f := make(map[float64]int) // an empty literal is a nil map here
+	fv := reflect.ValueOf(f)
+	nan := math.NaN()
+	for i := 0; i < 40; i++ {
+		fv.SetMapIndex(reflect.ValueOf(nan), reflect.ValueOf(i))
+	}
+	if len(f) != 40 {
+		t.Errorf("NaN keys: %d entries, want 40", len(f))
+	}
+	keys := fv.MapKeys(context.temp)
+	if len(keys) != 40 || !math.IsNaN(keys[39].Float()) {
+		t.Errorf("NaN keys: %d keys", len(keys))
+	}
+	fv.SetMapIndex(keys[3], reflect.ValueOf(-1)) // adds another NaN: the key is a view of an entry of this map
+	if len(f) != 41 {
+		t.Errorf("a NaN key from the map itself: %d entries", len(f))
+	}
+}
+
+// Strings and slices that alias: a string is set without a copy, so the string
+// that is set and the Value look at the same bytes; a slice that is set shares
+// its block, and Copy and AppendSlice work when source and destination overlap.
+func TestSetAlias(t *testing.T) {
+	context.allocator = context.temp
+	buf := strings.Bytes("hello world", context.temp)
+	s := strings.FromBytes(buf, context.temp) // a copy: the test needs a string that it can compare with
+	var target string
+	tv := reflect.ValueOf(&target).Elem()
+	tv.SetString(s)
+	if target != "hello world" || reflect.ValueOf(target).UnsafePointer() != reflect.ValueOf(s).UnsafePointer() {
+		t.Errorf("SetString copies the bytes: %q", target)
+	}
+
+	// The slice that is set is the same block.
+	var sl []byte
+	sv := reflect.ValueOf(&sl).Elem()
+	sv.Set(reflect.ValueOf(buf))
+	sl[0] = 'J'
+	if buf[0] != 'J' || sv.UnsafePointer() != reflect.ValueOf(buf).UnsafePointer() {
+		t.Errorf("Set of a slice does not share the block")
+	}
+
+	// Copy within one block, overlapping: as copy does, in both directions.
+	data := []int{1, 2, 3, 4, 5, 6}
+	dv := reflect.ValueOf(data)
+	reflect.Copy(dv.Slice(1, 6), dv.Slice(0, 5))
+	if !reflect.DeepEqual(data, []int{1, 1, 2, 3, 4, 5}) {
+		t.Errorf("Copy forwards: %v", data)
+	}
+	reflect.Copy(dv.Slice(0, 5), dv.Slice(1, 6))
+	if !reflect.DeepEqual(data, []int{1, 2, 3, 4, 5, 5}) {
+		t.Errorf("Copy backwards: %v", data)
+	}
+
+	// Set of a value over a part of itself: an array into its own element.
+	type pairT struct{ A, B int }
+	arr := [3]pairT{{1, 2}, {3, 4}, {5, 6}}
+	av := reflect.ValueOf(&arr).Elem()
+	av.Index(0).Set(av.Index(2))
+	av.Index(2).Set(av.Index(1))
+	if arr != [3]pairT{{5, 6}, {3, 4}, {3, 4}} {
+		t.Errorf("Set from another element: %v", arr)
+	}
+	// An interface that holds the struct that it is set into.
+	var holder struct {
+		A any
+		N int
+	}
+	hv := reflect.ValueOf(&holder).Elem()
+	hv.Field(1).SetInt(4)
+	hv.Field(0).Set(hv.Field(1))
+	hv.Field(1).SetInt(5)
+	if holder.A.(int) != 5 { // an interface holds the address of the value (SPEC §5.1)
+		t.Logf("the interface holds a copy: %v", holder.A)
+	}
+
+	// Append of an element of the slice itself, and AppendSlice of the slice
+	// itself and of a part of it, to a dynamic array that moves.
+	var d [dynamic]int
+	d = append(d, 1, 2, 3)
+	r := reflect.Append(reflect.ValueOf(d), reflect.ValueOf(d).Index(0), reflect.ValueOf(d).Index(2))
+	if !reflect.DeepEqual(r.Interface(), []int{1, 2, 3, 1, 3}) && r.Len() != 5 {
+		t.Errorf("Append of its own elements: len %d", r.Len())
+	}
+	d = nil
+	var e [dynamic]int
+	e = append(e, 1, 2, 3, 4)
+	for i := 0; i < 5; i++ {
+		ev := reflect.ValueOf(e)
+		r = reflect.AppendSlice(ev, ev.Slice(1, 3))
+		reflect.Free(r)
+		reflect.FreeData(r)
+		free(e)
+		e = nil
+		e = append(e, 1, 2, 3, 4)
+	}
+	free(e)
+}
+
+// Unsafe pointers: an unsafe.Pointer is set, converted from and to a pointer
+// and a uintptr, and a pointer that NewAt makes looks at the memory it is given.
+func TestSetUnsafePointers(t *testing.T) {
+	context.allocator = context.temp
+	x := 7
+	var up unsafe.Pointer
+	uv := reflect.ValueOf(&up).Elem()
+	uv.SetPointer(unsafe.Pointer(&x))
+	if up != unsafe.Pointer(&x) {
+		t.Errorf("SetPointer: %p", up)
+	}
+	uv.Set(reflect.ValueOf(unsafe.Pointer(nil)))
+	if up != nil || !uv.IsNil() {
+		t.Errorf("Set of a nil unsafe.Pointer: %p", up)
+	}
+
+	pv := reflect.ValueOf(&x)
+	asUnsafe := pv.Convert(reflect.TypeOf(unsafe.Pointer(nil)))
+	if asUnsafe.Kind() != reflect.UnsafePointer || asUnsafe.UnsafePointer() != unsafe.Pointer(&x) {
+		t.Errorf("a pointer converted to unsafe.Pointer")
+	}
+	asUintptr := asUnsafe.Convert(reflect.TypeOf(uintptr(0)))
+	if asUintptr.Uint() != uint64(uintptr(unsafe.Pointer(&x))) {
+		t.Errorf("an unsafe.Pointer converted to uintptr: %#x", asUintptr.Uint())
+	}
+	if pv.Type().ConvertibleTo(reflect.TypeOf(uintptr(0))) {
+		t.Errorf("a pointer converts to uintptr only by way of unsafe.Pointer")
+	}
+	again := asUintptr.Convert(reflect.TypeOf(unsafe.Pointer(nil))).Convert(reflect.TypeOf(&x))
+	if again.Pointer() != pv.Pointer() || again.Elem().Int() != 7 {
+		t.Errorf("a uintptr converted to unsafe.Pointer and to a pointer")
+	}
+
+	// NewAt: a pointer of the type, to the memory that it is given.
+	var raw [8]byte
+	nv := reflect.NewAt(reflect.TypeOf(uint32(0)), unsafe.Pointer(&raw[0]))
+	nv.Elem().SetUint(0x01020304)
+	if raw[0] != 4 || raw[3] != 1 || nv.Type() != reflect.TypeOf((*uint32)(nil)) {
+		t.Errorf("NewAt: %v %v", raw, nv.Type())
+	}
+}
+
+// A dynamic array is made, set, grown and appended to through its allocator.
+func TestSetDynamicArrays(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	context.allocator = refusingAllocator()
+
+	dv := reflect.MakeSlice(reflect.TypeOf([dynamic]int(nil)), 2, 4, a)
+	if dv.Kind() != reflect.Dynamic || dv.Len() != 2 || dv.Cap() != 4 {
+		t.Errorf("MakeSlice of a dynamic array: %v %d %d", dv.Kind(), dv.Len(), dv.Cap())
+	}
+	dv.Index(1).SetInt(7)
+	var holder [dynamic]int
+	hv := reflect.ValueOf(&holder).Elem()
+	hv.Set(dv)
+	if len(holder) != 2 || holder[1] != 7 {
+		t.Errorf("Set of a dynamic array: %v", holder)
+	}
+	hv.SetLen(4)
+	hv.Index(3).SetInt(9)
+	if len(holder) != 4 || holder[3] != 9 {
+		t.Errorf("SetLen: %v", holder)
+	}
+	hv.Grow(100) // through the allocator that the array holds: a
+	if cap(holder) < 104 {
+		t.Errorf("Grow: cap %d", cap(holder))
+	}
+	// The array grew through its own allocator: it is freed with free.
+	free(holder)
+	if tracking.Live() != 1 { // the header that MakeSlice made
+		t.Errorf("%d blocks are left", tracking.Live())
+	}
+	reflect.Free(dv, a)
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks are left after Free", tracking.Live())
+	}
+
+	// A dynamic array that has no allocator takes context.allocator at the
+	// first append, as the language does.
+	context.allocator = a
+	var none [dynamic]string
+	nv := reflect.ValueOf(&none).Elem()
+	r := reflect.Append(nv, reflect.ValueOf("x"))
+	nv.Set(r)
+	reflect.Free(r) // the header of the result: the elements are the array's
+	if len(none) != 1 || none[0] != "x" {
+		t.Errorf("Append to a nil dynamic array: %v", none)
+	}
+	free(none)
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks are left after the append", tracking.Live())
+	}
+}
+
+// Setting through a value that is not settable: CanSet is false for what Go
+// says (an unexported field, a value that is not addressable), and the
+// functions that need it are panics (testdata/run/40.4-*).
+func TestCanSetRules(t *testing.T) {
+	context.allocator = context.temp
+	type inner struct{ X, y int }
+	type outer struct {
+		inner
+		Pub  int
+		priv int
+		P    *inner
+	}
+	o := outer{P: &inner{}}
+	v := reflect.ValueOf(&o).Elem()
+	checks := []struct {
+		name string
+		v    reflect.Value
+		want bool
+	}{
+		{"the struct", v, true},
+		{"Pub", v.Field(1), true},
+		{"priv", v.Field(2), false},
+		{"embedded unexported", v.Field(0), false},
+		{"its exported field", v.Field(0).Field(0), true},
+		{"its unexported field", v.Field(0).Field(1), false},
+		{"through a pointer", v.Field(3).Elem().Field(0), true},
+		{"not addressable", reflect.ValueOf(o).Field(1), false},
+		{"an element of a slice", reflect.ValueOf([]int{1}).Index(0), true},
+		{"an element of an array value", reflect.ValueOf([2]int{}).Index(0), false},
+		{"an element of an addressable array", reflect.ValueOf(&[2]int{}).Elem().Index(0), true},
+		{"the value of a map", reflect.ValueOf(map[int]int{1: 1}).MapIndex(reflect.ValueOf(1)), false},
+		{"an interface inside", reflect.ValueOf(&struct{ I any }{3}).Elem().Field(0).Elem(), false},
+		{"a pointer's element", reflect.ValueOf(&o.Pub).Elem(), true},
+		{"Addr().Elem()", v.Field(1).Addr().Elem(), true},
+	}
+	for _, c := range checks {
+		if got := c.v.CanSet(); got != c.want {
+			t.Errorf("%s: CanSet = %v, want %v", c.name, got, c.want)
+		}
+	}
+	// Addr keeps the read-only mark: v.Addr().Elem() is v.
+	if reflect.IsRO(v.Field(2).Addr()) != true || v.Field(2).Addr().Elem().CanSet() {
+		t.Errorf("Addr loses the mark of an unexported field")
+	}
+}
+
+// What the made values are: Zero is not settable, New is a pointer whose Elem
+// is, MakeSlice has addressable elements, and Free of one that was not made
+// does nothing.
+func TestMadeValues(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+
+	z := reflect.Zero(reflect.TypeOf(Counter{}), a)
+	if z.CanSet() || z.CanAddr() || !z.IsZero() || z.Type() != reflect.TypeOf(Counter{}) {
+		t.Errorf("Zero: %v %v", z.CanSet(), z.IsZero())
+	}
+	reflect.Free(z, a)
+	p := reflect.New(reflect.TypeOf(Counter{}), a)
+	e := p.Elem()
+	if !e.CanSet() || p.Kind() != reflect.Pointer || p.Type() != reflect.TypeOf(&Counter{}) || p.IsNil() {
+		t.Errorf("New: %v %v", e.CanSet(), p.Type())
+	}
+	e.Field(1).SetString("name")
+	if c := p.Interface(a).(*Counter); c.Name != "name" {
+		t.Errorf("a field of what New made: %q", c.Name)
+	}
+	reflect.Free(p, a)
+	ms := reflect.MakeSlice(reflect.TypeOf([]string(nil)), 2, 3, a)
+	ms.Index(0).SetString("a")
+	ms.Index(1).SetString("b")
+	i := ms.Interface(a)
+	if s := i.([]string); len(s) != 2 || cap(s) != 3 || s[0] != "a" || s[1] != "b" {
+		t.Errorf("MakeSlice: %v", s)
+	}
+	reflect.FreeInterface(i, a)
+	reflect.FreeData(ms, a)
+	reflect.Free(ms, a)
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks are left", tracking.Live())
+	}
+	// Free of a Value that was not made does nothing, and of the zero Value too.
+	n := 3
+	reflect.Free(reflect.ValueOf(&n).Elem(), a)
+	reflect.Free(reflect.ValueOf(&n), a)
+	reflect.Free(reflect.Value{}, a)
+	reflect.FreeData(reflect.ValueOf([]int(nil)), a)
+	if n != 3 {
+		t.Errorf("n = %d", n)
+	}
+}
+
+// Keys and values that do not fit the small room that SetMapIndex keeps on
+// the stack (64 bytes), and values with a stricter alignment than a word.
+func TestSetMapIndexBigValues(t *testing.T) {
+	context.allocator = context.temp
+	type big [20]int
+	m := make(map[big]big)
+	mv := reflect.ValueOf(m)
+	for i := 0; i < 50; i++ {
+		var k, v big
+		k[0], k[19] = i, i
+		v[0], v[19] = i*2, i*3
+		mv.SetMapIndex(reflect.ValueOf(k), reflect.ValueOf(v))
+	}
+	if len(m) != 50 {
+		t.Fatalf("%d entries", len(m))
+	}
+	var k big
+	k[0], k[19] = 7, 7
+	if got := m[k]; got[0] != 14 || got[19] != 21 {
+		t.Errorf("m[7] = %v", got)
+	}
+	// Used again and again, the scratch memory does not grow: the temporary
+	// arena stays as it was (the big values are given back).
+	temp := mem.NewTracking(mem.Heap(), false)
+	defer temp.Destroy()
+	context.temp = temp.Allocator()
+	for i := 0; i < 200; i++ {
+		var v big
+		v[0] = i
+		mv.SetMapIndex(reflect.ValueOf(k), reflect.ValueOf(v))
+	}
+	if temp.Live() != 0 {
+		t.Errorf("SetMapIndex left %d blocks of the scratch memory", temp.Live())
+	}
+	if m[k][0] != 199 {
+		t.Errorf("the last value is %d", m[k][0])
+	}
+	// Append of values that are big: the same.
+	var bs []big
+	sv := reflect.ValueOf(&bs).Elem()
+	for i := 0; i < 20; i++ {
+		var v big
+		v[19] = i
+		r := reflect.Append(sv, reflect.ValueOf(v))
+		sv.Set(r)
+		reflect.Free(r)
+	}
+	if temp.Live() != 0 || len(bs) != 20 || bs[19][19] != 19 || bs[3][19] != 3 {
+		t.Errorf("Append of big values: %d blocks of the scratch memory, %d elements", temp.Live(), len(bs))
 	}
 }

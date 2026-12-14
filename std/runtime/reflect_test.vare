@@ -60,7 +60,7 @@ func (Opener) never() cant Denied { fail Denied("never") }
 type Vec [4]int
 
 var held = []any{
-	Point{}, &Point{}, Top{}, &Top{}, Pair[int, string]{}, Vec{}, struct{ A int }{},
+	Point{}, &Point{}, Top{}, &Top{}, Pair[int, string]{}, Vec{}, struct{ A int }{}, [dynamic]Point(nil), map[int]int(nil), [2]Point{},
 	Handler(nil), Opener(nil), func(a int, b ...string) bool { return false },
 }
 
@@ -175,8 +175,11 @@ func TestUnexportedMethods(t *testing.T) {
 func TestPtrTo(t *testing.T) {
 	typ := find(t, "runtime_test.Point")
 	r := runtime.ReflOf(typ)
-	if r.PtrTo == nil || r.PtrTo.Name != "*runtime_test.Point" {
+	if r.PtrTo == nil || r.PtrTo.Name != "*runtime_test.Point" || runtime.PtrOf(typ) != r.PtrTo {
 		t.Fatalf("Point has the pointer %v", r.PtrTo)
+	}
+	if runtime.PtrOf(nil) != nil {
+		t.Error("PtrOf(nil) is not nil")
 	}
 	if r.PtrTo != find(t, "*runtime_test.Point") {
 		t.Error("the pointer type of Point is not the one that the program puts into an interface")
@@ -184,8 +187,13 @@ func TestPtrTo(t *testing.T) {
 	if r.PtrTo.Shape == nil || r.PtrTo.Shape.Elem != typ || r.PtrTo.Kind != runtime.KindPointer {
 		t.Errorf("the pointer to Point: kind %d, shape %v", r.PtrTo.Kind, r.PtrTo.Shape)
 	}
-	if pr := runtime.ReflOf(r.PtrTo); pr == nil || pr.PtrTo != nil || len(pr.Methods) != 3 {
+	if pr := runtime.ReflOf(r.PtrTo); pr == nil || len(pr.Methods) != 3 {
 		t.Errorf("the pointer to Point: %v", pr)
+	} else if pp := runtime.PtrOf(r.PtrTo); pp == nil || pp.Name != "**runtime_test.Point" || runtime.PtrOf(pp) != nil {
+		// A program that reaches PtrOf has the description of the pointer to a
+		// pointer type too (reflect.New of a pointer type), and a pointer to a
+		// pointer has none: the chain ends.
+		t.Errorf("the pointer to the pointer to Point: %v", pp)
 	}
 	// A type that is only a part of another has its pointer, made for it.
 	tests := []struct {
@@ -403,4 +411,100 @@ func TestNil(t *testing.T) {
 		t.Error("a type without a shape has a Refl")
 	}
 	_ = unsafe.Pointer(nil)
+}
+
+// TestSliceType: an array and a dynamic array have the description of the
+// slice of their elements, for reflect.Value.Slice; no other type has one.
+func TestSliceType(t *testing.T) {
+	tests := []struct {
+		name, slice string
+	}{
+		{"runtime_test.Vec", "[]int"},
+		{"[dynamic]runtime_test.Point", "[]runtime_test.Point"},
+		{"[2]runtime_test.Point", "[]runtime_test.Point"},
+	}
+	for _, tt := range tests {
+		typ := find(t, tt.name)
+		s := runtime.ReflOf(typ).Slice
+		if s == nil || s.Name != tt.slice || s.Kind != runtime.KindSlice || s.Shape == nil || s.Shape.Elem != typ.Shape.Elem {
+			t.Errorf("%s has the slice %v, want %s", tt.name, s, tt.slice)
+		}
+		if s != nil && runtime.ReflOf(s).Slice != nil {
+			t.Errorf("%s has a slice that has a slice", tt.slice)
+		}
+	}
+	for _, name := range []string{"runtime_test.Point", "*runtime_test.Point", "runtime_test.Pair[int,string]", "map[int]int"} {
+		if s := refl(t, name).Slice; s != nil {
+			t.Errorf("%s has the slice %v", name, s.Name)
+		}
+	}
+}
+
+// TestMapCurrent: the entry that an iterator gave last is found again when the
+// map has grown or has squeezed out deleted entries; it is nil once the entry
+// was deleted. MapDelete and MapClear are delete and clear.
+func TestMapCurrent(t *testing.T) {
+	m := make(map[int]int)
+	defer free(m)
+	typ := find(t, "map[int]int")
+	mt := typ.Shape.Map
+	mp := *(*unsafe.Pointer)(unsafe.Pointer(&m))
+	if k, e := runtime.MapCurrent(mt, nil, &runtime.MapIter{}); k != nil || e != nil {
+		t.Error("an entry of a nil map")
+	}
+	for i := 1; i <= 4; i++ {
+		m[i] = i * 10
+	}
+	mp = *(*unsafe.Pointer)(unsafe.Pointer(&m))
+	var it runtime.MapIter
+	if k, _ := runtime.MapCurrent(mt, mp, &it); k != nil {
+		t.Error("an entry before the first Next")
+	}
+	k, e := runtime.MapNext(mt, mp, &it)
+	k, e = runtime.MapNext(mt, mp, &it) // the second entry: 2 -> 20
+	if *(*int)(k) != 2 || *(*int)(e) != 20 {
+		t.Fatalf("the second entry is %d -> %d", *(*int)(k), *(*int)(e))
+	}
+	// The map grows: its entries move.
+	for i := 100; i < 200; i++ {
+		m[i] = i
+	}
+	mp = *(*unsafe.Pointer)(unsafe.Pointer(&m))
+	k2, e2 := runtime.MapCurrent(mt, mp, &it)
+	if k2 == nil || *(*int)(k2) != 2 || *(*int)(e2) != 20 {
+		t.Errorf("after the growth the current entry is lost")
+	}
+	// Entries are deleted before it until the others are squeezed together.
+	runtime.MapDelete(mt, mp, unsafe.Pointer(&[]int{1}[0]))
+	for i := 100; i < 190; i++ {
+		runtime.MapDelete(mt, mp, unsafe.Pointer(&[]int{i}[0]))
+	}
+	k2, e2 = runtime.MapCurrent(mt, mp, &it)
+	if k2 == nil || *(*int)(k2) != 2 || *(*int)(e2) != 20 {
+		t.Errorf("after the deletes the current entry is lost")
+	}
+	if len(m) != 13 || runtime.MapLen(mp) != 13 {
+		t.Errorf("%d entries", len(m))
+	}
+	// The next entry is the one after it, as for a range loop.
+	k3, _ := runtime.MapNext(mt, mp, &it)
+	if k3 == nil || *(*int)(k3) != 3 {
+		t.Errorf("the next entry after the squeeze")
+	}
+	// Delete the current entry: it is gone.
+	runtime.MapDelete(mt, mp, unsafe.Pointer(&[]int{3}[0]))
+	if k4, _ := runtime.MapCurrent(mt, mp, &it); k4 != nil {
+		t.Error("the entry that was deleted is still there")
+	}
+	// Clear: no key is left, the memory is.
+	runtime.MapClear(mt, mp)
+	if len(m) != 0 {
+		t.Errorf("after MapClear %d entries", len(m))
+	}
+	runtime.MapClear(mt, nil)
+	runtime.MapDelete(mt, nil, unsafe.Pointer(&[]int{1}[0]))
+	m[7] = 70
+	if m[7] != 70 || len(m) != 1 {
+		t.Errorf("a map that was cleared holds %v", m)
+	}
 }
