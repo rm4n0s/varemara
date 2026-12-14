@@ -263,6 +263,15 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 		return values[0]
 	}
 	tv := l.info.Types[e]
+	if isComplexType(tv.Type) {
+		l.complexNotYet(e.Pos(), "the type "+tv.Type.String())
+		return zero(Float64Type)
+	}
+	switch e.(type) {
+	case *ast.CompositeLit, *ast.CallExpr:
+		// A map with complex keys, a slice of complex numbers: made here.
+		l.noComplex(e.Pos(), tv.Type)
+	}
 	if tv.Value != nil {
 		if c, ok := constValue(l.typ(tv.Type), tv.Value); ok {
 			return c
@@ -1139,6 +1148,10 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	case "clear":
 		l.clearCall(e)
 		return nil
+
+	case "complex", "real", "imag":
+		l.complexNotYet(e.Pos(), "the built-in "+name)
+		return l.zeroResults(e)
 
 	case "panic":
 		// The runtime writes the message and ends the program. The

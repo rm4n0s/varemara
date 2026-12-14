@@ -188,7 +188,7 @@ func (p *parser) parseOperand() ast.Expr {
 	case token.Ident:
 		return p.parseIdent()
 
-	case token.Int, token.Float, token.Rune, token.String:
+	case token.Int, token.Float, token.Imag, token.Rune, token.String:
 		x := &ast.BasicLit{ValuePos: p.pos, Kind: p.tok, Value: p.lit}
 		p.next()
 		return x

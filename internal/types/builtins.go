@@ -64,6 +64,12 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 	case builtinMin, builtinMax:
 		check.builtinMinMax(x, e, id)
 		return expression
+	case builtinComplex:
+		check.builtinComplex(x, e)
+		return expression
+	case builtinReal, builtinImag:
+		check.builtinRealImag(x, e, id)
+		return expression
 	case builtinClear:
 		if !nargs(1) {
 			return statement
@@ -384,6 +390,11 @@ func (check *Checker) builtinMinMax(x *operand, e *ast.CallExpr, id builtinID) {
 			return
 		}
 		if !isBasic(a.typ, IsOrdered) {
+			if isComplex(a.typ) {
+				check.errorf(a.Pos(), invalidArg+"%s cannot be ordered: complex numbers have no order", a)
+				x.mode = invalid
+				return
+			}
 			check.errorf(a.Pos(), invalidArg+"%s cannot be ordered", a)
 			x.mode = invalid
 			return

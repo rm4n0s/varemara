@@ -32,6 +32,9 @@ const (
 	builtinMin
 	builtinMax
 	builtinClear
+	builtinComplex
+	builtinReal
+	builtinImag
 	builtinPanic
 	builtinPrint
 	builtinPrintln
@@ -93,6 +96,9 @@ var builtins = [...]struct {
 	builtinMin:     {name: "min", step: "37.1"},
 	builtinMax:     {name: "max", step: "37.1"},
 	builtinClear:   {name: "clear", step: "37.1"},
+	builtinComplex: {name: "complex", step: "39.1"},
+	builtinReal:    {name: "real", step: "39.1"},
+	builtinImag:    {name: "imag", step: "39.1"},
 	builtinPanic:   {name: "panic", step: "3.4"},
 	builtinPrint:   {name: "print", step: "3.4"},
 	builtinPrintln: {name: "println", step: "3.4"},

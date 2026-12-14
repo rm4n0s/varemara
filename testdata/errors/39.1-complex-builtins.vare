@@ -1,0 +1,187 @@
+// The cases of Go's type checker for complex, real and imag, ported from
+// src/internal/types/testdata/check/builtins0.go (complex1, complex2, imag1,
+// imag2, real1, real2) of Go 1.27.3: the diagnostics that Varemara must give
+// too (SPEC §24.5). The messages are Varemara's; where a line of the original
+// had a mark inside the call, the mark is at the end of the line.
+package main
+
+func f0() {}
+
+func complex1() {
+	var i32 int32
+	var f32 float32
+	var f64 float64
+	var c64 complex64
+	var c128 complex128
+	_ = complex()           // ERROR "not enough arguments for complex"
+	_ = complex(1)          // ERROR "not enough arguments for complex"
+	_ = complex(true, 0)    // ERROR "mismatched types"
+	_ = complex(i32, 0)     // ERROR "expected floating-point"
+	_ = complex("foo", 0)   // ERROR "mismatched types"
+	_ = complex(c64, 0)     // ERROR "expected floating-point"
+	_ = complex(0, true)    // ERROR "mismatched types"
+	_ = complex(0, i32)     // ERROR "expected floating-point"
+	_ = complex(0, "foo")   // ERROR "mismatched types"
+	_ = complex(0, c64)     // ERROR "expected floating-point"
+	_ = complex(f32, f32)
+	_ = complex(f32, 1)
+	_ = complex(f32, 1.0)
+	_ = complex(f32, 'a')
+	_ = complex(f64, f64)
+	_ = complex(f64, 1)
+	_ = complex(f64, 1.0)
+	_ = complex(f64, 'a')
+	_ = complex(f32, f64)   // ERROR "mismatched types"
+	_ = complex(f64, f32)   // ERROR "mismatched types"
+	_ = complex(1, 1)
+	_ = complex(1, 1.1)
+	_ = complex(1, 'a')
+	complex(1, 2)           // ERROR "is not used"
+
+	var _ complex64 = complex(f32, f32)
+	var _ complex64 = complex(f64, f64)   // ERROR "cannot use complex(f64, f64) (value of type complex128) as complex64 value in variable declaration"
+
+	var _ complex128 = complex(f32, f32)  // ERROR "cannot use complex(f32, f32) (value of type complex64) as complex128 value in variable declaration"
+	var _ complex128 = complex(f64, f64)
+
+	// untyped constants
+	const _ int = complex(1, 0)
+	const _ float32 = complex(1, 0)
+	const _ complex64 = complex(1, 0)
+	const _ complex128 = complex(1, 0)
+	const _ = complex(0i, 0i)
+	const _ = complex(0i, 0)
+	const _ int = 1.0 + complex(1, 0i)
+
+	const _ int = complex(1.1, 0)    // ERROR "int"
+	const _ float32 = complex(1, 2)  // ERROR "float32"
+
+	// untyped values
+	var s uint
+	_ = complex(1<<s, 0)                   // ERROR "must be integer"
+
+	// floating-point argument types must be identical
+	type F32 float32
+	type F64 float64
+	var x32 F32
+	var x64 F64
+	c64 = complex(x32, x32)
+	_ = complex(x32, f32)  // ERROR "mismatched types"
+	_ = complex(f32, x32)  // ERROR "mismatched types"
+	c128 = complex(x64, x64)
+	_ = c128
+	_ = complex(x64, f64)  // ERROR "mismatched types"
+	_ = complex(f64, x64)  // ERROR "mismatched types"
+
+	var t []float32
+	_ = complex(t...)      // ERROR "invalid use of ..."
+}
+
+func complex2() {
+	f1 := func() (x float32) { return }
+	f2 := func() (x, y float32) { return }
+	f3 := func() (x, y, z float32) { return }
+	_ = complex(f0())   // ERROR "used as value"
+	_ = complex(f1())   // ERROR "not enough arguments"
+	_ = complex(f2())
+	_ = complex(f3())   // ERROR "too many arguments"
+}
+
+func imag1() {
+	var f32 float32
+	var f64 float64
+	var c64 complex64
+	var c128 complex128
+	_ = imag()          // ERROR "not enough arguments for imag"
+	_ = imag(1, 2)      // ERROR "too many arguments for imag"
+	_ = imag(10)
+	_ = imag(2.7182818)
+	_ = imag("foo")     // ERROR "expected complex"
+	_ = imag('a')
+	const _5 = imag(1 + 2i)
+	f32 = _5
+	f64 = _5
+	const _6 = imag(0i)
+	f32 = imag(c64)
+	f64 = imag(c128)
+	f32 = imag(c128)    // ERROR "cannot use imag(c128) (value of type float64) as float32 value in assignment"
+	f64 = imag(c64)     // ERROR "cannot use imag(c64) (value of type float32) as float64 value in assignment"
+	imag(c64)           // ERROR "is not used"
+	_, _ = f32, f64
+
+	// complex type may not be predeclared
+	type C64 complex64
+	type C128 complex128
+	var x64 C64
+	var x128 C128
+	f32 = imag(x64)
+	f64 = imag(x128)
+
+	var a []complex64
+	_ = imag(a...)      // ERROR "invalid use of ..."
+
+	// if argument is untyped, result is untyped
+	const _ byte = imag(1.2 + 3i)
+	const _ complex128 = imag(1.2 + 3i)
+
+	// lhs constant shift operands are typed as complex128
+	var s uint
+	_ = imag(1 << s)    // ERROR "must be integer"
+}
+
+func imag2() {
+	f1 := func() (x complex128) { return }
+	f2 := func() (x, y complex128) { return }
+	_ = imag(f0())      // ERROR "used as value"
+	_ = imag(f1())
+	_ = imag(f2())      // ERROR "too many arguments"
+}
+
+func real1() {
+	var f32 float32
+	var f64 float64
+	var c64 complex64
+	var c128 complex128
+	_ = real()          // ERROR "not enough arguments for real"
+	_ = real(1, 2)      // ERROR "too many arguments for real"
+	_ = real(10)
+	_ = real(2.7182818)
+	_ = real("foo")     // ERROR "expected complex"
+	const _5 = real(1 + 2i)
+	f32 = _5
+	f64 = _5
+	const _6 = real(0i)
+	f32 = real(c64)
+	f64 = real(c128)
+	f32 = real(c128)    // ERROR "cannot use real(c128) (value of type float64) as float32 value in assignment"
+	f64 = real(c64)     // ERROR "cannot use real(c64) (value of type float32) as float64 value in assignment"
+	real(c64)           // ERROR "is not used"
+
+	// complex type may not be predeclared
+	type C64 complex64
+	type C128 complex128
+	var x64 C64
+	var x128 C128
+	f32 = imag(x64)
+	f64 = imag(x128)
+	_, _ = f32, f64
+
+	var a []complex64
+	_ = real(a...)      // ERROR "invalid use of ..."
+
+	// if argument is untyped, result is untyped
+	const _ byte = real(1 + 2.3i)
+	const _ complex128 = real(1 + 2.3i)
+
+	// lhs constant shift operands are typed as complex128
+	var s uint
+	_ = real(1 << s)    // ERROR "must be integer"
+}
+
+func real2() {
+	f1 := func() (x complex128) { return }
+	f2 := func() (x, y complex128) { return }
+	_ = real(f0())      // ERROR "used as value"
+	_ = real(f1())
+	_ = real(f2())      // ERROR "too many arguments"
+}

@@ -189,11 +189,12 @@ type Ident struct {
 	Name    string
 }
 
-// BasicLit is an integer, floating-point, rune or string literal.
+// BasicLit is an integer, floating-point, imaginary, rune or string
+// literal.
 type BasicLit struct {
 	ValuePos source.Pos
-	Kind     token.Kind // token.Int, token.Float, token.Rune or token.String
-	Value    string     // the literal as written: 42, 0x7f, 3.14, 'a', "foo", `\m\n\o`
+	Kind     token.Kind // token.Int, token.Float, token.Imag, token.Rune or token.String
+	Value    string     // the literal as written: 42, 0x7f, 3.14, 2i, 'a', "foo", `\m\n\o`
 }
 
 // Ellipsis is the "..." of an array type whose length is counted from its

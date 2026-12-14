@@ -218,8 +218,10 @@ func invalidSep(x string) int {
 	return -1
 }
 
-// scanNumber scans an integer or a floating-point literal. There are no
-// imaginary literals: a following 'i' is not part of the number.
+// scanNumber scans an integer, a floating-point or an imaginary literal. An
+// imaginary literal is an integer or a floating-point literal followed by
+// 'i' (SPEC §24.5). As in Go, its digits are decimal when it has a leading 0
+// and no prefix: 0123i is 123i, and 089i is fine.
 //
 // A literal gets one diagnostic, for its first mistake, at a position
 // inside the literal: what is missing at its end is reported at its last
@@ -302,9 +304,19 @@ func (l *Lexer) scanNumber() (token.Kind, string) {
 		report(l.offset-1, "hexadecimal mantissa requires a 'p' exponent")
 	}
 
+	// The suffix 'i'.
+	imaginary := false
+	if l.ch == 'i' {
+		imaginary = true
+		l.next()
+	}
+
 	lit := string(l.src[start:l.offset])
-	if kind == token.Int && invalid >= 0 {
+	if invalid >= 0 && kind == token.Int && (!imaginary || prefix != '0') {
 		report(invalid, "invalid digit %q in %s", lit[invalid-start], litname(prefix))
+	}
+	if imaginary {
+		kind = token.Imag
 	}
 	if digsep&2 != 0 {
 		if i := invalidSep(lit); i >= 0 {

@@ -1,0 +1,18 @@
+package imaginary
+
+// Imaginary literals are operands like any number.
+const (
+	a = 1i
+	b = 2.5i
+	c = 0x1p-2i
+	d = 1 + 2i
+	e = -3i * x
+	g = 0123i
+)
+
+func f(z complex128) complex128 {
+	2i // a statement that starts with an imaginary literal
+	z = z * 1e3i
+	z += 0b101i
+	return complex(real(z), imag(z)) + .5i
+}

@@ -1,0 +1,89 @@
+// The operators that complex numbers do not have, the division by a
+// constant zero, and the overflow of typed constants (SPEC §24.5).
+package main
+
+const C complex128 = 1 + 2i
+
+func operators() {
+	var z, w complex128
+	var b bool
+	_ = b
+	var i int
+	var u uint
+	_ = z + w
+	_ = z - w
+	_ = z * w
+	_ = z / w
+	_ = -z
+	_ = +z
+	z++
+	z--
+	z += w
+	z -= w
+	z *= w
+	z /= w
+	z %= w         // ERROR "operator % not defined on z"
+	z &= w         // ERROR "operator & not defined on z"
+	z <<= 1        // ERROR "shifted operand z (variable of type complex128) must be integer"
+	_ = z % w      // ERROR "operator % not defined on z (variable of type complex128)"
+	_ = z & w      // ERROR "operator & not defined on z (variable of type complex128)"
+	_ = z | w      // ERROR "operator | not defined on z (variable of type complex128)"
+	_ = z ^ w      // ERROR "operator ^ not defined on z (variable of type complex128)"
+	_ = z &^ w     // ERROR "operator &^ not defined on z (variable of type complex128)"
+	_ = ^z         // ERROR "operator ^ not defined on z (variable of type complex128)"
+	_ = !z         // ERROR "operator ! not defined on z (variable of type complex128)"
+	_ = z && z     // ERROR "operator && not defined on z (variable of type complex128)"
+	_ = z << 1     // ERROR "shifted operand z (variable of type complex128) must be integer"
+	_ = 1i << u    // ERROR "shifted operand 1i (untyped complex constant (0 + 1i)) must be integer"
+	_ = i << z     // ERROR "shift count z (variable of type complex128) must be integer"
+	_ = i << 1i    // ERROR "truncated to uint"
+	_ = []int{1}[1i]   // ERROR "1i (untyped complex constant (0 + 1i)) truncated to int"
+	_ = []int{1}[z]    // ERROR "index z (variable of type complex128) must be integer"
+	_ = []int{1}[1+0i]
+	var _ [1i]int      // ERROR "array length 1i (untyped complex constant (0 + 1i)) must be integer"
+	var _ [2 + 0i]int
+	_ = len(z)         // ERROR "invalid argument: z (variable of type complex128) for built-in len"
+	_ = z / 0
+	_ = z / 0i
+	_ = z / (0 + 0i)
+	_ = z + "a"        // ERROR "mismatched types complex128 and untyped string"
+}
+
+func constants() {
+	const _ = 1i % 1i       // ERROR "operator % not defined on 1i (untyped complex constant (0 + 1i))"
+	const _ = ^1i           // ERROR "operator ^ not defined on 1i (untyped complex constant (0 + 1i))"
+	const _ = 1i << 1       // ERROR "shifted operand 1i (untyped complex constant (0 + 1i)) must be integer"
+	const _ = (1 + 0i) << 3
+	const _ = 1i / 0i       // ERROR "division by zero"
+	const _ = (1 + 2i) / 0  // ERROR "division by zero"
+	const _ = 1 / (0 + 0i)  // ERROR "division by zero"
+	const _ = C / (C - C)   // ERROR "division by zero"
+	const _ = C / 0         // ERROR "division by zero"
+	const _ = C + complex64(1)   // ERROR "mismatched types complex128 and complex64"
+	const _ = complex64(3e38i) + complex64(3e38i)   // ERROR "constant (0 + 6e+38i) overflows complex64"
+	const _ = complex64(1e30) * complex64(1e30)     // ERROR "constant (1e+60 + 0i) overflows complex64"
+	const _ = -complex64(3e38)
+	const _ = C * C
+	const _ = C / C
+}
+
+func builtins() {
+	var f32 float32
+	var f float64
+	var i int
+	var ff F
+	_ = complex(i, 0)       // ERROR "arguments have type int, expected floating-point"
+	_ = complex(i, i)       // ERROR "arguments have type int, expected floating-point"
+	_ = complex(f32, f)     // ERROR "mismatched types float32 and float64"
+	_ = complex(f, ff)      // ERROR "mismatched types float64 and F"
+	_ = real(f)             // ERROR "argument has type float64, expected complex type"
+	_ = imag(i)             // ERROR "argument has type int, expected complex type"
+	_ = real(float64(1))    // ERROR "argument has type float64, expected complex type"
+	_ = real(true)          // ERROR "argument has type untyped bool, expected complex type"
+	_ = real                // ERROR "real (built-in) must be called"
+	_ = complex             // ERROR "complex (built-in) must be called"
+	var _ real              // ERROR "real is not a type"
+	real(C) = 1             // ERROR "cannot assign to"
+}
+
+type F float64

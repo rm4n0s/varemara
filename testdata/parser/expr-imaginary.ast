@@ -1,0 +1,60 @@
+File
+  Name: Ident imaginary
+  GenDecl const group
+    Doc: CommentGroup
+      Comment // Imaginary literals are operands like any number.
+    ValueSpec
+      Name: Ident a
+      Value: BasicLit IMAG 1i
+    ValueSpec
+      Name: Ident b
+      Value: BasicLit IMAG 2.5i
+    ValueSpec
+      Name: Ident c
+      Value: BasicLit IMAG 0x1p-2i
+    ValueSpec
+      Name: Ident d
+      Value: BinaryExpr +
+        X: BasicLit INT 1
+        Y: BasicLit IMAG 2i
+    ValueSpec
+      Name: Ident e
+      Value: BinaryExpr *
+        X: UnaryExpr -
+          X: BasicLit IMAG 3i
+        Y: Ident x
+    ValueSpec
+      Name: Ident g
+      Value: BasicLit IMAG 0123i
+  FuncDecl
+    Name: Ident f
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident z
+          Type: Ident complex128
+      Results: FieldList
+        Field
+          Type: Ident complex128
+    Body: BlockStmt
+      ExprStmt
+        X: BasicLit IMAG 2i
+      AssignStmt =
+        Lhs: Ident z
+        Rhs: BinaryExpr *
+          X: Ident z
+          Y: BasicLit IMAG 1e3i
+      AssignStmt +=
+        Lhs: Ident z
+        Rhs: BasicLit IMAG 0b101i
+      ReturnStmt
+        Result: BinaryExpr +
+          X: CallExpr
+            Fun: Ident complex
+            Arg: CallExpr
+              Fun: Ident real
+              Arg: Ident z
+            Arg: CallExpr
+              Fun: Ident imag
+              Arg: Ident z
+          Y: BasicLit IMAG .5i

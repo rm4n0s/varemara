@@ -18,6 +18,8 @@ func goToken(k token.Kind) gotoken.Token {
 		return gotoken.INT
 	case token.Float:
 		return gotoken.FLOAT
+	case token.Imag:
+		return gotoken.IMAG
 	case token.Rune:
 		return gotoken.CHAR
 	case token.String:
@@ -155,7 +157,11 @@ func (check *Checker) representation(x *operand, typ *Basic) (constant.Value, co
 			// integer -> integer: overflows
 			// float   -> integer: truncated
 			// float   -> float:   overflows
+			// complex -> real:    truncated, when the imaginary part is not 0
 			if !isInteger(x.typ) && isInteger(typ) {
+				return nil, convTruncated
+			}
+			if isComplex(x.typ) && !isComplex(typ) && constant.Sign(constant.Imag(x.val)) != 0 {
 				return nil, convTruncated
 			}
 			return nil, convOverflow
@@ -236,6 +242,41 @@ func representableConst(x constant.Value, check *Checker, typ *Basic, rounded *c
 		case UntypedFloat:
 			return true
 		}
+
+	case typ.info&IsComplex != 0:
+		x := constant.ToComplex(x)
+		if x.Kind() != constant.Complex {
+			return false
+		}
+		var round func(constant.Value) (constant.Value, bool)
+		switch typ.kind {
+		case Complex64:
+			round = func(v constant.Value) (constant.Value, bool) {
+				f, _ := constant.Float32Val(v)
+				return constant.MakeFloat64(float64(f)), !math.IsInf(float64(f), 0)
+			}
+		case Complex128:
+			round = func(v constant.Value) (constant.Value, bool) {
+				f, _ := constant.Float64Val(v)
+				return constant.MakeFloat64(f), !math.IsInf(f, 0)
+			}
+		case UntypedComplex:
+			return true
+		default:
+			return false
+		}
+		re, ok := round(constant.Real(x))
+		if !ok {
+			return false
+		}
+		im, ok := round(constant.Imag(x))
+		if !ok {
+			return false
+		}
+		if rounded != nil {
+			*rounded = constant.BinaryOp(re, gotoken.ADD, constant.MakeImag(im))
+		}
+		return true
 
 	case typ.info&IsString != 0:
 		return x.Kind() == constant.String

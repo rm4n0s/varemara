@@ -98,6 +98,7 @@ func TestOtherKinds(t *testing.T) {
 		{Ident, "IDENT", true},
 		{Int, "INT", true},
 		{Float, "FLOAT", true},
+		{Imag, "IMAG", true},
 		{Rune, "RUNE", true},
 		{String, "STRING", true},
 		{Kind(-1), "token(-1)", false},

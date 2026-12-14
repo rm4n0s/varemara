@@ -238,7 +238,7 @@ func (check *Checker) infer(fn *Func, targs []Type, args []*operand, spread bool
 }
 
 // untypedRank orders the types of untyped numbers: an integer becomes a
-// rune, and both a float, when they meet. Other untyped types have 0.
+// rune, those a float, and all of them a complex number, when they meet. Other untyped types have 0.
 func untypedRank(t Type) int {
 	if b, ok := t.(*Basic); ok {
 		switch b.kind {
@@ -248,6 +248,8 @@ func untypedRank(t Type) int {
 			return 2
 		case UntypedFloat:
 			return 3
+		case UntypedComplex:
+			return 4
 		}
 	}
 	return 0

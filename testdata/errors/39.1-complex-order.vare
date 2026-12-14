@@ -1,0 +1,80 @@
+// Complex numbers have no order, and no conversion goes to or from a float
+// or an integer (SPEC §24.5).
+package main
+
+type Cx complex128
+
+func order() {
+	var z, w complex128
+	var z64 complex64
+	var cx Cx
+	_ = z == w
+	_ = z != 1
+	_ = z64 == 0
+	_ = z < w            // ERROR "operator < not defined on complex128: complex numbers have no order"
+	_ = z <= w           // ERROR "operator <= not defined on complex128"
+	_ = z > 1            // ERROR "operator > not defined on complex128"
+	_ = z >= 2i          // ERROR "operator >= not defined on complex128"
+	_ = z64 < z64        // ERROR "operator < not defined on complex64"
+	_ = cx < cx          // ERROR "operator < not defined on Cx"
+	_ = 1i < 2i          // ERROR "operator < not defined on untyped complex"
+	_ = min(z, w)        // ERROR "cannot be ordered"
+	_ = max(1i, 2i)      // ERROR "cannot be ordered"
+	switch {
+	case z < 0:          // ERROR "operator < not defined on complex128"
+	}
+}
+
+func conversions() {
+	var z complex128
+	var z64 complex64
+	var f float64
+	var f32 float32
+	var i int
+	_ = float64(z)       // ERROR "cannot convert z (variable of type complex128) to type float64: a complex number has no float value; use real(z) or imag(z)"
+	_ = float32(z64)     // ERROR "cannot convert z64 (variable of type complex64) to type float32"
+	_ = int(z)           // ERROR "cannot convert z (variable of type complex128) to type int"
+	_ = uint8(z64)       // ERROR "cannot convert z64 (variable of type complex64) to type uint8"
+	_ = complex128(f)    // ERROR "cannot convert f (variable of type float64) to type complex128: use complex(f, 0)"
+	_ = complex64(f32)   // ERROR "cannot convert f32 (variable of type float32) to type complex64"
+	_ = complex128(i)    // ERROR "cannot convert i (variable of type int) to type complex128"
+	_ = string(z)        // ERROR "cannot convert z (variable of type complex128) to type string"
+	_ = complex128(z64)
+	_ = complex64(z)
+	_ = complex128(f + 0)    // ERROR "cannot convert f + 0 (value of type float64) to type complex128"
+	_ = complex128("a")      // ERROR "cannot convert"
+	_ = complex128(true)     // ERROR "cannot convert"
+	_ = float64(1 + 2i)      // ERROR "cannot convert 1 + 2i (untyped complex constant (1 + 2i)) to type float64"
+	_ = int(2i)              // ERROR "cannot convert 2i (untyped complex constant (0 + 2i)) to type int"
+	_ = float64(1 + 0i)
+	_ = int(2 + 0i)
+	_ = complex64(1e39)      // ERROR "cannot convert 1e39 (untyped float constant 1e+39) to type complex64"
+	_ = complex64(1e39i)     // ERROR "cannot convert 1e39i"
+	_ = float32(1e39 + 0i)   // ERROR "cannot convert 1e39 + 0i"
+}
+
+func assignments() {
+	var z complex128
+	var z64 complex64
+	var f float64
+	var i int
+	var _ complex128 = f           // ERROR "cannot use f (variable of type float64) as complex128 value in variable declaration"
+	var _ float64 = z              // ERROR "cannot use z (variable of type complex128) as float64 value in variable declaration"
+	var _ complex64 = z            // ERROR "cannot use z (variable of type complex128) as complex64 value in variable declaration"
+	var _ float64 = 2i             // ERROR "(truncated)"
+	var _ int = 1 + 2i             // ERROR "(truncated)"
+	const _ float32 = 1i           // ERROR "(truncated)"
+	var _ complex64 = 1e39i        // ERROR "(overflows)"
+	var _ complex128 = "a"         // ERROR "cannot use"
+	var _ complex128 = 1 + 2i
+	var _ complex128 = 2
+	var _ complex64 = 'a'
+	var _ float64 = 3 + 0i
+	_ = z + f                      // ERROR "mismatched types complex128 and float64"
+	_ = z + z64                    // ERROR "mismatched types complex128 and complex64"
+	_ = z * i                      // ERROR "mismatched types complex128 and int"
+	_ = f * 2i                     // ERROR "truncated to float64"
+	_ = i + 1i                     // ERROR "truncated to int"
+	_ = z64 * 1e39i                // ERROR "overflows complex64"
+	_ = i + 0i
+}

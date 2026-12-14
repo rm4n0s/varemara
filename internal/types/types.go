@@ -35,6 +35,8 @@ const (
 	Uintptr
 	Float32
 	Float64
+	Complex64
+	Complex128
 	String
 
 	// The types of constants that have no type yet.
@@ -42,6 +44,7 @@ const (
 	UntypedInt
 	UntypedRune
 	UntypedFloat
+	UntypedComplex
 	UntypedString
 	UntypedNil
 
@@ -68,11 +71,12 @@ const (
 	IsInteger
 	IsUnsigned
 	IsFloat
+	IsComplex
 	IsString
 	IsUntyped
 
 	IsOrdered   = IsInteger | IsFloat | IsString
-	IsNumeric   = IsInteger | IsFloat
+	IsNumeric   = IsInteger | IsFloat | IsComplex
 	IsConstType = IsBoolean | IsNumeric | IsString
 )
 
@@ -102,28 +106,31 @@ func (b *Basic) String() string { return b.name }
 var Typ = [...]*Basic{
 	Invalid: {Invalid, 0, "invalid type"},
 
-	Bool:    {Bool, IsBoolean, "bool"},
-	Int:     {Int, IsInteger, "int"},
-	Int8:    {Int8, IsInteger, "int8"},
-	Int16:   {Int16, IsInteger, "int16"},
-	Int32:   {Int32, IsInteger, "int32"},
-	Int64:   {Int64, IsInteger, "int64"},
-	Uint:    {Uint, IsInteger | IsUnsigned, "uint"},
-	Uint8:   {Uint8, IsInteger | IsUnsigned, "uint8"},
-	Uint16:  {Uint16, IsInteger | IsUnsigned, "uint16"},
-	Uint32:  {Uint32, IsInteger | IsUnsigned, "uint32"},
-	Uint64:  {Uint64, IsInteger | IsUnsigned, "uint64"},
-	Uintptr: {Uintptr, IsInteger | IsUnsigned, "uintptr"},
-	Float32: {Float32, IsFloat, "float32"},
-	Float64: {Float64, IsFloat, "float64"},
-	String:  {String, IsString, "string"},
+	Bool:       {Bool, IsBoolean, "bool"},
+	Int:        {Int, IsInteger, "int"},
+	Int8:       {Int8, IsInteger, "int8"},
+	Int16:      {Int16, IsInteger, "int16"},
+	Int32:      {Int32, IsInteger, "int32"},
+	Int64:      {Int64, IsInteger, "int64"},
+	Uint:       {Uint, IsInteger | IsUnsigned, "uint"},
+	Uint8:      {Uint8, IsInteger | IsUnsigned, "uint8"},
+	Uint16:     {Uint16, IsInteger | IsUnsigned, "uint16"},
+	Uint32:     {Uint32, IsInteger | IsUnsigned, "uint32"},
+	Uint64:     {Uint64, IsInteger | IsUnsigned, "uint64"},
+	Uintptr:    {Uintptr, IsInteger | IsUnsigned, "uintptr"},
+	Float32:    {Float32, IsFloat, "float32"},
+	Float64:    {Float64, IsFloat, "float64"},
+	Complex64:  {Complex64, IsComplex, "complex64"},
+	Complex128: {Complex128, IsComplex, "complex128"},
+	String:     {String, IsString, "string"},
 
-	UntypedBool:   {UntypedBool, IsBoolean | IsUntyped, "untyped bool"},
-	UntypedInt:    {UntypedInt, IsInteger | IsUntyped, "untyped int"},
-	UntypedRune:   {UntypedRune, IsInteger | IsUntyped, "untyped rune"},
-	UntypedFloat:  {UntypedFloat, IsFloat | IsUntyped, "untyped float"},
-	UntypedString: {UntypedString, IsString | IsUntyped, "untyped string"},
-	UntypedNil:    {UntypedNil, IsUntyped, "untyped nil"},
+	UntypedBool:    {UntypedBool, IsBoolean | IsUntyped, "untyped bool"},
+	UntypedInt:     {UntypedInt, IsInteger | IsUntyped, "untyped int"},
+	UntypedRune:    {UntypedRune, IsInteger | IsUntyped, "untyped rune"},
+	UntypedFloat:   {UntypedFloat, IsFloat | IsUntyped, "untyped float"},
+	UntypedComplex: {UntypedComplex, IsComplex | IsUntyped, "untyped complex"},
+	UntypedString:  {UntypedString, IsString | IsUntyped, "untyped string"},
+	UntypedNil:     {UntypedNil, IsUntyped, "untyped nil"},
 
 	Error: {Error, 0, "error"},
 	Tag:   {Tag, 0, "tag"},
@@ -956,10 +963,16 @@ func isBasic(t Type, info BasicInfo) bool {
 	return ok && b.info&info != 0
 }
 
-func isBoolean(t Type) bool  { return isBasic(t, IsBoolean) }
-func isNumeric(t Type) bool  { return isBasic(t, IsNumeric) }
-func isString(t Type) bool   { return isBasic(t, IsString) }
-func isInteger(t Type) bool  { return isBasic(t, IsInteger) }
+func isBoolean(t Type) bool { return isBasic(t, IsBoolean) }
+func isNumeric(t Type) bool { return isBasic(t, IsNumeric) }
+func isString(t Type) bool  { return isBasic(t, IsString) }
+func isInteger(t Type) bool { return isBasic(t, IsInteger) }
+func isComplex(t Type) bool { return isBasic(t, IsComplex) }
+
+// isIntegerOrFloat reports whether t is an integer or a floating-point
+// type: the types that convert to one another (SPEC §5).
+func isIntegerOrFloat(t Type) bool { return isBasic(t, IsInteger|IsFloat) }
+
 func isUnsigned(t Type) bool { return isBasic(t, IsUnsigned) }
 func isConstType(t Type) bool {
 	return isBasic(t, IsConstType)
@@ -1039,6 +1052,8 @@ func Default(t Type) Type {
 			return runeType
 		case UntypedFloat:
 			return Typ[Float64]
+		case UntypedComplex:
+			return Typ[Complex128]
 		case UntypedString:
 			return Typ[String]
 		}

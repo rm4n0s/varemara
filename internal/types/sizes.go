@@ -97,6 +97,10 @@ func (s *sizes) alignof(t Type) int64 {
 		switch u.kind {
 		case String, UntypedString, Route:
 			return WordSize
+		case Complex64:
+			return 4 // two float32
+		case Complex128, UntypedComplex:
+			return 8 // two float64
 		}
 		return max(basicSize(u.kind), 1)
 	case *Pointer, *Map, *Slice, *Dynamic, *Interface, *Signature:
@@ -141,8 +145,10 @@ func basicSize(kind BasicKind) int64 {
 		return 2
 	case Int32, Uint32, Float32, UntypedRune:
 		return 4
-	case Int, Int64, Uint, Uint64, Uintptr, Float64, UntypedInt, UntypedFloat:
+	case Int, Int64, Uint, Uint64, Uintptr, Float64, UntypedInt, UntypedFloat, Complex64:
 		return 8
+	case Complex128, UntypedComplex:
+		return 16
 	case String, UntypedString, Route:
 		return 2 * WordSize // data and len
 	case Error, Tag, Place, UnsafePointer, UntypedNil:

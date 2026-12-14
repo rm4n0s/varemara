@@ -112,7 +112,7 @@ func (p *parser) parseStmt() ast.Stmt {
 
 	case
 		// What an expression can start with.
-		token.Ident, token.Int, token.Float, token.Rune, token.String, token.Func, token.LParen,
+		token.Ident, token.Int, token.Float, token.Imag, token.Rune, token.String, token.Func, token.LParen,
 		token.LBrack, token.Struct, token.Map, token.Interface,
 		token.Add, token.Sub, token.Mul, token.And, token.Xor, token.Not,
 		token.Try, token.Context:

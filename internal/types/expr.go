@@ -292,7 +292,7 @@ func (check *Checker) basicLit(x *operand, e *ast.BasicLit) {
 		// The lexer reported a literal it could not read; a number that is
 		// too large for a constant is reported here.
 		switch e.Kind {
-		case token.Int, token.Float:
+		case token.Int, token.Float, token.Imag:
 			check.errorf(e.Pos(), "malformed constant: %s", e.Value)
 		}
 		return
@@ -302,6 +302,8 @@ func (check *Checker) basicLit(x *operand, e *ast.BasicLit) {
 		x.typ = Typ[UntypedInt]
 	case token.Float:
 		x.typ = Typ[UntypedFloat]
+	case token.Imag:
+		x.typ = Typ[UntypedComplex]
 	case token.Rune:
 		x.typ = Typ[UntypedRune]
 	case token.String:
@@ -554,6 +556,17 @@ func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token
 			x.mode = invalid
 			return
 		}
+		// A divisor of complex constants whose square underflows (Go's
+		// issue 20227).
+		if x.mode == constant_ && y.mode == constant_ && isComplex(x.typ) && y.val.Kind() != constant.Unknown {
+			re, im := constant.Real(y.val), constant.Imag(y.val)
+			re2, im2 := constant.BinaryOp(re, gotoken.MUL, re), constant.BinaryOp(im, gotoken.MUL, im)
+			if constant.Sign(re2) == 0 && constant.Sign(im2) == 0 {
+				check.errorf(y.Pos(), invalidOp+"division by zero")
+				x.mode = invalid
+				return
+			}
+		}
 	}
 
 	if x.mode == constant_ && y.mode == constant_ {
@@ -633,10 +646,10 @@ func (check *Checker) comparison(x, y *operand, op token.Kind) {
 		switch {
 		case !isBasic(x.typ, IsOrdered):
 			errOp = x
-			cause = check.sprintf("operator %s not defined on %s", op.String(), check.kindString(x.typ))
+			cause = check.notOrdered(op, x.typ)
 		case !isBasic(y.typ, IsOrdered):
 			errOp = y
-			cause = check.sprintf("operator %s not defined on %s", op.String(), check.kindString(y.typ))
+			cause = check.notOrdered(op, y.typ)
 		}
 	}
 
@@ -659,6 +672,16 @@ func (check *Checker) comparison(x, y *operand, op token.Kind) {
 	}
 	// A comparison gives an untyped bool.
 	x.typ = Typ[UntypedBool]
+}
+
+// notOrdered says why the operator op, which orders its operands, is not
+// defined on values of type t.
+func (check *Checker) notOrdered(op token.Kind, t Type) string {
+	cause := check.sprintf("operator %s not defined on %s", op.String(), check.kindString(t))
+	if isComplex(t) {
+		cause += ": complex numbers have no order; compare their parts with real and imag"
+	}
+	return cause
 }
 
 // incomparableCause says why values of type t cannot be compared.
@@ -976,7 +999,7 @@ func (check *Checker) implicitTypeAndValue(x *operand, target Type) (Type, const
 			if !isBoolean(target) {
 				return nil, nil, convInvalid
 			}
-		case UntypedInt, UntypedRune, UntypedFloat:
+		case UntypedInt, UntypedRune, UntypedFloat, UntypedComplex:
 			if !isNumeric(target) {
 				return nil, nil, convInvalid
 			}
@@ -1023,7 +1046,7 @@ func maxType(x, y Type) Type {
 		return x
 	}
 	if isUntyped(x) && isUntyped(y) && isNumeric(x) && isNumeric(y) {
-		// untyped int < untyped rune < untyped float
+		// untyped int < untyped rune < untyped float < untyped complex
 		if x.(*Basic).kind > y.(*Basic).kind {
 			return x
 		}

@@ -1,0 +1,33 @@
+// Complex constants (SPEC §24.5), step 39.1: the checker works them out
+// exactly and the program only has their parts, which are floats. A complex
+// number that is a value of the program is step 39.2 (testdata/errors has
+// its diagnostic from the lowering until then): here every complex number is
+// a constant that real, imag, a conversion or a comparison turns into a
+// float, an integer or a bool.
+package main
+
+import "fmt"
+
+const c = 1 + 2i
+const d complex64 = 0.5 - 1.5i
+const q = complex(3, 4) / complex(1, 2)
+const tiny complex64 = 1e-50i
+const exact = real(1e300i * 1e300i)
+
+func main() {
+	fmt.Println(real(c), imag(c))
+	fmt.Println(real(c*c), imag(c*c))
+	fmt.Println(real(d), imag(d))
+	fmt.Println(real(q), imag(q))
+	var f float64 = real(c) + imag(c)
+	fmt.Println(f)
+	var i int = 2 + 0i
+	fmt.Println(i)
+	var f32 float32 = imag(d)
+	fmt.Println(f32)
+	fmt.Println(real(tiny), imag(tiny))
+	fmt.Println(exact < -1e599)
+	fmt.Println(1i*1i == -1, c == 1+2i, c != 1+2i, d == 0.5-1.5i)
+	fmt.Println(float64(real(complex64(0.1))) == 0.1, real(complex64(0.1)) == float32(0.1))
+	fmt.Println(int(imag(2 + 3i)), uint8(real(200 + 0i)))
+}

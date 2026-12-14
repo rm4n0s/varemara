@@ -16,6 +16,7 @@ const (
 	Ident  // main
 	Int    // 12345
 	Float  // 123.45
+	Imag   // 123.45i
 	Rune   // 'a'
 	String // "abc"
 	literalEnd
@@ -121,6 +122,7 @@ var names = [...]string{
 	Ident:  "IDENT",
 	Int:    "INT",
 	Float:  "FLOAT",
+	Imag:   "IMAG",
 	Rune:   "RUNE",
 	String: "STRING",
 

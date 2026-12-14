@@ -220,11 +220,12 @@ func (check *Checker) cpuDecl(fdecl *ast.FuncDecl, dir *ast.Directive) {
 }
 
 // isCValue reports whether a value of type t can be passed to a function
-// of C and returned by one (SPEC P23): a number or a pointer.
+// of C and returned by one (SPEC P23): a number that is no complex number,
+// or a pointer.
 func isCValue(t Type) bool {
 	switch u := t.Underlying().(type) {
 	case *Basic:
-		return u.info&IsNumeric != 0 && u.info&IsUntyped == 0 || u.kind == UnsafePointer
+		return u.info&IsNumeric != 0 && u.info&(IsComplex|IsUntyped) == 0 || u.kind == UnsafePointer
 	case *Pointer:
 		return true
 	}

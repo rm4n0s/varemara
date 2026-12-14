@@ -477,6 +477,9 @@ func (check *Checker) conversion(x *operand, T Type) {
 			x.mode = invalid
 			return
 		}
+		if !ok && isComplex(x.typ) && !isComplex(t) && constant.Sign(constant.Imag(x.val)) != 0 {
+			cause = "its imaginary part is not 0"
+		}
 
 	default:
 		ok, cause = check.convertibleTo(x, T)
@@ -543,9 +546,18 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 		}
 	}
 
-	// Numbers.
-	if isNumeric(Vu) && isNumeric(Tu) {
+	// Numbers: integers and floats convert to one another, and a complex
+	// number to the other complex type. Nothing else does (SPEC §24.5): the
+	// parts of a complex number are made and read with complex, real and
+	// imag.
+	if isIntegerOrFloat(Vu) && isIntegerOrFloat(Tu) {
 		return true, ""
+	}
+	if isComplex(Vu) && isComplex(Tu) {
+		return true, ""
+	}
+	if cause := complexConversion(x, Vu, Tu); cause != "" {
+		return false, cause
 	}
 
 	// SPEC §14.4: any pointer converts to unsafe.Pointer and back, and
@@ -591,6 +603,27 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 		return false, "use strings.Runes"
 	}
 	return false, ""
+}
+
+// complexConversion says why a number of type V does not convert to the
+// type T when one of them is a complex type and the other is not, or
+// returns "" for any other pair.
+func complexConversion(x *operand, V, T Type) string {
+	arg := ExprString(x.expr)
+	switch {
+	case isComplex(V) && isNumeric(T):
+		what := "float"
+		if isInteger(T) {
+			what = "integer"
+		}
+		return "a complex number has no " + what + " value; use real(" + arg + ") or imag(" + arg + ")"
+	case isNumeric(V) && isComplex(T):
+		if isInteger(V) {
+			return "use complex(float64(" + arg + "), 0)"
+		}
+		return "use complex(" + arg + ", 0)"
+	}
+	return ""
 }
 
 // runtimePath is the import path of the package runtime.
