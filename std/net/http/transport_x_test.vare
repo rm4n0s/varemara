@@ -3,11 +3,12 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/net/http/transport_test.go: the tests
-// that use httptest. They stand here since a test of net/http cannot import a
-// package that imports it. The other tests of that file are in
-// std/net/http/transport_test.vare.
+// that use httptest or httputil. They are of the package http_test, as in Go,
+// which may import what imports net/http. The tests of that file that are
+// inside the package are in transport_test.vare, so this file has "_x" behind
+// Go's name.
 
-package httptest
+package http_test
 
 import (
 	"bufio"
@@ -20,6 +21,8 @@ import (
 	"mem"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"strings"
@@ -29,20 +32,6 @@ import (
 	"thread"
 	"time"
 )
-
-// Not Go's: Close breaks off the handshake of a client that has sent nothing,
-// and the server logs it. Nothing of that is printed.
-func TestHandshakeBrokenOffByCloseIsNotPrinted(t *testing.T) {
-	ts := startServer(true, http.NotFoundHandler())
-	defer ts.Free()
-	c, err := net.Dial("tcp", ts.Listener.Addr().String(context.temp))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer drop(c)
-	time.Sleep(100 * time.Millisecond) // the server has accepted it and waits
-	ts.Close()
-}
 
 // both runs a test for HTTP and for HTTPS. (Go runs them for HTTP/2 too.)
 func both(t *testing.T, f func(t *testing.T, secure bool)) {
@@ -55,12 +44,12 @@ func both(t *testing.T, f func(t *testing.T, secure bool)) {
 // A server logs what goes wrong with a connection, such as a handshake that
 // Close breaks off because the client dialed one connection more than it used.
 // Go's tests send that to the log of the test; here it is thrown away.
-func startServer(secure bool, h http.Handler) *Server {
+func startServer(secure bool, h http.Handler) *httptest.Server {
 	log.SetOutput(io.Discard)
 	if secure {
-		return NewTLSServer(h)
+		return httptest.NewTLSServer(h)
 	}
-	return NewServer(h)
+	return httptest.NewServer(h)
 }
 
 func transportOf(c *http.Client) *http.Transport { return c.Transport.(*http.Transport) }
@@ -259,7 +248,7 @@ func doClose(t *testing.T, c *http.Client, u string, close bool) (saw, body stri
 
 func TestTransportConnectionCloseOnRequest(t *testing.T) {
 	h := http.HandlerFunc(hostPort)
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	var d dials
 	c := ts.Client()
@@ -322,7 +311,7 @@ func TestTransportHeadChunkedResponse(t *testing.T) {
 		w.Header().Set("X-Client-Ipport", r.RemoteAddr)
 		w.WriteHeader(200)
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	c := ts.Client()
 
@@ -571,7 +560,7 @@ func TestTransportPersistConnLeakNeverIdle(t *testing.T) {
 			drop(conn)
 		}
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	c := ts.Client()
 	var d dials
@@ -700,7 +689,7 @@ func TestIssue4191_InfiniteGetToPutTimeout(t *testing.T) {
 		_, err := io.Copy(io.Discard, r.Body)
 		free(err)
 	})
-	ts := NewServer(mux)
+	ts := httptest.NewServer(mux)
 	defer ts.Free()
 	const timeout = 200 * time.Millisecond
 
@@ -839,7 +828,7 @@ func TestTransportNoReuseAfterEarlyResponse(t *testing.T) {
 		}
 		copier = th
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	c := ts.Client()
 
@@ -1125,7 +1114,7 @@ func (c *countCloseReader) Close() cant             { *c.n++ }
 // https://go.dev/issue/49621
 func TestConnClosedBeforeRequestIsWritten(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	transportOf(ts.Client()).Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
 		// Connection immediately returns errors.
@@ -1298,7 +1287,7 @@ func proxyConnect(t *testing.T, set func(tr *http.Transport)) connect {
 		}
 		done.Send(true)
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 
 	c := ts.Client()
@@ -1529,7 +1518,7 @@ func TestClientTimeoutKillsConn_BeforeHeaders(t *testing.T) {
 		}
 		done.Send(true)
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	ts.Client().Timeout = 100 * time.Millisecond
 
@@ -1564,7 +1553,7 @@ func TestClientTimeoutKillsConn_AfterHeaders(t *testing.T) {
 		}
 		done.Send(true)
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 
 	// Set Timeout to something very long but non-zero to exercise
@@ -1575,7 +1564,7 @@ func TestClientTimeoutKillsConn_AfterHeaders(t *testing.T) {
 	cancelled(t, ts, done)
 }
 
-func cancelled(t *testing.T, ts *Server, done *sync.Chan[bool]) {
+func cancelled(t *testing.T, ts *httptest.Server, done *sync.Chan[bool]) {
 	src := cancel.New()
 	defer src.Free()
 	context.cancel = src.Token()
@@ -1631,7 +1620,7 @@ func TestTransportCONNECTBidi(t *testing.T) {
 		drop(nc)
 		done.Send(true)
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	defer func() { _, _ = done.Recv() }()
 
@@ -1680,7 +1669,7 @@ func TestInvalidHeaderResponse(t *testing.T) {
 		flushBuffer(buf.Writer)
 		drop(conn)
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	res, err := ts.Client().Get(ts.URL)
 	if err != nil {
@@ -1781,7 +1770,7 @@ func TestIssue32441(t *testing.T) {
 			t.Error("body length is zero")
 		}
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	c := ts.Client()
 	p := skipsAfterReading{t}
@@ -1801,7 +1790,7 @@ func TestTransportRejectsSignInContentLength(t *testing.T) {
 		w.Header().Set("Content-Length", "+3")
 		say(w, "abc")
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 
 	res, err := ts.Client().Get(ts.URL)
@@ -1895,7 +1884,7 @@ func TestProxyAuthHeader(t *testing.T) {
 			t.Errorf("req.BasicAuth() = %q, %q, %v", user, pass, ok)
 		}
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	u, err := url.Parse(ts.URL, context.temp)
 	if err != nil {
@@ -2018,7 +2007,7 @@ func TestCancelRequestWhenSharingConnection(t *testing.T) {
 		_, _ = gate.Recv()
 		w.Header().Add("Content-Length", "0")
 	})
-	ts := NewServer(h)
+	ts := httptest.NewServer(h)
 	defer ts.Free()
 	client := ts.Client()
 	tr := transportOf(client)
@@ -2187,4 +2176,21 @@ func testTransportCancelRequestBeforeDo(t *testing.T, secure bool) {
 	defer src.Free()
 	src.Cancel()
 	doUnder(t, ts.Client(), req, src.Token())
+}
+
+// Issue 13311
+func TestTransportEmptyMethod(t *testing.T) {
+	req, err := http.NewRequest("GET", "http://foo.com/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	req.Method = "" // docs say "For client requests an empty string means GET"
+	got, err := httputil.DumpRequestOut(req, false, context.temp) // DumpRequestOut uses Transport
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(got, strings.Bytes("GET ", context.temp)) {
+		t.Fatalf("expected substring 'GET '; got: %s", strings.FromBytes(got, context.temp))
+	}
 }

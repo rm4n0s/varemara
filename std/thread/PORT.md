@@ -2,7 +2,7 @@
 
 Varemara's own (SPEC §12.1): it is no port of a package of Go, so it lacks nothing and changes nothing. What a `PORT.md` says about the outcomes of a package stands here.
 
-Its tests are programs and packages of tests under `testdata` (`run/9.*`, `vtest/9.3-thread`, `vtest/9.6-async-port`, and `vtest/26.3-thread` for the outcomes): the functions of the package are no steps of a route, those of its own test files included (SPEC §12.3), so a test beside it could not ask a tree for a route.
+Its tests are in `thread_test.vare`, of the package `thread_test` (step 37.4), and in programs and packages of tests under `testdata` (`run/9.*`, `vtest/9.3-thread`, `vtest/9.6-async-port`, and `vtest/26.3-thread` for the outcomes). The functions of the package are no steps of a route, and those of a test file of the package itself would not be either (SPEC §12.3); the outer test package has no `//vare:nostep`, so its tests are steps and can ask a tree for a route. The 10 tests of `thread_test.vare` are the 9 of `testdata/vtest/9.3-thread` (a small `Job` over the package, its routes across threads, the copies that a thread works on, its context, the failing `Start`, `Detach`, `here` without memory) and `TestStartedAndJoined`, which asks the tree for the two outcomes of the table below. They also run under the thread sanitizer. The package of `testdata/vtest/9.3-thread` stays: it is a test of the language, a program that uses a package with `//vare:nostep`.
 
 ## Outcomes
 

@@ -8,11 +8,15 @@ package httptest
 
 import (
 	"bufio"
+	"io"
+	"log"
 	"mem"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type newServerFunc func(http.Handler) *Server
@@ -273,4 +277,95 @@ func TestClientExampleCom(t *testing.T) {
 		}
 		cst.Free()
 	}
+}
+
+// Not Go's: Close breaks off the handshake of a client that has sent nothing,
+// and the server logs it. Nothing of that is printed.
+func TestHandshakeBrokenOffByCloseIsNotPrinted(t *testing.T) {
+	ts := startServer(true, http.NotFoundHandler())
+	defer ts.Free()
+	c, err := net.Dial("tcp", ts.Listener.Addr().String(context.temp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer drop(c)
+	time.Sleep(100 * time.Millisecond) // the server has accepted it and waits
+	ts.Close()
+}
+
+// startServer returns a server that runs, with or without TLS.
+//
+// A server logs what goes wrong with a connection, such as a handshake that
+// Close breaks off because the client dialed one connection more than it used.
+// Go's tests send that to the log of the test; here it is thrown away.
+func startServer(secure bool, h http.Handler) *Server {
+	log.SetOutput(io.Discard)
+	if secure {
+		return NewTLSServer(h)
+	}
+	return NewServer(h)
+}
+
+// read reads the Body to its end, in context.temp.
+func read(t *testing.T, res *http.Response) string {
+	b, err := io.ReadAll(res.Body, context.temp)
+	if err != nil {
+		t.Errorf("reading the body: %v", err)
+	}
+	return strings.FromBytes(b, context.temp)
+}
+
+// say writes a string, and drops the failure.
+func say(w io.Writer, s string) {
+	_, err := io.WriteString(w, s)
+	free(err)
+}
+
+// drop closes a connection that a handler has taken, and frees it.
+func drop(conn net.Conn) {
+	err := conn.Close()
+	free(err)
+	conn.Free()
+}
+
+func cat(parts ...string) string { return strings.Concat(context.temp, parts...) }
+
+// get asks for a URL, reads the body and frees the response.
+func get(t *testing.T, c *http.Client, u string) string {
+	res, err := c.Get(u)
+	if err != nil {
+		t.Fatalf("Get %s: %v", u, err)
+	}
+	defer res.Free()
+	return read(t, res)
+}
+
+// header returns the value of a header of an answer to a GET, in context.temp.
+func header(t *testing.T, c *http.Client, u, key string) string {
+	res, err := c.Get(u)
+	if err != nil {
+		t.Fatalf("Get %s: %v", u, err)
+	}
+	defer res.Free()
+	return strings.Clone(res.Header.Get(key), context.temp)
+}
+
+// flush sends what a handler has written.
+func flush(w http.ResponseWriter) { w.(http.Flusher).Flush() }
+
+// hijack takes the connection of a handler. It is the handler's to close and to
+// free. The token of the handler ends with the connection, so it is let go.
+func hijack(t *testing.T, w http.ResponseWriter) (conn net.Conn, buf bufio.ReadWriter, ok bool) {
+	c, b, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		t.Errorf("Hijack: %v", err)
+		return nil, b, false
+	}
+	return c, b, true
+}
+
+// shut closes c, and drops the failure.
+func shut(c io.Closer) {
+	err := c.Close()
+	free(err)
 }

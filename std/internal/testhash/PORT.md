@@ -1,6 +1,6 @@
 # `internal/testhash`, ported
 
-Source: Go 1.27.3, `reference/go/src/internal/testhash` (`hash.go`), and the test `reference/go/src/hash/marshal_test.go`, BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/internal/testhash` (`hash.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
 The tests that every hash must pass, for the test files of the packages of hashes: `hash/...` now, `crypto/...` later. All of it is here. It came with `hash` (step 11.24).
 
@@ -34,8 +34,4 @@ Nothing: the package is for tests.
 
 ## Tests
 
-| Go's file | Tests there | Ported | Left out |
-|---|---|---|---|
-| `hash/marshal_test.go` | 1 (17 rows) | 1 (9 rows) | the rows of md5, sha1 and the six of sha256 and sha512, whose packages do not exist yet |
-
-`TestMarshalHash` is a test of `hash` in Go. It imports the hashes, which import `hash`, so here it cannot stand there. The rows that are missing are added with their packages.
+The package has no test file of its own: its functions are what the tests of the packages of hashes call. `TestMarshalHash` of Go's `hash`, which stood here until step 37.4, is in `std/hash/marshal_test.vare`.

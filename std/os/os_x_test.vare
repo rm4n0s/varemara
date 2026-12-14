@@ -3,20 +3,24 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/os/os_test.go: the tests of os.DirFS
-// and os.CopyFS that use this package. They are here because a test of os
-// cannot import a package that imports os.
+// and os.CopyFS that use testing/fstest, which imports os. They are of the
+// package os_test, as in Go; Go's file name is the one of the tests inside
+// the package here, so this file has "_x" behind it.
 
-package fstest
+package os_test
 
 import (
 	"io/fs"
 	"os"
 	"path"
+	"strings"
 	"testing"
+	"testing/fstest"
+	"unsafe"
 )
 
 // under returns the path of name in dir, in temporary memory.
-func under(dir, name string) string { return concat(dir, "/", name) }
+func under(dir, name string) string { return strings.Concat(context.temp, dir, "/", name) }
 
 // dirfsFiles makes what Go has in testdata/dirfs: the empty files a and b, and
 // dir/x.
@@ -95,9 +99,9 @@ func TestCopyFS(t *testing.T) {
 	}
 
 	// Test with memory filesystem.
-	m := make(MapFS, context.temp)
+	m := make(fstest.MapFS, context.temp)
 	for _, f := range [][2]string{{"william", "Shakespeare\n"}, {"carl", "Gauss\n"}, {"daVinci", "Leonardo\n"}, {"einstein", "Albert\n"}, {"dir/newton", "Sir Isaac\n"}} {
-		file := new(MapFile, context.temp)
+		file := new(fstest.MapFile, context.temp)
 		file.Data = bytesOf(f[1])
 		m[f[0]] = file
 	}
@@ -159,4 +163,44 @@ func TestCopyFSWithSymlinks(t *testing.T) {
 			t.Errorf("%s says %q, and its copy %q", name, a, b)
 		}
 	}
+}
+
+// check fails the test with what fstest.TestFS found.
+func check(t *testing.T, fsys fs.FS, expected ...string) {
+	if err := fstest.TestFS(fsys, expected...); err != nil {
+		what, _ := err.String("errors")
+		t.Fatalf("%v:\n%s", err, what)
+	}
+}
+
+// tempDir makes a directory for a test, whose name is temporary memory.
+func tempDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "varemara-os-*", context.temp)
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	return dir
+}
+
+func removeAll(t *testing.T, dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		t.Errorf("RemoveAll %s: %v", dir, err)
+	}
+}
+
+// bytesOf returns a copy of s in temporary memory.
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), context.temp)
+	for i := range b {
+		b[i] = s[i]
+	}
+	return b
+}
+
+// viewOf returns the bytes b as a string, which is a view.
+func viewOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
 }

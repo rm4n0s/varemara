@@ -1,0 +1,67 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/sub_test.go.
+
+package fs_test
+
+import (
+	"io/fs"
+	"mem"
+	"testing"
+)
+
+type subOnly struct {
+	n   noOpen
+	sub *fs.Subtree
+}
+
+func (s subOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try s.n.Open(name, a)
+}
+
+func (s subOnly) Sub(dir string) fs.FS cant { return s.sub }
+
+func TestSub(t *testing.T) {
+	check := func(desc string, sub fs.FS) {
+		data, err := fs.ReadFile(sub, "goodbye.txt", context.temp)
+		if viewOf(data) != "goodbye, world" || err != nil {
+			t.Errorf(`ReadFile(%s, "goodbye.txt" = %q, %v, want %q, nil`, desc, viewOf(data), err, "goodbye, world")
+		}
+
+		dirs, err := fs.ReadDir(sub, ".", context.temp)
+		if err != nil || len(dirs) != 1 || dirs[0].Name() != "goodbye.txt" {
+			t.Errorf(`ReadDir(%s, ".") = %d entries, %v, want goodbye.txt, nil`, desc, len(dirs), err)
+		}
+	}
+
+	// Test that Sub uses Open when the method is not present.
+	m := testFsys()
+	sub, err := fs.Sub(openOnly{m}, "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("openOnly", sub)
+
+	// Test that Sub uses the method when present.
+	own, err := fs.Sub(subOnly{noOpen{m}, &sub}, "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("subOnly", own)
+
+	_, err = sub.Open("nonexist")
+	if err == nil {
+		t.Fatal("Open(nonexist): succeeded")
+	}
+	// Go takes the directory off the path.
+	if p, _ := err.String("path"); p != "sub/nonexist" {
+		t.Fatalf("Open(nonexist): the path is %q, want %q", p, "sub/nonexist")
+	}
+
+	_, err = sub.Open("./")
+	if err == nil || err.Tag != fs.FS.Open.Invalid {
+		t.Fatalf("Open(./): error is %v, want Invalid", err)
+	}
+}

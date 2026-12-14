@@ -182,7 +182,7 @@ func bodyInto(res *Response, b *[dynamic]byte) error {
 // writing more than they declared. This test does not test whether
 // the transport deals with too much data, though, since the server
 // doesn't make it possible to send bogus data. For those tests, see
-// transport_test.vare.
+// transport_test.vare and transport_x_test.vare.
 func TestHandlerWritesTooMuch(t *testing.T) {
 	const wantBody = "123"
 	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {

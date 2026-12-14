@@ -269,12 +269,12 @@ Nothing of its own. The bytes are looked at by `net/http`'s messages, `net/textp
 
 ### Tests
 
-Two servers are used. The one of `fakeserver_test.vare` writes the bytes that a test tells it, also wrong ones. The one of this package, started by `testserver_test.vare`, stands where Go's tests use `httptest`. A test of `net/http` cannot import a package that imports it, so the tests of `transport_test.go` that use `httptest` are in `httptest/transport_test.vare`, and `TestTransportEmptyMethod`, which uses `httputil`, is in `httputil/dump_test.vare`.
+Two servers are used. The one of `fakeserver_test.vare` writes the bytes that a test tells it, also wrong ones. The one of this package, started by `testserver_test.vare`, stands where Go's tests use `httptest`. A test inside the package cannot import a package that imports it, so the tests of `transport_test.go` that use `httptest` or `httputil` are of the package `http_test`, as Go's, in `transport_x_test.vare`.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
 | `client_test.go` | 52 | 46 | 3 are about `context.Context` (`TestClientCancel` and `TestClientTimeout` try the token); `TestClientErrorWithRequestURI` (`TestClientErrors` tries the tag); `TestStripPasswordFromError` (an error has no URL); `TestProbeZeroLengthBody` (the first byte of a body is waited for) |
-| `transport_test.go` | 149 | 124: 70 in `transport_test.vare` and `proxy_test.vare`, 53 in `httptest`, 1 in `httputil` | the 25 of the next table |
+| `transport_test.go` | 149 | 124: 70 in `transport_test.vare` and `proxy_test.vare`, 54 in `transport_x_test.vare` | the 25 of the next table |
 | `proxy_test.go` | 2 | 2 | |
 
 The tests of `transport_test.go` that are not ported, each with its reason:
@@ -389,7 +389,7 @@ The tests of Go use `httptest`, which imports this package; here `testserver_tes
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
 | `serve_test.go` | 175 | 146, in `serve_test.vare` and `serveconn_test.vare` | 10 are about HTTP/2, 5 are about panics, 4 about values of a `context.Context`; `TestServerRequestContextCancel_ServeHTTPDone` (see "Changed"); `TestServerRequestContextCancel_ConnClose` (the tests of `CloseNotifier` try it); `TestTimeoutHandlerContextCanceled` and `TestTimeoutHandlerRaceHeaderTimeout` (cases of `TestTimeoutHandler`); 2 are of `ReadFrom`; `TestCloseNotifierChanLeak`; 3 about reading after `100 Continue`, which Go skips too |
-| `clientserver_test.go` | 50 | 42; 18 of them are rows of `TestH12` and `TestH12_RequestContentLength`, and `TestH12_AutoGzipWithDumpResponse` is in `httputil` | what is about panics, the collector, `ReverseProxy` and HTTP/2 |
+| `clientserver_test.go` | 50 | 42; 18 of them are rows of `TestH12` and `TestH12_RequestContentLength`, and `TestH12_AutoGzipWithDumpResponse` is of the package `http_test`, in `clientserver_x_test.vare` | what is about panics, the collector, `ReverseProxy` and HTTP/2 |
 | `server_test.go` | 7 | 7 | |
 | `pattern_test.go` | 9 | 9 | |
 | `routing_tree_test.go`, `routing_index_test.go`, `mapping_test.go` | 4, 1, 2 | all | the benchmarks |

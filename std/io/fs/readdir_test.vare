@@ -1,0 +1,77 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/readdir_test.go.
+
+package fs_test
+
+import (
+	"io/fs"
+	"mem"
+	"testing"
+)
+
+type readDirOnly struct{ n noOpen }
+
+func (r readDirOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try r.n.Open(name, a)
+}
+
+func (r readDirOnly) ReadDir(name string, a mem.Allocator = context.allocator) []fs.DirEntry cant {
+	return try r.n.m.ReadDir(name, a)
+}
+
+func TestReadDir(t *testing.T) {
+	check := func(desc string, dirs []fs.DirEntry, err error) {
+		if err != nil || len(dirs) != 2 || dirs[0].Name() != "hello.txt" || dirs[1].Name() != "sub" {
+			t.Errorf("ReadDir(%s) = %d entries, %v, want hello.txt and sub, nil", desc, len(dirs), err)
+		}
+	}
+
+	// Test that ReadDir uses the method when present.
+	m := testFsys()
+	dirs, err := fs.ReadDir(readDirOnly{noOpen{m}}, ".", context.temp)
+	check("readDirOnly", dirs, err)
+
+	// Test that ReadDir uses Open when the method is not present.
+	dirs, err = fs.ReadDir(openOnly{m}, ".", context.temp)
+	check("openOnly", dirs, err)
+
+	// Test that ReadDir on Sub of . works (TestSub checks non-trivial subs).
+	sub, err := fs.Sub(m, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs, err = fs.ReadDir(sub, ".", context.temp)
+	check("sub(.)", dirs, err)
+}
+
+func TestFileInfoToDirEntry(t *testing.T) {
+	m := newMap()
+	put(m, "notadir.txt", "hello, world")
+	put(m, "adir", "", fs.ModeDir)
+	for _, test := range []struct {
+		path     string
+		wantMode fs.FileMode
+		wantDir  bool
+	}{
+		{"notadir.txt", 0, false},
+		{"adir", fs.ModeDir, true},
+	} {
+		fi, err := fs.Stat(m, test.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirEntry := fs.FileInfoToDirEntry(&fi)
+		if g, w := dirEntry.Type(), test.wantMode; g != w {
+			t.Errorf("FileMode mismatch: got=%v, want=%v", g, w)
+		}
+		if g, w := dirEntry.Name(), test.path; g != w {
+			t.Errorf("Name mismatch: got=%v, want=%v", g, w)
+		}
+		if g, w := dirEntry.IsDir(), test.wantDir; g != w {
+			t.Errorf("IsDir mismatch: got=%v, want=%v", g, w)
+		}
+	}
+}

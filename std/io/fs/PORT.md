@@ -68,7 +68,7 @@ What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 ## Tests
 
-A test of this package cannot import `testing/fstest` or `os`, which import it. So Go's tests that need a file system are in `std/testing/fstest/iofs_test.vare`.
+`testing/fstest` and `os` import this package, so Go's tests that need a file system are of the package `fs_test`, as in Go, in the files with Go's names.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -80,9 +80,9 @@ A test of this package cannot import `testing/fstest` or `os`, which import it. 
 | `readlink_test.go` | 2 | 2 | |
 | `stat_test.go` | 1 | 1 | |
 | `sub_test.go` | 1 | 1; the path of the error is the one in the file system behind | |
-| `walk_test.go` | 3 | 3 | in `testing/fstest` (`iofs_test.vare`), as the other tests that need `MapFS` or `os` |
+| `walk_test.go` | 3 | 3 | |
 | `example_test.go` | 5 examples | | the program below has their cases |
 
-Seven tests are of this port: `TestTags` (every tag with its route), `TestOpenOnly` (a file system that has only `Open`, and the files that stay open: none) and `TestFileInfo` in `varemara_test.vare`, `TestWalkDirReadError` and `TestWalkDirRootError` in `walk_test.vare` (the calls of a walk with an error, with a file system that says which directory cannot be read), and `TestWalkDirSkip` and `TestReadEmptyFile` in `testing/fstest`.
+Seven tests are of this port: `TestTags` (every tag with its route), `TestOpenOnly` (a file system that has only `Open`, and the files that stay open: none) and `TestFileInfo` in `varemara_test.vare`, `TestWalkDirReadError` and `TestWalkDirRootError` in `varemara_test.vare` too (the calls of a walk with an error, with a file system that says which directory cannot be read), and, of the package `fs_test`, `TestWalkDirSkip` in `walk_test.vare` and `TestReadEmptyFile` in `readfile_test.vare`.
 
 The program `testdata/run/19.10-fs` uses the package over a map in memory and over a directory of the system; its output is what the same program prints in Go.

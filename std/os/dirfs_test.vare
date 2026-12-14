@@ -4,8 +4,8 @@
 //
 // Ported to Varemara from Go 1.27.3, src/os/os_test.go, src/os/stat_test.go and
 // src/os/path_test.go: the tests of DirFS and of symbolic links. The ones
-// that need the package testing/fstest are in std/testing/fstest/dirfs_test.vare,
-// since that package imports this one.
+// that need the package testing/fstest, which imports this one, are in
+// os_x_test.vare, of the package os_test.
 
 package os
 

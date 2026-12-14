@@ -1,0 +1,38 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/stat_test.go.
+
+package fs_test
+
+import (
+	"io/fs"
+	"mem"
+	"testing"
+)
+
+type statOnly struct{ n noOpen }
+
+func (s statOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try s.n.Open(name, a)
+}
+
+func (s statOnly) Stat(name string) fs.FileInfo cant { return try s.n.m.Stat(name) }
+
+func TestStat(t *testing.T) {
+	check := func(desc string, info fs.FileInfo, err error) {
+		if err != nil || info.Mode() != 0456 {
+			t.Fatalf("Stat(%s) = %v, %v, want Mode:0456, nil", desc, info.Mode(), err)
+		}
+	}
+
+	// Test that Stat uses the method when present.
+	m := testFsys()
+	info, err := fs.Stat(statOnly{noOpen{m}}, "hello.txt")
+	check("statOnly", info, err)
+
+	// Test that Stat uses Open when the method is not present.
+	info, err = fs.Stat(openOnly{m}, "hello.txt")
+	check("openOnly", info, err)
+}

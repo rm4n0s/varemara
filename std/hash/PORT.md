@@ -48,9 +48,9 @@ No function of the package is a loop.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `marshal_test.go` | 1 (17 rows) | 1 (9 rows), in `std/internal/testhash/marshal_test.vare` | 8 rows: md5, sha1, sha224, sha256, sha384, sha512/224, sha512/256, sha512, whose packages do not exist yet |
+| `marshal_test.go` | 1 (17 rows) | 1, in `marshal_test.vare` | |
 | `example_test.go` | 1 example | 0 | it uses `crypto/sha256`; `testdata/run/11.24-hash` does the same with `hash/crc32` |
 
-`TestMarshalHash` cannot be a test of this package: it imports the hashes, which import `hash`, and that is a cycle (SPEC §15).
+`TestMarshalHash` is of the package `hash_test`, as in Go: it imports the hashes, which import `hash`. The digits of its table are decoded when the test runs, where Go's table holds the bytes.
 
 `varemara_test.vare` has 2 tests that are written for this port: `TestCloneFree` (one block, freed by `Free`, with two allocators, and nothing for nil) and `TestUnsupported` (the tag of a hash that cannot be cloned).

@@ -44,4 +44,4 @@ None: no function of this package looks at bytes or numbers in a loop of its own
 | `recorder_test.go` | 4 | 3 | `TestRecorderPanicsOnNonXXXStatusCode`: a panic ends the run |
 | `server_test.go` | 9 | 5 | four tests of `NewTestServer` |
 
-`transport_test.vare` has 53 tests of `net/http`'s `transport_test.go`: those that use this package, which `net/http` cannot import. What they are is in the `PORT.md` of `net/http`. They run under the thread sanitizer too.
+One test is of this port, in `server_test.vare`: `TestHandshakeBrokenOffByCloseIsNotPrinted`. The tests of `net/http`'s `transport_test.go` that use this package are in `std/net/http/transport_x_test.vare`. The tests run under the thread sanitizer too.

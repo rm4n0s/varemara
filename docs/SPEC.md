@@ -2878,7 +2878,7 @@ Each rule is now in the `PORT.md` of its package: the `Close` of the reader in `
 The rule is now in §16.7: the source files that a build reads, and no test file, in the written list `std/embed_gen.go`.
 
 ### 26.9 Test files of another package (O45, P66, steps 37.3 and 37.4)
-The rule is now in §15 and §4.1: a test file may say `package x_test`, and the files that do are the outer test package of the directory, so that a package that `testing` imports, a package with `//vare:nostep`, and a test that needs a package which imports the package under test can each have their tests beside the code. Step 37.4 moves the tests of the library that waited for it.
+The rule is now in §15 and §4.1: a test file may say `package x_test`, and the files that do are the outer test package of the directory, so that a package that `testing` imports, a package with `//vare:nostep`, and a test that needs a package which imports the package under test can each have their tests beside the code. Step 37.4 moved the tests of the library that had waited for it.
 
 ### 26.10 The lock of `varemara cant` (O48, P67, step 37.5)
 ```

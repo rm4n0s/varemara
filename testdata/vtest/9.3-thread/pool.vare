@@ -1,7 +1,7 @@
-// Package pool is a program over the package thread, for its tests: the
-// package thread itself has none of its own, since its functions are no
-// steps of a route (SPEC §12.3) and a test reads routes from its own
-// step.
+// Package pool is a program over the package thread, for the tests of the
+// language: a program uses a package with //vare:nostep, whose functions
+// are no steps of a route (SPEC §12.3). The package thread has the same
+// cases in its outer test package (std/thread/thread_test.vare).
 package pool
 
 import (

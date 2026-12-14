@@ -420,24 +420,6 @@ func TestBinarySearchFunc(t *testing.T) {
 	}
 }
 
-// TestSortFloat64sCompare is TestSort of Go's package cmp, which checks
-// that Less and Compare of that package agree with the order of
-// sort.Float64s, which is slices.Sort. The package cmp cannot import
-// this one for its tests, so the test is here.
-func TestSortFloat64sCompare(t *testing.T) {
-	negzero := math.Copysign(0, -1)
-	input := []float64{1.0, 0.0, negzero, math.Inf(1), math.Inf(-1), math.NaN()}
-	Sort(input)
-	for i := 0; i < len(input)-1; i++ {
-		if cmp.Less(input[i+1], input[i]) {
-			t.Errorf("Less sort mismatch at %d in %v", i, input)
-		}
-		if cmp.Compare(input[i], input[i+1]) > 0 {
-			t.Errorf("Compare sort mismatch at %d in %v", i, input)
-		}
-	}
-}
-
 // TestMinMaxOfTwo checks the built-in functions min and max, which Min
 // and Max use, by what Go's specification says of them: a NaN is the
 // result when there is one, and the negative zero is less than the

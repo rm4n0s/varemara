@@ -1,0 +1,151 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/readfile_test.go.
+
+package fs_test
+
+import (
+	"io/fs"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+	"unsafe"
+)
+
+var sysValue int
+
+// testFsys is a variable in Go.
+func testFsys() fstest.MapFS {
+	m := newMap()
+	put(m, "hello.txt", "hello, world", 0456)
+	put(m, "sub/goodbye.txt", "goodbye, world", 0456)
+	for _, f := range m {
+		f.ModTime = time.Now()
+		f.Sys = &sysValue
+	}
+	return m
+}
+
+// noOpen hides the Open of a MapFS: the functions of io/fs must use the method
+// that they are asked for. In Go it is a type for each interface, with the
+// interface embedded.
+type noOpen struct{ m fstest.MapFS }
+
+func (n noOpen) Open(name string, a mem.Allocator = context.allocator) fs.File cant NotExist {
+	fail NotExist("file does not exist", op: "open", path: name)
+}
+
+// openOnly has only the method Open of a MapFS. In Go it is a struct with an
+// FS embedded.
+type openOnly struct{ m fstest.MapFS }
+
+func (o openOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try o.m.Open(name, a)
+}
+
+type readFileOnly struct{ n noOpen }
+
+func (r readFileOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try r.n.Open(name, a)
+}
+
+func (r readFileOnly) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
+	return try r.n.m.ReadFile(name, a)
+}
+
+func TestReadFile(t *testing.T) {
+	check := func(desc string, data []byte, err error) {
+		if viewOf(data) != "hello, world" || err != nil {
+			t.Fatalf(`ReadFile(%s, "hello.txt") = %q, %v, want %q, nil`, desc, viewOf(data), err, "hello, world")
+		}
+	}
+	// Test that ReadFile uses the method when present.
+	m := testFsys()
+	data, err := fs.ReadFile(readFileOnly{noOpen{m}}, "hello.txt", context.temp)
+	check("readFileOnly", data, err)
+
+	// Test that ReadFile uses Open when the method is not present.
+	data, err = fs.ReadFile(openOnly{m}, "hello.txt", context.temp)
+	check("openOnly", data, err)
+
+	// Test that ReadFile on Sub of . works (TestSub checks non-trivial subs).
+	sub, err := fs.Sub(m, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = fs.ReadFile(sub, "hello.txt", context.temp)
+	check("sub(.)", data, err)
+}
+
+// TestReadEmptyFile is not in Go: the contents of an empty file are a slice
+// without elements, which is no memory (SPEC §17.1), through the functions
+// that read a file of a file system.
+func TestReadEmptyFile(t *testing.T) {
+	dir, err := os.MkdirTemp("", "readempty", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	name := strings.Concat(context.temp, dir, "/empty")
+	if err := os.WriteFile(name, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := fstest.MapFS{"empty": &fstest.MapFile{}}
+	defer free(m)
+	sub, err2 := fs.Sub(os.DirFS(dir), ".")
+	if err2 != nil {
+		t.Fatal(err2)
+	}
+	for i, fsys := range []fs.FS{m, os.DirFS(dir), sub} {
+		track := mem.NewTracking(context.allocator, false)
+		data, err := fs.ReadFile(fsys, "empty", track)
+		if err != nil || data == nil || len(data) != 0 {
+			t.Errorf("%d: ReadFile: %d bytes, %v", i, len(data), err)
+		}
+		if n := track.Live(); n != 0 {
+			t.Errorf("%d: %d blocks are in use for an empty file", i, n)
+		}
+		free(data, track)
+		if n := track.DoubleFrees(); n != 0 {
+			t.Errorf("%d: free of the contents is a bad free", i)
+		}
+		track.Destroy()
+	}
+}
+
+// put adds the file name with the data and the mode to m, in temporary
+// memory: Go writes a MapFS as a literal.
+func put(m fstest.MapFS, name, data string, mode fs.FileMode = 0) {
+	f := new(fstest.MapFile, context.temp)
+	f.Data = bytesOf(data)
+	f.Mode = mode
+	m[name] = f
+}
+
+// bytesOf returns a copy of s in temporary memory.
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), context.temp)
+	for i := range b {
+		b[i] = s[i]
+	}
+	return b
+}
+
+// newMap returns an empty MapFS in temporary memory.
+func newMap() fstest.MapFS { return make(fstest.MapFS, context.temp) }
+
+// concat joins the parts in temporary memory.
+func concat(parts ...string) string { return strings.Concat(context.temp, parts...) }
+
+// viewOf returns the bytes b as a string, which is a view.
+func viewOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}

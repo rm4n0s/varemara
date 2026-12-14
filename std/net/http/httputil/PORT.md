@@ -44,4 +44,4 @@ None: no function of this package looks at bytes in a loop of its own. The dumps
 | `dump_test.go` | 3 | 3 | the ten rows with an empty URL of `TestDumpRequest` are one; `TestDumpRequestOutIssue38352` has 100 rounds, not 1000 |
 | `reverseproxy_test.go` | | 0 | the proxy is not here |
 
-Besides these: `TestTransportEmptyMethod` of `transport_test.go` and `TestH12_AutoGzipWithDumpResponse` of `clientserver_test.go`, which use this package, and `TestDumpBodyErrors` of this port.
+Besides these, `TestDumpBodyErrors` of this port.

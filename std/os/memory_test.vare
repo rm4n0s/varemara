@@ -20,7 +20,7 @@ func TestMemory(t *testing.T) {
 	a := count.Allocator()
 
 	// ReadFile: one block, and none that stays for a file without bytes
-	// (TestReadEmptyFile of testing/fstest).
+	// (TestReadEmptyFile of io/fs).
 	before := count.Allocations()
 	data, err := ReadFile(in(dir, dirFiles[0]), a)
 	if err != nil || view(data) != fileText {

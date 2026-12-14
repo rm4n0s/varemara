@@ -1,0 +1,39 @@
+=== RUN   TestVaremaraTests
+=== RUN   TestVaremaraTests/packages
+=== RUN   TestVaremaraTests/packages/std/net
+=== PAUSE TestVaremaraTests/packages/std/net
+=== RUN   TestVaremaraTests/packages/std/net/http
+=== PAUSE TestVaremaraTests/packages/std/net/http
+=== RUN   TestVaremaraTests/packages/std/net/http/httptest
+=== PAUSE TestVaremaraTests/packages/std/net/http/httptest
+=== RUN   TestVaremaraTests/packages/std/net/http/httputil
+=== PAUSE TestVaremaraTests/packages/std/net/http/httputil
+=== RUN   TestVaremaraTests/packages/std/net/http/internal
+=== PAUSE TestVaremaraTests/packages/std/net/http/internal
+=== RUN   TestVaremaraTests/packages/std/net/http/internal/ascii
+=== PAUSE TestVaremaraTests/packages/std/net/http/internal/ascii
+=== CONT  TestVaremaraTests/packages/std/net
+=== CONT  TestVaremaraTests/packages/std/net/http/httptest
+=== CONT  TestVaremaraTests/packages/std/net/http/httputil
+=== CONT  TestVaremaraTests/packages/std/net/http/internal/ascii
+=== CONT  TestVaremaraTests/packages/std/net/http
+=== CONT  TestVaremaraTests/packages/std/net/http/internal
+=== RUN   TestVaremaraTests/packages/std/net/http/internal/ascii/native
+=== RUN   TestVaremaraTests/packages/std/net/http/internal/native
+=== RUN   TestVaremaraTests/packages/std/net/http/httputil/native
+=== RUN   TestVaremaraTests/packages/std/net/http/httptest/native
+=== RUN   TestVaremaraTests/packages/std/net/http/native
+=== RUN   TestVaremaraTests/packages/std/net/http/internal/ascii/gcc
+=== RUN   TestVaremaraTests/packages/std/net/http/internal/native-nosimd
+=== RUN   TestVaremaraTests/packages/std/net/http/internal/ascii/gcc-sanitize
+=== RUN   TestVaremaraTests/packages/std/net/http/httputil/gcc
+=== RUN   TestVaremaraTests/packages/std/net/http/httptest/gcc
+=== RUN   TestVaremaraTests/packages/std/net/http/internal/gcc
+=== RUN   TestVaremaraTests/packages/std/net/http/internal/gcc-sanitize
+=== RUN   TestVaremaraTests/packages/std/net/http/internal/ascii/gcc-release
+signal: terminated
+FAIL	github.com/rm4n0s/varemara/internal/e2e	15.290s
+FAIL
+Command exited with non-zero status 1
+15.82 s, peak 367312 KB
+exit 1

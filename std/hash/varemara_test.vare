@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// Go's one test of the package, TestMarshalHash, needs the packages of the
-// hashes, which import this one: it is in std/internal/testhash. These are
-// written for Varemara.
+// Go's one test of the package, TestMarshalHash, is in marshal_test.vare, of
+// the package hash_test. These are written for Varemara.
 
 // sum8 is the smallest hash there is: the sum of the bytes.
 type sum8 struct {

@@ -52,4 +52,4 @@ Go has no assembly for this package, and it has no loop over bytes: it is for te
 
 Three tests are of this port: `TestMapFSTags` (every tag with its route), `TestMapFSChildren` (a directory that the map has and that has files) and `TestFindsMistakes` (seven file systems that lie, each in one way, and what `TestFS` says of them).
 
-`iofs_test.vare` has the tests of `io/fs` that need a file system, and `dirfs_test.vare` the ones of `os.DirFS` and `os.CopyFS` that call `TestFS`: a test of those packages cannot import this one.
+The tests of `io/fs` and of `os` that need this package stand in those packages, in their outer test packages (SPEC §15).

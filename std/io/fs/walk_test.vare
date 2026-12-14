@@ -1,122 +1,163 @@
-package fs
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/walk_test.go.
+
+package fs_test
 
 import (
-	"mem"
+	"io/fs"
+	"os"
+	"path"
+	"slices"
 	"strings"
 	"testing"
-	"time"
+	"testing/fstest"
 )
 
-// The tests of this file are not in Go: the calls that WalkDir makes for an
-// error of the walk, with a file system that says which of its directories
-// cannot be read. Go's tests of walk.go take their files from testing/fstest
-// and from os, which import this package: they are in
-// std/testing/fstest/iofs_test.vare.
+// The tree of Go's test, as the names of its files; the ones that end in a
+// slash are directories.
+var tree = [...]string{"testdata/", "testdata/a", "testdata/b/", "testdata/c", "testdata/d/", "testdata/d/x", "testdata/d/y/", "testdata/d/z/", "testdata/d/z/u", "testdata/d/z/v"}
 
-// locked has the directory "a" with the file "a/x", the directory "bad",
-// which cannot be read, and the file "c". It has no root when gone is set.
-type locked struct {
-	gone bool
-}
-
-func (l locked) Open(name string, a mem.Allocator = context.allocator) File cant NotExist {
-	fail NotExist("file does not exist", op: "open", path: name)
-}
-
-func (l locked) Stat(name string) FileInfo cant NotExist {
-	if l.gone || name != "." {
-		fail NotExist("file does not exist", op: "stat", path: name)
+func TestWalkDir(t *testing.T) {
+	m := newMap()
+	for _, name := range tree {
+		if strings.HasSuffix(name, "/") {
+			put(m, name[:len(name)-1], "", fs.ModeDir)
+		} else {
+			put(m, name, "")
+		}
 	}
-	return NewFileInfo(".", 0, ModeDir|0555, time.Time{}, nil)
-}
-
-func (l locked) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Permission {
-	switch name {
-	case ".":
-		list := make([]DirEntry, 3, a)
-		list[0] = NewDirEntry("a", ModeDir, "", nil, nil)
-		list[1] = NewDirEntry("bad", ModeDir, "", nil, nil)
-		list[2] = NewDirEntry("c", 0, "", nil, nil)
-		return list
-	case "a":
-		list := make([]DirEntry, 1, a)
-		list[0] = NewDirEntry("x", 0, "", nil, nil)
-		return list
+	saw := strings.NewBuilder(context.temp)
+	err := fs.WalkDir(m, ".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+		saw.WriteString(path)
+		if d.IsDir() && path != "." {
+			saw.WriteByte('/')
+		}
+		saw.WriteByte('\n')
+		return true
+	})
+	if err != nil {
+		t.Fatalf("no error expected, found: %v", err)
 	}
-	fail Permission("permission denied", op: "readdir", path: name)
+	want := concat(".\n", strings.Join(tree[:], "\n", context.temp), "\n")
+	if saw.String() != want {
+		t.Errorf("the walk saw:\n%s\nwant:\n%s", saw.String(), want)
+	}
 }
 
-// TestWalkDirReadError: the function is called for a directory before it is
-// read, and a second time with the error of the reading. True and false both
-// go on with what comes after the directory; false at the first call avoids
-// the reading.
-func TestWalkDirReadError(t *testing.T) {
-	for _, test := range []struct {
-		first, second bool // what the function says about "bad"
-		want          string
+func TestWalkDirSymlink(t *testing.T) {
+	m := newMap()
+	put(m, "link", "dir", fs.ModeSymlink)
+	put(m, "dir/a", "")
+	put(m, "dir/b/c", "")
+	put(m, "dir/d", "b", fs.ModeSymlink)
+
+	wants := []struct {
+		path string
+		typ  fs.FileMode
 	}{
-		{true, true, ". a a/x bad bad:Permission c "},
-		{true, false, ". a a/x bad bad:Permission c "},
-		{false, true, ". a a/x bad c "},
-	} {
-		saw := make([dynamic]string, 0, 8, context.temp)
-		err := WalkDir(locked{}, ".", func(path string, d DirEntry, err error) bool cant {
-			if err == nil {
-				saw = append(saw, strings.Concat(context.temp, path, " "))
-				if path == "bad" {
-					return test.first
-				}
-				return true
-			}
-			if err.Tag != locked.ReadDir.Permission || path != "bad" || d.Name() != "bad" || !d.IsDir() {
-				t.Errorf("the walk handed %v for %q, the entry %q", err, path, d.Name())
-			}
-			saw = append(saw, strings.Concat(context.temp, path, ":", err.Tag.Name, " "))
-			return test.second
-		})
-		got := strings.Join(saw[:], "", context.temp)
-		if err != nil || got != test.want {
-			t.Errorf("first %t, second %t: the walk saw %q, %v; want %q", test.first, test.second, got, err, test.want)
-		}
+		{"link", fs.ModeDir},
+		{"link/a", 0},
+		{"link/b", fs.ModeDir},
+		{"link/b/c", 0},
+		{"link/d", fs.ModeSymlink},
 	}
-
-	// A function that fails with a copy ends the walk with the tag and the
-	// route of the reading.
-	calls := 0
-	err := WalkDir(locked{}, ".", func(path string, d DirEntry, err error) bool cant {
-		calls++
+	at := 0
+	err := fs.WalkDir(m, "link", func(path string, d fs.DirEntry, err error) bool cant {
 		if err != nil {
-			fail err.Clone()
+			t.Errorf("Walking %s: %v", path, err)
 		}
+		if at >= len(wants) || wants[at].path != path || wants[at].typ != d.Type() {
+			t.Errorf("step %d of the walk is %s, %v", at, path, d.Type())
+		}
+		at++
 		return true
 	})
-	if err == nil || err.Tag != locked.ReadDir.Permission || !err.HasRoute(ReadDir->locked.ReadDir.Permission) || calls != 5 {
-		t.Errorf("after %d calls the walk ended with %v", calls, err)
+	if err != nil {
+		t.Fatalf("no error expected, found: %v", err)
+	}
+	if at != len(wants) {
+		t.Errorf("the walk had %d steps, want %d", at, len(wants))
 	}
 }
 
-// TestWalkDirRootError: a root that Stat cannot describe is one call, with
-// the zero DirEntry and the error, and the walk fails only when the function
-// does.
-func TestWalkDirRootError(t *testing.T) {
-	calls := 0
-	err := WalkDir(locked{gone: true}, ".", func(path string, d DirEntry, err error) bool cant {
-		calls++
-		if path != "." || d.Name() != "" || d.IsDir() || err == nil || err.Tag != locked.Stat.NotExist {
-			t.Errorf("the walk handed %v for %q, the entry %q", err, path, d.Name())
-		}
-		return true
-	})
-	if err != nil || calls != 1 {
-		t.Errorf("after %d calls the walk ended with %v", calls, err)
+// TestWalkDirSkip is not in Go's walk_test.go: what false skips, and how a
+// failure ends the walk.
+func TestWalkDirSkip(t *testing.T) {
+	m := newMap()
+	for _, name := range []string{"a/1", "a/2", "b/1", "b/2", "b/3", "c"} {
+		put(m, name, "")
 	}
-	err = WalkDir(locked{gone: true}, ".", func(path string, d DirEntry, err error) bool cant {
+	saw := strings.NewBuilder(context.temp)
+	err := fs.WalkDir(m, ".", func(name string, d fs.DirEntry, _ error) bool cant {
+		saw.WriteString(name)
+		saw.WriteByte(' ')
+		// The directory a, and what comes after b/2.
+		return name != "a" && path.Base(name) != "2"
+	})
+	if err != nil || saw.String() != ". a b b/1 b/2 c " {
+		t.Errorf("the walk saw %q, %v", saw.String(), err)
+	}
+
+	enough := func(name string, d fs.DirEntry, err error) bool cant Enough {
 		if err != nil {
 			fail err.Clone()
 		}
+		if name == "b/1" {
+			fail Enough("enough")
+		}
+		return true
+	}
+	if err := fs.WalkDir(m, ".", enough); err == nil || err.Message != "enough" {
+		t.Errorf("the walk ended with %v", err)
+	}
+	if err := fs.WalkDir(m, "gone", enough); err == nil || err.Tag != fstest.MapFS.Open.NotExist {
+		t.Errorf("the walk from a file that is not there: %v", err)
+	}
+}
+
+// TestIssue51617 is in Go's walk_test.go: the function skips the directory
+// when it is handed the error of its reading, and the walk goes on.
+func TestIssue51617(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Log("skipping as root")
+		return
+	}
+	dir, err := os.MkdirTemp("", "issue51617", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	for _, sub := range []string{"a", "a/bad", "a/next"} {
+		if err := os.Mkdir(strings.Concat(context.temp, dir, "/", sub), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bad := strings.Concat(context.temp, dir, "/a/bad")
+	if err := os.Chmod(bad, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(bad, 0700) }() // avoid errors on cleanup
+	saw := make([dynamic]string, 0, 4, context.temp)
+	err2 := fs.WalkDir(os.DirFS(dir), ".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			return false
+		}
+		if d.IsDir() {
+			saw = append(saw, strings.Clone(path, context.temp))
+		}
 		return true
 	})
-	if err == nil || err.Tag != locked.Stat.NotExist || !err.HasRoute(Stat->locked.Stat.NotExist) {
-		t.Errorf("the walk ended with %v", err)
+	if err2 != nil {
+		t.Fatal(err2)
+	}
+	want := []string{".", "a", "a/bad", "a/next"}
+	if !slices.Equal(saw[:], want) {
+		t.Errorf("got directories %v, want %v", saw[:], want)
 	}
 }

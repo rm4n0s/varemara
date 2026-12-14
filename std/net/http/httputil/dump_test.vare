@@ -2,9 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/net/http/httputil/dump_test.go, with
-// TestTransportEmptyMethod of src/net/http/transport_test.go and
-// TestH12_AutoGzipWithDumpResponse of src/net/http/clientserver_test.go.
+// Ported to Varemara from Go 1.27.3, src/net/http/httputil/dump_test.go.
 
 package httputil
 
@@ -15,7 +13,6 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -360,50 +357,6 @@ func TestDumpRequestOutIssue38352(t *testing.T) {
 		}
 		req.Free()
 		src.Free()
-	}
-}
-
-// Issue 13311
-func TestTransportEmptyMethod(t *testing.T) {
-	req := mustNewRequest("GET", "http://foo.com/", nil)
-	defer req.Free()
-	req.Method = "" // docs say "For client requests an empty string means GET"
-	got, err := DumpRequestOut(req, false, context.temp) // DumpRequestOut uses Transport
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(got, strings.Bytes("GET ", context.temp)) {
-		t.Fatalf("expected substring 'GET '; got: %s", strings.FromBytes(got, context.temp))
-	}
-}
-
-// (Go compares HTTP/1 with HTTP/2 here.)
-func TestH12_AutoGzipWithDumpResponse(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Content-Encoding", "gzip")
-		h.Set("Content-Length", "23")
-		_, _ = io.WriteString(w, "\x1f\x8b\b\x00\x00\x00\x00\x00\x00\x00s\xf3\xf7\a\x00\xab'\xd4\x1a\x03\x00\x00\x00")
-	}))
-	defer ts.Free()
-	res, err := ts.Client().Get(ts.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Free()
-	if !res.Uncompressed {
-		t.Error("expected Uncompressed to be set")
-	}
-	dump, dumpErr := DumpResponse(res, true, context.temp)
-	if dumpErr != nil {
-		t.Fatalf("DumpResponse: %v", dumpErr)
-	}
-	text := strings.FromBytes(dump, context.temp)
-	if strings.Contains(text, "Connection: close") {
-		t.Errorf("should not see \"Connection: close\" in dump; got:\n%s", text)
-	}
-	if !strings.Contains(text, "FOO") {
-		t.Errorf("should see \"FOO\" in response; got:\n%s", text)
 	}
 }
 

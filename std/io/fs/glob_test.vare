@@ -1,0 +1,119 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/glob_test.go.
+
+package fs_test
+
+import (
+	"io/fs"
+	"mem"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestGlob(t *testing.T) {
+	// Go reads the directory of its own source.
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	dir := concat(tmp, "/fs")
+	if err := os.Mkdir(dir, 0777); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"/glob.go", "/walk.go"} {
+		if err := os.WriteFile(concat(dir, name), bytesOf("package fs\n"), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	here, above := os.DirFS(dir), os.DirFS(tmp)
+	for _, tt := range []struct {
+		fs              fs.FS
+		pattern, result string
+	}{
+		{&here, "glob.go", "glob.go"},
+		{&here, "gl?b.go", "glob.go"},
+		{&here, `gl\ob.go`, "glob.go"},
+		{&here, "*", "glob.go"},
+		{&above, "*/glob.go", "fs/glob.go"},
+	} {
+		matches, err := fs.Glob(tt.fs, tt.pattern, context.temp)
+		if err != nil {
+			t.Errorf("Glob error for %q: %v", tt.pattern, err)
+			continue
+		}
+		if !slices.Contains(matches, tt.result) {
+			t.Errorf("Glob(%#q) = %q want %v", tt.pattern, matches, tt.result)
+		}
+	}
+	for _, pattern := range []string{"no_match", "../*/no_match", `\*`} {
+		matches, err := fs.Glob(&here, pattern)
+		if err != nil {
+			t.Errorf("Glob error for %q: %v", pattern, err)
+			continue
+		}
+		if len(matches) != 0 {
+			t.Errorf("Glob(%#q) = %q want []", pattern, matches)
+		}
+	}
+	for _, pattern := range []string{`[]`, `nonexist/[]`} {
+		_, err := fs.Glob(&here, pattern)
+		if err == nil || err.Tag != fs.Glob.BadPattern {
+			t.Errorf("Glob(fs, %#q) returned err=%v, want BadPattern", pattern, err)
+		}
+	}
+}
+
+func TestCVE202230630(t *testing.T) {
+	// Prior to CVE-2022-30630, a stack exhaustion would occur given a large
+	// number of separators. There is now a limit of 10,000.
+	pattern := concat("/*", strings.Repeat("/", 10001, context.temp))
+	_, err := fs.Glob(os.DirFS("."), pattern)
+	if err == nil || err.Tag != fs.Glob.BadPattern {
+		t.Fatalf("Glob returned err=%v, want BadPattern", err)
+	}
+}
+
+type globOnly struct{ n noOpen }
+
+func (g globOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try g.n.Open(name, a)
+}
+
+func (g globOnly) Glob(pattern string, a mem.Allocator = context.allocator) []string cant {
+	return try g.n.m.Glob(pattern, a)
+}
+
+func TestGlobMethod(t *testing.T) {
+	check := func(desc string, names []string, err error) {
+		if err != nil || len(names) != 1 || names[0] != "hello.txt" {
+			t.Errorf("Glob(%s) = %q, %v, want hello.txt, nil", desc, names, err)
+		}
+	}
+
+	// Test that Glob uses the method when present.
+	m := testFsys()
+	names, err := fs.Glob(globOnly{noOpen{m}}, "*.txt", context.temp)
+	check("globOnly", names, err)
+
+	// Test that Glob uses Open when the method is not present.
+	names, err = fs.Glob(openOnly{m}, "*.txt", context.temp)
+	check("openOnly", names, err)
+}
+
+// tempDir makes a directory for a test, whose name is temporary memory.
+func tempDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "varemara-fs-*", context.temp)
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	return dir
+}
+
+func removeAll(t *testing.T, dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		t.Errorf("RemoveAll %s: %v", dir, err)
+	}
+}

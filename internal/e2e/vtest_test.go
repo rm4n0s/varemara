@@ -25,6 +25,7 @@ const (
 var threadPackages = map[string]bool{
 	"std/sync":        true,
 	"std/sync/atomic": true,
+	"std/thread":      true,
 	"std/time":        true,
 	"std/log":         true,
 	"std/log/slog":    true,

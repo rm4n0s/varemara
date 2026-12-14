@@ -4,10 +4,12 @@
 //
 // Ported to Varemara from Go 1.27.3, src/cmp/cmp_test.go.
 
-package cmp
+package cmp_test
 
 import (
+	"cmp"
 	"math"
+	"sort"
 	"testing"
 	"unsafe"
 )
@@ -56,13 +58,13 @@ func TestLess(t *testing.T) {
 		var b bool
 		switch test.x.(type) {
 		case int:
-			b = Less(test.x.(int), test.y.(int))
+			b = cmp.Less(test.x.(int), test.y.(int))
 		case string:
-			b = Less(test.x.(string), test.y.(string))
+			b = cmp.Less(test.x.(string), test.y.(string))
 		case float64:
-			b = Less(test.x.(float64), test.y.(float64))
+			b = cmp.Less(test.x.(float64), test.y.(float64))
 		case uintptr:
-			b = Less(test.x.(uintptr), test.y.(uintptr))
+			b = cmp.Less(test.x.(uintptr), test.y.(uintptr))
 		}
 		if b != (test.compare < 0) {
 			t.Errorf("Less(%v, %v) == %t, want %t", test.x, test.y, b, test.compare < 0)
@@ -75,13 +77,13 @@ func TestCompare(t *testing.T) {
 		var c int
 		switch test.x.(type) {
 		case int:
-			c = Compare(test.x.(int), test.y.(int))
+			c = cmp.Compare(test.x.(int), test.y.(int))
 		case string:
-			c = Compare(test.x.(string), test.y.(string))
+			c = cmp.Compare(test.x.(string), test.y.(string))
 		case float64:
-			c = Compare(test.x.(float64), test.y.(float64))
+			c = cmp.Compare(test.x.(float64), test.y.(float64))
 		case uintptr:
-			c = Compare(test.x.(uintptr), test.y.(uintptr))
+			c = cmp.Compare(test.x.(uintptr), test.y.(uintptr))
 		}
 		if c != test.compare {
 			t.Errorf("Compare(%v, %v) == %d, want %d", test.x, test.y, c, test.compare)
@@ -89,11 +91,19 @@ func TestCompare(t *testing.T) {
 	}
 }
 
-// TestSort, which checks that Less and Compare agree with the order of
-// sort.Float64s, is a test of the package slices here
-// (TestSortFloat64sCompare): sort.Float64s is slices.Sort, and the
-// packages sort and slices import this one, so its own tests cannot
-// import them.
+func TestSort(t *testing.T) {
+	negzero := math.Copysign(0, -1)
+	input := []float64{1.0, 0.0, negzero, math.Inf(1), math.Inf(-1), math.NaN()}
+	sort.Float64s(input)
+	for i := 0; i < len(input)-1; i++ {
+		if cmp.Less(input[i+1], input[i]) {
+			t.Errorf("Less sort mismatch at %d in %v", i, input)
+		}
+		if cmp.Compare(input[i], input[i+1]) > 0 {
+			t.Errorf("Compare sort mismatch at %d in %v", i, input)
+		}
+	}
+}
 
 func TestOr(t *testing.T) {
 	cases := []struct {
@@ -109,7 +119,7 @@ func TestOr(t *testing.T) {
 		{[]int{0, 6, 7}, 6},
 	}
 	for _, tc := range cases {
-		if got := Or(tc.in...); got != tc.want {
+		if got := cmp.Or(tc.in...); got != tc.want {
 			t.Errorf("Or(%v) = %v; want %v", tc.in, got, tc.want)
 		}
 	}
