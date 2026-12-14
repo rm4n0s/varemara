@@ -27,6 +27,7 @@ func words(v any, m map[string]int) {
 	var it runtime.MapIter                     // ERROR "runtime.MapIter is for the standard library"
 	_ = runtime.MapLen(unsafe.Pointer(&m))     // ERROR "runtime.MapLen is for the standard library"
 	_ = runtime.ZeroBlock()                    // ERROR "runtime.ZeroBlock is for the standard library"
+	_ = runtime.MapGet(nil, nil, nil)          // ERROR "runtime.MapGet is for the standard library"
 	_ = it
 }
 
@@ -38,6 +39,8 @@ func reflected(t *runtime.Type) {
 	var r *runtime.Refl             // ERROR "runtime.Refl is for the standard library"
 	var f runtime.ReflField         // ERROR "runtime.ReflField is for the standard library"
 	var g *runtime.ReflFunc         // ERROR "runtime.ReflFunc is for the standard library"
+	_ = runtime.AnyOf(t, nil)       // ERROR "runtime.AnyOf is for the standard library"
+	_ = runtime.ItabOf(t, t)        // ERROR "runtime.ItabOf is for the standard library"
 	_ = runtime.FuncVariadic        // ERROR "runtime.FuncVariadic is for the standard library"
 	_ = runtime.ReflComparable      // ERROR "runtime.ReflComparable is for the standard library"
 	_, _, _ = r, f, g

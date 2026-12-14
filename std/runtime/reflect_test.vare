@@ -360,6 +360,36 @@ func TestInterface(t *testing.T) {
 	}
 }
 
+// TestAny checks the Itab that a type has for the interface any (step 40.3):
+// its Iface is nil, its Typ the type, and an interface that AnyOf makes of it
+// holds the value, which the program can assert and compare.
+func TestAny(t *testing.T) {
+	for _, name := range []string{"runtime_test.Point", "*runtime_test.Point", "runtime_test.Vec", "runtime_test.Pair[int,string]"} {
+		typ := find(t, name)
+		r := runtime.ReflOf(typ)
+		if r.Any.Iface != nil || r.Any.Typ != typ {
+			t.Errorf("%s: Any is %v %v", name, r.Any.Iface, r.Any.Typ)
+		}
+	}
+	p := &Point{X: 3}
+	var v any = runtime.AnyOf(runtime.TypeOf(p), unsafe.Pointer(p))
+	if q, ok := v.(*Point); !ok || q != p {
+		t.Errorf("AnyOf of a pointer: %v %v", q, ok)
+	}
+	n := Vec{1, 2, 3, 4}
+	w := runtime.AnyOf(runtime.TypeOf(n), unsafe.Pointer(&n))
+	if got, ok := w.(Vec); !ok || got != n || w != any(n) {
+		t.Errorf("AnyOf of an array: %v %v", got, ok)
+	}
+	if runtime.ItabOf(nil, nil) != nil {
+		t.Error("ItabOf(nil, nil) is not nil")
+	}
+	var zero runtime.Type
+	if runtime.ItabOf(&zero, runtime.TypeOf(&p)) != nil {
+		t.Error("a type without Itabs has one")
+	}
+}
+
 // TestNil checks what the functions answer for nothing.
 func TestNil(t *testing.T) {
 	if runtime.ReflOf(nil) != nil {

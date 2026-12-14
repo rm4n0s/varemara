@@ -32,6 +32,7 @@ type Refl struct {
 	Fields  []ReflField  // of a struct: one for each of the Fields of its Shape, in their order
 	Func    *ReflFunc    // of a function type
 	PtrTo   *Type        // the description of the pointer to the type, which reflect.PointerTo returns; nil for a type that is a pointer, which has none
+	Any     Itab         // the Itab that an interface of the type any holds for a value of the type: Iface nil, Typ the type (AnyOf)
 }
 
 // A ReflMethod is a method of a type.
@@ -99,4 +100,41 @@ func MethodFunc(m *ReflMethod) unsafe.Pointer {
 		return nil
 	}
 	return m.Func
+}
+
+// AnyOf returns an interface of the type any that holds a value of the
+// type t whose data word is data: the value itself when it is one pointer
+// (OnePointer), the address of the value otherwise, which the interface
+// does not own. Unlike InterfaceOf it needs no variable of the caller: the
+// Itab is the Any of the Refl of the type, constant data of the program, so
+// the interface is good for as long as the value is. t must be a type that
+// has a Refl, which every type that a program puts into an interface and
+// every type that such a type is made of has (SPEC §21); any other is a
+// panic.
+func AnyOf(t *Type, data unsafe.Pointer) any {
+	r := ReflOf(t)
+	if r == nil {
+		panicMessage("reflect: a type that the program never put into an interface has no description to make an interface of")
+	}
+	var v any
+	w := (*ifaceWords)(unsafe.Pointer(&v))
+	w.tab = &r.Any
+	w.data = data
+	return v
+}
+
+// ItabOf returns the Itab that a value of the type t has for the interface
+// type iface, nil for none: the compiler writes one for the pairs that the
+// program converts or asserts (SPEC §21), which a type that implements the
+// interface may not be.
+func ItabOf(t, iface *Type) *Itab {
+	if t == nil {
+		return nil
+	}
+	for _, it := range t.Itabs {
+		if it.Iface == iface {
+			return it
+		}
+	}
+	return nil
 }

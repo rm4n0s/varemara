@@ -348,3 +348,31 @@ func TestFields(t *testing.T) {
 		})
 	}
 }
+
+// TestFieldByIndexErr: Go's error is the tag NilEmbedded of FieldByIndexErr,
+// with the type of the struct that has the nil pointer as its metadata typ.
+func TestFieldByIndexErr(t *testing.T) {
+	type A struct {
+		S string
+	}
+	type B struct {
+		*A
+	}
+	v := reflect.ValueOf(B{})
+	_, err := v.FieldByIndexErr([]int{0, 0})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !err.HasRoute(reflect.Value.FieldByIndexErr.NilEmbedded) {
+		t.Fatalf("unexpected failure path: %s", err.Route())
+	}
+	if typ, _ := err.String("typ"); typ != "reflect_test.A" {
+		t.Fatalf("the metadata typ is %q, want reflect_test.A", typ)
+	}
+
+	// Without a nil pointer on the way it finds the field.
+	got, err := reflect.ValueOf(B{&A{"s"}}).FieldByIndexErr([]int{0, 0})
+	if err != nil || got.String() != "s" {
+		t.Fatalf("FieldByIndexErr through a pointer that is not nil: %v, %v", got.String(), err)
+	}
+}

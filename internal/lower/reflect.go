@@ -26,6 +26,7 @@ const (
 	reflFields
 	reflFunc
 	reflPtrTo
+	reflAny
 	reflParts
 )
 
@@ -66,8 +67,14 @@ const (
 
 func (l *lowerer) reflType() *Struct {
 	return l.runtimeStruct("Refl", []Field{
-		{"Pkg", StringType}, {"Ident", StringType}, {"Flags", Uint8Type}, {"Methods", SliceType}, {"Fields", SliceType}, {"Func", RawPtr}, {"PtrTo", RawPtr},
+		{"Pkg", StringType}, {"Ident", StringType}, {"Flags", Uint8Type}, {"Methods", SliceType}, {"Fields", SliceType}, {"Func", RawPtr}, {"PtrTo", RawPtr}, {"Any", l.itabPairType()},
 	})
+}
+
+// itabPairType is runtime.Itab: the interface type and the type of a pair,
+// which an Itab without methods is made of.
+func (l *lowerer) itabPairType() *Struct {
+	return l.runtimeStruct("Itab", []Field{{"Iface", RawPtr}, {"Typ", RawPtr}})
 }
 
 func (l *lowerer) reflMethodType() *Struct {
@@ -196,6 +203,10 @@ func (l *lowerer) writeRefl(d *typeDesc) {
 		elems[reflPtrTo] = l.partOf(ptr)
 		d.ptr = l.typeDesc(ptr)
 	}
+	// The Itab that an interface of the type any holds for a value of the
+	// type (runtime.AnyOf): reflect makes an interface of a value that it
+	// holds, and needs no variable for the Itab.
+	elems[reflAny] = &StaticList{Typ: l.itabPairType(), Elems: []Static{nil, &GlobalAddr{Global: d.global}}}
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
 		if n := u.NumFields(); n > 0 {

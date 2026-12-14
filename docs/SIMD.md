@@ -1889,6 +1889,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `reflect`
 
 - `Lookup` (of `StructTag`): none. It scans the bytes of a tag for a space, a colon and a quote, and a tag is a few words: a version would be below the 64 bytes of the rule. `implements` and `FieldByNameFunc`: none. They compare the lists of the methods and of the fields of a type, which are a few names, one after the other.
+- `isZero` (of `Value.IsZero`, for an array of numbers that have no padding, a loop over the bytes in Go): it is `bytealg.Count(b, 0) == len(b)`, the function that has the vectors, so no copy of it is written and the test of a 16 MB array reads it (step 40.3). The rest of value.go and map.go that reads decides once for each value, or calls for each element (Equal of an array, IsZero of an array of floats, whose zero has two patterns).
 
 ### `regexp`
 

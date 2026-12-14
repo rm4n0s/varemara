@@ -1,0 +1,22 @@
+// A field that is not exported can be read but not handed out as an
+// interface: Go's rule (CanInterface), and its panic text (step 40.3, SPEC
+// §24.6).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Account struct {
+	Name   string
+	secret int
+}
+
+func main() {
+	v := reflect.ValueOf(Account{"ada", 42})
+	name, secret := v.Field(0), v.Field(1)
+	fmt.Println(name.CanInterface(), secret.CanInterface(), secret.Int())
+	fmt.Println(secret.Interface())
+	fmt.Println("not reached")
+}

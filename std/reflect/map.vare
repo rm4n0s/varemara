@@ -1,0 +1,189 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/map.go (the part that
+// reads: PORT.md lists the rest).
+
+package reflect
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// mapShape returns the shape of the map type of v, which has the table that
+// the functions of maps in the runtime ask for.
+func (v Value) mapShape() *runtime.Shape {
+	s := v.typ().Shape
+	if s == nil || s.Map == nil {
+		panic(cat("reflect: the program has no description of the map type ", v.typ_.String()))
+	}
+	return s
+}
+
+// MapIndex returns the value associated with key in the map v.
+// It panics if v's Kind is not [Map].
+// It returns the zero Value if key is not found in the map or if v represents a nil map.
+// As in Go, the key's value must be assignable to the map's key type.
+//
+// The value is a view of the entry of the map: it is good until the map
+// changes, and it is not a copy.
+func (v Value) MapIndex(key Value) Value {
+	v.mustBe(Map, "reflect.Value.MapIndex")
+	shape := v.mapShape()
+
+	// Do not require key to be exported, so that DeepEqual
+	// and other programs can use all the keys returned by
+	// MapKeys as arguments to MapIndex. If either the map
+	// or the key is unexported, though, the result will be
+	// considered unexported. This is consistent with the
+	// behavior for structs, which allow read but not write
+	// of unexported fields.
+
+	var scratch [2]unsafe.Pointer // room for a key of an interface type
+	key = key.assignTo("reflect.Value.MapIndex", shape.Key, unsafe.Pointer(&scratch))
+	var k unsafe.Pointer
+	if key.flag&flagIndir != 0 {
+		k = key.ptr
+	} else {
+		k = unsafe.Pointer(&key.ptr)
+	}
+	e := runtime.MapGet(shape.Map, v.pointer(), k)
+	if e == nil {
+		return Value{}
+	}
+	typ := shape.Elem
+	fl := (v.flag | key.flag).ro()
+	fl |= kindFlag(typ) | flagIndir
+	return Value{toRType(typ), e, fl}
+}
+
+// MapKeys returns a slice containing all the keys present in the map,
+// in the order in which they were added to it (SPEC §5, P16).
+// It panics if v's Kind is not [Map].
+// It returns an empty slice if v represents a nil map.
+//
+// Allocates: the slice is one block of a, which the caller frees with
+// free(keys, a). The keys are views of the entries of the map: good until the
+// map changes.
+func (v Value) MapKeys(a mem.Allocator = context.allocator) []Value {
+	v.mustBe(Map, "reflect.Value.MapKeys")
+	shape := v.mapShape()
+	keyType := shape.Key
+
+	fl := v.flag.ro() | kindFlag(keyType) | flagIndir
+
+	m := v.pointer()
+	n := runtime.MapLen(m)
+	keys := make([]Value, n, a)
+	var it runtime.MapIter
+	i := 0
+	for i < n {
+		key, _ := runtime.MapNext(shape.Map, m, &it)
+		if key == nil {
+			// Someone deleted an entry from the map since we
+			// called MapLen above.
+			break
+		}
+		keys[i] = Value{toRType(keyType), key, fl}
+		i++
+	}
+	return keys[:i]
+}
+
+// A MapIter is an iterator for ranging over a map.
+// See [Value.MapRange].
+type MapIter struct {
+	m     Value
+	it    runtime.MapIter
+	key   unsafe.Pointer // the key of the current entry; nil before the first Next and at the end
+	elem  unsafe.Pointer // its value
+	state int            // 0 before the first Next, 1 while it has entries, 2 when it has none
+}
+
+// Key returns the key of iter's current map entry. It is a view of the entry.
+func (iter *MapIter) Key() Value {
+	if iter.state == 0 {
+		panic("MapIter.Key called before Next")
+	}
+	if iter.key == nil {
+		panic("MapIter.Key called on exhausted iterator")
+	}
+
+	ktype := iter.m.mapShape().Key
+	return Value{toRType(ktype), iter.key, iter.m.flag.ro() | kindFlag(ktype) | flagIndir}
+}
+
+// Value returns the value of iter's current map entry. It is a view of the
+// entry.
+func (iter *MapIter) Value() Value {
+	if iter.state == 0 {
+		panic("MapIter.Value called before Next")
+	}
+	if iter.elem == nil {
+		panic("MapIter.Value called on exhausted iterator")
+	}
+
+	vtype := iter.m.mapShape().Elem
+	return Value{toRType(vtype), iter.elem, iter.m.flag.ro() | kindFlag(vtype) | flagIndir}
+}
+
+// Next advances the map iterator and reports whether there is another
+// entry. It returns false when iter is exhausted; subsequent
+// calls to [MapIter.Key], [MapIter.Value], or [MapIter.Next] will panic.
+func (iter *MapIter) Next() bool {
+	if !iter.m.IsValid() {
+		panic("MapIter.Next called on an iterator that does not have an associated map Value")
+	}
+	if iter.state == 2 {
+		panic("MapIter.Next called on exhausted iterator")
+	}
+	iter.state = 1
+	iter.key, iter.elem = runtime.MapNext(iter.m.mapShape().Map, iter.m.pointer(), &iter.it)
+	if iter.key == nil {
+		iter.state = 2
+	}
+	return iter.key != nil
+}
+
+// Reset modifies iter to iterate over v.
+// It panics if v's Kind is not [Map] and v is not the zero Value.
+// Reset(Value{}) causes iter to not to refer to any map.
+func (iter *MapIter) Reset(v Value) {
+	if v.IsValid() {
+		v.mustBe(Map, "reflect.MapIter.Reset")
+	}
+	iter.m = v
+	iter.it = runtime.MapIter{}
+	iter.key, iter.elem = nil, nil
+	iter.state = 0
+}
+
+// MapRange returns a range iterator for a map.
+// It panics if v's Kind is not [Map].
+//
+// Call [MapIter.Next] to advance the iterator, and [MapIter.Key]/[MapIter.Value] to access each entry.
+// [MapIter.Next] returns false when the iterator is exhausted.
+// MapRange follows the same iteration semantics as a range statement: the
+// entries come in the order in which their keys were added.
+//
+// It returns the iterator, not a pointer to one, so that it takes no memory:
+// the calls are made on a variable that holds it.
+//
+// Example:
+//
+//	iter := reflect.ValueOf(m).MapRange()
+//	for iter.Next() {
+//		k := iter.Key()
+//		v := iter.Value()
+//		...
+//	}
+func (v Value) MapRange() MapIter {
+	// This is inlinable to take advantage of "function outlining".
+	if v.kind() != Map {
+		v.mustBe(Map, "reflect.Value.MapRange")
+	}
+	return MapIter{m: v}
+}

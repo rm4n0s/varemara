@@ -1,0 +1,100 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/tostring_test.go.
+
+// Formatting of reflection types and values for debugging.
+// Not defined as methods so they do not need to be linked into most binaries;
+// the functions are not used by the library itself, only in tests.
+
+package reflect_test
+
+import (
+	"reflect"
+	"strconv"
+	"strings"
+)
+
+// cat joins the parts into a string of the scratch memory: Go's + on strings.
+func cat(parts ...string) string {
+	return strings.Concat(context.temp, parts...)
+}
+
+// valueToString returns a textual representation of the reflection value val.
+// For debugging only. The texts are made in context.temp.
+func valueToString(val reflect.Value) string {
+	var str string
+	if !val.IsValid() {
+		return "<zero Value>"
+	}
+	typ := val.Type()
+	switch val.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(val.Int(), 10, context.temp)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return strconv.FormatUint(val.Uint(), 10, context.temp)
+	case reflect.Float32, reflect.Float64:
+		return strconv.FormatFloat(val.Float(), 'g', -1, 64, context.temp)
+	case reflect.Complex64, reflect.Complex128:
+		c := val.Complex()
+		return cat(strconv.FormatFloat(real(c), 'g', -1, 64, context.temp), "+", strconv.FormatFloat(imag(c), 'g', -1, 64, context.temp), "i")
+	case reflect.String:
+		return val.String()
+	case reflect.Bool:
+		if val.Bool() {
+			return "true"
+		} else {
+			return "false"
+		}
+	case reflect.Pointer:
+		v := val
+		str = cat(typ.String(), "(")
+		if v.IsNil() {
+			str = cat(str, "0")
+		} else {
+			str = cat(str, "&", valueToString(v.Elem()))
+		}
+		str = cat(str, ")")
+		return str
+	case reflect.Array, reflect.Slice, reflect.Dynamic:
+		v := val
+		str = cat(str, typ.String())
+		str = cat(str, "{")
+		for i := 0; i < v.Len(); i++ {
+			if i > 0 {
+				str = cat(str, ", ")
+			}
+			str = cat(str, valueToString(v.Index(i)))
+		}
+		str = cat(str, "}")
+		return str
+	case reflect.Map:
+		t := typ
+		str = t.String()
+		str = cat(str, "{")
+		str = cat(str, "<can't iterate on maps>")
+		str = cat(str, "}")
+		return str
+	case reflect.Struct:
+		t := typ
+		v := val
+		str = cat(str, t.String())
+		str = cat(str, "{")
+		for i, n := 0, v.NumField(); i < n; i++ {
+			if i > 0 {
+				str = cat(str, ", ")
+			}
+			str = cat(str, valueToString(v.Field(i)))
+		}
+		str = cat(str, "}")
+		return str
+	case reflect.Interface:
+		return cat(typ.String(), "(", valueToString(val.Elem()), ")")
+	case reflect.Func:
+		v := val
+		return cat(typ.String(), "(", strconv.FormatUint(uint64(v.Pointer()), 10, context.temp), ")")
+	default:
+		panic(cat("valueToString: can't print type ", typ.String()))
+	}
+}

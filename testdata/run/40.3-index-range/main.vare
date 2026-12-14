@@ -1,0 +1,15 @@
+// An index past the end of a slice: a panic with Go's text (step 40.3, SPEC
+// §24.6).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	v := reflect.ValueOf([]int{10, 20, 30})
+	fmt.Println(v.Len(), v.Index(2).Int())
+	fmt.Println(v.Index(3).Int())
+	fmt.Println("not reached")
+}

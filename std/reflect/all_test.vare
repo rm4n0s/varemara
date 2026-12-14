@@ -3,14 +3,19 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/reflect/all_test.go (the tests of
-// types: PORT.md lists the others).
+// types, and of reading a Value: PORT.md lists the others).
 
 package reflect_test
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
+	"io"
+	"math"
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"unsafe"
 )
@@ -776,4 +781,1194 @@ func TestTypeOfTypeOf(t *testing.T) {
 	type T struct{ int }
 	check("TypeOf", reflect.TypeOf(T{}))
 	check("PtrTo", reflect.PointerTo(reflect.TypeOf(T{})))
+}
+
+// What follows are the tests of Go's all_test.go that read a Value (step
+// 40.3). A Value of Go copies what it holds; here it looks at it (SPEC
+// §24.6), so a test that asked for an interface gives its copy back with
+// reflect.FreeInterface, and a text that a Value made is a part of
+// context.temp.
+
+// iface returns the interface of v, which the test gives back with
+// reflect.FreeInterface.
+func iface(v reflect.Value) any {
+	return v.Interface()
+}
+
+func assert(t *testing.T, s, want string) {
+	if s != want {
+		t.Errorf("have %q want %q", s, want)
+	}
+}
+
+func TestBool(t *testing.T) {
+	v := reflect.ValueOf(true)
+	if v.Bool() != true {
+		t.Fatal("reflect.ValueOf(true).Bool() = false")
+	}
+}
+
+func TestCanIntUintFloatComplex(t *testing.T) {
+	// The test makes maps and values with new: they are the scratch memory's.
+	context.allocator = context.temp
+	type integer int
+	type uinteger uint
+	type float float64
+	type complex complex128
+
+	var ops = [...]string{"CanInt", "CanUint", "CanFloat", "CanComplex"}
+
+	var testCases = []struct {
+		i    any
+		want [4]bool
+	}{
+		// signed integer
+		{132, [...]bool{true, false, false, false}},
+		{int8(8), [...]bool{true, false, false, false}},
+		{int16(16), [...]bool{true, false, false, false}},
+		{int32(32), [...]bool{true, false, false, false}},
+		{int64(64), [...]bool{true, false, false, false}},
+		// unsigned integer
+		{uint(132), [...]bool{false, true, false, false}},
+		{uint8(8), [...]bool{false, true, false, false}},
+		{uint16(16), [...]bool{false, true, false, false}},
+		{uint32(32), [...]bool{false, true, false, false}},
+		{uint64(64), [...]bool{false, true, false, false}},
+		{uintptr(0xABCD), [...]bool{false, true, false, false}},
+		// floating-point
+		{float32(256.25), [...]bool{false, false, true, false}},
+		{float64(512.125), [...]bool{false, false, true, false}},
+		// complex
+		{complex64(532.125 + 10i), [...]bool{false, false, false, true}},
+		{complex128(564.25 + 1i), [...]bool{false, false, false, true}},
+		// underlying
+		{integer(-132), [...]bool{true, false, false, false}},
+		{uinteger(132), [...]bool{false, true, false, false}},
+		{float(256.25), [...]bool{false, false, true, false}},
+		{complex(532.125 + 10i), [...]bool{false, false, false, true}},
+		// not-acceptable
+		{"hello world", [...]bool{false, false, false, false}},
+		{new(int), [...]bool{false, false, false, false}},
+		{new(uint), [...]bool{false, false, false, false}},
+		{new(float64), [...]bool{false, false, false, false}},
+		{new(complex64), [...]bool{false, false, false, false}},
+		{new([5]int), [...]bool{false, false, false, false}},
+		{new(integer), [...]bool{false, false, false, false}},
+		{new(map[int]int), [...]bool{false, false, false, false}},
+		{new(func(a int8)), [...]bool{false, false, false, false}},
+		{new(struct{ i int }), [...]bool{false, false, false, false}},
+	}
+
+	for i, tc := range testCases {
+		v := reflect.ValueOf(tc.i)
+		got := [...]bool{v.CanInt(), v.CanUint(), v.CanFloat(), v.CanComplex()}
+
+		for j := range tc.want {
+			if got[j] != tc.want[j] {
+				t.Errorf(
+					"#%d: v.%s() returned %t for type %T, want %t",
+					i,
+					ops[j],
+					got[j],
+					tc.i,
+					tc.want[j],
+				)
+			}
+		}
+	}
+}
+
+// TestCanSetField: the cases that step through Addr().Elem() (-1 in Go's
+// table) come with step 40.4, which has Addr.
+func TestCanSetField(t *testing.T) {
+	type embed struct{ x, X int }
+	type Embed struct{ x, X int }
+	type S1 struct {
+		embed
+		x, X int
+	}
+	type S2 struct {
+		*embed
+		x, X int
+	}
+	type S3 struct {
+		Embed
+		x, X int
+	}
+	type S4 struct {
+		*Embed
+		x, X int
+	}
+
+	type testCase struct {
+		index  []int
+		canSet bool
+	}
+	tests := []struct {
+		name  string
+		val   reflect.Value
+		cases []testCase
+	}{{
+		name: "S1",
+		val:  reflect.ValueOf(&S1{}),
+		cases: []testCase{
+			{[]int{0}, false},
+			{[]int{0, 0}, false},
+			{[]int{0, 1}, true},
+			{[]int{1}, false},
+			{[]int{2}, true},
+		},
+	}, {
+		name: "S2",
+		val:  reflect.ValueOf(&S2{embed: &embed{}}),
+		cases: []testCase{
+			{[]int{0}, false},
+			{[]int{0, 0}, false},
+			{[]int{0, 1}, true},
+			{[]int{1}, false},
+			{[]int{2}, true},
+		},
+	}, {
+		name: "S3",
+		val:  reflect.ValueOf(&S3{}),
+		cases: []testCase{
+			{[]int{0}, true},
+			{[]int{0, 0}, false},
+			{[]int{0, 1}, true},
+			{[]int{1}, false},
+			{[]int{2}, true},
+		},
+	}, {
+		name: "S4",
+		val:  reflect.ValueOf(&S4{Embed: &Embed{}}),
+		cases: []testCase{
+			{[]int{0}, true},
+			{[]int{0, 0}, false},
+			{[]int{0, 1}, true},
+			{[]int{1}, false},
+			{[]int{2}, true},
+		},
+	}}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, tc := range tt.cases {
+				f := tt.val
+				for _, i := range tc.index {
+					if f.Kind() == reflect.Pointer {
+						f = f.Elem()
+					}
+					f = f.Field(i)
+				}
+				if got := f.CanSet(); got != tc.canSet {
+					t.Errorf("CanSet() = %v, want %v", got, tc.canSet)
+				}
+			}
+		})
+	}
+}
+
+var _i = 7
+
+var valueToStringTests = []pair{
+	{123, "123"},
+	{123.5, "123.5"},
+	{byte(123), "123"},
+	{"abc", "abc"},
+	{T{123, 456.75, "hello", &_i}, "reflect_test.T{123, 456.75, hello, *int(&7)}"},
+	{[10]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, "[10]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}"},
+	{&[10]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, "*[10]int(&[10]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10})"},
+	{[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, "[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}"},
+	{&[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, "*[]int(&[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10})"},
+}
+
+func TestValueToString(t *testing.T) {
+	for i, test := range valueToStringTests {
+		s := valueToString(reflect.ValueOf(test.i))
+		if s != test.s {
+			t.Errorf("#%d: have %q, want %q", i, s, test.s)
+		}
+	}
+}
+
+func TestInterfaceGet(t *testing.T) {
+	var inter struct {
+		E any
+	}
+	inter.E = 123.456
+	v1 := reflect.ValueOf(&inter)
+	v2 := v1.Elem().Field(0)
+	assert(t, v2.Type().String(), "interface {}")
+	i2 := v2.Interface()
+	defer reflect.FreeInterface(i2)
+	v3 := reflect.ValueOf(i2)
+	assert(t, v3.Type().String(), "float64")
+}
+
+func TestInterfaceValue(t *testing.T) {
+	var inter struct {
+		E any
+	}
+	inter.E = 123.456
+	v1 := reflect.ValueOf(&inter)
+	v2 := v1.Elem().Field(0)
+	assert(t, v2.Type().String(), "interface {}")
+	v3 := v2.Elem()
+	assert(t, v3.Type().String(), "float64")
+
+	i3 := v2.Interface()
+	defer reflect.FreeInterface(i3)
+	if _, ok := i3.(float64); !ok {
+		t.Error("v2.Interface() did not return float64, got ", reflect.TypeOf(i3))
+	}
+}
+
+func TestFunctionValue(t *testing.T) {
+	var x any = func() {}
+	v := reflect.ValueOf(x)
+	i := v.Interface()
+	defer reflect.FreeInterface(i)
+	if fmt.SprintIn(context.temp, i) != fmt.SprintIn(context.temp, x) {
+		t.Fatalf("TestFunction returned wrong pointer")
+	}
+	assert(t, v.Type().String(), "func()")
+}
+
+func Nil(a any, t *testing.T) {
+	n := reflect.ValueOf(a).Field(0)
+	if !n.IsNil() {
+		t.Errorf("%v should be nil", a)
+	}
+}
+
+func NotNil(a any, t *testing.T) {
+	n := reflect.ValueOf(a).Field(0)
+	if n.IsNil() {
+		t.Errorf("value of type %v should not be nil", reflect.ValueOf(a).Type().String())
+	}
+}
+
+// TestIsNil: Go makes the zero value of each type with Zero, which is step
+// 40.4: a value of the struct is read here.
+func TestIsNil(t *testing.T) {
+	// These implement IsNil.
+	// Wrap in extra struct to hide interface type.
+	doNil := []any{
+		struct{ x *int }{},
+		struct{ x any }{},
+		struct{ x map[string]int }{},
+		struct{ x func() bool }{},
+		struct{ x []string }{},
+		struct{ x unsafe.Pointer }{},
+	}
+	for _, ts := range doNil {
+		v := reflect.ValueOf(ts).Field(0)
+		v.IsNil() // panics if not okay to call
+	}
+
+	// Check the implementations
+	var pi struct {
+		x *int
+	}
+	Nil(pi, t)
+	pi.x = new(int)
+	NotNil(pi, t)
+	free(pi.x)
+
+	var si struct {
+		x []int
+	}
+	Nil(si, t)
+	si.x = make([]int, 10)
+	NotNil(si, t)
+	free(si.x)
+
+	var mi struct {
+		x map[int]int
+	}
+	Nil(mi, t)
+	mi.x = make(map[int]int)
+	NotNil(mi, t)
+	free(mi.x)
+
+	var ii struct {
+		x any
+	}
+	Nil(ii, t)
+	ii.x = 2
+	NotNil(ii, t)
+
+	var fi struct {
+		x func(t *testing.T)
+	}
+	Nil(fi, t)
+	fi.x = TestIsNil
+	NotNil(fi, t)
+}
+
+func setField[S, V any](in S, offset uintptr, value V) (out S) {
+	*(*V)(unsafe.Add(unsafe.Pointer(&in), offset)) = value
+	return in
+}
+
+type S struct {
+	i1 int64
+	i2 int64
+}
+
+// TestIsZero: the rows with a channel, and the checks of Zero, New, Set and
+// SetZero of every row, are left out (the second of them come with step
+// 40.4).
+func TestIsZero(t *testing.T) {
+	// The test makes maps and values with new: they are the scratch memory's.
+	context.allocator = context.temp
+	for i, tt := range []struct {
+		x    any
+		want bool
+	}{
+		// Booleans
+		{true, false},
+		{false, true},
+		// Numeric types
+		{int(0), true},
+		{int(1), false},
+		{int8(0), true},
+		{int8(1), false},
+		{int16(0), true},
+		{int16(1), false},
+		{int32(0), true},
+		{int32(1), false},
+		{int64(0), true},
+		{int64(1), false},
+		{uint(0), true},
+		{uint(1), false},
+		{uint8(0), true},
+		{uint8(1), false},
+		{uint16(0), true},
+		{uint16(1), false},
+		{uint32(0), true},
+		{uint32(1), false},
+		{uint64(0), true},
+		{uint64(1), false},
+		{float32(0), true},
+		{float32(1.2), false},
+		{float64(0), true},
+		{float64(1.2), false},
+		{math.Copysign(0, -1), true},
+		{complex64(0), true},
+		{complex64(1.2), false},
+		{complex128(0), true},
+		{complex128(1.2), false},
+		{complex(math.Copysign(0, -1), 0), true},
+		{complex(0, math.Copysign(0, -1)), true},
+		{complex(math.Copysign(0, -1), math.Copysign(0, -1)), true},
+		{uintptr(0), true},
+		{uintptr(128), false},
+		// Array
+		{[5]string{}, true},                     // comparable array
+		{[5]string{"", "", "", "a", ""}, false}, // comparable array
+		{[1]*int{}, true},                       // direct pointer array
+		{[1]*int{new(int)}, false},              // direct pointer array
+		{[3][]int{}, true},                      // incomparable array
+		{[3][]int{{1}}, false},                  // incomparable array
+		{[1 << 12]byte{}, true},
+		{[1 << 12]byte{1}, false},
+		{[1]struct{ p *int }{}, true},
+		{[1]struct{ p *int }{{new(int)}}, false},
+		{[3]reflect.Value{}, true},
+		{[3]reflect.Value{{}, reflect.ValueOf(0), {}}, false},
+		// Func
+		{(func())(nil), true},
+		{TestBool, false},
+		// Interface
+		{io.Reader(&bytes.Reader{}), false},
+		// Map
+		{(map[string]string)(nil), true},
+		{map[string]string{}, true}, // an empty literal is a nil map here
+		{make(map[string]string), false},
+		// Pointer
+		{(*func())(nil), true},
+		{(*int)(nil), true},
+		{new(int), false},
+		// Slice
+		{[]string{}, false},
+		{([]string)(nil), true},
+		{make([]string, 0), false},
+		// Strings
+		{"", true},
+		{"not-zero", false},
+		// Structs
+		{T{}, true},                           // comparable struct
+		{T{123, 456.75, "hello", &_i}, false}, // comparable struct
+		{struct{ p *int }{}, true},            // direct pointer struct
+		{struct{ p *int }{new(int)}, false},   // direct pointer struct
+		{struct{ s []int }{}, true},           // incomparable struct
+		{struct{ s []int }{[]int{1}}, false},  // incomparable struct
+		{struct{ reflect.Value }{}, true},
+		{struct{ reflect.Value }{reflect.ValueOf(0)}, false},
+		{struct{ _, a, _ uintptr }{}, true}, // comparable struct with blank fields
+		{setField(struct{ _, a, _ uintptr }{}, 0*unsafe.Sizeof(uintptr(0)), 1), true},
+		{setField(struct{ _, a, _ uintptr }{}, 1*unsafe.Sizeof(uintptr(0)), 1), false},
+		{setField(struct{ _, a, _ uintptr }{}, 2*unsafe.Sizeof(uintptr(0)), 1), true},
+		{struct{ _, a, _ func() }{}, true}, // incomparable struct with blank fields
+		{setField(struct{ _, a, _ func() }{}, 0*unsafe.Sizeof((func())(nil)), func() {}), true},
+		{setField(struct{ _, a, _ func() }{}, 1*unsafe.Sizeof((func())(nil)), func() {}), false},
+		{setField(struct{ _, a, _ func() }{}, 2*unsafe.Sizeof((func())(nil)), func() {}), true},
+		{struct{ a [256]S }{}, true},
+		{struct{ a [256]S }{a: [256]S{2: {i1: 1}}}, false},
+		{struct{ a [256]float32 }{}, true},
+		{struct{ a [256]float32 }{a: [256]float32{2: 1.0}}, false},
+		{struct{ _, a [256]S }{}, true},
+		{setField(struct{ _, a [256]S }{}, 0*unsafe.Sizeof(int64(0)), int64(1)), true},
+		// UnsafePointer
+		{(unsafe.Pointer)(nil), true},
+		{(unsafe.Pointer)(new(int)), false},
+	} {
+		var x reflect.Value
+		if v, ok := tt.x.(reflect.Value); ok {
+			x = v
+		} else {
+			x = reflect.ValueOf(tt.x)
+		}
+
+		b := x.IsZero()
+		if b != tt.want {
+			t.Errorf("%d: IsZero((%s)(%+v)) = %t, want %t", i, x.Kind(), tt.x, b, tt.want)
+		}
+	}
+}
+
+func TestInterfaceExtraction(t *testing.T) {
+	var s struct {
+		W io.Writer
+	}
+
+	s.W = os.Stdout
+	i := reflect.Indirect(reflect.ValueOf(&s)).Field(0).Interface()
+	defer reflect.FreeInterface(i)
+	if i != s.W.(any) {
+		t.Error("Interface() on interface: ", i, s.W)
+	}
+}
+
+func TestNilPtrValueSub(t *testing.T) {
+	var pi *int
+	if pv := reflect.ValueOf(pi); pv.Elem().IsValid() {
+		t.Error("ValueOf((*int)(nil)).Elem().IsValid()")
+	}
+}
+
+// TestMap: the half that reads. The copy into a new map and the deletion (MakeMap,
+// SetMapIndex) come with step 40.4, the panics of MapIndex with a key that
+// is not assignable are listed in PORT.md.
+func TestMap(t *testing.T) {
+	// The test makes maps and values with new: they are the scratch memory's.
+	context.allocator = context.temp
+	m := map[string]int{"a": 1, "b": 2}
+	mv := reflect.ValueOf(m)
+	if n := mv.Len(); n != len(m) {
+		t.Errorf("Len = %d, want %d", n, len(m))
+	}
+	keys := mv.MapKeys()
+	for k, v := range m {
+		// Check that returned Keys match keys in range.
+		// These aren't required to be in the same order.
+		seen := false
+		for _, kv := range keys {
+			if kv.String() == k {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			t.Errorf("Missing key %q", k)
+		}
+
+		// Check that value lookup is correct.
+		vv := mv.MapIndex(reflect.ValueOf(k))
+		if vi := vv.Int(); vi != int64(v) {
+			t.Errorf("Key %q: have value %d, want %d", k, vi, v)
+		}
+	}
+	vv := mv.MapIndex(reflect.ValueOf("not-present"))
+	if vv.IsValid() {
+		t.Errorf("Invalid key: got non-nil value %s", valueToString(vv))
+	}
+}
+
+func TestNilMap(t *testing.T) {
+	var m map[string]int
+	mv := reflect.ValueOf(m)
+	keys := mv.MapKeys()
+	if len(keys) != 0 {
+		t.Errorf(">0 keys for nil map: %v", keys)
+	}
+	free(keys)
+
+	// Check that value for missing key is zero.
+	x := mv.MapIndex(reflect.ValueOf("hello"))
+	if x.Kind() != reflect.Invalid {
+		t.Errorf("m.MapIndex(\"hello\") for nil map = %v, want Invalid Value", x)
+	}
+
+	// Check big value too.
+	var mbig map[string][10 << 20]byte
+	x = reflect.ValueOf(mbig).MapIndex(reflect.ValueOf("hello"))
+	if x.Kind() != reflect.Invalid {
+		t.Errorf("mbig.MapIndex(\"hello\") for nil map = %v, want Invalid Value", x)
+	}
+}
+
+func TestIndex(t *testing.T) {
+	xs := []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	i := reflect.ValueOf(xs).Index(3).Interface()
+	v := i.(byte)
+	reflect.FreeInterface(i)
+	if v != xs[3] {
+		t.Errorf("xs.Index(3) = %v; expected %v", v, xs[3])
+	}
+	xa := [8]byte{10, 20, 30, 40, 50, 60, 70, 80}
+	i = reflect.ValueOf(xa).Index(2).Interface()
+	v = i.(byte)
+	reflect.FreeInterface(i)
+	if v != xa[2] {
+		t.Errorf("xa.Index(2) = %v; expected %v", v, xa[2])
+	}
+	s := "0123456789"
+	i = reflect.ValueOf(s).Index(3).Interface()
+	v = i.(byte)
+	reflect.FreeInterface(i)
+	if v != s[3] {
+		t.Errorf("s.Index(3) = %v; expected %v", v, s[3])
+	}
+}
+
+func TestSmallNegativeInt(t *testing.T) {
+	i := int16(-1)
+	v := reflect.ValueOf(i)
+	if v.Int() != -1 {
+		t.Errorf("int16(-1).Int() returned %v", v.Int())
+	}
+}
+
+// TestBytes: the calls that are a panic (shouldPanic in Go's test) are
+// listed in PORT.md.
+func TestBytes(t *testing.T) {
+	// The test makes maps and values with new: they are the scratch memory's.
+	context.allocator = context.temp
+	type S []byte
+	x := S{1, 2, 3, 4}
+	y := reflect.ValueOf(x).Bytes()
+	if !bytes.Equal(x, y) {
+		t.Fatalf("ValueOf(%v).Bytes() = %v", x, y)
+	}
+	if &x[0] != &y[0] {
+		t.Errorf("ValueOf(%p).Bytes() = %p", &x[0], &y[0])
+	}
+
+	type A [4]byte
+	a := A{1, 2, 3, 4}
+	b := reflect.ValueOf(&a).Elem().Bytes()
+	if !bytes.Equal(a[:], y) {
+		t.Fatalf("ValueOf(%v).Bytes() = %v", a, b)
+	}
+	if &a[0] != &b[0] {
+		t.Errorf("ValueOf(%p).Bytes() = %p", &a[0], &b[0])
+	}
+
+	// Per issue #24746, it was decided that Bytes can be called on byte slices
+	// that normally cannot be converted from per Go language semantics.
+	type B byte
+	type SB []B
+	type AB [4]B
+	reflect.ValueOf([]B{1, 2, 3, 4}).Bytes()  // should not panic
+	reflect.ValueOf(new([4]B)).Elem().Bytes() // should not panic
+	reflect.ValueOf(SB{1, 2, 3, 4}).Bytes()   // should not panic
+	reflect.ValueOf(new(AB)).Elem().Bytes()   // should not panic
+}
+
+type Private struct {
+	x int
+	y **int
+	Z int
+}
+
+func (p *Private) m() {
+}
+
+type private struct {
+	Z int
+	z int
+	S string
+	A [1]Private
+	T []Private
+}
+
+func (p *private) P() {
+}
+
+type Public struct {
+	X int
+	Y **int
+	private
+}
+
+func (p *Public) M() {
+}
+
+func isNonNil(x any) {
+	if x == nil {
+		panic("nil interface")
+	}
+}
+
+func isValid(v reflect.Value) {
+	if !v.IsValid() {
+		panic("zero Value")
+	}
+}
+
+// TestUnexported: the fields. Go also asks for the Func of a method (step
+// 40.5), and expects panics that PORT.md lists.
+func TestUnexported(t *testing.T) {
+	var pub Public
+	pub.S = "S"
+	pub.T = pub.A[:]
+	v := reflect.ValueOf(&pub)
+	isValid(v.Elem().Field(0))
+	isValid(v.Elem().Field(1))
+	isValid(v.Elem().Field(2))
+	isValid(v.Elem().FieldByName("X"))
+	isValid(v.Elem().FieldByName("Y"))
+	isValid(v.Elem().FieldByName("Z"))
+	i := v.Elem().Field(0).Interface()
+	isNonNil(i)
+	reflect.FreeInterface(i)
+	i = v.Elem().Field(1).Interface()
+	isNonNil(i)
+	reflect.FreeInterface(i)
+	isNonNil(v.Elem().Field(2).Field(2).Index(0))
+	i = v.Elem().FieldByName("X").Interface()
+	isNonNil(i)
+	reflect.FreeInterface(i)
+	i = v.Elem().FieldByName("Y").Interface()
+	isNonNil(i)
+	reflect.FreeInterface(i)
+	i = v.Elem().FieldByName("Z").Interface()
+	isNonNil(i)
+	reflect.FreeInterface(i)
+	i = v.Elem().FieldByName("S").Index(0).Interface()
+	isNonNil(i)
+	reflect.FreeInterface(i)
+
+	var priv Private
+	v = reflect.ValueOf(&priv)
+	isValid(v.Elem().Field(0))
+	isValid(v.Elem().Field(1))
+	isValid(v.Elem().FieldByName("x"))
+	isValid(v.Elem().FieldByName("y"))
+	for _, f := range []reflect.Value{v.Elem().Field(0), v.Elem().Field(1), v.Elem().FieldByName("x"), v.Elem().FieldByName("y")} {
+		if f.CanInterface() {
+			t.Errorf("CanInterface() of a field that is not exported is true")
+		}
+	}
+}
+
+func TestValueOverflow(t *testing.T) {
+	V := reflect.ValueOf
+	if ovf := V(float64(0)).OverflowFloat(1e300); ovf {
+		t.Errorf("%v wrongly overflows float64", 1e300)
+	}
+
+	maxFloat32 := float64((1<<24 - 1) << (127 - 23))
+	if ovf := V(float32(0)).OverflowFloat(maxFloat32); ovf {
+		t.Errorf("%v wrongly overflows float32", maxFloat32)
+	}
+	ovfFloat32 := float64((1<<24-1)<<(127-23) + 1<<(127-52))
+	if ovf := V(float32(0)).OverflowFloat(ovfFloat32); !ovf {
+		t.Errorf("%v should overflow float32", ovfFloat32)
+	}
+	if ovf := V(float32(0)).OverflowFloat(-ovfFloat32); !ovf {
+		t.Errorf("%v should overflow float32", -ovfFloat32)
+	}
+
+	maxInt32 := int64(0x7fffffff)
+	if ovf := V(int32(0)).OverflowInt(maxInt32); ovf {
+		t.Errorf("%v wrongly overflows int32", maxInt32)
+	}
+	if ovf := V(int32(0)).OverflowInt(-1 << 31); ovf {
+		t.Errorf("%v wrongly overflows int32", -int64(1)<<31)
+	}
+	ovfInt32 := int64(1 << 31)
+	if ovf := V(int32(0)).OverflowInt(ovfInt32); !ovf {
+		t.Errorf("%v should overflow int32", ovfInt32)
+	}
+
+	maxUint32 := uint64(0xffffffff)
+	if ovf := V(uint32(0)).OverflowUint(maxUint32); ovf {
+		t.Errorf("%v wrongly overflows uint32", maxUint32)
+	}
+	ovfUint32 := uint64(1 << 32)
+	if ovf := V(uint32(0)).OverflowUint(ovfUint32); !ovf {
+		t.Errorf("%v should overflow uint32", ovfUint32)
+	}
+}
+
+// TestValue_Cap: the call with a nil *int, which is a panic whose text Go
+// compares, is listed in PORT.md.
+func TestValue_Cap(t *testing.T) {
+	a := &[3]int{1, 2, 3}
+	v := reflect.ValueOf(a)
+	if v.Cap() != cap(a) {
+		t.Errorf("Cap = %d want %d", v.Cap(), cap(a))
+	}
+
+	a = nil
+	v = reflect.ValueOf(a)
+	if v.Cap() != cap(a) {
+		t.Errorf("Cap = %d want %d", v.Cap(), cap(a))
+	}
+}
+
+// TestValue_Len: as TestValue_Cap.
+func TestValue_Len(t *testing.T) {
+	a := &[3]int{1, 2, 3}
+	v := reflect.ValueOf(a)
+	if v.Len() != len(a) {
+		t.Errorf("Len = %d want %d", v.Len(), len(a))
+	}
+
+	a = nil
+	v = reflect.ValueOf(a)
+	if v.Len() != len(a) {
+		t.Errorf("Len = %d want %d", v.Len(), len(a))
+	}
+}
+
+func TestValue_Comparable(t *testing.T) {
+	var a int
+	var s []int
+	var i any = a
+	var iNil any
+	var iSlice any = s
+	var iArrayFalse any = [2]any{1, map[int]int{}}
+	var iArrayTrue any = [2]any{1, struct{ I any }{1}}
+	var testcases = []struct {
+		value      reflect.Value
+		comparable bool
+		deref      bool
+	}{
+		{reflect.ValueOf(&iNil), true, true},
+		{reflect.ValueOf(32), true, false},
+		{reflect.ValueOf(int8(1)), true, false},
+		{reflect.ValueOf(int16(1)), true, false},
+		{reflect.ValueOf(int32(1)), true, false},
+		{reflect.ValueOf(int64(1)), true, false},
+		{reflect.ValueOf(uint8(1)), true, false},
+		{reflect.ValueOf(uint16(1)), true, false},
+		{reflect.ValueOf(uint32(1)), true, false},
+		{reflect.ValueOf(uint64(1)), true, false},
+		{reflect.ValueOf(float32(1)), true, false},
+		{reflect.ValueOf(float64(1)), true, false},
+		{reflect.ValueOf(complex(float32(1), float32(1))), true, false},
+		{reflect.ValueOf(complex(float64(1), float64(1))), true, false},
+		{reflect.ValueOf("abc"), true, false},
+		{reflect.ValueOf(true), true, false},
+		{reflect.ValueOf(map[int]int{}), false, false},
+		{reflect.ValueOf([]int{}), false, false},
+		{reflect.Value{}, false, false},
+		{reflect.ValueOf(&a), true, false},
+		{reflect.ValueOf(&s), true, false},
+		{reflect.ValueOf(&i), true, true},
+		{reflect.ValueOf(&iSlice), false, true},
+		{reflect.ValueOf([2]int{}), true, false},
+		{reflect.ValueOf([2]map[int]int{}), false, false},
+		{reflect.ValueOf([0]func(){}), false, false},
+		{reflect.ValueOf([2]struct{ I any }{{1}, {1}}), true, false},
+		{reflect.ValueOf([2]struct{ I any }{{[]int{}}, {1}}), false, false},
+		{reflect.ValueOf([2]any{1, struct{ I int }{1}}), true, false},
+		{reflect.ValueOf([2]any{[1]any{map[int]int{}}, struct{ I int }{1}}), false, false},
+		{reflect.ValueOf(&iArrayFalse), false, true},
+		{reflect.ValueOf(&iArrayTrue), true, true},
+	}
+
+	for _, cas := range testcases {
+		v := cas.value
+		if cas.deref {
+			v = v.Elem()
+		}
+		got := v.Comparable()
+		if got != cas.comparable {
+			t.Errorf("%T.Comparable = %t, want %t", v, got, cas.comparable)
+		}
+	}
+}
+
+type ValueEqualTest struct {
+	v, u           any
+	eq             bool
+	vDeref, uDeref bool
+}
+
+var equalI any = 1
+var equalSlice any = []int{1}
+var nilInterface any
+var mapInterface any = map[int]int{}
+
+// valueEqualTests: the two rows with a channel are left out.
+var valueEqualTests = []ValueEqualTest{
+	{reflect.Value{}, reflect.Value{}, true, false, false},
+	{true, true, true, false, false},
+	{1, 1, true, false, false},
+	{int8(1), int8(1), true, false, false},
+	{int16(1), int16(1), true, false, false},
+	{int32(1), int32(1), true, false, false},
+	{int64(1), int64(1), true, false, false},
+	{uint(1), uint(1), true, false, false},
+	{uint8(1), uint8(1), true, false, false},
+	{uint16(1), uint16(1), true, false, false},
+	{uint32(1), uint32(1), true, false, false},
+	{uint64(1), uint64(1), true, false, false},
+	{float32(1), float32(1), true, false, false},
+	{float64(1), float64(1), true, false, false},
+	{complex(1, 1), complex(1, 1), true, false, false},
+	{complex128(1 + 1i), complex128(1 + 1i), true, false, false},
+	{func() {}, nil, false, false, false},
+	{&equalI, 1, true, true, false},
+	{&equalI, &equalI, true, false, false},
+	{struct{ i int }{1}, struct{ i int }{1}, true, false, false},
+	{struct{ i int }{1}, struct{ i int }{2}, false, false, false},
+	{&nilInterface, &nilInterface, true, true, true},
+	{1, reflect.ValueOf(struct{ i int }{1}).Field(0), true, false, false},
+}
+
+func TestValue_Equal(t *testing.T) {
+	for _, test := range valueEqualTests {
+		var v, u reflect.Value
+		if vv, ok := test.v.(reflect.Value); ok {
+			v = vv
+		} else {
+			v = reflect.ValueOf(test.v)
+		}
+
+		if uu, ok := test.u.(reflect.Value); ok {
+			u = uu
+		} else {
+			u = reflect.ValueOf(test.u)
+		}
+		if test.vDeref {
+			v = v.Elem()
+		}
+
+		if test.uDeref {
+			u = u.Elem()
+		}
+
+		if r := v.Equal(u); r != test.eq {
+			t.Errorf("%s == %s got %t, want %t", v.Type(), u.Type(), r, test.eq)
+		}
+	}
+}
+
+// TestValue_EqualNonComparable: Equal of two values that are not comparable
+// is a panic (shouldPanic in Go's test; PORT.md lists it). What is left is the
+// comparison with the invalid Value.
+func TestValue_EqualNonComparable(t *testing.T) {
+	var invalid = reflect.Value{} // ValueOf(nil)
+	var values = []reflect.Value{
+		// Value of slice is non-comparable.
+		reflect.ValueOf([]int(nil)),
+		reflect.ValueOf(([]int{})),
+
+		// Value of map is non-comparable.
+		reflect.ValueOf(map[int]int(nil)),
+		reflect.ValueOf((map[int]int{})),
+
+		// Value of func is non-comparable.
+		reflect.ValueOf(((func())(nil))),
+		reflect.ValueOf(func() {}),
+
+		// Value of struct is non-comparable because of non-comparable elements.
+		reflect.ValueOf((NonComparableStruct{})),
+
+		// Value of array is non-comparable because of non-comparable elements.
+		reflect.ValueOf([0]map[int]int{}),
+		reflect.ValueOf([0]func(){}),
+		reflect.ValueOf(([1]struct{ I any }{{[]int{}}})),
+		reflect.ValueOf(([1]any{[1]any{map[int]int{}}})),
+	}
+	for _, value := range values {
+		// If one is non-comparable and the other is invalid, the expected result is always false.
+		if r := value.Equal(invalid); r != false {
+			t.Errorf("%s == invalid got %t, want false", value.Type(), r)
+		}
+	}
+}
+
+// TestValuePointerAndUnsafePointer: no channel; the function is two words
+// here (the code and its environment), and Pointer is the first.
+func TestValuePointerAndUnsafePointer(t *testing.T) {
+	ptr := new(int)
+	defer free(ptr)
+	m := make(map[int]int)
+	defer free(m)
+	unsafePtr := unsafe.Pointer(ptr)
+	slice := make([]int, 1)
+	defer free(slice)
+	fn := func() {}
+	s := "foo"
+
+	tests := []struct {
+		name              string
+		val               reflect.Value
+		wantUnsafePointer unsafe.Pointer
+	}{
+		{"pointer", reflect.ValueOf(ptr), unsafe.Pointer(ptr)},
+		{"map", reflect.ValueOf(m), *(*unsafe.Pointer)(unsafe.Pointer(&m))},
+		{"unsafe.Pointer", reflect.ValueOf(unsafePtr), unsafePtr},
+		{"function", reflect.ValueOf(fn), *(*unsafe.Pointer)(unsafe.Pointer(&fn))},
+		{"slice", reflect.ValueOf(slice), unsafe.Pointer(&slice[0])},
+		{"string", reflect.ValueOf(s), unsafe.Pointer(unsafe.StringData(s))},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.val.Pointer(); got != uintptr(tc.wantUnsafePointer) {
+				t.Errorf("unexpected uintptr result, got %#x, want %#x", got, uintptr(tc.wantUnsafePointer))
+			}
+			if got := tc.val.UnsafePointer(); got != tc.wantUnsafePointer {
+				t.Errorf("unexpected unsafe.Pointer result, got %#x, want %#x", got, tc.wantUnsafePointer)
+			}
+		})
+	}
+}
+
+// TestTypeAssert: an explicit type argument is written for both parameters
+// where Go infers the second (the checker takes the type of the second
+// argument for T too), and the four rows with an error, which is no
+// comparable type here, are left out.
+func TestTypeAssert(t *testing.T) {
+	testTypeAssert(t, int(123456789), int(123456789), true)
+	testTypeAssert(t, int(-123456789), int(-123456789), true)
+	testTypeAssert(t, int32(123456789), int32(123456789), true)
+	testTypeAssert(t, int8(-123), int8(-123), true)
+	testTypeAssert(t, [2]int{1234, -5678}, [2]int{1234, -5678}, true)
+	testTypeAssert(t, "test value", "test value", true)
+	testTypeAssert(t, any("test value"), any("test value"), true)
+
+	v := 123456789
+	testTypeAssert(t, &v, &v, true)
+
+	testTypeAssert(t, int(123), uint(0), false)
+
+	testTypeAssert[any, int](t, 1, 1, true)
+	testTypeAssert[fmt.Stringer, int](t, 1, nil, false)
+
+	vv := testTypeWithMethod{"test"}
+	testTypeAssert[any, testTypeWithMethod](t, vv, vv, true)
+	testTypeAssert[any, *testTypeWithMethod](t, &vv, &vv, true)
+	testTypeAssert[fmt.Stringer, testTypeWithMethod](t, vv, vv, true)
+	testTypeAssert[fmt.Stringer, *testTypeWithMethod](t, &vv, &vv, true)
+	testTypeAssert[interface{ A() }, testTypeWithMethod](t, vv, nil, false)
+	testTypeAssert[interface{ A() }, *testTypeWithMethod](t, &vv, nil, false)
+	testTypeAssert(t, any(vv), any(vv), true)
+	testTypeAssert(t, fmt.Stringer(vv), fmt.Stringer(vv), true)
+
+	testTypeAssert[any, fmt.Stringer](t, fmt.Stringer(vv), any(vv), true)
+	testTypeAssert[fmt.Stringer, any](t, any(vv), fmt.Stringer(vv), true)
+	testTypeAssert[interface{ M() }, fmt.Stringer](t, fmt.Stringer(vv), interface{ M() }(vv), true)
+	testTypeAssert[fmt.Stringer, interface{ M() }](t, interface{ M() }(vv), fmt.Stringer(vv), true)
+
+	testTypeAssert[int, any](t, any(int(1)), int(1), true)
+	testTypeAssert[byte, any](t, any(int(1)), byte(0), false)
+	testTypeAssert[testTypeWithMethod, fmt.Stringer](t, fmt.Stringer(vv), vv, true)
+
+	testTypeAssert[any, any](t, any(nil), any(nil), false)
+}
+
+func testTypeAssert[T comparable, V any](t *testing.T, val V, wantVal T, wantOk bool) {
+	v, ok := reflect.TypeAssert[T](reflect.ValueOf(&val).Elem())
+	if v != wantVal || ok != wantOk {
+		t.Errorf("TypeAssert[%v](%#v) = (%#v, %v); want = (%#v, %v)", reflect.TypeFor[T](), val, v, ok, wantVal, wantOk)
+	}
+
+	// Additionally make sure that TypeAssert[T](v) behaves in the same way as v.Interface().(T).
+	i := reflect.ValueOf(&val).Elem().Interface()
+	v2, ok2 := i.(T)
+	if v != v2 || ok != ok2 {
+		t.Errorf("reflect.ValueOf(%#v).Interface().(%v) = (%#v, %v); want = (%#v, %v)", val, reflect.TypeFor[T](), v2, ok2, v, ok)
+	}
+	reflect.FreeInterface(i)
+}
+
+type testTypeWithMethod struct{ val string }
+
+func (v testTypeWithMethod) String() string { return v.val }
+func (v testTypeWithMethod) M()             {}
+
+func TestMapIterNonEmptyMap(t *testing.T) {
+	// The test makes maps and values with new: they are the scratch memory's.
+	context.allocator = context.temp
+	m := map[string]int{"one": 1, "two": 2, "three": 3}
+	iter := reflect.ValueOf(m).MapRange()
+	if got, want := iterateToString(&iter), `[one: 1, three: 3, two: 2]`; got != want {
+		t.Errorf("iterator returned %s (after sorting), want %s", got, want)
+	}
+}
+
+func TestMapIterNilMap(t *testing.T) {
+	var m map[string]int
+	iter := reflect.ValueOf(m).MapRange()
+	if got, want := iterateToString(&iter), `[]`; got != want {
+		t.Errorf("non-empty result iteratoring nil map: %s", got)
+	}
+}
+
+// TestMapIterReset: the uses of a zero iterator are a panic (recover in
+// Go's test), and the use with SetIterKey and SetIterValue comes with step
+// 40.4.
+func TestMapIterReset(t *testing.T) {
+	// The test makes maps and values with new: they are the scratch memory's.
+	context.allocator = context.temp
+	var iter reflect.MapIter
+
+	// Reset to new Map should work.
+	m := map[string]int{"one": 1, "two": 2, "three": 3}
+	iter.Reset(reflect.ValueOf(m))
+	if got, want := iterateToString(&iter), `[one: 1, three: 3, two: 2]`; got != want {
+		t.Errorf("iterator returned %s (after sorting), want %s", got, want)
+	}
+
+	// Reset to Zero value should work.
+	iter.Reset(reflect.Value{})
+
+	// Reset to a different Map with different types should work.
+	m2 := map[int]string{1: "one", 2: "two", 3: "three"}
+	iter.Reset(reflect.ValueOf(m2))
+	if got, want := iterateToString(&iter), `[1: one, 2: two, 3: three]`; got != want {
+		t.Errorf("iterator returned %s (after sorting), want %s", got, want)
+	}
+
+	// Reset again to the same map, and again.
+	for i := 0; i < 5; i++ {
+		var n int
+		iter.Reset(reflect.ValueOf(m2))
+		for iter.Next() {
+			n += int(iter.Key().Int())
+		}
+		if n != 6 {
+			t.Errorf("iteration yielded keys that add up to %d, want 6", n)
+		}
+	}
+}
+
+func TestMapIterNext(t *testing.T) {
+	// The test makes maps and values with new: they are the scratch memory's.
+	context.allocator = context.temp
+	// The first call to Next should reflect any
+	// insertions to the map since the iterator was created.
+	m := make(map[string]int) // an empty literal is a nil map here: it has no header that the insertion fills
+	iter := reflect.ValueOf(m).MapRange()
+	m["one"] = 1
+	if got, want := iterateToString(&iter), `[one: 1]`; got != want {
+		t.Errorf("iterator returned deleted elements: got %s, want %s", got, want)
+	}
+}
+
+func TestMapIterDelete0(t *testing.T) {
+	// The test makes maps and values with new: they are the scratch memory's.
+	context.allocator = context.temp
+	// Delete all elements before first iteration.
+	m := map[string]int{"one": 1, "two": 2, "three": 3}
+	iter := reflect.ValueOf(m).MapRange()
+	delete(m, "one")
+	delete(m, "two")
+	delete(m, "three")
+	if got, want := iterateToString(&iter), `[]`; got != want {
+		t.Errorf("iterator returned deleted elements: got %s, want %s", got, want)
+	}
+}
+
+func TestMapIterDelete1(t *testing.T) {
+	// The test makes maps and values with new: they are the scratch memory's.
+	context.allocator = context.temp
+	// Delete all elements after first iteration.
+	m := map[string]int{"one": 1, "two": 2, "three": 3}
+	iter := reflect.ValueOf(m).MapRange()
+	n := 0
+	for iter.Next() {
+		n++
+		delete(m, "one")
+		delete(m, "two")
+		delete(m, "three")
+	}
+	if n != 1 {
+		t.Errorf("iterator returned wrong number of elements: got %d, want 1", n)
+	}
+}
+
+// iterateToString returns the set of elements
+// returned by an iterator in readable form.
+func iterateToString(it *reflect.MapIter) string {
+	var got [dynamic]string
+	defer free(got)
+	for it.Next() {
+		line := fmt.SprintfIn(context.temp, "%v: %v", it.Key().Interface(context.temp), it.Value().Interface(context.temp))
+		got = append(got, line)
+	}
+	// The elements come in the order of the keys of the map; Go sorts them.
+	sortStrings(got[:])
+	return cat("[", strings.Join(got[:], ", ", context.temp), "]")
+}
+
+func sortStrings(s []string) {
+	for i := 1; i < len(s); i++ {
+		for j := i; j > 0 && s[j] < s[j-1]; j-- {
+			s[j], s[j-1] = s[j-1], s[j]
+		}
+	}
+}
+
+func TestInvalid(t *testing.T) {
+	// Used to have inconsistency between IsValid() and Kind() != Invalid.
+	type T struct{ v any }
+
+	v := reflect.ValueOf(T{}).Field(0)
+	if v.IsValid() != true || v.Kind() != reflect.Interface {
+		t.Errorf("field: IsValid=%v, Kind=%v, want true, Interface", v.IsValid(), v.Kind())
+	}
+	v = v.Elem()
+	if v.IsValid() != false || v.Kind() != reflect.Invalid {
+		t.Errorf("field elem: IsValid=%v, Kind=%v, want false, Invalid", v.IsValid(), v.Kind())
+	}
+}
+
+func TestIssue22031(t *testing.T) {
+	type s []struct{ C int }
+
+	type t1 struct{ s }
+	type t2 struct{ f s }
+
+	tests := []reflect.Value{
+		reflect.ValueOf(t1{s{{}}}).Field(0).Index(0).Field(0),
+		reflect.ValueOf(t2{s{{}}}).Field(0).Index(0).Field(0),
+	}
+
+	for i, test := range tests {
+		if test.CanSet() {
+			t.Errorf("%d: CanSet: got true, want false", i)
+		}
+	}
+}
+
+type Impl struct{}
+
+func (Impl) F() {}
+
+// TestValueString: Go asks the method value Method(0) too (step 40.5).
+func TestValueString(t *testing.T) {
+	rv := reflect.ValueOf(Impl{})
+	if rv.String() != "<reflect_test.Impl Value>" {
+		t.Errorf("ValueOf(Impl{}).String() = %q, want %q", rv.String(), "<reflect_test.Impl Value>")
+	}
 }

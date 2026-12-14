@@ -52,6 +52,8 @@ type "main.Point"
         [3]:
           Tag: "raw tag"
       PtrTo: &type "*main.Point"
+      Any:
+        Typ: &type "main.Point"
 
 type "*main.Point"
   Name: "*main.Point"
@@ -75,6 +77,8 @@ type "*main.Point"
           Name: "hidden"
           Pkg: "main"
           Typ: &type "func(*main.Point)"
+      Any:
+        Typ: &type "*main.Point"
 
 type "main.Named"
   Name: "main.Named"
@@ -92,6 +96,8 @@ type "main.Named"
           Typ: &type "func(main.Named) string"
           Func: func main_Named_String_iface_1
       PtrTo: &type "*main.Named"
+      Any:
+        Typ: &type "main.Named"
 
 type "main.Number"
   Name: "main.Number"
@@ -109,6 +115,8 @@ type "main.Number"
           Typ: &type "func(main.Number) main.Number"
           Func: func main_Number_Abs_iface_1
       PtrTo: &type "*main.Number"
+      Any:
+        Typ: &type "main.Number"
 
 type "*main.Number"
   Name: "*main.Number"
@@ -128,6 +136,8 @@ type "*main.Number"
           Name: "Inc"
           Typ: &type "func(*main.Number)"
           Func: func main_Number_Inc_iface_1
+      Any:
+        Typ: &type "*main.Number"
 
 type "main.Top"
   Name: "main.Top"
@@ -169,6 +179,8 @@ type "main.Top"
         [0]:
         [1]:
       PtrTo: &type "*main.Top"
+      Any:
+        Typ: &type "main.Top"
 
 type "*main.Top"
   Name: "*main.Top"
@@ -192,6 +204,8 @@ type "*main.Top"
           Name: "SetID"
           Typ: &type "func(*main.Top, int)"
           Func: func main_Top_SetID_promoted_1
+      Any:
+        Typ: &type "*main.Top"
 
 type "main.Repo"
   Name: "main.Repo"
@@ -218,6 +232,8 @@ type "main.Repo"
         [0]:
           Pkg: "main"
       PtrTo: &type "*main.Repo"
+      Any:
+        Typ: &type "main.Repo"
 
 type "main.Pair[int,string]"
   Name: "main.Pair[int,string]"
@@ -251,6 +267,8 @@ type "main.Pair[int,string]"
         [0]:
         [1]:
       PtrTo: &type "*main.Pair[int,string]"
+      Any:
+        Typ: &type "main.Pair[int,string]"
 
 type "main.Table"
   Name: "main.Table"
@@ -269,6 +287,8 @@ type "main.Table"
           Typ: &type "func(main.Table) int"
           Func: func main_Table_Len_iface_1
       PtrTo: &type "*main.Table"
+      Any:
+        Typ: &type "main.Table"
 
 type "main.Vec"
   Name: "main.Vec"
@@ -283,6 +303,8 @@ type "main.Vec"
       Ident: "Vec"
       Flags: 1
       PtrTo: &type "*main.Vec"
+      Any:
+        Typ: &type "main.Vec"
 
 type "[dynamic]main.Point"
   Name: "[dynamic]main.Point"
@@ -293,6 +315,8 @@ type "[dynamic]main.Point"
     Elem: &type "main.Point"
     Refl:
       PtrTo: &type "*[dynamic]main.Point"
+      Any:
+        Typ: &type "[dynamic]main.Point"
 
 type "complex128"
   Name: "complex128"
@@ -304,6 +328,8 @@ type "complex128"
       Ident: "complex128"
       Flags: 1
       PtrTo: &type "*complex128"
+      Any:
+        Typ: &type "complex128"
 
 type "error"
   Name: "error"
@@ -314,6 +340,8 @@ type "error"
     Refl:
       Ident: "error"
       PtrTo: &type "*error"
+      Any:
+        Typ: &type "error"
 
 type "main.Speaker"
   Name: "main.Speaker"
@@ -334,6 +362,8 @@ type "main.Speaker"
           Name: "Volume"
           Typ: &type "func() main.Number"
       PtrTo: &type "*main.Speaker"
+      Any:
+        Typ: &type "main.Speaker"
 
 type "main.Hidden"
   Name: "main.Hidden"
@@ -355,6 +385,8 @@ type "main.Hidden"
           Pkg: "main"
           Typ: &type "func()"
       PtrTo: &type "*main.Hidden"
+      Any:
+        Typ: &type "main.Hidden"
 
 type "*main.Speaker"
   Name: "*main.Speaker"
@@ -365,6 +397,8 @@ type "*main.Speaker"
     Elem: &type "main.Speaker"
     Refl:
       Flags: 1
+      Any:
+        Typ: &type "*main.Speaker"
 
 type "main.Handler"
   Name: "main.Handler"
@@ -384,6 +418,8 @@ type "main.Handler"
           [1]: &type "error"
         Flags: 1
       PtrTo: &type "*main.Handler"
+      Any:
+        Typ: &type "main.Handler"
 
 type "main.Opener"
   Name: "main.Opener"
@@ -401,6 +437,8 @@ type "main.Opener"
           [0]: &type "mem.Allocator"
         Flags: 2
       PtrTo: &type "*main.Opener"
+      Any:
+        Typ: &type "main.Opener"
 
 type "func(int, ...string) bool"
   Name: "func(int, ...string) bool"
@@ -417,6 +455,8 @@ type "func(int, ...string) bool"
           [0]: &type "bool"
         Flags: 1
       PtrTo: &type "*func(int, ...string) bool"
+      Any:
+        Typ: &type "func(int, ...string) bool"
 
 type "struct { A int \"k:\\\"v\\\"\"; main.Base }"
   Name: "struct { A int \"k:\\\"v\\\"\"; main.Base }"
@@ -449,6 +489,8 @@ type "struct { A int \"k:\\\"v\\\"\"; main.Base }"
           Tag: "k:\"v\""
         [1]:
       PtrTo: &type "*struct { A int \"k:\\\"v\\\"\"; main.Base }"
+      Any:
+        Typ: &type "struct { A int \"k:\\\"v\\\"\"; main.Base }"
 
 type "func(main.Point, main.Point) float64"
   Name: "func(main.Point, main.Point) float64"
@@ -464,6 +506,8 @@ type "func(main.Point, main.Point) float64"
         Out: 1
           [0]: &type "float64"
       PtrTo: &type "*func(main.Point, main.Point) float64"
+      Any:
+        Typ: &type "func(main.Point, main.Point) float64"
 
 type "func(*main.Point, int, int)"
   Name: "func(*main.Point, int, int)"
@@ -478,6 +522,8 @@ type "func(*main.Point, int, int)"
           [1]: &type "int"
           [2]: &type "int"
       PtrTo: &type "*func(*main.Point, int, int)"
+      Any:
+        Typ: &type "func(*main.Point, int, int)"
 
 type "func(main.Top, string, ...int) (string, int)"
   Name: "func(main.Top, string, ...int) (string, int)"
@@ -496,4 +542,6 @@ type "func(main.Top, string, ...int) (string, int)"
           [1]: &type "int"
         Flags: 1
       PtrTo: &type "*func(main.Top, string, ...int) (string, int)"
+      Any:
+        Typ: &type "func(main.Top, string, ...int) (string, int)"
 

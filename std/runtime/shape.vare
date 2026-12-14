@@ -167,6 +167,14 @@ func MapNext(t *MapType, m unsafe.Pointer, it *MapIter) (unsafe.Pointer, unsafe.
 	return unsafe.Add(e, t.KeyOffset), unsafe.Add(e, t.ElemOffset)
 }
 
+// MapGet returns the address of the value of the key at key in the map m of
+// the type t, which is the pointer that a variable of a map type holds, and
+// nil when the map has no such key. A key of an interface type that holds a
+// value that cannot be compared is a panic, as for m[k].
+func MapGet(t *MapType, m, key unsafe.Pointer) unsafe.Pointer {
+	return mapGet(unsafe.Pointer(t), m, key)
+}
+
 // MapMake returns a new map of the type t that holds the allocator a,
 // with room for hint entries. No memory is a panic.
 func MapMake(t *MapType, a Allocator, hint int) unsafe.Pointer {

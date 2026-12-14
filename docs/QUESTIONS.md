@@ -3952,3 +3952,51 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** The numbers of Go's are Go's (`Invalid` 0 to `UnsafePointer` 26, `Ptr` is `Pointer`), and behind them: `Dynamic` 27, `CantFunc` 28, `Vector` 29, `Mask` 30, `Error` 31, `Tag` 32, `Route` 33, `Place` 34, with the names `dynamic`, `cantfunc`, `vector`, `mask`, `error`, `tag`, `route`, `place` in `Kind.String`. The mask has a kind of its own too, since it is a type that Go does not have as much as a vector (and `Len` and `Elem` work for it). A function that can fail is `CantFunc` and not `Func` with a method `IsCant`: the text of the step says a kind; `In`, `Out`, `NumIn`, `NumOut` and `IsVariadic` work for it as for `Func`. `Chan` stays as a constant so that the numbers of Go's kinds are Go's, and no type has it; `Kind.String` of a kind that does not exist is `kind` and the number, as Go's (in `context.temp`).
 
 **If you choose otherwise.** A different order or names change `Kind`'s constants and `Kind.String` and the numbers in `varemara_test.vare` and `testdata/run/40.2-reflect-kinds`. A cant function with the kind `Func` and `IsCant` on `Type` is a change of `rtype.Kind` and one method more; a program that tests `Kind() == reflect.Func` then also sees functions that can fail.
+
+## 337. The Itab of `any` for a value that reflect makes an interface of (2026-12-14, step 40.3)
+
+**The question.** `Value.Interface()` returns an `any`, which is two words: an `Itab` and a data word (SPEC §21). The text of the step wants a copy only "of a value that is no pointer", so a pointer, a map and the like are made into an interface without a block. The compiler writes an `Itab` for each pair of an interface type and a type that the program converts, and `runtime.InterfaceOf` takes a variable of the caller for it, which is gone when the function returns. Which `Itab` does `Interface()` give an interface that stays?
+
+**What I chose.** Every `Refl` has the `Itab` of the pair (`any`, its type): `Refl.Any`, two words, `Iface` nil and `Typ` the description (SPEC §21, `internal/lower/reflect.go`, `std/runtime/reflect.vare`). `runtime.AnyOf(t, data)` makes an interface with the address of it, `runtime.ItabOf(t, iface)` finds the `Itab` of a pair that the program has (for a key of an interface type that is not `any`), and `runtime.MapGet` is `m[k]` for a map whose type is a description (the three names are for the library, SPEC §5.1, `testdata/errors/10.4-shape.vare`). Only a program that reaches `runtime.ReflOf` has the 16 bytes: six programs that do not import `reflect` (`println(42)`, `fmt.Println(42)`, `20.9-mime`, `21.12-x509`, `23.1-slog`, `examples/http`) are byte for byte what they were with the compiler of step 40.2 (compared with `cmp`). The ones that do import it grew: `20.9-mime` with a call of `TypeOf` 1,288,688 to 1,301,016 bytes (+0.96%), `21.12-x509` 3,267,192 to 3,283,616 (+0.5%), `examples/http` 6,479,656 to 6,524,752 (+0.7%), `size-reflect` 606,088 to 614,312 (+1.4%). Nothing about the speed of the build changed (1.1 to 1.2 s and 176 to 179 MB for `20.9-mime`).
+
+**If you choose otherwise.** Without `Any`, `Interface()` would take a block for every value, a pointer too (the `Itab` goes with the copy: 16 bytes in front of it), and `FreeInterface` would free that of a pointer too; or the library would search `Type.Itabs` for an `Itab` of any interface, which a type that only is a part of another has none of. Changing it is `writeRefl` and `reflType` in `internal/lower/reflect.go`, `Refl`, `AnyOf` and `packEface` in `std/reflect/value.vare`, and §21.
+
+## 338. `Value.Slice` and `Slice3` are not in this step (2026-12-14, step 40.3)
+
+**The question.** `v.Slice(i, j)` returns a `Value` of a slice, whose three words (data, length, capacity) are new: Go's `Value` points at a header that it allocates (`unsafe_New`). A `Value` here is a view, a type and an address, and owns nothing (§24.6). Where does the new header live?
+
+**What I chose.** Left out of this step, named in `PORT.md` as waiting for step 40.4, which makes values and has the same problem for `MakeSlice`, `New` and `Zero`. `Value.Bytes()` is in (a slice of the bytes of the value, no header of the `Value`).
+
+**If you choose otherwise.** `Slice(i, j int, a mem.Allocator = context.allocator) Value` with a header of 24 bytes that the caller frees, or a `Value` that has room for a header (three words more in every `Value`, which costs 24 bytes a value that is read), or a `Slice` that returns a Go slice, `[]Value`... None is Go's API. Step 40.4 decides with the others.
+
+## 339. `Interface()`, `FreeInterface` and the interface of an interface (2026-12-14, step 40.3)
+
+**The question.** The step wants `Interface()` of a value that is no pointer to be a copy that the caller frees. Three cases are not said: a `Value` of an interface type (Go returns the value inside, without a copy), a nil `error`, and how the caller frees.
+
+**What I chose.** The copy is a block of the allocator `a` that `Interface(a = context.allocator)` takes last, and `reflect.FreeInterface(i, a)` gives it back: a name that Go does not have, since a program of Go has a collector (the program cannot free the data word of an `any`: only the library names `runtime.DataOf`). It does nothing for a value that is one pointer, a value of no bytes and nil. The `Interface()` of a `Value` of an interface type is the value inside, copied the same way (so the rule of what is freed is the dynamic type of the result alone, and a result is never a view). A `Value` of the kind `error` that holds nothing is a nil `any`, as Go's nil interface (`ValueOf` of a nil `error` is the zero `Value`, as in Go). `TypeAssert[T]` makes no copy and so gives a view when `T` is an interface type.
+
+**If you choose otherwise.** `Interface()` of an interface type as a view is `packEface` without the copy for `Kind() == Interface` (and then `FreeInterface` would have to know whether it is one: it cannot, so `Interface` would need a second result or the caller would have to keep the kind). A method `Value.Free`, which would hold the allocator, is not possible: a `Value` owns nothing.
+
+## 340. `MapRange`, the keys and the entries (2026-12-14, step 40.3)
+
+**The question.** Go's `MapRange` returns a `*MapIter` (a block), and `MapIndex`, `MapKeys` and the key and value of a `MapIter` return copies (`copyVal`). The step says that a function that makes memory takes an allocator and says "Allocates", and names `MapKeys` and `Interface`.
+
+**What I chose.** `MapRange()` returns a `MapIter` by value (no block; `it := v.MapRange(); for it.Next() { ... }` is as in Go). The keys of `MapKeys(a)` and what `MapIndex`, `MapIter.Key` and `MapIter.Value` return are views of the entries of the map, which are good until the map changes (an entry that is deleted is zeroed, so a view that was kept shows zeros): no block for each, as the step names only `Interface` and `MapKeys`. `MapKeys` makes the slice, in the order in which the keys were added (P16), where Go's order is not defined. A key of an interface type that is not `any` needs the `Itab` of the pair, which the program has when it converts or asserts the pair (SPEC §21): else `MapIndex` panics with a text that says so (Go has an `Itab` for every pair that implements).
+
+**If you choose otherwise.** Copies of the keys and the values would be a block each (`MapKeys` and `MapIndex` and the iterator all take an allocator, and a `FreeValue`), as `Interface` is: safe against a change of the map, at a block for each entry read. `MapRange` as `*MapIter` would be one block that nobody gives back.
+
+## 341. A panic is a string, and `ValueError` is not there (2026-12-14, step 40.3)
+
+**The question.** Go panics with a `*ValueError` (with an `Error` method) for a method called on a `Value` of the wrong kind, and finds the name of the method from the call stack (`valueMethodName`, `runtime.Callers`). Neither is there, and the step says "fails as Go panics, with Go's text".
+
+**What I chose.** The panic is the string that `ValueError.Error` makes (`reflect: call of reflect.Value.Int on string Value`), made in `context.temp` by `valueErrorText`; each method names itself (a script that I ran over the file checks that the name in the text is the name of the method that writes it). `ValueError` is left out (`PORT.md`): nobody can recover it. The five programs of `testdata/run/40.3-*` have one case of each kind of mistake (the wrong kind, the zero `Value`, an index past the end, a field that is not exported, an iterator used out of order); their output before the panic is what the same program prints in Go 1.27.3. The other cases (the same function with another method name, a nil pointer on the way to an embedded field, a key that is not assignable, an `Equal` of values that are not comparable) are listed in `PORT.md` with their counts as not ported.
+
+**If you choose otherwise.** A `ValueError` type with `Error(a)` and `panic(&ValueError{...})` would print the same text when the program panics, and give nothing before a `recover` exists.
+
+## 342. What the port of the tests found in the language (2026-12-14, step 40.3)
+
+**The question.** Four differences from Go came up while the tests were ported. None is the step's to change.
+
+**What I chose.** I changed the tests, not the language, and list them here so that the owner can say which is a bug. (1) `testTypeAssert[any](t, vv, vv, true)`, with the first type argument written and the second to be inferred, is refused: `type testTypeWithMethod of vv does not match any, which T of testTypeAssert is already`, where Go infers `V` from `val V` and accepts `vv` for `wantVal T`; the tests write both type arguments. (2) An empty map literal is a nil map (§21), so `ValueOf(map[string]string{}).IsZero()` is true and a `MapRange` over it, made before an insertion, does not see the insertion (`TestMapIterNext` makes the map with `make`; the `TestIsZero` row says true). (3) `error` is no `comparable` type (`error does not satisfy comparable`), so the three rows of `TestTypeAssert` with an `error` are left out. (4) `*testing.T` has no `Helper`.
+
+**If you choose otherwise.** (1) is a change of the inference of `internal/types`, if it is a bug; the rest are the language's own rules.

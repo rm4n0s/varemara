@@ -1,4 +1,5 @@
-// Tests written for Varemara (step 40.2): the kinds that only Varemara has,
+// Tests written for Varemara (step 40.2 and, from the section "Reading a
+// Value" on, step 40.3): the kinds that only Varemara has,
 // what a type is made of, the methods of a type, Implements, AssignableTo
 // and ConvertibleTo for what the language has, PointerTo, the memory that
 // the functions make, and a type as the key of a map. Go has no such file.
@@ -6,11 +7,13 @@
 package reflect_test
 
 import (
+	"math"
 	"mem"
 	"reflect"
 	"simd"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 type Celsius float64
@@ -638,5 +641,575 @@ func TestVisibleFieldsHides(t *testing.T) {
 	defer reflect.FreeFields(fields)
 	if names := fieldNames(fields); names != "Inner Other Name" {
 		t.Errorf("fields %q, want Inner Other Name", names)
+	}
+}
+
+// Reading a Value (step 40.3).
+
+// A packed struct has no padding: its fields lie where their types do not
+// want them (SPEC §5), and a Value must read them without a read through an
+// address that is no multiple of the alignment (the undefined behaviour
+// sanitizer of the variants finds one).
+//
+//vare:packed
+type packedFields struct {
+	Flag  bool
+	Count int64
+	Ratio float64
+	Name  string
+	Next  *int
+	Any   any
+	Z     complex128
+	Num   uint32
+}
+
+func TestPackedFields(t *testing.T) {
+	n := 5
+	p := packedFields{Flag: true, Count: -1 << 40, Ratio: 2.5, Name: "packed", Next: &n, Any: 7, Z: 3 + 4i, Num: 1 << 31}
+	v := reflect.ValueOf(&p).Elem()
+	if v.Field(1).Int() != -1<<40 || v.Field(2).Float() != 2.5 || v.Field(3).String() != "packed" || v.Field(7).Uint() != 1<<31 {
+		t.Errorf("fields: %d %v %q %d", v.Field(1).Int(), v.Field(2).Float(), v.Field(3).String(), v.Field(7).Uint())
+	}
+	if !v.Field(0).Bool() || v.Field(6).Complex() != 3+4i {
+		t.Errorf("fields: %v %v", v.Field(0).Bool(), v.Field(6).Complex())
+	}
+	if v.Field(4).Elem().Int() != 5 || v.Field(4).IsNil() || v.Field(4).Pointer() != uintptr(unsafe.Pointer(&n)) {
+		t.Errorf("the pointer field: %d", v.Field(4).Elem().Int())
+	}
+	if e := v.Field(5).Elem(); e.Int() != 7 || v.Field(5).IsNil() {
+		t.Errorf("the interface field: %d", e.Int())
+	}
+	if v.IsZero() || v.Field(1).IsZero() || v.Field(3).Len() != 6 || v.Field(3).Index(0).Uint() != 'p' {
+		t.Errorf("IsZero, Len, Index of the fields of a packed struct")
+	}
+	var zero packedFields
+	if !reflect.ValueOf(zero).IsZero() || !reflect.ValueOf(&zero).Elem().Field(5).IsNil() {
+		t.Errorf("a zero packed struct is not zero")
+	}
+	i := v.Field(1).Interface()
+	if i.(int64) != -1<<40 {
+		t.Errorf("Interface of a field of a packed struct: %v", i)
+	}
+	reflect.FreeInterface(i)
+	if !v.Equal(v) {
+		// Equal compares the fields one after the other.
+		t.Errorf("a packed struct is not equal to itself")
+	}
+}
+
+type edge struct {
+	Next *edge
+	Val  int
+}
+
+func TestKindsOfVaremara(t *testing.T) {
+	dyn := make([dynamic]int, 0, 8)
+	defer free(dyn)
+	dyn = append(dyn, 10, 20, 30)
+	d := reflect.ValueOf(dyn)
+	if d.Kind() != reflect.Dynamic || d.Len() != 3 || d.Cap() != 8 || d.Index(2).Int() != 30 || d.IsNil() || d.IsZero() {
+		t.Errorf("dynamic array: %v %d %d", d.Kind(), d.Len(), d.Cap())
+	}
+	if !d.Index(0).CanAddr() || d.Index(0).Type() != reflect.TypeOf(0) {
+		t.Errorf("an element of a dynamic array is addressable")
+	}
+	var none [dynamic]byte
+	if !reflect.ValueOf(none).IsNil() || !reflect.ValueOf(none).IsZero() || reflect.ValueOf(none).Len() != 0 {
+		t.Errorf("a nil dynamic array")
+	}
+	bytes := make([dynamic]byte, 0, 4)
+	defer free(bytes)
+	bytes = append(bytes, 'a', 'b', 'c')
+	if got := reflect.ValueOf(bytes).Bytes(); strings.FromBytes(got, context.temp) != "abc" {
+		t.Errorf("Bytes of a dynamic array: %q", got)
+	}
+
+	var r route = Open.Denied
+	rv := reflect.ValueOf(r)
+	if rv.Kind() != reflect.Route || rv.String() != string(r) || rv.Len() != len(string(r)) || rv.IsZero() || rv.Index(0).Uint() != uint64(string(r)[0]) {
+		t.Errorf("route: %v %q", rv.Kind(), rv.String())
+	}
+
+	var e error
+	if reflect.ValueOf(e).IsValid() {
+		t.Errorf("a nil error is no value, as in Go")
+	}
+	holder := struct {
+		E error
+		T tag
+		P place
+	}{}
+	hv := reflect.ValueOf(&holder).Elem()
+	for i := 0; i < 3; i++ {
+		f := hv.Field(i)
+		if !f.IsNil() || !f.IsZero() {
+			t.Errorf("field %d is not nil", i)
+		}
+	}
+	if k := hv.Field(0).Kind(); k != reflect.Error {
+		t.Errorf("an error field is %v", k)
+	}
+	if i := hv.Field(0).Interface(); i != nil {
+		t.Errorf("the interface of a nil error is %v", i)
+	}
+
+	vec := simd.F32x4{1, 2, 3, 4}
+	vv := reflect.ValueOf(vec)
+	if vv.Kind() != reflect.Vector || vv.Len() != 4 || vv.Index(2).Float() != 3 || vv.IsZero() || !vv.Equal(reflect.ValueOf(vec)) {
+		t.Errorf("vector: %v %d", vv.Kind(), vv.Len())
+	}
+	if !reflect.ValueOf(simd.F32x4{}).IsZero() || vv.Equal(reflect.ValueOf(simd.F32x4{1, 2, 3, 5})) {
+		t.Errorf("vector zero and equal")
+	}
+	mask := vec.Gt(simd.F32x4{0, 2, 5, 0})
+	mv := reflect.ValueOf(mask)
+	if mv.Kind() != reflect.Mask || mv.Len() != 4 || mv.Index(0).Uint() == 0 || mv.Index(1).Uint() != 0 {
+		t.Errorf("mask: %v %d %d %d", mv.Kind(), mv.Len(), mv.Index(0).Uint(), mv.Index(1).Uint())
+	}
+
+	var op Opener = Open
+	ov := reflect.ValueOf(op)
+	if ov.Kind() != reflect.CantFunc || ov.IsNil() || ov.Pointer() == 0 || reflect.ValueOf(Opener(nil)).Pointer() != 0 || !reflect.ValueOf(Opener(nil)).IsZero() {
+		t.Errorf("function that can fail: %v", ov.Kind())
+	}
+}
+
+func Open(path string) int cant Denied {
+	if path == "" {
+		fail Denied("empty path")
+	}
+	return len(path)
+}
+
+func TestValueStringOfOthers(t *testing.T) {
+	if s := reflect.ValueOf(3).String(); s != "<int Value>" {
+		t.Errorf("String of an int is %q", s)
+	}
+	if s := (reflect.Value{}).String(); s != "<invalid Value>" {
+		t.Errorf("String of the zero Value is %q", s)
+	}
+	if s := reflect.ValueOf("text").String(); s != "text" {
+		t.Errorf("String of a string is %q", s)
+	}
+	// The text of a value that is no string is no memory of the caller's.
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	_ = reflect.ValueOf([]int{1}).String()
+	if counting.Allocations() != 0 {
+		t.Errorf("String made %d blocks of context.allocator", counting.Allocations())
+	}
+}
+
+// TestInterfaceAllocations: Interface makes one block for a value that is no
+// pointer, none for a pointer, a map, an unsafe.Pointer, a value of no bytes
+// and a nil error, and the interface of an interface is a copy of what it
+// holds; FreeInterface gives each back. MapKeys makes the slice.
+func TestInterfaceAllocations(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	counting := mem.NewFailing(-1)
+	c := counting.Allocator()
+
+	n := 41
+	m := make(map[string]int, a)
+	m["x"] = 1
+	var anyHolder struct{ V any }
+	anyHolder.V = 3.5
+	type empty struct{}
+	cases := []struct {
+		name   string
+		v      reflect.Value
+		blocks int
+	}{
+		{"int", reflect.ValueOf(n), 1},
+		{"string", reflect.ValueOf("text"), 1},
+		{"struct", reflect.ValueOf(Counter{n: 3, Name: "n"}), 1},
+		{"array", reflect.ValueOf([3]int{1, 2, 3}), 1},
+		{"slice", reflect.ValueOf([]int{1}), 1},
+		{"interface field", reflect.ValueOf(&anyHolder).Elem().Field(0), 1},
+		{"pointer", reflect.ValueOf(&n), 0},
+		{"map", reflect.ValueOf(m), 0},
+		{"unsafe.Pointer", reflect.ValueOf(unsafe.Pointer(&n)), 0},
+		{"no bytes", reflect.ValueOf(empty{}), 0},
+		{"nil pointer", reflect.ValueOf((*int)(nil)), 0},
+	}
+	for _, tc := range cases {
+		before := counting.Allocations()
+		i := tc.v.Interface(c)
+		if got := counting.Allocations() - before; got != tc.blocks {
+			t.Errorf("%s: Interface made %d blocks, want %d", tc.name, got, tc.blocks)
+		}
+		want := tc.v.Type()
+		if tc.v.Kind() == reflect.Interface {
+			want = tc.v.Elem().Type() // the value inside
+		}
+		if reflect.TypeOf(i) != want {
+			t.Errorf("%s: the interface holds a %v", tc.name, reflect.TypeOf(i))
+		}
+		// A copy that is given back, with a tracking allocator.
+		j := tc.v.Interface(a)
+		reflect.FreeInterface(j, a)
+		reflect.FreeInterface(i, c)
+	}
+	if tracking.Live() != 2 { // the two blocks of the map
+		t.Errorf("Interface and FreeInterface left %d blocks beside the map's", tracking.Live()-2)
+	}
+	reflect.FreeInterface(nil, a) // a nil interface has nothing
+
+	// The copy is a copy: a change of the original does not show in it.
+	x := 1
+	i := reflect.ValueOf(&x).Elem().Interface(a)
+	x = 2
+	if i.(int) != 1 {
+		t.Errorf("the interface of an addressable value is %v after a change, want 1", i)
+	}
+	reflect.FreeInterface(i, a)
+
+	// MapKeys makes the slice, one block, which the caller frees.
+	counting = mem.NewFailing(-1)
+	keys := reflect.ValueOf(m).MapKeys(counting.Allocator())
+	if counting.Allocations() != 1 || len(keys) != 1 || keys[0].String() != "x" {
+		t.Errorf("MapKeys: %d blocks, %d keys", counting.Allocations(), len(keys))
+	}
+	free(keys, counting.Allocator())
+	before := tracking.Live()
+	keys = reflect.ValueOf(m).MapKeys(a)
+	if tracking.Live() != before+1 {
+		t.Errorf("MapKeys made %d blocks of the tracking allocator", tracking.Live()-before)
+	}
+	free(keys, a)
+	if tracking.Live() != before {
+		t.Errorf("MapKeys left %d blocks", tracking.Live()-before)
+	}
+	var nilMap map[string]int
+	counting = mem.NewFailing(-1)
+	if keys := reflect.ValueOf(nilMap).MapKeys(counting.Allocator()); len(keys) != 0 {
+		t.Errorf("MapKeys of a nil map: %d keys", len(keys))
+	}
+	free(m)
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks are left", tracking.Live())
+	}
+}
+
+// A Value of an interface type holds the two words, and Interface gives the
+// value inside.
+func TestInterfaceOfInterface(t *testing.T) {
+	context.allocator = context.temp
+	var w struct {
+		R any
+		S fmtStringer
+	}
+	w.R = Celsius(3)
+	w.S = Celsius(4)
+	v := reflect.ValueOf(&w).Elem()
+	for i, want := range []float64{3, 4} {
+		f := v.Field(i)
+		if f.Kind() != reflect.Interface || f.IsNil() {
+			t.Fatalf("field %d: %v", i, f.Kind())
+		}
+		got := f.Elem()
+		if got.Kind() != reflect.Float64 || got.Float() != want || got.Type() != reflect.TypeOf(Celsius(0)) {
+			t.Errorf("field %d holds %v %v", i, got.Type(), got.Float())
+		}
+		if c, ok := f.Interface().(Celsius); !ok || float64(c) != want {
+			t.Errorf("Interface of field %d: %v %v", i, c, ok)
+		}
+	}
+	var none struct{ R any }
+	f := reflect.ValueOf(&none).Elem().Field(0)
+	if !f.IsNil() || f.Elem().IsValid() || f.Interface() != nil {
+		t.Errorf("a nil interface")
+	}
+}
+
+type fmtStringer interface{ String() string }
+
+// The entries of a map come in the order in which their keys were added
+// (P16), also when some are deleted and added again; a key of an interface
+// type is found by a value of a type that implements it; a NaN is a key that
+// is never found.
+func TestMapOrderAndKeys(t *testing.T) {
+	context.allocator = context.temp
+	m := map[string]int{}
+	for _, k := range []string{"d", "a", "c", "b", "e"} {
+		m[k] = len(m)
+	}
+	delete(m, "c")
+	m["c"] = 9
+	delete(m, "d")
+	v := reflect.ValueOf(m)
+	var order string
+	for _, k := range v.MapKeys() {
+		order = strings.Concat(context.temp, order, k.String())
+	}
+	want := "abec"
+	if order != want {
+		t.Errorf("MapKeys: %q, want %q", order, want)
+	}
+	order = ""
+	var sum int64
+	for it := v.MapRange(); it.Next(); {
+		order = strings.Concat(context.temp, order, it.Key().String())
+		sum += it.Value().Int()
+	}
+	if order != want || sum != 1+3+4+9 {
+		t.Errorf("MapRange: %q %d", order, sum)
+	}
+
+	nan := math.NaN()
+	f := map[float64]string{1: "one", nan: "nan1"}
+	f[nan] = "nan2"
+	f[2] = "two"
+	fv := reflect.ValueOf(f)
+	if fv.Len() != 4 || len(fv.MapKeys()) != 4 {
+		t.Errorf("a map with NaN keys: %d entries, %d keys", fv.Len(), len(fv.MapKeys()))
+	}
+	if fv.MapIndex(reflect.ValueOf(nan)).IsValid() || fv.MapIndex(reflect.ValueOf(2.0)).String() != "two" {
+		t.Errorf("a NaN is found, or 2 is not")
+	}
+	seen := 0
+	for it := fv.MapRange(); it.Next(); {
+		if k := it.Key().Float(); math.IsNaN(k) {
+			seen++
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d NaN keys in the walk, want 2", seen)
+	}
+
+	// Keys of an interface type, and of a struct.
+	im := map[any]int{1: 10, "s": 20, Celsius(1): 30, [2]int{1, 2}: 40}
+	iv := reflect.ValueOf(im)
+	for _, c := range []struct {
+		key  any
+		want int64
+	}{{1, 10}, {"s", 20}, {Celsius(1), 30}, {[2]int{1, 2}, 40}} {
+		got := iv.MapIndex(reflect.ValueOf(c.key))
+		if !got.IsValid() || got.Int() != c.want {
+			t.Errorf("MapIndex(%v) of a map[any]int", c.key)
+		}
+	}
+	if iv.MapIndex(reflect.ValueOf(2)).IsValid() || iv.MapIndex(reflect.ValueOf(int8(1))).IsValid() {
+		t.Errorf("a key that is not there is found")
+	}
+	keys := iv.MapKeys()
+	if len(keys) != 4 || keys[0].Kind() != reflect.Interface || keys[0].Elem().Int() != 1 || keys[1].Elem().String() != "s" {
+		t.Errorf("keys of a map[any]int: %d", len(keys))
+	}
+	if got := iv.MapIndex(keys[2]); !got.IsValid() || got.Int() != 30 {
+		t.Errorf("a key that MapKeys gave is not found")
+	}
+	sm := map[Counter2]string{{1, "a"}: "x", {2, "b"}: "y"}
+	if got := reflect.ValueOf(sm).MapIndex(reflect.ValueOf(Counter2{2, "b"})); got.String() != "y" {
+		t.Errorf("a struct key")
+	}
+}
+
+type Counter2 struct {
+	N    int
+	Name string
+}
+
+// What CanInterface says: Go's rules for a field that is not exported, for
+// one that is embedded and not exported, and what follows a pointer.
+func TestCanInterface(t *testing.T) {
+	type inner struct {
+		Shown  int
+		hidden int
+	}
+	type outer struct {
+		inner
+		Plain  inner
+		secret *inner
+		Open   *inner
+	}
+	o := outer{Plain: inner{1, 2}, secret: &inner{3, 4}, Open: &inner{5, 6}}
+	v := reflect.ValueOf(&o).Elem()
+	check := func(name string, f reflect.Value, want bool) {
+		if f.CanInterface() != want {
+			t.Errorf("%s: CanInterface() is %v, want %v", name, f.CanInterface(), want)
+		}
+	}
+	check("o", v, true)
+	check("inner", v.Field(0), false)
+	check("inner.Shown", v.Field(0).Field(0), true) // Go: an embedded field that is not exported has exported fields
+	check("inner.hidden", v.Field(0).Field(1), false)
+	check("Plain", v.Field(1), true)
+	check("Plain.hidden", v.Field(1).Field(1), false)
+	check("secret", v.Field(2), false)
+	check("secret.Shown", v.Field(2).Elem().Field(0), false) // read-only follows a pointer
+	check("Open", v.Field(3), true)
+	check("Open.Shown", v.Field(3).Elem().Field(0), true)
+	check("Open.hidden", v.Field(3).Elem().Field(1), false)
+	// A value that is read-only can still be read.
+	if v.Field(2).Elem().Field(1).Int() != 4 || v.Field(0).Field(1).Int() != 0 {
+		t.Errorf("a field that is not exported is read")
+	}
+	if v.Field(2).Elem().Field(0).CanSet() || v.Field(3).Elem().Field(0).CanSet() == false {
+		t.Errorf("CanSet follows what is addressable and exported")
+	}
+}
+
+// A cycle through pointers, a long chain and a very large value: nothing that
+// this step has follows a pointer on its own, and what it follows ends.
+func TestCyclesAndLargeValues(t *testing.T) {
+	a := &edge{Val: 1}
+	b := &edge{Val: 2}
+	a.Next, b.Next = b, a
+	v := reflect.ValueOf(a)
+	if v.IsZero() || v.Elem().IsZero() || !v.Equal(reflect.ValueOf(a)) || v.Equal(reflect.ValueOf(b)) || !v.Comparable() {
+		t.Errorf("a cycle of pointers")
+	}
+	// The chain is walked by the caller, one step at a time, and it ends.
+	cur := v
+	for i := 0; i < 10; i++ {
+		cur = cur.Elem().Field(0)
+	}
+	if cur.Pointer() != uintptr(unsafe.Pointer(a)) {
+		t.Errorf("ten steps of a two-cycle do not lead back")
+	}
+	if !v.Elem().Field(0).Elem().Field(0).Elem().Field(0).Equal(v.Elem().Field(0)) {
+		t.Errorf("the next of the next of a is not the next of a")
+	}
+	// An interface that holds a pointer to a struct that holds the interface.
+	type loop struct{ Self any }
+	l := &loop{}
+	l.Self = l
+	lv := reflect.ValueOf(l).Elem().Field(0)
+	if lv.IsNil() || !lv.Comparable() || !lv.Equal(lv) || lv.Elem().Pointer() != uintptr(unsafe.Pointer(l)) {
+		t.Errorf("an interface that holds a pointer to its own struct")
+	}
+	i := lv.Interface()
+	if i != any(l) {
+		t.Errorf("Interface() of a field that holds the pointer to its struct")
+	}
+	reflect.FreeInterface(i)
+
+	// A long chain of pointers to pointers is read by one Elem after another.
+	n := 7
+	p := &n
+	pp := &p
+	ppp := &pp
+	x := reflect.ValueOf(ppp)
+	for x.Kind() == reflect.Pointer {
+		x = x.Elem()
+	}
+	if x.Int() != 7 {
+		t.Errorf("pointers to pointers: %v", x.Int())
+	}
+
+	// A large array, behind a pointer, is zero when every byte is.
+	big := new([1 << 24]byte)
+	defer free(big)
+	bv := reflect.ValueOf(big).Elem()
+	if !bv.IsZero() || bv.Len() != 1<<24 || bv.Cap() != 1<<24 {
+		t.Errorf("a large array of zeros")
+	}
+	big[1<<24-1] = 1
+	if bv.IsZero() || bv.Index(1<<24-1).Uint() != 1 {
+		t.Errorf("a large array with its last byte set")
+	}
+	big[1<<24-1] = 0
+	big[777] = 1
+	if bv.IsZero() {
+		t.Errorf("a large array with a byte set")
+	}
+	// An array of arrays of structs that is deep, and zero.
+	type cell struct{ V [4]struct{ A, B int } }
+	grid := new([64][64]cell)
+	defer free(grid)
+	if !reflect.ValueOf(grid).Elem().IsZero() {
+		t.Errorf("a grid of zeros")
+	}
+	grid[63][63].V[3].B = 1
+	if reflect.ValueOf(grid).Elem().IsZero() {
+		t.Errorf("a grid with a last value")
+	}
+}
+
+// A pointer that is not a Go pointer, and a nil one.
+func TestNilAndUnsafePointers(t *testing.T) {
+	var np *int
+	var up unsafe.Pointer
+	nv, uv := reflect.ValueOf(np), reflect.ValueOf(up)
+	if !nv.IsNil() || !uv.IsNil() || nv.Pointer() != 0 || uv.Pointer() != 0 || nv.Elem().IsValid() || nv.UnsafePointer() != nil {
+		t.Errorf("nil pointers")
+	}
+	n := 3
+	up = unsafe.Pointer(&n)
+	uv = reflect.ValueOf(up)
+	if uv.IsNil() || uv.Kind() != reflect.UnsafePointer || uv.UnsafePointer() != up || uv.Pointer() != uintptr(up) || uv.IsZero() {
+		t.Errorf("an unsafe.Pointer")
+	}
+	nested := struct{ P **int }{}
+	if f := reflect.ValueOf(nested).Field(0); !f.IsNil() || f.Elem().IsValid() {
+		t.Errorf("a nil pointer to a pointer")
+	}
+	var nilIface any
+	if reflect.ValueOf(nilIface).IsValid() || reflect.Indirect(reflect.ValueOf(nilIface)).IsValid() {
+		t.Errorf("a nil interface")
+	}
+}
+
+// A Value of the field of an embedded pointer: FieldByIndex steps through it,
+// FieldByName finds the field behind it, and a nil pointer on the way is
+// FieldByIndexErr's tag (Go: an error).
+func TestEmbeddedPointer(t *testing.T) {
+	type base struct{ ID int }
+	type derived struct {
+		*base
+		Name string
+	}
+	d := derived{&base{ID: 9}, "n"}
+	v := reflect.ValueOf(d)
+	if v.FieldByName("ID").Int() != 9 || v.FieldByIndex([]int{0, 0}).Int() != 9 || v.FieldByName("Name").String() != "n" {
+		t.Errorf("the field of an embedded pointer")
+	}
+	if v.FieldByName("Nothing").IsValid() || v.FieldByNameFunc(func(n string) bool { return n == "ID" }).Int() != 9 {
+		t.Errorf("FieldByName and FieldByNameFunc")
+	}
+	got, err := reflect.ValueOf(derived{}).FieldByIndexErr([]int{0, 0})
+	if err == nil || !err.HasRoute(reflect.Value.FieldByIndexErr.NilEmbedded) || got.IsValid() {
+		t.Errorf("a nil embedded pointer")
+	}
+	if typ, _ := err.String("typ"); typ != "reflect_test.base" {
+		t.Errorf("the type in the error is %q", typ)
+	}
+	// FieldByName of a field behind a nil pointer is Go's panic (a test program
+	// tests it): the Value of the embedded pointer itself is fine.
+	if f := reflect.ValueOf(derived{}).FieldByName("base"); !f.IsValid() || !f.IsNil() {
+		t.Errorf("the nil embedded pointer is a field")
+	}
+	// The memory that FieldByName takes is given back.
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	context.allocator = tracking.Allocator()
+	_ = v.FieldByName("ID")
+	_ = v.FieldByName("Nothing")
+	_ = v.FieldByNameFunc(func(n string) bool { return n == "Name" })
+	if tracking.Live() != 0 {
+		t.Errorf("FieldByName and FieldByNameFunc left %d blocks", tracking.Live())
+	}
+}
+
+// reflect.TypeAssert and Interface agree, and TypeAssert makes no block.
+func TestTypeAssertMemory(t *testing.T) {
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	n := 12
+	v := reflect.ValueOf(&n).Elem()
+	if x, ok := reflect.TypeAssert[int](v); !ok || x != 12 {
+		t.Errorf("TypeAssert[int]: %v %v", x, ok)
+	}
+	if x, ok := reflect.TypeAssert[any](v); !ok || x.(int) != 12 {
+		t.Errorf("TypeAssert[any]: %v %v", x, ok)
+	}
+	if _, ok := reflect.TypeAssert[string](v); ok {
+		t.Errorf("TypeAssert[string] of an int")
+	}
+	if counting.Allocations() != 0 {
+		t.Errorf("TypeAssert made %d blocks", counting.Allocations())
 	}
 }

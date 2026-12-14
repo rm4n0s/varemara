@@ -1,0 +1,1159 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/value.go (the part that
+// reads: PORT.md lists the rest).
+
+package reflect
+
+import (
+	"internal/bytealg"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Value is the reflection interface to a Go value.
+//
+// Not all methods apply to all kinds of values. Restrictions,
+// if any, are noted in the documentation for each method.
+// Use the Kind method to find out the kind of value before
+// calling kind-specific methods. Calling a method
+// inappropriate to the kind of type causes a run time panic.
+//
+// The zero Value represents no value.
+// Its [Value.IsValid] method returns false, its Kind method returns [Invalid],
+// its String method returns "<invalid Value>", and all other methods panic.
+// Most functions and methods never return an invalid value.
+// If one does, its documentation states the conditions explicitly.
+//
+// A Value is a view: a type and the address of a value (SPEC §24.6). It
+// owns nothing, and it is good for as long as the value that it looks at: a
+// Value of an element of a map until the map changes, one that was made
+// from an interface until the memory that the interface points to goes.
+//
+// To compare two Values, compare the results of the Interface method.
+// Using == on two Values does not compare the underlying values
+// they represent.
+type Value struct {
+	// typ_ holds the type of the value represented by a Value.
+	typ_ *rtype
+
+	// Pointer-valued data or, if flagIndir is set, pointer to data.
+	// A value that is one pointer (a pointer, an unsafe.Pointer, a map, an
+	// error, a tag or a place) is held as it is when flagIndir is not set;
+	// any other value is always behind its address.
+	ptr unsafe.Pointer
+
+	// flag holds metadata about the value.
+	//
+	// The lowest six bits give the Kind of the value, mirroring typ.Kind().
+	//
+	// The next set of bits are flag bits:
+	//	- flagStickyRO: obtained via unexported not embedded field, so read-only
+	//	- flagEmbedRO: obtained via unexported embedded field, so read-only
+	//	- flagIndir: val holds a pointer to the data
+	//	- flagAddr: v.CanAddr is true (implies flagIndir and ptr is non-nil)
+	//
+	// TODO(step 40.5): flagMethod, for the value of a method.
+	flag
+}
+
+type flag uintptr
+
+const (
+	flagKindWidth      = 6 // there are 35 kinds
+	flagKindMask  flag = 1<<flagKindWidth - 1
+	flagStickyRO  flag = 1 << 6
+	flagEmbedRO   flag = 1 << 7
+	flagIndir     flag = 1 << 8
+	flagAddr      flag = 1 << 9
+	flagRO        flag = flagStickyRO | flagEmbedRO
+)
+
+func (f flag) kind() Kind {
+	return Kind(f & flagKindMask)
+}
+
+func (f flag) ro() flag {
+	if f&flagRO != 0 {
+		return flagStickyRO
+	}
+	return 0
+}
+
+// kindFlag returns the kind of a description as the bits of a flag.
+func kindFlag(t *runtime.Type) flag {
+	return flag(kindOf(t))
+}
+
+// typ returns the description of the type of the Value.
+func (v Value) typ() *runtime.Type {
+	return &v.typ_.t
+}
+
+// pointer returns the underlying pointer represented by v. v must be of a
+// kind that is one pointer: a pointer, an unsafe.Pointer, a map, an error,
+// a tag or a place.
+func (v Value) pointer() unsafe.Pointer {
+	if v.flag&flagIndir != 0 {
+		return load[unsafe.Pointer](v.ptr)
+	}
+	return v.ptr
+}
+
+// load reads the value of the type T at p. A field of a packed struct (SPEC
+// §5) may lie at an address that is no multiple of the alignment of its
+// type, and a pointer of that kind is not read through (SPEC §7.1): its
+// bytes are copied.
+func load[T any](p unsafe.Pointer) T {
+	var x T
+	if uintptr(p)%unsafe.Alignof(x) == 0 {
+		return *(*T)(p)
+	}
+	mem.Copy(unsafe.Pointer(&x), p, unsafe.Sizeof(x))
+	return x
+}
+
+// A sliceHeader is the layout of a slice, and of the first words of a
+// dynamic array (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// A ValueError would be the value of the panic of a method that is invoked
+// on a Value that does not support it. It is not there (PORT.md): a panic
+// ends the program, and valueErrorText has the text that Go's Error method
+// writes.
+//
+// valueErrorText returns the text of a call of the method on a Value of the
+// kind k, in the scratch memory.
+func valueErrorText(method string, k Kind) string {
+	if k == Invalid {
+		return cat("reflect: call of ", method, " on zero Value")
+	}
+	return cat("reflect: call of ", method, " on ", k.String(), " Value")
+}
+
+// mustBe panics if f's kind is not expected.
+func (f flag) mustBe(expected Kind, method string) {
+	if f.kind() != expected {
+		panic(valueErrorText(method, f.kind()))
+	}
+}
+
+// ValueOf returns a new Value initialized to the concrete value
+// stored in the interface i. ValueOf(nil) returns the zero Value.
+// A Value looks at the value that i holds and owns nothing: it is good as
+// long as the memory that i points to (SPEC §5.1).
+func ValueOf(i any) Value {
+	return unpackEface(runtime.TypeOf(i), runtime.DataOf(i))
+}
+
+// unpackEface returns the Value of the type t whose data word in an
+// interface is data. A nil error is a nil interface, as in Go.
+func unpackEface(t *runtime.Type, data unsafe.Pointer) Value {
+	if t == nil || t.Kind == runtime.KindError && data == nil {
+		return Value{}
+	}
+	f := kindFlag(t)
+	if !runtime.OnePointer(t) {
+		f |= flagIndir
+	}
+	return Value{toRType(t), data, f}
+}
+
+// ifaceWords returns the type and the data word of the interface that lies
+// at p, nil and nil when it holds nothing.
+func ifaceWords(p unsafe.Pointer) (*runtime.Type, unsafe.Pointer) {
+	x := load[any](p)
+	return runtime.IfaceOf(unsafe.Pointer(&x))
+}
+
+// Bool returns v's underlying value.
+// It panics if v's kind is not [Bool].
+func (v Value) Bool() bool {
+	if v.kind() != Bool {
+		v.mustBe(Bool, "reflect.Value.Bool")
+	}
+	return load[bool](v.ptr)
+}
+
+// Bytes returns v's underlying value.
+// It panics if v's underlying value is not a slice of bytes, a dynamic
+// array of bytes or an addressable array of bytes. The bytes are the ones of
+// the value, not a copy.
+func (v Value) Bytes() []byte {
+	switch v.kind() {
+	case Slice:
+		if elemKind(v.typ()) != Uint8 {
+			panic("reflect.Value.Bytes of non-byte slice")
+		}
+		return load[[]byte](v.ptr)
+	case Dynamic:
+		if elemKind(v.typ()) != Uint8 {
+			panic("reflect.Value.Bytes of non-byte dynamic array")
+		}
+		h := load[sliceHeader](v.ptr)
+		return bytesAt(h.data, h.len)
+	case Array:
+		if elemKind(v.typ()) != Uint8 {
+			panic("reflect.Value.Bytes of non-byte array")
+		}
+		if !v.CanAddr() {
+			panic("reflect.Value.Bytes of unaddressable byte array")
+		}
+		return bytesAt(v.ptr, lenOf(v.typ()))
+	}
+	panic(valueErrorText("reflect.Value.Bytes", v.kind()))
+}
+
+// elemKind returns the kind of what a pointer, an array, a slice, a dynamic
+// array, a map, a vector or a mask is made of, Invalid for none.
+func elemKind(t *runtime.Type) Kind {
+	if e := elemOf(t); e != nil {
+		return kindOf(e)
+	}
+	return Invalid
+}
+
+// CanAddr reports whether the value's address can be obtained with [Value.Addr].
+// Such values are called addressable. A value is addressable if it is
+// an element of a slice, an element of an addressable array,
+// a field of an addressable struct, or the result of dereferencing a pointer.
+// If CanAddr returns false, calling [Value.Addr] will panic.
+func (v Value) CanAddr() bool {
+	return v.flag&flagAddr != 0
+}
+
+// CanSet reports whether the value of v can be changed.
+// A [Value] can be changed only if it is addressable and was not
+// obtained by the use of unexported struct fields.
+// If CanSet returns false, calling [Value.Set] or any type-specific
+// setter (e.g., [Value.SetBool], [Value.SetInt]) will panic.
+func (v Value) CanSet() bool {
+	return v.flag&(flagAddr|flagRO) == flagAddr
+}
+
+// Cap returns v's capacity.
+// It panics if v's Kind is not [Array], [Slice], [Dynamic] or pointer to [Array].
+func (v Value) Cap() int {
+	switch k := v.kind(); k {
+	case Slice, Dynamic:
+		return load[sliceHeader](v.ptr).cap
+	case Array:
+		return lenOf(v.typ())
+	case Pointer:
+		if e := elemOf(v.typ()); e != nil && kindOf(e) == Array {
+			return lenOf(e)
+		}
+		panic("reflect: call of reflect.Value.Cap on ptr to non-array Value")
+	}
+	panic(valueErrorText("reflect.Value.Cap", v.kind()))
+}
+
+// CanComplex reports whether [Value.Complex] can be used without panicking.
+func (v Value) CanComplex() bool {
+	switch v.kind() {
+	case Complex64, Complex128:
+		return true
+	default:
+		return false
+	}
+}
+
+// Complex returns v's underlying value, as a complex128.
+// It panics if v's Kind is not [Complex64] or [Complex128]
+func (v Value) Complex() complex128 {
+	k := v.kind()
+	switch k {
+	case Complex64:
+		return complex128(load[complex64](v.ptr))
+	case Complex128:
+		return load[complex128](v.ptr)
+	}
+	panic(valueErrorText("reflect.Value.Complex", v.kind()))
+}
+
+// Elem returns the value that the interface v contains
+// or that the pointer v points to.
+// It panics if v's Kind is not [Interface] or [Pointer].
+// It returns the zero Value if v is nil.
+func (v Value) Elem() Value {
+	k := v.kind()
+	switch k {
+	case Interface:
+		t, data := ifaceWords(v.ptr)
+		x := unpackEface(t, data)
+		if x.flag != 0 {
+			x.flag |= v.flag.ro()
+		}
+		return x
+	case Pointer:
+		ptr := v.pointer()
+		// The returned value's address is v's value.
+		if ptr == nil {
+			return Value{}
+		}
+		typ := elemOf(v.typ())
+		if typ == nil {
+			panic(cat("reflect: Elem of invalid type ", v.typ_.String()))
+		}
+		fl := v.flag&flagRO | flagIndir | flagAddr
+		fl |= kindFlag(typ)
+		return Value{toRType(typ), ptr, fl}
+	}
+	panic(valueErrorText("reflect.Value.Elem", v.kind()))
+}
+
+// Field returns the i'th field of the struct v.
+// It panics if v's Kind is not [Struct] or i is out of range.
+func (v Value) Field(i int) Value {
+	if v.kind() != Struct {
+		panic(valueErrorText("reflect.Value.Field", v.kind()))
+	}
+	fields := v.typ_.fields()
+	if uint(i) >= uint(len(fields)) {
+		panic("reflect: Field index out of range")
+	}
+	field := &fields[i]
+	typ := field.Typ
+
+	// Inherit permission bits from v, but clear flagEmbedRO.
+	fl := v.flag&(flagStickyRO|flagIndir|flagAddr) | kindFlag(typ)
+	// Using an unexported field forces flagRO.
+	if field.Flags&runtime.FieldExported == 0 {
+		if field.Flags&runtime.FieldEmbedded != 0 {
+			fl |= flagEmbedRO
+		} else {
+			fl |= flagStickyRO
+		}
+	}
+	// A struct is never one pointer: flagIndir is set, and v.ptr points at
+	// it.
+	ptr := unsafe.Add(v.ptr, field.Offset)
+	return Value{toRType(typ), ptr, fl}
+}
+
+// FieldByIndex returns the nested field corresponding to index.
+// It panics if evaluation requires stepping through a nil
+// pointer or a field that is not a struct.
+func (v Value) FieldByIndex(index []int) Value {
+	if len(index) == 1 {
+		return v.Field(index[0])
+	}
+	v.mustBe(Struct, "reflect.Value.FieldByIndex")
+	for i, x := range index {
+		if i > 0 {
+			if v.Kind() == Pointer && elemKind(v.typ()) == Struct {
+				if v.IsNil() {
+					panic("reflect: indirection through nil pointer to embedded struct")
+				}
+				v = v.Elem()
+			}
+		}
+		v = v.Field(x)
+	}
+	return v
+}
+
+// FieldByIndexErr returns the nested field corresponding to index.
+// It fails with the tag NilEmbedded (Go's error) if evaluation requires
+// stepping through a nil pointer, with the name of the struct type as the
+// metadata typ, but panics if it must step through a field that is not a
+// struct.
+func (v Value) FieldByIndexErr(index []int) Value cant NilEmbedded {
+	if len(index) == 1 {
+		return v.Field(index[0])
+	}
+	v.mustBe(Struct, "reflect.Value.FieldByIndexErr")
+	for i, x := range index {
+		if i > 0 {
+			if v.Kind() == Pointer && elemKind(v.typ()) == Struct {
+				if v.IsNil() {
+					fail NilEmbedded("reflect: indirection through nil pointer to embedded struct field", typ: elemOf(v.typ()).Name)
+				}
+				v = v.Elem()
+			}
+		}
+		v = v.Field(x)
+	}
+	return v
+}
+
+// FieldByName returns the struct field with the given name.
+// It returns the zero Value if no field was found.
+// It panics if v's Kind is not [Struct].
+func (v Value) FieldByName(name string) Value {
+	v.mustBe(Struct, "reflect.Value.FieldByName")
+	a := context.allocator
+	if f, ok := v.typ_.FieldByName(name, a); ok {
+		x := v.FieldByIndex(f.Index)
+		free(f.Index, a)
+		return x
+	}
+	return Value{}
+}
+
+// FieldByNameFunc returns the struct field with a name
+// that satisfies the match function.
+// It panics if v's Kind is not [Struct].
+// It returns the zero Value if no field was found.
+func (v Value) FieldByNameFunc(match func(string) bool) Value {
+	v.mustBe(Struct, "reflect.Value.FieldByNameFunc")
+	a := context.allocator
+	if f, ok := v.typ_.FieldByNameFunc(match, a); ok {
+		x := v.FieldByIndex(f.Index)
+		free(f.Index, a)
+		return x
+	}
+	return Value{}
+}
+
+// CanFloat reports whether [Value.Float] can be used without panicking.
+func (v Value) CanFloat() bool {
+	switch v.kind() {
+	case Float32, Float64:
+		return true
+	default:
+		return false
+	}
+}
+
+// Float returns v's underlying value, as a float64.
+// It panics if v's Kind is not [Float32] or [Float64]
+func (v Value) Float() float64 {
+	k := v.kind()
+	switch k {
+	case Float32:
+		return float64(load[float32](v.ptr))
+	case Float64:
+		return load[float64](v.ptr)
+	}
+	panic(valueErrorText("reflect.Value.Float", v.kind()))
+}
+
+// Index returns v's i'th element.
+// It panics if v's Kind is not [Array], [Slice], [Dynamic], [Vector], [Mask]
+// or [String] or i is out of range.
+func (v Value) Index(i int) Value {
+	switch v.kind() {
+	case Array, Vector, Mask:
+		typ := elemOf(v.typ())
+		if uint(i) >= uint(lenOf(v.typ())) {
+			panic("reflect: array index out of range")
+		}
+		offset := uintptr(i) * typ.Size
+		val := unsafe.Add(v.ptr, offset)
+		fl := v.flag&(flagIndir|flagAddr) | v.flag.ro() | kindFlag(typ) // bits same as overall array
+		return Value{toRType(typ), val, fl}
+
+	case Slice, Dynamic:
+		// Element flag same as Elem of Pointer.
+		// Addressable, indirect, possibly read-only.
+		s := load[sliceHeader](v.ptr)
+		if uint(i) >= uint(s.len) {
+			if v.kind() == Dynamic {
+				panic("reflect: dynamic array index out of range")
+			}
+			panic("reflect: slice index out of range")
+		}
+		typ := elemOf(v.typ())
+		val := unsafe.Add(s.data, uintptr(i)*typ.Size)
+		fl := flagAddr | flagIndir | v.flag.ro() | kindFlag(typ)
+		return Value{toRType(typ), val, fl}
+
+	case String, Route:
+		s := load[stringHeader](v.ptr)
+		if uint(i) >= uint(s.n) {
+			panic("reflect: string index out of range")
+		}
+		p := unsafe.Add(s.data, uintptr(i))
+		fl := v.flag.ro() | flag(Uint8) | flagIndir
+		return Value{toRType(runtime.TypeOf(uint8(0))), p, fl}
+	}
+	panic(valueErrorText("reflect.Value.Index", v.kind()))
+}
+
+// CanInt reports whether Int can be used without panicking.
+func (v Value) CanInt() bool {
+	switch v.kind() {
+	case Int, Int8, Int16, Int32, Int64:
+		return true
+	default:
+		return false
+	}
+}
+
+// Int returns v's underlying value, as an int64.
+// It panics if v's Kind is not [Int], [Int8], [Int16], [Int32], or [Int64].
+func (v Value) Int() int64 {
+	k := v.kind()
+	p := v.ptr
+	switch k {
+	case Int:
+		return int64(load[int](p))
+	case Int8:
+		return int64(load[int8](p))
+	case Int16:
+		return int64(load[int16](p))
+	case Int32:
+		return int64(load[int32](p))
+	case Int64:
+		return load[int64](p)
+	}
+	panic(valueErrorText("reflect.Value.Int", v.kind()))
+}
+
+// CanInterface reports whether [Value.Interface] can be used without panicking.
+func (v Value) CanInterface() bool {
+	if v.flag == 0 {
+		panic(valueErrorText("reflect.Value.CanInterface", Invalid))
+	}
+	return v.flag&flagRO == 0
+}
+
+// Interface returns v's current value as an interface{}.
+// It is equivalent to:
+//
+//	var i interface{} = (v's underlying value)
+//
+// It panics if the Value was obtained by accessing
+// unexported struct fields.
+//
+// Allocates: an interface holds a value that is no pointer as the address of
+// a copy (SPEC §5.1), and the copy of a hidden variable would be gone when
+// Interface returns, so the copy is a block of a, which the caller gives back
+// with [FreeInterface]. A value that is one pointer (a pointer, an
+// unsafe.Pointer, a map, an error, a tag or a place) and a value of no bytes
+// take none.
+func (v Value) Interface(a mem.Allocator = context.allocator) any {
+	return valueInterface(v, true, a)
+}
+
+func valueInterface(v Value, safe bool, a mem.Allocator) any {
+	if v.flag == 0 {
+		panic(valueErrorText("reflect.Value.Interface", Invalid))
+	}
+	if safe && v.flag&flagRO != 0 {
+		// Do not allow access to unexported values via Interface,
+		// because they might be pointers that should not be
+		// writable or methods or function that should not be callable.
+		panic("reflect.Value.Interface: cannot return value obtained from unexported field or method")
+	}
+	if v.kind() == Interface {
+		// Special case: return the element inside the interface.
+		t, data := ifaceWords(v.ptr)
+		if t == nil {
+			return nil
+		}
+		return packEface(t, data, a)
+	}
+	if runtime.OnePointer(v.typ()) {
+		return packEface(v.typ(), v.pointer(), a)
+	}
+	return packEface(v.typ(), v.ptr, a)
+}
+
+// packEface returns an interface of the type any that holds the value of the
+// type t whose data word is data: the word itself for a value that is one
+// pointer, and the address of a copy, a block of a, for any other. A nil
+// error is a nil interface.
+func packEface(t *runtime.Type, data unsafe.Pointer, a mem.Allocator) any {
+	if runtime.OnePointer(t) {
+		if t.Kind == runtime.KindError && data == nil {
+			return nil
+		}
+		return runtime.AnyOf(t, data)
+	}
+	if t.Size == 0 {
+		return runtime.AnyOf(t, runtime.ZeroBlock())
+	}
+	p := a.Alloc(t.Size, t.Align)
+	if p == nil {
+		panic("out of memory")
+	}
+	mem.Copy(p, data, t.Size)
+	return runtime.AnyOf(t, p)
+}
+
+// FreeInterface gives back the copy that [Value.Interface] made for the
+// interface i, with the allocator that Interface was given. An interface of
+// a value that is one pointer, one of a value of no bytes and a nil
+// interface have none: it does nothing for them. It is no function of Go's:
+// a program of Go has a collector.
+func FreeInterface(i any, a mem.Allocator = context.allocator) {
+	t := runtime.TypeOf(i)
+	if t == nil || runtime.OnePointer(t) || t.Size == 0 {
+		return
+	}
+	a.Free(runtime.DataOf(i))
+}
+
+// TypeAssert is semantically equivalent to:
+//
+//	v2, ok := v.Interface().(T)
+//
+// but it makes no copy: an interface type T gives an interface that looks at
+// the value of v, as v does. It panics if the Value was obtained by accessing
+// unexported struct fields.
+//
+// Note that this function, just as the type assertion above, might return:
+//
+//   - ok == false when v.Type() == reflect.TypeFor[T]()
+//     For example, when both T and v are interface types and v.IsNil() == true.
+//     In that case v.Interface() returns a nil interface value, and the
+//     assertion .(T) fails with ok == false.
+//
+//   - ok == true when v.Type() != reflect.TypeFor[T]().
+//     For example, when T is an interface type and v holds a value whose
+//     concrete type implements T. The program must have converted a value of
+//     the type to T somewhere (SPEC §21, assertions): a type that implements
+//     T and has no Itab for it gives ok == false.
+func TypeAssert[T any](v Value) (T, bool) {
+	if v.flag == 0 {
+		panic(valueErrorText("reflect.TypeAssert", Invalid))
+	}
+	if v.flag&flagRO != 0 {
+		panic("reflect.TypeAssert: cannot return value obtained from unexported field or method")
+	}
+	var x any
+	if v.kind() == Interface {
+		x = load[any](v.ptr)
+	} else if runtime.OnePointer(v.typ()) {
+		x = viewOf(v.typ(), v.pointer())
+	} else {
+		x = viewOf(v.typ(), v.ptr)
+	}
+	out, ok := x.(T)
+	return out, ok
+}
+
+// viewOf returns an interface of the type any that looks at the value of the
+// type t whose data word is data, and owns nothing.
+func viewOf(t *runtime.Type, data unsafe.Pointer) any {
+	if t.Kind == runtime.KindError && data == nil {
+		return nil
+	}
+	return runtime.AnyOf(t, data)
+}
+
+// IsNil reports whether its argument v is nil. The argument must be
+// a chan, func, interface, map, pointer, slice, dynamic array, unsafe pointer,
+// error, tag or place value; IsNil panics if v is anything else.
+//
+// Note that IsNil is not always equivalent to a regular comparison with nil in Go.
+// For example, if v was created by calling [ValueOf] with an uninitialized interface
+// variable i, i==nil will be true but v.IsNil will panic as v will be the zero
+// Value.
+func (v Value) IsNil() bool {
+	k := v.kind()
+	switch k {
+	case Func, CantFunc, Interface, Slice, Dynamic:
+		// A function is its code and its environment, an interface its
+		// Itab and its data, a slice and a dynamic array their data: nil
+		// when the first word is 0. All are bigger than a word.
+		return load[unsafe.Pointer](v.ptr) == nil
+	case Map, Pointer, UnsafePointer, Error, Tag, Place:
+		return v.pointer() == nil
+	}
+	panic(valueErrorText("reflect.Value.IsNil", v.kind()))
+}
+
+// IsValid reports whether v represents a value.
+// It returns false if v is the zero Value.
+// If [Value.IsValid] returns false, all other methods except String panic.
+// Most functions and methods never return an invalid Value.
+// If one does, its documentation states the conditions explicitly.
+func (v Value) IsValid() bool {
+	return v.flag != 0
+}
+
+// IsZero reports whether v is the zero value for its type.
+// It panics if the argument is invalid.
+func (v Value) IsZero() bool {
+	switch v.kind() {
+	case Bool:
+		return !v.Bool()
+	case Int, Int8, Int16, Int32, Int64:
+		return v.Int() == 0
+	case Uint, Uint8, Uint16, Uint32, Uint64, Uintptr:
+		return v.Uint() == 0
+	case Float32, Float64:
+		return v.Float() == 0
+	case Complex64, Complex128:
+		return v.Complex() == 0
+	case Array, Vector, Mask:
+		elem := elemOf(v.typ())
+		n := lenOf(v.typ())
+		if memoryIsZeroOrNot(elem) {
+			return isZero(bytesAt(v.ptr, int(v.typ().Size)))
+		}
+		for i := 0; i < n; i++ {
+			if !v.Index(i).IsZero() {
+				return false
+			}
+		}
+		return true
+	case Func, CantFunc, Interface, Map, Pointer, Slice, Dynamic, UnsafePointer, Error, Tag, Place:
+		return v.IsNil()
+	case String, Route:
+		return v.Len() == 0
+	case Struct:
+		n := v.NumField()
+		fields := v.typ_.fields()
+		for i := 0; i < n; i++ {
+			if fields[i].Name != "_" && !v.Field(i).IsZero() {
+				return false
+			}
+		}
+		return true
+	default:
+		// This should never happen, but will act as a safeguard for later,
+		// as a default value doesn't makes sense here.
+		panic(valueErrorText("reflect.Value.IsZero", v.Kind()))
+	}
+}
+
+// memoryIsZeroOrNot reports whether a value of the type t is zero exactly when
+// all its bytes are: the kinds whose bits mean the value. A float is not one
+// (-0 is zero), and neither is a type with padding between its parts.
+func memoryIsZeroOrNot(t *runtime.Type) bool {
+	switch kindOf(t) {
+	case Bool, Int, Int8, Int16, Int32, Int64, Uint, Uint8, Uint16, Uint32, Uint64, Uintptr,
+		Pointer, UnsafePointer, Map, Error, Tag, Place:
+		return true
+	}
+	return false
+}
+
+// bytesAt returns the n bytes at p as a slice: a view of them.
+func bytesAt(p unsafe.Pointer, n int) []byte {
+	if n == 0 {
+		return nil
+	}
+	h := sliceHeader{data: p, len: n, cap: n}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// isZero reports whether every byte of b is zero. It counts the zero bytes
+// with the function of the library that has vectors (PORT.md, SIMD).
+func isZero(b []byte) bool {
+	if len(b) == 0 {
+		return true
+	}
+	return bytealg.Count(b, 0) == len(b)
+}
+
+// Kind returns v's Kind.
+// If v is the zero Value ([Value.IsValid] returns false), Kind returns Invalid.
+func (v Value) Kind() Kind {
+	return v.kind()
+}
+
+// Len returns v's length.
+// It panics if v's Kind is not [Array], [Map], [Slice], [Dynamic], [Vector],
+// [Mask], [String], [Route] or pointer to [Array].
+func (v Value) Len() int {
+	switch k := v.kind(); k {
+	case Array, Vector, Mask:
+		return lenOf(v.typ())
+	case Slice, Dynamic:
+		return load[sliceHeader](v.ptr).len
+	case Map:
+		return runtime.MapLen(v.pointer())
+	case String, Route:
+		// String is bigger than a word; assume flagIndir.
+		return load[stringHeader](v.ptr).n
+	case Pointer:
+		if e := elemOf(v.typ()); e != nil && kindOf(e) == Array {
+			return lenOf(e)
+		}
+		panic("reflect: call of reflect.Value.Len on ptr to non-array Value")
+	}
+	panic(valueErrorText("reflect.Value.Len", v.kind()))
+}
+
+// NumMethod returns the number of methods in the value's method set.
+//
+// For a non-interface type, it returns the number of exported methods.
+//
+// For an interface type, it returns the number of exported and unexported methods.
+func (v Value) NumMethod() int {
+	if v.typ_ == nil {
+		panic(valueErrorText("reflect.Value.NumMethod", Invalid))
+	}
+	return v.typ_.NumMethod()
+}
+
+// NumField returns the number of fields in the struct v.
+// It panics if v's Kind is not [Struct].
+func (v Value) NumField() int {
+	v.mustBe(Struct, "reflect.Value.NumField")
+	return len(v.typ_.fields())
+}
+
+// OverflowComplex reports whether the complex128 x cannot be represented by v's type.
+// It panics if v's Kind is not [Complex64] or [Complex128].
+func (v Value) OverflowComplex(x complex128) bool {
+	k := v.kind()
+	switch k {
+	case Complex64:
+		return overflowFloat32(real(x)) || overflowFloat32(imag(x))
+	case Complex128:
+		return false
+	}
+	panic(valueErrorText("reflect.Value.OverflowComplex", v.kind()))
+}
+
+// OverflowFloat reports whether the float64 x cannot be represented by v's type.
+// It panics if v's Kind is not [Float32] or [Float64].
+func (v Value) OverflowFloat(x float64) bool {
+	k := v.kind()
+	switch k {
+	case Float32:
+		return overflowFloat32(x)
+	case Float64:
+		return false
+	}
+	panic(valueErrorText("reflect.Value.OverflowFloat", v.kind()))
+}
+
+// OverflowInt reports whether the int64 x cannot be represented by v's type.
+// It panics if v's Kind is not [Int], [Int8], [Int16], [Int32], or [Int64].
+func (v Value) OverflowInt(x int64) bool {
+	k := v.kind()
+	switch k {
+	case Int, Int8, Int16, Int32, Int64:
+		bitSize := v.typ().Size * 8
+		trunc := (x << (64 - bitSize)) >> (64 - bitSize)
+		return x != trunc
+	}
+	panic(valueErrorText("reflect.Value.OverflowInt", v.kind()))
+}
+
+// OverflowUint reports whether the uint64 x cannot be represented by v's type.
+// It panics if v's Kind is not [Uint], [Uintptr], [Uint8], [Uint16], [Uint32], or [Uint64].
+func (v Value) OverflowUint(x uint64) bool {
+	k := v.kind()
+	switch k {
+	case Uint, Uintptr, Uint8, Uint16, Uint32, Uint64:
+		bitSize := v.typ().Size * 8
+		trunc := (x << (64 - bitSize)) >> (64 - bitSize)
+		return x != trunc
+	}
+	panic(valueErrorText("reflect.Value.OverflowUint", v.kind()))
+}
+
+// Pointer returns v's value as a uintptr.
+// It panics if v's Kind is not [Func], [CantFunc], [Map], [Pointer], [Slice],
+// [Dynamic], [String] or [UnsafePointer].
+//
+// If v's Kind is [Func] or [CantFunc], the returned pointer is an underlying
+// code pointer, but not necessarily enough to identify a
+// single function uniquely. The only guarantee is that the result is zero
+// if and only if v is a nil func Value.
+//
+// If v's Kind is [Slice] or [Dynamic], the returned pointer is to the first
+// element of the slice. If the slice is nil the returned value
+// is 0.  If the slice is empty but non-nil the return value is non-zero.
+//
+// If v's Kind is [String], the returned pointer is to the first
+// element of the underlying bytes of string.
+//
+// It's preferred to use uintptr(Value.UnsafePointer()) to get the equivalent result.
+func (v Value) Pointer() uintptr {
+	return uintptr(v.addressOf("reflect.Value.Pointer"))
+}
+
+// UnsafeAddr returns a pointer to v's data, as a uintptr.
+// It panics if v is not addressable.
+//
+// It's preferred to use uintptr(Value.Addr().UnsafePointer()) to get the equivalent result.
+func (v Value) UnsafeAddr() uintptr {
+	if v.typ_ == nil {
+		panic(valueErrorText("reflect.Value.UnsafeAddr", Invalid))
+	}
+	if v.flag&flagAddr == 0 {
+		panic("reflect.Value.UnsafeAddr of unaddressable value")
+	}
+	return uintptr(v.ptr)
+}
+
+// UnsafePointer returns v's value as a [unsafe.Pointer].
+// It panics if v's Kind is not [Func], [CantFunc], [Map], [Pointer], [Slice],
+// [Dynamic], [String] or [UnsafePointer].
+//
+// If v's Kind is [Func] or [CantFunc], the returned pointer is an underlying
+// code pointer, but not necessarily enough to identify a
+// single function uniquely. The only guarantee is that the
+// result is zero if and only if v is a nil func Value.
+//
+// If v's Kind is [Slice] or [Dynamic], the returned pointer is to the first
+// element of the slice. If the slice is nil the returned value
+// is nil.  If the slice is empty but non-nil the return value is non-nil.
+//
+// If v's Kind is [String], the returned pointer is to the first
+// element of the underlying bytes of string.
+func (v Value) UnsafePointer() unsafe.Pointer {
+	return v.addressOf("reflect.Value.UnsafePointer")
+}
+
+// addressOf is Pointer and UnsafePointer: the panic says which of them it
+// was.
+func (v Value) addressOf(method string) unsafe.Pointer {
+	k := v.kind()
+	switch k {
+	case Pointer, Map, UnsafePointer:
+		return v.pointer()
+	case Func, CantFunc:
+		// The first word of a function value is the code.
+		return load[unsafe.Pointer](v.ptr)
+	case Slice, Dynamic:
+		return load[sliceHeader](v.ptr).data
+	case String:
+		return load[stringHeader](v.ptr).data
+	}
+	panic(valueErrorText(method, v.kind()))
+}
+
+// String returns the string v's underlying value, as a string.
+// String is a special case because of Go's String method convention.
+// Unlike the other getters, it does not panic if v's Kind is not [String].
+// Instead, it returns a string of the form "<T value>" where T is v's type.
+// A [Route] is a string and gives its text.
+//
+// The string of a value that is no string is made in context.temp: it is
+// not memory of the caller's. The text of a string is a part of the string
+// that v looks at.
+func (v Value) String() string {
+	if k := v.kind(); k == String || k == Route {
+		return load[string](v.ptr)
+	}
+	return v.stringNonString()
+}
+
+func (v Value) stringNonString() string {
+	if v.kind() == Invalid {
+		return "<invalid Value>"
+	}
+	// If you call String on a reflect.Value of other type, it's better to
+	// print something than to panic. Useful in debugging.
+	return cat("<", v.Type().String(), " Value>")
+}
+
+// Type returns v's type.
+func (v Value) Type() Type {
+	if v.flag == 0 {
+		panic(valueErrorText("reflect.Value.Type", Invalid))
+	}
+	return v.typ_
+}
+
+// CanUint reports whether [Value.Uint] can be used without panicking.
+func (v Value) CanUint() bool {
+	switch v.kind() {
+	case Uint, Uint8, Uint16, Uint32, Uint64, Uintptr:
+		return true
+	default:
+		return false
+	}
+}
+
+// Uint returns v's underlying value, as a uint64.
+// It panics if v's Kind is not [Uint], [Uintptr], [Uint8], [Uint16], [Uint32], or [Uint64].
+func (v Value) Uint() uint64 {
+	k := v.kind()
+	p := v.ptr
+	switch k {
+	case Uint:
+		return uint64(load[uint](p))
+	case Uint8:
+		return uint64(load[uint8](p))
+	case Uint16:
+		return uint64(load[uint16](p))
+	case Uint32:
+		return uint64(load[uint32](p))
+	case Uint64:
+		return load[uint64](p)
+	case Uintptr:
+		return uint64(load[uintptr](p))
+	}
+	panic(valueErrorText("reflect.Value.Uint", v.kind()))
+}
+
+// Indirect returns the value that v points to.
+// If v is a nil pointer, Indirect returns a zero Value.
+// If v is not a pointer, Indirect returns v.
+func Indirect(v Value) Value {
+	if v.Kind() != Pointer {
+		return v
+	}
+	return v.Elem()
+}
+
+// assignTo returns a Value that can be assigned directly to dst.
+// It panics if v is not assignable to dst, with the text of what in
+// front. If it succeeds, the Value of the type dst looks at the same memory,
+// or, for an interface type, at target, which must have room for an
+// interface and is where the two words of the interface are written.
+func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer) Value {
+	switch {
+	case directlyAssignable(dst, v.typ()):
+		// Overwrite type so that they match.
+		// Same memory layout, so no harm done.
+		fl := v.flag&(flagAddr|flagIndir) | v.flag.ro()
+		fl |= kindFlag(dst)
+		return Value{toRType(dst), v.ptr, fl}
+
+	case implements(dst, v.typ()):
+		if v.Kind() == Interface && v.IsNil() {
+			// A nil ReadWriter passed to nil Reader is OK,
+			// but making an interface of it would panic.
+			// Avoid the panic by returning a nil dst (e.g., Reader) explicitly.
+			store(target, nil, nil)
+			return Value{toRType(dst), target, flagIndir | flag(Interface)}
+		}
+		t, data := v.typ(), v.ptr
+		if v.kind() == Interface {
+			t, data = ifaceWords(v.ptr)
+		} else if runtime.OnePointer(t) {
+			data = v.pointer()
+		}
+		if r := runtime.ReflOf(dst); r == nil || len(r.Methods) == 0 {
+			// The empty interface has no shape, and the Itab of its value is
+			// in the Refl of the type of the value.
+			x := runtime.AnyOf(t, data)
+			store(target, *(*unsafe.Pointer)(unsafe.Pointer(&x)), data)
+		} else if it := runtime.ItabOf(t, dst); it != nil {
+			store(target, unsafe.Pointer(it), data)
+		} else {
+			panic(cat(what, ": value of type ", toRType(t).String(), " has no Itab for the interface ", toRType(dst).String(), " in this program (SPEC §21)"))
+		}
+		return Value{toRType(dst), target, flagIndir | flag(Interface)}
+	}
+
+	// Failed.
+	panic(cat(what, ": value of type ", v.typ_.String(), " is not assignable to type ", toRType(dst).String()))
+}
+
+// store writes the two words of an interface at p.
+func store(p, tab, data unsafe.Pointer) {
+	w := (*[2]unsafe.Pointer)(p)
+	w[0], w[1] = tab, data
+}
+
+// Comparable reports whether the value v is comparable.
+// If the type of v is an interface, this checks the dynamic type.
+// If this reports true then v.Interface() == x will not panic for any x,
+// nor will v.Equal(u) for any Value u.
+func (v Value) Comparable() bool {
+	k := v.Kind()
+	switch k {
+	case Invalid:
+		return false
+
+	case Array:
+		switch elemKind(v.typ()) {
+		case Interface, Array, Struct:
+			for i := 0; i < lenOf(v.typ()); i++ {
+				if !v.Index(i).Comparable() {
+					return false
+				}
+			}
+			return true
+		}
+		return v.Type().Comparable()
+
+	case Interface:
+		return v.IsNil() || v.Elem().Comparable()
+
+	case Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if !v.Field(i).Comparable() {
+				return false
+			}
+		}
+		return true
+
+	default:
+		return v.Type().Comparable()
+	}
+}
+
+// Equal reports true if v is equal to u.
+// For two invalid values, Equal will report true.
+// For an interface value, Equal will compare the value within the interface.
+// Otherwise, If the values have different types, Equal will report false.
+// Otherwise, for arrays and structs Equal will compare each element in order,
+// and report false if it finds non-equal elements.
+// During all comparisons, if values of the same type are compared,
+// and the type is not comparable, Equal will panic.
+func (v Value) Equal(u Value) bool {
+	if v.Kind() == Interface {
+		v = v.Elem()
+	}
+	if u.Kind() == Interface {
+		u = u.Elem()
+	}
+
+	if !v.IsValid() || !u.IsValid() {
+		return v.IsValid() == u.IsValid()
+	}
+
+	if v.Kind() != u.Kind() || v.Type() != u.Type() {
+		return false
+	}
+
+	// Handle each Kind directly rather than calling valueInterface
+	// to avoid allocating.
+	switch v.Kind() {
+	default:
+		panic("reflect.Value.Equal: invalid Kind")
+	case Bool:
+		return v.Bool() == u.Bool()
+	case Int, Int8, Int16, Int32, Int64:
+		return v.Int() == u.Int()
+	case Uint, Uint8, Uint16, Uint32, Uint64, Uintptr:
+		return v.Uint() == u.Uint()
+	case Float32, Float64:
+		return v.Float() == u.Float()
+	case Complex64, Complex128:
+		return v.Complex() == u.Complex()
+	case String, Route:
+		return v.String() == u.String()
+	case Pointer, UnsafePointer, Error, Tag, Place:
+		return v.pointer() == u.pointer()
+	case Array, Vector, Mask:
+		// u and v have the same type so they have the same length
+		vl := v.Len()
+		if vl == 0 {
+			// panic on [0]func()
+			if !v.Type().Elem().Comparable() {
+				break
+			}
+			return true
+		}
+		for i := 0; i < vl; i++ {
+			if !v.Index(i).Equal(u.Index(i)) {
+				return false
+			}
+		}
+		return true
+	case Struct:
+		// u and v have the same type so they have the same fields
+		nf := v.NumField()
+		for i := 0; i < nf; i++ {
+			if !v.Field(i).Equal(u.Field(i)) {
+				return false
+			}
+		}
+		return true
+	case Func, CantFunc, Map, Slice, Dynamic:
+		break
+	}
+	panic(cat("reflect.Value.Equal: values of type ", v.Type().String(), " are not comparable"))
+}
