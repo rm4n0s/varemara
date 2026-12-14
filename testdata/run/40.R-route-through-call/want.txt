@@ -1,0 +1,5 @@
+mid->Value.Call->half.Odd
+true
+true
+apply->half.Odd
+true

@@ -150,7 +150,7 @@ func (g *Graph) Calls(a, b string) bool {
 	from := append(g.byName[a][:len(g.byName[a]):len(g.byName[a])], g.givers(a)...)
 	for _, n := range from {
 		for _, t := range to {
-			if n.Calls(t) {
+			if n.Calls(t) || n.callsByAddress() && t.NoStep == "" {
 				return true
 			}
 		}
@@ -161,6 +161,18 @@ func (g *Graph) Calls(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// callsByAddress reports whether n is a function of package reflect that
+// calls the function that it is given by its address: Value.Call and
+// Value.CallSlice. The call graph cannot see which (the code is data, SPEC
+// §24.6), so a route literal may name any function of the program below it:
+// mid->Value.Call->half.Odd is the route of an error of half that a function
+// mid reached through Value.Call, as mid->apply->half.Odd is that of one
+// reached through a function value (QUESTIONS 371). The literal is checked
+// with what the graph knows of the other steps and of the tag.
+func (n *Node) callsByAddress() bool {
+	return n.Pkg == "reflect" && (n.Name == "Value.Call" || n.Name == "Value.CallSlice")
 }
 
 // hasTag reports whether a function with the name given has the tag: in

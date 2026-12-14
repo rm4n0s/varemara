@@ -1,0 +1,43 @@
+// An error of a function that was called through reflect.Value.Call has the
+// route mid->Value.Call->half.Odd, and a route literal may say so: the call
+// graph cannot see which function Value.Call calls, so it accepts any below it,
+// as it does for a call through a function value (M40 review, finding 13). The
+// tag Odd is still checked against the last step.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func half(x float64) float64 cant Odd {
+	if x == 1 {
+		fail Odd("one")
+	}
+	return x / 2
+}
+
+func mid(f reflect.Value, n float64) (float64, error) {
+	out, err := f.Call([]reflect.Value{reflect.ValueOf(n)})
+	if err != nil {
+		return 0, err
+	}
+	defer reflect.FreeResults(out)
+	return out[0].Float(), nil
+}
+
+func apply(f func(float64) float64 cant, n float64) float64 cant {
+	return try f(n)
+}
+
+func main() {
+	_, err := mid(reflect.ValueOf(half), 1)
+	fmt.Println(err.Route())
+	fmt.Println(err.HasRoute(mid->Value.Call->half.Odd))
+	fmt.Println(err.HasRoute(half.Odd))
+	free(err)
+	_, err = apply(half, 1)
+	fmt.Println(err.Route())
+	fmt.Println(err.HasRoute(apply->half.Odd))
+	free(err)
+}
