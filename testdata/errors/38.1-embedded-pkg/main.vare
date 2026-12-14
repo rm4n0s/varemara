@@ -1,0 +1,20 @@
+// An unexported embedded type and the fields of another package (SPEC
+// §24.3): the exported fields of an embedded type that is not exported can
+// be reached, the type and its unexported fields cannot, and a literal cannot
+// name them.
+package main
+
+import "example.com/embedbad/lib"
+
+func main() {
+	o := lib.New()
+	println(o.X, o.Z)
+	println(o.inner)       // ERROR "o.inner undefined (cannot refer to unexported field inner)"
+	println(o.y)           // ERROR "o.y undefined (cannot refer to unexported field y)"
+	println(o.n)           // ERROR "o.n undefined (type lib.Outer has no field or method n)"
+	p := &o
+	println(p.X, p.inner)  // ERROR "p.inner undefined (cannot refer to unexported field inner)"
+	_ = lib.Outer{X: 1}    // ERROR "cannot use promoted field inner.X in struct literal of type lib.Outer"
+	_ = lib.Other{}
+	_ = lib.Other{nil}     // ERROR "implicit assignment to unexported field hidden in struct literal of type lib.Other"
+}

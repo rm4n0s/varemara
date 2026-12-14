@@ -376,6 +376,7 @@ func (check *Checker) typeInstance(tn *TypeName, targs []Type, pos source.Pos) *
 		}
 		alias := NewTypeName(name.Pos(), tn.pkg, name.Name, typeArg(targs[i]))
 		alias.alias = true
+		alias.tparam = true
 		scope.Insert(alias)
 	}
 
@@ -461,6 +462,7 @@ func (check *Checker) instanceMethods(named *Named) {
 				}
 				alias := NewTypeName(id.Pos(), tn.pkg, id.Name, typeArg(named.inst.TypeArgs[i]))
 				alias.alias = true
+				alias.tparam = true
 				scope.Insert(alias)
 			}
 		}

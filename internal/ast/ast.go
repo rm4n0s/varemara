@@ -83,7 +83,9 @@ func (d *Directive) End() source.Pos { return d.Slash + source.Pos(len(d.Text)) 
 // Field is a field of a struct, a method or an embedded element of an
 // interface, a parameter, a result, or a type parameter.
 //
-// In a struct, Names are the field names and Tag is the optional tag. In an
+// In a struct, Names are the field names and Tag is the optional tag; an
+// embedded field (SPEC §24.3) has no names, and its Type is a type name T, a
+// pointer *T to one, either qualified (pkg.T) or with type arguments (T[A]). In an
 // interface, a method has one name and a *FuncType as its Type; an embedded
 // interface or a type list has no name and its Type is the type, a
 // UnaryExpr with token.Tilde, or a BinaryExpr with token.Or. In a parameter

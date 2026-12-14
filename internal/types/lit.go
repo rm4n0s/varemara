@@ -165,6 +165,12 @@ func (check *Checker) structLit(e *ast.CompositeLit, base Type, utyp *Struct) {
 			}
 			if i < 0 {
 				check.use(kv.Value)
+				// A field of an embedded struct is named through it (SPEC
+				// §24.3).
+				if hit := check.lookupField(base, key.Name, true); hit.field != nil && len(hit.path) > 1 {
+					check.errorf(kv.Key.Pos(), "cannot use promoted field %s in struct literal of type %s", check.promotedName(base, hit), base)
+					continue
+				}
 				check.errorf(kv.Key.Pos(), "unknown field %s in struct literal of type %s", key.Name, base)
 				continue
 			}

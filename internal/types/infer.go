@@ -480,6 +480,7 @@ func (inf *inference) typeOf(e ast.Expr) Type {
 		}
 		tn := NewTypeName(name.Pos(), inf.fn.pkg, name.Name, typeArg(inf.targs[i]))
 		tn.alias = true
+		tn.tparam = true
 		scope.Insert(tn)
 	}
 	saved := c.context

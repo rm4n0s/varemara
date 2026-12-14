@@ -1,0 +1,41 @@
+// Embedded fields (SPEC §24.3): a field without a name, of a type name or of
+// a pointer to one, with a tag when it likes.
+package p
+
+import "other"
+
+type Counter struct{ n int }
+
+type Meter struct {
+	Counter
+	Unit string
+}
+
+type Pointers struct {
+	*Counter
+	other.Thing
+	*other.Thing
+	Box[int]
+	other.Box[string, bool]
+	*Box[Counter]
+}
+
+type Tagged struct {
+	Counter `json:"counter"`
+	*other.Thing "thing"
+	named    int
+	Box      [4]int
+}
+
+type One struct{ Counter }
+
+type Several struct {
+	// a comment
+	Counter; Meter
+	int
+}
+
+type Generic[T any] struct {
+	Box[T]
+	*Box[T]
+}

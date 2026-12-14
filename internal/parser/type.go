@@ -159,36 +159,52 @@ func (p *parser) parseStructType() *ast.StructType {
 }
 
 // parseFieldDecl parses one line of a struct: names, a type and an optional
-// tag. There are no embedded fields (SPEC §5).
+// tag, or an embedded field (SPEC §24.3): a field without a name, written
+// as a type name T, or a pointer *T to one, with a package ("pkg.T") and
+// with type arguments ("T[A]") as a type name has them. The field has no
+// names then and its type is the one that is written; the checker finds
+// the name that the field has.
 func (p *parser) parseFieldDecl() *ast.Field {
 	doc := p.leadComment
 	start := p.pos
+	f := &ast.Field{Doc: doc}
 
-	if p.tok != token.Ident {
-		if typ := p.tryType(); typ != nil {
-			p.error(start, "embedded fields are not supported: a field needs a name")
-			p.expectSemi()
-			return &ast.Field{Doc: doc, Type: typ}
+	switch p.tok {
+	case token.Ident:
+		names := p.parseIdentList()
+		switch {
+		case len(names) == 1 && (p.tok == token.Semicolon || p.tok == token.RBrace || p.tok == token.String):
+			// "T" or "T `tag`" alone on a line.
+			f.Type = names[0]
+		case len(names) == 1 && p.tok == token.Period:
+			f.Type = p.parseEmbeddedName(names[0])
+		case len(names) == 1 && p.tok == token.LBrack:
+			// "a [N]T" is a field, "T[A]" an embedded generic type.
+			name, typ := p.parseArrayFieldOrTypeInstance(names[0])
+			if name != nil {
+				f.Names = names
+			}
+			f.Type = typ
+		default:
+			f.Names = names
+			f.Type = p.parseType()
 		}
-		p.errorExpected(start, "field name")
-		p.advance(map[token.Kind]bool{token.Semicolon: true, token.RBrace: true})
-		p.got(token.Semicolon)
-		return nil
-	}
-
-	names := p.parseIdentList()
-	f := &ast.Field{Doc: doc, Names: names}
-	if p.tok == token.Semicolon || p.tok == token.RBrace || p.tok == token.Period || p.tok == token.String {
-		// "T", "pkg.T" or "T `tag`" alone on a line: Go's embedded field.
-		if p.tok == token.Period {
-			p.next()
-			p.parseIdent()
+	case token.Mul:
+		f.Type = p.parseEmbeddedPointer(start)
+	default:
+		typ := p.tryType()
+		if typ == nil {
+			p.errorExpected(start, "field name")
+			p.advance(map[token.Kind]bool{token.Semicolon: true, token.RBrace: true})
+			p.got(token.Semicolon)
+			return nil
 		}
-		p.error(start, "embedded fields are not supported: a field needs a name")
-		f.Type = names[0]
-		f.Names = nil
-	} else {
-		f.Type = p.parseType()
+		if _, paren := typ.(*ast.ParenExpr); paren {
+			p.error(start, "cannot parenthesize embedded type")
+		} else {
+			p.error(start, "embedded field type must be a type name or a pointer to one")
+		}
+		f.Type = typ
 	}
 	if p.tok == token.String {
 		f.Tag = &ast.BasicLit{ValuePos: p.pos, Kind: token.String, Value: p.lit}
@@ -196,6 +212,35 @@ func (p *parser) parseFieldDecl() *ast.Field {
 	}
 	p.expectSemi()
 	return f
+}
+
+// parseEmbeddedName parses the rest of an embedded type name that starts
+// with the identifier ident, which is read already: "pkg.T", "T" and either
+// with type arguments.
+func (p *parser) parseEmbeddedName(ident *ast.Ident) ast.Expr {
+	typ := p.parseTypeName(ident)
+	if p.tok == token.LBrack {
+		typ = p.parseTypeInstance(typ)
+	}
+	return typ
+}
+
+// parseEmbeddedPointer parses an embedded field that starts with "*", the
+// current token. start is its position, where the mistakes are reported.
+func (p *parser) parseEmbeddedPointer(start source.Pos) ast.Expr {
+	star := p.expect(token.Mul)
+	switch p.tok {
+	case token.Ident:
+		return &ast.StarExpr{Star: star, X: p.parseEmbeddedName(p.parseIdent())}
+	case token.Mul:
+		p.error(start, "embedded field type cannot be a pointer to a pointer")
+		return &ast.StarExpr{Star: star, X: p.parseEmbeddedPointer(start)}
+	case token.LParen:
+		p.error(start, "cannot parenthesize embedded type")
+	default:
+		p.error(start, "embedded field type must be a type name or a pointer to one")
+	}
+	return &ast.StarExpr{Star: star, X: p.parseType()}
 }
 
 // ----------------------------------------------------------------------------

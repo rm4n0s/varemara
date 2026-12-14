@@ -20,12 +20,17 @@ func (check *Checker) packedIn(e ast.Expr) Type {
 			if sel == nil || sel.Method() != nil || sel.Obj() == nil {
 				return nil
 			}
-			recv := sel.Recv()
-			if p, ok := recv.Underlying().(*Pointer); ok {
-				recv = p.base
-			}
-			if st, ok := recv.Underlying().(*Struct); ok && st.packed {
-				return recv
+			// The field lies in the struct that has it, and in every struct
+			// that has the embedded fields that lead to it, up to the last
+			// pointer on the way: what lies behind a pointer is elsewhere.
+			steps := sel.steps()
+			for i := len(steps) - 1; i >= 0; i-- {
+				if st, ok := steps[i].strct.Underlying().(*Struct); ok && st.packed {
+					return steps[i].strct
+				}
+				if steps[i].viaPtr {
+					break
+				}
 			}
 			if sel.Indirect() {
 				return nil

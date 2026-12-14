@@ -626,8 +626,10 @@ func writeType(b *typeWriter, t Type, qf Qualifier, visited []Type) {
 			if i > 0 {
 				b.WriteString("; ")
 			}
-			b.WriteString(f.name)
-			b.WriteByte(' ')
+			if !f.embedded {
+				b.WriteString(f.name)
+				b.WriteByte(' ')
+			}
 			writeType(b, f.typ, qf, visited)
 			if tag := t.Tag(i); tag != "" {
 				b.WriteByte(' ')
@@ -822,14 +824,15 @@ func identical(a, b Type, tags bool) bool {
 		}
 	case *Struct:
 		// The same fields in the same order, with the same names, types
-		// and tags. A lower-case name of another package is another name.
+		// and tags, each embedded or not (SPEC §24.3). A lower-case name
+		// of another package is another name.
 		if b, ok := b.(*Struct); ok {
 			if len(a.fields) != len(b.fields) || a.packed != b.packed {
 				return false
 			}
 			for i, f := range a.fields {
 				g := b.fields[i]
-				if f.name != g.name || !f.Exported() && f.pkg != g.pkg || tags && a.Tag(i) != b.Tag(i) || !identical(f.typ, g.typ, tags) {
+				if f.name != g.name || f.embedded != g.embedded || !f.Exported() && f.pkg != g.pkg || tags && a.Tag(i) != b.Tag(i) || !identical(f.typ, g.typ, tags) {
 					return false
 				}
 			}

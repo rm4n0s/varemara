@@ -1,0 +1,21 @@
+package lib
+
+// inner is not exported, and its field X is: a program that imports lib
+// reaches X through Outer, and never names inner.
+type inner struct {
+	X int
+	y int
+}
+
+type Outer struct {
+	inner
+	Z int
+}
+
+type Other struct {
+	hidden
+}
+
+type hidden struct{ n int }
+
+func New() Outer { return Outer{inner: inner{X: 1}, Z: 2} }

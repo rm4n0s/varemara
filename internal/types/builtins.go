@@ -254,17 +254,23 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 			x.mode = invalid
 			return expression
 		}
-		typ := base.typ
-		if p, ok := typ.Underlying().(*Pointer); ok {
-			typ = p.base
-		}
-		st, _ := typ.Underlying().(*Struct)
+		// The offset of a field of an embedded struct is the sum of the
+		// offsets along the path, which may follow no pointer (as in Go):
+		// a field behind one is not part of the struct.
 		offset := int64(-1)
-		if st != nil {
-			offsets := Offsetsof(st)
-			for i, f := range st.fields {
-				if f.name == sel.Sel.Name {
-					offset = offsets[i]
+		if s := check.info.Selections[sel]; s != nil {
+			steps := s.steps()
+			if len(steps) > 0 {
+				offset = 0
+			}
+			for i, step := range steps {
+				if i > 0 && step.viaPtr {
+					check.errorf(e.Args[0].Pos(), invalidArg+"field %s is embedded via a pointer in %s", sel.Sel.Name, ExprString(sel.X))
+					x.mode = invalid
+					return expression
+				}
+				if st, ok := step.strct.Underlying().(*Struct); ok {
+					offset += Offsetsof(st)[step.fieldIdx]
 				}
 			}
 		}

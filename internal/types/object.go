@@ -107,7 +107,8 @@ func (c *Const) String() string { return "constant " + c.name }
 // A TypeName is the name of a type: declared, predeclared, or an alias.
 type TypeName struct {
 	object
-	alias bool // declared with "="
+	alias  bool // declared with "="
+	tparam bool // with alias: the name of a type parameter, which stands for its type argument in an instance
 
 	generic *genericType // for a type with type parameters: its declaration, its methods and its instances
 }
@@ -128,13 +129,14 @@ func (t *TypeName) String() string { return "type " + t.name }
 // or a field of a struct.
 type Var struct {
 	object
-	isField bool
-	isParam bool
-	result  bool // with isParam: the variable is a named or unnamed result
-	used    bool
-	lent    lentKind // for a variable that only looks at an error that something else holds (SPEC §9.6)
-	dflt    ast.Expr // the default value of a parameter of a declared function or method, or nil
-	extern  string   // for a variable of a package with //vare:extern: the name of its constant in C (SPEC §14.5)
+	isField  bool
+	embedded bool // a field without a name in the source (SPEC §24.3): its name is the one of its type
+	isParam  bool
+	result   bool // with isParam: the variable is a named or unnamed result
+	used     bool
+	lent     lentKind // for a variable that only looks at an error that something else holds (SPEC §9.6)
+	dflt     ast.Expr // the default value of a parameter of a declared function or method, or nil
+	extern   string   // for a variable of a package with //vare:extern: the name of its constant in C (SPEC §14.5)
 }
 
 // Lent reports whether the variable only looks at an error that something
@@ -161,6 +163,18 @@ func NewParam(pos source.Pos, pkg *Package, name string, typ Type) *Var {
 func NewField(pos source.Pos, pkg *Package, name string, typ Type) *Var {
 	return &Var{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}, isField: true}
 }
+
+// NewEmbeddedField returns a field that has no name in the source (SPEC
+// §24.3): name is the name of its type, which the field has.
+func NewEmbeddedField(pos source.Pos, pkg *Package, name string, typ Type) *Var {
+	f := NewField(pos, pkg, name, typ)
+	f.embedded = true
+	return f
+}
+
+// Embedded reports whether the variable is a field written without a name,
+// as a type or a pointer to one (SPEC §24.3).
+func (v *Var) Embedded() bool { return v.embedded }
 
 // IsField reports whether the variable is a field of a struct.
 func (v *Var) IsField() bool { return v.isField }

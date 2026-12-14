@@ -3616,3 +3616,19 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** Nothing changes here; it is a follow-up of the owner's choice, since it belongs to the step that wrote `-bench`, not to M37.
 
 **If you choose otherwise.** `-bench` could link `fmt` and `regexp` into the program of the tests when it is given, or the command could say `no benchmarks to run` without starting them when no test file has a function `Benchmark...`; either is a few lines in `std/testing/benchmark.vare` and in the program that `internal/build/test.go` writes.
+
+## 296. An embedded type parameter is reported where the generic type is used, not where it is declared (2026-12-14, step 38.1)
+
+**The question.** Go refuses `type G[T any] struct{ T }` and `struct{ *T }` where the generic type is declared. This checker does not check the body of a generic type until it has type arguments (SPEC §5.3: a copy of the declaration is made for each list of type arguments, with each type parameter as another name of its argument), so a generic type that nothing uses is not checked at all, and the diagnostic comes with the first use, `embedded field type cannot be a (pointer to a) type parameter`, at the line of the field. Should a declaration that nobody uses be refused too?
+
+**What I chose.** The rule of the design as it stands: the diagnostic is made when an instance is checked, from the name that the instance gives the type parameter (`TypeName.tparam`, set where the instance puts the names of its type parameters in scope), and it is said once for the place as every mistake of an instance is. An unused generic type with a mistake of any other kind is not reported either (a missing field, a type that does not exist); the embedding behaves as they do.
+
+**If you choose otherwise.** A check of the declaration itself would look at `spec.Type` of a generic type before any instance: a loop over its struct fields for an embedded name that is one of the type parameters, in `genericType` (`internal/types/generictype.go`), about twenty lines; it would say the diagnostic at the declaration and never in an instance.
+
+## 297. An embedded interface is a field in step 38.1, and a method of an embedded type is not yet nearer or further than a field (2026-12-14, step 38.1)
+
+**The question.** Step 38.1 builds the fields of §24.3 and step 38.2 the methods. Two edges lie between them: a struct that embeds an interface (`struct{ Namer }`) is listed under step 38.2, and the rule that a promoted method and a field of another depth compete (the nearer wins, as in Go) needs the methods of embedded types.
+
+**What I chose.** The field of an embedded interface is accepted now, as a field with the name of the interface that holds an interface value (`h.Namer.Name()` works, `h.Name()` does not until 38.2), since the parser and the checker have no reason to refuse it and Go's rules for what may stand in an embedded field name it as allowed. For the competition, a field that is found in an embedded struct (depth 1 or more) loses to a method of the type itself (depth 0), which is Go's rule and needs no promotion; the lookup of a method of an embedded type, and with it the case where such a method is nearer than a field, is left to step 38.2, where `lookupField` of `internal/types/embed.go` and the method lookup are to become one search.
+
+**If you choose otherwise.** Refusing an embedded interface until 38.2 is one `case *Interface` in `embeddedField` (`internal/types/embed.go`) and a line in `testdata/errors/38.1-embedded.vare` and in `testdata/run/38.1-embedded`.

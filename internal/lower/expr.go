@@ -435,10 +435,7 @@ func (l *lowerer) place(e ast.Expr) Place {
 		if sel == nil {
 			break
 		}
-		if sel.Indirect() {
-			return &FieldOf{X: &Deref{Ptr: l.expr(e.X)}, Index: sel.Index()}
-		}
-		return &FieldOf{X: l.place(e.X), Index: sel.Index()}
+		return l.fieldPlace(e, sel)
 
 	case *ast.IndexExpr:
 		if l.mapOf(e.X) == nil {
@@ -1499,4 +1496,41 @@ func (l *lowerer) element(dst Place, elt ast.Expr, t types.Type) {
 		}
 	}
 	l.assign(dst, l.moved(elt, t))
+}
+
+// fieldPlace returns the place of the field that the selector e names. The
+// checker found the path of fields that it goes through (SPEC §24.3): the
+// field of a struct that is embedded is a field of a field, and an embedded
+// pointer is followed with a Deref on the way, so that the place of "x.f"
+// is the one of "x.A.B.f" written out. The layout of an embedded field is
+// the one of a field with a name, so the path needs nothing else.
+func (l *lowerer) fieldPlace(e *ast.SelectorExpr, sel *types.Selection) Place {
+	typ := sel.Recv()
+	var cur Place
+	if p, ok := typ.Underlying().(*types.Pointer); ok && isStructType(p.Elem()) {
+		cur = &Deref{Ptr: l.expr(e.X)}
+		typ = p.Elem()
+	} else {
+		cur = l.place(e.X)
+	}
+	path := sel.Path()
+	for n, index := range path {
+		st := typ.Underlying().(*types.Struct)
+		field := st.Field(index)
+		cur = &FieldOf{X: cur, Index: index}
+		typ = field.Type()
+		if n < len(path)-1 {
+			if p, ok := typ.(*types.Pointer); ok {
+				cur = &Deref{Ptr: &Load{X: cur}}
+				typ = p.Elem()
+			}
+		}
+	}
+	return cur
+}
+
+// isStructType reports whether the underlying type of t is a struct.
+func isStructType(t types.Type) bool {
+	_, ok := t.Underlying().(*types.Struct)
+	return ok
 }

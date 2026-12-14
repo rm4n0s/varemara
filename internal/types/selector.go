@@ -9,9 +9,10 @@ import (
 type Selection struct {
 	recv     Type  // the type of x
 	obj      *Var  // the field, or nil
-	index    int   // its index in the struct
+	index    int   // its index in its own struct
+	path     []int // the index of each field that the selector goes through, the field itself last
 	method   *Func // the method, or nil
-	indirect bool  // x is a pointer to the struct, or to the type that has the method
+	indirect bool  // x is a pointer to the struct, or to the type that has the method; for a field: a pointer is followed on the way
 	expr     bool  // x is a type: "T.m", the method as a function that takes its receiver first
 }
 
@@ -31,12 +32,22 @@ func (s *Selection) Method() *Func { return s.method }
 // then T.
 func (s *Selection) MethodExpr() bool { return s.expr }
 
-// Index returns the index of the field in its struct.
+// Index returns the index of the field in its own struct: the struct that
+// the expression before the period is, or that an embedded field of it is
+// (Path).
 func (s *Selection) Index() int { return s.index }
 
-// Indirect reports whether the expression before the period is a pointer
-// to the struct or to the type with the method, which the selector
-// follows.
+// Path returns, for a field, the index of each field that the selector goes
+// through: the one of the struct that the expression before the period is
+// (or points to) first, and the field that the selector names last. A field
+// of an embedded struct (SPEC §24.3) has a path of more than one index. It
+// is nil for a method.
+func (s *Selection) Path() []int { return s.path }
+
+// Indirect reports whether the selector follows a pointer: the expression
+// before the period is a pointer to the struct or to the type with the
+// method, and for a field also an embedded field that is a pointer on the
+// path.
 func (s *Selection) Indirect() bool { return s.indirect }
 
 // selector checks "x.f".
@@ -85,36 +96,48 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 
-	// A field of a struct, or of the struct a pointer points to.
-	typ := x.typ
-	indirect := false
-	if p, ok := typ.Underlying().(*Pointer); ok {
-		if _, isStruct := p.base.Underlying().(*Struct); isStruct {
-			typ = p.base
-			indirect = true
-		}
+	// A field of a struct, of the struct a pointer points to, or of a struct
+	// that it embeds (SPEC §24.3); a name that is not exported counts as the
+	// name of the package that has it.
+	hit := check.lookupField(x.typ, sel, true)
+	if hit.field == nil && !hit.ambiguous {
+		hit = check.lookupField(x.typ, sel, false)
 	}
-	if s, ok := typ.Underlying().(*Struct); ok {
-		for i, f := range s.fields {
-			if f.name != sel {
-				continue
-			}
-			if check.hidden(f) {
-				check.errorf(e.Sel.Pos(), "%s.%s undefined (cannot refer to unexported field %s)", e.X, sel, sel)
-				x.mode = invalid
+	if hit.ambiguous {
+		check.errorf(e.Sel.Pos(), "ambiguous selector %s.%s", e.X, sel)
+		x.mode = invalid
+		return
+	}
+	if f := hit.field; f != nil {
+		// A method of the type itself is nearer than a field of a struct
+		// that it embeds.
+		if len(hit.path) > 1 {
+			if m, viaPointer := check.lookupMethod(x.typ, sel, e.Sel.Pos()); m != nil {
+				check.methodSelector(x, e, m, viaPointer)
 				return
 			}
-			check.recordUse(e.Sel, f)
-			check.info.Selections[e] = &Selection{recv: x.typ, obj: f, index: i, indirect: indirect}
-			// A field has an address when its struct has one, and always
-			// behind a pointer.
-			if indirect {
-				x.mode = variable
-			} else if x.mode != variable {
-				x.mode = value
-			}
-			x.typ = f.typ
+		}
+		if check.hidden(f) {
+			check.errorf(e.Sel.Pos(), "%s.%s undefined (cannot refer to unexported field %s)", e.X, sel, sel)
+			x.mode = invalid
 			return
+		}
+		check.recordUse(e.Sel, f)
+		check.info.Selections[e] = &Selection{recv: x.typ, obj: f, index: hit.path[len(hit.path)-1], path: hit.path, indirect: hit.indirect}
+		// A field has an address when its struct has one, and always
+		// behind a pointer.
+		if hit.indirect {
+			x.mode = variable
+		} else if x.mode != variable {
+			x.mode = value
+		}
+		x.typ = f.typ
+		return
+	}
+	indirect := false
+	if p, ok := x.typ.Underlying().(*Pointer); ok {
+		if _, isStruct := p.base.Underlying().(*Struct); isStruct {
+			indirect = true
 		}
 	}
 

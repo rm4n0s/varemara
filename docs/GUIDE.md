@@ -43,7 +43,7 @@ There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` 
 | `context.Context` | the context that every function has ([9](#9-memory)) |
 | `append` on a slice | `append` on a `[dynamic]T` ([3](#3-types)) |
 | `a + b` on strings, `[]byte(s)`, `string(b)` | functions that say where the memory comes from ([3](#3-types)) |
-| embedded structs | a field with a name |
+| embedded structs | embedded fields are Go's; the methods of an embedded type are not methods of the outer type yet (step 38.2), so call them through the field: `m.Counter.Add(2)` ([3](#structs)) |
 | `reflect` | `fmt` and `encoding/json` print and encode every value; a program cannot look into a type |
 | complex numbers, `goto`, iterator functions in `range` | |
 
@@ -132,7 +132,30 @@ A map does not own its keys and values: strings that were made for it are freed 
 
 ### Structs
 
-A struct has the layout of a C struct, fields in the order written. There is no embedding. `//vare:packed` above a struct type leaves out the padding.
+A struct has the layout of a C struct, fields in the order written. `//vare:packed` above a struct type leaves out the padding.
+
+A field without a name, written as a type `T` or a pointer `*T` to one (`pkg.T` and `T[A]` too), is an embedded field, as in Go. It has the name of the type, and the fields of the embedded struct are fields of the outer struct. A name is found at the nearest depth: the outer struct's own field first, then those of the structs it embeds, and so on, through embedded pointers too. Two fields of one depth with the same name make a name that nobody can use: `x.n` is a diagnostic, `x.A.n` and `x.B.n` are not. A literal names the embedded field (`Meter{Counter: Counter{n: 1}}`), never a promoted one. The layout is that of a field with a name, and an embedded pointer owns nothing: who frees what does not change. A type that is a pointer, a pointer to an interface or a type parameter cannot be embedded. The methods of the embedded type are not promoted yet: until step 38.2, call them through the field.
+
+```vare
+type Counter struct{ n int }
+
+func (c *Counter) Add(d int) { c.n += d }
+
+type Meter struct {
+	Counter
+	Unit string
+}
+
+func main() {
+	m := Meter{Counter: Counter{n: 1}, Unit: "kWh"}
+	m.n += 2
+	m.Counter.Add(4)
+	println(m.n, m.Counter.n, m.Unit)
+}
+```
+```output
+7 7 kWh
+```
 
 ### Pointers to literals
 

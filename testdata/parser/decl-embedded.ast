@@ -1,0 +1,119 @@
+File
+  Doc: CommentGroup
+    Comment // Embedded fields (SPEC §24.3): a field without a name, of a type name or of
+    Comment // a pointer to one, with a tag when it likes.
+  Name: Ident p
+  GenDecl import
+    ImportSpec
+      Path: BasicLit STRING "other"
+  GenDecl type
+    TypeSpec
+      Name: Ident Counter
+      Type: StructType
+        Fields: FieldList
+          Field
+            Name: Ident n
+            Type: Ident int
+  GenDecl type
+    TypeSpec
+      Name: Ident Meter
+      Type: StructType
+        Fields: FieldList
+          Field
+            Type: Ident Counter
+          Field
+            Name: Ident Unit
+            Type: Ident string
+  GenDecl type
+    TypeSpec
+      Name: Ident Pointers
+      Type: StructType
+        Fields: FieldList
+          Field
+            Type: StarExpr
+              X: Ident Counter
+          Field
+            Type: SelectorExpr
+              X: Ident other
+              Sel: Ident Thing
+          Field
+            Type: StarExpr
+              X: SelectorExpr
+                X: Ident other
+                Sel: Ident Thing
+          Field
+            Type: IndexExpr
+              X: Ident Box
+              Index: Ident int
+          Field
+            Type: IndexExpr
+              X: SelectorExpr
+                X: Ident other
+                Sel: Ident Box
+              Index: Ident string
+              Index: Ident bool
+          Field
+            Type: StarExpr
+              X: IndexExpr
+                X: Ident Box
+                Index: Ident Counter
+  GenDecl type
+    TypeSpec
+      Name: Ident Tagged
+      Type: StructType
+        Fields: FieldList
+          Field
+            Type: Ident Counter
+            Tag: BasicLit STRING `json:"counter"`
+          Field
+            Type: StarExpr
+              X: SelectorExpr
+                X: Ident other
+                Sel: Ident Thing
+            Tag: BasicLit STRING "thing"
+          Field
+            Name: Ident named
+            Type: Ident int
+          Field
+            Name: Ident Box
+            Type: ArrayType
+              Len: BasicLit INT 4
+              Elt: Ident int
+  GenDecl type
+    TypeSpec
+      Name: Ident One
+      Type: StructType
+        Fields: FieldList
+          Field
+            Type: Ident Counter
+  GenDecl type
+    TypeSpec
+      Name: Ident Several
+      Type: StructType
+        Fields: FieldList
+          Field
+            Doc: CommentGroup
+              Comment // a comment
+            Type: Ident Counter
+          Field
+            Type: Ident Meter
+          Field
+            Type: Ident int
+  GenDecl type
+    TypeSpec
+      Name: Ident Generic
+      TypeParams: FieldList
+        Field
+          Name: Ident T
+          Type: Ident any
+      Type: StructType
+        Fields: FieldList
+          Field
+            Type: IndexExpr
+              X: Ident Box
+              Index: Ident T
+          Field
+            Type: StarExpr
+              X: IndexExpr
+                X: Ident Box
+                Index: Ident T

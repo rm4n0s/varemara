@@ -205,7 +205,19 @@ func (check *Checker) structType(e *ast.StructType) *Struct {
 			hasTag = true
 		}
 		if len(f.Names) == 0 {
-			continue // an embedded field: the parser reported it
+			// An embedded field (SPEC §24.3) has the name of its type.
+			fld := check.embeddedField(f.Type, typ)
+			if fld == nil {
+				continue // the parser reported it
+			}
+			if prev, dup := seen[fld.name]; dup {
+				check.errorf(fld.pos, "%s redeclared (the other declaration is at %s)", fld.name, check.posString(prev))
+				continue
+			}
+			seen[fld.name] = fld.pos
+			s.fields = append(s.fields, fld)
+			tags = append(tags, tag)
+			continue
 		}
 		for _, name := range f.Names {
 			fld := NewField(name.Pos(), check.pkg, name.Name, typ)

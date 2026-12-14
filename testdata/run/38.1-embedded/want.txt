@@ -1,0 +1,53 @@
+three deep: 1 leaf 2 3
+the path: 1 leaf 2
+assigned: 10 changed 7
+through a pointer to the outer struct: 12 changed 7
+addresses of promoted fields: 40 by address
+a closure: 42
+the copy and the original: 0 copy 42 by address
+a method of an embedded field, by its name: 44 54 54
+equal: true false false
+an embedded pointer: 3 heap 1
+it is the same memory: 4 true
+a pointer to the outer struct: 5 heap
+a value behind a pointer: 8 9 true 2
+assigned behind it: deep 11
+a pointer in the middle: 8 11 deep 5
+and written through it: 12 13
+the outer field wins: outer 1 inner
+and is the one that is assigned: outer! 2
+the nearer wins: 6 depth 2 5
+through a pointer: 6 5
+by the type: 1 3 2 4
+one level further: 10 30 2 4 10
+the name of a type of the language: 5 s 10 10
+an interface: anna 1
+bob
+a function in an embedded field: 8 10
+assigned, and called through a pointer: 5 6
+literals: 1 b c 5 1 1
+elements: 1 8 1 0 a b 2
+a struct type with no name: 7 7 1
+places in a slice and an array: 20 30 77 g0
+a key: 1 2 0
+a generic type: 4 4 two
+two instances, two names: pi 3.5 true 1
+e 7
+a type of another package: 4 4 kWh 7
+5
+exported fields of a type that is not exported: 1 local 3 2
+20 2
+21 21
+Wide: 48 8 0 32 40
+same: true true true true true
+promoted: 0 8 24 true true
+Tiny: 40 true true
+Ptrs: 24 true true true
+Packed: 26 true true true
+Top: 40 0 32 0 8 24
+a field of a struct inside one is the offset in that one: 0 8
+an embedded type is a type of the language too: 32
+grown through a promoted field: 20 true 361 3 3
+and through a pointer: 21 1000 4 1 svc
+blocks held: true
+live after free: 0

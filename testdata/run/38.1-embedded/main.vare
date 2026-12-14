@@ -1,0 +1,437 @@
+// Embedded fields (SPEC §24.3): a field without a name has the name of its
+// type; the fields of the embedded struct are fields of the outer one, found
+// by depth, through pointers too; the layout is that of a field with a name.
+// This program shows fields three deep, fields through pointers, a name that
+// an outer field shadows, a name that two fields of one depth have and that
+// is only named through one of them, literals, copies, places in arrays,
+// slices and maps, the sizes and offsets against the same structs with named
+// fields, types of other packages, generic types and memory.
+package main
+
+import (
+	"example.com/embedded/lib"
+	"mem"
+	"unsafe"
+)
+
+type Leaf struct {
+	v int
+	w string
+}
+
+type Mid struct {
+	Leaf
+	m int
+}
+
+type Top struct {
+	Mid
+	t int
+}
+
+func (l *Leaf) bump() { l.v++ }
+
+func (l Leaf) sum() int { return l.v + len(l.w) }
+
+func depth() {
+	t := Top{Mid: Mid{Leaf: Leaf{v: 1, w: "leaf"}, m: 2}, t: 3}
+	println("three deep:", t.v, t.w, t.m, t.t)
+	println("the path:", t.Mid.Leaf.v, t.Leaf.w, t.Mid.m)
+	t.v = 10
+	t.w = "changed"
+	t.m += 5
+	println("assigned:", t.Mid.Leaf.v, t.Mid.Leaf.w, t.Mid.m)
+	p := &t
+	p.v++
+	p.Leaf.v++
+	println("through a pointer to the outer struct:", t.v, p.w, p.Mid.m)
+	q := &t.v
+	*q = 40
+	r := &t.Mid.Leaf
+	r.w = "by address"
+	println("addresses of promoted fields:", t.v, t.w)
+	f := func() { t.v++ }
+	f()
+	f()
+	println("a closure:", t.v)
+	// A copy is a copy of all the parts.
+	c := t
+	c.v = 0
+	c.Mid.Leaf.w = "copy"
+	println("the copy and the original:", c.v, c.w, t.v, t.w)
+	t.Leaf.bump()
+	t.Mid.Leaf.bump()
+	println("a method of an embedded field, by its name:", t.v, t.Leaf.sum(), t.Mid.Leaf.sum())
+	println("equal:", t == t, c == t, t.Mid == Mid{Leaf: Leaf{40, "by address"}, m: 7})
+}
+
+// Pointers in the middle of a path, and at its end.
+type PtrLeaf struct {
+	*Leaf
+	n int
+}
+
+type PtrMid struct {
+	*Mid
+	k int
+}
+
+type Inner struct{ *Mid }
+
+type Outer3 struct {
+	Inner
+	o int
+}
+
+func pointers() {
+	leaf := new(Leaf)
+	leaf.v = 3
+	leaf.w = "heap"
+	pl := PtrLeaf{Leaf: leaf, n: 1}
+	println("an embedded pointer:", pl.v, pl.w, pl.n)
+	pl.v = 4
+	println("it is the same memory:", leaf.v, pl.Leaf == leaf)
+	ppl := &pl
+	ppl.v++
+	println("a pointer to the outer struct:", leaf.v, ppl.w)
+
+	mid := new(Mid)
+	mid.m = 8
+	mid.v = 9
+	pm := PtrMid{Mid: mid, k: 2}
+	println("a value behind a pointer:", pm.m, pm.v, pm.w == "", pm.k)
+	pm.w = "deep"
+	pm.Leaf.v = 11
+	println("assigned behind it:", mid.w, mid.v)
+
+	o := Outer3{Inner: Inner{Mid: mid}, o: 5}
+	println("a pointer in the middle:", o.m, o.v, o.w, o.o)
+	po := &o
+	po.v = 12
+	po.m = 13
+	println("and written through it:", mid.v, mid.m)
+	free(mid)
+	free(leaf)
+}
+
+// A name that the outer struct has itself, or that a nearer field has,
+// is the one that is found.
+type Shadow struct {
+	Leaf
+	v string
+}
+
+type Mid2 struct {
+	Leaf
+	w int
+}
+
+type Top3 struct {
+	Mid2
+	extra bool
+}
+
+func shadowed() {
+	s := Shadow{Leaf: Leaf{v: 1, w: "inner"}, v: "outer"}
+	println("the outer field wins:", s.v, s.Leaf.v, s.w)
+	s.v = "outer!"
+	s.Leaf.v++
+	println("and is the one that is assigned:", s.v, s.Leaf.v)
+	t := Top3{Mid2: Mid2{Leaf: Leaf{v: 5, w: "depth 2"}, w: 6}}
+	println("the nearer wins:", t.w, t.Leaf.w, t.v)
+	pt := &t
+	println("through a pointer:", pt.w, pt.v)
+}
+
+// Two fields of one depth have the name x: it is a mistake to name it, and
+// the fields are reached through their types.
+type A struct{ x, a int }
+type B struct{ x, b int }
+type Both struct {
+	A
+	B
+}
+
+type Wrap struct {
+	Both
+	A2 A
+}
+
+func ambiguous() {
+	b := Both{A{x: 1, a: 2}, B{x: 3, b: 4}}
+	println("by the type:", b.A.x, b.B.x, b.a, b.b)
+	b.A.x = 10
+	b.B.x = 30
+	w := Wrap{Both: b}
+	println("one level further:", w.A.x, w.B.x, w.a, w.b, w.Both.A.x)
+}
+
+// What can stand in an embedded field, and what name it has.
+type Num struct {
+	int
+	string
+	*uint8
+}
+
+type Namer interface{ Name() string }
+
+type Named string
+
+func (n Named) Name() string { return string(n) }
+
+type Holder struct {
+	Namer
+	id int
+}
+
+func names() {
+	var small uint8 = 9
+	n := Num{int: 4, string: "s", uint8: &small}
+	n.int++
+	*n.uint8 += 1
+	println("the name of a type of the language:", n.int, n.string, *n.uint8, small)
+	h := Holder{Namer: Named("anna"), id: 1}
+	println("an interface:", h.Namer.Name(), h.id)
+	h.Namer = Named("bob")
+	println(h.Namer.Name())
+}
+
+// What an embedded struct holds may be a function, called as any field is.
+type Hooks struct{ on func(int) int }
+
+type Service2 struct {
+	Hooks
+	label string
+}
+
+func hooks() {
+	s := Service2{Hooks{func(n int) int { return n * 2 }}, "h"}
+	println("a function in an embedded field:", s.on(4), s.Hooks.on(5))
+	s.on = func(n int) int { return n + 1 }
+	p := &s
+	println("assigned, and called through a pointer:", s.on(4), p.on(5))
+}
+
+// Literals name the field, or give the fields in order.
+func literals() {
+	a := Mid{Leaf{1, "a"}, 2}
+	b := Mid{Leaf: Leaf{w: "b"}}
+	c := Top{Mid{Leaf{3, "c"}, 4}, 5}
+	d := &Top{t: 1, Mid: a}
+	e := []Top{{Mid: a}, {Mid: Mid{Leaf: Leaf{v: 8}}, t: 1}, {}}
+	f := map[string]Mid{"a": a, "b": b}
+	g := [2]Top{{t: 1}, {t: 2}}
+	h := struct {
+		Leaf
+		extra int
+	}{Leaf{v: 7}, 1}
+	println("literals:", a.v, b.w, c.w, c.t, d.v, d.t)
+	println("elements:", e[0].v, e[1].v, e[1].t, e[2].t, f["a"].w, f["b"].w, g[1].t)
+	println("a struct type with no name:", h.v, h.Leaf.v, h.extra)
+	for i := range e {
+		e[i].v = i * 10
+		e[i].w = "set"
+	}
+	g[1].v = 77
+	g[0].Mid.Leaf.w = "g0"
+	sum := 0
+	for _, x := range e {
+		sum += x.v
+	}
+	println("places in a slice and an array:", e[2].v, sum, g[1].v, g[0].w)
+	keys := map[Leaf]int{{1, "x"}: 1, {2, "y"}: 2}
+	println("a key:", keys[Leaf{1, "x"}], keys[Leaf{2, "y"}], keys[Leaf{3, "z"}])
+	free(keys)
+	free(f)
+}
+
+// An embedded generic type, and the types of another package.
+type Box[T any] struct{ val T }
+
+type Pair[K comparable, V any] struct {
+	key K
+	val V
+}
+
+type Boxed struct {
+	Box[int]
+	Box2 Box[string]
+}
+
+type Generic[T any] struct {
+	Pair[string, T]
+	*Box[bool]
+	count int
+}
+
+type Meter struct {
+	lib.Counter
+	Unit string
+}
+
+type Local struct {
+	lib.Outer
+	Z string // shadows the Z of lib.Outer
+}
+
+func packages() {
+	bx := Boxed{Box: Box[int]{val: 4}, Box2: Box[string]{"two"}}
+	println("a generic type:", bx.val, bx.Box.val, bx.Box2.val)
+	g := Generic[float64]{Pair: Pair[string, float64]{"pi", 3.5}, Box: &Box[bool]{val: true}, count: 1}
+	println("two instances, two names:", g.key, g.Pair.val, g.Box.val, g.count)
+	g.key = "e"
+	g.Pair.val *= 2
+	println(g.key, g.Pair.val)
+
+	m := Meter{Counter: lib.New(3), Unit: "kWh"}
+	m.N = 4
+	println("a type of another package:", m.N, m.Counter.N, m.Unit, m.Counter.Next())
+	m.N++
+	println(m.N)
+
+	o := Local{Outer: lib.NewOuter(), Z: "local"}
+	println("exported fields of a type that is not exported:", o.X, o.Z, o.Outer.Z, o.Outer.Y())
+	o.X = 20
+	println(o.X, o.Outer.Y())
+	po := &o
+	po.X++
+	println(po.X, po.Outer.X)
+}
+
+// The layout is the one of a struct whose field has a name.
+type Base struct {
+	id   int32
+	name string
+	ok   bool
+}
+
+type Wide struct {
+	Base
+	extra int8
+	more  int64
+}
+
+type WideNamed struct {
+	Base  Base
+	extra int8
+	more  int64
+}
+
+type Tiny struct {
+	flag bool
+	Base
+}
+
+type TinyNamed struct {
+	flag bool
+	Base Base
+}
+
+type Ptrs struct {
+	flag bool
+	*Base
+	n int16
+}
+
+type PtrsNamed struct {
+	flag bool
+	Base *Base
+	n    int16
+}
+
+//vare:packed
+type Packed struct {
+	tag uint8
+	Leaf
+	z uint8
+}
+
+//vare:packed
+type PackedNamed struct {
+	tag  uint8
+	Leaf Leaf
+	z    uint8
+}
+
+func layout() {
+	var w Wide
+	var wn WideNamed
+	println("Wide:", unsafe.Sizeof(w), unsafe.Alignof(w), unsafe.Offsetof(w.Base), unsafe.Offsetof(w.extra), unsafe.Offsetof(w.more))
+	println("same:", unsafe.Sizeof(w) == unsafe.Sizeof(wn), unsafe.Alignof(w) == unsafe.Alignof(wn),
+		unsafe.Offsetof(w.Base) == unsafe.Offsetof(wn.Base), unsafe.Offsetof(w.extra) == unsafe.Offsetof(wn.extra),
+		unsafe.Offsetof(w.more) == unsafe.Offsetof(wn.more))
+	println("promoted:", unsafe.Offsetof(w.id), unsafe.Offsetof(w.name), unsafe.Offsetof(w.ok),
+		unsafe.Offsetof(w.id) == unsafe.Offsetof(wn.Base)+unsafe.Offsetof(wn.Base.id),
+		unsafe.Offsetof(w.name) == unsafe.Offsetof(wn.Base)+unsafe.Offsetof(wn.Base.name))
+
+	var t Tiny
+	var tn TinyNamed
+	println("Tiny:", unsafe.Sizeof(t), unsafe.Sizeof(t) == unsafe.Sizeof(tn), unsafe.Offsetof(t.Base) == unsafe.Offsetof(tn.Base))
+	var p Ptrs
+	var pn PtrsNamed
+	println("Ptrs:", unsafe.Sizeof(p), unsafe.Sizeof(p) == unsafe.Sizeof(pn), unsafe.Offsetof(p.Base) == unsafe.Offsetof(pn.Base), unsafe.Offsetof(p.n) == unsafe.Offsetof(pn.n))
+	var pk Packed
+	var pkn PackedNamed
+	println("Packed:", unsafe.Sizeof(pk), unsafe.Sizeof(pk) == unsafe.Sizeof(pkn), unsafe.Offsetof(pk.Leaf) == unsafe.Offsetof(pkn.Leaf), unsafe.Offsetof(pk.z) == unsafe.Offsetof(pkn.z))
+	var top Top
+	println("Top:", unsafe.Sizeof(top), unsafe.Offsetof(top.Mid), unsafe.Offsetof(top.t), unsafe.Offsetof(top.v), unsafe.Offsetof(top.w), unsafe.Offsetof(top.m))
+	var leaf Leaf
+	println("a field of a struct inside one is the offset in that one:", unsafe.Offsetof(top.Mid.Leaf), unsafe.Offsetof(leaf.w))
+	println("an embedded type is a type of the language too:", unsafe.Sizeof(Num{}))
+}
+
+// What a promoted field of an embedded struct does with memory: a dynamic
+// array and a map that the embedded struct holds are grown through the outer
+// one, and the tracking allocator sees all of it freed.
+type Stack struct {
+	items [dynamic]int
+	index map[string]int
+}
+
+type Service struct {
+	Stack
+	name string
+}
+
+type Registry struct {
+	*Service
+	hits int
+}
+
+func memory() {
+	track := mem.NewTracking(mem.Heap(), false)
+	saved := context.allocator
+	context.allocator = track.Allocator()
+	s := Service{name: "svc"}
+	for i := 0; i < 20; i++ {
+		s.items = append(s.items, i*i)
+	}
+	s.index = make(map[string]int)
+	s.index["a"] = 1
+	s.index["b"] = 2
+	s.Stack.index["c"] = 3
+	println("grown through a promoted field:", len(s.items), cap(s.items) >= 20, s.items[19], len(s.index), s.index["c"])
+	r := Registry{Service: &s, hits: 1}
+	r.items = append(r.items, 1000)
+	r.index["d"] = 4
+	println("and through a pointer:", len(s.items), s.items[20], len(s.index), r.hits, r.name)
+	println("blocks held:", track.Live() > 0)
+	free(s.items)
+	free(s.index)
+	context.allocator = saved
+	println("live after free:", track.Live())
+	track.Destroy()
+}
+
+func main() {
+	depth()
+	pointers()
+	shadowed()
+	ambiguous()
+	names()
+	hooks()
+	literals()
+	packages()
+	layout()
+	memory()
+}

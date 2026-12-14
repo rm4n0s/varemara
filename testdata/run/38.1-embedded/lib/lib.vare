@@ -1,0 +1,32 @@
+package lib
+
+// Counter is embedded by the program that imports this package.
+type Counter struct {
+	N    int
+	step int
+}
+
+// New returns a counter with a step.
+func New(step int) Counter { return Counter{step: step} }
+
+// Next returns the number after n.
+func (c *Counter) Next() int { return c.N + c.step }
+
+// inner is not exported: a program reaches its exported fields through
+// Outer and cannot name it.
+type inner struct {
+	X int
+	y int
+}
+
+// Outer embeds a type that is not exported.
+type Outer struct {
+	inner
+	Z int
+}
+
+// NewOuter returns an Outer.
+func NewOuter() Outer { return Outer{inner: inner{X: 1, y: 2}, Z: 3} }
+
+// Y reads the field that only this package can name.
+func (o Outer) Y() int { return o.y }
