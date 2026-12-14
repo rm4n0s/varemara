@@ -3832,3 +3832,59 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** `floatToken` is `floatTokenAfter(0)` after the buffer is cleared, and `complexTokens` reads the real part, then the sign and the imaginary part, with `floatTokenAfter(n)`, which keeps the first `n` bytes of the buffer; the two parts it returns are views of that one buffer, which `scanComplex` hands to `convertFloat` before anything is read again. No string is copied and no memory is taken. The failure is the tag `BadComplex` of `Fscan`, `Fscanln` and `Fscanf` (as `BadBool` is for `syntax error scanning boolean`), with the metadata `scanned`; `Sscan`, `Sscanf` and the others pass it on. The failures of the two parts (`Syntax`, `Range` of `ParseFloat`) are the tags that a float has, with the text of the part (`1e400` of `1e400+1i`) as `num`, as in Go (whose `NumError` has the text of the token).
 
 **If you choose otherwise.** A program that matches the tags of `Fscan` with a `switch` that has no `default` and a case for each now has a case that it does not know: the tag is one more in the `cant` list of the three functions, and in what `varemara cant` prints for every function that passes the error of one of them on. The release notes of 0.6.5 say so.
+
+## 322. Duplicate complex cases are refused where Go accepts them (2026-12-14, M39 review)
+
+**The question.** The review sees again what question 315 records: `case 2i` and `case complex(0, 2)` in one switch are `duplicate case` here, and Go builds the program and takes the first case (`gc` looks for duplicates of integers, floats and strings only).
+
+**What I chose.** Meanwhile nothing changed: the diagnostic stays, as in 315. A program that Go accepts and Varemara refuses has a case that can never be reached; the owner has not asked for the two to be the same here.
+
+**If you choose otherwise.** As in 315: `caseValues` in `internal/types/stmt.go` leaves out a constant of a complex type from the table `seen`, and a test of `internal/types` says that the program is accepted.
+
+## 323. `real`, `imag` and `complex` on the values of a type parameter are accepted (2026-12-14, M39 review)
+
+**The question.** Go's checker needs `applyTypeFunc` for `real(x)` with `x` of a type parameter whose type set is complex numbers, and for `complex(a, b)` with two parameters of a type parameter of floats. Varemara checks a generic function once for each set of type arguments (question 312), so the argument of the three functions is never a type parameter, and `func Re[T complex64 | complex128](x T) ...` with `real(x)` is accepted for each of its instances, also where Go reports that the result type depends on `T` or that a type of the set has no such function.
+
+**What I chose.** Kept: a generic function is as good as its instances, which is how the whole checker of generics works (SPEC P31). A program that Go accepts is accepted; a few that Go refuses are accepted when every instance is fine.
+
+**If you choose otherwise.** Port `applyTypeFunc` and the cases of `src/internal/types/testdata/check/typeparams.go` that name `real`, `imag` and `complex`; the checker then needs the type set of a parameter while it checks the body of a generic function that has not been instantiated, which it does not do for anything else.
+
+## 324. The stack frame of code with many complex operations (2026-12-14, M39 review)
+
+**The question.** Every complex operation makes its own temporary (`makeComplex` declares a new local with the struct for it) and none is used again. A statement such as `z = z*w + z/w - w` takes about 64 bytes of frame; a function of 2000 such statements has a frame of about 128 KB with the native backend and with gcc at `-O0`, and the optimizers (`-release`) fold them to registers. A program of that size is generated code, not what a person writes, and the default stack of a thread is larger, but a recursive function with a long body of complex code would grow its frame by that much for each call.
+
+**What I chose.** Left as it is: the step is about the values, not about frames, and a correct program that is large needs 128 KB at the worst. Nothing is lost except stack.
+
+**If you choose otherwise.** Propose: `makeComplex` takes a temporary of a pool of the function, one for each complex type, that a statement gives back when it ends (the statement `z = z*w + z/w - w` then needs three, not about ten), The golden files of the dumps in `internal/lower` change (the names `z_1`, `z_2` shift). Measure first with `-fstack-usage` and the native backend's frame size.
+
+## 325. No limit on the length of a numeric literal (2026-12-14, M39 review)
+
+**The question.** A literal of 3,000,000 digits, `999...9i`, takes 16 s and about 85 MB to refuse with `go/constant`'s arbitrary precision (the value is an integer of 10 million bits that has to be a `complex128`); Go's compiler refuses it in 0.08 s with `excessively long constant`. Plain integer and float literals behave the same here, so this is older than M39.
+
+**What I chose.** No limit, no change of the lexer: the program is a mistake of nobody's, and the compiler ends with a diagnostic in the end. The time is the cost of `go/constant`.
+
+**If you choose otherwise.** Propose a limit in the lexer, as Go's compiler has one (`excessively long constant`; take its number from `reference/go/src/cmd/compile`): a diagnostic at the literal, a test in `testdata/errors`, and a line in the spec's lexical section. It is one comparison of `len(lit)` in `scanNumber`.
+
+## 326. `BadComplex` reaches every caller of `Fscan` and `Sscan` (2026-12-14, M39 review)
+
+**The question.** Question 321 adds the tag `BadComplex` to `Fscan`, `Fscanln` and `Fscanf`. A tag in the `cant` list of a function is in the list of every function that passes the error on, so `varemara cant` prints one name more for each of them, and a `cant.lock` that holds such a tree no longer matches (`varemara test` says so with `FAIL`, SPEC §26.10).
+
+**What I chose.** Kept; the release notes of 0.6.5 say it. The tags of the scanning functions are named after the failure of Go's text (`BadBool`), and `syntax error scanning complex number` needs its own.
+
+**If you choose otherwise.** The failure takes the tag of an existing one (for example the one that a float has) in `std/fmt/scan.vare`, and the entries of `cant.lock` that were written with the new tag are written again; the only programs that change are the ones that match `BadComplex`.
+
+## 327. A value that is no pointer put in an interface that lives longer than its function (2026-12-14, M39 review; older than M39)
+
+**The question.** The review stores a complex number, from a function, in a package-level `[4]any`: the interface holds the address of a local of the function, and it reads garbage when the function has returned. SPEC §5.1 (P29) says that the value of an interface that is no pointer lives where the compiler put it, and the checker has a diagnostic for `return` of such an interface only; a store into a variable that outlives the function, a field of a pointer or a channel has none. The same happens with an `int` or a `string` in an interface, so complex numbers are no new case.
+
+**What I chose.** Nothing in M39: the case is not about complex numbers, and a change of the escape rules is a step of its own (SPEC §5.1). A test program for the number of the kind is not written, since it would have undefined behaviour (SPEC §7.1).
+
+**If you choose otherwise.** The checker extends the diagnostic of `return` to an assignment whose left side is a package-level variable, a field reached through a pointer, a map element or a send on a channel, when the right side is a value that was put in an interface in the function; or the compiler puts such a value in the heap through the allocator, which the spec does not do. Either is a change of §5.1.
+
+## 328. `math.Log(5e-324)` differs from Go on amd64 (2026-12-14, M39 review)
+
+**The question.** On a real Go for amd64, `math.Log(5e-324)` is -709.09 (an assembly routine gives it); Go's own Go code of `math/log.go`, which every other processor runs, gives -744.44, the right value. `cmplx.Log`, `Log10`, `Acos`, `Acosh`, `Asin` and the others that take the logarithm of a part that is 5e-324 therefore differ here from what the installed Go prints on this machine, and equal what Go prints on arm64.
+
+**What I chose.** Varemara follows Go's Go code, as `internal/mathcompat` does for the package `math` (the bits of the functions are those of the Go code, not of the assembly): the answer is the same on every processor, and a program run by the installed Go on amd64 can differ. `testdata/run/39.3-cmplx-bits` does ask for them with 5e-324 as a part; its golden output comes from Go's Go code of `math` and `math/cmplx` (`internal/mathcompat`, `internal/complexcompat`), so it holds on every machine and is no print of the installed Go.
+
+**If you choose otherwise.** A flag of the compiler or a build tag that makes `math.Log` the amd64 routine of Go (a port of `log_amd64.s` with the polynomial that it uses); the golden files of `math/cmplx` then depend on the processor, which SPEC §17 does not want.
