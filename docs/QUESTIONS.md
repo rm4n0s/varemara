@@ -4242,3 +4242,27 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 **What I chose.** `MapKeys` copies the bytes of the keys into the block that it makes for the slice (one block still: the `Value`s first, then the keys, at their alignment), so `free(keys, a)` is what it was and the keys outlive a growth of the map (`TestMapKeysAreCopies`, with an allocator that wipes what it takes back, fails with the views). A string key shares its text with the map, as a copy of a string does. `MapIter.Key` and `Value` read the entry again at every call (`MapCurrent`) and `MapIndex` gives a view of the value, as the documents say: a map entry that a `Value` looks at is good until the map changes. A copy for each of them needs a block each, and Go's `MapIndex` copies (no collector here to keep it).
 
 **If you choose otherwise.** `MapIndex` could copy into the scratch memory of `context.temp` (a block that is never freed one by one), and `MapIter.Key` into the iterator.
+
+## 373. A Value that outlives its function (2026-12-14, M40 review, finding 13)
+
+**The question.** `func f() reflect.Value { x := 3; return reflect.ValueOf(x) }`: the `Value` of a variable that is no pointer looks at the address of the variable (`ValueOf(x any)` holds the address of the copy that the conversion made, SPEC §5.1), which is gone when `f` returns. Nothing says so: the `Value` reads the stack.
+
+**What I chose.** Nothing in the code: a `Value` is a view that owns nothing and is good as long as what it looks at is (the documents say so, GUIDE section 13, "A `Value` is a view of a value"), as an `any` that holds the address of a local variable is, which the language has everywhere (§5.1) and no diagnostic finds. A check of the escape of a `Value` would be a check of every function that returns a type with a pointer in it.
+
+**If you choose otherwise.** `ValueOf` of a value that is no pointer could copy it into the allocator (a `Value` that owns, and `Free`), which makes every `ValueOf` a block to give back; or the checker could warn when a function returns the result of `reflect.ValueOf` of a local variable.
+
+## 374. `quick.Check` refuses a function that can fail (2026-12-14, M40 review, finding 13)
+
+**The question.** `quick.Check(f, nil)` with `f` a function that can fail (`func(x int) bool cant E`) is a `SetupError` "argument is not a function": `functionAndType` takes the kind `reflect.Func` only, and a function that can fail has the kind `reflect.CantFunc`. `Call` of it works and returns the error of the callee.
+
+**What I chose.** It stays: Go's `quick.Check` has no such function, the port keeps Go's contract (a property is a function from values to a bool), and what a failing property should mean (the property is false? the check fails with the callee's error?) is a decision of the library. The test of the port says that the message is "argument is not a function".
+
+**If you choose otherwise.** `Check` could accept `CantFunc` and report the error of the call as a `CheckError` with the error in its metadata; the same for `CheckEqual`.
+
+## 375. `Value.Equal` of two errors compares the pointers (2026-12-14, M40 review, finding 13)
+
+**The question.** `Type.Comparable` is false for an `error` (an error is compared to `nil` only, SPEC §5), but `reflect.ValueOf(w1).Equal(reflect.ValueOf(w2))` for two structs that hold the same error compares the pointers of the errors and gives true; Go has no such value.
+
+**What I chose.** It stays: `Equal` reads the pointer that an error is (`DeepEqual` documents the same: "an error, a tag and a place by the pointer that they are"), and `Value.Comparable`, which says whether `Equal` may be asked, is what a program checks first, as in Go (`Equal` of a value that is not comparable is a panic there: `Comparable` is the question). That `Equal` does not panic where `Comparable` is false is the difference.
+
+**If you choose otherwise.** `Equal` could panic ("reflect.Value.Equal: values of type error are not comparable") for the kinds that `Comparable` refuses.
