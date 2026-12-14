@@ -70,6 +70,10 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	lock := fs.Lookup("no-lock").Value.String() != "true" && fs.Lookup("run").Value.String() == ""
 
 	dir := fs.Arg(0)
+	if dir == "" {
+		// No argument is the package of the current directory, as in a build.
+		dir = "."
+	}
 	if root, ok := strings.CutSuffix(filepath.ToSlash(dir), "..."); ok && (root == "" || strings.HasSuffix(root, "/")) {
 		// Benchmarks are measured one package after the other, and what
 		// they print is what the call is for.

@@ -525,6 +525,38 @@ func TestTestLock(t *testing.T) {
 		}
 	})
 
+	// No directory is the package of the current directory, as "." is.
+	for _, tt := range []struct {
+		name, from string
+		wantCode   int
+		wantParts  []string
+	}{
+		{"no directory, a lock that fits", "37.5-lock", 0, []string{"PASS\nok  \t"}},
+		{"no directory, a lock that changed", "37.5-lock-changed", 1, []string{"cant.lock: the tree of Pay changed\n", "FAIL\nFAIL\t"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			needCC(t, []string{"test"})
+			dir := t.TempDir()
+			copyDir(t, vtestData+tt.from, dir)
+			t.Chdir(dir)
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"test"}, &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d; stdout:\n%sstderr:\n%s", code, tt.wantCode, stdout.String(), stderr.String())
+			}
+			for _, part := range tt.wantParts {
+				if !strings.Contains(stdout.String(), part) {
+					t.Errorf("stdout:\n%swant it to contain:\n%s", stdout.String(), part)
+				}
+			}
+			if tt.wantCode == 1 {
+				if _, path, ok := strings.Cut(stdout.String(), "FAIL\nFAIL\t"); !ok || strings.TrimSpace(path) == "" {
+					t.Errorf("the line FAIL has no path: %q", stdout.String())
+				}
+			}
+		})
+	}
+
 	t.Run("a lock that cannot be read", func(t *testing.T) {
 		needCC(t, []string{"test"})
 		dir := t.TempDir()
