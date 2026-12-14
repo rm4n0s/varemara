@@ -709,6 +709,25 @@ TagList    = Name { "," Name } .
 - `cant` is part of a function type: `func() cant` and `func()` are different types.
 - Every function has a hidden first parameter, the context (§11.1), except a function with `//vare:export` or `//vare:extern`.
 
+**`init`** (O35) is Go's:
+
+```go
+var table [256]uint32
+
+func init() {
+	for i := range table {
+		table[i] = crcOf(uint32(i))
+	}
+}
+```
+
+- A function `init` has no parameters, no results, no type parameters and no `cant`, and it has a body: an error that it meets is handled in it, and a panic ends the program. It may have `grows`, like any function; an outcome of it is named `init.Name`, also where a route of one step is expected (§8.6).
+- A package may have several, also in one file. The program cannot call one or name it: the name is declared nowhere, and no other declaration of a package and no import has it (`cannot declare init - must be func`). A local variable, a field and a method may. `//vare:export`, `//vare:extern` and `//vare:caller` are diagnostics on it: the start of the program calls it and nothing else does.
+- They run when the variables of their package have their values (§16.5): the files in the order of their names, the functions of a file from top to bottom, and a package after the packages that it imports. So the functions `init` of a package run right behind its own variables, and before the variables of a package that imports it. `import _ "path"` imports a package for what its `init` does.
+- A package of the program has its `init` functions in it, whether anything else of it is used or not. A freestanding program runs them in `vr_init()` (§13.1).
+- Each starts with the context that `main` starts with, as a function that is called does (§11.1): what it assigns to the context ends when it returns.
+- In a route each is the step `init` (§8.1).
+
 ## 7. Statements and expressions
 
 Go's, with these differences.
@@ -755,7 +774,7 @@ The name of a step is, as in both libraries:
 - `Outer.func1` for a function literal,
 - no package name.
 
-`main` is a step like any other, and so is `init`, which runs while the variables of a package get their values; §8.5 says why they are not seen in the route of an error. No steps are:
+`main` is a step like any other, and so is `init`: the step under which the variables of a package get their values, and the step of each function `init` (§6); §8.5 says why they are not seen in the route of an error. No steps are:
 - the functions of the package `runtime`: what the runtime calls back into the program (a method of an allocator of the program) stands directly below the function that asked the runtime;
 - a function of C or of assembly (§14.1);
 - the small functions that the compiler writes around others: for a method behind an interface, for a function or a method used as a value, to compare and to hash a type.
@@ -821,7 +840,7 @@ Step     = Name | TypeName "." Name .
 
 - A route literal has the type `route`. `route` is a string type: `string(r)` and `route(s)` convert without a check, and a route is measured, indexed, sliced and compared as a string is. A string constant is no route by itself, `err.HasRoute("a->b")` is a diagnostic: the conversion `route("a->b")` says that nothing checks it.
 - With at least one `->` it is recognized by the parser, and is a constant: its text is its steps joined by `->`, then `.` and the tag, as an error has it.
-- **The names of a route literal** are those of §8.1, without a package: a function, `Type.Method`, and `Outer.func1` for a function literal (numbered in the order of the source, the literals inside others included). They are looked up in the package and in every package that it imports, also through other packages, and need not be exported there: a route shows what ran, and what it shows can be named. A name that several packages have stands for all of them. The last step may end with one of its tags: `Func.Tag`, `Type.Method.Tag`, `Outer.func1.Tag`. A step is never an interface method: the step is the method of the type behind the interface. The function literal of a method is three names, `Type.Method.func1`, in any step; after it the last step may have the tag of the literal.
+- **The names of a route literal** are those of §8.1, without a package: a function, `init` among them (§6), `Type.Method`, and `Outer.func1` for a function literal (numbered in the order of the source, the literals inside others included). They are looked up in the package and in every package that it imports, also through other packages, and need not be exported there: a route shows what ran, and what it shows can be named. A name that several packages have stands for all of them. The last step may end with one of its tags: `Func.Tag`, `Type.Method.Tag`, `Outer.func1.Tag`. A step is never an interface method: the step is the method of the type behind the interface. The function literal of a method is three names, `Type.Method.func1`, in any step; after it the last step may have the tag of the literal.
 - **Where a `route` is expected**, an expression that names one function, method or tag is a route of one step: `err.HasRoute(Save)`, `err.HasRoute(repo.UserRepo.Save)`, `var r route = UserRepo.Save.UserAlreadyExists`, an argument for a parameter of the type `route`, a case of a switch on an error. The package that qualifies the name is not a part of the route. This holds for names that could not stand there as values: a generic function, a method with a pointer receiver. A variable with the name of a function is the variable.
 - A route of one step, where a route is expected (`err.HasRoute(sha256.Digest.UnmarshalBinary.InvalidSize)`), is an expression with the names of that place in the source, and may name the type by an alias. The step has the name that the type was declared with. In a literal with an arrow that name is written.
 - **The compiler checks a route literal.** Every name must exist. Every `A->B` must be possible: `A` calls `B`, can call it through an interface or a function value, uses `B` as a function value (which a function that is not a step, such as `thread.Start`, may then call), or `A` calls `here()` and `B` is called in a `resume` block. A route that the program can never take is a compile error; the check never rejects a route that the program can take.
@@ -1055,7 +1074,7 @@ An assignment to a field holds for the rest of the function and for everything i
 - `context` alone is not a value: it is not assigned, passed, stored or compared. Only its fields are read and assigned, and a field has no address (`&context.allocator` is a diagnostic): a pointer to it would outlive the function whose context it is.
 - A function literal is a function of its own. It has the context of whoever calls it, not of the function it is written in, and what it assigns ends when it returns.
 - A default value of a parameter is evaluated by the caller (§6), so `a mem.Allocator = context.allocator` is the allocator of the caller.
-- The variables of the packages get their values with the context that `main` starts with.
+- The variables of the packages get their values with the context that `main` starts with, and so do the functions `init`: what one assigns to the context ends when it returns (§6).
 
 At the start of `main`, `context.allocator` is the heap of the runtime, safe for several threads, and `context.temp` is an arena of the main thread. A thread started with `thread.Start` has the context of that call, with a temporary arena of its own.
 
@@ -1235,7 +1254,7 @@ A channel with size 0 hands a value over directly, as Go's unbuffered channel: `
 ### 13.1 What changes
 - The program calls nothing of a C library, with either backend. The runtime is Varemara (§16.6) and has its own `memcpy`, `memset` and `memmove`, which C compilers call by themselves.
 - Packages that need an operating system cannot be imported: `os`, `time`, `cancel`, `log`, `flag`, `path/filepath`, `net`, `net/textproto`, `mime`, `mime/multipart`, `testing` and `c`, and every package of a program with `//vare:hosted` (§4.5). The diagnostic is `package os is not available for freestanding`. Of other packages the parts that need one are not there: `mem.Heap`, `mem.Pages`, `mem.PageSize` and `mem.NewLocked`, and what `fmt` prints to the standard output or reads from the standard input. `fmt.Sprintf`, `Fprintf` to a writer, and the allocators over a buffer work. `print` and `println` are a mistake, since there is no standard error output.
-- There is no `main` and no start-up code: the program is entered through its exported functions. The boot code calls `vr_init()` first, a function of the runtime that gives the variables of the packages the values that are worked out. A constant, a table of constants and the address of a variable are there without it.
+- There is no `main` and no start-up code: the program is entered through its exported functions. The boot code calls `vr_init()` first, a function of the runtime that gives the variables of the packages the values that are worked out and runs their functions `init` (§6). A constant, a table of constants and the address of a variable are there without it.
 - The build writes an object file (`.o`), which the kernel's own link step and linker script put in place. With `-entry <name>` and `-base <address>` the native backend writes a static executable itself. A section of an assembly file whose name starts with `.boot` then stands in front of all code, at the start of the executable's first segment of code, where a boot loader looks for its mark. A section whose name starts with `.note.` holds notes of ELF, and the executable has a segment that points at them: `.note.pvh` says where an emulator enters a kernel (`examples/kernel`).
 - Its functions of C and `.c` files are built and linked by whoever links the object file: a `.c` file, a `//vare:link` and a `//vare:include` in a package are a mistake. Assembly files (§14.3) are a part of the program.
 - The program supplies the layer to the system (§16.6), as exported functions, in assembly, or in C that is linked later: then it declares the function with `//vare:extern`. Which of them it needs is known when it is built, and one that is missing is a diagnostic: `freestanding: thread or sync is used but vr_os_thread_start is not supplied`. A program that starts a thread needs `vr_os_cond_wait` and `vr_os_cond_broadcast` too, for the mutex of the tree that `thread.Start` grows its leaf on (§17.5), unless it is built with `-no-fate`.
@@ -1559,7 +1578,7 @@ A program does the same with both (§7.1). The C backend is built first. From th
 - One C file per program, C11, with `#line` directives so that a debugger and the sanitizers show Varemara lines.
 - Names are `package_Name` and `package_Type_Method`, with the import path of the package written as a name of C: `__` for every `/`, `_` for any other character that C does not allow, and `_` in front of a path that starts with a digit (`_8ball_Roll`). Names of the runtime's own types start with `vr_`.
 - A copy of a generic function (§5.3) has the symbol of the function, then `__` and each type argument in words: `main_Map__int__string`, `seq_Index__ptr_main_Point`, `main_Index__array2_byte` (`ptr_`, `slice_`, `dynamic_`, `array<n>_` and `map_<key>_<value>` before the name of the type, which has its package for a type with a name). A type argument that cannot be written so (a function type, a struct without a name), a symbol of more than 200 characters and one that another copy has get a hash of the type arguments instead: `main_Kind__h9f3c...`. A copy of a generic type has its symbol the same way, `main_Stack__int`, and a type argument that is such a copy is written with its own type arguments (`main_Cell__ptr_main_Cell__bool`); a method of the copy has the symbol of the type, `_` and its name: `main_Stack__int_Push`.
-- A program has the functions that its start reaches, and no others. The start is the values of the variables of every package, all of them, in the order of the imports, and the function `main`. From there a function is reached when a reached function names it: in a call, as a value, in a default value, in a deferred call, in a function literal. A copy of a generic function, a generic type and each of its methods is reached the same way. A method is reached through an interface too: by the Itab (§21) of its type and an interface type that has the method, which exists where a value of the type goes into that interface, and for every type that some interface holds and every interface type that a value is asserted to when the program runs. A function that nothing reaches is checked like every other and is not compiled: it takes no time of the build and no room in the program. This holds for both backends, because it is done in the lowered form.
+- A program has the functions that its start reaches, and no others. The start is the values of the variables of every package, all of them, and its functions `init` (§6), in the order of the imports, and the function `main`. From there a function is reached when a reached function names it: in a call, as a value, in a default value, in a deferred call, in a function literal. A copy of a generic function, a generic type and each of its methods is reached the same way. A method is reached through an interface too: by the Itab (§21) of its type and an interface type that has the method, which exists where a value of the type goes into that interface, and for every type that some interface holds and every interface type that a value is asserted to when the program runs. A function that nothing reaches is checked like every other and is not compiled: it takes no time of the build and no room in the program. This holds for both backends, because it is done in the lowered form.
   - The functions stand in the order of the source: the packages in the order of the imports, and after the declared functions the ones that the compiler made, in the order made.
   - While the language is not complete, a piece of it that the compiler cannot lower yet is reported only where the program reaches it.
   - A program has the variables of its packages that it reaches, the same way, and no others. A variable is reached when the code of a reached function names it, to read it, to write it or to take its address; the code that gives the variables their values when the program starts is such code, so a variable whose value is worked out then is always there, and what its value calls always runs. A variable whose address stands in the start value of a reached variable that is data (below) is reached too, and with a variable comes the hidden array behind a slice literal of its value and the bytes of the strings in it. A variable that is data and that nothing reaches is not in the program: a program that asks `unicode.IsDigit` has one table of the several hundred of that package, and is 10 KB larger than one that prints a number, not 225 KB. Nothing that a program can see changes by this: such a variable was never read or written, and a variable has no name for C or assembly (only a function has, §13). A piece of a program without a start keeps every variable.
@@ -1980,7 +1999,7 @@ Calls:
   - A clone is one block of its allocator: the allocator, then a struct of the same form as the one `env` pointed to, then the copies of the variables, each at a multiple of its alignment; the pointers of the new struct point to the copies, and the addresses of the structs of the literals inside are copied as they are. The first word of the struct of a clone, the address of the list, has its lowest bit set: that is how `free` tells a clone, whose block it gives back to the allocator in front of the struct, from a value whose struct is a variable of a function. The code of a function never reads that word.
   - A method value `x.m` has the receiver in a hidden variable of the function that makes it, and `env` points to a struct of the same form with that one variable. The code is a function that the compiler writes once for the method: it reads the receiver behind `env` and calls the method; for an interface it reads the function from the `Itab` then.
   - `T.m` is a function that the compiler writes: it drops `env` and calls the method with its first argument.
-  - The function of a literal has the symbol `<package>_<Outer>_func<n>` and the name `Outer.func<n>` (§8.1), numbered from 1 in the order of the source within the declaration of the outermost function, the literals inside literals included. A literal in the value of a variable of a package belongs to `init`: `init.func1`.
+  - The function of a literal has the symbol `<package>_<Outer>_func<n>` and the name `Outer.func<n>` (§8.1), numbered from 1 in the order of the source within the declaration of the outermost function, the literals inside literals included. A literal in the value of a variable of a package belongs to `init`: `init.func1`; the literals in the functions `init` of the package are numbered on from those, in the order of the functions, and are `init.func<n>` too. A function `init` itself has the symbol `<package>_init_<n>`, numbered from 1 in the order in which the package's run (`<package>_init` is the function that gives the variables their values), and the name `init`.
 - A cant function returns its `error`, nil when it did what it was asked; its results are written through pointers given as its last parameters, also a single one, and only when it does not fail. A function with more than one result writes all of them through such pointers. The caller that takes the error as a value makes the places of the results zero before the call.
 - A method called through an interface gets `data` as its receiver. The function in the `Itab` is one that the compiler writes for the method: it gives the method the pointer, or the value that the pointer points to for a method with a value receiver, and passes the other parameters on. So the same function serves the type and the pointer to it. It has the shape of the method of the interface. Where that one has `cant` and the method of the type has none (§6), it is a second function: it takes a pointer for every result, as a cant function does, calls the method, stores its results through the pointers and returns a nil error. It is no step of a route, as the other functions of an `Itab` are none.
 - A value that is one pointer is the `data` word of an interface as it is: a pointer, `unsafe.Pointer`, a map, an `error`, a `tag`, a `place` (the kinds 16, 17, 22, 25, 26 and 28). For every other kind `data` is the address of a copy of the value (P29).
@@ -2598,19 +2617,9 @@ The owner asked for these on 2026-12-12. They change P14, which had left two of 
 Built (step 37.1): the rules are in §4.4.
 
 ### 24.2 `init`
-```go
-var table [256]uint32
-
-func init() {
-	for i := range table {
-		table[i] = crcOf(uint32(i))
-	}
-}
-```
-- A function `init` has no parameters, no results and no `cant`. A package may have several, also in one file. The program cannot call one or name it.
-- They run when the variables of their package have their values (§16.5): the files in the order of their names, the functions of a file from top to bottom, and a package after the packages that it imports.
-- `init` is a step of a route (§8.1). A panic in one ends the program.
-- A freestanding program runs them in `vr_init()` (§13.1), a library when it is loaded (§23.3). In the safety profile an `init` is a start function (§22.8).
+Built (step 37.2): the rules are in §6, §8.1 and §13.1. Two rules wait for what they stand on, which comes in later steps:
+- A library runs them when it is loaded (§23.3).
+- In the safety profile an `init` is a start function (§22.8).
 
 ### 24.3 Embedding
 ```go

@@ -1,0 +1,7 @@
+package main
+
+func init() { println("main: a.vare, the first init, the variable of b.vare is", fromB > 0) }
+
+var fromA = trace("main: the variable of a.vare")
+
+func init() { println("main: a.vare, the second init", fromA > 0) }

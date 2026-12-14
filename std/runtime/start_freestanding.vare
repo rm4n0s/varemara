@@ -3,13 +3,14 @@ package runtime
 // The start of a program without an operating system (SPEC §13.1) is the
 // program's own: its boot code, and then the functions that it exports.
 
-// runMain gives the variables of every package of the program their values,
-// in the order of the imports. The compiler writes its body.
+// runMain gives the variables of every package of the program their values
+// and runs their functions init, package by package in the order
+// of the imports (SPEC §24.2). The compiler writes its body.
 func runMain() {}
 
 // initPackages is what the boot code calls first when a variable of a package
-// has a value that is worked out: vr_init(), as a function of C. A constant, a
-// table of constants and the address of a variable are in the program from
-// the start and need no call.
+// has a value that is worked out, or a package has a function init: vr_init(),
+// as a function of C. A constant, a table of constants and the address of a
+// variable are in the program from the start and need no call.
 //vare:export vr_init
 func initPackages() { runMain() }

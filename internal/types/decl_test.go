@@ -306,7 +306,10 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"outcome listed twice", "func f() grows A, A { grow A() }", []string{"a.vare:3:19: A is listed twice after grows"}},
 		{"undefined parameter type", "func f(a T) {}", []string{"a.vare:3:10: undefined: T"}},
 
-		{"init function", "func init() {}", []string{"a.vare:3:6: a function cannot be named init: init functions are not part of the language (SPEC P14)"}},
+		{"init functions", "func init() {}\nfunc init() {}", nil},
+		{"init with a parameter", "func init(n int) {}", []string{"a.vare:3:6: func init must have no arguments and no return values"}},
+		{"init is called", "func init() {}\nfunc f() { init() }", []string{"a.vare:4:12: undefined: init"}},
+		{"init variable", "var init int", []string{"a.vare:3:5: cannot declare init - must be func"}},
 
 		// What comes in later steps.
 		{"import", "import \"fmt\"", []string{"a.vare:3:8: package fmt not found"}},

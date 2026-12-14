@@ -13,7 +13,7 @@ type Program struct {
 	Globals []*Global // the variables of the packages and the constant values with an address
 	Funcs   []*Func   // every function that the start of the program reaches (SPEC §16.5), in the order of the source; of a piece without a start, every function
 	Data    []*Data   // constant bytes, each content once
-	Inits   []*Func   // the functions that give the variables of a package their values, in the order to call them
+	Inits   []*Func   // what the start calls, in this order: for each package the function that gives its variables their values, then its functions init
 
 	// Start is the function rt0 of the runtime, which the entry of the
 	// program calls with a zero context, the number of arguments and

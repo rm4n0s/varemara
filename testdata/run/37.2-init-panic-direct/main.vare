@@ -1,0 +1,18 @@
+// A panic in an init: the second of two, after the first has run. main and
+// what is deferred do not run.
+package main
+
+var table []int
+
+func init() {
+	println("the first init")
+}
+
+func init() {
+	defer println("not reached")
+	println("the second init", table[3])
+}
+
+func main() {
+	println("not reached")
+}

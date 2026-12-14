@@ -102,6 +102,7 @@ type Package struct {
 	branches bool         // a function of it calls branch (SPEC §8.3)
 	links    []CDirective // //vare:link (SPEC §14.2)
 	includes []CDirective // //vare:include (SPEC §14.5)
+	inits    []*Func      // its functions init, in the order of the source (SPEC §6)
 }
 
 // NewPackage returns a package with an empty scope.

@@ -1,0 +1,46 @@
+// A function init (SPEC §6) has no parameters, no results and no cant, and the
+// program cannot call it or name it. No other declaration of a package has the
+// name.
+package main
+
+import init "mem" // ERROR "cannot import package as init - init must be a func"
+
+type T struct{ init int }
+
+type U int
+
+func (u U) init() {}
+
+func init() {}
+
+func init() {
+	init := 1
+	println(init, T{init: 2}.init)
+	U(0).init()
+}
+
+func init(n int) {} // ERROR "func init must have no arguments and no return values"
+
+func init() int { return 1 } // ERROR "func init must have no arguments and no return values"
+
+func init() cant {} // ERROR "func init cannot have cant: what fails in it is handled in it"
+
+func init[E any]() {} // ERROR "func init must have no type parameters"
+
+func init() // ERROR "func init must have a body"
+
+//vare:export started
+func init() {} // ERROR "func init cannot have //vare:export"
+
+func main() {
+	init()                    // ERROR "undefined: init"
+	f := init                 // ERROR "undefined: init"
+	defer init()              // ERROR "undefined: init"
+	println(f)
+}
+
+var init int // ERROR "cannot declare init - must be func"
+
+const init = 2 // ERROR "cannot declare init - must be func"
+
+type init struct{} // ERROR "cannot declare init - must be func"

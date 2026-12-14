@@ -10,7 +10,7 @@ type T int
 
 const T = 1 // ERROR "T redeclared in this block (the other declaration is at "
 
-func init() {} // ERROR "a function cannot be named init: init functions are not part of the language (SPEC P14)"
+var init int // ERROR "cannot declare init - must be func"
 
 // As many values as names.
 var b, c = 1    // ERROR "assignment mismatch: 2 variables but 1 value"

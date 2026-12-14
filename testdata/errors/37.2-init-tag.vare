@@ -1,0 +1,17 @@
+// A function init has no tags: a route that ends at init names none (SPEC
+// §8.6).
+package main
+
+func load() cant NoFile { fail NoFile("no file") }
+
+func init() {
+	_ = load()
+}
+
+var tag = init->load.Missing // ERROR "load has no tag Missing"
+
+var none = load->init.Missing // ERROR "init has no tag Missing: it has no tags of its own"
+
+func main() {
+	println(tag, none)
+}

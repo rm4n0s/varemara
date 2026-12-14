@@ -1,0 +1,50 @@
+// The functions init (SPEC §6): they run when the variables of their package
+// have their values, the files in the order of their names, the functions of
+// a file from top to bottom, and a package after the ones it imports.
+package main
+
+import (
+	"example.com/inits/base"
+	_ "example.com/inits/plugin"
+)
+
+var table [8]uint32
+
+func init() {
+	println("main: main.vare, the table")
+	for i := range table {
+		table[i] = square(uint32(i))
+	}
+}
+
+func square(n uint32) uint32 { return n * n }
+
+// The name is no symbol of the first function init.
+func init_1() int { return 1 }
+
+// A method, a field and a variable of a function may have the name.
+type counter struct{ init int }
+
+func (c *counter) start() { c.init++ }
+
+type machine struct{ on bool }
+
+func (m *machine) init() { m.on = true }
+
+func main() {
+	println("main: main")
+	println("table", table[0], table[3], table[7])
+	for _, name := range base.Names {
+		println("registered", name)
+	}
+	var m machine
+	m.init()
+	c := counter{init: 1}
+	c.start()
+	init := 3
+	println("names", m.on, c.init, init, init_1())
+	println("count", count, "doubled", doubled)
+	errors()
+	outcomes()
+	free(base.Names)
+}

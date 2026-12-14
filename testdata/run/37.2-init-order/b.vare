@@ -1,0 +1,7 @@
+package main
+
+// Files go by name: b.vare is behind a.vare and before main.vare, and its
+// variable has its value before any init of the package runs.
+var fromB = trace("main: the variable of b.vare")
+
+func init() { println("main: b.vare, the init") }

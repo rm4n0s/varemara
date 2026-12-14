@@ -1,0 +1,20 @@
+// A panic in a function that an init calls: the route starts with init.
+package main
+
+var size = 3
+
+func check(n int) {
+	if n > 2 {
+		panic("the table is too large")
+	}
+}
+
+func init() {
+	println("in init", size)
+	check(size)
+	println("not reached")
+}
+
+func main() {
+	println("not reached")
+}

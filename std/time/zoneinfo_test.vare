@@ -25,7 +25,7 @@ import (
 )
 
 // Go has an init function here, which panics when zoneinfo is not nil:
-// "zoneinfo initialized before first LoadLocation". There is no init
+// "zoneinfo initialized before first LoadLocation". The port has no init
 // function, and zoneinfo is a string: this variable is set before the
 // tests run and asks the same of it.
 var ztZoneinfoAtStart = ztCheckZoneinfoAtStart()

@@ -1,0 +1,16 @@
+// Package plugin is imported for what its init does.
+package plugin
+
+import "example.com/inits/base"
+
+var names = count()
+
+func count() int {
+	println("plugin: a variable, base has", len(base.Names))
+	return len(base.Names)
+}
+
+func init() {
+	println("plugin: init after", names)
+	base.Register("plugin")
+}

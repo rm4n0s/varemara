@@ -20,7 +20,7 @@ The whole package: `DB` with its pool of connections, `Conn`, `Tx`, `Stmt`, `Row
 | `func (rs *Rows) Err() error`, `func (r *Row) Err() error` | `Err() cant` | `try rows.Err()`, as `bufio.Scanner.Err` |
 | `ConvertAssign(ctx driver.ScanContext, dest any, src driver.Value) error` | the same; its tags are those of every failing conversion | |
 | `Null[T].V` and the fields of the other `Null` types | the same; `Scan` allocates the string of a `NullString` | |
-| an init function of a driver calls `Register` | the program calls it, or a function of the driver that does | a package has no init |
+| an init function of a driver calls `Register` | the program calls it, or a function of the driver that does | the port was written before `init` functions existed (SPEC §24.2) and stays as it is |
 
 - **A `driver.Value` is a struct** and not an `any` (the reason is in `driver/PORT.md`). A program does not see it, unless it scans into a `*driver.Value`.
 - **`Scan` into an `*any`** stores one block of `context.allocator` that has the value and behind it the bytes of a string or a `[]byte`: an interface only points to what it holds. `FreeAny(v, a)` gives it back.

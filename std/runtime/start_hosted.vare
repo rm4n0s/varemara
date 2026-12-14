@@ -31,8 +31,8 @@ func rt0(c int32, v unsafe.Pointer) {
 }
 
 // runMain gives the variables of every package of the program their
-// values, in the order of the imports, and calls the function main of the
-// package main. The compiler writes its body: no package of the program
+// values and runs its functions init, package by package in the order of the
+// imports, and calls the function main of the package main. The compiler writes its body: no package of the program
 // can be named here.
 func runMain() {}
 

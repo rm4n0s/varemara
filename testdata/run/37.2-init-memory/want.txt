@@ -1,0 +1,8 @@
+first init, live blocks: true 2 2 1
+the error is a block of the allocator of its function: true
+load.NoFile: no file
+first init, kept: 1
+second init, live: 1
+main, live: 1 4
+freed: 0 0 0
+leaks: 0

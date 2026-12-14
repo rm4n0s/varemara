@@ -1464,3 +1464,81 @@ func TestInPlace(t *testing.T) {
 		})
 	}
 }
+
+// TestInitFunctions checks the functions init (SPEC §24.2, §21): the start
+// calls, for each package in the order of the imports, the function that
+// gives its variables their values and then each of its functions init, in
+// the order of the source. A package may have several: each has the symbol
+// <package>_init_<n>, taking the numbers that no declared name has, and the
+// function literals of them are numbered on from those of the variables.
+func TestInitFunctions(t *testing.T) {
+	set := source.NewSet()
+	lib := `package lib
+
+func one() int { return 1 }
+
+var x = func() int { return one() }()
+
+func init() { _ = func() {} }
+
+// The name takes the symbol of the first function init.
+func init_1() {}
+
+func init() {
+	f := func() int { return 2 }
+	_ = f()
+}
+`
+	main := `package main
+
+func two() int { return 2 }
+
+func init() {}
+
+var y = two()
+
+func main() {}
+`
+	pkgs := []lower.Package{
+		{Path: "runtime", Result: checkPackage(t, set, "runtime.vare", smallRuntime)},
+		{Path: "lib", Result: checkPackage(t, set, "lib.vare", lib)},
+		// A package with a function init and nothing that is worked out
+		// at the start still has the function.
+		{Path: "only", Result: checkPackage(t, set, "only.vare", "package only\n\nvar table = [2]int{1, 2}\n\nfunc init() { table[0] = 3 }\n")},
+		{Path: "main", Result: checkPackage(t, set, "main.vare", main)},
+	}
+	var diags source.Diagnostics
+	prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+	if err != nil || diags.Len() != 0 {
+		t.Fatalf("err = %v, %d diagnostics", err, diags.Len())
+	}
+	var order []string
+	for _, f := range prog.Inits {
+		order = append(order, f.Symbol+" "+f.Name)
+	}
+	want := []string{
+		"runtime_init runtime.init",
+		"lib_init lib.init",
+		"lib_init_2 lib.init",
+		"lib_init_3 lib.init",
+		"only_init_1 only.init",
+		"main_init main.init",
+		"main_init_1 main.init",
+	}
+	if strings.Join(order, "\n") != strings.Join(want, "\n") {
+		t.Errorf("the start calls\n%s\nwant\n%s", strings.Join(order, "\n"), strings.Join(want, "\n"))
+	}
+	names := map[string]string{}
+	for _, f := range prog.Funcs {
+		names[f.Symbol] = f.Name
+	}
+	for symbol, name := range map[string]string{
+		"lib_init_func1": "lib.init.func1", // in the value of x
+		"lib_init_func2": "lib.init.func2", // in the first function init
+		"lib_init_func3": "lib.init.func3", // in the second
+	} {
+		if names[symbol] != name {
+			t.Errorf("the function %s is named %q, want %q", symbol, names[symbol], name)
+		}
+	}
+}

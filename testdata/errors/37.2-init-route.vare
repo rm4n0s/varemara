@@ -1,0 +1,22 @@
+// init is a step of a route (SPEC §8.1), and a route literal that has it is
+// checked like any other.
+package main
+
+func load() cant NoFile { fail NoFile("no file") }
+
+func save() {}
+
+func init() {
+	_ = load()
+}
+
+var fine = init->load.NoFile
+
+var called = main->init // ERROR "route: main never calls init"
+
+var calls = init->save // ERROR "route: init never calls save"
+
+func main() {
+	println(fine, called, calls)
+	save()
+}

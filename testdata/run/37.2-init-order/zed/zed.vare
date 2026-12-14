@@ -1,0 +1,16 @@
+// Package zed imports mid, which alpha imports too.
+package zed
+
+import "example.com/order/mid"
+
+// Name is read by main.
+var Name = "zed"
+
+var started = say("zed: the variable, after mid", mid.Name)
+
+func say(what, after string) bool {
+	println(what, after)
+	return true
+}
+
+func init() { println("zed: the init", started) }

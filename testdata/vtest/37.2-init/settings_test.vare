@@ -1,0 +1,20 @@
+package settings
+
+import "testing"
+
+// The functions init of a test file run with those of the package, in the
+// order of the files.
+var inTest int
+
+func init() {
+	inTest = len(names)
+}
+
+func TestInit(t *testing.T) {
+	if len(names) != 2 || inTest != 2 {
+		t.Errorf("the functions init gave %d names, and the test file saw %d", len(names), inTest)
+	}
+	if !tree.HasRoute(init.Loaded) {
+		t.Error("the first init grew nothing")
+	}
+}

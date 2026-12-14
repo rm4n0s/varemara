@@ -165,6 +165,54 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 	}
 }
 
+// freeInit is a freestanding program with functions init, whose variables
+// have their values without a call.
+const freeInit = `package main
+
+var squares [8]int
+
+var calls = 0
+
+func init() {
+	for i := range squares {
+		squares[i] = i * i
+	}
+	calls++
+}
+
+func init() { calls = calls*10 + squares[1] }
+
+//vare:export vr_os_panic
+func onPanic(msg *byte, n uintptr) { halt() }
+
+//vare:extern halt
+func halt()
+
+//vare:export
+func kmain() int32 { return int32(calls*100 + squares[7]) }
+`
+
+// TestFreestandingInit builds a program whose functions init vr_init runs, in
+// their order (SPEC §13.1).
+func TestFreestandingInit(t *testing.T) {
+	nativeOnly(t)
+	dir := asmProgram(t, map[string]string{"main.vare": freeInit})
+	host := `#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+int32_t kmain(void);
+void vr_init(void);
+void halt(void) { exit(7); }
+int main(void) {
+	printf("%d\n", (int)kmain());
+	vr_init();
+	printf("%d\n", (int)kmain());
+	return 0;
+}
+`
+	runFree(t, dir, host, []string{"halt"}, "0\n1149\n", 0)
+}
+
 // freeThreads is a freestanding program that uses threads: mutexes, condition
 // variables, channels and groups, and an allocator that it guards itself.
 const freeThreads = `package main

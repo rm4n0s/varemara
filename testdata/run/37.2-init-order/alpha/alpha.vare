@@ -1,0 +1,17 @@
+// Package alpha has an init and no variable that is worked out: its table is
+// data, and its init is still run.
+package alpha
+
+import "example.com/order/mid"
+
+// Name is read by main.
+var Name = "alpha"
+
+var table = [3]int{1, 2, 3}
+
+func init() {
+	table[1] = len(mid.Name)
+	println("alpha: the init, the table is", table[0], table[1], table[2])
+}
+
+func init() { println("alpha: the second init") }

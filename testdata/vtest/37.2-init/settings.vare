@@ -1,0 +1,24 @@
+// Package settings has functions init, which run before its tests (SPEC §6).
+// An outcome of one is asked for by the route "init.Loaded".
+package settings
+
+import "destiny"
+
+var tree *destiny.Tree
+
+var names [dynamic]string
+
+func init() grows Loaded {
+	tree = destiny.NewTree()
+	context.fate = tree
+	load("first")
+	grow Loaded(names: len(names))
+}
+
+func init() {
+	load("second")
+}
+
+func load(name string) {
+	names = append(names, name)
+}

@@ -1,0 +1,83 @@
+package main
+
+import "destiny"
+
+// The function literals of the values of the variables come first, then those
+// of the functions init.
+var twice = func(n int) int { return 2 * n }
+
+func load() cant NoFile {
+	fail NoFile("no file", path: "settings")
+}
+
+// What an init keeps of an error, main reads with its whole route.
+var kept error
+
+var keptPlace place
+
+var keptLiteral error
+
+func init() {
+	println("main: z_end.vare, errors", twice(21))
+	// The route of an error that init handles starts below init.
+	err := load()
+	println(err)
+	println(err.Route(), err.HasRoute(load.NoFile))
+	kept = load()
+	f := func() cant Broken {
+		fail Broken("broken in a literal")
+	}
+	keptLiteral = f()
+	println(keptLiteral)
+	here := func() place { return here() }
+	keptPlace = here()
+	// What is deferred runs when the init returns.
+	defer println("main: the end of z_end.vare")
+	branch("Settings")
+	err = load()
+	println(err)
+}
+
+var tree *destiny.Tree
+
+func register(name string) grows Registered {
+	grow Registered(name: name)
+}
+
+func init() grows Started {
+	tree = destiny.NewTree()
+	context.fate = tree
+	register("first")
+	grow Started(part: 1)
+}
+
+// Two functions init may have an outcome with one name, and what one sets in
+// its context ends with it.
+func init() grows Started {
+	println("main: the fate of the init before is gone:", context.fate == nil)
+	context.fate = tree
+	grow Started(part: 2)
+}
+
+func errors() {
+	println(kept)
+	println(kept.HasRoute(init->load.NoFile), kept.HasRoute(load.NoFile), kept.HasRoute(main))
+	println(keptPlace)
+	// The literals of the functions init are numbered behind those of the
+	// values of the variables.
+	println(keptLiteral.HasRoute(init->init.func2.Broken))
+	free(kept)
+	free(keptLiteral)
+	free(keptPlace)
+}
+
+func outcomes() {
+	println("fate in main:", context.fate == nil)
+	routes := tree.Routes()
+	defer free(routes)
+	for _, r := range routes {
+		println(r)
+	}
+	println(tree.HasRoute(init->register.Registered), tree.HasRoute(register.Registered), tree.HasRoute(main))
+	tree.Free()
+}

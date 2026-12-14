@@ -72,6 +72,18 @@ func (check *Checker) program() []*Package {
 // one.
 func (check *Checker) stepFuncs(name string) (tags []*TagName, found bool) {
 	for _, p := range check.program() {
+		if name == "init" {
+			// The step of the functions init and of the values of the
+			// variables (SPEC §8.1), which no object of a scope has.
+			found = true
+			for _, fn := range p.inits {
+				if p == check.pkg {
+					check.funcTags(fn) // resolves the declaration
+				}
+				tags = append(tags, fn.grows...)
+			}
+			continue
+		}
 		if fn, ok := p.scope.Lookup(name).(*Func); ok {
 			found = true
 			if p == check.pkg {
@@ -372,7 +384,7 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 
 	// What the first name is where the expression stands: a variable
 	// with the name of a function is a variable.
-	scope := check.pkg.scope
+	pkg, scope := check.pkg, check.pkg.scope
 	switch obj := check.lookup(names[0]).(type) {
 	case *PkgName:
 		if obj.imported == nil || len(names) < 2 {
@@ -380,7 +392,7 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 		}
 		obj.used = true
 		check.recordUse(names[0], obj)
-		scope = obj.imported.scope
+		pkg, scope = obj.imported, obj.imported.scope
 		names = names[1:]
 	case *Func, *TypeName:
 		if obj.Pkg() != check.pkg {
@@ -397,8 +409,15 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 		}
 		check.recordUse(names[0], obj)
 		return &SourceRoute{Steps: []string{owner}, Tag: obj.name}
+	case nil:
+		if names[0].Name != "init" {
+			return nil
+		}
 	default:
 		return nil
+	}
+	if names[0].Name == "init" {
+		return check.initOutcome(pkg, names[1:])
 	}
 
 	var tags []*TagName
@@ -456,6 +475,24 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 		return nil
 	}
 	return r
+}
+
+// initOutcome returns the route "init.Name", of an outcome of a function
+// init of pkg (SPEC §8.6), when rest is that name, and nil otherwise: the
+// function alone is no route, since the program cannot name it.
+func (check *Checker) initOutcome(pkg *Package, rest []*ast.Ident) *SourceRoute {
+	if len(rest) != 1 {
+		return nil
+	}
+	for _, fn := range pkg.inits {
+		if pkg == check.pkg {
+			check.funcTags(fn) // resolves the declaration
+		}
+		if hasTag(fn.grows, rest[0].Name) {
+			return &SourceRoute{Steps: []string{"init"}, Tag: rest[0].Name}
+		}
+	}
+	return nil
 }
 
 // methodOf returns the tags of the method with the name given of the

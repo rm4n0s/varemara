@@ -37,6 +37,7 @@ Read this whole file before you write Varemara. The language looks like Go, and 
 | `import "C"` | `//vare:extern` above a function without a body; `//vare:export` above one that C calls |
 | `recover()` | nothing: `panic` ends the program |
 | `clear(m)` to let go of a map or a slice | `clear` only empties a map and zeroes a slice or a dynamic array, and frees nothing: `free` it, as before. `min` and `max` are Go's |
+| `func init() { ... }` that stops the program with `log.Fatal` when it fails | `init` is Go's, with several to a package, and has no `cant`: it handles an error itself, and a `panic` in it ends the program. Nothing calls it or names it; in a route it is the step `init` |
 | an embedded struct | a field with a name |
 
 ## 3. Memory

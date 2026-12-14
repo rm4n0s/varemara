@@ -1,0 +1,13 @@
+// Package mid has variables that are worked out and no init, and is started
+// once, first, though two packages import it.
+package mid
+
+// Name is read by two packages.
+var Name = "mid"
+
+var started = say("mid: the variable, named", Name)
+
+func say(what, after string) bool {
+	println(what, after)
+	return true
+}

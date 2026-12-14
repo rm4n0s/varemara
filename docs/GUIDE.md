@@ -261,6 +261,35 @@ func main() {
 hahaha haha
 ```
 
+**`init`** is Go's: a package may have several functions `func init()`, which run when its variables have their values, before the packages that import it and before `main`. The program cannot call one. Where Go's `init` would panic on a mistake, it does here too; an error cannot leave one, which has no `cant`. In a route each is the step `init`.
+
+```vare
+var squares [5]int
+
+func init() {
+	for i := range squares {
+		squares[i] = i * i
+	}
+}
+
+func load(name string) cant NoFile {
+	fail NoFile("no file", path: name)
+}
+
+func init() {
+	err := load("settings")
+	println(err)
+}
+
+func main() {
+	println(squares[4])
+}
+```
+```output
+load.NoFile: no file
+16
+```
+
 **`cant`** after the results says that a function can fail, and lists the tags of the failures that it makes itself ([7](#7-errors)). **`grows`** lists its outcomes ([8](#8-outcomes)).
 
 ## 5. Statements
@@ -1077,7 +1106,7 @@ func outb(port uint16, value uint8)
 
 - **What is there:** the whole language, with routes and errors also before there is any memory (`fail` then gives an error with its tag, its message and one step), `fmt.Sprintf` and `fmt.Fprintf` to a writer of the program, `strings`, `sort`, `strconv`, `encoding/json`, and every package that needs no system.
 - **What is not:** `os`, `time`, `log`, `flag`, `testing`, the heap (`mem.Heap`), `fmt.Println`, `print` and `println`. The compiler says so at the import or the call.
-- **Variables** whose values are worked out when a program starts get them from `vr_init()`, which the boot code calls first.
+- **Variables** whose values are worked out when a program starts get them from `vr_init()`, which the boot code calls first. It runs the functions `init` of the packages too, each package behind the ones it imports.
 - **Registers of a device** in memory are read and written with `unsafe.Load(p)` and `unsafe.Store(p, v)`, which no backend leaves out or moves. A table of the processor is a struct with `//vare:packed`.
 - **Threads** work when the program supplies eight small functions, `vr_os_thread_start` and the others of [SPEC §13.1](SPEC.md). `thread.Start`, `Join`, channels and mutexes then are the ones of the library, and a route goes on over a thread as it does anywhere.
 - **The output** is an object file for the kernel's own link step. With `-entry start -base 0x100000` the native backend writes the executable itself, with the sections `.boot` of the assembly files in front.

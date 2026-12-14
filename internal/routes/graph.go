@@ -2,6 +2,7 @@ package routes
 
 import (
 	"go/constant"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -289,7 +290,10 @@ func Build(pkgs []Package) *Graph {
 				}
 				if decl.Type != nil && decl.Type.Grows != nil {
 					for _, t := range decl.Type.Grows.Tags {
-						n.Grows = append(n.Grows, t.Name)
+						// Several functions init are one node: a name once.
+						if !slices.Contains(n.Grows, t.Name) {
+							n.Grows = append(n.Grows, t.Name)
+						}
 					}
 				}
 				if decl.Body == nil && n.NoStep == "" {
@@ -315,6 +319,9 @@ func Build(pkgs []Package) *Graph {
 	for _, p := range pkgs {
 		init := g.node(p.Path, "init", source.NoPos)
 		lits := 0
+		// The functions init are the step of the values of the variables,
+		// and their function literals are numbered behind those (§21).
+		var inits []*ast.FuncDecl
 		for _, file := range p.Files {
 			for _, d := range file.Decls {
 				switch decl := d.(type) {
@@ -322,6 +329,8 @@ func Build(pkgs []Package) *Graph {
 					n := g.decls[decl]
 					switch {
 					case decl.Body == nil:
+					case decl.Recv == nil && decl.Name.Name == "init":
+						inits = append(inits, decl)
 					case !isGeneric(decl):
 						count := 0
 						g.walk(decl.Body, decl.Type, p.Info, n, n, &count)
@@ -338,6 +347,9 @@ func Build(pkgs []Package) *Graph {
 					}
 				}
 			}
+		}
+		for _, decl := range inits {
+			g.walk(decl.Body, decl.Type, p.Info, init, init, &lits)
 		}
 		// The types of the package, and the instances of its generic
 		// types with their methods, in the order of the source.

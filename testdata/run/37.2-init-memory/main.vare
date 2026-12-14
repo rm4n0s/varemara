@@ -1,0 +1,58 @@
+// What the functions init take and give back, counted by a tracking
+// allocator: the first init sets context.allocator to it, takes blocks and an
+// error and frees them, and keeps one block for main; what it assigns to the
+// context ends with it, so the second init and main work with the heap of the
+// program, and the tracker sees none of their memory.
+package main
+
+import "mem"
+
+var track *mem.Tracking
+
+var kept []int
+
+func load() cant NoFile {
+	fail NoFile("no file", path: "settings")
+}
+
+func init() {
+	track = mem.NewTracking()
+	context.allocator = track.Allocator()
+	kept = make([]int, 4)
+	scratch := make([]int, 100)
+	scratch[99] = 1
+	table := map[int]int{1: 2, 3: 4}
+	names := make([dynamic]string, 0, 8)
+	names = append(names, "a", "b")
+	println("first init, live blocks:", track.Live() > 1, len(names), len(table), scratch[99])
+	free(names)
+	free(table)
+	free(scratch)
+	err := load()
+	println("the error is a block of the allocator of its function:", track.Live() > 1)
+	println(err)
+	free(err)
+	println("first init, kept:", track.Live())
+}
+
+func init() {
+	// The context is the one of main again: the heap, not the tracker.
+	p := new(int)
+	*p = 7
+	more := make([]int, 10)
+	err := load()
+	free(err)
+	free(more)
+	free(p)
+	println("second init, live:", track.Live())
+}
+
+func main() {
+	p := new(int)
+	free(p)
+	println("main, live:", track.Live(), len(kept))
+	free(kept, track.Allocator())
+	println("freed:", track.Live(), track.DoubleFrees(), len(track.BadFrees()))
+	println("leaks:", len(track.Leaks()))
+	track.Destroy()
+}

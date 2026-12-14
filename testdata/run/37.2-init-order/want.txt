@@ -1,0 +1,14 @@
+mid: the variable, named mid
+zed: the variable, after mid mid
+zed: the init true
+alpha: the init, the table is 1 3 3
+alpha: the second init
+main: the variable of a.vare
+main: the variable of b.vare
+main: the variable of main.vare
+main: a.vare, the first init, the variable of b.vare is true
+main: a.vare, the second init true
+main: b.vare, the init
+main: main.vare, the first init, the variable is true and the one of b.vare is true
+main: main.vare, the second init
+main: main zed alpha

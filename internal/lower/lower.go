@@ -132,6 +132,12 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 			return nil, err
 		}
 	}
+	// The functions init come behind every other name of the program, so
+	// that the number of a symbol <package>_init_<n> takes none of them.
+	for _, pkg := range pkgs {
+		l.enter(pkg)
+		l.declareInits(pkg)
+	}
 	// The program is what its start reaches (SPEC §16.5): the values of
 	// the variables of every package, the function main, and from there
 	// every function that one of them names. A piece of a program, in a
@@ -343,8 +349,8 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 				continue // generic functions: step 6.4
 			}
 			obj, _ := l.info.Defs[d.Name].(*types.Func)
-			if obj == nil || obj.Name() == "_" {
-				continue
+			if obj == nil || obj.Name() == "_" || isInit(d) {
+				continue // the functions init: declareInits
 			}
 			sig := obj.Signature()
 			if sig == nil {
@@ -406,6 +412,52 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 		}
 	}
 	return nil
+}
+
+// isInit reports whether d declares a function init (SPEC §6).
+func isInit(d *ast.FuncDecl) bool { return d.Recv == nil && d.Name.Name == "init" }
+
+// inits returns the declarations of the functions init of the package, in
+// the order of the files and, in a file, of the source: the order in which
+// they run.
+func inits(pkg Package) []*ast.FuncDecl {
+	var list []*ast.FuncDecl
+	for _, file := range pkg.Result.Files() {
+		for _, decl := range file.Decls {
+			if d, ok := decl.(*ast.FuncDecl); ok && isInit(d) && d.Body != nil {
+				list = append(list, d)
+			}
+		}
+	}
+	return list
+}
+
+// declareInits makes the Func of every function init of the package. A
+// package may have several: each has a symbol with its number, and the name
+// init, which is its step in a route.
+func (l *lowerer) declareInits(pkg Package) {
+	for _, d := range inits(pkg) {
+		obj, _ := l.info.Defs[d.Name].(*types.Func)
+		if obj == nil || obj.Signature() == nil {
+			continue
+		}
+		fn := &Func{
+			Symbol:  l.unique(l.prefix+"_init", "a function init of the package "+l.path),
+			Name:    l.path + ".init",
+			HasBody: true,
+			CPU:     types.CPUFeatures(d),
+			Pos:     d.Name.Pos(),
+		}
+		l.funcParams(fn, obj.Signature())
+		l.funcs[obj] = fn
+		l.bySymbol[fn.Symbol] = fn
+		l.decls[fn] = &funcBody{pkg: pkg, decl: d, obj: obj, order: len(l.decls)}
+		if !l.hasRuntime {
+			// A piece of a program: every function is a part of it.
+			l.decls[fn].reached = true
+			l.prog.Funcs = append(l.prog.Funcs, fn)
+		}
+	}
 }
 
 // funcParams gives fn the parameters and the result of a function with
@@ -488,8 +540,9 @@ func (l *lowerer) declareGlobals(pkg Package) error {
 // lowerInits gives the variables of the package their values, in the
 // order the checker found (SPEC §4.1). A constant becomes the start value
 // of its Global; everything else is worked out by a function <package>_init
-// that the start of the program calls. No function of a program can have
-// that name (SPEC P14).
+// that the start of the program calls, and right behind it the start calls
+// the functions init of the package (SPEC §6): they are a part of every
+// program that has the package.
 func (l *lowerer) lowerInits(pkg Package) {
 	init := &Func{
 		Symbol:  l.prefix + "_init",
@@ -506,6 +559,10 @@ func (l *lowerer) lowerInits(pkg Package) {
 				l.planLits(d, nil, init.Symbol, init.Name, &n)
 			}
 		}
+	}
+	// Those of the functions init are numbered on from these (SPEC §21).
+	for _, d := range inits(pkg) {
+		l.planLits(d, d, init.Symbol, init.Name, &n)
 	}
 	l.startFunc(init, nil)
 	for _, in := range pkg.Result.Info.InitOrder {
@@ -599,6 +656,14 @@ func (l *lowerer) lowerInits(pkg Package) {
 		}
 		l.prog.Funcs = append(l.prog.Funcs, init)
 		l.prog.Inits = append(l.prog.Inits, init)
+	}
+	for _, d := range inits(pkg) {
+		obj, _ := l.info.Defs[d.Name].(*types.Func)
+		if fn := l.funcs[obj]; fn != nil {
+			// Not a call inside the function above, which is the step
+			// init itself: the route would have the step twice.
+			l.prog.Inits = append(l.prog.Inits, l.reach(fn))
+		}
 	}
 	l.fn = nil
 	l.run()
@@ -1275,8 +1340,9 @@ func signatureString(result Type, params []Type) string {
 // start writes the functions of the runtime that the compiler writes,
 // when every body of the program is lowered: runtime.callEqual and
 // runtime.callHash, and the body of runtime.runMain, which gives the
-// variables of every package their values, in the order of the imports,
-// and calls the function main of the package main.
+// variables of every package their values and runs its functions init (the
+// list Inits), in the order of the imports, and calls the function main of
+// the package main.
 func (l *lowerer) start() {
 	if !l.hasRuntime {
 		return

@@ -89,8 +89,8 @@ var drivers map[string]driver.Driver
 // it panics.
 //
 // The driver, which is a pointer, and the name must stay as long as the program
-// runs. A driver has a function that registers it, which the program calls: a
-// package has no init here.
+// runs. A driver has a function that registers it, which the program calls: the
+// package does not register a driver in an init.
 func Register(name string, d driver.Driver) {
 	driversMu.Lock()
 	defer driversMu.Unlock()

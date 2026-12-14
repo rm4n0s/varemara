@@ -1,0 +1,29 @@
+// The order of the functions init, printed: a package runs its init functions
+// right behind its own variables and behind the packages that it imports,
+// which come in the order of the import declarations (zed before alpha here,
+// not the order of their names), each once; the files of a package come in
+// the order of their names, the functions of a file from top to bottom, and
+// the variables of every file before the first init of the package.
+package main
+
+import (
+	"example.com/order/zed"
+	"example.com/order/alpha"
+)
+
+var fromMain = trace("main: the variable of main.vare")
+
+func trace(what string) int {
+	println(what)
+	return len(what)
+}
+
+func init() {
+	println("main: main.vare, the first init, the variable is", fromMain > 0, "and the one of b.vare is", fromB > 0)
+}
+
+func init() { println("main: main.vare, the second init") }
+
+func main() {
+	println("main: main", zed.Name, alpha.Name)
+}

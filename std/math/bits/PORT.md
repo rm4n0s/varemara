@@ -58,7 +58,7 @@ How the tests are ported:
 - They are tests of the package itself (`package bits`); Go's are in `bits_test` with a dot import. `bits_test.vare` is written from Go's file by a small program, then read and run.
 - The six tests that recover a panic of `Div`, `Div32` and `Div64` (`TestDivPanicOverflow`, `TestDiv32PanicOverflow`, `TestDiv64PanicOverflow`, `TestDivPanicZero`, `TestDiv32PanicZero`, `TestDiv64PanicZero`) are six programs of the compiler's tests, `testdata/run/11.5-div-overflow`, `11.5-div32-overflow`, `11.5-div64-overflow`, `11.5-div-zero`, `11.5-div32-zero` and `11.5-div64-zero`: each divides once without a panic, then must end with the message of the panic, the route of the function that panicked (`route: main->Div->Div64`) and the exit code 2, with every build.
 - `TestAdd64OverflowPanic` and `TestSub64OverflowPanic` have five functions each that panic when `Add64` or `Sub64` reports a carry, written in five ways for Go's compiler. Here each returns whether it would have panicked, and the test asks for the three cases with a carry and the three without.
-- The function `init` that fills the table `tab` is `makeTab`, the start value of `tab`: there are no `init` functions (SPEC P14).
+- The function `init` that fills the table `tab` is `makeTab`, the start value of `tab`: the port works the table out in the value of the variable, and keeps it so now that `init` functions exist (SPEC §24.2).
 - The verbs `%#02x` to `%#016x` and `%#x` are `%x`: the tests have a small formatter of their own until `fmt` exists.
 
 `internal/strconv` had `Len64`, `Mul64` and `TrailingZeros64` of this package in a file of its own, `bits.vare`, since step 10.4: the file is gone, and the package imports `math/bits`, as Go's does.

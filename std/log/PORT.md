@@ -17,7 +17,7 @@ All of Go's package is here (`log.vare`), and errors as lines of JSON, which Go 
 | `Panic`, `Panicln` and `Panicf` can be recovered, and run the deferred calls | the panic ends the program | SPEC §4.4; the text is made in `context.temp` |
 | the prefix is an `atomic.Pointer[string]` | a string under a mutex | the same for the caller; a Logger keeps the string that it was given, not a copy, so it must live as long |
 | the buffers are in a `sync.Pool` | an array of 512 bytes of the function, then `context.temp` | no collector, as in `fmt` |
-| `log/internal.DefaultOutput`, which `log` sets in a function `init` | `(*Logger).OutputAt` | `log/slog` writes to the default Logger with it. There are no `init` functions |
+| `log/internal.DefaultOutput`, which `log` sets in a function `init` | `(*Logger).OutputAt` | `log/slog` writes to the default Logger with it. The port was written before `init` functions existed (SPEC §24.2) and stays as it is |
 | a writer finds the place of the call on the stack | the writer of a Logger that satisfies `SiteWriter` of `log/internal` is told the place with the line | the bridge from `log` to `log/slog` needs it (`slog.SetDefault`, `slog.NewLogLogger`) |
 
 ## Not from Go

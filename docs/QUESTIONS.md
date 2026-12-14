@@ -3492,3 +3492,19 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** The step does the places that a `PORT.md` or a comment names, and the helpers above, and leaves the others as they are: each is a rewrite that is correct and tested, nothing in them is wrong, and a change of about sixty lines of ten packages of the library, one of which (`crypto/tls`) runs for minutes, is a task of its own that a step of the plan does not ask for in so many words. The entry of the step says so.
 
 **If you choose otherwise.** A step "37.1b" could make the list with a script (it is the comparison above, with the file names of Go's code) and put the built-ins back everywhere; each change is local, the tests of the package say whether it is right, and `PORT.md` of a package needs no change for it since none of them says that the built-in is missing.
+
+## 282. A function `init` may have `grows`, and a route may name its outcome (2026-12-14, step 37.2)
+
+**The question.** SPEC §24.2 says that `init` has no parameters, no results and no `cant`; it says nothing of `grows`. Without a word on it, an `init` that does `grow Started(...)` is either refused or a function like any other, and then a route literal needs a way to name the outcome (`init.Started`), since the program cannot name `init`.
+
+**What I chose.** `grows` is allowed, as for every function: the rule of §24.2 lists what is left out and `grows` is not there, and a package that records what it does when it starts is what the outcomes are for (SPEC §17.5). In a route the step is `init` for all functions `init` of a package and for the values of its variables together, as §8.1 already had it, so `init->load.NoFile` and the one-step route `init.Started` (an outcome of any `init` of a package of the program) are written as for any function (SPEC §8.6). Two functions `init` may list the same outcome: it is one name in the node. `context.fate` is set in one `init` only for that function (§11.1): each starts with the context of `main` and what it assigns ends when it returns, so a tree that several functions of a package grow on is a variable of the package.
+
+**If you choose otherwise.** `grows` after `init` would be a diagnostic (`func init cannot have grows`) next to the one for `cant`; the route literal of `init.Name` and the nodes of `internal/routes` that join the outcomes would go.
+
+## 283. What else a function `init` may not have (2026-12-14, step 37.2)
+
+**The question.** Go refuses an `init` with parameters, results or type parameters, and one without a body, and refuses `init` as the name of anything but a function (`cannot declare init - must be func`, `cannot import package as init - init must be a func`). Varemara has more on a function: `cant`, `//vare:export`, `//vare:extern`, `//vare:caller`. SPEC §24.2 names `cant` only.
+
+**What I chose.** Go's messages and rules for the names, parameters, results, type parameters and body (`NOTICE` names `go/types/resolver.go`), and a diagnostic for `cant` (`func init cannot have cant: what fails in it is handled in it`) and for the three directives that say who else calls a function (`func init cannot have //vare:export`): the start of the program calls an `init` and nothing else does, and the name is visible to nobody, so an exported name for C or a caller would be a second way in. A method, a field and a local variable may be named `init`, as in Go.
+
+**If you choose otherwise.** The three directives could be allowed, with the symbol of the function as the name for C; the checks are in `collectInit` of `internal/types/decl.go`.

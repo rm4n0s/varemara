@@ -38,7 +38,7 @@ All of Go's package is here. The methods and functions with `Context` in their n
 | a `MarshalJSON` that fails is `!ERROR:json: error calling MarshalJSON for type T: text` | `!ERROR:text` | `encoding/json` passes the error on as it is (its `PORT.md`) |
 | a group of which `ReplaceAttr` leaves nothing stays open when other attributes follow it: the text has `g.b=2` for a `b` outside of `g`, and the JSON `{"x":1"b":2}` | the group is closed | a mistake of Go 1.27.3 (`handleState.appendAttr` goes back in the buffer, but not in the prefix, the groups and the separator) |
 | `SetDefault` gives the default Logger of `log` a new writer each time | it has one writer, a variable of the package, and stores the Logger in it | no memory that nobody could free |
-| the default Logger is made in a function `init` | `Default` returns a variable of the package until `SetDefault` was called | there are no `init` functions |
+| the default Logger is made in a function `init` | `Default` returns a variable of the package until `SetDefault` was called | the port was written before `init` functions existed (SPEC §24.2) and stays as it is |
 | `Attr`, `Record` and the others are safe to keep | see "Who owns what" | no collector |
 
 ## Who owns what

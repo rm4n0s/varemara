@@ -1,0 +1,22 @@
+package main
+
+var started = say("main: a variable of a_start.vare")
+
+// A variable has its value before every init, also one that an init changes.
+var count = 5
+
+var doubled = count * 2
+
+func say(what string) bool {
+	println(what)
+	return true
+}
+
+func init() {
+	println("main: a_start.vare, first", started, count, doubled)
+}
+
+func init() {
+	count++
+	println("main: a_start.vare, second", count, doubled)
+}

@@ -1,0 +1,25 @@
+// Package base is imported by two packages and started once, first.
+package base
+
+var Names [dynamic]string
+
+var ready = note("base: a variable")
+
+func note(what string) bool {
+	println(what)
+	return true
+}
+
+func init() {
+	println("base: the first init, after the variable:", ready)
+}
+
+func init() {
+	println("base: the second init")
+	Register("base")
+}
+
+// Register keeps a name. Other packages call it from their init.
+func Register(name string) {
+	Names = append(Names, name)
+}

@@ -35,9 +35,46 @@ func (check *Checker) posString(pos source.Pos) string {
 	return check.set.Position(pos).String()
 }
 
+// collectInit takes a function init of the package (SPEC §6). A package
+// may have several, and the program cannot name one: the name is declared
+// in no scope, and the function is checked like the others.
+func (check *Checker) collectInit(obj *Func, info *declInfo) {
+	d := info.fdecl
+	obj.parent = check.pkg.scope
+	check.recordDef(d.Name, obj)
+	switch {
+	case d.TypeParams != nil:
+		check.errorf(d.Name.Pos(), "func init must have no type parameters")
+		return
+	case d.Body == nil:
+		check.errorf(d.Name.Pos(), "func init must have a body")
+		return
+	case d.Type.Params != nil && len(d.Type.Params.List) > 0 || d.Type.Results != nil:
+		check.errorf(d.Name.Pos(), "func init must have no arguments and no return values")
+	case d.Type.Cant != nil:
+		check.errorf(d.Name.Pos(), "func init cannot have cant: what fails in it is handled in it")
+	}
+	// The program calls it at its start and from nowhere else: no directive
+	// that says who else calls it.
+	for _, name := range []string{"export", "extern", "caller"} {
+		if dir := directive(info.directives, name); dir != nil {
+			check.errorf(d.Name.Pos(), "func init cannot have //vare:%s", name)
+			return
+		}
+	}
+	check.pkg.inits = append(check.pkg.inits, obj)
+	check.objMap[obj] = info
+	check.objList = append(check.objList, obj)
+}
+
 // declarePkgObj declares a package-level object and remembers its
 // declaration.
 func (check *Checker) declarePkgObj(ident *ast.Ident, obj Object, d *declInfo) {
+	if ident.Name == "init" {
+		// The name is of the functions init alone, as in Go.
+		check.errorf(ident.Pos(), "cannot declare init - must be func")
+		return
+	}
 	check.declare(check.pkg.scope, ident, obj, source.NoPos)
 	check.objMap[obj] = d
 	check.objList = append(check.objList, obj)
@@ -147,9 +184,8 @@ func (check *Checker) collectFuncDecl(fileScope *Scope, d *ast.FuncDecl) {
 	obj.hasBody = d.Body != nil
 	info := &declInfo{file: fileScope, fdecl: d, directives: d.Directives}
 	if d.Recv == nil && d.Name.Name == "init" {
-		// SPEC §2, P14: there are no init functions in 0.1. The name is
-		// kept free for them.
-		check.errorf(d.Name.Pos(), "a function cannot be named init: init functions are not part of the language (SPEC P14)")
+		check.collectInit(obj, info)
+		return
 	}
 	if d.Recv != nil {
 		// A method is not a name of the package: it is resolved like one,

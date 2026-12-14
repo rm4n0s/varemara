@@ -3,6 +3,7 @@ package routes_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/build"
@@ -373,5 +374,39 @@ func main() {
 				t.Errorf("%s -> %s: %v, want %v", tt.a, tt.b, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestInit checks the step init (SPEC §6, §8.1): the functions init of a
+// package and the values of its variables are one node. Nothing calls it,
+// its function literals are numbered behind those of the variables, and an
+// outcome that two of its functions have stands in it once.
+func TestInit(t *testing.T) {
+	g, diags := load(t, "../../testdata/run/37.2-init")
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	tests := []struct {
+		a, b string
+		want bool
+	}{
+		{"init", "load", true},
+		{"init", "register", true},
+		{"init", "init.func2", true},
+		{"init", "init.func3", true},
+		{"main", "init", false},
+		{"main", "load", false},
+	}
+	for _, tt := range tests {
+		if got := g.Calls(tt.a, tt.b); got != tt.want {
+			t.Errorf("%s -> %s: %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+	grows := []string{}
+	for _, n := range g.Nodes("init") {
+		grows = append(grows, n.Grows...)
+	}
+	if strings.Join(grows, " ") != "Started" {
+		t.Errorf("the outcomes of the functions init are %q, want Started once", grows)
 	}
 }

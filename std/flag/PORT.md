@@ -19,7 +19,7 @@ The flags of a command line: sets of them, the types that Go has, flags of a typ
 | `func UnquoteUsage(flag *Flag) (name string, usage string)` | `func UnquoteUsage(flag *Flag, a mem.Allocator = context.allocator) (name string, usage string)` | `usage` is new memory |
 | `TextVar` gives the text of an argument to `UnmarshalText` | the same, with the memory of the set as the allocator | what the variable keeps of it lives as long as the set. The default value is copied as it is, so it must live as long too |
 | | `func (f *FlagSet) Free()` | gives back what a set owns. Not in Go |
-| `CommandLine` is made by an `init` function | it is the address of a variable of the package, and its `Usage` is put in place when the set is first used | there are no `init` functions, and a variable cannot start with a function that uses it. Before the first flag is defined `CommandLine.Usage` is nil |
+| `CommandLine` is made by an `init` function | it is the address of a variable of the package, and its `Usage` is put in place when the set is first used | the port was written before `init` functions existed (SPEC §24.2) and stays as it is, and a variable cannot start with a function that uses it. Before the first flag is defined `CommandLine.Usage` is nil |
 | a `String` method that panics for the zero value of its type is reported under the usage | it ends the program | there is no `recover`: a `String` method must work for the zero value |
 
 The place of a `Set` that came before the definition of its flag, which the panic of `Var` names, is the one of the call of `Set` by its name (`//vare:caller`); for a call through a function value it is `?:0`.

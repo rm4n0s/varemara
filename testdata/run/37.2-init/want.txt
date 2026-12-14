@@ -1,0 +1,30 @@
+base: a variable
+base: the first init, after the variable: true
+base: the second init
+plugin: a variable, base has 1
+plugin: init after 1
+main: a variable of a_start.vare
+main: a_start.vare, first true 5 10
+main: a_start.vare, second 6 10
+main: main.vare, the table
+main: z_end.vare, errors 42
+load.NoFile: no file
+load.NoFile true
+init.func2.Broken: broken in a literal
+load.NoFile: no file
+main: the end of z_end.vare
+main: the fate of the init before is gone: true
+main: main
+table 0 9 49
+registered base
+registered plugin
+names true 2 3 1
+count 6 doubled 10
+init->load.NoFile: no file
+true true false
+init->init.func3
+true
+fate in main: true
+init->register.Registered
+init.Started
+true true false

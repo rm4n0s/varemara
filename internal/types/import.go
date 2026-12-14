@@ -73,8 +73,11 @@ func (check *Checker) importDecl(fileScope *Scope, s *ast.ImportSpec) {
 	}
 	switch name {
 	case "_":
-		// A package has no init function (SPEC P14): to import it for
-		// nothing does nothing.
+		// The package is a part of the program for what its functions
+		// init do (SPEC §6).
+		return
+	case "init":
+		check.errorf(pos, "cannot import package as init - init must be a func")
 		return
 	case ".":
 		check.errorf(pos, "cannot import %s with the name .: the names of a package are written after its name", path)
