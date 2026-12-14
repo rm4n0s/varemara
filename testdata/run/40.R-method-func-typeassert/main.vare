@@ -1,0 +1,19 @@
+// TypeAssert of the Func of a Method is a panic (M40 review, finding 1).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type T struct{ A int }
+
+func (t T) Get() int { return t.A }
+
+func apply(f func(T) int, t T) int { return f(t) }
+
+func main() {
+	m := reflect.TypeOf(T{}).Method(0)
+	f, ok := reflect.TypeAssert[func(T) int](m.Func)
+	fmt.Println("not reached", f == nil, ok)
+}

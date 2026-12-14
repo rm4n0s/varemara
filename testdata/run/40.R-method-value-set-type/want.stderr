@@ -1,0 +1,2 @@
+panic: reflect.Set: value of type func() int is not assignable to type main.T
+route: main->Value.Set->assignInto->Value.assignTo

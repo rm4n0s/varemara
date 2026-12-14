@@ -1,0 +1,2 @@
+panic: reflect.TypeAssert: cannot return the value of a method: the program has no function that closes over its receiver (SPEC §24.6)
+route: main->TypeAssert

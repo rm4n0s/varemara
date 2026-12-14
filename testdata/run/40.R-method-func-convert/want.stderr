@@ -1,0 +1,2 @@
+panic: reflect.Value.Convert: cannot use the value of a method as a function value: the program has no function that closes over its receiver or takes it first (SPEC §24.6)
+route: main->Value.Convert->Value.mustNotBeMethod

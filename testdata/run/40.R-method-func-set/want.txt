@@ -1,0 +1,2 @@
+Get func(main.T) int func func(main.T) int
+40

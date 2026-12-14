@@ -1,0 +1,27 @@
+// The Func of a Method is no function value that the program has: its code takes the
+// receiver as its first parameter, and no function value has such a code. Set of it
+// into a variable of a function type is a panic, and not a jump into data (M40
+// review, finding 1).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type T struct{ A int }
+
+func (t T) Get() int { return t.A }
+
+func apply(f func(T) int, t T) int { return f(t) }
+
+func main() {
+	m := reflect.TypeOf(T{}).Method(0)
+	fmt.Println(m.Name, m.Type, m.Func.Kind(), m.Func.Type())
+	out, _ := m.Func.Call([]reflect.Value{reflect.ValueOf(T{40})})
+	fmt.Println(out[0].Int())
+	reflect.FreeResults(out)
+	var fn func(T) int
+	reflect.ValueOf(&fn).Elem().Set(m.Func)
+	fmt.Println("not reached", fn == nil)
+}

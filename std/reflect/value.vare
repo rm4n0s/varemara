@@ -823,7 +823,9 @@ func (v Value) NumMethod() int {
 // kind [Func], or [CantFunc] for a method that can fail, and it looks at the
 // receiver: it is good for as long as v is. It can be called, and its type
 // and its kind read; [Value.Interface] and [TypeAssert] of it are a panic,
-// since the program has no function that closes over a receiver.
+// since the program has no function that closes over a receiver, and so are
+// [Value.Set], [Value.SetMapIndex], [Append], [Value.Convert] and an argument of
+// [Value.Call] that would use it as a function value.
 func (v Value) Method(i int) Value {
 	if v.typ_ == nil {
 		panic(valueErrorText("reflect.Value.Method", Invalid))
@@ -1085,15 +1087,22 @@ func Indirect(v Value) Value {
 // or, for an interface type, at target, which must have room for an
 // interface and is where the two words of the interface are written.
 func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer) Value {
+	vt := v.valueType()
+	if v.flag&(flagMethod|flagMethodFn) != 0 && (directlyAssignable(dst, vt) || implements(dst, vt)) {
+		// A function value is a code and an environment, and the program has
+		// no code that closes over a receiver or takes it first: a value
+		// of a method has none to be assigned (SPEC §24.6).
+		v.mustNotBeMethod(what)
+	}
 	switch {
-	case directlyAssignable(dst, v.typ()):
+	case directlyAssignable(dst, vt):
 		// Overwrite type so that they match.
 		// Same memory layout, so no harm done.
 		fl := v.flag&(flagAddr|flagIndir) | v.flag.ro()
 		fl |= kindFlag(dst)
 		return Value{toRType(dst), v.ptr, fl}
 
-	case implements(dst, v.typ()):
+	case implements(dst, vt):
 		if v.Kind() == Interface && v.IsNil() {
 			// A nil ReadWriter passed to nil Reader is OK,
 			// but making an interface of it would panic.
@@ -1101,7 +1110,7 @@ func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer) V
 			store(target, nil, nil)
 			return Value{toRType(dst), target, flagIndir | flag(Interface)}
 		}
-		t, data := v.typ(), v.ptr
+		t, data := vt, v.ptr
 		if v.kind() == Interface {
 			t, data = ifaceWords(v.ptr)
 		} else if runtime.OnePointer(t) {
@@ -1121,7 +1130,29 @@ func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer) V
 	}
 
 	// Failed.
-	panic(cat(what, ": value of type ", v.typ_.String(), " is not assignable to type ", toRType(dst).String()))
+	panic(cat(what, ": value of type ", toRType(vt).String(), " is not assignable to type ", toRType(dst).String()))
+}
+
+// valueType returns the description of the type of v: the type of the method
+// without its receiver for a Value that [Value.Method] made, which is the
+// type that [Value.Type] gives, and the type of the Value otherwise.
+func (v Value) valueType() *runtime.Type {
+	if v.flag&flagMethod != 0 {
+		return v.methodOf().Sig
+	}
+	return v.typ()
+}
+
+// mustNotBeMethod panics, with what in front, if v is a method: the Func of a
+// [Method] or a value that [Value.Method] made. It is the check of every
+// function that would put the value of v where a function value is, which
+// the program has no code for: [Value.Set], [Value.SetMapIndex], [Append],
+// [Value.Convert] and an argument of [Value.Call] (SPEC §24.6). A method is
+// called through [Value.Call] and read through [Value.Type] and [Value.Kind].
+func (v Value) mustNotBeMethod(what string) {
+	if v.flag&(flagMethod|flagMethodFn) != 0 {
+		panic(cat(what, ": cannot use the value of a method as a function value: the program has no function that closes over its receiver or takes it first (SPEC §24.6)"))
+	}
 }
 
 // store writes the two words of an interface at p.
@@ -2206,9 +2237,10 @@ func (v Value) Convert(t Type, a mem.Allocator = context.allocator) Value {
 		panic(valueErrorText("reflect.Value.Convert", Invalid))
 	}
 	dst := t.common()
-	if !convertible(dst, v.typ()) {
-		panic(cat("reflect.Value.Convert: value of type ", v.typ_.String(), " cannot be converted to type ", toRType(dst).String()))
+	if !convertible(dst, v.valueType()) {
+		panic(cat("reflect.Value.Convert: value of type ", toRType(v.valueType()).String(), " cannot be converted to type ", toRType(dst).String()))
 	}
+	v.mustNotBeMethod("reflect.Value.Convert")
 	fl := v.flag.ro()
 	sk, dk := v.kind(), kindOf(dst)
 	switch {

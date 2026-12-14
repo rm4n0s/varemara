@@ -1266,7 +1266,7 @@ func main() {
 func(int) int 12
 ```
 
-A method value of `Method` and `MethodByName` can be called and its type read, but it has no `Interface()`: nothing makes a function while the program runs. A program that calls through `reflect` keeps every exported method of the types that it puts into an interface, as in Go.
+A method value of `Method` and `MethodByName` (and the `Func` of a `Method`) can be called and its type read, but it has no `Interface()` and it cannot be set, put into a map or a slice, converted or passed as a function value (each is a panic that says so): nothing makes a function while the program runs. A program that calls through `reflect` keeps every exported method of the types that it puts into an interface, as in Go.
 
 **When not to reach for `reflect`.** Reflection is the last tool, not the first, and in this language it costs more than in Go.
 
