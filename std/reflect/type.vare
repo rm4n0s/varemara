@@ -1,0 +1,1460 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/type.go.
+
+// Package reflect implements run-time reflection, allowing a program to
+// manipulate objects with arbitrary types. The typical use is to take a value
+// with static type interface{} and extract its dynamic type information by
+// calling TypeOf, which returns a Type.
+//
+// It reads the descriptions of types that the compiler writes (SPEC §21,
+// §24.6): only a program that imports this package has what it needs of
+// them, and one that does not is as big as it was. Nothing here makes a
+// type or a function while the program runs.
+package reflect
+
+import (
+	"math"
+	"mem"
+	"runtime"
+	"strconv"
+	"strings"
+	"unsafe"
+)
+
+// Type is the representation of a Go type.
+//
+// Not all methods apply to all kinds of types. Restrictions,
+// if any, are noted in the documentation for each method.
+// Use the Kind method to find out the kind of type before
+// calling kind-specific methods. Calling a method
+// inappropriate to the kind of type causes a run-time panic.
+//
+// Type values are comparable, such as with the == operator,
+// so they can be used as map keys.
+// Two Type values are equal if they represent identical types.
+type Type interface {
+	// Methods applicable to all types.
+
+	// Align returns the alignment in bytes of a value of
+	// this type when allocated in memory.
+	Align() int
+
+	// FieldAlign returns the alignment in bytes of a value of
+	// this type when used as a field in a struct.
+	FieldAlign() int
+
+	// Method returns the i'th method in the type's method set.
+	// It panics if i is not in the range [0, NumMethod()).
+	//
+	// For a non-interface type T or *T, the returned Method's Type
+	// field describes a function whose first argument is the receiver,
+	// and only exported methods are accessible.
+	//
+	// For an interface type, the returned Method's Type field gives the
+	// method signature, without a receiver.
+	//
+	// Methods are sorted in lexicographic order.
+	//
+	// A program has the methods of the types that it puts into an
+	// interface, and of the types that those are made of (SPEC §21).
+	Method(int) Method
+
+	// MethodByName returns the method with that name in the type's
+	// method set and a boolean indicating if the method was found.
+	//
+	// For a non-interface type T or *T, the returned Method's Type
+	// field describes a function whose first argument is the receiver.
+	//
+	// For an interface type, the returned Method's Type field gives the
+	// method signature, without a receiver.
+	MethodByName(string) (Method, bool)
+
+	// NumMethod returns the number of methods accessible using Method.
+	//
+	// For a non-interface type, it returns the number of exported methods.
+	//
+	// For an interface type, it returns the number of exported and unexported methods.
+	NumMethod() int
+
+	// Name returns the type's name within its package for a defined type.
+	// For other (non-defined) types it returns the empty string.
+	Name() string
+
+	// PkgPath returns a defined type's package path, that is, the import path
+	// that uniquely identifies the package, such as "encoding/base64".
+	// If the type was predeclared (string, error) or not defined (*T, struct{},
+	// []int, or A where A is an alias for a non-defined type), the package path
+	// will be the empty string.
+	PkgPath() string
+
+	// Size returns the number of bytes needed to store
+	// a value of the given type; it is analogous to unsafe.Sizeof.
+	Size() uintptr
+
+	// String returns a string representation of the type.
+	// The string representation may use shortened package names
+	// (e.g., base64 instead of "encoding/base64") and is not
+	// guaranteed to be unique among types. To test for type identity,
+	// compare the Types directly.
+	String() string
+
+	// Kind returns the specific kind of this type.
+	Kind() Kind
+
+	// Implements reports whether the type implements the interface type u.
+	// A method that cannot fail stands for a method of an interface that
+	// can (SPEC §6).
+	Implements(u Type) bool
+
+	// AssignableTo reports whether a value of the type is assignable to type u.
+	AssignableTo(u Type) bool
+
+	// ConvertibleTo reports whether a value of the type is convertible to type u,
+	// by the conversions that the language has (SPEC §5).
+	ConvertibleTo(u Type) bool
+
+	// Comparable reports whether values of this type are comparable.
+	// Even if Comparable returns true, the comparison may still panic.
+	// For example, values of interface type are comparable,
+	// but the comparison will panic if their dynamic type is not comparable.
+	Comparable() bool
+
+	// Methods applicable only to some types, depending on Kind.
+	// The methods allowed for each kind are:
+	//
+	//	Int*, Uint*, Float*, Complex*: Bits
+	//	Array, Vector, Mask: Elem, Len
+	//	Dynamic, Pointer, Slice: Elem
+	//	Func, CantFunc: In, NumIn, Out, NumOut, IsVariadic.
+	//	Map: Key, Elem
+	//	Struct: Field, FieldByIndex, FieldByName, FieldByNameFunc, NumField
+
+	// Bits returns the size of the type in bits.
+	// It panics if the type's Kind is not one of the
+	// sized or unsized Int, Uint, Float, or Complex kinds.
+	Bits() int
+
+	// IsVariadic reports whether a function type's final input parameter
+	// is a "..." parameter. If so, t.In(t.NumIn() - 1) returns the parameter's
+	// implicit actual type []T.
+	//
+	// For concreteness, if t represents func(x int, y ... float64), then
+	//
+	//	t.NumIn() == 2
+	//	t.In(0) is the reflect.Type for "int"
+	//	t.In(1) is the reflect.Type for "[]float64"
+	//	t.IsVariadic() == true
+	//
+	// IsVariadic panics if the type's Kind is not Func or CantFunc.
+	IsVariadic() bool
+
+	// Elem returns a type's element type.
+	// It panics if the type's Kind is not Array, Dynamic, Map, Mask, Pointer,
+	// Slice or Vector.
+	Elem() Type
+
+	// Field returns a struct type's i'th field.
+	// It panics if the type's Kind is not Struct.
+	// It panics if i is not in the range [0, NumField()).
+	//
+	// Allocates: the Index of the field is a block of a, which the
+	// caller frees with free(f.Index, a).
+	Field(i int, a mem.Allocator = context.allocator) StructField
+
+	// FieldByIndex returns the nested field corresponding
+	// to the index sequence. It is equivalent to calling Field
+	// successively for each index i.
+	// It panics if the type's Kind is not Struct.
+	//
+	// Allocates: the Index of the field, as Field does.
+	FieldByIndex(index []int, a mem.Allocator = context.allocator) StructField
+
+	// FieldByName returns the struct field with the given name
+	// and a boolean indicating if the field was found.
+	// If the returned field is promoted from an embedded struct,
+	// then Offset in the returned StructField is the offset in
+	// the embedded struct.
+	//
+	// Allocates: the Index of the field that it found, as Field does;
+	// nothing when it found none.
+	FieldByName(name string, a mem.Allocator = context.allocator) (StructField, bool)
+
+	// FieldByNameFunc returns the struct field with a name
+	// that satisfies the match function and a boolean indicating if
+	// the field was found.
+	//
+	// FieldByNameFunc considers the fields in the struct itself
+	// and then the fields in any embedded structs, in breadth first order,
+	// stopping at the shallowest nesting depth containing one or more
+	// fields satisfying the match function. If multiple fields at that depth
+	// satisfy the match function, they cancel each other
+	// and FieldByNameFunc returns no match.
+	// This behavior mirrors Go's handling of name lookup in
+	// structs containing embedded fields.
+	//
+	// If the returned field is promoted from an embedded struct,
+	// then Offset in the returned StructField is the offset in
+	// the embedded struct.
+	//
+	// Allocates: the Index of the field that it found, as Field does;
+	// nothing when it found none.
+	FieldByNameFunc(match func(string) bool, a mem.Allocator = context.allocator) (StructField, bool)
+
+	// In returns the type of a function type's i'th input parameter.
+	// It panics if the type's Kind is not Func or CantFunc.
+	// It panics if i is not in the range [0, NumIn()).
+	In(i int) Type
+
+	// Key returns a map type's key type.
+	// It panics if the type's Kind is not Map.
+	Key() Type
+
+	// Len returns an array type's length.
+	// It panics if the type's Kind is not Array, Mask or Vector.
+	Len() int
+
+	// NumField returns a struct type's field count.
+	// It panics if the type's Kind is not Struct.
+	NumField() int
+
+	// NumIn returns a function type's input parameter count.
+	// It panics if the type's Kind is not Func or CantFunc.
+	NumIn() int
+
+	// NumOut returns a function type's output parameter count.
+	// It panics if the type's Kind is not Func or CantFunc.
+	NumOut() int
+
+	// Out returns the type of a function type's i'th output parameter.
+	// It panics if the type's Kind is not Func or CantFunc.
+	// It panics if i is not in the range [0, NumOut()).
+	Out(i int) Type
+
+	// OverflowComplex reports whether the complex128 x cannot be represented by type t.
+	// It panics if t's Kind is not Complex64 or Complex128.
+	OverflowComplex(x complex128) bool
+
+	// OverflowFloat reports whether the float64 x cannot be represented by type t.
+	// It panics if t's Kind is not Float32 or Float64.
+	OverflowFloat(x float64) bool
+
+	// OverflowInt reports whether the int64 x cannot be represented by type t.
+	// It panics if t's Kind is not Int, Int8, Int16, Int32, or Int64.
+	OverflowInt(x int64) bool
+
+	// OverflowUint reports whether the uint64 x cannot be represented by type t.
+	// It panics if t's Kind is not Uint, Uintptr, Uint8, Uint16, Uint32, or Uint64.
+	OverflowUint(x uint64) bool
+
+	common() *runtime.Type
+}
+
+// BUG(rsc): FieldByName and related functions consider struct field names to be equal
+// if the names are equal, even if they are unexported names originating
+// in different packages. The practical effect of this is that the result of
+// t.FieldByName("x") is not well defined if the struct type t contains
+// multiple fields named x (embedded from different packages).
+// FieldByName may return one of the fields named x or may report that there are none.
+// See https://golang.org/issue/4876 for more details.
+
+// A Kind represents the specific kind of type that a [Type] represents.
+// The zero Kind is not a valid kind.
+//
+// The numbers of the kinds that Go has are Go's. Behind them stand the kinds
+// of the types that only Varemara has (SPEC §21): a dynamic array, a
+// function that can fail, a vector and a mask (which have the layout of an
+// array), and error, tag, route and place.
+type Kind uint
+
+const (
+	Invalid Kind = iota
+	Bool
+	Int
+	Int8
+	Int16
+	Int32
+	Int64
+	Uint
+	Uint8
+	Uint16
+	Uint32
+	Uint64
+	Uintptr
+	Float32
+	Float64
+	Complex64
+	Complex128
+	Array
+	Chan // no type has it: a channel is a type of the package sync (SPEC §12)
+	Func
+	Interface
+	Map
+	Pointer
+	Slice
+	String
+	Struct
+	UnsafePointer
+	Dynamic  // [dynamic]T
+	CantFunc // a function type that can fail: func(int) string cant
+	Vector   // simd.F32x4 and the other vectors (SPEC §5.4)
+	Mask     // simd.Mask32x4 and the other masks
+	Error    // error
+	Tag      // tag
+	Route    // route
+	Place    // place
+)
+
+// Ptr is the old name for the [Pointer] kind.
+const Ptr = Pointer
+
+// Method represents a single method.
+type Method struct {
+	// Name is the method name.
+	Name string
+
+	// PkgPath is the package path that qualifies a lower case (unexported)
+	// method name. It is empty for upper case (exported) method names.
+	// The combination of PkgPath and Name uniquely identifies a method
+	// in a method set.
+	// See https://golang.org/ref/spec#Uniqueness_of_identifiers
+	PkgPath string
+
+	Type Type // method type
+
+	// TODO(step 40.5): Func Value, the function with the receiver as its
+	// first argument.
+
+	Index int // index for Type.Method
+}
+
+// IsExported reports whether the method is exported.
+func (m Method) IsExported() bool {
+	return m.PkgPath == ""
+}
+
+// String returns the name of k.
+func (k Kind) String() string {
+	switch k {
+	case Invalid:
+		return "invalid"
+	case Bool:
+		return "bool"
+	case Int:
+		return "int"
+	case Int8:
+		return "int8"
+	case Int16:
+		return "int16"
+	case Int32:
+		return "int32"
+	case Int64:
+		return "int64"
+	case Uint:
+		return "uint"
+	case Uint8:
+		return "uint8"
+	case Uint16:
+		return "uint16"
+	case Uint32:
+		return "uint32"
+	case Uint64:
+		return "uint64"
+	case Uintptr:
+		return "uintptr"
+	case Float32:
+		return "float32"
+	case Float64:
+		return "float64"
+	case Complex64:
+		return "complex64"
+	case Complex128:
+		return "complex128"
+	case Array:
+		return "array"
+	case Chan:
+		return "chan"
+	case Func:
+		return "func"
+	case Interface:
+		return "interface"
+	case Map:
+		return "map"
+	case Pointer:
+		return "ptr"
+	case Slice:
+		return "slice"
+	case String:
+		return "string"
+	case Struct:
+		return "struct"
+	case UnsafePointer:
+		return "unsafe.Pointer"
+	case Dynamic:
+		return "dynamic"
+	case CantFunc:
+		return "cantfunc"
+	case Vector:
+		return "vector"
+	case Mask:
+		return "mask"
+	case Error:
+		return "error"
+	case Tag:
+		return "tag"
+	case Route:
+		return "route"
+	case Place:
+		return "place"
+	}
+	return strings.Concat(context.temp, "kind", strconv.Itoa(int(k), context.temp))
+}
+
+// The description of a type is the runtime.Type that the compiler writes; an
+// rtype is that description, and a *rtype is a Type. A type has one
+// description in the whole program, so two Types are equal when they are
+// the same pointer.
+type rtype struct {
+	t runtime.Type
+}
+
+// noRefl is what a type has that the compiler wrote no Refl for, which
+// only a description that nobody put into an interface can be (SPEC §21).
+var noRefl runtime.Refl
+
+// refl returns what the compiler wrote of the type for reflect.
+func (t *rtype) refl() *runtime.Refl {
+	if r := runtime.ReflOf(&t.t); r != nil {
+		return r
+	}
+	return &noRefl
+}
+
+func (t *rtype) common() *runtime.Type { return &t.t }
+
+// toType returns the Type of a description, nil for none.
+func toType(t *runtime.Type) Type {
+	if t == nil {
+		return nil
+	}
+	return (*rtype)(unsafe.Pointer(t))
+}
+
+// toRType returns the *rtype of a description.
+func toRType(t *runtime.Type) *rtype {
+	return (*rtype)(unsafe.Pointer(t))
+}
+
+// cat joins the parts into a string of the scratch memory, for the text of
+// a panic.
+func cat(parts ...string) string {
+	return strings.Concat(context.temp, parts...)
+}
+
+func (t *rtype) String() string { return t.t.Name }
+
+func (t *rtype) Size() uintptr { return t.t.Size }
+
+func (t *rtype) Bits() int {
+	if t == nil {
+		panic("reflect: Bits of nil Type")
+	}
+	k := t.Kind()
+	if k < Int || k > Complex128 {
+		panic(cat("reflect: Bits of non-arithmetic Type ", t.String()))
+	}
+	return int(t.t.Size) * 8
+}
+
+func (t *rtype) Align() int { return int(t.t.Align) }
+
+func (t *rtype) FieldAlign() int { return int(t.t.Align) }
+
+func (t *rtype) Kind() Kind {
+	switch t.t.Kind {
+	case runtime.KindBool:
+		return Bool
+	case runtime.KindInt:
+		return Int
+	case runtime.KindInt8:
+		return Int8
+	case runtime.KindInt16:
+		return Int16
+	case runtime.KindInt32:
+		return Int32
+	case runtime.KindInt64:
+		return Int64
+	case runtime.KindUint:
+		return Uint
+	case runtime.KindUint8:
+		return Uint8
+	case runtime.KindUint16:
+		return Uint16
+	case runtime.KindUint32:
+		return Uint32
+	case runtime.KindUint64:
+		return Uint64
+	case runtime.KindUintptr:
+		return Uintptr
+	case runtime.KindFloat32:
+		return Float32
+	case runtime.KindFloat64:
+		return Float64
+	case runtime.KindComplex64:
+		return Complex64
+	case runtime.KindComplex128:
+		return Complex128
+	case runtime.KindString:
+		return String
+	case runtime.KindUnsafePointer:
+		return UnsafePointer
+	case runtime.KindPointer:
+		return Pointer
+	case runtime.KindStruct:
+		return Struct
+	case runtime.KindArray:
+		// A vector and a mask have the kind of an array in the description
+		// and a flag (SPEC §21).
+		switch flags := t.refl().Flags; {
+		case flags&runtime.ReflVector != 0:
+			return Vector
+		case flags&runtime.ReflMask != 0:
+			return Mask
+		}
+		return Array
+	case runtime.KindSlice:
+		return Slice
+	case runtime.KindDynamic:
+		return Dynamic
+	case runtime.KindMap:
+		return Map
+	case runtime.KindInterface:
+		return Interface
+	case runtime.KindFunc:
+		if f := t.refl().Func; f != nil && f.Flags&runtime.FuncCant != 0 {
+			return CantFunc
+		}
+		return Func
+	case runtime.KindError:
+		return Error
+	case runtime.KindTag:
+		return Tag
+	case runtime.KindRoute:
+		return Route
+	case runtime.KindPlace:
+		return Place
+	}
+	return Invalid
+}
+
+// exportedMethods returns the methods of a type that is no interface that a
+// package can name: they are the first of its list, which has the ones
+// that are not exported behind them (SPEC §21).
+func (t *rtype) exportedMethods() []runtime.ReflMethod {
+	methods := t.refl().Methods
+	n := 0
+	for n < len(methods) && methods[n].Pkg == "" {
+		n++
+	}
+	return methods[:n]
+}
+
+func (t *rtype) NumMethod() int {
+	if t.Kind() == Interface {
+		return len(t.refl().Methods)
+	}
+	return len(t.exportedMethods())
+}
+
+func (t *rtype) Method(i int) (m Method) {
+	if t.Kind() == Interface {
+		methods := t.refl().Methods
+		if i < 0 || i >= len(methods) {
+			return
+		}
+		p := &methods[i]
+		m.Name = p.Name
+		m.PkgPath = p.Pkg
+		m.Type = toType(p.Typ)
+		m.Index = i
+		return
+	}
+	methods := t.exportedMethods()
+	if i < 0 || i >= len(methods) {
+		panic("reflect: Method index out of range")
+	}
+	p := &methods[i]
+	m.Name = p.Name
+	m.Type = toType(p.Typ)
+	m.Index = i
+	return m
+}
+
+func (t *rtype) MethodByName(name string) (m Method, ok bool) {
+	if t.Kind() == Interface {
+		methods := t.refl().Methods
+		for i := range methods {
+			if methods[i].Name == name {
+				return t.Method(i), true
+			}
+		}
+		return
+	}
+	methods := t.exportedMethods()
+
+	// We are looking for the first index i where the string becomes >= s.
+	// This is a copy of sort.Search, with f(h) replaced by (methods[h].Name >= name).
+	i, j := 0, len(methods)
+	for i < j {
+		h := int(uint(i+j) >> 1) // avoid overflow when computing h
+		// i ≤ h < j
+		if !(methods[h].Name >= name) {
+			i = h + 1 // preserves f(i-1) == false
+		} else {
+			j = h // preserves f(j) == true
+		}
+	}
+	// i == j, f(i-1) == false, and f(j) (= f(i)) == true  =>  answer is i.
+	if i < len(methods) && name == methods[i].Name {
+		return t.Method(i), true
+	}
+
+	return Method{}, false
+}
+
+func (t *rtype) PkgPath() string {
+	return t.refl().Pkg
+}
+
+func (t *rtype) Name() string {
+	return t.refl().Ident
+}
+
+func (t *rtype) Elem() Type {
+	switch t.Kind() {
+	case Array, Dynamic, Map, Mask, Pointer, Slice, Vector:
+		if s := t.t.Shape; s != nil && s.Elem != nil {
+			return toType(s.Elem)
+		}
+	}
+	panic(cat("reflect: Elem of invalid type ", t.String()))
+}
+
+func (t *rtype) Key() Type {
+	if t.Kind() != Map {
+		panic(cat("reflect: Key of non-map type ", t.String()))
+	}
+	return toType(t.t.Shape.Key)
+}
+
+func (t *rtype) Field(i int, a mem.Allocator = context.allocator) StructField {
+	if t.Kind() != Struct {
+		panic(cat("reflect: Field of non-struct type ", t.String()))
+	}
+	f := t.field(i)
+	f.Index = make([]int, 1, a)
+	f.Index[0] = i
+	return f
+}
+
+// field returns the i'th field of a type that is known to be a struct,
+// without its Index.
+func (t *rtype) field(i int) (f StructField) {
+	fields := t.fields()
+	if i < 0 || i >= len(fields) {
+		panic("reflect: Field index out of bounds")
+	}
+	p := &fields[i]
+	f.Type = toType(p.Typ)
+	f.Name = p.Name
+	f.Anonymous = p.Flags&runtime.FieldEmbedded != 0
+	if more := t.refl().Fields; i < len(more) {
+		f.PkgPath = more[i].Pkg
+		f.Tag = StructTag(more[i].Tag)
+	}
+	f.Offset = p.Offset
+	return
+}
+
+// fields returns the fields of a type that is a struct.
+func (t *rtype) fields() []runtime.ShapeField {
+	if t.t.Shape == nil {
+		return nil
+	}
+	return t.t.Shape.Fields
+}
+
+func (t *rtype) FieldByIndex(index []int, a mem.Allocator = context.allocator) (f StructField) {
+	if t.Kind() != Struct {
+		panic(cat("reflect: FieldByIndex of non-struct type ", t.String()))
+	}
+	f.Type = toType(&t.t)
+	for i, x := range index {
+		if i > 0 {
+			ft := f.Type
+			if ft.Kind() == Pointer && ft.Elem().Kind() == Struct {
+				ft = ft.Elem()
+			}
+			f.Type = ft
+		}
+		st := toRType(f.Type.common())
+		if st.Kind() != Struct {
+			panic(cat("reflect: Field of non-struct type ", st.String()))
+		}
+		f = st.field(x)
+	}
+	// The field that Go gives has the index of its last step.
+	if len(index) > 0 {
+		f.Index = make([]int, 1, a)
+		f.Index[0] = index[len(index)-1]
+	}
+	return
+}
+
+// A fieldScan represents an item on the fieldByNameFunc scan work list.
+type fieldScan struct {
+	typ   *rtype
+	index []int
+}
+
+// A typeCount is how many times a struct type has been met.
+type typeCount struct {
+	typ *rtype
+	n   int
+}
+
+// countOf returns how many times the list has met the type.
+func countOf(list [dynamic]typeCount, t *rtype) int {
+	for i := range list {
+		if list[i].typ == t {
+			return list[i].n
+		}
+	}
+	return 0
+}
+
+func (t *rtype) FieldByNameFunc(match func(string) bool, a mem.Allocator = context.allocator) (result StructField, ok bool) {
+	if t.Kind() != Struct {
+		panic(cat("reflect: FieldByNameFunc of non-struct type ", t.String()))
+	}
+	// This uses the same condition that the Go language does: there must be a unique instance
+	// of the match at a given depth level. If there are multiple instances of a match at the
+	// same depth, they annihilate each other and inhibit any possible match at a lower level.
+	// The algorithm is breadth first search, one depth level at a time.
+	//
+	// What the search needs while it runs is memory of context.temp: the
+	// lists are short, and a list of Go's maps is a list here.
+
+	// The current and next slices are work queues:
+	// current lists the fields to visit on this depth level,
+	// and next lists the fields on the next lower level.
+	var current [dynamic]fieldScan
+	next := make([dynamic]fieldScan, 0, 4, context.temp)
+	next = append(next, fieldScan{typ: t})
+
+	// nextCount records the number of times an embedded type has been
+	// encountered and considered for queueing in the 'next' slice.
+	// We only queue the first one, but we increment the count on each.
+	// If a struct type T can be reached more than once at a given depth level,
+	// then it annihilates itself and need not be considered at all when we
+	// process that next depth level.
+	var nextCount [dynamic]typeCount
+
+	// visited records the structs that have been considered already.
+	// Embedded pointer fields can create cycles in the graph of
+	// reachable embedded types; visited avoids following those cycles.
+	// It also avoids duplicated effort: if we didn't find the field in an
+	// embedded type T at level 2, we won't find it in one at level 4 either.
+	visited := make([dynamic]*rtype, 0, 8, context.temp)
+
+	for len(next) > 0 {
+		current, next = next, make([dynamic]fieldScan, 0, 4, context.temp)
+		count := nextCount
+		nextCount = make([dynamic]typeCount, 0, 4, context.temp)
+
+		// Process all the fields at this depth, now listed in 'current'.
+		// The loop queues embedded fields found in 'next', for processing during the next
+		// iteration. The multiplicity of the 'current' field counts is recorded
+		// in 'count'; the multiplicity of the 'next' field counts is recorded in 'nextCount'.
+		for _, scan := range current {
+			t := scan.typ
+			seen := false
+			for _, v := range visited {
+				if v == t {
+					seen = true
+				}
+			}
+			if seen {
+				// We've looked through this type before, at a higher level.
+				// That higher level would shadow the lower level we're now at,
+				// so this one can't be useful to us. Ignore it.
+				continue
+			}
+			visited = append(visited, t)
+			fields := t.fields()
+			for i := range fields {
+				f := &fields[i]
+				// Find name and (for embedded field) type for field f.
+				fname := f.Name
+				var ntyp *rtype
+				if f.Flags&runtime.FieldEmbedded != 0 {
+					// Embedded field of type T or *T.
+					ntyp = toRType(f.Typ)
+					if ntyp.Kind() == Pointer {
+						ntyp = toRType(ntyp.t.Shape.Elem)
+					}
+				}
+
+				// Does it match?
+				if match(fname) {
+					// Potential match
+					if countOf(count, t) > 1 || ok {
+						// Name appeared multiple times at this level: annihilate.
+						free(result.Index, a)
+						return StructField{}, false
+					}
+					result = t.field(i)
+					result.Index = make([]int, len(scan.index)+1, a)
+					copy(result.Index, scan.index)
+					result.Index[len(scan.index)] = i
+					ok = true
+					continue
+				}
+
+				// Queue embedded struct fields for processing with next level,
+				// but only if we haven't seen a match yet at this level and only
+				// if the embedded types haven't already been queued.
+				if ok || ntyp == nil || ntyp.Kind() != Struct {
+					continue
+				}
+				queued := false
+				for k := range nextCount {
+					if nextCount[k].typ == ntyp {
+						nextCount[k].n = 2 // exact multiple doesn't matter
+						queued = true
+					}
+				}
+				if queued {
+					continue
+				}
+				n := 1
+				if countOf(count, t) > 1 {
+					n = 2 // exact multiple doesn't matter
+				}
+				nextCount = append(nextCount, typeCount{ntyp, n})
+				index := make([]int, len(scan.index)+1, context.temp)
+				copy(index, scan.index)
+				index[len(scan.index)] = i
+				next = append(next, fieldScan{ntyp, index})
+			}
+		}
+		if ok {
+			break
+		}
+	}
+	return
+}
+
+func (t *rtype) FieldByName(name string, a mem.Allocator = context.allocator) (f StructField, present bool) {
+	if t.Kind() != Struct {
+		panic(cat("reflect: FieldByName of non-struct type ", t.String()))
+	}
+	// Quick check for top-level name, or struct without embedded fields.
+	hasEmbeds := false
+	if name != "" {
+		fields := t.fields()
+		for i := range fields {
+			tf := &fields[i]
+			if tf.Name == name {
+				f = t.field(i)
+				f.Index = make([]int, 1, a)
+				f.Index[0] = i
+				return f, true
+			}
+			if tf.Flags&runtime.FieldEmbedded != 0 {
+				hasEmbeds = true
+			}
+		}
+	}
+	if !hasEmbeds {
+		return
+	}
+	return t.FieldByNameFunc(func(s string) bool { return s == name }, a)
+}
+
+func (t *rtype) Len() int {
+	switch t.Kind() {
+	case Array, Mask, Vector:
+		if s := t.t.Shape; s != nil {
+			return s.Len
+		}
+		return 0
+	}
+	panic(cat("reflect: Len of non-array type ", t.String()))
+}
+
+func (t *rtype) NumField() int {
+	if t.Kind() != Struct {
+		panic(cat("reflect: NumField of non-struct type ", t.String()))
+	}
+	return len(t.fields())
+}
+
+// funcType returns the parameters and the results of a function type.
+func (t *rtype) funcType(what string) *runtime.ReflFunc {
+	if k := t.Kind(); k != Func && k != CantFunc {
+		panic(cat("reflect: ", what, " of non-func type ", t.String()))
+	}
+	return t.refl().Func
+}
+
+func (t *rtype) In(i int) Type {
+	f := t.funcType("In")
+	return toType(f.In[i])
+}
+
+func (t *rtype) NumIn() int {
+	return len(t.funcType("NumIn").In)
+}
+
+func (t *rtype) NumOut() int {
+	return len(t.funcType("NumOut").Out)
+}
+
+func (t *rtype) Out(i int) Type {
+	f := t.funcType("Out")
+	return toType(f.Out[i])
+}
+
+func (t *rtype) IsVariadic() bool {
+	return t.funcType("IsVariadic").Flags&runtime.FuncVariadic != 0
+}
+
+func (t *rtype) OverflowComplex(x complex128) bool {
+	k := t.Kind()
+	switch k {
+	case Complex64:
+		return overflowFloat32(real(x)) || overflowFloat32(imag(x))
+	case Complex128:
+		return false
+	}
+	panic(cat("reflect: OverflowComplex of non-complex type ", t.String()))
+}
+
+func (t *rtype) OverflowFloat(x float64) bool {
+	k := t.Kind()
+	switch k {
+	case Float32:
+		return overflowFloat32(x)
+	case Float64:
+		return false
+	}
+	panic(cat("reflect: OverflowFloat of non-float type ", t.String()))
+}
+
+func (t *rtype) OverflowInt(x int64) bool {
+	k := t.Kind()
+	switch k {
+	case Int, Int8, Int16, Int32, Int64:
+		bitSize := t.Size() * 8
+		trunc := (x << (64 - bitSize)) >> (64 - bitSize)
+		return x != trunc
+	}
+	panic(cat("reflect: OverflowInt of non-int type ", t.String()))
+}
+
+func (t *rtype) OverflowUint(x uint64) bool {
+	k := t.Kind()
+	switch k {
+	case Uint, Uintptr, Uint8, Uint16, Uint32, Uint64:
+		bitSize := t.Size() * 8
+		trunc := (x << (64 - bitSize)) >> (64 - bitSize)
+		return x != trunc
+	}
+	panic(cat("reflect: OverflowUint of non-uint type ", t.String()))
+}
+
+// overflowFloat32 reports whether x cannot be represented by a float32
+// (value.go in Go).
+func overflowFloat32(x float64) bool {
+	if x < 0 {
+		x = -x
+	}
+	return math.MaxFloat32 < x && x <= math.MaxFloat64
+}
+
+// A StructField describes a single field in a struct.
+type StructField struct {
+	// Name is the field name.
+	Name string
+
+	// PkgPath is the package path that qualifies a lower case (unexported)
+	// field name. It is empty for upper case (exported) field names.
+	// See https://golang.org/ref/spec#Uniqueness_of_identifiers
+	PkgPath string
+
+	Type      Type      // field type
+	Tag       StructTag // field tag string
+	Offset    uintptr   // offset within struct, in bytes
+	Index     []int     // index sequence for Type.FieldByIndex; a block of the allocator that made the field
+	Anonymous bool      // is an embedded field
+}
+
+// IsExported reports whether the field is exported.
+func (f StructField) IsExported() bool {
+	return f.PkgPath == ""
+}
+
+// A StructTag is the tag string in a struct field.
+//
+// By convention, tag strings are a concatenation of
+// optionally space-separated key:"value" pairs.
+// Each key is a non-empty string consisting of non-control
+// characters other than space (U+0020 ' '), quote (U+0022 '"'),
+// and colon (U+003A ':').  Each value is quoted using U+0022 '"'
+// characters and Go string literal syntax.
+type StructTag string
+
+// Get returns the value associated with key in the tag string.
+// If there is no such key in the tag, Get returns the empty string.
+// If the tag does not have the conventional format, the value
+// returned by Get is unspecified. To determine whether a tag is
+// explicitly set to the empty string, use [StructTag.Lookup].
+//
+// The value is a part of the tag when it has no escape in it, and
+// otherwise a block of a, which FreeValue gives back.
+func (tag StructTag) Get(key string, a mem.Allocator = context.allocator) string {
+	v, _ := tag.Lookup(key, a)
+	return v
+}
+
+// Lookup returns the value associated with key in the tag string.
+// If the key is present in the tag the value (which may be empty)
+// is returned. Otherwise the returned value will be the empty string.
+// The ok return value reports whether the value was explicitly set in
+// the tag string. If the tag does not have the conventional format,
+// the value returned by Lookup is unspecified.
+//
+// The value is a part of the tag when it has no escape in it, and
+// otherwise a block of a, which FreeValue gives back.
+func (tag StructTag) Lookup(key string, a mem.Allocator = context.allocator) (value string, ok bool) {
+	// When modifying this code, also update the validateStructTag code
+	// in cmd/vet/structtag.go.
+
+	for tag != "" {
+		// Skip leading space.
+		i := 0
+		for i < len(tag) && tag[i] == ' ' {
+			i++
+		}
+		tag = tag[i:]
+		if tag == "" {
+			break
+		}
+
+		// Scan to colon. A space, a quote or a control character is a syntax error.
+		// Strictly speaking, control chars include the range [0x7f, 0x9f], not just
+		// [0x00, 0x1f], but in practice, we ignore the multi-byte control characters
+		// as it is simpler to inspect the tag's bytes than the tag's runes.
+		i = 0
+		for i < len(tag) && tag[i] > ' ' && tag[i] != ':' && tag[i] != '"' && tag[i] != 0x7f {
+			i++
+		}
+		if i == 0 || i+1 >= len(tag) || tag[i] != ':' || tag[i+1] != '"' {
+			break
+		}
+		name := string(tag[:i])
+		tag = tag[i+1:]
+
+		// Scan quoted string to find value.
+		i = 1
+		escaped := false
+		for i < len(tag) && tag[i] != '"' {
+			if tag[i] == '\\' {
+				escaped = true
+				i++
+			}
+			i++
+		}
+		if i >= len(tag) {
+			break
+		}
+		qvalue := string(tag[:i+1])
+		tag = tag[i+1:]
+
+		if key == name {
+			if !escaped {
+				// A value without an escape is a part of the tag.
+				return qvalue[1 : len(qvalue)-1], true
+			}
+			value, err := strconv.Unquote(qvalue, a)
+			if err != nil {
+				free(err)
+				break
+			}
+			return value, true
+		}
+	}
+	return "", false
+}
+
+// FreeValue gives back a value that Get or Lookup returned: it is a block of
+// a unless it is a part of the tag, which nobody frees.
+func (tag StructTag) FreeValue(value string, a mem.Allocator = context.allocator) {
+	if value == "" {
+		return
+	}
+	s := string(tag)
+	start := uintptr((*stringHeader)(unsafe.Pointer(&s)).data)
+	p := uintptr((*stringHeader)(unsafe.Pointer(&value)).data)
+	if p >= start && p < start+uintptr(len(tag)) {
+		return
+	}
+	free(value, a)
+}
+
+// A stringHeader is the layout of a string (SPEC §21).
+type stringHeader struct {
+	data unsafe.Pointer
+	n    int
+}
+
+// TypeOf returns the reflection [Type] that represents the dynamic type of i.
+// If i is a nil interface value, TypeOf returns nil.
+func TypeOf(i any) Type {
+	return toType(runtime.TypeOf(i))
+}
+
+// TypeFor returns the [Type] that represents the type argument T.
+func TypeFor[T any]() Type {
+	var p *T
+	return TypeOf(p).Elem()
+}
+
+// PtrTo returns the pointer type with element t.
+// For example, if t represents type Foo, PtrTo(t) represents *Foo.
+//
+// PtrTo is the old spelling of [PointerTo].
+// The two functions behave identically.
+//
+// Deprecated: Superseded by [PointerTo].
+func PtrTo(t Type) Type { return PointerTo(t) }
+
+// PointerTo returns the pointer type with element t.
+// For example, if t represents type Foo, PointerTo(t) represents *Foo.
+//
+// A program cannot make a type while it runs (SPEC §24.6): the description
+// of the pointer to a type is written with the description of the type,
+// when the type is not a pointer itself, and PointerTo of a pointer type
+// is a panic.
+func PointerTo(t Type) Type {
+	rt := t.(*rtype)
+	if p := rt.refl().PtrTo; p != nil {
+		return toType(p)
+	}
+	panic(cat("reflect: PointerTo of the pointer type ", rt.String(), ": a program cannot make a type while it runs"))
+}
+
+func (t *rtype) Implements(u Type) bool {
+	if u == nil {
+		panic("reflect: nil type passed to Type.Implements")
+	}
+	if u.Kind() != Interface {
+		panic("reflect: non-interface type passed to Type.Implements")
+	}
+	return implements(u.common(), t.common())
+}
+
+func (t *rtype) AssignableTo(u Type) bool {
+	if u == nil {
+		panic("reflect: nil type passed to Type.AssignableTo")
+	}
+	uu := u.common()
+	return directlyAssignable(uu, t.common()) || implements(uu, t.common())
+}
+
+func (t *rtype) ConvertibleTo(u Type) bool {
+	if u == nil {
+		panic("reflect: nil type passed to Type.ConvertibleTo")
+	}
+	return convertible(u.common(), t.common())
+}
+
+func (t *rtype) Comparable() bool {
+	return t.refl().Flags&runtime.ReflComparable != 0
+}
+
+// kindOf returns the Kind of a description.
+func kindOf(t *runtime.Type) Kind {
+	return toRType(t).Kind()
+}
+
+// implements reports whether the type V implements the interface type T.
+//
+// Go scans the two lists of methods, which are sorted, once. Here the list of
+// a type that is not an interface has the exported methods first, and the
+// list of an interface is sorted by name as an Itab is: each method of T is
+// looked for by name and package, and the lists are short.
+func implements(T, V *runtime.Type) bool {
+	if kindOf(T) != Interface {
+		return false
+	}
+	want := toRType(T).refl().Methods
+	if len(want) == 0 {
+		return true
+	}
+	have := toRType(V).refl().Methods
+	viaInterface := kindOf(V) == Interface
+	for i := range want {
+		tm := &want[i]
+		found := false
+		for j := range have {
+			vm := &have[j]
+			if vm.Name == tm.Name && vm.Pkg == tm.Pkg && fits(vm.Typ, !viaInterface, tm.Typ) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// fits reports whether a method of the type have stands for the method of
+// an interface of the type want: the same parameters and results, with the
+// receiver of have in front of them when recv says it has one; and have
+// cannot fail where want cannot, while a method that cannot fail stands for
+// one that can (SPEC §6).
+func fits(have *runtime.Type, recv bool, want *runtime.Type) bool {
+	if have == nil || want == nil {
+		return false
+	}
+	h, w := toRType(have).refl().Func, toRType(want).refl().Func
+	if h == nil || w == nil {
+		return false
+	}
+	in := h.In
+	if recv {
+		if len(in) == 0 {
+			return false
+		}
+		in = in[1:]
+	}
+	if len(in) != len(w.In) || len(h.Out) != len(w.Out) {
+		return false
+	}
+	for i := range in {
+		if in[i] != w.In[i] {
+			return false
+		}
+	}
+	for i := range h.Out {
+		if h.Out[i] != w.Out[i] {
+			return false
+		}
+	}
+	if h.Flags&runtime.FuncVariadic != w.Flags&runtime.FuncVariadic {
+		return false
+	}
+	return h.Flags&runtime.FuncCant == w.Flags&runtime.FuncCant || w.Flags&runtime.FuncCant != 0
+}
+
+// hasName reports whether the type has a name: a defined type, and the
+// types of the language (int, error).
+func hasName(t *runtime.Type) bool {
+	return toRType(t).refl().Ident != ""
+}
+
+// directlyAssignable reports whether a value x of type V can be directly
+// assigned (using memmove) to a value of type T.
+// https://golang.org/doc/go_spec.html#Assignability
+// Ignoring the interface rules (implemented elsewhere)
+// and the ideal constant rules (no ideal constants at run time).
+func directlyAssignable(T, V *runtime.Type) bool {
+	// x's type V is identical to T?
+	if T == V {
+		return true
+	}
+
+	// Otherwise at least one of T and V must not be defined
+	// and they must have the same kind.
+	if hasName(T) && hasName(V) || kindOf(T) != kindOf(V) {
+		return false
+	}
+
+	// x's type T and V must have identical underlying types.
+	return haveIdenticalUnderlyingType(T, V, true)
+}
+
+func haveIdenticalType(T, V *runtime.Type, cmpTags bool) bool {
+	if cmpTags {
+		return T == V
+	}
+
+	tr, vr := toRType(T).refl(), toRType(V).refl()
+	if tr.Ident != vr.Ident || kindOf(T) != kindOf(V) || tr.Pkg != vr.Pkg {
+		return false
+	}
+
+	return haveIdenticalUnderlyingType(T, V, false)
+}
+
+func haveIdenticalUnderlyingType(T, V *runtime.Type, cmpTags bool) bool {
+	if T == V {
+		return true
+	}
+
+	kind := kindOf(T)
+	if kind != kindOf(V) {
+		return false
+	}
+
+	// Non-composite types of equal kind have same underlying type
+	// (the predefined instance of the type).
+	if Bool <= kind && kind <= Complex128 || kind == String || kind == UnsafePointer ||
+		kind == Error || kind == Tag || kind == Route || kind == Place {
+		return true
+	}
+
+	// Composite types.
+	switch kind {
+	case Array, Vector, Mask:
+		return lenOf(T) == lenOf(V) && haveIdenticalType(elemOf(T), elemOf(V), cmpTags)
+
+	case Func, CantFunc:
+		t, v := toRType(T).refl().Func, toRType(V).refl().Func
+		if t == nil || v == nil {
+			return false
+		}
+		if len(t.Out) != len(v.Out) || len(t.In) != len(v.In) || t.Flags != v.Flags {
+			return false
+		}
+		for i := range t.In {
+			if !haveIdenticalType(t.In[i], v.In[i], cmpTags) {
+				return false
+			}
+		}
+		for i := range t.Out {
+			if !haveIdenticalType(t.Out[i], v.Out[i], cmpTags) {
+				return false
+			}
+		}
+		return true
+
+	case Interface:
+		if len(toRType(T).refl().Methods) == 0 && len(toRType(V).refl().Methods) == 0 {
+			return true
+		}
+		// Might have the same methods but still
+		// need a run time conversion.
+		return false
+
+	case Map:
+		return haveIdenticalType(T.Shape.Key, V.Shape.Key, cmpTags) && haveIdenticalType(elemOf(T), elemOf(V), cmpTags)
+
+	case Pointer, Slice, Dynamic:
+		return haveIdenticalType(elemOf(T), elemOf(V), cmpTags)
+
+	case Struct:
+		t, v := toRType(T), toRType(V)
+		tfields, vfields := t.fields(), v.fields()
+		if len(tfields) != len(vfields) {
+			return false
+		}
+		tmore, vmore := t.refl().Fields, v.refl().Fields
+		for i := range tfields {
+			tf := &tfields[i]
+			vf := &vfields[i]
+			if tf.Name != vf.Name {
+				return false
+			}
+			if i < len(tmore) && i < len(vmore) && tmore[i].Pkg != vmore[i].Pkg {
+				return false
+			}
+			if !haveIdenticalType(tf.Typ, vf.Typ, cmpTags) {
+				return false
+			}
+			if cmpTags && i < len(tmore) && i < len(vmore) && tmore[i].Tag != vmore[i].Tag {
+				return false
+			}
+			if tf.Offset != vf.Offset {
+				return false
+			}
+			if tf.Flags&runtime.FieldEmbedded != vf.Flags&runtime.FieldEmbedded {
+				return false
+			}
+		}
+		return true
+	}
+
+	return false
+}
+
+// elemOf returns what a pointer, an array, a slice, a dynamic array, a map,
+// a vector or a mask is made of.
+func elemOf(t *runtime.Type) *runtime.Type {
+	if t.Shape == nil {
+		return nil
+	}
+	return t.Shape.Elem
+}
+
+// lenOf returns the length of an array, a vector or a mask.
+func lenOf(t *runtime.Type) int {
+	if t.Shape == nil {
+		return 0
+	}
+	return t.Shape.Len
+}
+
+// isNumber reports whether the kind is an integer or a float, which
+// convert to one another (SPEC §5).
+func isNumber(k Kind) bool {
+	return Int <= k && k <= Uintptr || k == Float32 || k == Float64
+}
+
+// convertible reports whether a value of the type src can be converted to the
+// type dst. Go has convertOp in value.go for it, with the conversions that Go
+// has; these are the ones that the language has (the checker of the compiler,
+// SPEC §5): a value is assigned, or has the same underlying type (the tags
+// of the fields do not count), or is a pointer to a type with the same
+// underlying type; numbers, complex numbers and strings convert to the type
+// of their own sort, a pointer to unsafe.Pointer and back, a uintptr to
+// it and back, and a route to a string and back. A string does not convert to
+// a slice, and a number not to a string: those are functions with an
+// allocator.
+func convertible(dst, src *runtime.Type) bool {
+	if directlyAssignable(dst, src) || implements(dst, src) {
+		return true
+	}
+	dk, sk := kindOf(dst), kindOf(src)
+	if dk == Interface || sk == Interface {
+		return false
+	}
+	// The same underlying type; the tags of fields do not count.
+	if haveIdenticalUnderlyingType(dst, src, false) {
+		return true
+	}
+	// dst and src are non-defined pointer types with same underlying base type.
+	if dk == Pointer && sk == Pointer && !hasName(dst) && !hasName(src) &&
+		haveIdenticalUnderlyingType(elemOf(dst), elemOf(src), false) {
+		return true
+	}
+	switch {
+	case isNumber(sk) && isNumber(dk):
+		return true
+	case (sk == Complex64 || sk == Complex128) && (dk == Complex64 || dk == Complex128):
+		return true
+	case (sk == String || sk == Route) && (dk == String || dk == Route):
+		return true
+	case dk == UnsafePointer && (sk == Pointer || sk == Uintptr):
+		return true
+	case sk == UnsafePointer && (dk == Pointer || dk == Uintptr):
+		return true
+	}
+	return false
+}

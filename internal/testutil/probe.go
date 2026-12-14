@@ -9,8 +9,10 @@ import (
 // standard library (see WithFiles): a program that imports one has them
 // reach the functions of the package runtime that read what reflect needs
 // of a description (SPEC §24.6), from the function init of the package,
-// which the program that imports it reaches whatever it calls. Until the
-// package reflect exists (step 40.2), no program can reach them.
+// which the program that imports it reaches whatever it calls. The package
+// reflect reaches the first (step 40.2: testdata/descriptions/size-reflect), and
+// the second only when it has its calls by name (step 40.5), so the probes stay
+// for the tests of the descriptions until then.
 //
 // probe/read reaches runtime.ReflOf: the descriptions of the program carry
 // the names and the types of the methods, the tags and the parameters.

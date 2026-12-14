@@ -44,7 +44,7 @@ There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` 
 | `append` on a slice | `append` on a `[dynamic]T` ([3](#3-types)) |
 | `a + b` on strings, `[]byte(s)`, `string(b)` | functions that say where the memory comes from ([3](#3-types)) |
 | embedded structs | embedded fields and their methods are Go's: `m.Add(2)` calls `m.Counter.Add(2)`, and `*Meter` satisfies an interface by it ([3](#structs)) |
-| `reflect` | `fmt` and `encoding/json` print and encode every value; a program cannot look into a type |
+| `reflect` | `reflect.TypeOf` and the `Type` that it returns, with fields, tags and methods ([13](#13-the-library)); `Value` comes later, and nothing makes a type or a function while the program runs |
 | `goto`, iterator functions in `range` | |
 
 ## 3. Types
@@ -1138,6 +1138,31 @@ ls ended with 2
 ```
 
 **JSON** reads and writes any value that a program declares, without a description of it. A type that wants another form has the methods `MarshalJSON` and `UnmarshalJSON`, with Go's names and an allocator as their last parameter, and what they can't do comes out of `json.Marshal` with its route. `json.Free` gives back what `json.Unmarshal` took for a value.
+
+**Reflection** looks into a type: `reflect.TypeOf(x)` is a `Type`, as in Go, with its kind, its name, its size, the fields of a struct with their tags and the methods of a type. Two types are equal when they are the same type, so a `Type` is a key of a map. The types that only Varemara has are kinds behind Go's: `reflect.Dynamic`, `reflect.CantFunc`, `reflect.Vector`, `reflect.Mask`, `reflect.Error`, `reflect.Tag`, `reflect.Route` and `reflect.Place`. `Field(i)` makes the index of the field, which the caller frees (`free(f.Index)`, as for every function that makes memory); a tag read with `Get` is a part of the tag unless it has an escape. A program that imports `reflect` carries the descriptions that it reads (its types, their methods and tags), and one that does not is as big as it was. No function makes a type while the program runs: `PointerTo` gives the pointer to a type that the program has, and `SliceOf`, `StructOf` and `FuncOf` are not there. Reading and setting values (`reflect.ValueOf`) comes with the next steps of the milestone.
+
+```vare
+type Config struct {
+	Host string `env:"HOST"`
+	Port int    `env:"PORT"`
+}
+
+func main() {
+	t := reflect.TypeOf(Config{})
+	for i := range t.NumField() {
+		f := t.Field(i)
+		fmt.Println(f.Name, f.Tag.Get("env"), f.Type.Kind())
+		free(f.Index)
+	}
+	counter := reflect.TypeOf(&strings.Builder{})
+	fmt.Println(counter.Elem().Name(), counter.Implements(reflect.TypeFor[io.Writer]()))
+}
+```
+```output
+Host HOST string
+Port PORT int
+Builder true
+```
 
 **The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
 

@@ -236,14 +236,15 @@ func TestOneNumber(t *testing.T) {
 	compareText(t, filepath.Join("../../testdata/descriptions/one-number", "want.txt"), got)
 }
 
-// TestReflectSizes builds three programs that differ only by what they
+// TestReflectSizes builds four programs that differ only by what they
 // import, with the native backend, and compares their sizes (SPEC §24.6): one
 // that has no package that reaches the functions which read what reflect
-// needs of a description, one that reaches them, and one that asks for a
-// method by a name, which keeps every exported method of the types that the
-// program puts into an interface. Each prints the same.
+// needs of a description, one that reaches them, one that imports the
+// package reflect, and one that asks for a method by a name, which keeps
+// every exported method of the types that the program puts into an
+// interface. Each prints the same.
 func TestReflectSizes(t *testing.T) {
-	names := []string{"plain", "read", "call"}
+	names := []string{"plain", "read", "reflect", "call"}
 	sizes := map[string]int64{}
 	var want string
 	for _, name := range names {
@@ -277,7 +278,10 @@ func TestReflectSizes(t *testing.T) {
 			t.Errorf("size-%s prints %q, size-plain %q", name, got, want)
 		}
 	}
-	t.Logf("sizes of the executables: plain %d, read %d, call %d", sizes["plain"], sizes["read"], sizes["call"])
+	t.Logf("sizes of the executables: plain %d, read %d, reflect %d, call %d", sizes["plain"], sizes["read"], sizes["reflect"], sizes["call"])
+	if sizes["reflect"] <= sizes["plain"] {
+		t.Errorf("the program that imports reflect is %d bytes, not more than the one that does not (%d)", sizes["reflect"], sizes["plain"])
+	}
 	if sizes["read"] <= sizes["plain"] {
 		t.Errorf("the program that reads what reflect needs is %d bytes, not more than the one that does not (%d)", sizes["read"], sizes["plain"])
 	}

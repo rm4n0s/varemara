@@ -1,0 +1,779 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/all_test.go (the tests of
+// types: PORT.md lists the others).
+
+package reflect_test
+
+import (
+	"encoding/base64"
+	"fmt"
+	"reflect"
+	"testing"
+	"unsafe"
+)
+
+type integer int
+type T struct {
+	a int
+	b float64
+	c string
+	d *int
+}
+
+var _ = T{} == T{} // tests depend on T being comparable
+
+type pair struct {
+	i any
+	s string
+}
+
+// field returns the i'th field of the struct type of x and the type of
+// it; the Index of the field is given back.
+func fieldType(t reflect.Type, i int) reflect.Type {
+	f := t.Field(i)
+	free(f.Index)
+	return f.Type
+}
+
+var typeTests = []pair{
+	{struct{ x int }{}, "int"},
+	{struct{ x int8 }{}, "int8"},
+	{struct{ x int16 }{}, "int16"},
+	{struct{ x int32 }{}, "int32"},
+	{struct{ x int64 }{}, "int64"},
+	{struct{ x uint }{}, "uint"},
+	{struct{ x uint8 }{}, "uint8"},
+	{struct{ x uint16 }{}, "uint16"},
+	{struct{ x uint32 }{}, "uint32"},
+	{struct{ x uint64 }{}, "uint64"},
+	{struct{ x float32 }{}, "float32"},
+	{struct{ x float64 }{}, "float64"},
+	{struct{ x int8 }{}, "int8"},
+	{struct{ x (**int8) }{}, "**int8"},
+	{struct{ x (**integer) }{}, "**reflect_test.integer"},
+	{struct{ x ([32]int32) }{}, "[32]int32"},
+	{struct{ x ([]int8) }{}, "[]int8"},
+	{struct{ x (map[string]int32) }{}, "map[string]int32"},
+	{struct {
+		x struct {
+			c *int32
+			d float32
+		}
+	}{},
+		"struct { c *int32; d float32 }",
+	},
+	{struct{ x (func(a int8, b int32)) }{}, "func(int8, int32)"},
+	{struct {
+		x struct {
+			c func(*integer, *int8)
+		}
+	}{},
+		"struct { c func(*reflect_test.integer, *int8) }",
+	},
+	{struct {
+		x struct {
+			a int8
+			b int32
+		}
+	}{},
+		"struct { a int8; b int32 }",
+	},
+	{struct {
+		x struct {
+			a int8
+			b int8
+			c int32
+		}
+	}{},
+		"struct { a int8; b int8; c int32 }",
+	},
+	{struct {
+		x struct {
+			a int8
+			b int8
+			c int8
+			d int32
+		}
+	}{},
+		"struct { a int8; b int8; c int8; d int32 }",
+	},
+	{struct {
+		x struct {
+			a int8
+			b int8
+			c int8
+			d int8
+			e int32
+		}
+	}{},
+		"struct { a int8; b int8; c int8; d int8; e int32 }",
+	},
+	{struct {
+		x struct {
+			a int8
+			b int8
+			c int8
+			d int8
+			e int8
+			f int32
+		}
+	}{},
+		"struct { a int8; b int8; c int8; d int8; e int8; f int32 }",
+	},
+	{struct {
+		x struct {
+			a int8 `reflect:"hi there"`
+		}
+	}{},
+		`struct { a int8 "reflect:\"hi there\"" }`,
+	},
+	{struct {
+		x struct {
+			a int8 `reflect:"hi \x00there\t\n\"\\"`
+		}
+	}{},
+		`struct { a int8 "reflect:\"hi \\x00there\\t\\n\\\"\\\\\"" }`,
+	},
+	{struct {
+		x struct {
+			f func(args ...int)
+		}
+	}{},
+		"struct { f func(...int) }",
+	},
+	{struct {
+		x (interface {
+			a(func(func(int) int) func(func(int)) int)
+			b()
+		})
+	}{},
+		"interface { reflect_test.a(func(func(int) int) func(func(int)) int); reflect_test.b() }",
+	},
+	{struct {
+		x struct {
+			int32
+			int64
+		}
+	}{},
+		"struct { int32; int64 }",
+	},
+}
+
+func testType(t *testing.T, i int, typ reflect.Type, want string) {
+	s := typ.String()
+	if s != want {
+		t.Errorf("#%d: have %q, want %q", i, s, want)
+	}
+}
+
+// TestTypes: Go reads the type of the field with ValueOf(tt.i).Field(0).Type().
+func TestTypes(t *testing.T) {
+	for i, tt := range typeTests {
+		testType(t, i, fieldType(reflect.TypeOf(tt.i), 0), tt.s)
+	}
+}
+
+func check2ndField(x any, offs uintptr, t *testing.T) {
+	f := reflect.TypeOf(x).Field(1)
+	defer free(f.Index)
+	if f.Offset != offs {
+		t.Error("mismatched offsets in structure alignment:", f.Offset, offs)
+	}
+}
+
+// Check that structure alignment & offsets viewed through reflect agree with those
+// from the compiler itself.
+func TestAlignment(t *testing.T) {
+	type T1inner struct {
+		a int
+	}
+	type T1 struct {
+		T1inner
+		f int
+	}
+	type T2inner struct {
+		a, b int
+	}
+	type T2 struct {
+		T2inner
+		f int
+	}
+
+	var x T1
+	check2ndField(x, unsafe.Offsetof(x.f), t)
+
+	var x1 T2
+	check2ndField(x1, unsafe.Offsetof(x1.f), t)
+}
+
+type T1 struct {
+	a string
+	int
+}
+
+func TestAnonymousFields(t *testing.T) {
+	var field reflect.StructField
+	var ok bool
+	var t1 T1
+	type1 := reflect.TypeOf(t1)
+	if field, ok = type1.FieldByName("int"); !ok {
+		t.Fatal("no field 'int'")
+	}
+	defer free(field.Index)
+	if field.Index[0] != 1 {
+		t.Error("field index should be 1; is", field.Index)
+	}
+}
+
+type FTest struct {
+	s     any
+	name  string
+	index []int
+}
+
+type D1 struct {
+	d int
+}
+type D2 struct {
+	d int
+}
+
+type S0 struct {
+	A, B, C int
+	D1
+	D2
+}
+
+type S1 struct {
+	B int
+	S0
+}
+
+type S2 struct {
+	A int
+	*S1
+}
+
+type S1x struct {
+	S1
+}
+
+type S1y struct {
+	S1
+}
+
+type S3 struct {
+	S1x
+	S2
+	D, E int
+	*S1y
+}
+
+type S4 struct {
+	*S4
+	A int
+}
+
+// The X in S6 and S7 annihilate, but they also block the X in S8.S9.
+type S5 struct {
+	S6
+	S7
+	S8
+}
+
+type S6 struct {
+	X int
+}
+
+type S7 S6
+
+type S8 struct {
+	S9
+}
+
+type S9 struct {
+	X int
+	Y int
+}
+
+// The X in S11.S6 and S12.S6 annihilate, but they also block the X in S13.S8.S9.
+type S10 struct {
+	S11
+	S12
+	S13
+}
+
+type S11 struct {
+	S6
+}
+
+type S12 struct {
+	S6
+}
+
+type S13 struct {
+	S8
+}
+
+// The X in S15.S11.S1 and S16.S11.S1 annihilate.
+type S14 struct {
+	S15
+	S16
+}
+
+type S15 struct {
+	S11
+}
+
+type S16 struct {
+	S11
+}
+
+// Go's table has a field value, which the tests that read a Value use.
+var fieldTests = []FTest{
+	{struct{}{}, "", nil},
+	{struct{}{}, "Foo", nil},
+	{S0{}, "A", []int{0}},
+	{S0{}, "D", nil},
+	{S1{}, "A", []int{1, 0}},
+	{S1{}, "B", []int{0}},
+	{S1{}, "S0", []int{1}},
+	{S1{}, "C", []int{1, 2}},
+	{S2{}, "A", []int{0}},
+	{S2{}, "S1", []int{1}},
+	{S2{}, "B", []int{1, 0}},
+	{S2{}, "C", []int{1, 1, 2}},
+	{S2{}, "D", nil},
+	{S3{}, "S1", nil},
+	{S3{}, "A", []int{1, 0}},
+	{S3{}, "B", nil},
+	{S3{}, "D", []int{2}},
+	{S3{}, "E", []int{3}},
+	{S4{}, "A", []int{1}},
+	{S4{}, "B", nil},
+	{S5{}, "X", nil},
+	{S5{}, "Y", []int{2, 0, 1}},
+	{S10{}, "X", nil},
+	{S10{}, "Y", []int{2, 0, 0, 1}},
+	{S14{}, "X", nil},
+}
+
+func TestFieldByIndex(t *testing.T) {
+	for _, test := range fieldTests {
+		s := reflect.TypeOf(test.s)
+		f := s.FieldByIndex(test.index)
+		if f.Name != "" {
+			if test.index != nil {
+				if f.Name != test.name {
+					t.Errorf("%s.%s found; want %s", s.Name(), f.Name, test.name)
+				}
+			} else {
+				t.Errorf("%s.%s found", s.Name(), f.Name)
+			}
+		} else if len(test.index) > 0 {
+			t.Errorf("%s.%s not found", s.Name(), test.name)
+		}
+		free(f.Index)
+	}
+}
+
+func TestFieldByName(t *testing.T) {
+	for _, test := range fieldTests {
+		s := reflect.TypeOf(test.s)
+		f, found := s.FieldByName(test.name)
+		if found {
+			if test.index != nil {
+				// Verify field depth and index.
+				if len(f.Index) != len(test.index) {
+					t.Errorf("%s.%s depth %d; want %d: %v vs %v", s.Name(), test.name, len(f.Index), len(test.index), f.Index, test.index)
+				} else {
+					for i, x := range f.Index {
+						if x != test.index[i] {
+							t.Errorf("%s.%s.Index[%d] is %d; want %d", s.Name(), test.name, i, x, test.index[i])
+						}
+					}
+				}
+			} else {
+				t.Errorf("%s.%s found", s.Name(), f.Name)
+			}
+		} else if len(test.index) > 0 {
+			t.Errorf("%s.%s not found", s.Name(), test.name)
+		}
+		free(f.Index)
+	}
+}
+
+func TestImportPath(t *testing.T) {
+	tests := []struct {
+		t    reflect.Type
+		path string
+	}{
+		{reflect.TypeOf(&base64.Encoding{}).Elem(), "encoding/base64"},
+		{reflect.TypeOf(int(0)), ""},
+		{reflect.TypeOf(int8(0)), ""},
+		{reflect.TypeOf(int16(0)), ""},
+		{reflect.TypeOf(int32(0)), ""},
+		{reflect.TypeOf(int64(0)), ""},
+		{reflect.TypeOf(uint(0)), ""},
+		{reflect.TypeOf(uint8(0)), ""},
+		{reflect.TypeOf(uint16(0)), ""},
+		{reflect.TypeOf(uint32(0)), ""},
+		{reflect.TypeOf(uint64(0)), ""},
+		{reflect.TypeOf(uintptr(0)), ""},
+		{reflect.TypeOf(float32(0)), ""},
+		{reflect.TypeOf(float64(0)), ""},
+		{reflect.TypeOf(complex64(0)), ""},
+		{reflect.TypeOf(complex128(0)), ""},
+		{reflect.TypeOf(byte(0)), ""},
+		{reflect.TypeOf(rune(0)), ""},
+		{reflect.TypeOf([]byte(nil)), ""},
+		{reflect.TypeOf([]rune(nil)), ""},
+		{reflect.TypeOf(string("")), ""},
+		{reflect.TypeOf((*any)(nil)).Elem(), ""},
+		{reflect.TypeOf((*byte)(nil)), ""},
+		{reflect.TypeOf((*rune)(nil)), ""},
+		{reflect.TypeOf((*int64)(nil)), ""},
+		{reflect.TypeOf(map[string]int{}), ""},
+		{reflect.TypeOf((*error)(nil)).Elem(), ""},
+		{reflect.TypeOf((*Point)(nil)), ""},
+		{reflect.TypeOf((*Point)(nil)).Elem(), "reflect_test"},
+	}
+	for _, test := range tests {
+		if path := test.t.PkgPath(); path != test.path {
+			t.Errorf("%v.PkgPath() = %q, want %q", test.t, path, test.path)
+		}
+	}
+}
+
+type Point struct {
+	x, y int
+}
+
+// This will be index 0.
+func (p Point) AnotherMethod(scale int) int {
+	return -1
+}
+
+// This will be index 1.
+func (p Point) Dist(scale int) int {
+	return p.x*p.x*scale + p.y*p.y*scale
+}
+
+func TestFieldPkgPath(t *testing.T) {
+	type x int
+	typ := reflect.TypeOf(struct {
+		Exported   string
+		unexported string
+		reflect.OtherPkgFields
+		int // issue 21702
+		*x  // issue 21122
+	}{})
+
+	type pkgpathTest struct {
+		index    []int
+		pkgPath  string
+		embedded bool
+		exported bool
+	}
+
+	checkPkgPath := func(name string, s []pkgpathTest) {
+		for _, test := range s {
+			f := typ.FieldByIndex(test.index)
+			if got, want := f.PkgPath, test.pkgPath; got != want {
+				t.Errorf("%s: Field(%v).PkgPath = %q, want %q", name, test.index, got, want)
+			}
+			if got, want := f.Anonymous, test.embedded; got != want {
+				t.Errorf("%s: Field(%v).Anonymous = %v, want %v", name, test.index, got, want)
+			}
+			if got, want := f.IsExported(), test.exported; got != want {
+				t.Errorf("%s: Field(%v).IsExported = %v, want %v", name, test.index, got, want)
+			}
+			free(f.Index)
+		}
+	}
+
+	checkPkgPath("testStruct", []pkgpathTest{
+		{[]int{0}, "", false, true},              // Exported
+		{[]int{1}, "reflect_test", false, false}, // unexported
+		{[]int{2}, "", true, true},               // OtherPkgFields
+		{[]int{2, 0}, "", false, true},           // OtherExported
+		{[]int{2, 1}, "reflect", false, false},   // otherUnexported
+		{[]int{3}, "reflect_test", true, false},  // int
+		{[]int{4}, "reflect_test", true, false},  // *x
+	})
+
+	type localOtherPkgFields reflect.OtherPkgFields
+	typ = reflect.TypeOf(localOtherPkgFields{})
+	checkPkgPath("localOtherPkgFields", []pkgpathTest{
+		{[]int{0}, "", false, true},         // OtherExported
+		{[]int{1}, "reflect", false, false}, // otherUnexported
+	})
+}
+
+func TestMethodPkgPath(t *testing.T) {
+	type I interface {
+		x()
+		X()
+	}
+	typ := reflect.TypeOf((*interface {
+		I
+		y()
+		Y()
+	})(nil)).Elem()
+
+	tests := []struct {
+		name     string
+		pkgPath  string
+		exported bool
+	}{
+		{"X", "", true},
+		{"Y", "", true},
+		{"x", "reflect_test", false},
+		{"y", "reflect_test", false},
+	}
+
+	for _, test := range tests {
+		m, _ := typ.MethodByName(test.name)
+		if got, want := m.PkgPath, test.pkgPath; got != want {
+			t.Errorf("MethodByName(%q).PkgPath = %q, want %q", test.name, got, want)
+		}
+		if got, want := m.IsExported(), test.exported; got != want {
+			t.Errorf("MethodByName(%q).IsExported = %v, want %v", test.name, got, want)
+		}
+	}
+}
+
+func TestVariadicType(t *testing.T) {
+	// Test example from Type documentation.
+	var f func(x int, y ...float64)
+	typ := reflect.TypeOf(f)
+	if typ.NumIn() == 2 && typ.In(0) == reflect.TypeOf(int(0)) {
+		sl := typ.In(1)
+		if sl.Kind() == reflect.Slice {
+			if sl.Elem() == reflect.TypeOf(0.0) {
+				// ok
+				return
+			}
+		}
+	}
+
+	// Failed
+	t.Errorf("want NumIn() = 2, In(0) = int, In(1) = []float64")
+	s := fmt.SprintfIn(context.temp, "have NumIn() = %d", typ.NumIn())
+	for i := 0; i < typ.NumIn(); i++ {
+		s = fmt.SprintfIn(context.temp, "%s, In(%d) = %s", s, i, typ.In(i))
+	}
+	t.Error(s)
+}
+
+// TestPtrTo: Go makes a pointer to a pointer a hundred times, and reads
+// the element of each. A program cannot make a type, so a pointer has no
+// pointer type that the program does not have (PORT.md); the test goes
+// from a type to its pointer and back, and checks that a pointer to a
+// pointer that the program has is that one.
+func TestPtrTo(t *testing.T) {
+	var x unsafe.Pointer
+	var y = &x
+
+	ptr := reflect.PointerTo(reflect.TypeOf(x))
+	if ptr != reflect.TypeOf(y) || ptr.Elem() != reflect.TypeOf(x) {
+		t.Errorf("PointerTo(unsafe.Pointer) is %s, want %s", ptr, reflect.TypeOf(y))
+	}
+	if reflect.PtrTo(reflect.TypeOf(x)) != ptr {
+		t.Errorf("PtrTo and PointerTo differ")
+	}
+	for _, v := range []any{x, 1, "s", T{}, []int(nil), map[string]int(nil), func() {}} {
+		typ := reflect.TypeOf(v)
+		if p := reflect.PointerTo(typ); p.Kind() != reflect.Pointer || p.Elem() != typ {
+			t.Errorf("PointerTo(%s) = %s", typ, p)
+		}
+	}
+}
+
+type ComparableStruct struct {
+	X int
+}
+
+type NonComparableStruct struct {
+	X int
+	Y map[string]int
+}
+
+var comparableTests = []struct {
+	typ reflect.Type
+	ok  bool
+}{
+	{reflect.TypeOf(1), true},
+	{reflect.TypeOf("hello"), true},
+	{reflect.TypeOf((*byte)(nil)), true},
+	{reflect.TypeOf((func())(nil)), false},
+	{reflect.TypeOf([]byte{}), false},
+	{reflect.TypeOf(map[string]int{}), false},
+	{reflect.TypeOf(1.5), true},
+	{reflect.TypeOf(false), true},
+	{reflect.TypeOf(1i), true},
+	{reflect.TypeOf(ComparableStruct{}), true},
+	{reflect.TypeOf(NonComparableStruct{}), false},
+	{reflect.TypeOf([10]map[string]int{}), false},
+	{reflect.TypeOf([10]string{}), true},
+	{reflect.TypeOf((*any)(nil)).Elem(), true},
+}
+
+func TestComparable(t *testing.T) {
+	for _, tt := range comparableTests {
+		if ok := tt.typ.Comparable(); ok != tt.ok {
+			t.Errorf("TypeOf(%v).Comparable() = %v, want %v", tt.typ, ok, tt.ok)
+		}
+	}
+}
+
+func TestTypeOverflow(t *testing.T) {
+	if ovf := reflect.TypeFor[float64]().OverflowFloat(1e300); ovf {
+		t.Errorf("%v wrongly overflows float64", 1e300)
+	}
+
+	maxFloat32 := float64((1<<24 - 1) << (127 - 23))
+	if ovf := reflect.TypeFor[float32]().OverflowFloat(maxFloat32); ovf {
+		t.Errorf("%v wrongly overflows float32", maxFloat32)
+	}
+	ovfFloat32 := float64((1<<24-1)<<(127-23) + 1<<(127-52))
+	if ovf := reflect.TypeFor[float32]().OverflowFloat(ovfFloat32); !ovf {
+		t.Errorf("%v should overflow float32", ovfFloat32)
+	}
+	if ovf := reflect.TypeFor[float32]().OverflowFloat(-ovfFloat32); !ovf {
+		t.Errorf("%v should overflow float32", -ovfFloat32)
+	}
+
+	maxInt32 := int64(0x7fffffff)
+	if ovf := reflect.TypeFor[int32]().OverflowInt(maxInt32); ovf {
+		t.Errorf("%v wrongly overflows int32", maxInt32)
+	}
+	if ovf := reflect.TypeFor[int32]().OverflowInt(-1 << 31); ovf {
+		t.Errorf("%v wrongly overflows int32", -int64(1)<<31)
+	}
+	ovfInt32 := int64(1 << 31)
+	if ovf := reflect.TypeFor[int32]().OverflowInt(ovfInt32); !ovf {
+		t.Errorf("%v should overflow int32", ovfInt32)
+	}
+
+	maxUint32 := uint64(0xffffffff)
+	if ovf := reflect.TypeFor[uint32]().OverflowUint(maxUint32); ovf {
+		t.Errorf("%v wrongly overflows uint32", maxUint32)
+	}
+	ovfUint32 := uint64(1 << 32)
+	if ovf := reflect.TypeFor[uint32]().OverflowUint(ovfUint32); !ovf {
+		t.Errorf("%v should overflow uint32", ovfUint32)
+	}
+}
+
+type TheNameOfThisTypeIsExactly255BytesLongSoWhenTheCompilerPrependsTheReflectTestPackageNameAndExtraStarTheLinkerRuntimeAndReflectPackagesWillHaveToCorrectlyDecodeTheSecondLengthByte0123456789_0123456789_0123456789_0123456789_0123456789_012345678 int
+
+type nameTest struct {
+	v    any
+	want string
+}
+
+var nameTests = []nameTest{
+	{(*int32)(nil), "int32"},
+	{(*D1)(nil), "D1"},
+	{(*[]D1)(nil), ""},
+	{(*func() D1)(nil), ""},
+	{(*any)(nil), ""},
+	{(*interface {
+		F()
+	})(nil), ""},
+	{(*TheNameOfThisTypeIsExactly255BytesLongSoWhenTheCompilerPrependsTheReflectTestPackageNameAndExtraStarTheLinkerRuntimeAndReflectPackagesWillHaveToCorrectlyDecodeTheSecondLengthByte0123456789_0123456789_0123456789_0123456789_0123456789_012345678)(nil), "TheNameOfThisTypeIsExactly255BytesLongSoWhenTheCompilerPrependsTheReflectTestPackageNameAndExtraStarTheLinkerRuntimeAndReflectPackagesWillHaveToCorrectlyDecodeTheSecondLengthByte0123456789_0123456789_0123456789_0123456789_0123456789_012345678"},
+}
+
+func TestNames(t *testing.T) {
+	for _, test := range nameTests {
+		typ := reflect.TypeOf(test.v).Elem()
+		if got := typ.Name(); got != test.want {
+			t.Errorf("%v Name()=%q, want %q", typ, got, test.want)
+		}
+	}
+}
+
+var tagGetTests = []struct {
+	Tag   reflect.StructTag
+	Key   string
+	Value string
+}{
+	{`protobuf:"PB(1,2)"`, `protobuf`, `PB(1,2)`},
+	{`protobuf:"PB(1,2)"`, `foo`, ``},
+	{`protobuf:"PB(1,2)"`, `rotobuf`, ``},
+	{`protobuf:"PB(1,2)" json:"name"`, `json`, `name`},
+	{`protobuf:"PB(1,2)" json:"name"`, `protobuf`, `PB(1,2)`},
+	{`k0:"values contain spaces" k1:"and\ttabs"`, "k0", "values contain spaces"},
+	{`k0:"values contain spaces" k1:"and\ttabs"`, "k1", "and\ttabs"},
+}
+
+func TestTagGet(t *testing.T) {
+	for _, tt := range tagGetTests {
+		v := tt.Tag.Get(tt.Key)
+		if v != tt.Value {
+			t.Errorf("StructTag(%q).Get(%q) = %q, want %q", tt.Tag, tt.Key, v, tt.Value)
+		}
+		tt.Tag.FreeValue(v)
+	}
+}
+
+func TestNegativeKindString(t *testing.T) {
+	x := -1
+	s := reflect.Kind(x).String()
+	want := "kind-1"
+	if s != want {
+		t.Fatalf("Kind(-1).String() = %q, want %q", s, want)
+	}
+}
+
+type unexp struct{}
+
+func (*unexp) f() (int32, int8) { return 7, 7 }
+func (*unexp) g() (int64, int8) { return 8, 8 }
+
+type unexpI interface {
+	f() (int32, int8)
+}
+
+func TestUnexportedMethods(t *testing.T) {
+	typ := reflect.TypeOf((*unexp)(nil))
+	if got := typ.NumMethod(); got != 0 {
+		t.Errorf("NumMethod=%d, want 0 satisfied methods", got)
+	}
+
+	typ = reflect.TypeOf((*unexpI)(nil))
+	if got := typ.Elem().NumMethod(); got != 1 {
+		t.Errorf("NumMethod=%d, want 1 satisfied methods", got)
+	}
+}
+
+type UnExportedFirst int
+
+func (i UnExportedFirst) ΦExported()  {}
+func (i UnExportedFirst) unexported() {}
+
+// Issue 21177
+func TestMethodByNameUnExportedFirst(t *testing.T) {
+	typ := reflect.TypeOf(UnExportedFirst(0))
+	m, _ := typ.MethodByName("ΦExported")
+	if m.Name != "ΦExported" {
+		t.Errorf("got %s, expected ΦExported", m.Name)
+	}
+}
+
+func TestTypeOfTypeOf(t *testing.T) {
+	// Check that all the type constructors return concrete *rtype implementations.
+	check := func(name string, typ reflect.Type) {
+		if underlying := reflect.TypeOf(typ).String(); underlying != "*reflect.rtype" {
+			t.Errorf("%v returned %v, not *reflect.rtype", name, underlying)
+		}
+	}
+
+	type T struct{ int }
+	check("TypeOf", reflect.TypeOf(T{}))
+	check("PtrTo", reflect.PointerTo(reflect.TypeOf(T{})))
+}

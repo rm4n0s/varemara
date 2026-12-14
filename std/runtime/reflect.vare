@@ -31,21 +31,24 @@ type Refl struct {
 	Methods []ReflMethod // see ReflMethod; sorted by name
 	Fields  []ReflField  // of a struct: one for each of the Fields of its Shape, in their order
 	Func    *ReflFunc    // of a function type
+	PtrTo   *Type        // the description of the pointer to the type, which reflect.PointerTo returns; nil for a type that is a pointer, which has none
 }
 
 // A ReflMethod is a method of a type.
 //
-// A type that is no interface has the exported methods of its method set
-// (a type with a name the ones with a value receiver, a pointer to it all
-// of them, and the ones that an embedded field gives it, SPEC §24.3), when
-// a value of it is put into an interface somewhere; any other type has
-// none. An interface type has all its methods, those of the interfaces
-// that it embeds included.
+// A type that is no interface has the methods of its method set (a type
+// with a name the ones with a value receiver, a pointer to it all of them,
+// and the ones that an embedded field gives it, SPEC §24.3), when a value
+// of it is put into an interface somewhere, or the pointer to a type that
+// is; any other type has none. The exported ones come first, and then
+// those that are not exported, each part sorted by name (reflect.Method
+// has the first, and Implements asks for the second). An interface type has
+// all its methods, those of the interfaces that it embeds included.
 type ReflMethod struct {
 	Name string
-	Pkg  string         // the import path of the package of a name that is not exported, which only an interface has; empty otherwise
+	Pkg  string         // the import path of the package of a name that is not exported; empty for an exported name
 	Typ  *Type          // the type of the method as a function: with the receiver as its first parameter, except for a method of an interface, which has none
-	Func unsafe.Pointer // the function that an Itab holds for the method (SPEC §21): the context, the data word of an interface that holds a value of the type, then the parameters; nil unless the program reaches MethodFunc, and always for a method of an interface
+	Func unsafe.Pointer // the function that an Itab holds for the method (SPEC §21): the context, the data word of an interface that holds a value of the type, then the parameters; nil unless the program reaches MethodFunc, and always for a method of an interface and for one that is not exported
 }
 
 // A ReflField says of the field of a struct what its Shape does not.

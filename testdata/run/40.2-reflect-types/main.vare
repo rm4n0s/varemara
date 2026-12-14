@@ -1,0 +1,115 @@
+// The types of reflect (step 40.2, SPEC §24.6): the kind, the name, the size,
+// the fields with their tags and offsets, the methods, the elements, the
+// parameters of a function type, Implements, AssignableTo, ConvertibleTo,
+// Comparable and PointerTo, for the types of one program. What it prints is
+// what the same program prints in Go (its golden output was compared with it,
+// after the lines that free the index of a field, which Go has no memory
+// for, were dropped), but for the size of a function value, which is two
+// words here (SPEC §21) and one in Go.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Shape interface {
+	Area() float64
+	Name() string
+}
+
+type Point struct {
+	X, Y  int `json:"x" db:"px"`
+	label string
+}
+
+func (p *Point) Move(dx, dy int) { p.X += dx; p.Y += dy }
+
+func (p Point) String() string { return "p" }
+
+type Circle struct {
+	Point
+	Radius float64 `json:"r,omitempty"`
+	Tags   []string
+}
+
+func (c Circle) Area() float64 { return 3 * c.Radius * c.Radius }
+
+func (c Circle) Name() string { return "circle" }
+
+type Celsius float64
+
+type Pair[A, B any] struct {
+	First  A
+	Second B
+}
+
+type Op func(a int, rest ...string) (bool, error)
+
+type Table map[string][]Point
+
+func describe(t reflect.Type) {
+	fmt.Println(t, t.Kind(), t.Name() != "", t.PkgPath(), t.Size(), t.Comparable())
+}
+
+func main() {
+	var shape Shape = Circle{}
+	for _, v := range []any{1, "s", 2.5, Celsius(0), []int(nil), [3]int{}, Point{}, &Point{}, Circle{}, Pair[int, string]{}, Op(nil), Table(nil), shape} {
+		describe(reflect.TypeOf(v))
+	}
+
+	// The fields.
+	t := reflect.TypeOf(Circle{})
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		fmt.Println(f.Name, f.Type, f.Tag.Get("json"), f.Offset, f.Anonymous, f.IsExported(), f.Index)
+		free(f.Index)
+	}
+	for _, name := range []string{"Radius", "Y", "label", "Nothing"} {
+		f, ok := t.FieldByName(name)
+		fmt.Println(name, ok, f.Index, f.Type, f.PkgPath)
+		free(f.Index)
+	}
+	pt := reflect.TypeOf(Point{})
+	f := pt.Field(0)
+	v, ok := f.Tag.Lookup("db")
+	fmt.Println(f.Tag, v, ok)
+	free(f.Index)
+
+	// The methods.
+	for _, typ := range []reflect.Type{reflect.TypeOf(Point{}), reflect.TypeOf(&Point{}), reflect.TypeOf(Circle{}), reflect.TypeOf(&Circle{}), reflect.TypeOf(&shape).Elem()} {
+		fmt.Print(typ, " has ", typ.NumMethod(), ":")
+		for i := 0; i < typ.NumMethod(); i++ {
+			m := typ.Method(i)
+			fmt.Print(" ", m.Name, " ", m.Type, ";")
+		}
+		fmt.Println()
+	}
+	m, ok := pt.MethodByName("String")
+	fmt.Println(m.Name, m.Index, ok)
+	_, ok = pt.MethodByName("Move")
+	fmt.Println(ok)
+
+	// Elements and function types.
+	fmt.Println(reflect.TypeOf([3]int{}).Len(), reflect.TypeOf([]string(nil)).Elem(), reflect.TypeOf(Table(nil)).Key(), reflect.TypeOf(Table(nil)).Elem(), reflect.TypeOf(&Point{}).Elem())
+	op := reflect.TypeOf(Op(nil))
+	fmt.Println(op.NumIn(), op.In(0), op.In(1), op.NumOut(), op.Out(0), op.Out(1), op.IsVariadic())
+
+	// Implements, AssignableTo, ConvertibleTo.
+	shapeType := reflect.TypeOf(&shape).Elem()
+	stringer := reflect.TypeOf((*fmt.Stringer)(nil)).Elem()
+	cir, ptr := reflect.TypeOf(Circle{}), reflect.TypeOf(&Point{})
+	fmt.Println(cir.Implements(shapeType), reflect.TypeOf(Point{}).Implements(shapeType), cir.Implements(stringer), ptr.Implements(stringer), shapeType.Implements(stringer))
+	fmt.Println(cir.AssignableTo(shapeType), reflect.TypeOf(1).AssignableTo(reflect.TypeOf(Celsius(0))), reflect.TypeOf([]int(nil)).AssignableTo(reflect.TypeOf([]int(nil))))
+	fmt.Println(reflect.TypeOf(1).ConvertibleTo(reflect.TypeOf(2.5)), reflect.TypeOf(Celsius(0)).ConvertibleTo(reflect.TypeOf(1)), reflect.TypeOf("").ConvertibleTo(reflect.TypeOf(1)), cir.ConvertibleTo(shapeType))
+
+	// PointerTo, and Types as keys.
+	p := reflect.PointerTo(pt)
+	fmt.Println(p, p == ptr, p.Elem() == pt, p.NumMethod(), pt.NumMethod())
+	seen := map[reflect.Type]int{}
+	for _, v := range []any{1, 2, "a", Point{}, Point{}, &Point{}} {
+		seen[reflect.TypeOf(v)]++
+	}
+	fmt.Println(len(seen), seen[reflect.TypeOf(Point{})], seen[reflect.TypeFor[int]()])
+	free(seen)
+}

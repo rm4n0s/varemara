@@ -1886,6 +1886,10 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `Rel`, `Match` and `hasMeta` use `bytealg` and `strings`, and walk the rest of a path or a pattern with a decision at each byte.
 
+### `reflect`
+
+- `Lookup` (of `StructTag`): none. It scans the bytes of a tag for a space, a colon and a quote, and a tag is a few words: a version would be below the 64 bytes of the rule. `implements` and `FieldByNameFunc`: none. They compare the lists of the methods and of the fields of a type, which are a few names, one after the other.
+
 ### `regexp`
 
 - `QuoteMeta` (with `special`): a version of its first search from 128 bytes on (step 25.10, the tables). `index` is `strings.Index` and `bytes.Index`. The clearing in `reset`: none, the loop that `sync.clearBytes` is ("Step 25.10: tried and not kept").

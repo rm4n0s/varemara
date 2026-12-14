@@ -1,0 +1,12 @@
+Items [dynamic]string dynamic 40 false
+Err error error 8 false
+Tag tag tag 8 true
+Where route route 16 true
+At place place 8 true
+Vec simd.F32x4 vector 16 false
+Mask simd.Mask32x4 mask 16 false
+string float32 4
+main.Opener cantfunc 1 string 1 int false false
+true false
+dynamic cantfunc vector mask error tag route place
+0

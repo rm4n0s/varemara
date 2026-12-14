@@ -122,22 +122,84 @@ func TestNames(t *testing.T) {
 	}
 }
 
+// TestMethods checks the methods of a type: the exported ones sorted, and
+// behind them the ones that are not exported, each with its package (step
+// 40.2: Implements asks for them).
 func TestMethods(t *testing.T) {
 	tests := []struct {
 		typ  string
 		want []string
 	}{
-		{"runtime_test.Point", []string{"Dist"}},
-		{"*runtime_test.Point", []string{"Dist", "Move"}},
+		{"runtime_test.Point", []string{"Dist", "hidden"}},
+		{"*runtime_test.Point", []string{"Dist", "Move", "hidden"}},
 		{"runtime_test.Top", []string{"Describe", "ID", "SetID"}},
 		{"*runtime_test.Top", []string{"Describe", "ID", "SetID"}},
 		{"runtime_test.Pair[int,string]", []string{"Swap"}},
 		{"runtime_test.Vec", nil},
-		{"runtime_test.Opener", nil},
+		{"runtime_test.Opener", []string{"never"}},
 	}
 	for _, tt := range tests {
 		if r := refl(t, tt.typ); !sameMethods(r, tt.want) {
 			t.Errorf("%s has %d methods, want %v", tt.typ, len(r.Methods), tt.want)
+		}
+	}
+}
+
+// TestUnexportedMethods checks that a method that is not exported is
+// behind the exported ones, has the package of its name, the type with its
+// receiver first, and no function.
+func TestUnexportedMethods(t *testing.T) {
+	r := refl(t, "*runtime_test.Point")
+	if len(r.Methods) != 3 {
+		t.Fatalf("*Point has %d methods, want 3", len(r.Methods))
+	}
+	for i, pkg := range []string{"", "", "runtime_test"} {
+		if r.Methods[i].Pkg != pkg {
+			t.Errorf("method %d (%s) has the package %q, want %q", i, r.Methods[i].Name, r.Methods[i].Pkg, pkg)
+		}
+	}
+	m := &r.Methods[2]
+	if m.Name != "hidden" || m.Typ == nil || m.Typ.Name != "func(*runtime_test.Point)" || runtime.MethodFunc(m) != nil {
+		t.Errorf("hidden of *Point: %v, type %v, function %v", m.Name, m.Typ, runtime.MethodFunc(m))
+	}
+	// Through an embedded field.
+	if r := refl(t, "runtime_test.Top"); len(r.Methods) != 3 {
+		t.Errorf("Top has %d methods, want 3", len(r.Methods))
+	}
+}
+
+// TestPtrTo checks that a type that is no pointer has the description of
+// the pointer to it, with the methods of the pointer (step 40.2: PointerTo),
+// the one that a program puts into an interface itself, and that a pointer
+// has none.
+func TestPtrTo(t *testing.T) {
+	typ := find(t, "runtime_test.Point")
+	r := runtime.ReflOf(typ)
+	if r.PtrTo == nil || r.PtrTo.Name != "*runtime_test.Point" {
+		t.Fatalf("Point has the pointer %v", r.PtrTo)
+	}
+	if r.PtrTo != find(t, "*runtime_test.Point") {
+		t.Error("the pointer type of Point is not the one that the program puts into an interface")
+	}
+	if r.PtrTo.Shape == nil || r.PtrTo.Shape.Elem != typ || r.PtrTo.Kind != runtime.KindPointer {
+		t.Errorf("the pointer to Point: kind %d, shape %v", r.PtrTo.Kind, r.PtrTo.Shape)
+	}
+	if pr := runtime.ReflOf(r.PtrTo); pr == nil || pr.PtrTo != nil || len(pr.Methods) != 3 {
+		t.Errorf("the pointer to Point: %v", pr)
+	}
+	// A type that is only a part of another has its pointer, made for it.
+	tests := []struct {
+		typ  *runtime.Type
+		ptr  string
+	}{
+		{find(t, "runtime_test.Vec"), "*runtime_test.Vec"},
+		{find(t, "struct { A int }"), "*struct { A int }"},
+		{find(t, "runtime_test.Handler"), "*runtime_test.Handler"},
+		{runtime.TypeOf(1), "*int"},
+	}
+	for _, tt := range tests {
+		if p := runtime.ReflOf(tt.typ).PtrTo; p == nil || p.Name != tt.ptr || p.Shape == nil || p.Shape.Elem != tt.typ {
+			t.Errorf("%s has the pointer %v, want %s", tt.typ.Name, p, tt.ptr)
 		}
 	}
 }

@@ -25,6 +25,7 @@ const (
 	reflMethods
 	reflFields
 	reflFunc
+	reflPtrTo
 	reflParts
 )
 
@@ -65,7 +66,7 @@ const (
 
 func (l *lowerer) reflType() *Struct {
 	return l.runtimeStruct("Refl", []Field{
-		{"Pkg", StringType}, {"Ident", StringType}, {"Flags", Uint8Type}, {"Methods", SliceType}, {"Fields", SliceType}, {"Func", RawPtr},
+		{"Pkg", StringType}, {"Ident", StringType}, {"Flags", Uint8Type}, {"Methods", SliceType}, {"Fields", SliceType}, {"Func", RawPtr}, {"PtrTo", RawPtr},
 	})
 }
 
@@ -124,7 +125,13 @@ func (l *lowerer) reflectStep() bool {
 			l.writeRefl(d)
 			made = true
 		}
-		if d.held && !d.methodsDone {
+		// The pointer to a type that is held has the methods of the pointer,
+		// which PointerTo(t).Implements asks for.
+		if d.held && d.ptr != nil && !d.ptr.wantMethods {
+			d.ptr.wantMethods = true
+			made = true
+		}
+		if (d.held || d.wantMethods) && !d.methodsDone {
 			l.writeMethods(d)
 			made = true
 		}
@@ -180,6 +187,14 @@ func (l *lowerer) writeRefl(d *typeDesc) {
 	}
 	if flags != 0 {
 		elems[reflFlags] = &Const{Typ: Uint8Type, Bits: uint64(flags)}
+	}
+	if _, isPointer := t.Underlying().(*types.Pointer); !isPointer {
+		// The description of the pointer to the type, for reflect.PointerTo:
+		// a program cannot make a type while it runs (SPEC §24.6). A pointer
+		// has none, which is where the chain ends.
+		ptr := types.NewPointer(t)
+		elems[reflPtrTo] = l.partOf(ptr)
+		d.ptr = l.typeDesc(ptr)
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
@@ -321,15 +336,25 @@ func (l *lowerer) writeInterfaceMethods(d *typeDesc, elems []Static, u *types.In
 }
 
 // writeMethods writes the table of the methods of the type of d, which
-// is held: the exported methods of its method set.
+// is held, or is the pointer to a type that is: the methods of its method
+// set, the exported ones first. The ones that are not exported have the
+// package of their name and never a function: reflect asks for them to
+// find out whether the type implements an interface that has one (step
+// 40.2), and nobody calls them.
 func (l *lowerer) writeMethods(d *typeDesc) {
 	d.methodsDone = true
 	var table []*reflMethod
-	for _, p := range types.ExportedMethods(d.typ) {
+	for _, p := range types.MethodSet(d.typ) {
 		e := make([]Static, methodParts)
 		e[methodName] = l.stringStatic(p.Method.Name())
+		var call *types.Promotion
+		if p.Method.Exported() {
+			call = p
+		} else if pkg := p.Method.Pkg(); pkg != nil {
+			e[methodPkg] = l.stringStatic(pkg.Path())
+		}
 		e[methodTyp] = l.partOf(p.Method.Signature().WithReceiver(d.typ))
-		table = append(table, &reflMethod{elems: e, via: p})
+		table = append(table, &reflMethod{elems: e, via: call})
 	}
 	if len(table) > 0 {
 		d.refl.Elems[reflMethods] = l.methodTable(d, table)

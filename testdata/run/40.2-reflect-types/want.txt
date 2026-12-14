@@ -1,0 +1,35 @@
+int int true  8 true
+string string true  16 true
+float64 float64 true  8 true
+main.Celsius float64 true main 8 true
+[]int slice false  24 false
+[3]int array false  24 true
+main.Point struct true main 32 true
+*main.Point ptr false  8 true
+main.Circle struct true main 64 false
+main.Pair[int,string] struct true main 24 true
+main.Op func true main 16 false
+main.Table map true main 8 false
+main.Circle struct true main 64 false
+Point main.Point  0 true true [0]
+Radius float64 r,omitempty 32 false true [1]
+Tags []string  40 false true [2]
+Radius true [1] float64 
+Y true [0 1] int 
+label true [0 2] string main
+Nothing false [] <nil> 
+json:"x" db:"px" px true
+main.Point has 1: String func(main.Point) string;
+*main.Point has 2: Move func(*main.Point, int, int); String func(*main.Point) string;
+main.Circle has 3: Area func(main.Circle) float64; Name func(main.Circle) string; String func(main.Circle) string;
+*main.Circle has 4: Area func(*main.Circle) float64; Move func(*main.Circle, int, int); Name func(*main.Circle) string; String func(*main.Circle) string;
+main.Shape has 2: Area func() float64; Name func() string;
+String 0 true
+false
+3 string string []main.Point main.Point
+2 int []string 2 bool error true
+true false true true false
+true false true
+true true false true
+*main.Point true true 2 1
+4 2 2

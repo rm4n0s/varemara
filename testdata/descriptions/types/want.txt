@@ -33,11 +33,15 @@ type "main.Point"
       Pkg: "main"
       Ident: "Point"
       Flags: 1
-      Methods: 1
+      Methods: 2
         [0]:
           Name: "Dist"
           Typ: &type "func(main.Point, main.Point) float64"
           Func: func main_Point_Dist_iface_1
+        [1]:
+          Name: "hidden"
+          Pkg: "main"
+          Typ: &type "func(main.Point)"
       Fields: 4
         [0]:
           Tag: "json:\"x,omitempty\" env:\"POINT_X\""
@@ -47,6 +51,7 @@ type "main.Point"
           Pkg: "main"
         [3]:
           Tag: "raw tag"
+      PtrTo: &type "*main.Point"
 
 type "*main.Point"
   Name: "*main.Point"
@@ -57,7 +62,7 @@ type "*main.Point"
     Elem: &type "main.Point"
     Refl:
       Flags: 1
-      Methods: 2
+      Methods: 3
         [0]:
           Name: "Dist"
           Typ: &type "func(*main.Point, main.Point) float64"
@@ -66,6 +71,10 @@ type "*main.Point"
           Name: "Move"
           Typ: &type "func(*main.Point, int, int)"
           Func: func main_Point_Move_iface_1
+        [2]:
+          Name: "hidden"
+          Pkg: "main"
+          Typ: &type "func(*main.Point)"
 
 type "main.Named"
   Name: "main.Named"
@@ -82,6 +91,7 @@ type "main.Named"
           Name: "String"
           Typ: &type "func(main.Named) string"
           Func: func main_Named_String_iface_1
+      PtrTo: &type "*main.Named"
 
 type "main.Number"
   Name: "main.Number"
@@ -98,6 +108,7 @@ type "main.Number"
           Name: "Abs"
           Typ: &type "func(main.Number) main.Number"
           Func: func main_Number_Abs_iface_1
+      PtrTo: &type "*main.Number"
 
 type "*main.Number"
   Name: "*main.Number"
@@ -157,6 +168,7 @@ type "main.Top"
       Fields: 2
         [0]:
         [1]:
+      PtrTo: &type "*main.Top"
 
 type "*main.Top"
   Name: "*main.Top"
@@ -205,6 +217,7 @@ type "main.Repo"
       Fields: 1
         [0]:
           Pkg: "main"
+      PtrTo: &type "*main.Repo"
 
 type "main.Pair[int,string]"
   Name: "main.Pair[int,string]"
@@ -237,6 +250,7 @@ type "main.Pair[int,string]"
       Fields: 2
         [0]:
         [1]:
+      PtrTo: &type "*main.Pair[int,string]"
 
 type "main.Table"
   Name: "main.Table"
@@ -254,6 +268,7 @@ type "main.Table"
           Name: "Len"
           Typ: &type "func(main.Table) int"
           Func: func main_Table_Len_iface_1
+      PtrTo: &type "*main.Table"
 
 type "main.Vec"
   Name: "main.Vec"
@@ -267,6 +282,7 @@ type "main.Vec"
       Pkg: "main"
       Ident: "Vec"
       Flags: 1
+      PtrTo: &type "*main.Vec"
 
 type "[dynamic]main.Point"
   Name: "[dynamic]main.Point"
@@ -276,6 +292,7 @@ type "[dynamic]main.Point"
   Shape:
     Elem: &type "main.Point"
     Refl:
+      PtrTo: &type "*[dynamic]main.Point"
 
 type "complex128"
   Name: "complex128"
@@ -286,6 +303,7 @@ type "complex128"
     Refl:
       Ident: "complex128"
       Flags: 1
+      PtrTo: &type "*complex128"
 
 type "error"
   Name: "error"
@@ -295,6 +313,7 @@ type "error"
   Shape:
     Refl:
       Ident: "error"
+      PtrTo: &type "*error"
 
 type "main.Speaker"
   Name: "main.Speaker"
@@ -314,6 +333,7 @@ type "main.Speaker"
         [1]:
           Name: "Volume"
           Typ: &type "func() main.Number"
+      PtrTo: &type "*main.Speaker"
 
 type "main.Hidden"
   Name: "main.Hidden"
@@ -334,6 +354,7 @@ type "main.Hidden"
           Name: "secret"
           Pkg: "main"
           Typ: &type "func()"
+      PtrTo: &type "*main.Hidden"
 
 type "*main.Speaker"
   Name: "*main.Speaker"
@@ -362,6 +383,7 @@ type "main.Handler"
           [0]: &type "int"
           [1]: &type "error"
         Flags: 1
+      PtrTo: &type "*main.Handler"
 
 type "main.Opener"
   Name: "main.Opener"
@@ -378,6 +400,7 @@ type "main.Opener"
         Out: 1
           [0]: &type "mem.Allocator"
         Flags: 2
+      PtrTo: &type "*main.Opener"
 
 type "func(int, ...string) bool"
   Name: "func(int, ...string) bool"
@@ -393,6 +416,7 @@ type "func(int, ...string) bool"
         Out: 1
           [0]: &type "bool"
         Flags: 1
+      PtrTo: &type "*func(int, ...string) bool"
 
 type "struct { A int \"k:\\\"v\\\"\"; main.Base }"
   Name: "struct { A int \"k:\\\"v\\\"\"; main.Base }"
@@ -424,6 +448,7 @@ type "struct { A int \"k:\\\"v\\\"\"; main.Base }"
         [0]:
           Tag: "k:\"v\""
         [1]:
+      PtrTo: &type "*struct { A int \"k:\\\"v\\\"\"; main.Base }"
 
 type "func(main.Point, main.Point) float64"
   Name: "func(main.Point, main.Point) float64"
@@ -438,6 +463,7 @@ type "func(main.Point, main.Point) float64"
           [1]: &type "main.Point"
         Out: 1
           [0]: &type "float64"
+      PtrTo: &type "*func(main.Point, main.Point) float64"
 
 type "func(*main.Point, int, int)"
   Name: "func(*main.Point, int, int)"
@@ -451,6 +477,7 @@ type "func(*main.Point, int, int)"
           [0]: &type "*main.Point"
           [1]: &type "int"
           [2]: &type "int"
+      PtrTo: &type "*func(*main.Point, int, int)"
 
 type "func(main.Top, string, ...int) (string, int)"
   Name: "func(main.Top, string, ...int) (string, int)"
@@ -468,4 +495,5 @@ type "func(main.Top, string, ...int) (string, int)"
           [0]: &type "string"
           [1]: &type "int"
         Flags: 1
+      PtrTo: &type "*func(main.Top, string, ...int) (string, int)"
 

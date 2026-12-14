@@ -1,0 +1,40 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/type_test.go.
+
+package reflect_test
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestTypeFor(t *testing.T) {
+	type (
+		mystring string
+		myiface  any
+	)
+
+	// Go takes the types from the elements of pointers made by new, and
+	// reads them with ValueOf(...).Elem().Type(): the pointers here are nil
+	// and TypeOf(...).Elem() reads the same types.
+	testcases := []struct {
+		wantFrom any
+		got      reflect.Type
+	}{
+		{(*int)(nil), reflect.TypeFor[int]()},
+		{(*int64)(nil), reflect.TypeFor[int64]()},
+		{(*string)(nil), reflect.TypeFor[string]()},
+		{(*mystring)(nil), reflect.TypeFor[mystring]()},
+		{(*any)(nil), reflect.TypeFor[any]()},
+		{(*myiface)(nil), reflect.TypeFor[myiface]()},
+	}
+	for _, tc := range testcases {
+		want := reflect.TypeOf(tc.wantFrom).Elem()
+		if want != tc.got {
+			t.Errorf("unexpected reflect.Type: got %v; want %v", tc.got, want)
+		}
+	}
+}

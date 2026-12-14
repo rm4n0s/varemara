@@ -21,6 +21,21 @@ import (
 // interface; any other type has none. The methods of the packages
 // involved must be resolved, as they are once their packages are checked.
 func ExportedMethods(t Type) []*Promotion {
+	return methodSet(t, false)
+}
+
+// MethodSet is ExportedMethods with the methods that are not exported
+// behind the others, each part sorted by name: Go's reflect keeps them for
+// Implements, which asks whether a type has the methods of an interface
+// with one that is not exported, which only a type of the package of the
+// interface has (step 40.2). Two methods with one name that two packages
+// declare are two.
+func MethodSet(t Type) []*Promotion {
+	return methodSet(t, true)
+}
+
+// methodSet is the work of ExportedMethods and of MethodSet.
+func methodSet(t Type, all bool) []*Promotion {
 	base := t
 	if p, ok := t.(*Pointer); ok {
 		base = p.base
@@ -38,6 +53,12 @@ func ExportedMethods(t Type) []*Promotion {
 	var names []*Func
 	seen := map[string]bool{}
 	visited := map[Type]bool{}
+	take := func(m *Func) {
+		if (m.Exported() || all) && !seen[m.id()] {
+			seen[m.id()] = true
+			names = append(names, m)
+		}
+	}
 	var visit func(Type)
 	visit = func(t Type) {
 		if p, ok := t.(*Pointer); ok {
@@ -49,10 +70,7 @@ func ExportedMethods(t Type) []*Promotion {
 		visited[t] = true
 		if n, ok := t.(*Named); ok {
 			for _, m := range n.allMethods() {
-				if m.Exported() && !seen[m.name] {
-					seen[m.name] = true
-					names = append(names, m)
-				}
+				take(m)
 			}
 		}
 		switch u := t.Underlying().(type) {
@@ -64,10 +82,7 @@ func ExportedMethods(t Type) []*Promotion {
 			}
 		case *Interface:
 			for _, m := range u.allMethods() {
-				if m.Exported() && !seen[m.name] {
-					seen[m.name] = true
-					names = append(names, m)
-				}
+				take(m)
 			}
 		}
 	}
@@ -89,7 +104,16 @@ func ExportedMethods(t Type) []*Promotion {
 		}
 		list = append(list, p)
 	}
-	sort.Slice(list, func(a, b int) bool { return list[a].Method.name < list[b].Method.name })
+	sort.Slice(list, func(a, b int) bool {
+		x, y := list[a].Method, list[b].Method
+		if x.Exported() != y.Exported() {
+			return x.Exported()
+		}
+		if x.name != y.name {
+			return x.name < y.name
+		}
+		return pkgPath(x.pkg) < pkgPath(y.pkg)
+	})
 	return list
 }
 
@@ -108,4 +132,12 @@ func (s *Signature) WithReceiver(recv Type) *Signature {
 	out.scope = nil
 	out.own = nil
 	return &out
+}
+
+// pkgPath is the import path of a package, empty for none.
+func pkgPath(p *Package) string {
+	if p == nil {
+		return ""
+	}
+	return p.Path()
 }

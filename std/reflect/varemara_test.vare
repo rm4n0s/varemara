@@ -1,0 +1,642 @@
+// Tests written for Varemara (step 40.2): the kinds that only Varemara has,
+// what a type is made of, the methods of a type, Implements, AssignableTo
+// and ConvertibleTo for what the language has, PointerTo, the memory that
+// the functions make, and a type as the key of a map. Go has no such file.
+
+package reflect_test
+
+import (
+	"mem"
+	"reflect"
+	"simd"
+	"strings"
+	"testing"
+)
+
+type Celsius float64
+
+func (c Celsius) String() string { return "celsius" }
+
+type Opener func(path string) int cant Denied
+
+func (Opener) never() cant Denied { fail Denied("never") }
+
+type Counter struct {
+	n    int
+	Name string `env:"NAME" json:"name,omitempty"`
+}
+
+func (c Counter) Value() int       { return c.n }
+func (c *Counter) Add(d int)       { c.n += d }
+func (c Counter) hidden() int      { return 0 }
+func (c *Counter) Sum(xs ...int) int { return len(xs) }
+
+type Meter struct {
+	*Counter
+	Unit string
+}
+
+type Valuer interface{ Value() int }
+
+type Adder interface {
+	Valuer
+	Add(d int)
+}
+
+type Hider interface{ hidden() int }
+
+// A method that cannot fail stands for one of an interface that can.
+type Failing interface{ Open(path string) int cant Denied }
+
+type Door struct{}
+
+func (Door) Open(path string) int { return len(path) }
+
+type Lock struct{}
+
+func (Lock) Open(path string) int cant Gone { fail Gone("gone") }
+
+type Strict interface{ Open(path string) int }
+
+type Pair[A, B any] struct {
+	First  A
+	Second B
+}
+
+func (p Pair[A, B]) Swap() Pair[B, A] { return Pair[B, A]{p.Second, p.First} }
+
+func TestOwnKinds(t *testing.T) {
+	var (
+		dyn   [dynamic]int
+		op    Opener
+		plain func(int) string
+		vec   simd.F32x4
+		mask  simd.Mask32x4
+		err   error
+		tg    tag
+		rt    route
+		pl    place
+		u     uintptr
+		ptr   *int
+		arr   [3]int
+		cplx  complex64
+	)
+	tests := []struct {
+		name string
+		typ  reflect.Type
+		kind reflect.Kind
+		text string
+	}{
+		{"a dynamic array", reflect.TypeOf(dyn), reflect.Dynamic, "dynamic"},
+		{"a cant function", reflect.TypeOf(op), reflect.CantFunc, "cantfunc"},
+		{"a function", reflect.TypeOf(plain), reflect.Func, "func"},
+		{"a vector", reflect.TypeOf(vec), reflect.Vector, "vector"},
+		{"a mask", reflect.TypeOf(mask), reflect.Mask, "mask"},
+		{"error", reflect.TypeOf(&err).Elem(), reflect.Error, "error"},
+		{"tag", reflect.TypeOf(tg), reflect.Tag, "tag"},
+		{"route", reflect.TypeOf(rt), reflect.Route, "route"},
+		{"place", reflect.TypeOf(pl), reflect.Place, "place"},
+		{"a number", reflect.TypeOf(u), reflect.Uintptr, "uintptr"},
+		{"a pointer", reflect.TypeOf(ptr), reflect.Pointer, "ptr"},
+		{"an array", reflect.TypeOf(arr), reflect.Array, "array"},
+		{"a complex number", reflect.TypeOf(cplx), reflect.Complex64, "complex64"},
+		{"a struct", reflect.TypeOf(Counter{}), reflect.Struct, "struct"},
+		{"an interface", reflect.TypeOf((*Valuer)(nil)).Elem(), reflect.Interface, "interface"},
+		{"a map", reflect.TypeOf(map[string]int(nil)), reflect.Map, "map"},
+		{"a slice", reflect.TypeOf([]int(nil)), reflect.Slice, "slice"},
+		{"a string", reflect.TypeOf(""), reflect.String, "string"},
+	}
+	for _, tt := range tests {
+		if got := tt.typ.Kind(); got != tt.kind {
+			t.Errorf("%s: Kind() = %v, want %v", tt.name, got, tt.kind)
+		}
+		if got := tt.kind.String(); got != tt.text {
+			t.Errorf("%s: Kind.String() = %q, want %q", tt.name, got, tt.text)
+		}
+	}
+	// The numbers of Go's kinds are Go's, and ours stand behind them.
+	if reflect.Invalid != 0 || reflect.Bool != 1 || reflect.Pointer != 22 || reflect.Struct != 25 || reflect.UnsafePointer != 26 {
+		t.Errorf("the kinds of Go moved: %d %d %d %d %d", reflect.Invalid, reflect.Bool, reflect.Pointer, reflect.Struct, reflect.UnsafePointer)
+	}
+	if reflect.Dynamic != 27 || reflect.Place != 34 {
+		t.Errorf("the kinds of Varemara: Dynamic %d, Place %d", reflect.Dynamic, reflect.Place)
+	}
+	if reflect.Ptr != reflect.Pointer {
+		t.Error("Ptr is not Pointer")
+	}
+	if got := reflect.Kind(99).String(); got != "kind99" {
+		t.Errorf("Kind(99).String() = %q", got)
+	}
+	for _, k := range []reflect.Kind{reflect.Chan} {
+		if k.String() != "chan" {
+			t.Errorf("%d is %q", k, k.String())
+		}
+	}
+}
+
+func TestElemKeyLen(t *testing.T) {
+	var (
+		dyn  [dynamic]Counter
+		vec  simd.F32x4
+		mask simd.Mask32x4
+		arr  [3]string
+	)
+	tests := []struct {
+		name string
+		typ  reflect.Type
+		elem reflect.Type
+		len  int
+	}{
+		{"a dynamic array", reflect.TypeOf(dyn), reflect.TypeOf(Counter{}), -1},
+		{"a vector", reflect.TypeOf(vec), reflect.TypeOf(float32(0)), 4},
+		{"a mask", reflect.TypeOf(mask), reflect.TypeOf(int32(0)), 4},
+		{"an array", reflect.TypeOf(arr), reflect.TypeOf(""), 3},
+		{"a slice", reflect.TypeOf([]Celsius(nil)), reflect.TypeOf(Celsius(0)), -1},
+		{"a pointer", reflect.TypeOf(&arr), reflect.TypeOf(arr), -1},
+		{"a map", reflect.TypeOf(map[string]Counter(nil)), reflect.TypeOf(Counter{}), -1},
+	}
+	for _, tt := range tests {
+		got := tt.typ.Elem()
+		if tt.name == "a mask" {
+			// The elements of a mask are the integers of its lanes.
+			if got.Kind() != reflect.Int32 && got.Kind() != reflect.Uint32 {
+				t.Errorf("%s: Elem() = %v", tt.name, got)
+			}
+		} else if got != tt.elem {
+			t.Errorf("%s: Elem() = %v, want %v", tt.name, got, tt.elem)
+		}
+		if tt.len >= 0 && tt.typ.Len() != tt.len {
+			t.Errorf("%s: Len() = %d, want %d", tt.name, tt.typ.Len(), tt.len)
+		}
+	}
+	m := reflect.TypeOf(map[string]Counter(nil))
+	if m.Key() != reflect.TypeOf("") {
+		t.Errorf("Key() = %v", m.Key())
+	}
+	// Types are equal when they are the same description.
+	if reflect.TypeFor[[]Celsius]() != reflect.TypeOf([]Celsius(nil)) || reflect.TypeFor[Counter]() == reflect.TypeFor[*Counter]() {
+		t.Error("types are not equal when they should be, or are when they should not")
+	}
+	// Two types of struct are the same when they have the same fields and tags.
+	type a struct{ X int }
+	type b struct{ X int }
+	if reflect.TypeOf(a{}) == reflect.TypeOf(b{}) {
+		t.Error("two types with names are equal")
+	}
+	if reflect.TypeOf(struct{ X int }{}) != reflect.TypeOf(struct{ X int }{}) {
+		t.Error("two struct types without names, the same, are not")
+	}
+	if reflect.TypeOf(struct {
+		X int `a:"b"`
+	}{}) == reflect.TypeOf(struct{ X int }{}) {
+		t.Error("tags do not make two types differ")
+	}
+}
+
+func TestSizes(t *testing.T) {
+	tests := []struct {
+		typ         reflect.Type
+		size, align uintptr
+		bits        int
+	}{
+		{reflect.TypeOf(int8(0)), 1, 1, 8},
+		{reflect.TypeOf(int32(0)), 4, 4, 32},
+		{reflect.TypeOf(uint64(0)), 8, 8, 64},
+		{reflect.TypeOf(float32(0)), 4, 4, 32},
+		{reflect.TypeOf(complex128(0)), 16, 8, 128},
+		{reflect.TypeOf(Celsius(0)), 8, 8, 64},
+		{reflect.TypeOf(""), 16, 8, 0},
+		{reflect.TypeOf([]int(nil)), 24, 8, 0},
+		{reflect.TypeOf(struct {
+			a int8
+			b int64
+		}{}), 16, 8, 0},
+	}
+	for _, tt := range tests {
+		if tt.typ.Size() != tt.size || tt.typ.Align() != int(tt.align) || tt.typ.FieldAlign() != int(tt.align) {
+			t.Errorf("%v: size %d, align %d, field align %d; want %d, %d", tt.typ, tt.typ.Size(), tt.typ.Align(), tt.typ.FieldAlign(), tt.size, tt.align)
+		}
+		if tt.bits != 0 && tt.typ.Bits() != tt.bits {
+			t.Errorf("%v: Bits() = %d, want %d", tt.typ, tt.typ.Bits(), tt.bits)
+		}
+	}
+}
+
+func TestNamesOfGenerics(t *testing.T) {
+	p := reflect.TypeOf(Pair[int, string]{})
+	if p.Name() != "Pair[int,string]" || p.PkgPath() != "reflect_test" || p.String() != "reflect_test.Pair[int,string]" {
+		t.Errorf("Pair: %q, %q, %q", p.Name(), p.PkgPath(), p.String())
+	}
+	if e := reflect.TypeOf((*error)(nil)).Elem(); e.Name() != "error" || e.PkgPath() != "" {
+		t.Errorf("error: %q in %q", e.Name(), e.PkgPath())
+	}
+	m, ok := p.MethodByName("Swap")
+	if !ok || m.Type.String() != "func(reflect_test.Pair[int,string]) reflect_test.Pair[string,int]" {
+		t.Errorf("Swap: %v, %v", m, ok)
+	}
+}
+
+func TestFieldsOfStruct(t *testing.T) {
+	typ := reflect.TypeOf(Meter{})
+	if typ.NumField() != 2 {
+		t.Fatalf("NumField() = %d", typ.NumField())
+	}
+	f := typ.Field(0)
+	defer free(f.Index)
+	if f.Name != "Counter" || !f.Anonymous || f.Type != reflect.TypeOf(&Counter{}) || f.Offset != 0 || !f.IsExported() {
+		t.Errorf("Field(0) = %+v", f)
+	}
+	u := typ.Field(1)
+	defer free(u.Index)
+	if u.Name != "Unit" || u.Anonymous || u.Offset != 8 || u.Index[0] != 1 {
+		t.Errorf("Field(1) = %+v", u)
+	}
+	// A field behind an embedded pointer.
+	n, ok := typ.FieldByName("Name")
+	defer free(n.Index)
+	if !ok || len(n.Index) != 2 || n.Index[0] != 0 || n.Index[1] != 1 || n.Offset != 8 {
+		t.Errorf("FieldByName(Name) = %+v, %v", n, ok)
+	}
+	if n.Tag != `env:"NAME" json:"name,omitempty"` || n.Tag.Get("json") != "name,omitempty" {
+		t.Errorf("tag %q", n.Tag)
+	}
+	if v, ok := n.Tag.Lookup("env"); !ok || v != "NAME" {
+		t.Errorf("Lookup(env) = %q, %v", v, ok)
+	}
+	if v, ok := n.Tag.Lookup("none"); ok || v != "" {
+		t.Errorf("Lookup(none) = %q, %v", v, ok)
+	}
+	c := reflect.TypeOf(Counter{}).Field(0)
+	defer free(c.Index)
+	if c.Name != "n" || c.PkgPath != "reflect_test" || c.IsExported() {
+		t.Errorf("Counter.n = %+v", c)
+	}
+	// FieldByNameFunc stops at the shallowest depth.
+	got, ok := typ.FieldByNameFunc(func(s string) bool { return s == "Value" || s == "Unit" })
+	defer free(got.Index)
+	if !ok || got.Name != "Unit" {
+		t.Errorf("FieldByNameFunc = %+v, %v", got, ok)
+	}
+	if _, ok := reflect.TypeOf(struct {
+		A struct{ X int }
+		B struct{ X int }
+	}{}).FieldByName("X"); ok {
+		t.Error("X is not a field of the outer struct")
+	}
+	g, ok := typ.FieldByNameFunc(func(s string) bool { return s == "none" })
+	if ok || g.Index != nil {
+		t.Errorf("FieldByNameFunc(none) = %+v, %v", g, ok)
+	}
+}
+
+func TestFuncTypes(t *testing.T) {
+	var (
+		op Opener
+		f  func(a int, rest ...string) (bool, error)
+	)
+	typ := reflect.TypeOf(op)
+	if typ.NumIn() != 1 || typ.In(0) != reflect.TypeOf("") || typ.NumOut() != 1 || typ.Out(0) != reflect.TypeOf(0) || typ.IsVariadic() {
+		t.Errorf("Opener: %d in, %d out, variadic %v", typ.NumIn(), typ.NumOut(), typ.IsVariadic())
+	}
+	if typ.Name() != "Opener" || typ.Kind() != reflect.CantFunc {
+		t.Errorf("Opener: %q, %v", typ.Name(), typ.Kind())
+	}
+	typ = reflect.TypeOf(f)
+	if typ.NumIn() != 2 || typ.In(1).String() != "[]string" || typ.NumOut() != 2 || typ.Out(1).Kind() != reflect.Error || !typ.IsVariadic() {
+		t.Errorf("f: %d in, %d out, variadic %v", typ.NumIn(), typ.NumOut(), typ.IsVariadic())
+	}
+	if typ.Kind() != reflect.Func || typ.Name() != "" || typ.String() != "func(int, ...string) (bool, error)" {
+		t.Errorf("f: %q, %v, %q", typ.Name(), typ.Kind(), typ.String())
+	}
+}
+
+func TestMethods(t *testing.T) {
+	tests := []struct {
+		typ  reflect.Type
+		want []string
+	}{
+		{reflect.TypeOf(Counter{}), []string{"Value"}},
+		{reflect.TypeOf(&Counter{}), []string{"Add", "Sum", "Value"}},
+		{reflect.TypeOf(Meter{}), []string{"Add", "Sum", "Value"}}, // an embedded pointer has all of them
+		{reflect.TypeOf(Celsius(0)), []string{"String"}},
+		{reflect.TypeOf(Opener(nil)), nil},
+		{reflect.TypeOf(Door{}), []string{"Open"}},
+		{reflect.TypeOf(0), nil},
+		{reflect.TypeOf((*Adder)(nil)).Elem(), []string{"Add", "Value"}},
+		{reflect.TypeOf((*Hider)(nil)).Elem(), []string{"hidden"}},
+	}
+	for _, tt := range tests {
+		if got := tt.typ.NumMethod(); got != len(tt.want) {
+			t.Errorf("%v has %d methods, want %d", tt.typ, got, len(tt.want))
+			continue
+		}
+		for i, name := range tt.want {
+			m := tt.typ.Method(i)
+			if m.Name != name || m.Index != i {
+				t.Errorf("%v: Method(%d) = %s (%d), want %s", tt.typ, i, m.Name, m.Index, name)
+			}
+			byName, ok := tt.typ.MethodByName(name)
+			if !ok || byName.Name != name || byName.Index != i || byName.Type != m.Type {
+				t.Errorf("%v: MethodByName(%s) = %v, %v", tt.typ, name, byName, ok)
+			}
+		}
+		if _, ok := tt.typ.MethodByName("Nothing"); ok {
+			t.Errorf("%v has a method Nothing", tt.typ)
+		}
+	}
+	// The type of a method has its receiver first, except for an interface.
+	typ := reflect.TypeOf(&Counter{})
+	if m, _ := typ.MethodByName("Add"); m.Type.String() != "func(*reflect_test.Counter, int)" {
+		t.Errorf("Add: %v", m.Type)
+	}
+	if m, _ := typ.MethodByName("Sum"); m.Type.String() != "func(*reflect_test.Counter, ...int) int" || !m.Type.IsVariadic() {
+		t.Errorf("Sum: %v", m.Type)
+	}
+	if m, _ := reflect.TypeOf(Counter{}).MethodByName("Value"); m.Type.String() != "func(reflect_test.Counter) int" || m.PkgPath != "" || !m.IsExported() {
+		t.Errorf("Value: %v", m.Type)
+	}
+	iface := reflect.TypeOf((*Adder)(nil)).Elem()
+	if m, _ := iface.MethodByName("Add"); m.Type.String() != "func(int)" {
+		t.Errorf("Adder.Add: %v", m.Type)
+	}
+	// The method of an interface that is not exported has the package of its name.
+	if m := reflect.TypeOf((*Hider)(nil)).Elem().Method(0); m.PkgPath != "reflect_test" || m.IsExported() {
+		t.Errorf("Hider.hidden: %+v", m)
+	}
+	// A method that is not an interface's is not there out of range of the count.
+	if m := iface.Method(5); m.Name != "" {
+		t.Errorf("Method(5) of an interface = %v", m)
+	}
+}
+
+func TestImplements(t *testing.T) {
+	valuer := reflect.TypeOf((*Valuer)(nil)).Elem()
+	adder := reflect.TypeOf((*Adder)(nil)).Elem()
+	hider := reflect.TypeOf((*Hider)(nil)).Elem()
+	failing := reflect.TypeOf((*Failing)(nil)).Elem()
+	strict := reflect.TypeOf((*Strict)(nil)).Elem()
+	empty := reflect.TypeOf((*any)(nil)).Elem()
+	stringer := reflect.TypeOf((*interface{ String() string })(nil)).Elem()
+	tests := []struct {
+		name string
+		typ  reflect.Type
+		u    reflect.Type
+		want bool
+	}{
+		{"a value has the value method", reflect.TypeOf(Counter{}), valuer, true},
+		{"a value lacks the pointer method", reflect.TypeOf(Counter{}), adder, false},
+		{"a pointer has both", reflect.TypeOf(&Counter{}), adder, true},
+		{"an embedded pointer", reflect.TypeOf(Meter{}), adder, true},
+		{"an interface has the methods of another", adder, valuer, true},
+		{"and not the other way", valuer, adder, false},
+		{"an interface has itself", adder, adder, true},
+		{"everything has the empty interface", reflect.TypeOf(1), empty, true},
+		{"an unexported method of the package", reflect.TypeOf(Counter{}), hider, true},
+		{"a pointer has it too", reflect.TypeOf(&Counter{}), hider, true},
+		{"a type without it", reflect.TypeOf(Celsius(0)), hider, false},
+		{"a method of another name", reflect.TypeOf(Celsius(0)), valuer, false},
+		{"a method of the right name", reflect.TypeOf(Celsius(0)), stringer, true},
+		{"a method that cannot fail stands for one that can", reflect.TypeOf(Door{}), failing, true},
+		{"a method that can fail is not one that cannot", reflect.TypeOf(Lock{}), strict, false},
+		{"it stands for the same", reflect.TypeOf(Lock{}), failing, true},
+		{"a method with other parameters", reflect.TypeOf(Door{}), reflect.TypeOf((*interface{ Open(n int) int })(nil)).Elem(), false},
+		{"an interface that cannot fail for one that can", strict, failing, true},
+		{"an interface that can fail for one that cannot", failing, strict, false},
+	}
+	for _, tt := range tests {
+		if got := tt.typ.Implements(tt.u); got != tt.want {
+			t.Errorf("%s: %v.Implements(%v) = %v, want %v", tt.name, tt.typ, tt.u, got, tt.want)
+		}
+	}
+}
+
+type MyInt int
+type MyInts []int
+type IntPtr *int
+type Celsius2 Celsius
+
+func TestAssignableTo(t *testing.T) {
+	valuer := reflect.TypeOf((*Valuer)(nil)).Elem()
+	var dyn [dynamic]int
+	var dyn2 [dynamic]int
+	tests := []struct {
+		name string
+		typ  reflect.Type
+		u    reflect.Type
+		want bool
+	}{
+		{"the same", reflect.TypeOf(1), reflect.TypeOf(2), true},
+		{"two with names", reflect.TypeOf(MyInt(0)), reflect.TypeOf(0), false},
+		{"a name for a type without one", reflect.TypeOf(MyInts(nil)), reflect.TypeOf([]int(nil)), true},
+		{"the other way", reflect.TypeOf([]int(nil)), reflect.TypeOf(MyInts(nil)), true},
+		{"a pointer with a name", reflect.TypeOf(IntPtr(nil)), reflect.TypeOf((*int)(nil)), true},
+		{"to an interface it implements", reflect.TypeOf(&Counter{}), valuer, true},
+		{"to one it does not", reflect.TypeOf(Celsius(0)), valuer, false},
+		{"to the empty one", reflect.TypeOf(Celsius(0)), reflect.TypeOf((*any)(nil)).Elem(), true},
+		{"a dynamic array", reflect.TypeOf(dyn), reflect.TypeOf(dyn2), true},
+		{"a dynamic array is no slice", reflect.TypeOf(dyn), reflect.TypeOf([]int(nil)), false},
+		{"a cant function is no function", reflect.TypeOf(Opener(nil)), reflect.TypeOf(func(string) int { return 0 }), false},
+		{"two types with names, one underlying", reflect.TypeOf(Celsius2(0)), reflect.TypeOf(Celsius(0)), false},
+		{"arrays of one length", reflect.TypeOf([3]int{}), reflect.TypeOf([3]int{}), true},
+		{"arrays of two lengths", reflect.TypeOf([3]int{}), reflect.TypeOf([4]int{}), false},
+		{"maps", reflect.TypeOf(map[string]int(nil)), reflect.TypeOf(map[string]MyInt(nil)), false},
+	}
+	for _, tt := range tests {
+		if got := tt.typ.AssignableTo(tt.u); got != tt.want {
+			t.Errorf("%s: %v.AssignableTo(%v) = %v, want %v", tt.name, tt.typ, tt.u, got, tt.want)
+		}
+	}
+}
+
+type Tagged1 struct {
+	X int `a:"1"`
+}
+type Tagged2 struct {
+	X int `a:"2"`
+}
+
+func TestConvertibleTo(t *testing.T) {
+	var vec simd.F32x4
+	tests := []struct {
+		name string
+		typ  reflect.Type
+		u    reflect.Type
+		want bool
+	}{
+		{"an integer to a float", reflect.TypeOf(0), reflect.TypeOf(float32(0)), true},
+		{"a float to an integer", reflect.TypeOf(1.5), reflect.TypeOf(uint8(0)), true},
+		{"a uintptr to an int", reflect.TypeOf(uintptr(0)), reflect.TypeOf(0), true},
+		{"a complex number", reflect.TypeOf(complex64(0)), reflect.TypeOf(complex128(0)), true},
+		{"a complex number to a float", reflect.TypeOf(complex64(0)), reflect.TypeOf(float64(0)), false},
+		{"an integer to a string is a function", reflect.TypeOf(0), reflect.TypeOf(""), false},
+		{"a string to bytes is a function", reflect.TypeOf(""), reflect.TypeOf([]byte(nil)), false},
+		{"bytes to a string is a function", reflect.TypeOf([]byte(nil)), reflect.TypeOf(""), false},
+		{"a named string", reflect.TypeOf(""), reflect.TypeOf(Name("")), true},
+		{"a route to a string", reflect.TypeOf(route("")), reflect.TypeOf(""), true},
+		{"a string to a route", reflect.TypeOf(""), reflect.TypeOf(route("")), true},
+		{"a name for a number", reflect.TypeOf(MyInt(0)), reflect.TypeOf(0), true},
+		{"a slice to an array", reflect.TypeOf([]int(nil)), reflect.TypeOf([3]int{}), false},
+		{"tags do not count", reflect.TypeOf(Tagged1{}), reflect.TypeOf(Tagged2{}), true},
+		{"a struct to another", reflect.TypeOf(Counter{}), reflect.TypeOf(Pair[int, int]{}), false},
+		{"a pointer to a name for the type", reflect.TypeOf((*MyInts)(nil)), reflect.TypeOf((*[]int)(nil)), true},
+		{"a pointer to a pointer of another type", reflect.TypeOf((*MyInt)(nil)), reflect.TypeOf((*string)(nil)), false},
+		{"to an interface it implements", reflect.TypeOf(&Counter{}), reflect.TypeOf((*Valuer)(nil)).Elem(), true},
+		{"from an interface to a type", reflect.TypeOf((*Valuer)(nil)).Elem(), reflect.TypeOf(Counter{}), false},
+		{"a vector to a vector", reflect.TypeOf(vec), reflect.TypeOf(simd.F32x4{}), true},
+		{"a vector to a number", reflect.TypeOf(vec), reflect.TypeOf(float32(0)), false},
+	}
+	for _, tt := range tests {
+		if got := tt.typ.ConvertibleTo(tt.u); got != tt.want {
+			t.Errorf("%s: %v.ConvertibleTo(%v) = %v, want %v", tt.name, tt.typ, tt.u, got, tt.want)
+		}
+	}
+}
+
+type Name string
+
+func TestComparableOfVarematas(t *testing.T) {
+	var (
+		dyn [dynamic]int
+		err error
+		tg  tag
+	)
+	tests := []struct {
+		typ  reflect.Type
+		want bool
+	}{
+		{reflect.TypeOf(dyn), false},
+		{reflect.TypeOf(Opener(nil)), false},
+		{reflect.TypeOf(tg), true},
+		{reflect.TypeOf(&err).Elem(), false},
+		{reflect.TypeOf(Pair[int, string]{}), true},
+		{reflect.TypeOf(Pair[int, []string]{}), false},
+		{reflect.TypeOf(Meter{}), true},
+	}
+	for _, tt := range tests {
+		if got := tt.typ.Comparable(); got != tt.want {
+			t.Errorf("%v.Comparable() = %v, want %v", tt.typ, got, tt.want)
+		}
+	}
+}
+
+func TestPointerToHasMethods(t *testing.T) {
+	// The pointer to a type that a program has only as a value has the
+	// methods of the pointer: one that has a method with a pointer receiver.
+	typ := reflect.TypeOf(Counter{})
+	ptr := reflect.PointerTo(typ)
+	if ptr.NumMethod() != 3 || !ptr.Implements(reflect.TypeOf((*Adder)(nil)).Elem()) {
+		t.Errorf("*Counter has %d methods", ptr.NumMethod())
+	}
+	if typ.Implements(reflect.TypeOf((*Adder)(nil)).Elem()) {
+		t.Error("Counter implements Adder")
+	}
+	if ptr.Elem() != typ || ptr.Kind() != reflect.Pointer || ptr.String() != "*reflect_test.Counter" {
+		t.Errorf("PointerTo(Counter) = %v", ptr)
+	}
+	// A type that nothing puts into an interface but a field of another.
+	field := reflect.TypeOf(Pair[Door, Lock]{})
+	f := field.Field(0)
+	defer free(f.Index)
+	if p := reflect.PointerTo(f.Type); p.Elem() != f.Type || p.String() != "*reflect_test.Door" {
+		t.Errorf("PointerTo(%v) = %v", f.Type, p)
+	}
+}
+
+func TestTypeAsKey(t *testing.T) {
+	counts := make(map[reflect.Type]int)
+	defer free(counts)
+	for _, v := range []any{1, "a", 2, Counter{}, &Counter{}, "b", Counter{}} {
+		counts[reflect.TypeOf(v)]++
+	}
+	if len(counts) != 4 || counts[reflect.TypeFor[int]()] != 2 || counts[reflect.TypeFor[string]()] != 2 ||
+		counts[reflect.TypeFor[Counter]()] != 2 || counts[reflect.TypeFor[*Counter]()] != 1 {
+		t.Errorf("counts = %v", counts)
+	}
+	if reflect.TypeOf(nil) != nil {
+		t.Error("TypeOf(nil) is not nil")
+	}
+}
+
+// What the functions that make memory take, counted with an allocator.
+func TestAllocations(t *testing.T) {
+	typ := reflect.TypeOf(Meter{})
+	counting := mem.NewFailing(-1)
+	a := counting.Allocator()
+
+	f := typ.Field(1, a)
+	if counting.Allocations() != 1 || len(f.Index) != 1 {
+		t.Errorf("Field made %d blocks", counting.Allocations())
+	}
+	free(f.Index, a)
+
+	// A name that is not there takes nothing, one that is takes the index.
+	counting = mem.NewFailing(-1)
+	a = counting.Allocator()
+	if _, ok := typ.FieldByName("Nothing", a); ok || counting.Allocations() != 0 {
+		t.Errorf("FieldByName(Nothing): %v, %d blocks", ok, counting.Allocations())
+	}
+	g, ok := typ.FieldByName("Name", a)
+	if !ok || counting.Allocations() != 1 || len(g.Index) != 2 {
+		t.Errorf("FieldByName(Name): %v, %d blocks, index %v", ok, counting.Allocations(), g.Index)
+	}
+	free(g.Index, a)
+	h := typ.FieldByIndex([]int{0, 1}, a)
+	if counting.Allocations() != 2 || len(h.Index) != 1 || h.Name != "Name" {
+		t.Errorf("FieldByIndex: %d blocks, %+v", counting.Allocations(), h)
+	}
+	free(h.Index, a)
+
+	// A value without an escape is a part of the tag.
+	counting = mem.NewFailing(-1)
+	a = counting.Allocator()
+	st := reflect.StructTag(`k0:"plain" k1:"with\ttab"`)
+	if v := st.Get("k0", a); v != "plain" || counting.Allocations() != 0 {
+		t.Errorf("Get(k0) = %q, %d blocks", v, counting.Allocations())
+	}
+	v := st.Get("k1", a)
+	if v != "with\ttab" || counting.Allocations() != 1 {
+		t.Errorf("Get(k1) = %q, %d blocks", v, counting.Allocations())
+	}
+	st.FreeValue(v, a)
+	st.FreeValue(st.Get("k0", a), a) // a part of the tag: nothing to give back
+	st.FreeValue("", a)
+
+	// VisibleFields: the slice, and an Index for each field.
+	counting = mem.NewFailing(-1)
+	a = counting.Allocator()
+	fields := reflect.VisibleFields(typ, a)
+	if len(fields) != 4 || counting.Allocations() < 5 {
+		t.Errorf("VisibleFields: %d fields, %d blocks", len(fields), counting.Allocations())
+	}
+	if names := fieldNames(fields); names != "Counter n Name Unit" {
+		t.Errorf("fields %q", names)
+	}
+	reflect.FreeFields(fields, a)
+}
+
+// fieldNames returns the names of the fields, with a space between them, in
+// scratch memory.
+func fieldNames(fields []reflect.StructField) string {
+	names := make([]string, len(fields), context.temp)
+	for i, f := range fields {
+		names[i] = f.Name
+	}
+	return strings.Join(names, " ", context.temp)
+}
+
+func TestVisibleFieldsHides(t *testing.T) {
+	// The field of the outer struct hides the one that it embeds, and a
+	// field that two embedded structs have cancels both.
+	type Inner struct{ Name, Kind string }
+	type Other struct{ Kind string }
+	type Outer struct {
+		Inner
+		Other
+		Name int
+	}
+	fields := reflect.VisibleFields(reflect.TypeOf(Outer{}))
+	defer reflect.FreeFields(fields)
+	if names := fieldNames(fields); names != "Inner Other Name" {
+		t.Errorf("fields %q, want Inner Other Name", names)
+	}
+}

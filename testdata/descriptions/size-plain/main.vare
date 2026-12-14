@@ -1,8 +1,9 @@
-// One of three programs that differ only by what they import (step 40.1,
-// SPEC §24.6): size-plain has no package that reads what reflect needs of a
-// description, size-read reaches the functions that read it (probe/read, a
-// package that descriptions_test.go adds to the library) and size-call asks
-// for a method by a name (probe/call). Their sizes are compared.
+// One of four programs that differ only by what they import (steps 40.1 and
+// 40.2, SPEC §24.6): size-plain has no package that reads what reflect needs
+// of a description, size-read reaches the functions that read it (probe/read,
+// a package that descriptions_test.go adds to the library), size-reflect
+// imports the package reflect and asks for the type of a value, and size-call
+// asks for a method by a name (probe/call). Their sizes are compared.
 package main
 
 import (

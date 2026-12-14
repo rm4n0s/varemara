@@ -102,6 +102,8 @@ type typeDesc struct {
 	refl        *StaticList   // the Refl of the type, or nil while it has none
 	reflAddr    Static        // its address
 	methodsDone bool          // the table of the methods is written
+	ptr         *typeDesc     // the description of the pointer to the type, which its Refl has (reflect.go)
+	wantMethods bool          // the type is the pointer to a held type: its methods are written as for a held one
 	kept        bool          // the methods have their functions
 	methods     []*reflMethod // the methods of the table, in its order
 }

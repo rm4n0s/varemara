@@ -25,7 +25,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 
 | Package | Tier | From | Names: here / named in `PORT.md` / missing | Tests | Outcomes |
 |---|---|---|---|---|---|
-| `runtime` | 0 | Varemara's own (SPEC §16.6); parts after Go 1.27.3 and after the two libraries, which `NOTICE` lists | | the programs of `testdata/run`; 15 tests of `rm4n0s/errors` in `testdata/vtest/8.4-errors-port`; 8 tests of what `reflect` reads of a description (`reflect_test.vare`) | none |
+| `runtime` | 0 | Varemara's own (SPEC §16.6); parts after Go 1.27.3 and after the two libraries, which `NOTICE` lists | | the programs of `testdata/run`; 15 tests of `rm4n0s/errors` in `testdata/vtest/8.4-errors-port`; 10 tests of what `reflect` reads of a description (`reflect_test.vare`) | none |
 | `unsafe` | 0 | Varemara's own (SPEC §14) | | the programs of `testdata/run` | none |
 | `simd` | 0 | Varemara's own (SPEC §5.4): the vectors, which the compiler knows | | the programs `24.*` of `testdata/run` | none |
 | `cpu` | 0 | Varemara's own (SPEC §5.4): what the processor has | | the programs `24.5-*` of `testdata/run`, and `internal/cpu` | none |
@@ -154,6 +154,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `archive/zip` | 2 | Go 1.27.3, all of it, with ZIP64; a `Reader` is an `fs.FS`, has `Free`, and owns the names of its files; `Writer` is a value that copies each `FileHeader` and whose `Close` gives its memory back; `File.Open` returns a `*FileReader` and `Writer.Create` a `*FileWriter`; a `Compressor` and a `Decompressor` get an allocator, and the registered ones are cloned into memory that is never freed; the errors are the tags `Format`, `Algorithm`, `Checksum`, `UnexpectedEOF`, `NegativeSize`, `NameTooLong`, `ExtraTooLong`, `CommentTooLong`, `Closed`, `Directory` and `NotRegular` | 43 / 4 / 0 of 47 | 70 | none |
 | `database/sql` | 3 | Go 1.27.3: `DB` with its pool, `Conn`, `Tx`, `Stmt`, `Rows`, `Row`, the `Null` types; no driver in the library. The methods with `Context` are merged with those without (the token is `context.cancel`). `Close`, `Commit` and `Rollback` end the work and may be called again, `Free` gives the memory back, and for a `Row` its `Scan`; `Scan` converts to the basic types, `[]byte`, `any`, `time.Time`, `RawBytes`, `Rows`, the `Null` types and a `Scanner`, and fails with `UnsupportedScan` for another type; `ErrNoRows`, `ErrTxDone` and `ErrConnDone` are tags | 100 / 22 / 0 of 122 | 134, and the programs `testdata/run/23.3-driver` and `23.3-panic-register` | none |
 | `database/sql/driver` | 3 | Go 1.27.3: the interfaces that a driver implements, in one form each; a `Value` is a struct with a kind and not an `any`, and a `Result` is a value; `ErrBadConn`, `ErrSkip` and `ErrRemoveArgument` are tags known by their name | 40 / 12 / 0 of 52 | 5, and the program `testdata/run/23.3-panic-value` | none |
+| `reflect` | 4 | Go 1.27.3, the types (step 40.2, SPEC §24.6): `TypeOf`, `TypeFor`, `PointerTo`, `Type`, `Kind` (with the kinds that only Varemara has behind Go's), `Method`, `StructField`, `StructTag`, `VisibleFields`; it reads the descriptions that the compiler writes for a program that imports it. `Value` and the rest come with steps 40.3 to 40.5; what makes a type or a function while a program runs, and channels, are not ported. `StructField.Index` and the field that `FieldByName` finds are new memory, `StructTag.Get` a new string for a value with an escape | 43 / 123 / 0 of 166 | 35: 20 of Go's and 15 of the port | none |
 
 ## Not ported
 
@@ -163,7 +164,6 @@ The packages of Go 1.27.3 that have no row above, each with the reason. `go test
 
 | Package | Reason |
 |---|---|
-| `reflect` | it comes with SPEC §24.6. Until then a type has a description, `runtime.Shape`, which `fmt` and `encoding/json` read |
 | `text/template`, `text/template/parse`, `html/template`, `testing/quick` | they work by reflection |
 | `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/gif`, `image/jpeg`, `image/png`, `os/signal`, `runtime/pprof` | not written yet |
 | `net/http/cookiejar` | not written yet. `http.Client` has the interface `CookieJar` |

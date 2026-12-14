@@ -699,6 +699,19 @@ func writeType(b *typeWriter, t Type, qf Qualifier, visited []Type) {
 				b.WriteString("; ")
 			}
 			first = false
+			if b.reflect && !m.Exported() && m.pkg != nil {
+				// Go's reflect names a method that is not exported with its
+				// package: interface { main.a(); b() } is wrong, and
+				// interface { main.a(); main.b() } is right.
+				q := m.pkg.name
+				if qf != nil {
+					q = qf(m.pkg)
+				}
+				if q != "" {
+					b.WriteString(q)
+					b.WriteByte('.')
+				}
+			}
 			b.WriteString(m.name)
 			if sig, ok := m.typ.(*Signature); ok {
 				writeSignature(b, sig, qf, visited)

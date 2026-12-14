@@ -1,0 +1,58 @@
+// The kinds that only Varemara has, behind Go's (step 40.2, SPEC §21,
+// §24.6): a dynamic array, a function that can fail, a vector, a mask,
+// error, tag, route and place; what each of them answers to Elem, Len, In
+// and Comparable, and the memory that Field makes, counted by the tracking
+// allocator: nothing is left at the end.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"reflect"
+	"simd"
+)
+
+type Opener func(path string) int cant Denied
+
+type Door struct{}
+
+func (Door) Open(path string) int { return len(path) }
+
+type Failing interface{ Open(path string) int cant Denied }
+
+type Box struct {
+	Items [dynamic]string
+	Err   error
+	Tag   tag
+	Where route
+	At    place
+	Vec   simd.F32x4
+	Mask  simd.Mask32x4
+}
+
+// fieldType returns the type of the i'th field, and gives back its index.
+func fieldType(t reflect.Type, i int) reflect.Type {
+	f := t.Field(i)
+	free(f.Index)
+	return f.Type
+}
+
+func main() {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	context.allocator = tracking.Allocator()
+
+	t := reflect.TypeFor[Box]()
+	for i := range t.NumField() {
+		f := t.Field(i)
+		ft := f.Type
+		fmt.Println(f.Name, ft, ft.Kind(), ft.Size(), ft.Comparable())
+		free(f.Index)
+	}
+	fmt.Println(fieldType(t, 0).Elem(), fieldType(t, 5).Elem(), fieldType(t, 5).Len())
+	op := reflect.TypeFor[Opener]()
+	fmt.Println(op, op.Kind(), op.NumIn(), op.In(0), op.NumOut(), op.Out(0), op.IsVariadic(), op.Kind() == reflect.Func)
+	fmt.Println(reflect.TypeFor[Door]().Implements(reflect.TypeFor[Failing]()), reflect.TypeFor[Opener]().AssignableTo(reflect.TypeFor[func(string) int]()))
+	fmt.Println(reflect.Dynamic, reflect.CantFunc, reflect.Vector, reflect.Mask, reflect.Error, reflect.Tag, reflect.Route, reflect.Place)
+	fmt.Println(tracking.Live())
+}
