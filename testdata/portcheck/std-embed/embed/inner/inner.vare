@@ -1,0 +1,13 @@
+// Package inner is the port of the Go package embed/inner of the tests of cmd/portcheck.
+package inner
+
+// Flusher flushes.
+type Flusher interface {
+	Flush()
+}
+
+// Closer closes, and through Flusher it flushes.
+type Closer interface {
+	Flusher
+	Close()
+}

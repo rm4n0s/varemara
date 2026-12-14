@@ -221,6 +221,88 @@ func TestGoPromotedMethods(t *testing.T) {
 	}
 }
 
+// TestPortcheckEmbeddedForeign checks the methods that a type of Go has through an
+// embedded field whose type is of another package: the port has one only when the type
+// of the same field in the port of that package has it, and a package without a port
+// has none. An import is called by the name of its package clause (embedv/rand/v2 is
+// rand).
+func TestPortcheckEmbeddedForeign(t *testing.T) {
+	tests := []struct {
+		name  string
+		std   string
+		pkg   string
+		want  []string
+		flags []string
+	}{
+		{
+			"a port whose embedded type of another package lacks a method of Go's",
+			"std-embed-foreign", "embedf",
+			[]string{"missing: Conn.Flush is neither in " + filepath.Join(data, "std-embed-foreign", "embedf") + " nor named in its PORT.md"},
+			nil,
+		},
+		{
+			"the count of it", "std-embed-foreign", "embedf",
+			[]string{"embedf: 3 exported names in Go, 2 here, 0 named in PORT.md, 1 missing"}, []string{"-count"},
+		},
+		{
+			"the count when the package of the embedded type has no port", "std-embed-noport", "embedf",
+			[]string{"embedf: 3 exported names in Go, 1 here, 0 named in PORT.md, 2 missing"}, []string{"-count"},
+		},
+		{
+			"the count with a version in the import path", "std-embed-v2", "embedv",
+			[]string{"embedv: 2 exported names in Go, 2 here, 0 named in PORT.md, 0 missing"}, []string{"-count"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			args := append(append([]string{"-go", data + "go/src", "-std", data + tt.std}, tt.flags...), tt.pkg)
+			code := run(args, &stdout, &stderr)
+			want, wantCode := strings.Join(tt.want, "\n")+"\n", exitOK
+			if len(tt.flags) == 0 {
+				wantCode = exitFindings
+			}
+			if code != wantCode || stderr.Len() != 0 {
+				t.Fatalf("exit code %d, want %d; stderr:\n%s", code, wantCode, stderr.String())
+			}
+			if stdout.String() != want {
+				t.Errorf("output:\n%swant:\n%s", stdout.String(), want)
+			}
+		})
+	}
+}
+
+// TestGoPromotedThroughInterfaces: the methods of an interface in an interface are
+// those of the interface, at its depth. Mid has Name through Base, so the Name of Mid is
+// at the depth 1 of Both and wins over the Name of Inner at depth 2; with a version
+// in the import path, the name of the import is the one of the package clause.
+func TestGoPromotedThroughInterfaces(t *testing.T) {
+	root := filepath.Join(data, "go", "src")
+	tests := []struct {
+		pkg  string
+		want map[string]string // the method, and the field it comes through
+	}{
+		{"embedd", map[string]string{"Both.Name": "Mid", "Both.Size": "Mid", "Holder.Name": "Inner"}},
+		{"embedv", map[string]string{"Gen.Uint64": "Source"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.pkg, func(t *testing.T) {
+			names, err := goPackage(root, filepath.Join(root, tt.pkg), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for n, via := range tt.want {
+				got, ok := names[n]
+				if !ok {
+					t.Errorf("the Go package has no name %s", n)
+				} else if got.via != via {
+					t.Errorf("%s comes through %q, want %q", n, got.via, via)
+				}
+			}
+		})
+	}
+}
+
 // failingWriter is a writer that always fails.
 type failingWriter struct{}
 
@@ -247,6 +329,25 @@ func TestPortcheckErrors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(badGo, "fake", "fake.go"), []byte("package fake\n\nfunc Open( {\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A type that embeds one of a package that cannot be read: the file of the package
+	// has a syntax error, or its package clause has one.
+	embedsBroken := func(file string) string {
+		root := t.TempDir()
+		for name, text := range map[string]string{
+			"top/top.go":   "package top\n\nimport \"lost\"\n\ntype T struct{ lost.X }\n",
+			"lost/lost.go": file,
+		} {
+			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(name)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
+	}
+	brokenBody := embedsBroken("package lost\n\nfunc Open( {\n")
+	brokenClause := embedsBroken("package\n")
 	portDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(portDir, "fake", "PORT.md"), 0o755); err != nil {
 		t.Fatal(err)
@@ -275,6 +376,8 @@ func TestPortcheckErrors(t *testing.T) {
 		{"no such Go package", []string{"-go", goSrc, "-std", data + "std", "nothing"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage->goReader.read.GoPackageReadFailed", map[string]any{"dir": filepath.Join(goSrc, "nothing")}},
 		{"a Go package without a file", []string{"-go", empty, "-std", data + "std", "fake"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage->goReader.read.GoPackageReadFailed", nil},
 		{"a Go file with a syntax error", []string{"-go", badGo, "-std", data + "std", "fake"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage->goReader.read.GoPackageReadFailed", map[string]any{"file": "fake.go"}},
+		{"an embedded type of a Go package that cannot be read", []string{"-go", brokenBody, "-std", data + "std", "top"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage->goReader.promoted->goReader.promoted.func1->goReader.importPath->goReader.read.GoPackageReadFailed", map[string]any{"file": "lost.go"}},
+		{"an import whose package clause cannot be read", []string{"-go", brokenClause, "-std", data + "std", "top"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage->goReader.read->goPkg.addFile->goPkg.addType->goEmbeddedField->goImports.resolve->goReader.packageName.GoPackageReadFailed", map[string]any{"file": "lost.go"}},
 		{"no such package of Varemara", []string{"-go", goSrc, "-std", filepath.Join(empty, "none"), "fake"}, &bytes.Buffer{}, tagPackageReadFailed, "check->varePackage.PackageReadFailed", nil},
 		{"a package of Varemara without a file", []string{"-go", goSrc, "-std", empty, "fake"}, &bytes.Buffer{}, tagPackageReadFailed, "check->varePackage.PackageReadFailed", nil},
 		{"a package of Varemara with a syntax error", []string{"-go", goSrc, "-std", broken, "fake"}, &bytes.Buffer{}, tagPackageHasMistakes, "check.PackageHasMistakes", nil},

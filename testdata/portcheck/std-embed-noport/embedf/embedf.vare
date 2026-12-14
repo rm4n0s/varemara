@@ -1,0 +1,10 @@
+// Package embedf is the port of the Go package embedf of the tests of cmd/portcheck: its
+// Conn embeds the same type of another package, whose port has no Flush.
+package embedf
+
+import "embed/inner"
+
+// Conn closes through the interface of another package.
+type Conn struct {
+	inner.Closer
+}

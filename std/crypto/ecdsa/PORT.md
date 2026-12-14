@@ -36,7 +36,7 @@ What Go's package comment says holds for the source. The scalar of a private key
 
 ## Left out
 
-No exported function or type. `PublicKey.Add`, `PublicKey.Double`, `PublicKey.IsOnCurve`, `PublicKey.ScalarBaseMult`, `PublicKey.ScalarMult` and the same five of `PrivateKey`: Go's keys have them through the embedded `elliptic.Curve`, whose interface has them, deprecated, and the `Curve` of this port has `Params` only (`crypto/elliptic`). `boring.go`, `notboring.go`, the checks of the mode FIPS 140-only, and the cache of checked keys, which saves Go the reading of `X`, `Y` and `D`.
+No exported function or type, and ten methods. `PublicKey.Add`, `PublicKey.Double`, `PublicKey.IsOnCurve`, `PublicKey.ScalarBaseMult`, `PublicKey.ScalarMult`, `PrivateKey.Add`, `PrivateKey.Double`, `PrivateKey.IsOnCurve`, `PrivateKey.ScalarBaseMult` and `PrivateKey.ScalarMult`: Go's keys have them through the embedded `elliptic.Curve`, whose interface has them, deprecated, and the `Curve` of this port has `Params` only (`crypto/elliptic`). `boring.go`, `notboring.go`, the checks of the mode FIPS 140-only, and the cache of checked keys, which saves Go the reading of `X`, `Y` and `D`.
 
 ## Errors and their tags
 

@@ -1,0 +1,9 @@
+// Package embedv is the port of the Go package embedv of the tests of cmd/portcheck.
+package embedv
+
+import "embedv/rand/v2"
+
+// Gen has the method of the source that it embeds.
+type Gen struct {
+	rand.Source
+}

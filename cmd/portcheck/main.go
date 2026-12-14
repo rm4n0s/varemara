@@ -194,12 +194,15 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	sort.Strings(sorted)
 	here, leftOut, missing := 0, 0, 0
+	vares := &vareReader{stdDir: *stdDir, cache: map[string]map[string]*vareType{}}
 	for _, n := range sorted {
 		g := goNames[n]
 		v, ported := names[n]
 		if !ported && g.via != "" {
 			typ, method, _ := strings.Cut(n, ".")
-			ported = vareHasPromoted(types, typ, method, g.via)
+			if ported, err = vares.hasPromoted(types, typ, method, g.via); err != nil {
+				return exitError, err
+			}
 		}
 		if !ported {
 			if !named(port, n) && !typeLeftOut(port, n, names) {
@@ -415,6 +418,7 @@ func varePackage(dir string, set *source.Set, diags *source.Diagnostics) (map[st
 		if tree == nil {
 			continue
 		}
+		imports := vareImports(tree)
 		for _, decl := range tree.Decls {
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
@@ -438,7 +442,7 @@ func varePackage(dir string, set *source.Set, diags *source.Diagnostics) (map[st
 					switch s := spec.(type) {
 					case *ast.TypeSpec:
 						if s.Name != nil {
-							vareAddType(types, s.Name.Name, s.Type)
+							vareAddType(types, s.Name.Name, s.Type, imports)
 						}
 						if s.Name != nil && exported(s.Name.Name) {
 							names[s.Name.Name] = name{}
