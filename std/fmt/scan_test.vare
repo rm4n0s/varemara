@@ -829,7 +829,7 @@ func TestScanOverflow(t *testing.T) {
 		// part that does not fit.
 		switch test.in.(type) {
 		case *complex64, *complex128:
-			if !strings.Contains(test.text, token) {
+			if token == "" || !strings.Contains(test.text, token) {
 				t.Errorf("overflow error scanning %q is about %q", test.text, token)
 			}
 		default:
