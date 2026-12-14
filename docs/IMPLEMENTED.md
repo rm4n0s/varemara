@@ -3508,3 +3508,24 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`std/errors` is in `threadPackages`** (question 277); step 26.7 had left it out.
   - **Steps 26.5 and 26.6 were committed before all their checks ran** (the session ended); the whole `go test -race ./...` of this step covers them, and the review of the milestone reads them again.
   - **The example of the old session was not read**: it was in the scratch folder of that session, outside the repository, which CLAUDE.md does not allow. `examples/recording` is written anew from the step.
+
+## M26 review
+
+- **Date:** 2026-12-14
+- **Branch:** fix/m26-review
+- **Summary:** The review of the milestone found seven things, and all seven are fixed: a route that the compiler refused, a string that `destiny` read and Go cannot, a tree that one leaf could poison, a limit of routes that said what was not true, two false claims in the release notes, a sentence of the guide that did not match its drawing, and two rows missing from the tables of outcomes. Each was reproduced before it was changed, and each fix has a test that fails without it.
+- **Fixed, with the test:**
+  - A literal that is called in a `resume` block was left out of the tree below the place, so a route that was real was refused (`TestCalledLiteralUnderAPlace` of `internal/routes`).
+  - `destiny` read the escape `\'`, which JSON does not have, and a tree could write a line that the package of Go cannot read; the escape is refused when a string is written and when it is read (`testdata/vtest/26.8-json/game_test.vare`, `26.8-raw/raw_test.vare`).
+  - A leaf of 1<<62 as its tick moved the tree to the last tick, and nothing it wrote could be read back; the tick of a tree stays at that last one (the same two programs).
+  - `-limit` of `varemara grows` and `cant` overflowed the budget of steps when it was huge, and a tangled graph used the budget up; both said "more routes than the limit". The budget saturates and a search that ends for its steps says so, with its own error, `*SearchTooLong` (`TestRoutesSearchEnds`, `TestGrowsRoutesLimit`, `TestRoutesLimit`; the tests of the two commands for the huge limit and the tangle).
+  - `docs/RELEASES.md` said two things that were not true (about the cancel token of `AfterFunc`, and "builds and runs as before"); both are corrected and the real changes are listed.
+  - A sentence of `docs/GUIDE.md` did not match the drawing under it; the `Without` line of the SPEC and the L10 example of `docs/AI_GUIDE.md` (an error in the temporary memory of the thread) are corrected.
+  - `UnixListener.Close` removes the socket file, so `unlink` grows `Removed` (`std/net/PORT.md`, `std/net/varemara_outcomes_test.vare`); `time.LoadLocation` reads the zone database and grows nothing, with the reason written in `std/time/PORT.md` (`docs/QUESTIONS.md` 279).
+  - The linter asked for a name without the package in it: the end of a search is `routes.End` with `Complete`, `TooMany` and `TooLong`.
+- **Tests:** named with each fix above. No test cases ported.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (0 issues) · `go test -race -timeout 110m ./...` ✅ on the commit that is published, under a limit of 20 GB of memory (81 minutes, peak 7 GB; `internal/testutil` passes with the barrier of question 278) · the programs run under the address and leak sanitizers of the earlier step show no leak
+- **Proof:** none
+- **Deviations and follow-ups:**
+  - **`Tree.FromJson` is slow for one kind of input** (2.7 s for 1 MB): the fix changes how the tape stores its inputs, so it is not made; it is question 280.
+  - **The library of the thread sanitizer for gcc is not on this machine**, so that variant runs with clang only (question 276).
