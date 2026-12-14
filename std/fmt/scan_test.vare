@@ -17,8 +17,6 @@ import (
 )
 
 // What is not here of Go's file, and why:
-//   - the rows of the tables that scan a complex number: there are none
-//     in Varemara; the comment above each table counts them;
 //   - the reader DataErrReader of the table readers: it returns its last
 //     bytes together with the EOF, and a Read returns bytes or fails here,
 //     never both;
@@ -94,8 +92,10 @@ var (
 	renamedBytesVal   renamedBytes
 	renamedFloat32Val renamedFloat32
 	renamedFloat64Val renamedFloat64
-	// Go's complex64Val, complex128Val, renamedComplex64Val and
-	// renamedComplex128Val are left out: there are no complex numbers.
+	complex64Val         complex64
+	complex128Val        complex128
+	renamedComplex64Val  renamedComplex64
+	renamedComplex128Val renamedComplex128
 )
 
 // stScanned is the number of items that Go returns: n, or with an error
@@ -170,6 +170,10 @@ func stValue(ptr any, use func(v any)) {
 		use(*p)
 	case *float64:
 		use(*p)
+	case *complex64:
+		use(*p)
+	case *complex128:
+		use(*p)
 	case *string:
 		use(*p)
 	case *[]byte:
@@ -205,6 +209,10 @@ func stValue(ptr any, use func(v any)) {
 	case *renamedFloat32:
 		use(*p)
 	case *renamedFloat64:
+		use(*p)
+	case *renamedComplex64:
+		use(*p)
+	case *renamedComplex128:
 		use(*p)
 	case *Xs:
 		use(*p)
@@ -309,8 +317,7 @@ func (s *IntString) Scan(state ScanState, verb rune) cant {
 
 var intStringVal IntString
 
-// scanTests has 86 rows in Go; 78 of them are here. Left out: 8 of complex
-// numbers.
+// scanTests has 86 rows in Go, which are all here.
 var scanTests = []ScanTest{
 	// Basic types
 	{"T\n", &boolVal, true},  // boolean test vals toggle to be sure they are written
@@ -368,6 +375,14 @@ var scanTests = []ScanTest{
 	{"2_3.4_5\n", &float64Val, 23.45},
 	{"2.35\n", &stringVal, "2.35"},
 	{"2345678\n", &bytesVal, ftBytes("2345678")},
+	{"(3.4e1-2i)\n", &complex128Val, 3.4e1 - 2i},
+	{"-3.45e1-3i\n", &complex64Val, complex64(-3.45e1 - 3i)},
+	{"-.45e1-1e2i\n", &complex128Val, complex128(-.45e1 - 100i)},
+	{"-.4_5e1-1E2i\n", &complex128Val, complex128(-.45e1 - 100i)},
+	{"0x1.0p1+0x1.0P2i\n", &complex128Val, complex128(2 + 4i)},
+	{"-0x1p1-0x1p2i\n", &complex128Val, complex128(-2 - 4i)},
+	{"-0x1ep-1-0x1p2i\n", &complex128Val, complex128(-15 - 4i)},
+	{"-0x1_Ep-1-0x1p0_2i\n", &complex128Val, complex128(-15 - 4i)},
 	{"hello\n", &stringVal, "hello"},
 
 	// Carriage-return followed by newline. (We treat \r\n as \n always.)
@@ -401,8 +416,7 @@ var scanTests = []ScanTest{
 	{"2147483648\n", &int64Val, int64(2147483648)}, // was: integer overflow
 }
 
-// scanfTests has 168 rows in Go; 166 of them are here. Left out: 2 of complex
-// numbers.
+// scanfTests has 168 rows in Go, which are all here.
 var scanfTests = []ScanfTest{
 	{"%v", "TRUE\n", &boolVal, true},
 	{"%t", "false\n", &boolVal, false},
@@ -490,6 +504,8 @@ var scanfTests = []ScanfTest{
 	{"%q", "\"1155\"\n", &renamedBytesVal, renamedBytes(ftBytes("1155"))},
 	{"%g", "116e1\n", &renamedFloat32Val, renamedFloat32(116e1)},
 	{"%g", "-11.7e+1", &renamedFloat64Val, renamedFloat64(-11.7e+1)},
+	{"%g", "11+6e1i\n", &renamedComplex64Val, renamedComplex64(11 + 6e1i)},
+	{"%g", "-11.+7e+1i", &renamedComplex128Val, renamedComplex128(-11. + 7e+1i)},
 
 	// Interesting formats
 	{"here is\tthe value:%d", "here is   the\tvalue:118\n", &intVal, 118},
@@ -606,8 +622,7 @@ var scanfTests = []ScanfTest{
 	{"%dX\n X", "27X\n X", &intVal, 27},
 }
 
-// overflowTests has 11 rows in Go; 8 of them are here. Left out: 3 of
-// complex numbers.
+// overflowTests has 11 rows in Go, which are all here.
 var overflowTests = []ScanTest{
 	{"128", &int8Val, 0},
 	{"32768", &int16Val, 0},
@@ -617,18 +632,21 @@ var overflowTests = []ScanTest{
 	{"65536", &uint16Val, 0},
 	{"1e100", &float32Val, 0},
 	{"1e500", &float64Val, 0},
+	{"(1e100+0i)", &complex64Val, 0},
+	{"(1+1e100i)", &complex64Val, 0},
+	{"(1-1e500i)", &complex128Val, 0},
 }
 
 var truth bool
 var i, j, k int
 var f float64
 var s, t string
+var c complex128
 var x, y Xs
 var z IntString
 var r1, r2, r3 rune
 
-// multiTests has 26 rows in Go; 25 of them are here. Left out: 1, the one of
-// a complex number.
+// multiTests has 26 rows in Go, which are all here.
 var multiTests = []ScanfMultiTest{
 	{"", "", []any{}, []any{}, "", stOK},
 	{"%d", "23", args(&i), args(23), "", stOK},
@@ -637,6 +655,7 @@ var multiTests = []ScanfMultiTest{
 	{"%2d.%3d", "66.777", args(&i, &j), args(66, 777), "", stOK},
 	{"%d, %d", "23, 18", args(&i, &j), args(23, 18), "", stOK},
 	{"%3d22%3d", "33322333", args(&i, &j), args(333, 333), "", stOK},
+	{"%6vX=%3fY", "3+2iX=2.5Y", args(&c, &f), args((3 + 2i), 2.5), "", stOK},
 	{"%d%s", "123abc", args(&i, &s), args(123, "abc"), "", stOK},
 	{"%c%c%c", "2\u50c2X", args(&r1, &r2, &r3), args('2', '\u50c2', 'X'), "", stOK},
 	{"%5s%d", " 1234567 ", args(&s, &i), args("12345", 67), "", stOK},
@@ -806,8 +825,17 @@ func TestScanOverflow(t *testing.T) {
 			t.Errorf("expected overflow error scanning %q: %s", test.text, stGoText(err))
 			continue
 		}
-		if token != test.text {
-			t.Errorf("overflow error scanning %q is about %q", test.text, token)
+		// A complex number is scanned in two parts: the error is about the
+		// part that does not fit.
+		switch test.in.(type) {
+		case *complex64, *complex128:
+			if !strings.Contains(test.text, token) {
+				t.Errorf("overflow error scanning %q is about %q", test.text, token)
+			}
+		default:
+			if token != test.text {
+				t.Errorf("overflow error scanning %q is about %q", test.text, token)
+			}
 		}
 	}
 }
@@ -1067,8 +1095,7 @@ func TestEOFAtEndOfInput(t *testing.T) {
 	}
 }
 
-// eofTests has 17 rows in Go; 15 of them are here. Left out: 2 of complex
-// numbers.
+// eofTests has 17 rows in Go, which are all here.
 var eofTests = []struct {
 	format string
 	v      any
@@ -1082,12 +1109,14 @@ var eofTests = []struct {
 	{"%v", &uintVal},
 	{"%v", &boolVal},
 	{"%v", &float32Val},
+	{"%v", &complex64Val},
 	{"%v", &renamedStringVal},
 	{"%v", &renamedBytesVal},
 	{"%v", &renamedIntVal},
 	{"%v", &renamedUintVal},
 	{"%v", &renamedBoolVal},
 	{"%v", &renamedFloat32Val},
+	{"%v", &renamedComplex64Val},
 }
 
 func TestEOFAllTypes(t *testing.T) {

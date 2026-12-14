@@ -1,0 +1,99 @@
+// A complex number through fmt: every verb that a complex number has, with
+// widths, precisions and flags, both sizes, the zeros of both signs, the
+// infinities and NaN, in a slice, a struct, a map (sorted by its keys, real
+// part first) and behind a type of its own, with Sprint and Sprintln and
+// with %T and %#v. This is also a Go program: the golden output is what Go
+// prints for it (internal/complexcompat), and fmt of Varemara must print
+// the same bytes.
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type phase complex128
+
+type pair struct {
+	A complex64
+	B complex128
+	C []complex64
+}
+
+type named complex64
+
+func (n named) String() string { return "named!" }
+
+// show prints the text that fmt makes of a format and a number: the
+// format, then the text between bars.
+func show(format string, arg any) {
+	s := fmt.Sprintf(format, arg)
+	line := fmt.Sprintf("%-10s |%s|", format, s)
+	println(line)
+	free(s)
+	free(line)
+}
+
+func main() {
+	inf, nan := math.Inf(1), math.NaN()
+	values := []complex128{0, 1, 1 + 2i, -1.5 + 2.25i, 123456 + 789012i, 1e-10i, -1e10 - 1.11e100i,
+		complex(inf, -inf), complex(nan, nan), complex(math.Copysign(0, -1), math.Copysign(0, -1)), 0.1 + 0.2i}
+	formats := []string{"%v", "%+v", "%f", "%.2f", "%8.3f", "%-12.1f|", "%e", "%.0e", "%E", "%g", "%.3g", "%G", "%#g", "%#.0f",
+		"%b", "%x", "%.2x", "%X", "%#x", "%+.3e", "% .3f", "%010.2f", "%+010.2f", "%-010.2f", "%10v", "%06v", "%s", "%d", "%q", "%t"}
+	for _, f := range formats {
+		for _, v := range values {
+			show(f, v)
+		}
+	}
+	// complex64 rounds each part as a float32.
+	for _, f := range []string{"%v", "%g", "%.9g", "%e", "%f", "%b", "%x"} {
+		for _, v := range []complex64{0, 1 + 2i, 0.1 + 0.2i, 3.4e38 - 1e-45i, complex(float32(inf), float32(nan)), 16777217 + 1i} {
+			show(f, v)
+		}
+	}
+	// Types of their own.
+	show("%v", phase(2+3i))
+	show("%T", phase(2+3i))
+	show("%T", 1+2i)
+	show("%T", complex64(1))
+	show("%#v", 1+2i)
+	show("%#v", complex64(-1.5i))
+	show("%#v", phase(1))
+	show("%v", named(1))
+	show("%+v", pair{1 + 2i, 3 - 4i, []complex64{5, 6i}})
+	show("%#v", pair{1 + 2i, 3 - 4i, []complex64{5, 6i}})
+	show("%v", []complex128{1, 2i, 3 + 4i})
+	show("%06.1f", []complex64{1, -2i})
+	show("%v", [2]complex64{1, 2})
+	show("%v", &pair{})
+	bySize := map[complex128]string{2 + 1i: "b", 1 + 5i: "a", -1: "c", complex(nan, 0): "n", complex(inf, 0): "i", 2 - 1i: "d"}
+	show("%v", bySize)
+	free(bySize)
+	byName := map[string]complex64{"x": 1 + 1i, "y": 2}
+	show("%v", byName)
+	free(byName)
+	var ip any = 3 + 4i
+	show("%v", ip)
+	var np *complex128
+	show("%v", np)
+	show("%v", complex64(1+2i) == 1+2i)
+
+	// Sprint, Sprintln and a verb that complex numbers do not have.
+	for _, args := range [][]any{{1 + 2i}, {1 + 2i, 3}, {"a", 1 + 2i, "b"}, {1i, 2i}, {complex64(1), complex64(2)}} {
+		s := fmt.Sprint(args...)
+		println(len(s), s)
+		free(s)
+		s = fmt.Sprintln(args...)
+		println(len(s), s)
+		free(s)
+	}
+	s := fmt.Sprintf("%[2]v %[1]f %5.1f|%-8v|%+v|%+.1f", 1+2i, 3.5+4i, 5-6i, 7i, 8, 9-9i)
+	println(s)
+	free(s)
+	s = fmt.Sprintf("%v %v", 1+2i)
+	println(s)
+	free(s)
+	s = fmt.Sprintf("%.*f|%*.*f", 1, 2.55+2.55i, 12, 2, 3.14159-2.71828i)
+	println(s)
+	free(s)
+}

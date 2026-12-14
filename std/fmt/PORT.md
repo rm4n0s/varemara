@@ -2,7 +2,7 @@
 
 Source: Go 1.27.3, `reference/go/src/fmt/` (`doc.go`, `format.go`, `print.go`, `scan.go`, and the tests `fmt_test.go`, `stringer_test.go`, `state_test.go`, `scan_test.go`; `errors.go` and `errors_test.go` read and left out), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-Formatted printing (step 11.18) and scanning (step 11.19): all of Go's package but `Errorf`. Go's printer walks a value with `reflect`; here it walks the value by the shape of its type (SPEC P17), which the compiler writes for every type that a program that prints puts into an interface, and for every type that such a type is made of. The output is Go's for every verb and every flag; the program `testdata/run/11.18-fmt` prints what the same program prints in Go. The order of the keys of a map comes from `internal/fmtsort`.
+Formatted printing (step 11.18) and scanning (step 11.19): all of Go's package but `Errorf`. The complex numbers (`fmtComplex`, `scanComplex`, `complexTokens`, and the cases of `complex64` and `complex128`) came with step 39.3, when the language got them. Go's printer walks a value with `reflect`; here it walks the value by the shape of its type (SPEC P17), which the compiler writes for every type that a program that prints puts into an interface, and for every type that such a type is made of. The output is Go's for every verb and every flag; the program `testdata/run/11.18-fmt` prints what the same program prints in Go. The order of the keys of a map comes from `internal/fmtsort`.
 
 `go run ./cmd/portcheck fmt` prints nothing for this package.
 
@@ -41,7 +41,6 @@ The functions over the standard output and the standard input (`Print`, `Printf`
 | What | Why |
 |---|---|
 | `Errorf` | an error is not made from text and not wrapped (SPEC P6); `fail` makes an error |
-| complex numbers (`fmtComplex`, `scanComplex`, `complexTokens`, the `complex64` and `complex128` cases) | Varemara has no complex numbers |
 | `reflect.Value` as an argument | there is no `reflect` |
 | `catchPanic`, `panicString` | there is no `recover` |
 | the `%w` verb's wrapping (`wrapErrs`, `wrappedErrs`) | there is no `Errorf`; `%w` prints `%!w(...)`, as Go's `Sprintf` does |
@@ -59,6 +58,7 @@ Scanning fails with tags of `Fscan`, `Fscanln` and `Fscanf`, which `Scan`, `Ssca
 | `unexpected newline` | `UnexpectedNewline` | `Fscanln`, `Fscanf` | |
 | `expected newline` | `ExpectedNewline` | `Fscanln` | |
 | `syntax error scanning boolean` | `BadBool` | all three | |
+| `syntax error scanning complex number` | `BadComplex` | all three | |
 | `bad verb '%c' for type` | `BadVerb` | `Fscanf` | `verb` (the rune, a number), `typeName` |
 | `expected integer` | `ExpectedInteger` | all three | |
 | `*strconv.NumError` with `ErrSyntax`, `strconv.ErrSyntax` of `Unquote` | `Syntax` | all three | `fn` (`ParseInt`, `ParseUint`, `ParseFloat`, `Atoi`, `Unquote`), `num` |
@@ -76,7 +76,6 @@ Scanning fails with tags of `Fscan`, `Fscanln` and `Fscanf`, which `Scan`, `Ssca
 | `missing verb: % at end of format string` | `MissingVerb` | `Fscanf` | |
 | `too few operands for format '%...'` | `TooFewOperands` | `Fscanf` | `format`, the rest of it |
 | `too many operands` | `TooManyOperands` | `Fscanf` | |
-| `syntax error scanning complex number` | none | | no complex numbers |
 | `fmt: scanning called UnreadRune with no rune available` | `readRune.UnreadRune.NoRuneToUnread` (not exported) | | |
 | `ScanState's Read should not be called. Use ReadRune` | `ss.Read.ReadNotSupported` (not exported) | | |
 
@@ -104,18 +103,20 @@ What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `fmt_test.go` | 23 | 20 | `TestComplexFormatting` (no complex numbers), `TestCountMallocs` (no `testing.AllocsPerRun`; `TestVaremaraMemory` counts blocks instead), `TestBadVerbRecursion` (needs `recover`); of `TestPanics` the 7 rows whose method panics (need `recover`), the 3 rows of a nil pointer stay and give `<nil>`; the 22 benchmarks |
+| `fmt_test.go` | 23 | 21 | `TestCountMallocs` (no `testing.AllocsPerRun`; `TestVaremaraMemory` counts blocks instead), `TestBadVerbRecursion` (needs `recover`); of `TestPanics` the 7 rows whose method panics (need `recover`), the 3 rows of a nil pointer stay and give `<nil>`; the 22 benchmarks |
 | `stringer_test.go` | 1 | 1 | |
 | `state_test.go` | 1 | 1 | |
-| `scan_test.go` | 25 | 25 | the 3 benchmarks; rows of complex numbers (8 of 86 in `scanTests`, 2 of 168 in `scanfTests`, 3 of 11 in `overflowTests`, 1 of 26 in `multiTests`, 2 of 17 in `eofTests`); of the 4 `readers` the `DataErrReader`, which returns data and EOF from one call: a function here returns one of the two |
+| `scan_test.go` | 25 | 25 | the 3 benchmarks; of the 4 `readers` the `DataErrReader`, which returns data and EOF from one call: a function here returns one of the two |
 | `errors_test.go`, `example_test.go`, `gostringer_example_test.go`, `stringer_example_test.go`, `export_test.go` | | | `Errorf` is left out, examples are not ported |
 
-Of the 811 rows of `fmtTests` 677 are here; left out: 91 of complex numbers, 40 of `reflect.Value`, 3 of channels. Every row that is here prints what it prints in Go, `%T` and `%#v` included. `reorderTests`, `flagtests`, `startests` and `formatterFlagTests` are whole. The rows of Go whose value is the address of a slice literal (`&[]byte{}`, `&[]any{...}`) take the address of a variable of the package with the same value: the compiler cannot lower `&[]T{...}` yet (`docs/IMPLEMENTED.md` 11.18). The row of `map[int]byte{}` with `%#v` uses `make`: an empty map literal is nil here (SPEC §5).
+Of the 811 rows of `fmtTests` 768 are here, the 91 of complex numbers among them; left out: 40 of `reflect.Value`, 3 of channels. `TestComplexFormatting` builds its formats with `Tprintf` where Go uses `+=` on strings. Every row of `scanTests`, `scanfTests`, `overflowTests`, `multiTests` and `eofTests` is here; `TestScanOverflow` says of a complex row that the error is about a part of the text (`1e100` of `(1e100+0i)`), as the parts are read one by one. Every row that is here prints what it prints in Go, `%T` and `%#v` included. `reorderTests`, `flagtests`, `startests` and `formatterFlagTests` are whole. The rows of Go whose value is the address of a slice literal (`&[]byte{}`, `&[]any{...}`) take the address of a variable of the package with the same value: the compiler cannot lower `&[]T{...}` yet (`docs/IMPLEMENTED.md` 11.18). The row of `map[int]byte{}` with `%#v` uses `make`: an empty map literal is nil here (SPEC §5).
 
-Added in `varemara_test.vare` (12 tests): errors with every verb, a nil error, errors in structs, slices and interfaces, tags, routes and places, dynamic arrays, `String(a)` and `GoString(a)` methods, a `time.Duration` in a struct, a slice and a map, nil receivers, the names of Varemara's types, the `Fprint` family with a writer that fails (the route `Fprintf->vtWriter.Write.Full` and its metadata), a `Formatter` that calls `Fprintf` and `FormatString`, and the memory: one block for `SprintfIn`, none for an empty text, a text longer than the printer's array (one that takes `context.allocator`, gives it back, and leaves `context.temp` alone), `String(a)` methods that return constants and parts of strings in every function of the printing families, and `Append` that takes nothing but the growth of its array. 
+Added in `varemara_test.vare` (13 tests): errors with every verb, a nil error, errors in structs, slices and interfaces, tags, routes and places, dynamic arrays, `String(a)` and `GoString(a)` methods, a `time.Duration` in a struct, a slice and a map, nil receivers, the names of Varemara's types, the `Fprint` family with a writer that fails (the route `Fprintf->vtWriter.Write.Full` and its metadata), a `Formatter` that calls `Fprintf` and `FormatString`, and the memory: one block for `SprintfIn`, none for an empty text, a text longer than the printer's array (one that takes `context.allocator`, gives it back, and leaves `context.temp` alone), `String(a)` methods that return constants and parts of strings in every function of the printing families, and `Append` that takes nothing but the growth of its array. 
 
-`scan_test.vare` reads Go's `n` beside an error from the metadata `scanned`, and builds Go's text of an error from the message and the metadata, so that Go's checks of the text stay. Added in `varemara_scan_test.vare` (5 tests): every tag of scanning with its route, the four messages of `InputMismatch`, the readers of the package, an error of the reader that passes through, and the memory of a scanned string.
+`TestVaremaraComplex` (step 39.3): complex numbers alone, in a slice, a struct, an interface and a map (sorted by `internal/fmtsort`), the verb that a complex number does not have, and the blocks that a text, a scan and a failed scan take. The programs `testdata/run/39.3-complex-fmt` (409 lines: every verb, flag and width for 11 numbers, both sizes, types of their own, `%T`, `%#v`, maps, `Sprint`, `Sprintln` and argument indexes) and `39.3-complex-parse` (302 lines: `ParseComplex`, `FormatComplex`, `Sscan`, `Sscanf` and `Sscanln`) print what the same programs print in Go (`internal/complexcompat`).
+
+`scan_test.vare` reads Go's `n` beside an error from the metadata `scanned`, and builds Go's text of an error from the message and the metadata, so that Go's checks of the text stay. Added in `varemara_scan_test.vare` (5 tests): every tag of scanning, `BadComplex` included, with its route, the four messages of `InputMismatch`, the readers of the package, an error of the reader that passes through, and the memory of a scanned string.
 
 `C` of `fmt_test.go` embeds `B` again, as Go's does, and prints as Go does (`{i:1 B:{I:<2> j:3}}`). Added in `embed_test.vare` (3 tests, step 38.3, written after the rule of Go's printer and checked against Go 1.27.3's output): structs with embedded fields in every verb and form, promoted `String`, `GoString` and `Format` methods, an embedded interface, a pointer, an embedded type that is not exported and what it hands to a method.
 
-68 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`); they run under the tracking allocator: no leak.
+70 tests in all, of which 1 is of the versions with vectors (`simd_test.vare`); they run under the tracking allocator: no leak.

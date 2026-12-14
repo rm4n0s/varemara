@@ -22,12 +22,17 @@ const runDir = "../../testdata/run"
 // twin is the file that Go runs in place of main.vare, for a program that
 // uses the library's channel, which Go has built in; "" means that main.vare
 // is a Go program too: it differs from Go only by the built-in function
-// free, which the test defines as a function that does nothing.
+// free, which the test defines as a function that does nothing. (The
+// programs of step 39.3 that use fmt and strconv are Go programs with the
+// same output; a function of Varemara's library that fails with a tag where
+// Go's returns an error has a go.txt.)
 var programs = []struct{ name, twin string }{
 	{"39.2-complex-arith", ""},
 	{"39.2-complex-values", ""},
 	{"39.2-complex-print", ""},
 	{"39.2-complex-chan", "go.txt"},
+	{"39.3-complex-fmt", ""},
+	{"39.3-complex-parse", "go.txt"},
 }
 
 // notGo are the programs of the step that are not Go programs: they count
@@ -56,7 +61,7 @@ func goTool(t *testing.T) string {
 }
 
 // TestEveryProgramIsKnown checks that every program of the step that is
-// named testdata/run/39.2-complex-* is either run in Go here or says why it
+// named testdata/run/39.2-complex-* or 39.3-complex-* is either run in Go here or says why it
 // is not.
 func TestEveryProgramIsKnown(t *testing.T) {
 	entries, err := os.ReadDir(runDir)
@@ -71,7 +76,7 @@ func TestEveryProgramIsKnown(t *testing.T) {
 		known[name] = true
 	}
 	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "39.2-complex-") && !known[e.Name()] {
+		if e.IsDir() && (strings.HasPrefix(e.Name(), "39.2-complex-") || strings.HasPrefix(e.Name(), "39.3-complex-")) && !known[e.Name()] {
 			t.Errorf("testdata/run/%s is in neither programs nor notGo of this test", e.Name())
 		}
 	}

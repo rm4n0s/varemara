@@ -1,0 +1,302 @@
+ParseComplex 128  fails with Syntax and ParseComplex
+ParseComplex 64  fails with Syntax and ParseComplex
+ParseComplex 128 1 3ff0000000000000 0000000000000000
+ParseComplex 64 1 3ff0000000000000 0000000000000000
+ParseComplex 128 1i 0000000000000000 3ff0000000000000
+ParseComplex 64 1i 0000000000000000 3ff0000000000000
+ParseComplex 128 1+2i 3ff0000000000000 4000000000000000
+ParseComplex 64 1+2i 3ff0000000000000 4000000000000000
+ParseComplex 128 (1+2i) 3ff0000000000000 4000000000000000
+ParseComplex 64 (1+2i) 3ff0000000000000 4000000000000000
+ParseComplex 128 (1-2i) 3ff0000000000000 c000000000000000
+ParseComplex 64 (1-2i) 3ff0000000000000 c000000000000000
+ParseComplex 128 -1.5e3+2.5E-3i c097700000000000 3f647ae147ae147b
+ParseComplex 64 -1.5e3+2.5E-3i c097700000000000 3f647ae140000000
+ParseComplex 128 0x1p-2+0x1.8p1i 3fd0000000000000 4008000000000000
+ParseComplex 64 0x1p-2+0x1.8p1i 3fd0000000000000 4008000000000000
+ParseComplex 128 1_0+2_0i 4024000000000000 4034000000000000
+ParseComplex 64 1_0+2_0i 4024000000000000 4034000000000000
+ParseComplex 128 +inf-Infi 7ff0000000000000 fff0000000000000
+ParseComplex 64 +inf-Infi 7ff0000000000000 fff0000000000000
+ParseComplex 128 NaN+nanI fails with Syntax and ParseComplex
+ParseComplex 64 NaN+nanI fails with Syntax and ParseComplex
+ParseComplex 128 nan+nani 7ff8000000000001 7ff8000000000001
+ParseComplex 64 nan+nani 7ff8000000000001 7ff8000000000001
+ParseComplex 128 1e400 fails with Range and ParseComplex
+ParseComplex 64 1e400 fails with Range and ParseComplex
+ParseComplex 128 1e400+1i fails with Range and ParseComplex
+ParseComplex 64 1e400+1i fails with Range and ParseComplex
+ParseComplex 128 1+1e400i fails with Range and ParseComplex
+ParseComplex 64 1+1e400i fails with Range and ParseComplex
+ParseComplex 128 -1e400-1e400i fails with Range and ParseComplex
+ParseComplex 64 -1e400-1e400i fails with Range and ParseComplex
+ParseComplex 128 1+2 fails with Syntax and ParseComplex
+ParseComplex 64 1+2 fails with Syntax and ParseComplex
+ParseComplex 128 1 + 2i fails with Syntax and ParseComplex
+ParseComplex 64 1 + 2i fails with Syntax and ParseComplex
+ParseComplex 128 i fails with Syntax and ParseComplex
+ParseComplex 64 i fails with Syntax and ParseComplex
+ParseComplex 128 +i fails with Syntax and ParseComplex
+ParseComplex 64 +i fails with Syntax and ParseComplex
+ParseComplex 128 (1+2i fails with Syntax and ParseComplex
+ParseComplex 64 (1+2i fails with Syntax and ParseComplex
+ParseComplex 128 1+2i) fails with Syntax and ParseComplex
+ParseComplex 64 1+2i) fails with Syntax and ParseComplex
+ParseComplex 128 1+-2i 3ff0000000000000 c000000000000000
+ParseComplex 64 1+-2i 3ff0000000000000 c000000000000000
+ParseComplex 128 1++2i fails with Syntax and ParseComplex
+ParseComplex 64 1++2i fails with Syntax and ParseComplex
+ParseComplex 128 0x1p fails with Syntax and ParseComplex
+ParseComplex 64 0x1p fails with Syntax and ParseComplex
+ParseComplex 128 3.4e38i 0000000000000000 47eff933c78cdfad
+ParseComplex 64 3.4e38i 0000000000000000 47eff933c0000000
+ParseComplex 128 3.5e38+1i 47f074f8c4d3cd7b 3ff0000000000000
+ParseComplex 64 3.5e38+1i fails with Range and ParseComplex
+ParseComplex 128 1.5e-46i 0000000000000000 366b673536428011
+ParseComplex 64 1.5e-46i 0000000000000000 0000000000000000
+ParseComplex 128 +0-0i 0000000000000000 8000000000000000
+ParseComplex 64 +0-0i 0000000000000000 8000000000000000
+ParseComplex 128 -0+0i 8000000000000000 0000000000000000
+ParseComplex 64 -0+0i 8000000000000000 0000000000000000
+ParseComplex 128 99999999999999999999999999 4554adf4b7320335 0000000000000000
+ParseComplex 64 99999999999999999999999999 4554adf4c0000000 0000000000000000
+FormatComplex 101 -1 (0e+00+0e+00i) (0e+00+0e+00i)
+FormatComplex 101 0 (0e+00+0e+00i) (0e+00+0e+00i)
+FormatComplex 101 3 (0.000e+00+0.000e+00i) (0.000e+00+0.000e+00i)
+FormatComplex 69 -1 (0E+00+0E+00i) (0E+00+0E+00i)
+FormatComplex 69 0 (0E+00+0E+00i) (0E+00+0E+00i)
+FormatComplex 69 3 (0.000E+00+0.000E+00i) (0.000E+00+0.000E+00i)
+FormatComplex 102 -1 (0+0i) (0+0i)
+FormatComplex 102 0 (0+0i) (0+0i)
+FormatComplex 102 3 (0.000+0.000i) (0.000+0.000i)
+FormatComplex 103 -1 (0+0i) (0+0i)
+FormatComplex 103 0 (0+0i) (0+0i)
+FormatComplex 103 3 (0+0i) (0+0i)
+FormatComplex 71 -1 (0+0i) (0+0i)
+FormatComplex 71 0 (0+0i) (0+0i)
+FormatComplex 71 3 (0+0i) (0+0i)
+FormatComplex 98 -1 (0p-1074+0p-1074i) (0p-149+0p-149i)
+FormatComplex 98 0 (0p-1074+0p-1074i) (0p-149+0p-149i)
+FormatComplex 98 3 (0p-1074+0p-1074i) (0p-149+0p-149i)
+FormatComplex 120 -1 (0x0p+00+0x0p+00i) (0x0p+00+0x0p+00i)
+FormatComplex 120 0 (0x0p+00+0x0p+00i) (0x0p+00+0x0p+00i)
+FormatComplex 120 3 (0x0.000p+00+0x0.000p+00i) (0x0.000p+00+0x0.000p+00i)
+FormatComplex 88 -1 (0X0P+00+0X0P+00i) (0X0P+00+0X0P+00i)
+FormatComplex 88 0 (0X0P+00+0X0P+00i) (0X0P+00+0X0P+00i)
+FormatComplex 88 3 (0X0.000P+00+0X0.000P+00i) (0X0.000P+00+0X0.000P+00i)
+FormatComplex 101 -1 (1e+00+2e+00i) (1e+00+2e+00i)
+FormatComplex 101 0 (1e+00+2e+00i) (1e+00+2e+00i)
+FormatComplex 101 3 (1.000e+00+2.000e+00i) (1.000e+00+2.000e+00i)
+FormatComplex 69 -1 (1E+00+2E+00i) (1E+00+2E+00i)
+FormatComplex 69 0 (1E+00+2E+00i) (1E+00+2E+00i)
+FormatComplex 69 3 (1.000E+00+2.000E+00i) (1.000E+00+2.000E+00i)
+FormatComplex 102 -1 (1+2i) (1+2i)
+FormatComplex 102 0 (1+2i) (1+2i)
+FormatComplex 102 3 (1.000+2.000i) (1.000+2.000i)
+FormatComplex 103 -1 (1+2i) (1+2i)
+FormatComplex 103 0 (1+2i) (1+2i)
+FormatComplex 103 3 (1+2i) (1+2i)
+FormatComplex 71 -1 (1+2i) (1+2i)
+FormatComplex 71 0 (1+2i) (1+2i)
+FormatComplex 71 3 (1+2i) (1+2i)
+FormatComplex 98 -1 (4503599627370496p-52+4503599627370496p-51i) (8388608p-23+8388608p-22i)
+FormatComplex 98 0 (4503599627370496p-52+4503599627370496p-51i) (8388608p-23+8388608p-22i)
+FormatComplex 98 3 (4503599627370496p-52+4503599627370496p-51i) (8388608p-23+8388608p-22i)
+FormatComplex 120 -1 (0x1p+00+0x1p+01i) (0x1p+00+0x1p+01i)
+FormatComplex 120 0 (0x1p+00+0x1p+01i) (0x1p+00+0x1p+01i)
+FormatComplex 120 3 (0x1.000p+00+0x1.000p+01i) (0x1.000p+00+0x1.000p+01i)
+FormatComplex 88 -1 (0X1P+00+0X1P+01i) (0X1P+00+0X1P+01i)
+FormatComplex 88 0 (0X1P+00+0X1P+01i) (0X1P+00+0X1P+01i)
+FormatComplex 88 3 (0X1.000P+00+0X1.000P+01i) (0X1.000P+00+0X1.000P+01i)
+FormatComplex 101 -1 (3.14159e+00+1.23e-03i) (3.14159e+00+1.23e-03i)
+FormatComplex 101 0 (3e+00+1e-03i) (3e+00+1e-03i)
+FormatComplex 101 3 (3.142e+00+1.230e-03i) (3.142e+00+1.230e-03i)
+FormatComplex 69 -1 (3.14159E+00+1.23E-03i) (3.14159E+00+1.23E-03i)
+FormatComplex 69 0 (3E+00+1E-03i) (3E+00+1E-03i)
+FormatComplex 69 3 (3.142E+00+1.230E-03i) (3.142E+00+1.230E-03i)
+FormatComplex 102 -1 (3.14159+0.00123i) (3.14159+0.00123i)
+FormatComplex 102 0 (3+0i) (3+0i)
+FormatComplex 102 3 (3.142+0.001i) (3.142+0.001i)
+FormatComplex 103 -1 (3.14159+0.00123i) (3.14159+0.00123i)
+FormatComplex 103 0 (3+0.001i) (3+0.001i)
+FormatComplex 103 3 (3.14+0.00123i) (3.14+0.00123i)
+FormatComplex 71 -1 (3.14159+0.00123i) (3.14159+0.00123i)
+FormatComplex 71 0 (3+0.001i) (3+0.001i)
+FormatComplex 71 3 (3.14+0.00123i) (3.14+0.00123i)
+FormatComplex 98 -1 (7074231776675438p-51+5672373802665687p-62i) (13176784p-22+10565620p-33i)
+FormatComplex 98 0 (7074231776675438p-51+5672373802665687p-62i) (13176784p-22+10565620p-33i)
+FormatComplex 98 3 (7074231776675438p-51+5672373802665687p-62i) (13176784p-22+10565620p-33i)
+FormatComplex 120 -1 (0x1.921f9f01b866ep+01+0x1.426fe718a86d7p-10i) (0x1.921fap+01+0x1.426fe8p-10i)
+FormatComplex 120 0 (0x1p+02+0x1p-10i) (0x1p+02+0x1p-10i)
+FormatComplex 120 3 (0x1.922p+01+0x1.427p-10i) (0x1.922p+01+0x1.427p-10i)
+FormatComplex 88 -1 (0X1.921F9F01B866EP+01+0X1.426FE718A86D7P-10i) (0X1.921FAP+01+0X1.426FE8P-10i)
+FormatComplex 88 0 (0X1P+02+0X1P-10i) (0X1P+02+0X1P-10i)
+FormatComplex 88 3 (0X1.922P+01+0X1.427P-10i) (0X1.922P+01+0X1.427P-10i)
+FormatComplex 101 -1 (+Inf+1e+00i) (+Inf+1e+00i)
+FormatComplex 101 0 (+Inf+1e+00i) (+Inf+1e+00i)
+FormatComplex 101 3 (+Inf+1.000e+00i) (+Inf+1.000e+00i)
+FormatComplex 69 -1 (+Inf+1E+00i) (+Inf+1E+00i)
+FormatComplex 69 0 (+Inf+1E+00i) (+Inf+1E+00i)
+FormatComplex 69 3 (+Inf+1.000E+00i) (+Inf+1.000E+00i)
+FormatComplex 102 -1 (+Inf+1i) (+Inf+1i)
+FormatComplex 102 0 (+Inf+1i) (+Inf+1i)
+FormatComplex 102 3 (+Inf+1.000i) (+Inf+1.000i)
+FormatComplex 103 -1 (+Inf+1i) (+Inf+1i)
+FormatComplex 103 0 (+Inf+1i) (+Inf+1i)
+FormatComplex 103 3 (+Inf+1i) (+Inf+1i)
+FormatComplex 71 -1 (+Inf+1i) (+Inf+1i)
+FormatComplex 71 0 (+Inf+1i) (+Inf+1i)
+FormatComplex 71 3 (+Inf+1i) (+Inf+1i)
+FormatComplex 98 -1 (+Inf+4503599627370496p-52i) (+Inf+8388608p-23i)
+FormatComplex 98 0 (+Inf+4503599627370496p-52i) (+Inf+8388608p-23i)
+FormatComplex 98 3 (+Inf+4503599627370496p-52i) (+Inf+8388608p-23i)
+FormatComplex 120 -1 (+Inf+0x1p+00i) (+Inf+0x1p+00i)
+FormatComplex 120 0 (+Inf+0x1p+00i) (+Inf+0x1p+00i)
+FormatComplex 120 3 (+Inf+0x1.000p+00i) (+Inf+0x1.000p+00i)
+FormatComplex 88 -1 (+Inf+0X1P+00i) (+Inf+0X1P+00i)
+FormatComplex 88 0 (+Inf+0X1P+00i) (+Inf+0X1P+00i)
+FormatComplex 88 3 (+Inf+0X1.000P+00i) (+Inf+0X1.000P+00i)
+FormatComplex 101 -1 (NaN-1e+00i) (NaN-1e+00i)
+FormatComplex 101 0 (NaN-1e+00i) (NaN-1e+00i)
+FormatComplex 101 3 (NaN-1.000e+00i) (NaN-1.000e+00i)
+FormatComplex 69 -1 (NaN-1E+00i) (NaN-1E+00i)
+FormatComplex 69 0 (NaN-1E+00i) (NaN-1E+00i)
+FormatComplex 69 3 (NaN-1.000E+00i) (NaN-1.000E+00i)
+FormatComplex 102 -1 (NaN-1i) (NaN-1i)
+FormatComplex 102 0 (NaN-1i) (NaN-1i)
+FormatComplex 102 3 (NaN-1.000i) (NaN-1.000i)
+FormatComplex 103 -1 (NaN-1i) (NaN-1i)
+FormatComplex 103 0 (NaN-1i) (NaN-1i)
+FormatComplex 103 3 (NaN-1i) (NaN-1i)
+FormatComplex 71 -1 (NaN-1i) (NaN-1i)
+FormatComplex 71 0 (NaN-1i) (NaN-1i)
+FormatComplex 71 3 (NaN-1i) (NaN-1i)
+FormatComplex 98 -1 (NaN-4503599627370496p-52i) (NaN-8388608p-23i)
+FormatComplex 98 0 (NaN-4503599627370496p-52i) (NaN-8388608p-23i)
+FormatComplex 98 3 (NaN-4503599627370496p-52i) (NaN-8388608p-23i)
+FormatComplex 120 -1 (NaN-0x1p+00i) (NaN-0x1p+00i)
+FormatComplex 120 0 (NaN-0x1p+00i) (NaN-0x1p+00i)
+FormatComplex 120 3 (NaN-0x1.000p+00i) (NaN-0x1.000p+00i)
+FormatComplex 88 -1 (NaN-0X1P+00i) (NaN-0X1P+00i)
+FormatComplex 88 0 (NaN-0X1P+00i) (NaN-0X1P+00i)
+FormatComplex 88 3 (NaN-0X1.000P+00i) (NaN-0X1.000P+00i)
+FormatComplex 101 -1 (-5e+00-7e+00i) (-5e+00-7e+00i)
+FormatComplex 101 0 (-5e+00-7e+00i) (-5e+00-7e+00i)
+FormatComplex 101 3 (-5.000e+00-7.000e+00i) (-5.000e+00-7.000e+00i)
+FormatComplex 69 -1 (-5E+00-7E+00i) (-5E+00-7E+00i)
+FormatComplex 69 0 (-5E+00-7E+00i) (-5E+00-7E+00i)
+FormatComplex 69 3 (-5.000E+00-7.000E+00i) (-5.000E+00-7.000E+00i)
+FormatComplex 102 -1 (-5-7i) (-5-7i)
+FormatComplex 102 0 (-5-7i) (-5-7i)
+FormatComplex 102 3 (-5.000-7.000i) (-5.000-7.000i)
+FormatComplex 103 -1 (-5-7i) (-5-7i)
+FormatComplex 103 0 (-5-7i) (-5-7i)
+FormatComplex 103 3 (-5-7i) (-5-7i)
+FormatComplex 71 -1 (-5-7i) (-5-7i)
+FormatComplex 71 0 (-5-7i) (-5-7i)
+FormatComplex 71 3 (-5-7i) (-5-7i)
+FormatComplex 98 -1 (-5629499534213120p-50-7881299347898368p-50i) (-10485760p-21-14680064p-21i)
+FormatComplex 98 0 (-5629499534213120p-50-7881299347898368p-50i) (-10485760p-21-14680064p-21i)
+FormatComplex 98 3 (-5629499534213120p-50-7881299347898368p-50i) (-10485760p-21-14680064p-21i)
+FormatComplex 120 -1 (-0x1.4p+02-0x1.cp+02i) (-0x1.4p+02-0x1.cp+02i)
+FormatComplex 120 0 (-0x1p+02-0x1p+03i) (-0x1p+02-0x1p+03i)
+FormatComplex 120 3 (-0x1.400p+02-0x1.c00p+02i) (-0x1.400p+02-0x1.c00p+02i)
+FormatComplex 88 -1 (-0X1.4P+02-0X1.CP+02i) (-0X1.4P+02-0X1.CP+02i)
+FormatComplex 88 0 (-0X1P+02-0X1P+03i) (-0X1P+02-0X1P+03i)
+FormatComplex 88 3 (-0X1.400P+02-0X1.C00P+02i) (-0X1.400P+02-0X1.C00P+02i)
+FormatComplex 101 -1 (1e+100+1e-100i) (+Inf+0e+00i)
+FormatComplex 101 0 (1e+100+1e-100i) (+Inf+0e+00i)
+FormatComplex 101 3 (1.000e+100+1.000e-100i) (+Inf+0.000e+00i)
+FormatComplex 69 -1 (1E+100+1E-100i) (+Inf+0E+00i)
+FormatComplex 69 0 (1E+100+1E-100i) (+Inf+0E+00i)
+FormatComplex 69 3 (1.000E+100+1.000E-100i) (+Inf+0.000E+00i)
+FormatComplex 102 -1 (10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000+0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001i) (+Inf+0i)
+FormatComplex 102 0 (10000000000000000159028911097599180468360808563945281389781327557747838772170381060813469985856815104+0i) (+Inf+0i)
+FormatComplex 102 3 (10000000000000000159028911097599180468360808563945281389781327557747838772170381060813469985856815104.000+0.000i) (+Inf+0.000i)
+FormatComplex 103 -1 (1e+100+1e-100i) (+Inf+0i)
+FormatComplex 103 0 (1e+100+1e-100i) (+Inf+0i)
+FormatComplex 103 3 (1e+100+1e-100i) (+Inf+0i)
+FormatComplex 71 -1 (1E+100+1E-100i) (+Inf+0i)
+FormatComplex 71 0 (1E+100+1E-100i) (+Inf+0i)
+FormatComplex 71 3 (1E+100+1E-100i) (+Inf+0i)
+FormatComplex 98 -1 (5147557589468029p+280+7880401239278896p-385i) (+Inf+0p-149i)
+FormatComplex 98 0 (5147557589468029p+280+7880401239278896p-385i) (+Inf+0p-149i)
+FormatComplex 98 3 (5147557589468029p+280+7880401239278896p-385i) (+Inf+0p-149i)
+FormatComplex 120 -1 (0x1.249ad2594c37dp+332+0x1.bff2ee48e053p-333i) (+Inf+0x0p+00i)
+FormatComplex 120 0 (0x1p+332+0x1p-332i) (+Inf+0x0p+00i)
+FormatComplex 120 3 (0x1.24ap+332+0x1.bffp-333i) (+Inf+0x0.000p+00i)
+FormatComplex 88 -1 (0X1.249AD2594C37DP+332+0X1.BFF2EE48E053P-333i) (+Inf+0X0P+00i)
+FormatComplex 88 0 (0X1P+332+0X1P-332i) (+Inf+0X0P+00i)
+FormatComplex 88 3 (0X1.24AP+332+0X1.BFFP-333i) (+Inf+0X0.000P+00i)
+FormatComplex 101 -1 (-0e+00+0e+00i) (-0e+00+0e+00i)
+FormatComplex 101 0 (-0e+00+0e+00i) (-0e+00+0e+00i)
+FormatComplex 101 3 (-0.000e+00+0.000e+00i) (-0.000e+00+0.000e+00i)
+FormatComplex 69 -1 (-0E+00+0E+00i) (-0E+00+0E+00i)
+FormatComplex 69 0 (-0E+00+0E+00i) (-0E+00+0E+00i)
+FormatComplex 69 3 (-0.000E+00+0.000E+00i) (-0.000E+00+0.000E+00i)
+FormatComplex 102 -1 (-0+0i) (-0+0i)
+FormatComplex 102 0 (-0+0i) (-0+0i)
+FormatComplex 102 3 (-0.000+0.000i) (-0.000+0.000i)
+FormatComplex 103 -1 (-0+0i) (-0+0i)
+FormatComplex 103 0 (-0+0i) (-0+0i)
+FormatComplex 103 3 (-0+0i) (-0+0i)
+FormatComplex 71 -1 (-0+0i) (-0+0i)
+FormatComplex 71 0 (-0+0i) (-0+0i)
+FormatComplex 71 3 (-0+0i) (-0+0i)
+FormatComplex 98 -1 (-0p-1074+0p-1074i) (-0p-149+0p-149i)
+FormatComplex 98 0 (-0p-1074+0p-1074i) (-0p-149+0p-149i)
+FormatComplex 98 3 (-0p-1074+0p-1074i) (-0p-149+0p-149i)
+FormatComplex 120 -1 (-0x0p+00+0x0p+00i) (-0x0p+00+0x0p+00i)
+FormatComplex 120 0 (-0x0p+00+0x0p+00i) (-0x0p+00+0x0p+00i)
+FormatComplex 120 3 (-0x0.000p+00+0x0.000p+00i) (-0x0.000p+00+0x0.000p+00i)
+FormatComplex 88 -1 (-0X0P+00+0X0P+00i) (-0X0P+00+0X0P+00i)
+FormatComplex 88 0 (-0X0P+00+0X0P+00i) (-0X0P+00+0X0P+00i)
+FormatComplex 88 3 (-0X0.000P+00+0X0.000P+00i) (-0X0.000P+00+0X0.000P+00i)
+Sscan 1+2i 1 3ff0000000000000 4000000000000000
+Sscan 1+2i 1 3ff0000000000000 4000000000000000
+Sscan (1+2i) 1 3ff0000000000000 4000000000000000
+Sscan (1+2i) 1 3ff0000000000000 4000000000000000
+Sscan -1.5e3+2.5E-3i 1 c097700000000000 3f647ae147ae147b
+Sscan -1.5e3+2.5E-3i 1 c097700000000000 3f647ae140000000
+Sscan 0x1p-2+0x1.8p1i 1 3fd0000000000000 4008000000000000
+Sscan 0x1p-2+0x1.8p1i 1 3fd0000000000000 4008000000000000
+Sscan 3-4i  rest 1 4008000000000000 c010000000000000
+Sscan 3-4i  rest 1 4008000000000000 c010000000000000
+Sscan -.4_5e1-1E2i 1 c012000000000000 c059000000000000
+Sscan -.4_5e1-1E2i 1 c012000000000000 c059000000000000
+Sscan nan+nani fails with Syntax 401c000000000000 0000000000000000
+Sscan nan+nani fails with Syntax 401c000000000000 0000000000000000
+Sscan +inf-infi 1 7ff0000000000000 fff0000000000000
+Sscan +inf-infi 1 7ff0000000000000 fff0000000000000
+Sscan 1+2 fails with BadComplex 401c000000000000 0000000000000000
+Sscan 1+2 fails with BadComplex 401c000000000000 0000000000000000
+Sscan 1 fails with BadComplex 401c000000000000 0000000000000000
+Sscan 1 fails with BadComplex 401c000000000000 0000000000000000
+Sscan (1+2i fails with BadComplex 401c000000000000 0000000000000000
+Sscan (1+2i fails with BadComplex 401c000000000000 0000000000000000
+Sscan 1+2i) 1 3ff0000000000000 4000000000000000
+Sscan 1+2i) 1 3ff0000000000000 4000000000000000
+Sscan  fails with EOF 401c000000000000 0000000000000000
+Sscan  fails with EOF 401c000000000000 0000000000000000
+Sscan   fails with EOF 401c000000000000 0000000000000000
+Sscan   fails with EOF 401c000000000000 0000000000000000
+Sscan i fails with BadComplex 401c000000000000 0000000000000000
+Sscan i fails with BadComplex 401c000000000000 0000000000000000
+Sscan 1e400+1i fails with Range 401c000000000000 0000000000000000
+Sscan 1e400+1i fails with Range 401c000000000000 0000000000000000
+Sscanf %v 1 4028000000000000 4041000000000000
+Sscanf %g 1 4028000000000000 4041000000000000
+Sscanf %f 1 4028000000000000 4041000000000000
+Sscanf %e 1 4028000000000000 4041000000000000
+Sscanf %x fails with BadVerb 401c000000000000 0000000000000000
+Sscanf %d fails with BadVerb 401c000000000000 0000000000000000
+Sscanf %s fails with BadVerb 401c000000000000 0000000000000000
+Sscanf %5v fails with BadComplex 401c000000000000 0000000000000000
+Sscanf %2v fails with BadComplex 401c000000000000 0000000000000000
+Sscanf %v%v fails with TooFewOperands 4028000000000000 4041000000000000
+Sscanf two 3+2iX=2.5Y 2 4008000000000000 4000000000000000
+2.5
+two 2 true 3ff0000000000000 4000000000000000 4008000000000000 c010000000000000
+ln 2 true 3ff0000000000000 4000000000000000 4008000000000000 c010000000000000
+ln newline 1 true
+short 1 true

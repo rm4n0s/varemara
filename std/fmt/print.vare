@@ -669,6 +669,27 @@ func (p *pp) fmtFloat(arg any, value value, v float64, size int, verb rune) {
 	}
 }
 
+// fmtComplex formats a complex number v with
+// r = real(v) and j = imag(v) as (r+ji) using
+// fmtFloat for r and j formatting.
+func (p *pp) fmtComplex(arg any, value value, v complex128, size int, verb rune) {
+	// Make sure any unsupported verbs are found before the
+	// calls to fmtFloat to not generate an incorrect error string.
+	switch verb {
+	case 'v', 'b', 'g', 'G', 'x', 'X', 'f', 'F', 'e', 'E':
+		oldPlus := p.fmt.plus
+		p.buf.writeByte('(')
+		p.fmtFloat(arg, value, real(v), size/2, verb)
+		// Imaginary part always has a sign.
+		p.fmt.plus = true
+		p.fmtFloat(arg, value, imag(v), size/2, verb)
+		p.buf.writeString("i)")
+		p.fmt.plus = oldPlus
+	default:
+		p.badVerb(arg, value, verb)
+	}
+}
+
 func (p *pp) fmtString(arg any, value value, v string, verb rune) {
 	switch verb {
 	case 'v':
@@ -880,6 +901,10 @@ func (p *pp) printArg(arg any, verb rune) {
 		p.fmtFloat(arg, value{}, float64(f), 32, verb)
 	case float64:
 		p.fmtFloat(arg, value{}, f, 64, verb)
+	case complex64:
+		p.fmtComplex(arg, value{}, complex128(f), 64, verb)
+	case complex128:
+		p.fmtComplex(arg, value{}, f, 128, verb)
 	case int:
 		p.fmtInteger(arg, value{}, uint64(f), signed, verb)
 	case int8:
@@ -953,6 +978,10 @@ func (p *pp) printValue(value value, verb rune, depth int) {
 		p.fmtFloat(nil, value, float64(*(*float32)(f.ptr)), 32, verb)
 	case runtime.KindFloat64:
 		p.fmtFloat(nil, value, *(*float64)(f.ptr), 64, verb)
+	case runtime.KindComplex64:
+		p.fmtComplex(nil, value, complex128(*(*complex64)(f.ptr)), 64, verb)
+	case runtime.KindComplex128:
+		p.fmtComplex(nil, value, *(*complex128)(f.ptr), 128, verb)
 	case runtime.KindString, runtime.KindRoute:
 		p.fmtString(nil, value, *(*string)(f.ptr), verb)
 	case runtime.KindMap:

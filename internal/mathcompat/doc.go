@@ -13,4 +13,8 @@
 // program, which the end-to-end tests compare with what the program
 // prints when Varemara builds it. The compiler itself imports nothing
 // of this.
+//
+// The same is done for std/math/cmplx (step 39.3): its files are Go's
+// files, and the program testdata/run/39.3-cmplx-bits is built in Go
+// against a copy of Go's packages math and math/cmplx without assembly.
 package mathcompat

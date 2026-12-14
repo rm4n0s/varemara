@@ -1799,6 +1799,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `internal/strconv`
 
 - None: these read and write one number, and the rule counts from 64 bytes on. A `uint64` has at most 20 decimal digits and 64 binary ones (`formatBase10`, `formatBits`, `fmtX`, `underscoreOK`, `commonPrefixLenIgnoreCase`), a number of a text is some 20 bytes (`readFloat`, `set`), and the digits that are written are 17 at most (`fmtEFG`, `setDigits`, `trim`, `digitZero`, `prefixIsLessThan`, `Assign`, `RoundedInteger`). `leftShift` and `rightShift` pass a carry from digit to digit.
+- `AppendComplex`, `ParseComplex` (step 39.3): none; each writes or reads the two parts of one number with the float functions above.
 
 ### `internal/stringslite`
 
@@ -1836,6 +1837,10 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `math/bits`
 
 - None: each works on one word or two, and what a processor has for them is one instruction, not a vector: `Add*`, `Sub*`, `Mul*`, `Div*`, `LeadingZeros*`, `TrailingZeros*`, `Len*`, `OnesCount*`, `Reverse*`, `ReverseBytes*`, `RotateLeft*`.
+
+### `math/cmplx`
+
+- `tanSeries` (step 39.3): none; the terms of a Taylor series, each of which depends on the one before it, and it stops when they no longer matter. Every other function takes one complex number, or two, and has no loop.
 
 ### `math/rand`
 

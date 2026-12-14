@@ -20,7 +20,7 @@ func TestRun(t *testing.T) {
 		wantStdout string
 		wantStderr []string // parts that the standard error output must contain
 	}{
-		{"version", []string{"version"}, exitOK, "varemara 0.6.4\nbackends and their targets:\n  native: linux/amd64, freestanding/amd64\n  c (through gcc or clang): " + runtime.GOOS + "/" + runtime.GOARCH + ", freestanding/amd64\n", nil},
+		{"version", []string{"version"}, exitOK, "varemara 0.6.5\nbackends and their targets:\n  native: linux/amd64, freestanding/amd64\n  c (through gcc or clang): " + runtime.GOOS + "/" + runtime.GOARCH + ", freestanding/amd64\n", nil},
 		// The directory of this test has no source file of Varemara.
 		{"build", []string{"build"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdBuild->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.parse->loader.sources.NoSourceFiles"}},
 		{"run", []string{"run"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.parse->loader.sources.NoSourceFiles"}},

@@ -1,8 +1,8 @@
 # `internal/strconv`, ported
 
-Source: Go 1.27.3, `reference/go/src/internal/strconv`, BSD 3-Clause, see `third_party/go/LICENSE`: `atob.go`, `atof.go`, `atoi.go`, `decimal.go`, `deps.go`, `ftoa.go`, `itoa.go`, `pow10tab.go` and `uscale.go`, and the tests of these.
+Source: Go 1.27.3, `reference/go/src/internal/strconv`, BSD 3-Clause, see `third_party/go/LICENSE`: `atob.go`, `atoc.go`, `atof.go`, `atoi.go`, `ctoa.go`, `decimal.go`, `deps.go`, `ftoa.go`, `itoa.go`, `pow10tab.go` and `uscale.go`, and the tests of these.
 
-The package is the code under `strconv`, as in Go: the conversions of numbers and truth values to and from text. All of it is here except the complex numbers, which Varemara does not have. The conversions of floating-point numbers came first (step 10.4, for `encoding/json`); step 11.9 brought the rest and gave the package Go's shape, in which a function returns an `Error` beside its result and the package `strconv` makes the error that a program sees. `encoding/json` and `destiny` call this package and not `strconv`: a number that cannot be read costs them no memory.
+The package is the code under `strconv`, as in Go: the conversions of numbers and truth values to and from text. All of it is here. The conversions of floating-point numbers came first (step 10.4, for `encoding/json`); step 11.9 brought the rest, without the complex numbers, and gave the package Go's shape, in which a function returns an `Error` beside its result and the package `strconv` makes the error that a program sees. Step 39.3 added `atoc.vare` and `ctoa.vare`, the conversions of complex numbers, when the language got them. `encoding/json` and `destiny` call this package and not `strconv`: a number that cannot be read costs them no memory.
 
 `go run ./cmd/portcheck internal/strconv` prints nothing for this package.
 
@@ -31,6 +31,9 @@ The package imports `math/bits`, as Go's does. Until step 11.5 ported that packa
 | `AppendInt(dst []byte, i int64, base int) []byte` | `AppendInt(dst [dynamic]byte, i int64, base int) [dynamic]byte` |
 | `AppendUint(dst []byte, i uint64, base int) []byte` | `AppendUint(dst [dynamic]byte, i uint64, base int) [dynamic]byte` |
 | `RuntimeFormatBase10(a []byte, u uint64) int` | the same |
+| `ParseComplex(s string, bitSize int) (complex128, error)` | `ParseComplex(s string, bitSize int) (complex128, Error)` |
+| `FormatComplex(c complex128, fmt byte, prec, bitSize int) string` | `FormatComplex(c complex128, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string` |
+| `AppendComplex(dst []byte, c complex128, fmt byte, prec, bitSize int) []byte` | `AppendComplex(dst [dynamic]byte, c complex128, fmt byte, prec, bitSize int) [dynamic]byte` |
 | `type Error int`, `ErrRange`, `ErrSyntax`, `ErrBase`, `ErrBitSize`, `(Error).Error() string`, `IntSize` | the same |
 
 ## What differs
@@ -48,6 +51,9 @@ The package imports `math/bits`, as Go's does. Until step 11.5 ported that packa
 | `formatBits` returns a new string or appends, by its parameter `append_` | it only appends: `FormatUint`, `FormatInt` and `Itoa` format into a dynamic array of `a` with room for the longest number (24 bytes in base 10, 65 in any other: `formatRoom`) and return a view of its bytes, as `FormatFloat` does |
 | `FormatUint`, `FormatInt` and `Itoa` return a part of the constant `smalls` for a number below 100 in base 10, without allocating | every result is a block of `a`, so that every result is freed the same way |
 | `AppendBool` returns `append(dst, "true"...)` | `append` is a statement of its own (SPEC §5): the array is appended to, then returned |
+| `FormatComplex` formats into a buffer of 64 bytes on the stack, `AppendComplex(buf[:0], ...)`, and copies it into a string | it formats into a dynamic array of `a` that starts with 64 bytes and returns a view of its bytes, as `FormatFloat` does |
+| `AppendComplex` puts a `+` before the imaginary part by `append(dst, 0)`, `copy(dst[i+1:], dst[i:])` and `dst[i] = '+'` | the same lines on the dynamic array |
+| `ParseComplex`: `var pending error` | `var pending Error`, with `noError` for nil; the two parts are read by `parseFloatPrefix`, as in Go. A range error comes back with the part that is ±Inf, as `ParseFloat`'s does |
 
 ## Errors and their tags
 
@@ -56,16 +62,19 @@ The package has no tags: its errors are the values of Go's type `Error`, as the 
 | Go | Here |
 |---|---|
 | `ErrRange`, `ErrSyntax`, `ErrBase`, `ErrBitSize` | the same values of `Error`, with Go's texts from the method `Error` |
+| `ParseComplex`: `ErrSyntax` and `ErrRange`, with the value (`c = ±Inf` for the part) beside the error | the same values, returned beside the number as Go does; the package `strconv` makes the tags `Syntax` and `Range` of `ParseComplex` of them (`std/strconv/PORT.md`) |
 
 ## Memory
 
 - `FormatFloat` allocates one block of `a`, which grows when the string is longer than `max(prec+4, 24)`. The caller gives it back with `free(s, a)` (`strings.Free(s, a)` is the same).
 - `FormatUint`, `FormatInt` and `Itoa` allocate one block of `a`, which never grows, and the caller gives it back the same way.
 - `AppendFloat`, `AppendInt`, `AppendUint` and `AppendBool` allocate nothing but the growth of `dst`.
+- `FormatComplex` allocates one block of `a`, which starts with 64 bytes and grows when the text is longer (a `%b` or `%x` of long parts); the caller gives it back with `free(s, a)`. `AppendComplex` allocates nothing but the growth of `dst`. `ParseComplex` allocates nothing, also for a text that it cannot read.
 - `ParseFloat`, `ParseUint`, `ParseInt`, `Atoi` and `ParseBool` allocate nothing, also for a text that they cannot read. `RuntimeFormatBase10` writes into the bytes that it is given.
 - `printFloat` takes nothing from the heap: its 24 bytes are an array of the function.
 - `FormatBool` does not allocate: its string is one of two constants.
 - `Error.Error` does not allocate: its string is one of five constants.
+- `TestFormatComplex` (below) formats under the tracking allocator, as every test of the package does.
 - `TestAllocations` (below) checks `ParseFloat`, `AppendFloat` and `FormatFloat` with a counting allocator, and the tests of `strconv` check the rest through its functions (`TestCountMallocs`, `TestAllocationsFromBytes`).
 
 ## SIMD
@@ -83,12 +92,12 @@ None of these functions has a version with vectors (SPEC §17.4): each reads or 
 - `digitZero`, `trim`, `prefixIsLessThan`, `(*decimal).Assign`, `(*decimal).RoundedInteger` (`decimal.vare`): fill with `'0'`, find the last digit that is not `'0'`, compare with a prefix, write digits reversed, read digits into a number. Vectors would fill, search and compare 16 bytes at once, and read 8 or 16 digits at once.
 - `leftShift`, `rightShift` (`decimal.vare`): each digit depends on the carry of the one before it. Vectors would not help without another method.
 - `setDigits` (`uscale.vare`): finds the trailing `'0'` digits, as `trim`.
+- `AppendComplex` (`ctoa.vare`) and `ParseComplex` (`atoc.vare`): no loop of their own over bytes or numbers; they read or write the two parts with the float functions of the list above, twice each.
 
 ## Left out
 
 | What | Why |
 |---|---|
-| `atoc.go`, `ctoa.go` (`ParseComplex`, `FormatComplex`, `AppendComplex`) | Varemara has no complex numbers |
 | `pow10gen.go` | a Go program (`//go:build ignore`) that writes `pow10tab.go`; the table is ported as it is |
 
 ## Tests
@@ -103,10 +112,11 @@ None of these functions has a version with vectors (SPEC §17.4): each reads or 
 | `itoa_test.go` | 3, 7 benchmarks | 3 | the last lines of `TestItoa`, which recover from the panic of `FormatUint(12345678, 1)`: the program `testdata/run/11.9-format-base`, through `strconv.FormatUint`; the 7 benchmarks |
 | `atoi_test.go` | 13, 2 benchmarks | 13 | the 2 benchmarks |
 | `atob_test.go` | 3 | 3 | |
-| `atoc_test.go`, `ctoa_test.go` | 4 | | all: no complex numbers |
+| `atoc_test.go` | 2 | 2 (`TestParseComplex`, `TestParseComplexIncorrectBitSize`) | |
+| `ctoa_test.go` | 2 | 1 (`TestFormatComplex`) | `TestFormatComplexInvalidBitSize` recovers from a panic, and a panic ends a program here (SPEC §7): it is the program `testdata/run/39.3-format-complex-bitsize`, through `strconv.FormatComplex` |
 | `export_test.go`, `import_test.go` | helpers | `export_test.vare`: `NewDecimal` and `SetOptimize` | `import_test.go` and the variables `Log10Pow2`, `Log2Pow10`, `ParseFloatPrefix`: they export names for Go's package `strconv_test`, and the tests here are in the package itself |
 
-One test is of this port: `TestAllocations` (`ftoa_test.vare`) checks that `ParseFloat` and `AppendFloat` allocate nothing and `FormatFloat` one block. In all, 37 of Go's 42 tests and 1 of this port: 38 tests. (Of the five that are not here, four are the tests of the complex numbers and one is a program.)
+One test is of this port: `TestAllocations` (`ftoa_test.vare`) checks that `ParseFloat` and `AppendFloat` allocate nothing and `FormatFloat` one block. In all, 40 of Go's 42 tests and 1 of this port: 41 tests. (The two that are not here are programs: `TestFormatFloatInvalidBitSize` and `TestFormatComplexInvalidBitSize`.)
 
 What changed in the tests that were ported:
 
@@ -114,6 +124,7 @@ What changed in the tests that were ported:
 - The expected values are Go's own. A table's `err` is an `Error`, with `noError` where Go has `nil`, and two errors are compared with `==` where Go uses `reflect.DeepEqual`. `equalError` of `atoi_test.go`, which compares the texts of two errors, is `==` too, and `TestAppendBool` appends to a dynamic array.
 - A string that Go's table builds with `+` and `strings.Repeat` is built once, when the package starts, by `repeat`; `"abc"+test.s` is compared in two parts (`hasABC`).
 - `math.NaN()`, `math.Inf(sign)`, `math.Float64frombits` and the like are the package's own `nan`, `inf`, `float64frombits`; `math.Ldexp(1, exp)` and `math.IsInf(f, 0)` are `ldexp1` and `isInf` of `ftoa_test.vare`, which make 2**exp from its bits; `math.Floor`, `math.Ln2` and `math.Ln10` are `floor` and two constants of `math_test.vare`.
+- `cmplx.IsNaN` of `atoc_test.go` is `isNaNComplex` of `atoc_test.vare` (the package does not import `math/cmplx`, as it does not import `math`), and `math.Inf` and `math.NaN` of its table are `inf` and `nan`. `FormatComplex` of `ctoa_test.go` takes `context.temp`.
 - `TestFtoaRandom` and `TestAtofRandom` take their numbers from SplitMix64 (Guy Steele, Doug Lea and Christine Flood, 2014, in the public-domain form of Sebastiano Vigna), with a fixed seed, where Go uses `math/rand`: the same numbers in every run. `TestAtofRandom` makes its 10,000 numbers itself, where Go makes them once for it and the benchmarks.
 - `testing.Short()` does not exist: the tests always run the long form (10,000 random numbers, every 997th float32).
 - `fp_test.vare` has the three files that Go embeds with `go:embed` as constant strings at its end, and reads them line by line as Go does; `strings.Cut`, `strings.TrimSpace` and `strings.Split` are small helpers of the file, and `fmt.Sprintf` with `%b` and `%.Ne` is `FormatFloat` with `'b'` and `'e'`.

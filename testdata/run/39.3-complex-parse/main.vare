@@ -1,0 +1,135 @@
+// ParseComplex, FormatComplex and the scanning of complex numbers by fmt
+// (Sscan, Sscanf and Sscanln, with the verbs that a number has, parentheses,
+// signs, hexadecimal parts, NaN and infinities, and each way that it fails):
+// what is parsed, as the bits of its parts, and how it fails. The same
+// program in Go is go.txt (it differs where a function returns an error and
+// here it fails with a tag), and the golden output is what it prints
+// (internal/complexcompat).
+package main
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+)
+
+// bits writes a number as the bits of its parts, so that the zeros of
+// both signs and the NaN are told apart.
+func bits(c complex128) string {
+	re, im := math.Float64bits(real(c)), math.Float64bits(imag(c))
+	if math.IsNaN(real(c)) {
+		re = 0x7ff8000000000001
+	}
+	if math.IsNaN(imag(c)) {
+		im = 0x7ff8000000000001
+	}
+	return fmt.Sprintf("%016x %016x", re, im)
+}
+
+func parse(s string, size int) {
+	c, err := strconv.ParseComplex(s, size)
+	text := bits(c)
+	if err != nil {
+		println("ParseComplex", size, s, "fails with", kind(err), "and", fn(err))
+		free(text)
+		return
+	}
+	println("ParseComplex", size, s, text)
+	free(text)
+}
+
+// kind is the name of what an error is, and fn the function of strconv that
+// it says it came from: in Varemara they are its tag and its metadata fn.
+// (The Go program, go.txt, finds them in the error that Go returns; this is
+// the one part of it that differs.)
+func kind(err error) string {
+	return err.Tag.Name
+}
+
+func fn(err error) string {
+	name, _ := err.String("fn")
+	return name
+}
+
+// scanned is the number of items that Go returns beside an error: in
+// Varemara it is the metadata scanned of the error.
+func scanned(n int, err error) int {
+	if err != nil {
+		k, _ := err.Int("scanned")
+		return int(k)
+	}
+	return n
+}
+
+func scan(s string, c any) {
+	n, err := fmt.Sscan(s, c)
+	report("Sscan", s, n, err, c)
+}
+
+func report(what, s string, n int, err error, c any) {
+	var text string
+	switch p := c.(type) {
+	case *complex64:
+		text = bits(complex128(*p))
+	case *complex128:
+		text = bits(*p)
+	}
+	if err != nil {
+		println(what, s, "fails with", kind(err), text)
+	} else {
+		println(what, s, n, text)
+	}
+	free(text)
+}
+
+func main() {
+	for _, s := range []string{"", "1", "1i", "1+2i", "(1+2i)", "(1-2i)", "-1.5e3+2.5E-3i", "0x1p-2+0x1.8p1i", "1_0+2_0i", "+inf-Infi", "NaN+nanI", "nan+nani", "1e400", "1e400+1i", "1+1e400i", "-1e400-1e400i",
+		"1+2", "1 + 2i", "i", "+i", "(1+2i", "1+2i)", "1+-2i", "1++2i", "0x1p", "3.4e38i", "3.5e38+1i", "1.5e-46i", "+0-0i", "-0+0i", "99999999999999999999999999"} {
+		parse(s, 128)
+		parse(s, 64)
+	}
+	for _, c := range []complex128{0, 1 + 2i, 3.14159 + 0.00123i, complex(math.Inf(1), 1), complex(math.NaN(), -1), -5 - 7i, 1e100 + 1e-100i, complex(math.Copysign(0, -1), 0)} {
+		for _, f := range []byte{'e', 'E', 'f', 'g', 'G', 'b', 'x', 'X'} {
+			for _, prec := range []int{-1, 0, 3} {
+				s := strconv.FormatComplex(c, f, prec, 128)
+				s64 := strconv.FormatComplex(c, f, prec, 64)
+				println("FormatComplex", f, prec, s, s64)
+				free(s)
+				free(s64)
+			}
+		}
+	}
+
+	var c128 complex128
+	var c64 complex64
+	var f float64
+	for _, s := range []string{"1+2i", "(1+2i)", "-1.5e3+2.5E-3i", "0x1p-2+0x1.8p1i", "3-4i  rest", "-.4_5e1-1E2i", "nan+nani", "+inf-infi", "1+2", "1", "(1+2i", "1+2i)", "", " ", "i", "1e400+1i"} {
+		c128, c64 = 7, 7
+		scan(s, &c128)
+		scan(s, &c64)
+	}
+	for _, format := range []string{"%v", "%g", "%f", "%e", "%x", "%d", "%s", "%5v", "%2v", "%v%v"} {
+		c128 = 7
+		n, err := fmt.Sscanf("12+34i", format, &c128)
+		report("Sscanf", format, n, err, &c128)
+	}
+	c128 = 7
+	n, err := fmt.Sscanf("3+2iX=2.5Y", "%6vX=%3fY", &c128, &f)
+	report("Sscanf two", "3+2iX=2.5Y", n, err, &c128)
+	println(f)
+	var a, b complex128
+	n, err = fmt.Sscan("1+2i 3-4i", &a, &b)
+	ta, tb := bits(a), bits(b)
+	println("two", n, err == nil, ta, tb)
+	free(ta)
+	free(tb)
+	n, err = fmt.Sscanln("1+2i 3-4i\n", &a, &b)
+	ta, tb = bits(a), bits(b)
+	println("ln", n, err == nil, ta, tb)
+	free(ta)
+	free(tb)
+	n, err = fmt.Sscanln("1+2i\n3-4i\n", &a, &b)
+	println("ln newline", scanned(n, err), err != nil)
+	n, err = fmt.Sscan("1+2i", &a, &b)
+	println("short", scanned(n, err), err != nil)
+}

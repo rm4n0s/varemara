@@ -1296,18 +1296,19 @@ func TestUnmarshal(t *testing.T) {
 	roundTrip[quotedFloat](t, `{"X": "0x1_4p-2"}`, `{"X":"5"}`)
 	failTrip[quotedFloat](t, `{"X": "1.5e1_"}`, `{"X":"0"}`, typeError{value: "number 1.5e1_", typeName: "float64", offset: 14, structName: "json.quotedFloat", field: "X"})
 
-	// UnsupportedTypes. Go has a channel and a complex number, which the
-	// language does not have, where this has functions: what is behind
-	// them is decoded, and Marshal refuses such a value.
+	// UnsupportedTypes. Go has a channel and a complex number, and a
+	// function; this has a pointer where Go has the channel: what is
+	// behind a complex number or a function is decoded, and Marshal
+	// refuses such a value.
 	type unsupportedTypes struct {
 		A *int
-		B func()
+		B complex128
 		C int
 		D func()
 	}
 	var unsupported unsupportedTypes
 	err = Unmarshal(bytesOf(`{"A":null,"B":[1,2,3],"C":321,"D":"X"}`), &unsupported)
-	checkTypeError(t, "UnsupportedTypes", err, typeError{value: "array", typeName: "func()", offset: 15, structName: "json.unsupportedTypes", field: "B"})
+	checkTypeError(t, "UnsupportedTypes", err, typeError{value: "array", typeName: "complex128", offset: 15, structName: "json.unsupportedTypes", field: "B"})
 	if unsupported.A != nil || unsupported.C != 321 {
 		t.Errorf("UnsupportedTypes: A %t, C %d", unsupported.A != nil, unsupported.C)
 	}

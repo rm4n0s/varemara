@@ -13,7 +13,8 @@ The order in which `fmt` prints the entries of a map: the entries sorted by thei
 | `func Sort(mapValue reflect.Value) SortedMap` | `func Sort(mapType *runtime.Type, m unsafe.Pointer, a mem.Allocator = context.allocator) SortedMap` | no reflection: the map is its type and its pointer; the pairs are new memory |
 | `type KeyValue struct { Key, Value reflect.Value }` | `type KeyValue struct { Key, Value Value }` | a `Value` (new) is the description of a type and the address of a value of it: the key and the value in the map, good until the map changes |
 | interface keys compare first by their `reflect.Type` | first by the address of the description of their type | the same idea: the order of the types is fixed within one program and says nothing |
-| complex and channel keys | not there | Varemara has neither (SPEC §5) |
+| channel keys | not there | Varemara has no channels in the language (SPEC §5) |
+| complex keys | the same: real part first, then the imaginary one, each by `cmp.Compare` | step 39.3, when the language got complex numbers; before it the two kinds were not there |
 | a key of a type that cannot be compared panics with the name of the type | panics with `fmtsort: bad type in compare` | a panic message is a constant; such a map cannot be made anyway |
 
 Varemara's own key types: a tag compares by the function it belongs to and then by its name, so that the order is the same in every run; a route compares as a string; an error and a place by their addresses, as pointers.
@@ -41,6 +42,6 @@ None: the work is comparing keys one by one through their types, not a loop over
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `sort_test.go` | 3 | 3 | none; of `compareTests` the rows of complex64, complex128 and chan (3 of 23) are left out, and of `sortTests` the complex128 and chan maps (2 of 11): Varemara has no complex numbers and no channels in the language |
+| `sort_test.go` | 3 | 3 | none; of `compareTests` the row of chan (1 of 23) is left out, and of `sortTests` the chan map (1 of 11): Varemara has no channels in the language. The rows of complex64, complex128 and of the map of complex128 are here (step 39.3); the test prints a complex key with `strconv.FormatComplex` where Go's `sprintKey` uses `fmt` |
 
 The tests cannot import `fmt`, which imports this package: they print the keys with a small printer of their own, as Go's `sprintKey` does for pointers. Added: `TestCompareVaremara` (tags and routes as keys). The tests run under the tracking allocator: no leak.

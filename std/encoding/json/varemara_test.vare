@@ -348,3 +348,160 @@ func TestBadMapKeyValue(t *testing.T) {
 	}
 	Free(&nested)
 }
+
+// Complex numbers have no JSON, as in Go (step 39.3): Marshal fails with
+// Unsupported, which is Go's UnsupportedTypeError, "json: unsupported
+// type: complex128", as the message and the metadata typeName (the type
+// of the value, not of what holds it) and field (the innermost field of a
+// struct); a map whose key is a complex number is the one of the keys.
+// What is not reached is no failure: a nil pointer, an empty slice, a
+// field that is left out by its tag, or by omitzero when it is zero.
+// Unmarshal fills what it can and fails with UnmarshalType, whose Value is
+// what the text was (Go's own words), and a null leaves the number as it
+// was.
+type phase complex128
+
+type withPhase struct {
+	Name  string
+	Phase phase `json:"phase"`
+}
+
+type withSkipped struct {
+	N    int
+	Gone complex64 `json:"-"`
+	Zero complex64 `json:"zero,omitzero"`
+	Ptr  *complex128
+	Many []complex128
+}
+
+type withOmitEmpty struct {
+	Z complex128 `json:",omitempty"`
+}
+
+func TestComplexUnsupported(t *testing.T) {
+	var c64 complex64
+	var c128 complex128
+	tests := [...]struct {
+		name     string
+		in       any
+		message  string
+		typeName string
+		field    string
+	}{
+		{"complex128", 1 + 2i, "json: unsupported type", "complex128", ""},
+		{"complex64", complex64(3i), "json: unsupported type", "complex64", ""},
+		{"named", phase(1), "json: unsupported type", "json.phase", ""},
+		{"pointer", &c128, "json: unsupported type", "complex128", ""},
+		{"field", withPhase{"a", 1}, "json: unsupported type", "json.phase", "Phase"},
+		{"slice", []complex64{0, 1}, "json: unsupported type", "complex64", ""},
+		{"array", [2]complex128{}, "json: unsupported type", "complex128", ""},
+		{"interface", []any{1, 2i}, "json: unsupported type", "complex128", ""},
+		{"omitempty", withOmitEmpty{}, "json: unsupported type", "complex128", "Z"},
+		{"string option", struct {
+			C complex64 `json:"C,string"`
+		}{}, "json: unsupported type", "complex64", "C"},
+		{"pointer field", struct{ P *complex64 }{&c64}, "json: unsupported type", "complex64", "P"},
+	}
+	for _, tt := range tests {
+		b, err := Marshal(tt.in)
+		if err == nil {
+			t.Errorf("%s: Marshal wrote %s", tt.name, stringOf(b))
+			free(b)
+			continue
+		}
+		typeName, _ := err.String("typeName")
+		field, _ := err.String("field")
+		if !err.HasRoute(Marshal.Unsupported) || err.Message != tt.message || typeName != tt.typeName || field != tt.field {
+			t.Errorf("%s: Marshal fails with %s: %s (type %q, field %q), want Unsupported: %s (type %q, field %q)",
+				tt.name, err.Tag.Name, err.Message, typeName, field, tt.message, tt.typeName, tt.field)
+		}
+		free(err)
+	}
+
+	// The key of a map: the type of the map.
+	keys := make(map[complex128]int)
+	defer free(keys)
+	keys[1i] = 1
+	_, err := Marshal(keys)
+	typeName, _ := err.String("typeName")
+	if !err.HasRoute(Marshal.Unsupported) || err.Message != "json: unsupported type: the keys of a map are strings, integers or have a MarshalText" || typeName != "map[complex128]int" {
+		t.Errorf("a map of complex keys: %s: %s (type %q)", err.Tag.Name, err.Message, typeName)
+	}
+	free(err)
+	// The value of a map.
+	values := make(map[string]complex64)
+	defer free(values)
+	values["z"] = 1
+	_, err = Marshal(values)
+	typeName, _ = err.String("typeName")
+	if !err.HasRoute(Marshal.Unsupported) || err.Message != "json: unsupported type" || typeName != "complex64" {
+		t.Errorf("a map of complex values: %s: %s (type %q)", err.Tag.Name, err.Message, typeName)
+	}
+	free(err)
+
+	// Nothing that is not a complex number is reached.
+	wantJSON(t, "skipped", withSkipped{N: 3}, `{"N":3,"Ptr":null,"Many":null}`)
+	wantJSON(t, "empty slice", []complex128{}, `[]`)
+	wantJSON(t, "empty array", [0]complex64{}, `[]`)
+	wantJSON(t, "nil pointer", (*complex128)(nil), `null`)
+
+	// An Encoder fails the same way, and writes nothing.
+	var out strings.Builder
+	enc := NewEncoder(&out)
+	err = enc.Encode(2i)
+	typeName, _ = err.String("typeName")
+	if !err.HasRoute(Encoder.Encode.Unsupported) || typeName != "complex128" || out.Len() != 0 {
+		t.Errorf("Encoder: %v, wrote %d bytes", err, out.Len())
+	}
+	free(err)
+	enc.Free()
+}
+
+func TestComplexUnmarshal(t *testing.T) {
+	tests := [...]struct {
+		in    string
+		value string
+		off   int64
+	}{
+		{`1`, "number", 1},
+		{`"1+2i"`, "string", 6},
+		{`[1,2]`, "array", 1},
+		{`{"re":1}`, "object", 1},
+		{`true`, "bool", 4},
+	}
+	for _, tt := range tests {
+		c := 5 + 5i
+		err := Unmarshal(bytesOf(tt.in), &c)
+		if err == nil {
+			t.Errorf("Unmarshal(%s) into a complex128 gave %v", tt.in, c)
+			continue
+		}
+		value, _ := err.String("value")
+		typeName, _ := err.String("typeName")
+		offset, _ := err.Int("offset")
+		if !err.HasRoute(Unmarshal.UnmarshalType) || value != tt.value || typeName != "complex128" || offset != tt.off || c != 5+5i {
+			t.Errorf("Unmarshal(%s) into a complex128: %s, value %q, type %q, offset %d, result %v; want UnmarshalType, %q, complex128, %d, 5+5i",
+				tt.in, err.Tag.Name, value, typeName, offset, c, tt.value, tt.off)
+		}
+		free(err)
+	}
+	// null leaves it.
+	c := 5 + 5i
+	if err := Unmarshal(bytesOf(`null`), &c); err != nil || c != 5+5i {
+		t.Errorf("Unmarshal(null) into a complex128: %v, %v", err, c)
+	}
+	// What is around the number is decoded.
+	var w struct {
+		A int
+		C complex64
+		B string
+	}
+	err := Unmarshal(bytesOf(`{"A":3,"C":1.5,"B":"x"}`), &w)
+	field, _ := err.String("field")
+	typeName, _ := err.String("typeName")
+	if !err.HasRoute(Unmarshal.UnmarshalType) || field != "C" || typeName != "complex64" || w.A != 3 || w.B != "x" || w.C != 0 {
+		t.Errorf("a struct with a complex field: %v, %+v", err, w)
+	}
+	free(err)
+	free(w.B)
+}

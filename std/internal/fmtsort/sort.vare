@@ -54,6 +54,7 @@ type KeyValue struct {
 //
 //   - when applicable, nil compares low
 //   - ints, floats, and strings order by <
+//   - complex compares real, then imag
 //   - NaN compares less than non-NaN floats
 //   - bool compares false before true
 //   - pointers compare by machine address
@@ -117,6 +118,18 @@ func compare(aVal, bVal Value) int {
 		return cmp.Compare(float64(*(*float32)(a)), float64(*(*float32)(b)))
 	case runtime.KindFloat64:
 		return cmp.Compare(*(*float64)(a), *(*float64)(b))
+	case runtime.KindComplex64:
+		x, y := *(*complex64)(a), *(*complex64)(b)
+		if c := cmp.Compare(real(x), real(y)); c != 0 {
+			return c
+		}
+		return cmp.Compare(imag(x), imag(y))
+	case runtime.KindComplex128:
+		x, y := *(*complex128)(a), *(*complex128)(b)
+		if c := cmp.Compare(real(x), real(y)); c != 0 {
+			return c
+		}
+		return cmp.Compare(imag(x), imag(y))
 	case runtime.KindBool:
 		a, b := *(*bool)(a), *(*bool)(b)
 		switch {

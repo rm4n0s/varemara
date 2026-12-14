@@ -1,0 +1,236 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/internal/strconv/atoc_test.go.
+
+package strconv
+
+import "testing"
+
+// The err of a test is an Error, as in Go, with noError where Go has
+// nil; Go's tests compare the two with ==. math.Inf and math.NaN are
+// inf and nan of deps.vare, and cmplx.IsNaN is isNaNComplex below.
+
+var (
+	infp0 = complex(inf(+1), 0)
+	infm0 = complex(inf(-1), 0)
+	inf0p = complex(0, inf(+1))
+	inf0m = complex(0, inf(-1))
+
+	infpp = complex(inf(+1), inf(+1))
+	infpm = complex(inf(+1), inf(-1))
+	infmp = complex(inf(-1), inf(+1))
+	infmm = complex(inf(-1), inf(-1))
+)
+
+type atocTest struct {
+	in  string
+	out complex128
+	err Error
+}
+
+func TestParseComplex(t *testing.T) {
+	tests := []atocTest{
+		// Clearly invalid
+		{"", 0, ErrSyntax},
+		{" ", 0, ErrSyntax},
+		{"(", 0, ErrSyntax},
+		{")", 0, ErrSyntax},
+		{"i", 0, ErrSyntax},
+		{"+i", 0, ErrSyntax},
+		{"-i", 0, ErrSyntax},
+		{"1I", 0, ErrSyntax},
+		{"10  + 5i", 0, ErrSyntax},
+		{"3+", 0, ErrSyntax},
+		{"3+5", 0, ErrSyntax},
+		{"3+5+5i", 0, ErrSyntax},
+
+		// Parentheses
+		{"()", 0, ErrSyntax},
+		{"(i)", 0, ErrSyntax},
+		{"(0)", 0, noError},
+		{"(1i)", 1i, noError},
+		{"(3.0+5.5i)", 3.0 + 5.5i, noError},
+		{"(1)+1i", 0, ErrSyntax},
+		{"(3.0+5.5i", 0, ErrSyntax},
+		{"3.0+5.5i)", 0, ErrSyntax},
+
+		// NaNs
+		{"NaN", complex(nan(), 0), noError},
+		{"NANi", complex(0, nan()), noError},
+		{"nan+nAni", complex(nan(), nan()), noError},
+		{"+NaN", 0, ErrSyntax},
+		{"-NaN", 0, ErrSyntax},
+		{"NaN-NaNi", 0, ErrSyntax},
+
+		// Infs
+		{"Inf", infp0, noError},
+		{"+inf", infp0, noError},
+		{"-inf", infm0, noError},
+		{"Infinity", infp0, noError},
+		{"+INFINITY", infp0, noError},
+		{"-infinity", infm0, noError},
+		{"+infi", inf0p, noError},
+		{"0-infinityi", inf0m, noError},
+		{"Inf+Infi", infpp, noError},
+		{"+Inf-Infi", infpm, noError},
+		{"-Infinity+Infi", infmp, noError},
+		{"inf-inf", 0, ErrSyntax},
+
+		// Zeros
+		{"0", 0, noError},
+		{"0i", 0, noError},
+		{"-0.0i", 0, noError},
+		{"0+0.0i", 0, noError},
+		{"0e+0i", 0, noError},
+		{"0e-0+0i", 0, noError},
+		{"-0.0-0.0i", 0, noError},
+		{"0e+012345", 0, noError},
+		{"0x0p+012345i", 0, noError},
+		{"0x0.00p-012345i", 0, noError},
+		{"+0e-0+0e-0i", 0, noError},
+		{"0e+0+0e+0i", 0, noError},
+		{"-0e+0-0e+0i", 0, noError},
+
+		// Regular non-zeroes
+		{"0.1", 0.1, noError},
+		{"0.1i", 0 + 0.1i, noError},
+		{"0.123", 0.123, noError},
+		{"0.123i", 0 + 0.123i, noError},
+		{"0.123+0.123i", 0.123 + 0.123i, noError},
+		{"99", 99, noError},
+		{"+99", 99, noError},
+		{"-99", -99, noError},
+		{"+1i", 1i, noError},
+		{"-1i", -1i, noError},
+		{"+3+1i", 3 + 1i, noError},
+		{"30+3i", 30 + 3i, noError},
+		{"+3e+3-3e+3i", 3e+3 - 3e+3i, noError},
+		{"+3e+3+3e+3i", 3e+3 + 3e+3i, noError},
+		{"+3e+3+3e+3i+", 0, ErrSyntax},
+
+		// Separators
+		{"0.1", 0.1, noError},
+		{"0.1i", 0 + 0.1i, noError},
+		{"0.1_2_3", 0.123, noError},
+		{"+0x_3p3i", 0x3p3i, noError},
+		{"0_0+0x_0p0i", 0, noError},
+		{"0x_10.3p-8+0x3p3i", 0x10.3p-8 + 0x3p3i, noError},
+		{"+0x_1_0.3p-8+0x_3_0p3i", 0x10.3p-8 + 0x30p3i, noError},
+		{"0x1_0.3p+8-0x_3p3i", 0x10.3p+8 - 0x3p3i, noError},
+
+		// Hexadecimals
+		{"0x10.3p-8+0x3p3i", 0x10.3p-8 + 0x3p3i, noError},
+		{"+0x10.3p-8+0x3p3i", 0x10.3p-8 + 0x3p3i, noError},
+		{"0x10.3p+8-0x3p3i", 0x10.3p+8 - 0x3p3i, noError},
+		{"0x1p0", 1, noError},
+		{"0x1p1", 2, noError},
+		{"0x1p-1", 0.5, noError},
+		{"0x1ep-1", 15, noError},
+		{"-0x1ep-1", -15, noError},
+		{"-0x2p3", -16, noError},
+		{"0x1e2", 0, ErrSyntax},
+		{"1p2", 0, ErrSyntax},
+		{"0x1e2i", 0, ErrSyntax},
+
+		// ErrRange
+		// next float64 - too large
+		{"+0x1p1024", infp0, ErrRange},
+		{"-0x1p1024", infm0, ErrRange},
+		{"+0x1p1024i", inf0p, ErrRange},
+		{"-0x1p1024i", inf0m, ErrRange},
+		{"+0x1p1024+0x1p1024i", infpp, ErrRange},
+		{"+0x1p1024-0x1p1024i", infpm, ErrRange},
+		{"-0x1p1024+0x1p1024i", infmp, ErrRange},
+		{"-0x1p1024-0x1p1024i", infmm, ErrRange},
+		// the border is ...158079
+		// borderline - okay
+		{"+0x1.fffffffffffff7fffp1023+0x1.fffffffffffff7fffp1023i", 1.7976931348623157e+308 + 1.7976931348623157e+308i, noError},
+		{"+0x1.fffffffffffff7fffp1023-0x1.fffffffffffff7fffp1023i", 1.7976931348623157e+308 - 1.7976931348623157e+308i, noError},
+		{"-0x1.fffffffffffff7fffp1023+0x1.fffffffffffff7fffp1023i", -1.7976931348623157e+308 + 1.7976931348623157e+308i, noError},
+		{"-0x1.fffffffffffff7fffp1023-0x1.fffffffffffff7fffp1023i", -1.7976931348623157e+308 - 1.7976931348623157e+308i, noError},
+		// borderline - too large
+		{"+0x1.fffffffffffff8p1023", infp0, ErrRange},
+		{"-0x1fffffffffffff.8p+971", infm0, ErrRange},
+		{"+0x1.fffffffffffff8p1023i", inf0p, ErrRange},
+		{"-0x1fffffffffffff.8p+971i", inf0m, ErrRange},
+		{"+0x1.fffffffffffff8p1023+0x1.fffffffffffff8p1023i", infpp, ErrRange},
+		{"+0x1.fffffffffffff8p1023-0x1.fffffffffffff8p1023i", infpm, ErrRange},
+		{"-0x1fffffffffffff.8p+971+0x1fffffffffffff.8p+971i", infmp, ErrRange},
+		{"-0x1fffffffffffff8p+967-0x1fffffffffffff8p+967i", infmm, ErrRange},
+		// a little too large
+		{"1e308+1e308i", 1e+308 + 1e+308i, noError},
+		{"2e308+2e308i", infpp, ErrRange},
+		{"1e309+1e309i", infpp, ErrRange},
+		{"0x1p1025+0x1p1025i", infpp, ErrRange},
+		{"2e308", infp0, ErrRange},
+		{"1e309", infp0, ErrRange},
+		{"0x1p1025", infp0, ErrRange},
+		{"2e308i", inf0p, ErrRange},
+		{"1e309i", inf0p, ErrRange},
+		{"0x1p1025i", inf0p, ErrRange},
+		// way too large
+		{"+1e310+1e310i", infpp, ErrRange},
+		{"+1e310-1e310i", infpm, ErrRange},
+		{"-1e310+1e310i", infmp, ErrRange},
+		{"-1e310-1e310i", infmm, ErrRange},
+		// under/overflow exponent
+		{"1e-4294967296", 0, noError},
+		{"1e-4294967296i", 0, noError},
+		{"1e-4294967296+1i", 1i, noError},
+		{"1+1e-4294967296i", 1, noError},
+		{"1e-4294967296+1e-4294967296i", 0, noError},
+		{"1e+4294967296", infp0, ErrRange},
+		{"1e+4294967296i", inf0p, ErrRange},
+		{"1e+4294967296+1e+4294967296i", infpp, ErrRange},
+		{"1e+4294967296-1e+4294967296i", infpm, ErrRange},
+	}
+	for i := range tests {
+		test := &tests[i]
+		c, e := ParseComplex(test.in, 128)
+		if !sameComplex(c, test.out) || e != test.err {
+			t.Errorf("ParseComplex(%s, 128) = %v, %v, want %v, %v", test.in, c, e, test.out, test.err)
+		}
+		if complex128(complex64(test.out)) == test.out {
+			c, e := ParseComplex(test.in, 64)
+			c64 := complex64(c)
+			if !sameComplex(complex128(c64), test.out) || e != test.err {
+				t.Errorf("ParseComplex(%s, 64) = %v, %v, want %v, %v", test.in, c, e, test.out, test.err)
+			}
+		}
+	}
+}
+
+func sameComplex(c1, c2 complex128) bool {
+	return isNaNComplex(c1) && isNaNComplex(c2) || c1 == c2
+}
+
+// isNaNComplex is cmplx.IsNaN, which the package cannot import (it is
+// the one of Go's package math/cmplx, which imports math): it is true when
+// a part is NaN and none is infinite.
+func isNaNComplex(x complex128) bool {
+	switch {
+	case isInf(real(x)) || isInf(imag(x)):
+		return false
+	case isNaN(real(x)) || isNaN(imag(x)):
+		return true
+	}
+	return false
+}
+
+// Issue 42297: allow ParseComplex(s, not_32_or_64) for legacy reasons
+func TestParseComplexIncorrectBitSize(t *testing.T) {
+	const s = "1.5e308+1.0e307i"
+	const want = 1.5e308 + 1.0e307i
+
+	for _, bitSize := range []int{0, 10, 100, 256} {
+		c, err := ParseComplex(s, bitSize)
+		if err != noError {
+			t.Fatalf("ParseComplex(%q, %d) gave error %s", s, bitSize, err)
+		}
+		if c != want {
+			t.Fatalf("ParseComplex(%q, %d) = %g (expected %g)", s, bitSize, c, want)
+		}
+	}
+}

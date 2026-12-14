@@ -87,7 +87,8 @@ func TestCompare(t *testing.T) {
 	row(t, string(""), "a", "ab")
 	row(t, float32(math.NaN()), float32(math.Inf(-1)), float32(-1e10), float32(0), float32(1e10), float32(math.Inf(1)))
 	row(t, math.NaN(), math.Inf(-1), -1e10, 0.0, 1e10, math.Inf(1))
-	// complex64 and complex128: Varemara has no complex numbers.
+	row(t, complex64(-1-1i), complex64(-1+0i), complex64(-1+1i), complex64(0-1i), complex64(0+0i), complex64(0+1i), complex64(1-1i), complex64(1+0i), complex64(1+1i))
+	row(t, complex128(-1-1i), complex128(-1+0i), complex128(-1+1i), complex128(0-1i), complex128(0+0i), complex128(0+1i), complex128(1-1i), complex128(1+0i), complex128(1+1i))
 	row(t, false, true)
 	row(t, &ints[0], &ints[1], &ints[2])
 	row(t, unsafe.Pointer(&ints[0]), unsafe.Pointer(&ints[1]), unsafe.Pointer(&ints[2]))
@@ -146,7 +147,10 @@ func TestOrder(t *testing.T) {
 			map[float64]string{7: "bar", -3: "foo", math.NaN(): "nan", math.Inf(0): "inf"},
 			"NaN:nan -3:foo 7:bar +Inf:inf",
 		},
-		// complex128: Varemara has no complex numbers.
+		{
+			map[complex128]string{7 + 2i: "bar2", 7 + 1i: "bar", -3: "foo", complex(math.NaN(), 0i): "nan", complex(math.Inf(0), 0i): "inf"},
+			"(NaN+0i):nan (-3+0i):foo (7+1i):bar (7+2i):bar2 (+Inf+0i):inf",
+		},
 		{
 			map[bool]string{true: "true", false: "false"},
 			"false:false true:true",
@@ -260,6 +264,12 @@ func sprintValue(b *text, v Value) {
 		b.str(s)
 	case runtime.KindFloat64:
 		s := strconv.FormatFloat(*(*float64)(v.Ptr), 'g', -1, 64, context.temp)
+		b.str(s)
+	case runtime.KindComplex64:
+		s := strconv.FormatComplex(complex128(*(*complex64)(v.Ptr)), 'g', -1, 64, context.temp)
+		b.str(s)
+	case runtime.KindComplex128:
+		s := strconv.FormatComplex(*(*complex128)(v.Ptr), 'g', -1, 128, context.temp)
 		b.str(s)
 	case runtime.KindString:
 		b.str(*(*string)(v.Ptr))

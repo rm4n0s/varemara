@@ -111,7 +111,7 @@ import "embed"
 //go:embed internal/jsonwire/wire.vare internal/jsonwire/wire_simd.vare
 //go:embed internal/multimap/multimap.vare
 //go:embed internal/netfd/netfd.vare
-//go:embed internal/strconv/atob.vare internal/strconv/atof.vare internal/strconv/atoi.vare internal/strconv/decimal.vare internal/strconv/deps.vare internal/strconv/ftoa.vare internal/strconv/itoa.vare internal/strconv/pow10tab.vare internal/strconv/print.vare internal/strconv/uscale.vare
+//go:embed internal/strconv/atob.vare internal/strconv/atoc.vare internal/strconv/atof.vare internal/strconv/atoi.vare internal/strconv/ctoa.vare internal/strconv/decimal.vare internal/strconv/deps.vare internal/strconv/ftoa.vare internal/strconv/itoa.vare internal/strconv/pow10tab.vare internal/strconv/print.vare internal/strconv/uscale.vare
 //go:embed internal/stringslite/strings.vare
 //go:embed internal/testhash/hash.vare
 //go:embed io/io.vare io/multi.vare io/pipe.vare
@@ -123,6 +123,7 @@ import "embed"
 //go:embed math/abs.vare math/acosh.vare math/asin.vare math/asinh.vare math/atan.vare math/atan2.vare math/atanh.vare math/bits.vare math/cbrt.vare math/const.vare math/copysign.vare math/dim.vare math/erf.vare math/erfinv.vare math/exp.vare math/expm1.vare math/floor.vare math/fma.vare math/frexp.vare math/gamma.vare math/hypot.vare math/j0.vare math/j1.vare math/jn.vare math/ldexp.vare math/lgamma.vare math/log.vare math/log10.vare math/log1p.vare math/logb.vare math/mod.vare math/modf.vare math/nextafter.vare math/pow.vare math/pow10.vare math/remainder.vare math/signbit.vare math/sin.vare math/sincos.vare math/sinh.vare math/sqrt.vare math/tan.vare math/tanh.vare math/trig_reduce.vare math/unsafe.vare
 //go:embed math/big/accuracy_string.vare math/big/arith.vare math/big/arith_decl_pure.vare math/big/doc.vare math/big/float.vare math/big/int.vare math/big/intconv.vare math/big/intmarsh.vare math/big/nat.vare math/big/natconv.vare math/big/natdiv.vare math/big/natmul.vare math/big/prime.vare math/big/rat.vare math/big/ratconv.vare math/big/ratmarsh.vare math/big/roundingmode_string.vare
 //go:embed math/bits/bits.vare math/bits/bits_errors.vare math/bits/bits_tables.vare
+//go:embed math/cmplx/abs.vare math/cmplx/asin.vare math/cmplx/conj.vare math/cmplx/exp.vare math/cmplx/isinf.vare math/cmplx/isnan.vare math/cmplx/log.vare math/cmplx/phase.vare math/cmplx/polar.vare math/cmplx/pow.vare math/cmplx/rect.vare math/cmplx/sin.vare math/cmplx/sqrt.vare math/cmplx/tan.vare
 //go:embed math/rand/exp.vare math/rand/normal.vare math/rand/rand.vare math/rand/rng.vare math/rand/seed_freestanding.vare math/rand/seed_hosted.vare math/rand/zipf.vare
 //go:embed mem/allocator.vare mem/arena.vare mem/bytes.vare mem/failing.vare mem/fallback.vare mem/fixed.vare mem/heap_hosted.vare mem/locked_hosted.vare mem/pages_hosted.vare mem/pool.vare mem/size.vare mem/tracking.vare
 //go:embed mime/encodedword.vare mime/grammar.vare mime/mediatype.vare mime/type.vare mime/type_unix.vare

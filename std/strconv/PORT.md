@@ -2,7 +2,7 @@
 
 Source: Go 1.27.3, `reference/go/src/strconv` (`doc.go`, `number.go`, `quote.go`, `isprint.go`, `bytealg.go`, and the tests `number_test.go`, `quote_test.go`, `strconv_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package converts the basic types to and from text: numbers and truth values (`number.vare`, which calls `internal/strconv` as Go's does) and quoted strings and characters (`quote.vare`, with the tables of `isprint.vare`). All of it is here except the complex numbers, which Varemara does not have, and the error type `NumError`, which is tags.
+The package converts the basic types to and from text: numbers and truth values (`number.vare`, which calls `internal/strconv` as Go's does) and quoted strings and characters (`quote.vare`, with the tables of `isprint.vare`). All of it is here, the complex numbers (`ParseComplex`, `FormatComplex`, step 39.3) included, except the error type `NumError`, which is tags.
 
 `go run ./cmd/portcheck strconv` prints nothing for this package.
 
@@ -16,6 +16,8 @@ Beyond the conventions of SPEC §17.1 (`std/README.md`):
 |---|---|---|
 | `func ParseBool(str string) (bool, error)` | `func ParseBool(str string) bool cant Syntax` | `cant` in place of an `error` result |
 | `func ParseFloat(s string, bitSize int) (float64, error)` | `func ParseFloat(s string, bitSize int) float64 cant Syntax, Range` | the same |
+| `func ParseComplex(s string, bitSize int) (complex128, error)` | `func ParseComplex(s string, bitSize int) complex128 cant Syntax, Range` | the same |
+| `func FormatComplex(c complex128, fmt byte, prec, bitSize int) string` | `func FormatComplex(c complex128, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string` | new memory |
 | `func ParseUint(s string, base int, bitSize int) (uint64, error)` | `func ParseUint(s string, base int, bitSize int) uint64 cant Syntax, Range, Base, BitSize` | the same |
 | `func ParseInt(s string, base int, bitSize int) (i int64, err error)` | `func ParseInt(s string, base int, bitSize int) int64 cant Syntax, Range, Base, BitSize` | the same |
 | `func Atoi(s string) (int, error)` | `func Atoi(s string) int cant Syntax, Range` | the same |
@@ -29,7 +31,7 @@ Beyond the conventions of SPEC §17.1 (`std/README.md`):
 
 And what the conventions do not say:
 
-- **A function that fails returns no result** (SPEC §9), and Go's parse functions return one beside `ErrRange`: the largest number of the size with the sign of the input, or ±Inf. Here that value is the metadata `value` of the error: `err.Int("value")` for `ParseInt` and `Atoi`, `err.Float("value")` for `ParseFloat`. For `ParseUint` it is the largest number of the size as the bits of an `int64`, since the metadata has no unsigned integer: `uint64(v)` of the `v` that `err.Int("value")` gives.
+- **A function that fails returns no result** (SPEC §9), and Go's parse functions return one beside `ErrRange`: the largest number of the size with the sign of the input, or ±Inf. Here that value is the metadata `value` of the error: `err.Int("value")` for `ParseInt` and `Atoi`, `err.Float("value")` for `ParseFloat`. For `ParseUint` it is the largest number of the size as the bits of an `int64`, since the metadata has no unsigned integer: `uint64(v)` of the `v` that `err.Int("value")` gives. For `ParseComplex` it is two floats, the metadata `real` and `imag`, since the metadata has no complex number: `complex(err.Float("real"), err.Float("imag"))` (a part that is in range is its value, the other is ±Inf). The keys `real` and `imag` are no conflict with the built-in functions of those names: a key is a name of the metadata, not an identifier of the program.
 - **`toError`, `syntaxError`, `rangeError`, `baseError` and `bitSizeError` are not here.** In Go they make the `NumError` of an `Error` of `internal/strconv`; here each parse function has a `switch` over that `Error` with a `fail` statement for each of its tags, because a function fails only with its own tags (SPEC §6) and a helper that fails would be a step of the route.
 - **`Unquote` always returns new memory**, one block of `a` that the caller frees. Go returns a part of `s` when the literal has no escape, and a new string when it has one; a caller here could not know which, and so could not free. The empty string has no block (freeing it does nothing). When more text follows the literal, the string that was unquoted is given back before the function fails.
 - **`QuotedPrefix` and `UnquoteChar` return parts of `s`**, as in Go, and allocate nothing.
@@ -45,7 +47,6 @@ And what the conventions do not say:
 
 | What | Why |
 |---|---|
-| `ParseComplex`, `FormatComplex` | Varemara has no complex numbers |
 | `NumError`, with `NumError.Error` and `NumError.Unwrap` | a type with a method `Error() string` is a tag with the fields of the type as metadata (SPEC §17.1): see "Errors and their tags". An error is not wrapped (SPEC P6), so there is nothing to unwrap |
 | `ErrRange`, `ErrSyntax` | they are the tags `Range` and `Syntax` of each function that reports them |
 | `makeisprint.go` | a Go program (`//go:build ignore`) that writes `isprint.go` from the tables of `unicode`; the file is ported as it is, and `TestIsPrint` and `TestIsGraphic` compare its tables with `unicode.IsPrint` and `unicode.IsGraphic` for every character |
@@ -55,8 +56,8 @@ And what the conventions do not say:
 
 | Go | Here | Metadata |
 |---|---|---|
-| `&NumError{Func, Num, ErrSyntax}` | the tag `Syntax` of `ParseBool`, `ParseFloat`, `ParseUint`, `ParseInt` and `Atoi`, message `"invalid syntax"` | `fn`, `num` |
-| `&NumError{Func, Num, ErrRange}` | the tag `Range` of `ParseFloat`, `ParseUint`, `ParseInt` and `Atoi`, message `"value out of range"` | `fn`, `num`, `value` (the result that Go returns with the error) |
+| `&NumError{Func, Num, ErrSyntax}` | the tag `Syntax` of `ParseBool`, `ParseFloat`, `ParseComplex`, `ParseUint`, `ParseInt` and `Atoi`, message `"invalid syntax"` | `fn`, `num` |
+| `&NumError{Func, Num, ErrRange}` | the tag `Range` of `ParseFloat`, `ParseComplex`, `ParseUint`, `ParseInt` and `Atoi`, message `"value out of range"` | `fn`, `num`, `value` (the result that Go returns with the error); for `ParseComplex` `real` and `imag` instead of `value` |
 | `&NumError{Func, Num, errors.New("invalid base " + Itoa(base))}` | the tag `Base` of `ParseUint` and `ParseInt`, message `"invalid base"` | `fn`, `num`, `base` |
 | `&NumError{Func, Num, errors.New("invalid bit size " + Itoa(bitSize))}` | the tag `BitSize` of `ParseUint` and `ParseInt`, message `"invalid bit size"` | `fn`, `num`, `bitSize` |
 | `ErrSyntax` of `Unquote`, `QuotedPrefix` and `UnquoteChar` (no `NumError`) | the tag `Syntax` of each, message `"invalid syntax"` | none |
@@ -65,7 +66,7 @@ The fields of `NumError` are the metadata, by the rule of SPEC §17.1: `Num` is 
 
 The message of a tag is a constant (SPEC P2), so the number that Go puts into the text of a wrong base or bit size is metadata. The text of Go's `NumError.Error`, `strconv.ParseInt: parsing "12a": invalid syntax`, is not made: a program prints the tag, the message and the metadata.
 
-Sixteen tags in all. `ParseFloat` has no `BitSize`: as in Go, a bit size that is not 32 is taken as 64. `Atoi` has no `Base` and no `BitSize`: it has neither argument.
+Eighteen tags in all. `ParseFloat` has no `BitSize`: as in Go, a bit size that is not 32 is taken as 64. `Atoi` has no `Base` and no `BitSize`: it has neither argument.
 
 ## Memory
 
@@ -77,7 +78,8 @@ Sixteen tags in all. `ParseFloat` has no `BitSize`: as in Go, a bit size that is
 - `FormatBool` does not allocate: its string is one of two constants.
 - `QuotedPrefix` does not allocate: its string is a part of `s`.
 - `UnquoteChar` does not allocate: the tail is a part of `s`.
-- `ParseBool`, `ParseFloat`, `ParseUint`, `ParseInt`, `Atoi`, `CanBackquote`, `IsPrint` and `IsGraphic` allocate nothing.
+- `FormatComplex(c, fmt, prec, bitSize, a)` allocates: the string is the start of one block of `a`, which starts with 64 bytes and grows when the text is longer; the caller frees it with `strings.Free(s, a)`.
+- `ParseBool`, `ParseFloat`, `ParseComplex`, `ParseUint`, `ParseInt`, `Atoi`, `CanBackquote`, `IsPrint` and `IsGraphic` allocate nothing.
 - A function that fails allocates its error, one block of `context.allocator` (SPEC §9.4), which holds the copy of the input.
 
 `TestCountMallocs`, `TestAllocationsFromBytes`, `TestQuoteMemory` and the end of `TestTags` count these with an allocator that counts, and every test runs under the tracking allocator.
@@ -102,15 +104,15 @@ Go has no assembly in this package; its `index` is assembly of `internal/bytealg
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `number_test.go` | 26 | 20 | `TestParseComplex`, `TestParseComplexIncorrectBitSize`, `TestFormatComplex`, `TestFormatComplexInvalidBitSize` (no complex numbers); `TestNumError`, `TestNumErrorUnwrap` (the type is not here) |
+| `number_test.go` | 26 | 23 | `TestFormatComplexInvalidBitSize` recovers from a panic, and a panic ends a program here (SPEC §7): it is the program `testdata/run/39.3-format-complex-bitsize`; `TestNumError`, `TestNumErrorUnwrap` (the type is not here) |
 | `quote_test.go` | 11, 6 benchmarks | 11 | the 6 benchmarks (`varemara test` has no benchmarks yet) |
 | `strconv_test.go` | 3 | 3 | |
 | `example_test.go` | 31 examples | | all: `varemara test` has no example tests. The program `testdata/run/11.9-strconv` makes calls like theirs |
 | `export_test.go`, `import_test.go` | helpers | | they export `baseError` and `bitSizeError` for Go's package `strconv_test`; neither function is here |
 
-Three tests are of this port: `TestTags` (`number_test.vare`) asserts the route of each of the 13 tags of `number.vare`, its metadata, that a failing function returns no result, that `num` is a copy, and that an error is one block; `TestUnquoteChar` (`quote_test.vare`) calls `UnquoteChar` itself, which Go's tests reach only through `Unquote`, and asserts the route of its tag; `TestQuoteMemory` counts what the quoting functions allocate and frees every result. The tags of `Unquote` and `QuotedPrefix` have their routes asserted in `testUnquote`. In all, 34 of Go's 40 tests and 3 of this port: 37 tests.
+Three tests are of this port: `TestTags` (`number_test.vare`) asserts the route of each of the 15 tags of `number.vare`, its metadata, that a failing function returns no result, that `num` is a copy, and that an error is one block; `TestUnquoteChar` (`quote_test.vare`) calls `UnquoteChar` itself, which Go's tests reach only through `Unquote`, and asserts the route of its tag; `TestQuoteMemory` counts what the quoting functions allocate and frees every result. The tags of `Unquote` and `QuotedPrefix` have their routes asserted in `testUnquote`. In all, 37 of Go's 40 tests and 3 of this port: 40 tests.
 
-Three more, in `quote_simd_test.vare`, compare the versions with vectors with Go's code through `testing/simdtest` (`TestAppendQuotedSIMD`, `TestCanBackquoteSIMD`, `TestUnquoteSIMD`), and the file has their benchmarks: 40 tests.
+Three more, in `quote_simd_test.vare`, compare the versions with vectors with Go's code through `testing/simdtest` (`TestAppendQuotedSIMD`, `TestCanBackquoteSIMD`, `TestUnquoteSIMD`), and the file has their benchmarks: 43 tests.
 
 What changed in the tests that were ported:
 

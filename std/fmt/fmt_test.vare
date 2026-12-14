@@ -18,7 +18,6 @@ import (
 // What is not here of Go's file, and why:
 //   - the rows of fmtTests that hold a value Varemara does not have; the
 //     comment above the table counts them;
-//   - TestComplexFormatting: there are no complex numbers;
 //   - TestCountMallocs and mallocTest: there is no testing.AllocsPerRun
 //     (and noliteral, which only they use);
 //   - of TestPanics and panictests the rows whose method panics, and
@@ -51,8 +50,8 @@ type (
 	renamedBytes   []byte
 	renamedFloat32 float32
 	renamedFloat64 float64
-	// Go's renamedComplex64 and renamedComplex128 are left out: there
-	// are no complex numbers.
+	renamedComplex64  complex64
+	renamedComplex128 complex128
 )
 
 func TestFmtInterface(t *testing.T) {
@@ -191,8 +190,8 @@ var (
 	ftIG2         = []any{I(1), G(2)}
 )
 
-// fmtTests has 811 rows in Go; 677 of them are here. Left out, by reason:
-//   - complex numbers: 91 (Varemara has none);
+// fmtTests has 811 rows in Go; 768 of them are here (the 91 rows of complex
+// numbers came with step 39.3). Left out, by reason:
 //   - channels: 3 (no chan; a channel is a *sync.Chan[T], a pointer);
 //   - reflect.Value: 40 (there is no reflect);
 //   - panics in methods: 0 (Go's table has none; see panictests);
@@ -577,15 +576,79 @@ var fmtTests = []struct {
 	{"%-020X", NaN, "NaN                 "},
 
 	// complex values
-	// 48 rows of Go left out here: no complex numbers.
+	{"%.f", 0i, "(0+0i)"},
+	{"% .f", 0i, "( 0+0i)"},
+	{"%+.f", 0i, "(+0+0i)"},
+	{"% +.f", 0i, "(+0+0i)"},
+	{"%+.3e", 0i, "(+0.000e+00+0.000e+00i)"},
+	{"%+.3x", 0i, "(+0x0.000p+00+0x0.000p+00i)"},
+	{"%+.3f", 0i, "(+0.000+0.000i)"},
+	{"%+.3g", 0i, "(+0+0i)"},
+	{"%+.3e", 1 + 2i, "(+1.000e+00+2.000e+00i)"},
+	{"%+.3x", 1 + 2i, "(+0x1.000p+00+0x1.000p+01i)"},
+	{"%+.3f", 1 + 2i, "(+1.000+2.000i)"},
+	{"%+.3g", 1 + 2i, "(+1+2i)"},
+	{"%.3e", 0i, "(0.000e+00+0.000e+00i)"},
+	{"%.3x", 0i, "(0x0.000p+00+0x0.000p+00i)"},
+	{"%.3f", 0i, "(0.000+0.000i)"},
+	{"%.3F", 0i, "(0.000+0.000i)"},
+	{"%.3F", complex64(0i), "(0.000+0.000i)"},
+	{"%.3g", 0i, "(0+0i)"},
+	{"%.3e", 1 + 2i, "(1.000e+00+2.000e+00i)"},
+	{"%.3x", 1 + 2i, "(0x1.000p+00+0x1.000p+01i)"},
+	{"%.3f", 1 + 2i, "(1.000+2.000i)"},
+	{"%.3g", 1 + 2i, "(1+2i)"},
+	{"%.3e", -1 - 2i, "(-1.000e+00-2.000e+00i)"},
+	{"%.3x", -1 - 2i, "(-0x1.000p+00-0x1.000p+01i)"},
+	{"%.3f", -1 - 2i, "(-1.000-2.000i)"},
+	{"%.3g", -1 - 2i, "(-1-2i)"},
+	{"% .3E", -1 - 2i, "(-1.000E+00-2.000E+00i)"},
+	{"% .3X", -1 - 2i, "(-0X1.000P+00-0X1.000P+01i)"},
+	{"%+.3g", 1 + 2i, "(+1+2i)"},
+	{"%+.3g", complex64(1 + 2i), "(+1+2i)"},
+	{"%#g", 1 + 2i, "(1.00000+2.00000i)"},
+	{"%#g", 123456 + 789012i, "(123456.+789012.i)"},
+	{"%#g", 1e-10i, "(0.00000+1.00000e-10i)"},
+	{"%#g", -1e10 - 1.11e100i, "(-1.00000e+10-1.11000e+100i)"},
+	{"%#.0f", 1.23 + 1.0i, "(1.+1.i)"},
+	{"%#.0e", 1.23 + 1.0i, "(1.e+00+1.e+00i)"},
+	{"%#.0x", 1.23 + 1.0i, "(0x1.p+00+0x1.p+00i)"},
+	{"%#.0g", 1.23 + 1.0i, "(1.+1.i)"},
+	{"%#.0g", 0 + 100000i, "(0.+1.e+05i)"},
+	{"%#.0g", 1230000 + 0i, "(1.e+06+0.i)"},
+	{"%#.4f", 1 + 1.23i, "(1.0000+1.2300i)"},
+	{"%#.4e", 123 + 1i, "(1.2300e+02+1.0000e+00i)"},
+	{"%#.4x", 123 + 1i, "(0x1.ec00p+06+0x1.0000p+00i)"},
+	{"%#.4g", 123 + 1.23i, "(123.0+1.230i)"},
+	{"%#12.5g", 0 + 100000i, "(      0.0000 +1.0000e+05i)"},
+	{"%#12.5g", 1230000 - 0i, "(  1.2300e+06     +0.0000i)"},
+	{"%b", 1 + 2i, "(4503599627370496p-52+4503599627370496p-51i)"},
+	{"%b", complex64(1 + 2i), "(8388608p-23+8388608p-22i)"},
 	// The sharp flag has no effect for binary complex format.
-	// 1 row of Go left out here: no complex numbers.
+	{"%#b", 1 + 2i, "(4503599627370496p-52+4503599627370496p-51i)"},
 	// Precision has no effect for binary complex format.
-	// 2 rows of Go left out here: no complex numbers.
+	{"%.4b", 1 + 2i, "(4503599627370496p-52+4503599627370496p-51i)"},
+	{"%.4b", complex64(1 + 2i), "(8388608p-23+8388608p-22i)"},
 	// complex infinites and NaNs
-	// 15 rows of Go left out here: no complex numbers.
+	{"%f", complex(posInf, posInf), "(+Inf+Infi)"},
+	{"%f", complex(negInf, negInf), "(-Inf-Infi)"},
+	{"%f", complex(NaN, NaN), "(NaN+NaNi)"},
+	{"%.1f", complex(posInf, posInf), "(+Inf+Infi)"},
+	{"% f", complex(posInf, posInf), "( Inf+Infi)"},
+	{"% f", complex(negInf, negInf), "(-Inf-Infi)"},
+	{"% f", complex(NaN, NaN), "( NaN+NaNi)"},
+	{"%8e", complex(posInf, posInf), "(    +Inf    +Infi)"},
+	{"%8x", complex(posInf, posInf), "(    +Inf    +Infi)"},
+	{"% 8E", complex(posInf, posInf), "(     Inf    +Infi)"},
+	{"% 8X", complex(posInf, posInf), "(     Inf    +Infi)"},
+	{"%+8f", complex(negInf, negInf), "(    -Inf    -Infi)"},
+	{"% +8g", complex(negInf, negInf), "(    -Inf    -Infi)"},
+	{"% -8G", complex(NaN, NaN), "( NaN    +NaN    i)"},
+	{"%+-8b", complex(NaN, NaN), "(+NaN    +NaN    i)"},
 	// Zero padding does not apply to infinities and NaN.
-	// 3 rows of Go left out here: no complex numbers.
+	{"%08f", complex(posInf, posInf), "(    +Inf    +Infi)"},
+	{"%-08g", complex(negInf, negInf), "(-Inf    -Inf    i)"},
+	{"%-08G", complex(NaN, NaN), "(NaN     +NaN    i)"},
 
 	// old test/fmt.go
 	{"%e", 1.0, "1.000000e+00"},
@@ -685,7 +748,8 @@ var fmtTests = []struct {
 	{"%v", float32(1.2345678), "1.2345678"},
 
 	// complexes with %v
-	// 2 rows of Go left out here: no complex numbers.
+	{"%v", 1 + 2i, "(1+2i)"},
+	{"%v", complex64(1 + 2i), "(1+2i)"},
 
 	// structs
 	{"%v", A{1, 2, "a", []int{1, 2}}, `{1 2 a [1 2]}`},
@@ -880,7 +944,8 @@ var fmtTests = []struct {
 	{"%q", []renamedUint8{'h', 'e', 'l', 'l', 'o'}, `"hello"`},
 	{"%v", renamedFloat32(22), "22"},
 	{"%v", renamedFloat64(33), "33"},
-	// 2 rows of Go left out here: no complex numbers.
+	{"%v", renamedComplex64(3 + 4i), "(3+4i)"},
+	{"%v", renamedComplex128(4 - 3i), "(4-3i)"},
 
 	// Formatter
 	{"%x", F(1), "<x=F(1)>"},
@@ -894,7 +959,8 @@ var fmtTests = []struct {
 	// %T
 	{"%T", byte(0), "uint8"},
 	// 1 row of Go left out here: no reflect.Value.
-	// 2 rows of Go left out here: no complex numbers.
+	{"%T", (4 - 3i), "complex128"},
+	{"%T", renamedComplex128(4 - 3i), "fmt.renamedComplex128"},
 	{"%T", intVar, "int"},
 	{"%6T", &intVar, "  *int"},
 	{"%10T", nil, "     <nil>"},
@@ -1021,7 +1087,8 @@ var fmtTests = []struct {
 	{"% +07.2f", -1.0, "-001.00"},
 
 	// Complex numbers: exhaustively tested in TestComplexFormatting.
-	// 2 rows of Go left out here: no complex numbers.
+	{"%7.2f", 1 + 2i, "(   1.00  +2.00i)"},
+	{"%+07.2f", -1 - 2i, "(-001.00-002.00i)"},
 
 	// Use spaces instead of zero if padding to the right.
 	{"%0-5s", "abc", "abc  "},
@@ -1031,7 +1098,8 @@ var fmtTests = []struct {
 	// for other elements. See issue 14642.
 	{"%06v", []any{+10.0, 10}, "[000010 000010]"},
 	{"%06v", []any{-10.0, 10}, "[-00010 000010]"},
-	// 2 rows of Go left out here: no complex numbers.
+	{"%06v", []any{+10.0 + 10i, 10}, "[(000010+00010i) 000010]"},
+	{"%06v", []any{-10.0 + 10i, 10}, "[(-00010+00010i) 000010]"},
 
 	// integer formatting should not alter padding for other elements.
 	{"%03.6v", []any{1, 2.0, "x"}, "[000001 002 00x]"},
@@ -1039,13 +1107,21 @@ var fmtTests = []struct {
 
 	// Complex fmt used to leave the plus flag set for future entries in the array
 	// causing +2+0i and +3+0i instead of 2+0i and 3+0i.
-	// 2 rows of Go left out here: no complex numbers.
+	{"%v", []complex64{1, 2, 3}, "[(1+0i) (2+0i) (3+0i)]"},
+	{"%v", []complex128{1, 2, 3}, "[(1+0i) (2+0i) (3+0i)]"},
 
 	// Incomplete format specification caused crash.
 	{"%.", 3, "%!.(int=3)"},
 
 	// Padding for complex numbers. Has been bad, then fixed, then bad again.
-	// 8 rows of Go left out here: no complex numbers.
+	{"%+10.2f", +104.66 + 440.51i, "(   +104.66   +440.51i)"},
+	{"%+10.2f", -104.66 + 440.51i, "(   -104.66   +440.51i)"},
+	{"%+10.2f", +104.66 - 440.51i, "(   +104.66   -440.51i)"},
+	{"%+10.2f", -104.66 - 440.51i, "(   -104.66   -440.51i)"},
+	{"%+010.2f", +104.66 + 440.51i, "(+000104.66+000440.51i)"},
+	{"%+010.2f", -104.66 + 440.51i, "(-000104.66+000440.51i)"},
+	{"%+010.2f", +104.66 - 440.51i, "(+000104.66-000440.51i)"},
+	{"%+010.2f", -104.66 - 440.51i, "(-000104.66-000440.51i)"},
 
 	// []T where type T is a byte with a Stringer method.
 	{"%v", byteStringerSlice, "[X X X X X]"},
@@ -1092,7 +1168,8 @@ var fmtTests = []struct {
 	{"%☠", "hello", "%!☠(string=hello)"},
 	{"%☠", 1.2345678, "%!☠(float64=1.2345678)"},
 	{"%☠", float32(1.2345678), "%!☠(float32=1.2345678)"},
-	// 2 rows of Go left out here: no complex numbers.
+	{"%☠", 1.2345678 + 1.2345678i, "%!☠(complex128=(1.2345678+1.2345678i))"},
+	{"%☠", complex64(1.2345678 + 1.2345678i), "%!☠(complex64=(1.2345678+1.2345678i))"},
 	{"%☠", &intVar, "%!☠(*int=0xPTR)"},
 	// 1 row of Go left out here: no channels.
 	{"%☠", func() {}, "%!☠(func()=0xPTR)"},
@@ -1158,6 +1235,45 @@ func TestSprintf(t *testing.T) {
 			}
 		}
 		strings.Free(text)
+	}
+}
+
+// TestComplexFormatting checks that a complex always formats to the same
+// thing as if done by hand with two singleton prints.
+//
+// Go builds the formats with += on strings; here each is one Tprintf of
+// the parts.
+func TestComplexFormatting(t *testing.T) {
+	var yesNo = []bool{true, false}
+	var values = []float64{1, 0, -1, posInf, negInf, NaN}
+	flag := func(on bool, s string) string {
+		if on {
+			return s
+		}
+		return ""
+	}
+	for _, plus := range yesNo {
+		for _, zero := range yesNo {
+			for _, space := range yesNo {
+				for _, char := range "fFeEgG" {
+					realFmt := Tprintf("%%%s%s%s10.2%c", flag(zero, "0"), flag(space, " "), flag(plus, "+"), char)
+					// Imaginary part always has a sign, so force + and ignore space.
+					imagFmt := Tprintf("%%%s+10.2%c", flag(zero, "0"), char)
+					bothFmt := Tprintf("(%s%si)", realFmt, imagFmt)
+					for _, realValue := range values {
+						for _, imagValue := range values {
+							one := Sprintf(realFmt, complex(realValue, imagValue))
+							two := Sprintf(bothFmt, realValue, imagValue)
+							if one != two {
+								t.Error(realFmt, one, two)
+							}
+							strings.Free(one)
+							strings.Free(two)
+						}
+					}
+				}
+			}
+		}
 	}
 }
 

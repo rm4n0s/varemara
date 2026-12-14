@@ -1,0 +1,57 @@
+package cmplx
+
+import (
+	"fmt"
+	"math"
+	"mem"
+	"testing"
+)
+
+// The tests that Go does not have (step 39.3): Go's example tests, which
+// `varemara test` does not run, as tests with the same output; and the
+// count of the memory that the functions take, which is none.
+
+// TestExamples is ExampleAbs, ExampleExp and ExamplePolar of Go's
+// example_test.go: the text of each is its "// Output:" comment.
+func TestExamples(t *testing.T) {
+	got := fmt.Tprintf("%.1f", Abs(3+4i))
+	if got != "5.0" {
+		t.Errorf("ExampleAbs: %q, want 5.0", got)
+	}
+	// ExampleExp computes Euler's identity.
+	got = fmt.Tprintf("%.1f", Exp(1i*math.Pi)+1)
+	if got != "(0.0+0.0i)" {
+		t.Errorf("ExampleExp: %q, want (0.0+0.0i)", got)
+	}
+	r, theta := Polar(2i)
+	got = fmt.Tprintf("r: %.1f, θ: %.1f*π", r, theta/math.Pi)
+	if got != "r: 2.0, θ: 0.5*π" {
+		t.Errorf("ExamplePolar: %q, want r: 2.0, θ: 0.5*π", got)
+	}
+}
+
+// TestNoMemory: no function of the package asks context.allocator for
+// memory (the package has no function that returns new memory, so none
+// has the parameter of an allocator), whatever its argument is.
+func TestNoMemory(t *testing.T) {
+	count := mem.NewFailing(-1)
+	old := context.allocator
+	context.allocator = count.Allocator()
+	var sink complex128
+	var fsink float64
+	var bsink bool
+	for _, x := range [...]complex128{0, 1, -1, 1i, 2 + 3i, -2.5 - 7i, complex(inf, 0), complex(0, inf), complex(inf, inf), complex(nan, 1), complex(1e300, 1e300), complex(1e-300, 0)} {
+		sink += Acos(x) + Acosh(x) + Asin(x) + Asinh(x) + Atan(x) + Atanh(x)
+		sink += Conj(x) + Cos(x) + Cosh(x) + Exp(x) + Log(x) + Log10(x)
+		sink += Sin(x) + Sinh(x) + Sqrt(x) + Tan(x) + Tanh(x) + Pow(x, 2+1i) + Rect(Polar(x))
+		fsink += Abs(x) + Phase(x)
+		bsink = bsink != IsInf(x) != IsNaN(x)
+		_ = Inf()
+		_ = NaN()
+	}
+	context.allocator = old
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("the functions took memory %d times", n)
+	}
+	_, _, _ = sink, fsink, bsink
+}

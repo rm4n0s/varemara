@@ -40,6 +40,7 @@ func TestScanTags(t *testing.T) {
 		j     int
 		i8    int8
 		b     bool
+		c     complex128
 		str   string
 		slice []int
 	)
@@ -57,6 +58,10 @@ func TestScanTags(t *testing.T) {
 	_, err = Sscan("trx", &b)
 	if !err.HasRoute(Sscan->Fscan.BadBool) {
 		t.Errorf("Sscan BadBool: %v", err)
+	}
+	_, err = Sscan("3+2", &c)
+	if !err.HasRoute(Sscan->Fscan.BadComplex) {
+		t.Errorf("Sscan BadComplex: %v", err)
 	}
 	_, err = Sscan("abc", &i)
 	if !err.HasRoute(Sscan->Fscan.ExpectedInteger) {
@@ -126,6 +131,10 @@ func TestScanTags(t *testing.T) {
 	if !err.HasRoute(Sscanln->Fscanln.BadBool) {
 		t.Errorf("Sscanln BadBool: %v", err)
 	}
+	_, err = Sscanln("(3+2i", &c)
+	if !err.HasRoute(Sscanln->Fscanln.BadComplex) {
+		t.Errorf("Sscanln BadComplex: %v", err)
+	}
 	_, err = Sscanln("abc", &i)
 	if !err.HasRoute(Sscanln->Fscanln.ExpectedInteger) {
 		t.Errorf("Sscanln ExpectedInteger: %v", err)
@@ -166,6 +175,10 @@ func TestScanTags(t *testing.T) {
 	_, err = Sscanf("trx", "%t", &b)
 	if !err.HasRoute(Sscanf->Fscanf.BadBool) {
 		t.Errorf("Sscanf BadBool: %v", err)
+	}
+	_, err = Sscanf("3 2i", "%v", &c)
+	if !err.HasRoute(Sscanf->Fscanf.BadComplex) {
+		t.Errorf("Sscanf BadComplex: %v", err)
 	}
 	_, err = Sscanf("1", "%s", &i)
 	if !err.HasRoute(Sscanf->Fscanf.BadVerb) {

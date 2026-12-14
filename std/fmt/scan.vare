@@ -117,13 +117,14 @@ func Sscanf(str string, format string, a ...any) (n int) cant {
 // Go returns the number of items scanned with the error; here the error
 // has it as its metadata scanned. Fscan fails with: EOF, at the end of
 // the input before an item; UnexpectedEOF, when a Scan method fails with
-// an EOF; BadBool, ExpectedInteger, IntegerOverflow (metadata token),
+// an EOF; BadBool and BadComplex (a complex number that is not N+Ni),
+// ExpectedInteger, IntegerOverflow (metadata token),
 // Syntax and Range (metadata fn and num, as strconv's), for an item that
 // is not what its type asks for; NotAPointer and BadType (metadata
 // typeName), for an argument that cannot be scanned into. An error of r or of
 // a Scan method passes through untouched. A string is scanned into new
 // memory of context.allocator, which the caller frees.
-func Fscan(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, BadBool, ExpectedInteger, Syntax, Range, IntegerOverflow, NotAPointer, BadType {
+func Fscan(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, BadBool, BadComplex, ExpectedInteger, Syntax, Range, IntegerOverflow, NotAPointer, BadType {
 	var s ss
 	s.init(r, true, false)
 	defer s.free()
@@ -140,6 +141,8 @@ func Fscan(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, BadBool, Expe
 		fail UnexpectedEOF("unexpected EOF", scanned: n)
 	case failBool:
 		fail BadBool("syntax error scanning boolean", scanned: n)
+	case failComplex:
+		fail BadComplex("syntax error scanning complex number", scanned: n)
 	case failInteger:
 		fail ExpectedInteger("expected integer", scanned: n)
 	case failSyntax:
@@ -163,7 +166,7 @@ func Fscan(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, BadBool, Expe
 //
 // It fails with the tags of Fscan, and with UnexpectedNewline, at a
 // newline before the last item, and ExpectedNewline, at text after it.
-func Fscanln(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, UnexpectedNewline, ExpectedNewline, BadBool, ExpectedInteger, Syntax, Range, IntegerOverflow, NotAPointer, BadType {
+func Fscanln(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, UnexpectedNewline, ExpectedNewline, BadBool, BadComplex, ExpectedInteger, Syntax, Range, IntegerOverflow, NotAPointer, BadType {
 	var s ss
 	s.init(r, false, true)
 	defer s.free()
@@ -184,6 +187,8 @@ func Fscanln(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, UnexpectedN
 		fail ExpectedNewline("expected newline", scanned: n)
 	case failBool:
 		fail BadBool("syntax error scanning boolean", scanned: n)
+	case failComplex:
+		fail BadComplex("syntax error scanning complex number", scanned: n)
 	case failInteger:
 		fail ExpectedInteger("expected integer", scanned: n)
 	case failSyntax:
@@ -215,7 +220,7 @@ func Fscanln(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, UnexpectedN
 // does not match the text or the spaces of the format; MissingVerb, for
 // a % at the end of the format; TooFewOperands (metadata format, the rest
 // of it) and TooManyOperands.
-func Fscanf(r io.Reader, format string, a ...any) (n int) cant EOF, UnexpectedEOF, UnexpectedNewline, BadBool, BadVerb, ExpectedInteger, Syntax, Range, IntegerOverflow, CharOverflow, BadUnicode, ExpectedQuotedString, IllegalHexDigit, NoHexData, MissingPercent, NotAPointer, BadType, InputMismatch, MissingVerb, TooFewOperands, TooManyOperands {
+func Fscanf(r io.Reader, format string, a ...any) (n int) cant EOF, UnexpectedEOF, UnexpectedNewline, BadBool, BadComplex, BadVerb, ExpectedInteger, Syntax, Range, IntegerOverflow, CharOverflow, BadUnicode, ExpectedQuotedString, IllegalHexDigit, NoHexData, MissingPercent, NotAPointer, BadType, InputMismatch, MissingVerb, TooFewOperands, TooManyOperands {
 	var s ss
 	s.init(r, false, false)
 	defer s.free()
@@ -234,6 +239,8 @@ func Fscanf(r io.Reader, format string, a ...any) (n int) cant EOF, UnexpectedEO
 		fail UnexpectedNewline("unexpected newline", scanned: n)
 	case failBool:
 		fail BadBool("syntax error scanning boolean", scanned: n)
+	case failComplex:
+		fail BadComplex("syntax error scanning complex number", scanned: n)
 	case failVerb:
 		fail BadVerb("bad verb for the type", scanned: n, verb: int64(s.verb), typeName: s.text)
 	case failInteger:
@@ -312,6 +319,7 @@ const (
 	failMissingVerb             // "missing verb: % at end of format string"
 	failTooFew                  // "too few operands for format '%"
 	failTooMany                 // "too many operands"
+	failComplex                 // errComplex
 )
 
 const eof = -1
@@ -915,15 +923,25 @@ func (s *ss) scanUint(verb rune, bitSize int) uint64 {
 // we have at least some digits, but Atof will do that.
 func (s *ss) floatToken() string {
 	s.buf = s.buf[:0]
+	return s.floatTokenAfter(0)
+}
+
+// floatTokenAfter is floatToken after the first start bytes of s.buf,
+// which it keeps: it returns the token that it writes to the buffer
+// behind them. The token is a view of the buffer. Go's floatToken starts
+// the buffer anew and complexTokens copies the real part out of it with
+// string(s.buf); here the real part stays in the buffer, so that nothing
+// is copied (see complexTokens).
+func (s *ss) floatTokenAfter(start int) string {
 	// NaN?
 	if s.accept("nN") && s.accept("aA") && s.accept("nN") {
-		return stringOf(s.buf[:])
+		return stringOf(s.buf[start:])
 	}
 	// leading sign?
 	s.accept(sign)
 	// Inf?
 	if s.accept("iI") && s.accept("nN") && s.accept("fF") {
-		return stringOf(s.buf[:])
+		return stringOf(s.buf[start:])
 	}
 	digits := decimalDigits + "_"
 	exp := exponent
@@ -948,7 +966,39 @@ func (s *ss) floatToken() string {
 		for s.accept(decimalDigits + "_") {
 		}
 	}
-	return stringOf(s.buf[:])
+	return stringOf(s.buf[start:])
+}
+
+// complexTokens returns the real and imaginary parts of the complex number starting here.
+// The number might be parenthesized and has the format (N+Ni) where N is a floating-point
+// number and there are no spaces within.
+//
+// The two parts are views of s.buf, which holds the real part and then
+// the sign and the digits of the imaginary part (Go copies the real part
+// and the sign into strings): they are good until the next read of a token.
+func (s *ss) complexTokens() (real, imag string) {
+	// TODO: accept N and Ni independently?
+	parens := s.accept("(")
+	s.buf = s.buf[:0]
+	s.floatTokenAfter(0)
+	realEnd := len(s.buf)
+	// Must now have a sign.
+	if !s.accept("+-") {
+		s.failWith(failComplex)
+		return "", ""
+	}
+	// Sign is now in the buffer, after the real part.
+	s.floatTokenAfter(realEnd + 1)
+	imagEnd := len(s.buf)
+	if !s.accept("i") {
+		s.failWith(failComplex)
+		return "", ""
+	}
+	if parens && !s.accept(")") {
+		s.failWith(failComplex)
+		return "", ""
+	}
+	return stringOf(s.buf[:realEnd]), stringOf(s.buf[realEnd:imagEnd])
 }
 
 func hasX(s string) bool {
@@ -1003,6 +1053,22 @@ func (s *ss) convertFloat(str string, n int) float64 {
 		return 0
 	}
 	return f
+}
+
+// scanComplex converts the next token to a complex128 value.
+// The atof argument is a type-specific reader for the underlying type.
+// If we're reading complex64, atof will parse float32s and convert them
+// to float64's to avoid reproducing this code for each complex type.
+func (s *ss) scanComplex(verb rune, n int) complex128 {
+	if !s.okVerb(verb, floatVerbs, "complex") {
+		return 0
+	}
+	s.SkipSpace()
+	s.notEOF()
+	sreal, simag := s.complexTokens()
+	real := s.convertFloat(sreal, n/2)
+	imag := s.convertFloat(simag, n/2)
+	return complex(real, imag)
 }
 
 // convertString returns the string represented by the next input characters.
@@ -1264,6 +1330,16 @@ func (s *ss) scanOne(verb rune, arg any) {
 				*v = x
 			}
 		}
+	case *complex64:
+		x := complex64(s.scanComplex(verb, 64))
+		if !s.failed() {
+			*v = x
+		}
+	case *complex128:
+		x := s.scanComplex(verb, 128)
+		if !s.failed() {
+			*v = x
+		}
 	case *string:
 		x := s.convertString(verb)
 		if !s.failed() {
@@ -1342,6 +1418,15 @@ func (s *ss) scanValue(verb rune, arg any) {
 				*(*float32)(p) = float32(x)
 			} else {
 				*(*float64)(p) = x
+			}
+		}
+	case runtime.KindComplex64, runtime.KindComplex128:
+		x := s.scanComplex(verb, bits)
+		if !s.failed() {
+			if bits == 64 {
+				*(*complex64)(p) = complex64(x)
+			} else {
+				*(*complex128)(p) = x
 			}
 		}
 	default:

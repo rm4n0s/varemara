@@ -186,7 +186,7 @@ func newOrc(name string, a mem.Allocator = context.allocator) *Orc {
 
 ### Complex numbers
 
-`complex64` and `complex128` are as in Go: two floats, the real part first, a literal that ends in `i`, the built-in functions `complex`, `real` and `imag`, and `+ - * /`, `==` and `!=` on two numbers of one type. There is no order, and a conversion goes from one complex type to the other only: `real(z)` and `imag(z)` take a part. The bits of every result are Go's, also for infinities, NaN and the two zeros: a `complex64` multiplies in `float64` and rounds the parts, and divides as a `complex128`. A division by zero is no panic. `println` writes a complex number as Go does. A complex number is a key of a map, a value in an interface and an element of a channel like any other value; `fmt` and `math/cmplx` for them come with the next step of the library.
+`complex64` and `complex128` are as in Go: two floats, the real part first, a literal that ends in `i`, the built-in functions `complex`, `real` and `imag`, and `+ - * /`, `==` and `!=` on two numbers of one type. There is no order, and a conversion goes from one complex type to the other only: `real(z)` and `imag(z)` take a part. The bits of every result are Go's, also for infinities, NaN and the two zeros: a `complex64` multiplies in `float64` and rounds the parts, and divides as a `complex128`. A division by zero is no panic. `println` writes a complex number as Go does. A complex number is a key of a map, a value in an interface and an element of a channel like any other value.
 
 ```vare
 func main() {
@@ -206,6 +206,31 @@ func main() {
 (-4+2i) -4 2
 true (+Inf+Infi) true
 1 2
+```
+
+The library has them as Go's has: `fmt` writes and reads them with every verb of a float (`%v` and `%g` give `(1+2i)`, `%.2f` gives `(1.00+2.00i)`, and `Sscan` reads `(3+4i)`), `strconv` has `ParseComplex` and `FormatComplex`, `math/cmplx` has `Sqrt`, `Exp`, `Abs`, `Pow` and the rest, with Go's bits. `ParseComplex` fails with the tags `Syntax` and `Range`, as `ParseFloat` does; a number that is out of range says its two parts in the metadata `real` and `imag`. `encoding/json` has no form for a complex number, as Go's has none: `Marshal` fails with `Unsupported`.
+
+```vare
+func main() {
+	fmt.Println(cmplx.Sqrt(-4), cmplx.Abs(3+4i))
+	fmt.Printf("%.2f %v\n", cmplx.Exp(1i*math.Pi), cmplx.Conj(1+2i))
+	c, err := strconv.ParseComplex("(1.5-2i)", 128)
+	text := strconv.FormatComplex(c*c, 'f', 2, 128, context.temp)
+	fmt.Println(err == nil, text)
+	var back complex128
+	n, err := fmt.Sscan("(3+4i)", &back)
+	fmt.Println(n, err == nil, back)
+	_, err = strconv.ParseComplex("1+2", 128)
+	fmt.Println(err.Tag.Name)
+	free(err)
+}
+```
+```output
+(0+2i) 5
+(-1.00+0.00i) (1-2i)
+true (-1.75-6.00i)
+1 true (3+4i)
+Syntax
 ```
 
 ### Interfaces and `any`

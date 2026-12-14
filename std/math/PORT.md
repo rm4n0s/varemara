@@ -2,7 +2,7 @@
 
 Source: Go 1.27.3, `reference/go/src/math`, BSD 3-Clause, see `third_party/go/LICENSE`: the 45 files that are written in Go for every processor (`abs.go` to `unsafe.go`, listed in `internal/mathcompat/compat_test.go`) and the tests `all_test.go`, `huge_test.go`, `const_test.go` and `export_test.go`.
 
-The whole package: the 30 constants and the 67 functions, from `Abs` to `Yn`. It imports `math/bits` and `unsafe`, as Go's does. `math/cmplx` is not ported: there are no complex numbers (SPEC §3).
+The whole package: the 30 constants and the 67 functions, from `Abs` to `Yn`. It imports `math/bits` and `unsafe`, as Go's does. `math/cmplx` is a package of its own (`std/math/cmplx`, step 39.3).
 
 `go run ./cmd/portcheck math` prints nothing for this package: 97 exported names in Go, 97 here.
 

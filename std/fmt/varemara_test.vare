@@ -7,6 +7,7 @@ package fmt
 
 import (
 	"io"
+	"math"
 	"mem"
 	"strings"
 	"testing"
@@ -485,4 +486,65 @@ func TestVaremaraMethodText(t *testing.T) {
 	if blocks.Live() != 0 || blocks.DoubleFrees() != 0 {
 		t.Errorf("context.allocator: %d blocks left, %d bad frees", blocks.Live(), blocks.DoubleFrees())
 	}
+}
+
+// TestVaremaraComplex: a complex number, alone or in a slice, a struct, a
+// map or an interface, is formatted and scanned in the printer's own
+// array: Sprint and the like take their one block for the text, a Fprint
+// takes none, a scan takes none, and a complex key of a map is sorted by
+// its real part and then by its imaginary one (Go's fmtsort).
+func TestVaremaraComplex(t *testing.T) {
+	counter := mem.NewFailing(-1)
+	s := SprintfIn(&counter, "%v %.2f %g", 1+2i, complex64(3-4.5i), []complex128{1i, -2})
+	if s != "(1+2i) (3.00-4.50i) [(0+1i) (-2+0i)]" || counter.Allocations() != 1 {
+		t.Errorf("SprintfIn: %q in %d blocks", s, counter.Allocations())
+	}
+	strings.Free(s, &counter)
+
+	// The map is sorted by real, then imaginary, with a NaN first.
+	keys := make(map[complex128]int, context.temp)
+	nan := math.NaN()
+	keys[2+1i], keys[1+5i], keys[-1], keys[complex(nan, 0)], keys[2-1i] = 1, 2, 3, 4, 5
+	s = SprintIn(&counter, keys)
+	if s != "map[(NaN+0i):4 (-1+0i):3 (1+5i):2 (2-1i):5 (2+1i):1]" {
+		t.Errorf("a map of complex keys: %q", s)
+	}
+	strings.Free(s, &counter)
+
+	// A struct and an interface, and the verb that a complex number has not.
+	type wave struct {
+		Re complex64
+		Im any
+	}
+	s = SprintfIn(&counter, "%+v %d", wave{1, 2i}, 1+1i)
+	if s != "{Re:(1+0i) Im:(0+2i)} %!d(complex128=(1+1i))" {
+		t.Errorf("a struct with complex numbers: %q", s)
+	}
+	strings.Free(s, &counter)
+	if counter.Allocations() != 3 {
+		t.Errorf("%d blocks", counter.Allocations())
+	}
+
+	// Scanning takes no memory and is not Go's panic: the first failure
+	// stays.
+	old := context.allocator
+	context.allocator = &counter
+	var c128 complex128
+	var c64 complex64
+	n, err := Sscan("(1.5-2i) 0x1p2+0x1p-1i", &c128, &c64)
+	if err != nil || n != 2 || c128 != 1.5-2i || c64 != 4+0.5i {
+		t.Errorf("Sscan: %d, %v, %v, %v", n, err, c128, c64)
+	}
+	if counter.Allocations() != 3 {
+		t.Errorf("a scan that works took %d blocks", counter.Allocations()-3)
+	}
+	_, err = Sscan("1+2", &c128)
+	if !err.HasRoute(Sscan->Fscan.BadComplex) {
+		t.Errorf("Sscan of 1+2: %v", err)
+	}
+	if counter.Allocations() != 5 { // the two blocks of the error: its own and the step of Sscan
+		t.Errorf("a scan that fails took %d blocks, want 2", counter.Allocations()-3)
+	}
+	free(err)
+	context.allocator = old
 }

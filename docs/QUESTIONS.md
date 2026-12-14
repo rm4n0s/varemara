@@ -3800,3 +3800,35 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** `internal/complexcompat` skips on a processor that is not amd64, with the reason, and when `go` is not installed. The end-to-end tests compare the golden files with both backends everywhere.
 
 **If you choose otherwise.** On arm64 a flag of Go's compiler, `-gcflags=-d=ssa/...`, does not exist for this; the program would have to be written with explicit `float64(a*b)` conversions (which stop the fusing in Go) to be the same on every processor.
+
+## 318. What a `ParseComplex` that is out of range gives back (2026-12-14, step 39.3)
+
+**The question.** Go's `ParseComplex` returns `c = ±Inf for the respective component` together with `ErrRange`. A function that fails returns no result (SPEC §9.1, O44), and the library gives a number that Go returns beside its error as the metadata `value` of the error (`ParseFloat`: a float, `ParseInt`: an integer). The metadata holds an `int64`, a `float64`, a `bool`, a `string` or a tag (§9.3), and no complex number.
+
+**What I chose.** The tag `Range` of `ParseComplex` has two metadata, `real` and `imag`, both floats (`err.Float("real")`, `err.Float("imag")`): a part that is in range is its value, a part that is not is ±Inf, as Go's number has. The keys are strings, so they are no conflict with the built-in functions of the same names (`std/strconv`'s `TestTags` and `TestParseComplex` build and read them). `fn` and `num` are there as for every other function of `strconv`. `ParseComplex` of `internal/strconv` keeps Go's shape and returns the number beside its `Error`.
+
+**If you choose otherwise.** A metadata of a complex number would be a new kind of value of §9.3 (the JSON of an error, `err.Json()`, would need a form for it: a string `"(1+2i)"` or an object). One key `value` with the string that `FormatComplex(c, 'g', -1, 128)` writes would do without a new kind; the parts as floats are what a program can use without parsing, and that is why they were chosen.
+
+## 319. The text of `UnsupportedTypeError` for a complex number (2026-12-14, step 39.3)
+
+**The question.** The step says that `encoding/json` refuses the two kinds "as Go does" with an `UnsupportedTypeError` that says what Go says, and the entry of step 39.2 left that for this step. Go's text is `json: unsupported type: complex128`. A message of a tag is a constant (SPEC P2), and the library has this for the types that JSON cannot hold already (a function, an unsafe pointer, `error`, `tag`): the message `json: unsupported type`, and the type in the metadata `typeName`, the struct field in `field`.
+
+**What I chose.** No change of the code: the existing refusal already has Go's behaviour for every case that Go's code has, and the step tests what that is (`TestComplexUnsupported`, `TestComplexUnmarshal` of `std/encoding/json/varemara_test.vare`, ported row `UnsupportedTypes` of Go's `decode_test.go` with its `complex128`): `Marshal` and `Encoder.Encode` fail with `Unsupported`, the message `json: unsupported type` and `typeName` `complex128` (or `complex64`, or the name of the type of the program), `omitempty` does not leave a complex number out (Go's `isEmptyValue` has no case for it), `omitzero` does, `-` skips the field, `,string` has no effect, a nil pointer to one is `null`, a map with a complex key is the failure of the keys of a map with `typeName` `map[complex128]int`, and `Unmarshal` into one is the `UnmarshalType` error with Go's `value` (`number`, `string`, `array`, `object`, `bool`) and offset, filling the rest of the struct. The words that make Go's text (`: complex128`) are in the metadata, not in the message.
+
+**If you choose otherwise.** Making the message `json: unsupported type: complex128` is a message that is built from the type: P2 asks for a constant, so every type would need a message of its own, or the tag would carry a free text. A test of the library that compares the message with Go's text, for every failure of `Marshal`, would then find the difference of one place only.
+
+## 320. `internal/fmtsort` has complex keys, which the step does not name (2026-12-14, step 39.3)
+
+**The question.** The step names the parts of `print.go`, `format.go` and `scan.go` of `fmt` for complex numbers. A map with a complex key printed by `fmt` is sorted by `internal/fmtsort`, which Go's package has a case for (`reflect.Complex64`, `reflect.Complex128`: real part, then imaginary part, each by `cmp.Compare`) and the port had left out with its two rows of tests.
+
+**What I chose.** The port of `internal/fmtsort` has the two cases and the three rows of Go's tests that it had left out (`complex64`, `complex128`, and the map of `complex128`; the printer of its test uses `strconv.FormatComplex`); without them `fmt.Println(map[complex128]int{...})` would have panicked in `compare` with `bad type in compare`. Its `PORT.md` says so.
+
+**If you choose otherwise.** Not porting the case makes a map with a complex key a panic in `fmt`; I see no reason for that.
+
+## 321. A scan of a complex number keeps the real part in the buffer, and the new tag is `BadComplex` (2026-12-14, step 39.3)
+
+**The question.** Go's `complexTokens` reads the real part with `floatToken`, which starts the buffer anew, and copies the part and the sign into strings (`string(s.buf)`); a string here that is a view of the buffer would be overwritten by the next token. And the failure `syntax error scanning complex number` needs a tag.
+
+**What I chose.** `floatToken` is `floatTokenAfter(0)` after the buffer is cleared, and `complexTokens` reads the real part, then the sign and the imaginary part, with `floatTokenAfter(n)`, which keeps the first `n` bytes of the buffer; the two parts it returns are views of that one buffer, which `scanComplex` hands to `convertFloat` before anything is read again. No string is copied and no memory is taken. The failure is the tag `BadComplex` of `Fscan`, `Fscanln` and `Fscanf` (as `BadBool` is for `syntax error scanning boolean`), with the metadata `scanned`; `Sscan`, `Sscanf` and the others pass it on. The failures of the two parts (`Syntax`, `Range` of `ParseFloat`) are the tags that a float has, with the text of the part (`1e400` of `1e400+1i`) as `num`, as in Go (whose `NumError` has the text of the token).
+
+**If you choose otherwise.** A program that matches the tags of `Fscan` with a `switch` that has no `default` and a case for each now has a case that it does not know: the tag is one more in the `cant` list of the three functions, and in what `varemara cant` prints for every function that passes the error of one of them on. The release notes of 0.6.5 say so.

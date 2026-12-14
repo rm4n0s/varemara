@@ -1,0 +1,52 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/internal/strconv/ctoa.go.
+
+package strconv
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// FormatComplex converts the complex number c to a string of the
+// form (a+bi) where a and b are the real and imaginary parts,
+// formatted according to the format fmt and precision prec.
+//
+// The format fmt and precision prec have the same meaning as in [FormatFloat].
+// It rounds the result assuming that the original was obtained from a complex
+// value of bitSize bits, which must be 64 for complex64 and 128 for complex128.
+//
+// Allocates: the string is the start of one block of a, which the caller gives
+// back with free(s, a); the block holds 64 bytes at first and grows when the
+// string is longer.
+func FormatComplex(c complex128, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string {
+	dst := make([dynamic]byte, 0, 64, a)
+	dst = AppendComplex(dst, c, fmt, prec, bitSize)
+	return unsafe.String(&dst[0], len(dst))
+}
+
+// AppendComplex appends the result of FormatComplex to dst.
+// It is here for the runtime.
+// There is no public strconv.AppendComplex.
+func AppendComplex(dst [dynamic]byte, c complex128, fmt byte, prec, bitSize int) [dynamic]byte {
+	if bitSize != 64 && bitSize != 128 {
+		panic("invalid bitSize")
+	}
+	bitSize >>= 1 // complex64 uses float32 internally
+
+	dst = append(dst, '(')
+	dst = AppendFloat(dst, real(c), fmt, prec, bitSize)
+	i := len(dst)
+	dst = AppendFloat(dst, imag(c), fmt, prec, bitSize)
+	// Check if imaginary part has a sign. If not, add one.
+	if dst[i] != '+' && dst[i] != '-' {
+		dst = append(dst, 0)
+		copy(dst[i+1:], dst[i:])
+		dst[i] = '+'
+	}
+	dst = append(dst, "i)"...)
+	return dst
+}
