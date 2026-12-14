@@ -1,0 +1,482 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/value.go (Call, CallSlice,
+// Method, MethodByName and the checks of a call; the frame is Varemara's own,
+// SPEC §16.4 and §24.6: PORT.md lists what is left out).
+
+package reflect
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// How a value is handed to a function (SPEC §16.4): in a register of integers
+// or of floats, by its address, or not at all. It is the classification of
+// the backends, which the descriptions of types are enough for: the lowered
+// type of a value follows from its kind.
+const (
+	classNone  = iota // a type that has no bytes: no word
+	classInt          // a number, a truth value, a pointer, an error, a tag, a place: one word
+	classFloat        // a float32 or a float64: one word of a register of floats
+	classMem          // anything else: the address of the value, which the function reads and does not change
+)
+
+// classOf returns the class of a value of the type t.
+func classOf(t *runtime.Type) int {
+	switch kindOf(t) {
+	case Float32, Float64:
+		return classFloat
+	case Bool, Int, Int8, Int16, Int32, Int64, Uint, Uint8, Uint16, Uint32, Uint64, Uintptr,
+		Pointer, UnsafePointer, Map, Error, Tag, Place:
+		return classInt
+	}
+	if t.Size == 0 {
+		return classNone
+	}
+	return classMem
+}
+
+// A callee is what a Value of a function is called as: the code, the second
+// argument of the code, and the type that the arguments are checked against.
+type callee struct {
+	code  unsafe.Pointer // the code to call
+	first unsafe.Pointer // the second argument of the code: env for a function value, the data word of the receiver of a method
+	shape uintptr        // the number of the signature of the code, for the C backend
+	sig   *runtime.Type  // the function type of the call: the receiver is its first parameter for Method.Func
+	recv  bool           // the Value is a function that takes the receiver first (Method.Func): in[0] gives `first`
+	meth  *runtime.ReflMethod
+	rcvr  bool // the receiver of a Value that Method made is the Value itself: its data word is the second argument
+}
+
+// methodOf returns the method that the Value v is: a Value that [Value.Method] or
+// [Value.MethodByName] made (the receiver is v itself), or the function of
+// a [Method] (the receiver is the first argument).
+func (v Value) methodOf() *runtime.ReflMethod {
+	if v.flag&flagMethodFn != 0 {
+		return (*runtime.ReflMethod)(v.ptr)
+	}
+	methods := v.typ_.exportedMethods()
+	i := int(v.flag >> flagMethodShift)
+	return &methods[i]
+}
+
+// dataWord returns what an interface that holds v has as its data word: the
+// value itself when it is one pointer, and its address otherwise. It is what
+// the function of a method takes for its receiver (SPEC §21), and what a
+// function takes for a parameter that is no number: the address of a value that
+// it reads and does not change. A value that lies at an address that is no
+// multiple of its alignment (a field of a packed struct, SPEC §5) is copied
+// into the scratch memory of the call first, so that the function reads it
+// where a function expects it.
+func (st *callState) dataWord(v Value) unsafe.Pointer {
+	t := v.typ()
+	if runtime.OnePointer(t) {
+		return v.pointer()
+	}
+	if t.Align > 1 && uintptr(v.ptr)%t.Align != 0 {
+		p := st.take(t.Size, t.Align)
+		mem.Copy(p, v.ptr, t.Size)
+		return p
+	}
+	return v.ptr
+}
+
+// resolve returns what to call for the Value v of a function, which is not a
+// zero Value and has the kind Func or CantFunc.
+func (v Value) resolve() callee {
+	var c callee
+	switch {
+	case v.flag&flagMethodFn != 0:
+		m := (*runtime.ReflMethod)(v.ptr)
+		c.meth, c.recv = m, true
+		c.sig = v.typ()
+		c.code = runtime.MethodFunc(m)
+		c.shape = m.Shape
+	case v.flag&flagMethod != 0:
+		m := v.methodOf()
+		c.meth, c.rcvr = m, true
+		c.sig = m.Sig
+		c.code = runtime.MethodFunc(m)
+		c.shape = m.Shape
+	default:
+		c.sig = v.typ()
+		fv := load[funcValue](v.ptr)
+		c.code, c.first = fv.code, fv.env
+		if f := toRType(c.sig).refl().Func; f != nil {
+			c.shape = f.Shape
+		}
+	}
+	return c
+}
+
+// A funcValue is the layout of a function value (SPEC §21).
+type funcValue struct {
+	code unsafe.Pointer
+	env  unsafe.Pointer
+}
+
+// A callState is a call that is being made: the words of its frame, the
+// scratch memory that it took, and the results that it made.
+type callState struct {
+	fr      runtime.CallFrame
+	wbuf    [16]uint64 // the words, when there are no more
+	cbuf    [16]uint8  // their classes
+	scratch [64]unsafe.Pointer
+	nscr    int
+	cells   [4]Value // the results, when there are no more
+	out     []Value
+}
+
+// take returns size zero bytes of the scratch memory of the call, which done
+// gives back.
+func (st *callState) take(size, align uintptr) unsafe.Pointer {
+	p := scratch(size, align)
+	if size == 0 {
+		return p
+	}
+	if st.nscr == len(st.scratch) {
+		panic("reflect: too much scratch memory for a call")
+	}
+	st.scratch[st.nscr] = p
+	st.nscr++
+	return p
+}
+
+// done gives back the scratch memory of the call.
+func (st *callState) done() {
+	for i := st.nscr - 1; i >= 0; i-- {
+		release(context.temp, st.scratch[i])
+	}
+	st.nscr = 0
+}
+
+// Call calls the function v with the input arguments in.
+// For example, if len(in) == 3, v.Call(in) represents the Go call v(in[0], in[1], in[2]).
+// Call panics if v's Kind is not [Func] or [CantFunc].
+// It returns the output results as Values.
+// As in Go, each input argument must be assignable to the
+// type of the function's corresponding input parameter.
+// If v is a variadic function, Call creates the variadic slice parameter
+// itself, copying in the corresponding values.
+// It panics if the Value was obtained by accessing unexported struct fields.
+//
+// The function is called with the context of the caller of Call, and with
+// the same route: when a function that can fail ([CantFunc]) fails, its error
+// is the error of Call, untouched, with the route that it has, and Call
+// makes no result.
+//
+// Allocates: the slice of the results is one block of a, and each result of a
+// type that is no pointer and has bytes is one too, which [Free] gives back;
+// [FreeResults] gives back all of them.
+func (v Value) Call(in []Value, a mem.Allocator = context.allocator) []Value cant {
+	v.mustBeFunc("reflect.Value.Call")
+	v.flag.mustBeExported("reflect.Value.Call")
+	var st callState
+	v.prepare(&st, "Call", in, a)
+	runtime.CallFunc(&st.fr)
+	return try st.finish(v.sig(), a)
+}
+
+// CallSlice calls the variadic function v with the input arguments in,
+// assigning the slice in[len(in)-1] to v's final variadic argument.
+// For example, if len(in) == 3, v.CallSlice(in) represents the Go call v(in[0], in[1], in[2]...).
+// CallSlice panics if v's Kind is not [Func] or [CantFunc] or if v is not variadic.
+// It returns the output results as Values.
+// As in Go, each input argument must be assignable to the
+// type of the function's corresponding input parameter.
+// It panics if the Value was obtained by accessing unexported struct fields.
+//
+// Allocates and fails as [Value.Call] does.
+func (v Value) CallSlice(in []Value, a mem.Allocator = context.allocator) []Value cant {
+	v.mustBeFunc("reflect.Value.CallSlice")
+	v.flag.mustBeExported("reflect.Value.CallSlice")
+	var st callState
+	v.prepare(&st, "CallSlice", in, a)
+	runtime.CallFunc(&st.fr)
+	return try st.finish(v.sig(), a)
+}
+
+// FreeResults gives back what [Value.Call] or [Value.CallSlice] made: each
+// result, and the slice of them, which must be the one that the call returned,
+// with the allocator that the call was given. It is no function of Go's: a
+// program of Go has a collector.
+func FreeResults(out []Value, a mem.Allocator = context.allocator) {
+	for _, x := range out {
+		Free(x, a)
+	}
+	if len(out) > 0 {
+		release(a, unsafe.Pointer(&out[0]))
+	}
+}
+
+// mustBeFunc panics if v is not a function.
+func (v Value) mustBeFunc(method string) {
+	if k := v.kind(); k != Func && k != CantFunc {
+		panic(valueErrorText(method, k))
+	}
+}
+
+// sig returns the type of the function that v is called as.
+func (v Value) sig() *runtime.Type {
+	if v.flag&flagMethod != 0 {
+		return v.methodOf().Sig
+	}
+	return v.typ()
+}
+
+// prepare checks the arguments in of the call of v, as Go does, and puts
+// them into the frame of st, with an address for each result that the
+// function writes through. It panics for a call that is wrong.
+func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
+	c := v.resolve()
+	if c.code == nil {
+		if c.meth != nil {
+			panic(cat("reflect.Value.Call: the program has no function for the method ", c.meth.Name))
+		}
+		panic("reflect.Value.Call: call of nil function")
+	}
+	t := toRType(c.sig).refl().Func
+	isSlice := op == "CallSlice"
+	n := len(t.In)
+	isVariadic := t.Flags&runtime.FuncVariadic != 0
+	if isSlice {
+		if !isVariadic {
+			panic("reflect: CallSlice of non-variadic function")
+		}
+		if len(in) < n {
+			panic("reflect: CallSlice with too few input arguments")
+		}
+		if len(in) > n {
+			panic("reflect: CallSlice with too many input arguments")
+		}
+	} else {
+		if isVariadic {
+			n--
+		}
+		if len(in) < n {
+			panic("reflect: Call with too few input arguments")
+		}
+		if !isVariadic && len(in) > n {
+			panic("reflect: Call with too many input arguments")
+		}
+	}
+	for _, x := range in {
+		if x.Kind() == Invalid {
+			panic(cat("reflect: ", op, " using zero Value argument"))
+		}
+	}
+	for i := 0; i < n; i++ {
+		if xt, targ := in[i].Type(), toType(t.In[i]); !xt.AssignableTo(targ) {
+			panic(cat("reflect: ", op, " using ", xt.String(), " as type ", targ.String()))
+		}
+	}
+
+	// The arguments that stand for "...": one slice, whose elements and
+	// header are scratch memory, which lives as long as the call.
+	nin := len(in)
+	var packed [1]Value
+	packedLast := !isSlice && isVariadic
+	if packedLast {
+		m := len(in) - n
+		sliceType := t.In[n]
+		elem := elemOf(sliceType)
+		for i := 0; i < m; i++ {
+			x := in[n+i]
+			if xt := x.Type(); !xt.AssignableTo(toType(elem)) {
+				panic(cat("reflect: cannot use ", xt.String(), " as type ", toType(elem).String(), " in ", op))
+			}
+			x.flag.mustBeExported("reflect.Value.Set")
+		}
+		hdr := st.take(unsafe.Sizeof(sliceHeader{}), 8)
+		data := st.take(uintptr(m)*elem.Size, elem.Align)
+		put(hdr, sliceHeader{data, m, m})
+		for i := 0; i < m; i++ {
+			assignInto(elem, unsafe.Add(data, uintptr(i)*elem.Size), in[n+i], "reflect.Value.Set")
+		}
+		packed[0] = Value{toRType(sliceType), hdr, flagIndir | kindFlag(sliceType)}
+		nin = n + 1
+	}
+	if nin != len(t.In) {
+		panic("reflect.Value.Call: wrong argument count")
+	}
+
+	// The words: how many, and where they are.
+	nout := len(t.Out)
+	canFail := t.Flags&runtime.FuncCant != 0
+	through := nout > 1 || canFail && nout == 1
+	words := 1 // the second argument of the code
+	sret := false
+	if nout == 1 && !canFail && classOf(t.Out[0]) == classMem {
+		sret = true
+		words++
+	}
+	first := 0
+	if c.recv {
+		first = 1 // the receiver is the second argument, and no parameter
+	}
+	for i := first; i < nin; i++ {
+		if classOf(t.In[i]) != classNone {
+			words++
+		}
+	}
+	if through {
+		words += nout
+	}
+	if words > runtime.CallMaxWords {
+		panic(cat("reflect: ", op, " with too many arguments"))
+	}
+	var w *[runtime.CallMaxWords]uint64
+	var cl *[runtime.CallMaxWords]uint8
+	if words <= len(st.wbuf) {
+		w, cl = (*[runtime.CallMaxWords]uint64)(unsafe.Pointer(&st.wbuf)), (*[runtime.CallMaxWords]uint8)(unsafe.Pointer(&st.cbuf))
+	} else {
+		w = (*[runtime.CallMaxWords]uint64)(st.take(uintptr(words)*8, 8))
+		cl = (*[runtime.CallMaxWords]uint8)(st.take(uintptr(words), 1))
+	}
+
+	// The results come first: they are written into blocks of a, which are
+	// the results of the call.
+	var cells []Value
+	if nout <= len(st.cells) {
+		cells = st.cells[:nout]
+	} else {
+		h := sliceHeader{st.take(uintptr(nout)*unsafe.Sizeof(Value{}), 8), nout, nout}
+		cells = *(*[]Value)(unsafe.Pointer(&h))
+	}
+	for i := 0; i < nout; i++ {
+		cells[i] = cellOf(t.Out[i], a, 0)
+	}
+	st.out = cells
+
+	at := 0
+	if sret {
+		w[at], cl[at] = uint64(uintptr(cells[0].ptr)), runtime.CallInt
+		at++
+	}
+	recvAt := at
+	if c.rcvr {
+		c.first = st.dataWord(Value{v.typ_, v.ptr, v.flag &^ flagMethod &^ flagMethodFn})
+	}
+	w[at], cl[at] = uint64(uintptr(c.first)), runtime.CallInt
+	at++
+
+	// The arguments. An interface parameter needs room for its two words.
+	var target unsafe.Pointer
+	for i := first; i < nin; i++ {
+		if kindOf(t.In[i]) == Interface {
+			target = st.take(uintptr(nin)*16, 8)
+			break
+		}
+	}
+	for i := 0; i < nin; i++ {
+		var x Value
+		if packedLast && i == n {
+			x = packed[0]
+		} else {
+			x = in[i]
+		}
+		x.flag.mustBeExported("reflect.Value.Call")
+		targ := t.In[i]
+		var slot unsafe.Pointer
+		if target != nil {
+			slot = unsafe.Add(target, uintptr(i)*16)
+		}
+		x = x.assignTo("reflect.Value.Call", targ, slot)
+		if i == 0 && c.recv {
+			w[recvAt] = uint64(uintptr(st.dataWord(x)))
+			continue
+		}
+		switch classOf(targ) {
+		case classNone:
+		case classInt, classFloat:
+			w[at], cl[at] = wordOf(x, targ)
+			at++
+		default:
+			w[at], cl[at] = uint64(uintptr(st.dataWord(x))), runtime.CallInt
+			at++
+		}
+	}
+	if through {
+		for i := 0; i < nout; i++ {
+			w[at], cl[at] = uint64(uintptr(cells[i].ptr)), runtime.CallInt
+			at++
+		}
+	}
+	st.fr.Fn, st.fr.Shape = c.code, c.shape
+	st.fr.N, st.fr.Words, st.fr.Classes = uintptr(words), unsafe.Pointer(w), unsafe.Pointer(cl)
+}
+
+// wordOf returns the word that a value x of the type t, whose class is
+// classInt or classFloat, is handed over in, and its class: a number is
+// extended to a word, as its kind says.
+func wordOf(x Value, t *runtime.Type) (word uint64, class uint8) {
+	p := x.ptr
+	switch kindOf(t) {
+	case Float32:
+		return uint64(load[uint32](p)), runtime.CallFloat
+	case Float64:
+		return load[uint64](p), runtime.CallFloat
+	case Bool, Uint8:
+		return uint64(load[uint8](p)), runtime.CallInt
+	case Uint16:
+		return uint64(load[uint16](p)), runtime.CallInt
+	case Uint32:
+		return uint64(load[uint32](p)), runtime.CallInt
+	case Uint, Uint64, Uintptr:
+		return load[uint64](p), runtime.CallInt
+	case Int8:
+		return uint64(int64(load[int8](p))), runtime.CallInt
+	case Int16:
+		return uint64(int64(load[int16](p))), runtime.CallInt
+	case Int32:
+		return uint64(int64(load[int32](p))), runtime.CallInt
+	case Int, Int64:
+		return uint64(load[int64](p)), runtime.CallInt
+	}
+	// A pointer, an unsafe.Pointer, a map, an error, a tag, a place.
+	return uint64(uintptr(x.pointer())), runtime.CallInt
+}
+
+// finish takes what the function returned: its error, which is the error of
+// the call (the results are given back then), and otherwise the results as
+// the Values of the slice that it returns.
+func (st *callState) finish(sig *runtime.Type, a mem.Allocator) []Value cant {
+	t := toRType(sig).refl().Func
+	nout := len(t.Out)
+	canFail := t.Flags&runtime.FuncCant != 0
+	cells := st.out
+	if canFail {
+		if err := runtime.CallError(&st.fr); err != nil {
+			for _, x := range cells {
+				Free(x, a)
+			}
+			st.done()
+			fail err
+		}
+	} else if nout == 1 {
+		// The only result is handed back as a register or an address.
+		switch classOf(t.Out[0]) {
+		case classInt:
+			bits := st.fr.Ret
+			mem.Copy(cells[0].ptr, unsafe.Pointer(&bits), t.Out[0].Size)
+		case classFloat:
+			bits := st.fr.RetF
+			mem.Copy(cells[0].ptr, unsafe.Pointer(&bits), t.Out[0].Size)
+		}
+	}
+	var ret []Value
+	if nout > 0 {
+		block := alloc(a, uintptr(nout)*unsafe.Sizeof(Value{}), 8)
+		h := sliceHeader{block, nout, nout}
+		ret = *(*[]Value)(unsafe.Pointer(&h))
+		for i := range cells {
+			ret[i] = cells[i]
+		}
+	}
+	st.done()
+	return ret
+}

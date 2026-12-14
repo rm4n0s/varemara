@@ -44,7 +44,7 @@ There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` 
 | `append` on a slice | `append` on a `[dynamic]T` ([3](#3-types)) |
 | `a + b` on strings, `[]byte(s)`, `string(b)` | functions that say where the memory comes from ([3](#3-types)) |
 | embedded structs | embedded fields and their methods are Go's: `m.Add(2)` calls `m.Counter.Add(2)`, and `*Meter` satisfies an interface by it ([3](#structs)) |
-| `reflect` | `reflect.TypeOf`, the `Type` that it returns, and `reflect.ValueOf` with the `Value` that reads and sets, `New`, `MakeSlice`, `MakeMap`, `Append`, `DeepEqual` ([13](#13-the-library)); `Call` comes later, and nothing makes a type or a function while the program runs |
+| `reflect` | `reflect.TypeOf`, the `Type` that it returns, and `reflect.ValueOf` with the `Value` that reads and sets, `New`, `MakeSlice`, `MakeMap`, `Append`, `DeepEqual` ([13](#13-the-library)); `Call`, `Method` and `MethodByName`; nothing makes a type or a function while the program runs |
 | `goto`, iterator functions in `range` | |
 
 ## 3. Types
@@ -1233,6 +1233,40 @@ ada 3 [x y]
 1 1
 true
 ```
+
+`Call` calls a function or a method by its `Value`, as in Go, and takes the allocator last, because its results are new memory. `FreeResults` gives them back. The error of a function that can fail (`cant`) is the error of `Call`, with its own route. A mistake of the call (too few arguments, a value of another type, a function that is `nil`) is a panic with Go's text.
+
+```vare
+type Counter struct{ n int }
+
+func (c Counter) Add(k int) int { return c.n + k }
+
+func add(a, b int) int { return a + b }
+
+func main() {
+	args := []reflect.Value{reflect.ValueOf(2), reflect.ValueOf(3)}
+	out, err := reflect.ValueOf(add).Call(args)
+	if err != nil {
+		panic("call failed")
+	}
+	fmt.Println(out[0].Int())
+	reflect.FreeResults(out)
+
+	m := reflect.ValueOf(Counter{10}).MethodByName("Add") // a Value of type func(int) int
+	out, err = m.Call(args[:1])
+	if err != nil {
+		panic("call failed")
+	}
+	fmt.Println(m.Type(), out[0].Int())
+	reflect.FreeResults(out)
+}
+```
+```output
+5
+func(int) int 12
+```
+
+A method value of `Method` and `MethodByName` can be called and its type read, but it has no `Interface()`: nothing makes a function while the program runs. A program that calls through `reflect` keeps every exported method of the types that it puts into an interface, as in Go.
 
 **The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
 

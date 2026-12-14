@@ -1,0 +1,15 @@
+// Call of a function value that is nil (step 40.5): the panic of Go's reflect.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	var f func(int) int
+	v := reflect.ValueOf(f)
+	fmt.Println(v.Kind(), v.IsNil())
+	_, _ = v.Call([]reflect.Value{reflect.ValueOf(1)})
+	fmt.Println("not reached")
+}

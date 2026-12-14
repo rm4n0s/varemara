@@ -134,6 +134,17 @@ func (s *Signature) WithReceiver(recv Type) *Signature {
 	return &out
 }
 
+// WithoutReceiver returns the type of the function that the method of s is
+// when it is called through a value that has it (reflect.Value.Method): the
+// same parameters, results, variadic and cant, and no receiver.
+func (s *Signature) WithoutReceiver() *Signature {
+	out := *s
+	out.recv = nil
+	out.scope = nil
+	out.own = nil
+	return &out
+}
+
 // pkgPath is the import path of a package, empty for none.
 func pkgPath(p *Package) string {
 	if p == nil {

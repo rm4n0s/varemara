@@ -1,0 +1,19 @@
+// Call with an argument that is not assignable to the type of the parameter
+// (step 40.5): the panic names both types.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func show(n int, s string) string { return s }
+
+func main() {
+	f := reflect.ValueOf(show)
+	out, _ := f.Call([]reflect.Value{reflect.ValueOf(1), reflect.ValueOf("a")})
+	fmt.Println(out[0].String())
+	reflect.FreeResults(out)
+	_, _ = f.Call([]reflect.Value{reflect.ValueOf(1), reflect.ValueOf(2)})
+	fmt.Println("not reached")
+}

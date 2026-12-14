@@ -1,0 +1,16 @@
+// CallSlice of a function that is not variadic (step 40.5).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func two(a, b []int) int { return len(a) + len(b) }
+
+func main() {
+	v := reflect.ValueOf(two)
+	fmt.Println(v.Type().IsVariadic())
+	_, _ = v.CallSlice([]reflect.Value{reflect.ValueOf([]int{1}), reflect.ValueOf([]int{2})})
+	fmt.Println("not reached")
+}

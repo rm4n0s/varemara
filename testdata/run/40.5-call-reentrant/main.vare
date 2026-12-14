@@ -1,0 +1,39 @@
+// Call that calls Call (step 40.5, SPEC §24.6): a function that is called
+// through reflect calls itself through reflect, a thousand levels deep, each
+// level with arguments in registers and in memory, and a result that is the
+// sum of what the levels return. The assembly that makes the call keeps its
+// state on the stack of the thread, so the levels do not meet.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Frame struct {
+	Depth int
+	Name  string
+	Pad   [6]int
+}
+
+func walk(f Frame, scale float64, extra int) (int, float64) {
+	if f.Depth == 0 {
+		return extra, scale
+	}
+	next := f
+	next.Depth--
+	out, err := reflect.ValueOf(walk).Call([]reflect.Value{reflect.ValueOf(next), reflect.ValueOf(scale + 1), reflect.ValueOf(extra + f.Pad[2])})
+	if err != nil {
+		return -1, -1
+	}
+	n, x := int(out[0].Int()), out[1].Float()
+	reflect.FreeResults(out)
+	return n + 1, x
+}
+
+func main() {
+	for _, depth := range []int{0, 1, 10, 1000} {
+		n, x := walk(Frame{depth, "w", [6]int{1, 2, 3, 4, 5, 6}}, 0.5, 100)
+		fmt.Println(depth, n, x)
+	}
+}

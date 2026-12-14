@@ -1,0 +1,71 @@
+// Vectors through reflect's Call (step 40.5, SPEC §5.4, §16.4): a vector is
+// passed and returned through its address by the native backend, and as a
+// struct of numbers by C when it has 256 bits. Parameters and results of 128
+// and of 256 bits, a struct that holds one, a mask, and a method whose
+// receiver is a vector type.
+package main
+
+import (
+	"fmt"
+	"reflect"
+	"simd"
+)
+
+type One struct{ V simd.I32x8 }
+
+type Color simd.F32x4
+
+func (c Color) Scaled(f float32) Color { return c * Color(simd.SplatF32x4(f)) }
+
+func lerp(a, b simd.F32x4, t float32) simd.F32x4 { return a + (b-a)*simd.SplatF32x4(t) }
+
+func wide(n int, a simd.I64x4, b One, c [1]simd.F32x8, d simd.F64x2) (simd.I64x4, simd.F32x8, simd.F64x2) {
+	a[3] += int64(n)
+	return a + simd.SplatI64x4(int64(b.V[7])), c[0] + c[0], d + d
+}
+
+func one(v simd.I32x8) One { return One{V: v + v} }
+
+// show prints the elements of a vector.
+func show(v reflect.Value) {
+	fmt.Print("[")
+	for i := 0; i < v.Len(); i++ {
+		if i > 0 {
+			fmt.Print(" ")
+		}
+		if e := v.Index(i); e.CanFloat() {
+			fmt.Print(e.Float())
+		} else {
+			fmt.Print(e.Int())
+		}
+	}
+	fmt.Print("]")
+}
+
+func main() {
+	V := reflect.ValueOf
+	out, _ := V(lerp).Call([]reflect.Value{V(simd.F32x4{0, 10, 20, 30}), V(simd.F32x4{10, 20, 30, 40}), V(float32(0.5))})
+	fmt.Print(out[0].Kind(), " ", out[0].Type(), " ")
+	show(out[0])
+	fmt.Println()
+	reflect.FreeResults(out)
+
+	b := One{simd.I32x8{1, 2, 3, 4, 5, 6, 7, 8}}
+	out, _ = V(wide).Call([]reflect.Value{V(5), V(simd.I64x4{1, 2, 3, 4}), V(b), V([1]simd.F32x8{{1, 2, 3, 4, 5, 6, 7, 8}}), V(simd.F64x2{0.5, 1.5})})
+	fmt.Print(len(out), " ")
+	for _, v := range out {
+		show(v)
+		fmt.Print(" ")
+	}
+	fmt.Println()
+	reflect.FreeResults(out)
+
+	out, _ = V(one).Call([]reflect.Value{V(simd.I32x8{9, 8, 7, 6, 5, 4, 3, 2})})
+	show(out[0].Field(0))
+	fmt.Println()
+	reflect.FreeResults(out)
+
+	out, _ = V(Color(simd.F32x4{1, 2, 3, 4})).MethodByName("Scaled").Call([]reflect.Value{V(float32(2))})
+	fmt.Println(out[0].Type(), out[0].Index(3).Float())
+	reflect.FreeResults(out)
+}

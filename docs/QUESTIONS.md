@@ -4080,3 +4080,59 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** I changed the tests, not the language: (1) `ValueOf(e)` for a variable `e` of a loop looks at the one hidden variable of the conversion, and `&T{}` that is returned, or a `Value` returned from a function that made it from a parameter (`ReaderV(x)` of Go's `TestConvert`), looks at memory of a function that is gone (§5.1): the tests make those values with `new` or take the address of an element. (2) An empty map literal is a nil map (QUESTIONS 342): the row of `TestDeepEqual` that has one is left out, and `SetMapIndex` needs a map made with `make`. (3) `defer` ends with the block that it stands in (`vet(deferblock)`, §25.2), so a `defer release(...)` in an `if` of `Append` released the scratch memory before the elements were copied: the address sanitizer of `gcc-sanitize` and `clang-sanitize` found it (a read of 160 bytes of freed memory), the native build did not; `Append` gives it back by hand. (4) There is no `init`: a test that needs values with a cycle makes them in a function.
 
 **If you choose otherwise.** (3) is a rule of the language (`vet` has a check for it); the others are the rules of §5.1 and §21.
+
+## 353. What `Call` is, and what it returns (2026-12-14, step 40.5)
+
+**The question.** The spec says that the error of a function that can fail becomes the error of `Call`, and that the results are new memory. Which `cant` has `Call`, and who frees what?
+
+**What I chose.** `Call(in, a = context.allocator) []Value cant` and `CallSlice` have a bare `cant` (no tag set): they fail only with the error of the callee, untouched, with its route (`main->Value.Call->...` is the route of a panic; a failing callee keeps its own route). The slice of the results is one block of `a`, and each result of a type that is no pointer and has bytes is one too; `FreeResults(out, a)` gives all of it back and `Free` one result. A result that is one pointer (an error, a tag, a pointer, a map) takes no block and is the holder's. When the callee fails, everything that the call made is given back before `Call` returns (`TestCallFailureLeaksNothing`, with a tracking allocator, and the sanitizer variants). The check of the bare `cant` (`TestNoBareCant`) was run for it.
+
+**If you choose otherwise.** A tag of `Call` (`reflect.CallFailed`) that holds the callee's error as its cause would change every route test of a program that calls through reflect; a `Call` that has no `cant` could not report the error of the callee at all.
+
+## 354. What a program keeps when it calls by name (2026-12-14, step 40.5)
+
+**The question.** Go keeps every exported method of every type that a program puts into an interface when the program calls `Method` or `MethodByName`. Varemara can do the same, or ask for more.
+
+**What I chose.** The same as Go: a program that reaches `runtime.MethodFunc` (`Value.Method`, `MethodByName`, `Call` of a method, `Type.Method(i).Func`) keeps the function of every exported method of every type with a description, and one that does not has the names and types of the methods and not their code, so the six programs that do not import `reflect` are the same to the byte. A program that imports `reflect` and reads values but never calls grows by the two fields of each method description and the one of each function type (`ReflMethod.Sig`, `Shape`; `ReflFunc.Shape`: 16 and 8 bytes, zero when nothing calls), 623,392 to 628,528 bytes (+0.82%) for a program that reads a struct and counts its methods: the layout of a description is one for the whole library, and a layout that depends on the program would need two versions of the readers. The call shapes (`ReflFunc.Shape`, `ReflMethod.Shape`, the C functions) exist only in a program that reaches `runtime.CallFunc`. A program that calls through `reflect` is bigger by what those methods reach (`testdata/descriptions/size-call` measures it: 753,184 bytes against 624,408 for the same program that only reads types, `TestReflectSizes`).
+
+**If you choose otherwise.** A directive that names the methods that may be called (as the linker of Go does with `-ldflags`) would keep less, and would be a change of the language; reaching only the methods of the types that the program names with a literal would not find `MethodByName(name)` with a name read at run time.
+
+## 355. A method value cannot be made into an interface (2026-12-14, step 40.5)
+
+**The question.** In Go `Value.Method(i).Interface()` is a closure (`methodValueCall`). There is no `MakeFunc` here: a program cannot make a function while it runs (§24.6), and a closure that holds a receiver cannot escape (§5.2).
+
+**What I chose.** The `Value` of a method can be called, and its `Type`, `Kind`, `Pointer` (the code of the method) and `IsNil` work, but `Interface` and `TypeAssert` panic with a text that says why. So the tests of Go that take the function of a method value and compare or call it (`TestTypeAssertMethod`, `TestMethodCallValueCodePtr`, the comparisons of function pointers in `TestMethod`, `TestMethod5`) call through `Call`, or are left out (`PORT.md`).
+
+**If you choose otherwise.** A closure made by `clone(f, a)` that holds the receiver and the index (as `Swapper` does) would give `Interface` a function, with a block that the caller frees; it is worth doing if a program needs a method value as a `func` and not only as a `Value`.
+
+## 356. The limit of the words of a call, and the checks of the assembly (2026-12-14, step 40.5)
+
+**The question.** The native call writes the words of the arguments on the stack of the thread. A call with 100,000 parameters should not overflow the stack of a thread silently.
+
+**What I chose.** At most `runtime.CallMaxWords` = 65536 words (512 KiB): more is a panic of `Call`. The assembly keeps the stack aligned to 16 bytes at the call, never writes below `rsp` (no red zone use), keeps `rbx`, `rbp`, `r12` to `r15` for its caller (it saves them), keeps `rbp` as a frame pointer so that a walk of the frames finds `Call`, takes nothing but the stack of the calling thread (reentrant and thread safe: `call-reentrant` to depth 1000, `call-threads` with 4 threads and `tsan`). A program with 2000 parameters was tried natively and through C. No `//vare:stack` directive exists yet (step 31) and the other `.s` files have no unwind information, so none is written for this one; a deep recursion through `Call` ends where any other recursion ends.
+
+**If you choose otherwise.** A lower limit (4096 words, as a thread stack of 64 KiB would need) or a limit that reads the size of the stack of the thread would be safer and needs a way to ask the runtime for it.
+
+## 357. The call shapes are the lowered signatures; the assembly knows the native classes (2026-12-14, step 40.5)
+
+**The question.** The C backend has to call a function pointer of an exact C type, so it needs one function for each signature that a program may call, where the native backend has one routine for all.
+
+**What I chose.** `internal/lower/callshape.go` numbers the signatures `valueType(sig)` of the function types and the methods of the program (de-duplicated by the text of the lowered pointer), the C backend writes `vr_rcall_<n>` for each, and the number is `ReflFunc.Shape` / `ReflMethod.Shape`. The classes of the words (integer, float, by address) are computed by `reflect` for the native convention (`classOf` in `std/reflect/call.vare`), which also fits the C functions, since they read the same words. The descriptions have the numbers only for a program that reaches `runtime.CallFunc`, so no other program changes.
+
+**If you choose otherwise.** The classes could be written by the compiler in the description (a byte string for each signature): the library would not know the convention, and a second native target would only change the compiler.
+
+## 358. `Method(i)` of an interface type, and `Method.Func` (2026-12-14, step 40.5)
+
+**The question.** Go's `Value.Method(i)` of an interface `Value` looks for the method in the `Itab` of the value, and `Type.Method(i).Func` of an interface type is the zero `Value`.
+
+**What I chose.** The same results: `Type.Method(i).Func` is the zero `Value` for an interface type, and `Value.Method(i)` of an interface `Value` resolves the name in the dynamic type (`v.Elem().MethodByName(name)`), so the receiver is the value that the interface holds. A nil interface panics with `reflect: Method on nil interface value`, as Go.
+
+**If you choose otherwise.** A call through the `Itab` of the interface would not need the dynamic type to keep its exported methods, but needs the `Itab` of every pair, which a program has only when it converts the value (SPEC §21).
+
+## 359. The probes of the tests are removed, and `testing/quick` is not there (2026-12-14, step 40.5)
+
+**The question.** Step 40.5 asked to remove the test-only probes (`probe/read`, `probe/call`, `testutil.WithFiles`) if reflect makes them redundant, and `abi_test.go` uses `testing/quick`, which needs `reflect.MakeFunc`-style generators.
+
+**What I chose.** The probes are removed (`internal/testutil/probe.go`, `testdata/descriptions/size-read`): `reflect` itself reads the descriptions, `types/ask.vare` calls through it, and `TestDescriptionsWithoutFunctions` checks that a program that only reads (`ask-read.txt`) has no `Func`, `Sig`, `Shape` or `CallShapes`. `TestReflectSizes` has plain, reflect and call programs. `abi_test.vare` has a generator of its own (`genValue`, `fillValue`, an xorshift) in place of `testing/quick`, which waits for step 40.6; the subtests are named by the type of the function.
+
+**If you choose otherwise.** Keeping the probes would test the compiler without the library; the generator of `testing/quick` can replace the own one when that package is ported.

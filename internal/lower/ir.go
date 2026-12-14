@@ -29,6 +29,14 @@ type Program struct {
 	// zero context and the address that the thread was started with
 	// (SPEC §16.6). It is nil in a program that starts no thread.
 	Thread *Func
+
+	// CallShapes are the signatures of the calls that the program makes by
+	// the address of a function, for the library (runtime.CallFunc,
+	// SPEC §24.6): the type of the code that is called, with the context
+	// first. The description of a function type and of a method carries
+	// the index of its own, and the C backend writes one function for
+	// each. Empty in a program that does not reach runtime.CallFunc.
+	CallShapes []*FuncPtr
 }
 
 // A Func is one function.

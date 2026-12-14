@@ -1,0 +1,587 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/reflect/abi_test.go (the tests of
+// Call and of method values: the functions that pass what they are given,
+// with every kind of value. The tests of MakeFunc are not there, PORT.md).
+
+package reflect_test
+
+import (
+	"math"
+	"reflect"
+	"testing"
+)
+
+type StructWithMethods struct {
+	Value int
+}
+
+type StructFewRegs struct {
+	a0, a1, a2, a3 int
+	f0, f1, f2, f3 float64
+}
+
+type StructFillRegs struct {
+	a0, a1, a2, a3, a4, a5, a6, a7, a8                              int
+	f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14 float64
+}
+
+func (m *StructWithMethods) AllRegsCall(s StructFewRegs, _ MagicLastTypeNameForTestingRegisterABI) StructFewRegs {
+	m.Value = 1
+	return s
+}
+
+func (m *StructWithMethods) RegsAndStackCall(s StructFewRegs, a [4]uint64, _ MagicLastTypeNameForTestingRegisterABI) (StructFewRegs, [4]uint64) {
+	m.Value = 2
+	return s, a
+}
+
+func (m *StructWithMethods) SpillStructCall(s StructFillRegs, _ MagicLastTypeNameForTestingRegisterABI) StructFillRegs {
+	m.Value = 3
+	return s
+}
+
+// When called as a method value, i is passed on the stack.
+// When called as a method, i is passed in a register.
+func (m *StructWithMethods) ValueRegMethodSpillInt(s StructFillRegs, i int, _ MagicLastTypeNameForTestingRegisterABI) (StructFillRegs, int) {
+	m.Value = 4
+	return s, i
+}
+
+// When called as a method value, i is passed on the stack.
+// When called as a method, i is passed in a register.
+func (m *StructWithMethods) ValueRegMethodSpillPtr(s StructFillRegs, i *byte, _ MagicLastTypeNameForTestingRegisterABI) (StructFillRegs, *byte) {
+	m.Value = 5
+	return s, i
+}
+
+var abiCallTestCases = []any{
+	passNone,
+	passInt,
+	passInt8,
+	passInt16,
+	passInt32,
+	passInt64,
+	passUint,
+	passUint8,
+	passUint16,
+	passUint32,
+	passUint64,
+	passFloat32,
+	passFloat64,
+	passComplex64,
+	passComplex128,
+	passManyInt,
+	passManyFloat64,
+	passArray1,
+	passArray,
+	passArray1Mix,
+	passString,
+	// TODO(mknyszek): Test passing interface values.
+	passSlice,
+	passPointer,
+	passStruct1,
+	passStruct2,
+	passStruct3,
+	passStruct4,
+	passStruct5,
+	passStruct6,
+	passStruct7,
+	passStruct8,
+	passStruct9,
+	passStruct10,
+	// TODO(mknyszek): Test passing unsafe.Pointer values.
+	// TODO(mknyszek): Test passing chan values.
+	passStruct11,
+	passStruct12,
+	passStruct13,
+	passStruct14,
+	passStruct15,
+	pass2Struct1,
+	passEmptyStruct,
+	passStruct10AndSmall,
+}
+
+// Functions for testing reflect function call functionality.
+
+func passNone() {}
+
+func passInt(a int) int {
+	return a
+}
+
+func passInt8(a int8) int8 {
+	return a
+}
+
+func passInt16(a int16) int16 {
+	return a
+}
+
+func passInt32(a int32) int32 {
+	return a
+}
+
+func passInt64(a int64) int64 {
+	return a
+}
+
+func passUint(a uint) uint {
+	return a
+}
+
+func passUint8(a uint8) uint8 {
+	return a
+}
+
+func passUint16(a uint16) uint16 {
+	return a
+}
+
+func passUint32(a uint32) uint32 {
+	return a
+}
+
+func passUint64(a uint64) uint64 {
+	return a
+}
+
+func passFloat32(a float32) float32 {
+	return a
+}
+
+func passFloat64(a float64) float64 {
+	return a
+}
+
+func passComplex64(a complex64) complex64 {
+	return a
+}
+
+func passComplex128(a complex128) complex128 {
+	return a
+}
+
+func passArray1(a [1]uint32) [1]uint32 {
+	return a
+}
+
+func passArray(a [2]uintptr) [2]uintptr {
+	return a
+}
+
+func passArray1Mix(a int, b [1]uint32, c float64) (int, [1]uint32, float64) {
+	return a, b, c
+}
+
+func passString(a string) string {
+	return a
+}
+
+func passSlice(a []byte) []byte {
+	return a
+}
+
+func passPointer(a *byte) *byte {
+	return a
+}
+
+func passManyInt(a, b, c, d, e, f, g, h, i, j int) (int, int, int, int, int, int, int, int, int, int) {
+	return a, b, c, d, e, f, g, h, i, j
+}
+
+func passManyFloat64(a, b, c, d, e, f, g, h, i, j, l, m, n, o, p, q, r, s, t float64) (float64, float64, float64, float64, float64, float64, float64, float64, float64, float64, float64, float64, float64, float64, float64, float64, float64, float64, float64) {
+	return a, b, c, d, e, f, g, h, i, j, l, m, n, o, p, q, r, s, t
+}
+
+func passStruct1(a Struct1) Struct1 {
+	return a
+}
+
+func passStruct2(a Struct2) Struct2 {
+	return a
+}
+
+func passStruct3(a Struct3) Struct3 {
+	return a
+}
+
+func passStruct4(a Struct4) Struct4 {
+	return a
+}
+
+func passStruct5(a Struct5) Struct5 {
+	return a
+}
+
+func passStruct6(a Struct6) Struct6 {
+	return a
+}
+
+func passStruct7(a Struct7) Struct7 {
+	return a
+}
+
+func passStruct8(a Struct8) Struct8 {
+	return a
+}
+
+func passStruct9(a Struct9) Struct9 {
+	return a
+}
+
+func passStruct10(a Struct10) Struct10 {
+	return a
+}
+
+func passStruct11(a Struct11) Struct11 {
+	return a
+}
+
+func passStruct12(a Struct12) Struct12 {
+	return a
+}
+
+func passStruct13(a Struct13) Struct13 {
+	return a
+}
+
+func passStruct14(a Struct14) Struct14 {
+	return a
+}
+
+func passStruct15(a Struct15) Struct15 {
+	return a
+}
+
+func pass2Struct1(a, b Struct1) (x, y Struct1) {
+	return a, b
+}
+
+func passEmptyStruct(a int, b struct{}, c float64) (int, struct{}, float64) {
+	return a, b, c
+}
+
+// This test case forces a large argument to the stack followed by more
+// in-register arguments.
+func passStruct10AndSmall(a Struct10, b byte, c uint) (Struct10, byte, uint) {
+	return a, b, c
+}
+
+// Struct1 is a simple integer-only aggregate struct.
+type Struct1 struct {
+	A, B, C uint
+}
+
+// Struct2 is Struct1 but with an array-typed field that will
+// force it to get passed on the stack.
+type Struct2 struct {
+	A, B, C uint
+	D       [2]uint32
+}
+
+// Struct3 is Struct2 but with an anonymous array-typed field.
+// This should act identically to Struct2.
+type Struct3 struct {
+	A, B, C uint
+	D       [2]uint32
+}
+
+// Struct4 has byte-length fields that should
+// each use up a whole registers.
+type Struct4 struct {
+	A, B int8
+	C, D uint8
+	E    bool
+}
+
+// Struct5 is a relatively large struct
+// with both integer and floating point values.
+type Struct5 struct {
+	A             uint16
+	B             int16
+	C, D          uint32
+	E             int32
+	F, G, H, I, J float32
+}
+
+// Struct6 has a nested struct.
+type Struct6 struct {
+	Struct1
+}
+
+// Struct7 is a struct with a nested array-typed field
+// that cannot be passed in registers as a result.
+type Struct7 struct {
+	Struct1
+	Struct2
+}
+
+// Struct8 is large aggregate struct type that may be
+// passed in registers.
+type Struct8 struct {
+	Struct5
+	Struct1
+}
+
+// Struct9 is a type that has an array type nested
+// 2 layers deep, and as a result needs to be passed
+// on the stack.
+type Struct9 struct {
+	Struct1
+	Struct7
+}
+
+// Struct10 is a struct type that is too large to be
+// passed in registers.
+type Struct10 struct {
+	Struct5
+	Struct8
+}
+
+// Struct11 is a struct type that has several reference
+// types in it.
+type Struct11 struct {
+	X map[string]int
+}
+
+// Struct12 has Struct11 embedded into it to test more
+// paths.
+type Struct12 struct {
+	A int
+	Struct11
+}
+
+// Struct13 tests an empty field.
+type Struct13 struct {
+	A int
+	X struct{}
+	B int
+}
+
+// Struct14 tests a non-zero-sized (and otherwise register-assignable)
+// struct with a field that is a non-zero length array with zero-sized members.
+type Struct14 struct {
+	A uintptr
+	X [3]struct{}
+	B float64
+}
+
+// Struct15 tests a non-zero-sized (and otherwise register-assignable)
+// struct with a struct field that is zero-sized but contains a
+// non-zero length array with zero-sized members.
+type Struct15 struct {
+	A uintptr
+	X struct {
+		Y [3]struct{}
+	}
+	B float64
+}
+
+// MagicLastTypeNameForTestingRegisterABI is the zero-sized type that Go's test
+// puts last in a function that it calls, so that the compiler of Go chooses
+// registers for the parameters before it. Here it is a value of no bytes, which a
+// call passes as nothing at all (SPEC §16.4).
+type MagicLastTypeNameForTestingRegisterABI struct{}
+
+// TestMethodValueCallABI: Go's test makes the method value a function with
+// Interface (makeMethodValue), which is a panic here (SPEC §24.6); the call
+// goes through Call, which puts the arguments, in registers and on the stack,
+// where the function of the method wants them.
+func TestMethodValueCallABI(t *testing.T) {
+	V := reflect.ValueOf
+	call := func(s *StructWithMethods, method string, in ...reflect.Value) []reflect.Value {
+		return mustCall(t, V(s).MethodByName(method), in...)
+	}
+
+	a0 := StructFewRegs{
+		10, 11, 12, 13,
+		20.0, 21.0, 22.0, 23.0,
+	}
+	a1 := [4]uint64{100, 101, 102, 103}
+	a2 := StructFillRegs{
+		1, 2, 3, 4, 5, 6, 7, 8, 9,
+		1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0,
+	}
+	magic := V(MagicLastTypeNameForTestingRegisterABI{})
+
+	var s StructWithMethods
+	r := call(&s, "AllRegsCall", V(a0), magic)
+	if r0 := r[0].Interface(context.temp).(StructFewRegs); r0 != a0 {
+		t.Errorf("bad method value call: got %#v, want %#v", r0, a0)
+	}
+	if s.Value != 1 {
+		t.Errorf("bad method value call: failed to set s.Value: got %d, want %d", s.Value, 1)
+	}
+
+	r = call(&s, "RegsAndStackCall", V(a0), V(a1), magic)
+	if r0 := r[0].Interface(context.temp).(StructFewRegs); r0 != a0 {
+		t.Errorf("bad method value call: got %#v, want %#v", r0, a0)
+	}
+	if r1 := r[1].Interface(context.temp).([4]uint64); r1 != a1 {
+		t.Errorf("bad method value call: got %#v, want %#v", r1, a1)
+	}
+	if s.Value != 2 {
+		t.Errorf("bad method value call: failed to set s.Value: got %d, want %d", s.Value, 2)
+	}
+
+	r = call(&s, "SpillStructCall", V(a2), magic)
+	if r2 := r[0].Interface(context.temp).(StructFillRegs); r2 != a2 {
+		t.Errorf("bad method value call: got %#v, want %#v", r2, a2)
+	}
+	if s.Value != 3 {
+		t.Errorf("bad method value call: failed to set s.Value: got %d, want %d", s.Value, 3)
+	}
+
+	r = call(&s, "ValueRegMethodSpillInt", V(a2), V(42), magic)
+	if r3a := r[0].Interface(context.temp).(StructFillRegs); r3a != a2 {
+		t.Errorf("bad method value call: got %#v, want %#v", r3a, a2)
+	}
+	if r3b := r[1].Int(); r3b != 42 {
+		t.Errorf("bad method value call: got %#v, want %#v", r3b, 42)
+	}
+	if s.Value != 4 {
+		t.Errorf("bad method value call: failed to set s.Value: got %d, want %d", s.Value, 4)
+	}
+
+	vb := byte(10)
+	r = call(&s, "ValueRegMethodSpillPtr", V(a2), V(&vb), magic)
+	if r4a := r[0].Interface(context.temp).(StructFillRegs); r4a != a2 {
+		t.Errorf("bad method value call: got %#v, want %#v", r4a, a2)
+	}
+	if r4b := r[1].Interface(context.temp).(*byte); r4b != &vb {
+		t.Errorf("bad method value call: got %#v, want %#v", r4b, &vb)
+	}
+	if s.Value != 5 {
+		t.Errorf("bad method value call: failed to set s.Value: got %d, want %d", s.Value, 5)
+	}
+}
+
+// TestReflectCallABI executes the functions defined above which all have the
+// same form and perform the same function: pass all arguments to return
+// values. The purpose is to test the call boundary and make sure it works.
+// Go draws the arguments with testing/quick, a package that is step 40.6: the
+// values here come from a small generator of the test's own, which gives the
+// same value for the same type every time, as Go's does.
+func TestReflectCallABI(t *testing.T) {
+	for _, f := range abiCallTestCases {
+		fn := reflect.ValueOf(f)
+		t.Run(fn.Type().String(), func(t *testing.T) {
+			typ := fn.Type()
+			if typ.Kind() != reflect.Func {
+				t.Fatalf("test case is not a function, has type: %s", typ.String())
+			}
+			if typ.NumIn() != typ.NumOut() {
+				t.Fatalf("test case has different number of inputs and outputs: %d in, %d out", typ.NumIn(), typ.NumOut())
+			}
+			args, _ := make([]reflect.Value, typ.NumIn(), context.temp)
+			for j := range args {
+				args[j] = genValue(typ.In(j))
+			}
+			results := mustCall(t, fn, args...)
+			for j := range results {
+				x, y := args[j].Interface(context.temp), results[j].Interface(context.temp)
+				if reflect.DeepEqual(x, y) {
+					continue
+				}
+				t.Errorf("%s: arg and result %d differ: got %+v, want %+v", typ.String(), j, y, x)
+			}
+		})
+	}
+}
+
+// genValue generates a pseudorandom reflect.Value with type typ, in the
+// memory of the test. The reflect.Value produced by this function is always
+// the same for the same type.
+func genValue(typ reflect.Type) reflect.Value {
+	v := reflect.New(typ, context.temp).Elem()
+	seed := uint64(0x9e3779b97f4a7c15)
+	fillValue(v, &seed)
+	return v
+}
+
+func nextRandom(seed *uint64) uint64 {
+	x := *seed
+	x ^= x << 13
+	x ^= x >> 7
+	x ^= x << 17
+	*seed = x
+	return x
+}
+
+var genStrings = []string{"", "a", "hello", "abcdefghijklmnopqrstuvwxyz"}
+
+// fillValue sets v, which can be set, to a value that the seed gives.
+func fillValue(v reflect.Value, seed *uint64) {
+	switch v.Kind() {
+	case reflect.Bool:
+		v.SetBool(nextRandom(seed)&1 == 1)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(int64(nextRandom(seed)) >> (64 - v.Type().Bits()))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		v.SetUint(nextRandom(seed) >> (64 - v.Type().Bits()))
+	case reflect.Float32, reflect.Float64:
+		v.SetFloat(float64(int64(nextRandom(seed))>>40) / 64)
+	case reflect.Complex64, reflect.Complex128:
+		re := float64(int64(nextRandom(seed))>>40) / 64
+		im := float64(int64(nextRandom(seed))>>40) / 64
+		v.SetComplex(complex(re, im))
+	case reflect.String:
+		v.SetString(genStrings[nextRandom(seed)%uint64(len(genStrings))])
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			fillValue(v.Index(i), seed)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			fillValue(v.Field(i), seed)
+		}
+	case reflect.Slice:
+		n := int(nextRandom(seed) % 5)
+		s := reflect.MakeSlice(v.Type(), n, n, context.temp)
+		for i := 0; i < n; i++ {
+			fillValue(s.Index(i), seed)
+		}
+		v.Set(s)
+	case reflect.Pointer:
+		p := reflect.New(v.Type().Elem(), context.temp)
+		fillValue(p.Elem(), seed)
+		v.Set(p)
+	case reflect.Map:
+		m := reflect.MakeMap(v.Type(), context.temp)
+		for n := int(nextRandom(seed) % 4); n > 0; n-- {
+			k := reflect.New(v.Type().Key(), context.temp).Elem()
+			e := reflect.New(v.Type().Elem(), context.temp).Elem()
+			fillValue(k, seed)
+			fillValue(e, seed)
+			m.SetMapIndex(k, e)
+		}
+		v.Set(m)
+	}
+}
+
+func TestSignalingNaNArgument(t *testing.T) {
+	v := reflect.ValueOf(func(x float32) {
+		// make sure x is a signaling NaN.
+		u := math.Float32bits(x)
+		if u != snan {
+			t.Fatalf("signaling NaN not correct: %x\n", u)
+		}
+	})
+	mustCall(t, v, reflect.ValueOf(math.Float32frombits(snan)))
+}
+
+func TestSignalingNaNReturn(t *testing.T) {
+	v := reflect.ValueOf(func() float32 {
+		return math.Float32frombits(snan)
+	})
+	var x float32
+	reflect.ValueOf(&x).Elem().Set(mustCall(t, v)[0])
+	// make sure x is a signaling NaN.
+	u := math.Float32bits(x)
+	if u != snan {
+		t.Fatalf("signaling NaN not correct: %x\n", u)
+	}
+}

@@ -1,0 +1,2 @@
+panic: reflect: call of reflect.Value.Call on int Value
+route: main->Value.Call->Value.mustBeFunc

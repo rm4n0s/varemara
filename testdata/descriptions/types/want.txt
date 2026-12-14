@@ -38,6 +38,8 @@ type "main.Point"
           Name: "Dist"
           Typ: &type "func(main.Point, main.Point) float64"
           Func: func main_Point_Dist_iface_1
+          Sig: &type "func(main.Point) float64"
+          Shape: 10
         [1]:
           Name: "hidden"
           Pkg: "main"
@@ -69,10 +71,14 @@ type "*main.Point"
           Name: "Dist"
           Typ: &type "func(*main.Point, main.Point) float64"
           Func: func main_Point_Dist_iface_1
+          Sig: &type "func(main.Point) float64"
+          Shape: 10
         [1]:
           Name: "Move"
           Typ: &type "func(*main.Point, int, int)"
           Func: func main_Point_Move_iface_1
+          Sig: &type "func(int, int)"
+          Shape: 11
         [2]:
           Name: "hidden"
           Pkg: "main"
@@ -95,6 +101,8 @@ type "main.Named"
           Name: "String"
           Typ: &type "func(main.Named) string"
           Func: func main_Named_String_iface_1
+          Sig: &type "func() string"
+          Shape: 12
       PtrTo: &type "*main.Named"
       Any:
         Typ: &type "main.Named"
@@ -114,6 +122,8 @@ type "main.Number"
           Name: "Abs"
           Typ: &type "func(main.Number) main.Number"
           Func: func main_Number_Abs_iface_1
+          Sig: &type "func() main.Number"
+          Shape: 13
       PtrTo: &type "*main.Number"
       Any:
         Typ: &type "main.Number"
@@ -132,10 +142,14 @@ type "*main.Number"
           Name: "Abs"
           Typ: &type "func(*main.Number) main.Number"
           Func: func main_Number_Abs_iface_1
+          Sig: &type "func() main.Number"
+          Shape: 13
         [1]:
           Name: "Inc"
           Typ: &type "func(*main.Number)"
           Func: func main_Number_Inc_iface_1
+          Sig: &type "func()"
+          Shape: 5
       Any:
         Typ: &type "*main.Number"
 
@@ -167,14 +181,20 @@ type "main.Top"
           Name: "Describe"
           Typ: &type "func(main.Top, string, ...int) (string, int)"
           Func: func main_Top_Describe_iface_1
+          Sig: &type "func(string, ...int) (string, int)"
+          Shape: 14
         [1]:
           Name: "ID"
           Typ: &type "func(main.Top) int"
           Func: func main_Top_ID_promoted_1
+          Sig: &type "func() int"
+          Shape: 13
         [2]:
           Name: "SetID"
           Typ: &type "func(main.Top, int)"
           Func: func main_Top_SetID_promoted_1
+          Sig: &type "func(int)"
+          Shape: 15
       Fields: 2
         [0]:
         [1]:
@@ -196,14 +216,20 @@ type "*main.Top"
           Name: "Describe"
           Typ: &type "func(*main.Top, string, ...int) (string, int)"
           Func: func main_Top_Describe_iface_1
+          Sig: &type "func(string, ...int) (string, int)"
+          Shape: 14
         [1]:
           Name: "ID"
           Typ: &type "func(*main.Top) int"
           Func: func main_Top_ID_promoted_1
+          Sig: &type "func() int"
+          Shape: 13
         [2]:
           Name: "SetID"
           Typ: &type "func(*main.Top, int)"
           Func: func main_Top_SetID_promoted_1
+          Sig: &type "func(int)"
+          Shape: 15
       Any:
         Typ: &type "*main.Top"
 
@@ -228,6 +254,8 @@ type "main.Repo"
           Name: "Find"
           Typ: &type "func(main.Repo, string) int cant Missing"
           Func: func main_Repo_Find_iface_1
+          Sig: &type "func(string) int cant Missing"
+          Shape: 16
       Fields: 1
         [0]:
           Pkg: "main"
@@ -263,6 +291,8 @@ type "main.Pair[int,string]"
           Name: "Swap"
           Typ: &type "func(main.Pair[int,string]) main.Pair[string,int]"
           Func: func main_Pair__int__string_Swap_iface_1
+          Sig: &type "func() main.Pair[string,int]"
+          Shape: 17
       Fields: 2
         [0]:
         [1]:
@@ -286,6 +316,8 @@ type "main.Table"
           Name: "Len"
           Typ: &type "func(main.Table) int"
           Func: func main_Table_Len_iface_1
+          Sig: &type "func() int"
+          Shape: 13
       PtrTo: &type "*main.Table"
       Any:
         Typ: &type "main.Table"
@@ -419,6 +451,7 @@ type "main.Handler"
           [0]: &type "int"
           [1]: &type "error"
         Flags: 1
+        Shape: 19
       PtrTo: &type "*main.Handler"
       Any:
         Typ: &type "main.Handler"
@@ -438,6 +471,7 @@ type "main.Opener"
         Out: 1
           [0]: &type "mem.Allocator"
         Flags: 2
+        Shape: 20
       PtrTo: &type "*main.Opener"
       Any:
         Typ: &type "main.Opener"
@@ -456,6 +490,7 @@ type "func(int, ...string) bool"
         Out: 1
           [0]: &type "bool"
         Flags: 1
+        Shape: 18
       PtrTo: &type "*func(int, ...string) bool"
       Any:
         Typ: &type "func(int, ...string) bool"
@@ -486,6 +521,8 @@ type "struct { A int \"k:\\\"v\\\"\"; main.Base }"
           Name: "ID"
           Typ: &type "func(struct { A int \"k:\\\"v\\\"\"; main.Base }) int"
           Func: func main_struct_ID_promoted_1
+          Sig: &type "func() int"
+          Shape: 13
       Fields: 2
         [0]:
           Tag: "k:\"v\""
@@ -507,6 +544,7 @@ type "func(main.Point, main.Point) float64"
           [1]: &type "main.Point"
         Out: 1
           [0]: &type "float64"
+        Shape: 44
       PtrTo: &type "*func(main.Point, main.Point) float64"
       Any:
         Typ: &type "func(main.Point, main.Point) float64"
@@ -523,6 +561,7 @@ type "func(*main.Point, int, int)"
           [0]: &type "*main.Point"
           [1]: &type "int"
           [2]: &type "int"
+        Shape: 47
       PtrTo: &type "*func(*main.Point, int, int)"
       Any:
         Typ: &type "func(*main.Point, int, int)"
@@ -543,6 +582,7 @@ type "func(main.Top, string, ...int) (string, int)"
           [0]: &type "string"
           [1]: &type "int"
         Flags: 1
+        Shape: 51
       PtrTo: &type "*func(main.Top, string, ...int) (string, int)"
       Any:
         Typ: &type "func(main.Top, string, ...int) (string, int)"

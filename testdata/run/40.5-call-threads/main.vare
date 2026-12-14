@@ -1,0 +1,70 @@
+// Calls through reflect from several threads at once (step 40.5, SPEC §24.6,
+// §12): each thread calls a function of every shape (numbers in registers, a
+// struct in memory, floats, a method, more arguments than the registers have)
+// a thousand times with its own numbers, and gets what a direct call gives.
+// The call keeps no state of its own, so nothing is shared but the allocator,
+// which the threads guard; every block of the results goes back.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"reflect"
+	"sync"
+	"sync/atomic"
+)
+
+const (
+	workers = 4
+	rounds  = 1000
+)
+
+type Pair struct{ A, B int }
+
+type Acc struct{ k int }
+
+func (a Acc) Mul(x int) int { return a.k * x }
+
+func mix(a int, f float64, p Pair, s string, b byte, g float32, c int16, d, e, h, i, j int, k float64) (int, float64, Pair) {
+	return a + p.A + int(b) + int(c) + d + e + h + i + j + len(s), f*2 + float64(g) + k, Pair{p.B, a}
+}
+
+func main() {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	tracking.Guard()
+	context.allocator = tracking
+
+	bad := new(atomic.Int64)
+	calls := new(atomic.Int64)
+	wg := new(sync.WaitGroup)
+	for w := 0; w < workers; w++ {
+		wg.Go(func() {
+			f := reflect.ValueOf(mix)
+			m := reflect.ValueOf(Acc{w + 2}).MethodByName("Mul")
+			for n := 0; n < rounds; n++ {
+				V := reflect.ValueOf
+				in := []reflect.Value{V(n), V(float64(w) + 0.5), V(Pair{n, w}), V("abc"), V(byte(n)), V(float32(n) / 2), V(int16(-w)), V(1), V(2), V(3), V(4), V(5), V(0.25)}
+				out, err := f.Call(in)
+				a, b, c := mix(n, float64(w)+0.5, Pair{n, w}, "abc", byte(n), float32(n)/2, int16(-w), 1, 2, 3, 4, 5, 0.25)
+				if err != nil || int(out[0].Int()) != a || out[1].Float() != b || out[2].Field(0).Int() != int64(c.A) || out[2].Field(1).Int() != int64(c.B) {
+					bad.Add(1)
+				}
+				reflect.FreeResults(out)
+				out, _ = m.Call([]reflect.Value{V(n)})
+				if int(out[0].Int()) != (w+2)*n {
+					bad.Add(1)
+				}
+				reflect.FreeResults(out)
+				calls.Add(2)
+			}
+		})
+	}
+	wg.Wait()
+	total, wrong := calls.Load(), bad.Load()
+	free(bad)
+	free(calls)
+	free(wg)
+	context.allocator = mem.Heap()
+	fmt.Println(total, wrong, tracking.Live(), tracking.DoubleFrees())
+	tracking.Destroy()
+}

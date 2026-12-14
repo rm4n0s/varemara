@@ -1,14 +1,14 @@
-// One of four programs that differ only by what they import (steps 40.1 and
-// 40.2, SPEC §24.6): size-plain has no package that reads what reflect needs
-// of a description, size-read reaches the functions that read it (probe/read,
-// a package that descriptions_test.go adds to the library), size-reflect
-// imports the package reflect and asks for the type of a value, and size-call
-// asks for a method by a name (probe/call). Their sizes are compared.
+// One of three programs that differ only by what they import (steps 40.1 to
+// 40.5, SPEC §24.6): size-plain has no package that reads what reflect needs
+// of a description, size-reflect imports the package reflect and asks for the
+// type of a value, and size-call calls a method by a name, which keeps every
+// exported method of the types that the program puts into an interface. Their
+// sizes are compared.
 package main
 
 import (
 	"fmt"
-	_ "probe/call"
+	"reflect"
 )
 
 type Account struct {
@@ -31,4 +31,6 @@ func (s Square) Area() int { return s.side * s.side }
 func main() {
 	var s Shape = Square{3}
 	fmt.Println(Account{"ann", 5}, s.Area())
+	out, _ := reflect.ValueOf(s).MethodByName("Area").Call(nil)
+	reflect.FreeResults(out)
 }

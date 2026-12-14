@@ -1,0 +1,16 @@
+// Call with more arguments than a function that is not variadic has (step 40.5).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func add(a, b int) int { return a + b }
+
+func main() {
+	f := reflect.ValueOf(add)
+	fmt.Println(f.Type().IsVariadic())
+	_, _ = f.Call([]reflect.Value{reflect.ValueOf(1), reflect.ValueOf(2), reflect.ValueOf(3)})
+	fmt.Println("not reached")
+}

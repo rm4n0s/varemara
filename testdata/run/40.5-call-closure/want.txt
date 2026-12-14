@@ -1,0 +1,10 @@
+true 11 1 11 1
+true 13 2 13 2
+true 16 4 16 4
+5 5
+10 10
+hello
+724
+64 blocks of the context: 1 blocks of the allocator of Call: 2
+true
+0 0

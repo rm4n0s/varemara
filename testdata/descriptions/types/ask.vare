@@ -1,0 +1,12 @@
+package main
+
+import "reflect"
+
+// ask calls a method of the value x by its name: the program has every
+// exported method of the types that it puts into an interface, with its
+// function, the type of the method without its receiver, and the number of its
+// signature (SPEC §24.6).
+func ask(x any) {
+	out, _ := reflect.ValueOf(x).MethodByName("Dist").Call([]reflect.Value{reflect.ValueOf(Point{})})
+	reflect.FreeResults(out)
+}

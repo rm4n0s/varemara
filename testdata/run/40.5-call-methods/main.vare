@@ -1,0 +1,209 @@
+// Methods called by name (step 40.5, SPEC §24.6): Type.Method(i).Func with
+// the receiver as its first argument, Value.Method and Value.MethodByName
+// with the receiver bound, methods with value and pointer receivers, methods
+// that an embedded field gives (SPEC §24.3), a method of a type that is a
+// map (its receiver is one pointer), a variadic method, and a method of an
+// interface value. What it prints is what the same program prints in Go.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Point struct{ x, y int }
+
+func (p Point) AnotherMethod(scale int) int { return -1 }
+func (p Point) Dist(scale int) int          { return p.x*p.x*scale + p.y*p.y*scale }
+func (p Point) NoArgs()                     {}
+func (p Point) TotalDist(points ...Point) int {
+	tot := 0
+	for _, q := range points {
+		dx := q.x - p.x
+		dy := q.y - p.y
+		tot += dx*dx + dy*dy
+	}
+	return tot
+}
+func (p *Point) Int64Method(x int64) int64 { return x + int64(p.x) }
+func (p *Point) Int32Method(x int32) int32 { return x }
+func (p Point) hidden() int                { return 0 }
+
+type Inner struct{ n int }
+
+func (i Inner) Get() int       { return i.n }
+func (i *Inner) Set(n int)     { i.n = n }
+func (i Inner) Add(a, b int) int { return i.n + a + b }
+
+type Outer struct {
+	Inner
+	name string
+}
+
+func (o Outer) Name() string { return o.name }
+
+type Wrapper struct {
+	*Inner
+}
+
+type Counts map[string]int
+
+func (c Counts) Total() int {
+	t := 0
+	for _, n := range c {
+		t += n
+	}
+	return t
+}
+
+func (c Counts) Add(key string, n int) { c[key] += n }
+
+type Celsius float64
+
+func (c Celsius) Fahrenheit() float64 { return float64(c)*9/5 + 32 }
+
+type Small struct{ b byte }
+
+func (s Small) Byte() byte           { return s.b }
+func (s Small) With(b byte) Small    { return Small{b} }
+func (s Small) Pair() (byte, Small)  { return s.b, s }
+
+type Distancer interface{ Dist(int) int }
+
+func ints(out []reflect.Value) {
+	for _, v := range out {
+		switch v.Kind() {
+		case reflect.Int, reflect.Int32, reflect.Int64:
+			fmt.Print(v.Int(), " ")
+		case reflect.Float64:
+			fmt.Print(v.Float(), " ")
+		case reflect.Uint8:
+			fmt.Print(v.Uint(), " ")
+		case reflect.Struct:
+			fmt.Print(v.Field(0).Uint(), " ")
+		}
+	}
+	fmt.Println(len(out), "results")
+	reflect.FreeResults(out)
+}
+
+func do(f reflect.Value, args ...reflect.Value) {
+	out, err := f.Call(args)
+	if err != nil {
+		fmt.Println("failed")
+		return
+	}
+	ints(out)
+}
+
+func doSlice(f reflect.Value, args ...reflect.Value) {
+	out, err := f.CallSlice(args)
+	if err != nil {
+		fmt.Println("failed")
+		return
+	}
+	ints(out)
+}
+
+func main() {
+	V := reflect.ValueOf
+	p := Point{3, 4}
+
+	// The methods of a type, the exported ones, sorted by name.
+	t := reflect.TypeOf(p)
+	fmt.Println(t.NumMethod(), reflect.TypeOf(&p).NumMethod())
+	for i := 0; i < t.NumMethod(); i++ {
+		m := t.Method(i)
+		fmt.Println(i, m.Name, m.Type, m.Index, m.Func.Kind(), m.Func.Type() == m.Type)
+	}
+	pt := reflect.TypeOf(&p)
+	for i := 0; i < pt.NumMethod(); i++ {
+		fmt.Println(i, pt.Method(i).Name, pt.Method(i).Type)
+	}
+
+	// Non-curried: the receiver is the first argument.
+	do(t.Method(1).Func, V(p), V(10))
+	m, ok := t.MethodByName("Dist")
+	fmt.Println(ok, m.Name)
+	do(m.Func, V(p), V(11))
+	m, _ = t.MethodByName("NoArgs")
+	do(m.Func, V(p))
+	do(pt.Method(1).Func, V(&p), V(12))
+	m, _ = pt.MethodByName("Int64Method")
+	do(m.Func, V(&p), V(int64(1000)))
+	m, _ = pt.MethodByName("TotalDist")
+	do(m.Func, V(&p), V(Point{4, 6}), V(Point{1, 1}))
+	_, ok = pt.MethodByName("AA")
+	fmt.Println(ok)
+	_, ok = pt.MethodByName("hidden")
+	fmt.Println(ok)
+
+	// Curried: the receiver is bound.
+	tfunc := reflect.TypeOf((func(int) int)(nil))
+	v := V(p).Method(1)
+	fmt.Println(v.Type() == tfunc, v.Kind(), v.NumMethod())
+	do(v, V(14))
+	v = V(p).MethodByName("Dist")
+	fmt.Println(v.Type() == tfunc)
+	do(v, V(15))
+	do(V(p).MethodByName("NoArgs"))
+	v = V(&p).Method(1)
+	fmt.Println(v.Type() == tfunc)
+	do(v, V(16))
+	do(V(&p).MethodByName("Dist"), V(17))
+	fmt.Println(V(p).MethodByName("Nothing").IsValid(), V(p).MethodByName("hidden").IsValid())
+
+	// An interface value: the methods of the value that it holds.
+	var x Distancer = p
+	iv := V(&x).Elem()
+	fmt.Println(iv.Kind(), iv.NumMethod(), iv.Type().Method(0).Name)
+	do(iv.Method(0), V(18))
+	do(iv.MethodByName("Dist"), V(19))
+
+	// A variadic method.
+	do(V(p).MethodByName("TotalDist"), V(Point{4, 6}), V(Point{1, 1}), V(Point{0, 0}))
+	do(V(p).MethodByName("TotalDist"))
+	doSlice(V(p).MethodByName("TotalDist"), V([]Point{{7, 8}}))
+
+	// An embedded field gives its methods.
+	o := Outer{Inner{5}, "outer"}
+	ot := reflect.TypeOf(&o)
+	for i := 0; i < ot.NumMethod(); i++ {
+		fmt.Println(i, ot.Method(i).Name, ot.Method(i).Type)
+	}
+	fmt.Println(reflect.TypeOf(o).NumMethod())
+	ov := V(&o)
+	do(ov.MethodByName("Get"))
+	do(ov.MethodByName("Add"), V(1), V(2))
+	do(ov.MethodByName("Set"), V(9))
+	fmt.Println(o.n)
+	do(V(o).MethodByName("Get"))
+	m, _ = ot.MethodByName("Add")
+	do(m.Func, ov, V(100), V(200))
+	w := Wrapper{&o.Inner}
+	wv := V(w)
+	fmt.Println(wv.NumMethod())
+	do(wv.MethodByName("Get"))
+	do(wv.MethodByName("Set"), V(77))
+	fmt.Println(o.n)
+
+	// A map is one pointer: its methods take the map itself.
+	c := Counts{"a": 1}
+	cv := V(c)
+	fmt.Println(cv.NumMethod())
+	do(cv.MethodByName("Add"), V("b"), V(41))
+	do(cv.MethodByName("Total"))
+	fmt.Println(len(c), c["b"])
+	ct := reflect.TypeOf(c)
+	m, _ = ct.MethodByName("Total")
+	do(m.Func, cv)
+
+	free(c)
+
+	// A float, a byte and a struct of a byte as the receiver and the result.
+	do(V(Celsius(100)).MethodByName("Fahrenheit"))
+	sv := V(Small{7})
+	do(sv.MethodByName("Byte"))
+	do(sv.MethodByName("With"), V(byte(9)))
+	do(sv.MethodByName("Pair"))
+}

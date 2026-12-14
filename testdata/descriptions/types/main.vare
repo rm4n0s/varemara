@@ -1,16 +1,13 @@
 // What a description of a type tells reflect (step 40.1, SPEC §21, §24.6):
 // the package and the name of a type, its methods with their types, the
 // tags and the packages of the fields, the parameters and the results of a
-// function type, and the functions of the methods when a program asks for a
-// method by its name. The test reads the descriptions of the types named
-// in descriptions_test.go out of the lowered program; the program is never
-// run, and imports a package that the test adds to the library (probe/call).
+// function type, and the functions of the methods and the numbers of the
+// signatures when a program calls a method by its name (ask.vare). The test
+// reads the descriptions of the types named in descriptions_test.go out of the
+// lowered program; the program is never run.
 package main
 
-import (
-	_ "probe/call"
-	"mem"
-)
+import "mem"
 
 // A struct with tags, an exported and a field that is not, an embedded type.
 type Point struct {
@@ -104,4 +101,5 @@ func main() {
 		}{},
 		&s, &h, &n,
 	}
+	ask(sink[0])
 }

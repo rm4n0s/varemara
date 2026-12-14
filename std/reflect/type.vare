@@ -324,8 +324,13 @@ type Method struct {
 
 	Type Type // method type
 
-	// TODO(step 40.5): Func Value, the function with the receiver as its
-	// first argument.
+	// Func is the function with the receiver as its first argument: a
+	// Value of the kind Func, or CantFunc for a method that can fail. It is
+	// the zero Value for a method of an interface, as in Go. It is called with
+	// [Value.Call]: its first argument is the receiver, of the type that Type
+	// names, and the program then has every exported method of the types that it
+	// puts into an interface (SPEC §24.6).
+	Func Value
 
 	Index int // index for Type.Method
 }
@@ -588,6 +593,7 @@ func (t *rtype) Method(i int) (m Method) {
 	p := &methods[i]
 	m.Name = p.Name
 	m.Type = toType(p.Typ)
+	m.Func = Value{toRType(p.Typ), unsafe.Pointer(p), flagMethodFn | kindFlag(p.Typ)}
 	m.Index = i
 	return m
 }

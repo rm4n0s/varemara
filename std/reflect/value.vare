@@ -58,8 +58,11 @@ type Value struct {
 	//	- flagOwned: ptr is a block that the function which made the Value took
 	//	  from an allocator, and that Free gives back (New, Zero, MakeSlice,
 	//	  MakeMap, Append, Convert and the others that make a Value)
-	//
-	// TODO(step 40.5): flagMethod, for the value of a method.
+	//	- flagMethodFn: the Value is the Func of a Method: ptr is its
+	//	  *runtime.ReflMethod, and the receiver is the first argument of a call
+	//	- flagMethod: the Value is a method of a receiver (Value.Method):
+	//	  typ_ and ptr are the receiver's, and the number of the method among
+	//	  the exported ones is in the bits above flagMethodShift
 	flag
 }
 
@@ -73,7 +76,11 @@ const (
 	flagIndir     flag = 1 << 8
 	flagAddr      flag = 1 << 9
 	flagOwned     flag = 1 << 10
+	flagMethodFn  flag = 1 << 11
+	flagMethod    flag = 1 << 12
 	flagRO        flag = flagStickyRO | flagEmbedRO
+
+	flagMethodShift = 13
 )
 
 func (f flag) kind() Kind {
@@ -548,6 +555,9 @@ func valueInterface(v Value, safe bool, a mem.Allocator) any {
 		// writable or methods or function that should not be callable.
 		panic("reflect.Value.Interface: cannot return value obtained from unexported field or method")
 	}
+	if v.flag&(flagMethod|flagMethodFn) != 0 {
+		panic("reflect.Value.Interface: cannot return the value of a method: the program has no function that closes over its receiver (SPEC §24.6)")
+	}
 	if v.kind() == Interface {
 		// Special case: return the element inside the interface.
 		t, data := ifaceWords(v.ptr)
@@ -624,6 +634,9 @@ func TypeAssert[T any](v Value) (T, bool) {
 	if v.flag&flagRO != 0 {
 		panic("reflect.TypeAssert: cannot return value obtained from unexported field or method")
 	}
+	if v.flag&(flagMethod|flagMethodFn) != 0 {
+		panic("reflect.TypeAssert: cannot return the value of a method: the program has no function that closes over its receiver (SPEC §24.6)")
+	}
 	var x any
 	if v.kind() == Interface {
 		x = load[any](v.ptr)
@@ -654,6 +667,9 @@ func viewOf(t *runtime.Type, data unsafe.Pointer) any {
 // variable i, i==nil will be true but v.IsNil will panic as v will be the zero
 // Value.
 func (v Value) IsNil() bool {
+	if v.flag&(flagMethod|flagMethodFn) != 0 {
+		return false // a method is a function that the program has
+	}
 	k := v.kind()
 	switch k {
 	case Func, CantFunc, Interface, Slice, Dynamic:
@@ -790,7 +806,65 @@ func (v Value) NumMethod() int {
 	if v.typ_ == nil {
 		panic(valueErrorText("reflect.Value.NumMethod", Invalid))
 	}
+	if v.flag&(flagMethod|flagMethodFn) != 0 {
+		return 0
+	}
 	return v.typ_.NumMethod()
+}
+
+// Method returns a function value corresponding to v's i'th method.
+// The arguments to a Call on the returned function should not include
+// a receiver; the returned function will always use v as the receiver.
+// Method panics if i is out of range or if v is a nil interface value.
+//
+// The methods are the exported ones, sorted by name, of a type that the
+// program puts into an interface (SPEC §24.6); asking for one keeps every
+// exported method of those types in the program. The value of a method has the
+// kind [Func], or [CantFunc] for a method that can fail, and it looks at the
+// receiver: it is good for as long as v is. It can be called, and its type
+// and its kind read; [Value.Interface] and [TypeAssert] of it are a panic,
+// since the program has no function that closes over a receiver.
+func (v Value) Method(i int) Value {
+	if v.typ_ == nil {
+		panic(valueErrorText("reflect.Value.Method", Invalid))
+	}
+	if v.flag&(flagMethod|flagMethodFn) != 0 || uint(i) >= uint(v.typ_.NumMethod()) {
+		panic("reflect: Method index out of range")
+	}
+	if v.kind() == Interface {
+		if v.IsNil() {
+			panic("reflect: Method on nil interface value")
+		}
+		// The method of the value that the interface holds.
+		return v.Elem().MethodByName(v.typ_.refl().Methods[i].Name)
+	}
+	m := &v.typ_.exportedMethods()[i]
+	if runtime.MethodFunc(m) == nil || m.Sig == nil {
+		panic(cat("reflect: the program has no function for the method ", m.Name, " of ", v.typ_.String()))
+	}
+	fl := v.flag.ro() | v.flag&flagIndir
+	fl |= flag(kindOf(m.Sig))
+	fl |= flag(i)<<flagMethodShift | flagMethod
+	return Value{v.typ_, v.ptr, fl}
+}
+
+// MethodByName returns a function value corresponding to the method
+// of v with the given name.
+// The arguments to a Call on the returned function should not include
+// a receiver; the returned function will always use v as the receiver.
+// It returns the zero Value if no method was found.
+func (v Value) MethodByName(name string) Value {
+	if v.typ_ == nil {
+		panic(valueErrorText("reflect.Value.MethodByName", Invalid))
+	}
+	if v.flag&(flagMethod|flagMethodFn) != 0 {
+		return Value{}
+	}
+	m, ok := v.typ_.MethodByName(name)
+	if !ok {
+		return Value{}
+	}
+	return v.Method(m.Index)
 }
 
 // NumField returns the number of fields in the struct v.
@@ -914,6 +988,9 @@ func (v Value) addressOf(method string) unsafe.Pointer {
 	case Pointer, Map, UnsafePointer:
 		return v.pointer()
 	case Func, CantFunc:
+		if v.flag&(flagMethod|flagMethodFn) != 0 {
+			return runtime.MethodFunc(v.methodOf())
+		}
 		// The first word of a function value is the code.
 		return load[unsafe.Pointer](v.ptr)
 	case Slice, Dynamic:
@@ -953,6 +1030,9 @@ func (v Value) stringNonString() string {
 func (v Value) Type() Type {
 	if v.flag == 0 {
 		panic(valueErrorText("reflect.Value.Type", Invalid))
+	}
+	if v.flag&flagMethod != 0 {
+		return toType(v.methodOf().Sig)
 	}
 	return v.typ_
 }

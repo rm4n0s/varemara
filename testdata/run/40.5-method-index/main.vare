@@ -1,0 +1,18 @@
+// A method that is not there by its number (step 40.5): the panic of Go's reflect.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type T struct{}
+
+func (T) One() int { return 1 }
+
+func main() {
+	v := reflect.ValueOf(T{})
+	fmt.Println(v.NumMethod(), v.Type().NumMethod())
+	v.Method(1)
+	fmt.Println("not reached")
+}

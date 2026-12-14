@@ -1,0 +1,14 @@
+// Call of a value that is no function (step 40.5).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	v := reflect.ValueOf(42)
+	fmt.Println(v.Kind())
+	_, _ = v.Call(nil)
+	fmt.Println("not reached")
+}

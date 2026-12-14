@@ -47,6 +47,11 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result
 	if err != nil || res.Diags.Len() > 0 {
 		return err
 	}
+	calls, err := reflectCallObjects(opts.Loader.Std, prog, res)
+	if err != nil || res.Diags.Len() > 0 {
+		return err
+	}
+	objects = append(objects, calls...)
 	img, err := native.Compile(prog, native.Objects{Runtime: objects, Program: assembly(pkgs)}, native.Options{Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil {
 		return err

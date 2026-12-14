@@ -182,19 +182,22 @@ type lowerer struct {
 	err        error                    // the first error of the compiler itself, which Lower returns
 	complexIn  [2]bool                  // complex64 and complex128 are among the Types of the program (complex.go)
 
-	bySymbol   map[string]*Func // every function, by its symbol
-	hasRuntime bool             // the package runtime is one of the packages
-	hasVectors bool             // the package simd is one of them
-	noStep     map[string]bool  // the packages, by import path, whose functions are no steps of a route (SPEC P30)
-	runtimePkg *types.Package   // that package, or nil
-	shapes     bool             // the program reaches a function of a package that walks values: the types get their shapes (shape.go)
-	reflect    bool             // the program reaches runtime.ReflOf: the shapes carry what reflect reads (reflect.go)
-	reflectFns bool             // the program reaches runtime.MethodFunc: the exported methods of the held types stay (reflect.go)
-	reflectPtr bool             // the program reaches runtime.PtrOf: a pointer type has the description of the pointer to it too (reflect.go)
-	grow       *Func            // destiny.growLeaf, once a grow statement was lowered (grow.go)
-	printFloat *Func            // strconv.printFloat, once a float was printed (print.go)
-	writeJSON  *Func            // errjson.write, once the JSON of an error was asked for (errjson.go)
-	iface      ifaceState       // the descriptions of types and the Itabs
+	bySymbol     map[string]*Func // every function, by its symbol
+	hasRuntime   bool             // the package runtime is one of the packages
+	hasVectors   bool             // the package simd is one of them
+	noStep       map[string]bool  // the packages, by import path, whose functions are no steps of a route (SPEC P30)
+	runtimePkg   *types.Package   // that package, or nil
+	shapes       bool             // the program reaches a function of a package that walks values: the types get their shapes (shape.go)
+	reflect      bool             // the program reaches runtime.ReflOf: the shapes carry what reflect reads (reflect.go)
+	reflectFns   bool             // the program reaches runtime.MethodFunc: the exported methods of the held types stay (reflect.go)
+	reflectCalls bool             // the program reaches runtime.CallFunc: the function types and the methods of the descriptions have the number of their signature (reflect.go, callshape.go)
+	callShapeIDs map[string]int   // the number of each of them, by the text of the type
+	callShapes   []*FuncPtr       // the signatures that a call through reflect has, each once, in the order found
+	reflectPtr   bool             // the program reaches runtime.PtrOf: a pointer type has the description of the pointer to it too (reflect.go)
+	grow         *Func            // destiny.growLeaf, once a grow statement was lowered (grow.go)
+	printFloat   *Func            // strconv.printFloat, once a float was printed (print.go)
+	writeJSON    *Func            // errjson.write, once the JSON of an error was asked for (errjson.go)
+	iface        ifaceState       // the descriptions of types and the Itabs
 
 	// The package being lowered.
 	path   string // its import path

@@ -1,0 +1,100 @@
+// A function value that carries what it closes over, called through reflect
+// (step 40.5, SPEC §21, §24.6): a literal that holds variables of the function
+// around it, a method value that holds its receiver, and a function that
+// reads the context (its allocator and its temporary allocator), which it gets
+// from Call as it would from any caller. The results of the call are memory of
+// the allocator that Call is given, and the program frees them.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"reflect"
+)
+
+type Greeter struct{ greeting string }
+
+func (g Greeter) Greet(name string) string { return g.greeting }
+
+type Tally struct{ n int }
+
+func (t *Tally) Bump(by int) int {
+	t.n += by
+	return t.n
+}
+
+// grab takes a block from the allocator of the context and gives it back.
+func grab(n int) int {
+	p, ok := make([]byte, n)
+	if !ok {
+		return -1
+	}
+	free(p)
+	return len(p)
+}
+
+func main() {
+	V := reflect.ValueOf
+
+	// A literal and the variables that it closes over.
+	count := 10
+	total := 0.5
+	inc := func(by int, scale float64) (int, float64) {
+		count += by
+		total *= scale
+		return count, total
+	}
+	fv := V(inc)
+	for i := 0; i < 3; i++ {
+		out, err := fv.Call([]reflect.Value{V(i + 1), V(2.0)})
+		fmt.Println(err == nil, out[0].Int(), out[1].Float(), count, total)
+		reflect.FreeResults(out)
+	}
+
+	// A method value: the receiver is in it.
+	t := &Tally{}
+	bump := t.Bump
+	for i := 0; i < 2; i++ {
+		out, _ := V(bump).Call([]reflect.Value{V(5)})
+		fmt.Println(out[0].Int(), t.n)
+		reflect.FreeResults(out)
+	}
+	g := Greeter{"hello"}
+	greet := g.Greet
+	out, _ := V(greet).Call([]reflect.Value{V("world")})
+	fmt.Println(out[0].String())
+	reflect.FreeResults(out)
+
+	// A literal inside a literal, which the program calls itself.
+	nested := func(a int) int {
+		g := func(b int) int { return a*100 + b + count }
+		return g(8)
+	}
+	out, _ = V(nested).Call([]reflect.Value{V(7)})
+	fmt.Println(out[0].Int())
+	reflect.FreeResults(out)
+
+	// The context: the function called allocates from the allocator that the
+	// caller of Call has, and the results are blocks of the allocator that
+	// Call is given.
+	counting := mem.NewFailing(-1)
+	other := mem.NewFailing(-1)
+	{
+		saved := context.allocator
+		context.allocator = counting.Allocator()
+		out, _ = V(grab).Call([]reflect.Value{V(64)}, other.Allocator())
+		context.allocator = saved
+	}
+	fmt.Println(out[0].Int(), "blocks of the context:", counting.Allocations(), "blocks of the allocator of Call:", other.Allocations())
+	reflect.FreeResults(out, other.Allocator())
+
+	// Every block that Call took is given back.
+	tracking := mem.NewTracking(context.allocator)
+	out, _ = V(grab).Call([]reflect.Value{V(8)}, tracking.Allocator())
+	out2, _ := V(inc).Call([]reflect.Value{V(1), V(1.0)}, tracking.Allocator())
+	fmt.Println(tracking.Live() > 0)
+	reflect.FreeResults(out, tracking.Allocator())
+	reflect.FreeResults(out2, tracking.Allocator())
+	fmt.Println(tracking.Live(), tracking.DoubleFrees())
+	tracking.Destroy()
+}

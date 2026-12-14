@@ -1,0 +1,23 @@
+// Call of a function that was read from a field that is not exported (step 40.5):
+// reflect refuses, as Go's does.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type S struct {
+	Fn   func() int
+	hook func() int
+}
+
+func main() {
+	s := S{func() int { return 1 }, func() int { return 2 }}
+	v := reflect.ValueOf(s)
+	out, _ := v.Field(0).Call(nil)
+	fmt.Println(out[0].Int(), v.Field(1).Kind(), v.Field(1).CanInterface())
+	reflect.FreeResults(out)
+	_, _ = v.Field(1).Call(nil)
+	fmt.Println("not reached")
+}

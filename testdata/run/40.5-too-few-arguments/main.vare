@@ -1,0 +1,20 @@
+// Call with fewer arguments than the function has parameters: the panic of
+// Go's reflect, with its text (step 40.5). Go tests it with recover (TestCallPanic),
+// which is not there. What was called before the mistake is written.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func add(a, b int) int { return a + b }
+
+func main() {
+	f := reflect.ValueOf(add)
+	out, _ := f.Call([]reflect.Value{reflect.ValueOf(1), reflect.ValueOf(2)})
+	fmt.Println(out[0].Int(), f.Type().NumIn())
+	reflect.FreeResults(out)
+	_, _ = f.Call([]reflect.Value{reflect.ValueOf(1)})
+	fmt.Println("not reached")
+}

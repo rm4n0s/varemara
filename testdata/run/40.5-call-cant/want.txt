@@ -1,0 +1,17 @@
+cantfunc func(int) (int, string) cant NotEnough, Negative
+true 2 70 paid 70
+true 0 70
+Value.Call->Account.Withdraw.NotEnough
+true true not enough
+70 500
+true true
+true 0
+true 0
+true
+half 8 4
+half 1 failed true
+half 3 1.5
+name x
+name failed Value.Call->name.Empty
+0 true
+mid->Value.Call->half.Odd

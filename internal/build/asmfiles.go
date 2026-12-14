@@ -115,27 +115,30 @@ func checkCalled(pkgs []*Package, prog *lower.Program, res *Result) {
 	}
 }
 
-// writeAssembly writes the assembly files of the packages as object files
-// into the directory work, and returns them. It fails with
-// obj.TagObjectWriteFailed.
-func writeAssembly(work string, pkgs []*Package) ([]string, error) {
+// writeAssembly writes the assembly files of the packages, and the objects
+// that the runtime adds, as object files into the directory work, and returns
+// them. It fails with obj.TagObjectWriteFailed.
+func writeAssembly(work string, pkgs []*Package, extra ...*asm.Object) ([]string, error) {
 	var names []string
+	var all []*asm.Object
 	for _, p := range pkgs {
-		for _, o := range p.Assembly {
-			name := filepath.Join(work, "asm"+strconv.Itoa(len(names))+".o")
-			file, err := os.Create(name)
-			if err != nil {
-				return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
-			}
-			if err := obj.WriteObject(file, native.AsmUnit(o)); err != nil {
-				_ = file.Close()
-				return nil, err
-			}
-			if err := file.Close(); err != nil {
-				return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
-			}
-			names = append(names, name)
+		all = append(all, p.Assembly...)
+	}
+	all = append(all, extra...)
+	for _, o := range all {
+		name := filepath.Join(work, "asm"+strconv.Itoa(len(names))+".o")
+		file, err := os.Create(name)
+		if err != nil {
+			return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
 		}
+		if err := obj.WriteObject(file, native.AsmUnit(o)); err != nil {
+			_ = file.Close()
+			return nil, err
+		}
+		if err := file.Close(); err != nil {
+			return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
+		}
+		names = append(names, name)
 	}
 	return names, nil
 }

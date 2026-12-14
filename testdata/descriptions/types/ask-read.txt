@@ -1,0 +1,9 @@
+package main
+
+import "reflect"
+
+// ask only reads: the methods have their names and their types, and nothing
+// calls one, so no function and no signature of a method is in the program.
+func ask(x any) {
+	_ = reflect.TypeOf(x).NumMethod()
+}

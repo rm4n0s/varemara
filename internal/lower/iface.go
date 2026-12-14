@@ -107,6 +107,8 @@ type typeDesc struct {
 	targeted    bool          // the type is an interface type that a program that reaches reflect assigns to (reflect.go)
 	kept        bool          // the methods have their functions
 	methods     []*reflMethod // the methods of the table, in its order
+	funcElems   []Static      // the parts of the ReflFunc of a function type, which get the number of the signature at the end (callshape.go)
+	funcSig     *types.Signature
 }
 
 // An itabKey names the pair of an Itab by the descriptions of its types.

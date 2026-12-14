@@ -1,0 +1,17 @@
+// The method of a nil interface (step 40.5): the panic of Go's reflect.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Namer interface{ Name() string }
+
+func main() {
+	var n Namer
+	v := reflect.ValueOf(&n).Elem()
+	fmt.Println(v.Kind(), v.IsNil(), v.NumMethod())
+	v.Method(0)
+	fmt.Println("not reached")
+}

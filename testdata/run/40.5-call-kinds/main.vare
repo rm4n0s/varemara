@@ -1,0 +1,178 @@
+// Calling by the address of a function (step 40.5, SPEC §16.4, §24.6): a
+// function with every kind of parameter and of result, called through
+// reflect, gives what the same call gives. The numbers, the floats, strings,
+// slices, structs of every size (the small ones in registers and the big ones
+// in memory), interfaces, complex numbers, several results, and more
+// arguments than the registers of the processor have. What it prints is what
+// the same program prints in Go, but for the lines that free the results,
+// which Go has no memory for.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Pt struct{ X, Y int }
+
+type Big struct {
+	A [10]int
+	S string
+}
+
+type Mixed struct {
+	B byte
+	F float32
+	N int16
+}
+
+type Empty struct{}
+
+type Named interface{ Name() string }
+
+type tag int
+
+func (t tag) Name() string { return "tag" }
+
+func ints(a int8, b int16, c int32, d int64, e uint8, f uint16, g uint32, h uint64, i int, j uint, k uintptr, l bool) (int64, uint64) {
+	n := int64(a) + int64(b) + int64(c) + d + int64(i)
+	if l {
+		n = -n
+	}
+	return n, uint64(e) + uint64(f) + uint64(g) + h + uint64(j) + uint64(k)
+}
+
+func floats(a float32, b float64) (float64, float32) { return float64(a) * b, a + float32(b) }
+
+func oneFloat(a float64) float64 { return a * 2 }
+
+func strs(s string, t []string, u [2]string) (string, int) {
+	return u[1], len(t) + len(u) + len(s) + len(t[0])
+}
+
+func structs(p Pt, b Big, m Mixed, e Empty) (Pt, Big, Mixed) {
+	p.X, p.Y = p.Y, p.X
+	b.A[9] = b.A[0] + 100
+	b.S = "changed"
+	m.N += 1
+	return p, b, m
+}
+
+func returnsBig(n int) Big {
+	var b Big
+	for i := range b.A {
+		b.A[i] = n * i
+	}
+	b.S = "big"
+	return b
+}
+
+func ifaces(x any, n Named, e error) (any, string) { return x, n.Name() }
+
+func cplx(a complex64, b complex128) (complex128, complex64) {
+	return complex128(a) * b, complex64(b) + a
+}
+
+func nothing() {}
+
+func twoZero() (Empty, int, Empty) { return Empty{}, 7, Empty{} }
+
+func many(a1, a2, a3, a4, a5, a6, a7, a8 int, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10 float64, s string, p Pt, a9, a10 int) float64 {
+	n := a1 + 2*a2 + 3*a3 + 4*a4 + 5*a5 + 6*a6 + 7*a7 + 8*a8 + 9*a9 + 10*a10
+	f := f1 + 2*f2 + 3*f3 + 4*f4 + 5*f5 + 6*f6 + 7*f7 + 8*f8 + 9*f9 + 10*f10
+	return float64(n) + f + float64(len(s)) + float64(p.X*100+p.Y)
+}
+
+func variadic(prefix string, xs ...int) (string, int) {
+	n := 0
+	for _, x := range xs {
+		n += x
+	}
+	return prefix, n
+}
+
+// one prints the value v: a number, a string, or the parts of a struct or an
+// array in braces and brackets.
+func one(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Bool:
+		fmt.Print(v.Bool())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		fmt.Print(v.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		fmt.Print(v.Uint())
+	case reflect.Float32, reflect.Float64:
+		fmt.Print(v.Float())
+	case reflect.Complex64, reflect.Complex128:
+		fmt.Print(v.Complex())
+	case reflect.String:
+		fmt.Print(v.String())
+	case reflect.Struct:
+		fmt.Print("{")
+		for j := 0; j < v.NumField(); j++ {
+			if j > 0 {
+				fmt.Print(" ")
+			}
+			one(v.Field(j))
+		}
+		fmt.Print("}")
+	case reflect.Array:
+		fmt.Print("[")
+		for k := 0; k < v.Len(); k++ {
+			if k > 0 {
+				fmt.Print(" ")
+			}
+			one(v.Index(k))
+		}
+		fmt.Print("]")
+	case reflect.Interface:
+		if v.IsNil() {
+			fmt.Print("nil")
+		} else {
+			one(v.Elem())
+		}
+	default:
+		fmt.Print(v.Kind())
+	}
+}
+
+func show(out []reflect.Value) {
+	for i, v := range out {
+		fmt.Print(i, ":", v.Type(), " ")
+		one(v)
+		fmt.Println()
+	}
+	reflect.FreeResults(out)
+}
+
+func call(f any, args ...reflect.Value) {
+	out, err := reflect.ValueOf(f).Call(args)
+	if err != nil {
+		fmt.Println("failed")
+		return
+	}
+	fmt.Println(len(out), "results")
+	show(out)
+}
+
+func main() {
+	V := reflect.ValueOf
+	call(ints, V(int8(-1)), V(int16(-2)), V(int32(-3)), V(int64(-4)), V(uint8(200)), V(uint16(60000)), V(uint32(4000000000)), V(uint64(1<<63)), V(-5), V(uint(6)), V(uintptr(7)), V(true))
+	call(floats, V(float32(1.5)), V(2.25))
+	call(oneFloat, V(21.5))
+	call(strs, V("a"), V([]string{"b", "c"}), V([2]string{"d", "e"}))
+	call(structs, V(Pt{1, 2}), V(Big{A: [10]int{5}, S: "x"}), V(Mixed{1, 2.5, 3}), V(Empty{}))
+	call(returnsBig, V(3))
+	var n Named = tag(4)
+	var e error
+	call(ifaces, V("any"), V(&n).Elem(), V(&e).Elem())
+	call(cplx, V(complex64(1+2i)), V(3-1i))
+	call(nothing)
+	call(twoZero)
+	call(many, V(1), V(2), V(3), V(4), V(5), V(6), V(7), V(8), V(1.5), V(2.5), V(3.5), V(4.5), V(5.5), V(6.5), V(7.5), V(8.5), V(9.5), V(10.5), V("four"), V(Pt{3, 4}), V(9), V(10))
+	call(variadic, V("p"))
+	call(variadic, V("p"), V(1), V(2), V(3))
+	out, err := V(variadic).CallSlice([]reflect.Value{V("q"), V([]int{10, 20})})
+	fmt.Println(err == nil, len(out))
+	show(out)
+}

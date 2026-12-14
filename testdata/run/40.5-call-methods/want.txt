@@ -1,0 +1,59 @@
+4 6
+0 AnotherMethod func(main.Point, int) int 0 func true
+1 Dist func(main.Point, int) int 1 func true
+2 NoArgs func(main.Point) 2 func true
+3 TotalDist func(main.Point, ...main.Point) int 3 func true
+0 AnotherMethod func(*main.Point, int) int
+1 Dist func(*main.Point, int) int
+2 Int32Method func(*main.Point, int32) int32
+3 Int64Method func(*main.Point, int64) int64
+4 NoArgs func(*main.Point)
+5 TotalDist func(*main.Point, ...main.Point) int
+250 1 results
+true Dist
+275 1 results
+0 results
+300 1 results
+1003 1 results
+18 1 results
+false
+false
+true func 0
+350 1 results
+true
+375 1 results
+0 results
+true
+400 1 results
+425 1 results
+false false
+interface 1 Dist
+450 1 results
+475 1 results
+43 1 results
+0 1 results
+32 1 results
+0 Add func(*main.Outer, int, int) int
+1 Get func(*main.Outer) int
+2 Name func(*main.Outer) string
+3 Set func(*main.Outer, int)
+3
+5 1 results
+8 1 results
+0 results
+9
+9 1 results
+309 1 results
+3
+9 1 results
+0 results
+77
+2
+0 results
+42 1 results
+2 41
+42 1 results
+212 1 results
+7 1 results
+9 1 results
+7 7 2 results

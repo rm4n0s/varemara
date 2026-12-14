@@ -9,6 +9,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -197,7 +198,7 @@ func Build(opts Options) (*Result, error) {
 		return res, nil
 	}
 	if freestanding && isNative {
-		return res, buildFreestanding(opts, pkgs, prog)
+		return res, buildFreestanding(opts, pkgs, prog, res)
 	}
 	if !withC {
 		if err := buildNative(opts, pkgs, prog, res); err != nil {
@@ -267,7 +268,15 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	assembled, err := writeAssembly(work, pkgs)
+	var extra []*asm.Object
+	if isNative {
+		// The call by the address of a function, which the C backend
+		// writes in C.
+		if extra, err = reflectCallObjects(opts.Loader.Std, prog, res); err != nil || res.Diags.Len() > 0 {
+			return res, err
+		}
+	}
+	assembled, err := writeAssembly(work, pkgs, extra...)
 	if err != nil {
 		return res, err
 	}

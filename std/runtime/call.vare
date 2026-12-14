@@ -1,0 +1,72 @@
+package runtime
+
+import "unsafe"
+
+// The call of a function by its address, for reflect.Value.Call (SPEC §16.4,
+// §24.6): the library puts the arguments of a call into a CallFrame, where
+// the calling convention of the backend wants them, and CallFunc makes the
+// call and takes the results. Natively that is a piece of assembly
+// (call_amd64.s); through C it is one small function for each signature
+// that the program has (internal/cgen, reflectcall.go).
+//
+// There is no reflection for a program (SPEC §5.1): only the standard
+// library can name what is declared in this file.
+
+// A CallFrame is the arguments and the result of one call. The arguments are
+// the words that the function is given after its context, in the order of
+// the calling convention (§16.4): the address for a result that is a struct
+// or an array when it is the only result of a function that cannot fail; the
+// second argument of the function, which is env for the code of a function
+// value and the data word of an interface for the function of a method; the
+// parameters, each a number (extended to a word), a pointer, or the address of
+// a struct or an array, which the function reads and does not change; and the
+// address for each result when there are several results or the function can
+// fail. A parameter of a type that has no bytes has no word.
+type CallFrame struct {
+	Fn      unsafe.Pointer // the code of the function
+	Shape   uintptr        // through C: the number of the signature, which the compiler gave to the description (ReflFunc.Shape, ReflMethod.Shape); natively not read
+	N       uintptr        // the number of words
+	Words   unsafe.Pointer // N words of 8 bytes: the arguments
+	Classes unsafe.Pointer // N bytes: CallInt or CallFloat for each word
+	Ret     uint64         // what the function returned in the register of an integer result: a number, a pointer, or the error of a function that can fail; only the bytes of its type count
+	RetF    uint64         // what it returned as a float: the bits of a float64, or in the lowest 32 bits those of a float32
+}
+
+// The classes of a word of a CallFrame: where the calling convention puts
+// it. A float64 is the 64 bits of its word, a float32 the lowest 32 bits.
+const (
+	CallInt   = 0 // an integer, a pointer, or the address of a struct or an array
+	CallFloat = 1 // a float
+)
+
+// CallMaxWords is the most words that CallFunc takes: the arguments that do
+// not fit the registers are put on the stack of the thread, which a call
+// with no end of them would fill.
+const CallMaxWords = 1 << 16
+
+// reflectCall is the call itself, in assembly: call_amd64.s natively, and a
+// function that the C backend writes for the signatures of the program
+// (internal/cgen). It makes the call fr.Fn with the context ctx and the
+// words of fr, and stores what the function returned into fr.Ret and
+// fr.RetF.
+//
+//vare:extern vr_reflect_call
+func reflectCall(ctx unsafe.Pointer, fr *CallFrame)
+
+// CallFunc makes the call that fr says, with the context of its caller: the
+// function that is called gets the same route, allocator and temporary
+// allocator. It does not check that the words fit the function: that is for
+// the library that made the frame. A function that fails returns its error in
+// fr.Ret, as the function itself does (CallError).
+func CallFunc(fr *CallFrame) {
+	reflectCall(unsafe.Pointer(currentContext()), fr)
+}
+
+// CallError returns the error that a function that can fail returned, as
+// CallFunc stored it in fr.Ret: nil for none. It is the one pointer that
+// the function gave, so whoever fails with it, or frees it, owns it.
+func CallError(fr *CallFrame) error {
+	var err error
+	*(*uint64)(unsafe.Pointer(&err)) = fr.Ret
+	return err
+}

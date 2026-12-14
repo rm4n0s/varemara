@@ -51,6 +51,16 @@ func reflected(t *runtime.Type) {
 	_, _, _ = r, f, g
 }
 
+// So is the call of a function by its address (SPEC §16.4, §24.6).
+func called() {
+	var fr runtime.CallFrame        // ERROR "runtime.CallFrame is for the standard library"
+	runtime.CallFunc(&fr)           // ERROR "runtime.CallFunc is for the standard library"
+	_ = runtime.CallError(&fr)      // ERROR "runtime.CallError is for the standard library"
+	_ = runtime.CallInt             // ERROR "runtime.CallInt is for the standard library"
+	_ = runtime.CallFloat           // ERROR "runtime.CallFloat is for the standard library"
+	_ = runtime.CallMaxWords        // ERROR "runtime.CallMaxWords is for the standard library"
+}
+
 func main() {
 	// The description of a type itself, and the rest of the package.
 	var t runtime.Type

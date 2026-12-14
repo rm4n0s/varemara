@@ -205,6 +205,7 @@ var stdOnly = map[string]bool{
 	"MapIter": true, "MapLen": true, "MapAllocator": true, "MapNext": true, "MapGet": true, "MapMake": true, "MapSet": true, "MapFree": true, "MapDelete": true, "MapClear": true, "MapCurrent": true,
 	"Refl": true, "ReflMethod": true, "ReflField": true, "ReflFunc": true, "ReflOf": true, "PtrOf": true, "MethodFunc": true, "AnyOf": true, "ItabOf": true,
 	"ReflComparable": true, "ReflVector": true, "ReflMask": true, "FuncVariadic": true, "FuncCant": true,
+	"CallFrame": true, "CallFunc": true, "CallError": true, "CallInt": true, "CallFloat": true, "CallMaxWords": true,
 }
 
 // errorParts has the names of the package runtime that only a package of

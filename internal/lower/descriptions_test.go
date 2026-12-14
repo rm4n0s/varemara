@@ -13,15 +13,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/testutil"
-	"github.com/rm4n0s/varemara/std"
 )
-
-// withProbes is the loader of a program that may import the packages of
-// testutil.ReflectProbes: the library of the compiler and those two.
-func withProbes() *build.Config {
-	return &build.Config{Std: testutil.WithFiles(std.FS, testutil.ReflectProbes)}
-}
 
 // A describer reads the descriptions of types out of a lowered program and
 // writes them as text, with the names of the fields of the runtime's
@@ -183,7 +175,7 @@ func compareText(t *testing.T, golden, got string) {
 // parameters and the results of function types, flags. The golden file
 // has been read.
 func TestDescriptions(t *testing.T) {
-	prog, _ := loadProgramIn(t, "../../testdata/descriptions/types", withProbes(), lower.Options{})
+	prog, _ := loadProgramIn(t, "../../testdata/descriptions/types", &build.Config{}, lower.Options{})
 	d := newDescriber(t, prog)
 	names := []string{
 		"main.Point", "*main.Point", "main.Named", "main.Number", "*main.Number",
@@ -213,7 +205,7 @@ func TestDescriptions(t *testing.T) {
 // and has no package reflect: they have no method, no tag and nothing of
 // what reflect reads (SPEC §24.6).
 func TestOneNumber(t *testing.T) {
-	prog, _ := loadProgramIn(t, "../../testdata/descriptions/one-number", withProbes(), lower.Options{})
+	prog, _ := loadProgramIn(t, "../../testdata/descriptions/one-number", &build.Config{}, lower.Options{})
 	d := newDescriber(t, prog)
 	var names []string
 	for _, g := range prog.Globals {
@@ -236,15 +228,14 @@ func TestOneNumber(t *testing.T) {
 	compareText(t, filepath.Join("../../testdata/descriptions/one-number", "want.txt"), got)
 }
 
-// TestReflectSizes builds four programs that differ only by what they
+// TestReflectSizes builds three programs that differ only by what they
 // import, with the native backend, and compares their sizes (SPEC §24.6): one
-// that has no package that reaches the functions which read what reflect
-// needs of a description, one that reaches them, one that imports the
-// package reflect, and one that asks for a method by a name, which keeps
-// every exported method of the types that the program puts into an
-// interface. Each prints the same.
+// that has no package that reads what reflect needs of a description, one
+// that imports the package reflect, and one that calls a method by a name,
+// which keeps every exported method of the types that the program puts into
+// an interface. Each prints the same.
 func TestReflectSizes(t *testing.T) {
-	names := []string{"plain", "read", "reflect", "call"}
+	names := []string{"plain", "reflect", "call"}
 	sizes := map[string]int64{}
 	var want string
 	for _, name := range names {
@@ -253,7 +244,7 @@ func TestReflectSizes(t *testing.T) {
 			Dir:     filepath.Join("../../testdata/descriptions", "size-"+name),
 			Output:  out,
 			Backend: build.BackendNative,
-			Loader:  *withProbes(),
+			Loader:  build.Config{},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -278,28 +269,32 @@ func TestReflectSizes(t *testing.T) {
 			t.Errorf("size-%s prints %q, size-plain %q", name, got, want)
 		}
 	}
-	t.Logf("sizes of the executables: plain %d, read %d, reflect %d, call %d", sizes["plain"], sizes["read"], sizes["reflect"], sizes["call"])
+	t.Logf("sizes of the executables: plain %d, reflect %d, call %d", sizes["plain"], sizes["reflect"], sizes["call"])
 	if sizes["reflect"] <= sizes["plain"] {
 		t.Errorf("the program that imports reflect is %d bytes, not more than the one that does not (%d)", sizes["reflect"], sizes["plain"])
 	}
-	if sizes["read"] <= sizes["plain"] {
-		t.Errorf("the program that reads what reflect needs is %d bytes, not more than the one that does not (%d)", sizes["read"], sizes["plain"])
-	}
-	if sizes["call"] <= sizes["read"] {
-		t.Errorf("the program that asks for a method by its name is %d bytes, not more than the one that does not (%d)", sizes["call"], sizes["read"])
+	if sizes["call"] <= sizes["reflect"] {
+		t.Errorf("the program that calls a method by its name is %d bytes, not more than the one that does not (%d)", sizes["call"], sizes["reflect"])
 	}
 }
 
 // TestDescriptionsWithoutFunctions loads the program of TestDescriptions
-// with a library whose probe/call only reads descriptions, as probe/read
-// does: the methods have their names and their types, and no function, and
-// the exported methods that nothing else uses are not in the program (SPEC
-// §24.6).
+// with a function ask that only reads the descriptions (types/ask-read.txt):
+// the methods have their names and their types, and no function, no type
+// without a receiver and no number of a signature, and the exported methods
+// that nothing else uses are not in the program (SPEC §24.6).
 func TestDescriptionsWithoutFunctions(t *testing.T) {
-	files := map[string]string{"probe/call/call.vare": testutil.ReflectProbes["probe/read/read.vare"]}
-	files["probe/call/call.vare"] = strings.Replace(files["probe/call/call.vare"], "package read", "package call", 1)
-	conf := &build.Config{Std: testutil.WithFiles(std.FS, files)}
-	prog, _ := loadProgramIn(t, "../../testdata/descriptions/types", conf, lower.Options{})
+	dir := t.TempDir()
+	for from, to := range map[string]string{"main.vare": "main.vare", "ask-read.txt": "ask.vare"} {
+		text, err := os.ReadFile(filepath.Join("../../testdata/descriptions/types", from))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, to), text, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog, _ := loadProgramIn(t, dir, &build.Config{}, lower.Options{})
 	d := newDescriber(t, prog)
 	for _, name := range []string{"main.Point", "*main.Point", "main.Top", "main.Pair[int,string]"} {
 		if !d.describe(name) {
@@ -310,8 +305,11 @@ func TestDescriptionsWithoutFunctions(t *testing.T) {
 	if !strings.Contains(got, "Name: \"Dist\"") || !strings.Contains(got, "Typ: &type \"func(main.Point, main.Point) float64\"") {
 		t.Errorf("the methods of main.Point are not there:\n%s", got)
 	}
-	if strings.Contains(got, "Func: func ") {
-		t.Errorf("a method has its function, and nothing asked for one:\n%s", got)
+	if strings.Contains(got, "Func: func ") || strings.Contains(got, "Sig: ") || strings.Contains(got, "Shape: ") {
+		t.Errorf("a method has its function, its signature or a number, and nothing asked for one:\n%s", got)
+	}
+	if len(prog.CallShapes) != 0 {
+		t.Errorf("the program has %d signatures to call", len(prog.CallShapes))
 	}
 	for _, f := range prog.Funcs {
 		for _, method := range []string{"main_Point_Dist", "main_Point_Move", "main_Top_Describe", "main_Pair__int__string_Swap"} {

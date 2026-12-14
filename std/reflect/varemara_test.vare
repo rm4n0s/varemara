@@ -1,5 +1,5 @@
 // Tests written for Varemara (step 40.2 and, from the section "Reading a
-// Value" on, step 40.3): the kinds that only Varemara has,
+// Value" on, step 40.3; calling, from the section "Calling" on, is step 40.5): the kinds that only Varemara has,
 // what a type is made of, the methods of a type, Implements, AssignableTo
 // and ConvertibleTo for what the language has, PointerTo, the memory that
 // the functions make, and a type as the key of a map. Go has no such file.
@@ -2027,5 +2027,543 @@ func TestSetMapIndexBigValues(t *testing.T) {
 	}
 	if temp.Live() != 0 || len(bs) != 20 || bs[19][19] != 19 || bs[3][19] != 3 {
 		t.Errorf("Append of big values: %d blocks of the scratch memory, %d elements", temp.Live(), len(bs))
+	}
+}
+
+
+// Calling (step 40.5, SPEC §16.4, §24.6): the memory of a call, a function that
+// fails, the context that the function is given, every kind of value as a
+// parameter and a result, methods of every kind of receiver, a call that
+// calls, and what is not there.
+
+type callWallet struct{ balance int }
+
+func (w *callWallet) Pay(n int) (int, string) cant Broke, Negative {
+	if n < 0 {
+		fail Negative("negative", n: n)
+	}
+	if n > w.balance {
+		fail Broke("broke", have: w.balance)
+	}
+	w.balance -= n
+	return w.balance, "paid"
+}
+
+func callTwo(a int, s string) (int, string) { return a * 2, s }
+func callNone()                              {}
+func callPtr(p *int) *int                    { return p }
+func callEmpty(e struct{}) struct{}          { return e }
+
+// callTouch takes a block from the context.allocator and one from context.temp
+// and gives both back.
+func callTouch(n int) int {
+	a, _ := make([]byte, n)
+	b, _ := make([]byte, n, context.temp)
+	free(a)
+	free(b, context.temp)
+	return n
+}
+
+// TestCallResultsAreBlocks: the results of a call are blocks of the allocator
+// that it is given (the slice, and each result that has bytes), and FreeResults
+// gives all of them back.
+func TestCallResultsAreBlocks(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	counting := mem.NewFailing(-1, a)
+	c := counting.Allocator()
+	V := reflect.ValueOf
+	n := 5
+	cases := []struct {
+		name   string
+		f      any
+		in     []reflect.Value
+		blocks int
+	}{
+		{"two results", callTwo, []reflect.Value{V(3), V("x")}, 3},
+		{"no result", callNone, nil, 0},
+		{"a pointer", callPtr, []reflect.Value{V(&n)}, 2},
+		{"no bytes", callEmpty, []reflect.Value{V(struct{}{})}, 1},
+	}
+	for _, tc := range cases {
+		before := counting.Allocations()
+		out, err := V(tc.f).Call(tc.in, c)
+		if err != nil {
+			t.Fatalf("%s: %s", tc.name, err.Route())
+		}
+		if got := counting.Allocations() - before; got != tc.blocks {
+			t.Errorf("%s: Call made %d blocks, want %d", tc.name, got, tc.blocks)
+		}
+		reflect.FreeResults(out, c)
+		if tracking.Live() != 0 {
+			t.Errorf("%s: FreeResults left %d blocks", tc.name, tracking.Live())
+		}
+	}
+}
+
+// TestCallFailureLeaksNothing: a function that fails gives its error to Call,
+// which gives back what it made; the program frees the error.
+func TestCallFailureLeaksNothing(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	context.allocator = a
+	temp := mem.NewTracking(mem.Heap(), false)
+	defer temp.Destroy()
+	defer temp.FreeAll() // the text of the routes that the test asks for
+	context.temp = temp.Allocator()
+
+	w := &callWallet{10}
+	pay := reflect.ValueOf(w).MethodByName("Pay")
+	if pay.Kind() != reflect.CantFunc {
+		t.Fatalf("the kind of Pay is %v", pay.Kind())
+	}
+	for _, n := range []int{3, 50, -1, 2} {
+		before := temp.Live()
+		out, err := pay.Call([]reflect.Value{reflect.ValueOf(n)}, a)
+		scratchLeft := temp.Live() - before // the route that is asked later is written in context.temp too
+		switch {
+		case n == 50 || n == -1:
+			if err == nil || out != nil {
+				t.Fatalf("Pay(%d): err %v, %d results", n, err == nil, len(out))
+			}
+			if n == 50 && !err.HasRoute(callWallet.Pay.Broke) || n == -1 && !err.HasRoute(callWallet.Pay.Negative) {
+				t.Errorf("Pay(%d): the route is %s", n, err.Route())
+			}
+			if !strings.Contains(string(err.Route(context.temp)), "Value.Call->callWallet.Pay") {
+				t.Errorf("Pay(%d): Call is not on the route %s", n, err.Route())
+			}
+			free(err)
+		default:
+			if err != nil || len(out) != 2 || out[1].String() != "paid" {
+				t.Fatalf("Pay(%d) failed", n)
+			}
+			reflect.FreeResults(out, a)
+		}
+		if tracking.Live() != 0 {
+			t.Errorf("Pay(%d): %d blocks left", n, tracking.Live())
+		}
+		if scratchLeft != 0 {
+			t.Errorf("Pay(%d): %d blocks of the scratch memory left", n, scratchLeft)
+		}
+	}
+	if w.balance != 5 {
+		t.Errorf("the balance is %d, want 5", w.balance)
+	}
+}
+
+// TestCallScratchIsGivenBack: a call that has many words, an interface, a
+// variadic function and a struct that lies where it should not take scratch
+// memory, and give it back.
+func TestCallScratchIsGivenBack(t *testing.T) {
+	temp := mem.NewTracking(mem.Heap(), false)
+	defer temp.Destroy()
+	defer temp.FreeAll()
+	context.temp = temp.Allocator()
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+
+	many := func(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19 int, w interface{ String() string }, xs ...int) int {
+		return a0 + a19 + len(xs) + len(w.String())
+	}
+	V := reflect.ValueOf
+	in, _ := make([]reflect.Value, 24, context.temp)
+	var nums [20]int // ValueOf of a variable of a loop looks at one hidden variable
+	for i := range nums {
+		nums[i] = i
+		in[i] = V(&nums[i]).Elem()
+	}
+	in[20], in[21], in[22], in[23] = V(Celsius(1)), V(1), V(2), V(3)
+	before := temp.Live()
+	out, err := V(many).Call(in, a)
+	left := temp.Live() - before
+	if err != nil || out[0].Int() != 19+3+7 {
+		t.Fatalf("many: %v %d", err == nil, out[0].Int())
+	}
+	reflect.FreeResults(out, a)
+	slice, _ := make([]reflect.Value, 22, context.temp)
+	copy(slice, in[:21])
+	slice[21] = V([]int{1, 2, 3, 4})
+	before = temp.Live()
+	out, err = V(many).CallSlice(slice, a)
+	left += temp.Live() - before
+	if err != nil || out[0].Int() != 19+4+7 {
+		t.Fatalf("many, CallSlice: %v", err == nil)
+	}
+	reflect.FreeResults(out, a)
+	if left != 0 || tracking.Live() != 0 {
+		t.Errorf("%d blocks of the scratch memory and %d of the results are left", left, tracking.Live())
+	}
+}
+
+// callPacked has a struct that does not lie at a multiple of its alignment.
+//
+//vare:packed
+type callPacked struct {
+	flag byte
+	At   callPair
+	last byte
+}
+
+type callPair struct{ A, B int }
+
+func (p callPair) Sum() int { return p.A + p.B }
+
+func callSum(p callPair, q *callPair) int { return p.A + p.B + q.A }
+
+// TestCallMisalignedValue: the address of a struct in a packed struct is no
+// multiple of its alignment, and the function that is called reads it where a
+// function does: the struct is copied first (SPEC §5). The sanitizer variants
+// of the test look for the read that is not aligned.
+func TestCallMisalignedValue(t *testing.T) {
+	context.allocator = context.temp
+	pk := callPacked{1, callPair{3, 4}, 2}
+	v := reflect.ValueOf(&pk).Elem()
+	at := v.Field(1)
+	if unsafe.Offsetof(pk.At)%8 == 0 {
+		t.Fatalf("the field is aligned")
+	}
+	out, err := reflect.ValueOf(callSum).Call([]reflect.Value{at, reflect.ValueOf(&callPair{10, 0})})
+	if err != nil || out[0].Int() != 17 {
+		t.Errorf("callSum of a misaligned struct: %v", err == nil)
+	}
+	out, err = at.MethodByName("Sum").Call(nil)
+	if err != nil || out[0].Int() != 7 {
+		t.Errorf("Sum of a misaligned receiver: %v", err == nil)
+	}
+	reflect.FreeResults(out)
+}
+
+// TestCallContext: the function that is called has the context of the caller
+// of Call: its allocator and its temporary allocator.
+func TestCallContext(t *testing.T) {
+	counting := mem.NewFailing(-1)
+	temp := mem.NewFailing(-1)
+	saved, savedTemp := context.allocator, context.temp
+	context.allocator, context.temp = counting.Allocator(), temp.Allocator()
+	out, err := reflect.ValueOf(callTouch).Call([]reflect.Value{reflect.ValueOf(16)}, saved)
+	context.allocator, context.temp = saved, savedTemp
+	if err != nil || out[0].Int() != 16 {
+		t.Fatalf("callTouch failed")
+	}
+	if counting.Allocations() != 1 || temp.Allocations() != 1 {
+		t.Errorf("the function made %d blocks of context.allocator and %d of context.temp, want 1 and 1", counting.Allocations(), temp.Allocations())
+	}
+	reflect.FreeResults(out, saved)
+}
+
+type callNamed interface{ Name() string }
+
+type callLabel string
+
+func (l callLabel) Name() string { return string(l) }
+
+type callRefs struct {
+	M map[string]int
+	F func(int) int
+	P *int
+	U unsafe.Pointer
+	E error
+}
+
+func callKinds(b bool, u uintptr, p unsafe.Pointer, m map[string]int, f func(int) int, e error, n callNamed, c complex64) (bool, uintptr, unsafe.Pointer, map[string]int, func(int) int, bool, string, complex64) {
+	return !b, u + 1, p, m, f, e == nil, n.Name(), c * 2
+}
+
+func callDouble(n int) int { return n * 2 }
+
+var callTheLabel callLabel = "lab"
+
+func callGives() (func(int) int, callNamed, error) { return callDouble, &callTheLabel, nil }
+
+// TestCallKinds: a truth value, a uintptr, an unsafe.Pointer, a map, a
+// function value, a nil error and an interface go in, and come out.
+func TestCallKinds(t *testing.T) {
+	context.allocator = context.temp
+	V := reflect.ValueOf
+	x := 7
+	m := map[string]int{"k": 1}
+	var nilErr error
+	var nm callNamed = callLabel("n")
+	out, err := V(callKinds).Call([]reflect.Value{V(true), V(uintptr(41)), V(unsafe.Pointer(&x)), V(m), V(callDouble),
+		reflect.Zero(reflect.TypeOf(&nilErr).Elem()), V(&nm).Elem(), V(complex64(1 + 2i))})
+	if err != nil || len(out) != 8 {
+		t.Fatalf("callKinds: %v", err == nil)
+	}
+	if out[0].Bool() || out[1].Uint() != 42 || out[2].UnsafePointer() != unsafe.Pointer(&x) || out[3].Len() != 1 || !out[5].Bool() || out[6].String() != "n" || out[7].Complex() != 2+4i {
+		t.Errorf("callKinds gave %v %v %v %v %v %v", out[0].Bool(), out[1].Uint(), out[2].UnsafePointer() == unsafe.Pointer(&x), out[3].Len(), out[6].String(), out[7].Complex())
+	}
+	if out[3].MapIndex(V("k")).Int() != 1 {
+		t.Errorf("the map that came back is not the map that went in")
+	}
+	// The function that came back is called.
+	out2, err := out[4].Call([]reflect.Value{V(21)})
+	if err != nil || out2[0].Int() != 42 {
+		t.Errorf("the function that came back")
+	}
+	// A function that returns a function, an interface and a nil error.
+	out, err = V(callGives).Call(nil)
+	if err != nil || len(out) != 3 || out[0].Kind() != reflect.Func || out[1].Kind() != reflect.Interface || out[1].Elem().Type() != reflect.TypeOf(&callTheLabel) || !out[2].IsNil() {
+		t.Errorf("callGives: %v", err == nil)
+	}
+}
+
+// Methods of every kind of receiver: the data word of an interface is the value
+// itself when it is one pointer, and the address of the value otherwise.
+type callMap map[string]int
+
+func (m callMap) Total() int {
+	n := 0
+	for _, v := range m {
+		n += v
+	}
+	return n
+}
+
+type callSlice []int
+
+func (s callSlice) Len() int { return len(s) }
+
+type callFloat float64
+
+func (f callFloat) Double() callFloat { return f * 2 }
+
+type callBool bool
+
+func (b callBool) Not() callBool { return !b }
+
+type callString string
+
+func (s callString) Size() int { return len(s) }
+
+type callFunc func(int) int
+
+func (f callFunc) Apply(n int) int { return f(n) }
+
+type callOne struct{ p *int }
+
+func (o callOne) Get() int { return *o.p }
+
+type callBig struct{ A, B, C, D int }
+
+func (b callBig) Sum() int { return b.A + b.B + b.C + b.D }
+
+func (b *callBig) Bump() { b.A++ }
+
+func TestMethodsOfEveryReceiver(t *testing.T) {
+	context.allocator = context.temp
+	V := reflect.ValueOf
+	one := 9
+	cm := callMap{"a": 1, "b": 2}
+	cs := callSlice{1, 2, 3}
+	cb := callBig{1, 2, 3, 4}
+	cases := []struct {
+		name string
+		v    reflect.Value
+		m    string
+		in   []reflect.Value
+		want float64
+	}{
+		{"map", V(cm), "Total", nil, 3},
+		{"pointer to map", V(&cm), "Total", nil, 3},
+		{"slice", V(cs), "Len", nil, 3},
+		{"pointer to slice", V(&cs), "Len", nil, 3},
+		{"float", V(callFloat(1.5)), "Double", nil, 3},
+		{"bool", V(callBool(true)), "Not", nil, 0},
+		{"string", V(callString("four")), "Size", nil, 4},
+		{"func", V(callFunc(callDouble)), "Apply", []reflect.Value{V(8)}, 16},
+		{"one pointer", V(callOne{&one}), "Get", nil, 9},
+		{"big", V(cb), "Sum", nil, 10},
+		{"pointer to big", V(&cb), "Sum", nil, 10},
+	}
+	for _, tc := range cases {
+		// Curried, and not: the receiver is the first argument of the function of the type.
+		out, err := tc.v.MethodByName(tc.m).Call(tc.in)
+		if err != nil || len(out) != 1 {
+			t.Errorf("%s: Call failed", tc.name)
+			continue
+		}
+		got := 0.0
+		switch out[0].Kind() {
+		case reflect.Int:
+			got = float64(out[0].Int())
+		case reflect.Float64:
+			got = out[0].Float()
+		case reflect.Bool:
+			if out[0].Bool() {
+				got = 1
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s.%s gave %v, want %v", tc.name, tc.m, got, tc.want)
+		}
+		m, _ := tc.v.Type().MethodByName(tc.m)
+		args, _ := make([]reflect.Value, 1+len(tc.in), context.temp)
+		args[0] = tc.v
+		copy(args[1:], tc.in)
+		out, err = m.Func.Call(args)
+		if err != nil || len(out) != 1 || out[0].Kind() != reflect.Kind(out[0].Kind()) {
+			t.Errorf("%s: Func.Call failed", tc.name)
+		}
+	}
+	// A pointer receiver changes the variable.
+	_, _ = reflect.ValueOf(&cb).MethodByName("Bump").Call(nil)
+	if cb.A != 2 {
+		t.Errorf("Bump of a pointer to a struct: %d", cb.A)
+	}
+	// A pointer receiver is not a method of the value: it is not there.
+	if reflect.ValueOf(cb).MethodByName("Bump").IsValid() || reflect.TypeOf(cb).NumMethod() != 1 || reflect.TypeOf(&cb).NumMethod() != 2 {
+		t.Errorf("the methods of callBig and *callBig")
+	}
+}
+
+// callCaller calls another function through reflect, which calls it again.
+func callWalk(n int) int {
+	if n == 0 {
+		return 0
+	}
+	out, err := reflect.ValueOf(callWalk).Call([]reflect.Value{reflect.ValueOf(n - 1)})
+	if err != nil {
+		return -1000
+	}
+	r := int(out[0].Int()) + 1
+	reflect.FreeResults(out)
+	return r
+}
+
+// TestCallCallsCall: a function that is called through reflect calls through
+// reflect, and Call itself is called through reflect, with an error on the
+// way up that nothing changes.
+func TestCallCallsCall(t *testing.T) {
+	if got := callWalk(300); got != 300 {
+		t.Errorf("callWalk(300) = %d", got)
+	}
+	V := reflect.ValueOf
+	// Value.Call, called by Value.Call: its arguments are a slice of Values and
+	// the allocator of the results; its results are a slice of Values.
+	inner := V(callTwo)
+	in := []reflect.Value{V(21), V("s")}
+	call := V(inner).MethodByName("Call")
+	if !call.IsValid() || call.Kind() != reflect.CantFunc {
+		t.Fatalf("Value.Call as a method: %v", call.IsValid())
+	}
+	alloc := context.allocator
+	out, err := call.Call([]reflect.Value{V(in), V(&alloc).Elem()})
+	if err != nil || len(out) != 1 || out[0].Kind() != reflect.Slice || out[0].Len() != 2 {
+		t.Fatalf("Call through Call: %v", err == nil)
+	}
+	results := out[0].Interface(context.temp).([]reflect.Value)
+	if results[0].Int() != 42 || results[1].String() != "s" {
+		t.Errorf("the results of the call that was called: %d %q", results[0].Int(), results[1].String())
+	}
+	reflect.FreeResults(results)
+	reflect.FreeResults(out)
+
+	// The failure of the function that is called by the call that is called.
+	w := &callWallet{1}
+	pay := V(w).MethodByName("Pay")
+	out, err = V(pay).MethodByName("Call").Call([]reflect.Value{V([]reflect.Value{V(5)}), V(&alloc).Elem()})
+	if err == nil || out != nil {
+		t.Fatalf("Pay through Call through Call: %v", err == nil)
+	}
+	if !err.HasRoute(callWallet.Pay.Broke) {
+		t.Errorf("the route is %s", err.Route())
+	}
+	free(err)
+}
+
+type callIface interface {
+	One() int
+	Two(x int) string
+}
+
+type callImpl struct{}
+
+func (callImpl) One() int         { return 1 }
+func (callImpl) Two(x int) string { return "two" }
+
+// TestMethodsOfAnInterface: the type of an interface has its methods, with
+// no function; the value of an interface has those of the value inside it.
+func TestMethodsOfAnInterface(t *testing.T) {
+	context.allocator = context.temp
+	var i callIface = callImpl{}
+	it := reflect.TypeOf(&i).Elem()
+	if it.NumMethod() != 2 || it.Method(0).Name != "One" || it.Method(1).Name != "Two" {
+		t.Fatalf("the methods of the interface type")
+	}
+	if it.Method(1).Func.IsValid() || it.Method(1).Type.String() != "func(int) string" {
+		t.Errorf("the method of an interface type: %v %v", it.Method(1).Func.IsValid(), it.Method(1).Type)
+	}
+	v := reflect.ValueOf(&i).Elem()
+	if v.NumMethod() != 2 {
+		t.Errorf("NumMethod of the value of an interface is %d", v.NumMethod())
+	}
+	out, err := v.Method(1).Call([]reflect.Value{reflect.ValueOf(1)})
+	if err != nil || out[0].String() != "two" {
+		t.Errorf("Two: %v", err == nil)
+	}
+	if v.Method(1).Type() != reflect.TypeOf(func(int) string { return "" }) {
+		t.Errorf("the type of the method of an interface value: %v", v.Method(1).Type())
+	}
+	// The value of a method has no methods, and is not a method itself.
+	m := v.MethodByName("One")
+	if m.NumMethod() != 0 || m.MethodByName("One").IsValid() {
+		t.Errorf("a method has methods")
+	}
+}
+
+// TestMethodValueIsNotInterface: the program has no function that closes over a
+// receiver, so what Method gives has Pointer, Type and Kind, but no
+// interface: the panic is a program under testdata/run (40.5-interface-of-method).
+func TestMethodValuePointer(t *testing.T) {
+	v := reflect.ValueOf(callBig{})
+	m1, m2 := v.Method(0), reflect.ValueOf(callBig{A: 1}).Method(0)
+	if m1.Pointer() == 0 || m1.Pointer() != m2.Pointer() || m1.IsNil() || m1.IsZero() || m1.Kind() != reflect.Func {
+		t.Errorf("the code of a method value: %v %v", m1.Pointer(), m2.Pointer())
+	}
+	typ := reflect.TypeOf(callBig{})
+	if typ.Method(0).Func.Pointer() != m1.Pointer() || typ.Method(0).Func.IsNil() {
+		t.Errorf("the function of the method and the method value have other code")
+	}
+	if reflect.DeepEqual(m1, m2) {
+		t.Errorf("two method values are deeply equal")
+	}
+}
+
+type callVariadic struct{}
+
+func (callVariadic) Join(sep string, parts ...string) int {
+	n := 0
+	for _, p := range parts {
+		n += len(p) + len(sep)
+	}
+	return n
+}
+
+func TestCallVariadicMethod(t *testing.T) {
+	context.allocator = context.temp
+	V := reflect.ValueOf
+	m := V(callVariadic{}).MethodByName("Join")
+	if !m.Type().IsVariadic() || m.Type().NumIn() != 2 {
+		t.Fatalf("the type of Join: %v", m.Type())
+	}
+	for _, tc := range []struct {
+		in   []reflect.Value
+		want int64
+	}{
+		{[]reflect.Value{V("-")}, 0},
+		{[]reflect.Value{V("-"), V("ab")}, 3},
+		{[]reflect.Value{V("-"), V("ab"), V("c"), V("")}, 3 + 2 + 1},
+	} {
+		out, err := m.Call(tc.in)
+		if err != nil || out[0].Int() != tc.want {
+			t.Errorf("Join(%d arguments): %v", len(tc.in), err == nil)
+		}
+	}
+	out, err := m.CallSlice([]reflect.Value{V("+"), V([]string{"x", "yz"})})
+	if err != nil || out[0].Int() != 5 {
+		t.Errorf("Join, CallSlice: %v", err == nil)
 	}
 }

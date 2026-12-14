@@ -1,0 +1,161 @@
+// More arguments than the registers have, and more results than one
+// (step 40.5, SPEC §16.4, §24.6): a function of ninety-six parameters of ten
+// kinds (numbers of several widths, floats, strings, structs, an array, a complex number, a
+// truth value), whose first six integers and eight floats go to registers
+// and the rest to the stack, and one of twenty results, all of which are
+// written through pointers. The function is generated: it adds what it is given.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Pt struct{ X, Y int }
+
+func wide(a0 int, f1 float64, s2 string, p3 Pt, i4 int8, g5 float32, u6 uint16, b7 bool, r8 [3]int, c9 complex128, a10 int, f11 float64, s12 string, p13 Pt, i14 int8, g15 float32, u16 uint16, b17 bool, r18 [3]int, c19 complex128, a20 int, f21 float64, s22 string, p23 Pt, i24 int8, g25 float32, u26 uint16, b27 bool, r28 [3]int, c29 complex128, a30 int, f31 float64, s32 string, p33 Pt, i34 int8, g35 float32, u36 uint16, b37 bool, r38 [3]int, c39 complex128, a40 int, f41 float64, s42 string, p43 Pt, i44 int8, g45 float32, u46 uint16, b47 bool, r48 [3]int, c49 complex128, a50 int, f51 float64, s52 string, p53 Pt, i54 int8, g55 float32, u56 uint16, b57 bool, r58 [3]int, c59 complex128, a60 int, f61 float64, s62 string, p63 Pt, i64 int8, g65 float32, u66 uint16, b67 bool, r68 [3]int, c69 complex128, a70 int, f71 float64, s72 string, p73 Pt, i74 int8, g75 float32, u76 uint16, b77 bool, r78 [3]int, c79 complex128, a80 int, f81 float64, s82 string, p83 Pt, i84 int8, g85 float32, u86 uint16, b87 bool, r88 [3]int, c89 complex128, a90 int, f91 float64, s92 string, p93 Pt, i94 int8, g95 float32) (n int, x float64) {
+	n += a0
+	x += f1
+	n += len(s2)
+	n += p3.X * p3.Y
+	n += int(i4)
+	x += float64(g5)
+	n += int(u6)
+	if b7 {
+		n++
+	}
+	n += r8[0] + r8[2]
+	x += real(c9) + imag(c9)
+	n += a10
+	x += f11
+	n += len(s12)
+	n += p13.X * p13.Y
+	n += int(i14)
+	x += float64(g15)
+	n += int(u16)
+	if b17 {
+		n++
+	}
+	n += r18[0] + r18[2]
+	x += real(c19) + imag(c19)
+	n += a20
+	x += f21
+	n += len(s22)
+	n += p23.X * p23.Y
+	n += int(i24)
+	x += float64(g25)
+	n += int(u26)
+	if b27 {
+		n++
+	}
+	n += r28[0] + r28[2]
+	x += real(c29) + imag(c29)
+	n += a30
+	x += f31
+	n += len(s32)
+	n += p33.X * p33.Y
+	n += int(i34)
+	x += float64(g35)
+	n += int(u36)
+	if b37 {
+		n++
+	}
+	n += r38[0] + r38[2]
+	x += real(c39) + imag(c39)
+	n += a40
+	x += f41
+	n += len(s42)
+	n += p43.X * p43.Y
+	n += int(i44)
+	x += float64(g45)
+	n += int(u46)
+	if b47 {
+		n++
+	}
+	n += r48[0] + r48[2]
+	x += real(c49) + imag(c49)
+	n += a50
+	x += f51
+	n += len(s52)
+	n += p53.X * p53.Y
+	n += int(i54)
+	x += float64(g55)
+	n += int(u56)
+	if b57 {
+		n++
+	}
+	n += r58[0] + r58[2]
+	x += real(c59) + imag(c59)
+	n += a60
+	x += f61
+	n += len(s62)
+	n += p63.X * p63.Y
+	n += int(i64)
+	x += float64(g65)
+	n += int(u66)
+	if b67 {
+		n++
+	}
+	n += r68[0] + r68[2]
+	x += real(c69) + imag(c69)
+	n += a70
+	x += f71
+	n += len(s72)
+	n += p73.X * p73.Y
+	n += int(i74)
+	x += float64(g75)
+	n += int(u76)
+	if b77 {
+		n++
+	}
+	n += r78[0] + r78[2]
+	x += real(c79) + imag(c79)
+	n += a80
+	x += f81
+	n += len(s82)
+	n += p83.X * p83.Y
+	n += int(i84)
+	x += float64(g85)
+	n += int(u86)
+	if b87 {
+		n++
+	}
+	n += r88[0] + r88[2]
+	x += real(c89) + imag(c89)
+	n += a90
+	x += f91
+	n += len(s92)
+	n += p93.X * p93.Y
+	n += int(i94)
+	x += float64(g95)
+	return
+}
+
+func results(n int, x float64) (int, float64, string, Pt, int8, int, float64, string, Pt, int8, int, float64, string, Pt, int8, int, float64, string, Pt, int8) {
+	return n+0, x+1, "r2", Pt{n, 3}, int8(4), n+5, x+6, "r7", Pt{n, 8}, int8(9), n+10, x+11, "r12", Pt{n, 13}, int8(14), n+15, x+16, "r17", Pt{n, 18}, int8(19)
+}
+
+func main() {
+	V := reflect.ValueOf
+	out, err := V(wide).Call([]reflect.Value{V(0), V(1.5), V("s2"), V(Pt{3, 4}), V(int8(4)), V(float32(5)/4), V(uint16(6)), V(7%2 == 0), V([3]int{8, 1, 2}), V(complex(9, 1)), V(10), V(11.5), V("s12"), V(Pt{13, 14}), V(int8(14)), V(float32(15)/4), V(uint16(16)), V(17%2 == 0), V([3]int{18, 1, 2}), V(complex(19, 1)), V(20), V(21.5), V("s22"), V(Pt{23, 24}), V(int8(24)), V(float32(25)/4), V(uint16(26)), V(27%2 == 0), V([3]int{28, 1, 2}), V(complex(29, 1)), V(30), V(31.5), V("s32"), V(Pt{33, 34}), V(int8(34)), V(float32(35)/4), V(uint16(36)), V(37%2 == 0), V([3]int{38, 1, 2}), V(complex(39, 1)), V(40), V(41.5), V("s42"), V(Pt{43, 44}), V(int8(44)), V(float32(45)/4), V(uint16(46)), V(47%2 == 0), V([3]int{48, 1, 2}), V(complex(49, 1)), V(50), V(51.5), V("s52"), V(Pt{53, 54}), V(int8(54)), V(float32(55)/4), V(uint16(56)), V(57%2 == 0), V([3]int{58, 1, 2}), V(complex(59, 1)), V(60), V(61.5), V("s62"), V(Pt{63, 64}), V(int8(64)), V(float32(65)/4), V(uint16(66)), V(67%2 == 0), V([3]int{68, 1, 2}), V(complex(69, 1)), V(70), V(71.5), V("s72"), V(Pt{73, 74}), V(int8(74)), V(float32(75)/4), V(uint16(76)), V(77%2 == 0), V([3]int{78, 1, 2}), V(complex(79, 1)), V(80), V(81.5), V("s82"), V(Pt{83, 84}), V(int8(84)), V(float32(85)/4), V(uint16(86)), V(87%2 == 0), V([3]int{88, 1, 2}), V(complex(89, 1)), V(90), V(91.5), V("s92"), V(Pt{93, 94}), V(int8(94)), V(float32(95)/4)})
+	fmt.Println(err == nil, len(out), out[0].Int(), out[1].Float())
+	fmt.Println(out[0].Int() == func() int64 { n, _ := wide(0, 1.5, "s2", Pt{3, 4}, int8(4), float32(5)/4, uint16(6), 7%2 == 0, [3]int{8, 1, 2}, complex(9, 1), 10, 11.5, "s12", Pt{13, 14}, int8(14), float32(15)/4, uint16(16), 17%2 == 0, [3]int{18, 1, 2}, complex(19, 1), 20, 21.5, "s22", Pt{23, 24}, int8(24), float32(25)/4, uint16(26), 27%2 == 0, [3]int{28, 1, 2}, complex(29, 1), 30, 31.5, "s32", Pt{33, 34}, int8(34), float32(35)/4, uint16(36), 37%2 == 0, [3]int{38, 1, 2}, complex(39, 1), 40, 41.5, "s42", Pt{43, 44}, int8(44), float32(45)/4, uint16(46), 47%2 == 0, [3]int{48, 1, 2}, complex(49, 1), 50, 51.5, "s52", Pt{53, 54}, int8(54), float32(55)/4, uint16(56), 57%2 == 0, [3]int{58, 1, 2}, complex(59, 1), 60, 61.5, "s62", Pt{63, 64}, int8(64), float32(65)/4, uint16(66), 67%2 == 0, [3]int{68, 1, 2}, complex(69, 1), 70, 71.5, "s72", Pt{73, 74}, int8(74), float32(75)/4, uint16(76), 77%2 == 0, [3]int{78, 1, 2}, complex(79, 1), 80, 81.5, "s82", Pt{83, 84}, int8(84), float32(85)/4, uint16(86), 87%2 == 0, [3]int{88, 1, 2}, complex(89, 1), 90, 91.5, "s92", Pt{93, 94}, int8(94), float32(95)/4); return int64(n) }())
+	reflect.FreeResults(out)
+
+	out, err = V(results).Call([]reflect.Value{V(1000), V(0.25)})
+	fmt.Println(err == nil, len(out))
+	for _, v := range out {
+		switch v.Kind() {
+		case reflect.Int, reflect.Int8:
+			fmt.Print(v.Int(), " ")
+		case reflect.Float64:
+			fmt.Print(v.Float(), " ")
+		case reflect.String:
+			fmt.Print(v.String(), " ")
+		case reflect.Struct:
+			fmt.Print(v.Field(0).Int(), ",", v.Field(1).Int(), " ")
+		}
+	}
+	fmt.Println()
+	reflect.FreeResults(out)
+}

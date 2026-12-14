@@ -237,6 +237,9 @@ func (g *generator) collect() {
 		g.visitType(v.Type)
 		g.addresses(v.Init)
 	}
+	for _, t := range g.prog.CallShapes {
+		g.visitType(t)
+	}
 	for _, f := range g.prog.Funcs {
 		g.visitType(f.Result)
 		for _, p := range f.Params {
@@ -509,6 +512,11 @@ func (g *generator) file() {
 	for _, f := range g.prog.Funcs {
 		if g.defines(f) {
 			g.function(f)
+		}
+	}
+	for _, f := range g.prog.Funcs {
+		if f.Extern == lower.ReflectCallExtern && g.part != Crypto {
+			g.reflectCall(f)
 		}
 	}
 	if g.main {

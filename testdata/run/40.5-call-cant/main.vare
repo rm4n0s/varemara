@@ -1,0 +1,123 @@
+// A function that can fail, called through reflect (step 40.5, SPEC §9.1,
+// §24.6): its error is the error of Call, untouched, with the route that it
+// has: the function that called Call, Call, the function, and its tag. A call
+// that fails makes no result, and a call that does not has them. The error is
+// freed by the program as any other, and nothing is left (the sanitizers of
+// the test and the leak check of `varemara test` see to that).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Account struct{ balance int }
+
+func (a *Account) Withdraw(n int) (int, string) cant NotEnough, Negative {
+	if n < 0 {
+		fail Negative("negative amount", amount: n)
+	}
+	if n > a.balance {
+		fail NotEnough("not enough", have: a.balance, want: n)
+	}
+	a.balance -= n
+	return a.balance, "paid"
+}
+
+func (a Account) Check() cant Frozen {
+	if a.balance == 0 {
+		fail Frozen("frozen")
+	}
+}
+
+func half(x float64) float64 cant Odd {
+	if x == 1 {
+		fail Odd("one")
+	}
+	return x / 2
+}
+
+func name(s string) string cant Empty {
+	if len(s) == 0 {
+		fail Empty("empty")
+	}
+	return s
+}
+
+func mid(f reflect.Value, n float64) (float64, error) {
+	out, err := f.Call([]reflect.Value{reflect.ValueOf(n)})
+	if err != nil {
+		return 0, err
+	}
+	defer reflect.FreeResults(out)
+	return out[0].Float(), nil
+}
+
+func main() {
+	acc := &Account{100}
+	w := reflect.ValueOf(acc).MethodByName("Withdraw")
+	fmt.Println(w.Kind(), w.Type())
+
+	// It works.
+	out, err := w.Call([]reflect.Value{reflect.ValueOf(30)})
+	fmt.Println(err == nil, len(out), out[0].Int(), out[1].String(), acc.balance)
+	reflect.FreeResults(out)
+
+	// It fails: the error is the error of Call.
+	out, err = w.Call([]reflect.Value{reflect.ValueOf(500)})
+	fmt.Println(err != nil, len(out), acc.balance)
+	if err != nil {
+		fmt.Println(err.Route())
+		fmt.Println(err.HasRoute(Account.Withdraw.NotEnough), err.Tag == Account.Withdraw.NotEnough, err.Message)
+		have, _ := err.Int("have")
+		want, _ := err.Int("want")
+		fmt.Println(have, want)
+		free(err)
+	}
+	out, err = w.Call([]reflect.Value{reflect.ValueOf(-1)})
+	if err != nil {
+		fmt.Println(err.HasRoute(Account.Withdraw.Negative), err.Tag == Account.Withdraw.Negative)
+		free(err)
+	}
+
+	// A function that can fail and has no result, a float, a string.
+	out, err = reflect.ValueOf(*acc).MethodByName("Check").Call(nil)
+	fmt.Println(err == nil, len(out))
+	zero := Account{}
+	out, err = reflect.ValueOf(zero).MethodByName("Check").Call(nil)
+	fmt.Println(err != nil, len(out))
+	if err != nil {
+		fmt.Println(err.HasRoute(Account.Check.Frozen))
+		free(err)
+	}
+	h := reflect.ValueOf(half)
+	for _, x := range []float64{8, 1, 3} {
+		out, err = h.Call([]reflect.Value{reflect.ValueOf(x)})
+		if err != nil {
+			fmt.Println("half", x, "failed", err.HasRoute(half.Odd))
+			free(err)
+			continue
+		}
+		fmt.Println("half", x, out[0].Float())
+		reflect.FreeResults(out)
+	}
+	n := reflect.ValueOf(name)
+	for _, s := range []string{"x", ""} {
+		out, err = n.Call([]reflect.Value{reflect.ValueOf(s)})
+		if err != nil {
+			fmt.Println("name failed", err.Route())
+			free(err)
+			continue
+		}
+		fmt.Println("name", out[0].String())
+		reflect.FreeResults(out)
+	}
+
+	// Through one more function of the program: the error goes up untouched.
+	v, err := mid(reflect.ValueOf(half), 1)
+	fmt.Println(v, err != nil)
+	if err != nil {
+		fmt.Println(err.Route())
+		free(err)
+	}
+}

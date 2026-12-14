@@ -1,0 +1,39 @@
+2 results
+0:int64 15
+1:uint64 9223372040854836021
+2 results
+0:float64 3.375
+1:float32 3.75
+1 results
+0:float64 43
+2 results
+0:string e
+1:int 6
+3 results
+0:main.Pt {2 1}
+1:main.Big {[5 0 0 0 0 0 0 0 0 105] changed}
+2:main.Mixed {1 2.5 4}
+1 results
+0:main.Big {[0 3 6 9 12 15 18 21 24 27] big}
+2 results
+0:interface {} any
+1:string tag
+2 results
+0:complex128 (5+5i)
+1:complex64 (4+1i)
+0 results
+3 results
+0:main.Empty {}
+1:int 7
+2:main.Empty {}
+1 results
+0:float64 1105.5
+2 results
+0:string p
+1:int 0
+2 results
+0:string p
+1:int 6
+true 2
+0:string q
+1:int 30

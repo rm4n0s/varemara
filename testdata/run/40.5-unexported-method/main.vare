@@ -1,0 +1,21 @@
+// A method that is not exported is not there for reflect (step 40.5, as in Go):
+// MethodByName gives the zero Value, and calling it is the panic that Go has.
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type T struct{}
+
+func (T) Shown() int  { return 1 }
+func (T) hidden() int { return 2 }
+
+func main() {
+	v := reflect.ValueOf(T{})
+	fmt.Println(v.NumMethod(), v.MethodByName("Shown").IsValid(), v.MethodByName("hidden").IsValid())
+	m := v.MethodByName("hidden")
+	_, _ = m.Call(nil)
+	fmt.Println("not reached")
+}

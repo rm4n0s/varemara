@@ -103,9 +103,14 @@ func checkHooks(pkgs []*Package, prog *lower.Program, res *Result) {
 
 // buildFreestanding writes the program natively: as an object file, or as an
 // executable when the options name its entry.
-func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program) error {
+func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *Result) error {
 	opts.Timings.start(StageGenerate)
 	objects := assembly(pkgs)
+	calls, err := reflectCallObjects(opts.Loader.Std, prog, res)
+	if err != nil || res.Diags.Len() > 0 {
+		return err
+	}
+	objects = append(objects, calls...)
 	if opts.Entry != "" {
 		exe := obj.ExeOptions{Base: opts.Base}
 		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Linking: func() { opts.Timings.start(StageLink) }})

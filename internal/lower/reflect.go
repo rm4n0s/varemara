@@ -36,6 +36,8 @@ const (
 	methodPkg
 	methodTyp
 	methodFunc
+	methodSig
+	methodShape
 	methodParts
 )
 
@@ -49,6 +51,7 @@ const (
 	rfuncIn = iota
 	rfuncOut
 	rfuncFlags
+	rfuncShape
 	rfuncParts
 )
 
@@ -79,7 +82,7 @@ func (l *lowerer) itabPairType() *Struct {
 }
 
 func (l *lowerer) reflMethodType() *Struct {
-	return l.runtimeStruct("ReflMethod", []Field{{"Name", StringType}, {"Pkg", StringType}, {"Typ", RawPtr}, {"Func", RawPtr}})
+	return l.runtimeStruct("ReflMethod", []Field{{"Name", StringType}, {"Pkg", StringType}, {"Typ", RawPtr}, {"Func", RawPtr}, {"Sig", RawPtr}, {"Shape", UintType}})
 }
 
 func (l *lowerer) reflFieldType() *Struct {
@@ -87,7 +90,7 @@ func (l *lowerer) reflFieldType() *Struct {
 }
 
 func (l *lowerer) reflFuncType() *Struct {
-	return l.runtimeStruct("ReflFunc", []Field{{"In", SliceType}, {"Out", SliceType}, {"Flags", Uint8Type}})
+	return l.runtimeStruct("ReflFunc", []Field{{"In", SliceType}, {"Out", SliceType}, {"Flags", Uint8Type}, {"Shape", UintType}})
 }
 
 // A reflMethod is a method in the table of a description: the element of
@@ -96,6 +99,7 @@ func (l *lowerer) reflFuncType() *Struct {
 type reflMethod struct {
 	elems []Static
 	via   *types.Promotion // nil for a method of an interface
+	sig   *types.Signature // the method without its receiver, once it has a function (keepMethods)
 }
 
 // reachRuntime notes what a function of the package runtime that the
@@ -111,6 +115,8 @@ func (l *lowerer) reachRuntime(d *funcBody) {
 		l.shapes, l.reflect = true, true
 	case "MethodFunc":
 		l.shapes, l.reflect, l.reflectFns = true, true, true
+	case "CallFunc":
+		l.shapes, l.reflect, l.reflectCalls = true, true, true
 	case "PtrOf":
 		l.shapes, l.reflect, l.reflectPtr = true, true, true
 	}
@@ -292,6 +298,7 @@ func (l *lowerer) finishRefl() {
 	if !l.reflect {
 		return
 	}
+	l.finishCallShapes()
 	st := l.shapeReflType()
 	for _, d := range l.iface.descs {
 		if d.shape == nil || d.reflAddr == nil {
@@ -342,6 +349,7 @@ func (l *lowerer) reflFunc(d *typeDesc, u *types.Signature) Static {
 	if flags != 0 {
 		elems[rfuncFlags] = &Const{Typ: Uint8Type, Bits: uint64(flags)}
 	}
+	d.funcElems, d.funcSig = elems, u
 	g := &Global{Symbol: d.global.Symbol + "_func", Type: ft, Init: &StaticList{Typ: ft, Elems: elems}, ReadOnly: true}
 	l.symbols[g.Symbol] = "the parameters and results of a function type"
 	l.prog.Globals = append(l.prog.Globals, g)
@@ -445,6 +453,10 @@ func (l *lowerer) keepMethods(d *typeDesc) {
 		}
 		if w := l.wrapperFor(d.typ, m.via.Method); w != nil {
 			m.elems[methodFunc] = &FuncAddr{Fn: w}
+			// The type of the method as a value that has it is called:
+			// the parameters behind the receiver (reflect.Value.Method).
+			m.sig = m.via.Method.Signature().WithoutReceiver()
+			m.elems[methodSig] = l.partOf(m.sig)
 		}
 	}
 }
