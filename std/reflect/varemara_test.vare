@@ -2814,3 +2814,98 @@ func TestCallManyScratchPieces(t *testing.T) {
 	free(in, context.temp)
 	free(args, context.temp)
 }
+
+// AppendSlice when the elements to append are in the block of s, behind its length,
+// and s must grow (M40 review, finding 4): a slice is copied into a new block and
+// its old block stays, so the elements are where they were; a dynamic array
+// grows through its allocator, which moves the block and frees the old one, so
+// they are found again by where they lay in it.
+
+// moving is an allocator that moves every block that it resizes and wipes the old
+// one, as an allocator that does not grow in place does.
+type moving struct{ mem.Allocator }
+
+func (m *moving) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := m.Allocator.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	n := oldSize
+	if newSize < n {
+		n = newSize
+	}
+	mem.Copy(q, p, n)
+	for i := uintptr(0); i < oldSize; i++ {
+		*(*byte)(unsafe.Add(p, i)) = 0xAA
+	}
+	m.Allocator.Free(p)
+	return q
+}
+
+func sameInts(r reflect.Value, want []int) bool {
+	if r.Len() != len(want) {
+		return false
+	}
+	for i := range want {
+		if r.Index(i).Int() != int64(want[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func showInts(r reflect.Value) [12]int64 {
+	var s [12]int64
+	for i := 0; i < r.Len() && i < len(s); i++ {
+		s[i] = r.Index(i).Int()
+	}
+	return s
+}
+
+func TestAppendSliceFromTheOwnBlock(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	buf, _ := make([]int, 8, a)
+	for i := range buf {
+		buf[i] = i
+	}
+	want := []int{0, 1, 2, 3, 3, 4, 5, 6, 7}
+	// The slice has room for the elements (cap 8, len 4 and 5 to add: no, it
+	// must grow), and the elements to add are behind its length.
+	r := reflect.AppendSlice(reflect.ValueOf(buf[:4]), reflect.ValueOf(buf[3:8]), a)
+	if !sameInts(r, want) {
+		t.Errorf("AppendSlice of a slice that grows: %v, want %v", showInts(r), want)
+	}
+	reflect.FreeData(r, a)
+	reflect.Free(r, a)
+	// And one that does not grow: the elements are copied inside the block.
+	r = reflect.AppendSlice(reflect.ValueOf(buf[:4]), reflect.ValueOf(buf[2:4]), a)
+	if !sameInts(r, []int{0, 1, 2, 3, 2, 3}) || buf[4] != 2 {
+		t.Errorf("AppendSlice of a slice that has room: %v", showInts(r))
+	}
+	reflect.Free(r, a)
+	free(buf, a)
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks left", tracking.Live())
+	}
+
+	// A dynamic array whose allocator moves the block.
+	mv := &moving{mem.Heap()}
+	mt := mem.NewTracking(mv, false)
+	defer mt.Destroy()
+	context.allocator = mt.Allocator()
+	d := make([dynamic]int, 0, 8)
+	for i := 0; i < 8; i++ {
+		d = append(d, i)
+	}
+	full := d[0:8]
+	tail := full[3:8]
+	d = d[:4]
+	r = reflect.AppendSlice(reflect.ValueOf(&d).Elem(), reflect.ValueOf(tail), a)
+	if !sameInts(r, want) {
+		t.Errorf("AppendSlice of a dynamic array whose block moves: %v, want %v", showInts(r), want)
+	}
+	reflect.FreeData(r, mt.Allocator())
+	reflect.Free(r, a)
+}

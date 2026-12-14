@@ -2153,10 +2153,13 @@ func AppendSlice(s, t Value, a mem.Allocator = context.allocator) Value {
 	ns := s.Len()
 	nt := t.Len()
 	ts := load[sliceHeader](t.ptr)
-	// The elements of t may be a part of the block of s, which the growth of
-	// a dynamic array moves: they are found again by where they lie in it.
+	// The elements of t may be a part of the block of s. The growth of a
+	// dynamic array moves its block and gives the old one back: the elements
+	// are found again by where they lie in it. A slice that grows is copied
+	// into a new block and its old block stays where it is, so its elements
+	// are read where they are (they are not in the new block behind its length).
 	ss := load[sliceHeader](s.ptr)
-	inside := ss.cap > 0 && elem.Size > 0 && uintptr(ts.data) >= uintptr(ss.data) &&
+	inside := s.kind() == Dynamic && ss.cap > 0 && elem.Size > 0 && uintptr(ts.data) >= uintptr(ss.data) &&
 		uintptr(ts.data) < uintptr(ss.data)+uintptr(ss.cap)*elem.Size
 	offset := uintptr(ts.data) - uintptr(ss.data)
 	s = extendSlice(s, nt, a)
