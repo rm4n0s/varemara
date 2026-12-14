@@ -84,7 +84,7 @@ func (l *cantLock) set(name, tree string) {
 	l.parts[at] = part
 }
 
-// readCantLock reads the cant.lock of the directory dir. It returns nil
+// readCantLock reads the cant.lock of the directory dir, with \r\n as \n. It returns nil
 // and no error when the directory has none. It fails with the tag
 // CantLockNoDir when the directory does not exist, with CantLockRead when
 // the file cannot be read, and with CantLockMalformed for text before the
@@ -103,7 +103,9 @@ func readCantLock(dir string) (*cantLock, error) {
 	if err != nil {
 		return nil, errors.NewErr(tagCantLockRead, err).SetMetadata("file", file)
 	}
-	lines := strings.SplitAfter(string(data), "\n")
+	// A file with CRLF line ends is read as one with LF: the \r is no part
+	// of a line, and what is written is written with \n (SPEC §26.10).
+	lines := strings.SplitAfter(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 	if lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}

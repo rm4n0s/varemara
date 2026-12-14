@@ -202,6 +202,11 @@ func TestCantLockCommands(t *testing.T) {
 		{"-lock replaces a part, and the others stay as they are", 2, lockComment + "== Open\n" + openV1 + "\n\n\n" + part("Save", saveV1), []string{"-lock", "DIR", "Save"}, 0, "",
 			lockComment + "== Open\n" + openV1 + "\n\n\n" + part("Save", saveV2)},
 		{"-lock into a header that has no newline", 1, "# my locks", []string{"-lock", "DIR", "Save"}, 0, "", "# my locks\n" + part("Save", saveV1)},
+		{"-check of a file with CRLF line ends", 1, strings.ReplaceAll(both, "\n", "\r\n"), []string{"-check", "DIR"}, 0, "", strings.ReplaceAll(both, "\n", "\r\n")},
+		{"-check of a file with CRLF line ends that changed", 2, strings.ReplaceAll(both, "\n", "\r\n"), []string{"-check", "DIR"}, 1,
+			"cant.lock: the tree of Open changed\n" + prefixed("- ", openV1) + prefixed("+ ", openV2) +
+				"cant.lock: the tree of Save changed\n" + prefixed("- ", saveV1) + prefixed("+ ", saveV2), strings.ReplaceAll(both, "\n", "\r\n")},
+		{"-lock into a file with CRLF line ends writes LF", 2, strings.ReplaceAll(both, "\n", "\r\n"), []string{"-lock", "DIR", "Save"}, 0, "", lockComment + part("Open", openV1) + part("Save", saveV2)},
 		{"-lock and then -check", 2, both, []string{"-lock", "DIR", "Save"}, 0, "", lockComment + part("Open", openV1) + part("Save", saveV2)},
 		{"-lock -all writes every part again", 2, both, []string{"-lock", "-all", "DIR"}, 0, "", lockComment + part("Open", openV2) + part("Save", saveV2)},
 		{"-lock -all in the current directory", 2, both, []string{"-lock", "-all"}, 0, "", lockComment + part("Open", openV2) + part("Save", saveV2)},

@@ -3572,3 +3572,11 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 - The step says that §19 "loses Locking the architecture". §19 has no such sentence (a search of the spec for "architecture" finds nothing about a lock); the open item of the lock was already in §26.10 as a thing that is planned. So §19 is not changed; its line about "a lock for the tree of `varemara grows`" stays open.
 
 **If you choose otherwise.** Each is a few lines of `cmd/varemara/cantlock.go`: `-lock -all` could drop the parts of functions that are gone (one `continue`), `-check` could print a line for a name of several functions in place of the error, and the report could be streamed if the "ok" line were allowed before the lock was compared.
+
+## 291. A `cant.lock` with CRLF line ends is read as one with LF (2026-12-14, review of M37)
+
+**The question.** A `cant.lock` that has CRLF line ends (a checkout on Windows with `autocrlf`, an editor) was always "changed": the `\r` stayed in the text of the tree and the printed difference showed nothing. Should the file be read with `\r\n` as `\n`, or should a file with CRLF be an error?
+
+**What I chose.** The reader takes `\r\n` for `\n` (SPEC §26.10), so the file is compared by its lines. The file is written with `\n`, also the parts that were not touched: byte for byte holds for what the reader sees, and a file that was given with CRLF is written with LF the first time `-lock` writes it. This is the simplest rule that is honest: no difference is invisible, and a lock that fits with LF fits with CRLF.
+
+**If you choose otherwise.** An error `CantLockMalformed` for a `\r` (a few lines in `readCantLock`), or a write that keeps the CRLF of the file when all its line ends were CRLF (a flag in `cantLock`).
