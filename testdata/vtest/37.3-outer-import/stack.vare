@@ -1,0 +1,18 @@
+// Package stack is imported by the package stackio, which its outer test
+// package imports too (SPEC §15).
+package stack
+
+// A Stack holds numbers, the last one pushed on top.
+type Stack[T any] struct{ items [dynamic]T }
+
+// New returns an empty stack.
+func New[T any]() Stack[T] { return Stack[T]{} }
+
+// Push puts v on top.
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+
+// Len returns how many values the stack has.
+func (s *Stack[T]) Len() int { return len(s.items) }
+
+// Free gives the memory of the stack back.
+func (s *Stack[T]) Free() { free(s.items) }

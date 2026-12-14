@@ -1,0 +1,36 @@
+package queue_test
+
+import (
+	"example.org/kit/queue"
+	"testing"
+)
+
+func TestFull(t *testing.T) {
+	var q queue.Queue
+	err := fill(&q, 3)
+	if !err.HasRoute(fill->Queue.Push.Full) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// A route of one step names the package: it is an expression (SPEC §8.6).
+func TestFullAtOnce(t *testing.T) {
+	q := queue.Queue{}
+	_ = q.Push(1)
+	_ = q.Push(2)
+	err := q.Push(3)
+	if !err.HasRoute(queue.Queue.Push.Full) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// fill pushes n numbers. Its tag is a tag of the outer test package, which
+// the ledger does not ask for.
+func fill(q *queue.Queue, n int) cant Negative {
+	if n < 0 {
+		fail Negative("a negative number")
+	}
+	for i := range n {
+		try q.Push(i)
+	}
+}

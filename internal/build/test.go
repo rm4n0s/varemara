@@ -41,11 +41,16 @@ const FmtPath = "fmt"
 const TestMainFile = "_testmain.vare"
 
 // LoadTest parses and checks the program that tests the package in the
-// directory dir: the package with its files that end in _test.vare,
-// everything it imports, the packages runtime and testing, and a
-// package main, the last one returned, whose function main calls
-// testing.Main with the tests of the package in the order of the source:
-// by the name of the file, then by the place in it.
+// directory dir: the package with its files that end in _test.vare and
+// start with its own package clause, everything it imports, the packages
+// runtime and testing, and a package main, the last one returned, whose
+// function main calls testing.Main with the tests of the package in the
+// order of the source: by the name of the file, then by the place in it.
+//
+// The test files with "package x_test", in the directory of the package x,
+// are a second package, the outer test package (SPEC §15). Its import path
+// is the one of x with "_test" behind it, it imports x as any package does,
+// and the program has its tests behind those of x.
 //
 // A test is a function "func TestXxx(t *testing.T)" of a test file, where
 // Xxx does not start with a small letter. A function with such a name
@@ -122,9 +127,20 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		return nil, err
 	}
 	ld.syntaxErrors = diags.Len() > before
-	tested := &Package{Path: importPath, Dir: dir, Source: shown, Std: library, Tested: true, Files: files, Assembly: assembly, Imports: map[string]*Package{}, loading: true}
-	tested.Name = packageName(files)
+	if library && importPath == lower.RuntimePath {
+		// The assembly of the runtime is a part of the layer to the
+		// system (runtimeObjects), and not of the package.
+		assembly = nil
+	}
+	name, own, outerFiles := splitTests(files, set)
+	tested := &Package{Path: importPath, Name: name, Dir: dir, Source: shown, Std: library, Tested: true, Files: own, Assembly: assembly, Imports: map[string]*Package{}, loading: true}
 	ld.pkgs[importPath] = tested
+	ld.untested = tested
+	var outer *Package
+	if len(outerFiles) > 0 {
+		outer = &Package{Path: importPath + outerSuffix, Name: name + outerSuffix, Dir: dir, Source: shown, Std: library, Files: outerFiles, Imports: map[string]*Package{}, outerOf: tested}
+		ld.outerPath = outer.Path
+	}
 	if importPath == "main" && len(files) > 0 {
 		diags.Add(files[0].Pos(), "a package with the import path main cannot be tested: give its module a %s with another path", ModFile)
 	}
@@ -139,12 +155,17 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	if err != nil {
 		return nil, err
 	}
-	ld.stack = []string{importPath}
-	if err := ld.imports(tested); err != nil {
+	if err := ld.loadUntested(); err != nil {
 		return nil, err
 	}
-	tested.loading = false
-	ld.order = append(ld.order, tested)
+	if outer != nil {
+		ld.stack = []string{outer.Path}
+		if err := ld.imports(outer); err != nil {
+			return nil, err
+		}
+		ld.order = append(ld.order, outer)
+	}
+	ld.stack = nil
 	testing, err := ld.load(TestingPath, source.NoPos, root)
 	if err != nil {
 		return nil, err
@@ -177,21 +198,25 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		ld.check(p, runtime)
 	}
 
-	// The tests are known when the package is checked: the package
-	// main is written, parsed and checked after it.
-	tests := testFuncs(tested, testing, testKind, set, diags)
-	benchmarks := testFuncs(tested, testing, benchmarkKind, set, diags)
+	// The tests are known when the packages are checked: the package
+	// main is written, parsed and checked after them.
+	inside := testsOf(tested, testing, set, diags)
+	beside := testsOf(outer, testing, set, diags)
 	if fmtPkg == nil || regexpPkg == nil {
-		benchmarks = nil
+		inside.benchmarks, beside.benchmarks = nil, nil
 	}
-	withFmt := fmtPkg != nil && len(tests)+len(benchmarks) > 0
-	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, tests, benchmarks, withFmt)})
+	count := inside.len() + beside.len()
+	withFmt := fmtPkg != nil && count > 0
+	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, inside, beside, withFmt)})
 	root.Files = []*ast.File{parser.ParseFile(main, diags)}
 	root.Imports[TestingPath] = testing
-	if len(tests)+len(benchmarks) > 0 {
+	if inside.len() > 0 {
 		root.Imports[importPath] = tested
 	}
-	if len(benchmarks) > 0 {
+	if beside.len() > 0 {
+		root.Imports[outer.Path] = outer
+	}
+	if len(inside.benchmarks)+len(beside.benchmarks) > 0 {
 		root.Imports[RegexpPath] = regexpPkg
 	}
 	if withFmt {
@@ -203,6 +228,57 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		ld.checkRoutes()
 	}
 	return ld.floats(runtime, before)
+}
+
+// outerSuffix is the end of the name and of the import path of an outer
+// test package.
+const outerSuffix = "_test"
+
+// splitTests splits the files of the directory of a package, its test
+// files included, in the order of their names. name is the name of the
+// package: the one of its first file that is no test file, and in a
+// directory of test files alone the one of its first file, without
+// "_test" behind it. outer are the test files with "package <name>_test",
+// and own the other files, those with a wrong name too, which the checker
+// reports.
+func splitTests(files []*ast.File, set *source.Set) (name string, own, outer []*ast.File) {
+	isTest := func(f *ast.File) bool {
+		return strings.HasSuffix(set.Position(f.FileStart).File, TestSuffix)
+	}
+	for _, f := range files {
+		if f.Name != nil && !isTest(f) {
+			name = f.Name.Name
+			break
+		}
+	}
+	if name == "" {
+		name = strings.TrimSuffix(packageName(files), outerSuffix)
+	}
+	for _, f := range files {
+		if f.Name != nil && f.Name.Name == name+outerSuffix && isTest(f) {
+			outer = append(outer, f)
+		} else {
+			own = append(own, f)
+		}
+	}
+	return name, own, outer
+}
+
+// The tests and the benchmarks of one package of a test program, by their
+// names.
+type testNames struct {
+	tests, benchmarks []string
+}
+
+func (n testNames) len() int { return len(n.tests) + len(n.benchmarks) }
+
+// testsOf returns the tests and the benchmarks of the package p; none for
+// a nil p.
+func testsOf(p, testing *Package, set *source.Set, diags *source.Diagnostics) testNames {
+	if p == nil {
+		return testNames{}
+	}
+	return testNames{testFuncs(p, testing, testKind, set, diags), testFuncs(p, testing, benchmarkKind, set, diags)}
 }
 
 // StdModule is the path of the module that the standard library is
@@ -341,13 +417,14 @@ func (k testFuncKind) isSignature(fn *types.Func, testing *Package) bool {
 }
 
 // testMain writes the package main of a test program: its function main
-// hands the tests of the package with the import path given, by their
-// names, to testing.Main, and the benchmarks to testing.SetBenchmarks.
-func testMain(importPath string, tests, benchmarks []string, withFmt bool) []byte {
+// hands the tests of the package with the import path given, and behind
+// them those of its outer test package, by their names, to testing.Main,
+// and the benchmarks to testing.SetBenchmarks.
+func testMain(importPath string, inside, outer testNames, withFmt bool) []byte {
 	var b strings.Builder
 	b.WriteString("// Written by the Varemara compiler for \"varemara test\". Do not edit.\n")
 	b.WriteString("package main\n\n")
-	if len(tests)+len(benchmarks) == 0 {
+	if inside.len()+outer.len() == 0 {
 		fmt.Fprintf(&b, "import %q\n\n", TestingPath)
 		b.WriteString("func main() {\n")
 		fmt.Fprintf(&b, "\ttesting.Main(%q, nil)\n", importPath)
@@ -355,28 +432,33 @@ func testMain(importPath string, tests, benchmarks []string, withFmt bool) []byt
 		return []byte(b.String())
 	}
 	// The package under test has the name "tested" here, whatever its
-	// own name is; the package testing, tested itself, is imported
+	// own name is, and its outer test package the name "outer"; the
+	// packages testing, fmt and regexp, tested themselves, are imported
 	// once.
 	tested := "tested"
 	printer := "fmt"
 	matcher := "regexp"
-	switch importPath {
-	case TestingPath:
+	benchmarks := len(inside.benchmarks) + len(outer.benchmarks)
+	switch {
+	case importPath == TestingPath:
 		tested = "testing"
-	case FmtPath:
+	case importPath == FmtPath && inside.len() > 0:
 		printer = tested
-	case RegexpPath:
+	case importPath == RegexpPath && inside.len() > 0:
 		matcher = tested
 	}
 	b.WriteString("import (\n")
-	if importPath != TestingPath {
+	if inside.len() > 0 && importPath != TestingPath {
 		fmt.Fprintf(&b, "\ttested %q\n", importPath)
 	}
+	if outer.len() > 0 {
+		fmt.Fprintf(&b, "\touter %q\n", importPath+outerSuffix)
+	}
 	fmt.Fprintf(&b, "\t%q\n", TestingPath)
-	if withFmt && importPath != FmtPath {
+	if withFmt && printer == "fmt" {
 		fmt.Fprintf(&b, "\t%q\n", FmtPath)
 	}
-	if len(benchmarks) > 0 && importPath != RegexpPath {
+	if benchmarks > 0 && matcher == "regexp" {
 		fmt.Fprintf(&b, "\t%q\n", RegexpPath)
 	}
 	b.WriteString(")\n\n")
@@ -384,21 +466,27 @@ func testMain(importPath string, tests, benchmarks []string, withFmt bool) []byt
 	if withFmt {
 		fmt.Fprintf(&b, "\ttesting.SetFormat(%s.Appendf, %s.Appendln)\n", printer, printer)
 	}
-	if len(benchmarks) > 0 {
+	if benchmarks > 0 {
 		b.WriteString("\tbenchmarks := [...]testing.Benchmark{\n")
-		for _, name := range benchmarks {
+		for _, name := range inside.benchmarks {
 			fmt.Fprintf(&b, "\t\t{Name: %q, F: %s.%s},\n", name, tested, name)
+		}
+		for _, name := range outer.benchmarks {
+			fmt.Fprintf(&b, "\t\t{Name: %q, F: outer.%s},\n", name, name)
 		}
 		b.WriteString("\t}\n")
 		fmt.Fprintf(&b, "\ttesting.SetBenchmarks(benchmarks[:], %s.MatchString)\n", matcher)
 	}
-	if len(tests) == 0 {
+	if len(inside.tests)+len(outer.tests) == 0 {
 		fmt.Fprintf(&b, "\ttesting.Main(%q, nil)\n}\n", importPath)
 		return []byte(b.String())
 	}
 	b.WriteString("\ttests := [...]testing.Test{\n")
-	for _, name := range tests {
+	for _, name := range inside.tests {
 		fmt.Fprintf(&b, "\t\t{Name: %q, F: %s.%s},\n", name, tested, name)
+	}
+	for _, name := range outer.tests {
+		fmt.Fprintf(&b, "\t\t{Name: %q, F: outer.%s},\n", name, name)
 	}
 	b.WriteString("\t}\n")
 	fmt.Fprintf(&b, "\ttesting.Main(%q, tests[:])\n", importPath)

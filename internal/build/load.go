@@ -46,7 +46,18 @@ type Package struct {
 	Imports  map[string]*Package // what its files import, by import path; nil for a package that was not found
 	Result   *types.Result       // what the checker made of it; nil when a syntax error kept the checker from running
 
-	loading bool // its imports are being loaded: importing it now closes a cycle
+	loading bool     // its imports are being loaded: importing it now closes a cycle
+	outerOf *Package // for the outer test package of a test program, the package under test (SPEC §15)
+}
+
+// importer returns the import path that the rule of the directories named
+// internal goes by for what p imports: its own, and for an outer test
+// package the one of the package that it tests, whose directory it is in.
+func (p *Package) importer() string {
+	if p.outerOf != nil {
+		return p.outerOf.Path
+	}
+	return p.Path
 }
 
 // Config says where Load finds the packages that are not in the module.
@@ -324,6 +335,11 @@ func (ld *loader) check(p, runtime *Package) {
 	}
 	ld.timings.start(StageCheck)
 	conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}, Std: p.Std}
+	if p.Tested {
+		// The package under test may have no file of its own, only
+		// outer test files.
+		conf.Name = p.Name
+	}
 	for importPath, q := range p.Imports {
 		conf.Imports[importPath] = nil
 		if q != nil && q.Result != nil {
@@ -420,6 +436,10 @@ type loader struct {
 	stack        []string            // the import paths from the first package to the one being loaded
 	syntaxErrors bool
 	ahead        *prefetcher // the files that are parsed already, or nil
+
+	// In a test program (LoadTest).
+	untested  *Package // the package under test until its imports are loaded, or nil
+	outerPath string   // the import path of the outer test package, or "" when there is none
 }
 
 func packageName(files []*ast.File) string {
@@ -512,7 +532,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 		ld.diags.Add(pos, "invalid import path %q", importPath)
 		return nil, nil
 	}
-	if msg := internalRule(importPath, from.Path, from.Std); msg != "" {
+	if msg := internalRule(importPath, from.importer(), from.Std); msg != "" {
 		ld.diags.Add(pos, "%s", msg)
 		return nil, nil
 	}
@@ -526,6 +546,17 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 		}
 		return q, nil
 	}
+	if ld.outerPath != "" && importPath == ld.outerPath {
+		ld.diags.Add(pos, "package %s is the outer test package of %s in this program", importPath, strings.TrimSuffix(importPath, "_test"))
+		return nil, nil
+	}
+	if ld.untested != nil && ld.untested.Path == importPath {
+		// What the package runtime or one of its imports needs is
+		// loaded here, when it is first asked for.
+		if err := ld.loadUntested(); err != nil {
+			return nil, err
+		}
+	}
 	if q, seen := ld.pkgs[importPath]; seen {
 		switch {
 		case q == nil:
@@ -533,7 +564,9 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 		case q.loading:
 			ld.diags.Add(pos, "import cycle: %s", ld.cycle(importPath))
 			return nil, nil
-		case q.Name == "main":
+		case q.Name == "main" && (from.outerOf == nil || from.outerOf != q):
+			// The outer test package of a program imports it, as
+			// in Go.
 			ld.diags.Add(pos, "import %q is a program, not a package that can be imported", importPath)
 			return nil, nil
 		}
@@ -595,6 +628,25 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 	q.loading = false
 	ld.order = append(ld.order, q)
 	return q, nil
+}
+
+// loadUntested loads what the package under test of a test program
+// imports, when that has not been done, and puts the package behind it in
+// the order of the program.
+func (ld *loader) loadUntested() error {
+	p := ld.untested
+	if p == nil {
+		return nil
+	}
+	ld.untested = nil
+	ld.stack = append(ld.stack, p.Path)
+	if err := ld.imports(p); err != nil {
+		return err
+	}
+	ld.stack = ld.stack[:len(ld.stack)-1]
+	p.loading = false
+	ld.order = append(ld.order, p)
+	return nil
 }
 
 // display returns the absolute directory dir as the diagnostics name it:

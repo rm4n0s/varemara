@@ -13,6 +13,10 @@ type Config struct {
 	// is the name of the package.
 	Path string
 
+	// Name is the name of the package. When it is empty, it is the name
+	// of the package clause of the first file.
+	Name string
+
 	// Imports has the packages that the files may import, by import
 	// path. A path with a nil package is one that could not be loaded:
 	// whoever loaded the packages has reported it, and the checker says

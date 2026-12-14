@@ -1,0 +1,5 @@
+=== RUN   TestPush
+--- PASS: TestPush (0.00s)
+    stack_test.vare:19: 1 value
+PASS
+ok  	example.org/kit/stack

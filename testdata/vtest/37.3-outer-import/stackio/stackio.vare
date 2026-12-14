@@ -1,0 +1,7 @@
+// Package stackio imports stack.
+package stackio
+
+import "example.org/kit/stack"
+
+// Count returns the number of values of s.
+func Count(s *stack.Stack[int]) int { return s.Len() }

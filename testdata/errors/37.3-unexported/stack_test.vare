@@ -1,0 +1,13 @@
+package stack_test
+
+import (
+	"example.com/stack"
+	"testing"
+)
+
+func TestDepth(t *testing.T) {
+	var s stack.Stack
+	_ = s.depth() // ERROR "depth"
+	_ = stack.empty() // ERROR "empty"
+	_ = s.items // ERROR "items"
+}

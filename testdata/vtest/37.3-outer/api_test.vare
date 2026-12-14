@@ -1,0 +1,47 @@
+// The tests of the outer test package see what stack exports. Their file
+// comes before stack_test.vare by its name, and they run behind the tests
+// of the package all the same.
+package stack_test
+
+import (
+	"example.org/kit/stack"
+	"testing"
+)
+
+// TestPush has the name of a test of the package: both run.
+func TestPush(t *testing.T) {
+	var s stack.Stack
+	defer s.Free()
+	s.Push(3)
+	if got := stack.Top(&s); got != 3 {
+		t.Errorf("Top() = %d, want 3", got)
+	}
+}
+
+func TestPop(t *testing.T) {
+	var s stack.Stack
+	defer s.Free()
+	s.Push(4)
+	v, err := s.Pop()
+	if err != nil || v != 4 {
+		t.Errorf("Pop() = %d, %v, want 4", v, err)
+	}
+	t.Log("popped", v)
+}
+
+// The functions of this package are steps of a route.
+func TestPopTwice(t *testing.T) {
+	var s stack.Stack
+	defer s.Free()
+	err := popTwice(&s)
+	if !err.HasRoute(popTwice->Stack.Pop.Empty) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	t.Log(err.Route())
+}
+
+func popTwice(s *stack.Stack) cant {
+	s.Push(1)
+	_ = try s.Pop()
+	_ = try s.Pop()
+}

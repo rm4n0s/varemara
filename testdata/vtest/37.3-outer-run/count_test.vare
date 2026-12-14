@@ -1,0 +1,13 @@
+package count
+
+import "testing"
+
+func TestCount(t *testing.T) {
+	if Add(1, 2) != 3 {
+		t.Error("Add(1, 2) != 3")
+	}
+}
+
+func TestSkipped(t *testing.T) {
+	t.Error("not run: its name has no Count")
+}

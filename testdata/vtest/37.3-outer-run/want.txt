@@ -1,0 +1,6 @@
+=== RUN   TestCount
+--- PASS: TestCount (0.00s)
+=== RUN   TestCount
+--- PASS: TestCount (0.00s)
+PASS
+ok  	example.org/kit/count

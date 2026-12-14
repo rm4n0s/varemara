@@ -1,0 +1,6 @@
+=== RUN   TestFull
+--- PASS: TestFull (0.00s)
+=== RUN   TestFullAtOnce
+--- PASS: TestFullAtOnce (0.00s)
+PASS
+ok  	example.org/kit/queue

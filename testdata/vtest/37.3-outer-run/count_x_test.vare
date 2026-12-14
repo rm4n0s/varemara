@@ -1,0 +1,16 @@
+package count_test
+
+import (
+	"example.org/kit/count"
+	"testing"
+)
+
+func TestCount(t *testing.T) {
+	if count.Add(2, 2) != 4 {
+		t.Error("Add(2, 2) != 4")
+	}
+}
+
+func TestOuterSkipped(t *testing.T) {
+	t.Error("not run: its name has no Count")
+}

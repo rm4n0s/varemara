@@ -3,10 +3,16 @@
 package testutil
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/source"
@@ -37,16 +43,45 @@ func WantedErrors(src []byte) map[int]string {
 	return want
 }
 
+// testedFile names, in a directory of a test program that must not compile,
+// the directory below it whose tests are loaded: a module of several
+// packages whose mistake is one of "varemara test".
+const testedFile = "tested"
+
+// load loads the package at path: as a build does, and a directory with
+// test files as "varemara test" does (SPEC §15). A directory with the file
+// "tested" stands for the directory that the file names.
+func load(path string, set *source.Set, diags *source.Diagnostics) ([]*build.Package, error) {
+	dir := path
+	switch name, err := os.ReadFile(filepath.Join(path, testedFile)); {
+	case err == nil:
+		dir = filepath.Join(path, strings.TrimSpace(string(name)))
+	case !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR):
+		return nil, errors.NewErr(tagTestedUnread, err)
+	}
+	tests, err := filepath.Glob(filepath.Join(dir, "*"+build.TestSuffix))
+	if err != nil {
+		return nil, errors.NewErr(tagTestedUnread, err)
+	}
+	if len(tests) > 0 {
+		return (&build.Config{}).LoadTest(dir, set, diags)
+	}
+	return build.Load(dir, set, diags)
+}
+
+const tagTestedUnread = "TestedUnread"
+
 // Check loads the package at path, a source file or a directory, with
 // the packages it imports, and returns the diagnostics sorted, with the
-// set of the files. The checker runs only when the parser found no
+// set of the files. A directory with test files is loaded as the program of
+// its tests. The checker runs only when the parser found no
 // mistake, and the C compiler, for a package with //vare:include, only when
 // the checker found none.
 func Check(t testing.TB, path string) (*source.Set, []source.Diagnostic) {
 	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
-	pkgs, err := build.Load(path, set, &diags)
+	pkgs, err := load(path, set, &diags)
 	if err != nil {
 		t.Fatal(err)
 	}

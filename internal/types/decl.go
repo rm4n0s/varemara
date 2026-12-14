@@ -88,7 +88,14 @@ func (check *Checker) collectObjects() {
 		if file.Name != nil {
 			check.recordDef(file.Name, nil)
 			if file.Name.Name != pkg.name && file.Name.Name != "_" {
-				check.errorf(file.Name.Pos(), "package %s; expected package %s", file.Name.Name, pkg.name)
+				// The files of the outer test package are a package
+				// of their own (SPEC §15): a test file that is left
+				// here has neither of the two names.
+				if strings.HasSuffix(check.set.Position(file.FileStart).File, "_test.vare") {
+					check.errorf(file.Name.Pos(), "package %s; expected package %s or %s_test", file.Name.Name, pkg.name, pkg.name)
+				} else {
+					check.errorf(file.Name.Pos(), "package %s; expected package %s", file.Name.Name, pkg.name)
+				}
 			}
 		}
 		fileScope := NewScope(pkg.scope, file.FileStart, file.FileEnd, "file")

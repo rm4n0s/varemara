@@ -1,0 +1,1 @@
+package stack_test // ERROR "package stack_test; expected package stack"

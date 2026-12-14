@@ -1,0 +1,4 @@
+// Package stack_test is a package of the module like any other.
+package stack_test
+
+func Depth() int { return 0 }

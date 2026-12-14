@@ -1,0 +1,18 @@
+// Package queue has a tag that only a test of its outer test package asks
+// for by its route: the ledger of SPEC §15 counts it.
+package queue
+
+// A Queue holds at most two numbers.
+type Queue struct {
+	items [2]int
+	n     int
+}
+
+// Push adds v at the end.
+func (q *Queue) Push(v int) cant Full {
+	if q.n == len(q.items) {
+		fail Full("the queue is full")
+	}
+	q.items[q.n] = v
+	q.n++
+}

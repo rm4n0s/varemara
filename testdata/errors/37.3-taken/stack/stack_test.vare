@@ -1,0 +1,13 @@
+package stack_test
+
+import (
+	"example.com/kit/stack"
+	"example.com/kit/stack_test" // ERROR "package example.com/kit/stack_test is the outer test package of example.com/kit/stack in this program"
+	"testing"
+)
+
+func TestDepth(t *testing.T) {
+	if stack.Depth() != stack_test.Depth() {
+		t.Error("the depths differ")
+	}
+}

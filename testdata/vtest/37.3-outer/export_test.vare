@@ -1,0 +1,4 @@
+package stack
+
+// Top is top, for the tests of the outer test package.
+func Top(s *Stack) int { return s.top() }

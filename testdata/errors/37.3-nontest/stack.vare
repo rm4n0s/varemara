@@ -1,0 +1,4 @@
+// Only a test file can be of the outer test package (SPEC §15).
+package stack
+
+func Depth() int { return 0 }

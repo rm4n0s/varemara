@@ -1,0 +1,20 @@
+package stack_test
+
+import (
+	"example.org/kit/stack"
+	"example.org/kit/stack/stackio" // it imports stack: allowed here, since nothing imports stack_test
+	"fmt"
+	"testing"
+)
+
+func TestPush(t *testing.T) {
+	s := stack.New[int]()
+	defer s.Free()
+	s.Push(1)
+	if got := stackio.Count(&s); got != 1 {
+		t.Errorf("Count() = %d, want 1", got)
+	}
+	line := fmt.Sprintf("%d value", stackio.Count(&s))
+	defer free(line)
+	t.Log(line)
+}

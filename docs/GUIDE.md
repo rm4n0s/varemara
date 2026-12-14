@@ -928,6 +928,38 @@ func TestPop(t *testing.T) {
 
 `varemara test dir/...` tests every package below a directory.
 
+**A test file of another package**, as in Go, says `package x_test` in the directory of the package `x`. Those files are a package of their own, which imports `x`, sees what it exports, and may import a package that imports `x`. It is how a test uses such a package, and how a package that `testing` itself imports has tests beside its code. The tests of `x` run first; the ledger asks for the tags of `x`, and a test of either package marks them. A test file of `package x` may export a name for these tests.
+
+<!-- vare
+package stack
+
+type Stack struct{ items [dynamic]int }
+
+func (s *Stack) Push(v int) { s.items = append(s.items, v) }
+
+func (s *Stack) Len() int { return len(s.items) }
+
+func (s *Stack) Free() { free(s.items) }
+-->
+```vare,outer
+// stack_test.vare, beside stack.vare
+package stack_test
+
+import (
+	"example.org/kit/stack"
+	"testing"
+)
+
+func TestPush(t *testing.T) {
+	var s stack.Stack
+	defer s.Free()
+	s.Push(1)
+	if got := s.Len(); got != 1 {
+		t.Errorf("Len() = %d, want 1", got)
+	}
+}
+```
+
 **A benchmark** is Go's too, and `varemara test -bench IndexByte` prints Go's lines. It is built through C with the optimizer, which leaves out what nobody reads: give the result to `unsafe.Store`.
 
 ```vare

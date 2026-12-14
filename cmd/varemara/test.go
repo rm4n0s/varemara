@@ -19,8 +19,9 @@ import (
 // program that tests the package in dir, the current directory when
 // left out, into a temporary file, runs it, and returns its exit code: 0
 // when every test passed, 1 when one failed, 2 after a panic. The
-// program is the package with its files that end in _test.vare and a
-// function main that the compiler writes. A dir that ends in "..." stands
+// program is the package with its files that end in _test.vare, its outer
+// test package when it has one, and a function main that the compiler
+// writes. A dir that ends in "..." stands
 // for every package below the directory before it (testPackages).
 //
 // The flags are those of a build, and four for the program: -run text

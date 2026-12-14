@@ -71,6 +71,29 @@ func TestTestAll(t *testing.T) {
 	})
 }
 
+// TestTestAllOuter: a directory whose test files are all of the outer test
+// package has tests (SPEC §15).
+func TestTestAllOuter(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"vare.mod":        "module example.com/all\n",
+		"kit/kit.vare":    "package kit\n",
+		"kit/a_test.vare": "package kit_test\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n",
+	} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"test", dir + "/..."}, &stdout, &stderr)
+	if code != 0 || stdout.String() != "ok  \texample.com/all/kit\n" || stderr.Len() != 0 {
+		t.Errorf("exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())
+	}
+}
+
 // TestTestAllErrors checks the errors of the compiler by their routes: one
 // of a package comes with the route of the command that started its test.
 func TestTestAllErrors(t *testing.T) {

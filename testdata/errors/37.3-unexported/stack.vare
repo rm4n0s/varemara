@@ -1,0 +1,9 @@
+// The outer test package sees what the package under test exports, and no
+// more (SPEC §15).
+package stack
+
+type Stack struct{ items [dynamic]int }
+
+func (s *Stack) depth() int { return len(s.items) }
+
+func empty() Stack { return Stack{} }

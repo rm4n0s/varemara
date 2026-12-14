@@ -1,0 +1,5 @@
+// A test file is of the package of its directory or of its outer test
+// package (SPEC §15): it has no third name.
+package stack
+
+func Depth() int { return 0 }

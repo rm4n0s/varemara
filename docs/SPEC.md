@@ -415,7 +415,7 @@ defer free(names)
 ## 4. Source
 
 ### 4.1 Files, packages, modules
-- A source file ends in `.vare` and is UTF-8. A file that ends in `_test.vare` is a test file: it belongs to its package only for `varemara test` (§15). (From step 37.3 on a test file may also be of the outer test package, `package x_test`: §26.9.)
+- A source file ends in `.vare` and is UTF-8. A file that ends in `_test.vare` is a test file: it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
 - A directory is a package, as in Go. The files of a package start with `package name`. The package `main` has the function `main` and makes a program.
 - The root of a module holds a file `vare.mod` with the line `module <path>`. An import path is the module path followed by the directory, or the name of a package of the standard library.
 - A name that starts with an upper-case letter is exported, as in Go.
@@ -1244,6 +1244,7 @@ A channel with size 0 hands a value over directly, as Go's unbuffered channel: `
   - A leaf that such a function grows has the route of its caller too: `thread.Start` that `Service.Run` calls grows `Service.Run.Started`, and `Join` there `Service.Run.Joined`. The tag of the leaf is `thread.Start.Started`.
   - `here()` in such a function gives the place of its caller.
   - A route literal cannot name such a function. The check of §8.6 reads the program as if the package were not in between.
+  - The outer test package of such a package (§15) is a package of its own, and has no `//vare:nostep` unless its files say so: its functions are steps, so a test of `thread` can name `TestX->work.Tag`.
 - A value that is sent is copied. A pointer that is sent hands the memory over; the two sides agree on who frees it. An error is sent as a clone (§9.6).
 - The language does not prevent two threads from changing the same memory.
 
@@ -1358,14 +1359,35 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 
 ## 15. Tests
 
-- A test is `func TestXxx(t *testing.T)` in a `_test.vare` file, where `Xxx` does not start with a small letter. The test files are files of the package: a test uses what is not exported too. A function with such a name and another signature is a diagnostic; a method, and a function of a file that is no test file, is no test.
+- A test is `func TestXxx(t *testing.T)` in a `_test.vare` file, where `Xxx` does not start with a small letter. A test file of the package itself is a file of the package: a test uses what is not exported too. A function with such a name and another signature is a diagnostic; a method, and a function of a file that is no test file, is no test.
+- **Test files of another package** (O45, P66). In the directory of the package `x` a test file starts with `package x` or with `package x_test`, as in Go. The files with `package x_test` are a second package, the outer test package of the directory:
+  ```go
+  // stack_test.vare, beside stack.vare
+  package stack_test
+
+  import (
+  	"example.org/kit/stack"
+  	"example.org/kit/stackio" // it imports stack: allowed here, since nothing imports stack_test
+  	"testing"
+  )
+
+  func TestPush(t *testing.T) { ... } // sees what stack exports, and no more
+  ```
+  - It exists only in the program of `varemara test`, with the import path of `x` and `_test` behind it, and the program has one copy of every package.
+  - It is a package like any other: it imports `x` by its import path, sees what `x` exports and no more, and has no `//vare:nostep` unless its own files say so. So its functions are steps of a route, also when those of `x` are none (§12.3).
+  - It may import a package that imports `x`, since nothing imports it. When `x` is a program, this is the one package that may import it, as in Go.
+  - The test files with `package x` are a part of `x`, as before. One of them may export a name for the outer tests (Go's `export_test.go`); the name is there only in the program of the tests.
+  - A directory with test files alone, some `package x` and some `package x_test`, is the package `x` with its outer tests.
+  - The tests of `x` run first, then those of the outer package, each in the order of the source, and the benchmarks in the same way. This is Go's order. Two tests of the two packages may have one name; `-run` then runs both.
+  - The report, the leak check and the ledger are those of one program: the ledger asks for the tags of `x`, and a test of either package marks them.
+  - A file that is no test file with `package x_test` is a diagnostic, `package x_test; expected package x`; a test file with a third name is one too, `package y_test; expected package x or x_test`; and so is an import, in a program of tests with an outer test package, of a real package with the import path of that package: `package <path>_test is the outer test package of <path> in this program`.
 - `varemara test [flags] [-run text] [-v] [-no-leak-check] [-no-ledger] [dir]` builds a program of the package in `dir` with its test files and runs it. The compiler writes the package `main` of that program: its function `main` gives the tests to `testing.Main`, in the order of the source, by the name of the file and then by the place in it. A package `main` is tested like any other; its own function `main` is then a function that nothing calls. The flags are those of a build (§16.1); `-run text` runs the tests that have the text in their name, and `-v` reports every test. The program runs in `dir`, as a test of Go does, so that a test opens the files that stand beside it with a relative path, `testdata/e.txt`.
 - **The report** is that of `go test`. A test that fails is a line `--- FAIL: TestX (0.00s)` and below it, indented, what the test said with `Errorf` and `Logf`, each with the file and the line of that call in front: `    stack_test.vare:27: Pop() = 1, want 2`. With `-v` every test is reported, with `=== RUN   TestX` when it starts and `--- PASS: TestX (0.00s)` when it passed. The last lines are `PASS` and `ok` with the import path of the package, or `FAIL` twice. Until the library has a clock the time is always `0.00s`. The exit code is 0 when every test passed and 1 when one failed. A panic in a test ends the run as it ends any program, with the exit code 2. `print` and `println` of a test go where they go in any program.
 - `*testing.T` has `Errorf`, `Error`, `Fatalf`, `Fatal`, `Logf`, `Log`, `Fail`, `FailNow`, `Failed`, `Name` and `Run`. Their lines are written by the package `fmt`, as in Go: `Errorf` and `Logf` as `fmt.Appendf` writes the format, `Error` and `Log` as `fmt.Appendln` writes the values (an error is its message, §17). `testing` does not import `fmt`, so that every package that `fmt` imports can be tested with files of its own: the function `main` that the compiler writes calls `testing.SetFormat(fmt.Appendf, fmt.Appendln)` before `testing.Main`. A library without `fmt` keeps the small formatter of `testing`, with the verbs `%s`, `%d`, `%v`, `%q`, `%t`, `%x` (and `%#x`), `%p` and `%f`. An error that is shown stays with the variable that holds it.
 - **`Fatalf`, `Fatal` and `FailNow` end the test at once.** The function of the test does not go on, and no function between it and the call does. Their deferred calls do not run and the errors that their variables hold are not freed: the test is given up where it stands (`runtime.JumpSave` and `runtime.Jump`, which are `setjmp` and `longjmp` on the layer of the C library). The tests after it run.
 - `t.Run(name, f)` runs `f` as a test of its own, `TestX/name` (a space in the name is written `_`), and reports whether it passed. Its report stands below that of `t`, indented once more. When it fails `t` has failed; a `Fatalf` in it ends it, and `t` goes on.
 - **Several packages.** `varemara test dir/...` tests every package in `dir` and below it, as many at a time as the machine has processors, and reports them in the order of their directories, as `go test` does: the line `ok` for a package that passes (all of its output with `-v`), everything that it printed for one that fails, a line `FAIL` after the diagnostics of one that cannot be built, and `?   	path	[no test files]` for one without tests, which is not built. A directory whose name starts with a dot or an underscore, one with the name `testdata`, and one with a `vare.mod` of its own are left out with what is below them. The exit code is 1 when a package failed.
-- **The library is tested the same way.** The tree that the standard library is written in is the module `std` (`std/vare.mod`). `varemara test std/testing` tests the package that programs import as `testing`, and builds the program with the library of that tree, not with the one inside the compiler. A package that `testing` itself imports (`runtime`, `mem`) cannot import it back: it is tested by programs. A test file cannot import a package that imports the package under test (a test of `strconv` cannot import `fmt`): that is a cycle, as Go's tests in the package itself have it. (From step 37.3 on a test file of the outer test package, `package x_test`, can do both: §26.9.)
+- **The library is tested the same way.** The tree that the standard library is written in is the module `std` (`std/vare.mod`). `varemara test std/testing` tests the package that programs import as `testing`, and builds the program with the library of that tree, not with the one inside the compiler. A test file of a package that `testing` itself imports (`runtime`, `mem`) cannot import `testing` in the package itself, and no test file of a package can import there a package that imports it (a test of `strconv` cannot import `fmt`): each is a cycle, as Go's tests in the package have it. A test file of the outer test package, `package x_test`, can do both.
 - **Leaks.** Every test runs with memory of its own: a tracking allocator over the heap as `context.allocator`, which remembers the route of every block, and a new arena as `context.temp`. When the test has ended the arena is destroyed, and every block of the allocator that is still in use fails the test, with the route that allocated it from the function of the test on: `leak: 48 bytes, TestStep->World.Step->Orc.die->Loot.drop`. The blocks of one route are one line: `leak: 96 bytes in 2 blocks, ...`. An error is a block too (§9.6). A free of an address that is no block in use, a second free or an address that never was one, fails the test with the route of the free: `bad free: TestClose->Stack.Close`. A test may start threads, which share its allocator: the tracking allocator of a test is guarded (§11.4). The methods of `T` are for the thread that runs the test.
   - The cases of `t.Run` run with the memory of their test: what a case leaves is a leak of the test.
   - A test that ended at once (`Fatalf`) is not looked at: what it held where it stood is not its mistake.
@@ -2856,22 +2878,7 @@ Each rule is now in the `PORT.md` of its package: the `Close` of the reader in `
 The rule is now in §16.7: the source files that a build reads, and no test file, in the written list `std/embed_gen.go`.
 
 ### 26.9 Test files of another package (O45, P66, steps 37.3 and 37.4)
-```go
-// stack_test.vare, beside stack.vare
-package stack_test
-
-import (
-	"example.org/kit/stack"
-	"testing"
-)
-
-func TestPush(t *testing.T) { ... } // sees what stack exports, and no more
-```
-- A test file starts with the package clause of its directory, `package x`, or with `package x_test`. The files with `package x_test` are a second package, the outer test package. It exists only in the program of `varemara test`.
-- It is a package like any other: it imports `x` and sees what `x` exports. It may import a package that imports `x`, since nothing imports it. Its functions are steps of a route, also when `x` has `//vare:nostep`.
-- The test files with `package x` are a part of `x`, as before. One of them may export a name for the outer tests.
-- The tests of `x` run first, then those of the outer package. The ledger (§15) asks for the tags of `x`, and a test of either package marks them.
-- So a package that `testing` imports, a package with `//vare:nostep`, and a test that needs a package which imports the package under test can each have their tests beside the code.
+The rule is now in §15 and §4.1: a test file may say `package x_test`, and the files that do are the outer test package of the directory, so that a package that `testing` imports, a package with `//vare:nostep`, and a test that needs a package which imports the package under test can each have their tests beside the code. Step 37.4 moves the tests of the library that waited for it.
 
 ### 26.10 The lock of `varemara cant` (O48, P67, step 37.5)
 ```

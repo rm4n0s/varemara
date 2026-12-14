@@ -1,0 +1,25 @@
+// Package stack has tests of both kinds (SPEC §15): those of stack_test.vare
+// are a part of the package, and those of api_test.vare are of the outer
+// test package, which sees what export_test.vare exports besides.
+package stack
+
+// A Stack holds numbers, the last one pushed on top.
+type Stack struct{ items [dynamic]int }
+
+// Push puts v on top.
+func (s *Stack) Push(v int) { s.items = append(s.items, v) }
+
+// Pop takes the number on top.
+func (s *Stack) Pop() int cant Empty {
+	if len(s.items) == 0 {
+		fail Empty("the stack is empty")
+	}
+	v := s.top()
+	s.items = s.items[:len(s.items)-1]
+	return v
+}
+
+// Free gives the memory of the stack back.
+func (s *Stack) Free() { free(s.items) }
+
+func (s *Stack) top() int { return s.items[len(s.items)-1] }

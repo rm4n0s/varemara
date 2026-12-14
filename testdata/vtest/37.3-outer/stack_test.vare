@@ -1,0 +1,22 @@
+package stack
+
+import "testing"
+
+// A test of the package sees what is not exported.
+func TestPush(t *testing.T) {
+	var s Stack
+	defer s.Free()
+	s.Push(1)
+	s.Push(2)
+	if got := s.top(); got != 2 {
+		t.Errorf("top() = %d, want 2", got)
+	}
+}
+
+func TestPopEmpty(t *testing.T) {
+	var s Stack
+	_, err := s.Pop()
+	if !err.HasRoute(Stack.Pop.Empty) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

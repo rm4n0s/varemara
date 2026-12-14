@@ -31,9 +31,15 @@ type block struct {
 	runs    bool   // the document has an output for it
 }
 
+// outerModule is the module of a block that is marked outer: the package
+// under test is the directory stack of it.
+const outerModule = "example.org/kit"
+
 // readBlocks returns the blocks of a document that start with ```vare.
 // After "vare" may stand marks: "fragment" for statements, which the test
-// puts in a function, and "wrong" for code that must not compile. A
+// puts in a function, "wrong" for code that must not compile, and "outer"
+// for a test file of an outer test package (SPEC §15), whose package under
+// test is the comment in front of it. A
 // comment of the document that starts with "<!-- vare" holds declarations
 // that the next block needs and the reader can do without. A block
 // ```output behind a block is what that program prints, and a block ```asm in
@@ -65,7 +71,7 @@ func readBlocks(t *testing.T, name string) []block {
 			b := block{where: name + ":" + strconv.Itoa(i+2), marks: map[string]bool{}, prelude: prelude, asm: asm}
 			prelude, asm = "", ""
 			for _, mark := range strings.Split(line, ",")[1:] {
-				if mark != "fragment" && mark != "wrong" {
+				if mark != "fragment" && mark != "wrong" && mark != "outer" {
 					t.Errorf("%s:%d: unknown mark %s", name, i+1, mark)
 				}
 				b.marks[mark] = true
@@ -160,8 +166,22 @@ func TestCode(t *testing.T) {
 				if err := os.Mkdir(dir, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				source := b.program(library)
-				if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(source), 0o644); err != nil {
+				source, file := b.program(library), "main.vare"
+				if b.marks["outer"] {
+					// The block is a test file beside the package
+					// that the comment in front of it declares.
+					source, file = b.code, "stack_test.vare"
+					for name, content := range map[string]string{"vare.mod": "module " + outerModule + "\n", "stack/stack.vare": b.prelude} {
+						if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+					dir = filepath.Join(dir, "stack")
+				}
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(source), 0o644); err != nil {
 					t.Fatal(err)
 				}
 				if b.asm != "" {

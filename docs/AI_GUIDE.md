@@ -528,6 +528,43 @@ With quotes it is a string, and nothing checks it. The compiler refuses a litera
 
 `t.Errorf("%s", err.Route())` needs no care, since a route is in `context.temp`, which is emptied after every test. Everything from `context.allocator` is freed, or the test fails with `leak:` and the route that allocated it. Do not answer that with `-no-leak-check`: most often the package leaks, and not the test.
 
+### R4. A test that needs a package which imports yours says `package x_test`.
+
+A test file of `package x` is a part of `x`: it cannot import what imports `x`, and in a package that `testing` imports it cannot import `testing`. That is `import cycle`. Do not move such a test into another directory, and do not copy the helper that it wanted: put it into a file `_test.vare` with `package x_test`, which imports `x` and sees what `x` exports. In such a file a route of one step names the package, `err.HasRoute(stack.Stack.Pop.Empty)`, since it is an expression; a route with arrows names none, as everywhere (R2).
+
+<!-- vare
+package stack
+
+type Stack struct{ items [dynamic]int }
+
+func (s *Stack) Pop() int cant Empty {
+	if len(s.items) == 0 {
+		fail Empty("the stack is empty")
+	}
+	v := s.items[len(s.items)-1]
+	s.items = s.items[:len(s.items)-1]
+	return v
+}
+-->
+```vare,outer
+package stack_test
+
+import (
+	"example.org/kit/stack"
+	"testing"
+)
+
+func TestPopEmpty(t *testing.T) {
+	var s stack.Stack
+	_, err := s.Pop()
+	if !err.HasRoute(stack.Stack.Pop.Empty) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+```
+
+The ledger of R1 is that of `x`: its tags count, asked for by a test of either package.
+
 ## 6. Outcomes
 
 ### O1. The function that begins a frame sets `context.fate`.

@@ -279,9 +279,12 @@ func Check(files []*ast.File, set *source.Set, diags *source.Diagnostics) *Resul
 // must come from set. Mistakes are added to diags; the result is as
 // complete as the checker could make it.
 func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diagnostics) *Result {
-	name := "_"
-	if len(files) > 0 && files[0].Name != nil {
+	name := conf.Name
+	if name == "" && len(files) > 0 && files[0].Name != nil {
 		name = files[0].Name.Name
+	}
+	if name == "" {
+		name = "_"
 	}
 	path := conf.Path
 	if path == "" {

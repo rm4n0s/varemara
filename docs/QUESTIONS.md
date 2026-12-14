@@ -3508,3 +3508,19 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** Go's messages and rules for the names, parameters, results, type parameters and body (`NOTICE` names `go/types/resolver.go`), and a diagnostic for `cant` (`func init cannot have cant: what fails in it is handled in it`) and for the three directives that say who else calls a function (`func init cannot have //vare:export`): the start of the program calls an `init` and nothing else does, and the name is visible to nobody, so an exported name for C or a caller would be a second way in. A method, a field and a local variable may be named `init`, as in Go.
 
 **If you choose otherwise.** The three directives could be allowed, with the symbol of the function as the name for C; the checks are in `collectInit` of `internal/types/decl.go`.
+
+## 284. The package under test is loaded when it is first asked for, and the outer test package of a program imports it (2026-12-14, step 37.3)
+
+**The question.** The step lets a package that `testing` itself imports (`mem`, `runtime`) have tests beside its code, which the outer test package, `package mem_test`, can write since it imports `testing`. But `testing` imports `mem`, and the loader had the package under test as "being loaded" while it loaded the runtime, so the first import of `mem` by the runtime was an `import cycle`. The step says nothing of the order. Likewise a package `main` cannot be imported by anything; Go lets its external tests import it.
+
+**What I chose.** The loader of a test program (`LoadTest`) loads what the package under test imports at the first time anything asks for the package, or after the runtime when nothing has (`loadUntested`), and the package is in the program once. A cycle that goes through its own imports is still a cycle, so a test file of `package mem` (not `mem_test`) cannot import `testing`. The outer test package of a program may import it, as in Go; no other package may. The assembly of the package `runtime` itself is left out of the package when its outer tests are built (it is a part of the layer to the system, `runtimeObjects`), so that `std/runtime` can be tested too. `internal/build/outer_test.go` has a test of `mem`, of `runtime` and of a package with `//vare:nostep`.
+
+**If you choose otherwise.** Without that, `package mem_test` and `package runtime_test` would be refused with `import cycle`; the library has no such tests yet (step 37.4 does not move any), so the lines of `loadUntested` and the one that drops the assembly could go with no test of the library changing.
+
+## 285. The programs of testdata/errors may have test files (2026-12-14, step 37.3)
+
+**The question.** `testutil.ErrorCheck` loaded a directory as a program (`build.Load`), which does not read test files; the diagnostics of task 6 of the step (`package y_test; expected package x or x_test`, an import of the path of the outer test package) are those of `varemara test`.
+
+**What I chose.** `ErrorCheck` loads a directory that has a `_test.vare` file as the program of its tests (`LoadTest`). A module of several packages whose mistake is one of the tests of a package inside it has a file `tested` in its root, which names the directory to test (`testdata/errors/37.3-taken`). No directory of `testdata/errors` or `testdata/check` that had test files changed its result.
+
+**If you choose otherwise.** The programs of `testdata/errors` with test files would be tested by a Go test of `internal/build` alone; `ErrorCheck` would go back to `build.Load`.
