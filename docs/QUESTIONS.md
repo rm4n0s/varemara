@@ -3588,3 +3588,31 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 **What I chose.** They are accepted, as `Outer.func<n>` and `Outer.func<n>.Tag` are: the name of the step is `init.func<n>` and the tag after it is not looked up (SPEC §8.6 says that a route of one step is not checked). Alone `init` is still no route, and a name `func<n>` that is also an outcome of an `init` is the outcome, as the first name wins for a function. The places that take a route of one step are now the same for `init.Name` and for the name of a function: a declaration of a variable (local, of the package, one or several), a default value, and the key of a map (`m[k]`, `delete`) were missing and are fixed.
 
 **If you choose otherwise.** The literals of `init` would be refused in `initOutcome` (`internal/types/route.go`), a few lines; `testdata/run/37.2-init-one-step` has one line each for them.
+
+## 293. A package without test files never has its `cant.lock` compared by `varemara test dir/...` (2026-12-14, review of M37)
+
+**The question.** `varemara test dir/...` does not build a package that has no test files and prints `?   	<path>	[no test files]` for it, as `go test` does. A package of that kind that has a `cant.lock` is not compared, so its lock can drift without `varemara test` saying so. Should the `?` line also compare the lock?
+
+**What I chose.** Nothing changes. SPEC §15 and §26.10 say that the lock is compared "when every test has passed", as a part of what the tests of the package check beside the ledger of tags; a package that is not tested has no pass to follow. The comparison is one command away (`varemara cant -check dir`, which needs no tests), and `varemara test dir` for one package builds it and compares (a package with a lock and no tests then fails first on the ledger of its tags, which no test marks). A lock beside a package without tests is rare: the lock is a file that a review reads next to its tests.
+
+**If you choose otherwise.** In `testPackages` (`cmd/varemara/test.go`) the line `?` would become a call of `cantCheck` when `hasCantLock(dir)`, with the line `FAIL` and the diff for a difference: about ten lines, and the package is then loaded a second time as for any package with a lock.
+
+## 294. A `cant.lock` in a package of `std` fails `varemara test std/<package>` (2026-12-14, review of M37)
+
+**The question.** `build.Load`, which `varemara cant` and the check of the lock use, does not treat the tree of `std` as the library the way the loader of `LoadTest` does (the module `std` may import `internal/...` packages and the runtime functions that are for the library). `varemara cant std/net/http Client.Do` and `varemara cant std/strings Index` end with `use of internal package ... not allowed: only packages of the standard library can import it`. The review asked whether a lock in `std` would then fail its tests.
+
+**What I checked.** It is true. With a file `std/errors/cant.lock` (one part, written by hand; removed again) `varemara test std/errors` builds and passes its tests, and then the check of the lock prints the diagnostics of `build.Load` (`use of internal package internal/bytescan not allowed`, `runtime.OutsideError is for the standard library`) and ends with `FAIL` and exit 1. Without the file the same command ends with `ok`. No package of `std` has a `cant.lock` today, so no test or command is broken by it.
+
+**What I chose.** Nothing changes in M37: a lock is for the packages of a program, and the library is locked by `PORT.md` and by the tests of its outcomes. `loadCant` is not changed to load the library.
+
+**If you choose otherwise.** Either `loadCant` takes the library mode of `LoadTest` when the directory is under the module `std` (the locks of `std` then work for `cant`, `-lock`, `-check` and `test`), or `varemara test` skips the check for a directory of `std` with a line that says so, or a `cant.lock` under `std/` is refused by a test of the tree. The first is the one that makes the command whole; it touches `build.Load` (`internal/build/load.go`).
+
+## 295. `varemara test -bench` in a package without benchmarks panics (2026-12-14, review of M37)
+
+**The question.** `varemara test -bench . dir` for a package that has no benchmark, and whose tests do not import `fmt` and `regexp`, ends with the panic `testing: benchmarks need the packages fmt and regexp` (route `main->Main->runBenchmarks`) and exit 2, after the tests have passed. It is not a diagnostic and not a report.
+
+**What I found.** It is not a change of M37: the compiler of `main` (the commit `61f77443`, built from `git archive main` in a scratch directory) does the same for `testdata/vtest/37.5-lock`, and so does the compiler of this branch. `runBenchmarks` (`std/testing/benchmark.vare`) panics when the hooks `appendf` and `matchString`, which `fmt` and `regexp` set when they are linked, are nil; a program of tests that imports neither package never sets them.
+
+**What I chose.** Nothing changes here; it is a follow-up of the owner's choice, since it belongs to the step that wrote `-bench`, not to M37.
+
+**If you choose otherwise.** `-bench` could link `fmt` and `regexp` into the program of the tests when it is given, or the command could say `no benchmarks to run` without starting them when no test file has a function `Benchmark...`; either is a few lines in `std/testing/benchmark.vare` and in the program that `internal/build/test.go` writes.
