@@ -1182,10 +1182,12 @@ func main() {
 	fmt.Println(i.(int) + 1)
 	reflect.FreeInterface(i)
 
-	it := reflect.ValueOf(map[string]int{"b": 2, "a": 1}).MapRange()
+	m := map[string]int{"b": 2, "a": 1} // the program's own map: a Value of it owns nothing
+	it := reflect.ValueOf(m).MapRange()
 	for it.Next() {
 		fmt.Println(it.Key().String(), it.Value().Int())
 	}
+	free(m)
 }
 ```
 ```output

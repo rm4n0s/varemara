@@ -110,7 +110,7 @@ In the part that reads a value (step 40.3): `isZero`, the check of IsZero of a V
 
 In the part that sets and makes (step 40.4): `Copy` and `Append`, `AppendSlice`, `Clear`, `Grow` and `SetZero` move or zero a block of bytes with `mem.Copy` and `mem.Zero`, the functions of the library that have vectors, so no loop is written here; `DeepEqual` of two `[]byte` is `bytealg.Equal` (Go's `bytealg.Equal` too), and the other slices of numbers are compared one element after the other (`Index` and `Int` for each: a vector compare of the elements of a type that `deepValueEqual` reads through its kind would be a function of its own, not measured here); `Swapper`'s `swapBytes` swaps a word at a time when it can, a loop over the bytes of one element that vectors would not pay for (an element is a few words); `Convert` of a number is one operation. Go has no assembly for `deepequal.go`, `swapper.go` or `value.go`.
 
-In the part that calls (step 40.5): no loop over bytes or numbers is written. The assembly moves one word for each argument (a call has few: the loop is the stack words, with `rep movsq` at the largest), and a vector argument is passed by its address and loaded by the callee. The C functions of the signatures copy a word at a time into the arguments.
+In the part that calls (step 40.5): no loop over bytes or numbers of data is written. The assembly moves one word for each argument, in two short loops over the words of a call (which has few): one counts the words that find no register and one puts each word where it goes (`call_amd64.s`; it has no `rep movsq` and no loop over bytes), and a vector argument is passed by its address and loaded by the callee. The C functions of the signatures copy a word at a time into the arguments.
 
 ## Tests
 
