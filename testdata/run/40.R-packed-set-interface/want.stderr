@@ -1,0 +1,2 @@
+panic: reflect.Set: a value that lies in a packed struct, at an address that is no multiple of its alignment, cannot be held by an interface (SPEC §24.6)
+route: main->Value.Set->assignInto->Value.assignTo

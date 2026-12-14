@@ -1,0 +1,2 @@
+panic: reflect.Value.Slice: slice of an array that lies in a packed struct: it has no address (SPEC §24.6)
+route: main->Value.Slice

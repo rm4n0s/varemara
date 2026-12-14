@@ -2909,3 +2909,97 @@ func TestAppendSliceFromTheOwnBlock(t *testing.T) {
 	reflect.FreeData(r, mt.Allocator())
 	reflect.Free(r, a)
 }
+
+// The fields of a packed struct that do not lie at a multiple of their alignment
+// (M40 review, finding 5; SPEC §24.6). What reads one copies its bytes: TypeAssert
+// to the type of the field, and MapIndex with the field as the key. What would
+// hand out an address, or a view, of one does not: CanAddr is false (CanSet is
+// not: a field is written by copying), and Addr, UnsafeAddr, Slice, Slice3,
+// Set into an interface and TypeAssert to an interface type are a panic (the
+// programs of testdata/run/40.R-packed-* have the panics). The undefined
+// behaviour sanitizer of the variants finds a read through such an address.
+//
+//vare:packed
+type packedAt struct {
+	B byte
+	N int64
+	S string
+	A [2]int64
+	I any
+}
+
+// packedHolder has a packedAt at a multiple of 8, so that its fields lie at the
+// same places whichever backend puts a variable of a struct of one byte of
+// alignment at an odd address.
+type packedHolder struct {
+	pad int64
+	at  packedAt
+}
+
+func TestPackedFieldsAreCopied(t *testing.T) {
+	context.allocator = context.temp
+	h := packedHolder{at: packedAt{B: 1, N: 42, S: "key", A: [2]int64{5, 6}, I: int64(8)}}
+	p := &h.at
+	if unsafe.Offsetof(p.N)%8 == 0 || unsafe.Offsetof(p.A)%8 == 0 || unsafe.Offsetof(p.S)%8 == 0 {
+		t.Fatalf("the fields lie at multiples of 8")
+	}
+	v := reflect.ValueOf(p).Elem()
+	if n, ok := reflect.TypeAssert[int64](v.Field(1)); !ok || n != 42 {
+		t.Errorf("TypeAssert[int64]: %d %v", n, ok)
+	}
+	if s, ok := reflect.TypeAssert[string](v.Field(2)); !ok || s != "key" {
+		t.Errorf("TypeAssert[string]: %q %v", s, ok)
+	}
+	if a, ok := reflect.TypeAssert[[2]int64](v.Field(3)); !ok || a != [2]int64{5, 6} {
+		t.Errorf("TypeAssert[[2]int64]: %v %v", a, ok)
+	}
+	if _, ok := reflect.TypeAssert[string](v.Field(1)); ok {
+		t.Errorf("TypeAssert[string] of an int64")
+	}
+	if i, ok := reflect.TypeAssert[any](v.Field(4)); !ok || i.(int64) != 8 {
+		t.Errorf("TypeAssert[any] of an interface field: %v %v", i, ok)
+	}
+
+	m := map[string]int{"key": 7}
+	if e := reflect.ValueOf(m).MapIndex(v.Field(2)); !e.IsValid() || e.Int() != 7 {
+		t.Errorf("MapIndex with a string key in a packed struct")
+	}
+	ma := map[[2]int64]int{{5, 6}: 9}
+	if e := reflect.ValueOf(ma).MapIndex(v.Field(3)); !e.IsValid() || e.Int() != 9 {
+		t.Errorf("MapIndex with an array key in a packed struct")
+	}
+	mn := map[int64]int{42: 3}
+	if e := reflect.ValueOf(mn).MapIndex(v.Field(1)); !e.IsValid() || e.Int() != 3 {
+		t.Errorf("MapIndex with an int64 key in a packed struct")
+	}
+	mi := map[any]int{int64(42): 4, "key": 5}
+	if e := reflect.ValueOf(mi).MapIndex(v.Field(1)); !e.IsValid() || e.Int() != 4 {
+		t.Errorf("MapIndex with an int64 as the key of a map of interfaces")
+	}
+	if e := reflect.ValueOf(mi).MapIndex(v.Field(2)); !e.IsValid() || e.Int() != 5 {
+		t.Errorf("MapIndex with a string as the key of a map of interfaces")
+	}
+	// Interface() copies (it always did).
+	i := v.Field(3).Interface()
+	if i.([2]int64) != [2]int64{5, 6} {
+		t.Errorf("Interface of the array: %v", i)
+	}
+	reflect.FreeInterface(i)
+
+	// What lies at a multiple of its alignment has an address; what does not has
+	// none, and is still set.
+	if !v.Field(0).CanAddr() || v.Field(1).CanAddr() || v.Field(2).CanAddr() || v.Field(3).CanAddr() {
+		t.Errorf("CanAddr of the fields: %v %v %v %v", v.Field(0).CanAddr(), v.Field(1).CanAddr(), v.Field(2).CanAddr(), v.Field(3).CanAddr())
+	}
+	if !v.Field(1).CanSet() || !v.Field(3).CanSet() {
+		t.Errorf("CanSet of the fields")
+	}
+	v.Field(1).SetInt(43)
+	v.Field(3).Index(1).SetInt(60)
+	if p.N != 43 || p.A[1] != 60 {
+		t.Errorf("after the setters: %d %v", p.N, p.A)
+	}
+	if !v.CanAddr() || !v.Addr().Elem().Field(0).CanAddr() {
+		t.Errorf("the packed struct as a whole has an address")
+	}
+}

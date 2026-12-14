@@ -130,6 +130,20 @@ func load[T any](p unsafe.Pointer) T {
 	return x
 }
 
+// misalignedAt reports whether the address p is no multiple of the alignment
+// of the type t: a value of the type that lies there is a field of a packed
+// struct (SPEC §5), and no address of it is handed out (SPEC §24.6).
+func misalignedAt(t *runtime.Type, p unsafe.Pointer) bool {
+	return t.Align > 1 && uintptr(p)%t.Align != 0
+}
+
+// misaligned reports whether v lies at an address that is no multiple of the
+// alignment of its type. A value that is one pointer and is not behind an
+// address (flagIndir) is the pointer itself and lies nowhere.
+func (v Value) misaligned() bool {
+	return v.flag&flagIndir != 0 && misalignedAt(v.typ(), v.ptr)
+}
+
 // A sliceHeader is the layout of a slice, and of the first words of a
 // dynamic array (SPEC §21).
 type sliceHeader struct {
@@ -239,8 +253,15 @@ func elemKind(t *runtime.Type) Kind {
 // an element of a slice, an element of an addressable array,
 // a field of an addressable struct, or the result of dereferencing a pointer.
 // If CanAddr returns false, calling [Value.Addr] will panic.
+//
+// A value that lies at an address that is no multiple of the alignment of its
+// type (a field of a packed struct, SPEC §5) has no address that a program may
+// use: CanAddr is false for it, and so is [Value.Addr], [Value.UnsafeAddr],
+// [Value.Slice] of an array that lies there and [Value.Set] of it into an
+// interface. [Value.CanSet] is true as for any field: it is written by copying
+// its bytes (SPEC §24.6).
 func (v Value) CanAddr() bool {
-	return v.flag&flagAddr != 0
+	return v.flag&flagAddr != 0 && !v.misaligned()
 }
 
 // CanSet reports whether the value of v can be changed.
@@ -645,6 +666,20 @@ func TypeAssert[T any](v Value) (T, bool) {
 		x = load[any](v.ptr)
 	} else if runtime.OnePointer(v.typ()) {
 		x = viewOf(v.typ(), v.pointer())
+	} else if v.misaligned() {
+		// A value that lies where its type does not want it (a field of a
+		// packed struct, SPEC §5) is read from a copy; an interface type
+		// would hold the address of the value, which is no address to hold.
+		if TypeFor[T]().Kind() == Interface {
+			panic("reflect.TypeAssert: cannot return an interface of a value that lies in a packed struct: it has no address (SPEC §24.6)")
+		}
+		var sl scratchList
+		t := v.typ()
+		p := sl.take(t.Size, t.Align)
+		mem.Copy(p, v.ptr, t.Size)
+		out, ok := viewOf(t, p).(T)
+		sl.done()
+		return out, ok
 	} else {
 		x = viewOf(v.typ(), v.ptr)
 	}
@@ -963,6 +998,9 @@ func (v Value) UnsafeAddr() uintptr {
 	if v.flag&flagAddr == 0 {
 		panic("reflect.Value.UnsafeAddr of unaddressable value")
 	}
+	if v.misaligned() {
+		panic("reflect.Value.UnsafeAddr of a value that lies in a packed struct: it has no address (SPEC §24.6)")
+	}
 	return uintptr(v.ptr)
 }
 
@@ -1091,10 +1129,12 @@ func Indirect(v Value) Value {
 // interface and is where the two words of the interface are written.
 //
 // An interface holds the address of the value that it was made of (SPEC
-// §5.1). With sl nil that is the address of the memory that v looks at. With
-// sl, the value is copied into the scratch memory of sl when sl.always is set
-// (a call: the function may change the memory that v looks at while it reads
-// its argument).
+// §5.1). With sl nil that is the address of the memory that v looks at, which
+// must lie where the type wants it: a value in a packed struct that does not
+// is a panic. With sl, the value is copied into the scratch memory of sl when
+// sl.always is set (a call: the function may change the memory that v looks at
+// while it reads its argument), and when the address is no multiple of the
+// alignment.
 func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer, sl *scratchList) Value {
 	vt := v.valueType()
 	if v.flag&(flagMethod|flagMethodFn) != 0 && (directlyAssignable(dst, vt) || implements(dst, vt)) {
@@ -1126,10 +1166,13 @@ func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer, s
 			data = v.pointer()
 		}
 		if !runtime.OnePointer(t) && t.Size > 0 {
-			if sl != nil && sl.always {
+			switch {
+			case sl != nil && (sl.always || misalignedAt(t, data)):
 				p := sl.take(t.Size, t.Align)
 				mem.Copy(p, data, t.Size)
 				data = p
+			case sl == nil && misalignedAt(t, data):
+				panic(cat(what, ": a value that lies in a packed struct, at an address that is no multiple of its alignment, cannot be held by an interface (SPEC §24.6)"))
 			}
 		}
 		if r := runtime.ReflOf(dst); r == nil || len(r.Methods) == 0 {
@@ -1408,6 +1451,9 @@ func (v Value) Addr() Value {
 	if v.flag&flagAddr == 0 {
 		panic("reflect.Value.Addr of unaddressable value")
 	}
+	if v.misaligned() {
+		panic("reflect.Value.Addr of a value that lies in a packed struct: it has no address (SPEC §24.6)")
+	}
 	// Preserve flagRO instead of using v.flag.ro() so that
 	// v.Addr().Elem() is equivalent to v (#32772)
 	fl := v.flag & flagRO
@@ -1635,6 +1681,9 @@ func (v Value) Slice(i, j int, a mem.Allocator = context.allocator) Value {
 		if v.flag&flagAddr == 0 {
 			panic("reflect.Value.Slice: slice of unaddressable array")
 		}
+		if v.misaligned() {
+			panic("reflect.Value.Slice: slice of an array that lies in a packed struct: it has no address (SPEC §24.6)")
+		}
 		cap = lenOf(v.typ())
 		typ = sliceTypeOf(v.typ())
 		base = v.ptr
@@ -1689,6 +1738,9 @@ func (v Value) Slice3(i, j, k int, a mem.Allocator = context.allocator) Value {
 	case Array:
 		if v.flag&flagAddr == 0 {
 			panic("reflect.Value.Slice3: slice of unaddressable array")
+		}
+		if v.misaligned() {
+			panic("reflect.Value.Slice3: slice of an array that lies in a packed struct: it has no address (SPEC §24.6)")
 		}
 		cap = lenOf(v.typ())
 		typ = sliceTypeOf(v.typ())

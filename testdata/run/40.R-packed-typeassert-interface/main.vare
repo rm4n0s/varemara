@@ -1,0 +1,39 @@
+// TypeAssert to an interface type of a field of a packed struct that does not lie
+// at a multiple of its alignment is a panic: the interface would hold its address.
+// To the type of the field it reads a copy (M40 review, finding 5).
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+// P is packed: N does not lie at a multiple of 8, and neither does A, when P itself
+// does (it lies in a Holder after a word, so that it does whichever the
+// backend puts a variable of a struct of one byte of alignment at).
+//
+//vare:packed
+type P struct {
+	B byte
+	N int64
+	S string
+	A [2]int64
+}
+
+// Holder has a P at a multiple of 8.
+type Holder struct {
+	pad int64
+	p   P
+}
+
+func main() {
+	h := Holder{p: P{B: 1, N: 42, S: "key"}}
+	p := &h.p
+	v := reflect.ValueOf(p).Elem()
+	n, ok := reflect.TypeAssert[int64](v.Field(1))
+	fmt.Println(n, ok)
+	s, ok := reflect.TypeAssert[string](v.Field(2))
+	fmt.Println(s, ok)
+	i, ok := reflect.TypeAssert[any](v.Field(1))
+	fmt.Println("not reached", i, ok)
+}

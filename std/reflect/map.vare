@@ -43,14 +43,22 @@ func (v Value) MapIndex(key Value) Value {
 	// of unexported fields.
 
 	var scratch [2]unsafe.Pointer // room for a key of an interface type
-	key = key.assignTo("reflect.Value.MapIndex", shape.Key, unsafe.Pointer(&scratch), nil)
+	var sl scratchList
+	key = key.assignTo("reflect.Value.MapIndex", shape.Key, unsafe.Pointer(&scratch), &sl)
 	var k unsafe.Pointer
 	if key.flag&flagIndir != 0 {
 		k = key.ptr
+		if key.misaligned() {
+			// A key in a packed struct: the map reads it where its type wants it.
+			t := key.typ()
+			k = sl.take(t.Size, t.Align)
+			mem.Copy(k, key.ptr, t.Size)
+		}
 	} else {
 		k = unsafe.Pointer(&key.ptr)
 	}
 	e := runtime.MapGet(shape.Map, v.pointer(), k)
+	sl.done()
 	if e == nil {
 		return Value{}
 	}
