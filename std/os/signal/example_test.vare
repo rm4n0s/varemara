@@ -1,0 +1,77 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/signal/example_test.go.
+
+package signal_test
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"sync"
+	"testing"
+	"time"
+)
+
+// The examples are compiled and not run (they wait for a signal that nobody
+// sends); the tests below run the same code with a signal that they send.
+
+func ExampleNotify() {
+	// Set up channel on which to send signal notifications.
+	// We must use a buffered channel or risk missing the signal
+	// if we're not ready to receive when the signal is sent.
+	c := sync.NewChan[os.Signal](1)
+	defer c.Free()
+	signal.Notify(c, os.Interrupt)
+	defer signal.Stop(c)
+
+	// Block until a signal is received.
+	s, _ := c.Recv()
+	fmt.Println("Got signal:", s)
+}
+
+func ExampleNotify_allSignals() {
+	// Set up channel on which to send signal notifications.
+	// We must use a buffered channel or risk missing the signal
+	// if we're not ready to receive when the signal is sent.
+	c := sync.NewChan[os.Signal](1)
+	defer c.Free()
+
+	// Passing no signals to Notify means that
+	// all signals will be sent to the channel.
+	signal.Notify(c)
+	defer signal.Stop(c)
+
+	// Block until any signal is received.
+	s, _ := c.Recv()
+	fmt.Println("Got signal:", s)
+}
+
+// send sends this process a signal after a while, from a thread of its own, so
+// that the example that blocks for it has started to.
+func send(sig os.Signal) *sync.WaitGroup {
+	wg := new(sync.WaitGroup)
+	wg.Go(func() {
+		time.Sleep(50 * time.Millisecond)
+		p := os.FindProcess(os.Getpid())
+		_ = p.Signal(sig)
+	})
+	return wg
+}
+
+func TestExampleNotify(t *testing.T) {
+	wg := send(os.Interrupt)
+	defer free(wg)
+	ExampleNotify()
+	wg.Wait()
+}
+
+func TestExampleNotifyAllSignals(t *testing.T) {
+	// Any signal will do: SIGWINCH is the one that the system ignores anyway.
+	wg := send(os.SIGWINCH)
+	defer free(wg)
+	ExampleNotify_allSignals()
+	wg.Wait()
+}

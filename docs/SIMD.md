@@ -2283,6 +2283,10 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `cpath`: none, it looks for a zero byte in the name of a file, a few dozen bytes, before a call of the system.
 
+### `os/signal`
+
+- none: the package has no loop over bytes or numbers whose work a vector would do (step 41.6). The signals of a burst are bits of three words, taken with three exchanges, and the loops over the 65 numbers of signals test single bits.
+
 ### `path`
 
 - `Split`, `Base` and `Match` look with `bytealg`. `Clean` and `Ext`: none, they decide at each byte of a path.

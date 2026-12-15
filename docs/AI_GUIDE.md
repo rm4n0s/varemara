@@ -535,6 +535,48 @@ func main() {
 [0 1 0 0]
 ```
 
+### M15. A signal that nobody asked for ends the program: ask first, give the channel room, `Stop` before `Free`.
+
+`os/signal` is Go's, for Linux, and a Varemara program does not catch a signal that it did not ask for: `SIGUSR1`, `SIGHUP` and `SIGTERM` end it, where Go's runtime would ignore some of them. So a program that wants a signal calls `signal.Notify` (or `signal.NotifyCancel`) before the signal can come, and never sends itself a signal that it has not asked for.
+
+- **A channel is a `*sync.Chan[os.Signal]`**, and a signal is sent to it without waiting: a full channel drops it. Make it with room for the signals that the program may be late in reading (`sync.NewChan[os.Signal](1)` for a program that waits for one). A channel of size 0 receives nothing unless a thread is receiving at that moment.
+- **`Stop(c)` before `c.Free()`.** The library keeps the channel, and sends to it from its own thread, until `Stop` (or `Reset`) has returned. Freeing first is a use after free; `defer c.Free()` then `defer signal.Stop(c)` runs them in the right order. `Notify` makes a block of `context.allocator`, which `Stop` gives back: no `Stop`, a leak.
+- **`NotifyCancel` is Go's `NotifyContext`.** `stop := signal.NotifyCancel(os.Interrupt)`, `defer stop.Stop()`, `context.cancel = stop.Token()`: a signal cancels the token, and what is called under it stops at its next `cancel.Check()` or wait. Call `Stop` once, when nothing has the token any more (the functions that were called with it have returned and its threads are joined); it frees the token.
+- **Never write a handler.** The handler that the system calls is the library's, and does nothing but note the signal. What you want done on a signal is done by the code that receives it from the channel.
+
+```vare
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"sync"
+)
+
+func main() {
+	p := os.FindProcess(os.Getpid())
+
+	// RIGHT: ask first, then send; Stop first, then Free.
+	c := sync.NewChan[os.Signal](1)
+	defer c.Free()
+	signal.Notify(c, os.SIGUSR1)
+	defer signal.Stop(c)
+
+	// WRONG would be: p.Signal(os.SIGUSR2) here. Nobody asked for SIGUSR2, so the
+	// system's action runs, and it ends the program.
+	if err := p.Signal(os.SIGUSR1); err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	s, _ := c.Recv()
+	fmt.Println(s.String())
+}
+```
+```output
+user defined signal 1
+```
+
 ### E1. A function lists what it can't do itself, and only that.
 
 ```vare,wrong

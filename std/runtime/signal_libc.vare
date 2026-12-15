@@ -1,0 +1,107 @@
+package runtime
+
+import "unsafe"
+
+// Signals for the layer of the C library (os_libc.vare): sigaction, which sets
+// the function that returns from the handler itself, and eventfd. The layout of
+// struct sigaction is the one of glibc and of musl on x86-64 and on arm64: the
+// handler (8 bytes), the set of signals blocked while it runs (128 bytes), the
+// flags (4 bytes, 8 with the padding) and the function that returns. Android's
+// library has another layout (step 35.3).
+
+//vare:extern sigaction
+func csigaction(s int32, act, old unsafe.Pointer) int32
+
+//vare:extern sigfillset
+func csigfillset(set unsafe.Pointer) int32
+
+//vare:extern eventfd
+func ceventfd(initial uint32, flags int32) int32
+
+// The flags of an action of the system: the handler takes three arguments, and
+// a call that the signal interrupted is made again.
+const (
+	saSiginfo = 0x4
+	saRestart = 0x10000000
+)
+
+// A libcAction is struct sigaction of the C library.
+type libcAction struct {
+	handler  uintptr
+	mask     [16]uint64
+	flags    int32
+	_        int32
+	restorer uintptr
+}
+
+// osSigAction makes h the action of the system for the signal: 0 is the
+// default one, 1 ignoring the signal, and any other value is the address of a
+// handler, a function of C with the arguments (int, siginfo_t *, void *) that
+// runs with every signal blocked. It stores the action from before in *old when
+// that is not nil, and returns the error number of the system.
+func osSigAction(s int32, h uintptr, old *uintptr) int {
+	var act, prev libcAction
+	act.handler = h
+	csigemptyset(unsafe.Pointer(&act.mask))
+	if h > sigIgn {
+		csigfillset(unsafe.Pointer(&act.mask))
+		act.flags = saSiginfo | saRestart
+	}
+	if csigaction(s, unsafe.Pointer(&act), unsafe.Pointer(&prev)) < 0 {
+		return errno()
+	}
+	if old != nil {
+		*old = prev.handler
+	}
+	return 0
+}
+
+// osSigGet returns the action of the system for the signal, as osSigAction
+// takes it.
+func osSigGet(s int32) (uintptr, int) {
+	var prev libcAction
+	if csigaction(s, nil, unsafe.Pointer(&prev)) < 0 {
+		return 0, errno()
+	}
+	return prev.handler, 0
+}
+
+// osSigUnblock lets the calling thread receive the signal, which it may have
+// been started without.
+func osSigUnblock(s int32) {
+	var mask [16]uint64
+	const unblock = 1
+	csigemptyset(unsafe.Pointer(&mask))
+	csigaddset(unsafe.Pointer(&mask), s)
+	csigmask(unblock, unsafe.Pointer(&mask), nil)
+}
+
+// osEventfd makes an eventfd: a descriptor with a counter that a write adds
+// to and a read takes away and waits for. It returns the error number of the
+// system, 0 when the call worked.
+func osEventfd() (int32, int) {
+	const cloexec = 0x80000
+	fd := ceventfd(0, cloexec)
+	if fd < 0 {
+		return 0, errno()
+	}
+	return fd, 0
+}
+
+// osEventWake adds 1 to the counter of the eventfd, and wakes the thread that
+// waits on it. It makes one call of write, which may be made in a handler of a
+// signal, and puts back the error number that the call changed: the thread that
+// the handler interrupted may be between a call and the look at its error.
+func osEventWake(fd int32) {
+	where := errnoLocation()
+	saved := *where
+	one := uint64(1)
+	write(fd, unsafe.Pointer(&one), 8)
+	*where = saved
+}
+
+// osEventWait waits until the counter of the eventfd is not 0 and sets it to 0.
+func osEventWait(fd int32) {
+	var n uint64
+	cread(fd, unsafe.Pointer(&n), 8)
+}

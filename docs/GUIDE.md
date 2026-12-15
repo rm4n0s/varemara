@@ -1669,6 +1669,59 @@ func main() {
 1 5 8 (0,0)-(8,4)
 ```
 
+**Signals** (`os/signal`, on Linux) are Go's `Notify`, `Stop`, `Reset`, `Ignore` and `Ignored`, with a channel that is a `*sync.Chan[os.Signal]` and the numbers of the signals as constants of `os` (`os.SIGHUP`, `os.SIGUSR1`, `os.Interrupt`, ...). A signal is sent to a channel without waiting, so a channel that is full drops it: give it room (`sync.NewChan[os.Signal](1)` for one signal). `Stop` before `Free`: the library keeps the channel until then. `signal.NotifyCancel(signals...)` takes the place of `NotifyContext`: it returns a `*Stopper` whose token (`stop.Token()`) a signal cancels, which a function puts into `context.cancel` as the token of any `cancel.Source`; `stop.Stop()` ends the watching and frees it. A Varemara program has the system's action for a signal that nobody asked for (`SIGUSR1` ends it, where Go ignores it), and the signal handler of the library does nothing but note the signal for a thread that the first `Notify` starts.
+
+```vare
+package main
+
+import (
+	"cancel"
+	"fmt"
+	"os"
+	"os/signal"
+	"sync"
+	"time"
+)
+
+func work() cant {
+	for i := 0; i < 1000; i++ {
+		try cancel.Check()
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func main() {
+	p := os.FindProcess(os.Getpid())
+
+	// A channel of room for one signal; Stop first, then Free (the defers run backwards).
+	c := sync.NewChan[os.Signal](1)
+	defer c.Free()
+	signal.Notify(c, os.SIGUSR1)
+	defer signal.Stop(c)
+	if err := p.Signal(os.SIGUSR1); err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	s, _ := c.Recv()
+	fmt.Println("got", s.String())
+
+	// A signal that cancels what a function calls.
+	stop := signal.NotifyCancel(os.SIGUSR2)
+	defer stop.Stop()
+	context.cancel = stop.Token()
+	if err := p.Signal(os.SIGUSR2); err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	err := work()
+	fmt.Println(err.Tag == cancel.Check.Cancelled, stop.Signal().String())
+}
+```
+```output
+got user defined signal 1
+true user defined signal 2
+```
+
 **The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
 
 ```vare

@@ -43,6 +43,8 @@ var threadPackages = map[string]bool{
 	"std/os/exec": true,
 	// A thread writes into a pipe that the test reads.
 	"std/os": true,
+	// The thread that hands the signals on, and threads that send them.
+	"std/os/signal": true,
 	// Threads that read one Reader, or one side of a pipe, at once.
 	"std/bytes":   true,
 	"std/strings": true,

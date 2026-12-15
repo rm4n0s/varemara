@@ -1,0 +1,142 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/signal/signal_unix.go.
+
+package signal
+
+import (
+	"mem"
+	"os"
+	"runtime"
+	"sync/atomic"
+	"unsafe"
+)
+
+// Go's file declares what the runtime defines (signal_disable, signal_enable,
+// signal_ignore, signal_ignored, signal_recv). Here they are functions of the
+// package runtime, in std/runtime/signal_hosted.vare, and the handler that the
+// system calls is below.
+
+// The state of the thread that hands the signals on: Go starts a goroutine
+// at the first Notify (watchSignalLoopOnce), which lives for good. Here the
+// thread is there from the first signal that is wanted until nothing is wanted
+// any more (startLoop and endLoop), so that a program that has stopped
+// everything has no thread and holds no descriptor of the system. The words
+// are changed with lifecycle held.
+var loopState struct {
+	running bool
+	done    uint32 // 1 when the thread has ended
+}
+
+// startLoop starts the thread, and the descriptor that it sleeps on, when it
+// is not there. The caller holds lifecycle.
+func startLoop() {
+	if loopState.running {
+		return
+	}
+	if e := runtime.SignalOpen(); e != 0 {
+		panic("os/signal: cannot make the descriptor of the thread")
+	}
+	atomic.StoreUint32(&loopState.done, 0)
+	// The thread has no fate and no cancel token: it serves every channel, not
+	// the function that started it, which may have returned long before a signal.
+	if !runtime.StartThreadFate(loop, nil, nil) {
+		runtime.SignalClose()
+		panic("os/signal: cannot start the thread")
+	}
+	loopState.running = true
+}
+
+// endLoop ends the thread and gives the descriptor back, when no signal is
+// wanted any more. The caller holds lifecycle.
+func endLoop() {
+	if !loopState.running {
+		return
+	}
+	handlers.Lock()
+	for n := range handlers.ref {
+		if handlers.ref[n] != 0 && runtime.SignalNotifiable(n) {
+			handlers.Unlock()
+			return
+		}
+	}
+	handlers.Unlock()
+	runtime.SignalQuit()
+	for atomic.LoadUint32(&loopState.done) == 0 {
+		runtime.Wait(&loopState.done, 0)
+	}
+	runtime.SignalClose()
+	loopState.running = false
+}
+
+func loop(arg unsafe.Pointer) {
+	// The memory of the caller of the first Notify, which this thread started
+	// with, may be gone: the thread allocates from the heap.
+	context.allocator = mem.Heap()
+	for {
+		n := runtime.SignalRecv()
+		if n < 0 {
+			break
+		}
+		process(os.Signal(n))
+	}
+	atomic.StoreUint32(&loopState.done, 1)
+	runtime.Wake(&loopState.done)
+}
+
+func init() {
+	runtime.SignalInit()
+}
+
+const (
+	numSig = 65 // max across all systems
+)
+
+func signum(sig os.Signal) int {
+	i := int(sig)
+	if i < 0 || i >= numSig {
+		return -1
+	}
+	return i
+}
+
+// onSignal is the handler that the system calls, on any thread, for each signal
+// that was asked for. It has no context (SPEC §13.2) and does nothing but note
+// the signal: see runtime.SignalNote.
+//
+//vare:export vr_signal_handler
+func onSignal(sig int32, info, ucontext unsafe.Pointer) {
+	runtime.SignalNote(int(sig))
+}
+
+func enableSignal(sig int) grows Notified {
+	if e := runtime.SignalEnable(sig, unsafe.FuncAddr(onSignal)); e != 0 {
+		panic("os/signal: the system does not take the handler of the signal")
+	}
+	if runtime.SignalNotifiable(sig) {
+		grow Notified(signal: sig)
+	}
+}
+
+func disableSignal(sig int) grows Released {
+	if runtime.SignalDisable(sig) {
+		grow Released(signal: sig)
+	}
+}
+
+func ignoreSignal(sig int) grows Silenced {
+	runtime.SignalIgnore(sig)
+	if runtime.SignalNotifiable(sig) {
+		grow Silenced(signal: sig)
+	}
+}
+
+func signalIgnored(sig int) bool {
+	return runtime.SignalIgnored(sig)
+}
+
+func signalWaitUntilIdle() {
+	runtime.SignalWaitUntilIdle()
+}

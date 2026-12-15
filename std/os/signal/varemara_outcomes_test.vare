@@ -1,0 +1,101 @@
+// The outcomes of the package (SPEC §17.5), one test for each: it records,
+// does the thing and asks the tree for the route and the values. Written for
+// Varemara.
+
+package signal
+
+import (
+	"destiny"
+	"os"
+	"testing"
+)
+
+// leafAt returns the one leaf of the tree along r.
+func leafAt(t *testing.T, tree *destiny.Tree, r route) *destiny.Leaf {
+	found := tree.Find(r)
+	defer free(found)
+	if len(found) != 1 {
+		t.Fatalf("%d leaves along %s, want 1:\n%s", len(found), r, tree.String())
+	}
+	return found[0]
+}
+
+func signalOf(t *testing.T, l *destiny.Leaf) int64 {
+	v, ok := l.Int("signal")
+	if !ok {
+		t.Errorf("%s has no number signal", l.Tag)
+	}
+	return v
+}
+
+func TestNotified(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	c := newChan(1)
+	defer c.Free()
+
+	context.fate = tree
+	Notify(c, os.SIGUSR1, os.SIGUSR2)
+	Notify(c, os.SIGUSR1) // already wanted: nothing to do for the system
+	Notify(c, os.SIGSEGV) // a signal that nobody can ask for
+	context.fate = nil
+	defer Stop(c)
+
+	found := tree.Find(Notify->register->add->enableSignal.Notified)
+	defer free(found)
+	if len(found) != 2 || tree.Len() != 2 {
+		t.Fatalf("%d leaves, want 2:\n%s", tree.Len(), tree.String())
+	}
+	if signalOf(t, found[0]) != int64(os.SIGUSR1) || signalOf(t, found[1]) != int64(os.SIGUSR2) {
+		t.Errorf("Notified: %s", tree.String())
+	}
+}
+
+func TestReleased(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, os.SIGUSR1, os.SIGUSR2)
+
+	context.fate = tree
+	Stop(c) // gives both back
+	context.fate = nil
+
+	found := tree.Find(Stop->stopHandler->disableSignal.Released)
+	defer free(found)
+	if len(found) != 2 || tree.Len() != 2 {
+		t.Fatalf("%d leaves, want 2:\n%s", tree.Len(), tree.String())
+	}
+	if signalOf(t, found[0]) != int64(os.SIGUSR1) || signalOf(t, found[1]) != int64(os.SIGUSR2) {
+		t.Errorf("Released: %s", tree.String())
+	}
+
+	// Reset gives back what a Notify changed, and nothing for the other
+	// signals that it goes through.
+	d := newChan(1)
+	defer d.Free()
+	Notify(d, os.SIGWINCH)
+	tree2 := destiny.NewTree()
+	defer tree2.Free()
+	context.fate = tree2
+	Reset()
+	context.fate = nil
+	if got := leafAt(t, tree2, Reset->cancel->cancel.func1->disableSignal.Released); signalOf(t, got) != int64(os.SIGWINCH) || tree2.Len() != 1 {
+		t.Errorf("Reset: %s", tree2.String())
+	}
+}
+
+func TestSilenced(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+
+	context.fate = tree
+	Ignore(os.SIGWINCH, os.SIGSEGV)
+	context.fate = nil
+	defer Reset()
+
+	if got := leafAt(t, tree, Ignore->cancel->cancel.func1->ignoreSignal.Silenced); signalOf(t, got) != int64(os.SIGWINCH) || tree.Len() != 1 {
+		t.Errorf("Silenced: %s", tree.String())
+	}
+}

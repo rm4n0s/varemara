@@ -79,6 +79,9 @@ Other differences:
 - *`open` gets the flag `O_CLOEXEC`* always, as in Go, and never `O_NONBLOCK`: there is no poller, a read blocks its thread.
 - *The random part of a temporary name* is from a SplitMix64 generator over the number of the process, a counter and an address of the stack; Go takes `runtime_rand`.
 
+
+**The numbers of the signals** (step 41.6): Go has them in `syscall`, which is not ported (SPEC §17). They are constants of `os` of the type `os.Signal` beside `Interrupt`, `Kill` and `Terminate`, with the names and the values that `syscall` has for Linux: `SIGABRT`, `SIGALRM`, `SIGBUS`, `SIGCHLD`, `SIGCLD`, `SIGCONT`, `SIGFPE`, `SIGHUP`, `SIGILL`, `SIGINT`, `SIGIO`, `SIGIOT`, `SIGKILL`, `SIGPIPE`, `SIGPOLL`, `SIGPROF`, `SIGPWR`, `SIGQUIT`, `SIGSEGV`, `SIGSTKFLT`, `SIGSTOP`, `SIGSYS`, `SIGTERM`, `SIGTRAP`, `SIGTSTP`, `SIGTTIN`, `SIGTTOU`, `SIGUNUSED`, `SIGURG`, `SIGUSR1`, `SIGUSR2`, `SIGVTALRM`, `SIGWINCH`, `SIGXCPU`, `SIGXFSZ`. A program sends one with `Process.Signal(os.SIGUSR1)` and asks for it with `os/signal`. The other systems have other numbers, and their steps write them (the file that has them is `exec.vare` for now). `Signal.String` gives the text of `syscall.Signal.String`, as before. They are named in no row of Go's table of `os`, which has none of them, so `portcheck` counts nothing for them.
+
 ## Left out
 
 | What | Why |

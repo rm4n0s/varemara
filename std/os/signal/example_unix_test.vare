@@ -1,0 +1,53 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/signal/example_unix_test.go.
+
+package signal_test
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"testing"
+	"time"
+)
+
+// notifyCancel is the body of Go's ExampleNotifyContext: it returns what the
+// example prints.
+func notifyCancel() string {
+	stop := signal.NotifyCancel(os.Interrupt)
+	defer stop.Stop()
+
+	p := os.FindProcess(os.Getpid())
+
+	// On a Unix-like system, pressing Ctrl+C on a keyboard sends a
+	// SIGINT signal to the process of the program in execution.
+	//
+	// This example simulates that by sending a SIGINT signal to itself.
+	if err := p.Signal(os.Interrupt); err != nil {
+		return err.Message
+	}
+
+	// Wait for the token of the Stopper: a program puts it into context.cancel
+	// and calls what stops with it.
+	for !stop.Token().Done() {
+		time.Sleep(time.Millisecond)
+	}
+	return stop.Signal().String() // prints "interrupt"
+}
+
+func ExampleNotifyCancel() {
+	fmt.Println(notifyCancel())
+	// Output:
+	// interrupt
+}
+
+// TestExampleNotifyCancel checks the output of ExampleNotifyCancel, which is
+// compiled and not run.
+func TestExampleNotifyCancel(t *testing.T) {
+	if got := notifyCancel(); got != "interrupt" {
+		t.Errorf("got %q, want %q", got, "interrupt")
+	}
+}

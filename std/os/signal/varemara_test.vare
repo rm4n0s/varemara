@@ -1,0 +1,603 @@
+// Tests written for the port: Go's tests (signal_test.vare) and the ones of
+// the examples are the other files. These ask what Go's do not: that every
+// signal that a program may ask for arrives, that a full channel drops, that
+// Ignore, Ignored, Reset and Stop leave the system as it was, that NotifyCancel
+// cancels a token and Stop frees it, that nothing is left behind (a thread, a
+// descriptor, memory), that a burst of signals is not lost whole, and that the
+// handler of the system does nothing but note the signal.
+
+package signal
+
+import (
+	"mem"
+	"os"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	cancelpkg "cancel"
+)
+
+// notifiable is every signal that a program may ask for.
+func notifiable() []os.Signal {
+	all := make([dynamic]os.Signal, context.temp)
+	for n := 1; n < numSig; n++ {
+		if runtime.SignalNotifiable(n) {
+			all = append(all, os.Signal(n))
+		}
+	}
+	return all[:]
+}
+
+// count returns how many entries the directory has, 0 for one that is not
+// there.
+func count(dir string) int {
+	entries, err := os.ReadDir(dir, context.temp)
+	if err != nil {
+		return 0
+	}
+	return len(entries)
+}
+
+// settle waits until the thread count is n, for a few seconds at most: a thread
+// that has ended may be seen for a moment after.
+func settle(dir string, n int) int {
+	got := count(dir)
+	for start := time.Now(); got != n && time.Since(start) < 5*time.Second; got = count(dir) {
+		time.Sleep(time.Millisecond)
+	}
+	return got
+}
+
+// stable returns the number of entries when it has not changed for 100
+// milliseconds: the threads of the tests before this one may be ending.
+func stable(dir string) int {
+	n := count(dir)
+	for since := time.Now(); time.Since(since) < 100*time.Millisecond; {
+		time.Sleep(5 * time.Millisecond)
+		if m := count(dir); m != n {
+			n, since = m, time.Now()
+		}
+	}
+	return n
+}
+
+func TestEverySignalArrives(t *testing.T) {
+	c := newChan(4)
+	defer c.Free()
+	list := notifiable()
+	for _, sig := range list {
+		// SIGPROF and the signals that stop or continue a process are
+		// asked for, like the rest.
+		Notify(c, sig)
+		kill(sig)
+		waitSig(t, c, sig)
+		Stop(c)
+		if s, ok := receive(c); ok {
+			t.Errorf("%v: another signal %v after Stop", sig, s)
+		}
+	}
+	if len(list) != 22+30 {
+		t.Errorf("%d signals may be asked for, want 52", len(list))
+	}
+}
+
+func TestSignalsOfErrorsAreNotAskedFor(t *testing.T) {
+	c := newChan(1)
+	defer c.Free()
+	// Nothing happens for them, and no thread is started: there is no handler
+	// to serve. The numbers outside 0 to 64 are not signals.
+	before := stable("/proc/self/task")
+	Notify(c, os.SIGSEGV, os.SIGBUS, os.SIGFPE, os.SIGILL, os.SIGKILL, os.SIGSTOP, 32, 33, 34, 0, 65, -1, 1000)
+	if got := count("/proc/self/task"); got != before {
+		t.Errorf("%d threads, want %d", got, before)
+	}
+	Ignore(os.SIGSEGV, os.SIGKILL, 1000)
+	if Ignored(os.SIGSEGV) || Ignored(os.SIGKILL) || Ignored(1000) || Ignored(-1) {
+		t.Error("a signal that nobody may ask for is ignored")
+	}
+	Stop(c)
+	Reset(os.SIGSEGV, 1000)
+}
+
+func TestFullChannelDrops(t *testing.T) {
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, os.SIGUSR1, os.SIGUSR2)
+	defer Stop(c)
+
+	// The channel holds one signal. The ones behind it find it full and are
+	// dropped, and nothing waits for the reader.
+	kill(os.SIGUSR1)
+	waitIn(t, c)
+	kill(os.SIGUSR2)
+	quiesce()
+	kill(os.SIGUSR1)
+	quiesce()
+	kill(os.SIGUSR2)
+	quiesce()
+	if n := c.Len(); n != 1 {
+		t.Errorf("the channel holds %d signals, want 1", n)
+	}
+	s, _ := receive(c)
+	if s != os.SIGUSR1 {
+		t.Errorf("the signal is %v, want the first one, %v", s, os.SIGUSR1)
+	}
+	if n := c.Len(); n != 0 {
+		t.Errorf("the channel holds %d signals after the receive, want 0", n)
+	}
+
+	// Room again: the next one arrives.
+	kill(os.SIGUSR1)
+	waitSig(t, c, os.SIGUSR1)
+}
+
+// waitIn waits until the channel holds a signal, and leaves it there.
+func waitIn(t *testing.T, c *sync.Chan[os.Signal]) {
+	start := time.Now()
+	for c.Len() == 0 {
+		if time.Since(start) > fatalWaitingTime {
+			t.Fatal("no signal arrived")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestUnbufferedChannelDrops(t *testing.T) {
+	// A channel of size 0 has no room: with nobody receiving, the signal is
+	// dropped and the program goes on.
+	c := newChan(0)
+	defer c.Free()
+	Notify(c, os.SIGUSR1)
+	defer Stop(c)
+	kill(os.SIGUSR1)
+	quiesce()
+	if n := c.Len(); n != 0 {
+		t.Errorf("the channel holds %d signals, want 0", n)
+	}
+}
+
+func TestSeveralChannelsGetCopies(t *testing.T) {
+	var chans [20]*sync.Chan[os.Signal]
+	for i := range chans {
+		chans[i] = newChan(1)
+		Notify(chans[i], os.SIGUSR2)
+	}
+	kill(os.SIGUSR2)
+	for i := range chans {
+		waitSig(t, chans[i], os.SIGUSR2)
+	}
+	for i := len(chans) - 1; i >= 0; i-- {
+		Stop(chans[i])
+		chans[i].Free()
+	}
+	if handlers.m != nil {
+		t.Error("a handler is left")
+	}
+	if handlers.ref[os.SIGUSR2] != 0 {
+		t.Errorf("the count of SIGUSR2 is %d, want 0", handlers.ref[os.SIGUSR2])
+	}
+}
+
+func TestIgnoreThenNotifyThenReset(t *testing.T) {
+	// SIGURG, SIGCONT and SIGWINCH are ignored by the system as well, so that
+	// a signal that nobody asked for does no harm.
+	Ignore(os.SIGURG)
+	if !Ignored(os.SIGURG) {
+		t.Fatal("SIGURG is not ignored after Ignore")
+	}
+	kill(os.SIGURG)
+	quiesce()
+
+	c := newChan(2)
+	defer c.Free()
+	Notify(c, os.SIGURG)
+	if Ignored(os.SIGURG) {
+		t.Error("SIGURG is ignored while a channel asks for it")
+	}
+	kill(os.SIGURG)
+	waitSig(t, c, os.SIGURG)
+
+	Ignore(os.SIGURG)
+	kill(os.SIGURG)
+	quiesce()
+	if s, ok := receive(c); ok {
+		t.Errorf("a signal %v arrived after Ignore", s)
+	}
+	if !Ignored(os.SIGURG) {
+		t.Error("SIGURG is not ignored after the second Ignore")
+	}
+
+	// Stop of a channel that no longer wants anything changes nothing, and
+	// Reset gives the system's action back.
+	Stop(c)
+	if !Ignored(os.SIGURG) {
+		t.Error("Stop undid an Ignore")
+	}
+	Reset(os.SIGURG)
+	if Ignored(os.SIGURG) {
+		t.Error("SIGURG is ignored after Reset")
+	}
+	if handlers.m != nil || runtime.SignalIgnored(int(os.SIGURG)) {
+		t.Error("something is left")
+	}
+}
+
+func TestStopOfAnUnknownChannel(t *testing.T) {
+	c := newChan(1)
+	defer c.Free()
+	Stop(c) // nothing to stop
+	Notify(c, os.SIGUSR1)
+	Stop(c)
+	Stop(c) // stopped already
+}
+
+func TestNotifyAgainAddsSignals(t *testing.T) {
+	c := newChan(4)
+	defer c.Free()
+	Notify(c, os.SIGUSR1)
+	Notify(c, os.SIGUSR2)
+	Notify(c, os.SIGUSR1)
+	kill(os.SIGUSR2)
+	waitSig(t, c, os.SIGUSR2)
+	kill(os.SIGUSR1)
+	waitSig(t, c, os.SIGUSR1)
+	if handlers.ref[os.SIGUSR1] != 1 || handlers.ref[os.SIGUSR2] != 1 {
+		t.Errorf("the counts are %d and %d, want 1 and 1", handlers.ref[os.SIGUSR1], handlers.ref[os.SIGUSR2])
+	}
+	Reset(os.SIGUSR1)
+	kill(os.SIGUSR2)
+	waitSig(t, c, os.SIGUSR2) // SIGUSR2 is still there
+	Stop(c)
+}
+
+func TestNoThreadAndNoDescriptorAfterStop(t *testing.T) {
+	threads := stable("/proc/self/task")
+	fds := stable("/proc/self/fd")
+	for i := 0; i < 20; i++ {
+		c := newChan(1)
+		Notify(c, os.SIGUSR1)
+		// The thread that hands the signals on, and its descriptor.
+		if got := count("/proc/self/task"); got != threads+1 {
+			t.Fatalf("round %d: %d threads, want %d", i, got, threads+1)
+		}
+		if got := count("/proc/self/fd"); got != fds+1 {
+			t.Fatalf("round %d: %d descriptors, want %d", i, got, fds+1)
+		}
+		kill(os.SIGUSR1)
+		waitSig(t, c, os.SIGUSR1)
+		Stop(c)
+		c.Free()
+		if got := settle("/proc/self/task", threads); got != threads {
+			t.Fatalf("round %d: %d threads after Stop, want %d", i, got, threads)
+		}
+		if got := count("/proc/self/fd"); got != fds {
+			t.Fatalf("round %d: %d descriptors after Stop, want %d", i, got, fds)
+		}
+	}
+	// The same for Reset and for Ignore.
+	c := newChan(1)
+	Notify(c, os.SIGUSR1)
+	Reset()
+	if got := settle("/proc/self/task", threads); got != threads {
+		t.Errorf("%d threads after Reset, want %d", got, threads)
+	}
+	Notify(c, os.SIGUSR1)
+	Ignore()
+	if got := settle("/proc/self/task", threads); got != threads {
+		t.Errorf("%d threads after Ignore, want %d", got, threads)
+	}
+	Reset()
+	c.Free()
+	if got := count("/proc/self/fd"); got != fds {
+		t.Errorf("%d descriptors, want %d", got, fds)
+	}
+}
+
+func TestNoMemoryAfterStop(t *testing.T) {
+	// The registration is a block of the allocator that Notify was called
+	// with, and Stop, Reset and Ignore give it back.
+	track := mem.NewTracking(context.allocator)
+	defer track.Destroy()
+	saved := context.allocator
+	context.allocator = track.Allocator()
+	c := newChan(1)
+	for i := 0; i < 5; i++ {
+		Notify(c, os.SIGUSR1, os.SIGUSR2, os.SIGHUP)
+		if track.Live() < 2 {
+			t.Errorf("round %d: %d blocks live: the channel and the registration are there", i, track.Live())
+		}
+		Stop(c)
+	}
+	Notify(c, os.SIGUSR1)
+	Reset(os.SIGUSR1)
+	Notify(c, os.SIGUSR1)
+	Ignore(os.SIGUSR1)
+	Reset(os.SIGUSR1)
+	c.Free()
+	context.allocator = saved
+	if track.Live() != 0 || track.Bytes() != 0 {
+		t.Errorf("%d blocks (%d bytes) are left", track.Live(), track.Bytes())
+	}
+}
+
+// burst is what the threads that send signals share with the test.
+type burst struct {
+	sent  int32
+	times int
+}
+
+func burstSender(b *burst, sig os.Signal) {
+	for i := 0; i < b.times; i++ {
+		kill(sig)
+		atomic.AddInt32(&b.sent, 1)
+	}
+}
+
+func TestBurst(t *testing.T) {
+	// Real-time signals queue, so every one of the sends reaches the handler;
+	// the thread of the library takes the bits together, which is a signal that
+	// arrives twice before it looks being one.
+	const rt1, rt2 = os.Signal(40), os.Signal(41)
+	c := newChan(1000)
+	defer c.Free()
+	Notify(c, os.SIGUSR1, os.SIGUSR2, rt1, rt2)
+	defer Stop(c)
+
+	b := &burst{times: 250}
+	var wg sync.WaitGroup
+	for _, sig := range []os.Signal{os.SIGUSR1, os.SIGUSR2, rt1, rt2} {
+		wg.Go(func() { burstSender(b, sig) })
+	}
+	wg.Wait()
+	if b.sent != 1000 {
+		t.Fatalf("%d signals sent, want 1000", b.sent)
+	}
+	quiesce()
+	var seen [numSig]int
+	total := 0
+	for {
+		s, ok := receive(c)
+		if !ok {
+			break
+		}
+		seen[s]++
+		total++
+	}
+	for _, sig := range []os.Signal{os.SIGUSR1, os.SIGUSR2, rt1, rt2} {
+		if seen[sig] < 1 || seen[sig] > 250 {
+			t.Errorf("%v arrived %d times, want 1 to 250", sig, seen[sig])
+		}
+	}
+	if total > 1000 {
+		t.Errorf("%d signals arrived, at most 1000 were sent", total)
+	}
+	t.Logf("1000 signals sent, %d arrived", total)
+
+	// And the thread is not lost: the next signal arrives.
+	kill(rt1)
+	waitSig(t, c, rt1)
+}
+
+func TestBurstOnOneThread(t *testing.T) {
+	const rt = os.Signal(50)
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, rt)
+	defer Stop(c)
+	for i := 0; i < 2000; i++ {
+		kill(rt)
+	}
+	waitSig(t, c, rt)
+	quiesce()
+	receive(c)
+	kill(rt)
+	waitSig(t, c, rt)
+}
+
+func TestHandlerDoesNotWait(t *testing.T) {
+	// The handler takes no lock: with the lock of the package held by this
+	// thread, so that the thread of the library waits for it, a signal is
+	// still noted and its sender goes on at once. Nothing arrives until the lock
+	// is given up.
+	c := newChan(10)
+	defer c.Free()
+	Notify(c, os.SIGUSR1)
+	defer Stop(c)
+
+	handlers.Lock()
+	start := time.Now()
+	for i := 0; i < 300; i++ {
+		kill(os.SIGUSR1)
+	}
+	took := time.Since(start)
+	time.Sleep(settleTime)
+	if n := c.Len(); n != 0 {
+		t.Errorf("%d signals arrived while the lock was held", n)
+	}
+	handlers.Unlock()
+	if took > 5*time.Second {
+		t.Errorf("300 signals took %v to send", took)
+	}
+	waitSig(t, c, os.SIGUSR1)
+}
+
+// churn is what the thread that allocates and the test share.
+type churn struct {
+	stop  uint32
+	rounds uint64
+}
+
+func churnAllocator(ch *churn) {
+	for atomic.LoadUint32(&ch.stop) == 0 {
+		p := make([]byte, 1000)
+		q := make([]byte, 100000)
+		free(p)
+		free(q)
+		atomic.AddUint64(&ch.rounds, 1)
+	}
+}
+
+func TestHandlerInterruptsTheAllocator(t *testing.T) {
+	// The handler runs in the middle of anything: here while threads are
+	// inside the allocator, the locks of the library and the system calls. It
+	// allocates nothing and locks nothing, so none of them is ever waited for.
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, os.SIGUSR1)
+	defer Stop(c)
+
+	ch := &churn{}
+	var wg sync.WaitGroup
+	for i := 0; i < 3; i++ {
+		wg.Go(func() { churnAllocator(ch) })
+	}
+	start := time.Now()
+	for time.Since(start) < 300*time.Millisecond {
+		kill(os.SIGUSR1)
+		receive(c)
+	}
+	atomic.StoreUint32(&ch.stop, 1)
+	wg.Wait()
+	if atomic.LoadUint64(&ch.rounds) == 0 {
+		t.Error("the allocating threads did nothing")
+	}
+}
+
+func TestHandlerHasNoAllocator(t *testing.T) {
+	// The context of the handler is empty (SPEC §13.2): no allocator, so
+	// that a handler that allocated would panic at once. A burst while this
+	// thread has the allocator that fails every request finds the handler
+	// asking for nothing.
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, os.SIGUSR1)
+	defer Stop(c)
+	saved := context.allocator
+	var buf [16]byte
+	fixed := mem.NewFixed(buf[:])
+	context.allocator = fixed.Allocator()
+	for i := 0; i < 500; i++ {
+		kill(os.SIGUSR1)
+	}
+	context.allocator = saved
+	waitSig(t, c, os.SIGUSR1)
+}
+
+func TestNotifyCancelCancelsAndStopFrees(t *testing.T) {
+	track := mem.NewTracking(context.allocator)
+	defer track.Destroy()
+	stop := NotifyCancelIn(track.Allocator(), os.SIGUSR1, os.SIGUSR2)
+	if track.Live() == 0 {
+		t.Error("the Stopper has no memory")
+	}
+	token := stop.Token()
+	if token.Done() || stop.Signal() != 0 {
+		t.Fatal("the token is done before any signal")
+	}
+	kill(os.SIGUSR2)
+	start := time.Now()
+	for !token.Done() && time.Since(start) < fatalWaitingTime {
+		time.Sleep(time.Millisecond)
+	}
+	if !token.Done() {
+		t.Fatal("the signal did not cancel the token")
+	}
+	// The first signal is kept; a second one cancels nothing more.
+	kill(os.SIGUSR1)
+	quiesce()
+	if stop.Signal() != os.SIGUSR2 {
+		t.Errorf("the signal is %v, want %v", stop.Signal(), os.SIGUSR2)
+	}
+	stop.Stop()
+	if track.Live() != 0 {
+		t.Errorf("%d blocks are left after Stop", track.Live())
+	}
+	if handlers.m != nil {
+		t.Error("a handler is left")
+	}
+}
+
+func TestNotifyCancelOfTheContext(t *testing.T) {
+	// What the function that sets context.cancel calls sees the cancel.
+	stop := NotifyCancel(os.SIGUSR1)
+	saved := context.cancel
+	context.cancel = stop.Token()
+	if err := cancelpkg.Check(); err != nil {
+		t.Error("Check fails before the signal")
+	}
+	kill(os.SIGUSR1)
+	start := time.Now()
+	for time.Since(start) < fatalWaitingTime {
+		if err := cancelpkg.Check(); err != nil {
+			if err.Tag != cancelpkg.Check.Cancelled {
+				t.Errorf("the tag is %v", err.Tag)
+			}
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := cancelpkg.Check(); err == nil {
+		t.Error("Check does not fail after the signal")
+	}
+	context.cancel = saved
+	stop.Stop()
+}
+
+func TestNotifyCancelAnySignal(t *testing.T) {
+	// Without signals every one is wanted, as for Notify.
+	stop := NotifyCancel()
+	kill(os.SIGWINCH)
+	start := time.Now()
+	for !stop.Token().Done() && time.Since(start) < fatalWaitingTime {
+		time.Sleep(time.Millisecond)
+	}
+	if stop.Signal() != os.SIGWINCH {
+		t.Errorf("the signal is %v, want %v", stop.Signal(), os.SIGWINCH)
+	}
+	stop.Stop()
+}
+
+func TestManyStoppersAndChannelsFromThreads(t *testing.T) {
+	// Threads that start and stop the watching of the same signals while one
+	// sends them: nothing is lost for good, nothing is left, nothing hangs.
+	var wg sync.WaitGroup
+	var rounds int32
+	live := &rounds
+	for i := 0; i < 6; i++ {
+		wg.Go(func() {
+			for j := 0; j < 40; j++ {
+				if j%2 == 0 {
+					c := newChan(1)
+					Notify(c, os.SIGUSR1, os.SIGWINCH)
+					atomic.AddInt32(live, 1)
+					kill(os.SIGWINCH)
+					Stop(c)
+					c.Free()
+				} else {
+					s := NotifyCancel(os.SIGUSR1)
+					kill(os.SIGWINCH)
+					s.Stop()
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if rounds != 6*20 {
+		t.Errorf("%d rounds, want %d", rounds, 6*20)
+	}
+	quiesce()
+	if handlers.m != nil {
+		t.Error("a handler is left")
+	}
+	for n, ref := range handlers.ref {
+		if ref != 0 {
+			t.Errorf("the count of signal %d is %d", n, ref)
+		}
+	}
+	if threads := settle("/proc/self/task", count("/proc/self/task")); threads < 1 {
+		t.Error("no threads")
+	}
+}

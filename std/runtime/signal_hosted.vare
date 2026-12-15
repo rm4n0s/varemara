@@ -1,0 +1,359 @@
+package runtime
+
+import "unsafe"
+
+// Signals, for the package os/signal (step 41.6). The functions osXxx that this
+// file calls are the layer's (signal_libc.vare, signal_linux.vare).
+//
+// The method is Go's (runtime/sigqueue.go and runtime/signal_unix.go, which
+// are read and not ported), with the handler that this system allows. The
+// system calls a handler of the program on whichever thread it chooses, in
+// the middle of anything that thread was doing, so the handler may use only
+// what is safe there: atomic operations on words, and one system call that
+// writes to a descriptor. It does nothing but that, and nothing is allocated,
+// locked or waited for in it:
+//
+//   - it sets the bit of the signal in the word pending, with an atomic
+//     operation, and
+//   - it adds 1 to the counter of an eventfd, the descriptor that a thread of
+//     the library sleeps on.
+//
+// That thread (os/signal's loop) reads the descriptor, which gives it a
+// wake-up for every signal and for any number of signals in a burst, takes the
+// word pending in one exchange and hands what it found to the package, one
+// signal after the other (SignalRecv). A signal that arrives twice before the
+// thread looks is one signal, as in Go. Everything else (the channels, the
+// locks, the memory) is the library's, on that thread.
+
+// SignalCount is the number of signals that the library knows: the numbers 0
+// to 64 (Go's numSig is 65, the most of any system).
+const SignalCount = 65
+
+// What the system does with a signal when it has no handler of the program:
+// the value that osSigAction takes in the place of a handler.
+const (
+	sigDfl = 0
+	sigIgn = 1
+)
+
+// SIGHUP is the number of the signal that the system sends when the terminal of
+// a program is closed. (SIGINT, SIGKILL, SIGPIPE and SIGTERM are in
+// process_hosted.vare.)
+const SIGHUP = 1
+
+// sig is what the handler, the thread of the library and the functions of the
+// package share. The words are bits of the signals 0 to 95. Every word that
+// the handler reads is read and written with atomic operations; the lock of
+// the package os/signal orders the functions that change them.
+var sig struct {
+	pending [3]uint32 // set by the handler, taken by the thread
+	recv    [3]uint32 // taken from pending: the thread's own
+	wanted  [3]uint32 // the signals that a channel asked for
+	ignored [3]uint32 // the signals that are ignored, and that Ignored reports
+	changed [3]uint32 // the signals whose first action is saved in saved
+	set     [3]uint32 // the signals whose action is one that this library made
+
+	// saved is what the system did with the signal before the first change
+	// that this library made: the action that Reset gives back.
+	saved [SignalCount]uintptr
+
+	efd        uint32 // the descriptor of the eventfd, plus 1: 0 when none
+	quit       uint32 // the thread is to return from SignalRecv with -1
+	parked     uint32 // 1 while the thread sleeps with nothing to do
+	delivering uint32 // the number of handlers that are running
+}
+
+// SignalNotifiable reports whether a program may ask for the signal: Go's
+// table (runtime/sigtab_linux_generic.go) marks them _SigNotify. The ones that
+// are not here are the signals of errors (SIGILL, SIGBUS, SIGFPE, SIGSEGV,
+// SIGSYS, SIGTRAP, SIGSTKFLT) that a program must not catch, the two that the
+// system keeps (SIGKILL, SIGSTOP), and 32, 33 and 34, which the C library
+// uses for its threads.
+func SignalNotifiable(s int) bool {
+	const notifiable uint64 = 1<<(1-1) | 1<<(2-1) | 1<<(3-1) | 1<<(6-1) | 1<<(10-1) | 1<<(12-1) |
+		1<<(13-1) | 1<<(14-1) | 1<<(15-1) | 1<<(17-1) | 1<<(18-1) | 1<<(20-1) | 1<<(21-1) |
+		1<<(22-1) | 1<<(23-1) | 1<<(24-1) | 1<<(25-1) | 1<<(26-1) | 1<<(27-1) | 1<<(28-1) |
+		1<<(29-1) | 1<<(30-1) | (1<<30-1)<<(35-1)
+	if s < 1 || s >= SignalCount {
+		return false
+	}
+	return notifiable>>uint(s-1)&1 != 0
+}
+
+// signalBit returns the index of the word that has the bit of the signal, and
+// the bit.
+func signalBit(s int) (int, uint32) {
+	return s / 32, uint32(1) << uint(s&31)
+}
+
+// signalHas reports whether the bit of the signal is in the words w.
+func signalHas(w *[3]uint32, s int) bool {
+	i, bit := signalBit(s)
+	return atomicLoadUint32(&w[i])&bit != 0
+}
+
+// signalPut sets or clears the bit of the signal in w. The functions that call
+// it are ordered by the lock of the package, so one writer at a time.
+func signalPut(w *[3]uint32, s int, on bool) {
+	i, bit := signalBit(s)
+	v := atomicLoadUint32(&w[i])
+	if on {
+		v |= bit
+	} else {
+		v &^= bit
+	}
+	atomicStoreUint32(&w[i], v)
+}
+
+// SignalInit finds out which of the signals that Go keeps ignored when the
+// program started with them ignored (SIGHUP, which nohup does, and SIGINT) are
+// so, for SignalIgnored.
+func SignalInit() {
+	for _, s := range [...]int{SIGHUP, SIGINT} {
+		if h, e := osSigGet(int32(s)); e == 0 && h == sigIgn {
+			sig.saved[s] = h
+			signalPut(&sig.changed, s, true)
+			signalPut(&sig.ignored, s, true)
+		}
+	}
+}
+
+// sigSet makes h the action of the system for the signal. The first time it
+// saves what was there.
+func sigSet(s int, h uintptr) int {
+	var old uintptr
+	e := osSigAction(int32(s), h, &old)
+	if e == 0 {
+		if !signalHas(&sig.changed, s) {
+			sig.saved[s] = old
+			signalPut(&sig.changed, s, true)
+		}
+		signalPut(&sig.set, s, true)
+	}
+	return e
+}
+
+// SignalEnable makes the handler at the address of an exported function of the
+// package the action of the system for the signal, and unblocks the signal for
+// the calling thread. It returns the error number of the system, 0 when the call
+// worked; a signal that a program cannot catch is not an error, and nothing is
+// done for it. The thread of the library is made (SignalOpen) before the first
+// call.
+func SignalEnable(s int, handler unsafe.Pointer) int {
+	if !SignalNotifiable(s) {
+		return 0
+	}
+	// The handler forwards a signal that nobody wants, so the signal is wanted
+	// before the system may call it (Go does the same).
+	signalPut(&sig.wanted, s, true)
+	signalPut(&sig.ignored, s, false)
+	osSigUnblock(int32(s))
+	if e := sigSet(s, uintptr(handler)); e != 0 {
+		signalPut(&sig.wanted, s, false)
+		return e
+	}
+	return 0
+}
+
+// SignalDisable gives back to the system what it did with the signal before the
+// first change (the action that the program started with: the default one, or
+// ignoring it for SIGHUP under nohup), and stops handing the signal on. It
+// reports whether it gave back an action: not when this library never changed
+// that of the signal.
+func SignalDisable(s int) bool {
+	if !SignalNotifiable(s) {
+		return false
+	}
+	ignore, gave := false, false
+	if signalHas(&sig.changed, s) {
+		h := sig.saved[s]
+		ignore = h == sigIgn
+		if signalHas(&sig.set, s) {
+			gave = osSigAction(int32(s), h, nil) == 0
+			signalPut(&sig.set, s, !gave)
+		}
+	}
+	signalPut(&sig.wanted, s, false)
+	signalPut(&sig.ignored, s, ignore)
+	return gave
+}
+
+// SignalIgnore makes the system ignore the signal, and stops handing it on.
+func SignalIgnore(s int) {
+	if !SignalNotifiable(s) {
+		return
+	}
+	sigSet(s, sigIgn)
+	signalPut(&sig.wanted, s, false)
+	signalPut(&sig.ignored, s, true)
+}
+
+// SignalIgnored reports whether the signal is ignored: after SignalIgnore, or
+// when the program started with it ignored and nobody asked for it since.
+func SignalIgnored(s int) bool {
+	return s > 0 && s < SignalCount && signalHas(&sig.ignored, s)
+}
+
+// SignalOpen makes the eventfd that the thread of the library sleeps on. It
+// returns the error number of the system, 0 when the call worked.
+func SignalOpen() int {
+	fd, e := osEventfd()
+	if e != 0 {
+		return e
+	}
+	// A signal that came as the last thread ended was noted, and nobody took it:
+	// no channel wants it now.
+	for i := range sig.pending {
+		atomicStoreUint32(&sig.pending[i], 0)
+		sig.recv[i] = 0
+	}
+	atomicStoreUint32(&sig.quit, 0)
+	atomicStoreUint32(&sig.parked, 0)
+	atomicStoreUint32(&sig.efd, uint32(fd)+1)
+	return 0
+}
+
+// SignalQuit makes SignalRecv return -1 on the thread of the library, which is
+// asleep or at work.
+func SignalQuit() {
+	atomicStoreUint32(&sig.quit, 1)
+	if efd := atomicLoadUint32(&sig.efd); efd != 0 {
+		osEventWake(int32(efd - 1))
+	}
+}
+
+// SignalClose gives the eventfd back, when the thread of the library has ended
+// and no signal is wanted. A handler that the system called before the last
+// action was given back may still be running: it is waited for, and a handler
+// that starts later finds no descriptor.
+func SignalClose() {
+	efd := atomicSwapUint32(&sig.efd, 0)
+	for n := 0; atomicLoadUint32(&sig.delivering) != 0; n++ {
+		osYield()
+		if n > 1000 {
+			osSleep(50000)
+		}
+	}
+	if efd != 0 {
+		osClose(int32(efd - 1))
+	}
+}
+
+// SignalNote is what the handler of the package calls, and the only thing that
+// it does. It runs on any thread, in the middle of any code, so it may use only
+// atomic operations and the one system call of osEventWake: it takes no lock,
+// allocates nothing and calls nothing else of the runtime.
+//
+// A signal that nobody wants any more (the handler was called just before the
+// action was given back) is given back to the system the way Go does it: the
+// action that the program started with is made again and the signal is sent to
+// the process, which the system delivers when the handler returns.
+func SignalNote(s int) {
+	atomicAddUint32(&sig.delivering, 1)
+	switch {
+	case s <= 0 || s >= SignalCount:
+	case !signalHas(&sig.wanted, s):
+		signalForward(s)
+	default:
+		i, bit := signalBit(s)
+		for {
+			old := atomicLoadUint32(&sig.pending[i])
+			if old&bit != 0 || atomicCompareAndSwapUint32(&sig.pending[i], old, old|bit) {
+				break
+			}
+		}
+		if efd := atomicLoadUint32(&sig.efd); efd != 0 {
+			osEventWake(int32(efd - 1))
+		}
+	}
+	atomicAddUint32(&sig.delivering, ^uint32(0))
+}
+
+// signalForward gives a signal that is no longer wanted to the action that the
+// program had before: ignoring it, or the default of the system, which the
+// handler makes and sends the signal again for.
+func signalForward(s int) {
+	h := uintptr(sigDfl)
+	if signalHas(&sig.changed, s) {
+		h = sig.saved[s]
+	}
+	if h == sigIgn {
+		return
+	}
+	if h == sigDfl {
+		osSigAction(int32(s), sigDfl, nil)
+		osKill(int32(osGetpid()), int32(s))
+	}
+}
+
+// SignalRecv waits for a signal and returns its number. Signals that arrive
+// together are returned one after the other, in the order of their numbers; a
+// signal that arrives twice before the thread has looked is returned once. It
+// returns -1 after SignalQuit. Only the thread of the library calls it.
+func SignalRecv() int {
+	for {
+		for i := 0; i < SignalCount; i++ {
+			w, bit := signalBit(i)
+			if sig.recv[w]&bit != 0 {
+				sig.recv[w] &^= bit
+				return i
+			}
+		}
+		if atomicLoadUint32(&sig.quit) != 0 {
+			return -1
+		}
+		efd := atomicLoadUint32(&sig.efd)
+		if efd == 0 {
+			return -1
+		}
+		atomicStoreUint32(&sig.parked, 1)
+		if !signalPending() {
+			osEventWait(int32(efd - 1))
+		}
+		atomicStoreUint32(&sig.parked, 0)
+		for i := range sig.pending {
+			sig.recv[i] = atomicSwapUint32(&sig.pending[i], 0)
+		}
+	}
+}
+
+// SignalWaitUntilIdle waits until no handler is running, no signal waits to be
+// taken by the thread of the library, and that thread sleeps: every signal that
+// was delivered before the call has been handed on. (Go's signalWaitUntilIdle.)
+func SignalWaitUntilIdle() {
+	for n := 0; !signalIdle(); n++ {
+		osYield()
+		if n > 1000 {
+			osSleep(50000)
+		}
+	}
+}
+
+// signalPending reports whether a handler has noted a signal that the thread
+// has not taken. The thread looks before it sleeps: the descriptor counts the
+// wake-ups of the handlers, but one that was noted for a descriptor that has
+// been given back, or taken by a read that came before the bit, is not there.
+func signalPending() bool {
+	for i := range sig.pending {
+		if atomicLoadUint32(&sig.pending[i]) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func signalIdle() bool {
+	if atomicLoadUint32(&sig.efd) == 0 {
+		return true // no thread: no signal was asked for that it could serve
+	}
+	if atomicLoadUint32(&sig.delivering) != 0 || atomicLoadUint32(&sig.parked) == 0 {
+		return false
+	}
+	if signalPending() {
+		return false
+	}
+	// The thread clears parked before it takes the bits out of pending, so a
+	// look at pending that finds them gone and the thread asleep still may
+	// have missed the thread waking up between the two looks: ask again.
+	return atomicLoadUint32(&sig.parked) != 0
+}

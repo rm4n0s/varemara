@@ -1,0 +1,375 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/signal/signal.go.
+
+//vare:hosted
+package signal
+
+import (
+	"mem"
+	"os"
+	"runtime"
+	"sync"
+	"sync/atomic"
+
+	cancelpkg "cancel"
+)
+
+// handlers has everything that asked for signals. Go keeps a map from the
+// channel to its handler; here the handlers are a list (a program has a few),
+// and a handler that is being stopped stays in it, marked, where Go has the
+// list "stopping".
+var handlers struct {
+	sync.Mutex
+	// The handlers, a channel or a Stopper each.
+	m *handler
+	// Map a signal to the number of channels receiving it.
+	ref [numSig]int64
+}
+
+// lifecycle orders the start and the end of the thread of the package, which
+// the first Notify starts and the last Stop, Reset or Ignore ends. A function
+// that changes who wants signals holds it first and handlers after it; the
+// thread takes handlers only.
+var lifecycle sync.Mutex
+
+// A handler is what a channel (or a Stopper) asked for.
+type handler struct {
+	next *handler
+	c    *sync.Chan[os.Signal] // where the signals go; nil for a Stopper
+	stop *Stopper              // what the signals cancel; nil for a channel
+	mask [(numSig + 31) / 32]uint32
+	// stopping is true while Stop waits for the signals that were delivered
+	// before it to be handed on: Go keeps the channel and its handler in the
+	// list stopping then. A handler that is stopping is not found by Notify,
+	// Reset and Ignore, and still gets the signals that it wants.
+	stopping bool
+	alloc    mem.Allocator
+}
+
+func (h *handler) want(sig int) bool {
+	return (h.mask[sig/32]>>uint(sig&31))&1 != 0
+}
+
+func (h *handler) set(sig int) {
+	h.mask[sig/32] |= 1 << uint(sig&31)
+}
+
+func (h *handler) clear(sig int) {
+	h.mask[sig/32] &^= 1 << uint(sig&31)
+}
+
+func (h *handler) empty() bool {
+	for _, w := range h.mask {
+		if w != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// find returns the handler of the channel c, or of the Stopper stop, that is
+// not being stopped.
+func find(c *sync.Chan[os.Signal], stop *Stopper) *handler {
+	for h := handlers.m; h != nil; h = h.next {
+		if !h.stopping && h.c == c && h.stop == stop {
+			return h
+		}
+	}
+	return nil
+}
+
+// removeHandler takes the handler out of the list (Go's delete from the map),
+// and gives it back to its allocator. The caller holds handlers.
+func removeHandler(h *handler) {
+	pp := &handlers.m
+	for *pp != h {
+		pp = &(*pp).next
+	}
+	*pp = h.next
+	free(h, h.alloc)
+}
+
+func cancel(sigs []os.Signal, action func(int)) {
+	handlers.Lock()
+	defer handlers.Unlock()
+
+	remove := func(n int) {
+		if n < 0 {
+			return
+		}
+
+		for h := handlers.m; h != nil; {
+			next := h.next
+			if !h.stopping && h.want(n) {
+				handlers.ref[n]--
+				h.clear(n)
+				if h.empty() {
+					removeHandler(h)
+				}
+			}
+			h = next
+		}
+
+		action(n)
+	}
+
+	if len(sigs) == 0 {
+		for n := 0; n < numSig; n++ {
+			remove(n)
+		}
+	} else {
+		for _, s := range sigs {
+			remove(signum(s))
+		}
+	}
+}
+
+// Ignore causes the provided signals to be ignored. If they are received by
+// the program, nothing will happen. Ignore undoes the effect of any prior
+// calls to [Notify] for the provided signals.
+// If no signals are provided, all incoming signals will be ignored.
+func Ignore(sig ...os.Signal) {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	cancel(sig, ignoreSignal)
+	endLoop()
+}
+
+// Ignored reports whether sig is currently ignored.
+func Ignored(sig os.Signal) bool {
+	sn := signum(sig)
+	return sn >= 0 && signalIgnored(sn)
+}
+
+// Notify causes package signal to relay incoming signals to c.
+// If no signals are provided, all incoming signals will be relayed to c.
+// Otherwise, just the provided signals will.
+//
+// Package signal will not block sending to c: the caller must ensure
+// that c has sufficient buffer space to keep up with the expected
+// signal rate. For a channel used for notification of just one signal value,
+// a buffer of size 1 is sufficient.
+//
+// It is allowed to call Notify multiple times with the same channel:
+// each call expands the set of signals sent to that channel.
+// The only way to remove signals from the set is to call [Stop].
+//
+// It is allowed to call Notify multiple times with different channels
+// and the same signals: each channel receives copies of incoming
+// signals independently.
+//
+// Notify keeps the registration of the channel, a block of
+// context.allocator, until [Stop] gives it back; the channel must not be
+// freed before that.
+func Notify(c *sync.Chan[os.Signal], sig ...os.Signal) {
+	if c == nil {
+		panic("os/signal: Notify using nil channel")
+	}
+	register(c, nil, sig, context.allocator)
+}
+
+// register is Notify, and NotifyCancel's: the channel c, or the Stopper
+// stop, wants the signals.
+func register(c *sync.Chan[os.Signal], stop *Stopper, sig []os.Signal, a mem.Allocator) {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	handlers.Lock()
+	defer handlers.Unlock()
+
+	// Lazily create the handler. If all of the signals are bogus there is
+	// no need to install a handler at all.
+	var h *handler
+	if len(sig) == 0 {
+		for n := 0; n < numSig; n++ {
+			h = add(h, c, stop, n, a)
+		}
+	} else {
+		for _, s := range sig {
+			h = add(h, c, stop, signum(s), a)
+		}
+	}
+}
+
+// add makes the signal n wanted by the handler of c or stop, which it makes
+// when there is none yet (h is that handler, when an earlier call has found
+// or made it). It returns the handler.
+func add(h *handler, c *sync.Chan[os.Signal], stop *Stopper, n int, a mem.Allocator) *handler {
+	if n < 0 {
+		return h
+	}
+
+	if h == nil {
+		h = find(c, stop)
+	}
+	if h == nil {
+		h = new(handler, a)
+		h.alloc = a
+		h.c, h.stop = c, stop
+		h.next = handlers.m
+		handlers.m = h
+	}
+	if !h.want(n) {
+		h.set(n)
+		if handlers.ref[n] == 0 {
+			// The thread that receives the signals has to be there before the
+			// system may call the handler.
+			if runtime.SignalNotifiable(n) {
+				startLoop()
+			}
+			enableSignal(n)
+		}
+		handlers.ref[n]++
+	}
+	return h
+}
+
+// Reset undoes the effect of any prior calls to [Notify] for the provided
+// signals.
+// If no signals are provided, all signal handlers will be reset.
+func Reset(sig ...os.Signal) {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	cancel(sig, disableSignal)
+	endLoop()
+}
+
+// Stop causes package signal to stop relaying incoming signals to c.
+// It undoes the effect of all prior calls to [Notify] using c.
+// When Stop returns, it is guaranteed that c will receive no more signals.
+// It gives the registration back; c is no longer used and may be freed.
+func Stop(c *sync.Chan[os.Signal]) {
+	stopHandler(c, nil)
+}
+
+// stopHandler is Stop, and the Stop of a Stopper.
+func stopHandler(c *sync.Chan[os.Signal], stop *Stopper) {
+	handlers.Lock()
+
+	h := find(c, stop)
+	if h == nil {
+		handlers.Unlock()
+		return
+	}
+	h.stopping = true
+
+	for n := 0; n < numSig; n++ {
+		if h.want(n) {
+			handlers.ref[n]--
+			if handlers.ref[n] == 0 {
+				disableSignal(n)
+			}
+		}
+	}
+
+	// Signals will no longer be delivered to the channel.
+	// We want to avoid a race for a signal such as SIGINT:
+	// it should be either delivered to the channel,
+	// or the program should take the default action (that is, exit).
+	// To avoid the possibility that the signal is delivered,
+	// and the signal handler invoked, and then Stop deregisters
+	// the channel before the process function below has a chance
+	// to send it on the channel, keep the handler in the list, marked
+	// as stopping, and wait for signal delivery to quiesce before
+	// fully removing it.
+
+	handlers.Unlock()
+
+	signalWaitUntilIdle()
+
+	handlers.Lock()
+	removeHandler(h)
+	handlers.Unlock()
+
+	lifecycle.Lock()
+	endLoop()
+	lifecycle.Unlock()
+}
+
+func process(sig os.Signal) {
+	n := signum(sig)
+	if n < 0 {
+		return
+	}
+
+	handlers.Lock()
+	defer handlers.Unlock()
+
+	for h := handlers.m; h != nil; h = h.next {
+		if h.want(n) {
+			if h.c != nil {
+				// send but do not block for it
+				v := sig
+				sync.TrySelect(h.c.SendCase(&v))
+			} else {
+				h.stop.signalled(sig)
+			}
+		}
+	}
+}
+
+// A Stopper is what NotifyCancel returns: the watching of some signals, and
+// the token that the first of them cancels.
+type Stopper struct {
+	src   *cancelpkg.Source
+	alloc mem.Allocator
+	got   int32 // the signal that cancelled the token, 0 until one has
+}
+
+// signalled is what a signal that a Stopper wants does: the first one is kept,
+// and cancels the token.
+func (s *Stopper) signalled(sig os.Signal) {
+	atomic.CompareAndSwapInt32(&s.got, 0, int32(sig))
+	s.src.Cancel()
+}
+
+// NotifyCancel returns a Stopper whose token is cancelled when one of the
+// signals arrives (when none is given, any signal does), in the place of Go's
+// NotifyContext (SPEC P33): the token is that of a new [cancel.Source], a
+// child of the token that context.cancel has now, so it is cancelled also
+// when that one is. A program puts the token into context.cancel, as it does
+// that of any Source:
+//
+//	stop := signal.NotifyCancel(os.Interrupt)
+//	defer stop.Stop()
+//	context.cancel = stop.Token()
+//
+// Everything that is called with that context, and every thread that is
+// started with it, stops when the signal arrives. The Stopper must be stopped
+// ([Stopper.Stop]), which gives its memory back, when nothing has the token any
+// more: the functions that were called with it have returned and the threads
+// that were started with it are joined.
+//
+// Allocates: the Stopper, its Source and its registration are blocks of
+// context.allocator, which Stop gives back; NotifyCancelIn takes another.
+func NotifyCancel(signals ...os.Signal) *Stopper {
+	return NotifyCancelIn(context.allocator, signals...)
+}
+
+// NotifyCancelIn is [NotifyCancel] with the memory of the allocator a.
+func NotifyCancelIn(a mem.Allocator, signals ...os.Signal) *Stopper {
+	s := new(Stopper, a)
+	s.alloc = a
+	s.src = cancelpkg.New(a)
+	register(nil, s, signals, a)
+	return s
+}
+
+// Token returns the token that a signal cancels. It is good until Stop.
+func (s *Stopper) Token() *cancelpkg.Token { return s.src.Token() }
+
+// Signal returns the signal that cancelled the token, the first one that
+// arrived, or 0 when none has.
+func (s *Stopper) Signal() os.Signal { return os.Signal(atomic.LoadInt32(&s.got)) }
+
+// Stop stops the watching of the signals, as [Stop] does for a channel: when it
+// returns the token is not cancelled by a signal any more, and the Stopper, its
+// token and its registration are freed. The caller does not use the Stopper
+// or its token again, and calls Stop once.
+func (s *Stopper) Stop() {
+	stopHandler(nil, s)
+	s.src.Free()
+	free(s, s.alloc)
+}

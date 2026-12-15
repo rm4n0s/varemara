@@ -1,0 +1,806 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/signal/signal_test.go.
+//
+// What changed is listed in PORT.md. In short: a channel is a *sync.Chan[os.Signal]
+// that is freed at the end; the select with a default is sync.TrySelect; a
+// goroutine is a thread, and what the threads share is reached through a
+// pointer; the flags of the test binary that Go's tests start again are
+// environment variables here, since the test binary of Varemara has the flags
+// -run, -v and a few more and ignores the others; the tests of
+// NotifyContext are the ones of NotifyCancel.
+
+package signal
+
+import (
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+	"unsafe"
+
+	cancelpkg "cancel"
+)
+
+// settleTime is an upper bound on how long we expect signals to take to be
+// delivered. Lower values make the test faster, but also flakier — especially
+// on heavily loaded systems.
+var settleTime = 100 * time.Millisecond
+
+// fatalWaitingTime is an absurdly long time to wait for signals to be
+// delivered but, using it, we (hopefully) eliminate test flakes on the
+// build servers. See #46736 for discussion.
+var fatalWaitingTime = 30 * time.Second
+
+// kill sends this process a signal, as Go's tests do with syscall.Kill.
+func kill(sig os.Signal) {
+	p := os.FindProcess(os.Getpid())
+	_ = p.Signal(sig)
+}
+
+// newChan makes a channel for signals. The test frees it.
+func newChan(size int) *sync.Chan[os.Signal] {
+	return sync.NewChan[os.Signal](size)
+}
+
+// receive takes a signal from the channel when there is one.
+func receive(c *sync.Chan[os.Signal]) (os.Signal, bool) {
+	var s os.Signal
+	if sync.TrySelect(c.RecvCase(&s)) < 0 {
+		return 0, false
+	}
+	return s, true
+}
+
+func waitSig(t *testing.T, c *sync.Chan[os.Signal], sig os.Signal) {
+	waitSig1(t, c, sig, false)
+}
+func waitSigAll(t *testing.T, c *sync.Chan[os.Signal], sig os.Signal) {
+	waitSig1(t, c, sig, true)
+}
+
+func waitSig1(t *testing.T, c *sync.Chan[os.Signal], sig os.Signal, all bool) {
+	// Sleep multiple times to give the kernel more tries to
+	// deliver the signal.
+	start := time.Now()
+	// If the caller notified for all signals on c, filter out SIGURG,
+	// which is used for runtime preemption and can come at unpredictable times.
+	// General user code should filter out all unexpected signals instead of just
+	// SIGURG, but since os/signal is tightly coupled to the runtime it seems
+	// appropriate to be stricter here.
+	for time.Since(start) < fatalWaitingTime {
+		if s, ok := receive(c); ok {
+			if s == sig {
+				return
+			}
+			if !all || s != os.SIGURG {
+				t.Fatalf("signal was %v, want %v", s, sig)
+			}
+			continue
+		}
+		time.Sleep(settleTime / 10)
+	}
+	t.Fatalf("timeout after %v waiting for %v", fatalWaitingTime, sig)
+}
+
+// quiesce waits until we can be reasonably confident that all pending signals
+// have been delivered by the OS.
+func quiesce() {
+	// The kernel will deliver a signal as a thread returns
+	// from a syscall. If the only active thread is sleeping,
+	// and the system is busy, the kernel may not get around
+	// to waking up a thread to catch the signal.
+	// We try splitting up the sleep to give the kernel
+	// many chances to deliver the signal.
+	start := time.Now()
+	for time.Since(start) < settleTime {
+		time.Sleep(settleTime / 10)
+	}
+}
+
+// Test that basic signal handling works.
+func TestSignal(t *testing.T) {
+	// Ask for SIGHUP
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, os.SIGHUP)
+	defer Stop(c)
+
+	// Send this process a SIGHUP
+	t.Logf("sighup...")
+	kill(os.SIGHUP)
+	waitSig(t, c, os.SIGHUP)
+
+	// Ask for everything we can get. The buffer size has to be
+	// more than 1, since the runtime might send SIGURG signals.
+	// Using 10 is arbitrary.
+	c1 := newChan(10)
+	defer c1.Free()
+	Notify(c1)
+	// Stop relaying the SIGURG signals. See #49724
+	Reset(os.SIGURG)
+	defer Stop(c1)
+
+	// Send this process a SIGWINCH
+	t.Logf("sigwinch...")
+	kill(os.SIGWINCH)
+	waitSigAll(t, c1, os.SIGWINCH)
+
+	// Send two more SIGHUPs, to make sure that
+	// they get delivered on c1 and that not reading
+	// from c does not block everything.
+	t.Logf("sighup...")
+	kill(os.SIGHUP)
+	waitSigAll(t, c1, os.SIGHUP)
+	t.Logf("sighup...")
+	kill(os.SIGHUP)
+	waitSigAll(t, c1, os.SIGHUP)
+
+	// The first SIGHUP should be waiting for us on c.
+	waitSig(t, c, os.SIGHUP)
+}
+
+// stress is the state that the thread that sends signals shares with the test.
+type stress struct {
+	c   *sync.Chan[os.Signal]
+	dur time.Duration
+}
+
+func stressSender(s *stress) {
+	start := time.Now()
+	for time.Since(start) < s.dur {
+		kill(os.SIGUSR1)
+		runtime.Yield()
+	}
+	// Allow enough time for all signals to be delivered before we stop
+	// listening for them.
+	quiesce()
+	Stop(s.c)
+	// According to its documentation, “[w]hen Stop returns, it in
+	// guaranteed that c will receive no more signals.” So we can safely
+	// close sig here: if there is a send-after-close race here, that is a
+	// bug in Stop and we would like to detect it.
+	s.c.Close()
+}
+
+func TestStress(t *testing.T) {
+	dur := 3 * time.Second
+	dur = 500 * time.Millisecond
+
+	sig := newChan(1)
+	defer sig.Free()
+	Notify(sig, os.SIGUSR1)
+
+	s := &stress{sig, dur}
+	var wg sync.WaitGroup
+	wg.Go(func() { stressSender(s) })
+
+	for {
+		if _, ok := sig.Recv(); !ok {
+			// Receive signals until the sender closes sig.
+			break
+		}
+	}
+	wg.Wait()
+}
+
+func testCancel(t *testing.T, ignore bool) {
+	// Ask to be notified on c1 when a SIGWINCH is received.
+	c1 := newChan(1)
+	defer c1.Free()
+	Notify(c1, os.SIGWINCH)
+	defer Stop(c1)
+
+	// Ask to be notified on c2 when a SIGHUP is received.
+	c2 := newChan(1)
+	defer c2.Free()
+	Notify(c2, os.SIGHUP)
+	defer Stop(c2)
+
+	// Send this process a SIGWINCH and wait for notification on c1.
+	kill(os.SIGWINCH)
+	waitSig(t, c1, os.SIGWINCH)
+
+	// Send this process a SIGHUP and wait for notification on c2.
+	kill(os.SIGHUP)
+	waitSig(t, c2, os.SIGHUP)
+
+	// Ignore, or reset the signal handlers for, SIGWINCH and SIGHUP.
+	// Either way, this should undo both calls to Notify above.
+	if ignore {
+		Ignore(os.SIGWINCH, os.SIGHUP)
+		// Don't bother deferring a call to Reset: it is documented to undo Notify,
+		// but its documentation says nothing about Ignore, and (as of the time of
+		// writing) it empirically does not undo an Ignore.
+	} else {
+		Reset(os.SIGWINCH, os.SIGHUP)
+	}
+
+	// Send this process a SIGWINCH. It should be ignored.
+	kill(os.SIGWINCH)
+
+	// If ignoring, Send this process a SIGHUP. It should be ignored.
+	if ignore {
+		kill(os.SIGHUP)
+	}
+
+	quiesce()
+
+	if s, ok := receive(c1); ok {
+		t.Errorf("unexpected signal %v", s)
+	}
+
+	if s, ok := receive(c2); ok {
+		t.Errorf("unexpected signal %v", s)
+	}
+
+	// One or both of the signals may have been blocked for this process
+	// by the calling process.
+	// Discard any queued signals now to avoid interfering with other tests.
+	Notify(c1, os.SIGWINCH)
+	Notify(c2, os.SIGHUP)
+	quiesce()
+}
+
+// Test that Reset cancels registration for listed signals on all channels.
+func TestReset(t *testing.T) {
+	testCancel(t, false)
+}
+
+// Test that Ignore cancels registration for listed signals on all channels.
+func TestIgnore(t *testing.T) {
+	testCancel(t, true)
+}
+
+// Test that Ignored correctly detects changes to the ignored status of a signal.
+func TestIgnored(t *testing.T) {
+	// Ask to be notified on SIGWINCH.
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, os.SIGWINCH)
+
+	// If we're being notified, then the signal should not be ignored.
+	if Ignored(os.SIGWINCH) {
+		t.Errorf("expected SIGWINCH to not be ignored.")
+	}
+	Stop(c)
+	Ignore(os.SIGWINCH)
+
+	// We're no longer paying attention to this signal.
+	if !Ignored(os.SIGWINCH) {
+		t.Errorf("expected SIGWINCH to be ignored when explicitly ignoring it.")
+	}
+
+	Reset()
+}
+
+// Go's tests start the test binary again with the flags check_sighup_ignored,
+// send_uncaught_sighup, die_from_sighup, check_notify_ctx and ctx_notify_times.
+// The test binary of Varemara has no such flags: the tests below start it with
+// -run and these variables of the environment.
+const (
+	checkSighupIgnored = "VAREMARA_CHECK_SIGHUP_IGNORED"
+	sendUncaughtSighup = "VAREMARA_SEND_UNCAUGHT_SIGHUP"
+	dieFromSighup      = "VAREMARA_DIE_FROM_SIGHUP"
+	checkNotifyCancel  = "VAREMARA_CHECK_NOTIFY_CANCEL"
+	cancelNotifyTimes  = "VAREMARA_CANCEL_NOTIFY_TIMES"
+	atomicStopChild    = "GO_TEST_ATOMIC_STOP"
+)
+
+// say writes to the standard output of the child, which the parent reads.
+func say(text string) {
+	_, _ = os.Stdout.WriteString(text)
+}
+
+// view is the string of the bytes, which stay where they are.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// A child is the test binary started again to run one test, with the
+// environment of this process and the variables that the test gives it.
+// run returns what it wrote and the error of the command, which has the
+// metadata "status" and "signal". The caller frees the output.
+func runChild(run string, env ...string) []byte cant {
+	exe := try os.Executable(context.temp)
+	all := make([dynamic]string, context.temp)
+	all = append(all, os.Environ(context.temp)...)
+	all = append(all, env...)
+	cmd := exec.Command(exe, "-run", run)
+	cmd.Env = all[:]
+	defer cmd.Free()
+	return try cmd.CombinedOutput()
+}
+
+// Test that Ignored(SIGHUP) correctly detects whether it is being run under nohup.
+func TestDetectNohup(t *testing.T) {
+	if os.Getenv(checkSighupIgnored) != "" {
+		if !Ignored(os.SIGHUP) {
+			t.Fatal("SIGHUP is not ignored.")
+		} else {
+			t.Log("SIGHUP is ignored.")
+		}
+	} else {
+		defer Reset()
+		// Ugly: ask for SIGHUP so that child will not have no-hup set
+		// even if test is running under nohup environment.
+		// We have no intention of reading from c.
+		c := newChan(1)
+		defer c.Free()
+		Notify(c, os.SIGHUP)
+		if out, err := runChild("TestDetectNohup", strings.Concat(context.temp, checkSighupIgnored, "=1")); err == nil {
+			t.Errorf("ran test with -check_sighup_ignored and it succeeded: expected failure.\nOutput:\n%s", view(out))
+		}
+		Stop(c)
+
+		// Again, this time with nohup, assuming we can find it.
+		nohup := "/usr/bin/nohup"
+		if _, err := os.Stat(nohup); err != nil {
+			return // cannot find nohup; skipping second half of test
+		}
+		Ignore(os.SIGHUP)
+		_ = os.Remove("nohup.out")
+		exe, _ := os.Executable(context.temp)
+		env := make([dynamic]string, context.temp)
+		env = append(env, os.Environ(context.temp)...)
+		env = append(env, strings.Concat(context.temp, checkSighupIgnored, "=1"))
+		cmd := exec.Command(nohup, exe, "-run", "TestDetectNohup")
+		cmd.Env = env[:]
+		defer cmd.Free()
+		out, err := cmd.CombinedOutput()
+		defer free(out)
+
+		data, _ := os.ReadFile("nohup.out", context.temp)
+		_ = os.Remove("nohup.out")
+		if err != nil {
+			t.Errorf("ran test with -check_sighup_ignored under nohup and it failed: expected success.\nError: %v\nOutput:\n%s%s", err, view(out), view(data))
+		}
+	}
+}
+
+// Test that Stop cancels the channel's registrations.
+func TestStop(t *testing.T) {
+	sigs := []os.Signal{
+		os.SIGWINCH,
+		os.SIGHUP,
+		os.SIGUSR1,
+	}
+	sendUncaught := os.Getenv(sendUncaughtSighup)
+
+	for _, sig := range sigs {
+		t.Run(sig.String(), func(t *testing.T) {
+			// If the signal is not ignored, send the signal before registering a
+			// channel to verify the behavior of the default Go handler.
+			// If it's SIGWINCH or SIGUSR1 we should not see it.
+			// If it's SIGHUP, maybe we'll die. Let the flag tell us what to do.
+			//
+			// Go's runtime catches SIGUSR1 and does nothing for it: here the
+			// system's default ends the program, so the signals that are
+			// sent while nobody asks for them are the ones that the system
+			// ignores (SIGWINCH), and SIGHUP when the variable says so.
+			mayHaveBlockedSignal := false
+			if !Ignored(sig) && (sig == os.SIGWINCH || sig == os.SIGHUP && sendUncaught == "1") {
+				kill(sig)
+				quiesce()
+
+				// We don't know whether sig is blocked for this process; see
+				// https://golang.org/issue/38165. Assume that it could be.
+				mayHaveBlockedSignal = true
+			}
+
+			// Ask for signal
+			c := newChan(1)
+			defer c.Free()
+			Notify(c, sig)
+
+			// Send this process the signal again.
+			kill(sig)
+			waitSig(t, c, sig)
+
+			if mayHaveBlockedSignal {
+				// We may have received a queued initial signal in addition to the one
+				// that we sent after Notify. If so, waitSig may have observed that
+				// initial signal instead of the second one, and we may need to wait for
+				// the second signal to clear. Do that now.
+				quiesce()
+				receive(c)
+			}
+
+			// Stop watching for the signal and send it again.
+			// If it's SIGHUP, maybe we'll die. Let the flag tell us what to do.
+			Stop(c)
+			if sig == os.SIGWINCH || sig == os.SIGHUP && sendUncaught == "2" {
+				kill(sig)
+				quiesce()
+
+				if s, ok := receive(c); ok {
+					t.Errorf("unexpected signal %v", s)
+				}
+
+				// If we're going to receive a signal, it has almost certainly been
+				// received by now. However, it may have been blocked for this process —
+				// we don't know. Explicitly unblock it and wait for it to clear now.
+				Notify(c, sig)
+				quiesce()
+				Stop(c)
+			}
+		})
+	}
+}
+
+// Test that when run under nohup, an uncaught SIGHUP does not kill the program.
+func TestNohup(t *testing.T) {
+	// When run without nohup, the test should crash on an uncaught SIGHUP.
+	// When run under nohup, the test should ignore uncaught SIGHUPs,
+	// because the runtime is not supposed to be listening for them.
+	// Either way, TestStop should still be able to catch them when it wants them
+	// and then when it stops wanting them, the original behavior should resume.
+	//
+	// send_uncaught_sighup=1 sends the SIGHUP before starting to listen for SIGHUPs.
+	// send_uncaught_sighup=2 sends the SIGHUP after no longer listening for SIGHUPs.
+	//
+	// Both should fail without nohup and succeed with nohup.
+
+	t.Run("uncaught", func(t *testing.T) {
+		// Ugly: ask for SIGHUP so that child will not have no-hup set
+		// even if test is running under nohup environment.
+		// We have no intention of reading from c.
+		c := newChan(1)
+		defer c.Free()
+		Notify(c, os.SIGHUP)
+		defer Stop(c)
+
+		for _, i := range []string{"1", "2"} {
+			t.Run(i, func(t *testing.T) {
+				out, err := runChild("TestStop", strings.Concat(context.temp, sendUncaughtSighup, "=", i), strings.Concat(context.temp, dieFromSighup, "=1"))
+				defer free(out)
+				if err == nil {
+					t.Errorf("ran test with -send_uncaught_sighup=%s and it succeeded: expected failure.\nOutput:\n%s", i, view(out))
+				} else {
+					t.Logf("test with -send_uncaught_sighup=%s failed as expected.\nError: %v\nOutput:\n%s", i, err, view(out))
+				}
+			})
+		}
+	})
+
+	t.Run("nohup", func(t *testing.T) {
+		// Again, this time with nohup, assuming we can find it.
+		nohup := "/usr/bin/nohup"
+		if _, err := os.Stat(nohup); err != nil {
+			return // cannot find nohup; skipping second half of test
+		}
+		exe, _ := os.Executable(context.temp)
+
+		for _, i := range []string{"1", "2"} {
+			t.Run(i, func(t *testing.T) {
+				// POSIX specifies that nohup writes to a file named nohup.out if standard
+				// output is a terminal. However, for an exec.Cmd, standard output is
+				// not a terminal — so we don't need to read or remove that file.
+				env := make([dynamic]string, context.temp)
+				env = append(env, os.Environ(context.temp)...)
+				env = append(env, strings.Concat(context.temp, sendUncaughtSighup, "=", i))
+				cmd := exec.Command(nohup, exe, "-run", "TestStop")
+				cmd.Env = env[:]
+				defer cmd.Free()
+				out, err := cmd.CombinedOutput()
+				defer free(out)
+				if err != nil {
+					t.Errorf("ran test with -send_uncaught_sighup=%s under nohup and it failed: expected success.\nError: %v\nOutput:\n%s", i, err, view(out))
+				} else {
+					t.Logf("ran test with -send_uncaught_sighup=%s under nohup.\nOutput:\n%s", i, view(out))
+				}
+			})
+		}
+	})
+}
+
+// Test that SIGCONT works (issue 8953).
+func TestSIGCONT(t *testing.T) {
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, os.SIGCONT)
+	defer Stop(c)
+	kill(os.SIGCONT)
+	waitSig(t, c, os.SIGCONT)
+}
+
+// Test race between stopping and receiving a signal (issue 14571).
+func TestAtomicStop(t *testing.T) {
+	if os.Getenv(atomicStopChild) != "" {
+		atomicStopTestProgram(t)
+		t.Fatal("atomicStopTestProgram returned")
+	}
+
+	// Call Notify for SIGINT before starting the child process.
+	// That ensures that SIGINT is not ignored for the child.
+	// This is necessary because if SIGINT is ignored when a
+	// Go program starts, then it remains ignored, and closing
+	// the last notification channel for SIGINT will switch it
+	// back to being ignored. In that case the assumption of
+	// atomicStopTestProgram, that it will either die from SIGINT
+	// or have it be reported, breaks down, as there is a third
+	// option: SIGINT might be ignored.
+	cs := newChan(1)
+	defer cs.Free()
+	Notify(cs, os.SIGINT)
+	defer Stop(cs)
+
+	const execs = 10
+	for i := 0; i < execs; i++ {
+		out, err := runChild("TestAtomicStop", strings.Concat(context.temp, atomicStopChild, "=1"))
+		if err == nil {
+			if len(out) > 0 {
+				t.Logf("iteration %d: output %s", i, view(out))
+			}
+		} else {
+			t.Logf("iteration %d: exit status %q: output: %s", i, err, view(out))
+		}
+
+		lost := strings.Contains(view(out), "lost signal")
+		if lost {
+			t.Errorf("iteration %d: lost signal", i)
+		}
+
+		// The program should either die due to SIGINT,
+		// or exit with success without printing "lost signal".
+		if err == nil {
+			if len(out) > 0 && !lost {
+				t.Errorf("iteration %d: unexpected output", i)
+			}
+		} else {
+			if sig, ok := err.Int("signal"); !ok || os.Signal(sig) != os.SIGINT {
+				t.Errorf("iteration %d: got exit status %v; expected SIGINT", i, err)
+			}
+		}
+		free(out)
+	}
+}
+
+// atomicStopTestProgram is run in a subprocess by TestAtomicStop.
+// It tries to trigger a signal delivery race. This function should
+// either catch a signal or die from it.
+func atomicStopTestProgram(t *testing.T) {
+	// This test won't work if SIGINT is ignored here.
+	if Ignored(os.SIGINT) {
+		say("SIGINT is ignored\n")
+		os.Exit(1)
+	}
+
+	const tries = 10
+
+	timeout := 2 * time.Second
+
+	printed := false
+	for i := 0; i < tries; i++ {
+		cs := newChan(1)
+		Notify(cs, os.SIGINT)
+
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			Stop(cs)
+		})
+
+		kill(os.SIGINT)
+
+		// At this point we should either die from SIGINT or
+		// get a notification on cs. If neither happens, we
+		// dropped the signal. It is given 2 seconds to
+		// deliver, as needed for gccgo on some loaded test systems.
+
+		start := time.Now()
+		got := false
+		for time.Since(start) < timeout {
+			if _, ok := receive(cs); ok {
+				got = true
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if !got {
+			if !printed {
+				say("lost signal on tries:")
+				printed = true
+			}
+			say(" ")
+			say(strconv.FormatInt(int64(i), 10, context.temp))
+		}
+
+		wg.Wait()
+		cs.Free()
+	}
+	if printed {
+		say("\n")
+	}
+
+	os.Exit(0)
+}
+
+// timeHammer is what the thread that hammers on the clock shares with the test.
+type timeHammer struct {
+	stop uint32
+	c    *sync.Chan[os.Signal]
+}
+
+func timeSender(h *timeHammer) {
+	for atomic.LoadUint32(&h.stop) == 0 {
+		kill(os.SIGUSR1)
+		runtime.Yield()
+	}
+	// Allow enough time for all signals to be delivered before we stop
+	// listening for them.
+	quiesce()
+	Stop(h.c)
+	// According to its documentation, “[w]hen Stop returns, it in
+	// guaranteed that c will receive no more signals.” So we can safely
+	// close sig here: if there is a send-after-close race, that is a bug in
+	// Stop and we would like to detect it.
+	h.c.Close()
+}
+
+func TestTime(t *testing.T) {
+	// Test that signal works fine when we are in a call to get time,
+	// which on some platforms is using VDSO. See issue #34391.
+	dur := 500 * time.Millisecond
+
+	sig := newChan(1)
+	defer sig.Free()
+	Notify(sig, os.SIGUSR1)
+
+	h := &timeHammer{c: sig}
+	var wg sync.WaitGroup
+	wg.Go(func() { timeSender(h) })
+
+	var done sync.WaitGroup
+	done.Go(func() {
+		for {
+			if _, ok := sig.Recv(); !ok {
+				// Receive signals until the sender closes sig.
+				return
+			}
+		}
+	})
+
+	t0 := time.Now()
+	for t1 := t0; t1.Sub(t0) < dur; t1 = time.Now() {
+	} // hammering on getting time
+
+	atomic.StoreUint32(&h.stop, 1)
+	wg.Wait()
+	done.Wait()
+}
+
+// The tests of NotifyContext are the ones of NotifyCancel: a Stopper has a
+// token that a signal cancels, no String and no Cause, and its Stop frees it.
+
+func TestNotifyCancelNotifications(t *testing.T) {
+	if os.Getenv(checkNotifyCancel) != "" {
+		stop := NotifyCancel(os.SIGINT)
+		// We want to make sure not to be calling Stop() internally on NotifyCancel() when processing a received signal.
+		// Being able to wait for a number of received system signals allows us to do so.
+		var wg sync.WaitGroup
+		n := 1
+		if env := os.Getenv(cancelNotifyTimes); env == "10" {
+			n = 10
+		}
+		for i := 0; i < n; i++ {
+			wg.Go(func() {
+				kill(os.SIGINT)
+			})
+		}
+		wg.Wait()
+		for !stop.Token().Done() {
+			time.Sleep(time.Millisecond)
+		}
+		if got, want := stop.Signal().String(), "interrupt"; got != want {
+			t.Errorf("stop.Signal() = %q, want %q", got, want)
+		}
+		say("received SIGINT\n")
+		// Sleep to give time to simultaneous signals to reach the process.
+		// These signals must be ignored given stop() is not called on this code.
+		// We want to guarantee a SIGINT doesn't cause a premature termination of the program.
+		time.Sleep(settleTime)
+		stop.Stop()
+		return
+	}
+
+	testCases := []struct {
+		name string
+		n    string // number of times a SIGINT should be notified.
+	}{
+		{"once", "1"},
+		{"multiple", "10"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := runChild("TestNotifyCancelNotifications", strings.Concat(context.temp, checkNotifyCancel, "=1"), strings.Concat(context.temp, cancelNotifyTimes, "=", tc.n))
+			defer free(out)
+			if err != nil {
+				code, _ := err.Int("code")
+				sig, _ := err.Int("signal")
+				t.Errorf("ran test with the variable %s and it failed with %v (code %d, signal %d).\nOutput:\n%s", checkNotifyCancel, err, code, sig, view(out))
+			}
+			if want := "received SIGINT\n"; !strings.Contains(view(out), want) {
+				t.Errorf("got %q, wanted %q", view(out), want)
+			}
+		})
+	}
+}
+
+func TestNotifyCancelStop(t *testing.T) {
+	Ignore(os.SIGHUP)
+	if !Ignored(os.SIGHUP) {
+		t.Errorf("expected SIGHUP to be ignored when explicitly ignoring it.")
+	}
+
+	stop := NotifyCancel(os.SIGHUP)
+
+	// If we're being notified, then the signal should not be ignored.
+	if Ignored(os.SIGHUP) {
+		t.Errorf("expected SIGHUP to not be ignored.")
+	}
+	if stop.Token().Done() {
+		t.Errorf("the token is done before any signal")
+	}
+
+	stop.Stop()
+	Reset()
+}
+
+func TestNotifyCancelCancelParent(t *testing.T) {
+	parent := cancelpkg.New()
+	saved := context.cancel
+	context.cancel = parent.Token()
+	stop := NotifyCancel(os.SIGINT)
+	context.cancel = saved
+
+	parent.Cancel()
+	if !stop.Token().Done() {
+		t.Errorf("the token of the Stopper is not done when its parent is")
+	}
+	if stop.Signal() != 0 {
+		t.Errorf("stop.Signal() = %v, want none", stop.Signal())
+	}
+	stop.Stop()
+	parent.Free()
+}
+
+func TestNotifyCancelPrematureCancelParent(t *testing.T) {
+	parent := cancelpkg.New()
+	parent.Cancel() // Prematurely cancel before calling NotifyCancel.
+	saved := context.cancel
+	context.cancel = parent.Token()
+	stop := NotifyCancel(os.SIGINT)
+	context.cancel = saved
+
+	if !stop.Token().Done() {
+		t.Errorf("the token of the Stopper is not done when its parent was")
+	}
+	stop.Stop()
+	parent.Free()
+}
+
+func TestNotifyCancelCause(t *testing.T) {
+	stop := NotifyCancel(os.SIGINT)
+	kill(os.SIGINT)
+	start := time.Now()
+	for !stop.Token().Done() && time.Since(start) < fatalWaitingTime {
+		time.Sleep(time.Millisecond)
+	}
+	if !stop.Token().Done() {
+		t.Error("the token was not cancelled by the signal")
+	}
+	if stop.Signal() != os.SIGINT {
+		t.Errorf("stop.Signal() = %v, want %v", stop.Signal(), os.SIGINT)
+	}
+	stop.Stop()
+}

@@ -1,0 +1,119 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/signal/doc.go.
+
+// Package signal implements access to incoming signals.
+//
+// Signals are primarily used on Unix-like systems. Varemara has this package
+// for Linux (step 41.6); the other systems have it with their own steps.
+//
+// # Types of signals
+//
+// The signals SIGKILL and SIGSTOP may not be caught by a program, and
+// therefore cannot be affected by this package.
+//
+// Synchronous signals are signals triggered by errors in program
+// execution: SIGBUS, SIGFPE, and SIGSEGV. These are only considered
+// synchronous when caused by program execution, not when sent using
+// [os.Process.Kill] or the kill program or some similar mechanism. A program
+// of Varemara has no handler for them in any case: this package leaves them
+// to the system.
+//
+// The remaining signals are asynchronous signals. They are not
+// triggered by program errors, but are instead sent from the kernel or
+// from some other program.
+//
+// Of the asynchronous signals, the SIGHUP signal is sent when a program
+// loses its controlling terminal. The SIGINT signal is sent when the
+// user at the controlling terminal presses the interrupt character,
+// which by default is ^C (Control-C). The SIGQUIT signal is sent when
+// the user at the controlling terminal presses the quit character, which
+// by default is ^\ (Control-Backslash). In general you can cause a
+// program to simply exit by pressing ^C.
+//
+// # Default behavior of signals in Varemara programs
+//
+// A Varemara program installs no handler for a signal by itself: the system
+// does what it does for every program (Go's runtime installs its own handlers
+// at the start, which turn a synchronous signal into a run-time panic and make
+// a SIGQUIT print the stacks). A SIGHUP, SIGINT, or SIGTERM signal causes the
+// program to exit. A SIGTSTP, SIGTTIN, or SIGTTOU signal gets the system
+// default behavior (these signals are used by the shell for job control).
+//
+// If the program is started with SIGHUP or SIGINT ignored (signal handler set
+// to SIG_IGN), they will remain ignored.
+//
+// # Changing the behavior of signals in Varemara programs
+//
+// The functions in this package allow a program to change the way
+// programs handle signals.
+//
+// Notify disables the default behavior for a given set of asynchronous
+// signals and instead delivers them over one or more registered
+// channels, which are values of type *sync.Chan[os.Signal]. Specifically,
+// it applies to the signals SIGHUP, SIGINT,
+// SIGQUIT, SIGABRT, and SIGTERM. It also applies to the job control
+// signals SIGTSTP, SIGTTIN, and SIGTTOU, in which case the system
+// default behavior does not occur. It also applies to some signals that
+// otherwise cause no action: SIGUSR1, SIGUSR2, SIGPIPE, SIGALRM,
+// SIGCHLD, SIGCONT, SIGURG, SIGXCPU, SIGXFSZ, SIGVTALRM, SIGWINCH,
+// SIGIO, SIGPWR, and the real time signals 35 to 64. Note that not all of
+// these signals are available on all systems.
+//
+// If the program was started with SIGHUP or SIGINT ignored, and [Notify]
+// is called for either signal, a signal handler will be installed for
+// that signal and it will no longer be ignored. If, later, [Reset] or
+// [Ignore] is called for that signal, or [Stop] is called on all channels
+// passed to Notify for that signal, the signal will once again be
+// ignored. Reset will restore the system default behavior for the
+// signal, while Ignore will cause the system to ignore the signal
+// entirely.
+//
+// If the program is started with a non-empty signal mask, and Notify is
+// called for a blocked signal, it will be unblocked for the thread that calls
+// Notify. (Go unblocks it for every thread, and blocks it again when Reset is
+// called for the signal, or Stop on all channels passed to Notify for it:
+// here it stays unblocked, QUESTIONS 429.)
+//
+// # How a signal gets to a channel
+//
+// The system calls a handler of this package, on whichever thread it chooses,
+// in the middle of whatever that thread was doing. The handler may do only
+// what is safe there, and it does only that: it notes the signal in a word with
+// an atomic operation and wakes a thread of the library with one system call
+// (the C library's write, or the system call write). That thread, which the
+// first Notify starts and the last Stop or Reset ends, sends the signal to the
+// channels, so no lock, no allocation and no channel is touched in the handler.
+// Signals that arrive in a burst before the thread looks are noted once each,
+// as in Go.
+//
+// A signal is sent without waiting: when a channel is full, the signal is
+// dropped for it. So the channel must be buffered, with room for the signals
+// that the program may be late in reading.
+//
+// # NotifyCancel
+//
+// Go's NotifyContext returns a context that a signal cancels. A Varemara
+// program has no values of type context, and a function cannot return a
+// function that uses its local variables (SPEC §5.2), so [NotifyCancel]
+// returns a [Stopper]: its token is cancelled when a signal arrives, a program
+// puts it into context.cancel as it does the token of any
+// [cancel.Source], and Stop ends the watching and frees the value:
+//
+//	stop := signal.NotifyCancel(os.Interrupt, os.SIGTERM)
+//	defer stop.Stop()
+//	context.cancel = stop.Token()
+//	try serve()
+//
+// # SIGPIPE
+//
+// When a program writes to a broken pipe, the kernel will raise a SIGPIPE
+// signal. The write of a file of this library to a pipe (an [os.File] made
+// by [os.Pipe], or the pipe of a command) holds SIGPIPE back while it runs
+// and the write fails with EPIPE; a write to the standard output or to the
+// standard error ends the program with SIGPIPE, as it does in Go. If the
+// program has called Notify to receive SIGPIPE signals, the signal is
+// delivered to the channel for every write.
+package signal

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -35,6 +36,22 @@ const nativeTarget = "linux/amd64"
 // has in it: it calls a function that no other program has.
 const threadFile = "thread_linux_amd64.s"
 
+// threadSignalFile is the file that a program with threads and with signals has
+// in the place of threadFile: a thread that ends blocks the signals first, so
+// that the system does not write the frame of a handler on the stack that the
+// thread gave back.
+const threadSignalFile = "thread_signals_linux_amd64.s"
+
+// signalFile is the file of the runtime that only a program with signals has
+// in it (os/signal, step 41.6): the function that a handler returns to, which
+// the system calls when the handler ends. It is a part of a program that
+// reaches the function of C or of assembly that has the name sigreturnExtern.
+const signalFile = "signal_linux_amd64.s"
+
+// sigreturnExtern is the name of the function of assembly that signalFile
+// defines (std/runtime/signal_linux.vare).
+const sigreturnExtern = "vr_sigreturn"
+
 // buildNative writes the executable itself (SPEC §16.4): no C compiler, no
 // assembler and no linker is started.
 //
@@ -43,7 +60,8 @@ const threadFile = "thread_linux_amd64.s"
 // ExeWriteFailed. A mistake in an assembly file is a diagnostic.
 func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result) error {
 	opts.Timings.start(StageGenerate)
-	objects, err := runtimeObjects(opts.Loader.Std, prog.Thread != nil, res)
+	signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
+	objects, err := runtimeObjects(opts.Loader.Std, prog.Thread != nil, signals, res)
 	if err != nil || res.Diags.Len() > 0 {
 		return err
 	}
@@ -157,9 +175,26 @@ func startC(prog *lower.Program) string {
 	return b.String()
 }
 
+// hasRuntimeObject reports whether a program that has threads, or signals, or
+// both, has the file of the runtime with the name: the files of the threads and
+// of the signals are a part of the programs that have them, and a program with
+// both has the file of the threads that blocks the signals.
+func hasRuntimeObject(name string, threads, signals bool) bool {
+	switch name {
+	case threadFile:
+		return threads && !signals
+	case threadSignalFile:
+		return threads && signals
+	case signalFile:
+		return signals
+	}
+	return true
+}
+
 // runtimeObjects assembles the files of the package runtime that are written
-// in assembly: the ones for the layer of Linux on this processor.
-func runtimeObjects(library fs.FS, threads bool, res *Result) ([]*asm.Object, error) {
+// in assembly: the ones for the layer of Linux on this processor. The file of
+// the threads and the file of the signals are a part of a program that has them.
+func runtimeObjects(library fs.FS, threads, signals bool, res *Result) ([]*asm.Object, error) {
 	if library == nil {
 		library = std.FS
 	}
@@ -170,7 +205,7 @@ func runtimeObjects(library fs.FS, threads bool, res *Result) ([]*asm.Object, er
 	var objects []*asm.Object
 	for _, e := range entries {
 		name := e.Name()
-		if !strings.HasSuffix(name, "_"+LayerLinux+"_amd64.s") || name == threadFile && !threads {
+		if !strings.HasSuffix(name, "_"+LayerLinux+"_amd64.s") || !hasRuntimeObject(name, threads, signals) {
 			continue
 		}
 		full := path.Join(lower.RuntimePath, name)
