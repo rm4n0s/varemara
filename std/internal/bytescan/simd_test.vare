@@ -25,6 +25,11 @@ var finders = [...]struct {
 	{"UnreservedRun", UnreservedRun, UnreservedRunGeneric, 'a'},
 	{"CTLFreeRun", CTLFreeRun, CTLFreeRunGeneric, 'a'},
 	{"PercentRun", PercentRun, PercentRunGeneric, 'a'},
+	{"XMLRun", XMLRun, XMLRunGeneric, 'a'},
+	{"XMLTextRun", XMLTextRun, XMLTextRunGeneric, 'a'},
+	{"XMLDataRun", func(s []byte) int { return XMLDataRun(s, '"') }, func(s []byte) int { return XMLDataRunGeneric(s, '"') }, 'a'},
+	{"XMLCharRun", XMLCharRun, XMLCharRunGeneric, 'a'},
+	{"XMLNameRun", XMLNameRun, XMLNameRunGeneric, 'a'},
 }
 
 func TestQuotedRun(t *testing.T) {
@@ -103,6 +108,42 @@ func TestPercentRun(t *testing.T) {
 	slow := func(s []byte) uint64 { return uint64(PercentRunGeneric(s)) }
 	simdtest.Pair(t, fast, slow)
 	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab$&,*\x00\xff"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab$&,*\x00\xff"); return slow(s) })
+}
+
+func TestXMLRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(XMLRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(XMLRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab \"'&<>\t\n\x7f\xc3"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab \"'&<>\t\n\x7f\xc3"); return slow(s) })
+}
+
+func TestXMLTextRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(XMLTextRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(XMLTextRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab \"'&<>\t\n\x7f\xc3"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab \"'&<>\t\n\x7f\xc3"); return slow(s) })
+}
+
+func TestXMLDataRun(t *testing.T) {
+	// The quote is a byte of the data, 0 or one that the data has not.
+	fast := func(s []byte, c byte) uint64 { return uint64(XMLDataRun(s, c)) }
+	slow := func(s []byte, c byte) uint64 { return uint64(XMLDataRunGeneric(s, c)) }
+	simdtest.PairByte(t, fast, slow)
+	simdtest.PairByte(t, func(s []byte, c byte) uint64 { mix(s, "ab <&]>\r\n\"'\xc3\x00"); return fast(s, c) }, func(s []byte, c byte) uint64 { mix(s, "ab <&]>\r\n\"'\xc3\x00"); return slow(s, c) })
+}
+
+func TestXMLCharRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(XMLCharRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(XMLCharRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab \t\r\n\x00\x1f\x7f\x80"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab \t\r\n\x00\x1f\x7f\x80"); return slow(s) })
+}
+
+func TestXMLNameRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(XMLNameRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(XMLNameRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "azAZ09_:.-@[`{/:\xc3 "); return fast(s) }, func(s []byte) uint64 { mix(s, "azAZ09_:.-@[`{/:\xc3 "); return slow(s) })
 }
 
 // mix makes most bytes of s members of set, so that the runs are long: about

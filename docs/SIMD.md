@@ -1564,6 +1564,73 @@ The C compilers make vectors of these loops, and clang turns the copy into the m
 
 **The run of one byte in `readBlock` of `compress/bzip2`**, written with a fill: at 64 bytes 1.1 times as fast through gcc, 0.8 through clang, which makes vectors of the loop itself, and 1.2 natively.
 
+## `encoding/xml` (step 41.3)
+
+`encoding/xml` looks for the end of a run of plain bytes in the places where Go steps over one byte at a time: the text of the decoder (`Decoder.text`, with its check that every character is one of XML), the names (`readName`, `isName`, `isNameString`) and the escaping of the encoder (`escapeText`, `EscapeString`). The searches are five functions of `internal/bytescan` (`XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`; their sets are in its `PORT.md`), 16 bytes at once and 32 with AVX2 once a run has gone on. The decoder reads a window of its input in memory (`sliceReader`, `Decoder.window`) so that a run is looked for in the bytes and not through `ReadByte`. This holds where the reader shows what it has read (a `bufio.Reader`, and the reader of `Unmarshal`); over a `strings.Reader` or a `bytes.Reader` the decoder reads a byte at a time, and the rows of `DecodeText` and `ReadName` are of the first kind. Each function of the package has its version inside its own body, behind `simd.Enabled()` and a length, and a run is asked for only after the first bytes, so a text full of special bytes costs a comparison more for a byte and no call. The ported bodies are the `...Generic` functions of `simd_test.vare`, which the benchmarks of each pair and the tests of comparison use.
+
+ns for one call, the least of 3 runs of 300ms, run by `scripts/bench-simd.sh` at a load average of 3 to 7, on an AMD Ryzen 9 6900HX. A case is the number of bytes of the text; a case of `often-N` has a byte that must be escaped in every 16.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `encoding/xml.EscapeText` | 8 | 45.87 | 49.04 | 0.94 | 42.68 | 47.83 | 0.89 | 351.4 | 364.7 | 0.96 |
+| `encoding/xml.EscapeText` | 64 | 280.4 | 49.52 | 5.66 | 216.1 | 40.84 | 5.29 | 2463 | 141.6 | 17.39 |
+| `encoding/xml.EscapeText` | often-64 | 378.3 | 257.4 | 1.47 | 313.7 | 226.5 | 1.38 | 2737 | 705.3 | 3.88 |
+| `encoding/xml.EscapeText` | 1024 | 4785 | 151.3 | 31.63 | 3194 | 123.8 | 25.80 | 38606 | 685.9 | 56.29 |
+| `encoding/xml.EscapeText` | often-1024 | 6305 | 3744 | 1.68 | 5121 | 3341 | 1.53 | 42666 | 10234 | 4.17 |
+| `encoding/xml.EscapeText` | 65536 | 307271 | 7546 | 40.72 | 203250 | 6290 | 32.31 | 2468557 | 35801 | 68.95 |
+| `encoding/xml.EscapeString` | 8 | 223.0 | 220.0 | 1.01 | 174.9 | 175.4 | 1.00 | 1084 | 1126 | 0.96 |
+| `encoding/xml.EscapeString` | 64 | 546.0 | 192.2 | 2.84 | 343.5 | 166.2 | 2.07 | 2839 | 908.2 | 3.13 |
+| `encoding/xml.EscapeString` | often-64 | 658.4 | 339.5 | 1.94 | 431.0 | 297.7 | 1.45 | 3273 | 1599 | 2.05 |
+| `encoding/xml.EscapeString` | 1024 | 7110 | 321.5 | 22.12 | 3077 | 276.7 | 11.12 | 32429 | 1481 | 21.90 |
+| `encoding/xml.EscapeString` | often-1024 | 8729 | 2435 | 3.58 | 4142 | 2295 | 1.80 | 39446 | 12845 | 3.07 |
+| `encoding/xml.EscapeString` | 65536 | 445931 | 7718 | 57.78 | 189054 | 6474 | 29.20 | 2021015 | 36613 | 55.20 |
+| `encoding/xml.DecodeText` | 8 | 115.5 | 115.5 | 1.00 | 137.6 | 133.0 | 1.03 | 668.9 | 610.2 | 1.10 |
+| `encoding/xml.DecodeText` | 64 | 805.6 | 245.1 | 3.29 | 954.1 | 283.8 | 3.36 | 4435 | 1116 | 3.97 |
+| `encoding/xml.DecodeText` | 1024 | 12327 | 418.5 | 29.46 | 14689 | 454.9 | 32.29 | 68829 | 2281 | 30.17 |
+| `encoding/xml.DecodeText` | 65536 | 799935 | 12788 | 62.55 | 944819 | 12217 | 77.34 | 4396945 | 77783 | 56.53 |
+| `encoding/xml.ReadName` | 8 | 130.6 | 133.0 | 0.98 | 138.0 | 143.8 | 0.96 | 529.0 | 553.4 | 0.96 |
+| `encoding/xml.ReadName` | 64 | 957.1 | 315.3 | 3.04 | 1032 | 327.2 | 3.15 | 3700 | 1181 | 3.13 |
+| `encoding/xml.ReadName` | 1024 | 14847 | 1713 | 8.67 | 16005 | 1613 | 9.92 | 58186 | 2783 | 20.91 |
+| `encoding/xml.ReadName` | 65536 | 954360 | 91674 | 10.41 | 1046226 | 85816 | 12.19 | 3712721 | 108286 | 34.29 |
+| `encoding/xml.IsName` | 8 | 68.31 | 68.37 | 1.00 | 60.07 | 59.69 | 1.01 | 363.3 | 366.9 | 0.99 |
+| `encoding/xml.IsName` | 64 | 584.9 | 34.99 | 16.72 | 485.9 | 24.24 | 20.05 | 3088 | 169.3 | 18.24 |
+| `encoding/xml.IsName` | 1024 | 9687 | 219.6 | 44.11 | 7952 | 141.0 | 56.40 | 50553 | 1078 | 46.90 |
+| `encoding/xml.IsName` | 65536 | 622388 | 12655 | 49.18 | 509722 | 7600 | 67.07 | 3260256 | 62097 | 52.50 |
+
+The rows of `internal/bytescan` of the same step, the run functions alone:
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `internal/bytescan.XMLRun` | 8 | 14.49 | 14.43 | 1.00 | 7.089 | 6.993 | 1.01 | 75.24 | 114.6 | 0.66 |
+| `internal/bytescan.XMLRun` | 64 | 67.71 | 20.71 | 3.27 | 47.14 | 9.240 | 5.10 | 549.2 | 74.30 | 7.39 |
+| `internal/bytescan.XMLRun` | 1024 | 954.6 | 108.9 | 8.77 | 638.3 | 89.10 | 7.16 | 8420 | 586.6 | 14.35 |
+| `internal/bytescan.XMLRun` | 65536 | 60533 | 6334 | 9.56 | 40302 | 5058 | 7.97 | 537083 | 34355 | 15.63 |
+| `internal/bytescan.XMLTextRun` | 8 | 15.12 | 14.81 | 1.02 | 11.40 | 12.67 | 0.90 | 80.89 | 120.5 | 0.67 |
+| `internal/bytescan.XMLTextRun` | 64 | 67.80 | 21.94 | 3.09 | 80.34 | 12.63 | 6.36 | 585.6 | 83.09 | 7.05 |
+| `internal/bytescan.XMLTextRun` | 1024 | 954.2 | 130.3 | 7.32 | 1270 | 101.4 | 12.52 | 9152 | 747.7 | 12.24 |
+| `internal/bytescan.XMLTextRun` | 65536 | 60617 | 7603 | 7.97 | 80753 | 5697 | 14.17 | 590276 | 45257 | 13.04 |
+| `internal/bytescan.XMLDataRun` | 8 | 19.12 | 17.46 | 1.10 | 6.468 | 9.647 | 0.67 | 80.23 | 121.3 | 0.66 |
+| `internal/bytescan.XMLDataRun` | 64 | 74.90 | 24.32 | 3.08 | 46.81 | 13.56 | 3.45 | 559.3 | 98.69 | 5.67 |
+| `internal/bytescan.XMLDataRun` | 1024 | 961.6 | 114.2 | 8.42 | 638.5 | 111.8 | 5.71 | 8619 | 831.5 | 10.37 |
+| `internal/bytescan.XMLDataRun` | 65536 | 60542 | 6337 | 9.55 | 40370 | 6328 | 6.38 | 550229 | 49857 | 11.04 |
+| `internal/bytescan.XMLCharRun` | 8 | 12.93 | 13.59 | 0.95 | 6.067 | 8.087 | 0.75 | 56.16 | 83.66 | 0.67 |
+| `internal/bytescan.XMLCharRun` | 64 | 46.20 | 20.57 | 2.25 | 31.72 | 8.256 | 3.84 | 394.1 | 69.37 | 5.68 |
+| `internal/bytescan.XMLCharRun` | 1024 | 490.7 | 88.10 | 5.57 | 327.0 | 78.86 | 4.15 | 6063 | 499.4 | 12.14 |
+| `internal/bytescan.XMLCharRun` | 65536 | 30298 | 5070 | 5.98 | 20207 | 4427 | 4.56 | 388281 | 28964 | 13.41 |
+| `internal/bytescan.XMLNameRun` | 8 | 15.43 | 14.18 | 1.09 | 9.240 | 10.17 | 0.91 | 96.05 | 136.2 | 0.71 |
+| `internal/bytescan.XMLNameRun` | 64 | 69.31 | 26.75 | 2.59 | 70.20 | 14.17 | 4.95 | 702.4 | 115.1 | 6.10 |
+| `internal/bytescan.XMLNameRun` | 1024 | 956.1 | 210.2 | 4.55 | 956.3 | 130.6 | 7.32 | 10991 | 1023 | 10.74 |
+| `internal/bytescan.XMLNameRun` | 65536 | 60548 | 12643 | 4.79 | 60520 | 7585 | 7.98 | 703720 | 61975 | 11.35 |
+
+### Where a row of step 41.3 is not 1.5 times as fast
+
+- `EscapeText` and `EscapeString` of `often-64` (1.38 to 1.94 with C, 2.05 to 3.88 natively) and `often-1024` (1.53 to 3.58 with C): there is a byte to escape in every 16, so the runs are as short as the first run that is looked for. `EscapeText` of `often-64` is 1.47 (gcc) and 1.38 (clang). The text is written the same way as without a version; the cost that remains is the writing of the escape.
+- The rows of 8 bytes: a function of the package asks for a run only from 16 bytes on, so a text of 8 bytes does not go through a version, and 0.89 to 1.10 there is the noise of the measure (the native rows of `internal/bytescan` at 8 bytes, 0.66 to 0.71, are of the run functions called alone; they are not called below 16).
+
+### Step 41.3: without a version
+
+`Decoder.rawToken`, `space`, `getc`, `ungetc`, `attrval`, `nsname` and `name` step over single bytes and the state of the decoder; what is a run in them is in the functions above. `emitCDATA` and `procInst` search for `]]>` and for a quote in a few bytes with `bytes.Index` and `strings.Index`, which have versions. `fieldInfo.value`, `structFieldInfo`, `addFieldInfo` and the cache of types look through the fields of a type; `marshalStruct`, `marshalValue` and `unmarshal` walk values through `reflect`.
+
 ## Every function of the PORT.md files
 
 The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose work is a loop over bytes or numbers. Each of them is answered here: it has a version, whose numbers are a row of the tables; or it is one call of something that has one; or it has none, for the reason given. `go test ./docs` fails for a function that is missing here.
@@ -1736,6 +1803,11 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `removeSpacesAndTabs`: a version from 128 bytes on (step 25.10, the tables). The rest is `encoding/base64` and the searches of `bytes`.
 
+### `encoding/xml`
+
+- Versions (step 41.3, the tables): `Decoder.text` (`text`), `readName`, `isName`, `isNameString`, `escapeText` and `printer.EscapeString`, with `window`, `consume` and the `ReadByte` of the `sliceReader`, which hand the decoder its input in memory for the runs, which `EscapeText`, `Encoder.EscapeText`, `Marshal`, `MarshalIndent`, `Encoder.Encode`, `Encoder.EncodeToken`, `Decoder.Token`, `Decoder.RawToken` and `Unmarshal` go through.
+- None ("Step 41.3: without a version"): `rawToken`, `space`, `getc`, `ungetc`, `attrval`, `nsname`, `name`, `emitCDATA`, `procInst`, `value`, `structFieldInfo`, `addFieldInfo`, `marshalStruct`, `marshalValue`, `unmarshal`. `Skip`, `InputOffset` and `InputPos` are not loops.
+
 ### `errors`
 
 - `FromJson`: the runs of a string without a quote and a backslash are found with `bytescan.QuoteRun`, and the strings are unescaped by `jsonwire.Unquote`; both have versions.
@@ -1781,7 +1853,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `internal/bytescan`
 
-- `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables).
+- `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables). `XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`: versions (step 41.3, the tables).
 
 ### `internal/errjson`
 

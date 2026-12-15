@@ -88,6 +88,7 @@ import "embed"
 //go:embed encoding/hex/hex.vare encoding/hex/simd.vare
 //go:embed encoding/json/decode.vare encoding/json/encode.vare encoding/json/fold.vare encoding/json/free.vare encoding/json/indent.vare encoding/json/number.vare encoding/json/scan_simd.vare encoding/json/scanner.vare encoding/json/stream.vare
 //go:embed encoding/pem/pem.vare encoding/pem/simd.vare
+//go:embed encoding/xml/marshal.vare encoding/xml/memory.vare encoding/xml/read.vare encoding/xml/typeinfo.vare encoding/xml/xml.vare encoding/xml/xml_simd.vare
 //go:embed errors/errors.vare
 //go:embed flag/flag.vare
 //go:embed fmt/doc.vare fmt/format.vare fmt/print.vare fmt/print_hosted.vare fmt/scan.vare fmt/scan_hosted.vare fmt/simd.vare

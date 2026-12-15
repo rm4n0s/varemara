@@ -4450,3 +4450,75 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 **What I chose.** Each has a test in `varemara_test.vare` (`TestHugeAndMalformed`, `TestParallelExecute`, and Go's `TestEscapeRace` and `TestTemplateCloneExecuteRace`, with the thread sanitizer, `TestFreeOfNilAndOfOrder`, `TestMemory`, `TestAllocatorArgument` and the tag tests). They run under the tracking allocator and in every variant of the e2e tests (native, native-libc, gcc and clang plain, sanitized, optimized, and the thread sanitizer: the directory has `tsan`). The thread sanitizer found one mistake of a test (a string that was a view of the metadata of an error that the next line freed), which is fixed in the test; the code has none. `Execute` of one set from several threads is safe once escaped (the name space has a mutex, as Go's); `Parse` and `Clone` on a set that is executed at the same time are not.
 
 **If you choose otherwise.** A test with a time or a memory limit for the huge inputs; the capped run (6 GB) passes with the peaks that the entry of `IMPLEMENTED.md` gives.
+
+## 399. The depth of `Unmarshal` is 200, not 10000 (2026-12-15, step 41.3)
+
+**The question.** Go's `Unmarshal` refuses an element nested more than 10000 deep with `errUnmarshalDepth`. The recursion of `Decoder.unmarshal` and `Decoder.unmarshalPath` takes about 4.3 KB of stack for each level natively (measured: plain nesting crashes at about 1950 levels on a thread of 8 MB), and about 15 KB for a level that goes through an `UnmarshalXML` that calls `DecodeElement` (it crashed at 600 levels natively and 500 with the C backend unoptimized). With 10000 the depth tests of Go (`TestCVE202228131`, `TestDecodeElementRecursion`, `TestDecodeElementDepthBypass`, `TestRecursiveUnmarshalInterfaceDepth`) end in a signal, not in the failure.
+
+**What I chose.** `maxUnmarshalDepth` is 200: a factor of 2 under the weakest build that was measured, and the failure is the tag `Depth` (`Decoder.unmarshal`). Go's tests that depend on the number use half of the limit and 1.5 times it (`TestDecodeElementDepthBypass`). `PORT.md` says so, and `TestDepth` of `varemara_test.vare` tests 150 and 250.
+
+**If you choose otherwise.** Either `Unmarshal` runs the recursion on a thread with a stack that it asks for (the library has no such parameter for `thread.Start`), or `unmarshal` is written with a stack of its own (an explicit list of the open values, as a decoder written for this would be), which brings the limit of Go back. A document that is nested more than 200 deep is rare, and the failure is a tag, not a crash.
+
+## 400. The syntax errors are made by `Decoder.syntaxError`, not where each fails (2026-12-15, step 41.3)
+
+**The question.** `docs/AI_GUIDE.md` E2 says to fail where the thing fails, never in a helper that builds errors. Go's decoder has 45 places that make `d.syntaxError(msg)`, keep the error in `d.err` (which makes every later read fail with it) and return `nil, false` up through functions that return an `ok` and not an error.
+
+**What I chose.** The port keeps Go's shape: `Decoder.syntaxError(msg) cant Syntax` is the one place that makes the tag (message `XML syntax error`, metadata `msg` and `line`), the callers assign its error to `d.err` as Go does, and `Token`, `RawToken` and `DecodeElement` fail with a copy of it (`err.Clone`). So a route ends in `Decoder.syntaxError.Syntax`, and `HasRoute(Decoder.syntaxError.Syntax)` finds any of them; the function that read is in the route above it, because the error is made while it runs. The same for `versionError` and `charsetError`. The other errors are made where they fail (`fail` in the function).
+
+**If you choose otherwise.** 45 places become `fail Syntax(...)` in the function that finds the mistake, and the functions of the scanner (`getc`, `mustgetc`, `text`, `name`, ...) change from `ok` results to `cant`, which is a rewrite of the reading half of `xml.go`; the sticky `d.err` would be a flag and a copy of the first error.
+
+## 401. A cache of types for each `Encoder` and `Decoder`, not for the program (2026-12-15, step 41.3)
+
+**The question.** Go keeps the `typeInfo` of every type in a package-level `sync.Map` for as long as the program runs. A package of this library has no memory that nobody frees (the tracking allocator of a test would call it a leak), and no global state that is written.
+
+**What I chose.** An arena and a map in each `Encoder` and `Decoder` (`typeCache`, `typeinfo.vare`), given back by `Free`. `Marshal` and `Unmarshal`, which make an `Encoder` and a `Decoder` for each call, read the types again each time; a program that marshals many values keeps the `Encoder`. Nothing is shared, so threads need no lock (`TestParallel`).
+
+**If you choose otherwise.** A cache of the library (a `sync.Mutex` and a map over `mem.Heap()`, which is never freed) makes `Marshal` of many small values faster; it is a global that the leak check of tests would have to be told about.
+
+## 402. How a token is owned (2026-12-15, step 41.3)
+
+**The question.** Go's `Token` returns names and attribute values as strings that the collector keeps, and the bytes of text as views that are good until the next call. A string here has an owner.
+
+**What I chose.** `Token(a)` and `RawToken(a)` return one block of `a` that holds the struct, the attributes and the bytes of the strings, in an interface that points at it, and `FreeToken(t, a)` gives it back; the bytes of `CharData`, `Comment`, `Directive` and `ProcInst.Inst` are the decoder's, as in Go. What the decoder keeps between tokens (the names of open elements and of name spaces, the URL of a name space) is copied: names are kept once each by an `interner` (the memory of a decoder grows with the number of different names, which an adversarial input can make as large as itself), the URLs are blocks that are given back when the name space closes. The `start` that an `UnmarshalXML` is given is a copy (a block of the decoder) since the method may read tokens before it uses it. `Unmarshal`'s own reads take no block: they look at the token in the arena of the decoder that the next token replaces.
+
+**If you choose otherwise.** `Token` could return the token in the arena of the decoder, good until the next call (nothing to free; a program that keeps a name copies it), which is cheaper and is not Go's guarantee for names.
+
+## 403. What `Unmarshal` stores and `Free` (2026-12-15, step 41.3)
+
+**The question.** Which allocator owns a decoded value, and what happens to what a field held before.
+
+**What I chose.** As for `encoding/json` (`std/encoding/json/PORT.md`, "Memory"): everything that `Unmarshal` stores (strings, `[]byte`, slices, the values that pointers point to, a pointer to an embedded struct) is memory of the allocator that was given, `Free(&v, a)` gives it back and leaves the value zero, and what a store replaces (a string, a `[]byte`, the block of a slice that grew) is given back to that allocator, so the value must be zero or hold memory of it; a value with constants in it is decoded with an arena. A type with an unmarshal method is not looked into: `Free` calls its method `Free(a)` or `Free()`. The fields that `Unmarshal` does not fill (not exported, `xml:"-"`, maps, functions, interfaces) are not freed.
+
+**If you choose otherwise.** None that changes the API.
+
+## 404. SIMD of `encoding/xml` (2026-12-15, step 41.3)
+
+**The question.** The rule (SPEC O28, §17.4) is that a ported function whose work is a loop over bytes has its version with vectors, written with the port; step 41.2 did not write it (QUESTIONS 396).
+
+**What I chose.** Five searches in `internal/bytescan` (`XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`) and their use in `escapeText`, `printer.EscapeString`, `isName`, `isNameString`, `Decoder.text` (the run of text, and the check of its characters) and `Decoder.readName`. The decoder takes a run from the bytes that the reader has read already (`window`): that is a `bufio.Reader` (the decoder's own, or the program's) and the reader of `Unmarshal`, which is a slice (`sliceReader`); for another `io.ByteReader` (a `strings.Reader`, a `bytes.Reader`) the bytes are read one at a time as Go reads them, since such a reader shows no bytes. Go's loops are the `...Generic` functions of `simd_test.vare` (inline in the function, as `encoding/json` does for `scanWhile`, so that the frame and the route are the same), compared by tests against the functions on random data of every length and offset and on documents, and by the benchmark pairs of `bench_simd_test.vare`. `docs/SIMD.md` has the measures under the three backends; `PORT.md` says which stay.
+
+**If you choose otherwise.** A `strings.Reader` and a `bytes.Reader` could show their bytes through a method of their own (an addition to those packages) and the decoder over them would take runs too.
+
+## 405. `TestCVE202230633` runs on `mem.Heap()` (2026-12-15, step 41.3)
+
+**The question.** Go's test decodes 17 million nested `<a>` and expects the failure of the depth; under the tracking allocator each level takes about 350 bytes, which is more than the cap of 6 GB.
+
+**What I chose.** The test calls `Unmarshal(payload, &example, mem.Heap())`, which is not tracked, and frees with `Free(&example, mem.Heap())`; it passes in about 19 s and has no leak check. The depth limit of 200 (QUESTIONS 399) ends the decode long before the memory does, so the cost is the tracking of the payload of the test.
+
+**If you choose otherwise.** A smaller payload (a million levels) has the same effect and can be tracked.
+
+## 406. Errors of a `CharsetReader`, and of a `TokenReader`, are passed on (2026-12-15, step 41.3)
+
+**The question.** Go wraps the error of `CharsetReader` (`xml: opening charset %q: %w`) and lets a `TokenReader` return a token and an error at once.
+
+**What I chose.** The error of the function is the error of the decoder, as it is, with its own tag (there is no wrapping, SPEC P6); a `TokenReader` returns a token or fails (`TokenReader.Token(a) Token cant EOF`), so a reader that has the last token and the end of the stream fails with `EOF` at the next call, which is Go's other allowed behaviour.
+
+**If you choose otherwise.** None.
+
+## 407. Safety and leaks of `encoding/xml`, measured (2026-12-15, step 41.3)
+
+**The question.** What was checked: documents that are not well formed (every `syntaxError`), text of a million bytes with entities, entities that are not names, a stream that ends in an element, nesting (Go's CVE tests), the `Encoder` after `Close`, a writer that fails, a type that cannot be encoded, tags that are not valid, structs that conflict at one depth, several threads, and leaks.
+
+**What I chose.** Each has a test (Go's, and `TestHuge`, `TestDepth`, `TestParallel`, `TestMarshalIsOneBlock`, `TestUnmarshalFree`, `TestUnmarshalFailureThenFree`, the tag tests of `varemara_test.vare`). Two mistakes of the port were found by them and fixed: a view of the buffer of the decoder that was used after the buffer grew (in the entity code of `Decoder.text`, which Go's collector hides), and a URL of a name space that was given back before the end tag read it. The tests run under the tracking allocator (a leak is a failure) and with the address and undefined-behaviour sanitizers and the thread sanitizer.
+
+**If you choose otherwise.** A fuzz test over the decoder (`testing` has none yet).

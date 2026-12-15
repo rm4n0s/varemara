@@ -1,0 +1,791 @@
+package xml
+
+// Tests of this port, which are not in Go: the memory of a token, of a
+// Marshal and of an Unmarshal, the embedded structs of M38 with and without
+// pointers, the tags with their routes, the limits of depth and size, and
+// several threads at once.
+
+import (
+	"bytes"
+	"mem"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+)
+
+// tracked runs f with a tracking allocator and fails the test when anything
+// it made is not given back.
+func tracked(t *testing.T, f func(a mem.Allocator)) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	f(tr.Allocator())
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks are not given back", n)
+	}
+	if n := tr.DoubleFrees(); n != 0 {
+		t.Errorf("%d blocks were given back twice", n)
+	}
+}
+
+func TestTokenIsOneBlock(t *testing.T) {
+	count := mem.NewFailing(-1)
+	r := strings.NewReader(`<a x="1" y="22" xmlns:p="u"><p:b>text</p:b><!--c--><?t i?><!D x></a>`)
+	d := NewDecoder(&r)
+	defer d.Free()
+	a := count.Allocator()
+	kinds := make([dynamic]byte, 0, 0, context.temp)
+	for {
+		before := count.Allocations()
+		tok, err := d.Token(a)
+		if err != nil {
+			if !err.HasRoute(Decoder.Token.EOF) {
+				t.Fatalf("Token: %s", err.Route())
+			}
+			break
+		}
+		if n := count.Allocations() - before; n != 1 {
+			t.Errorf("token %d (%T) took %d blocks, want 1", len(kinds), tok, n)
+		}
+		switch v := tok.(type) {
+		case StartElement:
+			kinds = append(kinds, 'S')
+			if v.Name.Local == "a" && (len(v.Attr) != 3 || v.Attr[1].Value != "22") {
+				t.Errorf("attributes: %v", v.Attr)
+			}
+			if v.Name.Local == "b" && v.Name.Space != "u" {
+				t.Errorf("name space: %q", v.Name.Space)
+			}
+		case EndElement:
+			kinds = append(kinds, 'E')
+		case CharData:
+			kinds = append(kinds, 'T')
+		case Comment:
+			kinds = append(kinds, 'C')
+		case ProcInst:
+			kinds = append(kinds, 'P')
+		case Directive:
+			kinds = append(kinds, 'D')
+		}
+		FreeToken(tok, a)
+	}
+	if stringOf(kinds[:]) != "SSTECPDE" {
+		t.Errorf("tokens %s", kinds[:])
+	}
+}
+
+func TestTokenOutlivesTheDecoder(t *testing.T) {
+	tracked(t, func(a mem.Allocator) {
+		r := strings.NewReader(`<a x="1">hello</a>`)
+		d := NewDecoder(&r, a)
+		tok, _ := d.Token(a)
+		text, _ := d.Token(a)
+		cp := CopyToken(text, a)
+		d.Free()
+		start, _ := tok.(StartElement)
+		if start.Name.Local != "a" || start.Attr[0].Value != "1" {
+			t.Errorf("start %v", start)
+		}
+		// The bytes of a CharData are the decoder's: the copy is the program's.
+		if got, _ := cp.(CharData); stringOf(got) != "hello" {
+			t.Errorf("copy %q", got)
+		}
+		FreeToken(tok, a)
+		FreeToken(text, a)
+		FreeToken(cp, a)
+	})
+}
+
+func TestMarshalIsOneBlock(t *testing.T) {
+	type pair struct {
+		K string `xml:"k,attr"`
+		V []int  `xml:"v"`
+	}
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	a := tr.Allocator()
+	out, err := Marshal(&pair{"x<y", []int{1, 2, 3}}, a)
+	if err != nil {
+		t.Fatalf("Marshal: %s", err.Route())
+	}
+	if stringOf(out) != `<pair k="x&lt;y"><v>1</v><v>2</v><v>3</v></pair>` {
+		t.Errorf("Marshal: %s", out)
+	}
+	if n := tr.Live(); n != 1 {
+		t.Errorf("Marshal left %d blocks, want 1", n)
+	}
+	free(out, a)
+	if n := tr.Live(); n != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left", n)
+	}
+	// A failure leaves nothing either.
+	m := map[string]int{"a": 1}
+	defer free(m)
+	_, err = Marshal(m, a)
+	if err == nil || !err.HasRoute(printer.marshalValue.Unsupported) {
+		t.Errorf("Marshal of a map: %v", err)
+	}
+	if n := tr.Live(); n != 0 {
+		t.Errorf("a failed Marshal left %d blocks", n)
+	}
+}
+
+type Leaf struct {
+	Text string `xml:",chardata"`
+	Note string `xml:"note,attr"`
+}
+
+type Tree struct {
+	Name     string   `xml:"name,attr"`
+	Leaves   []Leaf   `xml:"leaf"`
+	Child    *Tree    `xml:"child"`
+	Tags     []string `xml:"tags>tag"`
+	Raw      []byte   `xml:",innerxml"`
+	Comment  string   `xml:",comment"`
+	Skipped  string   `xml:"-"`
+	hidden   string
+	Counters []*int `xml:"n"`
+}
+
+func TestUnmarshalFree(t *testing.T) {
+	const doc = `<tree name="root"><leaf note="a">one</leaf><leaf note="b">two</leaf><!-- hi --><child name="kid"><tags><tag>x</tag><tag>y</tag></tags><leaf note="c">three</leaf></child><n>1</n><n>2</n></tree>`
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	a := tr.Allocator()
+	var v Tree
+	if err := Unmarshal(bytesOf(doc), &v, a); err != nil {
+		t.Fatalf("Unmarshal: %s", err.Route())
+	}
+	if v.Name != "root" || len(v.Leaves) != 2 || v.Leaves[1].Text != "two" || v.Child == nil || v.Child.Name != "kid" ||
+		len(v.Child.Tags) != 2 || v.Child.Tags[1] != "y" || v.Child.Leaves[0].Note != "c" || len(v.Counters) != 2 ||
+		*v.Counters[1] != 2 || v.Comment != " hi " || stringOf(v.Raw) == "" {
+		t.Errorf("Unmarshal: %+v", v)
+	}
+	if tr.Live() == 0 {
+		t.Error("Unmarshal stored nothing")
+	}
+	Free(&v, a)
+	if n := tr.Live(); n != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("Free left %d blocks, %d double frees", n, tr.DoubleFrees())
+	}
+	if v.Name != "" || v.Leaves != nil || v.Child != nil {
+		t.Errorf("the value after Free: %+v", v)
+	}
+	// Free of nothing, and of a value that is zero.
+	Free(&v, a)
+	var p *Tree
+	Free(p, a)
+}
+
+func TestUnmarshalAgainOverWhatItStored(t *testing.T) {
+	tracked(t, func(a mem.Allocator) {
+		var v Tree
+		for i := 0; i < 3; i++ {
+			if err := Unmarshal(bytesOf(`<tree name="n"><tags><tag>x</tag></tags><leaf note="q">z</leaf></tree>`), &v, a); err != nil {
+				t.Fatalf("Unmarshal: %s", err.Route())
+			}
+		}
+		// A slice is appended to, a string is replaced.
+		if v.Name != "n" || len(v.Leaves) != 3 || len(v.Tags) != 3 {
+			t.Errorf("%+v", v)
+		}
+		Free(&v, a)
+	})
+}
+
+func TestUnmarshalFailureThenFree(t *testing.T) {
+	tracked(t, func(a mem.Allocator) {
+		var v Tree
+		err := Unmarshal(bytesOf(`<tree name="root"><leaf note="a">one</leaf><child></tree>`), &v, a)
+		if err == nil || !err.HasRoute(Decoder.syntaxError.Syntax) {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if v.Name != "root" || len(v.Leaves) != 1 {
+			t.Errorf("what was stored before the failure: %+v", v)
+		}
+		Free(&v, a)
+	})
+}
+
+// The embedded structs of M38.
+
+type Base struct {
+	ID    int    `xml:"id,attr"`
+	Label string `xml:"label"`
+}
+
+type Ptr struct {
+	Level int `xml:"level"`
+}
+
+type Deep struct {
+	Label string `xml:"label"`
+}
+
+type Outer struct {
+	XMLName Name `xml:"outer"`
+	Base
+	*Ptr
+	Extra string `xml:"extra"`
+}
+
+func TestEmbeddedStructs(t *testing.T) {
+	tracked(t, func(a mem.Allocator) {
+		// A nil pointer is skipped; the fields of Base are fields of Outer.
+		out, err := Marshal(&Outer{Base: Base{ID: 3, Label: "l"}, Extra: "e"}, a)
+		if err != nil {
+			t.Fatalf("Marshal: %s", err.Route())
+		}
+		if got, want := stringOf(out), `<outer id="3"><label>l</label><extra>e</extra></outer>`; got != want {
+			t.Errorf("Marshal: %s, want %s", got, want)
+		}
+		free(out, a)
+		out, err = Marshal(&Outer{Base: Base{ID: 3, Label: "l"}, Ptr: &Ptr{Level: 9}, Extra: "e"}, a)
+		if err != nil {
+			t.Fatalf("Marshal: %s", err.Route())
+		}
+		if got, want := stringOf(out), `<outer id="3"><label>l</label><level>9</level><extra>e</extra></outer>`; got != want {
+			t.Errorf("Marshal: %s, want %s", got, want)
+		}
+		free(out, a)
+
+		// Unmarshaling makes the pointer when an element for one of its fields comes.
+		var with Outer
+		if err := Unmarshal(bytesOf(`<outer id="4"><label>m</label><level>5</level><extra>x</extra></outer>`), &with, a); err != nil {
+			t.Fatalf("Unmarshal: %s", err.Route())
+		}
+		if with.ID != 4 || with.Label != "m" || with.Ptr == nil || with.Level != 5 || with.Extra != "x" {
+			t.Errorf("Unmarshal: %+v", with)
+		}
+		Free(&with, a)
+		var without Outer
+		if err := Unmarshal(bytesOf(`<outer id="4"><label>m</label></outer>`), &without, a); err != nil {
+			t.Fatalf("Unmarshal: %s", err.Route())
+		}
+		if without.Ptr != nil || without.Label != "m" {
+			t.Errorf("Unmarshal: %+v", without)
+		}
+		Free(&without, a)
+	})
+}
+
+type Shadow struct {
+	Base
+	Label string `xml:"label"` // the shallower field wins
+}
+
+type Twin struct {
+	Base
+	Deep
+}
+
+type hidden struct {
+	H string `xml:"h"`
+}
+
+type Hides struct {
+	hidden
+	V string `xml:"v"`
+}
+
+func TestEmbeddedNames(t *testing.T) {
+	tracked(t, func(a mem.Allocator) {
+		out, err := Marshal(&Shadow{Base: Base{ID: 1, Label: "deep"}, Label: "top"}, a)
+		if err != nil {
+			t.Fatalf("Marshal: %s", err.Route())
+		}
+		if got, want := stringOf(out), `<Shadow id="1"><label>top</label></Shadow>`; got != want {
+			t.Errorf("Marshal: %s, want %s", got, want)
+		}
+		free(out, a)
+
+		// Two fields of one name at one depth are refused, with both of them.
+		_, err = Marshal(&Twin{}, a)
+		if err == nil || !err.HasRoute(addFieldInfo.TagPath) {
+			t.Fatalf("Marshal of Twin: %v", err)
+		}
+		f1, _ := err.String("field1")
+		f2, _ := err.String("field2")
+		if f1 != "Label" || f2 != "Label" {
+			t.Errorf("the fields: %q %q", f1, f2)
+		}
+		var tw Twin
+		err = Unmarshal(bytesOf(`<Twin><label>x</label></Twin>`), &tw, a)
+		if err == nil || !err.HasRoute(addFieldInfo.TagPath) {
+			t.Errorf("Unmarshal of Twin: %v", err)
+		}
+
+		// An embedded type that is not exported has its exported fields.
+		out, err = Marshal(&Hides{hidden: hidden{"x"}, V: "y"}, a)
+		if err != nil {
+			t.Fatalf("Marshal: %s", err.Route())
+		}
+		if got, want := stringOf(out), `<Hides><h>x</h><v>y</v></Hides>`; got != want {
+			t.Errorf("Marshal: %s, want %s", got, want)
+		}
+		free(out, a)
+		var h Hides
+		if err := Unmarshal(bytesOf(`<Hides><h>1</h><v>2</v></Hides>`), &h, a); err != nil {
+			t.Fatalf("Unmarshal: %s", err.Route())
+		}
+		if h.H != "1" || h.V != "2" {
+			t.Errorf("Unmarshal: %+v", h)
+		}
+		Free(&h, a)
+	})
+}
+
+func TestParallel(t *testing.T) {
+	const doc = `<outer id="4"><label>m</label><level>5</level><extra>x</extra></outer>`
+	var mu sync.Mutex
+	failures := 0
+	var threads [4]*thread.Thread
+	for i := range threads {
+		th, err := thread.Start(func() cant {
+			for range 100 {
+				var v Outer
+				uerr := Unmarshal(bytesOf(doc), &v)
+				ok := uerr == nil && v.Level == 5 && v.Label == "m"
+				out, err := Marshal(&v)
+				ok = ok && err == nil && stringOf(out) == `<outer id="4"><label>m</label><level>5</level><extra>x</extra></outer>`
+				free(out)
+				Free(&v)
+				if !ok {
+					mu.Lock()
+					failures++
+					mu.Unlock()
+				}
+			}
+		})
+		if err != nil {
+			t.Fatal("thread")
+		}
+		threads[i] = th
+	}
+	for _, th := range threads {
+		_ = th.Join()
+	}
+	if failures != 0 {
+		t.Errorf("%d rounds failed", failures)
+	}
+}
+
+func TestHuge(t *testing.T) {
+	// A text of a million bytes, with entities in it, through the decoder, the
+	// reader of Unmarshal and the encoder.
+	var b bytes.Buffer
+	defer b.Free()
+	b.WriteString("<a>")
+	for i := 0; i < 20000; i++ {
+		b.WriteString("0123456789 &amp; 0123456789 &lt; abcdefghijklmnopqrstuvwxyz\n")
+	}
+	b.WriteString("</a>")
+	var s struct {
+		XMLName Name   `xml:"a"`
+		Text    string `xml:",chardata"`
+	}
+	if err := Unmarshal(b.Bytes(), &s); err != nil {
+		t.Fatalf("Unmarshal: %s", err.Route())
+	}
+	defer Free(&s)
+	if len(s.Text) != 20000*53 || !strings.HasPrefix(s.Text, "0123456789 & 0123456789 < abc") {
+		t.Fatalf("the text has %d bytes", len(s.Text))
+	}
+	out, err := Marshal(&s)
+	if err != nil {
+		t.Fatalf("Marshal: %s", err.Route())
+	}
+	defer free(out)
+	var back struct {
+		XMLName Name   `xml:"a"`
+		Text    string `xml:",chardata"`
+	}
+	if err := Unmarshal(out, &back); err != nil {
+		t.Fatalf("Unmarshal: %s", err.Route())
+	}
+	defer Free(&back)
+	if back.Text != s.Text {
+		t.Error("the text changed")
+	}
+}
+
+func TestDepth(t *testing.T) {
+	// The limit is 200 elements nested (PORT.md): 150 fit, 250 are refused with
+	// Depth, and the failure leaves nothing.
+	type node struct {
+		Child *node `xml:"n"`
+	}
+	var b bytes.Buffer
+	defer b.Free()
+	for i := 0; i < 150; i++ {
+		b.WriteString("<n>")
+	}
+	for i := 0; i < 150; i++ {
+		b.WriteString("</n>")
+	}
+	var v node
+	if err := Unmarshal(b.Bytes(), &v); err != nil {
+		t.Errorf("depth 150: %s", err.Route())
+	}
+	Free(&v)
+	b.Reset()
+	for i := 0; i < 250; i++ {
+		b.WriteString("<n>")
+	}
+	var w node
+	err := Unmarshal(b.Bytes(), &w)
+	Free(&w)
+	if err == nil || !err.HasRoute(Decoder.unmarshalPath->Decoder.unmarshal.Depth) {
+		t.Errorf("depth 250: %v", err != nil)
+	}
+}
+
+
+// The tags with their routes: each failure of the package, from the function
+// that a program calls to the one that makes it, with what it carries.
+
+type badComment struct {
+	C int `xml:",comment"`
+}
+
+type dashComment struct {
+	C string `xml:",comment"`
+}
+
+type rawTokenUnmarshaler struct{}
+
+func (r *rawTokenUnmarshaler) UnmarshalXML(d *Decoder, start StartElement, a mem.Allocator = context.allocator) cant {
+	_, err := d.RawToken(a)
+	fail err
+}
+
+type overReader struct{}
+
+func (r *overReader) UnmarshalXML(d *Decoder, start StartElement, a mem.Allocator = context.allocator) cant {
+	try d.Skip()
+	try d.Skip() // the element is over: the decoder says so
+}
+
+type unclosedMarshaler struct{}
+
+func (u unclosedMarshaler) MarshalXML(e *Encoder, start StartElement) cant {
+	try e.EncodeToken(start)
+}
+
+type memberOfInner struct {
+	XMLName Name `xml:"y"`
+}
+
+func metaString(t *testing.T, err error, key, want string) {
+	if got, _ := err.String(key); got != want {
+		t.Errorf("%s = %q, want %q", key, got, want)
+	}
+}
+
+func TestTagsOfTheDecoder(t *testing.T) {
+	var v Tree
+	defer Free(&v)
+
+	err := Unmarshal(bytesOf(""), &v)
+	if err == nil || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement.EOF) {
+		t.Errorf("empty: %v", err)
+	}
+	err = Unmarshal(bytesOf("<a>"), &v)
+	if err == nil || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax) {
+		t.Fatalf("unexpected EOF: %v", err)
+	}
+	metaString(t, err, "msg", "unexpected EOF")
+	if line, _ := err.Int("line"); line != 1 {
+		t.Errorf("line = %d", line)
+	}
+	err = Unmarshal(bytesOf("<a>\n<b></a>"), &v)
+	if err == nil || !err.HasRoute(Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax) {
+		t.Fatalf("mismatch: %v", err)
+	}
+	metaString(t, err, "msg", "element <b> closed by </a>")
+	if line, _ := err.Int("line"); line != 2 {
+		t.Errorf("line = %d", line)
+	}
+	err = Unmarshal(bytesOf("<tree/>"), v)
+	if err == nil || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement.NotAPointer) {
+		t.Errorf("a value: %v", err)
+	}
+
+	// Token and RawToken at the end of the input.
+	r := strings.NewReader("<a/>")
+	d := NewDecoder(&r)
+	defer d.Free()
+	for i := 0; i < 2; i++ {
+		tok, err := d.Token()
+		if err != nil {
+			t.Fatalf("Token: %s", err.Route())
+		}
+		FreeToken(tok)
+	}
+	_, err = d.Token()
+	if err == nil || !err.HasRoute(Decoder.Token.EOF) {
+		t.Errorf("Token at the end: %v", err)
+	}
+	_, err = d.RawToken()
+	if err == nil || !err.HasRoute(Decoder.RawToken.EOF) {
+		t.Errorf("RawToken at the end: %v", err)
+	}
+
+	// The declaration of the document.
+	r2 := strings.NewReader(`<?xml version="2.0"?><a/>`)
+	d2 := NewDecoder(&r2)
+	defer d2.Free()
+	_, err = d2.Token()
+	if err == nil || !err.HasRoute(Decoder.Token->Decoder.token->Decoder.rawToken->Decoder.versionError.Version) {
+		t.Fatalf("version: %v", err)
+	}
+	metaString(t, err, "version", "2.0")
+	r3 := strings.NewReader(`<?xml version="1.0" encoding="latin9"?><a/>`)
+	d3 := NewDecoder(&r3)
+	defer d3.Free()
+	_, err = d3.Token()
+	if err == nil || !err.HasRoute(Decoder.Token->Decoder.token->Decoder.rawToken->Decoder.charsetError.Charset) {
+		t.Fatalf("charset: %v", err)
+	}
+	metaString(t, err, "encoding", "latin9")
+
+	// What a method of the program meets.
+	var raw rawTokenUnmarshaler
+	err = Unmarshal(bytesOf("<a/>"), &raw)
+	if err == nil || !err.HasRoute(rawTokenUnmarshaler.UnmarshalXML->Decoder.RawToken.InUnmarshalXML) {
+		t.Errorf("RawToken in UnmarshalXML: %v", err)
+	}
+	// A read past the end of the element of an UnmarshalXML is the end of the
+	// input for the method (a failure of the program's method, here a Skip of
+	// its own, ends as EOF in DecodeElement).
+	var over overReader
+	err = Unmarshal(bytesOf("<a><b/></a>"), &over)
+	if err == nil || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement.EOF) {
+		t.Errorf("a read past the element: %v", err)
+	}
+	r4 := strings.NewReader("<a></a><b/>")
+	d4 := NewDecoder(&r4)
+	defer d4.Free()
+	tok, err := d4.Token()
+	if err != nil {
+		t.Fatalf("Token: %s", err.Route())
+	}
+	FreeToken(tok)
+	d4.pushEOF()
+	if err := d4.Skip(); err != nil {
+		t.Fatalf("Skip: %s", err.Route())
+	}
+	err = d4.Skip()
+	if err == nil || !err.HasRoute(Decoder.Skip->Decoder.token->Decoder.eofError.EOF) {
+		t.Errorf("Skip at the end of the element: %v", err)
+	}
+}
+
+func TestTagsOfTheTypes(t *testing.T) {
+	var named struct {
+		XMLName Name `xml:"b"`
+	}
+	err := Unmarshal(bytesOf("<a/>"), &named)
+	if err == nil || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementType) {
+		t.Fatalf("element type: %v", err)
+	}
+	metaString(t, err, "want", "b")
+	metaString(t, err, "have", "a")
+	var spaced struct {
+		XMLName Name `xml:"urn:x b"`
+	}
+	err = Unmarshal(bytesOf("<b/>"), &spaced)
+	if err == nil || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementSpace) {
+		t.Fatalf("element space: %v", err)
+	}
+	metaString(t, err, "want", "urn:x")
+	var unknown struct {
+		M map[string]int `xml:"m"`
+	}
+	err = Unmarshal(bytesOf("<a><m>1</m></a>"), &unknown)
+	if err == nil || !err.HasRoute(Decoder.unmarshalPath->Decoder.unmarshal.UnknownType) {
+		t.Fatalf("unknown type: %v", err)
+	}
+	metaString(t, err, "typeName", "map[string]int")
+	var cplx struct {
+		C complex128 `xml:",chardata"`
+	}
+	err = Unmarshal(bytesOf("<a>1</a>"), &cplx)
+	if err == nil || !err.HasRoute(Decoder.unmarshal->copyValue.CannotUnmarshal) {
+		t.Fatalf("cannot unmarshal: %v", err)
+	}
+	metaString(t, err, "typeName", "complex128")
+
+	for _, c := range [...]struct {
+		name string
+		v    any
+		want string
+	}{
+		{"InvalidTag", &struct {
+			F int `xml:",attr,comment"`
+		}{}, "xml: invalid tag in field"},
+		{"NoName", &struct {
+			F int `xml:"urn:x "`
+		}{}, "xml: namespace without name in field"},
+		{"TrailingGT", &struct {
+			F int `xml:"a>"`
+		}{}, "xml: trailing '>' in field"},
+		{"ChainFlag", &struct {
+			F int `xml:"a>b,attr"`
+		}{}, "xml: chain not valid with flag"},
+		{"NameConflict", &struct {
+			F memberOfInner `xml:"x"`
+		}{}, "xml: name in tag conflicts with name in XMLName"},
+	} {
+		out, err := Marshal(c.v)
+		free(out)
+		if err == nil || err.Message != c.want {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+	_, err = Marshal(&struct {
+		F int `xml:"a>b,attr"`
+	}{})
+	if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.ChainFlag) {
+		t.Errorf("chain: %v", err)
+	}
+	metaString(t, err, "chain", "a>b")
+	_, err = Marshal(&struct {
+		F int `xml:",attr,comment"`
+	}{})
+	if err == nil || !err.HasRoute(getTypeInfo->structFieldInfo.InvalidTag) {
+		t.Errorf("invalid tag: %v", err)
+	}
+	_, err = Marshal(&struct {
+		F int `xml:"urn:x "`
+	}{})
+	if err == nil || !err.HasRoute(getTypeInfo->structFieldInfo.NoName) {
+		t.Errorf("no name: %v", err)
+	}
+	_, err = Marshal(&struct {
+		F int `xml:"a>"`
+	}{})
+	if err == nil || !err.HasRoute(getTypeInfo->structFieldInfo.TrailingGT) {
+		t.Errorf("trailing: %v", err)
+	}
+	_, err = Marshal(&struct {
+		F memberOfInner `xml:"x"`
+	}{})
+	if err == nil || !err.HasRoute(getTypeInfo->structFieldInfo.NameConflict) {
+		t.Errorf("conflict: %v", err)
+	}
+	metaString(t, err, "name", "x")
+	metaString(t, err, "xmlName", "y")
+}
+
+func TestTagsOfTheEncoder(t *testing.T) {
+	b := bytes.NewBuffer(make([dynamic]byte, 0, 0))
+	defer b.Free()
+	enc := NewEncoder(&b)
+	defer enc.Free()
+
+	m := map[string]int{"a": 1}
+	defer free(m)
+	_, err := Marshal(m)
+	if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue.Unsupported) {
+		t.Errorf("a map: %v", err)
+	}
+	metaString(t, err, "typeName", "map[string]int")
+	_, err = Marshal(1i)
+	if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->printer.marshalSimple.Unsupported) {
+		t.Errorf("a complex number: %v", err)
+	}
+	err = enc.EncodeElement(1, StartElement{})
+	if err == nil || !err.HasRoute(Encoder.EncodeElement->printer.marshalValue.NoStartName) {
+		t.Errorf("a start without a name: %v", err)
+	}
+	_, err = Marshal(&badComment{})
+	if err == nil || !err.HasRoute(printer.marshalValue->printer.marshalStruct.BadComment) {
+		t.Errorf("a comment of a number: %v", err)
+	}
+	_, err = Marshal(&dashComment{"a--b"})
+	if err == nil || !err.HasRoute(printer.marshalValue->printer.marshalStruct.DashDash) {
+		t.Errorf("a comment with --: %v", err)
+	}
+	_, err = Marshal(unclosedMarshaler{})
+	if err == nil || !err.HasRoute(printer.marshalValue->printer.marshalInterface.NotClosed) {
+		t.Errorf("a MarshalXML that does not close: %v", err)
+	}
+	metaString(t, err, "tag", "unclosedMarshaler")
+
+	err = enc.EncodeToken(Comment(bytesOf("a-->b")))
+	if err == nil || !err.HasRoute(Encoder.EncodeToken.InvalidComment) {
+		t.Errorf("a comment with -->: %v", err)
+	}
+	err = enc.EncodeToken(ProcInst{Target: "bad target"})
+	if err == nil || !err.HasRoute(Encoder.EncodeToken.InvalidTarget) {
+		t.Errorf("a target with a space: %v", err)
+	}
+	err = enc.EncodeToken(ProcInst{Target: "t", Inst: bytesOf("a?>b")})
+	if err == nil || !err.HasRoute(Encoder.EncodeToken.InvalidInst) {
+		t.Errorf("an instruction with ?>: %v", err)
+	}
+	err = enc.EncodeToken(Directive(bytesOf("a>")))
+	if err == nil || !err.HasRoute(Encoder.EncodeToken.InvalidDirective) {
+		t.Errorf("a directive with >: %v", err)
+	}
+	err = enc.EncodeToken(StartElement{})
+	if err == nil || !err.HasRoute(Encoder.EncodeToken->printer.writeStart.NoName) {
+		t.Errorf("a start without a name: %v", err)
+	}
+	err = enc.EncodeToken(EndElement{})
+	if err == nil || !err.HasRoute(Encoder.EncodeToken->printer.writeEnd.NoName) {
+		t.Errorf("an end without a name: %v", err)
+	}
+	err = enc.EncodeToken(EndElement{Name{"", "x"}})
+	if err == nil || !err.HasRoute(Encoder.EncodeToken->printer.writeEnd.NoStart) {
+		t.Errorf("an end without a start: %v", err)
+	}
+	metaString(t, err, "name", "x")
+	if err := enc.EncodeToken(StartElement{Name: Name{"urn:a", "a"}}); err != nil {
+		t.Fatalf("EncodeToken: %s", err.Route())
+	}
+	err = enc.EncodeToken(EndElement{Name{"", "b"}})
+	if err == nil || !err.HasRoute(Encoder.EncodeToken->printer.writeEnd.Mismatch) {
+		t.Errorf("an end that is not the start: %v", err)
+	}
+	metaString(t, err, "start", "a")
+	err = enc.EncodeToken(EndElement{Name{"urn:b", "a"}})
+	if err == nil || !err.HasRoute(Encoder.EncodeToken->printer.writeEnd.MismatchSpace) {
+		t.Errorf("an end in another name space: %v", err)
+	}
+	metaString(t, err, "space", "urn:b")
+	metaString(t, err, "startSpace", "urn:a")
+
+	err = enc.Close()
+	if err == nil || !err.HasRoute(Encoder.Close->printer.Close.Unclosed) {
+		t.Errorf("Close with an open element: %v", err)
+	}
+	metaString(t, err, "tag", "a")
+	err = enc.Encode(1)
+	if err == nil || !err.HasRoute(Encoder.Encode->printer.marshalValue->printer.cachedWriteError.Closed) {
+		t.Errorf("Encode after Close: %v", err)
+	}
+}
+
+func TestSliceReader(t *testing.T) {
+	r := sliceReader{data: bytesOf("ab")}
+	var p [4]byte
+	n, err := r.Read(p[:])
+	if err != nil || n != 2 || p[1] != 'b' {
+		t.Fatalf("Read: %d %v", n, err)
+	}
+	_, err = r.Read(p[:])
+	if err == nil || !err.HasRoute(sliceReader.Read.EOF) {
+		t.Errorf("Read at the end: %v", err)
+	}
+	r.pos = 1
+	c, err := r.ReadByte()
+	if err != nil || c != 'b' {
+		t.Fatalf("ReadByte: %c %v", c, err)
+	}
+	_, err = r.ReadByte()
+	if err == nil || !err.HasRoute(sliceReader.ReadByte.EOF) {
+		t.Errorf("ReadByte at the end: %v", err)
+	}
+}

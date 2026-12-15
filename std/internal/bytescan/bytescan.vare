@@ -833,3 +833,247 @@ func percentRunAVX2(s []byte) int {
 	}
 	return len(s)
 }
+
+// XMLRun is what XML text leaves as it is where it is written: the printable
+// ASCII characters but ", ', &, < and >. A tab, a newline, a carriage return,
+// the other control characters and every byte of 0x80 and above end a run
+// (the last are characters that have to be decoded).
+//
+// It returns how many bytes at the start of s are of this set.
+func XMLRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainXMLRun(s[0]) && plainXMLRun(s[1]) {
+			return xmlRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !plainXMLRun(c) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainXMLRun(c byte) bool {
+	return c >= ' ' && c < 0x80 && c != '"' && c != '\'' && c != '&' && c != '<' && c != '>'
+}
+
+// xmlRun16 is XMLRun with vectors. s has 16 bytes or more.
+func xmlRun16(s []byte) int {
+	space := simd.SplatI8x16(0x20)
+	four := simd.SplatU8x16(4)
+	amp := simd.SplatU8x16('&')
+	two := simd.SplatU8x16(2)
+	gt := simd.SplatU8x16('>')
+	apos := simd.SplatU8x16('\'')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).Or((x | four).Eq(amp)).Or((x | two).Eq(gt)).Or(x.Eq(apos)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).Or((x | four).Eq(amp)).Or((x | two).Eq(gt)).Or(x.Eq(apos)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// XMLTextRun is XMLRun that also leaves a newline as it is: the text of an
+// element is not written with a newline escaped.
+//
+// It returns how many bytes at the start of s are of this set.
+func XMLTextRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainXMLTextRun(s[0]) && plainXMLTextRun(s[1]) {
+			return xmlTextRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !plainXMLTextRun(c) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainXMLTextRun(c byte) bool {
+	return (c >= ' ' || c == '\n') && c < 0x80 && c != '"' && c != '\'' && c != '&' && c != '<' && c != '>'
+}
+
+// xmlTextRun16 is XMLTextRun with vectors. s has 16 bytes or more.
+func xmlTextRun16(s []byte) int {
+	space := simd.SplatI8x16(0x20)
+	nl := simd.SplatU8x16('\n')
+	four := simd.SplatU8x16(4)
+	amp := simd.SplatU8x16('&')
+	two := simd.SplatU8x16(2)
+	gt := simd.SplatU8x16('>')
+	apos := simd.SplatU8x16('\'')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).And(x.Eq(nl).Not()).Or((x | four).Eq(amp)).Or((x | two).Eq(gt)).Or(x.Eq(apos)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).And(x.Eq(nl).Not()).Or((x | four).Eq(amp)).Or((x | two).Eq(gt)).Or(x.Eq(apos)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// XMLDataRun is the text that the decoder of XML takes in one piece: every
+// byte but <, &, ], >, a carriage return, a newline and the quote that ends
+// the text (a quote that is no byte of the text, 0 for none, does not stop it).
+//
+// It returns how many bytes at the start of s are of this set.
+func XMLDataRun(s []byte, quote byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainXMLDataRun(s[0], quote) && plainXMLDataRun(s[1], quote) {
+			return xmlDataRun16(s, quote)
+		}
+	}
+	for i, c := range s {
+		if !plainXMLDataRun(c, quote) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainXMLDataRun(c, quote byte) bool {
+	return !(c == '<' || c == '&' || c == ']' || c == '>' || c == '\r' || c == '\n' || c == quote)
+}
+
+// xmlDataRun16 is XMLDataRun with vectors. s has 16 bytes or more.
+func xmlDataRun16(s []byte, quote byte) int {
+	two := simd.SplatU8x16(2)
+	lt := simd.SplatU8x16('>')
+	amp := simd.SplatU8x16('&')
+	rb := simd.SplatU8x16(']')
+	cr := simd.SplatU8x16('\r')
+	nl := simd.SplatU8x16('\n')
+	q := simd.SplatU8x16(quote)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := (x | two).Eq(lt).Or(x.Eq(amp)).Or(x.Eq(rb)).Or(x.Eq(cr)).Or(x.Eq(nl)).Or(x.Eq(q)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := (x | two).Eq(lt).Or(x.Eq(amp)).Or(x.Eq(rb)).Or(x.Eq(cr)).Or(x.Eq(nl)).Or(x.Eq(q)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// XMLCharRun is the characters of XML that are one byte: the printable ASCII
+// characters, the tab, the newline and the carriage return. A run ends at the
+// first other control character and at the first byte of 0x80 and above.
+//
+// It returns how many bytes at the start of s are of this set.
+func XMLCharRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainXMLCharRun(s[0]) && plainXMLCharRun(s[1]) {
+			return xmlCharRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !plainXMLCharRun(c) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainXMLCharRun(c byte) bool {
+	return c >= ' ' && c < 0x80 || c == '\t' || c == '\n' || c == '\r'
+}
+
+// xmlCharRun16 is XMLCharRun with vectors. s has 16 bytes or more.
+func xmlCharRun16(s []byte) int {
+	space := simd.SplatI8x16(0x20)
+	tab := simd.SplatU8x16('\t')
+	nl := simd.SplatU8x16('\n')
+	cr := simd.SplatU8x16('\r')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).And(x.Eq(tab).Or(x.Eq(nl)).Or(x.Eq(cr)).Not()).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).And(x.Eq(tab).Or(x.Eq(nl)).Or(x.Eq(cr)).Not()).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// XMLNameRun is the bytes of a name of XML that are one byte: the letters,
+// the digits, and _ : . and -.
+//
+// It returns how many bytes at the start of s are of this set.
+func XMLNameRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainXMLNameRun(s[0]) && plainXMLNameRun(s[1]) {
+			return xmlNameRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !plainXMLNameRun(c) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainXMLNameRun(c byte) bool {
+	return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_' || c == ':' || c == '.' || c == '-'
+}
+
+// xmlNameRun16 is XMLNameRun with vectors. s has 16 bytes or more.
+func xmlNameRun16(s []byte) int {
+	lower := simd.SplatU8x16(0x20)
+	a := simd.SplatU8x16('a')
+	z25 := simd.SplatU8x16(25)
+	zero := simd.SplatU8x16('0')
+	nine := simd.SplatU8x16(9)
+	us := simd.SplatU8x16('_')
+	colon := simd.SplatU8x16(':')
+	dot := simd.SplatU8x16('.')
+	dash := simd.SplatU8x16('-')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		ok := ((x | lower) - a).Le(z25).Or((x - zero).Le(nine)).Or(x.Eq(us)).Or(x.Eq(colon)).Or(x.Eq(dot)).Or(x.Eq(dash))
+		if m := ok.Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		ok := ((x | lower) - a).Le(z25).Or((x - zero).Le(nine)).Or(x.Eq(us)).Or(x.Eq(colon)).Or(x.Eq(dot)).Or(x.Eq(dash))
+		if m := ok.Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}

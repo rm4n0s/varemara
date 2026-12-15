@@ -1,0 +1,552 @@
+package xml
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/simdtest"
+	"unicode"
+	"unicode/utf8"
+)
+
+// The version with vectors against Go's loops (SPEC §17.4). The functions of
+// Decoder that have a run of vectors inside their loop are compared with the
+// loop as Go has it, which is here: textGeneric and readNameGeneric.
+
+func (d *Decoder) textGeneric(quote int, cdata bool) []byte {
+	var b0, b1 byte
+	var trunc int
+	d.buf.Reset()
+	m := d.scratch.Allocator()
+Input:
+	for {
+		b, ok := d.getc()
+		if !ok {
+			if cdata {
+				if isEOF(d.err) {
+					free(d.err)
+					d.err = d.syntaxError("unexpected EOF in CDATA section")
+				}
+				return nil
+			}
+			break Input
+		}
+
+		// <![CDATA[ section ends with ]]>.
+		// It is an error for ]]> to appear in ordinary text,
+		// but it is allowed in quoted strings.
+		if quote < 0 && b0 == ']' && b1 == ']' && b == '>' {
+			if cdata {
+				trunc = 2
+				break Input
+			}
+			d.err = d.syntaxError("unescaped ]]> not in CDATA section")
+			return nil
+		}
+
+		// Stop reading text if we see a <.
+		if b == '<' && !cdata {
+			if quote >= 0 {
+				d.err = d.syntaxError("unescaped < inside quoted string")
+				return nil
+			}
+			d.ungetc('<')
+			break Input
+		}
+		if quote >= 0 && b == byte(quote) {
+			break Input
+		}
+		if b == '&' && !cdata {
+			// Read escaped character expression up to semicolon.
+			// XML in all its glory allows a document to define and use
+			// its own character names with <!ENTITY ...> directives.
+			// Parsers are required to recognize lt, gt, amp, apos, and quot
+			// even if they have not been declared.
+			before := d.buf.Len()
+			d.buf.WriteByte('&')
+			var ok bool
+			var text string
+			var haveText bool
+			if b, ok = d.mustgetc(); !ok {
+				return nil
+			}
+			if b == '#' {
+				d.buf.WriteByte(b)
+				if b, ok = d.mustgetc(); !ok {
+					return nil
+				}
+				base := 10
+				if b == 'x' {
+					base = 16
+					d.buf.WriteByte(b)
+					if b, ok = d.mustgetc(); !ok {
+						return nil
+					}
+				}
+				start := d.buf.Len()
+				for '0' <= b && b <= '9' ||
+					base == 16 && 'a' <= b && b <= 'f' ||
+					base == 16 && 'A' <= b && b <= 'F' {
+					d.buf.WriteByte(b)
+					if b, ok = d.mustgetc(); !ok {
+						return nil
+					}
+				}
+				if b != ';' {
+					d.ungetc(b)
+				} else {
+					s := stringOf(d.buf.Bytes()[start:])
+					d.buf.WriteByte(';')
+					n, err := strconv.ParseUint(s, base, 64)
+					if err == nil && n <= unicode.MaxRune {
+						text = strings.FromRune(rune(n), m)
+						haveText = true
+					}
+				}
+			} else {
+				d.ungetc(b)
+				if !d.readName() {
+					if d.err != nil {
+						return nil
+					}
+				}
+				if b, ok = d.mustgetc(); !ok {
+					return nil
+				}
+				if b != ';' {
+					d.ungetc(b)
+				} else {
+					name := d.buf.Bytes()[before+1:]
+					d.buf.WriteByte(';')
+					if isName(name) {
+						s := stringOf(name)
+						if r, ok := entity[s]; ok {
+							text = strings.FromRune(r, m)
+							haveText = true
+						} else if d.Entity != nil {
+							text, haveText = d.Entity[s]
+						}
+					}
+				}
+			}
+
+			if haveText {
+				d.buf.Truncate(before)
+				d.buf.WriteString(text)
+				b0, b1 = 0, 0
+				continue Input
+			}
+			if !d.Strict {
+				b0, b1 = 0, 0
+				continue Input
+			}
+			ent := stringOf(d.buf.Bytes()[before:])
+			if ent[len(ent)-1] != ';' {
+				ent = strings.Concat(m, ent, " (no semicolon)")
+			}
+			d.err = d.syntaxError(strings.Concat(m, "invalid character entity ", ent))
+			return nil
+		}
+
+		// We must rewrite unescaped \r and \r\n into \n.
+		if b == '\r' {
+			d.buf.WriteByte('\n')
+		} else if b1 == '\r' && b == '\n' {
+			// Skip \r\n--we already wrote \n.
+		} else {
+			d.buf.WriteByte(b)
+		}
+
+		b0, b1 = b1, b
+	}
+	data := d.buf.Bytes()
+	data = data[0 : len(data)-trunc]
+
+	// Inspect each rune for being a disallowed character.
+	buf := data
+	for len(buf) > 0 {
+		r, size := utf8.DecodeRune(buf)
+		if r == utf8.RuneError && size == 1 {
+			d.err = d.syntaxError("invalid UTF-8")
+			return nil
+		}
+		buf = buf[size:]
+		if !isInCharacterRange(r) {
+			d.err = d.syntaxError(strings.Concat(m, "illegal character code ", unicodeText(r, m)))
+			return nil
+		}
+	}
+
+	return data
+}
+
+func (d *Decoder) readNameGeneric() (ok bool) {
+	var b byte
+	if b, ok = d.mustgetc(); !ok {
+		return
+	}
+	if b < utf8.RuneSelf && !isNameByte(b) {
+		d.ungetc(b)
+		return false
+	}
+	d.buf.WriteByte(b)
+
+	for {
+		if b, ok = d.mustgetc(); !ok {
+			return
+		}
+		if b < utf8.RuneSelf && !isNameByte(b) {
+			d.ungetc(b)
+			break
+		}
+		d.buf.WriteByte(b)
+	}
+	return true
+}
+
+// outcome puts what a read left behind into a number: its result, how far the
+// decoder is, on which line, what it failed with and what is left to read.
+func outcome(d *Decoder, got []byte, ok bool) uint64 {
+	h := simdtest.Hash(got)
+	if !ok {
+		h = ^h
+	}
+	h = h*31 + uint64(d.offset)
+	h = h*31 + uint64(d.line)
+	if d.err != nil {
+		msg, _ := d.err.String("msg")
+		h = h*31 + simdtest.Hash(bytesOf(msg))
+	}
+	for {
+		b, ok := d.getc()
+		if !ok {
+			break
+		}
+		h = h*31 + uint64(b)
+	}
+	return h
+}
+
+func escapeTextGeneric(w io.Writer, s []byte, escapeNewline bool) cant {
+	var esc string
+	last := 0
+	for i := 0; i < len(s); {
+		r, width := utf8.DecodeRune(s[i:])
+		i += width
+		switch r {
+		case '"':
+			esc = escQuot
+		case '\'':
+			esc = escApos
+		case '&':
+			esc = escAmp
+		case '<':
+			esc = escLT
+		case '>':
+			esc = escGT
+		case '\t':
+			esc = escTab
+		case '\n':
+			if !escapeNewline {
+				continue
+			}
+			esc = escNL
+		case '\r':
+			esc = escCR
+		default:
+			if !isInCharacterRange(r) || (r == 0xFFFD && width == 1) {
+				esc = escFFFD
+				break
+			}
+			continue
+		}
+		_ = try w.Write(s[last : i-width])
+		_ = try w.Write(bytesOf(esc))
+		last = i
+	}
+	_ = try w.Write(s[last:])
+}
+func (p *printer) escapeStringGeneric(s string) {
+	var esc string
+	last := 0
+	for i := 0; i < len(s); {
+		r, width := utf8.DecodeRuneInString(s[i:])
+		i += width
+		switch r {
+		case '"':
+			esc = escQuot
+		case '\'':
+			esc = escApos
+		case '&':
+			esc = escAmp
+		case '<':
+			esc = escLT
+		case '>':
+			esc = escGT
+		case '\t':
+			esc = escTab
+		case '\n':
+			esc = escNL
+		case '\r':
+			esc = escCR
+		default:
+			if !isInCharacterRange(r) || (r == 0xFFFD && width == 1) {
+				esc = escFFFD
+				break
+			}
+			continue
+		}
+		p.WriteString(s[last : i-width])
+		p.WriteString(esc)
+		last = i
+	}
+	p.WriteString(s[last:])
+}
+func isNameGeneric(s []byte) bool {
+	if len(s) == 0 {
+		return false
+	}
+	c, n := utf8.DecodeRune(s)
+	if c == utf8.RuneError && n == 1 {
+		return false
+	}
+	if !unicode.Is(first, c) {
+		return false
+	}
+	for n < len(s) {
+		s = s[n:]
+		c, n = utf8.DecodeRune(s)
+		if c == utf8.RuneError && n == 1 {
+			return false
+		}
+		if !unicode.Is(first, c) && !unicode.Is(second, c) {
+			return false
+		}
+	}
+	return true
+}
+func isNameStringGeneric(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	c, n := utf8.DecodeRuneInString(s)
+	if c == utf8.RuneError && n == 1 {
+		return false
+	}
+	if !unicode.Is(first, c) {
+		return false
+	}
+	for n < len(s) {
+		s = s[n:]
+		c, n = utf8.DecodeRuneInString(s)
+		if c == utf8.RuneError && n == 1 {
+			return false
+		}
+		if !unicode.Is(first, c) && !unicode.Is(second, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// readers are the three ways that the decoder reads: the reader of Unmarshal,
+// a bufio.Reader (whose window is what it has read), and a reader that shows
+// nothing.
+func withReader(kind int, data []byte, f func(d *Decoder) uint64) uint64 {
+	switch kind {
+	case 0:
+		r := sliceReader{data: data}
+		d := NewDecoder(&r)
+		defer d.Free()
+		return f(d)
+	case 1:
+		sr := strings.NewReader(stringOf(data))
+		r := bufio.NewReaderSize(&sr, 16)
+		defer r.Free()
+		d := NewDecoder(&r)
+		defer d.Free()
+		return f(d)
+	}
+	r := bytes.NewReader(data)
+	d := NewDecoder(&r)
+	defer d.Free()
+	return f(d)
+}
+
+func textOutcome(data []byte, kind int, quote int, cdata, generic bool) uint64 {
+	return withReader(kind, data, func(d *Decoder) uint64 {
+		var got []byte
+		if generic {
+			got = d.textGeneric(quote, cdata)
+		} else {
+			got = d.text(quote, cdata)
+		}
+		return outcome(d, got, got != nil)
+	})
+}
+
+func TestTextAgainstGeneric(t *testing.T) {
+	for kind := 0; kind < 3; kind++ {
+		for _, quote := range [...]int{-1, '"'} {
+			for _, cdata := range [...]bool{false, true} {
+				fast := func(data []byte) uint64 { mixText(data); return textOutcome(data, kind, quote, cdata, false) }
+				slow := func(data []byte) uint64 { mixText(data); return textOutcome(data, kind, quote, cdata, true) }
+				simdtest.Pair(t, fast, slow)
+			}
+		}
+	}
+}
+
+// mixText makes most bytes of data text that the decoder takes as it is, and
+// leaves a few of those that end a run.
+func mixText(data []byte) {
+	const plain = "abc def ghijk lmnop qrs\tuvw xyz 012345 \xc3\xa9\xe2\x82\xac"
+	const special = "<&]>\r\n\"\x00\x01\xff;#x"
+	for i, c := range data {
+		if c%37 == 1 {
+			data[i] = special[int(c/37)%len(special)]
+		} else if c%7 != 0 {
+			data[i] = plain[(int(c)+i)%len(plain)]
+		}
+	}
+}
+
+func TestTextEntitiesAndCDATA(t *testing.T) {
+	// The runs meet the entities, the line ends and the end of a CDATA section.
+	docs := [...]string{
+		cat(rep("a", 40), "&amp;", rep("b", 40), "&#65;&#x42;", rep("c", 40), "<"),
+		cat(rep("x\n", 30), rep("y", 40), "\r\n", rep("z", 40), "]]>"),
+		cat(rep("]", 3), rep("q", 50), "]]", rep("q", 20), "]]>"),
+		cat(rep("v", 70), "\"", rep("w", 30)),
+		cat(rep("\xe2\x82\xac", 30), "<"),
+		cat(rep("a", 40), "\x01", rep("b", 40), "<"),
+	}
+	for i, doc := range docs {
+		data := bytesOf(doc)
+		for kind := 0; kind < 3; kind++ {
+			for _, quote := range [...]int{-1, '"'} {
+				for _, cdata := range [...]bool{false, true} {
+					if got, want := textOutcome(data, kind, quote, cdata, false), textOutcome(data, kind, quote, cdata, true); got != want {
+						t.Errorf("doc %d, reader %d, quote %d, cdata %v: %x, want %x", i, kind, quote, cdata, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+func readNameOutcome(data []byte, kind int, generic bool) uint64 {
+	return withReader(kind, data, func(d *Decoder) uint64 {
+		var ok bool
+		if generic {
+			ok = d.readNameGeneric()
+		} else {
+			ok = d.readName()
+		}
+		return outcome(d, d.buf.Bytes(), ok)
+	})
+}
+
+func TestReadNameAgainstGeneric(t *testing.T) {
+	for kind := 0; kind < 3; kind++ {
+		fast := func(data []byte) uint64 { mixName(data); return readNameOutcome(data, kind, false) }
+		slow := func(data []byte) uint64 { mixName(data); return readNameOutcome(data, kind, true) }
+		simdtest.Pair(t, fast, slow)
+	}
+}
+
+func mixName(data []byte) {
+	const plain = "azAZ09_:.-abcdefghijklmnopqrstuvwxyz\xc3\xa9"
+	const special = " <>=/\"'&\n\x00"
+	for i, c := range data {
+		if c%41 == 1 {
+			data[i] = special[int(c/41)%len(special)]
+		} else if c%9 != 0 {
+			data[i] = plain[(int(c)+i)%len(plain)]
+		}
+	}
+}
+
+func TestEscapeAgainstGeneric(t *testing.T) {
+	for _, nl := range [...]bool{false, true} {
+		fast := func(data []byte) uint64 { return escapeOutcome(data, nl, false) }
+		slow := func(data []byte) uint64 { return escapeOutcome(data, nl, true) }
+		simdtest.Pair(t, func(data []byte) uint64 { mixEscape(data); return fast(data) }, func(data []byte) uint64 { mixEscape(data); return slow(data) })
+		simdtest.Pair(t, fast, slow)
+	}
+	fast := func(data []byte) uint64 { return escapeStringOutcome(data, false) }
+	slow := func(data []byte) uint64 { return escapeStringOutcome(data, true) }
+	simdtest.Pair(t, func(data []byte) uint64 { mixEscape(data); return fast(data) }, func(data []byte) uint64 { mixEscape(data); return slow(data) })
+	simdtest.Pair(t, fast, slow)
+}
+
+func mixEscape(data []byte) {
+	const plain = "abc def ghijk lmnop qrs uvw xyz 012345 \xc3\xa9\xe2\x82\xac"
+	const special = "<&>\"'\t\n\r\x00\x01\x7f\xff\xef\xbf\xbe"
+	for i, c := range data {
+		if c%29 == 1 {
+			data[i] = special[int(c/29)%len(special)]
+		} else if c%7 != 0 {
+			data[i] = plain[(int(c)+i)%len(plain)]
+		}
+	}
+}
+
+func escapeOutcome(data []byte, escapeNewline, generic bool) uint64 {
+	b := bytes.NewBuffer(make([dynamic]byte, 0, 0))
+	defer b.Free()
+	if generic {
+		_ = escapeTextGeneric(&b, data, escapeNewline)
+	} else {
+		_ = escapeText(&b, data, escapeNewline)
+	}
+	return simdtest.Hash(b.Bytes())
+}
+
+func escapeStringOutcome(data []byte, generic bool) uint64 {
+	b := bytes.NewBuffer(make([dynamic]byte, 0, 0))
+	defer b.Free()
+	w := bufio.NewWriter(&b)
+	defer w.Free()
+	p := printer{w: &w}
+	p.init(context.allocator)
+	defer p.free()
+	if generic {
+		p.escapeStringGeneric(stringOf(data))
+	} else {
+		p.EscapeString(stringOf(data))
+	}
+	_ = w.Flush()
+	return simdtest.Hash(b.Bytes())
+}
+
+func TestIsNameAgainstGeneric(t *testing.T) {
+	fast := func(data []byte) uint64 { mixName(data); return b2u(isName(data)) + 2*b2u(isNameString(stringOf(data))) }
+	slow := func(data []byte) uint64 {
+		mixName(data)
+		return b2u(isNameGeneric(data)) + 2*b2u(isNameStringGeneric(stringOf(data)))
+	}
+	simdtest.Pair(t, fast, slow)
+	// A long name that is one, and one that is not at its end.
+	long := bytesOf(rep("ab_:-.9", 20))
+	over := bytesOf(cat(stringOf(long[:60]), "!"))
+	for _, name := range [...][]byte{long[:99], long[:98], over, bytesOf(cat("a", rep("é", 40)))} {
+		if isName(name) != isNameGeneric(name) || isNameString(stringOf(name)) != isNameStringGeneric(stringOf(name)) {
+			t.Errorf("isName(%q) = %v, want %v", name, isName(name), isNameGeneric(name))
+		}
+	}
+}
+
+func b2u(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func rep(s string, n int) string { return strings.Repeat(s, n, context.temp) }
+
+func cat(parts ...string) string { return strings.Concat(context.temp, parts...) }

@@ -1,0 +1,71 @@
+// What the functions of xml.vare need to take a run of plain bytes with
+// vectors (SPEC §17.4). Go has no assembly for this package. The runs are
+// found with internal/bytescan, by the method of Go's assembly for a search of
+// a byte: escapeText, EscapeString, isName, isNameString, Decoder.text and
+// Decoder.readName call it where they are marked. Go's loops of these
+// functions are the ...Generic functions of simd_test.vare, which the tests
+// and the benchmarks compare them with.
+
+package xml
+
+// A sliceReader reads the bytes of a slice. It is what Unmarshal reads from:
+// the decoder sees the bytes that are left (window), and takes a run of them at
+// once.
+type sliceReader struct {
+	data []byte
+	pos  int
+}
+
+// Read implements io.Reader.
+func (r *sliceReader) Read(p []byte) int cant EOF {
+	if r.pos >= len(r.data) {
+		fail EOF("EOF")
+	}
+	n := copy(p, r.data[r.pos:])
+	r.pos += n
+	return n
+}
+
+// ReadByte implements io.ByteReader.
+func (r *sliceReader) ReadByte() byte cant EOF {
+	if r.pos >= len(r.data) {
+		fail EOF("EOF")
+	}
+	b := r.data[r.pos]
+	r.pos++
+	return b
+}
+
+// window returns the bytes that the reader has and the decoder has not read, or
+// nil when it cannot say: no reader that shows them, a byte that was given
+// back (ungetc) and is not in the window, or the raw XML that is being saved.
+func (d *Decoder) window() []byte {
+	if d.nextByte >= 0 || d.saved != nil {
+		return nil
+	}
+	if d.sr != nil {
+		return d.sr.data[d.sr.pos:]
+	}
+	if d.br != nil {
+		n := d.br.Buffered()
+		if n == 0 {
+			return nil
+		}
+		w, err := d.br.Peek(n)
+		if err != nil {
+			return nil // it cannot be: the bytes are in the buffer
+		}
+		return w
+	}
+	return nil
+}
+
+// consume takes n bytes of the window as read.
+func (d *Decoder) consume(n int) {
+	if d.sr != nil {
+		d.sr.pos += n
+	} else {
+		_, _ = d.br.Discard(n) // it cannot fail: the bytes are in the buffer
+	}
+	d.offset += int64(n)
+}

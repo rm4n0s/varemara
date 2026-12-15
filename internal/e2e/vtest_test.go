@@ -78,6 +78,8 @@ var threadPackages = map[string]bool{
 	"std/text/template": true,
 	// Several threads execute the templates of one set, whose first execution escapes it.
 	"std/html/template": true,
+	// Several threads marshal and unmarshal at once, each with an Encoder and a Decoder of its own (no cache of types is shared).
+	"std/encoding/xml": true,
 }
 
 // TestThreadPackages: a package of the library whose tests start a thread is in

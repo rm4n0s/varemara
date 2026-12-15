@@ -135,3 +135,53 @@ type sliceHeader struct {
 	data     unsafe.Pointer
 	len, cap int
 }
+
+// XMLRunGeneric is XMLRun as a loop, one byte at a time.
+func XMLRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= ' ' && c < 0x80 && c != '"' && c != '\'' && c != '&' && c != '<' && c != '>') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// XMLTextRunGeneric is XMLTextRun as a loop, one byte at a time.
+func XMLTextRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !((c >= ' ' || c == '\n') && c < 0x80 && c != '"' && c != '\'' && c != '&' && c != '<' && c != '>') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// XMLDataRunGeneric is XMLDataRun as a loop, one byte at a time.
+func XMLDataRunGeneric(s []byte, quote byte) int {
+	for i, c := range s {
+		if c == '<' || c == '&' || c == ']' || c == '>' || c == '\r' || c == '\n' || c == quote {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// XMLCharRunGeneric is XMLCharRun as a loop, one byte at a time.
+func XMLCharRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= ' ' && c < 0x80 || c == '\t' || c == '\n' || c == '\r') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// XMLNameRunGeneric is XMLNameRun as a loop, one byte at a time.
+func XMLNameRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !('A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_' || c == ':' || c == '.' || c == '-') {
+			return i
+		}
+	}
+	return len(s)
+}

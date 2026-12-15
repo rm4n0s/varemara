@@ -1,0 +1,181 @@
+package xml
+
+import (
+	"bytes"
+	"bufio"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// The pairs of benchmarks of the functions with vectors and of Go's loops
+// (scripts/bench-simd.sh, docs/SIMD.md): Benchmark<F> and Benchmark<F>Generic
+// have the same cases.
+
+var sink int
+
+var benchSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+// benchText is n bytes of text that has no byte to escape, or, with often set,
+// one in sixteen.
+func benchText(n int, often bool) []byte {
+	const words = "the quick brown fox jumps over the lazy dog 0123456789 "
+	p := make([]byte, n)
+	for i := range p {
+		p[i] = words[i%len(words)]
+		if often && i%16 == 15 {
+			p[i] = '<'
+		}
+	}
+	return p
+}
+
+func benchEscape(b *testing.B, escapeNewline bool, f func(w *bytes.Buffer, s []byte, nl bool)) {
+	for _, size := range benchSizes {
+		for _, often := range [...]bool{false, true} {
+			name := size.name
+			if often {
+				if size.n != 64 && size.n != 1024 {
+					continue
+				}
+				name = strings.Concat(context.temp, "often-", size.name)
+			}
+			b.Run(name, func(b *testing.B) {
+				p := benchText(size.n, often)
+				defer free(p)
+				w := bytes.NewBuffer(make([dynamic]byte, 0, 0))
+				defer w.Free()
+				b.SetBytes(int64(size.n))
+				b.ResetTimer()
+				for range b.N {
+					w.Reset()
+					f(&w, p, escapeNewline)
+				}
+				unsafe.Store(&sink, w.Len())
+			})
+		}
+	}
+}
+
+func BenchmarkEscapeText(b *testing.B) {
+	benchEscape(b, true, func(w *bytes.Buffer, s []byte, nl bool) { _ = escapeText(w, s, nl) })
+}
+
+func BenchmarkEscapeTextGeneric(b *testing.B) {
+	benchEscape(b, true, func(w *bytes.Buffer, s []byte, nl bool) { _ = escapeTextGeneric(w, s, nl) })
+}
+
+func BenchmarkEscapeString(b *testing.B) {
+	benchEscape(b, true, func(w *bytes.Buffer, s []byte, nl bool) {
+		bw := bufio.NewWriter(w)
+		defer bw.Free()
+		p := printer{w: &bw}
+		p.init(context.allocator)
+		p.EscapeString(stringOf(s))
+		_ = bw.Flush()
+		p.free()
+	})
+}
+
+func BenchmarkEscapeStringGeneric(b *testing.B) {
+	benchEscape(b, true, func(w *bytes.Buffer, s []byte, nl bool) {
+		bw := bufio.NewWriter(w)
+		defer bw.Free()
+		p := printer{w: &bw}
+		p.init(context.allocator)
+		p.escapeStringGeneric(stringOf(s))
+		_ = bw.Flush()
+		p.free()
+	})
+}
+
+// benchRead calls f on a decoder that has the data and is at its start, over
+// the reader that Unmarshal has.
+func benchRead(b *testing.B, makeData func(n int) []byte, f func(d *Decoder) int) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			data := makeData(size.n)
+			defer free(data)
+			r := sliceReader{data: data}
+			d := NewDecoder(&r)
+			defer d.Free()
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			n := 0
+			for range b.N {
+				r.pos = 0
+				d.nextByte = -1
+				d.offset = 0
+				d.line = 1
+				n += f(d)
+			}
+			unsafe.Store(&sink, n)
+		})
+	}
+}
+
+// textData is n bytes of text and the < that ends it.
+func textData(n int) []byte {
+	p := benchText(n+1, false)
+	p[n] = '<'
+	return p
+}
+
+// nameData is a name of n bytes and the > that ends it.
+func nameData(n int) []byte {
+	const letters = "abcdefghijklmnopqrstuvwxyz_:.-0123456789"
+	p := make([]byte, n+1)
+	for i := range p {
+		p[i] = letters[i%len(letters)]
+	}
+	p[0] = 'a'
+	p[n] = '>'
+	return p
+}
+
+func BenchmarkDecodeText(b *testing.B) {
+	benchRead(b, textData, func(d *Decoder) int { return len(d.text(-1, false)) })
+}
+
+func BenchmarkDecodeTextGeneric(b *testing.B) {
+	benchRead(b, textData, func(d *Decoder) int { return len(d.textGeneric(-1, false)) })
+}
+
+func BenchmarkReadName(b *testing.B) {
+	benchRead(b, nameData, func(d *Decoder) int {
+		d.readName()
+		return d.buf.Len()
+	})
+}
+
+func BenchmarkReadNameGeneric(b *testing.B) {
+	benchRead(b, nameData, func(d *Decoder) int {
+		d.readNameGeneric()
+		return d.buf.Len()
+	})
+}
+
+func benchName(b *testing.B, f func(s []byte) bool) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := nameData(size.n)[:size.n]
+			defer free(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			n := 0
+			for range b.N {
+				if f(p) {
+					n++
+				}
+			}
+			unsafe.Store(&sink, n)
+		})
+	}
+}
+
+func BenchmarkIsName(b *testing.B) { benchName(b, isName) }
+
+func BenchmarkIsNameGeneric(b *testing.B) { benchName(b, isNameGeneric) }

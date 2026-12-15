@@ -1,0 +1,403 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/xml/typeinfo.go.
+
+package xml
+
+import (
+	"mem"
+	"reflect"
+	"strings"
+)
+
+// Go keeps the typeInfo of every type that it has met in a map for good
+// (tinfoMap, a sync.Map). Here there is no such memory: an Encoder and a
+// Decoder each have a typeCache, an arena and a map in it, which hold the
+// typeInfo of the types that this Encoder or Decoder met, and which free
+// gives back. Everything that a typeInfo points to (the fields, their index
+// paths and their parents) is memory of that arena.
+type typeCache struct {
+	arena *mem.Arena
+	m     map[reflect.Type]*typeInfo
+	a     mem.Allocator
+}
+
+// init makes the cache over the allocator a, which gives the arena its
+// chunks.
+func (c *typeCache) init(a mem.Allocator) {
+	c.a = a
+}
+
+// free gives the arena back.
+func (c *typeCache) free() {
+	if c.arena != nil {
+		c.arena.Destroy()
+		c.arena = nil
+	}
+	c.m = nil
+}
+
+// memory returns the allocator of the arena, which it makes first.
+func (c *typeCache) memory() mem.Allocator {
+	if c.arena == nil {
+		c.arena = mem.NewArena(4096, c.a)
+		c.m = make(map[reflect.Type]*typeInfo, c.arena.Allocator())
+	}
+	return c.arena.Allocator()
+}
+
+// typeInfo holds details for the xml representation of a type.
+type typeInfo struct {
+	xmlname *fieldInfo
+	fields  [dynamic]fieldInfo
+}
+
+// fieldInfo holds details for the xml representation of a single field.
+type fieldInfo struct {
+	idx     []int
+	name    string
+	xmlns   string
+	flags   fieldFlags
+	parents []string
+}
+
+type fieldFlags int
+
+const (
+	fElement fieldFlags = 1 << iota
+	fAttr
+	fCDATA
+	fCharData
+	fInnerXML
+	fComment
+	fAny
+
+	fOmitEmpty
+
+	fMode = fElement | fAttr | fCDATA | fCharData | fInnerXML | fComment | fAny
+
+	xmlName = "XMLName"
+)
+
+var nameType = reflect.TypeFor[Name]()
+
+// getTypeInfo returns the typeInfo structure with details necessary
+// for marshaling and unmarshaling typ.
+//
+// Allocates: the typeInfo is memory of the arena of c, which c.free gives
+// back.
+func getTypeInfo(c *typeCache, typ reflect.Type) *typeInfo cant {
+	mm := c.memory()
+	if ti, ok := c.m[typ]; ok {
+		return ti
+	}
+
+	tinfo := new(typeInfo, mm)
+	tinfo.fields = make([dynamic]fieldInfo, 0, 0, mm)
+	if typ.Kind() == reflect.Struct && typ != nameType {
+		n := typ.NumField()
+		for i := 0; i < n; i++ {
+			f := typ.Field(i, mm)
+			if (!f.IsExported() && !f.Anonymous) || f.Tag.Get("xml", mm) == "-" {
+				continue // Private field
+			}
+
+			// For embedded structs, embed its fields.
+			if f.Anonymous {
+				t := f.Type
+				if t.Kind() == reflect.Pointer {
+					t = t.Elem()
+				}
+				if t.Kind() == reflect.Struct {
+					inner := try getTypeInfo(c, t)
+					if tinfo.xmlname == nil {
+						tinfo.xmlname = inner.xmlname
+					}
+					for _, finfo := range inner.fields {
+						idx := make([]int, len(finfo.idx)+1, mm)
+						idx[0] = i
+						copy(idx[1:], finfo.idx)
+						finfo.idx = idx
+						try addFieldInfo(c, typ, tinfo, &finfo)
+					}
+					continue
+				}
+			}
+
+			finfo := try structFieldInfo(c, typ, &f)
+
+			if f.Name == xmlName {
+				tinfo.xmlname = finfo
+				continue
+			}
+
+			// Add the field if it doesn't conflict with other fields.
+			try addFieldInfo(c, typ, tinfo, finfo)
+		}
+	}
+
+	c.m[typ] = tinfo
+	return tinfo
+}
+
+// structFieldInfo builds and returns a fieldInfo for f.
+//
+// Allocates: the fieldInfo, its parents and what is behind them are memory of
+// the arena of c. The failures are tags of this function: InvalidTag,
+// NoName, TrailingGT, ChainFlag and NameConflict.
+func structFieldInfo(c *typeCache, typ reflect.Type, f *reflect.StructField) *fieldInfo cant InvalidTag, NoName, TrailingGT, ChainFlag, NameConflict {
+	mm := c.memory()
+	finfo := new(fieldInfo, mm)
+	finfo.idx = f.Index
+
+	// Split the tag from the xml namespace if necessary.
+	tag := f.Tag.Get("xml", mm)
+	if ns, t, ok := strings.Cut(tag, " "); ok {
+		finfo.xmlns, tag = ns, t
+	}
+
+	// Parse flags.
+	tokens := strings.Split(tag, ",", mm)
+	if len(tokens) == 1 {
+		finfo.flags = fElement
+	} else {
+		tag = tokens[0]
+		for _, flag := range tokens[1:] {
+			switch flag {
+			case "attr":
+				finfo.flags |= fAttr
+			case "cdata":
+				finfo.flags |= fCDATA
+			case "chardata":
+				finfo.flags |= fCharData
+			case "innerxml":
+				finfo.flags |= fInnerXML
+			case "comment":
+				finfo.flags |= fComment
+			case "any":
+				finfo.flags |= fAny
+			case "omitempty":
+				finfo.flags |= fOmitEmpty
+			}
+		}
+
+		// Validate the flags used.
+		valid := true
+		switch mode := finfo.flags & fMode; mode {
+		case 0:
+			finfo.flags |= fElement
+		case fAttr, fCDATA, fCharData, fInnerXML, fComment, fAny, fAny | fAttr:
+			if f.Name == xmlName || tag != "" && mode != fAttr {
+				valid = false
+			}
+		default:
+			// This will also catch multiple modes in a single field.
+			valid = false
+		}
+		if finfo.flags&fMode == fAny {
+			finfo.flags |= fElement
+		}
+		if finfo.flags&fOmitEmpty != 0 && finfo.flags&(fElement|fAttr) == 0 {
+			valid = false
+		}
+		if !valid {
+			fail InvalidTag("xml: invalid tag in field", field: f.Name, typeName: typ.String(), tag: f.Tag.Get("xml", context.temp))
+		}
+	}
+
+	// Use of xmlns without a name is not allowed.
+	if finfo.xmlns != "" && tag == "" {
+		fail NoName("xml: namespace without name in field", field: f.Name, typeName: typ.String(), tag: f.Tag.Get("xml", context.temp))
+	}
+
+	if f.Name == xmlName {
+		// The XMLName field records the XML element name. Don't
+		// process it as usual because its name should default to
+		// empty rather than to the field name.
+		finfo.name = tag
+		return finfo
+	}
+
+	if tag == "" {
+		// If the name part of the tag is completely empty, get
+		// default from XMLName of underlying struct if feasible,
+		// or field name otherwise.
+		if xmlname := lookupXMLName(c, f.Type); xmlname != nil {
+			finfo.xmlns, finfo.name = xmlname.xmlns, xmlname.name
+		} else {
+			finfo.name = f.Name
+		}
+		return finfo
+	}
+
+	// Prepare field name and parents.
+	parents := strings.Split(tag, ">", mm)
+	if parents[0] == "" {
+		parents[0] = f.Name
+	}
+	if parents[len(parents)-1] == "" {
+		fail TrailingGT("xml: trailing '>' in field", field: f.Name, typeName: typ.String())
+	}
+	finfo.name = parents[len(parents)-1]
+	if len(parents) > 1 {
+		if (finfo.flags & fElement) == 0 {
+			fail ChainFlag("xml: chain not valid with flag", chain: tag, flags: strings.Join(tokens[1:], ",", context.temp))
+		}
+		finfo.parents = parents[:len(parents)-1]
+	}
+
+	// If the field type has an XMLName field, the names must match
+	// so that the behavior of both marshaling and unmarshaling
+	// is straightforward and unambiguous.
+	if finfo.flags&fElement != 0 {
+		ftyp := f.Type
+		xmlname := lookupXMLName(c, ftyp)
+		if xmlname != nil && xmlname.name != finfo.name {
+			fail NameConflict("xml: name in tag conflicts with name in XMLName", name: finfo.name, typeName: typ.String(), field: f.Name, xmlName: xmlname.name, fieldType: ftyp.String())
+		}
+	}
+	return finfo
+}
+
+// lookupXMLName returns the fieldInfo for typ's XMLName field
+// in case it exists and has a valid xml field tag, otherwise
+// it returns nil.
+func lookupXMLName(c *typeCache, typ reflect.Type) (xmlname *fieldInfo) {
+	for typ.Kind() == reflect.Pointer {
+		typ = typ.Elem()
+	}
+	if typ.Kind() != reflect.Struct {
+		return nil
+	}
+	for i, n := 0, typ.NumField(); i < n; i++ {
+		f := typ.Field(i, c.memory())
+		if f.Name != xmlName {
+			continue
+		}
+		finfo, err := structFieldInfo(c, typ, &f)
+		if err == nil && finfo.name != "" {
+			return finfo
+		}
+		// Also consider errors as a non-existent field tag
+		// and let getTypeInfo itself report the error.
+		break
+	}
+	return nil
+}
+
+// addFieldInfo adds finfo to tinfo.fields if there are no
+// conflicts, or if conflicts arise from previous fields that were
+// obtained from deeper embedded structures than finfo. In the latter
+// case, the conflicting entries are dropped.
+// A conflict occurs when the path (parent + name) to a field is
+// itself a prefix of another path, or when two paths match exactly.
+// It is okay for field paths to share a common, shorter prefix.
+//
+// A conflict at one depth is the failure TagPath: Go's TagPathError, with the
+// two fields and their tags as its metadata.
+func addFieldInfo(c *typeCache, typ reflect.Type, tinfo *typeInfo, newf *fieldInfo) cant TagPath {
+	mm := c.memory()
+	conflicts := make([dynamic]int, 0, 0, context.temp)
+Loop:
+	// First, figure all conflicts. Most working code will have none.
+	for i := range tinfo.fields {
+		oldf := &tinfo.fields[i]
+		if oldf.flags&fMode != newf.flags&fMode {
+			continue
+		}
+		if oldf.xmlns != "" && newf.xmlns != "" && oldf.xmlns != newf.xmlns {
+			continue
+		}
+		minl := min(len(newf.parents), len(oldf.parents))
+		for p := 0; p < minl; p++ {
+			if oldf.parents[p] != newf.parents[p] {
+				continue Loop
+			}
+		}
+		if len(oldf.parents) > len(newf.parents) {
+			if oldf.parents[len(newf.parents)] == newf.name {
+				conflicts = append(conflicts, i)
+			}
+		} else if len(oldf.parents) < len(newf.parents) {
+			if newf.parents[len(oldf.parents)] == oldf.name {
+				conflicts = append(conflicts, i)
+			}
+		} else {
+			if newf.name == oldf.name && newf.xmlns == oldf.xmlns {
+				conflicts = append(conflicts, i)
+			}
+		}
+	}
+	// Without conflicts, add the new field and return.
+	if len(conflicts) == 0 {
+		tinfo.fields = append(tinfo.fields, *newf)
+		return
+	}
+
+	// If any conflict is shallower, ignore the new field.
+	// This matches the Go field resolution on embedding.
+	for _, i := range conflicts {
+		if len(tinfo.fields[i].idx) < len(newf.idx) {
+			return
+		}
+	}
+
+	// Otherwise, if any of them is at the same depth level, it's an error.
+	for _, i := range conflicts {
+		oldf := &tinfo.fields[i]
+		if len(oldf.idx) == len(newf.idx) {
+			f1 := typ.FieldByIndex(oldf.idx, mm)
+			f2 := typ.FieldByIndex(newf.idx, mm)
+			fail TagPath("xml: fields with conflicting tags", typeName: typ.String(), field1: f1.Name, tag1: f1.Tag.Get("xml", mm), field2: f2.Name, tag2: f2.Tag.Get("xml", mm))
+		}
+	}
+
+	// Otherwise, the new field is shallower, and thus takes precedence,
+	// so drop the conflicting fields from tinfo and append the new one.
+	for k := len(conflicts) - 1; k >= 0; k-- {
+		i := conflicts[k]
+		copy(tinfo.fields[i:], tinfo.fields[i+1:])
+		tinfo.fields = tinfo.fields[:len(tinfo.fields)-1]
+	}
+	tinfo.fields = append(tinfo.fields, *newf)
+}
+
+// Go's TagPathError, which represents an error in the unmarshaling process
+// caused by the use of field tags with conflicting paths, is the tag TagPath
+// of addFieldInfo: Struct, Field1, Tag1, Field2 and Tag2 are its metadata
+// typeName, field1, tag1, field2 and tag2.
+
+const (
+	initNilPointers     = true
+	dontInitNilPointers = false
+)
+
+// value returns v's field value corresponding to finfo.
+// It's equivalent to v.FieldByIndex(finfo.idx), but when passed
+// initNilPointers, it initializes and dereferences pointers as necessary.
+// When passed dontInitNilPointers and a nil pointer is reached, the function
+// returns a zero reflect.Value.
+//
+// Allocates: a pointer that is initialized points to a new block of a, which
+// the value that holds it owns (the caller frees it with the rest of the
+// value).
+func (finfo *fieldInfo) value(v reflect.Value, shouldInitNilPointers bool, a mem.Allocator = context.allocator) reflect.Value {
+	for i, x := range finfo.idx {
+		if i > 0 {
+			t := v.Type()
+			if t.Kind() == reflect.Pointer && t.Elem().Kind() == reflect.Struct {
+				if v.IsNil() {
+					if !shouldInitNilPointers {
+						return reflect.Value{}
+					}
+					v.Set(reflect.New(v.Type().Elem(), a))
+				}
+				v = v.Elem()
+			}
+		}
+		v = v.Field(x)
+	}
+	return v
+}

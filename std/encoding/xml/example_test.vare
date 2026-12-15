@@ -1,0 +1,351 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/xml/example_marshaling_test.go,
+// example_test.go and example_text_marshaling_test.go.
+
+package xml_test
+
+import (
+	"encoding/xml"
+	"fmt"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// What differs from Go's examples, which the conventions of the port force:
+//
+//   - An example is a function Example... that prints to os.Stdout and is
+//     checked against its "// Output:" comment. Here it is a test, TestExample...,
+//     that writes into a strings.Builder and compares what it wrote with the
+//     text of the comment (Go compares both with their leading and trailing
+//     space cut off: so does exampleOutput).
+//   - fmt.Fprintf can fail, so printf stops the test when it does; log.Fatal(err)
+//     is t.Fatal.
+//   - What Unmarshal stores is memory of an allocator, which Free gives back; an
+//     example that unmarshals over a value with constants in it uses an arena.
+//   - []byte(s) and string(b) are strings.Bytes and strings.FromBytes, the
+//     memory of the moment being context.temp.
+//   - A method of Unmarshaler, UnmarshalerAttr and encoding.TextUnmarshaler is given the
+//     allocator that the value that it fills is memory of (Go's methods have no
+//     such parameter).
+
+// printf is Go's fmt.Printf, which writes to the output of the example.
+func printf(t *testing.T, w io.Writer, format string, a ...any) {
+	if _, err := fmt.Fprintf(w, format, a...); err != nil {
+		t.Fatalf("writing the output of the example: %s", err.Message)
+	}
+}
+
+// exampleOutput is the check that "go test" makes of an example: the output
+// of the function and the text of its "// Output:" comment are equal when the
+// space around them is cut off.
+func exampleOutput(t *testing.T, got, want string) {
+	if strings.TrimSpace(got) != strings.TrimSpace(want) {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+type Animal int
+
+const (
+	Unknown Animal = iota
+	Gopher
+	Zebra
+)
+
+func (a *Animal) UnmarshalXML(d *xml.Decoder, start xml.StartElement, al mem.Allocator = context.allocator) cant {
+	var s string
+	if err := d.DecodeElement(&s, &start, al); err != nil {
+		fail err
+	}
+	defer free(s, al)
+	switch strings.ToLower(s, context.temp) {
+	default:
+		*a = Unknown
+	case "gopher":
+		*a = Gopher
+	case "zebra":
+		*a = Zebra
+	}
+
+	return
+}
+
+func (a Animal) MarshalXML(e *xml.Encoder, start xml.StartElement) cant {
+	var s string
+	switch a {
+	default:
+		s = "unknown"
+	case Gopher:
+		s = "gopher"
+	case Zebra:
+		s = "zebra"
+	}
+	try e.EncodeElement(s, start)
+}
+
+func TestExample_customMarshalXML(t *testing.T) {
+	var out strings.Builder
+	defer out.Free()
+
+	blob := `
+	<animals>
+		<animal>gopher</animal>
+		<animal>armadillo</animal>
+		<animal>zebra</animal>
+		<animal>unknown</animal>
+		<animal>gopher</animal>
+		<animal>bee</animal>
+		<animal>gopher</animal>
+		<animal>zebra</animal>
+	</animals>`
+	var zoo struct {
+		Animals []Animal `xml:"animal"`
+	}
+	defer xml.Free(&zoo)
+	if err := xml.Unmarshal(strings.Bytes(blob, context.temp), &zoo); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	census := make(map[Animal]int)
+	defer free(census)
+	for _, animal := range zoo.Animals {
+		census[animal] += 1
+	}
+
+	printf(t, &out, "Zoo Census:\n* Gophers: %d\n* Zebras:  %d\n* Unknown: %d\n",
+		census[Gopher], census[Zebra], census[Unknown])
+
+	exampleOutput(t, out.String(), `Zoo Census:
+* Gophers: 3
+* Zebras:  2
+* Unknown: 3`)
+}
+
+func TestExampleMarshalIndent(t *testing.T) {
+	var out strings.Builder
+	defer out.Free()
+
+	type Address struct {
+		City, State string
+	}
+	type Person struct {
+		XMLName   xml.Name `xml:"person"`
+		Id        int      `xml:"id,attr"`
+		FirstName string   `xml:"name>first"`
+		LastName  string   `xml:"name>last"`
+		Age       int      `xml:"age"`
+		Height    float32  `xml:"height,omitempty"`
+		Married   bool
+		Address
+		Comment string `xml:",comment"`
+	}
+
+	v := &Person{Id: 13, FirstName: "John", LastName: "Doe", Age: 42}
+	v.Comment = " Need more details. "
+	v.Address = Address{"Hanga Roa", "Easter Island"}
+
+	output, err := xml.MarshalIndent(v, "  ", "    ")
+	if err != nil {
+		printf(t, &out, "error: %v\n", err.Message)
+	}
+	defer free(output)
+
+	out.Write(output)
+	exampleOutput(t, out.String(), `  <person id="13">
+      <name>
+          <first>John</first>
+          <last>Doe</last>
+      </name>
+      <age>42</age>
+      <Married>false</Married>
+      <City>Hanga Roa</City>
+      <State>Easter Island</State>
+      <!-- Need more details. -->
+  </person>`)
+}
+
+func TestExampleEncoder(t *testing.T) {
+	var out strings.Builder
+	defer out.Free()
+
+	type Address struct {
+		City, State string
+	}
+	type Person struct {
+		XMLName   xml.Name `xml:"person"`
+		Id        int      `xml:"id,attr"`
+		FirstName string   `xml:"name>first"`
+		LastName  string   `xml:"name>last"`
+		Age       int      `xml:"age"`
+		Height    float32  `xml:"height,omitempty"`
+		Married   bool
+		Address
+		Comment string `xml:",comment"`
+	}
+
+	v := &Person{Id: 13, FirstName: "John", LastName: "Doe", Age: 42}
+	v.Comment = " Need more details. "
+	v.Address = Address{"Hanga Roa", "Easter Island"}
+
+	enc := xml.NewEncoder(&out)
+	defer enc.Free()
+	enc.Indent("  ", "    ")
+	if err := enc.Encode(v); err != nil {
+		printf(t, &out, "error: %v\n", err.Message)
+	}
+
+	exampleOutput(t, out.String(), `  <person id="13">
+      <name>
+          <first>John</first>
+          <last>Doe</last>
+      </name>
+      <age>42</age>
+      <Married>false</Married>
+      <City>Hanga Roa</City>
+      <State>Easter Island</State>
+      <!-- Need more details. -->
+  </person>`)
+}
+
+// This example demonstrates unmarshaling an XML excerpt into a value with
+// some preset fields. Note that the Phone field isn't modified and that
+// the XML <Company> element is ignored. Also, the Groups field is assigned
+// considering the element path provided in its tag.
+func TestExampleUnmarshal(t *testing.T) {
+	var out strings.Builder
+	defer out.Free()
+
+	type Email struct {
+		Where string `xml:"where,attr"`
+		Addr  string
+	}
+	type Address struct {
+		City, State string
+	}
+	type Result struct {
+		XMLName xml.Name `xml:"Person"`
+		Name    string   `xml:"FullName"`
+		Phone   string
+		Email   []Email
+		Groups  []string `xml:"Group>Value"`
+		Address
+	}
+	// The value has constants in its fields: it is unmarshaled with an arena,
+	// which takes back everything at once.
+	arena := mem.NewArena(4096)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	v := Result{Name: "none", Phone: "none"}
+
+	data := `
+		<Person>
+			<FullName>Grace R. Emlin</FullName>
+			<Company>Example Inc.</Company>
+			<Email where="home">
+				<Addr>gre@example.com</Addr>
+			</Email>
+			<Email where='work'>
+				<Addr>gre@work.com</Addr>
+			</Email>
+			<Group>
+				<Value>Friends</Value>
+				<Value>Squash</Value>
+			</Group>
+			<City>Hanga Roa</City>
+			<State>Easter Island</State>
+		</Person>
+	`
+	err := xml.Unmarshal(strings.Bytes(data, context.temp), &v, a)
+	if err != nil {
+		printf(t, &out, "error: %v", err.Message)
+		t.Fatal(out.String())
+	}
+	printf(t, &out, "XMLName: %#v\n", v.XMLName)
+	printf(t, &out, "Name: %q\n", v.Name)
+	printf(t, &out, "Phone: %q\n", v.Phone)
+	printf(t, &out, "Email: %v\n", v.Email)
+	printf(t, &out, "Groups: %v\n", v.Groups)
+	printf(t, &out, "Address: %v\n", v.Address)
+	exampleOutput(t, out.String(), `XMLName: xml.Name{Space:"", Local:"Person"}
+Name: "Grace R. Emlin"
+Phone: "none"
+Email: [{home gre@example.com} {work gre@work.com}]
+Groups: [Friends Squash]
+Address: {Hanga Roa Easter Island}`)
+}
+
+type Size int
+
+const (
+	Unrecognized Size = iota
+	Small
+	Large
+)
+
+func (s *Size) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant {
+	switch strings.ToLower(strings.FromBytes(text, context.temp), context.temp) {
+	default:
+		*s = Unrecognized
+	case "small":
+		*s = Small
+	case "large":
+		*s = Large
+	}
+	return
+}
+
+func (s Size) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	var name string
+	switch s {
+	default:
+		name = "unrecognized"
+	case Small:
+		name = "small"
+	case Large:
+		name = "large"
+	}
+	return strings.Bytes(name, a)
+}
+
+func TestExample_textMarshalXML(t *testing.T) {
+	var out strings.Builder
+	defer out.Free()
+
+	blob := `
+	<sizes>
+		<size>small</size>
+		<size>regular</size>
+		<size>large</size>
+		<size>unrecognized</size>
+		<size>small</size>
+		<size>normal</size>
+		<size>small</size>
+		<size>large</size>
+	</sizes>`
+	var inventory struct {
+		Sizes []Size `xml:"size"`
+	}
+	defer xml.Free(&inventory)
+	if err := xml.Unmarshal(strings.Bytes(blob, context.temp), &inventory); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	counts := make(map[Size]int)
+	defer free(counts)
+	for _, size := range inventory.Sizes {
+		counts[size] += 1
+	}
+
+	printf(t, &out, "Inventory Counts:\n* Small:        %d\n* Large:        %d\n* Unrecognized: %d\n",
+		counts[Small], counts[Large], counts[Unrecognized])
+
+	exampleOutput(t, out.String(), `Inventory Counts:
+* Small:        3
+* Large:        2
+* Unrecognized: 3`)
+}

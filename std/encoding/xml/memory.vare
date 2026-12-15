@@ -1,0 +1,237 @@
+// The helpers of this file are not in Go. They are what the port needs where
+// Go has a collector and interface values that outlive the function that made
+// them: boxing a token into memory of an allocator, strings as views of bytes
+// and the other way round.
+
+package xml
+
+import (
+	"mem"
+	"strings"
+	"unsafe"
+)
+
+// The words of an interface value (SPEC §21).
+type ifaceWords struct {
+	tab  unsafe.Pointer
+	data unsafe.Pointer
+}
+
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// sliceAt returns the n elements of the type T that lie at p as a slice.
+func sliceAt[T any](p unsafe.Pointer, n int) []T {
+	h := sliceHeader{data: p, len: n, cap: n}
+	return *(*[]T)(unsafe.Pointer(&h))
+}
+
+// bytesOf returns the bytes of s as a slice, without a copy: copy does not
+// take a string here. The slice is only read.
+func bytesOf(s string) []byte {
+	h := sliceHeader{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// stringOf returns the bytes of b as a string: nothing is copied. The string
+// is good until the bytes change.
+func stringOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// boxIn returns the value x in an interface that holds the address of a
+// block of a. A value that is put into an interface holds the address of a
+// hidden variable of the function that did it (SPEC §5.1), which is gone when
+// that function returns: the tokens that a function returns are boxed.
+//
+// Allocates: one block of a, which a.Free (or free(p, a) with the address of
+// the value) gives back.
+func boxIn[T any](x T, a mem.Allocator) any {
+	p := new(T, a)
+	*p = x
+	var v any = x
+	(*ifaceWords)(unsafe.Pointer(&v)).data = unsafe.Pointer(p)
+	return v
+}
+
+// boxAt is boxIn for a block that the caller has: the value of the type T at
+// p, which is of the right size, held in an interface.
+func boxAt[T any](p *T) any {
+	var v any = *p
+	(*ifaceWords)(unsafe.Pointer(&v)).data = unsafe.Pointer(p)
+	return v
+}
+
+// An interner keeps one copy of each string that it is given, for as long as
+// the interner lasts: the names of the elements and of the name spaces, which
+// are the same ones again and again. Its memory grows with the number of
+// different strings, never with the number of times that each came.
+type interner struct {
+	arena *mem.Arena
+	m     map[string]string
+}
+
+func (in *interner) init(a mem.Allocator) {
+	in.arena = mem.NewArena(4096, a)
+	in.m = make(map[string]string, a)
+}
+
+func (in *interner) free() {
+	in.arena.Destroy()
+	free(in.m)
+}
+
+// get returns the copy of s that the interner keeps.
+func (in *interner) get(s string) string {
+	if s == "" {
+		return ""
+	}
+	if v, ok := in.m[s]; ok {
+		return v
+	}
+	c := strings.Clone(s, in.arena.Allocator())
+	in.m[c] = c
+	return c
+}
+
+// name returns n with both its strings kept.
+func (in *interner) name(n Name) Name {
+	return Name{in.get(n.Space), in.get(n.Local)}
+}
+
+// A strWriter copies strings one after the other into the block that a token
+// is packed in.
+type strWriter struct {
+	at unsafe.Pointer
+}
+
+// str returns a copy of s that lies at the writer.
+func (w *strWriter) str(s string) string {
+	if len(s) == 0 {
+		return ""
+	}
+	dst := sliceAt[byte](w.at, len(s))
+	copy(dst, bytesOf(s))
+	w.at = unsafe.Add(w.at, len(s))
+	return unsafe.String(&dst[0], len(s))
+}
+
+// bytes returns a copy of b that lies at the writer, nil for nil.
+func (w *strWriter) bytes(b []byte) []byte {
+	if b == nil {
+		return nil
+	}
+	dst := sliceAt[byte](w.at, len(b))
+	copy(dst, b)
+	w.at = unsafe.Add(w.at, len(b))
+	return dst
+}
+
+// block returns size bytes of a, zero, at a multiple of 8.
+func block(a mem.Allocator, size uintptr) unsafe.Pointer {
+	p := a.Alloc(size, 8)
+	if p == nil {
+		panic("xml: no memory for a token")
+	}
+	return p
+}
+
+// packToken returns the token t as one block of a, with its strings in it (and
+// its bytes, with deep set), in an interface that holds the block. A token of
+// another type is returned as it is. Decoder.Token packs the tokens that it
+// reads, which lie in memory that the next token replaces, and CopyToken
+// packs a token that a program has.
+//
+// FreeToken gives the block back.
+func packToken(t Token, a mem.Allocator, deep bool) Token {
+	switch v := t.(type) {
+	case StartElement:
+		attrs := uintptr(len(v.Attr)) * unsafe.Sizeof(Attr{})
+		size := unsafe.Sizeof(StartElement{}) + attrs + uintptr(len(v.Name.Space)+len(v.Name.Local))
+		for _, at := range v.Attr {
+			size += uintptr(len(at.Name.Space) + len(at.Name.Local) + len(at.Value))
+		}
+		p := block(a, size)
+		se := (*StartElement)(p)
+		w := strWriter{at: unsafe.Add(p, unsafe.Sizeof(StartElement{})+attrs)}
+		se.Name = Name{w.str(v.Name.Space), w.str(v.Name.Local)}
+		if v.Attr != nil {
+			if len(v.Attr) == 0 {
+				se.Attr = make([]Attr, 0) // empty, and not nil
+			} else {
+				se.Attr = sliceAt[Attr](unsafe.Add(p, unsafe.Sizeof(StartElement{})), len(v.Attr))
+				for i, at := range v.Attr {
+					se.Attr[i] = Attr{Name{w.str(at.Name.Space), w.str(at.Name.Local)}, w.str(at.Value)}
+				}
+			}
+		}
+		return boxAt(se)
+	case EndElement:
+		size := unsafe.Sizeof(EndElement{}) + uintptr(len(v.Name.Space)+len(v.Name.Local))
+		p := block(a, size)
+		ee := (*EndElement)(p)
+		w := strWriter{at: unsafe.Add(p, unsafe.Sizeof(EndElement{}))}
+		ee.Name = Name{w.str(v.Name.Space), w.str(v.Name.Local)}
+		return boxAt(ee)
+	case CharData:
+		size := unsafe.Sizeof(CharData(nil))
+		if deep {
+			size += uintptr(len(v))
+		}
+		p := block(a, size)
+		h := (*CharData)(p)
+		*h = v
+		if deep {
+			w := strWriter{at: unsafe.Add(p, unsafe.Sizeof(CharData(nil)))}
+			*h = CharData(w.bytes(v))
+		}
+		return boxAt(h)
+	case Comment:
+		size := unsafe.Sizeof(Comment(nil))
+		if deep {
+			size += uintptr(len(v))
+		}
+		p := block(a, size)
+		h := (*Comment)(p)
+		*h = v
+		if deep {
+			w := strWriter{at: unsafe.Add(p, unsafe.Sizeof(Comment(nil)))}
+			*h = Comment(w.bytes(v))
+		}
+		return boxAt(h)
+	case Directive:
+		size := unsafe.Sizeof(Directive(nil))
+		if deep {
+			size += uintptr(len(v))
+		}
+		p := block(a, size)
+		h := (*Directive)(p)
+		*h = v
+		if deep {
+			w := strWriter{at: unsafe.Add(p, unsafe.Sizeof(Directive(nil)))}
+			*h = Directive(w.bytes(v))
+		}
+		return boxAt(h)
+	case ProcInst:
+		size := unsafe.Sizeof(ProcInst{}) + uintptr(len(v.Target))
+		if deep {
+			size += uintptr(len(v.Inst))
+		}
+		p := block(a, size)
+		pi := (*ProcInst)(p)
+		w := strWriter{at: unsafe.Add(p, unsafe.Sizeof(ProcInst{}))}
+		pi.Target = w.str(v.Target)
+		pi.Inst = v.Inst
+		if deep {
+			pi.Inst = w.bytes(v.Inst)
+		}
+		return boxAt(pi)
+	}
+	return t
+}

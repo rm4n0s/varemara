@@ -418,6 +418,59 @@ func main() {
 true true
 ```
 
+### M13. A token is a block that you free; the bytes in it that are the decoder's are good until the next `Token`.
+
+`encoding/xml` is `reflect` at run time (rule M10 applies: about 2 MB natively), and has the shape of `encoding/json`: a decoder and an encoder own their buffers and have `Free`, what `Unmarshal` stores is memory of an allocator and `xml.Free(&v)` gives it back, and `Marshal` returns one block.
+
+- **`d.Token()` makes a block** (a start element has its strings and attributes inside it): `xml.FreeToken(tok)` after the token is used. `CharData`, `Comment`, `Directive` and the `Inst` of a `ProcInst` are views of the decoder's buffer, good until the next `Token`: keep them with `xml.CopyToken(tok)` (a block, freed with `FreeToken`) or `bytes.Clone`.
+- **`xml.Free(&v)`** for every value that `Unmarshal` or `Decode` filled; `defer` it before the call, since a failure leaves what was decoded until then. A value holds memory of one allocator: do not unmarshal into a struct that has constants in its fields.
+- **Embedded structs and pointers to them** are as in Go (their fields are the fields of the outer struct; a nil embedded pointer is skipped by `Marshal` and made by `Unmarshal`), and `Free` gives the pointer back.
+- **Errors are tags**: `Syntax` (with `msg` and `line`), `EOF`, `Unsupported`, `TagPath`, and the others that `grep "fail " std/encoding/xml` lists. `err.HasRoute(xml.Decoder.Token.EOF)` is Go's `err == io.EOF`.
+
+```vare
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"strings"
+)
+
+type Item struct {
+	Name string `xml:"name,attr"`
+	Text string `xml:",chardata"`
+}
+
+func main() {
+	r := strings.NewReader(`<list><item name="tea">hot</item><item name="jam">sweet</item></list>`)
+	d := xml.NewDecoder(&r)
+	defer d.Free()
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			break // EOF, or the tag Syntax
+		}
+		// WRONG would be: keeping t.Name.Local after xml.FreeToken(tok), or never freeing tok.
+		if t, ok := tok.(xml.StartElement); ok && t.Name.Local == "item" {
+			var it Item
+			// The element that Token returned is decoded from its start: DecodeElement reads up to its end.
+			if err := d.DecodeElement(&it, &t); err != nil {
+				fmt.Println(err.Route())
+				xml.FreeToken(tok)
+				return
+			}
+			fmt.Println(it.Name, it.Text)
+			xml.Free(&it) // RIGHT: what DecodeElement stored
+		}
+		xml.FreeToken(tok)
+	}
+}
+```
+```output
+tea hot
+jam sweet
+```
+
 ## 4. Errors
 
 ### E1. A function lists what it can't do itself, and only that.

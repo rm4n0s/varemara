@@ -1417,6 +1417,100 @@ func main() {
 html/template:bad: ends in a non-text context: {stateURL delimDoubleQuote urlPartNone jsCtxRegexp [] attrURL elementNone <nil>}
 ```
 
+**XML** (`encoding/xml`) is Go's package over `reflect`: `xml.Marshal` and `xml.Unmarshal` walk the fields of a struct by their tags (`xml:"name,attr"`, `xml:"a>b>c"`, `chardata`, `innerxml`, `comment`, `any`, `omitempty`), the embedded structs and pointers to them as Go's do, and the `Decoder` gives the tokens of a document one at a time, with the name spaces translated. What differs from Go is what differs in `encoding/json` and `text/template`, and:
+
+- **A token is one block.** `d.Token()` returns the token in one block of the allocator that it is given (a start element has its name and its attributes inside it), and `xml.FreeToken(tok)` gives it back; the bytes of a `CharData`, a `Comment` and a `Directive` are the decoder's own and good until the next `Token`, as in Go, and `xml.CopyToken(tok)` is a copy of its own. `NewDecoder` and `NewEncoder` have a `Free`.
+- **What `Unmarshal` stores is memory of the allocator**, and `xml.Free(&v)` gives all of it back (every string, slice and pointer in the fields that `Unmarshal` fills); `Marshal` returns one block, `free(out)`. A value is zero when it is unmarshaled into, or holds memory of that allocator.
+- **Errors are tags.** Bad XML is `Syntax`, made in `Decoder.syntaxError`, with `msg` (Go's text) and `line`; the end of the input is `EOF`; a type that XML has no form for is `Unsupported`; two fields with one name at one depth are `TagPath`. A `MarshalXML` or an `UnmarshalXML` writes `cant`, and an `UnmarshalXML` is given the allocator as its last parameter.
+- **A program that imports it is about 2 MB natively** (`fmt.Println(42)`: 0.34 MB), as one that has `text/template` is: `reflect` and the descriptions of its types are most of it.
+
+```vare
+package main
+
+import (
+	"encoding/xml"
+	"fmt"
+	"strings"
+)
+
+type Meta struct {
+	ID   int    `xml:"id,attr"`
+	Lang string `xml:"lang,attr,omitempty"`
+}
+
+type Book struct {
+	XMLName xml.Name `xml:"book"`
+	Meta             // an embedded struct: its fields are fields of Book
+	Title   string   `xml:"title"`
+	Authors []string `xml:"authors>author"`
+}
+
+func main() {
+	b := Book{Meta: Meta{ID: 7}, Title: "Tea & Jam", Authors: []string{"Ann", "Bo"}}
+	out, err := xml.MarshalIndent(&b, "", " ")
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	defer free(out)
+	fmt.Println(strings.FromBytes(out, context.temp))
+
+	var back Book
+	defer xml.Free(&back)
+	if err := xml.Unmarshal(out, &back); err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	fmt.Println(back.ID, back.Title, back.Authors)
+
+	// The tokens of a document, one at a time.
+	r := strings.NewReader(`<a x="1"><b>t</b></a>`)
+	d := xml.NewDecoder(&r)
+	defer d.Free()
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			fmt.Println("end:", err.HasRoute(xml.Decoder.Token.EOF))
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			fmt.Println("start", t.Name.Local, len(t.Attr))
+		case xml.CharData:
+			fmt.Println("text", strings.FromBytes(t, context.temp))
+		case xml.EndElement:
+			fmt.Println("end", t.Name.Local)
+		}
+		xml.FreeToken(tok)
+	}
+
+	// A document that is not well formed is a tag, with the line.
+	var bad Book
+	defer xml.Free(&bad)
+	err = xml.Unmarshal(strings.Bytes("<book>\n<title>x</book>", context.temp), &bad)
+	msg, _ := err.String("msg")
+	line, _ := err.Int("line")
+	fmt.Println(msg, line)
+}
+```
+```output
+<book id="7">
+ <title>Tea &amp; Jam</title>
+ <authors>
+  <author>Ann</author>
+  <author>Bo</author>
+ </authors>
+</book>
+7 Tea & Jam [Ann Bo]
+start a 1
+start b 0
+text t
+end b
+end a
+end: true
+element <title> closed by </book> 2
+```
+
 **The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
 
 ```vare

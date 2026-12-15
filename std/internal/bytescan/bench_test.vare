@@ -52,3 +52,13 @@ func BenchmarkCTLFreeRun(b *testing.B) { benchRun(b, "abcdefghij", CTLFreeRun) }
 func BenchmarkCTLFreeRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", CTLFreeRunGeneric) }
 func BenchmarkPercentRun(b *testing.B) { benchRun(b, "abcdefghij", PercentRun) }
 func BenchmarkPercentRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", PercentRunGeneric) }
+func BenchmarkXMLRun(b *testing.B) { benchRun(b, "abcdefghij", XMLRun) }
+func BenchmarkXMLRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLRunGeneric) }
+func BenchmarkXMLTextRun(b *testing.B) { benchRun(b, "abcdefghij", XMLTextRun) }
+func BenchmarkXMLTextRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLTextRunGeneric) }
+func BenchmarkXMLDataRun(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return XMLDataRun(s, '"') }) }
+func BenchmarkXMLDataRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return XMLDataRunGeneric(s, '"') }) }
+func BenchmarkXMLCharRun(b *testing.B) { benchRun(b, "abcdefghij", XMLCharRun) }
+func BenchmarkXMLCharRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLCharRunGeneric) }
+func BenchmarkXMLNameRun(b *testing.B) { benchRun(b, "abcdefghij", XMLNameRun) }
+func BenchmarkXMLNameRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLNameRunGeneric) }
