@@ -1,0 +1,2 @@
+panic: image: NewGray16 Rectangle has huge or negative dimensions
+route: main->NewGray16->pixelBufferLength

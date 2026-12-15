@@ -1,0 +1,47 @@
+package imageutil
+
+import (
+	"image"
+	"testing"
+)
+
+// DrawYCbCr with vectors against Go's function, on rows of 8, 64, 1024 and
+// 65536 bytes of the destination (2, 16, 256 and 16384 pixels), for the ratios
+// 444 and 420: the pairs BenchmarkX/n and BenchmarkXGeneric/n that
+// scripts/bench-simd.sh reads.
+
+var benchSizes = [...]struct {
+	name string
+	n    int // bytes of the destination row
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+func benchDraw(b *testing.B, ratio image.YCbCrSubsampleRatio, f func(dst *image.RGBA, r image.Rectangle, src *image.YCbCr, sp image.Point) bool) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			w := size.n / 4
+			rect := image.Rect(0, 0, w, 1)
+			src := image.NewYCbCr(rect, ratio)
+			defer src.Free()
+			r := rng(1)
+			r.fill(src.Y, 0)
+			r.fill(src.Cb, 0)
+			r.fill(src.Cr, 0)
+			dst := image.NewRGBA(rect)
+			defer dst.Free()
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(dst, rect, src, rect.Min)
+			}
+		})
+	}
+}
+
+func BenchmarkDrawYCbCr444(b *testing.B) { benchDraw(b, image.YCbCrSubsampleRatio444, DrawYCbCr) }
+func BenchmarkDrawYCbCr444Generic(b *testing.B) {
+	benchDraw(b, image.YCbCrSubsampleRatio444, drawYCbCrGeneric)
+}
+func BenchmarkDrawYCbCr420(b *testing.B) { benchDraw(b, image.YCbCrSubsampleRatio420, DrawYCbCr) }
+func BenchmarkDrawYCbCr420Generic(b *testing.B) {
+	benchDraw(b, image.YCbCrSubsampleRatio420, drawYCbCrGeneric)
+}

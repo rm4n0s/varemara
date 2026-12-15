@@ -1,0 +1,451 @@
+// The loops over the bytes of pixels of draw.vare with vectors (SPEC §17.4).
+// Go has no assembly for this package. Each function here does one row of a
+// fast path: the functions of draw.vare call it for every row, and the plain
+// loop of Go's code is its ...Generic twin, which finishes the pixels that do
+// not fill a whole vector and which the tests and the benchmarks compare it
+// with.
+//
+// The blends are done in 16 bits, eight numbers of a vector (two pixels), where
+// Go works in 32. They give Go's bytes for every input: where the pixels have
+// 8 bits for each channel, the division by 0xffff that Go makes of
+// d*(m-sa)*0x101 is the division by 0xff of d*(0xff-sa8), which is done with
+// q16 below, and a sum that is above 16 bits wraps around where Go's goes on:
+// Go keeps the low 8 bits of its result, which are the bits that are left
+// (docs/SIMD.md has the checks that ran over every input).
+
+package draw
+
+import (
+	"image/color"
+	"simd"
+)
+
+// q16 is floor(257*q/255) for each of the eight numbers of q, which are 0xff*0xff or
+// less: the quotient of the division by 0xff that Go's code makes of d*(m-sa) is
+// d*(0xff-sa8)*0x101/0xff, a number of 16 bits. k is q/0xff by the sums of
+// its bytes, r the rest of that division, and the quotient is q + 2k, and one
+// more when 2r is 0xff or more.
+func q16(q simd.U16x8) simd.U16x8 {
+	k := (q + simd.SplatU16x8(1) + (q >> 8)) >> 8
+	r := q - k<<8 + k
+	return q + k + k + r>>7
+}
+
+// alpha is the alpha of each pixel, in the four elements of the pixel.
+func alpha(s simd.U16x8) simd.U16x8 {
+	return s.Permute(3, 3, 3, 3, 7, 7, 7, 7)
+}
+
+// rgbLanes is the mask of the elements that are not alpha.
+func rgbLanes() simd.Mask16x8 {
+	lane := simd.U16x8{0, 1, 2, 3, 0, 1, 2, 3}
+	return lane.Lt(simd.SplatU16x8(3))
+}
+
+// ---- drawFillOver
+
+// fillOverRow does the pixels of one row of drawFillOver: row has four bytes
+// for each, and a is (m - sa) * 0x101.
+func fillOverRow(row []byte, a, sr, sg, sb, sa uint32) {
+	// The version with vectors is for a source whose alpha has 8 bits (a color
+	// of 8 bits and the images of this package have): (m-sa)*0x101/m is then
+	// a division by 0xff.
+	if simd.Enabled() && len(row) >= 16 && sa%0x101 == 0 && sr <= 0xffff && sg <= 0xffff && sb <= 0xffff {
+		n := len(row) &^ 15
+		fillOverRowSIMD(row[:n], 0xff-sa/0x101, sr, sg, sb, sa)
+		row = row[n:]
+	}
+	for i := 0; i < len(row); i += 4 {
+		dr := &row[i+0]
+		dg := &row[i+1]
+		db := &row[i+2]
+		da := &row[i+3]
+
+		*dr = uint8((uint32(*dr)*a/m + sr) >> 8)
+		*dg = uint8((uint32(*dg)*a/m + sg) >> 8)
+		*db = uint8((uint32(*db)*a/m + sb) >> 8)
+		*da = uint8((uint32(*da)*a/m + sa) >> 8)
+	}
+}
+
+// fillOverRowGeneric is the loop of drawFillOver of Go's code over one row.
+func fillOverRowGeneric(row []byte, a, sr, sg, sb, sa uint32) {
+	for i := 0; i < len(row); i += 4 {
+		dr := &row[i+0]
+		dg := &row[i+1]
+		db := &row[i+2]
+		da := &row[i+3]
+
+		*dr = uint8((uint32(*dr)*a/m + sr) >> 8)
+		*dg = uint8((uint32(*dg)*a/m + sg) >> 8)
+		*db = uint8((uint32(*db)*a/m + sb) >> 8)
+		*da = uint8((uint32(*da)*a/m + sa) >> 8)
+	}
+}
+
+// fillOverRowSIMD is fillOverRow for a row of whole vectors: inv is 0xff - sa8.
+func fillOverRowSIMD(row []byte, inv, sr, sg, sb, sa uint32) {
+	iv := simd.SplatU16x8(uint16(inv))
+	s := simd.U16x8{uint16(sr), uint16(sg), uint16(sb), uint16(sa), uint16(sr), uint16(sg), uint16(sb), uint16(sa)}
+	for i := 0; i < len(row); i += 16 {
+		v := simd.LoadU8x16(row[i:])
+		lo := (q16(v.WidenLo()*iv) + s) >> 8
+		hi := (q16(v.WidenHi()*iv) + s) >> 8
+		lo.Narrow(hi).Store(row[i:])
+	}
+}
+
+// ---- drawFillSrc
+
+// fillSrcRow writes the pixel (r, g, b, a) to each of the pixels of row.
+func fillSrcRow(row []byte, sr8, sg8, sb8, sa8 uint8) {
+	if simd.Enabled() && len(row) >= 16 {
+		n := len(row) &^ 15
+		v := simd.SplatU32x4(uint32(sr8) | uint32(sg8)<<8 | uint32(sb8)<<16 | uint32(sa8)<<24).AsU8x16()
+		for i := 0; i < n; i += 16 {
+			v.Store(row[i:])
+		}
+		row = row[n:]
+	}
+	for i := 0; i < len(row); i += 4 {
+		row[i+0] = sr8
+		row[i+1] = sg8
+		row[i+2] = sb8
+		row[i+3] = sa8
+	}
+}
+
+// fillSrcRowGeneric is the loop of drawFillSrc of Go's code over its first row.
+func fillSrcRowGeneric(row []byte, sr8, sg8, sb8, sa8 uint8) {
+	for i := 0; i < len(row); i += 4 {
+		row[i+0] = sr8
+		row[i+1] = sg8
+		row[i+2] = sb8
+		row[i+3] = sa8
+	}
+}
+
+// ---- drawCopyOver
+
+// copyOverRow does the pixels of one row of drawCopyOver, from the left to the
+// right: dst and src have four bytes for each. A vector is read before its
+// destination is written, so a source that is behind the destination in the
+// same memory is read before it is changed.
+func copyOverRow(dpix, spix []byte) {
+	if simd.Enabled() && len(dpix) >= 16 {
+		n := len(dpix) &^ 15
+		copyOverRowSIMD(dpix[:n], spix[:n])
+		dpix, spix = dpix[n:], spix[n:]
+	}
+	for i := 0; i < len(dpix); i += 4 {
+		s := spix[i : i+4]
+		sr := uint32(s[0]) * 0x101
+		sg := uint32(s[1]) * 0x101
+		sb := uint32(s[2]) * 0x101
+		sa := uint32(s[3]) * 0x101
+
+		// The 0x101 is here for the same reason as in drawRGBA.
+		a := (m - sa) * 0x101
+
+		d := dpix[i : i+4]
+		d[0] = uint8((uint32(d[0])*a/m + sr) >> 8)
+		d[1] = uint8((uint32(d[1])*a/m + sg) >> 8)
+		d[2] = uint8((uint32(d[2])*a/m + sb) >> 8)
+		d[3] = uint8((uint32(d[3])*a/m + sa) >> 8)
+	}
+}
+
+// copyOverRowGeneric is the loop of drawCopyOver of Go's code over one row, left to right.
+func copyOverRowGeneric(dpix, spix []byte) {
+	for i := 0; i < len(dpix); i += 4 {
+		s := spix[i : i+4]
+		sr := uint32(s[0]) * 0x101
+		sg := uint32(s[1]) * 0x101
+		sb := uint32(s[2]) * 0x101
+		sa := uint32(s[3]) * 0x101
+
+		// The 0x101 is here for the same reason as in drawRGBA.
+		a := (m - sa) * 0x101
+
+		d := dpix[i : i+4]
+		d[0] = uint8((uint32(d[0])*a/m + sr) >> 8)
+		d[1] = uint8((uint32(d[1])*a/m + sg) >> 8)
+		d[2] = uint8((uint32(d[2])*a/m + sb) >> 8)
+		d[3] = uint8((uint32(d[3])*a/m + sa) >> 8)
+	}
+}
+
+func copyOverRowSIMD(dst, src []byte) {
+	ff := simd.SplatU16x8(0xff)
+	for i := 0; i < len(dst); i += 16 {
+		d := simd.LoadU8x16(dst[i:])
+		s := simd.LoadU8x16(src[i:])
+		s0, s1 := s.WidenLo(), s.WidenHi()
+		lo := (q16(d.WidenLo()*(ff-alpha(s0))) + s0<<8 + s0) >> 8
+		hi := (q16(d.WidenHi()*(ff-alpha(s1))) + s1<<8 + s1) >> 8
+		lo.Narrow(hi).Store(dst[i:])
+	}
+}
+
+// ---- drawNRGBAOver and drawNRGBASrc
+
+// nrgbaOverRow does the pixels of one row of drawNRGBAOver.
+func nrgbaOverRow(dpix, spix []byte) {
+	if simd.Enabled() && len(dpix) >= 16 {
+		n := len(dpix) &^ 15
+		nrgbaOverRowSIMD(dpix[:n], spix[:n])
+		dpix, spix = dpix[n:], spix[n:]
+	}
+	for i := 0; i < len(dpix); i += 4 {
+		// Convert from non-premultiplied color to pre-multiplied color.
+		s := spix[i : i+4]
+		sa := uint32(s[3]) * 0x101
+		sr := uint32(s[0]) * sa / 0xff
+		sg := uint32(s[1]) * sa / 0xff
+		sb := uint32(s[2]) * sa / 0xff
+
+		d := dpix[i : i+4]
+		dr := uint32(d[0])
+		dg := uint32(d[1])
+		db := uint32(d[2])
+		da := uint32(d[3])
+
+		// The 0x101 is here for the same reason as in drawRGBA.
+		a := (m - sa) * 0x101
+
+		d[0] = uint8((dr*a/m + sr) >> 8)
+		d[1] = uint8((dg*a/m + sg) >> 8)
+		d[2] = uint8((db*a/m + sb) >> 8)
+		d[3] = uint8((da*a/m + sa) >> 8)
+	}
+}
+
+// nrgbaOverRowGeneric is the loop of drawNRGBAOver of Go's code over one row.
+func nrgbaOverRowGeneric(dpix, spix []byte) {
+	for i := 0; i < len(dpix); i += 4 {
+		// Convert from non-premultiplied color to pre-multiplied color.
+		s := spix[i : i+4]
+		sa := uint32(s[3]) * 0x101
+		sr := uint32(s[0]) * sa / 0xff
+		sg := uint32(s[1]) * sa / 0xff
+		sb := uint32(s[2]) * sa / 0xff
+
+		d := dpix[i : i+4]
+		dr := uint32(d[0])
+		dg := uint32(d[1])
+		db := uint32(d[2])
+		da := uint32(d[3])
+
+		// The 0x101 is here for the same reason as in drawRGBA.
+		a := (m - sa) * 0x101
+
+		d[0] = uint8((dr*a/m + sr) >> 8)
+		d[1] = uint8((dg*a/m + sg) >> 8)
+		d[2] = uint8((db*a/m + sb) >> 8)
+		d[3] = uint8((da*a/m + sa) >> 8)
+	}
+}
+
+// nrgbaSource is the source pixel of a pixel s of an NRGBA image, premultiplied
+// and in 16 bits (as Go's sr, sg, sb and sa are, up to the factor 0x101 that the
+// 16 bits of the products are): q16(s*a) for red, green and blue, and a*0x101
+// for alpha.
+func nrgbaSource(s simd.U16x8) simd.U16x8 {
+	a := alpha(s)
+	return rgbLanes().Select(q16(s*a), a<<8+a)
+}
+
+func nrgbaOverRowSIMD(dst, src []byte) {
+	ff := simd.SplatU16x8(0xff)
+	for i := 0; i < len(dst); i += 16 {
+		d := simd.LoadU8x16(dst[i:])
+		s := simd.LoadU8x16(src[i:])
+		s0, s1 := s.WidenLo(), s.WidenHi()
+		lo := (q16(d.WidenLo()*(ff-alpha(s0))) + nrgbaSource(s0)) >> 8
+		hi := (q16(d.WidenHi()*(ff-alpha(s1))) + nrgbaSource(s1)) >> 8
+		lo.Narrow(hi).Store(dst[i:])
+	}
+}
+
+// nrgbaSrcRow does the pixels of one row of drawNRGBASrc.
+func nrgbaSrcRow(dpix, spix []byte) {
+	if simd.Enabled() && len(dpix) >= 16 {
+		n := len(dpix) &^ 15
+		nrgbaSrcRowSIMD(dpix[:n], spix[:n])
+		dpix, spix = dpix[n:], spix[n:]
+	}
+	for i := 0; i < len(dpix); i += 4 {
+		// Convert from non-premultiplied color to pre-multiplied color.
+		s := spix[i : i+4]
+		sa := uint32(s[3]) * 0x101
+		sr := uint32(s[0]) * sa / 0xff
+		sg := uint32(s[1]) * sa / 0xff
+		sb := uint32(s[2]) * sa / 0xff
+
+		d := dpix[i : i+4]
+		d[0] = uint8(sr >> 8)
+		d[1] = uint8(sg >> 8)
+		d[2] = uint8(sb >> 8)
+		d[3] = uint8(sa >> 8)
+	}
+}
+
+// nrgbaSrcRowGeneric is the loop of drawNRGBASrc of Go's code over one row.
+func nrgbaSrcRowGeneric(dpix, spix []byte) {
+	for i := 0; i < len(dpix); i += 4 {
+		// Convert from non-premultiplied color to pre-multiplied color.
+		s := spix[i : i+4]
+		sa := uint32(s[3]) * 0x101
+		sr := uint32(s[0]) * sa / 0xff
+		sg := uint32(s[1]) * sa / 0xff
+		sb := uint32(s[2]) * sa / 0xff
+
+		d := dpix[i : i+4]
+		d[0] = uint8(sr >> 8)
+		d[1] = uint8(sg >> 8)
+		d[2] = uint8(sb >> 8)
+		d[3] = uint8(sa >> 8)
+	}
+}
+
+func nrgbaSrcRowSIMD(dst, src []byte) {
+	rgb := rgbLanes()
+	k := simd.SplatU16x8(1)
+	for i := 0; i < len(dst); i += 16 {
+		s := simd.LoadU8x16(src[i:])
+		s0, s1 := s.WidenLo(), s.WidenHi()
+		a0, a1 := alpha(s0), alpha(s1)
+		// q16 written out
+		q0, q1 := s0*a0, s1*a1
+		k0, k1 := (q0+k+(q0>>8))>>8, (q1+k+(q1>>8))>>8
+		r0, r1 := q0-k0<<8+k0, q1-k1<<8+k1
+		p0, p1 := q0+k0+k0+r0>>7, q1+k1+k1+r1>>7
+		(rgb.Select(p0, a0<<8+a0) >> 8).Narrow(rgb.Select(p1, a1<<8+a1) >> 8).Store(dst[i:])
+	}
+}
+
+// ---- drawGray
+
+// grayRow does the pixels of one row of drawGray: dst has four bytes for
+// each, src one.
+func grayRow(dpix, spix []byte) {
+	// Below 32 pixels the loop is as fast: the vectors are for the rows that
+	// are longer (docs/SIMD.md).
+	if simd.Enabled() && len(spix) >= 32 {
+		n := len(spix) &^ 15
+		grayRowSIMD(dpix[:4*n], spix[:n])
+		dpix, spix = dpix[4*n:], spix[n:]
+	}
+	for i, si := 0, 0; i < len(dpix); i, si = i+4, si+1 {
+		p := spix[si]
+		d := dpix[i : i+4]
+		d[0] = p
+		d[1] = p
+		d[2] = p
+		d[3] = 255
+	}
+}
+
+// grayRowGeneric is the loop of drawGray of Go's code over one row.
+func grayRowGeneric(dpix, spix []byte) {
+	for i, si := 0, 0; i < len(dpix); i, si = i+4, si+1 {
+		p := spix[si]
+		d := dpix[i : i+4]
+		d[0] = p
+		d[1] = p
+		d[2] = p
+		d[3] = 255
+	}
+}
+
+func grayRowSIMD(dst, src []byte) {
+	alpha := simd.SplatU32x4(0xff000000)
+	for si := 0; si < len(src); si += 16 {
+		v := simd.LoadU8x16(src[si:])
+		lo, hi := v.WidenLo(), v.WidenHi()
+		a, b, c, d := lo.WidenLo(), lo.WidenHi(), hi.WidenLo(), hi.WidenHi()
+		i := 4 * si
+		(a | a<<8 | a<<16 | alpha).AsU8x16().Store(dst[i:])
+		(b | b<<8 | b<<16 | alpha).AsU8x16().Store(dst[i+16:])
+		(c | c<<8 | c<<16 | alpha).AsU8x16().Store(dst[i+32:])
+		(d | d<<8 | d<<16 | alpha).AsU8x16().Store(dst[i+48:])
+	}
+}
+
+// ---- drawCMYK
+
+// cmykRow does the pixels of one row of drawCMYK: dst and src have four bytes
+// for each.
+func cmykRow(dpix, spix []byte) {
+	if simd.Enabled() && len(dpix) >= 16 {
+		n := len(dpix) &^ 15
+		cmykRowSIMD(dpix[:n], spix[:n])
+		dpix, spix = dpix[n:], spix[n:]
+	}
+	for i := 0; i < len(dpix); i += 4 {
+		s := spix[i : i+4]
+		d := dpix[i : i+4]
+		d[0], d[1], d[2] = color.CMYKToRGB(s[0], s[1], s[2], s[3])
+		d[3] = 255
+	}
+}
+
+// cmykRowGeneric is the loop of drawCMYK of Go's code over one row.
+func cmykRowGeneric(dpix, spix []byte) {
+	for i := 0; i < len(dpix); i += 4 {
+		s := spix[i : i+4]
+		d := dpix[i : i+4]
+		d[0], d[1], d[2] = color.CMYKToRGB(s[0], s[1], s[2], s[3])
+		d[3] = 255
+	}
+}
+
+// cmykPixel is the pixel of RGB of a CMYK pixel s, as color.CMYKToRGB makes it,
+// with the alpha of 255: (0xffff-c*0x101)*(0xffff-k*0x101)/0xffff>>8 is
+// q16((0xff-c)*(0xff-k))>>8.
+func cmykPixel(s simd.U16x8) simd.U16x8 {
+	ff := simd.SplatU16x8(0xff)
+	return rgbLanes().Select(q16((ff-s)*(ff-alpha(s)))>>8, ff)
+}
+
+func cmykRowSIMD(dst, src []byte) {
+	rgb := rgbLanes()
+	ff := simd.SplatU16x8(0xff)
+	k := simd.SplatU16x8(1)
+	for i := 0; i < len(dst); i += 16 {
+		s := simd.LoadU8x16(src[i:])
+		s0, s1 := s.WidenLo(), s.WidenHi()
+		// q16 written out
+		q0, q1 := (ff-s0)*(ff-alpha(s0)), (ff-s1)*(ff-alpha(s1))
+		k0, k1 := (q0+k+(q0>>8))>>8, (q1+k+(q1>>8))>>8
+		r0, r1 := q0-k0<<8+k0, q1-k1<<8+k1
+		p0, p1 := q0+k0+k0+r0>>7, q1+k1+k1+r1>>7
+		rgb.Select(p0>>8, ff).Narrow(rgb.Select(p1>>8, ff)).Store(dst[i:])
+	}
+}
+
+// ---- the fill of a Paletted image by DrawMask
+
+// fillByteRow writes v to every byte of row: the first row of a rectangle of a
+// Paletted image that is filled with one color.
+func fillByteRow(row []byte, v uint8) {
+	if simd.Enabled() && len(row) >= 16 {
+		n := len(row) &^ 15
+		x := simd.SplatU8x16(v)
+		for i := 0; i < n; i += 16 {
+			x.Store(row[i:])
+		}
+		row = row[n:]
+	}
+	for i := range row {
+		row[i] = v
+	}
+}
+
+// fillByteRowGeneric is the loop of DrawMask of Go's code that fills a row of a
+// Paletted image.
+func fillByteRowGeneric(row []byte, colorIndex uint8) {
+	for i := range row {
+		row[i] = colorIndex
+	}
+}

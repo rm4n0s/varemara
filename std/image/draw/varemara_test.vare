@@ -1,0 +1,255 @@
+package draw
+
+import (
+	"image"
+	"image/color"
+	"mem"
+	"sync"
+	"testing"
+	"thread"
+)
+
+// Tests that are written for Varemara: the memory of the drawing, the edges of
+// the bounds, and a Quantizer. Go's tests are in draw_test.vare and
+// clip_test.vare.
+
+// Drawing takes no memory that it does not give back: the colors that At makes
+// for an image of a program, the buffers of the error diffusion and the
+// palette. The test runs every kind of source, mask and destination under the
+// tracking allocator, and counts what is left.
+func TestDrawLeavesNothing(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	a := tr.Allocator()
+	context.allocator = a
+
+	b := image.Rect(0, 0, 24, 12)
+	rgba := image.NewRGBA(b)
+	nrgba := image.NewNRGBA(b)
+	gray := image.NewGray(b)
+	cmyk := image.NewCMYK(b)
+	alpha := image.NewAlpha(b)
+	ycbcr := image.NewYCbCr(b, image.YCbCrSubsampleRatio420)
+	rgba64 := image.NewRGBA64(b)
+	uni := image.NewUniform(color.RGBA{10, 20, 30, 200})
+	slower := convertToSlowerRGBA(rgba)
+	slowest := convertToSlowestRGBA(rgba)
+	pal := make(color.Palette, 4)
+	pal[0], pal[1], pal[2], pal[3] = color.Black, color.White, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}
+	paletted := image.NewPaletted(b, pal)
+	for i := range alpha.Pix {
+		alpha.Pix[i] = byte(i * 7)
+	}
+	base := tr.Live()
+	srcs := []image.Image{rgba, nrgba, gray, cmyk, ycbcr, rgba64, uni, slower, slowest, alpha, paletted}
+	dsts := []Image{rgba, nrgba, paletted, rgba64, slower, slowest}
+	for _, dst := range dsts {
+		for _, src := range srcs {
+			for _, mask := range []image.Image{nil, alpha, slowest, uni} {
+				for _, op := range [...]Op{Over, Src} {
+					DrawMask(dst, b, src, image.Point{}, mask, image.Point{}, op)
+				}
+			}
+			FloydSteinberg.Draw(dst, b, src, image.Point{})
+		}
+	}
+	if tr.Live() != base {
+		t.Errorf("drawing left %d blocks", tr.Live()-base)
+	}
+	if tr.DoubleFrees() != 0 {
+		t.Errorf("%d double frees", tr.DoubleFrees())
+	}
+	for _, m := range [...]interface{ Free() }{rgba, nrgba, gray, cmyk, alpha, ycbcr, rgba64, uni, paletted} {
+		m.Free()
+	}
+	free(slower.Pix)
+	free(slower)
+	free(slowest.Pix)
+	free(slowest)
+	free(pal)
+	if tr.Live() != 0 {
+		t.Errorf("%d blocks left at the end", tr.Live())
+	}
+}
+
+// What is drawn outside the rectangle of the destination, or from outside the
+// source, is clipped: the pixels outside r and the pixels of a SubImage's parent
+// that are outside the sub-image are not written.
+func TestDrawClipsAtTheEdges(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	base := image.NewRGBA(image.Rect(0, 0, 20, 10))
+	for i := range base.Pix {
+		base.Pix[i] = 0x55
+	}
+	src := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for i := range src.Pix {
+		src.Pix[i] = 0xff
+	}
+	sub := base.SubImage(image.Rect(5, 2, 15, 8)).(*image.RGBA)
+	for _, tc := range []struct {
+		name string
+		r    image.Rectangle
+		sp   image.Point
+	}{
+		{"all of it", image.Rect(0, 0, 20, 10), image.Point{}},
+		{"sticks out left and top", image.Rect(-10, -10, 8, 4), image.Pt(10, 10)},
+		{"sticks out right and bottom", image.Rect(12, 5, 40, 40), image.Point{}},
+		{"starts at a negative source point", image.Rect(5, 2, 12, 6), image.Pt(-3, -2)},
+		{"starts at a source point inside", image.Rect(5, 2, 15, 8), image.Pt(2, 1)},
+		{"is empty", image.Rect(7, 4, 7, 4), image.Point{}},
+		{"is inverted", image.Rectangle{Min: image.Pt(9, 5), Max: image.Pt(6, 3)}, image.Point{}},
+		{"is far away", image.Rect(100, 100, 120, 120), image.Point{}},
+		{"has a source point that is far away", image.Rect(5, 2, 15, 8), image.Pt(100, 100)},
+	} {
+		// The pixels that change: r, in the bounds of the destination and, moved to
+		// the source, in the bounds of the source.
+		want := tc.r.Intersect(sub.Bounds()).Intersect(src.Bounds().Add(tc.r.Min.Sub(tc.sp)))
+		for _, op := range [...]Op{Over, Src} {
+			for i := range base.Pix {
+				base.Pix[i] = 0x55
+			}
+			Draw(sub, tc.r, src, tc.sp, op)
+			for y := 0; y < 10; y++ {
+				for x := 0; x < 20; x++ {
+					c := base.RGBAAt(x, y)
+					changed := c != (color.RGBA{0x55, 0x55, 0x55, 0x55})
+					if changed != image.Pt(x, y).In(want) {
+						t.Fatalf("%s, op %d: (%d, %d) changed: %t, want rectangle %v", tc.name, op, x, y, changed, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The fill of a Paletted image with a Uniform one writes whole rows and the
+// pixels at the ends of rows of a rectangle that does not touch the edges.
+func TestFillPalettedEdges(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	pal := color.Palette{color.Black, color.White, color.RGBA{255, 0, 0, 255}}
+	for w := 1; w <= 70; w += 3 {
+		m := image.NewPaletted(image.Rect(0, 0, w+6, 5), pal)
+		r := image.Rect(3, 1, 3+w, 4)
+		Draw(m, r, &image.Uniform{C: color.RGBA{255, 0, 0, 255}}, image.Point{}, Src)
+		for y := 0; y < 5; y++ {
+			for x := 0; x < w+6; x++ {
+				want := uint8(0)
+				if image.Pt(x, y).In(r) {
+					want = 2
+				}
+				if got := m.ColorIndexAt(x, y); got != want {
+					t.Fatalf("width %d: (%d, %d) is %d, want %d", w, x, y, got, want)
+				}
+			}
+		}
+	}
+}
+
+// A Quantizer writes the colors that it makes to the capacity of the palette that
+// it is given, as blocks of the allocator that it is given.
+type twoColors struct{}
+
+func (twoColors) Quantize(p color.Palette, m image.Image, a mem.Allocator = context.allocator) color.Palette {
+	n := len(p)
+	q := p[:n+2]
+	q[n] = color.Copy(color.RGBA{1, 2, 3, 255}, a)
+	q[n+1] = color.Copy(color.RGBA{4, 5, 6, 255}, a)
+	return q
+}
+
+func TestQuantizer(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	a := tr.Allocator()
+	var qz Quantizer = twoColors{}
+	p := make(color.Palette, 1, 5, a)
+	p[0] = color.Copy(color.Black, a)
+	m := image.NewRGBA(image.Rect(0, 0, 2, 2), a)
+	p = qz.Quantize(p, m, a)
+	if len(p) != 3 {
+		t.Fatalf("%d colors", len(p))
+	}
+	pm := image.NewPaletted(m.Bounds(), p, a)
+	Draw(pm, m.Bounds(), m, image.Point{}, Src)
+	pm.Free()
+	m.Free()
+	p.Free(a)
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// Op.Draw is the Draw of the Op; the Drawers Src and Over are Ops.
+func TestOpIsADrawer(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	var d Drawer = Src
+	dst := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	d.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{9, 8, 7, 255}), image.Point{})
+	if c := dst.RGBAAt(3, 3); c != (color.RGBA{9, 8, 7, 255}) {
+		t.Errorf("Src.Draw: %v", c)
+	}
+	d = Over
+	d.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{0, 0, 0, 0}), image.Point{})
+	if c := dst.RGBAAt(3, 3); c != (color.RGBA{9, 8, 7, 255}) {
+		t.Errorf("Over.Draw of a transparent source: %v", c)
+	}
+}
+
+// Threads that draw from one source onto images of their own: the functions
+// share no state (the tables and constants are read-only), so the sources are
+// read at once.
+func TestParallel(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 64, 16))
+	for i := range src.Pix {
+		src.Pix[i] = byte(i * 13)
+	}
+	gray := image.NewGray(image.Rect(0, 0, 64, 16))
+	for i := range gray.Pix {
+		gray.Pix[i] = byte(i * 7)
+	}
+	defer src.Free()
+	defer gray.Free()
+	want := image.NewRGBA(src.Bounds())
+	defer want.Free()
+	DrawMask(want, want.Bounds(), src, image.Point{}, nil, image.Point{}, Over)
+	Draw(want, want.Bounds(), gray, image.Point{}, Over)
+
+	var mu sync.Mutex
+	failures := 0
+	var threads [4]*thread.Thread
+	for i := range threads {
+		th, err := thread.Start(func() cant {
+			for range 50 {
+				dst := image.NewRGBA(src.Bounds())
+				DrawMask(dst, dst.Bounds(), src, image.Point{}, nil, image.Point{}, Over)
+				Draw(dst, dst.Bounds(), gray, image.Point{}, Over)
+				ok := equalBytes(dst.Pix, want.Pix)
+				dst.Free()
+				if !ok {
+					mu.Lock()
+					failures++
+					mu.Unlock()
+				}
+			}
+		})
+		if err != nil {
+			t.Fatal("thread")
+		}
+		threads[i] = th
+	}
+	for _, th := range threads {
+		_ = th.Join()
+	}
+	if failures != 0 {
+		t.Errorf("%d rounds drew something else", failures)
+	}
+}

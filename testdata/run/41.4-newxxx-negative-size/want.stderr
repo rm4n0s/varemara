@@ -1,0 +1,2 @@
+panic: image: NewRGBA Rectangle has huge or negative dimensions
+route: main->NewRGBA->pixelBufferLength

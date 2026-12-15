@@ -1,0 +1,263 @@
+package color
+
+import (
+	"mem"
+	"testing"
+)
+
+// Tests that are written for Varemara: the colors that a model gives are
+// blocks of the allocator that Convert is given, and Free gives them back.
+// Go's tests are in color_test.vare and ycbcr_test.vare.
+
+func tracked() (*mem.Tracking, mem.Allocator) {
+	tr := mem.NewTracking()
+	return tr, tr.Allocator()
+}
+
+var allModels = [...]struct {
+	name  string
+	model Model
+}{
+	{"RGBA", RGBAModel}, {"RGBA64", RGBA64Model}, {"NRGBA", NRGBAModel}, {"NRGBA64", NRGBA64Model},
+	{"Alpha", AlphaModel}, {"Alpha16", Alpha16Model}, {"Gray", GrayModel}, {"Gray16", Gray16Model},
+	{"YCbCr", YCbCrModel}, {"NYCbCrA", NYCbCrAModel}, {"CMYK", CMYKModel},
+}
+
+// A color that a model gives is one block, a pointer to the color of the model's
+// type, also when the color that it is given is of that type already.
+func TestConvertAllocatesOneBlock(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	src := RGBA{200, 100, 50, 255}
+	for _, m := range allModels {
+		c := m.model.Convert(src, a)
+		if tr.Live() != 1 {
+			t.Errorf("%s: %d blocks, want 1", m.name, tr.Live())
+		}
+		c2 := m.model.Convert(c, a)
+		if tr.Live() != 2 {
+			t.Errorf("%s: converting a color of its own type made %d blocks", m.name, tr.Live())
+		}
+		// The color of the type is not changed by the model that has its type.
+		r1, g1, b1, a1 := c.RGBA()
+		r2, g2, b2, a2 := c2.RGBA()
+		if r1 != r2 || g1 != g2 || b1 != b2 || a1 != a2 {
+			t.Errorf("%s: the model changed a color of its own type", m.name)
+		}
+		Free(c, a)
+		Free(c2, a)
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Errorf("%s: %d blocks left, %d double frees", m.name, tr.Live(), tr.DoubleFrees())
+		}
+	}
+}
+
+// ToRGBA and the others give what the model gives, without memory.
+func TestToFunctionsAgreeWithTheModels(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	failing := mem.NewFailing(0)
+	r := uint32(1)
+	next := func() uint32 { r = r*1664525 + 1013904223; return r >> 8 }
+	for i := 0; i < 2000; i++ {
+		var c Color
+		switch i % 4 {
+		case 0:
+			c = RGBA64{uint16(next()), uint16(next()), uint16(next()), uint16(next())}
+		case 1:
+			c = NRGBA{uint8(next()), uint8(next()), uint8(next()), uint8(next())}
+		case 2:
+			c = CMYK{uint8(next()), uint8(next()), uint8(next()), uint8(next())}
+		default:
+			c = YCbCr{uint8(next()), uint8(next()), uint8(next())}
+		}
+		eq := func(name string, got Color, m Model) {
+			want := m.Convert(c, a)
+			gr, gg, gb, ga := got.RGBA()
+			wr, wg, wb, wa := want.RGBA()
+			if gr != wr || gg != wg || gb != wb || ga != wa {
+				t.Fatalf("%s of %v: got %v, want %v", name, c, got, want)
+			}
+		}
+		context.allocator = failing.Allocator() // the To functions take no memory
+		cRGBA, cRGBA64, cNRGBA, cNRGBA64 := ToRGBA(c), ToRGBA64(c), ToNRGBA(c), ToNRGBA64(c)
+		cAlpha, cAlpha16, cGray, cGray16 := ToAlpha(c), ToAlpha16(c), ToGray(c), ToGray16(c)
+		cYCbCr, cNYCbCrA, cCMYK := ToYCbCr(c), ToNYCbCrA(c), ToCMYK(c)
+		context.allocator = a
+		eq("ToRGBA", cRGBA, RGBAModel)
+		eq("ToRGBA64", cRGBA64, RGBA64Model)
+		eq("ToNRGBA", cNRGBA, NRGBAModel)
+		eq("ToNRGBA64", cNRGBA64, NRGBA64Model)
+		eq("ToAlpha", cAlpha, AlphaModel)
+		eq("ToAlpha16", cAlpha16, Alpha16Model)
+		eq("ToGray", cGray, GrayModel)
+		eq("ToGray16", cGray16, Gray16Model)
+		eq("ToYCbCr", cYCbCr, YCbCrModel)
+		eq("ToNYCbCrA", cNYCbCrA, NYCbCrAModel)
+		eq("ToCMYK", cCMYK, CMYKModel)
+	}
+	if failing.Allocations() != 0 {
+		t.Errorf("the To functions made %d allocations", failing.Allocations())
+	}
+}
+
+// A color of its own type is not changed by the model: the precision of a
+// non-premultiplied color is not lost through the premultiplied one.
+func TestModelKeepsAColorOfItsType(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	n := NRGBA{10, 20, 30, 5}
+	if got := ToNRGBA(n); got != n {
+		t.Errorf("ToNRGBA(%v) = %v", n, got)
+	}
+	// ... for the value in an interface, and for the pointer to one.
+	if got := ToNRGBA(&n); got != n {
+		t.Errorf("ToNRGBA(&%v) = %v", n, got)
+	}
+	c := NRGBAModel.Convert(&n, a).(*NRGBA)
+	if *c != n {
+		t.Errorf("NRGBAModel.Convert(&%v) = %v", n, *c)
+	}
+	y := NYCbCrA{YCbCr{1, 2, 3}, 4}
+	if got := ToNYCbCrA(y); got != y {
+		t.Errorf("ToNYCbCrA(%v) = %v", y, got)
+	}
+	if got := ToNYCbCrA(YCbCr{1, 2, 3}); got != (NYCbCrA{YCbCr{1, 2, 3}, 0xff}) {
+		t.Errorf("ToNYCbCrA of a YCbCr = %v", got)
+	}
+}
+
+// Copy makes a block of the type of the color as a pointer; Free gives it back,
+// and does nothing for a color that is a value, for nil and for a color of a type
+// that is not one of the package unless it has a Free.
+func TestCopyAndFree(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	for _, c := range [...]Color{RGBA{1, 2, 3, 4}, RGBA64{1, 2, 3, 4}, NRGBA{1, 2, 3, 4}, NRGBA64{1, 2, 3, 4}, Alpha{1}, Alpha16{1},
+		Gray{1}, Gray16{1}, CMYK{1, 2, 3, 4}, YCbCr{1, 2, 3}, NYCbCrA{YCbCr{1, 2, 3}, 4}} {
+		cp := Copy(c, a)
+		if tr.Live() != 1 {
+			t.Errorf("Copy of %T: %d blocks", c, tr.Live())
+		}
+		r, g, b, al := c.RGBA()
+		cr, cg, cb, ca := cp.RGBA()
+		if r != cr || g != cg || b != cb || al != ca {
+			t.Errorf("Copy of %v is %v", c, cp)
+		}
+		// A copy of a copy is a copy.
+		cp2 := Copy(cp, a)
+		Free(cp, a)
+		Free(cp2, a)
+		if tr.Live() != 0 {
+			t.Errorf("Free of a copy of %T left %d blocks", c, tr.Live())
+		}
+	}
+	if Copy(nil, a) != nil {
+		t.Errorf("Copy(nil) is not nil")
+	}
+	Free(nil, a)
+	Free(RGBA{1, 2, 3, 4}, a) // a value: it lives in the function that made it
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// A color of a type that is not one of the package, with a Free: Free calls it.
+type countedColor struct {
+	r      uint32
+	frees *int
+}
+
+func (c *countedColor) RGBA() (r, g, b, a uint32) { return c.r, 0, 0, 0xffff }
+func (c *countedColor) Free(_ mem.Allocator)      { *c.frees++ }
+
+func TestFreeCallsTheFreeOfAForeignColor(t *testing.T) {
+	n := 0
+	c := countedColor{0x1234, &n}
+	Free(&c, context.allocator)
+	if n != 1 {
+		t.Errorf("Free called Free %d times", n)
+	}
+	// Copy turns a color of another type into an RGBA64.
+	cp := Copy(&c)
+	defer Free(cp)
+	if _, ok := cp.(*RGBA64); !ok {
+		t.Errorf("Copy of a foreign color is a %T", cp)
+	}
+	if r, _, _, _ := cp.RGBA(); r != 0x1234 {
+		t.Errorf("the copy has red %#x", r)
+	}
+}
+
+// ModelFunc makes a model of a function, as a block, which FreeModel gives back.
+// The models of the package are variables and FreeModel does nothing for them.
+func TestModelFunc(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	invert := func(c Color, a mem.Allocator) Color {
+		r, g, b, al := c.RGBA()
+		p := new(RGBA64, a)
+		*p = RGBA64{uint16(^r), uint16(^g), uint16(^b), uint16(al)}
+		return p
+	}
+	m := ModelFunc(invert, a)
+	if tr.Live() != 1 {
+		t.Fatalf("%d blocks for the model", tr.Live())
+	}
+	c := m.Convert(RGBA64{0xffff, 0, 0x00ff, 0xffff}, a)
+	if r, g, b, _ := c.RGBA(); r != 0 || g != 0xffff || b != 0xff00 {
+		t.Errorf("convert gives %#x %#x %#x", r, g, b)
+	}
+	Free(c, a)
+	FreeModel(m, a)
+	FreeModel(RGBAModel, a)
+	FreeModel(Gray16Model, a)
+	FreeModel(nil, a)
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// A palette that a program builds owns its colors; Free gives back the slice and
+// every one of them. Convert gives a copy of the nearest one.
+func TestPaletteFree(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	p := make(Palette, 3, a)
+	p[0] = Copy(RGBA{0, 0, 0, 255}, a)
+	p[1] = Copy(RGBA{255, 255, 255, 255}, a)
+	p[2] = Copy(RGBA{255, 0, 0, 255}, a)
+	if tr.Live() != 4 {
+		t.Fatalf("%d blocks, want 4", tr.Live())
+	}
+	c := p.Convert(RGBA{250, 10, 10, 255}, a)
+	if tr.Live() != 5 {
+		t.Errorf("Convert made %d blocks, want 1", tr.Live()-4)
+	}
+	if r, g, b, _ := c.RGBA(); r != 0xffff || g != 0 || b != 0 {
+		t.Errorf("nearest color is %#x %#x %#x", r, g, b)
+	}
+	if p.Index(RGBA{250, 10, 10, 255}) != 2 || p.Index(RGBA{3, 3, 3, 255}) != 0 {
+		t.Errorf("Index: %d and %d", p.Index(RGBA{250, 10, 10, 255}), p.Index(RGBA{3, 3, 3, 255}))
+	}
+	Free(c, a)
+	p.Free(a)
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+	// An empty palette has no nearest color; Free of nothing is nothing.
+	var empty Palette
+	if c := empty.Convert(RGBA{1, 2, 3, 4}, a); c != nil {
+		t.Errorf("empty palette: Convert gave %v", c)
+	}
+	empty.Free(a)
+	// A palette of values (in interfaces of this function) is freed as a slice.
+	v := make(Palette, 2, a)
+	v[0], v[1] = Black, White
+	v.Free(a)
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}

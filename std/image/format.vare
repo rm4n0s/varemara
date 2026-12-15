@@ -1,0 +1,187 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/image/format.go.
+package image
+
+import (
+	"bufio"
+	"io"
+	"mem"
+	"sync"
+)
+
+// ErrFormat indicates that decoding encountered an unknown format.
+//
+// It is the tag UnknownFormat of [Decode] and of [DecodeConfig]: the message
+// is "image: unknown format".
+
+// A format holds an image format's name, magic header and how to decode it.
+type format struct {
+	name, magic  string
+	decode       func(r io.Reader, a mem.Allocator) Image cant
+	decodeConfig func(r io.Reader) Config cant
+}
+
+// A registry is a list of registered formats, and the list that it replaced.
+type registry struct {
+	list []format
+	prev *registry
+}
+
+// Current is the list of registered formats. It is a variable of the package
+// that is written, under a lock, by RegisterFormat: each registration makes a
+// new list (memory of mem.Heap(), which the tracking allocator of a test does
+// not see) and puts it in place of the old one, which stays where it is, since a
+// thread that is in Decode may be reading it: as Go keeps it in an atomic.Value
+// that nobody writes to in place. Nothing gives a list back: a format is
+// registered for as long as the program runs, the lists that were replaced are
+// as many as the formats are, and each is held by the one that replaced it
+// (prev), so that they are all reachable until the program ends.
+var (
+	formatsMu sync.Mutex
+	current   *registry
+)
+
+// RegisterFormat registers an image format for use by [Decode].
+// Name is the name of the format, like "jpeg" or "png".
+// Magic is the magic prefix that identifies the format's encoding. The magic
+// string can contain "?" wildcards that each match any one byte.
+// [Decode] is the function that decodes the encoded image.
+// [DecodeConfig] is the function that decodes just its configuration.
+//
+// The name and the magic are not copied: they must live as long as the program
+// does (a constant does). The function Decode is given the allocator of the image
+// that it returns.
+func RegisterFormat(name, magic string, decode func(r io.Reader, a mem.Allocator) Image cant, decodeConfig func(r io.Reader) Config cant) {
+	formatsMu.Lock()
+	var old []format
+	if current != nil {
+		old = current.list
+	}
+	r := new(registry, mem.Heap())
+	r.list = make([]format, len(old)+1, mem.Heap())
+	copy(r.list, old)
+	r.list[len(old)] = format{name, magic, decode, decodeConfig}
+	r.prev = current
+	current = r
+	formatsMu.Unlock()
+}
+
+// A reader is an io.Reader that can also peek ahead.
+type reader interface {
+	io.Reader
+	Peek(n int) []byte cant
+}
+
+// match reports whether magic matches b. Magic may contain "?" wildcards.
+func match(magic string, b []byte) bool {
+	if len(magic) != len(b) {
+		return false
+	}
+	for i, c := range b {
+		if magic[i] != c && magic[i] != '?' {
+			return false
+		}
+	}
+	return true
+}
+
+// sniff determines the format of r's data.
+func sniff(r reader) format {
+	formatsMu.Lock()
+	var list []format
+	if current != nil {
+		list = current.list
+	}
+	formatsMu.Unlock()
+	for _, f := range list {
+		b, err := r.Peek(len(f.magic))
+		if err == nil && match(f.magic, b) {
+			return f
+		}
+	}
+	return format{}
+}
+
+// Decode decodes an image that has been encoded in a registered format.
+// The string returned is the format name used during format registration.
+// Format registration is typically done by an init function in the codec-
+// specific package.
+//
+// Decoding may allocate memory proportional to the width and height in the
+// image header before all pixel data is consumed or validated. When
+// decoding untrusted input, call [DecodeConfig] first to inspect dimensions
+// and reject images that would exceed resource limits; see the "Security
+// Considerations" section in the [image] package documentation.
+//
+// Allocates: the image is memory of a (what the decoder of the format makes,
+// usually one of the New functions of this package), which the caller gives back
+// with its Free method. A format that is not registered is the failure
+// UnknownFormat; every other failure is the decoder's own.
+func Decode(r io.Reader, a mem.Allocator = context.allocator) (Image, string) cant UnknownFormat {
+	// The buffered reader of r when r cannot peek ahead: a variable of this
+	// function, which lives as long as the decoder runs.
+	var br bufio.Reader
+	var rr reader
+	owned := false
+	if x, ok := r.(reader); ok {
+		rr = x
+	} else {
+		br = bufio.NewReader(r, a)
+		rr = &br
+		owned = true
+	}
+	// defer runs at the end of its block (SPEC §11.2): the buffer is given back
+	// when the function ends, by a deferred call that is in the block of the function.
+	defer func() {
+		if owned {
+			br.Free()
+		}
+	}()
+	f := sniff(rr)
+	if f.decode == nil {
+		fail UnknownFormat("image: unknown format")
+	}
+	m := try f.decode(rr, a)
+	return m, f.name
+}
+
+// DecodeConfig decodes the color model and dimensions of an image that has
+// been encoded in a registered format. The string returned is the format name
+// used during format registration. Format registration is typically done by
+// an init function in the codec-specific package.
+//
+// DecodeConfig reads only format headers and does not allocate a full-size
+// pixel buffer, so it can be used to check dimensions before calling [Decode].
+//
+// Allocates: the color model of the configuration is a pointer that lives as
+// long as the program does (a model of the package color) or as long as
+// the decoder says; a format that is not registered is the failure
+// UnknownFormat.
+func DecodeConfig(r io.Reader, a mem.Allocator = context.allocator) (Config, string) cant UnknownFormat {
+	var br bufio.Reader
+	var rr reader
+	owned := false
+	if x, ok := r.(reader); ok {
+		rr = x
+	} else {
+		br = bufio.NewReader(r, a)
+		rr = &br
+		owned = true
+	}
+	// defer runs at the end of its block (SPEC §11.2): the buffer is given back
+	// when the function ends, by a deferred call that is in the block of the function.
+	defer func() {
+		if owned {
+			br.Free()
+		}
+	}()
+	f := sniff(rr)
+	if f.decodeConfig == nil {
+		fail UnknownFormat("image: unknown format")
+	}
+	c := try f.decodeConfig(rr)
+	return c, f.name
+}

@@ -1,0 +1,455 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/image/image_test.go.
+
+package image
+
+import (
+	"image/color"
+	"image/color/palette"
+	"mem"
+	"testing"
+)
+
+// image is the interface of the images that these tests make. Every one of
+// them has Free, which gives back what New made. Colors that a test reads are
+// memory of context.temp, which is emptied after the test.
+type image interface {
+	Image
+	Opaque() bool
+	Set(x, y int, c color.Color)
+	SubImage(r Rectangle, a mem.Allocator = context.allocator) Image
+	Free()
+}
+
+func cmp(cm color.Model, c0, c1 color.Color) bool {
+	r0, g0, b0, a0 := cm.Convert(c0, context.temp).RGBA()
+	r1, g1, b1, a1 := cm.Convert(c1, context.temp).RGBA()
+	return r0 == r1 && g0 == g1 && b0 == b1 && a0 == a1
+}
+
+// The palette of the paletted image: the two uniform images of the package.
+func testPalette(a mem.Allocator) color.Palette {
+	p := make(color.Palette, 2, a)
+	p[0] = Transparent
+	p[1] = Opaque
+	return p
+}
+
+var testImages = []struct {
+	name  string
+	image func() image
+}{
+	{"rgba", func() image { return NewRGBA(Rect(0, 0, 10, 10)) }},
+	{"rgba64", func() image { return NewRGBA64(Rect(0, 0, 10, 10)) }},
+	{"nrgba", func() image { return NewNRGBA(Rect(0, 0, 10, 10)) }},
+	{"nrgba64", func() image { return NewNRGBA64(Rect(0, 0, 10, 10)) }},
+	{"alpha", func() image { return NewAlpha(Rect(0, 0, 10, 10)) }},
+	{"alpha16", func() image { return NewAlpha16(Rect(0, 0, 10, 10)) }},
+	{"gray", func() image { return NewGray(Rect(0, 0, 10, 10)) }},
+	{"gray16", func() image { return NewGray16(Rect(0, 0, 10, 10)) }},
+	{"paletted", func() image {
+		return NewPaletted(Rect(0, 0, 10, 10), testPalette(context.allocator))
+	}},
+}
+
+func TestImage(t *testing.T) {
+	for _, tc := range testImages {
+		m := tc.image()
+		// defer runs at the end of its block (SPEC §11.2): the palette is freed
+		// at the end of the iteration, and not at the end of an if.
+		var pal color.Palette
+		if p, ok := m.(*Paletted); ok {
+			pal = p.Palette
+		}
+		defer free(pal)
+		defer m.Free()
+		if !Rect(0, 0, 10, 10).Eq(m.Bounds()) {
+			t.Errorf("%T: want bounds %v, got %v", m, Rect(0, 0, 10, 10), m.Bounds())
+			continue
+		}
+		if !cmp(m.ColorModel(), Transparent, m.At(6, 3, context.temp)) {
+			t.Errorf("%T: at (6, 3), want a zero color, got %v", m, m.At(6, 3, context.temp))
+			continue
+		}
+		m.Set(6, 3, Opaque)
+		if !cmp(m.ColorModel(), Opaque, m.At(6, 3, context.temp)) {
+			t.Errorf("%T: at (6, 3), want a non-zero color, got %v", m, m.At(6, 3, context.temp))
+			continue
+		}
+		if !m.SubImage(Rect(6, 3, 7, 4), context.temp).(image).Opaque() {
+			t.Errorf("%T: at (6, 3) was not opaque", m)
+			continue
+		}
+		m = m.SubImage(Rect(3, 2, 9, 8), context.temp).(image)
+		if !Rect(3, 2, 9, 8).Eq(m.Bounds()) {
+			t.Errorf("%T: sub-image want bounds %v, got %v", m, Rect(3, 2, 9, 8), m.Bounds())
+			continue
+		}
+		if !cmp(m.ColorModel(), Opaque, m.At(6, 3, context.temp)) {
+			t.Errorf("%T: sub-image at (6, 3), want a non-zero color, got %v", m, m.At(6, 3, context.temp))
+			continue
+		}
+		if !cmp(m.ColorModel(), Transparent, m.At(3, 3, context.temp)) {
+			t.Errorf("%T: sub-image at (3, 3), want a zero color, got %v", m, m.At(3, 3, context.temp))
+			continue
+		}
+		m.Set(3, 3, Opaque)
+		if !cmp(m.ColorModel(), Opaque, m.At(3, 3, context.temp)) {
+			t.Errorf("%T: sub-image at (3, 3), want a non-zero color, got %v", m, m.At(3, 3, context.temp))
+			continue
+		}
+		// Test that taking an empty sub-image starting at a corner does not panic.
+		m.SubImage(Rect(0, 0, 0, 0), context.temp)
+		m.SubImage(Rect(10, 0, 10, 0), context.temp)
+		m.SubImage(Rect(0, 10, 0, 10), context.temp)
+		m.SubImage(Rect(10, 10, 10, 10), context.temp)
+	}
+}
+
+// TestNewXxxBadRectangle in Go calls each of the functions New... with a
+// rectangle that is too large and one that has a negative size, and expects a
+// panic. A panic ends a program here (there is no recover): the cases that must
+// not panic are this test, and the ones that do are the programs
+// testdata/run/41.4-newxxx-*.
+func TestNewXxxBadRectangle(t *testing.T) {
+	testCases := []struct {
+		name string
+		f    func(r Rectangle)
+	}{
+		{"RGBA", func(r Rectangle) { NewRGBA(r).Free() }},
+		{"RGBA64", func(r Rectangle) { NewRGBA64(r).Free() }},
+		{"NRGBA", func(r Rectangle) { NewNRGBA(r).Free() }},
+		{"NRGBA64", func(r Rectangle) { NewNRGBA64(r).Free() }},
+		{"Alpha", func(r Rectangle) { NewAlpha(r).Free() }},
+		{"Alpha16", func(r Rectangle) { NewAlpha16(r).Free() }},
+		{"Gray", func(r Rectangle) { NewGray(r).Free() }},
+		{"Gray16", func(r Rectangle) { NewGray16(r).Free() }},
+		{"CMYK", func(r Rectangle) { NewCMYK(r).Free() }},
+		{"Paletted", func(r Rectangle) { NewPaletted(r, nil).Free() }},
+		{"YCbCr", func(r Rectangle) { NewYCbCr(r, YCbCrSubsampleRatio422).Free() }},
+		{"NYCbCrA", func(r Rectangle) { NewNYCbCrA(r, YCbCrSubsampleRatio444).Free() }},
+	}
+	for _, tc := range testCases {
+		// Calling New...(r) with a width and height that are not negative
+		// works. (The calls with a negative one are the programs.)
+		tc.f(Rectangle{Min: Point{15, 28}, Max: Point{16, 29}})
+		// An empty rectangle has no pixels and works too.
+		tc.f(Rectangle{Min: Point{15, 28}, Max: Point{15, 28}})
+	}
+}
+
+func Test16BitsPerColorChannel(t *testing.T) {
+	testColorModel := []color.Model{
+		color.RGBA64Model,
+		color.NRGBA64Model,
+		color.Alpha16Model,
+		color.Gray16Model,
+	}
+	for _, cm := range testColorModel {
+		c := cm.Convert(color.RGBA64{0x1234, 0x1234, 0x1234, 0x1234}, context.temp) // Premultiplied alpha.
+		r, _, _, _ := c.RGBA()
+		if r != 0x1234 {
+			t.Errorf("%T: want red value 0x%04x got 0x%04x", c, 0x1234, r)
+			continue
+		}
+	}
+	testImage := []image{
+		NewRGBA64(Rect(0, 0, 10, 10)),
+		NewNRGBA64(Rect(0, 0, 10, 10)),
+		NewAlpha16(Rect(0, 0, 10, 10)),
+		NewGray16(Rect(0, 0, 10, 10)),
+	}
+	for _, m := range testImage {
+		defer m.Free()
+		m.Set(1, 2, color.NRGBA64{0xffff, 0xffff, 0xffff, 0x1357}) // Non-premultiplied alpha.
+		r, _, _, _ := m.At(1, 2, context.temp).RGBA()
+		if r != 0x1357 {
+			t.Errorf("%T: want red value 0x%04x got 0x%04x", m, 0x1357, r)
+			continue
+		}
+	}
+}
+
+func TestRGBA64Image(t *testing.T) {
+
+	r := Rect(0, 0, 3, 2)
+	testCases := []Image{
+		NewAlpha(r),
+		NewAlpha16(r),
+		NewCMYK(r),
+		NewGray(r),
+		NewGray16(r),
+		NewNRGBA(r),
+		NewNRGBA64(r),
+		NewNYCbCrA(r, YCbCrSubsampleRatio444),
+		NewPaletted(r, palette.Plan9),
+		NewRGBA(r),
+		NewRGBA64(r),
+		NewUniform(color.RGBA64{}),
+		NewYCbCr(r, YCbCrSubsampleRatio444),
+		r,
+	}
+	for _, tc := range testCases {
+		checkRGBA64Image(t, tc)
+		if f, ok := tc.(interface{ Free() }); ok {
+			f.Free()
+		}
+	}
+}
+
+// checkRGBA64Image is the body of the loop of TestRGBA64Image.
+func checkRGBA64Image(t *testing.T, tc Image) {
+	// memset sets every element of s to v.
+	memset := func(s []byte, v byte) {
+		for i := range s {
+			s[i] = v
+		}
+	}
+	switch tc := tc.(type) {
+	// Most of the concrete image types in the testCases implement the
+	// draw.RGBA64Image interface: they have a SetRGBA64 method. We use an
+	// interface literal here, instead of importing "image/draw", to avoid
+	// an import cycle.
+	//
+	// The YCbCr and NYCbCrA types are special-cased. Chroma subsampling
+	// means that setting one pixel can modify neighboring pixels. They
+	// don't have Set or SetRGBA64 methods because that side effect could
+	// be surprising. Here, we just memset the channel buffers instead.
+	//
+	// The Uniform and Rectangle types are also special-cased, as they
+	// don't have a Set or SetRGBA64 method.
+	case interface {
+		SetRGBA64(x, y int, c color.RGBA64)
+	}:
+		tc.SetRGBA64(1, 1, color.RGBA64{0x7FFF, 0x3FFF, 0x0000, 0x7FFF})
+
+	case *NYCbCrA:
+		memset(tc.YCbCr.Y, 0x77)
+		memset(tc.YCbCr.Cb, 0x88)
+		memset(tc.YCbCr.Cr, 0x99)
+		memset(tc.A, 0xAA)
+
+	case *Uniform:
+		color.Free(tc.C)
+		tc.C = color.RGBA64{0x7FFF, 0x3FFF, 0x0000, 0x7FFF}
+
+	case *YCbCr:
+		memset(tc.Y, 0x77)
+		memset(tc.Cb, 0x88)
+		memset(tc.Cr, 0x99)
+
+	case Rectangle:
+		// No-op. Rectangle pixels' colors are immutable. They're always
+		// color.Opaque.
+
+	default:
+		t.Errorf("could not initialize pixels for %T", tc)
+		return
+	}
+
+	// Check that RGBA64At(x, y) is equivalent to At(x, y).RGBA().
+	rgba64Image, ok := tc.(RGBA64Image)
+	if !ok {
+		t.Errorf("%T is not an RGBA64Image", tc)
+		return
+	}
+	got := rgba64Image.RGBA64At(1, 1)
+	wantR, wantG, wantB, wantA := tc.At(1, 1, context.temp).RGBA()
+	if (uint32(got.R) != wantR) || (uint32(got.G) != wantG) ||
+		(uint32(got.B) != wantB) || (uint32(got.A) != wantA) {
+		t.Errorf("%T:\ngot  (0x%04X, 0x%04X, 0x%04X, 0x%04X)\n"+
+			"want (0x%04X, 0x%04X, 0x%04X, 0x%04X)", tc,
+			got.R, got.G, got.B, got.A,
+			wantR, wantG, wantB, wantA)
+		return
+	}
+}
+
+func BenchmarkAt(b *testing.B) {
+	for _, tc := range testImages {
+		b.Run(tc.name, func(b *testing.B) {
+			m := tc.image()
+			defer m.Free()
+			a := mem.NewArena(4 * mem.KB)
+			defer a.Destroy()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				m.At(4, 5, a.Allocator())
+				if i%64 == 63 {
+					a.Reset()
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkSet(b *testing.B) {
+	c := color.Gray{0xff}
+	for _, tc := range testImages {
+		b.Run(tc.name, func(b *testing.B) {
+			m := tc.image()
+			defer m.Free()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				m.Set(4, 5, c)
+			}
+		})
+	}
+}
+
+func BenchmarkRGBAAt(b *testing.B) {
+	m := NewRGBA(Rect(0, 0, 10, 10))
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.RGBAAt(4, 5)
+	}
+}
+
+func BenchmarkRGBASetRGBA(b *testing.B) {
+	m := NewRGBA(Rect(0, 0, 10, 10))
+	c := color.RGBA{0xff, 0xff, 0xff, 0x13}
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.SetRGBA(4, 5, c)
+	}
+}
+
+func BenchmarkRGBA64At(b *testing.B) {
+	m := NewRGBA64(Rect(0, 0, 10, 10))
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.RGBA64At(4, 5)
+	}
+}
+
+func BenchmarkRGBA64SetRGBA64(b *testing.B) {
+	m := NewRGBA64(Rect(0, 0, 10, 10))
+	c := color.RGBA64{0xffff, 0xffff, 0xffff, 0x1357}
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.SetRGBA64(4, 5, c)
+	}
+}
+
+func BenchmarkNRGBAAt(b *testing.B) {
+	m := NewNRGBA(Rect(0, 0, 10, 10))
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.NRGBAAt(4, 5)
+	}
+}
+
+func BenchmarkNRGBASetNRGBA(b *testing.B) {
+	m := NewNRGBA(Rect(0, 0, 10, 10))
+	c := color.NRGBA{0xff, 0xff, 0xff, 0x13}
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.SetNRGBA(4, 5, c)
+	}
+}
+
+func BenchmarkNRGBA64At(b *testing.B) {
+	m := NewNRGBA64(Rect(0, 0, 10, 10))
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.NRGBA64At(4, 5)
+	}
+}
+
+func BenchmarkNRGBA64SetNRGBA64(b *testing.B) {
+	m := NewNRGBA64(Rect(0, 0, 10, 10))
+	c := color.NRGBA64{0xffff, 0xffff, 0xffff, 0x1357}
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.SetNRGBA64(4, 5, c)
+	}
+}
+
+func BenchmarkAlphaAt(b *testing.B) {
+	m := NewAlpha(Rect(0, 0, 10, 10))
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.AlphaAt(4, 5)
+	}
+}
+
+func BenchmarkAlphaSetAlpha(b *testing.B) {
+	m := NewAlpha(Rect(0, 0, 10, 10))
+	c := color.Alpha{0x13}
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.SetAlpha(4, 5, c)
+	}
+}
+
+func BenchmarkAlpha16At(b *testing.B) {
+	m := NewAlpha16(Rect(0, 0, 10, 10))
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.Alpha16At(4, 5)
+	}
+}
+
+func BenchmarkAlphaSetAlpha16(b *testing.B) {
+	m := NewAlpha16(Rect(0, 0, 10, 10))
+	c := color.Alpha16{0x13}
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.SetAlpha16(4, 5, c)
+	}
+}
+
+func BenchmarkGrayAt(b *testing.B) {
+	m := NewGray(Rect(0, 0, 10, 10))
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.GrayAt(4, 5)
+	}
+}
+
+func BenchmarkGraySetGray(b *testing.B) {
+	m := NewGray(Rect(0, 0, 10, 10))
+	c := color.Gray{0x13}
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.SetGray(4, 5, c)
+	}
+}
+
+func BenchmarkGray16At(b *testing.B) {
+	m := NewGray16(Rect(0, 0, 10, 10))
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.Gray16At(4, 5)
+	}
+}
+
+func BenchmarkGraySetGray16(b *testing.B) {
+	m := NewGray16(Rect(0, 0, 10, 10))
+	c := color.Gray16{0x13}
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		m.SetGray16(4, 5, c)
+	}
+}

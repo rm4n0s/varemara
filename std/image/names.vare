@@ -1,0 +1,108 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/image/names.go.
+
+package image
+
+import (
+	"image/color"
+	"mem"
+)
+
+//
+// The four images are pointers to variables of the package: they live as long
+// as the program, and their Free does nothing.
+var (
+	// Black is an opaque black uniform image.
+	Black = &uniformBlack
+	// White is an opaque white uniform image.
+	White = &uniformWhite
+	// Transparent is a fully transparent uniform image.
+	Transparent = &uniformTransparent
+	// Opaque is a fully opaque uniform image.
+	Opaque = &uniformOpaque
+)
+
+var (
+	uniformBlack       = Uniform{C: color.Black}
+	uniformWhite       = Uniform{C: color.White}
+	uniformTransparent = Uniform{C: color.Transparent}
+	uniformOpaque      = Uniform{C: color.Opaque}
+)
+
+// Uniform is an infinite-sized [Image] of uniform color.
+// It implements the [color.Color], [color.Model], and [Image] interfaces.
+//
+// A Uniform that a program writes as a literal holds the color that it is
+// given and owns nothing; one that [NewUniform] made owns a copy of its color
+// and is given back with Free.
+type Uniform struct {
+	C color.Color
+
+	// a is the allocator of the Uniform that NewUniform made, which owns it
+	// and its color. It is nil for any other.
+	a mem.Allocator
+}
+
+func (c *Uniform) RGBA() (r, g, b, a uint32) {
+	return c.C.RGBA()
+}
+
+func (c *Uniform) ColorModel() color.Model {
+	return c
+}
+
+// Convert returns a copy of the color of the image, whatever it is given.
+//
+// Allocates: the copy is one block of a, which the caller frees with
+// [color.Free].
+func (c *Uniform) Convert(_ color.Color, a mem.Allocator = context.allocator) color.Color {
+	return color.Copy(c.C, a)
+}
+
+func (c *Uniform) Bounds() Rectangle { return Rectangle{Point{-1e9, -1e9}, Point{1e9, 1e9}} }
+
+// At returns a copy of the color of the image.
+//
+// Allocates: the copy is one block of a, which the caller frees with
+// [color.Free].
+func (c *Uniform) At(x, y int, a mem.Allocator = context.allocator) color.Color {
+	return color.Copy(c.C, a)
+}
+
+func (c *Uniform) RGBA64At(x, y int) color.RGBA64 {
+	r, g, b, a := c.C.RGBA()
+	return color.RGBA64{uint16(r), uint16(g), uint16(b), uint16(a)}
+}
+
+// Opaque scans the entire image and reports whether it is fully opaque.
+func (c *Uniform) Opaque() bool {
+	_, _, _, a := c.C.RGBA()
+	return a == 0xffff
+}
+
+// NewUniform returns a new [Uniform] image of the given color.
+//
+// Allocates: the image and a copy of c (an interface that is a value points
+// into the function that made it, SPEC §5.1), two blocks of a. [Uniform.Free]
+// gives both back.
+func NewUniform(c color.Color, a mem.Allocator = context.allocator) *Uniform {
+	u := new(Uniform, a)
+	u.C = color.Copy(c, a)
+	u.a = a
+	return u
+}
+
+// Free gives back the image and its color, which NewUniform made. It does
+// nothing for a Uniform that was written as a literal and for the images of the
+// package ([Black], [White], [Transparent] and [Opaque]).
+func (c *Uniform) Free() {
+	if c.a == nil {
+		return
+	}
+	a := c.a
+	color.Free(c.C, a)
+	free(c, a)
+}

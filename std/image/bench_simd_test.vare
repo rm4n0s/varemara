@@ -1,0 +1,38 @@
+package image
+
+import "testing"
+
+// Each scan with vectors against its loop, on rows of 8, 64, 1024 and 65536
+// bytes that are all opaque, so that the whole of the row is read: the pairs
+// BenchmarkX/n and BenchmarkXGeneric/n that scripts/bench-simd.sh reads.
+
+var benchSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+var benchSink bool
+
+func benchRow(b *testing.B, f func(s []byte) bool) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range p {
+				p[i] = 0xff
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				benchSink = f(p)
+			}
+		})
+	}
+}
+
+func BenchmarkOpaqueRow4(b *testing.B)        { benchRow(b, opaqueRow4) }
+func BenchmarkOpaqueRow4Generic(b *testing.B) { benchRow(b, opaqueRow4Generic) }
+func BenchmarkOpaqueRow8(b *testing.B)        { benchRow(b, opaqueRow8) }
+func BenchmarkOpaqueRow8Generic(b *testing.B) { benchRow(b, opaqueRow8Generic) }
+func BenchmarkOpaqueRow1(b *testing.B)        { benchRow(b, opaqueRow1) }
+func BenchmarkOpaqueRow1Generic(b *testing.B) { benchRow(b, opaqueRow1Generic) }

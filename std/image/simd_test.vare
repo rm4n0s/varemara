@@ -1,0 +1,187 @@
+package image
+
+import (
+	"mem"
+	"testing"
+	"testing/simdtest"
+)
+
+// The scans of image_simd.vare against the loops of Go's code (SPEC §17.4).
+// The vectors are compared also where the program would not use them: with
+// -no-simd they are loops and the test compares the loop with itself.
+
+// rng is a generator of numbers for the tests (SplitMix64).
+type rng uint64
+
+func (r *rng) next() uint64 {
+	*r += 0x9e3779b97f4a7c15
+	z := uint64(*r)
+	z = (z ^ z>>30) * 0xbf58476d1ce4e5b9
+	z = (z ^ z>>27) * 0x94d049bb133111eb
+	return z ^ z>>31
+}
+
+// opaqueBytes returns n bytes that are all 0xff but where the pattern is
+// zero: a row whose alpha bytes are all 0xff and whose other bytes are not.
+func opaqueBytes(r *rng, n, period, alpha0 int) []byte {
+	p := make([]byte, n)
+	for i := range p {
+		p[i] = 0xff
+		if i%period < alpha0 {
+			p[i] = byte(r.next())
+		}
+	}
+	return p
+}
+
+func checkRows(t *testing.T, name string, period, alpha0 int, fast, slow func(s []byte) bool) {
+	r := rng(1)
+	for n := 0; n <= 520; n += period {
+		p := opaqueBytes(&r, n, period, alpha0)
+		if fast(p) != slow(p) || !fast(p) {
+			t.Fatalf("%s of %d bytes that are opaque: %t, the loop %t", name, n, fast(p), slow(p))
+		}
+		// Every byte of the row that is an alpha byte, set to something else, one
+		// at a time.
+		for i := 0; i < n; i++ {
+			for _, v := range [...]byte{0, 0xfe, 0x7f} {
+				old := p[i]
+				p[i] = v
+				if fast(p) != slow(p) {
+					t.Fatalf("%s of %d bytes with byte %d set to %d: %t, the loop %t", name, n, i, v, fast(p), slow(p))
+				}
+				p[i] = old
+			}
+		}
+		free(p)
+	}
+}
+
+func TestOpaqueRow4(t *testing.T) {
+	checkRows(t, "opaqueRow4", 4, 3, opaqueRow4, opaqueRow4Generic)
+}
+
+func TestOpaqueRow8(t *testing.T) {
+	checkRows(t, "opaqueRow8", 8, 6, opaqueRow8, opaqueRow8Generic)
+}
+
+func TestOpaqueRow1(t *testing.T) {
+	checkRows(t, "opaqueRow1", 1, 0, opaqueRow1, opaqueRow1Generic)
+}
+
+// Opaque of each type that has vectors, on images of several sizes, with a stride
+// that is larger than the row (sub-images): what is in the padding does not count.
+func TestOpaqueAgainstGeneric(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	r := rng(2)
+	for _, w := range [...]int{0, 1, 3, 4, 7, 8, 9, 15, 16, 17, 31, 33, 64, 100} {
+		for _, h := range [...]int{0, 1, 2, 5} {
+			rect := Rect(0, 0, w, h)
+			a := NewRGBA(rect)
+			b := NewNRGBA(rect)
+			c := NewRGBA64(rect)
+			d := NewNRGBA64(rect)
+			e := NewAlpha(rect)
+			f := NewAlpha16(rect)
+			for _, pix := range [...][]byte{a.Pix, b.Pix, c.Pix, d.Pix, e.Pix, f.Pix} {
+				for i := range pix {
+					pix[i] = 0xff
+				}
+			}
+			check := func(what string) {
+				if a.Opaque() != a.opaqueGeneric() || b.Opaque() != b.opaqueGeneric() ||
+					c.Opaque() != c.opaqueGeneric() || d.Opaque() != d.opaqueGeneric() ||
+					e.Opaque() != e.opaqueGeneric() || f.Opaque() != f.opaqueGeneric() {
+					t.Fatalf("%dx%d, %s: Opaque differs from the loop: rgba %t/%t nrgba %t/%t rgba64 %t/%t nrgba64 %t/%t alpha %t/%t alpha16 %t/%t",
+						w, h, what, a.Opaque(), a.opaqueGeneric(), b.Opaque(), b.opaqueGeneric(), c.Opaque(), c.opaqueGeneric(),
+						d.Opaque(), d.opaqueGeneric(), e.Opaque(), e.opaqueGeneric(), f.Opaque(), f.opaqueGeneric())
+				}
+			}
+			check("opaque")
+			// One byte at a time becomes not opaque.
+			for i := range a.Pix {
+				old := a.Pix[i]
+				a.Pix[i] = byte(r.next()) &^ 0x80
+				check("rgba byte")
+				a.Pix[i] = old
+			}
+			for i := range c.Pix {
+				old := c.Pix[i]
+				c.Pix[i] = byte(r.next()) &^ 0x80
+				check("rgba64 byte")
+				c.Pix[i] = old
+			}
+			for i := range e.Pix {
+				old := e.Pix[i]
+				e.Pix[i] = 0x7f
+				check("alpha byte")
+				e.Pix[i] = old
+			}
+		}
+	}
+	// A sub-image has a stride that is longer than its row: the pixels at the
+	// end of each row that are not its own do not count.
+	m := NewRGBA(Rect(0, 0, 40, 6))
+	for i := range m.Pix {
+		m.Pix[i] = 0xff
+	}
+	for y := 0; y < 6; y++ {
+		for x := 20; x < 40; x++ {
+			m.Pix[m.PixOffset(x, y)+3] = 0
+		}
+	}
+	sub := m.SubImage(Rect(0, 0, 20, 6)).(*RGBA)
+	if !sub.Opaque() || !sub.opaqueGeneric() {
+		t.Errorf("a sub-image whose padding is transparent is opaque")
+	}
+	sub = m.SubImage(Rect(10, 1, 30, 5)).(*RGBA)
+	if sub.Opaque() || sub.opaqueGeneric() {
+		t.Errorf("a sub-image that has transparent pixels is opaque")
+	}
+}
+
+func TestNYCbCrAOpaqueAgainstGeneric(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	for _, w := range [...]int{0, 1, 5, 16, 31, 32, 33, 64, 100} {
+		for _, h := range [...]int{0, 1, 3} {
+			p := NewNYCbCrA(Rect(0, 0, w, h), YCbCrSubsampleRatio444)
+			for i := range p.A {
+				p.A[i] = 0xff
+			}
+			if p.Opaque() != p.opaqueGeneric() || !p.Opaque() {
+				t.Fatalf("%dx%d, opaque: %t, the loop %t", w, h, p.Opaque(), p.opaqueGeneric())
+			}
+			// Every pixel of the alpha plane, one at a time, becomes not opaque.
+			for y := 0; y < h; y++ {
+				for x := 0; x < w; x++ {
+					i := y*p.AStride + x
+					p.A[i] = 0xfe
+					if p.Opaque() != p.opaqueGeneric() || p.Opaque() {
+						t.Fatalf("%dx%d, alpha at (%d,%d) is 0xfe: %t, the loop %t", w, h, x, y, p.Opaque(), p.opaqueGeneric())
+					}
+					p.A[i] = 0xff
+				}
+			}
+		}
+	}
+}
+
+// The same, with the lengths, the offsets and the contents of testing/simdtest
+// (and, under the address sanitizer, the reads behind the end of the data).
+func TestOpaqueRowsPair(t *testing.T) {
+	one := func(b bool) uint64 {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	simdtest.Pair(t, func(d []byte) uint64 { return one(opaqueRow4(d[:len(d)&^3])) }, func(d []byte) uint64 { return one(opaqueRow4Generic(d[:len(d)&^3])) })
+	simdtest.Pair(t, func(d []byte) uint64 { return one(opaqueRow8(d[:len(d)&^7])) }, func(d []byte) uint64 { return one(opaqueRow8Generic(d[:len(d)&^7])) })
+	simdtest.Pair(t, func(d []byte) uint64 { return one(opaqueRow1(d)) }, func(d []byte) uint64 { return one(opaqueRow1Generic(d)) })
+}

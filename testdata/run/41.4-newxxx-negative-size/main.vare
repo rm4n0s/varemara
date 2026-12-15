@@ -1,0 +1,25 @@
+// image.NewRGBA panics for a rectangle with a negative width, as Go's
+// TestNewXxxBadRectangle expects of every New function: the check is one
+// function, pixelBufferLength, which the ten New functions of the pixels share.
+// A panic ends a program here (SPEC §7): this program ends with the message of
+// the panic and the exit code 2, after the lines of the sizes that are legal.
+package main
+
+import "image"
+
+// width gives a number through a call, so that the compiler does not know it.
+func width(n int) int {
+	return n
+}
+
+func main() {
+	a := image.NewRGBA(image.Rect(15, 28, 15+width(1), 29))
+	println("one pixel:", len(a.Pix))
+	a.Free()
+	b := image.NewRGBA(image.Rect(15, 28, 15, 28))
+	println("no pixels:", len(b.Pix))
+	b.Free()
+
+	c := image.NewRGBA(image.Rectangle{Min: image.Pt(15, 28), Max: image.Pt(15+width(-1), 29)})
+	println("a negative width did not panic:", len(c.Pix))
+}

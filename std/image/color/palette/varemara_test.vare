@@ -1,0 +1,73 @@
+package palette
+
+import (
+	"image/color"
+	"testing"
+)
+
+// Tests that are written for Varemara: Go's package has none. The palettes
+// are data that the program carries; a program never frees them.
+
+func TestSizes(t *testing.T) {
+	if len(Plan9) != 256 {
+		t.Errorf("len(Plan9) = %d, want 256", len(Plan9))
+	}
+	if len(WebSafe) != 216 {
+		t.Errorf("len(WebSafe) = %d, want 216", len(WebSafe))
+	}
+}
+
+func TestWebSafeCube(t *testing.T) {
+	levels := [6]uint32{0x0000, 0x3333, 0x6666, 0x9999, 0xcccc, 0xffff}
+	for i, c := range WebSafe {
+		r, g, b, a := c.RGBA()
+		if r != levels[i/36] || g != levels[(i/6)%6] || b != levels[i%6] || a != 0xffff {
+			t.Fatalf("WebSafe[%d] = %#x %#x %#x %#x", i, r, g, b, a)
+		}
+	}
+}
+
+func TestPlan9IsOpaqueAndEndsInWhite(t *testing.T) {
+	for i, c := range Plan9 {
+		if _, _, _, a := c.RGBA(); a != 0xffff {
+			t.Fatalf("Plan9[%d] has alpha %#x", i, a)
+		}
+	}
+	r, g, b, _ := Plan9[0].RGBA()
+	if r != 0 || g != 0 || b != 0 {
+		t.Errorf("Plan9[0] = %#x %#x %#x, want black", r, g, b)
+	}
+	r, g, b, _ = Plan9[255].RGBA()
+	if r != 0xffff || g != 0xffff || b != 0xffff {
+		t.Errorf("Plan9[255] = %#x %#x %#x, want white", r, g, b)
+	}
+}
+
+// Each color of a palette is the nearest one to itself, so a palette of the
+// package converts its own colors to themselves.
+func TestIndexOfOwnColors(t *testing.T) {
+	for _, p := range [2]color.Palette{Plan9, WebSafe} {
+		for i, c := range p {
+			if j := p.Index(c); j != i {
+				t.Fatalf("Index of color %d is %d", i, j)
+			}
+		}
+	}
+}
+
+// A palette that a program builds owns its colors and gives them back with
+// Palette.Free; the one of the package is not given back. The test runs under
+// the tracking allocator of varemara test: a block left is a failure.
+func TestCopyAndFree(t *testing.T) {
+	p := make(color.Palette, len(WebSafe))
+	for i, c := range WebSafe {
+		p[i] = color.Copy(c)
+	}
+	conv := p.Convert(color.RGBA{0x30, 0x35, 0x70, 0xff})
+	r, g, b, _ := conv.RGBA()
+	if r != 0x3333 || g != 0x3333 || b != 0x6666 {
+		t.Errorf("Convert = %#x %#x %#x", r, g, b)
+	}
+	color.Free(conv)
+	p.Free()
+}

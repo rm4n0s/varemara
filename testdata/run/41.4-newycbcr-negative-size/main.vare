@@ -1,0 +1,19 @@
+// image.NewYCbCr panics for a rectangle with a negative height: its own check,
+// beside the one of the other New functions, because it has three planes.
+package main
+
+import "image"
+
+// height gives a number through a call, so that the compiler does not know it.
+func height(n int) int {
+	return n
+}
+
+func main() {
+	a := image.NewYCbCr(image.Rect(0, 0, 4, height(2)), image.YCbCrSubsampleRatio422)
+	println("4 by 2:", len(a.Y), len(a.Cb), len(a.Cr))
+	a.Free()
+
+	b := image.NewYCbCr(image.Rectangle{Max: image.Pt(4, height(-2))}, image.YCbCrSubsampleRatio422)
+	println("a negative height did not panic:", len(b.Y))
+}

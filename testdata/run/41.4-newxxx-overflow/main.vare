@@ -1,0 +1,21 @@
+// image.NewGray16 panics when the size of the pixels does not fit an int, as
+// Go's TestNewXxxBadRectangle expects of every New function, with a rectangle
+// whose width and height are the largest int.
+package main
+
+import "image"
+
+// size gives a number through a call, so that the compiler does not know it.
+func size(n int) int {
+	return n
+}
+
+func main() {
+	const maxInt = int(^uint(0) >> 1)
+	g := image.NewGray16(image.Rect(0, 0, size(100), size(100)))
+	println("100 by 100:", len(g.Pix))
+	g.Free()
+
+	h := image.NewGray16(image.Rect(0, 0, size(maxInt), size(maxInt)))
+	println("maxInt by maxInt did not panic:", len(h.Pix))
+}

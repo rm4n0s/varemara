@@ -1,0 +1,720 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/image/color/color.go.
+
+// Package color implements a basic color library.
+package color
+
+import "mem"
+
+// Color can convert itself to alpha-premultiplied 16-bits per channel RGBA.
+// The conversion may be lossy.
+type Color interface {
+	// RGBA returns the alpha-premultiplied red, green, blue and alpha values
+	// for the color. Each value ranges within [0, 0xffff], but is represented
+	// by a uint32 so that multiplying by a blend factor up to 0xffff will not
+	// overflow.
+	//
+	// An alpha-premultiplied color component c has been scaled by alpha (a),
+	// so has valid values 0 <= c <= a.
+	RGBA() (r, g, b, a uint32)
+}
+
+// RGBA represents a traditional 32-bit alpha-premultiplied color, having 8
+// bits for each of red, green, blue and alpha.
+//
+// An alpha-premultiplied color component C has been scaled by alpha (A), so
+// has valid values 0 <= C <= A.
+type RGBA struct {
+	R, G, B, A uint8
+}
+
+func (c RGBA) RGBA() (r, g, b, a uint32) {
+	r = uint32(c.R)
+	r |= r << 8
+	g = uint32(c.G)
+	g |= g << 8
+	b = uint32(c.B)
+	b |= b << 8
+	a = uint32(c.A)
+	a |= a << 8
+	return
+}
+
+// RGBA64 represents a 64-bit alpha-premultiplied color, having 16 bits for
+// each of red, green, blue and alpha.
+//
+// An alpha-premultiplied color component C has been scaled by alpha (A), so
+// has valid values 0 <= C <= A.
+type RGBA64 struct {
+	R, G, B, A uint16
+}
+
+func (c RGBA64) RGBA() (r, g, b, a uint32) {
+	return uint32(c.R), uint32(c.G), uint32(c.B), uint32(c.A)
+}
+
+// NRGBA represents a non-alpha-premultiplied 32-bit color.
+type NRGBA struct {
+	R, G, B, A uint8
+}
+
+func (c NRGBA) RGBA() (r, g, b, a uint32) {
+	r = uint32(c.R)
+	r |= r << 8
+	r *= uint32(c.A)
+	r /= 0xff
+	g = uint32(c.G)
+	g |= g << 8
+	g *= uint32(c.A)
+	g /= 0xff
+	b = uint32(c.B)
+	b |= b << 8
+	b *= uint32(c.A)
+	b /= 0xff
+	a = uint32(c.A)
+	a |= a << 8
+	return
+}
+
+// NRGBA64 represents a non-alpha-premultiplied 64-bit color,
+// having 16 bits for each of red, green, blue and alpha.
+type NRGBA64 struct {
+	R, G, B, A uint16
+}
+
+func (c NRGBA64) RGBA() (r, g, b, a uint32) {
+	r = uint32(c.R)
+	r *= uint32(c.A)
+	r /= 0xffff
+	g = uint32(c.G)
+	g *= uint32(c.A)
+	g /= 0xffff
+	b = uint32(c.B)
+	b *= uint32(c.A)
+	b /= 0xffff
+	a = uint32(c.A)
+	return
+}
+
+// Alpha represents an 8-bit alpha color.
+type Alpha struct {
+	A uint8
+}
+
+func (c Alpha) RGBA() (r, g, b, a uint32) {
+	a = uint32(c.A)
+	a |= a << 8
+	return a, a, a, a
+}
+
+// Alpha16 represents a 16-bit alpha color.
+type Alpha16 struct {
+	A uint16
+}
+
+func (c Alpha16) RGBA() (r, g, b, a uint32) {
+	a = uint32(c.A)
+	return a, a, a, a
+}
+
+// Gray represents an 8-bit grayscale color.
+type Gray struct {
+	Y uint8
+}
+
+func (c Gray) RGBA() (r, g, b, a uint32) {
+	y := uint32(c.Y)
+	y |= y << 8
+	return y, y, y, 0xffff
+}
+
+// Gray16 represents a 16-bit grayscale color.
+type Gray16 struct {
+	Y uint16
+}
+
+func (c Gray16) RGBA() (r, g, b, a uint32) {
+	y := uint32(c.Y)
+	return y, y, y, 0xffff
+}
+
+// Model can convert any [Color] to one from its own color model. The conversion
+// may be lossy.
+//
+// Allocates: the color that Convert returns is one block of a, a pointer to a
+// color of the model's own type ([*RGBA] for [RGBAModel]), which the caller
+// frees with [Free]. A [Color] is an interface, and an interface holds a
+// pointer (SPEC §5.1): a function cannot return a color that is a value, so
+// the color is memory of the allocator in the place of Go's boxing. The result
+// is new memory in every case, also when c has the type of the model already.
+// [ToRGBA] and its like convert without memory.
+type Model interface {
+	Convert(c Color, a mem.Allocator = context.allocator) Color
+}
+
+// ModelFunc returns a [Model] that invokes f to implement the conversion.
+//
+// Allocates: the model is one block of a, which the caller frees with
+// [FreeModel]. The models of the package are not blocks: they are never freed.
+// f is given the allocator of the call of Convert, and returns a color that is
+// a block of it.
+func ModelFunc(f func(c Color, a mem.Allocator) Color, a mem.Allocator = context.allocator) Model {
+	// Note: using *modelFunc as the implementation
+	// means that callers can still use comparisons
+	// like m == RGBAModel. This is not possible if
+	// we use the func value directly, because funcs
+	// are no longer comparable.
+	m := new(modelFunc, a)
+	m.f = f
+	return m
+}
+
+// FreeModel gives back a model that ModelFunc made. It does nothing for
+// another model, for the models of the package among them, and for nil.
+func FreeModel(m Model, a mem.Allocator = context.allocator) {
+	if mf, ok := m.(*modelFunc); ok && mf != nil && !mf.static {
+		free(mf, a)
+	}
+}
+
+type modelFunc struct {
+	f      func(c Color, a mem.Allocator) Color
+	static bool
+}
+
+func (m *modelFunc) Convert(c Color, a mem.Allocator = context.allocator) Color {
+	return m.f(c, a)
+}
+
+// Models for the standard color types. A model is a pointer to a variable of
+// the package, so it lives as long as the program and is never freed.
+var (
+	RGBAModel    Model = &rgbaModelFunc
+	RGBA64Model  Model = &rgba64ModelFunc
+	NRGBAModel   Model = &nrgbaModelFunc
+	NRGBA64Model Model = &nrgba64ModelFunc
+	AlphaModel   Model = &alphaModelFunc
+	Alpha16Model Model = &alpha16ModelFunc
+	GrayModel    Model = &grayModelFunc
+	Gray16Model  Model = &gray16ModelFunc
+)
+
+var (
+	rgbaModelFunc    = modelFunc{rgbaModel, true}
+	rgba64ModelFunc  = modelFunc{rgba64Model, true}
+	nrgbaModelFunc   = modelFunc{nrgbaModel, true}
+	nrgba64ModelFunc = modelFunc{nrgba64Model, true}
+	alphaModelFunc   = modelFunc{alphaModel, true}
+	alpha16ModelFunc = modelFunc{alpha16Model, true}
+	grayModelFunc    = modelFunc{grayModel, true}
+	gray16ModelFunc  = modelFunc{gray16Model, true}
+)
+
+func rgbaModel(c Color, a mem.Allocator) Color {
+	p := new(RGBA, a)
+	*p = ToRGBA(c)
+	return p
+}
+
+// ToRGBA converts c to an [RGBA] as [RGBAModel] does, without allocating.
+func ToRGBA(c Color) RGBA {
+	if c, ok := asRGBA(c); ok {
+		return c
+	}
+	r, g, b, a := c.RGBA()
+	return RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), uint8(a >> 8)}
+}
+
+func rgba64Model(c Color, a mem.Allocator) Color {
+	p := new(RGBA64, a)
+	*p = ToRGBA64(c)
+	return p
+}
+
+// ToRGBA64 converts c to an [RGBA64] as [RGBA64Model] does, without allocating.
+func ToRGBA64(c Color) RGBA64 {
+	if c, ok := asRGBA64(c); ok {
+		return c
+	}
+	r, g, b, a := c.RGBA()
+	return RGBA64{uint16(r), uint16(g), uint16(b), uint16(a)}
+}
+
+func nrgbaModel(c Color, a mem.Allocator) Color {
+	p := new(NRGBA, a)
+	*p = ToNRGBA(c)
+	return p
+}
+
+// ToNRGBA converts c to an [NRGBA] as [NRGBAModel] does, without allocating.
+func ToNRGBA(c Color) NRGBA {
+	if c, ok := asNRGBA(c); ok {
+		return c
+	}
+	r, g, b, a := c.RGBA()
+	if a == 0xffff {
+		return NRGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 0xff}
+	}
+	if a == 0 {
+		return NRGBA{0, 0, 0, 0}
+	}
+	// Since Color.RGBA returns an alpha-premultiplied color, we should have r <= a && g <= a && b <= a.
+	r = (r * 0xffff) / a
+	g = (g * 0xffff) / a
+	b = (b * 0xffff) / a
+	return NRGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), uint8(a >> 8)}
+}
+
+func nrgba64Model(c Color, a mem.Allocator) Color {
+	p := new(NRGBA64, a)
+	*p = ToNRGBA64(c)
+	return p
+}
+
+// ToNRGBA64 converts c to an [NRGBA64] as [NRGBA64Model] does, without allocating.
+func ToNRGBA64(c Color) NRGBA64 {
+	if c, ok := asNRGBA64(c); ok {
+		return c
+	}
+	r, g, b, a := c.RGBA()
+	if a == 0xffff {
+		return NRGBA64{uint16(r), uint16(g), uint16(b), 0xffff}
+	}
+	if a == 0 {
+		return NRGBA64{0, 0, 0, 0}
+	}
+	// Since Color.RGBA returns an alpha-premultiplied color, we should have r <= a && g <= a && b <= a.
+	r = (r * 0xffff) / a
+	g = (g * 0xffff) / a
+	b = (b * 0xffff) / a
+	return NRGBA64{uint16(r), uint16(g), uint16(b), uint16(a)}
+}
+
+func alphaModel(c Color, a mem.Allocator) Color {
+	p := new(Alpha, a)
+	*p = ToAlpha(c)
+	return p
+}
+
+// ToAlpha converts c to an [Alpha] as [AlphaModel] does, without allocating.
+func ToAlpha(c Color) Alpha {
+	if c, ok := asAlpha(c); ok {
+		return c
+	}
+	_, _, _, a := c.RGBA()
+	return Alpha{uint8(a >> 8)}
+}
+
+func alpha16Model(c Color, a mem.Allocator) Color {
+	p := new(Alpha16, a)
+	*p = ToAlpha16(c)
+	return p
+}
+
+// ToAlpha16 converts c to an [Alpha16] as [Alpha16Model] does, without allocating.
+func ToAlpha16(c Color) Alpha16 {
+	if c, ok := asAlpha16(c); ok {
+		return c
+	}
+	_, _, _, a := c.RGBA()
+	return Alpha16{uint16(a)}
+}
+
+func grayModel(c Color, a mem.Allocator) Color {
+	p := new(Gray, a)
+	*p = ToGray(c)
+	return p
+}
+
+// ToGray converts c to a [Gray] as [GrayModel] does, without allocating.
+func ToGray(c Color) Gray {
+	if c, ok := asGray(c); ok {
+		return c
+	}
+	r, g, b, _ := c.RGBA()
+
+	// These coefficients (the fractions 0.299, 0.587 and 0.114) are the same
+	// as those given by the JFIF specification and used by func RGBToYCbCr in
+	// ycbcr.go.
+	//
+	// Note that 19595 + 38470 + 7471 equals 65536.
+	//
+	// The 24 is 16 + 8. The 16 is the same as used in RGBToYCbCr. The 8 is
+	// because the return value is 8 bit color, not 16 bit color.
+	y := (19595*r + 38470*g + 7471*b + 1<<15) >> 24
+
+	return Gray{uint8(y)}
+}
+
+func gray16Model(c Color, a mem.Allocator) Color {
+	p := new(Gray16, a)
+	*p = ToGray16(c)
+	return p
+}
+
+// ToGray16 converts c to a [Gray16] as [Gray16Model] does, without allocating.
+func ToGray16(c Color) Gray16 {
+	if c, ok := asGray16(c); ok {
+		return c
+	}
+	r, g, b, _ := c.RGBA()
+
+	// These coefficients (the fractions 0.299, 0.587 and 0.114) are the same
+	// as those given by the JFIF specification and used by func RGBToYCbCr in
+	// ycbcr.go.
+	//
+	// Note that 19595 + 38470 + 7471 equals 65536.
+	y := (19595*r + 38470*g + 7471*b + 1<<15) >> 16
+
+	return Gray16{uint16(y)}
+}
+
+// Palette is a palette of colors.
+type Palette []Color
+
+// Convert returns the palette color closest to c in Euclidean R,G,B space.
+//
+// Allocates: the color is a copy of the one of the palette, one block of a,
+// which the caller frees with [Free] (see [Model]). It is nil for an empty
+// palette.
+func (p Palette) Convert(c Color, a mem.Allocator = context.allocator) Color {
+	if len(p) == 0 {
+		return nil
+	}
+	return Copy(p[p.Index(c)], a)
+}
+
+// Free gives back the slice of the palette and the colors in it. The colors
+// must be blocks of a (pointers that [Copy], [Model.Convert] or new(T, a)
+// made, or values that nobody frees); a color that is a value in an interface
+// is not freed. A palette of the package ([Palette] values of image/color/palette)
+// and a palette that was written as a literal are never freed.
+func (p Palette) Free(a mem.Allocator = context.allocator) {
+	for _, c := range p {
+		Free(c, a)
+	}
+	free(p, a)
+}
+
+// Index returns the index of the palette color closest to c in Euclidean
+// R,G,B,A space.
+func (p Palette) Index(c Color) int {
+	// A batch version of this computation is in image/draw/draw.go.
+
+	cr, cg, cb, ca := c.RGBA()
+	ret, bestSum := 0, uint32(1<<32-1)
+	for i, v := range p {
+		vr, vg, vb, va := v.RGBA()
+		sum := sqDiff(cr, vr) + sqDiff(cg, vg) + sqDiff(cb, vb) + sqDiff(ca, va)
+		if sum < bestSum {
+			if sum == 0 {
+				return i
+			}
+			ret, bestSum = i, sum
+		}
+	}
+	return ret
+}
+
+// sqDiff returns the squared-difference of x and y, shifted by 2 so that
+// adding four of those won't overflow a uint32.
+//
+// x and y are both assumed to be in the range [0, 0xffff].
+func sqDiff(x, y uint32) uint32 {
+	// The canonical code of this function looks as follows:
+	//
+	//	var d uint32
+	//	if x > y {
+	//		d = x - y
+	//	} else {
+	//		d = y - x
+	//	}
+	//	return (d * d) >> 2
+	//
+	// Language spec guarantees the following properties of unsigned integer
+	// values operations with respect to overflow/wrap around:
+	//
+	// > For unsigned integer values, the operations +, -, *, and << are
+	// > computed modulo 2n, where n is the bit width of the unsigned
+	// > integer's type. Loosely speaking, these unsigned integer operations
+	// > discard high bits upon overflow, and programs may rely on ``wrap
+	// > around''.
+	//
+	// Considering these properties and the fact that this function is
+	// called in the hot paths (x,y loops), it is reduced to the below code
+	// which is slightly faster. See TestSqDiff for correctness check.
+	d := x - y
+	return (d * d) >> 2
+}
+
+// Standard colors.
+var (
+	Black       = Gray16{0}
+	White       = Gray16{0xffff}
+	Transparent = Alpha16{0}
+	Opaque      = Alpha16{0xffff}
+)
+
+// The functions below are not Go's. A color is an interface, and an interface
+// holds a pointer (SPEC §5.1), so a function that returns a color makes it in
+// memory of an allocator, and the caller gives it back.
+
+// asRGBA returns c as an [RGBA], when c holds one or a pointer to one.
+func asRGBA(c Color) (RGBA, bool) {
+	switch c := c.(type) {
+	case RGBA:
+		return c, true
+	case *RGBA:
+		return *c, true
+	}
+	return RGBA{}, false
+}
+
+// asRGBA64 returns c as an [RGBA64], when c holds one or a pointer to one.
+func asRGBA64(c Color) (RGBA64, bool) {
+	switch c := c.(type) {
+	case RGBA64:
+		return c, true
+	case *RGBA64:
+		return *c, true
+	}
+	return RGBA64{}, false
+}
+
+// asNRGBA returns c as an [NRGBA], when c holds one or a pointer to one.
+func asNRGBA(c Color) (NRGBA, bool) {
+	switch c := c.(type) {
+	case NRGBA:
+		return c, true
+	case *NRGBA:
+		return *c, true
+	}
+	return NRGBA{}, false
+}
+
+// asNRGBA64 returns c as an [NRGBA64], when c holds one or a pointer to one.
+func asNRGBA64(c Color) (NRGBA64, bool) {
+	switch c := c.(type) {
+	case NRGBA64:
+		return c, true
+	case *NRGBA64:
+		return *c, true
+	}
+	return NRGBA64{}, false
+}
+
+// asAlpha returns c as an [Alpha], when c holds one or a pointer to one.
+func asAlpha(c Color) (Alpha, bool) {
+	switch c := c.(type) {
+	case Alpha:
+		return c, true
+	case *Alpha:
+		return *c, true
+	}
+	return Alpha{}, false
+}
+
+// asAlpha16 returns c as an [Alpha16], when c holds one or a pointer to one.
+func asAlpha16(c Color) (Alpha16, bool) {
+	switch c := c.(type) {
+	case Alpha16:
+		return c, true
+	case *Alpha16:
+		return *c, true
+	}
+	return Alpha16{}, false
+}
+
+// asGray returns c as an [Gray], when c holds one or a pointer to one.
+func asGray(c Color) (Gray, bool) {
+	switch c := c.(type) {
+	case Gray:
+		return c, true
+	case *Gray:
+		return *c, true
+	}
+	return Gray{}, false
+}
+
+// asGray16 returns c as an [Gray16], when c holds one or a pointer to one.
+func asGray16(c Color) (Gray16, bool) {
+	switch c := c.(type) {
+	case Gray16:
+		return c, true
+	case *Gray16:
+		return *c, true
+	}
+	return Gray16{}, false
+}
+
+// asCMYK returns c as an [CMYK], when c holds one or a pointer to one.
+func asCMYK(c Color) (CMYK, bool) {
+	switch c := c.(type) {
+	case CMYK:
+		return c, true
+	case *CMYK:
+		return *c, true
+	}
+	return CMYK{}, false
+}
+
+// asYCbCr returns c as an [YCbCr], when c holds one or a pointer to one.
+func asYCbCr(c Color) (YCbCr, bool) {
+	switch c := c.(type) {
+	case YCbCr:
+		return c, true
+	case *YCbCr:
+		return *c, true
+	}
+	return YCbCr{}, false
+}
+
+// asNYCbCrA returns c as an [NYCbCrA], when c holds one or a pointer to one.
+func asNYCbCrA(c Color) (NYCbCrA, bool) {
+	switch c := c.(type) {
+	case NYCbCrA:
+		return c, true
+	case *NYCbCrA:
+		return *c, true
+	}
+	return NYCbCrA{}, false
+}
+
+// Copy returns a copy of c, one block of a that the caller frees with [Free].
+// The type of the copy is the type of c as a pointer ([*RGBA] for an [RGBA] and
+// for a [*RGBA]); a color of another type is copied as an [*RGBA64].
+func Copy(c Color, a mem.Allocator = context.allocator) Color {
+	if c == nil {
+		return nil
+	}
+	switch c := c.(type) {
+	case RGBA:
+		p := new(RGBA, a)
+		*p = c
+		return p
+	case *RGBA:
+		p := new(RGBA, a)
+		*p = *c
+		return p
+	case RGBA64:
+		p := new(RGBA64, a)
+		*p = c
+		return p
+	case *RGBA64:
+		p := new(RGBA64, a)
+		*p = *c
+		return p
+	case NRGBA:
+		p := new(NRGBA, a)
+		*p = c
+		return p
+	case *NRGBA:
+		p := new(NRGBA, a)
+		*p = *c
+		return p
+	case NRGBA64:
+		p := new(NRGBA64, a)
+		*p = c
+		return p
+	case *NRGBA64:
+		p := new(NRGBA64, a)
+		*p = *c
+		return p
+	case Alpha:
+		p := new(Alpha, a)
+		*p = c
+		return p
+	case *Alpha:
+		p := new(Alpha, a)
+		*p = *c
+		return p
+	case Alpha16:
+		p := new(Alpha16, a)
+		*p = c
+		return p
+	case *Alpha16:
+		p := new(Alpha16, a)
+		*p = *c
+		return p
+	case Gray:
+		p := new(Gray, a)
+		*p = c
+		return p
+	case *Gray:
+		p := new(Gray, a)
+		*p = *c
+		return p
+	case Gray16:
+		p := new(Gray16, a)
+		*p = c
+		return p
+	case *Gray16:
+		p := new(Gray16, a)
+		*p = *c
+		return p
+	case CMYK:
+		p := new(CMYK, a)
+		*p = c
+		return p
+	case *CMYK:
+		p := new(CMYK, a)
+		*p = *c
+		return p
+	case YCbCr:
+		p := new(YCbCr, a)
+		*p = c
+		return p
+	case *YCbCr:
+		p := new(YCbCr, a)
+		*p = *c
+		return p
+	case NYCbCrA:
+		p := new(NYCbCrA, a)
+		*p = c
+		return p
+	case *NYCbCrA:
+		p := new(NYCbCrA, a)
+		*p = *c
+		return p
+	}
+	p := new(RGBA64, a)
+	*p = ToRGBA64(c)
+	return p
+}
+
+// Free gives back a color that [Copy], [Model.Convert], image.Image.At or
+// another function of the library returned, which is a block of a. It does
+// nothing for nil, for a color that is a value (a value in an interface lives
+// in the function that put it there), and for a color of a type that is not
+// one of the package's unless the type has a method Free(a mem.Allocator).
+func Free(c Color, a mem.Allocator = context.allocator) {
+	switch c := c.(type) {
+	case *RGBA:
+		free(c, a)
+	case *RGBA64:
+		free(c, a)
+	case *NRGBA:
+		free(c, a)
+	case *NRGBA64:
+		free(c, a)
+	case *Alpha:
+		free(c, a)
+	case *Alpha16:
+		free(c, a)
+	case *Gray:
+		free(c, a)
+	case *Gray16:
+		free(c, a)
+	case *CMYK:
+		free(c, a)
+	case *YCbCr:
+		free(c, a)
+	case *NYCbCrA:
+		free(c, a)
+	case interface{ Free(a mem.Allocator) }:
+		c.Free(a)
+	}
+}

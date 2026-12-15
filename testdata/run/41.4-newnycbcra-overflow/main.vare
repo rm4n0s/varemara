@@ -1,0 +1,20 @@
+// image.NewNYCbCrA panics when the size of its planes does not fit an int, as
+// Go's TestNewXxxBadRectangle expects.
+package main
+
+import "image"
+
+// size gives a number through a call, so that the compiler does not know it.
+func size(n int) int {
+	return n
+}
+
+func main() {
+	const maxInt = int(^uint(0) >> 1)
+	a := image.NewNYCbCrA(image.Rect(0, 0, size(8), size(8)), image.YCbCrSubsampleRatio444)
+	println("8 by 8:", len(a.Y), len(a.A))
+	a.Free()
+
+	b := image.NewNYCbCrA(image.Rect(0, 0, size(maxInt), size(maxInt)), image.YCbCrSubsampleRatio444)
+	println("maxInt by maxInt did not panic:", len(b.Y))
+}

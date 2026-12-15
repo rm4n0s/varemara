@@ -1,0 +1,2 @@
+one pixel: 4
+no pixels: 0

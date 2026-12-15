@@ -1,0 +1,595 @@
+package image
+
+import (
+	"bufio"
+	"image/color"
+	"io"
+	"mem"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+)
+
+// Tests that are written for Varemara: the ownership of pixels, Free, the
+// sharing of SubImage, the allocator that is the last parameter, the edges of
+// the bounds, and the registry of formats. Go's tests are in image_test.vare,
+// geom_test.vare and ycbcr_test.vare.
+
+// tracked is a tracking allocator over the allocator of the test: what is left
+// of what it gave out is Live.
+func tracked() (*mem.Tracking, mem.Allocator) {
+	tr := mem.NewTracking()
+	return tr, tr.Allocator()
+}
+
+// Every New function makes two blocks, one for the image and one for the pixels
+// (the planes of a YCbCr are one block), and Free gives both back.
+func TestNewOwnsAndFreeGivesBack(t *testing.T) {
+	r := Rect(-3, 2, 9, 8)
+	pal := make(color.Palette, 2)
+	defer free(pal)
+	pal[0], pal[1] = color.Black, color.White
+	cases := []struct {
+		name   string
+		blocks int
+		make   func(a mem.Allocator) interface{ Free() }
+		pixels func(m interface{ Free() }) int
+	}{
+		{"RGBA", 2, func(a mem.Allocator) interface{ Free() } { return NewRGBA(r, a) }, func(m interface{ Free() }) int { return len(m.(*RGBA).Pix) }},
+		{"RGBA64", 2, func(a mem.Allocator) interface{ Free() } { return NewRGBA64(r, a) }, func(m interface{ Free() }) int { return len(m.(*RGBA64).Pix) }},
+		{"NRGBA", 2, func(a mem.Allocator) interface{ Free() } { return NewNRGBA(r, a) }, func(m interface{ Free() }) int { return len(m.(*NRGBA).Pix) }},
+		{"NRGBA64", 2, func(a mem.Allocator) interface{ Free() } { return NewNRGBA64(r, a) }, func(m interface{ Free() }) int { return len(m.(*NRGBA64).Pix) }},
+		{"Alpha", 2, func(a mem.Allocator) interface{ Free() } { return NewAlpha(r, a) }, func(m interface{ Free() }) int { return len(m.(*Alpha).Pix) }},
+		{"Alpha16", 2, func(a mem.Allocator) interface{ Free() } { return NewAlpha16(r, a) }, func(m interface{ Free() }) int { return len(m.(*Alpha16).Pix) }},
+		{"Gray", 2, func(a mem.Allocator) interface{ Free() } { return NewGray(r, a) }, func(m interface{ Free() }) int { return len(m.(*Gray).Pix) }},
+		{"Gray16", 2, func(a mem.Allocator) interface{ Free() } { return NewGray16(r, a) }, func(m interface{ Free() }) int { return len(m.(*Gray16).Pix) }},
+		{"CMYK", 2, func(a mem.Allocator) interface{ Free() } { return NewCMYK(r, a) }, func(m interface{ Free() }) int { return len(m.(*CMYK).Pix) }},
+		{"Paletted", 2, func(a mem.Allocator) interface{ Free() } { return NewPaletted(r, pal, a) }, func(m interface{ Free() }) int { return len(m.(*Paletted).Pix) }},
+		{"YCbCr", 2, func(a mem.Allocator) interface{ Free() } { return NewYCbCr(r, YCbCrSubsampleRatio420, a) }, func(m interface{ Free() }) int { return len(m.(*YCbCr).Y) }},
+		{"NYCbCrA", 2, func(a mem.Allocator) interface{ Free() } { return NewNYCbCrA(r, YCbCrSubsampleRatio422, a) }, func(m interface{ Free() }) int { return len(m.(*NYCbCrA).A) }},
+	}
+	for _, tc := range cases {
+		tr, a := tracked()
+		m := tc.make(a)
+		if tr.Live() != tc.blocks {
+			t.Errorf("New%s: %d blocks, want %d", tc.name, tr.Live(), tc.blocks)
+		}
+		if tc.pixels(m) == 0 {
+			t.Errorf("New%s: no pixels", tc.name)
+		}
+		m.Free()
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Errorf("New%s: Free left %d blocks, %d double frees", tc.name, tr.Live(), tr.DoubleFrees())
+		}
+		tr.Destroy()
+	}
+}
+
+// An image with no pixels is an image: it has no block for them (or an empty one),
+// and Free works.
+func TestEmptyImages(t *testing.T) {
+	for _, r := range [...]Rectangle{Rect(0, 0, 0, 0), Rect(5, 5, 5, 9), Rect(5, 5, 9, 5)} {
+		tr, a := tracked()
+		m := NewRGBA(r, a)
+		if !m.Opaque() || m.Bounds() != r {
+			t.Errorf("empty %v: Opaque %t, Bounds %v", r, m.Opaque(), m.Bounds())
+		}
+		if c := m.RGBAAt(r.Min.X, r.Min.Y); c != (color.RGBA{}) {
+			t.Errorf("empty %v: RGBAAt = %v", r, c)
+		}
+		m.Set(r.Min.X, r.Min.Y, color.White) // nothing happens
+		m.Free()
+		y := NewYCbCr(r, YCbCrSubsampleRatio422, a)
+		y.Free()
+		if tr.Live() != 0 {
+			t.Errorf("empty %v: %d blocks left", r, tr.Live())
+		}
+		tr.Destroy()
+	}
+}
+
+// A YCbCr whose luma has no pixels can still have blocks for chroma: Free gives
+// back the one block that the planes are parts of.
+func TestYCbCrWithoutLumaStillFrees(t *testing.T) {
+	// A rectangle of width 0 at an odd column: the chroma of 4:2:2 has 1 column.
+	r := Rect(1, 0, 1, 5)
+	tr, a := tracked()
+	defer tr.Destroy()
+	m := NewYCbCr(r, YCbCrSubsampleRatio422, a)
+	if len(m.Y) != 0 || len(m.Cb) == 0 {
+		t.Fatalf("len(Y) = %d, len(Cb) = %d: the test needs a chroma plane and no luma", len(m.Y), len(m.Cb))
+	}
+	m.Free()
+	if tr.Live() != 0 {
+		t.Errorf("%d blocks left", tr.Live())
+	}
+}
+
+// SubImage shares the pixels with the image that it is made of, and its Free
+// does nothing: the image that made the pixels frees them.
+func TestSubImageSharesPixelsAndItsFreeDoesNothing(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	m := NewRGBA(Rect(0, 0, 8, 8), a)
+	sub := m.SubImage(Rect(2, 2, 6, 6), a).(*RGBA)
+	if tr.Live() != 3 {
+		t.Fatalf("%d blocks, want 3: the image, its pixels and the sub-image", tr.Live())
+	}
+	sub.SetRGBA(3, 3, color.RGBA{1, 2, 3, 4})
+	if c := m.RGBAAt(3, 3); c != (color.RGBA{1, 2, 3, 4}) {
+		t.Errorf("a pixel set through the sub-image is %v in the image", c)
+	}
+	m.SetRGBA(4, 4, color.RGBA{9, 8, 7, 6})
+	if c := sub.RGBAAt(4, 4); c != (color.RGBA{9, 8, 7, 6}) {
+		t.Errorf("a pixel set in the image is %v in the sub-image", c)
+	}
+	if &sub.Pix[sub.PixOffset(3, 3)] != &m.Pix[m.PixOffset(3, 3)] {
+		t.Errorf("the pixel of the sub-image is not the one of the image")
+	}
+	sub.Free()
+	if tr.Live() != 3 {
+		t.Errorf("Free of the sub-image changed the blocks: %d, want 3", tr.Live())
+	}
+	if c := m.RGBAAt(3, 3); c != (color.RGBA{1, 2, 3, 4}) {
+		t.Errorf("Free of the sub-image changed the pixels: %v", c)
+	}
+	// The block of the sub-image is given back as any block is.
+	free(sub, a)
+	if tr.Live() != 2 {
+		t.Errorf("%d blocks, want 2", tr.Live())
+	}
+	m.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// The same for every type that has a SubImage, and for a sub-image of a sub-image.
+func TestSubImageOfEveryType(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	r := Rect(0, 0, 10, 10)
+	pal := make(color.Palette, 2, a)
+	pal[0], pal[1] = color.Black, color.White
+	imgs := []interface {
+		Image
+		Free()
+		SubImage(r Rectangle, a mem.Allocator = context.allocator) Image
+	}{
+		NewRGBA(r, a), NewRGBA64(r, a), NewNRGBA(r, a), NewNRGBA64(r, a), NewAlpha(r, a), NewAlpha16(r, a),
+		NewGray(r, a), NewGray16(r, a), NewCMYK(r, a), NewPaletted(r, pal, a), NewYCbCr(r, YCbCrSubsampleRatio420, a),
+		NewNYCbCrA(r, YCbCrSubsampleRatio444, a),
+	}
+	before := tr.Live()
+	for _, m := range imgs {
+		sub := m.SubImage(Rect(2, 3, 7, 8), a)
+		sub2 := sub.(interface {
+			SubImage(r Rectangle, a mem.Allocator = context.allocator) Image
+		}).SubImage(Rect(3, 4, 5, 6), a)
+		if sub2.Bounds() != Rect(3, 4, 5, 6) {
+			t.Errorf("%T: bounds of a sub-image of a sub-image: %v", m, sub2.Bounds())
+		}
+		if f, ok := sub.(interface{ Free() }); ok {
+			f.Free() // does nothing
+		}
+		live := tr.Live()
+		if f, ok := sub2.(interface{ Free() }); ok {
+			f.Free()
+		}
+		if tr.Live() != live {
+			t.Errorf("%T: Free of a sub-image changed the blocks", m)
+		}
+	}
+	// Each sub-image is one block and each of them was left: 12 types, two each.
+	if tr.Live() != before+2*len(imgs) {
+		t.Errorf("%d blocks, want %d", tr.Live(), before+2*len(imgs))
+	}
+	for _, m := range imgs {
+		m.Free()
+	}
+	// What is left are the 24 blocks of the sub-images (not given back by Free)
+	// and the palette.
+	if want := 2*len(imgs) + 1; tr.Live() != want {
+		t.Errorf("%d blocks left, want %d (the sub-images and the palette)", tr.Live(), want)
+	}
+	tr.FreeAll()
+}
+
+// A sub-image whose rectangle does not meet the image is an empty image, also at
+// a corner (Go's tests have the corners; here also a rectangle far away).
+func TestSubImageOutsideTheBounds(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	m := NewRGBA(Rect(0, 0, 10, 10), a)
+	for _, r := range [...]Rectangle{Rect(10, 0, 20, 10), Rect(-5, -5, 0, 0), Rect(100, 100, 200, 200), Rect(3, 3, 3, 3), Rectangle{Point{7, 2}, Point{4, 5}}} {
+		sub := m.SubImage(r, a).(*RGBA)
+		if !sub.Bounds().Empty() || len(sub.Pix) != 0 {
+			t.Errorf("sub-image %v: bounds %v, %d bytes", r, sub.Bounds(), len(sub.Pix))
+		}
+		if c := sub.At(5, 5, a); c.(*color.RGBA) == nil || *c.(*color.RGBA) != (color.RGBA{}) {
+			t.Errorf("sub-image %v: At gives %v", r, c)
+		}
+	}
+	// A rectangle that sticks out is cut.
+	sub := m.SubImage(Rect(-3, 7, 4, 15), a).(*RGBA)
+	if sub.Bounds() != Rect(0, 7, 4, 10) {
+		t.Errorf("sub-image that sticks out: %v", sub.Bounds())
+	}
+}
+
+// An image that a program wrote as a literal owns nothing: Free does nothing, and
+// the pixels are still the program's.
+func TestFreeOfALiteralDoesNothing(t *testing.T) {
+	pix := make([]uint8, 16)
+	defer free(pix)
+	m := &RGBA{Pix: pix, Stride: 8, Rect: Rect(0, 0, 2, 2)}
+	m.SetRGBA(1, 1, color.RGBA{1, 2, 3, 4})
+	m.Free()
+	if pix[8+4+3] != 4 {
+		t.Errorf("Free of a literal changed the pixels")
+	}
+	u := &Uniform{C: color.White}
+	u.Free()
+	Black.Free() // the images of the package: nothing
+	White.Free()
+	Transparent.Free()
+	Opaque.Free()
+	if c := Black.C.(color.Gray16); c.Y != 0 {
+		t.Errorf("Black is %v", c)
+	}
+}
+
+// NewUniform copies the color (an interface that is a value points into the
+// function that made it): two blocks, and Free gives both back. Changing what the
+// caller passed changes nothing.
+func TestUniformOwnsItsColor(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	c := color.RGBA{10, 20, 30, 255}
+	u := NewUniform(c, a)
+	if tr.Live() != 2 {
+		t.Fatalf("%d blocks, want 2", tr.Live())
+	}
+	c = color.RGBA{0, 0, 0, 0}
+	if r, g, b, al := u.RGBA(); r != 0x0a0a || g != 0x1414 || b != 0x1e1e || al != 0xffff {
+		t.Errorf("the color of the image is %#x %#x %#x %#x", r, g, b, al)
+	}
+	// At and Convert give copies of their own.
+	x := u.At(3, 4, a)
+	y := u.ColorModel().Convert(color.White, a)
+	if tr.Live() != 4 {
+		t.Errorf("%d blocks, want 4", tr.Live())
+	}
+	color.Free(x, a)
+	color.Free(y, a)
+	if !u.Opaque() {
+		t.Errorf("a Uniform with alpha 255 is not opaque")
+	}
+	u.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+	// The bounds of a Uniform are huge, and every pixel is its color.
+	if b := u.Bounds(); b.Dx() != 2e9 || b.Dy() != 2e9 {
+		t.Errorf("Uniform bounds %v", b)
+	}
+}
+
+// At gives a new block of the allocator that it is given: of the type of the
+// pixel's color, as a pointer, which color.Free gives back. RGBA64At and the
+// At methods of the types take nothing.
+func TestAtAllocatesAndTheAllocatorIsLast(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	r := Rect(0, 0, 4, 4)
+	pal := make(color.Palette, 2, a)
+	pal[0], pal[1] = color.Black, color.White
+	imgs := []struct {
+		m     Image
+		kind  string
+		check func(c color.Color) bool
+	}{
+		{NewRGBA(r, a), "*color.RGBA", func(c color.Color) bool { _, ok := c.(*color.RGBA); return ok }},
+		{NewRGBA64(r, a), "*color.RGBA64", func(c color.Color) bool { _, ok := c.(*color.RGBA64); return ok }},
+		{NewNRGBA(r, a), "*color.NRGBA", func(c color.Color) bool { _, ok := c.(*color.NRGBA); return ok }},
+		{NewNRGBA64(r, a), "*color.NRGBA64", func(c color.Color) bool { _, ok := c.(*color.NRGBA64); return ok }},
+		{NewAlpha(r, a), "*color.Alpha", func(c color.Color) bool { _, ok := c.(*color.Alpha); return ok }},
+		{NewAlpha16(r, a), "*color.Alpha16", func(c color.Color) bool { _, ok := c.(*color.Alpha16); return ok }},
+		{NewGray(r, a), "*color.Gray", func(c color.Color) bool { _, ok := c.(*color.Gray); return ok }},
+		{NewGray16(r, a), "*color.Gray16", func(c color.Color) bool { _, ok := c.(*color.Gray16); return ok }},
+		{NewCMYK(r, a), "*color.CMYK", func(c color.Color) bool { _, ok := c.(*color.CMYK); return ok }},
+		{NewYCbCr(r, YCbCrSubsampleRatio444, a), "*color.YCbCr", func(c color.Color) bool { _, ok := c.(*color.YCbCr); return ok }},
+		{NewNYCbCrA(r, YCbCrSubsampleRatio444, a), "*color.NYCbCrA", func(c color.Color) bool { _, ok := c.(*color.NYCbCrA); return ok }},
+		{NewPaletted(r, pal, a), "*color.Gray16", func(c color.Color) bool { _, ok := c.(*color.Gray16); return ok }},
+		{r, "*color.Alpha16", func(c color.Color) bool { _, ok := c.(*color.Alpha16); return ok }},
+	}
+	for _, tc := range imgs {
+		before := tr.Live()
+		c := tc.m.At(2, 2, a)
+		if tr.Live() != before+1 {
+			t.Errorf("%T: At made %d blocks, want 1", tc.m, tr.Live()-before)
+		}
+		if !tc.check(c) {
+			t.Errorf("%T: At gives %T, want %s", tc.m, c, tc.kind)
+		}
+		color.Free(c, a)
+		if tr.Live() != before {
+			t.Errorf("%T: color.Free left %d blocks", tc.m, tr.Live()-before)
+		}
+		// The pixel at a point that is outside the image is the zero color, or the
+		// first color of a palette.
+		out := tc.m.At(100, 100, a)
+		color.Free(out, a)
+		if tr.Live() != before {
+			t.Errorf("%T: At outside the bounds left %d blocks", tc.m, tr.Live()-before)
+		}
+	}
+	for _, tc := range imgs {
+		if f, ok := tc.m.(interface{ Free() }); ok {
+			f.Free()
+		}
+	}
+	free(pal, a)
+	if tr.Live() != 0 {
+		t.Errorf("%d blocks left", tr.Live())
+	}
+}
+
+// Paletted: At gives a copy of the color of the palette, so changing the copy
+// does not change the palette; the palette is the caller's.
+func TestPalettedAtGivesACopy(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	pal := make(color.Palette, 2, a)
+	pal[0] = color.Copy(color.RGBA{1, 2, 3, 255}, a)
+	pal[1] = color.Copy(color.RGBA{4, 5, 6, 255}, a)
+	m := NewPaletted(Rect(0, 0, 3, 3), pal, a)
+	m.SetColorIndex(1, 1, 1)
+	c := m.At(1, 1, a).(*color.RGBA)
+	if *c != (color.RGBA{4, 5, 6, 255}) {
+		t.Errorf("At = %v", *c)
+	}
+	*c = color.RGBA{}
+	if r, _, _, _ := pal[1].RGBA(); r != 0x0404 {
+		t.Errorf("a change of the copy changed the palette: %#x", r)
+	}
+	color.Free(c, a)
+	m.Free() // not the palette
+	if tr.Live() != 3 {
+		t.Errorf("%d blocks, want the palette and its two colors", tr.Live())
+	}
+	pal.Free(a)
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+	// A palette with no colors: At gives nil.
+	e := NewPaletted(Rect(0, 0, 2, 2), nil, a)
+	if c := e.At(0, 0, a); c != nil {
+		t.Errorf("At with an empty palette: %v", c)
+	}
+	e.Free()
+}
+
+// The edges of the bounds: the pixels inside, the first outside, with a
+// rectangle that does not start at (0, 0).
+func TestBoundsEdges(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	r := Rect(-2, -3, 3, 2)
+	m := NewRGBA(r, a)
+	red := color.RGBA{255, 0, 0, 255}
+	for _, p := range [...]Point{{-2, -3}, {2, -3}, {-2, 1}, {2, 1}, {0, 0}} {
+		m.SetRGBA(p.X, p.Y, red)
+		if got := m.RGBAAt(p.X, p.Y); got != red {
+			t.Errorf("(%d, %d): %v", p.X, p.Y, got)
+		}
+	}
+	// Outside by one: nothing is read or written.
+	for _, p := range [...]Point{{-3, -3}, {3, -3}, {-2, -4}, {-2, 2}, {3, 2}, {-3, 2}} {
+		m.SetRGBA(p.X, p.Y, red)
+		m.Set(p.X, p.Y, red)
+		m.SetRGBA64(p.X, p.Y, color.RGBA64{0xffff, 0, 0, 0xffff})
+		if got := m.RGBAAt(p.X, p.Y); got != (color.RGBA{}) {
+			t.Errorf("(%d, %d) is outside: %v", p.X, p.Y, got)
+		}
+		if got := m.RGBA64At(p.X, p.Y); got != (color.RGBA64{}) {
+			t.Errorf("(%d, %d) is outside: RGBA64At = %v", p.X, p.Y, got)
+		}
+	}
+	// Nothing outside was written: the pixels are the five that were set.
+	n := 0
+	for i := 0; i < len(m.Pix); i += 4 {
+		if m.Pix[i+3] != 0 {
+			n++
+		}
+	}
+	if n != 5 {
+		t.Errorf("%d pixels are set, want 5", n)
+	}
+	if m.PixOffset(-2, -3) != 0 || m.PixOffset(2, 1) != len(m.Pix)-4 {
+		t.Errorf("PixOffset: %d and %d", m.PixOffset(-2, -3), m.PixOffset(2, 1))
+	}
+	// The 16-bit images keep the high byte first.
+	m64 := NewRGBA64(r, a)
+	m64.SetRGBA64(2, 1, color.RGBA64{0x1234, 0x5678, 0x9abc, 0xdef0})
+	if m64.Pix[len(m64.Pix)-8] != 0x12 || m64.Pix[len(m64.Pix)-7] != 0x34 || m64.Pix[len(m64.Pix)-1] != 0xf0 {
+		t.Errorf("RGBA64 pixels are not big-endian: % x", m64.Pix[len(m64.Pix)-8:])
+	}
+}
+
+// Point and Rectangle: Go's tests have the rectangles; these are the strings,
+// which are new memory of the allocator that is given.
+func TestGeomStrings(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	cases := []struct {
+		got  string
+		want string
+	}{
+		{Pt(3, -4).String(a), "(3,-4)"},
+		{Rect(3, 4, 6, 5).String(a), "(3,4)-(6,5)"},
+		{Rectangle{}.String(a), "(0,0)-(0,0)"},
+	}
+	if tr.Live() != 3 {
+		t.Errorf("%d blocks for 3 strings, want 3", tr.Live())
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
+		strings.Free(c.got, a)
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+	if s := YCbCrSubsampleRatio420.String(); s != "YCbCrSubsampleRatio420" {
+		t.Errorf("String of a ratio: %q", s)
+	}
+	if s := YCbCrSubsampleRatio(99).String(); s != "YCbCrSubsampleRatioUnknown" {
+		t.Errorf("String of a ratio that is not one: %q", s)
+	}
+}
+
+// ---- the registry of formats
+
+const fakeMagic = "fk?x"
+
+// fakeDecode reads the magic and one byte, w, and makes an image of w by 1.
+func fakeDecode(r io.Reader, a mem.Allocator) Image cant Corrupt {
+	var head [5]byte
+	n := try io.ReadFull(r, head[:])
+	if n != 5 {
+		fail Corrupt("short")
+	}
+	return NewRGBA(Rect(0, 0, int(head[4]), 1), a)
+}
+
+func fakeConfig(r io.Reader) Config cant Corrupt {
+	var head [5]byte
+	n := try io.ReadFull(r, head[:])
+	if n != 5 {
+		fail Corrupt("short")
+	}
+	return Config{ColorModel: color.RGBAModel, Width: int(head[4]), Height: 1}
+}
+
+func TestDecodeUnknownFormat(t *testing.T) {
+	sr := strings.NewReader("no format has this magic")
+	_, name, err := Decode(&sr)
+	if err == nil || !err.HasRoute(Decode.UnknownFormat) {
+		t.Fatalf("Decode of an unknown format: %v", err)
+	}
+	if name != "" {
+		t.Errorf("name %q", name)
+	}
+	sr = strings.NewReader("no format has this magic")
+	_, _, err = DecodeConfig(&sr)
+	if err == nil || !err.HasRoute(DecodeConfig.UnknownFormat) {
+		t.Fatalf("DecodeConfig of an unknown format: %v", err)
+	}
+	// An empty reader has no magic either.
+	sr = strings.NewReader("")
+	_, _, err = Decode(&sr)
+	if err == nil || !err.HasRoute(Decode.UnknownFormat) {
+		t.Fatalf("Decode of nothing: %v", err)
+	}
+}
+
+func TestRegisterFormatAndDecode(t *testing.T) {
+	RegisterFormat("fake", fakeMagic, fakeDecode, fakeConfig)
+	tr, a := tracked()
+	defer tr.Destroy()
+
+	// The magic has a wildcard: "?" matches any one byte. A reader that cannot
+	// peek is wrapped in a buffer, which is given back.
+	sr := strings.NewReader("fkQx\x07rest")
+	m, name, err := Decode(&sr, a)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if name != "fake" || m.Bounds() != Rect(0, 0, 7, 1) {
+		t.Errorf("Decode: %q, %v", name, m.Bounds())
+	}
+	m.(*RGBA).Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("Decode left %d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+
+	// A reader that can peek is used as it is.
+	sr = strings.NewReader("fkZx\x03")
+	br := bufio.NewReader(&sr, a)
+	m, name, err = Decode(&br, a)
+	if err != nil || name != "fake" || m.Bounds().Dx() != 3 {
+		t.Errorf("Decode over a bufio.Reader: %v, %q", err, name)
+	}
+	if err == nil {
+		m.(*RGBA).Free()
+	}
+	br.Free()
+	if tr.Live() != 0 {
+		t.Errorf("%d blocks left", tr.Live())
+	}
+
+	sr = strings.NewReader("fkQx\x09")
+	cfg, name, err := DecodeConfig(&sr, a)
+	if err != nil || name != "fake" || cfg.Width != 9 || cfg.Height != 1 || cfg.ColorModel != color.RGBAModel {
+		t.Errorf("DecodeConfig: %v %q %v", err, name, cfg)
+	}
+	if tr.Live() != 0 {
+		t.Errorf("DecodeConfig left %d blocks", tr.Live())
+	}
+
+	// The decoder's own failure is passed on as it is, and nothing is left.
+	sr = strings.NewReader("fkQx")
+	_, _, err = Decode(&sr, a)
+	if err == nil || err.HasRoute(Decode.UnknownFormat) {
+		t.Errorf("Decode of a short image: %v", err)
+	}
+	if tr.Live() != 0 {
+		t.Errorf("a failed Decode left %d blocks", tr.Live())
+	}
+}
+
+// Threads that decode while another registers a format: the list that Decode
+// reads is not written in place.
+func TestParallelRegisterAndDecode(t *testing.T) {
+	RegisterFormat("fake", fakeMagic, fakeDecode, fakeConfig)
+	var mu sync.Mutex
+	failures := 0
+	var threads [5]*thread.Thread
+	for i := range threads {
+		th, err := thread.Start(func() cant {
+			for k := range 40 {
+				if i == 4 {
+					RegisterFormat("never", "zz??", fakeDecode, fakeConfig)
+					continue
+				}
+				sr := strings.NewReader("fkQx\x05")
+				m, name, derr := Decode(&sr)
+				ok := derr == nil && name == "fake" && m.Bounds().Dx() == 5
+				if derr == nil {
+					m.(*RGBA).Free()
+				}
+				_ = k
+				if !ok {
+					mu.Lock()
+					failures++
+					mu.Unlock()
+				}
+			}
+		})
+		if err != nil {
+			t.Fatal("thread")
+		}
+		threads[i] = th
+	}
+	for _, th := range threads {
+		_ = th.Join()
+	}
+	if failures != 0 {
+		t.Errorf("%d decodes failed", failures)
+	}
+}

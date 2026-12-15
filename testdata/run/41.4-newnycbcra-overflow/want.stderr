@@ -1,0 +1,2 @@
+panic: image: NewNYCbCrA Rectangle has huge or negative dimension
+route: main->NewNYCbCrA

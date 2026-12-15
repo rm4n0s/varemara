@@ -1,0 +1,88 @@
+package draw
+
+import "testing"
+
+// Each function with vectors against its loop, on rows of 8, 64, 1024 and
+// 65536 bytes of the destination (2, 16, 256 and 16384 pixels): the pairs
+// BenchmarkX/n and BenchmarkXGeneric/n that scripts/bench-simd.sh reads.
+
+var sizes = [...]struct {
+	name string
+	n    int // bytes of the destination row
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+var benchSink byte
+
+// benchRows runs f for a destination of n bytes, a source of srcPer bytes for
+// each pixel and a mask of one byte for each pixel when mask is set.
+func benchRows(b *testing.B, srcPer int, mask bool, f func(dst, src, mask []byte)) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			r := rng(1)
+			dst := block(&r, size.n, 0)
+			defer free(dst)
+			src := block(&r, size.n/4*srcPer, 1)
+			defer free(src)
+			var mk []byte
+			if mask {
+				mk = block(&r, size.n/4, 0)
+				defer free(mk)
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(dst, src, mk)
+			}
+			benchSink = dst[0]
+		})
+	}
+}
+
+func BenchmarkFillOverRow(b *testing.B) {
+	benchRows(b, 0, false, func(dst, _, _ []byte) { fillOverRow(dst, (m-0x3333)*0x101, 0x1000, 0x2000, 0x1800, 0x3333) })
+}
+func BenchmarkFillOverRowGeneric(b *testing.B) {
+	benchRows(b, 0, false, func(dst, _, _ []byte) { fillOverRowGeneric(dst, (m-0x3333)*0x101, 0x1000, 0x2000, 0x1800, 0x3333) })
+}
+func BenchmarkFillSrcRow(b *testing.B) {
+	benchRows(b, 0, false, func(dst, _, _ []byte) { fillSrcRow(dst, 1, 2, 3, 4) })
+}
+func BenchmarkFillSrcRowGeneric(b *testing.B) {
+	benchRows(b, 0, false, func(dst, _, _ []byte) { fillSrcRowGeneric(dst, 1, 2, 3, 4) })
+}
+func BenchmarkCopyOverRow(b *testing.B) {
+	benchRows(b, 4, false, func(dst, src, _ []byte) { copyOverRow(dst, src) })
+}
+func BenchmarkCopyOverRowGeneric(b *testing.B) {
+	benchRows(b, 4, false, func(dst, src, _ []byte) { copyOverRowGeneric(dst, src) })
+}
+func BenchmarkNRGBAOverRow(b *testing.B) {
+	benchRows(b, 4, false, func(dst, src, _ []byte) { nrgbaOverRow(dst, src) })
+}
+func BenchmarkNRGBAOverRowGeneric(b *testing.B) {
+	benchRows(b, 4, false, func(dst, src, _ []byte) { nrgbaOverRowGeneric(dst, src) })
+}
+func BenchmarkNRGBASrcRow(b *testing.B) {
+	benchRows(b, 4, false, func(dst, src, _ []byte) { nrgbaSrcRow(dst, src) })
+}
+func BenchmarkNRGBASrcRowGeneric(b *testing.B) {
+	benchRows(b, 4, false, func(dst, src, _ []byte) { nrgbaSrcRowGeneric(dst, src) })
+}
+func BenchmarkGrayRow(b *testing.B) {
+	benchRows(b, 1, false, func(dst, src, _ []byte) { grayRow(dst, src) })
+}
+func BenchmarkGrayRowGeneric(b *testing.B) {
+	benchRows(b, 1, false, func(dst, src, _ []byte) { grayRowGeneric(dst, src) })
+}
+func BenchmarkCMYKRow(b *testing.B) {
+	benchRows(b, 4, false, func(dst, src, _ []byte) { cmykRow(dst, src) })
+}
+func BenchmarkCMYKRowGeneric(b *testing.B) {
+	benchRows(b, 4, false, func(dst, src, _ []byte) { cmykRowGeneric(dst, src) })
+}
+func BenchmarkFillByteRow(b *testing.B) {
+	benchRows(b, 0, false, func(dst, _, _ []byte) { fillByteRow(dst, 7) })
+}
+func BenchmarkFillByteRowGeneric(b *testing.B) {
+	benchRows(b, 0, false, func(dst, _, _ []byte) { fillByteRowGeneric(dst, 7) })
+}

@@ -1631,6 +1631,109 @@ The rows of `internal/bytescan` of the same step, the run functions alone:
 
 `Decoder.rawToken`, `space`, `getc`, `ungetc`, `attrval`, `nsname` and `name` step over single bytes and the state of the decoder; what is a run in them is in the functions above. `emitCDATA` and `procInst` search for `]]>` and for a quote in a few bytes with `bytes.Index` and `strings.Index`, which have versions. `fieldInfo.value`, `structFieldInfo`, `addFieldInfo` and the cache of types look through the fields of a type; `marshalStruct`, `marshalValue` and `unmarshal` walk values through `reflect`.
 
+## `image`, `image/draw` and `image/internal/imageutil` (step 41.4)
+
+Go has no assembly for these three packages. The loops over the bytes of pixels have a version with vectors, written with the port: each function keeps Go's body as `...Generic` (or as the function `...RowGeneric` for a row), and the tests of `simd_test.vare` of each package compare the two.
+
+- `image`: `Opaque` scans each row of the pixels of `RGBA`, `NRGBA`, `RGBA64`, `NRGBA64`, `Alpha`, `Alpha16` and `NYCbCrA` for a byte that is not 0xff (`opaqueRow4`, `opaqueRow8`, `opaqueRow1`): the bytes that are not alpha are made 0xff, 16 bytes are compared at once, four vectors before each test. From 128 bytes of a row on (32 for the alpha planes).
+- `image/draw`: the rows of the fast paths of `Draw` and `DrawMask`, `fillOverRow`, `fillSrcRow`, `copyOverRow`, `nrgbaOverRow`, `nrgbaSrcRow`, `grayRow`, `cmykRow`, and `fillByteRow` for the fill of a `Paletted` image. A blend of a destination and a source of 8 bits for each channel works on 16 bits (8 numbers of a vector, 2 pixels) where Go works on 32: Go's `d*(m-sa)*0x101/0xffff` is `floor(257*q/255)` of `q = d*(0xff-sa8)`, which `q16` computes as `k = (q+1+(q>>8))>>8`, `r = q-(k<<8)+k`, `q + 2k + (r>>7)`; a sum above 16 bits wraps, and Go keeps the low 8 bits of it. The identity was checked for every value of `d` and `sa8` (65536 pairs, `TestQ16`), and the blends for every value of the source, the destination and the alpha (`TestEveryByte`), each against Go's loop.
+- `image/internal/imageutil`: `DrawYCbCr` converts 16 pixels at a time (`ycbcrRow`, `ycbcrRowHalf`) for the ratios 444, 440, 422 and 420, from 32 pixels of a row on; the ratios 411 and 410, and a source at a column below 0, take Go's loops. Every value of Y, Cb and Cr was checked against the formula of Go (`TestEveryYCbCr`).
+
+ns for one call, the least of 3 runs of 300ms, run by `scripts/bench-simd.sh` on an AMD Ryzen 9 6900HX (the load average was 11.5 at the start and 1.8 at the end; the run took 799 s and its peak was 346 MB; the rows of `image/internal/imageutil` are of a second run of that package alone, at a load average of 2 to 5, after `DrawYCbCr` was made a function of three lines that calls `drawYCbCrRows`). The size is the number of bytes of a row of the destination (of `RGBA`, or of the pixels that `Opaque` scans; for the alpha planes the bytes of the plane). A row of 8 bytes is below where any of the versions starts, and so is a row of 64 bytes for `Opaque` (128), `drawGray` (128) and `DrawYCbCr` (128): those rows run the same loop twice, and 0.9 to 1.1 there is the noise of the measure. For `DrawYCbCr` it is not noise (see below).
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `image.OpaqueRow4` | 8 | 10.79 | 10.82 | 1.00 | 3.246 | 3.396 | 0.96 | 10.23 | 11.39 | 0.90 |
+| `image.OpaqueRow4` | 64 | 16.96 | 16.66 | 1.02 | 12.29 | 12.63 | 0.97 | 39.12 | 34.61 | 1.13 |
+| `image.OpaqueRow4` | 1024 | 167.9 | 48.42 | 3.47 | 166.5 | 31.41 | 5.30 | 442.9 | 276.4 | 1.60 |
+| `image.OpaqueRow4` | 65536 | 10091 | 2228 | 4.53 | 10101 | 1595 | 6.33 | 27021 | 15993 | 1.69 |
+| `image.OpaqueRow8` | 8 | 11.12 | 11.13 | 1.00 | 3.309 | 3.399 | 0.97 | 11.06 | 11.78 | 0.94 |
+| `image.OpaqueRow8` | 64 | 15.13 | 15.41 | 0.98 | 10.17 | 10.47 | 0.97 | 43.34 | 41.55 | 1.04 |
+| `image.OpaqueRow8` | 1024 | 114.8 | 48.82 | 2.35 | 130.0 | 32.04 | 4.06 | 558.0 | 275.2 | 2.03 |
+| `image.OpaqueRow8` | 65536 | 6321 | 2230 | 2.83 | 7581 | 1594 | 4.76 | 34383 | 15919 | 2.16 |
+| `image.OpaqueRow1` | 8 | 13.08 | 13.01 | 1.01 | 7.068 | 8.007 | 0.88 | 20.06 | 21.01 | 0.95 |
+| `image.OpaqueRow1` | 64 | 36.71 | 17.89 | 2.05 | 42.04 | 6.817 | 6.17 | 108.3 | 38.35 | 2.82 |
+| `image.OpaqueRow1` | 1024 | 332.5 | 48.48 | 6.86 | 639.0 | 31.88 | 20.04 | 1481 | 275.9 | 5.37 |
+| `image.OpaqueRow1` | 65536 | 20211 | 2230 | 9.06 | 40323 | 1595 | 25.28 | 94183 | 15949 | 5.91 |
+| `image/draw.FillOverRow` | 8 | 20.98 | 21.09 | 0.99 | 12.68 | 12.82 | 0.99 | 25.61 | 32.22 | 0.79 |
+| `image/draw.FillOverRow` | 64 | 68.50 | 39.86 | 1.72 | 65.18 | 18.20 | 3.58 | 146.7 | 130.8 | 1.12 |
+| `image/draw.FillOverRow` | 1024 | 882.3 | 224.6 | 3.93 | 956.3 | 192.5 | 4.97 | 2235 | 1569 | 1.42 |
+| `image/draw.FillOverRow` | 65536 | 55548 | 12696 | 4.38 | 60506 | 12001 | 5.04 | 142491 | 99866 | 1.43 |
+| `image/draw.FillSrcRow` | 8 | 14.47 | 14.80 | 0.98 | 7.412 | 7.651 | 0.97 | 21.59 | 22.74 | 0.95 |
+| `image/draw.FillSrcRow` | 64 | 27.25 | 14.50 | 1.88 | 21.40 | 8.002 | 2.67 | 134.0 | 24.69 | 5.43 |
+| `image/draw.FillSrcRow` | 1024 | 256.6 | 45.63 | 5.62 | 267.7 | 36.05 | 7.43 | 2090 | 166.6 | 12.55 |
+| `image/draw.FillSrcRow` | 65536 | 15152 | 2541 | 5.96 | 16323 | 1914 | 8.53 | 133760 | 9867 | 13.56 |
+| `image/draw.CopyOverRow` | 8 | 20.76 | 20.38 | 1.02 | 14.75 | 15.24 | 0.97 | 86.41 | 90.44 | 0.96 |
+| `image/draw.CopyOverRow` | 64 | 73.04 | 47.79 | 1.53 | 83.69 | 36.29 | 2.31 | 624.2 | 205.1 | 3.04 |
+| `image/draw.CopyOverRow` | 1024 | 960.5 | 308.3 | 3.12 | 1284 | 277.1 | 4.63 | 9877 | 2851 | 3.46 |
+| `image/draw.CopyOverRow` | 65536 | 60557 | 17822 | 3.40 | 83133 | 16213 | 5.13 | 626221 | 180532 | 3.47 |
+| `image/draw.NRGBAOverRow` | 8 | 22.01 | 21.35 | 1.03 | 16.90 | 17.00 | 0.99 | 92.88 | 103.1 | 0.90 |
+| `image/draw.NRGBAOverRow` | 64 | 104.2 | 57.70 | 1.81 | 89.77 | 48.26 | 1.86 | 702.7 | 389.7 | 1.80 |
+| `image/draw.NRGBAOverRow` | 1024 | 1513 | 491.8 | 3.08 | 1358 | 475.3 | 2.86 | 11177 | 5601 | 2.00 |
+| `image/draw.NRGBAOverRow` | 65536 | 95969 | 29692 | 3.23 | 85799 | 28930 | 2.97 | 737947 | 356497 | 2.07 |
+| `image/draw.NRGBASrcRow` | 8 | 15.47 | 16.43 | 0.94 | 8.142 | 11.64 | 0.70 | 90.18 | 88.01 | 1.02 |
+| `image/draw.NRGBASrcRow` | 64 | 50.65 | 48.69 | 1.04 | 55.48 | 37.62 | 1.47 | 672.8 | 201.7 | 3.34 |
+| `image/draw.NRGBASrcRow` | 1024 | 720.9 | 301.0 | 2.40 | 881.0 | 277.5 | 3.17 | 9592 | 2584 | 3.71 |
+| `image/draw.NRGBASrcRow` | 65536 | 45410 | 17252 | 2.63 | 55511 | 16204 | 3.43 | 629773 | 163043 | 3.86 |
+| `image/draw.GrayRow` | 8 | 15.47 | 16.01 | 0.97 | 5.617 | 9.142 | 0.61 | 44.98 | 49.49 | 0.91 |
+| `image/draw.GrayRow` | 64 | 23.72 | 24.28 | 0.98 | 18.22 | 21.88 | 0.83 | 297.7 | 289.1 | 1.03 |
+| `image/draw.GrayRow` | 1024 | 250.0 | 76.93 | 3.25 | 245.2 | 78.77 | 3.11 | 4752 | 482.5 | 9.85 |
+| `image/draw.GrayRow` | 65536 | 15131 | 3504 | 4.32 | 15143 | 3822 | 3.96 | 323656 | 28378 | 11.41 |
+| `image/draw.CMYKRow` | 8 | 16.41 | 16.61 | 0.99 | 13.65 | 14.13 | 0.97 | 64.10 | 73.61 | 0.87 |
+| `image/draw.CMYKRow` | 64 | 58.58 | 47.39 | 1.24 | 66.29 | 34.94 | 1.90 | 482.4 | 186.6 | 2.59 |
+| `image/draw.CMYKRow` | 1024 | 800.5 | 292.6 | 2.74 | 984.7 | 260.4 | 3.78 | 7661 | 2355 | 3.25 |
+| `image/draw.CMYKRow` | 65536 | 50467 | 16740 | 3.01 | 62480 | 15241 | 4.10 | 489817 | 148163 | 3.31 |
+| `image/draw.FillByteRow` | 8 | 11.72 | 14.92 | 0.79 | 4.928 | 6.084 | 0.81 | 25.67 | 24.48 | 1.05 |
+| `image/draw.FillByteRow` | 64 | 19.71 | 14.19 | 1.39 | 4.622 | 5.707 | 0.81 | 151.8 | 24.73 | 6.14 |
+| `image/draw.FillByteRow` | 1024 | 173.4 | 42.25 | 4.10 | 20.73 | 33.75 | 0.61 | 2195 | 176.1 | 12.46 |
+| `image/draw.FillByteRow` | 65536 | 10158 | 1919 | 5.29 | 660.5 | 1912 | 0.35 | 139594 | 9981 | 13.99 |
+| `image/internal/imageutil.DrawYCbCr444` | 8 | 14.83 | 22.60 | 0.66 | 16.19 | 20.34 | 0.80 | 85.47 | 91.86 | 0.93 |
+| `image/internal/imageutil.DrawYCbCr444` | 64 | 66.74 | 73.22 | 0.91 | 67.90 | 71.85 | 0.95 | 419.1 | 418.3 | 1.00 |
+| `image/internal/imageutil.DrawYCbCr444` | 1024 | 957.4 | 696.5 | 1.37 | 961.2 | 479.5 | 2.00 | 6026 | 1755 | 3.43 |
+| `image/internal/imageutil.DrawYCbCr444` | 65536 | 60567 | 42114 | 1.44 | 60810 | 29555 | 2.06 | 541554 | 107400 | 5.04 |
+| `image/internal/imageutil.DrawYCbCr420` | 8 | 17.30 | 24.95 | 0.69 | 17.13 | 20.39 | 0.84 | 95.41 | 101.4 | 0.94 |
+| `image/internal/imageutil.DrawYCbCr420` | 64 | 80.39 | 88.83 | 0.90 | 82.00 | 84.82 | 0.97 | 462.1 | 476.9 | 0.97 |
+| `image/internal/imageutil.DrawYCbCr420` | 1024 | 1210 | 774.7 | 1.56 | 1194 | 495.3 | 2.41 | 6769 | 2355 | 2.87 |
+| `image/internal/imageutil.DrawYCbCr420` | 65536 | 75837 | 48588 | 1.56 | 75597 | 30183 | 2.50 | 567225 | 145306 | 3.90 |
+
+
+### Where a row of step 41.4 is not 1.5 times as fast
+
+- The rows below where a version starts (8 bytes for all of them; 64 bytes for `OpaqueRow4`, `OpaqueRow8`, `GrayRow` and `DrawYCbCr`) run the same loop on both sides: 0.9 to 1.1 is noise. They are not a loss. `DrawYCbCr` at 8 and 64 bytes is the one that costs a call more than Go's function (0.66 to 0.91 with gcc, 0.80 to 0.97 with clang, 0.93 to 1.00 natively): a row of fewer than 32 pixels goes through `DrawYCbCr` to `drawYCbCrGeneric`. Making `DrawYCbCr` a function of three lines, which calls `drawYCbCrRows` for the long rows, took the native cost of that call from 0.74 to 0.93 and left gcc where it was, 7 ns for a call with 11 words of arguments.
+- `DrawYCbCr` through gcc: 444 is 1.37 to 1.44 and 420 is 1.56 (clang 2.0 to 2.5, native 2.9 to 5.0). The cause was not looked for. The version stays: it is faster with every backend at every size from 1024 bytes on, and the native backend, which everyday builds use, has the most.
+- `FillOverRow` natively: 1.42 and 1.43 at 1024 and 65536 bytes (1.12 at 64; gcc 1.72 to 4.38, clang 3.58 to 5.04). The cause was not looked for.
+- `FillByteRow` with clang: 0.81 at 8 and 64 bytes, 0.61 at 1024 and 0.35 at 65536. clang turns Go's loop into a call of `memset` (660 ns for 64 KB, 100 GB/s), which 16 bytes at a time cannot match; gcc is 1.39 to 5.29 and the native backend 6.1 to 14 (Go's loop stays a loop there). The version stays: the native backend and gcc have it faster, and the loss through clang is for the one fill that clang can make into `memset`. A fix would be a call of `memset` for a fill of one byte, which `mem` has no function for (`mem.Zero` is the only one); not made in this step.
+- `NRGBASrcRow` at 64 bytes: gcc 1.04, clang 1.47, native 3.3; `CMYKRow` at 64 bytes: gcc 1.24 (clang 1.90, native 2.59); `CopyOverRow` at 64 bytes: gcc 1.53. These rows have 16 pixels, and the loop has few steps before the end of the row.
+
+### Step 41.4: tried and not kept
+
+The first versions of the blends worked on 32 bits (one pixel for each vector of four numbers, the division by 0xff and by 0xffff with `divM` by shifts). They were 0.4 to 1.0 times as fast as Go's loops with gcc and clang, and natively 0.44 to 0.47 for `FillOverRow` (first measure, one run of 150ms, at a load average of 9 to 15). They were replaced by the 16-bit `q16` ones above.
+
+The three functions with an alpha mask need the 32 bits: the products of the mask are of 16 bits that do not divide by 0xff (`ma|ma<<8`, with an alpha that has no 8-bit form), so their version took four pixels for each vector of four numbers for each channel, with the division by 0xffff by shifts. It was slower than Go's loops at every size with every backend but clang at 65536 bytes (0.97): their versions were deleted and Go's `drawGlyphOver`, `drawGrayMaskOver` and `drawRGBAMaskOver` stay as the port has them. ns for one call, one run of 150ms, at a load average of 9 to 15, the same machine:
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `image/draw.GlyphOverRow` | 8 | 21.34 | 38.96 | 0.55 | 18.02 | 23.51 | 0.77 | 68.83 | 75.29 | 0.91 |
+| `image/draw.GlyphOverRow` | 64 | 75.00 | 176.6 | 0.42 | 77.25 | 128.8 | 0.60 | 403.9 | 771.1 | 0.52 |
+| `image/draw.GlyphOverRow` | 1024 | 1337 | 2152 | 0.62 | 1426 | 1550 | 0.92 | 6958 | 11689 | 0.60 |
+| `image/draw.GlyphOverRow` | 65536 | 90154 | 134174 | 0.67 | 93728 | 96647 | 0.97 | 458263 | 747339 | 0.61 |
+| `image/draw.RGBAMaskOverRow` | 8 | 31.03 | 49.25 | 0.63 | 21.22 | 25.18 | 0.84 | 61.57 | 77.02 | 0.80 |
+| `image/draw.RGBAMaskOverRow` | 64 | 156.1 | 246.9 | 0.63 | 119.4 | 151.8 | 0.79 | 444.2 | 874.7 | 0.51 |
+| `image/draw.RGBAMaskOverRow` | 1024 | 2286 | 3123 | 0.73 | 1813 | 1922 | 0.94 | 7113 | 13146 | 0.54 |
+| `image/draw.RGBAMaskOverRow` | 65536 | 147475 | 199833 | 0.74 | 118016 | 122876 | 0.96 | 491861 | 840613 | 0.59 |
+| `image/draw.GrayMaskOverRow` | 8 | 23.11 | 40.78 | 0.57 | 16.96 | 19.78 | 0.86 | 55.64 | 67.94 | 0.82 |
+| `image/draw.GrayMaskOverRow` | 64 | 96.20 | 245.5 | 0.39 | 69.37 | 122.3 | 0.57 | 400.6 | 921.1 | 0.43 |
+| `image/draw.GrayMaskOverRow` | 1024 | 1336 | 3059 | 0.44 | 993.4 | 1495 | 0.66 | 6357 | 13940 | 0.46 |
+| `image/draw.GrayMaskOverRow` | 65536 | 84415 | 188458 | 0.45 | 61689 | 93892 | 0.66 | 439373 | 889208 | 0.49 |
+
+The rows are those of benchmarks that are not in the tree any more; the table keeps them for the record, and `docs/simd_test.go` asks for no row of them.
+
+No version with 256 bits (AVX2) was written for these packages: the blends are bound by the shuffles and the arithmetic of 16 bits, and a row of an image is seldom long; it is a question for a later step (QUESTIONS 410).
+
+### Step 41.4: without a version
+
+`drawPaletted` (the search of the nearest color of a palette for each pixel; QUESTIONS 411), `drawRGBA64ImageMaskOver` and `drawRGBA` (every pixel is read through the interface of the source), `Paletted.Opaque` (a scatter of bytes into a table of flags), `Palette.Index` and `Palette.Convert` (each color of the palette behind an interface), the `New` functions (the pixels are `mem.Zero`) and everything of `image/color` and `image/color/palette`.
+
 ## Every function of the PORT.md files
 
 The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose work is a loop over bytes or numbers. Each of them is answered here: it has a version, whose numbers are a row of the tables; or it is one call of something that has one; or it has none, for the reason given. `go test ./docs` fails for a function that is missing here.
@@ -1845,6 +1948,30 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `html/template`
 
 - None (step 41.2): not written, and not tried, which the step says in its entry. `htmlReplacer` (behind `htmlEscaper`, `attrEscaper`, `rcdataEscaper` and `htmlNospaceEscaper`), `replace` (behind `jsStrEscaper`, `jsRegexpEscaper` and `jsTmplLitEscaper`), `cssEscaper`, `processURLOnto` (behind `urlEscaper`, `urlNormalizer` and `srcsetFilterAndEscaper`), `decodeCSS`, `stripTags`, `htmlNameFilter`, `isHTMLSpace`, `isHTMLSpaceOrASCIIAlnum`, `containsSpecialScriptTag` and `escapeSpecialScriptTags` are loops over the bytes or the runes of a text that look for a few special ones and copy the rest: the candidates for the method of `html.EscapeString` (where a run of plain bytes ends, found with `internal/bytescan`). The escapers run in the execution of a template, which is a walk of a tree with calls through `reflect`; no measure of one of them alone has been made, and the version with vectors is to be written and measured with the packages of M41 that have loops over pixels (step 41.4). The scans of the transition functions use `bytes.IndexAny` and `bytes.Index`, which have their versions or are Go's.
+
+### `image`
+
+- Versions (step 41.4, the tables): `Opaque` of `RGBA`, `NRGBA`, `RGBA64`, `NRGBA64`, `Alpha`, `Alpha16` and `NYCbCrA` through `opaqueRow4`, `opaqueRow8`, `opaqueRow1` and `allFF16`, with `opaqueGeneric`, `opaqueRow4Generic`, `opaqueRow8Generic` and `opaqueRow1Generic` as Go's loops. `Opaque` of `Gray`, `Gray16`, `CMYK` and `YCbCr` is `true`.
+- None ("Step 41.4: without a version"): `Paletted.Opaque`, `Decode`, `DecodeConfig`, `sniff` and `match` (a few bytes of a magic).
+- Not loops over pixels: `Set`, `SetRGBA64`, `At`, `RGBA64At` and the other methods of one pixel, `Rectangle.At`, `Rectangle.RGBA64At`, `Uniform.At`, `Uniform.RGBA64At`, `pixelBufferLength`, `mul3NonNeg`, `add2NonNeg`, `yCbCrSize`. `NewRGBA` and the other `New` functions get zeroed memory from the allocator (`mem.Zero`).
+
+### `image/color`
+
+- None ("Step 41.4: without a version"): `Palette.Index`, `Palette.Convert` and `Palette.Free` loop over the colors of a palette, each behind an interface; `RGBToYCbCr`, `YCbCrToRGB`, `RGBToCMYK`, `CMYKToRGB`, the methods `RGBA()` of `YCbCr`, `NYCbCrA` and `CMYK`, `ToRGBA` and the other conversions, and `sqDiff` are the arithmetic of one pixel. The rows that use their formulas have versions in `image/draw` and `image/internal/imageutil`.
+
+### `image/color/palette`
+
+- Nothing is a loop: the package is two tables.
+
+### `image/draw`
+
+- Versions (step 41.4, the tables): `drawFillOver` (`fillOverRow`), `drawFillSrc` (`fillSrcRow`), `drawCopyOver` (`copyOverRow`), `drawNRGBAOver` (`nrgbaOverRow`), `drawNRGBASrc` (`nrgbaSrcRow`), `drawGray` (`grayRow`), `drawCMYK` (`cmykRow`) and the fill of a `Paletted` image by `DrawMask` (`fillByteRow`); each has its loop as `...RowGeneric` and Go's function as `...Generic` (`drawCopyOverGeneric` for a copy whose source is before the destination in the same image, which takes Go's loop). `q16` is the division by 0xff of the blends.
+- Tried and deleted ("Step 41.4: tried and not kept"): `drawGlyphOver`, `drawGrayMaskOver`, `drawRGBAMaskOver`.
+- None ("Step 41.4: without a version"): `drawCopySrc` is `copy`; `drawRGBA64ImageMaskOver` and `drawRGBA` read every pixel through an interface; `drawPaletted` searches a palette for each pixel (QUESTIONS 411). `clip`, `processBackward`, `Draw`, `DrawMask`, `clamp` and `sqDiff` are a few numbers.
+
+### `image/internal/imageutil`
+
+- Versions (step 41.4, the tables): `DrawYCbCr` for the ratios 444, 440, 422 and 420 through `drawYCbCrRows`, `ycbcrRow` and `ycbcrRowHalf`, with `convert16` and `pixels4`, and `ycbcrScalar` for the pixels that do not fill 16; Go's function is `drawYCbCrGeneric`.
 
 ### `internal/bytealg`
 

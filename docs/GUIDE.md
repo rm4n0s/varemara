@@ -1511,6 +1511,59 @@ end: true
 element <title> closed by </book> 2
 ```
 
+**Images** (`image`, `image/color`, `image/color/palette`, `image/draw`) are Go's packages, with their pixels owned: `image.NewRGBA(r)` and the other `New` functions make the image and its `Pix`, and `m.Free()` gives both back (an image that you write as a literal owns nothing, and its `Free` does nothing). The image that `SubImage` returns shares the pixels of its parent; its `Free` does nothing, its block is given back as any block is (`free(sub)`), and it must not be used after the parent's `Free`. A color is an interface, and an interface holds a pointer, so a function that gives a color gives a block of an allocator: `m.At(x, y)` and `model.Convert(c)` are blocks that `color.Free(c)` gives back, and a loop over pixels uses `m.RGBAAt(x, y)`, `RGBA64At` and `SetRGBA`, which take nothing. A palette that a program builds owns its colors (`color.Copy`, `p.Free()`), and `palette.Plan9` and `palette.WebSafe` are data. `Opaque`, `draw.Draw` and the conversion of a `YCbCr` image have their rows done with vectors. A program that imports them is about 0.6 MB natively (`fmt.Println(42)`: 0.34 MB). The decoders (`image/png`, `image/gif`, `image/jpeg`) are step 41.5.
+
+```vare
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+)
+
+func main() {
+	// An image owns its pixels: Free gives back the image and the pixels.
+	m := image.NewRGBA(image.Rect(0, 0, 8, 4))
+	defer m.Free()
+	orange := image.NewUniform(color.RGBA{200, 100, 0, 255})
+	defer orange.Free()
+	draw.Draw(m, m.Bounds(), orange, image.Point{}, draw.Src)
+
+	// A sub-image shares the pixels, and its Free does nothing: its block is
+	// freed as any block is.
+	sub := m.SubImage(image.Rect(2, 1, 6, 3)).(*image.RGBA)
+	defer free(sub)
+	sub.SetRGBA(2, 1, color.RGBA{0, 0, 255, 255})
+	fmt.Println(m.RGBAAt(2, 1), m.RGBAAt(1, 1), sub.Opaque())
+
+	// An interface holds a pointer, so At gives a color that is a block.
+	c := m.At(0, 0)
+	defer color.Free(c)
+	r, g, b, a := c.RGBA()
+	fmt.Println(r>>8, g>>8, b>>8, a>>8)
+
+	// A palette of a program owns its colors.
+	p := make(color.Palette, 2)
+	defer p.Free()
+	p[0] = color.Copy(color.RGBA{0, 0, 0, 255})
+	p[1] = color.Copy(color.RGBA{255, 255, 255, 255})
+	g8 := image.NewGray(image.Rect(0, 0, 4, 1))
+	defer g8.Free()
+	g8.SetGray(1, 0, color.Gray{200})
+	pm := image.NewPaletted(g8.Bounds(), p)
+	defer pm.Free()
+	draw.FloydSteinberg.Draw(pm, pm.Bounds(), g8, image.Point{})
+	fmt.Println(pm.Pix)
+}
+```
+```output
+{0 0 255 255} {200 100 0 255} true
+200 100 0 255
+[0 1 0 0]
+```
+
 **The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
 
 ```vare

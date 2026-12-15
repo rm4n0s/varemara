@@ -473,6 +473,67 @@ jam sweet
 
 ## 4. Errors
 
+### M14. An image owns its pixels and has `Free`; a sub-image shares them; a color that `At` gives is a block.
+
+`image` is Go's package with its memory made explicit. `image.NewRGBA(r)` and the other `New` functions make the image and its pixels, and `m.Free()` gives both back (a second call is a double free). An image that is written as a literal owns nothing.
+
+- **`SubImage` shares the pixels and its `Free` does nothing.** Free the parent, never use a sub-image after that, and give the block of the sub-image back with `free(sub.(*image.RGBA))` (or take it from an arena). Never `Free` the parent and then read through the sub-image.
+- **A color is a block.** `m.At(x, y)`, `model.Convert(c)`, `palette.Convert(c)` and `uniform.At(x, y)` give a pointer to a block of an allocator: `color.Free(c)` when you are done. In a loop over pixels do not call them; call `RGBAAt`, `GrayAt`, `RGBA64At` and the `Set...` of the type, which take no memory, and `color.ToRGBA(c)` to convert a color without a block.
+- **A palette that you build owns its colors** (`color.Copy(c)`; `p.Free()`); an image that uses it does not own it. `palette.Plan9` and `palette.WebSafe` are data: never free them.
+- **`image.NewUniform(c)`** copies `c` (an interface that is a value points into your function); `u.Free()` gives both blocks back. `image.Black`, `image.White`, `image.Transparent` and `image.Opaque` are never freed.
+
+```vare
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+)
+
+func main() {
+	// An image owns its pixels: Free gives back the image and the pixels.
+	m := image.NewRGBA(image.Rect(0, 0, 8, 4))
+	defer m.Free()
+	orange := image.NewUniform(color.RGBA{200, 100, 0, 255})
+	defer orange.Free()
+	draw.Draw(m, m.Bounds(), orange, image.Point{}, draw.Src)
+
+	// RIGHT: the sub-image shares the pixels and its Free does nothing; its block
+	// is freed as any block is. WRONG would be: sub.Free() alone (a leak), or
+	// using sub after m.Free().
+	sub := m.SubImage(image.Rect(2, 1, 6, 3)).(*image.RGBA)
+	defer free(sub)
+	sub.SetRGBA(2, 1, color.RGBA{0, 0, 255, 255})
+	fmt.Println(m.RGBAAt(2, 1), m.RGBAAt(1, 1), sub.Opaque())
+
+	// An interface holds a pointer, so At gives a color that is a block.
+	c := m.At(0, 0)
+	defer color.Free(c)
+	r, g, b, a := c.RGBA()
+	fmt.Println(r>>8, g>>8, b>>8, a>>8)
+
+	// A palette of a program owns its colors.
+	p := make(color.Palette, 2)
+	defer p.Free()
+	p[0] = color.Copy(color.RGBA{0, 0, 0, 255})
+	p[1] = color.Copy(color.RGBA{255, 255, 255, 255})
+	g8 := image.NewGray(image.Rect(0, 0, 4, 1))
+	defer g8.Free()
+	g8.SetGray(1, 0, color.Gray{200})
+	pm := image.NewPaletted(g8.Bounds(), p)
+	defer pm.Free()
+	draw.FloydSteinberg.Draw(pm, pm.Bounds(), g8, image.Point{})
+	fmt.Println(pm.Pix)
+}
+```
+```output
+{0 0 255 255} {200 100 0 255} true
+200 100 0 255
+[0 1 0 0]
+```
+
 ### E1. A function lists what it can't do itself, and only that.
 
 ```vare,wrong

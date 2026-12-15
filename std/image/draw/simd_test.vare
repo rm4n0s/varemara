@@ -1,0 +1,463 @@
+package draw
+
+import (
+	"image"
+	"simd"
+	"testing"
+	"testing/simdtest"
+)
+
+// Every function with vectors against its loop (SPEC §17.4). The vectors are
+// compared also where the program would not use them: with -no-simd they are
+// loops and the test compares the loop with itself.
+
+// rng is a generator of numbers for the tests (SplitMix64).
+type rng uint64
+
+func (r *rng) next() uint64 {
+	*r += 0x9e3779b97f4a7c15
+	z := uint64(*r)
+	z = (z ^ z>>30) * 0xbf58476d1ce4e5b9
+	z = (z ^ z>>27) * 0x94d049bb133111eb
+	return z ^ z>>31
+}
+
+// fillBytes fills p. The modes: 0 all values, 1 mostly the values 0 and 255,
+// 2 values that are small, 3 values that are near 255.
+func (r *rng) fillBytes(p []byte, mode int) {
+	for i := range p {
+		v := byte(r.next() >> 24)
+		switch mode {
+		case 1:
+			switch v % 5 {
+			case 0:
+				v = 0
+			case 1:
+				v = 255
+			}
+		case 2:
+			v %= 4
+		case 3:
+			v = 255 - v%4
+		}
+		p[i] = v
+	}
+}
+
+// block returns n bytes of memory that ends where its block ends, with random
+// content: a read or a write behind it is a report of the sanitizers.
+func block(r *rng, n, mode int) []byte {
+	p := make([]byte, n)
+	r.fillBytes(p, mode)
+	return p
+}
+
+func equalBytes(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// A row of n pixels, for every n from 0 to 70 and four kinds of content.
+func eachRow(t *testing.T, f func(r *rng, n, mode int)) {
+	r := rng(1)
+	for n := 0; n <= 70; n++ {
+		for mode := 0; mode < 4; mode++ {
+			for trial := 0; trial < 3; trial++ {
+				f(&r, n, mode)
+			}
+		}
+	}
+}
+
+func TestFillOverRow(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	eachRow(t, func(r *rng, n, mode int) {
+		a := block(r, 4*n, mode)
+		b := make([]byte, len(a))
+		copy(b, a)
+		sa := uint32(r.next() >> 48)
+		sr, sg, sb := uint32(r.next()>>48)%(sa+1), uint32(r.next()>>48)%(sa+1), uint32(r.next()>>48)%(sa+1)
+		if n%7 == 0 {
+			sa, sr, sg, sb = 0xffff, 0xffff, 0x8000, 0
+		}
+		am := (m - sa) * 0x101
+		fillOverRow(a, am, sr, sg, sb, sa)
+		fillOverRowGeneric(b, am, sr, sg, sb, sa)
+		if !equalBytes(a, b) {
+			t.Fatalf("fillOverRow of %d pixels (mode %d, src %d %d %d %d) differs from the loop", n, mode, sr, sg, sb, sa)
+		}
+	})
+}
+
+func TestFillSrcRow(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	eachRow(t, func(r *rng, n, mode int) {
+		a := block(r, 4*n, mode)
+		b := make([]byte, len(a))
+		copy(b, a)
+		c := [4]byte{byte(r.next()), byte(r.next()), byte(r.next()), byte(r.next())}
+		fillSrcRow(a, c[0], c[1], c[2], c[3])
+		fillSrcRowGeneric(b, c[0], c[1], c[2], c[3])
+		if !equalBytes(a, b) {
+			t.Fatalf("fillSrcRow of %d pixels differs from the loop", n)
+		}
+	})
+}
+
+// twoRows runs a function of a destination row and a source row, with the
+// length of the source that the function needs for n pixels.
+func twoRows(t *testing.T, name string, srcLen func(n int) int, fast, slow func(dst, src []byte)) {
+	eachRow(t, func(r *rng, n, mode int) {
+		a := block(r, 4*n, mode)
+		b := make([]byte, len(a))
+		copy(b, a)
+		s := block(r, srcLen(n), (mode+1)%4)
+		fast(a, s)
+		slow(b, s)
+		if !equalBytes(a, b) {
+			t.Fatalf("%s of %d pixels (mode %d) differs from the loop", name, n, mode)
+		}
+	})
+}
+
+func TestFillByteRow(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	eachRow(t, func(r *rng, n, mode int) {
+		a := block(r, n, mode)
+		b := make([]byte, len(a))
+		copy(b, a)
+		v := byte(r.next())
+		fillByteRow(a, v)
+		fillByteRowGeneric(b, v)
+		if !equalBytes(a, b) {
+			t.Fatalf("fillByteRow of %d bytes differs from the loop", n)
+		}
+	})
+}
+
+func TestCopyOverRow(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	four := func(n int) int { return 4 * n }
+	twoRows(t, "copyOverRow", four, copyOverRow, copyOverRowGeneric)
+}
+
+// A source that is in the same memory as the destination, behind it: the
+// destination row is left of the source row, so that they overlap by all but a
+// few pixels. The loop reads a pixel and writes one that is before it.
+func TestCopyOverRowOverlap(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	r := rng(7)
+	for n := 1; n <= 40; n++ {
+		for shift := 1; shift <= 20; shift++ {
+			for mode := 0; mode < 4; mode++ {
+				a := block(&r, 4*(n+shift), mode)
+				b := make([]byte, len(a))
+				copy(b, a)
+				copyOverRow(a[:4*n], a[4*shift:4*(n+shift)])
+				copyOverRowGeneric(b[:4*n], b[4*shift:4*(n+shift)])
+				if !equalBytes(a, b) {
+					t.Fatalf("copyOverRow of %d pixels over a source %d pixels behind it differs from the loop", n, shift)
+				}
+			}
+		}
+	}
+}
+
+func TestNRGBAOverRow(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	four := func(n int) int { return 4 * n }
+	twoRows(t, "nrgbaOverRow", four, nrgbaOverRow, nrgbaOverRowGeneric)
+}
+
+func TestNRGBASrcRow(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	four := func(n int) int { return 4 * n }
+	twoRows(t, "nrgbaSrcRow", four, nrgbaSrcRow, nrgbaSrcRowGeneric)
+}
+
+func TestCMYKRow(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	four := func(n int) int { return 4 * n }
+	twoRows(t, "cmykRow", four, cmykRow, cmykRowGeneric)
+}
+
+func TestGrayRow(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	r := rng(3)
+	for n := 0; n <= 70; n++ {
+		for mode := 0; mode < 4; mode++ {
+			a := block(&r, 4*n, mode)
+			b := make([]byte, len(a))
+			copy(b, a)
+			s := block(&r, n, mode)
+			grayRow(a, s)
+			grayRowGeneric(b, s)
+			if !equalBytes(a, b) {
+				t.Fatalf("grayRow of %d pixels differs from the loop", n)
+			}
+		}
+	}
+}
+
+// q16 is floor(257*q/255) for every q that the blends give it: 0 to 0xff*0xff.
+func TestQ16(t *testing.T) {
+	for q := 0; q <= 0xff*0xff; q += 8 {
+		var v simd.U16x8
+		for i := 0; i < 8; i++ {
+			v[i] = uint16(q + i)
+			if q+i > 0xff*0xff {
+				v[i] = 0
+			}
+		}
+		got := q16(v)
+		for i := 0; i < 8; i++ {
+			if want := uint16(257 * int(v[i]) / 255); got[i] != want {
+				t.Fatalf("q16(%d) = %d, want %d", v[i], got[i], want)
+			}
+		}
+	}
+}
+
+// Every destination, source and alpha of 8 bits, each in a row of its own, in
+// the four paths that blend in 16 bits (the identities that they stand on are
+// the ones of the comment at the top of draw_simd.vare).
+func TestEveryByte(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	dst := make([]byte, 256*4)
+	for i := range dst {
+		dst[i] = byte(i / 4)
+		if i%4 == 3 {
+			dst[i] = byte(255 - i/4)
+		}
+	}
+	src := make([]byte, len(dst))
+	d0 := make([]byte, len(dst))
+	d1 := make([]byte, len(dst))
+	for s3 := 0; s3 < 256; s3++ {
+		for sv := 0; sv < 256; sv++ {
+			for i := 0; i < len(src); i += 4 {
+				src[i+0], src[i+1], src[i+2], src[i+3] = byte(sv), byte(255-sv), byte(sv/2), byte(s3)
+			}
+			copy(d0, dst)
+			copy(d1, dst)
+			copyOverRow(d0, src)
+			copyOverRowGeneric(d1, src)
+			if !equalBytes(d0, d1) {
+				t.Fatalf("copyOverRow: source %d with alpha %d", sv, s3)
+			}
+			copy(d0, dst)
+			copy(d1, dst)
+			nrgbaOverRow(d0, src)
+			nrgbaOverRowGeneric(d1, src)
+			if !equalBytes(d0, d1) {
+				t.Fatalf("nrgbaOverRow: source %d with alpha %d", sv, s3)
+			}
+			nrgbaSrcRow(d0, src)
+			nrgbaSrcRowGeneric(d1, src)
+			if !equalBytes(d0, d1) {
+				t.Fatalf("nrgbaSrcRow: source %d with alpha %d", sv, s3)
+			}
+			cmykRow(d0, src)
+			cmykRowGeneric(d1, src)
+			if !equalBytes(d0, d1) {
+				t.Fatalf("cmykRow: source %d with k %d", sv, s3)
+			}
+		}
+		// A color of 8 bits over every destination, with sixteen values of the
+		// source that are each as large as the alpha, and larger.
+		sa := uint32(s3) * 0x101
+		for _, c := range [...]uint32{0, sa / 2, sa, 0xffff} {
+			am := (m - sa) * 0x101
+			copy(d0, dst)
+			copy(d1, dst)
+			fillOverRow(d0, am, c, c/3, 0xffff-c, sa)
+			fillOverRowGeneric(d1, am, c, c/3, 0xffff-c, sa)
+			if !equalBytes(d0, d1) {
+				t.Fatalf("fillOverRow: alpha %d, source %d", sa, c)
+			}
+		}
+	}
+}
+
+// ---- the functions of draw.vare against their Generic twins
+
+func randomRGBA(r *rng, w, h, mode int) *image.RGBA {
+	m := image.NewRGBA(image.Rect(0, 0, w, h))
+	r.fillBytes(m.Pix, mode)
+	return m
+}
+
+func simdU32(x uint32) simd.U32x4 { return simd.SplatU32x4(x) }
+
+func samePix(a, b []byte) bool { return equalBytes(a, b) }
+
+// Each of the fast paths on a random image and a random rectangle of it, with
+// source points that are not 0, against the same path of Go's loops.
+func TestFastPathsAgainstGeneric(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	r := rng(17)
+	for trial := 0; trial < 60; trial++ {
+		mode := trial % 4
+		w, h := 30+int(r.next()%40), 5+int(r.next()%8)
+		d0 := randomRGBA(&r, w, h, mode)
+		d1 := image.NewRGBA(d0.Rect)
+		copy(d1.Pix, d0.Pix)
+		rect := image.Rect(int(r.next()%8), int(r.next()%3), w-int(r.next()%8), h-int(r.next()%3))
+		dw := rect.Dx()
+		sp := image.Pt(int(r.next()%5), int(r.next()%3))
+		sw, sh := dw+sp.X+int(r.next()%4), rect.Dy()+sp.Y+int(r.next()%3)
+		srcRGBA := randomRGBA(&r, sw, sh, (mode+1)%4)
+		srcNRGBA := image.NewNRGBA(image.Rect(0, 0, sw, sh))
+		r.fillBytes(srcNRGBA.Pix, (mode+2)%4)
+		srcGray := image.NewGray(image.Rect(0, 0, sw, sh))
+		r.fillBytes(srcGray.Pix, (mode+3)%4)
+		srcCMYK := image.NewCMYK(image.Rect(0, 0, sw, sh))
+		r.fillBytes(srcCMYK.Pix, mode)
+		sa := uint32(r.next() >> 48)
+		sr, sg, sb := uint32(r.next()>>48)%(sa+1), uint32(r.next()>>48)%(sa+1), uint32(r.next()>>48)%(sa+1)
+		reset := func() { copy(d0.Pix, d1.Pix) }
+		run := func(name string, fast, slow func(dst *image.RGBA)) {
+			reset()
+			fast(d0)
+			got := cloneBytes(d0.Pix)
+			reset()
+			slow(d0)
+			if !samePix(got, d0.Pix) {
+				t.Fatalf("trial %d: %s differs from the loop: rect %v, sp %v, src %d %d %d %d", trial, name, rect, sp, sr, sg, sb, sa)
+			}
+			reset()
+		}
+		run("drawFillOver", func(d *image.RGBA) { drawFillOver(d, rect, sr, sg, sb, sa) }, func(d *image.RGBA) { drawFillOverGeneric(d, rect, sr, sg, sb, sa) })
+		run("drawFillSrc", func(d *image.RGBA) { drawFillSrc(d, rect, sr, sg, sb, sa) }, func(d *image.RGBA) { drawFillSrcGeneric(d, rect, sr, sg, sb, sa) })
+		run("drawCopyOver", func(d *image.RGBA) { drawCopyOver(d, rect, srcRGBA, sp) }, func(d *image.RGBA) { drawCopyOverGeneric(d, rect, srcRGBA, sp) })
+		run("drawNRGBAOver", func(d *image.RGBA) { drawNRGBAOver(d, rect, srcNRGBA, sp) }, func(d *image.RGBA) { drawNRGBAOverGeneric(d, rect, srcNRGBA, sp) })
+		run("drawNRGBASrc", func(d *image.RGBA) { drawNRGBASrc(d, rect, srcNRGBA, sp) }, func(d *image.RGBA) { drawNRGBASrcGeneric(d, rect, srcNRGBA, sp) })
+		run("drawGray", func(d *image.RGBA) { drawGray(d, rect, srcGray, sp) }, func(d *image.RGBA) { drawGrayGeneric(d, rect, srcGray, sp) })
+		run("drawCMYK", func(d *image.RGBA) { drawCMYK(d, rect, srcCMYK, sp) }, func(d *image.RGBA) { drawCMYKGeneric(d, rect, srcCMYK, sp) })
+	}
+}
+
+// Draw onto an image from a part of the same image (the memory overlaps): the
+// function with vectors gives what Go's loop gives, for every shift.
+func TestOverlappingCopyOver(t *testing.T) {
+	arena := useArena()
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	r := rng(19)
+	for dy := -2; dy <= 2; dy++ {
+		for dx := -6; dx <= 6; dx++ {
+			m0 := randomRGBA(&r, 50, 8, 0)
+			rect := image.Rect(10, 2, 40, 6)
+			sp := rect.Min.Add(image.Pt(dx, dy))
+			a := image.NewRGBA(m0.Rect)
+			b := image.NewRGBA(m0.Rect)
+			copy(a.Pix, m0.Pix)
+			copy(b.Pix, m0.Pix)
+			drawCopyOver(a, rect, a, sp)
+			drawCopyOverGeneric(b, rect, b, sp)
+			if !samePix(a.Pix, b.Pix) {
+				t.Fatalf("drawCopyOver on itself, shift (%d, %d), differs from the loop", dx, dy)
+			}
+		}
+	}
+}
+
+// Opaque rows of Go's image are found in image/image_simd.vare: the same kind
+// of test is in std/image.
+
+// The same rows, with the lengths, the offsets and the contents of
+// testing/simdtest (and, under the address sanitizer, the reads behind the end
+// of the data).
+func TestRowsPair(t *testing.T) {
+	simdtest.Pair(t, func(d []byte) uint64 {
+		d = d[:len(d)&^3]
+		fillSrcRow(d, 0x12, 0x80, 0xfe, 0x40)
+		return simdtest.Hash(d)
+	}, func(d []byte) uint64 {
+		d = d[:len(d)&^3]
+		fillSrcRowGeneric(d, 0x12, 0x80, 0xfe, 0x40)
+		return simdtest.Hash(d)
+	})
+	am := uint32((m - 0x8080) * 0x101)
+	simdtest.Pair(t, func(d []byte) uint64 {
+		d = d[:len(d)&^3]
+		fillOverRow(d, am, 0x4040, 0x2020, 0x8080, 0x8080)
+		return simdtest.Hash(d)
+	}, func(d []byte) uint64 {
+		d = d[:len(d)&^3]
+		fillOverRowGeneric(d, am, 0x4040, 0x2020, 0x8080, 0x8080)
+		return simdtest.Hash(d)
+	})
+	simdtest.Pair(t, func(d []byte) uint64 {
+		fillByteRow(d, 0x5a)
+		return simdtest.Hash(d)
+	}, func(d []byte) uint64 {
+		fillByteRowGeneric(d, 0x5a)
+		return simdtest.Hash(d)
+	})
+	four := func(name string, fast, slow func(dst, src []byte)) {
+		simdtest.PairTwo(t, func(a, b []byte) uint64 {
+			n := min(len(a), len(b)) &^ 3
+			fast(a[:n], b[:n])
+			return simdtest.Hash(a[:n])
+		}, func(a, b []byte) uint64 {
+			n := min(len(a), len(b)) &^ 3
+			slow(a[:n], b[:n])
+			return simdtest.Hash(a[:n])
+		})
+	}
+	four("copyOverRow", copyOverRow, copyOverRowGeneric)
+	four("nrgbaOverRow", nrgbaOverRow, nrgbaOverRowGeneric)
+	four("nrgbaSrcRow", nrgbaSrcRow, nrgbaSrcRowGeneric)
+	four("cmykRow", cmykRow, cmykRowGeneric)
+	simdtest.PairTwo(t, func(a, b []byte) uint64 {
+		n := min(len(a)/4, len(b))
+		grayRow(a[:4*n], b[:n])
+		return simdtest.Hash(a[:4*n])
+	}, func(a, b []byte) uint64 {
+		n := min(len(a)/4, len(b))
+		grayRowGeneric(a[:4*n], b[:n])
+		return simdtest.Hash(a[:4*n])
+	})
+}
