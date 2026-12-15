@@ -1,0 +1,757 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/server_test.go
+// (the tests of ciphers, headers of the response, flow control returned, timeouts, GOAWAY).
+
+package http2
+
+import (
+	"crypto/tls"
+	"internal/hpack"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+	"time"
+)
+
+// configureTLS runs Server.Configure with the cipher suites; it must fail when
+// wantErr, and then with the tag MissingRequiredCipher.
+func configureTLS(t *testing.T, name string, wantErr bool, minVersion uint16, suites ...uint16) {
+	var s Server
+	defer s.Free()
+	var cfg testServerConfig
+	var tcfg tls.Config
+	tcfg.MinVersion = minVersion
+	if len(suites) > 0 {
+		tcfg.CipherSuites = suites
+	}
+	err := s.Configure(&cfg, &tcfg)
+	if (err != nil) != wantErr {
+		if wantErr {
+			t.Errorf("%s: success, but want error", name)
+		} else {
+			t.Errorf("%s: unexpected error: %v", name, err.Route())
+		}
+	}
+	if err != nil && wantErr {
+		if !err.HasRoute(Server.Configure.MissingRequiredCipher) {
+			t.Errorf("%s: route %v", name, err.Route())
+		}
+		if !strings.Contains(err.Message, "is missing an HTTP/2-required") {
+			t.Errorf("%s: err = %v; want substring %q", name, err.Message, "is missing an HTTP/2-required")
+		}
+	}
+}
+
+func TestServerServeNoBannedCiphers(t *testing.T) {
+	configureTLS(t, "empty CipherSuites", false, 0)
+	configureTLS(t, "bad CipherSuites but MinVersion TLS 1.3", false, tls.VersionTLS13, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+	configureTLS(t, "just the required cipher suite", false, 0, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+	configureTLS(t, "just the alternative required cipher suite", false, 0, tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
+	configureTLS(t, "missing required cipher suite", true, 0, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384)
+	configureTLS(t, "required after bad", false, 0, cipher_TLS_RSA_WITH_RC4_128_SHA, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+	configureTLS(t, "bad after required", false, 0, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, cipher_TLS_RSA_WITH_RC4_128_SHA)
+}
+
+func TestServerNoAutoContentLengthOnHead(t *testing.T) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		// No response body. (or smaller than one frame)
+	}, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1, // clients send odd numbers
+		BlockFragment: st.encodeHeader(":method", "HEAD"),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: true,
+		header:    []string{":status", "200"},
+	})
+}
+
+// golang.org/issue/13495
+func TestServerNoDuplicateContentType(t *testing.T) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Content-Type", "")
+		_, _ = w.WriteString("<html><head></head><body>hi</body></html>")
+	}, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: false,
+		header: []string{
+			":status", "200",
+			"content-type", "",
+			"content-length", "41",
+		},
+	})
+}
+
+func TestServerContentLengthCanBeDisabled(t *testing.T) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		h := w.Header()
+		h.Set("Content-Length", "")
+		(*h)["Content-Length"] = (*h)["Content-Length"][:0] // Go's nil
+		_, _ = w.WriteString("OK")
+	}, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: false,
+		header: []string{
+			":status", "200",
+			"content-type", "text/plain; charset=utf-8",
+		},
+	})
+}
+
+// golang.org/issue/14214
+func TestServer_Rejects_ConnHeaders(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.bodylessReq1("connection", "foo")
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: false,
+		header: []string{
+			":status", "400",
+			"content-type", "text/plain; charset=utf-8",
+			"x-content-type-options", "nosniff",
+			"content-length", "51",
+		},
+	})
+}
+
+// golang.org/issue/14030: no 100-continue after the handler has written (Go's test
+// uses a transport; this is the same with the frames of the client).
+func TestExpect100ContinueAfterHandlerWrites(t *testing.T) {
+	const msg = "Hello"
+	const msg2 = "World"
+
+	doRead := sync.NewChan[bool](1)
+	defer doRead.Free()
+
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		_, _ = w.WriteString(msg)
+		w.Flush()
+
+		// Do a read, which might force a 100-continue status to be sent.
+		doRead.Recv()
+		var b [10]byte
+		_, _ = r.Body.Read(b[:])
+
+		_, _ = w.WriteString(msg2)
+	}, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST", "expect", "100-continue"),
+		EndStream:     false,
+		EndHeaders:    true,
+	})
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: false,
+		header:    []string{":status", "200"},
+	})
+	st.wantData(wantData{streamID: 1, endStream: false, data: bs(msg)})
+
+	st.writeData(1, false, bs("AAAAAAAAAA"))
+	doRead.Send(true)
+
+	// What comes is DATA (and maybe a flow control update), and never a HEADERS
+	// frame with 100.
+	got := 0
+	for got < len(msg2) {
+		f := st.readFrame()
+		if f == nil {
+			t.Fatal("the connection closed")
+		}
+		switch f := f.(type) {
+		case *DataFrame:
+			got += len(f.Data())
+		case *WindowUpdateFrame, *RSTStreamFrame:
+		default:
+			t.Fatalf("got %v; want DATA", summarizeFrame(f, context.temp))
+		}
+	}
+}
+
+// golang.org/issue/16481 -- return flow control when streams close with unread data.
+// (The Server version of the bug. See also TestUnreadFlowControlReturned_Transport)
+func TestUnreadFlowControlReturned_Server(t *testing.T) {
+	iters := 100
+	for variant := range 3 {
+		testUnreadFlowControlReturned(t, variant, iters)
+	}
+}
+
+// Variants of what the handler does with the body: 0 body-open, 1 body-closed,
+// 2 read-1-byte-and-close.
+func testUnreadFlowControlReturned(t *testing.T, variant, iters int) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+	data := make([]byte, 16<<10, context.temp)
+	for i := 0; i < iters; i++ {
+		id := uint32(1 + 2*i)
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      id,
+			BlockFragment: st.encodeHeader(":method", "POST"),
+			EndStream:     false,
+			EndHeaders:    true,
+		})
+		st.writeData(id, true, data)
+		call := st.nextHandlerCall()
+		// Don't read the 16KB request body. Wait until the client's
+		// done sending it and then return. This should cause the Server
+		// to then return those 16KB of flow control to the client.
+		call.do(func(w *responseWriter, r *ServerRequest) {
+			switch variant {
+			case 1:
+				_ = r.Body.Close()
+			case 2:
+				var b [1]byte
+				_, _ = r.Body.Read(b[:])
+				_ = r.Body.Close()
+			}
+		})
+		call.exit()
+		for {
+			f := st.readFrame()
+			if f == nil {
+				t.Fatalf("variant %d, iteration %d: the connection closed", variant, i)
+			}
+			if hf, ok := f.(*HeadersFrame); ok && hf.StreamID == id {
+				break
+			}
+		}
+	}
+}
+
+func TestServerReturnsStreamAndConnFlowControlOnBodyClose(t *testing.T) {
+	unblockHandler := sync.NewChan[struct{}](1)
+	defer unblockHandler.Free()
+
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		_ = r.Body.Close()
+		w.WriteHeader(200)
+		w.Flush()
+		unblockHandler.Recv()
+	}, nil)
+	defer st.Close()
+
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndHeaders:    true,
+	})
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: false,
+	})
+	const size = inflowMinRefresh // enough to trigger flow control return
+	st.writeData(1, false, make([]byte, size, context.temp))
+	st.wantWindowUpdate(0, size) // conn-level flow control is returned
+	unblockHandler.Send(struct{}{})
+	st.wantData(wantData{
+		streamID:  1,
+		endStream: true,
+	})
+}
+
+// waitStreamGone waits for the server to have closed the stream.
+func waitStreamGone(t *testing.T, st *serverTester, id uint32) {
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return !st.streamExists(id) }) {
+		t.Fatalf("stream %d still exists", id)
+	}
+}
+
+func TestServerResetStreamUnreadBody_read_after_reset(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+
+	const size = inflowMinRefresh
+	st.writeData(1, false, make([]byte, size, context.temp))
+	st.writeRSTStream(1, ErrCodeCancel)
+	waitStreamGone(t, st, 1)
+
+	// The handler reads the body after the stream has been reset.
+	call.do(func(w *responseWriter, req *ServerRequest) {
+		b, _ := io.ReadAll(req.Body, context.temp)
+		free(b, context.temp)
+	})
+	st.wantWindowUpdate(0, size)
+
+	// Handler exits; no second refund.
+	call.exit()
+	st.wantIdle()
+	st.Close()
+}
+
+func TestServerResetStreamUnreadBody_exit_without_reading(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+
+	const size = inflowMinRefresh
+	st.writeData(1, false, make([]byte, size, context.temp))
+	st.writeRSTStream(1, ErrCodeCancel)
+	waitStreamGone(t, st, 1)
+
+	// The handler exits without reading the body. Flow control is returned on exit.
+	call.exit()
+	st.wantWindowUpdate(0, size)
+	st.wantIdle()
+	st.Close()
+}
+
+func TestServerResetStreamUnreadBody_read_after_handler_exit(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+
+	const size = inflowMinRefresh
+	st.writeData(1, false, make([]byte, size, context.temp))
+	st.waitConnFlowControlConsumed(size)
+
+	// The handler exits without reading the body.
+	call.exit()
+
+	// Flow control is returned when the handler exits.
+	var sawWU, sawHeaders, sawRST bool
+	for !(sawWU && sawHeaders && sawRST) {
+		f := st.readFrame()
+		switch f := f.(type) {
+		case *WindowUpdateFrame:
+			if f.StreamID == 0 && f.Increment == size {
+				sawWU = true
+			}
+		case *HeadersFrame:
+			if f.StreamID == 1 && f.StreamEnded() {
+				sawHeaders = true
+			}
+		case *RSTStreamFrame:
+			if f.StreamID == 1 && f.ErrCode == ErrCodeNo {
+				sawRST = true
+			}
+		default:
+			t.Fatalf("got %v; want WINDOW_UPDATE, HEADERS or RST_STREAM", f)
+		}
+	}
+
+	// (Go reads the body here, after the handler has exited, and no second refund must
+	// come. The request is memory of the stream, which is given back when the handler
+	// has returned: a body is good until then, so there is nothing to read.)
+	st.wantIdle()
+	st.Close()
+}
+
+func TestServerResetStreamUnreadBody_unstarted_handler(t *testing.T) {
+	cfg := new(testServerConfig)
+	cfg.h2.MaxConcurrentStreams = 1
+	st := newServerTester(t, nil, cfg)
+	st.greet()
+
+	// Stream 1 uses the single handler slot.
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+
+	// Reset stream 1 so the client can open another stream without
+	// exceeding the concurrent stream limit.
+	st.writeRSTStream(1, ErrCodeCancel)
+	waitStreamGone(t, st, 1)
+
+	// Stream 3 is queued in unstartedHandlers because the handler for
+	// stream 1 is still executing.
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      3,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+
+	const size = inflowMinRefresh
+	st.writeData(3, false, make([]byte, size, context.temp))
+	st.writeRSTStream(3, ErrCodeCancel)
+	waitStreamGone(t, st, 3)
+	st.wantIdle()
+
+	// Stream 1 handler exits. Stream 3 is removed from unstartedHandlers
+	// and its flow control is returned.
+	call.exit()
+	st.wantWindowUpdate(0, size)
+	st.wantIdle()
+	st.Close()
+	free(cfg)
+}
+
+func TestServerIdleTimeout(t *testing.T) {
+	cfg := new(testServerConfig)
+	defer free(cfg)
+	cfg.idleTimeout = 200 * time.Millisecond
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, cfg)
+	defer st.Close()
+
+	st.greet()
+	st.wantGoAway(0, ErrCodeNo)
+}
+
+func TestServerIdleTimeout_AfterRequest(t *testing.T) {
+	const (
+		requestTimeout = 400 * time.Millisecond
+		idleTimeout    = 200 * time.Millisecond
+	)
+	cfg := new(testServerConfig)
+	defer free(cfg)
+	cfg.idleTimeout = idleTimeout
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		time.Sleep(requestTimeout)
+	}, cfg)
+	defer st.Close()
+
+	st.greet()
+
+	// Send a request which takes twice the timeout. Verifies the
+	// idle timeout doesn't fire while we're in a request:
+	st.bodylessReq1()
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: true,
+	})
+
+	// But the idle timeout should be rearmed after the request
+	// is done:
+	st.wantGoAway(1, ErrCodeNo)
+}
+
+// grpc-go closes the Request.Body currently with a Read.
+// Verify that it doesn't race.
+// See https://github.com/grpc/grpc-go/pull/938
+func TestRequestBodyReadCloseRace(t *testing.T) {
+	var st *serverTester
+	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		body := r.Body
+		th, err := thread.Start(func() cant {
+			_ = body.Close()
+		})
+		if err != nil {
+			st.errorf("thread: %v", err.Route())
+			return
+		}
+		b, _ := io.ReadAll(r.Body, context.temp)
+		free(b, context.temp)
+		_ = th.Join()
+	}, nil)
+	defer st.Close()
+	st.greet()
+
+	data := make([]byte, 1024, context.temp)
+	for i := range 100 {
+		streamID := uint32(1 + (i * 2)) // clients send odd numbers
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      streamID,
+			BlockFragment: st.encodeHeader(),
+			EndHeaders:    true,
+		})
+		st.writeData(1, false, data)
+
+		for {
+			// Look for a RST_STREAM frame.
+			// Skip over anything else (HEADERS and WINDOW_UPDATE).
+			fr := st.readFrame()
+			if fr == nil {
+				t.Fatalf("got no RSTStreamFrame, want one")
+			}
+			rst, ok := fr.(*RSTStreamFrame)
+			if !ok {
+				continue
+			}
+			// We can get NO or STREAM_CLOSED depending on scheduling.
+			if rst.ErrCode != ErrCodeNo && rst.ErrCode != ErrCodeStreamClosed {
+				t.Fatalf("got RSTStreamFrame with error code %v, want ErrCodeNo or ErrCodeStreamClosed", rst.ErrCode)
+			}
+			break
+		}
+	}
+}
+
+func TestServer_Rejects_TooSmall(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		b, _ := io.ReadAll(r.Body, context.temp)
+		free(b, context.temp)
+	}, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: 1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(
+				":method", "POST",
+				"content-length", "4",
+			),
+			EndStream:  false, // to say DATA frames are coming
+			EndHeaders: true,
+		})
+		st.writeData(1, true, bs("12345"))
+		st.wantRSTStream(1, ErrCodeProtocol)
+		st.wantConnFlowControlConsumed(0)
+	})
+}
+
+// Tests that a handler setting "Connection: close" results in a GOAWAY being sent,
+// and the connection still completing.
+func TestServerHandlerConnectionClose(t *testing.T) {
+	unblockHandler := sync.NewChan[bool](1)
+	defer unblockHandler.Free()
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Connection", "close")
+		w.Header().Set("Foo", "bar")
+		w.Flush()
+		unblockHandler.Recv()
+	}, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: st.encodeHeader(),
+			EndStream:     true,
+			EndHeaders:    true,
+		})
+		var sawGoAway bool
+		var sawRes bool
+		var sawWindowUpdate bool
+		for {
+			f := st.readFrame()
+			if f == nil {
+				break
+			}
+			switch f := f.(type) {
+			case *GoAwayFrame:
+				sawGoAway = true
+				if f.LastStreamID != 1 || f.ErrCode != ErrCodeNo {
+					t.Errorf("unexpected GOAWAY frame: %v", summarizeFrame(f, context.temp))
+				}
+				// Create a stream and reset it.
+				// The server should ignore the stream.
+				st.writeHeaders(HeadersFrameParam{
+					StreamID:      3,
+					BlockFragment: st.encodeHeader(),
+					EndStream:     false,
+					EndHeaders:    true,
+				})
+				st.writeRSTStream(3, ErrCodeCancel)
+				// Create a stream and send data to it.
+				// The server should return flow control, even though it
+				// does not process the stream.
+				st.writeHeaders(HeadersFrameParam{
+					StreamID:      5,
+					BlockFragment: st.encodeHeader(),
+					EndStream:     false,
+					EndHeaders:    true,
+				})
+				// Write enough data to trigger a window update.
+				st.writeData(5, true, make([]byte, 1<<19, context.temp))
+			case *HeadersFrame:
+				ok := st.decodesTo(f.HeaderBlockFragment(), ":status", "200", "foo", "bar")
+				if !ok {
+					t.Errorf("unexpected headers of the response")
+				}
+				sawRes = true
+			case *DataFrame:
+				if f.StreamID != 1 || !f.StreamEnded() || len(f.Data()) != 0 {
+					t.Errorf("unexpected DATA frame: %v", summarizeFrame(f, context.temp))
+				}
+			case *WindowUpdateFrame:
+				if !sawGoAway {
+					t.Errorf("unexpected WINDOW_UPDATE frame: %v", summarizeFrame(f, context.temp))
+					unblockHandler.Send(true)
+					return
+				}
+				if f.StreamID != 0 {
+					unblockHandler.Send(true)
+					t.Fatalf("WindowUpdate StreamID = %d; want 0", f.StreamID)
+					return
+				}
+				if !sawWindowUpdate {
+					unblockHandler.Send(true)
+				}
+				sawWindowUpdate = true
+			default:
+				t.Logf("unexpected frame: %v", summarizeFrame(f, context.temp))
+			}
+		}
+		if !sawGoAway {
+			t.Errorf("didn't see GOAWAY")
+		}
+		if !sawRes {
+			t.Errorf("didn't see response")
+		}
+		if !sawWindowUpdate {
+			t.Errorf("didn't see WINDOW_UPDATE")
+		}
+	})
+}
+
+// decodesTo decodes the block, and says whether its fields are exactly the pairs.
+func (st *serverTester) decodesTo(block []byte, want ...string) bool {
+	var got [dynamic]string = make([dynamic]string, 0, 8, context.temp)
+	gp := &got
+	st.dec.SetEmitFunc(func(f hpack.HeaderField) {
+		*gp = append(*gp, strings.Clone(f.Name, context.temp), strings.Clone(f.Value, context.temp))
+	})
+	defer st.dec.SetEmitFunc(nil)
+	if _, err := st.dec.Write(block); err != nil {
+		return false
+	}
+	if err := st.dec.Close(); err != nil {
+		return false
+	}
+	// The date is not wanted.
+	var pairs [dynamic]string = make([dynamic]string, 0, 8, context.temp)
+	for i := 0; i+1 < len(got); i += 2 {
+		if got[i] != "date" {
+			pairs = append(pairs, got[i], got[i+1])
+		}
+	}
+	if len(pairs) != len(want) {
+		return false
+	}
+	for i := range want {
+		if pairs[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestServer_Headers_HalfCloseRemote(t *testing.T) {
+	var st *serverTester
+	writeData := sync.NewChan[bool](0)
+	writeHeaders := sync.NewChan[bool](0)
+	leaveHandler := sync.NewChan[bool](0)
+	defer writeData.Free()
+	defer writeHeaders.Free()
+	defer leaveHandler.Free()
+	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		if !st.streamExists(1) {
+			st.errorf("stream 1 does not exist in handler")
+		}
+		if got, want := st.streamStateOf(1), stateOpen; got != want {
+			st.errorf("in handler, state is %v; want %v", got, want)
+		}
+		writeData.Send(true)
+		var b [1]byte
+		if n, err := r.Body.Read(b[:]); n != 0 || err == nil || err.Tag != io.Reader.Read.EOF {
+			st.errorf("body read = %d, %v; want 0, EOF", n, err)
+		}
+		if got, want := st.streamStateOf(1), stateHalfClosedRemote; got != want {
+			st.errorf("in handler, state is %v; want %v", got, want)
+		}
+		writeHeaders.Send(true)
+
+		leaveHandler.Recv()
+	}, nil)
+	defer st.Close()
+	st.greet()
+
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     false, // keep it open
+		EndHeaders:    true,
+	})
+	writeData.Recv()
+	st.writeData(1, true, nil)
+
+	writeHeaders.Recv()
+
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     false, // keep it open
+		EndHeaders:    true,
+	})
+
+	st.wantRSTStream(1, ErrCodeStreamClosed)
+	leaveHandler.Close()
+}
+
+// streamStateOf is the state of the stream (idle when it does not exist).
+func (st *serverTester) streamStateOf(id uint32) streamState {
+	s, _ := st.streamState(id)
+	return s
+}
+
+func TestServerGracefulShutdown(t *testing.T) {
+	handlerDone := sync.NewChan[struct{}](0)
+	defer handlerDone.Free()
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		handlerDone.Recv()
+		w.Header().Set("x-foo", "bar")
+	}, nil)
+	defer st.Close()
+
+	st.greet()
+	st.bodylessReq1()
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return st.streamExists(1) }) {
+		t.Fatal("the stream did not start")
+	}
+
+	st.h2server.GracefulShutdown()
+
+	st.wantGoAway(1, ErrCodeNo)
+
+	handlerDone.Close()
+
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: true,
+		header: []string{
+			":status", "200",
+			"x-foo", "bar",
+			"content-length", "0",
+		},
+	})
+
+	// Shutdown happens after goAwayTimeout.
+	st.wantClosed()
+}

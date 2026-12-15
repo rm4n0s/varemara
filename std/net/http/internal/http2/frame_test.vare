@@ -1,0 +1,1733 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/frame_test.go.
+
+package http2
+
+import (
+	"bytes"
+	"fmt"
+	"internal/hpack"
+	"io"
+	"reflect"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// bs is Go's []byte(s): a conversion of a string is not made at run time. The
+// tests set context.allocator to context.temp, which the runner empties.
+func bs(s string) []byte {
+	return strings.Bytes(s, context.temp)
+}
+
+// str is Go's string(b).
+func str(b []byte) string {
+	return strings.FromBytes(b, context.temp)
+}
+
+// okf fails the test when err is not nil. The error of a call that can fail is
+// not dropped: the tests of Go that ignore it take it with err := and okf.
+func okf(t *testing.T, err error) {
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+}
+
+func testFramer() (*Framer, *bytes.Buffer) {
+	buf := new(bytes.Buffer)
+	return NewFramer(buf, buf), buf
+}
+
+func TestFrameSizes(t *testing.T) {
+	// Catch people rearranging the FrameHeader fields.
+	if got, want := int(unsafe.Sizeof(FrameHeader{})), 12; got != want {
+		t.Errorf("FrameHeader size = %d; want %d", got, want)
+	}
+}
+
+func TestFrameTypeString(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		ft   FrameType
+		want string
+	}{
+		{FrameData, "DATA"},
+		{FramePing, "PING"},
+		{FrameGoAway, "GOAWAY"},
+		{0x20, "UNKNOWN_FRAME_TYPE_32"},
+	}
+
+	for i, tt := range tests {
+		got := tt.ft.String()
+		if got != tt.want {
+			t.Errorf("%d. String(FrameType %d) = %q; want %q", i, int(tt.ft), got, tt.want)
+		}
+	}
+}
+
+func TestWriteRST(t *testing.T) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	var streamID uint32 = 1<<24 + 2<<16 + 3<<8 + 4
+	var errCode uint32 = 7<<24 + 6<<16 + 5<<8 + 4
+	werr := fr.WriteRSTStream(streamID, ErrCode(errCode))
+	okf(t, werr)
+	const wantEnc = "\x00\x00\x04\x03\x00\x01\x02\x03\x04\x07\x06\x05\x04"
+	if buf.String() != wantEnc {
+		t.Errorf("encoded as %q; want %q", buf.Bytes(), wantEnc)
+	}
+	f, err := fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	want := &RSTStreamFrame{
+		FrameHeader: FrameHeader{
+			valid:    true,
+			Type:     0x3,
+			Flags:    0x0,
+			Length:   0x4,
+			StreamID: 0x1020304,
+		},
+		ErrCode: 0x7060504,
+	}
+	if !reflect.DeepEqual(f, want) {
+		t.Errorf("parsed back %#v; want %#v", f, want)
+	}
+}
+
+func TestWriteData(t *testing.T) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	var streamID uint32 = 1<<24 + 2<<16 + 3<<8 + 4
+	data := bs("ABC")
+	werr := fr.WriteData(streamID, true, data)
+	okf(t, werr)
+	const wantEnc = "\x00\x00\x03\x00\x01\x01\x02\x03\x04ABC"
+	if buf.String() != wantEnc {
+		t.Errorf("encoded as %q; want %q", buf.Bytes(), wantEnc)
+	}
+	f, err := fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	df, ok := f.(*DataFrame)
+	if !ok {
+		t.Fatalf("got %T; want *DataFrame", f)
+	}
+	if !bytes.Equal(df.Data(), data) {
+		t.Errorf("got %q; want %q", df.Data(), data)
+	}
+	if f.Header().Flags&1 == 0 {
+		t.Errorf("didn't see END_STREAM flag")
+	}
+}
+
+func TestWriteDataPadded(t *testing.T) {
+	context.allocator = context.temp
+	tests := [...]struct {
+		streamID   uint32
+		endStream  bool
+		data       []byte
+		pad        []byte
+		wantHeader FrameHeader
+	}{
+		// Unpadded:
+		0: {
+			streamID:  1,
+			endStream: true,
+			data:      bs("foo"),
+			pad:       nil,
+			wantHeader: FrameHeader{
+				Type:     FrameData,
+				Flags:    FlagDataEndStream,
+				Length:   3,
+				StreamID: 1,
+			},
+		},
+
+		// Padded bit set, but no padding:
+		1: {
+			streamID:  1,
+			endStream: true,
+			data:      bs("foo"),
+			pad:       []byte{},
+			wantHeader: FrameHeader{
+				Type:     FrameData,
+				Flags:    FlagDataEndStream | FlagDataPadded,
+				Length:   4,
+				StreamID: 1,
+			},
+		},
+
+		// Padded bit set, with padding:
+		2: {
+			streamID:  1,
+			endStream: false,
+			data:      bs("foo"),
+			pad:       []byte{0, 0, 0},
+			wantHeader: FrameHeader{
+				Type:     FrameData,
+				Flags:    FlagDataPadded,
+				Length:   7,
+				StreamID: 1,
+			},
+		},
+	}
+	for i, tt := range tests {
+		fr, _ := testFramer()
+		werr := fr.WriteDataPadded(tt.streamID, tt.endStream, tt.data, tt.pad)
+		okf(t, werr)
+		f, err := fr.ReadFrame()
+		if err != nil {
+			t.Errorf("%d. ReadFrame: %v", i, err)
+			continue
+		}
+		got := f.Header()
+		tt.wantHeader.valid = true
+		if !got.Equal(tt.wantHeader) {
+			t.Errorf("%d. read %+v; want %+v", i, got, tt.wantHeader)
+			continue
+		}
+		df := f.(*DataFrame)
+		if !bytes.Equal(df.Data(), tt.data) {
+			t.Errorf("%d. got %q; want %q", i, df.Data(), tt.data)
+		}
+	}
+}
+
+func (fh FrameHeader) Equal(b FrameHeader) bool {
+	return fh.valid == b.valid &&
+		fh.Type == b.Type &&
+		fh.Flags == b.Flags &&
+		fh.Length == b.Length &&
+		fh.StreamID == b.StreamID
+}
+
+func TestWriteHeaders(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		name      string
+		p         HeadersFrameParam
+		wantEnc   string
+		wantFrame *HeadersFrame
+	}{
+		{
+			"basic",
+			HeadersFrameParam{
+				StreamID:      42,
+				BlockFragment: bs("abc"),
+				Priority:      PriorityParam{},
+			},
+			"\x00\x00\x03\x01\x00\x00\x00\x00*abc",
+			&HeadersFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 42,
+					Type:     FrameHeaders,
+					Length:   uint32(len("abc")),
+				},
+				Priority:      PriorityParam{},
+				headerFragBuf: bs("abc"),
+			},
+		},
+		{
+			"basic + end flags",
+			HeadersFrameParam{
+				StreamID:      42,
+				BlockFragment: bs("abc"),
+				EndStream:     true,
+				EndHeaders:    true,
+				Priority:      PriorityParam{},
+			},
+			"\x00\x00\x03\x01\x05\x00\x00\x00*abc",
+			&HeadersFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 42,
+					Type:     FrameHeaders,
+					Flags:    FlagHeadersEndStream | FlagHeadersEndHeaders,
+					Length:   uint32(len("abc")),
+				},
+				Priority:      PriorityParam{},
+				headerFragBuf: bs("abc"),
+			},
+		},
+		{
+			"with padding",
+			HeadersFrameParam{
+				StreamID:      42,
+				BlockFragment: bs("abc"),
+				EndStream:     true,
+				EndHeaders:    true,
+				PadLength:     5,
+				Priority:      PriorityParam{},
+			},
+			"\x00\x00\t\x01\r\x00\x00\x00*\x05abc\x00\x00\x00\x00\x00",
+			&HeadersFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 42,
+					Type:     FrameHeaders,
+					Flags:    FlagHeadersEndStream | FlagHeadersEndHeaders | FlagHeadersPadded,
+					Length:   uint32(1 + len("abc") + 5), // pad length + contents + padding
+				},
+				Priority:      PriorityParam{},
+				headerFragBuf: bs("abc"),
+			},
+		},
+		{
+			"with priority",
+			HeadersFrameParam{
+				StreamID:      42,
+				BlockFragment: bs("abc"),
+				EndStream:     true,
+				EndHeaders:    true,
+				PadLength:     2,
+				Priority: PriorityParam{
+					StreamDep: 15,
+					Exclusive: true,
+					Weight:    127,
+				},
+			},
+			"\x00\x00\v\x01-\x00\x00\x00*\x02\x80\x00\x00\x0f\u007fabc\x00\x00",
+			&HeadersFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 42,
+					Type:     FrameHeaders,
+					Flags:    FlagHeadersEndStream | FlagHeadersEndHeaders | FlagHeadersPadded | FlagHeadersPriority,
+					Length:   uint32(1 + 5 + len("abc") + 2), // pad length + priority + contents + padding
+				},
+				Priority: PriorityParam{
+					StreamDep: 15,
+					Exclusive: true,
+					Weight:    127,
+				},
+				headerFragBuf: bs("abc"),
+			},
+		},
+		{
+			"with priority stream dep zero", // golang.org/issue/15444
+			HeadersFrameParam{
+				StreamID:      42,
+				BlockFragment: bs("abc"),
+				EndStream:     true,
+				EndHeaders:    true,
+				PadLength:     2,
+				Priority: PriorityParam{
+					StreamDep: 0,
+					Exclusive: true,
+					Weight:    127,
+				},
+			},
+			"\x00\x00\v\x01-\x00\x00\x00*\x02\x80\x00\x00\x00\u007fabc\x00\x00",
+			&HeadersFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 42,
+					Type:     FrameHeaders,
+					Flags:    FlagHeadersEndStream | FlagHeadersEndHeaders | FlagHeadersPadded | FlagHeadersPriority,
+					Length:   uint32(1 + 5 + len("abc") + 2), // pad length + priority + contents + padding
+				},
+				Priority: PriorityParam{
+					StreamDep: 0,
+					Exclusive: true,
+					Weight:    127,
+				},
+				headerFragBuf: bs("abc"),
+			},
+		},
+		{
+			"zero length",
+			HeadersFrameParam{
+				StreamID: 42,
+				Priority: PriorityParam{},
+			},
+			"\x00\x00\x00\x01\x00\x00\x00\x00*",
+			&HeadersFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 42,
+					Type:     FrameHeaders,
+					Length:   0,
+				},
+				Priority: PriorityParam{},
+			},
+		},
+	}
+	for _, tt := range tests {
+		fr, buf := testFramer()
+		if err := fr.WriteHeaders(tt.p); err != nil {
+			t.Errorf("test %q: %v", tt.name, err)
+			continue
+		}
+		if buf.String() != tt.wantEnc {
+			t.Errorf("test %q: encoded %q; want %q", tt.name, buf.Bytes(), tt.wantEnc)
+		}
+		f, err := fr.ReadFrame()
+		if err != nil {
+			t.Errorf("test %q: failed to read the frame back: %v", tt.name, err)
+			continue
+		}
+		// A frame of no fragment has an empty fragment of the buffer of the Framer
+		// where Go's has nil, since it has no buffer before it reads one.
+		if hf, ok := f.(*HeadersFrame); ok && len(hf.headerFragBuf) == 0 {
+			hf.headerFragBuf = nil
+		}
+		if !reflect.DeepEqual(f, tt.wantFrame) {
+			t.Errorf("test %q: mismatch.\n got: %#v\nwant: %#v\n", tt.name, f, tt.wantFrame)
+		}
+	}
+}
+
+func TestWriteInvalidStreamDep(t *testing.T) {
+	context.allocator = context.temp
+	fr, _ := testFramer()
+	err := fr.WriteHeaders(HeadersFrameParam{
+		StreamID: 42,
+		Priority: PriorityParam{
+			StreamDep: 1 << 31,
+		},
+	})
+	if err == nil || !err.HasRoute(Framer.WriteHeaders.DepStreamID) {
+		t.Errorf("header error = %v; want DepStreamID", err)
+	}
+
+	err = fr.WritePriority(2, PriorityParam{StreamDep: 1 << 31})
+	if err == nil || !err.HasRoute(Framer.WritePriority.DepStreamID) {
+		t.Errorf("priority error = %v; want DepStreamID", err)
+	}
+}
+
+func TestWriteContinuation(t *testing.T) {
+	context.allocator = context.temp
+	const streamID = 42
+	tests := []struct {
+		name string
+		end  bool
+		frag []byte
+
+		wantFrame *ContinuationFrame
+	}{
+		{
+			"not end",
+			false,
+			bs("abc"),
+			&ContinuationFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: streamID,
+					Type:     FrameContinuation,
+					Length:   uint32(len("abc")),
+				},
+				headerFragBuf: bs("abc"),
+			},
+		},
+		{
+			"end",
+			true,
+			bs("def"),
+			&ContinuationFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: streamID,
+					Type:     FrameContinuation,
+					Flags:    FlagContinuationEndHeaders,
+					Length:   uint32(len("def")),
+				},
+				headerFragBuf: bs("def"),
+			},
+		},
+	}
+	for _, tt := range tests {
+		fr, _ := testFramer()
+		if err := fr.WriteContinuation(streamID, tt.end, tt.frag); err != nil {
+			t.Errorf("test %q: %v", tt.name, err)
+			continue
+		}
+		fr.AllowIllegalReads = true
+		f, err := fr.ReadFrame()
+		if err != nil {
+			t.Errorf("test %q: failed to read the frame back: %v", tt.name, err)
+			continue
+		}
+		if !reflect.DeepEqual(f, tt.wantFrame) {
+			t.Errorf("test %q: mismatch.\n got: %#v\nwant: %#v\n", tt.name, f, tt.wantFrame)
+		}
+	}
+}
+
+func TestParseRFC9218Priority(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		name        string
+		priorityStr string
+		want        PriorityParam
+		wantOk      bool
+	}{
+		{
+			name:        "with urgency",
+			priorityStr: "u=0",
+			want: PriorityParam{
+				urgency:     0,
+				incremental: 0,
+			},
+			wantOk: true,
+		},
+		{
+			name:        "with implicit incremental",
+			priorityStr: "i",
+			want: PriorityParam{
+				urgency:     3,
+				incremental: 1,
+			},
+			wantOk: true,
+		},
+		{
+			name:        "with explicit incremental",
+			priorityStr: "i=?1",
+			want: PriorityParam{
+				urgency:     3,
+				incremental: 1,
+			},
+			wantOk: true,
+		},
+		{
+			name:        "with urgency and incremental",
+			priorityStr: "i=?0, u=4",
+			want: PriorityParam{
+				urgency:     4,
+				incremental: 0,
+			},
+			wantOk: true,
+		},
+		{
+			name:        "with other valid dictionary data",
+			priorityStr: "some=data;someparam;u=fake, u=1;foo, i;bar",
+			want: PriorityParam{
+				urgency:     1,
+				incremental: 1,
+			},
+			wantOk: true,
+		},
+		{
+			name:        "repeated field",
+			priorityStr: "u=1,i,u=5,i=?0",
+			want: PriorityParam{
+				urgency:     5,
+				incremental: 0,
+			},
+			wantOk: true,
+		},
+		{
+			name:        "wrong field type",
+			priorityStr: `u="urgency will be ignored", i`,
+			want: PriorityParam{
+				urgency:     3,
+				incremental: 1,
+			},
+			wantOk: true,
+		},
+		{
+			name:        "invalid dictionary",
+			priorityStr: `u=1,i, but this is not a valid dictionary"`,
+			want:        defaultRFC9218Priority(true),
+		},
+		{
+			name:        "out of range value",
+			priorityStr: "u=8",
+			want:        defaultRFC9218Priority(true),
+			wantOk:      true,
+		},
+	}
+	for _, tt := range tests {
+		got, gotOk := parseRFC9218Priority(tt.priorityStr, true)
+		if gotOk != tt.wantOk {
+			t.Errorf("test %q: mismatch.\n got ok: %#v\nwant ok: %#v\n", tt.name, got, tt.want)
+		}
+		if got != tt.want {
+			t.Errorf("test %q: mismatch.\n got: %#v\nwant: %#v\n", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestWritePriority(t *testing.T) {
+	context.allocator = context.temp
+	const streamID = 42
+	tests := []struct {
+		name      string
+		priority  PriorityParam
+		wantFrame *PriorityFrame
+	}{
+		{
+			"not exclusive",
+			PriorityParam{
+				StreamDep: 2,
+				Exclusive: false,
+				Weight:    127,
+			},
+			&PriorityFrame{
+				FrameHeader{
+					valid:    true,
+					StreamID: streamID,
+					Type:     FramePriority,
+					Length:   5,
+				},
+				PriorityParam{
+					StreamDep: 2,
+					Exclusive: false,
+					Weight:    127,
+				},
+			},
+		},
+
+		{
+			"exclusive",
+			PriorityParam{
+				StreamDep: 3,
+				Exclusive: true,
+				Weight:    77,
+			},
+			&PriorityFrame{
+				FrameHeader{
+					valid:    true,
+					StreamID: streamID,
+					Type:     FramePriority,
+					Length:   5,
+				},
+				PriorityParam{
+					StreamDep: 3,
+					Exclusive: true,
+					Weight:    77,
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		fr, _ := testFramer()
+		if err := fr.WritePriority(streamID, tt.priority); err != nil {
+			t.Errorf("test %q: %v", tt.name, err)
+			continue
+		}
+		f, err := fr.ReadFrame()
+		if err != nil {
+			t.Errorf("test %q: failed to read the frame back: %v", tt.name, err)
+			continue
+		}
+		if !reflect.DeepEqual(f, tt.wantFrame) {
+			t.Errorf("test %q: mismatch.\n got: %#v\nwant: %#v\n", tt.name, f, tt.wantFrame)
+		}
+	}
+}
+
+func TestWritePriorityUpdate(t *testing.T) {
+	context.allocator = context.temp
+	const streamID = 42
+	tests := []struct {
+		name      string
+		priority  string
+		wantFrame *PriorityUpdateFrame
+	}{
+		{
+			name:     "with urgency",
+			priority: "u=0",
+			wantFrame: &PriorityUpdateFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 0,
+					Type:     FramePriorityUpdate,
+					Length:   7,
+				},
+				Priority:            "u=0",
+				PrioritizedStreamID: streamID,
+			},
+		},
+		{
+			name:     "with incremental",
+			priority: "i",
+			wantFrame: &PriorityUpdateFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 0,
+					Type:     FramePriorityUpdate,
+					Length:   5,
+				},
+				Priority:            "i",
+				PrioritizedStreamID: streamID,
+			},
+		},
+		{
+			name:     "with urgency and incremental",
+			priority: "u=7,i",
+			wantFrame: &PriorityUpdateFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 0,
+					Type:     FramePriorityUpdate,
+					Length:   9,
+				},
+				Priority:            "u=7,i",
+				PrioritizedStreamID: streamID,
+			},
+		},
+		{
+			name:     "with other fields",
+			priority: "a=123,u=7,i,b;a;b",
+			wantFrame: &PriorityUpdateFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 0,
+					Type:     FramePriorityUpdate,
+					Length:   21,
+				},
+				Priority:            "a=123,u=7,i,b;a;b",
+				PrioritizedStreamID: streamID,
+			},
+		},
+		{
+			name:     "with string escapes",
+			priority: "u=\"invalid\" , i",
+			wantFrame: &PriorityUpdateFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 0,
+					Type:     FramePriorityUpdate,
+					Length:   19,
+				},
+				Priority:            "u=\"invalid\" , i",
+				PrioritizedStreamID: streamID,
+			},
+		},
+		{
+			name:     "with empty payload",
+			priority: "",
+			wantFrame: &PriorityUpdateFrame{
+				FrameHeader: FrameHeader{
+					valid:    true,
+					StreamID: 0,
+					Type:     FramePriorityUpdate,
+					Length:   4,
+				},
+				Priority:            "",
+				PrioritizedStreamID: streamID,
+			},
+		},
+	}
+	for _, tt := range tests {
+		fr, _ := testFramer()
+		if err := fr.WritePriorityUpdate(streamID, tt.priority); err != nil {
+			t.Errorf("test %q: %v", tt.name, err)
+			continue
+		}
+		f, err := fr.ReadFrame()
+		if err != nil {
+			t.Errorf("test %q: failed to read the frame back: %v", tt.name, err)
+			continue
+		}
+		if !reflect.DeepEqual(f, tt.wantFrame) {
+			t.Errorf("test %q: mismatch.\n got: %#v\nwant: %#v\n", tt.name, f, tt.wantFrame)
+		}
+	}
+}
+
+func TestWriteSettings(t *testing.T) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	settings := []Setting{{1, 2}, {3, 4}}
+	werr := fr.WriteSettings(settings...)
+	okf(t, werr)
+	const wantEnc = "\x00\x00\f\x04\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x02\x00\x03\x00\x00\x00\x04"
+	if buf.String() != wantEnc {
+		t.Errorf("encoded as %q; want %q", buf.Bytes(), wantEnc)
+	}
+	f, err := fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	sf, ok := f.(*SettingsFrame)
+	if !ok {
+		t.Fatalf("Got a %T; want a SettingsFrame", f)
+	}
+	var got [dynamic]Setting
+	gp := &got
+	ferr := sf.ForeachSetting(func(s Setting) cant {
+		*gp = append(*gp, s)
+		valBack, ok := sf.Value(s.ID)
+		if !ok || valBack != s.Val {
+			t.Errorf("Value(%d) = %v, %v; want %v, true", s.ID, valBack, ok, s.Val)
+		}
+	})
+	okf(t, ferr)
+	if !reflect.DeepEqual(settings, got[:]) {
+		t.Errorf("Read settings %+v != written settings %+v", got, settings)
+	}
+}
+
+func TestWriteSettingsAck(t *testing.T) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	werr := fr.WriteSettingsAck()
+	okf(t, werr)
+	const wantEnc = "\x00\x00\x00\x04\x01\x00\x00\x00\x00"
+	if buf.String() != wantEnc {
+		t.Errorf("encoded as %q; want %q", buf.Bytes(), wantEnc)
+	}
+}
+
+func TestWriteWindowUpdate(t *testing.T) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	const streamID = 1<<24 + 2<<16 + 3<<8 + 4
+	const incr = 7<<24 + 6<<16 + 5<<8 + 4
+	if err := fr.WriteWindowUpdate(streamID, incr); err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	const wantEnc = "\x00\x00\x04\x08\x00\x01\x02\x03\x04\x07\x06\x05\x04"
+	if buf.String() != wantEnc {
+		t.Errorf("encoded as %q; want %q", buf.Bytes(), wantEnc)
+	}
+	f, err := fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	want := &WindowUpdateFrame{
+		FrameHeader: FrameHeader{
+			valid:    true,
+			Type:     0x8,
+			Flags:    0x0,
+			Length:   0x4,
+			StreamID: 0x1020304,
+		},
+		Increment: 0x7060504,
+	}
+	if !reflect.DeepEqual(f, want) {
+		t.Errorf("parsed back %#v; want %#v", f, want)
+	}
+}
+
+func TestWritePing(t *testing.T)    { testWritePing(t, false) }
+func TestWritePingAck(t *testing.T) { testWritePing(t, true) }
+
+func testWritePing(t *testing.T, ack bool) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	if err := fr.WritePing(ack, [8]byte{1, 2, 3, 4, 5, 6, 7, 8}); err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	var wantFlags Flags
+	if ack {
+		wantFlags = FlagPingAck
+	}
+	wantEnc := strings.Concat(context.temp, "\x00\x00\x08\x06", str([]byte{byte(wantFlags)}), "\x00\x00\x00\x00", "\x01\x02\x03\x04\x05\x06\x07\x08")
+	if buf.String() != wantEnc {
+		t.Errorf("encoded as %q; want %q", buf.Bytes(), wantEnc)
+	}
+
+	f, err := fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	want := &PingFrame{
+		FrameHeader: FrameHeader{
+			valid:    true,
+			Type:     0x6,
+			Flags:    wantFlags,
+			Length:   0x8,
+			StreamID: 0,
+		},
+		Data: [8]byte{1, 2, 3, 4, 5, 6, 7, 8},
+	}
+	if !reflect.DeepEqual(f, want) {
+		t.Errorf("parsed back %#v; want %#v", f, want)
+	}
+}
+
+func TestReadFrameHeader(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		in   string
+		want FrameHeader
+	}{
+		{in: "\x00\x00\x00" + "\x00" + "\x00" + "\x00\x00\x00\x00", want: FrameHeader{}},
+		{in: "\x01\x02\x03" + "\x04" + "\x05" + "\x06\x07\x08\x09", want: FrameHeader{
+			Length: 66051, Type: 4, Flags: 5, StreamID: 101124105,
+		}},
+		// Ignore high bit:
+		{in: "\xff\xff\xff" + "\xff" + "\xff" + "\xff\xff\xff\xff", want: FrameHeader{
+			Length: 16777215, Type: 255, Flags: 255, StreamID: 2147483647}},
+		{in: "\xff\xff\xff" + "\xff" + "\xff" + "\x7f\xff\xff\xff", want: FrameHeader{
+			Length: 16777215, Type: 255, Flags: 255, StreamID: 2147483647}},
+	}
+	for i, tt := range tests {
+		r := strings.NewReader(tt.in)
+		got, err := readFrameHeader(make([]byte, 9), &r)
+		if err != nil {
+			t.Errorf("%d. readFrameHeader(%q) = %v", i, tt.in, err)
+			continue
+		}
+		tt.want.valid = true
+		if !got.Equal(tt.want) {
+			t.Errorf("%d. readFrameHeader(%q) = %+v; want %+v", i, tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestReadWriteFrameHeader(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		len      uint32
+		typ      FrameType
+		flags    Flags
+		streamID uint32
+	}{
+		{len: 0, typ: 255, flags: 1, streamID: 0},
+		{len: 0, typ: 255, flags: 1, streamID: 1},
+		{len: 0, typ: 255, flags: 1, streamID: 255},
+		{len: 0, typ: 255, flags: 1, streamID: 256},
+		{len: 0, typ: 255, flags: 1, streamID: 65535},
+		{len: 0, typ: 255, flags: 1, streamID: 65536},
+
+		{len: 0, typ: 1, flags: 255, streamID: 1},
+		{len: 255, typ: 1, flags: 255, streamID: 1},
+		{len: 256, typ: 1, flags: 255, streamID: 1},
+		{len: 65535, typ: 1, flags: 255, streamID: 1},
+		{len: 65536, typ: 1, flags: 255, streamID: 1},
+		{len: 16777215, typ: 1, flags: 255, streamID: 1},
+	}
+	for _, tt := range tests {
+		fr, buf := testFramer()
+		fr.startWrite(tt.typ, tt.flags, tt.streamID)
+		fr.writeBytes(make([]byte, tt.len))
+		werr := fr.endWrite()
+		okf(t, werr)
+		fh, err := ReadFrameHeader(buf)
+		if err != nil {
+			t.Errorf("ReadFrameHeader(%+v) = %v", tt, err)
+			continue
+		}
+		if fh.Type != tt.typ || fh.Flags != tt.flags || fh.Length != tt.len || fh.StreamID != tt.streamID {
+			t.Errorf("ReadFrameHeader(%+v) = %+v; mismatch", tt, fh)
+		}
+	}
+
+}
+
+func TestWriteTooLargeFrame(t *testing.T) {
+	context.allocator = context.temp
+	fr, _ := testFramer()
+	fr.startWrite(0, 1, 1)
+	fr.writeBytes(make([]byte, 1<<24))
+	err := fr.endWrite()
+	if err == nil || !err.HasRoute(Framer.endWrite.FrameTooLarge) {
+		t.Errorf("endWrite = %v; want FrameTooLarge", err)
+	}
+}
+
+func TestWriteGoAway(t *testing.T) {
+	context.allocator = context.temp
+	const debug = "foo"
+	fr, buf := testFramer()
+	if err := fr.WriteGoAway(0x01020304, 0x05060708, bs(debug)); err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	const wantEnc = "\x00\x00\v\a\x00\x00\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08" + debug
+	if buf.String() != wantEnc {
+		t.Errorf("encoded as %q; want %q", buf.Bytes(), wantEnc)
+	}
+	f, err := fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	want := &GoAwayFrame{
+		FrameHeader: FrameHeader{
+			valid:    true,
+			Type:     0x7,
+			Flags:    0,
+			Length:   uint32(4 + 4 + len(debug)),
+			StreamID: 0,
+		},
+		LastStreamID: 0x01020304,
+		ErrCode:      0x05060708,
+		debugData:    bs(debug),
+	}
+	if !reflect.DeepEqual(f, want) {
+		t.Fatalf("parsed back:\n%#v\nwant:\n%#v", f, want)
+	}
+	if got := str(f.(*GoAwayFrame).DebugData()); got != debug {
+		t.Errorf("debug data = %q; want %q", got, debug)
+	}
+}
+
+func TestWritePushPromise(t *testing.T) {
+	context.allocator = context.temp
+	pp := PushPromiseParam{
+		StreamID:      42,
+		PromiseID:     42,
+		BlockFragment: bs("abc"),
+	}
+	fr, buf := testFramer()
+	if err := fr.WritePushPromise(pp); err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	const wantEnc = "\x00\x00\x07\x05\x00\x00\x00\x00*\x00\x00\x00*abc"
+	if buf.String() != wantEnc {
+		t.Errorf("encoded as %q; want %q", buf.Bytes(), wantEnc)
+	}
+	f, err := fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	_, ok := f.(*PushPromiseFrame)
+	if !ok {
+		t.Fatalf("got %T; want *PushPromiseFrame", f)
+	}
+	want := &PushPromiseFrame{
+		FrameHeader: FrameHeader{
+			valid:    true,
+			Type:     0x5,
+			Flags:    0x0,
+			Length:   0x7,
+			StreamID: 42,
+		},
+		PromiseID:     42,
+		headerFragBuf: bs("abc"),
+	}
+	if !reflect.DeepEqual(f, want) {
+		t.Fatalf("parsed back:\n%#v\nwant:\n%#v", f, want)
+	}
+}
+
+
+// test checkFrameOrder and that HEADERS and CONTINUATION frames can't be intermingled.
+func TestReadFrameOrder(t *testing.T) {
+	context.allocator = context.temp
+	head := func(f *Framer, id uint32, end bool) {
+		err := f.WriteHeaders(HeadersFrameParam{
+			StreamID:      id,
+			BlockFragment: bs("foo"), // unused, but non-empty
+			EndHeaders:    end,
+		})
+		okf(t, err)
+	}
+	cont := func(f *Framer, id uint32, end bool) {
+		err := f.WriteContinuation(id, end, bs("foo"))
+		okf(t, err)
+	}
+
+	tests := [...]struct {
+		name    string
+		w       func(*Framer)
+		atLeast int
+		wantErr string
+	}{
+		0: {
+			w: func(f *Framer) {
+				head(f, 1, true)
+			},
+		},
+		1: {
+			w: func(f *Framer) {
+				head(f, 1, true)
+				head(f, 2, true)
+			},
+		},
+		2: {
+			wantErr: "got HEADERS for stream 2; expected CONTINUATION following HEADERS for stream 1",
+			w: func(f *Framer) {
+				head(f, 1, false)
+				head(f, 2, true)
+			},
+		},
+		3: {
+			wantErr: "got DATA for stream 1; expected CONTINUATION following HEADERS for stream 1",
+			w: func(f *Framer) {
+				head(f, 1, false)
+			},
+		},
+		4: {
+			w: func(f *Framer) {
+				head(f, 1, false)
+				cont(f, 1, true)
+				head(f, 2, true)
+			},
+		},
+		5: {
+			wantErr: "got CONTINUATION for stream 2; expected stream 1",
+			w: func(f *Framer) {
+				head(f, 1, false)
+				cont(f, 2, true)
+				head(f, 2, true)
+			},
+		},
+		6: {
+			wantErr: "unexpected CONTINUATION for stream 1",
+			w: func(f *Framer) {
+				cont(f, 1, true)
+			},
+		},
+		7: {
+			wantErr: "unexpected CONTINUATION for stream 1",
+			w: func(f *Framer) {
+				cont(f, 1, false)
+			},
+		},
+		8: {
+			wantErr: "HEADERS frame with stream ID 0",
+			w: func(f *Framer) {
+				head(f, 0, true)
+			},
+		},
+		9: {
+			wantErr: "unexpected CONTINUATION for stream 0",
+			w: func(f *Framer) {
+				cont(f, 0, true)
+			},
+		},
+		10: {
+			wantErr: "unexpected CONTINUATION for stream 1",
+			atLeast: 5,
+			w: func(f *Framer) {
+				head(f, 1, false)
+				cont(f, 1, false)
+				cont(f, 1, false)
+				cont(f, 1, false)
+				cont(f, 1, true)
+				cont(f, 1, false)
+			},
+		},
+	}
+	for i, tt := range tests {
+		buf := new(bytes.Buffer)
+		f := NewFramer(buf, buf)
+		f.AllowIllegalWrites = true
+		tt.w(f)
+		werr := f.WriteData(1, true, nil) // to test transition away from last step
+		okf(t, werr)
+
+		var err error
+		n := 0
+		var log bytes.Buffer
+		for {
+			var got Frame
+			got, err = f.ReadFrame()
+			line := fmt.Sprintf("  read %v, %v\n", got, err)
+			log.WriteString(line)
+			if err != nil {
+				break
+			}
+			n++
+		}
+		if err != nil && err.Tag == io.Reader.Read.EOF {
+			err = nil
+		}
+		ok := tt.wantErr == ""
+		if ok && err != nil {
+			t.Errorf("%d. after %d good frames, ReadFrame = %v; want success\n%s", i, n, err.Route(), log.Bytes())
+			continue
+		}
+		if code, isConn := IsConnectionError(err); !ok && !(isConn && code == ErrCodeProtocol) {
+			t.Errorf("%d. after %d good frames, ReadFrame = %v; want ConnectionError(ErrCodeProtocol)\n%s", i, n, err, log.Bytes())
+			continue
+		}
+		if f.ErrorDetail() != tt.wantErr {
+			t.Errorf("%d. framer error = %q; want %q\n%s", i, f.ErrorDetail(), tt.wantErr, log.Bytes())
+		}
+		if n < tt.atLeast {
+			t.Errorf("%d. framer only read %d frames; want at least %d\n%s", i, n, tt.atLeast, log.Bytes())
+		}
+	}
+}
+
+func encodeHeaderRaw(t *testing.T, headers ...string) []byte {
+	var buf bytes.Buffer
+	enc := hpack.NewEncoder(&buf)
+	for len(headers) > 0 {
+		k, v := headers[0], headers[1]
+		err := enc.WriteField(hpack.HeaderField{Name: k, Value: v})
+		if err != nil {
+			t.Fatalf("HPACK encoding error for %q/%q: %v", k, v, err.Route())
+		}
+		headers = headers[2:]
+	}
+	return buf.Bytes()
+}
+
+// metaWant is what a row of TestMetaFrameHeader wants: a frame (want) or an error:
+// a connection error of a code (wantConn, 0 for none), or a stream error (wantStream)
+// with the reason that Go puts in StreamError.Cause and in ErrorDetail.
+type metaWant struct {
+	frame      *MetaHeadersFrame
+	wantConn   ErrCode
+	connErr    bool
+	wantStream bool
+}
+
+func TestMetaFrameHeader(t *testing.T) {
+	context.allocator = context.temp
+	write := func(f *Framer, frags ...[]byte) {
+		for i, frag := range frags {
+			end := (i == len(frags)-1)
+			if i == 0 {
+				err := f.WriteHeaders(HeadersFrameParam{
+					StreamID:      1,
+					BlockFragment: frag,
+					EndHeaders:    end,
+				})
+				okf(t, err)
+			} else {
+				err := f.WriteContinuation(1, end, frag)
+				okf(t, err)
+			}
+		}
+	}
+
+	want := func(flags Flags, length uint32, pairs ...string) metaWant {
+		mh := new(MetaHeadersFrame)
+		mh.HeadersFrame = new(HeadersFrame)
+		mh.HeadersFrame.FrameHeader = FrameHeader{
+			Type:     FrameHeaders,
+			Flags:    flags,
+			Length:   length,
+			StreamID: 1,
+		}
+		fields := make([]hpack.HeaderField, len(pairs)/2)
+		for i := range fields {
+			fields[i] = hpack.HeaderField{
+				Name:  pairs[2*i],
+				Value: pairs[2*i+1],
+			}
+		}
+		mh.Fields = fields
+		return metaWant{frame: mh}
+	}
+	truncated := func(w metaWant) metaWant {
+		w.frame.Truncated = true
+		return w
+	}
+
+	const noFlags Flags = 0
+
+	oneKBString := strings.Repeat("a", 1<<10)
+
+	// A Trailer declaration of 20 fields: ~250 bytes on the wire, but ~900
+	// bytes by our accounting since we add 32 bytes for each entry in
+	// Request.Trailer.
+	var trailerNames [dynamic]string
+	for i := range 20 {
+		trailerNames = append(trailerNames, fmt.Sprintf("x-trailer-%d", i))
+	}
+	trailerDecl := strings.Join(trailerNames[:], ",")
+
+	var manyPairs [dynamic]string
+	manyPairs = append(manyPairs, ":method", "GET", ":path", "/")
+	for range 100 {
+		manyPairs = append(manyPairs, "foo", "bar")
+	}
+
+	tests := [...]struct {
+		name              string
+		w                 func(*Framer)
+		want              metaWant
+		wantErrReason     string
+		maxHeaderListSize uint32
+	}{
+		0: {
+			name: "single_headers",
+			w: func(f *Framer) {
+				all := encodeHeaderRaw(t, ":method", "GET", ":path", "/")
+				write(f, all)
+			},
+			want: want(FlagHeadersEndHeaders, 2, ":method", "GET", ":path", "/"),
+		},
+		1: {
+			name: "with_continuation",
+			w: func(f *Framer) {
+				all := encodeHeaderRaw(t, ":method", "GET", ":path", "/", "foo", "bar")
+				write(f, all[:1], all[1:])
+			},
+			want: want(noFlags, 1, ":method", "GET", ":path", "/", "foo", "bar"),
+		},
+		2: {
+			name: "with_two_continuation",
+			w: func(f *Framer) {
+				all := encodeHeaderRaw(t, ":method", "GET", ":path", "/", "foo", "bar")
+				write(f, all[:2], all[2:4], all[4:])
+			},
+			want: want(noFlags, 2, ":method", "GET", ":path", "/", "foo", "bar"),
+		},
+		3: {
+			name: "big_string_okay",
+			w: func(f *Framer) {
+				all := encodeHeaderRaw(t, ":method", "GET", ":path", "/", "foo", oneKBString)
+				write(f, all[:2], all[2:])
+			},
+			want: want(noFlags, 2, ":method", "GET", ":path", "/", "foo", oneKBString),
+		},
+		4: {
+			name: "big_string_error",
+			w: func(f *Framer) {
+				all := encodeHeaderRaw(t, ":method", "GET", ":path", "/", "foo", oneKBString)
+				write(f, all[:2], all[2:])
+			},
+			maxHeaderListSize: (1 << 10) / 2,
+			want:              metaWant{connErr: true, wantConn: ErrCodeCompression},
+		},
+		5: {
+			name: "max_header_list_truncated",
+			w: func(f *Framer) {
+				all := encodeHeaderRaw(t, manyPairs[:]...)
+				write(f, all[:2], all[2:])
+			},
+			maxHeaderListSize: (1 << 10) / 2,
+			want: truncated(want(noFlags, 2,
+				":method", "GET",
+				":path", "/",
+				"foo", "bar",
+				"foo", "bar",
+				"foo", "bar",
+				"foo", "bar",
+				"foo", "bar",
+				"foo", "bar",
+				"foo", "bar",
+				"foo", "bar",
+				"foo", "bar",
+				"foo", "bar",
+				"foo", "bar", // 11
+			)),
+		},
+		6: {
+			name: "pseudo_order",
+			w: func(f *Framer) {
+				write(f, encodeHeaderRaw(t,
+					":method", "GET",
+					"foo", "bar",
+					":path", "/", // bogus
+				))
+			},
+			want:          metaWant{wantStream: true},
+			wantErrReason: "pseudo header field after regular",
+		},
+		7: {
+			name: "pseudo_unknown",
+			w: func(f *Framer) {
+				write(f, encodeHeaderRaw(t,
+					":unknown", "foo", // bogus
+					"foo", "bar",
+				))
+			},
+			want:          metaWant{wantStream: true},
+			wantErrReason: "invalid pseudo-header \":unknown\"",
+		},
+		8: {
+			name: "pseudo_mix_request_response",
+			w: func(f *Framer) {
+				write(f, encodeHeaderRaw(t,
+					":method", "GET",
+					":status", "100",
+				))
+			},
+			want:          metaWant{wantStream: true},
+			wantErrReason: "mix of request and response pseudo headers",
+		},
+		9: {
+			name: "pseudo_dup",
+			w: func(f *Framer) {
+				write(f, encodeHeaderRaw(t,
+					":method", "GET",
+					":method", "POST",
+				))
+			},
+			want:          metaWant{wantStream: true},
+			wantErrReason: "duplicate pseudo-header \":method\"",
+		},
+		10: {
+			name: "trailer_okay_no_pseudo",
+			w:    func(f *Framer) { write(f, encodeHeaderRaw(t, "foo", "bar")) },
+			want: want(FlagHeadersEndHeaders, 8, "foo", "bar"),
+		},
+		11: {
+			name:          "invalid_field_name",
+			w:             func(f *Framer) { write(f, encodeHeaderRaw(t, "CapitalBad", "x")) },
+			want:          metaWant{wantStream: true},
+			wantErrReason: "invalid header field name \"CapitalBad\"",
+		},
+		12: {
+			name:          "invalid_field_value",
+			w:             func(f *Framer) { write(f, encodeHeaderRaw(t, "key", "bad_null\x00")) },
+			want:          metaWant{wantStream: true},
+			wantErrReason: `invalid header field value for "key"`,
+		},
+		13: {
+			name: "trailer_declaration_okay",
+			w: func(f *Framer) {
+				write(f, encodeHeaderRaw(t, ":method", "GET", ":path", "/", "trailer", trailerDecl))
+			},
+			maxHeaderListSize: 1024,
+			want: want(FlagHeadersEndHeaders, 193,
+				":method", "GET",
+				":path", "/",
+				"trailer", trailerDecl,
+			),
+		},
+		14: {
+			name: "trailer_declaration_truncated",
+			w: func(f *Framer) {
+				write(f, encodeHeaderRaw(t, ":method", "GET", ":path", "/", "trailer", trailerDecl))
+			},
+			maxHeaderListSize: 512,
+			want: truncated(want(FlagHeadersEndHeaders, 193,
+				":method", "GET",
+				":path", "/",
+			)),
+		},
+	}
+	for i, tt := range tests {
+		buf := new(bytes.Buffer)
+		f := NewFramer(buf, buf)
+		f.ReadMetaHeaders = hpack.NewDecoder(initialHeaderTableSize, nil)
+		f.MaxHeaderListSize = tt.maxHeaderListSize
+		tt.w(f)
+
+		name := tt.name
+		if name == "" {
+			name = fmt.Sprintf("test index %d", i)
+		}
+
+		got, err := f.ReadFrame()
+		switch {
+		case tt.want.frame != nil:
+			mhg, ok := got.(*MetaHeadersFrame)
+			if err != nil || !ok {
+				t.Errorf("%s:\n got: %v %v\nwant: a frame", name, got, err)
+				break
+			}
+			mhw := tt.want.frame
+			if !reflect.DeepEqual(*mhg.HeadersFrame, *mhw.HeadersFrame) {
+				t.Errorf("%s: headers differ:\n got: %+v\nwant: %+v\n", name, *mhg.HeadersFrame, *mhw.HeadersFrame)
+			}
+			if mhg.Truncated != mhw.Truncated || len(mhg.Fields) != len(mhw.Fields) {
+				t.Errorf("%s:\n got: %d fields, truncated %v\nwant: %d fields, truncated %v", name,
+					len(mhg.Fields), mhg.Truncated, len(mhw.Fields), mhw.Truncated)
+				break
+			}
+			for j := range mhg.Fields {
+				if mhg.Fields[j] != mhw.Fields[j] {
+					t.Errorf("%s: field %d is %v; want %v", name, j, mhg.Fields[j], mhw.Fields[j])
+				}
+			}
+		case tt.want.connErr:
+			if code, ok := IsConnectionError(err); !ok || code != tt.want.wantConn {
+				t.Errorf("%s:\n got: %v\nwant: ConnectionError(%v)", name, err, tt.want.wantConn)
+			}
+			if err != nil && !err.HasRoute(Framer.ReadFrame->Framer.readFrameForHeader->Framer.readMetaFrame.ConnectionError) {
+				t.Errorf("%s: route %s", name, err.Route())
+			}
+		case tt.want.wantStream:
+			id, code, cause, ok := IsStreamError(err)
+			if !ok || id != 1 || code != ErrCodeProtocol || cause != tt.wantErrReason {
+				t.Errorf("%s:\n got: %v %v %v %q\nwant: stream error 1 PROTOCOL_ERROR %q", name, ok, id, code, cause, tt.wantErrReason)
+			}
+			if err != nil && !err.HasRoute(Framer.ReadFrame->Framer.readFrameForHeader->Framer.readMetaFrame.StreamError) {
+				t.Errorf("%s: route %s", name, err.Route())
+			}
+		}
+		if tt.wantErrReason != "" && tt.wantErrReason != f.ErrorDetail() {
+			t.Errorf("%s: got error reason %q; want %q", name, f.ErrorDetail(), tt.wantErrReason)
+		}
+	}
+}
+
+func readAndVerifyDataFrame(data string, length byte, fr *Framer, buf *bytes.Buffer, t *testing.T) *DataFrame {
+	var streamID uint32 = 1<<24 + 2<<16 + 3<<8 + 4
+	werr := fr.WriteData(streamID, true, bs(data))
+	okf(t, werr)
+	wantEnc := strings.Concat(context.temp, "\x00\x00", str([]byte{length}), "\x00\x01\x01\x02\x03\x04", data)
+	if buf.String() != wantEnc {
+		t.Errorf("encoded as %q; want %q", buf.Bytes(), wantEnc)
+	}
+	f, err := fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+	df, ok := f.(*DataFrame)
+	if !ok {
+		t.Fatalf("got %T; want *DataFrame", f)
+	}
+	if !bytes.Equal(df.Data(), bs(data)) {
+		t.Errorf("got %q; want %q", df.Data(), bs(data))
+	}
+	if f.Header().Flags&1 == 0 {
+		t.Errorf("didn't see END_STREAM flag")
+	}
+	return df
+}
+
+func TestSetReuseFrames(t *testing.T) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	fr.SetReuseFrames()
+
+	// Check that DataFrames are reused: here the Framer has one, and every frame that
+	// it reads is memory of it.
+	firstDf := readAndVerifyDataFrame("ABC", 3, fr, buf, t)
+
+	for range 10 {
+		df := readAndVerifyDataFrame("XYZ", 3, fr, buf, t)
+		if df != firstDf {
+			t.Errorf("Expected Framer to return references to the same DataFrame. Have %p and %p", df, firstDf)
+		}
+	}
+
+	for range 10 {
+		df := readAndVerifyDataFrame("", 0, fr, buf, t)
+		if df != firstDf {
+			t.Errorf("Expected Framer to return references to the same DataFrame. Have %p and %p", df, firstDf)
+		}
+	}
+
+	for range 10 {
+		df := readAndVerifyDataFrame("HHH", 3, fr, buf, t)
+		if df != firstDf {
+			t.Errorf("Expected Framer to return references to the same DataFrame. Have %p and %p", df, firstDf)
+		}
+	}
+}
+
+func TestSetReuseFramesMoreThanOnce(t *testing.T) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	fr.SetReuseFrames()
+
+	firstDf := readAndVerifyDataFrame("ABC", 3, fr, buf, t)
+	fr.SetReuseFrames()
+
+	for range 10 {
+		df := readAndVerifyDataFrame("XYZ", 3, fr, buf, t)
+		// SetReuseFrames should be idempotent
+		fr.SetReuseFrames()
+		if df != firstDf {
+			t.Errorf("Expected Framer to return references to the same DataFrame. Have %p and %p", df, firstDf)
+		}
+	}
+}
+
+// TestNoSetReuseFrames is Go's test that a Framer without SetReuseFrames returns new
+// DataFrames. Here a Framer always has one frame of each type, so the frames are the
+// same, whether SetReuseFrames was called or not: the test checks that, and that the
+// data of the frame before is not kept (a frame is good until the next ReadFrame).
+func TestNoSetReuseFrames(t *testing.T) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	var first *DataFrame
+	for i := range 10 {
+		df := readAndVerifyDataFrame("XYZ", 3, fr, buf, t)
+		if i == 0 {
+			first = df
+		} else if df != first {
+			t.Errorf("DataFrame %d is not the one of the Framer", i)
+		}
+	}
+}
+
+func TestSettingsDuplicates(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		settings []Setting
+		want     bool
+	}{
+		{nil, false},
+		{[]Setting{{ID: 1}}, false},
+		{[]Setting{{ID: 1}, {ID: 2}}, false},
+		{[]Setting{{ID: 1}, {ID: 2}}, false},
+		{[]Setting{{ID: 1}, {ID: 2}, {ID: 3}}, false},
+		{[]Setting{{ID: 1}, {ID: 2}, {ID: 3}}, false},
+		{[]Setting{{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}}, false},
+
+		{[]Setting{{ID: 1}, {ID: 2}, {ID: 3}, {ID: 2}}, true},
+		{[]Setting{{ID: 4}, {ID: 2}, {ID: 3}, {ID: 4}}, true},
+
+		{[]Setting{
+			{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4},
+			{ID: 5}, {ID: 6}, {ID: 7}, {ID: 8},
+			{ID: 9}, {ID: 10}, {ID: 11}, {ID: 12},
+		}, false},
+
+		{[]Setting{
+			{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4},
+			{ID: 5}, {ID: 6}, {ID: 7}, {ID: 8},
+			{ID: 9}, {ID: 10}, {ID: 11}, {ID: 11},
+		}, true},
+	}
+	for i, tt := range tests {
+		fr, _ := testFramer()
+		werr := fr.WriteSettings(tt.settings...)
+		okf(t, werr)
+		f, err := fr.ReadFrame()
+		if err != nil {
+			t.Fatalf("%d. ReadFrame: %v", i, err.Route())
+		}
+		sf := f.(*SettingsFrame)
+		got := sf.HasDuplicates()
+		if got != tt.want {
+			t.Errorf("%d. HasDuplicates = %v; want %v", i, got, tt.want)
+		}
+	}
+
+}
+
+// TestTypeFrameParser is Go's test of the table of parsers. Here parseFrame is a
+// switch: a type that has no parser, the one after the last and the ones between 0x9
+// and 0x10, is an UnknownFrame, and every type that has one has a name.
+func TestTypeFrameParser(t *testing.T) {
+	context.allocator = context.temp
+	fr, _ := testFramer()
+	for ft := FrameType(0); ft <= FramePriorityUpdate+1; ft++ {
+		name, named := frameTypeName(ft)
+		frame, err := fr.parseFrame(FrameHeader{Type: ft, valid: true}, nil)
+		_, isUnknown := frame.(*UnknownFrame)
+		known := ft <= FrameContinuation || ft == FramePriorityUpdate
+		if known != (named && name != "") {
+			t.Errorf("type %d: named %v (%q), known %v", ft, named, name, known)
+		}
+		if known && isUnknown {
+			t.Errorf("type %d: UnknownFrame", ft)
+		}
+		if !known && (err != nil || !isUnknown) {
+			t.Errorf("type %d: want an UnknownFrame and no error, got %T, %v", ft, frame, err)
+		}
+	}
+}
+
+func TestReadFrameHeaderAndBody(t *testing.T) {
+	context.allocator = context.temp
+	fr, _ := testFramer()
+	var streamID uint32 = 1
+	data := bs("ABC")
+	if err := fr.WriteData(streamID, true, data); err != nil {
+		t.Fatalf("WriteData(%d, true, %q) failed: %v", streamID, data, err.Route())
+	}
+
+	fh, err := fr.ReadFrameHeader()
+	if err != nil {
+		t.Fatalf("ReadFrameHeader failed: %v", err.Route())
+	}
+	wantHeader := FrameHeader{
+		Type:     FrameData,
+		Flags:    FlagDataEndStream,
+		Length:   3,
+		StreamID: 1,
+		valid:    true,
+	}
+	if !fh.Equal(wantHeader) {
+		t.Fatalf("ReadFrameHeader = %+v; want %+v", fh, wantHeader)
+	}
+
+	f, err := fr.ReadFrameForHeader(fh)
+	if err != nil {
+		t.Fatalf("ReadFrameForHeader failed: %v", err.Route())
+	}
+
+	if !fh.Equal(f.Header()) {
+		t.Fatalf("Frame.Header() = %+v; want %+v", f.Header(), fh)
+	}
+
+	df, ok := f.(*DataFrame)
+	if !ok {
+		t.Fatalf("got %T; want *DataFrame", f)
+	}
+	if got, want := df.Data(), data; !bytes.Equal(got, want) {
+		t.Errorf("DataFrame.Data() = %q; want %q", str(got), str(want))
+	}
+	if got, want := df.StreamEnded(), true; got != want {
+		t.Errorf("DataFrame.StreamEnded() = %v; want %v", got, want)
+	}
+}
+
+func TestReadFrameHeaderFrameTooLarge(t *testing.T) {
+	context.allocator = context.temp
+	fr, _ := testFramer()
+	fr.SetMaxReadFrameSize(2)
+	if err := fr.WriteData(1, true, bs("ABC")); err != nil {
+		t.Fatalf("WriteData failed: %v", err.Route())
+	}
+	_, err := fr.ReadFrameHeader()
+	if err == nil || !err.HasRoute(Framer.ReadFrameHeader.FrameTooLarge) || !IsFrameTooLarge(err) {
+		t.Fatalf("ReadFrameHeader returned error %v; want FrameTooLarge", err)
+	}
+	// Go returns the frame header beside the error: here its stream is in the error.
+	if id, _ := err.Int("streamID"); id != 1 {
+		t.Errorf("ReadFrameHeader = %v; want StreamID 1", err.Route())
+	}
+}
+
+func TestReadFrameHeaderBadFrameOrder(t *testing.T) {
+	context.allocator = context.temp
+	fr, _ := testFramer()
+	if err := fr.WriteHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: bs("foo"), // unused, but non-empty
+		EndHeaders:    false,
+	}); err != nil {
+		t.Fatalf("WriteHeaders failed: %v", err.Route())
+	}
+
+	// Write a CONTINUATION frame for stream 2 without first finishing the headers for stream 1.
+	if err := fr.WriteContinuation(2, true, bs("foo")); err != nil {
+		t.Fatalf("WriteContinuation failed: %v", err.Route())
+	}
+
+	fh, err := fr.ReadFrameHeader()
+	if err != nil {
+		t.Fatalf("ReadFrameHeader failed: %v", err.Route())
+	}
+	if _, err = fr.ReadFrameForHeader(fh); err != nil {
+		t.Fatalf("ReadFrameForHeader failed: %v", err.Route())
+	}
+
+	_, err = fr.ReadFrameHeader()
+	if code, ok := IsConnectionError(err); !ok || code != ErrCodeProtocol || !err.HasRoute(Framer.ReadFrameHeader->Framer.checkFrameOrder.ConnectionError) {
+		t.Fatalf("ReadFrameHeader returned error %v; want ConnectionError(ErrCodeProtocol)", err)
+	}
+}
+
+func TestReadFrameForHeaderUnexpectedEOF(t *testing.T) {
+	context.allocator = context.temp
+	fr, b := testFramer()
+	if err := fr.WriteData(1, true, bs("ABC")); err != nil {
+		t.Fatalf("WriteData failed: %v", err.Route())
+	}
+
+	fh, err := fr.ReadFrameHeader()
+	if err != nil {
+		t.Fatalf("ReadFrameHeader failed: %v", err.Route())
+	}
+
+	// Remove one byte from the body, corrupting the frame body.
+	b.Truncate(b.Len() - 1)
+
+	_, err = fr.ReadFrameForHeader(fh)
+	if err == nil || !err.HasRoute(Framer.ReadFrameForHeader->Framer.readFrameForHeader->Framer.readFrameBody->ReadFull.UnexpectedEOF) {
+		t.Fatalf("ReadFrameForHeader with short body = %v; want io.ReadFull.UnexpectedEOF", err)
+	}
+}
+
+func TestTypeFrameParserHolePanic(t *testing.T) {
+	context.allocator = context.temp
+	// Verify that unassigned frame types (0x0a-0x0f) don't panic. golang.org/issue/77652
+	fr, _ := testFramer()
+	if err := fr.WriteRawFrame(FrameType(0x0a), 0, 1, nil); err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+
+	f, err := fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%s", err.Route())
+	}
+
+	if _, ok := f.(*UnknownFrame); !ok {
+		t.Errorf("got %T; want *UnknownFrame", f)
+	}
+}

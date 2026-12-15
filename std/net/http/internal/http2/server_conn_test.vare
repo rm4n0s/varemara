@@ -1,0 +1,736 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/server_test.go
+// (the tests of the connection: streams, TLS, header tables, compression, trailers).
+
+package http2
+
+import (
+	"bytes"
+	"crypto/tls"
+	"internal/hpack"
+	"io"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestServer_Response_Automatic100Continue(t *testing.T) {
+	const msg = "foo"
+	const reply = "bar"
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		if v := r.Header.Get("Expect"); v != "" {
+			st.errorf("Expect header = %q; want empty", v)
+		}
+		var buf [len(msg)]byte
+		// This read should trigger the 100-continue being sent.
+		if n, err := io.ReadFull(r.Body, buf[:]); err != nil || n != len(msg) || strings.FromBytes(buf[:], context.temp) != msg {
+			st.errorf("ReadFull = %q; want %q", buf[:n], msg)
+			return
+		}
+		_, err := w.WriteString(reply)
+		if err != nil {
+			st.errorf("WriteString: %v", err.Route())
+		}
+	}, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(":method", "POST", "expect", "100-Continue"),
+			EndStream:     false,
+			EndHeaders:    true,
+		})
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header:    []string{":status", "100"},
+		})
+
+		// Okay, they sent status 100, so we can send our
+		// gigantic and/or sensitive "foo" payload now.
+		st.writeData(1, true, bs(msg))
+
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header: []string{
+				":status", "200",
+				"content-type", "text/plain; charset=utf-8",
+				"content-length", strconv.Itoa(len(reply), context.temp),
+			},
+		})
+
+		st.wantData(wantData{
+			streamID:  1,
+			endStream: true,
+			data:      bs(reply),
+		})
+	})
+}
+
+func TestServer_HandlerWriteErrorOnDisconnect(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		p := bs("some data.\n")
+		for {
+			_, err := w.Write(p)
+			if err != nil {
+				return
+			}
+		}
+	}, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: st.encodeHeader(),
+			EndStream:     false,
+			EndHeaders:    true,
+		})
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+		})
+		// Close the connection and wait for the handler to (hopefully) notice
+		// (testServerResponse waits for it to return).
+		_ = st.cc.Close()
+	})
+}
+
+func TestServer_Rejects_Too_Many_Streams(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+	nextStreamID := uint32(1)
+	streamID := func() uint32 {
+		id := nextStreamID
+		nextStreamID += 2
+		return id
+	}
+	sendReq := func(id uint32) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: id,
+			BlockFragment: st.encodeHeader(
+				":path", strings.Concat(context.temp, "/", strconv.Itoa(int(id), context.temp)),
+			),
+			EndStream:  true,
+			EndHeaders: true,
+		})
+	}
+	var calls [dynamic]*serverHandlerCall = make([dynamic]*serverHandlerCall, 0, defaultMaxStreams, context.temp)
+	for range defaultMaxStreams {
+		sendReq(streamID())
+		calls = append(calls, st.nextHandlerCall())
+	}
+
+	// And this one should cross the limit:
+	// (It's also sent as a CONTINUATION, to verify we still track the decoder context,
+	// even if we're rejecting it)
+	rejectID := streamID()
+	headerBlock := st.encodeHeader(":path", strings.Concat(context.temp, "/", strconv.Itoa(int(rejectID), context.temp)))
+	frag1, frag2 := headerBlock[:3], headerBlock[3:]
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      rejectID,
+		BlockFragment: frag1,
+		EndStream:     true,
+		EndHeaders:    false, // CONTINUATION coming
+	})
+	st.writeContinuation(rejectID, true, frag2)
+	st.wantRSTStream(rejectID, ErrCodeProtocol)
+
+	// But let a handler finish:
+	calls[0].exit()
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: true,
+	})
+
+	// And now another stream should be able to start:
+	goodID := streamID()
+	sendReq(goodID)
+	call := st.nextHandlerCall()
+	if got, want := call.req.URL.Path, strings.Concat(context.temp, "/", strconv.Itoa(int(goodID), context.temp)); got != want {
+		t.Errorf("Got request for %q, want %q", got, want)
+	}
+}
+
+// So many response headers that the server needs to use CONTINUATION frames:
+func TestServer_Response_ManyHeaders_With_Continuation(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		h := w.Header()
+		for i := range 5000 {
+			h.Set(strings.Concat(context.temp, "x-header-", strconv.Itoa(i, context.temp)), strings.Concat(context.temp, "x-value-", strconv.Itoa(i, context.temp)))
+		}
+	}, func(st *serverTester) {
+		getSlash(st)
+		hf, ok := st.readFrame().(*HeadersFrame)
+		if !ok {
+			t.Fatal("want a HEADERS frame")
+		}
+		if hf.HeadersEnded() {
+			t.Fatal("got unwanted END_HEADERS flag")
+		}
+		n := 0
+		for {
+			n++
+			cf, ok := st.readFrame().(*ContinuationFrame)
+			if !ok {
+				t.Fatal("want a CONTINUATION frame")
+			}
+			if cf.HeadersEnded() {
+				break
+			}
+		}
+		if n < 5 {
+			t.Errorf("Only got %d CONTINUATION frames; expected 5+ (currently 6)", n)
+		}
+	})
+}
+
+// This previously crashed (reported by Mathieu Lonjaret as observed
+// while using Camlistore) because we got a DATA frame from the client
+// after the handler exited and our logic at the time was wrong,
+// keeping a stream in the map in stateClosed, which tickled an
+// invariant check later when we tried to remove that stream (via
+// defer sc.closeAllStreamsOnConnClose) when the serverConn serve loop
+// ended. (The test hook that records a panic is not here: a panic of the serve loop
+// ends the program.)
+func TestServer_NoCrash_HandlerClose_Then_ClientClose(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		// nothing
+	}, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: st.encodeHeader(),
+			EndStream:     false, // DATA is coming
+			EndHeaders:    true,
+		})
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: true,
+		})
+
+		// Sent when the a Handler closes while a client has
+		// indicated it's still sending DATA:
+		st.wantRSTStream(1, ErrCodeNo)
+
+		// Now the handler has ended, so it's ended its
+		// stream, but the client hasn't closed its side
+		// (stateClosedLocal).  So send more data and verify
+		// it doesn't crash with an internal invariant panic, like
+		// it did before.
+		st.writeData(1, true, bs("foo"))
+
+		// Sent after a peer sends data anyway (admittedly the
+		// previous RST_STREAM might've still been in-flight),
+		// but they'll get the more friendly 'cancel' code
+		// first.
+		st.wantRSTStream(1, ErrCodeStreamClosed)
+
+		// We should have our flow control bytes back,
+		// since the handler didn't get them.
+		st.wantConnFlowControlConsumed(0)
+
+		// Now force the serve loop to end, via closing the connection.
+		_ = st.cc.Close()
+	})
+}
+
+func TestServer_Rejects_TLS10(t *testing.T) { testRejectTLS(t, tls.VersionTLS10) }
+func TestServer_Rejects_TLS11(t *testing.T) { testRejectTLS(t, tls.VersionTLS11) }
+
+func testRejectTLS(t *testing.T, version uint16) {
+	// As of 1.18 the default minimum Go TLS version is
+	// 1.2. In order to test rejection of lower versions,
+	// manually set the version to 1.0
+	st := newServerTesterTLS(t, version, tls.TLS_AES_128_GCM_SHA256)
+	defer st.Close()
+	st.wantGoAway(0, ErrCodeInadequateSecurity)
+}
+
+func TestServer_Rejects_TLSBadCipher(t *testing.T) {
+	st := newServerTesterTLS(t, tls.VersionTLS12, cipher_TLS_RSA_WITH_RC4_128_SHA)
+	defer st.Close()
+	st.wantGoAway(0, ErrCodeInadequateSecurity)
+}
+
+// A good TLS connection is served (the state of the connection is the tester's).
+func TestServer_TLSGoodCipher(t *testing.T) {
+	st := newServerTesterTLS(t, tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+	defer st.Close()
+	st.greet()
+}
+
+func TestServer_MaxDecoderHeaderTableSize(t *testing.T) {
+	wantHeaderTableSize := uint32(initialHeaderTableSize * 2)
+	cfg := new(testServerConfig)
+	defer free(cfg)
+	cfg.h2.MaxDecoderHeaderTableSize = int(wantHeaderTableSize)
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, cfg)
+	defer st.Close()
+
+	var advHeaderTableSize uint32
+	var seen bool
+	st.greetAndCheckSettings(func(s Setting) {
+		switch s.ID {
+		case SettingHeaderTableSize:
+			advHeaderTableSize = s.Val
+			seen = true
+		}
+	})
+
+	if !seen {
+		t.Errorf("server didn't advertise a header table size")
+	} else if got, want := advHeaderTableSize, wantHeaderTableSize; got != want {
+		t.Errorf("server advertised a header table size of %d, want %d", got, want)
+	}
+}
+
+func TestServer_MaxEncoderHeaderTableSize(t *testing.T) {
+	wantHeaderTableSize := uint32(initialHeaderTableSize / 2)
+	cfg := new(testServerConfig)
+	defer free(cfg)
+	cfg.h2.MaxEncoderHeaderTableSize = int(wantHeaderTableSize)
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, cfg)
+	defer st.Close()
+
+	st.greet()
+
+	got := uint32(st.onServe(func(sc *serverConn) int64 {
+		return int64(sc.hpackEncoder.MaxDynamicTableSize())
+	}))
+	if want := wantHeaderTableSize; got != want {
+		t.Errorf("server encoder is using a header table size of %d, want %d", got, want)
+	}
+}
+
+// TestServer_HeaderTableSizeDuringWrite tests that a
+// SETTINGS_HEADER_TABLE_SIZE change from the client is not applied to the
+// server's HPACK encoder while a frame write, which may be using the encoder
+// on another thread, is in progress.
+func TestServer_HeaderTableSizeDuringWrite(t *testing.T) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, nil)
+	defer st.Close()
+	st.greet()
+
+	// Leave the response HEADERS write for stream 1 in progress (the client does not
+	// read, and a pipe has no buffer) while the client changes
+	// SETTINGS_HEADER_TABLE_SIZE twice.
+	st.bodylessReq1()
+	if !waitCondition(readTimeout, time.Millisecond, func() bool {
+		return st.onServe(func(sc *serverConn) int64 {
+			// The response of stream 1 has been framed (the stream is over), and the
+			// buffer is being flushed to the pipe, which nobody reads.
+			if sc.maxClientStreamID == 1 && len(sc.streams) == 0 && sc.writingFrame && sc.writingFrameAsync {
+				return 1
+			}
+			return 0
+		}) == 1
+	}) {
+		t.Fatal("the server did not start writing the response")
+	}
+	st.writeSettings(Setting{SettingHeaderTableSize, 0})
+	st.writeSettings(Setting{SettingHeaderTableSize, 2048})
+	if !waitCondition(readTimeout, time.Millisecond, func() bool {
+		return st.onServe(func(sc *serverConn) int64 {
+			if sc.encoderTableSize == 2048 {
+				return 1
+			}
+			return 0
+		}) == 1
+	}) {
+		t.Fatal("the server did not see the new table size")
+	}
+	// Table size should not be changed immediately. To avoid concurrent use of
+	// the encoder, we apply the size change right before we use the encoder to
+	// write frames.
+	got := uint32(st.onServe(func(sc *serverConn) int64 {
+		return int64(sc.hpackEncoder.MaxDynamicTableSize())
+	}))
+	if want := uint32(initialHeaderTableSize); got != want {
+		t.Errorf("during frame write: encoder header table size = %d, want %d", got, want)
+	}
+	st.wantHeaders(wantHeader{streamID: 1, endStream: true})
+	st.wantSettingsAck()
+
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      3,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	hf, ok := st.readFrame().(*HeadersFrame)
+	if !ok {
+		t.Fatal("want a HEADERS frame")
+	}
+	if hf.StreamID != 3 {
+		t.Fatalf("got HEADERS for stream %d, want stream 3", hf.StreamID)
+	}
+	// The response must signal both the smallest (0) and the final (2048)
+	// table size (RFC 7541, Section 4.2), just like an encoder that saw both
+	// size changes directly.
+	var want bytes.Buffer
+	defer want.Free()
+	wantEnc := hpack.NewEncoder(&want)
+	defer wantEnc.Free()
+	wantEnc.SetMaxDynamicTableSize(0)
+	wantEnc.SetMaxDynamicTableSize(2048)
+	_ = wantEnc.WriteField(hpack.HeaderField{Name: ":status", Value: "200"})
+	if got := hf.HeaderBlockFragment(); !bytes.HasPrefix(got, want.Bytes()) {
+		t.Errorf("stream 3 header block = %x, want prefix %x", got, want.Bytes())
+	}
+	got = uint32(st.onServe(func(sc *serverConn) int64 {
+		return int64(sc.hpackEncoder.MaxDynamicTableSize())
+	}))
+	if want := uint32(2048); got != want {
+		t.Errorf("after frame write: encoder header table size = %d, want %d", got, want)
+	}
+}
+
+// Issue 12843
+func TestServerDoS_MaxHeaderListSize(t *testing.T) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, nil)
+	defer st.Close()
+
+	// shake hands
+	frameSize := defaultMaxReadFrameSize
+	var advHeaderListSize uint32
+	var seen bool
+	st.greetAndCheckSettings(func(s Setting) {
+		switch s.ID {
+		case SettingMaxFrameSize:
+			if s.Val < minMaxFrameSize {
+				frameSize = minMaxFrameSize
+			} else if s.Val > maxFrameSize {
+				frameSize = maxFrameSize
+			} else {
+				frameSize = int(s.Val)
+			}
+		case SettingMaxHeaderListSize:
+			advHeaderListSize = s.Val
+			seen = true
+		}
+	})
+
+	if !seen {
+		t.Errorf("server didn't advertise a max header list size")
+	} else if advHeaderListSize == 0 {
+		t.Errorf("server advertised a max header list size of 0")
+	}
+
+	st.encodeHeaderField(":method", "GET")
+	st.encodeHeaderField(":path", "/")
+	st.encodeHeaderField(":scheme", "https")
+	cookie := strings.Repeat("*", 4058, context.temp)
+	st.encodeHeaderField("cookie", cookie)
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.headerBuf.Bytes(),
+		EndStream:     true,
+		EndHeaders:    false,
+	})
+
+	// Capture the short encoding of a duplicate ~4K cookie, now
+	// that we've already sent it once.
+	st.headerBuf.Reset()
+	st.encodeHeaderField("cookie", cookie)
+
+	// Now send 1MB of it.
+	const size = 1 << 20
+	one := st.headerBuf.Bytes()
+	var b [dynamic]byte = make([dynamic]byte, 0, size, context.temp)
+	for range size / len(one) {
+		b = append(b, one...)
+	}
+	rest := b[:]
+	for len(rest) > 0 {
+		chunk := rest
+		if len(chunk) > frameSize {
+			chunk = chunk[:frameSize]
+		}
+		rest = rest[len(chunk):]
+		st.writeContinuation(1, len(rest) == 0, chunk)
+	}
+
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: false,
+		header: []string{
+			":status", "431",
+			"content-type", "text/html; charset=utf-8",
+			"content-length", "63",
+		},
+	})
+}
+
+func TestServer_Response_Stream_With_Missing_Trailer(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Trailer", "test-trailer")
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+		})
+		st.wantData(wantData{
+			streamID:  1,
+			endStream: true,
+			size:      0,
+		})
+	})
+}
+
+func TestCompressionErrorOnWrite(t *testing.T) {
+	const maxStrLen = 8 << 10
+	cfg := new(testServerConfig)
+	defer free(cfg)
+	cfg.maxHeaderBytes = maxStrLen
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		// No response body.
+	}, cfg)
+	defer st.Close()
+	st.greet()
+
+	maxAllowed := int(st.onServe(func(sc *serverConn) int64 {
+		return int64(sc.framer.maxHeaderStringLen())
+	}))
+
+	// Crank this up, now that we have a conn connected with the
+	// hpack.Decoder's max string length set has been initialized
+	// from the earlier low ~8K value. We want this higher so don't
+	// hit the max header list size. We only want to test hitting
+	// the max string size. (The server is idle: what it reads of the configuration
+	// comes after the client's next write.)
+	cfg.maxHeaderBytes = 1 << 20
+
+	// First a request with a header that's exactly the max allowed size
+	// for the hpack compression. It's still too long for the header list
+	// size, so we'll get the 431 error, but that keeps the compression
+	// context still valid.
+	hbf := st.encodeHeader("foo", strings.Repeat("a", maxAllowed, context.temp))
+
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: hbf,
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: false,
+		header: []string{
+			":status", "431",
+			"content-type", "text/html; charset=utf-8",
+			"content-length", "63",
+		},
+	})
+	df, ok := st.readFrame().(*DataFrame)
+	if !ok {
+		t.Fatal("want a DATA frame")
+	}
+	if !strings.Contains(strings.FromBytes(df.Data(), context.temp), "HTTP Error 431") {
+		t.Errorf("Unexpected data body: %q", df.Data())
+	}
+	if !df.StreamEnded() {
+		t.Fatalf("expect data stream end")
+	}
+
+	// And now send one that's just one byte too big.
+	hbf = st.encodeHeader("bar", strings.Repeat("b", maxAllowed+1, context.temp))
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      3,
+		BlockFragment: hbf,
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	st.wantGoAway(3, ErrCodeCompression)
+}
+
+func TestCompressionErrorOnClose(t *testing.T) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		// No response body.
+	}, nil)
+	defer st.Close()
+	st.greet()
+
+	hbf := st.encodeHeader("foo", "bar")
+	hbf = hbf[:len(hbf)-1] // truncate one byte from the end, so hpack.Decoder.Close fails.
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: hbf,
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	st.wantGoAway(1, ErrCodeCompression)
+}
+
+// test that a server handler can read trailers from a client
+func TestServerReadsTrailers(t *testing.T) {
+	const testBody = "some test body"
+	writeReq := func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader("trailer", "Foo, Bar", "trailer", "Baz"),
+			EndStream:     false,
+			EndHeaders:    true,
+		})
+		st.writeData(1, false, bs(testBody))
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: 1, // clients send odd numbers
+			BlockFragment: st.encodeHeaderRaw(
+				"foo", "foov",
+				"bar", "barv",
+				"baz", "bazv",
+				"surprise", "wasn't declared; shouldn't show up",
+			),
+			EndStream:  true,
+			EndHeaders: true,
+		})
+	}
+	checkReq := func(st *serverTester, r *ServerRequest) {
+		if len(r.Trailer) != 3 {
+			st.errorf("initial Trailer has %d keys; want 3", len(r.Trailer))
+		}
+		for _, k := range [3]string{"Foo", "Bar", "Baz"} {
+			if v, ok := r.Trailer[k]; !ok || len(v) != 0 {
+				st.errorf("initial Trailer[%q] = %v, %v; want it declared and empty", k, v, ok)
+			}
+		}
+		slurp, err := io.ReadAll(r.Body, context.temp)
+		if strings.FromBytes(slurp, context.temp) != testBody {
+			st.errorf("read body %q; want %q", slurp, testBody)
+		}
+		if err != nil {
+			st.errorf("Body slurp: %v", err.Route())
+			return
+		}
+		if len(r.Trailer) != 3 {
+			st.errorf("final Trailer has %d keys; want 3", len(r.Trailer))
+		}
+		if !headerIs(r.Trailer, "Foo", "foov") || !headerIs(r.Trailer, "Bar", "barv") || !headerIs(r.Trailer, "Baz", "bazv") {
+			st.errorf("final Trailer = %v; want Foo: foov, Bar: barv, Baz: bazv", r.Trailer)
+		}
+	}
+	testServerRequest(t, writeReq, checkReq)
+}
+
+// test that a server handler can send trailers
+func TestServerWritesTrailers_WithFlush(t *testing.T) {
+	testServerWritesTrailers(t, true)
+}
+
+func TestServerWritesTrailers_WithoutFlush(t *testing.T) {
+	testServerWritesTrailers(t, false)
+}
+
+func testServerWritesTrailers(t *testing.T, withFlush bool) {
+	// See https://httpwg.github.io/specs/rfc7540.html#rfc.section.8.1.3
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Trailer", "Server-Trailer-A, Server-Trailer-B")
+		w.Header().Add("Trailer", "Server-Trailer-C")
+		w.Header().Add("Trailer", "Transfer-Encoding, Content-Length, Trailer") // filtered
+
+		// Regular headers:
+		w.Header().Set("Foo", "Bar")
+		w.Header().Set("Content-Length", "5") // len("Hello")
+
+		_, _ = w.WriteString("Hello")
+		if withFlush {
+			w.Flush()
+		}
+		w.Header().Set("Server-Trailer-A", "valuea")
+		w.Header().Set("Server-Trailer-C", "valuec") // skipping B
+		// After a flush, random keys like Server-Surprise shouldn't show up:
+		w.Header().Set("Server-Surpise", "surprise! this isn't predeclared!")
+		// But we do permit promoting keys to trailers after a
+		// flush if they start with the magic
+		// otherwise-invalid "Trailer:" prefix:
+		w.Header().Set("Trailer:Post-Header-Trailer", "hi1")
+		w.Header().Set("Trailer:post-header-trailer2", "hi2")
+		w.Header().Set("Trailer:Range", "invalid")
+		w.Header().Set("Trailer:Foo\x01Bogus", "invalid")
+		w.Header().Set("Transfer-Encoding", "should not be included; Forbidden by RFC 7230 4.1.2")
+		w.Header().Set("Content-Length", "should not be included; Forbidden by RFC 7230 4.1.2")
+		w.Header().Set("Trailer", "should not be included; Forbidden by RFC 7230 4.1.2")
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header: []string{
+				":status", "200",
+				"foo", "Bar",
+				"trailer", "Server-Trailer-A, Server-Trailer-B",
+				"trailer", "Server-Trailer-C",
+				"trailer", "Transfer-Encoding, Content-Length, Trailer",
+				"content-type", "text/plain; charset=utf-8",
+				"content-length", "5",
+			},
+		})
+		st.wantData(wantData{
+			streamID:  1,
+			endStream: false,
+			data:      bs("Hello"),
+		})
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: true,
+			header: []string{
+				"post-header-trailer", "hi1",
+				"post-header-trailer2", "hi2",
+				"server-trailer-a", "valuea",
+				"server-trailer-c", "valuec",
+			},
+		})
+	})
+}
+
+// validate transmitted header field names & values
+// golang.org/issue/14048
+func TestServerDoesntWriteInvalidHeaders(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Add("OK1", "x")
+		w.Header().Add("Bad:Colon", "x") // colon (non-token byte) in key
+		w.Header().Add("Bad1\x00", "x")  // null in key
+		w.Header().Add("Bad2", "x\x00y") // null in value
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: true,
+			header: []string{
+				":status", "200",
+				"ok1", "x",
+				"content-length", "0",
+			},
+		})
+	})
+}
+
+func TestIssue53(t *testing.T) {
+	const data = "PRI * HTTP/2.0\r\n\r\nSM" +
+		"\r\n\r\n\x00\x00\x00\x01\ainfinfin\ad"
+	st := newServerTester(t, func(w *responseWriter, req *ServerRequest) {
+		_, _ = w.WriteString("hello")
+	}, nil)
+	defer st.Close()
+
+	// (The first SETTINGS has been read before what is wrong is sent, which a net.Pipe
+	// has no buffer to hold: a WINDOW_UPDATE may or may not be written before the
+	// GOAWAY, which goes before the frames that wait.)
+	st.wantFrameType(FrameSettings)
+	st.cw.Write(bs(data))
+	for {
+		f := st.readFrame()
+		if f == nil {
+			t.Fatal("the connection closed before a GOAWAY")
+		}
+		if f.Header().Type == FrameGoAway {
+			break
+		}
+		if f.Header().Type != FrameWindowUpdate {
+			t.Fatalf("got %v; want WINDOW_UPDATE or GOAWAY", summarizeFrame(f, context.temp))
+		}
+	}
+	st.wantClosed()
+}
+

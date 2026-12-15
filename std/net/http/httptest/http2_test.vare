@@ -1,0 +1,31 @@
+// Tests of the server with HTTP/2. The file is not Go's.
+
+package httptest
+
+import (
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestServerEnableHTTP2(t *testing.T) {
+	ts := NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		say(w, r.Proto)
+	}))
+	ts.EnableHTTP2 = true
+	ts.StartTLS()
+	defer ts.Free()
+	res, err := ts.Client().Get(strings.Concat(context.temp, ts.URL, "/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	b, err := io.ReadAll(res.Body, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Proto != "HTTP/2.0" || strings.FromBytes(b, context.temp) != "HTTP/2.0" {
+		t.Errorf("proto %q, body %q", res.Proto, b)
+	}
+}

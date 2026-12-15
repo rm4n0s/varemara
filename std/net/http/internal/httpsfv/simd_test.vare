@@ -1,0 +1,116 @@
+// The version with vectors of consumeString against Go's loop (SPEC §17.4), and the
+// benchmarks: Benchmark<F> and Benchmark<F>Generic have the same cases
+// (scripts/bench-simd.sh, docs/SIMD.md). The file is not Go's.
+
+package httpsfv
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// consumeStringGeneric is Go's consumeString.
+func consumeStringGeneric(s string) (consumed, rest string, ok bool) {
+	if len(s) == 0 || s[0] != '"' {
+		return "", s, false
+	}
+	for i := 1; i < len(s); i++ {
+		switch ch := s[i]; ch {
+		case '\\':
+			if i+1 >= len(s) {
+				return "", s, false
+			}
+			i++
+			if ch = s[i]; ch != '"' && ch != '\\' {
+				return "", s, false
+			}
+		case '"':
+			return s[:i+1], s[i+1:], true
+		default:
+			if !isVChar(ch) && !isSP(ch) {
+				return "", s, false
+			}
+		}
+	}
+	return "", s, false
+}
+
+func viewOf(p []byte) string {
+	if len(p) == 0 {
+		return ""
+	}
+	return unsafe.String(&p[0], len(p))
+}
+
+// summary folds the three results into one number.
+func summary(consumed, rest string, ok bool) uint64 {
+	n := uint64(len(consumed))<<32 | uint64(len(rest))<<1
+	if ok {
+		n |= 1
+	}
+	return n
+}
+
+// quoted is a string with its quotes made of the data, the bytes mostly printable,
+// with c at one place.
+func quoted(data []byte, c byte) string {
+	p := make([]byte, len(data)+2, context.temp)
+	p[0] = '"'
+	for i := range data {
+		p[i+1] = 0x20 + data[i]%0x5f
+		if p[i+1] == '"' || p[i+1] == '\\' {
+			p[i+1] = 'x'
+		}
+	}
+	p[len(p)-1] = '"'
+	if len(data) > 0 {
+		p[1+(int(data[0])*31+int(c))%len(data)] = c
+	}
+	return viewOf(p)
+}
+
+func TestConsumeStringSIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return summary(consumeString(quoted(data, c))) },
+		func(data []byte, c byte) uint64 { return summary(consumeStringGeneric(quoted(data, c))) })
+	simdtest.Pair(t,
+		func(data []byte) uint64 { return summary(consumeString(viewOf(data))) },
+		func(data []byte) uint64 { return summary(consumeStringGeneric(viewOf(data))) })
+}
+
+var sink uint64
+
+var benchSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+func benchConsume(b *testing.B, f func(s string) (string, string, bool)) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n+2)
+			defer free(p)
+			p[0], p[len(p)-1] = '"', '"'
+			for i := range size.n {
+				p[i+1] = 'a' + byte(i%26)
+			}
+			s := viewOf(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			var n uint64
+			for range b.N {
+				n += summary(f(s))
+			}
+			unsafe.Store(&sink, n)
+		})
+	}
+}
+
+func BenchmarkConsumeString(b *testing.B) {
+	benchConsume(b, func(s string) (string, string, bool) { return consumeString(s) })
+}
+
+func BenchmarkConsumeStringGeneric(b *testing.B) {
+	benchConsume(b, func(s string) (string, string, bool) { return consumeStringGeneric(s) })
+}

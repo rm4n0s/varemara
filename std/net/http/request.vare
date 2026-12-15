@@ -19,6 +19,7 @@ import (
 	"mem"
 	"mime"
 	"mime/multipart"
+	"net/http/httptrace"
 	"net/http/internal/ascii"
 	"net/textproto"
 	"net/url"
@@ -264,6 +265,14 @@ type Request struct {
 
 	// Go's deprecated field Cancel is the token of context.cancel here.
 
+	// Trace is the set of hooks of the client for this request: it stands where
+	// Go's httptrace.WithClientTrace(req.Context(), trace) puts them, since a
+	// request here has no context. The [Transport] calls them as the request goes
+	// (see PORT.md for the ones that it calls); a nil Trace calls none. It is
+	// ignored by the server. The trace stays the caller's, and is good until the
+	// response is freed (the HTTP/2 transport may call a hook from another thread).
+	Trace *httptrace.ClientTrace
+
 	// Response is the redirect response which caused this request
 	// to be created. This field is only populated during client
 	// redirects.
@@ -407,6 +416,7 @@ func (r *Request) Clone(a mem.Allocator = context.allocator) *Request {
 	r2.RequestURI = strings.Clone(r.RequestURI, memory)
 	r2.Response = r.Response
 	r2.Pattern = strings.Clone(r.Pattern, memory)
+	r2.Trace = r.Trace
 	r2.server = r.server
 
 	// Copy matches and otherValues. See issue 61410.

@@ -1,0 +1,829 @@
+// The tests of the client that are the port's own (not Go's): the route of every tag of
+// the transport, the pool with a dialer, and the cases that a hostile or broken server
+// makes. A test that needs a server that answers uses the fake server of the harness
+// (transport_harness_test.vare).
+
+package http2
+
+import (
+	"cancel"
+	"crypto/tls"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// wantRoute checks one route test: e is the error, ok whether it has the route.
+func wantRoute(t *testing.T, what string, e error, ok bool) {
+	if e == nil {
+		t.Errorf("%s: no error", what)
+		return
+	}
+	if !ok {
+		t.Errorf("%s: unexpected route %v", what, routeOf(e))
+	}
+}
+
+// TestTransportErrorRoutes asserts the route of the errors that a test cannot reach
+// from outside: they are made inside the connection and end in a stream or in the
+// state of the connection, where only the helper that makes them is seen.
+func TestTransportErrorRoutes(t *testing.T) {
+	e := errClientConnClosed()
+	wantRoute(t, "ClientConnClosed", e, e != nil && e.HasRoute(errClientConnClosed.ClientConnClosed))
+	e = errClientConnUnusable()
+	wantRoute(t, "ClientConnUnusable", e, e != nil && e.HasRoute(errClientConnUnusable.ClientConnUnusable))
+	e = errClientConnNotEstablished()
+	wantRoute(t, "ClientConnNotEstablished", e, e != nil && e.HasRoute(errClientConnNotEstablished.ClientConnNotEstablished))
+	e = errClientConnGotGoAway()
+	wantRoute(t, "ClientConnGotGoAway", e, e != nil && e.HasRoute(errClientConnGotGoAway.ClientConnGotGoAway))
+	e = errClientConnForceClosed()
+	wantRoute(t, "ClientConnForceClosed", e, e != nil && e.HasRoute(errClientConnForceClosed.ClientConnForceClosed))
+	e = errClosingConnectionMake(ErrCodeProtocol)
+	wantRoute(t, "ClosingConnection", e, e != nil && e.HasRoute(errClosingConnectionMake.ClosingConnection))
+	e = errConnectionLostMake()
+	wantRoute(t, "ConnectionLost", e, e != nil && e.HasRoute(errConnectionLostMake.ConnectionLost))
+	e = errExtendedConnectNotSupported()
+	wantRoute(t, "ExtendedConnectNotSupported", e, e != nil && e.HasRoute(errExtendedConnectNotSupported.ExtendedConnectNotSupported))
+	e = errRequestCanceled()
+	wantRoute(t, "RequestCanceled", e, e != nil && e.HasRoute(errRequestCanceled.RequestCanceled))
+	e = errStopReqBodyWrite()
+	wantRoute(t, "StopReqBodyWrite", e, e != nil && e.HasRoute(errStopReqBodyWrite.StopReqBodyWrite))
+	e = connError(ErrCodeProtocol)
+	wantRoute(t, "ConnectionError", e, e != nil && e.HasRoute(connError.ConnectionError))
+	e = errGoAway(7, ErrCodeInternal, "debug")
+	wantRoute(t, "GoAway", e, e != nil && e.HasRoute(errGoAway.GoAway))
+	e = errUnexpectedEOF()
+	wantRoute(t, "UnexpectedEOF", e, e != nil && e.HasRoute(errUnexpectedEOF.UnexpectedEOF))
+	e = errStopReadLoop()
+	wantRoute(t, "StopReadLoop", e, e != nil && e.HasRoute(errStopReadLoop.StopReadLoop))
+	e = errReplyTooLong()
+	wantRoute(t, "ReplyTooLong", e, e != nil && e.HasRoute(errReplyTooLong.ReplyTooLong))
+	e = errClosedResponseBody()
+	wantRoute(t, "ClosedResponseBody", e, e != nil && e.HasRoute(errClosedResponseBody.ClosedResponseBody))
+	e = errGoAwayReceived(ErrCodeInternal)
+	wantRoute(t, "GoAwayReceived", e, e != nil && e.HasRoute(errGoAwayReceived.GoAwayReceived))
+	e = errStartThreadMake()
+	wantRoute(t, "StartFailed", e, e != nil && e.HasRoute(errStartThreadMake.StartFailed))
+	e = errConcurrentReadOnResBody()
+	wantRoute(t, "ConcurrentRead", e, e != nil && e.HasRoute(errConcurrentReadOnResBody.ConcurrentRead))
+	e = errBodyClosed()
+	wantRoute(t, "Closed", e, e != nil && e.HasRoute(errBodyClosed.Closed))
+	e = errConnectionClosed()
+	wantRoute(t, "ConnectionClosed", e, e != nil && e.HasRoute(errConnectionClosed.ConnectionClosed))
+	e = errConnectionUnavailable()
+	wantRoute(t, "ConnectionUnavailable", e, e != nil && e.HasRoute(errConnectionUnavailable.ConnectionUnavailable))
+}
+
+func TestTransportErrorIdentity(t *testing.T) {
+	e := errGoAway(7, ErrCodeInternal, "debug")
+	last, code, debug, ok := IsGoAwayError(e)
+	if !ok || last != 7 || code != ErrCodeInternal || debug != "debug" {
+		t.Errorf("IsGoAwayError = %v %v %q %v", last, code, debug, ok)
+	}
+	free(e)
+	e = errConnectionClosed()
+	if _, _, _, ok := IsGoAwayError(e); ok {
+		t.Errorf("a ConnectionClosed error is not a GoAway error")
+	}
+	if IsNoCachedConn(e) {
+		t.Errorf("a ConnectionClosed error is not NoCachedConn")
+	}
+	free(e)
+	if IsNoCachedConn(nil) {
+		t.Errorf("nil is not NoCachedConn")
+	}
+	e = connError(ErrCodeFlowControl)
+	if code, ok := IsConnectionError(e); !ok || code != ErrCodeFlowControl {
+		t.Errorf("IsConnectionError = %v %v", code, ok)
+	}
+	free(e)
+}
+
+// The transport without a connection: the scheme, and the pool that never dials.
+
+func TestTransportUnsupportedScheme(t *testing.T) {
+	var cfg testTransportConfig
+	tr := NewTransport(&cfg)
+	defer tr.Free()
+	req := newTestReq(t, "GET", "ftp://dummy.tld/", nil)
+	defer req.Free()
+	res, err := tr.RoundTripOpt(&req.ClientRequest, RoundTripOpt{})
+	if res != nil {
+		res.Free()
+		t.Fatalf("RoundTripOpt of an ftp URL gave a response")
+	}
+	wantRoute(t, "UnsupportedScheme", err, err != nil && err.HasRoute(Transport.RoundTripOpt.UnsupportedScheme))
+}
+
+func TestTransportNoCachedConn(t *testing.T) {
+	for _, only := range []bool{false, true} {
+		var cfg testTransportConfig
+		tr := NewTransport(&cfg)
+		req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+		res, err := tr.RoundTripOpt(&req.ClientRequest, RoundTripOpt{OnlyCachedConn: only})
+		if res != nil {
+			res.Free()
+			t.Errorf("a response from a Transport without a connection")
+		}
+		if !IsNoCachedConn(err) {
+			t.Errorf("OnlyCachedConn=%v: error %v; want NoCachedConn", only, routeOf(err))
+		}
+		wantRoute(t, "NoCachedConn", err, err != nil && err.HasRoute(noDialClientConnPool.GetClientConn->clientConnPool.getClientConn.NoCachedConn))
+		req.Free()
+		tr.Free()
+	}
+}
+
+// The pool with a dialer (Go's clientConnPool, which net/http never lets dial).
+
+// fakeTLSEnd is a fake connection that says which protocol the "TLS" handshake chose.
+type fakeTLSEnd struct {
+	*fakeEnd
+	proto string
+}
+
+func (f *fakeTLSEnd) ConnectionState() tls.ConnectionState {
+	var s tls.ConnectionState
+	s.NegotiatedProtocol = f.proto
+	return s
+}
+
+func (f *fakeTLSEnd) Free() {
+	e := f.fakeEnd
+	free(f)
+	e.Free()
+}
+
+// testDialer is a ConnDialer of fake connections: it keeps the server ends.
+type testDialer struct {
+	mu    sync.Mutex
+	proto string
+	srvs  [dynamic]*fakeEnd
+}
+
+func (d *testDialer) DialTLS(network, addr string) net.Conn cant {
+	cli, srv := newFakeNet()
+	d.mu.Lock()
+	d.srvs = append(d.srvs, srv)
+	d.mu.Unlock()
+	w := new(fakeTLSEnd)
+	w.fakeEnd = cli
+	w.proto = d.proto
+	return w
+}
+
+func (d *testDialer) dials() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.srvs)
+}
+
+func (d *testDialer) free() {
+	for _, s := range d.srvs {
+		s.Close()
+		s.Free()
+	}
+	free(d.srvs)
+	free(d)
+}
+
+func TestPoolDialAndReuse(t *testing.T) {
+	var cfg testTransportConfig
+	tr := NewTransport(&cfg)
+	d := new(testDialer)
+	d.proto = NextProtoTLS
+	tr.Dialer = d
+	req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+	src := cancel.New()
+	req.Cancel = src.Token()
+	p := tr.connPool.clientConnPool
+
+	cc1, err := p.GetClientConn(&req.ClientRequest, "dummy.tld:443")
+	if err != nil {
+		t.Fatalf("GetClientConn: %v", err.Route())
+	}
+	cc2, err := p.GetClientConn(&req.ClientRequest, "dummy.tld:443")
+	if err != nil {
+		t.Fatalf("GetClientConn (2): %v", err.Route())
+	}
+	if cc1 != cc2 {
+		t.Errorf("the second call made another connection")
+	}
+	if n := d.dials(); n != 1 {
+		t.Errorf("dials = %d; want 1", n)
+	}
+	// A connection that is marked dead is not given again.
+	p.MarkDead(cc1)
+	cc3, err := p.GetClientConn(&req.ClientRequest, "dummy.tld:443")
+	if err != nil {
+		t.Fatalf("GetClientConn (3): %v", err.Route())
+	}
+	if cc3 == cc1 {
+		t.Errorf("the connection that was marked dead was given again")
+	}
+	if n := d.dials(); n != 2 {
+		t.Errorf("dials = %d; want 2", n)
+	}
+	// Another address, another connection.
+	if _, err := p.GetClientConn(&req.ClientRequest, "other.tld:443"); err != nil {
+		t.Fatalf("GetClientConn (other): %v", err.Route())
+	}
+	if n := d.dials(); n != 3 {
+		t.Errorf("dials = %d; want 3", n)
+	}
+	tr.Free()
+	d.free()
+	src.Free()
+	req.Free()
+}
+
+func TestPoolDialUnexpectedProtocol(t *testing.T) {
+	var cfg testTransportConfig
+	tr := NewTransport(&cfg)
+	d := new(testDialer)
+	d.proto = "http/1.1"
+	tr.Dialer = d
+	req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+	src := cancel.New()
+	req.Cancel = src.Token()
+	cc, err := tr.connPool.clientConnPool.GetClientConn(&req.ClientRequest, "dummy.tld:443")
+	if cc != nil {
+		t.Errorf("a connection that did not negotiate h2")
+	}
+	wantRoute(t, "UnexpectedProtocol", err, err != nil && err.HasRoute(Transport.dialClientConn->Transport.dialTLS.UnexpectedProtocol))
+	tr.Free()
+	d.free()
+	src.Free()
+	req.Free()
+}
+
+func TestPoolAddConn(t *testing.T) {
+	var cfg testTransportConfig
+	tr := NewTransport(&cfg)
+	req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+	src := cancel.New()
+	req.Cancel = src.Token()
+
+	cli1, srv1 := newFakeNet()
+	if err := tr.AddConn("https", "dummy.tld", cli1); err != nil {
+		t.Fatalf("AddConn: %v", err.Route())
+	}
+	cc, err := tr.connPool.GetClientConn(&req.ClientRequest, "dummy.tld:443")
+	if err != nil {
+		t.Fatalf("the pool has no connection after AddConn: %v", err.Route())
+	}
+	if cc == nil {
+		t.Fatalf("nil connection")
+	}
+	// A second connection for the same address is not needed: AddConn closes it.
+	cli2, srv2 := newFakeNet()
+	if err := tr.AddConn("https", "dummy.tld", cli2); err != nil {
+		t.Fatalf("AddConn (2): %v", err.Route())
+	}
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return srv2.peerClosed() }) {
+		t.Errorf("the second connection was not closed")
+	}
+	if srv1.peerClosed() {
+		t.Errorf("the first connection was closed")
+	}
+	// An address that has nothing: NoCachedConn.
+	if _, err := tr.connPool.GetClientConn(&req.ClientRequest, "other.tld:443"); !IsNoCachedConn(err) {
+		t.Errorf("other.tld: error %v; want NoCachedConn", routeOf(err))
+	}
+	tr.Free()
+	srv1.Close()
+	srv1.Free()
+	srv2.Close()
+	srv2.Free()
+	src.Free()
+	req.Free()
+}
+
+// A request with "Connection: close" gets a connection of its own.
+func TestPoolConnectionCloseRequestDials(t *testing.T) {
+	var cfg testTransportConfig
+	tr := NewTransport(&cfg)
+	d := new(testDialer)
+	d.proto = NextProtoTLS
+	tr.Dialer = d
+	req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+	req.Header.Add("Connection", "close")
+	src := cancel.New()
+	req.Cancel = src.Token()
+	p := tr.connPool.clientConnPool
+	for i := 0; i < 2; i++ {
+		cc, err := p.GetClientConn(&req.ClientRequest, "dummy.tld:443")
+		if err != nil {
+			t.Fatalf("GetClientConn: %v", err.Route())
+		}
+		if !cc.State().Closing {
+			t.Errorf("the connection of a Connection: close request is not single-use")
+		}
+	}
+	if n := d.dials(); n != 2 {
+		t.Errorf("dials = %d; want one for each request", n)
+	}
+	tr.Free()
+	d.free()
+	src.Free()
+	req.Free()
+}
+
+// The states of a connection, as the glue sees them.
+
+func TestTransportConnectionStates(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	if err := tc.h.Err(); err != nil {
+		t.Fatalf("Err of a live connection: %v", err.Route())
+	}
+	if err := tc.h.Reserve(); err != nil {
+		t.Fatalf("Reserve: %v", err.Route())
+	}
+	tc.h.Release()
+	_ = tc.cc.Close()
+	err := tc.h.Err()
+	wantRoute(t, "ConnectionClosed", err, err != nil && err.HasRoute(errConnectionClosed.ConnectionClosed))
+	err = tc.h.Reserve()
+	wantRoute(t, "ConnectionUnavailable", err, err != nil && err.HasRoute(errConnectionUnavailable.ConnectionUnavailable))
+}
+
+func TestTransportRequestOnConnectionNeverUsedThatIsClosed(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	_ = tc.cc.Close()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	err := rt.err()
+	wantRoute(t, "ClientConnNotEstablished", err, err != nil && err.HasRoute(errClientConnNotEstablished.ClientConnNotEstablished))
+}
+
+func TestTransportRequestOnUsedConnectionThatCannotBeReused(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), true, ":status", "200")
+	rt.wantStatus(200)
+	tc.cc.SetDoNotReuse()
+	rt2 := tc.request("GET", "https://dummy.tld/", nil)
+	err := rt2.err()
+	wantRoute(t, "ClientConnUnusable", err, err != nil && err.HasRoute(errClientConnUnusable.ClientConnUnusable))
+}
+
+func TestTransportCloseEndsRequests(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	rt.wantNotDone()
+	_ = tc.cc.Close()
+	err := rt.err()
+	wantRoute(t, "ClientConnForceClosed", err, err != nil && err.HasRoute(errClientConnForceClosed.ClientConnForceClosed))
+}
+
+func TestTransportConnectionErrorEndsRequests(t *testing.T) {
+	const windowIncrease uint32 = (1 << 31) - 1
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeWindowUpdate(0, windowIncrease)
+	err := rt.err()
+	wantRoute(t, "ConnectionError", err, err != nil && err.HasRoute(connError.ConnectionError))
+	tc.wantGoAway(0, ErrCodeFlowControl)
+}
+
+func TestTransportExtendedConnectNotSupported(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet() // no SETTINGS_ENABLE_CONNECT_PROTOCOL
+	req := newTestReq(t, "CONNECT", "https://dummy.tld/", nil)
+	req.Header.Add(":protocol", "websocket")
+	rt := tc.roundTrip(req)
+	err := rt.err()
+	wantRoute(t, "ExtendedConnectNotSupported", err, err != nil && err.HasRoute(errExtendedConnectNotSupported.ExtendedConnectNotSupported))
+}
+
+func TestTransportReqBodyTooLong(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	body := tc.stringBody("abcdef")
+	req := newTestReq(t, "POST", "https://dummy.tld/", body)
+	req.ContentLength = 3
+	rt := tc.roundTrip(req)
+	err := rt.err()
+	wantRoute(t, "ReqBodyTooLong", err, err != nil && err.HasRoute(clientStream.writeRequestRest->clientStream.writeRequestBody.ReqBodyTooLong))
+}
+
+func TestTransportResponseHeaderTimeout(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.responseHeaderTimeout = 50 * time.Millisecond
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	err := rt.err() // the server never answers
+	wantRoute(t, "Timeout", err, err != nil && err.HasRoute(clientStream.doRequest->clientStream.writeRequestRest.Timeout))
+	tc.wantRSTStream(1, ErrCodeCancel)
+}
+
+func TestTransportRequestTrailerHeaderListSize(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet(Setting{SettingMaxHeaderListSize, 400})
+	body := tc.stringBody("hi")
+	req := newTestReq(t, "POST", "https://dummy.tld/", body)
+	req.ClientRequest.Trailer = make(Header)
+	req.ClientRequest.Trailer.Add("X-Big", strings.Repeat("x", 600, context.temp))
+	rt := tc.roundTrip(req)
+	err := rt.err()
+	wantRoute(t, "RequestHeaderListSize", err, err != nil && err.HasRoute(clientStream.writeRequestBody->ClientConn.encodeTrailers.RequestHeaderListSize))
+}
+
+func TestTransportReplyTooLong(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "content-length", "3")
+	tc.writeData(rt.streamID(), false, bs("abcde"))
+	res := rt.response()
+	buf := make([]byte, 16, context.temp)
+	got := make([dynamic]byte, 0, 16, context.temp)
+	var rerr error
+	for rerr == nil {
+		var n int
+		n, rerr = res.Body.Read(buf)
+		got = append(got, buf[:n]...)
+	}
+	if str(got[:]) != "abc" {
+		t.Errorf("body = %q; want %q", str(got[:]), "abc")
+	}
+	wantRoute(t, "ReplyTooLong", rerr, rerr.HasRoute(errReplyTooLong.ReplyTooLong))
+}
+
+func TestTransportBodyCutOffByClose(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "content-length", "123")
+	tc.writeData(rt.streamID(), false, bs("abc"))
+	res := rt.response()
+	tc.closeWrite()
+	buf := make([]byte, 16, context.temp)
+	var rerr error
+	for rerr == nil {
+		_, rerr = res.Body.Read(buf)
+	}
+	wantRoute(t, "UnexpectedEOF", rerr, rerr.HasRoute(errUnexpectedEOF.UnexpectedEOF))
+}
+
+func TestTransportReadClosedBody(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+	res := rt.response()
+	_ = res.Body.Close()
+	_, err := res.Body.Read(make([]byte, 4, context.temp))
+	wantRoute(t, "ClosedResponseBody", err, err != nil && err.HasRoute(errClosedResponseBody.ClosedResponseBody))
+}
+
+func TestTransportEndedBodyReadsEOF(t *testing.T) {
+	const windowSize = 10
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	body := tc.stringBody("this is the client request body")
+	tc.greet(Setting{SettingInitialWindowSize, windowSize})
+	rt := tc.request("PUT", "https://dummy.tld/", body)
+	tc.wantFrameType(FrameHeaders)
+	tc.wantData(clientWantData{streamID: rt.streamID(), endStream: false, size: windowSize})
+	tc.writeResponse(rt.streamID(), true, ":status", "413")
+	res := rt.response() // the request body is still being written: the body waits for it
+	_, err := res.Body.Read(make([]byte, 4, context.temp))
+	wantRoute(t, "EOF", err, err != nil && err.HasRoute(endedBody.Read.EOF))
+}
+
+func TestTransportGoAwayReceivedFirstStream(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeGoAway(0, ErrCodeInternal, nil)
+	err := rt.err()
+	wantRoute(t, "GoAwayReceived", err, err != nil && err.HasRoute(errGoAwayReceived.GoAwayReceived))
+}
+
+func TestTransportGoAwayRetriesLaterStreams(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt1 := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	rt2 := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	id1 := rt1.streamID()
+	tc.writeGoAway(id1, ErrCodeNo, nil)
+	err := rt2.err() // the server did not see the second stream: retry it elsewhere
+	wantRoute(t, "ClientConnGotGoAway", err, err != nil && err.HasRoute(errClientConnGotGoAway.ClientConnGotGoAway))
+	if !canRetryError(err) {
+		t.Errorf("a stream that the server did not see is not retried")
+	}
+	tc.writeResponse(id1, true, ":status", "200")
+	rt1.wantStatus(200)
+}
+
+var gzipHello = []byte{0x1f, 0x8b, 0x8, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0xff, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0xd7, 0x51, 0x48, 0xaf, 0xca, 0x2c, 0x50, 0x48, 0xca, 0x4f, 0xa9, 0x4, 0x0, 0x85, 0xac, 0x9f, 0x57, 0x10, 0x0, 0x0, 0x0}
+
+func TestTransportGzipBody(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "content-encoding", "gzip")
+	tc.writeData(rt.streamID(), true, gzipHello)
+	res := rt.response()
+	if !res.Uncompressed {
+		t.Errorf("Uncompressed is false")
+	}
+	if res.Header.Get("Content-Encoding") != "" {
+		t.Errorf("the Content-Encoding header was kept")
+	}
+	got, gerr := readAllBody(res.Body)
+	if gerr != nil {
+		t.Fatalf("reading the body: %v", routeOf(gerr))
+	}
+	if str(got) != "hello, gzip body" {
+		t.Errorf("body = %q", str(got))
+	}
+	_ = res.Body.Close()
+	_, err := res.Body.Read(make([]byte, 4, context.temp))
+	wantRoute(t, "Closed", err, err != nil && err.HasRoute(errBodyClosed.Closed))
+}
+
+func TestTransportGzipBodyCorrupt(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "content-encoding", "gzip")
+	tc.writeData(rt.streamID(), true, bs("this is not gzip data at all"))
+	res := rt.response()
+	buf := make([]byte, 64, context.temp)
+	_, err := res.Body.Read(buf)
+	if err == nil {
+		t.Errorf("reading a gzip body that is not gzip data did not fail")
+	} else {
+		free(err)
+	}
+}
+
+// What a broken or hostile server does.
+
+func TestTransportHostileDataOverWindow(t *testing.T) {
+	// A server that sends more DATA than the window allows ends the connection.
+	var cfg testTransportConfig
+	cfg.h2 = Config{MaxReceiveBufferPerConnection: 1 << 16, MaxReceiveBufferPerStream: 1 << 16}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+	rt.wantStatus(200)
+	for i := 0; i < 6; i++ {
+		tc.writeData(rt.streamID(), false, make([]byte, 16384, context.temp))
+	}
+	// Nothing is read before the client ends the connection: the window is not given back.
+	tc.wantGoAway(0, ErrCodeFlowControl)
+	res := rt.response()
+	buf := make([]byte, 1<<16, context.temp)
+	var rerr error
+	for rerr == nil {
+		_, rerr = res.Body.Read(buf)
+	}
+	free(rerr)
+}
+
+func TestTransportHostileDataOnUnknownStream(t *testing.T) {
+	// DATA on a stream that was never opened ends the connection (Go: "unsolicited DATA frame").
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	tc.writeData(9, false, bs("hello"))
+	tc.wantGoAway(0, ErrCodeProtocol)
+	tc.wantClosed()
+}
+
+func TestTransportHostileDataOnFinishedStream(t *testing.T) {
+	// DATA on a stream that is over (a request that was canceled) is dropped, and the
+	// connection stays.
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	id := rt.streamID()
+	tc.writeResponse(id, true, ":status", "200")
+	rt.wantStatus(200)
+	tc.writeData(id, false, bs("late"))
+	rt2 := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt2.streamID(), true, ":status", "204")
+	rt2.wantStatus(204)
+}
+
+func TestTransportHostileResponseOnIdleConn(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	tc.writeResponse(1, true, ":status", "200")
+	tc.wantIdle() // the client has read it, and dropped it: no request has this stream
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), true, ":status", "204")
+	rt.wantStatus(204)
+}
+
+func TestTransportHostileContentLengthMismatch(t *testing.T) {
+	// More data than Content-Length: a read error.
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "content-length", "2")
+	tc.writeData(rt.streamID(), true, bs("abcdef"))
+	res := rt.response()
+	buf := make([]byte, 64, context.temp)
+	var rerr error
+	for rerr == nil {
+		_, rerr = res.Body.Read(buf)
+	}
+	if rerr.Tag.Name == "EOF" {
+		t.Errorf("a body longer than its Content-Length ended without an error")
+	}
+	free(rerr)
+}
+
+func TestTransportHostileRSTStreamBeforeResponse(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeRSTStream(rt.streamID(), ErrCodeInternal)
+	err := rt.err()
+	if err == nil {
+		t.Fatalf("RoundTrip succeeded after RST_STREAM")
+	}
+	if _, code, _, ok := IsStreamError(err); !ok || code != ErrCodeInternal {
+		t.Errorf("error = %v; want a stream error INTERNAL_ERROR", routeOf(err))
+	}
+}
+
+func TestTransportHostileRSTStreamMidBody(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+	tc.writeData(rt.streamID(), false, bs("abc"))
+	res := rt.response()
+	tc.writeRSTStream(rt.streamID(), ErrCodeEnhanceYourCalm)
+	buf := make([]byte, 64, context.temp)
+	var rerr error
+	for rerr == nil {
+		_, rerr = res.Body.Read(buf)
+	}
+	if _, code, _, ok := IsStreamError(rerr); !ok || code != ErrCodeEnhanceYourCalm {
+		t.Errorf("error = %v; want a stream error ENHANCE_YOUR_CALM", routeOf(rerr))
+	}
+	free(rerr)
+}
+
+func TestTransportHostileMaxConcurrentStreamsZero(t *testing.T) {
+	// No stream may be opened: the request waits, and goes on when the server allows one
+	// (net/http's connections are strict about the limit: NewClientConn).
+	var cfg testTransportConfig
+	cfg.h2 = Config{StrictMaxConcurrentRequests: true}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet(Setting{SettingMaxConcurrentStreams, 0})
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	rt.wantNotDone()
+	tc.writeSettings(Setting{SettingMaxConcurrentStreams, 1})
+	tc.wantSettingsAck()
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), true, ":status", "200")
+	rt.wantStatus(200)
+}
+
+func TestTransportHostileNeverAnswersCancel(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	rt.wantNotDone()
+	rt.cancel()
+	err := rt.err()
+	if err == nil {
+		t.Fatalf("a canceled request succeeded")
+	}
+	tc.wantRSTStream(rt.streamID(), ErrCodeCancel)
+}
+
+func TestTransportHostileHeaderValueTooLarge(t *testing.T) {
+	// A header value over the limit of the decoder is a compression error: the connection ends.
+	var cfg testTransportConfig
+	cfg.maxResponseHeaderBytes = 200
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), true, ":status", "200", "x-big", strings.Repeat("y", 1000, context.temp))
+	err := rt.err()
+	if err == nil {
+		t.Fatalf("a response with headers over the limit succeeded")
+	}
+	f := tc.readFrame()
+	if _, ok := f.(*GoAwayFrame); !ok {
+		t.Errorf("got frame %v; want GOAWAY", f)
+	}
+}
+
+func TestTransportHostilePingFlood(t *testing.T) {
+	// Every PING gets one ACK, and the connection keeps working.
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	for i := 0; i < 50; i++ {
+		var data [8]byte
+		data[0] = byte(i)
+		tc.writePing(false, data)
+	}
+	for i := 0; i < 50; i++ {
+		f := tc.readFrame()
+		p, ok := f.(*PingFrame)
+		if !ok || !p.IsAck() || p.Data[0] != byte(i) {
+			t.Fatalf("frame %d = %v; want the PING ACK", i, f)
+		}
+	}
+}
+
+func TestTransportHostileSettingsAckUnasked(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	tc.writeSettingsAck() // the client asked for no other acknowledgement
+	tc.wantGoAway(0, ErrCodeProtocol)
+	tc.wantClosed()
+}
+
+func TestTransportHostilePushPromise(t *testing.T) {
+	// The client advertised ENABLE_PUSH=0: a PUSH_PROMISE is a protocol error.
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	if err := tc.fr.WritePushPromise(PushPromiseParam{
+		StreamID:      rt.streamID(),
+		PromiseID:     2,
+		BlockFragment: tc.makeHeaderBlockFragment(":method", "GET", ":path", "/", ":scheme", "https", ":authority", "dummy.tld"),
+		EndHeaders:    true,
+	}); err != nil {
+		t.Fatalf("WritePushPromise: %v", err.Route())
+	}
+	tc.wantGoAway(0, ErrCodeProtocol)
+	tc.wantClosed()
+}
+
+func TestTransportHostileFirstFrameNotSettings(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.wantFrameType(FrameSettings)
+	tc.wantFrameType(FrameWindowUpdate)
+	tc.writePing(false, [8]byte{})
+	tc.wantGoAway(0, ErrCodeProtocol)
+	tc.wantClosed()
+}

@@ -1,0 +1,373 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/writesched.go.
+
+package http2
+
+import (
+	"fmt"
+	"mem"
+	"strings"
+	"sync"
+)
+
+// WriteScheduler is the interface implemented by HTTP/2 write schedulers.
+// Methods are never called concurrently.
+//
+// A scheduler owns what it makes (its queues, its maps) and the writers of the
+// frames that it holds, which Free gives back with the allocator that it was made
+// with: the allocator of the connection, which made the writers.
+type WriteScheduler interface {
+	// OpenStream opens a new stream in the write scheduler.
+	// It is illegal to call this with streamID=0 or with a streamID that is
+	// already open -- the call may panic.
+	OpenStream(streamID uint32, options OpenStreamOptions)
+
+	// CloseStream closes a stream in the write scheduler. Any frames queued on
+	// this stream should be discarded (their writers are released). It is illegal
+	// to call this on a stream that is not open -- the call may panic.
+	CloseStream(streamID uint32)
+
+	// AdjustStream adjusts the priority of the given stream. This may be called
+	// on a stream that has not yet been opened or has been closed. Note that
+	// RFC 7540 allows PRIORITY frames to be sent on streams in any state. See:
+	// https://tools.ietf.org/html/rfc7540#section-5.1
+	AdjustStream(streamID uint32, priority PriorityParam)
+
+	// Push queues a frame in the scheduler. In most cases, this will not be
+	// called with wr.StreamID()!=0 unless that stream is currently open. The one
+	// exception is RST_STREAM frames, which may be sent on idle or closed streams.
+	Push(wr FrameWriteRequest)
+
+	// Pop dequeues the next frame to write. Returns false if no frames can
+	// be written. Frames with a given wr.StreamID() are Pop'd in the same
+	// order they are Push'd, except RST_STREAM frames. No frames should be
+	// discarded except by CloseStream. The caller owns what it gets (the writer
+	// of the request: wr.release).
+	Pop() (wr FrameWriteRequest, ok bool)
+
+	// Free gives back the memory of the scheduler and releases the writers of the
+	// frames that are still queued. Go has no such method.
+	Free()
+}
+
+// OpenStreamOptions specifies extra options for WriteScheduler.OpenStream.
+type OpenStreamOptions struct {
+	// PusherID is zero if the stream was initiated by the client. Otherwise,
+	// PusherID names the stream that pushed the newly opened stream.
+	PusherID uint32
+	// priority is used to set the priority of the newly opened stream.
+	priority PriorityParam
+}
+
+// FrameWriteRequest is a request to write a frame.
+type FrameWriteRequest struct {
+	// write is the interface value that does the writing, once the
+	// WriteScheduler has selected this frame to write. The write
+	// functions are all defined in write.go.
+	write writeFramer
+
+	// stream is the stream on which this frame will be written.
+	// nil for non-stream frames like PING and SETTINGS.
+	// nil for RST_STREAM streams, which use the writeRSTStream.StreamID field instead.
+	stream *stream
+
+	// done, if non-nil, must be a buffered channel with space for
+	// 1 message and is sent the return value from write (or an
+	// earlier error) when the frame has been written. The error is a copy that
+	// the receiver frees; nil for no error.
+	done *sync.Chan[error]
+}
+
+// StreamID returns the id of the stream this frame will be written to.
+// 0 is used for non-stream frames such as PING and SETTINGS.
+func (wr FrameWriteRequest) StreamID() uint32 {
+	if wr.stream == nil {
+		if se, ok := wr.write.(*writeRSTStream); ok {
+			// (*serverConn).resetStream doesn't set
+			// stream because it doesn't necessarily have
+			// one. So special case this type of write
+			// message.
+			return se.StreamID
+		}
+		return 0
+	}
+	return wr.stream.id
+}
+
+// isControl reports whether wr is a control frame for MaxQueuedControlFrames
+// purposes. That includes non-stream frames and RST_STREAM frames.
+func (wr FrameWriteRequest) isControl() bool {
+	return wr.stream == nil
+}
+
+// DataSize returns the number of flow control bytes that must be consumed
+// to write this entire frame. This is 0 for non-DATA frames.
+func (wr FrameWriteRequest) DataSize() int {
+	if wd, ok := wr.write.(*writeData); ok {
+		return len(wd.p)
+	}
+	return 0
+}
+
+// Consume consumes min(n, available) bytes from this frame, where available
+// is the number of flow control bytes available on the stream. Consume returns
+// 0, 1, or 2 frames, where the integer return value gives the number of frames
+// returned.
+//
+// If flow control prevents consuming any bytes, this returns (_, _, 0). If
+// the entire frame was consumed, this returns (wr, _, 1). Otherwise, this
+// returns (consumed, rest, 2), where 'consumed' contains the consumed bytes and
+// 'rest' contains the remaining bytes. The consumed bytes are deducted from the
+// underlying stream's flow control budget.
+//
+// Allocates: when it returns two frames, their writers are blocks of the
+// allocator of the connection of the stream (stream.sc), and wr.write, which is
+// replaced by them, is not freed: the caller, which holds wr no more, releases
+// it (writeQueue.consume does).
+func (wr FrameWriteRequest) Consume(n int32) (FrameWriteRequest, FrameWriteRequest, int) {
+	var empty FrameWriteRequest
+
+	// Non-DATA frames are always consumed whole.
+	wd, ok := wr.write.(*writeData)
+	if !ok || len(wd.p) == 0 {
+		return wr, empty, 1
+	}
+
+	// Might need to split after applying limits.
+	avail, ok := wr.stream.flow.available()
+	if !ok {
+		return empty, empty, 0
+	}
+	allowed := min(n, avail)
+	if wr.stream.sc.maxFrameSize < allowed {
+		allowed = wr.stream.sc.maxFrameSize
+	}
+	if allowed <= 0 {
+		return empty, empty, 0
+	}
+	if len(wd.p) > int(allowed) {
+		wr.stream.flow.take(allowed)
+		a := wr.stream.sc.allocator()
+		consumedWrite := new(writeData, a)
+		// Even if the original had endStream set, there
+		// are bytes remaining because len(wd.p) > allowed,
+		// so we know endStream is false.
+		*consumedWrite = writeData{streamID: wd.streamID, p: wd.p[:allowed], endStream: false}
+		consumed := FrameWriteRequest{
+			stream: wr.stream,
+			write:  consumedWrite,
+			// Our caller is blocking on the final DATA frame, not
+			// this intermediate frame, so no need to wait.
+			done: nil,
+		}
+		restWrite := new(writeData, a)
+		*restWrite = writeData{streamID: wd.streamID, p: wd.p[allowed:], endStream: wd.endStream}
+		rest := FrameWriteRequest{
+			stream: wr.stream,
+			write:  restWrite,
+			done:   wr.done,
+		}
+		return consumed, rest, 2
+	}
+
+	// The frame is consumed whole.
+	// NB: This cast cannot overflow because allowed is <= math.MaxInt32.
+	wr.stream.flow.take(int32(len(wd.p)))
+	return wr, empty, 1
+}
+
+// String is for debugging only.
+//
+// Allocates: the string is new memory of a.
+func (wr FrameWriteRequest) String(a mem.Allocator = context.allocator) string {
+	var des string
+	if wd, ok := wr.write.(*writeData); ok {
+		des = wd.String(a)
+	} else {
+		des = fmt.SprintfIn(a, "%T", wr.write)
+	}
+	defer strings.Free(des, a)
+	return fmt.SprintfIn(a, "[FrameWriteRequest stream=%d, ch=%v, writer=%v]", wr.StreamID(), wr.done != nil, des)
+}
+
+// replyToWriter sends err to wr.done and panics if the send must block
+// This does nothing if wr.done is nil. err is lent: the receiver gets a copy,
+// which it frees. The writer of the request is not touched: release it when it
+// is no longer needed (Go sets wr.write to nil here, to prevent use).
+func (wr *FrameWriteRequest) replyToWriter(err error) {
+	if wr.done == nil {
+		return
+	}
+	// A channel without room would make the send wait for a receiver.
+	if wr.done.Cap() == 0 || wr.done.Len() >= wr.done.Cap() {
+		panic(fmt.SprintfIn(context.temp, "unbuffered done channel passed in for type %T", wr.write))
+	}
+	var reply error
+	if err != nil {
+		reply = err.Clone()
+	}
+	wr.done.Send(reply) // hands the copy over: reply is nil afterwards
+}
+
+// release gives back the writer of the request, a block of a, and forgets it.
+// It does nothing when the request has none. Go has no such method.
+func (wr *FrameWriteRequest) release(a mem.Allocator) {
+	if wr.write != nil {
+		wr.write.release(a)
+		wr.write = nil
+	}
+}
+
+// writeQueue is used by implementations of WriteScheduler.
+//
+// Each writeQueue contains a queue of FrameWriteRequests, meant to store all
+// FrameWriteRequests associated with a given stream. This is implemented as a
+// two-stage queue: currQueue[currPos:] and nextQueue. Removing an item is done
+// by incrementing currPos of currQueue. Adding an item is done by appending it
+// to the nextQueue. If currQueue is empty when trying to remove an item, we
+// can swap currQueue and nextQueue to remedy the situation.
+// This two-stage queue is analogous to the use of two lists in Okasaki's
+// purely functional queue but without the overhead of reversing the list when
+// swapping stages.
+//
+// writeQueue also contains prev and next, this can be used by implementations
+// of WriteScheduler to construct data structures that represent the order of
+// writing between different streams (e.g. circular linked list).
+type writeQueue struct {
+	currQueue [dynamic]FrameWriteRequest
+	nextQueue [dynamic]FrameWriteRequest
+	currPos   int
+
+	prev, next *writeQueue
+}
+
+func (q *writeQueue) empty() bool {
+	return (len(q.currQueue) - q.currPos + len(q.nextQueue)) == 0
+}
+
+func (q *writeQueue) push(wr FrameWriteRequest) {
+	q.nextQueue = append(q.nextQueue, wr)
+}
+
+func (q *writeQueue) shift() FrameWriteRequest {
+	if q.empty() {
+		panic("invalid use of queue")
+	}
+	if q.currPos >= len(q.currQueue) {
+		old := q.currQueue
+		old = old[:0]
+		q.currQueue, q.currPos, q.nextQueue = q.nextQueue, 0, old
+	}
+	wr := q.currQueue[q.currPos]
+	q.currQueue[q.currPos] = FrameWriteRequest{}
+	q.currPos++
+	return wr
+}
+
+func (q *writeQueue) peek() *FrameWriteRequest {
+	if q.currPos < len(q.currQueue) {
+		return &q.currQueue[q.currPos]
+	}
+	if len(q.nextQueue) > 0 {
+		return &q.nextQueue[0]
+	}
+	return nil
+}
+
+// consume consumes up to n bytes from q.s[0]. If the frame is
+// entirely consumed, it is removed from the queue. If the frame
+// is partially consumed, the frame is kept with the consumed
+// bytes removed. Returns true iff any bytes were consumed.
+// The writer of a frame that was split is released: a is the allocator of the
+// connection.
+func (q *writeQueue) consume(n int32, a mem.Allocator) (FrameWriteRequest, bool) {
+	if q.empty() {
+		return FrameWriteRequest{}, false
+	}
+	consumed, rest, numresult := q.peek().Consume(n)
+	switch numresult {
+	case 0:
+		return FrameWriteRequest{}, false
+	case 1:
+		q.shift()
+	case 2:
+		head := q.peek()
+		head.release(a) // the frame that rest and consumed replace
+		*head = rest
+	}
+	return consumed, true
+}
+
+// free releases the writers of the frames that are still queued, and gives back
+// the two arrays. The queue is empty afterwards.
+func (q *writeQueue) free(a mem.Allocator) {
+	for i := q.currPos; i < len(q.currQueue); i++ {
+		q.currQueue[i].release(a)
+	}
+	for i := range q.nextQueue {
+		q.nextQueue[i].release(a)
+	}
+	free(q.currQueue)
+	free(q.nextQueue)
+	q.currQueue, q.nextQueue, q.currPos = nil, nil, 0
+}
+
+// writeQueuePool has the empty queues that a scheduler keeps for reuse.
+type writeQueuePool struct {
+	qs    [dynamic]*writeQueue
+	alloc mem.Allocator
+}
+
+// put inserts an unused writeQueue into the pool. The writers of the frames that
+// it still holds are released: they are discarded (CloseStream).
+func (p *writeQueuePool) put(q *writeQueue) {
+	for i := q.currPos; i < len(q.currQueue); i++ {
+		q.currQueue[i].release(p.alloc)
+	}
+	for i := range q.nextQueue {
+		q.nextQueue[i].release(p.alloc)
+	}
+	for i := range q.currQueue {
+		q.currQueue[i] = FrameWriteRequest{}
+	}
+	for i := range q.nextQueue {
+		q.nextQueue[i] = FrameWriteRequest{}
+	}
+	q.currQueue = q.currQueue[:0]
+	q.nextQueue = q.nextQueue[:0]
+	q.currPos = 0
+	q.prev, q.next = nil, nil
+	if p.qs == nil {
+		p.qs = make([dynamic]*writeQueue, 0, 4, p.alloc)
+	}
+	p.qs = append(p.qs, q)
+}
+
+// get returns an empty writeQueue.
+func (p *writeQueuePool) get() *writeQueue {
+	ln := len(p.qs)
+	if ln == 0 {
+		q := new(writeQueue, p.alloc)
+		q.currQueue = make([dynamic]FrameWriteRequest, 0, 0, p.alloc)
+		q.nextQueue = make([dynamic]FrameWriteRequest, 0, 0, p.alloc)
+		return q
+	}
+	x := ln - 1
+	q := p.qs[x]
+	p.qs[x] = nil
+	p.qs = p.qs[:x]
+	return q
+}
+
+// free gives back the queues of the pool.
+func (p *writeQueuePool) free() {
+	for _, q := range p.qs {
+		q.free(p.alloc)
+		free(q, p.alloc)
+	}
+	free(p.qs)
+	p.qs = nil
+}

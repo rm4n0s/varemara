@@ -1,0 +1,86 @@
+// Tests of the port: the memory of the two functions that allocate, and
+// strings at the length where the version with vectors takes over.
+
+package httpsfv
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+func TestParseByteSequenceMemory(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	got, ok := ParseByteSequence(":aGVsbG8gd29ybGQ=:", tr)
+	if !ok || strings.FromBytes(got, context.temp) != "aGVsbG8gd29ybGQ=" {
+		t.Fatalf("got %q, %v", got, ok)
+	}
+	if tr.Live() != 1 {
+		t.Errorf("%d blocks", tr.Live())
+	}
+	free(got, tr)
+	// An empty sequence and a failure take no memory.
+	for _, in := range []string{"::", ":a", "x"} {
+		got, _ := ParseByteSequence(in, tr)
+		if tr.Live() != 0 {
+			t.Errorf("%q: %d blocks", in, tr.Live())
+		}
+		free(got, tr)
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+func TestParseDisplayStringMemory(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	got, ok := ParseDisplayString(`%"f%c3%bc%c3%bc"`, tr)
+	if !ok || got != "füü" {
+		t.Fatalf("got %q, %v", got, ok)
+	}
+	if tr.Live() != 1 {
+		t.Errorf("%d blocks", tr.Live())
+	}
+	strings.Free(got, tr)
+	for _, in := range []string{`%""`, `%"%f0"`, "x"} {
+		got, _ := ParseDisplayString(in, tr)
+		if tr.Live() != 0 {
+			t.Errorf("%q: %d blocks", in, tr.Live())
+		}
+		strings.Free(got, tr)
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// A string of any length is one string to the end: the runs that the version with
+// vectors passes stop at a quote, a backslash and a byte that is not printable, at
+// every place of a block.
+func TestConsumeStringLong(t *testing.T) {
+	context.allocator = context.temp
+	for _, n := range []int{0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100, 1000, 70000} {
+		plain := strings.Concat(context.temp, `"`, strings.Repeat("a", n, context.temp), `"tail`)
+		consumed, rest, ok := consumeString(plain)
+		if !ok || len(consumed) != n+2 || rest != "tail" {
+			t.Errorf("%d: %d, %q, %v", n, len(consumed), rest, ok)
+		}
+		for _, at := range []int{0, 1, 15, 16, 17, 31, 32, 33, n - 1} {
+			if at < 0 || at >= n {
+				continue
+			}
+			for _, c := range []byte{'\\', '"', 0x1f, 0x7f, 0x80, 0xff} {
+				b := strings.Bytes(plain, context.temp)
+				b[1+at] = c
+				s := strings.FromBytes(b, context.temp)
+				c1, r1, ok1 := consumeString(s)
+				c2, r2, ok2 := consumeStringGeneric(s)
+				if c1 != c2 || r1 != r2 || ok1 != ok2 {
+					t.Errorf("%d bytes, %#x at %d: %q %q %v, Go's %q %q %v", n, c, at, c1, r1, ok1, c2, r2, ok2)
+				}
+			}
+		}
+	}
+}

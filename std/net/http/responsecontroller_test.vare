@@ -14,9 +14,11 @@ import (
 	"time"
 )
 
-func TestResponseControllerFlush(t *testing.T) {
+func TestResponseControllerFlush(t *testing.T) { run(t, testResponseControllerFlush) }
+
+func testResponseControllerFlush(t *testing.T, mode testMode) {
 	more := uint32(0)
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		ctl := NewResponseController(w)
 		_, _ = io.WriteString(w, "one")
 		if err := ctl.Flush(); err != nil {
@@ -64,8 +66,10 @@ func TestResponseControllerHijack(t *testing.T) {
 	res.Free()
 }
 
-func TestResponseControllerSetPastWriteDeadline(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestResponseControllerSetPastWriteDeadline(t *testing.T) { run(t, testResponseControllerSetPastWriteDeadline) }
+
+func testResponseControllerSetPastWriteDeadline(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		ctl := NewResponseController(w)
 		_, _ = io.WriteString(w, "one")
 		if err := ctl.Flush(); err != nil {
@@ -122,9 +126,11 @@ func readBroken(res *Response) string {
 	return view(b[:])
 }
 
-func TestResponseControllerSetFutureWriteDeadline(t *testing.T) {
+func TestResponseControllerSetFutureWriteDeadline(t *testing.T) { run(t, testResponseControllerSetFutureWriteDeadline) }
+
+func testResponseControllerSetFutureWriteDeadline(t *testing.T, mode testMode) {
 	ended := uint32(0)
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		ctl := NewResponseController(w)
 		w.WriteHeader(200)
 		if err := ctl.Flush(); err != nil {
@@ -278,8 +284,10 @@ func TestWrappedResponseController(t *testing.T) {
 	}
 }
 
-func TestResponseControllerEnableFullDuplex(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, req *Request) {
+func TestResponseControllerEnableFullDuplex(t *testing.T) { run(t, testResponseControllerEnableFullDuplex) }
+
+func testResponseControllerEnableFullDuplex(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, req *Request) {
 		ctl := NewResponseController(w)
 		if err := ctl.EnableFullDuplex(); err != nil {
 			t.Errorf("ctl.EnableFullDuplex() = %v, want nil", err)

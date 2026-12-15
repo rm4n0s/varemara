@@ -1949,6 +1949,71 @@ Three versions, each against the ported code (`BenchmarkX` and `BenchmarkXGeneri
 
 `canonicalHost` (its loops are `ascii.ToLower`'s, which `net/http/internal/ascii` answers for), `hasPort`, `jarKey`, `defaultPath` and `isLocalhost` (single-byte counts and searches that `strings` has versions of), `hasDotSuffix`, `entry.domainMatch` and `entry.pathMatch` (a comparison of the end or the start of two strings), `entry.id`, `Jar.own`, `textBlock.own` and `newCookieList` (copies of a few dozen bytes) and the loops of `Jar.cookies` and `Jar.setCookies` over the entries of one key (a few string comparisons for each entry, then a sort that `slices` has).
 
+## HTTP/2 (step 41.8): `net/http/internal/httpsfv`, `httpcommon` and `http2`, and `internal/hpack`
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 3 runs of 100ms each. The load average was 26.11 28.20 35.20 at the start and 38.61 40.01 37.22 at the end. (`scripts/bench-simd.sh -benchtime 100ms -count 3`; the machine was shared with other sessions, so every number is noisy and the least of three runs is taken.)
+
+Seven versions, each against the ported code (`BenchmarkX` and `BenchmarkXGeneric`, the sizes are bytes). `httpsfv.ConsumeString` is `consumeString` (from 16 bytes after a plain one, `bytescan.QuotedRun`: 16 or 32 bytes at a time) against Go's loop, over a string of that many letters; `IsASCIIPrint` is `isASCIIPrint` of `httpcommon` and of `http2` (from 32 bytes: a comparison with the space and the tilde, 16 bytes at a time); `LowerView` is `lowerView` of `httpcommon` (the check and the lower case of a header name in one pass, from 32 bytes, into the scratch buffer of 64 bytes, so its rows end at 64) against the same function with Go's loops, both with the search in the table of the common names; `ValidWireHeaderFieldName` is `validWireHeaderFieldName` of `http2` (from 8 bytes: a lower-case token, by ranges and a few single bytes), `ASCIIEqualFold` is `asciiEqualFold` of `http2` (two names, 16 bytes at a time) and `AllZero` is `allZero` of `http2` (the check of the padding of a frame).
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `net/http/internal/httpsfv.ConsumeString` | 8 | 33.84 | 47.32 | 0.72 | 22.70 | 29.13 | 0.78 | 193.0 | 198.1 | 0.97 |
+| `net/http/internal/httpsfv.ConsumeString` | 64 | 170.3 | 54.52 | 3.12 | 121.5 | 43.63 | 2.78 | 1192 | 251.0 | 4.75 |
+| `net/http/internal/httpsfv.ConsumeString` | 1024 | 2531 | 119.9 | 21.11 | 1591 | 110.8 | 14.36 | 17755 | 644.0 | 27.57 |
+| `net/http/internal/httpsfv.ConsumeString` | 65536 | 156319 | 4360 | 35.85 | 101813 | 3900 | 26.11 | 1141153 | 25109 | 45.45 |
+| `net/http/internal/httpcommon.IsASCIIPrint` | 8 | 13.38 | 15.48 | 0.86 | 10.01 | 19.40 | 0.52 | 66.68 | 72.52 | 0.92 |
+| `net/http/internal/httpcommon.IsASCIIPrint` | 16 | 18.25 | 22.96 | 0.79 | 20.42 | 31.64 | 0.65 | 120.0 | 129.1 | 0.93 |
+| `net/http/internal/httpcommon.IsASCIIPrint` | 32 | 30.75 | 25.38 | 1.21 | 40.68 | 19.50 | 2.09 | 222.2 | 70.05 | 3.17 |
+| `net/http/internal/httpcommon.IsASCIIPrint` | 64 | 61.13 | 28.85 | 2.12 | 68.89 | 21.64 | 3.18 | 408.5 | 94.50 | 4.32 |
+| `net/http/internal/httpcommon.IsASCIIPrint` | 1024 | 718.6 | 202.4 | 3.55 | 1071 | 169.1 | 6.33 | 6368 | 644.9 | 9.87 |
+| `net/http/internal/httpcommon.IsASCIIPrint` | 65536 | 45970 | 10707 | 4.29 | 68337 | 7095 | 9.63 | 368121 | 37043 | 9.94 |
+| `net/http/internal/httpcommon.LowerView` | 8 | 118.3 | 124.4 | 0.95 | 123.1 | 120.8 | 1.02 | 411.8 | 441.5 | 0.93 |
+| `net/http/internal/httpcommon.LowerView` | 16 | 151.3 | 158.4 | 0.96 | 156.0 | 139.8 | 1.12 | 687.6 | 621.3 | 1.11 |
+| `net/http/internal/httpcommon.LowerView` | 32 | 226.1 | 152.6 | 1.48 | 215.7 | 155.6 | 1.39 | 1017 | 459.5 | 2.21 |
+| `net/http/internal/httpcommon.LowerView` | 64 | 378.3 | 225.0 | 1.68 | 298.5 | 217.0 | 1.38 | 1740 | 597.4 | 2.91 |
+| `net/http/internal/http2.IsASCIIPrint` | 8 | 12.00 | 14.91 | 0.80 | 15.03 | 16.16 | 0.93 | 65.72 | 75.19 | 0.87 |
+| `net/http/internal/http2.IsASCIIPrint` | 64 | 50.29 | 26.21 | 1.92 | 102.2 | 21.22 | 4.82 | 399.5 | 96.88 | 4.12 |
+| `net/http/internal/http2.IsASCIIPrint` | 1024 | 609.7 | 158.2 | 3.85 | 1620 | 169.4 | 9.56 | 5935 | 602.2 | 9.86 |
+| `net/http/internal/http2.IsASCIIPrint` | 65536 | 42063 | 10310 | 4.08 | 103044 | 6831 | 15.08 | 385779 | 36930 | 10.45 |
+| `net/http/internal/http2.ValidWireHeaderFieldName` | 8 | 47.20 | 18.83 | 2.51 | 40.50 | 17.21 | 2.35 | 303.8 | 135.4 | 2.24 |
+| `net/http/internal/http2.ValidWireHeaderFieldName` | 64 | 287.0 | 64.44 | 4.45 | 296.6 | 33.33 | 8.90 | 2199 | 199.9 | 11.00 |
+| `net/http/internal/http2.ValidWireHeaderFieldName` | 1024 | 4825 | 814.2 | 5.93 | 4685 | 347.0 | 13.50 | 32491 | 2691 | 12.07 |
+| `net/http/internal/http2.ValidWireHeaderFieldName` | 65536 | 339210 | 48724 | 6.96 | 305324 | 20336 | 15.01 | 1960589 | 169433 | 11.57 |
+| `net/http/internal/http2.ASCIIEqualFold` | 8 | 23.10 | 26.12 | 0.88 | 26.17 | 24.23 | 1.08 | 207.7 | 198.5 | 1.05 |
+| `net/http/internal/http2.ASCIIEqualFold` | 64 | 153.0 | 28.11 | 5.44 | 177.6 | 28.08 | 6.32 | 1444 | 149.4 | 9.67 |
+| `net/http/internal/http2.ASCIIEqualFold` | 1024 | 1996 | 323.8 | 6.16 | 2486 | 314.6 | 7.90 | 23256 | 1406 | 16.54 |
+| `net/http/internal/http2.ASCIIEqualFold` | 65536 | 128800 | 19624 | 6.56 | 156672 | 18539 | 8.45 | 1434948 | 84440 | 16.99 |
+| `net/http/internal/http2.AllZero` | 8 | 10.98 | 12.19 | 0.90 | 11.52 | 13.68 | 0.84 | 45.05 | 44.04 | 1.02 |
+| `net/http/internal/http2.AllZero` | 64 | 54.81 | 18.19 | 3.01 | 68.02 | 17.89 | 3.80 | 189.2 | 54.66 | 3.46 |
+| `net/http/internal/http2.AllZero` | 1024 | 749.6 | 107.4 | 6.98 | 1073 | 174.0 | 6.17 | 2605 | 400.0 | 6.51 |
+| `net/http/internal/http2.AllZero` | 65536 | 44272 | 6657 | 6.65 | 62610 | 10019 | 6.25 | 159789 | 24234 | 6.59 |
+
+### Where a row of step 41.8 is not 1.5 times as fast
+
+- The rows of 8 bytes where a version does not run (the gate is `simd.Enabled() && len >= 32` for `IsASCIIPrint` and `LowerView`, 16 for `ConsumeString`): 0.52 to 1.05; the code that runs is Go's loop, behind one comparison of the length; the load average was 26 to 40.
+- `IsASCIIPrint` at 16 bytes of `httpcommon` (0.65 to 0.93) is below the gate of 32 and measures the same comparison; at 32 it is 1.21 (gcc) to 3.17 (native), and from 64 bytes it is 2.1 to 4.3 through gcc.
+- `LowerView` at 32 bytes is 1.48 (gcc), 1.39 (clang) and 2.21 (native); at 64, 1.68, 1.38 and 2.91: the search in the table of the names costs the same in both.
+- `ValidWireHeaderFieldName`, `ASCIIEqualFold` and `AllZero` are 2.2 to 17 times as fast from 64 bytes, and `ValidWireHeaderFieldName` is 2.2 to 2.5 times as fast already at 8 bytes.
+- Nothing of this step is deleted but the version of `internal/hpack`, below.
+
+### `HuffmanEncodeLength` (`internal/hpack`): written, measured and deleted
+
+The sum of the lengths of the codes of 16 bytes at a time: six tables of 16 lengths (one for each high nibble of a printable byte), `Lookup` of each, a selection by the nibble, and the sums with `WidenLo` and `WidenHi` into a `U16x8`, with a block that has a byte that is not printable left to the loop. Measured natively and with gcc (`-release`), 100 ms, one run, at a load average of 8 to 13: the loop of Go against the version, in ns (times as fast):
+
+| size | gcc: loop | SIMD | times as fast | native: loop | SIMD | times as fast |
+|---|---|---|---|---|---|---|
+| 8 | 6.085 | 6.615 | 0.92 | 30.28 | 35.27 | 0.86 |
+| 32 | 14.85 | 187.1 | 0.079 | 101.1 | 353.1 | 0.29 |
+| 64 | 30.41 | 332.6 | 0.091 | 213.4 | 592.9 | 0.36 |
+| 1024 | 385.5 | 5218 | 0.074 | 3025 | 8512 | 0.36 |
+| 65536 | 26459 | 353000 | 0.075 | 190156 | 548941 | 0.35 |
+
+`Lookup` is no instruction of the processor here (as for `pack16` of step 41.5), and Go's loop is a table load and an add for each byte, which gcc makes 2.5 GB/s. The version and its test are deleted; the numbers stay here.
+
+### Step 41.8: without a version
+
+`AppendHuffmanString` (the codes have 5 to 30 bits, each is put behind the one before: one shift and one or for each byte), `huffmanDecode` (the length of the code that starts at a byte is known when the one before is decoded; the loop is one read of a table for each byte), `readVarInt`, `readString`, `appendVarInt`, `appendHpackString`, `searchTable` and `staticSearch` (a few bytes, a comparison of strings, or a binary search over 61 entries), `consumeToken`, `consumeKey`, `consumeByteSequence`, `consumeDisplayString`, `consumeIntegerOrDecimal` and `countLeftWhitespace` of `httpsfv` (the parameters of the header `Priority` have a few bytes, and no run of `bytescan` has their classes), the loops of `ParseByteSequence` and `ParseDisplayString` (a copy of the bytes that the first scan did not decode), `searchHeaders`, `formatInt`, `commaSeparatedTrailers` and `shouldSendReqContentLength` of `httpcommon`, and in `http2` the frame readers and writers (`readByte`, `readUint32`, `Read`, `Write`, `write`, `writeHeader`, the copies of data are `copy`), `encodeHeaders`, `encodeRequestHeaders`, `encodeTrailers`, `writeChunk`, `writeDataFromHandler`, `startWriteDataPadded`, `writeRequestBody`, `foreachHeaderElement`, `canonicalHeader`, `checkValidHTTP2RequestHeaders`, `describeBadHeaders`, `HasDuplicates` (each a loop over the few headers of a request, with a call of something that has a version, or a copy), `checkFrameOrder`, `isConnectionCloseRequest`, `authorityAddr`, `handleResponse` and `newWriterAndRequestNoBody`.
+
 ## Every function of the PORT.md files
 
 The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose work is a loop over bytes or numbers. Each of them is answered here: it has a version, whose numbers are a row of the tables; or it is one call of something that has one; or it has none, for the reason given. `go test ./docs` fails for a function that is missing here.
@@ -2297,6 +2362,26 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - `encode`: a version from 64 bytes on (`encodeRuns`, step 41.7, the table). `toASCII`: `isASCII` from 64 bytes on. `isIP`, `mayBeIP`, `secureMatch`: `digitsAndDots`, from 16 bytes on.
 - `canonicalHost`, `hasPort`, `jarKey`, `defaultPath`, `isLocalhost`, `hasDotSuffix`, `entry.domainMatch`, `entry.pathMatch`, `entry.id`, `Jar.own`, `textBlock.own`, `newCookieList`, `Jar.cookies`, `Jar.setCookies`: none, each is a call of something that has a version (`strings`, `bytealg`, `copy`) or a few comparisons of strings (see "Step 41.7: without a version").
+
+### `internal/hpack`
+
+- `HuffmanEncodeLength`: a version was written, measured and deleted (step 41.8, "`HuffmanEncodeLength` (`internal/hpack`)"): 0.075 to 0.36 times as fast from 32 bytes.
+- `AppendHuffmanString`, `huffmanDecode`, `readVarInt`, `readString`, `appendVarInt`, `appendHpackString`, `searchTable`, `staticSearch`: none, each for its reason (see "Step 41.8: without a version").
+
+### `net/http/internal/httpsfv`
+
+- `consumeString`: a version from 16 bytes (`bytescan.QuotedRun`, step 41.8, the table).
+- `consumeToken`, `consumeKey`, `consumeByteSequence`, `consumeDisplayString`, `consumeIntegerOrDecimal`, `countLeftWhitespace`, `decOctetHex`, `ParseByteSequence`, `ParseDisplayString`: none (see "Step 41.8: without a version").
+
+### `net/http/internal/httpcommon`
+
+- `isASCIIPrint`: a version from 32 bytes (`printPrefix16`). `lowerView`: a version from 32 bytes (`lowerPrint16`). Both in the table of step 41.8.
+- `asciiEqualFold`, `asciiToLower`, `LowerHeader`, `searchHeaders`, `formatInt`, `commaSeparatedTrailers`, `shouldSendReqContentLength`, `NewServerRequest`: none (`asciiToLower` and `LowerHeader` call `isASCIIPrint` and `strings.ToLower`; the others are in "Step 41.8: without a version").
+
+### `net/http/internal/http2`
+
+- `isASCIIPrint` (with `printPrefix16`), `validWireHeaderFieldName` (with `validWire16`), `asciiEqualFold` (with `equalFold16`), `allZero` (with `allZero16`): versions, in the table of step 41.8.
+- `asciiToLower`, `readByte`, `readUint32`, `Read`, `Write`, `write`, `writeHeader`, `encodeHeaders`, `encodeRequestHeaders`, `encodeTrailers`, `writeChunk`, `writeDataFromHandler`, `startWriteDataPadded`, `writeRequestBody`, `foreachHeaderElement`, `canonicalHeader`, `checkValidHTTP2RequestHeaders`, `describeBadHeaders`, `HasDuplicates`, `checkFrameOrder`, `isConnectionCloseRequest`, `authorityAddr`, `handleResponse`, `newWriterAndRequestNoBody`: none (see "Step 41.8: without a version").
 
 ### `net/http/internal`
 

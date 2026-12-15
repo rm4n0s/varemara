@@ -910,16 +910,20 @@ func robotsTxt(w ResponseWriter, r *Request) {
 	_, _ = fmt.Fprintf(w, "User-agent: go\nDisallow: /something/")
 }
 
-func TestClient(t *testing.T) {
-	cs := newServer(t, HandlerFunc(robotsTxt))
+func TestClient(t *testing.T) { run(t, testClient, http1Mode, https1Mode, http2Mode) }
+
+func testClient(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(robotsTxt))
 	defer cs.Free()
 	if got := cs.get("/"); !strings.HasPrefix(got, "User-agent:") {
 		t.Errorf("Incorrect page body (did not begin with User-agent): %q", got)
 	}
 }
 
-func TestClientHead(t *testing.T) {
-	cs := newServer(t, HandlerFunc(robotsTxt))
+func TestClientHead(t *testing.T) { run(t, testClientHead) }
+
+func testClientHead(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(robotsTxt))
 	defer cs.Free()
 	r, err := cs.c.Head(cs.url)
 	if err != nil {
@@ -1229,11 +1233,13 @@ Cookies("http://firsthost.fake/nosetcookie")
 	}
 }
 
-func TestStreamingGet(t *testing.T) {
+func TestStreamingGet(t *testing.T) { run(t, testStreamingGet) }
+
+func testStreamingGet(t *testing.T, mode testMode) {
 	words := []string{"i", "am", "also", "known", "as", "comet"}
 	var wanted uint32 // how many words the client asks for
 	n := &wanted
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.(Flusher).Flush()
 		said := []string{"i", "am", "also", "known", "as", "comet"}
 		for i, word := range said {
@@ -1313,8 +1319,10 @@ func TestClientWrites(t *testing.T) {
 	}
 }
 
-func TestClientHeadContentLength(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestClientHeadContentLength(t *testing.T) { run(t, testClientHeadContentLength) }
+
+func testClientHeadContentLength(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		if v := r.FormValue("cl"); v != "" {
 			w.Header().Set("Content-Length", v)
 		}
@@ -1343,8 +1351,10 @@ func TestClientHeadContentLength(t *testing.T) {
 	}
 }
 
-func TestEmptyPasswordAuth(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestEmptyPasswordAuth(t *testing.T) { run(t, testEmptyPasswordAuth) }
+
+func testEmptyPasswordAuth(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		auth := r.Header.Get("Authorization")
 		if auth != "Basic Z29waGVyOg==" { // "gopher:"
 			t.Errorf("Invalid auth %q", auth)
@@ -1380,10 +1390,12 @@ func TestBasicAuthHeadersPreserved(t *testing.T) {
 	}
 }
 
-func TestClientTimeout_Headers(t *testing.T) {
+func TestClientTimeout_Headers(t *testing.T) { run(t, testClientTimeout_Headers) }
+
+func testClientTimeout_Headers(t *testing.T, mode testMode) {
 	var done uint32
 	release := &done
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		waitUntil(t, "the test is done", func() bool { return atomic.LoadUint32(release) != 0 })
 	}))
 	defer cs.Free()
@@ -1397,10 +1409,12 @@ func TestClientTimeout_Headers(t *testing.T) {
 
 // Issue 16094: if Client.Timeout is set but not hit, a token that is cancelled
 // still ends the request.
-func TestClientTimeoutCancel(t *testing.T) {
+func TestClientTimeoutCancel(t *testing.T) { run(t, testClientTimeoutCancel) }
+
+func testClientTimeoutCancel(t *testing.T, mode testMode) {
 	var done uint32
 	release := &done
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.(Flusher).Flush()
 		waitUntil(t, "the test is done", func() bool { return atomic.LoadUint32(release) != 0 })
 	}))
@@ -1421,8 +1435,10 @@ func TestClientTimeoutCancel(t *testing.T) {
 	}
 }
 
-func TestClientTimeoutDoesNotExpire(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestClientTimeoutDoesNotExpire(t *testing.T) { run(t, testClientTimeoutDoesNotExpire) }
+
+func testClientTimeoutDoesNotExpire(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		_, _ = w.Write(bytesOf("body"))
 	}))
 	defer cs.Free()
@@ -1500,8 +1516,14 @@ func TestClientRedirectResponseWithoutRequest(t *testing.T) {
 
 // Issue 4800: copy (some) headers when Client follows a redirect. A header with a
 // secret does not come back when a chain goes to another host and returns.
-func TestClientStripHeadersOnRepeatedRedirect(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestClientStripHeadersOnRepeatedRedirect(t *testing.T) { run(t, testClientStripHeadersOnRepeatedRedirect) }
+
+func testClientStripHeadersOnRepeatedRedirect(t *testing.T, mode testMode) {
+	scheme := "http"
+	if mode != http1Mode {
+		scheme = "https"
+	}
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		where := cat(r.Host, r.URL.Path)
 		if where != "a.example.com/" {
 			if h := r.Header.Get("Authorization"); h != "" {
@@ -1512,11 +1534,11 @@ func TestClientStripHeadersOnRepeatedRedirect(t *testing.T) {
 		}
 		switch where {
 		case "a.example.com/":
-			Redirect(w, r, "http://b.example.com/", StatusFound)
+			Redirect(w, r, cat(scheme, "://b.example.com/"), StatusFound)
 		case "b.example.com/":
-			Redirect(w, r, "http://b.example.com/redirect", StatusFound)
+			Redirect(w, r, cat(scheme, "://b.example.com/redirect"), StatusFound)
 		case "b.example.com/redirect":
-			Redirect(w, r, "http://a.example.com/redirect", StatusFound)
+			Redirect(w, r, cat(scheme, "://a.example.com/redirect"), StatusFound)
 		case "a.example.com/redirect":
 			w.Header().Set("X-Done", "true")
 		default:
@@ -1525,7 +1547,7 @@ func TestClientStripHeadersOnRepeatedRedirect(t *testing.T) {
 	}))
 	defer cs.Free()
 	cs.tr.Dial = func(_, _ string, a mem.Allocator) net.Conn cant { return try net.Dial("tcp", cs.addr, a) }
-	req := newTestRequest(t, "GET", "http://a.example.com/", nil)
+	req := newTestRequest(t, "GET", cat(scheme, "://a.example.com/"), nil)
 	defer req.Free()
 	req.Header.Add("Cookie", "foo=bar")
 	req.Header.Add("Authorization", "secretpassword")
@@ -1540,8 +1562,10 @@ func TestClientStripHeadersOnRepeatedRedirect(t *testing.T) {
 	}
 }
 
-func TestClientStripHeadersOnPostToGetRedirect(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestClientStripHeadersOnPostToGetRedirect(t *testing.T) { run(t, testClientStripHeadersOnPostToGetRedirect) }
+
+func testClientStripHeadersOnPostToGetRedirect(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		if r.Method == "POST" {
 			Redirect(w, r, "/redirected", StatusFound)
 			return
@@ -1572,9 +1596,11 @@ func TestClientStripHeadersOnPostToGetRedirect(t *testing.T) {
 
 // Issue 17267 and 26145: don't follow a 307 or 308 when the body cannot be sent
 // again.
-func TestClientRedirect308NoGetBody(t *testing.T) {
+func TestClientRedirect308NoGetBody(t *testing.T) { run(t, testClientRedirect308NoGetBody) }
+
+func testClientRedirect308NoGetBody(t *testing.T, mode testMode) {
 	const fakeURL = "http://localhost:1234/" // won't be hit
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.Header().Set("Location", fakeURL)
 		w.WriteHeader(308)
 	}))
@@ -1645,8 +1671,10 @@ func (b *closedOnce) Close() cant { atomic.AddUint32(&b.closes, 1) }
 
 // Issue 40382: the body of a request is closed once, also when the server answers
 // before it has read it.
-func TestClientCallsCloseOnlyOnce(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestClientCallsCloseOnlyOnce(t *testing.T) { run(t, testClientCallsCloseOnlyOnce) }
+
+func testClientCallsCloseOnlyOnce(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.WriteHeader(StatusNoContent)
 	}))
 	defer cs.Free()
@@ -1681,8 +1709,10 @@ func echoCookies(w ResponseWriter, r *Request) {
 	}
 }
 
-func TestRedirectCookiesJar(t *testing.T) {
-	cs := newServer(t, HandlerFunc(echoCookies))
+func TestRedirectCookiesJar(t *testing.T) { run(t, testRedirectCookiesJar) }
+
+func testRedirectCookiesJar(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(echoCookies))
 	defer cs.Free()
 	jar := testJar{}
 	jar.cookies = make(map[string]string, context.temp)

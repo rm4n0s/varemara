@@ -1548,8 +1548,10 @@ func hostPort(w ResponseWriter, r *Request) {
 	_, _ = io.WriteString(w, r.RemoteAddr)
 }
 
-func TestReuseRequest(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestReuseRequest(t *testing.T) { run(t, testReuseRequest) }
+
+func testReuseRequest(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		_, _ = w.Write(bytesOf("{}"))
 	}))
 	defer cs.Free()
@@ -1697,9 +1699,11 @@ func TestStressSurpriseServerCloses(t *testing.T) {
 	wg.Wait()
 }
 
-func TestRoundTripGzip(t *testing.T) {
+func TestRoundTripGzip(t *testing.T) { run(t, testRoundTripGzip) }
+
+func testRoundTripGzip(t *testing.T, mode testMode) {
 	const responseBody = "test response body"
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, req *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, req *Request) {
 		accept := req.Header.Get("Accept-Encoding")
 		if expect := req.FormValue("expect_accept"); accept != expect {
 			t.Errorf("in handler, test %v: Accept-Encoding = %q, want %q", req.FormValue("testnum"), accept, expect)
@@ -1773,8 +1777,10 @@ func TestRoundTripGzip(t *testing.T) {
 	}
 }
 
-func TestChunkedNoContent(t *testing.T) {
-	cs := newServer(t, HandlerFunc(send204))
+func TestChunkedNoContent(t *testing.T) { run(t, testChunkedNoContent) }
+
+func testChunkedNoContent(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(send204))
 	defer cs.Free()
 	for _, closeBody := range []bool{true, false} {
 		const n = 4
@@ -1792,8 +1798,10 @@ func TestChunkedNoContent(t *testing.T) {
 	}
 }
 
-func TestTransportGzipShort(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestTransportGzipShort(t *testing.T) { run(t, testTransportGzipShort) }
+
+func testTransportGzipShort(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.Header().Set("Content-Encoding", "gzip")
 		_, _ = w.Write([]byte{0x1f, 0x8b})
 	}))
@@ -1810,9 +1818,11 @@ func TestTransportGzipShort(t *testing.T) {
 }
 
 // Issue 3644: a response with "Connection: close" and a large body is read whole.
-func TestIssue3644(t *testing.T) {
+func TestIssue3644(t *testing.T) { run(t, testIssue3644) }
+
+func testIssue3644(t *testing.T, mode testMode) {
 	const numFoos = 5000
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.Header().Set("Connection", "close")
 		for range numFoos {
 			_, _ = w.Write(bytesOf("foo "))
@@ -1836,9 +1846,11 @@ func (r *neverEnding) Read(p []byte) int cant {
 
 // Issue 3595: the server answers without reading a body that does not end, and the
 // client gets the answer.
-func TestIssue3595(t *testing.T) {
+func TestIssue3595(t *testing.T) { run(t, testIssue3595) }
+
+func testIssue3595(t *testing.T, mode testMode) {
 	const deniedMsg = "sorry, denied."
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		Error(w, "sorry, denied.", StatusUnauthorized)
 	}))
 	defer cs.Free()
@@ -1852,10 +1864,14 @@ func TestIssue3595(t *testing.T) {
 	}
 }
 
-func TestTransportCloseResponseBody(t *testing.T) {
+func TestTransportCloseResponseBody(t *testing.T) { run(t, testTransportCloseResponseBody, http1Mode) }
+
+// (The handler asks for the response of HTTP/1, whose FlushError it calls: the test is
+// for that protocol.)
+func testTransportCloseResponseBody(t *testing.T, mode testMode) {
 	var failed uint32
 	writeFailed := &failed
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		for {
 			if _, err := w.Write(bytesOf("young\n")); err != nil {
 				free(err)
@@ -2043,10 +2059,12 @@ func TestTransportExpect100ContinueSent(t *testing.T) {
 
 // Issue 4677 and 12: the server says at the end of a request whose body breaks that
 // it has no end.
-func TestTransportClosesBodyOnError(t *testing.T) {
+func TestTransportClosesBodyOnError(t *testing.T) { run(t, testTransportClosesBodyOnError) }
+
+func testTransportClosesBodyOnError(t *testing.T, mode testMode) {
 	var got uint32 // 1: the handler read a whole body, 2: it got an error
 	read := &got
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		n := uint32(1)
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
 			free(err)
@@ -3275,7 +3293,7 @@ func TestTransportAltProtoCannotRewind(t *testing.T) {
 		resp.Free()
 		t.Fatal("no error")
 	}
-	if !err.HasRoute(Transport.RoundTrip->rewindBody.CannotRewind) {
+	if !err.HasRoute(Transport.RoundTrip->Transport.altRoundTrip->rewindBody.CannotRewind) {
 		t.Errorf("error = %v", err)
 	}
 }

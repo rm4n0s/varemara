@@ -1,0 +1,1099 @@
+// The test harness of the server: a serverTester serves one end of a net.Pipe with
+// Server.serveConn on a thread, and the test is the client on the other end. It is
+// what Go's server_test.go, connframes_test.go and netconn_test.go have, without
+// testing/synctest (a fake clock and a bubble of goroutines): the frames are read
+// with generous deadlines of the real clock, and a connection that is idle is
+// recognised by a PING that comes back after everything else (wantIdle).
+// The file is not Go's.
+
+package http2
+
+import (
+	"bytes"
+	"crypto/tls"
+	"fmt"
+	"io"
+	"internal/hpack"
+	"log"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+	"time"
+)
+
+// readTimeout is how long the client waits for a frame that has to come.
+const readTimeout = 20 * time.Second
+
+// testServerConfig is the ServerConfig of the tests: the fields are what net/http's
+// Server has, and what a test sets before the connection starts.
+type testServerConfig struct {
+	maxHeaderBytes        int
+	maxHeaderValueCount   int
+	connStates            *testConnStates
+	noKeepAlives          bool
+	writeTimeout          time.Duration
+	sendPingTimeout       time.Duration
+	errorLog              *log.Logger
+	readTimeout           time.Duration
+	h2                    Config
+	disableClientPriority bool
+	idleTimeout           time.Duration
+}
+
+// testConnStates records the calls of ConnState.
+type testConnStates struct {
+	mu     sync.Mutex
+	states [dynamic]ConnState
+}
+
+func (c *testConnStates) add(s ConnState) {
+	c.mu.Lock()
+	c.states = append(c.states, s)
+	c.mu.Unlock()
+}
+
+func (c *testConnStates) get() [dynamic]ConnState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([dynamic]ConnState, 0, len(c.states), context.temp)
+	for _, s := range c.states {
+		out = append(out, s)
+	}
+	return out
+}
+
+func (c *testServerConfig) MaxHeaderBytes() int      { return c.maxHeaderBytes }
+func (c *testServerConfig) MaxHeaderValueCount() int { return c.maxHeaderValueCount }
+func (c *testServerConfig) ConnState(_ net.Conn, s ConnState) {
+	if c.connStates != nil {
+		c.connStates.add(s)
+	}
+}
+func (c *testServerConfig) DoKeepAlives() bool             { return !c.noKeepAlives }
+func (c *testServerConfig) WriteTimeout() time.Duration    { return c.writeTimeout }
+func (c *testServerConfig) SendPingTimeout() time.Duration { return c.sendPingTimeout }
+func (c *testServerConfig) ErrorLog() *log.Logger          { return c.errorLog }
+func (c *testServerConfig) ReadTimeout() time.Duration     { return c.readTimeout }
+func (c *testServerConfig) HTTP2Config() Config            { return c.h2 }
+func (c *testServerConfig) DisableClientPriority() bool    { return c.disableClientPriority }
+func (c *testServerConfig) IdleTimeout() time.Duration     { return c.idleTimeout }
+
+// A handlerFunc is a Handler made of a function.
+type handlerFunc func(w *responseWriter, r *ServerRequest)
+
+func (f *handlerFunc) ServeHTTP(w *responseWriter, r *ServerRequest) { (*f)(w, r) }
+
+// A serverHandlerCall is a call to the server handler's ServeHTTP method that waits
+// for functions to run on the handler's thread, until exit.
+type serverHandlerCall struct {
+	w         *responseWriter
+	req       *ServerRequest
+	ch        *sync.Chan[func()]
+	closeOnce sync.Once
+}
+
+// do executes f in the handler's thread, and waits until it has run.
+func (call *serverHandlerCall) do(f func(*responseWriter, *ServerRequest)) {
+	donec := sync.NewChan[struct{}](1)
+	defer donec.Free()
+	dp := donec
+	w, r := call.w, call.req
+	call.ch.Send(func() {
+		f(w, r)
+		dp.Send(struct{}{})
+	})
+	donec.Recv()
+}
+
+// exit causes the handler to return.
+func (call *serverHandlerCall) exit() {
+	call.closeOnce.Do(func() {
+		call.ch.Close()
+	})
+}
+
+// An asyncWriter takes what the client writes without waiting for the server to read
+// it (Go's fake network has a buffer; a net.Pipe has none, and a server that has
+// stopped reading, after it found an error in a frame header, would block the test
+// in its write, where it would never read the GOAWAY): a thread writes it to the
+// connection, in order.
+type asyncWriter struct {
+	mu     sync.Mutex
+	cond   sync.Cond
+	buf    [dynamic]byte
+	closed bool
+	conn   net.Conn
+	th     *thread.Thread
+}
+
+func (w *asyncWriter) Write(p []byte) int {
+	w.mu.Lock()
+	w.buf = append(w.buf, p...)
+	w.cond.Signal()
+	w.mu.Unlock()
+	return len(p)
+}
+
+func (w *asyncWriter) run() {
+	chunk := make([dynamic]byte, 0, 4096)
+	defer free(chunk)
+	for {
+		w.mu.Lock()
+		for len(w.buf) == 0 && !w.closed {
+			w.cond.Wait()
+		}
+		if len(w.buf) == 0 {
+			w.mu.Unlock()
+			return
+		}
+		chunk = chunk[:0]
+		chunk = append(chunk, w.buf[:]...)
+		w.buf = w.buf[:0]
+		w.mu.Unlock()
+		if _, err := w.conn.Write(chunk[:]); err != nil {
+			return
+		}
+	}
+}
+
+// start makes the writer, which writes to conn.
+func newAsyncWriter(conn net.Conn) *asyncWriter {
+	w := new(asyncWriter)
+	w.cond.L = &w.mu
+	w.conn = conn
+	w.buf = make([dynamic]byte, 0, 4096)
+	wp := w
+	th, err := thread.Start(func() cant {
+		wp.run()
+	})
+	if err != nil {
+		panic("no thread for the client writes")
+	}
+	w.th = th
+	return w
+}
+
+// stop ends the thread (the connection is closed, which wakes a write) and frees.
+func (w *asyncWriter) stop() {
+	w.mu.Lock()
+	w.closed = true
+	w.cond.Signal()
+	w.mu.Unlock()
+	_ = w.th.Join()
+	free(w.buf)
+	free(w)
+}
+
+type serverTester struct {
+	cw *asyncWriter // the client's writes
+
+	t        *testing.T
+	cc       net.Conn // client conn
+	srv      net.Conn // server conn
+	cfg      *testServerConfig
+	h2server *Server
+	opts     ServeConnOpts
+	th       *thread.Thread
+	scc      *sync.Chan[*serverConn]
+	sc       *serverConn // good until the serving is over (over)
+	scMu     *sync.Chan[bool] // a lock: full when held
+	over     bool                 // the serving is over: sc is not to be used
+	overCh   *sync.Chan[struct{}] // closed when it is
+
+	// handler is what the server calls; handlerFn is its function (a pointer to a
+	// field of the tester: the interface holds it).
+	handlerFn    handlerFunc
+	special      specialHandler
+	wrotePreface bool
+
+	fr  *Framer // the client's, reads what the server writes
+	dec *hpack.Decoder
+
+	callsMu sync.Mutex
+	calls   [dynamic]*serverHandlerCall
+	done    [dynamic]*serverHandlerCall // the calls that nextHandlerCall gave out
+
+	// writing headers:
+	headerBuf bytes.Buffer
+	hpackEnc  *hpack.Encoder
+
+	// a TLS connection (newServerTesterTLS):
+	tlsOn      bool
+	tlsVersion uint16
+	tlsCipher  uint16
+	tlsConn    tlsPipeConn
+
+	closed  bool
+	ownsCfg bool // cfg is a block of the tester
+
+	// errs has what handlers found wrong: a thread that is not the test's cannot call
+	// the methods of the T. Close reports them.
+	errMu sync.Mutex
+	errs  [dynamic]string
+	quiet *log.Logger
+}
+
+// errorf notes that something is wrong, from any thread; Close reports it.
+func (st *serverTester) errorf(format string, args ...any) {
+	s := fmt.SprintfIn(context.allocator, format, args...)
+	st.errMu.Lock()
+	st.errs = append(st.errs, s)
+	st.errMu.Unlock()
+}
+
+// tlsOption makes the connection TLS: the state that the server sees is changed.
+type tlsOption func(s *tls.ConnectionState)
+
+// specialHandler is the handler of a tester that was given none: it records its
+// calls (nextHandlerCall), or, with reject, reports that it was called at all.
+type specialHandler struct {
+	st     *serverTester
+	reject bool
+}
+
+func (h *specialHandler) ServeHTTP(w *responseWriter, r *ServerRequest) {
+	if h.reject {
+		h.st.errorf("server request made it to handler; should've been rejected")
+		return
+	}
+	h.st.recordingHandler(w, r)
+}
+
+// newServerTester starts the server on one end of a pipe. cfg may be nil. handler may
+// be nil: the handler is then the one that records its calls, and waits for a test
+// to tell it what to do (nextHandlerCall). A handler that is a function lives in the
+// frame of the test: it must not be a function of a helper that has returned.
+func newServerTester(t *testing.T, handler func(w *responseWriter, r *ServerRequest), cfg *testServerConfig) *serverTester {
+	return startServerTester(t, handler, cfg, false)
+}
+
+// newServerTesterForError is a tester whose handler must not be called, and which
+// has greeted.
+func newServerTesterForError(t *testing.T) *serverTester {
+	st := startServerTester(t, nil, nil, true)
+	st.greet()
+	return st
+}
+
+// newServerTesterTLS is a tester whose connection is a TLS one of the version and the
+// cipher suite (the state that the server sees is changed; Go's tlsOption).
+func newServerTesterTLS(t *testing.T, version, cipher uint16) *serverTester {
+	return startServerTesterConn(t, nil, nil, false, true, version, cipher)
+}
+
+// newTLSServerTester is a tester whose connection is a TLS one (TLS 1.3): the
+// requests have the scheme https, as in Go's tests, which serve over TLS.
+func newTLSServerTester(t *testing.T, handler func(w *responseWriter, r *ServerRequest), cfg *testServerConfig) *serverTester {
+	return startServerTesterConn(t, handler, cfg, false, true, tls.VersionTLS13, tls.TLS_AES_128_GCM_SHA256)
+}
+
+func startServerTester(t *testing.T, handler func(w *responseWriter, r *ServerRequest), cfg *testServerConfig, reject bool) *serverTester {
+	return startServerTesterConn(t, handler, cfg, reject, false, 0, 0)
+}
+
+func startServerTesterConn(t *testing.T, handler func(w *responseWriter, r *ServerRequest), cfg *testServerConfig, reject, tlsOn bool, version, cipher uint16) *serverTester {
+	st := new(serverTester)
+	st.t = t
+	st.tlsOn = tlsOn
+	st.tlsVersion = version
+	st.tlsCipher = cipher
+	if cfg == nil {
+		cfg = new(testServerConfig)
+		st.ownsCfg = true
+	}
+	st.cfg = cfg
+	if cfg.errorLog == nil {
+		st.quiet = log.New(io.Discard, "", 0)
+		cfg.errorLog = st.quiet
+	}
+	st.h2server = new(Server)
+	st.cc, st.srv = net.Pipe()
+	st.tlsConn.Conn = st.srv
+	st.hpackEnc = hpack.NewEncoder(&st.headerBuf)
+	st.scc = sync.NewChan[*serverConn](1)
+	st.overCh = sync.NewChan[struct{}](0)
+	st.scMu = sync.NewChan[bool](1)
+	st.special.st = st
+	st.special.reject = reject
+	st.opts.BaseConfig = cfg
+	if handler == nil {
+		st.opts.Handler = &st.special
+	} else {
+		st.handlerFn = handler
+		st.opts.Handler = &st.handlerFn
+	}
+	stp := st
+	th, err := thread.Start(func() cant {
+		var c net.Conn = stp.srv
+		if stp.tlsOn {
+			c = &stp.tlsConn
+		}
+		stp.h2server.serveConn(c, &stp.opts, func(sc *serverConn) {
+			sc.hooks = stp
+			stp.scc.Send(sc)
+		})
+	})
+	if err != nil {
+		t.Fatalf("thread: %v", err.Route())
+	}
+	st.th = th
+	st.sc, _ = st.scc.Recv()
+	st.cw = newAsyncWriter(st.cc)
+	st.fr = NewFramer(st.cw, st.cc)
+	st.dec = hpack.NewDecoder(initialHeaderTableSize, nil)
+	return st
+}
+
+// beforeFree is the hook of the serving: from here the connection is not to be
+// touched by the tester.
+func (st *serverTester) beforeFree() {
+	st.scMu.Send(true)
+	st.over = true
+	st.overCh.Close()
+	st.scMu.Recv()
+}
+
+// overrideTLS replaces the state of a TLS connection that the server sees.
+func (st *serverTester) overrideTLS(s *tls.ConnectionState) {
+	if st.tlsOn {
+		s.Version = st.tlsVersion
+		s.CipherSuite = st.tlsCipher
+	}
+}
+
+// tlsPipeConn is the end of a pipe that has a TLS state (the server only looks at
+// the state, never at the bytes). The pipe is the tester's: Free does nothing.
+type tlsPipeConn struct {
+	Conn net.Conn
+}
+
+func (c *tlsPipeConn) Read(b []byte) (n int) cant {
+	n = try c.Conn.Read(b)
+	return n
+}
+
+func (c *tlsPipeConn) Write(b []byte) (n int) cant {
+	n = try c.Conn.Write(b)
+	return n
+}
+
+func (c *tlsPipeConn) Close() cant { try c.Conn.Close() }
+func (c *tlsPipeConn) Free()                                         {}
+func (c *tlsPipeConn) LocalAddr() net.Addr                           { return c.Conn.LocalAddr() }
+func (c *tlsPipeConn) RemoteAddr() net.Addr                          { return c.Conn.RemoteAddr() }
+func (c *tlsPipeConn) SetDeadline(t time.Time) cant { try c.Conn.SetDeadline(t) }
+func (c *tlsPipeConn) SetReadDeadline(t time.Time) cant { try c.Conn.SetReadDeadline(t) }
+func (c *tlsPipeConn) SetWriteDeadline(t time.Time) cant { try c.Conn.SetWriteDeadline(t) }
+
+func (c *tlsPipeConn) ConnectionState() tls.ConnectionState {
+	var s tls.ConnectionState
+	s.Version = tls.VersionTLS13
+	s.HandshakeComplete = true
+	s.NegotiatedProtocol = "h2"
+	s.CipherSuite = tls.TLS_AES_128_GCM_SHA256
+	return s
+}
+
+// recordingHandler is the handler of a tester that has none: it records the call and
+// runs what the test sends, until exit.
+func (st *serverTester) recordingHandler(w *responseWriter, r *ServerRequest) {
+	call := new(serverHandlerCall)
+	call.w = w
+	call.req = r
+	call.ch = sync.NewChan[func()](0)
+	st.callsMu.Lock()
+	st.calls = append(st.calls, call)
+	st.callsMu.Unlock()
+	for {
+		f, ok := call.ch.Recv()
+		if !ok {
+			break
+		}
+		f()
+	}
+	// The call is the tester's: Close frees it.
+}
+
+// nextHandlerCall waits for the handler to be called, and returns the call.
+func (st *serverTester) nextHandlerCall() *serverHandlerCall {
+	if !waitCondition(readTimeout, time.Millisecond, func() bool {
+		st.callsMu.Lock()
+		defer st.callsMu.Unlock()
+		return len(st.calls) > 0
+	}) {
+		st.t.Fatal("expected server handler call, got none")
+	}
+	st.callsMu.Lock()
+	defer st.callsMu.Unlock()
+	call := st.calls[0]
+	copy(st.calls[:], st.calls[1:])
+	st.calls = st.calls[:len(st.calls)-1]
+	st.done = append(st.done, call)
+	return call
+}
+
+func (st *serverTester) authority() string {
+	return "dummy.tld"
+}
+
+// Close ends the connection and the server, and frees what the tester has.
+func (st *serverTester) Close() {
+	if st.closed {
+		return
+	}
+	st.closed = true
+	st.callsMu.Lock()
+	for _, c := range st.calls {
+		c.exit()
+		st.done = append(st.done, c)
+	}
+	st.callsMu.Unlock()
+	for _, c := range st.done {
+		c.exit()
+	}
+	_ = st.cc.Close()
+	st.cw.stop()
+	_ = st.th.Join()
+	for _, c := range st.done {
+		c.ch.Free()
+		free(c)
+	}
+	free(st.done)
+	free(st.calls)
+	for _, e := range st.errs {
+		st.t.Errorf("%s", e)
+		strings.Free(e, context.allocator)
+	}
+	free(st.errs)
+	if st.quiet != nil {
+		free(st.quiet)
+	}
+	st.fr.Free()
+	st.dec.Free()
+	st.hpackEnc.Free()
+	st.headerBuf.Free()
+	st.scc.Free()
+	st.overCh.Free()
+	st.scMu.Free()
+	st.h2server.Free()
+	st.cc.Free()
+	st.srv.Free()
+	free(st.h2server)
+	if st.ownsCfg {
+		free(st.cfg)
+	}
+	free(st)
+}
+
+// streamState returns the state of the stream, and whether it exists, as the serve
+// loop sees them.
+func (st *serverTester) streamState(id uint32) (state streamState, exists bool) {
+	v := st.onServe(func(sc *serverConn) int64 {
+		if s, ok := sc.streams[id]; ok {
+			return int64(s.state) + 1
+		}
+		return 0
+	})
+	if v <= 0 {
+		return stateIdle, false
+	}
+	return streamState(v - 1), true
+}
+
+func (st *serverTester) streamExists(id uint32) bool {
+	_, ok := st.streamState(id)
+	return ok
+}
+
+// onServe runs f on the serve loop, and returns what it gives; -1 when the serve
+// loop is over. (The serving gives sc back when it is over: the lock keeps it from
+// that while the message is sent, and what is waited for is the tester's.)
+func (st *serverTester) onServe(f func(sc *serverConn) int64) int64 {
+	ch := sync.NewChan[int64](1)
+	defer ch.Free()
+	cp := ch
+	st.scMu.Send(true)
+	if st.over {
+		st.scMu.Recv()
+		return -1
+	}
+	st.sc.sendServeFunc(func(sc *serverConn) {
+		cp.Send(f(sc))
+	})
+	st.scMu.Recv()
+	var v int64
+	var gone struct{}
+	if sync.Select(ch.RecvCase(&v), st.overCh.RecvCase(&gone)) != 0 {
+		return -1
+	}
+	return v
+}
+
+func (st *serverTester) wantConnFlowControlConsumed(consumed int32) {
+	got := int32(st.connFlowControlConsumed())
+	if got != consumed {
+		st.t.Errorf("connection flow control consumed: %v, want %v", got, consumed)
+	}
+}
+
+// connFlowControlConsumed is what of the receive window of the connection the peer
+// has used and the server has not given back (Go's TestFlowControlConsumed).
+func (st *serverTester) connFlowControlConsumed() int64 {
+	initial := int64(configFromServer(st.cfg).MaxReceiveBufferPerConnection)
+	return st.onServe(func(sc *serverConn) int64 {
+		return initial - int64(sc.inflow.avail) - int64(sc.inflow.unsent)
+	})
+}
+
+// waitConnFlowControlConsumed waits until the server has taken consumed bytes of the
+// connection's window: what the client has written is read by the server, which
+// is what Go's tests wait for with synctest.Wait.
+func (st *serverTester) waitConnFlowControlConsumed(consumed int32) {
+	if !waitCondition(readTimeout, time.Millisecond, func() bool {
+		return st.connFlowControlConsumed() == int64(consumed)
+	}) {
+		st.t.Fatalf("the server did not take %d bytes of flow control", consumed)
+	}
+}
+
+// greet initiates the client's HTTP/2 connection into a state where
+// frames may be sent.
+func (st *serverTester) greet() {
+	st.greetAndCheckSettings(nil)
+}
+
+func (st *serverTester) greetAndCheckSettings(checkSetting func(s Setting)) {
+	st.writePreface()
+	st.writeSettings()
+	f := st.readFrame()
+	sf, ok := f.(*SettingsFrame)
+	if !ok {
+		st.t.Fatalf("got %v, want the settings of the server", f)
+	}
+	if checkSetting != nil {
+		for i := 0; i < sf.NumSettings(); i++ {
+			checkSetting(sf.Setting(i))
+		}
+	}
+	st.writeSettingsAck()
+
+	// The initial WINDOW_UPDATE and SETTINGS ACK can come in any order.
+	var gotSettingsAck bool
+	var gotWindowUpdate bool
+
+	for range 2 {
+		f := st.readFrame()
+		if f == nil {
+			st.t.Fatal("wanted a settings ACK and window update, got none")
+		}
+		switch f := f.(type) {
+		case *SettingsFrame:
+			if !f.Header().Flags.Has(FlagSettingsAck) {
+				st.t.Fatal("Settings Frame didn't have ACK set")
+			}
+			gotSettingsAck = true
+
+		case *WindowUpdateFrame:
+			if f.FrameHeader.StreamID != 0 {
+				st.t.Fatalf("WindowUpdate StreamID = %d; want 0", f.FrameHeader.StreamID)
+			}
+			gotWindowUpdate = true
+
+		default:
+			st.t.Fatalf("Wanting a settings ACK or window update, received a %v", f.Header().Type.String(context.temp))
+		}
+	}
+
+	if !gotSettingsAck {
+		st.t.Fatalf("Didn't get a settings ACK")
+	}
+	if !gotWindowUpdate {
+		st.t.Fatalf("Didn't get a window update")
+	}
+}
+
+func (st *serverTester) writePreface() {
+	if st.wrotePreface {
+		return
+	}
+	st.wrotePreface = true
+	n, err := st.cc.Write(strings.Bytes(ClientPreface, context.temp))
+	if err != nil {
+		st.t.Fatalf("Error writing client preface: %v", err.Route())
+	}
+	if n != len(ClientPreface) {
+		st.t.Fatalf("Writing client preface, wrote %d bytes; want %d", n, len(ClientPreface))
+	}
+}
+
+func (st *serverTester) encodeHeaderField(k, v string) {
+	err := st.hpackEnc.WriteField(hpack.HeaderField{Name: k, Value: v})
+	if err != nil {
+		st.t.Fatalf("HPACK encoding error for %q/%q: %v", k, v, err.Route())
+	}
+}
+
+// encodeHeaderRaw is the magic-free version of encodeHeader.
+// It takes 0 or more (k, v) pairs and encodes them.
+func (st *serverTester) encodeHeaderRaw(headers ...string) []byte {
+	if len(headers)%2 == 1 {
+		panic("odd number of kv args")
+	}
+	st.headerBuf.Reset()
+	for len(headers) > 0 {
+		k, v := headers[0], headers[1]
+		st.encodeHeaderField(k, v)
+		headers = headers[2:]
+	}
+	return st.headerBuf.Bytes()
+}
+
+// encodeHeader encodes headers and returns their HPACK bytes. headers
+// must contain an even number of key/value pairs. There may be
+// multiple pairs for keys (e.g. "cookie").  The :method, :path, and
+// :scheme headers default to GET, / and https. The :authority header
+// defaults to dummy.tld.
+func (st *serverTester) encodeHeader(headers ...string) []byte {
+	if len(headers)%2 == 1 {
+		panic("odd number of kv args")
+	}
+
+	st.headerBuf.Reset()
+	defaultAuthority := st.authority()
+
+	// The keys in the order of their first appearance, and the values of each.
+	keys := make([dynamic]string, 0, 8, context.temp)
+	vals := make([dynamic][dynamic]string, 0, 8, context.temp)
+	for _, k := range [...]string{":method", ":scheme", ":authority", ":path"} {
+		keys = append(keys, k)
+		vals = append(vals, make([dynamic]string, 0, 1, context.temp))
+	}
+	vals[0] = append(vals[0], "GET")
+	vals[1] = append(vals[1], "https")
+	vals[2] = append(vals[2], defaultAuthority)
+	vals[3] = append(vals[3], "/")
+	pseudoCount := make([dynamic]int, 4, context.temp)
+	for len(headers) > 0 {
+		k, v := headers[0], headers[1]
+		headers = headers[2:]
+		idx := -1
+		for i, kk := range keys {
+			if kk == k {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			keys = append(keys, k)
+			vals = append(vals, make([dynamic]string, 0, 1, context.temp))
+			pseudoCount = append(pseudoCount, 0)
+			idx = len(keys) - 1
+		}
+		if strings.HasPrefix(k, ":") {
+			pseudoCount[idx]++
+			if pseudoCount[idx] == 1 {
+				vals[idx] = vals[idx][:0]
+				vals[idx] = append(vals[idx], v)
+			} else {
+				// Allows testing of invalid headers w/ dup pseudo fields.
+				vals[idx] = append(vals[idx], v)
+			}
+		} else {
+			vals[idx] = append(vals[idx], v)
+		}
+	}
+	for i, k := range keys {
+		for _, v := range vals[i] {
+			st.encodeHeaderField(k, v)
+		}
+	}
+	return st.headerBuf.Bytes()
+}
+
+// bodylessReq1 writes a HEADERS frames with StreamID 1 and EndStream and EndHeaders set.
+func (st *serverTester) bodylessReq1(headers ...string) {
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1, // clients send odd numbers
+		BlockFragment: st.encodeHeader(headers...),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+}
+
+// --- the client side of the connection (Go's connframes_test.go) ---
+
+// readFrame reads the next frame. It returns nil if the conn is closed, and fails
+// the test when no frame comes. The frame is good until the next call.
+func (st *serverTester) readFrame() Frame {
+	_ = st.cc.SetReadDeadline(time.Now().Add(readTimeout))
+	fr, err := st.fr.ReadFrame()
+	if err != nil {
+		switch err.Tag.Name {
+		case "EOF", "Closed", "Reset", "UnexpectedEOF":
+			return nil
+		}
+		st.t.Fatalf("ReadFrame: %v", err.Route())
+	}
+	return fr
+}
+
+// readFrameIdle reads the next frame, like readFrame, but a frame that does not come
+// within idle is not an error: it gives nil (the stand-in of Go's tests for a quiet
+// bubble). A connection that has no data waiting stops cleanly at a frame boundary.
+func (st *serverTester) readFrameIdle(idle time.Duration) Frame {
+	_ = st.cc.SetReadDeadline(time.Now().Add(idle))
+	fr, err := st.fr.ReadFrame()
+	if err != nil {
+		switch err.Tag.Name {
+		case "EOF", "Closed", "Reset", "UnexpectedEOF", "Timeout":
+			return nil
+		}
+		st.t.Fatalf("ReadFrame: %v", err.Route())
+	}
+	return fr
+}
+
+// wantFrameType reads the next frame.
+// It produces an error if the frame type is not the expected value.
+func (st *serverTester) wantFrameType(want FrameType) {
+	fr := st.readFrame()
+	if fr == nil {
+		st.t.Fatalf("got no frame, want frame %v", want.String(context.temp))
+	}
+	if got := fr.Header().Type; got != want {
+		st.t.Fatalf("got frame %v, want %v", got.String(context.temp), want.String(context.temp))
+	}
+}
+
+// A wantHeader is what wantHeaders expects: the header field pairs that it checks, as
+// k, v, k, v, ...; all the values of one name must be there in order.
+type wantHeader struct {
+	streamID  uint32
+	endStream bool
+	header    []string
+}
+
+// readHeaders reads a HEADERS frame and its CONTINUATION frames, decodes them and
+// returns the pairs (without the date); the frame's flags are the other results.
+func (st *serverTester) readHeaders() (streamID uint32, endStream bool, pairs [dynamic]string) {
+	f := st.readFrame()
+	if f == nil {
+		st.t.Fatalf("got no frame, want HEADERS")
+	}
+	hf, ok := f.(*HeadersFrame)
+	if !ok {
+		st.t.Fatalf("got frame %v, want HEADERS", f.Header().Type.String(context.temp))
+	}
+	streamID = hf.StreamID
+	endStream = hf.StreamEnded()
+	pairs = make([dynamic]string, 0, 16, context.temp)
+	pp := &pairs
+	st.dec.SetEmitFunc(func(f hpack.HeaderField) {
+		*pp = append(*pp, strings.Clone(f.Name, context.temp), strings.Clone(f.Value, context.temp))
+	})
+	defer st.dec.SetEmitFunc(nil)
+	if _, err := st.dec.Write(hf.HeaderBlockFragment()); err != nil {
+		st.t.Fatalf("decoding HEADERS frame: %v", err.Route())
+	}
+	headersEnded := hf.HeadersEnded()
+	for !headersEnded {
+		f := st.readFrame()
+		cf, ok := f.(*ContinuationFrame)
+		if !ok {
+			st.t.Fatalf("got %v, want CONTINUATION", f)
+		}
+		if _, err := st.dec.Write(cf.HeaderBlockFragment()); err != nil {
+			st.t.Fatalf("decoding CONTINUATION frame: %v", err.Route())
+		}
+		headersEnded = cf.HeadersEnded()
+	}
+	if err := st.dec.Close(); err != nil {
+		st.t.Fatalf("hpack decoding error: %v", err.Route())
+	}
+	return streamID, endStream, pairs
+}
+
+// values returns the values of the name in pairs.
+func pairValues(pairs [dynamic]string, name string) [dynamic]string {
+	out := make([dynamic]string, 0, 2, context.temp)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if pairs[i] == name {
+			out = append(out, pairs[i+1])
+		}
+	}
+	return out
+}
+
+func pairGet(pairs [dynamic]string, name string) string {
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if pairs[i] == name {
+			return pairs[i+1]
+		}
+	}
+	return ""
+}
+
+// wantHeaders reads a HEADERS frame and potential CONTINUATION frames,
+// and asserts that they contain the expected headers.
+func (st *serverTester) wantHeaders(want wantHeader) {
+	streamID, endStream, pairs := st.readHeaders()
+	if streamID != want.streamID {
+		st.t.Fatalf("got stream ID %v, want %v", streamID, want.streamID)
+	}
+	if endStream != want.endStream {
+		st.t.Fatalf("got stream ended %v, want %v", endStream, want.endStream)
+	}
+	for i := 0; i+1 < len(want.header); i += 2 {
+		k := want.header[i]
+		first := true
+		for j := 0; j < i; j += 2 {
+			if want.header[j] == k {
+				first = false
+			}
+		}
+		if !first {
+			continue
+		}
+		var wantVals [dynamic]string = make([dynamic]string, 0, 2, context.temp)
+		for j := i; j+1 < len(want.header); j += 2 {
+			if want.header[j] == k {
+				wantVals = append(wantVals, want.header[j+1])
+			}
+		}
+		gotVals := pairValues(pairs, k)
+		same := len(gotVals) == len(wantVals)
+		if same {
+			for j := range gotVals {
+				if gotVals[j] != wantVals[j] {
+					same = false
+				}
+			}
+		}
+		if !same {
+			st.t.Fatalf("got header %q = %q; want %q", k, gotVals[:], wantVals[:])
+		}
+	}
+}
+
+type wantData struct {
+	streamID  uint32
+	endStream bool
+	size      int
+	data      []byte
+	multiple  bool // data may be spread across multiple DATA frames
+}
+
+func (st *serverTester) wantData(want wantData) {
+	gotSize := 0
+	gotEndStream := false
+	if want.data != nil {
+		want.size = len(want.data)
+	}
+	var gotData [dynamic]byte
+	defer free(gotData)
+	for {
+		fr := st.readFrame()
+		if fr == nil {
+			break
+		}
+		data, ok := fr.(*DataFrame)
+		if !ok {
+			st.t.Fatalf("got frame %v, want DataFrame", fr.Header().String(context.temp))
+		}
+		if want.data != nil {
+			gotData = append(gotData, data.Data()...)
+		}
+		gotSize += len(data.Data())
+		if data.StreamEnded() {
+			gotEndStream = true
+			break
+		}
+		if !want.endStream && gotSize >= want.size {
+			break
+		}
+		if !want.multiple {
+			break
+		}
+	}
+	if gotSize != want.size {
+		st.t.Fatalf("got %v bytes of DATA frames, want %v", gotSize, want.size)
+	}
+	if gotEndStream != want.endStream {
+		st.t.Fatalf("after %v bytes of DATA frames, got END_STREAM=%v; want %v", gotSize, gotEndStream, want.endStream)
+	}
+	if want.data != nil && !bytes.Equal(gotData[:], want.data) {
+		st.t.Fatalf("got data %q, want %q", gotData[:], want.data)
+	}
+}
+
+func (st *serverTester) wantRSTStream(streamID uint32, code ErrCode) {
+	f := st.readFrame()
+	fr, ok := f.(*RSTStreamFrame)
+	if !ok {
+		st.t.Fatalf("got %v, want RST_STREAM", f)
+	}
+	if fr.StreamID != streamID || fr.ErrCode != code {
+		st.t.Fatalf("got %v, want RST_STREAM StreamID=%v, code=%v", summarizeFrame(fr, context.temp), streamID, code.String(context.temp))
+	}
+}
+
+func (st *serverTester) wantSettings(want map[SettingID]uint32) {
+	f := st.readFrame()
+	fr, ok := f.(*SettingsFrame)
+	if !ok {
+		st.t.Fatalf("got %v, want SETTINGS", f)
+	}
+	if fr.Header().Flags.Has(FlagSettingsAck) {
+		st.t.Errorf("got SETTINGS frame with ACK set, want no ACK")
+	}
+	for wantID, wantVal := range want {
+		gotVal, ok := fr.Value(wantID)
+		if !ok {
+			st.t.Errorf("SETTINGS: %v is not set, want %v", wantID.String(context.temp), wantVal)
+		} else if gotVal != wantVal {
+			st.t.Errorf("SETTINGS: %v is %v, want %v", wantID.String(context.temp), gotVal, wantVal)
+		}
+	}
+}
+
+func (st *serverTester) wantSettingsAck() {
+	f := st.readFrame()
+	fr, ok := f.(*SettingsFrame)
+	if !ok {
+		st.t.Fatalf("got %v, want SETTINGS", f)
+	}
+	if !fr.Header().Flags.Has(FlagSettingsAck) {
+		st.t.Fatal("Settings Frame didn't have ACK set")
+	}
+}
+
+func (st *serverTester) wantGoAway(maxStreamID uint32, code ErrCode) {
+	f := st.readFrame()
+	fr, ok := f.(*GoAwayFrame)
+	if !ok {
+		st.t.Fatalf("got %v, want GOAWAY", f)
+	}
+	if fr.LastStreamID != maxStreamID || fr.ErrCode != code {
+		st.t.Fatalf("got %v, want GOAWAY LastStreamID=%v, code=%v", summarizeFrame(fr, context.temp), maxStreamID, code.String(context.temp))
+	}
+}
+
+func (st *serverTester) wantWindowUpdate(streamID, incr uint32) {
+	f := st.readFrame()
+	wu, ok := f.(*WindowUpdateFrame)
+	if !ok {
+		st.t.Fatalf("got %v, want WINDOW_UPDATE", f)
+	}
+	if wu.FrameHeader.StreamID != streamID {
+		st.t.Fatalf("WindowUpdate StreamID = %d; want %d", wu.FrameHeader.StreamID, streamID)
+	}
+	if wu.Increment != incr {
+		st.t.Fatalf("WindowUpdate increment = %d; want %d", wu.Increment, incr)
+	}
+}
+
+// wantClosed reads until the connection is closed, and fails when a frame comes
+// before. (The server hangs up after a GOAWAY once goAwayTimeout has passed.)
+func (st *serverTester) wantClosed() {
+	_ = st.cc.SetReadDeadline(time.Now().Add(readTimeout))
+	fr, err := st.fr.ReadFrame()
+	if err == nil {
+		st.t.Fatalf("got unexpected frame (want closed connection): %v", summarizeFrame(fr, context.temp))
+	}
+	if err.Tag.Name == "Timeout" {
+		st.t.Fatalf("connection is not closed; want it to be")
+	}
+}
+
+// pingTag is the data of the PING that wantIdle sends.
+var pingTag = [8]byte{'w', 'a', 'n', 't', 'I', 'd', 'l', 'e'}
+
+// wantIdle fails when the server writes a frame: it sends a PING, and the next
+// frame must be its answer, which comes after what the server had to write
+// before (a PING answer is a control frame, which goes before DATA frames of
+// the streams).
+func (st *serverTester) wantIdle() {
+	st.writePing(false, pingTag)
+	f := st.readFrame()
+	pf, ok := f.(*PingFrame)
+	if !ok || !pf.IsAck() || pf.Data != pingTag {
+		if f == nil {
+			st.t.Fatalf("got no frame (want idle connection)")
+		}
+		st.t.Fatalf("got unexpected frame (want idle connection): %v", summarizeFrame(f, context.temp))
+	}
+}
+
+func (st *serverTester) writeSettings(settings ...Setting) {
+	if err := st.fr.WriteSettings(settings...); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writeSettingsAck() {
+	if err := st.fr.WriteSettingsAck(); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writeData(streamID uint32, endStream bool, data []byte) {
+	if err := st.fr.WriteData(streamID, endStream, data); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writeDataPadded(streamID uint32, endStream bool, data, pad []byte) {
+	if err := st.fr.WriteDataPadded(streamID, endStream, data, pad); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writeHeaders(p HeadersFrameParam) {
+	if err := st.fr.WriteHeaders(p); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writeContinuation(streamID uint32, endHeaders bool, headerBlockFragment []byte) {
+	if err := st.fr.WriteContinuation(streamID, endHeaders, headerBlockFragment); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writePriority(id uint32, p PriorityParam) {
+	if err := st.fr.WritePriority(id, p); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writePriorityUpdate(id uint32, p string) {
+	if err := st.fr.WritePriorityUpdate(id, p); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writeRSTStream(streamID uint32, code ErrCode) {
+	if err := st.fr.WriteRSTStream(streamID, code); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writePing(ack bool, data [8]byte) {
+	if err := st.fr.WritePing(ack, data); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writeGoAway(maxStreamID uint32, code ErrCode, debugData []byte) {
+	if err := st.fr.WriteGoAway(maxStreamID, code, debugData); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}
+
+func (st *serverTester) writeWindowUpdate(streamID, incr uint32) {
+	if err := st.fr.WriteWindowUpdate(streamID, incr); err != nil {
+		st.t.Fatal(err.Route())
+	}
+}

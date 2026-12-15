@@ -1,0 +1,611 @@
+// The tests of Go's net/http/internal/http2 transport_test.go that need net/http:
+// http.Client, http.Transport and a server over TLS. Part 3 of this step left them to the
+// glue. The tests that wait for a time use the real clock with short times. The file is
+// not Go's.
+
+package http
+
+import (
+	"bufio"
+	"bytes"
+	"cancel"
+	"fmt"
+	"io"
+	"mem"
+	"net"
+	"crypto/tls"
+	"net/http/httptrace"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// A countDial counts the connections that a Transport makes and closes.
+type countDial struct {
+	opened, closed int32 // atomic
+}
+
+type countedConn2 struct {
+	net.Conn
+	d     *countDial
+	shut  uint32
+	alloc mem.Allocator
+}
+
+func (d *countDial) dial(network, addr string, a mem.Allocator) net.Conn cant {
+	c := try net.Dial(network, addr, a)
+	cc := new(countedConn2, a)
+	*cc = countedConn2{Conn: c, d: d, alloc: a}
+	atomic.AddInt32(&d.opened, 1)
+	return cc
+}
+
+func (c *countedConn2) Close() cant {
+	if atomic.CompareAndSwapUint32(&c.shut, 0, 1) {
+		atomic.AddInt32(&c.d.closed, 1)
+	}
+	try c.Conn.Close()
+}
+
+func (c *countedConn2) Free() {
+	c.Conn.Free()
+	free(c, c.alloc)
+}
+
+// TestTransportReusesConns of Go: a connection is used again, unless the request or
+// the connection says Close.
+func TestH2TransportReusesConns(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		mod      func(*Request)
+		wantSame bool
+	}{
+		{"ReuseConn", func(*Request) {}, true},
+		{"RequestClose", func(r *Request) { r.Close = true }, false},
+		{"ConnClose", func(r *Request) { r.Header.Set("Connection", "close") }, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var addrs [2]string
+			n := 0
+			cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+				mu.Lock()
+				if n < 2 {
+					addrs[n] = strings.Clone(r.RemoteAddr, mem.Heap())
+				}
+				n++
+				mu.Unlock()
+			}))
+			defer cs.Free()
+			for range 2 {
+				req := newTestRequest(t, "GET", cs.url, nil)
+				tt.mod(req)
+				res, err := cs.c.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = text(t, res)
+				req.Free()
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if got := addrs[0] == addrs[1]; got != tt.wantSame {
+				t.Errorf("same connection = %v, want %v (%s, %s)", got, tt.wantSame, addrs[0], addrs[1])
+			}
+			strings.Free(addrs[0], mem.Heap())
+			strings.Free(addrs[1], mem.Heap())
+		})
+	}
+}
+
+// TestTransportPath of Go: the path and the query come through.
+func TestH2TransportPath(t *testing.T) {
+	var mu sync.Mutex
+	path, query := "", ""
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		mu.Lock()
+		path = strings.Clone(r.URL.Path, mem.Heap())
+		query = strings.Clone(r.URL.RawQuery, mem.Heap())
+		mu.Unlock()
+	}))
+	defer cs.Free()
+	req := newTestRequest(t, "POST", strings.Concat(context.temp, cs.url, "/testpath?q=1"), nil)
+	defer req.Free()
+	res, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = text(t, res)
+	mu.Lock()
+	defer mu.Unlock()
+	if path != "/testpath" || query != "q=1" {
+		t.Errorf("path %q, query %q", path, query)
+	}
+	strings.Free(path, mem.Heap())
+	strings.Free(query, mem.Heap())
+}
+
+// A reader that hides the type of what it reads, so that the length is not known.
+type justReader struct{ r io.Reader }
+
+func (j *justReader) Read(p []byte) int cant { return try j.r.Read(p) }
+
+// TestTransportBody of Go: bodies of the sizes around the frame and window limits, with
+// and without a known length, arrive as they were sent.
+func TestH2TransportBody(t *testing.T) {
+	type seen struct {
+		body   string
+		length int64
+	}
+	var mu sync.Mutex
+	var got seen
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		b, _ := io.ReadAll(r.Body, mem.Heap())
+		mu.Lock()
+		got = seen{strings.FromBytes(b, mem.Heap()), r.ContentLength}
+		mu.Unlock()
+		free(b, mem.Heap())
+	}))
+	defer cs.Free()
+	for i, tt := range []struct {
+		size         int
+		noContentLen bool
+	}{
+		{12, false}, {12, true}, {1 << 20, true}, {1 << 20, false},
+		{16<<10 - 1, false}, {16 << 10, false}, {16<<10 + 1, false},
+		{512<<10 - 1, false}, {512 << 10, false}, {512<<10 + 1, false},
+		{1<<20 - 1, false}, {1 << 20, false}, {1<<20 + 2, false},
+	} {
+		want := make([]byte, tt.size)
+		fillBody(want, i)
+		var body io.Reader
+		reader := bytes.NewReader(want)
+		body = &reader
+		if tt.noContentLen {
+			body = &justReader{&reader}
+		}
+		req, err := NewRequest("POST", cs.url, body)
+		if err != nil {
+			t.Fatalf("#%d: %v", i, err)
+		}
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatalf("#%d: %v", i, err)
+		}
+		_ = text(t, res)
+		mu.Lock()
+		if got.body != strings.FromBytes(want, context.temp) {
+			t.Errorf("#%d: the body of %d bytes differs (%d arrived)", i, tt.size, len(got.body))
+		}
+		wantLen := int64(tt.size)
+		if tt.noContentLen {
+			wantLen = -1
+		}
+		if got.length != wantLen {
+			t.Errorf("#%d: ContentLength %d, want %d", i, got.length, wantLen)
+		}
+		strings.Free(got.body, mem.Heap())
+		mu.Unlock()
+		req.Free()
+		free(want)
+	}
+}
+
+// TestTransportFullDuplex of Go: the handler answers while it reads the request.
+func TestH2TransportFullDuplex(t *testing.T) {
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.WriteHeader(200)
+		w.(Flusher).Flush()
+		sc := bufio.NewScanner(r.Body)
+		defer sc.Free()
+		for sc.Scan() {
+			_, _ = io.WriteString(w, strings.Concat(context.temp, strings.ToUpper(sc.Text(), context.temp), "\n"))
+			w.(Flusher).Flush()
+		}
+		_, _ = fmt.Fprintf(w, "bye.\n")
+	}))
+	defer cs.Free()
+	pr, pw := io.Pipe()
+	defer pw.Free()
+	req := newTestRequest(t, "PUT", cs.url, pr)
+	req.ContentLength = -1
+	defer req.Free()
+	res, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if res.StatusCode != 200 {
+		t.Fatalf("StatusCode = %v; want %v", res.StatusCode, 200)
+	}
+	bs := bufio.NewScanner(res.Body)
+	defer bs.Free()
+	want := func(v string) {
+		if !bs.Scan() || bs.Text() != v {
+			t.Fatalf("wanted to read %q, got %q", v, bs.Text())
+		}
+	}
+	write := func(v string) {
+		if _, err := io.WriteString(pw, v); err != nil {
+			t.Fatalf("pipe write: %v", err)
+		}
+	}
+	write("foo\n")
+	want("FOO")
+	write("bar\n")
+	want("BAR")
+	pw.Close()
+	want("bye.")
+}
+
+// TestTransportDisableKeepAlives of Go: the connection is closed after the request.
+func TestH2TransportDisableKeepAlives(t *testing.T) {
+	var d countDial
+	cs := prepareServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) { _, _ = io.WriteString(w, "hi") }))
+	cs.tr.DisableKeepAlives = true
+	cs.tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant { return try d.dial(network, addr, a) }
+	cs.startMode()
+	defer cs.Free()
+	if got := cs.get("/"); got != "hi" {
+		t.Errorf("body %q", got)
+	}
+	waitUntil(t, "the connection is closed", func() bool { return atomic.LoadInt32(&d.closed) == 1 })
+}
+
+// TestTransportRequestsLowServerLimit of Go: with a limit of one stream, requests one
+// after the other use one connection.
+func TestH2TransportRequestsLowServerLimit(t *testing.T) {
+	var d countDial
+	cs := prepareServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	cs.srv.HTTP2 = &HTTP2Config{MaxConcurrentStreams: 1}
+	cs.tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant { return try d.dial(network, addr, a) }
+	cs.startMode()
+	defer cs.Free()
+	for range 3 {
+		res, err := cs.c.Get(cs.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != 200 {
+			t.Errorf("StatusCode = %v; want 200", res.StatusCode)
+		}
+		res.Free()
+	}
+	if n := atomic.LoadInt32(&d.opened); n != 1 {
+		t.Errorf("created %d connections for 3 requests, want 1", n)
+	}
+}
+
+// TestIdleConnTimeout of Go: a connection that has been idle for longer than the
+// timeout is closed, and the next request makes another.
+func TestH2IdleConnTimeout(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		timeout     time.Duration
+		wait        time.Duration
+		wantNewConn bool
+	}{
+		{"NoExpiry", 20 * time.Second, 50 * time.Millisecond, false},
+		{"TimeoutExpires", 100 * time.Millisecond, 600 * time.Millisecond, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cs := newCounting(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {}), func(cs *clientServer) {
+				cs.tr.IdleConnTimeout = tt.timeout
+			})
+			defer cs.Free()
+			for range 3 {
+				res, err := cs.c.Get(cs.url)
+				if err != nil {
+					t.Fatal(err)
+				}
+				res.Free()
+				time.Sleep(tt.wait)
+			}
+			n := cs.connections()
+			if (n > 1) != tt.wantNewConn {
+				t.Errorf("%d connections, wantNewConn = %v", n, tt.wantNewConn)
+			}
+		})
+	}
+}
+
+// TestTransportNoRaceOnRequestObjectAfterRequestComplete of Go.
+func TestH2TransportNoRaceOnRequestObjectAfterRequestComplete(t *testing.T) {
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, "body")
+	}))
+	defer cs.Free()
+	req := newTestRequest(t, "GET", cs.url, nil)
+	resp, err := cs.tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("error reading response body: %v", err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatalf("error closing response body: %v", err)
+	}
+	// This access of req.Header should not race with code in the transport.
+	req.Header = Header{}
+	resp.Free()
+	req.Free()
+}
+
+// An infiniteReader never ends.
+type infiniteReader struct{}
+
+func (infiniteReader) Read(p []byte) int cant {
+	for i := range p {
+		p[i] = 'x'
+	}
+	return len(p)
+}
+
+// TestTransportResponseAndResetWithoutConsumingBodyRace of Go: the server answers and
+// does not read the body that never ends.
+func TestH2TransportResponseWithoutConsumingBody(t *testing.T) {
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) { w.WriteHeader(StatusOK) }))
+	defer cs.Free()
+	var r infiniteReader
+	req := newTestRequest(t, "PUT", cs.url, &r)
+	defer req.Free()
+	res, err := cs.tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != StatusOK {
+		t.Fatalf("Response code = %v; want %v", res.StatusCode, StatusOK)
+	}
+	res.Free()
+}
+
+// TestTransportFrameBufferReuse of Go: big headers, bodies and trailers, from many
+// threads at once, arrive as they were sent.
+func TestH2TransportFrameBufferReuse(t *testing.T) {
+	filler := make([]byte, 2048)
+	fillBody(filler, 7)
+	for i := range filler {
+		filler[i] = "0123456789abcdef"[filler[i]&15] // the text of hex
+	}
+	text := strings.FromBytes(filler, mem.Heap())
+	defer strings.Free(text, mem.Heap())
+	var bad problems
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if got := r.Header.Get("Big"); got != text {
+			bad.add("the header differs")
+		}
+		b, err := io.ReadAll(r.Body, context.temp)
+		if err != nil || strings.FromBytes(b, context.temp) != text {
+			bad.add("the body differs")
+		}
+		if got := r.Trailer.Get("Big"); got != text {
+			bad.add("the trailer differs")
+		}
+	}))
+	defer cs.Free()
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			body := strings.NewReader(text)
+			req, err := NewRequest("POST", cs.url, &body)
+			if err != nil {
+				bad.add("NewRequest")
+				return
+			}
+			req.Header.Set("Big", text)
+			req.Trailer = make(Header)
+			defer req.Trailer.Free()
+			req.Trailer.Set("Big", text)
+			res, err := cs.tr.RoundTrip(req)
+			if err != nil {
+				bad.add(routeText(err))
+				free(err)
+			} else {
+				if res.StatusCode != 200 {
+					bad.add("the status")
+				}
+				res.Free()
+			}
+			req.Free()
+		})
+	}
+	wg.Wait()
+	bad.check(t)
+	free(filler)
+}
+
+// TestTransportConnectRequest of Go: a CONNECT request has the authority of the URL, or
+// the Host that the request names.
+func TestH2TransportConnectRequest(t *testing.T) {
+	type seen struct{ method, host, urlHost string }
+	var mu sync.Mutex
+	var got seen
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		mu.Lock()
+		got = seen{strings.Clone(r.Method, mem.Heap()), strings.Clone(r.Host, mem.Heap()), strings.Clone(r.URL.Host, mem.Heap())}
+		mu.Unlock()
+	}))
+	defer cs.Free()
+	for i, tt := range []struct{ host, want string }{{"", cs.addr}, {"example.com:123", "example.com:123"}} {
+		u, _ := url.Parse(cs.url)
+		req := Request{Method: "CONNECT", Header: Header{}, URL: u, Host: tt.host}
+		defer u.Free()
+		res, err := cs.c.Do(&req)
+		if err != nil {
+			t.Errorf("%d. RoundTrip = %v", i, err)
+			continue
+		}
+		res.Free()
+		mu.Lock()
+		if got.method != "CONNECT" || got.host != tt.want || got.urlHost != tt.want {
+			t.Errorf("%d: method %q, Host %q, URL.Host %q; want CONNECT, %q", i, got.method, got.host, got.urlHost, tt.want)
+		}
+		strings.Free(got.method, mem.Heap())
+		strings.Free(got.host, mem.Heap())
+		strings.Free(got.urlHost, mem.Heap())
+		mu.Unlock()
+	}
+}
+
+// A breakableConn fails every Write once broken is set.
+type breakableConn struct {
+	net.Conn
+	broken *uint32 // atomic
+	alloc  mem.Allocator
+}
+
+func (c *breakableConn) Write(p []byte) int cant Broken {
+	if atomic.LoadUint32(c.broken) != 0 {
+		fail Broken("some write error")
+	}
+	return try c.Conn.Write(p)
+}
+
+func (c *breakableConn) Free() {
+	c.Conn.Free()
+	free(c, c.alloc)
+}
+
+// TestDontCacheBrokenHTTP2Conn of Go (issue 34978): a connection that breaks after
+// the TLS handshake, before the HTTP/2 handshake, is not kept in the pool: the
+// requests that follow dial again. The break is set by the hook TLSHandshakeDone.
+func TestDontCacheBrokenHTTP2Conn(t *testing.T) {
+	var broken, dials, gotConns uint32
+	cs := prepareServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	cs.tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		atomic.AddUint32(&dials, 1)
+		c := try net.Dial(network, addr, a)
+		bc := new(breakableConn, a)
+		*bc = breakableConn{Conn: c, broken: &broken, alloc: a}
+		return bc
+	}
+	cs.startMode()
+	defer cs.Free()
+	const numReqs = 5
+	for i := 1; i <= numReqs; i++ {
+		atomic.StoreUint32(&broken, 0)
+		// A few failures in a row, then a success.
+		doBreak := i != numReqs
+		brokenp, gotp := &broken, &gotConns // a closure has copies of the variables
+		trace := new(httptrace.ClientTrace, mem.Heap())
+		trace.GotConn = clone(func(info httptrace.GotConnInfo) { atomic.AddUint32(gotp, 1) })
+		trace.TLSHandshakeDone = clone(func(state tls.ConnectionState, err error) {
+			if doBreak {
+				atomic.StoreUint32(brokenp, 1)
+			}
+		})
+		req := newTestRequest(t, "GET", cs.url, nil)
+		req.Trace = trace
+		res, err := cs.c.Do(req)
+		if doBreak != (err != nil) {
+			t.Errorf("for iteration %d, doBreak=%v; unexpected error %v", i, doBreak, err)
+		}
+		if err == nil {
+			res.Free()
+		} else {
+			free(err)
+		}
+		req.Free()
+		free(trace.GotConn)
+		free(trace.TLSHandshakeDone)
+		free(trace, mem.Heap())
+	}
+	if got := atomic.LoadUint32(&gotConns); got != 1 {
+		t.Errorf("GotConn calls = %v; want 1", got)
+	}
+	if got := atomic.LoadUint32(&dials); got != numReqs {
+		t.Errorf("Dials = %v; want %d", got, numReqs)
+	}
+}
+
+// TestIdleConnH2Crash of Go (issue 16208): Go 1.7 crashed after IdleConnTimeout if an
+// HTTP/2 connection was established but its caller no longer wanted it. The request
+// is cancelled by the DialTLS function, which then returns the real connection: it
+// goes to the pool of HTTP/2, and is closed when it is idle.
+func TestH2IdleConnCrash(t *testing.T) {
+	cs := prepareServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	cs.tr.IdleConnTimeout = 5 * time.Millisecond
+	src := cancel.New()
+	defer src.Free()
+	srcp := src
+	cs.tr.DialTLS = func(network, addr string, a mem.Allocator) net.Conn cant {
+		cfg := tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}}
+		c := try tls.Dial(network, addr, &cfg, a)
+		if got := c.ConnectionState().NegotiatedProtocol; got != "h2" {
+			_ = c.Close()
+			c.Free()
+			panic("the protocol is not h2")
+		}
+		srcp.Cancel()
+		return c
+	}
+	cs.startMode()
+	defer cs.Free()
+	context.cancel = src.Token()
+	res, err := cs.c.Get(cs.url)
+	context.cancel = nil
+	if err == nil {
+		res.Free()
+		t.Fatal("unexpected success")
+	}
+	free(err)
+	// Wait for the explosion.
+	time.Sleep(cs.tr.IdleConnTimeout * 10)
+}
+
+// TestTransportDecrementConnWhenIdleConnRemoved of Go (issue 34941): with
+// MaxConnsPerHost of 1 and many requests at once, every request is answered.
+func TestH2DecrementConnWhenIdleConnRemoved(t *testing.T) {
+	cs := prepareServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "foo")
+	}))
+	cs.tr.MaxConnsPerHost = 1
+	cs.startMode()
+	defer cs.Free()
+	var bad problems
+	var wg sync.WaitGroup
+	for range 300 {
+		wg.Go(func() {
+			if got := cs.get("/"); got != "foo" {
+				bad.add(got)
+			}
+		})
+	}
+	wg.Wait()
+	bad.check(t)
+}
+
+// TestTransportDisableKeepAlives_Concurrency of Go: with keep-alives off, a request
+// that is running is never interrupted by the closing of the connections of the
+// others.
+func TestH2DisableKeepAlivesConcurrency(t *testing.T) {
+	var d countDial
+	cs := prepareServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		time.Sleep(25 * time.Millisecond)
+		_, _ = io.WriteString(w, "hi")
+	}))
+	cs.tr.DisableKeepAlives = true
+	cs.tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant { return try d.dial(network, addr, a) }
+	cs.startMode()
+	defer cs.Free()
+	var bad problems
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if got := cs.get("/"); got != "hi" {
+				bad.add(got)
+			}
+		})
+	}
+	wg.Wait()
+	bad.check(t)
+	if opened := atomic.LoadInt32(&d.opened); opened < 1 {
+		t.Errorf("%d connections", opened) // Go only logs how many (a request that finds its connection closed dials again)
+	}
+	waitUntil(t, "every connection is closed", func() bool { return atomic.LoadInt32(&d.closed) == atomic.LoadInt32(&d.opened) })
+}

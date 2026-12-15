@@ -635,6 +635,53 @@ func main() {
 mine 1
 ```
 
+### M17. HTTP/2 is chosen by the handshake: a handler is the same, and its request is good until it returns.
+
+`net/http` speaks HTTP/2 over TLS when both sides offer `h2` (Go's rules: a server of `ServeTLS` or an `httptest` server with `EnableHTTP2`, a client of the default `Transport`). The handler is Go's; what changes is how long things live and how many run at once.
+
+- **The request, its body and the `ResponseWriter` of a handler are good until it returns.** A handler that gives them to a thread that outlives it (or to a closure that is kept) reads memory that is gone: join the threads it starts, as for HTTP/1 (T2). Copy what you keep.
+- **Many handlers of one connection run at the same time**, each on a thread, at most `MaxConcurrentStreams` (250). What they share is behind a lock (T3); `context.allocator` of a handler is the server's `Memory`.
+- **A connection of HTTP/2 cannot be hijacked** (`Hijack` fails, as in Go), and `http.ErrAbortHandler` is not a panic here (there is no `recover`): a response that must be cut off is cut off by the handler returning early.
+- **A client frees in this order:** `res.Body.Close()` (or `res.Free()`, which closes), then `Transport.Free()`. A `Transport` that is freed with a request in flight is a use after free.
+
+```vare
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+)
+
+func who(w http.ResponseWriter, r *http.Request) {
+	// RIGHT: nothing of r is kept past the return.
+	_, _ = fmt.Fprintln(w, r.Method, r.URL.Path, r.Proto)
+}
+
+func main() {
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(who))
+	ts.EnableHTTP2 = true
+	ts.StartTLS()
+	defer ts.Free()
+	for _, path := range []string{"/a", "/b"} {
+		res, err := ts.Client().Get(strings.Concat(context.temp, ts.URL, path))
+		if err != nil {
+			fmt.Println(err.Route())
+			return
+		}
+		_, _ = io.Copy(os.Stdout, res.Body)
+		res.Free()
+	}
+}
+```
+```output
+GET /a HTTP/2.0
+GET /b HTTP/2.0
+```
+
 ### E1. A function lists what it can't do itself, and only that.
 
 ```vare,wrong

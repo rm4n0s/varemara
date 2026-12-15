@@ -1,0 +1,168 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/vendor/golang.org/x/net/http2/hpack/huffman.go.
+
+package hpack
+
+import (
+	"io"
+	"mem"
+	"strings"
+)
+
+// HuffmanDecode decodes the string in v and writes the expanded
+// result to w, returning the number of bytes written to w and the
+// Write call's return value. At most one Write call is made.
+func HuffmanDecode(w io.Writer, v []byte) int cant {
+	buf := make([dynamic]byte, 0, 2*len(v)+1, context.temp)
+	defer free(buf)
+	try huffmanDecode(&buf, 0, v)
+	return try w.Write(buf[:])
+}
+
+// HuffmanDecodeToString decodes the string in v. Allocates: the string is one
+// block of a, which the caller frees with strings.Free(s, a).
+func HuffmanDecodeToString(v []byte, a mem.Allocator = context.allocator) string cant {
+	buf := make([dynamic]byte, 0, 2*len(v)+1, context.temp)
+	defer free(buf)
+	try huffmanDecode(&buf, 0, v)
+	return strings.FromBytes(buf[:], a)
+}
+
+// Go's ErrInvalidHuffman is returned for errors found decoding
+// Huffman-encoded strings: the tag InvalidHuffman of huffmanDecode, which
+// [HuffmanDecode] and [HuffmanDecodeToString] pass on. [IsInvalidHuffman] asks for it.
+
+// IsInvalidHuffman reports whether err is Go's ErrInvalidHuffman.
+func IsInvalidHuffman(err error) bool {
+	return err != nil && err.Tag == huffmanDecode.InvalidHuffman
+}
+
+// huffmanDecode decodes v to buf.
+// If maxLen is greater than 0, attempts to write more to buf than
+// maxLen bytes will fail with the tag StringLength.
+func huffmanDecode(buf *[dynamic]byte, maxLen int, v []byte) cant InvalidHuffman, StringLength {
+	start := len(*buf)
+	// n is the node of the tree that the bits so far lead to; 0 is the root.
+	n := 0
+	// cur is the bit buffer that has not been fed into n.
+	// cbits is the number of low order bits in cur that are valid.
+	// sbits is the number of bits of the symbol prefix being decoded.
+	cur, cbits, sbits := uint(0), uint8(0), uint8(0)
+	for _, b := range v {
+		cur = cur<<8 | uint(b)
+		cbits += 8
+		sbits += 8
+		for cbits >= 8 {
+			idx := byte(cur >> (cbits - 8))
+			e := huffmanNodes[n][idx]
+			if e == 0 {
+				fail InvalidHuffman("hpack: invalid Huffman-encoded data")
+			}
+			if e&0x80000000 != 0 {
+				if maxLen != 0 && len(*buf)-start == maxLen {
+					fail StringLength("hpack: string too long")
+				}
+				*buf = append(*buf, byte(e))
+				cbits -= uint8(e >> 8)
+				n = 0
+				sbits = cbits
+			} else {
+				n = int(e)
+				cbits -= 8
+			}
+		}
+	}
+	for cbits > 0 {
+		e := huffmanNodes[n][byte(cur<<(8-cbits))]
+		if e == 0 {
+			fail InvalidHuffman("hpack: invalid Huffman-encoded data")
+		}
+		if e&0x80000000 == 0 || uint8(e>>8) > cbits {
+			break
+		}
+		if maxLen != 0 && len(*buf)-start == maxLen {
+			fail StringLength("hpack: string too long")
+		}
+		*buf = append(*buf, byte(e))
+		cbits -= uint8(e >> 8)
+		n = 0
+		sbits = cbits
+	}
+	if sbits > 7 {
+		// Either there was an incomplete symbol, or overlong padding.
+		// Both are decoding errors per RFC 7541 section 5.2.
+		fail InvalidHuffman("hpack: invalid Huffman-encoded data")
+	}
+	if mask := uint(1<<cbits - 1); cur&mask != mask {
+		// Trailing bits must be a prefix of EOS per RFC 7541 section 5.2.
+		fail InvalidHuffman("hpack: invalid Huffman-encoded data")
+	}
+
+	return
+}
+
+// AppendHuffmanString appends s, as encoded in Huffman codes, to dst
+// and returns the extended buffer.
+func AppendHuffmanString(dst [dynamic]byte, s string) [dynamic]byte {
+	// This relies on the maximum huffman code length being 30 (See tables.go huffmanCodeLen array)
+	// So if a uint64 buffer has less than 32 valid bits can always accommodate another huffmanCode.
+	var (
+		x uint64 // buffer
+		n uint   // number valid of bits present in x
+	)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		n += uint(huffmanCodeLen[c])
+		x <<= huffmanCodeLen[c] % 64
+		x |= uint64(huffmanCodes[c])
+		if n >= 32 {
+			n %= 32             // Normally would be -= 32 but %= 32 informs compiler 0 <= n <= 31 for upcoming shift
+			y := uint32(x >> n) // Compiler doesn't combine memory writes if y isn't uint32
+			dst = append(dst, byte(y>>24), byte(y>>16), byte(y>>8), byte(y))
+		}
+	}
+	// Add padding bits if necessary
+	if over := n % 8; over > 0 {
+		const (
+			eosCode    = 0x3fffffff
+			eosNBits   = 30
+			eosPadByte = eosCode >> (eosNBits - 8)
+		)
+		pad := 8 - over
+		x = (x << pad) | (eosPadByte >> over)
+		n += pad // 8 now divides into n exactly
+	}
+	// n in (0, 8, 16, 24, 32)
+	switch n / 8 {
+	case 0:
+		return dst
+	case 1:
+		dst = append(dst, byte(x))
+		return dst
+	case 2:
+		y := uint16(x)
+		dst = append(dst, byte(y>>8), byte(y))
+		return dst
+	case 3:
+		y := uint16(x >> 8)
+		dst = append(dst, byte(y>>8), byte(y), byte(x))
+		return dst
+	}
+	//	case 4:
+	y := uint32(x)
+	dst = append(dst, byte(y>>24), byte(y>>16), byte(y>>8), byte(y))
+	return dst
+}
+
+// HuffmanEncodeLength returns the number of bytes required to encode
+// s in Huffman codes. The result is round up to byte boundary.
+func HuffmanEncodeLength(s string) uint64 {
+	n := uint64(0)
+	for i := 0; i < len(s); i++ {
+		n += uint64(huffmanCodeLen[s[i]])
+	}
+	return (n + 7) / 8
+}

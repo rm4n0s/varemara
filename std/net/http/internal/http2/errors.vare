@@ -1,0 +1,202 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/errors.go.
+
+package http2
+
+import (
+	"fmt"
+	"mem"
+	"strings"
+)
+
+// An ErrCode is an unsigned 32-bit error code as defined in the HTTP/2 spec.
+type ErrCode uint32
+
+const (
+	ErrCodeNo                 ErrCode = 0x0
+	ErrCodeProtocol           ErrCode = 0x1
+	ErrCodeInternal           ErrCode = 0x2
+	ErrCodeFlowControl        ErrCode = 0x3
+	ErrCodeSettingsTimeout    ErrCode = 0x4
+	ErrCodeStreamClosed       ErrCode = 0x5
+	ErrCodeFrameSize          ErrCode = 0x6
+	ErrCodeRefusedStream      ErrCode = 0x7
+	ErrCodeCancel             ErrCode = 0x8
+	ErrCodeCompression        ErrCode = 0x9
+	ErrCodeConnect            ErrCode = 0xa
+	ErrCodeEnhanceYourCalm    ErrCode = 0xb
+	ErrCodeInadequateSecurity ErrCode = 0xc
+	ErrCodeHTTP11Required     ErrCode = 0xd
+)
+
+// errCodeName is Go's map errCodeName: an array of the names, which the codes
+// 0 to 0xd index, since a map with a literal is constant data here
+// (std/README.md, rule 10).
+var errCodeNames = [...]string{
+	ErrCodeNo:                 "NO_ERROR",
+	ErrCodeProtocol:           "PROTOCOL_ERROR",
+	ErrCodeInternal:           "INTERNAL_ERROR",
+	ErrCodeFlowControl:        "FLOW_CONTROL_ERROR",
+	ErrCodeSettingsTimeout:    "SETTINGS_TIMEOUT",
+	ErrCodeStreamClosed:       "STREAM_CLOSED",
+	ErrCodeFrameSize:          "FRAME_SIZE_ERROR",
+	ErrCodeRefusedStream:      "REFUSED_STREAM",
+	ErrCodeCancel:             "CANCEL",
+	ErrCodeCompression:        "COMPRESSION_ERROR",
+	ErrCodeConnect:            "CONNECT_ERROR",
+	ErrCodeEnhanceYourCalm:    "ENHANCE_YOUR_CALM",
+	ErrCodeInadequateSecurity: "INADEQUATE_SECURITY",
+	ErrCodeHTTP11Required:     "HTTP_1_1_REQUIRED",
+}
+
+// errCodeName returns the name of e, and whether e has one (Go's lookup in
+// the map errCodeName). The string is a constant.
+func errCodeName(e ErrCode) (string, bool) {
+	if uint64(e) < uint64(len(errCodeNames)) {
+		return errCodeNames[e], true
+	}
+	return "", false
+}
+
+// String returns the name of the code, or "unknown error code 0x..." for
+// one that has none.
+//
+// Allocates: the string is new memory of a, in every case.
+func (e ErrCode) String(a mem.Allocator = context.allocator) string {
+	if s, ok := errCodeName(e); ok {
+		return strings.Clone(s, a)
+	}
+	return fmt.SprintfIn(a, "unknown error code 0x%x", uint32(e))
+}
+
+// stringToken is like String, with the name that a counter can have:
+// "ERR_UNKNOWN_<n>" for an unknown code.
+//
+// Allocates: the string is new memory of a.
+func (e ErrCode) stringToken(a mem.Allocator = context.allocator) string {
+	if s, ok := errCodeName(e); ok {
+		return strings.Clone(s, a)
+	}
+	return fmt.SprintfIn(a, "ERR_UNKNOWN_%d", uint32(e))
+}
+
+// Go's ConnectionError, "an error that results in the termination of the
+// entire connection", is the tag ConnectionError, which every function of
+// this package that makes one has of its own (Framer.ReadFrameHeader,
+// parseDataFrame, Setting.Valid, ...). Its metadata is code, the ErrCode as an
+// integer, and where the failure came from a frame that was being read,
+// reason (the text that Go keeps for Framer.ErrorDetail) and streamID (the
+// stream of the frame; Go returns the frame beside the error). Another
+// package asks IsConnectionError.
+//
+// Go's StreamError, "an error that only affects one stream within an HTTP/2
+// connection", is the tag StreamError, in the same way, with the metadata
+// streamID, code and cause (the text of Go's Cause, "" when there is none).
+// Another package asks IsStreamError.
+
+// connectionErrorName and streamErrorName are the names of the two tags.
+const (
+	connectionErrorName = "ConnectionError"
+	streamErrorName     = "StreamError"
+)
+
+// IsConnectionError reports whether err is a connection error (Go's
+// err.(ConnectionError)), and which code it has.
+func IsConnectionError(err error) (ErrCode, bool) {
+	if err == nil || err.Tag.Name != connectionErrorName {
+		return 0, false
+	}
+	code, ok := err.Int("code")
+	if !ok {
+		return 0, false
+	}
+	return ErrCode(code), true
+}
+
+// IsStreamError reports whether err is a stream error (Go's
+// err.(StreamError)), and the stream, the code and the cause that it has.
+// The cause is a view that lives as long as err.
+func IsStreamError(err error) (streamID uint32, code ErrCode, cause string, ok bool) {
+	if err == nil || err.Tag.Name != streamErrorName {
+		return 0, 0, "", false
+	}
+	id, ok1 := err.Int("streamID")
+	c, ok2 := err.Int("code")
+	if !ok1 || !ok2 {
+		return 0, 0, "", false
+	}
+	cause, _ = err.String("cause")
+	return uint32(id), ErrCode(c), cause, true
+}
+
+// errFromPeer is the cause of a StreamError that was sent from the peer over
+// the wire and wasn't locally generated in the Transport. In Go it is a
+// sentinel error value; here it is the text of the metadata cause.
+const errFromPeer = "received from peer"
+
+// 6.9.1 The Flow Control Window
+// "If a sender receives a WINDOW_UPDATE that causes a flow control
+// window to exceed this maximum it MUST terminate either the stream
+// or the connection, as appropriate. For streams, [...]; for the
+// connection, a GOAWAY frame with a FLOW_CONTROL_ERROR code."
+//
+// Go's goAwayFlowError, "connection exceeded flow control window size", is the
+// tag GoAwayFlow of the function that finds the overflow (serverConn.processData
+// and its callers in server.vare); IsGoAwayFlow asks for it.
+
+// IsGoAwayFlow reports whether err is Go's goAwayFlowError.
+func IsGoAwayFlow(err error) bool {
+	return err != nil && err.Tag.Name == "GoAwayFlow"
+}
+
+// Go's connError, "an HTTP/2 ConnectionError error code, along with a string
+// (for debugging) explaining why", which only the frame parser functions
+// return and Framer.ReadFrameForHeader converts into ConnectionError(Code)
+// after stashing the Reason into the Framer's errDetail, is not a type here:
+// the parser functions fail with the tag ConnectionError, whose metadata has
+// code and reason, and Framer.ReadFrameForHeader passes that error on after it
+// has copied the reason into errDetail (Framer.ErrorDetail).
+
+// The types pseudoHeaderError, duplicatePseudoHeaderError, headerFieldNameError
+// and headerFieldValueError, and the errors errMixPseudoHeaderTypes and
+// errPseudoAfterRegular, are what the checks of a header block of
+// Framer.readMetaFrame found wrong. They are the values of headerProblem, whose
+// text (Go's Error method) is made by describe.
+
+// A headerProblem is what the check of a header block found wrong.
+type headerProblem uint8
+
+const (
+	problemNone                   headerProblem = iota
+	problemPseudoHeader                         // pseudoHeaderError
+	problemDuplicatePseudoHeader                // duplicatePseudoHeaderError
+	problemHeaderFieldName                      // headerFieldNameError
+	problemHeaderFieldValue                     // headerFieldValueError
+	problemMixPseudoHeaderTypes                 // errMixPseudoHeaderTypes
+	problemPseudoAfterRegular                   // errPseudoAfterRegular
+)
+
+// describe returns the text of the problem with the name of the field that has
+// it (empty for the problems that have none), as Go's Error methods write it.
+//
+// Allocates: the string is new memory of a.
+func (p headerProblem) describe(name string, a mem.Allocator = context.allocator) string {
+	switch p {
+	case problemPseudoHeader:
+		return fmt.SprintfIn(a, "invalid pseudo-header %q", name)
+	case problemDuplicatePseudoHeader:
+		return fmt.SprintfIn(a, "duplicate pseudo-header %q", name)
+	case problemHeaderFieldName:
+		return fmt.SprintfIn(a, "invalid header field name %q", name)
+	case problemHeaderFieldValue:
+		return fmt.SprintfIn(a, "invalid header field value for %q", name)
+	case problemMixPseudoHeaderTypes:
+		return strings.Clone("mix of request and response pseudo headers", a)
+	case problemPseudoAfterRegular:
+		return strings.Clone("pseudo header field after regular", a)
+	}
+	return ""
+}

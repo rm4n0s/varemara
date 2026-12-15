@@ -1,0 +1,1000 @@
+// Tests of the Varemara server that Go's tests do not have: the routes of its tags,
+// the ownership of what a connection allocates, and what a hostile peer does. The
+// tests of Go's files are in server_test.vare and the files next to it.
+
+package http2
+
+import (
+	"io"
+	"net/http/internal/httpcommon"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// --- the errors that are values: one tag each, and its helper ---
+
+func TestOwnErrorValues(t *testing.T) {
+	if e := errClientDisconnected(); e == nil || !e.HasRoute(errClientDisconnected.ClientDisconnected) {
+		t.Errorf("errClientDisconnected: %v", e.Route())
+	}
+	if e := errClosedBody(); e == nil || !e.HasRoute(errClosedBody.ClosedBody) {
+		t.Errorf("errClosedBody: %v", e.Route())
+	}
+	if e := errHandlerComplete(); e == nil || !e.HasRoute(errHandlerComplete.HandlerComplete) {
+		t.Errorf("errHandlerComplete: %v", e.Route())
+	}
+	if e := errStreamClosed(); e == nil || !e.HasRoute(errStreamClosed.StreamClosed) {
+		t.Errorf("errStreamClosed: %v", e.Route())
+	}
+	if e := errHandlerPanicked(); e == nil || !e.HasRoute(errHandlerPanicked.HandlerPanicked) {
+		t.Errorf("errHandlerPanicked: %v", e.Route())
+	}
+	e := errStreamCause("because")
+	if e == nil || !e.HasRoute(errStreamCause.StreamCause) {
+		t.Errorf("errStreamCause: %v", e.Route())
+	} else if cause, _ := e.String("cause"); cause != "because" {
+		t.Errorf("errStreamCause: cause %q", cause)
+	}
+	e = errStreamError(7, ErrCodeCancel, "why")
+	if e == nil || !e.HasRoute(errStreamError.StreamError) {
+		t.Errorf("errStreamError: %v", e.Route())
+	} else if id, code, cause, ok := IsStreamError(e); !ok || id != 7 || code != ErrCodeCancel || cause != "why" {
+		t.Errorf("IsStreamError = %v, %v, %q, %v", id, code, cause, ok)
+	}
+	if e := errBodyTooLong(5); e == nil || !e.HasRoute(errBodyTooLong.ContentLengthExceeded) {
+		t.Errorf("errBodyTooLong: %v", e.Route())
+	} else if n, _ := e.Int("declared"); n != 5 {
+		t.Errorf("errBodyTooLong: declared %d", n)
+	}
+	if e := errBodyTooShort(5, 2); e == nil || !e.HasRoute(errBodyTooShort.ContentLengthShort) {
+		t.Errorf("errBodyTooShort: %v", e.Route())
+	} else if n, _ := e.Int("wrote"); n != 2 {
+		t.Errorf("errBodyTooShort: wrote %d", n)
+	}
+	if e := errDeadlineExceeded(); e == nil || !e.HasRoute(errDeadlineExceeded.DeadlineExceeded) {
+		t.Errorf("errDeadlineExceeded: %v", e.Route())
+	}
+	if e := errNotSupported(); e == nil || !e.HasRoute(errNotSupported.NotSupported) || !IsNotSupported(e) {
+		t.Errorf("errNotSupported: %v", e.Route())
+	}
+	if IsNotSupported(nil) || IsRecursivePush(nil) || IsPushLimitReached(nil) {
+		t.Errorf("the Is helpers say yes to nil")
+	}
+	if e := errStreamClosed(); IsNotSupported(e) || IsRecursivePush(e) || IsPushLimitReached(e) {
+		t.Errorf("the Is helpers say yes to another error")
+	}
+}
+
+// --- the preface ---
+
+func TestOwnReadPrefaceBad(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Free()
+	defer b.Free()
+	w := newAsyncWriter(b)
+	w.Write(bs("GET / HTTP/1.1\r\nHost: x\r\n\r\n"))
+	sc := new(serverConn)
+	defer free(sc)
+	sc.conn = a
+	err := sc.readPreface()
+	if err == nil || !err.HasRoute(serverConn.readPreface.BadPreface) {
+		t.Errorf("readPreface of a bad greeting: %v", err.Route())
+	}
+	_ = a.Close()
+	_ = b.Close()
+	w.stop()
+}
+
+func TestOwnReadPrefaceTimeout(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Free()
+	defer b.Free()
+	old := prefaceTimeout
+	prefaceTimeout = 30 * time.Millisecond
+	defer func() { prefaceTimeout = old }()
+	sc := new(serverConn)
+	defer free(sc)
+	sc.conn = a
+	err := sc.readPreface()
+	if err == nil || !err.HasRoute(serverConn.readPreface.PrefaceTimeout) {
+		t.Errorf("readPreface of silence: %v", err.Route())
+	}
+	_ = a.Close()
+	_ = b.Close()
+}
+
+func TestOwnReadPrefaceGood(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Free()
+	defer b.Free()
+	w := newAsyncWriter(b)
+	w.Write(bs(ClientPreface))
+	sc := new(serverConn)
+	defer free(sc)
+	sc.conn = a
+	if err := sc.readPreface(); err != nil {
+		t.Errorf("readPreface of the preface: %v", err.Route())
+	}
+	_ = a.Close()
+	_ = b.Close()
+	w.stop()
+}
+
+// An invalid preface on the wire: the server hangs up, and runs no handler.
+func TestOwnInvalidPrefaceOnWire(t *testing.T) {
+	st := newServerTesterNoGreet(t)
+	defer st.Close()
+	st.cw.Write(bs("PRI * HTTP/2.0\r\n\r\nXX\r\n\r\n"))
+	for {
+		f := st.readFrame()
+		if f == nil {
+			break
+		}
+		if _, ok := f.(*HeadersFrame); ok {
+			t.Fatalf("got HEADERS after a bad preface")
+		}
+	}
+}
+
+func TestOwnPrefaceTimeoutOnWire(t *testing.T) {
+	old := prefaceTimeout
+	prefaceTimeout = 50 * time.Millisecond
+	defer func() { prefaceTimeout = old }()
+	st := newServerTesterNoGreet(t)
+	defer st.Close()
+	// Nothing is written: the server hangs up.
+	for st.readFrame() != nil {
+	}
+}
+
+// newServerTesterNoGreet is a tester whose handler must not be called, and which has
+// not greeted.
+func newServerTesterNoGreet(t *testing.T) *serverTester {
+	return startServerTester(t, nil, nil, true)
+}
+
+// --- the frames that the serve loop processes, with the routes of their errors ---
+
+func TestOwnProcessErrorRoutes(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+	// A stream that is open, for the tests of the stream errors.
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+	defer call.exit()
+
+	// Each closure runs on the serve loop and gives 1 when its call failed with the route.
+	ok := func(name string, v int64) {
+		if v != 1 {
+			t.Errorf("%s: the error has not the route (%d)", name, v)
+		}
+	}
+	ok("first frame not SETTINGS", st.onServe(func(sc *serverConn) int64 {
+		saw := sc.sawFirstSettings
+		sc.sawFirstSettings = false
+		err := sc.processFrame(&PingFrame{})
+		sc.sawFirstSettings = saw
+		if err != nil && err.HasRoute(serverConn.processFrame.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("PUSH_PROMISE from a client", st.onServe(func(sc *serverConn) int64 {
+		err := sc.processFrame(&PushPromiseFrame{})
+		if err != nil && err.HasRoute(serverConn.processFrame.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("PING on a stream", st.onServe(func(sc *serverConn) int64 {
+		f := &PingFrame{}
+		f.StreamID = 1
+		err := sc.processPing(f)
+		if err != nil && err.HasRoute(serverConn.processPing.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("WINDOW_UPDATE on an idle stream", st.onServe(func(sc *serverConn) int64 {
+		f := &WindowUpdateFrame{Increment: 1}
+		f.StreamID = 99
+		err := sc.processWindowUpdate(f)
+		if err != nil && err.HasRoute(serverConn.processWindowUpdate.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("WINDOW_UPDATE over the window of a stream", st.onServe(func(sc *serverConn) int64 {
+		f := &WindowUpdateFrame{Increment: 1<<31 - 1}
+		f.StreamID = 1
+		err := sc.processWindowUpdate(f)
+		if err != nil && err.HasRoute(serverConn.processWindowUpdate.StreamError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("WINDOW_UPDATE over the window of the connection", st.onServe(func(sc *serverConn) int64 {
+		f := &WindowUpdateFrame{Increment: 1<<31 - 1}
+		err := sc.processWindowUpdate(f)
+		if err != nil && err.HasRoute(serverConn.processWindowUpdate.GoAwayFlow) {
+			return 1
+		}
+		return 0
+	}))
+	ok("RST_STREAM on an idle stream", st.onServe(func(sc *serverConn) int64 {
+		f := &RSTStreamFrame{}
+		f.StreamID = 99
+		err := sc.processResetStream(f)
+		if err != nil && err.HasRoute(serverConn.processResetStream.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("SETTINGS ack that was not asked for", st.onServe(func(sc *serverConn) int64 {
+		f := &SettingsFrame{}
+		f.Flags = FlagSettingsAck
+		err := sc.processSettings(f)
+		if err != nil && err.HasRoute(serverConn.processSettings.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("SETTINGS NO_RFC7540_PRIORITIES of 2", st.onServe(func(sc *serverConn) int64 {
+		err := sc.processSetting(Setting{SettingNoRFC7540Priorities, 2})
+		if err != nil && (err.HasRoute(serverConn.processSetting.ConnectionError) || err.HasRoute(Setting.Valid.ConnectionError)) {
+			return 1
+		}
+		return 0
+	}))
+	ok("SETTINGS INITIAL_WINDOW_SIZE over the largest window", st.onServe(func(sc *serverConn) int64 {
+		err := sc.processSettingInitialWindowSize(1 << 31)
+		if err != nil && err.HasRoute(serverConn.processSettingInitialWindowSize.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("DATA on stream 0", st.onServe(func(sc *serverConn) int64 {
+		f := &DataFrame{}
+		f.valid = true
+		err := sc.processData(f)
+		if err != nil && err.HasRoute(serverConn.processData.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("HEADERS on an even stream", st.onServe(func(sc *serverConn) int64 {
+		f := &MetaHeadersFrame{HeadersFrame: &HeadersFrame{}}
+		f.StreamID = 2
+		err := sc.processHeaders(f)
+		if err != nil && err.HasRoute(serverConn.processHeaders.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("HEADERS on a stream that went down", st.onServe(func(sc *serverConn) int64 {
+		f := &MetaHeadersFrame{HeadersFrame: &HeadersFrame{}}
+		f.StreamID = 1 // a stream that exists: the trailers
+		f.Flags = 0
+		err := sc.processHeaders(f)
+		// Trailers that do not end the stream.
+		if err != nil && err.HasRoute(stream.processTrailerHeaders.StreamError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("HEADERS above the limit of streams", st.onServe(func(sc *serverConn) int64 {
+		savedMax, savedID := sc.advMaxStreams, sc.maxClientStreamID
+		sc.advMaxStreams = 0
+		f := &MetaHeadersFrame{HeadersFrame: &HeadersFrame{}}
+		f.StreamID = 99
+		err := sc.processHeaders(f)
+		sc.advMaxStreams, sc.maxClientStreamID = savedMax, savedID
+		if err != nil && err.HasRoute(serverConn.processHeaders.StreamError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("a request with no :method, :scheme and :path", st.onServe(func(sc *serverConn) int64 {
+		f := &MetaHeadersFrame{HeadersFrame: &HeadersFrame{}}
+		f.StreamID = 99
+		err := sc.newWriterAndRequest(sc.streams[1], f)
+		if err != nil && err.HasRoute(serverConn.newWriterAndRequest.StreamError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("a request whose authority has userinfo", st.onServe(func(sc *serverConn) int64 {
+		rp := httpcommon.ServerRequestParam{Method: "GET", Scheme: "https", Authority: "user@host", Path: "/"}
+		_, err := sc.newWriterAndRequestNoBody(sc.streams[1], rp)
+		if err != nil && err.HasRoute(serverConn.newWriterAndRequestNoBody.StreamError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("too many handlers waiting", st.onServe(func(sc *serverConn) int64 {
+		savedMax := sc.advMaxStreams
+		sc.advMaxStreams = 0
+		sc.unstartedHandlers = make([dynamic]unstartedHandler, 1, 1, sc.alloc)
+		err := sc.scheduleHandler(sc.streams[1], handlerNormal, "")
+		free(sc.unstartedHandlers)
+		sc.unstartedHandlers = nil
+		sc.advMaxStreams = savedMax
+		if err != nil && err.HasRoute(serverConn.scheduleHandler.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("a push promised after the client turned push off", st.onServe(func(sc *serverConn) int64 {
+		saved := sc.pushEnabled
+		sc.pushEnabled = false
+		_, err := sc.allocatePromisedID(nil)
+		sc.pushEnabled = saved
+		if err != nil && err.HasRoute(serverConn.allocatePromisedID.NotSupported) {
+			return 1
+		}
+		return 0
+	}))
+	ok("a priority of a stream on itself", st.onServe(func(sc *serverConn) int64 {
+		err := sc.checkPriority(5, PriorityParam{StreamDep: 5})
+		if err != nil && err.HasRoute(serverConn.checkPriority.StreamError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("an unparsable PRIORITY_UPDATE", st.onServe(func(sc *serverConn) int64 {
+		f := &PriorityUpdateFrame{Priority: "u=bad;;", PrioritizedStreamID: 1}
+		err := sc.processPriorityUpdate(f)
+		if err != nil && err.HasRoute(serverConn.processPriorityUpdate.StreamError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("DATA over the declared length", st.onServe(func(sc *serverConn) int64 {
+		s := sc.streams[1]
+		s.declBodyBytes = 0
+		f := &DataFrame{}
+		f.valid = true
+		f.StreamID = 1
+		f.Length = 1
+		f.data = bs("x")
+		err := sc.processData(f)
+		if err != nil && err.HasRoute(serverConn.processData.StreamError) {
+			return 1
+		}
+		return 0
+	}))
+	ok("trailers twice", st.onServe(func(sc *serverConn) int64 {
+		s := sc.streams[1]
+		s.gotTrailerHeader = true
+		f := &MetaHeadersFrame{HeadersFrame: &HeadersFrame{}}
+		f.StreamID = 1
+		err := s.processTrailerHeaders(f)
+		if err != nil && err.HasRoute(stream.processTrailerHeaders.ConnectionError) {
+			return 1
+		}
+		return 0
+	}))
+}
+
+// The same frames on the wire, with what the client sees.
+func TestOwnWindowUpdateOverflowOnWire(t *testing.T) {
+	// On the connection: GOAWAY with FLOW_CONTROL_ERROR.
+	st := newServerTester(t, nil, nil)
+	st.greet()
+	st.writeWindowUpdate(0, 1<<31-1)
+	st.wantGoAway(0, ErrCodeFlowControl)
+	st.Close()
+
+	// On a stream: RST_STREAM with FLOW_CONTROL_ERROR.
+	st = newServerTester(t, nil, nil)
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+	st.writeWindowUpdate(1, 1<<31-1)
+	st.wantRSTStream(1, ErrCodeFlowControl)
+	call.exit()
+	st.Close()
+}
+
+func TestOwnWindowUpdateZeroOnWire(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	st.greet()
+	st.fr.AllowIllegalWrites = true
+	st.writeWindowUpdate(0, 0)
+	st.wantGoAway(0, ErrCodeProtocol)
+	st.Close()
+
+	st = newServerTester(t, nil, nil)
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+	st.fr.AllowIllegalWrites = true
+	st.writeWindowUpdate(1, 0)
+	st.wantRSTStream(1, ErrCodeProtocol)
+	call.exit()
+	st.Close()
+}
+
+// --- the handler's side of the errors: what Read and Write give ---
+
+func TestOwnBodyReadRoutes(t *testing.T) {
+	// EOF at the end of a body.
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: st.encodeHeader(":method", "POST"),
+			EndHeaders:    true,
+		})
+		st.writeData(1, true, bs("abc"))
+	}, func(st *serverTester, r *ServerRequest) {
+		b, err := io.ReadAll(r.Body, context.temp)
+		if err != nil || strings.FromBytes(b, context.temp) != "abc" {
+			st.errorf("ReadAll = %q, %v", b, err.Route())
+		}
+		var one [1]byte
+		_, err = r.Body.Read(one[:])
+		if err == nil || !err.HasRoute(requestBody.Read.EOF) {
+			st.errorf("Read after the end: %v", err.Route())
+		}
+	})
+
+	// Closed by the handler: ClosedBody.
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: st.encodeHeader(":method", "POST"),
+			EndHeaders:    true,
+		})
+	}, func(st *serverTester, r *ServerRequest) {
+		_ = r.Body.Close()
+		var one [1]byte
+		_, err := r.Body.Read(one[:])
+		if err == nil || !err.HasRoute(errClosedBody.ClosedBody) {
+			st.errorf("Read after Close: %v", err.Route())
+		}
+	})
+
+	// More than declared: ContentLengthExceeded; fewer: ContentLengthShort.
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: st.encodeHeader(":method", "POST", "content-length", "3"),
+			EndHeaders:    true,
+		})
+		st.writeData(1, true, bs("1234"))
+	}, func(st *serverTester, r *ServerRequest) {
+		_, err := io.ReadAll(r.Body, context.temp)
+		if err == nil || !err.HasRoute(errBodyTooLong.ContentLengthExceeded) {
+			st.errorf("too long: %v", err.Route())
+		}
+	})
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: st.encodeHeader(":method", "POST", "content-length", "4"),
+			EndHeaders:    true,
+		})
+		st.writeData(1, true, bs("123"))
+	}, func(st *serverTester, r *ServerRequest) {
+		_, err := io.ReadAll(r.Body, context.temp)
+		if err == nil || !err.HasRoute(errBodyTooShort.ContentLengthShort) {
+			st.errorf("too short: %v", err.Route())
+		}
+	})
+}
+
+// The client goes away while the handler waits for the body: ClientDisconnected.
+func TestOwnBodyReadClientDisconnected(t *testing.T) {
+	done := sync.NewChan[bool](1)
+	defer done.Free()
+	var st *serverTester
+	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		var one [1]byte
+		_, err := r.Body.Read(one[:])
+		ok := err != nil && err.HasRoute(errClientDisconnected.ClientDisconnected)
+		if !ok {
+			st.errorf("Read after the client left: %v", err.Route())
+		}
+		done.Send(ok)
+	}, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+	time.Sleep(20 * time.Millisecond)
+	_ = st.cc.Close()
+	done.Recv()
+}
+
+func TestOwnWriteRoutes(t *testing.T) {
+	// A body for a status that has none.
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.WriteHeader(204)
+		_, err := w.Write(bs("x"))
+		if err == nil || !err.HasRoute(responseWriter.write.BodyNotAllowed) {
+			st.errorf("Write with 204: %v", err.Route())
+		}
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{streamID: 1, endStream: true, header: []string{":status", "204"}})
+	})
+	// More than the declared Content-Length.
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Content-Length", "3")
+		_, _ = w.Write(bs("12"))
+		w.Flush() // the header is sent: the length is known
+		_, err := w.Write(bs("345"))
+		if err == nil || !err.HasRoute(responseWriter.write.ContentLength) {
+			st.errorf("Write over the length: %v", err.Route())
+		}
+	}, func(st *serverTester) {
+		getSlash(st)
+		_, _, _ = st.readHeaders()
+	})
+}
+
+// A handler that writes after the stream was reset gets StreamClosed or
+// ClientDisconnected from its Flush.
+func TestOwnWriteAfterReset(t *testing.T) {
+	inHandler := sync.NewChan[bool](1)
+	reset := sync.NewChan[bool](1)
+	result := sync.NewChan[bool](1)
+	defer inHandler.Free()
+	defer reset.Free()
+	defer result.Free()
+	var st *serverTester
+	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		inHandler.Send(true)
+		reset.Recv()
+		w.WriteHeader(200)
+		err := w.FlushError()
+		ok := err != nil && err.HasRoute(errStreamClosed.StreamClosed)
+		if !ok {
+			st.errorf("Flush after the reset: %v", err.Route())
+		}
+		result.Send(ok)
+	}, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+	inHandler.Recv()
+	st.writeRSTStream(1, ErrCodeCancel)
+	waitStreamGone(t, st, 1)
+	reset.Send(true)
+	result.Recv()
+}
+
+func TestOwnAbort(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		_, _ = w.WriteString("buffered, not flushed")
+		w.Abort()
+	}, func(st *serverTester) {
+		getSlash(st)
+		// The answer is dropped: the client gets RST_STREAM and no HEADERS.
+		st.wantRSTStream(1, ErrCodeInternal)
+	})
+}
+
+func TestOwnReadDeadline(t *testing.T) {
+	// A deadline in the past breaks the body off at once.
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: st.encodeHeader(":method", "POST"),
+			EndHeaders:    true,
+		})
+	}, func(st *serverTester, r *ServerRequest) {
+		// (r has no writer here: the deadline is set by the next test.)
+	})
+}
+
+func TestOwnReadDeadlinePastAndFuture(t *testing.T) {
+	done := sync.NewChan[bool](2)
+	defer done.Free()
+	var st *serverTester
+	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		var one [1]byte
+		if r.RequestURI == "/past" {
+			w.SetReadDeadline(time.Now().Add(-time.Second))
+		} else {
+			w.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+		}
+		_, err := r.Body.Read(one[:])
+		ok := err != nil && err.HasRoute(errDeadlineExceeded.DeadlineExceeded)
+		if !ok {
+			st.errorf("%s: Read after the deadline: %v", r.RequestURI, err.Route())
+		}
+		done.Send(ok)
+	}, nil)
+	defer st.Close()
+	st.greet()
+	for i, path := range [2]string{"/past", "/future"} {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      uint32(1 + 2*i),
+			BlockFragment: st.encodeHeader(":method", "POST", ":path", path),
+			EndHeaders:    true,
+		})
+	}
+	done.Recv()
+	done.Recv()
+}
+
+func TestOwnWriteDeadline(t *testing.T) {
+	// A deadline of the answer that has passed resets the stream: the client gets
+	// RST_STREAM, and the handler's writes fail.
+	result := sync.NewChan[bool](1)
+	defer result.Free()
+	var st *serverTester
+	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		w.SetWriteDeadline(time.Now().Add(30 * time.Millisecond))
+		time.Sleep(150 * time.Millisecond)
+		w.WriteHeader(200)
+		err := w.FlushError()
+		result.Send(err != nil)
+	}, nil)
+	defer st.Close()
+	st.greet()
+	getSlash(st)
+	st.wantRSTStream(1, ErrCodeInternal)
+	if failed, _ := result.Recv(); !failed {
+		t.Error("the handler's Flush after the write deadline did not fail")
+	}
+}
+
+// --- a hostile peer ---
+
+// GOAWAY from the client in the middle of a stream: the streams that exist go on, the
+// ones above the last stream that it names are ignored.
+func TestOwnGoAwayMidStream(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+	st.writeGoAway(1, ErrCodeNo, nil)
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      3,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	time.Sleep(30 * time.Millisecond)
+	st.callsMu.Lock()
+	started := len(st.calls)
+	st.callsMu.Unlock()
+	if started != 0 {
+		t.Errorf("a handler started for a stream above the GOAWAY")
+	}
+	// The stream 1 goes on to its end. (The server answers the GOAWAY with its own, which
+	// has no stream: it is read past.)
+	call.do(func(w *responseWriter, r *ServerRequest) {
+		w.Header().Set("X-Done", "yes")
+	})
+	st.writeData(1, true, nil)
+	call.exit()
+	for {
+		f := st.readFrame()
+		if f == nil {
+			t.Fatal("the connection closed before the response")
+		}
+		if hf, ok := f.(*HeadersFrame); ok {
+			if hf.StreamID != 1 {
+				t.Fatalf("HEADERS for stream %d; want stream 1 only", hf.StreamID)
+			}
+			if !st.decodesTo(hf.HeaderBlockFragment(), ":status", "200", "x-done", "yes", "content-length", "0") {
+				t.Errorf("unexpected response headers")
+			}
+			break
+		}
+	}
+}
+
+// SETTINGS flood: the client sends many and reads nothing. The server does not queue an
+// acknowledgement for each (as Go's does not: one flag, not one frame each), so that the
+// flood does not grow its queue, and it stays alive and answers.
+func TestOwnSettingsFlood(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+	const n = maxQueuedControlFrames + 1000
+	for range n {
+		st.writeSettings()
+	}
+	st.writePing(false, pingTag)
+	acks := 0
+	for {
+		f := st.readFrame()
+		if f == nil {
+			t.Fatal("the connection closed")
+		}
+		if sf, ok := f.(*SettingsFrame); ok && sf.IsAck() {
+			acks++
+		}
+		if pf, ok := f.(*PingFrame); ok && pf.IsAck() {
+			break
+		}
+	}
+	t.Logf("%d SETTINGS frames, %d acknowledgements", n, acks)
+}
+
+// Unknown frames, on the connection and on a stream, are ignored.
+func TestOwnUnknownFrames(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+	if err := st.fr.WriteRawFrame(0xfa, 0, 0, bs("whatever")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.fr.WriteRawFrame(0xfb, 0x5, 1, bs("on a stream")); err != nil {
+		t.Fatal(err)
+	}
+	st.wantIdle()
+	// The connection still works.
+	getSlash(st)
+	call := st.nextHandlerCall()
+	call.exit()
+	st.wantHeaders(wantHeader{streamID: 1, endStream: true})
+}
+
+// A header block that is small on the wire and large when it is decoded: a value of
+// the dynamic table that is used many times.
+func TestOwnHPACKBomb(t *testing.T) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, nil)
+	defer st.Close()
+	st.greet()
+
+	// A field of 3000 bytes is put in the dynamic table (a literal with incremental
+	// indexing), and then used by its index 3000 times: 9 MB when decoded.
+	st.headerBuf.Reset()
+	st.encodeHeaderField(":method", "GET")
+	st.encodeHeaderField(":path", "/")
+	st.encodeHeaderField(":scheme", "https")
+	big := strings.Repeat("a", 3000, context.temp)
+	st.encodeHeaderField("x-big", big)
+	block := make([]byte, 0, 4000, context.temp)
+	var blk [dynamic]byte = make([dynamic]byte, 0, 4000, context.temp)
+	blk = append(blk, st.headerBuf.Bytes()...)
+	for range 3000 {
+		blk = append(blk, 0xbe) // indexed: the first entry of the dynamic table is 62 (0x80|62)
+	}
+	_ = block
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: blk[:],
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	// The server answers 431, and the connection is in order for another request.
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: false,
+		header:    []string{":status", "431"},
+	})
+	st.wantData(wantData{streamID: 1, endStream: true, size: 63 - 0})
+}
+
+// A header block that never ends: the server stops reading it when it is too large.
+func TestOwnContinuationFloodWithoutLimitSet(t *testing.T) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+	})
+	chunk := st.encodeHeaderRaw("x-pad", strings.Repeat("p", 8000, context.temp))
+	for range 200 {
+		st.writeContinuation(1, false, chunk)
+	}
+	sawGoAway := false
+	for {
+		f := st.readFrame()
+		if f == nil {
+			break
+		}
+		switch f.(type) {
+		case *HeadersFrame:
+			t.Fatalf("got HEADERS; want the connection closed")
+		case *GoAwayFrame:
+			sawGoAway = true
+		}
+	}
+	_ = sawGoAway // the server may close before the GOAWAY is written, as in Go's test
+}
+
+// Truncated input: half a frame, then the client closes.
+func TestOwnTruncatedInput(t *testing.T) {
+	for cut := 1; cut < 9+8; cut += 4 {
+		st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, nil)
+		st.greet()
+		// A PING frame: 9 bytes of header and 8 of data, cut short.
+		frame := [17]byte{0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8}
+		st.cw.Write(frame[:cut])
+		time.Sleep(5 * time.Millisecond)
+		_ = st.cc.Close()
+		st.Close()
+	}
+}
+
+// Many streams that are reset at once: the server asks the client to calm down.
+// (TestServerMaxHandlerGoroutines of Go's tests has the same on a smaller scale.)
+func TestOwnTooManyEarlyResets(t *testing.T) {
+	cfg := new(testServerConfig)
+	defer free(cfg)
+	cfg.h2.MaxConcurrentStreams = 5
+	st := newServerTester(t, nil, cfg)
+	defer st.Close()
+	st.greet()
+	id := uint32(1)
+	// Five handlers run and never return; their streams are reset, which frees the slots of
+	// the streams, and not the handlers.
+	for range 5 {
+		st.writeHeaders(HeadersFrameParam{StreamID: id, BlockFragment: st.encodeHeader(), EndStream: true, EndHeaders: true})
+		_ = st.nextHandlerCall()
+		st.writeRSTStream(id, ErrCodeCancel)
+		id += 2
+	}
+	// The next ones wait for a handler, and are reset: more than 4 times the limit wait.
+	for range 40 {
+		st.writeHeaders(HeadersFrameParam{StreamID: id, BlockFragment: st.encodeHeader(), EndStream: true, EndHeaders: true})
+		st.writeRSTStream(id, ErrCodeCancel)
+		id += 2
+	}
+	for {
+		f := st.readFrame()
+		if f == nil {
+			t.Fatal("closed with no GOAWAY")
+		}
+		if g, ok := f.(*GoAwayFrame); ok {
+			if g.ErrCode != ErrCodeEnhanceYourCalm {
+				t.Errorf("GOAWAY code %v; want ENHANCE_YOUR_CALM", g.ErrCode)
+			}
+			break
+		}
+	}
+}
+
+// The client reads nothing, and the server has a write byte timeout: it hangs up, and
+// the handler's write fails.
+func TestOwnClientNeverReads(t *testing.T) {
+	cfg := new(testServerConfig)
+	defer free(cfg)
+	cfg.h2.WriteByteTimeout = 100 * time.Millisecond
+	result := sync.NewChan[bool](1)
+	defer result.Free()
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		buf := make([]byte, 1<<20, context.allocator)
+		defer free(buf)
+		_, err := w.Write(buf) // the window is 64 KB: this blocks
+		result.Send(err != nil)
+	}, cfg)
+	defer st.Close()
+	st.greet()
+	getSlash(st)
+	if failed, _ := result.Recv(); !failed {
+		t.Error("the write of the handler did not fail")
+	}
+}
+
+// Many connections, each with a request, a response with trailers and a push, closed
+// in different ways: nothing of them stays (the runner checks the leaks).
+func TestOwnManyConnections(t *testing.T) {
+	for i := range 60 {
+		var st *serverTester
+		st = newTLSServerTester(t, func(w *responseWriter, r *ServerRequest) {
+			if r.RequestURI == "/" {
+				_ = w.Push("/pushed", "", nil)
+			}
+			w.Header().Set("Trailer", "X-T")
+			_, _ = w.WriteString("body")
+			w.Header().Set("X-T", "v")
+		}, nil)
+		st.greet()
+		getSlash(st)
+		switch i % 3 {
+		case 0:
+			// Read the whole answer.
+			ended := 0
+			for ended < 2 {
+				f := st.readFrame()
+				if f == nil {
+					break
+				}
+				if hf, ok := f.(*HeadersFrame); ok && hf.StreamEnded() {
+					ended++
+				}
+			}
+		case 1:
+			// Read one frame, and leave.
+			_ = st.readFrame()
+		case 2:
+			// Leave at once.
+		}
+		_ = st.cc.Close()
+		st.Close()
+	}
+	_ = strconv.Itoa
+}
+
+// The routes of the tags that the handler's threads and the serve loop give, asked of
+// functions that fail before they need a connection: a serverConn that has nothing.
+func TestOwnRoutesOfBlankConn(t *testing.T) {
+	sc := new(serverConn)
+	defer free(sc)
+	sc.alloc = context.allocator
+
+	// Write with a status that has no body, and over the declared length.
+	rws := new(responseWriterState)
+	defer free(rws)
+	w := &responseWriter{rws: rws}
+	rws.wroteHeader = true
+	rws.status = 204
+	if _, err := w.write(1, bs("x"), ""); err == nil || !err.HasRoute(responseWriter.write.BodyNotAllowed) {
+		t.Errorf("write with 204: %v", err.Route())
+	}
+	rws.status = 200
+	rws.sentContentLen = 3
+	if _, err := w.write(5, bs("12345"), ""); err == nil || !err.HasRoute(responseWriter.write.ContentLength) {
+		t.Errorf("write over the length: %v", err.Route())
+	} else if declared, _ := err.Int("declared"); declared != 3 {
+		t.Errorf("declared %d; want 3", declared)
+	}
+
+	// A push beyond the limit of the client.
+	sc.pushEnabled = true
+	sc.clientMaxStreams = 0
+	if _, err := sc.allocatePromisedID(nil); err == nil || !err.HasRoute(serverConn.allocatePromisedID.PushLimitReached) {
+		t.Errorf("allocatePromisedID: %v", err.Route())
+	}
+
+	// Trailers that do not end the stream.
+	st := new(stream)
+	defer free(st)
+	st.sc = sc
+	f := &MetaHeadersFrame{HeadersFrame: &HeadersFrame{}}
+	f.StreamID = 1
+	if err := st.processTrailerHeaders(f); err == nil || !err.HasRoute(stream.processTrailerHeaders.StreamError) {
+		t.Errorf("processTrailerHeaders: %v", err.Route())
+	}
+
+	// DATA after the client sent an error, with the window of the connection used up.
+	sc.sawFirstSettings = true
+	sc.inGoAway = true
+	sc.goAwayCode = ErrCodeProtocol
+	d := &DataFrame{}
+	d.valid = true
+	d.StreamID = 1
+	d.Length = 100
+	if err := sc.processFrame(d); err == nil || !err.HasRoute(serverConn.processFrame.StreamError) {
+		t.Errorf("processFrame: %v", err.Route())
+	}
+}

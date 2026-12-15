@@ -4768,3 +4768,59 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 **What I chose.** Nothing: the interface `PublicSuffixList` is there, the tests use Go's own `testPSL` and `dummypsl`, the guides say that a nil list is not secure and show a list of two rules. As in Go's `dummy_publicsuffix_test.go`, the `List` of the dummy is a nil interface, so Go's example runs without a list.
 
 **If you choose otherwise.** A step that ports `golang.org/x/net/publicsuffix` (its `list.go` and generated `table.go`, BSD 3-Clause, `third_party`), and a row for it in tier 4.
+
+## 439. `net/http/httptrace`: a trace is the field `Request.Trace`, not a value of a context (2026-12-15, step 41.8)
+
+**The question.** Go hangs a `ClientTrace` on the `context.Context` of a request (`WithClientTrace(ctx, trace)`, `ContextClientTrace(ctx)`), and `net` reaches the DNS and dial hooks through `internal/nettrace` in the same context. There is no `context.Context` in this library (the token of `context.cancel` ends what waits), and `net.Dialer` and the resolver have no such hooks.
+
+**What I chose.** `http.Request` has a field `Trace *httptrace.ClientTrace` (`Clone` copies it), `httptrace.WithClientTrace(parent, trace)` composes two traces and returns `trace`, a composed hook is a clone that `ClientTrace.Free` gives back, and `ContextClientTrace` is left out. The transport of HTTP/2 calls the hooks; the transport of HTTP/1 calls `GetConn`, `GotConn`, `GotFirstResponseByte`, `WroteRequest`, `ConnectStart`, `ConnectDone`, `TLSHandshakeStart` and `TLSHandshakeDone`; DNS, `PutIdleConn`, `Got100Continue`, `Got1xxResponse`, `Wait100Continue` and `WroteHeaders` are fields that nothing calls (`std/net/http/PORT.md` has the list).
+
+**If you choose otherwise.** Put values into the token of `context.cancel` (`Token.Value`), so that a trace travels with the token, and give `net` the hooks of `internal/nettrace`. That is a change of `cancel`, `net` and `net/http`.
+
+## 440. `internal/idna`: `ToASCII` is already the whole function that HTTP/2 uses (2026-12-15, step 41.8)
+
+**The question.** The step text asks for a minimal `idna.ToASCII` for ASCII names, failing with a tag for any other name. Go's `idna.ToASCII` is `Punycode.ToASCII`: the profile that changes each label that is not ASCII with Punycode and does nothing else, and needs no table. `std/internal/idna` has it since step 22.7/41.7 (`ToASCII(s, a)`, the tag `InvalidLabel`), and `net/http/internal/httpguts.PunycodeHostPort` and the transport of HTTP/2 call it.
+
+**What I chose.** Nothing new: HTTP/2 uses `internal/idna.ToASCII`, which gives the names of Go (`bücher.de` becomes `xn--bcher-kva.de`) where an ASCII-only function would fail for them. The rest of `golang.org/x/net/idna` (`Lookup`, `Display`, `Registration`, `ToUnicode`, the options, NFC and the tables of 300 KB) is not ported, as `std/internal/idna/PORT.md` says.
+
+**If you choose otherwise.** Port the package whole (its tables are generated: `tables17.0.0.go`, the trie, and `golang.org/x/text/unicode/norm`), which makes a tier 3 package of some 400 KB of source, and give `Request.Write` and the client the `Lookup` profile for names with capital letters or compatibility characters.
+
+## 441. `net/http/internal/hpack`, `httpsfv`, `httpcommon`: views, tables as data, tags (2026-12-15, step 41.8)
+
+**The question.** Go's HPACK decoder gives each field to the emit function as two new strings; its tables (the tree of the Huffman code, the static table with two maps, the common header names with two maps) are built when the program starts or at first use.
+
+**What I chose.** The decoder gives the emit function **views** (of the input, of the static table, of an entry of its dynamic table, or of a buffer where a Huffman string was decoded), good until the function returns; the dynamic table owns its entries (one block each) and `Free` gives them back; the decoder emits a field before it adds it (the name may be a view of an entry that the addition evicts). The tables are constant data: `huffmanNodes` (15 nodes of 256 entries, written from Go's `buildRootHuffmanNode` and checked against a port of it in `TestHuffmanNodes`), sorted arrays with a binary search for the maps. `httpcommon.LowerHeader` and `CanonicalHeader` return new memory (rule 1), and the transport uses `lowerView`, which does not allocate. `DecodeFull` returns one block.
+
+**If you choose otherwise.** Strings that the decoder allocates for every field (Go's way: simpler for the callers, a block for each name and value), and maps built when the program starts (a start cost for every program that imports `net/http`, which the step wants to avoid).
+
+## 442. HTTP/2: a request is good until its handler returns; threads; the stream limit (2026-12-15, step 41.8)
+
+**The question.** Go keeps the request of a stream and its body alive for as long as anything refers to them (`TestServerResetStreamUnreadBody` reads the body after the handler has exited), and starts a goroutine for each handler, bounded by `MaxConcurrentStreams` (and `MaxHandlers`).
+
+**What I chose.** The `ServerRequest` and the `http.Request` built from it, the body and the `ResponseWriter` are memory of the stream, which is freed when the stream is closed and the handler has returned: a handler may not give them to a thread that outlives it (`docs/AI_GUIDE.md`, M17). Each running handler is a thread, at most `MaxConcurrentStreams` (250) for each connection, which counts as **one** connection toward `Server.MaxConns` (the limit of step 22.8); the server-wide number of threads is therefore `MaxConns` times 250 at the most, and the connection has three threads of its own (the serve loop on the thread of `conn.serve`, a reader and a writer). An h2 connection is never evicted by `MaxConns`; it ends by `Close`, `Shutdown` or its idle timeout. `ResponseWriter.Abort()` stands in for `panic(http.ErrAbortHandler)` (there is no `recover`).
+
+**If you choose otherwise.** A pool of handler threads shared by the connections of a server (a hand-over that goroutines do not need, and a limit on the whole server), or `MaxConns` counting the streams (then a client with 250 streams could lock others out, which the limit exists to prevent for HTTP/1 only because a connection is a thread).
+
+## 443. HTTP/2: what is not here, and what differs (2026-12-15, step 41.8)
+
+**The question.** Go's HTTP/2 has h2c (unencrypted prior knowledge and the `Upgrade: h2c` request), `GODEBUG` settings, `gotrack` (goroutine ids for assertions), the test infrastructure of `testing/synctest` (fake clock and network), a `Transport.NewClientConn`, `x/net`'s `ConfigureServer`/`ConfigureTransports`, and the `Pusher` of the client side that rejects pushes.
+
+**What I chose.** Left out: h2c in both directions (`Protocols.UnencryptedHTTP2` is accepted and has no effect; `SawClientPreface` stays for a connection that net/http read the preface of itself), HTTP/3, `GODEBUG`, `gotrack`, `ConfigureServer`/`ConfigureTransports` of x/net, `Transport.NewClientConn` of net/http. The tests that need `testing/synctest` run on a harness of real threads and a real clock with timeouts of 20 to 400 ms (`server_harness_test.vare`, `transport_harness_test.vare`); `TestServerRFC9218PrioritySmallPayload` (the exact order of frames) is left out. A GOAWAY of a connection error is sent and flushed on a thread (Go writes it to a buffer that is never flushed); a SETTINGS flood gets one acknowledgement flag, as Go does; the waits of the client for a token poll every 25 ms (`cancelPollInterval`) because a token cannot wake a futex; a read gives bytes or an error, never both, so `TestTransportBodyDoubleEndStream` is left out.
+
+**If you choose otherwise.** Port h2c (the `Upgrade` and the prior-knowledge preface: some 300 lines in `net/http/http2.go` and `server.go`); make `std/time` able to run on a fake clock and `std/net` pipes with a buffer size, which brings back the synctest tests; let `cancel.Token` wake a futex, which removes the polling.
+
+## 444. A program that imports `net/http` is about 1.1 MB larger with HTTP/2 (2026-12-15, step 41.8)
+
+**The question.** Go enables HTTP/2 by default, with the option `nethttpomithttp2` to build it out. The compiler here links by reachability, and `Server.Serve`, `conn.serve` and `Transport.RoundTrip` reach the code of HTTP/2 by plain calls, as in Go: `examples/http` is 4,935,952 bytes on main (9e7ab1b4) and 6,044,400 now with the native backend (+22.5%), and 4,105,712 and 5,170,616 with `-cc gcc -release` (+25.9%). Programs that do not import `net/http` are byte for byte the same.
+
+**What I chose.** Nothing: the default is that a program that serves or asks for TLS speaks HTTP/2, as Go's does, and a registration through `init` would make HTTP/2 opt-in, which differs from Go in the one thing most programs rely on.
+
+**If you choose otherwise.** Let the compiler link `http2` only where `https`, `ServeTLS`, `ListenAndServeTLS` or `EnableHTTP2` is reachable (the calls are on the ALPN paths: a conditional link, which needs the reachability analysis to look at the value of a constant argument), or an explicit build setting that leaves HTTP/2 out, as `nethttpomithttp2`.
+
+## 445. HTTP/2: the examples of the owner's step text that were met in another way (2026-12-15, step 41.8)
+
+**The question.** The step asked for `httptest` to get `EnableHTTP2` and for "the tests of M22 that go through `httptest` run a second time with it".
+
+**What I chose.** `httptest.Server.EnableHTTP2` is there (`NextProtos` is `h2` only, as in Go, and the client gets `ForceAttemptHTTP2`). 116 tests of `std/net/http` run for HTTP/1 and for HTTP/2 through the helper `run(t, f, modes...)` of `testserver_test.vare` (`http1Mode`, `https1Mode`, `http2Mode`, as Go's `clientserver_test.go`), 35 of them also for HTTP/1 over TLS; the 15 tests of the raw wire and the 35 of the client against a fake HTTP/1 wire server stay HTTP/1 only (`std/net/http/PORT.md` lists them). `curl --http2 -k` (curl 8.21.0 with nghttp2 1.69.0) passes six tests (`curl_test.vare`: GET, POST, one connection for two URLs, 1 MB both ways byte for byte, a trailer, `--http1.1`), and they skip when curl is not there or has no HTTP/2.
+
+**If you choose otherwise.** Run every test of `std/net/http` in the three modes (Go runs 176 of the ported ones in h2), which needs the fake-wire tests rewritten over a fake h2 wire.

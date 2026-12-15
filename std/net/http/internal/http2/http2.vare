@@ -1,0 +1,503 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/http2.go.
+
+// Package http2 implements the HTTP/2 protocol.
+//
+// This package is low-level and intended to be used directly by very
+// few people. Most users will use it indirectly through the automatic
+// use by the net/http package (from Go 1.6 and later).
+// For use in earlier Go versions see ConfigureServer. (Transport support
+// requires Go 1.6 or later)
+//
+// See https://http2.github.io/ for more information on HTTP/2.
+//
+// Memory: whatever a [Framer] gives out (a frame, its data, the fields of a
+// MetaHeadersFrame) is a view that is good until the next call that reads a
+// frame. Everything that a connection, a stream, a pipe, a buffer or a
+// scheduler holds is freed by its Free; nothing is left to a collector.
+package http2
+
+import (
+	"bufio"
+	"crypto/tls"
+	"fmt"
+	"internal/httpguts"
+	"mem"
+	"net"
+	"os"
+	"simd"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+)
+
+var (
+	VerboseLogs    bool
+	logFrameWrites bool
+	logFrameReads  bool
+
+	// Enabling extended CONNECT by causes browsers to attempt to use
+	// WebSockets-over-HTTP/2. This results in problems when the server's websocket
+	// package doesn't support extended CONNECT.
+	//
+	// Disable extended CONNECT by default for now.
+	//
+	// Issue #71128.
+	disableExtendedConnectProtocol = true
+
+	inTests = false
+)
+
+func init() {
+	e := os.Getenv("GODEBUG")
+	if strings.Contains(e, "http2debug=1") {
+		VerboseLogs = true
+	}
+	if strings.Contains(e, "http2debug=2") {
+		VerboseLogs = true
+		logFrameWrites = true
+		logFrameReads = true
+	}
+	if strings.Contains(e, "http2xconnect=1") {
+		disableExtendedConnectProtocol = false
+	}
+}
+
+const (
+	// ClientPreface is the string that must be sent by new
+	// connections from clients.
+	ClientPreface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+
+	// SETTINGS_MAX_FRAME_SIZE default
+	// https://httpwg.org/specs/rfc7540.html#rfc.section.6.5.2
+	initialMaxFrameSize = 16384
+
+	// NextProtoTLS is the NPN/ALPN protocol negotiated during
+	// HTTP/2's TLS setup.
+	NextProtoTLS = "h2"
+
+	// https://httpwg.org/specs/rfc7540.html#SettingValues
+	initialHeaderTableSize = 4096
+
+	initialWindowSize = 65535 // 6.9.2 Initial Flow Control Window Size
+
+	defaultMaxReadFrameSize = 1 << 20
+)
+
+// clientPreface is ClientPreface as bytes: a conversion of a string is not
+// made at run time, so it is written out. (TestClientPreface compares them.)
+var clientPreface = [len(ClientPreface)]byte{
+	'P', 'R', 'I', ' ', '*', ' ', 'H', 'T', 'T', 'P', '/', '2', '.', '0', '\r', '\n',
+	'\r', '\n', 'S', 'M', '\r', '\n', '\r', '\n',
+}
+
+type streamState int
+
+// HTTP/2 stream states.
+//
+// See http://tools.ietf.org/html/rfc7540#section-5.1.
+//
+// For simplicity, the server code merges "reserved (local)" into
+// "half-closed (remote)". This is one less state transition to track.
+// The only downside is that we send PUSH_PROMISEs slightly less
+// liberally than allowable. More discussion here:
+// https://lists.w3.org/Archives/Public/ietf-http-wg/2016JulSep/0599.html
+//
+// "reserved (remote)" is omitted since the client code does not
+// support server push.
+const (
+	stateIdle streamState = iota
+	stateOpen
+	stateHalfClosedLocal
+	stateHalfClosedRemote
+	stateClosed
+)
+
+var stateName = [...]string{
+	stateIdle:             "Idle",
+	stateOpen:             "Open",
+	stateHalfClosedLocal:  "HalfClosedLocal",
+	stateHalfClosedRemote: "HalfClosedRemote",
+	stateClosed:           "Closed",
+}
+
+// String returns the name of the state, a constant.
+func (st streamState) String() string {
+	return stateName[st]
+}
+
+// Setting is a setting parameter: which setting it is, and its value.
+type Setting struct {
+	// ID is which setting is being set.
+	// See https://httpwg.org/specs/rfc7540.html#SettingFormat
+	ID SettingID
+
+	// Val is the value.
+	Val uint32
+}
+
+// String returns the setting as "[NAME = value]".
+//
+// Allocates: the string is new memory of a.
+func (s Setting) String(a mem.Allocator = context.allocator) string {
+	name := s.ID.String(a)
+	defer strings.Free(name, a)
+	return fmt.SprintfIn(a, "[%s = %d]", name, s.Val)
+}
+
+// Valid reports whether the setting is valid. It fails with the tag
+// ConnectionError (metadata code, the ErrCode as a number) when it is not.
+func (s Setting) Valid() cant ConnectionError {
+	// Limits and error codes from 6.5.2 Defined SETTINGS Parameters
+	switch s.ID {
+	case SettingEnablePush:
+		if s.Val != 1 && s.Val != 0 {
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+		}
+	case SettingInitialWindowSize:
+		if s.Val > 1<<31-1 {
+			fail ConnectionError("connection error", code: int64(ErrCodeFlowControl))
+		}
+	case SettingMaxFrameSize:
+		if s.Val < 16384 || s.Val > 1<<24-1 {
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+		}
+	case SettingEnableConnectProtocol:
+		if s.Val != 1 && s.Val != 0 {
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+		}
+	}
+}
+
+// A SettingID is an HTTP/2 setting as defined in
+// https://httpwg.org/specs/rfc7540.html#iana-settings
+type SettingID uint16
+
+const (
+	SettingHeaderTableSize       SettingID = 0x1
+	SettingEnablePush            SettingID = 0x2
+	SettingMaxConcurrentStreams  SettingID = 0x3
+	SettingInitialWindowSize     SettingID = 0x4
+	SettingMaxFrameSize          SettingID = 0x5
+	SettingMaxHeaderListSize     SettingID = 0x6
+	SettingEnableConnectProtocol SettingID = 0x8
+	SettingNoRFC7540Priorities   SettingID = 0x9
+)
+
+// settingName returns the name of a setting that has one: Go's map
+// settingName is a switch here.
+func settingName(s SettingID) (string, bool) {
+	switch s {
+	case SettingHeaderTableSize:
+		return "HEADER_TABLE_SIZE", true
+	case SettingEnablePush:
+		return "ENABLE_PUSH", true
+	case SettingMaxConcurrentStreams:
+		return "MAX_CONCURRENT_STREAMS", true
+	case SettingInitialWindowSize:
+		return "INITIAL_WINDOW_SIZE", true
+	case SettingMaxFrameSize:
+		return "MAX_FRAME_SIZE", true
+	case SettingMaxHeaderListSize:
+		return "MAX_HEADER_LIST_SIZE", true
+	case SettingEnableConnectProtocol:
+		return "ENABLE_CONNECT_PROTOCOL", true
+	case SettingNoRFC7540Priorities:
+		return "NO_RFC7540_PRIORITIES", true
+	}
+	return "", false
+}
+
+// String returns the name of the setting, or "UNKNOWN_SETTING_<n>".
+//
+// Allocates: the string is new memory of a, in every case.
+func (s SettingID) String(a mem.Allocator = context.allocator) string {
+	if v, ok := settingName(s); ok {
+		return strings.Clone(v, a)
+	}
+	return fmt.SprintfIn(a, "UNKNOWN_SETTING_%d", uint16(s))
+}
+
+// validWireHeaderFieldName reports whether v is a valid header field
+// name (key). See httpguts.ValidHeaderName for the base rules.
+//
+// Further, http2 says:
+//
+//	"Just as in HTTP/1.x, header field names are strings of ASCII
+//	characters that are compared in a case-insensitive
+//	fashion. However, header field names MUST be converted to
+//	lowercase prior to their encoding in HTTP/2. "
+func validWireHeaderFieldName(v string) bool {
+	if len(v) == 0 {
+		return false
+	}
+	if simd.Enabled() && len(v) >= simdMin {
+		return validWire16(view(v))
+	}
+	// Go ranges over the runes of v; a byte of 0x80 or more is no token
+	// rune, whether it is part of a sequence or not, so the bytes do.
+	for i := 0; i < len(v); i++ {
+		r := rune(v[i])
+		if !httpguts.IsTokenRune(r) {
+			return false
+		}
+		if 'A' <= r && r <= 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// httpCodeString returns the text of a status code. The text is a constant
+// for 200 and 404, and otherwise written into scratch, which has to be
+// kept as long as the text is used: Go's strconv.Itoa makes a string.
+func httpCodeString(code int, scratch *[20]byte) string {
+	switch code {
+	case 200:
+		return "200"
+	case 404:
+		return "404"
+	}
+	neg := code < 0
+	u := uint64(code)
+	if neg {
+		u = -u
+	}
+	i := len(scratch)
+	for {
+		i--
+		scratch[i] = byte('0' + u%10)
+		u /= 10
+		if u == 0 {
+			break
+		}
+	}
+	if neg {
+		i--
+		scratch[i] = '-'
+	}
+	return unsafe.String(&scratch[i], len(scratch)-i)
+}
+
+// A closeWaiter is like a sync.WaitGroup but only goes 1 to 0 (open to closed).
+// In Go it is a chan struct{}; here it owns a channel, which Free gives back.
+type closeWaiter struct {
+	ch *sync.Chan[struct{}]
+}
+
+// Init makes a closeWaiter usable.
+// It exists because so a closeWaiter value can be placed inside a
+// larger struct and have the Mutex and Cond's memory in the same
+// allocation.
+//
+// Allocates: the channel is a block of a, which Free gives back.
+func (cw *closeWaiter) Init(a mem.Allocator = context.allocator) {
+	cw.ch = sync.NewChan[struct{}](0, a)
+}
+
+// Close marks the closeWaiter as closed and unblocks any waiters.
+func (cw *closeWaiter) Close() {
+	cw.ch.Close()
+}
+
+// Wait waits for the closeWaiter to become closed.
+func (cw *closeWaiter) Wait() {
+	cw.ch.Recv()
+}
+
+// Free gives the channel back. No thread is in Wait or Close any more.
+func (cw *closeWaiter) Free() {
+	if cw.ch != nil {
+		cw.ch.Free()
+		cw.ch = nil
+	}
+}
+
+// bufferedWriter is a buffered writer that writes to w.
+// Its buffered writer is lazily allocated as needed, to minimize
+// idle memory usage with many connections.
+type bufferedWriter struct {
+	_           incomparable
+	conn        net.Conn      // immutable
+	bw          bufio.Writer  // valid when buffered
+	buffered    bool          // data is buffered: bw has a buffer
+	byteTimeout time.Duration // immutable, WriteByteTimeout
+	werr        error
+	alloc       mem.Allocator // where the buffer comes from
+
+	tw bufferedWriterTimeoutWriter // what bw writes to: part of this block, since bw keeps its address
+}
+
+// newBufferedWriter returns a bufferedWriter that writes to conn; its buffer is
+// a block of a, which it takes at the first Write and gives back at Flush.
+//
+// Allocates: the writer is a block of a, which Free gives back.
+func newBufferedWriter(conn net.Conn, timeout time.Duration, a mem.Allocator = context.allocator) *bufferedWriter {
+	w := new(bufferedWriter, a)
+	w.conn = conn
+	w.byteTimeout = timeout
+	w.alloc = a
+	w.tw.w = w
+	return w
+}
+
+// Free gives back the buffer, if there is one, the error, and the writer. The
+// writer must not be used any more.
+func (w *bufferedWriter) Free() {
+	if w.buffered {
+		w.bw.Free()
+		w.buffered = false
+	}
+	free(w.werr)
+	a := w.alloc
+	free(w, a)
+}
+
+// bufWriterPoolBufferSize is the size of bufio.Writer's
+// buffers created by bufferedWriter. (Go takes them from a pool, bufWriterPool;
+// here a bufferedWriter takes one block at its first Write and gives it back at
+// Flush.)
+//
+// TODO: pick a less arbitrary value? this is a bit under
+// (3 x typical 1500 byte MTU) at least. Other than that,
+// not much thought went into it.
+const bufWriterPoolBufferSize = 4 << 10
+
+func (w *bufferedWriter) Available() int {
+	if !w.buffered {
+		return bufWriterPoolBufferSize
+	}
+	return w.bw.Available()
+}
+
+func (w *bufferedWriter) Write(p []byte) (n int) cant {
+	if w.werr != nil {
+		fail w.werr.Clone()
+	}
+	if !w.buffered {
+		w.bw = bufio.NewWriterSize(&w.tw, bufWriterPoolBufferSize, w.alloc)
+		w.buffered = true
+	}
+	n, err := w.bw.Write(p)
+	if err != nil {
+		w.werr = err
+		fail w.werr.Clone()
+	}
+	return n
+}
+
+func (w *bufferedWriter) Flush() cant {
+	if !w.buffered {
+		return
+	}
+	if w.werr != nil {
+		fail w.werr.Clone()
+	}
+	err := w.bw.Flush()
+	w.bw.Free()
+	w.buffered = false
+	if err != nil {
+		w.werr = err
+		fail w.werr.Clone()
+	}
+}
+
+type bufferedWriterTimeoutWriter struct{ w *bufferedWriter }
+
+func (tw *bufferedWriterTimeoutWriter) Write(p []byte) (n int) cant {
+	return try writeWithByteTimeout(tw.w.conn, tw.w.byteTimeout, p)
+}
+
+// writeWithByteTimeout writes to conn.
+// If more than timeout passes without any bytes being written to the connection,
+// the write fails.
+func writeWithByteTimeout(conn net.Conn, timeout time.Duration, p []byte) (n int) cant {
+	if timeout <= 0 {
+		return try conn.Write(p)
+	}
+	for {
+		try conn.SetWriteDeadline(time.Now().Add(timeout))
+		nn, err := conn.Write(p[n:])
+		if err != nil {
+			if w, ok := err.Int("written"); ok {
+				nn = int(w)
+			} else {
+				nn = 0
+			}
+		}
+		n += nn
+		if n == len(p) || nn == 0 || err == nil || err.Tag != net.Conn.Write.Timeout {
+			// Either we finished the write, made no progress, or hit the deadline.
+			// Whichever it is, we're done now.
+			_ = conn.SetWriteDeadline(time.Time{})
+			fail err
+			return n
+		}
+		free(err)
+	}
+}
+
+func mustUint31(v int32) uint32 {
+	if v < 0 || v > 2147483647 {
+		panic("out of range")
+	}
+	return uint32(v)
+}
+
+// bodyAllowedForStatus reports whether a given response status code
+// permits a body. See RFC 7230, section 3.3.
+func bodyAllowedForStatus(status int) bool {
+	switch {
+	case status >= 100 && status <= 199:
+		return false
+	case status == 204:
+		return false
+	case status == 304:
+		return false
+	}
+	return true
+}
+
+// Go's httpError and its value errTimeout ("http2: timeout awaiting response
+// headers"), an error with the methods Timeout and Temporary, are the tag
+// Timeout of the function of the transport that waits for the headers
+// (transport.vare, part 3).
+
+type connectionStater interface {
+	ConnectionState() tls.ConnectionState
+}
+
+// A sorter has the sorted keys of a header, in an array that it owns and
+// reuses (Go takes sorters from a sync.Pool). Free gives the array back.
+type sorter struct {
+	v [dynamic]string // owned by sorter
+}
+
+// Keys returns the sorted keys of h.
+//
+// The returned slice is only valid until s is used again or freed. The
+// strings are the keys of h.
+func (s *sorter) Keys(h Header) []string {
+	s.v = s.v[:0]
+	for k := range h {
+		s.v = append(s.v, k)
+	}
+	sort.Strings(s.v[:])
+	return s.v[:]
+}
+
+// Free gives the array back.
+func (s *sorter) Free() {
+	free(s.v)
+	s.v = nil
+}
+
+// incomparable is a zero-width, non-comparable type. Adding it to a struct
+// makes that struct also non-comparable, and generally doesn't add
+// any size (as long as it's first).
+type incomparable [0]func()

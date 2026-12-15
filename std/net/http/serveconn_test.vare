@@ -45,8 +45,10 @@ func TestConsumingBodyOnNextConn(t *testing.T) {
 	}
 }
 
-func TestSetsRemoteAddr(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestSetsRemoteAddr(t *testing.T) { run(t, testSetsRemoteAddr) }
+
+func testSetsRemoteAddr(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		_, _ = io.WriteString(w, r.RemoteAddr)
 	}))
 	defer cs.Free()
@@ -57,8 +59,10 @@ func TestSetsRemoteAddr(t *testing.T) {
 
 // TestHeadResponses verifies that all MIME type sniffing and Content-Length
 // counting of GET requests also happens on HEAD requests.
-func TestHeadResponses(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestHeadResponses(t *testing.T) { run(t, testHeadResponses) }
+
+func testHeadResponses(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		if _, err := io.WriteString(w, "<html>"); err != nil {
 			t.Errorf("ResponseWriter.Write: %v", err)
 		}
@@ -366,7 +370,9 @@ func TestRequestBodyTimeoutClosesConnection(t *testing.T) {
 	})
 }
 
-func TestTimeoutHandler(t *testing.T) {
+func TestTimeoutHandler(t *testing.T) { run(t, testTimeoutHandler) }
+
+func testTimeoutHandler(t *testing.T, mode testMode) {
 	hold := uint32(0)
 	sayHi := HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.Header().Set("X-From", "handler")
@@ -412,7 +418,7 @@ func TestTimeoutHandler(t *testing.T) {
 		h.testToken = p.token
 		mux.Handle(p.path, h)
 	}
-	cs := newServer(t, mux)
+	cs := newServerMode(t, mode, mux)
 	defer cs.Free()
 
 	// Succeed without timing out:
@@ -463,7 +469,9 @@ func TestTimeoutHandler(t *testing.T) {
 }
 
 // See issues 8209 and 8414.
-func TestTimeoutHandlerRace(t *testing.T) {
+func TestTimeoutHandlerRace(t *testing.T) { run(t, testTimeoutHandlerRace) }
+
+func testTimeoutHandlerRace(t *testing.T, mode testMode) {
 	delayHi := HandlerFunc(func(w ResponseWriter, r *Request) {
 		ms, err := strconv.Atoi(r.URL.Path[1:])
 		if err != nil {
@@ -477,7 +485,7 @@ func TestTimeoutHandlerRace(t *testing.T) {
 	})
 	h := TimeoutHandler(delayHi, 20*time.Millisecond, "")
 	defer free(h)
-	cs := newServer(t, h)
+	cs := newServerMode(t, mode, h)
 	defer cs.Free()
 
 	var wg sync.WaitGroup
@@ -502,10 +510,12 @@ func TestTimeoutHandlerRace(t *testing.T) {
 
 // See issues 8209 and 8414.
 // Both issues involved panics in the implementation of TimeoutHandler.
-func TestTimeoutHandlerRaceHeader(t *testing.T) {
+func TestTimeoutHandlerRaceHeader(t *testing.T) { run(t, testTimeoutHandlerRaceHeader) }
+
+func testTimeoutHandlerRaceHeader(t *testing.T, mode testMode) {
 	h := TimeoutHandler(HandlerFunc(send204), time.Nanosecond, "")
 	defer free(h)
-	cs := newServer(t, h)
+	cs := newServerMode(t, mode, h)
 	defer cs.Free()
 	var wg sync.WaitGroup
 	for range 5 {
@@ -554,10 +564,12 @@ func TestTimeoutHandlerStartTimerWhenServing(t *testing.T) {
 }
 
 // https://golang.org/issue/15948
-func TestTimeoutHandlerEmptyResponse(t *testing.T) {
+func TestTimeoutHandlerEmptyResponse(t *testing.T) { run(t, testTimeoutHandlerEmptyResponse) }
+
+func testTimeoutHandlerEmptyResponse(t *testing.T, mode testMode) {
 	h := TimeoutHandler(HandlerFunc(nothing), time.Minute, "")
 	defer free(h)
-	cs := newServer(t, h)
+	cs := newServerMode(t, mode, h)
 	defer cs.Free()
 	res, err := cs.c.Get(cs.url)
 	if err != nil {
@@ -597,15 +609,17 @@ func TestServerWriteHijackZeroBytes(t *testing.T) {
 	}
 }
 
-func TestRequestLimit(t *testing.T) {
+func TestRequestLimit(t *testing.T) { run(t, testRequestLimit) }
+
+func testRequestLimit(t *testing.T, mode testMode) {
 	shortDelay(t)
 	defer longDelay()
-	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := prepareServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		t.Error("didn't expect to get request in Handler")
 	}))
 	defer cs.Free()
 	cs.srv.MaxHeaderBytes = 1 << 14
-	cs.start()
+	cs.startMode()
 	req := newTestRequest(t, "GET", cs.url, nil)
 	defer req.Free()
 	req.Header.Set("Big", strings.Repeat("x", 1<<14+4096, context.temp))
@@ -613,6 +627,21 @@ func TestRequestLimit(t *testing.T) {
 	// Some HTTP clients may fail on this undefined behavior (server replying and
 	// closing the connection while the request is still being written), but
 	// we do support it (at least currently), so we expect a response below.
+	if mode == http2Mode {
+		// In HTTP/2, the result depends on a race. If the client has received the
+		// server's SETTINGS before RoundTrip starts sending the request, then RoundTrip
+		// will fail with an error. Otherwise, the client should receive a 431 from the
+		// server.
+		if err == nil {
+			if res.StatusCode != 431 {
+				t.Errorf("expected 431 response status; got: %s", res.Status)
+			}
+			res.Free()
+		} else {
+			free(err)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatalf("Do: %v", err)
 	}
@@ -697,9 +726,11 @@ func (b *countingBody) Read(p []byte) (n int) cant EOF {
 
 func (b *countingBody) Close() cant { atomic.StoreUint32(&b.closed, 1) }
 
-func TestRequestBodyLimit(t *testing.T) {
+func TestRequestBodyLimit(t *testing.T) { run(t, testRequestBodyLimit) }
+
+func testRequestBodyLimit(t *testing.T, mode testMode) {
 	const limit = 1 << 20
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		r.Body = MaxBytesReader(w, r.Body, limit, context.temp)
 		n := 0
 		var buf [4096]byte
@@ -984,11 +1015,13 @@ func TestDoubleHijack(t *testing.T) {
 }
 
 // See golang.org/issue/5660
-func TestServerReaderFromOrder(t *testing.T) {
+func TestServerReaderFromOrder(t *testing.T) { run(t, testServerReaderFromOrder) }
+
+func testServerReaderFromOrder(t *testing.T, mode testMode) {
 	const size = 3 << 20
 	pr, pw := io.Pipe()
 	defer pw.Free()
-	cs := newServer(t, HandlerFunc(func(rw ResponseWriter, req *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(rw ResponseWriter, req *Request) {
 		rw.Header().Set("Content-Type", "text/plain") // prevent sniffing path
 		var wg sync.WaitGroup
 		wg.Go(func() {
@@ -1021,18 +1054,20 @@ func TestServerReaderFromOrder(t *testing.T) {
 // proxy).  So then two people own that Request.Body (both the server
 // and the http client), and both think they can close it on failure.
 // Therefore, all incoming server requests Bodies need to be thread-safe.
-func TestTransportAndServerSharedBodyRace(t *testing.T) {
+func TestTransportAndServerSharedBodyRace(t *testing.T) { run(t, testTransportAndServerSharedBodyRace) }
+
+func testTransportAndServerSharedBodyRace(t *testing.T, mode testMode) {
 	shortDelay(t)
 	defer longDelay()
 	const bodySize = 1 << 20
-	backend := newServer(t, HandlerFunc(func(rw ResponseWriter, req *Request) {
+	backend := newServerMode(t, mode, HandlerFunc(func(rw ResponseWriter, req *Request) {
 		_, err := io.CopyN(rw, req.Body, bodySize)
 		free(err)
 		context.cancel.Wait(time.Minute)
 	}))
 	defer backend.Free()
 
-	proxy := newServer(t, HandlerFunc(func(rw ResponseWriter, req *Request) {
+	proxy := newServerMode(t, mode, HandlerFunc(func(rw ResponseWriter, req *Request) {
 		src := cancel.New()
 		defer src.Free()
 		context.cancel = src.Token()
@@ -1208,9 +1243,11 @@ func TestServerKeepAlivesEnabledResultClose(t *testing.T) {
 }
 
 // golang.org/issue/7856
-func TestServerEmptyBodyRace(t *testing.T) {
+func TestServerEmptyBodyRace(t *testing.T) { run(t, testServerEmptyBodyRace) }
+
+func testServerEmptyBodyRace(t *testing.T, mode testMode) {
 	n := uint32(0)
-	cs := newServer(t, HandlerFunc(func(rw ResponseWriter, req *Request) { atomic.AddUint32(&n, 1) }))
+	cs := newServerMode(t, mode, HandlerFunc(func(rw ResponseWriter, req *Request) { atomic.AddUint32(&n, 1) }))
 	defer cs.Free()
 	var wg sync.WaitGroup
 	const reqs = 20
@@ -1413,8 +1450,10 @@ func TestHandlerFinishSkipBigContentLengthRead(t *testing.T) {
 	}
 }
 
-func TestHandlerSetsBodyNil(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestHandlerSetsBodyNil(t *testing.T) { run(t, testHandlerSetsBodyNil) }
+
+func testHandlerSetsBodyNil(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		r.Body = nil
 		_, _ = io.WriteString(w, r.RemoteAddr)
 	}))
@@ -1652,10 +1691,12 @@ func TestServerSetKeepAlivesEnabledClosesConns(t *testing.T) {
 	waitUntil(t, "the server has no connection", func() bool { return atomic.LoadUint32(&cs.srv.conns) == 0 })
 }
 
-func TestServerShutdown(t *testing.T) {
+func TestServerShutdown(t *testing.T) { run(t, testServerShutdown) }
+
+func testServerShutdown(t *testing.T, mode testMode) {
 	var started, notified, refused uint32
 	done := &refused // a thread has copies of what it captures
-	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := prepareServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		// Shutdown is graceful, so it should not interrupt this in-flight response
 		// but should reject new requests.
 		atomic.StoreUint32(&started, 1)
@@ -1667,7 +1708,7 @@ func TestServerShutdown(t *testing.T) {
 	}))
 	defer cs.Free()
 	cs.srv.RegisterOnShutdown(func() { atomic.AddUint32(&notified, 1) })
-	cs.start()
+	cs.startMode()
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -1990,7 +2031,9 @@ func TestUnsupportedTransferEncodingsReturn501(t *testing.T) {
 }
 
 // Issue 31753: don't sniff when Content-Encoding is set
-func TestContentEncodingNoSniffing(t *testing.T) {
+func TestContentEncodingNoSniffing(t *testing.T) { run(t, testContentEncodingNoSniffing) }
+
+func testContentEncodingNoSniffing(t *testing.T, mode testMode) {
 	for _, tt := range []struct {
 		name            string
 		body            string
@@ -2003,7 +2046,7 @@ func TestContentEncodingNoSniffing(t *testing.T) {
 		{"phony content-encoding", "doctype html><p>Hello</p>", true, "foo/bar", ""},
 		{"empty but set content-encoding", "ID3", true, "", "audio/mpeg"},
 	} {
-		cs := newServer(t, HandlerFunc(func(rw ResponseWriter, r *Request) {
+		cs := newServerMode(t, mode, HandlerFunc(func(rw ResponseWriter, r *Request) {
 			if tt.set {
 				rw.Header().Set("Content-Encoding", tt.contentEncoding)
 			}
@@ -2165,7 +2208,9 @@ func TestMuxRedirectRelative(t *testing.T) {
 }
 
 // TestQuerySemicolon tests the behavior of semicolons in queries. See Issue 25192.
-func TestQuerySemicolon(t *testing.T) {
+func TestQuerySemicolon(t *testing.T) { run(t, testQuerySemicolon) }
+
+func testQuerySemicolon(t *testing.T, mode testMode) {
 	for _, tt := range []struct {
 		query              string
 		xNoSemicolons      string
@@ -2198,7 +2243,7 @@ func TestQuerySemicolon(t *testing.T) {
 			if allow {
 				h = allowing
 			}
-			cs := newServer(t, h)
+			cs := newServerMode(t, mode, h)
 			if got := cs.get(strings.Concat(context.temp, "/", tt.query)); got != want {
 				t.Errorf("%s, %v: Body = %q; want = %q", tt.query, allow, got, want)
 			}
@@ -2365,9 +2410,11 @@ func testHeadBody(t *testing.T, method string) {
 
 // TestDisableContentLength verifies that the Content-Length is set by default
 // or disabled when the header is there without a value.
-func TestDisableContentLength(t *testing.T) {
+func TestDisableContentLength(t *testing.T) { run(t, testDisableContentLength) }
+
+func testDisableContentLength(t *testing.T, mode testMode) {
 	for _, disable := range []bool{true, false} {
-		cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 			if disable {
 				w.Header().setNone("Content-Length")
 			}
@@ -2391,9 +2438,11 @@ func TestDisableContentLength(t *testing.T) {
 	}
 }
 
-func TestErrorContentLength(t *testing.T) {
+func TestErrorContentLength(t *testing.T) { run(t, testErrorContentLength) }
+
+func testErrorContentLength(t *testing.T, mode testMode) {
 	const errorBody = "an error occurred"
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.Header().Set("Content-Length", "1000")
 		Error(w, errorBody, 400)
 	}))
@@ -2426,8 +2475,10 @@ func TestError(t *testing.T) {
 }
 
 // Issue 75933.
-func TestServerExpect100ContinueUnreadBody(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestServerExpect100ContinueUnreadBody(t *testing.T) { run(t, testServerExpect100ContinueUnreadBody) }
+
+func testServerExpect100ContinueUnreadBody(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.WriteHeader(StatusOK)
 		// Make sure that Read after not sending status 100 does not hang.
 		// TODO: Read in this situation should return an error.
@@ -2646,11 +2697,13 @@ func TestServerReadTimeout(t *testing.T) {
 	}
 }
 
-func TestServerNoReadTimeout(t *testing.T) {
+func TestServerNoReadTimeout(t *testing.T) { run(t, testServerNoReadTimeout) }
+
+func testServerNoReadTimeout(t *testing.T, mode testMode) {
 	const reqBody = "Hello, Gophers!"
 	const resBody = "Hi, Gophers!"
 	for _, timeout := range []time.Duration{0, -1} {
-		cs := prepareServer(t, HandlerFunc(func(res ResponseWriter, req *Request) {
+		cs := prepareServerMode(t, mode, HandlerFunc(func(res ResponseWriter, req *Request) {
 			ctl := NewResponseController(res)
 			_ = ctl.EnableFullDuplex()
 			res.WriteHeader(StatusOK)
@@ -2667,7 +2720,7 @@ func TestServerNoReadTimeout(t *testing.T) {
 			_, _ = io.WriteString(res, resBody)
 		}))
 		cs.srv.ReadTimeout = timeout
-		cs.start()
+		cs.startMode()
 		pr, pw := io.Pipe()
 		res, err := cs.c.Post(cs.url, "text/plain", pr)
 		if err != nil {
@@ -2686,11 +2739,13 @@ func TestServerNoReadTimeout(t *testing.T) {
 	}
 }
 
-func TestServerWriteTimeout(t *testing.T) {
+func TestServerWriteTimeout(t *testing.T) { run(t, testServerWriteTimeout) }
+
+func testServerWriteTimeout(t *testing.T, mode testMode) {
 	piece := strings.Repeat("a", 64<<10, context.temp)
 	for timeout := 5 * time.Millisecond; ; timeout *= 2 {
 		ended := uint32(0)
-		cs := prepareServer(t, HandlerFunc(func(res ResponseWriter, req *Request) {
+		cs := prepareServerMode(t, mode, HandlerFunc(func(res ResponseWriter, req *Request) {
 			for {
 				_, err := io.WriteString(res, piece)
 				if err != nil {
@@ -2704,7 +2759,7 @@ func TestServerWriteTimeout(t *testing.T) {
 			atomic.StoreUint32(&ended, 1)
 		}))
 		cs.srv.WriteTimeout = timeout
-		cs.start()
+		cs.startMode()
 		res, err := cs.c.Get(cs.url)
 		if err != nil {
 			// Probably caused by the write timeout expiring before the handler runs.
@@ -2724,10 +2779,12 @@ func TestServerWriteTimeout(t *testing.T) {
 	}
 }
 
-func TestServerNoWriteTimeout(t *testing.T) {
+func TestServerNoWriteTimeout(t *testing.T) { run(t, testServerNoWriteTimeout) }
+
+func testServerNoWriteTimeout(t *testing.T, mode testMode) {
 	piece := strings.Repeat("a", 64<<10, context.temp)
 	for _, timeout := range []time.Duration{0, -1} {
-		cs := prepareServer(t, HandlerFunc(func(res ResponseWriter, req *Request) {
+		cs := prepareServerMode(t, mode, HandlerFunc(func(res ResponseWriter, req *Request) {
 			for {
 				if _, err := io.WriteString(res, piece); err != nil {
 					free(err)
@@ -2736,7 +2793,7 @@ func TestServerNoWriteTimeout(t *testing.T) {
 			}
 		}))
 		cs.srv.WriteTimeout = timeout
-		cs.start()
+		cs.startMode()
 		res, err := cs.c.Get(cs.url)
 		if err != nil {
 			t.Fatal(err)
@@ -3033,11 +3090,13 @@ func TestRefusedRequestBodyIsNotRead(t *testing.T) {
 
 // The write deadline of a request does not stay for the next one on its
 // connection.
-func TestWriteDeadlineExtendedOnNewRequest(t *testing.T) {
-	cs := prepareServer(t, HandlerFunc(nothing))
+func TestWriteDeadlineExtendedOnNewRequest(t *testing.T) { run(t, testWriteDeadlineExtendedOnNewRequest) }
+
+func testWriteDeadlineExtendedOnNewRequest(t *testing.T, mode testMode) {
+	cs := prepareServerMode(t, mode, HandlerFunc(nothing))
 	defer cs.Free()
 	cs.srv.WriteTimeout = 250 * time.Millisecond
-	cs.start()
+	cs.startMode()
 	for i := 1; i <= 3; i++ {
 		res, err := cs.c.Get(cs.url)
 		if err != nil {
@@ -3095,9 +3154,11 @@ func TestOnlyWriteTimeout(t *testing.T) {
 
 // Without a WriteTimeout no write has a deadline, the one of the second request
 // on a connection neither.
-func TestNoWriteDeadline(t *testing.T) {
+func TestNoWriteDeadline(t *testing.T) { run(t, testNoWriteDeadline) }
+
+func testNoWriteDeadline(t *testing.T, mode testMode) {
 	requests := int32(0)
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		if atomic.AddInt32(&requests, 1) > 1 {
 			time.Sleep(250 * time.Millisecond)
 		}

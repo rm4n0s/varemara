@@ -1,0 +1,1132 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/server_test.go.
+
+// Go's tests run an http.Server over a fake network inside a testing/synctest
+// bubble. These run Server.serveConn on one end of a net.Pipe (server_harness_test.vare)
+// with handlers that are functions of the package's own ResponseWriter and
+// ServerRequest; what a handler finds wrong it reports with st.errorf, which the test
+// prints at Close, since the T is for the thread of the test. PORT.md lists
+// what is left out.
+
+package http2
+
+import (
+	"bytes"
+	"io"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// headerIs reports whether h has exactly the key with the values.
+func headerIs(h Header, key string, values ...string) bool {
+	got := h[key]
+	if len(got) != len(values) {
+		return false
+	}
+	for i := range values {
+		if got[i] != values[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestServer(t *testing.T) {
+	gotReq := sync.NewChan[bool](1)
+	defer gotReq.Free()
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Foo", "Bar")
+		gotReq.Send(true)
+	}, nil)
+	defer st.Close()
+
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1, // clients send odd numbers
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true, // no DATA frames
+		EndHeaders:    true,
+	})
+
+	gotReq.Recv()
+}
+
+// testServerRequest runs a server whose handler checks the request, writes the
+// request with writeReq and waits for the handler.
+func testServerRequest(t *testing.T, writeReq func(*serverTester), checkReq func(st *serverTester, r *ServerRequest)) {
+	gotReq := sync.NewChan[bool](1)
+	defer gotReq.Free()
+	var st *serverTester
+	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		if r.Body == nil {
+			st.errorf("nil Body")
+		}
+		checkReq(st, r)
+		gotReq.Send(true)
+	}, nil)
+	defer st.Close()
+
+	st.greet()
+	writeReq(st)
+	gotReq.Recv()
+}
+
+func TestServer_Request_Get(t *testing.T) {
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader("foo-bar", "some-value"),
+			EndStream:     true, // no DATA frames
+			EndHeaders:    true,
+		})
+	}, func(st *serverTester, r *ServerRequest) {
+		if r.Method != "GET" {
+			st.errorf("Method = %q; want GET", r.Method)
+		}
+		if r.URL.Path != "/" {
+			st.errorf("URL.Path = %q; want /", r.URL.Path)
+		}
+		if r.ContentLength != 0 {
+			st.errorf("ContentLength = %v; want 0", r.ContentLength)
+		}
+		if !strings.Contains(r.RemoteAddr, "pipe") {
+			st.errorf("RemoteAddr = %q; want the address of a pipe", r.RemoteAddr)
+		}
+		if r.Proto != "HTTP/2.0" || r.ProtoMajor != 2 || r.ProtoMinor != 0 {
+			st.errorf("Proto = %q Major=%v,Minor=%v; want HTTP/2.0", r.Proto, r.ProtoMajor, r.ProtoMinor)
+		}
+		if len(r.Header) != 1 || !headerIs(r.Header, "Foo-Bar", "some-value") {
+			st.errorf("Header = %v; want Foo-Bar: some-value", len(r.Header))
+		}
+		var b [1]byte
+		if n, err := r.Body.Read(b[:]); err == nil || err.Tag != io.Reader.Read.EOF || n != 0 {
+			st.errorf("Read = %d, %v; want 0, EOF", n, err)
+		}
+	})
+}
+
+func TestServer_Request_Get_PathSlashes(t *testing.T) {
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(":path", "/%2f/"),
+			EndStream:     true, // no DATA frames
+			EndHeaders:    true,
+		})
+	}, func(st *serverTester, r *ServerRequest) {
+		if r.RequestURI != "/%2f/" {
+			st.errorf("RequestURI = %q; want /%%2f/", r.RequestURI)
+		}
+		if r.URL.Path != "///" {
+			st.errorf("URL.Path = %q; want ///", r.URL.Path)
+		}
+	})
+}
+
+// TODO: add a test with EndStream=true on the HEADERS but setting a
+// Content-Length anyway. Should we just omit it and force it to
+// zero?
+
+func TestServer_Request_Post_NoContentLength_EndStream(t *testing.T) {
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(":method", "POST"),
+			EndStream:     true,
+			EndHeaders:    true,
+		})
+	}, func(st *serverTester, r *ServerRequest) {
+		if r.Method != "POST" {
+			st.errorf("Method = %q; want POST", r.Method)
+		}
+		if r.ContentLength != 0 {
+			st.errorf("ContentLength = %v; want 0", r.ContentLength)
+		}
+		var b [1]byte
+		if n, err := r.Body.Read(b[:]); err == nil || err.Tag != io.Reader.Read.EOF || n != 0 {
+			st.errorf("Read = %d, %v; want 0, EOF", n, err)
+		}
+	})
+}
+
+func testBodyContents(t *testing.T, wantContentLength int64, wantBody string, write func(st *serverTester)) {
+	testServerRequest(t, write, func(st *serverTester, r *ServerRequest) {
+		if r.Method != "POST" {
+			st.errorf("Method = %q; want POST", r.Method)
+		}
+		if r.ContentLength != wantContentLength {
+			st.errorf("ContentLength = %v; want %d", r.ContentLength, wantContentLength)
+		}
+		all, err := io.ReadAll(r.Body, context.temp)
+		if err != nil {
+			st.errorf("ReadAll: %v", err.Route())
+			return
+		}
+		if strings.FromBytes(all, context.temp) != wantBody {
+			st.errorf("Read = %q; want %q", all, wantBody)
+		}
+		_ = r.Body.Close()
+	})
+}
+
+func testBodyContentsFail(t *testing.T, wantContentLength int64, wantReadTag string, write func(st *serverTester)) {
+	testServerRequest(t, write, func(st *serverTester, r *ServerRequest) {
+		if r.Method != "POST" {
+			st.errorf("Method = %q; want POST", r.Method)
+		}
+		if r.ContentLength != wantContentLength {
+			st.errorf("ContentLength = %v; want %d", r.ContentLength, wantContentLength)
+		}
+		all, err := io.ReadAll(r.Body, context.temp)
+		if err == nil {
+			st.errorf("expected an error (%q) reading from the body. Successfully read %q instead.", wantReadTag, all)
+			return
+		}
+		if err.Tag.Name != wantReadTag {
+			st.errorf("Body.Read = %v; want the tag %q", err.Route(), wantReadTag)
+		}
+		_ = r.Body.Close()
+	})
+}
+
+func TestServer_Request_Post_Body_ImmediateEOF(t *testing.T) {
+	testBodyContents(t, -1, "", func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(":method", "POST"),
+			EndStream:     false, // to say DATA frames are coming
+			EndHeaders:    true,
+		})
+		st.writeData(1, true, nil) // just kidding. empty body.
+	})
+}
+
+func TestServer_Request_Post_Body_OneData(t *testing.T) {
+	const content = "Some content"
+	testBodyContents(t, -1, content, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(":method", "POST"),
+			EndStream:     false, // to say DATA frames are coming
+			EndHeaders:    true,
+		})
+		st.writeData(1, true, bs(content))
+	})
+}
+
+func TestServer_Request_Post_Body_TwoData(t *testing.T) {
+	const content = "Some content"
+	testBodyContents(t, -1, content, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(":method", "POST"),
+			EndStream:     false, // to say DATA frames are coming
+			EndHeaders:    true,
+		})
+		st.writeData(1, false, bs(content[:5]))
+		st.writeData(1, true, bs(content[5:]))
+	})
+}
+
+func TestServer_Request_Post_Body_ContentLength_Correct(t *testing.T) {
+	const content = "Some content"
+	testBodyContents(t, int64(len(content)), content, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: 1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(
+				":method", "POST",
+				"content-length", strconv.Itoa(len(content), context.temp),
+			),
+			EndStream:  false, // to say DATA frames are coming
+			EndHeaders: true,
+		})
+		st.writeData(1, true, bs(content))
+	})
+}
+
+func TestServer_Request_Post_Body_ContentLength_TooLarge(t *testing.T) {
+	testBodyContentsFail(t, 3, "ContentLengthShort",
+		func(st *serverTester) {
+			st.writeHeaders(HeadersFrameParam{
+				StreamID: 1, // clients send odd numbers
+				BlockFragment: st.encodeHeader(
+					":method", "POST",
+					"content-length", "3",
+				),
+				EndStream:  false, // to say DATA frames are coming
+				EndHeaders: true,
+			})
+			st.writeData(1, true, bs("12"))
+		})
+}
+
+func testRejectRequest(t *testing.T, send func(*serverTester)) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		t.Error("server request made it to handler; should've been rejected")
+	}, nil)
+	defer st.Close()
+
+	st.greet()
+	send(st)
+	st.wantRSTStream(1, ErrCodeProtocol)
+}
+
+func TestServer_Request_Post_Body_ContentLength_EndStream(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: 1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(
+				":method", "POST",
+				"content-length", "3",
+			),
+			EndStream:  true,
+			EndHeaders: true,
+		})
+	})
+}
+
+func TestServer_Request_Post_Body_ContentLength_TooSmall(t *testing.T) {
+	testBodyContentsFail(t, 4, "ContentLengthExceeded",
+		func(st *serverTester) {
+			st.writeHeaders(HeadersFrameParam{
+				StreamID: 1, // clients send odd numbers
+				BlockFragment: st.encodeHeader(
+					":method", "POST",
+					"content-length", "4",
+				),
+				EndStream:  false, // to say DATA frames are coming
+				EndHeaders: true,
+			})
+			st.writeData(1, true, bs("12345"))
+			// Return flow control bytes back, since the data handler closed
+			// the stream.
+			st.wantRSTStream(1, ErrCodeProtocol)
+			st.wantConnFlowControlConsumed(0)
+		})
+}
+
+// Using a Host header, instead of :authority
+func TestServer_Request_Get_Host(t *testing.T) {
+	const host = "example.com"
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(":authority", "", "host", host),
+			EndStream:     true,
+			EndHeaders:    true,
+		})
+	}, func(st *serverTester, r *ServerRequest) {
+		if r.Host != host {
+			st.errorf("Host = %q; want %q", r.Host, host)
+		}
+	})
+}
+
+// Using an :authority pseudo-header, instead of Host
+func TestServer_Request_Get_Authority(t *testing.T) {
+	const host = "example.com"
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader(":authority", host),
+			EndStream:     true,
+			EndHeaders:    true,
+		})
+	}, func(st *serverTester, r *ServerRequest) {
+		if r.Host != host {
+			st.errorf("Host = %q; want %q", r.Host, host)
+		}
+	})
+}
+
+func TestServer_Request_WithContinuation(t *testing.T) {
+	testServerRequest(t, func(st *serverTester) {
+		fullHeaders := st.encodeHeader(
+			"foo-one", "value-one",
+			"foo-two", "value-two",
+			"foo-three", "value-three",
+		)
+		remain := fullHeaders
+		chunks := 0
+		for len(remain) > 0 {
+			const maxChunkSize = 5
+			chunk := remain
+			if len(chunk) > maxChunkSize {
+				chunk = chunk[:maxChunkSize]
+			}
+			remain = remain[len(chunk):]
+			if chunks == 0 {
+				st.writeHeaders(HeadersFrameParam{
+					StreamID:      1, // clients send odd numbers
+					BlockFragment: chunk,
+					EndStream:     true,  // no DATA frames
+					EndHeaders:    false, // we'll have continuation frames
+				})
+			} else {
+				st.writeContinuation(1, len(remain) == 0, chunk)
+			}
+			chunks++
+		}
+		if chunks < 2 {
+			t.Fatal("too few chunks")
+		}
+	}, func(st *serverTester, r *ServerRequest) {
+		if len(r.Header) != 3 || !headerIs(r.Header, "Foo-One", "value-one") ||
+			!headerIs(r.Header, "Foo-Two", "value-two") || !headerIs(r.Header, "Foo-Three", "value-three") {
+			st.errorf("Header has %d keys; want the three of the request", len(r.Header))
+		}
+	})
+}
+
+// Concatenated cookie headers. ("8.1.2.5 Compressing the Cookie Header Field")
+func TestServer_Request_CookieConcat(t *testing.T) {
+	const host = "example.com"
+	testServerRequest(t, func(st *serverTester) {
+		st.bodylessReq1(
+			":authority", host,
+			"cookie", "a=b",
+			"cookie", "c=d",
+			"cookie", "e=f",
+		)
+	}, func(st *serverTester, r *ServerRequest) {
+		const want = "a=b; c=d; e=f"
+		if got := r.Header.Get("Cookie"); got != want {
+			st.errorf("Cookie = %q; want %q", got, want)
+		}
+	})
+}
+
+func TestServer_Request_Reject_CapitalHeader(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1("UPPER", "v") })
+}
+
+func TestServer_Request_Reject_HeaderFieldNameColon(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1("has:colon", "v") })
+}
+
+func TestServer_Request_Reject_HeaderFieldNameNULL(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1("has\x00null", "v") })
+}
+
+func TestServer_Request_Reject_HeaderFieldNameEmpty(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1("", "v") })
+}
+
+func TestServer_Request_Reject_HeaderFieldValueNewline(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1("foo", "has\nnewline") })
+}
+
+func TestServer_Request_Reject_HeaderFieldValueCR(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1("foo", "has\rcarriage") })
+}
+
+func TestServer_Request_Reject_HeaderFieldValueDEL(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1("foo", "has\x7fdel") })
+}
+
+func TestServer_Request_Reject_Pseudo_Missing_method(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1(":method", "") })
+}
+
+func TestServer_Request_Reject_Pseudo_ExactlyOne(t *testing.T) {
+	// 8.1.2.3 Request Pseudo-Header Fields
+	// "All HTTP/2 requests MUST include exactly one valid value" ...
+	testRejectRequest(t, func(st *serverTester) {
+		st.bodylessReq1(":method", "GET", ":method", "POST")
+	})
+}
+
+func TestServer_Request_Reject_Pseudo_AfterRegular(t *testing.T) {
+	// 8.1.2.3 Request Pseudo-Header Fields
+	// "All pseudo-header fields MUST appear in the header block
+	// before regular header fields. Any request or response that
+	// contains a pseudo-header field that appears in a header
+	// block after a regular header field MUST be treated as
+	// malformed (Section 8.1.2.6)."
+	testRejectRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: 1, // clients send odd numbers
+			BlockFragment: st.encodeHeaderRaw(
+				":method", "GET",
+				"regular", "foobar",
+				":path", "/",
+				":scheme", "https"),
+			EndStream:  true,
+			EndHeaders: true,
+		})
+	})
+}
+
+func TestServer_Request_Reject_Pseudo_Missing_path(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1(":path", "") })
+}
+
+func TestServer_Request_Reject_Pseudo_Missing_scheme(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1(":scheme", "") })
+}
+
+func TestServer_Request_Reject_Pseudo_scheme_invalid(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) { st.bodylessReq1(":scheme", "bogus") })
+}
+
+func TestServer_Request_Reject_Pseudo_Unknown(t *testing.T) {
+	testRejectRequest(t, func(st *serverTester) {
+		st.bodylessReq1(":unknown_thing", "")
+	})
+}
+
+func TestServer_Request_Reject_Authority_Userinfo(t *testing.T) {
+	// "':authority' MUST NOT include the deprecated userinfo subcomponent
+	// for "http" or "https" schemed URIs."
+	// https://www.rfc-editor.org/rfc/rfc9113.html#section-8.3.1-2.3.8
+	testRejectRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: 1, // clients send odd numbers
+			BlockFragment: st.encodeHeaderRaw(
+				":authority", "userinfo@example.tld",
+				":method", "GET",
+				":path", "/",
+				":scheme", "https"),
+			EndStream:  true,
+			EndHeaders: true,
+		})
+	})
+}
+
+var _ = bytes.Equal
+var _ = time.Second
+
+// readBody reads len(want) bytes from the body of r and fails the test when they
+// are not want (Go's readBodyHandler).
+func readBody(st *serverTester, r *ServerRequest, want string) {
+	buf := make([]byte, len(want), context.temp)
+	_, err := io.ReadFull(r.Body, buf)
+	if err != nil {
+		st.errorf("%v", err.Route())
+		return
+	}
+	if strings.FromBytes(buf, context.temp) != want {
+		st.errorf("read %q; want %q", buf, want)
+	}
+}
+
+// recvErr receives an error that a handler sent.
+func recvErr(ch *sync.Chan[error]) error {
+	var e error
+	sync.Select(ch.RecvCase(&e))
+	return e
+}
+
+func TestRejectFrameOnIdle_WindowUpdate(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.writeWindowUpdate(123, 456)
+	st.wantGoAway(123, ErrCodeProtocol)
+}
+
+func TestRejectFrameOnIdle_Data(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.writeData(123, true, nil)
+	st.wantGoAway(123, ErrCodeProtocol)
+}
+
+func TestRejectFrameOnIdle_RSTStream(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.writeRSTStream(123, ErrCodeCancel)
+	st.wantGoAway(123, ErrCodeProtocol)
+}
+
+func TestServer_Request_Connect(t *testing.T) {
+	testServerRequest(t, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: 1,
+			BlockFragment: st.encodeHeaderRaw(
+				":method", "CONNECT",
+				":authority", "example.com:123",
+			),
+			EndStream:  true,
+			EndHeaders: true,
+		})
+	}, func(st *serverTester, r *ServerRequest) {
+		if g, w := r.Method, "CONNECT"; g != w {
+			st.errorf("Method = %q; want %q", g, w)
+		}
+		if g, w := r.RequestURI, "example.com:123"; g != w {
+			st.errorf("RequestURI = %q; want %q", g, w)
+		}
+		if g, w := r.URL.Host, "example.com:123"; g != w {
+			st.errorf("URL.Host = %q; want %q", g, w)
+		}
+	})
+}
+
+func testServerRejectsStream(t *testing.T, code ErrCode, writeReq func(*serverTester)) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, nil)
+	defer st.Close()
+	st.greet()
+	writeReq(st)
+	st.wantRSTStream(1, code)
+}
+
+func TestServer_Request_Connect_InvalidPath(t *testing.T) {
+	testServerRejectsStream(t, ErrCodeProtocol, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: 1,
+			BlockFragment: st.encodeHeaderRaw(
+				":method", "CONNECT",
+				":authority", "example.com:123",
+				":path", "/bogus",
+			),
+			EndStream:  true,
+			EndHeaders: true,
+		})
+	})
+}
+
+func TestServer_Request_Connect_InvalidScheme(t *testing.T) {
+	testServerRejectsStream(t, ErrCodeProtocol, func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID: 1,
+			BlockFragment: st.encodeHeaderRaw(
+				":method", "CONNECT",
+				":authority", "example.com:123",
+				":scheme", "https",
+			),
+			EndStream:  true,
+			EndHeaders: true,
+		})
+	})
+}
+
+func TestServer_Ping(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+
+	// Server should ignore this one, since it has ACK set.
+	ackPingData := [8]byte{1, 2, 4, 8, 16, 32, 64, 128}
+	st.writePing(true, ackPingData)
+
+	// But the server should reply to this one, since ACK is false.
+	pingData := [8]byte{1, 2, 3, 4, 5, 6, 7, 8}
+	st.writePing(false, pingData)
+
+	f := st.readFrame()
+	pf, ok := f.(*PingFrame)
+	if !ok {
+		t.Fatalf("got %v, want PING", f)
+	}
+	if !pf.Flags.Has(FlagPingAck) {
+		t.Error("response ping doesn't have ACK set")
+	}
+	if pf.Data != pingData {
+		t.Errorf("response ping has data %q; want %q", pf.Data, pingData)
+	}
+}
+
+// TestServer_MaxQueuedControlFrames: a client that sends pings and never reads the
+// answers makes the server queue them; over maxQueuedControlFrames the connection
+// is closed. (The pipe is synchronous: an answer that is not read blocks the writer.)
+func TestServer_MaxQueuedControlFrames(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+
+	// The client does not read, so the answers pile up in the scheduler until the
+	// server hangs up. (The pipe has no buffer, and the writes of the client are
+	// asynchronous: they are all accepted.)
+	const extraPings = 2 + 400 // the 4 KB write buffer absorbs some 240 answers
+	for range maxQueuedControlFrames + extraPings {
+		pingData := [8]byte{1, 2, 3, 4, 5, 6, 7, 8}
+		st.writePing(false, pingData)
+	}
+	// Wait for the server to give up (its serve loop is over), and read what is left.
+	if !waitCondition(readTimeout, 5*time.Millisecond, func() bool {
+		return st.onServe(func(sc *serverConn) int64 { return 0 }) < 0
+	}) {
+		t.Fatal("the server did not hang up")
+	}
+	for range 10 {
+		if st.readFrame() == nil {
+			break
+		}
+	}
+	st.wantClosed()
+}
+
+func TestServer_RejectsLargeFrames(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+
+	// Write too large of a frame (too large by one byte)
+	// We ignore the return value because it's expected that the server
+	// will only read the first 9 bytes (the headre) and then disconnect.
+	big := make([]byte, defaultMaxReadFrameSize+1, context.temp)
+	_ = st.fr.WriteRawFrame(0xff, 0, 0, big)
+
+	st.wantGoAway(0, ErrCodeFrameSize)
+	st.wantClosed()
+}
+
+func TestServer_Handler_Sends_WindowUpdate(t *testing.T) {
+	// Need to set this to at least twice the initial window size,
+	// or st.greet gets stuck waiting for a WINDOW_UPDATE.
+	//
+	// This also needs to be less than MAX_FRAME_SIZE.
+	const windowSize = 65535 * 2
+	cfg := new(testServerConfig)
+	defer free(cfg)
+	cfg.h2.MaxReceiveBufferPerConnection = windowSize
+	cfg.h2.MaxReceiveBufferPerStream = windowSize
+	st := newServerTester(t, nil, cfg)
+	defer st.Close()
+	st.greet()
+
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1, // clients send odd numbers
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndStream:     false, // data coming
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+
+	// Write less than half the max window of data and consume it.
+	// The server doesn't return flow control yet, buffering the 1024 bytes to
+	// combine with a future update.
+	data := make([]byte, windowSize, context.temp)
+	st.writeData(1, false, data[:1024])
+	call.do(func(w *responseWriter, r *ServerRequest) { readBody(st, r, strings.FromBytes(data[:1024], context.temp)) })
+
+	// Write up to the window limit.
+	// The server returns the buffered credit.
+	st.writeData(1, false, data[1024:])
+	st.wantWindowUpdate(0, 1024)
+	st.wantWindowUpdate(1, 1024)
+
+	// The handler consumes the data and the server returns credit.
+	call.do(func(w *responseWriter, r *ServerRequest) { readBody(st, r, strings.FromBytes(data[1024:], context.temp)) })
+	st.wantWindowUpdate(0, windowSize-1024)
+	st.wantWindowUpdate(1, windowSize-1024)
+}
+
+// the same with a padding, which is returned at once
+func TestServer_Handler_Sends_WindowUpdate_Padding(t *testing.T) {
+	const windowSize = 65535 * 2
+	cfg := new(testServerConfig)
+	defer free(cfg)
+	cfg.h2.MaxReceiveBufferPerConnection = windowSize
+	cfg.h2.MaxReceiveBufferPerStream = windowSize
+	st := newServerTester(t, nil, cfg)
+	defer st.Close()
+	st.greet()
+
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndStream:     false,
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+
+	// Write half a window of data, with some padding.
+	// The server doesn't return the padding yet, waiting for the connection to
+	// consume some data.
+	data := make([]byte, windowSize/2, context.temp)
+	pad := make([]byte, 4, context.temp)
+	st.writeDataPadded(1, false, data, pad)
+
+	// The handler consumes the body.
+	// The server returns flow control for the body and padding
+	// (4 bytes of padding + 1 byte of length).
+	call.do(func(w *responseWriter, r *ServerRequest) { readBody(st, r, strings.FromBytes(data, context.temp)) })
+	st.wantWindowUpdate(0, uint32(len(data)+1+len(pad)))
+	st.wantWindowUpdate(1, uint32(len(data)+1+len(pad)))
+}
+
+func TestServer_Send_GoAway_After_Bogus_WindowUpdate(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+	st.writeWindowUpdate(0, 1<<31-1)
+	st.wantGoAway(0, ErrCodeFlowControl)
+}
+
+func TestServer_Send_RstStream_After_Bogus_WindowUpdate(t *testing.T) {
+	inHandler := sync.NewChan[bool](1)
+	blockHandler := sync.NewChan[bool](0)
+	defer inHandler.Free()
+	defer blockHandler.Free()
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		inHandler.Send(true)
+		blockHandler.Recv()
+	}, nil)
+	defer st.Close()
+	defer blockHandler.Close()
+	st.greet()
+
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndStream:     false, // keep it open
+		EndHeaders:    true,
+	})
+	inHandler.Recv()
+	// Send a bogus window update:
+	st.writeWindowUpdate(1, 1<<31-1)
+	st.wantRSTStream(1, ErrCodeFlowControl)
+	// We should not get another RSTStream; this time the connection should
+	// still be good: a ping is answered
+	st.writePing(false, [8]byte{})
+	st.wantFrameType(FramePing)
+}
+
+// testServerPostUnblock sends a POST whose handler runs handler, runs fn, and checks
+// the error of the handler.
+func testServerPostUnblock(t *testing.T,
+	handler func(w *responseWriter, r *ServerRequest) error,
+	fn func(*serverTester),
+	checkErr func(error),
+	otherHeaders ...string) {
+	inHandler := sync.NewChan[bool](1)
+	errc := sync.NewChan[error](1)
+	defer inHandler.Free()
+	defer errc.Free()
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		inHandler.Send(true)
+		errc.Send(handler(w, r))
+	}, nil)
+	defer st.Close()
+	st.greet()
+	hdrs := make([dynamic]string, 0, 4, context.temp)
+	hdrs = append(hdrs, ":method", "POST")
+	hdrs = append(hdrs, otherHeaders...)
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(hdrs[:]...),
+		EndStream:     false, // keep it open
+		EndHeaders:    true,
+	})
+	inHandler.Recv()
+	fn(st)
+	err := recvErr(errc)
+	if checkErr != nil {
+		checkErr(err)
+	}
+}
+
+func TestServer_RSTStream_Unblocks_Read(t *testing.T) {
+	testServerPostUnblock(t,
+		func(w *responseWriter, r *ServerRequest) error {
+			var b [1]byte
+			_, err := r.Body.Read(b[:])
+			return err
+		},
+		func(st *serverTester) {
+			st.writeRSTStream(1, ErrCodeCancel)
+		},
+		func(err error) {
+			id, code, _, ok := IsStreamError(err)
+			if !ok || id != 1 || code != ErrCodeCancel {
+				t.Errorf("Read error = %v; want StreamError{StreamID: 1, Code: 8}", err)
+			}
+		},
+	)
+}
+
+func TestServer_RSTStream_Unblocks_Header_Write(t *testing.T) {
+	// Run this test a bunch, because it doesn't always
+	// deadlock. But with a bunch, it did.
+	n := 50
+	for i := 0; i < n; i++ {
+		testServer_RSTStream_Unblocks_Header_Write(t)
+	}
+}
+
+func testServer_RSTStream_Unblocks_Header_Write(t *testing.T) {
+	inHandler := sync.NewChan[bool](1)
+	unblockHandler := sync.NewChan[bool](1)
+	headerWritten := sync.NewChan[bool](1)
+	wroteRST := sync.NewChan[bool](1)
+	defer inHandler.Free()
+	defer unblockHandler.Free()
+	defer headerWritten.Free()
+	defer wroteRST.Free()
+
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		inHandler.Send(true)
+		wroteRST.Recv()
+		w.Header().Set("foo", "bar")
+		w.WriteHeader(200)
+		w.Flush()
+		headerWritten.Send(true)
+		unblockHandler.Recv()
+	}, nil)
+	defer st.Close()
+
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndStream:     false, // keep it open
+		EndHeaders:    true,
+	})
+	inHandler.Recv()
+	st.writeRSTStream(1, ErrCodeCancel)
+	wroteRST.Send(true)
+	headerWritten.Recv()
+	unblockHandler.Send(true)
+}
+
+func TestServer_DeadConn_Unblocks_Read(t *testing.T) {
+	testServerPostUnblock(t,
+		func(w *responseWriter, r *ServerRequest) error {
+			var b [1]byte
+			_, err := r.Body.Read(b[:])
+			return err
+		},
+		func(st *serverTester) { _ = st.cc.Close() },
+		func(err error) {
+			if err == nil {
+				t.Error("unexpected nil error from Request.Body.Read")
+			}
+		},
+	)
+}
+
+// blockUntilClosed waits for the token of the stream, Go's CloseNotify.
+func blockUntilClosed(w *responseWriter, r *ServerRequest) error {
+	r.Cancel.Wait(readTimeout)
+	if !r.Cancel.Done() {
+		st := "the stream was not closed"
+		_ = st
+	}
+	return nil
+}
+
+func TestServer_CloseNotify_After_RSTStream(t *testing.T) {
+	testServerPostUnblock(t, blockUntilClosed, func(st *serverTester) {
+		st.writeRSTStream(1, ErrCodeCancel)
+	}, nil)
+}
+
+func TestServer_CloseNotify_After_ConnClose(t *testing.T) {
+	testServerPostUnblock(t, blockUntilClosed, func(st *serverTester) { _ = st.cc.Close() }, nil)
+}
+
+// testServerPostUnblock's func has already gotten the HEADERS frame; the client
+// sends more data than it declared, and the stream is closed with an error.
+func TestServer_CloseNotify_After_StreamError(t *testing.T) {
+	testServerPostUnblock(t, blockUntilClosed, func(st *serverTester) {
+		// data longer than declared Content-Length => stream error
+		st.writeData(1, true, bs("1234"))
+		// ... then the client waits to see the RST_STREAM
+	}, nil, "content-length", "3")
+}
+
+func TestServer_StateTransitions(t *testing.T) {
+	var st *serverTester
+	inHandler := sync.NewChan[bool](0)
+	writeData := sync.NewChan[bool](0)
+	leaveHandler := sync.NewChan[bool](0)
+	defer inHandler.Free()
+	defer writeData.Free()
+	defer leaveHandler.Free()
+	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		inHandler.Send(true)
+		if !st.streamExists(1) {
+			st.errorf("stream 1 does not exist in handler")
+		}
+		if got, _ := st.streamState(1); got != stateOpen {
+			st.errorf("in handler, state is %v; want %v", got, stateOpen)
+		}
+		writeData.Send(true)
+		var b [1]byte
+		if n, err := r.Body.Read(b[:]); n != 0 || err == nil || err.Tag != io.Reader.Read.EOF {
+			st.errorf("body read = %d, %v; want 0, EOF", n, err)
+		}
+		if got, _ := st.streamState(1); got != stateHalfClosedRemote {
+			st.errorf("in handler, state is %v; want %v", got, stateHalfClosedRemote)
+		}
+		leaveHandler.Recv()
+	}, nil)
+	defer st.Close()
+	st.greet()
+	if st.streamExists(1) {
+		t.Fatal("stream 1 should be empty")
+	}
+	if got, _ := st.streamState(1); got != stateIdle {
+		t.Fatalf("stream 1 should be idle; got %v", got)
+	}
+
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(":method", "POST"),
+		EndStream:     false, // keep it open
+		EndHeaders:    true,
+	})
+	inHandler.Recv()
+	writeData.Recv()
+	st.writeData(1, true, nil)
+
+	leaveHandler.Send(true)
+
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: true,
+	})
+
+	if _, ok := st.streamState(1); ok {
+		t.Fatal("at end, stream 1 should be gone")
+	}
+}
+
+func TestServer_Rejects_HeadersNoEnd_Then_Headers(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    false,
+	})
+	st.writeHeaders(HeadersFrameParam{ // Not a continuation.
+		StreamID:      3, // different stream.
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	st.wantGoAway(0, ErrCodeProtocol)
+}
+
+func TestServer_Rejects_HeadersNoEnd_Then_Ping(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    false,
+	})
+	st.writePing(false, [8]byte{})
+	st.wantGoAway(0, ErrCodeProtocol)
+}
+
+func TestServer_Rejects_HeadersEnd_Then_Continuation(t *testing.T) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {}, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: true,
+	})
+	st.writeContinuation(1, true, st.encodeHeaderRaw("foo", "bar"))
+	st.wantGoAway(1, ErrCodeProtocol)
+}
+
+func TestServer_Rejects_HeadersNoEnd_Then_ContinuationWrongStream(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    false,
+	})
+	st.writeContinuation(3, true, st.encodeHeaderRaw("foo", "bar"))
+	st.wantGoAway(0, ErrCodeProtocol)
+}
+
+func TestServer_Rejects_Headers0(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.fr.AllowIllegalWrites = true
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      0,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	st.wantGoAway(0, ErrCodeProtocol)
+}
+
+func TestServer_Rejects_Continuation0(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.fr.AllowIllegalWrites = true
+	st.writeContinuation(0, true, st.encodeHeader())
+	st.wantGoAway(0, ErrCodeProtocol)
+}
+
+func TestServer_Rejects_Priority0(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.fr.AllowIllegalWrites = true
+	st.writePriority(0, PriorityParam{StreamDep: 1})
+	st.wantGoAway(0, ErrCodeProtocol)
+}
+
+func TestServer_Rejects_PriorityUpdate0(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	st.fr.AllowIllegalWrites = true
+	st.writePriorityUpdate(0, "")
+	st.wantGoAway(0, ErrCodeProtocol)
+}
+
+func TestServer_Rejects_PriorityUpdateUnparsable(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+	st.writePriorityUpdate(1, "Invalid dictionary: ((((")
+	st.wantRSTStream(1, ErrCodeProtocol)
+}
+
+// No HEADERS frame with a self-dependence.
+func TestServer_Rejects_HeadersSelfDependence(t *testing.T) {
+	testServerRejectsStream(t, ErrCodeProtocol, func(st *serverTester) {
+		st.fr.AllowIllegalWrites = true
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: st.encodeHeader(),
+			EndStream:     true,
+			EndHeaders:    true,
+			Priority:      PriorityParam{StreamDep: 1},
+		})
+	})
+}
+
+// No PRIORITY frame with a self-dependence.
+func TestServer_Rejects_PrioritySelfDependence(t *testing.T) {
+	testServerRejectsStream(t, ErrCodeProtocol, func(st *serverTester) {
+		st.fr.AllowIllegalWrites = true
+		st.writePriority(1, PriorityParam{StreamDep: 1})
+	})
+}
+
+func TestServer_Rejects_PushPromise(t *testing.T) {
+	st := newServerTesterForError(t)
+	defer st.Close()
+	pp := PushPromiseParam{
+		StreamID:  1,
+		PromiseID: 3,
+	}
+	if err := st.fr.WritePushPromise(pp); err != nil {
+		t.Fatal(err.Route())
+	}
+	st.wantGoAway(1, ErrCodeProtocol)
+}

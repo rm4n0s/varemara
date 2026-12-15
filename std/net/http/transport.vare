@@ -32,7 +32,9 @@ import (
 	"io"
 	"mem"
 	"net"
+	"net/http/httptrace"
 	"net/http/internal/ascii"
+	"net/http/internal/http2"
 	"net/url"
 	"runtime"
 	"slices"
@@ -47,6 +49,7 @@ import (
 var theTransport = Transport{
 	Proxy:                 ProxyFromEnvironment,
 	Dial:                  defaultDial,
+	ForceAttemptHTTP2:     true,
 	MaxIdleConns:          100,
 	IdleConnTimeout:       90 * time.Second,
 	TLSHandshakeTimeout:   10 * time.Second,
@@ -234,7 +237,58 @@ type Transport struct {
 	// If zero, a default (currently 4KB) is used.
 	ReadBufferSize int
 
+	// TLSNextProto specifies how the Transport switches to an
+	// alternate protocol (such as HTTP/2) after a TLS ALPN
+	// protocol negotiation. If Transport dials an TLS connection
+	// with a non-empty protocol name and TLSNextProto contains a
+	// map entry for that key (such as "h2"), then the func is
+	// called with the request's authority (such as "example.com"
+	// or "example.com:1234") and the TLS connection. The function
+	// must return a RoundTripper that then handles the request.
+	// If TLSNextProto is not nil, HTTP/2 support is not enabled
+	// automatically.
+	//
+	// Historically, TLSNextProto was used to disable HTTP/2 support.
+	// The Transport.Protocols field now provides a simpler way to do this.
+	//
+	// Here the map has the key "h2" (a function that is never called: it is the
+	// signal that HTTP/2 is on) and no other key is used: the Transport does not
+	// hand a connection to a function of this map (see PORT.md).
+	TLSNextProto map[string]func(authority string, c *tls.Conn) RoundTripper
+
+	// ForceAttemptHTTP2 controls whether HTTP/2 is enabled when a non-zero
+	// Dial, DialTLS, or TLSClientConfig is provided. By default, use of any those fields conservatively
+	// disables HTTP/2. To use a custom dialer or TLS config and still
+	// attempt HTTP/2 upgrades, set this to true.
+	ForceAttemptHTTP2 bool
+
+	// HTTP2 configures HTTP/2 connections.
+	//
+	// This field does not yet have any effect.
+	// See https://go.dev/issue/67813.
+	HTTP2 *HTTP2Config
+
+	// Protocols is the set of protocols supported by the transport.
+	//
+	// If Protocols includes UnencryptedHTTP2 and does not include HTTP1,
+	// the transport will use unencrypted HTTP/2 for requests for http:// URLs
+	// (not in this port: see PORT.md).
+	//
+	// If Protocols is nil, the default is usually HTTP/1 only.
+	// If ForceAttemptHTTP2 is true, or if TLSNextProto contains an "h2" entry,
+	// the default is HTTP/1 and HTTP/2.
+	Protocols *Protocols
+
 	cloned mem.Allocator // what Clone made the Transport with, nil for another
+
+	// The HTTP/2 transport (http2.vare): it is made once, by the first request, and
+	// Free gives it back.
+	nextProtoOnce sync.Once
+	h2            *http2.Transport
+	h2cfg         h2TransportConfig
+	h2rt          h2RoundTripper
+	h2Map         bool                 // TLSNextProto is the Transport's own map
+	shared        map[string]*secured // the TLS Configs that the connections share, by server name, when h2 is on
 
 	mu        sync.Mutex // guards what follows, and the fields for the pool of a persistConn
 	hosts     map[string]*hostPool
@@ -257,6 +311,7 @@ type hostPool struct {
 	idle        *persistConn // the idle ones, the last used first
 	idleCount   int
 	first, last *waiter // who waits since there are MaxConnsPerHost
+	h2          bool    // a connection of the host went to the pool of HTTP/2
 }
 
 // A waiter is a thread that waits for a connection, or for the right to make one.
@@ -307,8 +362,10 @@ func (t *Transport) maxHeaderResponseSize() int64 {
 //
 // Allocates: the copy is memory of a, which its [Transport.Free] gives back.
 func (t *Transport) Clone(a mem.Allocator = context.allocator) *Transport {
+	t.nextProtoOnce.Do(func() { t.onceSetNextProtoDefaults() })
 	t2 := new(Transport, a)
 	*t2 = Transport{
+		ForceAttemptHTTP2:      t.ForceAttemptHTTP2,
 		Memory:                 t.Memory,
 		Proxy:                  t.Proxy,
 		OnProxyConnectResponse: t.OnProxyConnectResponse,
@@ -334,6 +391,19 @@ func (t *Transport) Clone(a mem.Allocator = context.allocator) *Transport {
 		t2.TLSClientConfig = new(tls.Config, a)
 		*t2.TLSClientConfig = *t.TLSClientConfig
 	}
+	if t.HTTP2 != nil {
+		t2.HTTP2 = new(HTTP2Config, a)
+		*t2.HTTP2 = *t.HTTP2
+	}
+	if t.Protocols != nil {
+		t2.Protocols = new(Protocols, a)
+		*t2.Protocols = *t.Protocols
+	}
+	if t.TLSNextProto != nil && !t.h2Map {
+		// The map of the program, as it is: the clone shares it, and sets up HTTP/2 for
+		// itself when it has to.
+		t2.TLSNextProto = t.TLSNextProto
+	}
 	return t2
 }
 
@@ -349,7 +419,8 @@ func (t *Transport) Free() {
 	if timer != nil {
 		timer.Free() // waits for closeOldConns
 	}
-	t.CloseIdleConnections()
+	t.closeIdleHTTP1()
+	t.freeHTTP2()
 	free(t.hosts)
 	t.hosts = nil
 	for scheme := range t.altProto {
@@ -361,6 +432,8 @@ func (t *Transport) Free() {
 	if a := t.cloned; a != nil {
 		t.ProxyConnectHeader.Free()
 		free(t.TLSClientConfig, a)
+		free(t.HTTP2, a)
+		free(t.Protocols, a)
 		free(t, a)
 	}
 }
@@ -479,6 +552,7 @@ func (t *Transport) alternateRoundTripper(req *Request) RoundTripper {
 // Allocates: the response is memory of a, which [Response.Free] gives back. It has
 // to be freed before the Request is, and before the Transport.
 func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, InvalidHeader, InvalidTrailer, UnsupportedScheme, InvalidMethod, NoHost, UnsupportedProxy, CannotRewind, ServerClosed, HeaderTooLarge, Timeout grows Sent, Received, Reused {
+	t.nextProtoOnce.Do(func() { t.onceSetNextProtoDefaults() })
 	if req.URL == nil {
 		_ = req.closeBody()
 		fail NilURL("http: nil Request.URL")
@@ -499,34 +573,26 @@ func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator)
 		}
 	}
 
-	if altRT := t.alternateRoundTripper(req); altRT != nil {
-		// Whether the other protocol has used the Body is noted. The note is
-		// memory of the request, which outlives the response.
-		body := req.Body
-		var tracked *readTrackingBody
-		if body != nil && !same(body, NoBody) {
-			tracked = new(readTrackingBody, req.Allocator())
-			tracked.rc = body
-			req.Body = tracked
-		}
-		resp, err := altRT.RoundTrip(req, a)
-		if tracked != nil {
-			if same(req.done, req.Body) {
-				req.done = body
-			}
-			req.Body = body
-		}
+	altRT := t.alternateRoundTripper(req)
+	isH2 := false
+	if altRT == nil && scheme == "https" && t.h2 != nil {
+		// The connections of HTTP/2 that the Transport has: when there is none for
+		// the request, the Transport goes on, and dials.
+		altRT = &t.h2rt
+		isH2 = true
+	}
+	if altRT != nil {
+		resp, err := t.altRoundTrip(altRT, req, a)
 		if err == nil {
-			if tracked != nil && tracked.didClose {
-				req.done = body
+			if isH2 {
+				// A value never has the query or the user of the URL.
+				grow Sent(method: valueOrDefault(req.Method, "GET"), host: req.URL.Host, path: req.URL.Path)
+				grow Received(status: resp.StatusCode, bytes: resp.ContentLength)
 			}
 			return resp
 		}
 		if err.Tag != RoundTripper.RoundTrip.SkipAltProtocol {
 			fail err
-		}
-		if tracked != nil && (tracked.didRead || tracked.didClose) {
-			try rewindBody(req, tracked.didClose)
 		}
 	}
 	if !isHTTP {
@@ -576,10 +642,39 @@ func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator)
 		// host (for http or https), the http proxy, or the http proxy
 		// pre-CONNECTed to https server. In any case, we'll be ready
 		// to send it requests.
+		trace := req.Trace
+		cm.trace = trace
+		if trace != nil && trace.GetConn != nil {
+			trace.GetConn(cm.first)
+		}
 		pc, err := t.getConn(&cm)
 		if err != nil {
 			_ = req.closeBody()
 			fail err
+		}
+		if pc != nil && trace != nil && trace.GotConn != nil {
+			trace.GotConn(httptrace.GotConnInfo{Conn: pc.conn, Reused: pc.reused, WasIdle: pc.wasIdle, IdleTime: pc.idledFor})
+		}
+		if pc == nil {
+			// The connection speaks HTTP/2, and is in the pool of the HTTP/2
+			// transport now: the request goes there (and nowhere else).
+			dialed := h2RoundTripper{t: t, dialed: true}
+			resp, err := t.altRoundTrip(&dialed, req, a)
+			if err != nil && http2.IsNoCachedConn(err) {
+				// The connection is gone (or never was, for a thread that
+				// waited): the host is not known to speak HTTP/2 any longer.
+				free(err)
+				t.forgetH2(cm.key)
+				continue
+			}
+			if err != nil {
+				_ = req.closeBody()
+			}
+			fail err
+			// A value never has the query or the user of the URL.
+			grow Sent(method: valueOrDefault(req.Method, "GET"), host: req.URL.Host, path: req.URL.Path)
+			grow Received(status: resp.StatusCode, bytes: resp.ContentLength)
+			return resp
 		}
 		reused := pc.reused
 		if reused {
@@ -651,6 +746,58 @@ func rewindBody(req *Request, closed bool) cant CannotRewind {
 	req.done = nil
 }
 
+// altRoundTrip asks the RoundTripper of another protocol, and notes whether it has
+// used the Body of the request. The note is memory of the request, which outlives
+// the response. When rt skips the request (the tag SkipAltProtocol) the Body is
+// given a new one if it was read or closed, and the error is passed on: the
+// Transport does the request itself.
+func (t *Transport) altRoundTrip(rt RoundTripper, req *Request, a mem.Allocator) *Response cant {
+	if _, ok := rt.(*h2RoundTripper); ok {
+		// The HTTP/2 transport does not touch the Body of a request that it skips, and
+		// closes the one of every other (when the request is over: not later than the
+		// close of the Body of the response).
+		resp, err := rt.RoundTrip(req, a)
+		if err == nil || err.Tag != RoundTripper.RoundTrip.SkipAltProtocol {
+			if req.Body != nil {
+				req.done = req.Body
+			}
+		}
+		fail err
+		return resp
+	}
+	body := req.Body
+	var tracked *readTrackingBody
+	if body != nil && !same(body, NoBody) {
+		tracked = new(readTrackingBody, req.Allocator())
+		tracked.rc = body
+		req.Body = tracked
+	}
+	resp, err := rt.RoundTrip(req, a)
+	if tracked != nil {
+		if same(req.done, req.Body) {
+			req.done = body
+		}
+		req.Body = body
+	}
+	if err == nil {
+		if tracked != nil && tracked.didClose {
+			req.done = body
+		}
+		return resp
+	}
+	if err.Tag != RoundTripper.RoundTrip.SkipAltProtocol {
+		if tracked != nil && tracked.didClose {
+			req.done = body
+		}
+		fail err
+	}
+	if tracked != nil && (tracked.didRead || tracked.didClose) {
+		try rewindBody(req, tracked.didClose)
+	}
+	fail err
+	return nil
+}
+
 // testHookRoundTripRetried is for the tests.
 var testHookRoundTripRetried = nop
 
@@ -696,6 +843,15 @@ func shouldRetryRequest(req *Request, how failure) bool {
 // a "keep-alive" state. It does not interrupt any connections currently
 // in use.
 func (t *Transport) CloseIdleConnections() {
+	t.nextProtoOnce.Do(func() { t.onceSetNextProtoDefaults() })
+	if t.h2 != nil {
+		t.h2.CloseIdleConnections()
+	}
+	t.closeIdleHTTP1()
+}
+
+// closeIdleHTTP1 closes the idle connections of HTTP/1.
+func (t *Transport) closeIdleHTTP1() {
 	t.mu.Lock()
 	t.closeIdle = true // close newly idle connections
 	for t.oldest != nil {
@@ -725,6 +881,7 @@ type connectMethod struct {
 	target string   // the address of the target
 	first  string   // the first hop "host:port" to which we need to TCP connect.
 	key    string
+	trace  *httptrace.ClientTrace // the hooks of the request that dials, or nil
 }
 
 // setAddr fills in the addresses and the key, in memory of a.
@@ -953,6 +1110,7 @@ func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 				pc.close()
 				continue
 			}
+			pc.wasIdle, pc.idledFor = true, time.Since(pc.idleAt)
 			return pc
 		}
 
@@ -971,7 +1129,18 @@ func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 					w.pc.close()
 					continue
 				}
+				w.pc.wasIdle, w.pc.idledFor = true, time.Since(w.pc.idleAt)
 				return w.pc
+			}
+			// The room is there, but the host speaks HTTP/2: what it takes is
+			// the connection of the pool, not one more (MaxConnsPerHost is of
+			// connections of HTTP/1; Go's waiters get the h2 connection too).
+			t.mu.Lock()
+			isH2 := h.h2
+			t.mu.Unlock()
+			if isH2 {
+				t.oneLess(h)
+				return nil
 			}
 		} else {
 			h.conns++
@@ -979,7 +1148,8 @@ func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 		}
 
 		pc, err := t.dialConn(cm, h)
-		if err != nil {
+		if err != nil || pc == nil {
+			// A connection of HTTP/2 is not one of the host: its pool is another.
 			t.oneLess(h)
 		}
 		fail err
@@ -1028,6 +1198,15 @@ func (t *Transport) wait(h *hostPool, w *waiter) cant {
 	// Whoever changed the state did so with the lock, and is through with w when
 	// it is free.
 	t.mu.Lock()
+	t.mu.Unlock()
+}
+
+// forgetH2 notes that the pool of HTTP/2 has no connection for the host of key.
+func (t *Transport) forgetH2(key string) {
+	t.mu.Lock()
+	if h := t.hosts[key]; h != nil {
+		h.h2 = false
+	}
 	t.mu.Unlock()
 }
 
@@ -1111,6 +1290,74 @@ type secured struct {
 	config tls.Config
 	name   string // the ServerName, when the Transport has set it
 	protos [dynamic]string // the NextProtos, when the Transport has left h2 out
+	adjusted []string     // the NextProtos, when the Transport has made them for HTTP/2
+	shared bool           // the Transport's, for every connection to the name: see Transport.secured
+}
+
+// free gives back what the Transport made for the session, and the session.
+func (s *secured) free(a mem.Allocator) {
+	strings.Free(s.name, a)
+	free(s.protos)
+	free(s.adjusted, a)
+	free(s, a)
+}
+
+// secured returns the TLS session that a connection to addr is made with: the Config
+// is a copy of TLSClientConfig, with the server name, and the protocols of ALPN.
+// With HTTP/2 on, a connection may be handed to the HTTP/2 transport and outlive its
+// persistConn, so the Transport keeps one session for each name, and every connection
+// to it shares it (a Config is read by many connections), until Free. Without, each
+// connection has its own, which goes with it.
+func (t *Transport) secured(addr string) *secured {
+	a := t.memory()
+	name := removePort(addr)
+	if t.h2 != nil {
+		t.mu.Lock()
+		s, ok := t.shared[name]
+		if !ok {
+			s = t.newSecured(name)
+			s.shared = true
+			if t.shared == nil {
+				t.shared = make(map[string]*secured, a)
+			}
+			t.shared[strings.Clone(name, a)] = s
+		}
+		t.mu.Unlock()
+		return s
+	}
+	return t.newSecured(name)
+}
+
+// newSecured makes the session for a connection to the host name.
+func (t *Transport) newSecured(name string) *secured {
+	a := t.memory()
+	s := new(secured, a)
+	// Initiate TLS and check remote host name against certificate.
+	if t.TLSClientConfig != nil {
+		s.config = *t.TLSClientConfig
+	}
+	if s.config.ServerName == "" {
+		s.name = strings.Clone(name, a)
+		s.config.ServerName = s.name
+	}
+	if t.h2 != nil {
+		// The protocols that the Transport speaks, offered to the server.
+		s.adjusted = adjustNextProtos(s.config.NextProtos, t.protocols(), a)
+		s.config.NextProtos = s.adjusted
+		return s
+	}
+	// A server that is offered HTTP/2 may choose it, and the Transport speaks
+	// HTTP/1.1 only.
+	if slices.Contains(s.config.NextProtos, "h2") {
+		s.protos = make([dynamic]string, 0, len(s.config.NextProtos), a)
+		for _, p := range s.config.NextProtos {
+			if p != "h2" {
+				s.protos = append(s.protos, p)
+			}
+		}
+		s.config.NextProtos = s.protos[:]
+	}
+	return s
 }
 
 // dialConn makes a connection for cm, which is counted in h already.
@@ -1142,18 +1389,38 @@ func (t *Transport) dialConn(cm *connectMethod, h *hostPool) *persistConn cant {
 			pc.tlsState, pc.isTLS = cs.ConnectionState(), true
 		}
 	} else {
+		if cm.trace != nil && cm.trace.ConnectStart != nil {
+			cm.trace.ConnectStart("tcp", cm.first)
+		}
+		var derr error
 		if t.Dial != nil {
-			pc.conn = try t.Dial("tcp", cm.first, a)
+			pc.conn, derr = t.Dial("tcp", cm.first, a)
 		} else {
-			pc.conn = try net.Dial("tcp", cm.first, a)
+			pc.conn, derr = net.Dial("tcp", cm.first, a)
+		}
+		if cm.trace != nil && cm.trace.ConnectDone != nil {
+			cm.trace.ConnectDone("tcp", cm.first, derr)
+		}
+		if derr != nil {
+			fail derr
 		}
 		if cm.firstScheme() == "https" {
-			try t.addTLS(pc, cm.first)
+			try t.addTLS(pc, cm.first, cm.trace)
 		}
 	}
 	if cm.proxy != nil && cm.scheme == "https" {
 		try t.connectProxy(pc.conn, cm)
-		try t.addTLS(pc, cm.target)
+		try t.addTLS(pc, cm.target, cm.trace)
+	}
+
+	if pc.isTLS && pc.tlsState.NegotiatedProtocol == "h2" && t.h2 != nil {
+		// The server chose HTTP/2: the connection goes to its pool, and the caller
+		// asks the pool for it.
+		t.mu.Lock()
+		h.h2 = true
+		t.mu.Unlock()
+		try t.handOverH2(pc, cm)
+		return nil
 	}
 
 	pc.br = bufio.NewReaderSize(pc, t.readBufferSize(), a)
@@ -1174,32 +1441,13 @@ func (t *Transport) dialConn(cm *connectMethod, h *hostPool) *persistConn cant {
 // one. addr has the name of the other side. It fails with Timeout when the
 // handshake takes longer than TLSHandshakeTimeout, and as the handshake of
 // [tls.Conn] does.
-func (t *Transport) addTLS(pc *persistConn, addr string) cant Timeout {
+func (t *Transport) addTLS(pc *persistConn, addr string, trace *httptrace.ClientTrace) cant Timeout {
 	a := t.memory()
-	s := new(secured, a)
+	s := t.secured(addr)
 	if pc.sessions[0] == nil {
 		pc.sessions[0] = s
 	} else {
 		pc.sessions[1] = s
-	}
-	// Initiate TLS and check remote host name against certificate.
-	if t.TLSClientConfig != nil {
-		s.config = *t.TLSClientConfig
-	}
-	if s.config.ServerName == "" {
-		s.name = strings.Clone(removePort(addr), a)
-		s.config.ServerName = s.name
-	}
-	// A server that is offered HTTP/2 may choose it, and the Transport speaks
-	// HTTP/1.1 only.
-	if slices.Contains(s.config.NextProtos, "h2") {
-		s.protos = make([dynamic]string, 0, len(s.config.NextProtos), a)
-		for _, p := range s.config.NextProtos {
-			if p != "h2" {
-				s.protos = append(s.protos, p)
-			}
-		}
-		s.config.NextProtos = s.protos[:]
 	}
 	secure := tls.Client(pc.conn, &s.config, a)
 	pc.conn = secure
@@ -1217,8 +1465,18 @@ func (t *Transport) addTLS(pc *persistConn, addr string) cant Timeout {
 	if limit != nil {
 		context.cancel = limit.Token()
 	}
+	if trace != nil && trace.TLSHandshakeStart != nil {
+		trace.TLSHandshakeStart()
+	}
 	err := secure.Handshake()
 	context.cancel = outer
+	if trace != nil && trace.TLSHandshakeDone != nil {
+		if err != nil {
+			trace.TLSHandshakeDone(tls.ConnectionState{}, err)
+		} else {
+			trace.TLSHandshakeDone(secure.ConnectionState(), nil)
+		}
+	}
 	if err != nil && isCancelled(err) {
 		try cancel.Check() // the request has been cancelled
 		fail Timeout("net/http: TLS handshake timeout", ms: t.TLSHandshakeTimeout.Milliseconds())
@@ -1232,9 +1490,9 @@ func (pc *persistConn) freeSessions() {
 	a := pc.t.memory()
 	for i, s := range pc.sessions {
 		if s != nil {
-			strings.Free(s.name, a)
-			free(s.protos)
-			free(s, a)
+			if !s.shared {
+				s.free(a)
+			}
 			pc.sessions[i] = nil
 		}
 	}
@@ -1323,6 +1581,8 @@ type persistConn struct {
 	last      bool         // no other request comes after this one
 	isProxy   bool
 	reused    bool   // whether conn has had successful request/response and is being reused.
+	wasIdle   bool          // the request that has the connection got it from the idle ones
+	idledFor  time.Duration // for how long it was idle then
 	proxyAuth string // the header Proxy-Authorization of every request
 
 	// The TLS session, when conn is one: what Response.TLS points to. The
@@ -1542,6 +1802,20 @@ const smallBody = 4 << 10
 
 // write writes the request, and closes its Body.
 func (o *outgoing) write() cant {
+	err := o.writeAll()
+	if tr := o.req.Trace; tr != nil && tr.WroteRequest != nil {
+		// Called by the thread that writes the request, which may be one of its own.
+		info := httptrace.WroteRequestInfo{}
+		if err != nil {
+			info.Err = err.Clone(context.temp)
+		}
+		tr.WroteRequest(info)
+	}
+	fail err
+}
+
+// writeAll writes the request, and flushes it.
+func (o *outgoing) writeAll() cant {
 	var wait func() bool
 	if o.expect {
 		wait = func() bool { return o.waitForContinue() }
@@ -1903,6 +2177,9 @@ func (pc *persistConn) readResponse(req *Request, nothing *bool, a mem.Allocator
 	}
 	*nothing = err != nil
 	fail err
+	if tr := req.Trace; tr != nil && tr.GotFirstResponseByte != nil {
+		tr.GotFirstResponseByte()
+	}
 	for {
 		resp = try ReadResponse(&pc.br, req, a)
 		code := resp.StatusCode

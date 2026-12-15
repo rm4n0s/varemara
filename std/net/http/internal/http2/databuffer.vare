@@ -1,0 +1,183 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/databuffer.go.
+
+package http2
+
+import (
+	"mem"
+)
+
+// Buffer chunks are blocks of the size classes below, which the buffer takes
+// from its allocator and gives back when it has read them (Go takes them from
+// pools, to reduce pressure on GC: dataChunkPools).
+// The maximum wasted space per dataBuffer is 2x the largest size class,
+// which happens when the dataBuffer has multiple chunks and there is
+// one unread byte in both the first and last chunks. We use a few size
+// classes to minimize overheads for servers that typically receive very
+// small request bodies.
+
+// dataChunkSize is the size of the chunk that holds size bytes: 1, 2, 4, 8 or
+// 16 KB.
+func dataChunkSize(size int64) int {
+	switch {
+	case size <= 1<<10:
+		return 1 << 10
+	case size <= 2<<10:
+		return 2 << 10
+	case size <= 4<<10:
+		return 4 << 10
+	case size <= 8<<10:
+		return 8 << 10
+	default:
+		return 16 << 10
+	}
+}
+
+// getDataBufferChunk returns a zeroed block of the size class of size, of a.
+func getDataBufferChunk(size int64, a mem.Allocator) []byte {
+	return make([]byte, dataChunkSize(size), a)
+}
+
+// putDataBufferChunk gives a chunk back.
+func putDataBufferChunk(p []byte, a mem.Allocator) {
+	switch len(p) {
+	case 1 << 10, 2 << 10, 4 << 10, 8 << 10, 16 << 10:
+		free(p, a)
+	default:
+		panic("unexpected buffer len")
+	}
+}
+
+// dataBuffer is an io.ReadWriter backed by a list of data chunks.
+// Each dataBuffer is used to read DATA frames on a single stream.
+// The buffer is divided into chunks so the server can limit the
+// total memory used by a single connection without limiting the
+// request body size on any single stream.
+//
+// A dataBuffer owns its chunks, which come from alloc (context.allocator when
+// it is nil), and Free gives them back.
+type dataBuffer struct {
+	chunks   [dynamic][]byte
+	r        int   // next byte to read is chunks[0][r]
+	w        int   // next byte to write is chunks[len(chunks)-1][w]
+	size     int   // total buffered bytes
+	expected int64 // we expect at least this many bytes in future Write calls (ignored if <= 0)
+
+	alloc mem.Allocator // nil for context.allocator
+	heap  bool          // made by newDataBuffer: Free gives the block of the buffer back too
+}
+
+// newDataBuffer returns a dataBuffer that expects at least expected bytes.
+//
+// Allocates: the buffer is a block of a, which Free gives back with its chunks.
+func newDataBuffer(expected int64, a mem.Allocator = context.allocator) *dataBuffer {
+	b := new(dataBuffer, a)
+	b.expected = expected
+	b.alloc = a
+	b.heap = true
+	return b
+}
+
+// allocator returns the memory of the buffer.
+func (b *dataBuffer) allocator() mem.Allocator {
+	if b.alloc == nil {
+		return context.allocator
+	}
+	return b.alloc
+}
+
+// Free gives back the chunks that are not read, and the block of the buffer when
+// newDataBuffer made it. The buffer is empty afterwards. Go has no such method.
+func (b *dataBuffer) Free() {
+	a := b.allocator()
+	for _, c := range b.chunks {
+		putDataBufferChunk(c, a)
+	}
+	free(b.chunks)
+	b.chunks = nil
+	b.r, b.w, b.size = 0, 0, 0
+	if b.heap {
+		free(b, a)
+	}
+}
+
+// Go's errReadEmpty, "read from empty dataBuffer", is the tag ReadEmpty of
+// dataBuffer.Read.
+
+// Read copies bytes from the buffer into p.
+// It is an error to read when no data is available.
+func (b *dataBuffer) Read(p []byte) int cant ReadEmpty {
+	if b.size == 0 {
+		fail ReadEmpty("read from empty dataBuffer")
+	}
+	a := b.allocator()
+	var ntotal int
+	for len(p) > 0 && b.size > 0 {
+		readFrom := b.bytesFromFirstChunk()
+		n := copy(p, readFrom)
+		p = p[n:]
+		ntotal += n
+		b.r += n
+		b.size -= n
+		// If the first chunk has been consumed, advance to the next chunk.
+		if b.r == len(b.chunks[0]) {
+			putDataBufferChunk(b.chunks[0], a)
+			end := len(b.chunks) - 1
+			copy(b.chunks[:end], b.chunks[1:])
+			b.chunks[end] = nil
+			b.chunks = b.chunks[:end]
+			b.r = 0
+		}
+	}
+	return ntotal
+}
+
+func (b *dataBuffer) bytesFromFirstChunk() []byte {
+	if len(b.chunks) == 1 {
+		return b.chunks[0][b.r:b.w]
+	}
+	return b.chunks[0][b.r:]
+}
+
+// Len returns the number of bytes of the unread portion of the buffer.
+func (b *dataBuffer) Len() int {
+	return b.size
+}
+
+// Write appends p to the buffer.
+func (b *dataBuffer) Write(p []byte) int {
+	ntotal := len(p)
+	for len(p) > 0 {
+		// If the last chunk is empty, allocate a new chunk. Try to allocate
+		// enough to fully copy p plus any additional bytes we expect to
+		// receive. However, this may allocate less than len(p).
+		want := max(b.expected, int64(len(p)))
+		chunk := b.lastChunkOrAlloc(want)
+		n := copy(chunk[b.w:], p)
+		p = p[n:]
+		b.w += n
+		b.size += n
+		b.expected -= int64(n)
+	}
+	return ntotal
+}
+
+func (b *dataBuffer) lastChunkOrAlloc(want int64) []byte {
+	if len(b.chunks) != 0 {
+		last := b.chunks[len(b.chunks)-1]
+		if b.w < len(last) {
+			return last
+		}
+	}
+	a := b.allocator()
+	chunk := getDataBufferChunk(want, a)
+	if b.chunks == nil {
+		b.chunks = make([dynamic][]byte, 0, 4, a)
+	}
+	b.chunks = append(b.chunks, chunk)
+	b.w = 0
+	return chunk
+}

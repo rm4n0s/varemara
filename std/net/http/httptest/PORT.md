@@ -16,6 +16,7 @@ A `ResponseWriter` that records what a handler writes, a request such as a serve
 
 - **The handler of a `Server` stays the program's**, and is called on other threads. A `Server` that the program fills in by itself (`Listener` and `Config`) takes `context.allocator` when it is started.
 - **`Server.Close` waits for the connections**, as in Go. `Free` then ends the thread that accepts.
+- **`Server.EnableHTTP2`** is Go's: the TLS server offers `h2` only (`NextProtos`), and the `Transport` of its client has `ForceAttemptHTTP2`. The client of `StartTLS` then speaks HTTP/2 (`Response.Proto` is "HTTP/2.0"). The tests of `std/net/http` run the same tests for HTTP/1, HTTP/1 over TLS and HTTP/2 with it (see the "HTTP/2" section of its `PORT.md`).
 - **The client of a `Server`** sends `example.com` and its subdomains to the listener, with a `Dial` of its `Transport`, where Go sets `DialContext`.
 
 ## Left out
@@ -24,7 +25,6 @@ A `ResponseWriter` that records what a handler writes, a request such as a serve
 |---|---|
 | `NewTestServer` | it is closed by the `Cleanup` of a `testing.TB`, which `testing` does not have, and has a network in memory for `synctest` |
 | `NewRequestWithContext` | the token of `context.cancel` is the context |
-| the field `Server.EnableHTTP2` | HTTP/2 is not here |
 
 ## Memory
 
@@ -44,4 +44,4 @@ None: no function of this package looks at bytes or numbers in a loop of its own
 | `recorder_test.go` | 4 | 3 | `TestRecorderPanicsOnNonXXXStatusCode`: a panic ends the run |
 | `server_test.go` | 9 | 5 | four tests of `NewTestServer` |
 
-One test is of this port, in `server_test.vare`: `TestHandshakeBrokenOffByCloseIsNotPrinted`. The tests of `net/http`'s `transport_test.go` that use this package are in `std/net/http/transport_x_test.vare`. The tests run under the thread sanitizer too.
+Two tests are of this port: `TestHandshakeBrokenOffByCloseIsNotPrinted` in `server_test.vare` and `TestServerEnableHTTP2` in `http2_test.vare`. The tests of `net/http`'s `transport_test.go` that use this package are in `std/net/http/transport_x_test.vare`. The tests run under the thread sanitizer too.

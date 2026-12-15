@@ -1,0 +1,683 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/http2.go, and the places of
+// server.go and transport.go that choose the protocol by the name that the TLS
+// handshake agreed on.
+
+package http
+
+import (
+	"crypto/tls"
+	"log"
+	"net"
+	"mem"
+	"net/http/internal/http2"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+)
+
+// net/http supports HTTP/2 by default.
+//
+// HTTP/2 support is provided by the net/http/internal/http2 package.
+//
+// This file (http2.vare) connects net/http to the http2 package.
+// Since http imports http2, to avoid an import cycle we need to
+// translate http package types (e.g., Request) into the equivalent
+// http2 package types (e.g., http2.ClientRequest).
+
+func init() {
+	// NoBody needs to have the same value in the http and http2 packages.
+	http2.NoBody = NoBody
+}
+
+// ---------------------------------------------------------------------------
+// The server
+
+// h2NextProtoStub is the value of TLSNextProto["h2"] that a Server makes: the
+// presence of the key is the signal that HTTP/2 is on. It is never called.
+func h2NextProtoStub(hs *Server, c *tls.Conn, h Handler) {
+	_ = c.Close()
+}
+
+// configureHTTP2 makes the HTTP/2 server of s, once: see setupHTTP2_Serve and
+// setupHTTP2_ServeTLS. When it fails, nextProtoErr is the error.
+func (s *Server) configureHTTP2() {
+	context.allocator = s.memory()
+	h2srv := new(http2.Server)
+	s.h2cfg = http2ServerConfig{s}
+
+	cfg := s.TLSConfig
+	own := cfg == nil // a defer would end with the block of the if
+	if own {
+		cfg = new(tls.Config)
+	}
+	err := h2srv.Configure(&s.h2cfg, cfg)
+	if own {
+		free(cfg)
+	}
+	if err != nil {
+		s.nextProtoErr = err
+		h2srv.Free()
+		free(h2srv)
+		return
+	}
+
+	s.mu.Lock()
+	if s.shuttingDown() {
+		// Close, Shutdown or Free came first: nothing is left to serve.
+		s.mu.Unlock()
+		h2srv.Free()
+		free(h2srv)
+		return
+	}
+	if s.TLSNextProto == nil {
+		s.TLSNextProto = make(map[string]func(*Server, *tls.Conn, Handler), s.memory())
+		s.h2Map = true
+	}
+	// Historically, the presence of a TLSNextProto["h2"] key has been the signal to
+	// enable/disable HTTP/2 support. Set a value in the map, but we'll never use it.
+	s.TLSNextProto["h2"] = h2NextProtoStub
+
+	s.h2 = h2srv
+	s.mu.Unlock()
+}
+
+// freeHTTP2 gives back what configureHTTP2 made. No connection is served any more.
+func (s *Server) freeHTTP2() {
+	s.mu.Lock()
+	h2, err, ownMap, tlsNextProto := s.h2, s.nextProtoErr, s.h2Map, s.TLSNextProto
+	s.h2, s.nextProtoErr, s.h2Map = nil, nil, false
+	if ownMap {
+		s.TLSNextProto = nil
+	}
+	s.mu.Unlock()
+	if h2 != nil {
+		context.allocator = s.memory()
+		h2.Free()
+		free(h2)
+	}
+	if err != nil {
+		free(err)
+	}
+	if ownMap {
+		free(tlsNextProto)
+	}
+	// The Once stays done: a Server that was closed is not served again, and the
+	// configuration, which looks at that, does nothing then.
+}
+
+// setupHTTP2_ServeTLS conditionally configures HTTP/2 on
+// s and fails when there was an error setting it up. If it is
+// not configured for policy reasons, it does not fail.
+func (s *Server) setupHTTP2_ServeTLS() cant {
+	s.nextProtoOnce.Do(func() { s.onceSetNextProtoDefaults() })
+	if s.nextProtoErr != nil {
+		fail s.nextProtoErr.Clone()
+	}
+}
+
+// setupHTTP2_Serve is called from (*Server).Serve and conditionally
+// configures HTTP/2 on s using a more conservative policy than
+// setupHTTP2_ServeTLS because Serve is called after tls.Listen,
+// and may be called concurrently. See shouldConfigureHTTP2ForServe.
+func (s *Server) setupHTTP2_Serve() cant {
+	s.nextProtoOnce.Do(func() { s.onceSetNextProtoDefaults_Serve() })
+	if s.nextProtoErr != nil {
+		fail s.nextProtoErr.Clone()
+	}
+}
+
+func (s *Server) onceSetNextProtoDefaults_Serve() {
+	if s.shouldConfigureHTTP2ForServe() {
+		s.onceSetNextProtoDefaults()
+	}
+}
+
+// shouldConfigureHTTP2ForServe reports whether Server.Serve should configure
+// automatic HTTP/2. (which sets up the s.TLSNextProto map)
+func (s *Server) shouldConfigureHTTP2ForServe() bool {
+	if s.TLSConfig == nil {
+		// Compatibility with Go 1.6:
+		// If there's no TLSConfig, it's possible that the user just
+		// didn't set it on the http.Server, but did pass it to
+		// tls.NewListener and passed that listener to Serve.
+		// So we should configure HTTP/2 (to set up s.TLSNextProto)
+		// in case the listener returns an "h2" *tls.Conn.
+		return true
+	}
+	if s.protocols().UnencryptedHTTP2() {
+		return true
+	}
+	// The user specified a TLSConfig on their http.Server.
+	// In this, case, only configure HTTP/2 if their tls.Config
+	// explicitly mentions "h2". Otherwise http2.ConfigureServer
+	// would modify the tls.Config to add it, but they probably already
+	// passed this tls.Config to tls.NewListener. And if they did,
+	// it's too late anyway to fix it. It would only be potentially racy.
+	// See Issue 15908.
+	for _, p := range s.TLSConfig.NextProtos {
+		if p == "h2" {
+			return true
+		}
+	}
+	return false
+}
+
+// onceSetNextProtoDefaults configures HTTP/2, if the user hasn't
+// configured otherwise. (by setting s.TLSNextProto non-nil)
+// It must only be called via s.nextProtoOnce (use s.setupHTTP2_*).
+func (s *Server) onceSetNextProtoDefaults() {
+	p := s.protocols()
+	if !p.HTTP2() && !p.UnencryptedHTTP2() {
+		return
+	}
+	if _, ok := s.TLSNextProto["h2"]; ok {
+		// TLSNextProto already contains an HTTP/2 implementation.
+		// The user probably called golang.org/x/net/http2.ConfigureServer
+		// to add it.
+		return
+	}
+	s.configureHTTP2()
+}
+
+// protocols returns the set of protocols that the server accepts.
+func (s *Server) protocols() Protocols {
+	if s.Protocols != nil {
+		// Historically, even when Protocols for a Server was set to be empty,
+		// the Server can still run normally with just HTTP/1.
+		// To keep backward-compatibility, the zero value of Protocols is
+		// defined as having only HTTP/1 enabled.
+		if s.Protocols.empty() {
+			var p Protocols
+			p.SetHTTP1(true)
+			return p
+		}
+		return *s.Protocols // user-configured set
+	}
+
+	// The historic way of disabling HTTP/2 is to set TLSNextProto to
+	// a non-nil map with no "h2" entry.
+	_, hasH2 := s.TLSNextProto["h2"]
+	http2Disabled := s.TLSNextProto != nil && !hasH2
+
+	var p Protocols
+	p.SetHTTP1(true) // default always includes HTTP/1
+	if !http2Disabled {
+		p.SetHTTP2(true)
+	}
+	return p
+}
+
+// validNextProto reports whether the proto is a valid ALPN protocol name.
+// Everything is valid except the empty string and built-in protocol types,
+// so that those can't be overridden with alternate implementations.
+func validNextProto(proto string) bool {
+	switch proto {
+	case "", "http/1.1", "http/1.0":
+		return false
+	}
+	return true
+}
+
+// serveNextProto looks at the protocol that the TLS handshake agreed on. When it is
+// "h2", and the Server speaks HTTP/2, the HTTP/2 server serves the connection, and
+// when it is another one that TLSNextProto has a function for, the function does. In
+// both cases the connection is over when it returns, and serveNextProto reports
+// false. It reports true when the connection speaks HTTP/1.
+func (c *conn) serveNextProto(tlsConn *tls.Conn) bool {
+	proto := c.tlsState.NegotiatedProtocol
+	s := c.server
+	if proto == "h2" && s.h2 != nil {
+		// net/http/internal/http2 path.
+		//
+		// Mark freshly created HTTP/2 as active and prevent any server state hooks
+		// from being run on these connections. This prevents closeIdleConns from
+		// closing such connections. See issue https://golang.org/issue/39776.
+		c.setStateHook(StateActive, false)
+		c.serveHTTP2Conn()
+		return false
+	}
+	if validNextProto(proto) {
+		// Legacy TLSNextProto path.
+		if fn := s.TLSNextProto[proto]; fn != nil {
+			h := initALPNRequest{c: tlsConn, h: serverHandler{s}}
+			// Mark freshly created HTTP/2 as active (see above).
+			c.setStateHook(StateActive, false)
+			context.cancel = c.source.Token()
+			fn(s, tlsConn, &h)
+		}
+		return false
+	}
+	return true
+}
+
+// serveHTTP2Conn serves the connection of c with the HTTP/2 server of its Server,
+// on the thread of the connection, until it is over. The connection counts as one
+// toward MaxConns, and its streams are bounded by MaxConcurrentStreams.
+func (c *conn) serveHTTP2Conn() {
+	s := c.server
+	// The streams of the connection have tokens below this one: Close, Shutdown
+	// and Free of the Server end them.
+	context.cancel = c.source.Token()
+	if !atomic.CompareAndSwapUint32(&c.phase, connAwaits, connServes) {
+		return // the Server evicted the connection
+	}
+	h := http2Handler{s}
+	s.h2.ServeConn(c.rwc, &http2.ServeConnOpts{
+		BaseConfig: &s.h2cfg,
+		Handler:    &h,
+	})
+}
+
+// An initALPNRequest is an HTTP handler that initializes certain
+// uninitialized fields in its *Request. Such partially-initialized
+// Requests come from ALPN protocol handlers.
+type initALPNRequest struct {
+	c *tls.Conn
+	h serverHandler
+}
+
+// ServeHTTP calls the handler of the Server, with the TLS state of the connection in
+// the request when it has none.
+func (h *initALPNRequest) ServeHTTP(rw ResponseWriter, req *Request) {
+	if req.TLS == nil {
+		req.TLS = new(tls.ConnectionState, req.Allocator())
+		*req.TLS = h.c.ConnectionState()
+	}
+	if req.Body == nil {
+		req.Body = NoBody
+	}
+	if req.RemoteAddr == "" {
+		if ra := h.c.RemoteAddr(); ra != nil {
+			req.RemoteAddr = ra.String(req.Allocator())
+		}
+	}
+	h.h.ServeHTTP(rw, req)
+}
+
+// A http2Handler adapts the Handler of a Server to the one of the HTTP/2 server: it
+// makes a Request from the request of a stream, and a ResponseWriter that writes to
+// the stream, and calls the handler of the Server.
+type http2Handler struct {
+	s *Server
+}
+
+// ServeHTTP runs on the thread of the stream. The Request and everything in it is
+// good until it returns, as the one of the HTTP/1 server is.
+func (h *http2Handler) ServeHTTP(w *http2.ResponseWriter, req *http2.ServerRequest) grows Received, Sent {
+	var r Request
+	r.Proto = "HTTP/2.0"
+	r.ProtoMajor = 2
+	r.ProtoMinor = 0
+	r.Method = req.Method
+	r.URL = req.URL
+	r.Header = Header(req.Header)
+	r.RequestURI = req.RequestURI
+	r.Trailer = Header(req.Trailer)
+	r.Body = req.Body
+	r.Host = req.Host
+	r.ContentLength = req.ContentLength
+	r.RemoteAddr = req.RemoteAddr
+	r.TLS = req.TLS
+	r.MultipartForm = req.MultipartForm
+	r.server = h.s
+	// The stream closes the body when the handler is done: Free of the Request does
+	// not do it.
+	r.done = r.Body
+
+	rw := http2ResponseWriter{w: w, head: req.Method == "HEAD"}
+	// A value never has the query or the user of the URL.
+	grow Received(method: r.Method, path: r.URL.Path, remote: r.RemoteAddr)
+	serverHandler{h.s}.ServeHTTP(&rw, &r)
+	if !rw.failed {
+		status := rw.status
+		if status == 0 {
+			status = StatusOK
+		}
+		sent := rw.written // bytes of the body
+		if rw.head {
+			sent = 0 // none goes out
+		}
+		grow Sent(status: status, bytes: sent)
+	}
+	r.Free()
+}
+
+// A http2ResponseWriter is the ResponseWriter of a stream. It counts what the handler
+// writes, for the outcome Sent.
+type http2ResponseWriter struct {
+	w       *http2.ResponseWriter
+	head    bool
+	status  int   // 0 until the handler says it
+	written int64 // bytes of the body
+	failed  bool
+}
+
+// Optional http.ResponseWriter interfaces implemented.
+var (
+	_ Flusher = (*http2ResponseWriter)(nil)
+	_ Pusher  = (*http2ResponseWriter)(nil)
+)
+
+func (w *http2ResponseWriter) Header() *Header {
+	return (*Header)(unsafe.Pointer(w.w.Header()))
+}
+
+func (w *http2ResponseWriter) WriteHeader(code int) {
+	if code >= 200 && w.status == 0 {
+		w.status = code
+	}
+	w.w.WriteHeader(code)
+}
+
+func (w *http2ResponseWriter) Write(p []byte) (n int) cant BodyNotAllowed, ContentLength, Timeout {
+	n, err := w.w.Write(p)
+	if w.status == 0 {
+		w.status = StatusOK
+	}
+	if err != nil {
+		// The tags of this package, for those of the HTTP/2 package.
+		switch err.Tag.Name {
+		case "BodyNotAllowed":
+			free(err)
+			fail BodyNotAllowed("http: request method or response status code does not allow body")
+		case "ContentLength":
+			declared, _ := err.Int("declared")
+			free(err)
+			fail ContentLength("http: wrote more than the declared Content-Length", declared: declared)
+		case "StreamCause":
+			// The stream was reset by the deadline of its writes (SetWriteDeadline or
+			// WriteTimeout): the tag of a deadline of a connection of HTTP/1.
+			if cause, _ := err.String("cause"); cause == "i/o timeout" {
+				free(err)
+				fail Timeout("i/o timeout")
+			}
+		}
+		w.failed = true
+		fail err
+	}
+	w.written += int64(n)
+	return n
+}
+
+func (w *http2ResponseWriter) WriteString(s string) (n int) cant {
+	return try w.Write(bytesOf(s))
+}
+
+func (w *http2ResponseWriter) Flush() {
+	err := w.FlushError()
+	free(err)
+}
+
+func (w *http2ResponseWriter) FlushError() cant {
+	if w.status == 0 {
+		w.status = StatusOK
+	}
+	try w.w.FlushError()
+}
+
+func (w *http2ResponseWriter) SetReadDeadline(deadline time.Time)  { w.w.SetReadDeadline(deadline) }
+func (w *http2ResponseWriter) SetWriteDeadline(deadline time.Time) { w.w.SetWriteDeadline(deadline) }
+func (w *http2ResponseWriter) EnableFullDuplex()                   { w.w.EnableFullDuplex() }
+
+func (w *http2ResponseWriter) Push(target string, opts *PushOptions) cant NotSupported {
+	var (
+		method string
+		header http2.Header
+	)
+	if opts != nil {
+		method = opts.Method
+		header = http2.Header(opts.Header)
+	}
+	err := w.w.Push(target, method, header)
+	if err != nil && http2.IsNotSupported(err) {
+		free(err)
+		fail NotSupported("feature not supported")
+	}
+	fail err
+}
+
+// http2ServerConfig implements the http2.ServerConfig interface, providing the
+// Server's configuration to the HTTP/2 implementation.
+type http2ServerConfig struct {
+	s *Server
+}
+
+func (s http2ServerConfig) MaxHeaderBytes() int      { return s.s.MaxHeaderBytes }
+func (s http2ServerConfig) MaxHeaderValueCount() int { return s.s.maxHeaderValueCount() }
+func (s http2ServerConfig) ConnState(c net.Conn, st http2.ConnState) {
+	if s.s.ConnState != nil {
+		s.s.ConnState(c, ConnState(st))
+	}
+}
+func (s http2ServerConfig) DoKeepAlives() bool             { return s.s.doKeepAlives() }
+func (s http2ServerConfig) WriteTimeout() time.Duration    { return s.s.WriteTimeout }
+func (s http2ServerConfig) SendPingTimeout() time.Duration { return s.s.ReadTimeout }
+func (s http2ServerConfig) ErrorLog() *log.Logger          { return s.s.ErrorLog }
+func (s http2ServerConfig) ReadTimeout() time.Duration     { return s.s.ReadTimeout }
+func (s http2ServerConfig) DisableClientPriority() bool    { return s.s.DisableClientPriority }
+
+// IdleTimeout is Go's h2IdleTimeout: the IdleTimeout of the Server, else its
+// ReadTimeout.
+func (s http2ServerConfig) IdleTimeout() time.Duration {
+	if s.s.IdleTimeout != 0 {
+		return s.s.IdleTimeout
+	}
+	return s.s.ReadTimeout
+}
+
+func (s http2ServerConfig) HTTP2Config() http2.Config {
+	return mergeHTTP2Config(s.s.HTTP2)
+}
+
+// mergeHTTP2Config makes the configuration of the HTTP/2 package of the one of
+// net/http, field by field (Go converts one type to the other). Go merges the
+// configuration of an x/net transport or server too: there is none here.
+func mergeHTTP2Config(c1 *HTTP2Config) http2.Config {
+	if c1 == nil {
+		return http2.Config{}
+	}
+	return http2.Config{
+		MaxConcurrentStreams:          c1.MaxConcurrentStreams,
+		StrictMaxConcurrentRequests:   c1.StrictMaxConcurrentRequests,
+		MaxDecoderHeaderTableSize:     c1.MaxDecoderHeaderTableSize,
+		MaxEncoderHeaderTableSize:     c1.MaxEncoderHeaderTableSize,
+		MaxReadFrameSize:              c1.MaxReadFrameSize,
+		MaxReceiveBufferPerConnection: c1.MaxReceiveBufferPerConnection,
+		MaxReceiveBufferPerStream:     c1.MaxReceiveBufferPerStream,
+		SendPingTimeout:               c1.SendPingTimeout,
+		PingTimeout:                   c1.PingTimeout,
+		WriteByteTimeout:              c1.WriteByteTimeout,
+		PermitProhibitedCipherSuites:  c1.PermitProhibitedCipherSuites,
+		CountError:                    c1.CountError,
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The client
+
+// onceSetNextProtoDefaults initializes TLSNextProto and the HTTP/2 transport. It
+// must be called via t.nextProtoOnce.Do.
+func (t *Transport) onceSetNextProtoDefaults() {
+	if _, ok := t.TLSNextProto["h2"]; ok {
+		// There's an existing HTTP/2 implementation installed.
+		return
+	}
+	protocols := t.protocols()
+	if !protocols.HTTP2() && !protocols.UnencryptedHTTP2() {
+		return
+	}
+	t.configureHTTP2(protocols)
+}
+
+func (t *Transport) hasCustomTLSDialer() bool {
+	return t.DialTLS != nil
+}
+
+// protocols returns the set of protocols that the Transport speaks.
+func (t *Transport) protocols() Protocols {
+	if t.Protocols != nil {
+		return *t.Protocols // user-configured set
+	}
+	var p Protocols
+	p.SetHTTP1(true) // default always includes HTTP/1
+	switch {
+	case t.TLSNextProto != nil:
+		// Setting TLSNextProto to an empty map is a documented way
+		// to disable HTTP/2 on a Transport.
+		if t.TLSNextProto["h2"] != nil {
+			p.SetHTTP2(true)
+		}
+	case !t.ForceAttemptHTTP2 && (t.TLSClientConfig != nil || t.Dial != nil || t.hasCustomTLSDialer()):
+		// Be conservative and don't automatically enable
+		// http2 if they've specified a custom TLS config or
+		// custom dialers. Let them opt-in themselves via
+		// Transport.Protocols.SetHTTP2(true) so we don't surprise them
+		// by modifying their tls.Config. Issue 14275.
+		// However, if ForceAttemptHTTP2 is true, it overrides the above checks.
+	default:
+		p.SetHTTP2(true)
+	}
+	return p
+}
+
+// configureHTTP2 makes the HTTP/2 transport of t.
+func (t *Transport) configureHTTP2(protocols Protocols) {
+	if !protocols.HTTP2() {
+		return // HTTP/2 without TLS (h2c) is not here
+	}
+	t.h2cfg = h2TransportConfig{t}
+	t.h2rt = h2RoundTripper{t: t}
+	t.h2 = http2.NewTransport(&t.h2cfg, t.memory())
+	if t.TLSNextProto == nil {
+		t.TLSNextProto = make(map[string]func(authority string, c *tls.Conn) RoundTripper, t.memory())
+		t.h2Map = true
+	}
+	// Historically, the presence of a TLSNextProto["h2"] key has been the signal to
+	// enable/disable HTTP/2 support. Set a value in the map, but we'll never use it.
+	t.TLSNextProto["h2"] = h2NextProtoStubClient
+}
+
+// h2NextProtoStubClient is the value of TLSNextProto["h2"] of a Transport. It is never
+// called.
+func h2NextProtoStubClient(authority string, c *tls.Conn) RoundTripper {
+	return nil
+}
+
+// freeHTTP2 closes the connections of HTTP/2 and gives back what configureHTTP2 and
+// the connections made: the TLS sessions that they shared. No request runs, and
+// every response and its body were freed and closed.
+func (t *Transport) freeHTTP2() {
+	a := t.memory()
+	if t.h2 != nil {
+		t.h2.Free() // the connections are over: nobody reads the sessions
+		t.h2 = nil
+	}
+	for name, s := range t.shared {
+		strings.Free(name, a)
+		s.free(a)
+	}
+	free(t.shared)
+	t.shared = nil
+	if t.h2Map {
+		free(t.TLSNextProto)
+		t.TLSNextProto = nil
+		t.h2Map = false
+	}
+	t.nextProtoOnce = sync.Once{}
+}
+
+// handOverH2 gives the connection of pc, whose TLS handshake chose "h2", to the pool
+// of the HTTP/2 transport, under the address of the target of cm. The pool has it
+// whatever happens (when it fails it has closed and freed it).
+func (t *Transport) handOverH2(pc *persistConn, cm *connectMethod) cant {
+	conn := pc.conn
+	pc.conn = nil
+	// The threads of the connection (the one that reads it) start with the token of
+	// the request that dialed it, and the connection outlives that request: they get
+	// none.
+	context.cancel = nil
+	try t.h2.AddConn(cm.scheme, cm.target, conn)
+}
+
+// An h2RoundTripper is the RoundTripper of the connections of HTTP/2 of a Transport:
+// Go registers it for the scheme https. When the pool has no connection for a request
+// it skips it (SkipAltProtocol), and the Transport dials; but when it is asked for a
+// connection that was just added (dialed), it fails with the tag of the pool.
+type h2RoundTripper struct {
+	t      *Transport
+	dialed bool
+}
+
+func (rt *h2RoundTripper) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant SkipAltProtocol {
+	resp, err := rt.t.roundTripH2(req, a)
+	if err != nil && !rt.dialed && http2.IsNoCachedConn(err) {
+		free(err)
+		fail SkipAltProtocol("http2: no cached connection")
+	}
+	fail err
+	return resp
+}
+
+// roundTripH2 sends the request over a connection of the pool of HTTP/2, in the
+// time of the token of context.cancel, and makes the Response of what it gets. The
+// request, and the Body of the response, are good until the response is freed.
+func (t *Transport) roundTripH2(req *Request, a mem.Allocator) *Response cant {
+	memory := newMemory(a)
+	resp := new(Response, memory)
+	resp.memory = memory
+	creq := new(http2.ClientRequest, memory)
+	*creq = http2.ClientRequest{
+		Cancel:        context.cancel,
+		Trace:         req.Trace,
+		Method:        req.Method,
+		URL:           req.URL,
+		Header:        http2.Header(req.Header),
+		Trailer:       http2.Header(req.Trailer),
+		Body:          req.Body,
+		Host:          req.Host,
+		GetBody:       req.GetBody,
+		ContentLength: req.ContentLength,
+		Close:         req.Close,
+		ResTrailer:    (*http2.Header)(unsafe.Pointer(&resp.Trailer)),
+	}
+	cres, err := t.h2.RoundTrip(creq)
+	if err != nil {
+		memory.Destroy()
+		fail err
+	}
+	resp.Status = strings.Concat(memory, cres.Status, " ", StatusText(cres.StatusCode))
+	resp.StatusCode = cres.StatusCode
+	resp.Proto = "HTTP/2.0"
+	resp.ProtoMajor = 2
+	resp.ProtoMinor = 0
+	resp.ContentLength = cres.ContentLength
+	resp.Uncompressed = cres.Uncompressed
+	resp.Header = Header(cres.Header)
+	resp.Trailer = Header(cres.Trailer)
+	resp.Body = cres.Body
+	resp.TLS = cres.TLS
+	resp.Request = req
+	resp.h2 = cres
+	return resp
+}
+
+// h2TransportConfig implements the http2.TransportConfig interface, providing the
+// net/http Transport's configuration to the HTTP/2 implementation.
+type h2TransportConfig struct {
+	t *Transport
+}
+
+func (t h2TransportConfig) MaxResponseHeaderBytes() int64        { return t.t.MaxResponseHeaderBytes }
+func (t h2TransportConfig) DisableKeepAlives() bool              { return t.t.DisableKeepAlives }
+func (t h2TransportConfig) ExpectContinueTimeout() time.Duration { return t.t.ExpectContinueTimeout }
+func (t h2TransportConfig) ResponseHeaderTimeout() time.Duration { return t.t.ResponseHeaderTimeout }
+func (t h2TransportConfig) MaxHeaderListSize() int64             { return 0 }
+func (t h2TransportConfig) DisableCompression() bool             { return t.t.DisableCompression }
+func (t h2TransportConfig) IdleConnTimeout() time.Duration       { return t.t.IdleConnTimeout }
+func (t h2TransportConfig) HTTP2Config() http2.Config            { return mergeHTTP2Config(t.t.HTTP2) }

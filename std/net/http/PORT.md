@@ -4,7 +4,7 @@ Source: Go 1.27.3, `reference/go/src/net/http` (`header.go`, `request.go`, `resp
 
 The package reads and writes the messages of HTTP/1.0 and HTTP/1.1, requests and responses with their headers, cookies, forms, bodies and trailers, it has the client and the server, both also with TLS, and it serves files. The sections from "Changed" to "Tests" are about the messages; the client, the server and the files have sections of their own behind them.
 
-`go run ./cmd/portcheck net/http` is silent. HTTP/2 is not here. `servemux121.go`, the multiplexer of before Go 1.22, is not ported: there is no `GODEBUG` that asks for it.
+`go run ./cmd/portcheck net/http` is silent. HTTP/2 is here (`http2.go` and the places where Go chooses the protocol; the section "HTTP/2"), HTTP/2 without TLS (h2c) and HTTP/3 are not. `servemux121.go`, the multiplexer of before Go 1.22, is not ported: there is no `GODEBUG` that asks for it.
 
 The packages `net/http/httptest`, `net/http/httputil` and `net/http/internal` have a `PORT.md` of their own. `net/http/internal/testcert` is the certificate of Go's tests with its key, which `httptest` serves with.
 
@@ -55,10 +55,10 @@ The packages `net/http/httptest`, `net/http/httputil` and `net/http/internal` ha
 | What | Why |
 |---|---|
 | `Request.Context`, `Request.WithContext`, `NewRequestWithContext`, the field `Request.Cancel` | the token of `context.cancel` ends what waits |
-| `Protocols`, `HTTP2Config`, `Pusher`, `PushOptions` | HTTP/2 and HTTP/3 are not ported |
+| `Protocols.UnencryptedHTTP2` and `SetUnencryptedHTTP2` act on nothing, and `Protocols` has no HTTP/3 | HTTP/2 without TLS (h2c) and HTTP/3 are not ported: see the question in "HTTP/2" |
 | `ErrNoCookie`, `ErrNoLocation`, `ErrMissingFile`, `ErrNotMultipart`, `ErrMissingBoundary`, `ErrLineTooLong`, `ErrBodyReadAfterClose` | tags, see the next section |
 | `ProtocolError`, `ErrNotSupported`, `ErrUnexpectedTrailer`, `ErrHeaderTooLong`, `ErrShortBody`, `ErrMissingContentLength` | deprecated in Go; nothing returns them, or the tags `NotMultipart` and `MissingBoundary` stand for them |
-| the calls of `net/http/httptrace` in `Request.Write` | the traces hang on a `context.Context` |
+| the calls of `net/http/httptrace` in `Request.Write` (`WroteHeaderField`, `WroteHeaders`, `Wait100Continue`) | the hooks of the `Transport` that are wired are in "The client"; the writing of a request does not call them for HTTP/1 |
 
 ## Errors and their tags
 
@@ -131,6 +131,8 @@ A tree that records (SPEC §10.4) gets a leaf for each step of the protocol (SPE
 | `Server.Serve` | `Serving` | `address`: of the listener |
 | `conn.serve` | `Received` | `method`; `path`: `URL.Path`; `remote`: the address of the client |
 | `conn.serve` | `Sent` | `status`; `bytes`: of the body that the handler wrote, without the header and the framing of chunks; 0 for a `HEAD` |
+| `http2Handler.ServeHTTP` | `Received` | as `conn.serve`: a stream of an HTTP/2 connection, on the thread of its handler |
+| `http2Handler.ServeHTTP` | `Sent` | as `conn.serve`; the response was written to the stream (a handler whose write failed has none) |
 
 ### Grows nothing
 
@@ -198,7 +200,7 @@ Go has no assembly for this package. These functions look at every byte:
 | `RoundTrip(*Request) (*Response, error)` | `RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant SkipAltProtocol` | new memory; `SkipAltProtocol` is the value `ErrSkipAltProtocol` |
 | `func (c *Client) Do(req *Request) (*Response, error)`, `Get`, `Head`, `Post`, `PostForm` and the functions of the package with these names | the same with `a mem.Allocator = context.allocator`, and `cant` | new memory |
 | `CheckRedirect func(req *Request, via []*Request) error` | `CheckRedirect func(req *Request, via []*Request) bool cant` | false is the value `ErrUseLastResponse` |
-| the ALPN of a request is what `TLSClientConfig.NextProtos` has, and `h2` where the `Transport` speaks HTTP/2 | `h2` is taken out of it | HTTP/2 is not here: a server that is offered it may choose it |
+| the ALPN of a request is what `TLSClientConfig.NextProtos` has, and `h2` where the `Transport` speaks HTTP/2 | the same: `h2` is added when HTTP/2 is on (see "HTTP/2"), and a `Transport` that is not allowed it takes it out of a copy of the `Config` | a `Config` that is shared by the connections of a name is shared by their TLS sessions until `Transport.Free` |
 | `Cookies(u *url.URL) []*Cookie` of `CookieJar` | `Cookies(u *url.URL, a mem.Allocator = context.allocator) []*Cookie` | new memory |
 | `DialContext func(ctx context.Context, network, addr string) (net.Conn, error)`, `Dial` | `Dial func(network, addr string, a mem.Allocator) net.Conn cant` | the token is in the context; the connection is memory of the `Transport` |
 | `DialTLSContext`, `DialTLS` | `DialTLS func(network, addr string, a mem.Allocator) net.Conn cant` | the same |
@@ -230,9 +232,9 @@ Go has no assembly for this package. These functions look at every byte:
 | `ErrUseLastResponse`, `ErrSkipAltProtocol` | a result of `CheckRedirect`, and a tag, see above |
 | `Transport.CancelRequest` | deprecated in Go; the token of `context.cancel` does it |
 | `ClientConn`, `Transport.NewClientConn` | a connection outside of the pool, for programs with a pool of their own for HTTP/2. A `Transport` with `MaxConnsPerHost` 1 is one for HTTP/1 |
-| the fields `TLSNextProto`, `ForceAttemptHTTP2`, `HTTP2`, `Protocols` of `Transport` | HTTP/2 |
+| the entries of `Transport.TLSNextProto` other than `h2` | the `Transport` does not call them. `TLSNextProto["h2"]` is the signal that HTTP/2 is on, as in Go, and its value is never called |
 | proxies with the scheme `socks5` | the plan has plain proxies and `CONNECT`; `RoundTrip` fails with `UnsupportedProxy` |
-| `net/http/httptrace` | the traces hang on a `context.Context` |
+| the hooks `DNSStart`, `DNSDone`, `PutIdleConn`, `Got100Continue`, `Got1xxResponse`, `Wait100Continue`, `WroteHeaderField`, `WroteHeaders` of `httptrace.ClientTrace` for HTTP/1 | `Request.Trace` is a field, not a value of the context. `GetConn`, `GotConn`, `GotFirstResponseByte`, `WroteRequest`, `ConnectStart`, `ConnectDone`, `TLSHandshakeStart`, `TLSHandshakeDone` are called for HTTP/1; for HTTP/2 the transport of the package calls `GetConn`, `GotConn`, `GotFirstResponseByte`, `Got100Continue`, `Got1xxResponse`, `WroteHeaderField`, `WroteHeaders`, `Wait100Continue`, `WroteRequest`. The DNS ones need the hooks of package `net` |
 | `net/http/cookiejar` | a package of its own (step 41.7); the interface `CookieJar` is here |
 
 ### Errors and their tags
@@ -275,21 +277,22 @@ Two servers are used. The one of `fakeserver_test.vare` writes the bytes that a 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
 | `client_test.go` | 52 | 46 | 3 are about `context.Context` (`TestClientCancel` and `TestClientTimeout` try the token); `TestClientErrorWithRequestURI` (`TestClientErrors` tries the tag); `TestStripPasswordFromError` (an error has no URL); `TestProbeZeroLengthBody` (the first byte of a body is waited for) |
-| `transport_test.go` | 149 | 124: 70 in `transport_test.vare` and `proxy_test.vare`, 54 in `transport_x_test.vare` | the 25 of the next table |
+| `transport_test.go` | 149 | 136: 70 in `transport_test.vare` and `proxy_test.vare`, 54 in `transport_x_test.vare`, 12 in `http2_test.vare` and `http2_transport_test.vare` (the nine `TestTransportAutomaticHTTP2*` are the one test `TestTransportAutomaticHTTP2`) | the 13 of the next table |
 | `proxy_test.go` | 2 | 2 | |
 
 The tests of `transport_test.go` that are not ported, each with its reason:
 
 | Tests | Why |
 |---|---|
-| `TestTransportAutomaticHTTP2` and the eight whose names begin with `TestTransportAutomaticHTTP2_` | they ask whether the `Transport` turns HTTP/2 on |
-| `TestIdleConnH2Crash`, `TestTransportTraceGotConnH2IdleConns`, `TestDontCacheBrokenHTTP2Conn`, `TestTransportDecrementConnWhenIdleConnRemoved`, `TestIssue61474`, `TestNoCrashReturningTransportAltConn` | about connections of HTTP/2, or the field `TLSNextProto` that brings them |
-| `TestTransportEventTrace`, `TestTransportEventTrace_NoHooks`, `TestTransportEventTraceTLSVerify`, `TestTransportEventTraceRealDNS`, `TestTLSHandshakeTrace`, `TestTransportDoesNotLimitDelivered1xxResponses` | they are about `net/http/httptrace`, which is not here |
+| `TestTransportTraceGotConnH2IdleConns` | it puts a connection of HTTP/2 into the pool with a hook of Go's tests (`PutIdleTestConnH2`); `TestRequestTraceHooks` asks for `GotConn` over HTTP/2 and its `Reused` instead |
+| `TestNoCrashReturningTransportAltConn` | it registers the protocol `foo` in `TLSNextProto`, which the `Transport` does not call |
+| `TestIssue61474` | Go skips it ("test is too large") |
+| `TestTransportEventTrace`, `TestTransportEventTrace_NoHooks`, `TestTransportEventTraceTLSVerify`, `TestTransportEventTraceRealDNS`, `TestTLSHandshakeTrace`, `TestTransportDoesNotLimitDelivered1xxResponses` | they are about hooks that the `Transport` does not call for HTTP/1 (DNS, `Got1xxResponse`, `PutIdleConn`, `Wait100Continue`, `WroteHeaders`), or about the order of all of them. `TestRequestTraceHooks` tries the ones that are wired, and `TestDontCacheBrokenHTTP2Conn` `TLSHandshakeDone` |
 | `TestSOCKS5Proxy` | SOCKS is not here |
 | `TestTransportSocketLateBinding`, `TestTransportIdleConnRacesRequest` | a request dials by itself here: no dial goes on after its request has a connection |
 | `TestIs408` | it tries the function by which Go's reading goroutine knows a `408` on an idle connection; no thread reads those here (`TestTransportIgnores408` tries what a program sees) |
 
-How the ported ones differ from Go's: what Go runs for HTTP/1, HTTPS and HTTP/2 runs for the first two. `Request.Cancel`, the method `CancelRequest` and the contexts are all the token of `context.cancel`. Where Go has hooks of its tests (the connections that are idle, the time limit of a `CONNECT`, the end of a reading goroutine), the test looks at the fields of the `Transport`, holds the server back or cancels a token. `TestTransportNoReuseAfterEarlyResponse` and the two tests of the draining of a body send the end from another thread, since `Close` waits for it. `TestTransportFlushesBodyChunks` and the tests of `Expect: 100-continue` use a server on the loopback address. `TestTransportRejectsAlphaPort`, `TestTransportDialPreservesNetOpProxyError` and `TestMissingStatusNoPanic` look at tags, not at texts and types of errors. `TestTransportRequestWriteRoundTrip` does not count `ReadFrom`, which there is not. `TestTLSServerClosesConnection` tries 5 times, `TestTransportReuseConnEmptyResponseBody` 10, `TestTransportPersistConnContextLeakMaxConnsPerHost` has 32 threads, and `TestErrorWriteLoopRace` 100 rounds.
+How the ported ones differ from Go's: what Go runs for HTTP/1, HTTPS and HTTP/2 runs for all three (`bothH2` in `transport_x_test.vare`, 24 tests; the tests of `transport_test.vare` run HTTP/1 only, as noted in "HTTP/2"). `Request.Cancel`, the method `CancelRequest` and the contexts are all the token of `context.cancel`. Where Go has hooks of its tests (the connections that are idle, the time limit of a `CONNECT`, the end of a reading goroutine), the test looks at the fields of the `Transport`, holds the server back or cancels a token. `TestTransportNoReuseAfterEarlyResponse` and the two tests of the draining of a body send the end from another thread, since `Close` waits for it. `TestTransportFlushesBodyChunks` and the tests of `Expect: 100-continue` use a server on the loopback address. `TestTransportRejectsAlphaPort`, `TestTransportDialPreservesNetOpProxyError` and `TestMissingStatusNoPanic` look at tags, not at texts and types of errors. `TestTransportRequestWriteRoundTrip` does not count `ReadFrom`, which there is not. `TestTLSServerClosesConnection` tries 5 times, `TestTransportReuseConnEmptyResponseBody` 10, `TestTransportPersistConnContextLeakMaxConnsPerHost` has 32 threads, and `TestErrorWriteLoopRace` 100 rounds.
 
 Besides these, `TestClientRequestFormats`, `TestDefaultClient`, `TestClientCancel`, `TestClientErrors`, `TestRedirectCopiesNoAddedHeader`, `TestTransportAltProtoCannotRewind` and nine more tests in `transport_test.vare` are of this port: what a request and a response cannot be, the tags with their routes, the cancelling at every place, many threads with one `Transport`, and who frees what. The tests pass under the thread sanitizer.
 
@@ -312,7 +315,7 @@ Compared once besides, when the client was ported, with programs that are not ke
 | `Write([]byte) (int, error)` of `ResponseWriter` | `Write(b []byte) int cant BodyNotAllowed, ContentLength, Hijacked, HandlerTimeout` | a `ResponseWriter` of a program declares no other tags |
 | `Hijack() (net.Conn, *bufio.ReadWriter, error)` | `Hijack() (rwc net.Conn, buf bufio.ReadWriter) cant Hijacked` | `buf` is a value, and good until the handler returns. Who took the connection frees it |
 | `Serve`, `ListenAndServe` and their forms with TLS return an `error` | they are `cant`: they always fail | |
-| `ServeTLS` adds `h2` and `http/1.1` to `NextProtos` of a copy of `TLSConfig` | it takes `h2` out and puts `http/1.1` in | HTTP/2 is not here. The certificates of `certFile` and `keyFile` and the copy are memory of the server, which `Free` gives back |
+| `ServeTLS` adds `h2` and `http/1.1` to `NextProtos` of a copy of `TLSConfig` | the same, by `Server.Protocols` (`adjustNextProtos`) | The certificates of `certFile` and `keyFile` and the copy are memory of the server, which `Free` gives back |
 | `Shutdown(ctx)` | `Shutdown() cant` | the token of `context.cancel` ends the waiting |
 | `ServeMux.Handle(pattern, handler)` | the same, `//vare:caller` | a conflict names the lines of the two calls. Of a `HandlerFunc` the multiplexer keeps a clone; another handler stays the caller's |
 | `NewServeMux()` | `NewServeMux(a mem.Allocator = context.allocator)`, and `Free` | new memory |
@@ -341,7 +344,6 @@ Compared once besides, when the client was ported, with programs that are not ke
 | `CloseNotifier` | deprecated in Go; `context.cancel` |
 | `ErrAbortHandler` | there is no `recover`. A handler that breaks off its answer takes the connection with `Hijacker` |
 | `ServerContextKey`, `LocalAddrContextKey`, the fields `BaseContext` and `ConnContext` of `Server` | a token has no values |
-| the fields `TLSNextProto`, `HTTP2`, `Protocols`, `DisableClientPriority` of `Server` | HTTP/2 |
 | `ErrBodyNotAllowed`, `ErrHijacked`, `ErrContentLength`, `ErrHandlerTimeout`, `ErrServerClosed`, `ErrWriteAfterFlush` | tags, see the next section; Go uses the last one nowhere |
 | `MaxBytesError`, `MaxBytesError.Error` | the tag `TooLarge` of `maxBytesReader.Read`, and `IsMaxBytes` |
 
@@ -389,16 +391,98 @@ The tests of Go use `httptest`, which imports this package; here `testserver_tes
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `serve_test.go` | 175 | 146, in `serve_test.vare` and `serveconn_test.vare` | 10 are about HTTP/2, 5 are about panics, 4 about values of a `context.Context`; `TestServerRequestContextCancel_ServeHTTPDone` (see "Changed"); `TestServerRequestContextCancel_ConnClose` (the tests of `CloseNotifier` try it); `TestTimeoutHandlerContextCanceled` and `TestTimeoutHandlerRaceHeaderTimeout` (cases of `TestTimeoutHandler`); 2 are of `ReadFrom`; `TestCloseNotifierChanLeak`; 3 about reading after `100 Continue`, which Go skips too |
-| `clientserver_test.go` | 50 | 42; 18 of them are rows of `TestH12` and `TestH12_RequestContentLength`, and `TestH12_AutoGzipWithDumpResponse` is of the package `http_test`, in `clientserver_x_test.vare` | what is about panics, the collector, `ReverseProxy` and HTTP/2 |
+| `serve_test.go` | 175 | 151, in `serve_test.vare`, `serveconn_test.vare` and `http2_test.vare` (the four `TestAutomaticHTTP2_Serve_*` are the one test `TestAutomaticHTTP2Serve`); 29 of them run for HTTP/2 too ("HTTP/2") | 5 are about HTTP/2: the three `TestAutomaticHTTP2_ListenAndServe*` (they listen on a port that the test cannot choose), `TestServerUnencryptedHTTP2HeaderTimeout` (h2c), `TestWriteDeadlineEnforcedPerStream` (it retries with longer times, which is timing; `TestH2ResponseWriterTags` tries the deadline of a stream); 5 are about panics, 4 about values of a `context.Context`; `TestServerRequestContextCancel_ServeHTTPDone` (see "Changed"); `TestServerRequestContextCancel_ConnClose` (the tests of `CloseNotifier` try it); `TestTimeoutHandlerContextCanceled` and `TestTimeoutHandlerRaceHeaderTimeout` (cases of `TestTimeoutHandler`); 2 are of `ReadFrom`; `TestCloseNotifierChanLeak`; 3 about reading after `100 Continue`, which Go skips too |
+| `clientserver_test.go` | 50 | 42; 18 of them are rows of `TestH12` and `TestH12_RequestContentLength`, and `TestH12_AutoGzipWithDumpResponse` is of the package `http_test`, in `clientserver_x_test.vare` | what is about panics, the collector and `ReverseProxy`; `TestBidiStreamReverseProxy`, `TestH12_WebSocketUpgrade`, `TestTransportDiscardsUnneededConns` and `TestNewClientServerTest` (the last tries Go's test server, which is `testserver_test.vare` here) |
 | `server_test.go` | 7 | 7 | |
 | `pattern_test.go` | 9 | 9 | |
 | `routing_tree_test.go`, `routing_index_test.go`, `mapping_test.go` | 4, 1, 2 | all | the benchmarks |
-| `responsecontroller_test.go` | 9 | 8 | `TestIssue58237` (HTTP/2) |
+| `responsecontroller_test.go` | 9 | 9: `TestIssue58237` is in `http2_test.vare` | |
 | `csrf_test.go` | 7 | 7 | |
 | `sniff_test.go` | 5 | 5 | |
 
 In `serveconn_test.vare` eleven tests are of this port: the limit of the connections, the tags with their routes, the functions of the package, what `HandleFunc` clones, a client that closes its side and reads on, what stays to whoever took a connection, and a refused request whose body never comes. `varemara_conns_test.vare`, also of this port, has the connections of the client and of the server: a response that nobody asked for, over every kind of connection; a body that never ends; which call of a `Server` ends its threads; a full server; and that what the idle timer of a `Transport` closes is on no tree (the function of the timer has the tree of an old request, so `closeOldConns` stops the recording, SPEC §17.5).
+
+## HTTP/2
+
+The protocol is `net/http/internal/http2` (its `PORT.md`); `http2.go` of Go is `http2.vare` here, with the places of `server.go` and `transport.go` that choose by the name that ALPN agreed on. Everything is as in Go unless a row below says so. Go's code of the choice is kept in its shape: `onceSetNextProtoDefaults` of the `Server` and of the `Transport`, `Protocols`, `TLSNextProto["h2"]` as the signal that HTTP/2 is on, `ForceAttemptHTTP2`.
+
+### How it works
+
+- **Server.** `Serve` and `ServeTLS` configure HTTP/2 once (`setupHTTP2_Serve`, `setupHTTP2_ServeTLS`) when `Server.Protocols` has `HTTP2` (the default), `TLSNextProto` is nil or has `h2`, and the `TLSConfig` has no `NextProtos` without `h2`. `ServeTLS` offers `h2` and then `http/1.1`. `conn.serve` hands a connection whose handshake chose `h2` to `http2.Server.ServeConn` on the thread of the connection: **one connection toward `MaxConns`**, whatever the streams are (the streams are bounded by `MaxConcurrentStreams`, 250 by default, of `Server.HTTP2`). A handler of a stream is on a thread of its own, with a request that `http2Handler.ServeHTTP` makes (`Proto` "HTTP/2.0", `TLS`, `RemoteAddr`, the trailers, `Body`), and its `ResponseWriter` is the `http2ResponseWriter`: `Flusher` (`Flush`, `FlushError`), `Pusher`, the `SetReadDeadline` and `SetWriteDeadline` of `ResponseController` (per stream), `EnableFullDuplex`. `Hijacker` is not there, as in Go. `Server.ConnState` is called: `StateNew` and `StateActive` at the start (no `StateIdle`: the connection serves all the time), `StateClosed` at the end. `Close`, `Shutdown` and `Free` of the `Server` end the connections of HTTP/2: `Shutdown` sends GOAWAY and waits for the streams that are open; `Close` and `Free` close them and join their threads.
+- **Transport.** `RoundTrip` first asks the pool of HTTP/2 (`http2.Transport.RoundTrip`, as the RoundTripper that Go registers for `https`), which skips (`SkipAltProtocol`) when it has no connection for the request. The `Transport` then dials as for HTTP/1; when the handshake chose `h2` the connection goes to the pool with `AddConn` and the request goes there; when it chose `http/1.1` the connection is a `persistConn`. `Transport.Protocols`, `ForceAttemptHTTP2` and `HTTP2` (a `*HTTP2Config`) are as in Go (`ForceAttemptHTTP2` is true for `DefaultTransport`; a `Transport` with `Dial`, `DialTLS` or a `TLSClientConfig` does not speak HTTP/2 unless `ForceAttemptHTTP2`). `Response.Proto` is "HTTP/2.0", `Response.TLS` is the state of the connection. `Request.Trace` goes to the transport of HTTP/2. The token of `context.cancel` is `ClientRequest.Cancel`. `MaxConnsPerHost` counts connections of HTTP/1: a connection of HTTP/2 does not take a place, and a request that waited for a place goes to the pool when the host speaks HTTP/2. `CloseIdleConnections` and `Transport.Free` close the connections of HTTP/2, and `Free` frees their pool.
+- **The shared TLS session.** While HTTP/2 is on, the connections to one name share one copy of the TLS `Config` (`Transport.secured`), so that sessions can be resumed; the copies are given back by `Free`. When it is off each connection has its own copy, as before.
+
+### Memory and threads
+
+- The connections, their buffers and the threads are memory of `Server.Memory` and `Transport.Memory`. Each request and each response of the server is an arena, freed after the handler returns. A response of the client is an arena of the allocator of the call.
+- **Who frees what (client).** The caller closes the `Body`, then `Response.Free` gives back the arena, and the `ClientResponse` of the pool with it (`Response.h2`); `Transport.Free` is last. A `Request` that was sent must live until the body was closed.
+- A connection of HTTP/2 has a thread that reads, one that writes, one for each running request (of the client) or each running handler (of the server), and short ones; they are all joined by `Free` or by the end of the connection.
+- `Response.TLS` of a response of HTTP/2 points into the connection of the pool, and is good until that connection is closed (the pool gives it back when it is idle for `IdleConnTimeout`, or at `Transport.Free`). Copy it to keep it.
+
+### Changed
+
+| Go | Here | Why |
+|---|---|---|
+| `Pusher.Push(target string, opts *PushOptions) error` | `Push(target string, opts *PushOptions) cant NotSupported` | the tag also for a client that does not take pushes (every `Transport` of Go and of this port) |
+| the `http2.Transport` that a `Transport` makes by itself | `Transport.h2`, freed by `Transport.Free` | there is no finalizer |
+| the `ResponseWriter` of HTTP/2 passes `*http.Header` as a map | the `Header` map is the same value (`unsafe` conversion in `http2ResponseWriter.Header`) | no copy, and one place that keeps the two types in step |
+| `Write` of the `ResponseWriter` of HTTP/2 returns the errors `ErrBodyNotAllowed`, `ErrContentLength` and an error of the deadline | `Write cant BodyNotAllowed, ContentLength, Timeout` of `http2ResponseWriter` | the tags of `response.Write` (`BodyNotAllowed`, `ContentLength`), and `Timeout` for a write that passed the deadline of the stream |
+
+### Left out
+
+| What | Why |
+|---|---|
+| HTTP/2 without TLS (h2c): `Protocols.UnencryptedHTTP2` of `Server` and `Transport` (prior knowledge, the upgrade) | the plan is HTTP/2 over TLS; the package has `Config` fields for it that nothing sets. Open question 1 |
+| HTTP/3 | not planned |
+| `Transport.NewClientConn` and `ClientConn` of Go 1.27 | a connection outside the pool; `http2.ClientConn` has them, `net/http` does not offer them |
+| `CloseNotifier` of the response of HTTP/2 | as for HTTP/1 |
+| `http.ErrAbortHandler` | as for HTTP/1: there is no `recover`. Question 5 |
+| the hooks `DNSStart`, `DNSDone`, `PutIdleConn` | see "The client", "Left out" |
+
+### Tests
+
+Go runs most of the tests of the client and the server for HTTP/1, HTTP/1 over TLS and HTTP/2 (`run(t, f)` and `testMode`). `testserver_test.vare` has the same: `run(t, f, modes...)` (by default `http1Mode` and `http2Mode`; `https1Mode` where Go lists it), `newServerMode` and `prepareServerMode`. **116 tests run for HTTP/2 as well as for HTTP/1** (Go runs 176 of the ones that are ported for HTTP/2; the other 60 are the ones below). 35 of the 116 also run for HTTP/1 over TLS. By file: `client_test.vare` 13, `clientserver_test.vare` 15, `fs_test.vare` 18, `request_test.vare` 2, `responsecontroller_test.vare` 4, `serve_test.vare` 6, `serveconn_test.vare` 23, `sniff_test.vare` 4, `transport_test.vare` 7 and `transport_x_test.vare` 24. They found the bugs of this part: the ones that the notes of `internal/http2/PORT.md` ("The glue") list, and the waiters of `MaxConnsPerHost` that dialed again instead of using the connection of HTTP/2. A test that talks to the fake HTTP/1 server (`newFake`), that writes the bytes of a message (`raw`, `dial`) or that hijacks stays HTTP/1: it tries the wire of HTTP/1, where Go's tests run it with `http1Mode` only too (`TestWriteHeaderNoCodeCheck`, `TestEarlyHintsRequest`, `TestResponseControllerHijack`, `TestResponseControllerSetPastReadDeadline`, `TestResponseControllerSetFutureReadDeadline`, `TestWrappedResponseController`, `TestIdentityResponse`, `TestTLSHandshakeTimeout`, `TestTLSServer`, `TestTLSServerRejectHTTPRequests`, `TestRequestHeaderValueCountLimit`, `TestRequestTrailerHeaderValueCountLimit`, `TestClientWriteShutdown`, `TestServerReadTimeout`, `TestServerCancelsReadTimeoutWhenIdle`) or are the 35 tests of the client (`TestClient*`, the redirects, the cookie jar, the time limit) whose server is the fake one: Go runs them over HTTP/2 too, and they are not run twice here. The tests of the kinds that differ for HTTP/2 were changed by hand: `Test304Responses` and `TestHandlerWritesTooMuch` ask for the tag of either writer; `TestChunkedResponseHeaders` skips the check of `Transfer-Encoding` for HTTP/2; `TestRequestLimit` and `TestResponseBodyReadAfterClose` accept any error for HTTP/2; `TestTransportUserAgent` expects `Go-http-client/2.0`; `TestTransportLimits1xxResponses` and `TestTransportPersistConnLeakShortBody` allow HTTP/2 to answer before the error of the body; `TestTransportResponseHeaderLength` is skipped for HTTP/2, as in Go; `TestServeTLS` expects `h2`.
+
+The files that are of this port, and not Go's:
+
+| File | Tests | What they try |
+|---|---|---|
+| `http2_test.vare` | 9 | the choice by ALPN in five combinations (`TestH2ChoiceOfProtocol`), the tags of the `http2ResponseWriter` (`BodyNotAllowed`, `ContentLength`, `Push`, `Timeout`), the `RoundTripper` that skips, `TestTransportAutomaticHTTP2`, `TestAutomaticHTTP2Serve`, `TestServerHTTP2Disabled`, `TestIssue58237`, a server that is freed at once |
+| `http2_e2e_test.vare` | 15 | over TCP and TLS: 8 threads of 50 requests with bodies of 0 to 200 KB, checked byte by byte; a response with `Flush`; trailers both ways; `Expect: 100-continue`; the cancelling by a token; `CloseIdleConnections`; bodies that are not read; the limit of streams; a server that closes in the middle of a body; `Shutdown` with open streams; 2000 requests one after the other with the tracking allocators (no growth); `MaxConnsPerHost`; clients that send garbage, a wrong preface, frames that are too large or wrong, and an idle connection at `Shutdown`; server push, with a client that allows it |
+| `http2_transport_test.vare` | 15 | the tests of `transport_test.go` of the package `http2` that need `net/http` (12 of the 48 that part 3 left, and the three of `transport_test.go` of `net/http` for connections of HTTP/2: `TestDontCacheBrokenHTTP2Conn`, `TestIdleConnH2Crash` and `TestTransportDecrementConnWhenIdleConnRemoved`) |
+| `http2_trace_test.vare` | 1 | `Request.Trace` over HTTP/1 and HTTP/2: `GetConn`, `GotConn` (`Reused`, `WasIdle`), `GotFirstResponseByte`, `WroteRequest` |
+| `curl_test.vare` | 6 | `curl --http2 -k` against a server of this package: GET, POST, two URLs on one connection, 1 MB both ways, a trailer, and the fallback to HTTP/1.1; skipped when `curl` is not there or has no HTTP/2 |
+
+Of the 48 tests that part 3 left (`internal/http2/PORT.md`), the ones ported by name are `TestH2TransportReusesConns`, `...Path`, `...Body`, `...FullDuplex`, `...DisableKeepAlives`, `...DisableKeepAlivesConcurrency`, `...RequestsLowServerLimit`, `...NoRaceOnRequestObjectAfterRequestComplete`, `...ResponseWithoutConsumingBody` (`TestTransportResponseAndResetWithoutConsumingBodyRace`), `...FrameBufferReuse`, `...ConnectRequest`, and `TestH2IdleConnTimeout` (of `TestIdleConnTimeout`). Not ported:
+
+| Tests | Why |
+|---|---|
+| `TestTransportExternal`, `TestTransportH2c` | the network of the internet; h2c |
+| `TestTransport`, `TestTransportGetGotConnHooks_HTTP2Transport`, `TestTransportGetGotConnHooks_Client` | `TestH2Basic` and `TestRequestTraceHooks` try the same with this API (the hooks of Go's tests of `GetConn` are not here) |
+| `TestTransportFailureErrorForHTTP1Response` | Go skips it: the test is racy |
+| `TestTransportAbortClosesPipes` | `TestH2ServerClosesInTheMiddleOfBody` |
+| `TestTransportDoubleCloseOnWriteError`, `TestTransportRoundtripCloseOnWriteError`, `TestTransportBodyRewindRace`, `TestRoundTripDoesntConsumeRequestBodyEarly`, `TestTransportPingWriteBlocks`, `TestTransportSlowWrites`, `TestTransportSlowClose`, `TestTransportCancelDataResponseRace` | they need a connection whose writes the test controls, or a server that is slow on a schedule, with the pool of `net/http` in between; not ported |
+| `TestTransportBodyReadErrorType` | it needs `panic` of a body |
+| `TestTransportDialTLSContext`, `TestDialRaceResumesDial`, `TestIssue66763Race`, `TestIssue67671`, `TestTransportTLSNextProtoConnImmediateFailureUnused` | they use the hooks of the dials of Go's pool (`SetPendingDialHooks`, `TLSNextProto` of a protocol of its own) |
+| `TestTransportRetryAfterGOAWAYNoRetry`, `...Retry`, `...SecondRequest`, `TestTransportConnBecomesUnresponsive`, `TestTransportBlockingRequestWrite`, `TestTransportGoAwayWithNoConns`, `TestTransportUnusedConn*` | a second connection that Go's `Transport` dials under the control of the test (`newTestTransport`); the cases that the package decides are `TestTransportRetryAfterGoAwayNoConnection` and others of part 3 |
+
+`TestIssue61474` of Go is skipped by Go.
+
+### Questions that this part leaves
+
+1. **HTTP/2 without TLS (h2c).** Not wired. Recommended: leave it out until a program needs it; the package has the settings.
+2. **`Response.TLS` of HTTP/2** points into the connection of the pool. Recommended: keep; copy to keep.
+3. **The TLS sessions of a name are shared** until `Transport.Free` while HTTP/2 is on. Recommended: keep.
+4. **A connection of HTTP/2 is never evicted** when `MaxConns` is reached (the server counts it as serving), and is not closed except by `Close`, `Shutdown` or an idle timeout. Recommended: keep.
+5. **`ErrAbortHandler` and `panic`** of a handler of HTTP/2: not there, as for HTTP/1.
+6. **`Transport.TLSNextProto` entries other than `h2`** are not called. Recommended: keep.
+7. **The size of `examples/http`** grows by about 1.1 MB, see "Size". Recommended: keep: HTTP/2 is on by default for TLS.
+
+### Size
+
+`examples/http` (the server and its client over TLS) is 4,935,952 bytes with the native backend on `main`, and 6,044,400 with HTTP/2 (+1,108,448, +22.5%); with `-cc gcc -release` 4,105,712 and 5,170,616 (+1,064,904, +25.9%). Programs that do not import `net/http` are byte-identical to `main` (compared for `challenge`, `closures`, `generics`, `threads`, `service`, `memory`, `simd-sum`, native and `-cc gcc -release`).
+
+What could keep the package out of a program: the compiler links by reachability, and `Server.Serve`, `ServeTLS`, `Transport.RoundTrip` and `conn.serve` reach `http2` by plain calls, as Go's do; a program that serves or fetches over TLS needs it, and a program that only uses `http.Get` of an `http://` URL reaches it too, since the code does not know the scheme. A registration (a function value that the package `net/http/internal/http2` sets in its `init`, and that `net/http` calls when it is not nil) would let programs that do not import it skip the 1.1 MB, but then nobody imports it: HTTP/2 would be off by default, where Go's is on for TLS. The same holds for an `init` in a package that `net/http` imports (it is reachable). So no cheap way was found that keeps HTTP/2 on by default; it would need a compiler that links the package only where `https` or `ServeTLS` can be reached (a call-graph decision on constant arguments, which it does not make). Question 7.
 
 ## The files
 

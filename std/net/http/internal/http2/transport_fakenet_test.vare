@@ -1,0 +1,245 @@
+// A fake network for the tests of the transport: two connected net.Conns that have a
+// buffer (a net.Pipe has none: a write waits for the read), as the fake network of Go's
+// tests (netconn_test.go, built on testing/synctest) has. A write never waits, unless
+// the end was given a limit (writeCap): the tests of a write that blocks use that.
+// The file is not Go's.
+
+package http2
+
+import (
+	"mem"
+	"net"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type fakeAddr struct{ name string }
+
+func (a *fakeAddr) Network() string { return "fake" }
+
+func (a *fakeAddr) String(al mem.Allocator = context.allocator) string {
+	return strings.Clone(a.name, al)
+}
+
+type fakeNet struct {
+	mu     sync.Mutex
+	events uint32 // changed when something happens: who waits sleeps until it changes
+	ends   [2]fakeEnd
+	freed  uint32
+	alloc  mem.Allocator
+	addrs  [2]fakeAddr
+}
+
+// A fakeEnd is one side. The fields are guarded by net.mu.
+type fakeEnd struct {
+	fn    *fakeNet
+	other *fakeEnd
+
+	inbox  [dynamic]byte // what the other end wrote, which this end did not read
+	closed bool          // this end was closed
+
+	readDeadline, writeDeadline int64 // on the clock of the runtime; 0 for none
+
+	// writeCap, when it is not 0, is how many bytes the inbox of the other end may hold
+	// before a Write waits for it to be read.
+	writeCap int
+
+	// readErr and writeErr, when they are set, make the reads fail with EOF and the
+	// writes fail with Reset (Go's setReadError and setWriteError).
+	readEOF   bool
+	writeFail bool
+
+	written int // bytes that this end wrote, in all
+}
+
+// newFakeNet makes the two ends. They are one block, given back when both are freed.
+func newFakeNet(a mem.Allocator = context.allocator) (*fakeEnd, *fakeEnd) {
+	fn := new(fakeNet, a)
+	fn.alloc = a
+	fn.addrs[0].name = "client.fake:1000"
+	fn.addrs[1].name = "server.fake:443"
+	for i := range fn.ends {
+		fn.ends[i].fn = fn
+		fn.ends[i].other = &fn.ends[1-i]
+	}
+	return &fn.ends[0], &fn.ends[1]
+}
+
+func (e *fakeEnd) happened() {
+	atomic.AddUint32(&e.fn.events, 1)
+	runtime.Wake(&e.fn.events)
+}
+
+// wait gives up the lock, sleeps until something happens (or the deadline), and takes it back.
+func (e *fakeEnd) wait(deadline int64) {
+	left := int64(time.Hour)
+	if deadline != 0 {
+		left = deadline - runtime.Nanotime()
+	}
+	seen := atomic.LoadUint32(&e.fn.events)
+	e.fn.mu.Unlock()
+	if left > 0 {
+		runtime.WaitFor(&e.fn.events, seen, left)
+	}
+	e.fn.mu.Lock()
+}
+
+func (e *fakeEnd) LocalAddr() net.Addr {
+	if e == &e.fn.ends[0] {
+		return &e.fn.addrs[0]
+	}
+	return &e.fn.addrs[1]
+}
+
+func (e *fakeEnd) RemoteAddr() net.Addr {
+	if e == &e.fn.ends[0] {
+		return &e.fn.addrs[1]
+	}
+	return &e.fn.addrs[0]
+}
+
+func (e *fakeEnd) Read(b []byte) (n int) cant EOF, Timeout, Closed {
+	e.fn.mu.Lock()
+	defer e.fn.mu.Unlock()
+	for {
+		switch {
+		case e.closed:
+			fail Closed("read on closed conn", op: "read", net: "fake", addr: "fake")
+		case len(e.inbox) > 0 && !e.readEOF:
+			n = copy(b, e.inbox[:])
+			rest := copy(e.inbox[:], e.inbox[n:])
+			e.inbox = e.inbox[:rest]
+			e.happened()
+			return n
+		case e.readEOF || e.other.closed:
+			fail EOF("EOF")
+		case passedFake(e.readDeadline):
+			fail Timeout("i/o timeout", op: "read", net: "fake", addr: "fake")
+		}
+		e.wait(e.readDeadline)
+	}
+}
+
+func (e *fakeEnd) Write(b []byte) (n int) cant Timeout, Closed, Reset {
+	e.fn.mu.Lock()
+	defer e.fn.mu.Unlock()
+	for {
+		switch {
+		case e.closed:
+			fail Closed("write on closed conn", op: "write", net: "fake", addr: "fake", written: 0)
+		case e.other.closed || e.writeFail:
+			fail Reset("write on a conn whose peer is gone", op: "write", net: "fake", addr: "fake", written: 0)
+		case passedFake(e.writeDeadline):
+			fail Timeout("i/o timeout", op: "write", net: "fake", addr: "fake", written: 0)
+		case e.writeCap == 0 || len(e.other.inbox) < e.writeCap:
+			e.other.inbox = append(e.other.inbox, b...)
+			e.written += len(b)
+			e.happened()
+			return len(b)
+		}
+		e.wait(e.writeDeadline)
+	}
+}
+
+func passedFake(deadline int64) bool { return deadline != 0 && deadline <= runtime.Nanotime() }
+
+func (e *fakeEnd) Close() {
+	e.fn.mu.Lock()
+	if !e.closed {
+		e.closed = true
+		e.happened()
+	}
+	e.fn.mu.Unlock()
+}
+
+// Free closes this end, and gives the memory back when the other one was freed.
+func (e *fakeEnd) Free() {
+	e.Close()
+	e.fn.mu.Lock()
+	free(e.inbox)
+	e.inbox = nil
+	e.fn.mu.Unlock()
+	if fn := e.fn; atomic.AddUint32(&fn.freed, 1) == 2 {
+		free(fn, fn.alloc)
+	}
+}
+
+func (e *fakeEnd) SetDeadline(t time.Time) cant Closed {
+	if !e.setDeadline(t, true, true) {
+		fail Closed("use of closed conn", op: "set", net: "fake", addr: "fake")
+	}
+}
+
+func (e *fakeEnd) SetReadDeadline(t time.Time) cant Closed {
+	if !e.setDeadline(t, true, false) {
+		fail Closed("use of closed conn", op: "set", net: "fake", addr: "fake")
+	}
+}
+
+func (e *fakeEnd) SetWriteDeadline(t time.Time) cant Closed {
+	if !e.setDeadline(t, false, true) {
+		fail Closed("use of closed conn", op: "set", net: "fake", addr: "fake")
+	}
+}
+
+func (e *fakeEnd) setDeadline(t time.Time, read, write bool) bool {
+	at := int64(0)
+	if !t.IsZero() {
+		d, now := int64(time.Until(t)), runtime.Nanotime()
+		switch {
+		case d <= 0:
+			at = 1
+		case now+d < 0:
+		default:
+			at = now + d
+		}
+	}
+	e.fn.mu.Lock()
+	defer e.fn.mu.Unlock()
+	if e.closed {
+		return false
+	}
+	if read {
+		e.readDeadline = at
+	}
+	if write {
+		e.writeDeadline = at
+	}
+	e.happened()
+	return true
+}
+
+// setWriteCap limits what the other end's inbox holds before a Write waits.
+func (e *fakeEnd) setWriteCap(n int) {
+	e.fn.mu.Lock()
+	e.writeCap = n
+	e.happened()
+	e.fn.mu.Unlock()
+}
+
+// breakConn makes the reads of the end fail with EOF and its writes with Reset (Go's
+// closeWriteWithError of a test conn).
+func (e *fakeEnd) breakConn() {
+	e.fn.mu.Lock()
+	e.readEOF = true
+	e.writeFail = true
+	e.happened()
+	e.fn.mu.Unlock()
+}
+
+// hasData reports whether the end has bytes to read.
+func (e *fakeEnd) hasData() bool {
+	e.fn.mu.Lock()
+	defer e.fn.mu.Unlock()
+	return len(e.inbox) > 0
+}
+
+// peerClosed reports whether the other end was closed.
+func (e *fakeEnd) peerClosed() bool {
+	e.fn.mu.Lock()
+	defer e.fn.mu.Unlock()
+	return e.other.closed
+}

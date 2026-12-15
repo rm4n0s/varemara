@@ -1,0 +1,471 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/client_conn_pool.go.
+
+// Transport code's client connection pooling.
+
+package http2
+
+import (
+	"cancel"
+	"mem"
+	"net"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"thread"
+)
+
+// A connList is the connections of one key of the pool; it owns the key (the map's
+// key is a view of it), and the array.
+type connList struct {
+	key string
+	ccs [dynamic]*ClientConn
+}
+
+// TODO: use singleflight for dialing and addConnCalls?
+//
+// A clientConnPool owns the keys of its maps, the lists and the calls that are in
+// flight, and the threads that it started for them. The connections are the Transport's.
+type clientConnPool struct {
+	t *Transport
+
+	mu  sync.Mutex // TODO: maybe switch to RWMutex
+	gen uint32     // changed (and the waiters woken) when a dial or an addConn call is over
+	// TODO: add support for sharing conns based on cert names
+	// (e.g. share conn for googleapis.com and appspot.com)
+	conns        map[string]*connList            // key is host:port
+	dialing      map[string]*dialCall            // currently in-flight dials
+	keys         map[*ClientConn][dynamic]string // the keys that a connection is under (owned strings)
+	addConnCalls map[string]*addConnCall         // in-flight addConnIfNeeded calls
+
+	bgs bgSet // the threads of the dials and of the addConn calls
+}
+
+func (p *clientConnPool) alloc() mem.Allocator {
+	return p.t.allocator()
+}
+
+// broadcast wakes the threads that wait for a call of the pool.
+func (p *clientConnPool) broadcast() {
+	atomic.AddUint32(&p.gen, 1)
+	runtime.Wake(&p.gen)
+}
+
+// waitLocked is Go's wait on the done channel of a call: it lets go of p.mu, sleeps
+// until broadcast, and takes it back.
+func (p *clientConnPool) waitLocked() {
+	gen := atomic.LoadUint32(&p.gen)
+	p.mu.Unlock()
+	runtime.Wait(&p.gen, gen)
+	p.mu.Lock()
+}
+
+func (p *clientConnPool) GetClientConn(req *ClientRequest, addr string) *ClientConn cant {
+	return try p.getClientConn(req, addr, dialOnMiss)
+}
+
+const (
+	dialOnMiss   = true
+	noDialOnMiss = false
+)
+
+func (p *clientConnPool) getClientConn(req *ClientRequest, addr string, dialOnMiss bool) *ClientConn cant NoCachedConn {
+	// TODO(dneil): Dial a new connection when t.DisableKeepAlives is set?
+	if isConnectionCloseRequest(req) && dialOnMiss {
+		// It gets its own connection.
+		traceGetConn(req, addr)
+		const singleUse = true
+		return try p.t.dialClientConn(req.Cancel, addr, singleUse)
+	}
+	for {
+		p.mu.Lock()
+		if l := p.conns[addr]; l != nil {
+			for _, cc := range l.ccs {
+				if cc.ReserveNewRequest() {
+					// When a connection is presented to us by the net/http package,
+					// the GetConn hook has already been called.
+					// Don't call it a second time here.
+					if !cc.getConnCalled {
+						traceGetConn(req, addr)
+					}
+					cc.getConnCalled = false
+					p.mu.Unlock()
+					return cc
+				}
+			}
+		}
+		if !dialOnMiss {
+			p.mu.Unlock()
+			fail NoCachedConn("http2: no cached connection was available")
+		}
+		traceGetConn(req, addr)
+		call := p.getStartDialLocked(req.Cancel, addr)
+		call.refs++
+		for !call.done {
+			p.waitLocked()
+		}
+		retry := shouldRetryDial(call, req)
+		var cc *ClientConn
+		var err error
+		if !retry {
+			cc, err = call.res, nil
+			if call.err != nil {
+				err = call.err.Clone()
+			}
+		}
+		p.releaseCallLocked(call)
+		p.mu.Unlock()
+		if retry {
+			continue
+		}
+		fail err
+		if cc.ReserveNewRequest() {
+			return cc
+		}
+	}
+}
+
+// dialCall is an in-flight Transport dial call to a host.
+//
+// It is held by the thread that dials and by each request that waits for it
+// (refs, guarded by the mutex of the pool); the one that lets go last frees it.
+type dialCall struct {
+	_ incomparable
+	p *clientConnPool
+	// the token associated with the request
+	// that created this dialCall
+	tok  *cancel.Token
+	key  string // owned: the key of p.dialing
+	done bool   // set when the dial is over; res and err are then valid (guarded by p.mu)
+	res  *ClientConn
+	err  error // owned
+	refs int
+}
+
+// releaseCallLocked lets go of call; p.mu is held.
+func (p *clientConnPool) releaseCallLocked(call *dialCall) {
+	call.refs--
+	if call.refs == 0 {
+		free(call.err)
+		strings.Free(call.key, p.alloc())
+		free(call, p.alloc())
+	}
+}
+
+// requires p.mu is held. The returned call is held for the thread that dials (and for
+// the caller of the function, whose hold is made by it).
+func (p *clientConnPool) getStartDialLocked(tok *cancel.Token, addr string) *dialCall {
+	if call, ok := p.dialing[addr]; ok {
+		// A dial is already in-flight. Don't start another.
+		return call
+	}
+	a := p.alloc()
+	call := new(dialCall, a)
+	call.p = p
+	call.tok = tok
+	call.key = strings.Clone(addr, a)
+	call.refs = 1 // the thread
+	if p.dialing == nil {
+		p.dialing = make(map[string]*dialCall, a)
+	}
+	p.dialing[call.key] = call
+	rec := p.bgs.newBg(a)
+	th, err := thread.Start(func() cant {
+		call.dial()
+		p.bgs.finish(rec)
+	}, a)
+	if err != nil {
+		// No thread: the dial fails at once.
+		free(rec, a)
+		call.err = err
+		call.done = true
+		delete(p.dialing, call.key)
+		call.refs = 0
+		return call
+	}
+	p.bgs.add(rec, th, a)
+	return call
+}
+
+// run in its own thread.
+func (c *dialCall) dial() {
+	context.cancel = c.tok
+	const singleUse = false // shared conn
+	res, err := c.p.t.dialClientConn(c.tok, c.key, singleUse)
+
+	p := c.p
+	p.mu.Lock()
+	delete(p.dialing, c.key)
+	if err == nil {
+		p.addConnLocked(c.key, res)
+	}
+	c.res = res
+	c.err = err
+	c.done = true
+	p.broadcast()
+	p.releaseCallLocked(c)
+	p.mu.Unlock()
+}
+
+// addConnIfNeeded makes a NewClientConn out of c if a connection for key doesn't
+// already exist. It coalesces concurrent calls with the same key.
+// This is used by the http1 Transport code when it creates a new connection. Because
+// the http1 Transport doesn't de-dup TCP dials to outbound hosts (because it doesn't know
+// the protocol), it can get into a situation where it has multiple TLS connections.
+// This code decides which ones live or die.
+// The return value used is whether c was used; when it fails, c was not used. The
+// caller closes and frees c when it was not used.
+func (p *clientConnPool) addConnIfNeeded(key string, t *Transport, c net.Conn) (used bool) cant {
+	p.mu.Lock()
+	if l := p.conns[key]; l != nil {
+		for _, cc := range l.ccs {
+			if cc.CanTakeNewRequest() {
+				p.mu.Unlock()
+				return false
+			}
+		}
+	}
+	call, dup := p.addConnCalls[key]
+	if !dup {
+		a := p.alloc()
+		if p.addConnCalls == nil {
+			p.addConnCalls = make(map[string]*addConnCall, a)
+		}
+		call = new(addConnCall, a)
+		call.p = p
+		call.key = strings.Clone(key, a)
+		call.refs = 1 // the thread
+		p.addConnCalls[call.key] = call
+		rec := p.bgs.newBg(a)
+		th, err := thread.Start(func() cant {
+			call.run(t, c)
+			p.bgs.finish(rec)
+		}, a)
+		if err != nil {
+			free(rec, a)
+			delete(p.addConnCalls, call.key)
+			strings.Free(call.key, a)
+			free(call, a)
+			p.mu.Unlock()
+			fail err
+		}
+		p.bgs.add(rec, th, a)
+	}
+	call.refs++
+	for !call.done {
+		p.waitLocked()
+	}
+	var cerr error
+	if call.err != nil {
+		cerr = call.err.Clone()
+	}
+	p.releaseAddCallLocked(call)
+	p.mu.Unlock()
+	fail cerr
+	return !dup
+}
+
+type addConnCall struct {
+	_    incomparable
+	p    *clientConnPool
+	key  string // owned: the key of p.addConnCalls
+	done bool   // guarded by p.mu
+	err  error  // owned
+	refs int
+}
+
+func (p *clientConnPool) releaseAddCallLocked(call *addConnCall) {
+	call.refs--
+	if call.refs == 0 {
+		free(call.err)
+		strings.Free(call.key, p.alloc())
+		free(call, p.alloc())
+	}
+}
+
+func (c *addConnCall) run(t *Transport, nc net.Conn) {
+	cc, err := t.newClientConn(nc, t.disableKeepAlives(), nil)
+
+	p := c.p
+	p.mu.Lock()
+	if err != nil {
+		c.err = err
+	} else {
+		cc.getConnCalled = true // already called by the net/http package
+		p.addConnLocked(c.key, cc)
+	}
+	delete(p.addConnCalls, c.key)
+	c.done = true
+	p.broadcast()
+	p.releaseAddCallLocked(c)
+	p.mu.Unlock()
+}
+
+// p.mu must be held
+func (p *clientConnPool) addConnLocked(key string, cc *ClientConn) {
+	a := p.alloc()
+	if l := p.conns[key]; l != nil {
+		for _, c := range l.ccs {
+			if c == cc {
+				return
+			}
+		}
+	}
+	if p.conns == nil {
+		p.conns = make(map[string]*connList, a)
+	}
+	if p.keys == nil {
+		p.keys = make(map[*ClientConn][dynamic]string, a)
+	}
+	l := p.conns[key]
+	if l == nil {
+		l = new(connList, a)
+		l.key = strings.Clone(key, a)
+		p.conns[l.key] = l
+	}
+	l.ccs = append(l.ccs, cc)
+	ks := p.keys[cc]
+	ks = append(ks, strings.Clone(key, a))
+	p.keys[cc] = ks
+	cc.mu.Lock()
+	cc.inPool = true
+	cc.mu.Unlock()
+}
+
+func (p *clientConnPool) MarkDead(cc *ClientConn) {
+	a := p.alloc()
+	p.mu.Lock()
+	ks, found := p.keys[cc]
+	if found {
+		for _, key := range ks {
+			l, ok := p.conns[key]
+			if !ok {
+				continue
+			}
+			l.remove(cc)
+			if len(l.ccs) == 0 {
+				delete(p.conns, l.key)
+				free(l.ccs)
+				strings.Free(l.key, a)
+				free(l, a)
+			}
+		}
+		for _, key := range ks {
+			strings.Free(key, a)
+		}
+		free(ks)
+		delete(p.keys, cc)
+	}
+	p.mu.Unlock()
+	cc.mu.Lock()
+	cc.inPool = false
+	cc.mu.Unlock()
+}
+
+func (p *clientConnPool) closeIdleConnections() {
+	p.mu.Lock()
+	// TODO: don't close a cc if it was just added to the pool
+	// milliseconds ago and has never been used. There's currently
+	// a small race window with the HTTP/1 Transport's integration
+	// where it can add an idle conn just before using it, and
+	// somebody else can concurrently call CloseIdleConns and
+	// break some caller's RoundTrip.
+	for _, l := range p.conns {
+		for _, cc := range l.ccs {
+			cc.closeIfIdle()
+		}
+	}
+	p.mu.Unlock()
+}
+
+// idleConnStrs returns the keys of the pool's connections that can take a request,
+// sorted; the array and the strings are new memory.
+func (p *clientConnPool) idleConnStrs() [dynamic]string {
+	var ret [dynamic]string
+	p.mu.Lock()
+	for k, l := range p.conns {
+		for _, cc := range l.ccs {
+			if cc.idleState().canTakeNewRequest {
+				ret = append(ret, strings.Clone(k))
+			}
+		}
+	}
+	p.mu.Unlock()
+	sort.Strings(ret[:])
+	return ret
+}
+
+// free gives back what the pool has: the lists, the keys, the maps, the threads (which
+// are over) and the pool itself. The connections are the Transport's.
+func (p *clientConnPool) free() {
+	a := p.alloc()
+	p.bgs.joinAll(a)
+	for _, l := range p.conns {
+		free(l.ccs)
+		strings.Free(l.key, a)
+		free(l, a)
+	}
+	free(p.conns)
+	for _, ks := range p.keys {
+		for _, key := range ks {
+			strings.Free(key, a)
+		}
+		free(ks)
+	}
+	free(p.keys)
+	free(p.dialing)
+	free(p.addConnCalls)
+	free(p, a)
+}
+
+// remove takes cc out of the list, if it is there.
+func (l *connList) remove(cc *ClientConn) {
+	for i, v := range l.ccs {
+		if v == cc {
+			copy(l.ccs[i:], l.ccs[i+1:])
+			l.ccs[len(l.ccs)-1] = nil
+			l.ccs = l.ccs[:len(l.ccs)-1]
+			return
+		}
+	}
+}
+
+// noDialClientConnPool is an implementation of http2.ClientConnPool
+// which never dials. We let the HTTP/1.1 client dial and use its TLS
+// connection instead.
+type noDialClientConnPool struct{ *clientConnPool }
+
+func (p noDialClientConnPool) GetClientConn(req *ClientRequest, addr string) *ClientConn cant {
+	return try p.getClientConn(req, addr, noDialOnMiss)
+}
+
+// shouldRetryDial reports whether the current request should
+// retry dialing after the call finished unsuccessfully, for example
+// if the dial was canceled because of a token cancellation or
+// deadline expiry.
+func shouldRetryDial(call *dialCall, req *ClientRequest) bool {
+	if call.err == nil {
+		// No error, no need to retry
+		return false
+	}
+	if call.tok == req.Cancel {
+		// If the call has the same token as the request, the dial
+		// should not be retried, since any cancellation will have come
+		// from this request.
+		return false
+	}
+	if call.err.Tag.Name != "Cancelled" && call.err.Tag.Name != "DeadlineExceeded" {
+		// If the call error is not because of a token cancellation or a deadline expiry,
+		// the dial should not be retried.
+		return false
+	}
+	// Only retry if the error is a token cancellation or deadline expiry
+	// and the token associated with the call was canceled or expired.
+	return call.tok.Done()
+}
+

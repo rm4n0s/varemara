@@ -1,0 +1,285 @@
+// Tests of HTTP/2 through net/http: the choice of the protocol by ALPN, in the Server
+// and in the Transport, and what the adapters of http2.vare do. The file is not Go's.
+
+package http
+
+import (
+	"mem"
+	"net"
+	"crypto/tls"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// protoOf asks for a path and returns the protocol of the response and its body.
+func protoOf(t *testing.T, cs *clientServer, path string) (proto, body string) {
+	resp, err := cs.c.Get(strings.Concat(context.temp, cs.url, path))
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	proto = strings.Clone(resp.Proto, context.temp)
+	return proto, text(t, resp)
+}
+
+func TestH2Basic(t *testing.T) {
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = fmt.Fprintf(w, "proto=%s tls=%v", r.Proto, r.TLS != nil)
+	}))
+	defer cs.Free()
+	proto, body := protoOf(t, cs, "/")
+	if proto != "HTTP/2.0" || body != "proto=HTTP/2.0 tls=true" {
+		t.Errorf("proto %q, body %q", proto, body)
+	}
+}
+
+// The protocol is the one that ALPN agrees on: HTTP/2 when both sides speak it, and
+// HTTP/1.1 when one of them does not.
+func TestH2ChoiceOfProtocol(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		serverH1Only bool // Server.Protocols has HTTP1 only
+		noNextProto  bool // Server.TLSNextProto is an empty map: HTTP/2 is off
+		clientH2     bool // Transport.ForceAttemptHTTP2
+		want         string
+	}{
+		{"both", false, false, true, "HTTP/2.0"},
+		{"client without", false, false, false, "HTTP/1.1"},
+		{"server HTTP1 only", true, false, true, "HTTP/1.1"},
+		{"server empty TLSNextProto", false, true, true, "HTTP/1.1"},
+		{"neither", true, false, false, "HTTP/1.1"},
+	} {
+		cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+			_, _ = fmt.Fprintf(w, "%s", r.Proto)
+		}))
+		if tt.serverH1Only {
+			cs.protocols.SetHTTP1(true)
+			cs.srv.Protocols = &cs.protocols
+		}
+		if tt.noNextProto {
+			cs.srv.TLSNextProto = make(map[string]func(*Server, *tls.Conn, Handler), context.temp)
+		}
+		cs.tr.ForceAttemptHTTP2 = tt.clientH2
+		cs.startTLS()
+		proto, body := protoOf(t, cs, "/")
+		if proto != tt.want || body != tt.want {
+			t.Errorf("%s: protocol %q, the handler saw %q; want %q", tt.name, proto, body, tt.want)
+		}
+		cs.Free()
+	}
+}
+
+// The tags of the ResponseWriter of HTTP/2, which the handler of the Server asks for.
+func TestH2ResponseWriterTags(t *testing.T) {
+	var bodyNotAllowed, tooLong, pushRefused, timedOut uint32
+	flags := [4]*uint32{&bodyNotAllowed, &tooLong, &pushRefused, &timedOut}
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		switch r.URL.Path {
+		case "/notmodified":
+			w.WriteHeader(StatusNotModified)
+			if _, err := w.Write(bytesOf("body")); err != nil && err.HasRoute(http2ResponseWriter.Write.BodyNotAllowed) {
+				atomic.StoreUint32(flags[0], 1)
+			}
+		case "/toolong":
+			w.Header().Set("Content-Length", "3")
+			_, _ = w.Write(bytesOf("123"))
+			w.(Flusher).Flush() // the header goes out, and the length is known
+			if _, err := w.Write(bytesOf("4")); err != nil && err.HasRoute(http2ResponseWriter.Write.ContentLength) {
+				if n, _ := err.Int("declared"); n == 3 {
+					atomic.StoreUint32(flags[1], 1)
+				}
+			}
+			return
+		case "/deadline":
+			// A deadline in the past resets the stream; the writes that follow fail with
+			// the tag of a deadline of a connection of HTTP/1.
+			ctl := NewResponseController(w)
+			w.WriteHeader(200)
+			_ = ctl.Flush()
+			_ = ctl.SetWriteDeadline(time.Now().Add(-time.Second))
+			piece := strings.Repeat("a", 64<<10, context.temp)
+			for {
+				_, err := w.Write(bytesOf(piece))
+				if err == nil {
+					continue
+				}
+				if err.HasRoute(http2ResponseWriter.Write.Timeout) {
+					atomic.StoreUint32(flags[3], 1)
+				}
+				return
+			}
+		case "/push":
+			// The client of this port does not take pushes: the setting is off.
+			if err := w.(Pusher).Push("/pushed", nil); err != nil && err.HasRoute(http2ResponseWriter.Push.NotSupported) {
+				atomic.StoreUint32(flags[2], 1)
+			}
+		}
+		_, _ = fmt.Fprintf(w, "ok")
+	}))
+	defer cs.Free()
+	for _, path := range []string{"/notmodified", "/toolong", "/push", "/deadline"} {
+		resp, err := cs.c.Get(strings.Concat(context.temp, cs.url, path))
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		if resp.Proto != "HTTP/2.0" {
+			t.Errorf("%s: protocol %q", path, resp.Proto)
+		}
+		if path == "/deadline" {
+			_ = resp.Body.Close() // the stream was reset: the body does not end well
+			resp.Free()
+			continue
+		}
+		_ = text(t, resp)
+	}
+	if atomic.LoadUint32(&bodyNotAllowed) == 0 {
+		t.Error("no BodyNotAllowed for a body after 304")
+	}
+	if atomic.LoadUint32(&tooLong) == 0 {
+		t.Error("no ContentLength for more bytes than declared")
+	}
+	if atomic.LoadUint32(&pushRefused) == 0 {
+		t.Error("no NotSupported for a push to a client that does not take it")
+	}
+	waitUntil(t, "the write after a deadline fails with Timeout", func() bool { return atomic.LoadUint32(&timedOut) == 1 })
+}
+
+// h2RoundTripper skips a request that no connection of the pool can take, so that the
+// Transport dials; the connection that it dialed is not skipped.
+func TestH2RoundTripperSkipsWithoutConnection(t *testing.T) {
+	context.allocator = context.temp
+	tr := Transport{Memory: context.allocator, ForceAttemptHTTP2: true}
+	defer tr.Free()
+	tr.nextProtoOnce.Do(func() { tr.onceSetNextProtoDefaults() })
+	if tr.h2 == nil {
+		t.Fatal("HTTP/2 is not on")
+	}
+	req := newTestRequest(t, "GET", "https://example.test/", nil)
+	defer req.Free()
+	_, err := tr.h2rt.RoundTrip(req)
+	if !err.HasRoute(h2RoundTripper.RoundTrip.SkipAltProtocol) {
+		t.Errorf("route %v", err.Route())
+	}
+	dialed := h2RoundTripper{t: &tr, dialed: true}
+	_, err = dialed.RoundTrip(req)
+	if err == nil || err.HasRoute(h2RoundTripper.RoundTrip.SkipAltProtocol) {
+		t.Errorf("a connection that was dialed was skipped: %v", err)
+	}
+}
+
+// Go's TestTransportAutomaticHTTP2 and the eight whose names begin with
+// TestTransportAutomaticHTTP2_: a Transport turns HTTP/2 on, by itself, unless a
+// setting that would not work with it says otherwise. Go asks whether
+// TLSNextProto["h2"] is there after a RoundTrip.
+func TestTransportAutomaticHTTP2(t *testing.T) {
+	var cfg tls.Config
+	check := func(name string, tr *Transport, want bool) {
+		resp, err := tr.RoundTrip(new(Request, context.temp))
+		if err == nil {
+			t.Errorf("%s: expected an error from RoundTrip", name)
+			resp.Free()
+		} else {
+			free(err)
+		}
+		if got := tr.TLSNextProto["h2"] != nil; got != want {
+			t.Errorf("%s: HTTP/2 registered = %v; want %v", name, got, want)
+		}
+	}
+	plain := Transport{}
+	check("zero Transport", &plain, true)
+	plain.Free()
+	forced := Transport{ForceAttemptHTTP2: true, TLSClientConfig: &cfg}
+	check("ForceAttemptHTTP2 with TLSClientConfig", &forced, true)
+	forced.Free()
+	check("DefaultTransport", DefaultTransport.(*Transport), true)
+	own := Transport{TLSNextProto: make(map[string]func(string, *tls.Conn) RoundTripper, context.temp)}
+	check("TLSNextProto", &own, false)
+	own.Free()
+	withConfig := Transport{TLSClientConfig: &cfg}
+	check("TLSClientConfig", &withConfig, false)
+	withConfig.Free()
+	expect := Transport{ExpectContinueTimeout: time.Second}
+	check("ExpectContinueTimeout", &expect, true)
+	expect.Free()
+	dial := Transport{Dial: func(network, addr string, a mem.Allocator) net.Conn cant { panic("unused") }}
+	check("Dial", &dial, false)
+	dial.Free()
+	dialTLS := Transport{DialTLS: func(network, addr string, a mem.Allocator) net.Conn cant { panic("unused") }}
+	check("DialTLS", &dialTLS, false)
+	dialTLS.Free()
+}
+
+// Go's TestAutomaticHTTP2_Serve_NoTLSConfig, _NonH2TLSConfig, _H2TLSConfig and
+// _WithTLSConfig (issue 15908): a Server that serves a listener that is closed already
+// has HTTP/2 on, unless its TLSConfig is there without h2. The tests of Go ask
+// whether TLSNextProto["h2"] is set after Serve.
+func TestAutomaticHTTP2Serve(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		cfg   *tls.Config
+		wantH2 bool
+	}{
+		{"no TLSConfig", nil, true},
+		{"TLSConfig without h2", &tls.Config{}, false},
+		{"TLSConfig with h2", &tls.Config{NextProtos: []string{"h2"}}, true},
+	} {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = ln.Close() // at once
+		var s Server
+		s.TLSConfig = tt.cfg
+		err = s.Serve(ln)
+		if err == nil {
+			t.Fatalf("%s: expected an error", tt.name)
+		}
+		free(err)
+		if got := s.TLSNextProto["h2"] != nil; got != tt.wantH2 {
+			t.Errorf("%s: http2 configured = %v; want %v", tt.name, got, tt.wantH2)
+		}
+		ln.Free()
+		s.Free()
+	}
+}
+
+// Go's TestServerHTTP2Disabled: a server with only HTTP/1 in its Protocols serves TLS
+// and ends.
+func TestServerHTTP2Disabled(t *testing.T) {
+	cs := prepareServerMode(t, https1Mode, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	cs.startMode()
+	if err := cs.srv.Shutdown(); err != nil {
+		t.Errorf("Shutdown: %v", err)
+	}
+	cs.Free()
+}
+
+// Go's TestIssue58237: a handler of HTTP/2 that sets a read deadline that passes at
+// once does not break the response.
+func TestIssue58237(t *testing.T) {
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, req *Request) {
+		ctl := NewResponseController(w)
+		if err := ctl.SetReadDeadline(time.Now().Add(1 * time.Millisecond)); err != nil {
+			t.Errorf("ctl.SetReadDeadline() = %v, want nil", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Free()
+}
+
+// A Server that is freed at once, while the thread of ServeTLS may not have made
+// its TLS configuration yet, leaves nothing behind (the configuration is made under
+// the lock that Free takes to give it back, and not at all after the end).
+func TestServeTLSFreedAtOnce(t *testing.T) {
+	for range 100 {
+		cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+		cs.Free()
+	}
+}

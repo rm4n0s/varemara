@@ -1,0 +1,540 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/server_push_test.go.
+
+package http2
+
+import (
+	"io"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// pushHeader makes a request header with one pair, in memory of context.temp.
+func pushHeader(kv ...string) Header {
+	h := make(Header, context.temp)
+	for i := 0; i+1 < len(kv); i += 2 {
+		h.Add(kv[i], kv[i+1])
+	}
+	return h
+}
+
+func TestServer_Push_Success(t *testing.T) {
+	const (
+		mainBody   = "<html>index page</html>"
+		pushedBody = "<html>pushed page</html>"
+		userAgent  = "testagent"
+		cookie     = "testcookie"
+	)
+
+	var st *serverTester
+	var stURL string
+	checkPromisedReq := func(r *ServerRequest, wantMethod string, wantAgent, wantCookie string) {
+		if got, want := r.Method, wantMethod; got != want {
+			st.errorf("promised Req.Method=%q, want %q", got, want)
+		}
+		wantLen := 1
+		if wantCookie != "" {
+			wantLen = 2
+		}
+		if len(r.Header) != wantLen || !headerIs(r.Header, "User-Agent", wantAgent) || (wantCookie != "" && !headerIs(r.Header, "Cookie", wantCookie)) {
+			st.errorf("promised Req.Header has %d keys, want User-Agent=%q Cookie=%q", len(r.Header), wantAgent, wantCookie)
+		}
+		if got, want := strings.Concat(context.temp, "https://", r.Host), stURL; got != want {
+			st.errorf("promised Req.Host=%q, want %q", got, want)
+		}
+		if r.Body == nil {
+			st.errorf("nil Body")
+			return
+		}
+		if buf, err := io.ReadAll(r.Body, context.temp); err != nil || len(buf) != 0 {
+			st.errorf("ReadAll(Body)=%q, want '',nil", buf)
+		}
+	}
+
+	errc := sync.NewChan[bool](3)
+	defer errc.Free()
+	st = newTLSServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		switch r.RequestURI {
+		case "/":
+			// Push "/pushed?get" as a GET request, using an absolute URL.
+			if err := w.Push(strings.Concat(context.temp, stURL, "/pushed?get"), "", pushHeader("User-Agent", userAgent)); err != nil {
+				st.errorf("error pushing /pushed?get: %v", err.Route())
+				errc.Send(false)
+				return
+			}
+			// Push "/pushed?head" as a HEAD request, using a path.
+			if err := w.Push("/pushed?head", "HEAD", pushHeader("User-Agent", userAgent, "Cookie", cookie)); err != nil {
+				st.errorf("error pushing /pushed?head: %v", err.Route())
+				errc.Send(false)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Content-Length", strconv.Itoa(len(mainBody), context.temp))
+			w.WriteHeader(200)
+			_, _ = w.WriteString(mainBody)
+			errc.Send(true)
+
+		case "/pushed?get":
+			checkPromisedReq(r, "GET", userAgent, "")
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Content-Length", strconv.Itoa(len(pushedBody), context.temp))
+			w.WriteHeader(200)
+			_, _ = w.WriteString(pushedBody)
+			errc.Send(true)
+
+		case "/pushed?head":
+			checkPromisedReq(r, "HEAD", userAgent, cookie)
+			w.WriteHeader(204)
+			errc.Send(true)
+
+		default:
+			st.errorf("unknown RequestURL %q", r.RequestURI)
+			errc.Send(false)
+		}
+	}, nil)
+	defer st.Close()
+	stURL = strings.Concat(context.allocator, "https://", st.authority())
+	defer strings.Free(stURL, context.allocator)
+
+	// Send one request, which should push two responses.
+	st.greet()
+	getSlash(st)
+	// (The frames are read before the handlers are waited for: a handler that pushes
+	// waits for its frame to be written, and a pipe has no buffer.)
+
+	// Stream 1 has 2 PUSH_PROMISE + HEADERS + DATA
+	// Stream 2 has HEADERS + DATA
+	// Stream 4 has HEADERS
+	var left1, left2, left4 = 4, 2, 1
+	consumed := map[uint32]int{}
+	defer free(consumed)
+	for left1+left2+left4 > 0 {
+		f := st.readFrame()
+		if f == nil {
+			t.Fatalf("missing frames: stream 1: %d, stream 2: %d, stream 4: %d", left1, left2, left4)
+		}
+		id := f.Header().StreamID
+		n := consumed[id]
+		consumed[id] = n + 1
+		switch {
+		case id == 1 && n == 0:
+			left1--
+			pp, ok := f.(*PushPromiseFrame)
+			if !ok || !pp.HeadersEnded() || pp.PromiseID != 2 || !st.decodesTo(pp.HeaderBlockFragment(),
+				":method", "GET", ":scheme", "https", ":authority", st.authority(), ":path", "/pushed?get", "user-agent", userAgent) {
+				t.Fatalf("stream 1, frame 0: want the PUSH_PROMISE of stream 2, got %v", summarizeFrame(f, context.temp))
+			}
+		case id == 1 && n == 1:
+			left1--
+			pp, ok := f.(*PushPromiseFrame)
+			if !ok || !pp.HeadersEnded() || pp.PromiseID != 4 || !st.decodesTo(pp.HeaderBlockFragment(),
+				":method", "HEAD", ":scheme", "https", ":authority", st.authority(), ":path", "/pushed?head", "cookie", cookie, "user-agent", userAgent) {
+				t.Fatalf("stream 1, frame 1: want the PUSH_PROMISE of stream 4, got %v", summarizeFrame(f, context.temp))
+			}
+		case id == 1 && n == 2:
+			left1--
+			hf, ok := f.(*HeadersFrame)
+			if !ok || !st.decodesTo(hf.HeaderBlockFragment(), ":status", "200", "content-type", "text/html",
+				"content-length", strconv.Itoa(len(mainBody), context.temp)) {
+				t.Fatalf("stream 1, frame 2: want the response headers, got %v", summarizeFrame(f, context.temp))
+			}
+		case id == 1 && n == 3:
+			left1--
+			df, ok := f.(*DataFrame)
+			if !ok || strings.FromBytes(df.Data(), context.temp) != mainBody {
+				t.Fatalf("stream 1, frame 3: want the body, got %v", summarizeFrame(f, context.temp))
+			}
+		case id == 2 && n == 0:
+			left2--
+			hf, ok := f.(*HeadersFrame)
+			if !ok || !st.decodesTo(hf.HeaderBlockFragment(), ":status", "200", "content-type", "text/html",
+				"content-length", strconv.Itoa(len(pushedBody), context.temp)) {
+				t.Fatalf("stream 2, frame 0: want the response headers, got %v", summarizeFrame(f, context.temp))
+			}
+		case id == 2 && n == 1:
+			left2--
+			df, ok := f.(*DataFrame)
+			if !ok || strings.FromBytes(df.Data(), context.temp) != pushedBody {
+				t.Fatalf("stream 2, frame 1: want the body, got %v", summarizeFrame(f, context.temp))
+			}
+		case id == 4 && n == 0:
+			left4--
+			hf, ok := f.(*HeadersFrame)
+			if !ok || !st.decodesTo(hf.HeaderBlockFragment(), ":status", "204") {
+				t.Fatalf("stream 4, frame 0: want the response headers, got %v", summarizeFrame(f, context.temp))
+			}
+		default:
+			t.Fatalf("stream %d, frame %d: unexpected frame %v", id, n, summarizeFrame(f, context.temp))
+		}
+	}
+	for k := range 3 {
+		if ok, _ := errc.Recv(); !ok {
+			t.Fatalf("handler %d failed", k)
+		}
+	}
+}
+
+func TestServer_Push_SuccessNoRace(t *testing.T) {
+	// Regression test for issue #18326. Ensure the request handler can mutate
+	// pushed request headers without racing with the PUSH_PROMISE write.
+	errc := sync.NewChan[bool](2)
+	defer errc.Free()
+	var st *serverTester
+	st = newTLSServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		switch r.RequestURI {
+		case "/":
+			if err := w.Push("/pushed", "", pushHeader("User-Agent", "testagent")); err != nil {
+				st.errorf("error pushing: %v", err.Route())
+				errc.Send(false)
+				return
+			}
+			w.WriteHeader(200)
+			errc.Send(true)
+
+		case "/pushed":
+			// Update request header, ensure there is no race.
+			r.Header.Set("User-Agent", "newagent")
+			r.Header.Set("Cookie", "cookie")
+			w.WriteHeader(200)
+			errc.Send(true)
+
+		default:
+			st.errorf("unknown RequestURL %q", r.RequestURI)
+			errc.Send(false)
+		}
+	}, nil)
+	defer st.Close()
+
+	// Send one request, which should push one response.
+	st.greet()
+	getSlash(st)
+	// (The frames are read while the handlers run: a handler that pushes waits for its
+	// frame to be written, and a pipe has no buffer.)
+	for k := range 2 {
+		for {
+			var v bool
+			if sync.TrySelect(errc.RecvCase(&v)) == 0 {
+				if !v {
+					t.Fatalf("handler %d failed", k)
+				}
+				break
+			}
+			_ = st.readFrameIdle(5 * time.Millisecond)
+		}
+	}
+}
+
+func TestServer_Push_RejectRecursivePush(t *testing.T) {
+	// Expect two requests, but might get three if there's a bug and the second push succeeds.
+	errc := sync.NewChan[bool](3)
+	defer errc.Free()
+	var st *serverTester
+	st = newTLSServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		baseURL := strings.Concat(context.temp, "https://", r.Host)
+		switch r.URL.Path {
+		case "/":
+			if err := w.Push(strings.Concat(context.temp, baseURL, "/push1"), "", nil); err != nil {
+				st.errorf("first Push()=%v, want nil", err.Route())
+				errc.Send(false)
+				return
+			}
+			errc.Send(true)
+
+		case "/push1":
+			err := w.Push(strings.Concat(context.temp, baseURL, "/push2"), "", nil)
+			if !IsRecursivePush(err) || !err.HasRoute(responseWriter.Push.RecursivePush) {
+				st.errorf("Push() is not ErrRecursivePush")
+				errc.Send(false)
+				return
+			}
+			errc.Send(true)
+
+		default:
+			st.errorf("unexpected path: %q", r.URL.Path)
+			errc.Send(false)
+		}
+	}, nil)
+	defer st.Close()
+	st.greet()
+	getSlash(st)
+	if ok, _ := errc.Recv(); !ok {
+		t.Errorf("First request failed")
+	}
+	if ok, _ := errc.Recv(); !ok {
+		t.Errorf("Second request failed")
+	}
+}
+
+// testServer_Push_RejectSingleRequest runs a server whose handler does the push, the
+// client has sent the settings, and no PUSH_PROMISE may come.
+func testServer_Push_RejectSingleRequest(t *testing.T, doPush func(st *serverTester, w *responseWriter, r *ServerRequest), settings ...Setting) {
+	// Expect one request, but might get two if there's a bug and the push succeeds.
+	errc := sync.NewChan[bool](2)
+	defer errc.Free()
+	var st *serverTester
+	st = newTLSServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		doPush(st, w, r)
+		errc.Send(true)
+	}, nil)
+	defer st.Close()
+	st.greet()
+	st.writeSettings(settings...)
+	st.wantSettingsAck()
+	getSlash(st)
+	errc.Recv()
+	// Should not get a PUSH_PROMISE frame.
+	st.wantHeaders(wantHeader{
+		streamID:  1,
+		endStream: true,
+	})
+}
+
+func TestServer_Push_RejectIfDisabled(t *testing.T) {
+	testServer_Push_RejectSingleRequest(t,
+		func(st *serverTester, w *responseWriter, r *ServerRequest) {
+			err := w.Push(strings.Concat(context.temp, "https://", r.Host, "/pushed"), "", nil)
+			if !IsNotSupported(err) || !err.HasRoute(errNotSupported.NotSupported) {
+				st.errorf("Push() is not ErrNotSupported: %v", err.Route())
+			}
+		},
+		Setting{SettingEnablePush, 0})
+}
+
+func TestServer_Push_RejectWhenNoConcurrentStreams(t *testing.T) {
+	testServer_Push_RejectSingleRequest(t,
+		func(st *serverTester, w *responseWriter, r *ServerRequest) {
+			err := w.Push(strings.Concat(context.temp, "https://", r.Host, "/pushed"), "", nil)
+			if !IsPushLimitReached(err) || !err.HasRoute(serverConn.allocatePromisedID.PushLimitReached) {
+				st.errorf("Push() is not ErrPushLimitReached: %v", err.Route())
+			}
+		},
+		Setting{SettingMaxConcurrentStreams, 0})
+}
+
+func TestServer_Push_RejectWrongScheme(t *testing.T) {
+	testServer_Push_RejectSingleRequest(t,
+		func(st *serverTester, w *responseWriter, r *ServerRequest) {
+			err := w.Push(strings.Concat(context.temp, "http://", r.Host, "/pushed"), "", nil)
+			if err == nil || !err.HasRoute(responseWriter.Push.SchemeMismatch) {
+				st.errorf("Push() should have failed (push target URL is http)")
+			}
+		})
+}
+
+func TestServer_Push_RejectMissingHost(t *testing.T) {
+	testServer_Push_RejectSingleRequest(t,
+		func(st *serverTester, w *responseWriter, r *ServerRequest) {
+			err := w.Push("https:pushed", "", nil)
+			if err == nil || !err.HasRoute(responseWriter.Push.NoHost) {
+				st.errorf("Push() should have failed (push target URL missing host)")
+			}
+		})
+}
+
+func TestServer_Push_RejectRelativePath(t *testing.T) {
+	testServer_Push_RejectSingleRequest(t,
+		func(st *serverTester, w *responseWriter, r *ServerRequest) {
+			err := w.Push("../test", "", nil)
+			if err == nil || !err.HasRoute(responseWriter.Push.InvalidTarget) {
+				st.errorf("Push() should have failed (push target is a relative path)")
+			}
+		})
+}
+
+func TestServer_Push_RejectForbiddenMethod(t *testing.T) {
+	testServer_Push_RejectSingleRequest(t,
+		func(st *serverTester, w *responseWriter, r *ServerRequest) {
+			err := w.Push(strings.Concat(context.temp, "https://", r.Host, "/pushed"), "POST", nil)
+			if err == nil || !err.HasRoute(responseWriter.Push.BadMethod) {
+				st.errorf("Push() should have failed (cannot promise a POST)")
+			}
+		})
+}
+
+func TestServer_Push_RejectForbiddenHeader(t *testing.T) {
+	// Each of these alone is forbidden (Go's test has them all in one header).
+	for _, kv := range [6][2]string{
+		{"Content-Length", "10"},
+		{"Content-Encoding", "gzip"},
+		{"Trailer", "Foo"},
+		{"Te", "trailers"},
+		{"Host", "test.com"},
+		{":authority", "test.com"},
+	} {
+		key, val := kv[0], kv[1]
+		testServer_Push_RejectSingleRequest(t,
+			func(st *serverTester, w *responseWriter, r *ServerRequest) {
+				header := make(Header, context.temp)
+				header[key] = nil
+				header.Add(key, val)
+				err := w.Push(strings.Concat(context.temp, "https://", r.Host, "/pushed"), "", header)
+				if err == nil {
+					st.errorf("Push() should have failed (forbidden header %q)", key)
+					return
+				}
+				if key == ":authority" {
+					if !err.HasRoute(responseWriter.Push.PseudoHeader) {
+						st.errorf("%q: route %v", key, err.Route())
+					}
+				} else if !err.HasRoute(responseWriter.Push.ForbiddenHeader) {
+					st.errorf("%q: route %v", key, err.Route())
+				}
+			})
+	}
+}
+
+func TestServer_Push_StateTransitions(t *testing.T) {
+	const body = "foo"
+
+	gotPromise := sync.NewChan[bool](0)
+	finishedPush := sync.NewChan[bool](0)
+	defer gotPromise.Free()
+	defer finishedPush.Free()
+
+	var st *serverTester
+	st = newTLSServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		switch r.RequestURI {
+		case "/":
+			if err := w.Push("/pushed", "", nil); err != nil {
+				st.errorf("Push error: %v", err.Route())
+			}
+			// Don't finish this request until the push finishes so we don't
+			// nondeterministically interleave output frames with the push.
+			finishedPush.Recv()
+		case "/pushed":
+			gotPromise.Recv()
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Length", strconv.Itoa(len(body), context.temp))
+		w.WriteHeader(200)
+		_, _ = w.WriteString(body)
+	}, nil)
+	defer st.Close()
+
+	st.greet()
+	if st.streamExists(2) {
+		t.Fatal("stream 2 should be empty")
+	}
+	if got, _ := st.streamState(2); got != stateIdle {
+		t.Fatalf("streamState(2)=%v, want %v", got, stateIdle)
+	}
+	getSlash(st)
+	// After the PUSH_PROMISE is sent, the stream should be stateHalfClosedRemote.
+	if _, ok := st.readFrame().(*PushPromiseFrame); !ok {
+		t.Fatal("want a PUSH_PROMISE")
+	}
+	if got, _ := st.streamState(2); got != stateHalfClosedRemote {
+		t.Fatalf("streamState(2)=%v, want %v", got, stateHalfClosedRemote)
+	}
+	// We stall the HTTP handler for "/pushed" until the above check. If we don't
+	// stall the handler, then the handler might write HEADERS and DATA and finish
+	// the stream before we check st.streamState(2) -- should that happen, we'll
+	// see stateClosed and fail the above check.
+	gotPromise.Close()
+	st.wantHeaders(wantHeader{
+		streamID:  2,
+		endStream: false,
+	})
+	// (The stream is closed when its DATA frame is written; the state is that of
+	// the serve loop, which has to have written it.)
+	st.wantData(wantData{streamID: 2, endStream: true, data: bs(body)})
+	if !waitCondition(readTimeout, 1*time.Millisecond, func() bool {
+		got, ok := st.streamState(2)
+		return !ok || got == stateClosed
+	}) {
+		got, _ := st.streamState(2)
+		t.Fatalf("streamState(2)=%v, want %v", got, stateClosed)
+	}
+	finishedPush.Close()
+}
+
+func TestServer_Push_RejectAfterGoAway(t *testing.T) {
+	ready := sync.NewChan[bool](0)
+	errc := sync.NewChan[bool](2)
+	defer ready.Free()
+	defer errc.Free()
+	var st *serverTester
+	st = newTLSServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		ready.Recv()
+		err := w.Push(strings.Concat(context.temp, "https://", r.Host, "/pushed"), "", nil)
+		if !IsNotSupported(err) || !err.HasRoute(errNotSupported.NotSupported) {
+			st.errorf("Push() is not ErrNotSupported: %v", err.Route())
+		}
+		errc.Send(true)
+	}, nil)
+	defer st.Close()
+	st.greet()
+	getSlash(st)
+
+	// Send GOAWAY and wait for it to be processed.
+	st.writeGoAway(1, ErrCodeNo, nil)
+	if !waitCondition(readTimeout, 1*time.Millisecond, func() bool {
+		return st.onServe(func(sc *serverConn) int64 {
+			if sc.inGoAway {
+				return 1
+			}
+			return 0
+		}) == 1
+	}) {
+		t.Fatal("the GOAWAY was not processed")
+	}
+	ready.Close()
+	errc.Recv()
+}
+
+func TestServer_Push_Underflow(t *testing.T) {
+	// Test for #63511: Send several requests which generate PUSH_PROMISE responses,
+	// verify they all complete successfully.
+	var st *serverTester
+	st = newTLSServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		switch r.RequestURI {
+		case "/":
+			if err := w.Push("/pushed", "", pushHeader("User-Agent", "testagent")); err != nil {
+				st.errorf("error pushing: %v", err.Route())
+			}
+			w.WriteHeader(200)
+		case "/pushed":
+			r.Header.Set("User-Agent", "newagent")
+			r.Header.Set("Cookie", "cookie")
+			w.WriteHeader(200)
+		default:
+			st.errorf("unknown RequestURL %q", r.RequestURI)
+		}
+	}, nil)
+	defer st.Close()
+	// Send several requests.
+	st.greet()
+	const numRequests = 4
+	for i := range numRequests {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      uint32(1 + i*2), // clients send odd numbers
+			BlockFragment: st.encodeHeader(),
+			EndStream:     true,
+			EndHeaders:    true,
+		})
+	}
+	// Each request should result in one PUSH_PROMISE and two responses.
+	numPushPromises := 0
+	numHeaders := 0
+	for numHeaders < numRequests*2 || numPushPromises < numRequests {
+		f := st.readFrame()
+		if f == nil {
+			t.Fatal("conn is idle, want frame")
+		}
+		switch f := f.(type) {
+		case *HeadersFrame:
+			if !f.Flags.Has(FlagHeadersEndStream) {
+				t.Fatalf("got HEADERS frame with no END_STREAM, expected END_STREAM: %v", summarizeFrame(f, context.temp))
+			}
+			numHeaders++
+		case *PushPromiseFrame:
+			numPushPromises++
+		}
+	}
+}

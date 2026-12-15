@@ -1332,8 +1332,10 @@ func TestStatus(t *testing.T) {
 }
 
 // A request that a program writes as a literal, with a user in its URL.
-func TestNoPanicOnRoundTripWithBasicAuth(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+func TestNoPanicOnRoundTripWithBasicAuth(t *testing.T) { run(t, testNoPanicOnRoundTripWithBasicAuth) }
+
+func testNoPanicOnRoundTripWithBasicAuth(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {}))
 	defer cs.Free()
 	u, err := url.Parse(cs.url, context.temp)
 	if err != nil {
@@ -1352,8 +1354,10 @@ func TestNoPanicOnRoundTripWithBasicAuth(t *testing.T) {
 	resp.Free()
 }
 
-func TestRequestRedirect(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestRequestRedirect(t *testing.T) { run(t, testRequestRedirect) }
+
+func testRequestRedirect(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		switch r.URL.Path {
 		case "/":
 			w.Header().Set("Location", "/foo/")

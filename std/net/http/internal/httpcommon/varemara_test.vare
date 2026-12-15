@@ -1,0 +1,339 @@
+// Tests of the port: each tag of EncodeHeaders with its route and its metadata, the memory
+// of what allocates, the tables, the checks of a request that a server read.
+
+package httpcommon
+
+import (
+	"mem"
+	"net/http/httptrace"
+	"net/textproto"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// parse makes the URL of a test, with memory that the test does not give back.
+func parse(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil {
+		panic("bad URL")
+	}
+	return u
+}
+
+func hdr(kv ...string) map[string][dynamic]string {
+	h := make(map[string][dynamic]string)
+	for i := 0; i+1 < len(kv); i += 2 {
+		h[kv[i]] = append(h[kv[i]], kv[i+1])
+	}
+	return h
+}
+
+func TestEncodeHeadersTags(t *testing.T) {
+	context.allocator = context.temp
+	get := func() Request {
+		return Request{URL: parse("https://example.tld/"), Method: "GET", Header: hdr()}
+	}
+	type tc struct {
+		name  string
+		build func() EncodeHeadersParam
+		route string // which route is asserted: the one of the case
+	}
+	check := func(name string, p EncodeHeadersParam, ok func(err error) bool) {
+		_, err := EncodeHeaders(p, func(name, value string) {})
+		if err == nil {
+			t.Errorf("%s: no error", name)
+			return
+		}
+		if !ok(err) {
+			t.Errorf("%s: route %s", name, err.Route())
+		}
+	}
+	p := func(mod func(r *Request)) EncodeHeadersParam {
+		r := get()
+		mod(&r)
+		return EncodeHeadersParam{Request: r}
+	}
+	check("nil URL", p(func(r *Request) { r.URL = nil }), func(err error) bool { return err.HasRoute(EncodeHeaders.NilURL) })
+	check("upgrade", p(func(r *Request) { r.Header["Upgrade"] = append(r.Header["Upgrade"], "foo") }),
+		func(err error) bool { return err.HasRoute(EncodeHeaders->checkConnHeaders.InvalidUpgrade) })
+	check("transfer-encoding", p(func(r *Request) { r.Header["Transfer-Encoding"] = append(r.Header["Transfer-Encoding"], "identity") }),
+		func(err error) bool { return err.HasRoute(EncodeHeaders->checkConnHeaders.InvalidTransferEncoding) })
+	check("connection", p(func(r *Request) { r.Header["Connection"] = append(r.Header["Connection"], "x") }),
+		func(err error) bool { return err.HasRoute(EncodeHeaders->checkConnHeaders.InvalidConnection) })
+	check("host", p(func(r *Request) { r.Host = "\x00.tld" }), func(err error) bool { return err.HasRoute(EncodeHeaders.InvalidHost) })
+	check("protocol", p(func(r *Request) { r.Header[":protocol"] = append(r.Header[":protocol"], "foo") }),
+		func(err error) bool { return err.HasRoute(EncodeHeaders.InvalidProtocol) })
+	check("path", p(func(r *Request) { r.URL.Path = "no_leading_slash" }), func(err error) bool { return err.HasRoute(EncodeHeaders.InvalidPath) })
+	check("header name", p(func(r *Request) { r.Header["x\ny"] = append(r.Header["x\ny"], "foo") }),
+		func(err error) bool { return err.HasRoute(EncodeHeaders->validateHeaders.InvalidName) })
+	check("header value", p(func(r *Request) { r.Header["x"] = append(r.Header["x"], "foo\nbar") }),
+		func(err error) bool { return err.HasRoute(EncodeHeaders->validateHeaders.InvalidValue) })
+	check("trailer name", p(func(r *Request) { r.Trailer = hdr("x\ny", "foo") }),
+		func(err error) bool { return err.HasRoute(EncodeHeaders->validateHeaders.InvalidName) })
+	check("trailer value", p(func(r *Request) { r.Trailer = hdr("x", "foo\nbar") }),
+		func(err error) bool { return err.HasRoute(EncodeHeaders->validateHeaders.InvalidValue) })
+	for _, k := range []string{"Transfer-Encoding", "Trailer", "Content-Length", "content-length"} {
+		check(strings.Concat(context.temp, "trailer ", k), p(func(r *Request) { r.Trailer = hdr(k, "x") }),
+			func(err error) bool { return err.HasRoute(EncodeHeaders->commaSeparatedTrailers.InvalidTrailerKey) })
+	}
+	big := p(func(r *Request) { r.Header["X-Foo"] = append(r.Header["X-Foo"], strings.Repeat("x", 1000, context.temp)) })
+	big.PeerMaxHeaderListSize = 1000
+	check("too many headers", big, func(err error) bool { return err.HasRoute(EncodeHeaders.RequestHeaderListSize) })
+	// A host that cannot be written in ASCII passes the tag of the label on.
+	check("label", p(func(r *Request) { r.Host = strings.Concat(context.temp, "xn--", strings.Repeat("\xff", 3, context.temp)) }), func(err error) bool { return err != nil })
+
+	// The metadata.
+	_, err := EncodeHeaders(big, func(name, value string) {})
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if limit, ok := err.Int("limit"); !ok || limit != 1000 {
+		t.Errorf("limit %d, %v", limit, ok)
+	}
+	if size, ok := err.Int("size"); !ok || size <= 1000 {
+		t.Errorf("size %d, %v", size, ok)
+	}
+}
+
+// The headers of a request: names in lower case on the wire, the cookie split, the
+// pseudo-headers first, the size counted as hpack counts it.
+func TestEncodeHeadersWire(t *testing.T) {
+	context.allocator = context.temp
+	r := Request{
+		URL: parse("https://Example.tld/a/b?x=1"), Method: "POST", Host: "h.test:8443",
+		Header: hdr("Accept", "a/b", "COOKIE", "a=1; b=2;c=3", "Cookie", "d=4", "X-Custom-Header", "v1", "X-Custom-Header", "v2", "User-Agent", "ua/1"),
+		Trailer: hdr("Z-Trailer", "", "a-trailer", ""),
+		ActualContentLength: 5,
+	}
+	var got [dynamic]string
+	res, err := EncodeHeaders(EncodeHeadersParam{Request: r, AddGzipHeader: true, DefaultUserAgent: "default"}, func(name, value string) {
+		got = append(got, strings.Concat(context.temp, name, "=", value))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{":authority=h.test:8443", ":method=POST", ":path=/a/b?x=1", ":scheme=https", "trailer=A-Trailer,Z-Trailer",
+		"accept=a/b", "cookie=a=1", "cookie=b=2", "cookie=c=3", "cookie=d=4", "x-custom-header=v1", "x-custom-header=v2", "user-agent=ua/1",
+		"content-length=5", "accept-encoding=gzip"}
+	if len(got) != len(want) {
+		t.Fatalf("%d headers: %v", len(got), got[:])
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("header %d: %q, want %q", i, got[i], want[i])
+		}
+	}
+	if !res.HasBody || !res.HasTrailers {
+		t.Errorf("result %+v", res)
+	}
+	// Exactly the size that the limit is set to passes, one less does not.
+	size := uint64(0)
+	for _, h := range got {
+		i := strings.IndexByte(h, '=')
+		size += uint64(i + len(h) - i - 1 + 32)
+	}
+	p := EncodeHeadersParam{Request: r, AddGzipHeader: true, DefaultUserAgent: "default", PeerMaxHeaderListSize: size}
+	if _, err := EncodeHeaders(p, func(string, string) {}); err != nil {
+		t.Errorf("limit %d: %v", size, err)
+	}
+	p.PeerMaxHeaderListSize = size - 1
+	if _, err := EncodeHeaders(p, func(string, string) {}); err == nil {
+		t.Errorf("limit %d: no error", size-1)
+	}
+	// An empty user agent leaves it out; a nil one too; none gives the default.
+	for _, h := range []map[string][dynamic]string{hdr("User-Agent", ""), {"User-Agent": nil}} {
+		got = got[:0]
+		r2 := Request{URL: parse("https://x.test/"), Method: "GET", Header: h}
+		if _, err := EncodeHeaders(EncodeHeadersParam{Request: r2, DefaultUserAgent: "d"}, func(name, value string) { got = append(got, strings.Concat(context.temp, name)) }); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range got {
+			if n == "user-agent" {
+				t.Errorf("user-agent was written for %v", h)
+			}
+		}
+	}
+	// The hook of the trace sees every header that is written, in the order of the wire.
+	var traced [dynamic]string
+	tr := &httptrace.ClientTrace{WroteHeaderField: func(key string, value []string) { traced = append(traced, strings.Concat(context.temp, key, "=", value[0])) }}
+	r3 := Request{URL: parse("https://x.test/"), Method: "GET", Header: hdr("X-A", "1")}
+	if _, err := EncodeHeaders(EncodeHeadersParam{Request: r3, DefaultUserAgent: "d", Trace: tr}, func(string, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if len(traced) != 6 || traced[0] != ":authority=x.test" || traced[4] != "x-a=1" || traced[5] != "user-agent=d" {
+		t.Errorf("traced %v", traced[:])
+	}
+	// A name that is not ASCII is refused before anything is written (Go's skip in the second
+	// pass is for names that validateHeaders lets through, and it lets none through).
+	r4 := Request{URL: parse("https://x.test/"), Method: "GET", Header: hdr("X-é", "2")}
+	if _, err := EncodeHeaders(EncodeHeadersParam{Request: r4}, func(string, string) { t.Error("a header was written") }); err == nil || !err.HasRoute(EncodeHeaders->validateHeaders.InvalidName) {
+		t.Errorf("non-ASCII name: %v", err)
+	}
+}
+
+func TestLowerAndCanonical(t *testing.T) {
+	context.allocator = context.temp
+	for _, c := range []struct{ in, lower string }{{"Accept", "accept"}, {"ETag", "etag"}, {"X-Forwarded-For", "x-forwarded-for"}, {"X-Mine", "x-mine"}, {"WWW-Authenticate", "www-authenticate"}} {
+		l, ok := LowerHeader(c.in)
+		if !ok || l != c.lower {
+			t.Errorf("LowerHeader(%q) = %q, %v", c.in, l, ok)
+		}
+	}
+	if _, ok := LowerHeader("X-é"); ok {
+		t.Error("a name that is not ASCII is lower")
+	}
+	if _, ok := LowerHeader("x\ty"); ok {
+		t.Error("a name with a tab is lower")
+	}
+	for _, c := range []struct{ in, canon string }{{"accept", "Accept"}, {"etag", "Etag"}, {"www-authenticate", "Www-Authenticate"}, {"x-mine", "X-Mine"}, {"HOST", "Host"}} {
+		if got := CanonicalHeader(c.in); got != c.canon {
+			t.Errorf("CanonicalHeader(%q) = %q", c.in, got)
+		}
+	}
+	if s, ok := CachedCanonicalHeader("content-type"); !ok || s != "Content-Type" {
+		t.Errorf("Cached: %q, %v", s, ok)
+	}
+	if _, ok := CachedCanonicalHeader("x-mine"); ok {
+		t.Error("Cached: x-mine")
+	}
+	// The tables are what Go builds: every canonical form is what textproto gives,
+	// and both tables are sorted.
+	for i, h := range commonLower {
+		if got := textproto.CanonicalMIMEHeaderKey(h.name); got != h.other {
+			t.Errorf("%q: %q, textproto has %q", h.name, h.other, got)
+		}
+		if i > 0 && commonLower[i-1].name >= h.name {
+			t.Errorf("commonLower is not sorted at %q", h.name)
+		}
+	}
+	for i, h := range commonCanon {
+		if got := textproto.CanonicalMIMEHeaderKey(h.other); got != h.name {
+			t.Errorf("%q: textproto has %q", h.name, got)
+		}
+		if i > 0 && commonCanon[i-1].name >= h.name {
+			t.Errorf("commonCanon is not sorted at %q", h.name)
+		}
+	}
+	if len(commonLower) != 57 || len(commonCanon) != 57 {
+		t.Errorf("%d and %d names, Go has 57", len(commonLower), len(commonCanon))
+	}
+}
+
+func TestMemory(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	l, ok := LowerHeader("Accept", tr)
+	if !ok || tr.Live() != 1 {
+		t.Errorf("LowerHeader: %q, %d blocks", l, tr.Live())
+	}
+	strings.Free(l, tr)
+	l, _ = LowerHeader("X-Mine", tr)
+	strings.Free(l, tr)
+	c := CanonicalHeader("x-mine", tr)
+	strings.Free(c, tr)
+	c = CanonicalHeader("accept", tr)
+	strings.Free(c, tr)
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+	// EncodeHeaders takes its memory from the temporary allocator of the thread and
+	// gives it back: a counting allocator as the temporary one sees as many frees as blocks.
+	saved, savedAlloc := context.temp, context.allocator
+	context.allocator = saved // the request is the test's, in the arena of the test
+	r := Request{URL: parse("https://example.tld/a?b=1"), Method: "GET", Host: "example.tld", Header: hdr("A", "b"), Trailer: hdr("T", "")}
+	context.temp = tr
+	for range 3 {
+		if _, err := EncodeHeaders(EncodeHeadersParam{Request: r, DefaultUserAgent: "d"}, func(string, string) {}); err != nil {
+			context.temp, context.allocator = saved, savedAlloc
+			t.Fatal(err)
+		}
+	}
+	// The failures give back too.
+	r.Trailer = hdr("Trailer", "")
+	_, err := EncodeHeaders(EncodeHeadersParam{Request: r}, func(string, string) {})
+	context.temp, context.allocator = saved, savedAlloc
+	if err == nil {
+		t.Error("no error")
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("EncodeHeaders left %d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+func TestNewServerRequest(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	h := textproto.MIMEHeader{}
+	h.Add("Expect", "100-continue")
+	h.Add("Cookie", "a=1")
+	h.Add("Cookie", "b=2")
+	h.Add("Trailer", "X-A, Transfer-Encoding , x-b")
+	h.Add("X-Other", "v")
+	res := NewServerRequest(ServerRequestParam{Method: "GET", Scheme: "https", Authority: "h.test", Path: "/p?q=1", Header: map[string][dynamic]string(h)}, tr)
+	if res.InvalidReason != "" || !res.NeedsContinue || res.RequestURI != "/p?q=1" || res.URL == nil || res.URL.Path != "/p" || res.URL.RawQuery != "q=1" {
+		t.Errorf("result %+v", res)
+	}
+	if got := h.Get("Cookie"); got != "a=1; b=2" {
+		t.Errorf("Cookie %q", got)
+	}
+	if len(h["Expect"]) != 0 || len(h["Trailer"]) != 0 {
+		t.Errorf("Expect and Trailer stay: %v", h)
+	}
+	if len(res.Trailer) != 2 {
+		t.Errorf("trailer %v", res.Trailer)
+	}
+	if _, ok := res.Trailer["X-A"]; !ok {
+		t.Errorf("trailer %v", res.Trailer)
+	}
+	res.URL.Free()
+	textproto.MIMEHeader(res.Trailer).Free()
+	h.Free()
+	// A CONNECT has the authority as its URL.
+	h2 := textproto.MIMEHeader{}
+	res = NewServerRequest(ServerRequestParam{Method: "CONNECT", Authority: "h.test:443", Header: map[string][dynamic]string(h2)}, tr)
+	if res.URL == nil || res.URL.Host != "h.test:443" || res.RequestURI != "h.test:443" {
+		t.Errorf("CONNECT: %+v", res)
+	}
+	strings.Free(res.URL.Host, tr)
+	free(res.URL, tr)
+	h2.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+func TestNewServerRequestInvalid(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for _, c := range []struct {
+		name string
+		rp   ServerRequestParam
+		want string
+	}{
+		{"userinfo", ServerRequestParam{Method: "GET", Scheme: "https", Authority: "u:p@h.test", Path: "/"}, "userinfo_in_authority"},
+		{"empty path", ServerRequestParam{Method: "GET", Scheme: "https", Authority: "h.test", Path: ""}, "bad_path"},
+		{"relative path", ServerRequestParam{Method: "GET", Scheme: "https", Authority: "h.test", Path: "p"}, "bad_path"},
+		{"unparsable path", ServerRequestParam{Method: "GET", Scheme: "https", Authority: "h.test", Path: "/%zz"}, "bad_path"},
+	} {
+		h := textproto.MIMEHeader{}
+		h.Add("Trailer", "X-A")
+		c.rp.Header = map[string][dynamic]string(h)
+		res := NewServerRequest(c.rp, tr)
+		if res.InvalidReason != c.want || res.URL != nil || res.Trailer != nil {
+			t.Errorf("%s: %+v", c.name, res)
+		}
+		h.Free()
+		if tr.Live() != 0 {
+			t.Errorf("%s: %d blocks", c.name, tr.Live())
+		}
+	}
+	// An asterisk is a path for OPTIONS.
+	h := textproto.MIMEHeader{}
+	res := NewServerRequest(ServerRequestParam{Method: "OPTIONS", Scheme: "https", Authority: "h.test", Path: "*", Header: map[string][dynamic]string(h)}, tr)
+	if res.InvalidReason != "" || res.RequestURI != "*" {
+		t.Errorf("*: %+v", res)
+	}
+	res.URL.Free()
+	h.Free()
+}

@@ -1,0 +1,533 @@
+// Tests of the port: what Go's tests do not ask. Every tag of the package with its
+// route, the Framer against hostile input, the ownership of everything that is
+// made (a tracking allocator), and the limits. The file is not Go's.
+
+package http2
+
+import (
+	"bytes"
+	"fmt"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// raw makes the bytes of a frame, which no check of the Framer's writes stops.
+func raw(typ FrameType, flags Flags, streamID uint32, payload []byte) []byte {
+	var buf bytes.Buffer
+	fr := NewFramer(&buf, nil, context.temp)
+	fr.AllowIllegalWrites = true
+	err := fr.WriteRawFrame(typ, flags, streamID, payload)
+	if err != nil {
+		panic("raw")
+	}
+	return buf.Bytes()
+}
+
+// readOne reads one frame from the bytes, with the checks that the test names.
+func readOne(data []byte, illegalReads bool) (*Framer, Frame, error) {
+	r := bytes.NewReader(data)
+	fr := NewFramer(nil, &r, context.temp)
+	fr.AllowIllegalReads = illegalReads
+	f, err := fr.ReadFrame()
+	return fr, f, err
+}
+
+type parseCase struct {
+	name    string
+	data    []byte
+	illegal bool // AllowIllegalReads, to get past the check of the order
+	route   route
+	conn    ErrCode // the code of the connection error, if it is one
+	isConn  bool
+	stream  uint32 // the stream of the stream error, if it is one
+	isStr   bool
+	reason  string
+	counted string // the token that countError gets
+}
+
+func be32(v uint32) []byte {
+	b := make([]byte, 4, context.temp)
+	b[0], b[1], b[2], b[3] = byte(v>>24), byte(v>>16), byte(v>>8), byte(v)
+	return b
+}
+
+func cat(parts ...[]byte) []byte {
+	var out [dynamic]byte
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return out[:]
+}
+
+func TestParseErrors(t *testing.T) {
+	context.allocator = context.temp
+	zeros := func(n int) []byte { return make([]byte, n) }
+	cases := []parseCase{
+		{name: "data stream 0", data: raw(FrameData, 0, 0, zeros(1)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseDataFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, reason: "DATA frame with stream ID 0", counted: "frame_data_stream_0"},
+		{name: "data pad too big", data: raw(FrameData, FlagDataPadded, 1, []byte{9, 'a'}), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseDataFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, reason: "pad size larger than data payload", counted: "frame_data_pad_too_big"},
+		{name: "headers stream 0", data: raw(FrameHeaders, FlagHeadersEndHeaders, 0, zeros(1)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseHeadersFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, reason: "HEADERS frame with stream ID 0", counted: "frame_headers_zero_stream"},
+		{name: "headers pad too big", data: raw(FrameHeaders, FlagHeadersEndHeaders|FlagHeadersPadded, 1, []byte{9, 'a'}),
+			route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseHeadersFrame.StreamError, isStr: true, stream: 1, counted: "frame_headers_pad_too_big"},
+		{name: "priority stream 0", data: raw(FramePriority, 0, 0, zeros(5)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePriorityFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, reason: "PRIORITY frame with stream ID 0", counted: "frame_priority_zero_stream"},
+		{name: "priority bad length", data: raw(FramePriority, 0, 1, zeros(4)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePriorityFrame.ConnectionError,
+			isConn: true, conn: ErrCodeFrameSize, reason: "PRIORITY frame payload size was 4; want 5", counted: "frame_priority_bad_length"},
+		{name: "rst bad length", data: raw(FrameRSTStream, 0, 1, zeros(3)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseRSTStreamFrame.ConnectionError,
+			isConn: true, conn: ErrCodeFrameSize, counted: "frame_rststream_bad_len"},
+		{name: "rst stream 0", data: raw(FrameRSTStream, 0, 0, zeros(4)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseRSTStreamFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, counted: "frame_rststream_zero_stream"},
+		{name: "settings ack with length", data: raw(FrameSettings, FlagSettingsAck, 0, zeros(6)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseSettingsFrame.ConnectionError,
+			isConn: true, conn: ErrCodeFrameSize, counted: "frame_settings_ack_with_length"},
+		{name: "settings stream", data: raw(FrameSettings, 0, 1, nil), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseSettingsFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, counted: "frame_settings_has_stream"},
+		{name: "settings mod 6", data: raw(FrameSettings, 0, 0, zeros(7)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseSettingsFrame.ConnectionError,
+			isConn: true, conn: ErrCodeFrameSize, counted: "frame_settings_mod_6"},
+		{name: "settings window too big", data: raw(FrameSettings, 0, 0, cat([]byte{0, 4}, be32(1<<31))), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseSettingsFrame.ConnectionError,
+			isConn: true, conn: ErrCodeFlowControl, counted: "frame_settings_window_size_too_big"},
+		{name: "push promise stream 0", data: raw(FramePushPromise, FlagPushPromiseEndHeaders, 0, zeros(8)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePushPromise.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, counted: "frame_pushpromise_zero_stream"},
+		{name: "push promise pad too big", data: raw(FramePushPromise, FlagPushPromiseEndHeaders|FlagPushPromisePadded, 1, cat([]byte{9}, be32(2))),
+			route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePushPromise.ConnectionError, isConn: true, conn: ErrCodeProtocol, counted: "frame_pushpromise_pad_too_big"},
+		{name: "ping length", data: raw(FramePing, 0, 0, zeros(7)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePingFrame.ConnectionError,
+			isConn: true, conn: ErrCodeFrameSize, counted: "frame_ping_length"},
+		{name: "ping stream", data: raw(FramePing, 0, 3, zeros(8)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePingFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, counted: "frame_ping_has_stream"},
+		{name: "goaway stream", data: raw(FrameGoAway, 0, 3, zeros(8)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseGoAwayFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, counted: "frame_goaway_has_stream"},
+		{name: "goaway short", data: raw(FrameGoAway, 0, 0, zeros(7)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseGoAwayFrame.ConnectionError,
+			isConn: true, conn: ErrCodeFrameSize, counted: "frame_goaway_short"},
+		{name: "window update bad length", data: raw(FrameWindowUpdate, 0, 1, zeros(3)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseWindowUpdateFrame.ConnectionError,
+			isConn: true, conn: ErrCodeFrameSize, counted: "frame_windowupdate_bad_len"},
+		{name: "window update zero on the connection", data: raw(FrameWindowUpdate, 0, 0, zeros(4)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseWindowUpdateFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, counted: "frame_windowupdate_zero_inc_conn"},
+		{name: "window update zero on a stream", data: raw(FrameWindowUpdate, 0, 5, zeros(4)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseWindowUpdateFrame.StreamError,
+			isStr: true, stream: 5, counted: "frame_windowupdate_zero_inc_stream"},
+		{name: "window update with the reserved bit only", data: raw(FrameWindowUpdate, 0, 5, be32(1<<31)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseWindowUpdateFrame.StreamError,
+			isStr: true, stream: 5, counted: "frame_windowupdate_zero_inc_stream"},
+		{name: "continuation stream 0", data: raw(FrameContinuation, FlagContinuationEndHeaders, 0, zeros(1)), illegal: true,
+			route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseContinuationFrame.ConnectionError, isConn: true, conn: ErrCodeProtocol,
+			reason: "CONTINUATION frame with stream ID 0", counted: "frame_continuation_zero_stream"},
+		{name: "priority update stream", data: raw(FramePriorityUpdate, 0, 1, zeros(4)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePriorityUpdateFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, reason: "PRIORITY_UPDATE frame with non-zero stream ID", counted: "frame_priority_update_non_zero_stream"},
+		{name: "priority update short", data: raw(FramePriorityUpdate, 0, 0, zeros(3)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePriorityUpdateFrame.ConnectionError,
+			isConn: true, conn: ErrCodeFrameSize, reason: "PRIORITY_UPDATE frame payload size was 3; want at least 4", counted: "frame_priority_update_bad_length"},
+		{name: "priority update of stream 0", data: raw(FramePriorityUpdate, 0, 0, zeros(4)), route: Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePriorityUpdateFrame.ConnectionError,
+			isConn: true, conn: ErrCodeProtocol, reason: "PRIORITY_UPDATE frame with prioritized stream ID of zero", counted: "frame_priority_update_prioritizing_zero_stream"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := bytes.NewReader(tc.data)
+			fr := NewFramer(nil, &r, context.temp)
+			fr.AllowIllegalReads = tc.illegal
+			var counted string
+			cp := &counted
+			fr.countError = clone(func(s string) { *cp = s })
+			defer free(fr.countError)
+			f, err := fr.ReadFrame()
+			if err == nil {
+				t.Fatalf("ReadFrame = %v, want an error", f)
+			}
+			if !err.HasRoute(tc.route) {
+				t.Errorf("route %s", err.Route())
+			}
+			if tc.isConn {
+				if code, ok := IsConnectionError(err); !ok || code != tc.conn {
+					t.Errorf("code %v %v, want ConnectionError(%v)", code, ok, tc.conn)
+				}
+				if _, _, _, ok := IsStreamError(err); ok {
+					t.Errorf("a connection error is no stream error")
+				}
+				reason, _ := err.String("reason")
+				if reason != tc.reason || fr.ErrorDetail() != tc.reason {
+					t.Errorf("reason %q, detail %q; want %q", reason, fr.ErrorDetail(), tc.reason)
+				}
+			}
+			if tc.isStr {
+				if id, code, _, ok := IsStreamError(err); !ok || id != tc.stream || code != ErrCodeProtocol {
+					t.Errorf("stream error %v %v %v", id, code, ok)
+				}
+				if _, ok := IsConnectionError(err); ok {
+					t.Errorf("a stream error is no connection error")
+				}
+				if terminalReadFrameError(err) {
+					t.Errorf("a stream error is not terminal")
+				}
+			} else if !terminalReadFrameError(err) {
+				t.Errorf("a connection error is terminal")
+			}
+			if counted != tc.counted {
+				t.Errorf("countError got %q, want %q", counted, tc.counted)
+			}
+		})
+	}
+}
+
+// The frames that are too short for what their flags say fail with the tag
+// UnexpectedEOF of the helper that reads the field, which Go returns as
+// io.ErrUnexpectedEOF.
+func TestParseShortFields(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		name  string
+		data  []byte
+		route route
+		count string
+	}{
+		{"data pad byte", raw(FrameData, FlagDataPadded, 1, nil), Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseDataFrame->readByte.UnexpectedEOF, "frame_data_pad_byte_short"},
+		{"headers pad byte", raw(FrameHeaders, FlagHeadersEndHeaders|FlagHeadersPadded, 1, nil), Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseHeadersFrame->readByte.UnexpectedEOF, "frame_headers_pad_short"},
+		{"headers priority", raw(FrameHeaders, FlagHeadersEndHeaders|FlagHeadersPriority, 1, []byte{1, 2, 3}), Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseHeadersFrame->readUint32.UnexpectedEOF, "frame_headers_prio_short"},
+		{"headers priority weight", raw(FrameHeaders, FlagHeadersEndHeaders|FlagHeadersPriority, 1, []byte{0, 0, 0, 1}), Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseHeadersFrame->readByte.UnexpectedEOF, "frame_headers_prio_weight_short"},
+		{"push promise pad byte", raw(FramePushPromise, FlagPushPromiseEndHeaders|FlagPushPromisePadded, 1, nil), Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePushPromise->readByte.UnexpectedEOF, "frame_pushpromise_pad_short"},
+		{"push promise id", raw(FramePushPromise, FlagPushPromiseEndHeaders, 1, []byte{0, 0, 1}), Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parsePushPromise->readUint32.UnexpectedEOF, "frame_pushpromise_promiseid_short"},
+	}
+	for _, tt := range tests {
+		r := bytes.NewReader(tt.data)
+		fr := NewFramer(nil, &r)
+		var counted string
+		cp := &counted
+		fr.countError = clone(func(s string) { *cp = s })
+		_, err := fr.ReadFrame()
+		if err == nil || !err.HasRoute(tt.route) {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+		if counted != tt.count {
+			t.Errorf("%s: counted %q, want %q", tt.name, counted, tt.count)
+		}
+		if _, ok := IsConnectionError(err); ok {
+			t.Errorf("%s: Go returns io.ErrUnexpectedEOF here, not a connection error", tt.name)
+		}
+		free(fr.countError)
+	}
+}
+
+// Every frame that is cut at every byte fails with an error, and never reads more.
+func TestTruncatedFramesFailAtEveryByte(t *testing.T) {
+	context.allocator = context.temp
+	full := [][]byte{
+		raw(FrameData, FlagDataPadded|FlagDataEndStream, 1, []byte{2, 'a', 'b', 'c', 0, 0}),
+		raw(FrameHeaders, FlagHeadersEndHeaders|FlagHeadersPadded|FlagHeadersPriority, 3, []byte{1, 0, 0, 0, 1, 9, 'x', 0}),
+		raw(FramePriority, 0, 3, []byte{0, 0, 0, 1, 9}),
+		raw(FrameRSTStream, 0, 3, be32(8)),
+		raw(FrameSettings, 0, 0, []byte{0, 3, 0, 0, 0, 100, 0, 4, 0, 0, 255, 255}),
+		raw(FramePushPromise, FlagPushPromiseEndHeaders, 3, cat(be32(4), []byte{0x82})),
+		raw(FramePing, 0, 0, []byte{1, 2, 3, 4, 5, 6, 7, 8}),
+		raw(FrameGoAway, 0, 0, cat(be32(5), be32(2), bs("bye"))),
+		raw(FrameWindowUpdate, 0, 3, be32(100)),
+		raw(FramePriorityUpdate, 0, 0, cat(be32(3), bs("u=1"))),
+		raw(FrameType(0x30), 0, 1, []byte{1, 2, 3}),
+	}
+	for i, data := range full {
+		// the whole frame reads
+		_, f, err := readOne(data, false)
+		if err != nil || f == nil {
+			t.Fatalf("frame %d: %v", i, err)
+		}
+		for cut := 0; cut < len(data); cut++ {
+			_, f, err := readOne(data[:cut], false)
+			if err == nil {
+				t.Errorf("frame %d cut at %d of %d: read %v", i, cut, len(data), f)
+				continue
+			}
+			if name := err.Tag.Name; name != "EOF" && name != "UnexpectedEOF" {
+				t.Errorf("frame %d cut at %d: %s", i, cut, err.Route())
+			}
+			if _, _, _, ok := IsStreamError(err); ok {
+				t.Errorf("frame %d cut at %d: a stream error", i, cut)
+			}
+		}
+	}
+}
+
+// The limit of the size of a frame: a frame over it fails before the payload is
+// read, with the stream in the error; a frame at it reads; the limit cannot go over
+// 2^24-1; the state of the Framer is fine for the next read.
+func TestFrameSizeLimit(t *testing.T) {
+	context.allocator = context.temp
+	for _, limit := range []uint32{0, 1, 100, 16384} {
+		data := cat(raw(FrameData, 0, 1, make([]byte, limit)), raw(FrameData, 0, 3, make([]byte, limit+1)))
+		r := bytes.NewReader(data)
+		fr := NewFramer(nil, &r)
+		fr.SetMaxReadFrameSize(limit)
+		f, err := fr.ReadFrame()
+		if err != nil || len(f.(*DataFrame).Data()) != int(limit) {
+			t.Fatalf("limit %d: a frame at the limit: %v", limit, err)
+		}
+		_, err = fr.ReadFrame()
+		if err == nil || !IsFrameTooLarge(err) || !err.HasRoute(Framer.ReadFrame->Framer.ReadFrameHeader.FrameTooLarge) {
+			t.Fatalf("limit %d: a frame over it: %v", limit, err)
+		}
+		if id, _ := err.Int("streamID"); id != 3 {
+			t.Errorf("streamID %d, want 3", id)
+		}
+		if n, _ := err.Int("length"); n != int64(limit)+1 {
+			t.Errorf("length %d", n)
+		}
+		if !terminalReadFrameError(err) {
+			t.Errorf("not terminal")
+		}
+	}
+	fr := NewFramer(nil, nil)
+	fr.SetMaxReadFrameSize(1 << 30)
+	if fr.maxReadSize != maxFrameSize {
+		t.Errorf("limit %d, want %d", fr.maxReadSize, maxFrameSize)
+	}
+	// a frame that says that it is 16 MB and sends nothing makes no buffer of 16 MB
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	hdr := []byte{0xff, 0xff, 0xff, byte(FrameData), 0, 0, 0, 0, 1}
+	r := bytes.NewReader(hdr)
+	fr2 := NewFramer(nil, &r, tr)
+	_, err := fr2.ReadFrame()
+	if err == nil || err.Tag.Name != "UnexpectedEOF" && err.Tag.Name != "EOF" {
+		t.Errorf("a header that claims 16 MB: %v", err)
+	}
+	if tr.Bytes() > 1<<20 {
+		t.Errorf("%d bytes for a frame that sent nothing", tr.Bytes())
+	}
+	fr2.Free()
+	if tr.Live() != 0 {
+		t.Errorf("%d blocks left", tr.Live())
+	}
+	// the HTTP/1 looking header
+	r2 := bytes.NewReader(bs("HTTP/1.1 200 OK\r\n"))
+	fr3 := NewFramer(nil, &r2)
+	fr3.SetMaxReadFrameSize(16384)
+	_, err = fr3.ReadFrameHeader()
+	if err == nil || !IsFrameTooLarge(err) {
+		t.Fatalf("HTTP/1.1: %v", err)
+	}
+	if b, _ := err.Bool("looksHTTP1"); !b {
+		t.Errorf("looksHTTP1 is not set")
+	}
+}
+
+// Frames that need data and have none.
+func TestZeroLengthFrames(t *testing.T) {
+	context.allocator = context.temp
+	for _, ft := range []FrameType{FramePriority, FrameRSTStream, FramePing, FrameGoAway, FrameWindowUpdate, FramePriorityUpdate} {
+		_, f, err := readOne(raw(ft, 0, 0, nil), false)
+		if ft == FramePriority || ft == FrameRSTStream {
+			// these need a stream first
+			_, f, err = readOne(raw(ft, 0, 1, nil), false)
+		}
+		if err == nil {
+			t.Errorf("%v of 0 bytes: read %v", ft, f)
+			continue
+		}
+		if code, ok := IsConnectionError(err); !ok || code != ErrCodeFrameSize {
+			t.Errorf("%v of 0 bytes: %v", ft, err.Route())
+		}
+	}
+	// DATA, SETTINGS, CONTINUATION and HEADERS of 0 bytes are fine.
+	for _, data := range [][]byte{raw(FrameData, 0, 1, nil), raw(FrameSettings, 0, 0, nil), raw(FrameHeaders, FlagHeadersEndHeaders, 1, nil)} {
+		if _, _, err := readOne(data, false); err != nil {
+			t.Errorf("%v", err.Route())
+		}
+	}
+}
+
+func TestPaddingCases(t *testing.T) {
+	context.allocator = context.temp
+	// padding of the whole payload is data of 0 bytes
+	_, f, err := readOne(raw(FrameData, FlagDataPadded, 1, []byte{3, 0, 0, 0}), false)
+	if err != nil || len(f.(*DataFrame).Data()) != 0 {
+		t.Errorf("padding of everything: %v", err)
+	}
+	// one byte more than what there is
+	_, _, err = readOne(raw(FrameData, FlagDataPadded, 1, []byte{4, 0, 0, 0}), false)
+	if err == nil {
+		t.Errorf("padding of one byte too many")
+	}
+	// the maximum padding
+	pad := cat([]byte{255}, make([]byte, 255))
+	_, f, err = readOne(raw(FrameData, FlagDataPadded, 1, pad), false)
+	if err != nil || len(f.(*DataFrame).Data()) != 0 {
+		t.Errorf("padding of 255: %v", err)
+	}
+	// the padding of a HEADERS frame with a priority: the priority comes first
+	_, f, err = readOne(raw(FrameHeaders, FlagHeadersEndHeaders|FlagHeadersPadded|FlagHeadersPriority, 1, []byte{2, 0, 0, 0, 7, 9, 'a', 'b', 0, 0}), false)
+	if err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	hf := f.(*HeadersFrame)
+	if hf.Priority.StreamDep != 7 || hf.Priority.Weight != 9 || str(hf.HeaderBlockFragment()) != "ab" {
+		t.Errorf("headers: %+v %q", hf.Priority, hf.HeaderBlockFragment())
+	}
+}
+
+// doWrite makes the write that case i of TestWriteErrors names.
+func doWrite(fr *Framer, i int) error {
+	var e error
+	switch i {
+	case 0:
+		e = fr.WriteData(0, true, bs("x"))
+	case 1:
+		e = fr.WriteData(1<<31, true, bs("x"))
+	case 2:
+		e = fr.WriteDataPadded(1, true, bs("x"), make([]byte, 256))
+	case 3:
+		e = fr.WriteDataPadded(1, true, bs("x"), []byte{0, 1})
+	case 4:
+		e = fr.WriteHeaders(HeadersFrameParam{})
+	case 5:
+		e = fr.WriteHeaders(HeadersFrameParam{StreamID: 1, Priority: PriorityParam{StreamDep: 1 << 31}})
+	case 6:
+		e = fr.WritePriority(0, PriorityParam{})
+	case 7:
+		e = fr.WritePriority(1, PriorityParam{StreamDep: 1 << 31})
+	case 8:
+		e = fr.WritePriorityUpdate(0, "u=1")
+	case 9:
+		e = fr.WriteRSTStream(0, ErrCodeCancel)
+	case 10:
+		e = fr.WriteContinuation(0, true, nil)
+	case 11:
+		e = fr.WritePushPromise(PushPromiseParam{PromiseID: 2})
+	case 12:
+		e = fr.WritePushPromise(PushPromiseParam{StreamID: 1})
+	case 13:
+		e = fr.WriteWindowUpdate(1, 0)
+	case 14:
+		e = fr.WriteWindowUpdate(1, 1<<31)
+	}
+	return e
+}
+
+// Writes: the tags and the checks of the arguments.
+func TestWriteErrors(t *testing.T) {
+	context.allocator = context.temp
+	fr, buf := testFramer()
+	routes := [...]route{
+		0:  doWrite->Framer.WriteData->Framer.WriteDataPadded->Framer.startWriteDataPadded.StreamID,
+		1:  doWrite->Framer.WriteData->Framer.WriteDataPadded->Framer.startWriteDataPadded.StreamID,
+		2:  doWrite->Framer.WriteDataPadded->Framer.startWriteDataPadded.PadLength,
+		3:  doWrite->Framer.WriteDataPadded->Framer.startWriteDataPadded.PadBytes,
+		4:  doWrite->Framer.WriteHeaders.StreamID,
+		5:  doWrite->Framer.WriteHeaders.DepStreamID,
+		6:  doWrite->Framer.WritePriority.StreamID,
+		7:  doWrite->Framer.WritePriority.DepStreamID,
+		8:  doWrite->Framer.WritePriorityUpdate.StreamID,
+		9:  doWrite->Framer.WriteRSTStream.StreamID,
+		10: doWrite->Framer.WriteContinuation.StreamID,
+		11: doWrite->Framer.WritePushPromise.StreamID,
+		12: doWrite->Framer.WritePushPromise.StreamID,
+		13: doWrite->Framer.WriteWindowUpdate.IllegalWindowIncrement,
+		14: doWrite->Framer.WriteWindowUpdate.IllegalWindowIncrement,
+	}
+	for i := range routes {
+		buf.Reset()
+		err := doWrite(fr, i)
+		if err == nil || !err.HasRoute(routes[i]) {
+			t.Errorf("write %d: %v", i, err)
+		}
+		if buf.Len() != 0 {
+			t.Errorf("write %d: %d bytes written", i, buf.Len())
+		}
+	}
+	// with AllowIllegalWrites they are written
+	fr.AllowIllegalWrites = true
+	for _, i := range []int{0, 1, 3, 4, 9, 13, 14, 8} {
+		buf.Reset()
+		if err := doWrite(fr, i); err != nil || buf.Len() == 0 {
+			t.Errorf("an illegal write (%d) with AllowIllegalWrites: %v", i, err)
+		}
+	}
+}
+
+// A writer that takes only part of a frame: ShortWrite, with the counts.
+type shortWriter struct{ n int }
+
+func (w *shortWriter) Write(p []byte) int {
+	return w.n
+}
+
+type failWriter struct{}
+
+func (w *failWriter) Write(p []byte) int cant Gone {
+	fail Gone("the writer is gone")
+}
+
+func TestEndWriteErrors(t *testing.T) {
+	context.allocator = context.temp
+	fr := NewFramer(&shortWriter{3}, nil)
+	err := fr.WriteSettingsAck()
+	if err == nil || !err.HasRoute(Framer.WriteSettingsAck->Framer.endWrite.ShortWrite) {
+		t.Fatalf("%v", err)
+	}
+	if n, _ := err.Int("written"); n != 3 {
+		t.Errorf("written %d", n)
+	}
+	if n, _ := err.Int("length"); n != 9 {
+		t.Errorf("length %d", n)
+	}
+	fr = NewFramer(&failWriter{}, nil)
+	err = fr.WritePing(false, [8]byte{})
+	if err == nil || !err.HasRoute(Framer.WritePing->Framer.endWrite->failWriter.Write.Gone) {
+		t.Errorf("the error of the writer is passed on: %v", err)
+	}
+	// a frame of 2^24 bytes or more
+	fr = NewFramer(&shortWriter{0}, nil)
+	err = fr.WriteRawFrame(FrameData, 0, 1, make([]byte, 1<<24))
+	if err == nil || !IsFrameTooLarge(err) {
+		t.Errorf("a frame of 2^24 bytes: %v", err)
+	}
+	if n, _ := err.Int("length"); n != 1<<24 {
+		t.Errorf("length %d", n)
+	}
+}
+
+func TestWriteDebugLog(t *testing.T) {
+	context.allocator = context.temp
+	var lines [dynamic]string
+	lp := &lines
+	var buf bytes.Buffer
+	fr := NewFramer(&buf, &buf)
+	fr.logWrites, fr.logReads = true, true
+	logger := clone(func(format string, args ...any) {
+		*lp = append(*lp, fmt.Sprintf(format, args...))
+	})
+	defer free(logger)
+	fr.debugWriteLoggerf, fr.debugReadLoggerf = logger, logger
+	if err := fr.WriteData(5, true, bs("hello")); err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	if _, err := fr.ReadFrame(); err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	if len(lines) != 2 || !strings.Contains(lines[0], "wrote DATA flags=END_STREAM stream=5 len=5 data=\"hello\"") ||
+		!strings.Contains(lines[1], "read DATA flags=END_STREAM stream=5 len=5 data=\"hello\"") {
+		t.Errorf("log lines %q", lines[:])
+	}
+}
+
+func TestSummarizeFrame(t *testing.T) {
+	context.allocator = context.temp
+	var buf bytes.Buffer
+	fr := NewFramer(&buf, &buf)
+	check := func(write func(), want string) {
+		buf.Reset()
+		write()
+		f, err := fr.ReadFrame()
+		if err != nil {
+			t.Fatalf("%v", err.Route())
+		}
+		if got := summarizeFrame(f); got != want {
+			t.Errorf("summary %q, want %q", got, want)
+		}
+	}
+	check(func() { _ = fr.WriteSettings(Setting{SettingMaxFrameSize, 1 << 15}, Setting{SettingEnablePush, 0}) },
+		"SETTINGS len=12, settings: MAX_FRAME_SIZE=32768, ENABLE_PUSH=0")
+	check(func() { _ = fr.WriteWindowUpdate(0, 10) }, "WINDOW_UPDATE len=4 (conn) incr=10")
+	check(func() { _ = fr.WriteWindowUpdate(3, 10) }, "WINDOW_UPDATE stream=3 len=4 incr=10")
+	check(func() { _ = fr.WritePing(true, [8]byte{'a'}) }, "PING flags=ACK len=8 ping=\"a\\x00\\x00\\x00\\x00\\x00\\x00\\x00\"")
+	check(func() { _ = fr.WriteGoAway(7, ErrCodeCancel, bs("x")) }, "GOAWAY len=9 LastStreamID=7 ErrCode=CANCEL Debug=\"x\"")
+	check(func() { _ = fr.WriteRSTStream(1, ErrCodeProtocol) }, "RST_STREAM stream=1 len=4 ErrCode=PROTOCOL_ERROR")
+	check(func() { _ = fr.WriteData(1, false, make([]byte, 300)) }, fmt.Sprintf("DATA stream=1 len=300 data=%q (44 bytes omitted)", make([]byte, 256)))
+	if got := (FrameHeader{Type: 0x42, Flags: 0x81}).String(); got != "[FrameHeader UNKNOWN_FRAME_TYPE_66 flags=0x1|0x80 len=0]" {
+		t.Errorf("unknown header %q", got)
+	}
+}

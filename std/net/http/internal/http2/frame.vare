@@ -1,0 +1,2155 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/frame.go.
+
+package http2
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"internal/hpack"
+	"internal/httpguts"
+	"io"
+	"log"
+	"mem"
+	"net/http/internal/httpsfv"
+	"simd"
+	"slices"
+	"strings"
+	"unsafe"
+)
+
+const frameHeaderLen = 9
+
+var padZeros [255]byte // zeros for padding
+
+// A FrameType is a registered frame type as defined in
+// https://httpwg.org/specs/rfc7540.html#rfc.section.11.2 and other future
+// RFCs.
+type FrameType uint8
+
+const (
+	FrameData           FrameType = 0x0
+	FrameHeaders        FrameType = 0x1
+	FramePriority       FrameType = 0x2
+	FrameRSTStream      FrameType = 0x3
+	FrameSettings       FrameType = 0x4
+	FramePushPromise    FrameType = 0x5
+	FramePing           FrameType = 0x6
+	FrameGoAway         FrameType = 0x7
+	FrameWindowUpdate   FrameType = 0x8
+	FrameContinuation   FrameType = 0x9
+	FramePriorityUpdate FrameType = 0x10
+)
+
+var frameNames = [...]string{
+	FrameData:           "DATA",
+	FrameHeaders:        "HEADERS",
+	FramePriority:       "PRIORITY",
+	FrameRSTStream:      "RST_STREAM",
+	FrameSettings:       "SETTINGS",
+	FramePushPromise:    "PUSH_PROMISE",
+	FramePing:           "PING",
+	FrameGoAway:         "GOAWAY",
+	FrameWindowUpdate:   "WINDOW_UPDATE",
+	FrameContinuation:   "CONTINUATION",
+	FramePriorityUpdate: "PRIORITY_UPDATE",
+}
+
+// frameTypeName returns the name of t, and whether it has one: the types
+// 0xa to 0xf, which are between the two ends of frameNames, have none, and
+// Go's String returns "" for them (an empty entry of the array).
+func frameTypeName(t FrameType) (string, bool) {
+	if int(t) < len(frameNames) {
+		return frameNames[t], true
+	}
+	return "", false
+}
+
+// String returns the name of the type, or "UNKNOWN_FRAME_TYPE_<n>".
+//
+// Allocates: the string is new memory of a, in every case.
+func (t FrameType) String(a mem.Allocator = context.allocator) string {
+	if s, ok := frameTypeName(t); ok {
+		return strings.Clone(s, a)
+	}
+	return fmt.SprintfIn(a, "UNKNOWN_FRAME_TYPE_%d", t)
+}
+
+// Flags is a bitmask of HTTP/2 flags.
+// The meaning of flags varies depending on the frame type.
+type Flags uint8
+
+// Has reports whether f contains all (0 or more) flags in v.
+func (f Flags) Has(v Flags) bool {
+	return (f & v) == v
+}
+
+// Frame-specific FrameHeader flag bits.
+const (
+	// Data Frame
+	FlagDataEndStream Flags = 0x1
+	FlagDataPadded    Flags = 0x8
+
+	// Headers Frame
+	FlagHeadersEndStream  Flags = 0x1
+	FlagHeadersEndHeaders Flags = 0x4
+	FlagHeadersPadded     Flags = 0x8
+	FlagHeadersPriority   Flags = 0x20
+
+	// Settings Frame
+	FlagSettingsAck Flags = 0x1
+
+	// Ping Frame
+	FlagPingAck Flags = 0x1
+
+	// Continuation Frame
+	FlagContinuationEndHeaders Flags = 0x4
+
+	FlagPushPromiseEndHeaders Flags = 0x4
+	FlagPushPromisePadded     Flags = 0x8
+)
+
+// flagName is Go's map flagName (a map of maps, by type and by flag), as a
+// function of a switch: the name of a flag of a frame type, or "".
+func flagName(t FrameType, f Flags) string {
+	switch t {
+	case FrameData:
+		switch f {
+		case FlagDataEndStream:
+			return "END_STREAM"
+		case FlagDataPadded:
+			return "PADDED"
+		}
+	case FrameHeaders:
+		switch f {
+		case FlagHeadersEndStream:
+			return "END_STREAM"
+		case FlagHeadersEndHeaders:
+			return "END_HEADERS"
+		case FlagHeadersPadded:
+			return "PADDED"
+		case FlagHeadersPriority:
+			return "PRIORITY"
+		}
+	case FrameSettings:
+		if f == FlagSettingsAck {
+			return "ACK"
+		}
+	case FramePing:
+		if f == FlagPingAck {
+			return "ACK"
+		}
+	case FrameContinuation:
+		if f == FlagContinuationEndHeaders {
+			return "END_HEADERS"
+		}
+	case FramePushPromise:
+		switch f {
+		case FlagPushPromiseEndHeaders:
+			return "END_HEADERS"
+		case FlagPushPromisePadded:
+			return "PADDED"
+		}
+	}
+	return ""
+}
+
+// Go's frameParser, "a function that parses a frame given its FrameHeader and
+// payload bytes", its table frameParsers (indexed by the frame type) and
+// typeFrameParser are one function here, parseFrame, which Framer has: a
+// function that fails with its own tags cannot be one of an array of them, and the
+// frames that the parsers return are in the Framer (see Framer.frames).
+
+// A FrameHeader is the 9 byte header of all HTTP/2 frames.
+//
+// See https://httpwg.org/specs/rfc7540.html#FrameHeader
+type FrameHeader struct {
+	valid bool // caller can access []byte fields in the Frame
+
+	// Type is the 1 byte frame type. There are ten standard frame
+	// types, but extension frame types may be written by WriteRawFrame
+	// and will be returned by ReadFrame (as UnknownFrame).
+	Type FrameType
+
+	// Flags are the 1 byte of 8 potential bit flags per frame.
+	// They are specific to the frame type.
+	Flags Flags
+
+	// Length is the length of the frame, not including the 9 byte header.
+	// The maximum size is one byte less than 16MB (uint24), but only
+	// frames up to 16KB are allowed without peer agreement.
+	Length uint32
+
+	// StreamID is which stream this frame is for. Certain frames
+	// are not stream-specific, in which case this field is 0.
+	StreamID uint32
+}
+
+// Header returns h. It exists so FrameHeaders can be embedded in other
+// specific frame types and implement the Frame interface.
+func (h FrameHeader) Header() FrameHeader { return h }
+
+// String returns the header as "[FrameHeader DATA flags=END_STREAM stream=1 len=3]".
+//
+// Allocates: the string is new memory of a.
+func (h FrameHeader) String(a mem.Allocator = context.allocator) string {
+	var buf bytes.Buffer
+	defer buf.Free()
+	buf.WriteString("[FrameHeader ")
+	h.writeDebug(&buf)
+	buf.WriteByte(']')
+	return strings.FromBytes(buf.Bytes(), a)
+}
+
+// writeUint writes v in the base 10 or 16, as Fprintf's %d and %x do.
+func writeUint(buf *bytes.Buffer, v uint64, base uint64) {
+	var digits [20]byte
+	i := len(digits)
+	for {
+		i--
+		digits[i] = "0123456789abcdef"[v%base]
+		v /= base
+		if v == 0 {
+			break
+		}
+	}
+	buf.Write(digits[i:])
+}
+
+func (h FrameHeader) writeDebug(buf *bytes.Buffer) {
+	if name, ok := frameTypeName(h.Type); ok {
+		buf.WriteString(name)
+	} else {
+		buf.WriteString("UNKNOWN_FRAME_TYPE_")
+		writeUint(buf, uint64(h.Type), 10)
+	}
+	if h.Flags != 0 {
+		buf.WriteString(" flags=")
+		set := 0
+		for i := 0; i < 8; i++ {
+			if h.Flags&(1<<uint(i)) == 0 {
+				continue
+			}
+			set++
+			if set > 1 {
+				buf.WriteByte('|')
+			}
+			name := flagName(h.Type, Flags(1<<uint(i)))
+			if name != "" {
+				buf.WriteString(name)
+			} else {
+				buf.WriteString("0x")
+				writeUint(buf, uint64(1)<<uint(i), 16)
+			}
+		}
+	}
+	if h.StreamID != 0 {
+		buf.WriteString(" stream=")
+		writeUint(buf, uint64(h.StreamID), 10)
+	}
+	buf.WriteString(" len=")
+	writeUint(buf, uint64(h.Length), 10)
+}
+
+func (h *FrameHeader) checkValid() {
+	if !h.valid {
+		panic("Frame accessor called on non-owned Frame")
+	}
+}
+
+func (h *FrameHeader) invalidate() { h.valid = false }
+
+// frame header bytes. Go's pool of buffers for ReadFrameHeader (fhBytes) is an
+// array of the function.
+
+// invalidHTTP1LookingFrameHeader is the header that the first 9 bytes of
+// "HTTP/1.1 " make.
+func invalidHTTP1LookingFrameHeader() FrameHeader {
+	return decodeFrameHeader([]byte{'H', 'T', 'T', 'P', '/', '1', '.', '1', ' '})
+}
+
+// ReadFrameHeader reads 9 bytes from r and returns a FrameHeader.
+// Most users should use Framer.ReadFrame instead.
+func ReadFrameHeader(r io.Reader) FrameHeader cant {
+	var buf [frameHeaderLen]byte
+	return try readFrameHeader(buf[:], r)
+}
+
+func readFrameHeader(buf []byte, r io.Reader) FrameHeader cant {
+	try io.ReadFull(r, buf[:frameHeaderLen])
+	return decodeFrameHeader(buf)
+}
+
+// decodeFrameHeader makes the header of the 9 bytes of buf.
+func decodeFrameHeader(buf []byte) FrameHeader {
+	return FrameHeader{
+		Length:   (uint32(buf[0])<<16 | uint32(buf[1])<<8 | uint32(buf[2])),
+		Type:     FrameType(buf[3]),
+		Flags:    Flags(buf[4]),
+		StreamID: binary.BigEndian.Uint32(buf[5:]) & (1<<31 - 1),
+		valid:    true,
+	}
+}
+
+// A Frame is the base interface implemented by all frame types.
+// Callers will generally type-assert the specific frame type:
+// *HeadersFrame, *SettingsFrame, *WindowUpdateFrame, etc.
+//
+// Frames are only valid until the next call to Framer.ReadFrame: a frame is
+// memory of the Framer, which reads the next one into it, and so are the bytes
+// and the strings that it gives out (the data of a DataFrame, the fields of a
+// MetaHeadersFrame, ...). Whoever keeps something copies it.
+type Frame interface {
+	Header() FrameHeader
+
+	// invalidate is called by Framer.ReadFrame to make this
+	// frame's buffers as being invalid, since the subsequent
+	// frame will reuse them.
+	invalidate()
+}
+
+// framerFrames are the frames that a Framer reads: one of each type, which it
+// reads into (Go makes a new frame for each one it reads, except with
+// SetReuseFrames, for the DataFrame).
+type framerFrames struct {
+	data           DataFrame
+	headers        HeadersFrame
+	priority       PriorityFrame
+	rstStream      RSTStreamFrame
+	settings       SettingsFrame
+	pushPromise    PushPromiseFrame
+	ping           PingFrame
+	goAway         GoAwayFrame
+	windowUpdate   WindowUpdateFrame
+	continuation   ContinuationFrame
+	priorityUpdate PriorityUpdateFrame
+	unknown        UnknownFrame
+	meta           MetaHeadersFrame
+}
+
+// A Framer reads and writes Frames. It owns its buffers, the frames that it
+// reads and the memory of the fields of a MetaHeadersFrame; Free gives them back.
+type Framer struct {
+	r         io.Reader
+	lastFrame Frame
+	errDetail string // owned: a block of alloc, or empty
+
+	// countError is a non-nil func that's called on a frame parse
+	// error with some unique error path token. It's initialized
+	// from Transport.CountError or Server.CountError. It is a function that
+	// lives as long as the Framer.
+	countError func(errToken string)
+
+	// lastHeaderStream is non-zero if the last frame was an
+	// unfinished HEADERS/CONTINUATION.
+	lastHeaderStream uint32
+	// lastFrameType holds the type of the last frame for verifying frame order.
+	lastFrameType FrameType
+
+	maxReadSize uint32
+	headerBuf   [frameHeaderLen]byte
+
+	// TODO: let getReadBuf be configurable, and use a less memory-pinning
+	// allocator in server.go to minimize memory pinned for many idle conns.
+	// Will probably also need to make frame invalidation have a hook too.
+	readBuf [dynamic]byte // cache for default getReadBuf
+
+	maxWriteSize uint32 // zero means unlimited; TODO: implement
+
+	w    io.Writer
+	wbuf [dynamic]byte
+
+	// AllowIllegalWrites permits the Framer's Write methods to
+	// write frames that do not conform to the HTTP/2 spec. This
+	// permits using the Framer to test other HTTP/2
+	// implementations' conformance to the spec.
+	// If false, the Write methods will prefer to return an error
+	// rather than comply.
+	AllowIllegalWrites bool
+
+	// AllowIllegalReads permits the Framer's ReadFrame method
+	// to return non-compliant frames or frame orders.
+	// This is for testing and permits using the Framer to test
+	// other HTTP/2 implementations' conformance to the spec.
+	// It is not compatible with ReadMetaHeaders.
+	AllowIllegalReads bool
+
+	// ReadMetaHeaders if non-nil causes ReadFrame to merge
+	// HEADERS and CONTINUATION frames together and return
+	// MetaHeadersFrame instead. The decoder is the caller's, who frees it
+	// after the Framer.
+	ReadMetaHeaders *hpack.Decoder
+
+	// MaxHeaderListSize is the http2 MAX_HEADER_LIST_SIZE.
+	// It's used only if ReadMetaHeaders is set; 0 means a sane default
+	// (currently 16MB)
+	// If the limit is hit, MetaHeadersFrame.Truncated is set true.
+	MaxHeaderListSize uint32
+
+	// MaxHeaderValueCount is the maximum permitted number of
+	// header values.
+	// It's used only if ReadMetaHeaders is set; 0 means no limit.
+	// If the limit is hit, MetaHeadersFrame.Truncated is set true.
+	MaxHeaderValueCount int
+
+	// TODO: track which type of frame & with which flags was sent
+	// last. Then return an error (unless AllowIllegalWrites) if
+	// we're in the middle of a header block and a
+	// non-Continuation or Continuation on a different stream is
+	// attempted to be written.
+
+	logReads, logWrites bool
+
+	debugFramer       *Framer // only use for logging written writes
+	debugFramerBuf    *bytes.Buffer
+	debugReadLoggerf  func(string, ...any)
+	debugWriteLoggerf func(string, ...any)
+
+	frames framerFrames // the frames that ReadFrame returns
+
+	// metaMem has the strings of the fields of a MetaHeadersFrame, which are
+	// views of it; it is emptied by the next ReadFrame. metaFields has the fields.
+	metaMem    *mem.Arena
+	metaFields [dynamic]hpack.HeaderField
+
+	alloc mem.Allocator
+}
+
+func (fr *Framer) maxHeaderListSize() uint32 {
+	if fr.MaxHeaderListSize == 0 {
+		return 16 << 20 // sane default, per docs
+	}
+	return fr.MaxHeaderListSize
+}
+
+func (fr *Framer) maxHeaderValueCount() int {
+	return fr.MaxHeaderValueCount
+}
+
+func (f *Framer) startWrite(ftype FrameType, flags Flags, streamID uint32) {
+	// Write the FrameHeader.
+	f.wbuf = f.wbuf[:0]
+	f.wbuf = append(f.wbuf,
+		0, // 3 bytes of length, filled in endWrite
+		0,
+		0,
+		byte(ftype),
+		byte(flags),
+		byte(streamID>>24),
+		byte(streamID>>16),
+		byte(streamID>>8),
+		byte(streamID))
+}
+
+func (f *Framer) endWrite() cant FrameTooLarge, ShortWrite {
+	// Now that we know the final size, fill in the FrameHeader in
+	// the space previously reserved for it.
+	length := len(f.wbuf) - frameHeaderLen
+	if length >= (1 << 24) {
+		fail FrameTooLarge("http2: frame too large", length: length)
+	}
+	f.wbuf[0] = byte(length >> 16)
+	f.wbuf[1] = byte(length >> 8)
+	f.wbuf[2] = byte(length)
+	if f.logWrites {
+		f.logWrite()
+	}
+
+	n := try f.w.Write(f.wbuf[:])
+	if n != len(f.wbuf) {
+		fail ShortWrite("short write", written: n, length: len(f.wbuf))
+	}
+}
+
+func (f *Framer) logWrite() {
+	if f.debugFramer == nil {
+		f.debugFramerBuf = new(bytes.Buffer, f.alloc)
+		f.debugFramer = NewFramer(nil, f.debugFramerBuf, f.alloc)
+		f.debugFramer.logReads = false // we log it ourselves, saying "wrote" below
+		// Let us read anything, even if we accidentally wrote it
+		// in the wrong order:
+		f.debugFramer.AllowIllegalReads = true
+	}
+	f.debugFramerBuf.Write(f.wbuf[:])
+	fr, err := f.debugFramer.ReadFrame()
+	if err != nil {
+		f.debugWriteLoggerf("http2: Framer %p: failed to decode just-written frame", f)
+		return
+	}
+	s := summarizeFrame(fr, f.alloc)
+	f.debugWriteLoggerf("http2: Framer %p: wrote %v", f, s)
+	strings.Free(s, f.alloc)
+}
+
+func (f *Framer) writeByte(v byte)     { f.wbuf = append(f.wbuf, v) }
+func (f *Framer) writeBytes(v []byte)  { f.wbuf = append(f.wbuf, v...) }
+func (f *Framer) writeUint16(v uint16) { f.wbuf = append(f.wbuf, byte(v>>8), byte(v)) }
+func (f *Framer) writeUint32(v uint32) {
+	f.wbuf = append(f.wbuf, byte(v>>24), byte(v>>16), byte(v>>8), byte(v))
+}
+
+const (
+	minMaxFrameSize = 1 << 14
+	maxFrameSize    = 1<<24 - 1
+)
+
+// SetReuseFrames allows the Framer to reuse Frames.
+// If called on a Framer, Frames returned by calls to ReadFrame are only
+// valid until the next call to ReadFrame. Here that is always so: the Framer
+// has one frame of each type, and SetReuseFrames does nothing.
+func (fr *Framer) SetReuseFrames() {}
+
+// noCountError is the countError of a Framer that was not given one.
+func noCountError(string) {}
+
+// NewFramer returns a Framer that writes frames to w and reads them from r.
+//
+// Allocates: the Framer and its buffers are blocks of a, which Free gives back.
+func NewFramer(w io.Writer, r io.Reader, a mem.Allocator = context.allocator) *Framer {
+	fr := new(Framer, a)
+	fr.alloc = a
+	fr.w = w
+	fr.r = r
+	fr.countError = noCountError
+	fr.logReads = logFrameReads
+	fr.logWrites = logFrameWrites
+	fr.debugReadLoggerf = log.Printf
+	fr.debugWriteLoggerf = log.Printf
+	fr.readBuf = make([dynamic]byte, 0, 0, a)
+	fr.wbuf = make([dynamic]byte, 0, 0, a)
+	fr.metaFields = make([dynamic]hpack.HeaderField, 0, 0, a)
+	fr.SetMaxReadFrameSize(maxFrameSize)
+	return fr
+}
+
+// Free gives back everything that the Framer holds: its buffers, the frames'
+// memory, the debug Framer and the Framer itself. Nothing that came from it
+// is good afterwards. The reader, the writer and ReadMetaHeaders are the caller's.
+// Go has no such method.
+func (fr *Framer) Free() {
+	a := fr.alloc
+	free(fr.readBuf)
+	free(fr.wbuf)
+	free(fr.metaFields)
+	if fr.metaMem != nil {
+		fr.metaMem.Destroy()
+	}
+	strings.Free(fr.errDetail, a)
+	if fr.debugFramer != nil {
+		fr.debugFramer.Free()
+		fr.debugFramerBuf.Free()
+		free(fr.debugFramerBuf, a)
+	}
+	free(fr, a)
+}
+
+// SetMaxReadFrameSize sets the maximum size of a frame
+// that will be read by a subsequent call to ReadFrame.
+// It is the caller's responsibility to advertise this
+// limit with a SETTINGS frame.
+func (fr *Framer) SetMaxReadFrameSize(v uint32) {
+	if v > maxFrameSize {
+		v = maxFrameSize
+	}
+	fr.maxReadSize = v
+}
+
+// ErrorDetail returns a more detailed error of the last error
+// returned by Framer.ReadFrame: for instance, if ReadFrame
+// returns a StreamError with code PROTOCOL_ERROR, ErrorDetail
+// will say exactly what was invalid. ErrorDetail is not guaranteed
+// to return a non-empty value and like the rest of the http2 package,
+// its return value is not protected by an API compatibility promise.
+// ErrorDetail is reset after the next call to ReadFrame. It is the text of Go's
+// error, a view that is good until then.
+func (fr *Framer) ErrorDetail() string {
+	return fr.errDetail
+}
+
+// setErrDetail keeps a copy of the text of detail.
+func (fr *Framer) setErrDetail(detail string) {
+	strings.Free(fr.errDetail, fr.alloc)
+	if detail == "" {
+		fr.errDetail = ""
+		return
+	}
+	fr.errDetail = strings.Clone(detail, fr.alloc)
+}
+
+// noteDetail keeps the reason of a connection error that a parser or the check of
+// the order made, where Go's connError and (*Framer).connError stash it:
+// Framer.ErrorDetail has it. err is lent.
+func (fr *Framer) noteDetail(err error) {
+	if reason, ok := err.String("reason"); ok {
+		fr.setErrDetail(reason)
+	}
+}
+
+// Go's ErrFrameTooLarge, "http2: frame too large", is returned from Framer.ReadFrame
+// when the peer sends a frame that is larger than declared with SetMaxReadFrameSize:
+// it is the tag FrameTooLarge of Framer.ReadFrameHeader (and of Framer.endWrite, for
+// a frame that cannot be written). IsFrameTooLarge asks for either.
+
+// IsFrameTooLarge reports whether err is Go's ErrFrameTooLarge.
+func IsFrameTooLarge(err error) bool {
+	return err != nil && err.Tag.Name == "FrameTooLarge"
+}
+
+// terminalReadFrameError reports whether err is an unrecoverable
+// error from ReadFrame and no other frames should be read.
+func terminalReadFrameError(err error) bool {
+	if _, _, _, ok := IsStreamError(err); ok {
+		return false
+	}
+	return err != nil
+}
+
+// ReadFrameHeader reads the header of the next frame.
+// It reads the 9-byte fixed frame header, and does not read any portion of the
+// frame payload. The caller is responsible for consuming the payload, either
+// with ReadFrameForHeader or directly from the Framer's io.Reader.
+//
+// If the frame is larger than previously set with SetMaxReadFrameSize, it
+// fails with the tag FrameTooLarge (Go's ErrFrameTooLarge) and, where Go
+// returns the frame header beside the error, the metadata streamID, length and
+// type of that header; the same for a frame out of order (ConnectionError). If
+// the streamID is non-zero, it indicates the stream responsible for the error. The
+// metadata looksHTTP1 is true when the header is the one that the bytes "HTTP/1.1 "
+// make (Go says so in the text of its error).
+func (fr *Framer) ReadFrameHeader() FrameHeader cant FrameTooLarge {
+	fr.setErrDetail("")
+	fh := try readFrameHeader(fr.headerBuf[:], fr.r)
+	if fh.Length > fr.maxReadSize {
+		fail FrameTooLarge("http2: frame too large",
+			streamID: int64(fh.StreamID), length: int64(fh.Length), frameType: int64(fh.Type),
+			looksHTTP1: fh == invalidHTTP1LookingFrameHeader())
+	}
+	err := fr.checkFrameOrder(fh)
+	if err != nil {
+		fr.noteDetail(err)
+	}
+	fail err
+	return fh
+}
+
+// ReadFrameForHeader reads the payload for the frame with the given FrameHeader.
+//
+// It behaves identically to ReadFrame, other than not checking the maximum
+// frame size.
+func (fr *Framer) ReadFrameForHeader(fh FrameHeader) Frame cant {
+	return try fr.readFrameForHeader(fh, true)
+}
+
+// readFrameBody reads the payload of the frame of fh into the buffer of the
+// Framer, and returns it. A frame whose length is large is read piece by piece,
+// so that a peer that sends the header of a large frame and nothing else makes
+// no large buffer (Go takes one of the length of the frame: getReadBuf).
+func (fr *Framer) readFrameBody(fh FrameHeader) []byte cant {
+	n := int(fh.Length)
+	fr.readBuf = fr.readBuf[:0]
+	const piece = 64 << 10
+	for len(fr.readBuf) < n {
+		have := len(fr.readBuf)
+		step := min(n-have, piece)
+		fr.readBuf = slices.Grow(fr.readBuf, step)
+		fr.readBuf = fr.readBuf[:have+step]
+		try io.ReadFull(fr.r, fr.readBuf[have:have+step])
+	}
+	return fr.readBuf[:n]
+}
+
+// readFrameForHeader is ReadFrameForHeader. A frame that is read by itself starts
+// with the memory of the fields of the one before empty (first); the CONTINUATION
+// frames of a header block do not.
+func (fr *Framer) readFrameForHeader(fh FrameHeader, first bool) Frame cant {
+	if fr.lastFrame != nil {
+		fr.lastFrame.invalidate()
+	}
+	if first && fr.metaMem != nil {
+		fr.metaMem.Reset()
+		fr.metaFields = fr.metaFields[:0]
+	}
+	payload := try fr.readFrameBody(fh)
+	f, err := fr.parseFrame(fh, payload)
+	if err != nil {
+		fr.noteDetail(err)
+	}
+	fail err
+	fr.lastFrame = f
+	if fr.logReads {
+		s := summarizeFrame(f, fr.alloc)
+		fr.debugReadLoggerf("http2: Framer %p: read %v", fr, s)
+		strings.Free(s, fr.alloc)
+	}
+	if fh.Type == FrameHeaders && fr.ReadMetaHeaders != nil {
+		return try fr.readMetaFrame(f.(*HeadersFrame))
+	}
+	return f
+}
+
+// ReadFrame reads a single frame. The returned Frame is only valid
+// until the next call to ReadFrame or ReadFrameBodyForHeader.
+//
+// If the frame is larger than previously set with SetMaxReadFrameSize, it fails
+// with the tag FrameTooLarge. Other errors may be of the tags ConnectionError
+// and StreamError (IsConnectionError, IsStreamError), or anything else from the
+// underlying reader.
+//
+// Where Go returns an error and a non-nil Frame, the error has the metadata
+// streamID, the stream of the frame, which indicates the stream responsible for the
+// error.
+func (fr *Framer) ReadFrame() Frame cant {
+	fh := try fr.ReadFrameHeader()
+	return try fr.readFrameForHeader(fh, true)
+}
+
+// checkFrameOrder reports an error if f is an invalid frame to return
+// next from ReadFrame. Mostly it checks whether HEADERS and
+// CONTINUATION frames are contiguous.
+func (fr *Framer) checkFrameOrder(fh FrameHeader) cant ConnectionError {
+	lastType := fr.lastFrameType
+	fr.lastFrameType = fh.Type
+	if fr.AllowIllegalReads {
+		return
+	}
+
+	// The reasons are made in memory of the Framer, which the error copies.
+	a := fr.alloc
+	if fr.lastHeaderStream != 0 {
+		if fh.Type != FrameContinuation {
+			reason := fmt.SprintfIn(a, "got %s for stream %d; expected CONTINUATION following %s for stream %d",
+				fh.Type, fh.StreamID,
+				lastType, fr.lastHeaderStream)
+			defer strings.Free(reason, a)
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: reason,
+				streamID: int64(fh.StreamID), length: int64(fh.Length), frameType: int64(fh.Type))
+		}
+		if fh.StreamID != fr.lastHeaderStream {
+			reason := fmt.SprintfIn(a, "got CONTINUATION for stream %d; expected stream %d",
+				fh.StreamID, fr.lastHeaderStream)
+			defer strings.Free(reason, a)
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: reason,
+				streamID: int64(fh.StreamID), length: int64(fh.Length), frameType: int64(fh.Type))
+		}
+	} else if fh.Type == FrameContinuation {
+		reason := fmt.SprintfIn(a, "unexpected CONTINUATION for stream %d", fh.StreamID)
+		defer strings.Free(reason, a)
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: reason,
+			streamID: int64(fh.StreamID), length: int64(fh.Length), frameType: int64(fh.Type))
+	}
+
+	switch fh.Type {
+	case FrameHeaders, FrameContinuation:
+		if fh.Flags.Has(FlagHeadersEndHeaders) {
+			fr.lastHeaderStream = 0
+		} else {
+			fr.lastHeaderStream = fh.StreamID
+		}
+	}
+}
+
+// parseFrame parses the payload of a frame, whose length is fh.Length, into the
+// frame of its type that the Framer has. It is Go's typeFrameParser(fh.Type) called.
+// The frames that it returns are views of payload and of the Framer.
+func (fr *Framer) parseFrame(fh FrameHeader, payload []byte) Frame cant {
+	switch fh.Type {
+	case FrameData:
+		return try fr.parseDataFrame(fh, payload)
+	case FrameHeaders:
+		return try fr.parseHeadersFrame(fh, payload)
+	case FramePriority:
+		return try fr.parsePriorityFrame(fh, payload)
+	case FrameRSTStream:
+		return try fr.parseRSTStreamFrame(fh, payload)
+	case FrameSettings:
+		return try fr.parseSettingsFrame(fh, payload)
+	case FramePushPromise:
+		return try fr.parsePushPromise(fh, payload)
+	case FramePing:
+		return try fr.parsePingFrame(fh, payload)
+	case FrameGoAway:
+		return try fr.parseGoAwayFrame(fh, payload)
+	case FrameWindowUpdate:
+		return try fr.parseWindowUpdateFrame(fh, payload)
+	case FrameContinuation:
+		return try fr.parseContinuationFrame(fh, payload)
+	case FramePriorityUpdate:
+		return try fr.parsePriorityUpdateFrame(fh, payload)
+	}
+	return fr.parseUnknownFrame(fh, payload)
+}
+
+// A DataFrame conveys arbitrary, variable-length sequences of octets
+// associated with a stream.
+// See https://httpwg.org/specs/rfc7540.html#rfc.section.6.1
+type DataFrame struct {
+	FrameHeader
+	data []byte
+}
+
+func (f *DataFrame) StreamEnded() bool {
+	return f.FrameHeader.Flags.Has(FlagDataEndStream)
+}
+
+// Data returns the frame's data octets, not including any padding
+// size byte or padding suffix bytes.
+// The caller must not retain the returned memory past the next
+// call to ReadFrame.
+func (f *DataFrame) Data() []byte {
+	f.checkValid()
+	return f.data
+}
+
+func (fr *Framer) parseDataFrame(fh FrameHeader, payload []byte) Frame cant ConnectionError {
+	if fh.StreamID == 0 {
+		// DATA frames MUST be associated with a stream. If a
+		// DATA frame is received whose stream identifier
+		// field is 0x0, the recipient MUST respond with a
+		// connection error (Section 5.4.1) of type
+		// PROTOCOL_ERROR.
+		fr.countError("frame_data_stream_0")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: "DATA frame with stream ID 0")
+	}
+	f := &fr.frames.data
+	*f = DataFrame{}
+	f.FrameHeader = fh
+
+	var padSize byte
+	if fh.Flags.Has(FlagDataPadded) {
+		var err error
+		payload, padSize, err = readByte(payload)
+		if err != nil {
+			fr.countError("frame_data_pad_byte_short")
+			fail err
+		}
+	}
+	if int(padSize) > len(payload) {
+		// If the length of the padding is greater than the
+		// length of the frame payload, the recipient MUST
+		// treat this as a connection error.
+		// Filed: https://github.com/http2/http2-spec/issues/610
+		fr.countError("frame_data_pad_too_big")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: "pad size larger than data payload")
+	}
+	f.data = payload[:len(payload)-int(padSize)]
+	return f
+}
+
+// Go's errStreamID ("invalid stream ID"), errDepStreamID ("invalid dependent
+// stream ID"), errPadLength ("pad length too large") and errPadBytes
+// ("padding bytes must all be zeros unless AllowIllegalWrites is enabled") are the
+// tags StreamID, DepStreamID, PadLength and PadBytes of the functions that write
+// the frames: Framer.startWriteDataPadded, WriteHeaders, WritePriority,
+// WritePriorityUpdate, WriteRSTStream, WriteContinuation and WritePushPromise.
+
+// allZero reports whether every byte of pad is zero. (Go's loop over pad; a padding is
+// 255 bytes at most.)
+func allZero(pad []byte) bool {
+	if simd.Enabled() && len(pad) >= 16 {
+		return allZero16(pad)
+	}
+	for _, b := range pad {
+		if b != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func validStreamIDOrZero(streamID uint32) bool {
+	return streamID&(1<<31) == 0
+}
+
+func validStreamID(streamID uint32) bool {
+	return streamID != 0 && streamID&(1<<31) == 0
+}
+
+// WriteData writes a DATA frame.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility not to violate the maximum frame size
+// and to not call other Write methods concurrently.
+func (f *Framer) WriteData(streamID uint32, endStream bool, data []byte) cant {
+	try f.WriteDataPadded(streamID, endStream, data, nil)
+}
+
+// WriteDataPadded writes a DATA frame with optional padding.
+//
+// If pad is nil, the padding bit is not sent.
+// The length of pad must not exceed 255 bytes.
+// The bytes of pad must all be zero, unless f.AllowIllegalWrites is set.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility not to violate the maximum frame size
+// and to not call other Write methods concurrently.
+func (f *Framer) WriteDataPadded(streamID uint32, endStream bool, data, pad []byte) cant {
+	try f.startWriteDataPadded(streamID, endStream, data, pad)
+	try f.endWrite()
+}
+
+// startWriteDataPadded is WriteDataPadded, but only writes the frame to the Framer's internal buffer.
+// The caller should call endWrite to flush the frame to the underlying writer.
+func (f *Framer) startWriteDataPadded(streamID uint32, endStream bool, data, pad []byte) cant StreamID, PadLength, PadBytes {
+	if !validStreamID(streamID) && !f.AllowIllegalWrites {
+		fail StreamID("invalid stream ID", streamID: int64(streamID))
+	}
+	if len(pad) > 0 {
+		if len(pad) > 255 {
+			fail PadLength("pad length too large", length: len(pad))
+		}
+		if !f.AllowIllegalWrites {
+			if !allZero(pad) {
+				// "Padding octets MUST be set to zero when sending."
+				fail PadBytes("padding bytes must all be zeros unless AllowIllegalWrites is enabled")
+			}
+		}
+	}
+	var flags Flags
+	if endStream {
+		flags |= FlagDataEndStream
+	}
+	if pad != nil {
+		flags |= FlagDataPadded
+	}
+	f.startWrite(FrameData, flags, streamID)
+	if pad != nil {
+		f.wbuf = append(f.wbuf, byte(len(pad)))
+	}
+	f.wbuf = append(f.wbuf, data...)
+	f.wbuf = append(f.wbuf, pad...)
+}
+
+// A SettingsFrame conveys configuration parameters that affect how
+// endpoints communicate, such as preferences and constraints on peer
+// behavior.
+//
+// See https://httpwg.org/specs/rfc7540.html#SETTINGS
+type SettingsFrame struct {
+	FrameHeader
+	p []byte
+}
+
+func (fr *Framer) parseSettingsFrame(fh FrameHeader, p []byte) Frame cant ConnectionError {
+	if fh.Flags.Has(FlagSettingsAck) && fh.Length > 0 {
+		// When this (ACK 0x1) bit is set, the payload of the
+		// SETTINGS frame MUST be empty. Receipt of a
+		// SETTINGS frame with the ACK flag set and a length
+		// field value other than 0 MUST be treated as a
+		// connection error (Section 5.4.1) of type
+		// FRAME_SIZE_ERROR.
+		fr.countError("frame_settings_ack_with_length")
+		fail ConnectionError("connection error", code: int64(ErrCodeFrameSize))
+	}
+	if fh.StreamID != 0 {
+		// SETTINGS frames always apply to a connection,
+		// never a single stream. The stream identifier for a
+		// SETTINGS frame MUST be zero (0x0).  If an endpoint
+		// receives a SETTINGS frame whose stream identifier
+		// field is anything other than 0x0, the endpoint MUST
+		// respond with a connection error (Section 5.4.1) of
+		// type PROTOCOL_ERROR.
+		fr.countError("frame_settings_has_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	if len(p)%6 != 0 {
+		fr.countError("frame_settings_mod_6")
+		// Expecting even number of 6 byte settings.
+		fail ConnectionError("connection error", code: int64(ErrCodeFrameSize))
+	}
+	f := &fr.frames.settings
+	*f = SettingsFrame{FrameHeader: fh, p: p}
+	if v, ok := f.Value(SettingInitialWindowSize); ok && v > (1<<31)-1 {
+		fr.countError("frame_settings_window_size_too_big")
+		// Values above the maximum flow control window size of 2^31 - 1 MUST
+		// be treated as a connection error (Section 5.4.1) of type
+		// FLOW_CONTROL_ERROR.
+		fail ConnectionError("connection error", code: int64(ErrCodeFlowControl))
+	}
+	return f
+}
+
+func (f *SettingsFrame) IsAck() bool {
+	return f.FrameHeader.Flags.Has(FlagSettingsAck)
+}
+
+func (f *SettingsFrame) Value(id SettingID) (v uint32, ok bool) {
+	f.checkValid()
+	for i := 0; i < f.NumSettings(); i++ {
+		if s := f.Setting(i); s.ID == id {
+			return s.Val, true
+		}
+	}
+	return 0, false
+}
+
+// Setting returns the setting from the frame at the given 0-based index.
+// The index must be >= 0 and less than f.NumSettings().
+func (f *SettingsFrame) Setting(i int) Setting {
+	buf := f.p
+	return Setting{
+		ID:  SettingID(binary.BigEndian.Uint16(buf[i*6 : i*6+2])),
+		Val: binary.BigEndian.Uint32(buf[i*6+2 : i*6+6]),
+	}
+}
+
+func (f *SettingsFrame) NumSettings() int { return len(f.p) / 6 }
+
+// HasDuplicates reports whether f contains any duplicate setting IDs.
+func (f *SettingsFrame) HasDuplicates() bool {
+	num := f.NumSettings()
+	if num == 0 {
+		return false
+	}
+	// If it's small enough (the common case), just do the n^2
+	// thing and avoid a map allocation.
+	if num < 10 {
+		for i := range num {
+			idi := f.Setting(i).ID
+			for j := i + 1; j < num; j++ {
+				idj := f.Setting(j).ID
+				if idi == idj {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	// The frame has at most 2730 settings (a frame of 16 KB), and 65536 ids
+	// are possible: a bit for each, in memory of the function.
+	var seen [1 << 16 / 64]uint64
+	for i := range num {
+		id := f.Setting(i).ID
+		if seen[id>>6]&(1<<(id&63)) != 0 {
+			return true
+		}
+		seen[id>>6] |= 1 << (id & 63)
+	}
+	return false
+}
+
+// ForeachSetting runs fn for each setting.
+// It stops and returns the first error.
+func (f *SettingsFrame) ForeachSetting(fn func(Setting) cant) cant {
+	f.checkValid()
+	for i := 0; i < f.NumSettings(); i++ {
+		try fn(f.Setting(i))
+	}
+}
+
+// WriteSettings writes a SETTINGS frame with zero or more settings
+// specified and the ACK bit not set.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility to not call other Write methods concurrently.
+func (f *Framer) WriteSettings(settings ...Setting) cant {
+	f.startWrite(FrameSettings, 0, 0)
+	for _, s := range settings {
+		f.writeUint16(uint16(s.ID))
+		f.writeUint32(s.Val)
+	}
+	try f.endWrite()
+}
+
+// WriteSettingsAck writes an empty SETTINGS frame with the ACK bit set.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility to not call other Write methods concurrently.
+func (f *Framer) WriteSettingsAck() cant {
+	f.startWrite(FrameSettings, FlagSettingsAck, 0)
+	try f.endWrite()
+}
+
+// A PingFrame is a mechanism for measuring a minimal round trip time
+// from the sender, as well as determining whether an idle connection
+// is still functional.
+// See https://httpwg.org/specs/rfc7540.html#rfc.section.6.7
+type PingFrame struct {
+	FrameHeader
+	Data [8]byte
+}
+
+func (f *PingFrame) IsAck() bool { return f.Flags.Has(FlagPingAck) }
+
+func (fr *Framer) parsePingFrame(fh FrameHeader, payload []byte) Frame cant ConnectionError {
+	if len(payload) != 8 {
+		fr.countError("frame_ping_length")
+		fail ConnectionError("connection error", code: int64(ErrCodeFrameSize))
+	}
+	if fh.StreamID != 0 {
+		fr.countError("frame_ping_has_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	f := &fr.frames.ping
+	*f = PingFrame{FrameHeader: fh}
+	copy(f.Data[:], payload)
+	return f
+}
+
+func (f *Framer) WritePing(ack bool, data [8]byte) cant {
+	var flags Flags
+	if ack {
+		flags = FlagPingAck
+	}
+	f.startWrite(FramePing, flags, 0)
+	f.writeBytes(data[:])
+	try f.endWrite()
+}
+
+// A GoAwayFrame informs the remote peer to stop creating streams on this connection.
+// See https://httpwg.org/specs/rfc7540.html#rfc.section.6.8
+type GoAwayFrame struct {
+	FrameHeader
+	LastStreamID uint32
+	ErrCode      ErrCode
+	debugData    []byte
+}
+
+// DebugData returns any debug data in the GOAWAY frame. Its contents
+// are not defined.
+// The caller must not retain the returned memory past the next
+// call to ReadFrame.
+func (f *GoAwayFrame) DebugData() []byte {
+	f.checkValid()
+	return f.debugData
+}
+
+func (fr *Framer) parseGoAwayFrame(fh FrameHeader, p []byte) Frame cant ConnectionError {
+	if fh.StreamID != 0 {
+		fr.countError("frame_goaway_has_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	if len(p) < 8 {
+		fr.countError("frame_goaway_short")
+		fail ConnectionError("connection error", code: int64(ErrCodeFrameSize))
+	}
+	f := &fr.frames.goAway
+	*f = GoAwayFrame{
+		FrameHeader:  fh,
+		LastStreamID: binary.BigEndian.Uint32(p[:4]) & (1<<31 - 1),
+		ErrCode:      ErrCode(binary.BigEndian.Uint32(p[4:8])),
+		debugData:    p[8:],
+	}
+	return f
+}
+
+func (f *Framer) WriteGoAway(maxStreamID uint32, code ErrCode, debugData []byte) cant {
+	f.startWrite(FrameGoAway, 0, 0)
+	f.writeUint32(maxStreamID & (1<<31 - 1))
+	f.writeUint32(uint32(code))
+	f.writeBytes(debugData)
+	try f.endWrite()
+}
+
+// An UnknownFrame is the frame type returned when the frame type is unknown
+// or no specific frame type parser exists.
+type UnknownFrame struct {
+	FrameHeader
+	p []byte
+}
+
+// Payload returns the frame's payload (after the header).  It is not
+// valid to call this method after a subsequent call to
+// Framer.ReadFrame, nor is it valid to retain the returned slice.
+// The memory is owned by the Framer and is invalidated when the next
+// frame is read.
+func (f *UnknownFrame) Payload() []byte {
+	f.checkValid()
+	return f.p
+}
+
+func (fr *Framer) parseUnknownFrame(fh FrameHeader, p []byte) Frame {
+	f := &fr.frames.unknown
+	*f = UnknownFrame{fh, p}
+	return f
+}
+
+// A WindowUpdateFrame is used to implement flow control.
+// See https://httpwg.org/specs/rfc7540.html#rfc.section.6.9
+type WindowUpdateFrame struct {
+	FrameHeader
+	Increment uint32 // never read with high bit set
+}
+
+func (fr *Framer) parseWindowUpdateFrame(fh FrameHeader, p []byte) Frame cant ConnectionError, StreamError {
+	if len(p) != 4 {
+		fr.countError("frame_windowupdate_bad_len")
+		fail ConnectionError("connection error", code: int64(ErrCodeFrameSize))
+	}
+	inc := binary.BigEndian.Uint32(p[:4]) & 0x7fffffff // mask off high reserved bit
+	if inc == 0 {
+		// A receiver MUST treat the receipt of a
+		// WINDOW_UPDATE frame with an flow control window
+		// increment of 0 as a stream error (Section 5.4.2) of
+		// type PROTOCOL_ERROR; errors on the connection flow
+		// control window MUST be treated as a connection
+		// error (Section 5.4.1).
+		if fh.StreamID == 0 {
+			fr.countError("frame_windowupdate_zero_inc_conn")
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+		}
+		fr.countError("frame_windowupdate_zero_inc_stream")
+		fail StreamError("stream error", streamID: int64(fh.StreamID), code: int64(ErrCodeProtocol), cause: "")
+	}
+	f := &fr.frames.windowUpdate
+	*f = WindowUpdateFrame{
+		FrameHeader: fh,
+		Increment:   inc,
+	}
+	return f
+}
+
+// WriteWindowUpdate writes a WINDOW_UPDATE frame.
+// The increment value must be between 1 and 2,147,483,647, inclusive.
+// If the Stream ID is zero, the window update applies to the
+// connection as a whole.
+func (f *Framer) WriteWindowUpdate(streamID, incr uint32) cant IllegalWindowIncrement {
+	// "The legal range for the increment to the flow control window is 1 to 2^31-1 (2,147,483,647) octets."
+	if (incr < 1 || incr > 2147483647) && !f.AllowIllegalWrites {
+		fail IllegalWindowIncrement("illegal window increment value", increment: int64(incr))
+	}
+	f.startWrite(FrameWindowUpdate, 0, streamID)
+	f.writeUint32(incr)
+	try f.endWrite()
+}
+
+// A HeadersFrame is used to open a stream and additionally carries a
+// header block fragment.
+type HeadersFrame struct {
+	FrameHeader
+
+	// Priority is set if FlagHeadersPriority is set in the FrameHeader.
+	Priority PriorityParam
+
+	headerFragBuf []byte // not owned
+}
+
+func (f *HeadersFrame) HeaderBlockFragment() []byte {
+	f.checkValid()
+	return f.headerFragBuf
+}
+
+func (f *HeadersFrame) HeadersEnded() bool {
+	return f.FrameHeader.Flags.Has(FlagHeadersEndHeaders)
+}
+
+func (f *HeadersFrame) StreamEnded() bool {
+	return f.FrameHeader.Flags.Has(FlagHeadersEndStream)
+}
+
+func (f *HeadersFrame) HasPriority() bool {
+	return f.FrameHeader.Flags.Has(FlagHeadersPriority)
+}
+
+func (fr *Framer) parseHeadersFrame(fh FrameHeader, p []byte) Frame cant ConnectionError, StreamError {
+	hf := &fr.frames.headers
+	*hf = HeadersFrame{
+		FrameHeader: fh,
+	}
+	if fh.StreamID == 0 {
+		// HEADERS frames MUST be associated with a stream. If a HEADERS frame
+		// is received whose stream identifier field is 0x0, the recipient MUST
+		// respond with a connection error (Section 5.4.1) of type
+		// PROTOCOL_ERROR.
+		fr.countError("frame_headers_zero_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: "HEADERS frame with stream ID 0")
+	}
+	var padLength uint8
+	var err error
+	if fh.Flags.Has(FlagHeadersPadded) {
+		if p, padLength, err = readByte(p); err != nil {
+			fr.countError("frame_headers_pad_short")
+			fail err
+		}
+	}
+	if fh.Flags.Has(FlagHeadersPriority) {
+		var v uint32
+		p, v, err = readUint32(p)
+		if err != nil {
+			fr.countError("frame_headers_prio_short")
+			fail err
+		}
+		hf.Priority.StreamDep = v & 0x7fffffff
+		hf.Priority.Exclusive = (v != hf.Priority.StreamDep) // high bit was set
+		p, hf.Priority.Weight, err = readByte(p)
+		if err != nil {
+			fr.countError("frame_headers_prio_weight_short")
+			fail err
+		}
+	}
+	if len(p)-int(padLength) < 0 {
+		fr.countError("frame_headers_pad_too_big")
+		fail StreamError("stream error", streamID: int64(fh.StreamID), code: int64(ErrCodeProtocol), cause: "")
+	}
+	hf.headerFragBuf = p[:len(p)-int(padLength)]
+	return hf
+}
+
+// HeadersFrameParam are the parameters for writing a HEADERS frame.
+type HeadersFrameParam struct {
+	// StreamID is the required Stream ID to initiate.
+	StreamID uint32
+	// BlockFragment is part (or all) of a Header Block.
+	BlockFragment []byte
+
+	// EndStream indicates that the header block is the last that
+	// the endpoint will send for the identified stream. Setting
+	// this flag causes the stream to enter one of "half closed"
+	// states.
+	EndStream bool
+
+	// EndHeaders indicates that this frame contains an entire
+	// header block and is not followed by any
+	// CONTINUATION frames.
+	EndHeaders bool
+
+	// PadLength is the optional number of bytes of zeros to add
+	// to this frame.
+	PadLength uint8
+
+	// Priority, if non-zero, includes stream priority information
+	// in the HEADER frame.
+	Priority PriorityParam
+}
+
+// WriteHeaders writes a single HEADERS frame.
+//
+// This is a low-level header writing method. Encoding headers and
+// splitting them into any necessary CONTINUATION frames is handled
+// elsewhere.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility to not call other Write methods concurrently.
+func (f *Framer) WriteHeaders(p HeadersFrameParam) cant StreamID, DepStreamID {
+	if !validStreamID(p.StreamID) && !f.AllowIllegalWrites {
+		fail StreamID("invalid stream ID", streamID: int64(p.StreamID))
+	}
+	var flags Flags
+	if p.PadLength != 0 {
+		flags |= FlagHeadersPadded
+	}
+	if p.EndStream {
+		flags |= FlagHeadersEndStream
+	}
+	if p.EndHeaders {
+		flags |= FlagHeadersEndHeaders
+	}
+	if !p.Priority.IsZero() {
+		flags |= FlagHeadersPriority
+	}
+	f.startWrite(FrameHeaders, flags, p.StreamID)
+	if p.PadLength != 0 {
+		f.writeByte(p.PadLength)
+	}
+	if !p.Priority.IsZero() {
+		v := p.Priority.StreamDep
+		if !validStreamIDOrZero(v) && !f.AllowIllegalWrites {
+			fail DepStreamID("invalid dependent stream ID", streamID: int64(v))
+		}
+		if p.Priority.Exclusive {
+			v |= 1 << 31
+		}
+		f.writeUint32(v)
+		f.writeByte(p.Priority.Weight)
+	}
+	f.wbuf = append(f.wbuf, p.BlockFragment...)
+	f.wbuf = append(f.wbuf, padZeros[:p.PadLength]...)
+	try f.endWrite()
+}
+
+// A PriorityFrame specifies the sender-advised priority of a stream.
+// See https://httpwg.org/specs/rfc7540.html#rfc.section.6.3
+type PriorityFrame struct {
+	FrameHeader
+	PriorityParam
+}
+
+// defaultRFC9218Priority determines what priority we should use as the default
+// value.
+//
+// According to RFC 9218, by default, streams should be given an urgency of 3
+// and should be non-incremental. However, making streams non-incremental by
+// default would be a huge change to our historical behavior where we would
+// round-robin writes across streams. When streams are non-incremental, we
+// would process streams of the same urgency one-by-one to completion instead.
+//
+// To avoid such a sudden change which might break some HTTP/2 users, this
+// function allows the caller to specify whether they can actually use the
+// default value as specified in RFC 9218. If not, this function will return a
+// priority value where streams are incremental by default instead: effectively
+// a round-robin between stream of the same urgency.
+//
+// As an example, a server might not be able to use the RFC 9218 default value
+// when it's not sure that the client it is serving is aware of RFC 9218.
+func defaultRFC9218Priority(canUseDefault bool) PriorityParam {
+	if canUseDefault {
+		return PriorityParam{
+			urgency:     3,
+			incremental: 0,
+		}
+	}
+	return PriorityParam{
+		urgency:     3,
+		incremental: 1,
+	}
+}
+
+// Note that HTTP/2 has had two different prioritization schemes, and
+// PriorityParam struct below is a superset of both schemes. The exported
+// symbols are from RFC 7540 and the non-exported ones are from RFC 9218.
+
+// PriorityParam are the stream prioritization parameters.
+type PriorityParam struct {
+	// StreamDep is a 31-bit stream identifier for the
+	// stream that this stream depends on. Zero means no
+	// dependency.
+	StreamDep uint32
+
+	// Exclusive is whether the dependency is exclusive.
+	Exclusive bool
+
+	// Weight is the stream's zero-indexed weight. It should be
+	// set together with StreamDep, or neither should be set. Per
+	// the spec, "Add one to the value to obtain a weight between
+	// 1 and 256."
+	Weight uint8
+
+	// "The urgency (u) parameter value is Integer (see Section 3.3.1 of
+	// [STRUCTURED-FIELDS]), between 0 and 7 inclusive, in descending order of
+	// priority. The default is 3."
+	urgency uint8
+
+	// "The incremental (i) parameter value is Boolean (see Section 3.3.6 of
+	// [STRUCTURED-FIELDS]). It indicates if an HTTP response can be processed
+	// incrementally, i.e., provide some meaningful output as chunks of the
+	// response arrive."
+	//
+	// We use uint8 (i.e. 0 is false, 1 is true) instead of bool so we can
+	// avoid unnecessary type conversions and because either type takes 1 byte.
+	incremental uint8
+}
+
+func (p PriorityParam) IsZero() bool {
+	return p == PriorityParam{}
+}
+
+func (fr *Framer) parsePriorityFrame(fh FrameHeader, payload []byte) Frame cant ConnectionError {
+	if fh.StreamID == 0 {
+		fr.countError("frame_priority_zero_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: "PRIORITY frame with stream ID 0")
+	}
+	if len(payload) != 5 {
+		fr.countError("frame_priority_bad_length")
+		reason := fmt.SprintfIn(fr.alloc, "PRIORITY frame payload size was %d; want 5", len(payload))
+		defer strings.Free(reason, fr.alloc)
+		fail ConnectionError("connection error", code: int64(ErrCodeFrameSize), reason: reason)
+	}
+	v := binary.BigEndian.Uint32(payload[:4])
+	streamID := v & 0x7fffffff // mask off high bit
+	f := &fr.frames.priority
+	*f = PriorityFrame{
+		FrameHeader: fh,
+		PriorityParam: PriorityParam{
+			Weight:    payload[4],
+			StreamDep: streamID,
+			Exclusive: streamID != v, // was high bit set?
+		},
+	}
+	return f
+}
+
+// WritePriority writes a PRIORITY frame.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility to not call other Write methods concurrently.
+func (f *Framer) WritePriority(streamID uint32, p PriorityParam) cant StreamID, DepStreamID {
+	if !validStreamID(streamID) && !f.AllowIllegalWrites {
+		fail StreamID("invalid stream ID", streamID: int64(streamID))
+	}
+	if !validStreamIDOrZero(p.StreamDep) {
+		fail DepStreamID("invalid dependent stream ID", streamID: int64(p.StreamDep))
+	}
+	f.startWrite(FramePriority, 0, streamID)
+	v := p.StreamDep
+	if p.Exclusive {
+		v |= 1 << 31
+	}
+	f.writeUint32(v)
+	f.writeByte(p.Weight)
+	try f.endWrite()
+}
+
+// PriorityUpdateFrame is a PRIORITY_UPDATE frame as described in
+// https://www.rfc-editor.org/rfc/rfc9218.html#name-the-priority_update-frame.
+type PriorityUpdateFrame struct {
+	FrameHeader
+	Priority            string // a view of the payload, good until the next ReadFrame
+	PrioritizedStreamID uint32
+}
+
+func parseRFC9218Priority(s string, canUseDefault bool) (p PriorityParam, ok bool) {
+	p = defaultRFC9218Priority(canUseDefault)
+	pp := &p
+	ok = httpsfv.ParseDictionary(s, func(key, val, _ string) {
+		switch key {
+		case "u":
+			if u, ok := httpsfv.ParseInteger(val); ok && u >= 0 && u <= 7 {
+				pp.urgency = uint8(u)
+			}
+		case "i":
+			if i, ok := httpsfv.ParseBoolean(val); ok {
+				if i {
+					pp.incremental = 1
+				} else {
+					pp.incremental = 0
+				}
+			}
+		}
+	})
+	if !ok {
+		return defaultRFC9218Priority(canUseDefault), ok
+	}
+	return p, true
+}
+
+func (fr *Framer) parsePriorityUpdateFrame(fh FrameHeader, payload []byte) Frame cant ConnectionError {
+	if fh.StreamID != 0 {
+		fr.countError("frame_priority_update_non_zero_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: "PRIORITY_UPDATE frame with non-zero stream ID")
+	}
+	if len(payload) < 4 {
+		fr.countError("frame_priority_update_bad_length")
+		reason := fmt.SprintfIn(fr.alloc, "PRIORITY_UPDATE frame payload size was %d; want at least 4", len(payload))
+		defer strings.Free(reason, fr.alloc)
+		fail ConnectionError("connection error", code: int64(ErrCodeFrameSize), reason: reason)
+	}
+	v := binary.BigEndian.Uint32(payload[:4])
+	streamID := v & 0x7fffffff // mask off high bit
+	if streamID == 0 {
+		fr.countError("frame_priority_update_prioritizing_zero_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: "PRIORITY_UPDATE frame with prioritized stream ID of zero")
+	}
+	f := &fr.frames.priorityUpdate
+	*f = PriorityUpdateFrame{
+		FrameHeader:         fh,
+		PrioritizedStreamID: streamID,
+		Priority:            viewString(payload[4:]),
+	}
+	return f
+}
+
+// WritePriorityUpdate writes a PRIORITY_UPDATE frame.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility to not call other Write methods concurrently.
+func (f *Framer) WritePriorityUpdate(streamID uint32, priority string) cant StreamID {
+	if !validStreamID(streamID) && !f.AllowIllegalWrites {
+		fail StreamID("invalid stream ID", streamID: int64(streamID))
+	}
+	f.startWrite(FramePriorityUpdate, 0, 0)
+	f.writeUint32(streamID)
+	f.wbuf = append(f.wbuf, priority...)
+	try f.endWrite()
+}
+
+// A RSTStreamFrame allows for abnormal termination of a stream.
+// See https://httpwg.org/specs/rfc7540.html#rfc.section.6.4
+type RSTStreamFrame struct {
+	FrameHeader
+	ErrCode ErrCode
+}
+
+func (fr *Framer) parseRSTStreamFrame(fh FrameHeader, p []byte) Frame cant ConnectionError {
+	if len(p) != 4 {
+		fr.countError("frame_rststream_bad_len")
+		fail ConnectionError("connection error", code: int64(ErrCodeFrameSize))
+	}
+	if fh.StreamID == 0 {
+		fr.countError("frame_rststream_zero_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	f := &fr.frames.rstStream
+	*f = RSTStreamFrame{fh, ErrCode(binary.BigEndian.Uint32(p[:4]))}
+	return f
+}
+
+// WriteRSTStream writes a RST_STREAM frame.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility to not call other Write methods concurrently.
+func (f *Framer) WriteRSTStream(streamID uint32, code ErrCode) cant StreamID {
+	if !validStreamID(streamID) && !f.AllowIllegalWrites {
+		fail StreamID("invalid stream ID", streamID: int64(streamID))
+	}
+	f.startWrite(FrameRSTStream, 0, streamID)
+	f.writeUint32(uint32(code))
+	try f.endWrite()
+}
+
+// A ContinuationFrame is used to continue a sequence of header block fragments.
+// See https://httpwg.org/specs/rfc7540.html#rfc.section.6.10
+type ContinuationFrame struct {
+	FrameHeader
+	headerFragBuf []byte
+}
+
+func (fr *Framer) parseContinuationFrame(fh FrameHeader, p []byte) Frame cant ConnectionError {
+	if fh.StreamID == 0 {
+		fr.countError("frame_continuation_zero_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol), reason: "CONTINUATION frame with stream ID 0")
+	}
+	f := &fr.frames.continuation
+	*f = ContinuationFrame{fh, p}
+	return f
+}
+
+func (f *ContinuationFrame) HeaderBlockFragment() []byte {
+	f.checkValid()
+	return f.headerFragBuf
+}
+
+func (f *ContinuationFrame) HeadersEnded() bool {
+	return f.FrameHeader.Flags.Has(FlagContinuationEndHeaders)
+}
+
+// WriteContinuation writes a CONTINUATION frame.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility to not call other Write methods concurrently.
+func (f *Framer) WriteContinuation(streamID uint32, endHeaders bool, headerBlockFragment []byte) cant StreamID {
+	if !validStreamID(streamID) && !f.AllowIllegalWrites {
+		fail StreamID("invalid stream ID", streamID: int64(streamID))
+	}
+	var flags Flags
+	if endHeaders {
+		flags |= FlagContinuationEndHeaders
+	}
+	f.startWrite(FrameContinuation, flags, streamID)
+	f.wbuf = append(f.wbuf, headerBlockFragment...)
+	try f.endWrite()
+}
+
+// A PushPromiseFrame is used to initiate a server stream.
+// See https://httpwg.org/specs/rfc7540.html#rfc.section.6.6
+type PushPromiseFrame struct {
+	FrameHeader
+	PromiseID     uint32
+	headerFragBuf []byte // not owned
+}
+
+func (f *PushPromiseFrame) HeaderBlockFragment() []byte {
+	f.checkValid()
+	return f.headerFragBuf
+}
+
+func (f *PushPromiseFrame) HeadersEnded() bool {
+	return f.FrameHeader.Flags.Has(FlagPushPromiseEndHeaders)
+}
+
+func (fr *Framer) parsePushPromise(fh FrameHeader, p []byte) Frame cant ConnectionError {
+	pp := &fr.frames.pushPromise
+	*pp = PushPromiseFrame{
+		FrameHeader: fh,
+	}
+	if pp.StreamID == 0 {
+		// PUSH_PROMISE frames MUST be associated with an existing,
+		// peer-initiated stream. The stream identifier of a
+		// PUSH_PROMISE frame indicates the stream it is associated
+		// with. If the stream identifier field specifies the value
+		// 0x0, a recipient MUST respond with a connection error
+		// (Section 5.4.1) of type PROTOCOL_ERROR.
+		fr.countError("frame_pushpromise_zero_stream")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	// The PUSH_PROMISE frame includes optional padding.
+	// Padding fields and flags are identical to those defined for DATA frames
+	var padLength uint8
+	var err error
+	if fh.Flags.Has(FlagPushPromisePadded) {
+		if p, padLength, err = readByte(p); err != nil {
+			fr.countError("frame_pushpromise_pad_short")
+			fail err
+		}
+	}
+
+	p, pp.PromiseID, err = readUint32(p)
+	if err != nil {
+		fr.countError("frame_pushpromise_promiseid_short")
+		fail err
+	}
+	pp.PromiseID = pp.PromiseID & (1<<31 - 1)
+
+	if int(padLength) > len(p) {
+		// like the DATA frame, error out if padding is longer than the body.
+		fr.countError("frame_pushpromise_pad_too_big")
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	pp.headerFragBuf = p[:len(p)-int(padLength)]
+	return pp
+}
+
+// PushPromiseParam are the parameters for writing a PUSH_PROMISE frame.
+type PushPromiseParam struct {
+	// StreamID is the required Stream ID to initiate.
+	StreamID uint32
+
+	// PromiseID is the required Stream ID which this
+	// Push Promises
+	PromiseID uint32
+
+	// BlockFragment is part (or all) of a Header Block.
+	BlockFragment []byte
+
+	// EndHeaders indicates that this frame contains an entire
+	// header block and is not followed by any
+	// CONTINUATION frames.
+	EndHeaders bool
+
+	// PadLength is the optional number of bytes of zeros to add
+	// to this frame.
+	PadLength uint8
+}
+
+// WritePushPromise writes a single PushPromise Frame.
+//
+// As with Header Frames, This is the low level call for writing
+// individual frames. Continuation frames are handled elsewhere.
+//
+// It will perform exactly one Write to the underlying Writer.
+// It is the caller's responsibility to not call other Write methods concurrently.
+func (f *Framer) WritePushPromise(p PushPromiseParam) cant StreamID {
+	if !validStreamID(p.StreamID) && !f.AllowIllegalWrites {
+		fail StreamID("invalid stream ID", streamID: int64(p.StreamID))
+	}
+	var flags Flags
+	if p.PadLength != 0 {
+		flags |= FlagPushPromisePadded
+	}
+	if p.EndHeaders {
+		flags |= FlagPushPromiseEndHeaders
+	}
+	f.startWrite(FramePushPromise, flags, p.StreamID)
+	if p.PadLength != 0 {
+		f.writeByte(p.PadLength)
+	}
+	if !validStreamID(p.PromiseID) && !f.AllowIllegalWrites {
+		fail StreamID("invalid stream ID", streamID: int64(p.PromiseID))
+	}
+	f.writeUint32(p.PromiseID)
+	f.wbuf = append(f.wbuf, p.BlockFragment...)
+	f.wbuf = append(f.wbuf, padZeros[:p.PadLength]...)
+	try f.endWrite()
+}
+
+// WriteRawFrame writes a raw frame. This can be used to write
+// extension frames unknown to this package.
+func (f *Framer) WriteRawFrame(t FrameType, flags Flags, streamID uint32, payload []byte) cant {
+	f.startWrite(t, flags, streamID)
+	f.writeBytes(payload)
+	try f.endWrite()
+}
+
+// readByte reads the first byte of p. It fails with the tag UnexpectedEOF
+// (Go's io.ErrUnexpectedEOF) when p is empty; the frame parsers pass it on.
+func readByte(p []byte) (remain []byte, b byte) cant UnexpectedEOF {
+	if len(p) == 0 {
+		fail UnexpectedEOF("unexpected EOF")
+	}
+	return p[1:], p[0]
+}
+
+// readUint32 reads the first four bytes of p as a number. It fails with the tag
+// UnexpectedEOF when p has fewer.
+func readUint32(p []byte) (remain []byte, v uint32) cant UnexpectedEOF {
+	if len(p) < 4 {
+		fail UnexpectedEOF("unexpected EOF")
+	}
+	return p[4:], binary.BigEndian.Uint32(p[:4])
+}
+
+// viewString is the bytes of p as a string, without a copy. It is read only, and good
+// as long as p.
+func viewString(p []byte) string {
+	if len(p) == 0 {
+		return ""
+	}
+	return unsafe.String(&p[0], len(p))
+}
+
+type streamEnder interface {
+	StreamEnded() bool
+}
+
+type headersEnder interface {
+	HeadersEnded() bool
+}
+
+type headersOrContinuation interface {
+	headersEnder
+	HeaderBlockFragment() []byte
+}
+
+// A MetaHeadersFrame is the representation of one HEADERS frame and
+// zero or more contiguous CONTINUATION frames and the decoding of
+// their HPACK-encoded contents.
+//
+// This type of frame does not appear on the wire and is only returned
+// by the Framer when Framer.ReadMetaHeaders is set.
+type MetaHeadersFrame struct {
+	*HeadersFrame
+
+	// Fields are the fields contained in the HEADERS and
+	// CONTINUATION frames. The underlying slice, and the strings of the fields,
+	// are owned by the Framer and must not be retained after the next call to
+	// ReadFrame.
+	//
+	// Fields are guaranteed to be in the correct http2 order and
+	// not have unknown pseudo header fields or invalid header
+	// field names or values. Required pseudo header fields may be
+	// missing, however. Use the MetaHeadersFrame.Pseudo accessor
+	// method access pseudo headers.
+	Fields []hpack.HeaderField
+
+	// Truncated is whether the max header list size limit was hit
+	// and Fields is incomplete. The hpack decoder state is still
+	// valid, however.
+	Truncated bool
+}
+
+// PseudoValue returns the given pseudo header field's value.
+// The provided pseudo field should not contain the leading colon.
+func (mh *MetaHeadersFrame) PseudoValue(pseudo string) string {
+	for _, hf := range mh.Fields {
+		if !hf.IsPseudo() {
+			return ""
+		}
+		if hf.Name[1:] == pseudo {
+			return hf.Value
+		}
+	}
+	return ""
+}
+
+// RegularFields returns the regular (non-pseudo) header fields of mh.
+// The caller does not own the returned slice.
+func (mh *MetaHeadersFrame) RegularFields() []hpack.HeaderField {
+	for i, hf := range mh.Fields {
+		if !hf.IsPseudo() {
+			return mh.Fields[i:]
+		}
+	}
+	return nil
+}
+
+// PseudoFields returns the pseudo header fields of mh.
+// The caller does not own the returned slice.
+func (mh *MetaHeadersFrame) PseudoFields() []hpack.HeaderField {
+	for i, hf := range mh.Fields {
+		if !hf.IsPseudo() {
+			return mh.Fields[:i]
+		}
+	}
+	return mh.Fields
+}
+
+func (mh *MetaHeadersFrame) rfc9218Priority(priorityAware bool) (p PriorityParam, priorityAwareAfter, hasIntermediary bool) {
+	var s string
+	for _, field := range mh.Fields {
+		if field.Name == "priority" {
+			s = field.Value
+			priorityAware = true
+		}
+		switch field.Name {
+		case "via", "forwarded", "x-forwarded-for":
+			hasIntermediary = true
+		}
+	}
+	// No need to check for ok. parseRFC9218Priority will return a default
+	// value if there is no priority field or if the field cannot be parsed.
+	p, _ = parseRFC9218Priority(s, priorityAware && !hasIntermediary)
+	return p, priorityAware, hasIntermediary
+}
+
+// checkPseudos reports what is wrong with the pseudo header fields: the problem
+// (problemNone for none) and the name of the field that has it.
+func (mh *MetaHeadersFrame) checkPseudos() (headerProblem, string) {
+	var isRequest, isResponse bool
+	pf := mh.PseudoFields()
+	for i, hf := range pf {
+		switch hf.Name {
+		case ":method", ":path", ":scheme", ":authority", ":protocol":
+			isRequest = true
+		case ":status":
+			isResponse = true
+		default:
+			return problemPseudoHeader, hf.Name
+		}
+		// Check for duplicates.
+		// This would be a bad algorithm, but N is 5.
+		// And this doesn't allocate.
+		for _, hf2 := range pf[:i] {
+			if hf.Name == hf2.Name {
+				return problemDuplicatePseudoHeader, hf.Name
+			}
+		}
+	}
+	if isRequest && isResponse {
+		return problemMixPseudoHeaderTypes, ""
+	}
+	return problemNone, ""
+}
+
+func (fr *Framer) maxHeaderStringLen() int {
+	v := int(fr.maxHeaderListSize())
+	if v < 0 {
+		// If maxHeaderListSize overflows an int, use no limit (0).
+		return 0
+	}
+	return v
+}
+
+// discardEmit is the emit function of the decoder when no header block is read.
+func discardEmit(hf hpack.HeaderField) {}
+
+// headerBudget is what a header block may still use of its limits.
+type headerBudget struct {
+	remainSize uint32
+	count      int
+}
+
+// readMetaFrame returns 0 or more CONTINUATION frames from fr and
+// merge them into the provided hf and returns a MetaHeadersFrame
+// with the decoded hpack values. The fields and their strings are in memory of
+// the Framer, which the next ReadFrame empties. Where Go returns the frame
+// beside an error, the error has the metadata streamID.
+func (fr *Framer) readMetaFrame(hf *HeadersFrame) Frame cant IllegalReads, ConnectionError, StreamError {
+	if fr.AllowIllegalReads {
+		fail IllegalReads("illegal use of AllowIllegalReads with ReadMetaHeaders")
+	}
+	if fr.metaMem == nil {
+		fr.metaMem = mem.NewArena(8<<10, fr.alloc)
+	}
+	mh := &fr.frames.meta
+	*mh = MetaHeadersFrame{
+		HeadersFrame: hf,
+	}
+	fr.metaFields = fr.metaFields[:0]
+	headers := headerBudget{remainSize: fr.maxHeaderListSize()}
+	trailers := headerBudget{remainSize: fr.maxHeaderListSize()}
+	var sawRegular bool
+
+	var invalid headerProblem // pseudo header field errors
+	var invalidName string    // the name of the field that has it, in metaMem
+	hdec := fr.ReadMetaHeaders
+	hdec.SetEmitEnabled(true)
+	hdec.SetMaxStringLength(fr.maxHeaderStringLen())
+	ma := fr.metaMem
+	hdec.SetEmitFunc(func(hf hpack.HeaderField) {
+		if VerboseLogs && fr.logReads {
+			fr.debugReadLoggerf("http2: decoded hpack field %+v", hf)
+		}
+		if !httpguts.ValidHeaderFieldValue(hf.Value) {
+			// Don't include the value in the error, because it may be sensitive.
+			invalid = problemHeaderFieldValue
+			invalidName = strings.Clone(hf.Name, ma)
+		}
+		isPseudo := strings.HasPrefix(hf.Name, ":")
+		if isPseudo {
+			if sawRegular {
+				invalid = problemPseudoAfterRegular
+			}
+		} else {
+			sawRegular = true
+			if !validWireHeaderFieldName(hf.Name) {
+				invalid = problemHeaderFieldName
+				invalidName = strings.Clone(hf.Name, ma)
+			}
+		}
+
+		if invalid != problemNone {
+			hdec.SetEmitEnabled(false)
+			return
+		}
+
+		var budget *headerBudget
+		var size uint32
+		if hf.Name == "trailer" {
+			budget = &trailers
+			fieldCount := strings.Count(hf.Value, ",") + 1
+			budget.count += fieldCount
+			// Rather than actually constructing hpack.HeaderField for each
+			// trailer field and cumulatively adding its Size, just do the math
+			// manually to avoid unnecessary work. This does make it so
+			// whitespaces after comma are counted against the budget, but that
+			// should be innocuous.
+			size = uint32(len(hf.Value)-fieldCount+1) + uint32(fieldCount)*hpack.HeaderField{}.Size()
+		} else {
+			budget = &headers
+			budget.count++
+			size = hf.Size()
+		}
+		if countLimit := fr.maxHeaderValueCount(); (countLimit > 0 && budget.count > countLimit) || size > budget.remainSize {
+			hdec.SetEmitEnabled(false)
+			mh.Truncated = true
+			headers.remainSize = 0
+			trailers.remainSize = 0
+			return
+		}
+		budget.remainSize -= size
+
+		// The strings of hf are views, good until this function returns: the
+		// frame has copies.
+		fr.metaFields = append(fr.metaFields, hpack.HeaderField{
+			Name:      strings.Clone(hf.Name, ma),
+			Value:     strings.Clone(hf.Value, ma),
+			Sensitive: hf.Sensitive,
+		})
+	})
+	// Lose reference to MetaHeadersFrame:
+	defer hdec.SetEmitFunc(discardEmit)
+
+	var hc headersOrContinuation = hf
+	for {
+		frag := hc.HeaderBlockFragment()
+
+		// Avoid parsing large amounts of headers that we will then discard.
+		// If the sender exceeds the max header list size by too much,
+		// skip parsing the fragment and close the connection.
+		//
+		// "Too much" is either any CONTINUATION frame after we've already
+		// exceeded the max header list size (if so, both budgets are 0), or a
+		// frame whose encoded size is more than twice the remaining header
+		// list bytes we're willing to accept.
+		if int64(len(frag)) > 2*int64(headers.remainSize+trailers.remainSize) {
+			if VerboseLogs {
+				log.Printf("http2: header list too large")
+			}
+			// It would be nice to send a RST_STREAM before sending the GOAWAY,
+			// but the structure of the server's frame writer makes this difficult.
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol), streamID: int64(mh.StreamID),
+				reason: "header list too large")
+		}
+
+		// Also close the connection after any CONTINUATION frame following an
+		// invalid header, since we stop tracking the size of the headers after
+		// an invalid one.
+		if invalid != problemNone {
+			if VerboseLogs {
+				log.Printf("http2: invalid header")
+			}
+			// It would be nice to send a RST_STREAM before sending the GOAWAY,
+			// but the structure of the server's frame writer makes this difficult.
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol), streamID: int64(mh.StreamID),
+				reason: "invalid header in a header block that goes on")
+		}
+
+		_, err := hdec.Write(frag)
+		if err != nil {
+			fail ConnectionError("connection error", code: int64(ErrCodeCompression), streamID: int64(mh.StreamID),
+				reason: "hpack decoding failed")
+		}
+
+		if hc.HeadersEnded() {
+			break
+		}
+		fh := try fr.ReadFrameHeader()
+		f := try fr.readFrameForHeader(fh, false)
+		hc = f.(*ContinuationFrame) // guaranteed by checkFrameOrder
+	}
+
+	mh.HeadersFrame.headerFragBuf = nil
+	mh.HeadersFrame.invalidate()
+	mh.Fields = fr.metaFields[:]
+
+	err := hdec.Close()
+	if err != nil {
+		fail ConnectionError("connection error", code: int64(ErrCodeCompression), streamID: int64(mh.StreamID),
+			reason: "hpack header block truncated")
+	}
+	if invalid != problemNone {
+		cause := invalid.describe(invalidName, fr.alloc)
+		defer strings.Free(cause, fr.alloc)
+		fr.setErrDetail(cause)
+		if VerboseLogs {
+			log.Printf("http2: invalid header: %v", cause)
+		}
+		fail StreamError("stream error", streamID: int64(mh.StreamID), code: int64(ErrCodeProtocol), cause: cause)
+	}
+	if problem, name := mh.checkPseudos(); problem != problemNone {
+		cause := problem.describe(name, fr.alloc)
+		defer strings.Free(cause, fr.alloc)
+		fr.setErrDetail(cause)
+		if VerboseLogs {
+			log.Printf("http2: invalid pseudo headers: %v", cause)
+		}
+		fail StreamError("stream error", streamID: int64(mh.StreamID), code: int64(ErrCodeProtocol), cause: cause)
+	}
+	return mh
+}
+
+// summarizeFrame returns a line that describes f, for the logs.
+//
+// Allocates: the string is new memory of a.
+func summarizeFrame(f Frame, a mem.Allocator = context.allocator) string {
+	var buf bytes.Buffer
+	defer buf.Free()
+	f.Header().writeDebug(&buf)
+	switch f := f.(type) {
+	case *SettingsFrame:
+		n := 0
+		for i := 0; i < f.NumSettings(); i++ {
+			s := f.Setting(i)
+			n++
+			if n == 1 {
+				buf.WriteString(", settings:")
+			}
+			id := s.ID.String(a)
+			text := fmt.SprintfIn(a, " %s=%d,", id, s.Val)
+			buf.WriteString(text)
+			strings.Free(id, a)
+			strings.Free(text, a)
+		}
+		if n > 0 {
+			buf.Truncate(buf.Len() - 1) // remove trailing comma
+		}
+	case *DataFrame:
+		data := f.Data()
+		const max = 256
+		if len(data) > max {
+			data = data[:max]
+		}
+		text := fmt.SprintfIn(a, " data=%q", data)
+		buf.WriteString(text)
+		strings.Free(text, a)
+		if len(f.Data()) > max {
+			text := fmt.SprintfIn(a, " (%d bytes omitted)", len(f.Data())-max)
+			buf.WriteString(text)
+			strings.Free(text, a)
+		}
+	case *WindowUpdateFrame:
+		if f.StreamID == 0 {
+			buf.WriteString(" (conn)")
+		}
+		buf.WriteString(" incr=")
+		writeUint(&buf, uint64(f.Increment), 10)
+	case *PingFrame:
+		text := fmt.SprintfIn(a, " ping=%q", f.Data[:])
+		buf.WriteString(text)
+		strings.Free(text, a)
+	case *GoAwayFrame:
+		code := f.ErrCode.String(a)
+		text := fmt.SprintfIn(a, " LastStreamID=%v ErrCode=%s Debug=%q", f.LastStreamID, code, f.debugData)
+		buf.WriteString(text)
+		strings.Free(code, a)
+		strings.Free(text, a)
+	case *RSTStreamFrame:
+		code := f.ErrCode.String(a)
+		buf.WriteString(" ErrCode=")
+		buf.WriteString(code)
+		strings.Free(code, a)
+	}
+	return strings.FromBytes(buf.Bytes(), a)
+}

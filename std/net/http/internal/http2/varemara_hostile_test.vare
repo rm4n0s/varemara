@@ -1,0 +1,350 @@
+// Tests of the port: the header blocks that a hostile peer sends, and the memory of
+// the Framer. The file is not Go's.
+
+package http2
+
+import (
+	"bytes"
+	"fmt"
+	"internal/hpack"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// readMeta reads the frames of data with a Framer that merges header blocks.
+func readMeta(tr *mem.Tracking, data []byte, listSize uint32, valueCount int) (*Framer, *hpack.Decoder, Frame, error) {
+	r := bytes.NewReader(data)
+	// the reader is a value of the test: its address lives as long as the test
+	rp := new(bytes.Reader, context.temp)
+	*rp = r
+	fr := NewFramer(nil, rp, tr)
+	dec := hpack.NewDecoder(initialHeaderTableSize, nil, tr)
+	fr.ReadMetaHeaders = dec
+	fr.MaxHeaderListSize = listSize
+	fr.MaxHeaderValueCount = valueCount
+	f, err := fr.ReadFrame()
+	return fr, dec, f, err
+}
+
+func headersFrame(frag []byte, endHeaders bool) []byte {
+	flags := Flags(0)
+	if endHeaders {
+		flags = FlagHeadersEndHeaders
+	}
+	return raw(FrameHeaders, flags, 1, frag)
+}
+
+func repeatByte(b byte, n int) []byte {
+	p := make([]byte, n, context.temp)
+	for i := range p {
+		p[i] = b
+	}
+	return p
+}
+
+// The header block of a hostile peer is not decoded when it is too long for the
+// limit: 100,000 references to a field of the static table, which a decoder would
+// expand to 100,000 fields, are refused at the frame, before any field is made.
+func TestMetaHPACKBombRefused(t *testing.T) {
+	context.allocator = context.temp
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	const n = 100000
+	// ":method: GET" indexed: 1 byte of the block, a field of 42 bytes by the limit's count
+	data := headersFrame(repeatByte(0x82, n), true)
+	before := tr.Bytes()
+	fr, dec, f, err := readMeta(tr, data, 4096, 0)
+	if err == nil {
+		t.Fatalf("a block of %d references was read: %v", n, f)
+	}
+	if code, ok := IsConnectionError(err); !ok || code != ErrCodeProtocol {
+		t.Errorf("%s", err.Route())
+	}
+	if !err.HasRoute(Framer.ReadFrame->Framer.readFrameForHeader->Framer.readMetaFrame.ConnectionError) {
+		t.Errorf("route %s", err.Route())
+	}
+	if id, _ := err.Int("streamID"); id != 1 {
+		t.Errorf("streamID %d: Go returns the frame, which has the stream", id)
+	}
+	// the payload of the frame (100 KB, read) and nothing else of the size of the
+	// block: no field was made
+	if got := tr.Bytes() - before; got > 3*n {
+		t.Errorf("%d bytes for a block of %d", got, n)
+	}
+	if len(fr.metaFields) != 0 {
+		t.Errorf("%d fields", len(fr.metaFields))
+	}
+	dec.Free()
+	fr.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// A block that is just under the limit that the frame check lets in is decoded to
+// the limit, then truncated: what the Framer keeps is what the limit counts.
+func TestMetaHPACKBombTruncated(t *testing.T) {
+	context.allocator = context.temp
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	const limit = 2000
+	// 3999 bytes of references to "accept-encoding: gzip, deflate" of the static table
+	// (index 16): under 2*(limit+limit) = 8000, so the block is read
+	data := headersFrame(repeatByte(0x90, 3999), true)
+	fr, dec, f, err := readMeta(tr, data, limit, 0)
+	if err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	mh := f.(*MetaHeadersFrame)
+	if !mh.Truncated {
+		t.Errorf("not truncated")
+	}
+	// each field is 15+13+32 = 60 bytes by the count: 33 of them fit into 2000
+	if len(mh.Fields) != limit/60 {
+		t.Errorf("%d fields, want %d", len(mh.Fields), limit/60)
+	}
+	// the strings are in the memory of the Framer and nothing grows with the block
+	if got := tr.Bytes(); got > 64<<10 {
+		t.Errorf("%d bytes held", got)
+	}
+	for _, field := range mh.Fields {
+		if field.Name != "accept-encoding" || field.Value != "gzip, deflate" {
+			t.Fatalf("field %v", field)
+		}
+	}
+	dec.Free()
+	fr.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// The count of the values limits the fields, whatever their size.
+func TestMetaValueCountLimit(t *testing.T) {
+	context.allocator = context.temp
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	data := headersFrame(repeatByte(0x90, 100), true)
+	fr, dec, f, err := readMeta(tr, data, 1<<20, 10)
+	if err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	mh := f.(*MetaHeadersFrame)
+	if !mh.Truncated || len(mh.Fields) != 10 {
+		t.Errorf("%d fields, truncated %v; want 10, true", len(mh.Fields), mh.Truncated)
+	}
+	dec.Free()
+	fr.Free()
+}
+
+// A CONTINUATION flood: the block goes on and on; the Framer stops at the first
+// piece that is too much, and at the piece after an invalid field.
+func TestMetaContinuationFlood(t *testing.T) {
+	context.allocator = context.temp
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	var parts [dynamic][]byte
+	// the first piece is a literal field without indexing, a name of 1 byte, a value of 8000
+	first := cat([]byte{0x00, 0x01, 'a', 0x7f, 0xc1, 0x3e}, repeatByte('v', 100))
+	parts = append(parts, headersFrame(first, false))
+	for range 200 {
+		parts = append(parts, raw(FrameContinuation, 0, 1, repeatByte('v', 1000)))
+	}
+	data := cat(parts[:]...)
+	fr, dec, f, err := readMeta(tr, data, 4096, 0)
+	if err == nil {
+		t.Fatalf("a header block of 200 KB was read: %v", f)
+	}
+	if code, ok := IsConnectionError(err); !ok || code != ErrCodeProtocol && code != ErrCodeCompression {
+		t.Errorf("%s", err.Route())
+	}
+	// not all of it was read into a buffer
+	if tr.Bytes() > 64<<10 {
+		t.Errorf("%d bytes held", tr.Bytes())
+	}
+	dec.Free()
+	fr.Free()
+
+	// after an invalid field, the next CONTINUATION frame closes the connection
+	block := encodeHeaderRaw(t, "UPPER", "x")
+	cont := raw(FrameContinuation, FlagContinuationEndHeaders, 1, []byte{0x82})
+	data = cat(headersFrame(block[:len(block)], false), cont)
+	fr, dec, f, err = readMeta(tr, data, 4096, 0)
+	if code, ok := IsConnectionError(err); !ok || code != ErrCodeProtocol {
+		t.Errorf("an invalid field and then CONTINUATION: %v %v", f, err)
+	} else if reason, _ := err.String("reason"); reason != "invalid header in a header block that goes on" {
+		t.Errorf("reason %q", reason)
+	}
+	dec.Free()
+	fr.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// Header blocks that hpack cannot decode, and ones that stop in the middle.
+func TestMetaCompressionErrors(t *testing.T) {
+	context.allocator = context.temp
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for i, block := range [][]byte{
+		{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, // an index that overflows
+		{0xbf},                                  // index 63: not in the table
+		{0x40, 0x05, 'a', 'b'},                  // a name that is cut
+		{0x20, 0x20 | 0x1f, 0x05},               // table size updates, the second too large to...
+	} {
+		fr, dec, f, err := readMeta(tr, headersFrame(block, true), 0, 0)
+		if i == 3 {
+			// two size updates at the start are fine for the decoder; the block has no field
+			if err != nil {
+				t.Errorf("block %d: %v", i, err.Route())
+			}
+			dec.Free()
+			fr.Free()
+			continue
+		}
+		if code, ok := IsConnectionError(err); !ok || code != ErrCodeCompression {
+			t.Errorf("block %d: %v %v", i, f, err)
+		}
+		dec.Free()
+		fr.Free()
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// AllowIllegalReads does not go with ReadMetaHeaders.
+func TestMetaIllegalReads(t *testing.T) {
+	context.allocator = context.temp
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	r := new(bytes.Reader, context.temp)
+	*r = bytes.NewReader(headersFrame([]byte{0x82}, true))
+	fr := NewFramer(nil, r, tr)
+	dec := hpack.NewDecoder(initialHeaderTableSize, nil, tr)
+	fr.ReadMetaHeaders = dec
+	fr.AllowIllegalReads = true
+	_, err := fr.ReadFrame()
+	if err == nil || !err.HasRoute(Framer.ReadFrame->Framer.readFrameForHeader->Framer.readMetaFrame.IllegalReads) {
+		t.Errorf("%v", err)
+	}
+	dec.Free()
+	fr.Free()
+	if tr.Live() != 0 {
+		t.Errorf("%d blocks", tr.Live())
+	}
+}
+
+// Frames and strings are views of the Framer: the next ReadFrame reuses them. The
+// memory does not grow with the frames that are read.
+func TestFramerMemoryIsReused(t *testing.T) {
+	context.allocator = context.temp
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	block := encodeHeaderRaw(t, ":method", "GET", ":path", "/x", "user-agent", "test", "x-long", strings.Repeat("v", 3000))
+	var one [dynamic][]byte
+	for range 1000 {
+		one = append(one, headersFrame(block, true))
+	}
+	fr, dec, f, err := readMeta(tr, cat(one[:]...), 0, 0)
+	if err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	var firstValue string
+	live, bytesHeld := 0, uintptr(0)
+	for i := 0; i < 1000; i++ {
+		mh := f.(*MetaHeadersFrame)
+		if len(mh.Fields) != 4 || mh.PseudoValue("path") != "/x" || len(mh.RegularFields()) != 2 {
+			t.Fatalf("frame %d: %v", i, mh.Fields)
+		}
+		if i == 0 {
+			firstValue = mh.Fields[3].Value
+		}
+		if i == 10 {
+			live, bytesHeld = tr.Live(), tr.Bytes()
+		}
+		if i < 999 {
+			f, err = fr.ReadFrame()
+			if err != nil {
+				t.Fatalf("frame %d: %v", i+1, err.Route())
+			}
+		}
+	}
+	if tr.Live() != live || tr.Bytes() != bytesHeld {
+		t.Errorf("after 10 frames: %d blocks, %d bytes; after 1000: %d, %d", live, bytesHeld, tr.Live(), tr.Bytes())
+	}
+	// the strings of the first frame were views: the Framer wrote the next block over them.
+	// (They are the same text here: the memory is the same, and it is still valid text.)
+	if len(firstValue) != 3000 {
+		t.Errorf("value %d bytes", len(firstValue))
+	}
+	dec.Free()
+	fr.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// Everything that a Framer holds is given back by Free: after frames of every
+// kind were read and written, with the debug Framer of the log.
+func TestFramerFree(t *testing.T) {
+	context.allocator = context.temp
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	var buf bytes.Buffer
+	fr := NewFramer(&buf, &buf, tr)
+	fr.logWrites = true
+	lines := 0
+	lp := &lines
+	logger := clone(func(format string, args ...any) { *lp++ })
+	defer free(logger)
+	fr.debugWriteLoggerf = logger
+	dec := hpack.NewDecoder(initialHeaderTableSize, nil, tr)
+	fr.ReadMetaHeaders = dec
+	steps := []func() error{
+		func() error { e := fr.WriteSettings(Setting{SettingMaxFrameSize, 1 << 15}); return e },
+		func() error { e := fr.WriteSettingsAck(); return e },
+		func() error { e := fr.WriteHeaders(HeadersFrameParam{StreamID: 1, BlockFragment: []byte{0x82}, EndHeaders: true}); return e },
+		func() error { e := fr.WriteData(1, true, bs("data")); return e },
+		func() error { e := fr.WritePing(false, [8]byte{}); return e },
+		func() error { e := fr.WriteGoAway(1, ErrCodeNo, bs("debug")); return e },
+		func() error { e := fr.WriteWindowUpdate(0, 5); return e },
+		func() error { e := fr.WritePriority(1, PriorityParam{StreamDep: 3, Weight: 5}); return e },
+		func() error { e := fr.WritePriorityUpdate(1, "u=2"); return e },
+		func() error { e := fr.WriteRSTStream(1, ErrCodeCancel); return e },
+		func() error { e := fr.WritePushPromise(PushPromiseParam{StreamID: 1, PromiseID: 2, EndHeaders: true, BlockFragment: []byte{0x82}}); return e },
+		func() error { e := fr.WriteRawFrame(0x77, 0, 1, bs("x")); return e },
+	}
+	for i, step := range steps {
+		if err := step(); err != nil {
+			t.Fatalf("step %d: %v", i, err.Route())
+		}
+		f, err := fr.ReadFrame()
+		if err != nil {
+			t.Fatalf("read %d: %v", i, err.Route())
+		}
+		if f.Header().Type == FrameHeaders {
+			if _, ok := f.(*MetaHeadersFrame); !ok {
+				t.Errorf("a HEADERS frame is a MetaHeadersFrame")
+			}
+		}
+	}
+	if lines != len(steps) {
+		t.Errorf("%d log lines for %d writes", lines, len(steps))
+	}
+	// an error detail is memory too
+	buf.Reset()
+	werr := fr.WriteContinuation(1, true, bs("x"))
+	okf(t, werr)
+	_, err := fr.ReadFrame()
+	if err == nil || fr.ErrorDetail() == "" {
+		t.Fatalf("no error detail: %v", err)
+	}
+	dec.Free()
+	fr.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d double frees: %s", tr.Live(), tr.DoubleFrees(), fmt.Sprint(tr.Bytes()))
+	}
+}

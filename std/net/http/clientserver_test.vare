@@ -25,8 +25,10 @@ import (
 	"time"
 )
 
-func TestChunkedResponseHeaders(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestChunkedResponseHeaders(t *testing.T) { run(t, testChunkedResponseHeaders) }
+
+func testChunkedResponseHeaders(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.Header().Set("Content-Length", "intentional gibberish") // we check that this is deleted
 		w.(Flusher).Flush()
 		_, _ = fmt.Fprintf(w, "I am a chunked response.")
@@ -40,7 +42,7 @@ func TestChunkedResponseHeaders(t *testing.T) {
 	if g, e := res.ContentLength, int64(-1); g != e {
 		t.Errorf("expected ContentLength of %d; got %d", e, g)
 	}
-	if len(res.TransferEncoding) != 1 || res.TransferEncoding[0] != "chunked" {
+	if mode != http2Mode && (len(res.TransferEncoding) != 1 || res.TransferEncoding[0] != "chunked") {
 		t.Errorf("TransferEncoding = %v; want chunked", res.TransferEncoding)
 	}
 	if res.Header.has("Content-Length") {
@@ -183,15 +185,17 @@ func bodyInto(res *Response, b *[dynamic]byte) error {
 // the transport deals with too much data, though, since the server
 // doesn't make it possible to send bogus data. For those tests, see
 // transport_test.vare and transport_x_test.vare.
-func TestHandlerWritesTooMuch(t *testing.T) {
+func TestHandlerWritesTooMuch(t *testing.T) { run(t, testHandlerWritesTooMuch) }
+
+func testHandlerWritesTooMuch(t *testing.T, mode testMode) {
 	const wantBody = "123"
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		rc := NewResponseController(w)
 		w.Header().Set("Content-Length", "3")
 		_ = rc.Flush()
 		_, _ = io.WriteString(w, wantBody)
 		_ = rc.Flush()
-		if _, err := w.Write(bytesOf("x")); !err.HasRoute(response.Write.ContentLength) { // too many
+		if _, err := w.Write(bytesOf("x")); !isContentLength(err) { // too many
 			t.Errorf("final write = %v; want ContentLength", err)
 		}
 	}))
@@ -215,10 +219,12 @@ func TestH12_AutoGzip_Disabled(t *testing.T) {
 // Test304Responses verifies that 304s don't declare that they're
 // chunking in their response headers and aren't allowed to produce
 // output.
-func Test304Responses(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func Test304Responses(t *testing.T) { run(t, test304Responses) }
+
+func test304Responses(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.WriteHeader(StatusNotModified)
-		if _, err := w.Write(bytesOf("illegal body")); !err.HasRoute(response.Write.BodyNotAllowed) {
+		if _, err := w.Write(bytesOf("illegal body")); !isBodyNotAllowed(err) {
 			t.Errorf("on Write, expected BodyNotAllowed, got %v", err)
 		}
 	}))
@@ -267,9 +273,11 @@ func TestH12_RequestContentLength(t *testing.T) {
 
 // Tests that ending the token of the request also while still
 // reading the response body works. Issue 13159.
-func TestCancelRequestMidBody(t *testing.T) {
+func TestCancelRequestMidBody(t *testing.T) { run(t, testCancelRequestMidBody) }
+
+func testCancelRequestMidBody(t *testing.T, mode testMode) {
 	unblock := uint32(0)
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		_, _ = io.WriteString(w, "Hello")
 		w.(Flusher).Flush()
 		waitUntil(t, "the client is done", func() bool { return atomic.LoadUint32(&unblock) == 1 })
@@ -315,8 +323,10 @@ func (r *trailerReader) Read(p []byte) int cant EOF {
 }
 
 // Tests that clients can send trailers to a server and that the server can read them.
-func TestTrailersClientToServer(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestTrailersClientToServer(t *testing.T) { run(t, testTrailersClientToServer) }
+
+func testTrailersClientToServer(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		// The names are there before the body, the values after it.
 		if len(r.Trailer) != 2 || !r.Trailer.has("Client-Trailer-A") || !r.Trailer.has("Client-Trailer-B") || len(r.Trailer.Values("Client-Trailer-A")) != 0 {
 			t.Errorf("the trailer before the body: %v", r.Trailer)
@@ -405,8 +415,10 @@ func testTrailersServerToClient(t *testing.T, flush bool) {
 }
 
 // Don't allow a Body.Read after Body.Close. Issue 13648.
-func TestResponseBodyReadAfterClose(t *testing.T) {
-	cs := newServer(t, HandlerFunc(sendSomething))
+func TestResponseBodyReadAfterClose(t *testing.T) { run(t, testResponseBodyReadAfterClose) }
+
+func testResponseBodyReadAfterClose(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(sendSomething))
 	defer cs.Free()
 	res, err := cs.c.Get(cs.url)
 	if err != nil {
@@ -415,17 +427,20 @@ func TestResponseBodyReadAfterClose(t *testing.T) {
 	defer res.Free()
 	_ = res.Body.Close()
 	b := make([dynamic]byte, 0, 0, context.temp)
-	if err := bodyInto(res, &b); len(b) != 0 || err == nil || !IsBodyReadAfterClose(err) {
+	// (The body of HTTP/2 has a tag of its own for a read after the close.)
+	if err := bodyInto(res, &b); len(b) != 0 || err == nil || (mode != http2Mode && !IsBodyReadAfterClose(err)) {
 		t.Fatalf("read %q, %v; want error", b[:], err)
 	} else {
 		free(err)
 	}
 }
 
-func TestConcurrentReadWriteReqBody(t *testing.T) {
+func TestConcurrentReadWriteReqBody(t *testing.T) { run(t, testConcurrentReadWriteReqBody) }
+
+func testConcurrentReadWriteReqBody(t *testing.T, mode testMode) {
 	const reqBody = "some request body"
 	const resBody = "some response body"
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		var wg sync.WaitGroup
 		didRead := uint32(0)
 		read := &didRead
@@ -465,11 +480,13 @@ func TestConcurrentReadWriteReqBody(t *testing.T) {
 	}
 }
 
-func TestConnectRequest(t *testing.T) {
+func TestConnectRequest(t *testing.T) { run(t, testConnectRequest) }
+
+func testConnectRequest(t *testing.T, mode testMode) {
 	// What a handler is to get: the handler runs on another thread.
 	wantc := sync.NewChan[string](1)
 	defer wantc.Free()
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		if r.Method != "CONNECT" {
 			t.Errorf("method = %q; want CONNECT", r.Method)
 		}
@@ -496,16 +513,22 @@ func TestConnectRequest(t *testing.T) {
 	}
 }
 
-func TestTransportUserAgent(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestTransportUserAgent(t *testing.T) { run(t, testTransportUserAgent) }
+
+func testTransportUserAgent(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		_, _ = fmt.Fprintf(w, "%q", r.Header.Values("User-Agent"))
 	}))
 	defer cs.Free()
+	agent := `["Go-http-client/1.1"]`
+	if mode == http2Mode {
+		agent = `["Go-http-client/2.0"]`
+	}
 	for i, tt := range []struct {
 		setup func(*Request)
 		want  string
 	}{
-		{func(r *Request) {}, `["Go-http-client/1.1"]`},
+		{func(r *Request) {}, agent},
 		{func(r *Request) { r.Header.Set("User-Agent", "foo/1.2.3") }, `["foo/1.2.3"]`},
 		{
 			func(r *Request) {
@@ -531,11 +554,13 @@ func TestTransportUserAgent(t *testing.T) {
 	}
 }
 
-func TestStarRequestMethod(t *testing.T) {
+func TestStarRequestMethod(t *testing.T) { run(t, testStarRequestMethod) }
+
+func testStarRequestMethod(t *testing.T, mode testMode) {
 	var mu sync.Mutex // guards calls and method, which the threads of the server see
 	calls := 0
 	method := ""
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.Header().Set("foo", "bar")
 		mu.Lock()
 		calls++
@@ -557,7 +582,7 @@ func TestStarRequestMethod(t *testing.T) {
 		method = m
 		calls = 0
 		mu.Unlock()
-		u := url.URL{Scheme: "http", Host: cs.addr, Path: "*"}
+		u := url.URL{Scheme: cs.scheme(), Host: cs.addr, Path: "*"}
 		req := Request{Method: method, URL: &u}
 		res, err := cs.c.Do(&req)
 		if err != nil {
@@ -585,15 +610,17 @@ func TestStarRequestMethod(t *testing.T) {
 	}
 }
 
-func TestTransportRejectsInvalidHeaders(t *testing.T) {
+func TestTransportRejectsInvalidHeaders(t *testing.T) { run(t, testTransportRejectsInvalidHeaders) }
+
+func testTransportRejectsInvalidHeaders(t *testing.T, mode testMode) {
 	conns := uint32(0)
-	cs := prepareServer(t, HandlerFunc(nothing))
+	cs := prepareServerMode(t, mode, HandlerFunc(nothing))
 	cs.srv.ConnState = func(c net.Conn, state ConnState) {
 		if state == StateNew {
 			atomic.AddUint32(&conns, 1)
 		}
 	}
-	cs.start()
+	cs.startMode()
 	defer cs.Free()
 	cs.tr.DisableKeepAlives = true
 	for _, tt := range []struct {
@@ -628,8 +655,10 @@ func TestTransportRejectsInvalidHeaders(t *testing.T) {
 }
 
 // Issue 14607
-func TestCloseIdleConnections(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) { _, _ = io.WriteString(w, r.RemoteAddr) }))
+func TestCloseIdleConnections(t *testing.T) { run(t, testCloseIdleConnections) }
+
+func testCloseIdleConnections(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) { _, _ = io.WriteString(w, r.RemoteAddr) }))
 	defer cs.Free()
 	a1 := cs.get("/")
 	if a2 := cs.get("/"); a1 != a2 {
@@ -648,8 +677,10 @@ func (r *testErrorReader) Read(p []byte) (n int) cant EOF {
 	fail EOF("EOF")
 }
 
-func TestNoSniffExpectRequestBody(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) { w.WriteHeader(StatusUnauthorized) }))
+func TestNoSniffExpectRequestBody(t *testing.T) { run(t, testNoSniffExpectRequestBody) }
+
+func testNoSniffExpectRequestBody(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) { w.WriteHeader(StatusUnauthorized) }))
 	defer cs.Free()
 
 	// Set ExpectContinueTimeout non-zero so RoundTrip won't try to write it.
@@ -670,8 +701,10 @@ func TestNoSniffExpectRequestBody(t *testing.T) {
 	res.Free()
 }
 
-func TestServerUndeclaredTrailers(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestServerUndeclaredTrailers(t *testing.T) { run(t, testServerUndeclaredTrailers) }
+
+func testServerUndeclaredTrailers(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.Header().Set("Foo", "Bar")
 		w.Header().Set("Trailer:Foo", "Baz")
 		w.(Flusher).Flush()
@@ -757,9 +790,11 @@ func TestWriteHeaderNoCodeCheck(t *testing.T) {
 	}
 }
 
-func TestIdentityTransferEncoding(t *testing.T) {
+func TestIdentityTransferEncoding(t *testing.T) { run(t, testIdentityTransferEncoding) }
+
+func testIdentityTransferEncoding(t *testing.T, mode testMode) {
 	const body = "body"
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		gotBody, err := io.ReadAll(r.Body, context.temp)
 		if got, want := view(gotBody), body; err != nil || got != want {
 			t.Errorf("got request body = %q; want %q", got, want)

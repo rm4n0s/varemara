@@ -1,0 +1,3726 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/server.go.
+
+// TODO: turn off the serve goroutine when idle, so
+// an idle conn only has the readFrames goroutine active. (which could
+// also be optimized probably to pin less memory in crypto/tls). This
+// would involve tracking when the serve goroutine is active (atomic
+// int32 read/CAS probably?) and starting it up when frames arrive,
+// and shutting it down when all handlers exit. the occasional PING
+// packets could use time.AfterFunc to call sc.wakeStartServeLoop()
+// (which is a no-op if already running) and then queue the PING write
+// as normal. The serve loop would then exit in most cases (if no
+// Handlers running) and not be woken up again until the PING packet
+// returns.
+
+// TODO (maybe): add a mechanism for Handlers to going into
+// half-closed-local mode (rw.(io.Closer) test?) but not exit their
+// handler, and continue to be able to read from the
+// Request.Body. This would be a somewhat semantic change from HTTP/1
+// (or at least what we expose in net/http), so I'd probably want to
+// add it there too. For now, this package says that returning from
+// the Handler ServeHTTP function means you're both done reading and
+// done writing, without a way to stop just one or the other.
+
+package http2
+
+import (
+	"bufio"
+	"bytes"
+	"cancel"
+	"crypto/rand"
+	"crypto/tls"
+	"fmt"
+	"internal/hpack"
+	"internal/httpguts"
+	"internal/multimap"
+	"io"
+	"log"
+	"mem"
+	"net"
+	"net/http/internal"
+	"net/http/internal/httpcommon"
+	"net/textproto"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"thread"
+	"time"
+)
+
+// prefaceTimeout and firstSettingsTimeout are variables, where Go has constants,
+// so that the tests of this port can shorten them (as Go's tests shorten
+// goAwayTimeout).
+var (
+	prefaceTimeout       = 10 * time.Second
+	firstSettingsTimeout = 2 * time.Second // should be in-flight with preface anyway
+)
+
+const (
+	handlerChunkWriteSize = 4 << 10
+	defaultMaxStreams     = 250 // TODO: make this 100 as the GFE seems to?
+
+	// maxQueuedControlFrames is the maximum number of control frames like
+	// SETTINGS, PING and RST_STREAM that will be queued for writing before
+	// the connection is closed to prevent memory exhaustion attacks.
+	maxQueuedControlFrames = 10000
+)
+
+// Go's errClientDisconnected, errClosedBody, errHandlerComplete, errStreamClosed
+// and errHandlerPanicked are errors that are values, which many functions make
+// and which are compared with ==. Here each is made by a function of its own, whose
+// tag it is, and compared with its tag: err.Tag == errStreamClosed.StreamClosed.
+// A function that returns one of them passes it on with try.
+
+func errClientDisconnected() cant ClientDisconnected {
+	fail ClientDisconnected("client disconnected")
+}
+
+func errClosedBody() cant ClosedBody {
+	fail ClosedBody("body closed by handler")
+}
+
+func errHandlerComplete() cant HandlerComplete {
+	fail HandlerComplete("http2: request body closed due to handler exiting")
+}
+
+func errStreamClosed() cant StreamClosed {
+	fail StreamClosed("http2: stream closed")
+}
+
+// errHandlerPanicked is the error given to any callers blocked in a read from
+// Request.Body when the handler stops its answer (Go: when the main goroutine
+// panics; here ResponseWriter.Abort).
+func errHandlerPanicked() cant HandlerPanicked {
+	fail HandlerPanicked("http2: handler panicked")
+}
+
+// errStreamCause is the error that a stream was closed with when the reason was a
+// stream error with a cause: the text of the cause (Go keeps the error that was
+// the cause, for instance os.ErrDeadlineExceeded).
+func errStreamCause(cause string) cant StreamCause {
+	fail StreamCause("http2: stream closed", cause: cause)
+}
+
+// errStreamError makes the error that Go's StreamError{id, code, nil} is, for the
+// places that pass it to closeStream as a value.
+func errStreamError(id uint32, code ErrCode, cause string) cant StreamError {
+	fail StreamError("stream error", streamID: int64(id), code: int64(code), cause: cause)
+}
+
+// isClientGone reports whether err says that the client went away: Go's io.EOF,
+// io.ErrUnexpectedEOF and the errors of a connection that was closed or reset.
+func isClientGone(err error) bool {
+	if err == nil {
+		return false
+	}
+	switch err.Tag.Name {
+	case "EOF", "UnexpectedEOF", "Closed", "Reset":
+		return true
+	}
+	return false
+}
+
+// Server is an HTTP/2 server.
+type Server struct {
+	mu          sync.Mutex
+	activeConns map[*serverConn]struct{}
+	alloc       mem.Allocator // nil for context.allocator
+}
+
+func (s *Server) allocator() mem.Allocator {
+	if s.alloc == nil {
+		return context.allocator
+	}
+	return s.alloc
+}
+
+func (s *Server) registerConn(sc *serverConn) {
+	if s == nil {
+		return // if the Server was used without calling ConfigureServer
+	}
+	s.mu.Lock()
+	if s.activeConns == nil {
+		s.activeConns = make(map[*serverConn]struct{}, s.allocator())
+	}
+	s.activeConns[sc] = struct{}{}
+	s.mu.Unlock()
+}
+
+func (s *Server) unregisterConn(sc *serverConn) {
+	if s == nil {
+		return // if the Server was used without calling ConfigureServer
+	}
+	s.mu.Lock()
+	delete(s.activeConns, sc)
+	s.mu.Unlock()
+}
+
+func (s *Server) startGracefulShutdown() {
+	if s == nil {
+		return // if the Server was used without calling ConfigureServer
+	}
+	s.mu.Lock()
+	for sc := range s.activeConns {
+		sc.startGracefulShutdown()
+	}
+	s.mu.Unlock()
+}
+
+// Configure checks the TLS configuration: a list of cipher suites for TLS 1.0 to
+// 1.2 must have one that HTTP/2 requires. It fails with the tag
+// MissingRequiredCipher. (Go's Server also makes the pools of error channels here:
+// there are none.)
+//
+// Allocates: the table of the connections, a block of context.allocator, which
+// Free gives back.
+func (s *Server) Configure(conf ServerConfig, tcfg *tls.Config) cant MissingRequiredCipher {
+	s.alloc = context.allocator
+	s.activeConns = make(map[*serverConn]struct{}, s.alloc)
+
+	if tcfg.CipherSuites != nil && tcfg.MinVersion < tls.VersionTLS13 {
+		// If they already provided a TLS 1.0–1.2 CipherSuite list, return an
+		// error if it is missing ECDHE_RSA_WITH_AES_128_GCM_SHA256 or
+		// ECDHE_ECDSA_WITH_AES_128_GCM_SHA256.
+		haveRequired := false
+		for _, cs := range tcfg.CipherSuites {
+			switch cs {
+			case tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				// Alternative MTI cipher to not discourage ECDSA-only servers.
+				// See http://golang.org/cl/30721 for further information.
+				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256:
+				haveRequired = true
+			}
+		}
+		if !haveRequired {
+			fail MissingRequiredCipher("http2: TLSConfig.CipherSuites is missing an HTTP/2-required AES_128_GCM_SHA256 cipher (need at least one of TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 or TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)")
+		}
+	}
+
+	// Note: not setting MinVersion to tls.VersionTLS12,
+	// as we don't want to interfere with HTTP/1.1 traffic
+	// on the user's server. We enforce TLS 1.2 later once
+	// we accept a connection. Ideally this should be done
+	// during next-proto selection, but using TLS <1.2 with
+	// HTTP/2 is still the client's bug.
+}
+
+// Free gives back the table of the connections. No connection is served any more.
+// Go has no such method.
+func (s *Server) Free() {
+	if s.activeConns != nil {
+		free(s.activeConns)
+		s.activeConns = nil
+	}
+}
+
+// GracefulShutdown asks every connection that is served to say GOAWAY to its
+// client and to end when its streams have.
+func (s *Server) GracefulShutdown() {
+	s.startGracefulShutdown()
+}
+
+// ServeConnOpts are options for the Server.ServeConn method.
+//
+// Go's Context is the token of context.cancel of the thread that calls ServeConn;
+// its UpgradeRequest and Settings, for the upgrade of an unencrypted
+// connection (h2c), are left out (see PORT.md).
+type ServeConnOpts struct {
+	// BaseConfig optionally sets the base configuration
+	// for values. If nil, defaults are used.
+	BaseConfig ServerConfig
+
+	// Handler specifies which handler to use for processing
+	// requests. If nil, every request gets the answer 404.
+	Handler Handler
+
+	// SawClientPreface is set if the HTTP/2 connection preface
+	// has already been read from the connection.
+	SawClientPreface bool
+}
+
+// ServeConn serves HTTP/2 requests on the provided connection and
+// blocks until the connection is no longer readable.
+//
+// ServeConn starts speaking HTTP/2 assuming that c has not had any
+// reads or writes. It writes its initial settings frame and expects
+// to be able to read the preface and settings frame from the
+// client. If c has a ConnectionState method like a *tls.Conn, the
+// ConnectionState is used to verify the TLS ciphersuite and to set
+// the Request.TLS field in Handlers.
+//
+// ServeConn does not support h2c by itself. Any h2c support must be
+// implemented in terms of providing a suitably-behaving net.Conn.
+//
+// The opts parameter is optional. If nil, default values are used.
+//
+// The connection is the caller's: ServeConn closes it, and the caller frees it.
+// Everything that the serving needs comes from context.allocator, which several
+// threads use (the heap is safe for them), and is given back when ServeConn
+// returns, with the threads that it started. context.cancel is the token of the
+// connection: the token of each stream is below it.
+func (s *Server) ServeConn(c net.Conn, opts *ServeConnOpts) {
+	var o ServeConnOpts
+	if opts != nil {
+		o = *opts
+	}
+	s.serveConn(c, &o, nil)
+}
+
+// A serverConfigDefaults is the configuration of a connection that was given none.
+type serverConfigDefaults struct{}
+
+func (*serverConfigDefaults) MaxHeaderBytes() int            { return 0 }
+func (*serverConfigDefaults) MaxHeaderValueCount() int       { return 0 }
+func (*serverConfigDefaults) ConnState(net.Conn, ConnState) {}
+func (*serverConfigDefaults) DoKeepAlives() bool             { return true }
+func (*serverConfigDefaults) WriteTimeout() time.Duration    { return 0 }
+func (*serverConfigDefaults) SendPingTimeout() time.Duration { return 0 }
+func (*serverConfigDefaults) ErrorLog() *log.Logger          { return nil }
+func (*serverConfigDefaults) ReadTimeout() time.Duration     { return 0 }
+func (*serverConfigDefaults) HTTP2Config() Config            { return Config{} }
+func (*serverConfigDefaults) DisableClientPriority() bool    { return false }
+func (*serverConfigDefaults) IdleTimeout() time.Duration     { return 0 }
+
+var noServerConfig serverConfigDefaults
+
+// notFoundHandler is the handler of a connection that was given none.
+type notFoundHandler struct{}
+
+func (*notFoundHandler) ServeHTTP(w *responseWriter, r *ServerRequest) {
+	w.WriteHeader(404)
+}
+
+var noHandler notFoundHandler
+
+func (s *Server) serveConn(c net.Conn, opts *ServeConnOpts, newf func(*serverConn)) {
+	a := context.allocator
+	// The serve loop empties its scratch memory at every turn, and nobody else
+	// uses it: a connection that lives long makes no pile of it.
+	temp := mem.NewArena(64<<10, a)
+	defer temp.Destroy()
+	context.temp = temp
+
+	hs := opts.BaseConfig
+	if hs == nil {
+		hs = &noServerConfig
+	}
+	handler := opts.Handler
+	if handler == nil {
+		handler = &noHandler
+	}
+	conf := configFromServer(hs)
+	sc := new(serverConn, a)
+	sc.alloc = a
+	sc.srv = s
+	sc.hs = hs
+	sc.conn = c
+	sc.remoteAddrStr = c.RemoteAddr().String(a)
+	sc.bw = newBufferedWriter(c, conf.WriteByteTimeout, a)
+	sc.handler = handler
+	sc.streams = make(map[uint32]*stream, a)
+	sc.q.init(a)
+	sc.readGate = sync.NewChan[struct{}](1, a)
+	sc.writeJobs = sync.NewChan[writeJob](1, a)
+	sc.doneServing.Init(a)
+	sc.clientMaxStreams = 1<<32 - 1 // Section 6.5.2: "Initially, there is no limit to this value"
+	sc.advMaxStreams = uint32(conf.MaxConcurrentStreams)
+	sc.initialStreamRecvWindowSize = int32(conf.MaxReceiveBufferPerStream)
+	sc.maxFrameSize = initialMaxFrameSize
+	sc.pingTimeout = conf.PingTimeout
+	sc.countErrorFunc = conf.CountError
+	sc.pushEnabled = true
+	sc.sawClientPreface = opts.SawClientPreface
+	defer sc.free()
+	if newf != nil {
+		newf(sc)
+	}
+
+	s.registerConn(sc)
+	defer s.unregisterConn(sc)
+
+	switch {
+	case sc.hs.DisableClientPriority():
+		sc.writeSched = newRoundRobinWriteScheduler(a)
+	default:
+		sc.writeSched = newPriorityWriteSchedulerRFC9218(a)
+	}
+
+	// These start at the RFC-specified defaults. If there is a higher
+	// configured value for inflow, that will be updated when we send a
+	// WINDOW_UPDATE shortly after sending SETTINGS.
+	sc.flow.init()
+	sc.inflow.init(initialWindowSize)
+	sc.hpackEncoder = hpack.NewEncoder(&sc.headerWriteBuf, a)
+	sc.hpackEncoder.SetMaxDynamicTableSizeLimit(uint32(conf.MaxEncoderHeaderTableSize))
+
+	fr := NewFramer(sc.bw, c, a)
+	if conf.CountError != nil {
+		fr.countError = conf.CountError
+	}
+	fr.ReadMetaHeaders = hpack.NewDecoder(uint32(conf.MaxDecoderHeaderTableSize), nil, a)
+	fr.MaxHeaderListSize = sc.maxHeaderListSize()
+	fr.MaxHeaderValueCount = sc.hs.MaxHeaderValueCount()
+	fr.SetMaxReadFrameSize(uint32(conf.MaxReadFrameSize))
+	sc.framer = fr
+
+	if tc, ok := c.(connectionStater); ok {
+		sc.tlsState = new(tls.ConnectionState, a)
+		*sc.tlsState = tc.ConnectionState()
+
+		// Optionally override the ConnectionState in tests.
+		if sc.hooks != nil {
+			sc.hooks.overrideTLS(sc.tlsState)
+		}
+
+		// 9.2 Use of TLS Features
+		// An implementation of HTTP/2 over TLS MUST use TLS
+		// 1.2 or higher with the restrictions on feature set
+		// and cipher suite described in this section. Due to
+		// implementation limitations, it might not be
+		// possible to fail TLS negotiation. An endpoint MUST
+		// immediately terminate an HTTP/2 connection that
+		// does not meet the TLS requirements described in
+		// this section with a connection error (Section
+		// 5.4.1) of type INADEQUATE_SECURITY.
+		if sc.tlsState.Version < tls.VersionTLS12 {
+			sc.rejectConn(ErrCodeInadequateSecurity, "TLS version too low")
+			return
+		}
+
+		if sc.tlsState.ServerName == "" {
+			// Client must use SNI, but we don't enforce that anymore,
+			// since it was causing problems when connecting to bare IP
+			// addresses during development.
+			//
+			// TODO: optionally enforce? Or enforce at the time we receive
+			// a new request, and verify the ServerName matches the :authority?
+			// But that precludes proxy situations, perhaps.
+			//
+			// So for now, do nothing here again.
+		}
+
+		if !conf.PermitProhibitedCipherSuites && isBadCipher(sc.tlsState.CipherSuite) {
+			// "Endpoints MAY choose to generate a connection error
+			// (Section 5.4.1) of type INADEQUATE_SECURITY if one of
+			// the prohibited cipher suites are negotiated."
+			//
+			// We choose that. In my opinion, the spec is weak
+			// here. It also says both parties must support at least
+			// TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 so there's no
+			// excuses here. If we really must, we could allow an
+			// "AllowInsecureWeakCiphers" option on the server later.
+			// Let's see how it plays out first.
+			why := fmt.SprintfIn(context.temp, "Prohibited TLS 1.2 Cipher Suite: %x", sc.tlsState.CipherSuite)
+			sc.rejectConn(ErrCodeInadequateSecurity, why)
+			return
+		}
+	}
+
+	sc.serve(conf)
+}
+
+func (sc *serverConn) rejectConn(err ErrCode, debug string) {
+	sc.vlogf("http2: server rejecting conn: %v, %s", err, debug)
+	// ignoring errors. hanging up anyway.
+	d := strings.Bytes(debug, context.temp)
+	_ = sc.framer.WriteGoAway(0, err, d)
+	_ = sc.bw.Flush()
+	_ = sc.conn.Close()
+}
+
+type serverConn struct {
+	// Immutable:
+	srv         *Server
+	hs          ServerConfig
+	conn        net.Conn
+	bw          *bufferedWriter // writing to conn
+	handler     Handler
+	framer      *Framer
+	doneServing closeWaiter // closed when serverConn.serve ends
+
+	// Go has a channel for each kind of message that the serve loop gets (readFrameCh,
+	// wantWriteFrameCh, wroteFrameCh, bodyReadCh and serveMsgCh). Here they are one
+	// queue: a handler or a timer never waits for the serve loop, which is also what
+	// Go's buffered channels and the selects on doneServing make of them.
+	q         serveQueue
+	readGate  *sync.Chan[struct{}] // from serve to readFrames: the frame is done with, read the next one
+	writeJobs *sync.Chan[writeJob] // from serve to the thread that writes (Go starts a goroutine for each write)
+
+	flow             connOutflow          // conn-wide (not stream-specific) outbound flow control
+	inflow           inflow               // conn-wide inbound flow control
+	tlsState         *tls.ConnectionState // shared by all handlers, like net/http
+	hooks            serverHooks                 // for tests; nil otherwise
+	remoteAddrStr    string
+	writeSched       WriteScheduler
+	countErrorFunc   func(errType string)
+	alloc            mem.Allocator // where the memory of the connection comes from (context.allocator when nil)
+
+	// Everything following is owned by the serve loop:
+	pushEnabled                 bool
+	sawClientPreface            bool // preface has already been read, used in h2c upgrade
+	sawFirstSettings            bool // got the initial SETTINGS frame after the preface
+	needToSendSettingsAck       bool
+	unackedSettings             int    // how many SETTINGS have we sent without ACKs?
+	pendingEncoderTableSize     bool   // peer changed SETTINGS_HEADER_TABLE_SIZE; apply to hpackEncoder before the next frame write
+	encoderTableSizeMin         uint32 // smallest SETTINGS_HEADER_TABLE_SIZE since the last apply
+	encoderTableSize            uint32 // latest SETTINGS_HEADER_TABLE_SIZE
+	queuedControlFrames         int    // control frames in the writeSched queue
+	clientMaxStreams            uint32 // SETTINGS_MAX_CONCURRENT_STREAMS from client (our PUSH_PROMISE limit)
+	advMaxStreams               uint32 // our SETTINGS_MAX_CONCURRENT_STREAMS advertised the client
+	curClientStreams            uint32 // number of open streams initiated by the client
+	curPushedStreams            uint32 // number of open streams initiated by server push
+	curHandlers                 uint32 // number of running handler goroutines
+	maxClientStreamID           uint32 // max ever seen from client (odd), or 0 if there have been no client requests
+	maxPushPromiseID            uint32 // ID of the last push promise (even), or 0 if there have been no pushes
+	streams                     map[uint32]*stream
+	unstartedHandlers           [dynamic]unstartedHandler
+	initialStreamRecvWindowSize int32
+	maxFrameSize                int32
+	peerMaxHeaderListSize       uint32            // zero means unknown (default)
+	canonHeader                 map[string]string // http2-lower-case -> Go-Canonical-Case: the strings are the connection's
+	canonHeaderKeysSize         int               // canonHeader keys size in bytes
+	writingFrame                bool              // started writing a frame (on serve goroutine or separate)
+	writingFrameAsync           bool              // started a frame on its own goroutine but haven't heard back on wroteFrameCh
+	writingStream               *stream           // the stream of the frame that is being written, nil for none
+	needsFrameFlush             bool              // last frame write wasn't a flush
+	inGoAway                    bool              // we've started to or sent GOAWAY
+	inFrameScheduleLoop         bool              // whether we're in the scheduleFrameWrite loop
+	needToSendGoAway            bool              // we need to schedule a GOAWAY frame write
+	pingSent                    bool
+	sentPingData                [8]byte
+	goAwayCode                  ErrCode
+	shutdownTimer               *time.Timer // nil until used
+	idleTimer                   *time.Timer // nil if unused
+	settingsTimer               *time.Timer // nil when it was stopped
+	readIdleTimeout             time.Duration
+	pingTimeout                 time.Duration
+	readIdleTimer               *time.Timer // nil if unused
+	stopped                     bool        // the serve loop is over: nothing is scheduled any more
+
+	// The streams that are not freed yet, a list through stream.prevAll and nextAll.
+	// A stream is freed when it is closed, its handler is done, and no frame of it
+	// is being written (maybeFreeStream).
+	allStreams *stream
+
+	// The threads of the connection.
+	reader *thread.Thread // readFrames
+	writer *thread.Thread // writeJobs
+
+	// Owned by the writeFrameAsync goroutine:
+	headerWriteBuf bytes.Buffer
+	hpackEncoder   *hpack.Encoder
+
+	// Used by startGracefulShutdown.
+	shutdownOnce sync.Once
+
+	// Used for RFC 9218 prioritization.
+	hasIntermediary bool // connection is done via an intermediary / proxy
+	priorityAware   bool // the client has sent priority signal, meaning that it is aware of it.
+}
+
+// allocator returns the memory of the connection.
+func (sc *serverConn) allocator() mem.Allocator {
+	if sc.alloc == nil {
+		return context.allocator
+	}
+	return sc.alloc
+}
+
+func (sc *serverConn) writeSchedIgnoresRFC7540() bool {
+	switch sc.writeSched.(type) {
+	case *priorityWriteSchedulerRFC9218:
+		return true
+	case *roundRobinWriteScheduler:
+		return true
+	default:
+		return false
+	}
+}
+
+const DefaultMaxHeaderBytes = 1 << 20 // keep this in sync with net/http
+
+func (sc *serverConn) maxHeaderListSize() uint32 {
+	n := sc.hs.MaxHeaderBytes()
+	if n <= 0 {
+		n = DefaultMaxHeaderBytes
+	}
+	return uint32(adjustHTTP1MaxHeaderSize(int64(n)))
+}
+
+func (sc *serverConn) curOpenStreams() uint32 {
+	return sc.curClientStreams + sc.curPushedStreams
+}
+
+// stream represents a stream. This is the minimal metadata needed by
+// the serve goroutine. Most of the actual stream state is owned by
+// the http.Handler's goroutine in the responseWriter. The stream owns the
+// memory of the response (rws) and of the request (arena), and the serve loop
+// gives it back when the stream is closed, its handler has returned and no frame
+// of it is being written (serverConn.maybeFreeStream).
+type stream struct {
+	// immutable:
+	sc        *serverConn
+	id        uint32
+	body      *pipe // non-nil if expecting DATA frames
+	reqBody   *requestBody
+	cw        closeWaiter // closed wait stream transitions to closed state
+	cancelSrc *cancel.Source // Go's ctx and cancelCtx: the token of the handler's context.cancel
+	arena     *mem.Arena     // the memory of the request and of what the handler hands to the serve loop
+	rws       *responseWriterState
+	rw        *responseWriter
+	handler   *thread.Thread // nil until the handler runs
+	readFn    func()         // run by the body when it ends: copies the trailers (a clone)
+
+	// owned by serverConn's serve loop:
+	bodyBytes        int64   // body bytes seen so far
+	declBodyBytes    int64   // or -1 if undeclared
+	flow             outflow // limits writing from Handler to client
+	inflow           inflow  // what the client is allowed to POST/etc to us
+	state            streamState
+	resetQueued      bool        // RST_STREAM queued for write; set by sc.resetStream
+	gotTrailerHeader bool        // HEADER frame for trailers was seen
+	wroteHeaders     bool        // whether we wrote headers (not status 100)
+	readDeadline     *time.Timer // nil if unused
+	writeDeadline    *time.Timer // nil if unused
+	closeErr         error       // set before cw is closed; the stream's own copy
+	resetCause       string      // the cause of the RST_STREAM that was queued (a constant)
+
+	trailer    Header // accumulated trailers (memory of the connection)
+	reqTrailer Header // handler's Request.Trailer (memory of the arena)
+
+	// What the serve loop knows of the life of the stream.
+	handlerStarted  bool
+	handlerQueued   bool // waits in unstartedHandlers
+	pinned          int  // wroteFrame is working with the stream: it is not given back
+	handlerFinished bool // the handler has returned, or never ran
+	freed           bool
+	prevAll         *stream
+	nextAll         *stream
+
+	// abandoned has the channels of the writes whose answer nobody waited for
+	// (the stream closed first). Only the handler adds to it; the stream's free gives them back.
+	abandoned [dynamic]*sync.Chan[error]
+}
+
+func (sc *serverConn) Framer() *Framer { return sc.framer }
+func (sc *serverConn) CloseConn() cant { try sc.conn.Close() }
+func (sc *serverConn) Flush() cant     { try sc.bw.Flush() }
+func (sc *serverConn) HeaderEncoder() (*hpack.Encoder, *bytes.Buffer) {
+	return sc.hpackEncoder, &sc.headerWriteBuf
+}
+
+func (sc *serverConn) state(streamID uint32) (streamState, *stream) {
+	// http://tools.ietf.org/html/rfc7540#section-5.1
+	if st, ok := sc.streams[streamID]; ok {
+		return st.state, st
+	}
+	// "The first use of a new stream identifier implicitly closes all
+	// streams in the "idle" state that might have been initiated by
+	// that peer with a lower-valued stream identifier. For example, if
+	// a client sends a HEADERS frame on stream 7 without ever sending a
+	// frame on stream 5, then stream 5 transitions to the "closed"
+	// state when the first frame for stream 7 is sent or received."
+	if streamID%2 == 1 {
+		if streamID <= sc.maxClientStreamID {
+			return stateClosed, nil
+		}
+	} else {
+		if streamID <= sc.maxPushPromiseID {
+			return stateClosed, nil
+		}
+	}
+	return stateIdle, nil
+}
+
+// setConnState calls the net/http ConnState hook for this connection, if configured.
+// Note that the net/http package does StateNew and StateClosed for us.
+// There is currently no plan for StateHijacked or hijacking HTTP/2 connections.
+func (sc *serverConn) setConnState(state ConnState) {
+	sc.hs.ConnState(sc.conn, state)
+}
+
+// vlogf and logf write to the error log of the server (log.Printf when it has
+// none). The format is Go's; the arguments are what fmt prints.
+func (sc *serverConn) vlogf(format string, args ...any) {
+	if VerboseLogs {
+		sc.logf(format, args...)
+	}
+}
+
+func (sc *serverConn) logf(format string, args ...any) {
+	if lg := sc.hs.ErrorLog(); lg != nil {
+		lg.Printf(format, args...)
+	} else {
+		log.Printf(format, args...)
+	}
+}
+
+// isClosedConnError reports whether err is an error from use of a closed
+// network connection.
+func isClosedConnError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return err.Tag.Name == "Closed"
+}
+
+func (sc *serverConn) condlogf(err error, format string, args ...any) {
+	if err == nil {
+		return
+	}
+	if isClientGone(err) || err.Tag.Name == "PrefaceTimeout" {
+		// Boring, expected errors.
+		sc.vlogf(format, args...)
+	} else {
+		sc.logf(format, args...)
+	}
+}
+
+// maxCachedCanonicalHeadersKeysSize is an arbitrarily-chosen limit on the size
+// of the entries in the canonHeader cache.
+// This should be larger than the size of unique, uncommon header keys likely to
+// be sent by the peer, while not so high as to permit unreasonable memory usage
+// if the peer sends an unbounded number of unique header keys.
+const maxCachedCanonicalHeadersKeysSize = 2048
+
+// canonicalHeader returns the canonical form of the header name v. The string is
+// a constant or memory of the connection (the cache), and good until the connection
+// is freed; a name that does not fit in the cache is made in context.temp, which the
+// serve loop empties.
+func (sc *serverConn) canonicalHeader(v string) string {
+	cv, ok := httpcommon.CachedCanonicalHeader(v)
+	if ok {
+		return cv
+	}
+	cv, ok = sc.canonHeader[v]
+	if ok {
+		return cv
+	}
+	if sc.canonHeader == nil {
+		sc.canonHeader = make(map[string]string, sc.alloc)
+	}
+	size := 100 + len(v)*2 // 100 bytes of map overhead + key + value
+	if sc.canonHeaderKeysSize+size <= maxCachedCanonicalHeadersKeysSize {
+		cv = textproto.CanonicalMIMEHeaderKey(v, sc.alloc)
+		sc.canonHeader[strings.Clone(v, sc.alloc)] = cv
+		sc.canonHeaderKeysSize += size
+		return cv
+	}
+	return textproto.CanonicalMIMEHeaderKey(v, context.temp)
+}
+
+// A msgKind says what a serveMsg is. Go has a channel for each of the first
+// four and for the rest of the messages of serveMsgCh (the values of the type
+// serverMessage, the functions and *startPushRequest).
+type msgKind uint8
+
+const (
+	msgNone msgKind = iota
+	msgReadFrame
+	msgWantWrite
+	msgWroteFrame
+	msgBodyRead
+	msgSettingsTimer
+	msgIdleTimer
+	msgReadIdleTimer
+	msgShutdownTimer
+	msgGracefulShutdown
+	msgHandlerDone
+	msgStartPush
+	msgFunc
+)
+
+// A serveMsg is a message for the serve loop. Whoever pushes one hands over
+// what it owns (err, fn, the writer in wr); when the queue is closed the push
+// fails, and the sender keeps it.
+type serveMsg struct {
+	kind  msgKind
+	f     Frame // msgReadFrame: a view of the Framer, good until the serve loop has read the gate
+	err   error // msgReadFrame, msgWroteFrame: owned by the message
+	wr    FrameWriteRequest
+	st    *stream // msgBodyRead (nil for the connection), msgHandlerDone
+	n     int
+	cause string // msgWantWrite of a RST_STREAM: the cause of the stream error (a constant)
+	push  *startPushRequest
+	fn    func(*serverConn) // msgFunc: a clone, which the receiver frees
+}
+
+// A serveQueue is the mailbox of the serve loop: many threads push, the serve
+// thread pops. Nothing that pushes waits for the serve loop.
+type serveQueue struct {
+	mu     sync.Mutex
+	cond   sync.Cond
+	items  [dynamic]serveMsg
+	head   int
+	closed bool
+}
+
+func (q *serveQueue) init(a mem.Allocator) {
+	q.cond.L = &q.mu
+	q.items = make([dynamic]serveMsg, 0, 16, a)
+}
+
+// push adds m; it reports false, and does nothing, when the queue is closed.
+func (q *serveQueue) push(m serveMsg) bool {
+	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
+		return false
+	}
+	q.items = append(q.items, m)
+	q.cond.Signal()
+	q.mu.Unlock()
+	return true
+}
+
+// pop waits for a message and removes it.
+func (q *serveQueue) pop() serveMsg {
+	q.mu.Lock()
+	for q.head >= len(q.items) {
+		q.cond.Wait()
+	}
+	m := q.items[q.head]
+	q.items[q.head] = serveMsg{}
+	q.head++
+	if q.head == len(q.items) {
+		q.items = q.items[:0]
+		q.head = 0
+	} else if q.head >= 256 && q.head*2 >= len(q.items) {
+		n := copy(q.items[:], q.items[q.head:])
+		for i := n; i < len(q.items); i++ {
+			q.items[i] = serveMsg{}
+		}
+		q.items = q.items[:n]
+		q.head = 0
+	}
+	q.mu.Unlock()
+	return m
+}
+
+// close stops the queue from taking messages.
+func (q *serveQueue) close() {
+	q.mu.Lock()
+	q.closed = true
+	q.mu.Unlock()
+}
+
+// drain gives back what the messages that were never read own, and the array.
+func (q *serveQueue) drain(sc *serverConn) {
+	q.mu.Lock()
+	for i := q.head; i < len(q.items); i++ {
+		m := &q.items[i]
+		free(m.err)
+		m.wr.release(sc.alloc)
+		free(m.fn)
+		m.fn = nil
+	}
+	free(q.items)
+	q.items = nil
+	q.head = 0
+	q.mu.Unlock()
+}
+
+// A writeJob is a frame for the thread that writes (Go's writeFrameAsync).
+type writeJob struct {
+	wr FrameWriteRequest
+	wd *writeData // not nil: the frame is encoded already, and only endWrite is left
+}
+
+// readFrames is the loop that reads incoming frames.
+// It takes care to only read one frame at a time, blocking until the
+// consumer is done with the frame.
+// It's run on its own thread.
+func (sc *serverConn) readFrames() {
+	for {
+		f, err := sc.framer.ReadFrame()
+		terminal := terminalReadFrameError(err)
+		m := serveMsg{kind: msgReadFrame, f: f, err: err}
+		if !sc.q.push(m) {
+			free(m.err)
+			return
+		}
+		var gate, gone struct{}
+		if sync.Select(sc.readGate.RecvCase(&gate), sc.doneServing.ch.RecvCase(&gone)) != 0 {
+			return
+		}
+		if terminal {
+			return
+		}
+	}
+}
+
+// frameWriteResult is the message passed from writeFrameAsync to the serve goroutine.
+// (Here it is a serveMsg of the kind msgWroteFrame.)
+
+// writeFrameAsync runs on a thread of its own, which lives as long as the
+// connection, and writes the frames that the serve loop gives it, one at a time,
+// then reports when each is done. (Go starts a goroutine for each frame; here
+// there is one thread, which takes the next job when the serve loop has heard of
+// the last one.)
+func (sc *serverConn) writeFrameAsync() {
+	for {
+		job, ok := sc.writeJobs.Recv()
+		if !ok {
+			return
+		}
+		err := sc.writeOneFrame(job)
+		m := serveMsg{kind: msgWroteFrame, wr: job.wr, err: err}
+		if !sc.q.push(m) {
+			m.wr.release(sc.alloc)
+			free(m.err)
+		}
+	}
+}
+
+func (sc *serverConn) writeOneFrame(job writeJob) cant {
+	if job.wd == nil {
+		try job.wr.write.writeFrame(sc)
+	} else {
+		try sc.framer.endWrite()
+	}
+}
+
+// closeAllStreamsOnConnClose closes the streams that are open.
+func (sc *serverConn) closeAllStreamsOnConnClose() {
+	open := make([dynamic]*stream, 0, len(sc.streams), context.temp)
+	for _, st := range sc.streams {
+		open = append(open, st)
+	}
+	for _, st := range open {
+		e := errClientDisconnected()
+		sc.closeStream(st, e)
+	}
+	free(open)
+}
+
+func (sc *serverConn) stopShutdownTimer() {
+	if t := sc.shutdownTimer; t != nil {
+		t.Stop()
+	}
+}
+
+// stopTimers gives back the timers of the connection. No timer fires afterwards,
+// and none is running (the function of a timer only sends a message).
+func (sc *serverConn) stopTimers() {
+	if sc.shutdownTimer != nil {
+		sc.shutdownTimer.Free()
+		sc.shutdownTimer = nil
+	}
+	if sc.idleTimer != nil {
+		sc.idleTimer.Free()
+		sc.idleTimer = nil
+	}
+	if sc.readIdleTimer != nil {
+		sc.readIdleTimer.Free()
+		sc.readIdleTimer = nil
+	}
+	if sc.settingsTimer != nil {
+		sc.settingsTimer.Free()
+		sc.settingsTimer = nil
+	}
+}
+
+// startThreads starts the thread that writes the frames. It reports false when there is none.
+func (sc *serverConn) startWriter() bool {
+	t, err := thread.Start(func() cant {
+		sc.writeFrameAsync()
+	}, sc.alloc)
+	if err != nil {
+		sc.logf("http2: server could not start a thread: %v", err.Message)
+		return false
+	}
+	sc.writer = t
+	return true
+}
+
+func (sc *serverConn) startReader() bool {
+	t, err := thread.Start(func() cant {
+		sc.readFrames()
+	}, sc.alloc)
+	if err != nil {
+		sc.logf("http2: server could not start a thread: %v", err.Message)
+		return false
+	}
+	sc.reader = t
+	return true
+}
+
+func (sc *serverConn) serve(conf Config) {
+	if !sc.startWriter() {
+		return
+	}
+
+	if VerboseLogs {
+		sc.vlogf("http2: server connection from %v on %p", sc.remoteAddrStr, sc.hs)
+	}
+
+	settings := newWriteSettings(sc.alloc,
+		Setting{SettingMaxFrameSize, uint32(conf.MaxReadFrameSize)},
+		Setting{SettingMaxConcurrentStreams, sc.advMaxStreams},
+		Setting{SettingMaxHeaderListSize, sc.maxHeaderListSize()},
+		Setting{SettingHeaderTableSize, uint32(conf.MaxDecoderHeaderTableSize)},
+		Setting{SettingInitialWindowSize, uint32(sc.initialStreamRecvWindowSize)})
+	if !disableExtendedConnectProtocol {
+		settings.s = append(settings.s, Setting{SettingEnableConnectProtocol, 1})
+	}
+	if sc.writeSchedIgnoresRFC7540() {
+		settings.s = append(settings.s, Setting{SettingNoRFC7540Priorities, 1})
+	}
+	sc.writeFrame(FrameWriteRequest{
+		write: settings,
+	})
+	sc.unackedSettings++
+
+	// Each connection starts with initialWindowSize inflow tokens.
+	// If a higher value is configured, we add more tokens.
+	if diff := conf.MaxReceiveBufferPerConnection - initialWindowSize; diff > 0 {
+		sc.sendWindowUpdate(nil, int(diff))
+	}
+
+	if err := sc.readPreface(); err != nil {
+		sc.condlogf(err, "http2: server: error reading preface from client %v: %v", sc.remoteAddrStr, err.Message)
+		return
+	}
+	// Now that we've got the preface, get us out of the
+	// "StateNew" state. We can't go directly to idle, though.
+	// Active means we read some data and anticipate a request. We'll
+	// do another Active when we get a HEADERS frame.
+	sc.setConnState(ConnStateActive)
+	sc.setConnState(ConnStateIdle)
+
+	if idle := sc.hs.IdleTimeout(); idle > 0 {
+		sc.idleTimer = time.AfterFunc(idle, func() { sc.onIdleTimer() }, sc.alloc)
+	}
+
+	if conf.SendPingTimeout > 0 {
+		sc.readIdleTimeout = conf.SendPingTimeout
+		sc.readIdleTimer = time.AfterFunc(conf.SendPingTimeout, func() { sc.onReadIdleTimer() }, sc.alloc)
+	}
+
+	if !sc.startReader() { // closed when the connection is
+		return
+	}
+
+	sc.settingsTimer = time.AfterFunc(firstSettingsTimeout, func() { sc.onSettingsTimer() }, sc.alloc)
+
+	lastFrameTime := time.Now()
+	for {
+		freeAll(context.temp)
+		m := sc.q.pop()
+		switch m.kind {
+		case msgWantWrite:
+			wr := m.wr
+			if rst, ok := wr.write.(*writeRSTStream); ok {
+				sc.resetStream(rst.StreamID, rst.Code, m.cause)
+				wr.release(sc.alloc)
+				break
+			}
+			sc.writeFrame(wr)
+		case msgWroteFrame:
+			sc.wroteFrame(m.wr, m.err)
+			free(m.err)
+		case msgReadFrame:
+			lastFrameTime = time.Now()
+			keep := sc.processFrameFromReader(m.f, m.err)
+			free(m.err)
+			if !keep {
+				return
+			}
+			sc.readGate.Send(struct{}{})
+			if sc.settingsTimer != nil {
+				sc.settingsTimer.Free()
+				sc.settingsTimer = nil
+			}
+		case msgBodyRead:
+			sc.noteBodyRead(m.st, m.n)
+		case msgSettingsTimer:
+			sc.logf("timeout waiting for SETTINGS frames from %v", sc.remoteAddrStr)
+			return
+		case msgIdleTimer:
+			sc.vlogf("connection is idle")
+			sc.goAway(ErrCodeNo)
+		case msgReadIdleTimer:
+			if !sc.handlePingTimer(lastFrameTime) {
+				return
+			}
+		case msgShutdownTimer:
+			sc.vlogf("GOAWAY close timer fired; closing conn from %v", sc.remoteAddrStr)
+			return
+		case msgGracefulShutdown:
+			sc.startGracefulShutdownInternal()
+		case msgHandlerDone:
+			sc.handlerDone(m.st)
+		case msgStartPush:
+			sc.startPush(m.push)
+		case msgFunc:
+			m.fn(sc)
+			free(m.fn)
+		default:
+			panic("http2: unknown message of the serve loop")
+		}
+
+		// If the peer is causing us to generate a lot of control frames,
+		// but not reading them from us, assume they are trying to make us
+		// run out of memory.
+		if sc.queuedControlFrames > maxQueuedControlFrames {
+			sc.vlogf("http2: too many control frames in send queue, closing connection")
+			return
+		}
+
+		// Start the shutdown timer after sending a GOAWAY. When sending GOAWAY
+		// with no error code (graceful shutdown), don't start the timer until
+		// all open streams have been completed.
+		sentGoAway := sc.inGoAway && !sc.needToSendGoAway && !sc.writingFrame
+		gracefulShutdownComplete := sc.goAwayCode == ErrCodeNo && sc.curOpenStreams() == 0
+		if sentGoAway && sc.shutdownTimer == nil && (sc.goAwayCode != ErrCodeNo || gracefulShutdownComplete) {
+			sc.shutDownIn(goAwayTimeout)
+		}
+	}
+}
+
+// handlePingTimer reports false when the connection is to be closed.
+func (sc *serverConn) handlePingTimer(lastFrameReadTime time.Time) bool {
+	if sc.pingSent {
+		sc.logf("timeout waiting for PING response")
+		if f := sc.countErrorFunc; f != nil {
+			f("conn_close_lost_ping")
+		}
+		_ = sc.conn.Close()
+		return true
+	}
+
+	pingAt := lastFrameReadTime.Add(sc.readIdleTimeout)
+	now := time.Now()
+	if pingAt.After(now) {
+		// We received frames since arming the ping timer.
+		// Reset it for the next possible timeout.
+		sc.readIdleTimer.Reset(pingAt.Sub(now))
+		return true
+	}
+
+	sc.pingSent = true
+	// Ignore crypto/rand.Read errors: It generally can't fail, and worse case if it does
+	// is we send a PING frame containing 0s.
+	rand.Read(sc.sentPingData[:])
+	w := new(writePing, sc.alloc)
+	w.data = sc.sentPingData
+	sc.writeFrame(FrameWriteRequest{
+		write: w,
+	})
+	sc.readIdleTimer.Reset(sc.pingTimeout)
+	return true
+}
+
+// A message value (Go's serverMessage) is a serveMsg of that kind.
+
+func (sc *serverConn) onSettingsTimer() { sc.sendServeMsg(msgSettingsTimer) }
+func (sc *serverConn) onIdleTimer()     { sc.sendServeMsg(msgIdleTimer) }
+func (sc *serverConn) onReadIdleTimer() { sc.sendServeMsg(msgReadIdleTimer) }
+func (sc *serverConn) onShutdownTimer() { sc.sendServeMsg(msgShutdownTimer) }
+
+// sendServeMsg tells the serve loop; nothing happens when it is over.
+func (sc *serverConn) sendServeMsg(kind msgKind) {
+	_ = sc.q.push(serveMsg{kind: kind})
+}
+
+// sendServeFunc has the serve loop run fn, which it gets as a clone.
+func (sc *serverConn) sendServeFunc(fn func(*serverConn)) {
+	m := serveMsg{kind: msgFunc, fn: clone(fn, sc.alloc)}
+	if !sc.q.push(m) {
+		free(m.fn)
+	}
+}
+
+// readPreface reads the ClientPreface greeting from the peer or
+// fails with PrefaceTimeout on timeout, or with BadPreface if the greeting
+// is invalid. (Go reads on a goroutine and waits for a timer; here the read has a
+// deadline.)
+func (sc *serverConn) readPreface() cant PrefaceTimeout, BadPreface {
+	if sc.sawClientPreface {
+		return
+	}
+	_ = sc.conn.SetReadDeadline(time.Now().Add(prefaceTimeout))
+	var buf [len(ClientPreface)]byte
+	_, err := io.ReadFull(sc.conn, buf[:])
+	_ = sc.conn.SetReadDeadline(time.Time{})
+	if err != nil {
+		if err.Tag.Name == "Timeout" {
+			fail PrefaceTimeout("timeout waiting for client preface")
+		}
+		fail err
+	}
+	if buf != clientPreface {
+		fail BadPreface("bogus greeting")
+	}
+	if VerboseLogs {
+		sc.vlogf("http2: server: client %v said hello", sc.remoteAddrStr)
+	}
+}
+
+// writeDataFromHandler writes DATA response frames from a handler on
+// the given stream.
+func (sc *serverConn) writeDataFromHandler(st *stream, data []byte, endStream bool) cant {
+	ch := sync.NewChan[error](1, sc.alloc)
+	writeArg := new(writeData, sc.alloc)
+	*writeArg = writeData{st.id, data, endStream}
+	err := sc.writeFrameFromHandler(FrameWriteRequest{
+		write:  writeArg,
+		stream: st,
+		done:   ch,
+	})
+	if err != nil {
+		ch.Free()
+		fail err
+	}
+	try sc.waitForWrite(st, ch, true)
+}
+
+// waitForWrite waits for the frame that was given to the serve loop with the channel
+// ch to be written, and gives the channel back. When the connection or the stream
+// ends first, it fails with ClientDisconnected or StreamClosed: with preferWrite,
+// the write result wins when it is there too: "If both ch and stream.cw were ready
+// (as might happen on the final Write after an http.Handler ends), prefer the write
+// result. Otherwise this might just be us successfully closing the stream. The
+// writeFrameAsync and serve goroutines guarantee that the ch send will happen
+// before the stream.cw close."
+func (sc *serverConn) waitForWrite(st *stream, ch *sync.Chan[error], preferWrite bool) cant {
+	var res error
+	var gone, closed struct{}
+	switch sync.Select(ch.RecvCase(&res), sc.doneServing.ch.RecvCase(&gone), st.cw.ch.RecvCase(&closed)) {
+	case 0:
+	case 1:
+		st.abandon(ch, sc.alloc)
+		try errClientDisconnected()
+	default:
+		if !preferWrite || sync.TrySelect(ch.RecvCase(&res)) != 0 {
+			st.abandon(ch, sc.alloc)
+			try errStreamClosed()
+		}
+	}
+	ch.Free()
+	fail res
+}
+
+// freeErrChan gives back a channel of the answers of writes, and the answer that it
+// still holds: the serve loop may have sent one after the writer stopped waiting.
+func freeErrChan(ch *sync.Chan[error]) {
+	var res error
+	if sync.TrySelect(ch.RecvCase(&res)) == 0 {
+		free(res)
+	}
+	ch.Free()
+}
+
+// abandon keeps the channel of a write whose result nobody waited for: the serve
+// loop may still send to it. The stream's free gives it back.
+func (st *stream) abandon(ch *sync.Chan[error], a mem.Allocator) {
+	if st.abandoned == nil {
+		st.abandoned = make([dynamic]*sync.Chan[error], 0, 2, a)
+	}
+	st.abandoned = append(st.abandoned, ch)
+}
+
+// writeFrameFromHandler sends wr to the serve loop, but aborts
+// if the connection has gone away. When it fails, the writer of wr is given back.
+//
+// This must not be run from the serve goroutine itself: call writeFrame instead.
+func (sc *serverConn) writeFrameFromHandler(wr FrameWriteRequest) cant {
+	m := serveMsg{kind: msgWantWrite, wr: wr}
+	if sc.q.push(m) {
+		return
+	}
+	// Serve loop is gone.
+	// Client has closed their connection to the server.
+	wr.release(sc.alloc)
+	try errClientDisconnected()
+}
+
+// writeFrame schedules a frame to write and sends it if there's nothing
+// already being written.
+//
+// There is no pushback here (the serve goroutine never blocks). It's
+// the http.Handlers that block, waiting for their previous frames to
+// make it onto the wire
+//
+// If you're not on the serve goroutine, use writeFrameFromHandler instead.
+func (sc *serverConn) writeFrame(wr FrameWriteRequest) {
+	if sc.stopped {
+		wr.release(sc.alloc)
+		return
+	}
+
+	// If true, wr will not be written and wr.done will not be signaled.
+	var ignoreWrite bool
+
+	// We are not allowed to write frames on closed streams. RFC 7540 Section
+	// 5.1.1 says: "An endpoint MUST NOT send frames other than PRIORITY on
+	// a closed stream." Our server never sends PRIORITY, so that exception
+	// does not apply.
+	//
+	// The serverConn might close an open stream while the stream's handler
+	// is still running. For example, the server might close a stream when it
+	// receives bad data from the client. If this happens, the handler might
+	// attempt to write a frame after the stream has been closed (since the
+	// handler hasn't yet been notified of the close). In this case, we simply
+	// ignore the frame. The handler will notice that the stream is closed when
+	// it waits for the frame to be written.
+	//
+	// As an exception to this rule, we allow sending RST_STREAM after close.
+	// This allows us to immediately reject new streams without tracking any
+	// state for those streams (except for the queued RST_STREAM frame). This
+	// may result in duplicate RST_STREAMs in some cases, but the client should
+	// ignore those.
+	if wr.StreamID() != 0 {
+		_, isReset := wr.write.(*writeRSTStream)
+		if state, _ := sc.state(wr.StreamID()); state == stateClosed && !isReset {
+			ignoreWrite = true
+		}
+	}
+
+	// Don't send a 100-continue response if we've already sent headers.
+	// See golang.org/issue/14030.
+	switch wr.write.(type) {
+	case *writeResHeaders:
+		wr.stream.wroteHeaders = true
+	case *write100ContinueHeadersFrame:
+		if wr.stream.wroteHeaders {
+			// We do not need to notify wr.done because this frame is
+			// never written with wr.done != nil.
+			if wr.done != nil {
+				panic("wr.done != nil for write100ContinueHeadersFrame")
+			}
+			ignoreWrite = true
+		}
+	}
+
+	if !ignoreWrite {
+		if wr.isControl() {
+			sc.queuedControlFrames++
+			// For extra safety, detect wraparounds, which should not happen,
+			// and pull the plug.
+			if sc.queuedControlFrames < 0 {
+				_ = sc.conn.Close()
+			}
+		}
+		sc.writeSched.Push(wr)
+	} else {
+		wr.release(sc.alloc)
+	}
+	sc.scheduleFrameWrite()
+}
+
+// startFrameWrite starts a goroutine to write wr (in a separate
+// goroutine since that might block on the network), and updates the
+// serve goroutine's state about the world, updated from info in wr.
+func (sc *serverConn) startFrameWrite(wr FrameWriteRequest) {
+	if sc.writingFrame {
+		panic("internal error: can only be writing one frame at a time")
+	}
+
+	st := wr.stream
+	if st != nil {
+		switch st.state {
+		case stateHalfClosedLocal:
+			switch wr.write.(type) {
+			case *writeRSTStream, *handlerPanicRST, *writeWindowUpdate:
+				// RFC 7540 Section 5.1 allows sending RST_STREAM, PRIORITY, and WINDOW_UPDATE
+				// in this state. (We never send PRIORITY from the server, so that is not checked.)
+			default:
+				panic(fmt.SprintfIn(context.temp, "internal error: attempt to send frame on a half-closed-local stream: %v", wr))
+			}
+		case stateClosed:
+			panic(fmt.SprintfIn(context.temp, "internal error: attempt to send frame on a closed stream: %v", wr))
+		}
+	}
+	if wpp, ok := wr.write.(*writePushPromise); ok {
+		id, err := wpp.allocatePromisedID()
+		if err != nil {
+			sc.writingFrameAsync = false
+			wr.replyToWriter(err)
+			wr.release(sc.alloc)
+			return
+		}
+		wpp.promisedID = id
+	}
+
+	sc.writingFrame = true
+	sc.writingStream = st
+	sc.needsFrameFlush = true
+	if sc.pendingEncoderTableSize {
+		// hpackEncoder may be in use by writeFrameAsync, so SETTINGS
+		// changes to it are deferred until no frame is being written.
+		// Replaying the smallest size before the latest one keeps the
+		// encoder's view identical to having applied every change
+		// (RFC 7541, Section 4.2).
+		sc.pendingEncoderTableSize = false
+		sc.hpackEncoder.SetMaxDynamicTableSize(sc.encoderTableSizeMin)
+		sc.hpackEncoder.SetMaxDynamicTableSize(sc.encoderTableSize)
+	}
+	if wr.write.staysWithinBuffer(sc.bw.Available()) {
+		sc.writingFrameAsync = false
+		err := wr.write.writeFrame(sc)
+		sc.wroteFrame(wr, err)
+	} else if wd, ok := wr.write.(*writeData); ok {
+		// Encode the frame in the serve goroutine, to ensure we don't have
+		// any lingering asynchronous references to data passed to Write.
+		// See https://go.dev/issue/58446.
+		err := sc.framer.startWriteDataPadded(wd.streamID, wd.endStream, wd.p, nil)
+		if err != nil {
+			sc.writingFrameAsync = false
+			sc.wroteFrame(wr, err)
+			return
+		}
+		sc.writingFrameAsync = true
+		sc.writeJobs.Send(writeJob{wr: wr, wd: wd})
+	} else {
+		sc.writingFrameAsync = true
+		sc.writeJobs.Send(writeJob{wr: wr})
+	}
+}
+
+// wroteFrame is called on the serve goroutine with the result of
+// whatever happened on writeFrameAsync. It takes the writer of wr and the error.
+func (sc *serverConn) wroteFrame(wr FrameWriteRequest, werr error) {
+	if !sc.writingFrame {
+		panic("internal error: expected to be already writing a frame")
+	}
+	sc.writingFrame = false
+	sc.writingFrameAsync = false
+	sc.writingStream = nil
+	if wr.stream != nil {
+		// closeStream below may find the stream done: it is given back at the end.
+		wr.stream.pinned++
+	}
+
+	if werr != nil {
+		_ = sc.conn.Close()
+	}
+
+	if writeEndsStream(wr.write) {
+		st := wr.stream
+		if st == nil {
+			panic("internal error: expecting non-nil stream")
+		}
+		switch st.state {
+		case stateOpen:
+			// Here we would go to stateHalfClosedLocal in
+			// theory, but since our handler is done and
+			// the net/http package provides no mechanism
+			// for closing a ResponseWriter while still
+			// reading data (see possible TODO at top of
+			// this file), we go into closed state here
+			// anyway, after telling the peer we're
+			// hanging up on them. We'll transition to
+			// stateClosed after the RST_STREAM frame is
+			// written.
+			st.state = stateHalfClosedLocal
+			// Section 8.1: a server MAY request that the client abort
+			// transmission of a request without error by sending a
+			// RST_STREAM with an error code of NO_ERROR after sending
+			// a complete response.
+			sc.resetStream(st.id, ErrCodeNo, "")
+		case stateHalfClosedRemote:
+			e := errHandlerComplete()
+			sc.closeStream(st, e)
+		}
+	} else {
+		switch v := wr.write.(type) {
+		case *writeRSTStream:
+			// st may be unknown if the RST_STREAM was generated to reject bad input.
+			if st, ok := sc.streams[v.StreamID]; ok {
+				e := errStreamError(v.StreamID, v.Code, st.resetCause)
+				sc.closeStream(st, e)
+			}
+		case *handlerPanicRST:
+			e := errHandlerPanicked()
+			sc.closeStream(wr.stream, e)
+		}
+	}
+
+	// Reply (if requested) to unblock the ServeHTTP goroutine.
+	wr.replyToWriter(werr)
+	st := wr.stream
+	wr.release(sc.alloc)
+	if st != nil {
+		st.pinned--
+		sc.maybeFreeStream(st)
+	}
+
+	sc.scheduleFrameWrite()
+}
+
+// scheduleFrameWrite tickles the frame writing scheduler.
+//
+// If a frame is already being written, nothing happens. This will be called again
+// when the frame is done being written.
+//
+// If a frame isn't being written and we need to send one, the best frame
+// to send is selected by writeSched.
+//
+// If a frame isn't being written and there's nothing else to send, we
+// flush the write buffer.
+func (sc *serverConn) scheduleFrameWrite() {
+	if sc.writingFrame || sc.inFrameScheduleLoop || sc.stopped {
+		return
+	}
+	sc.inFrameScheduleLoop = true
+	for !sc.writingFrameAsync {
+		if sc.flow.flowErr && (!sc.inGoAway || sc.goAwayCode == ErrCodeNo) {
+			sc.inGoAway = true
+			sc.needToSendGoAway = true
+			sc.goAwayCode = ErrCodeFlowControl
+		}
+		if sc.needToSendGoAway {
+			sc.needToSendGoAway = false
+			w := new(writeGoAway, sc.alloc)
+			*w = writeGoAway{
+				maxStreamID: sc.maxClientStreamID,
+				code:        sc.goAwayCode,
+			}
+			sc.startFrameWrite(FrameWriteRequest{
+				write: w,
+			})
+			continue
+		}
+		if sc.needToSendSettingsAck {
+			sc.needToSendSettingsAck = false
+			sc.startFrameWrite(FrameWriteRequest{write: new(writeSettingsAck, sc.alloc)})
+			continue
+		}
+		if !sc.inGoAway || sc.goAwayCode == ErrCodeNo {
+			if wr, ok := sc.writeSched.Pop(); ok {
+				if wr.isControl() {
+					sc.queuedControlFrames--
+				}
+				sc.startFrameWrite(wr)
+				continue
+			}
+			if sc.flow.flowErr {
+				continue
+			}
+		}
+		if sc.needsFrameFlush {
+			sc.startFrameWrite(FrameWriteRequest{write: new(flushFrameWriter, sc.alloc)})
+			sc.needsFrameFlush = false // after startFrameWrite, since it sets this true
+			continue
+		}
+		break
+	}
+	sc.inFrameScheduleLoop = false
+}
+
+// startGracefulShutdown gracefully shuts down a connection. This
+// sends GOAWAY with ErrCodeNo to tell the client we're gracefully
+// shutting down. The connection isn't closed until all current
+// streams are done.
+//
+// startGracefulShutdown returns immediately; it does not wait until
+// the connection has shut down.
+func (sc *serverConn) startGracefulShutdown() {
+	sc.shutdownOnce.Do(func() { sc.sendServeMsg(msgGracefulShutdown) })
+}
+
+// After sending GOAWAY with an error code (non-graceful shutdown), the
+// connection will close after goAwayTimeout.
+//
+// If we close the connection immediately after sending GOAWAY, there may
+// be unsent data in our kernel receive buffer, which will cause the kernel
+// to send a TCP RST on close() instead of a FIN. This RST will abort the
+// connection immediately, whether or not the client had received the GOAWAY.
+//
+// Ideally we should delay for at least 1 RTT + epsilon so the client has
+// a chance to read the GOAWAY and stop sending messages. Measuring RTT
+// is hard, so we approximate with 1 second. See golang.org/issue/18701.
+//
+// This is a var so it can be shorter in tests, where all requests uses the
+// loopback interface making the expected RTT very small.
+//
+// TODO: configurable?
+var goAwayTimeout = 1 * time.Second
+
+func (sc *serverConn) startGracefulShutdownInternal() {
+	sc.goAway(ErrCodeNo)
+}
+
+func (sc *serverConn) goAway(code ErrCode) {
+	if sc.inGoAway {
+		if sc.goAwayCode == ErrCodeNo {
+			sc.goAwayCode = code
+		}
+		return
+	}
+	sc.inGoAway = true
+	sc.needToSendGoAway = true
+	sc.goAwayCode = code
+	sc.scheduleFrameWrite()
+}
+
+func (sc *serverConn) shutDownIn(d time.Duration) {
+	sc.shutdownTimer = time.AfterFunc(d, func() { sc.onShutdownTimer() }, sc.alloc)
+}
+
+// resetStream queues the RST_STREAM of a stream error. cause is the text of Go's
+// StreamError.Cause, a constant, which the handler sees as the reason that its
+// stream was closed.
+func (sc *serverConn) resetStream(id uint32, code ErrCode, cause string) {
+	w := new(writeRSTStream, sc.alloc)
+	*w = writeRSTStream{id, code}
+	if st, ok := sc.streams[id]; ok {
+		st.resetQueued = true
+		st.resetCause = cause
+	}
+	sc.writeFrame(FrameWriteRequest{write: w})
+}
+
+// processFrameFromReader processes the serve loop's read from the
+// frame-reading goroutine: the frame f, or the error rerr (lent). It returns
+// whether the connection should be kept open.
+func (sc *serverConn) processFrameFromReader(f Frame, rerr error) bool {
+	if rerr != nil {
+		if IsFrameTooLarge(rerr) {
+			sc.goAway(ErrCodeFrameSize)
+			return true // goAway will close the loop
+		}
+		if isClientGone(rerr) {
+			// TODO: could we also get into this state if
+			// the peer does a half close
+			// (e.g. CloseWrite) because they're done
+			// sending frames but they're still wanting
+			// our open replies?  Investigate.
+			// TODO: add CloseWrite to crypto/tls.Conn first
+			// so we have a way to test this? I suppose
+			// just for testing we could have a non-TLS mode.
+			return false
+		}
+		return sc.frameError(f, rerr, true)
+	}
+	if VerboseLogs {
+		s := summarizeFrame(f, context.temp)
+		sc.vlogf("http2: server read frame %v", s)
+	}
+	err := sc.processFrame(f)
+	if err == nil {
+		return true
+	}
+	return sc.frameError(f, err, false)
+}
+
+// frameError is the end of processFrameFromReader for an error: a stream error resets
+// the stream, a connection error ends the connection with a GOAWAY, and any other one
+// closes it. fromReader is whether the error came from the reading of the frame.
+func (sc *serverConn) frameError(f Frame, err error, fromReader bool) bool {
+	if id, code, cause, ok := IsStreamError(err); ok {
+		sc.resetStream(id, code, cause)
+		return true
+	}
+	if IsGoAwayFlow(err) {
+		sc.goAway(ErrCodeFlowControl)
+		return true
+	}
+	if code, ok := IsConnectionError(err); ok {
+		var id uint32
+		if f != nil && !fromReader {
+			id = f.Header().StreamID
+		} else if _, header := err.Int("frameType"); !header {
+			// Go returns the frame of an error of the reading of a header block (readMetaFrame),
+			// but none for an error of the frame header (checkFrameOrder): the stream of the
+			// frame is the metadata there too, and the frame type tells which.
+			if v, ok := err.Int("streamID"); ok {
+				id = uint32(v)
+			}
+		}
+		if id > sc.maxClientStreamID {
+			sc.maxClientStreamID = id
+		}
+		reason := sc.framer.ErrorDetail()
+		sc.logf("http2: server connection error from %v: connection error: %s: %s", sc.remoteAddrStr, code.String(context.temp), reason)
+		sc.goAway(code)
+		return true // goAway will handle shutdown
+	}
+	if fromReader {
+		sc.vlogf("http2: server closing client connection; error reading frame from client %s: %v", sc.remoteAddrStr, err.Message)
+	} else {
+		sc.logf("http2: server closing client connection: %v", err.Message)
+	}
+	return false
+}
+
+func (sc *serverConn) processFrame(f Frame) cant ConnectionError, StreamError {
+	// First frame received must be SETTINGS.
+	if !sc.sawFirstSettings {
+		if _, ok := f.(*SettingsFrame); !ok {
+			sc.countError("first_settings", "conn", ErrCodeProtocol)
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+		}
+		sc.sawFirstSettings = true
+	}
+
+	// Discard frames for streams initiated after the identified last
+	// stream sent in a GOAWAY, or all frames after sending an error.
+	// We still need to return connection-level flow control for DATA frames.
+	// RFC 9113 Section 6.8.
+	if sc.inGoAway && (sc.goAwayCode != ErrCodeNo || f.Header().StreamID > sc.maxClientStreamID) {
+
+		if f, ok := f.(*DataFrame); ok {
+			if !sc.inflow.take(f.Length) {
+				sc.countError("data_flow", "stream", ErrCodeFlowControl)
+				fail StreamError("stream error", streamID: int64(f.Header().StreamID), code: int64(ErrCodeFlowControl), cause: "")
+			}
+			sc.sendWindowUpdate(nil, int(f.Length)) // conn-level
+		}
+		return
+	}
+
+	switch f := f.(type) {
+	case *SettingsFrame:
+		try sc.processSettings(f)
+	case *MetaHeadersFrame:
+		try sc.processHeaders(f)
+	case *WindowUpdateFrame:
+		try sc.processWindowUpdate(f)
+	case *PingFrame:
+		try sc.processPing(f)
+	case *DataFrame:
+		try sc.processData(f)
+	case *RSTStreamFrame:
+		try sc.processResetStream(f)
+	case *PriorityFrame:
+		try sc.processPriority(f)
+	case *GoAwayFrame:
+		sc.processGoAway(f)
+	case *PushPromiseFrame:
+		// A client cannot push. Thus, servers MUST treat the receipt of a PUSH_PROMISE
+		// frame as a connection error (Section 5.4.1) of type PROTOCOL_ERROR.
+		sc.countError("push_promise", "conn", ErrCodeProtocol)
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	case *PriorityUpdateFrame:
+		try sc.processPriorityUpdate(f)
+	default:
+		sc.vlogf("http2: server ignoring frame: %v", f.Header().String(context.temp))
+	}
+}
+
+func (sc *serverConn) processPing(f *PingFrame) cant ConnectionError {
+	if f.IsAck() {
+		if sc.pingSent && sc.sentPingData == f.Data {
+			// This is a response to a PING we sent.
+			sc.pingSent = false
+			sc.readIdleTimer.Reset(sc.readIdleTimeout)
+		}
+		// 6.7 PING: " An endpoint MUST NOT respond to PING frames
+		// containing this flag."
+		return
+	}
+	if f.StreamID != 0 {
+		// "PING frames are not associated with any individual
+		// stream. If a PING frame is received with a stream
+		// identifier field value other than 0x0, the recipient MUST
+		// respond with a connection error (Section 5.4.1) of type
+		// PROTOCOL_ERROR."
+		sc.countError("ping_on_stream", "conn", ErrCodeProtocol)
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	w := new(writePingAck, sc.alloc)
+	w.data = f.Data
+	sc.writeFrame(FrameWriteRequest{write: w})
+}
+
+func (sc *serverConn) processWindowUpdate(f *WindowUpdateFrame) cant ConnectionError, StreamError, GoAwayFlow {
+	switch {
+	case f.StreamID != 0: // stream-level flow control
+		state, st := sc.state(f.StreamID)
+		if state == stateIdle {
+			// Section 5.1: "Receiving any frame other than HEADERS
+			// or PRIORITY on a stream in this state MUST be
+			// treated as a connection error (Section 5.4.1) of
+			// type PROTOCOL_ERROR."
+			sc.countError("stream_idle", "conn", ErrCodeProtocol)
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+		}
+		if st == nil {
+			// "WINDOW_UPDATE can be sent by a peer that has sent a
+			// frame bearing the END_STREAM flag. This means that a
+			// receiver could receive a WINDOW_UPDATE frame on a "half
+			// closed (remote)" or "closed" stream. A receiver MUST
+			// NOT treat this as an error, see Section 5.1."
+			return
+		}
+		if !st.flow.add(int32(f.Increment)) {
+			if st.flow.conn.flowErr {
+				// This is a lazily-detected connection-level flow control error.
+				sc.countError("bad_flow", "conn", ErrCodeFlowControl)
+				fail ConnectionError("connection error", code: int64(ErrCodeFlowControl))
+			}
+			sc.countError("bad_flow", "stream", ErrCodeFlowControl)
+			fail StreamError("stream error", streamID: int64(f.StreamID), code: int64(ErrCodeFlowControl), cause: "")
+		}
+	default: // connection-level flow control
+		if !sc.flow.add(int32(f.Increment)) {
+			fail GoAwayFlow("connection exceeded flow control window size")
+		}
+	}
+	sc.scheduleFrameWrite()
+}
+
+func (sc *serverConn) processResetStream(f *RSTStreamFrame) cant ConnectionError {
+	state, st := sc.state(f.StreamID)
+	if state == stateIdle {
+		// 6.4 "RST_STREAM frames MUST NOT be sent for a
+		// stream in the "idle" state. If a RST_STREAM frame
+		// identifying an idle stream is received, the
+		// recipient MUST treat this as a connection error
+		// (Section 5.4.1) of type PROTOCOL_ERROR.
+		sc.countError("reset_idle_stream", "conn", ErrCodeProtocol)
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	if st != nil {
+		st.cancelSrc.Cancel()
+		e := errStreamError(f.StreamID, f.ErrCode, "")
+		sc.closeStream(st, e)
+	}
+}
+
+func (sc *serverConn) closeStream(st *stream, err error) {
+	if st.state == stateIdle || st.state == stateClosed {
+		panic(fmt.SprintfIn(context.temp, "invariant; can't close stream in state %v", st.state))
+	}
+	st.state = stateClosed
+	if st.readDeadline != nil {
+		st.readDeadline.Free()
+		st.readDeadline = nil
+	}
+	if st.writeDeadline != nil {
+		st.writeDeadline.Free()
+		st.writeDeadline = nil
+	}
+	if st.isPushed() {
+		sc.curPushedStreams--
+	} else {
+		sc.curClientStreams--
+	}
+	delete(sc.streams, st.id)
+	if len(sc.streams) == 0 {
+		sc.setConnState(ConnStateIdle)
+		idleTimeout := sc.hs.IdleTimeout()
+		if idleTimeout > 0 && sc.idleTimer != nil {
+			sc.idleTimer.Reset(idleTimeout)
+		}
+		if h1ServerKeepAlivesDisabled(sc.hs) {
+			sc.startGracefulShutdownInternal()
+		}
+	}
+	if p := st.body; p != nil {
+		p.CloseWithError(err)
+	}
+	if _, _, cause, ok := IsStreamError(err); ok {
+		if cause != "" {
+			e := errStreamCause(cause)
+			st.closeErr = e
+		} else {
+			e := errStreamClosed()
+			st.closeErr = e
+		}
+	} else {
+		st.closeErr = err.Clone(sc.alloc)
+	}
+	st.cancelSrc.Cancel()
+	st.cw.Close() // signals Handler's CloseNotifier, unblocks writes, etc
+	sc.writeSched.CloseStream(st.id)
+	if !st.handlerStarted && !st.handlerQueued {
+		st.handlerFinished = true
+	}
+	sc.maybeFreeStream(st)
+}
+
+func (sc *serverConn) processSettings(f *SettingsFrame) cant ConnectionError {
+	if f.IsAck() {
+		sc.unackedSettings--
+		if sc.unackedSettings < 0 {
+			// Why is the peer ACKing settings we never sent?
+			// The spec doesn't mention this case, but
+			// hang up on them anyway.
+			sc.countError("ack_mystery", "conn", ErrCodeProtocol)
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+		}
+		return
+	}
+	if f.NumSettings() > 100 || f.HasDuplicates() {
+		// This isn't actually in the spec, but hang up on
+		// suspiciously large settings frames or those with
+		// duplicate entries.
+		sc.countError("settings_big_or_dups", "conn", ErrCodeProtocol)
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	try f.ForeachSetting(func(s Setting) cant {
+		try sc.processSetting(s)
+	})
+	// TODO: judging by RFC 7540, Section 6.5.3 each SETTINGS frame should be
+	// acknowledged individually, even if multiple are received before the ACK.
+	sc.needToSendSettingsAck = true
+	sc.scheduleFrameWrite()
+}
+
+func (sc *serverConn) processSetting(s Setting) cant ConnectionError {
+	try s.Valid()
+	if VerboseLogs {
+		sc.vlogf("http2: server processing setting %v", s.String(context.temp))
+	}
+	switch s.ID {
+	case SettingHeaderTableSize:
+		// Applied by startFrameWrite; see comment there.
+		if !sc.pendingEncoderTableSize || s.Val < sc.encoderTableSizeMin {
+			sc.encoderTableSizeMin = s.Val
+		}
+		sc.encoderTableSize = s.Val
+		sc.pendingEncoderTableSize = true
+	case SettingEnablePush:
+		sc.pushEnabled = s.Val != 0
+	case SettingMaxConcurrentStreams:
+		sc.clientMaxStreams = s.Val
+	case SettingInitialWindowSize:
+		try sc.processSettingInitialWindowSize(s.Val)
+	case SettingMaxFrameSize:
+		sc.maxFrameSize = int32(s.Val) // the maximum valid s.Val is < 2^31
+	case SettingMaxHeaderListSize:
+		sc.peerMaxHeaderListSize = s.Val
+	case SettingEnableConnectProtocol:
+		// Receipt of this parameter by a server does not
+		// have any impact
+	case SettingNoRFC7540Priorities:
+		if s.Val > 1 {
+			fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+		}
+	default:
+		// Unknown setting: "An endpoint that receives a SETTINGS
+		// frame with any unknown or unsupported identifier MUST
+		// ignore that setting."
+		if VerboseLogs {
+			sc.vlogf("http2: server ignoring unknown setting %v", s.String(context.temp))
+		}
+	}
+}
+
+func (sc *serverConn) processSettingInitialWindowSize(val uint32) cant ConnectionError {
+	if !sc.flow.changeInitialWindowSize(int64(val)) {
+		// 6.9.2 Initial Flow Control Window Size
+		// "An endpoint MUST treat a change to
+		// SETTINGS_INITIAL_WINDOW_SIZE that causes any flow
+		// control window to exceed the maximum size as a
+		// connection error (Section 5.4.1) of type
+		// FLOW_CONTROL_ERROR."
+		sc.countError("setting_win_size", "conn", ErrCodeFlowControl)
+		fail ConnectionError("connection error", code: int64(ErrCodeFlowControl))
+	}
+}
+
+// errBodyTooLong is the error that a handler reads from its body when the client
+// sent more than it declared (Go's fmt.Errorf with the text).
+func errBodyTooLong(declared int64) cant ContentLengthExceeded {
+	fail ContentLengthExceeded("sender tried to send more than declared Content-Length", declared: declared)
+}
+
+// errBodyTooShort is the error that a handler reads from its body when the client
+// ended it before it had sent what it declared.
+func errBodyTooShort(declared, wrote int64) cant ContentLengthShort {
+	fail ContentLengthShort("request declared a Content-Length but wrote fewer bytes", declared: declared, wrote: wrote)
+}
+
+func (sc *serverConn) processData(f *DataFrame) cant ConnectionError, StreamError {
+	id := f.Header().StreamID
+
+	data := f.Data()
+	state, st := sc.state(id)
+	if id == 0 || state == stateIdle {
+		// Section 6.1: "DATA frames MUST be associated with a
+		// stream. If a DATA frame is received whose stream
+		// identifier field is 0x0, the recipient MUST respond
+		// with a connection error (Section 5.4.1) of type
+		// PROTOCOL_ERROR."
+		//
+		// Section 5.1: "Receiving any frame other than HEADERS
+		// or PRIORITY on a stream in this state MUST be
+		// treated as a connection error (Section 5.4.1) of
+		// type PROTOCOL_ERROR."
+		sc.countError("data_on_idle", "conn", ErrCodeProtocol)
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+
+	// "If a DATA frame is received whose stream is not in "open"
+	// or "half closed (local)" state, the recipient MUST respond
+	// with a stream error (Section 5.4.2) of type STREAM_CLOSED."
+	if st == nil || state != stateOpen || st.gotTrailerHeader || st.resetQueued {
+		// This includes sending a RST_STREAM if the stream is
+		// in stateHalfClosedLocal (which currently means that
+		// the http.Handler returned, so it's done reading &
+		// done writing). Try to stop the client from sending
+		// more DATA.
+
+		// But still enforce their connection-level flow control,
+		// and return any flow control bytes since we're not going
+		// to consume them.
+		if !sc.inflow.take(f.Length) {
+			sc.countError("data_flow", "stream", ErrCodeFlowControl)
+			fail StreamError("stream error", streamID: int64(id), code: int64(ErrCodeFlowControl), cause: "")
+		}
+		sc.sendWindowUpdate(nil, int(f.Length)) // conn-level
+
+		if st != nil && st.resetQueued {
+			// Already have a stream error in flight. Don't send another.
+			return
+		}
+		sc.countError("closed", "stream", ErrCodeStreamClosed)
+		fail StreamError("stream error", streamID: int64(id), code: int64(ErrCodeStreamClosed), cause: "")
+	}
+	if st.body == nil {
+		panic("internal error: should have a body in this state")
+	}
+
+	// Sender sending more than they'd declared?
+	if st.declBodyBytes != -1 && st.bodyBytes+int64(len(data)) > st.declBodyBytes {
+		if !sc.inflow.take(f.Length) {
+			sc.countError("data_flow", "stream", ErrCodeFlowControl)
+			fail StreamError("stream error", streamID: int64(id), code: int64(ErrCodeFlowControl), cause: "")
+		}
+		sc.sendWindowUpdate(nil, int(f.Length)) // conn-level
+
+		e := errBodyTooLong(st.declBodyBytes)
+		st.body.CloseWithError(e)
+		// RFC 7540, sec 8.1.2.6: A request or response is also malformed if the
+		// value of a content-length header field does not equal the sum of the
+		// DATA frame payload lengths that form the body.
+		sc.countError("send_too_much", "stream", ErrCodeProtocol)
+		fail StreamError("stream error", streamID: int64(id), code: int64(ErrCodeProtocol), cause: "")
+	}
+	if f.Length > 0 {
+		// Check whether the client has flow control quota.
+		if !takeInflows(&sc.inflow, &st.inflow, f.Length) {
+			sc.countError("flow_on_data_length", "stream", ErrCodeFlowControl)
+			fail StreamError("stream error", streamID: int64(id), code: int64(ErrCodeFlowControl), cause: "")
+		}
+
+		if len(data) > 0 {
+			st.bodyBytes += int64(len(data))
+			wrote, err := st.body.Write(data)
+			if err != nil {
+				// The handler has closed the request body.
+				// Return the connection-level flow control for the discarded data,
+				// but not the stream-level flow control.
+				sc.sendWindowUpdate(nil, int(f.Length)-wrote)
+				return
+			}
+			if wrote != len(data) {
+				panic("internal error: bad Writer")
+			}
+		}
+
+		// Return any padded flow control now, since we won't
+		// refund it later on body reads.
+		// Call sendWindowUpdate even if there is no padding,
+		// to return buffered flow control credit if the sent
+		// window has shrunk.
+		pad := int32(f.Length) - int32(len(data))
+		sc.sendWindowUpdate32(nil, pad)
+		sc.sendWindowUpdate32(st, pad)
+	}
+	if f.StreamEnded() {
+		st.endStream()
+	}
+}
+
+func (sc *serverConn) processGoAway(f *GoAwayFrame) {
+	if f.ErrCode != ErrCodeNo {
+		sc.logf("http2: received GOAWAY %v, starting graceful shutdown", f.Header().String(context.temp))
+	} else {
+		sc.vlogf("http2: received GOAWAY %v, starting graceful shutdown", f.Header().String(context.temp))
+	}
+	sc.startGracefulShutdownInternal()
+	// http://tools.ietf.org/html/rfc7540#section-6.8
+	// We should not create any new streams, which means we should disable push.
+	sc.pushEnabled = false
+}
+
+// isPushed reports whether the stream is server-initiated.
+func (st *stream) isPushed() bool {
+	return st.id%2 == 0
+}
+
+// endStream closes a Request.Body's pipe. It is called when a DATA
+// frame says a request body is over (or after trailers).
+func (st *stream) endStream() {
+	if st.declBodyBytes != -1 && st.declBodyBytes != st.bodyBytes {
+		e := errBodyTooShort(st.declBodyBytes, st.bodyBytes)
+		st.body.CloseWithError(e)
+	} else {
+		if st.readFn == nil {
+			st.readFn = clone(func() { st.copyTrailersToHandlerRequest() }, st.sc.alloc)
+		}
+		st.body.closeEOFAndCode(st.readFn)
+	}
+	st.state = stateHalfClosedRemote
+}
+
+// copyTrailersToHandlerRequest is run in the Handler's goroutine in
+// its Request.Body.Read just before it gets io.EOF.
+func (st *stream) copyTrailersToHandlerRequest() {
+	for k, vv := range st.trailer {
+		if _, ok := st.reqTrailer[k]; ok {
+			// Only copy it over it was pre-declared.
+			st.reqTrailer.Del(k)
+			for _, v := range vv {
+				st.reqTrailer.Add(k, v)
+			}
+		}
+	}
+}
+
+// errDeadlineExceeded is os.ErrDeadlineExceeded, which the reader of a body gets
+// when the read timeout of the stream has passed.
+func errDeadlineExceeded() cant DeadlineExceeded {
+	fail DeadlineExceeded("i/o timeout")
+}
+
+// onReadTimeout is run on its own goroutine (from time.AfterFunc)
+// when the stream's ReadTimeout has fired.
+func (st *stream) onReadTimeout() {
+	if st.body != nil {
+		// Wrap the ErrDeadlineExceeded to avoid callers depending on us
+		// returning the bare error.
+		e := errDeadlineExceeded()
+		st.body.CloseWithError(e)
+	}
+}
+
+// onWriteTimeout is run on its own goroutine (from time.AfterFunc)
+// when the stream's WriteTimeout has fired.
+func (st *stream) onWriteTimeout() {
+	w := new(writeRSTStream, st.sc.alloc)
+	*w = writeRSTStream{st.id, ErrCodeInternal}
+	m := serveMsg{kind: msgWantWrite, wr: FrameWriteRequest{write: w}, cause: "i/o timeout"}
+	if !st.sc.q.push(m) {
+		w.release(st.sc.alloc)
+	}
+}
+
+func (sc *serverConn) processHeaders(f *MetaHeadersFrame) cant ConnectionError, StreamError {
+	id := f.StreamID
+	// http://tools.ietf.org/html/rfc7540#section-5.1.1
+	// Streams initiated by a client MUST use odd-numbered stream
+	// identifiers. [...] An endpoint that receives an unexpected
+	// stream identifier MUST respond with a connection error
+	// (Section 5.4.1) of type PROTOCOL_ERROR.
+	if id%2 != 1 {
+		sc.countError("headers_even", "conn", ErrCodeProtocol)
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	// A HEADERS frame can be used to create a new stream or
+	// send a trailer for an open one. If we already have a stream
+	// open, let it process its own HEADERS frame (trailers at this
+	// point, if it's valid).
+	if st := sc.streams[f.StreamID]; st != nil {
+		if st.resetQueued {
+			// We're sending RST_STREAM to close the stream, so don't bother
+			// processing this frame.
+			return
+		}
+		// RFC 7540, sec 5.1: If an endpoint receives additional frames, other than
+		// WINDOW_UPDATE, PRIORITY, or RST_STREAM, for a stream that is in
+		// this state, it MUST respond with a stream error (Section 5.4.2) of
+		// type STREAM_CLOSED.
+		if st.state == stateHalfClosedRemote {
+			sc.countError("headers_half_closed", "stream", ErrCodeStreamClosed)
+			fail StreamError("stream error", streamID: int64(id), code: int64(ErrCodeStreamClosed), cause: "")
+		}
+		try st.processTrailerHeaders(f)
+		return
+	}
+
+	// [...] The identifier of a newly established stream MUST be
+	// numerically greater than all streams that the initiating
+	// endpoint has opened or reserved. [...]  An endpoint that
+	// receives an unexpected stream identifier MUST respond with
+	// a connection error (Section 5.4.1) of type PROTOCOL_ERROR.
+	if id <= sc.maxClientStreamID {
+		sc.countError("stream_went_down", "conn", ErrCodeProtocol)
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	sc.maxClientStreamID = id
+
+	if sc.idleTimer != nil {
+		sc.idleTimer.Stop()
+	}
+
+	// http://tools.ietf.org/html/rfc7540#section-5.1.2
+	// [...] Endpoints MUST NOT exceed the limit set by their peer. An
+	// endpoint that receives a HEADERS frame that causes their
+	// advertised concurrent stream limit to be exceeded MUST treat
+	// this as a stream error (Section 5.4.2) of type PROTOCOL_ERROR
+	// or REFUSED_STREAM.
+	if sc.curClientStreams+1 > sc.advMaxStreams {
+		if sc.unackedSettings == 0 {
+			// They should know better.
+			sc.countError("over_max_streams", "stream", ErrCodeProtocol)
+			fail StreamError("stream error", streamID: int64(id), code: int64(ErrCodeProtocol), cause: "")
+		}
+		// Assume it's a network race, where they just haven't
+		// received our last SETTINGS update. But actually
+		// this can't happen yet, because we don't yet provide
+		// a way for users to adjust server parameters at
+		// runtime.
+		sc.countError("over_max_streams_race", "stream", ErrCodeRefusedStream)
+		fail StreamError("stream error", streamID: int64(id), code: int64(ErrCodeRefusedStream), cause: "")
+	}
+
+	initialState := stateOpen
+	if f.StreamEnded() {
+		initialState = stateHalfClosedRemote
+	}
+
+	// We are handling two special cases here:
+	// 1. When a request is sent via an intermediary, we force priority to be
+	// u=3,i. This is essentially a round-robin behavior, and is done to ensure
+	// fairness between, for example, multiple clients using the same proxy.
+	// 2. Until a client has shown that it is aware of RFC 9218, we make its
+	// streams non-incremental by default. This is done to preserve the
+	// historical behavior of handling streams in a round-robin manner, rather
+	// than one-by-one to completion.
+	initialPriority := defaultRFC9218Priority(sc.priorityAware && !sc.hasIntermediary)
+	if _, ok := sc.writeSched.(*priorityWriteSchedulerRFC9218); ok && !sc.hasIntermediary {
+		headerPriority, priorityAware, hasIntermediary := f.rfc9218Priority(sc.priorityAware)
+		initialPriority = headerPriority
+		sc.hasIntermediary = hasIntermediary
+		if priorityAware {
+			sc.priorityAware = true
+		}
+	}
+	st := sc.newStream(id, 0, initialState, initialPriority)
+
+	if f.HasPriority() {
+		try sc.checkPriority(f.StreamID, f.Priority)
+		if !sc.writeSchedIgnoresRFC7540() {
+			sc.writeSched.AdjustStream(st.id, f.Priority)
+		}
+	}
+
+	try sc.newWriterAndRequest(st, f)
+	req := &st.rws.req
+	st.reqTrailer = req.Trailer
+	if st.reqTrailer != nil {
+		st.trailer = make(Header, sc.alloc)
+	}
+	st.body = st.reqBody.pipe // may be nil
+	st.declBodyBytes = req.ContentLength
+
+	kind := handlerNormal
+	var msg string
+	if f.Truncated {
+		// Their header list was too long. Send a 431 error.
+		kind = handlerHeaderListTooLong
+	} else if herr := checkValidHTTP2RequestHeaders(req.Header); herr != nil {
+		kind = handlerBadRequest
+		msg = describeBadHeaders(herr, st.arena)
+	}
+
+	if sc.hs.ReadTimeout() > 0 {
+		st.readDeadline = st.newReadTimer(sc.hs.ReadTimeout(), sc.alloc)
+	}
+
+	try sc.scheduleHandler(st, kind, msg)
+}
+
+func (st *stream) processTrailerHeaders(f *MetaHeadersFrame) cant ConnectionError, StreamError {
+	sc := st.sc
+	if st.gotTrailerHeader {
+		sc.countError("dup_trailers", "conn", ErrCodeProtocol)
+		fail ConnectionError("connection error", code: int64(ErrCodeProtocol))
+	}
+	st.gotTrailerHeader = true
+	if !f.StreamEnded() {
+		sc.countError("trailers_not_ended", "stream", ErrCodeProtocol)
+		fail StreamError("stream error", streamID: int64(st.id), code: int64(ErrCodeProtocol), cause: "")
+	}
+
+	if len(f.PseudoFields()) > 0 {
+		sc.countError("trailers_pseudo", "stream", ErrCodeProtocol)
+		fail StreamError("stream error", streamID: int64(st.id), code: int64(ErrCodeProtocol), cause: "")
+	}
+	if f.Truncated {
+		sc.countError("trailers_too_large", "stream", ErrCodeProtocol)
+		fail StreamError("stream error", streamID: int64(st.id), code: int64(ErrCodeProtocol), cause: "")
+	}
+	if st.trailer != nil {
+		for _, hf := range f.RegularFields() {
+			key := sc.canonicalHeader(hf.Name)
+			if !httpguts.ValidTrailerHeader(key) {
+				// TODO: send more details to the peer somehow. But http2 has
+				// no way to send debug data at a stream level. Discuss with
+				// HTTP folk.
+				sc.countError("trailers_bogus", "stream", ErrCodeProtocol)
+				fail StreamError("stream error", streamID: int64(st.id), code: int64(ErrCodeProtocol), cause: "")
+			}
+			st.trailer.Add(key, hf.Value)
+		}
+	}
+	st.endStream()
+}
+
+func (sc *serverConn) checkPriority(streamID uint32, p PriorityParam) cant StreamError {
+	if streamID == p.StreamDep {
+		// Section 5.3.1: "A stream cannot depend on itself. An endpoint MUST treat
+		// this as a stream error (Section 5.4.2) of type PROTOCOL_ERROR."
+		// Section 5.3.3 says that a stream can depend on one of its dependencies,
+		// so it's only self-dependencies that are forbidden.
+		sc.countError("priority", "stream", ErrCodeProtocol)
+		fail StreamError("stream error", streamID: int64(streamID), code: int64(ErrCodeProtocol), cause: "")
+	}
+}
+
+func (sc *serverConn) processPriority(f *PriorityFrame) cant {
+	try sc.checkPriority(f.StreamID, f.PriorityParam)
+	// We need to avoid calling AdjustStream when using the RFC 9218 write
+	// scheduler. Otherwise, incremental's zero value in PriorityParam will
+	// unexpectedly make all streams non-incremental. This causes us to process
+	// streams one-by-one to completion rather than doing it in a round-robin
+	// manner (the historical behavior), which might be unexpected to users.
+	if sc.writeSchedIgnoresRFC7540() {
+		return
+	}
+	sc.writeSched.AdjustStream(f.StreamID, f.PriorityParam)
+}
+
+func (sc *serverConn) processPriorityUpdate(f *PriorityUpdateFrame) cant StreamError {
+	sc.priorityAware = true
+	if _, ok := sc.writeSched.(*priorityWriteSchedulerRFC9218); !ok {
+		return
+	}
+	p, ok := parseRFC9218Priority(f.Priority, sc.priorityAware)
+	if !ok {
+		sc.countError("unparsable_priority_update", "stream", ErrCodeProtocol)
+		fail StreamError("stream error", streamID: int64(f.PrioritizedStreamID), code: int64(ErrCodeProtocol), cause: "")
+	}
+	sc.writeSched.AdjustStream(f.PrioritizedStreamID, p)
+}
+
+func (sc *serverConn) newStream(id, pusherID uint32, state streamState, priority PriorityParam) *stream {
+	if id == 0 {
+		panic("internal error: cannot create stream with id 0")
+	}
+
+	st := new(stream, sc.alloc)
+	st.sc = sc
+	st.id = id
+	st.state = state
+	st.cancelSrc = cancel.New(sc.alloc)
+	st.arena = mem.NewArena(4<<10, sc.alloc)
+	st.cw.Init(sc.alloc)
+	st.flow.conn = &sc.flow // link to conn-level counter
+	st.inflow.init(sc.initialStreamRecvWindowSize)
+	if writeTimeout := sc.hs.WriteTimeout(); writeTimeout > 0 {
+		st.writeDeadline = st.newWriteTimer(writeTimeout, sc.alloc)
+	}
+
+	sc.streams[id] = st
+	st.nextAll = sc.allStreams
+	if sc.allStreams != nil {
+		sc.allStreams.prevAll = st
+	}
+	sc.allStreams = st
+	sc.writeSched.OpenStream(st.id, OpenStreamOptions{PusherID: pusherID, priority: priority})
+	if st.isPushed() {
+		sc.curPushedStreams++
+	} else {
+		sc.curClientStreams++
+	}
+	if sc.curOpenStreams() == 1 {
+		sc.setConnState(ConnStateActive)
+	}
+
+	return st
+}
+
+// newWriterAndRequest makes the response writer and the request of the stream st
+// (st.rws and st.reqBody), from the header block f.
+func (sc *serverConn) newWriterAndRequest(st *stream, f *MetaHeadersFrame) cant StreamError {
+	a := st.arena
+	// The strings of the frame are views that the next ReadFrame invalidates: the
+	// request keeps copies.
+	rp := httpcommon.ServerRequestParam{
+		Method:    strings.Clone(f.PseudoValue("method"), a),
+		Scheme:    strings.Clone(f.PseudoValue("scheme"), a),
+		Authority: strings.Clone(f.PseudoValue("authority"), a),
+		Path:      strings.Clone(f.PseudoValue("path"), a),
+		Protocol:  strings.Clone(f.PseudoValue("protocol"), a),
+	}
+
+	// extended connect is disabled, so we should not see :protocol
+	if disableExtendedConnectProtocol && rp.Protocol != "" {
+		sc.countError("bad_connect", "stream", ErrCodeProtocol)
+		fail StreamError("stream error", streamID: int64(f.StreamID), code: int64(ErrCodeProtocol), cause: "")
+	}
+
+	isConnect := rp.Method == "CONNECT"
+	if isConnect {
+		if rp.Protocol == "" && (rp.Path != "" || rp.Scheme != "" || rp.Authority == "") {
+			sc.countError("bad_connect", "stream", ErrCodeProtocol)
+			fail StreamError("stream error", streamID: int64(f.StreamID), code: int64(ErrCodeProtocol), cause: "")
+		}
+	} else if rp.Method == "" || rp.Path == "" || (rp.Scheme != "https" && rp.Scheme != "http") {
+		// See 8.1.2.6 Malformed Requests and Responses:
+		//
+		// Malformed requests or responses that are detected
+		// MUST be treated as a stream error (Section 5.4.2)
+		// of type PROTOCOL_ERROR."
+		//
+		// 8.1.2.3 Request Pseudo-Header Fields
+		// "All HTTP/2 requests MUST include exactly one valid
+		// value for the :method, :scheme, and :path
+		// pseudo-header fields"
+		sc.countError("bad_path_method", "stream", ErrCodeProtocol)
+		fail StreamError("stream error", streamID: int64(f.StreamID), code: int64(ErrCodeProtocol), cause: "")
+	}
+
+	header := make(Header, a)
+	rp.Header = header
+	for _, hf := range f.RegularFields() {
+		header.Add(sc.canonicalHeader(hf.Name), hf.Value)
+	}
+	if rp.Authority == "" {
+		rp.Authority = header.Get("Host")
+	}
+	if rp.Protocol != "" {
+		header.Set(":protocol", rp.Protocol)
+	}
+
+	req := try sc.newWriterAndRequestNoBody(st, rp)
+	bodyOpen := !f.StreamEnded()
+	if clens, ok := rp.Header["Content-Length"]; ok {
+		cl, perr := strconv.ParseUint(clens[0], 10, 63)
+		if perr == nil {
+			req.ContentLength = int64(cl)
+		} else {
+			req.ContentLength = 0
+		}
+		if !bodyOpen && req.ContentLength != 0 {
+			sc.countError("bodyless_content_length", "stream", ErrCodeProtocol)
+			fail StreamError("stream error", streamID: int64(f.StreamID), code: int64(ErrCodeProtocol), cause: "")
+		}
+		if len(clens) > 1 {
+			for _, dup := range clens[1:] {
+				if clens[0] != dup {
+					sc.countError("duplicate_content_length", "stream", ErrCodeProtocol)
+					fail StreamError("stream error", streamID: int64(f.StreamID), code: int64(ErrCodeProtocol), cause: "")
+				}
+			}
+			first := strings.Clone(clens[0], a)
+			header.Set("Content-Length", first)
+		}
+	}
+	if bodyOpen {
+		if _, ok := rp.Header["Content-Length"]; !ok {
+			req.ContentLength = -1
+		}
+		p := new(pipe, sc.alloc)
+		p.alloc = sc.alloc
+		p.setBuffer(newDataBuffer(req.ContentLength, sc.alloc))
+		st.reqBody.pipe = p
+	}
+}
+
+// newWriterAndRequestNoBody makes the response writer, the request body and the
+// request of the stream st, and returns the request, which is st.rws.req.
+func (sc *serverConn) newWriterAndRequestNoBody(st *stream, rp httpcommon.ServerRequestParam) *ServerRequest cant StreamError {
+	res := httpcommon.NewServerRequest(rp, st.arena)
+	if res.InvalidReason != "" {
+		sc.countError(res.InvalidReason, "stream", ErrCodeProtocol)
+		fail StreamError("stream error", streamID: int64(st.id), code: int64(ErrCodeProtocol), cause: "")
+	}
+
+	st.reqBody = new(requestBody, sc.alloc)
+	st.reqBody.conn = sc
+	st.reqBody.stream = st
+	st.reqBody.needsContinue = res.NeedsContinue
+	sc.newResponseWriter(st)
+	st.rws.req = ServerRequest{
+		Cancel:     st.cancelSrc.Token(),
+		Method:     rp.Method,
+		URL:        res.URL,
+		RemoteAddr: sc.remoteAddrStr,
+		Header:     rp.Header,
+		RequestURI: res.RequestURI,
+		Proto:      "HTTP/2.0",
+		ProtoMajor: 2,
+		ProtoMinor: 0,
+		TLS:        sc.tlsState,
+		Host:       rp.Authority,
+		Body:       st.reqBody,
+		Trailer:    res.Trailer,
+		memory:     st.arena,
+	}
+	return &st.rws.req
+}
+
+func (sc *serverConn) newResponseWriter(st *stream) {
+	rws := new(responseWriterState, sc.alloc)
+	rws.conn = sc
+	rws.stream = st
+	rws.cw.rws = rws
+	rws.bw = bufio.NewWriterSize(&rws.cw, handlerChunkWriteSize, sc.alloc)
+	st.rws = rws
+	st.rw = new(responseWriter, sc.alloc)
+	st.rw.rws = rws
+}
+
+// Which handler a stream runs: Go makes a function of it (sc.handler.ServeHTTP,
+// handleHeaderListTooLong, serve400Handler{err}.ServeHTTP).
+type handlerKind uint8
+
+const (
+	handlerNormal handlerKind = iota
+	handlerHeaderListTooLong
+	handlerBadRequest
+)
+
+type unstartedHandler struct {
+	st   *stream
+	kind handlerKind
+	msg  string // for handlerBadRequest: the text of the answer, memory of the stream
+}
+
+// scheduleHandler starts a handler thread,
+// or schedules one to start as soon as an existing handler finishes.
+func (sc *serverConn) scheduleHandler(st *stream, kind handlerKind, msg string) cant ConnectionError {
+	maxHandlers := sc.advMaxStreams
+	if sc.curHandlers < maxHandlers {
+		sc.startHandler(st, kind, msg)
+		return
+	}
+	if len(sc.unstartedHandlers) > int(4*sc.advMaxStreams) {
+		sc.countError("too_many_early_resets", "conn", ErrCodeEnhanceYourCalm)
+		fail ConnectionError("connection error", code: int64(ErrCodeEnhanceYourCalm))
+	}
+	st.handlerQueued = true
+	if sc.unstartedHandlers == nil {
+		sc.unstartedHandlers = make([dynamic]unstartedHandler, 0, 8, sc.alloc)
+	}
+	sc.unstartedHandlers = append(sc.unstartedHandlers, unstartedHandler{
+		st:   st,
+		kind: kind,
+		msg:  msg,
+	})
+}
+
+// startHandler runs the handler of st on a thread of its own.
+func (sc *serverConn) startHandler(st *stream, kind handlerKind, msg string) {
+	sc.curHandlers++
+	st.handlerStarted = true
+	t, err := thread.Start(func() cant {
+		sc.runHandler(st, kind, msg)
+	}, sc.alloc)
+	if err != nil {
+		// No thread: the stream fails, as a handler that fails would.
+		sc.logf("http2: server could not start a handler: %v", err.Message)
+		sc.curHandlers--
+		st.handlerStarted = false
+		st.handlerFinished = true
+		sc.resetStream(st.id, ErrCodeInternal, "")
+		return
+	}
+	st.handler = t
+}
+
+// handlerDone is called when a handler has returned (st is its stream; nil for
+// none): the thread is joined, the stream may be freed, and the next streams
+// that wait for a handler are started.
+func (sc *serverConn) handlerDone(st *stream) {
+	sc.curHandlers--
+	if st != nil {
+		if st.handler != nil {
+			_ = st.handler.Join()
+			st.handler = nil
+		}
+		st.handlerFinished = true
+		sc.maybeFreeStream(st)
+	}
+	i := 0
+	maxHandlers := sc.advMaxStreams
+	for ; i < len(sc.unstartedHandlers); i++ {
+		u := sc.unstartedHandlers[i]
+		if u.st.state == stateClosed {
+			// This stream was reset before its goroutine had a chance to start.
+			if u.st.body != nil {
+				e := errClosedBody()
+				u.st.body.BreakWithError(e)
+				sc.sendWindowUpdate(nil, u.st.body.Len())
+			}
+			u.st.handlerQueued = false
+			u.st.handlerFinished = true
+			sc.maybeFreeStream(u.st)
+			continue
+		}
+		if sc.curHandlers >= maxHandlers {
+			break
+		}
+		u.st.handlerQueued = false
+		sc.startHandler(u.st, u.kind, u.msg)
+		sc.unstartedHandlers[i] = unstartedHandler{} // don't retain references
+	}
+	n := copy(sc.unstartedHandlers[:], sc.unstartedHandlers[i:])
+	for j := n; j < len(sc.unstartedHandlers); j++ {
+		sc.unstartedHandlers[j] = unstartedHandler{}
+	}
+	sc.unstartedHandlers = sc.unstartedHandlers[:n]
+	if len(sc.unstartedHandlers) == 0 {
+		free(sc.unstartedHandlers)
+		sc.unstartedHandlers = nil
+	}
+}
+
+// Run on its own thread.
+func (sc *serverConn) runHandler(st *stream, kind handlerKind, msg string) {
+	// The token of the handler: it is done when the stream is closed.
+	context.cancel = st.cancelSrc.Token()
+	rw := st.rw
+	req := &st.rws.req
+	switch kind {
+	case handlerNormal:
+		sc.handler.ServeHTTP(rw, req)
+	case handlerHeaderListTooLong:
+		handleHeaderListTooLong(rw, req)
+	case handlerBadRequest:
+		serve400(rw, msg)
+	}
+
+	// What Go does in the function that is deferred (a handler that panics cannot be
+	// stopped here: there is no recover; ResponseWriter.Abort is its way out).
+	st.cancelSrc.Cancel()
+	if req.MultipartForm != nil {
+		_ = req.MultipartForm.RemoveAll()
+	}
+	if b := st.reqBody; b != nil {
+		// Closing the body refunds flow control credit for any unconsumed data.
+		// (reqBody is nil for Upgrade: h2c requests, but those do not use flow
+		// control for the request body.)
+		b.Close()
+	}
+	if st.rws.aborted {
+		w := new(handlerPanicRST, sc.alloc)
+		w.StreamID = st.id
+		_ = sc.writeFrameFromHandler(FrameWriteRequest{
+			write:  w,
+			stream: st,
+		})
+	} else {
+		rw.handlerDone()
+	}
+	m := serveMsg{kind: msgHandlerDone, st: st}
+	_ = sc.q.push(m)
+}
+
+func handleHeaderListTooLong(w *responseWriter, r *ServerRequest) {
+	// 10.5.1 Limits on Header Block Size:
+	// .. "A server that receives a larger header block than it is
+	// willing to handle can send an HTTP 431 (Request Header Fields Too
+	// Large) status code"
+	const statusRequestHeaderFieldsTooLarge = 431 // only in Go 1.6+
+	w.WriteHeader(statusRequestHeaderFieldsTooLarge)
+	_, _ = w.WriteString("<h1>HTTP Error 431</h1><p>Request Header Field(s) Too Large</p>")
+}
+
+// called from handler goroutines.
+// h may be nil.
+func (sc *serverConn) writeHeaders(st *stream, headerData *writeResHeaders) cant {
+	var errc *sync.Chan[error]
+	if headerData.h != nil {
+		// If there's a header map (which we don't own), so we have to block on
+		// waiting for this frame to be written, so an http.Flush mid-handler
+		// writes out the correct value of keys, before a handler later potentially
+		// mutates it.
+		errc = sync.NewChan[error](1, sc.alloc)
+	}
+	err := sc.writeFrameFromHandler(FrameWriteRequest{
+		write:  headerData,
+		stream: st,
+		done:   errc,
+	})
+	if err != nil {
+		if errc != nil {
+			errc.Free()
+		}
+		fail err
+	}
+	if errc != nil {
+		var res error
+		var gone, closed struct{}
+		switch sync.Select(errc.RecvCase(&res), sc.doneServing.ch.RecvCase(&gone), st.cw.ch.RecvCase(&closed)) {
+		case 0:
+			errc.Free()
+			fail res
+		case 1:
+			st.abandon(errc, sc.alloc)
+			try errClientDisconnected()
+		default:
+			st.abandon(errc, sc.alloc)
+			try errStreamClosed()
+		}
+	}
+}
+
+// called from handler goroutines.
+func (sc *serverConn) write100ContinueHeaders(st *stream) {
+	w := new(write100ContinueHeadersFrame, sc.alloc)
+	w.streamID = st.id
+	_ = sc.writeFrameFromHandler(FrameWriteRequest{
+		write:  w,
+		stream: st,
+	})
+}
+
+// A bodyReadMsg tells the server loop that the http.Handler read n
+// bytes of the DATA from the client on the given stream (a serveMsg of the
+// kind msgBodyRead).
+
+// called from handler goroutines.
+// Notes that the handler for the given stream ID read n bytes of its body
+// and schedules flow control tokens to be sent.
+func (sc *serverConn) noteBodyReadFromHandler(st *stream, n int) {
+	if n > 0 {
+		_ = sc.q.push(serveMsg{kind: msgBodyRead, st: st, n: n})
+	}
+}
+
+func (sc *serverConn) noteBodyRead(st *stream, n int) {
+	sc.sendWindowUpdate(nil, n) // conn-level
+	if st != nil && st.state != stateHalfClosedRemote && st.state != stateClosed {
+		// Don't send this WINDOW_UPDATE if the stream is closed
+		// remotely.
+		sc.sendWindowUpdate(st, n)
+	}
+}
+
+// st may be nil for conn-level
+func (sc *serverConn) sendWindowUpdate32(st *stream, n int32) {
+	sc.sendWindowUpdate(st, int(n))
+}
+
+// st may be nil for conn-level
+func (sc *serverConn) sendWindowUpdate(st *stream, n int) {
+	var streamID uint32
+	var send int32
+	if st == nil {
+		send = sc.inflow.add(n)
+	} else {
+		streamID = st.id
+		send = st.inflow.add(n)
+	}
+	if send == 0 {
+		return
+	}
+	w := new(writeWindowUpdate, sc.alloc)
+	*w = writeWindowUpdate{streamID: streamID, n: uint32(send)}
+	sc.writeFrame(FrameWriteRequest{
+		write:  w,
+		stream: st,
+	})
+}
+
+// requestBody is the Handler's Request.Body type.
+// Read and Close may be called concurrently.
+type requestBody struct {
+	_             incomparable
+	stream        *stream
+	conn          *serverConn
+	closed        uint32 // for use by Close only
+	sawEOF        bool   // for use by Read only
+	pipe          *pipe  // non-nil if we have an HTTP entity message body
+	needsContinue bool   // need to send a 100-continue
+}
+
+// Close ends the body: the data that was not read is given back to the client
+// in flow control credit. The body is the stream's, which frees it.
+func (b *requestBody) Close() {
+	if atomic.SwapUint32(&b.closed, 1) != 0 {
+		return
+	}
+	if b.pipe != nil {
+		e := errClosedBody()
+		b.pipe.BreakWithError(e)
+		if unread := b.pipe.Len(); unread > 0 {
+			b.conn.noteBodyReadFromHandler(nil, unread)
+		}
+	}
+}
+
+func (b *requestBody) Read(p []byte) (n int) cant EOF {
+	if b.needsContinue {
+		b.needsContinue = false
+		b.conn.write100ContinueHeaders(b.stream)
+	}
+	if b.pipe == nil || b.sawEOF {
+		fail EOF("EOF")
+	}
+	n, err := b.pipe.Read(p)
+	if err != nil && err.Tag.Name == "EOF" {
+		b.sawEOF = true
+	}
+	b.conn.noteBodyReadFromHandler(b.stream, n)
+	fail err
+	return n
+}
+
+// responseWriter is the http.ResponseWriter implementation. It's
+// intentionally small (1 pointer wide) to minimize garbage. The
+// responseWriterState pointer inside is zeroed at the end of a
+// request (in handlerDone) and calls on the responseWriter thereafter
+// simply crash (caller's mistake). Here the memory of the state, like the
+// stream's other memory, is given back by the serve loop when the stream is
+// freed; the handler must not use the writer after it has returned.
+type responseWriter struct {
+	rws *responseWriterState
+}
+
+type responseWriterState struct {
+	// immutable within a request:
+	stream *stream
+	req    ServerRequest
+	conn   *serverConn
+
+	// TODO: adjust buffer writing sizes based on server config, frame size updates from peer, etc
+	bw bufio.Writer // writing to a chunkWriter{this *responseWriterState}
+	cw chunkWriter  // what bw writes to (bufio keeps its address)
+
+	// mutated by http.Handler goroutine:
+	handlerHeader Header          // nil until called
+	snapHeader    Header          // snapshot of handlerHeader at WriteHeader time
+	trailers      [dynamic]string // set in writeChunk
+	status        int             // status code passed to WriteHeader
+	wroteHeader   bool            // WriteHeader called (explicitly or implicitly). Not necessarily sent to user yet.
+	sentHeader    bool            // have we sent the header frame?
+	handlerDone   bool            // handler has finished
+	aborted       bool            // the handler called Abort
+
+	sentContentLen int64 // non-zero if handler set a Content-Length header
+	wroteBytes     int64
+}
+
+type chunkWriter struct{ rws *responseWriterState }
+
+func (cw *chunkWriter) Write(p []byte) (n int) cant {
+	n, err := cw.rws.writeChunk(p)
+	if err != nil && err.Tag == errStreamClosed.StreamClosed {
+		// If writing failed because the stream has been closed,
+		// return the reason it was closed.
+		fail cw.rws.stream.closeErr.Clone()
+	}
+	fail err
+	return n
+}
+
+func (rws *responseWriterState) hasTrailers() bool { return len(rws.trailers) > 0 }
+
+func (rws *responseWriterState) hasNonemptyTrailers() bool {
+	for _, trailer := range rws.trailers {
+		if _, ok := rws.handlerHeader[trailer]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// declareTrailer is called for each Trailer header when the
+// response header is written. It notes that a header will need to be
+// written in the trailers at the end of the response.
+func (rws *responseWriterState) declareTrailer(k string) {
+	a := rws.stream.arena
+	k = textproto.CanonicalMIMEHeaderKey(k, a)
+	if !httpguts.ValidTrailerHeader(k) {
+		// Forbidden by RFC 7230, section 4.1.2.
+		rws.conn.logf("ignoring invalid trailer %q", k)
+		return
+	}
+	if !slices.Contains(rws.trailers[:], k) {
+		if rws.trailers == nil {
+			rws.trailers = make([dynamic]string, 0, 4, a)
+		}
+		rws.trailers = append(rws.trailers, k)
+	}
+}
+
+const TimeFormat = "Mon, 02 Jan 2006 15:04:05 GMT" // keep in sync with net/http
+
+// writeChunk writes chunks from the bufio.Writer. But because
+// bufio.Writer may bypass its chunking, sometimes p may be
+// arbitrarily large.
+//
+// writeChunk is also responsible (on the first chunk) for sending the
+// HEADER response.
+func (rws *responseWriterState) writeChunk(p []byte) (n int) cant {
+	if !rws.wroteHeader {
+		rws.writeHeader(200)
+	}
+
+	if rws.handlerDone {
+		rws.promoteUndeclaredTrailers()
+	}
+
+	a := rws.stream.arena
+	isHeadResp := rws.req.Method == "HEAD"
+	if !rws.sentHeader {
+		rws.sentHeader = true
+		var ctype, clen string
+		if clen = rws.snapHeader.Get("Content-Length"); clen != "" {
+			clen = strings.Clone(clen, a)
+			rws.snapHeader.Del("Content-Length")
+			cl, perr := strconv.ParseUint(clen, 10, 63)
+			if perr == nil {
+				rws.sentContentLen = int64(cl)
+			} else {
+				clen = ""
+			}
+		}
+		_, hasContentLength := rws.snapHeader["Content-Length"]
+		if !hasContentLength && clen == "" && rws.handlerDone && bodyAllowedForStatus(rws.status) && (len(p) > 0 || !isHeadResp) {
+			clen = strconv.Itoa(len(p), a)
+		}
+		_, hasContentType := rws.snapHeader["Content-Type"]
+		// If the Content-Encoding is non-blank, we shouldn't
+		// sniff the body. See Issue golang.org/issue/31753.
+		ce := rws.snapHeader.Get("Content-Encoding")
+		hasCE := len(ce) > 0
+		if !hasCE && !hasContentType && bodyAllowedForStatus(rws.status) && len(p) > 0 {
+			ctype = internal.DetectContentType(p)
+		}
+		var date string
+		if _, ok := rws.snapHeader["Date"]; !ok {
+			// TODO(bradfitz): be faster here, like net/http? measure.
+			date = time.Now().UTC().Format(TimeFormat, a)
+		}
+
+		for _, v := range rws.snapHeader["Trailer"] {
+			foreachHeaderElement(v, func(k string) { rws.declareTrailer(k) })
+		}
+
+		// "Connection" headers aren't allowed in HTTP/2 (RFC 7540, 8.1.2.2),
+		// but respect "Connection" == "close" to mean sending a GOAWAY and tearing
+		// down the TCP connection when idle, like we do for HTTP/1.
+		// TODO: remove more Connection-specific header fields here, in addition
+		// to "Connection".
+		if _, ok := rws.snapHeader["Connection"]; ok {
+			v := rws.snapHeader.Get("Connection")
+			closing := v == "close"
+			rws.snapHeader.Del("Connection")
+			if closing {
+				rws.conn.startGracefulShutdown()
+			}
+		}
+
+		endStream := (rws.handlerDone && !rws.hasTrailers() && len(p) == 0) || isHeadResp
+		wh := new(writeResHeaders, rws.conn.alloc)
+		*wh = writeResHeaders{
+			streamID:      rws.stream.id,
+			httpResCode:   rws.status,
+			h:             rws.snapHeader,
+			endStream:     endStream,
+			contentType:   ctype,
+			contentLength: clen,
+			date:          date,
+		}
+		try rws.conn.writeHeaders(rws.stream, wh)
+		if endStream {
+			return 0
+		}
+	}
+	if isHeadResp {
+		return len(p)
+	}
+	if len(p) == 0 && !rws.handlerDone {
+		return 0
+	}
+
+	// only send trailers if they have actually been defined by the
+	// server handler.
+	hasNonemptyTrailers := rws.hasNonemptyTrailers()
+	endStream := rws.handlerDone && !hasNonemptyTrailers
+	if len(p) > 0 || endStream {
+		// only send a 0 byte DATA frame if we're ending the stream.
+		try rws.conn.writeDataFromHandler(rws.stream, p, endStream)
+	}
+
+	if rws.handlerDone && hasNonemptyTrailers {
+		wh := new(writeResHeaders, rws.conn.alloc)
+		*wh = writeResHeaders{
+			streamID:  rws.stream.id,
+			h:         rws.handlerHeader,
+			trailers:  rws.trailers[:],
+			endStream: true,
+		}
+		try rws.conn.writeHeaders(rws.stream, wh)
+		return len(p)
+	}
+	return len(p)
+}
+
+// TrailerPrefix is a magic prefix for ResponseWriter.Header map keys
+// that, if present, signals that the map entry is actually for
+// the response trailers, and not the response headers. The prefix
+// is stripped after the ServeHTTP call finishes and the values are
+// sent in the trailers.
+//
+// This mechanism is intended only for trailers that are not known
+// prior to the headers being written. If the set of trailers is fixed
+// or known before the header is written, the normal Go trailers mechanism
+// is preferred:
+//
+//	https://golang.org/pkg/net/http/#ResponseWriter
+//	https://golang.org/pkg/net/http/#example_ResponseWriter_trailers
+const TrailerPrefix = "Trailer:"
+
+// promoteUndeclaredTrailers permits http.Handlers to set trailers
+// after the header has already been flushed. Because the Go
+// ResponseWriter interface has no way to set Trailers (only the
+// Header), and because we didn't want to expand the ResponseWriter
+// interface, and because nobody used trailers, and because RFC 7230
+// says you SHOULD (but not must) predeclare any trailers in the
+// header, the official ResponseWriter rules said trailers in Go must
+// be predeclared, and then we reuse the same ResponseWriter.Header()
+// map to mean both Headers and Trailers. When it's time to write the
+// Trailers, we pick out the fields of Headers that were declared as
+// trailers. That worked for a while, until we found the first major
+// user of Trailers in the wild: gRPC (using them only over http2),
+// and gRPC libraries permit setting trailers mid-stream without
+// predeclaring them. So: change of plans. We still permit the old
+// way, but we also permit this hack: if a Header() key begins with
+// "Trailer:", the suffix of that key is a Trailer. Because ':' is an
+// invalid token byte anyway, there is no ambiguity. (And it's already
+// filtered out) It's mildly hacky, but not terrible.
+//
+// This method runs after the Handler is done and promotes any Header
+// fields to be trailers.
+func (rws *responseWriterState) promoteUndeclaredTrailers() {
+	a := rws.stream.arena
+	// The keys are collected first: the map changes in the loop.
+	var keys [dynamic]string
+	for k := range rws.handlerHeader {
+		if strings.HasPrefix(k, TrailerPrefix) {
+			if keys == nil {
+				keys = make([dynamic]string, 0, 4, context.temp)
+			}
+			keys = append(keys, k)
+		}
+	}
+	for _, k := range keys {
+		vv := rws.handlerHeader[k]
+		trailerKey := strings.TrimPrefix(k, TrailerPrefix)
+		rws.declareTrailer(trailerKey)
+		canon := textproto.CanonicalMIMEHeaderKey(trailerKey, a)
+		rws.handlerHeader.Del(canon)
+		for _, v := range vv {
+			rws.handlerHeader.Add(canon, v)
+		}
+	}
+	free(keys)
+
+	if len(rws.trailers) > 1 {
+		slices.Sort(rws.trailers[:])
+	}
+}
+
+// newReadTimer and newWriteTimer start the timers of the deadlines. The function of a
+// timer is made here, in a frame of its own: a closure that has been made inside
+// another closure, which the serve loop runs as a clone, has no frame to be cloned from.
+func (st *stream) newReadTimer(d time.Duration, a mem.Allocator) *time.Timer {
+	return time.AfterFunc(d, func() { st.onReadTimeout() }, a)
+}
+
+func (st *stream) newWriteTimer(d time.Duration, a mem.Allocator) *time.Timer {
+	return time.AfterFunc(d, func() { st.onWriteTimeout() }, a)
+}
+
+// SetReadDeadline sets the deadline of the reading of the request body: when it has
+// passed, the reads fail. A deadline in the past breaks the body off at once; the zero
+// time takes the deadline away.
+func (w *responseWriter) SetReadDeadline(deadline time.Time) {
+	st := w.rws.stream
+	if !deadline.IsZero() && deadline.Before(time.Now()) {
+		// If we're setting a deadline in the past, reset the stream immediately
+		// so writes after SetWriteDeadline returns will fail.
+		st.onReadTimeout()
+		return
+	}
+	w.rws.conn.sendServeFunc(func(sc *serverConn) {
+		if st.state == stateClosed {
+			return
+		}
+		if st.readDeadline != nil {
+			if !st.readDeadline.Stop() {
+				// Deadline already exceeded, or stream has been closed.
+				return
+			}
+		}
+		if deadline.IsZero() {
+			if st.readDeadline != nil {
+				st.readDeadline.Free()
+			}
+			st.readDeadline = nil
+		} else if st.readDeadline == nil {
+			st.readDeadline = st.newReadTimer(deadline.Sub(time.Now()), sc.alloc)
+		} else {
+			st.readDeadline.Reset(deadline.Sub(time.Now()))
+		}
+	})
+}
+
+// SetWriteDeadline sets the deadline of the answer: when it has passed, the stream
+// is reset. A deadline in the past resets it at once; the zero time takes the
+// deadline away.
+func (w *responseWriter) SetWriteDeadline(deadline time.Time) {
+	st := w.rws.stream
+	if !deadline.IsZero() && deadline.Before(time.Now()) {
+		// If we're setting a deadline in the past, reset the stream immediately
+		// so writes after SetWriteDeadline returns will fail.
+		st.onWriteTimeout()
+		return
+	}
+	w.rws.conn.sendServeFunc(func(sc *serverConn) {
+		if st.state == stateClosed {
+			return
+		}
+		if st.writeDeadline != nil {
+			if !st.writeDeadline.Stop() {
+				// Deadline already exceeded, or stream has been closed.
+				return
+			}
+		}
+		if deadline.IsZero() {
+			if st.writeDeadline != nil {
+				st.writeDeadline.Free()
+			}
+			st.writeDeadline = nil
+		} else if st.writeDeadline == nil {
+			st.writeDeadline = st.newWriteTimer(deadline.Sub(time.Now()), sc.alloc)
+		} else {
+			st.writeDeadline.Reset(deadline.Sub(time.Now()))
+		}
+	})
+}
+
+func (w *responseWriter) EnableFullDuplex() {
+	// We always support full duplex responses, so this is a no-op.
+}
+
+func (w *responseWriter) Flush() {
+	_ = w.FlushError()
+}
+
+func (w *responseWriter) FlushError() cant {
+	rws := w.rws
+	if rws == nil {
+		panic("Header called after Handler finished")
+	}
+	if rws.bw.Buffered() > 0 {
+		try rws.bw.Flush()
+	} else {
+		// The bufio.Writer won't call chunkWriter.Write
+		// (writeChunk with zero bytes), so we have to do it
+		// ourselves to force the HTTP response header and/or
+		// final DATA frame (with END_STREAM) to be sent.
+		_ = try rws.cw.Write(nil)
+		var closed struct{}
+		if sync.TrySelect(rws.stream.cw.ch.RecvCase(&closed)) == 0 {
+			fail rws.stream.closeErr.Clone()
+		}
+	}
+}
+
+// Go's CloseNotify returns a channel that gets true when the stream is closed: the
+// token ServerRequest.Cancel is done then.
+
+func (w *responseWriter) Header() *Header {
+	rws := w.rws
+	if rws == nil {
+		panic("Header called after Handler finished")
+	}
+	if rws.handlerHeader == nil {
+		rws.handlerHeader = make(Header, rws.stream.arena)
+	}
+	return &rws.handlerHeader
+}
+
+// checkWriteHeaderCode is a copy of net/http's checkWriteHeaderCode.
+func checkWriteHeaderCode(code int) {
+	// Issue 22880: require valid WriteHeader status codes.
+	// For now we only enforce that it's three digits.
+	// In the future we might block things over 599 (600 and above aren't defined
+	// at http://httpwg.org/specs/rfc7231.html#status.codes).
+	// But for now any three digits.
+	//
+	// We used to send "HTTP/1.1 000 0" on the wire in responses but there's
+	// no equivalent bogus thing we can realistically send in HTTP/2,
+	// so we'll consistently panic instead and help people find their bugs
+	// early. (We can't return an error from WriteHeader even if we wanted to.)
+	if code < 100 || code > 999 {
+		panic(fmt.SprintfIn(context.temp, "invalid WriteHeader code %v", code))
+	}
+}
+
+func (w *responseWriter) WriteHeader(code int) {
+	rws := w.rws
+	if rws == nil {
+		panic("WriteHeader called after Handler finished")
+	}
+	rws.writeHeader(code)
+}
+
+func (rws *responseWriterState) writeHeader(code int) {
+	if rws.wroteHeader {
+		return
+	}
+
+	checkWriteHeaderCode(code)
+
+	a := rws.stream.arena
+	// Handle informational headers
+	if code >= 100 && code <= 199 {
+		// Per RFC 8297 we must not clear the current header map
+		h := rws.handlerHeader
+
+		_, cl := h["Content-Length"]
+		_, te := h["Transfer-Encoding"]
+		if cl || te {
+			h = cloneHeader(h, a)
+			h.Del("Content-Length")
+			h.Del("Transfer-Encoding")
+		}
+
+		wh := new(writeResHeaders, rws.conn.alloc)
+		*wh = writeResHeaders{
+			streamID:    rws.stream.id,
+			httpResCode: code,
+			h:           h,
+			endStream:   rws.handlerDone && !rws.hasTrailers(),
+		}
+		_ = rws.conn.writeHeaders(rws.stream, wh)
+
+		return
+	}
+
+	rws.wroteHeader = true
+	rws.status = code
+	if len(rws.handlerHeader) > 0 {
+		rws.snapHeader = cloneHeader(rws.handlerHeader, a)
+	}
+}
+
+// cloneHeader returns a copy of h, keys and values, in memory of a.
+func cloneHeader(h Header, a mem.Allocator) Header {
+	return Header(multimap.Clone(h, a))
+}
+
+// The Life Of A Write is like this:
+//
+// * Handler calls w.Write or w.WriteString ->
+// * -> rws.bw (*bufio.Writer) ->
+// * (Handler might call Flush)
+// * -> chunkWriter{rws}
+// * -> responseWriterState.writeChunk(p []byte)
+// * -> responseWriterState.writeChunk (most of the magic; see comment there)
+func (w *responseWriter) Write(p []byte) (n int) cant {
+	return try w.write(len(p), p, "")
+}
+
+func (w *responseWriter) WriteString(s string) (n int) cant {
+	return try w.write(len(s), nil, s)
+}
+
+// either dataB or dataS is non-zero.
+func (w *responseWriter) write(lenData int, dataB []byte, dataS string) (n int) cant BodyNotAllowed, ContentLength {
+	rws := w.rws
+	if rws == nil {
+		panic("Write called after Handler finished")
+	}
+	if !rws.wroteHeader {
+		w.WriteHeader(200)
+	}
+	if !bodyAllowedForStatus(rws.status) {
+		fail BodyNotAllowed("http2: request method or response status code does not allow body")
+	}
+	rws.wroteBytes += int64(len(dataB)) + int64(len(dataS)) // only one can be set
+	if rws.sentContentLen != 0 && rws.wroteBytes > rws.sentContentLen {
+		// TODO: send a RST_STREAM
+		fail ContentLength("http2: handler wrote more than declared Content-Length", declared: rws.sentContentLen, wrote: rws.wroteBytes)
+	}
+
+	if dataB != nil {
+		return try rws.bw.Write(dataB)
+	} else {
+		return try rws.bw.WriteString(dataS)
+	}
+}
+
+func (w *responseWriter) handlerDone() {
+	rws := w.rws
+	rws.handlerDone = true
+	w.Flush()
+	w.rws = nil
+}
+
+// Abort breaks the answer off, and the stream with it: the client gets RST_STREAM
+// with INTERNAL_ERROR, and what the handler has buffered is dropped. It is
+// what a handler that panics with ErrAbortHandler does in Go, where the panic ends
+// the handler: here the handler returns after it. Go has no such method.
+func (w *responseWriter) Abort() {
+	rws := w.rws
+	if rws == nil {
+		panic("Abort called after Handler finished")
+	}
+	rws.aborted = true
+}
+
+// IsRecursivePush, IsPushLimitReached and IsNotSupported report whether err is Go's
+// ErrRecursivePush, ErrPushLimitReached or ErrNotSupported, the errors of Push.
+func IsRecursivePush(err error) bool    { return err != nil && err.Tag.Name == "RecursivePush" }
+func IsPushLimitReached(err error) bool { return err != nil && err.Tag.Name == "PushLimitReached" }
+func IsNotSupported(err error) bool     { return err != nil && err.Tag.Name == "NotSupported" }
+
+// Push promises the resource target to the client, and starts a handler for it. It
+// fails with the tags RecursivePush (Go's ErrRecursivePush), PushLimitReached
+// (ErrPushLimitReached) and NotSupported (ErrNotSupported, from the serve loop),
+// with one of the tags below for a wrong argument, and with ClientDisconnected or
+// StreamClosed when the connection or the stream has ended.
+func (w *responseWriter) Push(target, method string, header Header) cant RecursivePush, InvalidTarget, SchemeMismatch, NoHost, PseudoHeader, ForbiddenHeader, BadMethod {
+	st := w.rws.stream
+	sc := st.sc
+
+	// No recursive pushes: "PUSH_PROMISE frames MUST only be sent on a peer-initiated stream."
+	// http://tools.ietf.org/html/rfc7540#section-6.6
+	if st.isPushed() {
+		fail RecursivePush("http2: recursive push not allowed")
+	}
+
+	// Everything that the serve loop gets is memory of the stream's arena, which
+	// lives as long as a frame of the stream may be written.
+	a := st.arena
+
+	// Default options.
+	if method == "" {
+		method = "GET"
+	}
+	if header == nil {
+		header = make(Header, a)
+	}
+	wantScheme := "http"
+	if w.rws.req.TLS != nil {
+		wantScheme = "https"
+	}
+
+	// Validate the request.
+	u := try url.Parse(target, a)
+	if u.Scheme == "" {
+		if !strings.HasPrefix(target, "/") {
+			fail InvalidTarget("target must be an absolute URL or an absolute path", target: target)
+		}
+		u.Scheme = wantScheme
+		u.Host = w.rws.req.Host
+	} else {
+		if u.Scheme != wantScheme {
+			fail SchemeMismatch("cannot push URL with scheme from request with another scheme", scheme: u.Scheme, want: wantScheme)
+		}
+		if u.Host == "" {
+			fail NoHost("URL must have a host")
+		}
+	}
+	for k := range header {
+		if strings.HasPrefix(k, ":") {
+			fail PseudoHeader("promised request headers cannot include pseudo header", name: k)
+		}
+		// These headers are meaningful only if the request has a body,
+		// but PUSH_PROMISE requests cannot have a body.
+		// http://tools.ietf.org/html/rfc7540#section-8.2
+		// Also disallow Host, since the promised URL must be absolute.
+		if asciiEqualFold(k, "content-length") ||
+			asciiEqualFold(k, "content-encoding") ||
+			asciiEqualFold(k, "trailer") ||
+			asciiEqualFold(k, "te") ||
+			asciiEqualFold(k, "expect") ||
+			asciiEqualFold(k, "host") {
+			fail ForbiddenHeader("promised request headers cannot include this header", name: k)
+		}
+	}
+	try checkValidHTTP2RequestHeaders(header)
+
+	// The RFC effectively limits promised requests to GET and HEAD:
+	// "Promised requests MUST be cacheable [GET, HEAD, or POST], and MUST be safe [GET or HEAD]"
+	// http://tools.ietf.org/html/rfc7540#section-8.2
+	if method != "GET" && method != "HEAD" {
+		fail BadMethod("method must be GET or HEAD", method: method)
+	}
+
+	msg := new(startPushRequest, a)
+	*msg = startPushRequest{
+		parent: st,
+		method: strings.Clone(method, a),
+		url:    u,
+		header: cloneHeader(header, a),
+		done:   sync.NewChan[error](1, sc.alloc),
+	}
+
+	var closed struct{}
+	if sync.TrySelect(st.cw.ch.RecvCase(&closed)) == 0 {
+		msg.done.Free()
+		try errStreamClosed()
+	}
+	if !sc.q.push(serveMsg{kind: msgStartPush, push: msg}) {
+		msg.done.Free()
+		try errClientDisconnected()
+	}
+
+	var res error
+	var gone struct{}
+	switch sync.Select(msg.done.RecvCase(&res), sc.doneServing.ch.RecvCase(&gone), st.cw.ch.RecvCase(&closed)) {
+	case 0:
+		msg.done.Free()
+		fail res
+	case 1:
+		st.abandon(msg.done, sc.alloc)
+		try errClientDisconnected()
+	default:
+		st.abandon(msg.done, sc.alloc)
+		try errStreamClosed()
+	}
+}
+
+type startPushRequest struct {
+	parent *stream
+	method string
+	url    *url.URL
+	header Header
+	done   *sync.Chan[error]
+}
+
+// errNotSupported is Go's ErrNotSupported ("feature not supported"), which Push
+// returns when the client does not want pushes.
+func errNotSupported() cant NotSupported {
+	fail NotSupported("feature not supported")
+}
+
+func (sc *serverConn) startPush(msg *startPushRequest) {
+	reply := FrameWriteRequest{done: msg.done}
+
+	// http://tools.ietf.org/html/rfc7540#section-6.6.
+	// PUSH_PROMISE frames MUST only be sent on a peer-initiated stream that
+	// is in either the "open" or "half-closed (remote)" state.
+	if msg.parent.state != stateOpen && msg.parent.state != stateHalfClosedRemote {
+		// responseWriter.Push checks that the stream is peer-initiated.
+		e := errStreamClosed()
+		reply.replyToWriter(e)
+		return
+	}
+
+	// http://tools.ietf.org/html/rfc7540#section-6.6.
+	if !sc.pushEnabled {
+		e := errNotSupported()
+		reply.replyToWriter(e)
+		return
+	}
+
+	// PUSH_PROMISE frames must be sent in increasing order by stream ID, so
+	// we allocate an ID for the promised stream lazily, when the PUSH_PROMISE
+	// is written. Once the ID is allocated, we start the request handler.
+	w := new(writePushPromise, sc.alloc)
+	w.streamID = msg.parent.id
+	w.method = msg.method
+	w.url = msg.url
+	w.h = msg.header
+	w.allocatePromisedID = clone(func() uint32 cant {
+		return try sc.allocatePromisedID(msg)
+	}, sc.alloc)
+	sc.writeFrame(FrameWriteRequest{
+		write:  w,
+		stream: msg.parent,
+		done:   msg.done,
+	})
+}
+
+// allocatePromisedID creates the promised stream, when the PUSH_PROMISE is written,
+// and starts its handler.
+func (sc *serverConn) allocatePromisedID(msg *startPushRequest) uint32 cant NotSupported, PushLimitReached {
+	// Check this again, just in case. Technically, we might have received
+	// an updated SETTINGS by the time we got around to writing this frame.
+	if !sc.pushEnabled {
+		fail NotSupported("feature not supported")
+	}
+	// http://tools.ietf.org/html/rfc7540#section-6.5.2.
+	if sc.curPushedStreams+1 > sc.clientMaxStreams {
+		fail PushLimitReached("http2: push would exceed peer's SETTINGS_MAX_CONCURRENT_STREAMS")
+	}
+
+	// http://tools.ietf.org/html/rfc7540#section-5.1.1.
+	// Streams initiated by the server MUST use even-numbered identifiers.
+	// A server that is unable to establish a new stream identifier can send a GOAWAY
+	// frame so that the client is forced to open a new connection for new streams.
+	if sc.maxPushPromiseID+2 >= 1<<31 {
+		sc.startGracefulShutdownInternal()
+		fail PushLimitReached("http2: push would exceed peer's SETTINGS_MAX_CONCURRENT_STREAMS")
+	}
+	sc.maxPushPromiseID += 2
+	promisedID := sc.maxPushPromiseID
+
+	// http://tools.ietf.org/html/rfc7540#section-8.2.
+	// Strictly speaking, the new stream should start in "reserved (local)", then
+	// transition to "half closed (remote)" after sending the initial HEADERS, but
+	// we start in "half closed (remote)" for simplicity.
+	// See further comments at the definition of stateHalfClosedRemote.
+	promised := sc.newStream(promisedID, msg.parent.id, stateHalfClosedRemote, defaultRFC9218Priority(sc.priorityAware && !sc.hasIntermediary))
+	// The promised stream has its own copies: the memory of the stream that pushed
+	// may be given back while the handler of the promised one runs.
+	pa := promised.arena
+	_, err := sc.newWriterAndRequestNoBody(promised, httpcommon.ServerRequestParam{
+		Method:    strings.Clone(msg.method, pa),
+		Scheme:    strings.Clone(msg.url.Scheme, pa),
+		Authority: strings.Clone(msg.url.Host, pa),
+		Path:      msg.url.RequestURI(pa),
+		Header:    cloneHeader(msg.header, pa), // clone since handler runs concurrently with writing the PUSH_PROMISE
+	})
+	if err != nil {
+		// Should not happen, since we've already validated msg.url.
+		panic(fmt.SprintfIn(context.temp, "newWriterAndRequestNoBody(%v): %v", msg.url.Host, err.Message))
+	}
+
+	sc.startHandler(promised, handlerNormal, "")
+	return promisedID
+}
+
+// foreachHeaderElement splits v according to the "#rule" construction
+// in RFC 7230 section 7 and calls fn for each non-empty element.
+func foreachHeaderElement(v string, fn func(string)) {
+	v = textproto.TrimString(v)
+	if v == "" {
+		return
+	}
+	if !strings.Contains(v, ",") {
+		fn(v)
+		return
+	}
+	for v != "" {
+		var f string
+		if i := strings.IndexByte(v, ','); i >= 0 {
+			f, v = v[:i], v[i+1:]
+		} else {
+			f, v = v, ""
+		}
+		if f = textproto.TrimString(f); f != "" {
+			fn(f)
+		}
+	}
+}
+
+// From http://httpwg.org/specs/rfc7540.html#rfc.section.8.1.2.2
+var connHeaders = [...]string{
+	"Connection",
+	"Keep-Alive",
+	"Proxy-Connection",
+	"Transfer-Encoding",
+	"Upgrade",
+}
+
+// checkValidHTTP2RequestHeaders checks whether h is a valid HTTP/2 request,
+// per RFC 7540 Section 8.1.2.2.
+// The returned error is reported to users: its metadata name is the header, and
+// describeBadHeaders makes the text of Go's error of it.
+func checkValidHTTP2RequestHeaders(h Header) cant ConnectionHeader, InvalidTE {
+	for _, k := range connHeaders {
+		if _, ok := h[k]; ok {
+			fail ConnectionHeader("request header is not valid in HTTP/2", name: k)
+		}
+	}
+	te := h["Te"]
+	if len(te) > 0 && (len(te) > 1 || (te[0] != "trailers" && te[0] != "")) {
+		fail InvalidTE("request header \"TE\" may only be \"trailers\" in HTTP/2")
+	}
+}
+
+// describeBadHeaders returns the text of the error that checkValidHTTP2RequestHeaders
+// made, as Go's error says it.
+//
+// Allocates: the string is new memory of a.
+func describeBadHeaders(err error, a mem.Allocator) string {
+	if err.Tag == checkValidHTTP2RequestHeaders.ConnectionHeader {
+		name, _ := err.String("name")
+		return fmt.SprintfIn(a, "request header %q is not valid in HTTP/2", name)
+	}
+	return strings.Clone("request header \"TE\" may only be \"trailers\" in HTTP/2", a)
+}
+
+// serve400 is Go's serve400Handler{err}.ServeHTTP: it answers 400 with the text.
+func serve400(w *responseWriter, text string) {
+	const statusBadRequest = 400
+
+	// TODO: Dedup with http.Error?
+	h := w.Header()
+	h.Del("Content-Length")
+	h.Set("Content-Type", "text/plain; charset=utf-8")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(statusBadRequest)
+	_, _ = w.WriteString(text)
+	_, _ = w.WriteString("\n")
+}
+
+// h1ServerKeepAlivesDisabled reports whether hs has its keep-alives
+// disabled. See comments on h1ServerShutdownChan above for why
+// the code is written this way.
+func h1ServerKeepAlivesDisabled(hs ServerConfig) bool {
+	return !hs.DoKeepAlives()
+}
+
+// countError tells the function CountError of the configuration about an error of
+// the kind typ ("conn" or "stream") with the code, and the name of the place. Go
+// returns the error, and wraps it in this call; here the caller makes the error.
+func (sc *serverConn) countError(name string, typ string, code ErrCode) {
+	if sc == nil || sc.srv == nil {
+		return
+	}
+	f := sc.countErrorFunc
+	if f == nil {
+		return
+	}
+	codeStr, ok := errCodeName(code)
+	if !ok {
+		codeStr = strconv.Itoa(int(code), context.temp)
+	}
+	f(fmt.SprintfIn(context.temp, "%s_%s_%s", typ, codeStr, name))
+}
+
+// maybeFreeStream gives the stream back when nothing can use it any more: it is
+// closed (the serve loop has no more to do with it), its handler has returned
+// or never ran, and no frame of it is being written.
+func (sc *serverConn) maybeFreeStream(st *stream) {
+	if st.freed || st.state != stateClosed || !st.handlerFinished || sc.writingStream == st || st.pinned > 0 {
+		return
+	}
+	sc.freeStream(st)
+}
+
+// freeStream gives back everything of the stream, and the stream.
+func (sc *serverConn) freeStream(st *stream) {
+	st.freed = true
+	if st.prevAll != nil {
+		st.prevAll.nextAll = st.nextAll
+	} else {
+		sc.allStreams = st.nextAll
+	}
+	if st.nextAll != nil {
+		st.nextAll.prevAll = st.prevAll
+	}
+	if st.handler != nil {
+		_ = st.handler.Join()
+		st.handler = nil
+	}
+	if st.readDeadline != nil {
+		st.readDeadline.Free()
+	}
+	if st.writeDeadline != nil {
+		st.writeDeadline.Free()
+	}
+	st.cw.Free()
+	if st.reqBody != nil {
+		if p := st.reqBody.pipe; p != nil {
+			p.Free()
+			free(p, sc.alloc)
+		}
+		free(st.reqBody, sc.alloc)
+	}
+	if st.rws != nil {
+		st.rws.bw.Free()
+		free(st.rws, sc.alloc)
+		free(st.rw, sc.alloc)
+	}
+	if st.trailer != nil {
+		st.trailer.Free()
+	}
+	free(st.closeErr)
+	free(st.readFn)
+	for _, ch := range st.abandoned {
+		freeErrChan(ch)
+	}
+	free(st.abandoned)
+	st.cancelSrc.Free()
+	st.arena.Destroy() // the request, the headers, and what the handler made
+	free(st, sc.alloc)
+}
+
+// serverHooks is what a test hangs on a connection.
+type serverHooks interface {
+	// beforeFree is called when the serving is over, before anything is given back.
+	beforeFree()
+	// overrideTLS may change the state of a TLS connection, to try what the server
+	// does with another one.
+	overrideTLS(s *tls.ConnectionState)
+}
+
+// free gives back the connection: it closes the streams and the connection
+// (which wakes the threads), waits for the threads of the connection and the
+// handlers, and gives back everything. It is the end of serveConn, whichever way
+// the serve loop ended. Go's serve does this with defers.
+func (sc *serverConn) free() {
+	a := sc.alloc
+	if sc.hooks != nil {
+		sc.hooks.beforeFree()
+	}
+	sc.stopped = true
+	sc.stopTimers()
+	sc.doneServing.Close() // unblocks handlers trying to send
+	sc.closeAllStreamsOnConnClose()
+	_ = sc.conn.Close()
+	sc.q.close()
+	if sc.writer != nil {
+		sc.writeJobs.Close()
+		_ = sc.writer.Join()
+		sc.writer = nil
+	}
+	if sc.reader != nil {
+		_ = sc.reader.Join()
+		sc.reader = nil
+	}
+	sc.q.drain(sc)
+	if sc.writeSched != nil {
+		sc.writeSched.Free()
+	}
+	for st := sc.allStreams; st != nil; {
+		next := st.nextAll
+		if st.handler != nil {
+			_ = st.handler.Join()
+			st.handler = nil
+		}
+		sc.freeStream(st)
+		st = next
+	}
+	free(sc.unstartedHandlers)
+	if sc.hpackEncoder != nil {
+		sc.hpackEncoder.Free()
+	}
+	sc.headerWriteBuf.Free()
+	if sc.framer != nil {
+		if sc.framer.ReadMetaHeaders != nil {
+			sc.framer.ReadMetaHeaders.Free()
+		}
+		sc.framer.Free()
+	}
+	sc.bw.Free()
+	for k, v := range sc.canonHeader {
+		strings.Free(k, a)
+		strings.Free(v, a)
+	}
+	free(sc.canonHeader)
+	free(sc.streams)
+	sc.readGate.Free()
+	sc.writeJobs.Free()
+	sc.doneServing.Free()
+	strings.Free(sc.remoteAddrStr, a)
+	free(sc.tlsState, a)
+	free(sc, a)
+}

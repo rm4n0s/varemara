@@ -1,0 +1,274 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/databuffer_test.go.
+
+package http2
+
+import (
+	"bytes"
+	"fmt"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Where Go's tests make the bytes with bytes.Repeat([]byte("a"), n), a test of
+// the port has rep: memory of context.allocator, which each test sets to
+// context.temp or to a tracking allocator.
+func rep(c byte, n int) []byte {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = c
+	}
+	return b
+}
+
+func fmtDataChunk(chunk []byte) string {
+	var out strings.Builder
+	var last byte
+	var count int
+	for _, c := range chunk {
+		if c != last {
+			if count > 0 {
+				out.WriteString(fmt.Sprintf(" x %d ", count))
+				count = 0
+			}
+			out.WriteByte(c)
+			last = c
+		}
+		count++
+	}
+	if count > 0 {
+		out.WriteString(fmt.Sprintf(" x %d", count))
+	}
+	return out.String()
+}
+
+func fmtDataChunks(chunks [dynamic][]byte) string {
+	var out strings.Builder
+	for _, chunk := range chunks {
+		out.WriteString(fmt.Sprintf("{%q}", fmtDataChunk(chunk)))
+	}
+	return out.String()
+}
+
+// sameChunks is reflect.DeepEqual(got, want) of two lists of chunks.
+func sameChunks(got [dynamic][]byte, want [][]byte) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if !bytes.Equal(got[i], want[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func testDataBuffer(t *testing.T, wantBytes []byte, setup func(t *testing.T) *dataBuffer) {
+	// Run setup, then read the remaining bytes from the dataBuffer and check
+	// that they match wantBytes. We use different read sizes to check corner
+	// cases in Read.
+	for _, readSize := range []int{1, 2, 1 * 1024, 32 * 1024} {
+		t.Run(fmt.Sprintf("ReadSize=%d", readSize), func(t *testing.T) {
+			b := setup(t)
+			defer b.Free()
+			buf := make([]byte, readSize)
+			var gotRead bytes.Buffer
+			defer gotRead.Free()
+			for {
+				n, err := b.Read(buf)
+				gotRead.Write(buf[:n])
+				if err != nil && err.HasRoute(dataBuffer.Read.ReadEmpty) {
+					break
+				}
+				if err != nil {
+					t.Fatalf("error after %v bytes: %v", gotRead.Len(), err.Route())
+				}
+			}
+			if got, want := gotRead.Bytes(), wantBytes; !bytes.Equal(got, want) {
+				t.Errorf("FinalRead=%q, want %q", fmtDataChunk(got), fmtDataChunk(want))
+			}
+		})
+	}
+}
+
+func TestDataBufferAllocation(t *testing.T) {
+	context.allocator = context.temp
+	writes := [][]byte{
+		rep('a', 1*1024-1),
+		rep('a', 1),
+		rep('b', 4*1024-1),
+		rep('b', 1),
+		rep('c', 8*1024-1),
+		rep('c', 1),
+		rep('d', 16*1024-1),
+		rep('d', 1),
+		rep('e', 32*1024),
+	}
+	var wantRead bytes.Buffer
+	for _, p := range writes {
+		wantRead.Write(p)
+	}
+
+	testDataBuffer(t, wantRead.Bytes(), func(t *testing.T) *dataBuffer {
+		b := new(dataBuffer) // &dataBuffer{} is memory of this function (AI_GUIDE M5)
+		for _, p := range writes {
+			if n := b.Write(p); n != len(p) {
+				t.Fatalf("Write(%q x %d)=%v want %v", p[:1], len(p), n, len(p))
+			}
+		}
+		want := [][]byte{
+			rep('a', 1*1024),
+			rep('b', 4*1024),
+			rep('c', 8*1024),
+			rep('d', 16*1024),
+			rep('e', 16*1024),
+			rep('e', 16*1024),
+		}
+		if !sameChunks(b.chunks, want) {
+			t.Errorf("dataBuffer.chunks\ngot:  %s", fmtDataChunks(b.chunks))
+		}
+		return b
+	})
+}
+
+func TestDataBufferAllocationWithExpected(t *testing.T) {
+	context.allocator = context.temp
+	writes := [][]byte{
+		rep('a', 1*1024), // allocates 16KB
+		rep('b', 14*1024),
+		rep('c', 15*1024), // allocates 16KB more
+		rep('d', 2*1024),
+		rep('e', 1*1024), // overflows 32KB expectation, allocates just 1KB
+	}
+	var wantRead bytes.Buffer
+	for _, p := range writes {
+		wantRead.Write(p)
+	}
+
+	testDataBuffer(t, wantRead.Bytes(), func(t *testing.T) *dataBuffer {
+		b := new(dataBuffer)
+		b.expected = 32 * 1024
+		for _, p := range writes {
+			if n := b.Write(p); n != len(p) {
+				t.Fatalf("Write(%q x %d)=%v want %v", p[:1], len(p), n, len(p))
+			}
+		}
+		var first, second bytes.Buffer
+		first.Write(rep('a', 1*1024))
+		first.Write(rep('b', 14*1024))
+		first.Write(rep('c', 1*1024))
+		second.Write(rep('c', 14*1024))
+		second.Write(rep('d', 2*1024))
+		want := [][]byte{
+			first.Bytes(),
+			second.Bytes(),
+			rep('e', 1*1024),
+		}
+		if !sameChunks(b.chunks, want) {
+			t.Errorf("dataBuffer.chunks\ngot:  %s", fmtDataChunks(b.chunks))
+		}
+		return b
+	})
+}
+
+func TestDataBufferWriteAfterPartialRead(t *testing.T) {
+	context.allocator = context.temp
+	testDataBuffer(t, []byte{'c', 'd', 'x', 'y', 'z'}, func(t *testing.T) *dataBuffer {
+		b := new(dataBuffer) // &dataBuffer{} is memory of this function (AI_GUIDE M5)
+		if n := b.Write([]byte{'a', 'b', 'c', 'd'}); n != 4 {
+			t.Fatalf("Write(\"abcd\")=%v want 4", n)
+		}
+		p := make([]byte, 2)
+		if n, err := b.Read(p); n != 2 || err != nil || !bytes.Equal(p, []byte{'a', 'b'}) {
+			t.Fatalf("Read()=%q,%v,%v want \"ab\",2,nil", p, n, err)
+		}
+		if n := b.Write([]byte{'x', 'y', 'z'}); n != 3 {
+			t.Fatalf("Write(\"xyz\")=%v want 3", n)
+		}
+		return b
+	})
+}
+
+// --- tests of the port ---
+
+// TestDataBufferRoute: reading an empty buffer fails with ReadEmpty.
+func TestDataBufferReadEmpty(t *testing.T) {
+	var b dataBuffer
+	n, err := b.Read(make([]byte, 4, context.temp))
+	if n != 0 || err == nil || !err.HasRoute(dataBuffer.Read.ReadEmpty) {
+		t.Errorf("Read of an empty buffer = %d, %v", n, err)
+	}
+}
+
+// TestDataBufferFree: every chunk is a block of the allocator, which Free and the
+// reads give back: no block is left, none twice.
+func TestDataBufferFree(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	b := newDataBuffer(0, tr)
+	if tr.Live() != 1 {
+		t.Fatalf("%d blocks after newDataBuffer, want 1", tr.Live())
+	}
+	data := rep('x', 40*1024)
+	defer free(data)
+	b.Write(data)
+	// 16K + 16K + 8K chunks, and the block of the buffer
+	if got := tr.Live(); got != 5 {
+		t.Errorf("%d blocks with 40 KB written, want 5 (3 chunks, the list, the buffer)", got)
+	}
+	// read the first chunk: it goes back at once
+	p := make([]byte, 16*1024, context.temp)
+	n, err := b.Read(p)
+	if n != 16*1024 || err != nil {
+		t.Fatalf("Read = %d, %v", n, err)
+	}
+	if got := tr.Live(); got != 4 {
+		t.Errorf("%d blocks after the first chunk was read, want 4", got)
+	}
+	b.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("after Free: %d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// TestDataBufferFreeUnread: a buffer that is freed with unread data gives all of
+// it back.
+func TestDataBufferFreeUnread(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	var b dataBuffer
+	b.alloc = tr
+	data := rep('y', 100*1024)
+	defer free(data)
+	b.Write(data)
+	if b.Len() != 100*1024 {
+		t.Errorf("Len = %d", b.Len())
+	}
+	b.Free()
+	if b.Len() != 0 || tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("after Free: Len %d, %d blocks, %d double frees", b.Len(), tr.Live(), tr.DoubleFrees())
+	}
+	b.Free() // an empty buffer can be freed again
+	if tr.DoubleFrees() != 0 {
+		t.Errorf("%d double frees", tr.DoubleFrees())
+	}
+}
+
+// TestDataBufferChunkSizes: the size classes of Go's pools.
+func TestDataBufferChunkSizes(t *testing.T) {
+	for _, tt := range []struct {
+		size int64
+		want int
+	}{
+		{0, 1 << 10}, {1, 1 << 10}, {1 << 10, 1 << 10}, {1<<10 + 1, 2 << 10}, {2 << 10, 2 << 10},
+		{3 << 10, 4 << 10}, {5 << 10, 8 << 10}, {9 << 10, 16 << 10}, {1 << 40, 16 << 10},
+	} {
+		if got := dataChunkSize(tt.size); got != tt.want {
+			t.Errorf("dataChunkSize(%d) = %d, want %d", tt.size, got, tt.want)
+		}
+	}
+}

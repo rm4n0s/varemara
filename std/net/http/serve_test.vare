@@ -407,10 +407,12 @@ func TestMuxNoSlashRedirectWithTrailingSlash(t *testing.T) { noSlash(t, "/{x}/")
 // See issue #67657.
 func TestMuxNoSlash405WithTrailingSlash(t *testing.T) { noSlash(t, "GET /{x}/") }
 
-func TestShouldRedirectConcurrency(t *testing.T) {
+func TestShouldRedirectConcurrency(t *testing.T) { run(t, testShouldRedirectConcurrency) }
+
+func testShouldRedirectConcurrency(t *testing.T, mode testMode) {
 	mux := NewServeMux()
 	defer mux.Free()
-	cs := newServer(t, mux)
+	cs := newServerMode(t, mode, mux)
 	defer cs.Free()
 	mux.HandleFunc("/", func(w ResponseWriter, r *Request) {})
 }
@@ -555,8 +557,10 @@ func TestHTTP10KeepAlive304Response(t *testing.T) {
 }
 
 // Issue 15703
-func TestKeepAliveFinalChunkWithEOF(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestKeepAliveFinalChunkWithEOF(t *testing.T) { run(t, testKeepAliveFinalChunkWithEOF) }
+
+func testKeepAliveFinalChunkWithEOF(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.(Flusher).Flush() // force chunked encoding
 		_, _ = io.WriteString(w, r.RemoteAddr)
 	}))
@@ -696,8 +700,10 @@ func TestRedirectContentTypeAndBody(t *testing.T) {
 // connection immediately. But when it re-uses the connection, it typically closes
 // the previous request's body, which is not optimal for zero-lengthed bodies,
 // as the client would then see http.ErrBodyReadAfterClose and not 0, io.EOF.
-func TestZeroLengthPostAndResponse(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(rw ResponseWriter, r *Request) {
+func TestZeroLengthPostAndResponse(t *testing.T) { run(t, testZeroLengthPostAndResponse) }
+
+func testZeroLengthPostAndResponse(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(rw ResponseWriter, r *Request) {
 		if n, err := io.Copy(io.Discard, r.Body); err != nil || n != 0 {
 			t.Errorf("handler got %d bytes, %v; expected 0", n, err)
 		}
@@ -741,13 +747,15 @@ func testServerNoHeader(t *testing.T, header string) {
 	res.Free()
 }
 
-func TestStripPrefix(t *testing.T) {
+func TestStripPrefix(t *testing.T) { run(t, testStripPrefix) }
+
+func testStripPrefix(t *testing.T, mode testMode) {
 	h := StripPrefix("/foo/bar", HandlerFunc(func(w ResponseWriter, r *Request) {
 		w.Header().Set("X-Path", r.URL.Path)
 		w.Header().Set("X-RawPath", r.URL.RawPath)
 	}))
 	defer free(h)
-	cs := newServer(t, h)
+	cs := newServerMode(t, mode, h)
 	defer cs.Free()
 	for _, tc := range []struct {
 		reqPath string
@@ -969,8 +977,10 @@ func TestServerBufferedChunking(t *testing.T) {
 	}
 }
 
-func TestCaseSensitiveMethod(t *testing.T) {
-	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+func TestCaseSensitiveMethod(t *testing.T) { run(t, testCaseSensitiveMethod) }
+
+func testCaseSensitiveMethod(t *testing.T, mode testMode) {
+	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		_, _ = io.WriteString(w, r.Method)
 	}))
 	defer cs.Free()
@@ -1163,7 +1173,7 @@ func TestTLSServerWithoutTLSConn(t *testing.T) {
 	srv.Free()
 }
 
-// (Go's server offers "h2" too, and the client ends with it.)
+// The server offers "h2" first, and the client ends with it.
 func TestServeTLS(t *testing.T) {
 	cert := testCertificate(t)
 	defer cert.Free()
@@ -1188,8 +1198,8 @@ func TestServeTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := c.ConnectionState()
-	if state.NegotiatedProtocol != "http/1.1" {
-		t.Errorf("NegotiatedProtocol = %q", state.NegotiatedProtocol)
+	if state.NegotiatedProtocol != "h2" {
+		t.Errorf("NegotiatedProtocol = %q; want h2", state.NegotiatedProtocol)
 	}
 	_ = c.Close()
 	c.Free()
@@ -1217,15 +1227,17 @@ func TestTLSServerRejectHTTPRequests(t *testing.T) {
 }
 
 // The mode of HTTP/1 of Go's test: the NextProtos of the caller are not changed.
-func TestServerTLSNextProtos(t *testing.T) {
+func TestServerTLSNextProtos(t *testing.T) { run(t, testServerTLSNextProtos, https1Mode, http2Mode) }
+
+func testServerTLSNextProtos(t *testing.T, mode testMode) {
 	protos := [3]string{"http/1.1", "h2", "other"}
-	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	cs := prepareServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {}))
 	cert := testCertificate(t)
 	defer cert.Free()
 	certificates := [1]tls.Certificate{cert}
 	config := tls.Config{Certificates: certificates[:], NextProtos: protos[:]}
 	cs.srv.TLSConfig = &config
-	cs.startTLS()
+	cs.startMode()
 	defer cs.Free()
 	cs.clientTLS.NextProtos = protos[:]
 	_ = cs.get("/")

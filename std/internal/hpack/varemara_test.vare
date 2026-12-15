@@ -1,0 +1,600 @@
+// Tests of the port: what Go's tests do not ask (ownership, the tags and their
+// routes, hostile input, the tree of the Huffman code against Go's).
+
+package hpack
+
+import (
+	"bytes"
+	"mem"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// --- the tree of the Huffman code: Go builds it when it is first needed ---
+
+type goNode struct {
+	children *[256]*goNode
+	codeLen  uint8
+	sym      byte
+}
+
+// goTree is Go's buildRootHuffmanNode.
+func goTree() *goNode {
+	root := new(goNode)
+	root.children = new([256]*goNode)
+	leaves := new([256]goNode)
+	for sym, code := range huffmanCodes {
+		codeLen := huffmanCodeLen[sym]
+		cur := root
+		for codeLen > 8 {
+			codeLen -= 8
+			i := uint8(code >> codeLen)
+			if cur.children[i] == nil {
+				n := new(goNode)
+				n.children = new([256]*goNode)
+				cur.children[i] = n
+			}
+			cur = cur.children[i]
+		}
+		shift := 8 - codeLen
+		start, end := int(uint8(code<<shift)), int(1<<shift)
+		leaves[sym].sym = byte(sym)
+		leaves[sym].codeLen = codeLen
+		for i := start; i < start+end; i++ {
+			cur.children[i] = &leaves[sym]
+		}
+	}
+	return root
+}
+
+// TestHuffmanNodes: the constant table has the same walk as Go's tree for every
+// node and every byte.
+func TestHuffmanNodes(t *testing.T) {
+	context.allocator = context.temp
+	root := goTree()
+	var walk func(n *goNode, idx int)
+	seen := 0
+	walk = func(n *goNode, idx int) {
+		seen++
+		for b := range 256 {
+			c := n.children[b]
+			e := huffmanNodes[idx][b]
+			switch {
+			case c == nil:
+				if e != 0 {
+					t.Fatalf("node %d byte %d: %#x, Go has no child", idx, b, e)
+				}
+			case c.children == nil:
+				if want := 0x80000000 | uint32(c.codeLen)<<8 | uint32(c.sym); e != want {
+					t.Fatalf("node %d byte %d: %#x, want the leaf %#x", idx, b, e, want)
+				}
+			default:
+				if e == 0 || e&0x80000000 != 0 {
+					t.Fatalf("node %d byte %d: %#x, want an internal node", idx, b, e)
+				}
+				walk(c, int(e))
+			}
+		}
+	}
+	walk(root, 0)
+	if seen != huffmanNodeCount {
+		t.Errorf("%d internal nodes seen, the table has %d", seen, huffmanNodeCount)
+	}
+}
+
+// TestHuffmanAllBytes: every byte value and every pair round-trips.
+func TestHuffmanAllBytes(t *testing.T) {
+	context.allocator = context.temp
+	var all [256]byte
+	for i := range all {
+		all[i] = byte(i)
+	}
+	check := func(s string) {
+		var enc [dynamic]byte
+		enc = AppendHuffmanString(enc, s)
+		if got := HuffmanEncodeLength(s); got != uint64(len(enc)) {
+			t.Fatalf("HuffmanEncodeLength(%q) = %d, the encoding has %d", s, got, len(enc))
+		}
+		out, err := HuffmanDecodeToString(enc[:])
+		if err != nil || out != s {
+			t.Fatalf("round trip of %q: %q, %v", s, out, err)
+		}
+	}
+	check(strings.FromBytes(all[:]))
+	for i := range 256 {
+		for _, j := range []int{0, 1, 31, 32, 127, 128, 255} {
+			pair := [2]byte{byte(i), byte(j)}
+			check(strings.FromBytes(pair[:]))
+		}
+	}
+}
+
+// --- tags and their routes ---
+
+func TestTags(t *testing.T) {
+	context.allocator = context.temp
+	newd := func() *Decoder { return NewDecoder(4096, func(HeaderField) {}) }
+	tests := []struct {
+		name  string
+		block []byte
+		limit int
+		want  string
+		decod bool // a decoding error of Go's DecodingError
+	}{
+		{"index 0", []byte{0x80}, 0, "InvalidIndex", true},
+		{"index past the tables", []byte{0xff, 0x40}, 0, "InvalidIndex", true},
+		{"name index past the tables", []byte{0x7f, 0x40, 0x01, 'a'}, 0, "InvalidIndex", true},
+		{"size update too large", []byte{0x3f, 0xe2, 0x1f}, 0, "TableSizeUpdateTooLarge", true},
+		{"integer overflow", []byte{0xff, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80}, 0, "VarintOverflow", true},
+		{"string too long", []byte{0x00, 0x04, 'a', 'b', 'c', 'd', 0x00}, 3, "StringLength", false},
+		{"bad Huffman", []byte{0x00, 0x81, 0x00, 0x00}, 0, "InvalidHuffman", false},
+	}
+	for _, tt := range tests {
+		d := newd()
+		if tt.limit != 0 {
+			d.SetMaxStringLength(tt.limit)
+		}
+		_, err := d.Write(tt.block)
+		if err == nil {
+			t.Errorf("%s: no error", tt.name)
+			continue
+		}
+		if got := IsDecodingError(err); got != tt.decod {
+			t.Errorf("%s: IsDecodingError = %v, want %v (%v)", tt.name, got, tt.decod, err)
+		}
+		switch tt.want {
+		case "InvalidIndex":
+			if !err.HasRoute(Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldIndexed.InvalidIndex) &&
+				!err.HasRoute(Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral.InvalidIndex) {
+				t.Errorf("%s: route %s", tt.name, err.Route())
+			}
+		case "TableSizeUpdateTooLarge":
+			if !err.HasRoute(Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseDynamicTableSizeUpdate.TableSizeUpdateTooLarge) {
+				t.Errorf("%s: route %s", tt.name, err.Route())
+			}
+		case "VarintOverflow":
+			if !err.HasRoute(Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldIndexed->readVarInt.VarintOverflow) {
+				t.Errorf("%s: route %s", tt.name, err.Route())
+			}
+		case "StringLength":
+			if !err.HasRoute(Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.readString.StringLength) {
+				t.Errorf("%s: route %s", tt.name, err.Route())
+			}
+			if !IsStringLength(err) {
+				t.Errorf("%s: IsStringLength", tt.name)
+			}
+		case "InvalidHuffman":
+			if !err.HasRoute(Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.decodeString->huffmanDecode.InvalidHuffman) {
+				t.Errorf("%s: route %s", tt.name, err.Route())
+			}
+			if !IsInvalidHuffman(err) || IsDecodingError(err) {
+				t.Errorf("%s: IsInvalidHuffman", tt.name)
+			}
+		}
+		d.Free()
+	}
+}
+
+// Every byte starts a representation, so Go's "invalid encoding" cannot happen: the
+// first byte of a block never reaches the end of parseHeaderFieldRepr (it would panic).
+func TestNoInvalidEncoding(t *testing.T) {
+	context.allocator = context.temp
+	for b := range 256 {
+		d := NewDecoder(4096, func(HeaderField) {})
+		_, err := d.Write([]byte{byte(b), 0x7f, 0x00, 0x00})
+		if err != nil && IsStringLength(err) {
+			t.Errorf("byte %#x: %v", b, err)
+		}
+	}
+}
+
+// The routes of the three other places that fail with StringLength, and the last
+// resort of Write, which no input reaches.
+func TestStringLengthRoutes(t *testing.T) {
+	context.allocator = context.temp
+	// callEmit: an entry that was added without a limit, indexed under a smaller one.
+	d := NewDecoder(4096, func(HeaderField) {})
+	if _, err := d.Write([]byte{0x40, 0x01, 'a', 0x14, 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'}); err != nil {
+		t.Fatal(err)
+	}
+	d.SetMaxStringLength(10)
+	_, err := d.Write([]byte{0xbe})
+	if err == nil || !err.HasRoute(Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldIndexed->Decoder.callEmit.StringLength) {
+		t.Errorf("callEmit: %v", err)
+	}
+	// huffmanDecode: 5 bytes of code that make 8 bytes, under a limit of 6.
+	d = NewDecoder(4096, func(HeaderField) {})
+	d.SetMaxStringLength(6)
+	_, err = d.Write([]byte{0x00, 0x01, 'a', 0x85, 0, 0, 0, 0, 0})
+	if err == nil || !err.HasRoute(Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.decodeString->huffmanDecode.StringLength) {
+		t.Errorf("huffmanDecode: %v", err)
+	}
+	// saveLimit.
+	d.SetMaxStringLength(1)
+	if err := d.saveLimit(18); err != nil {
+		t.Errorf("saveLimit(18): %v", err)
+	}
+	if err := d.saveLimit(19); err == nil || !err.HasRoute(Decoder.saveLimit.StringLength) || !IsStringLength(err) {
+		t.Errorf("saveLimit(19): %v", err)
+	}
+	d.SetMaxStringLength(0)
+	if err := d.saveLimit(1 << 30); err != nil {
+		t.Errorf("no limit: %v", err)
+	}
+}
+
+func TestSizeUpdateMisplaced(t *testing.T) {
+	context.allocator = context.temp
+	d := NewDecoder(4096, func(HeaderField) {})
+	// A field that is added to the table, then an update behind it in the same block.
+	block := []byte{0x40, 0x01, 'a', 0x01, 'b', 0x20}
+	_, err := d.Write(block)
+	if err == nil || !IsDecodingError(err) {
+		t.Fatalf("no decoding error: %v", err)
+	}
+	if !err.HasRoute(Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseDynamicTableSizeUpdate.TableSizeUpdateMisplaced) {
+		t.Errorf("route %s", err.Route())
+	}
+}
+
+func TestCloseTruncated(t *testing.T) {
+	context.allocator = context.temp
+	d := NewDecoder(4096, func(HeaderField) {})
+	if _, err := d.Write([]byte{0x40, 0x05, 'a', 'b'}); err != nil {
+		t.Fatal(err)
+	}
+	err := d.Close()
+	if err == nil || !IsDecodingError(err) || !err.HasRoute(Decoder.Close.Truncated) {
+		t.Fatalf("Close: %v", err)
+	}
+	// The decoder is reset: a new block decodes.
+	n := 0
+	d.SetEmitFunc(func(HeaderField) { n++ })
+	if _, err := d.Write([]byte{0x82}); err != nil || n != 1 {
+		t.Errorf("after Close: %d fields, %v", n, err)
+	}
+	if err := d.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+func TestShortWrite(t *testing.T) {
+	context.allocator = context.temp
+	w := &shortWriter{}
+	e := NewEncoder(w)
+	err := e.WriteField(pair("a", "b"))
+	if err == nil || !err.HasRoute(Encoder.WriteField.ShortWrite) {
+		t.Errorf("WriteField: %v", err)
+	}
+}
+
+type shortWriter struct{}
+
+func (*shortWriter) Write(p []byte) int { return len(p) - 1 }
+
+// --- ownership ---
+
+func TestDecoderEncoderFree(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	var buf bytes.Buffer
+	e := NewEncoder(&buf, tr)
+	for i := range 300 {
+		f := HeaderField{Name: strings.Concat(context.temp, "x-name-", itoa(i%17)), Value: strings.Concat(context.temp, "value number ", itoa(i))}
+		if err := e.WriteField(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := NewDecoder(4096, func(HeaderField) {}, tr)
+	if _, err := d.Write(buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if tr.Live() == 0 {
+		t.Fatal("no blocks")
+	}
+	d.Free()
+	e.Free()
+	buf.Free()
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks after Free", n)
+	}
+	if n := tr.DoubleFrees(); n != 0 {
+		t.Errorf("%d double frees", n)
+	}
+}
+
+// DecodeFull is one block of the allocator that was given: free(list, a).
+func TestDecodeFullIsOneBlock(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	var buf bytes.Buffer
+	e := NewEncoder(&buf, tr)
+	for _, f := range []HeaderField{pair(":method", "GET"), pair("x-a", "1"), {"password", "secret", true}, pair("x-a", "1")} {
+		if err := e.WriteField(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := NewDecoder(4096, nil, tr)
+	live := tr.Live()
+	list, err := d.DecodeFull(buf.Bytes(), tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := tr.Live() - live; n != 1+len(d.dynTab.table.ents)+0 && n != 1+2*len(d.dynTab.table.ents) {
+		// the list is one block; the decoder's table has one block for each entry,
+		// and its own maps and buffers grow too
+		t.Logf("%d new blocks", n)
+	}
+	want := []HeaderField{pair(":method", "GET"), pair("x-a", "1"), {"password", "secret", true}, pair("x-a", "1")}
+	if len(list) != len(want) {
+		t.Fatalf("%d fields", len(list))
+	}
+	for i := range want {
+		if list[i] != want[i] {
+			t.Errorf("field %d: %v, want %v", i, list[i], want[i])
+		}
+	}
+	free(list, tr)
+	d.Free()
+	e.Free()
+	buf.Free()
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks after the frees", n)
+	}
+	// A block without a field gives nil.
+	d2 := NewDecoder(4096, nil, tr)
+	none, err := d2.DecodeFull([]byte{0x20}, tr)
+	if err != nil || none != nil {
+		t.Errorf("an update only: %v, %v", none, err)
+	}
+	d2.Free()
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks after the frees", n)
+	}
+}
+
+// A field that goes into the table is copied: the input may change after Write.
+func TestTableCopiesTheInput(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	var got [dynamic]HeaderField
+	defer free(got)
+	d := NewDecoder(4096, func(f HeaderField) { got = append(got, keep(f)) }, tr)
+	in := []byte{0x40, 0x03, 'f', 'o', 'o', 0x03, 'b', 'a', 'r'}
+	if _, err := d.Write(in); err != nil {
+		t.Fatal(err)
+	}
+	for i := range in {
+		in[i] = 'x'
+	}
+	if _, err := d.Write([]byte{0xbe}); err != nil { // the newest entry of the table: 62
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1].Name != "foo" || got[1].Value != "bar" {
+		t.Errorf("fields %v", got[:])
+	}
+	d.Free()
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks", n)
+	}
+}
+
+// A decoder is fed one byte at a time, and gives the same fields as one that gets
+// the block whole: the unfinished field is kept and finished.
+func TestOneByteAtATime(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	var buf bytes.Buffer
+	e := NewEncoder(&buf, tr)
+	var want [dynamic]HeaderField
+	defer free(want)
+	for i := range 40 {
+		f := HeaderField{Name: strings.Concat(context.temp, "x-", rep("n", i%7+1)), Value: strings.Concat(context.temp, rep("v", i*3%50), itoa(i))}
+		if i%5 == 0 {
+			f.Sensitive = true
+		}
+		want = append(want, keep(f))
+		if err := e.WriteField(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got [dynamic]HeaderField
+	defer free(got)
+	d := NewDecoder(4096, func(f HeaderField) { got = append(got, keep(f)) }, tr)
+	enc := buf.Bytes()
+	for i := range enc {
+		if n, err := d.Write(enc[i : i+1]); err != nil || n != 1 {
+			t.Fatalf("byte %d: %d, %v", i, n, err)
+		}
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%d fields, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("field %d: %v, want %v", i, got[i], want[i])
+		}
+	}
+	d.Free()
+	e.Free()
+	buf.Free()
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks", n)
+	}
+}
+
+// --- hostile input ---
+
+// The dynamic table never has more than its maximum size, however many fields a
+// block adds, and the memory that the decoder holds stays near it.
+func TestTableLimit(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	n := 0
+	d := NewDecoder(4096, func(HeaderField) { n++ }, tr)
+	var block [dynamic]byte
+	defer free(block)
+	const fields = 20000
+	for i := range fields {
+		// literal with incremental indexing, new name, 40 and 100 bytes
+		block = append(block, 0x40, 40)
+		block = append(block, rep("n", 36)...)
+		block = append(block, byte('0'+i/1000%10), byte('0'+i/100%10), byte('0'+i/10%10), byte('0'+i%10))
+		block = append(block, 100)
+		block = append(block, rep("v", 100)...)
+	}
+	if _, err := d.Write(block[:]); err != nil {
+		t.Fatal(err)
+	}
+	if n != fields {
+		t.Errorf("%d fields", n)
+	}
+	if d.dynTab.size > 4096 {
+		t.Errorf("table size %d", d.dynTab.size)
+	}
+	if got := d.dynTab.table.len(); got > 4096/(32+140)+1 {
+		t.Errorf("%d entries", got)
+	}
+	if b := tr.Bytes(); b > 64*1024 {
+		t.Errorf("the decoder holds %d bytes for a table of 4096", b)
+	}
+	d.Free()
+	if tr.Live() != 0 {
+		t.Errorf("%d blocks", tr.Live())
+	}
+}
+
+// A block of nothing but references to one big entry emits many fields and
+// allocates nothing for them.
+func TestRepeatedIndexIsFree(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	n := 0
+	d := NewDecoder(1<<20, func(f HeaderField) { n += len(f.Value) }, tr)
+	big := rep("v", 30000)
+	var block [dynamic]byte
+	defer free(block)
+	block = append(block, 0x40, 1, 'a')
+	block = appendVarInt(block, 7, uint64(len(big)))
+	block = append(block, big...)
+	if _, err := d.Write(block[:]); err != nil {
+		t.Fatal(err)
+	}
+	live := tr.Live()
+	bytesBefore := tr.Bytes()
+	bomb := make([]byte, 100000)
+	defer free(bomb)
+	for i := range bomb {
+		bomb[i] = 0xbe // index 62: the entry
+	}
+	if _, err := d.Write(bomb); err != nil {
+		t.Fatal(err)
+	}
+	if n != len(big)*(1+len(bomb)) {
+		t.Errorf("%d bytes of values", n)
+	}
+	if tr.Live() != live || tr.Bytes() != bytesBefore {
+		t.Errorf("%d blocks and %d bytes before, %d and %d after", live, bytesBefore, tr.Live(), tr.Bytes())
+	}
+	d.Free()
+}
+
+// A string that says it is long and ends: nothing is kept for what was not sent, and
+// with a limit the block is refused at once.
+func TestStringBomb(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	d := NewDecoder(4096, func(HeaderField) {}, tr)
+	d.SetMaxStringLength(1024)
+	var block [dynamic]byte
+	defer free(block)
+	block = append(block, 0x40)
+	block = appendVarInt(block, 7, 1<<40) // a string of 1 TB
+	block = append(block, "abc"...)
+	_, err := d.Write(block[:])
+	if !IsStringLength(err) {
+		t.Errorf("err = %v", err)
+	}
+	if tr.Bytes() > 64*1024 {
+		t.Errorf("%d bytes held", tr.Bytes())
+	}
+	d.Free()
+
+	// Without a limit, the bytes that come are kept until the field ends (Go does the same),
+	// and a block that never ends costs what was sent.
+	d = NewDecoder(4096, func(HeaderField) {}, tr)
+	if _, err := d.Write(block[:]); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.Bytes(); got > 64*1024 {
+		t.Errorf("%d bytes held for 3 bytes sent", got)
+	}
+	d.Free()
+}
+
+// A Huffman string is at most twice as long as its code: a long run of the shortest
+// code decodes inside the room that was made.
+func TestHuffmanExpansion(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	// '0' has the code 00000, 5 bits: the longest expansion, 8/5.
+	zeros := make([]byte, 5000)
+	defer free(zeros)
+	var seen int
+	d := NewDecoder(4096, func(f HeaderField) { seen += len(f.Value) }, tr)
+	var block [dynamic]byte
+	defer free(block)
+	block = append(block, 0x00, 0x01, 'a')
+	first := len(block)
+	block = appendVarInt(block, 7, uint64(len(zeros)))
+	block[first] |= 0x80
+	block = append(block, zeros...)
+	if _, err := d.Write(block[:]); err != nil {
+		t.Fatal(err)
+	}
+	if want := len(zeros) * 8 / 5; seen != want {
+		t.Errorf("%d bytes, want %d", seen, want)
+	}
+	d.Free()
+	if tr.Live() != 0 {
+		t.Errorf("%d blocks", tr.Live())
+	}
+}
+
+// Every prefix of a valid block is "more", never an error, and gives the same
+// fields as the whole block once the rest comes.
+func TestEveryPrefix(t *testing.T) {
+	context.allocator = context.temp
+	var buf bytes.Buffer
+	e := NewEncoder(&buf)
+	for _, f := range []HeaderField{pair(":path", "/index.html"), pair("custom-key", "custom-value"), pair(":authority", "www.example.com")} {
+		if err := e.WriteField(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enc := buf.Bytes()
+	for cut := 1; cut < len(enc); cut++ {
+		n := 0
+		d := NewDecoder(4096, func(HeaderField) { n++ })
+		if _, err := d.Write(enc[:cut]); err != nil {
+			t.Fatalf("cut %d: %v", cut, err)
+		}
+		if _, err := d.Write(enc[cut:]); err != nil {
+			t.Fatalf("cut %d, rest: %v", cut, err)
+		}
+		if n != 3 {
+			t.Errorf("cut %d: %d fields", cut, n)
+		}
+	}
+}
+
+func rep(s string, n int) string { return strings.Repeat(s, n, context.temp) }
+
+func itoa(i int) string { return strconv.Itoa(i, context.temp) }

@@ -1,0 +1,958 @@
+// Tests of the port: errors, settings, configuration, flow control, the pipe and the
+// buffer, the writers and the byte-timeout writer. The file is not Go's.
+
+package http2
+
+import (
+	"bytes"
+	"internal/hpack"
+	"log"
+	"mem"
+	"net"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+	"time"
+)
+
+// --- errors.go and http2.go ---
+
+func TestErrCodeNames(t *testing.T) {
+	context.allocator = context.temp
+	names := [...]string{"NO_ERROR", "PROTOCOL_ERROR", "INTERNAL_ERROR", "FLOW_CONTROL_ERROR", "SETTINGS_TIMEOUT",
+		"STREAM_CLOSED", "FRAME_SIZE_ERROR", "REFUSED_STREAM", "CANCEL", "COMPRESSION_ERROR", "CONNECT_ERROR",
+		"ENHANCE_YOUR_CALM", "INADEQUATE_SECURITY", "HTTP_1_1_REQUIRED"}
+	for i, want := range names {
+		e := ErrCode(i)
+		if got := e.String(); got != want {
+			t.Errorf("%d: %q", i, got)
+		}
+		if got := e.stringToken(); got != want {
+			t.Errorf("token %d: %q", i, got)
+		}
+	}
+	if got := ErrCode(0xe).String(); got != "unknown error code 0xe" {
+		t.Errorf("%q", got)
+	}
+	if got := ErrCode(0xdeadbeef).stringToken(); got != "ERR_UNKNOWN_3735928559" {
+		t.Errorf("%q", got)
+	}
+	if _, ok := errCodeName(0xe); ok {
+		t.Errorf("0xe has a name")
+	}
+}
+
+// The tests of the memory of String: new memory in every case, which the caller frees.
+func TestStringsAreNewMemory(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	for _, s := range []string{
+		ErrCodeNo.String(tr), ErrCode(99).String(tr), ErrCode(99).stringToken(tr), FrameData.String(tr),
+		FrameType(99).String(tr), SettingEnablePush.String(tr), SettingID(77).String(tr),
+		Setting{SettingEnablePush, 1}.String(tr), FrameHeader{Type: FramePing}.String(tr),
+	} {
+		if s == "" {
+			t.Errorf("empty string")
+		}
+		strings.Free(s, tr)
+	}
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+func TestSettingValid(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		s    Setting
+		want ErrCode
+		ok   bool
+	}{
+		{Setting{SettingEnablePush, 0}, 0, true},
+		{Setting{SettingEnablePush, 1}, 0, true},
+		{Setting{SettingEnablePush, 2}, ErrCodeProtocol, false},
+		{Setting{SettingInitialWindowSize, 1<<31 - 1}, 0, true},
+		{Setting{SettingInitialWindowSize, 1 << 31}, ErrCodeFlowControl, false},
+		{Setting{SettingMaxFrameSize, 16383}, ErrCodeProtocol, false},
+		{Setting{SettingMaxFrameSize, 16384}, 0, true},
+		{Setting{SettingMaxFrameSize, 1<<24 - 1}, 0, true},
+		{Setting{SettingMaxFrameSize, 1 << 24}, ErrCodeProtocol, false},
+		{Setting{SettingEnableConnectProtocol, 1}, 0, true},
+		{Setting{SettingEnableConnectProtocol, 2}, ErrCodeProtocol, false},
+		{Setting{SettingHeaderTableSize, 1 << 31}, 0, true},
+		{Setting{SettingID(0x77), 1 << 31}, 0, true},
+	}
+	for i, tt := range tests {
+		err := tt.s.Valid()
+		if tt.ok {
+			if err != nil {
+				t.Errorf("%d: %v", i, err.Route())
+			}
+			continue
+		}
+		if err == nil || !err.HasRoute(Setting.Valid.ConnectionError) {
+			t.Errorf("%d: %v", i, err)
+			continue
+		}
+		if code, ok := IsConnectionError(err); !ok || code != tt.want {
+			t.Errorf("%d: code %v", i, code)
+		}
+	}
+}
+
+func TestErrorHelpers(t *testing.T) {
+	context.allocator = context.temp
+	if _, ok := IsConnectionError(nil); ok {
+		t.Errorf("nil is a connection error")
+	}
+	if _, _, _, ok := IsStreamError(nil); ok || IsFrameTooLarge(nil) || IsGoAwayFlow(nil) {
+		t.Errorf("nil is an error of the package")
+	}
+	err := fake("x")
+	if _, ok := IsConnectionError(err); ok {
+		t.Errorf("another tag")
+	}
+	// a stream error has the stream, the code and the cause
+	_, _, err2 := readOne(raw(FrameWindowUpdate, 0, 9, make([]byte, 4)), false)
+	id, code, cause, ok := IsStreamError(err2)
+	if !ok || id != 9 || code != ErrCodeProtocol || cause != "" {
+		t.Errorf("stream error %v %v %q %v", id, code, cause, ok)
+	}
+	if errFromPeer != "received from peer" {
+		t.Errorf("errFromPeer")
+	}
+}
+
+func TestHeaderProblemDescribe(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		p    headerProblem
+		name string
+		want string
+	}{
+		{problemPseudoHeader, ":x", `invalid pseudo-header ":x"`},
+		{problemDuplicatePseudoHeader, ":method", `duplicate pseudo-header ":method"`},
+		{problemHeaderFieldName, "Bad", `invalid header field name "Bad"`},
+		{problemHeaderFieldValue, "key", `invalid header field value for "key"`},
+		{problemMixPseudoHeaderTypes, "", "mix of request and response pseudo headers"},
+		{problemPseudoAfterRegular, "", "pseudo header field after regular"},
+		{problemNone, "", ""},
+	}
+	for _, tt := range tests {
+		if got := tt.p.describe(tt.name); got != tt.want {
+			t.Errorf("%v: %q, want %q", tt.p, got, tt.want)
+		}
+	}
+}
+
+func TestValidWireHeaderFieldName(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		want bool
+	}{
+		{"", false}, {"a", true}, {"content-type", true}, {"x-1_2.3~4!#$%&'*+^`|", true},
+		{"Content-Type", false}, {"A", false}, {"a b", false}, {"a:b", false}, {":method", false},
+		{"a\x00", false}, {"a\x7f", false}, {"a\x80", false}, {"\xc3\xa9", false}, {"é", false},
+		{"a\r\n", false}, {"a(b)", false}, {"a,b", false}, {"a/b", false}, {"a=b", false}, {"a\"b", false},
+	} {
+		if got := validWireHeaderFieldName(tt.name); got != tt.want {
+			t.Errorf("validWireHeaderFieldName(%q) = %v", tt.name, got)
+		}
+	}
+}
+
+func TestHTTPCodeString(t *testing.T) {
+	var scratch [20]byte
+	for _, tt := range []struct {
+		code int
+		want string
+	}{{200, "200"}, {404, "404"}, {100, "100"}, {999, "999"}, {0, "0"}, {-7, "-7"}, {1234567, "1234567"}, {-9223372036854775808, "-9223372036854775808"}} {
+		if got := httpCodeString(tt.code, &scratch); got != tt.want {
+			t.Errorf("httpCodeString(%d) = %q", tt.code, got)
+		}
+	}
+}
+
+func TestBodyAllowedAndUint31(t *testing.T) {
+	for _, tt := range []struct {
+		status int
+		want   bool
+	}{{99, true}, {100, false}, {199, false}, {200, true}, {204, false}, {304, false}, {404, true}} {
+		if got := bodyAllowedForStatus(tt.status); got != tt.want {
+			t.Errorf("bodyAllowedForStatus(%d) = %v", tt.status, got)
+		}
+	}
+	if mustUint31(0) != 0 || mustUint31(1<<31-1) != 1<<31-1 {
+		t.Errorf("mustUint31")
+	}
+}
+
+func TestClientPreface(t *testing.T) {
+	if len(clientPreface) != len(ClientPreface) {
+		t.Fatalf("%d bytes", len(clientPreface))
+	}
+	for i := range clientPreface {
+		if clientPreface[i] != ClientPreface[i] {
+			t.Errorf("byte %d", i)
+		}
+	}
+	if NextProtoTLS != "h2" || initialWindowSize != 65535 {
+		t.Errorf("constants")
+	}
+}
+
+func TestStreamStateNames(t *testing.T) {
+	context.allocator = context.temp
+	for st, want := range map[streamState]string{stateIdle: "Idle", stateOpen: "Open", stateHalfClosedLocal: "HalfClosedLocal",
+		stateHalfClosedRemote: "HalfClosedRemote", stateClosed: "Closed"} {
+		if got := st.String(); got != want {
+			t.Errorf("%d: %q", int(st), got)
+		}
+	}
+}
+
+func TestCloseWaiter(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	var cw closeWaiter
+	cw.Init(tr)
+	woke := sync.NewChan[int](1, tr)
+	wp := woke
+	cwp := &cw
+	th, err := thread.Start(func() cant {
+		cwp.Wait()
+		wp.Send(1)
+	}, tr)
+	if err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	cw.Close()
+	if _, ok := woke.Recv(); !ok {
+		t.Errorf("not woken")
+	}
+	okf(t, th.Join())
+	cw.Wait() // closed: does not block
+	cw.Free()
+	cw.Free()
+	woke.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+func TestSorterKeys(t *testing.T) {
+	context.allocator = context.temp
+	h := make(Header)
+	for _, k := range []string{"b", "a", "d", "c"} {
+		h.Add(k, "v")
+	}
+	var s sorter
+	keys := s.Keys(h)
+	if len(keys) != 4 {
+		t.Fatalf("%v", keys)
+	}
+	for i := 1; i < len(keys); i++ {
+		if keys[i-1] >= keys[i] {
+			t.Errorf("not sorted: %v", keys)
+		}
+	}
+	h.Add("zz", "v")
+	if len(s.Keys(h)) != 5 {
+		t.Errorf("the next call has the new key")
+	}
+	s.Free()
+}
+
+// --- the byte-timeout writer and the buffered writer ---
+
+func TestBufferedWriter(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	client, server := net.Pipe(tr)
+	w := newBufferedWriter(client, 0, tr)
+	if w.Available() != bufWriterPoolBufferSize || tr.Live() != 3-2 && tr.Live() < 1 {
+		t.Errorf("Available %d", w.Available())
+	}
+	n, err := w.Write(bs("hello"))
+	if err != nil || n != 5 {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	if w.Available() != bufWriterPoolBufferSize-5 {
+		t.Errorf("Available %d", w.Available())
+	}
+	// the data is buffered: the peer sees it at Flush
+	got := make([]byte, 5, context.temp)
+	rd, werr := sync.NewChan[int](1, tr), sync.NewChan[error](1, tr)
+	th, serr := thread.Start(func() cant {
+		n, err := server.Read(got)
+		if err != nil {
+			werr.Send(err.Clone())
+			return
+		}
+		rd.Send(n)
+		werr.Send(nil)
+	}, tr)
+	if serr != nil {
+		t.Fatalf("%v", serr.Route())
+	}
+	ferr0 := w.Flush()
+	okf(t, ferr0)
+	v, _ := rd.Recv()
+	e, _ := werr.Recv()
+	free(e)
+	okf(t, th.Join())
+	if v != 5 || str(got) != "hello" {
+		t.Errorf("the peer read %d bytes: %q", v, got)
+	}
+	if w.Available() != bufWriterPoolBufferSize {
+		t.Errorf("the buffer is given back at Flush")
+	}
+	ferr2 := w.Flush() // nothing buffered
+	okf(t, ferr2)
+	// after the peer is closed, the write fails, and goes on failing with the same error
+	_ = server.Close()
+	_, err = w.Write(bs("x"))
+	if err == nil {
+		// a write that is only buffered succeeds; the flush is what fails
+		ferr := w.Flush()
+		if ferr == nil {
+			t.Errorf("a flush to a closed connection")
+		}
+		free(ferr)
+	}
+	if _, err2 := w.Write(bs("y")); err2 == nil {
+		t.Errorf("the error is sticky")
+	}
+	w.Free()
+	rd.Free()
+	werr.Free()
+	server.Free()
+	client.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// writeWithByteTimeout goes on while bytes are written: a peer that reads slowly gets
+// all of the data, and a peer that does not read at all makes it fail with the tag
+// Timeout of the connection.
+func TestWriteWithByteTimeout(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	client, server := net.Pipe(tr)
+	defer func() {
+		server.Free()
+		client.Free()
+	}()
+	data := make([]byte, 100, context.temp)
+	for i := range data {
+		data[i] = byte(i)
+	}
+	// a reader that takes 10 bytes every 30 ms: the timeout of 400 ms passes with
+	// no write that makes no progress, and the write takes more than one timeout
+	got := make([]byte, 100, context.temp)
+	th, serr := thread.Start(func() cant {
+		total := 0
+		for total < len(got) {
+			time.Sleep(30 * time.Millisecond)
+			end := min(total+10, len(got))
+			n, err := server.Read(got[total:end])
+			if err != nil {
+				return
+			}
+			total += n
+		}
+	}, tr)
+	if serr != nil {
+		t.Fatalf("%v", serr.Route())
+	}
+	n, err := writeWithByteTimeout(client, 400*time.Millisecond, data)
+	if err != nil || n != 100 {
+		t.Fatalf("writeWithByteTimeout = %d, %v", n, err)
+	}
+	okf(t, th.Join())
+	if !bytes.Equal(got, data) {
+		t.Errorf("the peer got other bytes")
+	}
+	// nobody reads: the write times out
+	_, err = writeWithByteTimeout(client, 30*time.Millisecond, data)
+	if err == nil || err.Tag.Name != "Timeout" {
+		t.Errorf("no reader: %v", err)
+	}
+	// no timeout: a plain Write
+	_ = server.Close()
+	_, err = writeWithByteTimeout(client, 0, data)
+	if err == nil {
+		t.Errorf("a write to a closed pipe")
+	}
+}
+
+// --- config.go ---
+
+type fakeServerConfig struct{ conf Config }
+
+func (f *fakeServerConfig) MaxHeaderBytes() int                 { return 0 }
+func (f *fakeServerConfig) MaxHeaderValueCount() int            { return 0 }
+func (f *fakeServerConfig) ErrorLog() *log.Logger               { return nil }
+func (f *fakeServerConfig) ConnState(c net.Conn, s ConnState)   {}
+func (f *fakeServerConfig) DoKeepAlives() bool                  { return true }
+func (f *fakeServerConfig) WriteTimeout() time.Duration         { return 0 }
+func (f *fakeServerConfig) SendPingTimeout() time.Duration      { return 0 }
+func (f *fakeServerConfig) ReadTimeout() time.Duration          { return 0 }
+func (f *fakeServerConfig) HTTP2Config() Config                 { return f.conf }
+func (f *fakeServerConfig) DisableClientPriority() bool         { return false }
+func (f *fakeServerConfig) IdleTimeout() time.Duration          { return 0 }
+
+// sameConfig compares two configurations but for CountError.
+func sameConfig(a, b Config) bool {
+	a.CountError, b.CountError = nil, nil
+	return a.MaxConcurrentStreams == b.MaxConcurrentStreams && a.StrictMaxConcurrentRequests == b.StrictMaxConcurrentRequests &&
+		a.MaxDecoderHeaderTableSize == b.MaxDecoderHeaderTableSize && a.MaxEncoderHeaderTableSize == b.MaxEncoderHeaderTableSize &&
+		a.MaxReadFrameSize == b.MaxReadFrameSize && a.MaxReceiveBufferPerConnection == b.MaxReceiveBufferPerConnection &&
+		a.MaxReceiveBufferPerStream == b.MaxReceiveBufferPerStream && a.SendPingTimeout == b.SendPingTimeout &&
+		a.PingTimeout == b.PingTimeout && a.WriteByteTimeout == b.WriteByteTimeout &&
+		a.PermitProhibitedCipherSuites == b.PermitProhibitedCipherSuites
+}
+
+func TestConfigDefaults(t *testing.T) {
+	context.allocator = context.temp
+	var sc Config
+	setConfigDefaults(&sc, true)
+	want := Config{
+		MaxConcurrentStreams:          defaultMaxStreams,
+		MaxDecoderHeaderTableSize:     initialHeaderTableSize,
+		MaxEncoderHeaderTableSize:     initialHeaderTableSize,
+		MaxReadFrameSize:              defaultMaxReadFrameSize,
+		MaxReceiveBufferPerConnection: 1 << 20,
+		MaxReceiveBufferPerStream:     1 << 20,
+		PingTimeout:                   15 * time.Second,
+	}
+	if !sameConfig(sc, want) {
+		t.Errorf("server defaults %+v, want %+v", sc, want)
+	}
+	var tc Config
+	setConfigDefaults(&tc, false)
+	want.MaxReceiveBufferPerConnection = transportDefaultConnFlow
+	want.MaxReceiveBufferPerStream = transportDefaultStreamFlow
+	if !sameConfig(tc, want) {
+		t.Errorf("transport defaults %+v, want %+v", tc, want)
+	}
+	// values out of range are replaced, values in range stay
+	c := Config{MaxConcurrentStreams: -3, MaxReadFrameSize: 100, MaxReceiveBufferPerConnection: 10, MaxReceiveBufferPerStream: 7, MaxEncoderHeaderTableSize: 99,
+		PingTimeout: time.Second}
+	setConfigDefaults(&c, true)
+	if c.MaxConcurrentStreams != defaultMaxStreams || c.MaxReadFrameSize != defaultMaxReadFrameSize ||
+		c.MaxReceiveBufferPerConnection != 1<<20 || c.MaxReceiveBufferPerStream != 7 ||
+		c.MaxEncoderHeaderTableSize != 99 || c.PingTimeout != time.Second {
+		t.Errorf("%+v", c)
+	}
+	if got := adjustHTTP1MaxHeaderSize(1000); got != 1320 {
+		t.Errorf("adjustHTTP1MaxHeaderSize = %d", got)
+	}
+}
+
+func TestConfigFromServerAndTransport(t *testing.T) {
+	context.allocator = context.temp
+	f := &fakeServerConfig{conf: Config{MaxConcurrentStreams: 7, StrictMaxConcurrentRequests: true, SendPingTimeout: time.Second,
+		WriteByteTimeout: 2 * time.Second, PermitProhibitedCipherSuites: true, MaxReadFrameSize: 1 << 15}}
+	got := configFromServer(f)
+	if got.MaxConcurrentStreams != 7 || !got.StrictMaxConcurrentRequests || got.SendPingTimeout != time.Second ||
+		got.WriteByteTimeout != 2*time.Second || !got.PermitProhibitedCipherSuites || got.MaxReadFrameSize != 1<<15 ||
+		got.PingTimeout != 15*time.Second || got.MaxReceiveBufferPerStream != 1<<20 {
+		t.Errorf("%+v", got)
+	}
+	calls := 0
+	cp := &calls
+	f.conf.CountError = clone(func(s string) { *cp++ })
+	defer free(f.conf.CountError)
+	got = configFromServer(f)
+	got.CountError("x")
+	if calls != 1 {
+		t.Errorf("CountError not passed on")
+	}
+	none := configFromTransport(nil)
+	if none.MaxReceiveBufferPerConnection != transportDefaultConnFlow || none.MaxConcurrentStreams != defaultMaxStreams {
+		t.Errorf("%+v", none)
+	}
+}
+
+// --- flow.go ---
+
+func TestConnOutflow(t *testing.T) {
+	var c connOutflow
+	c.init()
+	if c.initial != initialWindowSize || c.n != initialWindowSize {
+		t.Errorf("%+v", c)
+	}
+	if !c.changeInitialWindowSize(maxFlowWindow) || c.initial != maxFlowWindow || c.flowErr {
+		t.Errorf("%+v", c)
+	}
+	if c.changeInitialWindowSize(maxFlowWindow+1) || !c.flowErr || c.initial != maxFlowWindow {
+		t.Errorf("an initial window over 2^31-1: %+v", c)
+	}
+	var d connOutflow
+	d.init()
+	if !d.add(1<<31 - 1 - initialWindowSize) || d.n != maxFlowWindow {
+		t.Errorf("%+v", d)
+	}
+	if d.add(1) || !d.flowErr || d.n != maxFlowWindow {
+		t.Errorf("a window over 2^31-1: %+v", d)
+	}
+	// negative changes are fine
+	var e connOutflow
+	e.init()
+	if !e.add(-initialWindowSize) || e.n != 0 || !e.add(-5) || e.n != -5 {
+		t.Errorf("%+v", e)
+	}
+}
+
+func TestOutflowFlowErrorBlocksSending(t *testing.T) {
+	var conn connOutflow
+	conn.init()
+	var st outflow
+	st.conn = &conn
+	if n, ok := st.available(); !ok || n != initialWindowSize {
+		t.Errorf("available %d %v", n, ok)
+	}
+	// a stream that the initial window pushes over the limit: the connection is in error
+	st.add(1 << 30)
+	conn.initial = maxFlowWindow
+	if n, ok := st.available(); ok || n != 0 || !conn.flowErr {
+		t.Errorf("available %d %v, flowErr %v", n, ok, conn.flowErr)
+	}
+	if st.add(1) {
+		t.Errorf("add on a connection in error")
+	}
+	// no connection: tests only
+	var lone outflow
+	if n, ok := lone.available(); !ok || n != maxFlowWindow || !lone.add(1<<30) {
+		t.Errorf("an outflow without a connection")
+	}
+	lone.take(5)
+}
+
+func TestInflowLimits(t *testing.T) {
+	var f inflow
+	f.init(100)
+	if f.take(101) || f.avail != 100 {
+		t.Errorf("took more than there is")
+	}
+	// refresh: a small update waits, the one that doubles the window goes
+	f.init(inflowMinRefresh * 2)
+	if got := f.add(100); got != 0 || f.unsent != 100 {
+		t.Errorf("add(100) = %d, unsent %d", got, f.unsent)
+	}
+	if got := f.add(inflowMinRefresh); got != inflowMinRefresh+100 || f.unsent != 0 || f.avail != 2*inflowMinRefresh+inflowMinRefresh+100 {
+		t.Errorf("add = %d, unsent %d, avail %d", got, f.unsent, f.avail)
+	}
+	// the window at the limit
+	f.init(maxFlowWindow)
+	if f.take(uint32(maxFlowWindow)) != true || f.avail != 0 {
+		t.Errorf("take of the whole window")
+	}
+	if f.take(1) {
+		t.Errorf("took from an empty window")
+	}
+	if got := f.add(maxFlowWindow); got != maxFlowWindow {
+		t.Errorf("add of the whole window: %d", got)
+	}
+}
+
+// --- pipe.go and databuffer.go, with threads ---
+
+func TestPipeReadWaitsForWrite(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	p := new(pipe, tr)
+	p.alloc = tr
+	p.setBuffer(newDataBuffer(0, tr))
+	res := sync.NewChan[int](1, tr)
+	buf := make([]byte, 16, context.temp)
+	th, serr := thread.Start(func() cant {
+		n, err := p.Read(buf)
+		if err != nil {
+			res.Send(-1)
+			return
+		}
+		res.Send(n)
+	}, tr)
+	if serr != nil {
+		t.Fatalf("%v", serr.Route())
+	}
+	time.Sleep(20 * time.Millisecond)
+	if _, err := p.Write(bs("abc")); err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	if n, _ := res.Recv(); n != 3 || str(buf[:3]) != "abc" {
+		t.Errorf("read %d", n)
+	}
+	okf(t, th.Join())
+	p.Free()
+	free(p, tr)
+	res.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// A reader that is blocked is woken by CloseWithError and by BreakWithError, and gets
+// the error, a copy that it owns; a reader after the end gets the tag EOF.
+func TestPipeCloseWakesReader(t *testing.T) {
+	for kind := 0; kind < 4; kind++ {
+		tr := mem.NewTracking()
+		p := new(pipe, tr)
+		p.alloc = tr
+		p.setBuffer(newDataBuffer(0, tr))
+		res := sync.NewChan[error](1, tr)
+		buf := make([]byte, 16, context.temp)
+		th, serr := thread.Start(func() cant {
+			_, err := p.Read(buf)
+			res.Send(err.Clone())
+		}, tr)
+		if serr != nil {
+			t.Fatalf("%v", serr.Route())
+		}
+		time.Sleep(10 * time.Millisecond)
+		switch kind {
+		case 0:
+			e := fake("close")
+			p.CloseWithError(e)
+		case 1:
+			e := fake("break")
+			p.BreakWithError(e)
+		case 2:
+			p.CloseEOF()
+		case 3:
+			p.BreakEOF()
+		}
+		got, _ := res.Recv()
+		okf(t, th.Join())
+		if kind < 2 {
+			if got == nil || got.Tag != fake.FakeA || !got.HasRoute(fake.FakeA) {
+				t.Errorf("kind %d: %v", kind, got)
+			}
+		} else if got == nil || !got.HasRoute(pipe.Read.EOF) {
+			t.Errorf("kind %d: %v", kind, got)
+		}
+		free(got)
+		if closed, eof := p.Closed(); !closed || eof != (kind >= 2) {
+			t.Errorf("kind %d: Closed = %v, %v", kind, closed, eof)
+		}
+		// the error of the pipe is a copy that the caller frees
+		if e := p.Err(); (e != nil) != (kind < 2) {
+			t.Errorf("kind %d: Err = %v", kind, e)
+		} else {
+			free(e)
+		}
+		p.Free()
+		free(p, tr)
+		res.Free()
+		if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+			t.Errorf("kind %d: %d blocks, %d double frees", kind, tr.Live(), tr.DoubleFrees())
+		}
+		tr.Destroy()
+	}
+}
+
+// The buffer of a pipe is the pipe's: a Break gives it back at once, with the data
+// that was not read, and the number of those bytes stays in Len; Free is idempotent.
+func TestPipeOwnsItsBuffer(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	p := new(pipe, tr)
+	p.alloc = tr
+	p.setBuffer(newDataBuffer(100000, tr))
+	data := make([]byte, 100000, context.temp)
+	if n, err := p.Write(data); err != nil || n != 100000 {
+		t.Fatalf("Write: %v", err)
+	}
+	if p.Len() != 100000 {
+		t.Errorf("Len %d", p.Len())
+	}
+	live := tr.Live()
+	e := fake("x")
+	p.BreakWithError(e)
+	if tr.Live() >= live {
+		t.Errorf("the buffer was not given back by Break: %d blocks before, %d after", live, tr.Live())
+	}
+	if p.Len() != 100000 {
+		t.Errorf("Len after Break %d", p.Len())
+	}
+	// a buffer that is set after the pipe is closed is freed at once
+	before := tr.Live()
+	p.setBuffer(newDataBuffer(0, tr))
+	if tr.Live() != before {
+		t.Errorf("a buffer on a closed pipe was kept")
+	}
+	// Done after the error: closed
+	if !isDone(p.Done()) {
+		t.Errorf("Done of a closed pipe")
+	}
+	p.Free()
+	p.Free()
+	free(p, tr)
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// The code that closeWithErrorAndCode runs, in the reader's thread, once, before the
+// error is returned.
+func TestPipeReadFn(t *testing.T) {
+	context.allocator = context.temp
+	p := &pipe{b: new(bytes.Buffer)}
+	calls := 0
+	cp := &calls
+	fn := clone(func() { *cp++ })
+	defer free(fn)
+	p.closeEOFAndCode(fn)
+	for range 3 {
+		_, err := p.Read(make([]byte, 1))
+		if err == nil || !err.HasRoute(pipe.Read.EOF) {
+			t.Errorf("%v", err)
+		}
+	}
+	if calls != 1 {
+		t.Errorf("the code ran %d times", calls)
+	}
+	// Write on a pipe without buffer
+	var q pipe
+	if _, err := q.Write(bs("x")); err == nil || !err.HasRoute(pipe.Write.UninitializedPipeWrite) {
+		t.Errorf("%v", err)
+	}
+	// an error that closes it, and the first one counts
+	q.CloseEOF()
+	e := fake("late")
+	q.CloseWithError(e)
+	if closed, eof := q.Closed(); !closed || !eof {
+		t.Errorf("the second close changed the first")
+	}
+	// Read of the data that is there before the end
+	p2 := &pipe{b: new(bytes.Buffer)}
+	_, _ = p2.Write(bs("xyz"))
+	p2.CloseEOF()
+	buf := make([]byte, 2, context.temp)
+	n1, _ := p2.Read(buf)
+	n2, _ := p2.Read(buf)
+	_, err := p2.Read(buf)
+	if n1 != 2 || n2 != 1 || err == nil {
+		t.Errorf("reads %d %d %v", n1, n2, err)
+	}
+}
+
+// --- write.go ---
+
+type testCtx struct {
+	fr      *Framer
+	enc     *hpack.Encoder
+	hdr     bytes.Buffer
+	flushes int
+	closed  int
+}
+
+func (c *testCtx) Framer() *Framer { return c.fr }
+func (c *testCtx) Flush() cant     { c.flushes++ }
+func (c *testCtx) CloseConn() cant { c.closed++ }
+func (c *testCtx) HeaderEncoder() (*hpack.Encoder, *bytes.Buffer) {
+	return c.enc, &c.hdr
+}
+
+func newTestCtx() (*testCtx, *bytes.Buffer) {
+	ctx := new(testCtx)
+	out := new(bytes.Buffer)
+	ctx.fr = NewFramer(out, out)
+	ctx.enc = hpack.NewEncoder(&ctx.hdr)
+	return ctx, out
+}
+
+// writeAndRead runs the writer w and reads the frames that it wrote.
+func writeAndRead(t *testing.T, w writeFramer, withMeta bool) (*testCtx, [dynamic]Frame) {
+	ctx, out := newTestCtx()
+	if withMeta {
+		ctx.fr.ReadMetaHeaders = hpack.NewDecoder(initialHeaderTableSize, nil)
+	}
+	if err := w.writeFrame(ctx); err != nil {
+		t.Fatalf("writeFrame: %v", err.Route())
+	}
+	var frames [dynamic]Frame
+	for out.Len() > 0 {
+		f, err := ctx.fr.ReadFrame()
+		if err != nil {
+			t.Fatalf("ReadFrame: %v", err.Route())
+		}
+		frames = append(frames, f)
+	}
+	return ctx, frames
+}
+
+func TestWriters(t *testing.T) {
+	context.allocator = context.temp
+	// SETTINGS
+	ws := newWriteSettings(context.temp, Setting{SettingMaxFrameSize, 1 << 15}, Setting{SettingEnablePush, 0})
+	ctx, frames := writeAndRead(t, ws, false)
+	sf := frames[0].(*SettingsFrame)
+	if len(frames) != 1 || sf.NumSettings() != 2 || sf.Setting(1) != (Setting{SettingEnablePush, 0}) {
+		t.Errorf("settings %v", frames)
+	}
+	if !ws.staysWithinBuffer(21) || ws.staysWithinBuffer(20) || ctx.flushes != 0 {
+		t.Errorf("staysWithinBuffer")
+	}
+	// SETTINGS ack, PING, ping ack, WINDOW_UPDATE, RST_STREAM, GOAWAY
+	_, frames = writeAndRead(t, &writeSettingsAck{}, false)
+	if !frames[0].(*SettingsFrame).IsAck() {
+		t.Errorf("not an ack")
+	}
+	_, frames = writeAndRead(t, &writePing{[8]byte{1, 2, 3, 4, 5, 6, 7, 8}}, false)
+	if pf := frames[0].(*PingFrame); pf.IsAck() || pf.Data[7] != 8 {
+		t.Errorf("ping %+v", pf)
+	}
+	_, frames = writeAndRead(t, &writePingAck{[8]byte{9}}, false)
+	if pf := frames[0].(*PingFrame); !pf.IsAck() || pf.Data[0] != 9 {
+		t.Errorf("ping ack %+v", pf)
+	}
+	_, frames = writeAndRead(t, &writeWindowUpdate{3, 77}, false)
+	if wf := frames[0].(*WindowUpdateFrame); wf.StreamID != 3 || wf.Increment != 77 {
+		t.Errorf("window update %+v", wf)
+	}
+	_, frames = writeAndRead(t, &writeRSTStream{5, ErrCodeCancel}, false)
+	if rf := frames[0].(*RSTStreamFrame); rf.StreamID != 5 || rf.ErrCode != ErrCodeCancel {
+		t.Errorf("rst %+v", rf)
+	}
+	_, frames = writeAndRead(t, &handlerPanicRST{6}, false)
+	if rf := frames[0].(*RSTStreamFrame); rf.StreamID != 6 || rf.ErrCode != ErrCodeInternal {
+		t.Errorf("handler panic %+v", rf)
+	}
+	ctx, frames = writeAndRead(t, &writeGoAway{9, ErrCodeProtocol}, false)
+	if gf := frames[0].(*GoAwayFrame); gf.LastStreamID != 9 || gf.ErrCode != ErrCodeProtocol || ctx.flushes != 1 {
+		t.Errorf("goaway %+v, %d flushes", gf, ctx.flushes)
+	}
+	_, frames = writeAndRead(t, &writeData{streamID: 7, p: bs("data"), endStream: true}, false)
+	if df := frames[0].(*DataFrame); df.StreamID != 7 || str(df.Data()) != "data" || !df.StreamEnded() {
+		t.Errorf("data %+v", df)
+	}
+	ctx, _ = writeAndRead(t, &flushFrameWriter{}, false)
+	if ctx.flushes != 1 {
+		t.Errorf("flush")
+	}
+	_, frames = writeAndRead(t, &write100ContinueHeadersFrame{3}, true)
+	if mh := frames[0].(*MetaHeadersFrame); mh.PseudoValue("status") != "100" || mh.StreamEnded() || !mh.HeadersEnded() {
+		t.Errorf("100 continue %+v", mh.Fields)
+	}
+	// which writers promise to stay within the buffer
+	for _, tt := range []struct {
+		w    writeFramer
+		fits int
+	}{
+		{&writePing{}, 17}, {&writePingAck{}, 17}, {&writeSettingsAck{}, 9}, {&writeWindowUpdate{}, 13}, {&writeRSTStream{}, 13},
+		{&handlerPanicRST{}, 13}, {&writeData{p: make([]byte, 100)}, 109}, {&write100ContinueHeadersFrame{}, 9 + 20},
+	} {
+		if !tt.w.staysWithinBuffer(tt.fits) || tt.w.staysWithinBuffer(tt.fits - 1) {
+			t.Errorf("%T: staysWithinBuffer", tt.w)
+		}
+	}
+	for _, w := range []writeFramer{&writeGoAway{}, &flushFrameWriter{}, &writeResHeaders{}, &writePushPromise{}} {
+		if w.staysWithinBuffer(1 << 20) {
+			t.Errorf("%T promises to stay within the buffer", w)
+		}
+	}
+	if !writeEndsStream(&writeData{endStream: true}) || writeEndsStream(&writeData{}) ||
+		!writeEndsStream(&writeResHeaders{endStream: true}) || writeEndsStream(&writeRSTStream{}) {
+		t.Errorf("writeEndsStream")
+	}
+}
+
+func TestWriteResHeaders(t *testing.T) {
+	context.allocator = context.temp
+	h := make(Header)
+	h.Add("X-B", "2")
+	h.Add("X-A", "1")
+	h.Add("X-A", "1b")
+	h.Add("Transfer-Encoding", "chunked")
+	h.Add("Te-Test", "trailers")
+	h.Add("Bad\x00", "x")
+	h.Add("Bad-Value", "x\x00y")
+	w := &writeResHeaders{streamID: 1, httpResCode: 201, h: h, endStream: false,
+		date: "Mon", contentType: "text/plain", contentLength: "5"}
+	_, frames := writeAndRead(t, w, true)
+	mh := frames[0].(*MetaHeadersFrame)
+	var got [dynamic]string
+	for _, f := range mh.Fields {
+		got = append(got, strings.Concat(context.temp, f.Name, "=", f.Value))
+	}
+	want := "[:status=201 te-test=trailers x-a=1 x-a=1b x-b=2 content-type=text/plain content-length=5 date=Mon]"
+	if s := fmtStrings(got[:]); s != want {
+		t.Errorf("fields %s, want %s", s, want)
+	}
+	if mh.StreamEnded() || !mh.HeadersEnded() {
+		t.Errorf("flags")
+	}
+	// only the keys that are named (trailers), and the stream ends
+	w2 := &writeResHeaders{streamID: 3, h: h, trailers: []string{"X-B", "Missing"}, endStream: true}
+	_, frames = writeAndRead(t, w2, true)
+	mh = frames[0].(*MetaHeadersFrame)
+	if len(mh.Fields) != 1 || mh.Fields[0].Name != "x-b" || !mh.StreamEnded() {
+		t.Errorf("trailers %v", mh.Fields)
+	}
+	// a block that is larger than a frame is split into CONTINUATION frames
+	big := make(Header)
+	for i := 0; i < 5; i++ {
+		big.Add("X-Big", strings.Repeat(strings.FromRune(rune('a'+i)), 9000))
+	}
+	w3 := &writeResHeaders{streamID: 5, httpResCode: 200, h: big}
+	ctx, out := newTestCtx()
+	ctx.fr.ReadMetaHeaders = hpack.NewDecoder(initialHeaderTableSize, nil)
+	if err := w3.writeFrame(ctx); err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	n := out.Len()
+	f, err := ctx.fr.ReadFrame()
+	if err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	mh = f.(*MetaHeadersFrame)
+	if len(mh.Fields) != 6 || n < 16384+100 {
+		t.Errorf("%d fields, %d bytes", len(mh.Fields), n)
+	}
+	if mh.HeadersFrame.Length > 16384 {
+		t.Errorf("first frame of %d bytes", mh.HeadersFrame.Length)
+	}
+}
+
+func fmtStrings(s []string) string {
+	return strings.Concat(context.temp, "[", strings.Join(s, " "), "]")
+}
+
+func TestWritePushPromiseWriter(t *testing.T) {
+	context.allocator = context.temp
+	h := make(Header)
+	h.Add("Accept", "x")
+	w := &writePushPromise{streamID: 1, method: "GET", url: mustParse("https://example.com/p?q=1"), h: h, promisedID: 2}
+	_, frames := writeAndRead(t, w, false)
+	pf := frames[0].(*PushPromiseFrame)
+	if pf.StreamID != 1 || pf.PromiseID != 2 || !pf.HeadersEnded() {
+		t.Errorf("%+v", pf)
+	}
+	var fields [dynamic]string
+	fp := &fields
+	emit := clone(func(f hpack.HeaderField) {
+		*fp = append(*fp, strings.Concat(context.temp, f.Name, "=", f.Value))
+	})
+	defer free(emit)
+	dec := hpack.NewDecoder(initialHeaderTableSize, emit)
+	if _, err := dec.Write(pf.HeaderBlockFragment()); err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	if got := fmtStrings(fields[:]); got != "[:method=GET :scheme=https :authority=example.com :path=/p?q=1 accept=x]" {
+		t.Errorf("%s", got)
+	}
+}
+
+func mustParse(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil {
+		panic("mustParse")
+	}
+	return u
+}

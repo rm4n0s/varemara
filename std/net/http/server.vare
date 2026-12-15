@@ -18,6 +18,7 @@ import (
 	"log"
 	"mem"
 	"net"
+	"net/http/internal/http2"
 	"net/url"
 	urlpkg "net/url"
 	"path"
@@ -1433,7 +1434,11 @@ func (c *conn) closeWriteAndWait() {
 	_ = cancel.Sleep(rstAvoidanceDelay)
 }
 
-func (c *conn) setState(state ConnState) {
+func (c *conn) setState(state ConnState) { c.setStateHook(state, true) }
+
+// setStateHook is setState that calls the hook of the Server only when runHook
+// is true. (Go's runHooks and skipHooks.)
+func (c *conn) setStateHook(state ConnState, runHook bool) {
 	srv := c.server
 	switch state {
 	case StateNew:
@@ -1446,7 +1451,7 @@ func (c *conn) setState(state ConnState) {
 	}
 	packedState := uint64(time.Now().Unix()<<8) | uint64(state)
 	atomic.StoreUint64(&c.curState, packedState)
-	if hook := srv.ConnState; hook != nil {
+	if hook := srv.ConnState; hook != nil && runHook {
 		hook(c.rwc, state)
 	}
 }
@@ -1517,10 +1522,18 @@ func (c *conn) serve() grows Received, Sent {
 	ready := true // whether requests can be read
 	if tlsConn, ok := c.rwc.(*tls.Conn); ok {
 		ready = c.handshake(tlsConn)
+		if ready {
+			// HTTP/2, or a protocol of TLSNextProto, takes the connection
+			// over: then it is over when it returns.
+			ready = c.serveNextProto(tlsConn)
+		}
 	} else if cs, ok := c.rwc.(connectionStater); ok {
 		// Set Request.TLS if the conn is not a *tls.Conn, but implements
 		// ConnectionState.
 		c.tlsState, c.isTLS = cs.ConnectionState(), true
+	}
+	if ready && !c.server.protocols().HTTP1() {
+		ready = false
 	}
 
 	if d := c.server.readHeaderTimeout(); d > 0 && ready {
@@ -2725,8 +2738,55 @@ type Server struct {
 	ErrorLog *log.Logger
 
 	// Go's BaseContext and ConnContext are gone: the token of a handler is a child
-	// of the one that context.cancel has when Serve is called. The fields
-	// TLSNextProto, HTTP2, Protocols and DisableClientPriority are for HTTP/2.
+	// of the one that context.cancel has when Serve is called.
+
+	// TLSNextProto optionally specifies a function to take over
+	// ownership of the provided TLS connection when an ALPN
+	// protocol upgrade has occurred. The map key is the protocol
+	// name negotiated. The Handler argument should be used to
+	// handle HTTP requests and will initialize the Request's TLS
+	// and RemoteAddr if not already set. The connection is
+	// automatically closed when the function returns.
+	// If TLSNextProto is not nil, HTTP/2 support is not enabled
+	// automatically.
+	//
+	// Historically, TLSNextProto was used to disable HTTP/2 support.
+	// The Server.Protocols field now provides a simpler way to do this.
+	//
+	// The map is the caller's. When HTTP/2 is configured and the map is nil, the
+	// Server makes one of its own, with the key "h2" (a function that is never
+	// called, as in Go), and Free gives it back.
+	TLSNextProto map[string]func(*Server, *tls.Conn, Handler)
+
+	// HTTP2 configures HTTP/2 connections.
+	//
+	// This field does not yet have any effect.
+	// See https://go.dev/issue/67813.
+	HTTP2 *HTTP2Config
+
+	// Protocols is the set of protocols accepted by the server.
+	//
+	// If Protocols includes UnencryptedHTTP2, the server will accept
+	// unencrypted HTTP/2 connections. The server can serve both
+	// HTTP/1 and unencrypted HTTP/2 on the same address and port
+	// (not in this port: see PORT.md).
+	//
+	// If Protocols is nil, the default is usually HTTP/1 and HTTP/2.
+	// If TLSNextProto is non-nil and does not contain an "h2" entry,
+	// the default is HTTP/1 only.
+	Protocols *Protocols
+
+	// DisableClientPriority specifies whether to ignore requests to
+	// prioritize HTTP/2 data streams.
+	DisableClientPriority bool
+
+	// The HTTP/2 server (http2.vare): it is made once, by the first Serve or
+	// ServeTLS that wants it, and Free gives it back.
+	nextProtoOnce sync.Once
+	nextProtoErr  error
+	h2            *http2.Server
+	h2cfg         http2ServerConfig
+	h2Map         bool // TLSNextProto is the Server's own map
 
 	inShutdown        uint32 // atomic, 1 when server is in shutdown
 	disableKeepAlives uint32 // atomic
@@ -2813,13 +2873,16 @@ func (s *Server) Free() {
 		free(err)
 		s.watcher = nil
 	}
+	s.mu.Lock()
 	if s.tlsMemory != nil {
 		s.tlsMemory.Destroy()
 		s.tlsMemory = nil
 	}
+	s.mu.Unlock()
 	free(s.listeners)
 	free(s.onShutdown)
 	s.listeners, s.onShutdown = nil, nil
+	s.freeHTTP2()
 }
 
 // connDone ends the thread of a connection. The Server may be gone as soon as the
@@ -2911,6 +2974,11 @@ func (s *Server) Shutdown() cant {
 	atomic.StoreUint32(&s.inShutdown, 1)
 
 	err := s.closeListeners()
+	if s.h2 != nil {
+		// Go registers this function with RegisterOnShutdown: the connections
+		// of HTTP/2 end when their streams have.
+		s.h2.GracefulShutdown()
+	}
 	s.mu.Lock()
 	// In Go each function has a goroutine of its own.
 	for i := 0; i < len(s.onShutdown); i++ {
@@ -3144,6 +3212,7 @@ func (s *Server) Serve(l net.Listener) cant ServerClosed grows Serving {
 		fail ServerClosed("http: Server closed")
 	}
 	defer s.untrackListener(&ln)
+	try s.setupHTTP2_Serve()
 	if fn := testHookServerServe; fn != nil {
 		fn(s, l)
 	}
@@ -3334,7 +3403,16 @@ func (l *tlsListener) Addr() net.Addr { return l.inner.Addr() }
 // The connections keep what ServeTLS has made until [Server.Free], a
 // connection that was hijacked too.
 func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant {
+	if s.shuttingDown() {
+		try s.Serve(l) // says that the server is closed, and closes l
+	}
+	// Setup HTTP/2 before s.Serve, to initialize s.TLSConfig
+	// before we clone it and create the TLS Listener.
+	try s.setupHTTP2_ServeTLS()
 	config := try s.tlsConfig(certFile, keyFile)
+	if config == nil {
+		try s.Serve(l) // the server was closed meanwhile: it says so and closes l
+	}
 	tl := tlsListener{inner: l, config: config}
 	try s.Serve(&tl)
 }
@@ -3343,6 +3421,9 @@ func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant {
 func (s *Server) tlsConfig(certFile, keyFile string) *tls.Config cant {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.shuttingDown() {
+		return nil // Free may be on its way: it gives tlsMemory back, once
+	}
 	if s.tlsMemory == nil {
 		s.tlsMemory = mem.NewArena(0, s.memory())
 		if s.tlsMemory == nil {
@@ -3354,7 +3435,7 @@ func (s *Server) tlsConfig(certFile, keyFile string) *tls.Config cant {
 	if s.TLSConfig != nil {
 		*config = *s.TLSConfig
 	}
-	config.NextProtos = adjustNextProtos(config.NextProtos, a)
+	config.NextProtos = adjustNextProtos(config.NextProtos, s.protocols(), a)
 
 	configHasCert := len(config.Certificates) > 0 || config.GetCertificate != nil || config.GetConfigForClient != nil
 	if !configHasCert || certFile != "" || keyFile != "" {
@@ -3365,21 +3446,32 @@ func (s *Server) tlsConfig(certFile, keyFile string) *tls.Config cant {
 	return config
 }
 
-// adjustNextProtos returns the protocols of ALPN that a server offers: the ones
-// that were asked for but HTTP/2, and HTTP/1.1.
-func adjustNextProtos(nextProtos []string, a mem.Allocator) []string {
-	list := make([dynamic]string, 0, len(nextProtos)+1, a)
-	have := false
+// adjustNextProtos adds or removes "http/1.1" and "h2" entries from
+// a tls.Config.NextProtos list, according to the set of protocols in protos.
+//
+// Allocates: the list is new memory of a.
+func adjustNextProtos(nextProtos []string, protos Protocols, a mem.Allocator) []string {
+	list := make([dynamic]string, 0, len(nextProtos)+2, a)
+	var have Protocols
 	for _, p := range nextProtos {
-		if p == "h2" {
-			continue
-		}
-		if p == "http/1.1" {
-			have = true
+		switch p {
+		case "http/1.1":
+			if !protos.HTTP1() {
+				continue
+			}
+			have.SetHTTP1(true)
+		case "h2":
+			if !protos.HTTP2() {
+				continue
+			}
+			have.SetHTTP2(true)
 		}
 		list = append(list, p)
 	}
-	if !have {
+	if protos.HTTP2() && !have.HTTP2() {
+		list = append(list, "h2")
+	}
+	if protos.HTTP1() && !have.HTTP1() {
 		list = append(list, "http/1.1")
 	}
 	return list[:]

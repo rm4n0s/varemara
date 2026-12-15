@@ -44,6 +44,13 @@ func handle(t *testing.T, h func(ResponseWriter, *Request)) *clientServer {
 	return newServer(t, f)
 }
 
+// handleMode returns a server of a mode that runs h.
+func handleMode(t *testing.T, mode testMode, h func(ResponseWriter, *Request)) *clientServer {
+	f := new(HandlerFunc, context.temp)
+	*f = HandlerFunc(h)
+	return newServerMode(t, mode, f)
+}
+
 // do sends a request and returns the response with its body, in context.temp.
 func (cs *clientServer) do(req *Request) (*Response, string) {
 	resp, err := cs.c.Do(req)
@@ -84,8 +91,10 @@ func (cs *clientServer) status(path string) int {
 
 type wantRange struct{ start, end int64 } // range [start,end)
 
-func TestServeFile(t *testing.T) {
-	cs := handle(t, func(w ResponseWriter, r *Request) { ServeFile(w, r, testFile) })
+func TestServeFile(t *testing.T) { run(t, testServeFile) }
+
+func testServeFile(t *testing.T, mode testMode) {
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) { ServeFile(w, r, testFile) })
 	defer cs.Free()
 	file, err := os.ReadFile(testFile, context.temp)
 	if err != nil {
@@ -298,12 +307,14 @@ func TestServeContentWithEmptyContentIgnoreRanges(t *testing.T) {
 	}
 }
 
-func TestFSRedirect(t *testing.T) {
+func TestFSRedirect(t *testing.T) { run(t, testFSRedirect) }
+
+func testFSRedirect(t *testing.T, mode testMode) {
 	files := FileServer(Dir("."))
 	defer free(files)
 	h := StripPrefix("/test", files)
 	defer free(h)
-	cs := newServer(t, h)
+	cs := newServerMode(t, mode, h)
 	defer cs.Free()
 	// (The package's directory has the files of its tests in testdata.)
 	tests := []struct {
@@ -431,7 +442,9 @@ func (fsys *fakeFS) Open(name string, a mem.Allocator = context.allocator) File 
 	return f
 }
 
-func TestFileServerEscapesNames(t *testing.T) {
+func TestFileServerEscapesNames(t *testing.T) { run(t, testFileServerEscapesNames) }
+
+func testFileServerEscapesNames(t *testing.T, mode testMode) {
 	const dirListPrefix = "<!doctype html>\n<meta name=\"viewport\" content=\"width=device-width\">\n<pre>\n"
 	const dirListSuffix = "\n</pre>\n"
 	tests := []struct{ name, escaped string }{
@@ -456,7 +469,7 @@ func TestFileServerEscapesNames(t *testing.T) {
 	}
 	files := FileServer(&fsys)
 	defer free(files)
-	cs := newServer(t, files)
+	cs := newServerMode(t, mode, files)
 	defer cs.Free()
 	for i, test := range tests {
 		s := cs.get(cat("/", itoa(i)))
@@ -469,7 +482,9 @@ func TestFileServerEscapesNames(t *testing.T) {
 	}
 }
 
-func TestFileServerSortsNames(t *testing.T) {
+func TestFileServerSortsNames(t *testing.T) { run(t, testFileServerSortsNames) }
+
+func testFileServerSortsNames(t *testing.T, mode testMode) {
 	const contents = "I am a fake file"
 	fileMod := time.Unix(1000000000, 0).UTC()
 	b := fakeNode{basename: "b", modtime: fileMod, contents: contents}
@@ -480,7 +495,7 @@ func TestFileServerSortsNames(t *testing.T) {
 	fsys["/"] = &root
 	files := FileServer(&fsys)
 	defer free(files)
-	cs := newServer(t, files)
+	cs := newServerMode(t, mode, files)
 	defer cs.Free()
 	if s := cs.get("/"); !strings.Contains(s, "<a href=\"a\">a</a>\n<a href=\"b\">b</a>") {
 		t.Errorf("output appears to be unsorted:\n%s", s)
@@ -502,7 +517,9 @@ func write(t *testing.T, name, text string) {
 	}
 }
 
-func TestFileServerImplicitLeadingSlash(t *testing.T) {
+func TestFileServerImplicitLeadingSlash(t *testing.T) { run(t, testFileServerImplicitLeadingSlash) }
+
+func testFileServerImplicitLeadingSlash(t *testing.T, mode testMode) {
 	dir := tempDir(t)
 	defer func() { _ = os.RemoveAll(dir) }()
 	write(t, filepath.JoinIn(context.temp, dir, "foo.txt"), "Hello world")
@@ -510,7 +527,7 @@ func TestFileServerImplicitLeadingSlash(t *testing.T) {
 	defer free(files)
 	h := StripPrefix("/bar/", files)
 	defer free(h)
-	cs := newServer(t, h)
+	cs := newServerMode(t, mode, h)
 	defer cs.Free()
 	if s := cs.get("/bar/"); !strings.Contains(s, ">foo.txt<") {
 		t.Errorf("expected a directory listing with foo.txt, got %q", s)
@@ -569,9 +586,11 @@ func TestEmptyDirOpenCWD(t *testing.T) {
 	}
 }
 
-func TestServeFileContentType(t *testing.T) {
+func TestServeFileContentType(t *testing.T) { run(t, testServeFileContentType) }
+
+func testServeFileContentType(t *testing.T, mode testMode) {
 	const ctype = "icecream/chocolate"
-	cs := handle(t, func(w ResponseWriter, r *Request) {
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) {
 		switch r.FormValue("override") {
 		case "1":
 			w.Header().Set("Content-Type", ctype)
@@ -596,8 +615,10 @@ func TestServeFileContentType(t *testing.T) {
 	get("2", nil)
 }
 
-func TestServeFileMimeType(t *testing.T) {
-	cs := handle(t, func(w ResponseWriter, r *Request) { ServeFile(w, r, "testdata/style.css") })
+func TestServeFileMimeType(t *testing.T) { run(t, testServeFileMimeType) }
+
+func testServeFileMimeType(t *testing.T, mode testMode) {
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) { ServeFile(w, r, "testdata/style.css") })
 	defer cs.Free()
 	req := cs.request("GET", "")
 	defer req.Free()
@@ -609,8 +630,10 @@ func TestServeFileMimeType(t *testing.T) {
 	}
 }
 
-func TestServeFileFromCWD(t *testing.T) {
-	cs := handle(t, func(w ResponseWriter, r *Request) { ServeFile(w, r, "fs_test.vare") })
+func TestServeFileFromCWD(t *testing.T) { run(t, testServeFileFromCWD) }
+
+func testServeFileFromCWD(t *testing.T, mode testMode) {
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) { ServeFile(w, r, "fs_test.vare") })
 	defer cs.Free()
 	if code := cs.status(""); code != 200 {
 		t.Fatalf("expected 200 OK, got %d", code)
@@ -618,9 +641,11 @@ func TestServeFileFromCWD(t *testing.T) {
 }
 
 // Issue 13996
-func TestServeDirWithoutTrailingSlash(t *testing.T) {
+func TestServeDirWithoutTrailingSlash(t *testing.T) { run(t, testServeDirWithoutTrailingSlash) }
+
+func testServeDirWithoutTrailingSlash(t *testing.T, mode testMode) {
 	e := "/testdata/"
-	cs := handle(t, func(w ResponseWriter, r *Request) { ServeFile(w, r, ".") })
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) { ServeFile(w, r, ".") })
 	defer cs.Free()
 	req := cs.request("GET", "/testdata")
 	defer req.Free()
@@ -633,8 +658,10 @@ func TestServeDirWithoutTrailingSlash(t *testing.T) {
 
 // Tests that ServeFile doesn't add a Content-Length if a Content-Encoding is
 // specified.
-func TestServeFileWithContentEncoding(t *testing.T) {
-	cs := handle(t, func(w ResponseWriter, r *Request) {
+func TestServeFileWithContentEncoding(t *testing.T) { run(t, testServeFileWithContentEncoding) }
+
+func testServeFileWithContentEncoding(t *testing.T, mode testMode) {
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) {
 		w.Header().Set("Content-Encoding", "foo")
 		ServeFile(w, r, testFile)
 		// The file is so small that it would fit in the buffer of the
@@ -653,8 +680,10 @@ func TestServeFileWithContentEncoding(t *testing.T) {
 
 // Tests that ServeFile does not generate representation metadata when
 // file has not been modified, as per RFC 7232 section 4.1.
-func TestServeFileNotModified(t *testing.T) {
-	cs := handle(t, func(w ResponseWriter, r *Request) {
+func TestServeFileNotModified(t *testing.T) { run(t, testServeFileNotModified) }
+
+func testServeFileNotModified(t *testing.T, mode testMode) {
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Encoding", "foo")
 		w.Header().Set("Etag", `"123"`)
@@ -685,10 +714,12 @@ func TestServeFileNotModified(t *testing.T) {
 	}
 }
 
-func TestServeIndexHtml(t *testing.T) {
+func TestServeIndexHtml(t *testing.T) { run(t, testServeIndexHtml) }
+
+func testServeIndexHtml(t *testing.T, mode testMode) {
 	tree := os.DirFS(".")
 	for _, h := range []*fileHandler{FileServer(Dir(".")), FileServerFS(&tree)} {
-		cs := newServer(t, h)
+		cs := newServerMode(t, mode, h)
 		const want = "index.html says hello\n"
 		for _, path := range []string{"/testdata/", "/testdata/index.html"} {
 			cs.expect(path, 200, want)
@@ -698,12 +729,14 @@ func TestServeIndexHtml(t *testing.T) {
 	}
 }
 
-func TestServeIndexHtmlFS(t *testing.T) {
+func TestServeIndexHtmlFS(t *testing.T) { run(t, testServeIndexHtmlFS) }
+
+func testServeIndexHtmlFS(t *testing.T, mode testMode) {
 	tree := os.DirFS(".")
 	root := FS(&tree)
 	files := FileServer(&root)
 	defer free(files)
-	cs := newServer(t, files)
+	cs := newServerMode(t, mode, files)
 	defer cs.Free()
 	const want = "index.html says hello\n"
 	for _, path := range []string{"/testdata/", "/testdata/index.html"} {
@@ -756,7 +789,9 @@ func TestFileServerNamesEscape(t *testing.T) {
 	}
 }
 
-func TestDirectoryIfNotModified(t *testing.T) {
+func TestDirectoryIfNotModified(t *testing.T) { run(t, testDirectoryIfNotModified) }
+
+func testDirectoryIfNotModified(t *testing.T, mode testMode) {
 	const indexContents = "I am a fake index.html file"
 	fileMod := time.Unix(1000000000, 0).UTC()
 	fileModStr := fileMod.Format(TimeFormat, context.temp)
@@ -769,7 +804,7 @@ func TestDirectoryIfNotModified(t *testing.T) {
 	files := FileServer(&fsys)
 	defer free(files)
 	index, mod := &indexFile, fileMod
-	cs := handle(t, func(w ResponseWriter, r *Request) {
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) {
 		files.ServeHTTP(w, r)
 		// After the first "If-Modified-Since" request, advance the /index.html
 		// file's modtime, but not the directory's
@@ -833,11 +868,13 @@ type serveParam struct {
 	etag        string
 }
 
-func TestServeContent(t *testing.T) {
+func TestServeContent(t *testing.T) { run(t, testServeContent) }
+
+func testServeContent(t *testing.T, mode testMode) {
 	var param serveParam
 	var mu sync.Mutex // guards param, which the threads of the server read
 	p, lock := &param, &mu
-	cs := handle(t, func(w ResponseWriter, r *Request) {
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) {
 		// Held while the content, which is memory of the test, is read.
 		lock.Lock()
 		defer lock.Unlock()
@@ -1023,7 +1060,9 @@ func TestServerFileStatError(t *testing.T) {
 }
 
 // (The setting of GODEBUG of Go's test that keeps the headers is not here.)
-func TestFileServerErrorMessages(t *testing.T) {
+func TestFileServerErrorMessages(t *testing.T) { run(t, testFileServerErrorMessages) }
+
+func testFileServerErrorMessages(t *testing.T, mode testMode) {
 	random := fakeNode{err: "Random"}
 	forbidden := fakeNode{err: "Permission"}
 	fsys := make(fakeFS, context.temp)
@@ -1031,7 +1070,7 @@ func TestFileServerErrorMessages(t *testing.T) {
 	fsys["/403"] = &forbidden
 	files := FileServer(&fsys)
 	defer free(files)
-	cs := handle(t, func(w ResponseWriter, r *Request) {
+	cs := handleMode(t, mode, func(w ResponseWriter, r *Request) {
 		w.Header().Set("Etag", "étude")
 		w.Header().Set("Cache-Control", "yes")
 		w.Header().Set("Content-Type", "awesome")
@@ -1070,7 +1109,9 @@ func notDir(t *testing.T, fsys FileSystem, want func(error) bool) {
 	}
 }
 
-func TestFileServerNotDirError(t *testing.T) {
+func TestFileServerNotDirError(t *testing.T) { run(t, testFileServerNotDirError) }
+
+func testFileServerNotDirError(t *testing.T, mode testMode) {
 	absolute, err := filepath.Abs("testdata", context.temp)
 	if err != nil {
 		t.Fatal("get abs path:", err)
@@ -1083,7 +1124,7 @@ func TestFileServerNotDirError(t *testing.T) {
 		dir := Dir(name)
 		for i, fsys := range []FileSystem{&dir, &root} {
 			files := FileServer(fsys)
-			cs := newServer(t, files)
+			cs := newServerMode(t, mode, files)
 			if code := cs.status("/index.html/not-a-file"); code != 404 {
 				t.Errorf("StatusCode = %d; want 404", code)
 			}
@@ -1281,10 +1322,12 @@ func TestServeFileZippingResponseWriter(t *testing.T) {
 }
 
 // Issue 63769
-func TestFileServerDirWithRootFile(t *testing.T) {
+func TestFileServerDirWithRootFile(t *testing.T) { run(t, testFileServerDirWithRootFile) }
+
+func testFileServerDirWithRootFile(t *testing.T, mode testMode) {
 	tree := os.DirFS("testdata/index.html")
 	for _, h := range []*fileHandler{FileServer(Dir("testdata/index.html")), FileServerFS(&tree)} {
-		cs := newServer(t, h)
+		cs := newServerMode(t, mode, h)
 		if g, w := cs.status(""), StatusInternalServerError; g != w {
 			t.Errorf("StatusCode mismatch: got %d, want: %d", g, w)
 		}

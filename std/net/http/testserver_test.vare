@@ -33,6 +33,9 @@ type clientServer struct {
 	logged lockedBuffer // what the server logs
 	logger *log.Logger
 
+	mode      testMode
+	protocols Protocols // of the server, in https1Mode
+
 	// for startTLS
 	cert         tls.Certificate
 	certificates [1]tls.Certificate
@@ -132,6 +135,75 @@ func (cs *clientServer) startTLS() {
 	if err != nil {
 		cs.t.Fatal(err)
 	}
+}
+
+// A testMode is a way to run a test: Go's tests do the same for HTTP/1, for HTTP/1
+// over TLS and for HTTP/2 (clientserver_test.go: testMode, run, newClientServerTest).
+type testMode string
+
+const (
+	http1Mode  testMode = "http1"  // no TLS
+	https1Mode testMode = "https1" // TLS, and HTTP/1.1 only
+	http2Mode  testMode = "http2"  // TLS, and HTTP/2 from the client too
+)
+
+// run runs f for the modes: HTTP/1 and HTTP/2 when there are none, as Go's run does.
+func run(t *testing.T, f func(t *testing.T, mode testMode), modes ...testMode) {
+	if len(modes) == 0 {
+		modes = []testMode{http1Mode, http2Mode}
+	}
+	for _, m := range modes {
+		mode := m
+		t.Run(string(mode), func(t *testing.T) { f(t, mode) })
+	}
+}
+
+// prepareServerMode is prepareServer for a mode. startMode starts it.
+func prepareServerMode(t *testing.T, mode testMode, h Handler) *clientServer {
+	cs := prepareServer(t, h)
+	cs.mode = mode
+	switch mode {
+	case https1Mode:
+		cs.protocols.SetHTTP1(true)
+		cs.srv.Protocols = &cs.protocols
+	case http2Mode:
+		cs.tr.ForceAttemptHTTP2 = true
+	}
+	return cs
+}
+
+// isBodyNotAllowed and isContentLength report whether err is the tag of the Write of
+// the response of either protocol.
+func isBodyNotAllowed(err error) bool {
+	return err != nil && (err.HasRoute(response.Write.BodyNotAllowed) || err.HasRoute(http2ResponseWriter.Write.BodyNotAllowed))
+}
+
+func isContentLength(err error) bool {
+	return err != nil && (err.HasRoute(response.Write.ContentLength) || err.HasRoute(http2ResponseWriter.Write.ContentLength))
+}
+
+// scheme returns the scheme of the URL of the server.
+func (cs *clientServer) scheme() string {
+	if cs.mode == http1Mode || cs.mode == "" {
+		return "http"
+	}
+	return "https"
+}
+
+// startMode starts the server in the way that its mode says.
+func (cs *clientServer) startMode() {
+	if cs.mode == http1Mode || cs.mode == "" {
+		cs.start()
+		return
+	}
+	cs.startTLS()
+}
+
+// newServerMode returns a server of a mode that runs.
+func newServerMode(t *testing.T, mode testMode, h Handler) *clientServer {
+	cs := prepareServerMode(t, mode, h)
+	cs.startMode()
+	return cs
 }
 
 // newServer returns a server that runs. h is called on other threads, and is good as

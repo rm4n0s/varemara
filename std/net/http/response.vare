@@ -16,6 +16,7 @@ import (
 	"io"
 	"math"
 	"mem"
+	"net/http/internal/http2"
 	"net/textproto"
 	"net/url"
 	"strconv"
@@ -134,6 +135,7 @@ type Response struct {
 	timed    *cancelTimerBody // the Body for a Client with a Timeout
 	sent     *Request         // a Request that a Client made for this Response, freed with it
 	secure   *persistConn     // the connection that TLS points into, nil without TLS
+	h2       *http2.ClientResponse // the response of HTTP/2 that Header, Trailer and Body come from
 }
 
 // Free closes the Body and gives back the memory of the Response: what its
@@ -148,6 +150,12 @@ func (r *Response) Free() {
 	}
 	r.own.release()
 	r.own = nil
+	if r.h2 != nil {
+		// The body is closed: this is the last use of the response of HTTP/2, which
+		// the Header and the Trailer are memory of.
+		r.h2.Free()
+		r.h2 = nil
+	}
 	if r.upgraded != nil {
 		r.upgraded.pc.close()
 	}

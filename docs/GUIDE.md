@@ -1804,6 +1804,34 @@ visit 3
 visits 3
 ```
 
+**HTTP/2** is in `net/http`, as in Go: a server that serves TLS (`ServeTLS`, `ListenAndServeTLS`, an `httptest` server with `EnableHTTP2`) offers `h2` and `http/1.1` in the handshake, and a client of the `Transport` asks for `h2` first, so two programs that speak TLS speak HTTP/2 when both can, and `Response.Proto` is `HTTP/2.0`. Nothing in a handler changes: the same `Handler`, `Flusher`, trailers and `Pusher`. What differs is that a connection carries many requests at once, each answered by a thread of its own (at most `MaxConcurrentStreams`, 250, for a connection, which counts as one connection toward `MaxConns`), and that the memory of a request and its body is good until the handler returns. A server that wants HTTP/1.1 only sets `Protocols` (`SetHTTP1(true)`) or an empty `TLSNextProto`; the same fields of a `Transport` turn it off for a client, and `ForceAttemptHTTP2` turns it on when the program has its own `TLSClientConfig` or dialer. A program that imports `net/http` is about 1.1 MB larger for the code of HTTP/2 (it is linked by reachability, as everything is). Unencrypted HTTP/2 (h2c) and HTTP/3 are not here. `Request.Trace`, a `*httptrace.ClientTrace`, is Varemara's place of the hooks that Go hangs on the context of a request.
+
+```vare
+func hello(w http.ResponseWriter, r *http.Request) {
+	_, _ = fmt.Fprintln(w, "you spoke", r.Proto)
+}
+
+func main() {
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(hello))
+	ts.EnableHTTP2 = true
+	ts.StartTLS()
+	defer ts.Free()
+
+	res, err := ts.Client().Get(ts.URL)
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	defer res.Free()
+	_, _ = io.Copy(os.Stdout, res.Body)
+	fmt.Println(res.Proto)
+}
+```
+```output
+you spoke HTTP/2.0
+HTTP/2.0
+```
+
 Each package has a `PORT.md` beside its source that lists what is different, function by function, and [`std/README.md`](../std/README.md) has the table of all of them.
 
 ## 14. Programs without an operating system

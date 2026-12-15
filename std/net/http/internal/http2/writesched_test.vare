@@ -1,0 +1,892 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/writesched_test.go,
+// writesched_roundrobin_test.go, writesched_priority_rfc9218_test.go and
+// writesched_benchmarks_test.go.
+
+package http2
+
+import (
+	"fmt"
+	"math"
+	"mem"
+	"reflect"
+	"sync"
+	"testing"
+)
+
+// A schedTest is the memory of a test of a scheduler: every writer, stream and
+// scheduler is a block of one tracking allocator, which finish checks: nothing is
+// left, nothing is freed twice. (The writers that a test pops are released by it.)
+type schedTest struct {
+	t       *testing.T
+	tr      *mem.Tracking
+	sc      *serverConn
+	streams [dynamic]*stream
+}
+
+func newSchedTest(t *testing.T, maxFrameSize int32) *schedTest {
+	// What the test makes for itself (the data of the frames) is memory of the
+	// runner, which empties it.
+	context.allocator = context.temp
+	st := new(schedTest)
+	st.t = t
+	st.tr = mem.NewTracking()
+	st.sc = new(serverConn, st.tr)
+	st.sc.alloc = st.tr
+	st.sc.maxFrameSize = maxFrameSize
+	st.streams = make([dynamic]*stream, 0, 8, st.tr)
+	return st
+}
+
+// stream makes a stream of the connection, with a flow control window that is as large
+// as the tests need.
+func (st *schedTest) stream(id uint32) *stream {
+	s := new(stream, st.tr)
+	s.id = id
+	s.sc = st.sc
+	s.flow.add(1 << 20) // arbitrary large value
+	st.streams = append(st.streams, s)
+	return s
+}
+
+// data makes the request to write size bytes of DATA on stream s.
+func (st *schedTest) data(s *stream, size int, endStream bool) FrameWriteRequest {
+	wd := new(writeData, st.tr)
+	*wd = writeData{streamID: s.id, p: make([]byte, size, context.temp), endStream: endStream}
+	return FrameWriteRequest{write: wd, stream: s}
+}
+
+func (st *schedTest) nonStream() FrameWriteRequest {
+	return FrameWriteRequest{write: new(writeSettingsAck, st.tr)}
+}
+
+func (st *schedTest) rst(streamID uint32) FrameWriteRequest {
+	return FrameWriteRequest{write: &writeRSTStream{streamID, ErrCodeInternal}}
+}
+
+// finish frees the streams and the connection, and checks the allocator.
+func (st *schedTest) finish() {
+	for _, s := range st.streams {
+		free(s, st.tr)
+	}
+	free(st.streams)
+	free(st.sc, st.tr)
+	if st.tr.Live() != 0 || st.tr.DoubleFrees() != 0 {
+		st.t.Errorf("%d blocks left, %d double frees", st.tr.Live(), st.tr.DoubleFrees())
+	}
+	st.tr.Destroy()
+}
+
+func makeWriteNonStreamRequest(a mem.Allocator) FrameWriteRequest {
+	return FrameWriteRequest{write: new(writeSettingsAck, a)}
+}
+
+func makeWriteHeadersRequest(streamID uint32, a mem.Allocator) FrameWriteRequest {
+	st := new(stream, a)
+	st.id = streamID
+	wh := new(writeResHeaders, a)
+	*wh = writeResHeaders{streamID: streamID, httpResCode: 200}
+	return FrameWriteRequest{wh, st, nil}
+}
+
+func makeHandlerPanicRST(streamID uint32, a mem.Allocator) FrameWriteRequest {
+	st := new(stream, a)
+	st.id = streamID
+	return FrameWriteRequest{&handlerPanicRST{StreamID: streamID}, st, nil}
+}
+
+// consumeCheck is Go's checkConsume: it reports what is wrong, or "".
+func checkConsume(wr FrameWriteRequest, nbytes int32, want []FrameWriteRequest) string {
+	consumed, rest, n := wr.Consume(nbytes)
+	var wantConsumed, wantRest FrameWriteRequest
+	switch len(want) {
+	case 0:
+	case 1:
+		wantConsumed = want[0]
+	case 2:
+		wantConsumed = want[0]
+		wantRest = want[1]
+	}
+	var result string
+	if !reflect.DeepEqual(consumed, wantConsumed) || !reflect.DeepEqual(rest, wantRest) || n != len(want) {
+		result = fmt.Sprintf("got %v, %v, %v\nwant %v, %v, %v", consumed, rest, n, wantConsumed, wantRest, len(want))
+	}
+	if n == 2 {
+		// Two frames are two new blocks, which replace the one that was split.
+		a := consumed.stream.sc.allocator()
+		consumed.release(a)
+		rest.release(a)
+	}
+	return result
+}
+
+func TestFrameWriteRequestNonData(t *testing.T) {
+	st := newSchedTest(t, 16)
+	defer st.finish()
+	wr := st.nonStream()
+	defer wr.release(st.tr)
+	if got, want := wr.DataSize(), 0; got != want {
+		t.Errorf("DataSize: got %v, want %v", got, want)
+	}
+
+	// Non-DATA frames are always consumed whole.
+	if err := checkConsume(wr, 0, []FrameWriteRequest{wr}); err != "" {
+		t.Errorf("Consume:\n%v", err)
+	}
+
+	wr2 := st.rst(123)
+	if got, want := wr2.DataSize(), 0; got != want {
+		t.Errorf("DataSize: got %v, want %v", got, want)
+	}
+
+	// RST_STREAM frames are always consumed whole.
+	if err := checkConsume(wr2, 0, []FrameWriteRequest{wr2}); err != "" {
+		t.Errorf("Consume:\n%v", err)
+	}
+}
+
+// #49741 RST_STREAM and Control frames should have more priority than data
+// frames to avoid blocking streams caused by clients not able to drain the
+// queue.
+func TestFrameWriteRequestWithData(t *testing.T) {
+	st := newSchedTest(t, 16)
+	defer st.finish()
+	s := st.stream(1)
+	s.flow = outflow{}
+	s.flow.conn = new(connOutflow)
+	defer free(s.flow.conn)
+	const size = 32
+	wr := st.data(s, size, true)
+	defer wr.release(st.tr)
+	wr.done = sync.NewChan[error](0)
+	defer wr.done.Free()
+	if got, want := wr.DataSize(), size; got != want {
+		t.Errorf("DataSize: got %v, want %v", got, want)
+	}
+
+	// No flow-control bytes available: cannot consume anything.
+	if err := checkConsume(wr, math.MaxInt32, []FrameWriteRequest{}); err != "" {
+		t.Errorf("Consume(limited by flow control):\n%v", err)
+	}
+
+	wr2 := st.nonStream()
+	defer wr2.release(st.tr)
+	if got, want := wr2.DataSize(), 0; got != want {
+		t.Errorf("DataSize: got %v, want %v", got, want)
+	}
+
+	// Non-DATA frames are always consumed whole.
+	if err := checkConsume(wr2, 0, []FrameWriteRequest{wr2}); err != "" {
+		t.Errorf("Consume:\n%v", err)
+	}
+
+	wr3 := st.rst(1)
+	if got, want := wr3.DataSize(), 0; got != want {
+		t.Errorf("DataSize: got %v, want %v", got, want)
+	}
+
+	// RST_STREAM frames are always consumed whole.
+	if err := checkConsume(wr3, 0, []FrameWriteRequest{wr3}); err != "" {
+		t.Errorf("Consume:\n%v", err)
+	}
+}
+
+func TestFrameWriteRequestData(t *testing.T) {
+	st := newSchedTest(t, 16)
+	defer st.finish()
+	s := st.stream(1)
+	s.flow = outflow{}
+	s.flow.conn = new(connOutflow)
+	defer free(s.flow.conn)
+	s.flow.conn.add(maxFlowWindow) // conn-level flow is large
+	const size = 32
+	wr := st.data(s, size, true)
+	defer wr.release(st.tr)
+	wr.done = sync.NewChan[error](0)
+	defer wr.done.Free()
+	if got, want := wr.DataSize(), size; got != want {
+		t.Errorf("DataSize: got %v, want %v", got, want)
+	}
+
+	// No flow-control bytes available: cannot consume anything.
+	if err := checkConsume(wr, math.MaxInt32, []FrameWriteRequest{}); err != "" {
+		t.Errorf("Consume(limited by flow control):\n%v", err)
+	}
+
+	// Add enough flow-control bytes to consume the entire frame,
+	// but we're now restricted by st.sc.maxFrameSize.
+	s.flow.add(size)
+	want := []FrameWriteRequest{st.data(s, int(st.sc.maxFrameSize), false), st.data(s, size-int(st.sc.maxFrameSize), true)}
+	want[0].done = nil
+	want[1].done = wr.done
+	if err := checkConsume(wr, math.MaxInt32, want); err != "" {
+		t.Errorf("Consume(limited by maxFrameSize):\n%v", err)
+	}
+	// The pieces that checkConsume made: the frame that it split is replaced by them.
+	rest := want[1]
+
+	// Consume 8 bytes from the remaining frame.
+	want2 := []FrameWriteRequest{st.data(s, 8, false), st.data(s, size-int(st.sc.maxFrameSize)-8, true)}
+	want2[1].done = wr.done
+	if err := checkConsume(rest, 8, want2); err != "" {
+		t.Errorf("Consume(8):\n%v", err)
+	}
+	rest2 := want2[1]
+
+	// Consume all remaining bytes.
+	want3 := []FrameWriteRequest{st.data(s, size-int(st.sc.maxFrameSize)-8, true)}
+	want3[0].done = wr.done
+	if err := checkConsume(rest2, math.MaxInt32, want3); err != "" {
+		t.Errorf("Consume(remainder):\n%v", err)
+	}
+	for i := range want {
+		want[i].release(st.tr)
+	}
+	for i := range want2 {
+		want2[i].release(st.tr)
+	}
+	want3[0].release(st.tr)
+}
+
+func TestFrameWriteRequest_StreamID(t *testing.T) {
+	st := newSchedTest(t, 16)
+	defer st.finish()
+	const streamID = 123
+	wr := FrameWriteRequest{write: &writeRSTStream{streamID, ErrCodeNo}}
+	if got := wr.StreamID(); got != streamID {
+		t.Errorf("FrameWriteRequest(StreamError) = %v; want %v", got, streamID)
+	}
+}
+
+// popStreams pops the frames of ws until it has no more, checks that each has
+// maxFrameSize bytes of data, releases them, and returns their streams.
+func popStreams(t *testing.T, st *schedTest, ws WriteScheduler, maxFrameSize int) []uint32 {
+	got := make([dynamic]uint32, 0, 8, context.temp)
+	for {
+		wr, ok := ws.Pop()
+		if !ok {
+			break
+		}
+		if wr.DataSize() != maxFrameSize {
+			t.Fatalf("wr.Pop() = %v data bytes, want %v", wr.DataSize(), maxFrameSize)
+		}
+		got = append(got, wr.StreamID())
+		wr.release(st.tr)
+	}
+	return got[:]
+}
+
+// popControl pops the frames that are not DATA, which come first.
+func popControl(t *testing.T, st *schedTest, ws WriteScheduler, n int) {
+	for range n {
+		wr, ok := ws.Pop()
+		if !ok || wr.StreamID() != 0 {
+			t.Fatalf("wr.Pop() = stream %v, %v; want 0, true", wr.StreamID(), ok)
+		}
+		wr.release(st.tr)
+	}
+}
+
+func TestRoundRobinScheduler(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newRoundRobinWriteScheduler(st.tr)
+	defer ws.Free()
+	for i := 0; i < 4; i++ {
+		streamID := uint32(i) + 1
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{})
+		ws.Push(st.data(s, maxFrameSize*(i+1), false))
+	}
+	const controlFrames = 2
+	for range controlFrames {
+		ws.Push(st.nonStream())
+	}
+
+	// We should get the control frames first.
+	popControl(t, st, ws, controlFrames)
+
+	// Each stream should write maxFrameSize bytes until it runs out of data.
+	// Stream 1 has one frame of data, 2 has two frames, etc.
+	want := []uint32{1, 2, 3, 4, 2, 3, 4, 3, 4, 4}
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("popped streams %v, want %v", got, want)
+	}
+}
+
+func TestPrioritySchedulerUrgency(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newPriorityWriteSchedulerRFC9218(st.tr)
+	defer ws.Free()
+	for i := 0; i < 5; i++ {
+		streamID := uint32(i) + 1
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{
+			priority: PriorityParam{
+				urgency:     7,
+				incremental: 0,
+			},
+		})
+		ws.Push(st.data(s, maxFrameSize*(i+1), false))
+	}
+	// Raise the urgency of all even-numbered streams.
+	for i := 0; i < 5; i++ {
+		streamID := uint32(i) + 1
+		if streamID%2 == 1 {
+			continue
+		}
+		ws.AdjustStream(streamID, PriorityParam{
+			urgency:     0,
+			incremental: 0,
+		})
+	}
+	const controlFrames = 2
+	for range controlFrames {
+		ws.Push(st.nonStream())
+	}
+
+	// We should get the control frames first.
+	popControl(t, st, ws, controlFrames)
+
+	// Each stream should write maxFrameSize bytes until it runs out of data.
+	// Higher-urgency even-numbered streams should come first.
+	want := []uint32{2, 2, 4, 4, 4, 4, 1, 3, 3, 3, 5, 5, 5, 5, 5}
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("popped streams %v, want %v", got, want)
+	}
+}
+
+func TestPrioritySchedulerIncremental(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newPriorityWriteSchedulerRFC9218(st.tr)
+	defer ws.Free()
+	for i := 0; i < 5; i++ {
+		streamID := uint32(i) + 1
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{
+			priority: PriorityParam{
+				urgency:     7,
+				incremental: 0,
+			},
+		})
+		ws.Push(st.data(s, maxFrameSize*(i+1), false))
+	}
+	// Make even-numbered streams incremental.
+	for i := 0; i < 5; i++ {
+		streamID := uint32(i) + 1
+		if streamID%2 == 1 {
+			continue
+		}
+		ws.AdjustStream(streamID, PriorityParam{
+			urgency:     7,
+			incremental: 1,
+		})
+	}
+	const controlFrames = 2
+	for range controlFrames {
+		ws.Push(st.nonStream())
+	}
+
+	// We should get the control frames first.
+	popControl(t, st, ws, controlFrames)
+
+	// Each stream should write maxFrameSize bytes until it runs out of data.
+	// We should:
+	// - Round-robin between even and odd-numbered streams as they have
+	// different i but the same u.
+	// - Amongst even-numbered streams, round-robin writes as they are
+	// incremental.
+	// - Among odd-numbered streams, do not round-robin as they are
+	// non-incremental.
+	want := []uint32{2, 1, 4, 3, 2, 3, 4, 3, 4, 5, 4, 5, 5, 5, 5}
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("popped streams %v, want %v", got, want)
+	}
+}
+
+func TestPrioritySchedulerUrgencyAndIncremental(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newPriorityWriteSchedulerRFC9218(st.tr)
+	defer ws.Free()
+	for i := 0; i < 6; i++ {
+		streamID := uint32(i) + 1
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{
+			priority: PriorityParam{
+				urgency:     7,
+				incremental: 0,
+			},
+		})
+		ws.Push(st.data(s, maxFrameSize*(i+1), false))
+	}
+	// Make even-numbered streams incremental and of higher urgency.
+	for i := 0; i < 6; i++ {
+		streamID := uint32(i) + 1
+		if streamID%2 == 1 {
+			continue
+		}
+		ws.AdjustStream(streamID, PriorityParam{
+			urgency:     0,
+			incremental: 1,
+		})
+	}
+	// Close stream 1 and 4
+	ws.CloseStream(1)
+	ws.CloseStream(4)
+	const controlFrames = 2
+	for range controlFrames {
+		ws.Push(st.nonStream())
+	}
+
+	// We should get the control frames first.
+	popControl(t, st, ws, controlFrames)
+
+	// Each stream should write maxFrameSize bytes until it runs out of data.
+	// We should:
+	// - Get even-numbered streams first that are written in a round-robin
+	// manner as they have higher urgency and are incremental.
+	// - Get odd-numbered streams after that are written one-by-one to
+	// completion as they are of lower urgency and are not incremental.
+	// - Skip stream 1 and 4 that have been closed.
+	want := []uint32{2, 6, 2, 6, 6, 6, 6, 6, 3, 3, 3, 5, 5, 5, 5, 5}
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("popped streams %v, want %v", got, want)
+	}
+}
+
+func TestPrioritySchedulerIdempotentUpdate(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newPriorityWriteSchedulerRFC9218(st.tr)
+	defer ws.Free()
+	for i := 0; i < 6; i++ {
+		streamID := uint32(i) + 1
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{
+			priority: PriorityParam{
+				urgency:     7,
+				incremental: 0,
+			},
+		})
+		ws.Push(st.data(s, maxFrameSize*(i+1), false))
+	}
+	// Make even-numbered streams incremental and of higher urgency.
+	for i := 0; i < 6; i++ {
+		streamID := uint32(i) + 1
+		if streamID%2 == 1 {
+			continue
+		}
+		ws.AdjustStream(streamID, PriorityParam{
+			urgency:     0,
+			incremental: 1,
+		})
+	}
+	ws.CloseStream(1)
+	// Repeat the same priority update to ensure idempotency.
+	for i := 0; i < 6; i++ {
+		streamID := uint32(i) + 1
+		if streamID%2 == 1 {
+			continue
+		}
+		ws.AdjustStream(streamID, PriorityParam{
+			urgency:     0,
+			incremental: 1,
+		})
+	}
+	ws.CloseStream(2)
+	const controlFrames = 2
+	for range controlFrames {
+		ws.Push(st.nonStream())
+	}
+
+	// We should get the control frames first.
+	popControl(t, st, ws, controlFrames)
+
+	// Each stream should write maxFrameSize bytes until it runs out of data.
+	// We should:
+	// - Get even-numbered streams first that are written in a round-robin
+	// manner as they have higher urgency and are incremental.
+	// - Get odd-numbered streams after that are written one-by-one to
+	// completion as they are of lower urgency and are not incremental.
+	// - Skip stream 1 and 4 that have been closed.
+	want := []uint32{4, 6, 4, 6, 4, 6, 4, 6, 6, 6, 3, 3, 3, 5, 5, 5, 5, 5}
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("popped streams %v, want %v", got, want)
+	}
+}
+
+func TestPrioritySchedulerBuffersPriorityUpdate(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newPriorityWriteSchedulerRFC9218(st.tr)
+	defer ws.Free()
+
+	// Priorities are adjusted for streams that are not open yet.
+	ws.AdjustStream(1, PriorityParam{urgency: 0})
+	ws.AdjustStream(5, PriorityParam{urgency: 0})
+	for _, streamID := range []uint32{1, 3, 5} {
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{
+			priority: PriorityParam{
+				urgency:     7,
+				incremental: 1,
+			},
+		})
+		ws.Push(st.data(s, maxFrameSize*(3), false))
+	}
+
+	const controlFrames = 2
+	for range controlFrames {
+		ws.Push(st.nonStream())
+	}
+
+	// We should get the control frames first.
+	popControl(t, st, ws, controlFrames)
+
+	// The most recent priority adjustment is buffered and applied. Older ones
+	// are ignored.
+	want := []uint32{5, 5, 5, 1, 3, 1, 3, 1, 3}
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("popped streams %v, want %v", got, want)
+	}
+}
+
+// --- tests of the port ---
+
+// A scheduler with many streams: every stream has frames, the control frames come
+// first, each stream's frames come in the order they were pushed, and nothing is
+// left in the allocator.
+func TestSchedulersManyStreams(t *testing.T) {
+	for kind := 0; kind < 2; kind++ {
+		const maxFrameSize = 16
+		const nstreams = 1000
+		st := newSchedTest(t, maxFrameSize)
+		var ws WriteScheduler
+		if kind == 0 {
+			ws = newRoundRobinWriteScheduler(st.tr)
+		} else {
+			ws = newPriorityWriteSchedulerRFC9218(st.tr)
+		}
+		for i := 0; i < nstreams; i++ {
+			streamID := uint32(i)*2 + 1
+			s := st.stream(streamID)
+			ws.OpenStream(streamID, OpenStreamOptions{priority: PriorityParam{urgency: uint8(i % 8), incremental: uint8(i % 2)}})
+			ws.Push(st.data(s, maxFrameSize*(1+i%4), false))
+			if i%10 == 0 {
+				ws.Push(st.nonStream())
+			}
+		}
+		// Close every 7th stream with its frames queued: they are discarded.
+		closed := 0
+		for i := 0; i < nstreams; i += 7 {
+			ws.CloseStream(uint32(i)*2 + 1)
+			closed++
+		}
+		controls := 0
+		for {
+			wr, ok := ws.Pop()
+			if !ok {
+				break
+			}
+			if wr.StreamID() == 0 {
+				controls++
+				if wr.DataSize() != 0 {
+					t.Fatalf("control frame with data")
+				}
+			}
+			wr.release(st.tr)
+			if controls == nstreams/10 {
+				break
+			}
+		}
+		if controls != nstreams/10 {
+			t.Errorf("kind %d: %d control frames, want %d", kind, controls, nstreams/10)
+		}
+		count := map[uint32]int{}
+		defer free(count)
+		for {
+			wr, ok := ws.Pop()
+			if !ok {
+				break
+			}
+			if wr.DataSize() != maxFrameSize {
+				t.Fatalf("a frame of %d bytes", wr.DataSize())
+			}
+			count[wr.StreamID()]++
+			wr.release(st.tr)
+		}
+		for i := 0; i < nstreams; i++ {
+			id := uint32(i)*2 + 1
+			want := 1 + i%4
+			if i%7 == 0 {
+				want = 0
+			}
+			if count[id] != want {
+				t.Fatalf("kind %d: stream %d: %d frames, want %d", kind, id, count[id], want)
+			}
+		}
+		// Streams that were closed with their frames queued, and frames of streams that are
+		// open, which Free discards.
+		s := st.stream(5000)
+		ws.OpenStream(5000, OpenStreamOptions{})
+		ws.Push(st.data(s, 100, false))
+		ws.Push(st.nonStream())
+		ws.Free()
+		st.finish()
+	}
+}
+
+// CloseStream discards the frames of the stream, and gives their writers back.
+func TestSchedulerCloseStreamReleasesFrames(t *testing.T) {
+	st := newSchedTest(t, 16)
+	defer st.finish()
+	ws := newRoundRobinWriteScheduler(st.tr)
+	defer ws.Free()
+	s := st.stream(1)
+	ws.OpenStream(1, OpenStreamOptions{})
+	for range 10 {
+		ws.Push(st.data(s, 40, false))
+	}
+	before := st.tr.Live()
+	ws.CloseStream(1)
+	if after := st.tr.Live(); after >= before {
+		t.Errorf("%d blocks before CloseStream, %d after: the writers were not released", before, after)
+	}
+	// a second CloseStream, and the stream that is not open, do nothing
+	ws.CloseStream(1)
+	ws.CloseStream(99)
+	if _, ok := ws.Pop(); ok {
+		t.Errorf("Pop gave a frame of a closed stream")
+	}
+}
+
+// A request that is replied to gets a copy of the error, and nil for none.
+func TestReplyToWriter(t *testing.T) {
+	context.allocator = context.temp
+	done := sync.NewChan[error](1, context.temp)
+	wr := FrameWriteRequest{done: done}
+	wr.replyToWriter(nil)
+	got, ok := done.Recv()
+	if !ok || got != nil {
+		t.Errorf("reply = %v, %v; want nil", got, ok)
+	}
+	var none FrameWriteRequest
+	none.replyToWriter(nil) // no channel: nothing
+	werr := fake("a")
+	wr.replyToWriter(werr)
+	got, ok = done.Recv()
+	if !ok || got == nil || got.Tag != fake.FakeA {
+		t.Errorf("reply = %v, %v; want the error", got, ok)
+	}
+	free(got)
+}
+
+func TestFrameWriteRequestString(t *testing.T) {
+	context.allocator = context.temp
+	st := newSchedTest(t, 16)
+	defer st.finish()
+	s := st.stream(7)
+	wr := st.data(s, 10, true)
+	defer wr.release(st.tr)
+	if got, want := wr.String(), "[FrameWriteRequest stream=7, ch=false, writer=writeData(stream=7, p=10, endStream=true)]"; got != want {
+		t.Errorf("String = %q, want %q", got, want)
+	}
+}
+
+func benchmarkThroughput(b *testing.B, wsFunc func(a mem.Allocator) WriteScheduler, priority PriorityParam) {
+	const maxFrameSize = 16
+	const streamCount = 100
+
+	ws := wsFunc(context.allocator)
+	defer ws.Free()
+	sc := new(serverConn)
+	defer free(sc)
+	sc.maxFrameSize = maxFrameSize
+	streams := make([]*stream, streamCount)
+	defer free(streams)
+	// Possible stream payloads. We vary the payload size of different streams
+	// to simulate real traffic somewhat.
+	streamsFrame := [][]byte{
+		make([]byte, maxFrameSize*5),
+		make([]byte, maxFrameSize*10),
+		make([]byte, maxFrameSize*15),
+		make([]byte, maxFrameSize*20),
+		make([]byte, maxFrameSize*25),
+	}
+	for _, f := range streamsFrame {
+		defer free(f)
+	}
+	for i := range streams {
+		streamID := uint32(i) + 1
+		s := new(stream)
+		s.id = streamID
+		s.sc = sc
+		s.flow.add(1 << 30) // arbitrary large value
+		streams[i] = s
+
+		ws.OpenStream(streamID, OpenStreamOptions{
+			priority: priority,
+		})
+	}
+
+	for range b.N {
+		for i := range streams {
+			streamID := uint32(i) + 1
+			wd := new(writeData)
+			*wd = writeData{streamID: streamID, p: streamsFrame[i%len(streamsFrame)], endStream: false}
+			ws.Push(FrameWriteRequest{
+				write:  wd,
+				stream: streams[i],
+			})
+		}
+		for {
+			wr, ok := ws.Pop()
+			if !ok {
+				break
+			}
+			if wr.DataSize() != maxFrameSize {
+				b.Fatalf("wr.Pop() = %v data bytes, want %v", wr.DataSize(), maxFrameSize)
+			}
+			wr.release(context.allocator)
+		}
+	}
+
+	for i := range streams {
+		streamID := uint32(i) + 1
+		ws.CloseStream(streamID)
+		free(streams[i])
+	}
+}
+
+func benchmarkStreamLifetime(b *testing.B, wsFunc func(a mem.Allocator) WriteScheduler, priority PriorityParam) {
+	const maxFrameSize = 16
+	const streamCount = 100
+
+	ws := wsFunc(context.allocator)
+	defer ws.Free()
+	sc := new(serverConn)
+	defer free(sc)
+	sc.maxFrameSize = maxFrameSize
+	streams := make([]*stream, streamCount)
+	defer free(streams)
+	// Possible stream payloads. We vary the payload size of different streams
+	// to simulate real traffic somewhat.
+	streamsFrame := [][]byte{
+		make([]byte, maxFrameSize*5),
+		make([]byte, maxFrameSize*10),
+		make([]byte, maxFrameSize*15),
+		make([]byte, maxFrameSize*20),
+		make([]byte, maxFrameSize*25),
+	}
+	for _, f := range streamsFrame {
+		defer free(f)
+	}
+	for i := range streams {
+		streamID := uint32(i) + 1
+		s := new(stream)
+		s.id = streamID
+		s.sc = sc
+		s.flow.add(1 << 30) // arbitrary large value
+		streams[i] = s
+	}
+
+	for range b.N {
+		for i := range streams {
+			streamID := uint32(i) + 1
+			ws.OpenStream(streamID, OpenStreamOptions{
+				priority: priority,
+			})
+			wd := new(writeData)
+			*wd = writeData{streamID: streamID, p: streamsFrame[i%len(streamsFrame)], endStream: false}
+			ws.Push(FrameWriteRequest{
+				write:  wd,
+				stream: streams[i],
+			})
+		}
+		for {
+			wr, ok := ws.Pop()
+			if !ok {
+				break
+			}
+			if wr.DataSize() != maxFrameSize {
+				b.Fatalf("wr.Pop() = %v data bytes, want %v", wr.DataSize(), maxFrameSize)
+			}
+			wr.release(context.allocator)
+		}
+		for i := range streams {
+			streamID := uint32(i) + 1
+			ws.CloseStream(streamID)
+		}
+	}
+	for i := range streams {
+		free(streams[i])
+	}
+}
+
+func BenchmarkWriteSchedulerThroughputRoundRobin(b *testing.B) {
+	benchmarkThroughput(b, newRoundRobinWriteScheduler, PriorityParam{})
+}
+
+func BenchmarkWriteSchedulerLifetimeRoundRobin(b *testing.B) {
+	benchmarkStreamLifetime(b, newRoundRobinWriteScheduler, PriorityParam{})
+}
+
+func BenchmarkWriteSchedulerThroughputPriorityRFC9218Incremental(b *testing.B) {
+	benchmarkThroughput(b, newPriorityWriteSchedulerRFC9218, PriorityParam{
+		incremental: 1,
+	})
+}
+
+func BenchmarkWriteSchedulerLifetimePriorityRFC9218Incremental(b *testing.B) {
+	benchmarkStreamLifetime(b, newPriorityWriteSchedulerRFC9218, PriorityParam{
+		incremental: 1,
+	})
+}
+
+func BenchmarkWriteSchedulerThroughputPriorityRFC9218NonIncremental(b *testing.B) {
+	benchmarkThroughput(b, newPriorityWriteSchedulerRFC9218, PriorityParam{
+		incremental: 0,
+	})
+}
+
+func BenchmarkWriteSchedulerLifetimePriorityRFC9218NonIncremental(b *testing.B) {
+	benchmarkStreamLifetime(b, newPriorityWriteSchedulerRFC9218, PriorityParam{
+		incremental: 0,
+	})
+}
+
+func BenchmarkWriteQueue(b *testing.B) {
+	qp := writeQueuePool{alloc: context.allocator}
+	defer qp.free()
+	frameCount := 25
+	for range b.N {
+		q := qp.get()
+		for range frameCount {
+			q.push(FrameWriteRequest{})
+		}
+		for !q.empty() {
+			// Since we pushed empty frames, consuming 1 byte is enough to
+			// consume the entire frame.
+			q.consume(1, context.allocator)
+		}
+		qp.put(q)
+	}
+}

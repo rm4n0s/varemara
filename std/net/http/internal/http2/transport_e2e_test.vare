@@ -1,0 +1,310 @@
+// Tests of the transport against the server of this package (Go's tests use net/http's
+// httptest server with HTTP/2, newTestServer and newTransport). The file is not Go's.
+
+package http2
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+// A clientServer is a ClientConn that talks to a Server of this package over a fake network.
+type clientServer struct {
+	t       *testing.T
+	trCfg   *testTransportConfig
+	srvCfg  *testServerConfig
+	ownTr   bool
+	ownSrv  bool
+	tr      *Transport
+	h       NetHTTPClientConn
+	cc      *ClientConn
+	cli     *fakeEnd
+	srv     *fakeEnd
+	h2srv   *Server
+	opts    ServeConnOpts
+	handler handlerFunc
+	th      *thread.Thread
+	closed  bool
+}
+
+// newClientServer starts the server with the handler on one end of a fake network, and
+// a ClientConn on the other. The configurations may be nil.
+func newClientServer(t *testing.T, handler func(w *responseWriter, r *ServerRequest), trCfg *testTransportConfig, srvCfg *testServerConfig) *clientServer {
+	cs := new(clientServer)
+	cs.t = t
+	if trCfg == nil {
+		trCfg = new(testTransportConfig)
+		cs.ownTr = true
+	}
+	if srvCfg == nil {
+		srvCfg = new(testServerConfig)
+		cs.ownSrv = true
+	}
+	cs.trCfg = trCfg
+	cs.srvCfg = srvCfg
+	cs.handler = handler
+	cs.opts.BaseConfig = srvCfg
+	cs.opts.Handler = &cs.handler
+	cs.h2srv = new(Server)
+	cs.cli, cs.srv = newFakeNet()
+	csp := cs
+	th, err := thread.Start(func() cant {
+		csp.h2srv.serveConn(csp.srv, &csp.opts, nil)
+	})
+	if err != nil {
+		t.Fatalf("thread: %v", err.Route())
+	}
+	cs.th = th
+	cs.tr = NewTransport(trCfg)
+	h, err := cs.tr.NewClientConn(cs.cli, nil)
+	if err != nil {
+		t.Fatalf("NewClientConn: %v", err.Route())
+	}
+	cs.h = h
+	cs.cc = h.cc
+	return cs
+}
+
+// Close ends the connection and the server, and gives everything back.
+func (cs *clientServer) Close() {
+	if cs.closed {
+		return
+	}
+	cs.closed = true
+	_ = cs.h.Close()
+	cs.srv.Close()
+	_ = cs.th.Join()
+	cs.h.Free()
+	cs.tr.Free()
+	cs.h2srv.Free()
+	cs.srv.Free()
+	free(cs.h2srv)
+	if cs.ownTr {
+		free(cs.trCfg)
+	}
+	if cs.ownSrv {
+		free(cs.srvCfg)
+	}
+	free(cs)
+}
+
+// do sends a request and waits for the response (not for its body). The caller closes the body
+// and frees the response, and the request with the Free of the test (finish).
+func (cs *clientServer) do(method, rawurl string, body io.ReadCloser, mod func(r *testReq)) (*ClientResponse, *testReq, error) {
+	req := newTestReq(cs.t, method, rawurl, body)
+	if mod != nil {
+		mod(req)
+	}
+	res, err := cs.cc.RoundTrip(&req.ClientRequest)
+	return res, req, err
+}
+
+// get sends the request and reads the whole response: the status, the body (in
+// context.temp), and the error of reading it. The request is freed with the response.
+type fetched struct {
+	status  int
+	body    []byte
+	header  Header // copy, in context.temp
+	trailer Header // copy, in context.temp
+	rerr    error  // reading the body failed
+	err     error  // RoundTrip failed
+	proto   string
+}
+
+func (cs *clientServer) fetch(method, rawurl string, body io.ReadCloser, mod func(r *testReq)) fetched {
+	var f fetched
+	res, req, err := cs.do(method, rawurl, body, mod)
+	if err != nil {
+		f.err = err
+		req.Free()
+		return f
+	}
+	f.status = res.StatusCode
+	f.header = make(Header, context.temp)
+	for k, vv := range res.Header {
+		for _, v := range vv {
+			f.header.Add(k, v)
+		}
+	}
+	data, rerr := readAllBody(res.Body)
+	f.body = data
+	f.rerr = rerr
+	_ = res.Body.Close()
+	// The trailers are known when the body is read to its end.
+	f.trailer = make(Header, context.temp)
+	for k, vv := range req.trailers {
+		for _, v := range vv {
+			f.trailer.Add(k, v)
+		}
+	}
+	res.Free()
+	req.Free()
+	return f
+}
+
+// readBodyAll reads the request body of a handler to its end.
+func readBodyAll(r io.Reader) ([]byte, error) {
+	out := make([dynamic]byte, 0, 256, context.temp)
+	buf := make([]byte, 4096, context.temp)
+	for {
+		n, err := r.Read(buf)
+		if err != nil {
+			if err.Tag.Name == "EOF" {
+				free(err)
+				return out[:], nil
+			}
+			return out[:], err
+		}
+		out = append(out, buf[:n]...)
+	}
+}
+
+func TestTransportBasic(t *testing.T) {
+	const body = "sup"
+	cs := newClientServer(t, func(w *responseWriter, r *ServerRequest) {
+		_, _ = w.WriteString(body)
+	}, nil, nil)
+	defer cs.Close()
+
+	for i, m := range []string{"GET", ""} {
+		f := cs.fetch(m, "https://dummy.tld/", nil, nil)
+		if f.err != nil {
+			t.Fatalf("%d: %s", i, f.err.Route())
+		}
+		if f.status != 200 {
+			t.Errorf("%d: StatusCode = %v; want 200", i, f.status)
+		}
+		if len(f.header["Content-Length"]) != 1 || f.header["Content-Length"][0] != "3" {
+			t.Errorf("%d: Content-Length = %v", i, f.header["Content-Length"])
+		}
+		if len(f.header["Content-Type"]) != 1 || f.header["Content-Type"][0] != "text/plain; charset=utf-8" {
+			t.Errorf("%d: Content-Type = %v", i, f.header["Content-Type"])
+		}
+		if f.rerr != nil {
+			t.Errorf("%d: Body read: %v", i, f.rerr.Route())
+		} else if strOf(f.body) != body {
+			t.Errorf("%d: Body = %q; want %q", i, f.body, body)
+		}
+	}
+}
+
+func TestTransportBodies(t *testing.T) {
+	type test struct {
+		n            int
+		noContentLen bool
+	}
+	tests := []test{
+		{12, false},
+		{12, true},
+		{1 << 20, true},
+		{1 << 20, false},
+		{16<<10 - 1, false},
+		{16 << 10, false},
+		{16<<10 + 1, false},
+		{512<<10 - 1, true},
+		{512 << 10, true},
+		{512<<10 + 1, false},
+		{0, true},
+	}
+	cs := newClientServer(t, func(w *responseWriter, r *ServerRequest) {
+		data, err := readBodyAll(r.Body)
+		if err != nil {
+			w.WriteHeader(500)
+			return
+		}
+		// The answer is the sum of the bytes, and the length.
+		sum := 0
+		for _, c := range data {
+			sum += int(c)
+		}
+		_, _ = w.WriteString(fmt.SprintfIn(context.temp, "%d %d", len(data), sum))
+	}, nil, nil)
+	defer cs.Close()
+	for i, tt := range tests {
+		data := make([]byte, tt.n, context.temp)
+		sum := 0
+		for j := range data {
+			data[j] = byte(j*7 + i)
+			sum += int(data[j])
+		}
+		sb := newStringBody(strings.FromBytes(data, context.temp))
+		f := cs.fetch("POST", "https://dummy.tld/", sb, func(r *testReq) {
+			if tt.noContentLen {
+				r.ContentLength = 0
+			}
+		})
+		free(sb)
+		if f.err != nil {
+			t.Fatalf("%d: %v", i, f.err.Route())
+		}
+		want := fmt.SprintfIn(context.temp, "%d %d", tt.n, sum)
+		if strOf(f.body) != want {
+			t.Errorf("%d (%d bytes, noContentLen %v): body %q, want %q", i, tt.n, tt.noContentLen, f.body, want)
+		}
+	}
+}
+
+func TestTransportResponseBigBody(t *testing.T) {
+	const n = 3 << 20
+	cs := newClientServer(t, func(w *responseWriter, r *ServerRequest) {
+		chunk := make([]byte, 8192, context.temp)
+		for i := range chunk {
+			chunk[i] = byte(i)
+		}
+		for sent := 0; sent < n; sent += len(chunk) {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}, nil, nil)
+	defer cs.Close()
+	f := cs.fetch("GET", "https://dummy.tld/", nil, nil)
+	if f.err != nil || f.rerr != nil {
+		t.Fatalf("err %v, %v", f.err, f.rerr)
+	}
+	if len(f.body) != n {
+		t.Fatalf("body of %d bytes, want %d", len(f.body), n)
+	}
+	for i := 0; i < n; i++ {
+		if f.body[i] != byte(i%8192) {
+			t.Fatalf("byte %d is %d", i, f.body[i])
+		}
+	}
+}
+
+func TestTransportTrailers(t *testing.T) {
+	cs := newClientServer(t, func(w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Trailer", "Foo, Bar")
+		_, _ = w.WriteString("hello")
+		w.Header().Set("Foo", "foo-value")
+		w.Header().Set("Bar", "bar-value")
+		// A request trailer that was declared is copied to the request.
+		data, _ := readBodyAll(r.Body)
+		_ = data
+		if r.Trailer != nil && len(r.Trailer["Req-Trailer"]) == 1 {
+			w.Header().Set("Echo", r.Trailer["Req-Trailer"][0])
+		}
+	}, nil, nil)
+	defer cs.Close()
+	f := cs.fetch("GET", "https://dummy.tld/", nil, nil)
+	if f.err != nil || f.rerr != nil {
+		t.Fatalf("err %v, %v", f.err, f.rerr)
+	}
+	if strOf(f.body) != "hello" {
+		t.Errorf("body %q", f.body)
+	}
+	if len(f.trailer["Foo"]) != 1 || f.trailer["Foo"][0] != "foo-value" || len(f.trailer["Bar"]) != 1 || f.trailer["Bar"][0] != "bar-value" {
+		t.Errorf("trailer %v", f.trailer)
+	}
+}
+
+var _ = bytes.Equal
+var _ = time.Second
+
+// str makes a string of bytes, in context.temp.
+func strOf(b []byte) string { return strings.FromBytes(b, context.temp) }

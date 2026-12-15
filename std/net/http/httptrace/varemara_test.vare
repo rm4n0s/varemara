@@ -1,0 +1,132 @@
+// Tests of the port: every hook is composed, the clones are given back, and a
+// trace is composed once.
+
+package httptrace
+
+import (
+	"net/textproto"
+	"strings"
+	"testing"
+)
+
+// TestComposeEveryHook sets each hook in both traces and calls each of the composed
+// ones: the hook of the new trace first, then the old one's.
+func TestComposeEveryHook(t *testing.T) {
+	var log [dynamic]byte
+	defer free(log)
+	into := &log
+	mk := func(b byte) *ClientTrace {
+		tr := new(ClientTrace)
+		tr.GetConn = clone(func(string) { *into = append(*into, b) })
+		tr.GotConn = clone(func(GotConnInfo) { *into = append(*into, b) })
+		tr.PutIdleConn = clone(func(error) { *into = append(*into, b) })
+		tr.GotFirstResponseByte = clone(func() { *into = append(*into, b) })
+		tr.Got100Continue = clone(func() { *into = append(*into, b) })
+		tr.Got1xxResponse = clone(func(int, textproto.MIMEHeader) error { *into = append(*into, b); return nil })
+		tr.DNSStart = clone(func(DNSStartInfo) { *into = append(*into, b) })
+		tr.DNSDone = clone(func(DNSDoneInfo) { *into = append(*into, b) })
+		tr.ConnectStart = clone(func(string, string) { *into = append(*into, b) })
+		tr.ConnectDone = clone(func(string, string, error) { *into = append(*into, b) })
+		tr.TLSHandshakeStart = clone(func() { *into = append(*into, b) })
+		tr.WroteHeaderField = clone(func(string, []string) { *into = append(*into, b) })
+		tr.WroteHeaders = clone(func() { *into = append(*into, b) })
+		tr.Wait100Continue = clone(func() { *into = append(*into, b) })
+		tr.WroteRequest = clone(func(WroteRequestInfo) { *into = append(*into, b) })
+		return tr
+	}
+	freeOwn := func(tr *ClientTrace) {
+		free(tr.GetConn)
+		free(tr.GotConn)
+		free(tr.PutIdleConn)
+		free(tr.GotFirstResponseByte)
+		free(tr.Got100Continue)
+		free(tr.Got1xxResponse)
+		free(tr.DNSStart)
+		free(tr.DNSDone)
+		free(tr.ConnectStart)
+		free(tr.ConnectDone)
+		free(tr.TLSHandshakeStart)
+		free(tr.WroteHeaderField)
+		free(tr.WroteHeaders)
+		free(tr.Wait100Continue)
+		free(tr.WroteRequest)
+	}
+	old, trace := mk('O'), mk('N')
+	own := *trace // the clones that the program made: compose replaces them in trace
+	composed := WithClientTrace(old, trace)
+	if composed != trace {
+		t.Fatal("WithClientTrace did not give its trace")
+	}
+	if trace.composed == 0 {
+		t.Fatal("nothing composed")
+	}
+	// Free gives back the clones that compose made; the program's own go with freeOwn,
+	// which has to be called before, since the clones call them.
+	trace.GetConn("h:1")
+	trace.GotConn(GotConnInfo{})
+	trace.PutIdleConn(nil)
+	trace.GotFirstResponseByte()
+	trace.Got100Continue()
+	if err := trace.Got1xxResponse(100, nil); err != nil {
+		t.Error(err)
+	}
+	trace.DNSStart(DNSStartInfo{})
+	trace.DNSDone(DNSDoneInfo{})
+	trace.ConnectStart("tcp", "a")
+	trace.ConnectDone("tcp", "a", nil)
+	trace.TLSHandshakeStart()
+	trace.WroteHeaderField("k", nil)
+	trace.WroteHeaders()
+	trace.Wait100Continue()
+	trace.WroteRequest(WroteRequestInfo{})
+	if want := "NONONONONONONONONONONONONONONO"; strings.FromBytes(log[:], context.temp) != want {
+		t.Errorf("order %q, want %q", strings.FromBytes(log[:], context.temp), want)
+	}
+	if trace.composed != 0xffff&^hookTLSHandshakeDone {
+		t.Errorf("composed bits %#x", trace.composed)
+	}
+	trace.Free()
+	if trace.composed != 0 {
+		t.Errorf("composed bits after Free: %#x", trace.composed)
+	}
+	// The hooks of the program are the program's: the new trace's own were
+	// replaced by the clones, and the program kept them in own.
+	// TLSHandshakeDone was nil in both: the hook stays nil.
+	if trace.TLSHandshakeDone != nil {
+		t.Error("TLSHandshakeDone")
+	}
+	freeOwn(old)
+	freeOwn(&own)
+	free(old)
+	free(trace)
+}
+
+// A trace with no hook of its own takes the hook of the old one, and that is not a
+// clone: Free leaves it alone.
+func TestComposeTakesTheOld(t *testing.T) {
+	n := 0
+	into := &n
+	old := &ClientTrace{WroteHeaders: clone(func() { *into++ })}
+	defer free(old.WroteHeaders)
+	fresh := new(ClientTrace)
+	defer free(fresh)
+	trace := WithClientTrace(old, fresh)
+	if trace.composed != 0 {
+		t.Errorf("composed %#x", trace.composed)
+	}
+	trace.WroteHeaders()
+	trace.Free()
+	old.WroteHeaders()
+	if n != 2 {
+		t.Errorf("%d calls", n)
+	}
+}
+
+func TestHasNetHooks(t *testing.T) {
+	if (*ClientTrace)(nil).hasNetHooks() || (&ClientTrace{}).hasNetHooks() {
+		t.Error("hooks that are not there")
+	}
+	if !(&ClientTrace{ConnectDone: func(string, string, error) {}}).hasNetHooks() {
+		t.Error("ConnectDone")
+	}
+}

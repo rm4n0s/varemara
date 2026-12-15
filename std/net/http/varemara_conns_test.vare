@@ -827,8 +827,9 @@ func TestFullServerKeeps(t *testing.T) {
 	third.Free()
 }
 
-// HTTP/2 is not offered to a server, also when the Config of the program names it:
-// the Transport could not speak it.
+// HTTP/2 is not offered to a server by a Transport that has a Config of its own and
+// no ForceAttemptHTTP2, also when the Config of the program names it: as in Go, the
+// Transport has not turned HTTP/2 on, and could not speak it.
 func TestTransportOffersNoHTTP2(t *testing.T) {
 	cert := testCertificate(t)
 	defer cert.Free()

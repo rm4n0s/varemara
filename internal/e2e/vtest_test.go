@@ -70,6 +70,8 @@ var threadPackages = map[string]bool{
 	"std/net/http/internal": true,
 	// Threads that share one jar.
 	"std/net/http/cookiejar": true,
+	// A connection has a thread that reads, one that writes and one for each stream (step 41.8).
+	"std/net/http/internal/http2": true,
 	// A server answers on threads of its own, and the test is its client.
 	"examples/http": true,
 	// A server answers on threads of its own, and fetch is its client.

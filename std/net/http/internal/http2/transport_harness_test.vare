@@ -1,0 +1,1059 @@
+// The test harness of the transport: a testClient is a ClientConn that talks over a fake
+// network (transport_fakenet_test.vare) to the test, which is the server. It is
+// what Go's clientconn_test.go, connframes_test.go and netconn_test.go have, without
+// testing/synctest (a fake clock and a bubble of goroutines): the frames are read with
+// generous deadlines of the real clock, and a connection that is idle is recognised by
+// a PING that comes back after everything else (wantIdle). The file is not Go's.
+
+package http2
+
+import (
+	"bytes"
+	"cancel"
+	"crypto/tls"
+	"fmt"
+	"internal/hpack"
+	"io"
+	"log"
+	"net"
+	"net/url"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"thread"
+	"time"
+)
+
+// testTransportConfig is the TransportConfig of the tests: the fields are what net/http's
+// Transport has, and what a test sets before the connection starts.
+type testTransportConfig struct {
+	maxHeaderListSize      int64
+	maxResponseHeaderBytes int64
+	disableCompression     bool
+	disableKeepAlives      bool
+	expectContinueTimeout  time.Duration
+	responseHeaderTimeout  time.Duration
+	idleConnTimeout        time.Duration
+	h2                     Config
+}
+
+func (c *testTransportConfig) MaxHeaderListSize() int64          { return c.maxHeaderListSize }
+func (c *testTransportConfig) MaxResponseHeaderBytes() int64     { return c.maxResponseHeaderBytes }
+func (c *testTransportConfig) DisableCompression() bool          { return c.disableCompression }
+func (c *testTransportConfig) DisableKeepAlives() bool           { return c.disableKeepAlives }
+func (c *testTransportConfig) ExpectContinueTimeout() time.Duration { return c.expectContinueTimeout }
+func (c *testTransportConfig) ResponseHeaderTimeout() time.Duration { return c.responseHeaderTimeout }
+func (c *testTransportConfig) IdleConnTimeout() time.Duration    { return c.idleConnTimeout }
+func (c *testTransportConfig) HTTP2Config() Config               { return c.h2 }
+
+// testNoBody is the NoBody of the package for the tests: net/http sets the variable.
+type testNoBody struct{}
+
+func (testNoBody) Read(p []byte) (n int) cant EOF { fail EOF("EOF") }
+func (testNoBody) Close() cant                    {}
+
+var testNoBodyValue testNoBody
+
+func init() {
+	NoBody = &testNoBodyValue
+	// The transport logs what is wrong with a connection ("protocol error: received
+	// DATA before a HEADERS frame"), as Go's does, and Go's tests send that to the
+	// log of the test. The tests that make such a connection assert the closing of it;
+	// the lines go nowhere, since a test that writes to stderr does not pass `varemara test`.
+	log.SetOutput(io.Discard)
+}
+
+// A testReq is a ClientRequest with the memory that goes with it.
+type testReq struct {
+	ClientRequest
+	u        *url.URL
+	trailers Header // the Trailer of the response, where the transport copies them to
+}
+
+// newTestReq makes a request (Go's http.NewRequest). body may be nil. The caller frees it.
+func newTestReq(t *testing.T, method, rawurl string, body io.ReadCloser) *testReq {
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		t.Fatalf("url.Parse(%q): %v", rawurl, err.Route())
+	}
+	r := new(testReq)
+	r.u = u
+	r.Method = method
+	r.URL = u
+	r.Host = u.Host
+	r.Header = make(Header)
+	r.Body = body
+	r.ResTrailer = &r.trailers
+	if sb, ok := body.(*stringBody); ok {
+		r.ContentLength = int64(len(sb.s))
+	}
+	return r
+}
+
+// Free gives back the request: the URL, the headers. The body is the caller's.
+func (r *testReq) Free() {
+	r.u.Free()
+	r.Header.Free()
+	if r.ClientRequest.Trailer != nil {
+		r.ClientRequest.Trailer.Free()
+	}
+	// r.trailers is memory of the response (its arena): ClientResponse.Free gave it back.
+	free(r)
+}
+
+// A stringBody is a request body (or any reader) of a string; Go's strings.NewReader.
+type stringBody struct {
+	s    string
+	data []byte
+	off  int
+}
+
+func newStringBody(s string) *stringBody {
+	b := new(stringBody)
+	b.s = s
+	b.data = strings.Bytes(s, context.temp)
+	return b
+}
+
+func (b *stringBody) Read(p []byte) (n int) cant EOF {
+	if b.off >= len(b.s) {
+		fail EOF("EOF")
+	}
+	n = copy(p, b.data[b.off:])
+	b.off += n
+	return n
+}
+
+func (b *stringBody) Close() cant {}
+
+// testBodyError is the error that a testRequestBody fails with when it was closed with an error.
+func testBodyError() cant BodyError {
+	fail BodyError("test error of the request body")
+}
+
+// testRequestBody is a Request.Body for use in tests (Go's testRequestBody): Read waits
+// until there are bytes or an error to give.
+type testRequestBody struct {
+	tc     *testClient
+	mu     sync.Mutex
+	gen    uint32
+	buf    [dynamic]byte // specific bytes to read from the body
+	bytes  int           // body contains this many arbitrary bytes
+	done   bool          // closeWithError was called
+	failed bool          // ... with an error that is not the end
+	closed uint32        // Close was called
+}
+
+func (tc *testClient) newRequestBody() *testRequestBody {
+	b := new(testRequestBody)
+	b.tc = tc
+	tc.mu.Lock()
+	tc.bodies = append(tc.bodies, b)
+	tc.mu.Unlock()
+	return b
+}
+
+// stringBody makes a request body of a string, which Close gives back.
+func (tc *testClient) stringBody(s string) *stringBody {
+	b := newStringBody(s)
+	tc.mu.Lock()
+	tc.strBodies = append(tc.strBodies, b)
+	tc.mu.Unlock()
+	return b
+}
+
+func (b *testRequestBody) Free() {
+	free(b.buf)
+	free(b)
+}
+
+func (b *testRequestBody) changed() {
+	atomic.AddUint32(&b.gen, 1)
+	runtime.Wake(&b.gen)
+}
+
+func (b *testRequestBody) Read(p []byte) (n int) cant EOF {
+	for {
+		b.mu.Lock()
+		gen := atomic.LoadUint32(&b.gen)
+		switch {
+		case len(b.buf) > 0:
+			n = copy(p, b.buf[:])
+			rest := copy(b.buf[:], b.buf[n:])
+			b.buf = b.buf[:rest]
+			b.mu.Unlock()
+			return n
+		case b.bytes > 0:
+			if len(p) > b.bytes {
+				p = p[:b.bytes]
+			}
+			b.bytes -= len(p)
+			for i := range p {
+				p[i] = 'A'
+			}
+			n = len(p)
+			b.mu.Unlock()
+			return n
+		case b.done:
+			failed := b.failed
+			b.mu.Unlock()
+			if failed {
+				try testBodyError()
+			}
+			fail EOF("EOF")
+		case atomic.LoadUint32(&b.closed) != 0:
+			// Closed while a Read waited: the read is interrupted (Go's io.Pipe).
+			b.mu.Unlock()
+			fail EOF("EOF")
+		}
+		b.mu.Unlock()
+		runtime.Wait(&b.gen, gen)
+	}
+}
+
+// Close is called by the ClientConn when it is done reading from a request body.
+func (b *testRequestBody) Close() cant {
+	atomic.StoreUint32(&b.closed, 1)
+	b.changed()
+}
+
+func (b *testRequestBody) isClosed() bool { return atomic.LoadUint32(&b.closed) != 0 }
+
+// writeBytes adds n arbitrary bytes to the body.
+func (b *testRequestBody) writeBytes(n int) {
+	b.mu.Lock()
+	b.bytes += n
+	b.mu.Unlock()
+	b.changed()
+}
+
+// write adds bytes to the body.
+func (b *testRequestBody) write(p []byte) {
+	b.mu.Lock()
+	b.buf = append(b.buf, p...)
+	b.mu.Unlock()
+	b.changed()
+}
+
+// closeWithError ends the body: Read gives the end, or, when failed is set, an error.
+func (b *testRequestBody) closeWithError(failed bool) {
+	b.mu.Lock()
+	b.done = true
+	b.failed = failed
+	b.mu.Unlock()
+	b.changed()
+}
+
+// A testClient allows testing ClientConn.RoundTrip against a fake server (Go's testClientConn).
+//
+// A test using testClient consists of:
+//   - actions on the client (calling RoundTrip, making data available to Request.Body);
+//   - validation of frames sent by the client to the server; and
+//   - providing frames from the server to the client.
+type testClient struct {
+	t *testing.T
+
+	cfg    *testTransportConfig
+	ownCfg bool
+	tr     *Transport
+	h      NetHTTPClientConn
+	cc     *ClientConn
+	cli    *fakeEnd // the connection that the client uses
+	srv    *fakeEnd // the connection of the test
+	fr     *Framer  // the test's: reads what the client writes, writes what it sends
+	dec    *hpack.Decoder
+
+	encbuf bytes.Buffer
+	enc    *hpack.Encoder
+
+	mu         sync.Mutex
+	rts        [dynamic]*testRoundTrip
+	bodies     [dynamic]*testRequestBody // the request bodies that the test made: Close frees them
+	strBodies  [dynamic]*stringBody
+	nextPing   uint64
+	closed     bool
+	skipClosed bool // the test closed the transport itself
+	pooled     bool // the requests go through Transport.RoundTripOpt (newTestClientPool)
+}
+
+// newTestClientConn creates a ClientConn and the test infrastructure around it, and
+// reads the preface. cfg may be nil.
+func newTestClientConn(t *testing.T, cfg *testTransportConfig) *testClient {
+	tc := new(testClient)
+	tc.t = t
+	if cfg == nil {
+		cfg = new(testTransportConfig)
+		tc.ownCfg = true
+	}
+	tc.cfg = cfg
+	tc.tr = NewTransport(cfg)
+	tc.cli, tc.srv = newFakeNet()
+	h, err := tc.tr.NewClientConn(tc.cli, nil)
+	if err != nil {
+		t.Fatalf("NewClientConn: %v", err.Route())
+	}
+	tc.h = h
+	tc.cc = h.cc
+	// Go's tests make the connection with newClientConn, which is not strict about the limit
+	// of the streams (NewClientConn, which net/http calls, sets it).
+	tc.cc.mu.Lock()
+	tc.cc.strictMaxConcurrentStreams = cfg.h2.StrictMaxConcurrentRequests
+	tc.cc.mu.Unlock()
+	tc.cc.hooks = tc
+	tc.fr = NewFramer(tc.srv, tc.srv)
+	tc.fr.SetMaxReadFrameSize(10 << 20)
+	tc.dec = hpack.NewDecoder(initialHeaderTableSize, nil)
+	tc.enc = hpack.NewEncoder(&tc.encbuf)
+	tc.readClientPreface()
+	return tc
+}
+
+// newTestClientPool is newTestClientConn with the connection in the pool of the Transport
+// (AddConn), and the requests going through Transport.RoundTripOpt, which retries them.
+func newTestClientPool(t *testing.T, cfg *testTransportConfig) *testClient {
+	tc := new(testClient)
+	tc.t = t
+	if cfg == nil {
+		cfg = new(testTransportConfig)
+		tc.ownCfg = true
+	}
+	tc.cfg = cfg
+	tc.pooled = true
+	tc.tr = NewTransport(cfg)
+	tc.cli, tc.srv = newFakeNet()
+	if err := tc.tr.AddConn("https", "dummy.tld", tc.cli); err != nil {
+		t.Fatalf("AddConn: %v", err.Route())
+	}
+	tc.tr.mu.Lock()
+	tc.cc = tc.tr.conns[0]
+	tc.tr.mu.Unlock()
+	tc.cc.hooks = tc
+	tc.fr = NewFramer(tc.srv, tc.srv)
+	tc.fr.SetMaxReadFrameSize(10 << 20)
+	tc.dec = hpack.NewDecoder(initialHeaderTableSize, nil)
+	tc.enc = hpack.NewEncoder(&tc.encbuf)
+	tc.readClientPreface()
+	return tc
+}
+
+// onStream is the hook of the ClientConn: it notes the stream of a request.
+func (tc *testClient) onStream(req *ClientRequest, id uint32) {
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	for _, rt := range tc.rts {
+		if &rt.req.ClientRequest == req {
+			atomic.StoreUint32(&rt.id, id)
+		}
+	}
+}
+
+// Close ends the test: the responses are closed, the connection and the transport
+// given back, and what the test made.
+func (tc *testClient) Close() {
+	if tc.closed {
+		return
+	}
+	tc.closed = true
+	tc.mu.Lock()
+	rts := tc.rts
+	tc.rts = nil
+	tc.mu.Unlock()
+	// The connection is closed first: a round trip that waits is ended by it.
+	tc.srv.Close()
+	_ = tc.cc.Close()
+	for _, rt := range rts {
+		rt.finish()
+	}
+	free(rts)
+	if tc.h.cc != nil {
+		tc.h.Free()
+	}
+	tc.tr.Free() // the connection frees cli
+	for _, b := range tc.bodies {
+		b.Free()
+	}
+	free(tc.bodies)
+	for _, b := range tc.strBodies {
+		free(b)
+	}
+	free(tc.strBodies)
+	tc.srv.Free()
+	tc.fr.Free()
+	tc.dec.Free()
+	tc.enc.Free()
+	tc.encbuf.Free()
+	if tc.ownCfg {
+		free(tc.cfg)
+	}
+	free(tc)
+}
+
+func (tc *testClient) readClientPreface() {
+	// Read the client's HTTP/2 preface, sent prior to any HTTP/2 frames.
+	buf := make([]byte, len(ClientPreface), context.temp)
+	_ = tc.srv.SetReadDeadline(time.Now().Add(readTimeout))
+	if _, err := io.ReadFull(tc.srv, buf); err != nil {
+		tc.t.Fatalf("reading preface: %v", err.Route())
+	}
+	if strings.FromBytes(buf, context.temp) != ClientPreface {
+		tc.t.Fatalf("client preface: %q, want %q", buf, ClientPreface)
+	}
+}
+
+// readFrame reads the next frame that the client wrote: nil when the connection is
+// closed or nothing comes in readTimeout. The frame is good until the next one is read.
+func (tc *testClient) readFrame() Frame {
+	return tc.readFrameWithin(readTimeout)
+}
+
+func (tc *testClient) readFrameWithin(d time.Duration) Frame {
+	_ = tc.srv.SetReadDeadline(time.Now().Add(d))
+	f, err := tc.fr.ReadFrame()
+	if err != nil {
+		switch err.Tag.Name {
+		case "EOF", "Timeout", "Closed", "UnexpectedEOF":
+			return nil
+		}
+		tc.t.Fatalf("ReadFrame: %v", err.Route())
+	}
+	return f
+}
+
+func (tc *testClient) wantFrameType(want FrameType) {
+	fr := tc.readFrame()
+	if fr == nil {
+		tc.t.Fatalf("got no frame, want frame %v", want.String(context.temp))
+	}
+	if got := fr.Header().Type; got != want {
+		tc.t.Fatalf("got frame %v, want %v", got.String(context.temp), want.String(context.temp))
+	}
+}
+
+func (tc *testClient) greet(settings ...Setting) {
+	tc.wantFrameType(FrameSettings)
+	tc.wantFrameType(FrameWindowUpdate)
+	tc.writeSettings(settings...)
+	tc.writeSettingsAck()
+	tc.wantFrameType(FrameSettings) // acknowledgement
+}
+
+// makeHeaderBlockFragment encodes headers in a form suitable for inclusion
+// in a HEADERS or CONTINUATION frame.
+//
+// It takes a list of alternating names and values. The bytes are good until the next call.
+func (tc *testClient) makeHeaderBlockFragment(s ...string) []byte {
+	if len(s)%2 != 0 {
+		tc.t.Fatalf("uneven list of header name/value pairs")
+	}
+	tc.encbuf.Reset()
+	for i := 0; i < len(s); i += 2 {
+		_ = tc.enc.WriteField(hpack.HeaderField{Name: s[i], Value: s[i+1]})
+	}
+	return tc.encbuf.Bytes()
+}
+
+// A clientWantHeader is what wantHeaders expects: the pairs are the header fields that must be
+// there, with the values that each name has (a name may be repeated).
+type clientWantHeader struct {
+	streamID  uint32
+	endStream bool
+	header    [][2]string
+}
+
+func (tc *testClient) wantHeaders(want clientWantHeader) {
+	got := tc.readHeaders(want.streamID, want.endStream)
+	for _, w := range want.header {
+		var vs [dynamic]string
+		for _, g := range got {
+			if g[0] == w[0] {
+				vs = append(vs, g[1])
+			}
+		}
+		// The values that the test wants for the name, in order.
+		var ws [dynamic]string
+		for _, w2 := range want.header {
+			if w2[0] == w[0] {
+				ws = append(ws, w2[1])
+			}
+		}
+		ok := len(vs) == len(ws)
+		if ok {
+			for i := range vs {
+				if vs[i] != ws[i] {
+					ok = false
+				}
+			}
+		}
+		if !ok {
+			tc.t.Fatalf("got header %q = %q; want %q", w[0], vs[:], ws[:])
+		}
+		free(vs)
+		free(ws)
+	}
+}
+
+// readHeaders reads a HEADERS frame of the stream (and its CONTINUATION frames), checks
+// the stream and the flag, and returns the fields, which are in context.temp.
+func (tc *testClient) readHeaders(streamID uint32, endStream bool) [][2]string {
+	f := tc.readFrame()
+	hf, ok := f.(*HeadersFrame)
+	if !ok {
+		tc.t.Fatalf("got frame %v, want HEADERS", f)
+	}
+	if got := hf.StreamID; got != streamID {
+		tc.t.Fatalf("got stream ID %v, want %v", got, streamID)
+	}
+	if got := hf.StreamEnded(); got != endStream {
+		tc.t.Fatalf("got stream ended %v, want %v", got, endStream)
+	}
+	fields := make([dynamic][2]string, 0, 16, context.temp)
+	tc.dec.SetEmitFunc(func(hf hpack.HeaderField) {
+		fields = append(fields, [2]string{strings.Clone(hf.Name, context.temp), strings.Clone(hf.Value, context.temp)})
+	})
+	_, werr := tc.dec.Write(hf.HeaderBlockFragment())
+	if werr != nil {
+		tc.t.Fatalf("decoding HEADERS frame: %v", werr.Route())
+	}
+	headersEnded := hf.HeadersEnded()
+	for !headersEnded {
+		f2 := tc.readFrame()
+		cf, ok := f2.(*ContinuationFrame)
+		if !ok {
+			tc.t.Fatalf("got frame %v, want CONTINUATION", f2)
+		}
+		if _, err := tc.dec.Write(cf.HeaderBlockFragment()); err != nil {
+			tc.t.Fatalf("decoding CONTINUATION frame: %v", err.Route())
+		}
+		headersEnded = cf.HeadersEnded()
+	}
+	if err := tc.dec.Close(); err != nil {
+		tc.t.Fatalf("hpack decoding error: %v", err.Route())
+	}
+	tc.dec.SetEmitFunc(nil)
+	return fields[:]
+}
+
+type clientWantData struct {
+	streamID  uint32
+	endStream bool
+	size      int
+	data      []byte
+	multiple  bool // data may be spread across multiple DATA frames
+}
+
+func (tc *testClient) wantData(want clientWantData) {
+	gotSize := 0
+	gotEndStream := false
+	if want.data != nil {
+		want.size = len(want.data)
+	}
+	gotData := make([dynamic]byte, 0, 64, context.temp)
+	for {
+		fr := tc.readFrame()
+		if fr == nil {
+			break
+		}
+		data, ok := fr.(*DataFrame)
+		if !ok {
+			tc.t.Fatalf("got frame %v, want DataFrame", fr)
+		}
+		if want.data != nil {
+			gotData = append(gotData, data.Data()...)
+		}
+		gotSize += len(data.Data())
+		if data.StreamEnded() {
+			gotEndStream = true
+			break
+		}
+		if !want.endStream && gotSize >= want.size {
+			break
+		}
+		if !want.multiple {
+			break
+		}
+	}
+	if gotSize != want.size {
+		tc.t.Fatalf("got %v bytes of DATA frames, want %v", gotSize, want.size)
+	}
+	if gotEndStream != want.endStream {
+		tc.t.Fatalf("after %v bytes of DATA frames, got END_STREAM=%v; want %v", gotSize, gotEndStream, want.endStream)
+	}
+	if want.data != nil && !bytes.Equal(gotData[:], want.data) {
+		tc.t.Fatalf("got data %q, want %q", gotData[:], want.data)
+	}
+}
+
+func (tc *testClient) wantRSTStream(streamID uint32, code ErrCode) {
+	f := tc.readFrame()
+	fr, ok := f.(*RSTStreamFrame)
+	if !ok {
+		tc.t.Fatalf("got frame %v, want RST_STREAM", f)
+	}
+	if fr.StreamID != streamID || fr.ErrCode != code {
+		tc.t.Fatalf("got %v, want RST_STREAM StreamID=%v, code=%v", summarizeFrame(fr, context.temp), streamID, code.String(context.temp))
+	}
+}
+
+func (tc *testClient) wantSettings(want map[SettingID]uint32) {
+	f := tc.readFrame()
+	fr, ok := f.(*SettingsFrame)
+	if !ok {
+		tc.t.Fatalf("got frame %v, want SETTINGS", f)
+	}
+	if fr.Header().Flags.Has(FlagSettingsAck) {
+		tc.t.Errorf("got SETTINGS frame with ACK set, want no ACK")
+	}
+	for wantID, wantVal := range want {
+		gotVal, ok := fr.Value(wantID)
+		if !ok {
+			tc.t.Errorf("SETTINGS: %v is not set, want %v", wantID, wantVal)
+		} else if gotVal != wantVal {
+			tc.t.Errorf("SETTINGS: %v is %v, want %v", wantID, gotVal, wantVal)
+		}
+	}
+	if tc.t.Failed() {
+		tc.t.Fatalf("%v", summarizeFrame(fr, context.temp))
+	}
+}
+
+func (tc *testClient) wantSettingsAck() {
+	f := tc.readFrame()
+	fr, ok := f.(*SettingsFrame)
+	if !ok {
+		tc.t.Fatalf("got frame %v, want SETTINGS", f)
+	}
+	if !fr.Header().Flags.Has(FlagSettingsAck) {
+		tc.t.Fatal("Settings Frame didn't have ACK set")
+	}
+}
+
+func (tc *testClient) wantGoAway(maxStreamID uint32, code ErrCode) {
+	f := tc.readFrame()
+	fr, ok := f.(*GoAwayFrame)
+	if !ok {
+		tc.t.Fatalf("got frame %v, want GOAWAY", f)
+	}
+	if fr.LastStreamID != maxStreamID || fr.ErrCode != code {
+		tc.t.Fatalf("got %v, want GOAWAY LastStreamID=%v, code=%v", summarizeFrame(fr, context.temp), maxStreamID, code.String(context.temp))
+	}
+}
+
+func (tc *testClient) wantWindowUpdate(streamID, incr uint32) {
+	f := tc.readFrame()
+	wu, ok := f.(*WindowUpdateFrame)
+	if !ok {
+		tc.t.Fatalf("got frame %v, want WINDOW_UPDATE", f)
+	}
+	if wu.FrameHeader.StreamID != streamID {
+		tc.t.Fatalf("WindowUpdate StreamID = %d; want %d", wu.FrameHeader.StreamID, streamID)
+	}
+	if wu.Increment != incr {
+		tc.t.Fatalf("WindowUpdate increment = %d; want %d", wu.Increment, incr)
+	}
+}
+
+// wantClosed waits until the client has closed the connection; any frame that comes first is an error.
+func (tc *testClient) wantClosed() {
+	_ = tc.srv.SetReadDeadline(time.Now().Add(readTimeout))
+	f, err := tc.fr.ReadFrame()
+	if err == nil {
+		tc.t.Fatalf("got unexpected frame (want closed connection): %v", f)
+	}
+	if err.Tag.Name == "Timeout" {
+		tc.t.Fatalf("connection is not closed; want it to be")
+	}
+}
+
+// wantNoFrame checks that nothing arrives from the client: a frame that is already on its
+// way is written before the answer to a PING (Go's synctest.Wait and a read that finds nothing).
+func (tc *testClient) wantNoFrame() {
+	tc.wantIdle()
+}
+
+// wantIdle checks that the client writes nothing more: a PING goes to it, and when
+// the ACK comes back, no other frame came before it. (Go's synctest.Wait makes the fake
+// network idle; here everything that the client wrote before it answered the PING is
+// on the connection when the ACK is.)
+func (tc *testClient) wantIdle() {
+	var data [8]byte
+	tc.mu.Lock()
+	tc.nextPing++
+	n := tc.nextPing
+	tc.mu.Unlock()
+	for i := range data {
+		data[i] = byte(n >> (8 * i))
+	}
+	data[7] = 0xee
+	tc.writePing(false, data)
+	f := tc.readFrame()
+	pf, ok := f.(*PingFrame)
+	if !ok || !pf.IsAck() || pf.Data != data {
+		tc.t.Fatalf("got unexpected frame (want idle connection): %v", f)
+	}
+}
+
+func (tc *testClient) writeSettings(settings ...Setting) {
+	if err := tc.fr.WriteSettings(settings...); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+func (tc *testClient) writeSettingsAck() {
+	if err := tc.fr.WriteSettingsAck(); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+func (tc *testClient) writeData(streamID uint32, endStream bool, data []byte) {
+	if err := tc.fr.WriteData(streamID, endStream, data); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+func (tc *testClient) writeDataPadded(streamID uint32, endStream bool, data, pad []byte) {
+	if err := tc.fr.WriteDataPadded(streamID, endStream, data, pad); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+func (tc *testClient) writeHeaders(p HeadersFrameParam) {
+	if err := tc.fr.WriteHeaders(p); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+// writeResponse writes the headers of a response: ":status" and the other pairs.
+func (tc *testClient) writeResponse(streamID uint32, endStream bool, pairs ...string) {
+	tc.writeHeaders(HeadersFrameParam{
+		StreamID:      streamID,
+		EndHeaders:    true,
+		EndStream:     endStream,
+		BlockFragment: tc.makeHeaderBlockFragment(pairs...),
+	})
+}
+
+func (tc *testClient) writeContinuation(streamID uint32, endHeaders bool, headerBlockFragment []byte) {
+	if err := tc.fr.WriteContinuation(streamID, endHeaders, headerBlockFragment); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+func (tc *testClient) writeRSTStream(streamID uint32, code ErrCode) {
+	if err := tc.fr.WriteRSTStream(streamID, code); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+func (tc *testClient) writePing(ack bool, data [8]byte) {
+	if err := tc.fr.WritePing(ack, data); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+func (tc *testClient) writeGoAway(maxStreamID uint32, code ErrCode, debugData []byte) {
+	if err := tc.fr.WriteGoAway(maxStreamID, code, debugData); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+func (tc *testClient) writeWindowUpdate(streamID, incr uint32) {
+	if err := tc.fr.WriteWindowUpdate(streamID, incr); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+// writeRaw writes bytes to the client as they are.
+func (tc *testClient) writeRaw(p []byte) {
+	if _, err := tc.srv.Write(p); err != nil {
+		tc.t.Fatalf("%v", err.Route())
+	}
+}
+
+// inflowWindow returns the amount of inbound flow control available for a stream,
+// or for the connection if streamID is 0.
+func (tc *testClient) inflowWindow(streamID uint32) int32 {
+	cc := tc.cc
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	if streamID == 0 {
+		return cc.inflow.avail + cc.inflow.unsent
+	}
+	cs := cc.streams[streamID]
+	if cs == nil {
+		tc.t.Errorf("no stream %v", streamID)
+		return 0
+	}
+	return cs.inflow.avail + cs.inflow.unsent
+}
+
+// A testRoundTrip manages a RoundTrip in progress.
+type testRoundTrip struct {
+	t       *testing.T
+	tc      *testClient
+	req     *testReq
+	donec   *sync.Chan[struct{}] // closed when RoundTrip has returned
+	th      *thread.Thread
+	resp    *ClientResponse
+	respErr error
+	id      uint32 // atomic
+	src     *cancel.Source
+	body    io.ReadCloser // the request body, which the test frees when it is closed
+	done    uint32        // atomic
+}
+
+// run is the thread of the round trip.
+func (rt *testRoundTrip) run() {
+	var resp *ClientResponse
+	var err error
+	if rt.tc.pooled {
+		resp, err = rt.tc.tr.RoundTripOpt(&rt.req.ClientRequest, RoundTripOpt{})
+	} else {
+		resp, err = rt.tc.cc.RoundTrip(&rt.req.ClientRequest)
+	}
+	rt.resp = resp
+	rt.respErr = err
+	atomic.StoreUint32(&rt.done, 1)
+	rt.donec.Close()
+}
+
+// roundTrip starts a RoundTrip call.
+//
+// (Note that the RoundTrip won't complete until response headers are received,
+// the request times out, or some other terminal condition is reached.)
+func (tc *testClient) roundTrip(req *testReq) *testRoundTrip {
+	rt := new(testRoundTrip)
+	rt.t = tc.t
+	rt.tc = tc
+	rt.req = req
+	rt.donec = sync.NewChan[struct{}](0)
+	rt.src = cancel.New()
+	req.Cancel = rt.src.Token()
+	tc.mu.Lock()
+	tc.rts = append(tc.rts, rt)
+	tc.mu.Unlock()
+	th, err := thread.Start(func() cant {
+		rt.run()
+	})
+	if err != nil {
+		tc.t.Fatalf("thread: %v", err.Route())
+	}
+	rt.th = th
+	return rt
+}
+
+// request makes a request and starts its round trip.
+func (tc *testClient) request(method, rawurl string, body io.ReadCloser) *testRoundTrip {
+	return tc.roundTrip(newTestReq(tc.t, method, rawurl, body))
+}
+
+// streamID returns the HTTP/2 stream ID of the request, when it has one: the header phase
+// is over then.
+func (rt *testRoundTrip) streamID() uint32 {
+	deadline := time.Now().Add(readTimeout)
+	for time.Now().Before(deadline) {
+		if id := atomic.LoadUint32(&rt.id); id != 0 {
+			return id
+		}
+		time.Sleep(time.Millisecond)
+	}
+	rt.t.Fatalf("stream ID unknown")
+	return 0
+}
+
+// done reports whether RoundTrip has returned.
+func (rt *testRoundTrip) isDone() bool {
+	return atomic.LoadUint32(&rt.done) != 0
+}
+
+// waitDone waits until RoundTrip has returned, or fails the test.
+func (rt *testRoundTrip) waitDone() {
+	var gone struct{}
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return rt.isDone() }) {
+		rt.t.Fatalf("RoundTrip is not done; want it to be")
+	}
+	_ = gone
+}
+
+// wantNotDone checks that RoundTrip has not returned (after the connection has had time
+// to work: a PING round trip).
+func (rt *testRoundTrip) wantNotDone() {
+	rt.tc.wantIdle()
+	if rt.isDone() {
+		rt.t.Fatalf("RoundTrip is done; want it not to be")
+	}
+}
+
+// response returns the response of a successful RoundTrip.
+// If the RoundTrip unexpectedly failed, it calls t.Fatal.
+func (rt *testRoundTrip) response() *ClientResponse {
+	rt.waitDone()
+	if rt.respErr != nil {
+		rt.t.Fatalf("RoundTrip returned unexpected error: %v", rt.respErr.Route())
+	}
+	if rt.resp == nil {
+		rt.t.Fatalf("RoundTrip returned nil *Response and nil error")
+	}
+	return rt.resp
+}
+
+// err returns the (possibly nil) error result of RoundTrip: it lives as long as rt.
+func (rt *testRoundTrip) err() error {
+	rt.waitDone()
+	return rt.respErr
+}
+
+// wantStatus indicates the expected response StatusCode.
+func (rt *testRoundTrip) wantStatus(want int) {
+	if got := rt.response().StatusCode; got != want {
+		rt.t.Fatalf("got response status %v, want %v", got, want)
+	}
+}
+
+// readAll reads from r until the end, into context.temp.
+func readAllBody(r io.Reader) []byte cant {
+	out := make([dynamic]byte, 0, 512, context.temp)
+	buf := make([]byte, 4096, context.temp)
+	for {
+		n, err := r.Read(buf)
+		if err != nil {
+			if err.Tag.Name == "EOF" {
+				free(err)
+				return out[:]
+			}
+			fail err
+		}
+		out = append(out, buf[:n]...)
+	}
+}
+
+// readBody reads the contents of the response body.
+func (rt *testRoundTrip) readBody() []byte cant {
+	return try readAllBody(rt.response().Body)
+}
+
+// wantBody indicates the expected response body.
+// (Note that this consumes the body.)
+func (rt *testRoundTrip) wantBody(want []byte) {
+	got, err := readAllBody(rt.response().Body)
+	if err != nil {
+		rt.t.Fatalf("unexpected error reading response body: %v", err.Route())
+	}
+	if !bytes.Equal(got, want) {
+		rt.t.Fatalf("unexpected response body:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
+// wantHeaders indicates the expected response headers: the pairs are name and value, and
+// a name that has several values is repeated.
+func (rt *testRoundTrip) wantHeaders(want [][2]string) {
+	res := rt.response()
+	checkHeader(rt.t, "header", res.Header, want)
+}
+
+// wantTrailers indicates the expected response trailers.
+func (rt *testRoundTrip) wantTrailers(want [][2]string) {
+	rt.response()
+	checkHeader(rt.t, "trailer", rt.req.trailers, want)
+}
+
+// checkHeader checks that h has exactly the fields in want.
+func checkHeader(t *testing.T, what string, h Header, want [][2]string) {
+	n := 0
+	for _, vv := range h {
+		n += len(vv)
+	}
+	if n != len(want) {
+		t.Fatalf("unexpected response %vs:\ngot:  %v\nwant: %v", what, h, want)
+	}
+	for _, w := range want {
+		found := false
+		for _, v := range h[w[0]] {
+			if v == w[1] {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("unexpected response %vs:\ngot:  %v\nwant: %v", what, h, want)
+		}
+	}
+}
+
+// cancel cancels the token of the request.
+func (rt *testRoundTrip) cancel() {
+	rt.src.Cancel()
+}
+
+// finish waits for the round trip and gives back what belongs to it: the response (its
+// body is closed), the request, the token.
+func (rt *testRoundTrip) finish() {
+	// A round trip that is not done is ended by the closing of the connection.
+	var gone struct{}
+	rt.donec.Recv()
+	_ = gone
+	_ = rt.th.Join()
+	if rt.resp != nil {
+		_ = rt.resp.Body.Close()
+		rt.resp.Free()
+	}
+	free(rt.respErr)
+	rt.src.Free()
+	rt.donec.Free()
+	rt.req.Free()
+	free(rt)
+}
+
+var _ = fmt.Sprintf
+var _ = net.Pipe
+var _ = tls.VersionTLS12
+
+// A headerMode says how a test writes a header block: not at all, in one frame, or
+// broken into a CONTINUATION frame on purpose (Go's headerType).
+type headerMode int
+
+const (
+	noHeader headerMode = iota // omitted
+	oneHeader
+	splitHeader // broken into continuation on purpose
+)
+
+func (tc *testClient) writeHeadersMode(mode headerMode, p HeadersFrameParam) {
+	switch mode {
+	case noHeader:
+	case oneHeader:
+		tc.writeHeaders(p)
+	case splitHeader:
+		if len(p.BlockFragment) < 2 {
+			panic("too small")
+		}
+		contData := p.BlockFragment[1:]
+		contEnd := p.EndHeaders
+		p.BlockFragment = p.BlockFragment[:1]
+		p.EndHeaders = false
+		tc.writeHeaders(p)
+		tc.writeContinuation(p.StreamID, contEnd, contData)
+	default:
+		panic("bogus mode")
+	}
+}
+
+// closeWrite causes the net.Conn used by the ClientConn to return an error from Read calls
+// (the test closes its end).
+func (tc *testClient) closeWrite() {
+	tc.srv.Close()
+}
+
+// closeWriteWithError causes the net.Conn used by the ClientConn to fail its Write calls
+// and to end its Read calls.
+func (tc *testClient) closeWriteWithError() {
+	tc.cli.breakConn()
+}
+
+// routeOf returns the route of err, or "<nil>".
+func routeOf(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	return fmt.SprintfIn(context.temp, "%v", err.Route())
+}

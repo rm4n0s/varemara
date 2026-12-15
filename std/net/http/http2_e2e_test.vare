@@ -1,0 +1,743 @@
+// A client against a server in the same program, over TCP on the loopback address with
+// TLS and HTTP/2: many requests at once, bodies of every size checked byte for byte,
+// streaming with Flush, trailers, cancelation, a server that ends, a connection that
+// is reused, and memory that does not grow. The file is not Go's.
+
+package http
+
+import (
+	"bytes"
+	"cancel"
+	"crypto/tls"
+	"fmt"
+	"io"
+	"mem"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"thread"
+	"time"
+)
+
+// routeText is the route of an error, in context.temp.
+func routeText(err error) string { return fmt.SprintfIn(context.temp, "%s", err.Route()) }
+
+// fillBody writes the bytes of the body with the seed into b.
+func fillBody(b []byte, seed int) {
+	for i := range b {
+		b[i] = byte(seed*31 + i*7 + i>>8)
+	}
+}
+
+// A problems is what the threads of a test found wrong: the first of it, and how many.
+type problems struct {
+	mu    sync.Mutex
+	n     int
+	first string
+}
+
+func (p *problems) add(text string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.n == 0 {
+		p.first = strings.Clone(text, mem.Heap())
+	}
+	p.n++
+}
+
+func (p *problems) check(t *testing.T) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.n != 0 {
+		t.Errorf("%d problems, the first: %s", p.n, p.first)
+	}
+	strings.Free(p.first, mem.Heap())
+}
+
+// countingServer is a server of HTTP/2 whose connections are counted.
+type countingServer struct {
+	*clientServer
+	conns uint32 // atomic: the connections that were made (StateNew)
+	hook  func(c net.Conn, state ConnState)
+}
+
+func newCounting(t *testing.T, mode testMode, h Handler, configure func(cs *clientServer)) *countingServer {
+	c := new(countingServer)
+	c.clientServer = prepareServerMode(t, mode, h)
+	count := &c.conns
+	// The server calls the function from other threads: a clone, which Free gives back.
+	c.hook = clone(func(conn net.Conn, state ConnState) {
+		if state == StateNew {
+			atomic.AddUint32(count, 1)
+		}
+	})
+	c.srv.ConnState = c.hook
+	if configure != nil {
+		configure(c.clientServer)
+	}
+	c.startMode()
+	return c
+}
+
+func (c *countingServer) Free() {
+	cs := c.clientServer
+	cs.Free()
+	free(c.hook)
+	free(c)
+}
+
+func (c *countingServer) connections() int { return int(atomic.LoadUint32(&c.conns)) }
+
+// Many threads ask at once, with and without a body of every size from 0 to 200 KB,
+// and every byte of every body is checked.
+func TestH2ParallelRequests(t *testing.T) {
+	const workers, perWorker = 8, 50
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		switch r.URL.Path {
+		case "/echo":
+			_, _ = io.Copy(w, r.Body)
+		case "/gen":
+			q := r.URL.Query()
+			n, _ := strconv.Atoi(q.Get("n"))
+			seed, _ := strconv.Atoi(q.Get("seed"))
+			q.Free()
+			b := make([]byte, n)
+			fillBody(b, seed)
+			_, _ = w.Write(b)
+			free(b)
+		}
+	}))
+	defer cs.Free()
+	var bad problems
+	var wg sync.WaitGroup
+	for k := range workers {
+		worker := k
+		wg.Go(func() {
+			for i := range perWorker {
+				n := (i*7919 + worker*104729 + i*i*31) % 200001
+				seed := worker*1000 + i
+				want := make([]byte, n)
+				fillBody(want, seed)
+				var res *Response
+				var err error
+				var sent *Request // freed after the response: defer ends with the block of the if
+				if i%2 == 0 {
+					reader := bytes.NewReader(want)
+					req, e := NewRequest("POST", strings.Concat(context.temp, cs.url, "/echo"), &reader)
+					if e != nil {
+						bad.add(routeText(e))
+						free(want)
+						continue
+					}
+					res, err = cs.c.Do(req)
+					sent = req
+				} else {
+					res, err = cs.c.Get(strings.Concat(context.temp, cs.url, "/gen?n=", strconv.Itoa(n, context.temp), "&seed=", strconv.Itoa(seed, context.temp)))
+				}
+				if err != nil {
+					bad.add(strings.Concat(context.temp, "request: ", routeText(err)))
+					free(err)
+					free(want)
+					if sent != nil {
+						sent.Free()
+					}
+					continue
+				}
+				got, err := io.ReadAll(res.Body)
+				if err != nil {
+					bad.add(strings.Concat(context.temp, "body: ", routeText(err)))
+					free(err)
+				} else if res.Proto != "HTTP/2.0" || !bytes.Equal(got, want) {
+					bad.add(strings.Concat(context.temp, "worker ", strconv.Itoa(worker, context.temp), " request ", strconv.Itoa(i, context.temp), ": the body of ", strconv.Itoa(n, context.temp), " bytes differs, or the protocol: ", res.Proto))
+				}
+				free(got)
+				res.Free()
+				if sent != nil {
+					sent.Free()
+				}
+				free(want)
+				freeAll(context.temp)
+			}
+		})
+	}
+	wg.Wait()
+	bad.check(t)
+}
+
+// The first part of a response comes while the handler is still at work.
+func TestH2StreamingWithFlush(t *testing.T) {
+	proceed := sync.NewChan[bool](1)
+	defer proceed.Free()
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "first,")
+		w.(Flusher).Flush()
+		_, _ = proceed.Recv() // until the client has the first part
+		_, _ = io.WriteString(w, "second")
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	var first [6]byte
+	if _, err := io.ReadFull(res.Body, first[:]); err != nil || strings.FromBytes(first[:], context.temp) != "first," {
+		t.Errorf("the first part is %q, %v", first[:], err)
+	}
+	proceed.Send(true)
+	rest, err := io.ReadAll(res.Body, context.temp)
+	if err != nil || strings.FromBytes(rest, context.temp) != "second" {
+		t.Errorf("the rest is %q, %v", rest, err)
+	}
+}
+
+// Trailers go both ways: the ones that the request declares, and the ones of the
+// response, declared and not.
+func TestH2Trailers(t *testing.T) {
+	var seen sync.Mutex
+	got := ""
+	gotp := &got
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Trailer", "X-Declared")
+		body, _ := io.ReadAll(r.Body, context.temp)
+		seen.Lock()
+		*gotp = strings.Concat(mem.Heap(), strings.FromBytes(body, context.temp), "|", r.Trailer.Get("X-Request-Trailer"))
+		seen.Unlock()
+		_, _ = io.WriteString(w, "response")
+		w.Header().Set("X-Declared", "one")
+		w.Header().Set(TrailerPrefix+"X-Undeclared", "two")
+	}))
+	defer cs.Free()
+	body := strings.NewReader("request")
+	req := newTestRequest(t, "POST", cs.url, &body)
+	defer req.Free()
+	req.Trailer = Header{}
+	req.Trailer.Set("X-Request-Trailer", "sent last")
+	defer req.Trailer.Free()
+	req.ContentLength = -1
+	res, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	b, err := io.ReadAll(res.Body, context.temp)
+	if err != nil || strings.FromBytes(b, context.temp) != "response" {
+		t.Errorf("the body is %q, %v", b, err)
+	}
+	if res.Trailer.Get("X-Declared") != "one" || res.Trailer.Get("X-Undeclared") != "two" {
+		t.Errorf("the trailers of the response: %v", res.Trailer)
+	}
+	seen.Lock()
+	defer seen.Unlock()
+	if got != "request|sent last" {
+		t.Errorf("the server saw %q", got)
+	}
+	strings.Free(got, mem.Heap())
+}
+
+// A request with Expect: 100-continue is answered when the handler reads the body.
+func TestH2Expect100Continue(t *testing.T) {
+	cs := prepareServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/refuse" {
+			w.WriteHeader(StatusExpectationFailed)
+			return
+		}
+		b, _ := io.ReadAll(r.Body, context.temp)
+		_, _ = fmt.Fprintf(w, "read %d bytes", len(b))
+	}))
+	cs.tr.ExpectContinueTimeout = 30 * time.Second // the answer comes before
+	cs.startMode()
+	defer cs.Free()
+	for _, tt := range []struct {
+		path   string
+		status int
+		body   string
+	}{{"/ok", 200, "read 7 bytes"}, {"/refuse", 417, ""}} {
+		body := strings.NewReader("seven b")
+		req := newTestRequest(t, "POST", strings.Concat(context.temp, cs.url, tt.path), &body)
+		req.Header.Set("Expect", "100-continue")
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.path, err)
+		}
+		if res.StatusCode != tt.status {
+			t.Errorf("%s: status %d, want %d", tt.path, res.StatusCode, tt.status)
+		}
+		if got := text(t, res); got != tt.body {
+			t.Errorf("%s: body %q, want %q", tt.path, got, tt.body)
+		}
+		req.Free()
+	}
+}
+
+// A request that its token cancels ends, and the connection serves the next one.
+func TestH2CancelByToken(t *testing.T) {
+	release := sync.NewChan[bool](1)
+	defer release.Free()
+	started := sync.NewChan[bool](1)
+	defer started.Free()
+	cs := newCounting(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/hang" {
+			started.Send(true)
+			_, _ = release.Recv()
+		}
+		_, _ = io.WriteString(w, "done")
+	}), nil)
+	defer cs.Free()
+	src := cancel.New()
+	defer src.Free()
+	th, err := thread.Start(func() cant {
+		_, _ = started.Recv() // the handler has the request: the connection is made
+		src.Cancel()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	context.cancel = src.Token()
+	res, err := cs.c.Get(strings.Concat(context.temp, cs.url, "/hang"))
+	context.cancel = nil
+	if err == nil {
+		res.Free()
+		t.Fatal("the request was not cancelled")
+	}
+	if !isCancelled(err) {
+		t.Errorf("the error is %v", err.Route())
+	}
+	free(err)
+	_ = th.Join()
+	release.Send(true)
+	res, err = cs.c.Get(strings.Concat(context.temp, cs.url, "/ok"))
+	if err != nil {
+		t.Fatalf("the next request: %v", routeText(err))
+	}
+	if got := text(t, res); got != "done" {
+		t.Errorf("the next request got %q", got)
+	}
+	if n := cs.connections(); n != 1 {
+		t.Errorf("%d connections, want 1: the cancelled request left the connection usable", n)
+	}
+}
+
+// CloseIdleConnections closes the connection of HTTP/2: the next request makes another.
+func TestH2CloseIdleConnections(t *testing.T) {
+	cs := newCounting(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) { _, _ = io.WriteString(w, "x") }), nil)
+	defer cs.Free()
+	_ = cs.get("/")
+	_ = cs.get("/")
+	if n := cs.connections(); n != 1 {
+		t.Fatalf("%d connections after two requests, want 1", n)
+	}
+	cs.tr.CloseIdleConnections()
+	_ = cs.get("/")
+	if n := cs.connections(); n != 2 {
+		t.Errorf("%d connections after CloseIdleConnections, want 2", n)
+	}
+}
+
+// A body that is not read to its end is cut off with a reset of the stream, and the
+// connection stays.
+func TestH2BodyNotReadToEnd(t *testing.T) {
+	cs := newCounting(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		piece := strings.Repeat("a", 32<<10, context.temp)
+		for range 64 { // 2 MB
+			if _, err := io.WriteString(w, piece); err != nil {
+				free(err)
+				return
+			}
+		}
+	}), nil)
+	defer cs.Free()
+	for range 5 {
+		res, err := cs.c.Get(cs.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ten [10]byte
+		if _, err := io.ReadFull(res.Body, ten[:]); err != nil {
+			t.Fatal(err)
+		}
+		res.Free() // closes the body
+	}
+	if n := cs.connections(); n != 1 {
+		t.Errorf("%d connections, want 1", n)
+	}
+}
+
+// With a limit of streams the requests wait for each other, and none is lost.
+func TestH2ConcurrentStreamsLimit(t *testing.T) {
+	var running, most int32
+	r, m := &running, &most
+	// The limit is a field of the server: set before it starts.
+	cs := prepareServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, req *Request) {
+		n := atomic.AddInt32(r, 1)
+		for {
+			old := atomic.LoadInt32(m)
+			if n <= old || atomic.CompareAndSwapInt32(m, old, n) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		atomic.AddInt32(r, -1)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	cs.srv.HTTP2 = &HTTP2Config{MaxConcurrentStreams: 2}
+	cs.tr.HTTP2 = &HTTP2Config{StrictMaxConcurrentRequests: true}
+	cs.startMode()
+	defer cs.Free()
+	var bad problems
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Go(func() {
+			if got := cs.get("/"); got != "ok" {
+				bad.add(got)
+			}
+		})
+	}
+	wg.Wait()
+	bad.check(t)
+	if got := atomic.LoadInt32(m); got > 2 || got < 1 {
+		t.Errorf("%d handlers at the same time, want at most 2", got)
+	}
+}
+
+// The server that is closed while a body is on its way ends the body with an error,
+// not with the end of it.
+func TestH2ServerClosesInTheMiddleOfBody(t *testing.T) {
+	started := sync.NewChan[bool](1)
+	defer started.Free()
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, strings.Repeat("x", 64<<10, context.temp))
+		w.(Flusher).Flush()
+		started.Send(true)
+		for { // until the connection goes
+			if _, err := io.WriteString(w, strings.Repeat("y", 4<<10, context.temp)); err != nil {
+				free(err)
+				return
+			}
+			w.(Flusher).Flush()
+			time.Sleep(time.Millisecond)
+		}
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	_, _ = started.Recv()
+	_ = cs.srv.Close()
+	_, err = io.Copy(io.Discard, res.Body)
+	if err == nil {
+		t.Error("the body ended well")
+	} else {
+		free(err)
+	}
+}
+
+// Shutdown waits for the streams that are open, which end well, and the client is told
+// to go elsewhere.
+func TestH2ShutdownWithOpenStreams(t *testing.T) {
+	inHandler := sync.NewChan[bool](1)
+	release := sync.NewChan[bool](1)
+	defer inHandler.Free()
+	defer release.Free()
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		inHandler.Send(true)
+		_, _ = release.Recv()
+		_, _ = io.WriteString(w, "finished")
+	}))
+	defer cs.Free()
+	done := uint32(0)
+	d := &done
+	var wg sync.WaitGroup
+	var body string
+	bp := &body
+	wg.Go(func() {
+		res, err := cs.c.Get(cs.url)
+		if err != nil {
+			*bp = routeText(err)
+			return
+		}
+		b, _ := io.ReadAll(res.Body, mem.Heap())
+		*bp = strings.FromBytes(b, mem.Heap())
+		free(b, mem.Heap())
+		res.Free()
+	})
+	_, _ = inHandler.Recv()
+	var shutdownErr error
+	sp := &shutdownErr
+	var swg sync.WaitGroup
+	swg.Go(func() {
+		*sp = cs.srv.Shutdown()
+		atomic.StoreUint32(d, 1)
+	})
+	time.Sleep(100 * time.Millisecond)
+	if atomic.LoadUint32(&done) != 0 {
+		t.Error("Shutdown returned with a stream open")
+	}
+	release.Send(true)
+	wg.Wait()
+	swg.Wait()
+	if body != "finished" {
+		t.Errorf("the response of the stream that was open: %q", body)
+	}
+	if shutdownErr != nil {
+		t.Errorf("Shutdown: %v", shutdownErr)
+	}
+	strings.Free(body, mem.Heap())
+}
+
+// 2000 requests one after the other on one connection: what the server and the client
+// hold does not grow.
+func TestH2SequentialRequestsDoNotGrow(t *testing.T) {
+	serverMem := mem.NewTracking()
+	clientMem := mem.NewTracking()
+	serverMem.Guard()
+	clientMem.Guard()
+	defer serverMem.Destroy()
+	defer clientMem.Destroy()
+	cs := prepareServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("X-Seen", r.Header.Get("X-Count"))
+		_, _ = io.WriteString(w, "response body")
+	}))
+	cs.srv.Memory = serverMem
+	cs.tr.Memory = clientMem
+	cs.startMode()
+	url := strings.Clone(cs.url, mem.Heap())
+	defer strings.Free(url, mem.Heap())
+	do := func(n int) {
+		for i := range n {
+			req := newTestRequest(t, "GET", url, nil)
+			req.Header.Set("X-Count", strconv.Itoa(i, context.temp))
+			res, err := cs.c.Do(req)
+			if err != nil {
+				t.Fatalf("request %d: %v", i, err)
+			}
+			if got := text(t, res); got != "response body" {
+				t.Fatalf("request %d: %q", i, got)
+			}
+			req.Free()
+			freeAll(context.temp)
+		}
+	}
+	do(800) // the tables and buffers of the connection fill up in the first ones
+	// What is in use at a moment includes what a thread has in hand; the least of a
+	// few moments is what is kept.
+	least := func() (server, client uintptr) {
+		server, client = serverMem.Bytes(), clientMem.Bytes()
+		for range 5 {
+			do(10)
+			if b := serverMem.Bytes(); b < server {
+				server = b
+			}
+			if b := clientMem.Bytes(); b < client {
+				client = b
+			}
+		}
+		return server, client
+	}
+	serverBefore, clientBefore := least()
+	do(1100)
+	serverAfter, clientAfter := least()
+	if serverAfter > serverBefore+16384 || clientAfter > clientBefore+16384 {
+		t.Errorf("after 800 requests the server holds %d bytes and the client %d; after 2000, %d and %d", serverBefore, clientBefore, serverAfter, clientAfter)
+	}
+	cs.Free()
+	if serverMem.Live() != 0 || clientMem.Live() != 0 {
+		t.Errorf("blocks left: %d of the server, %d of the client", serverMem.Live(), clientMem.Live())
+	}
+}
+
+// MaxConnsPerHost does not limit what one connection of HTTP/2 can take.
+func TestH2MaxConnsPerHost(t *testing.T) {
+	cs := newCounting(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		time.Sleep(10 * time.Millisecond)
+		_, _ = io.WriteString(w, "ok")
+	}), func(cs *clientServer) { cs.tr.MaxConnsPerHost = 1 })
+	defer cs.Free()
+	var bad problems
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if got := cs.get("/"); got != "ok" {
+				bad.add(got)
+			}
+		})
+	}
+	wg.Wait()
+	bad.check(t)
+	if n := cs.connections(); n != 1 {
+		t.Errorf("%d connections, want 1", n)
+	}
+}
+
+// A client that speaks HTTP/2 wrongly is closed, and the server goes on for the
+// others. rawH2 makes a TLS connection that offers h2 only, writes the bytes and
+// reads until the server closes it: the frames that the server wrote, in a string.
+func rawH2(t *testing.T, cs *clientServer, parts ...string) string {
+	cfg := tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}}
+	conn, err := tls.Dial("tcp", cs.addr, &cfg, mem.Heap())
+	if err != nil {
+		t.Fatalf("dial: %v", routeText(err))
+	}
+	defer conn.Free()
+	_ = conn.SetDeadline(time.Now().Add(60 * time.Second)) // the end of a test that would hang
+	if got := conn.ConnectionState().NegotiatedProtocol; got != "h2" {
+		t.Fatalf("protocol %q", got)
+	}
+	for _, p := range parts {
+		if _, err := io.WriteString(conn, p); err != nil {
+			break // the server has closed the connection already
+		}
+	}
+	got := readAll(t, conn)
+	_ = conn.Close()
+	return got
+}
+
+// frame is the bytes of a frame of HTTP/2.
+func frame(typ byte, flags byte, stream uint32, payload string) string {
+	n := len(payload)
+	h := []byte{byte(n >> 16), byte(n >> 8), byte(n), typ, flags, byte(stream >> 24), byte(stream >> 16), byte(stream >> 8), byte(stream)}
+	return strings.Concat(context.temp, strings.FromBytes(h, context.temp), payload)
+}
+
+const h2Preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+
+func TestH2HostileClients(t *testing.T) {
+	cs := newCounting(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) { _, _ = io.WriteString(w, "alive") }), nil)
+	defer cs.Free()
+	settings := frame(4, 0, 0, "")
+	// A GOAWAY frame has the type 7.
+	hasGoAway := func(out string) bool {
+		for i := 0; i+9 <= len(out); {
+			n := int(out[i])<<16 | int(out[i+1])<<8 | int(out[i+2])
+			if out[i+3] == 7 {
+				return true
+			}
+			i += 9 + n
+		}
+		return false
+	}
+	for _, tt := range []struct {
+		name    string
+		parts   []string
+		goAway  bool // the server says why before it closes
+	}{
+		{"not the preface", []string{"GET / HTTP/1.1\r\nHost: x\r\n\r\n"}, false},
+		{"a short preface and then nothing", []string{"PRI * HTTP/2.0\r\n\r\nSM"}, false},
+		{"garbage after the preface", []string{h2Preface, settings, "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"}, true},
+		{"a frame that is larger than the limit", []string{h2Preface, settings, "\xff\xff\xff\x00\x00\x00\x00\x00\x01"}, true},
+		{"headers that cannot be decoded", []string{h2Preface, settings, frame(1, 5, 1, "\xff\xff\xff\xff")}, true},
+		{"data on the stream 0", []string{h2Preface, settings, frame(0, 0, 0, "x")}, true},
+		{"settings on a stream", []string{h2Preface, settings, frame(4, 0, 1, "")}, true},
+		{"a window update of 0", []string{h2Preface, settings, frame(8, 0, 0, "\x00\x00\x00\x00")}, true},
+		{"headers of a stream that the client never opened with the preface", []string{frame(1, 5, 1, "\x82")}, false},
+	} {
+		out := rawH2(t, cs.clientServer, tt.parts...)
+		if tt.goAway && !hasGoAway(out) {
+			t.Errorf("%s: no GOAWAY in %d bytes that the server wrote", tt.name, len(out))
+		}
+		// The server is there for the others.
+		if got := cs.get("/"); got != "alive" {
+			t.Errorf("%s: the next request got %q", tt.name, got)
+		}
+	}
+}
+
+// A connection that opened and said nothing does not keep the server from ending.
+func TestH2IdleConnectionDoesNotHoldShutdown(t *testing.T) {
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) { _, _ = io.WriteString(w, "x") }))
+	cfg := tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}}
+	conn, err := tls.Dial("tcp", cs.addr, &cfg, mem.Heap())
+	if err != nil {
+		t.Fatalf("dial: %v", routeText(err))
+	}
+	_, _ = io.WriteString(conn, h2Preface)
+	_, _ = io.WriteString(conn, frame(4, 0, 0, ""))
+	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
+	if err := cs.srv.Shutdown(); err != nil {
+		t.Errorf("Shutdown: %v", err)
+	}
+	// The server closes the connection: the read ends.
+	_ = readAll(t, conn)
+	_ = conn.Close()
+	conn.Free()
+	cs.Free()
+}
+
+// A client that allows server push (the Transport of Go never does) gets the promise
+// and the pushed response, made by the same handler.
+func TestH2ServerPush(t *testing.T) {
+	pushErr := ""
+	pp := &pushErr
+	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/pushed" {
+			_, _ = io.WriteString(w, "pushed-body")
+			return
+		}
+		p, ok := w.(Pusher)
+		if !ok {
+			*pp = "no Pusher"
+			return
+		}
+		if err := p.Push("/pushed", nil); err != nil {
+			*pp = "Push failed"
+			free(err)
+		}
+		_, _ = io.WriteString(w, "main-body")
+	}))
+	defer cs.Free()
+	cfg := tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}}
+	conn, err := tls.Dial("tcp", cs.addr, &cfg, mem.Heap())
+	if err != nil {
+		t.Fatalf("dial: %v", routeText(err))
+	}
+	defer conn.Free()
+	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
+	_, _ = io.WriteString(conn, h2Preface)
+	_, _ = io.WriteString(conn, frame(4, 0, 0, "\x00\x02\x00\x00\x00\x01")) // ENABLE_PUSH 1
+	_, _ = io.WriteString(conn, frame(1, 5, 1, "\x82\x87\x84\x41\x01x")) // GET https x /
+	promised, mainBody, pushedBody := false, "", ""
+	ended := 0
+	for ended < 2 {
+		var h [9]byte
+		if _, err := io.ReadFull(conn, h[:]); err != nil {
+			t.Fatalf("reading a frame header (%d streams ended): %v", ended, routeText(err))
+		}
+		n := int(h[0])<<16 | int(h[1])<<8 | int(h[2])
+		payload := make([]byte, n, context.temp)
+		if _, err := io.ReadFull(conn, payload); err != nil {
+			t.Fatalf("reading a frame: %v", routeText(err))
+		}
+		stream := uint32(h[5])<<24 | uint32(h[6])<<16 | uint32(h[7])<<8 | uint32(h[8])
+		switch h[3] {
+		case 5: // PUSH_PROMISE
+			promised = true
+			if stream != 1 {
+				t.Errorf("the promise is on the stream %d", stream)
+			}
+		case 0: // DATA
+			if stream == 1 {
+				mainBody = strings.Concat(context.temp, mainBody, strings.FromBytes(payload, context.temp))
+			} else if stream == 2 {
+				pushedBody = strings.Concat(context.temp, pushedBody, strings.FromBytes(payload, context.temp))
+			}
+			if h[4]&1 != 0 {
+				ended++
+			}
+		}
+	}
+	if !promised {
+		t.Error("no PUSH_PROMISE")
+	}
+	if mainBody != "main-body" || pushedBody != "pushed-body" {
+		t.Errorf("bodies %q and %q", mainBody, pushedBody)
+	}
+	if pushErr != "" {
+		t.Errorf("Push: %s", pushErr)
+	}
+}

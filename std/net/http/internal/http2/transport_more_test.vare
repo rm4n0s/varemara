@@ -1,0 +1,1433 @@
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/transport_test.go (the tests
+// that use the testClient: see PORT.md, "Tests"). Go's testing/synctest is replaced by the
+// waits of the harness (transport_harness_test.vare).
+
+package http2
+
+import (
+	"cancel"
+	"fmt"
+	"net/http/httptrace"
+	"net/textproto"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+func TestTransportCookieHeaderSplit(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+	req.Header.Add("Cookie", "a=b;c=d;  e=f;")
+	req.Header.Add("Cookie", "e=f;g=h; ")
+	req.Header.Add("Cookie", "i=j")
+	rt := tc.roundTrip(req)
+
+	tc.wantHeaders(clientWantHeader{
+		streamID:  rt.streamID(),
+		endStream: true,
+		header: [][2]string{
+			{"cookie", "a=b"}, {"cookie", "c=d"}, {"cookie", "e=f"}, {"cookie", "e=f"}, {"cookie", "g=h"}, {"cookie", "i=j"},
+		},
+	})
+	tc.writeResponse(rt.streamID(), true, ":status", "204")
+	if err := rt.err(); err != nil {
+		t.Fatalf("RoundTrip = %v, want success", routeOf(err))
+	}
+}
+
+func TestTransportResponseHeaderTimeout_NoBody(t *testing.T) { testTransportResponseHeaderTimeout(t, false) }
+func TestTransportResponseHeaderTimeout_Body(t *testing.T)   { testTransportResponseHeaderTimeout(t, true) }
+
+func testTransportResponseHeaderTimeout(t *testing.T, body bool) {
+	const bodySize = 4 << 20
+	var cfg testTransportConfig
+	cfg.responseHeaderTimeout = 100 * time.Millisecond
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+
+	var req *testReq
+	if body {
+		reqBody := tc.newRequestBody()
+		reqBody.writeBytes(bodySize)
+		reqBody.closeWithError(false)
+		req = newTestReq(t, "POST", "https://dummy.tld/", reqBody)
+		req.Header.Set("Content-Type", "text/foo")
+	} else {
+		req = newTestReq(t, "GET", "https://dummy.tld/", nil)
+	}
+	rt := tc.roundTrip(req)
+	tc.wantFrameType(FrameHeaders)
+
+	tc.writeWindowUpdate(0, bodySize)
+	tc.writeWindowUpdate(rt.streamID(), bodySize)
+	if body {
+		tc.wantData(clientWantData{
+			endStream: true,
+			size:      bodySize,
+			multiple:  true,
+		})
+	}
+	// The timer runs from the end of the request: the server never answers, and the
+	// error is the timeout.
+	err := rt.err()
+	if err == nil || err.Tag.Name != "Timeout" {
+		t.Fatalf("RoundTrip error: %v; want timeout error", routeOf(err))
+	}
+}
+
+func testTransportReturnsUnusedFlowControl(t *testing.T, oneDataFrame bool) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "content-length", "5000")
+	initialInflow := tc.inflowWindow(0)
+
+	// Two cases:
+	// - Send one DATA frame with 5000 bytes.
+	// - Send two DATA frames with 1 and 4999 bytes each.
+	//
+	// In both cases, the client should consume one byte of data,
+	// refund that byte, then refund the following 4999 bytes.
+	//
+	// In the second case, the server waits for the client to reset the
+	// stream before sending the second DATA frame. This tests the case
+	// where the client receives a DATA frame after it has reset the stream.
+	const streamNotEnded = false
+	if oneDataFrame {
+		tc.writeData(rt.streamID(), streamNotEnded, make([]byte, 5000, context.temp))
+	} else {
+		tc.writeData(rt.streamID(), streamNotEnded, make([]byte, 1, context.temp))
+	}
+
+	res := rt.response()
+	if n, err := res.Body.Read(make([]byte, 1, context.temp)); err != nil || n != 1 {
+		t.Fatalf("body read = %v, %v; want 1, nil", n, routeOf(err))
+	}
+	_ = res.Body.Close() // leaving 4999 bytes unread
+
+	sawReset, sawUpdate := false, false
+	sentAdditionalData := false
+	for !sawReset || !sawUpdate {
+		f := tc.readFrame()
+		switch f := f.(type) {
+		case *RSTStreamFrame:
+			if f.ErrCode != ErrCodeCancel {
+				t.Fatalf("Expected a RSTStreamFrame with code cancel; got %v", summarizeFrame(f, context.temp))
+			}
+			if !oneDataFrame {
+				// Send the remaining data now.
+				tc.writeData(rt.streamID(), streamNotEnded, make([]byte, 4999, context.temp))
+				sentAdditionalData = true
+			}
+			sawReset = true
+		case *WindowUpdateFrame:
+			if !oneDataFrame && !sentAdditionalData {
+				t.Fatalf("Got WindowUpdateFrame, don't expect one yet")
+			}
+			if f.Increment != 5000 {
+				t.Fatalf("Expected WindowUpdateFrames for 5000 bytes; got %v", summarizeFrame(f, context.temp))
+			}
+			sawUpdate = true
+		default:
+			t.Fatalf("unexpected frame %v", f)
+		}
+	}
+	// The window is back when the client has taken the DATA that came after the reset.
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return tc.inflowWindow(0) == initialInflow }) {
+		t.Fatalf("connection flow tokens = %v, want %v", tc.inflowWindow(0), initialInflow)
+	}
+}
+
+// See golang.org/issue/16481
+func TestTransportReturnsUnusedFlowControlSingleWrite(t *testing.T) {
+	testTransportReturnsUnusedFlowControl(t, true)
+}
+
+// See golang.org/issue/20469
+func TestTransportReturnsUnusedFlowControlMultipleWrites(t *testing.T) {
+	testTransportReturnsUnusedFlowControl(t, false)
+}
+
+// Issue 16612: adjust flow control on open streams when transport
+// receives SETTINGS with INITIAL_WINDOW_SIZE from server.
+func TestTransportAdjustsFlowControl(t *testing.T) {
+	const bodySize = 1 << 20
+
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.wantFrameType(FrameSettings)
+	tc.wantFrameType(FrameWindowUpdate)
+	// Don't write our SETTINGS yet.
+
+	body := tc.newRequestBody()
+	body.writeBytes(bodySize)
+	body.closeWithError(false)
+
+	req := newTestReq(t, "POST", "https://dummy.tld/", body)
+	rt := tc.roundTrip(req)
+
+	tc.wantFrameType(FrameHeaders)
+
+	gotBytes := int64(0)
+	for {
+		f := tc.readFrame()
+		d, ok := f.(*DataFrame)
+		if !ok {
+			t.Fatalf("got frame %v, want DATA", f)
+		}
+		gotBytes += int64(len(d.Data()))
+		// After we've got half the client's initial flow control window's worth
+		// of request body data, give it just enough flow control to finish.
+		if gotBytes >= initialWindowSize/2 {
+			break
+		}
+	}
+
+	tc.writeSettings(Setting{ID: SettingInitialWindowSize, Val: bodySize})
+	tc.writeWindowUpdate(0, bodySize)
+	tc.writeSettingsAck()
+
+	// The client sends its acknowledgement of the SETTINGS and the rest of the body, in any order.
+	ended := false
+	for !ended {
+		f := tc.readFrame()
+		switch f := f.(type) {
+		case *SettingsFrame:
+		case *DataFrame:
+			gotBytes += int64(len(f.Data()))
+			ended = f.StreamEnded()
+		default:
+			t.Fatalf("unexpected frame %v", f)
+		}
+	}
+	if gotBytes != bodySize {
+		t.Fatalf("server received %v bytes of body, want %v", gotBytes, bodySize)
+	}
+
+	tc.writeResponse(rt.streamID(), true, ":status", "200")
+	rt.wantStatus(200)
+}
+
+// See golang.org/issue/16556
+func TestTransportReturnsDataPaddingFlowControl(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "content-length", "5000")
+
+	initialConnWindow := tc.inflowWindow(0)
+	initialStreamWindow := tc.inflowWindow(rt.streamID())
+
+	pad := make([]byte, 5, context.temp)
+	tc.writeDataPadded(rt.streamID(), false, make([]byte, 5000, context.temp), pad)
+
+	// Padding flow control should have been returned.
+	if !waitCondition(readTimeout, time.Millisecond, func() bool {
+		return tc.inflowWindow(0) == initialConnWindow-5000 && tc.inflowWindow(rt.streamID()) == initialStreamWindow-5000
+	}) {
+		t.Errorf("conn inflow window = %v, want %v; stream inflow window = %v, want %v",
+			tc.inflowWindow(0), initialConnWindow-5000, tc.inflowWindow(rt.streamID()), initialStreamWindow-5000)
+	}
+}
+
+// golang.org/issue/16572 -- RoundTrip shouldn't hang when it gets a
+// StreamError as a result of the response HEADERS
+func TestTransportReturnsErrorOnBadResponseHeaders(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "  content-type", "bogus")
+
+	err := rt.err()
+	id, code, cause, ok := IsStreamError(err)
+	if !ok || id != 1 || code != ErrCodeProtocol || cause != "invalid header field name \"  content-type\"" {
+		t.Fatalf("RoundTrip error = %v (%v %v %q); want a stream error 1, PROTOCOL_ERROR, invalid header field name", routeOf(err), id, code, cause)
+	}
+	tc.wantRSTStream(1, ErrCodeProtocol)
+}
+
+func TestTransportCloseAfterLostPing(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.h2 = Config{PingTimeout: 50 * time.Millisecond, SendPingTimeout: 50 * time.Millisecond}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.wantFrameType(FramePing)
+	// The PING is never answered.
+	err := rt.err()
+	if err == nil || !err.HasRoute(errConnectionLostMake.ConnectionLost) {
+		t.Fatalf("expected to get error about \"connection lost\", got %v", routeOf(err))
+	}
+}
+
+func TestTransportPingWhenReadingMultiplePings(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.h2 = Config{SendPingTimeout: 100 * time.Millisecond}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+
+	for i := 0; i < 5; i++ {
+		// A PING comes when the connection has been idle for the timeout, again and again.
+		f := tc.readFrame()
+		p, ok := f.(*PingFrame)
+		if !ok || p.IsAck() {
+			t.Fatalf("got frame %v; want PING", f)
+		}
+		tc.writePing(true, p.Data)
+	}
+
+	// Cancel the request, Transport resets it and returns an error from body reads.
+	rt.cancel()
+	for {
+		f := tc.readFrame()
+		if _, ok := f.(*RSTStreamFrame); ok {
+			break
+		}
+		if _, ok := f.(*PingFrame); ok {
+			continue
+		}
+		t.Fatalf("got frame %v; want RST_STREAM", f)
+	}
+	_, err := rt.readBody()
+	if err == nil {
+		t.Fatalf("Response.Body.Read() = nil, want error")
+	}
+}
+
+func TestTransportPingWhenReadingPingDisabled(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.h2 = Config{SendPingTimeout: 0} // PINGs disabled
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+
+	// No PING is sent, even after a while: the next frame is the answer to our own PING.
+	time.Sleep(300 * time.Millisecond)
+	tc.wantIdle()
+}
+
+func TestTransportResponseDataBeforeHeaders(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	// First request is normal to ensure the check is per stream and not per connection.
+	rt1 := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt1.streamID(), true, ":status", "200")
+	rt1.wantStatus(200)
+
+	// Second request returns a DATA frame with no HEADERS.
+	rt2 := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeData(rt2.streamID(), true, bs("payload"))
+	err := rt2.err()
+	if _, code, _, ok := IsStreamError(err); !ok || code != ErrCodeProtocol {
+		t.Fatalf("expected stream PROTOCOL_ERROR, got: %v", routeOf(err))
+	}
+}
+
+func TestTransportMaxFrameReadSize(t *testing.T) {
+	for _, test := range []struct {
+		maxReadFrameSize uint32
+		want             uint32
+	}{{
+		maxReadFrameSize: 64000,
+		want:             64000,
+	}, {
+		maxReadFrameSize: 1024,
+		// A value out of range reverts to the default.
+		want: defaultMaxReadFrameSize,
+	}} {
+		var cfg testTransportConfig
+		cfg.h2 = Config{MaxReadFrameSize: int(test.maxReadFrameSize)}
+		tc := newTestClientConn(t, &cfg)
+		f := tc.readFrame()
+		fr, ok := f.(*SettingsFrame)
+		if !ok {
+			t.Fatalf("got frame %v, want SETTINGS", f)
+		}
+		got, ok := fr.Value(SettingMaxFrameSize)
+		if !ok {
+			t.Errorf("Transport.MaxReadFrameSize = %v; server got no setting, want %v", test.maxReadFrameSize, test.want)
+		} else if got != test.want {
+			t.Errorf("Transport.MaxReadFrameSize = %v; server got %v, want %v", test.maxReadFrameSize, got, test.want)
+		}
+		tc.Close()
+	}
+}
+
+func TestTransportMaxDecoderHeaderTableSize(t *testing.T) {
+	var reqSize, resSize uint32 = 8192, 16384
+	var cfg testTransportConfig
+	cfg.h2 = Config{MaxDecoderHeaderTableSize: int(reqSize)}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+
+	f := tc.readFrame()
+	fr, ok := f.(*SettingsFrame)
+	if !ok {
+		t.Fatalf("got frame %v, want SETTINGS", f)
+	}
+	if v, ok := fr.Value(SettingHeaderTableSize); !ok {
+		t.Fatalf("missing SETTINGS_HEADER_TABLE_SIZE setting")
+	} else if v != reqSize {
+		t.Fatalf("received SETTINGS_HEADER_TABLE_SIZE = %d, want %d", v, reqSize)
+	}
+
+	tc.writeSettings(Setting{SettingHeaderTableSize, resSize})
+	if !waitCondition(readTimeout, time.Millisecond, func() bool {
+		tc.cc.mu.Lock()
+		defer tc.cc.mu.Unlock()
+		return tc.cc.peerMaxHeaderTableSize == resSize
+	}) {
+		t.Fatalf("peerHeaderTableSize = %d, want %d", tc.cc.peerMaxHeaderTableSize, resSize)
+	}
+}
+
+func TestTransportMaxEncoderHeaderTableSize(t *testing.T) {
+	var peerAdvertisedMaxHeaderTableSize uint32 = 16384
+	const wantMaxEncoderHeaderTableSize = 8192
+	var cfg testTransportConfig
+	cfg.h2 = Config{MaxEncoderHeaderTableSize: wantMaxEncoderHeaderTableSize}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet(Setting{SettingHeaderTableSize, peerAdvertisedMaxHeaderTableSize})
+
+	if got, want := tc.cc.henc.MaxDynamicTableSize(), uint32(wantMaxEncoderHeaderTableSize); got != want {
+		t.Fatalf("henc.MaxDynamicTableSize() = %d, want %d", got, want)
+	}
+}
+
+// Issue 20448: stop allocating for DATA frames' payload after
+// Response.Body.Close is called.
+func TestTransportAllocationsAfterResponseBodyClose(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("PUT", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+
+	// Receive response with some body.
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+	tc.writeData(rt.streamID(), false, make([]byte, 64, context.temp))
+	tc.wantIdle()
+
+	// Client reads a byte of the body, and then closes it.
+	respBody := rt.response().Body
+	var buf [1]byte
+	if _, err := respBody.Read(buf[:]); err != nil {
+		t.Errorf("%v", routeOf(err))
+	}
+	if err := respBody.Close(); err != nil {
+		t.Errorf("%v", routeOf(err))
+	}
+	tc.wantFrameType(FrameRSTStream)
+
+	// Server sends more of the body, which is ignored.
+	tc.writeData(rt.streamID(), false, make([]byte, 64, context.temp))
+
+	if _, err := respBody.Read(buf[:]); err == nil {
+		t.Error("read from closed body unexpectedly succeeded")
+	}
+}
+
+func TestTransportRetryAfterRefusedStream(t *testing.T) {
+	defer setRetryBackoff(setRetryBackoff(time.Millisecond))
+	tc := newTestClientPool(t, nil)
+	defer tc.Close()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+
+	// First attempt: Server sends a RST_STREAM.
+	tc.wantFrameType(FrameSettings)
+	tc.wantFrameType(FrameWindowUpdate)
+	tc.wantHeaders(clientWantHeader{streamID: 1, endStream: true})
+	tc.writeSettings()
+	tc.wantFrameType(FrameSettings) // settings ACK
+	tc.writeRSTStream(1, ErrCodeRefusedStream)
+
+	// Second attempt succeeds on the same connection.
+	tc.wantHeaders(clientWantHeader{streamID: 3, endStream: true})
+	tc.writeResponse(3, true, ":status", "204")
+	rt.wantStatus(204)
+}
+
+func TestTransportRetryHasLimit(t *testing.T) {
+	defer setRetryBackoff(setRetryBackoff(time.Millisecond))
+	tc := newTestClientPool(t, nil)
+	defer tc.Close()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+
+	tc.wantFrameType(FrameSettings)
+	tc.wantFrameType(FrameWindowUpdate)
+
+	count := 0
+	for streamID := uint32(1); !rt.isDone(); streamID += 2 {
+		count++
+		tc.wantHeaders(clientWantHeader{streamID: streamID, endStream: true})
+		if streamID == 1 {
+			tc.writeSettings()
+			tc.wantFrameType(FrameSettings) // settings ACK
+		}
+		tc.writeRSTStream(streamID, ErrCodeRefusedStream)
+		if count > 50 {
+			t.Fatalf("RoundTrip still retrying after %v attempts, should have given up", count)
+		}
+		// The next attempt is written, or the request is over.
+		waitCondition(readTimeout, time.Millisecond, func() bool { return rt.isDone() || tc.srv.hasData() })
+	}
+	if count < 5 {
+		t.Errorf("RoundTrip made %v attempts, want at least %v", count, 5)
+	}
+	if rt.err() == nil {
+		t.Errorf("RoundTrip succeeded, want error")
+	}
+}
+
+// A GOAWAY with no error that the server did not see the request in: the request is
+// retried, and the pool has no other connection: net/http dials one for it (NoCachedConn).
+func TestTransportRetryAfterGoAwayNoConnection(t *testing.T) {
+	defer setRetryBackoff(setRetryBackoff(time.Millisecond))
+	tc := newTestClientPool(t, nil)
+	defer tc.Close()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameSettings)
+	tc.wantFrameType(FrameWindowUpdate)
+	tc.wantHeaders(clientWantHeader{streamID: 1, endStream: true})
+	tc.writeSettings()
+	tc.writeGoAway(0, ErrCodeNo, nil)
+	err := rt.err()
+	if !IsNoCachedConn(err) {
+		t.Fatalf("RoundTrip error = %v; want NoCachedConn", routeOf(err))
+	}
+}
+
+// A GOAWAY with an error before the first stream: the request is not retried.
+func TestTransportNoRetryAfterGoAwayError(t *testing.T) {
+	defer setRetryBackoff(setRetryBackoff(time.Millisecond))
+	tc := newTestClientPool(t, nil)
+	defer tc.Close()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameSettings)
+	tc.wantFrameType(FrameWindowUpdate)
+	tc.wantHeaders(clientWantHeader{streamID: 1, endStream: true})
+	tc.writeSettings()
+	tc.writeGoAway(0, ErrCodeInternal, nil)
+	err := rt.err()
+	if err == nil || !err.HasRoute(errGoAwayReceived.GoAwayReceived) {
+		t.Fatalf("RoundTrip error = %v; want GoAwayReceived", routeOf(err))
+	}
+}
+
+// setRetryBackoff sets the unit of the backoff of the retries, and returns the old one.
+func setRetryBackoff(d time.Duration) time.Duration {
+	old := retryBackoffUnit
+	retryBackoffUnit = d
+	return old
+}
+
+// Issue 18891: make sure Request.Body == NoBody means no DATA frame
+// is ever sent, even if empty.
+func TestTransportNoBodyMeansNoDATA(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	req := newTestReq(t, "GET", "https://dummy.tld/", NoBody)
+	rt := tc.roundTrip(req)
+
+	tc.wantHeaders(clientWantHeader{
+		streamID:  rt.streamID(),
+		endStream: true, // END_STREAM should be set when body is http.NoBody
+		header: [][2]string{
+			{":authority", "dummy.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+		},
+	})
+	tc.wantIdle() // no frame after the headers
+}
+
+// Verify transport doesn't crash when receiving bogus response lacking a :status header.
+// Issue 22880.
+func TestTransportHandlesInvalidStatuslessResponse(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	// We'll send some DATA to try to crash the transport.
+	tc.writeResponse(rt.streamID(), false, "content-type", "text/html") // no :status header
+	tc.writeData(rt.streamID(), true, bs("payload"))
+	err := rt.err()
+	if err == nil {
+		t.Fatalf("a response without :status succeeded")
+	}
+}
+
+// The client closes the connection just after the server got the client's HEADERS
+// frame, but before the server sends its HEADERS response back. The expected
+// result is an error on RoundTrip explaining the client closed the connection.
+func TestClientConnCloseAtHeaders(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+
+	_ = tc.cc.Close()
+	err := rt.err()
+	if err == nil || err.Tag.Name != "ClientConnForceClosed" {
+		t.Fatalf("RoundTrip error = %v, want errClientConnForceClosed", routeOf(err))
+	}
+}
+
+// The client closes the connection while reading the response.
+// The expected behavior is a response body io read error on the client.
+func TestClientConnCloseAtBody(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+	tc.writeData(rt.streamID(), false, make([]byte, 64, context.temp))
+	resp := rt.response()
+	_ = tc.cc.Close()
+
+	_, err := readAllBody(resp.Body)
+	if err == nil {
+		t.Error("expected a Copy error, got nil")
+	}
+}
+
+// A shutdown runs on a thread of its own: it waits until the connection is idle.
+type testShutdown struct {
+	th  *thread.Thread
+	err error
+}
+
+func (tc *testClient) startShutdown(tok *cancel.Token) *testShutdown {
+	s := new(testShutdown)
+	th, terr := thread.Start(func() cant {
+		s.err = tc.cc.Shutdown(tok)
+	})
+	if terr != nil {
+		tc.t.Fatalf("thread: %v", terr.Route())
+	}
+	s.th = th
+	return s
+}
+
+func (s *testShutdown) wait() {
+	_ = s.th.Join()
+}
+
+func (s *testShutdown) free() {
+	free(s.err)
+	free(s)
+}
+
+// The client sends a GOAWAY frame before the server finished processing a request.
+// We expect the connection not to close until the request is completed.
+func TestClientConnShutdown(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+
+	src := cancel.New()
+	defer src.Free()
+	s := tc.startShutdown(src.Token())
+
+	tc.wantFrameType(FrameGoAway)
+	tc.wantIdle() // connection is not closed
+	body := bs("body")
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+	tc.writeData(rt.streamID(), true, body)
+
+	rt.wantStatus(200)
+	rt.wantBody(body)
+
+	// Now that the client has received the response, it closes the connection.
+	tc.wantClosed()
+	s.wait()
+	if s.err != nil {
+		t.Errorf("Shutdown = %v", routeOf(s.err))
+	}
+	s.free()
+}
+
+// The client sends a GOAWAY frame before the server finishes processing a request,
+// but cancels the token before the request is completed: Shutdown returns the
+// error of the token, and the connection stays open (as in Go).
+func TestClientConnShutdownCancel(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+
+	src := cancel.New()
+	defer src.Free()
+	s := tc.startShutdown(src.Token())
+
+	tc.wantFrameType(FrameGoAway)
+	tc.wantIdle() // connection is not closed
+
+	src.Cancel()
+	s.wait()
+	if s.err == nil {
+		t.Fatalf("ClientConn.Shutdown(tok) did not fail after the token was canceled")
+	}
+	if rt.isDone() {
+		t.Fatal("RoundTrip unexpectedly returned during shutdown")
+	}
+	s.free()
+}
+
+func testTransportBodyReadError(t *testing.T, body []byte) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	b := tc.newRequestBody()
+	b.write(body)
+	b.closeWithError(true)
+	req := newTestReq(t, "PUT", "https://dummy.tld/", b)
+	rt := tc.roundTrip(req)
+
+	tc.wantFrameType(FrameHeaders)
+	received := make([dynamic]byte, 0, 8, context.temp)
+readFrames:
+	for {
+		f := tc.readFrame()
+		switch f := f.(type) {
+		case *DataFrame:
+			received = append(received, f.Data()...)
+		case *RSTStreamFrame:
+			break readFrames
+		default:
+			t.Fatalf("unexpected frame: %v", f)
+		}
+	}
+	if str(received[:]) != str(body) {
+		t.Fatalf("body: %q; expected %q", str(received[:]), str(body))
+	}
+
+	if err := rt.err(); err == nil || err.Tag.Name != "BodyError" {
+		t.Fatalf("err = %v; want the error of the body", routeOf(err))
+	}
+}
+
+func TestTransportBodyReadError_Immediately(t *testing.T) { testTransportBodyReadError(t, nil) }
+func TestTransportBodyReadError_Some(t *testing.T)        { testTransportBodyReadError(t, bs("123")) }
+
+// Issue 32254: verify that the client sends END_STREAM flag eagerly with the last
+// (or in this test-case the only one) request body data frame, and does not send
+// extra zero-len data frames.
+func TestTransportBodyEagerEndStream(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	body := tc.stringBody("some request body")
+	tc.roundTrip(newTestReq(t, "PUT", "https://dummy.tld/", body))
+
+	tc.wantFrameType(FrameHeaders)
+	f := tc.readFrame()
+	d, ok := f.(*DataFrame)
+	if !ok {
+		t.Fatalf("got frame %v, want DATA", f)
+	}
+	if !d.StreamEnded() {
+		t.Fatalf("data frame without END_STREAM %v", d)
+	}
+}
+
+// A chunkReader gives its chunks, one for each Read.
+type chunkReader struct {
+	chunks [][]byte
+}
+
+func (r *chunkReader) Read(p []byte) (n int) cant EOF {
+	if len(r.chunks) > 0 {
+		n = copy(p, r.chunks[0])
+		r.chunks = r.chunks[1:]
+		return n
+	}
+	fail EOF("EOF") // Go panics: "shouldn't read this many times"
+}
+
+func (r *chunkReader) Close() cant {}
+
+// Issue 32254: if the request body is larger than the specified
+// content length, the client should refuse to send the extra part
+// and abort the stream.
+//
+// In _len3 case, the first Read() matches the expected content length
+// but the second read returns more data.
+//
+// In _len2 case, the first Read() exceeds the expected content length.
+func TestTransportBodyLargerThanSpecifiedContentLength_len3(t *testing.T) {
+	body := new(chunkReader)
+	defer free(body)
+	body.chunks = [][]byte{bs("123"), bs("456")}
+	testTransportBodyLargerThanSpecifiedContentLength(t, body, 3)
+}
+
+func TestTransportBodyLargerThanSpecifiedContentLength_len2(t *testing.T) {
+	body := new(chunkReader)
+	defer free(body)
+	body.chunks = [][]byte{bs("123")}
+	testTransportBodyLargerThanSpecifiedContentLength(t, body, 2)
+}
+
+func testTransportBodyLargerThanSpecifiedContentLength(t *testing.T, body *chunkReader, contentLen int64) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+	req := newTestReq(t, "POST", "https://dummy.tld/", body)
+	req.ContentLength = contentLen
+	rt := tc.roundTrip(req)
+	err := rt.err()
+	if err == nil || err.Tag.Name != "ReqBodyTooLong" {
+		t.Fatalf("expected ReqBodyTooLong, got %v", routeOf(err))
+	}
+}
+
+// Issue 42498: A request with a body will never be sent if the stream is
+// reset prior to sending any data.
+func TestTransportServerResetStreamAtHeaders(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.expectContinueTimeout = 10 * time.Second
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+
+	body := tc.stringBody("hello")
+	req := newTestReq(t, "POST", "https://dummy.tld/", body)
+	req.Header.Set("Expect", "100-continue")
+	rt := tc.roundTrip(req)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeRSTStream(rt.streamID(), ErrCodeNo)
+	// The stream is over; the request body is not sent, and the round trip ends.
+	err := rt.err()
+	_ = err
+	tc.wantIdle()
+}
+
+func TestTransportExpectContinue(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.expectContinueTimeout = 10 * time.Second
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+
+	// The server says "100 Continue": the body is sent.
+	body := tc.stringBody("hello")
+	req := newTestReq(t, "POST", "https://dummy.tld/", body)
+	req.Header.Set("Expect", "100-continue")
+	rt := tc.roundTrip(req)
+	tc.wantFrameType(FrameHeaders)
+	tc.wantIdle() // the body waits for the 100
+	tc.writeResponse(rt.streamID(), false, ":status", "100")
+	tc.wantData(clientWantData{streamID: rt.streamID(), endStream: true, size: 5})
+	tc.writeResponse(rt.streamID(), true, ":status", "200")
+	rt.wantStatus(200)
+
+	// The server rejects the request: the body is not sent.
+	body2 := tc.stringBody("hello")
+	req2 := newTestReq(t, "POST", "https://dummy.tld/reject", body2)
+	req2.Header.Set("Expect", "100-continue")
+	rt2 := tc.roundTrip(req2)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt2.streamID(), true, ":status", "403")
+	rt2.wantStatus(403)
+	// A server that did not read the request body resets the stream (NO_ERROR) when it is done.
+	tc.writeRSTStream(rt2.streamID(), ErrCodeNo)
+	tc.wantIdle()
+	if body2.off != 0 {
+		t.Errorf("the body of a rejected request was read")
+	}
+}
+
+func testTransportCloseRequestBody(t *testing.T, status string) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	body := tc.newRequestBody() // blocks: nothing to read
+	req := newTestReq(t, "PUT", "https://dummy.tld/", body)
+	rt := tc.roundTrip(req)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", status)
+	res := rt.response()
+	_ = res.Body.Close()
+	// The RoundTrip contract says that it will close the request body,
+	// but that it may do so in a separate thread.
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return body.isClosed() }) {
+		t.Fatalf("the request body was not closed")
+	}
+}
+
+func TestTransportCloseRequestBody_200(t *testing.T) { testTransportCloseRequestBody(t, "200") }
+func TestTransportCloseRequestBody_401(t *testing.T) { testTransportCloseRequestBody(t, "401") }
+
+func TestTransport300ResponseBody(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	body := tc.newRequestBody() // blocks: nothing to read
+	req := newTestReq(t, "GET", "https://dummy.tld/", body)
+	rt := tc.roundTrip(req)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "300")
+	rt.wantStatus(300)
+
+	resBody := bs("response body")
+	tc.writeData(rt.streamID(), true, resBody)
+	rt.wantBody(resBody)
+}
+
+func TestTransportNoRetryOnStreamProtocolError(t *testing.T) {
+	// This test verifies that:
+	//   - a request that fails with ErrCodeProtocol is not retried. See
+	//     go.dev/issue/77843.
+	//   - receiving a protocol error on a connection does not interfere with
+	//     other requests in flight on that connection.
+	defer setRetryBackoff(setRetryBackoff(time.Millisecond))
+	tc := newTestClientPool(t, nil)
+	defer tc.Close()
+
+	// Request #1: The long request.
+	rt1 := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameSettings)
+	tc.wantFrameType(FrameWindowUpdate)
+	tc.wantHeaders(clientWantHeader{streamID: 1, endStream: true})
+	tc.writeSettings()
+	tc.wantFrameType(FrameSettings) // settings ACK
+
+	// Request #2: The short request, which fails with ErrCodeProtocol.
+	rt2 := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantHeaders(clientWantHeader{streamID: 3, endStream: true})
+	tc.writeRSTStream(3, ErrCodeProtocol)
+	err := rt2.err()
+	if _, code, _, ok := IsStreamError(err); !ok || code != ErrCodeProtocol {
+		t.Fatalf("RoundTrip #2 error = %v; want a stream error PROTOCOL_ERROR", routeOf(err))
+	}
+	if rt1.isDone() {
+		t.Fatalf("After protocol error on RoundTrip #2, RoundTrip #1 is done; want still in progress")
+	}
+	// Request #2 is not retried: nothing else is written.
+	tc.wantIdle()
+
+	// Request #1 succeeds.
+	tc.writeResponse(1, true, ":status", "200")
+	rt1.wantStatus(200)
+}
+
+func TestClientConnReservations(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet(Setting{ID: SettingMaxConcurrentStreams, Val: initialMaxConcurrentStreams})
+
+	doRoundTrip := func() {
+		rt := tc.request("GET", "https://dummy.tld/", nil)
+		tc.wantFrameType(FrameHeaders)
+		tc.writeResponse(rt.streamID(), true, ":status", "200")
+		rt.wantStatus(200)
+	}
+
+	n := 0
+	for n <= initialMaxConcurrentStreams && tc.cc.ReserveNewRequest() {
+		n++
+	}
+	if n != initialMaxConcurrentStreams {
+		t.Errorf("did %v reservations; want %v", n, initialMaxConcurrentStreams)
+	}
+	doRoundTrip()
+	n2 := 0
+	for n2 <= 5 && tc.cc.ReserveNewRequest() {
+		n2++
+	}
+	if n2 != 1 {
+		t.Fatalf("after one RoundTrip, did %v reservations; want 1", n2)
+	}
+
+	// Use up all the reservations
+	for i := 0; i < n; i++ {
+		doRoundTrip()
+	}
+
+	n2 = 0
+	for n2 <= initialMaxConcurrentStreams && tc.cc.ReserveNewRequest() {
+		n2++
+	}
+	if n2 != n {
+		t.Errorf("after reset, reservations = %v; want %v", n2, n)
+	}
+}
+
+func TestTransportTimeoutServerHangs(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("PUT", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.wantIdle()
+	rt.wantNotDone()
+
+	rt.cancel()
+	err := rt.err()
+	if err == nil || err.Tag.Name != "Cancelled" {
+		t.Fatalf("RoundTrip error: %v; want the token to be cancelled", routeOf(err))
+	}
+}
+
+func TestTransportContentLengthWithoutBody(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		contentLength     string
+		wantErr           bool
+		wantContentLength int64
+	}{
+		{"non-zero content length", "42", true, 42},
+		{"zero content length", "0", false, 0},
+	} {
+		tc := newTestClientConn(t, nil)
+		tc.greet()
+		rt := tc.request("GET", "https://dummy.tld/", nil)
+		tc.wantFrameType(FrameHeaders)
+		tc.writeResponse(rt.streamID(), true, ":status", "200", "content-length", test.contentLength)
+		res := rt.response()
+		body, err := readAllBody(res.Body)
+		if (err != nil) != test.wantErr || (err != nil && err.Tag.Name != "UnexpectedEOF") {
+			t.Errorf("%s: error = %v, want error %v", test.name, routeOf(err), test.wantErr)
+		}
+		if len(body) > 0 {
+			t.Errorf("%s: Expected empty body, got: %v", test.name, body)
+		}
+		if res.ContentLength != test.wantContentLength {
+			t.Errorf("%s: Expected content length %d, got: %d", test.name, test.wantContentLength, res.ContentLength)
+		}
+		tc.Close()
+	}
+}
+
+func TestTransportWriteByteTimeout(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.h2 = Config{WriteByteTimeout: 20 * time.Millisecond}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+	tc.cli.setWriteCap(1) // the server does not read: a write waits for it
+	body := tc.newRequestBody()
+	body.writeBytes(100000)
+	body.closeWithError(false)
+	rt := tc.roundTrip(newTestReq(t, "PUT", "https://dummy.tld/", body))
+	err := rt.err()
+	if err == nil || err.Tag.Name != "Timeout" {
+		t.Fatalf("Get on unresponsive connection: got %q; want a timeout", routeOf(err))
+	}
+}
+
+// testTransportClosesConnAfterGoAway verifies that the transport
+// closes a connection after reading a GOAWAY from it.
+//
+// lastStream is the last stream ID in the GOAWAY frame.
+// When 0, the transport (unsuccessfully) retries the request (stream 1);
+// when 1, the transport reads the response after receiving the GOAWAY.
+func testTransportClosesConnAfterGoAway(t *testing.T, lastStream uint32) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeGoAway(lastStream, ErrCodeNo, nil)
+	if lastStream > 0 {
+		// Send a valid response to first request.
+		tc.writeResponse(rt.streamID(), true, ":status", "200")
+	}
+	tc.closeWrite()
+	err := rt.err()
+	if gotErr, wantErr := err != nil, lastStream == 0; gotErr != wantErr {
+		t.Errorf("RoundTrip got error %v (want error: %v)", routeOf(err), wantErr)
+	}
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return tc.srv.peerClosed() }) {
+		t.Errorf("ClientConn did not close its net.Conn, expected it to")
+	}
+}
+
+func TestTransportClosesConnAfterGoAwayNoStreams(t *testing.T)  { testTransportClosesConnAfterGoAway(t, 0) }
+func TestTransportClosesConnAfterGoAwayLastStream(t *testing.T) { testTransportClosesConnAfterGoAway(t, 1) }
+
+func TestTransportDataAfter1xxHeader(t *testing.T) {
+	// https://go.dev/issue/65927 - server sends a 1xx response, followed by a DATA frame.
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "100")
+	tc.writeData(rt.streamID(), true, []byte{0})
+	err := rt.err()
+	if _, code, _, ok := IsStreamError(err); !ok || code != ErrCodeProtocol {
+		t.Errorf("RoundTrip error: %v; want ErrCodeProtocol", routeOf(err))
+	}
+	tc.wantFrameType(FrameRSTStream)
+}
+
+func freeTrace1xx(tr *httptrace.ClientTrace) {
+	if tr.Got1xxResponse != nil {
+		free(tr.Got1xxResponse)
+	}
+	free(tr)
+}
+
+func testTransport1xxLimits(t *testing.T, name string, maxResponseHeaderBytes int64, traceLimit, traceNoLimit bool, hcount int, limited bool) {
+	// What the reader thread uses is freed after the connection is closed (defers run backwards).
+	count := new(int)
+	defer free(count)
+	trace := new(httptrace.ClientTrace)
+	defer freeTrace1xx(trace)
+	var cfg testTransportConfig
+	cfg.maxResponseHeaderBytes = maxResponseHeaderBytes
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+
+	req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+	if traceLimit {
+		trace.Got1xxResponse = clone(func(code int, header textproto.MIMEHeader) error {
+			*count++
+			if *count >= 10 {
+				e := testBodyError()
+				return e
+			}
+			return nil
+		})
+		req.Trace = trace
+	}
+	if traceNoLimit {
+		trace.Got1xxResponse = clone(func(code int, header textproto.MIMEHeader) error {
+			return nil
+		})
+		req.Trace = trace
+	}
+	rt := tc.roundTrip(req)
+	tc.wantFrameType(FrameHeaders)
+
+	for i := 0; i < hcount; i++ {
+		tc.writeResponse(rt.streamID(), false, ":status", "103", "x-field", strings.Repeat("a", 1000, context.temp))
+		if limited && i == hcount-1 {
+			break
+		}
+	}
+	if limited {
+		tc.wantFrameType(FrameRSTStream)
+	} else {
+		tc.wantIdle()
+	}
+}
+
+func TestTransport1xxLimits(t *testing.T) {
+	testTransport1xxLimits(t, "default", 0, false, false, 10, false)
+	testTransport1xxLimits(t, "MaxResponseHeaderBytes", 10000, false, false, 10, true)
+	testTransport1xxLimits(t, "limit by client trace", 0, true, false, 10, true)
+	testTransport1xxLimits(t, "limit disabled by client trace", 10000, false, true, 20, false)
+}
+
+// TestTransportSendPingWithReset verifies that when a request to an unresponsive server
+// is canceled, it continues to consume a concurrency slot until the server responds to a PING.
+func TestTransportSendPingWithReset(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.h2 = Config{StrictMaxConcurrentRequests: true}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+
+	const maxConcurrent = 3
+	tc.greet(Setting{SettingMaxConcurrentStreams, maxConcurrent})
+
+	// Start several requests.
+	rts := make([dynamic]*testRoundTrip, 0, maxConcurrent, context.temp)
+	var extra *testRoundTrip
+	for i := 0; i < maxConcurrent+1; i++ {
+		rt := tc.request("GET", "https://dummy.tld/", nil)
+		if i >= maxConcurrent {
+			extra = rt
+			tc.wantIdle()
+			continue
+		}
+		tc.wantFrameType(FrameHeaders)
+		rts = append(rts, rt)
+	}
+	_ = extra
+
+	// Cancel one request. We send a PING frame along with the RST_STREAM.
+	rts[0].cancel()
+	tc.wantRSTStream(rts[0].streamID(), ErrCodeCancel)
+	f := tc.readFrame()
+	pf, ok := f.(*PingFrame)
+	if !ok {
+		t.Fatalf("got frame %v, want PING", f)
+	}
+	data := pf.Data
+	tc.wantNoFrame()
+
+	// Cancel another request. No PING frame, since one is in flight.
+	rts[1].cancel()
+	tc.wantRSTStream(rts[1].streamID(), ErrCodeCancel)
+	tc.wantNoFrame()
+
+	// Respond to the PING.
+	// This finalizes the previous resets, and allows the pending request to be sent.
+	tc.writePing(true, data)
+	tc.wantFrameType(FrameHeaders)
+	tc.wantNoFrame()
+}
+
+// TestTransportNoPingAfterResetWithFrames verifies that when a request to a responsive
+// server is canceled (specifically: when frames have been received from the server
+// in the time since the request was first sent), the request is immediately canceled and
+// does not continue to consume a concurrency slot.
+func TestTransportNoPingAfterResetWithFrames(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.h2 = Config{StrictMaxConcurrentRequests: true}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+
+	const maxConcurrent = 1
+	tc.greet(Setting{SettingMaxConcurrentStreams, maxConcurrent})
+
+	// Start request #1.
+	// The server immediately responds with request headers.
+	rt1 := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt1.streamID(), false, ":status", "200")
+	rt1.wantStatus(200)
+
+	// Start request #2.
+	// The connection is at its concurrency limit, so this request is not yet sent.
+	rt2 := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantNoFrame()
+
+	// Cancel request #1.
+	// This frees a concurrency slot, and request #2 is sent.
+	rt1.cancel()
+	tc.wantRSTStream(rt1.streamID(), ErrCodeCancel)
+	tc.wantFrameType(FrameHeaders)
+
+	// Cancel request #2.
+	// We send a PING along with the RST_STREAM, since no frames have been received
+	// since this request was sent.
+	rt2.cancel()
+	tc.wantRSTStream(rt2.streamID(), ErrCodeCancel)
+	tc.wantFrameType(FramePing)
+}
+
+// Issue #70505: gRPC gets upset if we send more than 2 pings per HEADERS/DATA frame
+// sent by the server.
+func TestTransportSendNoMoreThanOnePingWithReset(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	makeAndResetRequest := func() {
+		rt := tc.request("GET", "https://dummy.tld/", nil)
+		tc.wantFrameType(FrameHeaders)
+		rt.cancel()
+		tc.wantRSTStream(rt.streamID(), ErrCodeCancel) // client sends RST_STREAM
+	}
+
+	// Create a request and cancel it.
+	// The client sends a PING frame along with the reset.
+	makeAndResetRequest()
+	f := tc.readFrame() // client sends PING
+	pf1, ok := f.(*PingFrame)
+	if !ok {
+		t.Fatalf("got frame %v, want PING", f)
+	}
+	data1 := pf1.Data
+	tc.wantNoFrame()
+
+	// Create another request and cancel it.
+	// We do not send a PING frame along with the reset,
+	// because we haven't received a HEADERS or DATA frame from the server
+	// since the last PING we sent.
+	makeAndResetRequest()
+	tc.wantNoFrame()
+
+	// Server belatedly responds to request 1.
+	// The server has not responded to our first PING yet.
+	tc.writeResponse(1, true, ":status", "200")
+	tc.wantNoFrame()
+
+	// Create yet another request and cancel it.
+	// We still do not send a PING frame along with the reset.
+	// We've received a HEADERS frame, but it came before the response to the PING.
+	makeAndResetRequest()
+	tc.wantNoFrame()
+
+	// The server responds to our PING.
+	tc.writePing(true, data1)
+	tc.wantNoFrame()
+
+	// Create yet another request and cancel it.
+	// Still no PING frame; we got a response to the previous one,
+	// but no HEADERS or DATA.
+	makeAndResetRequest()
+	tc.wantNoFrame()
+
+	// Server belatedly responds to the second request.
+	tc.writeResponse(3, true, ":status", "200")
+	tc.wantNoFrame()
+
+	// One more request.
+	// This time we send a PING frame.
+	makeAndResetRequest()
+	tc.wantFrameType(FramePing)
+}
+
+func TestTransportDoNotHangOnZeroMaxFrameSize(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.writeSettings(Setting{ID: SettingMaxFrameSize, Val: 0})
+	tc.wantFrameType(FrameSettings)
+
+	body := tc.stringBody("body")
+	tc.roundTrip(newTestReq(t, "POST", "https://dummy.tld/", body))
+	// Previously, https://go.dev/issue/78476 caused an infinite hang here.
+}
+
+func TestTransportDisableCompression(t *testing.T) {
+	var cfg testTransportConfig
+	cfg.disableCompression = true
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	got := tc.readHeaders(rt.streamID(), true)
+	for _, hf := range got {
+		if hf[0] == "accept-encoding" {
+			t.Errorf("request headers have accept-encoding: %q", hf[1])
+		}
+	}
+	// The same request, with the compression on, asks for gzip.
+	tc2 := newTestClientConn(t, nil)
+	defer tc2.Close()
+	tc2.greet()
+	rt2 := tc2.request("GET", "https://dummy.tld/", nil)
+	found := false
+	for _, hf := range tc2.readHeaders(rt2.streamID(), true) {
+		if hf[0] == "accept-encoding" && hf[1] == "gzip" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no accept-encoding: gzip when the compression is on")
+	}
+}
+
+// tests Transport.HTTP2.StrictMaxConcurrentRequests
+func TestTransportRequestsStallAtServerLimit(t *testing.T) {
+	const maxConcurrent = 2
+
+	var cfg testTransportConfig
+	cfg.h2 = Config{StrictMaxConcurrentRequests: true}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet(Setting{SettingMaxConcurrentStreams, maxConcurrent})
+
+	// Start maxConcurrent+2 requests.
+	// The server does not respond to any of them yet.
+	rts := make([dynamic]*testRoundTrip, 0, maxConcurrent+2, context.temp)
+	for k := 0; k < maxConcurrent+2; k++ {
+		rt := tc.request("GET", fmt.SprintfIn(context.temp, "https://dummy.tld/%d", k), nil)
+		rts = append(rts, rt)
+
+		if k < maxConcurrent {
+			// We are under the stream limit, so the client sends the request.
+			tc.wantHeaders(clientWantHeader{
+				streamID:  rt.streamID(),
+				endStream: true,
+				header: [][2]string{
+					{":authority", "dummy.tld"},
+					{":method", "GET"},
+					{":path", fmt.SprintfIn(context.temp, "/%d", k)},
+				},
+			})
+		} else {
+			// We have reached the stream limit, so the client cannot send the request.
+			tc.wantIdle()
+		}
+		if rt.isDone() {
+			t.Fatalf("rt %v done", k)
+		}
+	}
+
+	// Cancel the maxConcurrent'th request.
+	// The request should fail.
+	rts[maxConcurrent].cancel()
+	if err := rts[maxConcurrent].err(); err == nil {
+		t.Fatalf("RoundTrip(%d) should have failed due to cancel, did not", maxConcurrent)
+	}
+
+	// No requests should be complete, except for the canceled one.
+	for i, rt := range rts {
+		if i != maxConcurrent && rt.isDone() {
+			t.Fatalf("RoundTrip(%d) is done, but should not be", i)
+		}
+	}
+
+	// Server responds to a request, unblocking the last one.
+	tc.writeResponse(rts[0].streamID(), true, ":status", "200")
+	tc.wantHeaders(clientWantHeader{
+		streamID:  rts[maxConcurrent+1].streamID(),
+		endStream: true,
+		header: [][2]string{
+			{":authority", "dummy.tld"},
+			{":method", "GET"},
+			{":path", fmt.SprintfIn(context.temp, "/%d", maxConcurrent+1)},
+		},
+	})
+	rts[0].wantStatus(200)
+}

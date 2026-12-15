@@ -44,6 +44,13 @@ type Server struct {
 	// Listener is the network listener of the server.
 	Listener net.Listener
 
+	// EnableHTTP2 controls whether HTTP/2 is enabled on the server.
+	// It must be set before calling Client, Start, or StartTLS.
+	//
+	// With it the TLS server offers "h2" only, and the transport of its client has
+	// ForceAttemptHTTP2.
+	EnableHTTP2 bool
+
 	// TLS is the optional TLS configuration, populated with a new config
 	// after TLS is started. If set on an unstarted server before StartTLS
 	// is called, existing fields are copied into the new config.
@@ -173,6 +180,7 @@ func (s *Server) newClient(name, suffix string) {
 	}, s.alloc)
 	s.tr.Memory = s.alloc
 	s.tr.Dial = s.dial
+	s.tr.ForceAttemptHTTP2 = s.EnableHTTP2
 	s.cl.Transport = &s.tr
 	s.client = &s.cl
 }
@@ -193,6 +201,9 @@ func (s *Server) initTLS() (tlsClientConfig *tls.Config) cant {
 	if s.TLS.NextProtos == nil {
 		nextProtos := make([]string, 1, a)
 		nextProtos[0] = "http/1.1"
+		if s.EnableHTTP2 {
+			nextProtos[0] = "h2"
+		}
 		s.TLS.NextProtos = nextProtos
 	}
 	if len(s.TLS.Certificates) == 0 {

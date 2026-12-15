@@ -1,0 +1,517 @@
+// Copyright 2025 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from golang.org/x/net v0.50.0, internal/httpcommon/request_test.go. (In Go's
+// tree the package has no tests.) It is in the package httpcommon_test: net/http imports the
+// package.
+
+package httpcommon_test
+
+import (
+	"cmp"
+	"io"
+	"net/http"
+	"net/http/internal/httpcommon"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestEncodeHeaders(t *testing.T) {
+	context.allocator = context.temp
+	type header struct {
+		name  string
+		value string
+	}
+	for _, test := range []struct {
+		name               string
+		in                 httpcommon.EncodeHeadersParam
+		want               httpcommon.EncodeHeadersResult
+		wantHeaders        []header
+		disableCompression bool
+	}{{
+		name: "simple request",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				return newRequest("GET", "https://example.tld/", nil)
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "host set from URL",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Host = ""
+				req.URL.Host = "example.tld"
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "chunked transfer-encoding",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Header.Set("Transfer-Encoding", "chunked") // ignored
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "connection close",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Header.Set("Connection", "close")
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "connection keep-alive",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Header.Set("Connection", "keep-alive")
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "normal connect",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				return newRequest("CONNECT", "https://example.tld/", nil)
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "CONNECT"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "extended connect",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("CONNECT", "https://example.tld/", nil)
+				req.Header.Set(":protocol", "foo")
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "CONNECT"},
+			{":path", "/"},
+			{":protocol", "foo"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "trailers",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Trailer = make(http.Header)
+				req.Trailer.Set("a", "1")
+				req.Trailer.Set("b", "2")
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: true,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"trailer", "A,B"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "override user-agent",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Header.Set("User-Agent", "GopherTron 9000")
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "GopherTron 9000"},
+		},
+	}, {
+		name: "disable user-agent",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Header["User-Agent"] = nil
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+		},
+	}, {
+		name: "ignore host header",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Header.Set("Host", "gophers.tld/") // ignored
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "crumble cookie header",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Header.Set("Cookie", "a=b; b=c; c=d")
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+			// Cookie header is split into separate header fields.
+			{"cookie", "a=b"},
+			{"cookie", "b=c"},
+			{"cookie", "c=d"},
+		},
+	}, {
+		name: "post with nil body",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				return newRequest("POST", "https://example.tld/", nil)
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "POST"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+			{"content-length", "0"},
+		},
+	}, {
+		name: "post with NoBody",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				return newRequest("POST", "https://example.tld/", http.NoBody)
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "POST"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+			{"content-length", "0"},
+		},
+	}, {
+		name: "post with Content-Length",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				type reader struct{ io.ReadCloser }
+				req := newRequest("POST", "https://example.tld/", reader{})
+				req.ContentLength = 10
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     true,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "POST"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+			{"content-length", "10"},
+		},
+	}, {
+		name: "post with unknown Content-Length",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				type reader struct{ io.ReadCloser }
+				req := newRequest("POST", "https://example.tld/", reader{})
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     true,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "POST"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "gzip"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "explicit accept-encoding",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("GET", "https://example.tld/", nil)
+				req.Header.Set("Accept-Encoding", "deflate")
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "GET"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"accept-encoding", "deflate"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "head request",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				return newRequest("HEAD", "https://example.tld/", nil)
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "HEAD"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"user-agent", "default-user-agent"},
+		},
+	}, {
+		name: "range request",
+		in: httpcommon.EncodeHeadersParam{
+			Request: newReq(func() *http.Request {
+				req := newRequest("HEAD", "https://example.tld/", nil)
+				req.Header.Set("Range", "bytes=0-10")
+				return req
+			}),
+			DefaultUserAgent: "default-user-agent",
+		},
+		want: httpcommon.EncodeHeadersResult{
+			HasBody:     false,
+			HasTrailers: false,
+		},
+		wantHeaders: []header{
+			{":authority", "example.tld"},
+			{":method", "HEAD"},
+			{":path", "/"},
+			{":scheme", "https"},
+			{"user-agent", "default-user-agent"},
+			{"range", "bytes=0-10"},
+		},
+	}} {
+		t.Run(test.name, func(t *testing.T) {
+			var gotHeaders [dynamic]header
+			defer free(gotHeaders)
+			if httpcommon.IsRequestGzip(test.in.Request.Method, test.in.Request.Header, test.disableCompression) {
+				test.in.AddGzipHeader = true
+			}
+
+			got, err := httpcommon.EncodeHeaders(test.in, func(name, value string) {
+				gotHeaders = append(gotHeaders, header{strings.Concat(context.temp, name), strings.Concat(context.temp, value)})
+			})
+			if err != nil {
+				t.Fatalf("EncodeHeaders = %v", err)
+			}
+			if got.HasBody != test.want.HasBody {
+				t.Errorf("HasBody = %v, want %v", got.HasBody, test.want.HasBody)
+			}
+			if got.HasTrailers != test.want.HasTrailers {
+				t.Errorf("HasTrailers = %v, want %v", got.HasTrailers, test.want.HasTrailers)
+			}
+			cmpHeader := func(a, b header) int {
+				return cmp.Or(
+					cmp.Compare(a.name, b.name),
+					cmp.Compare(a.value, b.value),
+				)
+			}
+			slices.SortFunc(gotHeaders[:], cmpHeader)
+			slices.SortFunc(test.wantHeaders, cmpHeader)
+			if !slices.Equal(gotHeaders[:], test.wantHeaders) {
+				t.Errorf("got headers:")
+				for _, h := range gotHeaders {
+					t.Errorf("  %v: %q", h.name, h.value)
+				}
+				t.Errorf("want headers:")
+				for _, h := range test.wantHeaders {
+					t.Errorf("  %v: %q", h.name, h.value)
+				}
+			}
+		})
+	}
+}
+
+func newReq(f func() *http.Request) httpcommon.Request {
+	req := f()
+	contentLength := req.ContentLength
+	if req.Body == nil || req.Body == http.NoBody {
+		contentLength = 0
+	} else if contentLength == 0 {
+		contentLength = -1
+	}
+	return httpcommon.Request{
+		Header:              map[string][dynamic]string(req.Header),
+		Trailer:             map[string][dynamic]string(req.Trailer),
+		URL:                 req.URL,
+		Host:                req.Host,
+		Method:              req.Method,
+		ActualContentLength: contentLength,
+	}
+}
+
+// newRequest is Go's must(http.NewRequest(...)); the memory is the test's temporary memory.
+func newRequest(method, url string, body io.Reader) *http.Request {
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		panic("bad request")
+	}
+	return req
+}

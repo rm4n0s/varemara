@@ -1,0 +1,678 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/vendor/golang.org/x/net/http2/hpack/hpack.go.
+
+// Package hpack implements HPACK, a compression format for
+// efficiently representing HTTP header fields in the context of HTTP/2.
+//
+// See http://tools.ietf.org/html/draft-ietf-httpbis-header-compression-09
+//
+// In Go it is golang.org/x/net/http2/hpack, which the standard library has in
+// its vendor directory. The strings of a [HeaderField] that a [Decoder] gives to
+// its emit function are views: they are good until the function returns, and the
+// function copies what it keeps.
+package hpack
+
+import (
+	"fmt"
+	"mem"
+	"unsafe"
+)
+
+// Go's DecodingError is the tags of the errors of [Decoder.Write], [Decoder.Close]
+// and [Decoder.DecodeFull] that [IsDecodingError] knows:
+// TableSizeUpdateMisplaced, TableSizeUpdateTooLarge, Truncated, VarintOverflow and
+// InvalidIndex (Go's InvalidIndexError, with the metadata index).
+
+// IsDecodingError reports whether err is something the spec defines as a
+// decoding error: Go's err.(DecodingError). [ErrStringLength] and
+// [ErrInvalidHuffman] are not.
+func IsDecodingError(err error) bool {
+	if err == nil {
+		return false
+	}
+	switch err.Tag {
+	case Decoder.parseDynamicTableSizeUpdate.TableSizeUpdateMisplaced,
+		Decoder.parseDynamicTableSizeUpdate.TableSizeUpdateTooLarge,
+		Decoder.Close.Truncated,
+		readVarInt.VarintOverflow,
+		Decoder.parseFieldIndexed.InvalidIndex,
+		Decoder.parseFieldLiteral.InvalidIndex:
+		return true
+	}
+	return false
+}
+
+// A HeaderField is a name-value pair. Both the name and value are
+// treated as opaque sequences of octets.
+type HeaderField struct {
+	Name, Value string
+
+	// Sensitive means that this header field should never be
+	// indexed.
+	Sensitive bool
+}
+
+// IsPseudo reports whether the header field is an http2 pseudo header.
+// That is, it reports whether it starts with a colon.
+// It is not otherwise guaranteed to be a valid pseudo header field,
+// though.
+func (hf HeaderField) IsPseudo() bool {
+	return len(hf.Name) != 0 && hf.Name[0] == ':'
+}
+
+// String returns the text of the field. Allocates.
+func (hf HeaderField) String(a mem.Allocator = context.allocator) string {
+	var suffix string
+	if hf.Sensitive {
+		suffix = " (sensitive)"
+	}
+	return fmt.SprintfIn(a, "header field %q = %q%s", hf.Name, hf.Value, suffix)
+}
+
+// Size returns the size of an entry per RFC 7541 section 4.1.
+func (hf HeaderField) Size() uint32 {
+	// https://httpwg.org/specs/rfc7541.html#rfc.section.4.1
+	// "The size of the dynamic table is the sum of the size of
+	// its entries. The size of an entry is the sum of its name's
+	// length in octets (as defined in Section 5.2), its value's
+	// length in octets (see Section 5.2), plus 32.  The size of
+	// an entry is calculated using the length of the name and
+	// value without any Huffman encoding applied."
+
+	// This can overflow if somebody makes a large HeaderField
+	// Name and/or Value by hand, but we don't care, because that
+	// won't happen on the wire because the encoding doesn't allow
+	// it.
+	return uint32(len(hf.Name) + len(hf.Value) + 32)
+}
+
+// A Decoder is the decoding context for incremental processing of
+// header blocks. It owns its dynamic table and its buffers; [Decoder.Free]
+// gives them back.
+type Decoder struct {
+	dynTab dynamicTable
+	emit   func(f HeaderField)
+
+	emitEnabled bool // whether calls to emit are enabled
+	maxStrLen   int  // 0 means unlimited
+
+	// buf is the unparsed buffer. It's only written to
+	// saveBuf if it was truncated in the middle of a header
+	// block. Because it's usually not owned, we can only
+	// process it under Write.
+	buf []byte // not owned; only valid during Write
+
+	// saveBuf is previous data passed to Write which we weren't able
+	// to fully parse before. Unlike buf, we own this data.
+	saveBuf [dynamic]byte
+
+	// scratch holds the strings of a field that came Huffman-coded, while it is
+	// emitted (Go makes a string for each). The fields that are views of it
+	// are good until the emit function returns.
+	scratch [dynamic]byte
+
+	firstField bool // processing the first field of the header block
+
+	alloc mem.Allocator
+}
+
+// NewDecoder returns a new decoder with the provided maximum dynamic
+// table size. The emitFunc will be called for each valid field
+// parsed, in the same thread as calls to Write, before Write returns. The
+// strings of the field are views, good until emitFunc returns. emitFunc
+// has to live as long as the decoder: a function literal that is kept is
+// cloned by the caller (clone), and the caller frees it.
+//
+// Allocates: the decoder and its dynamic table are blocks of a, which
+// [Decoder.Free] gives back.
+func NewDecoder(maxDynamicTableSize uint32, emitFunc func(f HeaderField), a mem.Allocator = context.allocator) *Decoder {
+	d := new(Decoder, a)
+	d.alloc = a
+	d.emit = emitFunc
+	d.emitEnabled = true
+	d.firstField = true
+	d.saveBuf = make([dynamic]byte, 0, 0, a)
+	d.scratch = make([dynamic]byte, 0, 0, a)
+	d.dynTab.table.init(a)
+	d.dynTab.allowedMaxSize = maxDynamicTableSize
+	d.dynTab.setMaxSize(maxDynamicTableSize)
+	return d
+}
+
+// Free gives back the decoder, its table and its buffers. Go has no such method.
+func (d *Decoder) Free() {
+	d.dynTab.table.free()
+	free(d.saveBuf)
+	free(d.scratch)
+	a := d.alloc
+	*d = Decoder{}
+	free(d, a)
+}
+
+// Go's ErrStringLength is the tag StringLength of [Decoder.Write]: the max
+// string length (as configured by Decoder.SetMaxStringLength) would be violated.
+// It is the tag of Decoder.readString, Decoder.callEmit and huffmanDecode.
+
+// IsStringLength reports whether err is Go's ErrStringLength.
+func IsStringLength(err error) bool {
+	if err == nil {
+		return false
+	}
+	switch err.Tag {
+	case Decoder.readString.StringLength, Decoder.callEmit.StringLength, huffmanDecode.StringLength, Decoder.saveLimit.StringLength:
+		return true
+	}
+	return false
+}
+
+// SetMaxStringLength sets the maximum size of a HeaderField name or
+// value string. If a string exceeds this length (even after any
+// decompression), Write will fail with the tag StringLength.
+// A value of 0 means unlimited and is the default from NewDecoder.
+func (d *Decoder) SetMaxStringLength(n int) {
+	d.maxStrLen = n
+}
+
+// SetEmitFunc changes the callback used when new header fields
+// are decoded.
+// It must be non-nil. It does not affect EmitEnabled.
+func (d *Decoder) SetEmitFunc(emitFunc func(f HeaderField)) {
+	d.emit = emitFunc
+}
+
+// SetEmitEnabled controls whether the emitFunc provided to NewDecoder
+// should be called. The default is true.
+//
+// This facility exists to let servers enforce MAX_HEADER_LIST_SIZE
+// while still decoding and keeping in-sync with decoder state, but
+// without doing unnecessary decompression or generating unnecessary
+// garbage for header fields past the limit.
+func (d *Decoder) SetEmitEnabled(v bool) { d.emitEnabled = v }
+
+// EmitEnabled reports whether calls to the emitFunc provided to NewDecoder
+// are currently enabled. The default is true.
+func (d *Decoder) EmitEnabled() bool { return d.emitEnabled }
+
+// TODO: add method *Decoder.Reset(maxSize, emitFunc) to let callers re-use Decoders and their
+// underlying buffers for garbage reasons.
+
+// SetMaxDynamicTableSize sets the size that the dynamic table may have now.
+func (d *Decoder) SetMaxDynamicTableSize(v uint32) {
+	d.dynTab.setMaxSize(v)
+}
+
+// SetAllowedMaxDynamicTableSize sets the upper bound that the encoded
+// stream (via dynamic table size updates) may set the maximum size
+// to.
+func (d *Decoder) SetAllowedMaxDynamicTableSize(v uint32) {
+	d.dynTab.allowedMaxSize = v
+}
+
+type dynamicTable struct {
+	// https://httpwg.org/specs/rfc7541.html#rfc.section.2.3.2
+	table          headerFieldTable
+	size           uint32 // in bytes
+	maxSize        uint32 // current maxSize
+	allowedMaxSize uint32 // maxSize may go up to this, inclusive
+}
+
+func (dt *dynamicTable) setMaxSize(v uint32) {
+	dt.maxSize = v
+	dt.evict()
+}
+
+func (dt *dynamicTable) add(f HeaderField) {
+	dt.table.addEntry(f)
+	dt.size += f.Size()
+	dt.evict()
+}
+
+// If we're too big, evict old stuff.
+func (dt *dynamicTable) evict() {
+	var n int
+	for dt.size > dt.maxSize && n < dt.table.len() {
+		dt.size -= dt.table.ents[n].Size()
+		n++
+	}
+	dt.table.evictOldest(n)
+}
+
+func (d *Decoder) maxTableIndex() int {
+	// This should never overflow. RFC 7540 Section 6.5.2 limits the size of
+	// the dynamic table to 2^32 bytes, where each entry will occupy more than
+	// one byte. Further, the staticTable has a fixed, small length.
+	return d.dynTab.table.len() + staticLen
+}
+
+// at returns the field at index i of the tables. The strings are views of the
+// static table or of the entry of the dynamic table, which is good until the
+// next field is added.
+func (d *Decoder) at(i uint64) (hf HeaderField, ok bool) {
+	// See Section 2.3.3.
+	if i == 0 {
+		return
+	}
+	if i <= uint64(staticLen) {
+		return staticEnts[i-1], true
+	}
+	if i > uint64(d.maxTableIndex()) {
+		return
+	}
+	// In the dynamic table, newer entries have lower indices.
+	// However, dt.ents[0] is the oldest entry. Hence, dt.ents is
+	// the reversed dynamic table.
+	dt := &d.dynTab.table
+	return dt.ents[dt.len()-(int(i)-staticLen)], true
+}
+
+// DecodeFull decodes an entire block. Allocates: the result is one block of a,
+// with the fields and their texts, which the caller frees with free(fields, a).
+// It is nil when the block has no field.
+//
+// TODO: remove this method and make it incremental later? This is
+// easier for debugging now.
+func (d *Decoder) DecodeFull(p []byte, a mem.Allocator = context.allocator) []HeaderField cant {
+	saveFunc := d.emit
+	defer func() { d.emit = saveFunc }()
+	var list fieldList
+	list.init()
+	defer list.free()
+	into := &list
+	d.emit = func(f HeaderField) { into.add(f) }
+	_ = try d.Write(p)
+	try d.Close()
+	return list.result(a)
+}
+
+// A fieldList collects the fields of DecodeFull: the texts are copied at once,
+// since a field is a view of memory that the decoder reuses.
+type fieldList struct {
+	fields [dynamic]HeaderField
+	// the text of field k is text[off[k].name:off[k].end]: name, then value
+	off  [dynamic][3]int
+	text [dynamic]byte
+}
+
+func (l *fieldList) init() {
+	l.fields = make([dynamic]HeaderField, 0, 0, context.temp)
+	l.off = make([dynamic][3]int, 0, 0, context.temp)
+	l.text = make([dynamic]byte, 0, 0, context.temp)
+}
+
+func (l *fieldList) free() {
+	free(l.fields)
+	free(l.off)
+	free(l.text)
+}
+
+func (l *fieldList) add(f HeaderField) {
+	start := len(l.text)
+	l.text = append(l.text, f.Name...)
+	mid := len(l.text)
+	l.text = append(l.text, f.Value...)
+	l.fields = append(l.fields, HeaderField{Sensitive: f.Sensitive})
+	l.off = append(l.off, [3]int{start, mid, len(l.text)})
+}
+
+// result makes the block: the fields first, the texts behind them.
+func (l *fieldList) result(a mem.Allocator) []HeaderField {
+	if len(l.fields) == 0 {
+		return nil
+	}
+	// The block is made of HeaderFields, so that it is aligned for them: the fields come
+	// first and the texts in the room behind them.
+	size := int(unsafe.Sizeof(HeaderField{}))
+	fieldsSize := len(l.fields) * size
+	words := (fieldsSize + len(l.text) + size - 1) / size
+	whole := make([]HeaderField, words, a)
+	list := whole[:len(l.fields)]
+	bh := sliceHeader{unsafe.Pointer(&whole[0]), words * size, words * size}
+	block := *(*[]byte)(unsafe.Pointer(&bh))
+	texts := block[fieldsSize:]
+	copy(texts, l.text[:])
+	for k := range l.fields {
+		o := l.off[k]
+		list[k] = HeaderField{
+			Name:      view(texts[o[0]:o[1]]),
+			Value:     view(texts[o[1]:o[2]]),
+			Sensitive: l.fields[k].Sensitive,
+		}
+	}
+	return list
+}
+
+// Close declares that the decoding is complete and resets the Decoder
+// to be reused again for a new header block. If there is any remaining
+// data in the decoder's buffer, Close fails with the tag Truncated.
+func (d *Decoder) Close() cant Truncated {
+	if len(d.saveBuf) > 0 {
+		d.saveBuf = d.saveBuf[:0]
+		fail Truncated("truncated headers")
+	}
+	d.firstField = true
+	return
+}
+
+// saveLimit is the last resort of Go's Write against a buffer that grows: n
+// bytes of a field are kept. The checks of readString come first and keep a field
+// to some 2*maxStrLen+4 bytes, so no input gets here (the test calls it itself).
+func (d *Decoder) saveLimit(n int) cant StringLength {
+	const varIntOverhead = 8 // conservative
+	if d.maxStrLen != 0 && int64(n) > 2*(int64(d.maxStrLen)+varIntOverhead) {
+		fail StringLength("hpack: string too long")
+	}
+	return
+}
+
+// Write decodes the header fields that p starts or goes on with, and calls
+// the emit function for each one that is whole. The rest of an unfinished one
+// is kept for the next call. It fails with a tag of a decoding error
+// ([IsDecodingError]), with InvalidHuffman or with StringLength.
+func (d *Decoder) Write(p []byte) (n int) cant {
+	if len(p) == 0 {
+		// Prevent state machine CPU attacks (making us redo
+		// work up to the point of finding out we don't have
+		// enough data)
+		return
+	}
+	// Only copy the data if we have to. Optimistically assume
+	// that p will contain a complete header block.
+	if len(d.saveBuf) == 0 {
+		d.buf = p
+	} else {
+		d.saveBuf = append(d.saveBuf, p...)
+		d.buf = d.saveBuf[:]
+		// Go's Reset: the bytes stay where they are, and d.buf is a view of them.
+		d.saveBuf = d.saveBuf[:0]
+	}
+
+	for len(d.buf) > 0 {
+		more, err := d.parseHeaderFieldRepr()
+		if more {
+			// Extra paranoia, making sure saveBuf won't
+			// get too large. All the varint and string
+			// reading code earlier should already catch
+			// overlong things and return ErrStringLength,
+			// but keep this as a last resort.
+			try d.saveLimit(len(d.buf))
+			// d.buf may be the start of saveBuf itself: the copy is then onto itself.
+			keep := d.buf
+			d.saveBuf = d.saveBuf[:0]
+			d.saveBuf = append(d.saveBuf, keep...)
+			return len(p)
+		}
+		d.firstField = false
+		if err != nil {
+			fail err
+		}
+	}
+	return len(p)
+}
+
+type indexType int
+
+const (
+	indexedTrue indexType = iota
+	indexedFalse
+	indexedNever
+)
+
+func (v indexType) indexed() bool   { return v == indexedTrue }
+func (v indexType) sensitive() bool { return v == indexedNever }
+
+// parseHeaderFieldRepr parses one representation. more is true if there isn't
+// enough data available (Go's errNeedMore); any error is fatal.
+// consumes d.buf iff it returns no error and not more.
+// precondition: must be called with len(d.buf) > 0
+func (d *Decoder) parseHeaderFieldRepr() (more bool) cant {
+	b := d.buf[0]
+	switch {
+	case b&128 != 0:
+		// Indexed representation.
+		// High bit set?
+		// https://httpwg.org/specs/rfc7541.html#rfc.section.6.1
+		return try d.parseFieldIndexed()
+	case b&192 == 64:
+		// 6.2.1 Literal Header Field with Incremental Indexing
+		// 0b10xxxxxx: top two bits are 10
+		// https://httpwg.org/specs/rfc7541.html#rfc.section.6.2.1
+		return try d.parseFieldLiteral(6, indexedTrue)
+	case b&240 == 0:
+		// 6.2.2 Literal Header Field without Indexing
+		// 0b0000xxxx: top four bits are 0000
+		// https://httpwg.org/specs/rfc7541.html#rfc.section.6.2.2
+		return try d.parseFieldLiteral(4, indexedFalse)
+	case b&240 == 16:
+		// 6.2.3 Literal Header Field never Indexed
+		// 0b0001xxxx: top four bits are 0001
+		// https://httpwg.org/specs/rfc7541.html#rfc.section.6.2.3
+		return try d.parseFieldLiteral(4, indexedNever)
+	case b&224 == 32:
+		// 6.3 Dynamic Table Size Update
+		// Top three bits are '001'.
+		// https://httpwg.org/specs/rfc7541.html#rfc.section.6.3
+		return try d.parseDynamicTableSizeUpdate()
+	}
+
+	// Go ends with DecodingError{"invalid encoding"}. Every byte has one of the
+	// five forms above (TestNoInvalidEncoding), so the end cannot be reached.
+	panic("hpack: invalid encoding")
+}
+
+// (same invariants and behavior as parseHeaderFieldRepr)
+func (d *Decoder) parseFieldIndexed() (more bool) cant InvalidIndex {
+	buf := d.buf
+	idx, buf, ok := try readVarInt(7, buf)
+	if !ok {
+		return true
+	}
+	hf, ok := d.at(idx)
+	if !ok {
+		fail InvalidIndex("invalid indexed representation index", index: int(idx))
+	}
+	d.buf = buf
+	try d.callEmit(HeaderField{Name: hf.Name, Value: hf.Value})
+	return false
+}
+
+// (same invariants and behavior as parseHeaderFieldRepr)
+func (d *Decoder) parseFieldLiteral(n uint8, it indexType) (more bool) cant InvalidIndex {
+	buf := d.buf
+	nameIdx, buf, ok := try readVarInt(n, buf)
+	if !ok {
+		return true
+	}
+
+	var hf HeaderField
+	wantStr := d.emitEnabled || it.indexed()
+	var undecodedName undecodedString
+	if nameIdx > 0 {
+		ihf, ok := d.at(nameIdx)
+		if !ok {
+			fail InvalidIndex("invalid indexed representation index", index: int(nameIdx))
+		}
+		hf.Name = ihf.Name
+	} else {
+		undecodedName, buf, ok = try d.readString(buf)
+		if !ok {
+			return true
+		}
+	}
+	undecodedValue, buf, ok := try d.readString(buf)
+	if !ok {
+		return true
+	}
+	if wantStr {
+		// Both strings are decoded into one scratch buffer that does not grow
+		// while they are, so that the first one stays where it is.
+		d.reserve(undecodedName, undecodedValue)
+		if nameIdx <= 0 {
+			hf.Name = try d.decodeString(undecodedName)
+		}
+		hf.Value = try d.decodeString(undecodedValue)
+	}
+	d.buf = buf
+	hf.Sensitive = it.sensitive()
+	// Go adds the field to the table first and then emits it. The name of hf may be
+	// the view of an entry that the table evicts when it adds, so here it is emitted first.
+	try d.callEmit(hf)
+	if it.indexed() {
+		d.dynTab.add(hf)
+	}
+	return false
+}
+
+func (d *Decoder) callEmit(hf HeaderField) cant StringLength {
+	if d.maxStrLen != 0 {
+		if len(hf.Name) > d.maxStrLen || len(hf.Value) > d.maxStrLen {
+			fail StringLength("hpack: string too long")
+		}
+	}
+	if d.emitEnabled {
+		d.emit(hf)
+	}
+	return
+}
+
+// (same invariants and behavior as parseHeaderFieldRepr)
+func (d *Decoder) parseDynamicTableSizeUpdate() (more bool) cant TableSizeUpdateMisplaced, TableSizeUpdateTooLarge {
+	// RFC 7541, sec 4.2: This dynamic table size update MUST occur at the
+	// beginning of the first header block following the change to the dynamic table size.
+	if !d.firstField && d.dynTab.size > 0 {
+		fail TableSizeUpdateMisplaced("dynamic table size update MUST occur at the beginning of a header block")
+	}
+
+	buf := d.buf
+	size, buf, ok := try readVarInt(5, buf)
+	if !ok {
+		return true
+	}
+	if size > uint64(d.dynTab.allowedMaxSize) {
+		fail TableSizeUpdateTooLarge("dynamic table size update too large", size: size)
+	}
+	d.dynTab.setMaxSize(uint32(size))
+	d.buf = buf
+	return false
+}
+
+// readVarInt reads an unsigned variable length integer off the
+// beginning of p. n is the parameter as described in
+// https://httpwg.org/specs/rfc7541.html#rfc.section.5.1.
+//
+// n must always be between 1 and 8.
+//
+// The returned remain buffer is either a smaller suffix of p, or it is p. ok is
+// false (Go's errNeedMore) if p doesn't contain a complete integer.
+func readVarInt(n byte, p []byte) (i uint64, remain []byte, ok bool) cant VarintOverflow {
+	if n < 1 || n > 8 {
+		panic("bad n")
+	}
+	if len(p) == 0 {
+		return 0, p, false
+	}
+	i = uint64(p[0])
+	if n < 8 {
+		i &= (1 << uint64(n)) - 1
+	}
+	if i < (1<<uint64(n))-1 {
+		return i, p[1:], true
+	}
+
+	origP := p
+	p = p[1:]
+	var m uint64
+	for len(p) > 0 {
+		b := p[0]
+		p = p[1:]
+		i += uint64(b&127) << m
+		if b&128 == 0 {
+			return i, p, true
+		}
+		m += 7
+		if m >= 63 { // TODO: proper overflow check. making this up.
+			fail VarintOverflow("varint integer overflow")
+		}
+	}
+	return 0, origP, false
+}
+
+// readString reads an hpack string from p.
+//
+// It returns a reference to the encoded string data to permit deferring decode costs
+// until after the caller verifies all data is present. ok is false (Go's
+// errNeedMore) when p ends before the string does.
+func (d *Decoder) readString(p []byte) (u undecodedString, remain []byte, ok bool) cant StringLength {
+	if len(p) == 0 {
+		return u, p, false
+	}
+	isHuff := p[0]&128 != 0
+	strLen, p, ok := try readVarInt(7, p)
+	if !ok {
+		return u, p, false
+	}
+	if d.maxStrLen != 0 && strLen > uint64(d.maxStrLen) {
+		// Returning an error here means Huffman decoding errors
+		// for non-indexed strings past the maximum string length
+		// are ignored, but the server is returning an error anyway
+		// and because the string is not indexed the error will not
+		// affect the decoding state.
+		fail StringLength("hpack: string too long")
+	}
+	if uint64(len(p)) < strLen {
+		return u, p, false
+	}
+	u.isHuff = isHuff
+	u.b = p[:strLen]
+	return u, p[strLen:], true
+}
+
+type undecodedString struct {
+	isHuff bool
+	b      []byte
+}
+
+// reserve makes room in the scratch buffer for the two strings decoded: a
+// Huffman code is at least 5 bits for a byte, so a string is at most twice as
+// long as its code.
+func (d *Decoder) reserve(a, b undecodedString) {
+	need := 0
+	if a.isHuff {
+		need += 2*len(a.b) + 1
+	}
+	if b.isHuff {
+		need += 2*len(b.b) + 1
+	}
+	d.scratch = d.scratch[:0]
+	if cap(d.scratch) < need {
+		free(d.scratch)
+		d.scratch = make([dynamic]byte, 0, need, d.alloc)
+	}
+}
+
+// decodeString returns the string of u: a view of the input or, for a Huffman
+// code, of the scratch buffer. It is good until the next field is read.
+func (d *Decoder) decodeString(u undecodedString) string cant {
+	if !u.isHuff {
+		return view(u.b)
+	}
+	start := len(d.scratch)
+	try huffmanDecode(&d.scratch, d.maxStrLen, u.b)
+	return view(d.scratch[start:])
+}
+
+// view is the bytes of p as a string, without a copy.
+func view(p []byte) string {
+	if len(p) == 0 {
+		return ""
+	}
+	return unsafe.String(&p[0], len(p))
+}
+
+// sliceHeader is what a slice is made of (SPEC §21.1).
+type sliceHeader struct {
+	data     unsafe.Pointer
+	len, cap int
+}

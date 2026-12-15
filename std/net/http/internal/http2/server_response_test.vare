@@ -1,0 +1,470 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/server_test.go
+// (the tests of the response: from TestServer_Response_NoData on).
+
+package http2
+
+import (
+	"strconv"
+	"sync"
+	"testing"
+)
+
+// getSlash makes a GET of / on the stream 1.
+func getSlash(st *serverTester) { st.bodylessReq1() }
+
+// testServerResponse runs a server whose handler is given, lets the client function
+// talk to it, and waits for the handler to be done.
+func testServerResponse(t *testing.T, handler func(st *serverTester, w *responseWriter, r *ServerRequest), client func(*serverTester)) {
+	done := sync.NewChan[bool](1)
+	defer done.Free()
+	var st *serverTester
+	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		if r.Body == nil {
+			st.errorf("nil Body")
+		}
+		handler(st, w, r)
+		done.Send(true)
+	}, nil)
+	defer st.Close()
+
+	st.greet()
+	client(st)
+	done.Recv()
+}
+
+func TestServer_Response_NoData(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		// Nothing.
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: true,
+		})
+	})
+}
+
+func TestServer_Response_NoData_Header_FooBar(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Foo-Bar", "some-value")
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: true,
+			header: []string{
+				":status", "200",
+				"foo-bar", "some-value",
+				"content-length", "0",
+			},
+		})
+	})
+}
+
+// Reject content-length headers containing a sign.
+// See https://golang.org/issue/39017
+func TestServerIgnoresContentLengthSignWhenWritingChunks(t *testing.T) {
+	testIgnoresContentLengthSign(t, "3", "3")                                       // proper content-length
+	testIgnoresContentLengthSign(t, "+3", "0")                                      // ignore cl with plus sign
+	testIgnoresContentLengthSign(t, "-3", "0")                                      // ignore cl with minus sign
+	testIgnoresContentLengthSign(t, "9223372036854775807", "9223372036854775807") // max int64, for safe uint64->int64 conversion
+	testIgnoresContentLengthSign(t, "9223372036854775808", "0")                   // overflows int64, so ignored
+}
+
+func testIgnoresContentLengthSign(t *testing.T, cl, wantCL string) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Set("content-length", cl)
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: true,
+			header: []string{
+				":status", "200",
+				"content-length", wantCL,
+			},
+		})
+	})
+}
+
+// Reject content-length headers containing a sign.
+// See https://golang.org/issue/39017
+func TestServerRejectsContentLengthWithSignNewRequests(t *testing.T) {
+	testRejectsContentLengthSign(t, "3", 3)
+	testRejectsContentLengthSign(t, "+3", 0)
+	testRejectsContentLengthSign(t, "-3", 0)
+	testRejectsContentLengthSign(t, "9223372036854775807", 9223372036854775807)
+	testRejectsContentLengthSign(t, "9223372036854775808", 0)
+}
+
+func testRejectsContentLengthSign(t *testing.T, cl string, wantCL int64) {
+	writeReq := func(st *serverTester) {
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      1, // clients send odd numbers
+			BlockFragment: st.encodeHeader("content-length", cl),
+			EndStream:     false,
+			EndHeaders:    true,
+		})
+		st.writeData(1, false, bs(""))
+	}
+	checkReq := func(st *serverTester, r *ServerRequest) {
+		if r.ContentLength != wantCL {
+			st.errorf("content-length %q: Got: %d, Want: %d", cl, r.ContentLength, wantCL)
+		}
+	}
+	testServerRequest(t, writeReq, checkReq)
+}
+
+func TestServerContentLengthDuplicates(t *testing.T) {
+	testContentLengthDuplicates(t, true, "123")                    // single value
+	testContentLengthDuplicates(t, true, "123", "123", "123")      // identical duplicate values
+	testContentLengthDuplicates(t, false, "123", " 123", "123")    // identical duplicate values with extra whitespace
+	testContentLengthDuplicates(t, false, "123", "321", "123")     // different duplicate values
+}
+
+func testContentLengthDuplicates(t *testing.T, wantOk bool, clValues ...string) {
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		w.WriteHeader(200)
+	}, nil)
+	defer st.Close()
+	st.greet()
+
+	var headers [dynamic]string = make([dynamic]string, 0, 2+2*len(clValues), context.temp)
+	headers = append(headers, ":method", "GET")
+	for _, val := range clValues {
+		headers = append(headers, "content-length", val)
+	}
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(headers[:]...),
+		EndStream:     false,
+		EndHeaders:    true,
+	})
+	if wantOk {
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: true,
+			header:    []string{":status", "200"},
+		})
+	} else {
+		st.wantRSTStream(1, ErrCodeProtocol)
+	}
+}
+
+func TestServer_Response_Data_Sniff_DoesntOverride(t *testing.T) {
+	const msg = "<html>this is HTML."
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Content-Type", "foo/bar")
+		_, _ = w.WriteString(msg)
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header: []string{
+				":status", "200",
+				"content-type", "foo/bar",
+				"content-length", strconv.Itoa(len(msg), context.temp),
+			},
+		})
+		st.wantData(wantData{
+			streamID:  1,
+			endStream: true,
+			data:      bs(msg),
+		})
+	})
+}
+
+func TestServer_Response_TransferEncoding_chunked(t *testing.T) {
+	const msg = "hi"
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Set("Transfer-Encoding", "chunked") // should be stripped
+		_, _ = w.WriteString(msg)
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header: []string{
+				":status", "200",
+				"content-type", "text/plain; charset=utf-8",
+				"content-length", strconv.Itoa(len(msg), context.temp),
+			},
+		})
+	})
+}
+
+// Header accessed only after the initial write.
+func TestServer_Response_Data_IgnoreHeaderAfterWrite_After(t *testing.T) {
+	const msg = "<html>this is HTML."
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		_, _ = w.WriteString(msg)
+		w.Header().Set("foo", "should be ignored")
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header: []string{
+				":status", "200",
+				"content-type", "text/html; charset=utf-8",
+				"content-length", strconv.Itoa(len(msg), context.temp),
+			},
+		})
+	})
+}
+
+// Header accessed before the initial write and later mutated.
+func TestServer_Response_Data_IgnoreHeaderAfterWrite_Overwrite(t *testing.T) {
+	const msg = "<html>this is HTML."
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Header().Set("foo", "proper value")
+		_, _ = w.WriteString(msg)
+		w.Header().Set("foo", "should be ignored")
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header: []string{
+				":status", "200",
+				"foo", "proper value",
+				"content-type", "text/html; charset=utf-8",
+				"content-length", strconv.Itoa(len(msg), context.temp),
+			},
+		})
+	})
+}
+
+func TestServer_Response_Data_SniffLenType(t *testing.T) {
+	const msg = "<html>this is HTML."
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		_, _ = w.WriteString(msg)
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header: []string{
+				":status", "200",
+				"content-type", "text/html; charset=utf-8",
+				"content-length", strconv.Itoa(len(msg), context.temp),
+			},
+		})
+		st.wantData(wantData{
+			streamID:  1,
+			endStream: true,
+			data:      bs(msg),
+		})
+	})
+}
+
+func TestServer_Response_Header_Flush_MidWrite(t *testing.T) {
+	const msg = "<html>this is HTML"
+	const msg2 = ", and this is the next chunk"
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		_, _ = w.WriteString(msg)
+		w.Flush()
+		_, _ = w.WriteString(msg2)
+	}, func(st *serverTester) {
+		getSlash(st)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header: []string{
+				":status", "200",
+				"content-type", "text/html; charset=utf-8", // sniffed
+				// and no content-length
+			},
+		})
+		st.wantData(wantData{
+			streamID:  1,
+			endStream: false,
+			data:      bs(msg),
+		})
+		st.wantData(wantData{
+			streamID:  1,
+			endStream: true,
+			data:      bs(msg2),
+		})
+	})
+}
+
+func TestServer_Response_LargeWrite(t *testing.T) {
+	const size = 1 << 20
+	const maxFrameSize = 16 << 10
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		buf := make([]byte, size, context.allocator)
+		defer free(buf)
+		for i := range buf {
+			buf[i] = 'a'
+		}
+		n, err := w.Write(buf)
+		if err != nil {
+			st.errorf("Write error: %v", err.Route())
+			return
+		}
+		if n != size {
+			st.errorf("wrong size %d from Write", n)
+		}
+	}, func(st *serverTester) {
+		st.writeSettings(
+			Setting{SettingInitialWindowSize, 0},
+			Setting{SettingMaxFrameSize, maxFrameSize},
+		)
+		st.wantSettingsAck()
+
+		getSlash(st) // make the single request
+
+		// Give the handler quota to write:
+		st.writeWindowUpdate(1, size)
+		// Give the handler quota to write to connection-level
+		// window as well
+		st.writeWindowUpdate(0, size)
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+			header: []string{
+				":status", "200",
+				"content-type", "text/plain; charset=utf-8", // sniffed
+				// and no content-length
+			},
+		})
+		var bytes, frames int
+		for {
+			df, ok := st.readFrame().(*DataFrame)
+			if !ok {
+				t.Fatalf("want a DATA frame")
+			}
+			bytes += len(df.Data())
+			frames++
+			for _, b := range df.Data() {
+				if b != 'a' {
+					t.Fatal("non-'a' byte seen in DATA")
+				}
+			}
+			if df.StreamEnded() {
+				break
+			}
+		}
+		if bytes != size {
+			t.Errorf("Got %d bytes; want %d", bytes, size)
+		}
+		if want := int(size / maxFrameSize); frames < want || frames > want*2 {
+			t.Errorf("Got %d frames; want %d", frames, size)
+		}
+	})
+}
+
+// Test that the handler can't write more than the client allows
+func TestServer_Response_LargeWrite_FlowControlled(t *testing.T) {
+	// Make these reads. Before each read, the client adds exactly enough
+	// flow-control to satisfy the read. Numbers chosen arbitrarily.
+	reads := [4]int{123, 1, 13, 127}
+	size := 0
+	for _, n := range reads {
+		size += n
+	}
+
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Flush()
+		buf := make([]byte, size, context.allocator)
+		defer free(buf)
+		for i := range buf {
+			buf[i] = 'a'
+		}
+		n, err := w.Write(buf)
+		if err != nil {
+			st.errorf("Write error: %v", err.Route())
+			return
+		}
+		if n != size {
+			st.errorf("wrong size %d from Write", n)
+		}
+	}, func(st *serverTester) {
+		// Set the window size to something explicit for this test.
+		// It's also how much initial data we expect.
+		st.writeSettings(Setting{SettingInitialWindowSize, uint32(reads[0])})
+		st.wantSettingsAck()
+
+		getSlash(st) // make the single request
+
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+		})
+
+		st.wantData(wantData{
+			streamID:  1,
+			endStream: false,
+			size:      reads[0],
+		})
+
+		for i, quota := range reads[1:] {
+			st.writeWindowUpdate(1, uint32(quota))
+			st.wantData(wantData{
+				streamID:  1,
+				endStream: i == len(reads[1:])-1,
+				size:      quota,
+			})
+		}
+	})
+}
+
+// Test that the handler blocked in a Write is unblocked if the server sends a RST_STREAM.
+func TestServer_Response_RST_Unblocks_LargeWrite(t *testing.T) {
+	const size = 1 << 20
+	const maxFrameSize = 16 << 10
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Flush()
+		buf := make([]byte, size, context.allocator)
+		defer free(buf)
+		_, err := w.Write(buf)
+		if err == nil {
+			st.errorf("unexpected nil error from Write in handler")
+		}
+	}, func(st *serverTester) {
+		st.writeSettings(
+			Setting{SettingInitialWindowSize, 0},
+			Setting{SettingMaxFrameSize, maxFrameSize},
+		)
+		st.wantSettingsAck()
+
+		getSlash(st) // make the single request
+
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+		})
+
+		st.writeRSTStream(1, ErrCodeCancel)
+	})
+}
+
+func TestServer_Response_Empty_Data_Not_FlowControlled(t *testing.T) {
+	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
+		w.Flush()
+		// Nothing; send empty DATA
+	}, func(st *serverTester) {
+		// Handler gets no data quota:
+		st.writeSettings(Setting{SettingInitialWindowSize, 0})
+		st.wantSettingsAck()
+
+		getSlash(st) // make the single request
+
+		st.wantHeaders(wantHeader{
+			streamID:  1,
+			endStream: false,
+		})
+
+		st.wantData(wantData{
+			streamID:  1,
+			endStream: true,
+			size:      0,
+		})
+	})
+}

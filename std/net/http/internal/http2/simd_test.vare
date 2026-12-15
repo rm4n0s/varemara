@@ -1,0 +1,303 @@
+// The versions with vectors against Go's loops (SPEC §17.4), and the benchmarks:
+// Benchmark<F> and Benchmark<F>Generic have the same cases (scripts/bench-simd.sh,
+// docs/SIMD.md). The file is not Go's.
+
+package http2
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The loops of Go, which the functions of the package call for the short texts.
+
+func asciiEqualFoldGeneric(s, t string) bool {
+	if len(s) != len(t) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if lower(s[i]) != lower(t[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIPrintGeneric(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < ' ' || s[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+func validWireHeaderFieldNameGeneric(v string) bool {
+	if len(v) == 0 {
+		return false
+	}
+	for _, r := range v {
+		if !isTokenRuneGeneric(r) {
+			return false
+		}
+		if 'A' <= r && r <= 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// isTokenRuneGeneric is httpguts.IsTokenRune.
+func isTokenRuneGeneric(r rune) bool {
+	if r >= 0x80 || r < 0x21 {
+		return false
+	}
+	switch r {
+	case '(', ')', ',', '/', ':', ';', '<', '=', '>', '?', '@', '[', '\\', ']', '{', '}', '"', 0x7f:
+		return false
+	}
+	return true
+}
+
+func allZeroGeneric(pad []byte) bool {
+	for _, b := range pad {
+		if b != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func viewOf(p []byte) string {
+	if len(p) == 0 {
+		return ""
+	}
+	return unsafe.String(&p[0], len(p))
+}
+
+func b2u(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// text is data made of bytes of the range of a header, with c at one place.
+func text(data []byte, c byte) string {
+	p := make([]byte, len(data), context.temp)
+	for i := range data {
+		p[i] = 0x20 + data[i]%0x5f
+	}
+	if len(p) > 0 {
+		p[(int(data[0])*31+int(c))%len(p)] = c
+	}
+	return viewOf(p)
+}
+
+// lowerName is text of lower case token characters, with c at one place.
+func lowerName(data []byte, c byte) string {
+	const set = "abcdefghijklmnopqrstuvwxyz0123456789-_.!#$%&'*+^`|~"
+	p := make([]byte, len(data), context.temp)
+	for i := range data {
+		p[i] = set[int(data[i])%len(set)]
+	}
+	if len(p) > 0 {
+		p[(int(data[0])*31+int(c))%len(p)] = c
+	}
+	return viewOf(p)
+}
+
+func TestIsASCIIPrintSIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return b2u(isASCIIPrint(text(data, c))) },
+		func(data []byte, c byte) uint64 { return b2u(isASCIIPrintGeneric(text(data, c))) })
+	simdtest.Pair(t,
+		func(data []byte) uint64 { return b2u(isASCIIPrint(viewOf(data))) },
+		func(data []byte) uint64 { return b2u(isASCIIPrintGeneric(viewOf(data))) })
+}
+
+func TestValidWireHeaderFieldNameSIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return b2u(validWireHeaderFieldName(lowerName(data, c))) },
+		func(data []byte, c byte) uint64 { return b2u(validWireHeaderFieldNameGeneric(lowerName(data, c))) })
+	simdtest.Pair(t,
+		func(data []byte) uint64 { return b2u(validWireHeaderFieldName(viewOf(data))) },
+		func(data []byte) uint64 { return b2u(validWireHeaderFieldNameGeneric(viewOf(data))) })
+	// every byte value at every place of a name of 40 bytes
+	for c := 0; c < 256; c++ {
+		for at := 0; at < 40; at++ {
+			p := make([]byte, 40, context.temp)
+			for i := range p {
+				p[i] = 'a'
+			}
+			p[at] = byte(c)
+			s := viewOf(p)
+			if got, want := validWireHeaderFieldName(s), validWireHeaderFieldNameGeneric(s); got != want {
+				t.Fatalf("byte %#x at %d: %v, want %v", c, at, got, want)
+			}
+		}
+	}
+}
+
+func TestASCIIEqualFoldSIMD(t *testing.T) {
+	// the second text is the first with some letters changed in case, and one byte
+	// that differs in the places that c names
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 {
+			s := text(data, c)
+			u := swapCase(s, c)
+			return b2u(asciiEqualFold(s, u)) | b2u(asciiEqualFold(s, flip(s, int(c)))) << 1
+		},
+		func(data []byte, c byte) uint64 {
+			s := text(data, c)
+			u := swapCase(s, c)
+			return b2u(asciiEqualFoldGeneric(s, u)) | b2u(asciiEqualFoldGeneric(s, flip(s, int(c)))) << 1
+		})
+}
+
+// swapCase changes the case of the letters of s at the places that c selects.
+func swapCase(s string, c byte) string {
+	p := make([]byte, len(s), context.temp)
+	for i := range p {
+		b := s[i]
+		if (b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z') && (i+int(c))%3 != 0 {
+			b ^= 0x20
+		}
+		p[i] = b
+	}
+	return viewOf(p)
+}
+
+// flip changes one byte of s: the one at the place n of it, when it has one.
+func flip(s string, n int) string {
+	if len(s) == 0 {
+		return s
+	}
+	p := make([]byte, len(s), context.temp)
+	copy(p, view(s))
+	p[n%len(p)] ^= byte(n) | 1
+	return viewOf(p)
+}
+
+func TestAllZeroSIMD(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 {
+			p := make([]byte, len(data)%256, context.temp)
+			if len(p) > 0 && c != 0 {
+				p[int(data[0])%len(p)] = c
+			}
+			return b2u(allZero(p))
+		},
+		func(data []byte, c byte) uint64 {
+			p := make([]byte, len(data)%256, context.temp)
+			if len(p) > 0 && c != 0 {
+				p[int(data[0])%len(p)] = c
+			}
+			return b2u(allZeroGeneric(p))
+		})
+}
+
+var sink uint64
+
+var benchSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+// benchName is a header name of n bytes of lower case letters and hyphens.
+func benchName(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = "x-forwarded-for-"[i%16]
+	}
+	return viewOf(b)
+}
+
+func benchBool(b *testing.B, mk func(n int) string, f func(s string) bool) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			s := mk(size.n)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			var n uint64
+			for range b.N {
+				n += b2u(f(s))
+			}
+			unsafe.Store(&sink, n)
+		})
+	}
+}
+
+func upperName(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = "X-Forwarded-For-"[i%16]
+	}
+	return viewOf(b)
+}
+
+func benchEqualFold(b *testing.B, f func(s, t string) bool) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			s, u := benchName(size.n), upperName(size.n)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			var n uint64
+			for range b.N {
+				n += b2u(f(s, u))
+			}
+			unsafe.Store(&sink, n)
+		})
+	}
+}
+
+func benchZero(b *testing.B, f func(p []byte) bool) {
+	for _, size := range benchSizes {
+		if size.n > 255 && size.n != 1024 && size.n != 65536 {
+			continue
+		}
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			var n uint64
+			for range b.N {
+				n += b2u(f(p))
+			}
+			unsafe.Store(&sink, n)
+		})
+	}
+}
+
+func BenchmarkIsASCIIPrint(b *testing.B) {
+	benchBool(b, benchName, func(s string) bool { return isASCIIPrint(s) })
+}
+
+func BenchmarkIsASCIIPrintGeneric(b *testing.B) {
+	benchBool(b, benchName, func(s string) bool { return isASCIIPrintGeneric(s) })
+}
+
+func BenchmarkValidWireHeaderFieldName(b *testing.B) {
+	benchBool(b, benchName, func(s string) bool { return validWireHeaderFieldName(s) })
+}
+
+func BenchmarkValidWireHeaderFieldNameGeneric(b *testing.B) {
+	benchBool(b, benchName, func(s string) bool { return validWireHeaderFieldNameGeneric(s) })
+}
+
+func BenchmarkASCIIEqualFold(b *testing.B) {
+	benchEqualFold(b, func(s, t string) bool { return asciiEqualFold(s, t) })
+}
+
+func BenchmarkASCIIEqualFoldGeneric(b *testing.B) {
+	benchEqualFold(b, func(s, t string) bool { return asciiEqualFoldGeneric(s, t) })
+}
+
+func BenchmarkAllZero(b *testing.B) {
+	benchZero(b, func(p []byte) bool { return allZero(p) })
+}
+
+func BenchmarkAllZeroGeneric(b *testing.B) {
+	benchZero(b, func(p []byte) bool { return allZeroGeneric(p) })
+}

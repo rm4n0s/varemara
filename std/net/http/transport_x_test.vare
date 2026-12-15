@@ -39,6 +39,21 @@ func both(t *testing.T, f func(t *testing.T, secure bool)) {
 	t.Run("https1", func(t *testing.T) { f(t, true) })
 }
 
+// h2Mode is 1 while bothH2 runs the test for HTTP/2: startServer then makes a server that
+// speaks it, and its client too. The tests run one after the other.
+var h2Mode uint32
+
+// bothH2 runs a test for HTTP, for HTTPS and for HTTP/2, which is HTTPS where both sides
+// choose "h2".
+func bothH2(t *testing.T, f func(t *testing.T, secure bool)) {
+	both(t, f)
+	t.Run("http2", func(t *testing.T) {
+		atomic.StoreUint32(&h2Mode, 1)
+		defer atomic.StoreUint32(&h2Mode, 0)
+		f(t, true)
+	})
+}
+
 // startServer returns a server that runs, with or without TLS.
 //
 // A server logs what goes wrong with a connection, such as a handshake that
@@ -47,7 +62,10 @@ func both(t *testing.T, f func(t *testing.T, secure bool)) {
 func startServer(secure bool, h http.Handler) *httptest.Server {
 	log.SetOutput(io.Discard)
 	if secure {
-		return httptest.NewTLSServer(h)
+		ts := httptest.NewUnstartedServer(h)
+		ts.EnableHTTP2 = atomic.LoadUint32(&h2Mode) == 1
+		ts.StartTLS()
+		return ts
 	}
 	return httptest.NewServer(h)
 }
@@ -205,7 +223,7 @@ func hostPort(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestTransportConnectionCloseOnResponse(t *testing.T) {
-	both(t, testTransportConnectionCloseOnResponse)
+	bothH2(t, testTransportConnectionCloseOnResponse)
 }
 func testTransportConnectionCloseOnResponse(t *testing.T, secure bool) {
 	h := http.HandlerFunc(hostPort)
@@ -271,7 +289,7 @@ func TestTransportConnectionCloseOnRequest(t *testing.T) {
 
 // TestTransportHeadResponses verifies that we deal with Content-Lengths
 // with no bodies properly
-func TestTransportHeadResponses(t *testing.T) { both(t, testTransportHeadResponses) }
+func TestTransportHeadResponses(t *testing.T) { bothH2(t, testTransportHeadResponses) }
 func testTransportHeadResponses(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "HEAD" {
@@ -403,7 +421,7 @@ var rgz = [...]byte{
 // client gets the same value back. This is more cute than anything,
 // but checks that we don't recurse forever, and checks that
 // Content-Encoding is removed.
-func TestTransportGzipRecursive(t *testing.T) { both(t, testTransportGzipRecursive) }
+func TestTransportGzipRecursive(t *testing.T) { bothH2(t, testTransportGzipRecursive) }
 func testTransportGzipRecursive(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Encoding", "gzip")
@@ -471,7 +489,7 @@ func testTransportGzipConcurrentCloseAndRead(t *testing.T, secure bool) {
 }
 
 // tests that connections are closed when they are no longer desired.
-func TestTransportPersistConnLeak(t *testing.T) { both(t, testTransportPersistConnLeak) }
+func TestTransportPersistConnLeak(t *testing.T) { bothH2(t, testTransportPersistConnLeak) }
 func testTransportPersistConnLeak(t *testing.T, secure bool) {
 	const numReq = 25
 	gotReq := sync.NewChan[bool](numReq)
@@ -524,7 +542,7 @@ func testTransportPersistConnLeak(t *testing.T, secure bool) {
 // golang.org/issue/4531: connections stay behind when
 // request.ContentLength is explicitly short
 func TestTransportPersistConnLeakShortBody(t *testing.T) {
-	both(t, testTransportPersistConnLeakShortBody)
+	bothH2(t, testTransportPersistConnLeakShortBody)
 }
 func testTransportPersistConnLeakShortBody(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
@@ -545,7 +563,11 @@ func testTransportPersistConnLeakShortBody(t *testing.T, secure bool) {
 		res, doErr := c.Do(req)
 		if doErr == nil {
 			res.Free()
-			t.Errorf("Expect an error from writing too long of a body.")
+			// In HTTP/2 the server can answer before the client has found that the
+			// body is too long: the request ends with the response then.
+			if atomic.LoadUint32(&h2Mode) == 0 {
+				t.Errorf("Expect an error from writing too long of a body.")
+			}
 		}
 		req.Free()
 	}
@@ -584,7 +606,7 @@ func TestTransportPersistConnLeakNeverIdle(t *testing.T) {
 
 // Many requests for the one connection that there may be.
 func TestTransportPersistConnContextLeakMaxConnsPerHost(t *testing.T) {
-	both(t, testTransportPersistConnContextLeakMaxConnsPerHost)
+	bothH2(t, testTransportPersistConnContextLeakMaxConnsPerHost)
 }
 func testTransportPersistConnContextLeakMaxConnsPerHost(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -616,7 +638,7 @@ func testTransportPersistConnContextLeakMaxConnsPerHost(t *testing.T, secure boo
 }
 
 // This used to crash; https://golang.org/issue/3266
-func TestTransportIdleConnCrash(t *testing.T) { both(t, testTransportIdleConnCrash) }
+func TestTransportIdleConnCrash(t *testing.T) { bothH2(t, testTransportIdleConnCrash) }
 func testTransportIdleConnCrash(t *testing.T, secure bool) {
 	var tr *http.Transport
 	unblock := sync.NewChan[bool](1)
@@ -651,7 +673,7 @@ func endless(w http.ResponseWriter, r *http.Request) {
 	free(err)
 }
 
-func TestIssue4191_InfiniteGetTimeout(t *testing.T) { both(t, testIssue4191_InfiniteGetTimeout) }
+func TestIssue4191_InfiniteGetTimeout(t *testing.T) { bothH2(t, testIssue4191_InfiniteGetTimeout) }
 func testIssue4191_InfiniteGetTimeout(t *testing.T, secure bool) {
 	mux := http.NewServeMux()
 	defer mux.Free()
@@ -728,7 +750,7 @@ func manyContinues(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func TestTransportLimits1xxResponses(t *testing.T) { both(t, testTransportLimits1xxResponses) }
+func TestTransportLimits1xxResponses(t *testing.T) { bothH2(t, testTransportLimits1xxResponses) }
 func testTransportLimits1xxResponses(t *testing.T, secure bool) {
 	h := http.HandlerFunc(manyContinues)
 	ts := startServer(secure, h)
@@ -742,7 +764,8 @@ func testTransportLimits1xxResponses(t *testing.T, secure bool) {
 		res.Free()
 		t.Fatalf("RoundTrip succeeded; want error")
 	}
-	if !err.HasRoute(http.Transport.RoundTrip.HeaderTooLarge) {
+	// (HTTP/2 refuses the header list with an error of its own.)
+	if atomic.LoadUint32(&h2Mode) == 0 && !err.HasRoute(http.Transport.RoundTrip.HeaderTooLarge) {
 		t.Errorf("got error %v; want HeaderTooLarge", err)
 	}
 }
@@ -909,7 +932,7 @@ func TestTransportDialTLS(t *testing.T) {
 
 // What a dial function gets from the request is the token of context.cancel. (In
 // Go it is a value of the context.)
-func TestTransportDialContext(t *testing.T) { both(t, testTransportDialContext) }
+func TestTransportDialContext(t *testing.T) { bothH2(t, testTransportDialContext) }
 func testTransportDialContext(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
 	ts := startServer(secure, h)
@@ -1013,7 +1036,7 @@ func testTransportRemovesConnsAfterBroken(t *testing.T, secure bool) {
 // implicitly ask for gzip support. If they want that, they need to do it
 // on their own.
 // golang.org/issue/8923
-func TestTransportRangeAndGzip(t *testing.T) { both(t, testTransportRangeAndGzip) }
+func TestTransportRangeAndGzip(t *testing.T) { bothH2(t, testTransportRangeAndGzip) }
 func testTransportRangeAndGzip(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
@@ -1042,7 +1065,7 @@ func testTransportRangeAndGzip(t *testing.T, secure bool) {
 
 // Test for issue 10474: a request that is cancelled when it is done does not end
 // the next one on the connection.
-func TestTransportResponseCancelRace(t *testing.T) { both(t, testTransportResponseCancelRace) }
+func TestTransportResponseCancelRace(t *testing.T) { bothH2(t, testTransportResponseCancelRace) }
 func testTransportResponseCancelRace(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// important that this response has a body.
@@ -1068,7 +1091,7 @@ func testTransportResponseCancelRace(t *testing.T, secure bool) {
 
 // Test for issue 19248: Content-Encoding's value is case insensitive.
 func TestTransportContentEncodingCaseInsensitive(t *testing.T) {
-	both(t, testTransportContentEncodingCaseInsensitive)
+	bothH2(t, testTransportContentEncodingCaseInsensitive)
 }
 func testTransportContentEncodingCaseInsensitive(t *testing.T, secure bool) {
 	const encodedString = "Hello Gopher"
@@ -1136,7 +1159,7 @@ func TestConnClosedBeforeRequestIsWritten(t *testing.T) {
 }
 
 // Issue 22088: flush Transport request headers if we're not sure the body won't block on read.
-func TestTransportFlushesRequestHeader(t *testing.T) { both(t, testTransportFlushesRequestHeader) }
+func TestTransportFlushesRequestHeader(t *testing.T) { bothH2(t, testTransportFlushesRequestHeader) }
 func testTransportFlushesRequestHeader(t *testing.T, secure bool) {
 	gotReq := sync.NewChan[bool](1)
 	defer gotReq.Free()
@@ -1172,7 +1195,7 @@ func testTransportFlushesRequestHeader(t *testing.T, secure bool) {
 // a client doing two subsequent requests could end up on different
 // connections.
 func TestTransportReuseConnEmptyResponseBody(t *testing.T) {
-	both(t, testTransportReuseConnEmptyResponseBody)
+	bothH2(t, testTransportReuseConnEmptyResponseBody)
 }
 func testTransportReuseConnEmptyResponseBody(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1191,11 +1214,11 @@ func testTransportReuseConnEmptyResponseBody(t *testing.T, secure bool) {
 }
 
 func TestTransportReuseConnection_Gzip_Chunked(t *testing.T) {
-	both(t, func(t *testing.T, secure bool) { testTransportReuseConnection_Gzip(t, secure, true) })
+	bothH2(t, func(t *testing.T, secure bool) { testTransportReuseConnection_Gzip(t, secure, true) })
 }
 
 func TestTransportReuseConnection_Gzip_ContentLength(t *testing.T) {
-	both(t, func(t *testing.T, secure bool) { testTransportReuseConnection_Gzip(t, secure, false) })
+	bothH2(t, func(t *testing.T, secure bool) { testTransportReuseConnection_Gzip(t, secure, false) })
 }
 
 func testTransportReuseConnection_Gzip(t *testing.T, secure, chunked bool) {
@@ -1236,8 +1259,11 @@ func testTransportReuseConnection_Gzip(t *testing.T, secure, chunked bool) {
 	responses[1].Free()
 }
 
-func TestTransportResponseHeaderLength(t *testing.T) { both(t, testTransportResponseHeaderLength) }
+func TestTransportResponseHeaderLength(t *testing.T) { bothH2(t, testTransportResponseHeaderLength) }
 func testTransportResponseHeaderLength(t *testing.T, secure bool) {
+	if atomic.LoadUint32(&h2Mode) == 1 {
+		return // the HTTP/2 transport does not support MaxResponseHeaderBytes, as in Go
+	}
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/long" {
 			w.Header().Set("Long", strings.Repeat("a", 1<<20, context.temp))
@@ -1467,7 +1493,7 @@ func onProxyConnectResponse(t *testing.T, proxyStatusCode int) {
 
 // Issue 36431: calls to RoundTrip should not mutate t.ProxyConnectHeader.
 func TestTransportProxyDialDoesNotMutateProxyConnectHeader(t *testing.T) {
-	both(t, testTransportProxyDialDoesNotMutateProxyConnectHeader)
+	bothH2(t, testTransportProxyDialDoesNotMutateProxyConnectHeader)
 }
 func testTransportProxyDialDoesNotMutateProxyConnectHeader(t *testing.T, secure bool) {
 	proxy := startServer(secure, http.NotFoundHandler())
@@ -1695,7 +1721,7 @@ func (bc *bodyCloser) Read(b []byte) int cant EOF { fail EOF("EOF") }
 // Issue 35015: ensure that Transport closes the body on any error
 // with an invalid request, as promised by Client.Do docs.
 func TestTransportClosesBodyOnInvalidRequests(t *testing.T) {
-	both(t, testTransportClosesBodyOnInvalidRequests)
+	bothH2(t, testTransportClosesBodyOnInvalidRequests)
 }
 func testTransportClosesBodyOnInvalidRequests(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1850,7 +1876,7 @@ func testHandlerAbortRacesBodyRead(t *testing.T, secure bool) {
 	}
 }
 
-func TestRequestSanitization(t *testing.T) { both(t, testRequestSanitization) }
+func TestRequestSanitization(t *testing.T) { bothH2(t, testRequestSanitization) }
 func testRequestSanitization(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if v, ok := r.Header["X-Evil"]; ok {
@@ -1895,7 +1921,7 @@ func TestProxyAuthHeader(t *testing.T) {
 	get(t, ts.Client(), "http://_/")
 }
 
-func TestValidateClientRequestTrailers(t *testing.T) { both(t, testValidateClientRequestTrailers) }
+func TestValidateClientRequestTrailers(t *testing.T) { bothH2(t, testValidateClientRequestTrailers) }
 func testValidateClientRequestTrailers(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { say(w, "Hello") })
 	ts := startServer(secure, h)
@@ -1929,7 +1955,7 @@ func testValidateClientRequestTrailers(t *testing.T, secure bool) {
 // What Request.Write sends of a file and of a buffer, with every kind of length.
 // (Go also looks whether ReadFrom of the connection was used; the client of this
 // port does not call it.)
-func TestTransportRequestWriteRoundTrip(t *testing.T) { both(t, testTransportRequestWriteRoundTrip) }
+func TestTransportRequestWriteRoundTrip(t *testing.T) { bothH2(t, testTransportRequestWriteRoundTrip) }
 func testTransportRequestWriteRoundTrip(t *testing.T, secure bool) {
 	const nBytes = 1 << 10
 	got := int64(0)
@@ -2160,7 +2186,7 @@ func doUnder(t *testing.T, c *http.Client, req *http.Request, token *cancel.Toke
 	}
 }
 
-func TestTransportCancelRequestBeforeDo(t *testing.T) { both(t, testTransportCancelRequestBeforeDo) }
+func TestTransportCancelRequestBeforeDo(t *testing.T) { bothH2(t, testTransportCancelRequestBeforeDo) }
 func testTransportCancelRequestBeforeDo(t *testing.T, secure bool) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("the request came")

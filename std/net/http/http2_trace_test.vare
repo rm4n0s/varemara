@@ -1,0 +1,146 @@
+// Tests of Request.Trace: the hooks of httptrace.ClientTrace that the Transport
+// calls, over HTTP/1 and over HTTP/2. Go's tests of the hooks use contexts and the
+// hooks of package net (DNS, Dial); here the ones that the Transport itself calls
+// are tried. The file is not Go's.
+
+package http
+
+import (
+	"io"
+	"mem"
+	"net/http/httptrace"
+	"sync"
+	"testing"
+)
+
+// A hookLog keeps the names of the hooks that were called, in their order. The hooks
+// run on the thread of the request or on the one that writes it.
+type hookLog struct {
+	mu     sync.Mutex
+	events [32]string
+	n      int
+	reused [8]bool // of the GotConn calls
+	idle   [8]bool
+	got    int
+}
+
+func (r *hookLog) add(name string) {
+	r.mu.Lock()
+	if r.n < len(r.events) {
+		r.events[r.n] = name
+		r.n++
+	}
+	r.mu.Unlock()
+}
+
+func (r *hookLog) count(name string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for i := 0; i < r.n; i++ {
+		if r.events[i] == name {
+			n++
+		}
+	}
+	return n
+}
+
+// index returns the place of the first call of name, or -1.
+func (r *hookLog) index(name string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := 0; i < r.n; i++ {
+		if r.events[i] == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// traceOf returns a trace that records into r. Its hooks are clones: they are
+// called from other threads. freeTrace gives them back.
+func traceOf(r *hookLog) *httptrace.ClientTrace {
+	tr := new(httptrace.ClientTrace, mem.Heap())
+	tr.GetConn = clone(func(hostPort string) { r.add("GetConn") })
+	tr.GotConn = clone(func(info httptrace.GotConnInfo) {
+		r.mu.Lock()
+		if r.got < len(r.reused) {
+			r.reused[r.got] = info.Reused
+			r.idle[r.got] = info.WasIdle
+		}
+		r.got++
+		r.mu.Unlock()
+		r.add("GotConn")
+	})
+	tr.GotFirstResponseByte = clone(func() { r.add("GotFirstResponseByte") })
+	tr.WroteRequest = clone(func(info httptrace.WroteRequestInfo) {
+		if info.Err != nil {
+			r.add("WroteRequest failed")
+			return
+		}
+		r.add("WroteRequest")
+	})
+	return tr
+}
+
+func freeTrace(tr *httptrace.ClientTrace) {
+	free(tr.GetConn)
+	free(tr.GotConn)
+	free(tr.GotFirstResponseByte)
+	free(tr.WroteRequest)
+	free(tr, mem.Heap())
+}
+
+// Two requests on one connection: GetConn and GotConn come before the first byte of
+// the response, the second request finds the connection used (Reused) and, over
+// HTTP/1, idle (WasIdle; a connection of HTTP/2 is in use by many).
+func TestRequestTraceHooks(t *testing.T) {
+	for _, mode := range []testMode{http1Mode, http2Mode} {
+		cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+			_, _ = io.WriteString(w, "traced")
+		}))
+		var rec hookLog
+		for i := 0; i < 2; i++ {
+			tr := traceOf(&rec)
+			req := newTestRequest(t, "GET", cs.url, nil)
+			req.Trace = tr
+			res, err := cs.c.Do(req)
+			if err != nil {
+				t.Fatalf("%s: request %d: %v", mode, i, err)
+			}
+			if got := text(t, res); got != "traced" {
+				t.Errorf("%s: body %q", mode, got)
+			}
+			req.Free()
+			freeTrace(tr)
+		}
+		cs.Free()
+		if n := rec.count("GetConn"); n != 2 {
+			t.Errorf("%s: GetConn called %d times; want 2", mode, n)
+		}
+		if n := rec.count("GotConn"); n != 2 {
+			t.Errorf("%s: GotConn called %d times; want 2", mode, n)
+		}
+		if n := rec.count("GotFirstResponseByte"); n != 2 {
+			t.Errorf("%s: GotFirstResponseByte called %d times; want 2", mode, n)
+		}
+		if n := rec.count("WroteRequest"); n != 2 {
+			t.Errorf("%s: WroteRequest called %d times; want 2", mode, n)
+		}
+		if g, c := rec.index("GetConn"), rec.index("GotConn"); g < 0 || c < g {
+			t.Errorf("%s: GetConn at %d, GotConn at %d", mode, g, c)
+		}
+		if c, f := rec.index("GotConn"), rec.index("GotFirstResponseByte"); c < 0 || f < c {
+			t.Errorf("%s: GotConn at %d, GotFirstResponseByte at %d", mode, c, f)
+		}
+		if rec.reused[0] {
+			t.Errorf("%s: the first connection was reused", mode)
+		}
+		if !rec.reused[1] {
+			t.Errorf("%s: the second request did not find the connection used", mode)
+		}
+		if mode == http1Mode && !rec.idle[1] {
+			t.Errorf("%s: the second connection was not idle", mode)
+		}
+	}
+}

@@ -337,3 +337,81 @@ func TestOutcomesTLS(t *testing.T) {
 		}
 	}
 }
+
+// The same over HTTP/2: the stream of a request grows Received and Sent in the
+// handler of the HTTP/2 server, and the transport grows Sent and Received of the
+// request when the response is there. The query, the user and the body are on no
+// leaf.
+func TestOutcomesHTTP2(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+
+	handler := HandlerFunc(visit)
+	cs := newServerMode(t, http2Mode, &handler)
+	running := true
+	defer func() {
+		if running {
+			cs.Free()
+		}
+	}()
+	addr := strings.Clone(cs.addr, context.temp)
+
+	get := newTestRequest(t, "GET", strings.Concat(context.temp, cs.url, "/new?token=QUERYSECRET"), nil)
+	defer get.Free()
+	if status, body := send(t, &cs.c, get); status != 200 || body != "BODYSECRET-down" {
+		t.Errorf("GET: %d %q", status, body)
+	}
+	up := strings.NewReader("BODYSECRET-up")
+	post := newTestRequest(t, "POST", strings.Concat(context.temp, cs.url, "/new"), &up)
+	defer post.Free()
+	if status, _ := send(t, &cs.c, post); status != 200 {
+		t.Errorf("POST: %d", status)
+	}
+	running = false
+	cs.Free()
+
+	sent := leavesAlong(tree, Transport.RoundTrip.Sent)
+	received := leavesAlong(tree, Transport.RoundTrip.Received)
+	asked := leavesAlong(tree, http2Handler.ServeHTTP.Received)
+	answered := leavesAlong(tree, http2Handler.ServeHTTP.Sent)
+	greeted := leavesAlong(tree, visit.Greeted)
+	if len(sent) != 2 || len(received) != 2 || len(asked) != 2 || len(answered) != 2 || len(greeted) != 2 {
+		t.Fatalf("the leaves:\n%s", tree.String())
+	}
+	for i, want := range [][2]string{{"GET", "/new"}, {"POST", "/new"}} {
+		if textOf(tree, sent[i], "method") != want[0] || textOf(tree, sent[i], "host") != addr || textOf(tree, sent[i], "path") != want[1] {
+			t.Errorf("request %d was sent as %s %s %s", i, textOf(tree, sent[i], "method"), textOf(tree, sent[i], "host"), textOf(tree, sent[i], "path"))
+		}
+		if textOf(tree, asked[i], "method") != want[0] || textOf(tree, asked[i], "path") != want[1] || !strings.HasPrefix(textOf(tree, asked[i], "remote"), "127.0.0.1:") {
+			t.Errorf("request %d was received as %s %s from %q", i, textOf(tree, asked[i], "method"), textOf(tree, asked[i], "path"), textOf(tree, asked[i], "remote"))
+		}
+		if numberOf(tree, received[i], "status") != 200 || numberOf(tree, answered[i], "status") != 200 {
+			t.Errorf("response %d: received %d, sent %d", i, numberOf(tree, received[i], "status"), numberOf(tree, answered[i], "status"))
+		}
+		if n := numberOf(tree, answered[i], "bytes"); n != int64(len("BODYSECRET-down")) || n != numberOf(tree, received[i], "bytes") {
+			t.Errorf("response %d: %d bytes sent, %d received", i, n, numberOf(tree, received[i], "bytes"))
+		}
+	}
+	client := [4]int{sent[0], received[0], sent[1], received[1]}
+	ordered(t, tree, "the client", client[:])
+	server := [6]int{asked[0], greeted[0], answered[0], asked[1], greeted[1], answered[1]}
+	ordered(t, tree, "the server", server[:])
+	for _, i := range greeted {
+		if !tree.At(i).HasRoute(conn.serve->conn.serveNextProto->conn.serveHTTP2Conn) {
+			t.Errorf("the handler's outcome: %s", tree.At(i).Route())
+		}
+	}
+
+	var dump bytes.Buffer
+	defer dump.Free()
+	if err := tree.Dump(&dump); err != nil {
+		t.Fatalf("Dump: %v", err)
+	}
+	written := view(dump.Bytes())
+	for _, secret := range []string{"SECRET", "token", "Bearer"} {
+		if strings.Contains(written, secret) {
+			t.Errorf("the dump has %q:\n%s", secret, written)
+		}
+	}
+}

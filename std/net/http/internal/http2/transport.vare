@@ -1,0 +1,4132 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/transport.go.
+
+// Transport code.
+
+package http2
+
+import (
+	"bufio"
+	"bytes"
+	"cancel"
+	"compress/gzip"
+	"crypto/rand"
+	"crypto/tls"
+	"fmt"
+	"internal/hpack"
+	"internal/httpguts"
+	"internal/idna"
+	"io"
+	"log"
+	"math"
+	mathrand "math/rand"
+	"mem"
+	"net"
+	"net/http/httptrace"
+	"net/http/internal/httpcommon"
+	"net/textproto"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"thread"
+	"time"
+)
+
+const (
+	// transportDefaultConnFlow is how many connection-level flow control
+	// tokens we give the server at start-up, past the default 64k.
+	transportDefaultConnFlow = 1 << 30
+
+	// transportDefaultStreamFlow is how many stream-level flow
+	// control tokens we announce to the peer, and how many bytes
+	// we buffer per stream.
+	transportDefaultStreamFlow = 4 << 20
+
+	defaultUserAgent = "Go-http-client/2.0"
+
+	// initialMaxConcurrentStreams is a connections maxConcurrentStreams until
+	// it's received servers initial SETTINGS frame, which corresponds with the
+	// spec's minimum recommended value.
+	initialMaxConcurrentStreams = 100
+
+	// defaultMaxConcurrentStreams is a connections default maxConcurrentStreams
+	// if the server doesn't include one in its initial SETTINGS frame.
+	defaultMaxConcurrentStreams = 1000
+)
+
+// cancelPollInterval is how long a thread that waits for something and has a token
+// (ClientRequest.Cancel, the token of Ping or Shutdown) sleeps before it looks at
+// the token again: a token cannot wake a thread that waits for the connection, so
+// the waits of this file look at it (the transport of net/http does the same,
+// with 50 ms). The tests shorten it.
+var cancelPollInterval = 25 * time.Millisecond
+
+// retryBackoffUnit is the unit of the exponential backoff between the retries of
+// RoundTripOpt (Go: time.Second, written in the code). The tests shorten it.
+var retryBackoffUnit = time.Second
+
+// A ConnDialer makes the connections of a Transport that dials (the pool of
+// Go's Transport, clientConnPool, which net/http's Transport never lets dial:
+// it uses noDialClientConnPool). addr is "host:port" and ends with the TLS
+// handshake of ALPN "h2". The token of context.cancel stops the dial. The
+// Transport owns the connection that it gets.
+type ConnDialer interface {
+	DialTLS(network, addr string) net.Conn cant
+}
+
+// Transport is an HTTP/2 Transport.
+//
+// A Transport internally caches connections to servers. It is safe
+// for concurrent use by multiple threads.
+//
+// A Transport owns the connections that it made or was given (AddConn,
+// NewClientConn), and the memory of everything that belongs to them. Free
+// closes them and gives it all back; no request may be running then, and every
+// response must have its Body closed (see PORT.md, "Design notes").
+type Transport struct {
+	t1       TransportConfig
+	connPool noDialClientConnPool
+	alloc    mem.Allocator
+
+	// Dialer, when set, is how the pool of Go's Transport (clientConnPool.GetClientConn
+	// with dialOnMiss) makes a connection. With none it dials TLS with ALPN h2. A
+	// Transport that net/http uses never dials (noDialClientConnPool), as in Go.
+	Dialer ConnDialer
+
+	// mu guards conns: every ClientConn that was made and is not given back yet. A
+	// connection is given back by reap, from the call of a user's thread (never from
+	// the reader of the connection or a timer), when it is closed, its reader has
+	// ended, and nothing uses it any more.
+	mu    sync.Mutex
+	conns [dynamic]*ClientConn
+}
+
+func (t *Transport) allocator() mem.Allocator {
+	if t.alloc == nil {
+		return context.allocator
+	}
+	return t.alloc
+}
+
+func (t *Transport) maxHeaderListSize() uint32 {
+	var n int64
+	if t.t1 != nil {
+		n = t.t1.MaxHeaderListSize()
+		if b := t.t1.MaxResponseHeaderBytes(); b != 0 {
+			n = b
+			if n > 0 {
+				n = adjustHTTP1MaxHeaderSize(n)
+			}
+		}
+	}
+	if n <= 0 {
+		return 10 << 20
+	}
+	if n >= 0xffffffff {
+		return 0
+	}
+	return uint32(n)
+}
+
+func (t *Transport) disableCompression() bool {
+	return t.t1 != nil && t.t1.DisableCompression()
+}
+
+// NewTransport returns a Transport that net/http's (t1: its configuration, or nil)
+// uses for HTTP/2 over the connections that it hands it.
+//
+// Allocates: the Transport, its pool and, later, its connections are memory of a,
+// which Free gives back; a must be safe for several threads.
+func NewTransport(t1 TransportConfig, a mem.Allocator = context.allocator) *Transport {
+	connPool := new(clientConnPool, a)
+	t2 := new(Transport, a)
+	t2.alloc = a
+	t2.connPool = noDialClientConnPool{connPool}
+	t2.t1 = t1
+	connPool.t = t2
+	return t2
+}
+
+// Free closes every connection of the Transport, waits for the threads of them to
+// end, and gives back all of the memory: the connections, the pool and the Transport.
+// No request may be running, and no response body may be open: they hold memory
+// that the connections free.
+func (t *Transport) Free() {
+	t.mu.Lock()
+	all := t.conns
+	t.conns = nil
+	t.mu.Unlock()
+	for _, cc := range all {
+		_ = cc.Close()
+	}
+	for _, cc := range all {
+		cc.destroy()
+	}
+	free(all)
+	t.connPool.clientConnPool.free()
+	a := t.allocator()
+	free(t, a)
+}
+
+// register notes a new ClientConn, so that reap and Free find it.
+func (t *Transport) register(cc *ClientConn) {
+	t.mu.Lock()
+	t.conns = append(t.conns, cc)
+	t.mu.Unlock()
+}
+
+// reap gives back the connections that are closed, whose reader has ended and
+// that nothing uses: not the pool, not a stream (a response body that is open
+// counts), not a reservation, not a NetHTTPClientConn that was not freed. It is
+// called from the entry points that a user's thread calls (RoundTrip,
+// CloseIdleConnections, AddConn, NewClientConn), and never from a thread of a
+// connection, which a connection waits for when it ends.
+func (t *Transport) reap() {
+	var dead [dynamic]*ClientConn
+	t.mu.Lock()
+	for i := 0; i < len(t.conns); {
+		cc := t.conns[i]
+		if cc.reapable() {
+			dead = append(dead, cc)
+			t.conns[i] = t.conns[len(t.conns)-1]
+			t.conns = t.conns[:len(t.conns)-1]
+			continue
+		}
+		i++
+	}
+	t.mu.Unlock()
+	for _, cc := range dead {
+		cc.destroy()
+	}
+	free(dead)
+}
+
+// AddConn gives the Transport the connection c, which net/http dialed and in which
+// h2 was negotiated. The Transport owns c from then on: when it does not use it
+// (there is a connection for the address that can take requests), or when it cannot
+// make a ClientConn of it, AddConn closes and frees it.
+func (t *Transport) AddConn(scheme, authority string, c net.Conn) cant {
+	t.reap()
+	addr := authorityAddr(scheme, authority)
+	defer strings.Free(addr)
+	used, err := t.connPool.addConnIfNeeded(addr, t, c)
+	if !used {
+		_ = c.Close()
+		c.Free()
+	}
+	fail err
+}
+
+// ClientConn is the state of a single HTTP/2 client connection to an
+// HTTP/2 server.
+//
+// It owns its connection (tconn), its framer, its hpack encoder and decoder, its
+// streams and everything they keep, and the threads that it started: its reader, and
+// one for each request that is running. They end when the connection is closed.
+// Transport gives the connection back (destroy) when nothing uses it any more.
+type ClientConn struct {
+	t             *Transport
+	alloc         mem.Allocator
+	tconn         net.Conn             // usually *tls.Conn, except specialized impls
+	tlsState      *tls.ConnectionState // nil only for specialized impls
+	atomicReused  uint32               // whether conn is being reused; atomic
+	singleUse     bool                 // whether being used for a single http.Request
+	getConnCalled bool                 // used by clientConnPool
+
+	// readLoop thread fields:
+	reader       *thread.Thread
+	readerExited uint32 // atomic: the function of the reader has finished its last step
+	readerDone   bool   // set before waking the waiters: the reader is over (Go: closed on error), guarded by mu
+	readerErr    error  // set before readerDone is set, owned; guarded by mu
+
+	idleTimeout time.Duration // or 0 for never
+	idleTimer   *time.Timer
+	unusedTimer *time.Timer // the timer of readLoop's cleanup that takes the conn out of the pool
+	pingTimer   *time.Timer // readIdleTimeout: the health check
+
+	mu               sync.Mutex  // guards following
+	gen              uint32      // changed (and waiters woken) on flow/closed changes: Go's cond (broadcast)
+	flow             connOutflow // our conn-level flow control quota (cs.outflow is per stream)
+	inflow           inflow      // peer's conn-level flow control
+	doNotReuse       bool        // whether conn is marked to not be reused for any future requests
+	closing          bool
+	closed           bool
+	closedOnIdle     bool                     // true if conn was closed for idleness
+	seenSettings     bool                     // true if we've seen a settings frame, false otherwise
+	seenSettingsDone bool                     // Go's seenSettingsChan is closed: seenSettings is true or frame reading fails
+	wantSettingsAck  bool                     // we sent a SETTINGS frame and haven't heard back
+	goAway           goAwayInfo               // if present, the GoAwayFrame we received (a copy: the frame is the Framer's)
+	goAwayDebug      string                   // goAway frame's debug data, retained as a string (owned)
+	streams          map[uint32]*clientStream // client-initiated
+	streamsReserved  int                      // incr by ReserveNewRequest; decr on RoundTrip
+	nextStreamID     uint32
+	pendingRequests  int                  // requests blocked and waiting to be sent because len(streams) == maxConcurrentStreams
+	pings            map[[8]byte]*pingCall // in flight ping data to notification
+	lastActive       time.Time
+	lastIdle         time.Time // time last idle
+
+	// Settings from peer: (also guarded by wmu)
+	maxFrameSize                uint32
+	maxConcurrentStreams        uint32
+	peerMaxHeaderListSize       uint64
+	peerMaxHeaderTableSize      uint32
+	initialStreamRecvWindowSize int32
+	readIdleTimeout             time.Duration
+	pingTimeout                 time.Duration
+	extendedConnectAllowed      bool
+	strictMaxConcurrentStreams  bool
+
+	// rstStreamPingsBlocked works around an unfortunate gRPC behavior.
+	// gRPC strictly limits the number of PING frames that it will receive.
+	// The default is two pings per two hours, but the limit resets every time
+	// the gRPC endpoint sends a HEADERS or DATA frame. See golang/go#70575.
+	//
+	// rstStreamPingsBlocked is set after receiving a response to a PING frame
+	// bundled with an RST_STREAM (see pendingResets below), and cleared after
+	// receiving a HEADERS or DATA frame.
+	rstStreamPingsBlocked bool
+
+	// pendingResets is the number of RST_STREAM frames we have sent to the peer,
+	// without confirming that the peer has received them. When we send a RST_STREAM,
+	// we bundle it with a PING frame, unless a PING is already in flight. We count
+	// the reset stream against the connection's concurrency limit until we get
+	// a PING response. This limits the number of requests we'll try to send to a
+	// completely unresponsive connection.
+	pendingResets int
+
+	// readBeforeStreamID is the smallest stream ID that has not been followed by
+	// a frame read from the peer. We use this to determine when a request may
+	// have been sent to a completely unresponsive connection:
+	// If the request ID is less than readBeforeStreamID, then we have had some
+	// indication of life on the connection since sending the request.
+	readBeforeStreamID uint32
+
+	// reqHeaderBusy is Go's reqHeaderMu, a 1-element semaphore controlling access
+	// to sending new requests: here a flag that mu guards.
+	// Take it BEFORE wmu (a thread that holds it may take mu and wmu).
+	reqHeaderBusy bool
+
+	// internalStateHook reports state changes back to the net/http.ClientConn.
+	// Note that this is different from the user state hook registered by
+	// net/http.ClientConn.SetStateHook: The internal hook calls ClientConn,
+	// which calls the user hook. It is a clone, which destroy frees.
+	internalStateHook func()
+
+	// hooks is for the tests: it is told about the stream of each request. nil otherwise.
+	hooks clientConnHooks
+
+	// What decides when the connection is given back (Transport.reap).
+	goAwayStarted  int // the GOAWAY writers that were started and that have finished (guarded by mu)
+	goAwayFinished int
+	liveStreams int  // the clientStreams that are not freed: running, or with a response body open
+	external    bool // made by NewClientConn: the NetHTTPClientConn is not freed yet
+	inPool      bool // in the pool of the Transport (the pool's mu guards it)
+
+	// The threads that the connection started besides its reader, and that are not joined.
+	bgs bgSet
+
+	// wmu is held while writing.
+	// Acquire BEFORE mu when holding both, to avoid blocking mu on network writes.
+	// Only acquire both at the same time when changing peer settings.
+	wmu  sync.Mutex
+	bw   *bufferedWriter
+	br   bufio.Reader
+	fr   *Framer
+	hbuf bytes.Buffer // HPACK encoder writes into this
+	henc *hpack.Encoder
+	dec  *hpack.Decoder // the decoder of the Framer
+}
+
+// clientConnHooks are the hook points of the tests (Go's transportTestHooks and the
+// streamf of roundTrip).
+type clientConnHooks interface {
+	// onStream is called when the request has its stream, before its headers are written.
+	onStream(req *ClientRequest, id uint32)
+}
+
+// goAwayInfo is what the transport keeps of the GOAWAY frame that it received (Go
+// keeps the frame, which is a new value for each frame; here it is the Framer's).
+type goAwayInfo struct {
+	present      bool
+	lastStreamID uint32
+	errCode      ErrCode
+}
+
+// A pingCall is a PING that is waiting for its ACK (Go has a channel for it).
+type pingCall struct {
+	done     bool  // the ACK came: guarded by cc.mu
+	writeErr error // the write of the PING failed: owned, guarded by cc.mu
+	refs     int   // Ping and the thread that writes: guarded by cc.mu
+}
+
+// A bgThread is a thread that a ClientConn started for a job of its own (a request, a
+// write that must not block the caller). The connection joins it before it is
+// given back.
+type bgThread struct {
+	set  *bgSet
+	th   *thread.Thread
+	done bool // set, with the mutex of the set, by the last step of the function of the thread
+}
+
+// A bgSet is the threads that a ClientConn or a pool started for jobs of their own
+// (a request, a write that must not block the caller, a dial): they are joined when
+// the owner ends, and those that have finished are joined when another one starts.
+type bgSet struct {
+	mu   sync.Mutex
+	list [dynamic]*bgThread
+}
+
+// clientStream is the state for a single HTTP/2 stream. One of these
+// is created for each Transport.RoundTrip call.
+//
+// A clientStream is held by the thread of its request, by the caller of
+// RoundTrip until the response body is closed (or RoundTrip failed), and for a
+// moment by the reader and by a Read of the body (holds, guarded by cc.mu): the
+// one that lets go last gives it back (unhold).
+type clientStream struct {
+	cc *ClientConn
+
+	// Fields of Request that we may access even after the response body is closed.
+	cancelTok *cancel.Token // Go's ctx and reqCancel: nil for none
+
+	trace         *httptrace.ClientTrace // or nil
+	ID            uint32
+	bufPipe       pipe // buffered pipe with the flow-controlled response payload
+	requestedGzip bool
+	isHead        bool
+
+	// What Go's channels say, guarded by cc.mu:
+	abort          bool  // closed to signal stream should end immediately (Go: abortOnce and abort)
+	abortErr       error // set if abort is set; owned
+	peerClosed     bool  // closed when the peer sends an END_STREAM flag
+	donec          bool  // closed after the stream is in the closed state
+	on100          bool  // a 100 is received
+	expect100      bool  // Go makes the buffered channel on100: the request waits for the 100
+	respHeaderRecv bool  // closed when headers are received
+	res            *ClientResponse // set if respHeaderRecv is closed
+
+	flow        outflow // guarded by cc.mu
+	inflow      inflow  // guarded by cc.mu
+	bytesRemain int64   // -1 means unknown; owned by transportResponseBody.Read
+	readErr     error   // sticky read error; owned by transportResponseBody.Read (and owned by the stream)
+
+	reqBody              io.ReadCloser
+	reqBodyContentLength int64 // -1 means unknown
+	reqBodyClosing       bool  // Go's reqBodyClosed is non-nil: guarded by cc.mu; set on Close
+	reqBodyClosedDone    bool  // ... and closed when done
+	reqTrailer           Header // req.Trailer: the caller's, read by the thread only before abortErr is set (inTrailers)
+	hasReqTrailer        bool
+	inTrailers           bool // the thread reads reqTrailer: guarded by cc.mu
+
+	// owned by writeRequest:
+	sentEndStream bool // sent an END_STREAM flag to the peer
+	sentHeaders   bool
+	headersDone   bool // the header phase of the request is over: the caller of RoundTrip does not use req any more
+
+	// owned by clientConnReadLoop:
+	firstByte       bool  // got the first response byte
+	pastHeaders     bool  // got first MetaHeadersFrame (actual headers)
+	pastTrailers    bool  // got optional second MetaHeadersFrame (trailers)
+	readClosed      bool  // peer sent an END_STREAM flag
+	readAborted     bool  // read loop reset the stream
+	totalHeaderSize int64 // total size of 1xx headers seen
+
+	trailer    Header  // accumulated trailers (the connection's memory)
+	resTrailer *Header // client's Response.Trailer
+	resAlloc   mem.Allocator // memory of the response, where the trailers are copied to
+	readFn     func()  // a clone: copyTrailers, run by the body when it ends
+
+	continueTimeout time.Duration // Go's continueTimeout: how long the body waits for the 100
+	callerGone      bool          // RoundTrip failed or returned: nobody takes the response (guarded by cc.mu)
+
+	holds int // guarded by cc.mu
+}
+
+// get1xxTraceFunc returns the value of request's httptrace.ClientTrace.Got1xxResponse func,
+// if any. It returns nil if not set.
+func (cs *clientStream) get1xxTraceFunc() func(int, textproto.MIMEHeader) error {
+	return traceGot1xxResponseFunc(cs.trace)
+}
+
+func (cs *clientStream) abortStream(err error) {
+	cs.cc.mu.Lock()
+	defer cs.cc.mu.Unlock()
+	cs.abortStreamLocked(err)
+}
+
+// abortStreamLocked aborts the stream: the first error counts (it is cloned: err
+// is lent). cs.cc.mu is held.
+func (cs *clientStream) abortStreamLocked(err error) {
+	if !cs.abort {
+		cs.abort = true
+		cs.abortErr = err.Clone(cs.cc.alloc)
+	}
+	if cs.reqBody != nil {
+		cs.closeReqBodyLocked()
+	}
+	// Wake up writeRequestBody if it is waiting on flow control.
+	cs.cc.broadcast()
+}
+
+func (cs *clientStream) abortRequestBodyWrite() {
+	cc := cs.cc
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	if cs.reqBody != nil && !cs.reqBodyClosing {
+		cs.closeReqBodyLocked()
+		cc.broadcast()
+	}
+}
+
+// closeReqBodyLocked closes the request body on a thread of its own: Close can
+// block, and cc.mu is held. cs.cc.mu is held.
+func (cs *clientStream) closeReqBodyLocked() {
+	if cs.reqBodyClosing {
+		return
+	}
+	cs.reqBodyClosing = true
+	cs.cc.holdLocked(cs) // the thread uses cs
+	if !cs.cc.startCloseReqBody(cs) {
+		// No thread to be had: close here, without the lock.
+		cs.cc.mu.Unlock()
+		cs.reqBodyClose()
+		cs.cc.mu.Lock()
+		cs.cc.unholdLocked(cs)
+	}
+}
+
+// reqBodyClose closes the request body and notes it. No lock is held.
+func (cs *clientStream) reqBodyClose() {
+	_ = cs.reqBody.Close()
+	cs.cc.mu.Lock()
+	cs.reqBodyClosedDone = true
+	cs.cc.broadcast()
+	cs.cc.mu.Unlock()
+}
+
+// A stickyErrWriter is Go's writer of the ClientConn's bufio.Writer: the buffered
+// writer of this package (bufferedWriter) is that writer with the buffer, and
+// remembers its first error (werr).
+
+// noCachedConnError is the concrete type of ErrNoCachedConn, which
+// needs to be detected by net/http regardless of whether it's its
+// bundled version (in h2_bundle.go with a rewritten type name) or
+// from a user's x/net/http2. Here it is the tag NoCachedConn of
+// clientConnPool.getClientConn, and IsNoCachedConn asks for it.
+
+// IsNoCachedConn reports whether err is Go's ErrNoCachedConn: no connection of the
+// pool could take the request, and RoundTripOpt was told not to dial
+// (RoundTripOpt.OnlyCachedConn) or the pool never dials.
+func IsNoCachedConn(err error) bool {
+	return err != nil && err.Tag.Name == "NoCachedConn"
+}
+
+// RoundTripOpt are options for the Transport.RoundTripOpt method.
+type RoundTripOpt struct {
+	// OnlyCachedConn controls whether RoundTripOpt may
+	// create a new TCP connection. If set true and
+	// no cached connection is available, RoundTripOpt
+	// will fail with NoCachedConn.
+	OnlyCachedConn bool
+}
+
+// RoundTrip sends the request on a connection of the pool and returns the
+// response, whose Body the caller closes, and which it frees (Free). The request
+// stays the caller's: see ClientConn.RoundTrip for how long the transport uses it.
+// It fails with NoCachedConn when no connection of the pool can take the request
+// (net/http then dials), and as ClientConn.RoundTrip does.
+func (t *Transport) RoundTrip(req *ClientRequest) *ClientResponse cant {
+	return try t.RoundTripOpt(req, RoundTripOpt{})
+}
+
+// authorityAddr returns a given authority (a host/IP, or host:port / ip:port)
+// and returns a host:port. The port 443 is added if needed.
+//
+// Allocates: the string is new memory of a.
+func authorityAddr(scheme string, authority string, a mem.Allocator = context.allocator) string {
+	host, port, err := net.SplitHostPort(authority)
+	if err != nil { // authority didn't have a port
+		host = authority
+		port = ""
+	}
+	if port == "" { // authority's port was empty
+		port = "443"
+		if scheme == "http" {
+			port = "80"
+		}
+	}
+	if ascii, err := idna.ToASCII(host, context.temp); err == nil {
+		host = ascii
+	}
+	// IPv6 address literal, without a port:
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		return strings.Concat(a, host, ":", port)
+	}
+	return net.JoinHostPort(host, port, a)
+}
+
+// RoundTripOpt is like RoundTrip, but takes options.
+func (t *Transport) RoundTripOpt(req *ClientRequest, opt RoundTripOpt) *ClientResponse cant UnsupportedScheme {
+	switch req.URL.Scheme {
+	case "https":
+	case "http":
+	default:
+		fail UnsupportedScheme("http2: unsupported scheme", scheme: req.URL.Scheme)
+	}
+
+	t.reap()
+	addr := authorityAddr(req.URL.Scheme, req.URL.Host)
+	defer strings.Free(addr)
+	var retried *ClientRequest // the clone that retries use: this function frees it
+	defer func() {
+		if retried != nil {
+			free(retried, t.allocator())
+		}
+	}()
+	for retry := 0; ; retry++ {
+		cc, err := t.connPool.GetClientConn(req, addr)
+		if err != nil {
+			t.vlogf("http2: Transport failed to get client conn for %s: %v", addr, err.Message)
+			fail err
+		}
+		reused := !atomic.CompareAndSwapUint32(&cc.atomicReused, 0, 1)
+		traceGotConn(req, cc, reused)
+		res, err := cc.RoundTrip(req)
+		if err != nil && retry <= 6 {
+			next, rerr := shouldRetryRequest(req, err, t.allocator())
+			if rerr == nil {
+				// After the first retry, do exponential backoff with 10% jitter.
+				if retry == 0 {
+					t.vlogf("RoundTrip retrying after failure: %v", err.Message)
+					free(err)
+					if retried != nil {
+						free(retried, t.allocator())
+					}
+					retried = next
+					req = next
+					continue
+				}
+				backoff := float64(uint(1) << (uint(retry) - 1))
+				backoff += backoff * (0.1 * mathrand.Float64())
+				d := retryBackoffUnit * time.Duration(backoff)
+				if req.Cancel == nil || !req.Cancel.Wait(d) {
+					t.vlogf("RoundTrip retrying after failure: %v", err.Message)
+					free(err)
+					if retried != nil {
+						free(retried, t.allocator())
+					}
+					retried = next
+					req = next
+					continue
+				}
+				// The token is done: its error replaces the one of the request.
+				free(err)
+				free(next, t.allocator())
+				err = tokenError(req.Cancel)
+			} else {
+				free(err)
+				err = rerr
+			}
+		}
+		if err != nil && err.Tag.Name == "ClientConnNotEstablished" {
+			// This ClientConn was created recently,
+			// this is the first request to use it,
+			// and the connection is closed and not usable.
+			//
+			// In this state, cc.idleTimer will remove the conn from the pool
+			// when it fires. Stop the timer and remove it here so future requests
+			// won't try to use this connection.
+			//
+			// If the timer has already fired and we're racing it, the redundant
+			// call to MarkDead is harmless.
+			cc.stopTimers()
+			t.connPool.MarkDead(cc)
+		}
+		if err != nil {
+			t.vlogf("RoundTrip failure: %v", err.Message)
+			fail err
+		}
+		return res
+	}
+}
+
+// tokenError returns the error of the token tok, which is done: Cancelled or
+// DeadlineExceeded of cancel.Check (Go: Context.Err(), or errRequestCanceled).
+// It returns nil when the token is not done.
+func tokenError(tok *cancel.Token) error {
+	context.cancel = tok
+	err := cancel.Check()
+	return err
+}
+
+// IdleConnStrsForTesting returns the keys of the connections of the pool that can
+// take a new request. The strings are new memory, and so is the array.
+func (t *Transport) IdleConnStrsForTesting() [dynamic]string {
+	return t.connPool.clientConnPool.idleConnStrs()
+}
+
+// CloseIdleConnections closes any connections which were previously
+// connected from previous requests but are now sitting idle.
+// It does not interrupt any connections currently in use.
+func (t *Transport) CloseIdleConnections() {
+	t.connPool.closeIdleConnections()
+	t.reap()
+}
+
+// Go's errClientConnClosed, errClientConnUnusable, errClientConnNotEstablished,
+// errClientConnGotGoAway and errClientConnForceClosed are errors that are values,
+// which many functions make and which are compared with ==. Here each is made by a
+// function of its own, whose tag it is, and compared with its tag
+// (err.Tag.Name == "ClientConnUnusable"); a function that returns one passes it
+// on with try.
+
+func errClientConnClosed() cant ClientConnClosed {
+	fail ClientConnClosed("http2: client conn is closed")
+}
+
+func errClientConnUnusable() cant ClientConnUnusable {
+	fail ClientConnUnusable("http2: client conn not usable")
+}
+
+func errClientConnNotEstablished() cant ClientConnNotEstablished {
+	fail ClientConnNotEstablished("http2: client conn could not be established")
+}
+
+func errClientConnGotGoAway() cant ClientConnGotGoAway {
+	fail ClientConnGotGoAway("http2: Transport received Server's graceful shutdown GOAWAY")
+}
+
+func errClientConnForceClosed() cant ClientConnForceClosed {
+	fail ClientConnForceClosed("http2: client connection force closed via ClientConn.Close")
+}
+
+// shouldRetryRequest is called by RoundTrip when a request fails to get
+// response headers. It is always called with a non-nil error (which it only reads).
+// It returns either a request to retry or fails if the request can't be replayed
+// (with a clone of err, or CannotRetry).
+// If the request is retried, it always clones the request (since requests
+// contain an unreusable clientStream). The clone is a block of a, which the caller
+// frees; the body of it, when GetBody made one, is the transport's to close.
+func shouldRetryRequest(req *ClientRequest, err error, a mem.Allocator = context.allocator) *ClientRequest cant CannotRetry {
+	if !canRetryError(err) {
+		fail err.Clone()
+	}
+	// If the Body is nil (or http.NoBody), it's safe to reuse this request's Body.
+	if req.Body == nil || req.Body == NoBody {
+		return req.Clone(a)
+	}
+
+	// If the request body can be reset back to its original
+	// state via the optional req.GetBody, do that.
+	if req.GetBody != nil {
+		body := try req.GetBody(a)
+		newReq := req.Clone(a)
+		newReq.Body = body
+		return newReq
+	}
+
+	// The Request.Body can't reset back to the beginning, but we
+	// don't seem to have started to read from it yet, so reuse the body.
+	if err.Tag.Name == "ClientConnUnusable" {
+		return req.Clone(a)
+	}
+
+	fail CannotRetry("http2: Transport: cannot retry err after Request.Body was written; define Request.GetBody to avoid this error", cause: err.Message)
+}
+
+func canRetryError(err error) bool {
+	if err.Tag.Name == "ClientConnUnusable" || err.Tag.Name == "ClientConnGotGoAway" {
+		return true
+	}
+	if _, code, _, ok := IsStreamError(err); ok {
+		return code == ErrCodeRefusedStream
+	}
+	return false
+}
+
+func (t *Transport) dialClientConn(tok *cancel.Token, addr string, singleUse bool) *ClientConn cant {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		fail err
+	}
+	_ = host
+	tconn := try t.dialTLS(tok, "tcp", addr)
+	cc, err := t.newClientConn(tconn, singleUse, nil)
+	if err != nil {
+		_ = tconn.Close()
+		tconn.Free()
+		fail err
+	}
+	return cc
+}
+
+// h2Protos is the ALPN list of the connections that the Transport dials.
+var h2Protos = []string{NextProtoTLS}
+
+func (t *Transport) newTLSConfig() tls.Config {
+	var cfg tls.Config
+	cfg.NextProtos = h2Protos
+	// The ServerName is the host of addr: the dial infers it, as Go's newTLSConfig does.
+	return cfg
+}
+
+func (t *Transport) dialTLS(tok *cancel.Token, network, addr string) net.Conn cant UnexpectedProtocol {
+	context.cancel = tok
+	var tlsCn net.Conn
+	if t.Dialer != nil {
+		tlsCn = try t.Dialer.DialTLS(network, addr)
+	} else {
+		tlsCn = try t.dialTLSWithContext(network, addr)
+	}
+	if cs, ok := tlsCn.(connectionStater); ok {
+		state := cs.ConnectionState()
+		if p := state.NegotiatedProtocol; p != NextProtoTLS {
+			_ = tlsCn.Close()
+			tlsCn.Free()
+			fail UnexpectedProtocol("http2: unexpected ALPN protocol", got: p, want: NextProtoTLS)
+		}
+	}
+	return tlsCn
+}
+
+// disableKeepAlives reports whether connections should be closed as
+// soon as possible after handling the first request.
+func (t *Transport) disableKeepAlives() bool {
+	return t.t1 != nil && t.t1.DisableKeepAlives()
+}
+
+func (t *Transport) expectContinueTimeout() time.Duration {
+	if t.t1 == nil {
+		return 0
+	}
+	return t.t1.ExpectContinueTimeout()
+}
+
+// NewClientConn makes a ClientConn of c, which is an h2 connection that net/http
+// dialed, and starts its reader. net/http keeps the NetHTTPClientConn in its pool and
+// calls Free on it when the connection is closed and net/http has forgotten it. If
+// it fails, c is still the caller's.
+func (t *Transport) NewClientConn(c net.Conn, internalStateHook func()) NetHTTPClientConn cant {
+	t.reap()
+	cc := try t.newClientConn(c, t.disableKeepAlives(), internalStateHook)
+	cc.external = true
+
+	// RoundTrip should block when the conn is at its concurrency limit,
+	// not return an error. Setting strictMaxConcurrentStreams enables this.
+	cc.mu.Lock()
+	cc.strictMaxConcurrentStreams = true
+	cc.mu.Unlock()
+
+	return NetHTTPClientConn{cc}
+}
+
+// newClientConn makes the connection and starts its reader: from then on cc owns c,
+// and gives it back (closed, and freed) when it is given back itself. When it
+// fails c stays the caller's, closed.
+func (t *Transport) newClientConn(c net.Conn, singleUse bool, internalStateHook func()) *ClientConn cant {
+	a := t.allocator()
+	conf := configFromTransport(t.t1)
+	cc := new(ClientConn, a)
+	cc.t = t
+	cc.alloc = a
+	cc.tconn = c
+	cc.nextStreamID = 1
+	cc.maxFrameSize = 16 << 10 // spec default
+	cc.initialStreamRecvWindowSize = int32(conf.MaxReceiveBufferPerStream)
+	cc.maxConcurrentStreams = initialMaxConcurrentStreams // "infinite", per spec. Use a smaller value until we have received server settings.
+	cc.strictMaxConcurrentStreams = conf.StrictMaxConcurrentRequests
+	cc.peerMaxHeaderListSize = 0xffffffffffffffff // "infinite", per spec. Use 2^64-1 instead.
+	cc.streams = make(map[uint32]*clientStream, a)
+	cc.singleUse = singleUse
+	cc.wantSettingsAck = true
+	cc.readIdleTimeout = conf.SendPingTimeout
+	cc.pingTimeout = conf.PingTimeout
+	cc.pings = make(map[[8]byte]*pingCall, a)
+	cc.lastActive = time.Now()
+	if internalStateHook != nil {
+		cc.internalStateHook = clone(internalStateHook, a)
+	}
+	if VerboseLogs {
+		t.vlogf("http2: Transport creating client conn %p to %v", cc, c.RemoteAddr().String(context.temp))
+	}
+
+	cc.flow.init()
+
+	// TODO: adjust this writer size to account for frame size +
+	// MTU + crypto/tls record padding.
+	cc.bw = newBufferedWriter(c, conf.WriteByteTimeout, a)
+	cc.br = bufio.NewReader(c, a)
+	cc.fr = NewFramer(cc.bw, &cc.br, a)
+	cc.fr.SetMaxReadFrameSize(uint32(conf.MaxReadFrameSize))
+	if conf.CountError != nil {
+		cc.fr.countError = conf.CountError
+	}
+	maxHeaderTableSize := uint32(conf.MaxDecoderHeaderTableSize)
+	cc.dec = hpack.NewDecoder(maxHeaderTableSize, nil, a)
+	cc.fr.ReadMetaHeaders = cc.dec
+	cc.fr.MaxHeaderListSize = t.maxHeaderListSize()
+
+	cc.henc = hpack.NewEncoder(&cc.hbuf, a)
+	cc.henc.SetMaxDynamicTableSizeLimit(uint32(conf.MaxEncoderHeaderTableSize))
+	cc.peerMaxHeaderTableSize = initialHeaderTableSize
+
+	if cs, ok := c.(connectionStater); ok {
+		cc.tlsState = new(tls.ConnectionState, a)
+		*cc.tlsState = cs.ConnectionState()
+	}
+
+	cc.inflow.init(int32(conf.MaxReceiveBufferPerConnection) + initialWindowSize)
+	if err := cc.writeInitialFrames(conf, maxHeaderTableSize); err != nil {
+		_ = c.Close()
+		cc.tconn = nil // the caller's
+		cc.destroy()
+		fail err
+	}
+
+	// Start the idle timer after the connection is fully initialized.
+	if d := t.idleConnTimeout(); d != 0 {
+		cc.idleTimeout = d
+		cc.idleTimer = cc.newIdleTimer(d)
+	}
+
+	if err := cc.startReader(); err != nil {
+		_ = c.Close()
+		cc.tconn = nil
+		cc.destroy()
+		fail err
+	}
+	t.register(cc)
+	return cc
+}
+
+// writeInitialFrames writes the client preface, the first SETTINGS and the first
+// WINDOW_UPDATE.
+func (cc *ClientConn) writeInitialFrames(conf Config, maxHeaderTableSize uint32) cant {
+	var settings [5]Setting
+	n := 0
+	settings[n] = Setting{ID: SettingEnablePush, Val: 0}
+	n++
+	settings[n] = Setting{ID: SettingInitialWindowSize, Val: uint32(cc.initialStreamRecvWindowSize)}
+	n++
+	settings[n] = Setting{ID: SettingMaxFrameSize, Val: uint32(conf.MaxReadFrameSize)}
+	n++
+	if max := cc.t.maxHeaderListSize(); max != 0 {
+		settings[n] = Setting{ID: SettingMaxHeaderListSize, Val: max}
+		n++
+	}
+	if maxHeaderTableSize != initialHeaderTableSize {
+		settings[n] = Setting{ID: SettingHeaderTableSize, Val: maxHeaderTableSize}
+		n++
+	}
+
+	_ = try cc.bw.Write(clientPreface[:])
+	try cc.fr.WriteSettings(settings[:n]...)
+	try cc.fr.WriteWindowUpdate(0, uint32(conf.MaxReceiveBufferPerConnection))
+	try cc.bw.Flush()
+}
+
+// startReader starts the thread of readLoop.
+func (cc *ClientConn) startReader() cant {
+	th := try thread.Start(func() cant {
+		cc.readLoop()
+	}, cc.alloc)
+	cc.reader = th
+}
+
+// newIdleTimer makes the timer of onIdleTimeout. The function of the timer is made
+// here, in a frame of its own (a function that is made inside a function that runs
+// as a clone cannot be cloned again).
+func (cc *ClientConn) newIdleTimer(d time.Duration) *time.Timer {
+	return time.AfterFunc(d, func() { cc.onIdleTimeout() }, cc.alloc)
+}
+
+// newPingTimer makes the timer of the health check.
+func (cc *ClientConn) newPingTimer(d time.Duration) *time.Timer {
+	return time.AfterFunc(d, func() { cc.healthCheck() }, cc.alloc)
+}
+
+// newUnusedTimer makes the timer that takes the conn out of the pool.
+func (cc *ClientConn) newUnusedTimer(d time.Duration) *time.Timer {
+	return time.AfterFunc(d, func() { cc.t.connPool.MarkDead(cc) }, cc.alloc)
+}
+
+func (cc *ClientConn) healthCheck() {
+	pingTimeout := cc.pingTimeout
+	// We don't need to periodically ping in the health check, because the readLoop of ClientConn will
+	// trigger the healthCheck again if there is no frame received.
+	src := cancel.WithTimeout(pingTimeout, cc.alloc)
+	defer src.Free()
+	cc.vlogf("http2: Transport sending health check")
+	err := cc.Ping(src.Token())
+	if err != nil {
+		cc.vlogf("http2: Transport health check failure: %v", err.Message)
+		free(err)
+		cc.closeForLostPing()
+	} else {
+		cc.vlogf("http2: Transport health check success")
+	}
+}
+
+// SetDoNotReuse marks cc as not reusable for future HTTP requests.
+func (cc *ClientConn) SetDoNotReuse() {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	cc.doNotReuse = true
+}
+
+// CanTakeNewRequest reports whether the connection can take a new request,
+// meaning it has not been closed or received or sent a GOAWAY.
+//
+// If the caller is going to immediately make a new request on this
+// connection, use ReserveNewRequest instead.
+func (cc *ClientConn) CanTakeNewRequest() bool {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	return cc.canTakeNewRequestLocked()
+}
+
+// ReserveNewRequest is like CanTakeNewRequest but also reserves a
+// concurrent stream in cc. The reservation is decremented on the
+// next call to RoundTrip.
+func (cc *ClientConn) ReserveNewRequest() bool {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	if st := cc.idleStateLocked(); !st.canTakeNewRequest {
+		return false
+	}
+	cc.streamsReserved++
+	return true
+}
+
+// ClientConnState describes the state of a ClientConn.
+type ClientConnState struct {
+	// Closed is whether the connection is closed.
+	Closed bool
+
+	// Closing is whether the connection is in the process of
+	// closing. It may be closing due to shutdown, being a
+	// single-use connection, being marked as DoNotReuse, or
+	// having received a GOAWAY frame.
+	Closing bool
+
+	// StreamsActive is how many streams are active.
+	StreamsActive int
+
+	// StreamsReserved is how many streams have been reserved via
+	// ClientConn.ReserveNewRequest.
+	StreamsReserved int
+
+	// StreamsPending is how many requests have been sent in excess
+	// of the peer's advertised MaxConcurrentStreams setting and
+	// are waiting for other streams to complete.
+	StreamsPending int
+
+	// MaxConcurrentStreams is how many concurrent streams the
+	// peer advertised as acceptable. Zero means no SETTINGS
+	// frame has been received yet.
+	MaxConcurrentStreams uint32
+
+	// LastIdle, if non-zero, is when the connection last
+	// transitioned to idle state.
+	LastIdle time.Time
+}
+
+// State returns a snapshot of cc's state.
+func (cc *ClientConn) State() ClientConnState {
+	cc.wmu.Lock()
+	cc.mu.Lock()
+	maxConcurrent := cc.maxConcurrentStreams
+	if !cc.seenSettings {
+		maxConcurrent = 0
+	}
+	cc.mu.Unlock()
+	cc.wmu.Unlock()
+
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	return ClientConnState{
+		Closed:               cc.closed,
+		Closing:              cc.closing || cc.singleUse || cc.doNotReuse || cc.goAway.present,
+		StreamsActive:        len(cc.streams) + cc.pendingResets,
+		StreamsReserved:      cc.streamsReserved,
+		StreamsPending:       cc.pendingRequests,
+		LastIdle:             cc.lastIdle,
+		MaxConcurrentStreams: maxConcurrent,
+	}
+}
+
+// clientConnIdleState describes the suitability of a client
+// connection to initiate a new RoundTrip request.
+type clientConnIdleState struct {
+	canTakeNewRequest bool
+}
+
+func (cc *ClientConn) idleState() clientConnIdleState {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	return cc.idleStateLocked()
+}
+
+func (cc *ClientConn) idleStateLocked() (st clientConnIdleState) {
+	if cc.singleUse && cc.nextStreamID > 1 {
+		return
+	}
+	var maxConcurrentOkay bool
+	if cc.strictMaxConcurrentStreams {
+		// We'll tell the caller we can take a new request to
+		// prevent the caller from dialing a new TCP
+		// connection, but then we'll block later before
+		// writing it.
+		maxConcurrentOkay = true
+	} else {
+		// We can take a new request if the total of
+		//   - active streams;
+		//   - reservation slots for new streams; and
+		//   - streams for which we have sent a RST_STREAM and a PING,
+		//     but received no subsequent frame
+		// is less than the concurrency limit.
+		maxConcurrentOkay = cc.currentRequestCountLocked() < int(cc.maxConcurrentStreams)
+	}
+
+	st.canTakeNewRequest = maxConcurrentOkay && cc.isUsableLocked()
+
+	// If this connection has never been used for a request and is closed,
+	// then let it take a request (which will fail).
+	// If the conn was closed for idleness, we're racing the idle timer;
+	// don't try to use the conn. (Issue #70515.)
+	//
+	// This avoids a situation where an error early in a connection's lifetime
+	// goes unreported.
+	if cc.nextStreamID == 1 && cc.streamsReserved == 0 && cc.closed && !cc.closedOnIdle {
+		st.canTakeNewRequest = true
+	}
+
+	return
+}
+
+func (cc *ClientConn) isUsableLocked() bool {
+	return !cc.goAway.present &&
+		!cc.closed &&
+		!cc.closing &&
+		!cc.doNotReuse &&
+		int64(cc.nextStreamID)+2*int64(cc.pendingRequests) < math.MaxInt32 &&
+		!cc.tooIdleLocked()
+}
+
+// canReserveLocked reports whether a net/http.ClientConn can reserve a slot on this conn.
+//
+// This follows slightly different rules than clientConnIdleState.canTakeNewRequest.
+// We only permit reservations up to the conn's concurrency limit.
+// This differs from ClientConn.ReserveNewRequest, which permits reservations
+// past the limit when StrictMaxConcurrentStreams is set.
+func (cc *ClientConn) canReserveLocked() bool {
+	if cc.currentRequestCountLocked() >= int(cc.maxConcurrentStreams) {
+		return false
+	}
+	if !cc.isUsableLocked() {
+		return false
+	}
+	return true
+}
+
+// currentRequestCountLocked reports the number of concurrency slots currently in use,
+// including active streams, reserved slots, and reset streams waiting for acknowledgement.
+func (cc *ClientConn) currentRequestCountLocked() int {
+	return len(cc.streams) + cc.streamsReserved + cc.pendingResets
+}
+
+func (cc *ClientConn) canTakeNewRequestLocked() bool {
+	st := cc.idleStateLocked()
+	return st.canTakeNewRequest
+}
+
+// availableLocked reports the number of concurrency slots available.
+func (cc *ClientConn) availableLocked() int {
+	if !cc.canTakeNewRequestLocked() {
+		return 0
+	}
+	return max(0, int(cc.maxConcurrentStreams)-cc.currentRequestCountLocked())
+}
+
+// tooIdleLocked reports whether this connection has been been sitting idle
+// for too much wall time.
+func (cc *ClientConn) tooIdleLocked() bool {
+	// The Round(0) strips the monontonic clock reading so the
+	// times are compared based on their wall time. We don't want
+	// to reuse a connection that's been sitting idle during
+	// VM/laptop suspend if monotonic time was also frozen.
+	return cc.idleTimeout != 0 && !cc.lastIdle.IsZero() && time.Since(cc.lastIdle.Round(0)) > cc.idleTimeout
+}
+
+// onIdleTimeout is called from a time.AfterFunc thread. It will
+// only be called when we're idle, but because we're coming from a new
+// thread, there could be a new request coming in at the same time,
+// so this simply calls the synchronized closeIfIdle to shut down this
+// connection. The timer could just call closeIfIdle, but this is more
+// clear.
+func (cc *ClientConn) onIdleTimeout() {
+	cc.closeIfIdle()
+}
+
+func (cc *ClientConn) closeConn() {
+	t := cc.newForceCloseTimer(250 * time.Millisecond)
+	_ = cc.tconn.Close()
+	t.Free()
+	cc.maybeCallStateHook()
+}
+
+// newForceCloseTimer makes the timer of forceCloseConn.
+func (cc *ClientConn) newForceCloseTimer(d time.Duration) *time.Timer {
+	return time.AfterFunc(d, func() { cc.forceCloseConn() }, cc.alloc)
+}
+
+// A tls.Conn.Close can hang for a long time if the peer is unresponsive.
+// Try to shut it down more aggressively.
+func (cc *ClientConn) forceCloseConn() {
+	tc, ok := cc.tconn.(*tls.Conn)
+	if !ok {
+		return
+	}
+	if nc := tc.NetConn(); nc != nil {
+		_ = nc.Close()
+	}
+}
+
+func (cc *ClientConn) closeIfIdle() {
+	cc.mu.Lock()
+	if len(cc.streams) > 0 || cc.streamsReserved > 0 {
+		cc.mu.Unlock()
+		return
+	}
+	cc.closed = true
+	cc.closedOnIdle = true
+	nextID := cc.nextStreamID
+	// TODO: do clients send GOAWAY too? maybe? Just Close:
+	cc.mu.Unlock()
+
+	if VerboseLogs {
+		cc.vlogf("http2: Transport closing idle conn %p (forSingleUse=%v, maxStream=%v)", cc, cc.singleUse, nextID-2)
+	}
+	cc.closeConn()
+}
+
+func (cc *ClientConn) isDoNotReuseAndIdle() bool {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	return cc.doNotReuse && len(cc.streams) == 0
+}
+
+// Shutdown gracefully closes the client connection, waiting for running streams to
+// complete. The token tok (nil for none) stops the waiting: Shutdown then fails with
+// its error, and the connection stays as it was (GOAWAY sent, streams running).
+func (cc *ClientConn) Shutdown(tok *cancel.Token) cant {
+	try cc.sendGoAway()
+	// Wait for all in-flight streams to complete or connection to close
+	cc.mu.Lock()
+	for {
+		if len(cc.streams) == 0 || cc.closed {
+			cc.closed = true
+			cc.broadcast()
+			break
+		}
+		if tok.Done() {
+			cc.mu.Unlock()
+			try tokenErrorOf(tok)
+			return
+		}
+		cc.waitLocked(tok, time.Time{})
+	}
+	cc.mu.Unlock()
+	cc.closeConn()
+}
+
+// tokenErrorOf fails with the error of the token tok, which is done.
+func tokenErrorOf(tok *cancel.Token) cant {
+	context.cancel = tok
+	try cancel.Check()
+}
+
+func (cc *ClientConn) sendGoAway() cant {
+	cc.mu.Lock()
+	closing := cc.closing
+	cc.closing = true
+	maxStreamID := cc.nextStreamID
+	cc.mu.Unlock()
+	if closing {
+		// GOAWAY sent already
+		return
+	}
+
+	cc.wmu.Lock()
+	defer cc.wmu.Unlock()
+	// Send a graceful shutdown frame to server
+	try cc.fr.WriteGoAway(maxStreamID, ErrCodeNo, nil)
+	try cc.bw.Flush()
+	// Prevent new requests
+}
+
+// closes the client connection immediately. In-flight requests are interrupted.
+// err is sent to streams (it is lent).
+func (cc *ClientConn) closeForError(err error) {
+	cc.mu.Lock()
+	cc.closed = true
+	for _, cs := range cc.streams {
+		cs.abortStreamLocked(err)
+	}
+	cc.broadcast()
+	cc.mu.Unlock()
+	cc.closeConn()
+}
+
+func (cc *ClientConn) goAwayAndClose(code ErrCode) {
+	cc.mu.Lock()
+	closed := cc.closed
+	cc.closing = true
+	cc.closed = true
+	cc.mu.Unlock()
+	if closed {
+		return
+	}
+	if f := cc.fr.countError; f != nil {
+		f(fmt.SprintfIn(context.temp, "conn_close_error_%s", code.stringToken(context.temp)))
+	}
+	// The GOAWAY is written on a thread of its own, which the connection waits for at
+	// most 250 ms: the write can block.
+	cc.waitGoAway(cc.startGoAwayWriter(code))
+	err := errClosingConnection(code)
+	cc.closeForError(err)
+}
+
+func errClosingConnection(code ErrCode) error {
+	e := errClosingConnectionMake(code)
+	return e
+}
+
+func errClosingConnectionMake(code ErrCode) cant ClosingConnection {
+	fail ClosingConnection("http2: closing connection", code: int64(code))
+}
+
+// Close closes the client connection immediately.
+//
+// In-flight requests are interrupted. For a graceful shutdown, use Shutdown instead.
+func (cc *ClientConn) Close() cant {
+	err := errClientConnForceClosed()
+	cc.closeForError(err)
+}
+
+// closes the client connection immediately. In-flight requests are interrupted.
+func (cc *ClientConn) closeForLostPing() {
+	err := errConnectionLost()
+	if f := cc.fr.countError; f != nil {
+		f("conn_close_lost_ping")
+	}
+	cc.closeForError(err)
+}
+
+func errConnectionLost() error {
+	e := errConnectionLostMake()
+	return e
+}
+
+func errConnectionLostMake() cant ConnectionLost {
+	fail ConnectionLost("http2: client connection lost")
+}
+
+// Go's errRequestCanceled is net/http's errRequestCanceled: a request whose token is
+// done fails with the error of the token (Cancelled or DeadlineExceeded of cancel.Check).
+
+func (cc *ClientConn) responseHeaderTimeout() time.Duration {
+	if cc.t.t1 != nil {
+		return cc.t.t1.ResponseHeaderTimeout()
+	}
+	// No way to do this (yet?) with just an http2.Transport. Probably
+	// no need. Request.Cancel this is the new way. We only need to support
+	// this for compatibility with the old http.Transport fields when
+	// we're doing transparent http2.
+	return 0
+}
+
+// actualContentLength returns a sanitized version of
+// req.ContentLength, where 0 actually means zero (not unknown) and -1
+// means unknown.
+func actualContentLength(req *ClientRequest) int64 {
+	if req.Body == nil || req.Body == NoBody {
+		return 0
+	}
+	if req.ContentLength != 0 {
+		return req.ContentLength
+	}
+	return -1
+}
+
+func (cc *ClientConn) decrStreamReservations() {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	cc.decrStreamReservationsLocked()
+}
+
+func (cc *ClientConn) decrStreamReservationsLocked() {
+	if cc.streamsReserved > 0 {
+		cc.streamsReserved--
+	}
+}
+
+// broadcast wakes every thread that waits in waitLocked: Go's cc.cond.Broadcast.
+// It may be called with cc.mu held or not; what changed was changed under it.
+func (cc *ClientConn) broadcast() {
+	atomic.AddUint32(&cc.gen, 1)
+	runtime.Wake(&cc.gen)
+}
+
+// waitLocked is Go's cc.cond.Wait for a thread that has the lock cc.mu: it lets go
+// of it, sleeps until broadcast (or for at most cancelPollInterval when tok is not nil:
+// a token cannot wake the thread, so the caller looks at it, and at the clock, again;
+// and until deadline, when that is not zero), and takes the lock back. It may return
+// without a cause: the caller looks at what it waits for in a loop.
+func (cc *ClientConn) waitLocked(tok *cancel.Token, deadline time.Time) {
+	gen := atomic.LoadUint32(&cc.gen)
+	cc.mu.Unlock()
+	if tok == nil && deadline.IsZero() {
+		runtime.Wait(&cc.gen, gen)
+	} else {
+		d := time.Duration(math.MaxInt64)
+		if tok != nil {
+			d = cancelPollInterval
+			if dl, ok := tok.Deadline(); ok {
+				if left := time.Until(dl); left < d {
+					d = left + time.Millisecond
+				}
+			}
+		}
+		if !deadline.IsZero() {
+			if left := time.Until(deadline); left < d {
+				d = left
+			}
+		}
+		if d > 0 {
+			runtime.WaitFor(&cc.gen, gen, int64(d))
+		}
+	}
+	cc.mu.Lock()
+}
+
+// RoundTrip sends the request on the connection and returns the response, when its
+// headers have been read. The caller closes the Body of the response, which ends
+// the stream (and gives back the memory of it), and then frees the response
+// (ClientResponse.Free).
+//
+// The request is used by the transport as follows: its URL, headers, method and host
+// until RoundTrip returns; its Trailer, once the body has been sent, and its Body (which
+// the transport closes) until the response body is closed, or, when RoundTrip fails,
+// until the Body has been closed. The token req.Cancel stops the request: RoundTrip
+// fails with its error (Cancelled or DeadlineExceeded), at most cancelPollInterval after
+// the token is done.
+func (cc *ClientConn) RoundTrip(req *ClientRequest) *ClientResponse cant {
+	return try cc.roundTrip(req)
+}
+
+// newClientStream makes the stream of a request: the caller of RoundTrip holds it,
+// and the thread of the request will (startRequest).
+func (cc *ClientConn) newClientStream(req *ClientRequest) *clientStream {
+	cs := new(clientStream, cc.alloc)
+	cs.cc = cc
+	cs.cancelTok = req.Cancel
+	cs.isHead = req.Method == "HEAD"
+	cs.reqBody = req.Body
+	cs.reqBodyContentLength = actualContentLength(req)
+	cs.trace = req.Trace
+	cs.resTrailer = req.ResTrailer
+	cs.reqTrailer = req.Trailer
+	cs.hasReqTrailer = req.Trailer != nil
+	cs.bufPipe.alloc = cc.alloc
+	cs.holds = 1
+	cs.requestedGzip = httpcommon.IsRequestGzip(req.Method, req.Header, cc.t.disableCompression())
+	cc.mu.Lock()
+	cc.liveStreams++
+	cc.mu.Unlock()
+	return cs
+}
+
+// free gives the stream back: nobody holds it. (The strings and the pipe are its own.)
+func (cs *clientStream) free() {
+	cc := cs.cc
+	a := cc.alloc
+	cs.bufPipe.Free()
+	free(cs.abortErr)
+	free(cs.readErr)
+	if cs.trailer != nil {
+		cs.trailer.Free()
+	}
+	if cs.readFn != nil {
+		free(cs.readFn)
+	}
+	free(cs, a)
+	cc.mu.Lock()
+	cc.liveStreams--
+	cc.mu.Unlock()
+}
+
+// holdLocked makes the caller hold cs (cs.cc.mu is held).
+func (cc *ClientConn) holdLocked(cs *clientStream) {
+	cs.holds++
+}
+
+// unholdLocked lets go of cs (cc.mu is held); it must not be the last hold.
+func (cc *ClientConn) unholdLocked(cs *clientStream) {
+	cs.holds--
+	if cs.holds == 0 {
+		panic("http2: a stream was given back with the lock held")
+	}
+}
+
+// unhold lets go of cs; the one that lets go last gives it back.
+func (cs *clientStream) unhold() {
+	cc := cs.cc
+	cc.mu.Lock()
+	cs.holds--
+	last := cs.holds == 0
+	cc.mu.Unlock()
+	if last {
+		cs.free()
+	}
+}
+
+// roundTrip is ClientConn.RoundTrip.
+//
+// The header phase of the request (the wait for a free stream, the encoding and
+// the write of the headers) runs on the thread of the caller; the rest of the
+// request (the body, the wait for the 100, the wait for the end of the stream, the
+// cleanup) is the thread that Go starts as `go cs.doRequest(req, streamf)`, which
+// is started here when the headers are written: the caller then never leaves the
+// request behind it with a thread that still reads it (Go's request is kept alive
+// by the collector, which a request here is not).
+func (cc *ClientConn) roundTrip(req *ClientRequest) *ClientResponse cant {
+	cs := cc.newClientStream(req)
+	tok := cs.cancelTok
+
+	err := cs.writeRequestHeaders(req)
+	if err == nil {
+		err = cc.startRequest(cs, req)
+	}
+	if err != nil {
+		// The request ends here, as doRequest ends it.
+		cs.cleanupWriteRequest(err)
+		cc.mu.Lock()
+		cs.callerGone = true
+		stray := cs.takeStrayLocked()
+		var e error
+		if cs.abortErr != nil {
+			e = cs.abortErr.Clone()
+		} else {
+			e = err.Clone()
+		}
+		cc.mu.Unlock()
+		if stray != nil {
+			stray.Free()
+		}
+		cs.unhold()
+		fail e
+	}
+
+	cc.mu.Lock()
+	for {
+		if cs.respHeaderRecv {
+			cc.mu.Unlock()
+			return try cs.handleResponseHeaders(req)
+		}
+		if cs.abort {
+			// If both cs.respHeaderRecv and cs.abort are signaling,
+			// pick respHeaderRecv. The server probably wrote the
+			// response and immediately reset the stream.
+			// golang.org/issue/49645
+			_ = cs.waitDoneLocked(tok)
+			cs.callerGone = true
+			stray := cs.takeStrayLocked()
+			e := cs.abortErr.Clone()
+			cc.mu.Unlock()
+			if stray != nil {
+				stray.Free()
+			}
+			cs.unhold()
+			fail e
+		}
+		if tok.Done() {
+			cs.callerGone = true
+			stray := cs.takeStrayLocked()
+			cc.mu.Unlock()
+			if stray != nil {
+				stray.Free()
+			}
+			e := tokenError(tok)
+			cs.abortStream(e)
+			cs.cancelRequest()
+			cs.unhold()
+			fail e
+		}
+		cc.waitLocked(tok, time.Time{})
+	}
+}
+
+// takeStrayLocked takes the response that came while RoundTrip was failing, which
+// nobody takes: the caller frees it, with cc.mu not held. cc.mu is held.
+func (cs *clientStream) takeStrayLocked() *ClientResponse {
+	res := cs.res
+	cs.res = nil
+	return res
+}
+
+// waitDoneLocked is Go's waitDone: it waits until the stream is closed (donec) or the
+// token is done, and reports which. cc.mu is held.
+func (cs *clientStream) waitDoneLocked(tok *cancel.Token) bool {
+	cc := cs.cc
+	for !cs.donec {
+		if tok.Done() {
+			return false
+		}
+		cc.waitLocked(tok, time.Time{})
+	}
+	return true
+}
+
+// cancelRequest waits for the request body to be closed.
+//
+// If nothing closed the body before now, abortStreamLocked will have started a
+// thread to close it.
+//
+// Closing the body before returning avoids a race condition
+// with net/http checking its readTrackingBody to see if the
+// body was read from or closed. See golang/go#60041.
+//
+// The body is closed in a separate thread without the
+// connection mutex held, but dropping the mutex before waiting
+// will keep us from holding it indefinitely if the body
+// close is slow for some reason.
+func (cs *clientStream) cancelRequest() {
+	cc := cs.cc
+	cc.mu.Lock()
+	for cs.reqBodyClosing && !cs.reqBodyClosedDone {
+		cc.waitLocked(nil, time.Time{})
+	}
+	cc.mu.Unlock()
+}
+
+// handleResponseHeaders is the closure of Go's roundTrip of the same name: the response
+// headers have been read (cs.res).
+func (cs *clientStream) handleResponseHeaders(req *ClientRequest) *ClientResponse cant {
+	cc := cs.cc
+	tok := cs.cancelTok
+	cc.mu.Lock()
+	res := cs.res
+	cc.mu.Unlock()
+	if res.StatusCode > 299 {
+		// On error or status code 3xx, 4xx, 5xx, etc abort any
+		// ongoing write, assuming that the server doesn't care
+		// about our request body. If the server replied with 1xx or
+		// 2xx, however, then assume the server DOES potentially
+		// want our body (e.g. full-duplex streaming:
+		// golang.org/issue/13444). If it turns out the server
+		// doesn't, they'll RST_STREAM us soon enough. This is a
+		// heuristic to avoid adding knobs to Transport. Hopefully
+		// we can keep it.
+		cs.abortRequestBodyWrite()
+	}
+	res.TLS = cc.tlsState
+	missing, isMissing := res.Body.(*endedBody) // a body that fails: the response had no data
+	if res.Body == NoBody || isMissing {
+		if actualContentLength(req) == 0 {
+			// If there isn't a request or response body still being
+			// written, then wait for the stream to be closed before
+			// RoundTrip returns.
+			cc.mu.Lock()
+			done := cs.waitDoneLocked(tok)
+			cc.mu.Unlock()
+			if !done {
+				e := tokenError(tok)
+				cs.abortStream(e)
+				res.Free()
+				cs.unhold()
+				fail e
+			}
+			cs.unhold() // the response has no body that uses the stream
+		} else {
+			// The request body is still being written: the body of the response
+			// holds the stream until it is closed (Go leaves the stream to the collector).
+			if isMissing {
+				missing.cs = cs
+			} else {
+				b := new(endedBody, res.Allocator())
+				b.cs = cs
+				res.Body = b
+			}
+		}
+	}
+	return res
+}
+
+// doRequest runs for the duration of the request lifetime.
+//
+// It sends the request and performs post-request cleanup (closing Request.Body, etc.).
+func (cs *clientStream) doRequest(req *ClientRequest) {
+	err := cs.writeRequestRest(req)
+	cs.cleanupWriteRequest(err)
+}
+
+// startRequest starts the thread of the request. The thread holds cs: the hold that
+// newClientStream gave it.
+func (cc *ClientConn) startRequest(cs *clientStream, req *ClientRequest) cant {
+	rec := cc.newBg()
+	cc.mu.Lock()
+	cs.holds++
+	cc.mu.Unlock()
+	th, err := thread.Start(func() cant {
+		cs.doRequest(req)
+		// The hold is let go of before the thread is marked as finished: unhold takes
+		// cc.mu, and the thread that starts the next background thread joins the finished
+		// ones with cc.mu held (abortStreamLocked), so a finished thread that still needs
+		// cc.mu is a deadlock (found by net/http's tests with many requests at once).
+		cs.unhold() // it can give the stream back
+		cc.bgFinish(rec)
+	}, cc.alloc)
+	if err != nil {
+		free(rec, cc.alloc)
+		cs.unhold()
+		fail err
+	}
+	cc.bgAdd(rec, th)
+}
+
+func errExtendedConnectNotSupported() cant ExtendedConnectNotSupported {
+	fail ExtendedConnectNotSupported("net/http: extended connect not supported by peer")
+}
+
+func errRequestCanceled() cant RequestCanceled {
+	fail RequestCanceled("net/http: request canceled")
+}
+
+// writeRequestHeaders is the first half of Go's writeRequest: it sends the headers
+// of a request.
+//
+// It returns nil after the request headers are written.
+//
+// It returns non-nil if the request ends otherwise.
+// If the returned error is StreamError, the error Code may be used in resetting the stream.
+func (cs *clientStream) writeRequestHeaders(req *ClientRequest) cant {
+	cc := cs.cc
+	tok := cs.cancelTok
+
+	// wait for setting frames to be received, a server can change this value later,
+	// but we just wait for the first settings frame
+	var isExtendedConnect bool
+	if req.Method == "CONNECT" && req.Header.Get(":protocol") != "" {
+		isExtendedConnect = true
+	}
+
+	// Acquire the new-request lock by setting reqHeaderBusy.
+	// This lock guards the critical section covering allocating a new stream ID
+	// (requires mu) and creating the stream (requires wmu).
+	if isExtendedConnect {
+		cc.mu.Lock()
+		for !cc.seenSettingsDone {
+			if tok.Done() {
+				cc.mu.Unlock()
+				try tokenErrorOf(tok)
+			}
+			cc.waitLocked(tok, time.Time{})
+		}
+		allowed := cc.extendedConnectAllowed
+		cc.mu.Unlock()
+		if !allowed {
+			try errExtendedConnectNotSupported()
+		}
+	}
+	cc.mu.Lock()
+	for cc.reqHeaderBusy {
+		if tok.Done() {
+			cc.mu.Unlock()
+			try tokenErrorOf(tok)
+		}
+		cc.waitLocked(tok, time.Time{})
+	}
+	if tok.Done() {
+		cc.mu.Unlock()
+		try tokenErrorOf(tok)
+	}
+	cc.reqHeaderBusy = true
+
+	cc.stopIdleTimerLocked()
+	cc.decrStreamReservationsLocked()
+	if err := cc.awaitOpenSlotForStreamLocked(cs); err != nil {
+		cc.reqHeaderBusy = false
+		cc.broadcast()
+		cc.mu.Unlock()
+		fail err
+	}
+	cc.addStreamLocked(cs) // assigns stream ID
+	if isConnectionCloseRequest(req) {
+		cc.doNotReuse = true
+	}
+	cc.mu.Unlock()
+
+	if cc.hooks != nil {
+		cc.hooks.onStream(req, cs.ID)
+	}
+
+	continueTimeout := cc.t.expectContinueTimeout()
+	if continueTimeout != 0 {
+		if !httpguts.HeaderValuesContainsToken(req.Header["Expect"][:], "100-continue") {
+			continueTimeout = 0
+		} else {
+			cs.expect100 = true
+		}
+	}
+	cs.continueTimeout = continueTimeout
+
+	// Past this point (where we send request headers), it is possible for
+	// RoundTrip to return successfully. Since the RoundTrip contract permits
+	// the caller to "mutate or reuse" the Request after closing the Response's Body,
+	// we must take care when referencing the Request from here on.
+	err := cs.encodeAndWriteHeaders(req)
+	cc.mu.Lock()
+	cc.reqHeaderBusy = false
+	cc.broadcast()
+	cc.mu.Unlock()
+	fail err
+}
+
+// writeRequestRest is the second half of Go's writeRequest, which runs on the thread
+// of the request: the body, and the wait for the response to end.
+//
+// It returns nil after the request is written, the response read,
+// and the request stream is half-closed by the peer.
+//
+// It returns non-nil if the request ends otherwise.
+func (cs *clientStream) writeRequestRest(req *ClientRequest) cant Timeout {
+	cc := cs.cc
+	tok := cs.cancelTok
+
+	var err error
+	hasBody := cs.reqBodyContentLength != 0
+	if !hasBody {
+		cs.sentEndStream = true
+	} else {
+		if cs.continueTimeout != 0 {
+			traceWait100Continue(cs.trace)
+			deadline := time.Now().Add(cs.continueTimeout)
+			cc.mu.Lock()
+			for {
+				if cs.on100 {
+					break
+				}
+				if cs.abort {
+					err = cs.abortErr.Clone()
+					break
+				}
+				if tok.Done() {
+					err = tokenError(tok)
+					break
+				}
+				if !time.Now().Before(deadline) {
+					break
+				}
+				cc.waitLocked(tok, deadline)
+			}
+			cc.mu.Unlock()
+			if err != nil {
+				traceWroteRequest(cs.trace, err)
+				fail err
+			}
+		}
+
+		err = cs.writeRequestBody(req)
+		if err != nil {
+			if err.Tag.Name != "StopReqBodyWrite" {
+				traceWroteRequest(cs.trace, err)
+				fail err
+			}
+		} else {
+			cs.sentEndStream = true
+		}
+	}
+
+	traceWroteRequest(cs.trace, err)
+	free(err)
+
+	var deadline time.Time
+	watching := false
+	if d := cc.responseHeaderTimeout(); d != 0 {
+		deadline = time.Now().Add(d)
+		watching = true
+	}
+	// Wait until the peer half-closes its end of the stream,
+	// or until the request is aborted (via context, error, or otherwise),
+	// whichever comes first.
+	cc.mu.Lock()
+	for {
+		if cs.peerClosed {
+			cc.mu.Unlock()
+			return
+		}
+		if watching && cs.respHeaderRecv {
+			watching = false
+			deadline = time.Time{} // keep waiting for END_STREAM
+		}
+		if watching && !time.Now().Before(deadline) {
+			cc.mu.Unlock()
+			fail Timeout("http2: timeout awaiting response headers")
+		}
+		if cs.abort {
+			e := cs.abortErr.Clone()
+			cc.mu.Unlock()
+			fail e
+		}
+		if tok.Done() {
+			cc.mu.Unlock()
+			try tokenErrorOf(tok)
+		}
+		cc.waitLocked(tok, deadline)
+	}
+}
+
+func (cs *clientStream) encodeAndWriteHeaders(req *ClientRequest) cant {
+	cc := cs.cc
+	tok := cs.cancelTok
+
+	cc.wmu.Lock()
+	defer cc.wmu.Unlock()
+
+	// If the request was canceled while waiting for cc.mu, just quit.
+	cc.mu.Lock()
+	if cs.abort {
+		e := cs.abortErr.Clone()
+		cc.mu.Unlock()
+		fail e
+	}
+	cc.mu.Unlock()
+	if tok.Done() {
+		try tokenErrorOf(tok)
+	}
+
+	// Encode headers.
+	//
+	// we send: HEADERS{1}, CONTINUATION{0,} + DATA{0,} (DATA is
+	// sent by writeRequestBody below, along with any Trailers,
+	// again in form HEADERS{1}, CONTINUATION{0,})
+	cc.hbuf.Reset()
+	res := try encodeRequestHeaders(req, cs.requestedGzip, cc.peerMaxHeaderListSize, func(name, value string) {
+		cc.writeHeader(name, value)
+	})
+	hdrs := cc.hbuf.Bytes()
+
+	// Write the request.
+	endStream := !res.HasBody && !res.HasTrailers
+	cs.sentHeaders = true
+	err := cc.writeHeaders(cs.ID, endStream, int(cc.maxFrameSize), hdrs)
+	traceWroteHeaders(cs.trace)
+	fail err
+}
+
+func encodeRequestHeaders(req *ClientRequest, addGzipHeader bool, peerMaxHeaderListSize uint64, headerf func(name, value string)) httpcommon.EncodeHeadersResult cant {
+	return try httpcommon.EncodeHeaders(httpcommon.EncodeHeadersParam{
+		Request: httpcommon.Request{
+			Header:              req.Header,
+			Trailer:             req.Trailer,
+			URL:                 req.URL,
+			Host:                req.Host,
+			Method:              req.Method,
+			ActualContentLength: actualContentLength(req),
+		},
+		AddGzipHeader:         addGzipHeader,
+		PeerMaxHeaderListSize: peerMaxHeaderListSize,
+		DefaultUserAgent:      defaultUserAgent,
+		Trace:                 req.Trace,
+	}, headerf)
+}
+
+// cleanupWriteRequest performs post-request tasks.
+//
+// If err (the result of writeRequest) is non-nil and the stream is not closed,
+// cleanupWriteRequest will send a reset to the peer. err is lent (it may be nil).
+func (cs *clientStream) cleanupWriteRequest(err error) {
+	cc := cs.cc
+
+	if cs.ID == 0 {
+		// We were canceled before creating the stream, so return our reservation.
+		cc.decrStreamReservations()
+	}
+
+	// TODO: write h12Compare test showing whether
+	// Request.Body is closed by the Transport,
+	// and in multiple cases: server replies <=299 and >299
+	// while still writing request body
+	cc.mu.Lock()
+	mustCloseBody := false
+	if cs.reqBody != nil && !cs.reqBodyClosing {
+		mustCloseBody = true
+		cs.reqBodyClosing = true
+	}
+	closeOnIdle := cc.singleUse || cc.doNotReuse || cc.t.disableKeepAlives() || cc.goAway.present
+	// Have we read any frames from the connection since sending this request?
+	readSinceStream := cc.readBeforeStreamID > cs.ID
+	cc.mu.Unlock()
+	if mustCloseBody {
+		cs.reqBodyClose()
+	}
+	cc.mu.Lock()
+	for cs.reqBodyClosing && !cs.reqBodyClosedDone {
+		cc.waitLocked(nil, time.Time{})
+	}
+	failed := err != nil
+	if failed && cs.sentEndStream {
+		// If the connection is closed immediately after the response is read,
+		// we may be aborted before finishing up here. If the stream was closed
+		// cleanly on both sides, there is no error.
+		if cs.peerClosed {
+			failed = false
+		}
+	}
+	cc.mu.Unlock()
+	if failed {
+		cs.abortStream(err) // possibly redundant, but harmless
+		if code, ok := IsConnectionError(err); ok {
+			cc.goAwayAndClose(code)
+		} else if cs.sentHeaders {
+			if _, code, cause, ok := IsStreamError(err); ok {
+				if cause != errFromPeer {
+					cc.writeStreamReset(cs.ID, code, false, err)
+				}
+			} else {
+				// We're cancelling an in-flight request.
+				//
+				// This could be due to the server becoming unresponsive.
+				// To avoid sending too many requests on a dead connection,
+				// if we haven't read any frames from the connection since
+				// sending this request, we let it continue to consume
+				// a concurrency slot until we can confirm the server is
+				// still responding.
+				// We do this by sending a PING frame along with the RST_STREAM
+				// (unless a ping is already in flight).
+				//
+				// For simplicity, we don't bother tracking the PING payload:
+				// We reset cc.pendingResets any time we receive a PING ACK.
+				//
+				// We skip this if the conn is going to be closed on idle,
+				// because it's short lived and will probably be closed before
+				// we get the ping response.
+				ping := false
+				if !closeOnIdle && !readSinceStream {
+					cc.mu.Lock()
+					// rstStreamPingsBlocked works around a gRPC behavior:
+					// see comment on the field for details.
+					if !cc.rstStreamPingsBlocked {
+						if cc.pendingResets == 0 {
+							ping = true
+						}
+						cc.pendingResets++
+					}
+					cc.mu.Unlock()
+				}
+				cc.writeStreamReset(cs.ID, ErrCodeCancel, ping, err)
+			}
+		}
+		cs.bufPipe.CloseWithError(err) // no-op if already closed
+	} else {
+		if cs.sentHeaders && !cs.sentEndStream {
+			cc.writeStreamReset(cs.ID, ErrCodeNo, false, nil)
+		}
+		e := errRequestCanceled()
+		cs.bufPipe.CloseWithError(e)
+	}
+	if cs.ID != 0 {
+		cc.forgetStreamID(cs.ID)
+	}
+
+	cc.wmu.Lock()
+	werr := cc.bw.werr != nil
+	cc.wmu.Unlock()
+	if werr {
+		_ = cc.Close()
+	}
+
+	cc.mu.Lock()
+	cs.donec = true
+	cc.broadcast()
+	cc.mu.Unlock()
+	cc.maybeCallStateHook()
+}
+
+// awaitOpenSlotForStreamLocked waits until len(streams) < maxConcurrentStreams.
+// Must hold cc.mu.
+func (cc *ClientConn) awaitOpenSlotForStreamLocked(cs *clientStream) cant {
+	for {
+		if cc.closed && cc.nextStreamID == 1 && cc.streamsReserved == 0 {
+			// This is the very first request sent to this connection.
+			// Return a fatal error which aborts the retry loop.
+			try errClientConnNotEstablished()
+		}
+		cc.lastActive = time.Now()
+		if cc.closed || !cc.canTakeNewRequestLocked() {
+			try errClientConnUnusable()
+		}
+		cc.lastIdle = time.Time{}
+		// Go counts the reservations of the other requests here too
+		// (currentRequestCountLocked). With StrictMaxConcurrentRequests every request
+		// of a pool reserves before it waits for a slot, so when more requests than
+		// MaxConcurrentStreams come at once, the first one that waits sees the others'
+		// reservations, no stream ever ends, and nobody goes on (net/http's
+		// TestH2ConcurrentStreamsLimit found it). A reservation is a stream that is not
+		// open yet: it only keeps the pool from dialing, and is not a slot.
+		if len(cc.streams)+cc.pendingResets < int(cc.maxConcurrentStreams) {
+			return
+		}
+		if cs.cancelTok.Done() {
+			try tokenErrorOf(cs.cancelTok)
+		}
+		cc.pendingRequests++
+		cc.waitLocked(cs.cancelTok, time.Time{})
+		cc.pendingRequests--
+		if cs.abort {
+			fail cs.abortErr.Clone()
+		}
+	}
+}
+
+// requires cc.wmu be held
+func (cc *ClientConn) writeHeaders(streamID uint32, endStream bool, maxFrameSize int, hdrs []byte) cant {
+	first := true // first frame written (HEADERS is first, then CONTINUATION)
+	for len(hdrs) > 0 && cc.bw.werr == nil {
+		chunk := hdrs
+		if len(chunk) > maxFrameSize {
+			chunk = chunk[:maxFrameSize]
+		}
+		hdrs = hdrs[len(chunk):]
+		endHeaders := len(hdrs) == 0
+		if first {
+			_ = cc.fr.WriteHeaders(HeadersFrameParam{
+				StreamID:      streamID,
+				BlockFragment: chunk,
+				EndStream:     endStream,
+				EndHeaders:    endHeaders,
+			})
+			first = false
+		} else {
+			_ = cc.fr.WriteContinuation(streamID, endHeaders, chunk)
+		}
+	}
+	try cc.flushLocked()
+}
+
+// flushLocked flushes the buffered writer, and fails with its first error (Go's
+// cc.bw.Flush() and cc.werr: the first failure of a write stays). cc.wmu is held.
+func (cc *ClientConn) flushLocked() cant {
+	_ = cc.bw.Flush()
+	if cc.bw.werr != nil {
+		fail cc.bw.werr.Clone()
+	}
+}
+
+// Go's errStopReqBodyWrite, "http2: aborting request body write", errReqBodyTooLong,
+// "http2: request body larger than specified content length", and the unused
+// errStopReqBodyWriteAndCancel are internal error values: here the first two are
+// made by the functions below.
+
+// errStopReqBodyWrite aborts the request body write; don't send cancel.
+func errStopReqBodyWrite() cant StopReqBodyWrite {
+	fail StopReqBodyWrite("http2: aborting request body write")
+}
+
+// frameScratchBufferLen returns the length of a buffer to use for
+// outgoing request bodies to read/write to/from.
+//
+// It returns max(1, min(peer's advertised max frame size,
+// Request.ContentLength+1, 512KB)).
+func (cs *clientStream) frameScratchBufferLen(maxFrameSize int) int {
+	const max = 512 << 10
+	n := min(int64(maxFrameSize), max)
+	if cl := cs.reqBodyContentLength; cl != -1 && cl+1 < n {
+		// Add an extra byte past the declared content-length to
+		// give the caller's Request.Body io.Reader a chance to
+		// give us more bytes than they declared, so we can catch it
+		// early.
+		n = cl + 1
+	}
+	if n < 1 {
+		return 1
+	}
+	return int(n) // doesn't truncate; max is 512K
+}
+
+// Go's seven bufPools (sync.Pools of scratch buffers by size) are one buffer that
+// writeRequestBody takes from cc.alloc and gives back when it returns.
+
+func (cs *clientStream) writeRequestBody(req *ClientRequest) cant ReqBodyTooLong {
+	cc := cs.cc
+	body := cs.reqBody
+	sentEnd := false // whether we sent the final DATA frame w/ END_STREAM
+
+	hasTrailers := cs.hasReqTrailer
+	remainLen := cs.reqBodyContentLength
+	hasContentLen := remainLen != -1
+
+	cc.mu.Lock()
+	maxFrameSize := int(cc.maxFrameSize)
+	cc.mu.Unlock()
+
+	// Scratch buffer for reading into & writing from.
+	scratchLen := cs.frameScratchBufferLen(maxFrameSize)
+	buf := make([]byte, scratchLen, cc.alloc)
+	defer free(buf, cc.alloc)
+
+	var sawEOF bool
+	for !sawEOF {
+		n, err := body.Read(buf)
+		if hasContentLen {
+			remainLen -= int64(n)
+			if remainLen == 0 && err == nil {
+				// The request body's Content-Length was predeclared and
+				// we just finished reading it all, but the underlying io.Reader
+				// returned the final chunk with a nil error (which is one of
+				// the two valid things a Reader can do at EOF). Because we'd prefer
+				// to send the END_STREAM bit early, double-check that we're actually
+				// at EOF. Subsequent reads should return (0, EOF) at this point.
+				// If either value is different, we return an error in one of two ways below.
+				var scratch [1]byte
+				n1, err1 := body.Read(scratch[:])
+				remainLen -= int64(n1)
+				err = err1
+			}
+			if remainLen < 0 {
+				fail ReqBodyTooLong("http2: request body larger than specified content length")
+			}
+		}
+		if err != nil {
+			cc.mu.Lock()
+			bodyClosed := cs.reqBodyClosing
+			cc.mu.Unlock()
+			switch {
+			case bodyClosed:
+				try errStopReqBodyWrite()
+			case err.Tag.Name == "EOF":
+				sawEOF = true
+				free(err)
+			default:
+				fail err
+			}
+		}
+
+		remain := buf[:n]
+		for len(remain) > 0 {
+			allowed := try cs.awaitFlowControl(len(remain))
+			cc.wmu.Lock()
+			data := remain[:allowed]
+			remain = remain[allowed:]
+			sentEnd = sawEOF && len(remain) == 0 && !hasTrailers
+			werr := cc.fr.WriteData(cs.ID, sentEnd, data)
+			if werr == nil {
+				// TODO(bradfitz): this flush is for latency, not bandwidth.
+				// Most requests won't need this. Make this opt-in or
+				// opt-out?  Use some heuristic on the body type? Nagel-like
+				// timers?  Based on 'n'? Only last chunk of this for loop,
+				// unless flow control tokens are low? For now, always.
+				// If we change this, see comment below.
+				werr = cc.flushLocked()
+			}
+			cc.wmu.Unlock()
+			fail werr
+		}
+	}
+
+	if sentEnd {
+		// Already sent END_STREAM (which implies we have no
+		// trailers) and flushed, because currently all
+		// WriteData frames above get a flush. So we're done.
+		return
+	}
+
+	// Since the RoundTrip contract permits the caller to "mutate or reuse"
+	// a request after the Response's Body is closed, verify that this hasn't
+	// happened before accessing the trailers.
+	cc.mu.Lock()
+	if cs.abort {
+		e := cs.abortErr.Clone()
+		cc.mu.Unlock()
+		fail e
+	}
+	cs.inTrailers = true
+	cc.mu.Unlock()
+
+	cc.wmu.Lock()
+	defer cc.wmu.Unlock()
+	var trls []byte
+	if len(cs.reqTrailer) > 0 {
+		t, terr := cc.encodeTrailers(cs.reqTrailer)
+		cc.mu.Lock()
+		cs.inTrailers = false
+		cc.broadcast()
+		cc.mu.Unlock()
+		fail terr
+		trls = t
+	} else {
+		cc.mu.Lock()
+		cs.inTrailers = false
+		cc.broadcast()
+		cc.mu.Unlock()
+	}
+
+	// Two ways to send END_STREAM: either with trailers, or
+	// with an empty DATA frame.
+	var err error
+	if len(trls) > 0 {
+		err = cc.writeHeaders(cs.ID, true, maxFrameSize, trls)
+	} else {
+		err = cc.fr.WriteData(cs.ID, true, nil)
+	}
+	ferr := cc.flushLocked()
+	if err == nil {
+		err = ferr
+	}
+	fail err
+}
+
+// awaitFlowControl waits for [1, min(maxBytes, cc.cs.maxFrameSize)] flow
+// control tokens from the server.
+// It returns either the non-zero number of tokens taken or an error
+// if the stream is dead.
+func (cs *clientStream) awaitFlowControl(maxBytes int) (taken int32) cant {
+	cc := cs.cc
+	tok := cs.cancelTok
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	for {
+		if cc.closed {
+			try errClientConnClosed()
+		}
+		if cs.reqBodyClosing {
+			try errStopReqBodyWrite()
+		}
+		if cs.abort {
+			fail cs.abortErr.Clone()
+		}
+		if tok.Done() {
+			try tokenErrorOf(tok)
+		}
+		avail, ok := cs.flow.available()
+		if !ok {
+			try connError(ErrCodeFlowControl)
+		}
+		if avail > 0 {
+			take := avail
+			if int(take) > maxBytes {
+
+				take = int32(maxBytes) // can't truncate int; take is int32
+			}
+			if take > int32(cc.maxFrameSize) {
+				take = int32(cc.maxFrameSize)
+			}
+			cs.flow.take(take)
+			return take
+		}
+		cc.waitLocked(tok, time.Time{})
+	}
+}
+
+// connError makes the connection error of the code (Go's ConnectionError(code)): the
+// functions that fail with one pass it on.
+func connError(code ErrCode) cant ConnectionError {
+	fail ConnectionError("connection error", code: int64(code))
+}
+
+// requires cc.wmu be held. The slice is a view of cc.hbuf.
+func (cc *ClientConn) encodeTrailers(trailer Header) []byte cant RequestHeaderListSize {
+	cc.hbuf.Reset()
+
+	hlSize := uint64(0)
+	for k, vv := range trailer {
+		for _, v := range vv {
+			hf := hpack.HeaderField{Name: k, Value: v}
+			hlSize += uint64(hf.Size())
+		}
+	}
+	if hlSize > cc.peerMaxHeaderListSize {
+		fail RequestHeaderListSize("request header list larger than peer's advertised limit", size: int64(hlSize), limit: int64(cc.peerMaxHeaderListSize))
+	}
+
+	for k, vv := range trailer {
+		lowKey, ascii := httpcommon.LowerHeader(k, context.temp)
+		if !ascii {
+			// Skip writing invalid headers. Per RFC 7540, Section 8.1.2, header
+			// field names have to be ASCII characters (just as in HTTP/1.x).
+			continue
+		}
+		// Transfer-Encoding, etc.. have already been filtered at the
+		// start of RoundTrip
+		for _, v := range vv {
+			cc.writeHeader(lowKey, v)
+		}
+	}
+	return cc.hbuf.Bytes()
+}
+
+func (cc *ClientConn) writeHeader(name, value string) {
+	if VerboseLogs {
+		log.Printf("http2: Transport encoding header %q = %q", name, value)
+	}
+	_ = cc.henc.WriteField(hpack.HeaderField{Name: name, Value: value})
+}
+
+// requires cc.mu be held.
+func (cc *ClientConn) addStreamLocked(cs *clientStream) {
+	cs.flow.conn = &cc.flow
+	cs.inflow.init(cc.initialStreamRecvWindowSize)
+	cs.ID = cc.nextStreamID
+	cc.nextStreamID += 2
+	cc.streams[cs.ID] = cs
+	if cs.ID == 0 {
+		panic("assigned stream ID 0")
+	}
+}
+
+func (cc *ClientConn) forgetStreamID(id uint32) {
+	cc.mu.Lock()
+	slen := len(cc.streams)
+	delete(cc.streams, id)
+	if len(cc.streams) != slen-1 {
+		panic("forgetting unknown stream id")
+	}
+	cc.lastActive = time.Now()
+	if len(cc.streams) == 0 && cc.idleTimer != nil {
+		_ = cc.idleTimer.Reset(cc.idleTimeout)
+		cc.lastIdle = time.Now()
+	}
+	// Wake up writeRequestBody via clientStream.awaitFlowControl and
+	// wake up RoundTrip if there is a pending request.
+	cc.broadcast()
+
+	closeOnIdle := cc.singleUse || cc.doNotReuse || cc.t.disableKeepAlives() || cc.goAway.present
+	closeNow := false
+	if closeOnIdle && cc.streamsReserved == 0 && len(cc.streams) == 0 {
+		if VerboseLogs {
+			cc.vlogf("http2: Transport closing idle conn %p (forSingleUse=%v, maxStream=%v)", cc, cc.singleUse, cc.nextStreamID-2)
+		}
+		cc.closed = true
+		closeNow = true
+	}
+
+	cc.mu.Unlock()
+	if closeNow {
+		cc.closeConn()
+	}
+}
+
+// stopIdleTimerLocked stops the idle timer (it is not freed: a thread may be in its function).
+func (cc *ClientConn) stopIdleTimerLocked() {
+	if cc.idleTimer != nil {
+		_ = cc.idleTimer.Stop()
+	}
+}
+
+// stopTimers stops the idle timer, which Go does with cc.idleTimer.Stop() in several places.
+func (cc *ClientConn) stopTimers() {
+	cc.mu.Lock()
+	cc.stopIdleTimerLocked()
+	cc.mu.Unlock()
+}
+
+// The bookkeeping of the threads that a connection (or the pool) starts besides its reader.
+
+// newBg makes the record of a thread that is about to start.
+func (s *bgSet) newBg(a mem.Allocator) *bgThread {
+	b := new(bgThread, a)
+	b.set = s
+	return b
+}
+
+// add notes the thread of rec, and joins those that have finished.
+func (s *bgSet) add(rec *bgThread, th *thread.Thread, a mem.Allocator) {
+	s.mu.Lock()
+	rec.th = th
+	s.list = append(s.list, rec)
+	var done [dynamic]*bgThread
+	for i := 0; i < len(s.list); {
+		b := s.list[i]
+		if b.done && b.th != nil {
+			done = append(done, b)
+			s.list[i] = s.list[len(s.list)-1]
+			s.list = s.list[:len(s.list)-1]
+			continue
+		}
+		i++
+	}
+	s.mu.Unlock()
+	for _, b := range done {
+		_ = b.th.Join()
+		free(b, a)
+	}
+	free(done)
+}
+
+// finish is the last step of the function of a thread of the record.
+func (s *bgSet) finish(rec *bgThread) {
+	s.mu.Lock()
+	rec.done = true
+	s.mu.Unlock()
+}
+
+// joinAll joins every thread that was started: they end when the connection is closed.
+func (s *bgSet) joinAll(a mem.Allocator) {
+	s.mu.Lock()
+	all := s.list
+	s.list = nil
+	s.mu.Unlock()
+	for _, b := range all {
+		for b.th == nil {
+			time.Sleep(time.Millisecond) // the thread is started and not noted yet
+		}
+		_ = b.th.Join()
+		free(b, a)
+	}
+	free(all)
+}
+
+func (cc *ClientConn) newBg() *bgThread { return cc.bgs.newBg(cc.alloc) }
+
+func (cc *ClientConn) bgAdd(rec *bgThread, th *thread.Thread) { cc.bgs.add(rec, th, cc.alloc) }
+
+func (cc *ClientConn) bgFinish(rec *bgThread) {
+	cc.bgs.finish(rec)
+	cc.broadcast()
+}
+
+func (cc *ClientConn) bgJoinAll() { cc.bgs.joinAll(cc.alloc) }
+
+// startCloseReqBody closes the request body of cs on a thread: Close can block. The
+// thread lets go of the hold that the caller took for it.
+func (cc *ClientConn) startCloseReqBody(cs *clientStream) bool {
+	rec := cc.newBg()
+	th, err := thread.Start(func() cant {
+		cs.reqBodyClose()
+		cs.unhold() // before the thread is finished: see startRequest
+		cc.bgFinish(rec)
+	}, cc.alloc)
+	if err != nil {
+		free(rec, cc.alloc)
+		free(err)
+		return false
+	}
+	cc.bgAdd(rec, th)
+	return true
+}
+
+// startGoAwayWriter writes the GOAWAY of goAwayAndClose on a thread, and returns the ticket
+// that waitGoAway waits with: 0 when there is no thread. (The record of the thread is joined
+// and freed by whoever starts the next thread, so the caller cannot ask it: the writer counts
+// itself in cc.goAwayFinished.)
+func (cc *ClientConn) startGoAwayWriter(code ErrCode) int {
+	rec := cc.newBg()
+	cc.mu.Lock()
+	cc.goAwayStarted++
+	ticket := cc.goAwayStarted
+	cc.mu.Unlock()
+	th, err := thread.Start(func() cant {
+		cc.wmu.Lock()
+		_ = cc.fr.WriteGoAway(0, code, nil)
+		_ = cc.bw.Flush()
+		cc.wmu.Unlock()
+		cc.mu.Lock()
+		cc.goAwayFinished++
+		cc.mu.Unlock()
+		cc.bgFinish(rec)
+	}, cc.alloc)
+	if err != nil {
+		free(rec, cc.alloc)
+		free(err)
+		cc.mu.Lock()
+		cc.goAwayStarted--
+		cc.mu.Unlock()
+		return 0
+	}
+	cc.bgAdd(rec, th)
+	return ticket
+}
+
+// waitGoAway waits for the GOAWAY of the ticket to be written, at most 250 ms: the write can block.
+func (cc *ClientConn) waitGoAway(ticket int) {
+	if ticket == 0 {
+		return
+	}
+	deadline := time.Now().Add(250 * time.Millisecond)
+	cc.mu.Lock()
+	for cc.goAwayFinished < ticket && time.Now().Before(deadline) {
+		cc.waitLocked(nil, deadline)
+	}
+	cc.mu.Unlock()
+}
+
+// clientConnReadLoop is the state owned by the clientConn's frame-reading readLoop.
+type clientConnReadLoop struct {
+	_  incomparable
+	cc *ClientConn
+}
+
+// readLoop runs in its own thread and reads and dispatches frames.
+func (cc *ClientConn) readLoop() {
+	rl := clientConnReadLoop{cc: cc}
+	err := rl.run()
+	if code, ok := IsConnectionError(err); ok {
+		// The GOAWAY goes out on a thread of its own, which the reader waits for at most
+		// 250 ms: Go writes it into the buffer and never flushes it, where it is lost.
+		cc.goAwayBounded(code)
+	}
+	rl.cleanup(err)
+	atomic.StoreUint32(&cc.readerExited, 1)
+}
+
+// goAwayBounded writes a GOAWAY with the code and waits for the write at most 250 ms.
+func (cc *ClientConn) goAwayBounded(code ErrCode) {
+	cc.waitGoAway(cc.startGoAwayWriter(code))
+}
+
+// GoAwayError is returned by the Transport when the server closes the
+// TCP connection after sending a GOAWAY frame. Here it is the tag GoAway of
+// errGoAway, with the metadata lastStreamID, errCode and debugData; IsGoAwayError
+// reads them.
+func errGoAway(lastStreamID uint32, code ErrCode, debug string) cant GoAway {
+	fail GoAway("http2: server sent GOAWAY and closed the connection", lastStreamID: int64(lastStreamID), errCode: int64(code), debugData: debug)
+}
+
+// IsGoAwayError reports whether err is Go's GoAwayError, and what it says. The debug
+// data is a view that lives as long as err.
+func IsGoAwayError(err error) (lastStreamID uint32, code ErrCode, debugData string, ok bool) {
+	if err == nil || err.Tag.Name != "GoAway" {
+		return 0, 0, "", false
+	}
+	id, ok1 := err.Int("lastStreamID")
+	c, ok2 := err.Int("errCode")
+	if !ok1 || !ok2 {
+		return 0, 0, "", false
+	}
+	debugData, _ = err.String("debugData")
+	return uint32(id), ErrCode(c), debugData, true
+}
+
+func errUnexpectedEOF() cant UnexpectedEOF {
+	fail UnexpectedEOF("unexpected EOF")
+}
+
+func isEOFOrNetReadError(err error) bool {
+	if err == nil {
+		return false
+	}
+	// The errors of a read of the connection (Go: io.EOF, or a *net.OpError of the op read).
+	switch err.Tag.Name {
+	case "EOF", "Closed", "Reset", "Timeout", "Failed":
+		return true
+	}
+	return false
+}
+
+// cleanup is Go's rl.cleanup, which readLoop defers; readerErr is the error that run
+// ended with (lent).
+func (rl *clientConnReadLoop) cleanup(readerErr error) {
+	cc := rl.cc
+
+	cc.mu.Lock()
+	cc.stopIdleTimerLocked()
+
+	// Close any response bodies if the server closes prematurely.
+	// TODO: also do this if we've written the headers but not
+	// gotten a response yet.
+	var err error
+	if cc.goAway.present && isEOFOrNetReadError(readerErr) {
+		err = errGoAway(cc.goAway.lastStreamID, cc.goAway.errCode, cc.goAwayDebug)
+	} else if readerErr.Tag.Name == "EOF" {
+		err = errUnexpectedEOF()
+	} else {
+		err = readerErr.Clone(cc.alloc)
+	}
+	cc.closed = true
+	free(cc.readerErr)
+	cc.readerErr = readerErr.Clone(cc.alloc)
+
+	// If the connection has never been used, and has been open for only a short time,
+	// leave it in the connection pool for a little while.
+	//
+	// This avoids a situation where new connections are constantly created,
+	// added to the pool, fail, and are removed from the pool, without any error
+	// being surfaced to the user.
+	unusedWaitTime := 5 * time.Second
+	if cc.idleTimeout > 0 && unusedWaitTime > cc.idleTimeout {
+		unusedWaitTime = cc.idleTimeout
+	}
+	idleTime := time.Now().Sub(cc.lastActive)
+	if atomic.LoadUint32(&cc.atomicReused) == 0 && idleTime < unusedWaitTime && !cc.closedOnIdle {
+		cc.unusedTimer = cc.newUnusedTimer(unusedWaitTime - idleTime)
+	} else {
+		cc.mu.Unlock() // avoid any deadlocks in MarkDead
+		cc.t.connPool.MarkDead(cc)
+		cc.mu.Lock()
+	}
+
+	for _, cs := range cc.streams {
+		if cs.peerClosed {
+			// The server closed the stream before closing the conn,
+			// so no need to interrupt it.
+			continue
+		}
+		cs.abortStreamLocked(err)
+	}
+	if !cc.seenSettings {
+		// If we have a pending request that wants extended CONNECT,
+		// let it continue and fail with the connection error.
+		cc.extendedConnectAllowed = true
+		cc.seenSettingsDone = true
+	}
+	cc.readerDone = true
+	cc.broadcast()
+	cc.mu.Unlock()
+	cc.closeConn()
+}
+
+// countReadFrameError calls ClientConn.fr.countError with a string
+// representing err.
+func (cc *ClientConn) countReadFrameError(err error) {
+	f := cc.fr.countError
+	if f == nil || err == nil {
+		return
+	}
+	if code, ok := IsConnectionError(err); ok {
+		f(fmt.SprintfIn(context.temp, "read_frame_conn_error_%s", code.stringToken(context.temp)))
+		return
+	}
+	switch err.Tag.Name {
+	case "EOF":
+		f("read_frame_eof")
+		return
+	case "UnexpectedEOF":
+		f("read_frame_unexpected_eof")
+		return
+	case "FrameTooLarge":
+		f("read_frame_too_large")
+		return
+	}
+	f("read_frame_other")
+}
+
+// errStopReadLoop is an error which cleanly exits the client's read loop.
+func errStopReadLoop() cant StopReadLoop {
+	fail StopReadLoop("client connection is closing (BUG: this is not user visible)")
+}
+
+// run reads and processes frames until the connection fails or a frame is a connection
+// error; it returns the error that ends the loop (never nil).
+func (rl *clientConnReadLoop) run() error {
+	err := rl.loop()
+	return err
+}
+
+func (rl *clientConnReadLoop) loop() cant {
+	cc := rl.cc
+	gotSettings := false
+	readIdleTimeout := cc.readIdleTimeout
+	var t *time.Timer
+	if readIdleTimeout != 0 {
+		t = cc.newPingTimer(readIdleTimeout)
+		cc.mu.Lock()
+		cc.pingTimer = t
+		cc.mu.Unlock()
+	}
+	for {
+		freeAll(context.temp)
+		f, err := cc.fr.ReadFrame()
+		if t != nil {
+			_ = t.Reset(readIdleTimeout)
+		}
+		if err != nil {
+			cc.vlogf("http2: Transport readFrame error on conn %p: %v", cc, err.Message)
+		}
+		if streamID, code, cause, ok := IsStreamError(err); ok {
+			if cs := rl.streamByID(streamID, notHeaderOrDataFrame); cs != nil {
+				if cause == "" {
+					cause = cc.fr.ErrorDetail()
+				}
+				se := errStreamError(streamID, code, cause)
+				rl.endStreamError(cs, se)
+				cs.unhold()
+			}
+			free(err)
+			continue
+		} else if err != nil {
+			cc.countReadFrameError(err)
+			fail err
+		}
+		if VerboseLogs {
+			cc.vlogf("http2: Transport received %s", summarizeFrame(f, context.temp))
+		}
+		if !gotSettings {
+			if _, ok := f.(*SettingsFrame); !ok {
+				cc.logf("protocol error: received %v before a SETTINGS frame", f.Header().Type.String(context.temp))
+				try connError(ErrCodeProtocol)
+			}
+			gotSettings = true
+		}
+
+		switch f := f.(type) {
+		case *MetaHeadersFrame:
+			try rl.processHeaders(f)
+		case *DataFrame:
+			try rl.processData(f)
+		case *GoAwayFrame:
+			try rl.processGoAway(f)
+		case *RSTStreamFrame:
+			try rl.processResetStream(f)
+		case *SettingsFrame:
+			try rl.processSettings(f)
+		case *PushPromiseFrame:
+			try rl.processPushPromise(f)
+		case *WindowUpdateFrame:
+			try rl.processWindowUpdate(f)
+		case *PingFrame:
+			try rl.processPing(f)
+		default:
+			cc.logf("Transport: unhandled response frame type %v", f.Header().Type.String(context.temp))
+		}
+	}
+}
+
+func (rl *clientConnReadLoop) processHeaders(f *MetaHeadersFrame) cant {
+	cs := rl.streamByID(f.StreamID, headerOrDataFrame)
+	if cs == nil {
+		// We'd get here if we canceled a request while the
+		// server had its response still in flight. So if this
+		// was just something we canceled, ignore it.
+		return
+	}
+	defer cs.unhold()
+	if cs.readClosed {
+		e := errStreamError(f.StreamID, ErrCodeProtocol, "protocol error: headers after END_STREAM")
+		rl.endStreamError(cs, e)
+		return
+	}
+	if !cs.firstByte {
+		if cs.trace != nil {
+			// TODO(bradfitz): move first response byte earlier,
+			// when we first read the 9 byte header, not waiting
+			// until all the HEADERS+CONTINUATION frames have been
+			// merged. This works for now.
+			traceFirstResponseByte(cs.trace)
+		}
+		cs.firstByte = true
+	}
+	if !cs.pastHeaders {
+		cs.pastHeaders = true
+	} else {
+		try rl.processTrailers(cs, f)
+		return
+	}
+
+	res, cause := rl.handleResponse(cs, f)
+	if cause != "" {
+		// Any other error type is a stream error.
+		e := errStreamError(f.StreamID, ErrCodeProtocol, cause)
+		rl.endStreamError(cs, e)
+		return // return nil from process* funcs to keep conn alive
+	}
+	if res == nil {
+		// (nil, nil) special case. See handleResponse docs.
+		return
+	}
+	cc := rl.cc
+	cc.mu.Lock()
+	if cs.callerGone {
+		// RoundTrip failed before the response came: nobody uses it.
+		cc.mu.Unlock()
+		res.Free()
+	} else {
+		cs.res = res
+		cs.respHeaderRecv = true
+		cc.broadcast()
+		cc.mu.Unlock()
+	}
+	if f.StreamEnded() {
+		rl.endStream(cs)
+	}
+}
+
+// handleResponse makes the response of the header frame f. It returns a non-empty
+// cause (the detail of a stream error of the code PROTOCOL_ERROR) when the stream
+// is to be reset, and (nil, "") to skip the frame (currently only used for 1xx
+// responses). The response owns an arena, in which its headers, its strings and its
+// body are.
+func (rl *clientConnReadLoop) handleResponse(cs *clientStream, f *MetaHeadersFrame) (res *ClientResponse, cause string) {
+	if f.Truncated {
+		return nil, errResponseHeaderListSize
+	}
+
+	status := f.PseudoValue("status")
+	if status == "" {
+		return nil, "malformed response from server: missing status pseudo header"
+	}
+	statusCode, err := strconv.Atoi(status)
+	if err != nil {
+		free(err)
+		return nil, "malformed response from server: malformed non-numeric status pseudo header"
+	}
+
+	regularFields := f.RegularFields()
+	cc := cs.cc
+	arena := mem.NewArena(4<<10, cc.alloc)
+	res = new(ClientResponse, arena)
+	res.memory = arena
+	res.Status = strings.Clone(status, arena)
+	res.StatusCode = statusCode
+	header := make(Header, arena)
+	res.Header = header
+	for _, hf := range regularFields {
+		key, ok := httpcommon.CachedCanonicalHeader(hf.Name)
+		if !ok {
+			key = httpcommon.CanonicalHeader(hf.Name, context.temp)
+		}
+		if key == "Trailer" {
+			if res.Trailer == nil {
+				res.Trailer = make(Header, arena)
+			}
+			t := res.Trailer
+			foreachHeaderElement(hf.Value, func(v string) {
+				k, ok := httpcommon.CachedCanonicalHeader(v)
+				if !ok {
+					k = httpcommon.CanonicalHeader(v, context.temp)
+				}
+				t[strings.Clone(k, arena)] = nil
+			})
+		} else {
+			header.Add(key, hf.Value)
+		}
+	}
+
+	if statusCode >= 100 && statusCode <= 199 {
+		if f.StreamEnded() {
+			res.Free()
+			return nil, "1xx informational response with END_STREAM flag"
+		}
+		if fn := cs.get1xxTraceFunc(); fn != nil {
+			// If the 1xx response is being delivered to the user,
+			// then they're responsible for limiting the number
+			// of responses.
+			if herr := fn(statusCode, textproto.MIMEHeader(header)); herr != nil {
+				msg := strings.Clone(herr.Message, context.temp)
+				res.Free()
+				return nil, msg
+			}
+		} else {
+			// If the user didn't examine the 1xx response, then we
+			// limit the size of all 1xx headers.
+			//
+			// This differs a bit from the HTTP/1 implementation, which
+			// limits the size of all 1xx headers plus the final response.
+			// Use the larger limit of MaxHeaderListSize and
+			// net/http.Transport.MaxResponseHeaderBytes.
+			limit := int64(cs.cc.t.maxHeaderListSize())
+			if t1 := cs.cc.t.t1; t1 != nil && t1.MaxResponseHeaderBytes() > limit {
+				limit = t1.MaxResponseHeaderBytes()
+			}
+			for _, h := range f.Fields {
+				cs.totalHeaderSize += int64(h.Size())
+			}
+			if cs.totalHeaderSize > limit {
+				if VerboseLogs {
+					log.Printf("http2: 1xx informational responses too large")
+				}
+				res.Free()
+				return nil, "header list too large"
+			}
+		}
+		if statusCode == 100 {
+			traceGot100Continue(cs.trace)
+			cc.mu.Lock()
+			if cs.expect100 {
+				cs.on100 = true
+				cc.broadcast()
+			}
+			cc.mu.Unlock()
+		}
+		cs.pastHeaders = false // do it all again
+		res.Free()
+		return nil, ""
+	}
+
+	// Delete various headers that might mess up framing for HTTP/1. This is
+	// not a problem for HTTP/2, but someone might use HTTP/2 transport as a
+	// reverse proxy which forwards the response to an HTTP/1 client. Our
+	// HTTP/1 client transport will properly reject improper headers such as
+	// multiple conflicting Content-Length headers, but other implementations
+	// might not.
+	// TODO: just reject such responses? We deleted them for compatibility
+	// since this was done in a security fix (go.dev/issue/81115). However,
+	// rejecting them seems entirely reasonable and relatively safe.
+
+	// Connection-specific header fields must not appear in an HTTP/2 message,
+	// and any message containing them is malformed. RFC 9113, Section 8.2.2.
+	for _, k := range connHeaders {
+		res.Header.Del(k)
+	}
+	res.ContentLength = -1
+	if clens, ok := res.Header["Content-Length"]; ok {
+		// Repeated Content-Length values may be collapsed into one only if
+		// they are identical per RFC 9110 Section 8.6.
+		// No need to trim whitespace, HTTP/2 header values must not have
+		// extraneous whitespace per RFC 9113 Section 8.2.1.
+		// Non-canonical headers are already rejected by our framer at this
+		// point.
+		conflicting := false
+		for _, clen := range clens[1:] {
+			if clen != clens[0] {
+				conflicting = true
+			}
+		}
+		cl, perr := strconv.ParseUint(clens[0], 10, 63)
+		if conflicting || perr != nil {
+			res.Header.Del("Content-Length")
+		} else {
+			first := strings.Clone(clens[0], context.temp)
+			res.Header.Set("Content-Length", first)
+			res.ContentLength = int64(cl)
+		}
+	}
+
+	if res.ContentLength < 0 && f.StreamEnded() && !cs.isHead {
+		res.ContentLength = 0
+	}
+
+	if cs.isHead {
+		res.Body = NoBody
+		return res, ""
+	}
+
+	if f.StreamEnded() {
+		if res.ContentLength > 0 {
+			b := new(endedBody, arena)
+			b.missing = true
+			res.Body = b
+		} else {
+			res.Body = NoBody
+		}
+		return res, ""
+	}
+
+	cs.resAlloc = arena
+	cs.bufPipe.setBuffer(newDataBuffer(res.ContentLength, cc.alloc))
+	cs.bytesRemain = res.ContentLength
+	body := new(transportResponseBody, arena)
+	body.cs = cs
+	res.Body = body
+
+	if cs.requestedGzip && asciiEqualFold(res.Header.Get("Content-Encoding"), "gzip") {
+		res.Header.Del("Content-Encoding")
+		res.Header.Del("Content-Length")
+		res.ContentLength = -1
+		gz := new(gzipReader, arena)
+		gz.body = res.Body
+		gz.alloc = cc.alloc
+		res.Body = gz
+		res.Uncompressed = true
+	}
+	return res, ""
+}
+
+func (rl *clientConnReadLoop) processTrailers(cs *clientStream, f *MetaHeadersFrame) cant {
+	if cs.pastTrailers {
+		// Too many HEADERS frames for this stream.
+		try connError(ErrCodeProtocol)
+	}
+	cs.pastTrailers = true
+	if !f.StreamEnded() {
+		// We expect that any headers for trailers also
+		// has END_STREAM.
+		try connError(ErrCodeProtocol)
+	}
+	if len(f.PseudoFields()) > 0 {
+		// No pseudo header fields are defined for trailers.
+		// TODO: ConnectionError might be overly harsh? Check.
+		try connError(ErrCodeProtocol)
+	}
+	if f.Truncated {
+		e := errStreamError(f.StreamID, ErrCodeProtocol, errResponseHeaderListSize)
+		rl.endStreamError(cs, e)
+		return
+	}
+
+	trailer := make(Header, rl.cc.alloc)
+	for _, hf := range f.RegularFields() {
+		trailer.Add(hf.Name, hf.Value)
+	}
+	cs.trailer = trailer
+
+	rl.endStream(cs)
+}
+
+// errResponseHeaderListSize is the cause of the stream error that a response with
+// more header fields than the limit is reset with (Go's errResponseHeaderListSize).
+const errResponseHeaderListSize = "http2: response header list larger than advertised limit"
+
+// transportResponseBody is the concrete type of Transport.RoundTrip's
+// Response.Body. It is an io.ReadCloser. It lives in the memory of the response.
+type transportResponseBody struct {
+	mu sync.Mutex
+	cs *clientStream // nil after Close
+}
+
+// acquire gives the stream, held for the caller, or nil when the body is closed.
+func (b *transportResponseBody) acquire() *clientStream {
+	b.mu.Lock()
+	cs := b.cs
+	if cs != nil {
+		cs.cc.mu.Lock()
+		cs.holds++
+		cs.cc.mu.Unlock()
+	}
+	b.mu.Unlock()
+	return cs
+}
+
+func (b *transportResponseBody) Read(p []byte) (n int) cant {
+	cs := b.acquire()
+	if cs == nil {
+		try errClosedResponseBody()
+	}
+	defer cs.unhold()
+	cc := cs.cc
+
+	if cs.readErr != nil {
+		fail cs.readErr.Clone()
+	}
+	n, err := cs.bufPipe.Read(p)
+	if err != nil {
+		if err.Tag.Name == "EOF" && cs.bytesRemain > 0 {
+			free(err)
+			e := errUnexpectedEOF()
+			cs.readErr = e.Clone(cc.alloc)
+			fail e
+		}
+		fail err
+	}
+	if cs.bytesRemain != -1 {
+		if int64(n) > cs.bytesRemain {
+			// The data past the declared length is not given out; the next Read
+			// fails with the error (Go returns both).
+			n = int(cs.bytesRemain)
+			e := errReplyTooLong()
+			cs.abortStream(e)
+			cs.readErr = e.Clone(cc.alloc)
+			cs.bytesRemain = 0
+			return n
+		}
+		cs.bytesRemain -= int64(n)
+	}
+	if n == 0 {
+		// No flow control tokens to send back.
+		return
+	}
+
+	// No need to refresh if the stream is over or failed.
+	streamOver := false
+	if closed, _ := cs.bufPipe.Closed(); closed && cs.bufPipe.Len() == 0 {
+		streamOver = true
+	}
+	cc.mu.Lock()
+	connAdd := cc.inflow.add(n)
+	var streamAdd int32
+	if !streamOver {
+		streamAdd = cs.inflow.add(n)
+	}
+	cc.mu.Unlock()
+
+	if connAdd != 0 || streamAdd != 0 {
+		cc.wmu.Lock()
+		defer cc.wmu.Unlock()
+		if connAdd != 0 {
+			_ = cc.fr.WriteWindowUpdate(0, mustUint31(connAdd))
+		}
+		if streamAdd != 0 {
+			_ = cc.fr.WriteWindowUpdate(cs.ID, mustUint31(streamAdd))
+		}
+		_ = cc.bw.Flush()
+	}
+	return n
+}
+
+func errReplyTooLong() cant ReplyTooLong {
+	fail ReplyTooLong("net/http: server replied with more than declared Content-Length; truncated")
+}
+
+func errClosedResponseBody() cant ClosedResponseBody {
+	fail ClosedResponseBody("http2: response body closed")
+}
+
+// Close ends the stream, and gives its resources back, as the last use of the body.
+func (b *transportResponseBody) Close() cant {
+	b.mu.Lock()
+	cs := b.cs
+	b.cs = nil
+	b.mu.Unlock()
+	if cs == nil {
+		return
+	}
+	cc := cs.cc
+
+	e := errClosedResponseBody()
+	cs.bufPipe.BreakWithError(e)
+	cs.abortStream(e)
+
+	unread := cs.bufPipe.Len()
+	if unread > 0 {
+		cc.mu.Lock()
+		// Return connection-level flow control.
+		connAdd := cc.inflow.add(unread)
+		cc.mu.Unlock()
+
+		// TODO(dneil): Acquiring this mutex can block indefinitely.
+		// Move flow control return to a goroutine?
+		cc.wmu.Lock()
+		// Return connection-level flow control.
+		if connAdd > 0 {
+			_ = cc.fr.WriteWindowUpdate(0, uint32(connAdd))
+		}
+		_ = cc.bw.Flush()
+		cc.wmu.Unlock()
+	}
+
+	// See golang/go#49366: The net/http package can cancel the
+	// request context after the response body is fully read.
+	// Don't treat this as an error.
+	cc.mu.Lock()
+	_ = cs.waitDoneLocked(cs.cancelTok)
+	cc.mu.Unlock()
+	// The request body is closed by a thread that an abort started: the caller frees
+	// the request when this returns (the ownership rule), and the body may be one
+	// whose memory goes with it (the body of a server's request, passed on).
+	cs.cancelRequest()
+	cs.unhold()
+}
+
+// An endedBody is the body of a response that has none to read: Read ends at once
+// (Go: NoBody, and missingBody, whose Read fails with io.ErrUnexpectedEOF), and
+// Close, when the request body is still being written, waits for the stream to end,
+// and lets go of it.
+type endedBody struct {
+	mu      sync.Mutex
+	cs      *clientStream // nil: none held
+	missing bool          // the response had a Content-Length and no data
+}
+
+func (b *endedBody) Read(p []byte) (n int) cant EOF {
+	if b.missing {
+		try errUnexpectedEOF()
+	}
+	fail EOF("EOF")
+}
+
+func (b *endedBody) Close() cant {
+	b.mu.Lock()
+	cs := b.cs
+	b.cs = nil
+	b.mu.Unlock()
+	if cs == nil {
+		return
+	}
+	cc := cs.cc
+	cc.mu.Lock()
+	_ = cs.waitDoneLocked(cs.cancelTok)
+	cc.mu.Unlock()
+	cs.unhold()
+}
+
+func (rl *clientConnReadLoop) processData(f *DataFrame) cant {
+	cc := rl.cc
+	cs := rl.streamByID(f.StreamID, headerOrDataFrame)
+	data := f.Data()
+	if cs == nil {
+		cc.mu.Lock()
+		neverSent := cc.nextStreamID
+		cc.mu.Unlock()
+		if f.StreamID >= neverSent {
+			// We never asked for this.
+			cc.logf("http2: Transport received unsolicited DATA frame; closing connection")
+			try connError(ErrCodeProtocol)
+		}
+		// We probably did ask for this, but canceled. Just ignore it.
+		// TODO: be stricter here? only silently ignore things which
+		// we canceled, but not things which were closed normally
+		// by the peer? Tough without accumulating too much state.
+
+		// But at least return their flow control:
+		if f.Length > 0 {
+			cc.mu.Lock()
+			ok := cc.inflow.take(f.Length)
+			connAdd := cc.inflow.add(int(f.Length))
+			cc.mu.Unlock()
+			if !ok {
+				try connError(ErrCodeFlowControl)
+			}
+			if connAdd > 0 {
+				cc.wmu.Lock()
+				_ = cc.fr.WriteWindowUpdate(0, uint32(connAdd))
+				_ = cc.bw.Flush()
+				cc.wmu.Unlock()
+			}
+		}
+		return
+	}
+	defer cs.unhold()
+	if cs.readClosed {
+		cc.logf("protocol error: received DATA after END_STREAM")
+		e := errStreamError(f.StreamID, ErrCodeProtocol, "")
+		rl.endStreamError(cs, e)
+		return
+	}
+	if !cs.pastHeaders {
+		cc.logf("protocol error: received DATA before a HEADERS frame")
+		e := errStreamError(f.StreamID, ErrCodeProtocol, "")
+		rl.endStreamError(cs, e)
+		return
+	}
+	if f.Length > 0 {
+		if cs.isHead && len(data) > 0 {
+			cc.logf("protocol error: received DATA on a HEAD request")
+			e := errStreamError(f.StreamID, ErrCodeProtocol, "")
+			rl.endStreamError(cs, e)
+			return
+		}
+		// Check connection-level flow control.
+		cc.mu.Lock()
+		if !takeInflows(&cc.inflow, &cs.inflow, f.Length) {
+			cc.mu.Unlock()
+			try connError(ErrCodeFlowControl)
+		}
+		// Return any padded flow control now, since we won't
+		// refund it later on body reads.
+		var refund int
+		if pad := int(f.Length) - len(data); pad > 0 {
+			refund += pad
+		}
+
+		didReset := false
+		var werr error
+		if len(data) > 0 {
+			if _, err := cs.bufPipe.Write(data); err != nil {
+				// Return len(data) now if the stream is already closed,
+				// since data will never be read.
+				didReset = true
+				refund += len(data)
+				werr = err
+			}
+		}
+
+		sendConn := cc.inflow.add(refund)
+		var sendStream int32
+		if !didReset {
+			sendStream = cs.inflow.add(refund)
+		}
+		cc.mu.Unlock()
+
+		if sendConn > 0 || sendStream > 0 {
+			cc.wmu.Lock()
+			if sendConn > 0 {
+				_ = cc.fr.WriteWindowUpdate(0, uint32(sendConn))
+			}
+			if sendStream > 0 {
+				_ = cc.fr.WriteWindowUpdate(cs.ID, uint32(sendStream))
+			}
+			_ = cc.bw.Flush()
+			cc.wmu.Unlock()
+		}
+
+		if werr != nil {
+			rl.endStreamError(cs, werr)
+			return
+		}
+	}
+
+	if f.StreamEnded() {
+		rl.endStream(cs)
+	}
+}
+
+func (rl *clientConnReadLoop) endStream(cs *clientStream) {
+	// TODO: check that any declared content-length matches, like
+	// server.go's (*stream).endStream method.
+	if !cs.readClosed {
+		cs.readClosed = true
+		// Close cs.bufPipe and cs.peerClosed with cc.mu held to avoid a
+		// race condition: The caller can read io.EOF from Response.Body
+		// and close the body before we close cs.peerClosed, causing
+		// cleanupWriteRequest to send a RST_STREAM.
+		rl.cc.mu.Lock()
+		defer rl.cc.mu.Unlock()
+		if cs.trailer != nil {
+			cs.readFn = clone(func() { cs.copyTrailers() }, rl.cc.alloc)
+			cs.bufPipe.closeEOFAndCode(cs.readFn)
+		} else {
+			cs.bufPipe.CloseEOF()
+		}
+		cs.peerClosed = true
+		rl.cc.broadcast()
+	}
+}
+
+func (rl *clientConnReadLoop) endStreamError(cs *clientStream, err error) {
+	cs.readAborted = true
+	cs.abortStream(err)
+}
+
+func (rl *clientConnReadLoop) endStreamErrorLocked(cs *clientStream, err error) {
+	cs.readAborted = true
+	cs.abortStreamLocked(err)
+}
+
+// Constants passed to streamByID for documentation purposes.
+const (
+	headerOrDataFrame    = true
+	notHeaderOrDataFrame = false
+)
+
+// streamByID returns the stream with the given id, or nil if no stream has that id.
+// If headerOrData is true, it clears rst.StreamPingsBlocked. The stream is held for
+// the caller, who lets go of it (unhold) when it is through with it.
+func (rl *clientConnReadLoop) streamByID(id uint32, headerOrData bool) *clientStream {
+	rl.cc.mu.Lock()
+	defer rl.cc.mu.Unlock()
+	cs := rl.streamByIDLocked(id, headerOrData)
+	if cs != nil {
+		cs.holds++
+	}
+	return cs
+}
+
+func (rl *clientConnReadLoop) streamByIDLocked(id uint32, headerOrData bool) *clientStream {
+	if headerOrData {
+		// Work around an unfortunate gRPC behavior.
+		// See comment on ClientConn.rstStreamPingsBlocked for details.
+		rl.cc.rstStreamPingsBlocked = false
+	}
+	rl.cc.readBeforeStreamID = rl.cc.nextStreamID
+	cs := rl.cc.streams[id]
+	if cs != nil && !cs.readAborted {
+		return cs
+	}
+	return nil
+}
+
+// copyTrailers copies the trailers to the Trailer of the response: the body runs it
+// in the thread that reads, just before the end of the body.
+func (cs *clientStream) copyTrailers() {
+	t := cs.resTrailer
+	if t == nil {
+		return
+	}
+	for k, vv := range cs.trailer {
+		if *t == nil {
+			*t = make(Header, cs.resAlloc)
+		}
+		(*t).Del(k)
+		for _, v := range vv {
+			(*t).Add(k, v)
+		}
+	}
+}
+
+func (rl *clientConnReadLoop) processGoAway(f *GoAwayFrame) cant {
+	cc := rl.cc
+	cc.t.connPool.MarkDead(cc)
+	if f.ErrCode != 0 {
+		// TODO: deal with GOAWAY more. particularly the error code
+		cc.vlogf("transport got GOAWAY with error code = %v", f.ErrCode.String(context.temp))
+		if fn := cc.fr.countError; fn != nil {
+			fn(strings.Concat(context.temp, "recv_goaway_", f.ErrCode.stringToken(context.temp)))
+		}
+	}
+
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+
+	old := cc.goAway
+	cc.goAway = goAwayInfo{present: true, lastStreamID: f.LastStreamID, errCode: f.ErrCode}
+
+	// Merge the previous and current GoAway error frames.
+	if cc.goAwayDebug == "" {
+		cc.goAwayDebug = strings.FromBytes(f.DebugData(), cc.alloc)
+	}
+	if old.present && old.errCode != ErrCodeNo {
+		cc.goAway.errCode = old.errCode
+	}
+	last := f.LastStreamID
+	if len(cc.streams) == 0 {
+		// Received a GOAWAY and no streams active, just close the conn.
+		try errStopReadLoop()
+	}
+	for streamID, cs := range cc.streams {
+		if streamID <= last {
+			// The server's GOAWAY indicates that it received this stream.
+			// It will either finish processing it, or close the connection
+			// without doing so. Either way, leave the stream alone for now.
+			continue
+		}
+		if streamID == 1 && cc.goAway.errCode != ErrCodeNo {
+			// Don't retry the first stream on a connection if we get a non-NO error.
+			// If the server is sending an error on a new connection,
+			// retrying the request on a new one probably isn't going to work.
+			e := errGoAwayReceived(cc.goAway.errCode)
+			cs.abortStreamLocked(e)
+		} else {
+			// Aborting the stream with errClentConnGotGoAway indicates that
+			// the request should be retried on a new connection.
+			e := errClientConnGotGoAway()
+			cs.abortStreamLocked(e)
+		}
+	}
+}
+
+func errGoAwayReceived(code ErrCode) cant GoAwayReceived {
+	fail GoAwayReceived("http2: Transport received GOAWAY from server", errCode: int64(code))
+}
+
+func (rl *clientConnReadLoop) processSettings(f *SettingsFrame) cant {
+	cc := rl.cc
+	// Locking both mu and wmu here allows frame encoding to read settings with only wmu held.
+	// Acquiring wmu when f.IsAck() is unnecessary, but convenient and mostly harmless.
+	cc.wmu.Lock()
+	defer cc.wmu.Unlock()
+
+	try rl.processSettingsNoWrite(f)
+	if !f.IsAck() {
+		_ = cc.fr.WriteSettingsAck()
+		_ = cc.bw.Flush()
+	}
+}
+
+func (rl *clientConnReadLoop) processSettingsNoWrite(f *SettingsFrame) cant {
+	cc := rl.cc
+	defer cc.maybeCallStateHook()
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+
+	if f.IsAck() {
+		if cc.wantSettingsAck {
+			cc.wantSettingsAck = false
+			return
+		}
+		try connError(ErrCodeProtocol)
+	}
+
+	var seenMaxConcurrentStreams bool
+	try f.ForeachSetting(func(s Setting) cant {
+		try s.Valid()
+		switch s.ID {
+		case SettingMaxFrameSize:
+			cc.maxFrameSize = s.Val
+		case SettingMaxConcurrentStreams:
+			cc.maxConcurrentStreams = s.Val
+			seenMaxConcurrentStreams = true
+		case SettingMaxHeaderListSize:
+			cc.peerMaxHeaderListSize = uint64(s.Val)
+		case SettingInitialWindowSize:
+			if !cc.flow.changeInitialWindowSize(int64(s.Val)) {
+				try connError(ErrCodeFlowControl)
+			}
+			cc.broadcast()
+		case SettingHeaderTableSize:
+			cc.henc.SetMaxDynamicTableSize(s.Val)
+			cc.peerMaxHeaderTableSize = s.Val
+		case SettingEnableConnectProtocol:
+			// If the peer wants to send us SETTINGS_ENABLE_CONNECT_PROTOCOL,
+			// we require that it do so in the first SETTINGS frame.
+			//
+			// When we attempt to use extended CONNECT, we wait for the first
+			// SETTINGS frame to see if the server supports it. If we let the
+			// server enable the feature with a later SETTINGS frame, then
+			// users will see inconsistent results depending on whether we've
+			// seen that frame or not.
+			if !cc.seenSettings {
+				cc.extendedConnectAllowed = s.Val == 1
+			}
+		default:
+			cc.vlogf("Unhandled Setting: %v", s.String(context.temp))
+		}
+	})
+
+	if !cc.seenSettings {
+		if !seenMaxConcurrentStreams {
+			// This was the servers initial SETTINGS frame and it
+			// didn't contain a MAX_CONCURRENT_STREAMS field so
+			// increase the number of concurrent streams this
+			// connection can establish to our default.
+			cc.maxConcurrentStreams = defaultMaxConcurrentStreams
+		}
+		cc.seenSettingsDone = true
+		cc.seenSettings = true
+		cc.broadcast()
+	}
+}
+
+func (rl *clientConnReadLoop) processWindowUpdate(f *WindowUpdateFrame) cant {
+	cc := rl.cc
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	if f.StreamID == 0 {
+		if !cc.flow.add(int32(f.Increment)) {
+			try connError(ErrCodeFlowControl)
+		}
+	} else {
+		cs := rl.streamByIDLocked(f.StreamID, notHeaderOrDataFrame)
+		if cs == nil {
+			return
+		}
+		if !cs.flow.add(int32(f.Increment)) {
+			if cs.flow.conn.flowErr {
+				// This is a lazily-detected connection-level flow control error.
+				try connError(ErrCodeFlowControl)
+			}
+			// For stream, the sender sends RST_STREAM with
+			// an error code of FLOW_CONTROL_ERROR.
+			e := errStreamError(f.StreamID, ErrCodeFlowControl, "")
+			rl.endStreamErrorLocked(cs, e)
+			return
+		}
+	}
+	cc.broadcast()
+}
+
+func (rl *clientConnReadLoop) processResetStream(f *RSTStreamFrame) cant {
+	cs := rl.streamByID(f.StreamID, notHeaderOrDataFrame)
+	if cs == nil {
+		// TODO: return error if server tries to RST_STREAM an idle stream
+		return
+	}
+	defer cs.unhold()
+	serr := errStreamError(cs.ID, f.ErrCode, errFromPeer)
+	if f.ErrCode == ErrCodeProtocol {
+		rl.cc.SetDoNotReuse()
+	}
+	if fn := cs.cc.fr.countError; fn != nil {
+		fn(strings.Concat(context.temp, "recv_rststream_", f.ErrCode.stringToken(context.temp)))
+	}
+	cs.abortStream(serr)
+
+	cs.bufPipe.CloseWithError(serr)
+}
+
+// Ping sends a PING frame to the server and waits for the ack. The token tok (nil for
+// none) stops the wait: Ping then fails with its error. It fails with the error that
+// ended the connection when the reader is over, and with that of the write when the
+// PING cannot be written.
+func (cc *ClientConn) Ping(tok *cancel.Token) cant {
+	pc := new(pingCall, cc.alloc)
+	pc.refs = 2 // Ping, and the thread that writes
+	// Generate a random payload
+	var p [8]byte
+	for {
+		rand.Read(p[:])
+		cc.mu.Lock()
+		// check for dup before insert
+		if _, found := cc.pings[p]; !found {
+			cc.pings[p] = pc
+			cc.mu.Unlock()
+			break
+		}
+		cc.mu.Unlock()
+	}
+	if !cc.startPingWriter(p, pc) {
+		cc.mu.Lock()
+		delete(cc.pings, p)
+		cc.mu.Unlock()
+		free(pc, cc.alloc)
+		fail errStartThread()
+	}
+	cc.mu.Lock()
+	var rerr error
+	for {
+		if pc.done {
+			break
+		}
+		if pc.writeErr != nil {
+			rerr = pc.writeErr.Clone()
+			break
+		}
+		if tok.Done() {
+			rerr = tokenError(tok)
+			break
+		}
+		if cc.readerDone {
+			// connection closed
+			rerr = cc.readerErr.Clone()
+			break
+		}
+		cc.waitLocked(tok, time.Time{})
+	}
+	delete(cc.pings, p)
+	pc.refs--
+	last := pc.refs == 0
+	cc.mu.Unlock()
+	if last {
+		free(pc.writeErr)
+		free(pc, cc.alloc)
+	}
+	fail rerr
+}
+
+func errStartThread() error {
+	e := errStartThreadMake()
+	return e
+}
+
+func errStartThreadMake() cant StartFailed {
+	fail StartFailed("http2: no thread for the work of the connection")
+}
+
+// startPingWriter writes the PING of p on a thread of its own: the write can block, and
+// Ping has to be able to give up. The thread lets go of pc (pc.refs) when it is done.
+func (cc *ClientConn) startPingWriter(p [8]byte, pc *pingCall) bool {
+	rec := cc.newBg()
+	th, err := thread.Start(func() cant {
+		cc.wmu.Lock()
+		werr := cc.fr.WritePing(false, p)
+		if werr == nil {
+			werr = cc.flushLocked()
+		}
+		cc.wmu.Unlock()
+		cc.mu.Lock()
+		if werr != nil {
+			pc.writeErr = werr.Clone(cc.alloc)
+		}
+		pc.refs--
+		last := pc.refs == 0
+		cc.broadcast()
+		cc.mu.Unlock()
+		if last {
+			free(pc.writeErr)
+			free(pc, cc.alloc)
+		}
+		cc.bgFinish(rec)
+	}, cc.alloc)
+	if err != nil {
+		free(rec, cc.alloc)
+		free(err)
+		return false
+	}
+	cc.bgAdd(rec, th)
+	return true
+}
+
+func (rl *clientConnReadLoop) processPing(f *PingFrame) cant {
+	cc := rl.cc
+	if f.IsAck() {
+		cc.mu.Lock()
+		// If ack, notify listener if any
+		if c, ok := cc.pings[f.Data]; ok {
+			c.done = true
+			delete(cc.pings, f.Data)
+			cc.broadcast()
+		}
+		if cc.pendingResets > 0 {
+			// See clientStream.cleanupWriteRequest.
+			cc.pendingResets = 0
+			cc.rstStreamPingsBlocked = true
+			cc.broadcast()
+		}
+		cc.mu.Unlock()
+		cc.maybeCallStateHook()
+		return
+	}
+	cc.wmu.Lock()
+	defer cc.wmu.Unlock()
+	try cc.fr.WritePing(true, f.Data)
+	try cc.flushLocked()
+}
+
+func (rl *clientConnReadLoop) processPushPromise(f *PushPromiseFrame) cant {
+	// We told the peer we don't want them.
+	// Spec says:
+	// "PUSH_PROMISE MUST NOT be sent if the SETTINGS_ENABLE_PUSH
+	// setting of the peer endpoint is set to 0. An endpoint that
+	// has set this setting and has received acknowledgement MUST
+	// treat the receipt of a PUSH_PROMISE frame as a connection
+	// error (Section 5.4.1) of type PROTOCOL_ERROR."
+	try connError(ErrCodeProtocol)
+}
+
+// writeStreamReset sends a RST_STREAM frame.
+// When ping is true, it also sends a PING frame with a random payload.
+func (cc *ClientConn) writeStreamReset(streamID uint32, code ErrCode, ping bool, err error) {
+	// TODO: map err to more interesting error codes, once the
+	// HTTP community comes up with some. But currently for
+	// RST_STREAM there's no equivalent to GOAWAY frame's debug
+	// data, and the error codes are all pretty vague ("cancel").
+	cc.wmu.Lock()
+	_ = cc.fr.WriteRSTStream(streamID, code)
+	if ping {
+		var payload [8]byte
+		rand.Read(payload[:])
+		_ = cc.fr.WritePing(false, payload)
+	}
+	_ = cc.bw.Flush()
+	cc.wmu.Unlock()
+}
+
+func (cc *ClientConn) logf(format string, args ...any) {
+	cc.t.logf(format, args...)
+}
+
+func (cc *ClientConn) vlogf(format string, args ...any) {
+	cc.t.vlogf(format, args...)
+}
+
+func (t *Transport) vlogf(format string, args ...any) {
+	if VerboseLogs {
+		t.logf(format, args...)
+	}
+}
+
+func (t *Transport) logf(format string, args ...any) {
+	log.Printf(format, args...)
+}
+
+// The body of a response that the transport decompresses. Go takes the gzip.Reader of
+// a response from a sync.Pool and handles a Close that comes while a Read runs: here the
+// reader is the body's, made at the first Read (it reads the header of the stream), and
+// closed by Close (at once, or at the end of the Read that is running).
+//
+// gzipReader wraps a response body so it can lazily
+// get gzip.Reader on the first call to Read. It lives in the memory of the response.
+type gzipReader struct {
+	_       incomparable
+	body    io.ReadCloser // underlying Response.Body
+	alloc   mem.Allocator // where the reader's memory comes from
+	mu      sync.Mutex    // guards the following
+	zr      gzip.Reader   // valid when open
+	open    bool          // zr was made and not closed
+	reading bool          // a Read is in zr
+	closed  bool          // Close was called: Go's fs.ErrClosed
+	zerr    error         // sticky error of the start of zr (made a clone); owned
+}
+
+func errConcurrentReadOnResBody() cant ConcurrentRead {
+	fail ConcurrentRead("http2: concurrent read on response body")
+}
+
+func errBodyClosed() cant Closed {
+	fail Closed("file already closed")
+}
+
+func (gz *gzipReader) Read(p []byte) (n int) cant {
+	gz.mu.Lock()
+	if gz.closed {
+		gz.mu.Unlock()
+		try errBodyClosed()
+	}
+	if gz.reading {
+		gz.mu.Unlock()
+		try errConcurrentReadOnResBody()
+	}
+	if gz.zerr != nil {
+		e := gz.zerr.Clone()
+		gz.mu.Unlock()
+		fail e
+	}
+	gz.reading = true
+	needOpen := !gz.open
+	gz.mu.Unlock()
+
+	var err error
+	if needOpen {
+		// NewReader reads the header of the stream, and can block: the lock is not held.
+		zr, nerr := gzip.NewReader(gz.body, gz.alloc)
+		gz.mu.Lock()
+		if nerr != nil {
+			gz.zerr = nerr.Clone()
+			err = nerr
+		} else {
+			gz.zr = zr
+			gz.open = true
+		}
+		gz.mu.Unlock()
+	}
+	if err == nil {
+		n, err = gz.zr.Read(p)
+	}
+
+	gz.mu.Lock()
+	gz.reading = false
+	if gz.closed && gz.open {
+		_ = gz.zr.Close()
+		gz.open = false
+	}
+	gz.mu.Unlock()
+	fail err
+	return n
+}
+
+func (gz *gzipReader) Close() cant {
+	gz.mu.Lock()
+	if gz.open && !gz.reading {
+		_ = gz.zr.Close()
+		gz.open = false
+	}
+	gz.closed = true
+	free(gz.zerr)
+	gz.zerr = nil
+	gz.mu.Unlock()
+
+	try gz.body.Close()
+}
+
+// isConnectionCloseRequest reports whether req should use its own
+// connection for a single request and then close the connection.
+func isConnectionCloseRequest(req *ClientRequest) bool {
+	return req.Close || httpguts.HeaderValuesContainsToken(req.Header["Connection"][:], "close")
+}
+
+// netHTTPClientConn wraps ClientConn and implements the interface net/http expects from
+// the RoundTripper returned by NewClientConn.
+type NetHTTPClientConn struct {
+	cc *ClientConn
+}
+
+func (cc NetHTTPClientConn) RoundTrip(req *ClientRequest) *ClientResponse cant {
+	return try cc.cc.RoundTrip(req)
+}
+
+func (cc NetHTTPClientConn) Close() cant {
+	try cc.cc.Close()
+}
+
+// errConnectionClosed is Go's errors.New("connection closed"); errConnectionUnavailable
+// is errors.New("connection is unavailable").
+func errConnectionClosed() cant ConnectionClosed {
+	fail ConnectionClosed("connection closed")
+}
+
+func errConnectionUnavailable() cant ConnectionUnavailable {
+	fail ConnectionUnavailable("connection is unavailable")
+}
+
+func (cc NetHTTPClientConn) Err() cant {
+	cc.cc.mu.Lock()
+	defer cc.cc.mu.Unlock()
+	if cc.cc.closed {
+		try errConnectionClosed()
+	}
+}
+
+func (cc NetHTTPClientConn) Reserve() cant {
+	cc.cc.mu.Lock()
+	if !cc.cc.canReserveLocked() {
+		cc.cc.mu.Unlock()
+		try errConnectionUnavailable()
+	}
+	cc.cc.streamsReserved++
+	cc.cc.mu.Unlock()
+	cc.cc.maybeCallStateHook()
+}
+
+func (cc NetHTTPClientConn) Release() {
+	cc.cc.mu.Lock()
+	// We don't complain if streamsReserved is 0.
+	//
+	// This is consistent with RoundTrip: both Release and RoundTrip will
+	// consume a reservation iff one exists.
+	if cc.cc.streamsReserved > 0 {
+		cc.cc.streamsReserved--
+	}
+	cc.cc.mu.Unlock()
+	cc.cc.maybeCallStateHook()
+}
+
+func (cc NetHTTPClientConn) Available() int {
+	cc.cc.mu.Lock()
+	defer cc.cc.mu.Unlock()
+	return cc.cc.availableLocked()
+}
+
+func (cc NetHTTPClientConn) InFlight() int {
+	cc.cc.mu.Lock()
+	defer cc.cc.mu.Unlock()
+	return cc.cc.currentRequestCountLocked()
+}
+
+func (cc NetHTTPClientConn) Ping(tok *cancel.Token) cant {
+	try cc.cc.Ping(tok)
+}
+
+// Free tells the Transport that net/http is done with the connection (it has
+// forgotten it): the Transport gives its memory back, as soon as the connection is
+// closed and nothing uses it. It is not in Go, where the collector does it. The
+// connection is not closed: Close does that.
+func (cc NetHTTPClientConn) Free() {
+	cc.cc.mu.Lock()
+	cc.cc.external = false
+	cc.cc.mu.Unlock()
+}
+
+func (cc *ClientConn) maybeCallStateHook() {
+	if cc.internalStateHook != nil {
+		cc.internalStateHook()
+	}
+}
+
+func (t *Transport) idleConnTimeout() time.Duration {
+	if t.t1 != nil {
+		return t.t1.IdleConnTimeout()
+	}
+
+	return 0
+}
+
+func traceGetConn(req *ClientRequest, hostPort string) {
+	trace := req.Trace
+	if trace == nil || trace.GetConn == nil {
+		return
+	}
+	trace.GetConn(hostPort)
+}
+
+func traceGotConn(req *ClientRequest, cc *ClientConn, reused bool) {
+	trace := req.Trace
+	if trace == nil || trace.GotConn == nil {
+		return
+	}
+	ci := httptrace.GotConnInfo{Conn: cc.tconn}
+	ci.Reused = reused
+	cc.mu.Lock()
+	ci.WasIdle = len(cc.streams) == 0 && reused
+	if ci.WasIdle && !cc.lastActive.IsZero() {
+		ci.IdleTime = time.Since(cc.lastActive)
+	}
+	cc.mu.Unlock()
+
+	trace.GotConn(ci)
+}
+
+func traceWroteHeaders(trace *httptrace.ClientTrace) {
+	if trace != nil && trace.WroteHeaders != nil {
+		trace.WroteHeaders()
+	}
+}
+
+func traceGot100Continue(trace *httptrace.ClientTrace) {
+	if trace != nil && trace.Got100Continue != nil {
+		trace.Got100Continue()
+	}
+}
+
+func traceWait100Continue(trace *httptrace.ClientTrace) {
+	if trace != nil && trace.Wait100Continue != nil {
+		trace.Wait100Continue()
+	}
+}
+
+// traceWroteRequest calls the hook with err (which is lent, and may be nil).
+func traceWroteRequest(trace *httptrace.ClientTrace, err error) {
+	if trace != nil && trace.WroteRequest != nil {
+		if err == nil {
+			trace.WroteRequest(httptrace.WroteRequestInfo{})
+		} else {
+			info := httptrace.WroteRequestInfo{Err: err.Clone(context.temp)}
+			trace.WroteRequest(info)
+		}
+	}
+}
+
+func traceFirstResponseByte(trace *httptrace.ClientTrace) {
+	if trace != nil && trace.GotFirstResponseByte != nil {
+		trace.GotFirstResponseByte()
+	}
+}
+
+func traceGot1xxResponseFunc(trace *httptrace.ClientTrace) func(int, textproto.MIMEHeader) error {
+	if trace != nil {
+		return trace.Got1xxResponse
+	}
+	return nil
+}
+
+// dialTLSWithContext opens a TLS connection with ALPN h2, as Go's uses tls.Dialer
+// (Go 1.15). The token of context.cancel stops it.
+func (t *Transport) dialTLSWithContext(network, addr string) net.Conn cant {
+	cfg := t.newTLSConfig()
+	dialer := tls.Dialer{Config: &cfg}
+	return try dialer.Dial(network, addr, t.allocator())
+}
+
+// destroy gives the connection back: its timers, its threads, its connection (closed and
+// freed), its framer, its coders, its buffers and its memory. The connection is closed
+// and nothing uses it any more (reapable): its reader has ended, and it has no streams.
+func (cc *ClientConn) destroy() {
+	a := cc.alloc
+	if cc.tconn != nil {
+		_ = cc.tconn.Close()
+	}
+	// The reader first: its cleanup can start the timer of an unused connection, which
+	// is freed below (a timer function uses the connection, and Free waits for it).
+	if cc.reader != nil {
+		_ = cc.reader.Join()
+		cc.reader = nil
+	}
+	if cc.idleTimer != nil {
+		cc.idleTimer.Free()
+		cc.idleTimer = nil
+	}
+	if cc.unusedTimer != nil {
+		cc.unusedTimer.Free()
+		cc.unusedTimer = nil
+	}
+	if cc.pingTimer != nil {
+		cc.pingTimer.Free()
+		cc.pingTimer = nil
+	}
+	cc.bgJoinAll()
+	if cc.fr != nil {
+		cc.fr.Free()
+	}
+	if cc.dec != nil {
+		cc.dec.Free()
+	}
+	if cc.henc != nil {
+		cc.henc.Free()
+	}
+	cc.hbuf.Free()
+	cc.br.Free()
+	if cc.bw != nil {
+		cc.bw.Free()
+	}
+	if cc.tconn != nil {
+		cc.tconn.Free()
+	}
+	free(cc.streams)
+	for _, pc := range cc.pings {
+		free(pc, a)
+	}
+	free(cc.pings)
+	free(cc.readerErr)
+	strings.Free(cc.goAwayDebug, a)
+	if cc.tlsState != nil {
+		free(cc.tlsState, a)
+	}
+	if cc.internalStateHook != nil {
+		free(cc.internalStateHook)
+	}
+	free(cc, a)
+}
+
+// reapable reports whether the connection can be given back (Transport.reap).
+func (cc *ClientConn) reapable() bool {
+	if atomic.LoadUint32(&cc.readerExited) == 0 {
+		return false
+	}
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	return cc.closed && cc.liveStreams == 0 && len(cc.streams) == 0 && cc.streamsReserved == 0 &&
+		cc.pendingRequests == 0 && !cc.external && !cc.inPool
+}

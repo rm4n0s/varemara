@@ -1,0 +1,236 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/api.go.
+
+package http2
+
+import (
+	"cancel"
+	"crypto/tls"
+	"io"
+	"log"
+	"mem"
+	"mime/multipart"
+	"net"
+	"net/http/httptrace"
+	"net/textproto"
+	"net/url"
+	"time"
+)
+
+// Since net/http imports the http2 package, http2 cannot use any net/http types.
+// This file contains definitions which exist to to avoid introducing a dependency cycle.
+
+// Variables defined in net/http and initialized by an init func in that package.
+//
+// NoBody has a concrete type in net/http, and therefore can't be moved into a
+// common package without introducing a dependency cycle. (Go has LocalAddrContextKey
+// too, the key of the context value that holds the address of the listener: a
+// request here has no context, and ServerRequest.LocalAddr is the address.)
+var (
+	NoBody io.ReadCloser
+)
+
+// Go's ErrAbortHandler, ErrBodyNotAllowed, ErrNotSupported and ErrSkipAltProtocol
+// are tags of the functions that make them: BodyNotAllowed of
+// responseWriter.Write, NotSupported of the methods of responseWriter that the
+// connection cannot do, SkipAltProtocol of the transport. There is no
+// ErrAbortHandler: a handler that breaks off its answer cannot panic (there is
+// no recover).
+
+// A ClientRequest is a Request used by the HTTP/2 client (Transport).
+//
+// The strings, the headers and the URL are the caller's: the transport reads
+// them while RoundTrip runs and keeps none of them.
+type ClientRequest struct {
+	// Cancel is the token of the request (nil for none): when it is done, the
+	// request is abandoned. It is Go's Context and Cancel.
+	Cancel *cancel.Token
+
+	// Trace is Go's httptrace.ContextClientTrace(Context): the hooks of the
+	// request, or nil.
+	Trace *httptrace.ClientTrace
+
+	Method string
+	URL    *url.URL
+	Header Header
+	Trailer Header
+
+	// Body is read until it ends or fails; the transport closes it.
+	Body          io.ReadCloser
+	Host          string
+
+	// GetBody makes a new copy of the body, in memory of a, as net/http's does.
+	GetBody       func(a mem.Allocator) io.ReadCloser cant
+	ContentLength int64
+	Close         bool
+	ResTrailer    *Header
+
+	// Go includes the per-request stream here to avoid an allocation:
+	//	stream clientStream
+	// Here the stream is a block of its own (ClientConn.newClientStream): it is held
+	// by more than the request, and given back by the last of its holders.
+}
+
+// Clone makes a shallow copy of ClientRequest.
+//
+// Clone is only used in shouldRetryRequest.
+// We can drop it if we ever get rid of or rework that function.
+//
+// Allocates: the copy is a block of a.
+func (req *ClientRequest) Clone(a mem.Allocator = context.allocator) *ClientRequest {
+	c := new(ClientRequest, a)
+	*c = ClientRequest{
+		Cancel:        req.Cancel,
+		Trace:         req.Trace,
+		Method:        req.Method,
+		URL:           req.URL,
+		Header:        req.Header,
+		Trailer:       req.Trailer,
+		Body:          req.Body,
+		Host:          req.Host,
+		GetBody:       req.GetBody,
+		ContentLength: req.ContentLength,
+		Close:         req.Close,
+		ResTrailer:    req.ResTrailer,
+	}
+	return c
+}
+
+// A ClientResponse is a Response used by the HTTP/2 client (Transport).
+//
+// It owns an arena, memory, with the strings, the headers and the trailers
+// that the transport made for it, and Free gives it back; the Body is not in
+// it, the caller closes and frees that.
+type ClientResponse struct {
+	Status        string // e.g. "200"
+	StatusCode    int    // e.g. 200
+	ContentLength int64
+	Uncompressed  bool
+	Header        Header
+	Trailer       Header
+	Body          io.ReadCloser
+	TLS           *tls.ConnectionState
+
+	memory *mem.Arena // nil when the response has none
+}
+
+// Allocator returns the memory of the response, the arena that its texts and
+// headers are in (context.allocator when it has none).
+func (r *ClientResponse) Allocator() mem.Allocator {
+	if r.memory == nil {
+		return context.allocator
+	}
+	return r.memory
+}
+
+// Free gives the memory of the response back: its arena, with everything that
+// is in it. The Body is the caller's; Free does not close it. Nobody uses the
+// response, or anything that came from it, afterwards.
+func (r *ClientResponse) Free() {
+	if r.memory != nil {
+		m := r.memory
+		r.memory = nil
+		m.Destroy()
+	}
+}
+
+type Header = textproto.MIMEHeader
+
+// TransportConfig is configuration from an http.Transport.
+type TransportConfig interface {
+	MaxHeaderListSize() int64
+	MaxResponseHeaderBytes() int64
+	DisableCompression() bool
+	DisableKeepAlives() bool
+	ExpectContinueTimeout() time.Duration
+	ResponseHeaderTimeout() time.Duration
+	IdleConnTimeout() time.Duration
+	HTTP2Config() Config
+}
+
+// ServerConfig is configuration from an http.Server.
+type ServerConfig interface {
+	MaxHeaderBytes() int
+	MaxHeaderValueCount() int
+	ConnState(net.Conn, ConnState)
+	DoKeepAlives() bool
+	WriteTimeout() time.Duration
+	SendPingTimeout() time.Duration
+	ErrorLog() *log.Logger
+	ReadTimeout() time.Duration
+	HTTP2Config() Config
+	DisableClientPriority() bool
+	IdleTimeout() time.Duration
+}
+
+type Handler interface {
+	ServeHTTP(*ResponseWriter, *ServerRequest)
+}
+
+type ResponseWriter = responseWriter
+
+type PushOptions struct {
+	Method string
+	Header Header
+}
+
+// A ServerRequest is a Request used by the HTTP/2 server.
+//
+// It owns an arena, memory, with its strings, its URL and its headers, and
+// Free gives it back. The Body is the stream's, and ends when the stream
+// does.
+type ServerRequest struct {
+	// Cancel is the token of the stream (Go's Context): it is done when the
+	// stream is reset, when the client goes away, or when the handler returns.
+	Cancel        *cancel.Token
+	Proto         string // e.g. "HTTP/1.0"
+	ProtoMajor    int    // e.g. 1
+	ProtoMinor    int    // e.g. 0
+	Method        string
+	URL           *url.URL
+	Header        Header
+	Trailer       Header
+	Body          io.ReadCloser
+	Host          string
+	ContentLength int64
+	RemoteAddr    string
+	RequestURI    string
+	TLS           *tls.ConnectionState
+	MultipartForm *multipart.Form
+
+	memory *mem.Arena // nil when the request has none
+}
+
+// Allocator returns the memory of the request, the arena that its texts, its URL
+// and its headers are in (context.allocator when it has none).
+func (r *ServerRequest) Allocator() mem.Allocator {
+	if r.memory == nil {
+		return context.allocator
+	}
+	return r.memory
+}
+
+// Free gives the memory of the request back: its arena, with everything that is
+// in it. The Body is the stream's: Free does not close it. Nobody uses the request,
+// or anything that came from it, afterwards.
+func (r *ServerRequest) Free() {
+	if r.memory != nil {
+		m := r.memory
+		r.memory = nil
+		m.Destroy()
+	}
+}
+
+// ConnState is identical to net/http.ConnState.
+type ConnState int
+
+const (
+	ConnStateNew ConnState = iota
+	ConnStateActive
+	ConnStateIdle
+	ConnStateHijacked
+	ConnStateClosed
+)

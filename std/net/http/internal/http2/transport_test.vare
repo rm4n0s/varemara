@@ -1,0 +1,1254 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/http2/transport_test.go,
+// clientconn_test.go and transport_internal_test.go (see PORT.md, "Tests").
+
+package http2
+
+import (
+	"fmt"
+	"internal/hpack"
+	"io"
+	"mem"
+	"sort"
+	"net/http/httptrace"
+	"net/textproto"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+var _ = time.Second
+
+// TestTestClientConn demonstrates usage of testClient.
+func TestTestClientConn(t *testing.T) {
+	// newTestClientConn creates a *ClientConn and surrounding test infrastructure.
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+
+	// tc.greet reads the client's initial SETTINGS and WINDOW_UPDATE frames,
+	// and sends a SETTINGS frame to the client.
+	//
+	// Additional settings may be provided as optional parameters to greet.
+	tc.greet()
+
+	// Request bodies must either be constant or created with newRequestBody.
+	body := tc.newRequestBody()
+	body.writeBytes(10) // 10 arbitrary bytes...
+	body.closeWithError(false) // ...followed by EOF.
+
+	// tc.roundTrip calls RoundTrip, but does not wait for it to return.
+	// It returns a testRoundTrip.
+	rt := tc.request("PUT", "https://dummy.tld/", body)
+
+	// tc has a number of methods to check for expected frames sent.
+	// Here, we look for headers and the request body.
+	tc.wantHeaders(clientWantHeader{
+		streamID:  rt.streamID(),
+		endStream: false,
+		header: [][2]string{
+			{":authority", "dummy.tld"},
+			{":method", "PUT"},
+			{":path", "/"},
+		},
+	})
+	// Expect 10 bytes of request body in DATA frames.
+	tc.wantData(clientWantData{
+		streamID:  rt.streamID(),
+		endStream: true,
+		size:      10,
+		multiple:  true,
+	})
+
+	// tc.writeResponse sends a HEADERS frame back to the client.
+	tc.writeResponse(rt.streamID(), true, ":status", "200")
+
+	// Now that we've received headers, RoundTrip has finished.
+	// testRoundTrip has various methods to examine the response,
+	// or to fetch the response and/or error returned by RoundTrip
+	rt.wantStatus(200)
+	rt.wantBody(nil)
+}
+
+func TestTransportReqBodyAfterResponse_200(t *testing.T) { testTransportReqBodyAfterResponse(t, 200) }
+func TestTransportReqBodyAfterResponse_403(t *testing.T) { testTransportReqBodyAfterResponse(t, 403) }
+
+func testTransportReqBodyAfterResponse(t *testing.T, status int) {
+	const bodySize = 1 << 10
+
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	body := tc.newRequestBody()
+	body.writeBytes(bodySize / 2)
+	rt := tc.request("PUT", "https://dummy.tld/", body)
+
+	tc.wantHeaders(clientWantHeader{
+		streamID:  rt.streamID(),
+		endStream: false,
+		header: [][2]string{
+			{":authority", "dummy.tld"},
+			{":method", "PUT"},
+			{":path", "/"},
+		},
+	})
+
+	// Provide enough congestion window for the full request body.
+	tc.writeWindowUpdate(0, bodySize)
+	tc.writeWindowUpdate(rt.streamID(), bodySize)
+
+	tc.wantData(clientWantData{
+		streamID:  rt.streamID(),
+		endStream: false,
+		size:      bodySize / 2,
+	})
+
+	tc.writeResponse(rt.streamID(), true, ":status", strconv.Itoa(status, context.temp))
+
+	res := rt.response()
+	if res.StatusCode != status {
+		t.Fatalf("status code = %v; want %v", res.StatusCode, status)
+	}
+
+	body.writeBytes(bodySize / 2)
+	body.closeWithError(false)
+
+	if status == 200 {
+		// After a 200 response, client sends the remaining request body.
+		tc.wantData(clientWantData{
+			streamID:  rt.streamID(),
+			endStream: true,
+			size:      bodySize / 2,
+			multiple:  true,
+		})
+	} else {
+		// After a 403 response, client gives up and resets the stream.
+		tc.wantFrameType(FrameRSTStream)
+	}
+
+	rt.wantBody(nil)
+}
+
+// Test all 36 combinations of response frame orders:
+//
+//	(3 ways of 100-continue) * (2 ways of headers) * (2 ways of data) * (3 ways of trailers)
+//
+// (Go has a test for each, TestTransportResPattern_c0h1d0t0 and the others; here one
+// test runs them.)
+func TestTransportResPattern(t *testing.T) {
+	modes := [3]headerMode{noHeader, oneHeader, splitHeader}
+	n := 0
+	for _, c := range modes {
+		for _, h := range modes {
+			if h == noHeader {
+				continue // invalid combination
+			}
+			for _, d := range [2]bool{false, true} {
+				for _, tr := range modes {
+					name := fmt.SprintfIn(context.temp, "c%dh%dd%vt%d", c, h, d, tr)
+					c, h, d, tr := c, h, d, tr
+					t.Run(name, func(t *testing.T) {
+						testTransportResPattern(t, c, h, d, tr)
+					})
+					n++
+				}
+			}
+		}
+	}
+	if n != 36 {
+		t.Fatalf("%d combinations, want 36", n)
+	}
+}
+
+func testTransportResPattern(t *testing.T, expect100Continue, resHeader headerMode, withData bool, trailers headerMode) {
+	const reqBody = "some request body"
+	const resBody = "some response body"
+
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	sb := tc.stringBody(reqBody)
+	req := newTestReq(t, "POST", "https://dummy.tld/", sb)
+	if expect100Continue != noHeader {
+		req.Header.Set("Expect", "100-continue")
+	}
+	rt := tc.roundTrip(req)
+
+	tc.wantFrameType(FrameHeaders)
+
+	// Possibly 100-continue, or skip when noHeader.
+	tc.writeHeadersMode(expect100Continue, HeadersFrameParam{
+		StreamID:      rt.streamID(),
+		EndHeaders:    true,
+		EndStream:     false,
+		BlockFragment: tc.makeHeaderBlockFragment(":status", "100"),
+	})
+
+	// Client sends request body.
+	tc.wantData(clientWantData{
+		streamID:  rt.streamID(),
+		endStream: true,
+		size:      len(reqBody),
+	})
+
+	hdr := make([dynamic]string, 0, 8, context.temp)
+	hdr = append(hdr, ":status", "200", "x-foo", "blah", "x-bar", "more")
+	if trailers != noHeader {
+		hdr = append(hdr, "trailer", "some-trailer")
+	}
+	tc.writeHeadersMode(resHeader, HeadersFrameParam{
+		StreamID:      rt.streamID(),
+		EndHeaders:    true,
+		EndStream:     withData == false && trailers == noHeader,
+		BlockFragment: tc.makeHeaderBlockFragment(hdr[:]...),
+	})
+	if withData {
+		endStream := trailers == noHeader
+		tc.writeData(rt.streamID(), endStream, bs(resBody))
+	}
+	tc.writeHeadersMode(trailers, HeadersFrameParam{
+		StreamID:      rt.streamID(),
+		EndHeaders:    true,
+		EndStream:     true,
+		BlockFragment: tc.makeHeaderBlockFragment("some-trailer", "some-value"),
+	})
+
+	rt.wantStatus(200)
+	if !withData {
+		rt.wantBody(nil)
+	} else {
+		rt.wantBody(bs(resBody))
+	}
+	if trailers == noHeader {
+		rt.wantTrailers(nil)
+	} else {
+		rt.wantTrailers([][2]string{{"Some-Trailer", "some-value"}})
+	}
+}
+
+// A gotTrace records what the Got1xxResponse hook was called with.
+type gotTrace struct {
+	mu  sync.Mutex
+	buf [dynamic]byte
+}
+
+func (g *gotTrace) add(s string) {
+	g.mu.Lock()
+	g.buf = append(g.buf, s...)
+	g.mu.Unlock()
+}
+
+func (g *gotTrace) String() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return strings.FromBytes(g.buf[:], context.temp)
+}
+
+// Issue 26189, Issue 17739: ignore unknown 1xx responses
+func TestTransportUnknown1xx(t *testing.T) {
+	var buf gotTrace
+	defer free(buf.buf)
+	bp := &buf
+
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+	trace := new(httptrace.ClientTrace)
+	trace.Got1xxResponse = clone(func(code int, header textproto.MIMEHeader) error {
+		var vs string
+		for _, v := range header["Foo-Bar"] {
+			vs = v
+		}
+		bp.add(fmt.SprintfIn(context.temp, "code=%d header=map[Foo-Bar:[%s]]\n", code, vs))
+		return nil
+	})
+	defer free(trace.Got1xxResponse)
+	defer free(trace)
+	req.Trace = trace
+	rt := tc.roundTrip(req)
+
+	for i := 110; i <= 114; i++ {
+		tc.writeResponse(rt.streamID(), false, ":status", fmt.SprintfIn(context.temp, "%d", i), "foo-bar", fmt.SprintfIn(context.temp, "%d", i))
+	}
+	tc.writeResponse(rt.streamID(), true, ":status", "204")
+
+	res := rt.response()
+	if res.StatusCode != 204 {
+		t.Fatalf("status code = %v; want 204", res.StatusCode)
+	}
+	want := `code=110 header=map[Foo-Bar:[110]]
+code=111 header=map[Foo-Bar:[111]]
+code=112 header=map[Foo-Bar:[112]]
+code=113 header=map[Foo-Bar:[113]]
+code=114 header=map[Foo-Bar:[114]]
+`
+	if got := buf.String(); got != want {
+		t.Errorf("Got trace:\n%s\nWant:\n%s", got, want)
+	}
+}
+
+func TestTransportReceiveUndeclaredTrailer(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+	tc.writeResponse(rt.streamID(), true, "some-trailer", "I'm an undeclared Trailer!")
+
+	rt.wantStatus(200)
+	rt.wantBody(nil)
+	rt.wantTrailers([][2]string{{"Some-Trailer", "I'm an undeclared Trailer!"}})
+}
+
+func TestTransportInvalidTrailer_Pseudo1(t *testing.T) {
+	testInvalidTrailer(t, oneHeader, `invalid pseudo-header ":colon"`, ":colon", "foo", "foo", "bar")
+}
+func TestTransportInvalidTrailer_Pseudo2(t *testing.T) {
+	testInvalidTrailer(t, splitHeader, `invalid pseudo-header ":colon"`, ":colon", "foo", "foo", "bar")
+}
+func TestTransportInvalidTrailer_Capital1(t *testing.T) {
+	testInvalidTrailer(t, oneHeader, `invalid header field name "Capital"`, "foo", "bar", "Capital", "bad")
+}
+func TestTransportInvalidTrailer_Capital2(t *testing.T) {
+	testInvalidTrailer(t, splitHeader, `invalid header field name "Capital"`, "foo", "bar", "Capital", "bad")
+}
+func TestTransportInvalidTrailer_EmptyFieldName(t *testing.T) {
+	testInvalidTrailer(t, oneHeader, `invalid header field name ""`, "", "bad")
+}
+func TestTransportInvalidTrailer_BinaryFieldValue(t *testing.T) {
+	testInvalidTrailer(t, oneHeader, `invalid header field value for "x"`, "x", "has\nnewline")
+}
+
+func testInvalidTrailer(t *testing.T, mode headerMode, wantCause string, trailers ...string) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "trailer", "declared")
+	tc.writeHeadersMode(mode, HeadersFrameParam{
+		StreamID:      rt.streamID(),
+		EndHeaders:    true,
+		EndStream:     true,
+		BlockFragment: tc.makeHeaderBlockFragment(trailers...),
+	})
+
+	rt.wantStatus(200)
+	body, err := rt.readBody()
+	if err == nil {
+		t.Fatalf("res.Body ReadAll = %q, nil; want StreamError with cause %q", body, wantCause)
+	}
+	_, _, cause, ok := IsStreamError(err)
+	if !ok || cause != wantCause {
+		t.Fatalf("res.Body ReadAll error = %q, %v (cause %q); want StreamError with cause %q", body, err.Route(), cause, wantCause)
+	}
+	if len(body) > 0 {
+		t.Fatalf("body = %q; want nothing", body)
+	}
+}
+
+func headerListSize(h Header) (size uint32) {
+	for k, vv := range h {
+		for _, v := range vv {
+			hf := hpack.HeaderField{Name: k, Value: v}
+			size += hf.Size()
+		}
+	}
+	return size
+}
+
+func padHeaders(t *testing.T, h Header, limit uint64, filler string) {
+	if limit > 0xffffffff {
+		t.Fatalf("padHeaders: refusing to pad to more than 2^32-1 bytes. limit = %v", limit)
+	}
+	hf := hpack.HeaderField{Name: "Pad-Headers", Value: ""}
+	minPadding := uint64(hf.Size())
+	size := uint64(headerListSize(h))
+
+	minlimit := size + minPadding
+	if limit < minlimit {
+		t.Fatalf("padHeaders: limit %v < %v", limit, minlimit)
+	}
+
+	nameFmt := "Pad-Headers-%06d"
+	hf = hpack.HeaderField{Name: fmt.SprintfIn(context.temp, nameFmt, 1), Value: filler}
+	fieldSize := uint64(hf.Size())
+
+	limit = limit - minPadding
+	for i := 0; size+fieldSize < limit; i++ {
+		name := fmt.SprintfIn(context.temp, nameFmt, i)
+		h.Add(name, filler)
+		size += fieldSize
+	}
+
+	remain := limit - size
+	lastValue := strings.Repeat("*", int(remain), context.temp)
+	h.Add("Pad-Headers", lastValue)
+}
+
+func TestPadHeaders(t *testing.T) {
+	check := func(h Header, limit uint32, fillerLen int) {
+		own := false
+		if h == nil {
+			h = make(Header)
+			own = true
+		}
+		filler := strings.Repeat("f", fillerLen, context.temp)
+		padHeaders(t, h, uint64(limit), filler)
+		gotSize := headerListSize(h)
+		if gotSize != limit {
+			t.Errorf("Got size = %v; want %v", gotSize, limit)
+		}
+		if own {
+			h.Free()
+		}
+	}
+	hf := hpack.HeaderField{Name: "Pad-Headers", Value: ""}
+	minLimit := hf.Size()
+	for limit := minLimit; limit <= 128; limit++ {
+		for fillerLen := 0; uint32(fillerLen) <= limit; fillerLen++ {
+			check(nil, limit, fillerLen)
+		}
+	}
+
+	type pad struct {
+		fillerLen int
+		limit     uint32
+	}
+	tests := []pad{
+		{64, 1024},
+		{1024, 1286},
+		{256, 2048},
+		{1024, 10 * 1024},
+		{1023, 11 * 1024},
+	}
+	h := make(Header)
+	defer h.Free()
+	for _, tc := range tests {
+		check(nil, tc.limit, tc.fillerLen)
+		check(h, tc.limit, tc.fillerLen)
+	}
+}
+
+func TestTransportSettingsFlowControlUpdateBeyondLimit(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	body := tc.newRequestBody()
+	rt := tc.request("GET", "https://dummy.tld/", body)
+	tc.wantFrameType(FrameHeaders)
+
+	const windowIncrease = 1000
+	tc.writeWindowUpdate(rt.streamID(), windowIncrease)
+	tc.wantIdle()
+
+	const maxWindowSize = (1 << 31) - 1 // RFC 9113, 6.9.1
+	const maxInitialWindowSize = maxWindowSize - windowIncrease
+	tc.writeSettings(Setting{SettingInitialWindowSize, maxInitialWindowSize + 1})
+	tc.wantSettingsAck()
+
+	body.writeBytes(1)
+	body.closeWithError(false)
+
+	tc.wantGoAway(0, ErrCodeFlowControl)
+}
+
+func TestTransportSettingsFlowControlUpdateWithinLimit(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	body := tc.newRequestBody()
+	rt := tc.request("GET", "https://dummy.tld/", body)
+	tc.wantFrameType(FrameHeaders)
+
+	const windowIncrease = 1000
+	tc.writeWindowUpdate(rt.streamID(), windowIncrease)
+	tc.wantIdle()
+
+	const maxWindowSize = (1 << 31) - 1 // RFC 9113, 6.9.1
+	const maxInitialWindowSize = maxWindowSize - windowIncrease
+	tc.writeSettings(Setting{SettingInitialWindowSize, maxInitialWindowSize})
+	tc.wantSettingsAck()
+
+	body.writeBytes(1)
+	body.closeWithError(false)
+	tc.wantData(clientWantData{
+		streamID:  1,
+		endStream: true,
+		size:      1,
+		multiple:  true,
+	})
+	tc.wantIdle()
+}
+
+func TestTransportWindowUpdateBeyondLimit(t *testing.T) {
+	const windowIncrease uint32 = (1 << 31) - 1 // Will cause window to exceed limit of 2^31-1.
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantHeaders(clientWantHeader{
+		streamID:  rt.streamID(),
+		endStream: true,
+	})
+
+	tc.writeWindowUpdate(rt.streamID(), windowIncrease)
+	tc.wantRSTStream(rt.streamID(), ErrCodeFlowControl)
+
+	// Go writes the GOAWAY of a connection error into the buffer of the connection
+	// and never flushes it; here it is sent (PORT.md, Changed).
+	tc.writeWindowUpdate(0, windowIncrease)
+	tc.wantGoAway(0, ErrCodeFlowControl)
+	tc.wantClosed()
+}
+
+func rejectsConnHeadersHandler(w *responseWriter, r *ServerRequest) {
+		var got [dynamic]string
+		defer free(got)
+		for k := range r.Header {
+			got = append(got, k)
+		}
+		sort.Strings(got[:])
+		w.Header().Set("Got-Header", strings.Join(got[:], ",", context.temp))
+}
+
+func TestTransportRejectsConnHeaders(t *testing.T) {
+	type test struct {
+		key     string
+		values  []string
+		wantTag string // the tag of the error, or ""
+		want    string
+	}
+	const ok = "Accept-Encoding,User-Agent"
+	tests := []test{
+		{"Upgrade", []string{"anything"}, "InvalidUpgrade", ""},
+		{"Connection", []string{"foo"}, "InvalidConnection", ""},
+		{"Connection", []string{"close"}, "", ok},
+		{"Connection", []string{"CLoSe"}, "", ok},
+		{"Connection", []string{"close", "something-else"}, "InvalidConnection", ""},
+		{"Connection", []string{"keep-alive"}, "", ok},
+		{"Connection", []string{"Keep-ALIVE"}, "", ok},
+		{"Proxy-Connection", []string{"keep-alive"}, "", ok}, // just deleted and ignored
+		{"Transfer-Encoding", []string{""}, "", ok},
+		{"Transfer-Encoding", []string{"foo"}, "InvalidTransferEncoding", ""},
+		{"Transfer-Encoding", []string{"chunked"}, "", ok},
+		{"Transfer-Encoding", []string{"chunKed"}, "InvalidTransferEncoding", ""}, // Kelvin sign
+		{"Transfer-Encoding", []string{"chunked", "other"}, "InvalidTransferEncoding", ""},
+		{"Content-Length", []string{"123"}, "", ok},
+		{"Keep-Alive", []string{"doop"}, "", ok},
+	}
+	for i, tt := range tests {
+		// A request with "Connection: close" makes its connection single-use,
+		// so each case gets a connection of its own (net/http dials another one).
+		cs := newClientServer(t, rejectsConnHeadersHandler, nil, nil)
+		f := cs.fetch("GET", "https://dummy.tld/", nil, func(r *testReq) {
+			for _, v := range tt.values {
+				r.Header.Add(tt.key, v)
+			}
+		})
+		switch {
+		case tt.wantTag != "":
+			if f.err == nil || f.err.Tag.Name != tt.wantTag {
+				t.Errorf("%d: key %q, values %q: error %v; want the tag %v", i, tt.key, tt.values, routeOf(f.err), tt.wantTag)
+			}
+		case f.err != nil:
+			t.Errorf("%d: key %q, values %q: error %v; want Got-Header %q", i, tt.key, tt.values, f.err.Route(), tt.want)
+		default:
+			got := f.header.Get("Got-Header")
+			if got != tt.want {
+				t.Errorf("%d: for key %q, value %q, got = %q; want %q", i, tt.key, tt.values, got, tt.want)
+			}
+		}
+		if f.err != nil {
+			free(f.err)
+		}
+		cs.Close()
+	}
+}
+
+func TestTransportRejectsContentLengthWithSign(t *testing.T) {
+	type test struct {
+		name   string
+		cl     string
+		wantCL string
+	}
+	tests := []test{
+		{"proper content-length", "3", "3"},
+		{"ignore cl with plus sign", "+3", ""},
+		{"ignore cl with minus sign", "-3", ""},
+		{"max int64, for safe uint64->int64 conversion", "9223372036854775807", "9223372036854775807"},
+		{"overflows int64, so ignored", "9223372036854775808", ""},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			tc := newTestClientConn(t, nil)
+			defer tc.Close()
+			tc.greet()
+			rt := tc.request("GET", "https://dummy.tld/", nil)
+			tc.wantFrameType(FrameHeaders)
+			tc.writeResponse(rt.streamID(), true, ":status", "200", "content-length", tt.cl)
+			res := rt.response()
+			got := res.Header.Get("Content-Length")
+			if got != tt.wantCL {
+				t.Fatalf("Content-Length = %q, want %q", got, tt.wantCL)
+			}
+		})
+	}
+}
+
+func TestTransportResponseContentLength(t *testing.T) {
+	type test struct {
+		name     string
+		clValues []string
+		wantLen  int // -1 means the header is expected to be dropped.
+	}
+	tests := []test{
+		{"single value", []string{"3"}, 3},
+		{"identical duplicate values", []string{"3", "3", "3"}, 3},
+		{"different duplicate values", []string{"3", "1", "3"}, -1},
+		{"extraneous whitespace", []string{" 3"}, -1},
+		{"identical duplicate values with extraneous whitespace", []string{"3", "3", " 3"}, -1},
+		{"plus sign", []string{"+3"}, -1},
+		{"non-numeric", []string{"abc"}, -1},
+		{"empty value", []string{""}, -1},
+		{"no header", nil, -1},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			tc := newTestClientConn(t, nil)
+			defer tc.Close()
+			tc.greet()
+
+			rt := tc.request("GET", "https://dummy.tld/", nil)
+
+			headers := make([dynamic]string, 0, 8, context.temp)
+			headers = append(headers, ":status", "200")
+			for _, val := range tt.clValues {
+				headers = append(headers, "content-length", val)
+			}
+			tc.wantFrameType(FrameHeaders)
+			tc.writeHeaders(HeadersFrameParam{
+				StreamID:      rt.streamID(),
+				EndHeaders:    true,
+				BlockFragment: tc.makeHeaderBlockFragment(headers[:]...),
+			})
+			body := bs(strings.Repeat("a", max(tt.wantLen, 1), context.temp))
+			tc.writeData(rt.streamID(), true, body)
+
+			res := rt.response()
+			rt.wantBody(body)
+
+			if res.ContentLength != int64(tt.wantLen) {
+				t.Errorf("got ContentLength = %d, want %d", res.ContentLength, tt.wantLen)
+			}
+			got := res.Header["Content-Length"]
+			if tt.wantLen >= 0 {
+				if len(got) != 1 || got[0] != strconv.Itoa(tt.wantLen, context.temp) {
+					t.Errorf("got Header[%q] = %q, want %d", "Content-Length", got[:], tt.wantLen)
+				}
+			} else if len(got) != 0 {
+				t.Errorf("got Header[%q] = %q, want none", "Content-Length", got[:])
+			}
+		})
+	}
+}
+
+func TestTransportResponseConnHeaders(t *testing.T) {
+	type test struct {
+		name       string
+		fields     []string
+		wantHeader [][2]string
+	}
+	tests := []test{
+		{"unaffected header", []string{"content-type", "text/plain"}, [][2]string{{"Content-Type", "text/plain"}}},
+		{"transfer-encoding", []string{"transfer-encoding", "chunked"}, nil},
+		{"transfer-encoding alongside content-length", []string{"content-length", "-1", "transfer-encoding", "chunked"}, nil},
+		{"connection and keep-alive", []string{"connection", "keep-alive", "keep-alive", "timeout=5"}, nil},
+		{"proxy-connection", []string{"proxy-connection", "keep-alive"}, nil},
+		{"upgrade", []string{"upgrade", "websocket"}, nil},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			tc := newTestClientConn(t, nil)
+			defer tc.Close()
+			tc.greet()
+
+			rt := tc.request("GET", "https://dummy.tld/", nil)
+
+			headers := make([dynamic]string, 0, 8, context.temp)
+			headers = append(headers, ":status", "200")
+			headers = append(headers, tt.fields...)
+			tc.wantFrameType(FrameHeaders)
+			tc.writeHeaders(HeadersFrameParam{
+				StreamID:      rt.streamID(),
+				EndHeaders:    true,
+				BlockFragment: tc.makeHeaderBlockFragment(headers[:]...),
+			})
+			tc.writeData(rt.streamID(), true, bs("body"))
+
+			res := rt.response()
+			rt.wantBody(bs("body"))
+			checkHeader(t, "header", res.Header, tt.wantHeader)
+		})
+	}
+}
+
+func TestTransportFailsOnInvalidHeadersAndTrailers(t *testing.T) {
+	cs := newClientServer(t, func(w *responseWriter, r *ServerRequest) {
+		var got [dynamic]string
+		defer free(got)
+		for k := range r.Header {
+			got = append(got, k)
+		}
+		sort.Strings(got[:])
+		w.Header().Set("Got-Header", strings.Join(got[:], ",", context.temp))
+	}, nil, nil)
+	defer cs.Close()
+
+	type test struct {
+		hk, hv  string // a header
+		tk, tv  string // a trailer
+		wantTag string // the tag of the error (and its metadata name), or ""
+		what    string
+	}
+	tests := []test{
+		0: {hk: "with space", hv: "foo", wantTag: "InvalidName", what: "header"},
+		1: {hk: "name", hv: "Брэд"}, // okay
+		2: {hk: "имя", hv: "Brad", wantTag: "InvalidName", what: "header"},
+		3: {hk: "foo", hv: "foo\x01bar", wantTag: "InvalidValue", what: "header"},
+		4: {tk: "foo", tv: "foo\x01bar", wantTag: "InvalidValue", what: "trailer"},
+		5: {tk: "x-\r\nda", tv: "foo\x01bar", wantTag: "InvalidName", what: "trailer"},
+	}
+	for i, tt := range tests {
+		f := cs.fetch("GET", "https://dummy.tld/", nil, func(r *testReq) {
+			if tt.hk != "" {
+				// The map keeps the key as it is: no canonical form for a name that is not valid.
+				r.Header.Add(tt.hk, tt.hv)
+			}
+			if tt.tk != "" {
+				r.ClientRequest.Trailer = make(Header)
+				r.ClientRequest.Trailer.Add(tt.tk, tt.tv)
+			}
+		})
+		if tt.wantTag == "" {
+			if f.err != nil {
+				t.Errorf("case %d: error = %v; want no error", i, f.err.Route())
+			}
+		} else if f.err == nil || f.err.Tag.Name != tt.wantTag {
+			t.Errorf("case %d: error = %v; want the tag %v", i, routeOf(f.err), tt.wantTag)
+		} else if w, _ := f.err.String("what"); w != tt.what {
+			t.Errorf("case %d: error is about a %q, want %q", i, w, tt.what)
+		}
+		if f.err != nil {
+			free(f.err)
+		}
+	}
+}
+
+func TestTransportReadHeadResponse(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("HEAD", "https://dummy.tld/", nil)
+
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "content-length", "123") // EndStream false, as the GFE does
+	tc.writeData(rt.streamID(), true, nil)
+
+	res := rt.response()
+	if res.ContentLength != 123 {
+		t.Fatalf("Content-Length = %d; want 123", res.ContentLength)
+	}
+	rt.wantBody(nil)
+}
+
+func TestTransportReadHeadResponseWithBody(t *testing.T) {
+	const response = "redirecting to /elsewhere"
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("HEAD", "https://dummy.tld/", nil)
+
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "content-length", strconv.Itoa(len(response), context.temp))
+	tc.writeData(rt.streamID(), true, bs(response))
+
+	res := rt.response()
+	if res.ContentLength != int64(len(response)) {
+		t.Fatalf("Content-Length = %d; want %d", res.ContentLength, len(response))
+	}
+	rt.wantBody(nil)
+}
+
+func TestTransportStreamEndsWhileBodyIsBeingWritten(t *testing.T) {
+	const windowSize = 10 // less than len(body)
+
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	body := tc.stringBody("this is the client request body")
+	tc.greet(Setting{SettingInitialWindowSize, windowSize})
+
+	rt := tc.request("PUT", "https://dummy.tld/", body)
+	tc.wantFrameType(FrameHeaders)
+	tc.wantData(clientWantData{
+		streamID:  rt.streamID(),
+		endStream: false,
+		size:      windowSize,
+	})
+
+	tc.writeResponse(rt.streamID(), true, ":status", "413")
+	rt.wantStatus(413)
+}
+
+func TestTransportFlowControl(t *testing.T) {
+	const maxBuffer = 64 << 10 // 64KiB
+	var cfg testTransportConfig
+	cfg.h2 = Config{
+		MaxReceiveBufferPerConnection: maxBuffer,
+		MaxReceiveBufferPerStream:     maxBuffer,
+		MaxReadFrameSize:              16 << 20, // 16MiB
+	}
+	tc := newTestClientConn(t, &cfg)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+
+	tc.writeResponse(rt.streamID(), false, ":status", "200")
+	rt.wantStatus(200)
+
+	tc.writeData(rt.streamID(), false, make([]byte, maxBuffer, context.temp))
+	tc.wantIdle()
+
+	resp := rt.response()
+	if _, err := io.ReadFull(resp.Body, make([]byte, maxBuffer, context.temp)); err != nil {
+		t.Fatalf("io.Body.Read: %v", err.Route())
+	}
+	var connTokens, streamTokens uint32
+	// Read what the client wrote until it is idle.
+	for {
+		f := tc.readFrameWithin(300 * time.Millisecond)
+		if f == nil {
+			break
+		}
+		wu, ok := f.(*WindowUpdateFrame)
+		if !ok {
+			t.Fatalf("received unexpected frame %v (want WINDOW_UPDATE)", f)
+		}
+		switch wu.StreamID {
+		case 0:
+			connTokens += wu.Increment
+		case rt.streamID():
+			streamTokens += wu.Increment
+		default:
+			t.Fatalf("received unexpected WINDOW_UPDATE for stream %v", wu.StreamID)
+		}
+	}
+	if got, want := connTokens, uint32(maxBuffer); got != want {
+		t.Errorf("transport provided %v bytes of connection WINDOW_UPDATE, want %v", got, want)
+	}
+	if got, want := streamTokens, uint32(maxBuffer); got != want {
+		t.Errorf("transport provided %v bytes of stream WINDOW_UPDATE, want %v", got, want)
+	}
+}
+
+func TestTransportUsesGoAwayDebugError_RoundTrip(t *testing.T) { testTransportUsesGoAwayDebugError(t, false) }
+func TestTransportUsesGoAwayDebugError_Body(t *testing.T)      { testTransportUsesGoAwayDebugError(t, true) }
+
+func testTransportUsesGoAwayDebugError(t *testing.T, failMidBody bool) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	const goAwayErrCode = ErrCodeHTTP11Required // arbitrary
+	const goAwayDebugData = "some debug data"
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+
+	tc.wantFrameType(FrameHeaders)
+
+	if failMidBody {
+		tc.writeResponse(rt.streamID(), false, ":status", "200", "content-length", "123")
+	}
+
+	tc.writeGoAway(5, ErrCodeNo, bs(goAwayDebugData))
+	tc.writeGoAway(5, goAwayErrCode, nil)
+	tc.closeWrite()
+
+	var err error
+	whence := "RoundTrip"
+	if failMidBody {
+		whence = "Body.Read"
+		res := rt.response()
+		_, err = res.Body.Read(make([]byte, 1, context.temp))
+	} else {
+		rt.waitDone()
+		err = rt.respErr
+	}
+
+	last, code, debug, ok := IsGoAwayError(err)
+	if !ok || last != 5 || code != goAwayErrCode || debug != goAwayDebugData {
+		t.Errorf("%v error = %v, want a GoAway error with LastStreamID 5, %v, %q", whence, routeOf(err), goAwayErrCode.String(context.temp), goAwayDebugData)
+	}
+}
+
+func TestTransportChecksRequestHeaderListSize(t *testing.T) {
+	const peerSize = 16 << 10
+
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet(Setting{SettingMaxHeaderListSize, peerSize})
+
+	checkRoundTrip := func(req *testReq, wantErr bool, desc string) {
+		rt := tc.roundTrip(req)
+		if wantErr {
+			if err := rt.err(); err == nil || err.Tag.Name != "RequestHeaderListSize" {
+				t.Errorf("%v: RoundTrip err = %v; want RequestHeaderListSize", desc, routeOf(err))
+			}
+			return
+		}
+		tc.wantFrameType(FrameHeaders)
+		tc.writeResponse(rt.streamID(), true, ":status", "200")
+		rt.wantStatus(200)
+	}
+	headerListSizeForRequest := func(req *testReq) (size uint64) {
+		_, err := encodeRequestHeaders(&req.ClientRequest, true, 0xffffffffffffffff, func(name, value string) {
+			hf := hpack.HeaderField{Name: name, Value: value}
+			size += uint64(hf.Size())
+		})
+		if err != nil {
+			t.Fatalf("%v", err.Route())
+		}
+		return size
+	}
+	// Create a new Request for each test.
+	newRequest := func() *testReq {
+		// Body must be non-nil to enable writing trailers.
+		body := tc.stringBody("hello")
+		req := newTestReq(t, "POST", "https://example.tld/", body)
+		req.ContentLength = 5
+		req.Header.Set("User-Agent", "")
+		return req
+	}
+
+	// Pad headers & trailers, but stay under peerSize.
+	req := newRequest()
+	req.ClientRequest.Trailer = make(Header)
+	filler := strings.Repeat("*", 1024, context.temp)
+	padHeaders(t, req.ClientRequest.Trailer, peerSize, filler)
+	// cc.encodeHeaders adds some default headers to the request,
+	// so we need to leave room for those.
+	defaultBytes := headerListSizeForRequest(req)
+	padHeaders(t, req.Header, peerSize-defaultBytes, filler)
+	checkRoundTrip(req, false, "Headers & Trailers under limit")
+
+	// Add enough header bytes to push us over peerSize.
+	req = newRequest()
+	padHeaders(t, req.Header, peerSize, filler)
+	checkRoundTrip(req, true, "Headers over limit")
+
+	// Push trailers over the limit.
+	req = newRequest()
+	req.ClientRequest.Trailer = make(Header)
+	padHeaders(t, req.ClientRequest.Trailer, peerSize+1, filler)
+	checkRoundTrip(req, true, "Trailers over limit")
+
+	// Send headers with a single large value.
+	req = newRequest()
+	filler = strings.Repeat("*", int(peerSize), context.temp)
+	req.Header.Set("Big", filler)
+	checkRoundTrip(req, true, "Single large header")
+
+	// Send trailers with a single large value.
+	req = newRequest()
+	req.ClientRequest.Trailer = make(Header)
+	req.ClientRequest.Trailer.Set("Big", filler)
+	checkRoundTrip(req, true, "Single large trailer")
+}
+
+func TestTransportChecksResponseHeaderListSize(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+
+	hdr := make([dynamic]string, 0, 10100, context.temp)
+	hdr = append(hdr, ":status", "200")
+	large := strings.Repeat("a", 1<<10, context.temp)
+	for i := 0; i < 5042; i++ {
+		hdr = append(hdr, large, large)
+	}
+	hbf := tc.makeHeaderBlockFragment(hdr[:]...)
+	// Note: this number might change if our hpack implementation changes.
+	// That's fine. This is just a sanity check that our response can fit in a single
+	// header block fragment frame.
+	if size, want := len(hbf), 6329; size != want {
+		t.Fatalf("encoding over 10MB of duplicate keypairs took %d bytes; expected %d", size, want)
+	}
+	tc.writeHeaders(HeadersFrameParam{
+		StreamID:      rt.streamID(),
+		EndHeaders:    true,
+		EndStream:     true,
+		BlockFragment: hbf,
+	})
+
+	err := rt.err()
+	if _, _, cause, ok := IsStreamError(err); !ok || cause != errResponseHeaderListSize {
+		t.Fatalf("RoundTrip error = %v (cause %q); want errResponseHeaderListSize", routeOf(err), cause)
+	}
+}
+
+func TestTransportChecksResponseTrailerHeaderListSize(t *testing.T) {
+	tc := newTestClientConn(t, nil)
+	defer tc.Close()
+	tc.greet()
+
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameHeaders)
+	tc.writeResponse(rt.streamID(), false, ":status", "200", "trailer", "x-trailer")
+	rt.wantStatus(200)
+
+	hdr := make([dynamic]string, 0, 10100, context.temp)
+	large := strings.Repeat("a", 1<<10, context.temp)
+	for i := 0; i < 5042; i++ {
+		hdr = append(hdr, large, large)
+	}
+	hbf := tc.makeHeaderBlockFragment(hdr[:]...)
+	// Note: this number might change if our hpack implementation changes.
+	if size, want := len(hbf), 6328; size != want {
+		t.Fatalf("encoding over 10MB of duplicate keypairs took %d bytes; expected %d", size, want)
+	}
+	tc.writeHeaders(HeadersFrameParam{
+		StreamID:      rt.streamID(),
+		EndHeaders:    true,
+		EndStream:     true,
+		BlockFragment: hbf,
+	})
+
+	body, err := rt.readBody()
+	_ = body
+	if _, _, cause, ok := IsStreamError(err); !ok || cause != errResponseHeaderListSize {
+		t.Errorf("Read = %v (cause %q), want errResponseHeaderListSize", routeOf(err), cause)
+	}
+	// Verify that this is treated as a StreamError that does not close the
+	// whole connection down.
+	tc.wantFrameType(FrameRSTStream)
+	tc.wantIdle()
+}
+
+type panicReader struct{}
+
+func (panicReader) Read(p []byte) (n int) cant { panic("unexpected Read") }
+func (panicReader) Close() cant                { panic("unexpected Close") }
+
+func TestActualContentLength(t *testing.T) {
+	var pr panicReader
+	tests := []struct {
+		req  ClientRequest
+		want int64
+	}{
+		// Verify we don't read from Body:
+		0: {req: ClientRequest{Body: pr}, want: -1},
+		// nil Body means 0, regardless of ContentLength:
+		1: {req: ClientRequest{Body: nil, ContentLength: 5}, want: 0},
+		// ContentLength is used if set.
+		2: {req: ClientRequest{Body: pr, ContentLength: 5}, want: 5},
+		// http.NoBody means 0, not -1.
+		3: {req: ClientRequest{Body: NoBody}, want: 0},
+	}
+	for i, tt := range tests {
+		got := actualContentLength(&tt.req)
+		if got != tt.want {
+			t.Errorf("test[%d]: got %d; want %d", i, got, tt.want)
+		}
+	}
+}
+
+// Tests that gzipReader doesn't crash on a second Read call following
+// the first Read call's gzip.NewReader returning an error.
+func TestGzipReader_DoubleReadCrash(t *testing.T) {
+	body := newStringBody("0123456789")
+	defer free(body)
+	gz := new(gzipReader)
+	defer free(gz)
+	gz.body = body
+	gz.alloc = context.allocator
+	var buf [1]byte
+	n, err1 := gz.Read(buf[:])
+	if n != 0 || err1 == nil || !strings.Contains(fmt.SprintfIn(context.temp, "%v", err1.Message), "invalid header") {
+		t.Fatalf("Read = %v, %v; want 0, invalid header", n, routeOf(err1))
+	}
+	n, err2 := gz.Read(buf[:])
+	if n != 0 || err2 == nil || err2.Message != err1.Message {
+		t.Fatalf("second Read = %v, %v; want 0, %v", n, routeOf(err2), routeOf(err1))
+	}
+	_ = gz.Close()
+}
+
+func TestGzipReader_ReadAfterClose(t *testing.T) {
+	body := newStringBody(str(gzipHello))
+	defer free(body)
+	gz := new(gzipReader)
+	defer free(gz)
+	gz.body = body
+	gz.alloc = context.allocator
+	var buf [1]byte
+	n, err := gz.Read(buf[:])
+	if n != 1 || err != nil {
+		t.Fatalf("first Read = %v, %v; want 1, nil", n, routeOf(err))
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("gz Close error: %v", routeOf(err))
+	}
+	n, err = gz.Read(buf[:])
+	if n != 0 || err == nil || !err.HasRoute(errBodyClosed.Closed) {
+		t.Fatalf("Read after close = %v, %v; want 0, Closed", n, routeOf(err))
+	}
+}
+
+func TestAuthorityAddr(t *testing.T) {
+	tests := []struct {
+		scheme, authority string
+		want              string
+	}{
+		{"http", "foo.com", "foo.com:80"},
+		{"https", "foo.com", "foo.com:443"},
+		{"https", "foo.com:", "foo.com:443"},
+		{"https", "foo.com:1234", "foo.com:1234"},
+		{"https", "1.2.3.4:1234", "1.2.3.4:1234"},
+		{"https", "1.2.3.4", "1.2.3.4:443"},
+		{"https", "1.2.3.4:", "1.2.3.4:443"},
+		{"https", "[::1]:1234", "[::1]:1234"},
+		{"https", "[::1]", "[::1]:443"},
+		{"https", "[::1]:", "[::1]:443"},
+	}
+	for _, tt := range tests {
+		got := authorityAddr(tt.scheme, tt.authority, context.temp)
+		if got != tt.want {
+			t.Errorf("authorityAddr(%q, %q) = %q; want %q", tt.scheme, tt.authority, got, tt.want)
+		}
+	}
+}
+
+// Issue 25009: use Request.GetBody if present, even if it seems like
+// we might not need it.
+func TestTransportUsesGetBodyWhenPresent(t *testing.T) {
+	calls := 0
+	var made [dynamic]*stringBody
+	defer free(made)
+	someBody := newStringBody("")
+	defer free(someBody)
+	var req ClientRequest
+	req.Body = someBody
+	req.GetBody = func(a mem.Allocator) io.ReadCloser cant {
+		calls++
+		b := newStringBody("")
+		made = append(made, b)
+		return b
+	}
+	e := errClientConnUnusable()
+	req2, err := shouldRetryRequest(&req, e, context.temp)
+	if err != nil {
+		t.Fatalf("%v", err.Route())
+	}
+	if calls != 1 {
+		t.Errorf("Calls = %d; want 1", calls)
+	}
+	if req2 == nil {
+		t.Fatal("req2 is nil")
+	}
+	if req2.Body == nil {
+		t.Fatal("req2.Body is nil")
+	}
+	if req2.GetBody == nil {
+		t.Fatal("req2.GetBody is nil")
+	}
+	if req2.Body == req.Body {
+		t.Error("req2.Body unchanged")
+	}
+	for _, b := range made {
+		free(b)
+	}
+}
+
+func TestShouldRetryRequest(t *testing.T) {
+	body := newStringBody("x")
+	defer free(body)
+	var req ClientRequest
+	req.Body = body
+
+	// An error that cannot be retried is returned as it is.
+	e := errClientConnForceClosed()
+	if r, err := shouldRetryRequest(&req, e, context.temp); r != nil || err == nil || err.Tag.Name != "ClientConnForceClosed" {
+		t.Errorf("force closed: %v %v", r, routeOf(err))
+	}
+	// A connection that was not usable did not read the body: the request goes again.
+	e = errClientConnUnusable()
+	if r, err := shouldRetryRequest(&req, e, context.temp); err != nil || r == nil || r.Body != req.Body {
+		t.Errorf("unusable: %v", routeOf(err))
+	}
+	// A request without a body goes again.
+	var empty ClientRequest
+	e = errClientConnGotGoAway()
+	if r, err := shouldRetryRequest(&empty, e, context.temp); err != nil || r == nil {
+		t.Errorf("go away, no body: %v", routeOf(err))
+	}
+	// A request with a body that cannot be made again does not.
+	r, err := shouldRetryRequest(&req, e, context.temp)
+	if r != nil || err == nil || !err.HasRoute(shouldRetryRequest.CannotRetry) {
+		t.Errorf("go away with a body: %v", routeOf(err))
+	}
+	// A stream that the server refused goes again, others do not.
+	se := errStreamError(1, ErrCodeRefusedStream, "refused")
+	if !canRetryError(se) {
+		t.Errorf("a refused stream is not retried")
+	}
+	se = errStreamError(1, ErrCodeInternal, "boom")
+	if canRetryError(se) {
+		t.Errorf("a stream that failed is retried")
+	}
+}
+
+func TestClientConnTooIdle(t *testing.T) {
+	tests := []struct {
+		idleTimeout time.Duration
+		lastIdle    time.Time
+		want        bool
+	}{
+		{5 * time.Second, time.Now().Add(-10 * time.Second), true},
+		{5 * time.Second, time.Time{}, false},
+		{60 * time.Second, time.Now().Add(-10 * time.Second), false},
+		{0, time.Now().Add(-10 * time.Second), false},
+	}
+	for i, tt := range tests {
+		var cc ClientConn
+		cc.idleTimeout = tt.idleTimeout
+		cc.lastIdle = tt.lastIdle
+		got := cc.tooIdleLocked()
+		if got != tt.want {
+			t.Errorf("%d. got %v; want %v", i, got, tt.want)
+		}
+	}
+}
