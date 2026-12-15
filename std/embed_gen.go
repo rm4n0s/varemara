@@ -141,6 +141,7 @@ import "embed"
 //go:embed mime/quotedprintable/reader.vare mime/quotedprintable/simd.vare mime/quotedprintable/writer.vare
 //go:embed net/addrselect.vare net/dial.vare net/dnsclient.vare net/dnsconfig.vare net/hosts.vare net/ip.vare net/iprawsock.vare net/ipsock.vare net/lookup.vare net/mac.vare net/net.vare net/parse.vare net/pipe.vare net/port.vare net/sock.vare net/tcpsock.vare net/udpsock.vare net/unixsock.vare
 //go:embed net/http/client.vare net/http/clone.vare net/http/cookie.vare net/http/csrf.vare net/http/filetransport.vare net/http/fs.vare net/http/header.vare net/http/http.vare net/http/jar.vare net/http/mapping.vare net/http/method.vare net/http/pattern.vare net/http/request.vare net/http/response.vare net/http/responsecontroller.vare net/http/routing_index.vare net/http/routing_tree.vare net/http/server.vare net/http/sniff.vare net/http/status.vare net/http/transfer.vare net/http/transport.vare
+//go:embed net/http/cookiejar/jar.vare net/http/cookiejar/memory.vare net/http/cookiejar/punycode.vare net/http/cookiejar/simd.vare
 //go:embed net/http/httptest/httptest.vare net/http/httptest/recorder.vare net/http/httptest/server.vare
 //go:embed net/http/httputil/dump.vare net/http/httputil/httputil.vare
 //go:embed net/http/internal/chunked.vare net/http/internal/simd.vare net/http/internal/sniff.vare

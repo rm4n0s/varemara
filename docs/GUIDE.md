@@ -1749,6 +1749,61 @@ func main() {
 hello, ann
 ```
 
+**A cookie jar** is `net/http/cookiejar`: `cookiejar.New(options)` returns a `*Jar` that a `Client` has as its `Jar`, safe for several threads, which keeps the cookies of every response and sends them with every request, also on a redirect. It owns what it keeps: the entries are blocks of the allocator that `New` was given (the last parameter, `context.allocator` without one), `SetCookies` takes its memory from there and not from the thread's, and `jar.Free()` gives back all of it. `jar.Cookies(u)` returns one block that the caller frees with `free(list)` (or `free(list, a)`), with copies of the names and the values: the list is good when the jar changes. `New` has no error. A public suffix list (`Options.PublicSuffixList`, an interface of `PublicSuffix` and `String`) says which domains a server may not set a cookie for; the package that Go has for it, `golang.org/x/net/publicsuffix`, is not here, and without a list a server for `foo.co.uk` can set a cookie for `bar.co.uk`. A list that the jar keeps is passed as a pointer to a value that lives as long as the jar.
+
+```vare
+func visit(w http.ResponseWriter, r *http.Request) {
+	n := 0
+	if c, err := r.Cookie("visits"); err == nil {
+		for _, d := range c.Value {
+			n = n*10 + int(d-'0')
+		}
+		free(c)
+	}
+	http.SetCookie(w, &http.Cookie{Name: "visits", Value: strconv.Itoa(n+1, context.temp), Path: "/"})
+	_, _ = fmt.Fprintln(w, "visit", n+1)
+}
+
+func main() {
+	mux := http.NewServeMux()
+	defer mux.Free()
+	mux.HandleFunc("/", visit)
+	ts := httptest.NewServer(mux)
+	defer ts.Free()
+
+	jar := cookiejar.New(nil)
+	defer jar.Free()
+	client := &http.Client{Jar: jar}
+	for range 3 {
+		res, err := client.Get(ts.URL)
+		if err != nil {
+			fmt.Println(err.Route())
+			return
+		}
+		_, _ = io.Copy(os.Stdout, res.Body)
+		res.Free()
+	}
+
+	u, err := url.Parse(ts.URL)
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	defer u.Free()
+	cookies := jar.Cookies(u)
+	defer free(cookies)
+	for _, c := range cookies {
+		fmt.Println(c.Name, c.Value)
+	}
+}
+```
+```output
+visit 1
+visit 2
+visit 3
+visits 3
+```
+
 Each package has a `PORT.md` beside its source that lists what is different, function by function, and [`std/README.md`](../std/README.md) has the table of all of them.
 
 ## 14. Programs without an operating system

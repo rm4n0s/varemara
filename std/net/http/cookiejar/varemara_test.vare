@@ -1,0 +1,562 @@
+// Tests of this port: what the memory conventions of the library and the
+// threads of Varemara change (the file is not Go's). The tests of Go's are in
+// jar_test.vare, punycode_test.vare and example_test.vare.
+
+package cookiejar
+
+import (
+	"mem"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// newCookie returns a cookie in memory of context.temp. (The address of a
+// literal in a loop is the address of one variable of the function, the same in
+// each round.)
+func newCookie(name, value, path string, maxAge int) *http.Cookie {
+	c := new(http.Cookie, context.temp)
+	*c = http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge}
+	return c
+}
+
+// parseURL returns the URL of s, which is memory of context.temp.
+func parseURL(t *testing.T, s string) *url.URL {
+	u, err := url.Parse(s, context.temp)
+	if err != nil {
+		t.Fatalf("url.Parse(%q): %v", s, err)
+	}
+	return u
+}
+
+// parseCookie returns the cookie that a Set-Cookie header with line makes.
+func parseCookie(t *testing.T, line string) *http.Cookie {
+	c, err := http.ParseSetCookie(line, context.temp)
+	if err != nil {
+		t.Fatalf("ParseSetCookie(%q): %v", line, err)
+	}
+	return c
+}
+
+// setAt puts the cookies of the Set-Cookie lines into the jar, as received from
+// the URL at the time now.
+func setAt(t *testing.T, jar *Jar, from string, now time.Time, lines ...string) {
+	list := make([]*http.Cookie, len(lines), context.temp)
+	for i, line := range lines {
+		list[i] = parseCookie(t, line)
+	}
+	jar.setCookies(parseURL(t, from), list, now)
+}
+
+// jarText is the text of the cookies that the jar has for the URL at the time
+// now: "name=value" separated by a space, in the order of the list.
+func jarText(t *testing.T, jar *Jar, to string, now time.Time) string {
+	list := jar.cookies(parseURL(t, to), now, context.temp)
+	var b strings.Builder
+	for i, c := range list {
+		if i > 0 {
+			b.WriteString(" ")
+		}
+		b.WriteString(c.Name)
+		b.WriteString("=")
+		b.WriteString(c.Value)
+	}
+	s := strings.Clone(b.String(), context.temp)
+	b.Free()
+	return s
+}
+
+// A TestTags test asks every tag of the package for its route.
+
+func TestTagsOfDomainAndType(t *testing.T) {
+	jar := newTestJar()
+	defer jar.Free()
+	for _, tc := range []struct {
+		host, domain string
+		malformed    bool
+	}{
+		{"www.example.com", "other.com", false},
+		{"www.example.com", "com", false},
+		{"foo.bar.co.uk", ".co.uk", false},
+		{"127.www.0.0.1", "127.0.0.1", false},
+		{"127.0.0.1", "127.0.0.2", false},
+		{"2001:4860:0:2001::68", "2001:4860:0:2001::69", false},
+		{"www.example.com", ".", true},
+		{"www.example.com", "..", true},
+		{"www.example.com", "..example.com", true},
+		{"www.example.com", "www.example.com.", true},
+		{"www.example.com", "perché.com", true},
+		{"www.example.com", "exam\x01ple.com", true},
+	} {
+		_, _, err := jar.domainAndType(tc.host, tc.domain)
+		if err == nil {
+			t.Errorf("%q/%q: no error", tc.host, tc.domain)
+		} else if tc.malformed && !err.HasRoute(Jar.domainAndType.MalformedDomain) {
+			t.Errorf("%q/%q: unexpected path: %s", tc.host, tc.domain, err.Route())
+		} else if !tc.malformed && !err.HasRoute(Jar.domainAndType.IllegalDomain) {
+			t.Errorf("%q/%q: unexpected path: %s", tc.host, tc.domain, err.Route())
+		}
+	}
+}
+
+// longLabel is a label whose Punycode is more than an int32 can count.
+func longLabel() string {
+	return strings.Concat(context.temp, strings.Repeat("a", 2000, context.temp), "\U0010ffff")
+}
+
+func TestTagOfEncode(t *testing.T) {
+	label := longLabel()
+	_, err := encode("xn--", label)
+	if !err.HasRoute(encode.InvalidLabel) {
+		t.Fatalf("encode: unexpected path: %s", err.Route())
+	}
+	if got, _ := err.String("label"); got != label {
+		t.Errorf("the label of the error is %q bytes, want %d", len(got), len(label))
+	}
+
+	// toASCII has encoded the labels in front of the one that fails: they are
+	// given back (the test looks for what is not).
+	_, _, err = toASCII(strings.Concat(context.temp, "ü.bücher.", label, ".ü"))
+	if !err.HasRoute(toASCII->encode.InvalidLabel) {
+		t.Errorf("toASCII: unexpected path: %s", err.Route())
+	}
+	_, err = canonicalHost(strings.Concat(context.temp, "ü.bücher.", label))
+	if !err.HasRoute(canonicalHost->toASCII->encode.InvalidLabel) {
+		t.Errorf("canonicalHost: unexpected path: %s", err.Route())
+	}
+	_, err = canonicalHost(strings.Concat(context.temp, "ü.bücher.", label, ":80"))
+	if !err.HasRoute(canonicalHost->toASCII->encode.InvalidLabel) {
+		t.Errorf("canonicalHost with a port: unexpected path: %s", err.Route())
+	}
+}
+
+func TestCanonicalHostFails(t *testing.T) {
+	_, err := canonicalHost("[bad.unmatched.bracket:")
+	if !err.HasRoute(canonicalHost->SplitHostPort.MissingBracket) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	_, err = canonicalHost("[::1]:80:")
+	if !err.HasRoute(canonicalHost->SplitHostPort.TooManyColons) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// A host that cannot be canonicalized has no cookies, and takes none.
+func TestBadHostHasNoCookies(t *testing.T) {
+	jar := newTestJar()
+	defer jar.Free()
+	for _, host := range []string{"[bad.unmatched.bracket:", strings.Concat(context.temp, "ü.", longLabel())} {
+		u := &url.URL{Scheme: "http", Host: host, Path: "/"}
+		jar.SetCookies(u, []*http.Cookie{{Name: "a", Value: "1"}})
+		if got := jar.Cookies(u); got != nil {
+			t.Errorf("host %q: %d cookies", host, len(got))
+		}
+	}
+	if len(jar.entries) != 0 {
+		t.Errorf("%d buckets", len(jar.entries))
+	}
+}
+
+func TestToASCIIMemory(t *testing.T) {
+	count := mem.NewFailing(-1)
+	a := count.Allocator()
+	s, owned, err := toASCII("www.example.com", a)
+	if err != nil || owned || s != "www.example.com" || count.Allocations() != 0 {
+		t.Errorf("toASCII of ASCII: %q %v %v with %d blocks", s, owned, err, count.Allocations())
+	}
+	s, owned, err = toASCII("www.bücher.example.com", a)
+	if err != nil || !owned || s != "www.xn--bcher-kva.example.com" {
+		t.Errorf("toASCII: %q %v %v", s, owned, err)
+	}
+	strings.Free(s, a)
+	enc, err := encode("xn--", "bücher", a)
+	if err != nil || enc != "xn--bcher-kva" || count.Allocations() == 0 {
+		t.Errorf("encode: %q %v", enc, err)
+	}
+	strings.Free(enc, a)
+}
+
+// Cookies returns one block, and a list with no cookie is nil and no block.
+func TestCookiesIsOneBlock(t *testing.T) {
+	jar := newTestJar()
+	defer jar.Free()
+	u := parseURL(t, "http://www.host.test/a/b")
+	setAt(t, jar, "http://www.host.test/", tNow,
+		"a=1; path=/a", "bb=22; path=/", "ccc=333; path=/a/b", "d=4; path=/other")
+
+	count := mem.NewFailing(-1)
+	a := count.Allocator()
+	list := jar.cookies(u, tNow, a)
+	if len(list) != 3 || list[0].Name != "ccc" || list[1].Name != "a" || list[2].Name != "bb" {
+		t.Fatalf("cookies: %d of them", len(list))
+	}
+	if n := count.Allocations(); n != 1 {
+		t.Errorf("%d blocks for 3 cookies, want 1", n)
+	}
+	free(list, a)
+
+	// Nothing for the URL: no cookie, no block. The same for an URL that is
+	// no http URL, a host that is no host, and a jar without a bucket.
+	for _, to := range []string{"http://other.test/", "ftp://www.host.test/", "http://www.host.test:80:/"} {
+		if got := jar.cookies(&url.URL{Scheme: strings.Concat(context.temp, to[:strings.Index(to, ":")]), Host: to[strings.Index(to, "//")+2 : len(to)-1], Path: "/a"}, tNow, a); got != nil {
+			t.Errorf("%s: %d cookies", to, len(got))
+		}
+	}
+	if n := count.Allocations(); n != 1 {
+		t.Errorf("%d blocks after the empty answers, want 1", n)
+	}
+
+	// Many cookies, and the stack of the call is not enough for the selection.
+	many := make([]*http.Cookie, 40, context.temp)
+	for i := range many {
+		many[i] = newCookie(strings.Concat(context.temp, "n", strings.Repeat("x", i, context.temp)), "v", "/", 0)
+	}
+	jar.setCookies(u, many, tNow)
+	list = jar.cookies(u, tNow, a)
+	if len(list) != 43 {
+		t.Errorf("%d cookies, want 43", len(list))
+	}
+	free(list, a)
+}
+
+// What Cookies returns belongs to the caller: it stays as it was when the jar
+// changes and when it is freed.
+func TestCookiesOutliveTheJar(t *testing.T) {
+	jar := newTestJar()
+	u := parseURL(t, "http://www.host.test/")
+	setAt(t, jar, "http://www.host.test/", tNow, "a=1", "b=\"two words\"", "c=3; path=/")
+	list := jar.cookies(u, tNow, context.allocator)
+	if len(list) != 3 {
+		t.Fatalf("%d cookies", len(list))
+	}
+
+	// Replace one, delete one, expire the rest, then free the jar.
+	setAt(t, jar, "http://www.host.test/", tNow, "a=changed", "b=; max-age=-1")
+	if got := jarText(t, jar, "http://www.host.test/", tNow); got != "a=changed c=3" {
+		t.Errorf("the jar has %q", got)
+	}
+	jar.Free()
+
+	want := [...][3]string{{"a", "1", ""}, {"b", "two words", "q"}, {"c", "3", ""}}
+	for i, c := range list {
+		if c.Name != want[i][0] || c.Value != want[i][1] || c.Quoted != (want[i][2] == "q") {
+			t.Errorf("cookie %d: %q=%q (quoted: %v)", i, c.Name, c.Value, c.Quoted)
+		}
+	}
+	free(list)
+}
+
+// The jar copies what SetCookies is lent.
+func TestSetCookiesCopies(t *testing.T) {
+	jar := newTestJar()
+	defer jar.Free()
+	name := strings.Clone("name", context.temp)
+	value := strings.Clone("value", context.temp)
+	path := strings.Clone("/dir", context.temp)
+	nb, vb, pb := bytesOf(name), bytesOf(value), bytesOf(path)
+	u := parseURL(t, "http://www.host.test/dir/x")
+	jar.SetCookies(u, []*http.Cookie{{Name: name, Value: value, Path: path}})
+	for i := range nb {
+		nb[i] = 'X'
+	}
+	for i := range vb {
+		vb[i] = 'Y'
+	}
+	for i := range pb {
+		pb[i] = 'Z'
+	}
+	if got := jarText(t, jar, "http://www.host.test/dir/y", tNow); got != "name=value" {
+		t.Errorf("the jar has %q", got)
+	}
+	list := jar.Cookies(u)
+	defer free(list)
+	if len(list) != 1 || list[0].Name != "name" || list[0].Value != "value" {
+		t.Errorf("the jar has %d cookies, the first %q", len(list), list)
+	}
+}
+
+// SetCookies takes its memory from the allocator that New was given, never from
+// the one of the thread, and Free gives all of it back.
+func TestJarOwnsItsEntries(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	jar := New(nil, tr)
+	base := tr.Live()
+	if base == 0 {
+		t.Fatal("New made no block")
+	}
+
+	other := mem.NewFailing(-1)
+	saved := context.allocator
+	context.allocator = other.Allocator()
+	u := parseURL(t, "http://www.host.test/dir/x")
+	jar.SetCookies(u, []*http.Cookie{{Name: "a", Value: "1"}, {Name: "b", Value: "2", Path: "/"}, {Name: "c", Value: "3", MaxAge: 100}})
+	list := jar.Cookies(u, tr)
+	context.allocator = saved
+	if n := other.Allocations(); n != 0 {
+		t.Errorf("SetCookies and Cookies asked the allocator of the thread for %d blocks", n)
+	}
+	if len(list) != 3 {
+		t.Fatalf("%d cookies", len(list))
+	}
+	free(list, tr)
+	if tr.Live() <= base {
+		t.Errorf("%d blocks with 3 entries, %d without", tr.Live(), base)
+	}
+
+	// An entry that is replaced gives its block back, and one that is deleted.
+	live := tr.Live()
+	for range 5 {
+		jar.SetCookies(u, []*http.Cookie{{Name: "a", Value: "again"}})
+		if n := tr.Live(); n != live {
+			t.Errorf("%d blocks after a replaced entry, want %d", n, live)
+		}
+	}
+	jar.SetCookies(u, []*http.Cookie{{Name: "a", MaxAge: -1}, {Name: "b", Path: "/", MaxAge: -1}})
+	if n := tr.Live(); n >= live {
+		t.Errorf("%d blocks after two deleted entries, want fewer than %d", n, live)
+	}
+
+	jar.Free()
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks after Free", n)
+	}
+	if n := tr.DoubleFrees(); n != 0 {
+		t.Errorf("%d double frees", n)
+	}
+}
+
+// An expired entry is found by the next Cookies, which gives it back, and the
+// bucket with it when it was the last one. The clock is the parameter now.
+func TestExpiry(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	jar := New(&Options{PublicSuffixList: &theTestPSL}, tr)
+	const host = "http://www.host.test/"
+	setAt(t, jar, host, tNow, "age=1; max-age=10", "session=2", "dated=3; "+"expires=Tue, 01 Jan 2013 12:00:30 GMT", "both=4; max-age=100; expires=Tue, 01 Jan 2013 12:00:05 GMT")
+
+	// The cookies that last, and when they go: an entry is expired at the instant
+	// that it names, not after it.
+	for _, tc := range []struct {
+		after time.Duration
+		want  string
+	}{
+		{0, "age=1 session=2 dated=3 both=4"},
+		{9 * time.Second, "age=1 session=2 dated=3 both=4"},
+		{9999 * time.Millisecond, "age=1 session=2 dated=3 both=4"},
+		{10 * time.Second, "session=2 dated=3 both=4"},
+		{29 * time.Second, "session=2 dated=3 both=4"},
+		{30 * time.Second, "session=2 both=4"},
+		{99 * time.Second, "session=2 both=4"},
+		{100 * time.Second, "session=2"},
+	} {
+		if got := jarText(t, jar, host, tNow.Add(tc.after)); got != tc.want {
+			t.Errorf("after %v: %q, want %q", tc.after, got, tc.want)
+		}
+	}
+
+	// A session cookie is for ever: in the year 8013 it is still there.
+	if got := jarText(t, jar, host, tNow.AddDate(6000, 0, 0)); got != "session=2" {
+		t.Errorf("in the year 8013: %q", got)
+	}
+
+	// Expired entries are given back when Cookies sees them, and the last one
+	// takes its bucket with it.
+	setAt(t, jar, host, tNow, "session=gone; max-age=-1")
+	if len(jar.entries) != 0 {
+		t.Errorf("%d buckets", len(jar.entries))
+	}
+	setAt(t, jar, "http://a.other.test/", tNow, "x=1; max-age=5", "y=2; max-age=6")
+	setAt(t, jar, "http://b.third.test/", tNow, "z=1; max-age=5")
+	live := tr.Live()
+	if got := jarText(t, jar, "http://a.other.test/", tNow.Add(5*time.Second)); got != "y=2" {
+		t.Errorf("a.other.test: %q", got)
+	}
+	if n := tr.Live(); n >= live {
+		t.Errorf("%d blocks after an entry expired, was %d", n, live)
+	}
+	live = tr.Live()
+	if got := jarText(t, jar, "http://b.third.test/", tNow.Add(5*time.Second)); got != "" {
+		t.Errorf("b.third.test: %q", got)
+	}
+	if n := tr.Live(); n >= live || len(jar.entries) != 1 {
+		t.Errorf("%d blocks and %d buckets after the last entry expired, was %d blocks and 2 buckets", n, len(jar.entries), live)
+	}
+	jar.Free()
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks after Free", n)
+	}
+}
+
+// A cookie that is set again keeps its place among those with equal paths: its
+// creation time and its sequence number stay.
+func TestReplacedKeepsItsPlace(t *testing.T) {
+	jar := newTestJar()
+	defer jar.Free()
+	const host = "http://www.host.test/"
+	setAt(t, jar, host, tNow, "a=1", "b=2", "c=3")
+	setAt(t, jar, host, tNow.Add(time.Hour), "a=9", "d=4")
+	if got := jarText(t, jar, host, tNow.Add(2*time.Hour)); got != "a=9 b=2 c=3 d=4" {
+		t.Errorf("%q", got)
+	}
+	if jar.nextSeqNum != 4 {
+		t.Errorf("nextSeqNum is %d, want 4", jar.nextSeqNum)
+	}
+}
+
+// Many hosts and many cookies, and no memory is left behind: the blocks come back
+// to what they were when the cookies are gone.
+func TestManyCookies(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	jar := New(&Options{PublicSuffixList: &theTestPSL}, tr)
+	const hosts, per = 300, 6
+	names := make([]string, per, context.temp)
+	for i := range names {
+		names[i] = strings.Concat(context.temp, "c", strings.Repeat("0", i, context.temp))
+	}
+	hostURL := func(h int) string {
+		return strings.Concat(context.temp, "http://h", itoa(h), ".test/")
+	}
+	for h := range hosts {
+		list := make([]*http.Cookie, per, context.temp)
+		for i := range list {
+			list[i] = newCookie(names[i], itoa(h*per+i), deepPath(i), 0)
+		}
+		jar.setCookies(parseURL(t, hostURL(h)), list, tNow)
+	}
+	if len(jar.entries) != hosts {
+		t.Errorf("%d buckets, want %d", len(jar.entries), hosts)
+	}
+	for h := 0; h < hosts; h += 17 {
+		list := jar.cookies(parseURL(t, strings.Concat(context.temp, hostURL(h), deepPath(per)[1:])), tNow, context.temp)
+		if len(list) != per || list[0].Name != names[per-1] || list[per-1].Name != names[0] || list[0].Value != itoa(h*per+per-1) {
+			t.Errorf("host %d: %d cookies", h, len(list))
+		}
+	}
+
+	// One host with many cookies, sorted by the length of the path.
+	big := make([]*http.Cookie, 3000, context.temp)
+	for i := range big {
+		big[i] = newCookie(strings.Concat(context.temp, "k", itoa(i)), "v", deepPath(i%40), 0)
+	}
+	jar.setCookies(parseURL(t, "http://big.test/"), big, tNow)
+	list := jar.cookies(parseURL(t, strings.Concat(context.temp, "http://big.test", deepPath(40))), tNow, context.temp)
+	if len(list) != 3000 {
+		t.Fatalf("%d cookies, want 3000", len(list))
+	}
+	// The longest paths come first, and within one path the cookie that was set
+	// first: the 75 cookies of 39 directories, then those of 38, and so on.
+	for group := range 40 {
+		for j := range 75 {
+			want := strings.Concat(context.temp, "k", itoa(39-group+40*j))
+			if got := list[group*75+j].Name; got != want {
+				t.Fatalf("cookie %d is %q, want %q", group*75+j, got, want)
+			}
+		}
+	}
+
+	// The same cookie set 20000 times does not grow the jar.
+	one := &http.Cookie{Name: "one", Value: "1"}
+	u := parseURL(t, "http://repeat.test/")
+	jar.SetCookies(u, []*http.Cookie{one})
+	live := tr.Live()
+	for i := range 20000 {
+		one.Value = itoa(i % 10)
+		jar.SetCookies(u, []*http.Cookie{one})
+	}
+	if n := tr.Live(); n != live {
+		t.Errorf("%d blocks after 20000 replaced cookies, was %d", n, live)
+	}
+
+	// Delete everything.
+	for h := range hosts {
+		list := make([]*http.Cookie, per, context.temp)
+		for i := range list {
+			list[i] = newCookie(names[i], "", deepPath(i), -1)
+		}
+		jar.setCookies(parseURL(t, hostURL(h)), list, tNow)
+	}
+	jar.setCookies(parseURL(t, "http://big.test/"), []*http.Cookie{{Name: "k0", Path: "/", MaxAge: -1}}, tNow)
+	if len(jar.entries) != 2 {
+		t.Errorf("%d buckets, want big.test and repeat.test", len(jar.entries))
+	}
+	jar.Free()
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks after Free", n)
+	}
+	if n := tr.DoubleFrees(); n != 0 {
+		t.Errorf("%d double frees", n)
+	}
+}
+
+// deepPath returns the path of n directories, "/" for none: "/p/p/p" for 3.
+func deepPath(n int) string {
+	if n == 0 {
+		return "/"
+	}
+	return strings.Repeat("/p", n, context.temp)
+}
+
+func itoa(n int) string {
+	var b [20]byte
+	i := len(b)
+	for {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+		if n == 0 {
+			break
+		}
+	}
+	return strings.Clone(view(b[i:]), context.temp)
+}
+
+// Threads share one jar: each sets and reads cookies of its own hosts and of one
+// host that they all use, and one removes and sets again.
+func TestConcurrentUse(t *testing.T) {
+	jar := newTestJar()
+	defer jar.Free()
+	const threads, rounds = 8, 200
+	var wg sync.WaitGroup
+	for n := range threads {
+		wg.Go(func() {
+			own := &url.URL{Scheme: "http", Host: strings.Concat(context.temp, "t", itoa(n), ".test"), Path: "/"}
+			shared := &url.URL{Scheme: "http", Host: "shared.test", Path: "/"}
+			name := strings.Concat(context.temp, "n", itoa(n))
+			for i := range rounds {
+				v := itoa(i)
+				jar.SetCookies(own, []*http.Cookie{{Name: "own", Value: v}})
+				jar.SetCookies(shared, []*http.Cookie{{Name: name, Value: v}, {Name: "gone", Value: v, MaxAge: -1 + 2*(i%2)}})
+				got := jar.Cookies(own)
+				if len(got) != 1 || got[0].Value != v {
+					t.Errorf("thread %d round %d: own cookies %d", n, i, len(got))
+				}
+				free(got)
+				all := jar.Cookies(shared)
+				found := false
+				for _, c := range all {
+					if c.Name == name && c.Value == v {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("thread %d round %d: its cookie is not among %d", n, i, len(all))
+				}
+				free(all)
+			}
+		})
+	}
+	wg.Wait()
+	all := jar.Cookies(&url.URL{Scheme: "http", Host: "shared.test", Path: "/"})
+	defer free(all)
+	if len(all) < threads || len(all) > threads+1 {
+		t.Errorf("%d cookies of the shared host, want %d or %d", len(all), threads, threads+1)
+	}
+	if len(jar.entries) != threads+1 {
+		t.Errorf("%d buckets, want %d", len(jar.entries), threads+1)
+	}
+}

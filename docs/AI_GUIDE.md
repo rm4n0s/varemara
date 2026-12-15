@@ -577,6 +577,64 @@ func main() {
 user defined signal 1
 ```
 
+### M16. A cookie jar owns its entries: `Free` it, pass a list by address, free what `Cookies` returns.
+
+`net/http/cookiejar` is Go's. `cookiejar.New(options, a)` makes the jar in `a`, and everything that `SetCookies` keeps is in `a` too, whichever thread calls it (`Client` calls it from the thread of the request, whose allocator may be another one). `jar.Free()` gives back all of it, when no thread is inside a method any more. What `jar.Cookies(u)` returns is one block of the caller, with copies of the texts: `free(list)`, or `free(list, a)` when `a` was named; the list stays good when the jar changes or is freed.
+
+- **A public suffix list that the jar keeps is an interface**, so it holds a pointer: a value that you write in `Options{PublicSuffixList: suffixes{...}}` is copied to a variable of the function and is gone when the function returns (M6). Make the list a variable that lives as long as the jar and pass its address.
+- **No list is not safe.** The package that Go has for the public suffixes is not ported. With a nil list a server for `a.co.uk` can set a cookie for `b.co.uk`; give the jar a list of your own, as below, when the cookies matter.
+
+```vare
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"strings"
+)
+
+type suffixes struct{ co bool }
+
+func (s *suffixes) PublicSuffix(domain string) string {
+	if s.co && (domain == "co.uk" || strings.HasSuffix(domain, ".co.uk")) {
+		return "co.uk"
+	}
+	return domain[strings.LastIndex(domain, ".")+1:]
+}
+
+func (s *suffixes) String() string { return "two rules" }
+
+// RIGHT: the list is a variable of the package, and the jar has its address.
+var list = suffixes{co: true}
+
+func main() {
+	jar := cookiejar.New(&cookiejar.Options{PublicSuffixList: &list})
+	defer jar.Free()
+
+	from, err := url.Parse("http://a.co.uk/")
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	defer from.Free()
+	jar.SetCookies(from, []*http.Cookie{
+		{Name: "mine", Value: "1"},
+		{Name: "theirs", Value: "2", Domain: "co.uk"}, // refused: a public suffix
+	})
+
+	cookies := jar.Cookies(from)
+	defer free(cookies)
+	for _, c := range cookies {
+		fmt.Println(c.Name, c.Value)
+	}
+}
+```
+```output
+mine 1
+```
+
 ### E1. A function lists what it can't do itself, and only that.
 
 ```vare,wrong

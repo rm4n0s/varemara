@@ -1,0 +1,157 @@
+// Tests of this port that use the package from outside, through what it exports,
+// and the packages that import it (the file is not Go's, which has the examples
+// and the dummy list in package cookiejar_test as well).
+
+package cookiejar_test
+
+import (
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// A *Jar is a http.CookieJar, as the Client wants it.
+func TestJarIsACookieJar(t *testing.T) {
+	jar := cookiejar.New(nil)
+	defer jar.Free()
+	var j http.CookieJar = jar
+	u, err := url.Parse("http://www.example.com/", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.SetCookies(u, []*http.Cookie{{Name: "a", Value: "1"}})
+	list := j.Cookies(u)
+	defer free(list)
+	if len(list) != 1 || list[0].Name != "a" || list[0].Value != "1" {
+		t.Errorf("%d cookies", len(list))
+	}
+}
+
+// The dummy list says that every domain is a public suffix. A domain attribute
+// is then refused, but for the one of the host itself, which is a host cookie.
+func TestDummyList(t *testing.T) {
+	psl := dummypsl{}
+	jar := cookiejar.New(&cookiejar.Options{PublicSuffixList: &psl})
+	defer jar.Free()
+	from, _ := url.Parse("http://www.example.com/", context.temp)
+	jar.SetCookies(from, []*http.Cookie{
+		{Name: "a", Value: "1"},
+		{Name: "b", Value: "2", Domain: "example.com"},
+		{Name: "c", Value: "3", Domain: "www.example.com"},
+		{Name: "d", Value: "4", Domain: "com"},
+	})
+	for _, tc := range []struct {
+		to, want string
+	}{
+		{"http://www.example.com/", "a=1 c=3"},
+		{"http://example.com/", ""},
+		{"http://sub.www.example.com/", ""},
+		{"http://other.example.com/", ""},
+	} {
+		to, _ := url.Parse(tc.to, context.temp)
+		list := jar.Cookies(to)
+		var got [dynamic]string
+		for _, c := range list {
+			got = append(got, strings.Concat(context.temp, c.Name, "=", c.Value))
+		}
+		if s := strings.Join(got[:], " ", context.temp); s != tc.want {
+			t.Errorf("%s: %q, want %q", tc.to, s, tc.want)
+		}
+		free(got)
+		free(list)
+	}
+	if psl.String() != "dummy" {
+		t.Errorf("String is %q", psl.String())
+	}
+}
+
+// The list of the example is the field List of the dummy value, which is nil: no
+// list at all, and a domain attribute that the host matches is taken.
+func TestNilList(t *testing.T) {
+	jar := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	defer jar.Free()
+	from, _ := url.Parse("http://www.example.com/", context.temp)
+	jar.SetCookies(from, []*http.Cookie{{Name: "b", Value: "2", Domain: "example.com"}})
+	to, _ := url.Parse("http://other.example.com/", context.temp)
+	list := jar.Cookies(to)
+	defer free(list)
+	if len(list) != 1 || list[0].Name != "b" {
+		t.Errorf("%d cookies", len(list))
+	}
+}
+
+// A cookieHandler answers with the cookies that the request has ("echo"), sets two
+// ("set") and clears one ("clear"). The server keeps the handler, so it is no
+// value of a function that is gone when the function returns.
+type cookieHandler struct{ _ byte }
+
+var theCookieHandler cookieHandler
+
+func (*cookieHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/set":
+		http.SetCookie(w, &http.Cookie{Name: "sid", Value: "abc", Path: "/"})
+		http.SetCookie(w, &http.Cookie{Name: "tok", Value: "secret", Path: "/", Secure: true})
+		http.Redirect(w, r, "/echo", http.StatusFound)
+	case "/clear":
+		http.SetCookie(w, &http.Cookie{Name: "sid", Path: "/", MaxAge: -1})
+	default:
+		_, _ = io.WriteString(w, r.Header.Get("Cookie"))
+	}
+}
+
+func cookieServer() *httptest.Server {
+	return httptest.NewServer(&theCookieHandler)
+}
+
+// get returns the body of a request.
+func get(t *testing.T, c *http.Client, base, path string) string {
+	res, err := c.Get(strings.Concat(context.temp, base, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	b, err := io.ReadAll(res.Body, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.FromBytes(b, context.temp)
+}
+
+// A Client with a Jar keeps the cookies of a response that redirects, and sends
+// them to the place that it goes to and to every request after. A Secure
+// cookie goes to a loopback address over http, as it does for localhost.
+func TestClientWithJar(t *testing.T) {
+	ts := cookieServer()
+	defer ts.Free()
+	jar := cookiejar.New(nil)
+	defer jar.Free()
+	client := &http.Client{Jar: jar}
+
+	if got := get(t, client, ts.URL, "/echo"); got != "" {
+		t.Errorf("before: %q", got)
+	}
+	if got := get(t, client, ts.URL, "/set"); got != "sid=abc; tok=secret" {
+		t.Errorf("after the redirect: %q", got)
+	}
+	if got := get(t, client, ts.URL, "/echo"); got != "sid=abc; tok=secret" {
+		t.Errorf("later: %q", got)
+	}
+	if got := get(t, ts.Client(), ts.URL, "/echo"); got != "" {
+		t.Errorf("a client without the jar: %q", got)
+	}
+	_ = get(t, client, ts.URL, "/clear")
+	if got := get(t, client, ts.URL, "/echo"); got != "tok=secret" {
+		t.Errorf("after the cookie was cleared: %q", got)
+	}
+	u, _ := url.Parse(ts.URL, context.temp)
+	list := jar.Cookies(u)
+	defer free(list)
+	if len(list) != 1 || list[0].Name != "tok" {
+		t.Errorf("the jar has %d cookies", len(list))
+	}
+}

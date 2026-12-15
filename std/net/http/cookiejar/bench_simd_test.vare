@@ -1,0 +1,96 @@
+// The pairs of benchmarks of the functions with vectors and of Go's loops
+// (scripts/bench-simd.sh, docs/SIMD.md): Benchmark<F> and Benchmark<F>Generic
+// have the same cases. The file is not Go's.
+
+package cookiejar
+
+import (
+	"net/http/internal/ascii"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+var sink int
+
+var benchSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+// benchHost is a name of n bytes, labels of 8 letters.
+func benchHost(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = "abcdefgh."[i%9]
+	}
+	return viewOf(b)
+}
+
+// benchDigits is an address-like text of n bytes: digits and dots.
+func benchDigits(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = "0123456789."[i%11]
+	}
+	return viewOf(b)
+}
+
+func benchBool(b *testing.B, make func(n int) string, f func(s string) bool) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			s := make(size.n)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			n := 0
+			for range b.N {
+				if f(s) {
+					n++
+				}
+			}
+			unsafe.Store(&sink, n)
+		})
+	}
+}
+
+func BenchmarkIsASCII(b *testing.B)        { benchBool(b, benchHost, isASCII) }
+func BenchmarkIsASCIIGeneric(b *testing.B) { benchBool(b, benchHost, ascii.Is) }
+
+func BenchmarkDigitsAndDots(b *testing.B)        { benchBool(b, benchDigits, digitsAndDots) }
+func BenchmarkDigitsAndDotsGeneric(b *testing.B) { benchBool(b, benchDigits, digitsAndDotsGeneric) }
+
+// A label of n bytes that is ASCII but for the last rune.
+func benchLabel(n int) string {
+	return strings.Concat(context.temp, benchHost(n - 2)[:n-2], "ü")
+}
+
+func benchEncode(b *testing.B, f func(prefix, s string) string) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			s := benchLabel(size.n)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			n := 0
+			for range b.N {
+				n += len(f("xn--", s))
+			}
+			unsafe.Store(&sink, n)
+		})
+	}
+}
+
+func BenchmarkEncode(b *testing.B) {
+	benchEncode(b, func(prefix, s string) string {
+		out, _ := encode(prefix, s)
+		strings.Free(out)
+		return out
+	})
+}
+
+func BenchmarkEncodeGeneric(b *testing.B) {
+	benchEncode(b, func(prefix, s string) string {
+		out, _ := encodeGeneric(prefix, s)
+		strings.Free(out)
+		return out
+	})
+}

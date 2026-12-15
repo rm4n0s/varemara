@@ -232,7 +232,8 @@ Go has no assembly for this package. These functions look at every byte:
 | `ClientConn`, `Transport.NewClientConn` | a connection outside of the pool, for programs with a pool of their own for HTTP/2. A `Transport` with `MaxConnsPerHost` 1 is one for HTTP/1 |
 | the fields `TLSNextProto`, `ForceAttemptHTTP2`, `HTTP2`, `Protocols` of `Transport` | HTTP/2 |
 | proxies with the scheme `socks5` | the plan has plain proxies and `CONNECT`; `RoundTrip` fails with `UnsupportedProxy` |
-| `net/http/cookiejar`, `net/http/httptrace` | the interface `CookieJar` is here; the traces hang on a `context.Context` |
+| `net/http/httptrace` | the traces hang on a `context.Context` |
+| `net/http/cookiejar` | a package of its own (step 41.7); the interface `CookieJar` is here |
 
 ### Errors and their tags
 

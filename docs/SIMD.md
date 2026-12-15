@@ -1919,6 +1919,36 @@ ns for one call (`FDCT` and `IDCT`: ten blocks, Go's benchmarks `BenchmarkFDCT` 
 - `pack16` with `Lookup` (a table of indexes for each channel and quarter, `Lookup` for each, then `|`) in place of the widening: `RGBRow` and `CMYKRow` at 64 pixels 0.115 times as fast with gcc (829 ns against 95.5 for Go's loop), 0.13 with clang, 0.5 natively (1316 against 653), and 0.1 to 0.5 at the larger sizes; deleted, the widening version is in the tree.
 - `idct` and `fdct` with `I32x8` (the two halves of a pass at once): slower than Go's loop with gcc; deleted, the version of four numbers is in the tree.
 
+## `net/http/cookiejar` (step 41.7)
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 5 runs of 200ms each. The load average was 11.12 12.82 12.23 at the start and 12.52 13.83 13.22 at the end.
+
+Three versions, each against the ported code (`BenchmarkX` and `BenchmarkXGeneric`, the least of 5 runs of 200ms; the sizes are the bytes of a host name or of a label). `IsASCII` is `isASCII` against Go's `ascii.Is` (the check of `toASCII`, from 64 bytes: `bytealg.IndexNonASCII`), `DigitsAndDots` is the check of `isIP` and `secureMatch` (from 16 bytes, 16 bytes at a time) against its loop, and `Encode` is `encode` (from 64 bytes, `encodeRuns`: the runs of ASCII passed at once) against Go's body, a label that is ASCII but for its last rune. A real host is under 64 bytes, so the rows from 1024 bytes are what a very long name costs.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `net/http/cookiejar.IsASCII` | 8 | 6.636 | 8.208 | 0.81 | 6.521 | 7.881 | 0.83 | 28.99 | 30.19 | 0.96 |
+| `net/http/cookiejar.IsASCII` | 64 | 36.85 | 20.23 | 1.82 | 41.02 | 21.57 | 1.90 | 179.0 | 53.26 | 3.36 |
+| `net/http/cookiejar.IsASCII` | 1024 | 442.2 | 53.80 | 8.22 | 679.7 | 64.74 | 10.50 | 2370 | 222.1 | 10.67 |
+| `net/http/cookiejar.IsASCII` | 65536 | 26732 | 2602 | 10.27 | 42410 | 2989 | 14.19 | 168011 | 11712 | 14.35 |
+| `net/http/cookiejar.DigitsAndDots` | 8 | 6.904 | 7.987 | 0.86 | 9.630 | 10.23 | 0.94 | 57.52 | 56.08 | 1.03 |
+| `net/http/cookiejar.DigitsAndDots` | 64 | 66.24 | 11.76 | 5.63 | 63.95 | 9.733 | 6.57 | 379.1 | 61.38 | 6.18 |
+| `net/http/cookiejar.DigitsAndDots` | 1024 | 942.3 | 97.49 | 9.67 | 1057 | 113.7 | 9.30 | 5831 | 364.4 | 16.00 |
+| `net/http/cookiejar.DigitsAndDots` | 65536 | 53801 | 5690 | 9.46 | 66285 | 5599 | 11.84 | 373153 | 20290 | 18.39 |
+| `net/http/cookiejar.Encode` | 8 | 86.41 | 82.33 | 1.05 | 78.02 | 76.93 | 1.01 | 521.3 | 538.5 | 0.97 |
+| `net/http/cookiejar.Encode` | 64 | 276.2 | 155.1 | 1.78 | 339.4 | 175.5 | 1.93 | 1490 | 709.5 | 2.10 |
+| `net/http/cookiejar.Encode` | 1024 | 3832 | 373.7 | 10.25 | 4652 | 412.5 | 11.28 | 18160 | 1372 | 13.24 |
+| `net/http/cookiejar.Encode` | 65536 | 241857 | 11111 | 21.77 | 287928 | 12216 | 23.57 | 1172436 | 87066 | 13.47 |
+
+### Where a row of step 41.7 is not 1.5 times as fast
+
+- The rows of 8 bytes, where no version is called: `IsASCII` 0.81 and 0.83 through gcc and clang, 0.96 natively, `DigitsAndDots` 0.86 and 0.94 through gcc and clang, `Encode` 0.97 to 1.05. The code that runs is Go's loop in both; the difference is the comparison of the length that comes before it (1.3 ns of 6.6 for gcc), measured at a load average of 11 to 13. Both functions were written with the loop in their own body, and the long path as a call, since a call of a function that holds the loop was 1.2 times slower at 8 bytes natively. `Encode` at 64 bytes is 1.78 (gcc), 1.93 (clang) and 2.10 (native); `IsASCII` at 64 bytes 1.82, 1.90 and 3.36.
+- Nothing is deleted: every version is at least 1.5 times as fast from 64 bytes with all three backends, and `DigitsAndDots` from 64 bytes is 5.6 to 6.6.
+
+### Step 41.7: without a version
+
+`canonicalHost` (its loops are `ascii.ToLower`'s, which `net/http/internal/ascii` answers for), `hasPort`, `jarKey`, `defaultPath` and `isLocalhost` (single-byte counts and searches that `strings` has versions of), `hasDotSuffix`, `entry.domainMatch` and `entry.pathMatch` (a comparison of the end or the start of two strings), `entry.id`, `Jar.own`, `textBlock.own` and `newCookieList` (copies of a few dozen bytes) and the loops of `Jar.cookies` and `Jar.setCookies` over the entries of one key (a few string comparisons for each entry, then a sort that `slices` has).
+
 ## Every function of the PORT.md files
 
 The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose work is a loop over bytes or numbers. Each of them is answered here: it has a version, whose numbers are a row of the tables; or it is one call of something that has one; or it has none, for the reason given. `go test ./docs` fails for a function that is missing here.
@@ -2262,6 +2292,11 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `net/http`
 
 - `stringContainsCTLByte` and `hexEscapeNonASCII`: versions from 64 bytes on (step 25.10, the tables). `newlineToSpace` looks with `strings.IndexByte`. `validCookieValueByte` and `validCookiePathByte` are functions that `sanitizeOrWarn` is given and calls for every byte.
+
+### `net/http/cookiejar`
+
+- `encode`: a version from 64 bytes on (`encodeRuns`, step 41.7, the table). `toASCII`: `isASCII` from 64 bytes on. `isIP`, `mayBeIP`, `secureMatch`: `digitsAndDots`, from 16 bytes on.
+- `canonicalHost`, `hasPort`, `jarKey`, `defaultPath`, `isLocalhost`, `hasDotSuffix`, `entry.domainMatch`, `entry.pathMatch`, `entry.id`, `Jar.own`, `textBlock.own`, `newCookieList`, `Jar.cookies`, `Jar.setCookies`: none, each is a call of something that has a version (`strings`, `bytealg`, `copy`) or a few comparisons of strings (see "Step 41.7: without a version").
 
 ### `net/http/internal`
 

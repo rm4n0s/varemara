@@ -1,0 +1,204 @@
+// The loops of this package over the bytes of a host name, with vectors (SPEC
+// §17.4). Go has no assembly for this package. The file is not Go's.
+//
+// A host name is a few dozen bytes, so each version begins at the length that
+// docs/SIMD.md names for it, and below it the loop of the port runs.
+
+package cookiejar
+
+import (
+	"internal/bytealg"
+	"mem"
+	"simd"
+	"unicode"
+	"unicode/utf8"
+)
+
+// isASCII is ascii.Is(s), which toASCII calls in Go.
+func isASCII(s string) bool {
+	if simd.Enabled() && len(s) >= asciiFrom {
+		return isASCIIRuns(s)
+	}
+	// ascii.Is, here and not called: a frame costs more than the loop of a
+	// short name.
+	for i := 0; i < len(s); i++ {
+		if s[i] > unicode.MaxASCII {
+			return false
+		}
+	}
+	return true
+}
+
+// asciiFrom is the length from which isASCII asks bytealg for the first byte of
+// 0x80 or more.
+const asciiFrom = 64
+
+// isASCIIRuns is isASCII for a text of asciiFrom bytes or more.
+func isASCIIRuns(s string) bool {
+	return bytealg.IndexNonASCII(bytesOf(s)) == len(s)
+}
+
+// digitsAndDots reports whether s is made of digits and dots, and not empty: the
+// text of an IPv4 address that has no colon and no zone is, and no other text
+// that net.ParseIP takes. Go has no such function.
+func digitsAndDots(s string) bool {
+	if simd.Enabled() && len(s) >= digitsFrom {
+		return digitsAndDots16(s)
+	}
+	// digitsAndDotsGeneric, here and not called, as isASCII has its loop.
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c != '.' && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// digitsFrom is the length from which digitsAndDots takes 16 bytes at a time.
+const digitsFrom = 16
+
+// digitsAndDotsGeneric is digitsAndDots with a loop over the bytes.
+func digitsAndDotsGeneric(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c != '.' && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// digitsAndDots16 is digitsAndDots for 16 bytes or more. The last load is of
+// the last 16 bytes, which may meet bytes again that were looked at.
+func digitsAndDots16(text string) bool {
+	s := bytesOf(text)
+	zero, ten, dot := simd.SplatU8x16('0'), simd.SplatU8x16(10), simd.SplatU8x16('.')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if !(x - zero).Lt(ten).Or(x.Eq(dot)).All() {
+			return false
+		}
+	}
+	if i < len(s) {
+		x := simd.LoadU8x16(s[len(s)-16:])
+		if !(x - zero).Lt(ten).Or(x.Eq(dot)).All() {
+			return false
+		}
+	}
+	return true
+}
+
+// encodeFrom is the length of a label from which encode looks for the runs of
+// ASCII at once.
+const encodeFrom = 64
+
+// asciiRun returns how many bytes at the start of s are ASCII.
+func asciiRun(s string) int {
+	return bytealg.IndexNonASCII(bytesOf(s))
+}
+
+// encodeRuns is encode for a label of encodeFrom bytes or more: the same
+// algorithm, but the runs of ASCII are passed at once where encode goes over the
+// runes. In the first loop a run is copied to the output; in the second no
+// ASCII rune is the smallest one that is n or more (n is at least 128); in the
+// third every one of them is below n and adds 1 to delta. ok is false where
+// encode fails with InvalidLabel, and the output is given back.
+//
+// Allocates: the output is one block of a, as encode's.
+func encodeRuns(prefix, s string, a mem.Allocator) (output [dynamic]byte, ok bool) {
+	output = make([dynamic]byte, 0, len(prefix)+1+2*len(s), a)
+	output = append(output, bytesOf(prefix)...)
+	delta, n, bias := int32(0), initialN, initialBias
+	b, remaining := int32(0), int32(0)
+	for i := 0; i < len(s); {
+		if s[i] < utf8.RuneSelf {
+			k := asciiRun(s[i:])
+			output = append(output, bytesOf(s[i:i+k])...)
+			b += int32(k)
+			i += k
+		} else {
+			_, w := utf8.DecodeRuneInString(s[i:])
+			remaining++
+			i += w
+		}
+	}
+	h := b
+	if b > 0 {
+		output = append(output, '-')
+	}
+	for remaining != 0 {
+		m := int32(0x7fffffff)
+		for i := 0; i < len(s); {
+			if s[i] < utf8.RuneSelf {
+				i += asciiRun(s[i:])
+				continue
+			}
+			r, w := utf8.DecodeRuneInString(s[i:])
+			if m > r && r >= n {
+				m = r
+			}
+			i += w
+		}
+		delta += (m - n) * (h + 1)
+		if delta < 0 {
+			free(output)
+			return output, false
+		}
+		n = m
+		for i := 0; i < len(s); {
+			if s[i] < utf8.RuneSelf {
+				k := asciiRun(s[i:])
+				// Each of the k runes is below n and adds 1 to delta, which
+				// must not go below 0 on the way.
+				if int64(delta)+int64(k) > 0x7fffffff {
+					free(output)
+					return output, false
+				}
+				delta += int32(k)
+				i += k
+				continue
+			}
+			r, w := utf8.DecodeRuneInString(s[i:])
+			i += w
+			if r < n {
+				delta++
+				if delta < 0 {
+					free(output)
+					return output, false
+				}
+				continue
+			}
+			if r > n {
+				continue
+			}
+			q := delta
+			for k := base; ; k += base {
+				t := k - bias
+				if t < tmin {
+					t = tmin
+				} else if t > tmax {
+					t = tmax
+				}
+				if q < t {
+					break
+				}
+				output = append(output, encodeDigit(t+(q-t)%(base-t)))
+				q = (q - t) / (base - t)
+			}
+			output = append(output, encodeDigit(q))
+			bias = adapt(delta, h+1, h == b)
+			delta = 0
+			h++
+			remaining--
+		}
+		delta++
+		n++
+	}
+	return output, true
+}

@@ -4736,3 +4736,35 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 **What I could not do.** (1) The layer for Android (`signal_libc_android.vare`, step 35.3: bionic's `struct sigaction` has the flags first and a mask of 8 bytes) and for arm64 (step 36.9: the function that the handler returns to, `vr_sigreturn` for the native backend, which has no arm64 file yet): the files are the ones of `linux/amd64` and of every Linux that has glibc's or musl's `struct sigaction` of 152 bytes (checked here on glibc). (2) The safety profile (step 31.8): the thread that the first `Notify` starts and the recursion of nothing: the package is listed there, as the step says, and breaks the rules about threads and the heap; no check was run. (3) The tests for `-target` other than `linux/amd64`. (4) The cgo test, the tests of Plan 9 and of Windows, `TestSignalTrace`, `TestAllThreadsSyscallSignals`: left out with their reasons in `PORT.md`. (5) The `Ignored` function of Go answers for SIGHUP and SIGINT that the program started ignoring, as here, and for no other signal; a program started with SIGPIPE ignored (a shell that does that) has `Ignored(os.SIGPIPE)` false, as in Go.
 
 **If you choose otherwise.** A second layer file for each of those is the step that the owner names.
+
+## 435. `net/http/cookiejar`: `SetCookies` has no allocator, so the jar has one (2026-12-15, step 41.7)
+
+**The question.** The step asks that `Cookies` and `SetCookies` follow the allocator-last rule. The interface `http.CookieJar` of this library (step 22) has `SetCookies(u *url.URL, cookies []*Cookie)` without an allocator, and a method with an extra default parameter does not satisfy it. Yet `SetCookies` makes memory: the entries that the jar keeps, which must live until the jar is freed and which no single call owns.
+
+**What I chose.** `New(o *Options, a mem.Allocator = context.allocator) *Jar`: the jar and every entry are blocks of `a`, `SetCookies` uses it (never the allocator of the thread that calls: a `Client` calls from the thread of a request), and `Jar.Free` gives all back. `Cookies(u, a)` has the allocator last as the interface says and returns one block of `a`. `SetCookies` says "Allocates" and where. `std/net/http/cookiejar/PORT.md`, "Changed" and "Memory". `TestJarOwnsItsEntries` asks a counting allocator for the thread, which is not called.
+
+**If you choose otherwise.** `CookieJar.SetCookies(u, cookies, a mem.Allocator = context.allocator)` in `std/net/http/jar.vare` and `client.vare`: then each call names where the entries come from, and a jar that frees them needs the allocator of every call (so it would have to remember each one). I think that is worse for a jar that many threads share.
+
+## 436. `net/http/cookiejar`: the map of maps is a map of buckets (2026-12-15, step 41.7)
+
+**The question.** Go's `entries` is a `map[string]map[string]entry`, keyed by the eTLD+1. A map here does not own its keys, and `delete` zeroes the key in the map, so the jar cannot find the text of an outer key to free it when the last entry of that key goes (it would have to range over the whole map).
+
+**What I chose.** `map[string]bucket`, with `type bucket struct { key string; subs map[string]entry }`: the bucket holds the owned text of the key and the inner map, and the key of the outer map is that text. The tests of Go that look into the jar read `b.subs` where Go's read the inner map (`PORT.md`). The inner map's keys (the ids `domain;path;name`) are parts of the block of their entry, and an entry that is replaced is deleted and added again, since the map keeps the old key of a key that stays.
+
+**If you choose otherwise.** Keep Go's nested type and an own table from key text to block next to it (a second map and a second lookup for every call), or let the outer keys be an arena that is freed with the jar (memory that grows with the number of hosts ever seen).
+
+## 437. `net/http/cookiejar`: `isIP` does not hand a name to `net.ParseIP` (2026-12-15, step 41.7)
+
+**The question.** `net.ParseIP` and `netip.ParseAddr` make an error for every text that is no address, and an error is memory of the allocator of the thread. The jar calls `isIP` for every host of every `Cookies` and `SetCookies`, and a host name is almost never an address: each call would take and give back a block from the allocator of the thread, which the choice of 435 says the jar does not use.
+
+**What I chose.** `isIP` and the `secureMatch` of an entry ask first (`digitsAndDots`, `mayBeIP`; neither is in Go) whether the text can be an address: it has a colon, or it is digits and dots. The answers are Go's, since `net.ParseIP` takes no other text. `TestIsIP` and the tests of `secureMatch` through `TestBasics` (loopback and `localhost`) hold.
+
+**If you choose otherwise.** Let `net.ParseIP` and `netip.ParseAddr` have a form that does not make an error (a bool result, as `netip.Addr.IsValid`), which is a change of `net` and `netip` for all callers; the shortcut then goes.
+
+## 438. `net/http/cookiejar`: no `golang.org/x/net/publicsuffix` (2026-12-15, step 41.7)
+
+**The question.** Go's example says that every user of the jar should import `golang.org/x/net/publicsuffix`. That package is generated data (the list of Mozilla, about 130 KB compressed in a table) and is not part of Go's tree, so the step does not port it, and `std/README.md` has no row for it.
+
+**What I chose.** Nothing: the interface `PublicSuffixList` is there, the tests use Go's own `testPSL` and `dummypsl`, the guides say that a nil list is not secure and show a list of two rules. As in Go's `dummy_publicsuffix_test.go`, the `List` of the dummy is a nil interface, so Go's example runs without a list.
+
+**If you choose otherwise.** A step that ports `golang.org/x/net/publicsuffix` (its `list.go` and generated `table.go`, BSD 3-Clause, `third_party`), and a row for it in tier 4.

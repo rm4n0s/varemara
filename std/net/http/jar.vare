@@ -16,8 +16,7 @@ import (
 // Implementations of CookieJar must be safe for concurrent use by multiple
 // threads.
 //
-// Go's package net/http/cookiejar, which provides an implementation, is not
-// ported.
+// The package net/http/cookiejar provides an implementation.
 type CookieJar interface {
 	// SetCookies handles the receipt of the cookies in a reply for the
 	// given URL.  It may or may not choose to save the cookies, depending

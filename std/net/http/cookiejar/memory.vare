@@ -1,0 +1,102 @@
+// The memory of the package. Go has none of this file: the collector frees what
+// the jar drops and what Cookies returns.
+
+package cookiejar
+
+import (
+	"mem"
+	"net/http"
+	"unsafe"
+)
+
+// A scratch is the memory that a function needs while it runs: some bytes on its
+// stack, and the allocator of the call for what does not fit.
+type scratch struct {
+	array [1024]byte
+	alloc mem.StackFallback
+}
+
+func (s *scratch) allocator(fallback mem.Allocator) mem.Allocator {
+	s.alloc = mem.NewStackFallback(s.array[:], fallback)
+	return s.alloc.Allocator()
+}
+
+// A sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// text returns the bytes of b as a string, which is the block of b from now on.
+func text(b [dynamic]byte) string {
+	if len(b) == 0 {
+		free(b)
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// view returns b as a string, without a copy.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// bytesOf returns the bytes of s, without a copy. They are only read.
+func bytesOf(s string) []byte {
+	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// A textBlock is a block of bytes that texts are copied into one after the
+// other: the texts of an entry of the jar, or the names and the values of the
+// cookies that Cookies returns.
+type textBlock struct {
+	rest []byte // the part that is not used yet
+}
+
+// own returns a copy of s in the block.
+func (t *textBlock) own(s string) string {
+	b := t.rest[:len(s)]
+	copy(b, bytesOf(s))
+	t.rest = t.rest[len(s):]
+	return view(b)
+}
+
+// A cookieList is one block of memory, as the lists of cookies that net/http
+// returns are: the list, the cookies, and the texts.
+type cookieList struct {
+	list    []*http.Cookie
+	cookies []http.Cookie
+	text    textBlock
+}
+
+// newCookieList returns a block of a for n cookies, at least one, with room for
+// the given number of bytes of text. free(l.list, a) gives it back.
+func newCookieList(n, bytes int, a mem.Allocator) cookieList {
+	var (
+		l  cookieList
+		c  http.Cookie
+		pc *http.Cookie
+	)
+	size := uintptr(n)*(unsafe.Sizeof(pc)+unsafe.Sizeof(c)) + uintptr(bytes)
+	p := a.Alloc(size, unsafe.Alignof(c))
+	if p == nil {
+		panic("out of memory")
+	}
+	h := sliceHeader{p, n, n}
+	l.list = *(*[]*http.Cookie)(unsafe.Pointer(&h))
+	p = unsafe.Add(p, uintptr(n)*unsafe.Sizeof(pc))
+	h = sliceHeader{p, n, n}
+	l.cookies = *(*[]http.Cookie)(unsafe.Pointer(&h))
+	p = unsafe.Add(p, uintptr(n)*unsafe.Sizeof(c))
+	h = sliceHeader{p, bytes, bytes}
+	l.text.rest = *(*[]byte)(unsafe.Pointer(&h))
+	for i := range l.list {
+		l.list[i] = &l.cookies[i]
+	}
+	return l
+}
