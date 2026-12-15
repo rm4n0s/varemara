@@ -1,0 +1,170 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+)
+
+const w, h = 53, 31
+
+func gen(kind string) image.Image {
+	r := image.Rect(0, 0, w, h)
+	switch kind {
+	case "rgba":
+		m := image.NewRGBA(r)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				m.SetRGBA(x, y, color.RGBA{uint8(x * 4), uint8(y * 8), uint8(x ^ y*3), 255})
+			}
+		}
+		return m
+	case "rgbaalpha":
+		m := image.NewRGBA(r)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				a := uint8((x*5 + y*3) % 256)
+				m.SetRGBA(x, y, color.RGBA{uint8(int(a) * (x % 7) / 6), uint8(int(a) * (y % 5) / 4), uint8(int(a) * ((x + y) % 3) / 2), a})
+			}
+		}
+		return m
+	case "nrgba":
+		m := image.NewNRGBA(r)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				m.SetNRGBA(x, y, color.NRGBA{uint8(x * 5), uint8(y * 7), uint8(x + y), uint8(255 - (x*3+y)%200)})
+			}
+		}
+		return m
+	case "nrgbaopaque":
+		m := image.NewNRGBA(r)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				m.SetNRGBA(x, y, color.NRGBA{uint8(x * 5), uint8(y * 7), uint8(x * y), 255})
+			}
+		}
+		return m
+	case "gray":
+		m := image.NewGray(r)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				m.SetGray(x, y, color.Gray{uint8(x*3 + y*5)})
+			}
+		}
+		return m
+	case "gray16":
+		m := image.NewGray16(r)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				m.SetGray16(x, y, color.Gray16{uint16(x*1237 + y*911)})
+			}
+		}
+		return m
+	case "rgba64":
+		m := image.NewRGBA64(r)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				m.SetRGBA64(x, y, color.RGBA64{uint16(x * 1237), uint16(y * 2011), uint16(x*y*13 + 7), 0xffff})
+			}
+		}
+		return m
+	case "nrgba64":
+		m := image.NewNRGBA64(r)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				m.SetNRGBA64(x, y, color.NRGBA64{uint16(x * 1237), uint16(y * 2011), uint16(x*y*13 + 7), uint16(0xffff - (x*997+y*31)%0xf000)})
+			}
+		}
+		return m
+	case "alpha":
+		m := image.NewAlpha(r)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				m.SetAlpha(x, y, color.Alpha{uint8(x*4 + y)})
+			}
+		}
+		return m
+	case "pal2", "pal4", "pal16", "pal256":
+		n := map[string]int{"pal2": 2, "pal4": 4, "pal16": 16, "pal256": 256}[kind]
+		p := make(color.Palette, n)
+		for i := range p {
+			p[i] = color.NRGBA{uint8(i * 255 / max(n-1, 1)), uint8(255 - i), uint8(i * 7), uint8(255 - i%3*40)}
+		}
+		m := image.NewPaletted(r, p)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				m.SetColorIndex(x, y, uint8((x*3+y*5)%n))
+			}
+		}
+		return m
+	case "sub":
+		m := gen("rgba").(*image.RGBA)
+		return m.SubImage(image.Rect(7, 5, 40, 26))
+	}
+	panic(kind)
+}
+
+var kinds = []string{"rgba", "rgbaalpha", "nrgba", "nrgbaopaque", "gray", "gray16", "rgba64", "nrgba64", "alpha", "pal2", "pal4", "pal16", "pal256", "sub"}
+var levels = []png.CompressionLevel{png.DefaultCompression, png.NoCompression, png.BestSpeed, png.BestCompression}
+
+func main() {
+	fmt.Println("// kind, level, size, crc32 of what Go 1.27.3 writes")
+	for _, k := range kinds {
+		for _, l := range levels {
+			var b bytes.Buffer
+			e := png.Encoder{CompressionLevel: l}
+			if err := e.Encode(&b, gen(k)); err != nil {
+				panic(err)
+			}
+			fmt.Printf("\t{%q, %d, %d, 0x%08x},\n", k, int(l), b.Len(), crc32.ChecksumIEEE(b.Bytes()))
+			if l == png.DefaultCompression {
+				os.MkdirAll("out", 0o755)
+				os.WriteFile("out/"+k+".png", b.Bytes(), 0o644)
+				d, err := png.Decode(bytes.NewReader(b.Bytes()))
+				if err != nil {
+					panic(err)
+				}
+				fmt.Fprintf(os.Stderr, "\t{%q, \"%T\", %d, 0x%08x, 0x%08x},\n", k, d, d.Bounds().Dx()*1000+d.Bounds().Dy(), crc32.ChecksumIEEE(pix(d)), palcrc(d))
+			}
+		}
+	}
+}
+
+func pix(m image.Image) []byte {
+	switch m := m.(type) {
+	case *image.RGBA:
+		return m.Pix
+	case *image.NRGBA:
+		return m.Pix
+	case *image.RGBA64:
+		return m.Pix
+	case *image.NRGBA64:
+		return m.Pix
+	case *image.Gray:
+		return m.Pix
+	case *image.Gray16:
+		return m.Pix
+	case *image.Alpha:
+		return m.Pix
+	case *image.Paletted:
+		return m.Pix
+	}
+	panic("type")
+}
+
+func palcrc(m image.Image) uint32 {
+	p, ok := m.(*image.Paletted)
+	if !ok {
+		return 0
+	}
+	var b []byte
+	for _, c := range p.Palette {
+		r, g, bb, a := c.RGBA()
+		b = append(b, byte(r>>8), byte(g>>8), byte(bb>>8), byte(a>>8))
+	}
+	return crc32.ChecksumIEEE(b)
+}

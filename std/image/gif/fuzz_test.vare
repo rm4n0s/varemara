@@ -1,0 +1,104 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/image/gif/fuzz_test.go.
+
+package gif
+
+import (
+	"bytes"
+	"image"
+	"os"
+	"strings"
+	"testing"
+)
+
+// FuzzDecode is Go's fuzz test, run over its seed corpus: `testing` has no
+// fuzzing (QUESTIONS 407). The seeds are the files of ../testdata that end in
+// .gif, and the body is Go's, for the numbers of colors where the code
+// changes (every power of 2, the numbers on both sides of it, and 256): the
+// Floyd-Steinberg drawing of 150x103 pixels for each of the 256 numbers takes
+// about a minute natively, and the same 256 numbers of the small images of
+// testdata/ are run by TestFuzzDecodeEveryNumberOfColors.
+func TestFuzzDecodeSeeds(t *testing.T) {
+	testdata, err := os.ReadDir("../testdata")
+	if err != nil {
+		t.Fatalf("failed to read testdata directory: %s", err.Route())
+	}
+	defer free(testdata)
+	n := 0
+	for _, de := range testdata {
+		if de.IsDir() || !strings.HasSuffix(de.Name(), ".gif") {
+			continue
+		}
+		b, err := os.ReadFile(strings.Concat(context.temp, "../testdata/", de.Name()))
+		if err != nil {
+			t.Fatalf("failed to read testdata: %s", err.Route())
+		}
+		defer free(b)
+		n++
+		fuzzDecode(t, b, boundaries)
+	}
+	if n == 0 {
+		t.Error("no seed")
+	}
+}
+
+// boundaries are the numbers of colors where the size of the palette, and so
+// the code size of the LZW data and the size of the color table, change.
+var boundaries = []int{1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 200, 255, 256}
+
+// TestFuzzDecodeEveryNumberOfColors runs the body of Go's FuzzDecode with all
+// 256 numbers of colors for the small files that Go wrote (testdata/go-*.gif).
+func TestFuzzDecodeEveryNumberOfColors(t *testing.T) {
+	all := make([]int, 256, context.temp)
+	for i := range all {
+		all[i] = i + 1
+	}
+	for _, name := range []string{"go-alpha.gif", "go-transparent.gif", "go-png-1.gif", "go-gradient.gif"} {
+		b, err := os.ReadFile(strings.Concat(context.temp, "testdata/", name))
+		if err != nil {
+			t.Fatalf("failed to read testdata: %s", err.Route())
+		}
+		defer free(b)
+		fuzzDecode(t, b, all)
+	}
+}
+
+// fuzzDecode is the function that Go's FuzzDecode gives to f.Fuzz.
+func fuzzDecode(t *testing.T, b []byte, qs []int) {
+	r := bytes.NewReader(b)
+	cfg, _, err := image.DecodeConfig(&r)
+	if err != nil {
+		return
+	}
+	image.FreeConfig(cfg)
+	if cfg.Width*cfg.Height > 1e6 {
+		return
+	}
+	r = bytes.NewReader(b)
+	img, typ, err := image.Decode(&r)
+	if err != nil || typ != "gif" {
+		return
+	}
+	defer img.(*image.Paletted).Free()
+	for _, q := range qs {
+		var w bytes.Buffer
+		err := Encode(&w, img, &Options{NumColors: q})
+		if err != nil {
+			t.Fatalf("failed to encode valid image: %s", err.Route())
+		}
+		img1, err := Decode(&w)
+		if err != nil {
+			t.Fatalf("failed to decode roundtripped image: %s", err.Route())
+		}
+		got := img1.Bounds()
+		want := img.Bounds()
+		if !got.Eq(want) {
+			t.Fatalf("roundtripped image bounds have changed, got: %v, want: %v", got, want)
+		}
+		img1.(*image.Paletted).Free()
+		w.Free()
+	}
+}

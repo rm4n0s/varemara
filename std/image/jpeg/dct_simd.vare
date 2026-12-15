@@ -1,0 +1,380 @@
+// The two transforms of dct.vare with vectors (SPEC §17.4). Go has no assembly
+// for this package; the method is the one of the plain code, run on eight
+// independent transforms at once: the passes of a 2-D transform are 1-D
+// transforms of the eight rows (or columns) of a block, and the same 1-D
+// transform of eight rows is one vector operation on eight lanes, where lane r
+// holds row r. The pass over the columns of a block takes its elements as the
+// rows are stored (the vector k is the row k); the pass over the rows needs the
+// block transposed, and its result transposed back, which is done with
+// permutations of the lanes and selections (transpose8). Every operation is the
+// operation of dct.vare on 32 bits, so the numbers are the same, bit for bit:
+// the product of a vector and a constant wraps around as the product of two
+// int32 does.
+//
+// The plain code is fdctGeneric and idctGeneric in dct.vare, which the tests
+// and the benchmarks compare these with.
+
+package jpeg
+
+import "simd"
+
+// k is a constant of the transforms in every lane.
+func k(x int32) simd.I32x4 { return simd.SplatI32x4(x) }
+
+// The constants of idctRows, idctCols, fdctCols and fdctRows: c(x, bits) of
+// dct.vare, in every lane. A rotation by the angle with the cosine kcos and the
+// sine ksin is done by dctBox with the three numbers kcos, ksin-kcos and
+// kcos+ksin (the last two are named d and s below); for a negative sine, the
+// IDCT's, they are kcos, -ksin-kcos and kcos-ksin.
+var (
+	// idctRows
+	irCos6 = k(c(sqrt2inv_cos6, 18))
+	irD6   = k(-c(sqrt2inv_sin6, 18) - c(sqrt2inv_cos6, 18))
+	irS6   = k(c(sqrt2inv_cos6, 18) - c(sqrt2inv_sin6, 18))
+	irSq   = k(c(sqrt2inv, 8))
+	irCos3 = k(c(cos3, 12))
+	irD3   = k(-c(sin3, 12) - c(cos3, 12))
+	irS3   = k(c(cos3, 12) - c(sin3, 12))
+	irCos1 = k(c(cos1, 12))
+	irD1   = k(-c(sin1, 12) - c(cos1, 12))
+	irS1   = k(c(cos1, 12) - c(sin1, 12))
+	// idctCols
+	icCos6 = k(c(sqrt2inv_cos6, 12))
+	icD6   = k(-c(sqrt2inv_sin6, 12) - c(sqrt2inv_cos6, 12))
+	icS6   = k(c(sqrt2inv_cos6, 12) - c(sqrt2inv_sin6, 12))
+	icSq   = k(c(sqrt2inv, 14))
+)
+
+// transpose4 gives the transpose of the 4x4 matrix whose rows are r0 to r3: the
+// permutations of the lanes and the selections that stand in the place of the
+// shuffles that other processors have.
+func transpose4(r0, r1, r2, r3 simd.I32x4) (c0, c1, c2, c3 simd.I32x4) {
+	lane := simd.I32x4{0, 1, 2, 3}
+	odd := (lane & k(1)).Ne(k(0))
+	hi2 := lane.Ge(k(2))
+	// The 2x2 blocks: of two rows, the first gets their even elements, the second their odd ones.
+	a0 := odd.Select(r1.Permute(0, 0, 2, 2), r0)
+	a1 := odd.Select(r1, r0.Permute(1, 1, 3, 3))
+	a2 := odd.Select(r3.Permute(0, 0, 2, 2), r2)
+	a3 := odd.Select(r3, r2.Permute(1, 1, 3, 3))
+	// The blocks of two lanes.
+	c0 = hi2.Select(a2.Permute(0, 1, 0, 1), a0)
+	c2 = hi2.Select(a2, a0.Permute(2, 3, 2, 3))
+	c1 = hi2.Select(a3.Permute(0, 1, 0, 1), a1)
+	c3 = hi2.Select(a3, a1.Permute(2, 3, 2, 3))
+	return
+}
+
+// idctSIMD is idct of dct.vare with vectors of four numbers: the eight rows in
+// two groups of four, and then the eight columns in two groups of four. A group
+// is read from the block and written to it again, so that the block is the
+// only store.
+func idctSIMD(b *block) {
+	lane := simd.I32x4{0, 1, 2, 3}
+	odd := (lane & k(1)).Ne(k(0))
+	hi2 := lane.Ge(k(2))
+	for g := 0; g < 2; g++ {
+		o := 32 * g // the first of the four rows of the group
+		// The elements of four rows as the lanes of a vector for each element:
+		// the transposes of the left and the right quarter.
+		p0, p1, p2, p3 := simd.LoadI32x4(b[o:]), simd.LoadI32x4(b[o+8:]), simd.LoadI32x4(b[o+16:]), simd.LoadI32x4(b[o+24:])
+		q0, q1, q2, q3 := simd.LoadI32x4(b[o+4:]), simd.LoadI32x4(b[o+12:]), simd.LoadI32x4(b[o+20:]), simd.LoadI32x4(b[o+28:])
+		ta0 := odd.Select(p1.Permute(0, 0, 2, 2), p0)
+		ta1 := odd.Select(p1, p0.Permute(1, 1, 3, 3))
+		ta2 := odd.Select(p3.Permute(0, 0, 2, 2), p2)
+		ta3 := odd.Select(p3, p2.Permute(1, 1, 3, 3))
+		x0 := hi2.Select(ta2.Permute(0, 1, 0, 1), ta0)
+		x2 := hi2.Select(ta2, ta0.Permute(2, 3, 2, 3))
+		x7 := hi2.Select(ta3.Permute(0, 1, 0, 1), ta1)
+		x5 := hi2.Select(ta3, ta1.Permute(2, 3, 2, 3))
+		ua0 := odd.Select(q1.Permute(0, 0, 2, 2), q0)
+		ua1 := odd.Select(q1, q0.Permute(1, 1, 3, 3))
+		ua2 := odd.Select(q3.Permute(0, 0, 2, 2), q2)
+		ua3 := odd.Select(q3, q2.Permute(1, 1, 3, 3))
+		x1 := hi2.Select(ua2.Permute(0, 1, 0, 1), ua0)
+		x3 := hi2.Select(ua2, ua0.Permute(2, 3, 2, 3))
+		x6 := hi2.Select(ua3.Permute(0, 1, 0, 1), ua1)
+		x4 := hi2.Select(ua3, ua1.Permute(2, 3, 2, 3))
+
+		// idctRows of dct.vare on four rows at once: x0, x7, x2, x5, x1, x6, x3, x4
+		// are the elements 0 to 7 of the rows.
+		x0 <<= 17
+		x1 <<= 17
+		x0, x1 = x0+x1, x0-x1
+
+		ks := irCos6 * (x2 + x3) // dctBox(x2, x3, ...)
+		x2, x3 = ks+irD6*x3, ks-irS6*x2
+		x1, x2 = x1+x2, x1-x2
+		x0, x3 = x0+x3, x0-x3
+
+		x4 <<= 7
+		x7 <<= 7
+		x7, x4 = x7+x4, x7-x4
+
+		x6 = x6 * irSq
+		x5 = x5 * irSq
+
+		x7, x5 = x7+x5, x7-x5
+		x4, x6 = x4+x6, x4-x6
+
+		x4 >>= 2
+		x7 >>= 2
+		ks = irCos3 * (x4 + x7)
+		x4, x7 = ks+irD3*x7, ks-irS3*x4
+		x5 >>= 2
+		x6 >>= 2
+		ks = irCos1 * (x5 + x6)
+		x5, x6 = ks+irD1*x6, ks-irS1*x5
+
+		x0, x7 = x0+x7, x0-x7
+		x1, x6 = x1+x6, x1-x6
+		x2, x5 = x2+x5, x2-x5
+		x3, x4 = x3+x4, x3-x4
+
+		// x0 to x7 are the elements 0 to 7: back to rows.
+		va0 := odd.Select(x1.Permute(0, 0, 2, 2), x0)
+		va1 := odd.Select(x1, x0.Permute(1, 1, 3, 3))
+		va2 := odd.Select(x3.Permute(0, 0, 2, 2), x2)
+		va3 := odd.Select(x3, x2.Permute(1, 1, 3, 3))
+		r0 := hi2.Select(va2.Permute(0, 1, 0, 1), va0)
+		r2 := hi2.Select(va2, va0.Permute(2, 3, 2, 3))
+		r1 := hi2.Select(va3.Permute(0, 1, 0, 1), va1)
+		r3 := hi2.Select(va3, va1.Permute(2, 3, 2, 3))
+		wa0 := odd.Select(x5.Permute(0, 0, 2, 2), x4)
+		wa1 := odd.Select(x5, x4.Permute(1, 1, 3, 3))
+		wa2 := odd.Select(x7.Permute(0, 0, 2, 2), x6)
+		wa3 := odd.Select(x7, x6.Permute(1, 1, 3, 3))
+		r4 := hi2.Select(wa2.Permute(0, 1, 0, 1), wa0)
+		r6 := hi2.Select(wa2, wa0.Permute(2, 3, 2, 3))
+		r5 := hi2.Select(wa3.Permute(0, 1, 0, 1), wa1)
+		r7 := hi2.Select(wa3, wa1.Permute(2, 3, 2, 3))
+		r0.Store(b[o:])
+		r1.Store(b[o+8:])
+		r2.Store(b[o+16:])
+		r3.Store(b[o+24:])
+		r4.Store(b[o+4:])
+		r5.Store(b[o+12:])
+		r6.Store(b[o+20:])
+		r7.Store(b[o+28:])
+	}
+	for h := 0; h < 2; h++ {
+		o := 4 * h // the first of the four columns of the group
+		// A vector for each row: Go's idctCols reads the rows 0 to 7 as x0, x7, x2, x5, x1, x6, x3, x4.
+		x0 := simd.LoadI32x4(b[o:])
+		x7 := simd.LoadI32x4(b[o+8:])
+		x2 := simd.LoadI32x4(b[o+16:])
+		x5 := simd.LoadI32x4(b[o+24:])
+		x1 := simd.LoadI32x4(b[o+32:])
+		x6 := simd.LoadI32x4(b[o+40:])
+		x3 := simd.LoadI32x4(b[o+48:])
+		x4 := simd.LoadI32x4(b[o+56:])
+
+		x0 += k(1 << 19)
+
+		x0, x1 = (x0+x1)>>2, (x0-x1)>>2
+		x2 >>= 13
+		x3 >>= 13
+		ks := icCos6 * (x2 + x3)
+		x2, x3 = ks+icD6*x3, ks-icS6*x2
+
+		x1, x2 = x1+x2, x1-x2
+		x0, x3 = x0+x3, x0-x3
+
+		x7, x4 = x7+x4, x7-x4
+
+		x5 = (x5 >> 13) * icSq
+		x6 = (x6 >> 13) * icSq
+
+		x7, x5 = x7+x5, x7-x5
+		x4, x6 = x4+x6, x4-x6
+
+		x4 >>= 14
+		x7 >>= 14
+		ks = irCos3 * (x4 + x7)
+		x4, x7 = ks+irD3*x7, ks-irS3*x4
+		x5 >>= 14
+		x6 >>= 14
+		ks = irCos1 * (x5 + x6)
+		x5, x6 = ks+irD1*x6, ks-irS1*x5
+
+		x0, x7 = x0+x7, x0-x7
+		x1, x6 = x1+x6, x1-x6
+		x2, x5 = x2+x5, x2-x5
+		x3, x4 = x3+x4, x3-x4
+
+		(x0 >> 18).Store(b[o:])
+		(x1 >> 18).Store(b[o+8:])
+		(x2 >> 18).Store(b[o+16:])
+		(x3 >> 18).Store(b[o+24:])
+		(x4 >> 18).Store(b[o+32:])
+		(x5 >> 18).Store(b[o+40:])
+		(x6 >> 18).Store(b[o+48:])
+		(x7 >> 18).Store(b[o+56:])
+	}
+}
+
+// The constants of fdctCols and fdctRows, as above: dctBox takes kcos, ksin-kcos and kcos+ksin.
+var (
+	// fdctCols
+	fcCos3 = k(c(cos3, 18))
+	fcD3   = k(c(sin3, 18) - c(cos3, 18))
+	fcS3   = k(c(cos3, 18) + c(sin3, 18))
+	fcCos1 = k(c(cos1, 18))
+	fcD1   = k(c(sin1, 18) - c(cos1, 18))
+	fcS1   = k(c(cos1, 18) + c(sin1, 18))
+	fcCos6 = k(c(sqrt2_cos6, 18))
+	fcD6   = k(c(sqrt2_sin6, 18) - c(sqrt2_cos6, 18))
+	fcS6   = k(c(sqrt2_cos6, 18) + c(sqrt2_sin6, 18))
+	fcSq   = k(c(sqrt2, 12))
+	// fdctRows
+	frCos3 = k(c(cos3, 14))
+	frD3   = k(c(sin3, 14) - c(cos3, 14))
+	frS3   = k(c(cos3, 14) + c(sin3, 14))
+	frCos1 = k(c(cos1, 14))
+	frD1   = k(c(sin1, 14) - c(cos1, 14))
+	frS1   = k(c(cos1, 14) + c(sin1, 14))
+	frCos6 = k(c(sqrt2_cos6, 14))
+	frD6   = k(c(sqrt2_sin6, 14) - c(sqrt2_cos6, 14))
+	frS6   = k(c(sqrt2_cos6, 14) + c(sqrt2_sin6, 14))
+	frSq   = k(c(sqrt2, 14))
+)
+
+// fdctSIMD is fdct of dct.vare with vectors of four numbers, written as idctSIMD
+// is: the four columns of a group, and then the eight rows in two groups of four.
+func fdctSIMD(b *block) {
+	lane := simd.I32x4{0, 1, 2, 3}
+	odd := (lane & k(1)).Ne(k(0))
+	hi2 := lane.Ge(k(2))
+	for h := 0; h < 2; h++ {
+		o := 4 * h // the first of the four columns of the group
+		x0 := simd.LoadI32x4(b[o:])
+		x1 := simd.LoadI32x4(b[o+8:])
+		x2 := simd.LoadI32x4(b[o+16:])
+		x3 := simd.LoadI32x4(b[o+24:])
+		x4 := simd.LoadI32x4(b[o+32:])
+		x5 := simd.LoadI32x4(b[o+40:])
+		x6 := simd.LoadI32x4(b[o+48:])
+		x7 := simd.LoadI32x4(b[o+56:])
+
+		x0, x7 = x0+x7, x0-x7
+		x1, x6 = x1+x6, x1-x6
+		x2, x5 = x2+x5, x2-x5
+		x3, x4 = x3+x4, x3-x4
+
+		ks := fcCos3 * (x4 + x7) // dctBox(x4, x7, ...)
+		x4, x7 = ks+fcD3*x7, ks-fcS3*x4
+		ks = fcCos1 * (x5 + x6)
+		x5, x6 = ks+fcD1*x6, ks-fcS1*x5
+
+		x0, x3 = x0+x3, x0-x3
+		x1, x2 = x1+x2, x1-x2
+
+		ks = fcCos6 * (x2 + x3)
+		x2, x3 = ks+fcD6*x3, ks-fcS6*x2
+
+		x0, x1 = x0+x1, x0-x1
+
+		((x0 - k(128*8)) << 18).Store(b[o:])
+		(x1 << 18).Store(b[o+32:])
+		x2.Store(b[o+16:])
+		x3.Store(b[o+48:])
+
+		x4, x6 = x4+x6, x4-x6
+		x7, x5 = x7+x5, x7-x5
+
+		x5 = (x5 >> 12) * fcSq
+		x6 = (x6 >> 12) * fcSq
+		x7, x4 = x7+x4, x7-x4
+
+		x7.Store(b[o+8:])
+		x5.Store(b[o+24:])
+		x6.Store(b[o+40:])
+		x4.Store(b[o+56:])
+	}
+	for g := 0; g < 2; g++ {
+		o := 32 * g // the first of the four rows of the group
+		p0, p1, p2, p3 := simd.LoadI32x4(b[o:]), simd.LoadI32x4(b[o+8:]), simd.LoadI32x4(b[o+16:]), simd.LoadI32x4(b[o+24:])
+		q0, q1, q2, q3 := simd.LoadI32x4(b[o+4:]), simd.LoadI32x4(b[o+12:]), simd.LoadI32x4(b[o+20:]), simd.LoadI32x4(b[o+28:])
+		ta0 := odd.Select(p1.Permute(0, 0, 2, 2), p0)
+		ta1 := odd.Select(p1, p0.Permute(1, 1, 3, 3))
+		ta2 := odd.Select(p3.Permute(0, 0, 2, 2), p2)
+		ta3 := odd.Select(p3, p2.Permute(1, 1, 3, 3))
+		x0 := hi2.Select(ta2.Permute(0, 1, 0, 1), ta0)
+		x2 := hi2.Select(ta2, ta0.Permute(2, 3, 2, 3))
+		x1 := hi2.Select(ta3.Permute(0, 1, 0, 1), ta1)
+		x3 := hi2.Select(ta3, ta1.Permute(2, 3, 2, 3))
+		ua0 := odd.Select(q1.Permute(0, 0, 2, 2), q0)
+		ua1 := odd.Select(q1, q0.Permute(1, 1, 3, 3))
+		ua2 := odd.Select(q3.Permute(0, 0, 2, 2), q2)
+		ua3 := odd.Select(q3, q2.Permute(1, 1, 3, 3))
+		x4 := hi2.Select(ua2.Permute(0, 1, 0, 1), ua0)
+		x6 := hi2.Select(ua2, ua0.Permute(2, 3, 2, 3))
+		x5 := hi2.Select(ua3.Permute(0, 1, 0, 1), ua1)
+		x7 := hi2.Select(ua3, ua1.Permute(2, 3, 2, 3))
+
+		x0, x7 = x0+x7, x0-x7
+		x1, x6 = x1+x6, x1-x6
+		x2, x5 = x2+x5, x2-x5
+		x3, x4 = x3+x4, x3-x4
+
+		x4 >>= 14
+		x7 >>= 14
+		ks := frCos3 * (x4 + x7)
+		x4, x7 = ks+frD3*x7, ks-frS3*x4
+		x5 >>= 14
+		x6 >>= 14
+		ks = frCos1 * (x5 + x6)
+		x5, x6 = ks+frD1*x6, ks-frS1*x5
+		x0, x3 = x0+x3, x0-x3
+		x1, x2 = x1+x2, x1-x2
+
+		x2 >>= 14
+		x3 >>= 14
+		ks = frCos6 * (x2 + x3)
+		x2, x3 = ks+frD6*x3, ks-frS6*x2
+		x0, x1 = x0+x1, x0-x1
+		x4, x6 = x4+x6, x4-x6
+		x7, x5 = x7+x5, x7-x5
+
+		x5 = (x5 >> 14) * frSq
+		x6 = (x6 >> 14) * frSq
+		x7, x4 = x7+x4, x7-x4
+
+		// Cut from Q13.18 to Q13.0.
+		rnd := k(1 << 17)
+		x0 = (x0 + rnd) >> 18
+		x1 = (x1 + rnd) >> 18
+		x2 = (x2 + rnd) >> 18
+		x3 = (x3 + rnd) >> 18
+		x4 = (x4 + rnd) >> 18
+		x5 = (x5 + rnd) >> 18
+		x6 = (x6 + rnd) >> 18
+		x7 = (x7 + rnd) >> 18
+
+		// The elements of the rows 0 to 7 are x0, x7, x2, x5, x1, x6, x3, x4.
+		va0 := odd.Select(x7.Permute(0, 0, 2, 2), x0)
+		va1 := odd.Select(x7, x0.Permute(1, 1, 3, 3))
+		va2 := odd.Select(x5.Permute(0, 0, 2, 2), x2)
+		va3 := odd.Select(x5, x2.Permute(1, 1, 3, 3))
+		r0 := hi2.Select(va2.Permute(0, 1, 0, 1), va0)
+		r2 := hi2.Select(va2, va0.Permute(2, 3, 2, 3))
+		r1 := hi2.Select(va3.Permute(0, 1, 0, 1), va1)
+		r3 := hi2.Select(va3, va1.Permute(2, 3, 2, 3))
+		wa0 := odd.Select(x6.Permute(0, 0, 2, 2), x1)
+		wa1 := odd.Select(x6, x1.Permute(1, 1, 3, 3))
+		wa2 := odd.Select(x4.Permute(0, 0, 2, 2), x3)
+		wa3 := odd.Select(x4, x3.Permute(1, 1, 3, 3))
+		r4 := hi2.Select(wa2.Permute(0, 1, 0, 1), wa0)
+		r6 := hi2.Select(wa2, wa0.Permute(2, 3, 2, 3))
+		r5 := hi2.Select(wa3.Permute(0, 1, 0, 1), wa1)
+		r7 := hi2.Select(wa3, wa1.Permute(2, 3, 2, 3))
+		r0.Store(b[o:])
+		r1.Store(b[o+8:])
+		r2.Store(b[o+16:])
+		r3.Store(b[o+24:])
+		r4.Store(b[o+4:])
+		r5.Store(b[o+12:])
+		r6.Store(b[o+20:])
+		r7.Store(b[o+28:])
+	}
+}

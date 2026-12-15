@@ -1,0 +1,65 @@
+package gif
+
+import (
+	"testing"
+	"testing/simdtest"
+)
+
+// pixelsBelow with vectors against Go's loop (SPEC §17.4). The vectors are
+// compared also where the program would not use them: with -no-simd they are
+// a loop and the test compares the loop with itself.
+
+func b2u(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// The length, the offset and the content come from simdtest, and the limit
+// is the byte that it picks (a byte of the data, at the ends or in the
+// middle, or another): n is 0 to 255.
+func TestPixelsBelowAgainstGeneric(t *testing.T) {
+	simdtest.PairByte(t,
+		func(data []byte, c byte) uint64 { return b2u(pixelsBelow(data, int(c))) },
+		func(data []byte, c byte) uint64 { return b2u(pixelsBelowGeneric(data, int(c))) })
+}
+
+// Every limit and every value of one pixel, in every place of rows that are
+// at the edges of the vectors.
+func TestPixelsBelowEveryByte(t *testing.T) {
+	for _, n := range []int{1, 2, 3, 4, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 200, 254, 255} {
+		for _, length := range []int{0, 1, 15, 16, 17, 31, 32, 33, 47, 48, 63, 64, 65, 79, 80, 127, 128, 129, 255, 256, 257} {
+			row := make([]byte, length)
+			// All below n, but one value in one place.
+			for i := range row {
+				row[i] = byte(i % n)
+			}
+			for pos := 0; pos < length; pos++ {
+				for _, v := range []int{0, n - 1, n, n + 1, 127, 128, 254, 255} {
+					if v > 255 {
+						continue
+					}
+					old := row[pos]
+					row[pos] = byte(v)
+					if got, want := pixelsBelow(row, n), pixelsBelowGeneric(row, n); got != want {
+						t.Fatalf("n=%d, length %d, pixel %d is %d: %t, the loop %t", n, length, pos, v, got, want)
+					}
+					row[pos] = old
+				}
+			}
+			free(row)
+		}
+	}
+	// Every pair of a limit and a value, on one row of 50 pixels.
+	row := make([]byte, 50)
+	defer free(row)
+	for n := 0; n < 256; n++ {
+		for v := 0; v < 256; v++ {
+			row[37] = byte(v)
+			if got, want := pixelsBelow(row, n), pixelsBelowGeneric(row, n); got != want {
+				t.Fatalf("n=%d, a pixel of %d: %t, the loop %t", n, v, got, want)
+			}
+		}
+	}
+}

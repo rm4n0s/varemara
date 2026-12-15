@@ -1,0 +1,90 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/image/png/fuzz_test.go.
+
+package png
+
+import (
+	"bytes"
+	"image"
+	"os"
+	"strings"
+	"testing"
+)
+
+// FuzzDecode of Go adds the PNG files of ../testdata to its corpus and fuzzes the
+// function below. `testing` has no fuzzing (docs/QUESTIONS.md 407), so
+// TestFuzzDecodeSeeds runs the function over the seeds: the files of
+// ../testdata and the PNG files of testdata that this package has.
+func fuzzDecode(t *testing.T, b []byte) {
+	sr := bytes.NewReader(b)
+	cfg, _, err := image.DecodeConfig(&sr)
+	if err != nil {
+		return
+	}
+	defer image.FreeConfig(cfg)
+	if cfg.Width*cfg.Height > 1e6 {
+		return
+	}
+	sr = bytes.NewReader(b)
+	img, typ, err := image.Decode(&sr)
+	if err != nil || typ != "png" {
+		return
+	}
+	defer freeImage(img)
+	levels := []CompressionLevel{
+		DefaultCompression,
+		NoCompression,
+		BestSpeed,
+		BestCompression,
+	}
+	for _, l := range levels {
+		var w bytes.Buffer
+		e := &Encoder{CompressionLevel: l}
+		err := e.Encode(&w, img)
+		if err != nil {
+			t.Errorf("failed to encode valid image: %s", err.Route())
+			w.Free()
+			continue
+		}
+		img1, err := Decode(&w)
+		if err != nil {
+			t.Errorf("failed to decode roundtripped image: %s", err.Route())
+			w.Free()
+			continue
+		}
+		got := img1.Bounds()
+		want := img.Bounds()
+		if !got.Eq(want) {
+			t.Errorf("roundtripped image bounds have changed, got: %s, want: %s", got.String(context.temp), want.String(context.temp))
+		}
+		freeImage(img1)
+		w.Free()
+	}
+}
+
+func TestFuzzDecodeSeeds(t *testing.T) {
+	seeds := 0
+	for _, dir := range []string{"../testdata", "testdata", "testdata/go-written"} {
+		testdata, err := os.ReadDir(dir, context.temp)
+		if err != nil {
+			t.Fatalf("failed to read testdata directory: %s", err.Route())
+		}
+		for _, de := range testdata {
+			if de.IsDir() || !strings.HasSuffix(de.Name(), ".png") {
+				continue
+			}
+			b, err := os.ReadFile(strings.Concat(context.temp, dir, "/", de.Name()), context.temp)
+			if err != nil {
+				t.Fatalf("failed to read testdata: %s", err.Route())
+			}
+			seeds++
+			fuzzDecode(t, b)
+		}
+	}
+	if seeds < 20 {
+		t.Errorf("only %d seeds", seeds)
+	}
+}

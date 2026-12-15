@@ -1,0 +1,159 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"os"
+	"path/filepath"
+	"sort"
+)
+
+func hashImage(m image.Image) string {
+	h := crc32.NewIEEE()
+	b := m.Bounds()
+	typ := ""
+	switch m := m.(type) {
+	case *image.Gray:
+		typ = "Gray"
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			o := m.PixOffset(b.Min.X, y)
+			h.Write(m.Pix[o : o+b.Dx()])
+		}
+	case *image.YCbCr:
+		typ = fmt.Sprintf("YCbCr%v", m.SubsampleRatio)
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				h.Write([]byte{m.Y[m.YOffset(x, y)], m.Cb[m.COffset(x, y)], m.Cr[m.COffset(x, y)]})
+			}
+		}
+	case *image.RGBA:
+		typ = "RGBA"
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			o := m.PixOffset(b.Min.X, y)
+			h.Write(m.Pix[o : o+4*b.Dx()])
+		}
+	case *image.CMYK:
+		typ = "CMYK"
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			o := m.PixOffset(b.Min.X, y)
+			h.Write(m.Pix[o : o+4*b.Dx()])
+		}
+	default:
+		typ = fmt.Sprintf("%T", m)
+	}
+	return fmt.Sprintf("%s %d %d %08x", typ, b.Dx(), b.Dy(), h.Sum32())
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func sum(b []byte) string { return fmt.Sprintf("%d %08x", len(b), crc32.ChecksumIEEE(b)) }
+
+func main() {
+	td := os.Args[1] // std/image/testdata
+	out := os.Args[2] // std/image/jpeg/testdata
+	// 1. decode all jpeg files of testdata
+	files, _ := filepath.Glob(filepath.Join(td, "*.jpeg"))
+	sort.Strings(files)
+	fmt.Println("// decode")
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		must(err)
+		m, err := jpeg.Decode(bytes.NewReader(data))
+		cfg, cerr := jpeg.DecodeConfig(bytes.NewReader(data))
+		name := filepath.Base(f)
+		if err != nil {
+			fmt.Printf("%s ERR %v\n", name, err)
+			continue
+		}
+		if cerr != nil {
+			panic(cerr)
+		}
+		fmt.Printf("%s | %s | %d %d\n", name, hashImage(m), cfg.Width, cfg.Height)
+	}
+	// 2. encode the png at several qualities
+	f, err := os.Open(filepath.Join(td, "video-001.png"))
+	must(err)
+	pm, err := png.Decode(f)
+	must(err)
+	fmt.Println("// encode video-001.png")
+	for _, q := range []int{1, 20, 50, 75, 90, 100} {
+		var buf bytes.Buffer
+		var o *jpeg.Options
+		if q != 75 {
+			o = &jpeg.Options{Quality: q}
+		}
+		must(jpeg.Encode(&buf, pm, o))
+		fmt.Printf("video-001.png q%d | %s\n", q, sum(buf.Bytes()))
+		if q == 75 || q == 20 {
+			must(os.WriteFile(filepath.Join(out, fmt.Sprintf("go-video-001.q%d.jpeg", q)), buf.Bytes(), 0o644))
+		}
+	}
+	// 3. synthetic images
+	type enc struct {
+		name string
+		m    image.Image
+	}
+	var encs []enc
+	rgba := image.NewRGBA(image.Rect(0, 0, 37, 29))
+	for y := 0; y < 29; y++ {
+		for x := 0; x < 37; x++ {
+			rgba.SetRGBA(x, y, color.RGBA{uint8(x * 7), uint8(y * 9), uint8(x*y + 3*x), 255})
+		}
+	}
+	encs = append(encs, enc{"rgba37x29", rgba})
+	sub := rgba.SubImage(image.Rect(5, 3, 30, 22))
+	encs = append(encs, enc{"rgbasub", sub})
+	gray := image.NewGray(image.Rect(0, 0, 21, 13))
+	for i := range gray.Pix {
+		gray.Pix[i] = uint8(i*5 + i/7)
+	}
+	encs = append(encs, enc{"gray21x13", gray})
+	yc := image.NewYCbCr(image.Rect(0, 0, 40, 24), image.YCbCrSubsampleRatio420)
+	for y := 0; y < 24; y++ {
+		for x := 0; x < 40; x++ {
+			yc.Y[yc.YOffset(x, y)] = uint8(x*6 + y)
+			yc.Cb[yc.COffset(x, y)] = uint8(200 - x*3)
+			yc.Cr[yc.COffset(x, y)] = uint8(y*9 + 30)
+		}
+	}
+	encs = append(encs, enc{"ycbcr420", yc})
+	nrgba := image.NewNRGBA(image.Rect(0, 0, 19, 17))
+	for y := 0; y < 17; y++ {
+		for x := 0; x < 19; x++ {
+			nrgba.SetNRGBA(x, y, color.NRGBA{uint8(x * 13), uint8(y * 15), uint8(x ^ y), uint8(255 - x*3)})
+		}
+	}
+	encs = append(encs, enc{"nrgba19x17", nrgba})
+	pal := image.NewPaletted(image.Rect(0, 0, 11, 9), color.Palette{color.RGBA{0, 0, 0, 255}, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 255, 0, 255}, color.RGBA{10, 20, 200, 255}})
+	for i := range pal.Pix {
+		pal.Pix[i] = uint8(i % 4)
+	}
+	encs = append(encs, enc{"paletted11x9", pal})
+	g16 := image.NewGray16(image.Rect(0, 0, 9, 9))
+	for y := 0; y < 9; y++ {
+		for x := 0; x < 9; x++ {
+			g16.SetGray16(x, y, color.Gray16{uint16(x*7000 + y*300)})
+		}
+	}
+	encs = append(encs, enc{"gray16_9x9", g16})
+	fmt.Println("// encode synthetic")
+	for _, e := range encs {
+		for _, q := range []int{30, 75} {
+			var buf bytes.Buffer
+			must(jpeg.Encode(&buf, e.m, &jpeg.Options{Quality: q}))
+			fmt.Printf("%s q%d | %s\n", e.name, q, sum(buf.Bytes()))
+			if q == 75 && (e.name == "rgbasub" || e.name == "gray21x13" || e.name == "ycbcr420") {
+				must(os.WriteFile(filepath.Join(out, fmt.Sprintf("go-%s.jpeg", e.name)), buf.Bytes(), 0o644))
+			}
+		}
+	}
+}

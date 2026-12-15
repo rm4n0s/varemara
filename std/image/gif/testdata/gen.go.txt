@@ -1,0 +1,172 @@
+// This is the program in Go that wrote the files testdata/go-*.gif and that
+// printed what Go 1.27.3 reads of the files of testdata/ and of ../testdata/
+// (the table goDecoded of varemara_test.vare). It is not part of the build: run
+//
+//	go run gen.go.txt-as-gen.go <src/image/testdata/> <out dir> <the GIFs to describe...>
+//
+// after copying it to a file ending in .go (its name here ends in .txt so that
+// nothing builds it).
+
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/color/palette"
+	"image/draw"
+	"image/gif"
+	_ "image/png"
+	"os"
+	"path/filepath"
+)
+
+var src, out string
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func readImg(name string) image.Image {
+	f, err := os.Open(src + name)
+	must(err)
+	defer f.Close()
+	m, _, err := image.Decode(f)
+	must(err)
+	return m
+}
+
+func readGIF(name string) *gif.GIF {
+	f, err := os.Open(src + name)
+	must(err)
+	defer f.Close()
+	g, err := gif.DecodeAll(f)
+	must(err)
+	return g
+}
+
+func save(name string, b []byte) {
+	must(os.WriteFile(filepath.Join(out, name), b, 0o644))
+	fmt.Printf("encode %s %d %08x\n", name, len(b), crc32.ChecksumIEEE(b))
+}
+
+func encode(name string, m image.Image, o *gif.Options) {
+	var b bytes.Buffer
+	must(gif.Encode(&b, m, o))
+	save(name, b.Bytes())
+}
+
+func encodeAll(name string, g *gif.GIF) {
+	var b bytes.Buffer
+	must(gif.EncodeAll(&b, g))
+	save(name, b.Bytes())
+}
+
+// decoded prints what Decode and DecodeAll give for a file: the CRC of the
+// pixels and of the palette of every frame.
+func decoded(path string) {
+	data, err := os.ReadFile(path)
+	must(err)
+	g, err := gif.DecodeAll(bytes.NewReader(data))
+	must(err)
+	fmt.Printf("decode %s frames=%d loop=%d bg=%d w=%d h=%d", filepath.Base(path), len(g.Image), g.LoopCount, g.BackgroundIndex, g.Config.Width, g.Config.Height)
+	gp, _ := g.Config.ColorModel.(color.Palette)
+	fmt.Printf(" global=%d", len(gp))
+	for i, m := range g.Image {
+		h := crc32.NewIEEE()
+		var tmp [4]byte
+		r := m.Bounds()
+		fmt.Fprintf(h, "%v", r)
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			h.Write(m.Pix[(y-r.Min.Y)*m.Stride : (y-r.Min.Y)*m.Stride+r.Dx()])
+		}
+		ph := crc32.NewIEEE()
+		for _, c := range m.Palette {
+			rr, gg, bb, aa := c.RGBA()
+			tmp = [4]byte{byte(rr >> 8), byte(gg >> 8), byte(bb >> 8), byte(aa >> 8)}
+			ph.Write(tmp[:])
+		}
+		fmt.Printf(" [%v pix=%08x pal=%d:%08x delay=%d disp=%d]", r, h.Sum32(), len(m.Palette), ph.Sum32(), g.Delay[i], g.Disposal[i])
+	}
+	fmt.Println()
+}
+
+type fixed struct{}
+
+func (fixed) Quantize(p color.Palette, m image.Image) color.Palette {
+	return append(p, color.RGBA{0, 0, 0, 255}, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 255, 0, 255}, color.RGBA{255, 255, 255, 255})
+}
+
+type wrap struct{ image.Image }
+
+func main() {
+	// go run gen.go <Go's src/image/testdata/> <the directory to write to> [the GIFs to describe...]
+	src, out = os.Args[1], os.Args[2]
+	png := readImg("video-001.png")
+	gifimg := readImg("video-001.gif")
+	encode("go-png-default.gif", png, nil)
+	encode("go-gif-default.gif", gifimg, nil)
+	encode("go-png-16.gif", png, &gif.Options{NumColors: 16})
+	encode("go-png-2-src.gif", png, &gif.Options{NumColors: 2, Drawer: draw.Src})
+	encode("go-png-64-src.gif", png, &gif.Options{NumColors: 64, Drawer: draw.Src})
+	encode("go-png-1.gif", png, &gif.Options{NumColors: 1})
+	// A sub image, with an origin that is not (0, 0).
+	encode("go-sub.gif", gifimg.(*image.Paletted).SubImage(image.Rect(10, 20, 90, 70)), nil)
+	// The gradient: an RGBA image of 61x47.
+	rgba := image.NewRGBA(image.Rect(3, 5, 64, 52))
+	for y := rgba.Rect.Min.Y; y < rgba.Rect.Max.Y; y++ {
+		for x := rgba.Rect.Min.X; x < rgba.Rect.Max.X; x++ {
+			rgba.SetRGBA(x, y, color.RGBA{uint8(x * 4), uint8(y * 5), uint8(x ^ y), 255})
+		}
+	}
+	encode("go-gradient.gif", rgba, nil)
+	// The same with alpha (translucent and transparent pixels).
+	nrgba := image.NewNRGBA(image.Rect(0, 0, 40, 30))
+	for y := 0; y < 30; y++ {
+		for x := 0; x < 40; x++ {
+			nrgba.SetNRGBA(x, y, color.NRGBA{uint8(x * 6), uint8(y * 8), uint8(x + y), uint8((x * y) % 256)})
+		}
+	}
+	encode("go-alpha.gif", nrgba, &gif.Options{NumColors: 32})
+
+	encode("go-quantizer.gif", png, &gif.Options{NumColors: 4, Quantizer: fixed{}, Drawer: draw.Src})
+	encode("go-quantizer-fs.gif", png, &gif.Options{NumColors: 4, Quantizer: fixed{}})
+	encode("go-wrapped.gif", wrap{gifimg}, nil)
+
+	// Animations.
+	g0 := &gif.GIF{LoopCount: 5}
+	for _, f := range []string{"video-001.gif", "video-005.gray.gif"} {
+		g := readGIF(f)
+		g0.Image = append(g0.Image, g.Image[0])
+		g0.Delay = append(g0.Delay, 7)
+	}
+	encodeAll("go-anim-go14.gif", g0)
+	g0.Disposal = []byte{gif.DisposalNone, gif.DisposalBackground}
+	g0.Config = image.Config{ColorModel: color.Palette(palette.WebSafe), Width: 150, Height: 103}
+	g0.BackgroundIndex = 1
+	encodeAll("go-anim-global.gif", g0)
+	// The interlaced file, decoded and encoded again.
+	encodeAll("go-interlaced-again.gif", readGIF("video-001.interlaced.gif"))
+	// Frames with a transparent color and different bounds, a global palette that the frames share.
+	pal := color.Palette{color.RGBA{}, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 255, 0, 255}, color.RGBA{0, 0, 255, 255}}
+	g1 := &gif.GIF{Config: image.Config{ColorModel: pal, Width: 20, Height: 16}, LoopCount: 0}
+	for i, r := range []image.Rectangle{image.Rect(0, 0, 20, 16), image.Rect(2, 3, 12, 9), image.Rect(5, 1, 19, 15)} {
+		m := image.NewPaletted(r, pal)
+		for k := range m.Pix {
+			m.Pix[k] = uint8((k*7 + i) % 4)
+		}
+		g1.Image = append(g1.Image, m)
+		g1.Delay = append(g1.Delay, 10*(i+1))
+		g1.Disposal = append(g1.Disposal, byte(i))
+	}
+	encodeAll("go-transparent.gif", g1)
+
+	// What Go reads, for the test of the reader here.
+	for _, n := range os.Args[3:] {
+		decoded(n)
+	}
+}

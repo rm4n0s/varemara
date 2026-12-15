@@ -53,6 +53,19 @@ type Config struct {
 	Width, Height int
 }
 
+// FreeConfig gives back what [DecodeConfig] or the DecodeConfig of a format
+// made for c: for a format with a palette, the color model is a pointer to a
+// [color.Palette] that is a block of a, with its colors (up to the capacity
+// of the palette) blocks of a, and all of it is given back. It does nothing
+// for the models of the package color, and for a model that is not one of a
+// decoder.
+func FreeConfig(c Config, a mem.Allocator = context.allocator) {
+	if p, ok := c.ColorModel.(*color.Palette); ok && p != nil {
+		(*p)[:cap(*p)].Free(a)
+		free(p, a)
+	}
+}
+
 // Image is a finite rectangular grid of [color.Color] values taken from a color
 // model.
 type Image interface {
@@ -1575,6 +1588,21 @@ type Paletted struct {
 	// Free gives them back through it. It is nil for an image that was written
 	// as a literal and for one that SubImage returned: those own nothing.
 	a mem.Allocator
+	// ownsPalette is set by OwnPalette: Free then gives the palette back.
+	ownsPalette bool
+}
+
+// OwnPalette makes p the owner of its palette: [Paletted.Free] then gives back
+// the slice of the palette and its colors, up to the capacity of the slice,
+// which must be blocks of the allocator of the image ([color.Copy] makes
+// them). The decoders of image/png and image/gif use it for the palette that
+// they read, since an image that Decode returns is all that the program has.
+// It does nothing for an image that does not own its pixels: a literal and a
+// sub-image.
+func (p *Paletted) OwnPalette() {
+	if p.a != nil {
+		p.ownsPalette = true
+	}
 }
 
 // ColorModel returns the palette of the image as a [color.Model]: a pointer to
@@ -1727,12 +1755,15 @@ func NewPaletted(r Rectangle, p color.Palette, a mem.Allocator = context.allocat
 // made. It does nothing for an image that was written as a literal and for one
 // that SubImage returned: they own nothing, and the image that owns the
 // pixels frees them. After Free the image, and every SubImage of it, must not
-// be used.
+// be used. The palette is given back too when [Paletted.OwnPalette] was called.
 func (p *Paletted) Free() {
 	if p.a == nil {
 		return
 	}
 	a := p.a
 	free(p.Pix, a)
+	if p.ownsPalette {
+		p.Palette[:cap(p.Palette)].Free(a)
+	}
 	free(p, a)
 }

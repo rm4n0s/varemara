@@ -84,6 +84,8 @@ var threadPackages = map[string]bool{
 	// from one source onto images of their own.
 	"std/image":      true,
 	"std/image/draw": true,
+	// Threads decode and encode PNG at once, each with an allocator of its own (step 41.5).
+	"std/image/png": true,
 }
 
 // TestThreadPackages: a package of the library whose tests start a thread is in

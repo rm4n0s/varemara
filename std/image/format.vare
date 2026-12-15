@@ -21,7 +21,7 @@ import (
 type format struct {
 	name, magic  string
 	decode       func(r io.Reader, a mem.Allocator) Image cant
-	decodeConfig func(r io.Reader) Config cant
+	decodeConfig func(r io.Reader, a mem.Allocator) Config cant
 }
 
 // A registry is a list of registered formats, and the list that it replaced.
@@ -54,7 +54,7 @@ var (
 // The name and the magic are not copied: they must live as long as the program
 // does (a constant does). The function Decode is given the allocator of the image
 // that it returns.
-func RegisterFormat(name, magic string, decode func(r io.Reader, a mem.Allocator) Image cant, decodeConfig func(r io.Reader) Config cant) {
+func RegisterFormat(name, magic string, decode func(r io.Reader, a mem.Allocator) Image cant, decodeConfig func(r io.Reader, a mem.Allocator) Config cant) {
 	formatsMu.Lock()
 	var old []format
 	if current != nil {
@@ -156,9 +156,10 @@ func Decode(r io.Reader, a mem.Allocator = context.allocator) (Image, string) ca
 // DecodeConfig reads only format headers and does not allocate a full-size
 // pixel buffer, so it can be used to check dimensions before calling [Decode].
 //
-// Allocates: the color model of the configuration is a pointer that lives as
-// long as the program does (a model of the package color) or as long as
-// the decoder says; a format that is not registered is the failure
+// Allocates: the color model of the configuration is a model of the package
+// color, which lives as long as the program does, or, for a format with a
+// palette, a pointer to a color.Palette whose colors are blocks of a, which
+// [FreeConfig] gives back. A format that is not registered is the failure
 // UnknownFormat.
 func DecodeConfig(r io.Reader, a mem.Allocator = context.allocator) (Config, string) cant UnknownFormat {
 	var br bufio.Reader
@@ -182,6 +183,6 @@ func DecodeConfig(r io.Reader, a mem.Allocator = context.allocator) (Config, str
 	if f.decodeConfig == nil {
 		fail UnknownFormat("image: unknown format")
 	}
-	c := try f.decodeConfig(rr)
+	c := try f.decodeConfig(rr, a)
 	return c, f.name
 }

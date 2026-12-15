@@ -1,0 +1,1066 @@
+package png
+
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/binary"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+	"unsafe"
+)
+
+// Tests that are written for Varemara: the bytes that the encoder writes are
+// Go's, the files that Go wrote are read to the pixels that Go reads, every
+// image is memory that Free gives back, every tag has its route, and the
+// input that is broken, cut or too large for its data fails and leaves
+// nothing behind. Go's tests are in reader_test.vare, writer_test.vare and
+// paeth_test.vare.
+
+const gw, gh = 53, 31
+
+// gen makes the image of a kind: the same function, with the same numbers, as
+// the program in Go that wrote the table goWrites and the files of
+// testdata/go-written. The caller frees the image with freeImage; a palette
+// of an image of the kind "palN" is given to p, which the caller frees.
+func gen(kind string, p *color.Palette) image.Image {
+	r := image.Rect(0, 0, gw, gh)
+	switch kind {
+	case "rgba":
+		m := image.NewRGBA(r)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				m.SetRGBA(x, y, color.RGBA{uint8(x * 4), uint8(y * 8), uint8(x ^ y*3), 255})
+			}
+		}
+		return m
+	case "rgbaalpha":
+		m := image.NewRGBA(r)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				a := uint8((x*5 + y*3) % 256)
+				m.SetRGBA(x, y, color.RGBA{uint8(int(a) * (x % 7) / 6), uint8(int(a) * (y % 5) / 4), uint8(int(a) * ((x + y) % 3) / 2), a})
+			}
+		}
+		return m
+	case "nrgba":
+		m := image.NewNRGBA(r)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				m.SetNRGBA(x, y, color.NRGBA{uint8(x * 5), uint8(y * 7), uint8(x + y), uint8(255 - (x*3+y)%200)})
+			}
+		}
+		return m
+	case "nrgbaopaque":
+		m := image.NewNRGBA(r)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				m.SetNRGBA(x, y, color.NRGBA{uint8(x * 5), uint8(y * 7), uint8(x * y), 255})
+			}
+		}
+		return m
+	case "gray":
+		m := image.NewGray(r)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				m.SetGray(x, y, color.Gray{uint8(x*3 + y*5)})
+			}
+		}
+		return m
+	case "gray16":
+		m := image.NewGray16(r)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				m.SetGray16(x, y, color.Gray16{uint16(x*1237 + y*911)})
+			}
+		}
+		return m
+	case "rgba64":
+		m := image.NewRGBA64(r)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				m.SetRGBA64(x, y, color.RGBA64{uint16(x * 1237), uint16(y * 2011), uint16(x*y*13 + 7), 0xffff})
+			}
+		}
+		return m
+	case "nrgba64":
+		m := image.NewNRGBA64(r)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				m.SetNRGBA64(x, y, color.NRGBA64{uint16(x * 1237), uint16(y * 2011), uint16(x*y*13 + 7), uint16(0xffff - (x*997+y*31)%0xf000)})
+			}
+		}
+		return m
+	case "alpha":
+		m := image.NewAlpha(r)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				m.SetAlpha(x, y, color.Alpha{uint8(x*4 + y)})
+			}
+		}
+		return m
+	case "pal2", "pal4", "pal16", "pal256":
+		n := 2
+		switch kind {
+		case "pal4":
+			n = 4
+		case "pal16":
+			n = 16
+		case "pal256":
+			n = 256
+		}
+		pal := make(color.Palette, n)
+		for i := range pal {
+			c := new(color.NRGBA)
+			*c = color.NRGBA{uint8(i * 255 / max(n-1, 1)), uint8(255 - i), uint8(i * 7), uint8(255 - i%3*40)}
+			pal[i] = c
+		}
+		*p = pal
+		m := image.NewPaletted(r, pal)
+		for y := 0; y < gh; y++ {
+			for x := 0; x < gw; x++ {
+				m.SetColorIndex(x, y, uint8((x*3+y*5)%n))
+			}
+		}
+		return m
+	case "sub":
+		m := gen("rgba", p).(*image.RGBA)
+		defer m.Free()
+		sub := m.SubImage(image.Rect(7, 5, 40, 26)).(*image.RGBA)
+		// A copy that owns its pixels, so that the original can go.
+		c := image.NewRGBA(sub.Bounds())
+		for y := sub.Bounds().Min.Y; y < sub.Bounds().Max.Y; y++ {
+			for x := sub.Bounds().Min.X; x < sub.Bounds().Max.X; x++ {
+				c.SetRGBA(x, y, sub.RGBAAt(x, y))
+			}
+		}
+		free(sub)
+		return c
+	}
+	panic("no such kind")
+}
+
+// pixOf returns the pixels of an image of the package image that the decoder makes.
+func pixOf(m image.Image) []byte {
+	switch m := m.(type) {
+	case *image.RGBA:
+		return m.Pix
+	case *image.NRGBA:
+		return m.Pix
+	case *image.RGBA64:
+		return m.Pix
+	case *image.NRGBA64:
+		return m.Pix
+	case *image.Gray:
+		return m.Pix
+	case *image.Gray16:
+		return m.Pix
+	case *image.Alpha:
+		return m.Pix
+	case *image.Paletted:
+		return m.Pix
+	}
+	panic("no such type")
+}
+
+// palCRC is the CRC-32 of the colors of a palette as four bytes each.
+func palCRC(m image.Image) uint32 {
+	p, ok := m.(*image.Paletted)
+	if !ok {
+		return 0
+	}
+	var b [dynamic]byte
+	defer free(b)
+	for _, c := range p.Palette {
+		r, g, bb, a := c.RGBA()
+		b = append(b, byte(r>>8), byte(g>>8), byte(bb>>8), byte(a>>8))
+	}
+	return crc32.ChecksumIEEE(b[:])
+}
+
+// typeName says the type of what the decoder returns, as %T does in Go.
+func typeName(m image.Image) string {
+	switch m.(type) {
+	case *image.RGBA:
+		return "*image.RGBA"
+	case *image.NRGBA:
+		return "*image.NRGBA"
+	case *image.RGBA64:
+		return "*image.RGBA64"
+	case *image.NRGBA64:
+		return "*image.NRGBA64"
+	case *image.Gray:
+		return "*image.Gray"
+	case *image.Gray16:
+		return "*image.Gray16"
+	case *image.Alpha:
+		return "*image.Alpha"
+	case *image.Paletted:
+		return "*image.Paletted"
+	}
+	return "?"
+}
+
+// goWrites has the size and the CRC-32 of what Go 1.27.3 writes for each kind
+// of image at each CompressionLevel (0 is the default, -1 NoCompression, -2
+// BestSpeed, -3 BestCompression): a program in Go printed it.
+var goWrites = []struct {
+	kind  string
+	level int
+	size  int
+	crc   uint32
+}{
+	{"rgba", 0, 348, 0xd82290cd},	{"rgba", -1, 5030, 0x9184f3cc},	{"rgba", -2, 431, 0x7bc4ea39},	{"rgba", -3, 272, 0x99882143},	{"rgbaalpha", 0, 1946, 0xf344a29c},	{"rgbaalpha", -1, 6673, 0xb88b57e7},	{"rgbaalpha", -2, 2245, 0xc5d75681},	{"rgbaalpha", -3, 1820, 0x8ede6c9b},	{"nrgba", 0, 121, 0xcb1282df},	{"nrgba", -1, 6673, 0xe3a397ac},	{"nrgba", -2, 121, 0xbbe8fdf5},	{"nrgba", -3, 121, 0x3ce34203},	{"nrgbaopaque", 0, 453, 0x3482a501},	{"nrgbaopaque", -1, 5030, 0x2fe8ea17},	{"nrgbaopaque", -2, 512, 0xf06ba49c},	{"nrgbaopaque", -3, 439, 0x1c51f1b7},	{"gray", 0, 122, 0xfc1b233e},	{"gray", -1, 1744, 0xd5e706a1},	{"gray", -2, 128, 0x84378125},	{"gray", -3, 117, 0x8ef05450},	{"gray16", 0, 322, 0xf4c0de1a},	{"gray16", -1, 3387, 0x1cd7aa99},	{"gray16", -2, 403, 0x72a5d97e},	{"gray16", -3, 283, 0x3cae0f08},	{"rgba64", 0, 1700, 0x4550d263},	{"rgba64", -1, 9959, 0x89078160},	{"rgba64", -2, 2108, 0xea2f5f07},	{"rgba64", -3, 1639, 0x37001595},	{"nrgba64", 0, 2367, 0xaadef9c4},	{"nrgba64", -1, 13245, 0xc430e77f},	{"nrgba64", -2, 2825, 0x6b2b67d4},	{"nrgba64", -3, 2265, 0x5513c508},	{"alpha", 0, 126, 0xf16a096d},	{"alpha", -1, 6673, 0x4ef68639},	{"alpha", -2, 126, 0xb716fa22},	{"alpha", -3, 123, 0x08c1754b},	{"pal2", 0, 110, 0xf20704ed},	{"pal2", -1, 350, 0xb1a8c653},	{"pal2", -2, 120, 0xab04bb71},	{"pal2", -3, 113, 0x493e897d},	{"pal4", 0, 129, 0x81d73c09},	{"pal4", -1, 574, 0xb8b155d7},	{"pal4", -2, 129, 0xa9cbd4cc},	{"pal4", -3, 129, 0x4e47ba52},	{"pal16", 0, 258, 0x31469185},	{"pal16", -1, 1025, 0xd89395ee},	{"pal16", -2, 287, 0xbdf9eada},	{"pal16", -3, 258, 0xcb35e40c},	{"pal256", 0, 1504, 0x6d7f8878},	{"pal256", -1, 2791, 0xa0a18e43},	{"pal256", -2, 1585, 0xf8d4a8d7},	{"pal256", -3, 1496, 0x6999ee3e},	{"sub", 0, 282, 0xad473d6c},	{"sub", -1, 2170, 0x5f6d3185},	{"sub", -2, 344, 0xfb18ac9e},	{"sub", -3, 267, 0x43051066},}
+
+// goDecodes is what Go 1.27.3 makes of the files that it wrote
+// (testdata/go-written, the default level): the type of the image, its size
+// (width*1000+height), the CRC-32 of its pixels and of the colors of its
+// palette.
+var goDecodes = []struct {
+	kind    string
+	typ     string
+	size    int
+	pixCRC  uint32
+	palCRC  uint32
+}{
+	{"rgba", "*image.RGBA", 53031, 0x83ccf251, 0x00000000},
+	{"rgbaalpha", "*image.NRGBA", 53031, 0xb9153e3c, 0x00000000},
+	{"nrgba", "*image.NRGBA", 53031, 0x4bd60227, 0x00000000},
+	{"nrgbaopaque", "*image.RGBA", 53031, 0xfc84dff3, 0x00000000},
+	{"gray", "*image.Gray", 53031, 0x33fbae64, 0x00000000},
+	{"gray16", "*image.Gray16", 53031, 0xa690ba4c, 0x00000000},
+	{"rgba64", "*image.RGBA64", 53031, 0x58fc97b8, 0x00000000},
+	{"nrgba64", "*image.NRGBA64", 53031, 0xe6a2b513, 0x00000000},
+	{"alpha", "*image.NRGBA", 53031, 0x860b1406, 0x00000000},
+	{"pal2", "*image.Paletted", 53031, 0x0c926931, 0x6a372945},
+	{"pal4", "*image.Paletted", 53031, 0xa8cbb742, 0xa6685ede},
+	{"pal16", "*image.Paletted", 53031, 0x1aa5333f, 0xd4c26e01},
+	{"pal256", "*image.Paletted", 53031, 0x33fbae64, 0xb540a73f},
+	{"sub", "*image.RGBA", 33021, 0x6350cf0f, 0x00000000},
+}
+
+// diffLossy is diff, with the image that was written converted to the NRGBA
+// that PNG has for an alpha-premultiplied image with variable alpha, as
+// TestWriteRGBA of Go does.
+func diffLossy(kind string, want, got image.Image) string {
+	if kind == "rgbaalpha" {
+		n := convertToNRGBA(want)
+		defer n.Free()
+		return diff(n, got)
+	}
+	return diff(want, got)
+}
+
+// encodeBytes returns what Encoder writes for m at a level, in a block of the
+// temporary allocator.
+func encodeBytes(m image.Image, level CompressionLevel) []byte cant {
+	var b bytes.Buffer
+	defer b.Free()
+	e := Encoder{CompressionLevel: level}
+	try e.Encode(&b, m)
+	return bytes.Clone(b.Bytes(), context.temp)
+}
+
+// TestSameAsGo: what the encoder writes is what Go's encoder writes, byte for
+// byte, for every kind of image and every level.
+func TestSameAsGo(t *testing.T) {
+	for _, tt := range goWrites {
+		var p color.Palette
+		m := gen(tt.kind, &p)
+		b, err := encodeBytes(m, CompressionLevel(tt.level))
+		if err != nil {
+			t.Errorf("%s at %d: %s", tt.kind, tt.level, err.Route())
+		} else if crc := crc32.ChecksumIEEE(b); len(b) != tt.size || crc != tt.crc {
+			t.Errorf("%s at %d: %d bytes with CRC %08x, Go writes %d with %08x", tt.kind, tt.level, len(b), crc, tt.size, tt.crc)
+		}
+		freeImage(m)
+		p.Free()
+	}
+}
+
+// TestReadsWhatGoWrote: a file that Go wrote is read to the pixels that Go
+// reads (the type of the image, its pixels and its palette), and to the colors
+// of the image that was written.
+func TestReadsWhatGoWrote(t *testing.T) {
+	for _, tt := range goDecodes {
+		data, err := os.ReadFile(strings.Concat(context.temp, "testdata/go-written/", tt.kind, ".png"), context.temp)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		m, err := decodeBytes(data)
+		if err != nil {
+			t.Errorf("%s: %s", tt.kind, err.Route())
+			continue
+		}
+		b := m.Bounds()
+		if typeName(m) != tt.typ || b.Dx()*1000+b.Dy() != tt.size || crc32.ChecksumIEEE(pixOf(m)) != tt.pixCRC || palCRC(m) != tt.palCRC {
+			t.Errorf("%s: %s %dx%d pixels %08x palette %08x; Go reads %s %d pixels %08x palette %08x", tt.kind, typeName(m), b.Dx(), b.Dy(), crc32.ChecksumIEEE(pixOf(m)), palCRC(m), tt.typ, tt.size, tt.pixCRC, tt.palCRC)
+		}
+		var p color.Palette
+		want := gen(tt.kind, &p)
+		if d := diffLossy(tt.kind, want, m); d != "" {
+			t.Errorf("%s: %s", tt.kind, d)
+		}
+		freeImage(want)
+		p.Free()
+		freeImage(m)
+	}
+}
+
+// TestRoundTrip: every kind of image at every level is read back to its colors.
+func TestRoundTrip(t *testing.T) {
+	for _, kind := range []string{"rgba", "rgbaalpha", "nrgba", "nrgbaopaque", "gray", "gray16", "rgba64", "nrgba64", "alpha", "pal2", "pal4", "pal16", "pal256", "sub"} {
+		for _, level := range []CompressionLevel{DefaultCompression, NoCompression, BestSpeed, BestCompression} {
+			var p color.Palette
+			m := gen(kind, &p)
+			b, err := encodeBytes(m, level)
+			if err != nil {
+				t.Errorf("%s: %s", kind, err.Route())
+			} else if back, err := decodeBytes(b); err != nil {
+				t.Errorf("%s at %d: %s", kind, level, err.Route())
+			} else {
+				if d := diffLossy(kind, m, back); d != "" {
+					t.Errorf("%s at %d: %s", kind, level, d)
+				}
+				freeImage(back)
+			}
+			freeImage(m)
+			p.Free()
+		}
+	}
+}
+
+// ---- Failures: every tag has its test, with its route ----
+
+// chunk appends a chunk, with its length and its checksum, to b.
+func chunk(b *[dynamic]byte, name string, data []byte) {
+	var n [4]byte
+	binary.BigEndian.PutUint32(n[:], uint32(len(data)))
+	*b = append(*b, n[0], n[1], n[2], n[3])
+	start := len(*b)
+	for i := 0; i < len(name); i++ {
+		*b = append(*b, name[i])
+	}
+	*b = append(*b, data...)
+	binary.BigEndian.PutUint32(n[:], crc32.ChecksumIEEE((*b)[start:]))
+	*b = append(*b, n[0], n[1], n[2], n[3])
+}
+
+// header appends the signature of a PNG file to b.
+func header(b *[dynamic]byte) {
+	for i := 0; i < len(pngHeader); i++ {
+		*b = append(*b, pngHeader[i])
+	}
+}
+
+// ihdr is the data of an IHDR chunk of width by height, bit depth, color type and
+// interlace method.
+func ihdr(width, height uint32, depth, ct, interlace byte) []byte {
+	b := make([]byte, 13, context.temp)
+	binary.BigEndian.PutUint32(b[0:4], width)
+	binary.BigEndian.PutUint32(b[4:8], height)
+	b[8], b[9], b[10], b[11], b[12] = depth, ct, 0, 0, interlace
+	return b
+}
+
+// zero1 is the zlib stream of the two bytes 0 0, the row of a 1x1 gray image.
+var zero1 = [...]byte{0x78, 0x9c, 0x63, 0x60, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01}
+
+// zbytes is the zlib stream of n bytes of zeros, made by the compressor of
+// this package's own dependency.
+func zbytes(n int) []byte {
+	var b bytes.Buffer
+	defer b.Free()
+	w := zlib.NewWriter(&b)
+	_, _ = w.Write(make([]byte, n, context.temp))
+	_ = w.Close()
+	return bytes.Clone(b.Bytes(), context.temp)
+}
+
+// gray1 builds the file of a gray image of 1x1 with the chunks that the
+// caller adds before the IDAT chunk by before, and after it by after.
+func gray1(before, after func(b *[dynamic]byte)) []byte {
+	var b [dynamic]byte
+	defer free(b)
+	header(&b)
+	chunk(&b, "IHDR", ihdr(1, 1, 8, ctGrayscale, 0))
+	if before != nil {
+		before(&b)
+	}
+	chunk(&b, "IDAT", zero1[:])
+	if after != nil {
+		after(&b)
+	}
+	chunk(&b, "IEND", nil)
+	return bytes.Clone(b[:], context.temp)
+}
+
+// decodeConfigBytes asks for the configuration of data; the caller frees it
+// with image.FreeConfig.
+func decodeConfigBytes(data []byte) image.Config cant {
+	r := bytes.NewReader(data)
+	return try DecodeConfig(&r)
+}
+
+// mustFail decodes data, frees the image of a decode that does not fail, and
+// returns the error.
+func mustFail(t *testing.T, data []byte) error {
+	img, err := decodeBytes(data)
+	if err == nil {
+		freeImage(img)
+		t.Fatal("Decode: no error")
+	}
+	return err
+}
+
+func msgOf(err error) string {
+	msg, _ := err.String("msg")
+	return msg
+}
+
+func TestGoodTinyFile(t *testing.T) {
+	img, err := decodeBytes(gray1(nil, nil))
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer freeImage(img)
+	if g, ok := at(img, 0, 0).(*color.Gray); !ok || g.Y != 0 {
+		t.Errorf("a 1x1 gray file: %v", at(img, 0, 0))
+	}
+}
+
+// The end of the input: the failure UnexpectedEOF of Decode and of DecodeConfig,
+// for a reader that ends at every place of a file, and not for another cause.
+func TestUnexpectedEOF(t *testing.T) {
+	data := gray1(nil, nil)
+	for n := 0; n < len(data); n++ {
+		sr := bytes.NewReader(data[:n])
+		img, err := Decode(&sr)
+		if err == nil {
+			freeImage(img)
+			t.Fatalf("Decode of %d bytes of %d: no error", n, len(data))
+		}
+		// A cut in the compressed data is "not enough pixel data" in Go too.
+		// And the cut in the last bytes of the stream, where only its end is asked
+		// for, is a FormatError with the text "unexpected EOF".
+		if !err.HasRoute(Decode.UnexpectedEOF) && !(err.HasRoute(Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass.Format) && msgOf(err) == "not enough pixel data") &&
+			!(err.HasRoute(Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format) && msgOf(err) == "unexpected EOF") {
+			t.Fatalf("Decode of %d bytes of %d: %s", n, len(data), err.Route())
+		}
+	}
+	// The configuration is known after the IHDR chunk (here: after the IDAT).
+	for n := 0; n < 33; n++ {
+		sr := bytes.NewReader(data[:n])
+		cfg, err := DecodeConfig(&sr)
+		if err == nil {
+			image.FreeConfig(cfg)
+			t.Fatalf("DecodeConfig of %d bytes: no error", n)
+		}
+		if !err.HasRoute(DecodeConfig.UnexpectedEOF) {
+			t.Fatalf("DecodeConfig of %d bytes: %s", n, err.Route())
+		}
+	}
+	sr := bytes.NewReader(data[:33])
+	cfg, err := DecodeConfig(&sr)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if cfg.Width != 1 || cfg.Height != 1 || cfg.ColorModel != color.GrayModel {
+		t.Errorf("%v", cfg)
+	}
+}
+
+func TestNotAPNG(t *testing.T) {
+	data := gray1(nil, nil)
+	data[3] = 'X'
+	if err := mustFail(t, data); !err.HasRoute(decodeBytes->Decode->decoder.checkHeader.Format) || msgOf(err) != "not a PNG file" {
+		t.Errorf("%s %q", err.Route(), msgOf(err))
+	}
+	data = gray1(nil, nil)
+	data[6] = 0
+	if err := mustFail(t, data); !err.HasRoute(Decode->decoder.checkHeader.Format) {
+		t.Errorf("%s", err.Route())
+	}
+	_, err := decodeConfigBytes(data)
+	if !err.HasRoute(decodeConfigBytes->DecodeConfig->decoder.checkHeader.Format) {
+		t.Errorf("%s", err.Route())
+	}
+}
+
+func TestIHDRFailures(t *testing.T) {
+	good := func(mod func(b []byte), length int) []byte {
+		var b [dynamic]byte
+		defer free(b)
+		header(&b)
+		h := ihdr(1, 1, 8, ctGrayscale, 0)
+		if mod != nil {
+			mod(h)
+		}
+		chunk(&b, "IHDR", h[:length])
+		return bytes.Clone(b[:], context.temp)
+	}
+	cases := []struct {
+		name string
+		data []byte
+		msg  string
+		unsupported bool
+	}{
+		{"short IHDR", good(nil, 12), "bad IHDR length", false},
+		{"compression", good(func(b []byte) { b[10] = 1 }, 13), "compression method", true},
+		{"filter", good(func(b []byte) { b[11] = 1 }, 13), "filter method", true},
+		{"interlace", good(func(b []byte) { b[12] = 2 }, 13), "invalid interlace method", false},
+		{"width 0", good(func(b []byte) { b[3] = 0 }, 13), "non-positive dimension", false},
+		{"width 2^31", good(func(b []byte) { b[0] = 0x80 }, 13), "non-positive dimension", false},
+		{"height 0", good(func(b []byte) { b[7] = 0 }, 13), "non-positive dimension", false},
+		{"overflow", good(func(b []byte) { b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7] = 0x7f, 0xff, 0xff, 0xfe, 0x7f, 0xff, 0xff, 0xfe }, 13), "dimension overflow", true},
+		{"depth 3", good(func(b []byte) { b[8] = 3 }, 13), "bit depth, color type", true},
+		{"depth 16 palette", good(func(b []byte) { b[8], b[9] = 16, ctPaletted }, 13), "bit depth, color type", true},
+		{"color type 5", good(func(b []byte) { b[9] = 5 }, 13), "bit depth, color type", true},
+	}
+	for _, tt := range cases {
+		err := mustFail(t, tt.data)
+		if tt.unsupported {
+			if !err.HasRoute(Decode->decoder.parseChunk->decoder.parseIHDR.Unsupported) {
+				t.Errorf("%s: %s", tt.name, err.Route())
+			}
+		} else if !err.HasRoute(Decode->decoder.parseChunk->decoder.parseIHDR.Format) {
+			t.Errorf("%s: %s", tt.name, err.Route())
+		}
+		if msgOf(err) != tt.msg {
+			t.Errorf("%s: %q, want %q", tt.name, msgOf(err), tt.msg)
+		}
+	}
+	// A bit depth and a color type that nothing has: the two numbers are said.
+	err := mustFail(t, cases[8].data)
+	if d, _ := err.Int("depth"); d != 3 {
+		t.Errorf("depth %d", d)
+	}
+	if ct, _ := err.Int("colorType"); ct != 0 {
+		t.Errorf("color type %d", ct)
+	}
+}
+
+func TestChunkOrder(t *testing.T) {
+	plte3 := []byte{1, 2, 3}
+	// PLTE twice, tRNS of a gray image after PLTE, and an IDAT before the IHDR.
+	data := gray1(func(b *[dynamic]byte) {
+		chunk(b, "PLTE", plte3)
+	}, nil)
+	err := mustFail(t, data)
+	// A PLTE chunk of a gray image: its color type does not have a palette.
+	if !err.HasRoute(Decode->decoder.parseChunk->decoder.parsePLTE.Format) || msgOf(err) != "PLTE, color type mismatch" {
+		t.Errorf("%s %q", err.Route(), msgOf(err))
+	}
+	data = gray1(func(b *[dynamic]byte) {
+		chunk(b, "tRNS", []byte{0, 0})
+		chunk(b, "tRNS", []byte{0, 0})
+	}, nil)
+	err = mustFail(t, data)
+	if !err.HasRoute(Decode->decoder.parseChunk.Format) || msgOf(err) != "chunk out of order" {
+		t.Errorf("%s %q", err.Route(), msgOf(err))
+	}
+	var b [dynamic]byte
+	defer free(b)
+	header(&b)
+	chunk(&b, "IDAT", zero1[:])
+	err = mustFail(t, b[:])
+	if !err.HasRoute(Decode->decoder.parseChunk.Format) || msgOf(err) != "chunk out of order" {
+		t.Errorf("%s %q", err.Route(), msgOf(err))
+	}
+	// IEND before an IDAT.
+	clear(b[:])
+	b = b[:0]
+	header(&b)
+	chunk(&b, "IHDR", ihdr(1, 1, 8, ctGrayscale, 0))
+	chunk(&b, "IEND", nil)
+	err = mustFail(t, b[:])
+	if !err.HasRoute(Decode->decoder.parseChunk.Format) {
+		t.Errorf("%s", err.Route())
+	}
+	// A second IHDR.
+	b = b[:0]
+	header(&b)
+	chunk(&b, "IHDR", ihdr(1, 1, 8, ctGrayscale, 0))
+	chunk(&b, "IHDR", ihdr(1, 1, 8, ctGrayscale, 0))
+	err = mustFail(t, b[:])
+	if !err.HasRoute(Decode->decoder.parseChunk.Format) {
+		t.Errorf("%s", err.Route())
+	}
+	// A paletted image without a PLTE chunk.
+	b = b[:0]
+	header(&b)
+	chunk(&b, "IHDR", ihdr(1, 1, 8, ctPaletted, 0))
+	chunk(&b, "IDAT", zero1[:])
+	err = mustFail(t, b[:])
+	if !err.HasRoute(Decode->decoder.parseChunk.Format) {
+		t.Errorf("%s", err.Route())
+	}
+}
+
+func TestPLTEFailures(t *testing.T) {
+	for _, n := range []int{0, 1, 2, 4, 6, 3 * 257, 3 * 3} {
+		var b [dynamic]byte
+		header(&b)
+		chunk(&b, "IHDR", ihdr(1, 1, 1, ctPaletted, 0)) // 1 bit: two colors at most
+		chunk(&b, "PLTE", make([]byte, n, context.temp))
+		chunk(&b, "IEND", nil)
+		err := mustFail(t, b[:])
+		free(b)
+		// 2 bytes is no whole color, 0 is no color, 6 is two colors (good: then no IDAT).
+		want := n != 6
+		if want && (!err.HasRoute(Decode->decoder.parseChunk->decoder.parsePLTE.Format) || msgOf(err) != "bad PLTE length") {
+			t.Errorf("%d bytes: %s %q", n, err.Route(), msgOf(err))
+		}
+		if !want && !err.HasRoute(Decode->decoder.parseChunk.Format) {
+			t.Errorf("%d bytes: %s", n, err.Route())
+		}
+	}
+}
+
+func TestTRNSFailures(t *testing.T) {
+	// A gray image has a tRNS chunk of two bytes, a color image of six, a palette
+	// of up to 256: another length is the failure.
+	for _, tt := range []struct {
+		depth, ct byte
+		n         int
+		plte      bool
+	}{
+		{8, ctGrayscale, 3, false},
+		{8, ctGrayscale, 0, false},
+		{8, ctTrueColor, 2, false},
+		{8, ctPaletted, 257, true},
+		{8, ctGrayscaleAlpha, 2, false}, // a tRNS chunk for an image with an alpha channel
+		{8, ctTrueColorAlpha, 6, false},
+	} {
+		var b [dynamic]byte
+		header(&b)
+		chunk(&b, "IHDR", ihdr(1, 1, tt.depth, tt.ct, 0))
+		if tt.plte {
+			chunk(&b, "PLTE", []byte{1, 2, 3})
+		}
+		chunk(&b, "tRNS", make([]byte, tt.n, context.temp))
+		chunk(&b, "IDAT", zero1[:])
+		chunk(&b, "IEND", nil)
+		err := mustFail(t, b[:])
+		free(b)
+		if !err.HasRoute(Decode->decoder.parseChunk->decoder.parsetRNS.Format) {
+			t.Errorf("%v: %s", tt, err.Route())
+		}
+	}
+}
+
+func TestIENDFailure(t *testing.T) {
+	data := gray1(nil, nil)
+	// The last 12 bytes are the IEND chunk: give it a byte of data.
+	var b [dynamic]byte
+	defer free(b)
+	b = append(b, data[:len(data)-12]...)
+	chunk(&b, "IEND", []byte{0})
+	err := mustFail(t, b[:])
+	if !err.HasRoute(Decode->decoder.parseChunk->decoder.parseIEND.Format) || msgOf(err) != "bad IEND length" {
+		t.Errorf("%s %q", err.Route(), msgOf(err))
+	}
+}
+
+func TestPixelDataFailures(t *testing.T) {
+	// Two rows are due and the stream has one: "not enough pixel data" from the row.
+	var b [dynamic]byte
+	defer free(b)
+	header(&b)
+	chunk(&b, "IHDR", ihdr(1, 2, 8, ctGrayscale, 0))
+	chunk(&b, "IDAT", zbytes(2))
+	chunk(&b, "IEND", nil)
+	err := mustFail(t, b[:])
+	if !err.HasRoute(Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass.Format) || msgOf(err) != "not enough pixel data" {
+		t.Errorf("%s %q", err.Route(), msgOf(err))
+	}
+	// Too much: three rows of data for two.
+	b = b[:0]
+	header(&b)
+	chunk(&b, "IHDR", ihdr(1, 2, 8, ctGrayscale, 0))
+	chunk(&b, "IDAT", zbytes(6))
+	chunk(&b, "IEND", nil)
+	err = mustFail(t, b[:])
+	if !err.HasRoute(Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format) || msgOf(err) != "too much pixel data" {
+		t.Errorf("%s %q", err.Route(), msgOf(err))
+	}
+	// A bad filter type.
+	var raw [2]byte
+	raw[0] = 9
+	var z bytes.Buffer
+	defer z.Free()
+	zw := zlib.NewWriter(&z)
+	_, _ = zw.Write(raw[:])
+	_ = zw.Close()
+	b = b[:0]
+	header(&b)
+	chunk(&b, "IHDR", ihdr(1, 1, 8, ctGrayscale, 0))
+	chunk(&b, "IDAT", z.Bytes())
+	chunk(&b, "IEND", nil)
+	err = mustFail(t, b[:])
+	if !err.HasRoute(Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass.Format) || msgOf(err) != "bad filter type" {
+		t.Errorf("%s %q", err.Route(), msgOf(err))
+	}
+	// The image data goes on in a chunk that is no IDAT: the stream is cut.
+	z.Reset()
+	zw = zlib.NewWriter(&z)
+	_, _ = zw.Write(make([]byte, 2000, context.temp))
+	_ = zw.Close()
+	half := z.Bytes()[:z.Len()/2]
+	b = b[:0]
+	header(&b)
+	chunk(&b, "IHDR", ihdr(1, 1000, 8, ctGrayscale, 0))
+	chunk(&b, "IDAT", half)
+	chunk(&b, "IEND", nil)
+	err = mustFail(t, b[:])
+	if !err.HasRoute(Reader.fill->decoder.Read.Format) || msgOf(err) != "not enough pixel data" {
+		t.Errorf("%s %q", err.Route(), msgOf(err))
+	}
+}
+
+func TestEncodeFailures(t *testing.T) {
+	// An image without a pixel, and a palette that is empty or has too many colors.
+	empty := image.NewNRGBA(image.Rect(0, 0, 0, 5))
+	defer empty.Free()
+	err := Encode(io.Discard, empty)
+	if err == nil || !err.HasRoute(Encode->Encoder.Encode.Format) || msgOf(err) != "invalid image size" {
+		t.Fatalf("%v", err)
+	}
+	if w, _ := err.Int("width"); w != 0 {
+		t.Errorf("width %d", w)
+	}
+	for _, n := range []int{0, 257} {
+		pal := make(color.Palette, n)
+		for i := range pal {
+			pal[i] = color.Copy(color.RGBA{uint8(i), 0, 0, 255})
+		}
+		m := image.NewPaletted(image.Rect(0, 0, 4, 4), pal)
+		err := Encode(io.Discard, m)
+		if err == nil || !err.HasRoute(Encode->Encoder.Encode->encoder.writePLTEAndTRNS.Format) || msgOf(err) != "bad palette length" {
+			t.Errorf("palette of %d: %v", n, err)
+		}
+		m.Free()
+		pal.Free()
+	}
+	// A chunk of 4 GB is refused before any byte of it is read: the slice is a
+	// header that is never dereferenced.
+	var one byte
+	var e encoder
+	e.w = io.Discard
+	type sliceHeader struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	huge := sliceHeader{data: unsafe.Pointer(&one), len: 1 << 32, cap: 1 << 32}
+	err = e.writeChunk(*(*[]byte)(unsafe.Pointer(&huge)), "IDAT")
+	if err == nil || !err.HasRoute(encoder.writeChunk.Unsupported) {
+		t.Errorf("a chunk of 4 GB: %v", err)
+	}
+}
+
+func TestEncodeFailsWhereWriterFails(t *testing.T) {
+	m := image.NewNRGBA(image.Rect(0, 0, 40, 40))
+	defer m.Free()
+	var full bytes.Buffer
+	defer full.Free()
+	if err := Encode(&full, m); err != nil {
+		t.Fatal(err.Route())
+	}
+	// A writer that fails after n writes, for every n up to those of a whole
+	// file: the error is the writer's, and nothing stays allocated.
+	for n := 0; n < 10; n++ {
+		w := failWriter{n: n}
+		err := Encode(&w, m)
+		if err == nil || err.Tag != failWriter.Write.Full {
+			t.Errorf("n=%d: %v", n, err)
+		}
+	}
+}
+
+// A failWriter fails the write after n good ones.
+type failWriter struct{ n int }
+
+func (w *failWriter) Write(p []byte) int cant Full {
+	if w.n == 0 {
+		fail Full("no room")
+	}
+	w.n--
+	return len(p)
+}
+
+// The Encoder with a pool of buffers: the rows and the buffer of the writer are
+// those of the buffer, given back by Free, and two images that are written one
+// after the other give the bytes that one gives.
+type onePool struct{ b *EncoderBuffer }
+
+func (p *onePool) Get() *EncoderBuffer  { return p.b }
+func (p *onePool) Put(b *EncoderBuffer) { p.b = b }
+
+func TestBufferPool(t *testing.T) {
+	p := &onePool{}
+	e := Encoder{BufferPool: p}
+	var m [3]image.Image
+	sizes := [3]int{20, 41, 7}
+	for i := range m {
+		img := image.NewNRGBA(image.Rect(0, 0, sizes[i], sizes[i]+3))
+		for j := range img.Pix {
+			img.Pix[j] = uint8(j*7 + i)
+		}
+		m[i] = img
+	}
+	// A defer inside the loop would run at the end of its iteration.
+	defer func() {
+		for i := range m {
+			freeImage(m[i])
+		}
+	}()
+	for round := 0; round < 3; round++ {
+		for i := range m {
+			var with, without bytes.Buffer
+			if err := e.Encode(&with, m[i]); err != nil {
+				t.Fatal(err.Route())
+			}
+			if err := Encode(&without, m[i]); err != nil {
+				t.Fatal(err.Route())
+			}
+			if !bytes.Equal(with.Bytes(), without.Bytes()) {
+				t.Errorf("image %d, round %d: %d and %d bytes", i, round, with.Len(), without.Len())
+			}
+			with.Free()
+			without.Free()
+		}
+	}
+	if p.b == nil {
+		t.Fatal("the pool was not given the buffer")
+	}
+	p.b.Free()
+	p.b = nil
+	// Free of a buffer that was never used does nothing.
+	var unused EncoderBuffer
+	unused.Free()
+}
+
+// A huge size in the header with no data behind it: the failure is the missing
+// data, and what was made for the image is given back.
+func TestHeaderWithoutData(t *testing.T) {
+	for _, tt := range []struct{ w, h uint32 }{{3000, 3000}, {1, 20000}, {20000, 1}, {7, 1 << 20}} {
+		var b [dynamic]byte
+		header(&b)
+		chunk(&b, "IHDR", ihdr(tt.w, tt.h, 8, ctTrueColorAlpha, 0))
+		chunk(&b, "IDAT", zero1[:])
+		chunk(&b, "IEND", nil)
+		tr := mem.NewTracking()
+		sr := bytes.NewReader(b[:])
+		img, err := Decode(&sr, tr.Allocator())
+		if err == nil {
+			freeImage(img)
+			t.Fatalf("%dx%d: no error", tt.w, tt.h)
+		}
+		if tr.Live() != 0 {
+			t.Errorf("%dx%d: %d blocks left", tt.w, tt.h, tr.Live())
+		}
+		free(b)
+		tr.Destroy()
+	}
+}
+
+// Every byte of a file, cut at every length, and changed one at a time: the
+// decoder returns an image or fails with a tag, never panics, and leaves
+// nothing allocated.
+func TestCorruptAndTruncated(t *testing.T) {
+	files := []string{"testdata/pngsuite/basn3p08.png", "testdata/pngsuite/basn6a16.png", "testdata/pngsuite/basn3p04-31i.png", "testdata/pngsuite/ftbbn3p08.png", "testdata/pngsuite/basn0g01.png"}
+	for _, name := range files {
+		data, err := os.ReadFile(name, context.temp)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		tr := mem.NewTracking()
+		a := tr.Allocator()
+		for n := 0; n < len(data); n += 1 + n/40 {
+			sr := bytes.NewReader(data[:n])
+			if img, err := Decode(&sr, a); err == nil {
+				freeImage(img)
+			}
+			sr = bytes.NewReader(data[:n])
+			if cfg, err := DecodeConfig(&sr, a); err == nil {
+				image.FreeConfig(cfg, a)
+			}
+		}
+		mod := bytes.Clone(data, context.temp)
+		for i := 0; i < len(mod); i++ {
+			old := mod[i]
+			for _, v := range []byte{old ^ 1, old ^ 0x80, 0, 0xff} {
+				mod[i] = v
+				sr := bytes.NewReader(mod)
+				if img, err := Decode(&sr, a); err == nil {
+					freeImage(img)
+				}
+			}
+			mod[i] = old
+		}
+		if tr.Live() != 0 {
+			t.Errorf("%s: %d blocks left", name, tr.Live())
+		}
+		tr.Destroy()
+	}
+}
+
+// A decoded image owns its pixels (and its palette): Free gives back everything,
+// and the sub-image shares them.
+func TestDecodedImagesOwn(t *testing.T) {
+	for _, fn := range filenames {
+		data, err := os.ReadFile(strings.Concat(context.temp, "testdata/pngsuite/", fn, ".png"), context.temp)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		tr := mem.NewTracking()
+		a := tr.Allocator()
+		sr := bytes.NewReader(data)
+		img, err := Decode(&sr, a)
+		if err != nil {
+			t.Fatalf("%s: %s", fn, err.Route())
+		}
+		if tr.Live() == 0 {
+			t.Errorf("%s: nothing allocated", fn)
+		}
+		freeImage(img)
+		if tr.Live() != 0 {
+			t.Errorf("%s: %d blocks left after Free", fn, tr.Live())
+		}
+		sr = bytes.NewReader(data)
+		cfg, err := DecodeConfig(&sr, a)
+		if err != nil {
+			t.Fatalf("%s: %s", fn, err.Route())
+		}
+		image.FreeConfig(cfg, a)
+		if tr.Live() != 0 {
+			t.Errorf("%s: %d blocks left after FreeConfig", fn, tr.Live())
+		}
+		tr.Destroy()
+	}
+}
+
+// Decode through image.Decode: the format is registered by the package.
+func TestRegistered(t *testing.T) {
+	data, err := os.ReadFile("testdata/pngsuite/basn6a08.png", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	sr := bytes.NewReader(data)
+	img, name, err := image.Decode(&sr)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer freeImage(img)
+	if name != "png" {
+		t.Errorf("format %q", name)
+	}
+	sr = bytes.NewReader(data)
+	cfg, name, err := image.DecodeConfig(&sr)
+	if err != nil || name != "png" || cfg.Width != 32 || cfg.Height != 32 {
+		t.Errorf("%v %q %v", cfg, name, err)
+	}
+	// A paletted file through image.DecodeConfig, freed by image.FreeConfig.
+	data, _ = os.ReadFile("testdata/pngsuite/basn3p08.png", context.temp)
+	sr = bytes.NewReader(data)
+	cfg, _, err = image.DecodeConfig(&sr)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	image.FreeConfig(cfg)
+}
+
+// A decoder that is given a reader that fails: the failure is the reader's.
+type brokenReader struct {
+	data []byte
+	n    int
+}
+
+func (r *brokenReader) Read(p []byte) int cant Lost {
+	if r.n >= len(r.data) {
+		fail Lost("connection lost")
+	}
+	k := copy(p, r.data[r.n:min(r.n+7, len(r.data))])
+	r.n += k
+	return k
+}
+
+func TestReaderFailureIsPassedOn(t *testing.T) {
+	data, _ := os.ReadFile("testdata/pngsuite/basn6a08.png", context.temp)
+	for n := 0; n < len(data); n += 11 {
+		r := brokenReader{data: data[:n]}
+		img, err := Decode(&r)
+		if err == nil {
+			freeImage(img)
+			t.Fatalf("%d bytes: no error", n)
+		}
+		// Where the data is all read and only the end is asked for, Go wraps
+		// the failure in a FormatError, and so does the port.
+		if err.Tag != brokenReader.Read.Lost && !(err.HasRoute(Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format) && msgOf(err) == "connection lost") {
+			t.Errorf("%d bytes: %s", n, err.Route())
+		}
+	}
+}
+
+// Threads that decode and encode at once, each with an allocator of its own: the
+// package keeps no state that is written (the tables are constants).
+func TestParallel(t *testing.T) {
+	data, err := os.ReadFile("testdata/pngsuite/basn6a16.png", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	var mu sync.Mutex
+	failures := 0
+	var threads [4]*thread.Thread
+	for i := range threads {
+		th, terr := thread.Start(func() cant {
+			tr := mem.NewTracking()
+			defer tr.Destroy()
+			a := tr.Allocator()
+			for range 20 {
+				sr := bytes.NewReader(data)
+				img, derr := Decode(&sr, a)
+				ok := derr == nil
+				if ok {
+					var b bytes.Buffer
+					if eerr := Encode(&b, img, a); eerr != nil {
+						ok = false
+					}
+					back := bytes.NewReader(b.Bytes())
+					m2, derr2 := Decode(&back, a)
+					if derr2 != nil {
+						ok = false
+					} else {
+						ok = ok && same(pixOf(img), pixOf(m2))
+						freeImage(m2)
+					}
+					b.Free()
+					freeImage(img)
+				}
+				if !ok || tr.Live() != 0 {
+					mu.Lock()
+					failures++
+					mu.Unlock()
+				}
+			}
+		})
+		if terr != nil {
+			t.Fatal("thread")
+		}
+		threads[i] = th
+	}
+	for _, th := range threads {
+		_ = th.Join()
+	}
+	if failures != 0 {
+		t.Errorf("%d rounds failed", failures)
+	}
+}

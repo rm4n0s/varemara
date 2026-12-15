@@ -9,7 +9,9 @@ package draw
 import (
 	"image"
 	"image/color"
+	"image/png"
 	"mem"
+	"os"
 	"testing"
 	"testing/quick"
 )
@@ -799,7 +801,17 @@ func TestPaletted(t *testing.T) {
 	defer arena.Destroy()
 	context.allocator = arena.Allocator()
 
-	b := image.Rect(0, 0, 320, 240)
+	f, err := os.Open("../testdata/video-001.png")
+	if err != nil {
+		t.Fatalf("open: %v", err.Route())
+	}
+	defer func() { _ = f.Close() }()
+	// The image is memory of the arena of the test.
+	video001, err := png.Decode(&f)
+	if err != nil {
+		t.Fatalf("decode: %v", err.Route())
+	}
+	b := video001.Bounds()
 
 	cgaPalette := color.Palette{
 		color.RGBA{0x00, 0x00, 0x00, 0xff},
@@ -826,6 +838,7 @@ func TestPaletted(t *testing.T) {
 	}{
 		{"uniform", &image.Uniform{C: color.RGBA{0xff, 0x7f, 0xff, 0xff}}},
 		{"gradient", gradient},
+		{"video001", video001},
 	}
 
 	for _, dr := range drawers {

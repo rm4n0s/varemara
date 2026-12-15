@@ -1,0 +1,133 @@
+// The loops of writer.vare that go over the samples of a block, with vectors
+// (SPEC §17.4). Go's loops are the ...Generic functions of writer.vare, which
+// do the blocks at the edges of the image, where the samples of the last row
+// and column are repeated, and which the tests and the benchmarks compare the
+// versions with. The versions here are for a block that lies in the image
+// whole, and give Go's numbers for every input.
+
+package jpeg
+
+import (
+	"image"
+	"simd"
+)
+
+// inside reports whether the 8x8 block whose top-left corner is p is in b whole.
+func inside(b image.Rectangle, p image.Point) bool {
+	return p.X+8 <= b.Max.X && p.Y+8 <= b.Max.Y
+}
+
+// load8 is the eight bytes of s as two vectors of four numbers.
+func load8(s []byte) (simd.I32x4, simd.I32x4) {
+	w := simd.LoadPartU8x16(s[:8]).WidenLo()
+	return w.WidenLo().AsI32x4(), w.WidenHi().AsI32x4()
+}
+
+func grayToYSIMD(m *image.Gray, p image.Point, yBlock *block) {
+	for j := 0; j < 8; j++ {
+		lo, hi := load8(m.Pix[m.PixOffset(p.X, p.Y+j):])
+		lo.Store(yBlock[8*j:])
+		hi.Store(yBlock[8*j+4:])
+	}
+}
+
+// yCbCrSIMDRatio reports whether yCbCrToYCbCrSIMD does the ratio of m: those
+// with a number of Cb and Cr for each pixel of a row (444 and 440) or for each
+// two (422 and 420), when the columns are not negative, where Go's sx/2 rounds
+// towards 0.
+func yCbCrSIMDRatio(m *image.YCbCr) bool {
+	switch m.SubsampleRatio {
+	case image.YCbCrSubsampleRatio444, image.YCbCrSubsampleRatio440:
+		return true
+	case image.YCbCrSubsampleRatio422, image.YCbCrSubsampleRatio420:
+		return m.Rect.Min.X >= 0 && m.Rect.Min.X%2 == 0
+	}
+	return false
+}
+
+func yCbCrToYCbCrSIMD(m *image.YCbCr, p image.Point, yBlock, cbBlock, crBlock *block) {
+	half := m.SubsampleRatio == image.YCbCrSubsampleRatio422 || m.SubsampleRatio == image.YCbCrSubsampleRatio420
+	for j := 0; j < 8; j++ {
+		sy := p.Y + j
+		lo, hi := load8(m.Y[m.YOffset(p.X, sy):])
+		lo.Store(yBlock[8*j:])
+		hi.Store(yBlock[8*j+4:])
+		ci := m.COffset(p.X, sy)
+		if half {
+			// p.X is even: its first number is the one of the first two pixels.
+			cb := simd.LoadPartU8x16(m.Cb[ci : ci+4]).Permute(0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0).WidenLo()
+			cr := simd.LoadPartU8x16(m.Cr[ci : ci+4]).Permute(0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0).WidenLo()
+			cb.WidenLo().AsI32x4().Store(cbBlock[8*j:])
+			cb.WidenHi().AsI32x4().Store(cbBlock[8*j+4:])
+			cr.WidenLo().AsI32x4().Store(crBlock[8*j:])
+			cr.WidenHi().AsI32x4().Store(crBlock[8*j+4:])
+		} else {
+			lo, hi = load8(m.Cb[ci:])
+			lo.Store(cbBlock[8*j:])
+			hi.Store(cbBlock[8*j+4:])
+			lo, hi = load8(m.Cr[ci:])
+			lo.Store(crBlock[8*j:])
+			hi.Store(crBlock[8*j+4:])
+		}
+	}
+}
+
+// rgbaToYCbCrSIMD does the four pixels of a vector at a time: the numbers of
+// color.RGBToYCbCr, and the cut of Cb and Cr to 0 and 255 that its branches
+// make.
+func rgbaToYCbCrSIMD(m *image.RGBA, p image.Point, yBlock, cbBlock, crBlock *block) {
+	ff := simd.SplatU32x4(0xff)
+	zero, top := simd.SplatI32x4(0), simd.SplatI32x4(255)
+	half := simd.SplatI32x4(1 << 15)
+	bias := simd.SplatI32x4(257 << 15)
+	for j := 0; j < 8; j++ {
+		off := m.PixOffset(p.X, p.Y+j)
+		for h := 0; h < 8; h += 4 {
+			px := simd.LoadU8x16(m.Pix[off+4*h:]).AsU32x4()
+			r := (px & ff).AsI32x4()
+			g := ((px >> 8) & ff).AsI32x4()
+			b := ((px >> 16) & ff).AsI32x4()
+			yy := (r*simd.SplatI32x4(19595) + g*simd.SplatI32x4(38470) + b*simd.SplatI32x4(7471) + half) >> 16
+			cb := (b*simd.SplatI32x4(32768) - r*simd.SplatI32x4(11056) - g*simd.SplatI32x4(21712) + bias) >> 16
+			cr := (r*simd.SplatI32x4(32768) - g*simd.SplatI32x4(27440) - b*simd.SplatI32x4(5328) + bias) >> 16
+			yy.Store(yBlock[8*j+h:])
+			cb.Max(zero).Min(top).Store(cbBlock[8*j+h:])
+			cr.Max(zero).Min(top).Store(crBlock[8*j+h:])
+		}
+	}
+}
+
+// scaleSIMD adds the two rows and then the neighbours of a pair of columns, for
+// the four rows of numbers that a block of src gives to dst.
+func scaleSIMD(dst *block, src *[4]block) {
+	two := simd.SplatI32x4(2)
+	lane := simd.I32x4{0, 1, 2, 3}
+	first := lane.Lt(simd.SplatI32x4(2))
+	for i := 0; i < 4; i++ {
+		dstOff := (i&2)<<4 | (i&1)<<2
+		for y := 0; y < 4; y++ {
+			a := simd.LoadI32x4(src[i][16*y:]) + simd.LoadI32x4(src[i][16*y+8:])
+			b := simd.LoadI32x4(src[i][16*y+4:]) + simd.LoadI32x4(src[i][16*y+12:])
+			even := first.Select(a.Permute(0, 2, 0, 2), b.Permute(0, 2, 0, 2))
+			odd := first.Select(a.Permute(1, 3, 1, 3), b.Permute(1, 3, 1, 3))
+			((even + odd + two) >> 2).Store(dst[8*y+dstOff:])
+		}
+	}
+}
+
+// quantizeSIMD is div for four coefficients at a time. A quotient of the
+// numbers here (|a| + b/2 and b are below 2^24) is exact when it is made with
+// 32-bit floats and cut: the quotient of floats is rounded to the nearest, and
+// a quotient that is not a whole number is farther from the next whole number
+// than the rounding goes.
+func quantizeSIMD(b *block, qt *block) {
+	zero := simd.SplatI32x4(0)
+	for i := 0; i < blockSize; i += 4 {
+		a := simd.LoadI32x4(b[i:])
+		d := simd.LoadI32x4(qt[i:])
+		neg := a.Lt(zero)
+		abs := neg.Select(zero-a, a)
+		q := ((abs + (d >> 1)).ToF32x4() / d.ToF32x4()).ToI32x4()
+		neg.Select(zero-q, q).Store(b[i:])
+	}
+}

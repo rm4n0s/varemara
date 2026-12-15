@@ -1,0 +1,35 @@
+package gif
+
+import "testing"
+
+// pixelsBelow with vectors against Go's loop, on rows of 8, 64, 1024 and 65536
+// pixels: the pairs BenchmarkX/n and BenchmarkXGeneric/n that
+// scripts/bench-simd.sh reads. The row is all below the limit, so that the
+// loop of Go does all its work.
+
+var benchSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+func benchPixels(b *testing.B, f func(pix []byte, n int) bool) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			pix := make([]byte, size.n)
+			defer free(pix)
+			for i := range pix {
+				pix[i] = byte(i*7) % 200
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				if !f(pix, 200) {
+					b.Fatal("a pixel is outside the palette")
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkPixelsBelow(b *testing.B)        { benchPixels(b, pixelsBelow) }
+func BenchmarkPixelsBelowGeneric(b *testing.B) { benchPixels(b, pixelsBelowGeneric) }

@@ -1,0 +1,1012 @@
+package gif
+
+import (
+	"bytes"
+	"fmt"
+	"compress/lzw"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/color/palette"
+	"image/draw"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// What the tests of the package share.
+
+// goText is the text that Go's error has for err: the message of a failure
+// with a msg is "gif: " and msg, and for UnexpectedEOF the end of the input
+// follows; the others (NotEnough, TooMuch, BadPixel) have Go's text as their
+// message.
+// why is the route of err for a message, or "no error".
+func why(err error) string {
+	if err == nil {
+		return "no error"
+	}
+	return fmt.SprintfIn(context.temp, "%v", err.Route())
+}
+
+func goText(err error) string {
+	msg, ok := err.String("msg")
+	if !ok {
+		return err.Message
+	}
+	if err.Message == "gif: unexpected EOF" {
+		return strings.Concat(context.temp, "gif: ", msg, ": unexpected EOF")
+	}
+	return strings.Concat(context.temp, "gif: ", msg)
+}
+
+// A watch is a tracking allocator that notes the most memory that was live at
+// once and the biggest block that was asked for.
+type watch struct {
+	tr      *mem.Tracking
+	peak    uintptr
+	biggest uintptr
+}
+
+func newWatch() *watch {
+	w := new(watch)
+	w.tr = mem.NewTracking()
+	return w
+}
+
+// destroy gives back the notes of the allocator, which must have no block left.
+func (w *watch) destroy() {
+	w.tr.Destroy()
+	free(w)
+}
+
+func (w *watch) note(size uintptr) {
+	if size > w.biggest {
+		w.biggest = size
+	}
+	if b := w.tr.Bytes(); b > w.peak {
+		w.peak = b
+	}
+}
+
+func (w *watch) Alloc(size, align uintptr) unsafe.Pointer {
+	p := w.tr.Alloc(size, align)
+	w.note(size)
+	return p
+}
+
+func (w *watch) Free(p unsafe.Pointer) { w.tr.Free(p) }
+
+func (w *watch) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := w.tr.Resize(p, oldSize, newSize, align)
+	w.note(newSize)
+	return q
+}
+
+func (w *watch) FreeAll() { w.tr.FreeAll() }
+
+// file returns the bytes of a file of the tests, in temporary memory.
+func file(t *testing.T, name string) []byte {
+	b, err := os.ReadFile(name, context.temp)
+	if err != nil {
+		t.Fatalf("%s: %v", name, why(err))
+	}
+	return b
+}
+
+// leakFree runs f with a tracking allocator, and reports what it left.
+func tracked() (*mem.Tracking, mem.Allocator) {
+	tr := mem.NewTracking()
+	return tr, tr.Allocator()
+}
+
+// --- What Go writes, and what Go reads ----------------------------------
+
+// goEncoded has the files that Go 1.27.3 wrote (testdata/go-*.gif, from a
+// program in Go that is described in PORT.md) with the calls that wrote them.
+// Each is written here again and compared byte for byte.
+func encodeToBytes(t *testing.T, name string, m image.Image, o *Options) []byte {
+	var b bytes.Buffer
+	defer b.Free()
+	if err := Encode(&b, m, o); err != nil {
+		t.Fatalf("%s: Encode: %v", name, why(err))
+	}
+	return bytes.Clone(b.Bytes(), context.temp)
+}
+
+func encodeAllToBytes(t *testing.T, name string, g *GIF) []byte {
+	var b bytes.Buffer
+	defer b.Free()
+	if err := EncodeAll(&b, g); err != nil {
+		t.Fatalf("%s: EncodeAll: %v", name, why(err))
+	}
+	return bytes.Clone(b.Bytes(), context.temp)
+}
+
+func sameFile(t *testing.T, name string, got []byte) {
+	want := file(t, strings.Concat(context.temp, "testdata/", name))
+	if !bytes.Equal(got, want) {
+		n := 0
+		for n < len(got) && n < len(want) && got[n] == want[n] {
+			n++
+		}
+		t.Errorf("%s: %d bytes written, Go wrote %d; the first difference is at %d", name, len(got), len(want), n)
+	}
+}
+
+// A fixedQuantizer gives four colors.
+type fixedQuantizer struct{}
+
+func (fixedQuantizer) Quantize(p color.Palette, m image.Image, a mem.Allocator = context.allocator) color.Palette {
+	n := len(p)
+	p = p[:n+4]
+	p[n+0] = newRGBA(color.RGBA{0, 0, 0, 255}, a)
+	p[n+1] = newRGBA(color.RGBA{255, 0, 0, 255}, a)
+	p[n+2] = newRGBA(color.RGBA{0, 255, 0, 255}, a)
+	p[n+3] = newRGBA(color.RGBA{255, 255, 255, 255}, a)
+	return p
+}
+
+// A wrapImage has the color model of its image, and is no *image.Paletted.
+type wrapImage struct{ image.Image }
+
+func TestWritesWhatGoWrites(t *testing.T) {
+	png, err := readImg("../testdata/video-001.png")
+	if err != nil {
+		t.Fatal(why(err))
+	}
+	defer freeImg(png)
+	gifimg, err := readImg("../testdata/video-001.gif")
+	if err != nil {
+		t.Fatal(why(err))
+	}
+	defer freeImg(gifimg)
+
+	sameFile(t, "go-png-default.gif", encodeToBytes(t, "png default", png, nil))
+	sameFile(t, "go-gif-default.gif", encodeToBytes(t, "gif default", gifimg, nil))
+	sameFile(t, "go-png-16.gif", encodeToBytes(t, "png 16", png, &Options{NumColors: 16}))
+	sameFile(t, "go-png-2-src.gif", encodeToBytes(t, "png 2", png, &Options{NumColors: 2, Drawer: draw.Src}))
+	sameFile(t, "go-png-64-src.gif", encodeToBytes(t, "png 64", png, &Options{NumColors: 64, Drawer: draw.Src}))
+	sameFile(t, "go-png-1.gif", encodeToBytes(t, "png 1", png, &Options{NumColors: 1}))
+	sameFile(t, "go-quantizer.gif", encodeToBytes(t, "quantizer", png, &Options{NumColors: 4, Quantizer: fixedQuantizer{}, Drawer: draw.Src}))
+	sameFile(t, "go-quantizer-fs.gif", encodeToBytes(t, "quantizer fs", png, &Options{NumColors: 4, Quantizer: fixedQuantizer{}}))
+	sameFile(t, "go-wrapped.gif", encodeToBytes(t, "wrapped", wrapImage{gifimg}, nil))
+
+	// A sub-image, with an origin that is not (0, 0).
+	sub := gifimg.(*image.Paletted).SubImage(image.Rect(10, 20, 90, 70))
+	defer free(sub.(*image.Paletted))
+	sameFile(t, "go-sub.gif", encodeToBytes(t, "sub", sub, nil))
+
+	// The gradient: an RGBA image of 61x47, and one with alpha.
+	rgba := image.NewRGBA(image.Rect(3, 5, 64, 52))
+	defer rgba.Free()
+	for y := rgba.Rect.Min.Y; y < rgba.Rect.Max.Y; y++ {
+		for x := rgba.Rect.Min.X; x < rgba.Rect.Max.X; x++ {
+			rgba.SetRGBA(x, y, color.RGBA{uint8(x * 4), uint8(y * 5), uint8(x ^ y), 255})
+		}
+	}
+	sameFile(t, "go-gradient.gif", encodeToBytes(t, "gradient", rgba, nil))
+	nrgba := image.NewNRGBA(image.Rect(0, 0, 40, 30))
+	defer nrgba.Free()
+	for y := 0; y < 30; y++ {
+		for x := 0; x < 40; x++ {
+			nrgba.SetNRGBA(x, y, color.NRGBA{uint8(x * 6), uint8(y * 8), uint8(x + y), uint8((x * y) % 256)})
+		}
+	}
+	sameFile(t, "go-alpha.gif", encodeToBytes(t, "alpha", nrgba, &Options{NumColors: 32}))
+}
+
+func TestEncodeAllWritesWhatGoWrites(t *testing.T) {
+	var gifs [2]*GIF
+	defer func() {
+		for _, g := range gifs {
+			if g != nil {
+				g.Free()
+			}
+		}
+	}()
+	imgs := make([]*image.Paletted, 2, context.temp)
+	delays := make([]int, 2, context.temp)
+	for i, f := range []string{"../testdata/video-001.gif", "../testdata/video-005.gray.gif"} {
+		g, err := readGIF(f)
+		if err != nil {
+			t.Fatal(f, why(err))
+		}
+		gifs[i] = g
+		imgs[i] = g.Image[0]
+		delays[i] = 7
+	}
+	g0 := &GIF{Image: imgs, Delay: delays, LoopCount: 5}
+	sameFile(t, "go-anim-go14.gif", encodeAllToBytes(t, "go14", g0))
+	g0.Disposal = []byte{DisposalNone, DisposalBackground}
+	webSafe := color.Palette(palette.WebSafe)
+	g0.Config = image.Config{ColorModel: &webSafe, Width: 150, Height: 103}
+	g0.BackgroundIndex = 1
+	sameFile(t, "go-anim-global.gif", encodeAllToBytes(t, "global", g0))
+
+	// The interlaced file, decoded and written again.
+	g, err := readGIF("../testdata/video-001.interlaced.gif")
+	if err != nil {
+		t.Fatal(why(err))
+	}
+	defer g.Free()
+	sameFile(t, "go-interlaced-again.gif", encodeAllToBytes(t, "interlaced", g))
+
+	// Frames with a transparent color and different bounds, which share a global palette.
+	pal := color.Palette{color.RGBA{}, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 255, 0, 255}, color.RGBA{0, 0, 255, 255}}
+	rects := []image.Rectangle{image.Rect(0, 0, 20, 16), image.Rect(2, 3, 12, 9), image.Rect(5, 1, 19, 15)}
+	frames3 := make([]*image.Paletted, 3, context.temp)
+	defer freeFrames(frames3)
+	delays3 := make([]int, 3, context.temp)
+	disposal3 := make([]byte, 3, context.temp)
+	for i, r := range rects {
+		m := image.NewPaletted(r, pal)
+		for k := range m.Pix {
+			m.Pix[k] = uint8((k*7 + i) % 4)
+		}
+		frames3[i] = m
+		delays3[i] = 10 * (i + 1)
+		disposal3[i] = byte(i)
+	}
+	g1 := &GIF{Image: frames3, Delay: delays3, Disposal: disposal3, Config: image.Config{ColorModel: &pal, Width: 20, Height: 16}}
+	sameFile(t, "go-transparent.gif", encodeAllToBytes(t, "transparent", g1))
+}
+
+// goFrame is what Go 1.27.3 reports for a frame of a file: the CRC-32 of its
+// bounds as a text and of its pixels row by row, the length of its palette and
+// the CRC-32 of the four bytes of each color, the delay and the disposal.
+type goFrame struct {
+	rect     image.Rectangle
+	pixCRC   uint32
+	palLen   int
+	palCRC   uint32
+	delay    int
+	disposal byte
+}
+
+// goDecoded is what Go reports of a file: the loop count, the background
+// index, the width and height, the length of the global color table and the
+// frames. A name that does not start with "go-" is a file of ../testdata.
+var goDecoded = []struct {
+	name       string
+	loop       int
+	background byte
+	w, h       int
+	global     int
+	frames     []goFrame
+}{
+	{"go-alpha.gif", -1, 0, 40, 30, 32, []goFrame{{image.Rect(0, 0, 40, 30), 0x4f3afb5e, 32, 0x5372dec0, 0, 0}}},
+	{"go-anim-global.gif", 5, 1, 150, 103, 256, []goFrame{{image.Rect(0, 0, 150, 103), 0xb5f09e37, 256, 0x7b45a1a6, 7, 1}, {image.Rect(0, 0, 150, 103), 0xd450929d, 128, 0xd4c7e17f, 7, 2}}},
+	{"go-anim-go14.gif", 5, 0, 150, 103, 0, []goFrame{{image.Rect(0, 0, 150, 103), 0xb5f09e37, 256, 0x7b45a1a6, 7, 0}, {image.Rect(0, 0, 150, 103), 0xd450929d, 128, 0xd4c7e17f, 7, 0}}},
+	{"go-gif-default.gif", -1, 0, 150, 103, 256, []goFrame{{image.Rect(0, 0, 150, 103), 0xb5f09e37, 256, 0x7b45a1a6, 0, 0}}},
+	{"go-gradient.gif", -1, 0, 61, 47, 256, []goFrame{{image.Rect(0, 0, 61, 47), 0x167c2457, 256, 0xb6faa3d0, 0, 0}}},
+	{"go-interlaced-again.gif", -1, 0, 150, 103, 256, []goFrame{{image.Rect(0, 0, 150, 103), 0xb5f09e37, 256, 0x7b45a1a6, 0, 0}}},
+	{"go-png-16.gif", -1, 0, 150, 103, 16, []goFrame{{image.Rect(0, 0, 150, 103), 0x53cbfab8, 16, 0xd6f874ed, 0, 0}}},
+	{"go-png-1.gif", -1, 0, 150, 103, 2, []goFrame{{image.Rect(0, 0, 150, 103), 0x1365797d, 2, 0x8244f768, 0, 0}}},
+	{"go-png-2-src.gif", -1, 0, 150, 103, 2, []goFrame{{image.Rect(0, 0, 150, 103), 0xaf216048, 2, 0x16517d69, 0, 0}}},
+	{"go-png-64-src.gif", -1, 0, 150, 103, 64, []goFrame{{image.Rect(0, 0, 150, 103), 0x20e9b996, 64, 0x3191ca2f, 0, 0}}},
+	{"go-png-default.gif", -1, 0, 150, 103, 256, []goFrame{{image.Rect(0, 0, 150, 103), 0x56ff1f56, 256, 0xb6faa3d0, 0, 0}}},
+	{"go-quantizer-fs.gif", -1, 0, 150, 103, 4, []goFrame{{image.Rect(0, 0, 150, 103), 0xd7632c0c, 4, 0x28ea1782, 0, 0}}},
+	{"go-quantizer.gif", -1, 0, 150, 103, 4, []goFrame{{image.Rect(0, 0, 150, 103), 0x9ec6ca2a, 4, 0x28ea1782, 0, 0}}},
+	{"go-sub.gif", -1, 0, 80, 50, 256, []goFrame{{image.Rect(0, 0, 80, 50), 0xe6df6f5e, 256, 0x7b45a1a6, 0, 0}}},
+	{"go-transparent.gif", 0, 0, 20, 16, 4, []goFrame{{image.Rect(0, 0, 20, 16), 0xf98cc497, 4, 0x7599a938, 10, 0}, {image.Rect(2, 3, 12, 9), 0x6edf5a3e, 4, 0x7599a938, 20, 1}, {image.Rect(5, 1, 19, 15), 0xf73c2932, 4, 0x7599a938, 30, 2}}},
+	{"go-wrapped.gif", -1, 0, 150, 103, 256, []goFrame{{image.Rect(0, 0, 150, 103), 0xb5f09e37, 256, 0x7b45a1a6, 0, 0}}},
+	{"triangle-001.gif", -1, 0, 256, 128, 256, []goFrame{{image.Rect(0, 0, 256, 128), 0xa32b7e15, 256, 0xb5fe3fd4, 0, 0}}},
+	{"video-001.5bpp.gif", -1, 0, 150, 103, 32, []goFrame{{image.Rect(0, 0, 150, 103), 0xd7d32928, 32, 0x02292cf9, 0, 0}}},
+	{"video-001.gif", -1, 0, 150, 103, 256, []goFrame{{image.Rect(0, 0, 150, 103), 0xb5f09e37, 256, 0x7b45a1a6, 0, 0}}},
+	{"video-001.interlaced.gif", -1, 0, 150, 103, 256, []goFrame{{image.Rect(0, 0, 150, 103), 0xb5f09e37, 256, 0x7b45a1a6, 0, 0}}},
+	{"video-005.gray.gif", -1, 0, 150, 103, 128, []goFrame{{image.Rect(0, 0, 150, 103), 0xd450929d, 128, 0xd4c7e17f, 0, 0}}},
+}
+
+func frameCRCs(m *image.Paletted) (pix, pal uint32) {
+	pix = crc32.Update(0, crc32.IEEETable, strings.Bytes(m.Rect.String(context.temp), context.temp))
+	dx := m.Rect.Dx()
+	for y := 0; y < m.Rect.Dy(); y++ {
+		pix = crc32.Update(pix, crc32.IEEETable, m.Pix[y*m.Stride:y*m.Stride+dx])
+	}
+	for _, c := range m.Palette {
+		r, g, b, a := c.RGBA()
+		pal = crc32.Update(pal, crc32.IEEETable, []byte{byte(r >> 8), byte(g >> 8), byte(b >> 8), byte(a >> 8)})
+	}
+	return
+}
+
+func TestReadsWhatGoReads(t *testing.T) {
+	for _, tc := range goDecoded {
+		name := strings.Concat(context.temp, "../testdata/", tc.name)
+		if strings.HasPrefix(tc.name, "go-") {
+			name = strings.Concat(context.temp, "testdata/", tc.name)
+		}
+		data := file(t, name)
+		r := bytes.NewReader(data)
+		g, err := DecodeAll(&r)
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, why(err))
+			continue
+		}
+		gp, _ := g.Config.ColorModel.(*color.Palette)
+		if g.LoopCount != tc.loop || g.BackgroundIndex != tc.background || g.Config.Width != tc.w || g.Config.Height != tc.h || len(*gp) != tc.global || len(g.Image) != len(tc.frames) {
+			t.Errorf("%s: loop %d, background %d, %dx%d, global %d, %d frames; Go reads %d, %d, %dx%d, %d, %d", tc.name,
+				g.LoopCount, g.BackgroundIndex, g.Config.Width, g.Config.Height, len(*gp), len(g.Image), tc.loop, tc.background, tc.w, tc.h, tc.global, len(tc.frames))
+			g.Free()
+			continue
+		}
+		for i, want := range tc.frames {
+			m := g.Image[i]
+			pix, pal := frameCRCs(m)
+			if m.Rect != want.rect || pix != want.pixCRC || len(m.Palette) != want.palLen || pal != want.palCRC || g.Delay[i] != want.delay || g.Disposal[i] != want.disposal {
+				t.Errorf("%s frame %d: %v pixels %08x, palette %d:%08x, delay %d, disposal %d; Go reads %v %08x, %d:%08x, %d, %d", tc.name, i,
+					m.Rect, pix, len(m.Palette), pal, g.Delay[i], g.Disposal[i], want.rect, want.pixCRC, want.palLen, want.palCRC, want.delay, want.disposal)
+			}
+		}
+		g.Free()
+
+		// Decode gives the first frame, and DecodeConfig the header.
+		r = bytes.NewReader(data)
+		m, err := Decode(&r)
+		if err != nil {
+			t.Errorf("%s: Decode: %v", tc.name, why(err))
+			continue
+		}
+		pix, pal := frameCRCs(m.(*image.Paletted))
+		if want := tc.frames[0]; pix != want.pixCRC || pal != want.palCRC {
+			t.Errorf("%s: Decode: pixels %08x, palette %08x; Go reads %08x, %08x", tc.name, pix, pal, want.pixCRC, want.palCRC)
+		}
+		m.(*image.Paletted).Free()
+		r = bytes.NewReader(data)
+		cfg, err := DecodeConfig(&r)
+		if err != nil {
+			t.Errorf("%s: DecodeConfig: %v", tc.name, why(err))
+			continue
+		}
+		if cp, ok := cfg.ColorModel.(*color.Palette); !ok || len(*cp) != tc.global || cfg.Width != tc.w || cfg.Height != tc.h {
+			t.Errorf("%s: DecodeConfig: %dx%d", tc.name, cfg.Width, cfg.Height)
+		}
+		image.FreeConfig(cfg)
+	}
+}
+
+// What Go reads of what is written here: Go's DecodeAll gives the same
+// pixels for a file that is the same bytes, which TestWritesWhatGoWrites
+// shows; and a round trip here gives back the frames.
+func TestRoundTripOfGoFiles(t *testing.T) {
+	for _, name := range []string{"go-anim-global.gif", "go-transparent.gif", "go-alpha.gif", "go-gradient.gif"} {
+		g0, err := readGIF(strings.Concat(context.temp, "testdata/", name))
+		if err != nil {
+			t.Fatal(name, why(err))
+		}
+		defer g0.Free()
+		var b bytes.Buffer
+		defer b.Free()
+		if err := EncodeAll(&b, g0); err != nil {
+			t.Fatal(name, why(err))
+		}
+		g1, err := DecodeAll(&b)
+		if err != nil {
+			t.Fatal(name, why(err))
+		}
+		defer g1.Free()
+		if len(g0.Image) != len(g1.Image) || g0.LoopCount != g1.LoopCount || g0.BackgroundIndex != g1.BackgroundIndex {
+			t.Errorf("%s: the frames, the loop count or the background changed", name)
+			continue
+		}
+		for i := range g0.Image {
+			p0, c0 := frameCRCs(g0.Image[i])
+			p1, c1 := frameCRCs(g1.Image[i])
+			if p0 != p1 || c0 != c1 || g0.Delay[i] != g1.Delay[i] || g0.Disposal[i] != g1.Disposal[i] {
+				t.Errorf("%s frame %d: changed by the round trip", name, i)
+			}
+		}
+	}
+}
+
+// --- Ownership --------------------------------------------------------------
+
+func TestDecodeOwnsItsImage(t *testing.T) {
+	// A frame with a local color table, one that shares the global one, one
+	// with a transparent index (a copy of the global one with a color changed)
+	// and one with a transparent index beyond the table.
+	for _, name := range []string{"testdata/go-png-default.gif", "../testdata/video-001.gif", "../testdata/video-005.gray.gif", "testdata/go-transparent.gif", "testdata/go-alpha.gif", "../testdata/video-001.interlaced.gif"} {
+		data := file(t, name)
+		tr, a := tracked()
+		r := bytes.NewReader(data)
+		m, err := Decode(&r, a)
+		if err != nil {
+			t.Fatalf("%s: %v", name, why(err))
+		}
+		if tr.Live() == 0 {
+			t.Errorf("%s: Decode made nothing", name)
+		}
+		// The image owns its pixels and its palette: one Free gives all back,
+		// also when the palette was the global color table.
+		m.(*image.Paletted).Free()
+		if tr.Live() != 0 {
+			t.Errorf("%s: Decode left %d blocks after Free of the image", name, tr.Live())
+		}
+		r = bytes.NewReader(data)
+		g, err := DecodeAll(&r, a)
+		if err != nil {
+			t.Fatalf("%s: %v", name, why(err))
+		}
+		g.Free()
+		if tr.Live() != 0 {
+			t.Errorf("%s: DecodeAll left %d blocks after Free of the GIF", name, tr.Live())
+		}
+		r = bytes.NewReader(data)
+		cfg, err := DecodeConfig(&r, a)
+		if err != nil {
+			t.Fatalf("%s: %v", name, why(err))
+		}
+		image.FreeConfig(cfg, a)
+		if tr.Live() != 0 {
+			t.Errorf("%s: DecodeConfig left %d blocks after FreeConfig", name, tr.Live())
+		}
+		tr.Destroy()
+	}
+}
+
+func TestFramesShareTheGlobalColorTable(t *testing.T) {
+	// Two frames that have the palette of the global color table, and no
+	// transparent color: DecodeAll gives both that palette, one slice.
+	pal := color.Palette{color.RGBA{9, 8, 7, 255}, color.RGBA{255, 0, 0, 255}, color.RGBA{0, 255, 0, 255}, color.RGBA{0, 0, 255, 255}}
+	frames := make([]*image.Paletted, 2, context.temp)
+	defer freeFrames(frames)
+	for i := range frames {
+		frames[i] = image.NewPaletted(image.Rect(0, 0, 4, 4), pal)
+		frames[i].Pix[5] = uint8(i + 1)
+	}
+	var b bytes.Buffer
+	defer b.Free()
+	g0 := GIF{Image: frames, Delay: make([]int, 2, context.temp), Config: image.Config{ColorModel: &pal, Width: 4, Height: 4}}
+	if err := EncodeAll(&b, &g0); err != nil {
+		t.Fatal(why(err))
+	}
+	// The global color table is written once, and the frames use it.
+	g, err := DecodeAll(&b)
+	if err != nil {
+		t.Fatal(why(err))
+	}
+	defer g.Free()
+	gp := g.Config.ColorModel.(*color.Palette)
+	for i, m := range g.Image {
+		if len(m.Palette) == 0 || &m.Palette[0] != &(*gp)[0] {
+			t.Errorf("frame %d does not share the global color table", i)
+		}
+	}
+	// A frame with a transparent index gets a palette of its own: a copy, with
+	// the color of the index changed, that the frame owns.
+	data := file(t, "testdata/go-transparent.gif")
+	r := bytes.NewReader(data)
+	g2, err := DecodeAll(&r)
+	if err != nil {
+		t.Fatal(why(err))
+	}
+	defer g2.Free()
+	gp2 := g2.Config.ColorModel.(*color.Palette)
+	for i, m := range g2.Image {
+		if len(m.Palette) == 0 || &m.Palette[0] == &(*gp2)[0] {
+			t.Errorf("frame %d with a transparent index shares the global color table", i)
+		}
+		if _, _, _, a := m.Palette[0].RGBA(); a != 0 {
+			t.Errorf("frame %d: the color of the transparent index is not transparent", i)
+		}
+	}
+}
+
+// A failure gives back what was made, wherever the input ends or the reader fails.
+func TestDecodeFailureLeaksNothing(t *testing.T) {
+	for _, name := range []string{"testdata/go-transparent.gif", "testdata/go-anim-go14.gif", "../testdata/video-001.interlaced.gif"} {
+		data := file(t, name)
+		step := 1
+		if len(data) > 400 {
+			step = len(data)/400 + 1
+		}
+		for n := 0; n < len(data); n += step {
+			tr, a := tracked()
+			r := bytes.NewReader(data[:n])
+			m, err := Decode(&r, a)
+			if err == nil {
+				m.(*image.Paletted).Free()
+			}
+			if tr.Live() != 0 {
+				t.Fatalf("%s[:%d]: Decode left %d blocks (%v)", name, n, tr.Live(), why(err))
+			}
+			r = bytes.NewReader(data[:n])
+			g, err := DecodeAll(&r, a)
+			if err == nil {
+				g.Free()
+			} else if tr.Live() != 0 {
+				t.Fatalf("%s[:%d]: DecodeAll left %d blocks (%v)", name, n, tr.Live(), why(err))
+			}
+			r = bytes.NewReader(data[:n])
+			cfg, err := DecodeConfig(&r, a)
+			if err == nil {
+				image.FreeConfig(cfg, a)
+			}
+			if tr.Live() != 0 {
+				t.Fatalf("%s[:%d]: DecodeConfig left %d blocks", name, n, tr.Live())
+			}
+			tr.Destroy()
+		}
+	}
+}
+
+// A lostReader gives the bytes of src, and then fails with Lost.
+type lostReader struct {
+	src []byte
+}
+
+func (r *lostReader) Read(p []byte) int cant Lost {
+	if len(r.src) == 0 {
+		fail Lost("connection lost")
+	}
+	n := copy(p, r.src)
+	r.src = r.src[n:]
+	return n
+}
+
+func TestDecodePassesOnTheErrorOfTheReader(t *testing.T) {
+	data := file(t, "testdata/go-anim-go14.gif")
+	for _, n := range []int{0, 3, 10, 13, 20, 40, 100, 800, 5000, len(data) - 1} {
+		tr, a := tracked()
+		lr := lostReader{data[:n]}
+		_, err := DecodeAll(&lr, a)
+		if err == nil || !err.HasRoute(lostReader.Read.Lost) {
+			t.Errorf("DecodeAll: the reader fails after %d bytes: %v", n, why(err))
+		}
+		if tr.Live() != 0 {
+			t.Errorf("DecodeAll: the reader fails after %d bytes: %d blocks left", n, tr.Live())
+		}
+		tr.Destroy()
+	}
+	lr := lostReader{data[:5]}
+	_, err := DecodeConfig(&lr)
+	if err == nil || !err.HasRoute(lostReader.Read.Lost) {
+		t.Errorf("DecodeConfig: %v", why(err))
+	}
+}
+
+// A fullWriter fails every write after the first `good` ones.
+type fullWriter struct{ good int }
+
+func (w *fullWriter) Write(p []byte) int cant Full {
+	if w.good == 0 {
+		fail Full("no room")
+	}
+	w.good--
+	return len(p)
+}
+
+func TestEncodePassesOnTheErrorOfTheWriter(t *testing.T) {
+	g, err := readGIF("testdata/go-anim-global.gif")
+	if err != nil {
+		t.Fatal(why(err))
+	}
+	defer g.Free()
+	failed, ok := 0, 0
+	for good := 0; good < 40; good++ {
+		tr, a := tracked()
+		w := fullWriter{good}
+		err := EncodeAll(&w, g, a)
+		if err != nil {
+			if !err.HasRoute(fullWriter.Write.Full) {
+				t.Errorf("good=%d: %v", good, why(err))
+			}
+			failed++
+		} else {
+			ok++
+		}
+		if tr.Live() != 0 {
+			t.Errorf("good=%d: EncodeAll left %d blocks", good, tr.Live())
+		}
+		tr.Destroy()
+	}
+	if failed == 0 {
+		t.Error("no write failed")
+	}
+	// Encode, with a draw and a palette made by the quantizer.
+	png, err := readImg("../testdata/video-001.png")
+	if err != nil {
+		t.Fatal(why(err))
+	}
+	defer freeImg(png)
+	for good := 0; good < 2; good++ {
+		tr, a := tracked()
+		w := fullWriter{good}
+		err := Encode(&w, png, &Options{NumColors: 4, Quantizer: fixedQuantizer{}}, a)
+		if err == nil || !err.HasRoute(fullWriter.Write.Full) {
+			t.Errorf("Encode good=%d: %v", good, why(err))
+		}
+		if tr.Live() != 0 {
+			t.Errorf("Encode good=%d: %d blocks left", good, tr.Live())
+		}
+		tr.Destroy()
+	}
+}
+
+func TestEncodeLeaksNothing(t *testing.T) {
+	png, err := readImg("../testdata/video-001.png")
+	if err != nil {
+		t.Fatal(why(err))
+	}
+	defer freeImg(png)
+	gifimg, err := readImg("../testdata/video-001.gif")
+	if err != nil {
+		t.Fatal(why(err))
+	}
+	defer freeImg(gifimg)
+	opts := []*Options{nil, {NumColors: 2}, {NumColors: 4, Quantizer: fixedQuantizer{}}, {NumColors: 64, Drawer: draw.Src}}
+	for _, m := range []image.Image{png, gifimg, wrapImage{gifimg}} {
+		for _, o := range opts {
+			tr, a := tracked()
+			var b bytes.Buffer
+			if err := Encode(&b, m, o, a); err != nil {
+				t.Fatal(why(err))
+			}
+			b.Free()
+			if tr.Live() != 0 {
+				t.Errorf("Encode left %d blocks", tr.Live())
+			}
+			tr.Destroy()
+		}
+	}
+}
+
+func TestFreeOfAGIFThatIsALiteral(t *testing.T) {
+	m := image.NewPaletted(image.Rect(0, 0, 2, 2), color.Palette(palette.Plan9))
+	defer m.Free()
+	images := [1]*image.Paletted{m}
+	g := GIF{Image: images[:]}
+	g.Free() // a literal owns nothing
+	if g.Image[0] != m || len(m.Pix) != 4 {
+		t.Error("Free of a literal changed it")
+	}
+}
+
+// --- A header that claims a large image ----------------------------------------
+
+// A GIF with a header and a frame of w by h pixels and the first `n` pixels of data.
+func gifOfSize(w, h int, pixels []byte) []byte {
+	var b bytes.Buffer
+	defer b.Free()
+	b.WriteString("GIF89a")
+	b.Write([]byte{byte(w), byte(w >> 8), byte(h), byte(h >> 8), 0x80, 0, 0})
+	b.WriteString(paletteStr)
+	b.Write([]byte{0x2c, 0, 0, 0, 0, byte(w), byte(w >> 8), byte(h), byte(h >> 8), 0, 2})
+	if len(pixels) > 0 {
+		var l bytes.Buffer
+		defer l.Free()
+		lw := lzw.NewWriter(&l, lzw.LSB, 2)
+		_, _ = lw.Write(pixels)
+		// A stream that is not closed has no end code: the data just stops.
+		_ = lw.Close()
+		enc := l.Bytes()
+		for len(enc) > 0 {
+			n := min(len(enc), 255)
+			b.WriteByte(byte(n))
+			b.Write(enc[:n])
+			enc = enc[n:]
+		}
+	}
+	b.WriteByte(0)
+	b.WriteString(trailerStr)
+	return bytes.Clone(b.Bytes(), context.temp)
+}
+
+// A frame that the header makes 4 GB large and that has little data costs no
+// memory but for the data: the pixels of a frame of more than 65536 of them
+// come into a buffer that doubles as the data has them.
+func TestHugeFrameWithoutDataCostsNothing(t *testing.T) {
+	for _, n := range []int{0, 1, 100, 3000, 4096, 65536, 70000} {
+		data := gifOfSize(65535, 65535, make([]byte, n, context.temp))
+		w := newWatch()
+		r := bytes.NewReader(data)
+		m, err := Decode(&r, w)
+		if err == nil || !err.HasRoute(decoder.readPixels.NotEnough) {
+			t.Errorf("%d pixels of data: %v", n, why(err))
+			if err == nil {
+				m.(*image.Paletted).Free()
+			}
+		}
+		if w.biggest > 2*firstStage || w.peak > 4*firstStage {
+			t.Errorf("%d pixels of data: the biggest block is %d bytes and the peak %d", n, w.biggest, w.peak)
+		}
+		if w.tr.Live() != 0 {
+			t.Errorf("%d pixels of data: %d blocks left", n, w.tr.Live())
+		}
+		w.destroy()
+		// DecodeConfig does not look at the frame.
+		w = newWatch()
+		r = bytes.NewReader(data)
+		cfg, err := DecodeConfig(&r, w)
+		if err != nil || cfg.Width != 65535 || cfg.Height != 65535 || w.peak > 1<<20 {
+			t.Errorf("DecodeConfig: %v, peak %d", why(err), w.peak)
+		}
+		image.FreeConfig(cfg, w)
+		w.destroy()
+	}
+}
+
+// A frame of a million pixels with data for 5000 of them: the buffer is the
+// first stage, not the million.
+func TestFrameWithSomeData(t *testing.T) {
+	data := gifOfSize(1000, 1000, make([]byte, 5000, context.temp))
+	w := newWatch()
+	defer w.destroy()
+	r := bytes.NewReader(data)
+	_, err := DecodeAll(&r, w)
+	if err == nil || !err.HasRoute(DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readPixels.NotEnough) {
+		t.Errorf("%v", why(err))
+	}
+	if w.biggest > 2*firstStage || w.tr.Live() != 0 {
+		t.Errorf("the biggest block is %d bytes, %d blocks are left", w.biggest, w.tr.Live())
+	}
+}
+
+// The pixels of a frame that grows by doubling are the pixels of the data:
+// sizes below the first stage, at it, above it by less than a doubling, by
+// one doubling, and by several, with a width that is not a divisor of the
+// stages.
+func TestGrowKeepsThePixels(t *testing.T) {
+	for _, size := range [][2]int{{100, 100}, {256, 256}, {257, 255}, {400, 300}, {1000, 700}, {3000, 200}} {
+		px := make([]byte, size[0]*size[1], context.temp)
+		for i := range px {
+			px[i] = byte((i*7 + i/size[0] + i/65536) % 2)
+		}
+		data := gifOfSize(size[0], size[1], px)
+		tr, a := tracked()
+		r := bytes.NewReader(data)
+		m, err := Decode(&r, a)
+		if err != nil {
+			t.Fatalf("%dx%d: %v", size[0], size[1], why(err))
+		}
+		pm := m.(*image.Paletted)
+		if !bytes.Equal(pm.Pix, px) || pm.Stride != size[0] || pm.Rect != image.Rect(0, 0, size[0], size[1]) {
+			t.Errorf("%dx%d: the pixels changed", size[0], size[1])
+		}
+		pm.Free()
+		if tr.Live() != 0 {
+			t.Errorf("%dx%d: %d blocks left", size[0], size[1], tr.Live())
+		}
+		tr.Destroy()
+	}
+}
+
+// --- Tags and their routes ------------------------------------------------------
+
+func decodeAllText(t *testing.T, data []byte) error {
+	r := bytes.NewReader(data)
+	g, err := DecodeAll(&r)
+	if err == nil {
+		g.Free()
+	}
+	return err
+}
+
+func TestDecodeTags(t *testing.T) {
+	hp := strings.Concat(context.temp, headerStr, paletteStr)
+	frame := "\x2c\x00\x00\x00\x00\x02\x00\x01\x00\x00\x02"
+	tests := []struct {
+		name string
+		data string
+		want route
+		msg  string
+	}{
+		{"no signature", "GIF99a\x01\x00\x01\x00\x00\x00\x00", DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor.Format, "can't recognize format"},
+		{"unknown block", strings.Concat(context.temp, hp, "\x99"), DecodeAll->decoder.decode.Format, "unknown block type"},
+		{"no image", strings.Concat(context.temp, hp, trailerStr), DecodeAll->decoder.decode.Format, "missing image data"},
+		{"unknown extension", strings.Concat(context.temp, hp, "\x21\x77"), DecodeAll->decoder.decode->decoder.readExtension.Format, "unknown extension"},
+		{"graphic control size", strings.Concat(context.temp, hp, "\x21\xf9\x05\x00\x00\x00\x00\x00"), DecodeAll->decoder.decode->decoder.readExtension->decoder.readGraphicControl.Format, "invalid graphic control extension block size"},
+		{"graphic control end", strings.Concat(context.temp, hp, "\x21\xf9\x04\x00\x00\x00\x00\x07"), DecodeAll->decoder.decode->decoder.readExtension->decoder.readGraphicControl.Format, "invalid graphic control extension block terminator"},
+		{"frame too large", strings.Concat(context.temp, hp, "\x2c\x00\x00\x00\x00\x03\x00\x01\x00\x00\x02"), DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor.Format, "frame bounds larger than image bounds"},
+		{"pixel size", strings.Concat(context.temp, hp, "\x2c\x00\x00\x00\x00\x02\x00\x01\x00\x00\x09"), DecodeAll->decoder.decode->decoder.readImageDescriptor.Format, "pixel size in decode out of range"},
+		{"pixel size 1", strings.Concat(context.temp, hp, "\x2c\x00\x00\x00\x00\x02\x00\x01\x00\x00\x01"), DecodeAll->decoder.decode->decoder.readImageDescriptor.Format, "pixel size in decode out of range"},
+		{"no palette", strings.Concat(context.temp, "GIF89a\x02\x00\x01\x00\x00\x00\x00", frame, "\x02\x4c\x01\x00"), DecodeAll->decoder.decode->decoder.readImageDescriptor.Format, "no color table"},
+		{"cut header", "GIF89a\x02", DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull.UnexpectedEOF, "reading header"},
+		{"cut palette", strings.Concat(context.temp, headerStr, "\x10\x20"), DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull.UnexpectedEOF, "reading color table"},
+		{"cut frames", hp, DecodeAll->decoder.decode->readByte.UnexpectedEOF, "reading frames"},
+		{"cut descriptor", strings.Concat(context.temp, hp, "\x2c\x00\x00"), DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor->readFull.UnexpectedEOF, "can't read image descriptor"},
+		{"cut extension", strings.Concat(context.temp, hp, "\x21"), DecodeAll->decoder.decode->decoder.readExtension->readByte.UnexpectedEOF, "reading extension"},
+		{"cut extension data", strings.Concat(context.temp, hp, "\x21\x01\x00"), DecodeAll->decoder.decode->decoder.readExtension->readFull.UnexpectedEOF, "reading extension"},
+		{"cut graphic control", strings.Concat(context.temp, hp, "\x21\xf9\x04"), DecodeAll->decoder.decode->decoder.readExtension->decoder.readGraphicControl->readFull.UnexpectedEOF, "can't read graphic control"},
+		{"cut pixel size", strings.Concat(context.temp, hp, frame[:len(frame)-1]), DecodeAll->decoder.decode->decoder.readImageDescriptor->readByte.UnexpectedEOF, "reading image data"},
+	}
+	for _, tc := range tests {
+		err := decodeAllText(t, strings.Bytes(tc.data, context.temp))
+		if err == nil || !err.HasRoute(tc.want) {
+			t.Errorf("%s: %v", tc.name, why(err))
+			continue
+		}
+		if msg, _ := err.String("msg"); msg != tc.msg {
+			t.Errorf("%s: msg %q, want %q", tc.name, msg, tc.msg)
+		}
+	}
+}
+
+func TestDecodeTagsOfTheImageData(t *testing.T) {
+	hp := strings.Concat(context.temp, headerStr, paletteStr)
+	frame := "\x2c\x00\x00\x00\x00\x02\x00\x01\x00\x00\x02"
+	enc := lzwEncode([]byte{0, 0})
+	mk := func(data []byte, extra string) []byte {
+		var b bytes.Buffer
+		defer b.Free()
+		b.WriteString(hp)
+		b.WriteString(frame)
+		b.WriteByte(byte(len(data)))
+		b.Write(data)
+		b.WriteString(extra)
+		b.WriteString("\x00")
+		b.WriteString(trailerStr)
+		return bytes.Clone(b.Bytes(), context.temp)
+	}
+	// Not enough pixels, too much data in a block after the end, a pixel outside the palette.
+	if err := decodeAllText(t, mk(lzwEncode([]byte{0}), "")); err == nil || !err.HasRoute(DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readPixels.NotEnough) {
+		t.Errorf("not enough: %v", why(err))
+	}
+	if err := decodeAllText(t, mk(enc, "\x02\x02\x02")); err == nil || !err.HasRoute(DecodeAll->decoder.decode->decoder.readImageDescriptor->blockReader.close.TooMuch) {
+		t.Errorf("too much in a sub-block: %v", why(err))
+	}
+	if err := decodeAllText(t, mk(lzwEncode([]byte{0, 0, 0}), "")); err == nil || !err.HasRoute(DecodeAll->decoder.decode->decoder.readImageDescriptor.TooMuch) {
+		t.Errorf("too much pixel data: %v", why(err))
+	}
+	if err := decodeAllText(t, mk(lzwEncode([]byte{0, 3}), "")); err == nil || !err.HasRoute(DecodeAll->decoder.decode->decoder.readImageDescriptor.BadPixel) {
+		t.Errorf("a pixel outside the palette: %v", why(err))
+	}
+	// A block that is cut off in the middle, before all the pixels: the data
+	// is not enough (Go's io.ErrUnexpectedEOF of the LZW reader is errNotEnough).
+	cut := mk(enc, "")
+	cut = cut[:len(hp)+len(frame)+2]
+	if err := decodeAllText(t, cut); err == nil || !err.HasRoute(DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readPixels.NotEnough) {
+		t.Errorf("a cut block: %v", why(err))
+	}
+	// A block that is cut off behind the data of all the pixels: the input ended.
+	cut = mk(enc, "\x05ab")
+	cut = cut[:len(cut)-2]
+	if err := decodeAllText(t, cut); err == nil || !err.HasRoute(DecodeAll->decoder.decode->decoder.readImageDescriptor->blockReader.close->blockReader.fill->readFull.UnexpectedEOF) {
+		t.Errorf("a cut block behind the data: %v", why(err))
+	}
+	// An invalid code of the LZW data passes on as the failure of compress/lzw.
+	bad := mk([]byte{0x4c, 0x07, 0xff, 0xff, 0xff}, "")
+	if err := decodeAllText(t, bad); err == nil {
+		t.Error("invalid code: no error")
+	}
+}
+
+func TestBlockReaderEnds(t *testing.T) {
+	// The block terminator is the failure EOF of ReadByte and of Read.
+	for _, data := range []string{"\x00", "\x03abc\x00"} {
+		r := strings.NewReader(data)
+		d := decoder{r: &r}
+		br := blockReader{d: &d}
+		defer br.free()
+		var err error
+		for {
+			_, err = br.ReadByte()
+			if err != nil {
+				break
+			}
+		}
+		if !err.HasRoute(blockReader.ReadByte.EOF) {
+			t.Errorf("ReadByte of %q: %v", data, why(err))
+		}
+		var p [4]byte
+		if _, err := br.Read(p[:]); !err.HasRoute(blockReader.Read.EOF) {
+			t.Errorf("Read after the end of %q: %v", data, why(err))
+		}
+		if n, err := br.Read(p[:0]); n != 0 || err != nil {
+			t.Errorf("Read of nothing: %d, %v", n, why(err))
+		}
+	}
+	// Read gives the bytes of a block, and then the next.
+	r := strings.NewReader("\x03abc\x02de\x00")
+	d := decoder{r: &r}
+	br := blockReader{d: &d}
+	var p [8]byte
+	var got [dynamic]byte
+	defer free(got)
+	for {
+		n, err := br.Read(p[:2])
+		if err != nil {
+			if !err.HasRoute(blockReader.Read.EOF) {
+				t.Errorf("Read: %v", why(err))
+			}
+			break
+		}
+		got = append(got, p[:n]...)
+	}
+	if len(got) != 5 || got[0] != 'a' || got[4] != 'e' {
+		t.Errorf("Read gave %d bytes", len(got))
+	}
+	// An input that ends in a block fails with the end of the input.
+	r2 := strings.NewReader("\x05ab")
+	d2 := decoder{r: &r2}
+	br2 := blockReader{d: &d2}
+	defer br2.free()
+	_, err := br2.ReadByte()
+	if err == nil || !err.HasRoute(readFull.UnexpectedEOF) {
+		t.Errorf("ReadByte of a cut block: %v", why(err))
+	}
+	_, err = br2.Read(p[:])
+	if err == nil || !err.HasRoute(readFull.UnexpectedEOF) {
+		t.Errorf("Read of a cut block: %v", why(err))
+	}
+}
+
+func TestEncodeTags(t *testing.T) {
+	var b [3 * 256]byte
+	pal := make(color.Palette, 4, context.temp)
+	for i := range pal {
+		pal[i] = color.Black
+	}
+	if _, err := encodeColorTable(b[:], pal, 8); err == nil || !err.HasRoute(encodeColorTable.TooManyColors) {
+		t.Errorf("a size of 8: %v", why(err))
+	}
+	pal[2] = nil
+	if _, err := encodeColorTable(b[:], pal, 2); err == nil || !err.HasRoute(encodeColorTable.NilColor) {
+		t.Errorf("a nil color: %v", why(err))
+	}
+	pal[2] = color.Black
+
+	frames1 := func(m *image.Paletted) []*image.Paletted {
+		s := make([]*image.Paletted, 1, context.temp)
+		s[0] = m
+		return s
+	}
+	delay1 := make([]int, 1, context.temp)
+
+	// An empty palette.
+	m := image.NewPaletted(image.Rect(0, 0, 2, 2), nil)
+	defer m.Free()
+	if err := EncodeAll(io.Discard, &GIF{Image: frames1(m), Delay: delay1}); err == nil || !err.HasRoute(EncodeAll->encoder.writeImageBlock.EmptyPalette) {
+		t.Errorf("an empty palette: %v", why(err))
+	}
+	// A frame with a nil color: the check of the transparent index is first, and a nil color in the
+	// global palette is the one of the table.
+	m2 := image.NewPaletted(image.Rect(0, 0, 2, 2), pal)
+	defer m2.Free()
+	pal[2] = nil
+	if err := EncodeAll(io.Discard, &GIF{Image: frames1(m2), Delay: delay1}); err == nil || !err.HasRoute(EncodeAll->encoder.writeImageBlock.NilColor) {
+		t.Errorf("a nil color in a frame: %v", why(err))
+	}
+	g := GIF{Image: frames1(m2), Delay: delay1, Config: image.Config{ColorModel: &pal, Width: 2, Height: 2}}
+	if err := EncodeAll(io.Discard, &g); err == nil || !err.HasRoute(EncodeAll->encoder.writeHeader->encodeColorTable.NilColor) {
+		t.Errorf("a nil color in the global palette: %v", why(err))
+	}
+	pal[2] = color.Black
+	// A palette of more than 256 colors in the global color table.
+	big := make(color.Palette, 257, context.temp)
+	for i := range big {
+		big[i] = color.Black
+	}
+	g = GIF{Image: frames1(m2), Delay: delay1, Config: image.Config{ColorModel: &big, Width: 2, Height: 2}}
+	if err := EncodeAll(io.Discard, &g); err == nil || !err.HasRoute(EncodeAll->encoder.writeHeader->encodeColorTable.TooManyColors) {
+		t.Errorf("257 colors: %v", why(err))
+	}
+	// A frame that is too large to encode.
+	wide := image.NewPaletted(image.Rect(0, 0, 1<<16, 1), color.Palette(palette.Plan9))
+	defer wide.Free()
+	g = GIF{Image: frames1(wide), Delay: delay1, Config: image.Config{Width: 1 << 16, Height: 1}}
+	if err := EncodeAll(io.Discard, &g); err == nil || !err.HasRoute(EncodeAll->encoder.writeImageBlock.TooLarge) {
+		t.Errorf("a frame of 65536 pixels: %v", why(err))
+	}
+	// An image that is too large to encode.
+	gray := image.NewGray(image.Rect(0, 0, 1<<16, 1))
+	defer gray.Free()
+	if err := Encode(io.Discard, gray, nil); err == nil || !err.HasRoute(Encode.TooLarge) {
+		t.Errorf("Encode of 65536 pixels: %v", why(err))
+	}
+	// A color model that is no palette.
+	g = GIF{Image: frames1(m2), Delay: delay1, Config: image.Config{ColorModel: color.GrayModel, Width: 2, Height: 2}}
+	if err := EncodeAll(io.Discard, &g); err == nil || !err.HasRoute(EncodeAll.NotAPalette) {
+		t.Errorf("a gray model: %v", why(err))
+	}
+	// And a color.Palette as a value is the global palette, as a pointer is.
+	g = GIF{Image: frames1(m2), Delay: delay1, Config: image.Config{ColorModel: pal, Width: 2, Height: 2}}
+	if err := EncodeAll(io.Discard, &g); err != nil {
+		t.Errorf("a palette as a value: %v", why(err))
+	}
+}
+
+// --- The vectors ----------------------------------------------------------------

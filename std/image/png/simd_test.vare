@@ -1,0 +1,243 @@
+package png
+
+import (
+	"image"
+	"testing"
+	"testing/simdtest"
+)
+
+// The versions with vectors against Go's loops (SPEC §17.4), on every length
+// of a row up to 300 bytes, every pixel size that PNG has, and on rows of random
+// bytes, of zeros and of 0xff, which are where the sums wrap. The vectors are
+// compared also where a program would not use them: with -no-simd the
+// function and its Generic twin are the same loop.
+
+// rng is a generator of numbers for the tests (SplitMix64).
+type rng uint64
+
+func (r *rng) next() uint64 {
+	*r += 0x9e3779b97f4a7c15
+	z := uint64(*r)
+	z = (z ^ z>>30) * 0xbf58476d1ce4e5b9
+	z = (z ^ z>>27) * 0x94d049bb133111eb
+	return z ^ z>>31
+}
+
+// fill gives p random bytes (mode 0), or zeros and 0xff and few others (1), or
+// small numbers (2), or all 0xff (3).
+func (r *rng) fill(p []byte, mode int) {
+	for i := range p {
+		v := byte(r.next() >> 24)
+		switch mode {
+		case 1:
+			switch v % 4 {
+			case 0:
+				v = 0
+			case 1:
+				v = 255
+			}
+		case 2:
+			v %= 5
+		case 3:
+			v = 255
+		}
+		p[i] = v
+	}
+}
+
+var pixelSizes = [...]int{1, 2, 3, 4, 6, 8}
+
+func same(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestFilterUpAgainstGeneric(t *testing.T) {
+	simdtest.PairTwo(t, func(a, b []byte) uint64 {
+		n := min(len(a), len(b))
+		filterUp(a[:n], b[:n])
+		return simdtest.Hash(a[:n])
+	}, func(a, b []byte) uint64 {
+		n := min(len(a), len(b))
+		filterUpGeneric(a[:n], b[:n])
+		return simdtest.Hash(a[:n])
+	})
+}
+
+// eachRow calls f for every pixel size, every length that is a multiple of it
+// up to 300 bytes (and, for sub, the lengths that are not) and every mode of content.
+func eachRow(multiple bool, f func(bpp, n, mode int, r *rng)) {
+	r := rng(7)
+	for _, bpp := range pixelSizes {
+		for n := bpp; n <= 300; n++ {
+			if multiple && n%bpp != 0 {
+				continue
+			}
+			for mode := 0; mode < 4; mode++ {
+				f(bpp, n, mode, &r)
+			}
+		}
+	}
+}
+
+func TestFilterSubAgainstGeneric(t *testing.T) {
+	eachRow(false, func(bpp, n, mode int, r *rng) {
+		fast := make([]byte, n+3, context.temp)[1 : n+1]
+		r.fill(fast, mode)
+		slow := make([]byte, n)
+		defer free(slow)
+		copy(slow, fast)
+		filterSub(fast, bpp)
+		filterSubGeneric(slow, bpp)
+		if !same(fast, slow) {
+			t.Fatalf("bytes per pixel %d, %d bytes, content %d: the vectors give %x, the loop %x", bpp, n, mode, fast, slow)
+		}
+	})
+}
+
+func TestFilterAverageAgainstGeneric(t *testing.T) {
+	eachRow(true, func(bpp, n, mode int, r *rng) {
+		fast := make([]byte, n+3, context.temp)[1 : n+1]
+		pdat := make([]byte, n)
+		defer free(pdat)
+		r.fill(fast, mode)
+		r.fill(pdat, (mode+1)%4)
+		slow := make([]byte, n)
+		defer free(slow)
+		copy(slow, fast)
+		filterAverage(fast, pdat, bpp)
+		filterAverageGeneric(slow, pdat, bpp)
+		if !same(fast, slow) {
+			t.Fatalf("bytes per pixel %d, %d bytes, content %d: the vectors give %x, the loop %x", bpp, n, mode, fast, slow)
+		}
+	})
+}
+
+func TestFilterPaethAgainstGeneric(t *testing.T) {
+	eachRow(true, func(bpp, n, mode int, r *rng) {
+		fast := make([]byte, n+3, context.temp)[1 : n+1]
+		pdat := make([]byte, n)
+		defer free(pdat)
+		r.fill(fast, mode)
+		r.fill(pdat, (mode+1)%4)
+		slow := make([]byte, n)
+		defer free(slow)
+		copy(slow, fast)
+		filterPaeth(fast, pdat, bpp)
+		filterPaethGeneric(slow, pdat, bpp)
+		if !same(fast, slow) {
+			t.Fatalf("bytes per pixel %d, %d bytes, content %d: the vectors give %x, the loop %x", bpp, n, mode, fast, slow)
+		}
+	})
+}
+
+// The rows of the decoder: a row of every width up to 80 pixels and the next
+// row (the pixels of a row are written to the row y of an image of a few rows,
+// whose other rows keep the bytes that they had).
+func TestRowsAgainstGeneric(t *testing.T) {
+	r := rng(11)
+	for width := 1; width <= 80; width++ {
+		for mode := 0; mode < 4; mode++ {
+			rect := image.Rect(0, 0, width, 3)
+			cdat := make([]byte, 8*width+16, context.temp)
+			r.fill(cdat, mode)
+
+			a, b := image.NewNRGBA(rect), image.NewNRGBA(rect)
+			r.fill(a.Pix, 0)
+			copy(b.Pix, a.Pix)
+			rowGA8(a, 1, width, cdat)
+			rowGA8Generic(b, 1, 0, width, cdat)
+			if !same(a.Pix, b.Pix) {
+				t.Fatalf("GA8, width %d, content %d: %x / %x", width, mode, a.Pix, b.Pix)
+			}
+			a.Free()
+			b.Free()
+
+			c, d := image.NewRGBA(rect), image.NewRGBA(rect)
+			r.fill(c.Pix, 0)
+			copy(d.Pix, c.Pix)
+			rowTC8(c.Pix[c.Stride:], cdat, width)
+			rowTC8Generic(d.Pix[d.Stride:], cdat, 0, width)
+			if !same(c.Pix, d.Pix) {
+				t.Fatalf("TC8, width %d, content %d: %x / %x", width, mode, c.Pix, d.Pix)
+			}
+			c.Free()
+			d.Free()
+
+			e, f := image.NewGray16(rect), image.NewGray16(rect)
+			r.fill(e.Pix, 0)
+			copy(f.Pix, e.Pix)
+			rowGray16(e, 2, width, cdat)
+			rowGray16Generic(f, 2, width, cdat)
+			if !same(e.Pix, f.Pix) {
+				t.Fatalf("G16, width %d, content %d", width, mode)
+			}
+			e.Free()
+			f.Free()
+
+			g, h := image.NewNRGBA64(rect), image.NewNRGBA64(rect)
+			r.fill(g.Pix, 0)
+			copy(h.Pix, g.Pix)
+			rowTCA16(g, 0, width, cdat)
+			rowTCA16Generic(h, 0, width, cdat)
+			if !same(g.Pix, h.Pix) {
+				t.Fatalf("TCA16, width %d, content %d", width, mode)
+			}
+			r.fill(g.Pix, 0)
+			copy(h.Pix, g.Pix)
+			rowGA16(g, 1, width, cdat)
+			rowGA16Generic(h, 1, 0, width, cdat)
+			if !same(g.Pix, h.Pix) {
+				t.Fatalf("GA16, width %d, content %d: %x / %x", width, mode, g.Pix, h.Pix)
+			}
+			g.Free()
+			h.Free()
+
+			i, j := image.NewRGBA64(rect), image.NewRGBA64(rect)
+			r.fill(i.Pix, 0)
+			copy(j.Pix, i.Pix)
+			rowTC16(i, 1, width, cdat)
+			rowTC16Generic(j, 1, 0, width, cdat)
+			if !same(i.Pix, j.Pix) {
+				t.Fatalf("TC16, width %d, content %d: %x / %x", width, mode, i.Pix, j.Pix)
+			}
+			i.Free()
+			j.Free()
+		}
+	}
+}
+
+// The rows of the encoder.
+func TestEncoderRowsAgainstGeneric(t *testing.T) {
+	r := rng(13)
+	for width := 0; width <= 80; width++ {
+		for mode := 0; mode < 4; mode++ {
+			src := make([]byte, 4*width, context.temp)
+			r.fill(src, mode)
+			a := make([]byte, 3*width+5, context.temp)
+			b := make([]byte, 3*width+5, context.temp)
+			r.fill(a, 0)
+			copy(b, a)
+			rgbaToRGB(a[1:1+3*width], src)
+			rgbaToRGBGeneric(b[1:1+3*width], src)
+			if !same(a, b) {
+				t.Fatalf("RGB, width %d, content %d: %x / %x", width, mode, a, b)
+			}
+			// RGBA to NRGBA: a pixel of every alpha, with the colors of every kind.
+			dst1 := make([]byte, 4*width, context.temp)
+			dst2 := make([]byte, 4*width, context.temp)
+			rgbaToNRGBA(dst1, src)
+			rgbaToNRGBAGeneric(dst2, src)
+			if !same(dst1, dst2) {
+				t.Fatalf("NRGBA, width %d, content %d: %x / %x", width, mode, dst1, dst2)
+			}
+		}
+	}
+}

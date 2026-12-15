@@ -1,0 +1,268 @@
+package jpeg
+
+import (
+	"fmt"
+	"image"
+	"testing"
+)
+
+// The functions with vectors against Go's, in the pairs BenchmarkX and
+// BenchmarkXGeneric that scripts/bench-simd.sh reads. BenchmarkFDCT and
+// BenchmarkIDCT are Go's (dct_test.vare): the time of ten blocks.
+
+func BenchmarkFDCTGeneric(b *testing.B) {
+	benchmarkDCT(b, fdctGeneric)
+}
+
+func BenchmarkIDCTGeneric(b *testing.B) {
+	benchmarkDCT(b, idctGeneric)
+}
+
+// benchBlock is a block of the numbers that the functions meet.
+func benchBlock(seed uint64, span int32) block {
+	r := rng(seed)
+	var b block
+	for i := range b {
+		b[i] = int32(r.next()%uint64(2*span)) - span
+	}
+	return b
+}
+
+func BenchmarkDequantize(b *testing.B) {
+	var d decoder
+	for i := range d.quant[0] {
+		d.quant[0][i] = int32(1 + i%31)
+		d.quantNat[0][unzig[i]] = d.quant[0][i]
+	}
+	blk := benchBlock(1, 64)
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			dequantize(&blk, &d.quant[0], &d.quantNat[0])
+			blk[i&63] = int32(i&15) - 8
+		}
+	})
+}
+
+func BenchmarkDequantizeGeneric(b *testing.B) {
+	var d decoder
+	for i := range d.quant[0] {
+		d.quant[0][i] = int32(1 + i%31)
+	}
+	blk := benchBlock(1, 64)
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			dequantizeGeneric(&blk, &d.quant[0])
+			blk[i&63] = int32(i&15) - 8
+		}
+	})
+}
+
+func BenchmarkStoreBlock(b *testing.B) {
+	blk := benchBlock(2, 200)
+	var dst [8 * 64]byte
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			storeBlock(&blk, dst[:], 64)
+		}
+	})
+}
+
+func BenchmarkStoreBlockGeneric(b *testing.B) {
+	blk := benchBlock(2, 200)
+	var dst [8 * 64]byte
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			storeBlockGeneric(&blk, dst[:], 64)
+		}
+	})
+}
+
+func BenchmarkGrayToY(b *testing.B) {
+	m := image.NewGray(image.Rect(0, 0, 64, 64))
+	defer m.Free()
+	var y block
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			grayToY(m, image.Pt(8, 8), &y)
+		}
+	})
+}
+
+func BenchmarkGrayToYGeneric(b *testing.B) {
+	m := image.NewGray(image.Rect(0, 0, 64, 64))
+	defer m.Free()
+	var y block
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			grayToYGeneric(m, image.Pt(8, 8), &y)
+		}
+	})
+}
+
+func BenchmarkRGBAToYCbCr(b *testing.B) {
+	m := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	defer m.Free()
+	for i := range m.Pix {
+		m.Pix[i] = byte(i * 7)
+	}
+	var y, cb, cr block
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			rgbaToYCbCr(m, image.Pt(8, 8), &y, &cb, &cr)
+		}
+	})
+}
+
+func BenchmarkRGBAToYCbCrGeneric(b *testing.B) {
+	m := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	defer m.Free()
+	for i := range m.Pix {
+		m.Pix[i] = byte(i * 7)
+	}
+	var y, cb, cr block
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			rgbaToYCbCrGeneric(m, image.Pt(8, 8), &y, &cb, &cr)
+		}
+	})
+}
+
+func BenchmarkYCbCrToYCbCr(b *testing.B) {
+	for _, c := range []struct {
+		name  string
+		ratio image.YCbCrSubsampleRatio
+	}{{"444", image.YCbCrSubsampleRatio444}, {"420", image.YCbCrSubsampleRatio420}} {
+		m := image.NewYCbCr(image.Rect(0, 0, 64, 64), c.ratio)
+		var y, cb, cr block
+		b.Run(c.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				yCbCrToYCbCr(m, image.Pt(8, 8), &y, &cb, &cr)
+			}
+		})
+		m.Free()
+	}
+}
+
+func BenchmarkYCbCrToYCbCrGeneric(b *testing.B) {
+	for _, c := range []struct {
+		name  string
+		ratio image.YCbCrSubsampleRatio
+	}{{"444", image.YCbCrSubsampleRatio444}, {"420", image.YCbCrSubsampleRatio420}} {
+		m := image.NewYCbCr(image.Rect(0, 0, 64, 64), c.ratio)
+		var y, cb, cr block
+		b.Run(c.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				yCbCrToYCbCrGeneric(m, image.Pt(8, 8), &y, &cb, &cr)
+			}
+		})
+		m.Free()
+	}
+}
+
+func BenchmarkScale(b *testing.B) {
+	var src [4]block
+	for i := range src {
+		src[i] = benchBlock(uint64(10+i), 128)
+	}
+	var dst block
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			scale(&dst, &src)
+		}
+	})
+}
+
+func BenchmarkScaleGeneric(b *testing.B) {
+	var src [4]block
+	for i := range src {
+		src[i] = benchBlock(uint64(10+i), 128)
+	}
+	var dst block
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			scaleGeneric(&dst, &src)
+		}
+	})
+}
+
+func BenchmarkQuantize(b *testing.B) {
+	var qt block
+	for i := range qt {
+		qt[i] = 8 * int32(2+i%40)
+	}
+	blk := benchBlock(3, 4000)
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			w := blk
+			quantize(&w, &qt)
+		}
+	})
+}
+
+func BenchmarkQuantizeGeneric(b *testing.B) {
+	var qt block
+	for i := range qt {
+		qt[i] = 8 * int32(2+i%40)
+	}
+	blk := benchBlock(3, 4000)
+	b.Run("block", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			w := blk
+			quantizeGeneric(&w, &qt)
+		}
+	})
+}
+
+// The rows of the decoder, in pixels: 8, 64, 1024 and 65536.
+var rowSizes = [4]int{8, 64, 1024, 65536}
+
+func rowPlanes(n int) (dst []byte, p [4][]byte) {
+	dst = make([]byte, 4*n)
+	for i := range p {
+		p[i] = make([]byte, n)
+		for j := range p[i] {
+			p[i][j] = byte(j*(i+3) + i)
+		}
+	}
+	return
+}
+
+func benchRows(b *testing.B, f func(dst []byte, p *[4][]byte, n int)) {
+	for _, n := range rowSizes {
+		dst, p := rowPlanes(n)
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			b.SetBytes(int64(4 * n))
+			for i := 0; i < b.N; i++ {
+				f(dst, &p, n)
+			}
+		})
+		free(dst)
+		for i := range p {
+			free(p[i])
+		}
+	}
+}
+
+func BenchmarkRGBRow(b *testing.B) {
+	benchRows(b, func(dst []byte, p *[4][]byte, n int) { rgbRow(dst, p[0], p[1], p[2], n) })
+}
+
+func BenchmarkRGBRowGeneric(b *testing.B) {
+	benchRows(b, func(dst []byte, p *[4][]byte, n int) { rgbRowGeneric(dst, p[0], p[1], p[2], n) })
+}
+
+func BenchmarkCMYKRow(b *testing.B) {
+	benchRows(b, func(dst []byte, p *[4][]byte, n int) { cmykRow(dst, p[0], p[1], p[2], p[3], n) })
+}
+
+func BenchmarkCMYKRowGeneric(b *testing.B) {
+	benchRows(b, func(dst []byte, p *[4][]byte, n int) { cmykRowGeneric(dst, p[0], p[1], p[2], p[3], n) })
+}
+
+func BenchmarkBlackRow(b *testing.B) {
+	benchRows(b, func(dst []byte, p *[4][]byte, n int) { blackRow(dst, p[3], n) })
+}
+
+func BenchmarkBlackRowGeneric(b *testing.B) {
+	benchRows(b, func(dst []byte, p *[4][]byte, n int) { blackRowGeneric(dst, p[3], n) })
+}

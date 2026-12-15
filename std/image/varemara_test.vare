@@ -467,7 +467,7 @@ func fakeDecode(r io.Reader, a mem.Allocator) Image cant Corrupt {
 	return NewRGBA(Rect(0, 0, int(head[4]), 1), a)
 }
 
-func fakeConfig(r io.Reader) Config cant Corrupt {
+func fakeConfig(r io.Reader, _ mem.Allocator) Config cant Corrupt {
 	var head [5]byte
 	n := try io.ReadFull(r, head[:])
 	if n != 5 {

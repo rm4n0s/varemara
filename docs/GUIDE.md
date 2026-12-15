@@ -1511,7 +1511,7 @@ end: true
 element <title> closed by </book> 2
 ```
 
-**Images** (`image`, `image/color`, `image/color/palette`, `image/draw`) are Go's packages, with their pixels owned: `image.NewRGBA(r)` and the other `New` functions make the image and its `Pix`, and `m.Free()` gives both back (an image that you write as a literal owns nothing, and its `Free` does nothing). The image that `SubImage` returns shares the pixels of its parent; its `Free` does nothing, its block is given back as any block is (`free(sub)`), and it must not be used after the parent's `Free`. A color is an interface, and an interface holds a pointer, so a function that gives a color gives a block of an allocator: `m.At(x, y)` and `model.Convert(c)` are blocks that `color.Free(c)` gives back, and a loop over pixels uses `m.RGBAAt(x, y)`, `RGBA64At` and `SetRGBA`, which take nothing. A palette that a program builds owns its colors (`color.Copy`, `p.Free()`), and `palette.Plan9` and `palette.WebSafe` are data. `Opaque`, `draw.Draw` and the conversion of a `YCbCr` image have their rows done with vectors. A program that imports them is about 0.6 MB natively (`fmt.Println(42)`: 0.34 MB). The decoders (`image/png`, `image/gif`, `image/jpeg`) are step 41.5.
+**Images** (`image`, `image/color`, `image/color/palette`, `image/draw`) are Go's packages, with their pixels owned: `image.NewRGBA(r)` and the other `New` functions make the image and its `Pix`, and `m.Free()` gives both back (an image that you write as a literal owns nothing, and its `Free` does nothing). The image that `SubImage` returns shares the pixels of its parent; its `Free` does nothing, its block is given back as any block is (`free(sub)`), and it must not be used after the parent's `Free`. A color is an interface, and an interface holds a pointer, so a function that gives a color gives a block of an allocator: `m.At(x, y)` and `model.Convert(c)` are blocks that `color.Free(c)` gives back, and a loop over pixels uses `m.RGBAAt(x, y)`, `RGBA64At` and `SetRGBA`, which take nothing. A palette that a program builds owns its colors (`color.Copy`, `p.Free()`), and `palette.Plan9` and `palette.WebSafe` are data. `Opaque`, `draw.Draw` and the conversion of a `YCbCr` image have their rows done with vectors. A program that imports them is about 0.6 MB natively (`fmt.Println(42)`: 0.34 MB). The codecs `image/png`, `image/gif` and `image/jpeg` are Go's too and register themselves with `image.Decode`: a decoded image is made with the `New` function of its type, so `m.Free()` gives it back (a `*image.Paletted` that a decoder made gives its palette back too), `image.DecodeConfig` reads the size and the model first and `image.FreeConfig(cfg)` gives back the palette of what it read, a failure is a tag (`Format`, `Unsupported`, `UnexpectedEOF`) with the text in `msg`, and what the PNG and GIF encoders write is, byte for byte, what Go's write.
 
 ```vare
 package main
@@ -1562,6 +1562,111 @@ func main() {
 {0 0 255 255} {200 100 0 255} true
 200 100 0 255
 [0 1 0 0]
+```
+
+```vare
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
+)
+
+func main() {
+	m := image.NewRGBA(image.Rect(0, 0, 32, 16))
+	defer m.Free()
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 32; x++ {
+			m.SetRGBA(x, y, color.RGBA{uint8(x * 8), uint8(y * 16), 128, 255})
+		}
+	}
+
+	// Every encoder writes to a writer; the bytes are Go's.
+	var p, g, j bytes.Buffer
+	defer p.Free()
+	defer g.Free()
+	defer j.Free()
+	_ = png.Encode(&p, m)
+	_ = gif.Encode(&g, m, nil)
+	_ = jpeg.Encode(&j, m, &jpeg.Options{Quality: 90})
+
+	// image.Decode finds the format from the first bytes; the image is the caller's.
+	for _, b := range []*bytes.Buffer{&p, &g, &j} {
+		r := bytes.NewReader(b.Bytes())
+		cfg, name, err := image.DecodeConfig(&r)
+		if err != nil {
+			fmt.Println(err.Route())
+			return
+		}
+		image.FreeConfig(cfg) // gives back the palette of a GIF or a paletted PNG
+		r = bytes.NewReader(b.Bytes())
+		img, _, err := image.Decode(&r)
+		if err != nil {
+			fmt.Println(err.Route())
+			return
+		}
+		fmt.Println(name, cfg.Width, cfg.Height, img.Bounds())
+		img.(interface{ Free() }).Free() // WRONG would be: leaving it to nobody
+	}
+
+	// A file that is cut is a tag, not an image.
+	r := bytes.NewReader(p.Bytes()[:40])
+	if _, err := png.Decode(&r); err != nil {
+		fmt.Println(err.HasRoute(png.Decode.UnexpectedEOF))
+	}
+}
+```
+```output
+png 32 16 (0,0)-(32,16)
+gif 32 16 (0,0)-(32,16)
+jpeg 32 16 (0,0)-(32,16)
+true
+```
+
+`image/gif` reads and writes GIF images, still and animated. `gif.Decode(r)` gives the first frame as an `image.Image` that owns its pixels and its palette: one `Free` of the `*image.Paletted` gives back all. `gif.DecodeAll(r)` gives a `*gif.GIF` that owns its frames, its palettes, the arrays `Image`, `Delay` and `Disposal` and the global color table of `Config`: `g.Free()` gives back all of it, and the frames must not be used after it, nor freed one by one (the frames that share the global color table do not own it). A `GIF` that a program writes as a literal owns nothing. `gif.DecodeConfig(r)` gives the size and a `*color.Palette` that `image.FreeConfig(cfg)` gives back. `Encode` and `EncodeAll` write what Go writes, byte for byte. The decoders make a frame of more than 65536 pixels as the data fills it, so that a header cannot ask for 4 GB with 70 bytes; call `DecodeConfig` first all the same.
+
+```vare
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/color/palette"
+	"image/gif"
+)
+
+func main() {
+	m := image.NewPaletted(image.Rect(0, 0, 8, 4), color.Palette(palette.WebSafe))
+	defer m.Free()
+	m.SetColorIndex(1, 1, 5)
+	var b bytes.Buffer
+	defer b.Free()
+	if err := gif.Encode(&b, m, nil); err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	// A GIF owns its frames, their palettes and its global color table:
+	// Free of the GIF gives all of them back. WRONG would be: g.Image[0].Free()
+	// for each frame (the palette that they share would be left), or using a
+	// frame after g.Free().
+	g, err := gif.DecodeAll(&b)
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	defer g.Free()
+	fmt.Println(len(g.Image), g.Image[0].ColorIndexAt(1, 1), g.Config.Width, g.Image[0].Bounds())
+}
+```
+```output
+1 5 8 (0,0)-(8,4)
 ```
 
 **The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.

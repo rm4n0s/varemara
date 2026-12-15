@@ -1,0 +1,194 @@
+package png
+
+import (
+	"image"
+	"testing"
+)
+
+// Each function with vectors against its loop, on rows of 8, 64, 1024 and 65536
+// bytes: the pairs BenchmarkX/n and BenchmarkXGeneric/n that
+// scripts/bench-simd.sh reads. The rows are random bytes; a filter is applied
+// to the same row again and again, which does not change its work.
+
+var sizes = [...]struct {
+	name string
+	n    int // bytes of a row
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+var benchSink byte
+
+// benchRow runs f for each size with a row cdat and a row before it, pdat; the
+// size is rounded down to a multiple of 24 so that every pixel size fits.
+func benchRow(b *testing.B, f func(cdat, pdat []byte)) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			r := rng(1)
+			n := size.n
+			if n >= 24 {
+				n -= n % 24
+			}
+			cdat := make([]byte, n)
+			defer free(cdat)
+			pdat := make([]byte, n)
+			defer free(pdat)
+			r.fill(cdat, 0)
+			r.fill(pdat, 0)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(cdat, pdat)
+			}
+			benchSink = cdat[0]
+		})
+	}
+}
+
+func BenchmarkFilterUp(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterUp(c, p) })
+}
+func BenchmarkFilterUpGeneric(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterUpGeneric(c, p) })
+}
+func BenchmarkFilterSub(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterSub(c, 4) })
+}
+func BenchmarkFilterSubGeneric(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterSubGeneric(c, 4) })
+}
+func BenchmarkFilterSub3(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterSub(c, 3) })
+}
+func BenchmarkFilterSub3Generic(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterSubGeneric(c, 3) })
+}
+func BenchmarkFilterSub1(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterSub(c, 1) })
+}
+func BenchmarkFilterSub1Generic(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterSubGeneric(c, 1) })
+}
+func BenchmarkFilterAverage(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterAverage(c, p, 4) })
+}
+func BenchmarkFilterAverageGeneric(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterAverageGeneric(c, p, 4) })
+}
+func BenchmarkFilterAverage3(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterAverage(c, p, 3) })
+}
+func BenchmarkFilterAverage3Generic(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterAverageGeneric(c, p, 3) })
+}
+func BenchmarkFilterPaeth(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterPaeth(c, p, 4) })
+}
+func BenchmarkFilterPaethGeneric(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterPaethGeneric(c, p, 4) })
+}
+func BenchmarkFilterPaeth3(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterPaeth(c, p, 3) })
+}
+func BenchmarkFilterPaeth3Generic(b *testing.B) {
+	benchRow(b, func(c, p []byte) { filterPaethGeneric(c, p, 3) })
+}
+
+// benchRows runs f on a row of n bytes of the destination: srcPer bytes of the
+// source for each pixel of dstPer bytes.
+func benchRows(b *testing.B, srcPer, dstPer int, f func(dst, src []byte, width int)) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			r := rng(1)
+			width := size.n / dstPer
+			src := make([]byte, srcPer*width+16)
+			defer free(src)
+			dst := make([]byte, dstPer*width)
+			defer free(dst)
+			r.fill(src, 0)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(dst, src, width)
+			}
+			benchSink = dst[0]
+		})
+	}
+}
+
+func BenchmarkRowTC8(b *testing.B) {
+	benchRows(b, 3, 4, func(dst, src []byte, width int) { rowTC8(dst, src, width) })
+}
+func BenchmarkRowTC8Generic(b *testing.B) {
+	benchRows(b, 3, 4, func(dst, src []byte, width int) { rowTC8Generic(dst, src, 0, width) })
+}
+
+func BenchmarkRowGA8(b *testing.B) {
+	benchRows(b, 2, 4, func(dst, src []byte, width int) {
+		m := image.NRGBA{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowGA8(&m, 0, width, src)
+	})
+}
+func BenchmarkRowGA8Generic(b *testing.B) {
+	benchRows(b, 2, 4, func(dst, src []byte, width int) {
+		m := image.NRGBA{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowGA8Generic(&m, 0, 0, width, src)
+	})
+}
+
+func BenchmarkRowTC16(b *testing.B) {
+	benchRows(b, 6, 8, func(dst, src []byte, width int) {
+		m := image.RGBA64{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowTC16(&m, 0, width, src)
+	})
+}
+func BenchmarkRowTC16Generic(b *testing.B) {
+	benchRows(b, 6, 8, func(dst, src []byte, width int) {
+		m := image.RGBA64{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowTC16Generic(&m, 0, 0, width, src)
+	})
+}
+
+func BenchmarkRowGA16(b *testing.B) {
+	benchRows(b, 4, 8, func(dst, src []byte, width int) {
+		m := image.NRGBA64{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowGA16(&m, 0, width, src)
+	})
+}
+func BenchmarkRowGA16Generic(b *testing.B) {
+	benchRows(b, 4, 8, func(dst, src []byte, width int) {
+		m := image.NRGBA64{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowGA16Generic(&m, 0, 0, width, src)
+	})
+}
+
+func BenchmarkRowTCA16(b *testing.B) {
+	benchRows(b, 8, 8, func(dst, src []byte, width int) {
+		m := image.NRGBA64{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowTCA16(&m, 0, width, src)
+	})
+}
+func BenchmarkRowTCA16Generic(b *testing.B) {
+	benchRows(b, 8, 8, func(dst, src []byte, width int) {
+		m := image.NRGBA64{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowTCA16Generic(&m, 0, width, src)
+	})
+}
+
+func BenchmarkRowGray16(b *testing.B) {
+	benchRows(b, 2, 2, func(dst, src []byte, width int) {
+		m := image.Gray16{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowGray16(&m, 0, width, src)
+	})
+}
+func BenchmarkRowGray16Generic(b *testing.B) {
+	benchRows(b, 2, 2, func(dst, src []byte, width int) {
+		m := image.Gray16{Pix: dst, Stride: len(dst), Rect: image.Rect(0, 0, width, 1)}
+		rowGray16Generic(&m, 0, width, src)
+	})
+}
+
+func BenchmarkRgbaToRGB(b *testing.B) {
+	benchRows(b, 4, 3, func(dst, src []byte, width int) { rgbaToRGB(dst, src[:4*width]) })
+}
+func BenchmarkRgbaToRGBGeneric(b *testing.B) {
+	benchRows(b, 4, 3, func(dst, src []byte, width int) { rgbaToRGBGeneric(dst, src[:4*width]) })
+}

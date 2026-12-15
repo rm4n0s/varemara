@@ -1,0 +1,878 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/image/gif/reader.go.
+
+// Package gif implements a GIF image decoder and encoder.
+//
+// The GIF specification is at https://www.w3.org/Graphics/GIF/spec-gif89a.txt.
+//
+// When decoding untrusted input, read dimensions with [DecodeConfig] before
+// calling [Decode] or [DecodeAll]; see those functions and the "Security
+// Considerations" section in the [image] package documentation.
+package gif
+
+import (
+	"bufio"
+	"compress/lzw"
+	"image"
+	"image/color"
+	"io"
+	"mem"
+	"unsafe"
+)
+
+// The errors that Go declares as values are the tags NotEnough, TooMuch and
+// BadPixel of readImageDescriptor; the others of Go's decoder, which are made
+// with fmt.Errorf, are the tags Format (the text of Go after "gif: " is the
+// metadata msg) and UnexpectedEOF (the metadata msg says what was being read).
+//
+//	errNotEnough = errors.New("gif: not enough image data")
+//	errTooMuch   = errors.New("gif: too much image data")
+//	errBadPixel  = errors.New("gif: invalid pixel value")
+
+// If the io.Reader does not also have ReadByte, then decode will introduce its own buffering.
+type reader interface {
+	io.Reader
+	io.ByteReader
+}
+
+// Masks etc.
+const (
+	// Fields.
+	fColorTable         = 1 << 7
+	fInterlace          = 1 << 6
+	fColorTableBitsMask = 7
+
+	// Graphic control flags.
+	gcTransparentColorSet = 1 << 0
+	gcDisposalMethodMask  = 7 << 2
+)
+
+// Disposal Methods.
+const (
+	DisposalNone       = 0x01
+	DisposalBackground = 0x02
+	DisposalPrevious   = 0x03
+)
+
+// Section indicators.
+const (
+	sExtension       = 0x21
+	sImageDescriptor = 0x2C
+	sTrailer         = 0x3B
+)
+
+// Extensions.
+const (
+	eText           = 0x01 // Plain Text
+	eGraphicControl = 0xF9 // Graphic Control
+	eComment        = 0xFE // Comment
+	eApplication    = 0xFF // Application
+)
+
+// firstStage is the number of pixels that a frame of more of them gets at
+// first: the pixels of the frame come into a buffer that grows by doubling as
+// the data has them, so that a header that claims a large image gets no memory
+// that the data does not fill (see PORT.md).
+const firstStage = 1 << 16
+
+// readFull reads len(b) bytes from r. The end of r, before or after some bytes,
+// is the failure UnexpectedEOF, which says in msg what was being read: Go's
+// io.ErrUnexpectedEOF, which its callers wrap as "gif: msg: unexpected EOF".
+func readFull(r io.Reader, b []byte, msg string) cant UnexpectedEOF {
+	_, err := io.ReadFull(r, b)
+	if err != nil {
+		if err.Tag == io.Reader.Read.EOF || err.Tag == io.ReadFull.UnexpectedEOF {
+			fail UnexpectedEOF("gif: unexpected EOF", msg: msg)
+		}
+		fail err
+	}
+}
+
+// readByte reads one byte from r; the end of r is the failure UnexpectedEOF.
+func readByte(r io.ByteReader, msg string) byte cant UnexpectedEOF {
+	b, err := r.ReadByte()
+	if err != nil {
+		if err.Tag == io.ByteReader.ReadByte.EOF || err.Tag == io.Reader.Read.EOF {
+			fail UnexpectedEOF("gif: unexpected EOF", msg: msg)
+		}
+		fail err
+	}
+	return b
+}
+
+// isEnd reports whether err says that the input ended: the end of the reader,
+// or one of the failures that are Go's io.ErrUnexpectedEOF: of readFull and
+// readByte, of io.ReadFull and of the reader of compress/lzw.
+func isEnd(err error) bool {
+	return err.Tag == io.Reader.Read.EOF || err.Tag == io.ByteReader.ReadByte.EOF ||
+		err.Tag == io.ReadFull.UnexpectedEOF || err.Tag == readFull.UnexpectedEOF ||
+		err.Tag == readByte.UnexpectedEOF || err.Tag == lzw.Reader.Read.UnexpectedEOF
+}
+
+// decoder is the type used to decode a GIF file.
+//
+// It is given the allocator of what it returns: the frames, their palettes
+// and the arrays are blocks of a. What it makes and does not hand to the
+// caller is given back before the function that started it returns.
+type decoder struct {
+	r reader
+
+	// From header.
+	vers            [6]byte
+	width           int
+	height          int
+	loopCount       int
+	delayTime       int
+	backgroundIndex byte
+	disposalMethod  byte
+
+	// From image descriptor.
+	imageFields byte
+	// The frame of the image descriptor: Go's newImageFromDescriptor makes the
+	// image here, readImageDescriptor makes it, and gives it its pixels as the
+	// data has them (see firstStage).
+	frame image.Rectangle
+
+	// From graphics control.
+	transparentIndex    byte
+	hasTransparentIndex bool
+
+	// Computed.
+	globalColorTable color.Palette
+
+	// Used when decoding.
+	delay    [dynamic]int
+	disposal [dynamic]byte
+	image    [dynamic]*image.Paletted
+	tmp      [1024]byte // must be at least 768 so we can read color table
+
+	// a is the allocator of everything that the decoder makes; br is the
+	// buffer of a reader that has no ReadByte, which free gives back.
+	a  mem.Allocator
+	br bufio.Reader
+	// moved is set when the frames and the arrays went to a GIF: free leaves
+	// them alone.
+	moved bool
+}
+
+// blockEnd says what stopped a blockReader: the field err of Go's blockReader.
+type blockEnd uint8
+
+const (
+	blockOK     blockEnd = iota
+	blockEOF             // the block terminator: io.EOF in Go
+	blockFailed          // the input ended or failed: b.err is the error
+)
+
+// blockReader parses the block structure of GIF image data, which comprises
+// (n, (n bytes)) blocks, with 1 <= n <= 255. It is the reader given to the
+// LZW decoder, which is thus immune to the blocking. After the LZW decoder
+// completes, there will be a 0-byte block remaining (0, ()), which is
+// consumed when checking that the blockReader is exhausted.
+//
+// To avoid the allocation of a bufio.Reader for the lzw Reader, blockReader
+// implements io.ByteReader and buffers blocks into the decoder's "tmp" buffer.
+type blockReader struct {
+	d    *decoder
+	i, j uint8 // d.tmp[i:j] contains the buffered bytes
+	end  blockEnd
+	err  error // for blockFailed: the error that the input gave, a copy
+}
+
+func (b *blockReader) fill() {
+	if b.end != blockOK {
+		return
+	}
+	j, err := readByte(b.d.r, "reading image data")
+	b.j = j
+	if err != nil {
+		b.end = blockFailed
+		b.err = err.Clone()
+		return
+	}
+	if b.j == 0 {
+		b.end = blockEOF
+	}
+	if b.end != blockOK {
+		return
+	}
+
+	b.i = 0
+	err = readFull(b.d.r, b.d.tmp[:b.j], "reading image data")
+	if err != nil {
+		b.end = blockFailed
+		b.err = err.Clone()
+		b.j = 0
+	}
+}
+
+// free gives back the copy of the error that stopped the reader.
+func (b *blockReader) free() {
+	free(b.err)
+	b.err = nil
+}
+
+// ReadByte fails with EOF at the block terminator, and, when the input
+// ended or failed, as it did.
+func (b *blockReader) ReadByte() byte cant EOF {
+	if b.i == b.j {
+		b.fill()
+		switch b.end {
+		case blockEOF:
+			fail EOF("EOF")
+		case blockFailed:
+			fail b.err.Clone()
+		}
+	}
+
+	c := b.d.tmp[b.i]
+	b.i++
+	return c
+}
+
+// blockReader must implement io.Reader, but its Read shouldn't ever actually
+// be called in practice. The compress/lzw package will only call [blockReader.ReadByte].
+func (b *blockReader) Read(p []byte) int cant EOF {
+	if len(p) == 0 {
+		return 0
+	}
+	switch b.end {
+	case blockEOF:
+		fail EOF("EOF")
+	case blockFailed:
+		fail b.err.Clone()
+	}
+	if b.i == b.j {
+		b.fill()
+		switch b.end {
+		case blockEOF:
+			fail EOF("EOF")
+		case blockFailed:
+			fail b.err.Clone()
+		}
+	}
+
+	n := copy(p, b.d.tmp[b.i:b.j])
+	b.i += uint8(n)
+	return n
+}
+
+// close primarily detects whether or not a block terminator was encountered
+// after reading a sequence of data sub-blocks. It allows at most one trailing
+// sub-block worth of data. I.e., if some number of bytes exist in one sub-block
+// following the end of LZW data, the very next sub-block must be the block
+// terminator. If the very end of LZW data happened to fill one sub-block, at
+// most one more sub-block of length 1 may exist before the block-terminator.
+// These accommodations allow us to support GIFs created by less strict encoders.
+// See https://golang.org/issue/16146.
+//
+// It fails with TooMuch where Go's returns errTooMuch, and with the error that
+// the input gave where Go's returns some other error.
+func (b *blockReader) close() cant TooMuch {
+	if b.end == blockEOF {
+		// A clean block-sequence terminator was encountered while reading.
+		return
+	} else if b.end == blockFailed {
+		// Some other error was encountered while reading.
+		fail b.err.Clone()
+	}
+
+	if b.i == b.j {
+		// We reached the end of a sub block reading LZW data. We'll allow at
+		// most one more sub block of data with a length of 1 byte.
+		b.fill()
+		if b.end == blockEOF {
+			return
+		} else if b.end == blockFailed {
+			fail b.err.Clone()
+		} else if b.j > 1 {
+			fail TooMuch("gif: too much image data")
+		}
+	}
+
+	// Part of a sub-block remains buffered. We expect that the next attempt to
+	// buffer a sub-block will reach the block terminator.
+	b.fill()
+	if b.end == blockEOF {
+		return
+	} else if b.end == blockFailed {
+		fail b.err.Clone()
+	}
+
+	fail TooMuch("gif: too much image data")
+}
+
+// free gives back the buffer of the decoder, the global color table, the
+// frames and the arrays: what a failure leaves.
+func (d *decoder) free() {
+	d.br.Free()
+	d.freeGlobal()
+	if d.moved {
+		return
+	}
+	for _, m := range d.image {
+		if m != nil {
+			m.Free()
+		}
+	}
+	free(d.image)
+	free(d.delay)
+	free(d.disposal)
+}
+
+// freeGlobal gives the global color table back, and forgets it.
+func (d *decoder) freeGlobal() {
+	if d.globalColorTable != nil {
+		d.globalColorTable.Free(d.a)
+		d.globalColorTable = nil
+	}
+}
+
+// decode reads a GIF image from r and stores the result in d.
+func (d *decoder) decode(r io.Reader, configOnly, keepAllFrames bool) cant Format {
+	// Add buffering if r does not provide ReadByte.
+	if rr, ok := r.(reader); ok {
+		d.r = rr
+	} else {
+		d.br = bufio.NewReader(r, d.a)
+		d.r = &d.br
+	}
+
+	d.loopCount = -1
+	d.image = make([dynamic]*image.Paletted, 0, 0, d.a)
+	d.delay = make([dynamic]int, 0, 0, d.a)
+	d.disposal = make([dynamic]byte, 0, 0, d.a)
+
+	try d.readHeaderAndScreenDescriptor()
+	if configOnly {
+		return
+	}
+
+	for {
+		c := try readByte(d.r, "reading frames")
+		switch c {
+		case sExtension:
+			try d.readExtension()
+
+		case sImageDescriptor:
+			try d.readImageDescriptor(keepAllFrames)
+
+			if !keepAllFrames && len(d.image) == 1 {
+				return
+			}
+
+		case sTrailer:
+			if len(d.image) == 0 {
+				fail Format("gif: invalid format", msg: "missing image data")
+			}
+			return
+
+		default:
+			fail Format("gif: invalid format", msg: "unknown block type", block: int(c))
+		}
+	}
+}
+
+func (d *decoder) readHeaderAndScreenDescriptor() cant Format {
+	try readFull(d.r, d.tmp[:13], "reading header")
+	copy(d.vers[:], d.tmp[:6])
+	if d.vers != [6]byte{'G', 'I', 'F', '8', '7', 'a'} && d.vers != [6]byte{'G', 'I', 'F', '8', '9', 'a'} {
+		fail Format("gif: invalid format", msg: "can't recognize format", vers: unsafe.String(&d.vers[0], 6))
+	}
+	d.width = int(d.tmp[6]) + int(d.tmp[7])<<8
+	d.height = int(d.tmp[8]) + int(d.tmp[9])<<8
+	if fields := d.tmp[10]; fields&fColorTable != 0 {
+		d.backgroundIndex = d.tmp[11]
+		// readColorTable overwrites the contents of d.tmp, but that's OK.
+		d.globalColorTable = try d.readColorTable(fields)
+	}
+	// d.tmp[12] is the Pixel Aspect Ratio, which is ignored.
+}
+
+// readColorTable reads a color table.
+//
+// Allocates: the palette is a block of the allocator of the decoder, and so is
+// each of its colors; the length of the palette is its capacity.
+func (d *decoder) readColorTable(fields byte) color.Palette cant {
+	n := 1 << (1 + uint(fields&fColorTableBitsMask))
+	try readFull(d.r, d.tmp[:3*n], "reading color table")
+	j, p := 0, make(color.Palette, n, d.a)
+	for i := range p {
+		c := new(color.RGBA, d.a)
+		*c = color.RGBA{d.tmp[j+0], d.tmp[j+1], d.tmp[j+2], 0xFF}
+		p[i] = c
+		j += 3
+	}
+	return p
+}
+
+func (d *decoder) readExtension() cant Format {
+	extension := try readByte(d.r, "reading extension")
+	size := 0
+	switch extension {
+	case eText:
+		size = 13
+	case eGraphicControl:
+		try d.readGraphicControl()
+		return
+	case eComment:
+		// nothing to do but read the data.
+	case eApplication:
+		b := try readByte(d.r, "reading extension")
+		// The spec requires size be 11, but Adobe sometimes uses 10.
+		size = int(b)
+	default:
+		fail Format("gif: invalid format", msg: "unknown extension", extension: int(extension))
+	}
+	if size > 0 {
+		try readFull(d.r, d.tmp[:size], "reading extension")
+	}
+
+	// Application Extension with "NETSCAPE2.0" as string and 1 in data means
+	// this extension defines a loop count.
+	if extension == eApplication && unsafe.String(&d.tmp[0], size) == "NETSCAPE2.0" {
+		n := try d.readBlock("reading extension")
+		if n == 0 {
+			return
+		}
+		if n == 3 && d.tmp[0] == 1 {
+			d.loopCount = int(d.tmp[1]) | int(d.tmp[2])<<8
+		}
+	}
+	for {
+		n := try d.readBlock("reading extension")
+		if n == 0 {
+			return
+		}
+	}
+}
+
+func (d *decoder) readGraphicControl() cant Format {
+	try readFull(d.r, d.tmp[:6], "can't read graphic control")
+	if d.tmp[0] != 4 {
+		fail Format("gif: invalid format", msg: "invalid graphic control extension block size", size: int(d.tmp[0]))
+	}
+	flags := d.tmp[1]
+	d.disposalMethod = (flags & gcDisposalMethodMask) >> 2
+	d.delayTime = int(d.tmp[2]) | int(d.tmp[3])<<8
+	if flags&gcTransparentColorSet != 0 {
+		d.transparentIndex = d.tmp[4]
+		d.hasTransparentIndex = true
+	}
+	if d.tmp[5] != 0 {
+		fail Format("gif: invalid format", msg: "invalid graphic control extension block terminator", terminator: int(d.tmp[5]))
+	}
+}
+
+// newRGBA returns a color that is a block of a.
+func newRGBA(c color.RGBA, a mem.Allocator) color.Color {
+	p := new(color.RGBA, a)
+	*p = c
+	return p
+}
+
+func (d *decoder) readImageDescriptor(keepAllFrames bool) cant TooMuch, BadPixel, Format {
+	try d.newImageFromDescriptor()
+	useLocalColorTable := d.imageFields&fColorTable != 0
+	// pal is the palette of the frame; ownPal says that it is a block of the
+	// decoder's allocator that the frame owns (a local color table, or a copy
+	// of the global one that has a color changed), and not the global color
+	// table, which the frames share.
+	var pal color.Palette
+	ownPal := false
+	// A failure from here on gives back what the frame has.
+	var m *image.Paletted
+	ok := false
+	defer func() {
+		if !ok {
+			if m != nil {
+				m.Free()
+			}
+			if ownPal {
+				pal.Free(d.a)
+			}
+		}
+	}()
+	if useLocalColorTable {
+		pal = try d.readColorTable(d.imageFields)
+		ownPal = true
+	} else {
+		if d.globalColorTable == nil {
+			fail Format("gif: invalid format", msg: "no color table")
+		}
+		pal = d.globalColorTable
+	}
+	if d.hasTransparentIndex {
+		if !useLocalColorTable {
+			// Clone the global color table.
+			clone := make(color.Palette, len(d.globalColorTable), d.a)
+			for i, c := range d.globalColorTable {
+				clone[i] = color.Copy(c, d.a)
+			}
+			pal = clone
+			ownPal = true
+		}
+		if ti := int(d.transparentIndex); ti < len(pal) {
+			color.Free(pal[ti], d.a)
+			pal[ti] = newRGBA(color.RGBA{}, d.a)
+		} else {
+			// The transparentIndex is out of range, which is an error
+			// according to the spec, but Firefox and Google Chrome
+			// seem OK with this, so we enlarge the palette with
+			// transparent colors. See golang.org/issue/15059.
+			p := make(color.Palette, ti+1, d.a)
+			copy(p, pal)
+			for i := len(pal); i < len(p); i++ {
+				p[i] = newRGBA(color.RGBA{}, d.a)
+			}
+			if ownPal {
+				// The colors went to p.
+				free(pal, d.a)
+			}
+			pal = p
+			ownPal = true
+		}
+	}
+	litWidth := try readByte(d.r, "reading image data")
+	if litWidth < 2 || litWidth > 8 {
+		fail Format("gif: invalid format", msg: "pixel size in decode out of range", litWidth: int(litWidth))
+	}
+	// A wonderfully Go-like piece of magic.
+	br := blockReader{d: d}
+	defer br.free()
+	lzwr := lzw.NewReader(&br, lzw.LSB, int(litWidth), d.a)
+	defer lzwr.Close()
+
+	// The image of the frame has its pixels as the data has them: a frame of
+	// up to firstStage pixels gets them at once, a larger one a buffer that
+	// grows by doubling, so that a header that claims a large frame, and has no
+	// data for it, costs nothing.
+	nPix := d.frame.Dx() * d.frame.Dy()
+	if nPix <= firstStage {
+		m = image.NewPaletted(d.frame, nil, d.a)
+		try d.readPixels(&lzwr, m.Pix)
+	} else {
+		m = image.NewPaletted(image.Rectangle{}, nil, d.a)
+		m.Rect = d.frame
+		m.Stride = d.frame.Dx()
+		free(m.Pix, d.a)
+		size := firstStage
+		m.Pix = make([]uint8, size, d.a)
+		got := 0
+		for {
+			try d.readPixels(&lzwr, m.Pix[got:size])
+			got = size
+			if got == nPix {
+				break
+			}
+			size = min(2*size, nPix)
+			grown := make([]uint8, size, d.a)
+			copy(grown, m.Pix[:got])
+			free(m.Pix, d.a)
+			m.Pix = grown
+		}
+	}
+	// In theory, both lzwr and br should be exhausted. Reading from them
+	// should yield (0, io.EOF).
+	//
+	// The spec (Appendix F - Compression), says that "An End of
+	// Information code... must be the last code output by the encoder
+	// for an image". In practice, though, giflib (a widely used C
+	// library) does not enforce this, so we also accept lzwr returning
+	// io.ErrUnexpectedEOF (meaning that the encoded stream hit io.EOF
+	// before the LZW decoder saw an explicit end code), provided that
+	// the io.ReadFull call above successfully read len(m.Pix) bytes.
+	// See https://golang.org/issue/9856 for an example GIF.
+	n, rerr := lzwr.Read(d.tmp[256:257])
+	if n != 0 || rerr == nil || !isEnd(rerr) {
+		fail rerr
+		fail TooMuch("gif: too much image data")
+	}
+
+	// In practice, some GIFs have an extra byte in the data sub-block
+	// stream, which we ignore. See https://golang.org/issue/16146.
+	try br.close()
+
+	// Check that the color indexes are inside the palette.
+	if len(pal) < 256 {
+		if !pixelsBelow(m.Pix, len(pal)) {
+			fail BadPixel("gif: invalid pixel value")
+		}
+	}
+
+	// Undo the interlacing if necessary.
+	if d.imageFields&fInterlace != 0 {
+		uninterlace(m, d.a)
+	}
+
+	m.Palette = pal
+	if keepAllFrames || len(d.image) == 0 {
+		if ownPal {
+			m.OwnPalette()
+		}
+		d.image = append(d.image, m)
+		d.delay = append(d.delay, d.delayTime)
+		d.disposal = append(d.disposal, d.disposalMethod)
+		ok = true
+	} else {
+		// The frame is not kept.
+		ok = false
+	}
+	// The GIF89a spec, Section 23 (Graphic Control Extension) says:
+	// "The scope of this extension is the first graphic rendering block
+	// to follow." We therefore reset the GCE fields to zero.
+	d.delayTime = 0
+	d.hasTransparentIndex = false
+}
+
+// readPixels reads len(b) pixels from the decompressed data. Go does this with
+// readFull of the LZW reader and then, for what is not 'unexpected EOF', wraps
+// the error: here the failure is passed on as it is, and the end of the data
+// is NotEnough.
+func (d *decoder) readPixels(lzwr io.Reader, b []byte) cant NotEnough {
+	if len(b) == 0 {
+		return
+	}
+	_, err := io.ReadFull(lzwr, b)
+	if err != nil {
+		if isEnd(err) {
+			fail NotEnough("gif: not enough image data")
+		}
+		fail err
+	}
+}
+
+// newImageFromDescriptor reads the image descriptor, and checks the bounds
+// of the frame.
+func (d *decoder) newImageFromDescriptor() cant Format {
+	try readFull(d.r, d.tmp[:9], "can't read image descriptor")
+	left := int(d.tmp[0]) + int(d.tmp[1])<<8
+	top := int(d.tmp[2]) + int(d.tmp[3])<<8
+	width := int(d.tmp[4]) + int(d.tmp[5])<<8
+	height := int(d.tmp[6]) + int(d.tmp[7])<<8
+	d.imageFields = d.tmp[8]
+
+	// The GIF89a spec, Section 20 (Image Descriptor) says: "Each image must
+	// fit within the boundaries of the Logical Screen, as defined in the
+	// Logical Screen Descriptor."
+	//
+	// This is conceptually similar to testing
+	//	frameBounds := image.Rect(left, top, left+width, top+height)
+	//	imageBounds := image.Rect(0, 0, d.width, d.height)
+	//	if !frameBounds.In(imageBounds) { etc }
+	// but the semantics of the Go image.Rectangle type is that r.In(s) is true
+	// whenever r is an empty rectangle, even if r.Min.X > s.Max.X. Here, we
+	// want something stricter.
+	//
+	// Note that, by construction, left >= 0 && top >= 0, so we only have to
+	// explicitly compare frameBounds.Max (left+width, top+height) against
+	// imageBounds.Max (d.width, d.height) and not frameBounds.Min (left, top)
+	// against imageBounds.Min (0, 0).
+	if left+width > d.width || top+height > d.height {
+		fail Format("gif: invalid format", msg: "frame bounds larger than image bounds")
+	}
+	d.frame = image.Rectangle{
+		Min: image.Point{left, top},
+		Max: image.Point{left + width, top + height},
+	}
+}
+
+func (d *decoder) readBlock(msg string) int cant {
+	n := try readByte(d.r, msg)
+	if n == 0 {
+		return 0
+	}
+	try readFull(d.r, d.tmp[:n], msg)
+	return int(n)
+}
+
+// interlaceScan defines the ordering for a pass of the interlace algorithm.
+type interlaceScan struct {
+	skip, start int
+}
+
+// interlacing represents the set of scans in an interlaced GIF image.
+var interlacing = [4]interlaceScan{
+	{8, 0}, // Group 1 : Every 8th. row, starting with row 0.
+	{8, 4}, // Group 2 : Every 8th. row, starting with row 4.
+	{4, 2}, // Group 3 : Every 4th. row, starting with row 2.
+	{2, 1}, // Group 4 : Every 2nd. row, starting with row 1.
+}
+
+// uninterlace rearranges the pixels in m to account for interlaced input.
+//
+// Allocates: the new pixels are a block of a, the allocator of m, and the old
+// ones are given back.
+func uninterlace(m *image.Paletted, a mem.Allocator) {
+	var nPix []uint8
+	dx := m.Bounds().Dx()
+	dy := m.Bounds().Dy()
+	nPix = make([]uint8, dx*dy, a)
+	offset := 0 // steps through the input by sequential scan lines.
+	for _, pass := range interlacing {
+		nOffset := pass.start * dx // steps through the output as defined by pass.
+		for y := pass.start; y < dy; y += pass.skip {
+			copy(nPix[nOffset:nOffset+dx], m.Pix[offset:offset+dx])
+			offset += dx
+			nOffset += dx * pass.skip
+		}
+	}
+	free(m.Pix, a)
+	m.Pix = nPix
+}
+
+// Decode reads a GIF image from r and returns the first embedded
+// image as an [image.Image].
+//
+// When decoding images from untrusted sources, it is safest to
+// first call DecodeConfig and check the image size so
+// that unexpectedly large memory allocations may be safely
+// avoided.
+//
+// Allocates: the image is a *image.Paletted that owns its pixels and its
+// palette, blocks of a, which its Free gives back; what the decoder reads and
+// does not return is given back before Decode returns, also when it fails. The
+// failures are the tags of the readers and of the decoder: Format, UnexpectedEOF,
+// NotEnough, TooMuch and BadPixel, each with the metadata msg that says what
+// (Go's text after "gif: "), and those of r and of compress/lzw as they are. A
+// frame that has more than 65536 pixels gets its pixels by doubling a buffer as
+// the data has them, and not from its header at once.
+func Decode(r io.Reader, a mem.Allocator = context.allocator) image.Image cant {
+	d := decoder{a: a}
+	defer d.free()
+	try d.decode(r, false, false)
+	m := d.image[0]
+	if len(m.Palette) > 0 && len(d.globalColorTable) > 0 && &m.Palette[0] == &d.globalColorTable[0] {
+		// The frame shares the global color table: it is the frame's now.
+		m.OwnPalette()
+		d.globalColorTable = nil
+	}
+	d.image[0] = nil // d.free does not free the frame that is returned
+	return m
+}
+
+// GIF represents the possibly multiple images stored in a GIF file.
+type GIF struct {
+	Image []*image.Paletted // The successive images.
+	Delay []int             // The successive delay times, one per frame, in 100ths of a second.
+	// LoopCount controls the number of times an animation will be
+	// restarted during display.
+	// A LoopCount of 0 means to loop forever.
+	// A LoopCount of -1 means to show each frame only once.
+	// Otherwise, the animation is looped LoopCount+1 times.
+	LoopCount int
+	// Disposal is the successive disposal methods, one per frame. For
+	// backwards compatibility, a nil Disposal is valid to pass to EncodeAll,
+	// and implies that each frame's disposal method is 0 (no disposal
+	// specified).
+	Disposal []byte
+	// Config is the global color table (palette), width and height. A nil or
+	// empty-color.Palette Config.ColorModel means that each frame has its own
+	// color table and there is no global color table. Each frame's bounds must
+	// be within the rectangle defined by the two points (0, 0) and
+	// (Config.Width, Config.Height).
+	//
+	// For backwards compatibility, a zero-valued Config is valid to pass to
+	// EncodeAll, and implies that the overall GIF's width and height equals
+	// the first frame's bounds' Rectangle.Max point.
+	//
+	// The color model that DecodeAll makes is a *color.Palette (a pointer to
+	// a palette, which may be empty); EncodeAll takes a *color.Palette or a
+	// color.Palette.
+	Config image.Config
+	// BackgroundIndex is the background index in the global color table, for
+	// use with the DisposalBackground disposal method.
+	BackgroundIndex byte
+
+	// a is the allocator of a GIF that DecodeAll made, which owns its frames,
+	// its arrays and the global color table. It is nil for a GIF that was
+	// written as a literal: that one owns nothing.
+	a mem.Allocator
+}
+
+// Free gives back a GIF that [DecodeAll] made: every frame (its pixels and the
+// palette that is its own), the arrays Image, Delay and Disposal, the global
+// color table of Config and the GIF itself. The frames that share the global
+// color table do not have it: it is given back once. After Free the GIF, and
+// every frame of it, must not be used. It does nothing for a GIF that was
+// written as a literal.
+func (g *GIF) Free() {
+	if g.a == nil {
+		return
+	}
+	a := g.a
+	for _, m := range g.Image {
+		m.Free()
+	}
+	free(g.Image, a)
+	free(g.Delay, a)
+	free(g.Disposal, a)
+	image.FreeConfig(g.Config, a)
+	free(g, a)
+}
+
+// DecodeAll reads a GIF image from r and returns the sequential frames
+// and timing information.
+//
+// Like [Decode], this allocates a paletted buffer per frame from width and
+// height in the image descriptors. [DecodeAll] retains every decoded frame in
+// memory. For untrusted input, call [DecodeConfig] first to verify the
+// logical screen size and reject inputs that would require excessive memory.
+//
+// Allocates: the GIF is a block of a with the arrays and the frames, which
+// [GIF.Free] gives back; the failures are those of [Decode], and nothing is
+// left allocated when it fails.
+func DecodeAll(r io.Reader, a mem.Allocator = context.allocator) *GIF cant {
+	d := decoder{a: a}
+	defer d.free()
+	try d.decode(r, false, true)
+	gif := new(GIF, a)
+	gif.Image = d.image[:]
+	gif.LoopCount = d.loopCount
+	gif.Delay = d.delay[:]
+	gif.Disposal = d.disposal[:]
+	model := new(color.Palette, a)
+	*model = d.globalColorTable
+	gif.Config = image.Config{
+		ColorModel: model,
+		Width:      d.width,
+		Height:     d.height,
+	}
+	gif.BackgroundIndex = d.backgroundIndex
+	gif.a = a
+	// What the GIF has now is no longer the decoder's.
+	d.moved = true
+	d.globalColorTable = nil
+	return gif
+}
+
+// DecodeConfig returns the global color model and dimensions of a GIF image
+// without decoding the entire image.
+//
+// It reads the logical screen descriptor and global color table only; it does
+// not allocate pixel buffers for frames. Use it to check width and height
+// before calling [Decode] or [DecodeAll].
+//
+// Allocates: the color model is a pointer to a color.Palette (empty when the
+// GIF has no global color table), a block of a with its colors, which
+// [image.FreeConfig] gives back.
+func DecodeConfig(r io.Reader, a mem.Allocator = context.allocator) image.Config cant {
+	d := decoder{a: a}
+	defer d.free()
+	try d.decode(r, true, false)
+	model := new(color.Palette, a)
+	*model = d.globalColorTable
+	d.globalColorTable = nil
+	return image.Config{
+		ColorModel: model,
+		Width:      d.width,
+		Height:     d.height,
+	}
+}
+
+func init() {
+	image.RegisterFormat("gif", "GIF8?a", Decode, DecodeConfig)
+}

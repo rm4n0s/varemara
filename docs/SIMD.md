@@ -1734,6 +1734,191 @@ No version with 256 bits (AVX2) was written for these packages: the blends are b
 
 `drawPaletted` (the search of the nearest color of a palette for each pixel; QUESTIONS 411), `drawRGBA64ImageMaskOver` and `drawRGBA` (every pixel is read through the interface of the source), `Paletted.Opaque` (a scatter of bytes into a table of flags), `Palette.Index` and `Palette.Convert` (each color of the palette behind an interface), the `New` functions (the pixels are `mem.Zero`) and everything of `image/color` and `image/color/palette`.
 
+## `image/png` (step 41.5)
+
+Go has no assembly for this package. The loops over the bytes of a row have versions with vectors, written with the port in `filters.vare` and `rows.vare`; each keeps Go's loop as a `...Generic` function (`filterPaethGeneric` is in `paeth.vare`, Go's file), and `simd_test.vare` compares the two on every length and every size of a pixel. The versions that use `Lookup` carry `//vare:cpu ssse3` and are chosen by `hasSSSE3` (`cpu.Has(cpu.SSSE3)`); without it they take Go's loop.
+
+- `filterUp`: 16 bytes at a time, four vectors in each turn, from 32 bytes of a row.
+- `filterSub`: a prefix sum over the pixels of the row. A vector holds 16/`bytesPerPixel` pixels and adds itself shifted by 1, 2, 4 and 8 pixels (`Lookup` with the table `subIndex`, made once), then the last pixel of the vector before it. The load of the next vector is made before the store of this one, so the chain that the sum cannot avoid is only the last pixel. The first version built the table for every call and was 0.04 to 0.3 times as fast.
+- `filterPaeth`, for pixels of 3, 4, 6 and 8 bytes: the bytes of a pixel are the lanes of a vector of 16 bits, one pixel at a time with the pixel before it kept in a register, and the predictor `a`, `b` or `c` is chosen with masks. A first version loaded and stored each pixel with `LoadPart` and `StorePart` and was slower than Go's loop; the vector loads are of 16 bytes and the stores of the 3 to 8 bytes of the pixel, byte by byte.
+- `rowTC8`, `rowGA8`, `rowTC16`, `rowGA16` (the decoder): the bytes of the pixels of a row shuffled with `Lookup` and joined to the 0xff of the alpha that the format does not have, 4 or 2 pixels at a time (`expand`); from 8 pixels. `rowGray16` and `rowTCA16`: the bytes of the file are the bytes that `SetGray16` and `SetNRGBA64` store, so the version is `copy`, where Go's loops call `Set` for each pixel (the rows 30 to 700 times as fast are that: a copy against a call for each pixel).
+- `rgbaToRGB` (the encoder, `cbTC8`): the three bytes of each pixel of an `*image.RGBA` or `*image.NRGBA`, 4 pixels at a time with `Lookup` (`shrink`); from 32 bytes.
+
+Not kept, with the numbers under "Step 41.5: tried and not kept": `filterAverage` (a recurrence on the pixel before, 0.98 to 1.04 times as fast), the five filtered rows of the encoder's `filter` (0.36 to 0.91), and `rgbaToNRGBA` with floats of 32 bits (0.69 to 1.14 with gcc and natively, 1.7 with clang).
+
+ns for one call, the least of 3 runs of 300ms, run by `scripts/bench-simd.sh -benchtime 300ms -count 3 std/image/png` on an AMD Ryzen 9 6900HX (the load average was 4.1 at the start and 13.8 at the end, other steps were running; the run took 632 s and its peak was 373 MB). A size is the bytes of a row (`FilterSub3`, `FilterAverage3` and `FilterPaeth3`: pixels of 3 bytes, `FilterSub1`: of 1 byte; the others of 4; `RowTC8` and the other rows of the decoder: the bytes that the image stores).
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `image/png.FilterUp` | 8 | 15.53 | 16.03 | 0.97 | 7.978 | 12.12 | 0.66 | 38.04 | 57.21 | 0.66 |
+| `image/png.FilterUp` | 64 | 30.51 | 16.53 | 1.85 | 15.87 | 9.428 | 1.68 | 181.6 | 54.69 | 3.32 |
+| `image/png.FilterUp` | 1024 | 362.7 | 68.05 | 5.33 | 33.91 | 52.53 | 0.65 | 3622 | 631.1 | 5.74 |
+| `image/png.FilterUp` | 65536 | 22685 | 3815 | 5.95 | 1809 | 2855 | 0.63 | 236896 | 38705 | 6.12 |
+| `image/png.FilterSub` | 8 | 14.50 | 17.77 | 0.82 | 3.107 | 4.035 | 0.77 | 25.41 | 31.61 | 0.80 |
+| `image/png.FilterSub` | 64 | 42.42 | 44.07 | 0.96 | 6.802 | 24.19 | 0.28 | 192.6 | 133.9 | 1.44 |
+| `image/png.FilterSub` | 1024 | 648.6 | 130.8 | 4.96 | 86.36 | 120.8 | 0.71 | 4219 | 752.7 | 5.61 |
+| `image/png.FilterSub` | 65536 | 41370 | 6970 | 5.94 | 5052 | 6325 | 0.80 | 273466 | 41998 | 6.51 |
+| `image/png.FilterSub3` | 8 | 18.92 | 21.50 | 0.88 | 4.586 | 5.712 | 0.80 | 29.53 | 36.25 | 0.81 |
+| `image/png.FilterSub3` | 64 | 46.82 | 33.96 | 1.38 | 26.33 | 27.15 | 0.97 | 196.6 | 146.2 | 1.34 |
+| `image/png.FilterSub3` | 1024 | 708.9 | 154.7 | 4.58 | 668.5 | 127.6 | 5.24 | 4225 | 925.2 | 4.57 |
+| `image/png.FilterSub3` | 65536 | 41403 | 8182 | 5.06 | 44074 | 6815 | 6.47 | 274717 | 52678 | 5.22 |
+| `image/png.FilterSub1` | 8 | 28.13 | 30.77 | 0.91 | 5.697 | 7.314 | 0.78 | 38.17 | 44.75 | 0.85 |
+| `image/png.FilterSub1` | 64 | 115.4 | 55.25 | 2.09 | 19.24 | 44.06 | 0.44 | 214.2 | 144.4 | 1.48 |
+| `image/png.FilterSub1` | 1024 | 2345 | 169.9 | 13.80 | 322.7 | 141.3 | 2.28 | 4272 | 922.4 | 4.63 |
+| `image/png.FilterSub1` | 65536 | 139437 | 8561 | 16.29 | 20537 | 6970 | 2.95 | 277201 | 52902 | 5.24 |
+| `image/png.FilterAverage` | 8 | 18.94 | 19.37 | 0.98 | 16.76 | 17.07 | 0.98 | 44.19 | 47.83 | 0.92 |
+| `image/png.FilterAverage` | 64 | 61.65 | 59.35 | 1.04 | 59.43 | 59.66 | 1.00 | 254.4 | 259.2 | 0.98 |
+| `image/png.FilterAverage` | 1024 | 928.8 | 895.6 | 1.04 | 998.4 | 998.5 | 1.00 | 5359 | 5331 | 1.01 |
+| `image/png.FilterAverage` | 65536 | 58114 | 58077 | 1.00 | 62564 | 62594 | 1.00 | 348313 | 345826 | 1.01 |
+| `image/png.FilterAverage3` | 8 | 20.62 | 20.69 | 1.00 | 18.01 | 18.38 | 0.98 | 45.96 | 49.49 | 0.93 |
+| `image/png.FilterAverage3` | 64 | 67.53 | 66.97 | 1.01 | 62.02 | 61.86 | 1.00 | 264.6 | 267.3 | 0.99 |
+| `image/png.FilterAverage3` | 1024 | 1109 | 1118 | 0.99 | 1121 | 1115 | 1.01 | 5349 | 5401 | 0.99 |
+| `image/png.FilterAverage3` | 65536 | 63582 | 63844 | 1.00 | 70565 | 70532 | 1.00 | 345961 | 348876 | 0.99 |
+| `image/png.FilterPaeth` | 8 | 28.12 | 31.21 | 0.90 | 20.46 | 26.75 | 0.76 | 209.6 | 215.6 | 0.97 |
+| `image/png.FilterPaeth` | 64 | 279.3 | 126.6 | 2.21 | 193.1 | 105.4 | 1.83 | 1531 | 724.6 | 2.11 |
+| `image/png.FilterPaeth` | 1024 | 6117 | 1462 | 4.18 | 4161 | 1449 | 2.87 | 32492 | 9325 | 3.48 |
+| `image/png.FilterPaeth` | 65536 | 406549 | 90854 | 4.47 | 274667 | 91187 | 3.01 | 2129159 | 586959 | 3.63 |
+| `image/png.FilterPaeth3` | 8 | 38.66 | 38.92 | 0.99 | 22.66 | 27.63 | 0.82 | 223.3 | 229.3 | 0.97 |
+| `image/png.FilterPaeth3` | 64 | 285.8 | 152.0 | 1.88 | 188.0 | 119.6 | 1.57 | 1528 | 852.9 | 1.79 |
+| `image/png.FilterPaeth3` | 1024 | 6090 | 1729 | 3.52 | 4288 | 1719 | 2.49 | 32411 | 11258 | 2.88 |
+| `image/png.FilterPaeth3` | 65536 | 398234 | 107995 | 3.69 | 276404 | 107746 | 2.57 | 2119704 | 708871 | 2.99 |
+| `image/png.RowTC8` | 8 | 16.11 | 20.17 | 0.80 | 9.485 | 12.01 | 0.79 | 30.85 | 37.67 | 0.82 |
+| `image/png.RowTC8` | 64 | 35.20 | 31.63 | 1.11 | 30.85 | 24.93 | 1.24 | 184.3 | 94.05 | 1.96 |
+| `image/png.RowTC8` | 1024 | 411.0 | 124.1 | 3.31 | 409.0 | 112.4 | 3.64 | 2820 | 566.9 | 4.97 |
+| `image/png.RowTC8` | 65536 | 25220 | 6346 | 3.97 | 25212 | 5086 | 4.96 | 188117 | 32398 | 5.81 |
+| `image/png.RowGA8` | 8 | 24.01 | 24.95 | 0.96 | 8.004 | 13.48 | 0.59 | 114.9 | 115.8 | 0.99 |
+| `image/png.RowGA8` | 64 | 74.25 | 43.59 | 1.70 | 33.85 | 32.09 | 1.05 | 684.6 | 245.3 | 2.79 |
+| `image/png.RowGA8` | 1024 | 950.2 | 143.4 | 6.63 | 482.6 | 118.2 | 4.08 | 10567 | 713.0 | 14.82 |
+| `image/png.RowGA8` | 65536 | 60070 | 6359 | 9.45 | 30243 | 5089 | 5.94 | 687344 | 31701 | 21.68 |
+| `image/png.RowTC16` | 8 | 21.32 | 23.28 | 0.92 | 12.79 | 16.07 | 0.80 | 81.95 | 87.68 | 0.93 |
+| `image/png.RowTC16` | 64 | 75.20 | 44.10 | 1.71 | 51.93 | 33.05 | 1.57 | 486.8 | 198.6 | 2.45 |
+| `image/png.RowTC16` | 1024 | 1078 | 140.2 | 7.69 | 724.9 | 121.8 | 5.95 | 7322 | 674.1 | 10.86 |
+| `image/png.RowTC16` | 65536 | 68221 | 6360 | 10.73 | 45746 | 5092 | 8.98 | 464930 | 32136 | 14.47 |
+| `image/png.RowGA16` | 8 | 21.51 | 23.25 | 0.93 | 12.35 | 15.33 | 0.81 | 77.76 | 86.19 | 0.90 |
+| `image/png.RowGA16` | 64 | 72.26 | 43.24 | 1.67 | 50.34 | 32.26 | 1.56 | 449.9 | 186.0 | 2.42 |
+| `image/png.RowGA16` | 1024 | 1039 | 139.7 | 7.44 | 703.1 | 120.6 | 5.83 | 6749 | 659.4 | 10.24 |
+| `image/png.RowGA16` | 65536 | 65663 | 6360 | 10.32 | 44650 | 5091 | 8.77 | 433493 | 32051 | 13.53 |
+| `image/png.RowTCA16` | 8 | 21.43 | 19.48 | 1.10 | 13.89 | 7.523 | 1.85 | 83.70 | 44.73 | 1.87 |
+| `image/png.RowTCA16` | 64 | 72.46 | 19.39 | 3.74 | 59.60 | 7.094 | 8.40 | 501.9 | 46.51 | 10.79 |
+| `image/png.RowTCA16` | 1024 | 1039 | 35.47 | 29.29 | 844.2 | 18.22 | 46.33 | 7634 | 65.81 | 116.00 |
+| `image/png.RowTCA16` | 65536 | 65687 | 1324 | 49.61 | 53261 | 1309 | 40.69 | 494686 | 1367 | 361.88 |
+| `image/png.RowGray16` | 8 | 33.83 | 19.70 | 1.72 | 9.436 | 6.471 | 1.46 | 145.6 | 45.23 | 3.22 |
+| `image/png.RowGray16` | 64 | 147.4 | 19.23 | 7.67 | 52.85 | 5.760 | 9.18 | 993.6 | 45.65 | 21.77 |
+| `image/png.RowGray16` | 1024 | 2102 | 35.41 | 59.36 | 801.8 | 18.09 | 44.32 | 15428 | 65.66 | 234.97 |
+| `image/png.RowGray16` | 65536 | 133576 | 1324 | 100.89 | 51169 | 1310 | 39.06 | 988395 | 1365 | 724.10 |
+| `image/png.RgbaToRGB` | 8 | 19.40 | 33.96 | 0.57 | 14.14 | 24.78 | 0.57 | 29.32 | 38.08 | 0.77 |
+| `image/png.RgbaToRGB` | 64 | 42.73 | 43.94 | 0.97 | 40.46 | 36.46 | 1.11 | 213.7 | 105.4 | 2.03 |
+| `image/png.RgbaToRGB` | 1024 | 490.4 | 129.8 | 3.78 | 489.5 | 116.1 | 4.22 | 3320 | 697.2 | 4.76 |
+| `image/png.RgbaToRGB` | 65536 | 30277 | 5939 | 5.10 | 30273 | 5125 | 5.91 | 215741 | 39917 | 5.40 |
+
+### Where a row of step 41.5 is not 1.5 times as fast
+
+- `FilterAverage` and `FilterAverage3` (1.00 to 1.04 everywhere): there is **no version** of `filterAverage`; the benchmark pair is kept to show that both sides are Go's loop (the numbers of the version that was tried are below).
+- `FilterUp` with clang: 0.65 at 1024 and 0.63 at 65536 bytes, 1.68 at 64. clang runs Go's loop at about 30 GB/s (34 ns for 1024 bytes), faster than 16 bytes at a time through the interface of the vectors; the cause was not looked for. gcc is 1.85 to 5.95 and the native backend, which everyday builds use, 3.3 to 6.1. The version stays for the same reason as `FillByteRow` of step 41.4: the backends that do not vectorize are the ones that need it.
+- `FilterSub` with clang: 0.28 at 64, 0.71 and 0.80 from 1024 (gcc 0.96 at 64, 4.96 and 5.94 from 1024; native 1.44, 5.61, 6.51); `FilterSub1` with clang 0.44 at 64 (2.28 and 2.95 from 1024). clang's loop for these sizes is much faster than gcc's (86 ns for 1024 bytes against 649; the cause was not looked for). `FilterSub3` is 1.34 to 1.38 at 64 bytes (gcc and native), 0.97 with clang, and 4.6 to 6.5 from 1024.
+- `FilterPaeth3` at 64 bytes: 1.88 with gcc, 1.57 with clang, 1.79 natively; `FilterPaeth` 2.21, 1.83, 2.11. They pass the limit; from 1024 bytes they are 2.5 to 4.5 times as fast.
+- `RowTC8` at 64 bytes: 1.11 with gcc, 1.24 with clang (1.96 natively; 3.3 to 5.8 from 1024); `RowGA8` with clang 1.05 at 64 bytes (gcc 1.70, native 2.79; 4.1 to 21.7 from 1024); `RgbaToRGB` 0.97 with gcc and 1.11 with clang at 64 bytes (natively 2.03; 3.8 to 5.9 from 1024). The version is used from 32 bytes (`RgbaToRGB`) or 8 pixels, and at 64 bytes a row is two or three turns of its loop and the call, the prologue and the table cost about what the C compilers' own loops cost.
+- The rows of 8 bytes: the same loop on both sides, with the test of the length and a call more (0.57 to 1.10; `RgbaToRGB` is the lowest, 0.57 with gcc and clang, 0.77 natively, 10 to 15 ns more than Go's loop).
+- `RowTCA16`, `RowGray16`: 1.1 to 725 times as fast; the version is `copy`, and the ported loop calls `Set` for each pixel, so the ratio says what that call costs, not what vectors give.
+
+### Step 41.5: tried and not kept
+
+The three that follow were written, measured and deleted, and the benchmarks that measured them are not in the tree. The numbers are of a first run (100ms, count 1, load 4 to 6): a row of a gradient with noise, size in bytes of a row.
+
+- `filterAverage`: the bytes of a pixel in the lanes of a vector of 16 bits, with the pixel before it in a register (as `filterPaeth`). It was 0.8 to 1.06 times as fast as Go's loop with gcc, clang and natively at every size: the division by two of the sum of the pixel before and the one above is cheap, and the chain from one pixel to the next is the same as Go's, so the vectors did not shorten it.
+- The encoder's `filter` (the sums of the five filtered rows, made whole by the versions of the filters and then summed, in place of Go's loop that stops a row as soon as its sum is not less than the best so far): 0.36 to 0.91 times as fast.
+- `rgbaToNRGBA` (the division of a color by its alpha, `c*0xffff/a`, then `>>8`) with floats of 32 bits: exact for every one of the 65536 pairs of a byte and an alpha (checked against Go's integer division), but 0.69 to 1.14 times as fast with gcc and natively and 1.27 to 1.74 with clang from 64 bytes: below the limit.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `image/png.Filter` | 8 | 40.62 | 47.93 | 0.85 | 51.18 | 54.87 | 0.93 | 357.7 | 364.2 | 0.98 |
+| `image/png.Filter` | 64 | 87.69 | 232.1 | 0.38 | 84.41 | 232.7 | 0.36 | 691.9 | 1418 | 0.49 |
+| `image/png.Filter` | 1024 | 1277 | 2442 | 0.52 | 945.7 | 2523 | 0.37 | 8260 | 9820 | 0.84 |
+| `image/png.Filter` | 65536 | 80729 | 151080 | 0.53 | 58648 | 156367 | 0.38 | 518754 | 568884 | 0.91 |
+| `image/png.Filter3` | 1024 | 1275 | 2038 | 0.63 | 947.6 | 2130 | 0.44 | 8216 | 9878 | 0.83 |
+| `image/png.Filter3` | 65536 | 80646 | 123873 | 0.65 | 60230 | 129164 | 0.47 | 510244 | 569708 | 0.90 |
+| `image/png.Filter1` | 1024 | 1272 | 2487 | 0.51 | 953.8 | 2609 | 0.37 | 8194 | 9893 | 0.83 |
+| `image/png.Filter1` | 65536 | 80704 | 151176 | 0.53 | 60043 | 157820 | 0.38 | 519106 | 570172 | 0.91 |
+| `image/png.RgbaToNRGBA` | 8 | 31.78 | 46.35 | 0.69 | 26.63 | 36.37 | 0.73 | 56.57 | 63.15 | 0.90 |
+| `image/png.RgbaToNRGBA` | 64 | 108.9 | 126.1 | 0.86 | 104.0 | 81.66 | 1.27 | 363.0 | 391.3 | 0.93 |
+| `image/png.RgbaToNRGBA` | 1024 | 1426 | 1397 | 1.02 | 1422 | 839.9 | 1.69 | 6293 | 5749 | 1.09 |
+| `image/png.RgbaToNRGBA` | 65536 | 91720 | 87017 | 1.05 | 90007 | 51661 | 1.74 | 417221 | 365373 | 1.14 |
+
+The rows are those of benchmarks that are not in the tree any more; the table keeps them for the record, and `docs/simd_test.go` asks for no row of them.
+
+No version with 256 bits (AVX2) was written for this package: the filters are bound by the chain from one pixel to the next and the rows by shuffles of 16 bytes, and a row of a PNG is seldom long (QUESTIONS 417).
+
+### Step 41.5: without a version
+
+The bits of a pixel of 1, 2 and 4 bits (`cbG1`, `cbG2`, `cbG4`, `cbP1`, `cbP2`, `cbP4`, and the expanding in the decoder: a loop with a store for each pixel; a table of 256 entries of 8 pixels would be the version, not written and not measured), the conversions with a transparent color (`useTransparent`), the generic paths of the encoder (`m.At(x, y)`: a call through an interface for each pixel), `paeth`, `abs` and `abs8` (one number). The checksums are those of `hash/crc32` and `hash/adler32`, which have their versions.
+
+## `image/gif` (step 41.5)
+
+Go has no assembly for this package. One loop over the bytes of the pixels has a version with vectors, written with the port: `pixelsBelow` (`reader_simd.vare`), the check at the end of `readImageDescriptor` that every color index of a frame is inside its palette. It takes the maximum of the bytes of the frame 16 at a time (four vectors before each step, the last 16 bytes read again where they overlap, which a maximum allows) and compares that one number with the length of the palette; it is used from 32 pixels on and for a palette of 1 to 255 colors (a palette of 256 has no index outside it, and Go does not check). Go's loop is `pixelsBelowGeneric`, which `simd_test.vare` compares it with at every length 0 to 257 at 64 offsets and with every limit and every value of a pixel (`TestPixelsBelowAgainstGeneric`, `TestPixelsBelowEveryByte`). Go's loop stops at the first pixel that is outside; this one reads the whole frame (a frame that is wrong is an error, and rare).
+
+ns for one call, the least of 3 runs of 300ms, run by `scripts/bench-simd.sh -benchtime 300ms -count 3 std/image/gif` on an AMD Ryzen 9 6900HX (the load average was 2.76 at the start and 3.37 at the end; the run took 143 s and its peak was 357 MB). The first version, with the loop inside the function that has the vectors, was 0.62 times as fast as Go's loop natively at 8 pixels (0.77 with clang); the vector body is a function of its own (`maxBelow`) now, so that a short frame does not pay for its frame (0.74 to 0.98 at 8 pixels, which is the test of the length and a call more than Go's function, the same loop).
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `image/gif.PixelsBelow` | 8 | 12.95 | 13.15 | 0.98 | 5.705 | 7.688 | 0.74 | 20.95 | 24.63 | 0.85 |
+| `image/gif.PixelsBelow` | 64 | 36.80 | 20.64 | 1.78 | 33.69 | 7.141 | 4.72 | 113.4 | 79.70 | 1.42 |
+| `image/gif.PixelsBelow` | 1024 | 335.1 | 41.78 | 8.02 | 498.0 | 29.79 | 16.72 | 1599 | 337.3 | 4.74 |
+| `image/gif.PixelsBelow` | 65536 | 20177 | 1601 | 12.60 | 30251 | 1383 | 21.87 | 101537 | 17605 | 5.77 |
+
+### Where a row of step 41.5 is not 1.5 times as fast
+
+- 8 pixels (0.74 to 0.98): below where the vectors start (32), the loop of Go is written out in `pixelsBelow`, which costs the test of the length and a call more than Go's function in the benchmark. Real frames have thousands of pixels.
+- 64 pixels natively: 1.42 (gcc 1.78, clang 4.72). The row is two vectors and the loop has few steps; the version is 4.7 to 21.9 times as fast at 1024 pixels and more, with every backend.
+
+## `image/jpeg` (step 41.5)
+
+Go has no assembly for this package. The loops over the numbers of a block and over the bytes of a row have versions with vectors, written with the port; each keeps Go's body as a `...Generic` function (a dispatcher with Go's name calls the version when `simd.Enabled()`), and `simd_test.vare` compares every version with its loop bit for bit.
+
+- `idct`, `fdct` (`dct_simd.vare`): the two passes of the 8x8 DCTs of Go 1.27 (Loeffler, in fixed point) with vectors of four 32-bit numbers: each pass takes four columns (rows) of a half of the block at once, the butterflies are the same sums and products with the same constants and the same rounding as Go's (`ks*(x0+x1)` with `kcos*(x0+x1) + (ksin-kcos)*x1` and `kcos*(x0+x1) - (kcos+ksin)*x0`, for the rotation of Go's `dctBox`), and the 4x4 transposes between the passes are done in registers (`Permute` and a `Select` by a lane mask). 20000 blocks each, with the extremes and 16-bit values, are bit for bit (`TestIDCTAgainstGeneric`, `TestFDCTAgainstGeneric`). A version with vectors of eight numbers (`I32x8`) was slower than Go's loop with gcc (a 256-bit vector goes through memory, and gcc lowers it badly without AVX) and was rewritten with four. ns for ten blocks.
+- `dequantize`, `storeBlock` (`scan_simd.vare`): the multiplication of the 64 coefficients by the quantization table (kept also in natural order, `quantNat`, which `processDQT` fills beside Go's table in zig-zag order: sixteen products of four) and the level shift with the cut to 0 and 255 of `reconstructBlock` (a row of eight samples as two vectors of four, `Max`, `Min`, `Narrow` twice, one store of 8 bytes).
+- `grayToY`, `rgbaToYCbCr`, `yCbCrToYCbCr`, `scale`, `quantize` (`writer_simd.vare`): the conversions of the encoder for a block that is whole in the image (an edge block repeats the last row and column and takes Go's loop), `rgbaToYCbCr` with `color.RGBToYCbCr`'s sums and products on four pixels at once and the cut of Cb and Cr that its branches make as `Max` and `Min` (every value of every channel was checked, `TestRGBAToYCbCrAllColors`), `yCbCrToYCbCr` for the ratios 444 and 440 (and 422 and 420 from an even column of a rectangle that does not start below 0, where a byte of chroma is made two with `Permute`), `scale` with the sums of two rows and of the two columns of a pair, and `quantize`, the 64 divisions of `writeBlock` by `8*quant` made before the Huffman loop and no more one at a time: the quotient of two numbers below 2^24 with floats of 32 bits (`(|a| + d/2) / d` cut) is exact, because the quotient of floats is the nearest one and a quotient that is not a whole number is farther from the next whole number than the rounding goes (the coefficients here are below 2^17 and the divisors 8 to 2040; every divisor was checked at and next to every place where the rounding changes, `TestScaleAndQuantizeAgainstGeneric`).
+- `rgbRow`, `cmykRow`, `blackRow` (`reader_simd.vare`): the rows of `convertToRGB` (a ratio of 1), of `applyBlack` for four planes of one size and for YCbCrK (the fourth byte of each pixel); 16 pixels at a time, the bytes of four vectors widened to 32 bits and put together with shifts (`pack16`), from 16 pixels.
+- Not written: the Huffman decoding and the Huffman writing (each code depends on the bits that the one before it took), `toYCbCr` for another type of image (a call through an interface for each pixel), the ratios 411 and 410 in `yCbCrToYCbCr`, and a ratio of 2 or more in `convertToRGB` and of planes that are subsampled in `applyBlack` (Go's loops).
+
+ns for one call (`FDCT` and `IDCT`: ten blocks, Go's benchmarks `BenchmarkFDCT` and `BenchmarkIDCT` against `BenchmarkFDCTGeneric`, `BenchmarkIDCTGeneric`), the least of 3 runs of 300ms, run by `scripts/bench-simd.sh -benchtime 300ms -count 3 std/image/jpeg` on an AMD Ryzen 9 6900HX (the load average was 3.23 at the start and 5.76 at the end, other steps were running; the run took 275 s and its peak was 349 MB). A function of a block has the case `block` (`YCbCrToYCbCr`: the ratio), a row has the number of pixels of 4 bytes: 8 is below where the versions start (16 pixels) and runs Go's loop after a test.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `image/jpeg.FDCT` |  | 933.0 | 728.7 | 1.28 | 864.1 | 669.9 | 1.29 | 22040 | 5465 | 4.03 |
+| `image/jpeg.IDCT` |  | 948.3 | 752.5 | 1.26 | 845.1 | 708.2 | 1.19 | 21942 | 5251 | 4.18 |
+| `image/jpeg.Dequantize` | block | 40.85 | 13.77 | 2.97 | 32.53 | 12.74 | 2.55 | 201.9 | 120.9 | 1.67 |
+| `image/jpeg.StoreBlock` | block | 47.66 | 23.86 | 2.00 | 43.56 | 5.160 | 8.44 | 322.9 | 152.6 | 2.12 |
+| `image/jpeg.GrayToY` | block | 58.14 | 16.45 | 3.53 | 47.33 | 16.21 | 2.92 | 575.5 | 230.1 | 2.50 |
+| `image/jpeg.RGBAToYCbCr` | block | 403.6 | 142.6 | 2.83 | 275.7 | 66.28 | 4.16 | 2388 | 556.7 | 4.29 |
+| `image/jpeg.YCbCrToYCbCr` | 444 | 241.8 | 50.37 | 4.80 | 219.6 | 57.68 | 3.81 | 1387 | 667.3 | 2.08 |
+| `image/jpeg.YCbCrToYCbCr` | 420 | 264.2 | 77.60 | 3.40 | 295.6 | 53.81 | 5.49 | 1364 | 739.1 | 1.85 |
+| `image/jpeg.Scale` | block | 64.31 | 23.44 | 2.74 | 41.43 | 13.56 | 3.06 | 526.8 | 309.2 | 1.70 |
+| `image/jpeg.Quantize` | block | 120.0 | 65.72 | 1.83 | 118.2 | 48.93 | 2.42 | 506.2 | 282.7 | 1.79 |
+| `image/jpeg.RGBRow` | 8 | 17.99 | 18.11 | 0.99 | 17.49 | 19.55 | 0.89 | 91.83 | 95.85 | 0.96 |
+| `image/jpeg.RGBRow` | 64 | 94.73 | 82.23 | 1.15 | 87.96 | 33.91 | 2.59 | 654.5 | 177.0 | 3.70 |
+| `image/jpeg.RGBRow` | 1024 | 1275 | 838.9 | 1.52 | 1273 | 317.3 | 4.01 | 10226 | 2248 | 4.55 |
+| `image/jpeg.RGBRow` | 65536 | 80845 | 53467 | 1.51 | 81266 | 19288 | 4.21 | 658746 | 143492 | 4.59 |
+| `image/jpeg.CMYKRow` | 8 | 21.38 | 22.14 | 0.97 | 21.40 | 24.03 | 0.89 | 97.73 | 102.9 | 0.95 |
+| `image/jpeg.CMYKRow` | 64 | 112.5 | 86.58 | 1.30 | 121.6 | 42.37 | 2.87 | 696.1 | 192.9 | 3.61 |
+| `image/jpeg.CMYKRow` | 1024 | 1588 | 845.7 | 1.88 | 1746 | 398.7 | 4.38 | 10963 | 2433 | 4.51 |
+| `image/jpeg.CMYKRow` | 65536 | 101195 | 53425 | 1.89 | 111285 | 24379 | 4.56 | 708020 | 154522 | 4.58 |
+| `image/jpeg.BlackRow` | 8 | 10.43 | 11.07 | 0.94 | 7.695 | 9.171 | 0.84 | 37.39 | 40.67 | 0.92 |
+| `image/jpeg.BlackRow` | 64 | 51.47 | 36.14 | 1.42 | 50.43 | 19.70 | 2.56 | 230.2 | 315.9 | 0.73 |
+| `image/jpeg.BlackRow` | 1024 | 645.0 | 306.4 | 2.11 | 641.1 | 210.6 | 3.04 | 3322 | 4481 | 0.74 |
+| `image/jpeg.BlackRow` | 65536 | 40453 | 18383 | 2.20 | 41448 | 12712 | 3.26 | 212326 | 313385 | 0.68 |
+
+### Where a row of step 41.5 is not 1.5 times as fast
+
+- `FDCT` and `IDCT` through gcc and clang: 1.28 and 1.26 (gcc), 1.29 and 1.19 (clang); natively 4.03 and 4.18. The C compilers schedule Go's loops over the eight columns of a pass well, and the vectors cost the products by constants and the transposes in registers; the native backend does not, and has the most (everyday builds). The versions stay: they are faster with every backend. The cause was not looked for further.
+- `RGBRow` through gcc: 1.15 at 64 pixels, 1.52 and 1.51 from 1024; `CMYKRow` 1.30 at 64, 1.88 from 1024; `BlackRow` 1.42 at 64, 2.11 and 2.20 from 1024 (clang 2.6 to 4.6 from 64, native 3.6 to 4.6 for the first two): gcc makes Go's loops over the bytes of the planes into code that is already close to what a version with vectors does.
+- **`BlackRow` natively: 0.73 to 0.74 from 64 pixels** (gcc and clang 1.4 to 3.3). The row writes only the fourth byte of each pixel, and the version with vectors reads the 16 bytes of four pixels, replaces the byte and writes them back; the native backend's code for that is slower than its code for Go's loop (the cause was not looked for). The version stays: the release build (gcc, clang) has it 2 to 3 times faster, and a YCbCrK file is rare; a native build of such a file loses 30% of that loop (QUESTIONS D).
+- The rows of 8 pixels are the same loop on both sides (0.84 to 1.0 is the noise, and the cost of a test of the length).
+
+### Step 41.5: tried and not kept
+
+- `pack16` with `Lookup` (a table of indexes for each channel and quarter, `Lookup` for each, then `|`) in place of the widening: `RGBRow` and `CMYKRow` at 64 pixels 0.115 times as fast with gcc (829 ns against 95.5 for Go's loop), 0.13 with clang, 0.5 natively (1316 against 653), and 0.1 to 0.5 at the larger sizes; deleted, the widening version is in the tree.
+- `idct` and `fdct` with `I32x8` (the two halves of a pass at once): slower than Go's loop with gcc; deleted, the version of four numbers is in the tree.
+
 ## Every function of the PORT.md files
 
 The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose work is a loop over bytes or numbers. Each of them is answered here: it has a version, whose numbers are a row of the tables; or it is one call of something that has one; or it has none, for the reason given. `go test ./docs` fails for a function that is missing here.
@@ -1969,9 +2154,26 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 - Tried and deleted ("Step 41.4: tried and not kept"): `drawGlyphOver`, `drawGrayMaskOver`, `drawRGBAMaskOver`.
 - None ("Step 41.4: without a version"): `drawCopySrc` is `copy`; `drawRGBA64ImageMaskOver` and `drawRGBA` read every pixel through an interface; `drawPaletted` searches a palette for each pixel (QUESTIONS 411). `clip`, `processBackward`, `Draw`, `DrawMask`, `clamp` and `sqDiff` are a few numbers.
 
+### `image/gif`
+
+- Versions (step 41.5, the table): `pixelsBelow`, the check of the color indexes of a frame in `readImageDescriptor`, with `maxBelow` as the body with vectors and `pixelsBelowGeneric` as Go's loop.
+- None (step 41.5): `uninterlace` copies a row at a time with `copy`; `readColorTable` makes a block for each color of the palette, and `encodeColorTable` and `encoder.writeImageBlock` (the search for a transparent color) call `RGBA` of each color of a palette of 256 at most through an interface; `colorTablesMatch` is `bytes.Equal`, which has its vectors; `blockWriter.WriteByte`, `blockWriter.Write`, `blockReader.ReadByte` and `blockReader.Read` take the bytes of the LZW codes one at a time as `compress/lzw` does (its loops are in that package); `Encode` calls `Palette.Index` and an interface for each pixel of an image that is no `*image.Paletted` (the drawing is `image/draw`); `log2` is a few bits.
+
 ### `image/internal/imageutil`
 
 - Versions (step 41.4, the tables): `DrawYCbCr` for the ratios 444, 440, 422 and 420 through `drawYCbCrRows`, `ycbcrRow` and `ycbcrRowHalf`, with `convert16` and `pixels4`, and `ycbcrScalar` for the pixels that do not fill 16; Go's function is `drawYCbCrGeneric`.
+
+### `image/jpeg`
+
+- Versions (step 41.5, the table): `idct` and `fdct` (`idctSIMD`, `fdctSIMD`, with Go's loops as `idctGeneric` and `fdctGeneric`), `dequantize` (`dequantizeSIMD`, `dequantizeGeneric`), `storeBlock` (`storeBlockSIMD`, `storeBlockGeneric`; it is the end of `reconstructBlock`), `grayToY`, `rgbaToYCbCr`, `yCbCrToYCbCr`, `scale` (`scaleSIMD`, `scaleGeneric`), `quantize` (`quantizeSIMD`, `quantizeGeneric`; used by `Encode` for each block), and the rows `rgbRow` (`convertToRGB`), `cmykRow` and `blackRow` (`applyBlack`), with `pack16`.
+- Tried and deleted ("Step 41.5: tried and not kept"): `pack16` with `Lookup`, and `idct` and `fdct` with `I32x8`.
+- None (step 41.5): the Huffman decoder (`decodeHuffman`, `decodeBit`, `decodeBits`, `receiveExtend`, `ensureNBits`), the bit reader (`fill`, `readByteStuffedByte`, `readByte`), `processSOS`, `refine`, `refineNonZeroes`, `reconstructProgressiveImage`, `findRST`, and the encoder's `emit`, `emitHuff`, `emitHuffRLE` and the loop of `writeBlock`: each step depends on the bits that the one before it took, so they are serial; `toYCbCr` for another type of image calls an interface for each pixel; `makeImg`, `ensureImg`, `processDQT`, `processDHT`, `processSOF`, `readFull`, `ignore`, `huffmanLUT.init`, `writeDQT` and `writeDHT` are loops over a few bytes of a header or tables of at most 256 bytes, once for each image; `div` and `bitCount` are one number.
+
+### `image/png`
+
+- Versions (step 41.5, the table): `filterUp`, `filterSub` (with `subIndex`), `filterPaeth` for pixels of 3, 4, 6 and 8 bytes, `rowTC8`, `rowGA8`, `rowTC16`, `rowGA16` (through `expand`), `rowGray16` and `rowTCA16` (a `copy`), and `rgbaToRGB` (through `shrink`); Go's loops are `filterUpGeneric`, `filterSubGeneric`, `filterPaethGeneric`, `rowTC8Generic` and the other `...Generic` of the rows, and `rgbaToRGBGeneric`. `hasSSSE3` chooses the versions that use `Lookup`.
+- Tried and deleted ("Step 41.5: tried and not kept"): `filterAverage` (a version of the pixel in the lanes of 16 bits, 0.8 to 1.06; `filterAverageGeneric` is the function that stays), `filter` of the encoder (the five rows whole, 0.36 to 0.91) and `rgbaToNRGBA` (floats of 32 bits, 0.69 to 1.14 with gcc and natively).
+- None ("Step 41.5: without a version"): `cbG1`, `cbG2`, `cbG4` and the palette ones, `cbP1`, `cbP2`, `cbP4` (a loop with a store for each pixel); `useTransparent`; the generic paths of the encoder (a call through an interface for each pixel); `paeth`, `abs` and `abs8` are one number; `crc32` and `adler32` are the versions of `hash/crc32` and `hash/adler32`.
 
 ### `internal/bytealg`
 
