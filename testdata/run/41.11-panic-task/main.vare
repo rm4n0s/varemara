@@ -1,0 +1,20 @@
+// A task that panics ends the program, as a panic does everywhere (step
+// 41.11, SPEC §26.12): the pool does not catch it, there is no recover.
+package main
+
+import "thread"
+
+func explode() cant {
+	panic("a task that panics")
+}
+
+func main() {
+	pool, err := thread.NewPool(2)
+	if err != nil {
+		println("no pool")
+		return
+	}
+	pool.Go(explode)
+	pool.Wait()
+	println("not reached")
+}

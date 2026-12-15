@@ -1368,6 +1368,40 @@ func count(n int) int cant {
 
 ### T4. An error goes through a channel as a clone, and whoever receives it frees it.
 
+### T5. Join a pool with `Close` before the tree and the allocator of its tasks go.
+
+A task that is given to a `thread.Pool` has the allocator, the tree (`context.fate`) and the cancel token of the function that gave it, and it may run after that function has gone on: a task waits in a list until a thread is free. `Close` waits for all of them, ends the threads and frees the pool: call it, and look at the error that it gives back, before you free what the tasks use. Take a pool for many short tasks and `thread.Start` for one long one; give the tasks pointers to what they change, as for T1; never call `Wait` in a task of the same pool, and never use a pool after `Close`.
+
+```vare
+func work() cant grows Worked {
+	grow Worked()
+}
+
+// WRONG: the tree is freed while tasks that wait still grow leaves on it.
+func spreadWrong() cant {
+	pool := try thread.NewPool(4)
+	tree := destiny.NewTree()
+	context.fate = tree
+	for range 100 {
+		pool.Go(work)
+	}
+	tree.Free()
+	fail pool.Close()
+}
+
+// RIGHT: the pool is closed first; the tree goes when the function ends.
+func spread() cant {
+	pool := try thread.NewPool(4)
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	for range 100 {
+		pool.Go(work)
+	}
+	fail pool.Close()
+}
+```
+
 ## 9. C, assembly and kernels
 
 - A function with `//vare:export` starts with an empty context. Set `context.allocator` before anything that allocates (the printing functions of `fmt` do for a long text), and `context.temp` before `fmt.Tprintf` and the scanning functions. It has no `cant`: handle every error in it.

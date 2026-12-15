@@ -1,0 +1,16 @@
+// Go of a nil function is a panic (step 41.11, SPEC §26.12).
+package main
+
+import "thread"
+
+func main() {
+	pool, err := thread.NewPool(2)
+	if err != nil {
+		println("no pool")
+		return
+	}
+	println("a pool")
+	var f func() cant
+	pool.Go(f)
+	println("not reached")
+}

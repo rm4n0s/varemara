@@ -1,0 +1,27 @@
+// Go on a pool that was closed is a panic (step 41.11, SPEC §26.12). The
+// pool is freed by Close, and a program must not use it afterwards; the
+// panic is certain only where the memory was not given back, so the pool
+// here takes its block from an arena, whose Free does nothing.
+package main
+
+import (
+	"mem"
+	"thread"
+)
+
+func main() {
+	arena := mem.NewArena(4 * mem.KB)
+	locked := mem.NewLocked(arena)
+	pool, err := thread.NewPool(2, locked)
+	if err != nil {
+		println("no pool")
+		return
+	}
+	pool.Go(func() cant { println("a task") })
+	if err := pool.Close(); err != nil {
+		println("Close failed")
+	}
+	println("closed")
+	pool.Go(func() cant { println("not reached") })
+	println("not reached either")
+}

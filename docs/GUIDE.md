@@ -895,6 +895,30 @@ func main() {
 
 `sync.Select(c.RecvCase(&v), d.SendCase(&w))` waits for the first of several and returns its index.
 
+**A pool of threads** (`thread.Pool`) is for many short tasks, where `thread.Start` is for one long one: a fixed number of threads run the functions that they are given, in the order in which they were given. `Go` does not wait; `Wait` waits until every function has returned and gives back the error of the first one that failed (the pool then holds none and goes on); `Close` waits as `Wait` does, ends the threads and frees the pool. A task has the route, the allocator, the tree and the cancel token of the function that gave it, a clone of the variables that it uses (give it pointers to what it changes, as for `Start`), and a `context.temp` that the pool empties behind it. A task that panics ends the program, and a task that waits for another task of its own pool takes a thread that the other may need.
+
+```vare
+func main() {
+	pool, err := thread.NewPool(4)
+	if err != nil {
+		println("no pool")
+		return
+	}
+	var sum atomic.Int64
+	total := &sum // a task gets a pointer to what it changes
+	for n := 1; n <= 100; n++ {
+		pool.Go(func() cant { total.Add(int64(n)) })
+	}
+	if err := pool.Close(); err != nil { // waits for every task, ends the threads, frees the pool
+		println("a task failed")
+	}
+	println(sum.Load())
+}
+```
+```output
+5050
+```
+
 The heap is safe for several threads. An arena is not: put `mem.NewLocked` in front of one that threads share. An error that goes through a channel is sent as `err.Clone()`.
 
 ## 11. C and assembly

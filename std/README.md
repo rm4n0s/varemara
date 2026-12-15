@@ -32,7 +32,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `testing/simdtest` | 0 | Varemara's own (SPEC §17.4): compares a version with vectors with the plain one | | `testdata/vtest/25.2-simdtest`, and `internal/bytealg` | none |
 | `mem` | 0 | Varemara's own (SPEC §11) | | the programs `testdata/run/5.*` | none |
 | `testing` | 0 | Varemara's own, in the shape of Go's package; the benchmarks are ported from Go 1.27.3 | | 19, and the packages `testdata/vtest/8.*` | none |
-| `thread` | 0 | Varemara's own (SPEC §12) | | 10 of its own, also under the thread sanitizer, 9 in `testdata/vtest/9.3-thread`, 11 of `rm4n0s/errors` in `testdata/vtest/9.6-async-port`, 4 for the outcomes in `testdata/vtest/26.3-thread` | 2 |
+| `thread` | 0 | Varemara's own (SPEC §12): `Start` and `Thread` (`Join`, `Detach`), and since step 41.11 `Pool` (`NewPool`, `Go`, `Wait`, `Close`), a fixed number of threads that run the functions they are given, in `pool_hosted.vare`; no byte loop, so no SIMD (the work is the system's threads and a lock: `PORT.md`) | | 30 of its own, 10 for `Start` and 20 for `Pool`, also under the thread sanitizer, 9 in `testdata/vtest/9.3-thread`, 11 of `rm4n0s/errors` in `testdata/vtest/9.6-async-port`, 4 for the outcomes in `testdata/vtest/26.3-thread`, and for the pool `testdata/vtest/41.11-pool` and the programs `testdata/run/41.11-*` | 2 |
 | `c` | 0 | Varemara's own (SPEC §14): strings for C and from it, `malloc`, `free` and `errno` of the C library | | 4, and the program `testdata/run/12.1-clib` | none |
 | `sync/atomic` | 0 | Go 1.27.3 | 89 / 5 / 0 of 94 | 85 | none |
 | `sync` | 0 | Go 1.27.3, and channels of its own | 28 / 14 / 0 of 42 | 36 | none |

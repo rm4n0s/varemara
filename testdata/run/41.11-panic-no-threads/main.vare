@@ -1,0 +1,11 @@
+// A pool needs a thread (step 41.11, SPEC §26.12): NewPool with fewer than
+// one is a panic.
+package main
+
+import "thread"
+
+func main() {
+	println("before")
+	pool, err := thread.NewPool(0)
+	println("not reached", pool, err)
+}

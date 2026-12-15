@@ -1,0 +1,264 @@
+package thread
+
+import (
+	"cancel"
+	"destiny"
+	"mem"
+	"runtime"
+	"sync"
+	"unsafe"
+)
+
+// A Pool is a fixed number of threads that run the functions they are
+// given (SPEC §26.12). It is Varemara's own: Go has no such type.
+//
+//	pool := try thread.NewPool(4)
+//	for _, job := range jobs {
+//		pool.Go(func() cant { try job.Run() })
+//	}
+//	err := pool.Close() // waits for every task, ends the threads, frees the pool
+//
+// A function that is given to a pool runs with the route, the allocator,
+// the tree and the cancel token of the function that gave it, as the
+// function of a thread of Start does with those of its starter. Its
+// context.temp is the arena of the thread that runs it, which the thread
+// empties behind every task.
+//
+// The pool is for many short tasks; one long task, which runs for as long
+// as the program does, is a thread of Start. A task that waits for another
+// task of the same pool (with Wait, or on a channel that only that task
+// fills) takes the place of a thread: a pool of n threads with n such
+// tasks waits for ever.
+//
+// The functions of this file are no steps of a route (SPEC §12.3), and the
+// file is not there in a freestanding program: context.cancel is not
+// (SPEC §17.3).
+type Pool struct {
+	alloc mem.Allocator // safe for several threads: the tasks give blocks back on their threads
+
+	// The mutex guards what follows. ready is signalled when a task is
+	// in the list or the pool is closed; idle when nothing is left to do.
+	mu    sync.Mutex
+	ready sync.Cond
+	idle  sync.Cond
+
+	head, tail *poolTask // the list of the tasks that wait, the oldest first
+	pending    int       // the tasks that were given and are not done
+	closed     bool
+	err        error // the first error of a task that nobody has taken yet
+
+	n       int            // the number of threads
+	threads unsafe.Pointer // [n]*Thread, behind the Pool in the same block
+}
+
+// A poolTask is a function that was given to Go, with what it runs with.
+type poolTask struct {
+	next      *poolTask
+	f         func() cant // a clone
+	at        place       // the route of the function that called Go
+	allocator mem.Allocator
+	fate      *destiny.Tree
+	cancel    *cancel.Token
+}
+
+// NewPool starts the threads of a pool: threads of them, which Start
+// starts. A number below 1 is a panic.
+//
+// Allocates: one block of a for the pool and for the list of its threads,
+// and what Start takes for each thread. a is safe for several threads: the
+// tasks that Go takes blocks for give them back on the threads of the pool
+// (SPEC §12.1). When a thread cannot be started, the ones that run are
+// ended and joined, the block is freed, and NewPool passes the error of
+// Start on; with no memory for the block, it fails with StartFailed.
+func NewPool(threads int, a mem.Allocator = context.allocator) *Pool cant StartFailed {
+	if threads < 1 {
+		panic("thread: NewPool with no threads")
+	}
+	if a == nil {
+		fail StartFailed("no allocator for the pool")
+	}
+	head := roundUp(unsafe.Sizeof(Pool{}))
+	block := a.Alloc(head+uintptr(threads)*unsafe.Sizeof(unsafe.Pointer(nil)), runtime.SyncAlign)
+	if block == nil {
+		fail StartFailed("no memory for the pool")
+	}
+	mem.Zero(block, head+uintptr(threads)*unsafe.Sizeof(unsafe.Pointer(nil)))
+	p := (*Pool)(block)
+	p.alloc = a
+	p.ready.L = &p.mu
+	p.idle.L = &p.mu
+	p.n = threads
+	p.threads = unsafe.Add(block, head)
+	for i := 0; i < threads; i++ {
+		t, err := Start(p.work, a)
+		if err != nil {
+			// The threads that run have nothing to do: they end.
+			p.mu.Lock()
+			p.closed = true
+			p.ready.Broadcast()
+			p.mu.Unlock()
+			for j := 0; j < i; j++ {
+				free(p.thread(j).Join())
+			}
+			a.Free(block)
+			fail err
+		}
+		*(**Thread)(unsafe.Add(p.threads, uintptr(i)*unsafe.Sizeof(unsafe.Pointer(nil)))) = t
+	}
+	return p
+}
+
+// thread returns the i'th thread of the pool.
+func (p *Pool) thread(i int) *Thread {
+	return *(**Thread)(unsafe.Add(p.threads, uintptr(i)*unsafe.Sizeof(unsafe.Pointer(nil))))
+}
+
+// Go gives the pool a function to run, and returns at once: it does not
+// wait for a thread. The functions are run in the order in which they were
+// given, as the threads are free; the list has no limit. f has the route,
+// the allocator, the tree and the cancel token of the function that calls
+// Go; f is cloned, so it works on its own copies of the variables that it
+// uses as they are when Go is called (SPEC §5.2, §12.1).
+//
+// Allocates: three small blocks of the allocator of the pool, which the
+// thread gives back when f has returned, so nothing of a task is left when
+// Wait returns. No memory is a panic, as for sync.WaitGroup.Go; so are a
+// nil f and a pool that was closed. The function f may call Go on its
+// own pool.
+func (p *Pool) Go(f func() cant) {
+	if f == nil {
+		panic("thread: Go of a nil function")
+	}
+	a := p.alloc
+	task, ok := new(poolTask, a)
+	if !ok {
+		panic("thread: Pool.Go: out of memory")
+	}
+	g, ok := clone(f, a)
+	if !ok {
+		panic("thread: Pool.Go: out of memory")
+	}
+	at, ok := here(a)
+	if !ok {
+		panic("thread: Pool.Go: out of memory")
+	}
+	task.f = g
+	task.at = at
+	task.allocator = context.allocator
+	task.fate = context.fate
+	task.cancel = context.cancel
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		panic("thread: Go on a closed Pool")
+	}
+	if p.tail == nil {
+		p.head = task
+	} else {
+		p.tail.next = task
+	}
+	p.tail = task
+	p.pending++
+	p.ready.Signal()
+	p.mu.Unlock()
+}
+
+// Wait waits until every function that was given has returned, also those
+// that the functions give while it waits, and returns the first error that
+// one of them ended with, or nil. The caller holds that error (SPEC §9.6);
+// the pool then holds none, and goes on working: a second Wait, with no
+// task failed since, returns nil. A function that is given after Wait has
+// seen the pool empty is not waited for.
+func (p *Pool) Wait() error {
+	p.mu.Lock()
+	for p.pending > 0 {
+		p.idle.Wait()
+	}
+	err := p.err
+	p.err = nil
+	p.mu.Unlock()
+	return err
+}
+
+// Close waits as Wait does, ends the threads, joins them, frees the pool
+// and returns what Wait would. The Pool is not used after Close: Go on a
+// pool that is being closed is a panic, and one that is freed is memory
+// that was given back. Close frees the tasks of every thread first, so
+// with an allocator that tracks, nothing of the pool is left.
+//
+// A tree that records (SPEC §17.5) gets the outcomes of Start and Join
+// for each thread, on the route of the function that calls NewPool and the
+// one that calls Close.
+func (p *Pool) Close() error {
+	p.mu.Lock()
+	for p.pending > 0 {
+		p.idle.Wait()
+	}
+	if p.closed {
+		p.mu.Unlock()
+		panic("thread: Close of a closed Pool")
+	}
+	p.closed = true
+	err := p.err
+	p.err = nil
+	p.ready.Broadcast()
+	p.mu.Unlock()
+	for i := 0; i < p.n; i++ {
+		free(p.thread(i).Join())
+	}
+	a := p.alloc
+	a.Free(unsafe.Pointer(p))
+	return err
+}
+
+// work is the function of every thread of the pool: it takes the tasks, in
+// the order of the list, until the pool is closed and the list is empty.
+func (p *Pool) work() cant {
+	p.mu.Lock()
+	for {
+		for p.head == nil && !p.closed {
+			p.ready.Wait()
+		}
+		task := p.head
+		if task == nil {
+			p.mu.Unlock()
+			return
+		}
+		p.head = task.next
+		if p.head == nil {
+			p.tail = nil
+		}
+		p.mu.Unlock()
+		err := p.run(task)
+		p.mu.Lock()
+		if err != nil {
+			if p.err == nil {
+				p.err = err
+			} else {
+				free(err)
+			}
+		}
+		p.pending--
+		if p.pending == 0 {
+			p.idle.Broadcast()
+		}
+	}
+}
+
+// run runs a task under its place with the three fields of its context,
+// empties the temporary arena of the thread and gives back what Go took.
+func (p *Pool) run(task *poolTask) error {
+	var err error
+	resume task.at {
+		context.allocator = task.allocator
+		context.fate = task.fate
+		context.cancel = task.cancel
+		err = task.f()
+	}
+	freeAll(context.temp)
+	a := p.alloc
+	free(task.f)
+	free(task.at)
+	free(task, a)
+	return err
+}

@@ -1,0 +1,624 @@
+// The tests of thread.Pool (step 41.11, SPEC §26.12), in the outer test
+// package (SPEC §15): the package thread has //vare:nostep, so a test of
+// it reads the routes of its errors from a function of this package, which
+// is a step. The pool is Varemara's own; Go has none.
+//
+// Every test runs under the leak check of the package testing, whose
+// tracking allocator is safe for the threads of the pool: a test that
+// passes has given back what its tasks took.
+
+package thread_test
+
+import (
+	"cancel"
+	"destiny"
+	"mem"
+	"os"
+	"runtime"
+	"sync/atomic"
+	"testing"
+	"thread"
+)
+
+// newPool starts a pool, or fails the test.
+func newPool(t *testing.T, threads int, a mem.Allocator = context.allocator) *thread.Pool {
+	p, err := thread.NewPool(threads, a)
+	if err != nil {
+		t.Fatalf("NewPool(%d): %v", threads, err)
+	}
+	return p
+}
+
+// closePool closes the pool, and fails the test when it returns an error.
+func closePool(t *testing.T, p *thread.Pool) {
+	if err := p.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+		free(err)
+	}
+}
+
+// failed is a task that fails.
+func failed() cant Failed {
+	fail Failed("a task that fails")
+}
+
+// submit gives the pool a task that fails, with the function that stands
+// on the route of the error.
+func submit(p *thread.Pool) {
+	p.Go(failed)
+}
+
+// grower is a task that grows a leaf.
+func grower() cant grows Worked {
+	grow Worked()
+}
+
+// submitGrower gives the pool a task that grows a leaf.
+func submitGrower(p *thread.Pool) {
+	p.Go(grower)
+}
+
+// 1000 tasks on 4 threads each add to a counter; Wait returns nil.
+func TestPoolCount(t *testing.T) {
+	count := &atomic.Int64{}
+	p := newPool(t, 4)
+	for i := 0; i < 1000; i++ {
+		p.Go(func() cant { count.Add(1) })
+	}
+	if err := p.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if n := count.Load(); n != 1000 {
+		t.Errorf("the tasks that ran: %d, want 1000", n)
+	}
+	closePool(t, p)
+}
+
+// A task that fails: Wait returns its error, whose route continues the
+// route of the function that called Go, and a second Wait returns nil.
+func TestPoolFailedTask(t *testing.T) {
+	p := newPool(t, 2)
+	submit(p)
+	err := p.Wait()
+	if err == nil {
+		t.Fatal("Wait: no error")
+	}
+	if !err.HasRoute(submit->failed.Failed) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if err.Tag != failed.Failed {
+		t.Errorf("the tag is %v", err.Tag)
+	}
+	free(err)
+	if err := p.Wait(); err != nil {
+		t.Errorf("the second Wait: %v", err)
+	}
+	// The pool goes on working.
+	ran := &atomic.Int64{}
+	p.Go(func() cant { ran.Add(1) })
+	if err := p.Wait(); err != nil || ran.Load() != 1 {
+		t.Errorf("after the error: %v, %d tasks", err, ran.Load())
+	}
+	closePool(t, p)
+}
+
+// Three tasks that fail: one error comes back, and the others are freed:
+// the allocator of the caller holds nothing when the error is freed.
+func TestPoolThreeFailures(t *testing.T) {
+	tracking := mem.NewTracking(context.allocator)
+	if !tracking.Guard() {
+		t.Fatal("no mutex")
+	}
+	defer tracking.Destroy()
+	p := newPool(t, 3)
+	for i := 0; i < 3; i++ {
+		context.allocator = tracking
+		submit(p)
+	}
+	err := p.Wait()
+	if err == nil {
+		t.Fatal("Wait: no error")
+	}
+	if !err.HasRoute(submit->failed.Failed) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if tracking.Live() == 0 {
+		t.Error("the error of the pool is not a block of the allocator of the task")
+	}
+	free(err)
+	if n := tracking.Live(); n != 0 {
+		t.Errorf("%d blocks are left after the one error was freed", n)
+	}
+	if err := p.Wait(); err != nil {
+		t.Errorf("the second Wait: %v", err)
+	}
+	closePool(t, p)
+}
+
+// Close returns what Wait would: the first error.
+func TestPoolCloseReturnsTheError(t *testing.T) {
+	p := newPool(t, 2)
+	submit(p)
+	err := p.Close()
+	if err == nil || !err.HasRoute(submit->failed.Failed) {
+		t.Fatalf("Close: %v", err)
+	}
+	free(err)
+}
+
+// A task grows a leaf on the tree of the function that called Go, by its
+// route; the pool grows the outcomes of the threads that Start and Join
+// grow, on the tree of the function that calls NewPool and of the one that
+// calls Close.
+func TestPoolFate(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	context.fate = tree
+	p := newPool(t, 3)
+	for i := 0; i < 5; i++ {
+		submitGrower(p)
+	}
+	if err := p.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	closePool(t, p)
+	if !tree.HasRoute(TestPoolFate->submitGrower->grower.Worked) {
+		t.Fatalf("the tree of the pool:\n%s", tree.String())
+	}
+	started, worked, joined := 0, 0, 0
+	for i := 0; i < tree.Len(); i++ {
+		switch tree.At(i).Tag {
+		case "Started":
+			started++
+		case "Worked":
+			worked++
+		case "Joined":
+			joined++
+		}
+	}
+	if started != 3 || worked != 5 || joined != 3 || tree.Len() != 11 {
+		t.Errorf("Started %d, Worked %d, Joined %d of %d leaves:\n%s", started, worked, joined, tree.Len(), tree.String())
+	}
+}
+
+// What a task of submitMemory does: it takes a block of the allocator that
+// the caller of Go had, and keeps it for the test.
+func submitMemory(p *thread.Pool, slots *[8]*int, i int, a mem.Allocator) {
+	context.allocator = a
+	p.Go(func() cant {
+		x := new(int)
+		slots[i] = x
+	})
+}
+
+// A task allocates from the allocator of the caller of Go, not from the one
+// of the pool.
+func TestPoolAllocator(t *testing.T) {
+	mine := mem.NewTracking(context.allocator)
+	if !mine.Guard() {
+		t.Fatal("no mutex")
+	}
+	defer mine.Destroy()
+	slots := new([8]*int)
+	defer free(slots)
+	p := newPool(t, 3)
+	for i := 0; i < 8; i++ {
+		submitMemory(p, slots, i, mine)
+	}
+	if err := p.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if n := mine.Live(); n != 8 {
+		t.Errorf("the blocks of the allocator of the caller: %d, want 8", n)
+	}
+	for i := range slots {
+		free(slots[i], mine)
+	}
+	if n := mine.Live(); n != 0 {
+		t.Errorf("%d blocks are left", n)
+	}
+	closePool(t, p)
+}
+
+// A task has the cancel token of the function that called Go.
+func TestPoolCancel(t *testing.T) {
+	src := cancel.New()
+	defer src.Free()
+	token := src.Token()
+	same := &atomic.Bool{}
+	context.cancel = token
+	p := newPool(t, 2)
+	p.Go(func() cant { same.Store(context.cancel == token) })
+	if err := p.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if !same.Load() {
+		t.Error("the task has another token")
+	}
+	closePool(t, p)
+}
+
+// NewPool with a failing allocator fails, whatever it takes first, and
+// leaves nothing: the threads that were started are ended and joined.
+func TestNewPoolNoMemory(t *testing.T) {
+	succeeded := -1
+	for n := 0; n < 16; n++ {
+		tracking := mem.NewTracking(context.allocator)
+		if !tracking.Guard() {
+			t.Fatal("no mutex")
+		}
+		failing := mem.NewFailing(n, tracking)
+		p, err := thread.NewPool(3, &failing)
+		if err == nil {
+			if succeeded < 0 {
+				succeeded = n
+			}
+			closePool(t, p)
+		} else {
+			if succeeded >= 0 {
+				t.Errorf("with %d allocations: no memory, but it worked with %d", n, succeeded)
+			}
+			if p != nil {
+				t.Errorf("with %d allocations: a pool and an error", n)
+			}
+			if err.Tag != thread.Start.StartFailed && err.Tag != thread.NewPool.StartFailed {
+				t.Errorf("with %d allocations: the tag is %v", n, err.Tag)
+			}
+			if !err.HasRoute(TestNewPoolNoMemory.StartFailed) {
+				t.Errorf("with %d allocations: unexpected path: %s", n, err.Route())
+			}
+			free(err)
+		}
+		if live := tracking.Live(); live != 0 {
+			t.Errorf("with %d allocations: %d blocks are left", n, live)
+		}
+		tracking.Destroy()
+	}
+	// 1 block of the pool, 3 for each of 3 threads.
+	if succeeded != 10 {
+		t.Errorf("NewPool of 3 threads needs %d allocations, want 10", succeeded)
+	}
+	if p, err := thread.NewPool(2, nil); err == nil || p != nil {
+		t.Errorf("a nil allocator: %v", err)
+	}
+}
+
+// After Close the tracking allocator holds nothing, whatever the pool did.
+func TestPoolCloseFrees(t *testing.T) {
+	tracking := mem.NewTracking(context.allocator)
+	if !tracking.Guard() {
+		t.Fatal("no mutex")
+	}
+	defer tracking.Destroy()
+	p := newPool(t, 4, tracking)
+	if tracking.Live() == 0 {
+		t.Error("the pool holds no memory")
+	}
+	count := &atomic.Int64{}
+	for i := 0; i < 100; i++ {
+		p.Go(func() cant { count.Add(1) })
+	}
+	closePool(t, p)
+	if n := tracking.Live(); n != 0 {
+		t.Errorf("%d blocks are left", n)
+	}
+	if count.Load() != 100 {
+		t.Errorf("Close did not wait: %d tasks ran", count.Load())
+	}
+}
+
+// A pool without a task: Wait and Close return at once.
+func TestPoolNoTasks(t *testing.T) {
+	p := newPool(t, 2)
+	if err := p.Wait(); err != nil {
+		t.Errorf("Wait: %v", err)
+	}
+	if err := p.Wait(); err != nil {
+		t.Errorf("the second Wait: %v", err)
+	}
+	closePool(t, p)
+	q := newPool(t, 1)
+	closePool(t, q)
+}
+
+// Wait twice, with tasks in between, returns when what was given has run.
+func TestPoolWaitTwice(t *testing.T) {
+	count := &atomic.Int64{}
+	p := newPool(t, 2)
+	for round := 1; round <= 3; round++ {
+		for i := 0; i < 50; i++ {
+			p.Go(func() cant { count.Add(1) })
+		}
+		if err := p.Wait(); err != nil {
+			t.Fatalf("Wait: %v", err)
+		}
+		if err := p.Wait(); err != nil {
+			t.Fatalf("the second Wait: %v", err)
+		}
+		if n := count.Load(); n != int64(50*round) {
+			t.Errorf("round %d: %d tasks ran, want %d", round, n, 50*round)
+		}
+	}
+	closePool(t, p)
+}
+
+// With one thread the tasks run in the order in which they were given, and
+// there are 100 times as many tasks as threads.
+func TestPoolOrder(t *testing.T) {
+	const n = 100
+	order := new([n]int)
+	defer free(order)
+	next := new(int)
+	defer free(next)
+	p := newPool(t, 1)
+	for i := 0; i < n; i++ {
+		p.Go(func() cant {
+			order[*next] = i
+			*next++
+		})
+	}
+	if err := p.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	for i := 0; i < n; i++ {
+		if order[i] != i {
+			t.Fatalf("task %d ran as number %d", order[i], i)
+		}
+	}
+	closePool(t, p)
+}
+
+// More tasks than threads by 100 times and more, each with a block of its
+// own that it gives back.
+func TestPoolMoreTasksThanThreads(t *testing.T) {
+	sum := &atomic.Int64{}
+	p := newPool(t, 4)
+	for i := 1; i <= 4000; i++ {
+		p.Go(func() cant {
+			x := new(int)
+			*x = i
+			sum.Add(int64(*x))
+			free(x)
+		})
+	}
+	if err := p.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if n := sum.Load(); n != 4000*4001/2 {
+		t.Errorf("the sum is %d", n)
+	}
+	closePool(t, p)
+}
+
+// A task that gives tasks to its own pool: with one thread, the tasks that
+// it gives wait until it has returned, and Wait waits for them too.
+func TestPoolReentrance(t *testing.T) {
+	count := &atomic.Int64{}
+	p := newPool(t, 1)
+	p.Go(func() cant {
+		count.Add(1)
+		for i := 0; i < 10; i++ {
+			p.Go(func() cant {
+				count.Add(1)
+				p.Go(func() cant { count.Add(1) })
+			})
+		}
+	})
+	if err := p.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if n := count.Load(); n != 21 {
+		t.Errorf("%d tasks ran, want 21", n)
+	}
+	closePool(t, p)
+}
+
+// chain gives a task that gives the next, 50 times over: Close, called
+// at once, waits for the whole chain, and so does Wait.
+func chain(p *thread.Pool, count *atomic.Int64, left int) {
+	p.Go(func() cant {
+		count.Add(1)
+		if left > 1 {
+			chain(p, count, left-1)
+		}
+	})
+}
+
+// Close races with the last task of a chain, which gives one more: Close
+// returns when the chain has ended, never earlier, and never frees a pool
+// that a task still gives to.
+func TestPoolCloseRacesWithTasks(t *testing.T) {
+	for round := 0; round < 30; round++ {
+		count := &atomic.Int64{}
+		p := newPool(t, 1+round%4)
+		chain(p, count, 50)
+		closePool(t, p)
+		if n := count.Load(); n != 50 {
+			t.Fatalf("round %d: %d tasks ran, want 50", round, n)
+		}
+	}
+}
+
+// A thread of another kind gives tasks while the first thread waits.
+func TestPoolWaitWhileGiving(t *testing.T) {
+	const total = 2000
+	count := &atomic.Int64{}
+	p := newPool(t, 3)
+	giving := &atomic.Bool{}
+	giving.Store(true)
+	producer, err := thread.Start(func() cant {
+		for i := 0; i < total; i++ {
+			p.Go(func() cant { count.Add(1) })
+			if i%100 == 0 {
+				runtime.Yield()
+			}
+		}
+		giving.Store(false)
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waits := 0
+	for giving.Load() {
+		if err := p.Wait(); err != nil {
+			t.Errorf("Wait: %v", err)
+		}
+		waits++
+	}
+	if err := producer.Join(); err != nil {
+		t.Errorf("Join: %v", err)
+	}
+	if err := p.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if n := count.Load(); n != total {
+		t.Errorf("%d tasks ran after %d waits, want %d", n, waits, total)
+	}
+	closePool(t, p)
+}
+
+// Several threads give tasks and wait on the same pool.
+func TestPoolManyGivers(t *testing.T) {
+	const givers, each = 4, 500
+	count := &atomic.Int64{}
+	p := newPool(t, 4)
+	var started [givers]*thread.Thread
+	for g := 0; g < givers; g++ {
+		th, err := thread.Start(func() cant {
+			for i := 0; i < each; i++ {
+				p.Go(func() cant { count.Add(1) })
+			}
+			if err := p.Wait(); err != nil {
+				fail err
+			}
+		})
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		started[g] = th
+	}
+	for _, th := range started {
+		if err := th.Join(); err != nil {
+			t.Errorf("Join: %v", err)
+		}
+	}
+	if n := count.Load(); n != givers*each {
+		t.Errorf("%d tasks ran, want %d", n, givers*each)
+	}
+	closePool(t, p)
+}
+
+// Many pools at once, each with its own threads and tasks.
+func TestPoolManyPools(t *testing.T) {
+	const pools = 24
+	sum := &atomic.Int64{}
+	var all [pools]*thread.Pool
+	for i := range all {
+		all[i] = newPool(t, 1+i%3)
+	}
+	for round := 0; round < 40; round++ {
+		for i := range all {
+			n := int64(i + 1)
+			all[i].Go(func() cant { sum.Add(n) })
+		}
+	}
+	want := int64(0)
+	for i := range all {
+		want += int64(i+1) * 40
+	}
+	for i := range all {
+		if err := all[i].Wait(); err != nil {
+			t.Errorf("Wait of pool %d: %v", i, err)
+		}
+	}
+	if n := sum.Load(); n != want {
+		t.Errorf("the sum is %d, want %d", n, want)
+	}
+	for i := range all {
+		closePool(t, all[i])
+	}
+}
+
+// A task that fails on one pool and the other pools go on.
+func TestPoolErrorsStayInTheirPool(t *testing.T) {
+	a, b := newPool(t, 2), newPool(t, 2)
+	submit(a)
+	b.Go(func() cant {})
+	if err := b.Wait(); err != nil {
+		t.Errorf("the pool b: %v", err)
+	}
+	err := a.Wait()
+	if err == nil {
+		t.Error("the pool a: no error")
+	}
+	free(err)
+	closePool(t, a)
+	closePool(t, b)
+}
+
+// rss returns the resident memory of the program in pages, or -1 when the
+// system does not say.
+func rss() int {
+	data, err := os.ReadFile("/proc/self/statm")
+	if err != nil {
+		free(err)
+		return -1
+	}
+	defer free(data)
+	i := 0
+	for i < len(data) && data[i] != ' ' {
+		i++
+	}
+	n := 0
+	for i++; i < len(data) && data[i] >= '0' && data[i] <= '9'; i++ {
+		n = n*10 + int(data[i]-'0')
+	}
+	return n
+}
+
+// The thread of the pool empties context.temp behind every task: a task
+// that finds it used, or a program whose memory grows over 100000 tasks
+// that each take 48 kB of it, is a failure.
+func TestPoolEmptiesTemp(t *testing.T) {
+	const tasks = 100000
+	dirty := &atomic.Int64{}
+	p := newPool(t, 2)
+	run := func(n int) {
+		for i := 0; i < n; i++ {
+			p.Go(func() cant {
+				if arena, ok := context.temp.(*mem.Arena); !ok || arena.Used() != 0 {
+					dirty.Add(1)
+					return // a pool that does not empty it would take gigabytes here
+				}
+				buf := make([]byte, 48*1024, context.temp)
+				for j := 0; j < len(buf); j += 4096 {
+					buf[j] = 1
+				}
+			})
+		}
+		if err := p.Wait(); err != nil {
+			t.Fatalf("Wait: %v", err)
+		}
+	}
+	// The tasks wait in a list with no limit: a batch at a time, so that the
+	// list is not what the measure sees.
+	for i := 0; i < 5; i++ {
+		run(1000) // the pool and the heap have what they need
+	}
+	before := rss()
+	for i := 0; i < tasks/1000; i++ {
+		run(1000)
+	}
+	after := rss()
+	if n := dirty.Load(); n != 0 {
+		t.Errorf("%d tasks found context.temp in use", n)
+	}
+	// 100000 tasks of 48 kB are 4.8 GB when nothing is emptied. The limit is
+	// high because the address sanitizer keeps what was freed in a quarantine
+	// of 256 MB that fills as the tasks run; the exact measure is the first
+	// one, that no task found the arena in use.
+	if grown := (after - before) * 4; before >= 0 && grown > 512*1024 {
+		t.Errorf("the memory of the program grew by %d kB over %d tasks", grown, tasks)
+	}
+	closePool(t, p)
+}

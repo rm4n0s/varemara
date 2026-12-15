@@ -1198,6 +1198,11 @@ The language has no statement for threads and no channels (O10, P15). Both are i
 func Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant StartFailed
 func (t *Thread) Join() error
 func (t *Thread) Detach()
+
+func NewPool(threads int, a mem.Allocator = context.allocator) *Pool cant StartFailed
+func (p *Pool) Go(f func() cant)
+func (p *Pool) Wait() error
+func (p *Pool) Close() error
 ```
 
 - `Start` runs `f` on a new thread of the operating system. It takes three blocks from `a`: one for the `Thread`, one for a clone of `f` (§5.2), and one for the route of the function that calls `Start` (`here(a)`, §8.4).
@@ -1209,6 +1214,13 @@ func (t *Thread) Detach()
 - `Detach` gives the thread up: it frees itself when it ends, and its error is freed unread. The allocator of a detached thread is one that is safe for several threads.
 - A thread is given up once, with `Join` or with `Detach`, and the `*Thread` is not used after that. A second `Join` or `Detach` is a panic while the thread still runs; after that the `Thread` is memory that was freed.
 - The program ends when `main` returns, whatever its threads are doing.
+- **`Pool`** (O48, §26.12) is a fixed number of threads that run the functions that they are given: for many short tasks, where `Start` is for one long one. It is Varemara's own; Go has no such type, and it is not there in a freestanding program (`context.cancel` is not, §17.3).
+  - `NewPool(n, a)` starts `n` threads with `Start`. `n` below 1 is the panic `thread: NewPool with no threads`. It takes one block of `a` for the pool and the list of its threads, and what `Start` takes for each thread; `a` is safe for several threads, as for `Start` of a detached thread. When a thread cannot be started, the ones that run are ended and joined, the block is freed, and `NewPool` passes the error of `Start` on (`thread.Start.StartFailed`); with no memory for the block it fails with its own `StartFailed`.
+  - `Go(f)` takes three small blocks from the allocator of the pool: a clone of `f` (§5.2), the place of the caller (`here`, §8.4) and the task itself, which holds `context.allocator`, `context.fate` and `context.cancel` of the caller. It does not wait for a thread. The tasks wait in a list, in the order in which they were given, and the list has no limit. No memory is a panic, as for `sync.WaitGroup.Go`; so are a nil `f` (`thread: Go of a nil function`) and `Go` on a pool that is being closed (`thread: Go on a closed Pool`). A task may call `Go` on its own pool.
+  - A thread takes the first task of the list and runs it under its place with the three fields set (`resume`, §8.4), so a task has the route, the allocator, the tree and the cancel token of the function that gave it, as a thread of `Start` has those of its starter. `context.temp` is the arena of the thread of the pool, which the thread empties (`freeAll(context.temp)`) behind every task; then it gives back the three blocks, so nothing of a task is left when `Wait` returns.
+  - The pool keeps the error of the first task that failed and frees the others. `Wait` waits until every function that was given has returned (the ones that the tasks give while it waits too) and returns that error, which the caller holds (§9.6); the pool then holds none and goes on working, so a second `Wait` returns nil. `Close` waits as `Wait` does, ends the threads, joins them, frees the pool and returns what `Wait` would. The `Pool` is not used after `Close`.
+  - A task that panics ends the program, as everywhere: the pool does not catch it (there is no `recover`, §19). A task that waits for another task of the same pool takes a thread: with all threads waiting, the pool waits for ever. `Wait` in a task of the same pool waits for itself.
+  - `Start` and `Join` grow their outcomes (§17.5) for the threads of the pool, on the tree of the function that calls `NewPool` and of the one that calls `Close`; the pool grows nothing of its own.
 
 ### 12.2 The package `sync`
 `Mutex`, `RWMutex`, `WaitGroup`, `Once`, `OnceFunc`, `OnceValue`, `OnceValues`, `Cond`, the atomic operations (the package `sync/atomic`), and channels. The two packages are Go's, ported (§17.1): the same names and the same behaviour, with thread where Go says goroutine, and the differences that each `PORT.md` lists.
@@ -1918,7 +1930,7 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 - Of §23: a package for the screen of a phone; Android of 32 bits; the native backend for a Mac with an Intel processor; freestanding programs for arm64; the checked mode of the native backend for arm64; watches and television boxes.
 - Vectors of 512 bits (AVX-512) and of a length that the processor decides (SVE, RISC-V); vectors in the native backend for arm64, which comes with that backend: until then NEON is reached through C.
 - `goto` and `recover`, the two things of P14 that are still out.
-- Of the owner's answers (§26): the library does not use the pool of threads yet (the server of `net/http` and the calls of `net` that wait keep their threads); a lock for the tree of `varemara grows`; and the other packages of Go's tests that could move to an outer test package.
+- Of the owner's answers (§26): the library does not use the pool of threads (`thread.Pool`, step 41.11) yet: the server of `net/http` and the calls of `net` that wait keep their threads; a lock for the tree of `varemara grows`; and the other packages of Go's tests that could move to an outer test package.
 - Of §24 and §25: making types and functions while a program runs (`reflect.MakeFunc`); a registry or a proxy for modules; a playground on the internet, which is the owner's to run; an extension for an editor.
 - Of §23: a native backend for WebAssembly, and threads there; Windows on arm64; vectors of RISC-V; a test of Windows on Windows itself.
 - HTTP/3, and making certificates (`x509.CreateCertificate`).
@@ -3019,3 +3031,4 @@ err := pool.Close() // waits for every task, ends the threads, frees the pool
 - A function that is given to a pool has the route, the allocator, the tree and the cancel token of the function that gave it, as a thread of `thread.Start` has those of its starter (§12.1). Its `context.temp` is the arena of the thread that runs it, which is emptied behind every task.
 - The pool keeps the error of the first task that failed. `Wait` and `Close` return it, and the caller holds it (§9.6).
 - The pool is Varemara's own; Go has none. It is not there in a freestanding program.
+- Step 41.11 wrote it: the rules are in §12.1. `NewPool` has the tag `StartFailed` (a function with a bare `cant` has no tag to fail with, §9.2, and the pool has no memory to give back in one case that `Start` does not know: the block of the pool itself), and `Go` takes three blocks, not one (`docs/QUESTIONS.md` 453).

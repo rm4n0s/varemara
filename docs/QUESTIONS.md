@@ -4874,3 +4874,27 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 **What I did.** The 17 `TestRootMulti...` of `root_test.go` (one generator, `runRootMultiTest`, of about 1200 lines for every combination of kinds of file, link and path ending, over `iter` and `net`), `TestRootNoLstat` (it needs `os.SetStatHook` of Go's `export_test.go`) and `TestRootRaceRenameDir` (replaced by `TestRootSwapDirectory`, with the same idea) are not ported; `TestRemoveAllNoFcntl` runs the test binary under `strace`. `PORT.md` lists them with the reason. The consistency tests (13 and 2 of Go's), the table of 25 cases run through every method, and 56 hostile names of Varemara's own stand for the matrix.
 
 **If you choose otherwise.** The matrix can be ported as a step of its own once `iter` is used in tests; it is the largest part of what is missing.
+
+## 453. `NewPool` has a tag, and `Go` takes three blocks (2026-12-15, step 41.11)
+
+**The question.** The step writes `func NewPool(threads int, a mem.Allocator = context.allocator) *Pool cant`, a bare `cant`, and says that `NewPool` "passes the error of `Start` on". A function with a bare `cant` has no tag to fail with (SPEC §9.2), but `NewPool` has a failure of its own: no memory for the block of the pool (and no allocator, `a == nil`). The step also says that `Go` "takes one block from the allocator of the pool: a clone of `f`, the place of the caller, and three fields of the context": a clone (§5.2) and a place (§8.4) are each a block of their own, which the language makes and frees (`free(task.f)`, `free(task.at)`), so a single block cannot hold them.
+
+**What I chose.**
+- `NewPool` is `cant StartFailed`. The error of `Start` is passed on untouched (`try`-like: `fail err`), so its tag is `thread.Start.StartFailed`, and the one that `NewPool` makes itself is `thread.NewPool.StartFailed`; both end the same route of the caller. The test of the failing allocator accepts both and counts the allocations (10 for 3 threads: one block of the pool, three of each `Start`).
+- `Go` takes three blocks of the allocator of the pool: the task (which holds the three fields of the context and the list link), the clone and the place. They are all freed by the thread before the task counts as done, so when `Wait` returns nothing of a task is left (a test with the tracking allocator checks it). The threads of the pool are in the same block as the pool (one block of `a`, as the step says).
+
+**If you choose otherwise.** A bare `cant` needs the failure of the block to be made by `Start` (call `Start` with the same allocator to get its error), which is a trick; or `NewPool` panics when it has no memory, as `Go` does. One block for a task would need the language to make a clone and a place into memory that the caller gives.
+
+## 454. What a pool does not promise (2026-12-15, step 41.11)
+
+**What I chose, and wrote into SPEC §12.1 and the doc comments.**
+- **A task that panics ends the program**, as everywhere (there is no `recover`, SPEC §19): the pool does not catch it. `testdata/run/41.11-panic-task` shows it: `panic: a task that panics`, `route: main->explode`, exit code 2.
+- **A task that waits for another task of its own pool**, or calls `Wait` on it, takes a thread: with every thread in such a wait the pool waits for ever (`Wait` in a task waits for the task itself). The pool does not detect this; a test of re-entrance shows what works: a task that calls `Go` on its own pool, also with one thread.
+- **`Go` after `Close`** is the panic `thread: Go on a closed Pool` while the pool is being closed (another thread calls `Go` between `Close` marking the pool closed and freeing it). After `Close` has returned the pool is memory that was given back, as a `*Thread` after `Join` is: the panic is certain only where the allocator keeps the block (`testdata/run/41.11-panic-go-closed` uses an arena for that). A second `Close` of a pool that is freed is the same mistake; one that races with the first gets `thread: Close of a closed Pool`.
+- **`Wait` and a `Go` from another thread**: `Wait` returns when it has seen the pool empty; a task that is given after that is not waited for (the tests give from another thread while the first one waits, and check the count after a last `Wait`).
+- **The tasks wait in a list with no limit**: a program that gives faster than the threads work holds the whole list in memory (about 300 bytes a task and the clone). A program that wants a limit waits (`Wait`) now and then.
+- **The tree and the allocator of a task** are those of the caller of `Go`, read when `Go` is called: the caller keeps them until `Close` has returned (rule T5 of `docs/AI_GUIDE.md`).
+- **A failing `Start`** for a reason other than memory (the system has no thread to give) cannot be made by a test here: a failing allocator that refuses the n'th block of `NewPool` shows the same path (the threads that run are ended and joined, the block is freed), for every n.
+- `Start` and `Join` grow `Started` and `Joined` for each thread of the pool on the tree of the caller of `NewPool` and of `Close`, as the step says (SPEC §17.5); a program that counts the leaves of a tree sees `2 * threads` more.
+
+**If you choose otherwise.** A pool that counts the tasks that wait and makes `Go` wait over a limit would need a condition more; a check that `Wait` is not called by a task of the pool would need the identity of the thread.

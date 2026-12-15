@@ -1,0 +1,62 @@
+// A pool of threads (step 41.11, SPEC §26.12): 4 threads run 100 tasks that
+// each add their number to a counter, one task fails, and the error of the
+// first task that failed is what Wait returns, with the route of the
+// function that gave the task to the pool.
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+	"thread"
+)
+
+// A Job is some work that may fail.
+type Job struct {
+	N int
+}
+
+// Run adds the number of the job; an odd number over 90 is refused.
+func (j *Job) Run(sum *atomic.Int64) cant Refused {
+	if j.N > 90 && j.N%2 == 1 {
+		fail Refused("a number that is odd and over 90", n: j.N)
+	}
+	sum.Add(int64(j.N))
+}
+
+// feed gives the pool a task for each job.
+func feed(pool *thread.Pool, jobs []Job, sum *atomic.Int64) {
+	for i := range jobs {
+		job := &jobs[i]
+		pool.Go(func() cant { try job.Run(sum) })
+	}
+}
+
+func main() {
+	pool, err := thread.NewPool(4)
+	if err != nil {
+		fmt.Println("no pool:", err.Message)
+		return
+	}
+	jobs := make([]Job, 100)
+	for i := range jobs {
+		jobs[i].N = i + 1
+	}
+	sum := &atomic.Int64{}
+	feed(pool, jobs, sum)
+	err = pool.Wait()
+	// The sum of the numbers that were not refused: 1 to 100, without
+	// the odd numbers 91 to 99.
+	fmt.Println("sum:", sum.Load())
+	if err == nil {
+		fmt.Println("no error")
+		return
+	}
+	fmt.Println("tag:", err.Tag)
+	fmt.Println("route has feed->feed.func1->Job.Run.Refused:", err.HasRoute(feed->feed.func1->Job.Run.Refused))
+	fmt.Println("second Wait:", pool.Wait() == nil)
+	free(err)
+	free(jobs)
+	if err := pool.Close(); err != nil {
+		fmt.Println("Close:", err.Message)
+	}
+}
