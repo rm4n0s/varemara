@@ -1,0 +1,121 @@
+// Written for Varemara, after Go 1.27.3, src/os/dir_unix.go (newUnixDirent
+// and readdir) and src/os/statat_unix.go.
+
+package os
+
+import (
+	"io/fs"
+	"mem"
+	"runtime"
+	"sync"
+	"unsafe"
+)
+
+// readDirOnce sets readDirOfRoot, once.
+var readDirOnce sync.Once
+
+// useRootDirs makes the files that a Root opens read their directories with
+// readDirInRoot. Root.OpenFile calls it before it returns a File.
+func useRootDirs() {
+	readDirOnce.Do(func() { readDirOfRoot = readDirInRoot })
+}
+
+// readDirInRoot is File.ReadDir for a File that a Root opened: the name of such
+// a File is no path of the system, so the entries cannot be asked about by
+// path later (DirEntry.Info), and each is asked about now, below the open
+// directory, as Go's newUnixDirent does when the parent was opened in a Root
+// ("we cannot use a lazy lstat to load the FileInfo. Use lstatat here"). The
+// information of the entries is in the block of the list, after the names.
+// It returns the list (nil when there is nothing) and the error number of a
+// failure of the system.
+func readDirInRoot(f *File, n int, a mem.Allocator) ([]DirEntry, int) {
+	var buf [8192]byte
+	recs := make([dynamic]dirRec, 0, 0, a)
+	defer free(recs)
+	names := make([dynamic]byte, 0, 0, a)
+	defer free(names)
+	stats := make([dynamic]runtime.FileStat, 0, 0, a)
+	defer free(stats)
+
+	for full := false; !full; {
+		m, e := runtime.DirRead(f.fd, buf[:])
+		if e == runtime.EINTR {
+			continue
+		}
+		if e != 0 {
+			return nil, e
+		}
+		if m == 0 {
+			break // the end of the directory
+		}
+		for at := 0; at < m; {
+			d, next := runtime.DirentAt(buf[:m], at)
+			at = next
+			// When removing a directory entry, some systems set
+			// the ino to zero: such an entry is skipped, and so are
+			// "." and "..".
+			if d.Ino == 0 || d.Name == "." || d.Name == ".." {
+				continue
+			}
+			// One that is gone since the directory was read is skipped.
+			var st runtime.FileStat
+			if f.lstatat(d.Name, &st) != 0 {
+				continue
+			}
+			stats = append(stats, st)
+			recs = append(recs, dirRec{len(names), len(d.Name), fileMode(st.Mode).Type()})
+			names = append(names, bytesOf(d.Name)...)
+			if n > 0 && len(recs) == n {
+				// The system has read further than this entry: the
+				// next ReadDir goes on behind it.
+				if at < m {
+					_, _ = runtime.FileSeek(f.fd, d.Off, 0)
+				}
+				full = true
+				break
+			}
+		}
+	}
+	if len(recs) == 0 {
+		return nil, 0
+	}
+
+	// One block: the entries, the names behind them, the name of the
+	// directory, and the information of each entry.
+	atDir := len(names)
+	names = append(names, bytesOf(f.name)...)
+	var one DirEntry
+	var oneInfo FileInfo
+	head := uintptr(len(recs)) * unsafe.Sizeof(one)
+	total := head + uintptr(len(names))
+	infoAt := (total + unsafe.Alignof(oneInfo) - 1) &^ (unsafe.Alignof(oneInfo) - 1)
+	total = infoAt + uintptr(len(recs))*unsafe.Sizeof(oneInfo)
+	block := a.Alloc(total, unsafe.Alignof(one))
+	if block == nil {
+		panic("out of memory")
+	}
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: block, len: len(recs), cap: len(recs)}
+	entries := *(*[]DirEntry)(unsafe.Pointer(&h))
+	text := unsafe.Add(block, head)
+	h = slice{data: text, len: len(names), cap: len(names)}
+	copy(*(*[]byte)(unsafe.Pointer(&h)), names[:])
+	dir := unsafe.String((*byte)(unsafe.Add(text, atDir)), len(f.name))
+	for i, r := range recs {
+		name := unsafe.String((*byte)(unsafe.Add(text, r.start)), r.n)
+		info := (*FileInfo)(unsafe.Add(block, infoAt+uintptr(i)*unsafe.Sizeof(oneInfo)))
+		*info = fileInfo(name, &stats[i])
+		entries[i] = fs.NewDirEntry(name, r.typ, dir, info, entryInfoOfRoot)
+	}
+	return entries, 0
+}
+
+// entryInfoOfRoot is the Info of an entry of a directory that a Root opened:
+// what the system said when the directory was read.
+func entryInfoOfRoot(name, dir string, src any) FileInfo cant {
+	return *src.(*FileInfo)
+}

@@ -282,7 +282,7 @@ func startProcess(path *byte, argv, env []string, dir *byte, files []*File) (pid
 	for i, f := range files {
 		fds[i] = -1
 		if f != nil {
-			if f.state != fileOpen {
+			if !f.isOpen() {
 				return 0, runtime.EINVAL
 			}
 			fds[i] = int32(f.fd)

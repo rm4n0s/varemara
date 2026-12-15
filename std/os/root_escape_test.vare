@@ -1,0 +1,582 @@
+// Written for Varemara. What keeps a program inside its directory is the
+// way through a path of Go's root_openat.go, which is ported line by line; this
+// file attacks it. Every case names the route by which it must fail
+// (Root.OpenFile.PathEscapes and the like), so that a path that left the root
+// would be told from one that failed for another reason. Nothing is read from
+// outside: the directory above the root has a file "secret" with the text
+// "outside", and none of the tests may ever see it.
+
+package os
+
+import (
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"thread"
+	"time"
+)
+
+const outsideText = "outside"
+
+// outsideLayout makes the directory top/ROOT with what the tests need inside it,
+// and top/secret and top/outside/ outside it. It returns the paths of the root
+// and of top.
+func outsideLayout(t *testing.T, layout []string) (root, top string) {
+	root, top = makefs(t, layout)
+	if err := WriteFile(in(top, "secret"), bytesOf(outsideText), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Mkdir(in(top, "outside"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := WriteFile(in(in(top, "outside"), "secret"), bytesOf(outsideText), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	return root, top
+}
+
+// A hostile is a name that must not lead out of the root, and how its failure
+// is told.
+type hostile struct {
+	route  string // the route of the failure, by the tag: "escapes", "failed", "invalid", "notexist"
+	name   string
+	layout []string
+}
+
+// hostiles are the names, each with the layout that it needs in the root. $TOP is
+// the directory above the root.
+var hostiles = []hostile{
+	{"escapes", "..", nil},
+	{"escapes", "../", nil},
+	{"escapes", "../secret", nil},
+	{"escapes", "./../secret", nil},
+	{"escapes", "../ROOT/../secret", nil},
+	{"escapes", "../outside/secret", nil},
+	{"escapes", "a/../../secret", []string{"a/"}},
+	{"escapes", "a/b/../../../secret", []string{"a/b/"}},
+	{"escapes", "a/./b/../../../secret", []string{"a/b/"}},
+	{"escapes", "a/b/c/../../../../secret", []string{"a/b/c/"}},
+	{"escapes", "a/../a/../../secret", []string{"a/"}},
+	{"escapes", "a/../..", []string{"a/"}},
+	{"escapes", "../../../../../../../../../../../../etc/passwd", nil},
+	{"escapes", "/secret", nil},
+	{"escapes", "/", nil},
+	{"escapes", "//", nil},
+	{"escapes", "/etc/passwd", nil},
+	{"escapes", "//etc/passwd", nil},
+	{"escapes", "/proc/self/root/etc/passwd", nil},
+	{"escapes", "$TOP/secret", nil},
+	// Links that leave: relative, absolute, through a directory, in a chain.
+	{"escapes", "up", []string{"up => .."}},
+	{"escapes", "up/secret", []string{"up => .."}},
+	{"escapes", "up/ROOT/../secret", []string{"up => .."}},
+	{"escapes", "up/outside/secret", []string{"up => .."}},
+	{"escapes", "link", []string{"link => ../secret"}},
+	{"escapes", "link", []string{"link => ../outside"}},
+	{"escapes", "link/secret", []string{"link => ../outside"}},
+	{"escapes", "link", []string{"link => $ABS/../secret"}},
+	{"escapes", "link/secret", []string{"link => $ABS/../outside"}},
+	{"escapes", "link", []string{"link => /etc/passwd"}},
+	{"escapes", "link", []string{"link => /"}},
+	{"escapes", "link/etc/passwd", []string{"link => /"}},
+	{"escapes", "d/link", []string{"d/link => ../../secret"}},
+	{"escapes", "d/link/secret", []string{"d/link => ../../outside"}},
+	{"escapes", "a", []string{"a => b", "b => c", "c => ../secret"}},
+	{"escapes", "a/secret", []string{"a => b/b", "b/b => ../../outside"}},
+	{"escapes", "a", []string{"a => b/", "b => ../outside/"}},
+	{"escapes", "d/e/link", []string{"d/e/link => ../../../secret"}},
+	// A link that goes up and then down again inside the root is fine only when
+	// it stays: this one goes one level too far.
+	{"escapes", "d/link", []string{"d/e/", "d/link => ../../ROOT/d/x"}},
+	{"escapes", "link/../../secret", []string{"link => d", "d/"}},
+	// ".." after a link that goes to a directory inside is the directory above that one.
+	{"notexist", "link/../secret", []string{"link => d", "d/"}},
+	// What is not an escape but fails: a name that does not exist, that is too long,
+	// that is empty, that has a zero byte, a loop of links, too many links.
+	{"notexist", "missing", nil},
+	{"notexist", "missing/secret", nil},
+	{"notexist", "a/b/c", []string{"a/"}},
+	{"notexist", "dangling", []string{"dangling => nowhere"}},
+	{"failed", "file/x", []string{"file"}},
+	{"failed", "file/", []string{"file"}},
+	{"failed", "loop", []string{"loop => loop"}},
+	{"failed", "a", []string{"a => b", "b => a"}},
+	{"failed", "a/x", []string{"a => b", "b => a"}},
+	{"failed", "l1", []string{"l1 => l2", "l2 => l3", "l3 => l4", "l4 => l5", "l5 => l6", "l6 => l7", "l7 => l8", "l8 => l9", "l9 => target", "target"}},
+	{"failed", "deep/link", []string{"deep/link => ../deep/link"}},
+	{"invalid", "", nil},
+	{"invalid", "a\x00b", nil},
+	{"invalid", "\x00", nil},
+	{"invalid", "a/\x00/b", []string{"a/"}},
+}
+
+// expand gives the name its $TOP.
+func (h *hostile) expand(top string) string {
+	return strings.ReplaceAll(h.name, "$TOP", top, context.temp)
+}
+
+// openByRoute opens the name and says whether the failure has the route that
+// the case wants. It returns false for a name that was opened: the file is then
+// closed, and the test fails.
+func openedBy(t *testing.T, r *Root, h *hostile, top string) bool {
+	name := h.expand(top)
+	f, err := r.Open(name)
+	if err == nil {
+		got := readAllOf(t, &f)
+		_ = f.Close()
+		t.Errorf("Open(%q) opened a file with %q; the route %s was wanted", name, got, h.route)
+		return true
+	}
+	ok := false
+	switch h.route {
+	case "escapes":
+		ok = err.HasRoute(Root.Open->Root.OpenFile.PathEscapes)
+	case "notexist":
+		ok = err.HasRoute(Root.Open->Root.OpenFile.NotExist)
+	case "failed":
+		ok = err.HasRoute(Root.Open->Root.OpenFile.Failed)
+	case "invalid":
+		ok = err.HasRoute(Root.Open->Root.OpenFile.Invalid)
+	}
+	if !ok {
+		t.Errorf("Open(%q) fails with %s, want the tag %s", name, err.Route(context.temp), h.route)
+	}
+	return false
+}
+
+// TestRootEscapes: no name of the list leads out of the root, and each fails
+// by its route, in every method that takes a name.
+func TestRootEscapes(t *testing.T) {
+	for i := range hostiles {
+		h := &hostiles[i]
+		t.Run(h.route, func(t *testing.T) {
+			root, top := outsideLayout(t, h.layout)
+			defer removeAll(t, top)
+			r, err := OpenRoot(root)
+			if err != nil {
+				t.Fatal(err.Message)
+			}
+			defer func() { _ = r.Close() }()
+			openedBy(t, &r, h, top)
+		})
+	}
+}
+
+// TestRootEscapeEveryMethod runs one name that leaves the root through every method of
+// Root that takes one, and checks the route of each failure and that nothing outside changed.
+func TestRootEscapeEveryMethod(t *testing.T) {
+	root, top := outsideLayout(t, []string{"a/", "up => ..", "abs => $ABS/../secret"})
+	defer removeAll(t, top)
+	r, err := OpenRoot(root)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+	for _, name := range []string{"../secret", "a/../../secret", "up/secret", "abs/x", "/secret", "up/outside/new"} {
+		if _, err := r.Open(name); err == nil || !err.HasRoute(Root.OpenFile.PathEscapes) {
+			t.Errorf("Open(%q): %s", name, msg(err))
+		}
+		if _, err := r.OpenFile(name, O_RDWR|O_CREATE, 0666); err == nil || !err.HasRoute(Root.OpenFile.PathEscapes) {
+			t.Errorf("OpenFile(%q): %s", name, msg(err))
+		}
+		if _, err := r.Create(name); err == nil || !err.HasRoute(Root.Create->Root.OpenFile.PathEscapes) {
+			t.Errorf("Create(%q): %s", name, msg(err))
+		}
+		if _, err := r.OpenRoot(name); err == nil || !err.HasRoute(Root.OpenRoot.PathEscapes) {
+			t.Errorf("OpenRoot(%q): %s", name, msg(err))
+		}
+		if err := r.Chmod(name, 0777); err == nil || !err.HasRoute(Root.Chmod.PathEscapes) {
+			t.Errorf("Chmod(%q): %s", name, msg(err))
+		}
+		if err := r.Chown(name, -1, -1); err == nil || !err.HasRoute(Root.Chown.PathEscapes) {
+			t.Errorf("Chown(%q): %s", name, msg(err))
+		}
+		if err := r.Lchown(name, -1, -1); err == nil || !err.HasRoute(Root.Lchown.PathEscapes) {
+			t.Errorf("Lchown(%q): %s", name, msg(err))
+		}
+		if err := r.Chtimes(name, testTime, testTime); err == nil || !err.HasRoute(Root.Chtimes.PathEscapes) {
+			t.Errorf("Chtimes(%q): %s", name, msg(err))
+		}
+		if err := r.Mkdir(name, 0777); err == nil || !err.HasRoute(Root.Mkdir.PathEscapes) {
+			t.Errorf("Mkdir(%q): %s", name, msg(err))
+		}
+		if err := r.MkdirAll(name, 0777); err == nil || !err.HasRoute(Root.MkdirAll.PathEscapes) {
+			t.Errorf("MkdirAll(%q): %s", name, msg(err))
+		}
+		if err := r.Remove(name); err == nil || !err.HasRoute(Root.Remove.PathEscapes) {
+			t.Errorf("Remove(%q): %s", name, msg(err))
+		}
+		if err := r.RemoveAll(name); err == nil || !err.HasRoute(Root.RemoveAll.PathEscapes) {
+			t.Errorf("RemoveAll(%q): %s", name, msg(err))
+		}
+		if _, err := r.Stat(name); err == nil || !err.HasRoute(Root.Stat.PathEscapes) {
+			t.Errorf("Stat(%q): %s", name, msg(err))
+		}
+		if _, err := r.Lstat(name); err == nil || !err.HasRoute(Root.Lstat.PathEscapes) {
+			t.Errorf("Lstat(%q): %s", name, msg(err))
+		}
+		if _, err := r.Readlink(name, context.temp); err == nil || !err.HasRoute(Root.Readlink.PathEscapes) {
+			t.Errorf("Readlink(%q): %s", name, msg(err))
+		}
+		if err := r.Rename(name, "x"); err == nil || !err.HasRoute(Root.Rename.PathEscapes) {
+			t.Errorf("Rename(%q, x): %s", name, msg(err))
+		}
+		if err := r.Rename("a", name); err == nil || !err.HasRoute(Root.Rename.PathEscapes) {
+			t.Errorf("Rename(a, %q): %s", name, msg(err))
+		}
+		if err := r.Link(name, "x"); err == nil || !err.HasRoute(Root.Link.PathEscapes) {
+			t.Errorf("Link(%q, x): %s", name, msg(err))
+		}
+		if err := r.Link("a", name); err == nil || !err.HasRoute(Root.Link.PathEscapes) {
+			t.Errorf("Link(a, %q): %s", name, msg(err))
+		}
+		if err := r.Symlink("target", name); err == nil || !err.HasRoute(Root.Symlink.PathEscapes) {
+			t.Errorf("Symlink(target, %q): %s", name, msg(err))
+		}
+		if _, err := r.ReadFile(name, context.temp); err == nil || !err.HasRoute(Root.ReadFile->Root.Open->Root.OpenFile.PathEscapes) {
+			t.Errorf("ReadFile(%q): %s", name, msg(err))
+		}
+		if err := r.WriteFile(name, bytesOf("x"), 0666); err == nil || !err.HasRoute(Root.WriteFile->Root.OpenFile.PathEscapes) {
+			t.Errorf("WriteFile(%q): %s", name, msg(err))
+		}
+	}
+	// Nothing outside was touched.
+	if got, err := ReadFile(in(top, "secret"), context.temp); err != nil || view(got) != outsideText {
+		t.Errorf("the file outside has %q, %s", view(got), msg(err))
+	}
+	if entries, err := ReadDir(top, context.temp); err != nil || len(entries) != 3 {
+		t.Errorf("the directory outside has %d entries, %s", len(entries), msg(err))
+	}
+	// And the symbolic link that points at a name outside is still there, as it was.
+	if got, err := Readlink(in(root, "up"), context.temp); err != nil || got != ".." {
+		t.Errorf("the link up says %q, %s", got, msg(err))
+	}
+}
+
+// TestRootLimits: a path that makes the walk start again and again is cut off
+// (Go's maxSteps and maxRestarts), and more than eight links are a loop.
+func TestRootLimits(t *testing.T) {
+	root, top := outsideLayout(t, []string{"a/"})
+	defer removeAll(t, top)
+	r, err := OpenRoot(root)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+
+	// "a/../" many times over: each ".." restarts the walk from the root.
+	long := strings.Repeat("a/../", 300, context.temp)
+	if _, err := r.Open(strings.Concat(context.temp, long, "secret")); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != 36 {
+		t.Errorf("Open of 300 restarts: %s", msg(err))
+	}
+	// A few restarts are fine, and so are many steps without restarts.
+	if err := WriteFile(in(root, "ok"), bytesOf("ok"), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if f, err := r.Open(strings.Concat(context.temp, strings.Repeat("a/../", 8, context.temp), "ok")); err != nil {
+		t.Errorf("Open of 8 restarts: %s", msg(err))
+	} else {
+		_ = f.Close()
+	}
+	// A name that is too long for the system.
+	name := strings.Repeat("n", 300, context.temp)
+	if _, err := r.Open(name); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != 36 {
+		t.Errorf("Open of a name of 300 bytes: %s", msg(err))
+	}
+	// A path of 10000 elements that all stay inside.
+	deep := strings.Concat(context.temp, strings.Repeat("./", 10000, context.temp), "ok")
+	if f, err := r.Open(deep); err != nil {
+		t.Errorf("Open of 10000 dots: %s", msg(err))
+	} else {
+		_ = f.Close()
+	}
+	// Nine links in a row are one too many; eight are not.
+	for i := 1; i <= 9; i++ {
+		target := strings.Concat(context.temp, "l", itoa(i+1))
+		if i == 9 {
+			target = "ok"
+		}
+		if err := r.Symlink(target, strings.Concat(context.temp, "l", itoa(i))); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	if _, err := r.Open("l1"); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Failed) || errnoOf(err) != 40 {
+		t.Errorf("Open of a chain of 9 links: %s", msg(err))
+	}
+	if f, err := r.Open("l2"); err != nil {
+		t.Errorf("Open of a chain of 8 links: %s", msg(err))
+	} else {
+		_ = f.Close()
+	}
+}
+
+func itoa(i int) string {
+	return strings.FromBytes([]byte{byte('0' + i)}, context.temp)
+}
+
+// TestRootGoneDirectory: a Root whose directory was renamed works where the
+// directory is now, and one whose directory was removed finds nothing in it.
+func TestRootGoneDirectory(t *testing.T) {
+	root, top := outsideLayout(t, []string{"f", "sub/g"})
+	defer removeAll(t, top)
+	r, err := OpenRoot(root)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+	moved := in(top, "moved")
+	if err := Rename(root, moved); err != nil {
+		t.Fatal(err.Message)
+	}
+	if f, err := r.Open("sub/g"); err != nil {
+		t.Errorf("Open after the directory was renamed: %s", msg(err))
+	} else {
+		_ = f.Close()
+	}
+	// The name that the directory had does not lead anywhere, and ".." is the
+	// directory above the root, which is still not reachable.
+	if _, err := r.Open("../secret"); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.PathEscapes) {
+		t.Errorf("Open of ../secret after the rename: %s", msg(err))
+	}
+	if _, err := r.Open("sub/../../secret"); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.PathEscapes) {
+		t.Errorf("Open of sub/../../secret after the rename: %s", msg(err))
+	}
+	// Move it to a place where ".." of the real directory is another one.
+	elsewhere := in(top, "outside")
+	if err := Rename(moved, in(elsewhere, "inner")); err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := r.Open("../secret"); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.PathEscapes) {
+		t.Errorf("Open of ../secret after the second rename: %s", msg(err))
+	}
+	if f, err := r.Open("f"); err != nil {
+		t.Errorf("Open of f after the second rename: %s", msg(err))
+	} else {
+		_ = f.Close()
+	}
+	// Removed: the descriptor still holds the directory, which has no entries.
+	if err := RemoveAll(in(elsewhere, "inner")); err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := r.Open("f"); err == nil || !err.HasRoute(Root.Open->Root.OpenFile.NotExist) {
+		t.Errorf("Open in a directory that was removed: %s", msg(err))
+	}
+	if _, err := r.Create("new"); err == nil || !err.HasRoute(Root.Create->Root.OpenFile.NotExist) {
+		t.Errorf("Create in a directory that was removed: %s", msg(err))
+	}
+	if err := r.Mkdir("new", 0777); err == nil || !err.HasRoute(Root.Mkdir.NotExist) {
+		t.Errorf("Mkdir in a directory that was removed: %s", msg(err))
+	}
+	if _, err := r.Stat("."); err != nil {
+		t.Errorf("Stat of the directory that was removed: %s", msg(err))
+	}
+	// Nothing came out of it.
+	if _, err := Lstat(in(top, "new")); err == nil {
+		t.Errorf("a file was made outside")
+	}
+}
+
+// openFds counts the descriptors that the process has open, -1 when /proc is
+// not there.
+func openFds() int {
+	entries, err := ReadDir("/proc/self/fd", context.temp)
+	if err != nil {
+		return -1
+	}
+	return len(entries)
+}
+
+// TestRootDescriptors: every method of a Root gives back the descriptors that it
+// opened on the way, when it succeeds and when it fails, and Close ends the
+// one of the Root.
+func TestRootDescriptors(t *testing.T) {
+	root, top := outsideLayout(t, []string{"a/b/c/", "a/b/c/f", "link => a/b", "up => ..", "loop => loop"})
+	defer removeAll(t, top)
+	before := openFds()
+	if before < 0 {
+		t.Log("no /proc to count the descriptors: the test is skipped")
+		return
+	}
+	for round := 0; round < 3; round++ {
+		r, err := OpenRoot(root)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		for _, name := range []string{"a/b/c/f", "link/c/f", "a/../a/b/../b/c/f", "../secret", "up/secret", "loop", "missing/x", "a/b/c/f/x", "a/b/c/f/", "link/", "."} {
+			if f, err := r.Open(name); err == nil {
+				_ = f.Close()
+			}
+			_, _ = r.Stat(name)
+			_, _ = r.Lstat(name)
+			_ = r.Chmod(name, 0700)
+			_ = r.Mkdir(name, 0777)
+			_ = r.Remove(name)
+			_ = r.Rename(name, "renamed")
+			_ = r.Link(name, "linked")
+			_, _ = r.Readlink(name, context.temp)
+			if rr, err := r.OpenRoot(name); err == nil {
+				_ = rr.Close()
+			}
+		}
+		if err := r.MkdirAll("m/n/o/p", 0777); err != nil {
+			t.Fatal(err.Message)
+		}
+		if err := r.RemoveAll("m"); err != nil {
+			t.Fatal(err.Message)
+		}
+		_ = r.RemoveAll("a")
+		if err := r.Close(); err != nil {
+			t.Fatal(err.Message)
+		}
+		if got := openFds(); got != before {
+			t.Fatalf("round %d: %d descriptors open, there were %d before", round, got, before)
+		}
+		// The layout is made again for the next round.
+		if err := MkdirAll(in(root, "a/b/c"), 0777); err != nil {
+			t.Fatal(err.Message)
+		}
+		if err := WriteFile(in(root, "a/b/c/f"), nil, 0666); err != nil {
+			t.Fatal(err.Message)
+		}
+		_ = Remove(in(root, "link"))
+		if err := Symlink("a/b", in(root, "link")); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+}
+
+// A job of the race below.
+type rootRace struct {
+	r     *Root
+	stop  atomic.Bool
+	wrong atomic.Int64
+	seen  atomic.Int64
+	first atomic.Bool
+	last  atomic.Int64 // 0 while it runs, 1 when it met Closed, 2 for another failure
+}
+
+var testTime = time.Unix(1000000000, 0)
+
+// TestRootSwapDirectory: one thread opens "d/f" again and again while another
+// replaces the directory d now with a real directory, now with a symbolic link
+// that goes outside, by a rename. The first never reads what is outside. (Go's
+// TestRootRaceRenameDir has the same idea with a rename of the directory that
+// stands in the path; this one swaps what the name of the directory is.)
+func TestRootSwapDirectory(t *testing.T) {
+	root, top := outsideLayout(t, []string{"real/f", "d/f"})
+	defer removeAll(t, top)
+	// "f" of real and of d say "inside"; the link leads to outside/, whose
+	// secret says "outside".
+	if err := WriteFile(in(root, "real/f"), bytesOf("inside"), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := WriteFile(in(top, "outside/f"), bytesOf(outsideText), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Symlink("../outside", in(root, "hostile")); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Rename(in(root, "d"), in(root, "plain")); err != nil {
+		t.Fatal(err.Message)
+	}
+	r, err := OpenRoot(root)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+	race := &rootRace{r: &r}
+	reader, err := thread.Start(func() cant {
+		for !race.stop.Load() {
+			f, err := race.r.Open("d/f")
+			if err != nil {
+				continue
+			}
+			var b [16]byte
+			n, _ := f.Read(b[:])
+			_ = f.Close()
+			if n > 0 && b[0] == 'o' { // "outside" and not "inside"
+				race.wrong.Add(1)
+			}
+			race.seen.Add(1)
+		}
+	})
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	planted := in(root, "d")
+	plain := in(root, "plain")
+	hostile := in(root, "hostile")
+	holder := in(root, "holder")
+	for i := 0; i < 2000; i++ {
+		// d is the directory: replace it with the link and back, by renames.
+		if err := Rename(planted, holder); err != nil {
+			break
+		}
+		if err := Rename(hostile, planted); err != nil {
+			break
+		}
+		if err := Rename(planted, hostile); err != nil {
+			break
+		}
+		if err := Rename(holder, planted); err != nil {
+			break
+		}
+	}
+	race.stop.Store(true)
+	if err := reader.Join(); err != nil {
+		t.Errorf("the reader: %s", err.Message)
+	}
+	if race.wrong.Load() != 0 {
+		t.Errorf("%d reads came from outside the root", race.wrong.Load())
+	}
+	_ = plain
+	t.Logf("%d files were read while the directory was swapped", race.seen.Load())
+}
+
+// TestRootConcurrentClose is Go's test: a thread opens files again and
+// again while the Root is closed; the open that comes after the Close fails with
+// Closed, and the descriptors are all given back.
+func TestRootConcurrentClose(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	before := openFds()
+	r, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	race := &rootRace{r: &r}
+	worker, err := thread.Start(func() cant {
+		for race.last.Load() == 0 {
+			f, err := race.r.OpenFile("file", O_RDWR|O_CREATE, 0666)
+			if err != nil {
+				if err.HasRoute(Root.OpenFile.Closed) {
+					race.last.Store(1)
+				} else {
+					race.last.Store(2)
+				}
+				return
+			}
+			race.first.Store(true)
+			_ = f.Close()
+		}
+	})
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	for !race.first.Load() {
+		runtime.Yield()
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := worker.Join(); err != nil {
+		t.Errorf("worker: %s", err.Message)
+	}
+	if race.last.Load() != 1 {
+		t.Errorf("the worker ended with %d, want Closed (1)", race.last.Load())
+	}
+	if before >= 0 && openFds() != before {
+		t.Errorf("%d descriptors open, there were %d before", openFds(), before)
+	}
+}

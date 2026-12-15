@@ -17,6 +17,9 @@ import (
 	"unsafe"
 )
 
+// readDirOfRoot is File.ReadDir for a File that a Root opened: root_dir.vare.
+var readDirOfRoot func(f *File, n int, a mem.Allocator) ([]DirEntry, int)
+
 // entryInfo is what an entry of [File.ReadDir] returns for Info: what the
 // system says of the file now, with the name of the entry. It joins the two
 // names in memory of context.allocator, which it frees.
@@ -77,6 +80,19 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 		fail Invalid("invalid argument", op: "readdirent")
 	case fileClosed:
 		fail Closed("file already closed", op: "readdirent", path: f.name)
+	case fileInRoot:
+		// A directory that a Root opened is read by the code of the Root, which
+		// a program without a Root does not carry (readDirOfRoot is set when the
+		// first Root opens a file).
+		list, e := readDirOfRoot(f, n, a)
+		if e != 0 {
+			fail Failed("system error", op: "readdirent", path: f.name, errno: e, text: errnoText(e))
+		}
+		if len(list) == 0 && n > 0 {
+			fail EOF("EOF")
+		}
+		grow Listed(name: f.name, entries: len(list))
+		return list
 	}
 	var buf [8192]byte
 	recs := make([dynamic]dirRec, 0, 0, a)

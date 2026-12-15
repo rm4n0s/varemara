@@ -1,0 +1,243 @@
+// Written for Varemara: the eleven calls of the layer that take a directory
+// (SPEC §26.11), each called as the layer says it, with the descriptor of an open
+// directory. The layer that a test runs on is the one of the build: the
+// C library for the builds through C and for -layer libc, the system calls for
+// the native backend, so that the two are each tested by the variants of the
+// tests (internal/e2e).
+
+package os
+
+import (
+	"runtime"
+	"testing"
+)
+
+// cs makes the C string of a name in temporary memory.
+func cs(name string) *byte {
+	b := make([]byte, len(name)+1, context.temp)
+	copy(b, bytesOf(name))
+	return &b[0]
+}
+
+// dirFd opens the directory at path for the layer.
+func dirFd(t *testing.T, path string) int {
+	fd, e := runtime.Openat(runtime.AtCwd, cs(path), runtime.O_RDONLY|runtime.O_DIRECTORY|runtime.O_CLOEXEC, 0)
+	if e != 0 {
+		t.Fatalf("Openat(AtCwd, %q): errno %d", path, e)
+	}
+	return fd
+}
+
+func TestLayerAt(t *testing.T) {
+	top := tempDir(t)
+	defer removeAll(t, top)
+	d := dirFd(t, top)
+	defer func() { _ = runtime.FileClose(d) }()
+
+	// Mkdirat, Openat of a directory below it, Openat with O_CREAT and a write.
+	if e := runtime.Mkdirat(d, cs("sub"), 0755); e != 0 {
+		t.Fatalf("Mkdirat: %d", e)
+	}
+	if e := runtime.Mkdirat(d, cs("sub"), 0755); e != runtime.EEXIST {
+		t.Errorf("Mkdirat of what exists: %d, want EEXIST", e)
+	}
+	sub, e := runtime.Openat(d, cs("sub"), runtime.O_RDONLY|runtime.O_DIRECTORY, 0)
+	if e != 0 {
+		t.Fatalf("Openat of sub: %d", e)
+	}
+	defer func() { _ = runtime.FileClose(sub) }()
+	f, e := runtime.Openat(sub, cs("file"), runtime.O_WRONLY|runtime.O_CREAT|runtime.O_EXCL, 0640)
+	if e != 0 {
+		t.Fatalf("Openat with O_CREAT: %d", e)
+	}
+	if n, e := runtime.FileWrite(f, bytesOf("hello")); n != 5 || e != 0 {
+		t.Fatalf("FileWrite: %d, %d", n, e)
+	}
+	_ = runtime.FileClose(f)
+	if _, e := runtime.Openat(sub, cs("file"), runtime.O_WRONLY|runtime.O_CREAT|runtime.O_EXCL, 0640); e != runtime.EEXIST {
+		t.Errorf("Openat with O_EXCL of what exists: %d, want EEXIST", e)
+	}
+	// A path that starts with a slash does not depend on the directory.
+	if _, e := runtime.Openat(sub, cs(in(top, "sub/file")), runtime.O_RDONLY, 0); e != 0 {
+		t.Errorf("Openat of an absolute path: %d", e)
+	}
+	// O_NOFOLLOW and O_DIRECTORY, which Root is made of.
+	if e := runtime.Symlinkat(cs("file"), sub, cs("link")); e != 0 {
+		t.Fatalf("Symlinkat: %d", e)
+	}
+	if _, e := runtime.Openat(sub, cs("link"), runtime.O_RDONLY|runtime.O_NOFOLLOW, 0); e != runtime.ELOOP {
+		t.Errorf("Openat with O_NOFOLLOW of a link: %d, want ELOOP", e)
+	}
+	if fd, e := runtime.Openat(sub, cs("link"), runtime.O_PATH|runtime.O_NOFOLLOW, 0); e != 0 {
+		t.Errorf("Openat with O_PATH|O_NOFOLLOW of a link: %d", e)
+	} else {
+		_ = runtime.FileClose(fd)
+	}
+	if _, e := runtime.Openat(sub, cs("file"), runtime.O_RDONLY|runtime.O_DIRECTORY, 0); e != runtime.ENOTDIR {
+		t.Errorf("Openat with O_DIRECTORY of a file: %d, want ENOTDIR", e)
+	}
+	// Readlinkat.
+	var buf [64]byte
+	if n, e := runtime.Readlinkat(sub, cs("link"), &buf[0], len(buf)); e != 0 || view(buf[:n]) != "file" {
+		t.Errorf("Readlinkat: %d, %d", n, e)
+	}
+	if _, e := runtime.Readlinkat(sub, cs("file"), &buf[0], len(buf)); e != runtime.EINVAL {
+		t.Errorf("Readlinkat of a file: %d, want EINVAL", e)
+	}
+	// Fstatat, following and not following.
+	var st runtime.FileStat
+	if e := runtime.Fstatat(sub, cs("link"), true, &st); e != 0 || st.Mode&runtime.S_IFMT != runtime.S_IFREG || st.Size != 5 {
+		t.Errorf("Fstatat of a link, followed: %d, mode %o, size %d", e, st.Mode, st.Size)
+	}
+	if e := runtime.Fstatat(sub, cs("link"), false, &st); e != 0 || st.Mode&runtime.S_IFMT != runtime.S_IFLNK {
+		t.Errorf("Fstatat of a link, not followed: %d, mode %o", e, st.Mode)
+	}
+	if e := runtime.Fstatat(sub, cs("missing"), true, &st); e != runtime.ENOENT {
+		t.Errorf("Fstatat of nothing: %d, want ENOENT", e)
+	}
+	if e := runtime.Fstatat(d, cs("sub"), true, &st); e != 0 || st.Mode&runtime.S_IFMT != runtime.S_IFDIR {
+		t.Errorf("Fstatat of a directory: %d, mode %o", e, st.Mode)
+	}
+	// Linkat: a hard link to the link itself, not to the file.
+	if e := runtime.Linkat(sub, cs("link"), sub, cs("link2")); e != 0 {
+		t.Fatalf("Linkat of a link: %d", e)
+	}
+	if e := runtime.Fstatat(sub, cs("link2"), false, &st); e != 0 || st.Mode&runtime.S_IFMT != runtime.S_IFLNK {
+		t.Errorf("Linkat of a link made %o, want the link itself", st.Mode)
+	}
+	if e := runtime.Linkat(sub, cs("file"), d, cs("hard")); e != 0 {
+		t.Fatalf("Linkat across directories: %d", e)
+	}
+	if e := runtime.Fstatat(d, cs("hard"), false, &st); e != 0 || st.Nlink != 2 {
+		t.Errorf("Linkat: %d links (%d)", st.Nlink, e)
+	}
+	// Renameat across directories.
+	if e := runtime.Renameat(d, cs("hard"), sub, cs("renamed")); e != 0 {
+		t.Fatalf("Renameat: %d", e)
+	}
+	if e := runtime.Fstatat(d, cs("hard"), false, &st); e != runtime.ENOENT {
+		t.Errorf("after Renameat the old name: %d, want ENOENT", e)
+	}
+	// Fchmodat, followed and not.
+	if e := runtime.Fchmodat(sub, cs("file"), 0600, true); e != 0 {
+		t.Errorf("Fchmodat: %d", e)
+	}
+	_ = runtime.Fstatat(sub, cs("file"), true, &st)
+	if st.Mode&0777 != 0600 {
+		t.Errorf("Fchmodat: mode %o, want 600", st.Mode&0777)
+	}
+	if e := runtime.Fchmodat(sub, cs("file"), 0640, false); e != 0 {
+		t.Errorf("Fchmodat without following of a file: %d", e)
+	}
+	_ = runtime.Fstatat(sub, cs("file"), true, &st)
+	if st.Mode&0777 != 0640 {
+		t.Errorf("Fchmodat without following: mode %o, want 640", st.Mode&0777)
+	}
+	if e := runtime.Fchmodat(sub, cs("link"), 0600, false); e != runtime.EOPNOTSUPP {
+		t.Errorf("Fchmodat without following of a link: %d, want EOPNOTSUPP", e)
+	}
+	_ = runtime.Fstatat(sub, cs("file"), true, &st)
+	if st.Mode&0777 != 0640 {
+		t.Errorf("Fchmodat of the link changed the file: mode %o", st.Mode&0777)
+	}
+	// Fchownat: -1 leaves them, on the file and on the link.
+	if e := runtime.Fchownat(sub, cs("file"), -1, -1, true); e != 0 {
+		t.Errorf("Fchownat: %d", e)
+	}
+	if e := runtime.Fchownat(sub, cs("link"), -1, -1, false); e != 0 {
+		t.Errorf("Fchownat of a link: %d", e)
+	}
+	// Utimensat: the times of the file, and those of the link.
+	times := [4]int64{1000000000, 5, 1000000100, 7}
+	if e := runtime.Utimensat(sub, cs("file"), &times, true); e != 0 {
+		t.Errorf("Utimensat: %d", e)
+	}
+	_ = runtime.Fstatat(sub, cs("file"), true, &st)
+	if st.MtimeSec != 1000000100 || st.MtimeNsec != 7 || st.AtimeSec != 1000000000 {
+		t.Errorf("Utimensat: mtime %d.%d, atime %d", st.MtimeSec, st.MtimeNsec, st.AtimeSec)
+	}
+	times = [4]int64{1100000000, 0, 1100000000, 0}
+	if e := runtime.Utimensat(sub, cs("link"), &times, false); e != 0 {
+		t.Errorf("Utimensat of a link: %d", e)
+	}
+	_ = runtime.Fstatat(sub, cs("link"), false, &st)
+	if st.MtimeSec != 1100000000 {
+		t.Errorf("Utimensat of the link: mtime %d", st.MtimeSec)
+	}
+	_ = runtime.Fstatat(sub, cs("file"), true, &st)
+	if st.MtimeSec != 1000000100 {
+		t.Errorf("Utimensat of the link changed the file: mtime %d", st.MtimeSec)
+	}
+	// Unlinkat: a file, a directory that has to be asked for with dir, and an
+	// error for each wrong way.
+	if e := runtime.Unlinkat(sub, cs("link"), false); e != 0 {
+		t.Errorf("Unlinkat of a link: %d", e)
+	}
+	if e := runtime.Unlinkat(d, cs("sub"), false); e != runtime.EISDIR {
+		t.Errorf("Unlinkat of a directory without dir: %d, want EISDIR", e)
+	}
+	if e := runtime.Unlinkat(d, cs("sub"), true); e != runtime.ENOTEMPTY {
+		t.Errorf("Unlinkat of a directory that is not empty: %d, want ENOTEMPTY", e)
+	}
+	if e := runtime.Unlinkat(sub, cs("file"), true); e != runtime.ENOTDIR {
+		t.Errorf("Unlinkat of a file with dir: %d, want ENOTDIR", e)
+	}
+	for _, name := range []string{"file", "link2", "renamed"} {
+		if e := runtime.Unlinkat(sub, cs(name), false); e != 0 {
+			t.Errorf("Unlinkat of %s: %d", name, e)
+		}
+	}
+	if e := runtime.Unlinkat(d, cs("sub"), true); e != 0 {
+		t.Errorf("Unlinkat of an empty directory: %d", e)
+	}
+	// The directory that the descriptor holds can be removed and used: its
+	// names are gone, and the call says so.
+	if e := runtime.Mkdirat(sub, cs("x"), 0755); e != runtime.ENOENT {
+		t.Errorf("Mkdirat in a directory that was removed: %d, want ENOENT", e)
+	}
+}
+
+// TestLayerAtCwd: AtCwd stands for the current directory of the process.
+func TestLayerAtCwd(t *testing.T) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chdir(old) }()
+	top := tempDir(t)
+	defer removeAll(t, top)
+	if err := Chdir(top); err != nil {
+		t.Fatal(err.Message)
+	}
+	if e := runtime.Mkdirat(runtime.AtCwd, cs("here"), 0755); e != 0 {
+		t.Fatalf("Mkdirat(AtCwd): %d", e)
+	}
+	if _, err := Stat(in(top, "here")); err != nil {
+		t.Errorf("the directory made with AtCwd: %s", msg(err))
+	}
+	var st runtime.FileStat
+	if e := runtime.Fstatat(runtime.AtCwd, cs("here"), true, &st); e != 0 {
+		t.Errorf("Fstatat(AtCwd): %d", e)
+	}
+	if e := runtime.Unlinkat(runtime.AtCwd, cs("here"), true); e != 0 {
+		t.Errorf("Unlinkat(AtCwd): %d", e)
+	}
+	// A descriptor that is no directory.
+	f, e := runtime.Openat(runtime.AtCwd, cs("file"), runtime.O_WRONLY|runtime.O_CREAT, 0644)
+	if e != 0 {
+		t.Fatalf("Openat: %d", e)
+	}
+	defer func() { _ = runtime.FileClose(f) }()
+	if _, e := runtime.Openat(f, cs("x"), runtime.O_RDONLY, 0); e != runtime.ENOTDIR {
+		t.Errorf("Openat below a file: %d, want ENOTDIR", e)
+	}
+	if e := runtime.Mkdirat(-1, cs("x"), 0755); e != runtime.EBADF {
+		t.Errorf("Mkdirat of a descriptor that is none: %d, want EBADF", e)
+	}
+	if e := runtime.Renameat(f, cs("a"), f, cs("b")); e != runtime.ENOTDIR {
+		t.Errorf("Renameat below a file: %d, want ENOTDIR", e)
+	}
+	if e := runtime.Linkat(f, cs("a"), f, cs("b")); e != runtime.ENOTDIR {
+		t.Errorf("Linkat below a file: %d, want ENOTDIR", e)
+	}
+}

@@ -520,6 +520,33 @@ func cfchmod(fd int32, mode uint32) int32
 //vare:extern getpid
 func cgetpid() int32
 
+//vare:extern openat
+func copenat(dir int32, path *byte, flags int32, mode uint32) int32
+
+//vare:extern mkdirat
+func cmkdirat(dir int32, path *byte, mode uint32) int32
+
+//vare:extern unlinkat
+func cunlinkat(dir int32, path *byte, flags int32) int32
+
+//vare:extern renameat
+func crenameat(olddir int32, from *byte, newdir int32, to *byte) int32
+
+//vare:extern readlinkat
+func creadlinkat(dir int32, path, buf *byte, n uintptr) int
+
+//vare:extern symlinkat
+func csymlinkat(target *byte, dir int32, link *byte) int32
+
+//vare:extern linkat
+func clinkat(olddir int32, from *byte, newdir int32, to *byte, flags int32) int32
+
+//vare:extern fchmodat
+func cfchmodat(dir int32, path *byte, mode uint32, flags int32) int32
+
+//vare:extern fchownat
+func cfchownat(dir int32, path *byte, uid, gid uint32, flags int32) int32
+
 // errno returns the error number of the system call that just failed on
 // this thread.
 func errno() int {
@@ -810,4 +837,126 @@ func osWaitFor(addr *uint32, expect uint32, ns int64) {
 		_ = pthreadCondTimedwait(unsafe.Add(e, waitCond), e, &abs)
 	}
 	osMutexUnlock(e)
+}
+
+// The calls below a directory (SPEC §26.11): each is the function of the C
+// library of the same name, with the descriptor of the directory first.
+
+// osOpenat opens the file at path, relative to the directory dirfd.
+func osOpenat(dirfd int32, path *byte, flags int32, perm uint32) (fd int32, err int) {
+	fd = copenat(dirfd, path, flags, perm)
+	if fd < 0 {
+		return -1, errno()
+	}
+	return fd, 0
+}
+
+// osMkdirat makes a directory.
+func osMkdirat(dirfd int32, path *byte, perm uint32) int {
+	if cmkdirat(dirfd, path, perm) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osUnlinkat removes a file, or a directory that is empty when dir is set.
+func osUnlinkat(dirfd int32, path *byte, dir bool) int {
+	var flags int32
+	if dir {
+		flags = atRemoveDir
+	}
+	if cunlinkat(dirfd, path, flags) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osRenameat gives the file at from the name to.
+func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
+	if crenameat(olddirfd, from, newdirfd, to) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osFstatat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	var x statx
+	if cstatx(dirfd, path, flags, statxBasicStats, &x) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osReadlinkat writes what the symbolic link at path says into the n bytes at
+// buf and returns how many bytes it wrote.
+func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) {
+	done := creadlinkat(dirfd, path, buf, uintptr(n))
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
+}
+
+// osSymlinkat makes a symbolic link at the path link that says target.
+func osSymlinkat(target *byte, dirfd int32, link *byte) int {
+	if csymlinkat(target, dirfd, link) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osLinkat gives the file at from a second name, a hard link; a symbolic link
+// is not followed.
+func osLinkat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
+	if clinkat(olddirfd, from, newdirfd, to, 0) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osFchmodat gives the file at path the permissions given. With follow false
+// the C library does what Linux has no call for (fchmodat2 or /proc/self/fd),
+// and a symbolic link that is the last element is EOPNOTSUPP.
+func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	if cfchmodat(dirfd, path, mode, flags) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osFchownat gives the file at path an owner and a group; -1 leaves one as it
+// is.
+func osFchownat(dirfd int32, path *byte, uid, gid int32, follow bool) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	if cfchownat(dirfd, path, uint32(uid), uint32(gid), flags) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osUtimensat sets the time of the last access and the one of the last change
+// of the file at path.
+func osUtimensat(dirfd int32, path *byte, times *[4]int64, follow bool) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	if cutimensat(dirfd, path, times, flags) < 0 {
+		return errno()
+	}
+	return 0
 }

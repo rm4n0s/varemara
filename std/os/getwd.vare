@@ -23,9 +23,13 @@ import (
 // current directory, it is returned.
 //
 // Getwd fails with NotExist when the current directory was removed, and
-// with Failed when its path is longer than the system gives out at once
-// (ENAMETOOLONG): Go then walks up from the directory, which this port
-// does not. A failure has the metadata "op" ("getwd"), "errno" and "text".
+// with Failed when it cannot find the path: the system refuses a path that is
+// too long (ENAMETOOLONG), and Go then walks up from the directory through
+// "..", finding in each parent the name of the directory below, as this port
+// does; the walk gives up (ENAMETOOLONG too) when its path to the parent
+// reaches 1024 bytes, which is 340 levels. A failure has the metadata "op"
+// ("getwd"), "errno" and "text". Go keeps the answer of the walk to try
+// first the next time; this port does not.
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(dir, a).
@@ -34,7 +38,8 @@ func Getwd(a mem.Allocator = context.allocator) (dir string) cant NotExist, Fail
 	// if $PWD is set and matches ".", use it.
 	var dot, d runtime.FileStat
 	var buf pathBuf
-	if runtime.FileStatAt(unsafe.StringData(".\x00"), true, &dot) == 0 {
+	haveDot := runtime.FileStatAt(unsafe.StringData(".\x00"), true, &dot) == 0
+	if haveDot {
 		dir = Getenv("PWD")
 		if len(dir) > 0 && dir[0] == '/' {
 			if p, e := cpath(dir, &buf); e == 0 && runtime.FileStatAt(p, true, &d) == 0 && d.Dev == dot.Dev && d.Ino == dot.Ino {
@@ -51,15 +56,115 @@ func Getwd(a mem.Allocator = context.allocator) (dir string) cant NotExist, Fail
 			break
 		}
 	}
-	if e != 0 {
-		if e == runtime.ERANGE {
-			// A path that does not fit the longest path of the system.
-			e = runtime.ENAMETOOLONG
+	// Linux returns ENAMETOOLONG if the result is too long; the layer says
+	// ERANGE for a path that does not fit its buffer.
+	if e != runtime.ERANGE && e != runtime.ENAMETOOLONG && e != runtime.EINVAL {
+		if e != 0 {
+			if e == runtime.ENOENT {
+				fail NotExist("no such file or directory", op: "getwd", errno: e, text: errnoText(e))
+			}
+			fail Failed("system error", op: "getwd", errno: e, text: errnoText(e))
 		}
-		if e == runtime.ENOENT {
-			fail NotExist("no such file or directory", op: "getwd", errno: e, text: errnoText(e))
+		return strings.Clone(unsafe.String(&buf[0], n), a)
+	}
+
+	// We're trying to find our way back to ".".
+	if !haveDot {
+		e = runtime.FileStatAt(unsafe.StringData(".\x00"), true, &dot)
+		if e != 0 {
+			fail Failed("system error", op: "getwd", errno: e, text: errnoText(e))
 		}
+	}
+	// Root is a special case because it has no parent
+	// and ends in a slash.
+	var root runtime.FileStat
+	if e = runtime.FileStatAt(unsafe.StringData("/\x00"), true, &root); e != 0 {
+		// Can't stat root - no hope.
 		fail Failed("system error", op: "getwd", errno: e, text: errnoText(e))
 	}
-	return strings.Clone(unsafe.String(&buf[0], n), a)
+	if root.Dev == dot.Dev && root.Ino == dot.Ino {
+		return strings.Clone("/", a)
+	}
+
+	// General algorithm: find name in parent
+	// and then find name of parent. Each iteration
+	// adds /name to the beginning of dir.
+	names := make([dynamic]byte, 0, 0, a)
+	defer free(names)
+	var parent [1024]byte
+	plen := 2 // the path of the parent: ".." at first
+	parent[0], parent[1] = '.', '.'
+	for {
+		if plen >= 1024-1 { // Sanity check
+			fail Failed("system error", op: "getwd", errno: runtime.ENAMETOOLONG, text: errnoText(runtime.ENAMETOOLONG))
+		}
+		parent[plen] = 0
+		fd, e := runtime.Openat(runtime.AtCwd, &parent[0], runtime.O_RDONLY|runtime.O_DIRECTORY|runtime.O_CLOEXEC, 0)
+		for e == runtime.EINTR {
+			fd, e = runtime.Openat(runtime.AtCwd, &parent[0], runtime.O_RDONLY|runtime.O_DIRECTORY|runtime.O_CLOEXEC, 0)
+		}
+		if e != 0 {
+			fail Failed("system error", op: "getwd", errno: e, text: errnoText(e))
+		}
+
+		var name []byte
+		found := false
+		var entries [8192]byte
+		for !found {
+			m, e := runtime.DirRead(fd, entries[:])
+			if e == runtime.EINTR {
+				continue
+			}
+			if e != 0 || m == 0 {
+				// An error, or the end of the directory without the name:
+				// we are here because Getcwd failed with ENAMETOOLONG, so
+				// return the most sensible error.
+				_ = runtime.FileClose(fd)
+				fail Failed("system error", op: "getwd", errno: runtime.ENAMETOOLONG, text: errnoText(runtime.ENAMETOOLONG))
+			}
+			for at := 0; at < m; {
+				de, next := runtime.DirentAt(entries[:m], at)
+				at = next
+				if de.Name == "." || de.Name == ".." {
+					continue
+				}
+				var cname pathBuf
+				p, ce := cpath(de.Name, &cname)
+				var st runtime.FileStat
+				if ce == 0 && runtime.Fstatat(fd, p, false, &st) == 0 && st.Dev == dot.Dev && st.Ino == dot.Ino {
+					name = make([]byte, len(de.Name), context.temp)
+					copy(name, bytesOf(de.Name))
+					found = true
+					break
+				}
+			}
+		}
+
+		// dir = "/" + name + dir
+		front := make([dynamic]byte, 0, 1+len(name)+len(names), a)
+		front = append(front, '/')
+		front = append(front, name...)
+		front = append(front, names[:]...)
+		free(names)
+		names = front
+
+		var pd runtime.FileStat
+		pe := runtime.FileStatOf(fd, &pd)
+		_ = runtime.FileClose(fd)
+		if pe != 0 {
+			fail Failed("system error", op: "getwd", errno: pe, text: errnoText(pe))
+		}
+		if pd.Dev == root.Dev && pd.Ino == root.Ino {
+			break
+		}
+		// Set up for next round.
+		dot = pd
+		if plen+3 >= len(parent) { // Sanity check
+			fail Failed("system error", op: "getwd", errno: runtime.ENAMETOOLONG, text: errnoText(runtime.ENAMETOOLONG))
+		}
+		parent[plen], parent[plen+1], parent[plen+2] = '/', '.', '.'
+		plen += 3
+	}
+
+	return strings.FromBytes(names[:], a)
 }

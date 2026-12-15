@@ -45,7 +45,16 @@ const (
 	sysClockGettime = 228
 	sysExitGroup    = 231
 	sysOpenat       = 257
+	sysMkdirat      = 258
+	sysFchownat     = 260
+	sysUnlinkat     = 263
+	sysRenameat     = 264
+	sysLinkat       = 265
+	sysSymlinkat    = 266
+	sysReadlinkat   = 267
+	sysFchmodat     = 268
 	sysStatx        = 332
+	sysFchmodat2    = 452
 )
 
 // syscall makes a system call and returns its result and its error number,
@@ -516,6 +525,151 @@ func osChmod(path *byte, mode uint32) int {
 // osFchmod is osChmod for the open file fd.
 func osFchmod(fd int32, mode uint32) int {
 	return errnoOf(rawSyscall(sysFchmod, uintptr(fd), uintptr(mode), 0, 0, 0, 0))
+}
+
+// The calls below a directory (SPEC §26.11): each is the system call of the
+// same name, with the descriptor of the directory as its first argument.
+
+func fdarg(fd int32) uintptr { return uintptr(int(fd)) }
+
+// osOpenat opens the file at path, relative to the directory dirfd.
+func osOpenat(dirfd int32, path *byte, flags int32, perm uint32) (fd int32, err int) {
+	r, e := syscall(sysOpenat, fdarg(dirfd), address(path), uintptr(flags|oLargefile), uintptr(perm), 0, 0)
+	if e != 0 {
+		return -1, e
+	}
+	return int32(r), 0
+}
+
+// osMkdirat makes a directory.
+func osMkdirat(dirfd int32, path *byte, perm uint32) int {
+	return errnoOf(rawSyscall(sysMkdirat, fdarg(dirfd), address(path), uintptr(perm), 0, 0, 0))
+}
+
+// osUnlinkat removes a file, or a directory that is empty when dir is set
+// (the flag AT_REMOVEDIR).
+func osUnlinkat(dirfd int32, path *byte, dir bool) int {
+	var flags uintptr
+	if dir {
+		flags = atRemoveDir
+	}
+	return errnoOf(rawSyscall(sysUnlinkat, fdarg(dirfd), address(path), flags, 0, 0, 0))
+}
+
+// osRenameat gives the file at from the name to.
+func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
+	return errnoOf(rawSyscall(sysRenameat, fdarg(olddirfd), address(from), fdarg(newdirfd), address(to), 0, 0))
+}
+
+// osFstatat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
+	var flags uintptr
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	var x statx
+	_, err := syscall(sysStatx, fdarg(dirfd), address(path), flags, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
+	if err != 0 {
+		return err
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osReadlinkat writes what the symbolic link at path says into the n bytes at
+// buf and returns how many bytes it wrote.
+func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) {
+	done, err := syscall(sysReadlinkat, fdarg(dirfd), address(path), address(buf), uintptr(n), 0, 0)
+	return done, err
+}
+
+// osSymlinkat makes a symbolic link at the path link that says target.
+func osSymlinkat(target *byte, dirfd int32, link *byte) int {
+	return errnoOf(rawSyscall(sysSymlinkat, address(target), fdarg(dirfd), address(link), 0, 0, 0))
+}
+
+// osLinkat gives the file at from a second name, a hard link; a symbolic link
+// is not followed.
+func osLinkat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
+	return errnoOf(rawSyscall(sysLinkat, fdarg(olddirfd), address(from), fdarg(newdirfd), address(to), 0, 0))
+}
+
+// osFchmodat gives the file at path the permissions given. The system call
+// fchmodat has no flags: with follow false the call is fchmodat2 (Linux 6.6),
+// and on a kernel without it the file is opened as a path and its permissions
+// are changed by /proc/self/fd, as the C library does. A symbolic link that is
+// the last element is then EOPNOTSUPP.
+func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int {
+	if follow {
+		return errnoOf(rawSyscall(sysFchmodat, fdarg(dirfd), address(path), uintptr(mode), 0, 0, 0))
+	}
+	e := errnoOf(rawSyscall(sysFchmodat2, fdarg(dirfd), address(path), uintptr(mode), atSymlinkNoFollow, 0, 0))
+	if e != ENOSYS {
+		return e
+	}
+	fd, e := syscall(sysOpenat, fdarg(dirfd), address(path), O_PATH|O_NOFOLLOW|O_CLOEXEC|oLargefile, 0, 0, 0)
+	if e != 0 {
+		return e
+	}
+	defer func() { rawSyscall(sysClose, uintptr(fd), 0, 0, 0, 0, 0) }()
+	var proc [32]byte
+	const prefix = "/proc/self/fd/"
+	n := 0
+	for ; n < len(prefix); n++ {
+		proc[n] = prefix[n]
+	}
+	n += putDecimal(proc[n:], fd)
+	proc[n] = 0
+	var x statx
+	_, e = syscall(sysStatx, fdarg(atFdCwd), address(&proc[0]), 0, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
+	if e != 0 {
+		if e == ENOENT {
+			// /proc has probably not been mounted.
+			return EOPNOTSUPP
+		}
+		return e
+	}
+	if uint32(x.mode)&S_IFMT == S_IFLNK {
+		return EOPNOTSUPP
+	}
+	return errnoOf(rawSyscall(sysFchmodat, fdarg(atFdCwd), address(&proc[0]), uintptr(mode), 0, 0, 0))
+}
+
+// putDecimal writes the number n, which is not negative, as digits into buf and
+// returns how many.
+func putDecimal(buf []byte, n int) int {
+	var digits [20]byte
+	i := len(digits)
+	for {
+		i--
+		digits[i] = byte('0' + n%10)
+		n /= 10
+		if n == 0 {
+			break
+		}
+	}
+	return copy(buf, digits[i:])
+}
+
+// osFchownat gives the file at path an owner and a group; -1 leaves one as it
+// is.
+func osFchownat(dirfd int32, path *byte, uid, gid int32, follow bool) int {
+	var flags uintptr
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	return errnoOf(rawSyscall(sysFchownat, fdarg(dirfd), address(path), uintptr(uid), uintptr(gid), flags, 0))
+}
+
+// osUtimensat sets the time of the last access and the one of the last change
+// of the file at path.
+func osUtimensat(dirfd int32, path *byte, times *[4]int64, follow bool) int {
+	var flags uintptr
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	return errnoOf(rawSyscall(sysUtimensat, fdarg(dirfd), address(path), uintptr(unsafe.Pointer(times)), flags, 0, 0))
 }
 
 // osGetpid returns the number of the process.

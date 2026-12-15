@@ -1,0 +1,31 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/statat.go and
+// src/os/statat_unix.go.
+
+package os
+
+import (
+	"runtime"
+)
+
+// lstatat asks the system about the entry name of the directory f, without
+// following a link, and returns the error number: 0 when st is filled. The
+// name is relative to the directory, so a directory that lies deeper than a
+// path can say is asked as well as any other. (Go's File.lstatat returns a
+// FileInfo; the callers of this port need no more than the numbers, and
+// build the FileInfo themselves.)
+func (f *File) lstatat(name string, st *runtime.FileStat) (errno int) {
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	for e == 0 {
+		e = runtime.Fstatat(f.fd, p, false, st)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	return e
+}

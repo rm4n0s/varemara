@@ -1,0 +1,789 @@
+// Written for Varemara: every tag of the methods of Root and of OpenRoot, asked
+// by its route (varemara test keeps a ledger of the tags and asks that each
+// has a test). Each case names the call that fails and the tag that it fails
+// with.
+
+package os
+
+import (
+	"testing"
+)
+
+// TestRootTags runs every method of Root into every failure that it has a tag
+// for. The directory "locked" has no permissions, so that a name below it is
+// Permission; "file/x" is a name below a file, which the system refuses.
+func TestRootTags(t *testing.T) {
+	top := tempDir(t)
+	defer removeAll(t, top)
+	root := in(top, "ROOT")
+	if err := Mkdir(root, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	for _, ent := range []string{"file", "locked/x", "full/x"} {
+		if slash := indexByte(ent, '/'); slash > 0 {
+			if err := MkdirAll(in(root, ent[:slash]), 0777); err != nil {
+				t.Fatal(err.Message)
+			}
+		}
+		if err := WriteFile(in(root, ent), bytesOf(ent), 0666); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	for _, d := range []string{"dir"} {
+		if err := Mkdir(in(root, d), 0777); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	if err := Symlink("file", in(root, "link")); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Chmod(in(root, "locked"), 0); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chmod(in(root, "locked"), 0777) }()
+
+	r, err := OpenRoot(root)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+	closed, err := OpenRoot(root)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := closed.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	{
+		_, err := r.OpenFile("missing", O_RDWR, 0)
+		if err == nil || !err.HasRoute(Root.OpenFile.NotExist) {
+			t.Errorf("Root.OpenFile.NotExist: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.OpenFile("locked/x", O_RDWR, 0)
+		if err == nil || !err.HasRoute(Root.OpenFile.Permission) {
+			t.Errorf("Root.OpenFile.Permission: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.OpenFile("a\x00b", O_RDWR, 0)
+		if err == nil || !err.HasRoute(Root.OpenFile.Invalid) {
+			t.Errorf("Root.OpenFile.Invalid: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.OpenFile("../x", O_RDWR, 0)
+		if err == nil || !err.HasRoute(Root.OpenFile.PathEscapes) {
+			t.Errorf("Root.OpenFile.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		_, err := closed.OpenFile("x", O_RDWR, 0)
+		if err == nil || !err.HasRoute(Root.OpenFile.Closed) {
+			t.Errorf("Root.OpenFile.Closed: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.OpenFile("file/x", O_RDWR, 0)
+		if err == nil || !err.HasRoute(Root.OpenFile.Failed) {
+			t.Errorf("Root.OpenFile.Failed: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.OpenFile("file", O_RDWR|O_CREATE|O_EXCL, 0666)
+		if err == nil || !err.HasRoute(Root.OpenFile.Exist) {
+			t.Errorf("Root.OpenFile.Exist: %s", msg(err))
+		}
+	}
+	{
+		rr, err := r.OpenRoot("missing", context.temp)
+		_ = rr
+		if err == nil || !err.HasRoute(Root.OpenRoot.NotExist) {
+			t.Errorf("Root.OpenRoot.NotExist: %s", msg(err))
+		}
+	}
+	{
+		rr, err := r.OpenRoot("locked/x", context.temp)
+		_ = rr
+		if err == nil || !err.HasRoute(Root.OpenRoot.Permission) {
+			t.Errorf("Root.OpenRoot.Permission: %s", msg(err))
+		}
+	}
+	{
+		rr, err := r.OpenRoot("a\x00b", context.temp)
+		_ = rr
+		if err == nil || !err.HasRoute(Root.OpenRoot.Invalid) {
+			t.Errorf("Root.OpenRoot.Invalid: %s", msg(err))
+		}
+	}
+	{
+		rr, err := r.OpenRoot("../x", context.temp)
+		_ = rr
+		if err == nil || !err.HasRoute(Root.OpenRoot.PathEscapes) {
+			t.Errorf("Root.OpenRoot.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		rr, err := closed.OpenRoot("x", context.temp)
+		_ = rr
+		if err == nil || !err.HasRoute(Root.OpenRoot.Closed) {
+			t.Errorf("Root.OpenRoot.Closed: %s", msg(err))
+		}
+	}
+	{
+		rr, err := r.OpenRoot("file/x", context.temp)
+		_ = rr
+		if err == nil || !err.HasRoute(Root.OpenRoot.Failed) {
+			t.Errorf("Root.OpenRoot.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chmod("missing", 0600)
+		if err == nil || !err.HasRoute(Root.Chmod.NotExist) {
+			t.Errorf("Root.Chmod.NotExist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chmod("locked/x", 0600)
+		if err == nil || !err.HasRoute(Root.Chmod.Permission) {
+			t.Errorf("Root.Chmod.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chmod("a\x00b", 0600)
+		if err == nil || !err.HasRoute(Root.Chmod.Invalid) {
+			t.Errorf("Root.Chmod.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chmod("../x", 0600)
+		if err == nil || !err.HasRoute(Root.Chmod.PathEscapes) {
+			t.Errorf("Root.Chmod.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.Chmod("x", 0600)
+		if err == nil || !err.HasRoute(Root.Chmod.Closed) {
+			t.Errorf("Root.Chmod.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chmod("file/x", 0600)
+		if err == nil || !err.HasRoute(Root.Chmod.Failed) {
+			t.Errorf("Root.Chmod.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chown("missing", -1, -1)
+		if err == nil || !err.HasRoute(Root.Chown.NotExist) {
+			t.Errorf("Root.Chown.NotExist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chown("locked/x", -1, -1)
+		if err == nil || !err.HasRoute(Root.Chown.Permission) {
+			t.Errorf("Root.Chown.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chown("a\x00b", -1, -1)
+		if err == nil || !err.HasRoute(Root.Chown.Invalid) {
+			t.Errorf("Root.Chown.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chown("../x", -1, -1)
+		if err == nil || !err.HasRoute(Root.Chown.PathEscapes) {
+			t.Errorf("Root.Chown.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.Chown("x", -1, -1)
+		if err == nil || !err.HasRoute(Root.Chown.Closed) {
+			t.Errorf("Root.Chown.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chown("file/x", -1, -1)
+		if err == nil || !err.HasRoute(Root.Chown.Failed) {
+			t.Errorf("Root.Chown.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Lchown("missing", -1, -1)
+		if err == nil || !err.HasRoute(Root.Lchown.NotExist) {
+			t.Errorf("Root.Lchown.NotExist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Lchown("locked/x", -1, -1)
+		if err == nil || !err.HasRoute(Root.Lchown.Permission) {
+			t.Errorf("Root.Lchown.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.Lchown("a\x00b", -1, -1)
+		if err == nil || !err.HasRoute(Root.Lchown.Invalid) {
+			t.Errorf("Root.Lchown.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.Lchown("../x", -1, -1)
+		if err == nil || !err.HasRoute(Root.Lchown.PathEscapes) {
+			t.Errorf("Root.Lchown.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.Lchown("x", -1, -1)
+		if err == nil || !err.HasRoute(Root.Lchown.Closed) {
+			t.Errorf("Root.Lchown.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Lchown("file/x", -1, -1)
+		if err == nil || !err.HasRoute(Root.Lchown.Failed) {
+			t.Errorf("Root.Lchown.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chtimes("missing", testTime, testTime)
+		if err == nil || !err.HasRoute(Root.Chtimes.NotExist) {
+			t.Errorf("Root.Chtimes.NotExist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chtimes("locked/x", testTime, testTime)
+		if err == nil || !err.HasRoute(Root.Chtimes.Permission) {
+			t.Errorf("Root.Chtimes.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chtimes("a\x00b", testTime, testTime)
+		if err == nil || !err.HasRoute(Root.Chtimes.Invalid) {
+			t.Errorf("Root.Chtimes.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chtimes("../x", testTime, testTime)
+		if err == nil || !err.HasRoute(Root.Chtimes.PathEscapes) {
+			t.Errorf("Root.Chtimes.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.Chtimes("x", testTime, testTime)
+		if err == nil || !err.HasRoute(Root.Chtimes.Closed) {
+			t.Errorf("Root.Chtimes.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Chtimes("file/x", testTime, testTime)
+		if err == nil || !err.HasRoute(Root.Chtimes.Failed) {
+			t.Errorf("Root.Chtimes.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Mkdir("missing/x", 0777)
+		if err == nil || !err.HasRoute(Root.Mkdir.NotExist) {
+			t.Errorf("Root.Mkdir.NotExist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Mkdir("locked/x", 0777)
+		if err == nil || !err.HasRoute(Root.Mkdir.Permission) {
+			t.Errorf("Root.Mkdir.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.Mkdir("a\x00b", 0777)
+		if err == nil || !err.HasRoute(Root.Mkdir.Invalid) {
+			t.Errorf("Root.Mkdir.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.Mkdir("../x", 0777)
+		if err == nil || !err.HasRoute(Root.Mkdir.PathEscapes) {
+			t.Errorf("Root.Mkdir.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.Mkdir("x", 0777)
+		if err == nil || !err.HasRoute(Root.Mkdir.Closed) {
+			t.Errorf("Root.Mkdir.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Mkdir("file/x", 0777)
+		if err == nil || !err.HasRoute(Root.Mkdir.Failed) {
+			t.Errorf("Root.Mkdir.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Mkdir("dir", 0777)
+		if err == nil || !err.HasRoute(Root.Mkdir.Exist) {
+			t.Errorf("Root.Mkdir.Exist: %s", msg(err))
+		}
+	}
+	{
+		err := r.MkdirAll("locked/x", 0777)
+		if err == nil || !err.HasRoute(Root.MkdirAll.Permission) {
+			t.Errorf("Root.MkdirAll.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.MkdirAll("a\x00b", 0777)
+		if err == nil || !err.HasRoute(Root.MkdirAll.Invalid) {
+			t.Errorf("Root.MkdirAll.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.MkdirAll("../x", 0777)
+		if err == nil || !err.HasRoute(Root.MkdirAll.PathEscapes) {
+			t.Errorf("Root.MkdirAll.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.MkdirAll("x", 0777)
+		if err == nil || !err.HasRoute(Root.MkdirAll.Closed) {
+			t.Errorf("Root.MkdirAll.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.MkdirAll("file/x", 0777)
+		if err == nil || !err.HasRoute(Root.MkdirAll.Failed) {
+			t.Errorf("Root.MkdirAll.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.MkdirAll("file", 0777)
+		if err == nil || !err.HasRoute(Root.MkdirAll.Exist) {
+			t.Errorf("Root.MkdirAll.Exist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Remove("missing")
+		if err == nil || !err.HasRoute(Root.Remove.NotExist) {
+			t.Errorf("Root.Remove.NotExist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Remove("locked/x")
+		if err == nil || !err.HasRoute(Root.Remove.Permission) {
+			t.Errorf("Root.Remove.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.Remove("a\x00b")
+		if err == nil || !err.HasRoute(Root.Remove.Invalid) {
+			t.Errorf("Root.Remove.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.Remove("../x")
+		if err == nil || !err.HasRoute(Root.Remove.PathEscapes) {
+			t.Errorf("Root.Remove.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.Remove("x")
+		if err == nil || !err.HasRoute(Root.Remove.Closed) {
+			t.Errorf("Root.Remove.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Remove("file/x")
+		if err == nil || !err.HasRoute(Root.Remove.Failed) {
+			t.Errorf("Root.Remove.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Remove("full")
+		if err == nil || !err.HasRoute(Root.Remove.Exist) {
+			t.Errorf("Root.Remove.Exist: %s", msg(err))
+		}
+	}
+	{
+		err := r.RemoveAll("locked/x")
+		if err == nil || !err.HasRoute(Root.RemoveAll.Permission) {
+			t.Errorf("Root.RemoveAll.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.RemoveAll(".")
+		if err == nil || !err.HasRoute(Root.RemoveAll.Invalid) {
+			t.Errorf("Root.RemoveAll.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.RemoveAll("../x")
+		if err == nil || !err.HasRoute(Root.RemoveAll.PathEscapes) {
+			t.Errorf("Root.RemoveAll.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.RemoveAll("x")
+		if err == nil || !err.HasRoute(Root.RemoveAll.Closed) {
+			t.Errorf("Root.RemoveAll.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.RemoveAll("file/x")
+		if err == nil || !err.HasRoute(Root.RemoveAll.Failed) {
+			t.Errorf("Root.RemoveAll.Failed: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Stat("missing")
+		if err == nil || !err.HasRoute(Root.Stat.NotExist) {
+			t.Errorf("Root.Stat.NotExist: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Stat("locked/x")
+		if err == nil || !err.HasRoute(Root.Stat.Permission) {
+			t.Errorf("Root.Stat.Permission: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Stat("a\x00b")
+		if err == nil || !err.HasRoute(Root.Stat.Invalid) {
+			t.Errorf("Root.Stat.Invalid: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Stat("../x")
+		if err == nil || !err.HasRoute(Root.Stat.PathEscapes) {
+			t.Errorf("Root.Stat.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		_, err := closed.Stat("x")
+		if err == nil || !err.HasRoute(Root.Stat.Closed) {
+			t.Errorf("Root.Stat.Closed: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Stat("file/x")
+		if err == nil || !err.HasRoute(Root.Stat.Failed) {
+			t.Errorf("Root.Stat.Failed: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Lstat("missing")
+		if err == nil || !err.HasRoute(Root.Lstat.NotExist) {
+			t.Errorf("Root.Lstat.NotExist: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Lstat("locked/x")
+		if err == nil || !err.HasRoute(Root.Lstat.Permission) {
+			t.Errorf("Root.Lstat.Permission: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Lstat("a\x00b")
+		if err == nil || !err.HasRoute(Root.Lstat.Invalid) {
+			t.Errorf("Root.Lstat.Invalid: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Lstat("../x")
+		if err == nil || !err.HasRoute(Root.Lstat.PathEscapes) {
+			t.Errorf("Root.Lstat.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		_, err := closed.Lstat("x")
+		if err == nil || !err.HasRoute(Root.Lstat.Closed) {
+			t.Errorf("Root.Lstat.Closed: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Lstat("file/x")
+		if err == nil || !err.HasRoute(Root.Lstat.Failed) {
+			t.Errorf("Root.Lstat.Failed: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Readlink("missing", context.temp)
+		if err == nil || !err.HasRoute(Root.Readlink.NotExist) {
+			t.Errorf("Root.Readlink.NotExist: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Readlink("locked/x", context.temp)
+		if err == nil || !err.HasRoute(Root.Readlink.Permission) {
+			t.Errorf("Root.Readlink.Permission: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Readlink("a\x00b", context.temp)
+		if err == nil || !err.HasRoute(Root.Readlink.Invalid) {
+			t.Errorf("Root.Readlink.Invalid: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Readlink("../x", context.temp)
+		if err == nil || !err.HasRoute(Root.Readlink.PathEscapes) {
+			t.Errorf("Root.Readlink.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		_, err := closed.Readlink("x", context.temp)
+		if err == nil || !err.HasRoute(Root.Readlink.Closed) {
+			t.Errorf("Root.Readlink.Closed: %s", msg(err))
+		}
+	}
+	{
+		_, err := r.Readlink("file/x", context.temp)
+		if err == nil || !err.HasRoute(Root.Readlink.Failed) {
+			t.Errorf("Root.Readlink.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Symlink("target", "missing/x")
+		if err == nil || !err.HasRoute(Root.Symlink.NotExist) {
+			t.Errorf("Root.Symlink.NotExist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Symlink("target", "locked/x")
+		if err == nil || !err.HasRoute(Root.Symlink.Permission) {
+			t.Errorf("Root.Symlink.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.Symlink("target", "a\x00b")
+		if err == nil || !err.HasRoute(Root.Symlink.Invalid) {
+			t.Errorf("Root.Symlink.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.Symlink("target", "../x")
+		if err == nil || !err.HasRoute(Root.Symlink.PathEscapes) {
+			t.Errorf("Root.Symlink.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.Symlink("target", "x")
+		if err == nil || !err.HasRoute(Root.Symlink.Closed) {
+			t.Errorf("Root.Symlink.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Symlink("target", "file/x")
+		if err == nil || !err.HasRoute(Root.Symlink.Failed) {
+			t.Errorf("Root.Symlink.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Symlink("target", "file")
+		if err == nil || !err.HasRoute(Root.Symlink.Exist) {
+			t.Errorf("Root.Symlink.Exist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Rename("missing", "y")
+		if err == nil || !err.HasRoute(Root.Rename.NotExist) {
+			t.Errorf("Root.Rename.NotExist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Rename("file", "locked/y")
+		if err == nil || !err.HasRoute(Root.Rename.Permission) {
+			t.Errorf("Root.Rename.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.Rename("a\x00b", "y")
+		if err == nil || !err.HasRoute(Root.Rename.Invalid) {
+			t.Errorf("Root.Rename.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.Rename("../x", "y")
+		if err == nil || !err.HasRoute(Root.Rename.PathEscapes) {
+			t.Errorf("Root.Rename.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.Rename("x", "y")
+		if err == nil || !err.HasRoute(Root.Rename.Closed) {
+			t.Errorf("Root.Rename.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Rename("file/x", "y")
+		if err == nil || !err.HasRoute(Root.Rename.Failed) {
+			t.Errorf("Root.Rename.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Rename("file", "dir")
+		if err == nil || !err.HasRoute(Root.Rename.Exist) {
+			t.Errorf("Root.Rename.Exist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Link("missing", "y")
+		if err == nil || !err.HasRoute(Root.Link.NotExist) {
+			t.Errorf("Root.Link.NotExist: %s", msg(err))
+		}
+	}
+	{
+		err := r.Link("file", "locked/y")
+		if err == nil || !err.HasRoute(Root.Link.Permission) {
+			t.Errorf("Root.Link.Permission: %s", msg(err))
+		}
+	}
+	{
+		err := r.Link("a\x00b", "y")
+		if err == nil || !err.HasRoute(Root.Link.Invalid) {
+			t.Errorf("Root.Link.Invalid: %s", msg(err))
+		}
+	}
+	{
+		err := r.Link("../x", "y")
+		if err == nil || !err.HasRoute(Root.Link.PathEscapes) {
+			t.Errorf("Root.Link.PathEscapes: %s", msg(err))
+		}
+	}
+	{
+		err := closed.Link("x", "y")
+		if err == nil || !err.HasRoute(Root.Link.Closed) {
+			t.Errorf("Root.Link.Closed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Link("file/x", "y")
+		if err == nil || !err.HasRoute(Root.Link.Failed) {
+			t.Errorf("Root.Link.Failed: %s", msg(err))
+		}
+	}
+	{
+		err := r.Link("file", "link")
+		if err == nil || !err.HasRoute(Root.Link.Exist) {
+			t.Errorf("Root.Link.Exist: %s", msg(err))
+		}
+	}
+}
+
+// TestRootTagsOpenRoot: the failures of OpenRoot, and of Close.
+func TestRootTagsOpenRoot(t *testing.T) {
+	top := tempDir(t)
+	defer removeAll(t, top)
+	if err := WriteFile(in(top, "file"), nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Mkdir(in(top, "locked"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Mkdir(in(in(top, "locked"), "x"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Chmod(in(top, "locked"), 0); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chmod(in(top, "locked"), 0777) }()
+	for _, c := range []struct {
+		name string
+		want int // 0 NotExist, 1 Permission, 2 Invalid, 3 Failed
+	}{
+		{in(top, "missing"), 0},
+		{in(in(top, "locked"), "x"), 1},
+		{"a\x00b", 2},
+		{in(top, "file"), 3},
+		{in(in(top, "file"), "x"), 3},
+	} {
+		_, err := OpenRoot(c.name)
+		ok := false
+		if err != nil {
+			switch c.want {
+			case 0:
+				ok = err.HasRoute(OpenRoot.NotExist)
+			case 1:
+				ok = err.HasRoute(OpenRoot.Permission)
+			case 2:
+				ok = err.HasRoute(OpenRoot.Invalid)
+			case 3:
+				ok = err.HasRoute(OpenRoot.Failed)
+			}
+		}
+		if !ok {
+			t.Errorf("OpenRoot(%q): %s, want the case %d", c.name, msg(err), c.want)
+		}
+	}
+	// A Root that was never opened.
+	var zero Root
+	if err := zero.Close(); err == nil || !err.HasRoute(Root.Close.Invalid) {
+		t.Errorf("Close of a Root that was never opened: %s", msg(err))
+	}
+	if _, err := zero.Open("x"); err == nil || !err.HasRoute(Root.OpenFile.Closed) {
+		t.Errorf("Open in a Root that was never opened: %s", msg(err))
+	}
+}
+
+// TestRootTagsGone: MkdirAll in a directory that was removed is NotExist.
+func TestRootTagsGone(t *testing.T) {
+	top := tempDir(t)
+	defer removeAll(t, top)
+	dir := in(top, "gone")
+	if err := Mkdir(dir, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	r, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+	if err := Remove(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := r.MkdirAll("a/b", 0777); err == nil || !err.HasRoute(Root.MkdirAll.NotExist) {
+		t.Errorf("MkdirAll in a directory that was removed: %s", msg(err))
+	}
+	if err := r.MkdirAll("a", 0777); err == nil || !err.HasRoute(Root.MkdirAll.NotExist) {
+		t.Errorf("MkdirAll of one name in a directory that was removed: %s", msg(err))
+	}
+}
+
+// TestRootTreeTags: the names that are no fs.ValidPath are Invalid in the
+// methods of the file system of a Root.
+func TestRootTreeTags(t *testing.T) {
+	top := tempDir(t)
+	defer removeAll(t, top)
+	r, err := OpenRoot(top)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+	rfs := r.FS()
+	if _, err := rfs.Open("../x", context.temp); err == nil || !err.HasRoute(RootTree.Open.Invalid) {
+		t.Errorf("RootTree.Open: %s", msg(err))
+	}
+	if _, err := rfs.ReadDir("/x", context.temp); err == nil || !err.HasRoute(RootTree.ReadDir.Invalid) {
+		t.Errorf("RootTree.ReadDir: %s", msg(err))
+	}
+	if _, err := rfs.ReadFile("a//b", context.temp); err == nil || !err.HasRoute(RootTree.ReadFile.Invalid) {
+		t.Errorf("RootTree.ReadFile: %s", msg(err))
+	}
+	if _, err := rfs.ReadLink("x/", context.temp); err == nil || !err.HasRoute(RootTree.ReadLink.Invalid) {
+		t.Errorf("RootTree.ReadLink: %s", msg(err))
+	}
+	if _, err := rfs.Stat("./x"); err == nil || !err.HasRoute(RootTree.Stat.Invalid) {
+		t.Errorf("RootTree.Stat: %s", msg(err))
+	}
+	if _, err := rfs.Lstat(""); err == nil || !err.HasRoute(RootTree.Lstat.Invalid) {
+		t.Errorf("RootTree.Lstat: %s", msg(err))
+	}
+}
+
+func indexByte(s string, c byte) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == c {
+			return i
+		}
+	}
+	return -1
+}

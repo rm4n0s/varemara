@@ -1,0 +1,382 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/root_openat.go.
+
+package os
+
+import (
+	"runtime"
+	"strings"
+)
+
+// Maximum number of symbolic links we will follow when resolving a file in a root.
+// 8 is __POSIX_SYMLOOP_MAX (the minimum allowed value for SYMLOOP_MAX),
+// and a common limit.
+const rootMaxSymlinks = 8
+
+// A rootWalk is what one walk of doInRoot has besides the descriptors: the
+// text of a link that a call found, the texts of the links that the walk
+// followed, and, for a failure that Go reports as a *PathError that the walk
+// itself made, its op and its path. The text of a link is read where the link
+// is, and a call that finds one says rootErrSymlink and leaves the text in
+// pending; doInRoot copies it (the path that continues is made of parts of it)
+// and the copies, links, are freed by free.
+type rootWalk struct {
+	pending    [pathMax]byte
+	pendingLen int
+	links      [rootMaxSymlinks]string // memory of context.allocator
+	followed   int
+	errOp      string // op of a failure that the callbacks of MkdirAll made, "" for the others
+	errPath    string // memory of context.allocator: the path up to the element that failed
+}
+
+// free gives back what the walk allocated.
+func (w *rootWalk) free() {
+	for i := 0; i < w.followed; i++ {
+		strings.Free(w.links[i])
+		w.links[i] = ""
+	}
+	w.followed = 0
+	strings.Free(w.errPath)
+	w.errPath = ""
+}
+
+// errPathOf is the path of a failure: the one that the walk made, or name as
+// the program gave it.
+func (w *rootWalk) pathOf(name string) string {
+	if w.errOp != "" {
+		return w.errPath
+	}
+	return name
+}
+
+// opOf is the op of a failure: the one that the walk made, or op.
+func (w *rootWalk) opOf(op string) string {
+	if w.errOp != "" {
+		return w.errOp
+	}
+	return op
+}
+
+// Flags for doInRoot.
+const (
+	// doInRootNoHandleTerminalSlash prevents doInRoot from applying special handling
+	// for paths which end in one or more slashes.
+	doInRootNoHandleTerminalSlash = 1 << iota
+
+	// doInRootCreatingDirectory indicates that the operation is creating a directory.
+	// When a path ends in /, the last path component may name a file which does not exist.
+	doInRootCreatingDirectory
+
+	// doInRootAlwaysResolveTerminalSlash causes doInRoot to resolve symlinks in the last
+	// path component when a path ends in /, even on Windows. For example, this causes
+	// doInRoot to resolve "symlink/" as the link target of "symlink".
+	//
+	// POSIX path operations resolve symlinks in this case.
+	// Most Windows operations do not.
+	// This flag enforces the POSIX behavior.
+	doInRootAlwaysResolveTerminalSlash
+)
+
+// incref is Go's root.incref: it holds the descriptor open while an operation
+// uses it, and returns rootErrClosed for a Root that was closed.
+func (r *Root) incref() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.open || r.closed {
+		return rootErrClosed
+	}
+	r.refs++
+	return 0
+}
+
+// decref is Go's root.decref: the last operation of a Root that was closed
+// closes the descriptor.
+func (r *Root) decref() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.refs <= 0 {
+		panic("bad Root refcount")
+	}
+	r.refs--
+	if r.closed && r.refs == 0 {
+		r.release()
+	}
+}
+
+// modeAt asks about the mode of the name below the directory parent.
+func modeAt(parent int, name string) (mode FileMode, code int) {
+	var st runtime.FileStat
+	if code = lstatat(parent, name, &st); code != 0 {
+		return 0, code
+	}
+	return fileMode(st.Mode), 0
+}
+
+// splitPathInRoot splits a path into components and joins it with the given
+// prefix and suffix.
+//
+// The path is relative to a Root, and must not be absolute, volume-relative,
+// or "".
+//
+// "." components are removed, except in the last component.
+//
+// endsInSlash reports whether the path ends in one or more slashes. The parts
+// are memory of context.allocator, which the caller frees; they are views of
+// s, of the prefix and of the suffix, which must live as long.
+func splitPathInRoot(s string, prefix, suffix []string) (parts []string, endsInSlash bool, code int) {
+	if len(s) == 0 {
+		return nil, false, rootErrEmpty
+	}
+	if IsPathSeparator(s[0]) {
+		return nil, false, rootErrEscapes
+	}
+
+	// There are at most as many components as separators and one more.
+	n := 1
+	for k := 0; k < len(s); k++ {
+		if IsPathSeparator(s[k]) {
+			n++
+		}
+	}
+	parts = make([]string, len(prefix)+n+len(suffix))
+	np := copy(parts, prefix)
+	i, j := 0, 1
+	for {
+		if j < len(s) && !IsPathSeparator(s[j]) {
+			// Keep looking for the end of this component.
+			j++
+			continue
+		}
+		parts[np] = s[i:j]
+		np++
+		// Advance to the next component, or end of the path.
+		partEnd := j
+		for j < len(s) && IsPathSeparator(s[j]) {
+			j++
+		}
+		if j == len(s) {
+			// If this is the last path component,
+			// check for any trailing path separators.
+			if len(s[partEnd:]) > 0 {
+				endsInSlash = true
+			}
+			break
+		}
+		if parts[np-1] == "." {
+			// Remove "." components, except at the end.
+			np--
+		}
+		i = j
+	}
+	if len(suffix) > 0 && np > 0 && parts[np-1] == "." {
+		// Remove a trailing "." component if we're joining to a suffix.
+		np--
+	}
+	np += copy(parts[np:], suffix)
+	return parts[:np], endsInSlash, 0
+}
+
+// equalParts reports whether two lists of parts are alike.
+func equalParts(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// joinParts joins the parts with the separator, in memory of context.allocator.
+func joinParts(parts []string) string { return strings.Join(parts, "/") }
+
+// doInRoot performs an operation on a path in a Root.
+//
+// It calls f with the FD for the directory containing the last path element,
+// the name of the last path element (not including slashes), and a boolean
+// indicating whether the original path ended in one or more slashes.
+//
+// For example, given the path a/b/c it calls f with the FD for a/b and the name "c".
+//
+// It applies special handling for paths ending in a slash: When a path ends in a slash
+// (for example "a/b/"), doInRoot will check the final component ("b") before calling f.
+// If the final component is a symlink, doInRoot will resolve it.
+// If the final component is neither a symlink nor a directory, doInRoot will return ENOTDIR.
+// This behavior may be disabled by passing the doInRootNoHandleTerminalSlash flag.
+//
+// If openDirFunc is non-nil, it is called to open intermediate path elements.
+// For example, given the path a/b/c openDirFunc will be called to open a and a/b in turn.
+//
+// f or openDirFunc may return rootErrSymlink (Go's errSymlink) to indicate that the path element is a symlink
+// which should be followed, after writing its text to w.pending. Note that this can result in f being called multiple times
+// with different names. For example, given the path "link" which is a symlink to "target",
+// f is called with the path "link", returns rootErrSymlink("target"), and is called again with
+// the path "target".
+//
+// A callback that fails as Go's *PathError does says so by setting w.errOp (the
+// op of the error): doInRoot then sets w.errPath to the full path which caused the error.
+//
+// The result is 0, an error number, or one of the rootErr... numbers. The
+// walk is the caller's: it frees it.
+func (r *Root) doInRoot(w *rootWalk, name string, flags int, openDirFunc func(parent int, name string) (int, int), f func(parent int, name string, endsInSlash bool) int) (code int) {
+	if code = r.incref(); code != 0 {
+		return code
+	}
+	defer r.decref()
+
+	parts, endsInSlash, code := splitPathInRoot(name, nil, nil)
+	if code != 0 {
+		return code
+	}
+	defer func() { free(parts) }()
+	if openDirFunc == nil {
+		openDirFunc = func(parent int, name string) (int, int) { return rootOpenDir(w, parent, name) }
+	}
+
+	rootfd := r.fd
+	dirfd := rootfd
+	defer func() {
+		if dirfd != rootfd {
+			rootClose(dirfd)
+		}
+	}()
+
+	// When resolving .. path components, we restart path resolution from the root.
+	// (We can't openat(dir, "..") to move up to the parent directory,
+	// because dir may have moved since we opened it.)
+	// To limit how many opens a malicious path can cause us to perform, we set
+	// a limit on the total number of path steps and the total number of restarts
+	// caused by .. components. If *both* limits are exceeded, we halt the operation.
+	const maxSteps = 255
+	const maxRestarts = 8
+
+	i := 0
+	steps := 0
+	restarts := 0
+	symlinks := 0
+	for {
+		steps++
+		if steps > maxSteps && restarts > maxRestarts {
+			return runtime.ENAMETOOLONG
+		}
+
+		if parts[i] == ".." {
+			// Resolve one or more parent ("..") path components.
+			//
+			// Rewrite the original path,
+			// removing the elements eliminated by ".." components,
+			// and start over from the beginning.
+			restarts++
+			end := i + 1
+			for end < len(parts) && parts[end] == ".." {
+				end++
+			}
+			count := end - i
+			if count > i {
+				return rootErrEscapes
+			}
+			copy(parts[i-count:], parts[end:])
+			parts = parts[:len(parts)-(end-(i-count))]
+			if len(parts) == 0 {
+				parts = parts[:1]
+				parts[0] = "."
+			}
+			i = 0
+			if dirfd != rootfd {
+				rootClose(dirfd)
+			}
+			dirfd = rootfd
+			continue
+		}
+
+		code = 0
+		if i == len(parts)-1 {
+			if endsInSlash && flags&doInRootNoHandleTerminalSlash == 0 {
+				var st runtime.FileStat
+				code = lstatat(dirfd, parts[i], &st)
+				switch {
+				case code == runtime.ENOENT && flags&doInRootCreatingDirectory != 0:
+					// The path ends in a slash, the last path component
+					// does not exist, and we creating a directory.
+					// This is fine.
+					code = 0
+				case code != 0:
+					return code
+				case isDirectory(&st):
+				case isLink(&st):
+					code = checkSymlink(w, dirfd, parts[i], runtime.ENOTDIR)
+				default:
+					return runtime.ENOTDIR
+				}
+			}
+
+			// This is the last path element.
+			// Call f to decide what to do with it.
+			// If f returns rootErrSymlink, this element is a symlink
+			// which should be followed.
+			if code == 0 {
+				code = f(dirfd, parts[i], endsInSlash)
+				if code == 0 {
+					return 0
+				}
+			}
+		} else {
+			var fd int
+			fd, code = openDirFunc(dirfd, parts[i])
+			if code == 0 {
+				if dirfd != rootfd {
+					rootClose(dirfd)
+				}
+				dirfd = fd
+			}
+		}
+
+		switch {
+		case code == 0:
+		case code == rootErrSymlink:
+			symlinks++
+			if symlinks > rootMaxSymlinks {
+				return runtime.ELOOP
+			}
+			lastPart := i == len(parts)-1
+			w.links[w.followed] = strings.FromBytes(w.pending[:w.pendingLen])
+			w.followed++
+			link := w.links[w.followed-1]
+			newparts, newEndsInSlash, c := splitPathInRoot(link, parts[:i], parts[i+1:])
+			if c != 0 {
+				return c
+			}
+			if lastPart && newEndsInSlash {
+				// If a link target in the final path component ends in a slash,
+				// then the path now ends in a slash.
+				endsInSlash = true
+			}
+			if len(newparts) < i || !equalParts(parts[:i], newparts[:i]) {
+				// Some component in the path which we have already traversed
+				// has changed. We need to restart parsing from the root.
+				i = 0
+				if dirfd != rootfd {
+					rootClose(dirfd)
+				}
+				dirfd = rootfd
+			}
+			free(parts)
+			parts = newparts
+			continue
+		case w.errOp != "":
+			// A failure that Go reports as a *PathError that the walk made: its
+			// path is the path up to the element that failed.
+			w.errPath = joinParts(parts[:i+1])
+			return code
+		default:
+			return code
+		}
+
+		i++
+	}
+}

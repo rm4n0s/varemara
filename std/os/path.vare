@@ -3,13 +3,12 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/os/path.go, src/os/path_unix.go
-// and src/os/removeall_noat.go.
+// and src/os/removeall_at.go (RemoveAll, in removeall_at.vare).
 
 package os
 
 import (
 	"runtime"
-	"strings"
 )
 
 const (
@@ -83,216 +82,56 @@ func MkdirAll(path string, perm FileMode) cant Failed {
 // does nothing and does not fail.
 //
 // RemoveAll fails with Invalid for a path that ends in ".", which the
-// system does not remove; any other error is the one of [Remove],
-// [OpenFile], [Lstat] or [File.ReadDir]. It works with paths: a tree that
-// is deeper than the longest path of the system is not removed (Go opens
-// each directory from its parent).
+// system does not remove; the other failures have the tags that an error
+// number picks (Exist for a directory that is not empty, Permission,
+// Failed), and the metadata "op" ("remove", "open", "unlinkat", "openfdat" or
+// "readdirnames", the call that failed), "path" (the path of the file that
+// could not be removed, joined from the path given and the names below it),
+// "errno" and "text".
 //
-// The names that RemoveAll reads and joins are memory of
-// context.allocator, which it frees.
+// It removes the tree from the directory that holds path, one name at a
+// time: each directory is opened below the one above it, so the length of a
+// path does not count, and the depth of a tree is limited by the descriptors
+// that the process may have open (one for each level, as in Go) and the memory
+// of the heap, not by the stack. A path that ends in ".." is not removed under
+// a shorter name, as Go does not.
 //
 // A tree that records gets one outcome of it, when it removed something:
 // "name", the path as it was given, and "entries", the number of files and
 // directories that are gone. What it opens, reads and removes on the way
 // grows nothing.
-func RemoveAll(path string) cant Invalid grows Removed {
-	name := path
+func RemoveAll(path string) cant Invalid, Exist, Permission, Failed grows Removed {
 	if path == "" {
 		// fail silently to retain compatibility with previous behavior
 		// of RemoveAll. See issue 28830.
 		return
 	}
 
-	for len(path) > 1 && IsPathSeparator(path[len(path)-1]) {
-		path = path[:len(path)-1]
-	}
-
 	// The rmdir system call does not permit removing ".",
 	// so we don't permit it either.
-	//
-	// A path that ends in ".." names the directory above its last
-	// element but one. Once that element is removed the path leads
-	// nowhere, so the directory is removed under its shorter name. (Go
-	// opens the directory before it removes what is in it.)
-	for {
-		if endsWithDot(path) {
-			fail Invalid("invalid argument", op: "RemoveAll", path: path)
-		}
-		parent, ok := aboveDotDot(path)
-		if !ok {
-			break
-		}
-		path = parent
+	if endsWithDot(path) {
+		fail Invalid("invalid argument", op: "RemoveAll", path: path)
 	}
 
 	removed := 0
-	try removeTree(path, &removed)
+	res := removeAllPath(path, &removed)
+	defer res.free()
+	if res.failed() {
+		e := res.errno
+		if e == runtime.EINVAL {
+			fail Invalid("invalid argument", op: res.op, path: res.path, errno: e, text: errnoText(e))
+		}
+		switch errnoKind(e) {
+		case kindExist:
+			fail Exist("file exists", op: res.op, path: res.path, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: res.op, path: res.path, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: res.op, path: res.path, errno: e, text: errnoText(e))
+	}
 	if removed > 0 {
-		grow Removed(name: name, entries: removed)
+		grow Removed(name: path, entries: removed)
 	}
-}
-
-// removeTree does the work of RemoveAll for a path that ends in no "." and
-// no "..", and adds to removed what it removes. It records nothing below
-// itself: RemoveAll grows one leaf for all of it.
-func removeTree(path string, removed *int) cant {
-	context.fate = nil
-	// Simple case: if Remove works, we're done.
-	err := Remove(path)
-	if err == nil {
-		*removed++
-		return
-	}
-	if IsNotExist(err) {
-		return
-	}
-
-	// Otherwise, is this a directory we need to recurse into?
-	dir, serr := Lstat(path)
-	if serr != nil {
-		if IsNotExist(serr) || errnoOf(serr) == runtime.ENOTDIR {
-			return
-		}
-		fail serr
-	}
-	if !dir.IsDir() {
-		// Not a directory; return the error from Remove.
-		fail err
-	}
-
-	// Remove contents & return first error.
-	var first error
-	for {
-		fd, err := Open(path)
-		if err != nil {
-			if IsNotExist(err) {
-				// Already deleted by someone else.
-				return
-			}
-			fail err
-		}
-
-		const reqSize = 1024
-		count := 0
-		atEnd := false
-
-		for {
-			numErr := 0
-			entries, readErr := fd.ReadDir(reqSize)
-			if readErr != nil {
-				count = 0
-				if readErr.Tag == File.ReadDir.EOF {
-					atEnd = true
-				} else if first == nil {
-					first = readErr
-				}
-				break
-			}
-			count = len(entries)
-
-			for i := range entries {
-				child := strings.Concat(context.allocator, path, "/", entries[i].Name())
-				err1 := removeTree(child, removed)
-				strings.Free(child)
-				if err1 != nil {
-					numErr++
-					if first == nil {
-						first = err1
-					}
-				}
-			}
-			free(entries)
-
-			// If we can delete any entry, break to start new iteration.
-			// Otherwise, we discard current names, get next entries and try deleting them.
-			if numErr != reqSize {
-				break
-			}
-		}
-
-		// Removing files from the directory may have caused
-		// the OS to reshuffle it. Simply calling Readdirnames
-		// again may skip some entries. The only reliable way
-		// to avoid this is to close and re-open the
-		// directory. See issue 20841.
-		_ = fd.Close()
-
-		if atEnd {
-			break
-		}
-		if count == 0 {
-			break
-		}
-
-		// We don't want to re-open unnecessarily, so if we
-		// got fewer than request names from Readdirnames, try
-		// simply removing the directory now. If that
-		// succeeds, we are done.
-		if count < reqSize {
-			err1 := Remove(path)
-			if err1 == nil {
-				*removed++
-				return
-			}
-			if IsNotExist(err1) {
-				return
-			}
-
-			if first != nil {
-				// We got some error removing the
-				// directory contents, and since we
-				// read fewer names than we requested
-				// there probably aren't more files to
-				// remove. Don't loop around to read
-				// the directory again. We'll probably
-				// just get the same error.
-				fail first
-			}
-		}
-	}
-
-	// Remove directory.
-	err1 := Remove(path)
-	if err1 == nil {
-		*removed++
-		return
-	}
-	if IsNotExist(err1) {
-		return
-	}
-	if first != nil {
-		fail first
-	}
-	fail err1
-}
-
-// aboveDotDot returns the path "a" for the path "a/b/..", when b is a
-// directory and no link to one: the name that the same directory has
-// without the two last elements.
-func aboveDotDot(path string) (string, bool) {
-	n := len(path)
-	if n < 4 || path[n-3:] != "/.." {
-		return "", false
-	}
-	below := path[:n-3]
-	for len(below) > 1 && IsPathSeparator(below[len(below)-1]) {
-		below = below[:len(below)-1]
-	}
-	last := basename(below)
-	if last == "." || last == ".." || last == "/" || last == "" {
-		return "", false
-	}
-	if fi, err := Lstat(below); err != nil || !fi.IsDir() {
-		return "", false
-	}
-	above := below[:len(below)-len(last)]
-	for len(above) > 1 && IsPathSeparator(above[len(above)-1]) {
-		above = above[:len(above)-1]
-	}
-	if above == "" {
-		above = "."
-	}
-	return above, true
 }
 
 // endsWithDot reports whether the final component of path is ".".

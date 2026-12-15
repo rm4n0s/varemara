@@ -733,3 +733,200 @@ func TestFailedProcessCallsGrowNothing(t *testing.T) {
 		t.Errorf("failed calls grew:\n%s", tree.String())
 	}
 }
+
+// The outcomes of Root (step 41.10): each method that does something to a
+// file grows what the function of the package of the same name grows, with the
+// name as the program gave it. Written for Varemara.
+func TestRootOutcomes(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free() // first, so that it runs last
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	madeFile(t, dir, "old", "text")
+	madeFile(t, dir, "chmod", "text")
+	if err := Mkdir(in(dir, "sub"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	context.fate = tree
+	r, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	opened := leafAt(t, tree, OpenRoot.Opened)
+	if str(t, opened, "name") != dir || num(t, opened, "flag") != 0 {
+		t.Errorf("OpenRoot: %s", tree.String())
+	}
+
+	f, err := r.OpenFile("new", O_WRONLY|O_CREATE, 0600)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	_ = f.Close()
+	file := leafAt(t, tree, Root.OpenFile.Opened)
+	if str(t, file, "name") != "new" || num(t, file, "flag") != int64(O_WRONLY|O_CREATE) {
+		t.Errorf("Root.OpenFile: %s", tree.String())
+	}
+	g, err := r.Open("old")
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	_ = g.Close()
+	if !tree.HasRoute(Root.Open->Root.OpenFile.Opened) {
+		t.Errorf("Root.Open: %s", tree.String())
+	}
+
+	if err := r.Mkdir("dir1", 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, Root.Mkdir.Created, "dir1")
+	if err := r.MkdirAll("p/q/r", 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	made := tree.Find(Root.MkdirAll.Created)
+	if len(made) != 3 {
+		t.Errorf("Root.MkdirAll made 3 directories: %d leaves\n%s", len(made), tree.String())
+	}
+	free(made)
+	if err := r.MkdirAll("p/q/r", 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if again := tree.Find(Root.MkdirAll.Created); len(again) != 3 {
+		t.Errorf("Root.MkdirAll of what exists grew: %d leaves", len(again))
+		free(again)
+	} else {
+		free(again)
+	}
+
+	if err := r.Chmod("chmod", 0640); err != nil {
+		t.Fatal(err.Message)
+	}
+	chm := leafAt(t, tree, Root.Chmod.Changed)
+	if str(t, chm, "name") != "chmod" || num(t, chm, "mode") != 0640 {
+		t.Errorf("Root.Chmod: %s", tree.String())
+	}
+	if err := r.Chown("chmod", -1, -1); err != nil {
+		t.Fatal(err.Message)
+	}
+	own := leafAt(t, tree, Root.Chown.Changed)
+	if str(t, own, "name") != "chmod" || num(t, own, "uid") != -1 || num(t, own, "gid") != -1 {
+		t.Errorf("Root.Chown: %s", tree.String())
+	}
+	if err := r.Lchown("chmod", -1, -1); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, Root.Lchown.Changed, "chmod")
+	if err := r.Chtimes("chmod", testTime, testTime); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, Root.Chtimes.Changed, "chmod")
+	if err := r.Chtimes("chmod", time.Time{}, time.Time{}); err != nil {
+		t.Fatal(err.Message)
+	}
+	if found := tree.Find(Root.Chtimes.Changed); len(found) != 1 {
+		t.Errorf("two zero times changed something: %d leaves", len(found))
+		free(found)
+	} else {
+		free(found)
+	}
+
+	if err := r.Rename("old", "older"); err != nil {
+		t.Fatal(err.Message)
+	}
+	ren := leafAt(t, tree, Root.Rename.Renamed)
+	if str(t, ren, "from") != "old" || str(t, ren, "to") != "older" {
+		t.Errorf("Root.Rename: %s", tree.String())
+	}
+	if err := r.Link("older", "hard"); err != nil {
+		t.Fatal(err.Message)
+	}
+	lnk := leafAt(t, tree, Root.Link.Linked)
+	if str(t, lnk, "from") != "older" || str(t, lnk, "to") != "hard" {
+		t.Errorf("Root.Link: %s", tree.String())
+	}
+	if err := r.Symlink("older", "soft"); err != nil {
+		t.Fatal(err.Message)
+	}
+	sym := leafAt(t, tree, Root.Symlink.Linked)
+	if str(t, sym, "from") != "older" || str(t, sym, "to") != "soft" {
+		t.Errorf("Root.Symlink: %s", tree.String())
+	}
+
+	sub, err := r.OpenRoot("sub")
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, Root.OpenRoot.Opened, "sub")
+	if err := sub.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+	// The one leaf of Shut that there is so far is the one of the Root of
+	// the directory sub (a File of the package grows Shut too, but not along
+	// Root.Close).
+	shut := leafAt(t, tree, Root.Close.Shut)
+	n0 := tree.Len()
+	if str(t, shut, "name") != in(dir, "sub") {
+		t.Errorf("Root.Close: %s", tree.String())
+	}
+	if err := sub.Close(); err != nil || tree.Len() != n0 {
+		t.Errorf("a second Close")
+	}
+
+	if err := r.Remove("hard"); err != nil {
+		t.Fatal(err.Message)
+	}
+	named(t, tree, Root.Remove.Removed, "hard")
+	if err := r.RemoveAll("p"); err != nil {
+		t.Fatal(err.Message)
+	}
+	all := leafAt(t, tree, Root.RemoveAll.Removed)
+	if str(t, all, "name") != "p" || num(t, all, "entries") != 3 {
+		t.Errorf("Root.RemoveAll: %s", tree.String())
+	}
+	if err := r.RemoveAll("not there"); err != nil {
+		t.Fatal(err.Message)
+	}
+	if found := tree.Find(Root.RemoveAll.Removed); len(found) != 1 {
+		t.Errorf("RemoveAll of nothing grew: %d leaves", len(found))
+		free(found)
+	} else {
+		free(found)
+	}
+
+	// What reads grows nothing, and a call that fails neither.
+	n := tree.Len()
+	if _, err := r.Stat("older"); err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := r.Lstat("soft"); err != nil {
+		t.Fatal(err.Message)
+	}
+	if target, err := r.Readlink("soft", context.temp); err != nil || target != "older" {
+		t.Fatalf("Readlink: %q, %s", target, msg(err))
+	}
+	if tree.Len() != n {
+		t.Errorf("Stat, Lstat and Readlink grew:\n%s", tree.String())
+	}
+	e1 := r.Mkdir("../x", 0777)
+	e2 := r.Remove("missing")
+	_, e3 := r.OpenFile("../x", O_RDONLY, 0)
+	e4 := r.Rename("missing", "x")
+	e5 := r.Chmod("missing", 0600)
+	if e1 == nil || e2 == nil || e3 == nil || e4 == nil || e5 == nil {
+		t.Errorf("a call that must fail did not")
+	}
+	free(e1)
+	free(e2)
+	free(e3)
+	free(e4)
+	free(e5)
+	if tree.Len() != n {
+		t.Errorf("failed calls of Root grew:\n%s", tree.String())
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+	if tree.Len() != n+1 {
+		t.Errorf("Close of the Root:\n%s", tree.String())
+	}
+}

@@ -1,0 +1,502 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/removeall_test.go
+// (TestRemoveAllLongPath, TestRemoveAllButReadOnlyAndPathError,
+// TestRemoveAllWithMoreErrorThanReqSize) and src/os/getwd_unix_test.go, and
+// written for Varemara: trees whose paths are longer than the system takes.
+
+package os
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// makeDeep makes directories one in the other with the name, depth of them, below
+// the current directory, which it leaves as it was found, and puts a file of
+// each level in it: "f" at the bottom and in every tenth level. It returns the
+// length of the path below the current directory.
+func makeDeep(t *testing.T, name string, depth int) int {
+	here, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	for i := 0; i < depth; i++ {
+		if err := Mkdir(name, 0755); err != nil {
+			t.Fatalf("Could not mkdir %s at depth %d: %s", name, i, err.Message)
+		}
+		if err := Chdir(name); err != nil {
+			t.Fatalf("Could not chdir %s at depth %d: %s", name, i, err.Message)
+		}
+		if i%10 == 0 {
+			if err := WriteFile("f", bytesOf("x"), 0644); err != nil {
+				t.Fatalf("Could not write at depth %d: %s", i, err.Message)
+			}
+		}
+	}
+	if err := WriteFile("f", bytesOf("x"), 0644); err != nil {
+		t.Fatal(err.Message)
+	}
+	// Chdir out of the tree before attempting to remove it.
+	if err := Chdir(here); err != nil {
+		t.Fatalf("Could not chdir: %s", err.Message)
+	}
+	return depth * (len(name) + 1)
+}
+
+func TestRemoveAllLongPath(t *testing.T) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chdir(old) }()
+	startPath := tempDir(t)
+	defer removeAll(t, startPath)
+	if err := Chdir(startPath); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	// Removing paths with over 4096 chars commonly fails.
+	makeDeep(t, strings.Repeat("a", 100, context.temp), 41)
+
+	// Chdir out of startPath before attempting to remove it.
+	if err := Chdir(in(startPath, "..")); err != nil {
+		t.Fatalf("Could not chdir: %s", err.Message)
+	}
+
+	if err := RemoveAll(startPath); err != nil {
+		t.Errorf("RemoveAll could not remove long file path %s: %s", startPath, err.Message)
+	}
+	if _, err := Lstat(startPath); err == nil {
+		t.Errorf("%s exists after RemoveAll", startPath)
+	}
+}
+
+// TestRemoveAllDeepTree removes a tree whose path is longer than 4096 bytes
+// and which is 700 levels deep, each level a directory in the one above: the
+// way down is by the descriptor of the directory above, so no path of the
+// system is longer than a name. The descriptors are all given back. Getwd of
+// the deepest directory is the path of it, which the system will not say.
+func TestRemoveAllDeepTree(t *testing.T) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chdir(old) }()
+	startPath := tempDir(t)
+	defer removeAll(t, startPath)
+	if err := Chdir(startPath); err != nil {
+		t.Fatal(err.Message)
+	}
+	const depth = 700
+	long := makeDeep(t, "level", depth)
+	if long <= 4096 {
+		t.Fatalf("the path is %d bytes", long)
+	}
+	before := openFds()
+	if err := RemoveAll(in(startPath, "level")); err != nil {
+		t.Errorf("RemoveAll of a tree of %d levels: %s (%s)", depth, err.Message, err.Route(context.temp))
+	}
+	if after := openFds(); after != before {
+		t.Errorf("%d descriptors open after RemoveAll, there were %d", after, before)
+	}
+	if _, err := Lstat("level"); err == nil {
+		t.Errorf("the tree is still there")
+	}
+}
+
+// TestRemoveAllDeepOutcome: the tree that a program removes is one leaf, with
+// the number of what went.
+func TestRemoveAllDeepCount(t *testing.T) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chdir(old) }()
+	startPath := tempDir(t)
+	defer removeAll(t, startPath)
+	if err := Chdir(startPath); err != nil {
+		t.Fatal(err.Message)
+	}
+	makeDeep(t, "d", 30)
+	// 30 directories, a file in the levels 0, 10 and 20 and one at the bottom.
+	removed := 0
+	if res := removeAllPath(in(startPath, "d"), &removed); res.failed() {
+		t.Fatalf("removeAllPath: %s %d", res.op, res.errno)
+	}
+	if removed != 30+4 {
+		t.Errorf("removed %d files and directories, want 34", removed)
+	}
+}
+
+// TestRemoveAllDeepKeepsTreeOnError: a directory that cannot be read, in the
+// middle of a deep tree, leaves the tree above it as far as it goes, and the
+// error says where.
+func TestRemoveAllDeepErrorPath(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if err := MkdirAll(in(dir, "a/b/c/d"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := WriteFile(in(dir, "a/b/c/d/f"), nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Chmod(in(dir, "a/b/c/d"), 0555); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chmod(in(dir, "a/b/c/d"), 0777) }()
+	err := RemoveAll(in(dir, "a"))
+	if err == nil || !err.HasRoute(RemoveAll.Permission) || errnoOf(err) != 13 {
+		t.Fatalf("RemoveAll of a tree with a directory that cannot be changed: %s", msg(err))
+	}
+	if got, want := text(err, "path"), in(dir, "a/b/c/d/f"); got != want || text(err, "op") != "unlinkat" {
+		t.Errorf("the error says %q (%s), want %q", got, text(err, "op"), want)
+	}
+	// Everything that could go is gone: a, b and c stay since d does.
+	if _, err := Lstat(in(dir, "a/b/c/d/f")); err != nil {
+		t.Errorf("the file in the directory that cannot be changed: %s", msg(err))
+	}
+}
+
+func TestRemoveAllButReadOnlyAndPathError(t *testing.T) {
+	tempDir := tempDir(t)
+	defer removeAll(t, tempDir)
+	dirs := []string{
+		"a",
+		"a/x",
+		"a/x/1",
+		"b",
+		"b/y",
+		"b/y/2",
+		"c",
+		"c/z",
+		"c/z/3",
+	}
+	readonly := []string{
+		"b",
+	}
+	inReadonly := func(d string) bool {
+		for _, ro := range readonly {
+			if d == ro {
+				return true
+			}
+			if slash := strings.LastIndex(d, "/"); slash >= 0 && d[:slash] == ro {
+				return true
+			}
+		}
+		return false
+	}
+
+	for _, dir := range dirs {
+		if err := Mkdir(in(tempDir, dir), 0777); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	for _, dir := range readonly {
+		if err := Chmod(in(tempDir, dir), 0555); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	// (A defer runs at the end of its block, so it is not in the loop.)
+	defer func() {
+		for _, dir := range readonly {
+			_ = Chmod(in(tempDir, dir), 0777)
+		}
+	}()
+
+	err := RemoveAll(tempDir)
+	if err == nil {
+		t.Fatal("RemoveAll succeeded unexpectedly")
+	}
+	if want := in(tempDir, "b/y"); text(err, "path") != want || !err.HasRoute(RemoveAll.Permission) {
+		t.Errorf("RemoveAll(%q): path %q, %s, want %q and Permission", tempDir, text(err, "path"), msg(err), want)
+	}
+
+	for _, dir := range dirs {
+		_, err := Stat(in(tempDir, dir))
+		if inReadonly(dir) {
+			if err != nil {
+				t.Errorf("file %q was deleted but should still exist", dir)
+			}
+		} else if err == nil {
+			t.Errorf("file %q still exists but should have been deleted", dir)
+		}
+	}
+}
+
+func TestRemoveAllWithMoreErrorThanReqSize(t *testing.T) {
+	tmpDir := tempDir(t)
+	defer removeAll(t, tmpDir)
+	path := in(tmpDir, "_TestRemoveAllWithMoreErrorThanReqSize_")
+
+	if err := MkdirAll(path, 0777); err != nil {
+		t.Fatalf("MkdirAll %q: %s", path, err.Message)
+	}
+	for i := 0; i < 1025; i++ {
+		fpath := in(path, strings.Concat(context.temp, "file", strconv.Itoa(i, context.temp)))
+		fd, err := Create(fpath)
+		if err != nil {
+			t.Fatalf("create %q: %s", fpath, err.Message)
+		}
+		_ = fd.Close()
+	}
+
+	if err := Chmod(path, 0555); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chmod(path, 0755) }()
+
+	err := RemoveAll(path)
+	if err == nil || !err.HasRoute(RemoveAll.Permission) {
+		t.Fatalf("RemoveAll(<read-only directory>) = %s; want Permission", msg(err))
+	}
+
+	dir, err := Open(path)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = dir.Close() }()
+
+	names, _ := dir.ReadDir(1025, context.temp)
+	if len(names) < 1025 {
+		t.Fatalf("RemoveAll(<read-only directory>) unexpectedly removed %d read-only files from that directory", 1025-len(names))
+	}
+}
+
+// TestRemoveAllManyEntries removes a directory of 3000 files: the names are read
+// in parts of 1024.
+func TestRemoveAllManyEntries(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	many := in(dir, "many")
+	if err := Mkdir(many, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	for i := 0; i < 3000; i++ {
+		fpath := in(many, strconv.Itoa(i, context.temp))
+		fd, err := Create(fpath)
+		if err != nil {
+			t.Fatalf("create %q: %s", fpath, err.Message)
+		}
+		_ = fd.Close()
+	}
+	removed := 0
+	if res := removeAllPath(many, &removed); res.failed() {
+		t.Fatalf("removeAllPath: %s %d", res.op, res.errno)
+	}
+	if removed != 3001 {
+		t.Errorf("removed %d, want 3001", removed)
+	}
+	if _, err := Lstat(many); err == nil {
+		t.Errorf("the directory is still there")
+	}
+}
+
+// TestRemoveAllFailed: a path below a file is Failed (ENOTDIR), as Go's unlinkat
+// says it, and a link is removed and not followed.
+func TestRemoveAllFailedAndLink(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if err := WriteFile(in(dir, "file"), nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	err := RemoveAll(in(dir, "file/x"))
+	if err == nil || !err.HasRoute(RemoveAll.Failed) || errnoOf(err) != 20 || text(err, "op") != "unlinkat" {
+		t.Errorf("RemoveAll below a file: %s", msg(err))
+	}
+	if err := Mkdir(in(dir, "target"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := WriteFile(in(dir, "target/keep"), nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Symlink("target", in(dir, "link")); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := RemoveAll(in(dir, "link")); err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := Lstat(in(dir, "link")); err == nil {
+		t.Errorf("the link is still there")
+	}
+	if _, err := Lstat(in(dir, "target/keep")); err != nil {
+		t.Errorf("what the link names was removed: %s", msg(err))
+	}
+}
+
+func testGetwdDeep(t *testing.T, setPWD bool) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	oldPWD := Getenv("PWD")
+	defer func() { _ = Chdir(old); _ = Setenv("PWD", strings.Clone(oldPWD, context.temp)) }()
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+
+	dir := tmp
+	if err := Chdir(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+	if setPWD {
+		_ = Setenv("PWD", dir)
+	} else {
+		_ = Setenv("PWD", "")
+	}
+
+	name := strings.Repeat("a", 200, context.temp)
+	for {
+		if err := Mkdir(name, 0700); err != nil {
+			t.Fatal(err.Message)
+		}
+		if err := Chdir(name); err != nil {
+			t.Fatal(err.Message)
+		}
+		if setPWD {
+			dir = strings.Concat(context.temp, dir, "/", name)
+			if err := Setenv("PWD", dir); err != nil {
+				t.Fatal(err.Message)
+			}
+		}
+
+		wd, err := Getwd(context.temp)
+		if err != nil {
+			t.Fatalf("Getwd of %d bytes: %s", len(dir), msg(err))
+		}
+		if setPWD && wd != dir {
+			t.Fatalf("Getwd: got %q, want same value as $PWD: %q", wd, dir)
+		}
+		if !setPWD && !strings.HasSuffix(wd, strings.Concat(context.temp, "/", name)) {
+			t.Fatalf("Getwd: got %q", wd)
+		}
+		if _, err := Stat(wd); err != nil || len(wd) > 4096 {
+			t.Logf("Done; len(wd)=%d", len(wd))
+			if err != nil && errnoOf(err) != 36 {
+				t.Fatalf("unexpected Stat error: %s", msg(err))
+			}
+			break
+		}
+	}
+}
+
+func TestGetwdDeep(t *testing.T) {
+	testGetwdDeep(t, false)
+}
+
+func TestGetwdDeepWithPWDSet(t *testing.T) {
+	testGetwdDeep(t, true)
+}
+
+// TestGetwdLongPath: the walk through ".." gives up when its path to the
+// parent reaches 1024 bytes, which is 340 levels, and fails with Failed (the
+// error number ENAMETOOLONG): a tree of 2100 levels is deeper than that and
+// longer than a path of the system.
+func TestGetwdLongPath(t *testing.T) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	oldPWD := Getenv("PWD")
+	defer func() { _ = Chdir(old); _ = Setenv("PWD", strings.Clone(oldPWD, context.temp)) }()
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if err := Chdir(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+	_ = Setenv("PWD", "")
+	depth := 0
+	for ; depth < 2100; depth++ {
+		if err := Mkdir("ab", 0700); err != nil {
+			t.Fatal(err.Message)
+		}
+		if err := Chdir("ab"); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	wd, err := Getwd(context.temp)
+	if err == nil || !err.HasRoute(Getwd.Failed) || errnoOf(err) != 36 || text(err, "op") != "getwd" {
+		t.Errorf("Getwd below %d directories = a path of %d bytes, %s", depth, len(wd), msg(err))
+	}
+	// The way back, and the way to remove it.
+	for ; depth > 0; depth-- {
+		if err := Chdir(".."); err != nil {
+			t.Fatalf("Chdir ..: %s", err.Message)
+		}
+	}
+	if err := Chdir(old); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := RemoveAll(in(dir, "ab")); err != nil {
+		t.Errorf("RemoveAll of the tree of 2100 levels: %s", msg(err))
+	}
+}
+
+// TestLongPath is Go's test of paths of 247 to 400 bytes (which Windows
+// needs a long name for); here it is a test that the functions of the package
+// work with a path that long.
+func TestLongPath(t *testing.T) {
+	tmpdir := tempDir(t)
+	defer removeAll(t, tmpdir)
+
+	// Test the boundary of 247, 248 and 249 characters (including the NUL).
+	sizes := []int{247, 248, 249, 400}
+	for len(tmpdir) < 400 {
+		tmpdir = strings.Concat(context.temp, tmpdir, "/dir3456789")
+	}
+	for _, sz := range sizes {
+		t.Run(strings.Concat(context.temp, "length=", strconv.Itoa(sz, context.temp)), func(t *testing.T) {
+			sizedTempDir := strings.Concat(context.temp, tmpdir[:sz-1], "x") // Ensure it does not end with a slash.
+
+			// The various sized runs are for this call to trigger the boundary
+			// condition.
+			if err := MkdirAll(sizedTempDir, 0755); err != nil {
+				t.Fatalf("MkdirAll failed: %s", err.Message)
+			}
+			data := bytesOf("hello world\n")
+			if err := WriteFile(strings.Concat(context.temp, sizedTempDir, "/foo.txt"), data, 0644); err != nil {
+				t.Fatalf("WriteFile() failed: %s", err.Message)
+			}
+			if err := Rename(strings.Concat(context.temp, sizedTempDir, "/foo.txt"), strings.Concat(context.temp, sizedTempDir, "/bar.txt")); err != nil {
+				t.Fatalf("Rename failed: %s", err.Message)
+			}
+			mtime := time.Now().Truncate(time.Minute)
+			if err := Chtimes(strings.Concat(context.temp, sizedTempDir, "/bar.txt"), mtime, mtime); err != nil {
+				t.Fatalf("Chtimes failed: %s", err.Message)
+			}
+			if err := Symlink(strings.Concat(context.temp, sizedTempDir, "/bar.txt"), strings.Concat(context.temp, sizedTempDir, "/symlink.txt")); err != nil {
+				t.Fatalf("Symlink failed: %s", err.Message)
+			}
+			if err := Link(strings.Concat(context.temp, sizedTempDir, "/bar.txt"), strings.Concat(context.temp, sizedTempDir, "/link.txt")); err != nil {
+				t.Fatalf("Link failed: %s", err.Message)
+			}
+			names := []string{"bar.txt", "symlink.txt", "link.txt"}
+			for _, wantSize := range []int64{int64(len(data)), 0} {
+				for _, name := range names {
+					path := strings.Concat(context.temp, sizedTempDir, "/", name)
+					dir, err := Stat(path)
+					if err != nil {
+						t.Fatalf("Stat(%q) failed: %s", path, err.Message)
+					}
+					got, err := ReadFile(path, context.temp)
+					if err != nil {
+						t.Fatalf("ReadFile(%q) failed: %s", path, err.Message)
+					}
+					filesize := int64(len(got))
+					if dir.Size() != filesize || filesize != wantSize {
+						t.Errorf("Size(%q) is %d, len(ReadFile()) is %d, want %d", path, dir.Size(), filesize, wantSize)
+					}
+					if err = Chmod(path, dir.Mode()); err != nil {
+						t.Fatalf("Chmod(%q) failed: %s", path, err.Message)
+					}
+				}
+				if err := Truncate(strings.Concat(context.temp, sizedTempDir, "/bar.txt"), 0); err != nil {
+					t.Fatalf("Truncate failed: %s", err.Message)
+				}
+			}
+		})
+	}
+}

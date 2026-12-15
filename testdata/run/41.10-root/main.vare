@@ -1,0 +1,45 @@
+// 41.10: os.Root keeps a program inside one directory: it makes a tree, writes and reads a file in it, and a name that leaves the directory fails with PathEscapes.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+func main() {
+	dir, err := os.MkdirTemp("", "root-demo-*")
+	if err != nil {
+		fmt.Println("MkdirTemp:", err.Message)
+		return
+	}
+	defer strings.Free(dir) // first, so that it runs last
+	defer func() { _ = os.RemoveAll(dir) }()
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		fmt.Println("OpenRoot:", err.Message)
+		return
+	}
+	defer func() { _ = r.Close() }()
+	if err := r.MkdirAll("a/b", 0755); err != nil {
+		fmt.Println("MkdirAll:", err.Message)
+		return
+	}
+	hello := strings.Bytes("hello")
+	defer free(hello)
+	if err := r.WriteFile("a/b/file.txt", hello, 0644); err != nil {
+		fmt.Println("WriteFile:", err.Message)
+		return
+	}
+	data, err := r.ReadFile("a/b/file.txt")
+	if err != nil {
+		fmt.Println("ReadFile:", err.Message)
+		return
+	}
+	fmt.Println("read", len(data), "bytes")
+	free(data)
+	_, err = r.Open("a/../../outside")
+	if err != nil {
+		fmt.Println("escape:", err.Message)
+	}
+}

@@ -24,7 +24,20 @@ const (
 	O_APPEND  = 0x400
 	O_SYNC    = 0x101000
 	O_CLOEXEC = 0x80000
+
+	// O_DIRECTORY fails the open of anything that is no directory, O_NOFOLLOW
+	// that of a symbolic link as the last element of the path, and O_PATH
+	// opens a file that is only named: it can be asked about, and it can be a
+	// directory to open below, and nothing else.
+	O_DIRECTORY = 0x10000
+	O_NOFOLLOW  = 0x20000
+	O_PATH      = 0x200000
 )
+
+// AtCwd, as the directory of a call that takes one (Openat and its kind),
+// stands for the current directory of the process: a path is then relative to
+// it, as for the calls without a directory.
+const AtCwd = atFdCwd
 
 // The error numbers that the library looks at.
 const (
@@ -40,6 +53,9 @@ const (
 	ERANGE       = 34
 	ENAMETOOLONG = 36
 	ENOTEMPTY    = 39
+	ELOOP        = 40
+	EMLINK       = 31
+	EOPNOTSUPP   = 95
 )
 
 // The type of a file in FileStat.Mode (S_IFMT and its values), and the
@@ -222,6 +238,84 @@ func Getcwd(buf []byte) (n int, errno int) {
 		return 0, ERANGE
 	}
 	return osGetcwd(&buf[0], len(buf))
+}
+
+// The calls that work below a directory (SPEC §26.11). Each takes the
+// descriptor of an open directory as its first parameter, or AtCwd, and a path
+// relative to it: a path that starts with a slash is the same for every
+// directory. They are the calls above with a directory, and a path is looked
+// up in the one that is given: one name at a time, below the one before, is
+// how a program stays inside a directory (os.Root). The kernel gives them
+// these names: openat, mkdirat, unlinkat, renameat, newfstatat (statx here),
+// readlinkat, symlinkat, linkat, fchmodat, fchownat and utimensat.
+
+// Openat is FileOpen for a path relative to the open directory dirfd. It
+// returns the file descriptor.
+func Openat(dirfd int, path *byte, flags int, perm uint32) (fd int, errno int) {
+	f, e := osOpenat(int32(dirfd), path, int32(flags), perm)
+	return int(f), e
+}
+
+// Mkdirat is Mkdir for a path relative to the open directory dirfd.
+func Mkdirat(dirfd int, path *byte, perm uint32) (errno int) {
+	return osMkdirat(int32(dirfd), path, perm)
+}
+
+// Unlinkat removes the file at path, relative to the open directory dirfd:
+// a file that is no directory, or with dir a directory that is empty.
+func Unlinkat(dirfd int, path *byte, dir bool) (errno int) {
+	return osUnlinkat(int32(dirfd), path, dir)
+}
+
+// Renameat is Rename for two paths, each relative to a directory of its own.
+func Renameat(olddirfd int, from *byte, newdirfd int, to *byte) (errno int) {
+	return osRenameat(int32(olddirfd), from, int32(newdirfd), to)
+}
+
+// Fstatat is FileStatAt for a path relative to the open directory dirfd:
+// about the file that a symbolic link names when follow is set, about the link
+// itself otherwise.
+func Fstatat(dirfd int, path *byte, follow bool, st *FileStat) (errno int) {
+	return osFstatat(int32(dirfd), path, follow, st)
+}
+
+// Readlinkat is Readlink for a path relative to the open directory dirfd.
+func Readlinkat(dirfd int, path, buf *byte, n int) (length, errno int) {
+	return osReadlinkat(int32(dirfd), path, buf, n)
+}
+
+// Symlinkat is Symlink for a link at a path relative to the open directory
+// dirfd. The target is what the link says: it is not looked up.
+func Symlinkat(target *byte, dirfd int, link *byte) (errno int) {
+	return osSymlinkat(target, int32(dirfd), link)
+}
+
+// Linkat is Link for two paths, each relative to a directory of its own. When
+// from is a symbolic link the new name is a link to the link, not to what it
+// names.
+func Linkat(olddirfd int, from *byte, newdirfd int, to *byte) (errno int) {
+	return osLinkat(int32(olddirfd), from, int32(newdirfd), to)
+}
+
+// Fchmodat is Chmod for a path relative to the open directory dirfd. With
+// follow false the permissions of a symbolic link that is the last element are
+// the ones asked for, which Linux cannot give (EOPNOTSUPP): the call is then
+// good for everything that is no link, and does not follow one.
+func Fchmodat(dirfd int, path *byte, mode uint32, follow bool) (errno int) {
+	return osFchmodat(int32(dirfd), path, mode, follow)
+}
+
+// Fchownat is Chown for a path relative to the open directory dirfd; -1 leaves
+// the owner or the group as it is. With follow false a symbolic link that is
+// the last element gets them itself.
+func Fchownat(dirfd int, path *byte, uid, gid int, follow bool) (errno int) {
+	return osFchownat(int32(dirfd), path, int32(uid), int32(gid), follow)
+}
+
+// Utimensat is Utimes for a path relative to the open directory dirfd. With
+// follow false a symbolic link that is the last element gets the times itself.
+func Utimensat(dirfd int, path *byte, times *[4]int64, follow bool) (errno int) {
+	return osUtimensat(int32(dirfd), path, times, follow)
 }
 
 // Getpid returns the number of the process.

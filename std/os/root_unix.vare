@@ -1,0 +1,314 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/root_unix.go and
+// src/os/root_nonwindows.go.
+
+package os
+
+import (
+	"runtime"
+)
+
+// What doInRoot and the functions below it return besides an error number of
+// the system (which is above 0): Go's errSymlink and errPathEscapes, and the
+// errors that Go makes with errors.New for a Root.
+const (
+	rootErrSymlink = -1 // the name is a symbolic link: its text is in rootWalk.pending
+	rootErrEscapes = -2 // Go's errPathEscapes: "path escapes from parent"
+	rootErrEmpty   = -3 // "empty path"
+	rootErrClosed  = -4 // the Root was closed: Go's ErrClosed
+	rootErrMode    = -5 // "unsupported file mode"
+	rootErrNul     = -6 // a name with a zero byte: Go's EINVAL from BytePtrFromString
+)
+
+// rootCpath is cpath for a name below a directory: a name with a zero byte is
+// rootErrNul, which is Go's EINVAL of BytePtrFromString, and not an error
+// number of the system.
+func rootCpath(name string, buf *pathBuf) (p *byte, code int) {
+	p, code = cpath(name, buf)
+	if code == runtime.EINVAL {
+		code = rootErrNul
+	}
+	return p, code
+}
+
+// isNoFollowErr reports whether err may result from O_NOFOLLOW blocking an
+// open operation (Go's eloop_other.go, for Linux).
+func isNoFollowErr(code int) bool {
+	return code == runtime.ELOOP || code == runtime.EMLINK
+}
+
+// rootClose closes a descriptor of a Root, which no error can matter to.
+func rootClose(fd int) { _ = runtime.FileClose(fd) }
+
+// rootOpen opens name below the directory parent, with the flags and the
+// permissions, as Go's unix.Openat does, and returns the descriptor or the
+// error number.
+func rootOpen(parent int, name string, flags int, perm uint32) (fd int, code int) {
+	var buf pathBuf
+	p, e := rootCpath(name, &buf)
+	for e == 0 {
+		fd, e = runtime.Openat(parent, p, flags, perm)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		return -1, e
+	}
+	return fd, 0
+}
+
+// rootOpenDir opens the directory name below parent, without following a link
+// (Go's rootOpenDir). A name that is a link is rootErrSymlink, with its text in
+// w when there is one. Used to open every element of a path but the last.
+func rootOpenDir(w *rootWalk, parent int, name string) (fd int, code int) {
+	fd, code = rootOpen(parent, name, runtime.O_NOFOLLOW|runtime.O_CLOEXEC|runtime.O_DIRECTORY, 0)
+	if isNoFollowErr(code) || code == runtime.ENOTDIR {
+		code = checkSymlink(w, parent, name, code)
+	} else if code == runtime.EOPNOTSUPP {
+		// ENOTSUP and EOPNOTSUPP are often, but not always, the same errno.
+		// Translate both to ENOTDIR, since this indicates a non-terminal
+		// path component was not a directory.
+		code = runtime.ENOTDIR
+	}
+	return fd, code
+}
+
+
+// checkSymlink resolves the symlink name in parent, and returns rootErrSymlink
+// with the link text in w.pending; with no w it only finds out that the name is
+// a link. If name is not a symlink, it returns orig.
+func checkSymlink(w *rootWalk, parent int, name string, orig int) int {
+	var buf pathBuf
+	p, e := rootCpath(name, &buf)
+	if e != 0 {
+		return orig
+	}
+	var none [1]byte
+	into, room := &none[0], len(none)
+	if w != nil {
+		into, room = &w.pending[0], len(w.pending)
+	}
+	n := 0
+	for {
+		n, e = runtime.Readlinkat(parent, p, into, room)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e != 0 {
+		return orig
+	}
+	if w != nil {
+		w.pendingLen = n
+	}
+	return rootErrSymlink
+}
+
+// readlinkat writes what the link name in the directory fd says into buf and
+// returns how many bytes it wrote, or the error number. A link is never longer
+// than a path of the system.
+func readlinkat(fd int, name string, buf *pathBuf) (n int, code int) {
+	var path pathBuf
+	p, e := rootCpath(name, &path)
+	for e == 0 {
+		n, e = runtime.Readlinkat(fd, p, &buf[0], len(buf))
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		return 0, e
+	}
+	if n >= len(buf) {
+		return 0, runtime.ENAMETOOLONG
+	}
+	return n, 0
+}
+
+// afterResolvingSymlink is Go's function of that name: it asks whether the
+// last element is a link, and returns the link as rootErrSymlink; else it
+// returns 0 and the caller does its call.
+//
+// On systems which use fchmodat, fchownat, etc., we have a race condition:
+// When "name" is a symlink, Root.Chmod("name") should act on the target of
+// that link. However, fchmodat doesn't allow us to chmod a file only if it is
+// not a symlink; the AT_SYMLINK_NOFOLLOW parameter causes the operation to act
+// on the symlink itself.
+//
+// We do the best we can by first checking to see if the target of the
+// operation is a symlink, and only attempting the fchmodat if it is not. If
+// the target is replaced between the check and the fchmodat, we will chmod the
+// symlink rather than following it.
+//
+// This race condition is unfortunate, but does not permit escaping a root: We
+// may act on the wrong file, but that file will be contained within the root.
+func afterResolvingSymlink(w *rootWalk, parent int, name string) int {
+	return checkSymlink(w, parent, name, 0)
+}
+
+// The calls of the layer below a directory, as Go's package os names them
+// (root_unix.go). Each returns the error number, 0 for none.
+
+func chmodat(w *rootWalk, parent int, name string, mode FileMode) int {
+	if code := afterResolvingSymlink(w, parent, name); code != 0 {
+		return code
+	}
+	var buf pathBuf
+	p, e := rootCpath(name, &buf)
+	for e == 0 {
+		e = runtime.Fchmodat(parent, p, syscallMode(mode), false)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	return e
+}
+
+func chownat(w *rootWalk, parent int, name string, uid, gid int) int {
+	if code := afterResolvingSymlink(w, parent, name); code != 0 {
+		return code
+	}
+	return lchownat(parent, name, uid, gid)
+}
+
+func lchownat(parent int, name string, uid, gid int) int {
+	var buf pathBuf
+	p, e := rootCpath(name, &buf)
+	for e == 0 {
+		e = runtime.Fchownat(parent, p, uid, gid, false)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	return e
+}
+
+func chtimesat(w *rootWalk, parent int, name string, times *[4]int64) int {
+	if code := afterResolvingSymlink(w, parent, name); code != 0 {
+		return code
+	}
+	var buf pathBuf
+	p, e := rootCpath(name, &buf)
+	for e == 0 {
+		e = runtime.Utimensat(parent, p, times, false)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	return e
+}
+
+func mkdirat(fd int, name string, perm FileMode) int {
+	var buf pathBuf
+	p, e := rootCpath(name, &buf)
+	for e == 0 {
+		e = runtime.Mkdirat(fd, p, syscallMode(perm))
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	return e
+}
+
+func unlinkat(fd int, name string, dir bool) int {
+	var buf pathBuf
+	p, e := rootCpath(name, &buf)
+	for e == 0 {
+		e = runtime.Unlinkat(fd, p, dir)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	return e
+}
+
+func removeat(fd int, name string) int {
+	// The system call interface forces us to know whether
+	// we are removing a file or directory. Try both.
+	e := unlinkat(fd, name, false)
+	if e == 0 {
+		return 0
+	}
+	e1 := unlinkat(fd, name, true)
+	if e1 == 0 {
+		return 0
+	}
+	// Both failed. See comment in Remove for how we decide which error to return.
+	if e1 != runtime.ENOTDIR {
+		return e1
+	}
+	return e
+}
+
+func removefileat(fd int, name string) int { return unlinkat(fd, name, false) }
+
+func removedirat(fd int, name string) int { return unlinkat(fd, name, true) }
+
+func renameat(oldfd int, oldname string, newfd int, newname string) int {
+	var oldBuf, newBuf pathBuf
+	from, e := rootCpath(oldname, &oldBuf)
+	to, e2 := rootCpath(newname, &newBuf)
+	if e == 0 {
+		e = e2
+	}
+	if e != 0 {
+		return e
+	}
+	return runtime.Renameat(oldfd, from, newfd, to)
+}
+
+func linkat(oldfd int, oldname string, newfd int, newname string) int {
+	var oldBuf, newBuf pathBuf
+	from, e := rootCpath(oldname, &oldBuf)
+	to, e2 := rootCpath(newname, &newBuf)
+	if e == 0 {
+		e = e2
+	}
+	if e != 0 {
+		return e
+	}
+	return runtime.Linkat(oldfd, from, newfd, to)
+}
+
+func symlinkat(oldname string, newfd int, newname string) int {
+	var oldBuf, newBuf pathBuf
+	target, e := rootCpath(oldname, &oldBuf)
+	link, e2 := rootCpath(newname, &newBuf)
+	if e == 0 {
+		e = e2
+	}
+	if e != 0 {
+		return e
+	}
+	return runtime.Symlinkat(target, newfd, link)
+}
+
+// lstatat asks about the name below the directory parent, without following a
+// link, and returns the error number.
+func lstatat(parent int, name string, st *runtime.FileStat) int {
+	var buf pathBuf
+	p, e := rootCpath(name, &buf)
+	for e == 0 {
+		e = runtime.Fstatat(parent, p, false, st)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	return e
+}
+
+func isLink(st *runtime.FileStat) bool { return st.Mode&runtime.S_IFMT == runtime.S_IFLNK }
+
+func isDirectory(st *runtime.FileStat) bool { return st.Mode&runtime.S_IFMT == runtime.S_IFDIR }

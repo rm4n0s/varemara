@@ -2401,7 +2401,8 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `os`
 
-- `cpath`: none, it looks for a zero byte in the name of a file, a few dozen bytes, before a call of the system.
+- `cpath` and `rootCpath`: none, they look for a zero byte in the name of a file, a few dozen bytes, before a call of the system (101 ns natively and 12 ns through C for a name of 15 bytes, beside 3795 ns for the call, step 41.10).
+- `splitPathInRoot` (step 41.10): none, measured: it cuts a name at its slashes, 1003 ns natively and 173 ns through gcc `-release` for `a/b/c/d/e/f/g/h`, with the block of parts that it takes from the heap, where the `openat` that each part needs takes 3795 ns; the parts are 1 to 8 bytes, where a call of `IndexByte` costs more than the loop. No vector version was written, so none was deleted. `equalParts` and `joinParts` work on a few parts, `Getwd` and `RemoveAll` on the entries of a directory (a call of the system for each): none.
 
 ### `os/signal`
 

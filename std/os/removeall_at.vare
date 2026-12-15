@@ -1,0 +1,444 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/removeall_at.go and, for
+// splitPath, src/os/path_unix.go.
+
+package os
+
+import (
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+// splitPath returns the base name and parent directory.
+func splitPath(path string) (string, string) {
+	// if no better parent is found, the path is relative from "here"
+	dirname := "."
+
+	// Remove all but one leading slash.
+	for len(path) > 1 && path[0] == '/' && path[1] == '/' {
+		path = path[1:]
+	}
+
+	i := len(path) - 1
+
+	// Remove trailing slashes.
+	for ; i > 0 && path[i] == '/'; i-- {
+		path = path[:i]
+	}
+
+	// if no slashes in path, base is path
+	basename := path
+
+	// Remove leading directory path
+	for i--; i >= 0; i-- {
+		if path[i] == '/' {
+			if i == 0 {
+				dirname = path[:1]
+			} else {
+				dirname = path[:i]
+			}
+			basename = path[i+1:]
+			break
+		}
+	}
+
+	return dirname, basename
+}
+
+// reqSize is how many names removeAllFrom asks for at a time.
+const reqSize = 1024
+
+// An rmErr is what Go's removeAll returns as a *PathError: the failing call
+// (op), the error number, and the path of the file below the directory that
+// the function was given. The path is memory of context.allocator. The zero
+// value is no failure.
+type rmErr struct {
+	op    string
+	errno int
+	path  string
+}
+
+func newRmErr(op string, errno int, path string) rmErr {
+	return rmErr{op: op, errno: errno, path: strings.Clone(path)}
+}
+
+func (e *rmErr) failed() bool { return e.errno != 0 }
+
+// free gives the path back and leaves no failure.
+func (e *rmErr) free() {
+	strings.Free(e.path)
+	*e = rmErr{}
+}
+
+// prefix puts the name of a directory and a slash in front of the path (Go
+// sets pathErr.Path = dir + "/" + pathErr.Path).
+func (e *rmErr) prefix(dir string) {
+	p := strings.Concat(context.allocator, dir, "/", e.path)
+	strings.Free(e.path)
+	e.path = p
+}
+
+// removePathErrno removes the file at p, a file or a directory that is empty,
+// and returns the error number, as [Remove] chooses it.
+func removePathErrno(p *byte) int {
+	// System call interface forces us to know
+	// whether name is a file or directory.
+	// Try both: it is cheaper on average than
+	// doing a Stat plus the right one.
+	var e int
+	for {
+		e = runtime.Unlink(p)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e == 0 {
+		return 0
+	}
+	var e1 int
+	for {
+		e1 = runtime.Rmdir(p)
+		if e1 != runtime.EINTR {
+			break
+		}
+	}
+	if e1 == 0 {
+		return 0
+	}
+	// Both failed: figure out which error to return.
+	// OS X and Linux differ on whether unlink(dir)
+	// returns EISDIR, so can't use that. However,
+	// both agree that rmdir(file) returns ENOTDIR,
+	// so we can use that to decide which error is real.
+	// Rmdir might also return ENOTDIR if given a bad
+	// file path, like /etc/passwd/foo, but in that case,
+	// both errors will be ENOTDIR, so it's okay to
+	// use the error from unlink.
+	if e1 != runtime.ENOTDIR {
+		e = e1
+	}
+	return e
+}
+
+// removeAllPath is Go's removeAll, for the path as the program gave it; it adds
+// to removed what it removes. It records nothing: RemoveAll grows one leaf for
+// all of it.
+func removeAllPath(path string, removed *int) rmErr {
+	context.fate = nil
+
+	var buf pathBuf
+	p, e := cpath(path, &buf)
+	if e != 0 {
+		return newRmErr("remove", e, path)
+	}
+
+	// Simple case: if Remove works, we're done.
+	e = removePathErrno(p)
+	if e == 0 {
+		*removed++
+		return rmErr{}
+	}
+	if e == runtime.ENOENT {
+		return rmErr{}
+	}
+
+	// RemoveAll recurses by deleting the path base from
+	// its parent directory
+	parentDir, base := splitPath(path)
+
+	var dirBuf pathBuf
+	dp, e := cpath(parentDir, &dirBuf)
+	if e != 0 {
+		return newRmErr("open", e, parentDir)
+	}
+	parent := -1
+	for {
+		parent, e = runtime.Openat(runtime.AtCwd, dp, runtime.O_RDONLY|runtime.O_CLOEXEC, 0)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e == runtime.ENOENT {
+		// If parent does not exist, base cannot exist. Fail silently
+		return rmErr{}
+	}
+	if e != 0 {
+		return newRmErr("open", e, parentDir)
+	}
+	defer runtime.FileClose(parent)
+
+	r := removeAllFrom(parent, base, removed)
+	if r.failed() {
+		r.prefix(parentDir)
+	}
+	return r
+}
+
+// removeEnter is the first step of Go's removeAllFrom for the name base in the
+// directory parentFd: it removes the file if it is no directory. It reports
+// descend, with the error number uErr of the removal, when base is a directory
+// whose entries must go first.
+func removeEnter(parentFd int, base string, removed *int) (res rmErr, uErr int, descend bool) {
+	// Simple case: if Unlink (aka remove) works, we're done.
+	err := removefileat(parentFd, base)
+	if err == 0 {
+		*removed++
+		return rmErr{}, 0, false
+	}
+	if err == runtime.ENOENT {
+		return rmErr{}, 0, false
+	}
+
+	// EISDIR means that we have a directory, and we need to
+	// remove its contents.
+	// EPERM or EACCES means that we don't have write permission on
+	// the parent directory, but this entry might still be a directory
+	// whose contents need to be removed.
+	// Otherwise just return the error.
+	if err != runtime.EISDIR && err != runtime.EPERM && err != runtime.EACCES {
+		return newRmErr("unlinkat", err, base), 0, false
+	}
+	return rmErr{}, err, true
+}
+
+// What a directory that removeAllFrom is in the middle of is doing.
+type rmPhase uint8
+
+const (
+	rmOpen   rmPhase = iota // open the directory to recurse into
+	rmRead                  // read the next names
+	rmNames                 // remove the names that were read, one by one
+	rmClosed                // the names are removed and the directory is closed
+	rmFinish                // remove the directory itself
+)
+
+// An rmFrame is a directory of the tree that removeAllFrom has opened and not
+// finished: what each call of Go's removeAllFrom holds in its variables while
+// it calls itself for an entry. The frames are a dynamic array, so the depth of
+// the tree is memory of the heap and no stack of the program.
+type rmFrame struct {
+	parentFd int
+	base     string
+	uErr     int
+	fd       int
+	phase    rmPhase
+	text     []byte   // the names that were read, with a zero behind each: memory of context.allocator
+	names    []string // views of text: memory of context.allocator
+	next     int        // the entry that comes next
+	numErr   int
+	respSize int
+	err      rmErr // Go's recurseErr
+}
+
+// deliver gives the frame the result of removing one of its names: Go's body
+// of the loop over the names.
+func (f *rmFrame) deliver(r rmErr) {
+	if !r.failed() {
+		return
+	}
+	f.numErr++
+	if !f.err.failed() {
+		r.prefix(f.base)
+		f.err = r
+		return
+	}
+	r.free()
+}
+
+// readNames reads up to n names of the open directory fd, after those that it
+// read before (the position of the directory moves back to the entry after the
+// last one that it returns, as File.ReadDir does): Go's file.Readdirnames. "."
+// and ".." are not among them. The names are views of text; both are memory of
+// context.allocator, which the caller frees. It returns the error number of a
+// failure of the system.
+func readNames(fd int, n int) (text []byte, names []string, errno int) {
+	var buf [8192]byte
+	blob := make([dynamic]byte, 0, 0, context.allocator)
+	defer free(blob)
+	var ends [reqSize]int
+	count := 0
+	for full := false; !full; {
+		m, e := runtime.DirRead(fd, buf[:])
+		if e == runtime.EINTR {
+			continue
+		}
+		if e != 0 {
+			return nil, nil, e
+		}
+		if m == 0 {
+			break // the end of the directory
+		}
+		for at := 0; at < m; {
+			d, next := runtime.DirentAt(buf[:m], at)
+			at = next
+			// When removing a directory entry, some systems set
+			// the ino to zero: such an entry is skipped, and so are
+			// "." and "..".
+			if d.Ino == 0 || d.Name == "." || d.Name == ".." {
+				continue
+			}
+			blob = append(blob, bytesOf(d.Name)...)
+			blob = append(blob, 0)
+			ends[count] = len(blob)
+			count++
+			if count == n {
+				// The system has read further than this entry: the
+				// next call goes on behind it.
+				if at < m {
+					_, _ = runtime.FileSeek(fd, d.Off, 0)
+				}
+				full = true
+				break
+			}
+		}
+	}
+	if count == 0 {
+		return nil, nil, 0
+	}
+	text = make([]byte, len(blob), context.allocator)
+	copy(text, blob[:])
+	names = make([]string, count, context.allocator)
+	start := 0
+	for i := 0; i < count; i++ {
+		names[i] = unsafe.String(&text[start], ends[i]-1-start)
+		start = ends[i]
+	}
+	return text, names, 0
+}
+
+// removeAllFrom removes base, a name in the directory parentFd, with all that
+// it holds, going down with openat (so the length of a path does not count),
+// and returns the first failure. It is Go's removeAllFrom, which calls itself
+// for every directory that it finds below; here the calls are the frames of a
+// dynamic array.
+func removeAllFrom(parentFd int, base string, removed *int) (result rmErr) {
+	res, uErr, descend := removeEnter(parentFd, base, removed)
+	if !descend {
+		return res
+	}
+	frames := make([dynamic]rmFrame, 0, 0, context.allocator)
+	defer free(frames)
+	frames = append(frames, rmFrame{parentFd: parentFd, base: base, uErr: uErr, fd: -1})
+
+	for len(frames) > 0 {
+		f := &frames[len(frames)-1]
+		var ret rmErr
+		done := false
+		switch f.phase {
+		case rmOpen:
+			// Open the directory to recurse into.
+			fd, code := rootOpenDir(nil, f.parentFd, f.base)
+			if code != 0 {
+				if code == runtime.ENOENT {
+					f.err.free()
+					done = true
+					break
+				}
+				if code == runtime.ENOTDIR {
+					// Not a directory; return the error from the removefileat.
+					f.err.free()
+					ret = newRmErr("unlinkat", f.uErr, f.base)
+					done = true
+					break
+				}
+				if code == rootErrSymlink {
+					// Not a user-visible error.
+					code = f.uErr
+				}
+				f.err.free()
+				f.err = newRmErr("openfdat", code, f.base)
+				f.phase = rmFinish
+				break
+			}
+			f.fd = fd
+			f.phase = rmRead
+		case rmRead:
+			text, names, e := readNames(f.fd, reqSize)
+			// Errors other than EOF should stop us from continuing.
+			if e != 0 {
+				runtime.FileClose(f.fd)
+				f.fd = -1
+				f.err.free()
+				if e != runtime.ENOENT {
+					ret = newRmErr("readdirnames", e, f.base)
+				}
+				done = true
+				break
+			}
+			f.text = text
+			f.names = names
+			f.next = 0
+			f.respSize = len(names)
+			f.numErr = 0
+			f.phase = rmNames
+		case rmNames:
+			if f.next < len(f.names) {
+				name := f.names[f.next]
+				f.next++
+				r, u, down := removeEnter(f.fd, name, removed)
+				if down {
+					frames = append(frames, rmFrame{parentFd: f.fd, base: name, uErr: u, fd: -1})
+					break
+				}
+				f.deliver(r)
+				break
+			}
+			free(f.names)
+			free(f.text)
+			f.names = nil
+			f.text = nil
+			// If we can delete any entry, break to start new iteration.
+			// Otherwise, we discard current names, get next entries and try deleting them.
+			if f.numErr == reqSize {
+				f.phase = rmRead
+				break
+			}
+			// Removing files from the directory may have caused
+			// the OS to reshuffle it. Simply calling Readdirnames
+			// again may skip some entries. The only reliable way
+			// to avoid this is to close and re-open the
+			// directory. See issue 20841.
+			runtime.FileClose(f.fd)
+			f.fd = -1
+			f.phase = rmClosed
+		case rmClosed:
+			// Finish when the end of the directory is reached
+			if f.respSize < reqSize {
+				f.phase = rmFinish
+			} else {
+				f.phase = rmOpen
+			}
+		case rmFinish:
+			// Remove the directory itself.
+			unlinkError := removedirat(f.parentFd, f.base)
+			switch {
+			case unlinkError == 0:
+				*removed++
+				f.err.free()
+			case unlinkError == runtime.ENOENT:
+				f.err.free()
+			case f.err.failed():
+				ret = f.err
+				f.err = rmErr{}
+			default:
+				ret = newRmErr("unlinkat", unlinkError, f.base)
+			}
+			done = true
+		}
+		if !done {
+			continue
+		}
+		// The frame is finished with ret.
+		frames = frames[:len(frames)-1]
+		if len(frames) == 0 {
+			result = ret
+			break
+		}
+		frames[len(frames)-1].deliver(ret)
+	}
+	return result
+}

@@ -68,14 +68,21 @@ type File struct {
 }
 
 // fileState says whether a File holds a descriptor. The zero value of a
-// File holds none: it is what a nil *File is in Go.
+// File holds none: it is what a nil *File is in Go. A File that a Root opened
+// is open too, with a state of its own (fileInRoot): its name is no path of the
+// system, which a directory that it reads must know. (A field would be one more
+// in the description of the type that every program that has os.Stdout carries.)
 type fileState uint8
 
 const (
 	fileNone fileState = iota
 	fileOpen
 	fileClosed
+	fileInRoot // open, and opened by a Root
 )
+
+// isOpen reports whether the File holds an open descriptor.
+func (f *File) isOpen() bool { return f.state == fileOpen || f.state == fileInRoot }
 
 // Name returns the name of the file as presented to Open.
 //
@@ -192,7 +199,7 @@ func NewFile(fd uintptr, name string) File {
 //
 // For a File that holds no descriptor Fd returns ^uintptr(0).
 func (f *File) Fd() uintptr {
-	if f.state != fileOpen {
+	if !f.isOpen() {
 		return ^uintptr(0)
 	}
 	return uintptr(f.fd)

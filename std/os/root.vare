@@ -1,0 +1,1083 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/root.go, src/os/root_unix.go and
+// src/os/root_openat.go (the methods of Root, which in Go call the functions
+// of root_unix.go and root_openat.go with the same names). This file is
+// generated in the repetitive parts by hand, not by a tool: each method says
+// its own tags, as the language asks.
+
+package os
+
+import (
+	"io/fs"
+	"mem"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+)
+
+// rootKind is the tag that a failure of a method of a Root stands for.
+type rootKind uint8
+
+const (
+	rkOther rootKind = iota
+	rkNotExist
+	rkExist
+	rkPermission
+	rkInvalid
+	rkEscapes
+	rkClosed
+)
+
+// rootKindOf sorts a code of doInRoot as the tags of the methods do.
+func rootKindOf(code int) rootKind {
+	switch code {
+	case rootErrEscapes:
+		return rkEscapes
+	case rootErrClosed:
+		return rkClosed
+	case rootErrEmpty, rootErrMode, rootErrNul:
+		return rkInvalid
+	}
+	if code < 0 {
+		return rkOther
+	}
+	switch errnoKind(code) {
+	case kindNotExist:
+		return rkNotExist
+	case kindExist:
+		return rkExist
+	case kindPermission:
+		return rkPermission
+	}
+	return rkOther
+}
+
+// rootErrno is the number of the system for the metadata "errno" of a failure:
+// 0 for one that is no call of the system.
+func rootErrno(code int) int {
+	switch code {
+	case rootErrEmpty, rootErrMode, rootErrNul:
+		return runtime.EINVAL
+	}
+	if code < 0 {
+		return 0
+	}
+	return code
+}
+
+// rootText is the text of a failure, as Go says it.
+func rootText(code int) string {
+	switch code {
+	case rootErrEscapes:
+		return "path escapes from parent"
+	case rootErrEmpty:
+		return "empty path"
+	case rootErrMode:
+		return "unsupported file mode"
+	case rootErrClosed:
+		return "file already closed"
+	case rootErrNul:
+		return errnoText(runtime.EINVAL)
+	}
+	return errnoText(code)
+}
+
+// Root may be used to only access files within a single directory tree.
+//
+// Methods on Root can only access files and directories beneath a root directory.
+// If any component of a file name passed to a method of Root references a location
+// outside the root, the method fails with PathEscapes.
+// File names may reference the directory itself (.).
+//
+// Methods on Root will follow symbolic links, but symbolic links may not
+// reference a location outside the root.
+// Symbolic links must not be absolute.
+//
+// Methods on Root do not prohibit traversal of filesystem boundaries,
+// Linux bind mounts, /proc special files, or access to Unix device files.
+//
+// Methods on Root are safe to be used from several threads simultaneously.
+//
+// Creating a Root opens a file descriptor referencing the directory. If the
+// directory is moved, methods on Root reference the original directory in its
+// new location.
+//
+// On Unix, [Root.Chmod], [Root.Chown], and [Root.Chtimes] are vulnerable to a race condition.
+// If the target of the operation is changed from a regular file to a symlink
+// while the operation is in progress, the operation may be performed on the link
+// rather than the link target.
+//
+// A Root owns its descriptor and its name, and [Root.Close] ends both: the
+// descriptor is closed and the name, a copy in memory of the allocator that
+// [OpenRoot] was given, is freed (when the last method that runs has left, if
+// one is running). A Root is not copied after it was opened: the copy would
+// close the descriptor a second time. The zero Root was never opened, and
+// every method of it fails with Closed, and its Close with Invalid.
+//
+// The names of the files that a Root opens, and of the FileInfo that it
+// returns, are views of the name that the program gave to the method (Go
+// joins them to the name of the Root), as for [OpenFile] and [Stat].
+type Root struct {
+	// refs is incremented while an operation is using fd.
+	// closed is set when Close is called.
+	// fd is closed when closed is true and refs is 0.
+	mu     sync.Mutex
+	fd     int
+	refs   int  // number of active operations
+	open   bool // set when opened
+	closed bool // set when closed
+	name   string
+	alloc  mem.Allocator
+}
+
+// release closes the descriptor and gives the name back, for the Root that was
+// closed when nothing uses it. The mutex is held.
+func (r *Root) release() {
+	if r.fd >= 0 {
+		rootClose(r.fd)
+		r.fd = -1
+	}
+	strings.Free(r.name, r.alloc)
+	r.name = ""
+}
+
+// joinPath returns the path of name in the directory dir, in memory of a.
+func joinPath(dir, name string, a mem.Allocator) string {
+	if len(dir) > 0 && IsPathSeparator(dir[len(dir)-1]) {
+		return strings.Concat(a, dir, name)
+	}
+	return strings.Concat(a, dir, "/", name)
+}
+
+// newRoot makes a Root over the open directory fd and the name, which is
+// memory of a that the Root owns. If fd is not a directory, it closes it and
+// frees the name, and returns the error number.
+func newRoot(fd int, name string, a mem.Allocator) (r Root, code int) {
+	var st runtime.FileStat
+	e := runtime.EINTR
+	for e == runtime.EINTR {
+		e = runtime.FileStatOf(fd, &st)
+	}
+	if e == 0 && !isDirectory(&st) {
+		rootClose(fd)
+		strings.Free(name, a)
+		return Root{}, runtime.ENOTDIR
+	}
+	return Root{fd: fd, open: true, name: name, alloc: a}, 0
+}
+
+// OpenInRoot opens the file name in the directory dir.
+// It is equivalent to OpenRoot(dir) followed by opening the file in the root.
+//
+// OpenInRoot fails with PathEscapes if any component of the name
+// references a location outside of dir. Its other failures are those of
+// [OpenRoot] and [Root.OpenFile].
+//
+// See [Root] for details and limitations.
+func OpenInRoot(dir, name string) File cant {
+	r := try OpenRoot(dir)
+	defer func() { _ = r.Close() }()
+	return try r.Open(name)
+}
+
+// OpenRoot opens the named directory.
+// It follows symbolic links in the directory name.
+// A failure has the metadata "op" ("open"), "path", "errno" and "text".
+//
+// Allocates: the name of the Root is a copy in memory of a, which
+// [Root.Close] frees.
+func OpenRoot(name string, a mem.Allocator = context.allocator) Root cant NotExist, Permission, Invalid, Failed grows Opened {
+	fd, code := rootOpen(runtime.AtCwd, name, runtime.O_CLOEXEC, 0)
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "open", path: name, errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "open", path: name, errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "open", path: name, errno: e, text: text)
+		}
+		fail Failed("system error", op: "open", path: name, errno: e, text: text)
+	}
+	r, code := newRoot(fd, strings.Clone(name, a), a)
+	if code != 0 {
+		fail Failed("system error", op: "open", path: name, errno: code, text: errnoText(code))
+	}
+	grow Opened(name: name, flag: 0)
+	return r
+}
+
+// Name returns the name of the directory presented to OpenRoot, or the path
+// that [Root.OpenRoot] made of it. After [Root.Close] it is "": the name is
+// freed with the Root.
+func (r *Root) Name() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.name
+}
+
+// Close closes the Root.
+// After Close is called, methods on Root fail with Closed. A second Close does
+// nothing. A Close that finds methods running at once returns, and the last of
+// them closes the descriptor and frees the name.
+func (r *Root) Close() cant Invalid grows Shut {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.open {
+		fail Invalid("invalid argument", op: "close")
+	}
+	if r.closed {
+		return
+	}
+	r.closed = true
+	grow Shut(name: r.name)
+	if r.refs == 0 {
+		r.release()
+	}
+}
+
+// Open opens the named file in the root for reading.
+// See [Open] for more details.
+func (r *Root) Open(name string) File cant {
+	return try r.OpenFile(name, O_RDONLY, 0)
+}
+
+// Create creates or truncates the named file in the root.
+// See [Create] for more details.
+func (r *Root) Create(name string) File cant {
+	return try r.OpenFile(name, O_RDWR|O_CREATE|O_TRUNC, 0666)
+}
+
+// OpenFile opens the named file in the root.
+// See [OpenFile] for more details.
+//
+// If perm contains bits other than the nine least-significant bits (0o777),
+// OpenFile fails with Invalid. A failure has the metadata "op" ("openat"),
+// "path" (as the program gave it, or the part that failed for a failure inside
+// the root), "errno" and "text".
+func (r *Root) OpenFile(name string, flag int, perm FileMode) File cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Opened {
+	var w rootWalk
+	defer w.free()
+	code := 0
+	fd := -1
+	if perm&0o777 != perm {
+		code = rootErrMode
+	} else {
+		code = r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+			var c int
+			openFlag := runtime.O_NOFOLLOW | runtime.O_CLOEXEC | flag
+			fd, c = rootOpen(parent, n, openFlag, uint32(perm))
+			if c != 0 {
+				// Never follow symlinks when O_CREATE|O_EXCL, no matter
+				// what error the OS returns.
+				isCreateExcl := flag&(O_CREATE|O_EXCL) == (O_CREATE | O_EXCL)
+				if !isCreateExcl && (isNoFollowErr(c) || c == runtime.ENOTDIR) {
+					c = checkSymlink(&w, parent, n, c)
+				}
+				// AIX returns ELOOP instead of EEXIST for a dangling symlink.
+				// Convert this to EEXIST so it matches ErrExists.
+				if isCreateExcl && c == runtime.ELOOP {
+					c = runtime.EEXIST
+				}
+			}
+			return c
+		})
+	}
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "openat", path: w.pathOf(name), errno: e, text: text)
+		case rkExist:
+			fail Exist("file exists", op: "openat", path: w.pathOf(name), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "openat", path: w.pathOf(name), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "openat", path: w.pathOf(name), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "openat", path: w.pathOf(name))
+		case rkClosed:
+			fail Closed("file already closed", op: "openat", path: w.pathOf(name))
+		}
+		fail Failed("system error", op: "openat", path: w.pathOf(name), errno: e, text: text)
+	}
+	grow Opened(name: name, flag: flag)
+	useRootDirs()
+	return File{fd: fd, state: fileInRoot, name: name, appendMode: flag&O_APPEND != 0}
+}
+
+// OpenRoot opens the named directory in the root.
+// A failure has the metadata of that of [Root.OpenFile].
+//
+// Allocates: the name of the new Root is a copy in memory of a, which
+// [Root.Close] frees.
+func (r *Root) OpenRoot(name string, a mem.Allocator = context.allocator) Root cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Opened {
+	if code := r.incref(); code != 0 {
+		fail Closed("file already closed", op: "openat", path: name)
+	}
+	defer r.decref()
+	var w rootWalk
+	defer w.free()
+	fd := -1
+	code := r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		var c int
+		fd, c = rootOpen(parent, n, runtime.O_NOFOLLOW|runtime.O_CLOEXEC, 0)
+		if isNoFollowErr(c) {
+			c = checkSymlink(&w, parent, n, c)
+		}
+		return c
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "openat", path: w.pathOf(name), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "openat", path: w.pathOf(name), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "openat", path: w.pathOf(name), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "openat", path: w.pathOf(name))
+		case rkClosed:
+			fail Closed("file already closed", op: "openat", path: w.pathOf(name))
+		}
+		fail Failed("system error", op: "openat", path: w.pathOf(name), errno: e, text: text)
+	}
+	joined := joinPath(r.name, name, a)
+	child, code := newRoot(fd, joined, a)
+	if code != 0 {
+		fail Failed("system error", op: "open", path: name, errno: code, text: errnoText(code))
+	}
+	grow Opened(name: name, flag: 0)
+	return child
+}
+
+// Chmod changes the mode of the named file in the root to mode.
+// See [Chmod] for more details.
+func (r *Root) Chmod(name string, mode FileMode) cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Changed {
+	var w rootWalk
+	defer w.free()
+	code := r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		return chmodat(&w, parent, n, mode)
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "chmodat", path: w.pathOf(name), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "chmodat", path: w.pathOf(name), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "chmodat", path: w.pathOf(name), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "chmodat", path: w.pathOf(name))
+		case rkClosed:
+			fail Closed("file already closed", op: "chmodat", path: w.pathOf(name))
+		}
+		fail Failed("system error", op: "chmodat", path: w.pathOf(name), errno: e, text: text)
+	}
+	grow Changed(name: name, mode: uint32(mode))
+}
+
+// Chown changes the numeric uid and gid of the named file in the root.
+// See [Chown] for more details.
+func (r *Root) Chown(name string, uid, gid int) cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Changed {
+	var w rootWalk
+	defer w.free()
+	code := r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		return chownat(&w, parent, n, uid, gid)
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "chownat", path: w.pathOf(name), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "chownat", path: w.pathOf(name), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "chownat", path: w.pathOf(name), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "chownat", path: w.pathOf(name))
+		case rkClosed:
+			fail Closed("file already closed", op: "chownat", path: w.pathOf(name))
+		}
+		fail Failed("system error", op: "chownat", path: w.pathOf(name), errno: e, text: text)
+	}
+	grow Changed(name: name, uid: uid, gid: gid)
+}
+
+// Lchown changes the numeric uid and gid of the named file in the root.
+// See [Lchown] for more details.
+func (r *Root) Lchown(name string, uid, gid int) cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Changed {
+	var w rootWalk
+	defer w.free()
+	code := r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		return lchownat(parent, n, uid, gid)
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "lchownat", path: w.pathOf(name), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "lchownat", path: w.pathOf(name), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "lchownat", path: w.pathOf(name), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "lchownat", path: w.pathOf(name))
+		case rkClosed:
+			fail Closed("file already closed", op: "lchownat", path: w.pathOf(name))
+		}
+		fail Failed("system error", op: "lchownat", path: w.pathOf(name), errno: e, text: text)
+	}
+	grow Changed(name: name, uid: uid, gid: gid)
+}
+
+// Chtimes changes the access and modification times of the named file in the root.
+// See [Chtimes] for more details.
+func (r *Root) Chtimes(name string, atime time.Time, mtime time.Time) cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Changed {
+	times := [4]int64{0, runtime.UTIME_OMIT, 0, runtime.UTIME_OMIT}
+	if !atime.IsZero() {
+		times[0], times[1] = atime.Unix(), int64(atime.Nanosecond())
+	}
+	if !mtime.IsZero() {
+		times[2], times[3] = mtime.Unix(), int64(mtime.Nanosecond())
+	}
+	var w rootWalk
+	defer w.free()
+	code := r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		return chtimesat(&w, parent, n, &times)
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "chtimesat", path: w.pathOf(name), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "chtimesat", path: w.pathOf(name), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "chtimesat", path: w.pathOf(name), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "chtimesat", path: w.pathOf(name))
+		case rkClosed:
+			fail Closed("file already closed", op: "chtimesat", path: w.pathOf(name))
+		}
+		fail Failed("system error", op: "chtimesat", path: w.pathOf(name), errno: e, text: text)
+	}
+	// Two zero times leave the file as it is.
+	if !atime.IsZero() || !mtime.IsZero() {
+		grow Changed(name: name)
+	}
+}
+
+// Mkdir creates a new directory in the root
+// with the specified name and permission bits (before umask).
+// See [Mkdir] for more details.
+//
+// If perm contains bits other than the nine least-significant bits (0o777),
+// Mkdir fails with Invalid.
+func (r *Root) Mkdir(name string, perm FileMode) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Created {
+	var w rootWalk
+	defer w.free()
+	code := 0
+	if perm&0o777 != perm {
+		code = rootErrMode
+	} else {
+		// Linux does not follow "symlink" on "mkdir symlink/".
+		// (POSIX.1-2024 4.16 says that the trailing slash should cause
+		// resolution to follow the symlink, but we're trying to match
+		// platform semantics, not implement POSIX.)
+		flags := doInRootCreatingDirectory | doInRootNoHandleTerminalSlash
+		code = r.doInRoot(&w, name, flags, nil, func(parent int, n string, endsInSlash bool) int {
+			return mkdirat(parent, n, perm)
+		})
+	}
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "mkdirat", path: w.pathOf(name), errno: e, text: text)
+		case rkExist:
+			fail Exist("file exists", op: "mkdirat", path: w.pathOf(name), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "mkdirat", path: w.pathOf(name), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "mkdirat", path: w.pathOf(name), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "mkdirat", path: w.pathOf(name))
+		case rkClosed:
+			fail Closed("file already closed", op: "mkdirat", path: w.pathOf(name))
+		}
+		fail Failed("system error", op: "mkdirat", path: w.pathOf(name), errno: e, text: text)
+	}
+	grow Created(name: name)
+}
+
+// MkdirAll creates a new directory in the root, along with any necessary parents.
+// See [MkdirAll] for more details.
+//
+// If perm contains bits other than the nine least-significant bits (0o777),
+// MkdirAll fails with Invalid. A tree that records gets an outcome Created for
+// each directory that was made, all with the name as given.
+func (r *Root) MkdirAll(fullname string, perm FileMode) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Created {
+	var w rootWalk
+	defer w.free()
+	code := 0
+	made := 0
+	if perm&0o777 != perm {
+		code = rootErrMode
+	} else {
+		// doInRoot opens each path element in turn.
+		//
+		// openDirFunc opens all but the last path component.
+		// The usual default openDirFunc just opens directories with O_DIRECTORY.
+		// We replace it here with one that creates missing directories along the way.
+		openDirFunc := func(parent int, name string) (int, int) {
+			for attempt := 0; attempt < 2; attempt++ {
+				fd, c := rootOpenDir(&w, parent, name)
+				if c == 0 || c == rootErrSymlink {
+					return fd, c
+				}
+				if attempt > 0 || c != runtime.ENOENT {
+					w.errOp = "openat"
+					return -1, c
+				}
+				// Try again on EEXIST, because the directory may have been created
+				// by another process or thread between the rootOpenDir and mkdirat calls.
+				if c := mkdirat(parent, name, perm); c != 0 && c != runtime.EEXIST {
+					w.errOp = "mkdirat"
+					return -1, c
+				} else if c == 0 {
+					made++
+				}
+			}
+			panic("unreachable")
+		}
+		// openLastComponentFunc opens the last path component.
+		openLastComponentFunc := func(parent int, name string, endsInSlash bool) int {
+			c := mkdirat(parent, name, perm)
+			if c == 0 {
+				made++
+			}
+			if c == runtime.EEXIST {
+				var st runtime.FileStat
+				if lstatat(parent, name, &st) == 0 {
+					if isDirectory(&st) {
+						// The target of MkdirAll is an existing directory.
+						c = 0
+					} else if isLink(&st) {
+						// The target of MkdirAll is a symlink or junction.
+						// For consistency with os.MkdirAll,
+						// succeed if the link resolves to a directory.
+						// We don't return rootErrSymlink here, because we don't
+						// want to create the link target if it doesn't exist.
+						var st2 runtime.FileStat
+						e := r.statCode(fullname, true, &st2)
+						if e == 0 && isDirectory(&st2) {
+							c = 0
+						} else if e == 0 {
+							c = runtime.ENOTDIR
+						} else if e != runtime.ENOENT {
+							// EPERM, ELOOP, etc.,
+							// probably more useful than EEXIST.
+							c = e
+						}
+					}
+				}
+			}
+			if c != 0 && c != rootErrSymlink {
+				w.errOp = "mkdirat"
+			}
+			return c
+		}
+		flags := doInRootCreatingDirectory | doInRootNoHandleTerminalSlash
+		code = r.doInRoot(&w, fullname, flags, openDirFunc, openLastComponentFunc)
+	}
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: w.opOf("mkdirat"), path: w.pathOf(fullname), errno: e, text: text)
+		case rkExist:
+			fail Exist("file exists", op: w.opOf("mkdirat"), path: w.pathOf(fullname), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: w.opOf("mkdirat"), path: w.pathOf(fullname), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: w.opOf("mkdirat"), path: w.pathOf(fullname), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: w.opOf("mkdirat"), path: w.pathOf(fullname))
+		case rkClosed:
+			fail Closed("file already closed", op: w.opOf("mkdirat"), path: w.pathOf(fullname))
+		}
+		fail Failed("system error", op: w.opOf("mkdirat"), path: w.pathOf(fullname), errno: e, text: text)
+	}
+	for i := 0; i < made; i++ {
+		grow Created(name: fullname)
+	}
+}
+
+// statCode asks about the file at name in the root, following a link that is
+// the last element when follow is set, and returns the error number or a code
+// of doInRoot.
+func (r *Root) statCode(name string, follow bool, st *runtime.FileStat) int {
+	var w rootWalk
+	defer w.free()
+	return r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		if code := lstatat(parent, n, st); code != 0 {
+			return code
+		}
+		if follow && isLink(st) {
+			return checkSymlink(&w, parent, n, runtime.ELOOP)
+		}
+		return 0
+	})
+}
+
+// Remove removes the named file or (empty) directory in the root.
+// See [Remove] for more details.
+func (r *Root) Remove(name string) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Removed {
+	var w rootWalk
+	defer w.free()
+	code := r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		return removeat(parent, n)
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "removeat", path: w.pathOf(name), errno: e, text: text)
+		case rkExist:
+			fail Exist("file exists", op: "removeat", path: w.pathOf(name), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "removeat", path: w.pathOf(name), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "removeat", path: w.pathOf(name), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "removeat", path: w.pathOf(name))
+		case rkClosed:
+			fail Closed("file already closed", op: "removeat", path: w.pathOf(name))
+		}
+		fail Failed("system error", op: "removeat", path: w.pathOf(name), errno: e, text: text)
+	}
+	grow Removed(name: name)
+}
+
+// RemoveAll removes the named file or directory and any children that it contains.
+// See [RemoveAll] for more details.
+//
+// RemoveAll fails with Invalid for a name that ends in ".", and does nothing
+// for a file that does not exist (NotExist is no tag of it, as in Go). The
+// error number ENOTEMPTY, which only a file that appears while the directory
+// is removed gives, is Failed here. A tree that records gets one outcome
+// Removed with the number of files and directories that are gone.
+func (r *Root) RemoveAll(name string) cant Permission, Invalid, PathEscapes, Closed, Failed grows Removed {
+	orig := name
+	// Consistency with os.RemoveAll: Strip trailing /s from the name,
+	// so RemoveAll("not_a_directory/") succeeds.
+	for len(name) > 0 && IsPathSeparator(name[len(name)-1]) {
+		name = name[:len(name)-1]
+	}
+	if endsWithDot(name) {
+		// Consistency with os.RemoveAll: Return EINVAL when trying to remove .
+		fail Invalid("invalid argument", op: "RemoveAll", path: name, errno: runtime.EINVAL, text: errnoText(runtime.EINVAL))
+	}
+	var w rootWalk
+	defer w.free()
+	removed := 0
+	code := r.doInRoot(&w, name, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		res := removeAllFrom(parent, n, &removed)
+		code := res.errno
+		res.free()
+		return code
+	})
+	if code == runtime.ENOENT {
+		code = 0
+	}
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkPermission:
+			fail Permission("permission denied", op: "RemoveAll", path: name, errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "RemoveAll", path: name, errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "RemoveAll", path: name)
+		case rkClosed:
+			fail Closed("file already closed", op: "RemoveAll", path: name)
+		}
+		fail Failed("system error", op: "RemoveAll", path: name, errno: e, text: text)
+	}
+	if removed > 0 {
+		grow Removed(name: orig, entries: removed)
+	}
+}
+
+// Stat returns a [FileInfo] describing the named file in the root.
+// See [Stat] for more details.
+//
+// The name of the FileInfo is a part of name, as a view.
+func (r *Root) Stat(name string) FileInfo cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed {
+	var st runtime.FileStat
+	code := r.statCode(name, true, &st)
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "statat", path: name, errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "statat", path: name, errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "statat", path: name, errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "statat", path: name)
+		case rkClosed:
+			fail Closed("file already closed", op: "statat", path: name)
+		}
+		fail Failed("system error", op: "statat", path: name, errno: e, text: text)
+	}
+	return fileInfo(basename(name), &st)
+}
+
+// Lstat returns a [FileInfo] describing the named file in the root.
+// If the file is a symbolic link, the returned FileInfo
+// describes the symbolic link.
+// See [Lstat] for more details.
+func (r *Root) Lstat(name string) FileInfo cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed {
+	var st runtime.FileStat
+	code := r.statCode(name, false, &st)
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "statat", path: name, errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "statat", path: name, errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "statat", path: name, errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "statat", path: name)
+		case rkClosed:
+			fail Closed("file already closed", op: "statat", path: name)
+		}
+		fail Failed("system error", op: "statat", path: name, errno: e, text: text)
+	}
+	return fileInfo(basename(name), &st)
+}
+
+// Readlink returns the destination of the named symbolic link in the root.
+// See [Readlink] for more details.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(target, a).
+func (r *Root) Readlink(name string, a mem.Allocator = context.allocator) string cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed {
+	var w rootWalk
+	defer w.free()
+	var target pathBuf
+	n := 0
+	code := r.doInRoot(&w, name, 0, nil, func(parent int, link string, endsInSlash bool) int {
+		var c int
+		n, c = readlinkat(parent, link, &target)
+		return c
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "readlinkat", path: w.pathOf(name), errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "readlinkat", path: w.pathOf(name), errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "readlinkat", path: w.pathOf(name), errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "readlinkat", path: w.pathOf(name))
+		case rkClosed:
+			fail Closed("file already closed", op: "readlinkat", path: w.pathOf(name))
+		}
+		fail Failed("system error", op: "readlinkat", path: w.pathOf(name), errno: e, text: text)
+	}
+	return strings.FromBytes(target[:n], a)
+}
+
+// Rename renames (moves) oldname to newname.
+// Both paths are relative to the root.
+// See [Rename] for more details. A failure has the metadata "op"
+// ("renameat"), "old", "new", "errno" and "text".
+func (r *Root) Rename(oldname, newname string) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Renamed {
+	var w, w2 rootWalk
+	defer w.free()
+	defer w2.free()
+	code := r.doInRoot(&w, oldname, 0, nil, func(oldparent int, oldn string, oldEndsInSlash bool) int {
+		flags := doInRootCreatingDirectory
+		return r.doInRoot(&w2, newname, flags, nil, func(newparent int, newn string, newEndsInSlash bool) int {
+			if newEndsInSlash {
+				oldMode, c := modeAt(oldparent, oldn)
+				if c != 0 {
+					return c
+				}
+				if oldMode.Type() != ModeDir {
+					return runtime.ENOTDIR
+				}
+			}
+			// Same checks as applied by rename (in file_unix.go):
+			var fi, ofi runtime.FileStat
+			if lstatat(newparent, newn, &fi) == 0 && isDirectory(&fi) {
+				if c := lstatat(oldparent, oldn, &ofi); c != 0 {
+					return c
+				} else if newn == oldn || fi.Dev != ofi.Dev || fi.Ino != ofi.Ino {
+					return runtime.EEXIST
+				}
+			}
+			return renameat(oldparent, oldn, newparent, newn)
+		})
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "renameat", old: oldname, new: newname, errno: e, text: text)
+		case rkExist:
+			fail Exist("file exists", op: "renameat", old: oldname, new: newname, errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "renameat", old: oldname, new: newname, errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "renameat", old: oldname, new: newname, errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "renameat", old: oldname, new: newname)
+		case rkClosed:
+			fail Closed("file already closed", op: "renameat", old: oldname, new: newname)
+		}
+		fail Failed("system error", op: "renameat", old: oldname, new: newname, errno: e, text: text)
+	}
+	grow Renamed(from: oldname, to: newname)
+}
+
+// Link creates newname as a hard link to the oldname file.
+// Both paths are relative to the root.
+// See [Link] for more details.
+//
+// If oldname is a symbolic link, Link creates new link to oldname and not its target.
+// This behavior may differ from that of [Link] on some platforms.
+func (r *Root) Link(oldname, newname string) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Linked {
+	var w, w2 rootWalk
+	defer w.free()
+	defer w2.free()
+	code := r.doInRoot(&w, oldname, 0, nil, func(oldparent int, oldn string, oldEndsInSlash bool) int {
+		return r.doInRoot(&w2, newname, 0, nil, func(newparent int, newn string, newEndsInSlash bool) int {
+			return linkat(oldparent, oldn, newparent, newn)
+		})
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "linkat", old: oldname, new: newname, errno: e, text: text)
+		case rkExist:
+			fail Exist("file exists", op: "linkat", old: oldname, new: newname, errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "linkat", old: oldname, new: newname, errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "linkat", old: oldname, new: newname, errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "linkat", old: oldname, new: newname)
+		case rkClosed:
+			fail Closed("file already closed", op: "linkat", old: oldname, new: newname)
+		}
+		fail Failed("system error", op: "linkat", old: oldname, new: newname, errno: e, text: text)
+	}
+	grow Linked(from: oldname, to: newname)
+}
+
+// Symlink creates newname as a symbolic link to oldname.
+// See [Symlink] for more details.
+//
+// Symlink does not validate oldname,
+// which may reference a location outside the root.
+func (r *Root) Symlink(oldname, newname string) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Linked {
+	var w rootWalk
+	defer w.free()
+	code := r.doInRoot(&w, newname, 0, nil, func(parent int, n string, endsInSlash bool) int {
+		return symlinkat(oldname, parent, n)
+	})
+	if code != 0 {
+		e, text := rootErrno(code), rootText(code)
+		switch rootKindOf(code) {
+		case rkNotExist:
+			fail NotExist("no such file or directory", op: "symlinkat", old: oldname, new: newname, errno: e, text: text)
+		case rkExist:
+			fail Exist("file exists", op: "symlinkat", old: oldname, new: newname, errno: e, text: text)
+		case rkPermission:
+			fail Permission("permission denied", op: "symlinkat", old: oldname, new: newname, errno: e, text: text)
+		case rkInvalid:
+			fail Invalid("invalid argument", op: "symlinkat", old: oldname, new: newname, errno: e, text: text)
+		case rkEscapes:
+			fail PathEscapes("path escapes from parent", op: "symlinkat", old: oldname, new: newname)
+		case rkClosed:
+			fail Closed("file already closed", op: "symlinkat", old: oldname, new: newname)
+		}
+		fail Failed("system error", op: "symlinkat", old: oldname, new: newname, errno: e, text: text)
+	}
+	grow Linked(from: oldname, to: newname)
+}
+
+// ReadFile reads the named file in the root and returns its contents.
+// See [ReadFile] for more details.
+//
+// Allocates: the contents are new memory of a, which the caller frees
+// with free(data, a). The contents of an empty file are no memory.
+func (r *Root) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
+	f := try r.Open(name)
+	defer func() { _ = f.Close() }()
+	return try readFileOf(&f, a)
+}
+
+// WriteFile writes data to the named file in the root, creating it if necessary.
+// See [WriteFile] for more details.
+func (r *Root) WriteFile(name string, data []byte, perm FileMode) cant {
+	f := try r.OpenFile(name, O_WRONLY|O_CREATE|O_TRUNC, perm)
+	_, err := f.Write(data)
+	err1 := f.Close()
+	if err != nil {
+		fail err
+	}
+	if err1 != nil {
+		fail err1
+	}
+}
+
+// readFileOf reads the whole of the open file f, as [ReadFile] does after it
+// has opened it.
+func readFileOf(f *File, a mem.Allocator) []byte cant {
+	var size int
+	if info, err := f.Stat(); err == nil {
+		size64 := info.Size()
+		if int64(int(size64)) == size64 {
+			size = int(size64)
+		}
+	}
+	size++ // one byte for final read at EOF
+
+	// If a file claims a small size, read at least 512 bytes.
+	if size < 512 {
+		size = 512
+	}
+
+	data := make([dynamic]byte, 0, size, a)
+	for {
+		n, err := f.Read(data[len(data):cap(data)])
+		if err != nil {
+			if err.Tag == File.Read.EOF {
+				break
+			}
+			free(data)
+			fail err
+		}
+		data = data[:len(data)+n]
+
+		if len(data) >= cap(data) {
+			runtime.GrowDynamic(unsafe.Pointer(&data), cap(data)/2+1, 1, 1)
+		}
+	}
+	if len(data) == 0 {
+		free(data)
+		return make([]byte, 0, a)
+	}
+	return data[:]
+}
+
+// FS returns a file system (an fs.FS) for the tree of files in the root.
+//
+// The result implements [fs.StatFS], [fs.ReadFileFS], [fs.ReadDirFS] and
+// [fs.ReadLinkFS]. It is a value that holds the Root, which must live as long
+// as the file system is used; in Go it is the interface, and its type has no
+// name outside the package.
+func (r *Root) FS() RootTree {
+	return RootTree{r}
+}
+
+// A RootTree is the tree of files below a [Root], as [Root.FS] returns it: an
+// fs.FS. A name that is no [fs.ValidPath] fails with Invalid.
+type RootTree struct {
+	r *Root
+}
+
+// Open opens the named file in the root, which is slash-separated, for
+// reading. Through this method, RootTree implements [fs.FS].
+//
+// Allocates: the file is memory of a, which its Close gives back, as for
+// [DirTree.Open].
+func (rfs RootTree) Open(name string, a mem.Allocator = context.allocator) fs.File cant Invalid {
+	if !isValidRootFSPath(name) {
+		fail Invalid("invalid argument", op: "open", path: name)
+	}
+	fullname := strings.Clone(name, a)
+	f, err := rfs.r.Open(fullname)
+	if err != nil {
+		strings.Free(fullname, a)
+		fail err
+	}
+	d := new(dirFile, a)
+	*d = dirFile{f: f, name: fullname, alloc: a}
+	return d
+}
+
+// ReadDir reads the named directory, returning all its directory entries
+// sorted by filename. Through this method, RootTree implements [fs.ReadDirFS].
+func (rfs RootTree) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Invalid {
+	if !isValidRootFSPath(name) {
+		fail Invalid("invalid argument", op: "readdir", path: name)
+	}
+	f := try rfs.r.Open(name)
+	defer func() { _ = f.Close() }()
+	dirs := try f.ReadDir(-1, a)
+	slices.SortFunc(dirs, func(a, b DirEntry) int {
+		return strings.Compare(a.Name(), b.Name())
+	})
+	return dirs
+}
+
+// ReadFile reads the named file in the root. Through this method, RootTree
+// implements [fs.ReadFileFS].
+func (rfs RootTree) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant Invalid {
+	if !isValidRootFSPath(name) {
+		fail Invalid("invalid argument", op: "readfile", path: name)
+	}
+	return try rfs.r.ReadFile(name, a)
+}
+
+// ReadLink returns the destination of the named symbolic link. Through this
+// method and Lstat, RootTree implements [fs.ReadLinkFS].
+func (rfs RootTree) ReadLink(name string, a mem.Allocator = context.allocator) string cant Invalid {
+	if !isValidRootFSPath(name) {
+		fail Invalid("invalid argument", op: "readlink", path: name)
+	}
+	return try rfs.r.Readlink(name, a)
+}
+
+// Stat describes the named file, as [Root.Stat] does. Through this method,
+// RootTree implements [fs.StatFS].
+func (rfs RootTree) Stat(name string) FileInfo cant Invalid {
+	if !isValidRootFSPath(name) {
+		fail Invalid("invalid argument", op: "stat", path: name)
+	}
+	return try rfs.r.Stat(name)
+}
+
+// Lstat describes the named file, as [Root.Lstat] does.
+func (rfs RootTree) Lstat(name string) FileInfo cant Invalid {
+	if !isValidRootFSPath(name) {
+		fail Invalid("invalid argument", op: "lstat", path: name)
+	}
+	return try rfs.r.Lstat(name)
+}
+
+// isValidRootFSPath reports whether name is a valid filename to pass a RootTree method.
+func isValidRootFSPath(name string) bool {
+	return fs.ValidPath(name)
+}

@@ -1,0 +1,1250 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/root_test.go (the table
+// rootTestCases and the tests that run it, and the single tests), and
+// src/os/root_unix_test.go. What Go's tests ask of a path that "escapes" is
+// asked here by the tag: each case names the failure that it expects (want), and
+// TestRootRoutes checks the route of it for every method.
+
+package os
+
+import (
+	"internal/filepathlite"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// makefs creates a test filesystem layout in a new directory and returns the
+// path of its root, which is the directory ROOT in it, and the directory above
+// it, which the test removes.
+//
+// Each entry in the slice is a file, directory, or symbolic link to create:
+//
+//   - "d/": directory d
+//   - "f": file f with contents f
+//   - "a => b": symlink a with target b
+//
+// $ABS is replaced with the absolute path of the directory containing the
+// filesystem. Parent directories are automatically created as needed. The
+// paths are temporary memory.
+func makefs(t *testing.T, layout []string) (root, top string) {
+	top = tempDir(t)
+	root = in(top, "ROOT")
+	if err := Mkdir(root, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	for _, ent := range layout {
+		ent = strings.ReplaceAll(ent, "$ABS", root, context.temp)
+		base, link, isLink := strings.Cut(ent, " => ")
+		if isLink {
+			ent = base
+		}
+		if slash := strings.LastIndex(base, "/"); slash > 0 {
+			if err := MkdirAll(in(root, base[:slash]), 0777); err != nil {
+				t.Fatal(err.Message)
+			}
+		}
+		switch {
+		case isLink:
+			if err := Symlink(link, in(root, base)); err != nil {
+				t.Fatal(err.Message)
+			}
+		case strings.HasSuffix(ent, "/"):
+			if err := MkdirAll(in(root, ent), 0777); err != nil {
+				t.Fatal(err.Message)
+			}
+		default:
+			if err := WriteFile(in(root, ent), bytesOf(ent), 0666); err != nil {
+				t.Fatal(err.Message)
+			}
+		}
+	}
+	return root, top
+}
+
+// A rootTest is a test case for Root.
+type rootTest struct {
+	name string
+
+	// layout is the test filesystem layout. See makefs above.
+	layout []string
+
+	// open is the filename to access in the test.
+	open string
+
+	// target is the filename that we expect to be accessed, after resolving all symlinks.
+	// For test cases where the operation fails due to an escaping path such as ../ROOT/x,
+	// the target is the filename that should not have been opened.
+	target string
+
+	// ltarget is the filename that we expect to accessed, after resolving all symlinks
+	// except the last one. This is the file we expect to be removed by Remove or statted
+	// by Lstat.
+	//
+	// If the last path component in open is not a symlink, ltarget should be "".
+	ltarget string
+
+	// wantError is true if accessing the file should fail.
+	wantError bool
+
+	// alwaysFails is true if the open operation is expected to fail
+	// even when using non-openat operations.
+	alwaysFails bool
+
+	// want is how a failure of Open is told: "escapes" (PathEscapes), "notexist",
+	// "invalid" (an empty path) or "failed" (a link that loops). Varemara's own.
+	want string
+}
+
+// run sets up the test filesystem layout, opens the root, and calls f with
+// the full path of the target, the path of the root, and the Root.
+func (test *rootTest) run(t *testing.T, f func(t *testing.T, target string, rootPath string, d *Root)) {
+	t.Run(test.name, func(t *testing.T) {
+		rootPath, top := makefs(t, test.layout)
+		defer removeAll(t, top)
+		d, err := OpenRoot(rootPath)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		defer func() { _ = d.Close() }()
+		// The target is a file that will be accessed,
+		// or a file that should not be accessed
+		// (because doing so escapes the root).
+		target := test.target
+		if test.target != "" {
+			target = in(rootPath, test.target)
+		}
+		f(t, target, rootPath, &d)
+	})
+}
+
+// errEndsTest checks the error result of a test,
+// verifying that it succeeded or failed as expected.
+//
+// It returns true if the test is done due to encountering an expected error.
+// false if the test should continue.
+func errEndsTest(t *testing.T, err error, wantError bool, op string, arg string) bool {
+	if wantError {
+		if err == nil {
+			t.Fatalf("%s(%q) = nil; want error", op, arg)
+		}
+		return true
+	}
+	if err != nil {
+		t.Fatalf("%s(%q) = %s; want success (%s)", op, arg, err.Message, err.Route(context.temp))
+	}
+	return false
+}
+
+var rootTestCases = []rootTest{{
+	name:   "plain path",
+	layout: []string{},
+	open:   "target",
+	target: "target",
+}, {
+	name: "path in directory",
+	layout: []string{
+		"a/b/c/",
+	},
+	open:   "a/b/c/target",
+	target: "a/b/c/target",
+}, {
+	name: "symlink",
+	layout: []string{
+		"link => target",
+	},
+	open:    "link",
+	target:  "target",
+	ltarget: "link",
+}, {
+	name: "symlink dotdot slash",
+	layout: []string{
+		"link => ../",
+	},
+	open:      "link",
+	ltarget:   "link",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "symlink ending in slash",
+	layout: []string{
+		"dir/",
+		"link => dir/",
+	},
+	open:   "link/target",
+	target: "dir/target",
+}, {
+	name: "slash after symlink to file",
+	layout: []string{
+		"link => ../ROOT/target",
+	},
+	open:      "link/",
+	target:    "target",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "slash after symlink to dir",
+	layout: []string{
+		"link => ../ROOT/target",
+		"target/",
+	},
+	open:      "link/",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "symlink dotdot dotdot slash",
+	layout: []string{
+		"dir/link => ../../",
+	},
+	open:      "dir/link",
+	ltarget:   "dir/link",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "symlink chain",
+	layout: []string{
+		"link => a/b/c/target",
+		"a/b => e",
+		"a/e => ../f",
+		"f => g/h/i",
+		"g/h/i => ..",
+		"g/c/",
+	},
+	open:    "link",
+	target:  "g/c/target",
+	ltarget: "link",
+}, {
+	name: "path with dot",
+	layout: []string{
+		"a/b/",
+	},
+	open:   "./a/./b/./target",
+	target: "a/b/target",
+}, {
+	name: "path with dotdot",
+	layout: []string{
+		"a/b/",
+	},
+	open:   "a/../a/b/../../a/b/../b/target",
+	target: "a/b/target",
+}, {
+	name:      "path with dotdot slash",
+	layout:    []string{},
+	open:      "../",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "path with dotdot dotdot slash",
+	layout: []string{
+		"a/",
+	},
+	open:      "a/../../",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "dotdot no symlink",
+	layout: []string{
+		"a/",
+	},
+	open:   "a/../target",
+	target: "target",
+}, {
+	name: "dotdot after symlink",
+	layout: []string{
+		"a => b/c",
+		"b/c/",
+	},
+	open:   "a/../target",
+	target: "b/target",
+}, {
+	name: "dotdot before symlink",
+	layout: []string{
+		"a => b/c",
+		"b/c/",
+	},
+	open:   "b/../a/target",
+	target: "b/c/target",
+}, {
+	name: "symlink ends in dot",
+	layout: []string{
+		"a => b/.",
+		"b/",
+	},
+	open:   "a/target",
+	target: "b/target",
+}, {
+	name:        "directory does not exist",
+	layout:      []string{},
+	open:        "a/file",
+	wantError:   true,
+	alwaysFails: true,
+	want:        "notexist",
+}, {
+	name:        "empty path",
+	layout:      []string{},
+	open:        "",
+	wantError:   true,
+	alwaysFails: true,
+	want:        "invalid",
+}, {
+	name: "symlink cycle",
+	layout: []string{
+		"a => a",
+	},
+	open:        "a",
+	ltarget:     "a",
+	wantError:   true,
+	alwaysFails: true,
+	want:        "failed",
+}, {
+	name:      "path escapes",
+	layout:    []string{},
+	open:      "../ROOT/target",
+	target:    "target",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "long path escapes",
+	layout: []string{
+		"a/",
+	},
+	open:      "a/../../ROOT/target",
+	target:    "target",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "absolute symlink",
+	layout: []string{
+		"link => $ABS/target",
+	},
+	open:      "link",
+	ltarget:   "link",
+	target:    "target",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "relative symlink",
+	layout: []string{
+		"link => ../ROOT/target",
+	},
+	open:      "link",
+	target:    "target",
+	ltarget:   "link",
+	wantError: true,
+	want:      "escapes",
+}, {
+	name: "symlink chain escapes",
+	layout: []string{
+		"link => a/b/c/target",
+		"a/b => e",
+		"a/e => ../../ROOT",
+		"c/",
+	},
+	open:      "link",
+	target:    "c/target",
+	ltarget:   "link",
+	wantError: true,
+	want:      "escapes",
+}}
+
+// readAllOf reads the open file to its end, in temporary memory.
+func readAllOf(t *testing.T, f *File) string {
+	var all [4096]byte
+	n := 0
+	for {
+		m, err := f.Read(all[n:])
+		if err != nil {
+			if err.Tag == File.Read.EOF {
+				break
+			}
+			t.Fatal(err.Message)
+		}
+		n += m
+	}
+	return strings.FromBytes(all[:n], context.temp)
+}
+
+func TestRootOpen_File(t *testing.T) {
+	const want = "target"
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if target != "" {
+				if err := WriteFile(target, bytesOf(want), 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			f, err := root.Open(test.open)
+			if errEndsTest(t, err, test.wantError, "root.Open", test.open) {
+				return
+			}
+			defer func() { _ = f.Close() }()
+			if got := readAllOf(t, &f); got != want {
+				t.Errorf("Dir.Open(%q): read content %q; want %q", test.open, got, want)
+			}
+		})
+	}
+}
+
+func TestRootOpen_Directory(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if target != "" {
+				if err := Mkdir(target, 0777); err != nil {
+					t.Fatal(err.Message)
+				}
+				if err := WriteFile(in(target, "found"), nil, 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			f, err := root.Open(test.open)
+			if errEndsTest(t, err, test.wantError, "root.Open", test.open) {
+				return
+			}
+			defer func() { _ = f.Close() }()
+			got, err := f.ReadDir(-1, context.temp)
+			if err != nil {
+				t.Errorf("Dir.Open(%q).ReadDir: %s", test.open, err.Message)
+			}
+			if len(got) != 1 || got[0].Name() != "found" {
+				t.Errorf("Dir.Open(%q).ReadDir: %d entries, want found", test.open, len(got))
+			}
+		})
+	}
+}
+
+func TestRootCreate(t *testing.T) {
+	const want = "target"
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			f, err := root.Create(test.open)
+			if errEndsTest(t, err, test.wantError, "root.Create", test.open) {
+				return
+			}
+			if _, err := f.Write(bytesOf(want)); err != nil {
+				t.Fatal(err.Message)
+			}
+			_ = f.Close()
+			got, err := ReadFile(target, context.temp)
+			if err != nil {
+				t.Fatalf("reading file created with root.Create(%q): %s", test.open, err.Message)
+			}
+			if view(got) != want {
+				t.Fatalf("reading file created with root.Create(%q): got %q; want %q", test.open, view(got), want)
+			}
+		})
+	}
+}
+
+func TestRootChmod(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if target != "" {
+				// Create a file with no read/write permissions,
+				// to ensure we can use Chmod on an inaccessible file.
+				if err := WriteFile(target, nil, 0000); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			const want = FileMode(0666)
+			err := root.Chmod(test.open, want)
+			if errEndsTest(t, err, test.wantError, "root.Chmod", test.open) {
+				return
+			}
+			st, err := Stat(target)
+			if err != nil {
+				t.Fatalf("Stat(%q) = %s", target, err.Message)
+			}
+			if got := st.Mode(); got != want {
+				t.Errorf("after root.Chmod(%q, %v): file mode = %v, want %v", test.open, uint32(want), uint32(got), uint32(want))
+			}
+		})
+	}
+}
+
+func TestRootChtimes(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if target != "" {
+				if err := WriteFile(target, nil, 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			now := time.Now()
+			for _, times := range []struct {
+				atime, mtime time.Time
+			}{{
+				atime: now.Add(-1 * time.Minute),
+				mtime: now.Add(-1 * time.Minute),
+			}, {
+				atime: now.Add(1 * time.Minute),
+				mtime: now.Add(1 * time.Minute),
+			}, {
+				atime: time.Time{},
+				mtime: now,
+			}, {
+				atime: now,
+				mtime: time.Time{},
+			}} {
+				err := root.Chtimes(test.open, times.atime, times.mtime)
+				if errEndsTest(t, err, test.wantError, "root.Chtimes", test.open) {
+					return
+				}
+				st, err := Stat(target)
+				if err != nil {
+					t.Fatalf("Stat(%q) = %s", target, err.Message)
+				}
+				if got := st.ModTime(); !times.mtime.IsZero() && !got.Equal(times.mtime) {
+					t.Errorf("after root.Chtimes(%q): got mtime=%v, want %v", test.open, got.UnixNano(), times.mtime.UnixNano())
+				}
+				var sys runtime.FileStat
+				var buf pathBuf
+				if p, e := cpath(target, &buf); e == 0 && runtime.FileStatAt(p, true, &sys) == 0 {
+					if got := time.Unix(sys.AtimeSec, sys.AtimeNsec); !times.atime.IsZero() && !got.Equal(times.atime) {
+						t.Errorf("after root.Chtimes(%q): got atime=%v, want %v", test.open, got.UnixNano(), times.atime.UnixNano())
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestRootMkdir(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			wantError := test.wantError
+			if test.ltarget != "" {
+				// This case is trying to mkdir("some symlink"),
+				// which is an error (but not an escape).
+				wantError = true
+			}
+			err := root.Mkdir(test.open, 0777)
+			if errEndsTest(t, err, wantError, "root.Mkdir", test.open) {
+				return
+			}
+			fi, err := Lstat(target)
+			if err != nil {
+				t.Fatalf("stat file created with Root.Mkdir(%q): %s", test.open, err.Message)
+			}
+			if !fi.IsDir() {
+				t.Fatalf("stat file created with Root.Mkdir(%q): not a directory", test.open)
+			}
+			if mode := fi.Mode(); mode&0777 == 0 {
+				t.Fatalf("stat file created with Root.Mkdir(%q): mode=%v, want non-zero", test.open, uint32(mode))
+			}
+		})
+	}
+}
+
+func TestRootMkdirAll(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		if test.name == "directory does not exist" {
+			// Test expects error, mkdirall creates the missing directory.
+			continue
+		}
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			wantError := test.wantError
+			if test.ltarget != "" {
+				// This case is trying to mkdir("some symlink"),
+				// which is an error (but not an escape).
+				wantError = true
+			}
+			err := root.MkdirAll(test.open, 0777)
+			if errEndsTest(t, err, wantError, "root.MkdirAll", test.open) {
+				return
+			}
+			fi, err := Lstat(target)
+			if err != nil {
+				t.Fatalf("stat file created with Root.MkdirAll(%q): %s", test.open, err.Message)
+			}
+			if !fi.IsDir() {
+				t.Fatalf("stat file created with Root.MkdirAll(%q): not a directory", test.open)
+			}
+			if mode := fi.Mode(); mode&0777 == 0 {
+				t.Fatalf("stat file created with Root.MkdirAll(%q): mode=%v, want non-zero", test.open, uint32(mode))
+			}
+		})
+	}
+}
+
+func TestRootOpenRoot(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if target != "" {
+				if err := Mkdir(target, 0777); err != nil {
+					t.Fatal(err.Message)
+				}
+				if err := WriteFile(in(target, "f"), nil, 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			rr, err := root.OpenRoot(test.open)
+			if errEndsTest(t, err, test.wantError, "root.OpenRoot", test.open) {
+				return
+			}
+			defer func() { _ = rr.Close() }()
+			f, err := rr.Open("f")
+			if err != nil {
+				t.Fatalf("root.OpenRoot(%q).Open(\"f\") = %s", test.open, err.Message)
+			}
+			_ = f.Close()
+		})
+	}
+}
+
+func TestRootRemoveFile(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			wantError := test.wantError
+			if test.ltarget != "" {
+				// Remove doesn't follow symlinks in the final path component,
+				// so it will successfully remove ltarget.
+				wantError = false
+				target = in(rootPath, test.ltarget)
+			} else if target != "" {
+				if err := WriteFile(target, nil, 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			err := root.Remove(test.open)
+			if errEndsTest(t, err, wantError, "root.Remove", test.open) {
+				return
+			}
+			if _, err = Lstat(target); !IsNotExist(err) {
+				t.Fatalf("stat file removed with Root.Remove(%q): %s, want NotExist", test.open, msg(err))
+			}
+		})
+	}
+}
+
+func TestRootRemoveDirectory(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			wantError := test.wantError
+			if test.ltarget != "" {
+				wantError = false
+				target = in(rootPath, test.ltarget)
+			} else if target != "" {
+				if err := Mkdir(target, 0777); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			err := root.Remove(test.open)
+			if errEndsTest(t, err, wantError, "root.Remove", test.open) {
+				return
+			}
+			if _, err = Lstat(target); !IsNotExist(err) {
+				t.Fatalf("stat file removed with Root.Remove(%q): %s, want NotExist", test.open, msg(err))
+			}
+		})
+	}
+}
+
+func TestRootRemoveAll(t *testing.T) {
+	for i := range rootTestCases {
+		test := rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if strings.HasSuffix(test.open, "/") {
+				// The test is removing a file with a trailing /.
+				// RemoveAll ignores trailing /s
+				// If the file is a symlink, it will remove the symlink.
+				// (filepath.Join cleans the path, and with it the slash.)
+				fullname := filepathlite.Clean(in(rootPath, test.open), context.temp)
+				if st, err := Lstat(fullname); err == nil && st.Mode().Type() == ModeSymlink {
+					test.ltarget = test.open
+				}
+			}
+			wantError := test.wantError
+			if test.ltarget != "" {
+				// Remove doesn't follow symlinks in the final path component,
+				// so it will successfully remove ltarget.
+				wantError = false
+				target = filepathlite.Clean(in(rootPath, test.ltarget), context.temp)
+			} else if target != "" {
+				if err := Mkdir(target, 0777); err != nil {
+					t.Fatal(err.Message)
+				}
+				if err := WriteFile(in(target, "file"), nil, 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			targetExists := true
+			if _, err := root.Lstat(test.open); IsNotExist(err) {
+				// If the target doesn't exist, RemoveAll succeeds rather
+				// than returning NotExist.
+				targetExists = false
+				wantError = false
+			}
+			err := root.RemoveAll(test.open)
+			if errEndsTest(t, err, wantError, "root.RemoveAll", test.open) {
+				return
+			}
+			if !targetExists {
+				return
+			}
+			if _, err = Lstat(target); !IsNotExist(err) {
+				t.Fatalf("stat file removed with Root.RemoveAll(%q): %s, want NotExist", test.open, msg(err))
+			}
+		})
+	}
+}
+
+func TestRootOpenFileAsRoot(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	target := in(dir, "target")
+	if err := WriteFile(target, nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	r, err := OpenRoot(target)
+	if err == nil {
+		_ = r.Close()
+		t.Fatal("OpenRoot(file) succeeded; want failure")
+	}
+	r, err = OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+	rr, err := r.OpenRoot("target")
+	if err == nil {
+		_ = rr.Close()
+		t.Fatal("Root.OpenRoot(file) succeeded; want failure")
+	}
+}
+
+func TestRootStat(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			const content = "content"
+			if target != "" {
+				if err := WriteFile(target, bytesOf(content), 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			fi, err := root.Stat(test.open)
+			if errEndsTest(t, err, test.wantError, "root.Stat", test.open) {
+				return
+			}
+			if got, want := fi.Name(), basename(test.open); got != want {
+				t.Errorf("root.Stat(%q).Name() = %q, want %q", test.open, got, want)
+			}
+			if got, want := fi.Size(), int64(len(content)); got != want {
+				t.Errorf("root.Stat(%q).Size() = %d, want %d", test.open, got, want)
+			}
+		})
+	}
+}
+
+func TestRootLstat(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			const content = "content"
+			wantError := test.wantError
+			if test.ltarget != "" {
+				// Lstat will stat the final link, rather than following it.
+				wantError = false
+			} else if target != "" {
+				if err := WriteFile(target, bytesOf(content), 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			fi, err := root.Lstat(test.open)
+			if errEndsTest(t, err, wantError, "root.Lstat", test.open) {
+				return
+			}
+			if got, want := fi.Name(), basename(test.open); got != want {
+				t.Errorf("root.Lstat(%q).Name() = %q, want %q", test.open, got, want)
+			}
+			if test.ltarget == "" {
+				if got := fi.Mode(); got&ModeSymlink != 0 {
+					t.Errorf("root.Lstat(%q).Mode() = %v, want non-symlink", test.open, uint32(got))
+				}
+				if got, want := fi.Size(), int64(len(content)); got != want {
+					t.Errorf("root.Lstat(%q).Size() = %d, want %d", test.open, got, want)
+				}
+			} else if got := fi.Mode(); got&ModeSymlink == 0 {
+				t.Errorf("root.Lstat(%q).Mode() = %v, want symlink", test.open, uint32(got))
+			}
+		})
+	}
+}
+
+func TestRootReadlink(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			wantError := test.wantError
+			if test.ltarget != "" {
+				// Readlink will read the final link, rather than following it.
+				wantError = false
+			} else {
+				// Readlink fails on non-link targets.
+				wantError = true
+			}
+			got, err := root.Readlink(test.open, context.temp)
+			if errEndsTest(t, err, wantError, "root.Readlink", test.open) {
+				return
+			}
+			want, err := Readlink(in(rootPath, test.ltarget), context.temp)
+			if err != nil {
+				t.Fatalf("Readlink(%q) = %s, want success", test.ltarget, err.Message)
+			}
+			if got != want {
+				t.Errorf("root.Readlink(%q) = %q, want %q", test.open, got, want)
+			}
+		})
+	}
+}
+
+// TestRootRenameFrom tests renaming the test case target to a known-good path.
+func TestRootRenameFrom(t *testing.T) {
+	testRootMoveFrom(t, true)
+}
+
+// TestRootLinkFrom tests linking the test case target to a known-good path.
+func TestRootLinkFrom(t *testing.T) {
+	testRootMoveFrom(t, false)
+}
+
+func testRootMoveFrom(t *testing.T, rename bool) {
+	const want = "target"
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if target != "" {
+				if err := WriteFile(target, bytesOf(want), 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			wantError := test.wantError
+			linkTarget := ""
+			if test.ltarget != "" {
+				wantError = false
+				var err error
+				linkTarget, err = root.Readlink(test.ltarget, context.temp)
+				if err != nil {
+					t.Fatalf("root.Readlink(%q) = %s, want success", test.ltarget, err.Message)
+				}
+			}
+
+			const dstPath = "destination"
+
+			var err error
+			op := "root.Link"
+			if rename {
+				op = "root.Rename"
+				err = root.Rename(test.open, dstPath)
+			} else {
+				err = root.Link(test.open, dstPath)
+			}
+			if errEndsTest(t, err, wantError, op, test.open) {
+				return
+			}
+
+			origPath := target
+			if test.ltarget != "" {
+				origPath = in(rootPath, test.ltarget)
+			}
+			_, err = Lstat(origPath)
+			if rename {
+				if !IsNotExist(err) {
+					t.Errorf("after renaming file, Lstat(%q) = %s, want NotExist", origPath, msg(err))
+				}
+			} else if err != nil {
+				t.Errorf("after linking file, error accessing original: %s", err.Message)
+			}
+
+			dstFullPath := in(rootPath, dstPath)
+			if test.ltarget != "" {
+				got, err := Readlink(dstFullPath, context.temp)
+				if err != nil || got != linkTarget {
+					t.Errorf("Readlink(%q) = %q, %s, want %q", dstFullPath, got, msg(err), linkTarget)
+				}
+			} else {
+				got, err := ReadFile(dstFullPath, context.temp)
+				if err != nil || view(got) != want {
+					t.Errorf("ReadFile(%q): read content %q, %s; want %q", dstFullPath, view(got), msg(err), want)
+				}
+				st, err := Lstat(dstFullPath)
+				if err != nil || st.Mode()&ModeSymlink != 0 {
+					t.Errorf("Lstat(%q) = %s; want non-symlink", dstFullPath, msg(err))
+				}
+			}
+		})
+	}
+}
+
+func TestRootRenameTo(t *testing.T) {
+	testRootMoveTo(t, true)
+}
+
+func TestRootLinkTo(t *testing.T) {
+	testRootMoveTo(t, false)
+}
+
+func testRootMoveTo(t *testing.T, rename bool) {
+	const want = "target"
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			const srcPath = "source"
+			if err := WriteFile(in(rootPath, srcPath), bytesOf(want), 0666); err != nil {
+				t.Fatal(err.Message)
+			}
+
+			target = test.target
+			wantError := test.wantError
+			if test.ltarget != "" {
+				target = test.ltarget
+				wantError = false
+				if !rename {
+					// A name that is a link cannot be linked to: the system
+					// says that it exists. (Go's TestRootLinkTo calls the
+					// function with rename set, so it tests nothing of Link.)
+					wantError = true
+				}
+			}
+
+			var err error
+			op := "root.Link"
+			if rename {
+				op = "root.Rename"
+				err = root.Rename(srcPath, test.open)
+			} else {
+				err = root.Link(srcPath, test.open)
+			}
+			if errEndsTest(t, err, wantError, op, test.open) {
+				return
+			}
+
+			_, err = Lstat(in(rootPath, srcPath))
+			if rename {
+				if !IsNotExist(err) {
+					t.Errorf("after renaming file, Lstat(%q) = %s, want NotExist", srcPath, msg(err))
+				}
+			} else if err != nil {
+				t.Errorf("after linking file, error accessing original: %s", err.Message)
+			}
+
+			got, err := ReadFile(in(rootPath, target), context.temp)
+			if err != nil || view(got) != want {
+				t.Errorf("ReadFile(%q): read content %q, %s; want %q", target, view(got), msg(err), want)
+			}
+		})
+	}
+}
+
+func TestRootSymlink(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			wantError := test.wantError
+			if test.ltarget != "" {
+				wantError = true
+			}
+
+			const wantTarget = "linktarget"
+			err := root.Symlink(wantTarget, test.open)
+			if errEndsTest(t, err, wantError, "root.Symlink", test.open) {
+				return
+			}
+			got, err := Readlink(target, context.temp)
+			if err != nil || got != wantTarget {
+				t.Fatalf("Readlink(%q) = %q, %s; want %q, nil", target, got, msg(err), wantTarget)
+			}
+		})
+	}
+}
+
+func TestRootRenameAfterOpen(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+
+	if err := Mkdir(in(dir, "a"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	dirf, err := OpenRoot(in(dir, "a"))
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = dirf.Close() }()
+
+	if err := Rename(in(dir, "a"), in(dir, "b")); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := WriteFile(in(dir, "b/f"), bytesOf("hello"), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	f, err := dirf.OpenFile("f", O_RDONLY, 0)
+	if err != nil {
+		t.Fatalf("reading file after renaming parent: %s", err.Message)
+	}
+	defer func() { _ = f.Close() }()
+	if got, want := readAllOf(t, &f), "hello"; got != want {
+		t.Fatalf("file contents: %q, want %q", got, want)
+	}
+
+	// Go: f.Name() is the name of the Root and "/f". Here a File has the
+	// name that the program gave (PORT.md).
+	if got, want := f.Name(), "f"; got != want {
+		t.Errorf("f.Name() = %q, want %q", got, want)
+	}
+	if got, want := dirf.Name(), in(dir, "a"); got != want {
+		t.Errorf("dirf.Name() = %q, want %q", got, want)
+	}
+}
+
+func TestRootNonPermissionMode(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	r, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = r.Close() }()
+	if _, err := r.OpenFile("file", O_RDWR|O_CREATE, 01777); err == nil || !err.HasRoute(Root.OpenFile.Invalid) || text(err, "text") != "unsupported file mode" {
+		t.Errorf("r.OpenFile(file, O_RDWR|O_CREATE, 0o1777): %s; want Invalid", msg(err))
+	}
+	if err := r.Mkdir("file", 01777); err == nil || !err.HasRoute(Root.Mkdir.Invalid) || text(err, "text") != "unsupported file mode" {
+		t.Errorf("r.Mkdir(file, 0o1777): %s; want Invalid", msg(err))
+	}
+	if err := r.MkdirAll("file", 01777); err == nil || !err.HasRoute(Root.MkdirAll.Invalid) {
+		t.Errorf("r.MkdirAll(file, 0o1777): %s; want Invalid", msg(err))
+	}
+	if _, err := Lstat(in(dir, "file")); err == nil {
+		t.Errorf("a file was made with a mode that is no permission")
+	}
+}
+
+func TestRootUseAfterClose(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	r, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+	check := func(name string, err error) {
+		if err == nil || text(err, "path") != "target" || err.Message != "file already closed" {
+			t.Errorf("r.%s = %s; want Closed with the path \"target\"", name, msg(err))
+		}
+	}
+	_, err = r.Open("target")
+	if err == nil || !err.HasRoute(Root.Open->Root.OpenFile.Closed) {
+		t.Errorf("r.Open: %s", msg(err))
+	}
+	check("Open", err)
+	_, err = r.Create("target")
+	if err == nil || !err.HasRoute(Root.Create->Root.OpenFile.Closed) {
+		t.Errorf("r.Create: %s", msg(err))
+	}
+	check("Create", err)
+	_, err = r.OpenFile("target", O_RDWR, 0666)
+	if err == nil || !err.HasRoute(Root.OpenFile.Closed) {
+		t.Errorf("r.OpenFile: %s", msg(err))
+	}
+	check("OpenFile", err)
+	_, err = r.OpenRoot("target")
+	if err == nil || !err.HasRoute(Root.OpenRoot.Closed) {
+		t.Errorf("r.OpenRoot: %s", msg(err))
+	}
+	check("OpenRoot", err)
+	err = r.Mkdir("target", 0777)
+	if err == nil || !err.HasRoute(Root.Mkdir.Closed) {
+		t.Errorf("r.Mkdir: %s", msg(err))
+	}
+	check("Mkdir", err)
+	// A second Close does nothing, as in Go.
+	if err := r.Close(); err != nil {
+		t.Errorf("second Close: %s", err.Message)
+	}
+}
+
+func TestRootSymlinkToRoot(t *testing.T) {
+	dir, top := makefs(t, []string{
+		"d/d => ..",
+	})
+	defer removeAll(t, top)
+	root, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Mkdir("d/d/new", 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	f, err := root.Open("d/d")
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+	names, err := f.ReadDir(-1, context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	got := ""
+	for _, e := range names {
+		got = strings.Concat(context.temp, got, e.Name(), " ")
+	}
+	if len(names) != 2 || !(got == "d new " || got == "new d ") {
+		t.Errorf("root contains: %q, want d and new", got)
+	}
+}
+
+func TestOpenInRoot(t *testing.T) {
+	dir, top := makefs(t, []string{
+		"file",
+		"link => ../ROOT/file",
+	})
+	defer removeAll(t, top)
+	f, err := OpenInRoot(dir, "file")
+	if err != nil {
+		t.Fatalf("OpenInRoot(`file`) = %s, want success", err.Message)
+	}
+	_ = f.Close()
+	for _, name := range []string{
+		"link",
+		"../ROOT/file",
+		in(dir, "file"),
+	} {
+		f, err := OpenInRoot(dir, name)
+		if err == nil {
+			_ = f.Close()
+			t.Fatalf("OpenInRoot(%q) = nil, want error", name)
+		}
+		if !err.HasRoute(Root.OpenFile.PathEscapes) {
+			t.Errorf("OpenInRoot(%q): %s, want PathEscapes", name, err.Route(context.temp))
+		}
+	}
+}
+
+func TestRootRemoveDot(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	root, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Remove("."); err == nil {
+		t.Errorf("root.Remove(\".\") = nil, want error")
+	}
+	if err := root.RemoveAll("."); err == nil || !err.HasRoute(Root.RemoveAll.Invalid) {
+		t.Errorf("root.RemoveAll(\".\") = %s, want Invalid", msg(err))
+	}
+	if _, err := Stat(dir); err != nil {
+		t.Error("root.Remove(All)?(\".\") removed the root")
+	}
+}
+
+func TestRootWriteReadFile(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	root, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = root.Close() }()
+
+	name := "filename"
+	const want = "file contents"
+	if err := root.WriteFile(name, bytesOf(want), 0666); err != nil {
+		t.Fatalf("root.WriteFile(%q, %q, 0o666) = %s; want nil", name, want, err.Message)
+	}
+
+	got, err := root.ReadFile(name, context.temp)
+	if err != nil || view(got) != want {
+		t.Fatalf("root.ReadFile(%q) = %q, %s; want %q, nil", name, view(got), msg(err), want)
+	}
+}
+
+func TestRootName(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	root, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = root.Close() }()
+	if got, want := root.Name(), dir; got != want {
+		t.Errorf("root.Name() = %q, want %q", got, want)
+	}
+
+	f, err := root.Create("file")
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+	if got, want := f.Name(), "file"; got != want {
+		t.Errorf("root.Create(\"file\").Name() = %q, want %q", got, want)
+	}
+
+	if err := root.Mkdir("dir", 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	subroot, err := root.OpenRoot("dir")
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = subroot.Close() }()
+	if got, want := subroot.Name(), in(dir, "dir"); got != want {
+		t.Errorf("root.OpenRoot(\"dir\").Name() = %q, want %q", got, want)
+	}
+	// The name is freed with the Root: a Root that was closed has none.
+	if err := subroot.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+	if got := subroot.Name(); got != "" {
+		t.Errorf("a closed Root has the name %q", got)
+	}
+}
+
+// TestRootRoutes asks, for each case of the table that fails, whether the
+// failure is the one that the case names, by the route of the error.
+func TestRootRoutes(t *testing.T) {
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		if !test.wantError {
+			continue
+		}
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			_, err := root.Open(test.open)
+			if err == nil {
+				t.Fatalf("root.Open(%q) = nil", test.open)
+			}
+			ok := false
+			switch test.want {
+			case "escapes":
+				ok = err.HasRoute(Root.OpenFile.PathEscapes)
+			case "notexist":
+				ok = err.HasRoute(Root.OpenFile.NotExist)
+			case "invalid":
+				ok = err.HasRoute(Root.OpenFile.Invalid)
+			case "failed":
+				ok = err.HasRoute(Root.OpenFile.Failed)
+			}
+			if !ok {
+				t.Errorf("root.Open(%q) = %s, want %s", test.open, err.Route(context.temp), test.want)
+			}
+		})
+	}
+}

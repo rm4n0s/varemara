@@ -41,6 +41,7 @@ type statxTime struct {
 const (
 	atFdCwd           = -100
 	atSymlinkNoFollow = 0x100
+	atRemoveDir       = 0x200
 	atEmptyPath       = 0x1000
 	statxBasicStats   = 0x7ff
 )

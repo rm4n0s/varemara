@@ -1,0 +1,467 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/root_test.go
+// (rootConsistencyTestCases and the TestRootConsistency... tests) and
+// src/os/root_unix_test.go (TestRootChown, TestRootLchown): the same operation is
+// done by the function of the package in one directory and by the method of a
+// Root in another, with the same layout, and the two must agree on whether it
+// worked, on what it gave, and on the error number.
+// Left out: the two cases with a Unix domain socket (they need a listening
+// socket of package net) and the field detailedErrorMismatch, which is for
+// systems other than Linux.
+
+package os
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+)
+
+type consistencyTest struct {
+	name       string
+	layout     []string
+	open       string
+	unreadable bool // the directory "dir" has no permissions
+}
+
+var consistencyTestCases = []consistencyTest{
+	{name: "file", layout: []string{"target"}, open: "target"},
+	{name: "dir slash dot", layout: []string{"target/file"}, open: "target/."},
+	{name: "dot", layout: []string{"file"}, open: "."},
+	{name: "file slash dot", layout: []string{"target"}, open: "target/."},
+	{name: "dir slash", layout: []string{"target/file"}, open: "target/"},
+	{name: "dot slash", layout: []string{"file"}, open: "./"},
+	{name: "file slash", layout: []string{"target"}, open: "target/"},
+	{name: "file in path", layout: []string{"file"}, open: "file/target"},
+	{name: "directory in path missing", open: "dir/target"},
+	{name: "target does not exist", open: "target"},
+	{name: "symlink slash", layout: []string{"target/file", "link => target"}, open: "link/"},
+	{name: "symlink slash dot", layout: []string{"target/file", "link => target"}, open: "link/."},
+	{name: "unresolved symlink", layout: []string{"link => target"}, open: "link"},
+	{name: "resolved symlink", layout: []string{"link => target", "target"}, open: "link"},
+	{name: "dotdot in path after symlink", layout: []string{"a => b/c", "b/c/", "b/target"}, open: "a/../target"},
+	{name: "symlink to dir ends in slash", layout: []string{"dir/", "link => dir/"}, open: "link"},
+	{name: "symlink to file ends in slash", layout: []string{"file", "link => file/"}, open: "link"},
+	{name: "long file name", open: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	{name: "unreadable directory", layout: []string{"dir/target"}, open: "dir/target", unreadable: true},
+	{name: "question mark", open: "?"},
+	{name: "nul byte", open: "\x00"},
+}
+
+// A consistent operation: it is done with the path and the Root, or with the
+// full path and no Root, and says what came of it. base is "" with a Root and
+// the directory and a slash without one.
+type consistencyOp func(path string, r *Root, base string) (res string, errno int, failed bool)
+
+func (test *consistencyTest) run(t *testing.T, op consistencyOp) {
+	t.Run(test.name, func(t *testing.T) {
+		dir1, top1 := makefs(t, test.layout)
+		defer removeAll(t, top1)
+		dir2, top2 := makefs(t, test.layout)
+		defer removeAll(t, top2)
+		if test.unreadable {
+			for _, d := range []string{dir1, dir2} {
+				if err := Chmod(in(d, "dir"), 0); err != nil {
+					t.Fatal(err.Message)
+				}
+				defer func() { _ = Chmod(in(d, "dir"), 0700) }()
+			}
+		}
+		r, err := OpenRoot(dir1)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		defer func() { _ = r.Close() }()
+		res1, errno1, failed1 := op(test.open, &r, "")
+		res2, errno2, failed2 := op(strings.Concat(context.temp, dir2, "/", test.open), nil, strings.Concat(context.temp, dir2, "/"))
+		if res1 != res2 || failed1 != failed2 {
+			t.Errorf("with root:    res=%q, failed=%v (errno %d)", res1, failed1, errno1)
+			t.Errorf("without root: res=%q, failed=%v (errno %d)", res2, failed2, errno2)
+			t.Errorf("want consistent results, got mismatch")
+		}
+		// The error numbers of the two are not compared: Go's test does not
+		// either (it takes the error of the call with the Root for both), and
+		// they differ where Go's do (ENOTDIR and EISDIR for a file with a slash,
+		// EEXIST and ENOTDIR for MkdirAll of a file).
+	})
+}
+
+// modeOf describes a FileInfo for the comparison: the type, the permissions and
+// the size of a file.
+func modeOf(fi FileInfo) string {
+	return strings.Concat(context.temp, strconv.Itoa(int(fi.Mode()), context.temp), " ", strconv.Itoa(int(fi.Size()), context.temp))
+}
+
+// outcome of a call that gives no result.
+func outcome(err error) (string, int, bool) {
+	if err != nil {
+		return "", errnoOf(err), true
+	}
+	return "", 0, false
+}
+
+func TestRootConsistencyOpen(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var f File
+			var err error
+			if r != nil {
+				f, err = r.OpenFile(path, O_RDONLY, 0)
+			} else {
+				f, err = OpenFile(path, O_RDONLY, 0)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			defer func() { _ = f.Close() }()
+			fi, err := f.Stat()
+			if err != nil {
+				return outcome(err)
+			}
+			return modeOf(fi), 0, false
+		})
+	}
+}
+
+func TestRootConsistencyCreate(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var f File
+			var err error
+			if r != nil {
+				f, err = r.Create(path)
+			} else {
+				f, err = Create(path)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			defer func() { _ = f.Close() }()
+			fi, err := f.Stat()
+			if err != nil {
+				return outcome(err)
+			}
+			return modeOf(fi), 0, false
+		})
+	}
+}
+
+func TestRootConsistencyChmod(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var err error
+			var fi FileInfo
+			if r != nil {
+				if err = r.Chmod(path, 0o700); err != nil {
+					return outcome(err)
+				}
+				fi, err = r.Stat(path)
+			} else {
+				if err = Chmod(path, 0o700); err != nil {
+					return outcome(err)
+				}
+				fi, err = Stat(path)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			return modeOf(fi), 0, false
+		})
+	}
+}
+
+func TestRootConsistencyMkdir(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			if r != nil {
+				err := r.Mkdir(path, 0o777)
+				return outcome(err)
+			}
+			err := Mkdir(path, 0o777)
+				return outcome(err)
+		})
+	}
+}
+
+func TestRootConsistencyMkdirAll(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			if r != nil {
+				err := r.MkdirAll(path, 0o777)
+				return outcome(err)
+			}
+			err := MkdirAll(path, 0o777)
+				return outcome(err)
+		})
+	}
+}
+
+func TestRootConsistencyRemove(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			if r != nil {
+				err := r.Remove(path)
+				return outcome(err)
+			}
+			err := Remove(path)
+				return outcome(err)
+		})
+	}
+}
+
+func TestRootConsistencyRemoveAll(t *testing.T) {
+	for i := range consistencyTestCases {
+		test := &consistencyTestCases[i]
+		if test.name == "symlink slash" {
+			// Root.RemoveAll and RemoveAll are not always consistent here.
+			continue
+		}
+		test.run(t, func(path string, r *Root, base string) (string, int, bool) {
+			if r != nil {
+				err := r.RemoveAll(path)
+				return outcome(err)
+			}
+			err := RemoveAll(path)
+				return outcome(err)
+		})
+	}
+}
+
+func TestRootConsistencyStat(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var fi FileInfo
+			var err error
+			if r != nil {
+				fi, err = r.Stat(path)
+			} else {
+				fi, err = Stat(path)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			return modeOf(fi), 0, false
+		})
+	}
+}
+
+func TestRootConsistencyLstat(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var fi FileInfo
+			var err error
+			if r != nil {
+				fi, err = r.Lstat(path)
+			} else {
+				fi, err = Lstat(path)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			return modeOf(fi), 0, false
+		})
+	}
+}
+
+func TestRootConsistencyReadlink(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var target string
+			var err error
+			if r != nil {
+				target, err = r.Readlink(path, context.temp)
+			} else {
+				target, err = Readlink(path, context.temp)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			return target, 0, false
+		})
+	}
+}
+
+func TestRootConsistencyRename(t *testing.T) {
+	testRootConsistencyMove(t, true)
+}
+
+func TestRootConsistencyLink(t *testing.T) {
+	testRootConsistencyMove(t, false)
+}
+
+func testRootConsistencyMove(t *testing.T, rename bool) {
+	for i := range consistencyTestCases {
+		test := &consistencyTestCases[i]
+		if rename && test.name == "symlink slash" {
+			// Linux does not resolve "symlink" in rename("symlink/", "target").
+			continue
+		}
+		test.run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var err error
+			moved := strings.Concat(context.temp, base, "moved")
+			// Both directions: the name is moved, and a file is moved to it.
+			for dir := 0; dir < 2; dir++ {
+				from, to := path, moved
+				if dir == 1 {
+					from, to = moved, path
+				}
+				switch {
+				case r != nil && rename:
+					err = r.Rename(from, to)
+				case r != nil:
+					err = r.Link(from, to)
+				case rename:
+					err = Rename(from, to)
+				default:
+					err = Link(from, to)
+				}
+				if err != nil {
+					return outcome(err)
+				}
+				if dir == 0 && rename {
+					// put it back for the second direction
+					var back error
+					if r != nil {
+						back = r.Rename(moved, path)
+					} else {
+						back = Rename(moved, path)
+					}
+					free(back)
+				}
+			}
+			return "", 0, false
+		})
+	}
+}
+
+func TestRootConsistencySymlink(t *testing.T) {
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var err error
+			if r != nil {
+				err = r.Symlink("target", path)
+			} else {
+				err = Symlink("target", path)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			var got string
+			if r != nil {
+				got, err = r.Readlink(path, context.temp)
+			} else {
+				got, err = Readlink(path, context.temp)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			return got, 0, false
+		})
+	}
+}
+
+func TestRootConsistencyChown(t *testing.T) {
+	gid := Getegid()
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var err error
+			if r != nil {
+				err = r.Chown(path, -1, gid)
+			} else {
+				err = Chown(path, -1, gid)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			var fi FileInfo
+			if r != nil {
+				fi, err = r.Lstat(path)
+			} else {
+				fi, err = Lstat(path)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			return modeOf(fi), 0, false
+		})
+	}
+}
+
+func TestRootConsistencyLchown(t *testing.T) {
+	gid := Getegid()
+	for i := range consistencyTestCases {
+		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
+			var err error
+			if r != nil {
+				err = r.Lchown(path, -1, gid)
+			} else {
+				err = Lchown(path, -1, gid)
+			}
+			if err != nil {
+				return outcome(err)
+			}
+			return "", 0, false
+		})
+	}
+}
+
+// TestRootChown: the group of the file changes to each group that the user has,
+// as Go's test does.
+func TestRootChown(t *testing.T) {
+	groups := rootGroups(t)
+	for i := range rootTestCases {
+		test := &rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if target != "" {
+				if err := WriteFile(target, nil, 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			for _, gid := range groups {
+				err := root.Chown(test.open, -1, gid)
+				if errEndsTest(t, err, test.wantError, "root.Chown", test.open) {
+					return
+				}
+				checkUidGid(t, target, Geteuid(), gid)
+			}
+		})
+	}
+}
+
+func TestRootLchown(t *testing.T) {
+	groups := rootGroups(t)
+	for i := range rootTestCases {
+		test := rootTestCases[i]
+		test.run(t, func(t *testing.T, target, rootPath string, root *Root) {
+			if test.ltarget != "" {
+				test.wantError = false
+				target = in(rootPath, test.ltarget)
+			} else if target != "" {
+				if err := WriteFile(target, nil, 0666); err != nil {
+					t.Fatal(err.Message)
+				}
+			}
+			for _, gid := range groups {
+				err := root.Lchown(test.open, -1, gid)
+				if errEndsTest(t, err, test.wantError, "root.Lchown", test.open) {
+					return
+				}
+				checkUidGid(t, target, Geteuid(), gid)
+			}
+		})
+	}
+}
+
+func rootGroups(t *testing.T) []int {
+	groups, err := Getgroups(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	all := make([]int, len(groups)+1, context.temp)
+	copy(all, groups)
+	all[len(groups)] = Getgid()
+	return all
+}

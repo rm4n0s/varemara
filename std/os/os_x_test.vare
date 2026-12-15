@@ -43,6 +43,17 @@ func TestDirFS(t *testing.T) {
 	check(t, os.DirFS(dirfsFiles(t, tmp)), "a", "b", "dir/x")
 }
 
+func TestRootDirFS(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	r, err := os.OpenRoot(dirfsFiles(t, tmp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	check(t, r.FS(), "a", "b", "dir/x")
+}
+
 // verifyCopyFS compares the files of two file systems.
 func verifyCopyFS(t *testing.T, originFS, copiedFS fs.FS) {
 	err := fs.WalkDir(originFS, ".", func(name string, d fs.DirEntry, err error) bool cant {

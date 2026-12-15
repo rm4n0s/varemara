@@ -7,6 +7,7 @@
 package os
 
 import (
+	"internal/filepathlite"
 	"strconv"
 	"strings"
 	"testing"
@@ -175,12 +176,43 @@ func TestRemoveAllDotDot(t *testing.T) {
 	if err := MkdirAll(subsubdir, 0777); err != nil {
 		t.Fatal(err.Message)
 	}
-	if err := RemoveAll(in(subsubdir, "..")); err != nil {
+	// Go's test joins the two with filepath.Join, which cleans the path:
+	// what it removes is subdir.
+	if err := RemoveAll(filepathlite.Clean(in(subsubdir, ".."), context.temp)); err != nil {
 		t.Error(err.Message)
 	}
 	for _, dir := range []string{subsubdir, subdir} {
 		if _, err := Stat(dir); err == nil {
 			t.Errorf("%s: exists after RemoveAll", dir)
+		}
+	}
+}
+
+// TestRemoveAllDotDotRaw: the path as it stands, "x/y/..", is not cleaned, and
+// Go's RemoveAll takes it as the directory "..", which it empties (so y and
+// the files of x go) and cannot remove (the system says ENOTEMPTY). This port
+// of step 11.15 removed x under its shorter name; Go does not.
+func TestRemoveAllDotDotRaw(t *testing.T) {
+	tempDir := tempDir(t)
+	defer removeAll(t, tempDir)
+	subdir := in(tempDir, "x")
+	subsubdir := in(subdir, "y")
+	if err := MkdirAll(subsubdir, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := WriteFile(in(subdir, "file"), nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	err := RemoveAll(in(subsubdir, ".."))
+	if err == nil || !err.HasRoute(RemoveAll.Exist) || text(err, "op") != "unlinkat" || errnoOf(err) != 39 {
+		t.Errorf("RemoveAll of x/y/..: %s", msg(err))
+	}
+	if _, err := Stat(subdir); err != nil {
+		t.Errorf("x is gone: %s", msg(err))
+	}
+	for _, gone := range []string{subsubdir, in(subdir, "file")} {
+		if _, err := Stat(gone); err == nil {
+			t.Errorf("%s: exists after RemoveAll", gone)
 		}
 	}
 }

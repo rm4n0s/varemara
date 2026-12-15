@@ -4824,3 +4824,53 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 **What I chose.** `httptest.Server.EnableHTTP2` is there (`NextProtos` is `h2` only, as in Go, and the client gets `ForceAttemptHTTP2`). 116 tests of `std/net/http` run for HTTP/1 and for HTTP/2 through the helper `run(t, f, modes...)` of `testserver_test.vare` (`http1Mode`, `https1Mode`, `http2Mode`, as Go's `clientserver_test.go`), 35 of them also for HTTP/1 over TLS; the 15 tests of the raw wire and the 35 of the client against a fake HTTP/1 wire server stay HTTP/1 only (`std/net/http/PORT.md` lists them). `curl --http2 -k` (curl 8.21.0 with nghttp2 1.69.0) passes six tests (`curl_test.vare`: GET, POST, one connection for two URLs, 1 MB both ways byte for byte, a trailer, `--http1.1`), and they skip when curl is not there or has no HTTP/2.
 
 **If you choose otherwise.** Run every test of `std/net/http` in the three modes (Go runs 176 of the ported ones in h2), which needs the fake-wire tests rewritten over a fake h2 wire.
+
+## 446. `os.Root`: what it owns, what `Close` does, the zero value (2026-12-15, step 41.10)
+
+**The questions.** Go's `Root` is a pointer to a struct with a mutex, a descriptor and a name; its `Close` closes the descriptor (a finalizer does it for one that is forgotten), `Name` is "safe to call after Close", and a second `Close` returns nil. `OpenRoot(name string) Root cant` has no allocator in the step text, and `Root.OpenRoot` joins the names of the two (new memory).
+
+**What I chose.** A `Root` is a value that owns its descriptor and a copy of its name, in memory of an allocator that `OpenRoot` and `Root.OpenRoot` take as a last parameter with the default `context.allocator` (as `Getwd` does). `Close` closes the descriptor and frees the name, by the last method that runs when some do (Go's `refs` and `closed`, under a `sync.Mutex`); a second `Close` does nothing; after `Close` `Name` is "" since its memory is gone (Go: safe, the string is kept by the collector); the zero `Root` (never opened) is `Closed` for every method and `Invalid` for `Close`. A `Root` must not be copied after it was opened. There is no finalizer: a `Root` that is not closed holds its descriptor until the program ends, as a `File` does.
+
+**If you choose otherwise.** `Root` could hold its name as a view of the string of the caller (like `File.Name`), which would need the nested `Root.OpenRoot` to take a name from the caller, or a `Free` method; or `Close` could keep the name (and leak it unless the program frees it).
+
+## 447. The name of a `File` that a `Root` opens (2026-12-15, step 41.10)
+
+**The question.** In Go `Root.OpenFile` names its file `joinPath(root.Name(), name)`, and `Root.Stat`'s `FileInfo` the last element of `name`. A `File` here holds its name as a view and owns nothing, so a joined name is new memory without an owner.
+
+**What I chose.** `File.Name()` of a file that a `Root` opened is the string that the program gave to the method; the outcomes and the metadata `path` of its errors say the same. The directory entries of such a file have their `FileInfo` from the time of the read (Go does that too: `newUnixDirent` with `lstatat`), kept in the block of the list. Go's `TestRootName` and `TestRootRenameAfterOpen` are ported with this expectation.
+
+**If you choose otherwise.** A `File` could own a joined name (a field, and a `Free` or a `Close` that frees it): every `File` would carry the field, and every program that has `os.Stdout` would be a little larger.
+
+## 448. The tags of the methods of `Root` (2026-12-15, step 41.10)
+
+**The question.** The step names `NotExist`, `Exist`, `Permission` and `Failed` by the error number, `PathEscapes`, and `Closed`. Go also makes three errors with `errors.New` ("empty path", "unsupported file mode", "not a directory") and has `EINVAL` from a name with a zero byte; and `Root.RemoveAll` ignores `NotExist`.
+
+**What I chose.** `Invalid` for an empty path, a mode above 0o777 (the metadata `text` says which) and a name with a zero byte (as for the functions of `os`); `Failed` with `ENOTDIR` for an `OpenRoot` of a file; `RemoveAll` has no `NotExist` (it is no failure, as in Go) and no `Exist` (only a file that appears while a directory is removed gives `ENOTEMPTY`, which is then `Failed`; the ledger asks for a test of each tag and none can make that file on purpose). `Root.OpenFile`'s walk follows Go's: a link that loops (more than 8) is `ELOOP`, `Failed`; a path that restarts too often (255 steps and 8 restarts) is `ENAMETOOLONG`, `Failed`.
+
+**If you choose otherwise.** `Exist` could be put back on `Root.RemoveAll` with a test that races a thread that makes files.
+
+## 449. `RemoveAll`: the version with `openat`, its tags, its depth (2026-12-15, step 41.10)
+
+**The question.** Go's `removeall_at.go` goes down by calling itself, keeps a descriptor open at each level, and has `PathError`s with the ops `unlinkat`, `openfdat` and `readdirnames`. The step also asks that the stack not grow with the depth, or that the limit be stated.
+
+**What I chose.** The calls are the frames of a dynamic array, so the depth is memory of the heap and no stack. The limit is Go's: one descriptor for each level that is open (`RLIMIT_NOFILE`, 1024 as a rule; the test removes 700 levels and a path of 4200 bytes). The failures are `RemoveAll`'s own tags, `Invalid` (a path that ends in `.`, a zero byte), `Exist`, `Permission` and `Failed`, with the metadata `op` (Go's), `path` (Go's `PathError.Path`) and `errno`; the tags of `Remove`, `OpenFile`, `Lstat` and `File.ReadDir` of step 11.15 are no longer passed on. `RemoveAll("x/y/..")` now does what Go's does (it empties `x`, and fails with `Exist` for the directory `..` that it cannot remove); the `aboveDotDot` of step 11.15 is gone, and `TestRemoveAllDotDot` cleans the path as Go's `filepath.Join` does.
+
+**If you choose otherwise.** A tree deeper than the descriptors could be removed by closing the directory above before going down and opening it again by `..` when coming back (Go does neither).
+
+## 450. `Getwd`'s walk, without the cache (2026-12-15, step 41.10)
+
+**What I chose.** The walk through `..` is Go's, with its 1024 bytes of the relative path (340 levels). Go keeps the answer in `getwdCache`, a variable of the package with a mutex, to try it first next time; here nothing is kept: a program that asks `Getwd` again in a directory deeper than 4096 bytes walks again (and a `$PWD` that names the directory is used first, as before).
+
+**If you choose otherwise.** A cache needs a package variable with a lock and one string that is freed never.
+
+## 451. A program that reads directories is 184 bytes larger (2026-12-15, step 41.10)
+
+**What I measured** (native executables, `-no-cache`, the compiler of `main` (9e7ab1b4) against this branch, and for `examples/http` the compiler of step 41.8 (0cf08bd8), since `main` has no HTTP/2): `println(42)` is byte for byte the same (30,584 bytes); `fmt.Println(42)` (335,816), `testdata/run/23.1-slog` (861,976) and `testdata/run/20.9-mime` (932,088) have the same size, the same `text` and the same `data`, and seven words of the read-only tables of type descriptions that differ by 7 (probably numbers of types, which shift when a package declares new types; not traced further). `testdata/run/21.12-x509` (2,652,464 and 2,652,648) and `examples/http` (6,044,400 at 41.8 and 6,044,584; 4,935,952 with the compiler of `main`, which has no HTTP/2) read directories (`os.ReadDir`) and are 184 bytes larger: `File.ReadDir` has a new case for a directory that a `Root` opened, which calls a function that only `Root` sets (`readDirOfRoot`), so the second reading loop that asks about each entry is not in a program without a `Root`, and the case and the call remain. A field `inRoot` in `File` was tried first and made every program that has `os.Stdout` 32 bytes larger (one more field in the description of the type); the state `fileInRoot` replaced it.
+
+**If you choose otherwise.** Zero growth for programs that read directories would need `File.ReadDir` to be unchanged, which `Root`'s files cannot do without a state of their own to branch on.
+
+## 452. Tests of Go that are not ported (2026-12-15, step 41.10)
+
+**What I did.** The 17 `TestRootMulti...` of `root_test.go` (one generator, `runRootMultiTest`, of about 1200 lines for every combination of kinds of file, link and path ending, over `iter` and `net`), `TestRootNoLstat` (it needs `os.SetStatHook` of Go's `export_test.go`) and `TestRootRaceRenameDir` (replaced by `TestRootSwapDirectory`, with the same idea) are not ported; `TestRemoveAllNoFcntl` runs the test binary under `strace`. `PORT.md` lists them with the reason. The consistency tests (13 and 2 of Go's), the table of 25 cases run through every method, and 56 hostile names of Varemara's own stand for the matrix.
+
+**If you choose otherwise.** The matrix can be ported as a step of its own once `iter` is used in tests; it is the largest part of what is missing.
