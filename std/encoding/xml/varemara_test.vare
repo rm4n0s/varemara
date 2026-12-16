@@ -8,6 +8,7 @@ package xml
 import (
 	"bytes"
 	"mem"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -788,4 +789,433 @@ func TestSliceReader(t *testing.T) {
 	if err == nil || !err.HasRoute(sliceReader.ReadByte.EOF) {
 		t.Errorf("ReadByte at the end: %v", err)
 	}
+}
+
+// A failed Unmarshal leaves nothing behind (PORT.md, "What a failed Unmarshal
+// leaves"): everything that it stored is reachable from the value, and Free
+// gives all of it back.
+
+type lkItem struct {
+	K   string   `xml:"k,attr"`
+	V   string   `xml:",chardata"`
+	Sub []string `xml:"sub"`
+}
+
+type lkSlice struct {
+	Items []lkItem `xml:"item"`
+}
+
+type lkPtrs struct {
+	Items []*lkItem `xml:"item"`
+	One   *lkItem   `xml:"one"`
+}
+
+type lkRow struct {
+	Cells []lkItem `xml:"cell"`
+	N     *int     `xml:"n"`
+}
+
+type lkOuter struct {
+	ID   int     `xml:"id,attr"`
+	Rows []lkRow `xml:"rows>row"`
+}
+
+type lkNested struct {
+	Outer []lkOuter `xml:"outer"`
+}
+
+type lkMap struct {
+	Items []lkItem          `xml:"item"`
+	M     map[string]string `xml:"m"`
+}
+
+type lkIface struct {
+	Items []lkItem `xml:"item"`
+	I     any      `xml:"i"`
+}
+
+// LkPtr is embedded by a pointer.
+type LkPtr struct {
+	Names []string `xml:"name"`
+	Note  *string  `xml:"note"`
+}
+
+type lkEmbed struct {
+	XMLName Name `xml:"r"`
+	Base
+	*LkPtr
+	Items []lkItem `xml:"item"`
+}
+
+type lkEmbedValue struct {
+	Base
+	Items []lkItem `xml:"item"`
+}
+
+type lkNamed struct {
+	XMLName Name `xml:"only"`
+	Text    string `xml:",chardata"`
+}
+
+type lkAnyNamed struct {
+	Items []lkItem  `xml:"item"`
+	Any   []lkNamed `xml:",any"`
+}
+
+type lkAny struct {
+	Any   []lkItem `xml:",any"`
+	Attrs []Attr   `xml:",any,attr"`
+	A     Attr     `xml:"a,attr"`
+	N     Name     `xml:"n"`
+}
+
+type lkText struct {
+	Text string   `xml:",chardata"`
+	Comm []byte   `xml:",comment"`
+	Raw  string   `xml:",innerxml"`
+	Kids []lkText `xml:"kid"`
+}
+
+type lkRaw struct {
+	Raw   []byte   `xml:",innerxml"`
+	Items []lkItem `xml:"item"`
+}
+
+type lkAttrs struct {
+	Tags  []string  `xml:"t,attr"`
+	Nums  []int     `xml:"n,attr"`
+	P     *string   `xml:"p,attr"`
+	PS    []*int    `xml:"q,attr"`
+	Strs  []*string `xml:"s,attr"`
+	Items []lkItem  `xml:"item"`
+}
+
+type lkTree struct {
+	Name  string   `xml:"name,attr"`
+	Kids  []lkTree `xml:"a"`
+	Child *lkTree  `xml:"c"`
+	Any   []lkTree `xml:",any"`
+}
+
+// lkOwn keeps memory of its own that its Free gives back, and fails when the
+// attribute n is not a number.
+type lkOwn struct {
+	Name string
+	N    int
+}
+
+func (o *lkOwn) UnmarshalXML(d *Decoder, start StartElement, a mem.Allocator = context.allocator) cant {
+	free(o.Name, a)
+	o.Name = strings.Clone(start.Name.Local, a)
+	for _, at := range start.Attr {
+		if at.Name.Local == "n" {
+			o.N = try strconv.Atoi(at.Value)
+		}
+	}
+	try d.Skip()
+}
+
+func (o *lkOwn) Free(a mem.Allocator = context.allocator) {
+	free(o.Name, a)
+	*o = lkOwn{}
+}
+
+type lkOwnText struct {
+	S string
+	N int
+}
+
+func (o *lkOwnText) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant {
+	free(o.S, a)
+	o.S = strings.FromBytes(text, a)
+	o.N = try strconv.Atoi(o.S)
+}
+
+func (o *lkOwnText) Free(a mem.Allocator = context.allocator) {
+	free(o.S, a)
+	*o = lkOwnText{}
+}
+
+type lkOwnAttr struct {
+	S string
+}
+
+func (o *lkOwnAttr) UnmarshalXMLAttr(attr Attr, a mem.Allocator = context.allocator) cant {
+	free(o.S, a)
+	o.S = strings.Clone(attr.Value, a)
+	_ = try strconv.Atoi(attr.Value)
+}
+
+func (o *lkOwnAttr) Free(a mem.Allocator = context.allocator) {
+	free(o.S, a)
+	*o = lkOwnAttr{}
+}
+
+type lkOwns struct {
+	Own   []lkOwn     `xml:"own"`
+	One   *lkOwn      `xml:"one"`
+	Texts []lkOwnText `xml:"text"`
+	Attrs []lkOwnAttr `xml:"x,attr"`
+	Items []lkItem    `xml:"item"`
+}
+
+// lkRunAs unmarshals doc into a T, gives the value back with Free, and
+// reports whether Unmarshal failed.
+func lkRunAs[T any](doc string, a mem.Allocator) bool {
+	var v T
+	err := Unmarshal(bytesOf(doc), &v, a)
+	Free(&v, a)
+	return err != nil
+}
+
+// lkRunIface unmarshals into an interface that holds a pointer to a value of
+// the program, which the program gives back.
+func lkRunIface(doc string, a mem.Allocator) bool {
+	var inner lkSlice
+	var v any = &inner
+	err := Unmarshal(bytesOf(doc), &v, a)
+	Free(&inner, a)
+	return err != nil
+}
+
+// lkEach calls f with every document that comes of s by one change at one
+// place: the document cut short there, a bad entity put there, a byte that
+// is not UTF-8 put there, and the name of an end tag that does not match.
+func lkEach(s string, f func(doc string)) {
+	f(s)
+	for i := 0; i <= len(s); i++ {
+		f(s[:i])
+		f(strings.Concat(context.temp, s[:i], "&bad;", s[i:]))
+		f(strings.Concat(context.temp, s[:i], "\xff", s[i:]))
+		if i+1 < len(s) && s[i] == '<' && s[i+1] == '/' {
+			f(strings.Concat(context.temp, s[:i+2], "Q", s[i+2:]))
+		}
+	}
+	freeAll(context.temp)
+}
+
+func TestUnmarshalFailureLeavesNothing(t *testing.T) {
+	type target struct {
+		name string
+		run  func(doc string, a mem.Allocator) bool
+		// docs fill the target; each is changed at every place by lkEach.
+		docs []string
+		// bad are documents that fail for what they say, as they are.
+		bad []string
+	}
+	targets := []target{
+		{"slice of structs", lkRunAs[lkSlice],
+			[]string{`<r><item k="0123456789abcdef">one<sub>s1</sub><sub>s2</sub></item><item k="b">two</item></r>`},
+			[]string{`<r><item k="a">x</item><item k="bb"><sub>ccc</sub><sub>dd`, `<r><item k="a">x</item><item k="bb">&bad;</item></r>`}},
+		{"slice of pointers", lkRunAs[lkPtrs],
+			[]string{`<r><item k="a">x<sub>1</sub></item><item k="bb">y</item><one k="c">z<sub>q</sub></one></r>`},
+			nil},
+		{"nested slices", lkRunAs[lkNested],
+			[]string{`<r><outer id="1"><rows><row><cell k="a">x<sub>s</sub></cell><cell k="b">y</cell><n>7</n></row><row><n>8</n><cell k="c">z</cell></row></rows></outer><outer id="2"><rows><row><n>9</n></row></rows></outer></r>`},
+			[]string{`<r><outer id="x"/></r>`, `<r><outer id="1"><rows><row><cell k="a">x</cell><n>abc</n></row></rows></outer></r>`}},
+		{"map field", lkRunAs[lkMap],
+			[]string{`<r><item k="a">x</item><m>text</m><item k="b">y</item></r>`},
+			[]string{`<r><item k="a">x</item><m>text</m></r>`}},
+		{"interface field", lkRunAs[lkIface],
+			[]string{`<r><item k="a">x</item><i>val<b>nested</b></i><item k="b">y</item></r>`},
+			nil},
+		{"embedded structs, with and without pointers", lkRunAs[lkEmbed],
+			[]string{`<r id="3"><label>lab</label><name>n1</name><name>n2</name><note>nn</note><item k="a">x</item></r>`},
+			[]string{`<q/>`, `<r id="z"/>`, `<r id="3"><label>l</label><name>n1</name><item k="a">x</item><item k="b">&bad;</item></r>`}},
+		{"embedded struct, no pointer", lkRunAs[lkEmbedValue],
+			[]string{`<r id="3"><label>lab</label><item k="a">x</item><item k="b">y</item></r>`},
+			[]string{`<r id="3"><label>lab</label><item k="a">x</item><item k="b">y</item><item k="c" `}},
+		{"any, with a name that does not match", lkRunAs[lkAnyNamed],
+			[]string{`<r><item k="a">x</item><only>o</only></r>`},
+			[]string{`<r><item k="a">x</item><other>o</other></r>`, `<r><only>o</only><item k="a">x</item><only>p</only><other/></r>`}},
+		{"any, attr, names and duplicate names", lkRunAs[lkAny],
+			[]string{`<r a="1" b="2" c="3" a="4"><n/><n/><x k="q">t</x><y k="w">u<sub>s</sub></y></r>`},
+			nil},
+		{"chardata, comment, innerxml", lkRunAs[lkText],
+			[]string{`<r>t1<!--c1--><kid>k1<!--c2--><kid>deep</kid></kid>t2</r>`},
+			nil},
+		{"innerxml and a slice", lkRunAs[lkRaw],
+			[]string{`<r><item k="a">x</item><b>raw<c/></b><item k="b">y</item></r>`},
+			[]string{`<r><item k="a">x</item><b>raw<c/></b><item k="b">&bad;</item></r>`}},
+		{"attributes", lkRunAs[lkAttrs],
+			[]string{`<r t="aaaa" n="12" p="ptr" q="5" s="str" t="second" s="again"><item k="a">x</item></r>`},
+			[]string{`<r t="a" n="x"/>`, `<r t="a" q="x"/>`, `<r t="a" s="ok" q="1" q="x"/>`, `<r t="a" p="&bad;"/>`}},
+		{"a tree of itself", lkRunAs[lkTree],
+			[]string{`<t name="r"><a name="1"><a name="2"/><c name="c"><b name="any"/></c></a><c name="x"/></t>`},
+			nil},
+		{"methods of the program", lkRunAs[lkOwns],
+			[]string{`<r x="1" x="2"><own>a</own><own n="5">b</own><one n="3"/><text>12</text><text>34</text><item k="a">x</item></r>`},
+			[]string{`<r><own>a</own><own n="x">b</own></r>`, `<r><own>a</own><one n="x"/></r>`, `<r><text>1</text><text>x</text></r>`, `<r x="1" x="y"/>`}},
+		{"interface that holds a pointer", lkRunIface,
+			[]string{`<r><item k="a">x<sub>1</sub></item><item k="bb">y</item></r>`},
+			nil},
+		{"interface that holds nothing", lkRunAs[any],
+			[]string{`<r><item k="a">x<sub>1</sub></item></r>`},
+			nil},
+		{"a map", lkRunAs[map[string]string],
+			[]string{`<r><a>b</a></r>`},
+			nil},
+		{"UnmarshalXML that decodes an element itself", lkRunAs[recursiveNode],
+			[]string{`<a><b><c/><d/></b><e/></a>`},
+			nil},
+		{"UnmarshalXML in pointers", lkRunAs[standardNode],
+			[]string{`<s><section><extension><section/><extension/></extension></section></s>`},
+			nil},
+	}
+	for _, tg := range targets {
+		tr := mem.NewTracking(context.allocator, true)
+		a := tr.Allocator()
+		failed, reported := 0, 0
+		check := func(doc string) {
+			before := tr.Live()
+			if tg.run(doc, a) {
+				failed++
+			}
+			if n := tr.Live() - before; n != 0 && reported < 3 {
+				reported++
+				route := ""
+				if ls := tr.Leaks(context.temp); len(ls) > 0 {
+					route = string(ls[len(ls)-1].Route)
+				}
+				t.Errorf("%s: %q leaves %d blocks, the last from %s", tg.name, doc, n, route)
+			}
+		}
+		for _, doc := range tg.docs {
+			lkEach(doc, check)
+		}
+		for _, doc := range tg.bad {
+			check(doc)
+			lkEach(doc, check)
+		}
+		if failed == 0 {
+			t.Errorf("%s: no document failed", tg.name)
+		}
+		if n := tr.DoubleFrees(); n != 0 {
+			t.Errorf("%s: %d blocks were given back twice", tg.name, n)
+		}
+		if tr.Live() != 0 {
+			t.Logf("%s: %d blocks are left in all", tg.name, tr.Live())
+		}
+		tr.Destroy()
+	}
+}
+
+func TestUnmarshalFailureState(t *testing.T) {
+	tracked(t, func(a mem.Allocator) {
+		// The element that fails is not in the slice, the ones before it are,
+		// and Free gives back all of it.
+		var v lkSlice
+		err := Unmarshal(bytesOf(`<r><item k="a">x<sub>1</sub></item><item k="bb">y<sub>2</sub>&bad;</item></r>`), &v, a)
+		if err == nil || !err.HasRoute(Decoder.syntaxError.Syntax) {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if len(v.Items) != 1 || v.Items[0].K != "a" || v.Items[0].V != "x" || len(v.Items[0].Sub) != 1 {
+			t.Errorf("what was stored before the failure: %+v", v)
+		}
+		// The room of the slice is still there, and what was past its length is zero.
+		if cap(v.Items) > 1 {
+			if e := v.Items[:2][1]; e.K != "" || e.V != "" || e.Sub != nil {
+				t.Errorf("the element that failed was not made zero: %+v", e)
+			}
+		}
+		// Unmarshal again over the value: it goes on from what is there.
+		if err := Unmarshal(bytesOf(`<r><item k="c">z</item></r>`), &v, a); err != nil {
+			t.Fatalf("Unmarshal again: %s", err.Route())
+		}
+		if len(v.Items) != 2 || v.Items[1].K != "c" {
+			t.Errorf("after the second Unmarshal: %+v", v)
+		}
+		Free(&v, a)
+		if v.Items != nil {
+			t.Errorf("Free left %+v", v)
+		}
+	})
+}
+
+func TestUnmarshalFailureDepth(t *testing.T) {
+	nest := func(n int, middle string) string {
+		var b bytes.Buffer
+		defer b.Free()
+		for i := 0; i < n; i++ {
+			b.WriteString(`<a name="level">`)
+		}
+		b.WriteString(middle)
+		for i := 0; i < n; i++ {
+			b.WriteString("</a>")
+		}
+		return strings.Clone(stringOf(b.Bytes()), context.temp)
+	}
+	tests := []struct {
+		name  string
+		doc   string
+		fails bool
+		depth bool // the failure is Depth
+	}{
+		{"a tree, 201 levels", nest(201, ""), true, true},
+		{"a tree, 300 levels, open", strings.Repeat(`<a name="level">`, 300, context.temp), true, true},
+		{"a tree, 150 levels, bad entity at the bottom", nest(150, "&bad;"), true, false},
+		{"a tree, 200 levels", nest(200, ""), false, false},
+		{"a tree, 100 levels, wrong end tag", nest(100, "</q>"), true, false},
+	}
+	for _, tt := range tests {
+		tr := mem.NewTracking(context.allocator, true)
+		a := tr.Allocator()
+		// The error is held by err and given back when the function ends, so
+		// the blocks are counted after it.
+		failed, depth := func() (failed, depth bool) {
+			var v lkTree
+			err := Unmarshal(bytesOf(tt.doc), &v, a)
+			Free(&v, a)
+			return err != nil, err != nil && err.HasRoute(Decoder.unmarshal.Depth)
+		}()
+		if depth != tt.depth {
+			t.Errorf("%s: the failure is Depth: %t", tt.name, depth)
+		}
+		if failed != tt.fails {
+			t.Errorf("%s: failed: %t", tt.name, failed)
+		}
+		if n := tr.Live(); n != 0 {
+			t.Errorf("%s: %d blocks, %d bytes are left", tt.name, n, tr.Bytes())
+		}
+		if n := tr.DoubleFrees(); n != 0 {
+			t.Errorf("%s: %d blocks were given back twice", tt.name, n)
+		}
+		tr.Destroy()
+	}
+	freeAll(context.temp)
+
+	// A big attribute in the element that fails: the size is the sender's.
+	big := strings.Concat(mem.Heap(), `<r><item k="`, strings.Repeat("A", 1<<20, context.temp), `">&bad;</item></r>`)
+	defer free(big, mem.Heap())
+	tracked(t, func(a mem.Allocator) {
+		var v lkSlice
+		err := Unmarshal(bytesOf(big), &v, a)
+		Free(&v, a)
+		if err == nil {
+			t.Error("the bad entity was not found")
+		}
+	})
+}
+
+func TestUnmarshalDuplicateNames(t *testing.T) {
+	// A name or an attribute that comes twice for the same field replaces the
+	// first: what it replaces is given back.
+	tracked(t, func(a mem.Allocator) {
+		var v lkAny
+		err := Unmarshal(bytesOf(`<r a="1" a="22"><n/><n/></r>`), &v, a)
+		if err != nil {
+			t.Fatalf("Unmarshal: %s", err.Route())
+		}
+		if v.A.Value != "22" || v.N.Local != "n" {
+			t.Errorf("%+v", v)
+		}
+		var w lkEmbed
+		for i := 0; i < 3; i++ {
+			if err := Unmarshal(bytesOf(`<r id="1"/>`), &w, a); err != nil {
+				t.Fatalf("Unmarshal: %s", err.Route())
+			}
+		}
+		Free(&v, a)
+		Free(&w, a)
+	})
 }

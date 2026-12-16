@@ -134,8 +134,17 @@ import (
 // Allocates: what is stored in v (the strings, the slices and the values that
 // pointers point to) is memory of a, which [Free] gives back. The value is
 // zero when Unmarshal starts, or holds memory of a; what it replaces is given
-// back. After a failure v holds what was stored before it. The failures are
-// those of [Decoder.DecodeElement].
+// back (a string, a []byte, a Name or an Attr that an element or an attribute
+// of the same name stored before).
+//
+// After a failure v holds everything that was stored before it, and all of it
+// is reachable from v: Free(&v) gives back everything that Unmarshal took from
+// a, and nothing is left. The element of a slice whose own unmarshaling failed
+// is not in v: what it stored is given back by the rules of Free, and the
+// slice has the length that it had before. A type with an UnmarshalXML,
+// UnmarshalXMLAttr or UnmarshalText whose method fails must leave its value in
+// a state that its method Free can give back (zero, or what it kept). The
+// failures are those of [Decoder.DecodeElement].
 func Unmarshal(data []byte, v any, a mem.Allocator = context.allocator) cant {
 	r := sliceReader{data: data}
 	d := NewDecoder(&r, a)
@@ -326,7 +335,7 @@ func (d *Decoder) unmarshalAttr(val reflect.Value, attr Attr, a mem.Allocator) c
 
 		// Recur to read element into slice.
 		if err := d.unmarshalAttr(val.Index(n), attr, a); err != nil {
-			val.SetLen(n)
+			dropElement(val, n, a)
 			fail err
 		}
 		return
@@ -335,6 +344,7 @@ func (d *Decoder) unmarshalAttr(val reflect.Value, attr Attr, a mem.Allocator) c
 	if val.Type() == attrType {
 		attr.Name = Name{strings.Clone(attr.Name.Space, a), strings.Clone(attr.Name.Local, a)}
 		attr.Value = strings.Clone(attr.Value, a)
+		freeValue(val, a) // an Attr that an earlier attribute of the same name stored
 		val.Set(reflect.ValueOf(attr))
 		return
 	}
@@ -353,6 +363,28 @@ func growOne(val reflect.Value, a mem.Allocator) {
 	if room > 0 && val.UnsafePointer() != old {
 		a.Free(old)
 	}
+}
+
+// dropElement takes the element n of the slice val, which was added and whose
+// unmarshaling failed, out of the slice: what it stored (the strings, the
+// slices, the values that its pointers point to, and what the methods of the
+// program took, by the rules of Free) is given back to a, the element is
+// zero, and the length of the slice is n again. Go leaves the element where it
+// is, past the length, for the collector; here nothing reaches it any more
+// once the length is n, so the value would hold memory that Free cannot find.
+func dropElement(val reflect.Value, n int, a mem.Allocator) {
+	e := val.Index(n)
+	freeValue(e, a)
+	e.SetZero()
+	val.SetLen(n)
+}
+
+// setName stores the name n, which is memory of a, in dst, which is a Name,
+// and gives back the strings of the name that it had.
+func setName(dst reflect.Value, n Name, a mem.Allocator) {
+	free(dst.Field(0).String(), a) // Space
+	free(dst.Field(1).String(), a) // Local
+	dst.Set(reflect.ValueOf(n))
 }
 
 var attrType = reflect.TypeFor[Attr]()
@@ -489,7 +521,7 @@ func (d *Decoder) unmarshal(val reflect.Value, start *StartElement, a mem.Alloca
 
 		// Recur to read element into slice.
 		if err := d.unmarshal(v.Index(n), start, a); err != nil {
-			v.SetLen(n)
+			dropElement(v, n, a)
 			fail err
 		}
 		return
@@ -500,7 +532,7 @@ func (d *Decoder) unmarshal(val reflect.Value, start *StartElement, a mem.Alloca
 	case reflect.Struct:
 		typ := v.Type()
 		if typ == nameType {
-			v.Set(reflect.ValueOf(Name{strings.Clone(start.Name.Space, a), strings.Clone(start.Name.Local, a)}))
+			setName(v, Name{strings.Clone(start.Name.Space, a), strings.Clone(start.Name.Local, a)}, a)
 			break
 		}
 
@@ -518,7 +550,7 @@ func (d *Decoder) unmarshal(val reflect.Value, start *StartElement, a mem.Alloca
 			}
 			fv := finfo.value(sv, initNilPointers, a)
 			if _, ok := reflect.TypeAssert[Name](fv); ok {
-				fv.Set(reflect.ValueOf(Name{strings.Clone(start.Name.Space, a), strings.Clone(start.Name.Local, a)}))
+				setName(fv, Name{strings.Clone(start.Name.Space, a), strings.Clone(start.Name.Local, a)}, a)
 			}
 		}
 
