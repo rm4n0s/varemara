@@ -29,7 +29,7 @@ func TestPoolNestedGo(t *testing.T) {
 		if !strings.Contains(text, "is cloned, at the call of") || !strings.Contains(text, "sees the originals") {
 			t.Errorf("%s does not say that only the function given to Go is cloned, at the call of Go, and that a literal that a task makes later sees the originals", tt.file)
 		}
-		if tt.examples && !(strings.Contains(text, "// RIGHT: k is a variable of the task") && strings.Contains(text, "func nestedWrong(")) {
+		if tt.examples && (!strings.Contains(text, "// RIGHT: k is a variable of the task") || !strings.Contains(text, "func nestedWrong(")) {
 			t.Errorf("%s has no RIGHT and WRONG example of a task that gives a task", tt.file)
 		}
 	}
