@@ -1,0 +1,101 @@
+// What the escapers of this package need to take a run of plain bytes with
+// vectors (SPEC §17.4). Go has no assembly for this package. The runs are
+// found with internal/bytescan, by the method of Go's assembly for a search of
+// a byte: htmlReplacer, replace, cssEscaper and processURLOnto call it where
+// they are marked. Go's loops of these functions are the ...Generic functions
+// of simd_test.vare, which the tests and the benchmarks compare them with.
+//
+// An escaper walks the text and writes a replacement for the bytes that a
+// table names. The vectors only skip what the table does not name, from a
+// string of 16 bytes: the byte that ends a run is handled by the same code as
+// in Go, so the output is the same for every input. A table that is not one of
+// those below has no run and takes Go's loop.
+
+package template
+
+import (
+	"internal/bytescan"
+)
+
+// The runs: which function of internal/bytescan finds the end of the bytes
+// that the table of an escaper does not replace.
+const (
+	runNone = iota
+	runHTMLAttr
+	runHTMLAttrNorm
+	runHTMLNospace
+	runHTMLNospaceNorm
+	runJSStr
+	runJSStrNorm
+	runJSTmpl
+	runJSRegexp
+)
+
+// htmlRunOf returns the run of htmlReplacer for a table and badRunes, or
+// runNone for a table that is not one of the four of html.vare. The tables
+// are told apart by the address of their first element: they are variables
+// of the package that nobody changes.
+func htmlRunOf(table []string, badRunes bool) int {
+	if len(table) == 0 {
+		return runNone
+	}
+	p := &table[0]
+	if badRunes {
+		switch {
+		case p == &htmlReplacementTable[0] && len(table) == len(htmlReplacementTable):
+			return runHTMLAttr
+		case p == &htmlNormReplacementTable[0] && len(table) == len(htmlNormReplacementTable):
+			return runHTMLAttrNorm
+		}
+		return runNone
+	}
+	switch {
+	case p == &htmlNospaceReplacementTable[0] && len(table) == len(htmlNospaceReplacementTable):
+		return runHTMLNospace
+	case p == &htmlNospaceNormReplacementTable[0] && len(table) == len(htmlNospaceNormReplacementTable):
+		return runHTMLNospaceNorm
+	}
+	return runNone
+}
+
+// jsRunOf returns the run of replace for a table, or runNone for a table that
+// is not one of the four of js.vare.
+func jsRunOf(table []string) int {
+	if len(table) == 0 {
+		return runNone
+	}
+	p := &table[0]
+	switch {
+	case p == &jsStrReplacementTable[0] && len(table) == len(jsStrReplacementTable):
+		return runJSStr
+	case p == &jsStrNormReplacementTable[0] && len(table) == len(jsStrNormReplacementTable):
+		return runJSStrNorm
+	case p == &jsBqStrReplacementTable[0] && len(table) == len(jsBqStrReplacementTable):
+		return runJSTmpl
+	case p == &jsRegexpReplacementTable[0] && len(table) == len(jsRegexpReplacementTable):
+		return runJSRegexp
+	}
+	return runNone
+}
+
+// runOf returns how many bytes at the start of s the run kind leaves as they
+// are. kind is not runNone.
+func runOf(kind int, s []byte) int {
+	switch kind {
+	case runHTMLAttr:
+		return bytescan.HTMLAttrRun(s)
+	case runHTMLAttrNorm:
+		return bytescan.HTMLAttrNormRun(s)
+	case runHTMLNospace:
+		return bytescan.HTMLNospaceRun(s)
+	case runHTMLNospaceNorm:
+		return bytescan.HTMLNospaceNormRun(s)
+	case runJSStr:
+		return bytescan.JSStrRun(s)
+	case runJSStrNorm:
+		return bytescan.JSStrNormRun(s)
+	case runJSTmpl:
+		return bytescan.JSTmplRun(s)
+	}
+	return bytescan.JSRegexpRun(s)
+}

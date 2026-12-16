@@ -1078,6 +1078,480 @@ func xmlNameRun16(s []byte) int {
 	return len(s)
 }
 
+// HTMLAttrRun is the plain bytes of the text of HTML or of a quoted
+// attribute value for html/template: every byte but NUL, ", &, ', +, < and
+// >. A byte of 0x80 and above is plain (the runes that it forms are never
+// replaced there).
+//
+// It returns how many bytes at the start of s are of this set.
+func HTMLAttrRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainHTMLAttrRun(s[0]) && plainHTMLAttrRun(s[1]) {
+			return htmlAttrRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c == 0 || c == '"' || c == '&' || c == '\'' || c == '+' || c == '<' || c == '>' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainHTMLAttrRun(c byte) bool {
+	return !(c == 0 || c == '"' || c == '&' || c == '\'' || c == '+' || c == '<' || c == '>')
+}
+
+// htmlAttrRun16 is HTMLAttrRun with vectors. s has 16 bytes or more.
+func htmlAttrRun16(s []byte) int {
+	c00 := simd.SplatU8x16(0x00)
+	c04 := simd.SplatU8x16(0x04)
+	c26 := simd.SplatU8x16('&')
+	c27 := simd.SplatU8x16('\'')
+	c2b := simd.SplatU8x16('+')
+	c02 := simd.SplatU8x16(0x02)
+	c3e := simd.SplatU8x16('>')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or((x | c02).Eq(c3e)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or((x | c02).Eq(c3e)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// HTMLAttrNormRun is HTMLAttrRun without &, for the text that has its
+// entities already: every byte but NUL, ", ', +, < and >.
+//
+// It returns how many bytes at the start of s are of this set.
+func HTMLAttrNormRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainHTMLAttrNormRun(s[0]) && plainHTMLAttrNormRun(s[1]) {
+			return htmlAttrNormRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c == 0 || c == '"' || c == '\'' || c == '+' || c == '<' || c == '>' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainHTMLAttrNormRun(c byte) bool {
+	return !(c == 0 || c == '"' || c == '\'' || c == '+' || c == '<' || c == '>')
+}
+
+// htmlAttrNormRun16 is HTMLAttrNormRun with vectors. s has 16 bytes or more.
+func htmlAttrNormRun16(s []byte) int {
+	c00 := simd.SplatU8x16(0x00)
+	c22 := simd.SplatU8x16('"')
+	c27 := simd.SplatU8x16('\'')
+	c2b := simd.SplatU8x16('+')
+	c02 := simd.SplatU8x16(0x02)
+	c3e := simd.SplatU8x16('>')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or(x.Eq(c22)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or((x | c02).Eq(c3e)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or(x.Eq(c22)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or((x | c02).Eq(c3e)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// HTMLNospaceRun is the plain bytes of an unquoted attribute value for
+// html/template: the ASCII bytes but NUL, the white space (tab to carriage
+// return, and the space), ", &, ', +, <, =, > and the backquote. A byte of
+// 0x80 and above ends a run (the runes of the ranges U+FDD0 to U+FDEF and
+// U+FFF0 to U+FFFF, and a byte that is no rune, are replaced there).
+//
+// It returns how many bytes at the start of s are of this set.
+func HTMLNospaceRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainHTMLNospaceRun(s[0]) && plainHTMLNospaceRun(s[1]) {
+			return htmlNospaceRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c == 0 || c >= 0x09 && c <= 0x0d || c == ' ' || c == '"' || c == '&' || c == '\'' || c == '+' || c == '<' || c == '=' || c == '>' || c == '`' || c >= 0x80 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainHTMLNospaceRun(c byte) bool {
+	return !(c == 0 || c >= 0x09 && c <= 0x0d || c == ' ' || c == '"' || c == '&' || c == '\'' || c == '+' || c == '<' || c == '=' || c == '>' || c == '`' || c >= 0x80)
+}
+
+// htmlNospaceRun16 is HTMLNospaceRun with vectors. s has 16 bytes or more.
+func htmlNospaceRun16(s []byte) int {
+	c00 := simd.SplatU8x16(0x00)
+	c09 := simd.SplatU8x16(0x09)
+	c04 := simd.SplatU8x16(0x04)
+	c02 := simd.SplatU8x16(0x02)
+	c22 := simd.SplatU8x16('"')
+	c01 := simd.SplatU8x16(0x01)
+	c27 := simd.SplatU8x16('\'')
+	c2b := simd.SplatU8x16('+')
+	c3c := simd.SplatU8x16('<')
+	c60 := simd.SplatU8x16('`')
+	s00 := simd.SplatI8x16(0)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x - c09).Le(c04)).Or((x | c02).Eq(c22)).Or((x | c01).Eq(c27)).Or(x.Eq(c2b)).Or((x - c3c).Le(c02)).Or(x.Eq(c60)).Or(x.AsI8x16().Lt(s00)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x - c09).Le(c04)).Or((x | c02).Eq(c22)).Or((x | c01).Eq(c27)).Or(x.Eq(c2b)).Or((x - c3c).Le(c02)).Or(x.Eq(c60)).Or(x.AsI8x16().Lt(s00)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// HTMLNospaceNormRun is HTMLNospaceRun without &.
+//
+// It returns how many bytes at the start of s are of this set.
+func HTMLNospaceNormRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainHTMLNospaceNormRun(s[0]) && plainHTMLNospaceNormRun(s[1]) {
+			return htmlNospaceNormRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c == 0 || c >= 0x09 && c <= 0x0d || c == ' ' || c == '"' || c == '\'' || c == '+' || c == '<' || c == '=' || c == '>' || c == '`' || c >= 0x80 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainHTMLNospaceNormRun(c byte) bool {
+	return !(c == 0 || c >= 0x09 && c <= 0x0d || c == ' ' || c == '"' || c == '\'' || c == '+' || c == '<' || c == '=' || c == '>' || c == '`' || c >= 0x80)
+}
+
+// htmlNospaceNormRun16 is HTMLNospaceNormRun with vectors. s has 16 bytes or more.
+func htmlNospaceNormRun16(s []byte) int {
+	c00 := simd.SplatU8x16(0x00)
+	c09 := simd.SplatU8x16(0x09)
+	c04 := simd.SplatU8x16(0x04)
+	c02 := simd.SplatU8x16(0x02)
+	c22 := simd.SplatU8x16('"')
+	c27 := simd.SplatU8x16('\'')
+	c2b := simd.SplatU8x16('+')
+	c3c := simd.SplatU8x16('<')
+	c60 := simd.SplatU8x16('`')
+	s00 := simd.SplatI8x16(0)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x - c09).Le(c04)).Or((x | c02).Eq(c22)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or((x - c3c).Le(c02)).Or(x.Eq(c60)).Or(x.AsI8x16().Lt(s00)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x - c09).Le(c04)).Or((x | c02).Eq(c22)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or((x - c3c).Le(c02)).Or(x.Eq(c60)).Or(x.AsI8x16().Lt(s00)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// JSStrRun is the plain bytes of a string of JavaScript for html/template:
+// every byte but the control characters (below 0x20), ", &, ', +, /, <, >,
+// the backslash, the backquote and 0xe2 (the first byte of U+2028 and
+// U+2029).
+//
+// It returns how many bytes at the start of s are of this set.
+func JSStrRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainJSStrRun(s[0]) && plainJSStrRun(s[1]) {
+			return jsStrRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 || c == '\\' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainJSStrRun(c byte) bool {
+	return !(c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 || c == '\\')
+}
+
+// jsStrRun16 is JSStrRun with vectors. s has 16 bytes or more.
+func jsStrRun16(s []byte) int {
+	c20 := simd.SplatU8x16(0x20)
+	c04 := simd.SplatU8x16(0x04)
+	c26 := simd.SplatU8x16('&')
+	c27 := simd.SplatU8x16('\'')
+	c2b := simd.SplatU8x16('+')
+	c2f := simd.SplatU8x16('/')
+	c02 := simd.SplatU8x16(0x02)
+	c3e := simd.SplatU8x16('>')
+	c5c := simd.SplatU8x16('\\')
+	c60 := simd.SplatU8x16('`')
+	ce2 := simd.SplatU8x16(0xe2)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(c20).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or(x.Eq(c2f)).Or((x | c02).Eq(c3e)).Or(x.Eq(c5c)).Or(x.Eq(c60)).Or(x.Eq(ce2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(c20).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or(x.Eq(c2f)).Or((x | c02).Eq(c3e)).Or(x.Eq(c5c)).Or(x.Eq(c60)).Or(x.Eq(ce2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// JSStrNormRun is JSStrRun without the backslash.
+//
+// It returns how many bytes at the start of s are of this set.
+func JSStrNormRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainJSStrNormRun(s[0]) && plainJSStrNormRun(s[1]) {
+			return jsStrNormRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainJSStrNormRun(c byte) bool {
+	return !(c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2)
+}
+
+// jsStrNormRun16 is JSStrNormRun with vectors. s has 16 bytes or more.
+func jsStrNormRun16(s []byte) int {
+	c20 := simd.SplatU8x16(0x20)
+	c04 := simd.SplatU8x16(0x04)
+	c26 := simd.SplatU8x16('&')
+	c27 := simd.SplatU8x16('\'')
+	c2b := simd.SplatU8x16('+')
+	c2f := simd.SplatU8x16('/')
+	c02 := simd.SplatU8x16(0x02)
+	c3e := simd.SplatU8x16('>')
+	c60 := simd.SplatU8x16('`')
+	ce2 := simd.SplatU8x16(0xe2)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(c20).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or(x.Eq(c2f)).Or((x | c02).Eq(c3e)).Or(x.Eq(c60)).Or(x.Eq(ce2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(c20).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or(x.Eq(c2f)).Or((x | c02).Eq(c3e)).Or(x.Eq(c60)).Or(x.Eq(ce2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// JSTmplRun is JSStrRun without $, { and }: the plain bytes of a template
+// literal of JavaScript.
+//
+// It returns how many bytes at the start of s are of this set.
+func JSTmplRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainJSTmplRun(s[0]) && plainJSTmplRun(s[1]) {
+			return jsTmplRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 || c == '\\' || c == '$' || c == '{' || c == '}' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainJSTmplRun(c byte) bool {
+	return !(c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 || c == '\\' || c == '$' || c == '{' || c == '}')
+}
+
+// jsTmplRun16 is JSTmplRun with vectors. s has 16 bytes or more.
+func jsTmplRun16(s []byte) int {
+	c20 := simd.SplatU8x16(0x20)
+	c04 := simd.SplatU8x16(0x04)
+	c26 := simd.SplatU8x16('&')
+	c27 := simd.SplatU8x16('\'')
+	c2b := simd.SplatU8x16('+')
+	c2f := simd.SplatU8x16('/')
+	c02 := simd.SplatU8x16(0x02)
+	c3e := simd.SplatU8x16('>')
+	c5c := simd.SplatU8x16('\\')
+	c60 := simd.SplatU8x16('`')
+	ce2 := simd.SplatU8x16(0xe2)
+	c24 := simd.SplatU8x16('$')
+	c7b := simd.SplatU8x16('{')
+	c7d := simd.SplatU8x16('}')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(c20).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or(x.Eq(c2f)).Or((x | c02).Eq(c3e)).Or(x.Eq(c5c)).Or(x.Eq(c60)).Or(x.Eq(ce2)).Or(x.Eq(c24)).Or(x.Eq(c7b)).Or(x.Eq(c7d)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(c20).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or(x.Eq(c2b)).Or(x.Eq(c2f)).Or((x | c02).Eq(c3e)).Or(x.Eq(c5c)).Or(x.Eq(c60)).Or(x.Eq(ce2)).Or(x.Eq(c24)).Or(x.Eq(c7b)).Or(x.Eq(c7d)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// JSRegexpRun is the plain bytes of a regular expression of JavaScript for
+// html/template: every byte but the control characters, ", $, & to +, - to
+// /, <, > and ?, [ to ^, { to }, and 0xe2.
+//
+// It returns how many bytes at the start of s are of this set.
+func JSRegexpRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainJSRegexpRun(s[0]) && plainJSRegexpRun(s[1]) {
+			return jsRegexpRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '$' || c >= '&' && c <= '+' || c >= '-' && c <= '/' || c == '<' || c >= '>' && c <= '?' || c >= '[' && c <= '^' || c >= '{' && c <= '}' || c == 0xe2 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainJSRegexpRun(c byte) bool {
+	return !(c <= 0x1f || c == '"' || c == '$' || c >= '&' && c <= '+' || c >= '-' && c <= '/' || c == '<' || c >= '>' && c <= '?' || c >= '[' && c <= '^' || c >= '{' && c <= '}' || c == 0xe2)
+}
+
+// jsRegexpRun16 is JSRegexpRun with vectors. s has 16 bytes or more.
+func jsRegexpRun16(s []byte) int {
+	c20 := simd.SplatU8x16(0x20)
+	c22 := simd.SplatU8x16('"')
+	c24 := simd.SplatU8x16('$')
+	c26 := simd.SplatU8x16('&')
+	c05 := simd.SplatU8x16(0x05)
+	c2d := simd.SplatU8x16('-')
+	c02 := simd.SplatU8x16(0x02)
+	c3c := simd.SplatU8x16('<')
+	c3e := simd.SplatU8x16('>')
+	c01 := simd.SplatU8x16(0x01)
+	c5b := simd.SplatU8x16('[')
+	c03 := simd.SplatU8x16(0x03)
+	c7b := simd.SplatU8x16('{')
+	ce2 := simd.SplatU8x16(0xe2)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(c20).Or(x.Eq(c22)).Or(x.Eq(c24)).Or((x - c26).Le(c05)).Or((x - c2d).Le(c02)).Or(x.Eq(c3c)).Or((x - c3e).Le(c01)).Or((x - c5b).Le(c03)).Or((x - c7b).Le(c02)).Or(x.Eq(ce2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(c20).Or(x.Eq(c22)).Or(x.Eq(c24)).Or((x - c26).Le(c05)).Or((x - c2d).Le(c02)).Or(x.Eq(c3c)).Or((x - c3e).Le(c01)).Or((x - c5b).Le(c03)).Or((x - c7b).Le(c02)).Or(x.Eq(ce2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// CSSRun is the plain bytes of CSS text for html/template: every byte but
+// NUL, tab, newline, form feed, carriage return, ", & to ), +, /, : to <,
+// >, the backslash, { and }.
+//
+// It returns how many bytes at the start of s are of this set.
+func CSSRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainCSSRun(s[0]) && plainCSSRun(s[1]) {
+			return cssRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c == 0 || c >= 0x09 && c <= 0x0a || c >= 0x0c && c <= 0x0d || c == '"' || c >= '&' && c <= ')' || c == '+' || c == '/' || c >= ':' && c <= '<' || c == '>' || c == '\\' || c == '{' || c == '}' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainCSSRun(c byte) bool {
+	return !(c == 0 || c >= 0x09 && c <= 0x0a || c >= 0x0c && c <= 0x0d || c == '"' || c >= '&' && c <= ')' || c == '+' || c == '/' || c >= ':' && c <= '<' || c == '>' || c == '\\' || c == '{' || c == '}')
+}
+
+// cssRun16 is CSSRun with vectors. s has 16 bytes or more.
+func cssRun16(s []byte) int {
+	c00 := simd.SplatU8x16(0x00)
+	c09 := simd.SplatU8x16(0x09)
+	c01 := simd.SplatU8x16(0x01)
+	c0c := simd.SplatU8x16(0x0c)
+	c22 := simd.SplatU8x16('"')
+	c26 := simd.SplatU8x16('&')
+	c03 := simd.SplatU8x16(0x03)
+	c2b := simd.SplatU8x16('+')
+	c2f := simd.SplatU8x16('/')
+	c3a := simd.SplatU8x16(':')
+	c02 := simd.SplatU8x16(0x02)
+	c3e := simd.SplatU8x16('>')
+	c5c := simd.SplatU8x16('\\')
+	c7b := simd.SplatU8x16('{')
+	c7d := simd.SplatU8x16('}')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x - c09).Le(c01)).Or((x - c0c).Le(c01)).Or(x.Eq(c22)).Or((x - c26).Le(c03)).Or(x.Eq(c2b)).Or(x.Eq(c2f)).Or((x - c3a).Le(c02)).Or(x.Eq(c3e)).Or(x.Eq(c5c)).Or(x.Eq(c7b)).Or(x.Eq(c7d)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x - c09).Le(c01)).Or((x - c0c).Le(c01)).Or(x.Eq(c22)).Or((x - c26).Le(c03)).Or(x.Eq(c2b)).Or(x.Eq(c2f)).Or((x - c3a).Le(c02)).Or(x.Eq(c3e)).Or(x.Eq(c5c)).Or(x.Eq(c7b)).Or(x.Eq(c7d)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
 // TemplateHTMLRun is the plain bytes of the text that HTMLEscape of
 // text/template leaves as it is: every byte but NUL, ", &, ', < and >.
 //

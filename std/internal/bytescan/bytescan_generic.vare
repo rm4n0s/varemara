@@ -186,6 +186,96 @@ func XMLNameRunGeneric(s []byte) int {
 	return len(s)
 }
 
+// HTMLAttrRunGeneric is HTMLAttrRun as a loop, one byte at a time.
+func HTMLAttrRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c == 0 || c == '"' || c == '&' || c == '\'' || c == '+' || c == '<' || c == '>' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// HTMLAttrNormRunGeneric is HTMLAttrNormRun as a loop, one byte at a time.
+func HTMLAttrNormRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c == 0 || c == '"' || c == '\'' || c == '+' || c == '<' || c == '>' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// HTMLNospaceRunGeneric is HTMLNospaceRun as a loop, one byte at a time.
+func HTMLNospaceRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c == 0 || c >= 0x09 && c <= 0x0d || c == ' ' || c == '"' || c == '&' || c == '\'' || c == '+' || c == '<' || c == '=' || c == '>' || c == '`' || c >= 0x80 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// HTMLNospaceNormRunGeneric is HTMLNospaceNormRun as a loop, one byte at a time.
+func HTMLNospaceNormRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c == 0 || c >= 0x09 && c <= 0x0d || c == ' ' || c == '"' || c == '\'' || c == '+' || c == '<' || c == '=' || c == '>' || c == '`' || c >= 0x80 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// JSStrRunGeneric is JSStrRun as a loop, one byte at a time.
+func JSStrRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 || c == '\\' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// JSStrNormRunGeneric is JSStrNormRun as a loop, one byte at a time.
+func JSStrNormRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// JSTmplRunGeneric is JSTmplRun as a loop, one byte at a time.
+func JSTmplRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 || c == '\\' || c == '$' || c == '{' || c == '}' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// JSRegexpRunGeneric is JSRegexpRun as a loop, one byte at a time.
+func JSRegexpRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '$' || c >= '&' && c <= '+' || c >= '-' && c <= '/' || c == '<' || c >= '>' && c <= '?' || c >= '[' && c <= '^' || c >= '{' && c <= '}' || c == 0xe2 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// CSSRunGeneric is CSSRun as a loop, one byte at a time.
+func CSSRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c == 0 || c >= 0x09 && c <= 0x0a || c >= 0x0c && c <= 0x0d || c == '"' || c >= '&' && c <= ')' || c == '+' || c == '/' || c >= ':' && c <= '<' || c == '>' || c == '\\' || c == '{' || c == '}' {
+			return i
+		}
+	}
+	return len(s)
+}
+
 // TemplateHTMLRunGeneric is TemplateHTMLRun as a loop, one byte at a time.
 func TemplateHTMLRunGeneric(s []byte) int {
 	for i, c := range s {

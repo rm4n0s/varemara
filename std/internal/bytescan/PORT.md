@@ -1,6 +1,6 @@
 # `internal/bytescan`
 
-Varemara's own: no package of Go. It finds where a run of plain bytes ends, for the functions of `strconv`, `encoding/json`, `internal/jsonwire`, `html`, `net/url`, `encoding/xml` and `text/template` that copy, skip or escape text (steps 25.5, 41.3 and the review of M41). Go has these loops in the functions that need them.
+Varemara's own: no package of Go. It finds where a run of plain bytes ends, for the functions of `strconv`, `encoding/json`, `internal/jsonwire`, `html`, `net/url`, `encoding/xml`, `html/template` and `text/template` that copy, skip or escape text (steps 25.5, 41.3 and the review of M41). Go has these loops in the functions that need them.
 
 Only the packages of the library can import it (SPEC §4.1).
 
@@ -34,9 +34,18 @@ Every function is a loop over bytes. Each has its loop one byte at a time, with 
 | `XMLDataRun` | every byte but `<`, `&`, `]`, `>`, the carriage return, the newline and a quote that is given | `encoding/xml` (`Decoder.text`) |
 | `XMLCharRun` | the characters of XML that are one byte: printable ASCII, the tab, the newline and the carriage return | `encoding/xml` (the check of the characters of `Decoder.text`) |
 | `XMLNameRun` | the letters, the digits and `_ : . -` | `encoding/xml` (`Decoder.readName`, `isName`, `isNameString`) |
+| `HTMLAttrRun` | every byte but NUL, `"`, `&`, `'`, `+`, `<` and `>` (a byte of 0x80 and above is plain) | `html/template` (`htmlReplacer` with `htmlReplacementTable`) |
+| `HTMLAttrNormRun` | the same but `&` | `html/template` (`htmlReplacer` with `htmlNormReplacementTable`) |
+| `HTMLNospaceRun` | the ASCII bytes but NUL, the white space, `"`, `&`, `'`, `+`, `<`, `=`, `>` and the backquote; a byte of 0x80 and above ends a run | `html/template` (`htmlReplacer` with `htmlNospaceReplacementTable`) |
+| `HTMLNospaceNormRun` | the same but `&` | `html/template` (`htmlReplacer` with `htmlNospaceNormReplacementTable`) |
+| `JSStrRun` | every byte but the control characters, `"`, `&`, `'`, `+`, `/`, `<`, `>`, the backslash, the backquote and 0xe2 | `html/template` (`replace` with `jsStrReplacementTable`) |
+| `JSStrNormRun` | the same but the backslash | `html/template` (`replace` with `jsStrNormReplacementTable`) |
+| `JSTmplRun` | the same as `JSStrRun` but `$`, `{` and `}` | `html/template` (`replace` with `jsBqStrReplacementTable`) |
+| `JSRegexpRun` | every byte but the control characters, `"`, `$`, `&` to `+`, `-` to `/`, `<`, `>`, `?`, `[` to `^`, `{` to `}` and 0xe2 | `html/template` (`replace` with `jsRegexpReplacementTable`) |
+| `CSSRun` | every byte but NUL, tab, newline, form feed, carriage return, `"`, `&` to `)`, `+`, `/`, `:` to `<`, `>`, the backslash, `{` and `}` | `html/template` (`cssEscaper`) |
 | `TemplateHTMLRun` | every byte but NUL, `"`, `&`, `'`, `<` and `>` | `text/template` (`HTMLEscape`) |
 | `TemplateJSRun` | the ASCII bytes from the space on but `"`, `&`, `'`, `<`, `=`, `>` and the backslash; a byte of 0x80 and above ends a run | `text/template` (`JSEscape`, `JSEscapeString`) |
 
 ## Tests
 
-19 tests (`simd_test.vare`): each function against its loop through `testing/simdtest`, on random data and on data that is mostly of its set, and `TestEveryByte`, which puts each of the 256 values at every place of runs of up to 100 bytes. `bench_test.vare` has the benchmarks.
+28 tests (`simd_test.vare`): each function against its loop through `testing/simdtest`, on random data and on data that is mostly of its set, and `TestEveryByte`, which puts each of the 256 values at every place of runs of up to 100 bytes. `bench_test.vare` has the benchmarks.

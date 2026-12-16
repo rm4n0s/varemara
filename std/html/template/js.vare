@@ -10,8 +10,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"internal/bytescan"
 	"mem"
 	"reflect"
+	"simd"
 	"strings"
 	"unicode/utf8"
 )
@@ -300,10 +302,25 @@ func jsRegexpEscaper(args ...any) string {
 // no replacement is made.
 // It also replaces runes U+2028 and U+2029 with the raw strings `\u2028` and
 // `\u2029`.
+//
+// The runs of bytes that nothing replaces are found with vectors (SPEC §17.4)
+// for a string of 16 bytes and more, as far as the table is one of the four of
+// this file; Go's loop is replaceGeneric in simd_test.vare.
 func replace(s string, replacementTable []string) string {
 	var b strings.Builder
 	r, w, written := rune(0), 0, 0
+	run := runNone
+	if simd.Enabled() && len(s) >= bytescan.Lead {
+		run = jsRunOf(replacementTable)
+	}
 	for i := 0; i < len(s); i += w {
+		if run != runNone && len(s)-i >= bytescan.Lead {
+			// The bytes that nothing replaces, as a run (template_simd.vare).
+			i += runOf(run, bytescan.Bytes(s[i:]))
+			if i >= len(s) {
+				break
+			}
+		}
 		// See comment in htmlEscaper.
 		r, w = utf8.DecodeRuneInString(s[i:])
 		var repl string

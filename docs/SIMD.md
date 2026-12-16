@@ -1644,6 +1644,131 @@ The version of `HTMLEscapeString` and its benchmark pair are deleted; `strings.C
 
 `URLQueryEscaper` is `url.QueryEscape`, which has its own version (step 25.5). The evaluation of a template (the walk of the tree, the lookup of a field, the calls of functions through `reflect`) is no loop over bytes or numbers.
 
+## `html/template` (step 41.2)
+
+Step 41.2 wrote no version (QUESTIONS 396); the review of M41 wrote them. An escaper walks the text of a value and writes a replacement for the few bytes or runes that a table names; the long runs between those are what the vectors skip. Each takes the end of a run from a function of `internal/bytescan` (16 bytes at once, the sets in its `PORT.md`) from a text of 16 bytes on, and the byte that ends the run is handled by the same code as in Go, so the output is the same for every input (`simd_test.vare` compares each function with Go's loop, and the escapers were also run against Go's `html/template` over 1,873,704 outputs, QUESTIONS 467). The ported loops are the `...Generic` functions of `simd_test.vare`, which the tests of comparison and the benchmark pairs use.
+
+- `htmlReplacer` (behind `htmlEscaper`, `attrEscaper`, `rcdataEscaper` and `htmlNospaceEscaper`): the run is the bytes that no rune of the table replaces, `HTMLAttrRun` and `HTMLAttrNormRun` for the tables of text and of quoted values (a byte of 0x80 and above is plain there), `HTMLNospaceRun` and `HTMLNospaceNormRun` for those of unquoted values, where every byte of 0x80 and above ends a run (U+FDD0 to U+FDEF, U+FFF0 to U+FFFF and a byte that is no rune are replaced there). `htmlRunOf` takes the run by the address of the table (`template_simd.vare`); a table that is not one of the four takes Go's loop.
+- `replace` (behind `jsStrEscaper`, `jsRegexpEscaper` and `jsTmplLitEscaper`): `JSStrRun`, `JSStrNormRun`, `JSTmplRun` and `JSRegexpRun`; the control characters and 0xe2, the first byte of U+2028 and U+2029, end a run.
+- `cssEscaper`: `CSSRun`.
+
+ns for one call, the least of 3 runs of 300ms, run by `scripts/bench-simd.sh` at a load average of 2.13 2.96 6.30 at the start and 14.16 11.18 8.44 at the end, on an AMD Ryzen 9 6900HX. A case is the number of bytes of a text that has no byte to escape; `everyN-SIZE` is a text of SIZE bytes with a byte to escape in every N bytes (a `<`; `\u2028` for `EscapeLineSeparators`, `<script` for `EscapeSpecialScriptTags`, `<b` for `ContainsSpecialScriptTag`, `, ` for `Srcset`); `wide-SIZE` is a text with a three-byte rune in every 16 bytes. The pairs: `HTMLReplacer` is `htmlReplacer` with the table of text (`HTMLReplacerNospace`: with the one of unquoted values), `Replace` is `replace` with `jsStrReplacementTable` (`ReplaceRegexp`: with `jsRegexpReplacementTable`), `CSSEscaperRuns` is `cssEscaper`, `ProcessURLOnto` is `processURLOnto` that escapes (`ProcessURLOntoNorm`: that normalizes), `Srcset` is `srcsetFilterAndEscaper`.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `html/template.HTMLReplacer` | 8 | 37.43 | 40.65 | 0.92 | 22.38 | 28.24 | 0.79 | 151.8 | 156.9 | 0.97 |
+| `html/template.HTMLReplacer` | 16 | 64.50 | 37.53 | 1.72 | 36.96 | 27.25 | 1.36 | 274.4 | 110.7 | 2.48 |
+| `html/template.HTMLReplacer` | 64 | 246.1 | 40.78 | 6.03 | 133.8 | 29.74 | 4.50 | 1001 | 142.2 | 7.04 |
+| `html/template.HTMLReplacer` | 1024 | 3824 | 134.5 | 28.43 | 2057 | 108.0 | 19.05 | 15454 | 809.3 | 19.10 |
+| `html/template.HTMLReplacer` | 65536 | 241751 | 6375 | 37.92 | 130244 | 5090 | 25.59 | 990877 | 45675 | 21.69 |
+| `html/template.HTMLReplacer` | every64-64 | 285.9 | 79.93 | 3.58 | 164.1 | 61.61 | 2.66 | 1161 | 338.1 | 3.43 |
+| `html/template.HTMLReplacer` | every64-1024 | 4304 | 706.0 | 6.10 | 2449 | 592.8 | 4.13 | 16778 | 3016 | 5.56 |
+| `html/template.HTMLReplacer` | every64-65536 | 275274 | 45426 | 6.06 | 156478 | 38213 | 4.09 | 1107909 | 225186 | 4.92 |
+| `html/template.HTMLReplacer` | every16-64 | 337.8 | 179.6 | 1.88 | 186.9 | 144.3 | 1.30 | 1279 | 717.2 | 1.78 |
+| `html/template.HTMLReplacer` | every16-1024 | 5007 | 2369 | 2.11 | 2769 | 1966 | 1.41 | 18847 | 9157 | 2.06 |
+| `html/template.HTMLReplacer` | every16-65536 | 321469 | 151515 | 2.12 | 181296 | 127899 | 1.42 | 1243197 | 635290 | 1.96 |
+| `html/template.HTMLReplacer` | wide-64 | 221.2 | 40.93 | 5.40 | 127.5 | 29.71 | 4.29 | 961.0 | 142.9 | 6.72 |
+| `html/template.HTMLReplacer` | wide-1024 | 3618 | 134.7 | 26.86 | 2139 | 107.8 | 19.84 | 14608 | 818.0 | 17.86 |
+| `html/template.HTMLReplacerNospace` | 8 | 38.08 | 38.45 | 0.99 | 24.38 | 26.48 | 0.92 | 187.1 | 211.2 | 0.89 |
+| `html/template.HTMLReplacerNospace` | 16 | 65.64 | 39.22 | 1.67 | 40.94 | 30.97 | 1.32 | 336.1 | 147.9 | 2.27 |
+| `html/template.HTMLReplacerNospace` | 64 | 236.1 | 49.78 | 4.74 | 138.8 | 36.63 | 3.79 | 1277 | 194.4 | 6.57 |
+| `html/template.HTMLReplacerNospace` | 1024 | 3829 | 290.6 | 13.18 | 2106 | 173.8 | 12.12 | 19214 | 1421 | 13.52 |
+| `html/template.HTMLReplacerNospace` | 65536 | 245004 | 16447 | 14.90 | 134134 | 8874 | 15.12 | 1211999 | 75077 | 16.14 |
+| `html/template.HTMLReplacerNospace` | every64-64 | 275.7 | 86.10 | 3.20 | 169.0 | 67.83 | 2.49 | 1382 | 405.9 | 3.40 |
+| `html/template.HTMLReplacerNospace` | every64-1024 | 4197 | 852.4 | 4.92 | 2470 | 685.8 | 3.60 | 20187 | 4390 | 4.60 |
+| `html/template.HTMLReplacerNospace` | every64-65536 | 270662 | 54365 | 4.98 | 159366 | 45991 | 3.47 | 1322494 | 291507 | 4.54 |
+| `html/template.HTMLReplacerNospace` | every16-64 | 336.7 | 186.8 | 1.80 | 199.7 | 158.8 | 1.26 | 1509 | 857.3 | 1.76 |
+| `html/template.HTMLReplacerNospace` | every16-1024 | 5050 | 2561 | 1.97 | 2789 | 2227 | 1.25 | 22072 | 11063 | 2.00 |
+| `html/template.HTMLReplacerNospace` | every16-65536 | 328376 | 166088 | 1.98 | 179093 | 145403 | 1.23 | 1482999 | 827916 | 1.79 |
+| `html/template.HTMLReplacerNospace` | wide-64 | 226.7 | 162.5 | 1.40 | 144.7 | 127.3 | 1.14 | 1170 | 827.3 | 1.41 |
+| `html/template.HTMLReplacerNospace` | wide-1024 | 3572 | 2012 | 1.78 | 2230 | 1921 | 1.16 | 18042 | 9333 | 1.93 |
+| `html/template.Replace` | 8 | 36.64 | 39.46 | 0.93 | 24.71 | 24.83 | 1.00 | 175.6 | 188.0 | 0.93 |
+| `html/template.Replace` | 16 | 67.10 | 31.01 | 2.16 | 42.24 | 29.59 | 1.43 | 344.2 | 130.2 | 2.64 |
+| `html/template.Replace` | 64 | 251.1 | 42.12 | 5.96 | 152.8 | 34.31 | 4.45 | 1430 | 188.3 | 7.59 |
+| `html/template.Replace` | 1024 | 3919 | 265.0 | 14.79 | 2357 | 151.2 | 15.59 | 22258 | 1432 | 15.54 |
+| `html/template.Replace` | 65536 | 250396 | 15240 | 16.43 | 163514 | 7641 | 21.40 | 1437630 | 84305 | 17.05 |
+| `html/template.Replace` | every64-64 | 293.2 | 78.37 | 3.74 | 188.7 | 66.89 | 2.82 | 1626 | 389.4 | 4.18 |
+| `html/template.Replace` | every64-1024 | 4374 | 788.7 | 5.55 | 2806 | 674.4 | 4.16 | 23708 | 4028 | 5.89 |
+| `html/template.Replace` | every64-65536 | 283628 | 53451 | 5.31 | 182642 | 46994 | 3.89 | 1565733 | 286620 | 5.46 |
+| `html/template.Replace` | every16-64 | 344.8 | 178.1 | 1.94 | 228.4 | 162.2 | 1.41 | 1780 | 835.0 | 2.13 |
+| `html/template.Replace` | every16-1024 | 5155 | 2540 | 2.03 | 3225 | 2249 | 1.43 | 26966 | 11109 | 2.43 |
+| `html/template.Replace` | every16-65536 | 328556 | 163785 | 2.01 | 207192 | 147329 | 1.41 | 1817442 | 762492 | 2.38 |
+| `html/template.ReplaceRegexp` | 8 | 38.43 | 42.80 | 0.90 | 25.49 | 28.14 | 0.91 | 231.8 | 243.3 | 0.95 |
+| `html/template.ReplaceRegexp` | 16 | 67.77 | 34.73 | 1.95 | 43.60 | 32.47 | 1.34 | 446.0 | 137.4 | 3.25 |
+| `html/template.ReplaceRegexp` | 64 | 250.2 | 56.02 | 4.47 | 154.1 | 41.25 | 3.74 | 1673 | 198.9 | 8.41 |
+| `html/template.ReplaceRegexp` | 1024 | 3842 | 422.5 | 9.09 | 2290 | 235.5 | 9.72 | 26539 | 1494 | 17.76 |
+| `html/template.ReplaceRegexp` | 65536 | 243608 | 24675 | 9.87 | 144651 | 12661 | 11.42 | 1675774 | 88204 | 19.00 |
+| `html/template.ReplaceRegexp` | every64-64 | 293.8 | 91.76 | 3.20 | 188.8 | 75.69 | 2.49 | 1851 | 412.7 | 4.49 |
+| `html/template.ReplaceRegexp` | every64-1024 | 4265 | 1028 | 4.15 | 2743 | 739.4 | 3.71 | 27576 | 4117 | 6.70 |
+| `html/template.ReplaceRegexp` | every64-65536 | 275612 | 64585 | 4.27 | 168994 | 47754 | 3.54 | 1792134 | 296777 | 6.04 |
+| `html/template.ReplaceRegexp` | every16-64 | 352.2 | 184.5 | 1.91 | 228.2 | 172.2 | 1.33 | 2053 | 871.9 | 2.35 |
+| `html/template.ReplaceRegexp` | every16-1024 | 4946 | 2757 | 1.79 | 3073 | 2350 | 1.31 | 30221 | 11716 | 2.58 |
+| `html/template.ReplaceRegexp` | every16-65536 | 318018 | 172341 | 1.85 | 200027 | 151344 | 1.32 | 1982594 | 796256 | 2.49 |
+| `html/template.CSSEscaperRuns` | 8 | 54.67 | 53.77 | 1.02 | 38.42 | 39.82 | 0.96 | 340.6 | 365.6 | 0.93 |
+| `html/template.CSSEscaperRuns` | 16 | 87.58 | 50.42 | 1.74 | 49.86 | 44.90 | 1.11 | 521.4 | 247.8 | 2.10 |
+| `html/template.CSSEscaperRuns` | 64 | 282.4 | 69.13 | 4.09 | 131.1 | 51.94 | 2.52 | 1669 | 327.2 | 5.10 |
+| `html/template.CSSEscaperRuns` | 1024 | 4122 | 425.8 | 9.68 | 1625 | 222.4 | 7.31 | 23062 | 1965 | 11.74 |
+| `html/template.CSSEscaperRuns` | 65536 | 262270 | 24255 | 10.81 | 101683 | 11423 | 8.90 | 1450162 | 112824 | 12.85 |
+| `html/template.CSSEscaperRuns` | every64-64 | 327.5 | 107.3 | 3.05 | 168.7 | 84.37 | 2.00 | 1803 | 560.1 | 3.22 |
+| `html/template.CSSEscaperRuns` | every64-1024 | 4686 | 985.9 | 4.75 | 2097 | 722.5 | 2.90 | 24815 | 5140 | 4.83 |
+| `html/template.CSSEscaperRuns` | every64-65536 | 298003 | 61687 | 4.83 | 127140 | 47407 | 2.68 | 1621749 | 356015 | 4.56 |
+| `html/template.CSSEscaperRuns` | every16-64 | 385.8 | 204.3 | 1.89 | 197.8 | 176.2 | 1.12 | 2192 | 1150 | 1.91 |
+| `html/template.CSSEscaperRuns` | every16-1024 | 5660 | 2603 | 2.17 | 2683 | 2221 | 1.21 | 34287 | 14600 | 2.35 |
+| `html/template.CSSEscaperRuns` | every16-65536 | 361133 | 166191 | 2.17 | 172689 | 142881 | 1.21 | 1907130 | 970086 | 1.97 |
+
+The rows of `internal/bytescan` of the same step, the run functions alone (the load average was 19.64 19.49 18.95 at the start and 18.73 18.99 18.98 at the end):
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `internal/bytescan.HTMLAttrRun` | 8 | 20.87 | 16.35 | 1.28 | 12.13 | 13.08 | 0.93 | 124.3 | 127.8 | 0.97 |
+| `internal/bytescan.HTMLAttrRun` | 64 | 142.4 | 32.36 | 4.40 | 56.10 | 22.72 | 2.47 | 879.0 | 133.9 | 6.56 |
+| `internal/bytescan.HTMLAttrRun` | 1024 | 2104 | 219.0 | 9.61 | 714.7 | 189.1 | 3.78 | 14055 | 1078 | 13.04 |
+| `internal/bytescan.HTMLAttrRun` | 65536 | 132681 | 12407 | 10.69 | 42221 | 10827 | 3.90 | 910968 | 64593 | 14.10 |
+| `internal/bytescan.HTMLAttrNormRun` | 8 | 27.40 | 15.97 | 1.72 | 11.72 | 14.00 | 0.84 | 109.7 | 113.2 | 0.97 |
+| `internal/bytescan.HTMLAttrNormRun` | 64 | 191.9 | 26.22 | 7.32 | 56.18 | 21.80 | 2.58 | 776.5 | 133.4 | 5.82 |
+| `internal/bytescan.HTMLAttrNormRun` | 1024 | 2851 | 181.4 | 15.72 | 700.0 | 181.0 | 3.87 | 12160 | 1068 | 11.39 |
+| `internal/bytescan.HTMLAttrNormRun` | 65536 | 185379 | 10446 | 17.75 | 43100 | 10356 | 4.16 | 802846 | 64033 | 12.54 |
+| `internal/bytescan.HTMLNospaceRun` | 8 | 27.43 | 29.05 | 0.94 | 17.14 | 18.89 | 0.91 | 203.1 | 207.2 | 0.98 |
+| `internal/bytescan.HTMLNospaceRun` | 64 | 167.8 | 52.12 | 3.22 | 104.2 | 29.93 | 3.48 | 1516 | 188.9 | 8.03 |
+| `internal/bytescan.HTMLNospaceRun` | 1024 | 2486 | 529.7 | 4.69 | 1487 | 304.6 | 4.88 | 24221 | 1669 | 14.51 |
+| `internal/bytescan.HTMLNospaceRun` | 65536 | 156617 | 31280 | 5.01 | 95201 | 18344 | 5.19 | 1626018 | 101645 | 16.00 |
+| `internal/bytescan.HTMLNospaceNormRun` | 8 | 28.18 | 27.04 | 1.04 | 14.95 | 15.60 | 0.96 | 193.3 | 197.7 | 0.98 |
+| `internal/bytescan.HTMLNospaceNormRun` | 64 | 187.1 | 48.11 | 3.89 | 97.40 | 30.20 | 3.23 | 1440 | 185.3 | 7.77 |
+| `internal/bytescan.HTMLNospaceNormRun` | 1024 | 2789 | 458.8 | 6.08 | 1359 | 304.3 | 4.47 | 22742 | 1662 | 13.68 |
+| `internal/bytescan.HTMLNospaceNormRun` | 65536 | 177252 | 27121 | 6.54 | 88193 | 17880 | 4.93 | 1558102 | 100636 | 15.48 |
+| `internal/bytescan.JSStrRun` | 8 | 27.05 | 19.69 | 1.37 | 14.35 | 20.67 | 0.69 | 175.6 | 180.1 | 0.98 |
+| `internal/bytescan.JSStrRun` | 64 | 186.7 | 53.36 | 3.50 | 97.64 | 29.33 | 3.33 | 1311 | 190.1 | 6.90 |
+| `internal/bytescan.JSStrRun` | 1024 | 2791 | 495.0 | 5.64 | 1396 | 283.6 | 4.92 | 20753 | 1774 | 11.70 |
+| `internal/bytescan.JSStrRun` | 65536 | 179774 | 30016 | 5.99 | 89217 | 15712 | 5.68 | 1423085 | 107603 | 13.23 |
+| `internal/bytescan.JSStrNormRun` | 8 | 27.49 | 19.43 | 1.41 | 14.43 | 22.31 | 0.65 | 165.5 | 168.5 | 0.98 |
+| `internal/bytescan.JSStrNormRun` | 64 | 182.4 | 49.86 | 3.66 | 98.15 | 28.09 | 3.49 | 1215 | 176.0 | 6.90 |
+| `internal/bytescan.JSStrNormRun` | 1024 | 2793 | 438.0 | 6.38 | 1382 | 256.2 | 5.39 | 18849 | 1566 | 12.04 |
+| `internal/bytescan.JSStrNormRun` | 65536 | 179917 | 26920 | 6.68 | 87588 | 15172 | 5.77 | 1283260 | 95249 | 13.47 |
+| `internal/bytescan.JSTmplRun` | 8 | 28.15 | 29.29 | 0.96 | 20.04 | 21.54 | 0.93 | 215.0 | 220.6 | 0.97 |
+| `internal/bytescan.JSTmplRun` | 64 | 179.6 | 66.05 | 2.72 | 190.7 | 33.38 | 5.71 | 1617 | 231.8 | 6.98 |
+| `internal/bytescan.JSTmplRun` | 1024 | 2812 | 649.5 | 4.33 | 2361 | 339.4 | 6.96 | 25466 | 2315 | 11.00 |
+| `internal/bytescan.JSTmplRun` | 65536 | 178464 | 40551 | 4.40 | 142095 | 20246 | 7.02 | 1680743 | 141614 | 11.87 |
+| `internal/bytescan.JSRegexpRun` | 8 | 34.04 | 42.58 | 0.80 | 14.24 | 18.71 | 0.76 | 234.6 | 230.6 | 1.02 |
+| `internal/bytescan.JSRegexpRun` | 64 | 205.5 | 77.06 | 2.67 | 80.78 | 38.96 | 2.07 | 1740 | 223.7 | 7.78 |
+| `internal/bytescan.JSRegexpRun` | 1024 | 3078 | 761.9 | 4.04 | 1558 | 420.2 | 3.71 | 27806 | 2124 | 13.09 |
+| `internal/bytescan.JSRegexpRun` | 65536 | 193913 | 45719 | 4.24 | 80950 | 25817 | 3.14 | 1881162 | 132181 | 14.23 |
+| `internal/bytescan.CSSRun` | 8 | 46.46 | 46.28 | 1.00 | 19.52 | 21.03 | 0.93 | 243.7 | 243.3 | 1.00 |
+| `internal/bytescan.CSSRun` | 64 | 312.3 | 78.15 | 4.00 | 136.3 | 36.90 | 3.69 | 1819 | 247.8 | 7.34 |
+| `internal/bytescan.CSSRun` | 1024 | 4820 | 760.4 | 6.34 | 2128 | 391.7 | 5.43 | 29351 | 2382 | 12.32 |
+| `internal/bytescan.CSSRun` | 65536 | 304790 | 46025 | 6.62 | 139301 | 23205 | 6.00 | 1959735 | 146180 | 13.41 |
+
+The rows of `ProcessURLOnto`, `ProcessURLOntoNorm`, `Srcset` and `EscapeLineSeparators` are of a second run of those pairs alone (`scripts/bench-simd.sh -bench`, a load average of 9.93 at the start and 13.58 at the end), made after the first run, whose load average was 2.13 at the start and 14.16 at the end, because `EscapeLineSeparators` and `processURLOnto` had been changed (below).
+
+### Where a row of step 41.2 is not 1.5 times as fast
+
+- The rows of 8 bytes (0.78 to 1.20 for the eight pairs of the first six lines of the table): a text of fewer than 16 bytes runs Go's loop on both sides (`htmlReplacer`, `replace`, `cssEscaper`) or goes to Go's body of the function (`processURLOnto`), so what the rows show is the test of the length and the noise of the measure; the version starts to be called at 16 bytes.
+- `every16-N`, a byte to escape in every 16 bytes: the runs are one vector long, and the work that is left is the writing of the escapes. `htmlReplacer` is 1.88 to 2.12 with gcc, 1.30 to 1.42 with clang and 1.78 to 2.06 natively; `replace` 1.94 to 2.03 with gcc, 1.41 to 1.43 with clang and 2.13 to 2.43 natively; `cssEscaper` 1.89 to 2.17 with gcc, 1.12 to 1.21 with clang and 1.91 to 2.35 natively.
+- Everything from 64 bytes on with no byte to escape, or one in 64, is 1.35 to over 1000 times as fast with every backend, but for the rows below (the over 1000 are `bytes.IndexByte` against Go's loop over single bytes, with a text of 65536 bytes).
+
+### Step 41.2: without a version
+
+`decodeCSS` (it looks for each backslash with `bytes.IndexByte`, which has a version, and decodes the escape: one rune at a time), `stripTags` (it walks the transition functions, whose scans are `bytes.IndexAny`, `bytes.Index` and `bytes.IndexByte`), `htmlNameFilter` (the name of an attribute or of an element, a few bytes; `strings.ToLower` has a version, and the rest is a lookup in a map), `isHTMLSpace` and `isHTMLSpaceOrASCIIAlnum` (single-byte tests), the transition functions and their helpers (`tText`, `tTag`, `tAttr`, `tURL`, `tJS`, `tCSS` and the like: a walk of the text of a template, once for each template, with `bytes.IndexAny` and `bytes.Index` for the scans) and the escapers that return a constant (`commentEscaper`). The reviewer's judgement is confirmed for these: no input of theirs is long in a program that runs templates, and none has a loop over a long text of bytes that is not a call of a function with a version; `htmlNameFilter` over a name of 1024 bytes was not measured, since no attribute has one.
+
 ## `encoding/xml` (step 41.3)
 
 `encoding/xml` looks for the end of a run of plain bytes in the places where Go steps over one byte at a time: the text of the decoder (`Decoder.text`, with its check that every character is one of XML), the names (`readName`, `isName`, `isNameString`) and the escaping of the encoder (`escapeText`, `EscapeString`). The searches are five functions of `internal/bytescan` (`XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`; their sets are in its `PORT.md`), 16 bytes at once and 32 with AVX2 once a run has gone on. The decoder reads a window of its input in memory (`sliceReader`, `Decoder.window`) so that a run is looked for in the bytes and not through `ReadByte`. This holds where the reader shows what it has read (a `bufio.Reader`, and the reader of `Unmarshal`); over a `strings.Reader` or a `bytes.Reader` the decoder reads a byte at a time, and the rows of `DecodeText` and `ReadName` are of the first kind. Each function of the package has its version inside its own body, behind `simd.Enabled()` and a length, and a run is asked for only after the first bytes, so a text full of special bytes costs a comparison more for a byte and no call. The ported bodies are the `...Generic` functions of `simd_test.vare`, which the benchmarks of each pair and the tests of comparison use.
@@ -2340,7 +2465,8 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `html/template`
 
-- None (step 41.2): not written, and not tried, which the step says in its entry. `htmlReplacer` (behind `htmlEscaper`, `attrEscaper`, `rcdataEscaper` and `htmlNospaceEscaper`), `replace` (behind `jsStrEscaper`, `jsRegexpEscaper` and `jsTmplLitEscaper`), `cssEscaper`, `processURLOnto` (behind `urlEscaper`, `urlNormalizer` and `srcsetFilterAndEscaper`), `decodeCSS`, `stripTags`, `htmlNameFilter`, `isHTMLSpace`, `isHTMLSpaceOrASCIIAlnum`, `containsSpecialScriptTag` and `escapeSpecialScriptTags` are loops over the bytes or the runes of a text that look for a few special ones and copy the rest: the candidates for the method of `html.EscapeString` (where a run of plain bytes ends, found with `internal/bytescan`). The escapers run in the execution of a template, which is a walk of a tree with calls through `reflect`; no measure of one of them alone has been made, and the version with vectors is to be written and measured with the packages of M41 that have loops over pixels (step 41.4). The scans of the transition functions use `bytes.IndexAny` and `bytes.Index`, which have their versions or are Go's.
+- Versions (step 41.2, written in the review of M41; the tables of "`html/template` (step 41.2)"): `htmlReplacer` (behind `htmlEscaper`, `attrEscaper`, `rcdataEscaper` and `htmlNospaceEscaper`; the run of its table is chosen by `htmlRunOf`), `replace` (behind `jsStrEscaper`, `jsRegexpEscaper` and `jsTmplLitEscaper`; `jsRunOf`) and `cssEscaper`.
+- `decodeCSS` looks for each backslash with `bytes.IndexByte`, which has a version, and the rest of what it does is one escape at a time. `stripTags` walks the transition functions, whose scans are `bytes.IndexAny`, `bytes.Index` and `bytes.IndexByte`. `htmlNameFilter` is applied to the name of an attribute or of an element, a few bytes, and its `strings.ToLower` has a version. `isHTMLSpace` and `isHTMLSpaceOrASCIIAlnum` are single-byte tests. The scans of the transition functions use `bytes.IndexAny` and `bytes.Index`, which have their versions or are Go's.
 
 ### `image`
 
@@ -2390,7 +2516,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `internal/bytescan`
 
-- `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables). `XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`: versions (step 41.3, the tables). `TemplateHTMLRun`, `TemplateJSRun` (the review of M41, the tables of step 41.1): versions.
+- `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables). `XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`: versions (step 41.3, the tables). `HTMLAttrRun`, `HTMLAttrNormRun`, `HTMLNospaceRun`, `HTMLNospaceNormRun`, `JSStrRun`, `JSStrNormRun`, `JSTmplRun`, `JSRegexpRun`, `CSSRun` (the review of M41, the tables of step 41.2) and `TemplateHTMLRun`, `TemplateJSRun` (the review of M41, the tables of step 41.1): versions.
 
 ### `internal/errjson`
 

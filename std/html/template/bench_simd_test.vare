@@ -1,0 +1,135 @@
+package template
+
+import (
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// The pairs of benchmarks of the escapers with vectors and of Go's loops
+// (scripts/bench-simd.sh, docs/SIMD.md): Benchmark<F> and Benchmark<F>Generic
+// have the same cases. A case is the number of bytes of the text, which has no
+// byte to escape; or "everyN-SIZE", a text of SIZE bytes that has one in every
+// N; or "wide-SIZE", a text that has a three-byte rune in every 16.
+
+var sink int
+
+var benchSizes = [...]int{8, 16, 64, 1024, 65536}
+
+type benchCase struct {
+	name  string
+	n     int
+	every int    // a byte to escape in every this many bytes; 0: none
+	extra string // the text that stands for it
+}
+
+func benchCases(special string) [dynamic]benchCase {
+	var cases [dynamic]benchCase
+	for _, n := range benchSizes {
+		cases = append(cases, benchCase{itoa(n), n, 0, ""})
+	}
+	for _, every := range [...]int{64, 16} {
+		for _, n := range [...]int{64, 1024, 65536} {
+			cases = append(cases, benchCase{strings.Concat(context.temp, "every", itoa(every), "-", itoa(n)), n, every, special})
+		}
+	}
+	return cases
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var d [20]byte
+	i := len(d)
+	for n > 0 {
+		i--
+		d[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return strings.Clone(view(d[i:]), context.temp)
+}
+
+// benchBytes is n bytes of text, with special in place of the byte at the end
+// of every this many.
+func benchBytes(n, every int, special string) []byte {
+	const words = "the_quick_brown_fox_jumps_over_the_lazy_dog_0123456789_"
+	p := make([]byte, n)
+	for i := range p {
+		p[i] = words[i%len(words)]
+	}
+	if every > 0 {
+		for i := every - 1; i+len(special) <= n; i += every {
+			copy(p[i:], bytesOf(special))
+		}
+	}
+	return p
+}
+
+// benchEscape runs f on each case with the allocator of the context set to the
+// temporary arena, which it empties after each call.
+func benchEscape(b *testing.B, special string, wide bool, f func(s string) int) {
+	cases := benchCases(special)
+	if wide {
+		for _, n := range [...]int{64, 1024} {
+			cases = append(cases, benchCase{strings.Concat(context.temp, "wide-", itoa(n)), n, 16, "世"})
+		}
+	}
+	for _, c := range cases {
+		b.Run(c.name, func(b *testing.B) {
+			p := benchBytes(c.n, c.every, c.extra)
+			defer free(p)
+			s := view(p)
+			context.allocator = context.temp
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			n := 0
+			for range b.N {
+				n += f(s)
+				freeAll(context.temp)
+			}
+			unsafe.Store(&sink, n)
+		})
+	}
+}
+
+func BenchmarkHTMLReplacer(b *testing.B) {
+	benchEscape(b, "<", true, func(s string) int { return len(htmlReplacer(s, htmlReplacementTable, true)) })
+}
+
+func BenchmarkHTMLReplacerGeneric(b *testing.B) {
+	benchEscape(b, "<", true, func(s string) int { return len(htmlReplacerGeneric(s, htmlReplacementTable, true)) })
+}
+
+func BenchmarkHTMLReplacerNospace(b *testing.B) {
+	benchEscape(b, "<", true, func(s string) int { return len(htmlReplacer(s, htmlNospaceReplacementTable, false)) })
+}
+
+func BenchmarkHTMLReplacerNospaceGeneric(b *testing.B) {
+	benchEscape(b, "<", true, func(s string) int { return len(htmlReplacerGeneric(s, htmlNospaceReplacementTable, false)) })
+}
+
+func BenchmarkReplace(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { return len(replace(s, jsStrReplacementTable)) })
+}
+
+func BenchmarkReplaceGeneric(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { return len(replaceGeneric(s, jsStrReplacementTable)) })
+}
+
+func BenchmarkReplaceRegexp(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { return len(replace(s, jsRegexpReplacementTable)) })
+}
+
+func BenchmarkReplaceRegexpGeneric(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { return len(replaceGeneric(s, jsRegexpReplacementTable)) })
+}
+
+func BenchmarkCSSEscaperRuns(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { return len(cssEscaper(s)) })
+}
+
+func BenchmarkCSSEscaperRunsGeneric(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { return len(cssEscaperGeneric(s)) })
+}
+

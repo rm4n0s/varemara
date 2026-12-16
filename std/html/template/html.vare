@@ -9,6 +9,8 @@ package template
 import (
 	"bytes"
 	"fmt"
+	"internal/bytescan"
+	"simd"
 	"strings"
 	"unicode/utf8"
 )
@@ -143,11 +145,28 @@ var htmlNospaceNormReplacementTable = []string{
 
 // htmlReplacer returns s with runes replaced according to replacementTable
 // and when badRunes is true, certain bad runes are allowed through unescaped.
+//
+// The runs of bytes that no rune of the table or of the bad ranges replaces are
+// found with vectors (SPEC §17.4, template_simd.vare) for a string of 16 bytes
+// and more, as far as the table is one of the four of this file; Go's loop is
+// htmlReplacerGeneric in simd_test.vare, which the tests and the benchmarks
+// compare it with.
 func htmlReplacer(s string, replacementTable []string, badRunes bool) string {
+	run := runNone
+	if simd.Enabled() && len(s) >= bytescan.Lead {
+		run = htmlRunOf(replacementTable, badRunes)
+	}
 	written := 0
 	var b strings.Builder
 	r, w := rune(0), 0
 	for i := 0; i < len(s); i += w {
+		if run != runNone && len(s)-i >= bytescan.Lead {
+			// The bytes that nothing replaces, as a run.
+			i += runOf(run, bytescan.Bytes(s[i:]))
+			if i >= len(s) {
+				break
+			}
+		}
 		// Cannot use 'for range s' because we need to preserve the width
 		// of the runes in the input. If we see a decoding error, the input
 		// width will not be utf8.Runelen(r) and we will overrun the buffer.

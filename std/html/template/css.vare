@@ -9,6 +9,8 @@ package template
 import (
 	"bytes"
 	"fmt"
+	"internal/bytescan"
+	"simd"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -161,11 +163,20 @@ func isCSSSpace(b byte) bool {
 }
 
 // cssEscaper escapes HTML and CSS special characters using \<hex>+ escapes.
+// The runs of bytes that nothing replaces are found with vectors (SPEC §17.4);
+// Go's loop is cssEscaperGeneric in simd_test.vare.
 func cssEscaper(args ...any) string {
 	s, _ := stringify(args...)
 	var b strings.Builder
 	r, w, written := rune(0), 0, 0
 	for i := 0; i < len(s); i += w {
+		if simd.Enabled() && len(s)-i >= bytescan.Lead {
+			// The bytes that nothing replaces, as a run (template_simd.vare).
+			i += bytescan.CSSRun(bytescan.Bytes(s[i:]))
+			if i >= len(s) {
+				break
+			}
+		}
 		// See comment in htmlEscaper.
 		r, w = utf8.DecodeRuneInString(s[i:])
 		var repl string
