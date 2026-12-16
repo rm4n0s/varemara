@@ -133,3 +133,26 @@ func BenchmarkCSSEscaperRunsGeneric(b *testing.B) {
 	benchEscape(b, "<", false, func(s string) int { return len(cssEscaperGeneric(s)) })
 }
 
+func BenchmarkProcessURLOnto(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { var b strings.Builder; processURLOnto(s, false, &b); return b.Len() })
+}
+
+func BenchmarkProcessURLOntoGeneric(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { var b strings.Builder; processURLOntoGeneric(s, false, &b); return b.Len() })
+}
+
+func BenchmarkProcessURLOntoNorm(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { var b strings.Builder; processURLOnto(s, true, &b); return b.Len() })
+}
+
+func BenchmarkProcessURLOntoNormGeneric(b *testing.B) {
+	benchEscape(b, "<", false, func(s string) int { var b strings.Builder; processURLOntoGeneric(s, true, &b); return b.Len() })
+}
+
+func BenchmarkSrcset(b *testing.B) {
+	benchEscape(b, ", ", false, func(s string) int { return len(srcsetFilterAndEscaper(s)) })
+}
+
+func BenchmarkSrcsetGeneric(b *testing.B) {
+	benchEscape(b, ", ", false, func(s string) int { return len(srcsetFilterAndEscaperGeneric(s)) })
+}

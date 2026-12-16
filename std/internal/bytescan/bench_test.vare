@@ -80,7 +80,13 @@ func BenchmarkJSRegexpRun(b *testing.B) { benchRun(b, "abcdefghij", JSRegexpRun)
 func BenchmarkJSRegexpRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", JSRegexpRunGeneric) }
 func BenchmarkCSSRun(b *testing.B) { benchRun(b, "abcdefghij", CSSRun) }
 func BenchmarkCSSRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", CSSRunGeneric) }
+func BenchmarkURLNormRun(b *testing.B) { benchRun(b, "abcdefghij", URLNormRun) }
+func BenchmarkURLNormRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", URLNormRunGeneric) }
 func BenchmarkTemplateHTMLRun(b *testing.B) { benchRun(b, "abcdefghij", TemplateHTMLRun) }
 func BenchmarkTemplateHTMLRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", TemplateHTMLRunGeneric) }
 func BenchmarkTemplateJSRun(b *testing.B) { benchRun(b, "abcdefghij", TemplateJSRun) }
 func BenchmarkTemplateJSRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", TemplateJSRunGeneric) }
+func BenchmarkHTMLNonSpaceRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLNonSpaceRun) }
+func BenchmarkHTMLNonSpaceRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLNonSpaceRunGeneric) }
+func BenchmarkHTMLSpaceAlnumRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLSpaceAlnumRun) }
+func BenchmarkHTMLSpaceAlnumRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLSpaceAlnumRunGeneric) }

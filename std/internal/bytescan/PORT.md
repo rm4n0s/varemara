@@ -43,9 +43,12 @@ Every function is a loop over bytes. Each has its loop one byte at a time, with 
 | `JSTmplRun` | the same as `JSStrRun` but `$`, `{` and `}` | `html/template` (`replace` with `jsBqStrReplacementTable`) |
 | `JSRegexpRun` | every byte but the control characters, `"`, `$`, `&` to `+`, `-` to `/`, `<`, `>`, `?`, `[` to `^`, `{` to `}` and 0xe2 | `html/template` (`replace` with `jsRegexpReplacementTable`) |
 | `CSSRun` | every byte but NUL, tab, newline, form feed, carriage return, `"`, `&` to `)`, `+`, `/`, `:` to `<`, `>`, the backslash, `{` and `}` | `html/template` (`cssEscaper`) |
+| `URLNormRun` | the letters, the digits, `-._~` and the reserved characters `!#$&*+,/:;=?@[]` | `html/template` (`processURLOnto` that normalizes) |
+| `HTMLNonSpaceRun` | every byte but the white space of HTML (tab, newline, form feed, carriage return, space) | `html/template` (`filterSrcsetElement`) |
+| `HTMLSpaceAlnumRun` | the white space of HTML and the letters and digits of ASCII | `html/template` (`filterSrcsetElement`) |
 | `TemplateHTMLRun` | every byte but NUL, `"`, `&`, `'`, `<` and `>` | `text/template` (`HTMLEscape`) |
 | `TemplateJSRun` | the ASCII bytes from the space on but `"`, `&`, `'`, `<`, `=`, `>` and the backslash; a byte of 0x80 and above ends a run | `text/template` (`JSEscape`, `JSEscapeString`) |
 
 ## Tests
 
-28 tests (`simd_test.vare`): each function against its loop through `testing/simdtest`, on random data and on data that is mostly of its set, and `TestEveryByte`, which puts each of the 256 values at every place of runs of up to 100 bytes. `bench_test.vare` has the benchmarks.
+31 tests (`simd_test.vare`): each function against its loop through `testing/simdtest`, on random data and on data that is mostly of its set, and `TestEveryByte`, which puts each of the 256 values at every place of runs of up to 100 bytes. `bench_test.vare` has the benchmarks.

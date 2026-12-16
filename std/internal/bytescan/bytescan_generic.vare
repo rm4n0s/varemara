@@ -276,6 +276,16 @@ func CSSRunGeneric(s []byte) int {
 	return len(s)
 }
 
+// URLNormRunGeneric is URLNormRun as a loop, one byte at a time.
+func URLNormRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' || c == '!' || c == '#' || c == '$' || c == '&' || c == '*' || c == '+' || c == ',' || c == '/' || c == ':' || c == ';' || c == '=' || c == '?' || c == '@' || c == '[' || c == ']') {
+			return i
+		}
+	}
+	return len(s)
+}
+
 // TemplateHTMLRunGeneric is TemplateHTMLRun as a loop, one byte at a time.
 func TemplateHTMLRunGeneric(s []byte) int {
 	for i, c := range s {
@@ -297,3 +307,22 @@ func TemplateJSRunGeneric(s []byte) int {
 }
 
 
+// HTMLNonSpaceRunGeneric is HTMLNonSpaceRun as a loop, one byte at a time.
+func HTMLNonSpaceRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c >= 0x09 && c <= 0x0a || c >= 0x0c && c <= 0x0d || c == ' ' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// HTMLSpaceAlnumRunGeneric is HTMLSpaceAlnumRun as a loop, one byte at a time.
+func HTMLSpaceAlnumRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= 0x09 && c <= 0x0a || c >= 0x0c && c <= 0x0d || c == ' ' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return i
+		}
+	}
+	return len(s)
+}

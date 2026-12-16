@@ -3,7 +3,7 @@
 # code ported from Go, and prints the tables of docs/SIMD.md to the standard
 # output.
 #
-#   scripts/bench-simd.sh [-benchtime 1s] [-count 1] [directory...]
+#   scripts/bench-simd.sh [-benchtime 1s] [-count 1] [-bench regexp] [directory...]
 #
 # Without a directory it takes every package of std whose test files have such a
 # pair. A pair is two benchmarks of one function with the same cases,
@@ -21,10 +21,12 @@ cd "$(dirname "$0")/.."
 
 time=1s
 count=1
+bench=.
 while true; do
     case "${1:-}" in
     -benchtime) time=$2 ;;
     -count) count=$2 ;;
+    -bench) bench=$2 ;;
     *) break ;;
     esac
     shift 2
@@ -55,7 +57,7 @@ for ((run = 0; run < count; run++)); do
     for i in 0 1 2; do
         for dir in "${packages[@]}"; do
             # shellcheck disable=SC2086
-            "$work/varemara" test ${flags[$i]} -run NoTestHasThisName -bench . -benchtime "$time" "$dir" >"$work/out" || { cat "$work/out" >&2; exit 1; }
+            "$work/varemara" test ${flags[$i]} -run NoTestHasThisName -bench "$bench" -benchtime "$time" "$dir" >"$work/out" || { cat "$work/out" >&2; exit 1; }
             cat "$work/out" >>"$work/$i"
         done
     done

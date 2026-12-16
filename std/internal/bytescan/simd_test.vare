@@ -39,8 +39,11 @@ var finders = [...]struct {
 	{"JSTmplRun", JSTmplRun, JSTmplRunGeneric, 'a'},
 	{"JSRegexpRun", JSRegexpRun, JSRegexpRunGeneric, 'a'},
 	{"CSSRun", CSSRun, CSSRunGeneric, 'a'},
+	{"URLNormRun", URLNormRun, URLNormRunGeneric, 'a'},
 	{"TemplateHTMLRun", TemplateHTMLRun, TemplateHTMLRunGeneric, 'a'},
 	{"TemplateJSRun", TemplateJSRun, TemplateJSRunGeneric, 'a'},
+	{"HTMLNonSpaceRun", HTMLNonSpaceRun, HTMLNonSpaceRunGeneric, 'a'},
+	{"HTMLSpaceAlnumRun", HTMLSpaceAlnumRun, HTMLSpaceAlnumRunGeneric, 'a'},
 }
 
 func TestQuotedRun(t *testing.T) {
@@ -220,6 +223,13 @@ func TestCSSRun(t *testing.T) {
 	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab\x00\x09\x0a\x0b\x0c\x0d \"&'()+,/:;<=>\\{}\x7f\xc3"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab\x00\x09\x0a\x0b\x0c\x0d \"&'()+,/:;<=>\\{}\x7f\xc3"); return slow(s) })
 }
 
+func TestURLNormRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(URLNormRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(URLNormRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "azAZ09-._~!#$&*+,/:;=?@[]%'()\"<>\\^`{|}\x7f\xc3 "); return fast(s) }, func(s []byte) uint64 { mix(s, "azAZ09-._~!#$&*+,/:;=?@[]%'()\"<>\\^`{|}\x7f\xc3 "); return slow(s) })
+}
+
 func TestTemplateHTMLRun(t *testing.T) {
 	fast := func(s []byte) uint64 { return uint64(TemplateHTMLRun(s)) }
 	slow := func(s []byte) uint64 { return uint64(TemplateHTMLRunGeneric(s)) }
@@ -232,6 +242,20 @@ func TestTemplateJSRun(t *testing.T) {
 	slow := func(s []byte) uint64 { return uint64(TemplateJSRunGeneric(s)) }
 	simdtest.Pair(t, fast, slow)
 	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab\x00\x1f\x7f \"&'<=>\\\x80\xc3"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab\x00\x1f\x7f \"&'<=>\\\x80\xc3"); return slow(s) })
+}
+
+func TestHTMLNonSpaceRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(HTMLNonSpaceRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(HTMLNonSpaceRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab\t\n\v\f\r \x00\x1f!\x7f\xa0\xc3"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab\t\n\v\f\r \x00\x1f!\x7f\xa0\xc3"); return slow(s) })
+}
+
+func TestHTMLSpaceAlnumRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(HTMLSpaceAlnumRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(HTMLSpaceAlnumRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "azAZ09\t\n\f\r @[`{/:\v\x00\x7f\xc3"); return fast(s) }, func(s []byte) uint64 { mix(s, "azAZ09\t\n\f\r @[`{/:\v\x00\x7f\xc3"); return slow(s) })
 }
 
 // mix makes most bytes of s members of set, so that the runs are long: about
