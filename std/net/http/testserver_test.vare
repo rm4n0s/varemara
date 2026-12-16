@@ -342,6 +342,7 @@ type testConn struct {
 	in       string
 	out      bytes.Buffer
 	pause    time.Duration // before the bytes of later, if there are some
+	limit    time.Duration // the most that the pause lasts; testPauseCap when zero
 	later    string
 	deadline time.Time // for reading
 	writeDeadline time.Time
@@ -349,6 +350,7 @@ type testConn struct {
 	freed    bool
 
 	wroteLast bool // CloseWrite was called
+	timedOut  bool // a Read failed because its deadline had come
 	look      func() // called by Read, if not nil
 }
 
@@ -359,22 +361,79 @@ var testAddr = dummyAddr{"test-addr"}
 func (a *dummyAddr) Network() string                                           { return a.name }
 func (a *dummyAddr) String(al mem.Allocator = context.allocator) string { return strings.Clone(a.name, al) }
 
-func (c *testConn) Read(p []byte) (n int) cant EOF, Timeout {
+// testPauseCap is the longest that a pause of a testConn lasts, when its limit is
+// not set. The tests that need a pause that nothing but the end of the connection or
+// its deadline ends give a pause of ten minutes, as Go's tests do; if the server did
+// not end it, the bytes of later would come after this time, and the test would
+// fail at once with the request that they hold, in place of waiting for ten minutes
+// (and, with three such tests, thirty).
+const testPauseCap = time.Second
+
+// How a pause ends.
+type pauseEnd int
+
+const (
+	pauseOver    pauseEnd = iota // the time passed
+	pauseClosed                  // Close was called
+	pauseTimeout                 // the read deadline came
+)
+
+// waitPause waits for the pause of the connection, and then makes later the input.
+// It is called with the lock held and has it again when it returns, but it does not
+// hold it while it waits, as the read of a net.Conn does not: Close and
+// SetReadDeadline, of this thread and of any other, end the wait within a few
+// milliseconds (Close with the tag Closed, a deadline that comes with Timeout: Read
+// fails with them, and the pause that is left is kept for the next Read).
+func (c *testConn) waitPause() pauseEnd {
+	limit := c.limit
+	if limit <= 0 {
+		limit = testPauseCap
+	}
+	start := time.Now()
+	end := start.Add(min(c.pause, limit)) // when the pause is over
+	for {
+		now := time.Now()
+		if c.closed {
+			c.pause -= now.Sub(start)
+			return pauseClosed
+		}
+		next := end // the nearest time that something is due
+		if !c.deadline.IsZero() && c.deadline.Before(end) {
+			if !now.Before(c.deadline) {
+				c.pause -= max(c.deadline.Sub(start), 0)
+				return pauseTimeout
+			}
+			next = c.deadline
+		}
+		if !now.Before(end) {
+			c.pause = 0
+			c.in, c.later = c.later, ""
+			return pauseOver
+		}
+		step := min(next.Sub(now), 5*time.Millisecond)
+		c.mu.Unlock()
+		time.Sleep(step)
+		c.mu.Lock()
+	}
+}
+
+func (c *testConn) Read(p []byte) (n int) cant EOF, Timeout, Closed {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.look != nil {
 		c.look()
 	}
 	if c.in == "" && c.later != "" {
-		if !c.deadline.IsZero() && time.Until(c.deadline) < c.pause {
-			c.pause -= time.Until(c.deadline)
-			time.Sleep(time.Until(c.deadline))
+		switch c.waitPause() {
+		case pauseClosed:
+			fail Closed("use of closed network connection")
+		case pauseTimeout:
+			c.timedOut = true
 			fail Timeout("i/o timeout")
 		}
-		time.Sleep(c.pause)
-		c.in, c.later = c.later, ""
 	}
 	if !c.deadline.IsZero() && time.Until(c.deadline) <= 0 {
+		c.timedOut = true
 		fail Timeout("i/o timeout")
 	}
 	if c.in == "" {
@@ -424,6 +483,13 @@ func (c *testConn) unread() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.in)
+}
+
+// hasTimedOut reports whether a Read failed because its deadline had come.
+func (c *testConn) hasTimedOut() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.timedOut
 }
 
 func (c *testConn) isClosed() bool {

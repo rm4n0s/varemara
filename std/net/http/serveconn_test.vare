@@ -323,6 +323,12 @@ func closes(t *testing.T, readTimeout time.Duration, c func() testConn) {
 		if numReqs != 1 {
 			t.Errorf("Handler %s: got %d reqs; want 1", what, numReqs)
 		}
+		// A pause that the connection has is for the timeout of the server to end
+		// it: a server without it gets the bytes of later after the limit of the
+		// pause, which the body takes for its own, so that nothing but this shows it.
+		if readTimeout > 0 && !conn.hasTimedOut() {
+			t.Errorf("Handler %s: the read timeout of the server did not end the read", what)
+		}
 	}
 }
 

@@ -942,3 +942,105 @@ func TestWriteChunkedThroughBuffer(t *testing.T) {
 		t.Errorf("read %q, %v", b, err)
 	}
 }
+
+// A pausedRead is what the thread that read a paused connection saw.
+type pausedRead struct {
+	end     time.Time // when Read returned
+	n       int
+	closed  bool // the tag Closed
+	timeout bool // the tag Timeout
+}
+
+// readPaused reads c once, and notes what came of it in r.
+func readPaused(c *testConn, r *pausedRead) {
+	var p [8]byte
+	n, err := c.Read(p[:])
+	r.end = time.Now()
+	r.n = n
+	if err != nil {
+		r.closed = err.HasRoute(testConn.Read.Closed)
+		r.timeout = err.HasRoute(testConn.Read.Timeout)
+		free(err)
+	}
+}
+
+// The pause of a testConn (the time before the bytes of later) is a wait with the
+// lock of the connection released: Close and SetReadDeadline end it at once, and
+// they are not kept waiting behind it (a test that sleeps ten minutes there, as the
+// test of the read timeout of the server did, would hold them for ten minutes).
+// Not Go's test.
+func TestTestConnPauseEnds(t *testing.T) {
+	const pause = 2 * time.Second // longer than anything the ends below wait for
+	tests := []struct {
+		name        string
+		stop        func(c *testConn)
+		wantClosed  bool
+		wantTimeout bool
+	}{
+		{"Close", func(c *testConn) { _ = c.Close() }, true, false},
+		{"SetReadDeadline ahead", func(c *testConn) { _ = c.SetReadDeadline(time.Now().Add(20 * time.Millisecond)) }, false, true},
+		{"SetReadDeadline past", func(c *testConn) { _ = c.SetReadDeadline(time.Now().Add(-time.Second)) }, false, true},
+		{"SetDeadline ahead", func(c *testConn) { _ = c.SetDeadline(time.Now().Add(20 * time.Millisecond)) }, false, true},
+	}
+	for _, tt := range tests {
+		// The thread works on copies of the variables that it uses: it is given
+		// pointers to the connection and to the result.
+		c := new(testConn, context.temp)
+		c.later, c.pause = "data", pause
+		r := new(pausedRead, context.temp)
+		th, err := thread.Start(func() cant { readPaused(c, r) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond) // the thread is in Read, in its pause
+		began := time.Now()
+		tt.stop(c)
+		_ = th.Join()
+		if took := r.end.Sub(began); took > 100*time.Millisecond {
+			t.Errorf("%s: Read returned %v after it, want less than 100ms", tt.name, took)
+		}
+		if r.n != 0 || r.closed != tt.wantClosed || r.timeout != tt.wantTimeout {
+			t.Errorf("%s: Read gave n=%d closed=%v timeout=%v, want 0, %v, %v", tt.name, r.n, r.closed, r.timeout, tt.wantClosed, tt.wantTimeout)
+		}
+	}
+}
+
+// A pause that nothing ends is over after its time, and a pause of ten minutes is
+// cut to the limit of the connection, so that a test that expects the server to end
+// it fails at once when the server does not. Not Go's test.
+func TestTestConnPauseOver(t *testing.T) {
+	tests := []struct {
+		name  string
+		pause time.Duration
+		limit time.Duration
+		min   time.Duration // at the least this long
+		max   time.Duration // and at the most this long
+	}{
+		{"short", 40 * time.Millisecond, 0, 40 * time.Millisecond, 400 * time.Millisecond},
+		{"ten minutes with a limit", 10 * time.Minute, 60 * time.Millisecond, 60 * time.Millisecond, 400 * time.Millisecond},
+	}
+	for _, tt := range tests {
+		c := testConn{later: "data", pause: tt.pause, limit: tt.limit}
+		var p [8]byte
+		began := time.Now()
+		n, err := c.Read(p[:])
+		took := time.Since(began)
+		if err != nil || n != 4 || view(p[:n]) != "data" {
+			t.Errorf("%s: Read gave %d bytes %q, %v", tt.name, n, view(p[:n]), err)
+			free(err)
+		}
+		if took < tt.min || took > tt.max {
+			t.Errorf("%s: Read took %v, want %v to %v", tt.name, took, tt.min, tt.max)
+		}
+	}
+	// What is left of the pause when the deadline ends it is kept.
+	c := testConn{later: "data", pause: time.Hour}
+	_ = c.SetReadDeadline(time.Now().Add(30 * time.Millisecond))
+	var p [8]byte
+	if _, err := c.Read(p[:]); err == nil || !err.HasRoute(testConn.Read.Timeout) {
+		t.Errorf("Read with a deadline: %v", err)
+	}
+	if c.pause < 59*time.Minute || c.pause > time.Hour {
+		t.Errorf("the pause that is left is %v, want a little less than an hour", c.pause)
+	}
+}
