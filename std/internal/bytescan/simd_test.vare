@@ -30,6 +30,8 @@ var finders = [...]struct {
 	{"XMLDataRun", func(s []byte) int { return XMLDataRun(s, '"') }, func(s []byte) int { return XMLDataRunGeneric(s, '"') }, 'a'},
 	{"XMLCharRun", XMLCharRun, XMLCharRunGeneric, 'a'},
 	{"XMLNameRun", XMLNameRun, XMLNameRunGeneric, 'a'},
+	{"TemplateHTMLRun", TemplateHTMLRun, TemplateHTMLRunGeneric, 'a'},
+	{"TemplateJSRun", TemplateJSRun, TemplateJSRunGeneric, 'a'},
 }
 
 func TestQuotedRun(t *testing.T) {
@@ -144,6 +146,20 @@ func TestXMLNameRun(t *testing.T) {
 	slow := func(s []byte) uint64 { return uint64(XMLNameRunGeneric(s)) }
 	simdtest.Pair(t, fast, slow)
 	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "azAZ09_:.-@[`{/:\xc3 "); return fast(s) }, func(s []byte) uint64 { mix(s, "azAZ09_:.-@[`{/:\xc3 "); return slow(s) })
+}
+
+func TestTemplateHTMLRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(TemplateHTMLRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(TemplateHTMLRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab\x00\"&'<>\x7f\xc3"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab\x00\"&'<>\x7f\xc3"); return slow(s) })
+}
+
+func TestTemplateJSRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(TemplateJSRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(TemplateJSRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab\x00\x1f\x7f \"&'<=>\\\x80\xc3"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab\x00\x1f\x7f \"&'<=>\\\x80\xc3"); return slow(s) })
 }
 
 // mix makes most bytes of s members of set, so that the runs are long: about

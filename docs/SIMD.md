@@ -1564,6 +1564,86 @@ The C compilers make vectors of these loops, and clang turns the copy into the m
 
 **The run of one byte in `readBlock` of `compress/bzip2`**, written with a fill: at 64 bytes 1.1 times as fast through gcc, 0.8 through clang, which makes vectors of the loop itself, and 1.2 natively.
 
+## `text/template` (step 41.1)
+
+Step 41.1 wrote no version and said that the loops of `HTMLEscape` and `JSEscape` were the candidates (QUESTIONS 396 names the same for `html/template`). The review of M41 wrote them. `HTMLEscape` and `JSEscape` walk the bytes of a text, look for the few that are written another way and copy the rest; each now asks `internal/bytescan` for the end of the run of plain bytes (`TemplateHTMLRun`, `TemplateJSRun`: 16 bytes at a time, the set of bytes in its `PORT.md`) once at least 16 bytes are left, and the byte that ends the run is handled by Go's code, so the output is the same for every input. `JSEscapeString` asks whether any byte is special at all with `TemplateJSRun` in place of `strings.IndexFunc(s, jsIsSpecial)`, which calls a function for each rune. The ported loops are the `...Generic` functions of `simd_test.vare`, which the tests of comparison and the benchmark pairs use.
+
+ns for one call, the least of 3 runs of 300ms, run by `scripts/bench-simd.sh` at a load average of 18.69 18.83 18.52 at the start and 19.64 19.49 18.95 at the end, on an AMD Ryzen 9 6900HX. A case is the number of bytes of a text that has no byte to escape; `everyN-SIZE` is a text of SIZE bytes with a `<` in every N bytes. `HTMLEscape` and `JSEscape` write to a `strings.Builder` of the temporary arena, which is emptied after each call; `JSEscapeString` allocates its result there too.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `text/template.HTMLEscape` | 8 | 81.88 | 91.17 | 0.90 | 66.30 | 72.43 | 0.92 | 340.9 | 368.2 | 0.93 |
+| `text/template.HTMLEscape` | 16 | 94.10 | 96.62 | 0.97 | 82.64 | 72.75 | 1.14 | 452.8 | 325.8 | 1.39 |
+| `text/template.HTMLEscape` | 64 | 168.3 | 103.4 | 1.63 | 180.2 | 73.41 | 2.45 | 1096 | 371.0 | 2.95 |
+| `text/template.HTMLEscape` | 1024 | 1743 | 293.7 | 5.93 | 2195 | 268.6 | 8.17 | 13693 | 1300 | 10.53 |
+| `text/template.HTMLEscape` | 65536 | 106691 | 13478 | 7.92 | 141312 | 13298 | 10.63 | 847484 | 59335 | 14.28 |
+| `text/template.HTMLEscape` | every64-64 | 219.1 | 160.2 | 1.37 | 240.2 | 128.5 | 1.87 | 1269 | 576.0 | 2.20 |
+| `text/template.HTMLEscape` | every64-1024 | 2805 | 1361 | 2.06 | 3205 | 1094 | 2.93 | 16072 | 5075 | 3.17 |
+| `text/template.HTMLEscape` | every64-65536 | 176428 | 83510 | 2.11 | 200496 | 70553 | 2.84 | 1083090 | 359077 | 3.02 |
+| `text/template.HTMLEscape` | every16-64 | 389.9 | 388.3 | 1.00 | 351.3 | 315.0 | 1.12 | 1819 | 1334 | 1.36 |
+| `text/template.HTMLEscape` | every16-1024 | 4979 | 4613 | 1.08 | 4807 | 3848 | 1.25 | 22907 | 15796 | 1.45 |
+| `text/template.HTMLEscape` | every16-65536 | 306087 | 284063 | 1.08 | 286814 | 243169 | 1.18 | 1489739 | 1053791 | 1.41 |
+| `text/template.JSEscape` | 8 | 116.6 | 115.7 | 1.01 | 65.04 | 80.80 | 0.80 | 384.7 | 396.0 | 0.97 |
+| `text/template.JSEscape` | 16 | 160.3 | 111.0 | 1.44 | 75.15 | 81.13 | 0.93 | 521.6 | 349.2 | 1.49 |
+| `text/template.JSEscape` | 64 | 422.9 | 120.2 | 3.52 | 150.6 | 88.00 | 1.71 | 1291 | 399.1 | 3.23 |
+| `text/template.JSEscape` | 1024 | 5705 | 368.3 | 15.49 | 1843 | 312.3 | 5.90 | 16712 | 1460 | 11.45 |
+| `text/template.JSEscape` | 65536 | 362798 | 18366 | 19.75 | 116781 | 15031 | 7.77 | 1046087 | 67952 | 15.39 |
+| `text/template.JSEscape` | every64-64 | 480.0 | 177.9 | 2.70 | 200.5 | 137.5 | 1.46 | 1484 | 613.6 | 2.42 |
+| `text/template.JSEscape` | every64-1024 | 6530 | 1518 | 4.30 | 2701 | 1254 | 2.15 | 19559 | 5479 | 3.57 |
+| `text/template.JSEscape` | every64-65536 | 423842 | 89449 | 4.74 | 169993 | 73782 | 2.30 | 1281055 | 386088 | 3.32 |
+| `text/template.JSEscape` | every16-64 | 637.8 | 409.7 | 1.56 | 348.3 | 332.3 | 1.05 | 2043 | 1432 | 1.43 |
+| `text/template.JSEscape` | every16-1024 | 8744 | 4750 | 1.84 | 4571 | 3986 | 1.15 | 25690 | 17147 | 1.50 |
+| `text/template.JSEscape` | every16-65536 | 535385 | 294194 | 1.82 | 288335 | 246313 | 1.17 | 1707884 | 1109971 | 1.54 |
+| `text/template.JSEscapeString` | 8 | 78.69 | 59.48 | 1.32 | 51.24 | 61.36 | 0.84 | 396.2 | 332.5 | 1.19 |
+| `text/template.JSEscapeString` | 16 | 110.3 | 59.55 | 1.85 | 69.05 | 53.72 | 1.29 | 597.3 | 288.9 | 2.07 |
+| `text/template.JSEscapeString` | 64 | 344.6 | 70.58 | 4.88 | 164.3 | 64.28 | 2.56 | 1787 | 335.7 | 5.32 |
+| `text/template.JSEscapeString` | 1024 | 4948 | 327.1 | 15.13 | 2160 | 277.0 | 7.80 | 25322 | 1401 | 18.07 |
+| `text/template.JSEscapeString` | 65536 | 316483 | 18317 | 17.28 | 134260 | 15116 | 8.88 | 1614703 | 68052 | 23.73 |
+| `text/template.JSEscapeString` | every64-64 | 798.7 | 228.9 | 3.49 | 373.6 | 189.5 | 1.97 | 3284 | 920.1 | 3.57 |
+| `text/template.JSEscapeString` | every64-1024 | 7018 | 1599 | 4.39 | 2889 | 1334 | 2.17 | 21097 | 5927 | 3.56 |
+| `text/template.JSEscapeString` | every64-65536 | 441477 | 108633 | 4.06 | 193499 | 93612 | 2.07 | 1358850 | 451119 | 3.01 |
+| `text/template.JSEscapeString` | every16-64 | 723.0 | 450.3 | 1.61 | 397.0 | 374.5 | 1.06 | 2612 | 1678 | 1.56 |
+| `text/template.JSEscapeString` | every16-1024 | 8897 | 4809 | 1.85 | 4692 | 4070 | 1.15 | 27061 | 17401 | 1.56 |
+| `text/template.JSEscapeString` | every16-65536 | 587836 | 325692 | 1.80 | 318203 | 279309 | 1.14 | 1781385 | 1207060 | 1.48 |
+
+The rows of `internal/bytescan` of the same step, the two run functions alone (the load average was 19.64 19.49 18.95 at the start and 18.73 18.99 18.98 at the end):
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `internal/bytescan.TemplateHTMLRun` | 8 | 26.63 | 16.27 | 1.64 | 13.34 | 19.11 | 0.70 | 109.7 | 114.2 | 0.96 |
+| `internal/bytescan.TemplateHTMLRun` | 64 | 189.4 | 25.87 | 7.32 | 56.63 | 18.16 | 3.12 | 777.7 | 122.2 | 6.36 |
+| `internal/bytescan.TemplateHTMLRun` | 1024 | 2780 | 177.2 | 15.69 | 728.0 | 178.8 | 4.07 | 12098 | 937.0 | 12.91 |
+| `internal/bytescan.TemplateHTMLRun` | 65536 | 183969 | 10317 | 17.83 | 45757 | 10015 | 4.57 | 797864 | 55455 | 14.39 |
+| `internal/bytescan.TemplateJSRun` | 8 | 27.36 | 22.71 | 1.20 | 19.44 | 21.08 | 0.92 | 135.0 | 141.1 | 0.96 |
+| `internal/bytescan.TemplateJSRun` | 64 | 184.1 | 34.47 | 5.34 | 134.8 | 26.49 | 5.09 | 994.9 | 138.9 | 7.16 |
+| `internal/bytescan.TemplateJSRun` | 1024 | 2775 | 246.9 | 11.24 | 2105 | 225.0 | 9.36 | 15448 | 1085 | 14.24 |
+| `internal/bytescan.TemplateJSRun` | 65536 | 178097 | 15162 | 11.75 | 133843 | 12634 | 10.59 | 1032203 | 64409 | 16.03 |
+
+### Where a row of step 41.1 is not 1.5 times as fast
+
+- The rows of 8 bytes: a text of fewer than 16 bytes runs Go's loop on both sides, so 0.80 to 1.85 there is the noise of the measure and the one comparison of the length that comes before the loop.
+- A byte to escape in every 16 bytes (`every16-N`): a run is looked for after each escape, and it is one vector long; what is left is the writes of the escapes. `HTMLEscape` is 1.00 to 1.08 with gcc, 1.12 to 1.25 with clang and 1.36 to 1.45 natively; `JSEscape` 1.56 to 1.84, 1.05 to 1.17 and 1.43 to 1.54; `JSEscapeString` 1.61 to 1.85, 1.06 to 1.15 and 1.48 to 1.56.
+- With a byte to escape in every 64 bytes: `HTMLEscape` is 1.37 to 2.11 (gcc), 1.87 to 2.93 (clang) and 2.20 to 3.17 (native); `JSEscape` 2.70 to 4.74, 1.46 to 2.30 and 2.42 to 3.57; `JSEscapeString` 3.49 to 4.39, 1.97 to 2.17 and 3.01 to 3.57. For a text without such a byte, from 64 bytes: `HTMLEscape` 1.63 to 7.92, 2.45 to 10.63 and 2.95 to 14.28; `JSEscape` 3.52 to 19.75, 1.71 to 7.77 and 3.23 to 15.39; `JSEscapeString` 4.88 to 17.28, 2.56 to 8.88 and 5.32 to 23.73.
+- Every row of 64 bytes and more is at least 1.0 with all three backends.
+
+### Step 41.1: tried and not kept
+
+`HTMLEscapeString` asks `strings.ContainsAny(s, "'\"&<>\000")` before it allocates, and `strings.ContainsAny` has a version with vectors (a set of six bytes, with AVX2 for a long text). A first version of the step asked `TemplateHTMLRun(s) == len(s)` in its place. It was faster for 16 to 64 bytes and slower from 1024: one run of 200ms at a load average of 18 to 19, ns for one call of a text with no byte to escape (the allocation of the copy of the result is in both):
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `text/template.HTMLEscapeString` | 8 | 178.6 | 178.8 | 1.00 | 141.9 | 161.6 | 0.88 | 769.8 | 802.2 | 0.96 |
+| `text/template.HTMLEscapeString` | 16 | 93.8 | 58.8 | 1.60 | 81.1 | 46.5 | 1.74 | 554.8 | 294.6 | 1.88 |
+| `text/template.HTMLEscapeString` | 64 | 83.4 | 65.1 | 1.28 | 75.2 | 52.2 | 1.44 | 392.5 | 350.0 | 1.12 |
+| `text/template.HTMLEscapeString` | 1024 | 188.2 | 252.6 | 0.75 | 180.3 | 246.5 | 0.73 | 1140 | 1318 | 0.86 |
+| `text/template.HTMLEscapeString` | 65536 | 7916 | 13304 | 0.60 | 7486 | 15613 | 0.48 | 43372 | 58502 | 0.74 |
+
+The version of `HTMLEscapeString` and its benchmark pair are deleted; `strings.ContainsAny` stays. (The loop of `HTMLEscape` itself, which `HTMLEscapeString` calls when there is a byte to escape, has its version above.) The rows are those of a benchmark that is not in the tree any more; the table keeps them for the record, and `docs/simd_test.go` asks for no row of them.
+
+### Step 41.1: without a version
+
+`URLQueryEscaper` is `url.QueryEscape`, which has its own version (step 25.5). The evaluation of a template (the walk of the tree, the lookup of a field, the calls of functions through `reflect`) is no loop over bytes or numbers.
+
 ## `encoding/xml` (step 41.3)
 
 `encoding/xml` looks for the end of a run of plain bytes in the places where Go steps over one byte at a time: the text of the decoder (`Decoder.text`, with its check that every character is one of XML), the names (`readName`, `isName`, `isNameString`) and the escaping of the encoder (`escapeText`, `EscapeString`). The searches are five functions of `internal/bytescan` (`XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`; their sets are in its `PORT.md`), 16 bytes at once and 32 with AVX2 once a run has gone on. The decoder reads a window of its input in memory (`sliceReader`, `Decoder.window`) so that a run is looked for in the bytes and not through `ReadByte`. This holds where the reader shows what it has read (a `bufio.Reader`, and the reader of `Unmarshal`); over a `strings.Reader` or a `bytes.Reader` the decoder reads a byte at a time, and the rows of `DecodeText` and `ReadName` are of the first kind. Each function of the package has its version inside its own body, behind `simd.Enabled()` and a length, and a run is asked for only after the first bytes, so a text full of special bytes costs a comparison more for a byte and no call. The ported bodies are the `...Generic` functions of `simd_test.vare`, which the benchmarks of each pair and the tests of comparison use.
@@ -2310,7 +2390,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `internal/bytescan`
 
-- `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables). `XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`: versions (step 41.3, the tables).
+- `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables). `XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`: versions (step 41.3, the tables). `TemplateHTMLRun`, `TemplateJSRun` (the review of M41, the tables of step 41.1): versions.
 
 ### `internal/errjson`
 
@@ -2497,7 +2577,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `text/template`
 
-- None (step 41.1). `HTMLEscape`, `HTMLEscapeString`, `JSEscape`, `JSEscapeString` and `URLQueryEscaper` look through the bytes of a text for the few that are written differently and copy the rest: the candidates for a version, which is not written here because the first measure that the step could make (a template that escapes a short text) is dominated by the call of the function through `reflect`, not by these loops. They are the functions to try when a package of M25's kind of work is done for `html` (`EscapeString` has its version). The evaluation of a template is a walk of a tree and the calls of functions through `reflect`: no loop over bytes or numbers.
+- Versions (step 41.1, written in the review of M41; the tables of "`text/template` (step 41.1)"): `HTMLEscape` (and `HTMLEscapeString`, which calls it when there is a byte to escape), `JSEscape`, and `JSEscapeString` (`jsIsPlain`: whether any byte is special at all). The check of `HTMLEscapeString` for a byte to escape is `strings.ContainsAny`, which has its version; a version of that check with `TemplateHTMLRun` was written, measured and deleted ("Step 41.1: tried and not kept"). `URLQueryEscaper` is `url.QueryEscape`, which has its own version (step 25.5). The evaluation of a template is a walk of a tree and the calls of functions through `reflect`: no loop over bytes or numbers.
 
 ### `text/template/parse`
 

@@ -62,3 +62,7 @@ func BenchmarkXMLCharRun(b *testing.B) { benchRun(b, "abcdefghij", XMLCharRun) }
 func BenchmarkXMLCharRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLCharRunGeneric) }
 func BenchmarkXMLNameRun(b *testing.B) { benchRun(b, "abcdefghij", XMLNameRun) }
 func BenchmarkXMLNameRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLNameRunGeneric) }
+func BenchmarkTemplateHTMLRun(b *testing.B) { benchRun(b, "abcdefghij", TemplateHTMLRun) }
+func BenchmarkTemplateHTMLRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", TemplateHTMLRunGeneric) }
+func BenchmarkTemplateJSRun(b *testing.B) { benchRun(b, "abcdefghij", TemplateJSRun) }
+func BenchmarkTemplateJSRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", TemplateJSRunGeneric) }

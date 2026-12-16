@@ -1077,3 +1077,101 @@ func xmlNameRun16(s []byte) int {
 	}
 	return len(s)
 }
+
+// TemplateHTMLRun is the plain bytes of the text that HTMLEscape of
+// text/template leaves as it is: every byte but NUL, ", &, ', < and >.
+//
+// It returns how many bytes at the start of s are of this set.
+func TemplateHTMLRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainTemplateHTMLRun(s[0]) && plainTemplateHTMLRun(s[1]) {
+			return templateHTMLRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c == 0 || c == '"' || c == '&' || c == '\'' || c == '<' || c == '>' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainTemplateHTMLRun(c byte) bool {
+	return !(c == 0 || c == '"' || c == '&' || c == '\'' || c == '<' || c == '>')
+}
+
+// templateHTMLRun16 is TemplateHTMLRun with vectors. s has 16 bytes or more.
+func templateHTMLRun16(s []byte) int {
+	c00 := simd.SplatU8x16(0x00)
+	c04 := simd.SplatU8x16(0x04)
+	c26 := simd.SplatU8x16('&')
+	c27 := simd.SplatU8x16('\'')
+	c02 := simd.SplatU8x16(0x02)
+	c3e := simd.SplatU8x16('>')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or((x | c02).Eq(c3e)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(c00).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or((x | c02).Eq(c3e)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// TemplateJSRun is the plain bytes of the text that JSEscape of
+// text/template leaves as it is: the ASCII bytes from the space on but ",
+// &, ', <, =, > and the backslash. A byte of 0x80 and above ends a run.
+//
+// It returns how many bytes at the start of s are of this set.
+func TemplateJSRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainTemplateJSRun(s[0]) && plainTemplateJSRun(s[1]) {
+			return templateJSRun16(s)
+		}
+	}
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c >= '<' && c <= '>' || c == '\\' || c >= 0x80 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainTemplateJSRun(c byte) bool {
+	return !(c <= 0x1f || c == '"' || c == '&' || c == '\'' || c >= '<' && c <= '>' || c == '\\' || c >= 0x80)
+}
+
+// templateJSRun16 is TemplateJSRun with vectors. s has 16 bytes or more.
+func templateJSRun16(s []byte) int {
+	s20 := simd.SplatI8x16(32)
+	c04 := simd.SplatU8x16(0x04)
+	c26 := simd.SplatU8x16('&')
+	c27 := simd.SplatU8x16('\'')
+	c3c := simd.SplatU8x16('<')
+	c02 := simd.SplatU8x16(0x02)
+	c5c := simd.SplatU8x16('\\')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(s20).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or((x - c3c).Le(c02)).Or(x.Eq(c5c)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(s20).Or((x | c04).Eq(c26)).Or(x.Eq(c27)).Or((x - c3c).Le(c02)).Or(x.Eq(c5c)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+

@@ -185,3 +185,25 @@ func XMLNameRunGeneric(s []byte) int {
 	}
 	return len(s)
 }
+
+// TemplateHTMLRunGeneric is TemplateHTMLRun as a loop, one byte at a time.
+func TemplateHTMLRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c == 0 || c == '"' || c == '&' || c == '\'' || c == '<' || c == '>' {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// TemplateJSRunGeneric is TemplateJSRun as a loop, one byte at a time.
+func TemplateJSRunGeneric(s []byte) int {
+	for i, c := range s {
+		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c >= '<' && c <= '>' || c == '\\' || c >= 0x80 {
+			return i
+		}
+	}
+	return len(s)
+}
+
+
