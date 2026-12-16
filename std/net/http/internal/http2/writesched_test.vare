@@ -468,6 +468,118 @@ func TestPrioritySchedulerUrgencyAndIncremental(t *testing.T) {
 	}
 }
 
+// The orders that the tests of the server (TestServerRFC9218Priority and its siblings)
+// look at, tested on the schedulers themselves: the streams have all their frames queued
+// before the first Pop, as the server has them when the flow control window of its streams is
+// closed until every handler has queued its data, so that the order is the scheduler's alone
+// and no thread decides it. Each stream has four frames of data.
+
+// repeatEach repeats each of ids n times, one after the other.
+func repeatEach(ids []uint32, n int) []uint32 {
+	out := make([dynamic]uint32, 0, len(ids)*n, context.temp)
+	for _, id := range ids {
+		for range n {
+			out = append(out, id)
+		}
+	}
+	return out[:]
+}
+
+func TestPrioritySchedulerUrgencyOrder(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newPriorityWriteSchedulerRFC9218(st.tr)
+	defer ws.Free()
+	// Eight streams, where a stream with a larger ID has a lower urgency value (is more urgent).
+	for i := range 8 {
+		streamID := uint32(i*2 + 1)
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{priority: PriorityParam{urgency: uint8(7 - i)}})
+		ws.Push(st.data(s, maxFrameSize*4, false))
+	}
+	want := repeatEach([]uint32{15, 13, 11, 9, 7, 5, 3, 1}, 4)
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("popped streams %v, want %v", got, want)
+	}
+}
+
+func TestRoundRobinSchedulerEqualStreams(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newRoundRobinWriteScheduler(st.tr)
+	defer ws.Free()
+	// The streams of a client that is unaware of RFC 9218 priorities, or whose requests
+	// came through a proxy: whatever priority they were given, they take turns.
+	ids := make([dynamic]uint32, 0, 10, context.temp)
+	for i := range 10 {
+		streamID := uint32(i*2 + 1)
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{priority: PriorityParam{urgency: uint8(7 - i%8)}})
+		ws.Push(st.data(s, maxFrameSize*4, false))
+		ids = append(ids, streamID)
+	}
+	want := make([dynamic]uint32, 0, 40, context.temp)
+	for range 4 {
+		want = append(want, ids[:]...)
+	}
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want[:]) {
+		t.Fatalf("popped streams %v, want %v", got, want[:])
+	}
+}
+
+func TestPrioritySchedulerIncrementalEqualStreams(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newPriorityWriteSchedulerRFC9218(st.tr)
+	defer ws.Free()
+	// What a client that is not known to be aware of RFC 9218 gets (an incremental stream
+	// of the default urgency): the streams take turns, a frame each.
+	ids := make([dynamic]uint32, 0, 10, context.temp)
+	for i := range 10 {
+		streamID := uint32(i*2 + 1)
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{priority: defaultRFC9218Priority(false)})
+		ws.Push(st.data(s, maxFrameSize*4, false))
+		ids = append(ids, streamID)
+	}
+	want := make([dynamic]uint32, 0, 40, context.temp)
+	for range 4 {
+		want = append(want, ids[:]...)
+	}
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want[:]) {
+		t.Fatalf("popped streams %v, want %v", got, want[:])
+	}
+}
+
+func TestPrioritySchedulerSameUrgencyOneByOne(t *testing.T) {
+	const maxFrameSize = 16
+	st := newSchedTest(t, maxFrameSize)
+	defer st.finish()
+	ws := newPriorityWriteSchedulerRFC9218(st.tr)
+	defer ws.Free()
+	// Streams of the same urgency that are not incremental (the default of a request that
+	// gives no priority) are written to the end one after the other, in the order they came.
+	ids := make([dynamic]uint32, 0, 10, context.temp)
+	for i := range 10 {
+		streamID := uint32(i*2 + 1)
+		s := st.stream(streamID)
+		ws.OpenStream(streamID, OpenStreamOptions{priority: PriorityParam{urgency: 3}})
+		ws.Push(st.data(s, maxFrameSize*4, false))
+		ids = append(ids, streamID)
+	}
+	want := repeatEach(ids[:], 4)
+	got := popStreams(t, st, ws, maxFrameSize)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("popped streams %v, want %v", got, want)
+	}
+}
+
 func TestPrioritySchedulerIdempotentUpdate(t *testing.T) {
 	const maxFrameSize = 16
 	st := newSchedTest(t, maxFrameSize)

@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"io"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -798,20 +799,135 @@ func TestServerSettingNoRFC7540PrioritiesInvalid(t *testing.T) {
 	}
 }
 
-// streamOrder reads the frames of the connection until none comes for a while, and
-// returns the stream of each, in order, and the index of the last frame of each stream.
-func (st *serverTester) streamOrder() (order [dynamic]uint32, last map[uint32]int) {
-	order = make([dynamic]uint32, 0, 256, context.temp)
-	last = make(map[uint32]int, context.temp)
-	for i := 0; ; i++ {
-		f := st.readFrameIdle(300 * time.Millisecond)
-		if f == nil {
-			break
-		}
-		order = append(order, f.Header().StreamID)
-		last[f.Header().StreamID] = i
+// The tests of the priorities of RFC 9218 look at the order in which the server writes
+// the frames of several streams. A handler that writes a big response asks the serve loop
+// for one write, which the write scheduler splits into frames as the flow control windows
+// allow; and a handler that is in the middle of its first two writes (the header, then the
+// data) has nothing queued, so a stream whose handler is a little slower than the others
+// gets a turn by what the threads do, not by what the scheduler decides. These tests do not
+// leave that to the threads. They close the window of every new stream (SETTINGS_INITIAL_
+// WINDOW_SIZE 0, the header frames are not held back by it), wait until the scheduler holds
+// the data of every stream (the serve loop is asked, nothing is slept), and open the window
+// of all of them with one SETTINGS frame: from then on the order is the scheduler's alone
+// (writesched_test.vare tests the schedulers on that order). Every stream is then written as
+// far as its window goes, and the test reads until each stream has had that many bytes, so
+// it waits for what must come and for nothing else.
+
+// priorityWindow is the window of a stream of these tests when it is opened: what the
+// protocol starts with. A response of bigResponseHandler is written until its window is used.
+const priorityWindow = 65535
+
+// startsWithData says whether the next request of the queue is one to write DATA: the
+// frames of the header of the stream, which come before its data in the queue, have been
+// written when it is.
+func (q *writeQueue) startsWithData() bool {
+	var wr FrameWriteRequest
+	switch {
+	case q.currPos < len(q.currQueue):
+		wr = q.currQueue[q.currPos]
+	case len(q.nextQueue) > 0:
+		wr = q.nextQueue[0]
+	default:
+		return false
 	}
-	return order, last
+	_, ok := wr.write.(*writeData)
+	return ok
+}
+
+// queuedData is the number of streams of which the next request that the write scheduler
+// holds is one to write DATA, or -1 when the serve loop is over.
+func (st *serverTester) queuedData() int64 {
+	return st.onServe(func(sc *serverConn) int64 {
+		n := int64(0)
+		switch ws := sc.writeSched.(type) {
+		case *priorityWriteSchedulerRFC9218:
+			for _, m := range ws.streams {
+				if m.location != nil && m.location.startsWithData() {
+					n++
+				}
+			}
+		case *roundRobinWriteScheduler:
+			for _, q := range ws.streams {
+				if q.startsWithData() {
+					n++
+				}
+			}
+		}
+		return n
+	})
+}
+
+// waitQueuedData waits until the handlers of n streams have given their data to the
+// write scheduler, and the frames of their headers (which a handler does not wait for) are
+// written: until then no frame of data can be written, as the windows are closed, and
+// the data of a stream is behind its headers.
+func (st *serverTester) waitQueuedData(n int) {
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return st.queuedData() == int64(n) }) {
+		st.t.Fatalf("the write scheduler holds the data of %d streams, want %d", st.queuedData(), n)
+	}
+}
+
+// startStreams opens n streams of a big response, the first of them the number first
+// (streams 1, 3, 5 ... are number 0, 1, 2 ...), with the window of the streams closed, and
+// returns once the data of all of them is queued. fragment makes the header block of the
+// request of the stream i.
+func (st *serverTester) startStreams(first, n int, fragment func(i int) []byte) (ids [dynamic]uint32) {
+	ids = make([dynamic]uint32, 0, n, context.temp)
+	st.writeSettings(Setting{ID: SettingInitialWindowSize, Val: 0})
+	for i := range n {
+		id := uint32((first+i)*2 + 1)
+		ids = append(ids, id)
+		st.writeHeaders(HeadersFrameParam{
+			StreamID:      id,
+			BlockFragment: fragment(i),
+			EndStream:     true,
+			EndHeaders:    true,
+		})
+	}
+	// The server writes one frame at a time, and the connection takes no frame that the test
+	// does not read: read the frames of the headers of the new streams, which the handlers do
+	// not wait for (the data of a stream is queued behind its headers).
+	seen := make(map[uint32]bool, context.temp)
+	for len(seen) < n {
+		f := st.readFrame()
+		if f == nil {
+			st.t.Fatalf("the connection closed before the headers of every stream were written: %v", seen)
+		}
+		if h, ok := f.(*HeadersFrame); ok {
+			seen[h.StreamID] = true
+		}
+	}
+	// The streams of an earlier call still have their data queued: they are counted.
+	st.waitQueuedData(first + n)
+	return ids
+}
+
+// dataOrder opens the window of the streams of the test and reads the frames until every
+// stream of ids has had priorityWindow bytes of DATA, and returns the stream of each DATA
+// frame in the order that they came.
+func (st *serverTester) dataOrder(ids [dynamic]uint32) (order [dynamic]uint32) {
+	st.writeSettings(Setting{ID: SettingInitialWindowSize, Val: priorityWindow})
+	order = make([dynamic]uint32, 0, 64, context.temp)
+	got := make(map[uint32]int, context.temp)
+	for {
+		done := true
+		for _, id := range ids {
+			if got[id] < priorityWindow {
+				done = false
+			}
+		}
+		if done {
+			return order
+		}
+		f := st.readFrame()
+		if f == nil {
+			st.t.Fatalf("the connection closed before every stream had its data: %v", got)
+		}
+		if d, ok := f.(*DataFrame); ok {
+			order = append(order, d.StreamID)
+			got[d.StreamID] += len(d.Data())
+		}
+	}
 }
 
 // bigResponseHandler writes 1 MiB (Go's tests write 16 MiB, which the window of the
@@ -826,6 +942,40 @@ func bigResponseHandler(w *responseWriter, r *ServerRequest) {
 	w.Flush()
 }
 
+// runs is the order cut into the runs of one stream: [1 1 3 3] is [1 3] with the lengths.
+func runs(order [dynamic]uint32) (streams [dynamic]uint32, lengths [dynamic]int) {
+	streams = make([dynamic]uint32, 0, 16, context.temp)
+	lengths = make([dynamic]int, 0, 16, context.temp)
+	for _, id := range order {
+		if n := len(streams); n > 0 && streams[n-1] == id {
+			lengths[n-1]++
+			continue
+		}
+		streams = append(streams, id)
+		lengths = append(lengths, 1)
+	}
+	return streams, lengths
+}
+
+// wantTurns checks that the streams took turns: no stream's frame follows its own, each
+// stream had the same number of frames, and every stream is there.
+func wantTurns(t *testing.T, what string, ids, order []uint32) {
+	count := make(map[uint32]int, context.temp)
+	for i, id := range order {
+		if i > 0 && order[i-1] == id {
+			t.Errorf("%s: stream %d wrote two frames in a row: %v", what, id, order[:])
+			return
+		}
+		count[id]++
+	}
+	for _, id := range ids {
+		if count[id] != count[ids[0]] || count[id] == 0 {
+			t.Errorf("%s: stream %d had %d frames and stream %d had %d: %v", what, id, count[id], ids[0], count[ids[0]], order[:])
+			return
+		}
+	}
+}
+
 func TestServerRFC9218Priority(t *testing.T) {
 	st := newServerTester(t, bigResponseHandler, nil)
 	defer st.Close()
@@ -834,38 +984,18 @@ func TestServerRFC9218Priority(t *testing.T) {
 
 	// Create 8 streams, where streams with larger ID has lower urgency value
 	// (i.e. more urgent).
-	for i := range 8 {
-		streamID := uint32(i*2 + 1)
-		urgency := 7 - i
-		st.writeHeaders(HeadersFrameParam{
-			StreamID:      streamID,
-			BlockFragment: st.encodeHeader("priority", strings.Concat(context.temp, "u=", strconv.Itoa(urgency, context.temp))),
-			EndStream:     true,
-			EndHeaders:    true,
-		})
-	}
-	time.Sleep(200 * time.Millisecond) // the handlers have queued their writes
+	ids := st.startStreams(0, 8, func(i int) []byte {
+		return st.encodeHeader("priority", strings.Concat(context.temp, "u=", strconv.Itoa(7-i, context.temp)))
+	})
+	order := st.dataOrder(ids)
 
-	// Keep track of the last frame seen for each stream, indicating that they
-	// are done being processed.
-	_, lastFrame := st.streamOrder()
-	for i := range 7 {
-		streamID := uint32(i*2 + 1)
-		nextStreamID := streamID + 2
-		if lastFrame[streamID] < lastFrame[nextStreamID] {
-			t.Errorf("stream %d finished before stream %d unexpectedly", streamID, nextStreamID)
-		}
+	// Every stream is written to the end of its window before the next one starts, the most
+	// urgent first: the stream 15, then the 13, and down to the stream 1.
+	streams, _ := runs(order)
+	want := []uint32{15, 13, 11, 9, 7, 5, 3, 1}
+	if !slices.Equal(streams[:], want[:]) {
+		t.Errorf("the streams were written in the order %v, want %v (all frames: %v)", streams[:], want[:], order[:])
 	}
-}
-
-// compactEqual says whether the slice has no two equal neighbours.
-func noRepeats(s []uint32) bool {
-	for i := 1; i < len(s); i++ {
-		if s[i] == s[i-1] {
-			return false
-		}
-	}
-	return true
 }
 
 func TestServerRFC9218PriorityIgnoredWhenProxied(t *testing.T) {
@@ -877,24 +1007,23 @@ func TestServerRFC9218PriorityIgnoredWhenProxied(t *testing.T) {
 	// Create 8 streams, where streams with larger ID has lower urgency value
 	// (i.e. more urgent). These should be ignored since the requests are
 	// coming through a proxy.
-	for i := range 8 {
-		streamID := uint32(i*2 + 1)
-		urgency := 7 - i
-		st.writeHeaders(HeadersFrameParam{
-			StreamID:      streamID,
-			BlockFragment: st.encodeHeader("priority", strings.Concat(context.temp, "u=", strconv.Itoa(urgency, context.temp)), "via", "a proxy"),
-			EndStream:     true,
-			EndHeaders:    true,
-		})
+	ids := st.startStreams(0, 8, func(i int) []byte {
+		return st.encodeHeader("priority", strings.Concat(context.temp, "u=", strconv.Itoa(7-i, context.temp)), "via", "a proxy")
+	})
+	order := st.dataOrder(ids)
+	// The first request is the one that shows the proxy, and it is read with its own
+	// priority (Go does the same: the server knows about the proxy once it has read that
+	// request): stream 1 has u=7, the least urgent, and is written last. The others, which
+	// came after, take turns.
+	rest := make([dynamic]uint32, 0, len(order), context.temp)
+	for _, id := range order {
+		if id != 1 {
+			rest = append(rest, id)
+		}
 	}
-	time.Sleep(200 * time.Millisecond)
-	order, _ := st.streamOrder()
-	// Only check the middle-half of the frame processing order, since the
-	// beginning and end can be not perfectly round-robin (e.g. stream 1 gets
-	// processed a few times while waiting before other streams are opened).
-	half := order[len(order)/4 : len(order)*3/4]
-	if !noRepeats(half) {
-		t.Errorf("want stream to be processed in round-robin manner when proxied, got: %v", order[:])
+	wantTurns(t, "when proxied", ids[1:], rest[:])
+	if n := len(order); n < 4 || order[n-1] != 1 || order[n-4] != 1 {
+		t.Errorf("stream 1 (u=7) was not written last: %v", order[:])
 	}
 }
 
@@ -906,25 +1035,10 @@ func TestServerRFC9218PriorityAware(t *testing.T) {
 
 	// When there is no indication that the client is aware of RFC 9218
 	// priority, it should process streams in a round-robin manner.
-	streamCount := 10
-	for i := range streamCount {
-		streamID := uint32(i*2 + 1)
-		st.writeHeaders(HeadersFrameParam{
-			StreamID:      streamID,
-			BlockFragment: st.encodeHeader(),
-			EndStream:     true,
-			EndHeaders:    true,
-		})
-	}
-	time.Sleep(200 * time.Millisecond)
-	order, _ := st.streamOrder()
-	// Only check the middle-half of the frame processing order, since the
-	// beginning and end can be not perfectly round-robin (e.g. stream 1 gets
-	// processed a few times while waiting before other streams are opened).
-	half := order[len(order)/4 : len(order)*3/4]
-	if !noRepeats(half) {
-		t.Errorf("want stream to be processed in round-robin manner when unaware of priority, got: %v", order[:])
-	}
+	noHeader := func(i int) []byte { return st.encodeHeader() }
+	ids := st.startStreams(0, 10, noHeader)
+	order := st.dataOrder(ids)
+	wantTurns(t, "when unaware of priority", ids[:], order[:])
 
 	// Send a PRIORITY_UPDATE frame for stream 1 which would have finished by
 	// now. So, this is a no-op, but makes it so that the server is aware that
@@ -936,29 +1050,28 @@ func TestServerRFC9218PriorityAware(t *testing.T) {
 	// priority is given as they all have the same urgency and are
 	// non-incremental. (Go's test checks the first order again here; this one
 	// checks the new streams: each one is written to the end of its window
-	// before the next starts.)
-	for i := range streamCount {
-		i += streamCount
-		streamID := uint32(i*2 + 1)
-		st.writeHeaders(HeadersFrameParam{
-			StreamID:      streamID,
-			BlockFragment: st.encodeHeader(),
-			EndStream:     true,
-			EndHeaders:    true,
-		})
+	// before the next starts, in the order that they came.)
+	ids2 := st.startStreams(10, 10, noHeader)
+	order2 := st.dataOrder(ids2)
+	// RFC 9218: of the streams of one urgency that are not incremental, one is written to
+	// the end before the next. Which one is first is the scheduler's (a ring of the
+	// streams, which the order of the writes of the headers has turned), and
+	// writesched_test.vare tests that order; here each stream must be in one run, and all
+	// of them there with the same number of frames.
+	streams, lengths := runs(order2)
+	if len(streams) != len(ids2) {
+		t.Errorf("the frames of the streams are not one run for each stream: %v", order2[:])
 	}
-	time.Sleep(200 * time.Millisecond)
-	order2, _ := st.streamOrder()
-	// A stream's frames are one run each: no stream returns after another has begun.
-	seen := make(map[uint32]bool, context.temp)
-	var prev uint32
-	for _, id := range order2 {
-		if id != prev && seen[id] && id != 0 {
-			t.Errorf("stream %d came back after another stream: not one-by-one: %v", id, order2[:])
+	for _, n := range lengths {
+		if n != lengths[0] {
+			t.Errorf("the streams had not the same number of frames: %v", lengths[:])
 			break
 		}
-		seen[id] = true
-		prev = id
+	}
+	for _, id := range ids2 {
+		if !slices.Contains(streams[:], id) {
+			t.Errorf("stream %d has no frame: %v", id, order2[:])
+		}
 	}
 }
 
