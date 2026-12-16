@@ -26,8 +26,9 @@ func benchRows(b *testing.B, srcPer int, mask bool, f func(dst, src, mask []byte
 			var mk []byte
 			if mask {
 				mk = block(&r, size.n/4, 0)
-				defer free(mk)
 			}
+			// Not in the block of the "if": a defer runs when its block ends, before f reads mk.
+			defer free(mk)
 			b.SetBytes(int64(size.n))
 			b.ResetTimer()
 			for range b.N {
@@ -85,4 +86,29 @@ func BenchmarkFillByteRow(b *testing.B) {
 }
 func BenchmarkFillByteRowGeneric(b *testing.B) {
 	benchRows(b, 0, false, func(dst, _, _ []byte) { fillByteRowGeneric(dst, 7) })
+}
+
+// BenchmarkBenchRowsMask runs benchRows with a mask, which no other benchmark does, and
+// checks that the mask that f is given is the one that benchRows made: it has not been given
+// back before f runs. The check is one that a build under the address sanitizer makes
+// without it (a read of a block that was freed), and the contents that a block keeps
+// after its free are not what it held.
+func BenchmarkBenchRowsMask(b *testing.B) {
+	checked := false
+	benchRows(b, 0, true, func(dst, src, mask []byte) {
+		if checked {
+			return
+		}
+		checked = true
+		r := rng(1)
+		d := block(&r, len(dst), 0)
+		defer free(d)
+		s := block(&r, len(src), 0)
+		defer free(s)
+		want := block(&r, len(dst)/4, 0)
+		defer free(want)
+		if !equalBytes(mask, want) {
+			b.Fatalf("the mask is %v, want %v", mask, want)
+		}
+	})
 }
