@@ -517,3 +517,168 @@ func TestAddParseTreeCopies(t *testing.T) {
 		t.Errorf("output %q", b.String())
 	}
 }
+
+// misuseSt, misuseIf and misuse are the data of TestBuiltinMisuse: values that
+// the builtins refuse, which Go reports as the error of the execution because
+// its safeCall recovers the panic of reflect (M41 review).
+type misuseSt struct{ A int }
+
+func (s misuseSt) VMeth() string  { return "vm" }
+func (s *misuseSt) PNil() string  { return "pnil" }
+func (s *misuseSt) Value() string { return "value" }
+
+type misuseIf struct{ X any }
+
+type misuse struct {
+	Empty  []int
+	Three  []int
+	Cap    []int
+	Arr    [5]int
+	PArr   *[5]int
+	S      string
+	Bytes  []byte
+	Nested [][]int
+	MapArr map[string][3]int
+	M      map[string]int
+	MAny   map[any]int
+	NilFn  func() int
+	Fn     func(int) int
+	Huge   uint64
+	NilP   *misuseSt
+	Iface  any
+	IfaceM any
+	SIf    misuseIf
+	IArr   [2]any
+}
+
+func (m misuse) ArrM() [3]int { return [3]int{1, 2, 3} }
+
+// TestBuiltinMisuse runs the templates that use a builtin wrongly in a way
+// that only reflect notices: an index at the length, the slice of an array
+// that has no address, a call of a nil function, a comparison that reaches a
+// slice in an interface, a key that cannot be hashed, a value method called
+// through a nil pointer. Go reports each as an error of the execution
+// ("error calling index: reflect: slice index out of range"): none of them
+// ends the program here. The want is the end of Go's message, which these
+// rows were made from by running Go 1.27.3 on the same templates.
+func TestBuiltinMisuse(t *testing.T) {
+	three := []int{7, 8, 9}
+	capped := make([]int, 2, 5)
+	arr := [5]int{1, 2, 3, 4, 5}
+	m := map[string]int{"a": 1}
+	any1 := map[string]int{"k": 1}
+	data := &misuse{
+		Three: three, Cap: capped, Arr: arr, PArr: &arr, S: "abc", Bytes: []byte{'x', 'y', 'z'},
+		Nested: [][]int{{1, 2}, {}}, MapArr: map[string][3]int{"a": {1, 2, 3}},
+		M: m, MAny: map[any]int{1: 1}, Huge: 1 << 63, Fn: func(a int) int { return a * 2 },
+		IfaceM: any1, SIf: misuseIf{X: []int{1}}, IArr: [2]any{1, []int{1}},
+	}
+	defer free(data.MapArr)
+	defer free(data.MAny)
+	defer free(m)
+	defer free(any1)
+	defer free(capped)
+	tests := []struct {
+		name, src, want string
+		fails           bool // want is the end of the error, not the output
+	}{
+		// index at and past the length, of every kind that it takes.
+		{"IndexEmpty", `{{index .Empty 0}}`, `<index .Empty 0>: error calling index: reflect: slice index out of range`, true},
+		{"IndexSliceAtLen", `{{index .Three 3}}`, `<index .Three 3>: error calling index: reflect: slice index out of range`, true},
+		{"IndexSliceLast", `{{index .Three 2}}`, `9`, false},
+		{"IndexSliceCapNotLen", `{{index .Cap 2}}`, `<index .Cap 2>: error calling index: reflect: slice index out of range`, true},
+		{"IndexArrayAtLen", `{{index .Arr 5}}`, `<index .Arr 5>: error calling index: reflect: array index out of range`, true},
+		{"IndexArrayLast", `{{index .Arr 4}}`, `5`, false},
+		{"IndexPointerToArray", `{{index .PArr 5}}`, `<index .PArr 5>: error calling index: reflect: array index out of range`, true},
+		{"IndexStringAtLen", `{{index .S 3}}`, `<index .S 3>: error calling index: reflect: string index out of range`, true},
+		{"IndexStringLast", `{{index .S 2}}`, `99`, false},
+		{"IndexBytesAtLen", `{{index .Bytes 3}}`, `<index .Bytes 3>: error calling index: reflect: slice index out of range`, true},
+		{"IndexNestedInner", `{{index .Nested 1 0}}`, `<index .Nested 1 0>: error calling index: reflect: slice index out of range`, true},
+		{"IndexNestedOuter", `{{index .Nested 2 0}}`, `<index .Nested 2 0>: error calling index: reflect: slice index out of range`, true},
+		{"IndexChainStopsAtFirst", `{{index .Three 3 4}}`, `<index .Three 3 4>: error calling index: reflect: slice index out of range`, true},
+		{"IndexArrayInMap", `{{index .MapArr "a" 3}}`, `<index .MapArr "a" 3>: error calling index: reflect: array index out of range`, true},
+		{"IndexArrayInMapOK", `{{index .MapArr "a" 2}}`, `3`, false},
+		{"IndexMethodArray", `{{index .ArrM 3}}`, `<index .ArrM 3>: error calling index: reflect: array index out of range`, true},
+		{"IndexFinalOfPipeline", `{{3 | index .Three}}`, `<index .Three>: error calling index: reflect: slice index out of range`, true},
+		{"IndexLenOfPipeline", `{{.Three | len | index .Three}}`, `<index .Three>: error calling index: reflect: slice index out of range`, true},
+		{"IndexInArgument", `{{printf "%d" (index .Three 3)}}`, `<index .Three 3>: error calling index: reflect: slice index out of range`, true},
+		{"IndexInRange", `{{range .Nested}}{{index . 0}}{{end}}`, `<index . 0>: error calling index: reflect: slice index out of range`, true},
+		{"IndexInRangeOfArrays", `{{range .MapArr}}{{index . 3}}{{end}}`, `<index . 3>: error calling index: reflect: array index out of range`, true},
+		// The same errors that were already errors.
+		{"IndexNegative", `{{index .Three -1}}`, `<index .Three -1>: error calling index: index out of range: -1`, true},
+		{"IndexNilPointer", `{{index nil 0}}`, `<index nil 0>: error calling index: index of untyped nil`, true},
+
+		// slice of an array that has no address.
+		{"SliceMethodArray", `{{slice .ArrM 1 2}}`, `<slice .ArrM 1 2>: error calling slice: reflect.Value.Slice: slice of unaddressable array`, true},
+		{"SliceMethodArrayAll", `{{slice .ArrM}}`, `<slice .ArrM>: error calling slice: reflect.Value.Slice: slice of unaddressable array`, true},
+		{"Slice3MethodArray", `{{slice .ArrM 1 2 3}}`, `<slice .ArrM 1 2 3>: error calling slice: reflect.Value.Slice3: slice of unaddressable array`, true},
+		{"SliceArrayInMap", `{{slice (index .MapArr "a") 0 1}}`, `<slice (index .MapArr "a") 0 1>: error calling slice: reflect.Value.Slice: slice of unaddressable array`, true},
+		{"SliceAddressableArray", `{{slice .Arr 1 2}}`, `[2]`, false},
+		{"SlicePointerToArray", `{{slice .PArr 1 2}}`, `[2]`, false},
+		{"SliceUpToCap", `{{slice .Cap 0 5}}`, `[0 0 0 0 0]`, false},
+		{"SlicePastCap", `{{slice .Cap 0 6}}`, `<slice .Cap 0 6>: error calling slice: index out of range: 6`, true},
+
+		// len of nothing.
+		{"LenNil", `{{len nil}}`, `<len nil>: error calling len: reflect: call of reflect.Value.Type on zero Value`, true},
+		{"LenNilPointer", `{{len .NilP}}`, `<len .NilP>: error calling len: len of nil pointer`, true},
+
+		// call of a function that is nil.
+		{"CallNilFunction", `{{call .NilFn}}`, `<call .NilFn>: error calling call: reflect.Value.Call: call of nil function`, true},
+		{"CallNilFunctionPiped", `{{call .NilFn | printf "%d"}}`, `<call .NilFn>: error calling call: reflect.Value.Call: call of nil function`, true},
+		{"CallNilFunctionVariable", `{{$x := .NilFn}}{{call $x}}`, `<call $x>: error calling call: reflect.Value.Call: call of nil function`, true},
+		{"CallNilFunctionWrongCount", `{{1 | call .NilFn}}`, `<call .NilFn>: error calling call: wrong number of args for .NilFn: got 1 want 0`, true},
+		{"CallNilInterface", `{{call .Iface}}`, `<call .Iface>: error calling call: call of nil`, true},
+		{"CallFunction", `{{call .Fn 4}}`, `8`, false},
+
+		// range over a number above the largest int64.
+		{"RangeUintAboveInt64", `{{range $e := .Huge}}x{{break}}{{end}}`, `x`, false},
+		{"RangeUintCount", `{{range $e := 3}}{{$e}}{{end}}`, `012`, false},
+
+		// a comparison that reaches a value that cannot be compared.
+		{"EqSliceInStruct", `{{eq .SIf .SIf}}`, `<eq .SIf .SIf>: error calling eq: runtime error: comparing uncomparable type []int`, true},
+		{"NeSliceInStruct", `{{ne .SIf .SIf}}`, `<ne .SIf .SIf>: error calling ne: runtime error: comparing uncomparable type []int`, true},
+		{"EqSliceInArray", `{{eq .IArr .IArr}}`, `<eq .IArr .IArr>: error calling eq: runtime error: comparing uncomparable type []int`, true},
+		{"EqMapInInterface", `{{eq .IfaceM .IfaceM}}`, `<eq .IfaceM .IfaceM>: error calling eq: non-comparable type map[k:1]: map[string]int`, true},
+
+		// a map key that cannot be hashed.
+		{"IndexUnhashableSlice", `{{index .MAny .Three}}`, `<index .MAny .Three>: error calling index: runtime error: hash of unhashable type []int`, true},
+		{"IndexUnhashableMap", `{{index .MAny .M}}`, `<index .MAny .M>: error calling index: runtime error: hash of unhashable type map[string]int`, true},
+		{"IndexHashable", `{{index .MAny 1}}`, `1`, false},
+		{"IndexHashableMissing", `{{index .MAny "x"}}`, `0`, false},
+
+		// a value method called through a pointer that is nil.
+		{"ValueMethodOnNilPointer", `{{.NilP.VMeth}}`, `<.NilP.VMeth>: error calling VMeth: value method text/template.misuseSt.VMeth called using nil *misuseSt pointer`, true},
+		{"PointerMethodOnNilPointer", `{{.NilP.PNil}}`, `pnil`, false},
+		{"FieldOfNilPointer", `{{.NilP.A}}`, `<.NilP.A>: nil pointer evaluating *template.misuseSt.A`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpl, err := New("t").Parse(tt.src)
+			if err != nil {
+				t.Fatalf("parse: %s", errText(err))
+			}
+			defer tmpl.Free()
+			var b strings.Builder
+			defer b.Free()
+			err = tmpl.Execute(&b, data)
+			if !tt.fails {
+				if err != nil {
+					t.Fatalf("%s: error %s, want %q", tt.src, errText(err), tt.want)
+				}
+				if b.String() != tt.want {
+					t.Errorf("%s: output %q, want %q", tt.src, b.String(), tt.want)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("%s: no error, output %q; want an error that ends with %q", tt.src, b.String(), tt.want)
+			}
+			if !err.HasRoute(Template.Execute.Exec) {
+				t.Errorf("%s: route %s, want the tag Exec of Execute", tt.src, err.Route())
+			}
+			if got := errText(err); !strings.HasSuffix(got, tt.want) {
+				t.Errorf("%s: error %q, want it to end with %q", tt.src, got, tt.want)
+			}
+		})
+	}
+}

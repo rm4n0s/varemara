@@ -206,6 +206,48 @@ func indexArg(index reflect.Value, cap int) int cant {
 	return int(x)
 }
 
+// indexPanicText is the text of the panic of reflect.Value.Index for an index
+// that is out of range, which is the error of index in Go.
+func indexPanicText(k reflect.Kind) string {
+	switch k {
+	case reflect.Array:
+		return "reflect: array index out of range"
+	case reflect.String:
+		return "reflect: string index out of range"
+	case reflect.Dynamic:
+		return "reflect: dynamic array index out of range"
+	}
+	return "reflect: slice index out of range"
+}
+
+// uncomparableType returns the type of the first value inside v that cannot
+// be compared or hashed (a slice, a map or a function, held in an interface,
+// an array or a struct), and true; v itself when it is one.
+func uncomparableType(v reflect.Value) (reflect.Type, bool) {
+	switch v.Kind() {
+	case reflect.Interface:
+		if v.IsNil() {
+			return nil, false
+		}
+		return uncomparableType(v.Elem())
+	case reflect.Slice, reflect.Dynamic, reflect.Map, reflect.Func, reflect.CantFunc:
+		return v.Type(), true
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			if typ, bad := uncomparableType(v.Index(i)); bad {
+				return typ, true
+			}
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if typ, bad := uncomparableType(v.Field(i)); bad {
+				return typ, true
+			}
+		}
+	}
+	return nil, false
+}
+
 // Indexing.
 
 // index returns the result of indexing its first argument by the following
@@ -225,9 +267,20 @@ func index(item reflect.Value, indexes ...reflect.Value) reflect.Value cant {
 		switch item.Kind() {
 		case reflect.Array, reflect.Slice, reflect.String, reflect.Dynamic:
 			x := try indexArg(index, item.Len())
+			// Go lets item.Index panic for an index at the length, and its
+			// safeCall turns the panic into this error. There is no recover
+			// here: reflect's panic would end the program.
+			if x >= item.Len() {
+				try failed(indexPanicText(item.Kind()))
+			}
 			item = item.Index(x)
 		case reflect.Map:
 			index := try prepareArg(index, item.Type().Key())
+			// Go's MapIndex panics for a key that cannot be hashed, and its
+			// safeCall turns the panic into this error.
+			if typ, bad := uncomparableType(index); bad {
+				try failed(fmt.SprintfIn(context.temp, "runtime error: hash of unhashable type %s", typ))
+			}
 			if x := item.MapIndex(index); x.IsValid() {
 				item = x
 			} else {
@@ -283,12 +336,22 @@ func slice(item reflect.Value, indexes ...reflect.Value) reflect.Value cant {
 	if idx[0] > idx[1] {
 		try failed(fmt.SprintfIn(context.temp, "invalid slice index: %d > %d", idx[0], idx[1]))
 	}
+	// Go lets Slice and Slice3 panic for an array that has no address (a
+	// result of a method, an element of a map), which its safeCall turns
+	// into an error.
+	unaddressable := item.Kind() == reflect.Array && !item.CanAddr()
 	if len(indexes) < 3 {
+		if unaddressable {
+			try failed("reflect.Value.Slice: slice of unaddressable array")
+		}
 		return item.Slice(idx[0], idx[1])
 	}
 	// given item[i:j:k], make sure i <= j <= k.
 	if idx[1] > idx[2] {
 		try failed(fmt.SprintfIn(context.temp, "invalid slice index: %d > %d", idx[1], idx[2]))
+	}
+	if unaddressable {
+		try failed("reflect.Value.Slice3: slice of unaddressable array")
 	}
 	return item.Slice3(idx[0], idx[1], idx[2])
 }
@@ -304,6 +367,11 @@ func length(item reflect.Value) int cant {
 	switch item.Kind() {
 	case reflect.Array, reflect.Chan, reflect.Map, reflect.Slice, reflect.String, reflect.Dynamic:
 		return item.Len()
+	}
+	if !item.IsValid() {
+		// Go's item.Type() panics for the zero Value and its safeCall turns
+		// that into this error.
+		try failed("reflect: call of reflect.Value.Type on zero Value")
 	}
 	try failed(fmt.SprintfIn(context.temp, "len of type %s", item.Type()))
 	return 0
@@ -357,6 +425,11 @@ func call(name string, fn reflect.Value, args ...reflect.Value) reflect.Value ca
 			try failed(fmt.SprintfIn(context.temp, "arg %d: %s", i, text))
 		}
 		argv[i] = v
+	}
+	// Go's Call panics for a function that is nil, after the checks of the
+	// arguments, and its safeCall turns the panic into this error.
+	if fn.IsNil() {
+		try failed("reflect.Value.Call: call of nil function")
 	}
 	return try safeCall(fn, argv)
 }
@@ -517,7 +590,7 @@ func eq(arg1 reflect.Value, arg2 ...reflect.Value) bool cant {
 					if !arg.Type().Comparable() {
 						try failed(fmt.SprintfIn(context.temp, "non-comparable type %s: %v", showValue(arg), arg.Type()))
 					}
-					truth = arg1.Equal(arg)
+					truth = try equalValues(arg1, arg)
 				}
 			}
 		}
@@ -526,6 +599,47 @@ func eq(arg1 reflect.Value, arg2 ...reflect.Value) bool cant {
 		}
 	}
 	return false
+}
+
+// equalValues is arg1.Equal(arg2) for two values of one comparable type that
+// fails where Equal panics: when the comparison reaches a slice, a map or a
+// function held in an interface. Go compares with ==, whose panic its
+// safeCall turns into this error; the comparison stops at the first
+// difference there as here, so the same pairs fail.
+func equalValues(v, u reflect.Value) bool cant {
+	if v.Kind() == reflect.Interface {
+		v = v.Elem()
+	}
+	if u.Kind() == reflect.Interface {
+		u = u.Elem()
+	}
+	if !v.IsValid() || !u.IsValid() {
+		return v.IsValid() == u.IsValid()
+	}
+	if v.Kind() != u.Kind() || v.Type() != u.Type() {
+		return false
+	}
+	switch v.Kind() {
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			equal := try equalValues(v.Index(i), u.Index(i))
+			if !equal {
+				return false
+			}
+		}
+		return true
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			equal := try equalValues(v.Field(i), u.Field(i))
+			if !equal {
+				return false
+			}
+		}
+		return true
+	case reflect.Func, reflect.CantFunc, reflect.Map, reflect.Slice, reflect.Dynamic:
+		try failed(fmt.SprintfIn(context.temp, "runtime error: comparing uncomparable type %s", v.Type()))
+	}
+	return v.Equal(u)
 }
 
 // ne evaluates the comparison a != b.

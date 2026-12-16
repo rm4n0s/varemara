@@ -490,20 +490,22 @@ func (s *state) walkRange(dot reflect.Value, r *parse.RangeNode) cant {
 		// Go's val.Seq(): the numbers from 0 up to val, each a value of the
 		// type of val.
 		run := false
-		var n int64
+		var n uint64
 		signed := val.CanInt()
 		if signed {
-			n = val.Int()
+			if x := val.Int(); x > 0 {
+				n = uint64(x)
+			}
 		} else {
-			n = int64(val.Uint())
+			n = val.Uint() // up to 1<<64 - 1, which an int64 cannot hold
 		}
-		for i := int64(0); i < n; i++ {
+		for i := uint64(0); i < n; i++ {
 			run = true
 			v := reflect.New(val.Type(), s.arena.Allocator()).Elem()
 			if signed {
-				v.SetInt(i)
+				v.SetInt(int64(i))
 			} else {
-				v.SetUint(uint64(i))
+				v.SetUint(i)
 			}
 			// Pass element as second value, as we do for channels.
 			f := try s.oneIteration(r, mark, reflect.Value{}, v)
@@ -790,6 +792,17 @@ func (s *state) evalField(dot reflect.Value, fieldName string, node parse.Node, 
 		ptr = ptr.Addr()
 	}
 	if method := ptr.MethodByName(fieldName); method.IsValid() {
+		// A method of the type itself (not of its pointer) that is called
+		// through a pointer that is nil: Go's Call panics and its safeCall
+		// turns the panic into the error of the call. Here the call would
+		// read through the nil pointer.
+		if isNil && ptr.Kind() == reflect.Pointer {
+			if elem := ptr.Type().Elem(); hasValueMethod(elem, fieldName) {
+				s.at(node)
+				try s.errorf("error calling %s: value method %s.%s.%s called using nil *%s pointer",
+					fieldName, elem.PkgPath(), elem.Name(), fieldName, elem.Name())
+			}
+		}
 		return try s.evalCall(dot, method, false, node, fieldName, args, final)
 	}
 	hasArgs := len(args) > 1 || !isMissing(final)
@@ -846,6 +859,14 @@ func (s *state) evalField(dot reflect.Value, fieldName string, node parse.Node, 
 	}
 	try s.errorf("can't evaluate field %s in type %s", fieldName, typ)
 	panic("not reached")
+}
+
+// hasValueMethod reports whether the method set of the type typ has the method
+// called name: a method that takes its receiver by value, which a pointer to
+// the type has through a function that reads what the pointer points to.
+func hasValueMethod(typ reflect.Type, name string) bool {
+	_, ok := typ.MethodByName(name)
+	return ok
 }
 
 var (
