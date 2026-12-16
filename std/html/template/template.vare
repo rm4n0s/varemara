@@ -25,8 +25,11 @@ import (
 //
 // A Template, the templates that are associated with it, their trees, the
 // text templates under them and everything that escaping them makes are
-// memory of one arena (two, with the one of the text templates, which is
-// itself taken from the first), which [Template.Free] gives back all at once.
+// memory of the arena of the name space, and of the memory of the text
+// templates (their own arena, and one for the trees of each parse, which the
+// text templates give back when the templates that hold them are replaced),
+// all over the allocator that [New] was given. [Template.Free] gives back all
+// of it at once.
 type Template struct {
 	// Sticky error if escaping fails, or escapeOK if succeeded.
 	escapeErr *escError
@@ -38,6 +41,14 @@ type Template struct {
 	// after the first execution.
 	Tree       *parse.Tree
 	*nameSpace // common to all associated templates
+
+	// A template that [Template.New] replaced is empty, and is not in the
+	// memory of a name space of its own until it is used: it has no name
+	// space, no text template and no tree, only its name and the arena of the
+	// set that replaced it, and live makes it one (what the Go version has
+	// from the start, a whole new set, costs 35 KB).
+	emptyName string
+	home      *mem.Arena
 }
 
 // escapeOK is a sentinel value used to indicate valid escaping: Go's error
@@ -52,8 +63,8 @@ type nameSpace struct {
 	escaped bool
 	esc     escaper
 	// arena is the memory of the name space: its templates, its sets, the
-	// escaper and what escaping makes. The text templates take their memory
-	// from it too.
+	// escaper and what escaping makes. The text templates have memory of their
+	// own, over the same allocator as this arena.
 	arena *mem.Arena
 	// inner is true for the name space of a template that [Template.New]
 	// replaced: it is memory of the name space that replaced it, and has no
@@ -61,10 +72,29 @@ type nameSpace struct {
 	inner bool
 }
 
+// live gives a template that [Template.New] replaced the empty name space of
+// its own that Go's version of it has: a template of a set of its own, in
+// memory of the set that replaced it, that has the name and no tree. It does
+// nothing for any other template.
+func (t *Template) live() {
+	if t == nil || t.nameSpace != nil || t.home == nil {
+		return
+	}
+	fresh := newTemplate(t.emptyName, t.home.Allocator(), true)
+	*t = *fresh
+}
+
+// empty makes t, which has been replaced by another template of its name in
+// the set whose arena is arena, an empty template with no memory of its own.
+func (t *Template) empty(arena *mem.Arena) {
+	*t = Template{emptyName: t.text.Name(), home: arena}
+}
+
 // Templates returns a slice of the templates associated with t, including t
 // itself. Allocates: the caller frees the slice with free(s, a), and not the
 // templates.
 func (t *Template) Templates(a mem.Allocator = context.allocator) []*Template {
+	t.live()
 	ns := t.nameSpace
 	ns.mu.Lock()
 	defer ns.mu.Unlock()
@@ -97,6 +127,7 @@ func (t *Template) Templates(a mem.Allocator = context.allocator) []*Template {
 //	"missingkey=error"
 //		Execution stops immediately with an error.
 func (t *Template) Option(opt ...string) *Template {
+	t.live()
 	t.text.Option(opt...)
 	return t
 }
@@ -107,6 +138,7 @@ func (t *Template) checkCanParse() cant Executed {
 	if t == nil {
 		return
 	}
+	t.live()
 	t.nameSpace.mu.Lock()
 	defer t.nameSpace.mu.Unlock()
 	if t.nameSpace.escaped {
@@ -118,6 +150,7 @@ func (t *Template) checkCanParse() cant Executed {
 // escaping the template failed (now, or when it was tried before: the error
 // is sticky), and with the tag Incomplete for a template that has no tree.
 func (t *Template) escape() cant Escape, Incomplete {
+	t.live()
 	t.nameSpace.mu.Lock()
 	defer t.nameSpace.mu.Unlock()
 	t.nameSpace.escaped = true
@@ -166,6 +199,7 @@ func (t *Template) ExecuteTemplate(wr io.Writer, name string, data any) cant {
 // no such template, Incomplete when it has no tree, and Escape when escaping
 // it failed. It returns the named template.
 func (t *Template) lookupAndEscapeTemplate(name string) *Template cant Undefined, Incomplete, Escape {
+	t.live()
 	t.nameSpace.mu.Lock()
 	defer t.nameSpace.mu.Unlock()
 	t.nameSpace.escaped = true
@@ -196,6 +230,7 @@ func (t *Template) lookupAndEscapeTemplate(name string) *Template cant Undefined
 // it returns the empty string. Used to generate an error message.
 // Allocates: the caller frees the string with strings.Free(s, a).
 func (t *Template) DefinedTemplates(a mem.Allocator = context.allocator) string {
+	t.live()
 	return t.text.DefinedTemplates(a)
 }
 
@@ -217,6 +252,7 @@ func (t *Template) DefinedTemplates(a mem.Allocator = context.allocator) string 
 // the program holds the template and defers its Free before it calls Parse.
 func (t *Template) Parse(text string) *Template cant {
 	try t.checkCanParse()
+	t.live()
 
 	ret := try t.text.Parse(text)
 
@@ -248,18 +284,32 @@ func (t *Template) Parse(text string) *Template cant {
 // been executed.
 func (t *Template) AddParseTree(name string, tree *parse.Tree) *Template cant {
 	try t.checkCanParse()
+	t.live()
 
-	t.nameSpace.mu.Lock()
-	defer t.nameSpace.mu.Unlock()
-	context.allocator = t.nameSpace.arena.Allocator()
+	ns := t.nameSpace
+	ns.mu.Lock()
+	defer ns.mu.Unlock()
+	context.allocator = ns.arena.Allocator()
 	text := t.text.AddParseTree(name, tree)
 	ret := ptr(context.allocator, Template{
 		nil,
 		text,
 		text.Tree,
 		t.nameSpace,
+		"",
+		nil,
 	})
-	t.set[text.Name()] = ret
+	if existing := ns.set[text.Name()]; existing != nil {
+		// The text template of the one that is replaced loses its tree (see
+		// [template.Template.Parse]), unless it is the one that holds the new
+		// tree: so does this, which stays a template of the set.
+		if existing.text == text {
+			existing.Tree = text.Tree
+		} else {
+			existing.Tree = nil
+		}
+	}
+	ns.set[text.Name()] = ret
 	return ret
 }
 
@@ -277,6 +327,7 @@ func (t *Template) AddParseTree(name string, tree *parse.Tree) *Template cant {
 // [Template.Free] gives back; the original and the clone are freed in any
 // order.
 func (t *Template) Clone(a mem.Allocator = context.allocator) *Template cant Executed {
+	t.live()
 	t.nameSpace.mu.Lock()
 	defer t.nameSpace.mu.Unlock()
 	if t.escapeErr != nil {
@@ -290,7 +341,7 @@ func (t *Template) Clone(a mem.Allocator = context.allocator) *Template cant Exe
 	}
 	al := arena.Allocator()
 	context.allocator = al
-	textClone := t.text.Clone(al)
+	textClone := t.text.Clone(a)
 	ns := ptr(al, nameSpace{set: make(map[string]*Template), arena: arena})
 	ns.esc = makeEscaper(ns)
 	ret := ptr(al, Template{
@@ -298,6 +349,8 @@ func (t *Template) Clone(a mem.Allocator = context.allocator) *Template cant Exe
 		textClone,
 		textClone.Tree,
 		ns,
+		"",
+		nil,
 	})
 	ret.set[textClone.Name()] = ret
 	all := textClone.Templates(context.temp)
@@ -319,6 +372,8 @@ func (t *Template) Clone(a mem.Allocator = context.allocator) *Template cant Exe
 			x,
 			x.Tree,
 			ret.nameSpace,
+			"",
+			nil,
 		})
 	}
 	// Return the template associated with the name of this template.
@@ -346,9 +401,11 @@ func newTemplate(name string, a mem.Allocator, inner bool) *Template {
 	ns.esc = makeEscaper(ns)
 	tmpl := ptr(al, Template{
 		nil,
-		template.New(name, al),
+		template.New(name, a),
 		nil,
 		ns,
+		"",
+		nil,
 	})
 	tmpl.set[tmpl.text.Name()] = tmpl
 	return tmpl
@@ -361,8 +418,7 @@ func newTemplate(name string, a mem.Allocator, inner bool) *Template {
 // itself memory of the arena that Free destroys, so a second call reads memory
 // that is gone (a use after free). It does nothing for a nil template, for a
 // Template variable that has no memory, and for one that [Template.New]
-// replaced, which is memory of the set that replaced it (and is not used after
-// the Free of that set).
+// replaced, which has none of its own (see [Template.New]).
 func (t *Template) Free() {
 	if t == nil || t.nameSpace == nil {
 		return
@@ -382,7 +438,22 @@ func (t *Template) Free() {
 // If a template with the given name already exists, the new HTML template
 // will replace it. The existing template will be reset and disassociated with
 // t.
+//
+// Here the replaced template is a block of the memory of the set that holds its
+// name and nothing else, no name space, no text template and no tree: a
+// replacement leaves the two small blocks of the templates that were made, and
+// the parse tree that the replacing Parse replaces is given back (see
+// [template.Template.Parse]), so that a program may replace a page again and
+// again, as long as it does so before the first execution of the set, which
+// Parse does not allow after it. The replaced template becomes a set of
+// its own, in the memory of the set that replaced it, when it is used
+// (executed, parsed, looked in); a Free of it does nothing. A program that
+// reloads its pages while it serves them makes a new set (or a [Template.Clone]
+// of the base set, which has its own memory) for each reload and gives the old
+// one back with Free once no thread uses it. The replaced template must not be
+// used by a thread while another thread replaces it, as in Go.
 func (t *Template) New(name string) *Template {
+	t.live()
 	t.nameSpace.mu.Lock()
 	defer t.nameSpace.mu.Unlock()
 	return t.new(name)
@@ -397,11 +468,12 @@ func (t *Template) new(name string) *Template {
 		t.text.New(name),
 		nil,
 		t.nameSpace,
+		"",
+		nil,
 	})
 	key := tmpl.text.Name()
 	if existing, ok := tmpl.set[key]; ok {
-		emptyTmpl := newTemplate(existing.Name(), al, true)
-		*existing = *emptyTmpl
+		existing.empty(tmpl.nameSpace.arena)
 	}
 	tmpl.set[key] = tmpl
 	return tmpl
@@ -409,6 +481,9 @@ func (t *Template) new(name string) *Template {
 
 // Name returns the name of the template.
 func (t *Template) Name() string {
+	if t.text == nil && t.nameSpace == nil {
+		return t.emptyName
+	}
 	return t.text.Name()
 }
 
@@ -422,6 +497,7 @@ type FuncMap = template.FuncMap
 // It panics if a value in the map is not a function with appropriate return
 // type. The return value is the template, so calls can be chained.
 func (t *Template) Funcs(funcMap FuncMap) *Template {
+	t.live()
 	t.text.Funcs(template.FuncMap(funcMap))
 	return t
 }
@@ -432,6 +508,7 @@ func (t *Template) Funcs(funcMap FuncMap) *Template {
 // corresponding default: {{ or }}.
 // The return value is the template, so calls can be chained.
 func (t *Template) Delims(left, right string) *Template {
+	t.live()
 	t.text.Delims(left, right)
 	return t
 }
@@ -439,6 +516,7 @@ func (t *Template) Delims(left, right string) *Template {
 // Lookup returns the template with the given name that is associated with t,
 // or nil if there is no such template.
 func (t *Template) Lookup(name string) *Template {
+	t.live()
 	t.nameSpace.mu.Lock()
 	defer t.nameSpace.mu.Unlock()
 	return t.set[name]

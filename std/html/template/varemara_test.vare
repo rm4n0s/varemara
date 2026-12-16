@@ -737,3 +737,118 @@ func TestFreeContract(t *testing.T) {
 		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
 	}
 }
+
+// replacePages makes the template "page" of set n times, each one a new template
+// that replaces the one before (Go resets the one that it replaces), and returns
+// the last one.
+func replacePages(t *testing.T, set *Template, n int) *Template {
+	var last *Template
+	for range n {
+		var err error
+		last, err = set.New("page").Parse(`<h1>{{.Title}}</h1>{{range .Items}}<li onclick="f({{.}})">{{.}}</li>{{end}}{{template "foot" .}}`)
+		if err != nil {
+			t.Fatal(errText(err))
+		}
+	}
+	return last
+}
+
+// page is the data of the pages of the tests of the replacement.
+type pageData struct {
+	Title string
+	Items []string
+}
+
+// Replacing a template of a set again and again does not grow the set by a whole
+// name space of its own for each, nor by the tree that the text template had: what
+// each replacement leaves is the small block of the templates that were made. The
+// first template that was replaced is empty and runs as an empty template, and it
+// becomes a set of its own when it is used. Not Go's test.
+func TestReplacingATemplateGivesBackItsMemory(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	set := must(New("set", tr.Allocator()), `{{define "foot"}}<p>{{.Title}}</p>{{end}}`)
+	first := must(set.New("page"), `first`)
+	replacePages(t, set, 100)
+	small := tr.Bytes()
+	last := replacePages(t, set, 10000)
+	grown := tr.Bytes() - small
+	if per := grown / 10000; per >= 1024 {
+		t.Errorf("10000 replacements took %d bytes more, %d for each, want less than 1024", grown, per)
+	}
+	if first.Name() != "page" || set.Lookup("page") != last {
+		t.Errorf("name %q, and Lookup does not find the last template", first.Name())
+	}
+	// The set is executed once, after all the replacements: Go does not parse after that.
+	out, err := run(t, last, pageData{"T", []string{"a", "b"}})
+	if err != nil || out != `<h1>T</h1><li onclick="f(&#34;a&#34;)">a</li><li onclick="f(&#34;b&#34;)">b</li><p>T</p>` {
+		t.Errorf("the last template: %q, %v", out, err)
+	}
+	// The first one was replaced: an empty template, which is an error to run and not
+	// the tree that was given back.
+	if _, err := run(t, first, nil); err == nil || !strings.Contains(errText(err), `"page" is an incomplete or empty template`) {
+		t.Errorf("the template that was replaced: %v", err)
+	} else {
+		free(err)
+	}
+	if first.Tree != nil {
+		t.Error("the template that was replaced has a tree")
+	}
+	first.Free() // does nothing: it comes before the Free of the set that holds it
+	set.Free()
+	// Used, a template that was replaced is a set of its own with its name.
+	again := set2(tr)
+	again.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// set2 makes a set, replaces a template of it, and parses the replaced one anew:
+// the replaced one is then a set of its own.
+func set2(tr *mem.Tracking) *Template {
+	set := New("set", tr.Allocator())
+	old := must(set.New("page"), `old`)
+	must(set.New("page"), `new`)
+	must(old, `again`)
+	// Its set is the one that Go makes (a template New of the name), apart from the set.
+	if l := old.Lookup("page"); l == nil || l.nameSpace == set.nameSpace || old.nameSpace == set.nameSpace {
+		panic("a template that was replaced is not a set of its own")
+	}
+	if l := set.Lookup("page"); l == nil || l == old {
+		panic("a template that was replaced is in the set again")
+	}
+	return set
+}
+
+// The pattern of a server that reloads its pages: a clone of the base set gets the
+// new page, runs, and is freed; nothing is left. Not Go's test.
+func TestReloadWithClones(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	base := must(New("base", tr.Allocator()), `{{define "foot"}}<p>{{.}}</p>{{end}}`)
+	must(base.New("page"), `old {{.}}`)
+	live := int(0)
+	for i := range 200 {
+		c, err := base.Clone(tr.Allocator())
+		if err != nil {
+			t.Fatal(errText(err))
+		}
+		must(c.New("page"), `<h1>{{.}}</h1>{{template "foot" .}}`)
+		out, err := run(t, c.Lookup("page"), "<x>")
+		if err != nil || out != `<h1>&lt;x&gt;</h1><p>&lt;x&gt;</p>` {
+			t.Fatalf("%q, %v", out, err)
+		}
+		c.Free()
+		if i == 10 {
+			live = tr.Live()
+		}
+	}
+	if tr.Live() != live {
+		t.Errorf("%d blocks live after 200 reloads, %d after 11", tr.Live(), live)
+	}
+	base.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
+	}
+}

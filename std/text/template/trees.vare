@@ -1,0 +1,184 @@
+package template
+
+// The memory of the parse trees. Go's collector frees the tree of a template that
+// another one replaced; here the trees of one Parse are memory of an arena of
+// their own (a treeMem), which is destroyed when no template has a tree in it
+// any more. What replacing a template costs is then the small block of the
+// template that replaces it, and not its tree, nor what its parse made.
+//
+// Not in Go.
+
+import (
+	"mem"
+	"text/template/parse"
+)
+
+// A treeMem is the arena of the trees of one Parse (or of one tree that
+// AddParseTree or Clone copied) and how many templates have a tree in it. The
+// treeMem itself is the first block of its arena.
+type treeMem struct {
+	arena      *mem.Arena
+	users      int      // the templates of the set whose Tree is in the arena
+	next, prev *treeMem // in common.mems, while users is not 0
+	dead       *treeMem // in common.dead
+}
+
+// Values of Template.pend.
+const (
+	pendNone      = 0 // not in the list common.pending
+	pendRetired   = 1 // in the list, its tree is to be given back
+	pendCancelled = 2 // in the list, but it got a tree again: nothing is to be done
+)
+
+// newMem makes the arena for the trees of one parse, with a treeMem in it, and
+// notes it in the set so that Free destroys it. Its users are 0: setTree counts
+// the templates, and finishMem gives it back if no template took a tree.
+func (c *common) newMem() *treeMem {
+	arena := mem.NewArena(2*mem.KB, c.backing)
+	if arena == nil {
+		panic("out of memory")
+	}
+	tm := ptr(arena.Allocator(), treeMem{arena: arena})
+	c.muMem.Lock()
+	defer c.muMem.Unlock()
+	tm.next = c.mems
+	if c.mems != nil {
+		c.mems.prev = tm
+	}
+	c.mems = tm
+	return tm
+}
+
+// unlinkLocked takes tm out of the list of the live ones. muMem is held.
+func (c *common) unlinkLocked(tm *treeMem) {
+	if tm.prev != nil {
+		tm.prev.next = tm.next
+	} else {
+		c.mems = tm.next
+	}
+	if tm.next != nil {
+		tm.next.prev = tm.prev
+	}
+	tm.next, tm.prev = nil, nil
+}
+
+// finishMem is called when the parse that made tm has installed its trees: when
+// no template took one (they were empty, or all of them are in no use), tm is
+// destroyed at once, since nobody can have run them.
+func (c *common) finishMem(tm *treeMem) {
+	c.muMem.Lock()
+	if tm.users > 0 {
+		c.muMem.Unlock()
+		return
+	}
+	c.unlinkLocked(tm)
+	c.muMem.Unlock()
+	tm.arena.Destroy()
+}
+
+// discardMem is finishMem for a parse that failed.
+func (c *common) discardMem(tm *treeMem) { c.finishMem(tm) }
+
+// setTree makes tree, which is memory of tm (nil when it is memory of the
+// set), the tree of t, and gives up the tree that t had: its memory is
+// destroyed when no execution is running (see drain). Called with muTmpl held.
+func (t *Template) setTree(tree *parse.Tree, tm *treeMem) {
+	c := t.common
+	c.muMem.Lock()
+	old := t.mem
+	t.Tree, t.mem = tree, tm
+	if tm != nil {
+		tm.users++
+	}
+	if t.pend == pendRetired {
+		t.pend = pendCancelled // the list still has it; it has a tree to keep now
+	}
+	if old != nil {
+		c.unuseLocked(old)
+	}
+	c.muMem.Unlock()
+}
+
+// setCopy gives t a copy of tree in memory of its own.
+func (t *Template) setCopy(tree *parse.Tree) {
+	tm := t.common.newMem()
+	t.setTree(tree.Copy(tm.arena.Allocator()), tm)
+}
+
+// unuseLocked notes that a template has given up its tree in tm: when no
+// template has one in it any more, tm is to be destroyed. muMem is held.
+func (c *common) unuseLocked(tm *treeMem) {
+	tm.users--
+	if tm.users > 0 {
+		return
+	}
+	c.unlinkLocked(tm)
+	tm.dead = c.dead
+	c.dead = tm
+}
+
+// retire notes that old, which another template of the same name replaces in the
+// set, is to give up its tree. Called with muTmpl held.
+func (c *common) retire(old *Template) {
+	c.muMem.Lock()
+	defer c.muMem.Unlock()
+	switch old.pend {
+	case pendNone:
+		old.retireNext = c.pending
+		c.pending = old
+	case pendCancelled, pendRetired:
+	}
+	old.pend = pendRetired
+}
+
+// drain gives back the trees that were given up, if no execution of the set is
+// running (an execution holds muExec for reading, and a template that it runs
+// keeps its tree until then), and otherwise leaves them for the next call. Called
+// with muTmpl held, so that nothing reads the templates that it changes.
+func (c *common) drain() {
+	c.muMem.Lock()
+	idle := c.pending == nil && c.dead == nil
+	c.muMem.Unlock()
+	if idle || !c.muExec.TryLock() {
+		return
+	}
+	c.muMem.Lock()
+	for h := c.pending; h != nil; {
+		next := h.retireNext
+		h.retireNext = nil
+		if h.pend == pendRetired {
+			tm := h.mem
+			h.Tree, h.mem = nil, nil
+			if tm != nil {
+				c.unuseLocked(tm)
+			}
+		}
+		h.pend = pendNone
+		h = next
+	}
+	c.pending = nil
+	dead := c.dead
+	c.dead = nil
+	c.muMem.Unlock()
+	for tm := dead; tm != nil; {
+		next := tm.dead
+		tm.arena.Destroy()
+		tm = next
+	}
+	c.muExec.Unlock()
+}
+
+// beginRun is called by an execution of the set, and endRun when it ends: a
+// template of the set that is replaced meanwhile keeps its tree until then.
+// Both do nothing for a template that has no set yet (c is nil).
+func (c *common) beginRun() {
+	if c != nil {
+		c.muExec.RLock()
+	}
+}
+
+func (c *common) endRun() {
+	if c != nil {
+		c.muExec.RUnlock()
+	}
+}

@@ -33,6 +33,18 @@ type common struct {
 	builtinFuncs map[string]reflect.Value
 	builtinNames FuncMap
 	arena        *mem.Arena
+	// backing is the allocator that the arena of the set and the arenas of the
+	// trees take their memory from.
+	backing mem.Allocator
+	// muExec is read-locked by every execution of the set and write-locked
+	// (with TryLock) by the function that gives the memory of a tree back, so
+	// that no execution runs on a tree that is destroyed.
+	muExec sync.RWMutex
+	// muMem protects the lists below and the counts of the treeMems.
+	muMem   sync.Mutex
+	mems    *treeMem  // the memory of trees that a template has: see treeMem
+	dead    *treeMem  // memory that no template has any more, to be destroyed
+	pending *Template // templates that were replaced, whose trees are to be given back
 }
 
 // Template is the representation of a parsed template. The *parse.Tree
@@ -42,12 +54,21 @@ type common struct {
 // A Template, the templates that are associated with it, their trees and
 // everything that their parse and their functions made are memory of one
 // arena, which [Template.Free] gives back all at once.
+//
+// A template that another template of the same name replaced in the set (a
+// [Template.New] for a name that is defined, then a Parse) is an empty
+// template when the set next has no execution running: its tree is given
+// back, and it executes as a template without a tree does. See [Template.Parse].
 type Template struct {
 	name string
 	*parse.Tree
 	*common
 	leftDelim  string
 	rightDelim string
+
+	mem        *treeMem  // the memory of Tree, nil when it is memory of the set
+	pend       uint8     // 0, or what the list common.pending says of the template
+	retireNext *Template // in the list common.pending
 }
 
 // New allocates a new, undefined template with the given name. Allocates: the
@@ -78,7 +99,7 @@ func newCommon(a mem.Allocator) *common {
 		panic("out of memory")
 	}
 	al := arena.Allocator()
-	c := ptr(al, common{arena: arena})
+	c := ptr(al, common{arena: arena, backing: a})
 	c.tmpl = make(map[string]*Template, al)
 	c.parseFuncs = make(FuncMap, al)
 	c.execFuncs = make(map[string]reflect.Value, al)
@@ -132,7 +153,18 @@ func (t *Template) Free() {
 	if t == nil || t.common == nil {
 		return
 	}
-	t.common.arena.Destroy()
+	c := t.common
+	for tm := c.mems; tm != nil; {
+		next := tm.next
+		tm.arena.Destroy()
+		tm = next
+	}
+	for tm := c.dead; tm != nil; {
+		next := tm.dead
+		tm.arena.Destroy()
+		tm = next
+	}
+	c.arena.Destroy()
 }
 
 // Clone returns a duplicate of the template, including all associated
@@ -153,7 +185,7 @@ func (t *Template) Clone(a mem.Allocator = context.allocator) *Template {
 		rightDelim: strings.Clone(t.rightDelim, al),
 	})
 	if t.Tree != nil {
-		nt.Tree = t.Tree.Copy(al)
+		nt.setCopy(t.Tree)
 	}
 	if t.common == nil {
 		return nt
@@ -174,7 +206,7 @@ func (t *Template) Clone(a mem.Allocator = context.allocator) *Template {
 			rightDelim: strings.Clone(v.rightDelim, al),
 		})
 		if v.Tree != nil {
-			tmpl.Tree = v.Tree.Copy(al)
+			tmpl.setCopy(v.Tree)
 		}
 		nc.tmpl[strings.Clone(k, al)] = tmpl
 	}
@@ -200,19 +232,24 @@ func (t *Template) AddParseTree(name string, tree *parse.Tree) *Template {
 	t.init()
 	t.muTmpl.Lock()
 	defer t.muTmpl.Unlock()
-	return t.addTree(name, tree.Copy(t.arena.Allocator()))
+	defer t.common.drain()
+	tm := t.common.newMem()
+	nt := t.addTree(name, tree.Copy(tm.arena.Allocator()), tm)
+	t.common.finishMem(tm)
+	return nt
 }
 
-// addTree is AddParseTree for a tree that is already memory of the template,
-// with the lock held.
-func (t *Template) addTree(name string, tree *parse.Tree) *Template {
+// addTree is AddParseTree for a tree that is already memory of tm, with the lock
+// held. The tree is not memory of the set, and when no template takes it, the
+// caller gives tm back with finishMem.
+func (t *Template) addTree(name string, tree *parse.Tree, tm *treeMem) *Template {
 	nt := t
 	if name != t.name {
 		nt = t.New(name)
 	}
 	// Even if nt == t, we need to install it in the common.tmpl map.
 	if t.associate(nt, tree) || nt.Tree == nil {
-		nt.Tree = tree
+		nt.setTree(tree, tm)
 	}
 	return nt
 }
@@ -285,22 +322,36 @@ func (t *Template) Lookup(name string) *Template {
 // This allows using Parse to add new named template definitions without
 // overwriting the main template body.
 //
-// What a parse makes is memory of the arena of the template; one that fails
-// leaves it there until Free.
+// What a parse makes is memory of an arena of its own: it is given back when
+// every template that has a tree of this parse is replaced (a template that
+// is defined again gets the new tree and gives its old one back; so does the
+// one that a new template of the same name replaces in the set), at the end of
+// the call, when no execution of the set is running, and otherwise at the end
+// of a later one, or at Free. A template that was replaced then has no tree: it
+// executes as a template that is not defined does, with the error "is an
+// incomplete or empty template", and a *parse.Tree that was taken from it
+// (its Tree field, or from Lookup) is not to be used any more. A parse that
+// fails gives back what it made.
 func (t *Template) Parse(text string) *Template cant {
 	t.init()
+	// The trees of a parse are memory of an arena of their own, so that they
+	// can be given back when the templates that hold them are replaced.
+	tm := t.common.newMem()
 	t.muFuncs.RLock()
-	trees, err := parse.ParseIn(t.arena.Allocator(), t.name, text, t.leftDelim, t.rightDelim, t.parseFuncs, t.builtinNames)
+	trees, err := parse.ParseIn(tm.arena.Allocator(), t.name, text, t.leftDelim, t.rightDelim, t.parseFuncs, t.builtinNames)
 	t.muFuncs.RUnlock()
 	if err != nil {
+		t.common.discardMem(tm)
 		fail err
 	}
 	// Add the newly parsed trees, including the one for t, into our common structure.
 	t.muTmpl.Lock()
 	defer t.muTmpl.Unlock()
+	defer t.common.drain()
 	for name, tree := range trees {
-		t.addTree(name, tree)
+		t.addTree(name, tree, tm)
 	}
+	t.common.finishMem(tm)
 	return t
 }
 
@@ -311,10 +362,14 @@ func (t *Template) associate(new *Template, tree *parse.Tree) bool {
 	if new.common != t.common {
 		panic("internal error: associate not common")
 	}
-	if old := t.tmpl[new.name]; old != nil && parse.IsEmptyTree(tree.Root) && old.Tree != nil {
+	old := t.tmpl[new.name]
+	if old != nil && parse.IsEmptyTree(tree.Root) && old.Tree != nil {
 		// If a template by that name exists,
 		// don't replace it with an empty template.
 		return false
+	}
+	if old != nil && old != new {
+		t.common.retire(old)
 	}
 	t.tmpl[new.name] = new
 	return true

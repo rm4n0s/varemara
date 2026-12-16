@@ -230,6 +230,10 @@ func (s *state) write(p []byte) cant {
 // A template may be executed safely in parallel, although if parallel
 // executions share a Writer the output may be interleaved.
 func (t *Template) ExecuteTemplate(wr io.Writer, name string, data any) cant Exec {
+	// The template that Lookup finds is not given back before it runs.
+	c := t.common
+	c.beginRun()
+	defer c.endRun()
 	tmpl := t.Lookup(name)
 	if tmpl == nil {
 		fail Exec("template: no template associated", name: t.name,
@@ -253,7 +257,15 @@ func (t *Template) ExecuteTemplate(wr io.Writer, name string, data any) cant Exe
 // What the evaluation makes (the values, the results of the functions and
 // methods that it calls, which run with this memory as context.allocator) is
 // memory of an arena that Execute destroys before it returns.
+//
+// A template that another one replaced in its set has no tree once no
+// execution of the set runs: Execute of it fails with the error "is an
+// incomplete or empty template".
 func (t *Template) Execute(wr io.Writer, data any) cant Exec {
+	// No tree of the set is given back while this runs (see drain).
+	c := t.common
+	c.beginRun()
+	defer c.endRun()
 	arena := mem.NewArena(4 * mem.KB)
 	defer arena.Destroy()
 	scratch := mem.NewArena(1 * mem.KB)

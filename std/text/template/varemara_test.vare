@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"sync/atomic"
 	"text/template/parse"
 	"thread"
 )
@@ -740,4 +741,224 @@ func TestFreeContract(t *testing.T) {
 	if tr2.Live() != 0 || tr2.DoubleFrees() != 0 {
 		t.Errorf("%d blocks left, %d freed twice", tr2.Live(), tr2.DoubleFrees())
 	}
+}
+
+// page is the data of the templates that the tests of the replacement run.
+type page struct {
+	Title string
+	Items []string
+}
+
+// replaceAndRun replaces the template "page" of set n times, and runs the one that
+// replaces it each time. The last template made is returned.
+func replaceAndRun(t *testing.T, set *Template, n int) *Template {
+	data := page{"title", []string{"a", "b", "c"}}
+	var b strings.Builder
+	defer b.Free()
+	var last *Template
+	for range n {
+		var err error
+		last, err = set.New("page").Parse(`<h1>{{.Title}}</h1>{{range .Items}}<li>{{.}}</li>{{end}}{{template "foot" .}}`)
+		if err != nil {
+			t.Fatal(execText(err))
+		}
+		b.Reset()
+		if err := last.Execute(&b, data); err != nil {
+			t.Fatal(execText(err))
+		}
+		if b.String() != "<h1>title</h1><li>a</li><li>b</li><li>c</li>[foot]" {
+			t.Fatalf("output %q", b.String())
+		}
+	}
+	return last
+}
+
+// Replacing a template, again and again, does not grow the set by the tree of each
+// one, nor by what its parse made: what is left of a replacement is the small block
+// of the template that was made (Go's collector frees that one too). The first
+// template that was replaced is empty, and running it is the error of an empty
+// template, not a use of memory that was given back. Not Go's test.
+func TestReplacingATemplateGivesBackItsTree(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	set := New("set", tr.Allocator())
+	if _, err := set.Parse(`{{define "foot"}}[foot]{{end}}`); err != nil {
+		t.Fatal(execText(err))
+	}
+	first, err := set.New("page").Parse(`first`)
+	if err != nil {
+		t.Fatal(execText(err))
+	}
+	replaceAndRun(t, set, 100)
+	small := tr.Bytes()
+	last := replaceAndRun(t, set, 10000)
+	grown := tr.Bytes() - small
+	if per := grown / 10000; per >= 200 {
+		t.Errorf("10000 replacements took %d bytes more, %d for each, want less than 200", grown, per)
+	}
+	if set.Lookup("page") != last {
+		t.Error("Lookup does not find the last template")
+	}
+	var b strings.Builder
+	defer b.Free()
+	err = first.Execute(&b, nil)
+	if err == nil || !strings.Contains(execText(err), `"page" is an incomplete or empty template`) {
+		t.Errorf("the first template that was replaced: %v", err)
+	}
+	if first.Tree != nil {
+		t.Error("the first template that was replaced has a tree")
+	}
+	set.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// The same for a template that is defined again on its own template, by Parse,
+// for the definitions of {{define}}, and for AddParseTree.
+func TestRedefiningATemplateGivesBackItsTree(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	set := New("page", tr.Allocator())
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	tree, err := parse.ParseIn(arena.Allocator(), "added", `added {{.}}`, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := page{"title", []string{"a"}}
+	var b strings.Builder
+	defer b.Free()
+	redefine := func(n int) {
+		for range n {
+			if _, err := set.Parse(`{{define "foot"}}[foot]{{end}}<h1>{{.Title}}</h1>{{template "foot"}}`); err != nil {
+				t.Fatal(execText(err))
+			}
+			set.AddParseTree("added", tree["added"])
+			b.Reset()
+			if err := set.Execute(&b, data); err != nil || b.String() != "<h1>title</h1>[foot]" {
+				t.Fatalf("output %q, %v", b.String(), err)
+			}
+			b.Reset()
+			if err := set.ExecuteTemplate(&b, "added", 7); err != nil || b.String() != "added 7" {
+				t.Fatalf("output %q, %v", b.String(), err)
+			}
+		}
+	}
+	redefine(100)
+	small := tr.Bytes()
+	redefine(5000)
+	grown := tr.Bytes() - small
+	if per := grown / 5000; per >= 200 {
+		t.Errorf("5000 definitions took %d bytes more, %d for each, want less than 200", grown, per)
+	}
+	set.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// A template that is replaced while it runs (by a function that it calls) keeps its
+// tree until the execution is over: the rest of its text is read after the function
+// returns. Run under the sanitizers, a tree that was given back at once is a use of
+// freed memory. Not Go's test.
+func TestReplacingATemplateWhileItRuns(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	set := New("set", tr.Allocator())
+	swaps := new(int, context.temp)
+	funcs := FuncMap{"swap": func() string {
+		*swaps++
+		// Another template of the name: the one that is running is replaced.
+		if _, err := set.New("page").Parse(`new{{swap}}`); err != nil {
+			return "failed"
+		}
+		return "-"
+	}}
+	set.Funcs(funcs)
+	free(funcs)
+	page, err := set.New("page").Parse(`A{{swap}}B{{"c"}}D`)
+	if err != nil {
+		t.Fatal(execText(err))
+	}
+	var b strings.Builder
+	defer b.Free()
+	if err := page.Execute(&b, nil); err != nil {
+		t.Fatal(execText(err))
+	}
+	if b.String() != "A-BcD" || *swaps != 1 {
+		t.Errorf("output %q after %d swaps", b.String(), *swaps)
+	}
+	// The next change of the set gives back what the run kept.
+	if _, err := set.New("page").Parse(`last`); err != nil {
+		t.Fatal(execText(err))
+	}
+	b.Reset()
+	if err := page.Execute(&b, nil); err == nil {
+		t.Errorf("the template that was replaced ran: %q", b.String())
+	}
+	b.Reset()
+	if err := set.ExecuteTemplate(&b, "page", nil); err != nil || b.String() != "last" {
+		t.Errorf("the template that replaced it: %q, %v", b.String(), err)
+	}
+	set.Free()
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// A page is replaced again and again while threads execute it: no execution fails,
+// and none runs on a tree that was given back (the sanitizers and the thread
+// sanitizer see it if one does). The counters are memory that the threads share:
+// a thread works on copies of the variables that it uses. Not Go's test.
+func TestReplacingATemplateWhileThreadsRunIt(t *testing.T) {
+	set := New("set")
+	if _, err := set.Parse(`{{define "foot"}}[foot]{{end}}`); err != nil {
+		t.Fatal(execText(err))
+	}
+	if _, err := set.New("page").Parse(`<h1>{{.Title}}</h1>{{template "foot" .}}`); err != nil {
+		t.Fatal(execText(err))
+	}
+	type shared struct{ stop, runs, failures uint32 }
+	sh := new(shared, context.temp)
+	var threads [3]*thread.Thread
+	for i := range threads {
+		th, err := thread.Start(func() cant {
+			data := page{Title: "t"}
+			for atomic.LoadUint32(&sh.stop) == 0 {
+				var b strings.Builder
+				err := set.ExecuteTemplate(&b, "page", data)
+				if err != nil || b.String() != "<h1>t</h1>[foot]" {
+					atomic.AddUint32(&sh.failures, 1)
+				}
+				free(err)
+				b.Free()
+				atomic.AddUint32(&sh.runs, 1)
+			}
+		})
+		if err != nil {
+			t.Fatal("thread")
+		}
+		threads[i] = th
+	}
+	for range 300 {
+		if _, err := set.New("page").Parse(`<h1>{{.Title}}</h1>{{template "foot" .}}`); err != nil {
+			t.Fatal(execText(err))
+		}
+		// Let a thread finish a run before the next replacement.
+		for seen := atomic.LoadUint32(&sh.runs); atomic.LoadUint32(&sh.runs) == seen; {
+		}
+	}
+	atomic.StoreUint32(&sh.stop, 1)
+	for _, th := range threads {
+		_ = th.Join()
+	}
+	if sh.failures != 0 || sh.runs == 0 {
+		t.Errorf("%d of %d executions failed", sh.failures, sh.runs)
+	}
+	// With no execution running, the next change gives back what waited.
+	if _, err := set.New("page").Parse(`last`); err != nil {
+		t.Fatal(execText(err))
+	}
+	set.Free()
 }
