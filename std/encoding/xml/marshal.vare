@@ -80,6 +80,12 @@ const (
 // See [MarshalIndent] for an example.
 //
 // Marshal will return an error if asked to marshal a channel, function, or map.
+//
+// Go has no limit on how deep the value is nested. The stack of a thread here
+// does not grow, so Marshal, [MarshalIndent], [Encoder.Encode] and
+// [Encoder.EncodeElement] fail with the tag Depth when more than 500 values
+// are inside one another (a struct, a slice, an array, the value that a pointer
+// or an interface holds); see PORT.md.
 func Marshal(v any, a mem.Allocator = context.allocator) []byte cant {
 	b := bytes.NewBuffer(make([dynamic]byte, 0, 0, a))
 	enc := NewEncoder(&b, a)
@@ -349,6 +355,7 @@ type printer struct {
 	tags       [dynamic]Name
 	closed     bool
 	err        error
+	nest       int // the values that marshalValue and marshalAttr are inside of
 
 	// What the port adds. alloc is the memory of what the printer keeps.
 	// attrNS and attrPrefix own their strings: the url and the prefix of an
@@ -485,9 +492,29 @@ func (p *printer) popPrefix() {
 	}
 }
 
+// maxMarshalDepth is the number of values that Marshal follows one inside the
+// other, which Go does not limit: a struct, a slice or an array with its
+// elements, the value that a pointer or an interface holds, and an attribute
+// that is a slice of slices, each counts one while it is written. A value that
+// is nil counts none. Go relies on its stack that grows, to 1 GB; the stack of
+// a thread here is 8 MB and does not grow, and a chain of 10000 values is a
+// crash of the program (a segmentation fault), where the limit is there to give
+// an error. The number comes from measuring the weakest build, clang over the C
+// without optimization, with the limit taken out: a chain of pointers to
+// structs (a value of marshalValue and one of marshalStruct each, about 5.6 KB)
+// passes 1400 levels and not 1500, a slice of structs (two values for each
+// level, about 8.4 KB) passes 950 levels, which are 1900 values and not 2000;
+// with the sanitizers a chain passes 2000 levels, with the optimizer a slice
+// of structs 2000. 500 is a third of the chain and a quarter of the slices: it
+// leaves room for the frames of the MarshalXML methods of a program, which add
+// to each level (a test goes through one on every level), and it is more than
+// Unmarshal reads, 200 elements (QUESTIONS 399), which Marshal writes back with
+// two values for each element of a slice and the root: 402 (QUESTIONS 457).
+const maxMarshalDepth = 500
+
 // marshalValue writes one or more XML elements representing val.
 // If val was obtained from a struct field, finfo must have its details.
-func (p *printer) marshalValue(val reflect.Value, finfo *fieldInfo, startTemplate *StartElement) cant NoStartName, Unsupported {
+func (p *printer) marshalValue(val reflect.Value, finfo *fieldInfo, startTemplate *StartElement) cant NoStartName, Unsupported, Depth {
 	if startTemplate != nil && startTemplate.Name.Local == "" {
 		fail NoStartName("xml: EncodeElement of StartElement with missing name")
 	}
@@ -513,6 +540,15 @@ func (p *printer) marshalValue(val reflect.Value, finfo *fieldInfo, startTemplat
 		}
 		val = val.Elem()
 	}
+
+	// The values that are inside of one another are counted, as Unmarshal counts
+	// its elements, because the stack does not grow (maxMarshalDepth). A
+	// MarshalXML that encodes a value goes through here with the same printer.
+	if p.nest >= maxMarshalDepth {
+		fail Depth("exceeded max depth")
+	}
+	p.nest++
+	defer func() { p.nest-- }()
 
 	kind := val.Kind()
 	typ := val.Type()
@@ -703,7 +739,7 @@ func (l *attrList) free() {
 
 // marshalAttr marshals an attribute with the given name and value, adding to
 // the attributes of the start element.
-func (p *printer) marshalAttr(attrs *attrList, name Name, val reflect.Value) cant {
+func (p *printer) marshalAttr(attrs *attrList, name Name, val reflect.Value) cant Depth {
 	if val.CanInterface() {
 		if marshaler, ok := reflect.TypeAssert[MarshalerAttr](val); ok {
 			attr := try marshaler.MarshalXMLAttr(name, p.alloc)
@@ -761,6 +797,11 @@ func (p *printer) marshalAttr(attrs *attrList, name Name, val reflect.Value) can
 
 	// Walk slices.
 	if val.Kind() == reflect.Slice && val.Type().Elem().Kind() != reflect.Uint8 {
+		if p.nest >= maxMarshalDepth {
+			fail Depth("exceeded max depth")
+		}
+		p.nest++
+		defer func() { p.nest-- }()
 		n := val.Len()
 		for i := 0; i < n; i++ {
 			try p.marshalAttr(attrs, name, val.Index(i))

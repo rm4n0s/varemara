@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"thread"
+	"unsafe"
 )
 
 // tracked runs f with a tracking allocator and fails the test when anything
@@ -1218,4 +1219,183 @@ func TestUnmarshalDuplicateNames(t *testing.T) {
 		Free(&v, a)
 		Free(&w, a)
 	})
+}
+
+// The depth of Marshal: a value that nests deeper than maxMarshalDepth is the
+// failure Depth, not a stack that ends.
+
+type lkChain struct {
+	Child *lkChain `xml:"c"`
+}
+
+type lkKids struct {
+	Kids []lkKids `xml:"k"`
+}
+
+// lkSelf has a MarshalXML that encodes its child through the encoder, so that
+// the recursion goes through the methods of the program.
+type lkSelf struct {
+	Child *lkSelf
+}
+
+func (s *lkSelf) MarshalXML(e *Encoder, start StartElement) cant {
+	try e.EncodeToken(start)
+	if s.Child != nil {
+		try e.EncodeElement(s.Child, StartElement{Name: Name{Local: "s"}})
+	}
+	try e.EncodeToken(start.End())
+}
+
+type lkAttrHolder struct {
+	A any `xml:"a,attr"`
+}
+
+// lkNest makes n slices of one element, one inside the other, each in a block
+// of a and held by a block of a that boxIn made; the innermost holds nil.
+func lkNest(n int, a mem.Allocator) any {
+	var v any
+	for i := 0; i < n; i++ {
+		s := make([]any, 1, a)
+		s[0] = v
+		v = boxIn(s, a)
+	}
+	return v
+}
+
+// lkUnnest gives the slices of lkNest back, from the outermost, without a
+// recursion.
+func lkUnnest(v any, a mem.Allocator) {
+	for v != nil {
+		p := (*ifaceWords)(unsafe.Pointer(&v)).data
+		s := *(*[]any)(p)
+		next := s[0]
+		free(s, a)
+		a.Free(p)
+		v = next
+	}
+}
+
+func marshalFails(v any, a mem.Allocator) (failed bool, route bool) {
+	out, err := Marshal(v, a)
+	if err == nil {
+		free(out, a)
+		return false, false
+	}
+	// The route says how the failure came: through a value inside a value, or
+	// through the struct that holds it, or through a method of the program.
+	return true, err.HasRoute(printer.marshalValue->printer.marshalValue.Depth) ||
+		err.HasRoute(printer.marshalStruct->printer.marshalValue.Depth)
+}
+
+func TestMarshalDepth(t *testing.T) {
+	// The limit is maxMarshalDepth values one inside the other (PORT.md): the
+	// root is the first, and a value that is nil is none.
+	chain := func(children int, a mem.Allocator) *lkChain {
+		root := new(lkChain, a)
+		cur := root
+		for i := 0; i < children; i++ {
+			cur.Child = new(lkChain, a)
+			cur = cur.Child
+		}
+		return root
+	}
+	unchain := func(c *lkChain, a mem.Allocator) {
+		for c != nil {
+			next := c.Child
+			free(c, a)
+			c = next
+		}
+	}
+	// A chain of pointers has one value for each element.
+	for _, children := range []int{0, maxMarshalDepth / 2, maxMarshalDepth - 1, maxMarshalDepth, maxMarshalDepth + 1, 40 * maxMarshalDepth} {
+		tracked(t, func(a mem.Allocator) {
+			c := chain(children, a)
+			failed, route := marshalFails(c, a)
+			unchain(c, a)
+			if want := children >= maxMarshalDepth; failed != want || failed && !route {
+				t.Errorf("%d pointers: failed %t, tag Depth %t", children, failed, route)
+			}
+		})
+	}
+
+	// A slice of elements has a value of its own, and an element of it too, and
+	// the slice of the last element, which is empty, is one more.
+	for _, levels := range []int{0, maxMarshalDepth/2 - 1, maxMarshalDepth / 2, 40 * maxMarshalDepth} {
+		tracked(t, func(a mem.Allocator) {
+			root := new(lkKids, a)
+			cur := root
+			for i := 0; i < levels; i++ {
+				cur.Kids = make([]lkKids, 1, a)
+				cur = &cur.Kids[0]
+			}
+			failed, route := marshalFails(root, a)
+			// The slices are given back when all of them are known: the first
+			// element of each lies in the one before.
+			blocks := make([dynamic][]lkKids, 0, 0, context.temp)
+			for k := root; len(k.Kids) > 0; k = &k.Kids[0] {
+				blocks = append(blocks, k.Kids)
+			}
+			for _, b := range blocks {
+				free(b, a)
+			}
+			free(root, a)
+			if want := levels >= maxMarshalDepth/2; failed != want || failed && !route {
+				t.Errorf("%d levels of slices: failed %t, tag Depth %t", levels, failed, route)
+			}
+		})
+	}
+	freeAll(context.temp)
+
+	// Slices that have no element of their own: nothing is written, and the
+	// depth is the same.
+	for _, depth := range []int{maxMarshalDepth - 1, maxMarshalDepth, maxMarshalDepth + 1, 40 * maxMarshalDepth} {
+		tracked(t, func(a mem.Allocator) {
+			v := lkNest(depth, a)
+			failed, route := marshalFails(v, a)
+			lkUnnest(v, a)
+			if want := depth > maxMarshalDepth; failed != want || failed && !route {
+				t.Errorf("%d slices: failed %t, tag Depth %t", depth, failed, route)
+			}
+		})
+	}
+
+	// The same slices as the value of an attribute.
+	for _, depth := range []int{10, maxMarshalDepth - 1, maxMarshalDepth, 40 * maxMarshalDepth} {
+		tracked(t, func(a mem.Allocator) {
+			v := lkNest(depth, a)
+			holder := lkAttrHolder{A: v}
+			out, err := Marshal(&holder, a)
+			if err == nil {
+				free(out, a)
+			}
+			lkUnnest(v, a)
+			if want := depth >= maxMarshalDepth; (err != nil) != want || err != nil && !err.HasRoute(printer.marshalAttr->printer.marshalAttr.Depth) {
+				t.Errorf("%d slices in an attribute: %v", depth, err)
+			}
+		})
+	}
+
+	// Through a MarshalXML that encodes its child.
+	for _, children := range []int{maxMarshalDepth / 2, maxMarshalDepth - 1, maxMarshalDepth, 40 * maxMarshalDepth} {
+		tracked(t, func(a mem.Allocator) {
+			root := new(lkSelf, a)
+			cur := root
+			for i := 0; i < children; i++ {
+				cur.Child = new(lkSelf, a)
+				cur = cur.Child
+			}
+			out, err := Marshal(root, a)
+			if err == nil {
+				free(out, a)
+			}
+			for root != nil {
+				next := root.Child
+				free(root, a)
+				root = next
+			}
+			if want := children >= maxMarshalDepth; (err != nil) != want || err != nil && !err.HasRoute(Encoder.EncodeElement->printer.marshalValue.Depth) {
+				t.Errorf("%d levels of MarshalXML: %v", children, err)
+			}
+		})
+	}
 }
