@@ -553,31 +553,123 @@ func TestRegisterFormatAndDecode(t *testing.T) {
 	}
 }
 
-// Threads that decode while another registers a format: the list that Decode
-// reads is not written in place.
+// A registration is one block that stays: the list of formats is not replaced
+// by a longer copy of itself, and nothing holds a list that was replaced (the
+// owner forbids a pointer whose only use is to hide a block from the leak
+// check). N registrations of one format are N blocks of the same size, so the
+// memory grows with N and not with N squared.
+func TestFormatListHoldsOneBlockForEachRegistration(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	defer tr.FreeAll() // a list never gives its nodes back: the test does, for the allocator that it got them from
+	var l formatList
+	var bytes [3]uintptr
+	registered := 0
+	for k, n := range [3]int{10, 20, 40} {
+		for registered < n {
+			l.add(format{"same", fakeMagic, fakeDecode, fakeConfig}, a)
+			registered++
+		}
+		if tr.Live() != n {
+			t.Errorf("%d registrations hold %d blocks, want %d", n, tr.Live(), n)
+		}
+		bytes[k] = tr.Bytes()
+	}
+	if bytes[1] != 2*bytes[0] || bytes[2] != 4*bytes[0] {
+		t.Errorf("bytes after 10, 20 and 40 registrations: %d, %d, %d: not linear", bytes[0], bytes[1], bytes[2])
+	}
+	// The list has the formats in the order in which they were registered.
+	count := 0
+	l.each(func(format) bool {
+		count++
+		return true
+	})
+	if count != 40 {
+		t.Errorf("the list has %d formats, want 40", count)
+	}
+}
+
+// The first format that matches wins, in the order of the registrations, and
+// the magic has its wildcards.
+func TestFormatListFirstMatchWins(t *testing.T) {
+	tr, a := tracked()
+	defer tr.Destroy()
+	defer tr.FreeAll()
+	var l formatList
+	for _, f := range []format{
+		{"a", "ab?d", fakeDecode, fakeConfig},
+		{"b", "abc?", fakeDecode, fakeConfig},
+		{"c", "abcd", fakeDecode, fakeConfig},
+		{"d", "xyz", fakeDecode, fakeConfig},
+	} {
+		l.add(f, a)
+	}
+	tests := []struct{ in, want string }{
+		{"abcd", "a"},
+		{"abce", "b"},
+		{"abxd", "a"},
+		{"xyz", "d"},
+		{"xyzw", "d"}, // the magic is a prefix of what the data starts with
+		{"xy", ""},
+		{"ab", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		sr := strings.NewReader(tt.in)
+		br := bufio.NewReader(&sr, a)
+		f := l.sniff(&br)
+		br.Free()
+		if f.name != tt.want {
+			t.Errorf("sniff of %q: %q, want %q", tt.in, f.name, tt.want)
+		}
+	}
+}
+
+// A format that is registered later does not take the place of one that
+// matches the same magic and was registered first.
+func TestRegisterFormatKeepsTheOrder(t *testing.T) {
+	RegisterFormat("fake", fakeMagic, fakeDecode, fakeConfig)
+	RegisterFormat("later", fakeMagic, fakeDecode, fakeConfig)
+	sr := strings.NewReader("fkQx\x02")
+	cfg, name, err := DecodeConfig(&sr)
+	if err != nil || name != "fake" || cfg.Width != 2 {
+		t.Errorf("DecodeConfig: %v %q %v", err, name, cfg)
+	}
+}
+
+// Threads that decode and read configurations while others register formats:
+// a list that a reader walks is only added to, and its blocks are not freed.
 func TestParallelRegisterAndDecode(t *testing.T) {
 	RegisterFormat("fake", fakeMagic, fakeDecode, fakeConfig)
 	var mu sync.Mutex
 	failures := 0
-	var threads [5]*thread.Thread
+	var threads [8]*thread.Thread
 	for i := range threads {
 		th, err := thread.Start(func() cant {
-			for k := range 40 {
-				if i == 4 {
+			for range 40 {
+				switch {
+				case i < 3:
 					RegisterFormat("never", "zz??", fakeDecode, fakeConfig)
-					continue
-				}
-				sr := strings.NewReader("fkQx\x05")
-				m, name, derr := Decode(&sr)
-				ok := derr == nil && name == "fake" && m.Bounds().Dx() == 5
-				if derr == nil {
-					m.(*RGBA).Free()
-				}
-				_ = k
-				if !ok {
-					mu.Lock()
-					failures++
-					mu.Unlock()
+				case i < 6:
+					sr := strings.NewReader("fkQx\x05")
+					m, name, derr := Decode(&sr)
+					ok := derr == nil && name == "fake" && m.Bounds().Dx() == 5
+					if derr == nil {
+						m.(*RGBA).Free()
+					}
+					if !ok {
+						mu.Lock()
+						failures++
+						mu.Unlock()
+					}
+				default:
+					sr := strings.NewReader("fkQx\x06")
+					cfg, name, derr := DecodeConfig(&sr)
+					if derr != nil || name != "fake" || cfg.Width != 6 {
+						mu.Lock()
+						failures++
+						mu.Unlock()
+					}
 				}
 			}
 		})
@@ -590,6 +682,18 @@ func TestParallelRegisterAndDecode(t *testing.T) {
 		_ = th.Join()
 	}
 	if failures != 0 {
-		t.Errorf("%d decodes failed", failures)
+		t.Errorf("%d reads failed", failures)
+	}
+	// The registrations are all there, in one list: 3 threads of 40, and the
+	// ones that the tests above made.
+	never := 0
+	formats.each(func(f format) bool {
+		if f.name == "never" {
+			never++
+		}
+		return true
+	})
+	if never != 120 {
+		t.Errorf("%d registrations of \"never\" are in the list, want 120", never)
 	}
 }

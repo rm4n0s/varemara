@@ -10,6 +10,7 @@ import (
 	"io"
 	"mem"
 	"sync"
+	"sync/atomic"
 )
 
 // ErrFormat indicates that decoding encountered an unknown format.
@@ -24,25 +25,67 @@ type format struct {
 	decodeConfig func(r io.Reader, a mem.Allocator) Config cant
 }
 
-// A registry is a list of registered formats, and the list that it replaced.
-type registry struct {
-	list []format
-	prev *registry
+// A node is one registered format in the list of formats. It is made before
+// the list shows it, and its format is never written again: the field next is
+// the only one that changes, once, from nil to the node that comes after it.
+type node struct {
+	f    format
+	next atomic.Pointer[node]
 }
 
-// Current is the list of registered formats. It is a variable of the package
-// that is written, under a lock, by RegisterFormat: each registration makes a
-// new list (memory of mem.Heap(), which the tracking allocator of a test does
-// not see) and puts it in place of the old one, which stays where it is, since a
-// thread that is in Decode may be reading it: as Go keeps it in an atomic.Value
-// that nobody writes to in place. Nothing gives a list back: a format is
-// registered for as long as the program runs, the lists that were replaced are
-// as many as the formats are, and each is held by the one that replaced it
-// (prev), so that they are all reachable until the program ends.
-var (
-	formatsMu sync.Mutex
-	current   *registry
-)
+// A formatList is the formats that were registered, in the order of their
+// registrations. It is only added to: a registration makes one node and hangs
+// it at the end, and no node is replaced, copied or freed, so a thread that
+// walks the list (Decode, DecodeConfig) takes no lock and sees every node that
+// was hung before it began, whatever is registered meanwhile. The nodes are
+// live data of the program, by design (a format is registered for as long as
+// the program runs, in an init function, and Go keeps it as long): they are
+// reachable from the list, which is a variable of the package, and the leak
+// checks see them so.
+type formatList struct {
+	mu    sync.Mutex // the writers, one at a time
+	first atomic.Pointer[node]
+	last  *node // the end of the list, under mu
+}
+
+// formats is the list of registered formats.
+var formats formatList
+
+// add hangs a new node, made of a, at the end of the list.
+func (l *formatList) add(f format, a mem.Allocator) {
+	n := new(node, a)
+	n.f = f
+	l.mu.Lock()
+	if l.last == nil {
+		l.first.Store(n)
+	} else {
+		l.last.next.Store(n)
+	}
+	l.last = n
+	l.mu.Unlock()
+}
+
+// each calls fn for the formats in the order of their registrations, until it
+// returns false. It takes no lock. The tests walk the list with it.
+func (l *formatList) each(fn func(format) bool) {
+	for n := l.first.Load(); n != nil; n = n.next.Load() {
+		if !fn(n.f) {
+			return
+		}
+	}
+}
+
+// sniff determines the format of r's data: the first registered format whose
+// magic matches, or the empty format.
+func (l *formatList) sniff(r reader) format {
+	for n := l.first.Load(); n != nil; n = n.next.Load() {
+		b, err := r.Peek(len(n.f.magic))
+		if err == nil && match(n.f.magic, b) {
+			return n.f
+		}
+	}
+	return format{}
+}
 
 // RegisterFormat registers an image format for use by [Decode].
 // Name is the name of the format, like "jpeg" or "png".
@@ -54,19 +97,11 @@ var (
 // The name and the magic are not copied: they must live as long as the program
 // does (a constant does). The function Decode is given the allocator of the image
 // that it returns.
+//
+// Allocates: one node of mem.Heap() for each registration, which nothing gives
+// back: the formats stay registered for as long as the program runs.
 func RegisterFormat(name, magic string, decode func(r io.Reader, a mem.Allocator) Image cant, decodeConfig func(r io.Reader, a mem.Allocator) Config cant) {
-	formatsMu.Lock()
-	var old []format
-	if current != nil {
-		old = current.list
-	}
-	r := new(registry, mem.Heap())
-	r.list = make([]format, len(old)+1, mem.Heap())
-	copy(r.list, old)
-	r.list[len(old)] = format{name, magic, decode, decodeConfig}
-	r.prev = current
-	current = r
-	formatsMu.Unlock()
+	formats.add(format{name, magic, decode, decodeConfig}, mem.Heap())
 }
 
 // A reader is an io.Reader that can also peek ahead.
@@ -89,21 +124,7 @@ func match(magic string, b []byte) bool {
 }
 
 // sniff determines the format of r's data.
-func sniff(r reader) format {
-	formatsMu.Lock()
-	var list []format
-	if current != nil {
-		list = current.list
-	}
-	formatsMu.Unlock()
-	for _, f := range list {
-		b, err := r.Peek(len(f.magic))
-		if err == nil && match(f.magic, b) {
-			return f
-		}
-	}
-	return format{}
-}
+func sniff(r reader) format { return formats.sniff(r) }
 
 // Decode decodes an image that has been encoded in a registered format.
 // The string returned is the format name used during format registration.

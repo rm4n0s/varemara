@@ -34,7 +34,7 @@ A color is an interface, and an interface holds a pointer (SPEC §5.1): `At` mak
 | `func Decode(r io.Reader) (Image, string, error)` | `func Decode(r io.Reader, a mem.Allocator = context.allocator) (Image, string) cant UnknownFormat` | the image is memory of `a`, which the caller gives back with its `Free`; the failures of the decoder pass on as they are |
 | `func DecodeConfig(r io.Reader) (Config, string, error)` | `func DecodeConfig(r io.Reader, a mem.Allocator = context.allocator) (Config, string) cant UnknownFormat` | `a` is for the buffer that wraps a reader that cannot peek, given back before the function returns, and for the color model of a format with a palette, a pointer to a `color.Palette` whose colors are blocks of `a` (`FreeConfig` gives it back) |
 | `func RegisterFormat(name, magic string, decode func(io.Reader) (Image, error), decodeConfig func(io.Reader) (Config, error))` | `func RegisterFormat(name, magic string, decode func(r io.Reader, a mem.Allocator) Image cant, decodeConfig func(r io.Reader, a mem.Allocator) Config cant)` | the decoders are given the allocator of the image and of the configuration (step 41.5: a color model with a palette is memory); a failure is a tag. The name and the magic are not copied |
-| `formats` in an `atomic.Value` | a `registry` of `mem.Heap()` (a slice and the registry that it replaced, `prev`, so that every list stays reachable) that each registration replaces, under a mutex | a thread in `Decode` may be reading the old list: it is never written in place and never freed (a format is registered for as long as the program runs), which the tracking allocator of a test does not see |
+| `formats` in an `atomic.Value` | a `formatList`: an append-only list of immutable nodes of `mem.Heap()` (`format` and an `atomic.Pointer` to the next one) that a registration hangs at the end, under a mutex for the writers | a thread in `Decode` walks the list without a lock and nothing is replaced, copied or freed: a node is written once before the list shows it (the review of M41, finding 10: the first version replaced the whole list for each registration and held the old ones through a pointer, `prev`, which hid them from the leak check). The nodes are live data of the program by design (a format is registered for as long as the program runs), reachable from the variable `formats`, and the tracking allocator of a test does not see them (`mem.Heap()`) |
 | `reader` with `Peek(int) ([]byte, error)` | `Peek(n int) []byte cant` | `cant` in place of the error |
 | `Rectangle.At`, `RGBA64At` | `At(x, y int, a mem.Allocator = ...)` | as every `At` |
 | `YCbCrSubsampleRatio.String()` | the same | returns constants: it does not allocate |
@@ -45,7 +45,7 @@ A color is an interface, and an interface holds a pointer (SPEC §5.1): `At` mak
 | What | Why |
 |---|---|
 | `ErrFormat` | the tag `UnknownFormat` |
-| `atomicFormats`, `asReader` | `current` of the registry above; `Decode` wraps a reader that cannot peek in a `bufio.Reader` of its own |
+| `atomicFormats`, `asReader` | `formats` of the list above; `Decode` wraps a reader that cannot peek in a `bufio.Reader` of its own |
 
 ## Errors and their tags
 
@@ -62,7 +62,7 @@ A color is an interface, and an interface holds a pointer (SPEC §5.1): `At` mak
 - `At(x, y, a)` of every type allocates one block of `a`, a pointer to a color, which the caller gives back with `color.Free(c, a)`; `Uniform.Convert(c, a)` likewise. `Paletted.At` of an empty palette gives nil.
 - `Point.String(a)` and `Rectangle.String(a)` allocate one string of `a`, freed with `strings.Free(s, a)`; the others do not allocate.
 - `Decode(r, a)` allocates what the decoder of the format allocates, with `a`, and a buffer of `a` (4096 bytes) for a reader that cannot peek, which it gives back before it returns. `DecodeConfig(r, a)` the buffer alone.
-- `RegisterFormat` allocates a list from `mem.Heap()` that nobody gives back.
+- `RegisterFormat` allocates one node from `mem.Heap()` for each registration that nobody gives back (the formats stay registered for as long as the program runs).
 - `RGBA64At`, `RGBAAt`, `NRGBAAt`, ..., `YCbCrAt`, `NYCbCrAAt`, `PixOffset`, `YOffset`, `COffset`, `AOffset`, `Set`, `SetRGBA64`, `SetRGBA`, ..., `ColorIndexAt`, `SetColorIndex`, `Opaque`, `Bounds`, `ColorModel`, the arithmetic of `Point` and `Rectangle`, and `Pt` and `Rect` do not allocate (the conversion of a color in `Set` is `color.ToRGBA` and its likes, which take no block).
 
 ## SIMD
