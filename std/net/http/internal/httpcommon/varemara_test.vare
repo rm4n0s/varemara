@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 // parse makes the URL of a test, with memory that the test does not give back.
@@ -258,6 +259,117 @@ func TestMemory(t *testing.T) {
 	}
 	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
 		t.Errorf("EncodeHeaders left %d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
+	}
+}
+
+// A poisoning is an allocator that does what the arena of context.temp does not: it takes a
+// block back for good. A block that is freed is filled with 0xDD and kept (it is never given
+// to anybody again, so a read of it sees the poison and not the next owner's bytes) until
+// release, which gives the blocks back to the allocator below.
+type poisoning struct {
+	tr    *mem.Tracking
+	sizes map[unsafe.Pointer]uintptr
+	dead  [dynamic]unsafe.Pointer
+}
+
+func (p *poisoning) Alloc(size, align uintptr) unsafe.Pointer {
+	q := p.tr.Alloc(size, align)
+	if q != nil {
+		p.sizes[q] = size
+	}
+	return q
+}
+
+func (p *poisoning) Free(q unsafe.Pointer) {
+	size, ok := p.sizes[q]
+	if !ok {
+		return
+	}
+	delete(p.sizes, q)
+	for i := uintptr(0); i < size; i++ {
+		*(*byte)(unsafe.Add(q, i)) = 0xDD
+	}
+	p.dead = append(p.dead, q)
+}
+
+func (p *poisoning) Resize(q unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	n := p.Alloc(newSize, align)
+	if n == nil {
+		return nil
+	}
+	if q != nil {
+		mem.Copy(n, q, min(oldSize, newSize))
+		p.Free(q)
+	}
+	return n
+}
+
+func (p *poisoning) FreeAll() {}
+
+// release gives every block back, the poisoned ones too.
+func (p *poisoning) release() {
+	for q := range p.sizes {
+		p.tr.Free(q)
+	}
+	for _, q := range p.dead {
+		p.tr.Free(q)
+	}
+	free(p.dead)
+	free(p.sizes)
+}
+
+// TestEncodeHeadersPathAfterFree: the :path that EncodeHeaders hands to headerf is read while
+// EncodeHeaders runs, so what the function frees must stay until it returns (a defer ends with
+// its block: one in the block of an "if" runs at the end of that block). The arena that is the
+// default context.temp ignores Free and hides a use after free; a context.temp that takes memory
+// back does not.
+func TestEncodeHeadersPathAfterFree(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	p := &poisoning{tr: tr, sizes: make(map[unsafe.Pointer]uintptr, mem.Heap())}
+	defer p.release()
+	saved, savedAlloc := context.temp, context.allocator
+	context.allocator = saved // the request is the test's, in the arena of the test
+	// A request with a path of its own, and one in the absolute form (an opaque URL), whose :path
+	// is cut from the request URI behind the scheme and the host: a view into the memory that
+	// the function frees at its end.
+	abs := parse("https://h.test/")
+	abs.Opaque = "//h.test/the/cut/path/of/an/absolute/form"
+	for _, c := range []struct {
+		u    *url.URL
+		want string
+	}{
+		{parse("https://example.tld/a/long/path/that/is/a/block/of/its/own?x=1"), ":path=/a/long/path/that/is/a/block/of/its/own?x=1"},
+		{abs, ":path=/the/cut/path/of/an/absolute/form"},
+	} {
+		r := Request{URL: c.u, Method: "GET", Host: "h.test"}
+		var got [dynamic]string
+		context.temp = p
+		_, err := EncodeHeaders(EncodeHeadersParam{Request: r}, func(name, value string) {
+			// The copy is made by the test, in the arena of the test.
+			got = append(got, strings.Concat(saved, name, "=", value))
+		})
+		context.temp = saved
+		if err != nil {
+			context.allocator = savedAlloc
+			t.Fatal(err)
+		}
+		found := false
+		for _, g := range got {
+			if strings.HasPrefix(g, ":path=") {
+				found = true
+				if g != c.want {
+					t.Errorf("%q, want %q", g, c.want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("no :path in %v", got[:])
+		}
+	}
+	context.allocator = savedAlloc
+	if len(p.sizes) != 0 {
+		t.Errorf("EncodeHeaders left %d blocks of context.temp", len(p.sizes))
 	}
 }
 

@@ -232,10 +232,14 @@ func EncodeHeaders(param EncodeHeadersParam, headerf func(name, value string)) (
 	}
 
 	// Validate the path, except for non-extended CONNECT requests which have no path.
-	var path string
+	// path is read until the end of the function (the enumerator holds it), so the memory of
+	// the request URI is given back at the end of the function: a defer in the block of the
+	// "if" would run at its end. path itself may be a view into that memory, cut shorter.
+	var path, requestURI string
+	defer func() { strings.Free(requestURI, context.temp) }()
 	if !isNormalConnect {
-		path = req.URL.RequestURI(context.temp)
-		defer strings.Free(path, context.temp)
+		requestURI = req.URL.RequestURI(context.temp)
+		path = requestURI
 		if !validPseudoPath(path) {
 			orig := path
 			prefix := strings.Concat(context.temp, req.URL.Scheme, "://", host)
