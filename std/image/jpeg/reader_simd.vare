@@ -98,10 +98,11 @@ func blackRowSIMD(dst, black []byte, n int) {
 	for ; i+16 <= n; i += 16 {
 		k := full ^ simd.LoadU8x16(black[i:])
 		kl, kh := k.WidenLo(), k.WidenHi()
-		for j, w := range [4]simd.U32x4{kl.WidenLo(), kl.WidenHi(), kh.WidenLo(), kh.WidenHi()} {
-			p := dst[4*i+16*j:]
-			((simd.LoadU8x16(p).AsU32x4() & keep) | w<<24).AsU8x16().Store(p)
-		}
+		p := dst[4*i:]
+		((simd.LoadU8x16(p).AsU32x4() & keep) | kl.WidenLo()<<24).AsU8x16().Store(p)
+		((simd.LoadU8x16(p[16:]).AsU32x4() & keep) | kl.WidenHi()<<24).AsU8x16().Store(p[16:])
+		((simd.LoadU8x16(p[32:]).AsU32x4() & keep) | kh.WidenLo()<<24).AsU8x16().Store(p[32:])
+		((simd.LoadU8x16(p[48:]).AsU32x4() & keep) | kh.WidenHi()<<24).AsU8x16().Store(p[48:])
 	}
 	blackRowGeneric(dst[4*i:], black[i:], n-i)
 }

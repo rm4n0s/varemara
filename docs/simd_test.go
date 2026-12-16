@@ -1,11 +1,13 @@
 package docs
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -212,6 +214,185 @@ func TestMissingSIMD(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The ledger of the rows that stay below 1.0 (the owner's rule, SPEC §17.4: a
+// version that is not faster is deleted).
+const (
+	ledgerHeading = "## Kept rows below 1.0 (milestone 41)"
+	startsHeading = "### Where a version starts"
+	staysHeading  = "### Rows below 1.0 that stay"
+	// ledgerFloor is the size from which a version has to be as fast as the
+	// ported loop (SPEC §17.4: data of 64 bytes and more; shorter data runs the
+	// ported loop).
+	ledgerFloor = 64
+)
+
+var (
+	// A step of M41 has its tables under a heading of this form.
+	m41Heading = regexp.MustCompile(`^## .*\(step 41\.|^## HTTP/2 \(step 41\.`)
+	// A row of a table of numbers: name, size, and three times ported, SIMD,
+	// ratio, for gcc, clang and the native backend.
+	ratioRow  = regexp.MustCompile("^\\| `([^`]+)` \\| ([^|]*?) \\|((?: *[0-9.]+ *\\|){9})$")
+	backends  = [...]string{"gcc", "clang", "native"}
+	notKept   = regexp.MustCompile(`(?i)not kept|deleted|without a version`)
+	startsRow = regexp.MustCompile("^\\| `([^`]+)` \\| ([^|]+?) \\|")
+	staysRow  = regexp.MustCompile("^\\| `([^`]+)` \\| (gcc|clang|native) \\| ([^|]+?) \\| ([^|]+?) \\|")
+)
+
+// A keptRow is a row of a table of docs/SIMD.md of a version that stays.
+type keptRow struct {
+	line   int
+	name   string
+	size   string
+	ratios [3]float64 // gcc, clang, native
+}
+
+// keptRows returns the rows of the tables of the steps of M41, not those of
+// the versions that were deleted (the subsections "tried and not kept" and the
+// like, which keep their numbers as a record).
+func keptRows(doc string) []keptRow {
+	var rows []keptRow
+	inStep, kept := false, false
+	for i, l := range strings.Split(doc, "\n") {
+		switch {
+		case strings.HasPrefix(l, "## "):
+			inStep, kept = m41Heading.MatchString(l), true
+		case strings.HasPrefix(l, "### "):
+			kept = !notKept.MatchString(l)
+		}
+		if !inStep || !kept {
+			continue
+		}
+		m := ratioRow.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		r := keptRow{line: i + 1, name: m[1], size: strings.TrimSpace(m[2])}
+		cells := strings.Split(strings.Trim(m[3], "| "), "|")
+		for b := range r.ratios {
+			if v, err := strconv.ParseFloat(strings.TrimSpace(cells[3*b+2]), 64); err == nil {
+				r.ratios[b] = v
+			}
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+// slowKeptRows returns one line for each kept row of M41 that has a ratio below
+// 1.0 with a backend at a size where the version runs, unless the ledger of
+// the document says why it stays, and one for each line of the ledger that
+// names no such row.
+func slowKeptRows(doc string) []string {
+	ledger, found := section(doc, ledgerHeading)
+	if !found {
+		return []string{"docs/SIMD.md has no " + ledgerHeading}
+	}
+	starts := map[string]int{} // from this size on; -1: the function has no version
+	if text, ok := section(ledger, startsHeading); ok {
+		for _, l := range strings.Split(text, "\n") {
+			if m := startsRow.FindStringSubmatch(l); m != nil {
+				if m[2] == "none" {
+					starts[m[1]] = -1
+				} else if n, err := strconv.Atoi(m[2]); err == nil {
+					starts[m[1]] = n
+				}
+			}
+		}
+	}
+	type key struct{ name, backend, size string }
+	stays := map[key]bool{}
+	if text, ok := section(ledger, staysHeading); ok {
+		for _, l := range strings.Split(text, "\n") {
+			if m := staysRow.FindStringSubmatch(l); m != nil {
+				for _, size := range strings.Split(m[3], ",") {
+					stays[key{m[1], m[2], strings.TrimSpace(size)}] = true
+				}
+			}
+		}
+	}
+	var out []string
+	used := map[key]bool{}
+	for _, r := range keptRows(doc) {
+		from, ok := starts[r.name]
+		if !ok {
+			from = ledgerFloor
+		}
+		if n, err := strconv.Atoi(r.size); err == nil && (n < from || n < ledgerFloor) || from < 0 {
+			continue
+		}
+		for b, ratio := range r.ratios {
+			if ratio >= 1.0 {
+				continue
+			}
+			k := key{r.name, backends[b], r.size}
+			if stays[k] {
+				used[k] = true
+				continue
+			}
+			out = append(out, fmt.Sprintf("docs/SIMD.md:%d: %s at %s is %.2f times as fast with %s: delete the version or name the row under %q", r.line, r.name, r.size, ratio, backends[b], staysHeading))
+		}
+	}
+	for k := range stays {
+		if !used[k] {
+			out = append(out, fmt.Sprintf("docs/SIMD.md: %q names %s with %s at %s, which is not below 1.0 or is no kept row", staysHeading, k.name, k.backend, k.size))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TestSIMDKeptRowsAreFaster fails for a version of M41 that is slower than the
+// ported loop with a backend at a size where it runs, when the ledger of
+// docs/SIMD.md does not say that it stays (and why).
+func TestSIMDKeptRowsAreFaster(t *testing.T) {
+	doc, err := os.ReadFile("SIMD.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keptRows(string(doc))) == 0 {
+		t.Fatal("no kept row of M41 found in docs/SIMD.md")
+	}
+	for _, m := range slowKeptRows(string(doc)) {
+		t.Error(m)
+	}
+}
+
+func TestSlowKeptRows(t *testing.T) {
+	const head = "## `x` (step 41.9)\n\n| function | size | g | s | r | c | s | r | n | s | r |\n|---|---|---|---|---|---|---|---|---|---|---|\n"
+	row := func(name, size, gcc, clang, native string) string {
+		return "| `" + name + "` | " + size + " | 10 | 5 | " + gcc + " | 10 | 5 | " + clang + " | 10 | 5 | " + native + " |\n"
+	}
+	ledger := func(starts, stays string) string {
+		return "\n" + ledgerHeading + "\n\n" + startsHeading + "\n\n| function | from |\n|---|---|\n" + starts +
+			"\n" + staysHeading + "\n\n| function | backend | sizes | why |\n|---|---|---|---|\n" + stays
+	}
+	tests := []struct {
+		name, doc string
+		want      int
+	}{
+		{"all fast", head + row("x.F", "64", "2.0", "1.0", "1.5") + ledger("", ""), 0},
+		{"short rows run the loop", head + row("x.F", "8", "0.5", "0.5", "0.5") + ledger("", ""), 0},
+		{"a slow row", head + row("x.F", "64", "2.0", "2.0", "0.73") + ledger("", ""), 1},
+		{"a row of a kind", head + row("x.F", "block", "2.0", "0.9", "2.0") + ledger("", ""), 1},
+		{"before where it starts", head + row("x.F", "64", "0.9", "2.0", "2.0") + ledger("| `x.F` | 128 |\n", ""), 0},
+		{"at where it starts", head + row("x.F", "128", "0.9", "2.0", "2.0") + ledger("| `x.F` | 128 |\n", ""), 1},
+		{"no version", head + row("x.F", "1024", "0.9", "0.9", "0.9") + ledger("| `x.F` | none |\n", ""), 0},
+		{"a row that stays", head + row("x.F", "1024", "2.0", "0.65", "2.0") + ledger("", "| `x.F` | clang | 1024 | why |\n"), 0},
+		{"a row that stays on another backend", head + row("x.F", "1024", "2.0", "0.65", "2.0") + ledger("", "| `x.F` | gcc | 1024 | why |\n"), 2},
+		{"a row that is no longer slow", head + row("x.F", "1024", "2.0", "1.65", "2.0") + ledger("", "| `x.F` | clang | 1024 | why |\n"), 1},
+		{"not kept", head + "\n### Step 41.9: tried and not kept\n\n" + row("x.G", "64", "0.5", "0.5", "0.5") + ledger("", ""), 0},
+		{"another step", "## `y` (step 25.1)\n\n" + row("y.F", "64", "0.5", "0.5", "0.5") + ledger("", ""), 0},
+		{"no ledger", head + row("x.F", "64", "2.0", "2.0", "2.0"), 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := slowKeptRows(tt.doc); len(got) != tt.want {
+				t.Errorf("got %d lines, want %d: %q", len(got), tt.want, got)
 			}
 		})
 	}

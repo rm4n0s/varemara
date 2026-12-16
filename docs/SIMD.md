@@ -1877,10 +1877,10 @@ Go has no assembly for this package. The loops over the numbers of a block and o
 - `idct`, `fdct` (`dct_simd.vare`): the two passes of the 8x8 DCTs of Go 1.27 (Loeffler, in fixed point) with vectors of four 32-bit numbers: each pass takes four columns (rows) of a half of the block at once, the butterflies are the same sums and products with the same constants and the same rounding as Go's (`ks*(x0+x1)` with `kcos*(x0+x1) + (ksin-kcos)*x1` and `kcos*(x0+x1) - (kcos+ksin)*x0`, for the rotation of Go's `dctBox`), and the 4x4 transposes between the passes are done in registers (`Permute` and a `Select` by a lane mask). 20000 blocks each, with the extremes and 16-bit values, are bit for bit (`TestIDCTAgainstGeneric`, `TestFDCTAgainstGeneric`). A version with vectors of eight numbers (`I32x8`) was slower than Go's loop with gcc (a 256-bit vector goes through memory, and gcc lowers it badly without AVX) and was rewritten with four. ns for ten blocks.
 - `dequantize`, `storeBlock` (`scan_simd.vare`): the multiplication of the 64 coefficients by the quantization table (kept also in natural order, `quantNat`, which `processDQT` fills beside Go's table in zig-zag order: sixteen products of four) and the level shift with the cut to 0 and 255 of `reconstructBlock` (a row of eight samples as two vectors of four, `Max`, `Min`, `Narrow` twice, one store of 8 bytes).
 - `grayToY`, `rgbaToYCbCr`, `yCbCrToYCbCr`, `scale`, `quantize` (`writer_simd.vare`): the conversions of the encoder for a block that is whole in the image (an edge block repeats the last row and column and takes Go's loop), `rgbaToYCbCr` with `color.RGBToYCbCr`'s sums and products on four pixels at once and the cut of Cb and Cr that its branches make as `Max` and `Min` (every value of every channel was checked, `TestRGBAToYCbCrAllColors`), `yCbCrToYCbCr` for the ratios 444 and 440 (and 422 and 420 from an even column of a rectangle that does not start below 0, where a byte of chroma is made two with `Permute`), `scale` with the sums of two rows and of the two columns of a pair, and `quantize`, the 64 divisions of `writeBlock` by `8*quant` made before the Huffman loop and no more one at a time: the quotient of two numbers below 2^24 with floats of 32 bits (`(|a| + d/2) / d` cut) is exact, because the quotient of floats is the nearest one and a quotient that is not a whole number is farther from the next whole number than the rounding goes (the coefficients here are below 2^17 and the divisors 8 to 2040; every divisor was checked at and next to every place where the rounding changes, `TestScaleAndQuantizeAgainstGeneric`).
-- `rgbRow`, `cmykRow`, `blackRow` (`reader_simd.vare`): the rows of `convertToRGB` (a ratio of 1), of `applyBlack` for four planes of one size and for YCbCrK (the fourth byte of each pixel); 16 pixels at a time, the bytes of four vectors widened to 32 bits and put together with shifts (`pack16`), from 16 pixels.
+- `rgbRow`, `cmykRow`, `blackRow` (`reader_simd.vare`): the rows of `convertToRGB` (a ratio of 1), of `applyBlack` for four planes of one size and for YCbCrK (the fourth byte of each pixel); 16 pixels at a time, the bytes of four vectors widened to 32 bits and put together with shifts (`pack16`), from 16 pixels. `blackRow` reads the 16 bytes of four pixels of `dst`, replaces the fourth byte of each with a quarter of the widened complements (`<<24` of a `U32x4`) and writes them back; the four steps are written one after the other, with no array of vectors and no loop over it (see "Step 41.5: tried and not kept").
 - Not written: the Huffman decoding and the Huffman writing (each code depends on the bits that the one before it took), `toYCbCr` for another type of image (a call through an interface for each pixel), the ratios 411 and 410 in `yCbCrToYCbCr`, and a ratio of 2 or more in `convertToRGB` and of planes that are subsampled in `applyBlack` (Go's loops).
 
-ns for one call (`FDCT` and `IDCT`: ten blocks, Go's benchmarks `BenchmarkFDCT` and `BenchmarkIDCT` against `BenchmarkFDCTGeneric`, `BenchmarkIDCTGeneric`), the least of 3 runs of 300ms, run by `scripts/bench-simd.sh -benchtime 300ms -count 3 std/image/jpeg` on an AMD Ryzen 9 6900HX (the load average was 3.23 at the start and 5.76 at the end, other steps were running; the run took 275 s and its peak was 349 MB). A function of a block has the case `block` (`YCbCrToYCbCr`: the ratio), a row has the number of pixels of 4 bytes: 8 is below where the versions start (16 pixels) and runs Go's loop after a test.
+ns for one call (`FDCT` and `IDCT`: ten blocks, Go's benchmarks `BenchmarkFDCT` and `BenchmarkIDCT` against `BenchmarkFDCTGeneric`, `BenchmarkIDCTGeneric`), the least of 3 runs of 300ms, run by `scripts/bench-simd.sh -benchtime 300ms -count 3 std/image/jpeg` on an AMD Ryzen 9 6900HX (the load average was 3.23 at the start and 5.76 at the end, other steps were running; the run took 275 s and its peak was 349 MB; the rows of `BlackRow` are of a second run of the same command after the review of M41, at a load average of 6.37 at the start and 11.40 at the end: 298 s, peak 356 MB). A function of a block has the case `block` (`YCbCrToYCbCr`: the ratio), a row has the number of pixels of 4 bytes: 8 is below where the versions start (16 pixels) and runs Go's loop after a test.
 
 | function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -1902,21 +1902,22 @@ ns for one call (`FDCT` and `IDCT`: ten blocks, Go's benchmarks `BenchmarkFDCT` 
 | `image/jpeg.CMYKRow` | 64 | 112.5 | 86.58 | 1.30 | 121.6 | 42.37 | 2.87 | 696.1 | 192.9 | 3.61 |
 | `image/jpeg.CMYKRow` | 1024 | 1588 | 845.7 | 1.88 | 1746 | 398.7 | 4.38 | 10963 | 2433 | 4.51 |
 | `image/jpeg.CMYKRow` | 65536 | 101195 | 53425 | 1.89 | 111285 | 24379 | 4.56 | 708020 | 154522 | 4.58 |
-| `image/jpeg.BlackRow` | 8 | 10.43 | 11.07 | 0.94 | 7.695 | 9.171 | 0.84 | 37.39 | 40.67 | 0.92 |
-| `image/jpeg.BlackRow` | 64 | 51.47 | 36.14 | 1.42 | 50.43 | 19.70 | 2.56 | 230.2 | 315.9 | 0.73 |
-| `image/jpeg.BlackRow` | 1024 | 645.0 | 306.4 | 2.11 | 641.1 | 210.6 | 3.04 | 3322 | 4481 | 0.74 |
-| `image/jpeg.BlackRow` | 65536 | 40453 | 18383 | 2.20 | 41448 | 12712 | 3.26 | 212326 | 313385 | 0.68 |
+| `image/jpeg.BlackRow` | 8 | 10.70 | 11.68 | 0.92 | 8.011 | 9.186 | 0.87 | 52.46 | 54.64 | 0.96 |
+| `image/jpeg.BlackRow` | 64 | 54.89 | 29.13 | 1.88 | 44.80 | 18.16 | 2.47 | 313.3 | 216.8 | 1.45 |
+| `image/jpeg.BlackRow` | 1024 | 657.9 | 194.6 | 3.38 | 649.5 | 177.2 | 3.67 | 4687 | 2787 | 1.68 |
+| `image/jpeg.BlackRow` | 65536 | 41687 | 11631 | 3.58 | 40815 | 10439 | 3.91 | 302129 | 171328 | 1.76 |
 
 ### Where a row of step 41.5 is not 1.5 times as fast
 
 - `FDCT` and `IDCT` through gcc and clang: 1.28 and 1.26 (gcc), 1.29 and 1.19 (clang); natively 4.03 and 4.18. The C compilers schedule Go's loops over the eight columns of a pass well, and the vectors cost the products by constants and the transposes in registers; the native backend does not, and has the most (everyday builds). The versions stay: they are faster with every backend. The cause was not looked for further.
-- `RGBRow` through gcc: 1.15 at 64 pixels, 1.52 and 1.51 from 1024; `CMYKRow` 1.30 at 64, 1.88 from 1024; `BlackRow` 1.42 at 64, 2.11 and 2.20 from 1024 (clang 2.6 to 4.6 from 64, native 3.6 to 4.6 for the first two): gcc makes Go's loops over the bytes of the planes into code that is already close to what a version with vectors does.
-- **`BlackRow` natively: 0.73 to 0.74 from 64 pixels** (gcc and clang 1.4 to 3.3). The row writes only the fourth byte of each pixel, and the version with vectors reads the 16 bytes of four pixels, replaces the byte and writes them back; the native backend's code for that is slower than its code for Go's loop (the cause was not looked for). The version stays: the release build (gcc, clang) has it 2 to 3 times faster, and a YCbCrK file is rare; a native build of such a file loses 30% of that loop (QUESTIONS D).
+- `RGBRow` through gcc: 1.15 at 64 pixels, 1.52 and 1.51 from 1024; `CMYKRow` 1.30 at 64, 1.88 from 1024 (clang 2.6 to 4.6 from 64, native 3.6 to 4.6 for the first two): gcc makes Go's loops over the bytes of the planes into code that is already close to what a version with vectors does.
+- `BlackRow` (the review of M41, finding 5): the first version was 0.73, 0.74 and 0.68 times as fast as Go's loop natively at 64, 1024 and 65536 pixels (gcc 1.4 to 2.2, clang 2.6 to 3.3), which the rule of §17.4 does not allow. The cause was the loop `for j, w := range [4]simd.U32x4{...}` that wrote the four quarters: natively it builds the array of four vectors in the frame and reads each one back. The four steps written one after the other are 1.45, 1.68 and 1.76 natively and 1.88 to 3.58 with gcc and 2.47 to 3.91 with clang; the rows above are of the second run (below), the other rows of the table are of the first. Every size from 64 pixels is above 1.0 with all three backends, so the version stays.
 - The rows of 8 pixels are the same loop on both sides (0.84 to 1.0 is the noise, and the cost of a test of the length).
 
 ### Step 41.5: tried and not kept
 
 - `pack16` with `Lookup` (a table of indexes for each channel and quarter, `Lookup` for each, then `|`) in place of the widening: `RGBRow` and `CMYKRow` at 64 pixels 0.115 times as fast with gcc (829 ns against 95.5 for Go's loop), 0.13 with clang, 0.5 natively (1316 against 653), and 0.1 to 0.5 at the larger sizes; deleted, the widening version is in the tree.
+- `blackRow` (finding 5 of the review of M41), natively, one run of 300ms at a load average of 10, ns for one call, Go's loop against the version (times as fast), at 64, 1024 and 65536 pixels: with the array of four vectors and `range` over it (the first version, 0.73 to 0.68 in the table, 0.57, 0.53 and 0.54 in this run: 540 against 310, 8143 against 4304, 505260 against 275309); the four steps unrolled but the bytes spread with `Lookup` (`s0` to `s3`, an index of 0x80 gives 0) in place of the widening: 0.61, 0.62 and 0.60 (516 against 317, 7756 against 4810, 485668 against 290919), because `Lookup` is no instruction of the processor without `ssse3`, and the native backend does it as a loop over the 16 bytes; the unrolled widening version is the one in the tree.
 - `idct` and `fdct` with `I32x8` (the two halves of a pass at once): slower than Go's loop with gcc; deleted, the version of four numbers is in the tree.
 
 ## `net/http/cookiejar` (step 41.7)
@@ -2013,6 +2014,38 @@ The sum of the lengths of the codes of 16 bytes at a time: six tables of 16 leng
 ### Step 41.8: without a version
 
 `AppendHuffmanString` (the codes have 5 to 30 bits, each is put behind the one before: one shift and one or for each byte), `huffmanDecode` (the length of the code that starts at a byte is known when the one before is decoded; the loop is one read of a table for each byte), `readVarInt`, `readString`, `appendVarInt`, `appendHpackString`, `searchTable` and `staticSearch` (a few bytes, a comparison of strings, or a binary search over 61 entries), `consumeToken`, `consumeKey`, `consumeByteSequence`, `consumeDisplayString`, `consumeIntegerOrDecimal` and `countLeftWhitespace` of `httpsfv` (the parameters of the header `Priority` have a few bytes, and no run of `bytescan` has their classes), the loops of `ParseByteSequence` and `ParseDisplayString` (a copy of the bytes that the first scan did not decode), `searchHeaders`, `formatInt`, `commaSeparatedTrailers` and `shouldSendReqContentLength` of `httpcommon`, and in `http2` the frame readers and writers (`readByte`, `readUint32`, `Read`, `Write`, `write`, `writeHeader`, the copies of data are `copy`), `encodeHeaders`, `encodeRequestHeaders`, `encodeTrailers`, `writeChunk`, `writeDataFromHandler`, `startWriteDataPadded`, `writeRequestBody`, `foreachHeaderElement`, `canonicalHeader`, `checkValidHTTP2RequestHeaders`, `describeBadHeaders`, `HasDuplicates` (each a loop over the few headers of a request, with a call of something that has a version, or a copy), `checkFrameOrder`, `isConnectionCloseRequest`, `authorityAddr`, `handleResponse` and `newWriterAndRequestNoBody`.
+
+## Kept rows below 1.0 (milestone 41)
+
+The owner's rule (SPEC §17.4) is that a version that is not faster than the ported loop is deleted. `TestSIMDKeptRowsAreFaster` of `docs/simd_test.go` reads the tables of the steps of M41 above (not the ones of the versions that were deleted) and fails for a row of 64 bytes or more, or of a kind of data, that has a ratio below 1.0 with any of gcc, clang and the native backend, unless this section says why it stays. A line that names a row that is not below 1.0 any more fails too, so that the list cannot grow stale. The older steps (25 and before) are not read: their rows below 1.0 are the ones of `docs/QUESTIONS.md` 223.
+
+Why a row stays and is not made a choice of the backend: a program is lowered once, and the C that is written is the same for gcc and for clang (`-cc` only chooses which of them builds it), so a function cannot take its loop with one and its vectors with the other: `simd.Enabled()` is a constant of `-no-simd` alone, and the lowerer has no option that names the C compiler (`docs/QUESTIONS.md` 466). Each of these versions is faster with the other two backends, by 1.3 to 14 times.
+
+### Where a version starts
+
+A row below this size runs Go's loop on both sides and measures the call and the test of the length. Every other version starts at 64 bytes or below (the rule's limit). `none`: the function has no version, and the benchmark pair is two copies of Go's loop.
+
+| function | starts at |
+|---|---|
+| `image.OpaqueRow4` | 128 |
+| `image.OpaqueRow8` | 128 |
+| `image/draw.GrayRow` | 128 |
+| `image/internal/imageutil.DrawYCbCr444` | 128 |
+| `image/internal/imageutil.DrawYCbCr420` | 128 |
+| `image/png.FilterAverage` | none |
+| `image/png.FilterAverage3` | none |
+
+### Rows below 1.0 that stay
+
+| function | backend | sizes | why |
+|---|---|---|---|
+| `image/draw.FillByteRow` | clang | 64, 1024, 65536 | clang turns Go's fill into a call of `memset` (0.81, 0.61, 0.35); gcc is 1.39 to 5.29 and native 6.1 to 14 |
+| `image/png.FilterUp` | clang | 1024, 65536 | clang vectorizes Go's loop itself (0.65, 0.63); gcc is 5.3 to 6.0, native 5.7 to 6.1 |
+| `image/png.FilterSub` | gcc | 64 | 0.96, the noise of a row of two vectors; 4.96 and 5.94 from 1024 |
+| `image/png.FilterSub` | clang | 64, 1024, 65536 | clang's loop is 7 times faster than gcc's (0.28, 0.71, 0.80); gcc is 4.96 to 5.94 from 1024, native 5.6 to 6.5 |
+| `image/png.FilterSub3` | clang | 64 | 0.97, noise; 1.34 to 1.38 with gcc and native, 4.6 to 6.5 from 1024 |
+| `image/png.FilterSub1` | clang | 64 | 0.44; clang is 2.28 and 2.95 from 1024, gcc 2.09 and native 1.48 at 64 |
+| `image/png.RgbaToRGB` | gcc | 64 | 0.97, noise: two or three turns of the loop and the call; 3.78 and 5.10 from 1024 |
 
 ## Every function of the PORT.md files
 
