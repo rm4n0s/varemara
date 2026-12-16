@@ -356,9 +356,13 @@ func newTemplate(name string, a mem.Allocator, inner bool) *Template {
 
 // Free gives back the memory of the template and of every template that is
 // associated with it, with their text templates and their trees, all at once:
-// no template of the set is used afterwards. It does nothing for a nil
-// template, and for one that [Template.New] replaced, which is memory of the
-// set that replaced it (and is not used after the Free of that set).
+// no template of the set is used afterwards, and Free is called exactly once
+// for each set. The Template that New, Clone and the Parse functions return is
+// itself memory of the arena that Free destroys, so a second call reads memory
+// that is gone (a use after free). It does nothing for a nil template, for a
+// Template variable that has no memory, and for one that [Template.New]
+// replaced, which is memory of the set that replaced it (and is not used after
+// the Free of that set).
 func (t *Template) Free() {
 	if t == nil || t.nameSpace == nil {
 		return
@@ -368,7 +372,6 @@ func (t *Template) Free() {
 		return
 	}
 	t.text.Free()
-	t.nameSpace = nil
 	ns.arena.Destroy()
 }
 

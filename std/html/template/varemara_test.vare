@@ -696,3 +696,44 @@ func TestBuiltinMisuse(t *testing.T) {
 		})
 	}
 }
+
+// Free is called exactly once for a set (M41 review): the Template that New
+// and Clone return is memory of the arena that Free destroys, so a second
+// Free reads memory that is gone. A nil template and a variable that was never
+// used have no memory and may be freed as often as wanted. A set that has been
+// executed, with a template that it replaced, and its clone give back every
+// block with their one Free.
+func TestFreeContract(t *testing.T) {
+	var none *Template
+	none.Free()
+	none.Free()
+	var unused Template
+	unused.Free()
+	unused.Free()
+
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	set := must(New("a", tr.Allocator()), `{{define "b"}}<{{.}}>{{end}}{{template "b" .}}`)
+	replaced := set.New("b") // replaces the "b" that was defined: its memory is the set's
+	_, _ = replaced.Parse(`[{{.}}]`)
+	clone, err := set.Clone(tr.Allocator())
+	if err != nil {
+		t.Fatal(errText(err))
+	}
+	var b strings.Builder
+	defer b.Free()
+	for _, x := range []*Template{set, clone} {
+		b.Reset()
+		if err := x.Execute(&b, "v"); err != nil || b.String() != "[v]" {
+			t.Errorf("output %q, %v", b.String(), err)
+		}
+	}
+	if tr.Live() == 0 {
+		t.Fatal("the set holds nothing")
+	}
+	set.Free()
+	clone.Free() // the clone is a set of its own
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
+	}
+}

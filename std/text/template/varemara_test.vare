@@ -682,3 +682,62 @@ func TestBuiltinMisuse(t *testing.T) {
 		})
 	}
 }
+
+// Free is called exactly once for a set (M41 review): the Template that New
+// and Clone return is memory of the arena that Free destroys, so a second Free
+// reads memory that is gone. What Free may be called as often as wanted on is
+// nothing that has memory: a nil template and a variable that was never used.
+// A set of templates, its clone and a variable of the program that was used
+// give back every block with their one Free.
+func TestFreeContract(t *testing.T) {
+	var none *Template
+	none.Free()
+	none.Free()
+	var unused Template
+	unused.Free()
+	unused.Free()
+
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	set := New("a", tr.Allocator())
+	if _, err := set.Parse(`{{define "b"}}<{{.}}>{{end}}{{template "b" .}}`); err != nil {
+		t.Fatal(execText(err))
+	}
+	clone := set.Clone(tr.Allocator())
+	var b strings.Builder
+	defer b.Free()
+	for _, x := range []*Template{set, clone} {
+		b.Reset()
+		if err := x.Execute(&b, "v"); err != nil || b.String() != "<v>" {
+			t.Errorf("output %q, %v", b.String(), err)
+		}
+	}
+	if tr.Live() == 0 {
+		t.Fatal("the set holds nothing")
+	}
+	set.Free()
+	clone.Free() // the clone is a set of its own
+	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
+	}
+
+	// A variable that was used gets its memory from the allocator of the
+	// context when it is first used, and its one Free gives it back.
+	tr2 := mem.NewTracking(context.allocator)
+	defer tr2.Destroy()
+	saved := context.allocator
+	context.allocator = tr2.Allocator()
+	var used Template
+	_, err := used.New("x").Parse(`{{.}}!`)
+	context.allocator = saved
+	if err != nil {
+		t.Fatal(execText(err))
+	}
+	if tr2.Live() == 0 {
+		t.Fatal("the variable holds nothing")
+	}
+	used.Free()
+	if tr2.Live() != 0 || tr2.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d freed twice", tr2.Live(), tr2.DoubleFrees())
+	}
+}
