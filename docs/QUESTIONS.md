@@ -4898,3 +4898,11 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 - `Start` and `Join` grow `Started` and `Joined` for each thread of the pool on the tree of the caller of `NewPool` and of `Close`, as the step says (SPEC §17.5); a program that counts the leaves of a tree sees `2 * threads` more.
 
 **If you choose otherwise.** A pool that counts the tasks that wait and makes `Go` wait over a limit would need a condition more; a check that `Wait` is not called by a task of the pool would need the identity of the thread.
+
+## 455. Release 0.8: what the notes say, and what the guides gained (2026-12-15, step 41.9)
+
+**The question.** The step asks for the documents of M41 and the version. Three things were not given: (1) `internal/hpack` cannot be compared with `portcheck` (Go has it only as `vendor/golang.org/x/net/http2/hpack`, and `portcheck internal/hpack` finds no directory); (2) `docs/GUIDE.md` had a section for each new package but none for `os.Root`, `RemoveAll` and `Getwd` of step 41.10; (3) "the format of the Free rules" in the notes of 0.8: what is it?
+
+**What I chose.** (1) `portcheck -outcomes internal/hpack` prints nothing, `portcheck` of it is left as step 41.8 left it (its `PORT.md` lists the 35 tests that were ported), and the notes say so. (2) One paragraph in section 13 of the GUIDE, "A directory as a root", without a block of code (so the docs test has nothing new to compile); the other sections are as the steps wrote them. (3) I read it as the ownership rules of the new packages (an allocator last, `Free`, new memory in every result): the notes have one bullet for them and name the `Free` of each kind. The tag sets of `RemoveAll` (QUESTIONS 449) and the signature of `image.RegisterFormat` (QUESTIONS 414) are listed apart as what differs from 0.7.0 and from Go.
+
+**If you choose otherwise.** A GUIDE section for `os.Root` with a program (a root, `Open` through it, a name with `..` that fails with `PathEscapes`) and a rule in `docs/AI_GUIDE.md` would be one more step; a different reading of "the format of the Free rules" only changes a bullet of `docs/RELEASES.md`.

@@ -18,7 +18,7 @@ This guide has every difference from Go that a program meets, in the order of th
 14. [Programs without an operating system](#14-programs-without-an-operating-system)
 15. [The two backends](#15-the-two-backends)
 16. [Vectors](#16-vectors)
-17. [Not yet in 0.7](#17-not-yet-in-07)
+17. [Not yet in 0.8](#17-not-yet-in-08)
 
 ## 1. Source files
 
@@ -1693,6 +1693,8 @@ func main() {
 1 5 8 (0,0)-(8,4)
 ```
 
+**A directory as a root** (`os.Root`) is Go's: `os.OpenRoot(dir)` returns a `Root` whose methods (`Open`, `OpenFile`, `Create`, `Mkdir`, `MkdirAll`, `Remove`, `RemoveAll`, `Rename`, `Stat`, `Lstat`, `Readlink`, `Symlink`, `Link`, `ReadFile`, `WriteFile`, `Chmod`, `Chown`, `Chtimes`, `OpenRoot`, `FS`, ...) work below that directory and nothing else: a name with `..` or a link that leaves it fails with the tag `PathEscapes`, and every step of a name is made with a call that takes the descriptor of a directory (`openat`), as Go's algorithm does (a test cannot prove that no escape exists: the check is the port of Go's code and the tests of each of its branches). A `Root` owns a copy of its name, in memory of an allocator that `OpenRoot` takes (the default is `context.allocator`): `Close` it, and the name is `""` afterwards. A file that a `Root` opens has the name that the program gave, not Go's joined name. `os.RemoveAll` goes down one name at a time with the same calls, so the length of a path does not count, and `os.Getwd` walks up through `..` for a path that the system refuses as too long. A tree is as deep as the limit of open descriptors allows (1024 as a rule), since a descriptor stays open for each level that `RemoveAll` is in. This is Linux; `std/os/PORT.md` has the rest.
+
 **Signals** (`os/signal`, on Linux) are Go's `Notify`, `Stop`, `Reset`, `Ignore` and `Ignored`, with a channel that is a `*sync.Chan[os.Signal]` and the numbers of the signals as constants of `os` (`os.SIGHUP`, `os.SIGUSR1`, `os.Interrupt`, ...). A signal is sent to a channel without waiting, so a channel that is full drops it: give it room (`sync.NewChan[os.Signal](1)` for one signal). `Stop` before `Free`: the library keeps the channel until then. `signal.NotifyCancel(signals...)` takes the place of `NotifyContext`: it returns a `*Stopper` whose token (`stop.Token()`) a signal cancels, which a function puts into `context.cancel` as the token of any `cancel.Source`; `stop.Stop()` ends the watching and frees it. A Varemara program has the system's action for a signal that nobody asked for (`SIGUSR1` ends it, where Go ignores it), and the signal handler of the library does nothing but note the signal for a thread that the first `Notify` starts.
 
 ```vare
@@ -1746,7 +1748,7 @@ got user defined signal 1
 true user defined signal 2
 ```
 
-**The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1. A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
+**The network, cryptography, TLS and HTTP** are there as in Go: `net`, `net/url`, the packages under `crypto`, `crypto/tls` with TLS 1.3 and 1.2, and `net/http` with a client and a server of HTTP/1.1 (and of HTTP/2, below). A server calls its handlers on threads of its own, so what they change has a lock. A response and a server have `Free`. [`examples/http`](../examples/http) is a server with its client, and the tests of both.
 
 ```vare
 func hello(w http.ResponseWriter, r *http.Request) {
@@ -1967,6 +1969,6 @@ func main() {
 - **The library has them already.** `strings`, `bytes`, `strconv`, `unicode/utf8`, the encodings, the hashes, the ciphers and many more of its functions use vectors, with the same results as Go's code; a program changes nothing for that. [SIMD.md](SIMD.md) has the numbers.
 - **Nothing is turned into a vector by itself** by the native backend: write the loop with `simd` where it matters, keep the plain one beside it, and compare the two in a test. [`examples/simd-sum`](../examples/simd-sum), [`simd-find`](../examples/simd-find) and [`simd-gray`](../examples/simd-gray) do that, and [SPEC §5.4](SPEC.md) has all the functions.
 
-## 17. Not yet in 0.7
+## 17. Not yet in 0.8
 
-The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 (`net/http`), logs with structure (`log/slog`), databases (`database/sql`) and reflection (`reflect`, `testing/quick`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.
+The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.
