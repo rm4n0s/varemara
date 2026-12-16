@@ -14,6 +14,7 @@ import (
 	"maps"
 	"mem"
 	"os"
+	"simd"
 	"strings"
 	"text/template"
 	"text/template/parse"
@@ -834,8 +835,19 @@ func specialScriptTagLen(s []byte) int {
 	return 0
 }
 
+// containsSpecialScriptTag reports whether s has a match of specialScriptTagLen.
+// A match starts with '<', so the search for that byte with vectors (SPEC §17.4)
+// skips what cannot be one; Go's loop is containsSpecialScriptTagGeneric in
+// simd_test.vare.
 func containsSpecialScriptTag(s []byte) bool {
-	for i := range s {
+	for i := 0; i < len(s); i++ {
+		if simd.Enabled() {
+			j := bytes.IndexByte(s[i:], '<')
+			if j < 0 {
+				return false
+			}
+			i += j
+		}
 		if specialScriptTagLen(s[i:]) != 0 {
 			return true
 		}
@@ -844,11 +856,21 @@ func containsSpecialScriptTag(s []byte) bool {
 }
 
 // escapeSpecialScriptTags returns a copy of s with the \x3C in the place of
-// the '<' of each match. Allocates from context.allocator.
+// the '<' of each match. Allocates from context.allocator. The search for the
+// '<' of a match is done with vectors (SPEC §17.4); Go's loop is
+// escapeSpecialScriptTagsGeneric in simd_test.vare.
 func escapeSpecialScriptTags(s []byte) []byte {
 	out := make([dynamic]byte, 0, len(s)+8)
 	written := 0
 	for i := 0; i < len(s); i++ {
+		if simd.Enabled() {
+			// A match starts with '<': skip to the next one.
+			j := bytes.IndexByte(s[i:], '<')
+			if j < 0 {
+				break
+			}
+			i += j
+		}
 		if n := specialScriptTagLen(s[i:]); n != 0 {
 			out = append(out, s[written:i]...)
 			out = append(out, bytesOf("\\x3C")...)

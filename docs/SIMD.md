@@ -1652,6 +1652,7 @@ Step 41.2 wrote no version (QUESTIONS 396); the review of M41 wrote them. An esc
 - `replace` (behind `jsStrEscaper`, `jsRegexpEscaper` and `jsTmplLitEscaper`): `JSStrRun`, `JSStrNormRun`, `JSTmplRun` and `JSRegexpRun`; the control characters and 0xe2, the first byte of U+2028 and U+2029, end a run.
 - `cssEscaper`: `CSSRun`.
 - `processURLOnto` (behind `urlEscaper`, `urlNormalizer` and `srcsetFilterAndEscaper`): from 16 bytes it is `processURLOntoRuns`, whose runs are `UnreservedRun` (escaping) and `URLNormRun` (normalizing); a shorter text takes Go's loop. `filterSrcsetElement` finds the end of the URL of an element of a srcset with `HTMLNonSpaceRun` and checks its image metadata with `HTMLSpaceAlnumRun`, for an element of 16 bytes and more.
+- `escapeLineSeparators`, the scan of `jsValEscaper` for U+2028 and U+2029: both begin with the byte 0xe2, which no other byte of a rune of UTF-8 is, so `bytes.IndexByte` (a version of its own) skips what cannot be one. `containsSpecialScriptTag` and `escapeSpecialScriptTags` search for the `<` that a match starts with in the same way.
 
 ns for one call, the least of 3 runs of 300ms, run by `scripts/bench-simd.sh` at a load average of 2.13 2.96 6.30 at the start and 14.16 11.18 8.44 at the end, on an AMD Ryzen 9 6900HX. A case is the number of bytes of a text that has no byte to escape; `everyN-SIZE` is a text of SIZE bytes with a byte to escape in every N bytes (a `<`; `\u2028` for `EscapeLineSeparators`, `<script` for `EscapeSpecialScriptTags`, `<b` for `ContainsSpecialScriptTag`, `, ` for `Srcset`); `wide-SIZE` is a text with a three-byte rune in every 16 bytes. The pairs: `HTMLReplacer` is `htmlReplacer` with the table of text (`HTMLReplacerNospace`: with the one of unquoted values), `Replace` is `replace` with `jsStrReplacementTable` (`ReplaceRegexp`: with `jsRegexpReplacementTable`), `CSSEscaperRuns` is `cssEscaper`, `ProcessURLOnto` is `processURLOnto` that escapes (`ProcessURLOntoNorm`: that normalizes), `Srcset` is `srcsetFilterAndEscaper`.
 
@@ -1738,6 +1739,39 @@ ns for one call, the least of 3 runs of 300ms, run by `scripts/bench-simd.sh` at
 | `html/template.ProcessURLOntoNorm` | every16-64 | 164.4 | 180.2 | 0.91 | 195.5 | 209.0 | 0.94 | 1536 | 1415 | 1.09 |
 | `html/template.ProcessURLOntoNorm` | every16-1024 | 2463 | 2599 | 0.95 | 4771 | 2755 | 1.73 | 25793 | 19569 | 1.32 |
 | `html/template.ProcessURLOntoNorm` | every16-65536 | 152270 | 167735 | 0.91 | 315279 | 173268 | 1.82 | 1507988 | 1305932 | 1.15 |
+| `html/template.EscapeLineSeparators` | 8 | 29.43 | 17.44 | 1.69 | 37.36 | 23.77 | 1.57 | 228.6 | 82.60 | 2.77 |
+| `html/template.EscapeLineSeparators` | 16 | 45.72 | 23.01 | 1.99 | 62.52 | 32.14 | 1.95 | 428.4 | 116.2 | 3.69 |
+| `html/template.EscapeLineSeparators` | 64 | 147.4 | 41.35 | 3.56 | 185.3 | 33.78 | 5.49 | 1633 | 184.1 | 8.87 |
+| `html/template.EscapeLineSeparators` | 1024 | 2038 | 48.45 | 42.06 | 2307 | 55.51 | 41.56 | 24234 | 399.3 | 60.69 |
+| `html/template.EscapeLineSeparators` | 65536 | 129624 | 772.2 | 167.86 | 176005 | 845.1 | 208.27 | 1631742 | 13598 | 120.00 |
+| `html/template.EscapeLineSeparators` | every64-64 | 140.8 | 40.88 | 3.44 | 163.8 | 36.24 | 4.52 | 1592 | 180.1 | 8.84 |
+| `html/template.EscapeLineSeparators` | every64-1024 | 2411 | 1065 | 2.26 | 3464 | 1103 | 3.14 | 25164 | 4075 | 6.18 |
+| `html/template.EscapeLineSeparators` | every64-65536 | 160194 | 66944 | 2.39 | 183607 | 58429 | 3.14 | 1658861 | 314812 | 5.27 |
+| `html/template.EscapeLineSeparators` | every16-64 | 225.9 | 163.8 | 1.38 | 252.4 | 183.5 | 1.38 | 1875 | 683.7 | 2.74 |
+| `html/template.EscapeLineSeparators` | every16-1024 | 3418 | 2873 | 1.19 | 5260 | 3054 | 1.72 | 26243 | 9848 | 2.66 |
+| `html/template.EscapeLineSeparators` | every16-65536 | 221530 | 176547 | 1.25 | 298918 | 194179 | 1.54 | 1773074 | 716822 | 2.47 |
+| `html/template.ContainsSpecialScriptTag` | 8 | 134.1 | 31.35 | 4.28 | 85.74 | 16.02 | 5.35 | 94.03 | 59.75 | 1.57 |
+| `html/template.ContainsSpecialScriptTag` | 16 | 249.8 | 31.19 | 8.01 | 167.2 | 15.41 | 10.85 | 153.8 | 44.91 | 3.42 |
+| `html/template.ContainsSpecialScriptTag` | 64 | 944.2 | 34.43 | 27.42 | 656.8 | 18.68 | 35.16 | 497.9 | 95.11 | 5.23 |
+| `html/template.ContainsSpecialScriptTag` | 1024 | 14836 | 43.56 | 340.59 | 10401 | 27.95 | 372.13 | 7052 | 278.8 | 25.29 |
+| `html/template.ContainsSpecialScriptTag` | 65536 | 947760 | 680.3 | 1393.15 | 665414 | 663.4 | 1003.04 | 445547 | 12110 | 36.79 |
+| `html/template.ContainsSpecialScriptTag` | every64-64 | 946.8 | 34.55 | 27.40 | 655.7 | 18.77 | 34.93 | 483.1 | 99.13 | 4.87 |
+| `html/template.ContainsSpecialScriptTag` | every64-1024 | 15732 | 1238 | 12.71 | 11055 | 826.6 | 13.37 | 9540 | 3796 | 2.51 |
+| `html/template.ContainsSpecialScriptTag` | every64-65536 | 1005942 | 82221 | 12.23 | 713050 | 55460 | 12.86 | 619870 | 244682 | 2.53 |
+| `html/template.ContainsSpecialScriptTag` | every16-64 | 1093 | 265.2 | 4.12 | 770.2 | 158.2 | 4.87 | 957.8 | 608.0 | 1.58 |
+| `html/template.ContainsSpecialScriptTag` | every16-1024 | 17990 | 5042 | 3.57 | 12652 | 3002 | 4.21 | 16854 | 11373 | 1.48 |
+| `html/template.ContainsSpecialScriptTag` | every16-65536 | 1140364 | 323085 | 3.53 | 809747 | 193456 | 4.19 | 1102588 | 735966 | 1.50 |
+| `html/template.EscapeSpecialScriptTags` | 8 | 149.2 | 47.37 | 3.15 | 102.6 | 21.70 | 4.73 | 179.5 | 146.8 | 1.22 |
+| `html/template.EscapeSpecialScriptTags` | 16 | 265.0 | 47.45 | 5.58 | 187.6 | 19.82 | 9.47 | 237.2 | 129.5 | 1.83 |
+| `html/template.EscapeSpecialScriptTags` | 64 | 963.3 | 51.79 | 18.60 | 691.2 | 24.37 | 28.36 | 577.3 | 178.9 | 3.23 |
+| `html/template.EscapeSpecialScriptTags` | 1024 | 14876 | 85.70 | 173.58 | 10760 | 52.37 | 205.46 | 7323 | 414.0 | 17.69 |
+| `html/template.EscapeSpecialScriptTags` | 65536 | 950529 | 2771 | 343.03 | 687639 | 2713 | 253.46 | 458180 | 14317 | 32.00 |
+| `html/template.EscapeSpecialScriptTags` | every64-64 | 963.2 | 51.90 | 18.56 | 693.3 | 24.37 | 28.45 | 582.0 | 178.7 | 3.26 |
+| `html/template.EscapeSpecialScriptTags` | every64-1024 | 14416 | 1226 | 11.76 | 10393 | 801.9 | 12.96 | 9881 | 4508 | 2.19 |
+| `html/template.EscapeSpecialScriptTags` | every64-65536 | 920042 | 81601 | 11.27 | 664316 | 56669 | 11.72 | 673052 | 333878 | 2.02 |
+| `html/template.EscapeSpecialScriptTags` | every16-64 | 855.3 | 279.9 | 3.06 | 612.0 | 169.5 | 3.61 | 1141 | 867.5 | 1.32 |
+| `html/template.EscapeSpecialScriptTags` | every16-1024 | 12167 | 4765 | 2.55 | 8714 | 2964 | 2.94 | 17449 | 13911 | 1.25 |
+| `html/template.EscapeSpecialScriptTags` | every16-65536 | 779506 | 306911 | 2.54 | 555047 | 190759 | 2.91 | 1158726 | 942359 | 1.23 |
 | `html/template.Srcset` | 8 | 109.6 | 96.95 | 1.13 | 134.3 | 123.4 | 1.09 | 809.2 | 804.1 | 1.01 |
 | `html/template.Srcset` | 16 | 134.0 | 118.1 | 1.13 | 135.4 | 116.9 | 1.16 | 933.3 | 782.7 | 1.19 |
 | `html/template.Srcset` | 64 | 275.5 | 203.6 | 1.35 | 426.4 | 178.2 | 2.39 | 2398 | 1072 | 2.24 |
@@ -1812,6 +1846,8 @@ The rows of `ProcessURLOnto`, `ProcessURLOntoNorm`, `Srcset` and `EscapeLineSepa
 - Everything from 64 bytes on with no byte to escape, or one in 64, is 1.35 to over 1000 times as fast with every backend, but for the rows below (the over 1000 are `bytes.IndexByte` against Go's loop over single bytes, with a text of 65536 bytes).
 - **`processURLOnto` with gcc, a byte to escape in every 16** (`ProcessURLOnto`: 0.94, 0.92 and 0.91 at 64, 1024 and 65536 bytes; `ProcessURLOntoNorm`: 0.91, 0.95 and 0.91; with clang `ProcessURLOntoNorm` of 64 bytes 0.94): gcc compiles Go's `switch` into a loop of about 1.8 ns for a byte (113 ns for 64 bytes without a byte to escape), so the 16 bytes between two escapes cost about as much as the call of the search for the end of the run. The ranges of `ProcessURLOnto` and of `ProcessURLOntoNorm` (the first number of each pair is for `ProcessURLOnto`): a byte to escape in every 16 bytes: gcc 0.91 to 0.94 and 0.91 to 0.95, clang 1.69 to 2.06 and 0.94 to 1.82, native 1.49 to 1.91 and 1.09 to 1.32; in every 64: gcc 1.66 to 1.81 and 1.49 to 1.85, clang 3.18 to 4.00 and 3.12 to 4.92, native 3.48 to 5.93 and 2.54 to 2.66; none: gcc 1.93 to 12.75 and 1.61 to 3.16, clang 3.67 to 35.48 and 3.57 to 10.23, native 5.18 to 47.92 and 3.15 to 8.14. The rows named above stay, and are in the section "Kept rows below 1.0". Two other forms were slower (below).
 - `Srcset` of elements of 14 bytes (`every16`): an element shorter than 16 bytes runs Go's loops on both sides, so 0.96 (clang) and 0.92 (native) at 65536 bytes are the noise of the measure and the two comparisons of the length that come before each loop (the same row is 1.03 with gcc and 1.00 to 1.21 at the other sizes). From 64 bytes without a comma: 1.35 to 2.60 with gcc, 2.39 to 4.55 with clang and 2.24 to 6.54 natively; with a comma in every 64: 1.43 to 1.52 with gcc, 1.91 to 2.90 with clang and 2.12 to 2.27 natively.
+- `EscapeLineSeparators` with one 3-byte rune in every 16 bytes is 1.19 to 1.38 with gcc, 1.38 to 1.72 with clang and 2.47 to 2.74 natively. A first form asked `bytes.IndexByte` after each rune and was 0.91 and 0.93 with gcc at 1024 and 65536 bytes; the function now looks for the 0xe2 by hand in the first 16 bytes and asks the search for the rest.
+- `ContainsSpecialScriptTag` and `EscapeSpecialScriptTags`, with a `<` that is no match in every 16 bytes (the test of a match, `specialScriptTagLen`, is the same code in both, and `bytes.IndexByte` finds the next `<`): `ContainsSpecialScriptTag` is 3.53 to 4.12 with gcc, 4.19 to 4.87 with clang and 1.48 to 1.58 natively, `EscapeSpecialScriptTags` 2.54 to 3.06 with gcc, 2.91 to 3.61 with clang and 1.23 to 1.32 natively.
 
 ### Step 41.2: tried and not kept
 
@@ -2589,7 +2625,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `html/template`
 
-- Versions (step 41.2, written in the review of M41; the tables of "`html/template` (step 41.2)"): `htmlReplacer` (behind `htmlEscaper`, `attrEscaper`, `rcdataEscaper` and `htmlNospaceEscaper`; the run of its table is chosen by `htmlRunOf`), `replace` (behind `jsStrEscaper`, `jsRegexpEscaper` and `jsTmplLitEscaper`; `jsRunOf`) and `cssEscaper`; `processURLOnto` (behind `urlEscaper`, `urlNormalizer` and `srcsetFilterAndEscaper`; from 16 bytes it is `processURLOntoRuns`) and `filterSrcsetElement` (the end of the URL and the check of the metadata of an element of a srcset).
+- Versions (step 41.2, written in the review of M41; the tables of "`html/template` (step 41.2)"): `htmlReplacer` (behind `htmlEscaper`, `attrEscaper`, `rcdataEscaper` and `htmlNospaceEscaper`; the run of its table is chosen by `htmlRunOf`), `replace` (behind `jsStrEscaper`, `jsRegexpEscaper` and `jsTmplLitEscaper`; `jsRunOf`) and `cssEscaper`; `processURLOnto` (behind `urlEscaper`, `urlNormalizer` and `srcsetFilterAndEscaper`; from 16 bytes it is `processURLOntoRuns`) and `filterSrcsetElement` (the end of the URL and the check of the metadata of an element of a srcset); `escapeLineSeparators` (the scan of `jsValEscaper` for U+2028 and U+2029), `containsSpecialScriptTag` and `escapeSpecialScriptTags` (a search for the `<` that a match starts with).
 - `decodeCSS` looks for each backslash with `bytes.IndexByte`, which has a version, and the rest of what it does is one escape at a time. `stripTags` walks the transition functions, whose scans are `bytes.IndexAny`, `bytes.Index` and `bytes.IndexByte`. `htmlNameFilter` is applied to the name of an attribute or of an element, a few bytes, and its `strings.ToLower` has a version. `isHTMLSpace` and `isHTMLSpaceOrASCIIAlnum` are single-byte tests; the loops of `filterSrcsetElement` that call them have the versions above (the check of 16 bytes and more). The scans of the transition functions use `bytes.IndexAny` and `bytes.Index`, which have their versions or are Go's.
 
 ### `image`

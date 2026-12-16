@@ -149,6 +149,40 @@ func BenchmarkProcessURLOntoNormGeneric(b *testing.B) {
 	benchEscape(b, "<", false, func(s string) int { var b strings.Builder; processURLOntoGeneric(s, true, &b); return b.Len() })
 }
 
+func BenchmarkEscapeLineSeparators(b *testing.B) {
+	benchEscape(b, " ", false, func(s string) int { var buf strings.Builder; n := escapeLineSeparators(&buf, bytesOf(s)); return n + buf.Len() })
+}
+
+func BenchmarkEscapeLineSeparatorsGeneric(b *testing.B) {
+	benchEscape(b, " ", false, func(s string) int { var buf strings.Builder; n := escapeLineSeparatorsGeneric(&buf, bytesOf(s)); return n + buf.Len() })
+}
+
+func BenchmarkContainsSpecialScriptTag(b *testing.B) {
+	benchEscape(b, "<b", false, func(s string) int {
+		if containsSpecialScriptTag(bytesOf(s)) {
+			return 1
+		}
+		return 0
+	})
+}
+
+func BenchmarkContainsSpecialScriptTagGeneric(b *testing.B) {
+	benchEscape(b, "<b", false, func(s string) int {
+		if containsSpecialScriptTagGeneric(bytesOf(s)) {
+			return 1
+		}
+		return 0
+	})
+}
+
+func BenchmarkEscapeSpecialScriptTags(b *testing.B) {
+	benchEscape(b, "<script", false, func(s string) int { return len(escapeSpecialScriptTags(bytesOf(s))) })
+}
+
+func BenchmarkEscapeSpecialScriptTagsGeneric(b *testing.B) {
+	benchEscape(b, "<script", false, func(s string) int { return len(escapeSpecialScriptTagsGeneric(bytesOf(s))) })
+}
+
 func BenchmarkSrcset(b *testing.B) {
 	benchEscape(b, ", ", false, func(s string) int { return len(srcsetFilterAndEscaper(s)) })
 }
