@@ -4967,3 +4967,13 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 **What I chose.** Nothing is changed for it: there is no failing test to show that it is the cause, and a change of a helper of the tests on a guess would hide the real one if it is another. The item stays open. If it happens again, the first thing to look at is the stack of the test that hangs (`gdb -p`, or `kill -ABRT` for the traces of the sanitizer-less build) and whether it is in `testConn.Read`.
 
 **If you choose otherwise.** `testConn.Read` could wait on the deadline and on a close instead of sleeping with the lock held (the way Go's `slowTestConn` does); it is a small change of a test helper and needs no decision of the spec.
+
+## 462. `timeLimit` gives the packages that were slow under load the limit of the large ones (2026-12-16, M41 review, finding 12)
+
+**The question.** QUESTIONS 461 recommended `std/net/http/internal/http2` for the list of the large packages of `timeLimit` after its variant `gcc-sanitize` was killed by the 300 s of the harness (exit 124, empty output) while the load average was 14 to 16; alone the variant takes 156 s with the build. Which other package is as near to the limit?
+
+**What I saw.** The slowest variant of each package in the logs of the runs of the suite kept in the scratchpads (the runs under load): `std/net/http/internal/http2` 300.12 s (killed; 280 s and 276 s in two other runs), `std/net/http/cookiejar` 224 s, `std/encoding/xml` 213 s (`clang-threads`), `std/net/http/internal/httpcommon` 197 s, `std/net/http/httptrace` 125 s, `std/image/png` 115 s, `std/image/jpeg` 110 s, everything else below 75 s. The packages that were already on the list ran 227 s (`httptest`), 200 s (`httputil`) and 470 s (`net/http`) in their slowest variant.
+
+**What I chose.** The rule is: a package whose slowest variant took more than half of the 300 s under load gets 600 s, because a limit that a loaded machine reaches turns a slow build into a failure that looks like a hang (the exit code 124 and no output). So `http2`, `cookiejar`, `httpcommon` and `encoding/xml` are added to the list; `httptrace` (125 s, 2.4 times under the limit) and `image/png` stay at 300 s. `TestTimeLimit` has a row for each, and the four new rows failed before the change (`timeLimit(...) = 300, want 600`). A test that really hangs now takes 10 minutes to be stopped in these four packages, instead of 5.
+
+**If you choose otherwise.** A limit per variant (the sanitizers and `-release` are the slow ones) instead of per package, or one limit of 600 s for every package, which makes every hang cost 10 minutes.

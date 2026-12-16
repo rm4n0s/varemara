@@ -56,10 +56,18 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 // and five minutes are there against a test that hangs. The packages with
 // net/http below them have ten: with the TLS below it their tests are half a
 // million lines of C, which takes a compiler about five minutes with -release or
-// a sanitizer.
+// a sanitizer. So have the packages whose slowest variant took more than half
+// of the five minutes in the runs of the suite under load (load average 14 to
+// 16, M41 review): internal/http2 (300 s, killed, with gcc and the sanitizers;
+// 156 s alone), net/http/cookiejar (224 s), net/http/internal/httpcommon
+// (197 s) and encoding/xml (213 s, clang with the thread sanitizer).
 func timeLimit(dir string) string {
 	dir = filepath.ToSlash(filepath.Clean(dir))
-	for _, large := range []string{"std/net/http", "std/net/http/httptest", "std/net/http/httputil", "examples/http"} {
+	for _, large := range []string{
+		"std/net/http", "std/net/http/httptest", "std/net/http/httputil", "examples/http",
+		"std/net/http/internal/http2", "std/net/http/internal/httpcommon", "std/net/http/cookiejar",
+		"std/encoding/xml",
+	} {
 		if strings.HasSuffix(dir, "/"+large) {
 			return "600"
 		}
