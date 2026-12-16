@@ -1370,7 +1370,7 @@ func count(n int) int cant {
 
 ### T5. Join a pool with `Close` before the tree and the allocator of its tasks go.
 
-A task that is given to a `thread.Pool` has the allocator, the tree (`context.fate`) and the cancel token of the function that gave it, and it may run after that function has gone on: a task waits in a list until a thread is free. `Close` waits for all of them, ends the threads and frees the pool: call it, and look at the error that it gives back, before you free what the tasks use. Take a pool for many short tasks and `thread.Start` for one long one; give the tasks pointers to what they change, as for T1; never call `Wait` in a task of the same pool, and never use a pool after `Close`.
+A task that is given to a `thread.Pool` has the allocator, the tree (`context.fate`) and the cancel token of the function that gave it, and it may run after that function has gone on: a task waits in a list until a thread is free. `Close` waits for all of them, ends the threads and frees the pool: call it, and look at the error that it gives back, before you free what the tasks use. Take a pool for many short tasks and `thread.Start` for one long one; give the tasks pointers to what they change, as for T1; never call `Wait` in a task of the same pool, and never use a pool after `Close`. Only the function given to `Go` is cloned, at the call of `Go`: a literal that the task makes later and that uses only variables of the function around the task still sees the originals, which the thread of the pool reads while that function goes on, so a task that gives a task copies what the literal needs into a variable of its own.
 
 ```vare
 func work() cant grows Worked {
@@ -1399,6 +1399,28 @@ func spread() cant {
 		pool.Go(work)
 	}
 	fail pool.Close()
+}
+```
+
+```vare
+// RIGHT: k is a variable of the task, so the literal that uses it sees the copy that the task has.
+func nestedRight(pool *thread.Pool, total *atomic.Int64) {
+	for n := 1; n <= 100; n++ {
+		pool.Go(func() cant {
+			k := n
+			pool.Go(func() cant { total.Add(int64(k)) })
+		})
+	}
+}
+
+// WRONG: the inner literal uses only n, pool and total of the function around: it sees the
+// originals, and the thread of the pool reads n while the loop changes it (a data race).
+func nestedWrong(pool *thread.Pool, total *atomic.Int64) {
+	for n := 1; n <= 100; n++ {
+		pool.Go(func() cant {
+			pool.Go(func() cant { total.Add(int64(n)) })
+		})
+	}
 }
 ```
 

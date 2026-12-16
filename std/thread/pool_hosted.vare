@@ -120,11 +120,20 @@ func (p *Pool) thread(i int) *Thread {
 // Go; f is cloned, so it works on its own copies of the variables that it
 // uses as they are when Go is called (SPEC §5.2, §12.1).
 //
+// Only the function value that is given to Go is cloned, at the call of Go. A
+// function literal that f makes later (to give to Go, say) and that uses only
+// variables of the function around f, none of f's own, still sees the originals
+// of those variables, which the thread of the pool reads while the function
+// that called Go goes on: they must not change, and not end, before every task
+// has returned. RIGHT: f copies what the literal needs into a variable of its
+// own (k := n; pool.Go(func() cant { use(k) })). WRONG: the literal uses n, a
+// variable of the function that called Go, which that function changes.
+//
 // Allocates: three small blocks of the allocator of the pool, which the
 // thread gives back when f has returned, so nothing of a task is left when
 // Wait returns. No memory is a panic, as for sync.WaitGroup.Go; so are a
 // nil f and a pool that was closed. The function f may call Go on its
-// own pool.
+// own pool, with the care that is written above.
 func (p *Pool) Go(f func() cant) {
 	if f == nil {
 		panic("thread: Go of a nil function")

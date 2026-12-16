@@ -897,6 +897,30 @@ func main() {
 
 **A pool of threads** (`thread.Pool`) is for many short tasks, where `thread.Start` is for one long one: a fixed number of threads run the functions that they are given, in the order in which they were given. `Go` does not wait; `Wait` waits until every function has returned and gives back the error of the first one that failed (the pool then holds none and goes on); `Close` waits as `Wait` does, ends the threads and frees the pool. A task has the route, the allocator, the tree and the cancel token of the function that gave it, a clone of the variables that it uses (give it pointers to what it changes, as for `Start`), and a `context.temp` that the pool empties behind it. A task that panics ends the program, and a task that waits for another task of its own pool takes a thread that the other may need.
 
+Only the function that is given to `Go` is cloned, at the call of `Go`. A function literal that the task makes later and that uses only variables of the function around the task, none of the task's own, still sees the originals (§5.2 of the spec): the thread of the pool reads them while that function goes on. A task that gives a task copies what the literal needs into a variable of its own.
+
+```vare
+// RIGHT: k is a variable of the task, so the literal that uses it sees the copy that the task has.
+func nested(pool *thread.Pool, total *atomic.Int64) {
+	for n := 1; n <= 100; n++ {
+		pool.Go(func() cant {
+			k := n
+			pool.Go(func() cant { total.Add(int64(k)) })
+		})
+	}
+}
+
+// WRONG: the inner literal uses only n, pool and total of nestedWrong: it sees the originals, and
+// the thread of the pool reads n while the loop changes it.
+func nestedWrong(pool *thread.Pool, total *atomic.Int64) {
+	for n := 1; n <= 100; n++ {
+		pool.Go(func() cant {
+			pool.Go(func() cant { total.Add(int64(n)) })
+		})
+	}
+}
+```
+
 ```vare
 func main() {
 	pool, err := thread.NewPool(4)

@@ -413,6 +413,33 @@ func TestPoolReentrance(t *testing.T) {
 	closePool(t, p)
 }
 
+// A task that gives a task: the literal that the task makes uses a variable of the task
+// itself (k), so it sees the copies that the clone of the task has, and nothing of the loop
+// of the test is read by the threads of the pool while the loop changes it. This is the RIGHT
+// way of the documents (SPEC §12.1, GUIDE, AI_GUIDE T5), and the thread sanitizer runs it
+// (std/thread is a thread package). The WRONG way, which uses n in the inner literal, makes
+// the inner literal see the original n of the test, which the loop changes while a thread of
+// the pool clones the literal: the thread sanitizer reports a data race in runtime.tryCloneEnv
+// (called from Pool.Go) against the write of n. That is no test of the suite, which would
+// race on purpose; docs/QUESTIONS.md 459 has the program and its report.
+func TestPoolNestedGoCopies(t *testing.T) {
+	total := &atomic.Int64{}
+	p := newPool(t, 4)
+	for n := 1; n <= 100; n++ {
+		p.Go(func() cant {
+			k := n
+			p.Go(func() cant { total.Add(int64(k)) })
+		})
+	}
+	if err := p.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if got := total.Load(); got != 5050 {
+		t.Errorf("the nested tasks added %d, want 5050", got)
+	}
+	closePool(t, p)
+}
+
 // chain gives a task that gives the next, 50 times over: Close, called
 // at once, waits for the whole chain, and so does Wait.
 func chain(p *thread.Pool, count *atomic.Int64, left int) {
