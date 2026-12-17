@@ -118,7 +118,7 @@ func TestFmtOutOfMemory(t *testing.T) {
 // for each request. Part B adds the check of two packages of declarations,
 // TestCheckOutOfMemory (CHECK_OOM, 1,328 requests, every one natively), and step 42.6 part A
 // four programs of expressions to it (6,631 requests); step 42.7 part C adds TestLoadOutOfMemory of
-// std/vare/load (LOAD_OOM).
+// std/vare/load (LOAD_OOM); step 42.8 TestRoutesOutOfMemory of std/vare/routes (ROUTES_OOM).
 func TestTypesOutOfMemory(t *testing.T) {
 	t.Run("types", func(t *testing.T) {
 		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "TYPES_OOM", "TestOutOfMemory", 50)
@@ -128,6 +128,11 @@ func TestTypesOutOfMemory(t *testing.T) {
 	})
 	t.Run("check", func(t *testing.T) {
 		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "CHECK_OOM", "TestCheckOutOfMemory", 5000)
+	})
+	// Step 42.8: the call graph, the check of route literals, the trees and the routes of a
+	// program of its own (testdata/pass).
+	t.Run("routes", func(t *testing.T) {
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "routes"), "ROUTES_OOM", "TestRoutesOutOfMemory", 1000)
 	})
 	// Step 42.7 part C: loading three programs (two modules with several packages, and a program
 	// of the repository that imports a package of the library).

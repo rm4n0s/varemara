@@ -1,0 +1,90 @@
+package main
+
+import (
+	"io"
+	"strings"
+	"vare/load"
+	"vare/routes"
+)
+
+// defaultRoutesLimit is the most routes that "varemara cant -routes" prints when -limit does not
+// say, and what "dump cant" prints.
+const defaultRoutesLimit = 10000
+
+// cantOf is "dump cant [-tree] <dir> <Func>" (step 42.8): the program in dir is loaded and
+// checked as "dump check -load" does it, and the standard output has what "varemara cant -routes
+// <dir> <Func>" writes: every route from the function to a tag, one a line (with -tree, the tree
+// that "varemara cant <dir> <Func>" draws). A program with a mistake gets its diagnostics, as for
+// "dump types", and the exit code 1; a function that the program has not, or that several packages
+// have, a route list that is too long and a search that takes too many steps are the exit code 2.
+func cantOf(dir, name string, tree bool, stdout, stderr io.Writer) int {
+	pkgs, set, diags, code := loadProgram(dir, stderr)
+	if code != exitOK {
+		return code
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			return stop(stderr, "the diagnostics cannot be written")
+		}
+		return exitDiagnostics
+	}
+	g := load.CallGraph(pkgs)
+	node, message := findCant(g, pkgs, name)
+	if node == nil {
+		return stop(stderr, message)
+	}
+	out := ""
+	if tree {
+		out = g.Tree(node)
+	} else {
+		list, end := g.Routes(node, defaultRoutesLimit)
+		switch end {
+		case routes.TooMany:
+			return stop(stderr, "the function has more routes to a tag than the limit")
+		case routes.TooLong:
+			return stop(stderr, "the search for the routes of the function took more steps than the limit allows")
+		}
+		out = strings.Join(list, "\n", context.temp)
+	}
+	if out != "" {
+		out = strings.Concat(context.temp, out, "\n")
+	}
+	if _, err := io.WriteString(stdout, out); err != nil {
+		return stop(stderr, "the text cannot be written")
+	}
+	return exitOK
+}
+
+// findCant returns the function that name stands for, or a message: the program has none, or
+// several packages have one.
+func findCant(g *routes.Graph, pkgs []*load.Package, name string) (*routes.Node, string) {
+	found := ownFirst(g.Find(name), pkgs)
+	switch len(found) {
+	case 0:
+		return nil, "the program has no function with that name (a function is named as a route names it: Func, Type.Method)"
+	case 1:
+		return found[0], ""
+	}
+	return nil, "several packages have a function with that name: name it with its package"
+}
+
+// ownFirst returns, of several functions with one name, the one of the package that was asked
+// for, the last of pkgs, before those of the packages that it imports: its Copy, and not the one
+// of a package of the library. Otherwise it returns found as it is.
+func ownFirst(found []*routes.Node, pkgs []*load.Package) []*routes.Node {
+	if len(found) < 2 || len(pkgs) == 0 {
+		return found
+	}
+	root := pkgs[len(pkgs)-1].Path
+	var own [dynamic]*routes.Node
+	for _, n := range found {
+		if n.Pkg == root {
+			own = append(own, n)
+		}
+	}
+	if len(own) == 1 {
+		return own[:]
+	}
+	return found
+}

@@ -1,0 +1,133 @@
+package routes_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"vare/load"
+	"vare/routes"
+	"vare/scanner"
+)
+
+// TestFunctions checks the commands cant and grows over the functions that testdata/functions.txt
+// lists, one in each line: the directory of a program of the repository, the name of a function
+// of its package main, the number of lines and the SHA-256 of what the four commands "cant
+// -routes", "cant", "grows -routes" and "grows" write for it (the compiler's, written by
+// TestRoutesGolden of internal/frontcompat, step 42.8). The text is made here from the call graph
+// that Load gives: each output is followed by a line "---", and a command that fails by the line
+// "error" in its place. A mutant of the graph that no program of the tests above tells apart
+// from the original is found here by one of the 113 functions of the 38 programs.
+func TestFunctions(t *testing.T) {
+	list, err := os.ReadFile("testdata/functions.txt", context.temp)
+	if err != nil {
+		t.Fatalf("ReadFile: %s", err.Message)
+	}
+	lines := strings.Split(strings.FromBytes(list, context.temp), "\n", context.temp)
+	count := 0
+	for i := 0; i < len(lines); {
+		fields := strings.Fields(lines[i], context.temp)
+		if len(fields) == 0 {
+			i++
+			continue
+		}
+		// The lines of one program stand together.
+		j := i
+		for j < len(lines) && strings.HasPrefix(lines[j], strings.Concat(context.temp, fields[0], " ")) {
+			j++
+		}
+		checkProgram(t, fields[0], lines[i:j])
+		count += j - i
+		i = j
+	}
+	if count < 60 {
+		t.Errorf("testdata/functions.txt lists %d functions, want 60 or more", count)
+	}
+}
+
+// checkProgram loads the program in dir and checks the functions that the lines name, in an arena
+// of its own that it destroys.
+func checkProgram(t *testing.T, dir string, lines []string) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := load.Config{Std: "../.."}
+	pkgs, err := conf.Load(dir, set, diags)
+	if err != nil {
+		t.Fatalf("Load %s: %s", dir, err.Message)
+	}
+	var g *routes.Graph
+	if diags.Len() == 0 {
+		g = load.CallGraph(pkgs)
+	}
+	for _, line := range lines {
+		fields := strings.Fields(line, context.temp)
+		if len(fields) != 4 {
+			t.Fatalf("testdata/functions.txt: %q is not <dir> <Func> <lines> <sha256>", line)
+		}
+		text := functionText(g, pkgs, fields[1])
+		sum := sha256.Sum256(strings.Bytes(text, context.temp))
+		got := hex.EncodeToString(sum[:], context.temp)
+		if n := strconv.Itoa(strings.Count(text, "\n")); got != fields[3] || n != fields[2] {
+			t.Errorf("%s %s: %s lines, SHA-256 %s; the golden file has %s lines, %s", dir, fields[1], n, got, fields[2], fields[3])
+		}
+	}
+}
+
+// functionText is what the four commands write for the function name of the program with the
+// graph g (nil for a program with a mistake).
+func functionText(g *routes.Graph, pkgs []*load.Package, name string) string {
+	var node *routes.Node
+	if g != nil {
+		found := g.Find(name)
+		if len(found) > 1 && len(pkgs) > 0 {
+			var own [dynamic]*routes.Node
+			for _, n := range found {
+				if n.Pkg == pkgs[len(pkgs)-1].Path {
+					own = append(own, n)
+				}
+			}
+			if len(own) == 1 {
+				found = own[:]
+			}
+		}
+		if len(found) == 1 {
+			node = found[0]
+		}
+	}
+	var b strings.Builder
+	defer b.Free()
+	for i := 0; i < 4; i++ {
+		text, ok := "", node != nil
+		if ok {
+			switch i {
+			case 0, 2:
+				var list []string
+				var end routes.End
+				if i == 0 {
+					list, end = g.Routes(node, 10000)
+				} else {
+					list, end = g.GrowsRoutes(node, 10000)
+				}
+				text, ok = strings.Join(list, "\n", context.temp), end == routes.Complete
+			case 1:
+				text = g.Tree(node)
+			default:
+				text = g.GrowsTree(node)
+			}
+		}
+		if !ok {
+			b.WriteString("error\n---\n")
+			continue
+		}
+		if text != "" {
+			text = strings.Concat(context.temp, text, "\n")
+		}
+		b.WriteString(strings.Concat(context.temp, text, "---\n"))
+	}
+	return strings.Clone(b.String(), context.temp)
+}

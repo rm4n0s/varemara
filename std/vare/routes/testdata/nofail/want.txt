@@ -1,0 +1,8 @@
+testdata/nofail/main.vare:16: Buffer.Write has cant and cannot fail
+testdata/nofail/main.vare:26: Buffer.Reset has cant and cannot fail
+testdata/nofail/main.vare:70: quiet has cant and cannot fail
+testdata/nofail/main.vare:75: literal has cant and cannot fail
+testdata/nofail/main.vare:80: size2 has cant and cannot fail
+testdata/nofail/main.vare:99: Stack.Push has cant and cannot fail
+testdata/nofail/main.vare:104: Stack.Count has cant and cannot fail
+testdata/nofail/main.vare:114: unused has cant and cannot fail

@@ -1,0 +1,268 @@
+// A call graph that is dense, for "varemara cant": 16 layers of two functions
+// that can fail, and each function passes on the errors of both functions of
+// the next layer. The number of ways from Run to the last layer is 2 to the
+// power of 16, so a drawing of what can't be done that draws every way is
+// 262141 lines long, and the list of the routes has 131070 of them (see
+// ../dense, which is the same for outcomes).
+package main
+
+func main() {
+	_ = Run(1)
+}
+
+func Run(n int) cant {
+	try f0a(n)
+	try f0b(n)
+}
+
+func f0a(n int) cant T0a {
+	if n == 0 {
+		fail T0a("stop", layer: 0)
+	}
+	try f1a(n)
+	try f1b(n)
+}
+
+func f0b(n int) cant T0b {
+	if n == 0 {
+		fail T0b("stop", layer: 0)
+	}
+	try f1a(n)
+	try f1b(n)
+}
+
+func f1a(n int) cant T1a {
+	if n == 0 {
+		fail T1a("stop", layer: 1)
+	}
+	try f2a(n)
+	try f2b(n)
+}
+
+func f1b(n int) cant T1b {
+	if n == 0 {
+		fail T1b("stop", layer: 1)
+	}
+	try f2a(n)
+	try f2b(n)
+}
+
+func f2a(n int) cant T2a {
+	if n == 0 {
+		fail T2a("stop", layer: 2)
+	}
+	try f3a(n)
+	try f3b(n)
+}
+
+func f2b(n int) cant T2b {
+	if n == 0 {
+		fail T2b("stop", layer: 2)
+	}
+	try f3a(n)
+	try f3b(n)
+}
+
+func f3a(n int) cant T3a {
+	if n == 0 {
+		fail T3a("stop", layer: 3)
+	}
+	try f4a(n)
+	try f4b(n)
+}
+
+func f3b(n int) cant T3b {
+	if n == 0 {
+		fail T3b("stop", layer: 3)
+	}
+	try f4a(n)
+	try f4b(n)
+}
+
+func f4a(n int) cant T4a {
+	if n == 0 {
+		fail T4a("stop", layer: 4)
+	}
+	try f5a(n)
+	try f5b(n)
+}
+
+func f4b(n int) cant T4b {
+	if n == 0 {
+		fail T4b("stop", layer: 4)
+	}
+	try f5a(n)
+	try f5b(n)
+}
+
+func f5a(n int) cant T5a {
+	if n == 0 {
+		fail T5a("stop", layer: 5)
+	}
+	try f6a(n)
+	try f6b(n)
+}
+
+func f5b(n int) cant T5b {
+	if n == 0 {
+		fail T5b("stop", layer: 5)
+	}
+	try f6a(n)
+	try f6b(n)
+}
+
+func f6a(n int) cant T6a {
+	if n == 0 {
+		fail T6a("stop", layer: 6)
+	}
+	try f7a(n)
+	try f7b(n)
+}
+
+func f6b(n int) cant T6b {
+	if n == 0 {
+		fail T6b("stop", layer: 6)
+	}
+	try f7a(n)
+	try f7b(n)
+}
+
+func f7a(n int) cant T7a {
+	if n == 0 {
+		fail T7a("stop", layer: 7)
+	}
+	try f8a(n)
+	try f8b(n)
+}
+
+func f7b(n int) cant T7b {
+	if n == 0 {
+		fail T7b("stop", layer: 7)
+	}
+	try f8a(n)
+	try f8b(n)
+}
+
+func f8a(n int) cant T8a {
+	if n == 0 {
+		fail T8a("stop", layer: 8)
+	}
+	try f9a(n)
+	try f9b(n)
+}
+
+func f8b(n int) cant T8b {
+	if n == 0 {
+		fail T8b("stop", layer: 8)
+	}
+	try f9a(n)
+	try f9b(n)
+}
+
+func f9a(n int) cant T9a {
+	if n == 0 {
+		fail T9a("stop", layer: 9)
+	}
+	try f10a(n)
+	try f10b(n)
+}
+
+func f9b(n int) cant T9b {
+	if n == 0 {
+		fail T9b("stop", layer: 9)
+	}
+	try f10a(n)
+	try f10b(n)
+}
+
+func f10a(n int) cant T10a {
+	if n == 0 {
+		fail T10a("stop", layer: 10)
+	}
+	try f11a(n)
+	try f11b(n)
+}
+
+func f10b(n int) cant T10b {
+	if n == 0 {
+		fail T10b("stop", layer: 10)
+	}
+	try f11a(n)
+	try f11b(n)
+}
+
+func f11a(n int) cant T11a {
+	if n == 0 {
+		fail T11a("stop", layer: 11)
+	}
+	try f12a(n)
+	try f12b(n)
+}
+
+func f11b(n int) cant T11b {
+	if n == 0 {
+		fail T11b("stop", layer: 11)
+	}
+	try f12a(n)
+	try f12b(n)
+}
+
+func f12a(n int) cant T12a {
+	if n == 0 {
+		fail T12a("stop", layer: 12)
+	}
+	try f13a(n)
+	try f13b(n)
+}
+
+func f12b(n int) cant T12b {
+	if n == 0 {
+		fail T12b("stop", layer: 12)
+	}
+	try f13a(n)
+	try f13b(n)
+}
+
+func f13a(n int) cant T13a {
+	if n == 0 {
+		fail T13a("stop", layer: 13)
+	}
+	try f14a(n)
+	try f14b(n)
+}
+
+func f13b(n int) cant T13b {
+	if n == 0 {
+		fail T13b("stop", layer: 13)
+	}
+	try f14a(n)
+	try f14b(n)
+}
+
+func f14a(n int) cant T14a {
+	if n == 0 {
+		fail T14a("stop", layer: 14)
+	}
+	try f15a(n)
+	try f15b(n)
+}
+
+func f14b(n int) cant T14b {
+	if n == 0 {
+		fail T14b("stop", layer: 14)
+	}
+	try f15a(n)
+	try f15b(n)
+}
+
+func f15a(n int) cant T15a {
+	if n == 0 {
+		fail T15a("stop", layer: 15)
+	}
+}
+
+func f15b(n int) cant T15b {
+	if n == 0 {
+		fail T15b("stop", layer: 15)
+	}
+}

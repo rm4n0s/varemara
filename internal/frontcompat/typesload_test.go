@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,18 +29,6 @@ func loadEnv(t *testing.T, compiler string) []string {
 	return append(testutil.CompilerEnv(compiler), "VAREMARA_STD="+std)
 }
 
-// routePrograms are the programs of testdata/errors whose diagnostics come from the check of
-// routes (SPEC §8), which vare/types does not have until step 42.9: "dump check -load" has
-// none of them, and the compiler has.
-var routePrograms = []string{
-	"errors/10.2-route-names.vare",
-	"errors/10.2-routes.vare",
-	"errors/10.3-routes.vare",
-	"errors/37.2-init-route.vare",
-	"errors/7.7-routes.vare",
-	"errors/9.1-routes.vare",
-}
-
 // loadPrograms lists the programs of testdata/errors and testdata/check that TestTypesLoad
 // loads: the files of testdata/errors and testdata/check that stand alone, and each directory
 // (a program of several files or of several packages), some of testdata/run and the examples, as the paths that the commands get from the root of the repository.
@@ -56,17 +43,15 @@ func loadPrograms(t *testing.T) []string {
 		for _, e := range entries {
 			name := dir + "/" + e.Name()
 			if e.IsDir() || strings.HasSuffix(name, ".vare") {
-				if !slices.Contains(routePrograms, name) {
-					programs = append(programs, "testdata/"+name)
-				}
+				programs = append(programs, "testdata/"+name)
 			}
 		}
 	}
-	if len(programs) < 90 {
-		t.Fatalf("%d programs: the directories hold 99", len(programs))
+	if len(programs) < 100 {
+		t.Fatalf("%d programs: the directories hold 105", len(programs))
 	}
 	// The programs of testdata/run have no diagnostic, so that every one of them has its
-	// types compared; every seventh of them, in the order of their names (there are 582).
+	// types compared (step 42.8's TestTypesOfPrograms compares them all); every seventh of them, in the order of their names (there are 582).
 	entries, err := os.ReadDir(filepath.Join(repoRoot, "testdata", "run"))
 	if err != nil {
 		t.Fatal(err)

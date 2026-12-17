@@ -3,7 +3,8 @@
 // endings of their names (SPEC §4.1), the packages that they import, in the module or in the
 // standard library, and the order in which the packages start. It is the port of
 // internal/build/load.go and module.go of the compiler for what a check needs (step 42.7,
-// part C): no assembly files, no C files, no test programs, no cache and no routes. The
+// part C): no assembly files, no C files, no test programs and no cache; the route literals
+// are checked (step 42.8, vare/routes). The
 // standard library is read from the directory that VAREMARA_STD names (SPEC §25).
 package load
 
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"vare/ast"
 	"vare/parser"
+	"vare/routes"
 	"vare/scanner"
 	"vare/types"
 )
@@ -199,7 +201,7 @@ func (c *Config) Load(path string, set *scanner.Set, diags *scanner.Diagnostics,
 	if runtime == nil && ld.hasStd(types.RuntimePath) {
 		runtime = try ld.load(types.RuntimePath, scanner.NoPos, root)
 	}
-	ld.checkAll(order, runtime)
+	ld.checkAll(order, runtime, before)
 	return order
 }
 
@@ -698,8 +700,9 @@ func (ld *loader) check(p, runtime *Package) {
 }
 
 // checkAll checks every package that was loaded, those of order last, when no file has a
-// syntax error.
-func (ld *loader) checkAll(order []*Package, runtime *Package) {
+// syntax error, and then, when the program has no mistake (no diagnostic since before), the
+// route literals of every package against the call graph of them all (SPEC §8.6).
+func (ld *loader) checkAll(order []*Package, runtime *Package, before int) {
 	if ld.syntaxErrors {
 		return
 	}
@@ -710,4 +713,55 @@ func (ld *loader) checkAll(order []*Package, runtime *Package) {
 	for _, p := range order {
 		ld.check(p, runtime)
 	}
+	if ld.diags.Len() == before {
+		ld.checkRoutes()
+	}
+}
+
+// checkRoutes checks the route literals of every loaded package against the call graph of
+// them all.
+func (ld *loader) checkRoutes() {
+	var all []routes.Package
+	for _, p := range ld.order {
+		if p.Result != nil && p.Result.Info != nil {
+			all = appendTo(all, context.temp, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info, NoStep: p.Result.Pkg.NoStep()})
+		}
+	}
+	routes.Check(all, ld.diags)
+}
+
+// CallGraph returns the call graph of the program that the packages pkgs and everything
+// they import are (SPEC §8.6), for the commands that read it. The packages were loaded
+// without a mistake.
+//
+// Allocates: the graph is memory of the allocator of the context, and so are the nodes.
+func CallGraph(pkgs []*Package) *routes.Graph {
+	var all []routes.Package
+	seen := make(map[*Package]bool, context.temp)
+	for _, p := range pkgs {
+		all = visit(all, seen, p)
+	}
+	return routes.Build(all)
+}
+
+// visit adds p to the list after the packages that it imports, in the order of their paths,
+// once each.
+func visit(all []routes.Package, seen map[*Package]bool, p *Package) []routes.Package {
+	if p == nil || seen[p] {
+		return all
+	}
+	seen[p] = true
+	paths := make([]string, 0, len(p.Imports), context.temp)
+	for path := range p.Imports {
+		paths = appendTo(paths, context.temp, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		all = visit(all, seen, p.Imports[path])
+	}
+	// The package unsafe has no source: the compiler knows it.
+	if p.Result != nil && p.Result.Info != nil {
+		all = appendTo(all, context.temp, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info, NoStep: p.Result.Pkg.NoStep()})
+	}
+	return all
 }

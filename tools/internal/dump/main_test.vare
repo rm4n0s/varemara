@@ -110,7 +110,11 @@ func cases(t *testing.T, name, broken string) {
 		{"the check of a program", []string{"check", "-load", name}, 0, "", ""},
 		{"the check of a program with mistakes", []string{"check", "-load", broken}, 1, "", "a.vare:2:8: expected type, found '{'\n"},
 		{"the check of a path that is not there", []string{"check", "-load", strings.Concat(context.temp, name, ".none")}, 2, "", "dump: "},
-		{"no file", []string{"ast"}, 2, "", "dump: usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump universe\n"},
+		{"the routes of a function", []string{"cant", name, "F"}, 0, "F.Bad\n", ""},
+		{"the tree of a function", []string{"cant", "-tree", name, "F"}, 0, "F\n└── [Bad]\n", ""},
+		{"a function that the program has not", []string{"cant", name, "Nothing"}, 2, "", "dump: the program has no function with that name"},
+		{"the routes of a program with mistakes", []string{"cant", broken, "F"}, 1, "", "a.vare:2:8: expected type, found '{'\n"},
+		{"no file", []string{"ast"}, 2, "", "dump: usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump cant [-tree] <dir> <Func> | dump universe\n"},
 	}
 	for _, tt := range tests {
 		// The builders hold the allocator that they are made with: run puts an

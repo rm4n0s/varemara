@@ -2512,6 +2512,10 @@ What `PORT.md` of `vare/types` lists without one, and why: `genericDecl`, `insta
 
 What `PORT.md` of `vare/load` lists without one, and why: `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each). The scanner and the parser that read the files have their versions ("`vare/scanner` (step 42.1)" above).
 
+### Step 42.8: without a version
+
+What `PORT.md` of `vare/routes` lists without one, and why: `hasString` (a list of a few tags), `shape` (a few bytes for each parameter of a type), `unparen` and `isName` (one node), `stepName` and `isGeneric` (the receiver of one declaration), `searchBudget` (two multiplications); the loops of the package go over the nodes of a graph, a pointer and a lookup in a map at a time.
+
 ## `vare/ast` and `vare/parser` (step 42.2)
 
 Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 5 runs of 200ms each. The load average was 24.54 26.06 25.13 at the start and 27.00 25.79 25.14 at the end (the machine was shared with other sessions; the least of five runs keeps most of it out, and the rows are 15 times as fast and more, so the load does not change what they say).
@@ -3072,6 +3076,10 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - Versions (step 42.1, the tables of "`vare/scanner` (step 42.1)"): `Lexer.scanIdentifier` (`bytescan.IdentRun`), `Lexer.skipWhitespace` (`bytescan.SpaceRun`, `bytescan.BlankRun`), `Lexer.scanComment` (`bytescan.LineCommentRun`, `bytescan.BlockCommentRun`), `Lexer.scanString` (`bytescan.StringRun`), `Lexer.scanRawString` (`bytescan.RawStringRun`), `Lexer.digits` with `Lexer.skipDigits` (`bytescan.DigitRun`, `bytescan.HexDigitRun`, and `bytes.Count` for the separators that were skipped), `File.lineStarts` with `File.lineStartsVectors` (from 512 bytes). Each asks for the rest of a run after 16 characters of it.
 - None: `Lexer.scanRune`, `Lexer.scanNumber`, `invalidSep`, `Lexer.scanEscape`, `Lexer.startsLine`, `Lexer.commentsEndLine`, `Lexer.next`, `Lexer.switch2`, `Lexer.switch3`, `Lexer.switch4`, `Lexer.Next`, `Diagnostics.Sort`, `Diagnostics.Print`, `File.position`, `Set.File` and `ReadFile`: the reasons are in "Step 42.1: without a version" above.
+
+### `vare/routes`
+
+- None (step 42.8; "Step 42.8: without a version" above): `hasString` (a list of a few tags), `shape` (a few bytes for each parameter of a type), `unparen` and `isName` (one node), `stepName` and `isGeneric` (the receiver of one declaration), `searchBudget` (two multiplications); the loops of the package go over the nodes of a graph, a pointer and a lookup in a map at a time.
 
 ### `vare/token`
 
