@@ -593,7 +593,7 @@ func TestFreeAll(t *testing.T) {
 	x := born(a, 100)
 	gone(a, x)
 	p1, p2, p3 := born(a, 16), born(a, 32), born(a, 48)
-	if grown(a, p1, 16, 40) != p1 { // in place: the block keeps its place in the order
+	if grown(a, p1, 16, 40) != p1 { // in place: the note goes to the end, as without a history (TestLeaksOrderSame)
 		t.Fatal("the resize moved the block")
 	}
 	wiped(a)
@@ -606,7 +606,7 @@ func TestFreeAll(t *testing.T) {
 		base   uintptr
 		size   uintptr
 		reason mem.Reason
-	}{{uintptr(x), 100, mem.ByFree}, {uintptr(p1), 40, mem.ByFreeAll}, {uintptr(p2), 32, mem.ByFreeAll}, {uintptr(p3), 48, mem.ByFreeAll}}
+	}{{uintptr(x), 100, mem.ByFree}, {uintptr(p2), 32, mem.ByFreeAll}, {uintptr(p3), 48, mem.ByFreeAll}, {uintptr(p1), 40, mem.ByFreeAll}}
 	for i, w := range want {
 		if rel[i].Base != w.base || rel[i].Size != w.size || rel[i].Reason != w.reason {
 			t.Errorf("release %d: size %d, reason %v; want %d, %v", i, rel[i].Size, rel[i].Reason, w.size, w.reason)
@@ -949,6 +949,42 @@ func TestReuseZeroSize(t *testing.T) {
 	}
 	a.Destroy()
 	r.drain()
+}
+
+// TestLeaksOrderSame: the order of the blocks that Leaks reads (and that
+// FreeAll gives back) is the same with a history as without one, also when
+// a Resize stays in place: SPEC §27.1 says the leak lines of a report with
+// a history are those of §15. The block that was resized comes after the
+// others in both.
+func TestLeaksOrderSame(t *testing.T) {
+	var order [2][3]uintptr
+	for i, history := range []int{0, 4} {
+		r := recycler{inner: context.allocator, mode: inPlace}
+		a := mem.NewTracking(&r, true)
+		if history > 0 && !a.EnableHistory(history) {
+			t.Fatal("EnableHistory failed")
+		}
+		first := born(a, 16)
+		_ = born(a, 24)
+		_ = born(a, 32)
+		if q := grown(a, first, 16, 40); q != first {
+			t.Fatal("the resize did not stay in place")
+		}
+		leaks := a.Leaks()
+		if len(leaks) != 3 {
+			t.Fatalf("history %d: %d leaks, want 3", history, len(leaks))
+		}
+		for j := range leaks {
+			order[i][j] = leaks[j].Size
+		}
+		free(leaks)
+		a.FreeAll()
+		a.Destroy()
+		r.drain()
+	}
+	if order[0] != order[1] {
+		t.Errorf("the order of the leaks with a history is %v, without one %v", order[1], order[0])
+	}
 }
 
 // A phantom is an allocator that gives out addresses that are no memory,
