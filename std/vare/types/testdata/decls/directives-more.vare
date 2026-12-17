@@ -1,0 +1,79 @@
+// The directives of functions that step 42.7 checks: //vare:cpu, //vare:extern,
+// //vare:export, //vare:caller, and the function address of the package unsafe.
+package p
+
+import "unsafe"
+
+//vare:cpu avx2, bmi2
+func fast(x int) int { return x }
+
+//vare:cpu
+func none() {}
+
+//vare:cpu avx2, neon
+func unknown() {}
+
+//vare:cpu sse4.1, sse4.2,ssse3 , avx
+func spaces() {}
+
+//vare:extern
+func abs(x int32) int32
+
+//vare:extern strlen
+func cstrlen(s *byte) uintptr
+
+//vare:extern
+func body() {}
+
+//vare:extern
+func text(s string)
+
+//vare:extern
+func (T) method(x int32)
+
+//vare:extern
+func fails(x int) int cant
+
+//vare:export entry
+func entry(x int32) int32 { return x }
+
+//vare:export
+func Other(x int32) int32 { return x }
+
+//vare:export
+func nobody(x int32) int32
+
+//vare:export a b
+func two(x int32) {}
+
+//vare:export
+func texts(s string) {}
+
+//vare:caller
+func where() {}
+
+//vare:caller
+func (T) here() {}
+
+//vare:caller
+func nobodyHere()
+
+type T struct{}
+
+var count int
+
+func uses() {
+	_ = abs(1)
+	entry(1)
+	where()
+	T{}.here()
+	_ = unsafe.FuncAddr(abs)
+	_ = unsafe.FuncAddr(entry)
+	_ = unsafe.FuncAddr(uses)
+	_ = unsafe.FuncAddr(count)
+	_ = unsafe.FuncAddr(1)
+	f := entry
+	_ = f
+	g := abs
+	_ = g
+}

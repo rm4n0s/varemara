@@ -363,6 +363,43 @@ routes
 slicelits
 implicits
 captures
+initorder
+00058:0006	t.Name	_
+00059:0006	t.Mid.Name	_
+00060:0006	t.ID	_
+00061:0006	t.Level	_
+00062:0006	t.Base.Name	_
+00063:0006	t.Tags	_
+00064:0006	pt.ID	_
+00065:0006	pt.Mid.Base.ID	_
+00066:0006	m.Name	_
+00067:0006	m.Base.Name	_
+00068:0006	(*ppt).Level	_
+00069:0006	arr[1].Mid.ID	_
+00070:0006	cyc.N	_
+00071:0006	cyc.Cycle.N	_
+00072:0006	h.ID	_
+00073:0006	h.Alias.Name	_
+00074:0006	h.Plain	_
+00080:0006	both.X	_
+00081:0006	deep.X	_
+00082:0006	deep.A.X	_
+00083:0006	deep.Both.B.X	_
+00084:0006	ppt.ID	_
+00085:0006	ppt.Mid	_
+00086:0006	t.Missing	_
+00087:0006	t.Mid.Missing	_
+00088:0006	t.name	_
+00089:0006	i.X	_
+00090:0006	nil.X	_
+00091:0006	undefined.X	_
+00092:0006	b._	_
+00093:0006	len.X	_
+00094:0006	Base.ID	_
+00095:0006	cyc.Cycle.Cycle.Cycle.N	_
+00096:0006	cyc.Missing	_
+00097:0006	h.Missing	_
+00098:0006	h.Plain.X	_
 ---
 testdata/decls/selectors.vare:80:11: ambiguous selector both.X
 testdata/decls/selectors.vare:81:11: ambiguous selector deep.X

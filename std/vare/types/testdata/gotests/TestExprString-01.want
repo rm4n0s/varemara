@@ -14,6 +14,8 @@ slicelits
 implicits
 captures
 00004:0011	
+initorder
+00004:0009	f((func() literal))	x
 ---
 testdata/gotests/TestExprString-01.vare:4:9: undefined: f
 exit 1

@@ -31,6 +31,10 @@ routes
 slicelits
 implicits
 captures
+initorder
+00015:0012	init->load.NoFile	fine
+00017:0014	main->init	called
+00019:0013	init->save	calls
 ---
 testdata/reduced/errors-37.2-init-route.vare:17:14: undefined step main: the program has no function and no type with that name
 exit 1

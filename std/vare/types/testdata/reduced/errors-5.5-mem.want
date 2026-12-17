@@ -131,6 +131,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-5.5-mem.vare:11:7: undefined: mem
 testdata/reduced/errors-5.5-mem.vare:12:7: undefined: mem

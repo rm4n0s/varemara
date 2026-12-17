@@ -1,0 +1,23 @@
+package p
+
+type A struct{}
+
+func (A) M() int { return 0 }
+func (A) F() int { return 0 }
+
+type B struct{}
+
+func (B) M() int { return 0 }
+
+type Fld struct{ M int }
+
+type W struct{ A }
+
+func (W) M() string { return "" }
+
+type IM interface{ M() int }
+
+type T struct{ W }
+type U struct{ T }
+
+func f(u U) string { return u.M() }

@@ -391,6 +391,7 @@ slicelits
 00042:0006	[]int{…}	[1]int
 implicits
 captures
+initorder
 ---
 ../../../testdata/errors/39.1-complex-operators.vare:25:2: invalid operation: operator % not defined on z (variable of type complex128)
 ../../../testdata/errors/39.1-complex-operators.vare:26:2: invalid operation: operator & not defined on z (variable of type complex128)

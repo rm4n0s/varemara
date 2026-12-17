@@ -1,0 +1,24 @@
+package p
+
+type Shape interface{ Area() int }
+
+type Rect struct{}
+
+func (*Rect) Area() int { return 0 }
+
+func f(s Shape) {
+	switch v := s.(type) {
+	case *Rect:
+		_ = v
+	case Shape:
+	case nil:
+	case interface {
+		Area() int
+		Name() string
+	}, *Rect:
+	default:
+	}
+	switch s.(type) {
+	case *Rect:
+	}
+}

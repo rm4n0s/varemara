@@ -1,0 +1,24 @@
+package p
+
+var limit = 10
+
+func plain(a int, b string) {}
+
+func last(a int, b int8 = 3, c string = "c") {}
+
+func shared(a, b float64 = 1) {}
+
+func calls(n int = twice(2), m int = limit, x any = 5, s []int = nil) {}
+
+type T struct{}
+
+func (T) method(by int = 2) {}
+
+type Stepper interface {
+	Step(by uint8 = 7)
+	Plain(by int)
+}
+
+var value = last
+
+func twice(n int) int { return 2 * n }

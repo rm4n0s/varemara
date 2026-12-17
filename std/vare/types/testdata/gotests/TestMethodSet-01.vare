@@ -1,0 +1,39 @@
+package p
+
+type Leaf struct{}
+
+func (Leaf) Get() int { return 0 }
+func (*Leaf) Set(int) {}
+func (Leaf) hidden()  {}
+func (*Leaf) zap()    {}
+
+type Mid struct{ Leaf }
+
+func (Mid) alpha() {}
+
+type I interface {
+	Name() string
+	hidden()
+}
+
+type Holder struct{ I }
+
+type A struct{}
+
+func (A) secret() {}
+
+type B struct{}
+
+func (B) secret() {}
+
+type Both struct {
+	A
+	B
+}
+
+type Num int
+
+func (Num) abs() Num { return 0 }
+func (Num) Abs() Num { return 0 }
+
+type Ifc interface{ hidden() }

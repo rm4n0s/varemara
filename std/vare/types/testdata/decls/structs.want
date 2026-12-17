@@ -66,6 +66,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/structs.vare:7:2: a redeclared (the other declaration is at testdata/decls/structs.vare:5:2)
 testdata/decls/structs.vare:11:8: a redeclared (the other declaration is at testdata/decls/structs.vare:11:2)

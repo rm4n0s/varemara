@@ -18,6 +18,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestClearOf-05.vare:4:26: invalid argument: cannot clear s (variable of type string): argument must be a map, a slice or a dynamic array
 exit 1

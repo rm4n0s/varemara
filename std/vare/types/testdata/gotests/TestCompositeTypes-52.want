@@ -136,5 +136,7 @@ slicelits
 00030:0014	[]Point{…}	[1]p.Point
 implicits
 captures
+initorder
+00030:0014	[]Point{…}	result
 ---
 exit 0

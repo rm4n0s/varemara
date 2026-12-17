@@ -1,0 +1,209 @@
+package p 26 names
+AlsoEmpty	type AlsoEmpty	p.AlsoEmpty = any
+Empty	type Empty	p.Empty = any
+Failing	type Failing	p.Failing = interface{Area() int cant}
+Full	type Full	p.Full = struct{}
+Line	type Line	p.Line = struct{}
+Loud	type Loud	p.Loud = struct{}
+Namer	type Namer	p.Namer = interface{Name() string}
+Odd	type Odd	p.Odd = int
+Rect	type Rect	p.Rect = struct{}
+Shape	type Shape	p.Shape = interface{Name() string; Area() int}
+Sizer	type Sizer	p.Sizer = interface{p.Shape; p.Namer; Size() int; extra()}
+Square	type Square	p.Square = struct{}
+failing	variable failing	p.Failing
+full	variable full	p.Full
+line	variable line	p.Line
+list	variable list	[]p.Rect
+loud	variable loud	p.Loud
+namer	variable namer	p.Namer
+number	variable number	int
+odd	variable odd	p.Odd
+rect	variable rect	p.Rect
+rectP	variable rectP	*p.Rect
+shape	variable shape	p.Shape
+sizer	variable sizer	p.Sizer
+sqP	variable sqP	*p.Square
+square	variable square	p.Square
+recorded: 45 defs, 46 uses, 79 types, 19 scopes, 0 initializers
+types
+00003:0012	interface{Name() string; Area() int}	type	interface{Name() string; Area() int}
+00004:0006	func() string	type	func() string
+00004:0009	string	type	string
+00005:0006	func() int	type	func() int
+00005:0009	int	type	int
+00008:0012	interface{Name() string}	type	interface{Name() string}
+00009:0006	func() string	type	func() string
+00009:0009	string	type	string
+00012:0012	interface{Size() int; Shape; Namer; extra()}	type	interface{p.Shape; p.Namer; Size() int; extra()}
+00013:0006	func() int	type	func() int
+00013:0009	int	type	int
+00014:0002	Shape	type	p.Shape
+00015:0002	Namer	type	p.Namer
+00016:0007	func()	type	func()
+00019:0012	interface{}	type	any
+00021:0016	interface{Empty}	type	any
+00022:0002	Empty	type	p.Empty
+00025:0014	interface{Area() int cant}	type	interface{Area() int cant}
+00026:0006	func() int cant	type	func() int cant
+00026:0009	int	type	int
+00029:0011	struct{}	type	struct{}
+00031:0007	Rect	type	p.Rect
+00031:0020	int	type	int
+00031:0036	0	const 0	int
+00032:0007	Rect	type	p.Rect
+00032:0020	string	type	string
+00032:0036	""	const ""	string
+00034:0013	struct{}	type	struct{}
+00036:0007	*Square	type	*p.Square
+00036:0008	Square	type	p.Square
+00036:0023	int	type	int
+00036:0039	0	const 0	int
+00037:0007	*Square	type	*p.Square
+00037:0008	Square	type	p.Square
+00037:0023	string	type	string
+00037:0039	""	const ""	string
+00039:0011	struct{}	type	struct{}
+00041:0007	Line	type	p.Line
+00041:0020	string	type	string
+00041:0036	""	const ""	string
+00043:0010	int	type	int
+00045:0007	Odd	type	p.Odd
+00045:0019	string	type	string
+00045:0035	""	const ""	string
+00046:0007	Odd	type	p.Odd
+00046:0019	string	type	string
+00046:0035	""	const ""	string
+00048:0011	struct{}	type	struct{}
+00050:0007	Loud	type	p.Loud
+00050:0020	int	type	int
+00050:0038	0	const 0	int
+00052:0011	struct{}	type	struct{}
+00054:0007	Full	type	p.Full
+00054:0020	int	type	int
+00054:0036	0	const 0	int
+00055:0007	Full	type	p.Full
+00055:0020	string	type	string
+00055:0036	""	const ""	string
+00056:0007	Full	type	p.Full
+00056:0020	int	type	int
+00056:0036	0	const 0	int
+00057:0007	Full	type	p.Full
+00060:0010	Rect	type	p.Rect
+00061:0010	*Rect	type	*p.Rect
+00061:0011	Rect	type	p.Rect
+00062:0010	Square	type	p.Square
+00063:0010	*Square	type	*p.Square
+00063:0011	Square	type	p.Square
+00064:0010	Line	type	p.Line
+00065:0010	Odd	type	p.Odd
+00066:0010	Loud	type	p.Loud
+00067:0010	Full	type	p.Full
+00068:0010	int	type	int
+00069:0010	Shape	type	p.Shape
+00070:0010	Namer	type	p.Namer
+00071:0010	Sizer	type	p.Sizer
+00072:0010	Failing	type	p.Failing
+00073:0010	[]Rect	type	[]p.Rect
+00073:0012	Rect	type	p.Rect
+defs
+00001:0009	p	-
+00003:0006	Shape	type Shape	p.Shape
+00004:0002	Name	function Name	func() string
+00005:0002	Area	function Area	func() int
+00008:0006	Namer	type Namer	p.Namer
+00009:0002	Name	function Name	func() string
+00012:0006	Sizer	type Sizer	p.Sizer
+00013:0002	Size	function Size	func() int
+00016:0002	extra	function extra	func()
+00019:0006	Empty	type Empty	p.Empty
+00021:0006	AlsoEmpty	type AlsoEmpty	p.AlsoEmpty
+00025:0006	Failing	type Failing	p.Failing
+00026:0002	Area	function Area	func() int cant
+00029:0006	Rect	type Rect	p.Rect
+00031:0013	Area	function Area	func() int
+00032:0013	Name	function Name	func() string
+00034:0006	Square	type Square	p.Square
+00036:0016	Area	function Area	func() int
+00037:0016	Name	function Name	func() string
+00039:0006	Line	type Line	p.Line
+00041:0013	Name	function Name	func() string
+00043:0006	Odd	type Odd	p.Odd
+00045:0012	Area	function Area	func() string
+00046:0012	Name	function Name	func() string
+00048:0006	Loud	type Loud	p.Loud
+00050:0013	Area	function Area	func() int cant
+00052:0006	Full	type Full	p.Full
+00054:0013	Area	function Area	func() int
+00055:0013	Name	function Name	func() string
+00056:0013	Size	function Size	func() int
+00057:0013	extra	function extra	func()
+00060:0002	rect	variable rect	p.Rect
+00061:0002	rectP	variable rectP	*p.Rect
+00062:0002	square	variable square	p.Square
+00063:0002	sqP	variable sqP	*p.Square
+00064:0002	line	variable line	p.Line
+00065:0002	odd	variable odd	p.Odd
+00066:0002	loud	variable loud	p.Loud
+00067:0002	full	variable full	p.Full
+00068:0002	number	variable number	int
+00069:0002	shape	variable shape	p.Shape
+00070:0002	namer	variable namer	p.Namer
+00071:0002	sizer	variable sizer	p.Sizer
+00072:0002	failing	variable failing	p.Failing
+00073:0002	list	variable list	[]p.Rect
+uses
+00004:0009	string	type string	-
+00005:0009	int	type int	-
+00009:0009	string	type string	-
+00013:0009	int	type int	-
+00014:0002	Shape	type Shape	00003:0006
+00015:0002	Namer	type Namer	00008:0006
+00022:0002	Empty	type Empty	00019:0006
+00026:0009	int	type int	-
+00031:0007	Rect	type Rect	00029:0006
+00031:0020	int	type int	-
+00032:0007	Rect	type Rect	00029:0006
+00032:0020	string	type string	-
+00036:0008	Square	type Square	00034:0006
+00036:0023	int	type int	-
+00037:0008	Square	type Square	00034:0006
+00037:0023	string	type string	-
+00041:0007	Line	type Line	00039:0006
+00041:0020	string	type string	-
+00043:0010	int	type int	-
+00045:0007	Odd	type Odd	00043:0006
+00045:0019	string	type string	-
+00046:0007	Odd	type Odd	00043:0006
+00046:0019	string	type string	-
+00050:0007	Loud	type Loud	00048:0006
+00050:0020	int	type int	-
+00054:0007	Full	type Full	00052:0006
+00054:0020	int	type int	-
+00055:0007	Full	type Full	00052:0006
+00055:0020	string	type string	-
+00056:0007	Full	type Full	00052:0006
+00056:0020	int	type int	-
+00057:0007	Full	type Full	00052:0006
+00060:0010	Rect	type Rect	00029:0006
+00061:0011	Rect	type Rect	00029:0006
+00062:0010	Square	type Square	00034:0006
+00063:0011	Square	type Square	00034:0006
+00064:0010	Line	type Line	00039:0006
+00065:0010	Odd	type Odd	00043:0006
+00066:0010	Loud	type Loud	00048:0006
+00067:0010	Full	type Full	00052:0006
+00068:0010	int	type int	-
+00069:0010	Shape	type Shape	00003:0006
+00070:0010	Namer	type Namer	00008:0006
+00071:0010	Sizer	type Sizer	00012:0006
+00072:0010	Failing	type Failing	00025:0006
+00073:0012	Rect	type Rect	00029:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

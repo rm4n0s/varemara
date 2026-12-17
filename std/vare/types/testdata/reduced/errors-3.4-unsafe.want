@@ -301,6 +301,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-3.4-unsafe.vare:13:9: undefined: unsafe
 testdata/reduced/errors-3.4-unsafe.vare:14:7: undefined: unsafe

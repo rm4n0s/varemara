@@ -1,0 +1,37 @@
+// A method whose declaration has a mistake (step 42.7) is still a method of its type: the
+// checks that ask what it is, the assignment to an interface, the assertion and the type
+// switch, say nothing more about it.
+package p
+
+type I interface{ M(x int32) }
+
+type T struct{}
+
+//vare:extern
+func (T) M(x int32)
+
+type U struct{}
+
+func (U) M(x undefined) {}
+
+type V struct{ T }
+
+var _ I = T{}
+
+var i I = &T{}
+
+var j I = U{}
+
+var k I = V{}
+
+func f(i I) {
+	_ = i.(T)
+	_ = i.(U)
+	_ = i.(V)
+	switch i.(type) {
+	case T, *T, U:
+	}
+	i.M(1)
+	T{}.M(2)
+	_ = T.M
+}

@@ -464,6 +464,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 ../../../testdata/errors/2.3-assign.vare:18:6: cannot use "x" (untyped string constant) as int value in assignment
 ../../../testdata/errors/2.3-assign.vare:19:6: cannot use s (variable of type string) as int value in assignment

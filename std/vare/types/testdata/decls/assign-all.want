@@ -77,6 +77,26 @@ routes
 slicelits
 implicits
 captures
+initorder
+00016:0006	"x"	_
+00017:0006	s	_
+00018:0006	1.5	_
+00019:0006	a	_
+00020:0006	1	_
+00021:0006	two()	_
+00022:0006	none()	_
+00023:0006	1	_
+00024:0006	a	_
+00025:0006	1	_
+00026:0006	nil	_
+00027:0006	1	_
+00028:0006	1	_
+00029:0006	1	_
+00030:0006	nil	_
+00031:0006	none()	_
+00032:0006	int	_
+00033:0006	_	_
+00034:0006	a	_
 ---
 testdata/decls/assign-all.vare:17:6: undefined: s
 testdata/decls/assign-all.vare:19:6: undefined: a

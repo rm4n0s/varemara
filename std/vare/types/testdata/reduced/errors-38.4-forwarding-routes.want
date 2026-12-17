@@ -22,6 +22,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-38.4-forwarding-routes.vare:10:19: undefined: bufio
 testdata/reduced/errors-38.4-forwarding-routes.vare:11:19: undefined: bufio

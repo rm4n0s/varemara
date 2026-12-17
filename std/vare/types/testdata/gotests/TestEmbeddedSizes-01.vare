@@ -1,0 +1,78 @@
+package p
+
+import "unsafe"
+
+type Base struct {
+	id   int32
+	name string
+	ok   bool
+}
+
+type Wide struct {
+	Base
+	extra int8
+	more  int64
+}
+
+type WideNamed struct {
+	Base  Base
+	extra int8
+	more  int64
+}
+
+type Tiny struct {
+	flag bool
+	Base
+}
+
+type TinyNamed struct {
+	flag bool
+	Base Base
+}
+
+type Ptrs struct {
+	flag bool
+	*Base
+	n int16
+}
+
+type PtrsNamed struct {
+	flag bool
+	Base *Base
+	n    int16
+}
+
+//vare:packed
+type Packed struct {
+	tag uint8
+	Base
+	z uint8
+}
+
+//vare:packed
+type PackedNamed struct {
+	tag  uint8
+	Base Base
+	z    uint8
+}
+
+type Deep struct {
+	flag bool
+	Wide
+}
+
+var w Wide
+var d Deep
+var p Ptrs
+var pk Packed
+
+const (
+	offBase = unsafe.Offsetof(w.Base)
+	offID   = unsafe.Offsetof(w.id)
+	offName = unsafe.Offsetof(w.name)
+	offOK   = unsafe.Offsetof(w.ok)
+	offMore = unsafe.Offsetof(w.more)
+	offDeep = unsafe.Offsetof(d.name)
+	offPtr  = unsafe.Offsetof(p.Base)
+	offPack = unsafe.Offsetof(pk.name)
+)

@@ -126,6 +126,7 @@ slicelits
 00037:0006	[dynamic]int{…}	[1]int
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-2.5-notyet-statements.vare:49:9: resume needs a place, what here() returns; found place (variable of type int)
 testdata/reduced/errors-2.5-notyet-statements.vare:54:3: fail in a function without cant: the function cannot fail (SPEC §9.1)

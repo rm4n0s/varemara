@@ -139,5 +139,7 @@ captures
 00024:0012	
 00029:0009	
 00031:0009	x
+initorder
+00029:0009	(func() int literal)	v
 ---
 exit 0

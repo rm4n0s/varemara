@@ -196,6 +196,36 @@ routes
 slicelits
 implicits
 captures
+initorder
+00011:0013	3	n
+00012:0013	-1	neg
+00016:0006	f << 1	_
+00017:0006	s >> 1	_
+00018:0006	b << n	_
+00019:0006	1.5 << n	_
+00020:0006	"a" << n	_
+00021:0006	i << f	_
+00022:0006	i << s	_
+00023:0006	i << 1.5	_
+00024:0006	i << -1	_
+00025:0006	i << "a"	_
+00026:0006	1 << 2000	_
+00027:0006	i8 << 8	_
+00028:0006	i << neg	_
+00029:0006	i << 2.0	_
+00030:0006	2.0 << 3	_
+00031:0006	2.0 << n	_
+00037:0014	1 << n	a
+00038:0014	1 << n	c
+00039:0014	1 << n	d
+00040:0014	1 << n	g
+00041:0014	1.0 << n	h
+00042:0014	1.0 << n	w
+00043:0014	1.0 << n	k
+00044:0014	f + 1 << n	l
+00045:0014	1000 << n	o
+00046:0014	u + 1 << n	q
+00047:0014	1 << n	r
 ---
 ../../../testdata/errors/2.2-shifts.vare:16:6: invalid operation: shifted operand f (variable of type float64) must be integer
 ../../../testdata/errors/2.2-shifts.vare:17:6: invalid operation: shifted operand s (variable of type string) must be integer

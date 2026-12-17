@@ -1,0 +1,390 @@
+package p 18 names
+A	type A	p.A = any
+All	type All	p.All = interface{p.ReadWriter; p.Closer; p.Reader}
+B	type B	p.B = any
+Closer	type Closer	p.Closer = interface{Close()}
+File	type File	p.File = struct{}
+Half	type Half	p.Half = struct{}
+Loop	type Loop	p.Loop = any
+NotAnInterface	type NotAnInterface	p.NotAnInterface = interface{int}
+ReadWriter	type ReadWriter	p.ReadWriter = interface{p.Reader; p.Writer}
+Reader	type Reader	p.Reader = interface{Read() int}
+Risky	type Risky	p.Risky = struct{}
+Twice	type Twice	p.Twice = interface{p.Reader; Read() int}
+WithStruct	type WithStruct	p.WithStruct = interface{p.File}
+Writer	type Writer	p.Writer = interface{Write(int)}
+Wrong	type Wrong	p.Wrong = struct{}
+assertions	function assertions	func(r p.Reader, e error, a any)
+implements	function implements	func(f p.File, pf *p.File, h p.Half, w p.Wrong, r p.Risky)
+uses	function uses	func(rw p.ReadWriter)
+recorded: 69 defs, 110 uses, 151 types, 25 scopes, 0 initializers
+types
+00005:0013	interface{Read() int}	type	interface{Read() int}
+00005:0028	func() int	type	func() int
+00005:0031	int	type	int
+00006:0013	interface{Write(int)}	type	interface{Write(int)}
+00006:0029	func(int)	type	func(int)
+00006:0030	int	type	int
+00007:0017	interface{Reader; Writer}	type	interface{p.Reader; p.Writer}
+00008:0002	Reader	type	p.Reader
+00009:0002	Writer	type	p.Writer
+00011:0013	interface{Close()}	type	interface{Close()}
+00011:0029	func()	type	func()
+00012:0010	interface{ReadWriter; Closer; Reader}	type	interface{p.ReadWriter; p.Closer; p.Reader}
+00013:0002	ReadWriter	type	p.ReadWriter
+00014:0002	Closer	type	p.Closer
+00015:0002	Reader	type	p.Reader
+00018:0011	struct{}	type	struct{}
+00020:0007	File	type	p.File
+00020:0020	int	type	int
+00020:0036	0	const 0	int
+00021:0007	*File	type	*p.File
+00021:0008	File	type	p.File
+00021:0022	int	type	int
+00022:0007	File	type	p.File
+00024:0011	struct{}	type	struct{}
+00026:0007	Half	type	p.Half
+00026:0020	int	type	int
+00026:0033	1	const 1	int
+00028:0012	struct{}	type	struct{}
+00030:0007	Wrong	type	p.Wrong
+00030:0021	string	type	string
+00030:0037	""	const ""	string
+00032:0012	struct{}	type	struct{}
+00034:0007	Risky	type	p.Risky
+00034:0021	int	type	int
+00034:0039	0	const 0	int
+00036:0019	File	type	p.File
+00036:0028	*File	type	*p.File
+00036:0029	File	type	p.File
+00036:0037	Half	type	p.Half
+00036:0045	Wrong	type	p.Wrong
+00036:0054	Risky	type	p.Risky
+00037:0009	Reader	type	p.Reader
+00037:0018	f	var	p.File
+00038:0002	rd	var	p.Reader
+00038:0007	pf	var	*p.File
+00039:0002	rd	var	p.Reader
+00039:0007	h	var	p.Half
+00040:0002	rd	var	p.Reader
+00040:0007	w	var	p.Wrong
+00041:0002	rd	var	p.Reader
+00041:0007	r	var	p.Risky
+00042:0009	Writer	type	p.Writer
+00042:0018	f	var	p.File
+00043:0002	wr	var	p.Writer
+00043:0007	pf	var	*p.File
+00044:0009	ReadWriter	type	p.ReadWriter
+00044:0022	pf	var	*p.File
+00045:0002	rw	var	p.ReadWriter
+00045:0007	f	var	p.File
+00046:0002	rw	var	p.ReadWriter
+00046:0007	h	var	p.Half
+00047:0010	All	type	p.All
+00047:0016	pf	var	*p.File
+00048:0015	rd	var	p.Reader
+00048:0019	wr	var	p.Writer
+00048:0023	rw	var	p.ReadWriter
+00048:0027	all	var	p.All
+00051:0019	Reader	type	p.Reader
+00051:0029	error	type	error
+00051:0038	any	type	any
+00052:0014	r	var	p.Reader
+00052:0014	r.(File)	value	(p.File, bool)
+00052:0017	File	type	p.File
+00052:0024	ok	var	bool
+00053:0007	f	var	p.File
+00055:0006	r	var	p.Reader
+00055:0006	r.(*File)	value	*p.File
+00055:0009	*File	type	*p.File
+00055:0010	File	type	p.File
+00056:0006	r	var	p.Reader
+00056:0006	r.(Writer)	value	p.Writer
+00056:0009	Writer	type	p.Writer
+00057:0006	r	var	p.Reader
+00057:0006	r.(Half)	value	p.Half
+00057:0009	Half	type	p.Half
+00058:0006	r	var	p.Reader
+00058:0009	int	type	int
+00059:0006	r	var	p.Reader
+00059:0009	Wrong	type	p.Wrong
+00060:0006	a	var	any
+00060:0006	a.(Reader)	value	p.Reader
+00060:0009	Reader	type	p.Reader
+00061:0006	e	var	error
+00061:0009	Reader	type	p.Reader
+00062:0006	e	var	error
+00062:0009	File	type	p.File
+00063:0014	r	var	p.Reader
+00064:0007	File	type	p.File
+00065:0007	v	var	p.File
+00065:0007	v.Close	value	func()
+00066:0007	*File	type	*p.File
+00066:0008	File	type	p.File
+00066:0014	Half	type	p.Half
+00067:0007	v	var	p.Reader
+00068:0007	Writer	type	p.Writer
+00069:0003	v	var	p.Writer
+00069:0003	v.Write	value	func(int)
+00069:0003	v.Write(1)	void	()
+00069:0011	1	const 1	int
+00070:0007	nil	nil	untyped nil
+00071:0007	int	type	int
+00072:0007	v	var	int
+00074:0009	r	var	p.Reader
+00075:0007	Reader	type	p.Reader
+00075:0015	Reader	type	p.Reader
+00079:0014	ReadWriter	type	p.ReadWriter
+00080:0006	rw	var	p.ReadWriter
+00080:0006	rw.Read	value	func() int
+00080:0006	rw.Read()	value	int
+00081:0002	rw	var	p.ReadWriter
+00081:0002	rw.Write	value	func(int)
+00081:0002	rw.Write(1)	void	()
+00081:0011	1	const 1	int
+00082:0002	rw	var	p.ReadWriter
+00083:0007	rw	var	p.ReadWriter
+00083:0007	rw.Read	value	func() int
+00084:0006	m	var	func() int
+00084:0006	m()	value	int
+00085:0006	Reader	type	p.Reader
+00085:0006	Reader.Read	value	func(p.Reader) int
+00086:0006	ReadWriter	type	p.ReadWriter
+00086:0006	ReadWriter.Write	value	func(p.ReadWriter, int)
+00087:0006	(*Reader)	type	*p.Reader
+00087:0007	*Reader	type	*p.Reader
+00087:0008	Reader	type	p.Reader
+00090:0011	interface{Loop}	type	any
+00090:0022	Loop	type	p.Loop
+00091:0008	interface{B}	type	any
+00091:0019	B	type	p.B
+00092:0008	interface{A}	type	any
+00092:0019	A	type	p.A
+00093:0012	interface{Read() int; Reader; Read() string}	type	interface{p.Reader; Read() int}
+00094:0006	func() int	type	func() int
+00094:0009	int	type	int
+00095:0002	Reader	type	p.Reader
+00096:0006	func() string	type	func() string
+00096:0009	string	type	string
+00098:0021	interface{int}	type	interface{int}
+00098:0032	int	type	int
+00099:0017	interface{File}	type	interface{p.File}
+00099:0028	File	type	p.File
+defs
+00003:0009	p	-
+00005:0006	Reader	type Reader	p.Reader
+00005:0024	Read	function Read	func() int
+00006:0006	Writer	type Writer	p.Writer
+00006:0024	Write	function Write	func(int)
+00007:0006	ReadWriter	type ReadWriter	p.ReadWriter
+00011:0006	Closer	type Closer	p.Closer
+00011:0024	Close	function Close	func()
+00012:0006	All	type All	p.All
+00018:0006	File	type File	p.File
+00020:0013	Read	function Read	func() int
+00021:0014	Write	function Write	func(x int)
+00021:0020	x	variable x	int
+00022:0013	Close	function Close	func()
+00024:0006	Half	type Half	p.Half
+00026:0013	Read	function Read	func() int
+00028:0006	Wrong	type Wrong	p.Wrong
+00030:0014	Read	function Read	func() string
+00032:0006	Risky	type Risky	p.Risky
+00034:0014	Read	function Read	func() int cant
+00036:0006	implements	function implements	func(f p.File, pf *p.File, h p.Half, w p.Wrong, r p.Risky)
+00036:0017	f	variable f	p.File
+00036:0025	pf	variable pf	*p.File
+00036:0035	h	variable h	p.Half
+00036:0043	w	variable w	p.Wrong
+00036:0052	r	variable r	p.Risky
+00037:0006	rd	variable rd	p.Reader
+00042:0006	wr	variable wr	p.Writer
+00044:0006	rw	variable rw	p.ReadWriter
+00047:0006	all	variable all	p.All
+00048:0002	_	-
+00048:0005	_	-
+00048:0008	_	-
+00048:0011	_	-
+00051:0006	assertions	function assertions	func(r p.Reader, e error, a any)
+00051:0017	r	variable r	p.Reader
+00051:0027	e	variable e	error
+00051:0036	a	variable a	any
+00052:0005	f	variable f	p.File
+00052:0008	ok	variable ok	bool
+00053:0003	_	-
+00055:0002	_	-
+00056:0002	_	-
+00057:0002	_	-
+00058:0002	_	-
+00059:0002	_	-
+00060:0002	_	-
+00061:0002	_	-
+00062:0002	_	-
+00063:0009	v	-
+00065:0003	_	-
+00067:0003	_	-
+00072:0003	_	-
+00079:0006	uses	function uses	func(rw p.ReadWriter)
+00079:0011	rw	variable rw	p.ReadWriter
+00080:0002	_	-
+00083:0002	m	variable m	func() int
+00084:0002	_	-
+00085:0002	_	-
+00086:0002	_	-
+00087:0002	_	-
+00090:0006	Loop	type Loop	p.Loop
+00091:0006	A	type A	p.A
+00092:0006	B	type B	p.B
+00093:0006	Twice	type Twice	p.Twice
+00094:0002	Read	function Read	func() int
+00096:0002	Read	function Read	func() string
+00098:0006	NotAnInterface	type NotAnInterface	p.NotAnInterface
+00099:0006	WithStruct	type WithStruct	p.WithStruct
+uses
+00005:0031	int	type int	-
+00006:0030	int	type int	-
+00008:0002	Reader	type Reader	00005:0006
+00009:0002	Writer	type Writer	00006:0006
+00013:0002	ReadWriter	type ReadWriter	00007:0006
+00014:0002	Closer	type Closer	00011:0006
+00015:0002	Reader	type Reader	00005:0006
+00020:0007	File	type File	00018:0006
+00020:0020	int	type int	-
+00021:0008	File	type File	00018:0006
+00021:0022	int	type int	-
+00022:0007	File	type File	00018:0006
+00026:0007	Half	type Half	00024:0006
+00026:0020	int	type int	-
+00030:0007	Wrong	type Wrong	00028:0006
+00030:0021	string	type string	-
+00034:0007	Risky	type Risky	00032:0006
+00034:0021	int	type int	-
+00036:0019	File	type File	00018:0006
+00036:0029	File	type File	00018:0006
+00036:0037	Half	type Half	00024:0006
+00036:0045	Wrong	type Wrong	00028:0006
+00036:0054	Risky	type Risky	00032:0006
+00037:0009	Reader	type Reader	00005:0006
+00037:0018	f	variable f	00036:0017
+00038:0002	rd	variable rd	00037:0006
+00038:0007	pf	variable pf	00036:0025
+00039:0002	rd	variable rd	00037:0006
+00039:0007	h	variable h	00036:0035
+00040:0002	rd	variable rd	00037:0006
+00040:0007	w	variable w	00036:0043
+00041:0002	rd	variable rd	00037:0006
+00041:0007	r	variable r	00036:0052
+00042:0009	Writer	type Writer	00006:0006
+00042:0018	f	variable f	00036:0017
+00043:0002	wr	variable wr	00042:0006
+00043:0007	pf	variable pf	00036:0025
+00044:0009	ReadWriter	type ReadWriter	00007:0006
+00044:0022	pf	variable pf	00036:0025
+00045:0002	rw	variable rw	00044:0006
+00045:0007	f	variable f	00036:0017
+00046:0002	rw	variable rw	00044:0006
+00046:0007	h	variable h	00036:0035
+00047:0010	All	type All	00012:0006
+00047:0016	pf	variable pf	00036:0025
+00048:0015	rd	variable rd	00037:0006
+00048:0019	wr	variable wr	00042:0006
+00048:0023	rw	variable rw	00044:0006
+00048:0027	all	variable all	00047:0006
+00051:0019	Reader	type Reader	00005:0006
+00051:0029	error	type error	-
+00051:0038	any	type any	-
+00052:0014	r	variable r	00051:0017
+00052:0017	File	type File	00018:0006
+00052:0024	ok	variable ok	00052:0008
+00053:0007	f	variable f	00052:0005
+00055:0006	r	variable r	00051:0017
+00055:0010	File	type File	00018:0006
+00056:0006	r	variable r	00051:0017
+00056:0009	Writer	type Writer	00006:0006
+00057:0006	r	variable r	00051:0017
+00057:0009	Half	type Half	00024:0006
+00058:0006	r	variable r	00051:0017
+00058:0009	int	type int	-
+00059:0006	r	variable r	00051:0017
+00059:0009	Wrong	type Wrong	00028:0006
+00060:0006	a	variable a	00051:0036
+00060:0009	Reader	type Reader	00005:0006
+00061:0006	e	variable e	00051:0027
+00061:0009	Reader	type Reader	00005:0006
+00062:0006	e	variable e	00051:0027
+00062:0009	File	type File	00018:0006
+00063:0014	r	variable r	00051:0017
+00064:0007	File	type File	00018:0006
+00065:0007	v	variable v	00063:0009
+00065:0009	Close	function Close	00022:0013
+00066:0008	File	type File	00018:0006
+00066:0014	Half	type Half	00024:0006
+00067:0007	v	variable v	00063:0009
+00068:0007	Writer	type Writer	00006:0006
+00069:0003	v	variable v	00063:0009
+00069:0005	Write	function Write	00006:0024
+00070:0007	nil	nil	-
+00071:0007	int	type int	-
+00072:0007	v	variable v	00063:0009
+00074:0009	r	variable r	00051:0017
+00075:0007	Reader	type Reader	00005:0006
+00075:0015	Reader	type Reader	00005:0006
+00079:0014	ReadWriter	type ReadWriter	00007:0006
+00080:0006	rw	variable rw	00079:0011
+00080:0009	Read	function Read	00005:0024
+00081:0002	rw	variable rw	00079:0011
+00081:0005	Write	function Write	00006:0024
+00082:0002	rw	variable rw	00079:0011
+00083:0007	rw	variable rw	00079:0011
+00083:0010	Read	function Read	00005:0024
+00084:0006	m	variable m	00083:0002
+00085:0006	Reader	type Reader	00005:0006
+00085:0013	Read	function Read	00005:0024
+00086:0006	ReadWriter	type ReadWriter	00007:0006
+00086:0017	Write	function Write	00006:0024
+00087:0008	Reader	type Reader	00005:0006
+00090:0022	Loop	type Loop	00090:0006
+00091:0019	B	type B	00092:0006
+00092:0019	A	type A	00091:0006
+00094:0009	int	type int	-
+00095:0002	Reader	type Reader	00005:0006
+00096:0009	string	type string	-
+00098:0032	int	type int	-
+00099:0028	File	type File	00018:0006
+selections
+00065:0007	v.Close	method	Close	p.File	0	[]	false	p.File
+00069:0003	v.Write	method	Write	p.Writer	0	[]	false	p.Writer
+00080:0006	rw.Read	method	Read	p.ReadWriter	0	[]	false	p.ReadWriter
+00081:0002	rw.Write	method	Write	p.ReadWriter	0	[]	false	p.ReadWriter
+00083:0007	rw.Read	method	Read	p.ReadWriter	0	[]	false	p.ReadWriter
+00085:0006	Reader.Read	method expression	Read	p.Reader	0	[]	false	p.Reader
+00086:0006	ReadWriter.Write	method expression	Write	p.ReadWriter	0	[]	false	p.ReadWriter
+routes
+slicelits
+implicits
+00064:0002	v	p.File
+00066:0002	v	p.Reader
+00068:0002	v	p.Writer
+00070:0002	v	p.Reader
+00071:0002	v	int
+captures
+initorder
+---
+testdata/decls/interfaces-methods.vare:40:7: cannot use w (variable of type Wrong) as Reader value in assignment: Wrong does not implement Reader (wrong type for method Read: have func() string, want func() int)
+testdata/decls/interfaces-methods.vare:41:7: cannot use r (variable of type Risky) as Reader value in assignment: Risky does not implement Reader (method Read can fail (cant) and the method of the interface cannot)
+testdata/decls/interfaces-methods.vare:42:18: cannot use f (variable of type File) as Writer value in variable declaration: File does not implement Writer (method Write has pointer receiver)
+testdata/decls/interfaces-methods.vare:45:7: cannot use f (variable of type File) as ReadWriter value in assignment: File does not implement ReadWriter (method Write has pointer receiver)
+testdata/decls/interfaces-methods.vare:46:7: cannot use h (variable of type Half) as ReadWriter value in assignment: Half does not implement ReadWriter (missing method Write)
+testdata/decls/interfaces-methods.vare:58:9: impossible type assertion: r.(int): int does not implement Reader (missing method Read)
+testdata/decls/interfaces-methods.vare:59:9: impossible type assertion: r.(Wrong): Wrong does not implement Reader (wrong type for method Read: have func() string, want func() int)
+testdata/decls/interfaces-methods.vare:61:6: invalid operation: e (variable of type error) is not an interface
+testdata/decls/interfaces-methods.vare:62:6: invalid operation: e (variable of type error) is not an interface
+testdata/decls/interfaces-methods.vare:71:7: impossible type switch case: int: int does not implement Reader (missing method Read)
+testdata/decls/interfaces-methods.vare:75:15: duplicate case Reader in type switch (previous case at testdata/decls/interfaces-methods.vare:75:7)
+testdata/decls/interfaces-methods.vare:82:5: rw.Close undefined (type ReadWriter has no method Close)
+testdata/decls/interfaces-methods.vare:87:16: (*Reader).Read undefined (type *Reader has no method Read)
+testdata/decls/interfaces-methods.vare:90:11: invalid recursive type: the interface embeds itself
+testdata/decls/interfaces-methods.vare:91:8: invalid recursive type: the interface embeds itself
+testdata/decls/interfaces-methods.vare:92:8: invalid recursive type: the interface embeds itself
+testdata/decls/interfaces-methods.vare:96:2: duplicate method Read
+exit 1

@@ -80,6 +80,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-4.3-assertions.vare:40:1: missing return
 testdata/reduced/errors-4.3-assertions.vare:43:7: cannot use type comparable outside a type constraint

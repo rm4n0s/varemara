@@ -262,6 +262,40 @@ routes
 slicelits
 implicits
 captures
+initorder
+00026:0010	add(1)	_
+00027:0010	add()	_
+00028:0010	add(1, 2, 3)	_
+00029:0010	add(1, s)	_
+00030:0010	add("a", 2)	_
+00031:0010	add(1.5, 2)	_
+00032:0010	add(f, i)	_
+00033:0010	add(two())	_
+00034:0010	add(one())	_
+00035:0010	add(1, two())	_
+00036:0010	add(none(), 1)	_
+00037:0010	add(none())	_
+00038:0010	add(1, nil)	_
+00039:0010	add(int, 1)	_
+00040:0010	add(i, undefined)	_
+00041:0010	mixed(two())	_
+00042:0010	mixed(s, "x")	_
+00043:0010	warm(f)	_
+00044:0010	warm(1.5)	_
+00045:0010	none(1)	_
+00046:0010	fn(1, 2)	_
+00047:0010	fn("a")	_
+00048:0010	notFn()	_
+00049:0010	i()	_
+00050:0010	one()()	_
+00051:0010	nil()	_
+00052:0010	undefined()	_
+00053:0010	add(1, i...)	_
+00054:0010	one() + none()	_
+00055:0010	two() + 1	_
+00056:0010	-two()	_
+00057:0010	two()	_
+00058:0010	x	_
 ---
 testdata/decls/calls-all.vare:26:14: not enough arguments in call to add: have (number), want (int, int)
 testdata/decls/calls-all.vare:27:14: not enough arguments in call to add: have (), want (int, int)

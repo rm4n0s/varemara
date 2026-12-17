@@ -1,0 +1,40 @@
+package p
+
+type Reader interface{ Read() int }
+type Writer interface{ Write(s string) int }
+type Closer interface{ Close() }
+
+type ReadWriter interface {
+	Reader
+	Writer
+}
+
+type ReadWriteCloser interface {
+	ReadWriter
+	Closer
+	Reader // the same method again is one
+}
+
+type Late interface {
+	Close()
+	ReadWriter
+	Seek(n int) int
+}
+
+type File struct{}
+
+func (File) Read() int          { return 0 }
+func (File) Write(s string) int { return 0 }
+func (File) Close()             {}
+
+type Part struct{}
+
+func (Part) Read() int          { return 0 }
+func (Part) Write(s string) int { return 0 }
+
+type Y interface {
+	ReadWriter
+	ReadWriteCloser
+}
+
+var _ Y = File{}

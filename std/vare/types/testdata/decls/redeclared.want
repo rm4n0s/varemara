@@ -29,6 +29,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/redeclared.vare:5:6: A redeclared in this block (the other declaration is at testdata/decls/redeclared.vare:4:6)
 testdata/decls/redeclared.vare:8:5: v redeclared in this block (the other declaration is at testdata/decls/redeclared.vare:7:5)

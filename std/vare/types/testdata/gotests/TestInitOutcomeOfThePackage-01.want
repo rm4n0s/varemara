@@ -17,6 +17,8 @@ routes
 slicelits
 implicits
 captures
+initorder
+00006:0015	init.Stopped	r
 ---
 testdata/gotests/TestInitOutcomeOfThePackage-01.vare:6:15: undefined: init
 exit 1

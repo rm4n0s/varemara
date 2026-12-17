@@ -197,6 +197,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 ../../../testdata/errors/37.1-minmax.vare:9:10: not enough arguments for min (expected 1, found 0)
 ../../../testdata/errors/37.1-minmax.vare:10:10: not enough arguments for max (expected 1, found 0)

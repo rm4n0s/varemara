@@ -1,0 +1,26 @@
+package p 2 names
+A	type A	p.A = interface{M()}
+B	type B	p.B = interface{p.A; N()}
+recorded: 5 defs, 1 uses, 5 types, 3 scopes, 0 initializers
+types
+00003:0008	interface{M()}	type	interface{M()}
+00003:0020	func()	type	func()
+00004:0008	interface{A; N()}	type	interface{p.A; N()}
+00005:0002	A	type	p.A
+00006:0003	func()	type	func()
+defs
+00001:0009	p	-
+00003:0006	A	type A	p.A
+00003:0019	M	function M	func()
+00004:0006	B	type B	p.B
+00006:0002	N	function N	func()
+uses
+00005:0002	A	type A	00003:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

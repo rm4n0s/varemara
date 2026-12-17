@@ -1,0 +1,522 @@
+package p 8 names
+Any	type Any	p.Any = any
+Num	type Num	p.Num = int
+Ptr	type Ptr	p.Ptr = *p.T
+Slice	type Slice	p.Slice = []int
+T	type T	p.T = struct{a int; name string}
+calls	function calls	func(t p.T, p *p.T, n p.Num, q p.Ptr, pp **p.T)
+get	variable get	invalid type
+makeT	function makeT	func() p.T
+recorded: 94 defs, 133 uses, 209 types, 29 scopes, 1 initializers
+types
+00004:0008	struct{a int; name string}	type	struct{a int; name string}
+00005:0007	int	type	int
+00006:0007	string	type	string
+00009:0010	int	type	int
+00011:0010	*T	type	*p.T
+00011:0011	T	type	p.T
+00013:0010	interface{}	type	any
+00015:0012	[]int	type	[]int
+00015:0014	int	type	int
+00017:0009	T	type	p.T
+00017:0018	int	type	int
+00017:0031	t	var	p.T
+00017:0031	t.a	var	int
+00019:0009	*T	type	*p.T
+00019:0010	T	type	p.T
+00019:0019	int	type	int
+00019:0026	t	var	*p.T
+00019:0026	t.a	var	int
+00019:0032	a	var	int
+00021:0009	Num	type	p.Num
+00021:0023	Num	type	p.Num
+00021:0036	n	var	p.Num
+00021:0036	n * 2	value	p.Num
+00021:0040	2	const 2	p.Num
+00023:0009	Slice	type	p.Slice
+00023:0022	int	type	int
+00023:0035	len	builtin	invalid type
+00023:0035	len(s)	value	int
+00023:0039	s	var	p.Slice
+00027:0009	T	type	p.T
+00027:0018	int	type	int
+00027:0031	0	const 0	int
+00029:0009	*T	type	*p.T
+00029:0010	T	type	p.T
+00029:0019	int	type	int
+00029:0032	0	const 0	int
+00031:0009	T	type	p.T
+00031:0019	string	type	string
+00031:0035	""	const ""	string
+00033:0009	int	type	int
+00033:0022	int	type	int
+00033:0035	n	var	int
+00033:0035	n * 2	value	int
+00033:0039	2	const 2	int
+00035:0009	*int	type	*int
+00035:0010	int	type	int
+00035:0025	*n	var	int
+00035:0026	n	var	*int
+00035:0030	0	const 0	int
+00037:0009	string	type	string
+00037:0025	bool	type	bool
+00037:0039	s	var	string
+00037:0039	s == ""	value	bool
+00037:0044	""	const ""	string
+00039:0009	Ptr	type	p.Ptr
+00039:0022	T	type	p.T
+00039:0033	*p	var	p.T
+00039:0034	p	var	p.Ptr
+00041:0009	Any	type	p.Any
+00041:0019	bool	type	bool
+00041:0033	true	const true	bool
+00043:0009	**T	type	**p.T
+00043:0010	*T	type	*p.T
+00043:0011	T	type	p.T
+00045:0009	[]T	type	[]p.T
+00045:0011	T	type	p.T
+00045:0022	int	type	int
+00045:0035	len	builtin	invalid type
+00045:0035	len(s)	value	int
+00045:0039	s	var	[]p.T
+00047:0009	struct{a int}	type	struct{a int}
+00047:0019	int	type	int
+00047:0030	int	type	int
+00047:0043	s	var	struct{a int}
+00047:0043	s.a	var	int
+00049:0009	Unknown	type	invalid type
+00051:0009	*Unknown	type	*invalid type
+00051:0010	Unknown	type	invalid type
+00053:0009	T	type	p.T
+00053:0019	int	type	int
+00053:0024	int	type	int
+00053:0037	0	const 0	int
+00055:0009	T	type	p.T
+00055:0020	int	type	int
+00055:0028	int	type	int
+00055:0042	a	var	int
+00057:0009	T	type	p.T
+00062:0009	T	type	p.T
+00064:0009	T	type	p.T
+00069:0014	T	type	p.T
+00069:0025	T	type	p.T
+00069:0025	T{…}	value	p.T
+00071:0014	T	type	p.T
+00071:0019	*T	type	*p.T
+00071:0020	T	type	p.T
+00071:0025	Num	type	p.Num
+00071:0032	Ptr	type	p.Ptr
+00071:0040	**T	type	**p.T
+00071:0041	*T	type	*p.T
+00071:0042	T	type	p.T
+00072:0006	t	var	p.T
+00072:0006	t.Get	value	func() int
+00072:0006	t.Get()	value	int
+00073:0006	p	var	*p.T
+00073:0006	p.Get	value	func() int
+00073:0006	p.Get()	value	int
+00074:0002	t	var	p.T
+00074:0002	t.Set	value	func(a int)
+00074:0002	t.Set(1)	void	()
+00074:0008	1	const 1	int
+00075:0002	p	var	*p.T
+00075:0002	p.Set	value	func(a int)
+00075:0002	p.Set(1)	void	()
+00075:0008	1	const 1	int
+00076:0006	n	var	p.Num
+00076:0006	n.Double	value	func() p.Num
+00076:0006	n.Double()	value	p.Num
+00076:0006	n.Double().Double	value	func() p.Num
+00076:0006	n.Double().Double()	value	p.Num
+00077:0006	makeT	value	func() p.T
+00077:0006	makeT()	value	p.T
+00077:0006	makeT().Get	value	func() int
+00077:0006	makeT().Get()	value	int
+00078:0006	T	type	p.T
+00078:0006	T{…}	value	p.T
+00078:0006	T{…}.Get	value	func() int
+00078:0006	T{…}.Get()	value	int
+00079:0006	Num	type	p.Num
+00079:0006	Num(2)	const 2	p.Num
+00079:0006	Num(2).Double	value	func() p.Num
+00079:0006	Num(2).Double()	value	p.Num
+00079:0010	2	const 2	p.Num
+00080:0002	(&t)	value	*p.T
+00080:0002	(&t).Set	value	func(a int)
+00080:0002	(&t).Set(2)	void	()
+00080:0003	&t	value	*p.T
+00080:0004	t	var	p.T
+00080:0011	2	const 2	int
+00081:0006	(*p)	var	p.T
+00081:0006	(*p).Get	value	func() int
+00081:0006	(*p).Get()	value	int
+00081:0007	*p	var	p.T
+00081:0008	p	var	*p.T
+00082:0006	(*pp)	var	*p.T
+00082:0006	(*pp).Get	value	func() int
+00082:0006	(*pp).Get()	value	int
+00082:0007	*pp	var	*p.T
+00082:0008	pp	var	**p.T
+00083:0002	(*pp)	var	*p.T
+00083:0002	(*pp).Set	value	func(a int)
+00083:0002	(*pp).Set(3)	void	()
+00083:0003	*pp	var	*p.T
+00083:0004	pp	var	**p.T
+00083:0012	3	const 3	int
+00085:0002	makeT	value	func() p.T
+00085:0002	makeT()	value	p.T
+00085:0014	1	const 1	untyped int
+00086:0002	T	type	p.T
+00086:0002	T{…}	value	p.T
+00086:0010	1	const 1	untyped int
+00087:0006	t	var	p.T
+00088:0006	p	var	*p.T
+00089:0006	n	var	p.Num
+00090:0006	q	var	p.Ptr
+00091:0006	pp	var	**p.T
+00092:0006	t	var	p.T
+00092:0006	t.Get	value	func() int
+00092:0006	t.Get(1)	value	int
+00092:0012	1	const 1	untyped int
+00093:0002	t	var	p.T
+00093:0002	t.Set	value	func(a int)
+00093:0002	t.Set()	void	()
+00094:0002	t	var	p.T
+00094:0002	t.Set	value	func(a int)
+00094:0002	t.Set("one")	void	()
+00094:0008	"one"	const "one"	untyped string
+00095:0008	string	type	string
+00095:0017	t	var	p.T
+00095:0017	t.Get	value	func() int
+00095:0017	t.Get()	value	int
+00096:0006	s	var	string
+00097:0007	t	var	p.T
+00097:0007	t.Set	value	func(a int)
+00097:0007	t.Set(1)	void	()
+00097:0013	1	const 1	int
+00099:0002	t	var	p.T
+00099:0002	t.Get	value	func() int
+00100:0002	t	var	p.T
+00101:0006	t	var	p.T
+00101:0006	t.a	var	int
+00102:0010	t	var	p.T
+00103:0006	nil	nil	untyped nil
+00107:0009	*T	type	*p.T
+00107:0010	T	type	p.T
+00107:0020	int	type	int
+00108:0002	t	var	*p.T
+00108:0002	t.Set	value	func(a int)
+00108:0002	t.Set(t.Get() + 1)	void	()
+00108:0008	t	var	*p.T
+00108:0008	t.Get	value	func() int
+00108:0008	t.Get()	value	int
+00108:0008	t.Get() + 1	value	int
+00108:0018	1	const 1	int
+00109:0009	t	var	*p.T
+00109:0009	t.a	var	int
+00112:0009	T	type	p.T
+00113:0012	int	type	int
+00116:0009	Num	type	p.Num
+00116:0025	Num	type	p.Num
+defs
+00002:0009	p	-
+00004:0006	T	type T	p.T
+00005:0002	a	field a	int
+00006:0002	name	field name	string
+00009:0006	Num	type Num	p.Num
+00011:0006	Ptr	type Ptr	p.Ptr
+00013:0006	Any	type Any	p.Any
+00015:0006	Slice	type Slice	p.Slice
+00017:0007	t	variable t	p.T
+00017:0012	Get	function Get	func() int
+00019:0007	t	variable t	*p.T
+00019:0013	Set	function Set	func(a int)
+00019:0017	a	variable a	int
+00021:0007	n	variable n	p.Num
+00021:0014	Double	function Double	func() p.Num
+00023:0007	s	variable s	p.Slice
+00023:0016	Len	function Len	func() int
+00027:0007	t	variable t	p.T
+00027:0012	Get	function Get	func() int
+00029:0007	t	variable t	*p.T
+00029:0013	Get	function Get	func() int
+00031:0007	t	variable t	p.T
+00031:0012	name	function name	func() string
+00033:0007	n	variable n	int
+00033:0014	Twice	function Twice	func() int
+00035:0007	n	variable n	*int
+00035:0015	Clear	function Clear	func()
+00037:0007	s	variable s	string
+00037:0017	Empty	function Empty	func() bool
+00039:0007	p	variable p	p.Ptr
+00039:0014	Deref	function Deref	func() p.T
+00041:0007	a	variable a	p.Any
+00041:0014	Is	function Is	func() bool
+00043:0007	t	variable t	**p.T
+00043:0014	Deep	function Deep	func()
+00045:0007	s	variable s	[]p.T
+00045:0014	Count	function Count	func() int
+00047:0007	s	variable s	struct{a int}
+00047:0017	a	field a	int
+00047:0026	A	function A	func() int
+00049:0007	u	variable u	invalid type
+00049:0018	M	function M	func()
+00051:0007	u	variable u	*invalid type
+00051:0019	N	function N	func()
+00053:0007	t	variable t	p.T
+00053:0012	Same	function Same	func(t int) int
+00053:0017	t	variable t	int
+00055:0007	t	variable t	p.T
+00055:0012	Twice	function Twice	func(a int) (t int)
+00055:0018	a	variable a	int
+00055:0026	t	variable t	int
+00057:0007	t	variable t	p.T
+00057:0017	Two	function Two	func()
+00059:0009	None	function None	func()
+00062:0007	t	variable t	p.T
+00062:0012	_	function _	func()
+00064:0007	t	variable t	p.T
+00064:0012	_	function _	func()
+00067:0005	get	variable get	invalid type
+00069:0006	makeT	function makeT	func() p.T
+00071:0006	calls	function calls	func(t p.T, p *p.T, n p.Num, q p.Ptr, pp **p.T)
+00071:0012	t	variable t	p.T
+00071:0017	p	variable p	*p.T
+00071:0023	n	variable n	p.Num
+00071:0030	q	variable q	p.Ptr
+00071:0037	pp	variable pp	**p.T
+00072:0002	_	-
+00073:0002	_	-
+00076:0002	_	-
+00077:0002	_	-
+00078:0002	_	-
+00079:0002	_	-
+00081:0002	_	-
+00082:0002	_	-
+00087:0002	_	-
+00088:0002	_	-
+00089:0002	_	-
+00090:0002	_	-
+00091:0002	_	-
+00092:0002	_	-
+00095:0006	s	variable s	string
+00096:0002	_	-
+00097:0002	x	variable x	invalid type
+00098:0002	_	-
+00101:0002	_	-
+00102:0002	_	-
+00103:0002	_	-
+00107:0007	t	variable t	*p.T
+00107:0013	Bump	function Bump	func() int
+00112:0007	t	variable t	p.T
+00112:0012	Unused	function Unused	func()
+00113:0006	local	variable local	int
+00116:0007	n	variable n	p.Num
+00116:0014	NoReturn	function NoReturn	func() p.Num
+uses
+00005:0007	int	type int	-
+00006:0007	string	type string	-
+00009:0010	int	type int	-
+00011:0011	T	type T	00004:0006
+00015:0014	int	type int	-
+00017:0009	T	type T	00004:0006
+00017:0018	int	type int	-
+00017:0031	t	variable t	00017:0007
+00017:0033	a	field a	00005:0002
+00019:0010	T	type T	00004:0006
+00019:0019	int	type int	-
+00019:0026	t	variable t	00019:0007
+00019:0028	a	field a	00005:0002
+00019:0032	a	variable a	00019:0017
+00021:0009	Num	type Num	00009:0006
+00021:0023	Num	type Num	00009:0006
+00021:0036	n	variable n	00021:0007
+00023:0009	Slice	type Slice	00015:0006
+00023:0022	int	type int	-
+00023:0035	len	builtin len	-
+00023:0039	s	variable s	00023:0007
+00027:0009	T	type T	00004:0006
+00027:0018	int	type int	-
+00029:0010	T	type T	00004:0006
+00029:0019	int	type int	-
+00031:0009	T	type T	00004:0006
+00031:0019	string	type string	-
+00033:0009	int	type int	-
+00033:0022	int	type int	-
+00033:0035	n	variable n	00033:0007
+00035:0010	int	type int	-
+00035:0026	n	variable n	00035:0007
+00037:0009	string	type string	-
+00037:0025	bool	type bool	-
+00037:0039	s	variable s	00037:0007
+00039:0009	Ptr	type Ptr	00011:0006
+00039:0022	T	type T	00004:0006
+00039:0034	p	variable p	00039:0007
+00041:0009	Any	type Any	00013:0006
+00041:0019	bool	type bool	-
+00041:0033	true	constant true	-
+00043:0011	T	type T	00004:0006
+00045:0011	T	type T	00004:0006
+00045:0022	int	type int	-
+00045:0035	len	builtin len	-
+00045:0039	s	variable s	00045:0007
+00047:0019	int	type int	-
+00047:0030	int	type int	-
+00047:0043	s	variable s	00047:0007
+00047:0045	a	field a	00047:0017
+00053:0009	T	type T	00004:0006
+00053:0019	int	type int	-
+00053:0024	int	type int	-
+00055:0009	T	type T	00004:0006
+00055:0020	int	type int	-
+00055:0028	int	type int	-
+00055:0042	a	variable a	00055:0018
+00057:0009	T	type T	00004:0006
+00062:0009	T	type T	00004:0006
+00064:0009	T	type T	00004:0006
+00069:0014	T	type T	00004:0006
+00069:0025	T	type T	00004:0006
+00071:0014	T	type T	00004:0006
+00071:0020	T	type T	00004:0006
+00071:0025	Num	type Num	00009:0006
+00071:0032	Ptr	type Ptr	00011:0006
+00071:0042	T	type T	00004:0006
+00072:0006	t	variable t	00071:0012
+00072:0008	Get	function Get	00017:0012
+00073:0006	p	variable p	00071:0017
+00073:0008	Get	function Get	00017:0012
+00074:0002	t	variable t	00071:0012
+00074:0004	Set	function Set	00019:0013
+00075:0002	p	variable p	00071:0017
+00075:0004	Set	function Set	00019:0013
+00076:0006	n	variable n	00071:0023
+00076:0008	Double	function Double	00021:0014
+00076:0017	Double	function Double	00021:0014
+00077:0006	makeT	function makeT	00069:0006
+00077:0014	Get	function Get	00017:0012
+00078:0006	T	type T	00004:0006
+00078:0010	Get	function Get	00017:0012
+00079:0006	Num	type Num	00009:0006
+00079:0013	Double	function Double	00021:0014
+00080:0004	t	variable t	00071:0012
+00080:0007	Set	function Set	00019:0013
+00081:0008	p	variable p	00071:0017
+00081:0011	Get	function Get	00017:0012
+00082:0008	pp	variable pp	00071:0037
+00082:0012	Get	function Get	00017:0012
+00083:0004	pp	variable pp	00071:0037
+00083:0008	Set	function Set	00019:0013
+00085:0002	makeT	function makeT	00069:0006
+00085:0010	Set	function Set	00019:0013
+00086:0002	T	type T	00004:0006
+00086:0006	Set	function Set	00019:0013
+00087:0006	t	variable t	00071:0012
+00088:0006	p	variable p	00071:0017
+00089:0006	n	variable n	00071:0023
+00090:0006	q	variable q	00071:0030
+00091:0006	pp	variable pp	00071:0037
+00092:0006	t	variable t	00071:0012
+00092:0008	Get	function Get	00017:0012
+00093:0002	t	variable t	00071:0012
+00093:0004	Set	function Set	00019:0013
+00094:0002	t	variable t	00071:0012
+00094:0004	Set	function Set	00019:0013
+00095:0008	string	type string	-
+00095:0017	t	variable t	00071:0012
+00095:0019	Get	function Get	00017:0012
+00096:0006	s	variable s	00095:0006
+00097:0007	t	variable t	00071:0012
+00097:0009	Set	function Set	00019:0013
+00098:0006	x	variable x	00097:0002
+00099:0002	t	variable t	00071:0012
+00099:0004	Get	function Get	00017:0012
+00100:0002	t	variable t	00071:0012
+00101:0006	t	variable t	00071:0012
+00101:0008	a	field a	00005:0002
+00102:0010	t	variable t	00071:0012
+00103:0006	nil	nil	-
+00107:0010	T	type T	00004:0006
+00107:0020	int	type int	-
+00108:0002	t	variable t	00107:0007
+00108:0004	Set	function Set	00019:0013
+00108:0008	t	variable t	00107:0007
+00108:0010	Get	function Get	00017:0012
+00109:0009	t	variable t	00107:0007
+00109:0011	a	field a	00005:0002
+00112:0009	T	type T	00004:0006
+00113:0012	int	type int	-
+00116:0009	Num	type Num	00009:0006
+00116:0025	Num	type Num	00009:0006
+selections
+00017:0031	t.a	field	a	p.T	0	[0]	false	-
+00019:0026	t.a	field	a	*p.T	0	[0]	true	-
+00047:0043	s.a	field	a	struct{a int}	0	[0]	false	-
+00072:0006	t.Get	method	Get	p.T	0	[]	false	p.T
+00073:0006	p.Get	method	Get	*p.T	0	[]	true	*p.T
+00074:0002	t.Set	method	Set	p.T	0	[]	false	p.T
+00075:0002	p.Set	method	Set	*p.T	0	[]	true	*p.T
+00076:0006	n.Double	method	Double	p.Num	0	[]	false	p.Num
+00076:0006	n.Double().Double	method	Double	p.Num	0	[]	false	p.Num
+00077:0006	makeT().Get	method	Get	p.T	0	[]	false	p.T
+00078:0006	T{…}.Get	method	Get	p.T	0	[]	false	p.T
+00079:0006	Num(2).Double	method	Double	p.Num	0	[]	false	p.Num
+00080:0002	(&t).Set	method	Set	*p.T	0	[]	true	*p.T
+00081:0006	(*p).Get	method	Get	p.T	0	[]	false	p.T
+00082:0006	(*pp).Get	method	Get	*p.T	0	[]	true	*p.T
+00083:0002	(*pp).Set	method	Set	*p.T	0	[]	true	*p.T
+00092:0006	t.Get	method	Get	p.T	0	[]	false	p.T
+00093:0002	t.Set	method	Set	p.T	0	[]	false	p.T
+00094:0002	t.Set	method	Set	p.T	0	[]	false	p.T
+00095:0017	t.Get	method	Get	p.T	0	[]	false	p.T
+00097:0007	t.Set	method	Set	p.T	0	[]	false	p.T
+00099:0002	t.Get	method	Get	p.T	0	[]	false	p.T
+00101:0006	t.a	field	a	p.T	0	[0]	false	-
+00108:0002	t.Set	method	Set	*p.T	0	[]	true	*p.T
+00108:0008	t.Get	method	Get	*p.T	0	[]	true	*p.T
+00109:0009	t.a	field	a	*p.T	0	[0]	true	-
+routes
+slicelits
+implicits
+captures
+initorder
+00067:0011	Get	get
+---
+../../../testdata/errors/4.1-methods.vare:27:12: method T.Get already declared at ../../../testdata/errors/4.1-methods.vare:17:12
+../../../testdata/errors/4.1-methods.vare:29:13: method T.Get already declared at ../../../testdata/errors/4.1-methods.vare:17:12
+../../../testdata/errors/4.1-methods.vare:31:12: field and method with the same name name (the field is declared at ../../../testdata/errors/4.1-methods.vare:6:2)
+../../../testdata/errors/4.1-methods.vare:33:7: cannot define new methods on non-local type int
+../../../testdata/errors/4.1-methods.vare:35:7: cannot define new methods on non-local type int
+../../../testdata/errors/4.1-methods.vare:37:7: cannot define new methods on non-local type string
+../../../testdata/errors/4.1-methods.vare:39:7: invalid receiver type Ptr (pointer or interface type)
+../../../testdata/errors/4.1-methods.vare:41:7: invalid receiver type Any (pointer or interface type)
+../../../testdata/errors/4.1-methods.vare:43:7: invalid receiver type **T: a method belongs to a type with a name, or to a pointer to one
+../../../testdata/errors/4.1-methods.vare:45:7: invalid receiver type []T: a method belongs to a type with a name, or to a pointer to one
+../../../testdata/errors/4.1-methods.vare:47:7: invalid receiver type struct{a int}: a method belongs to a type with a name, or to a pointer to one
+../../../testdata/errors/4.1-methods.vare:49:9: undefined: Unknown
+../../../testdata/errors/4.1-methods.vare:51:10: undefined: Unknown
+../../../testdata/errors/4.1-methods.vare:53:17: t redeclared: it is the name of the receiver
+../../../testdata/errors/4.1-methods.vare:55:26: t redeclared in the results of this function
+../../../testdata/errors/4.1-methods.vare:57:6: method has multiple receivers
+../../../testdata/errors/4.1-methods.vare:59:6: method has no receiver
+../../../testdata/errors/4.1-methods.vare:67:11: undefined: Get
+../../../testdata/errors/4.1-methods.vare:85:2: cannot call pointer method Set on T: the value has no address
+../../../testdata/errors/4.1-methods.vare:86:2: cannot call pointer method Set on T: the value has no address
+../../../testdata/errors/4.1-methods.vare:87:8: t.Missing undefined (type T has no field or method Missing)
+../../../testdata/errors/4.1-methods.vare:88:8: p.Missing undefined (type *T has no field or method Missing)
+../../../testdata/errors/4.1-methods.vare:89:8: n.Get undefined (type Num has no field or method Get)
+../../../testdata/errors/4.1-methods.vare:90:8: q.Get undefined (type Ptr has no field or method Get)
+../../../testdata/errors/4.1-methods.vare:91:9: pp.Get undefined (type **T has no field or method Get: a pointer to a pointer is not followed)
+../../../testdata/errors/4.1-methods.vare:92:12: too many arguments in call to t.Get: have (number), want ()
+../../../testdata/errors/4.1-methods.vare:93:8: not enough arguments in call to t.Set: have (), want (int)
+../../../testdata/errors/4.1-methods.vare:94:8: cannot use "one" (untyped string constant) as int value in argument
+../../../testdata/errors/4.1-methods.vare:95:17: cannot use t.Get() (value of type int) as string value in variable declaration
+../../../testdata/errors/4.1-methods.vare:97:7: t.Set(1) (no value) used as value
+../../../testdata/errors/4.1-methods.vare:99:2: t.Get (value of type func() int) is not used
+../../../testdata/errors/4.1-methods.vare:100:4: cannot refer to blank field or method
+../../../testdata/errors/4.1-methods.vare:101:10: t.a.Get undefined (type int has no field or method Get)
+../../../testdata/errors/4.1-methods.vare:102:6: undefined: Get
+../../../testdata/errors/4.1-methods.vare:103:10: invalid operation: nil has no field or method Get
+../../../testdata/errors/4.1-methods.vare:109:15: undefined: undefinedInMethod
+../../../testdata/errors/4.1-methods.vare:113:6: declared and not used: local
+../../../testdata/errors/4.1-methods.vare:117:1: missing return
+exit 1

@@ -17,6 +17,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-05.vare:4:17: branch is a statement of its own: it names the step of its function from there on (SPEC §8.3)
 exit 1

@@ -1,0 +1,18 @@
+package p
+
+import "unsafe"
+
+type Cx complex128
+type S struct {
+	a int8
+	z complex128
+	b int8
+}
+type T struct {
+	a int8
+	z complex64
+}
+
+var _ = unsafe.Pointer(nil)
+
+const c = -1i

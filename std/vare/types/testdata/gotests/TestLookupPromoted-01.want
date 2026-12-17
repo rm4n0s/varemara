@@ -1,0 +1,93 @@
+package p 10 names
+A	type A	p.A = struct{}
+B	type B	p.B = struct{}
+Both	type Both	p.Both = struct{p.A; p.B}
+Fld	type Fld	p.Fld = struct{Get int}
+Holder	type Holder	p.Holder = struct{p.I}
+I	type I	p.I = interface{Get() int; Set()}
+Leaf	type Leaf	p.Leaf = struct{}
+Mid	type Mid	p.Mid = struct{p.Leaf}
+Mixed	type Mixed	p.Mixed = struct{p.A; p.Fld}
+Top	type Top	p.Top = struct{pad int; *p.Mid}
+recorded: 19 defs, 17 uses, 34 types, 7 scopes, 0 initializers
+types
+00003:0011	struct{}	type	struct{}
+00005:0007	*Leaf	type	*p.Leaf
+00005:0008	Leaf	type	p.Leaf
+00006:0007	Leaf	type	p.Leaf
+00006:0019	int	type	int
+00006:0032	0	const 0	int
+00008:0010	struct{Leaf}	type	struct{p.Leaf}
+00008:0018	Leaf	type	p.Leaf
+00010:0010	struct{pad int; *Mid}	type	struct{pad int; *p.Mid}
+00011:0006	int	type	int
+00012:0002	*Mid	type	*p.Mid
+00012:0003	Mid	type	p.Mid
+00015:0008	interface{Get() int; Set()}	type	interface{Get() int; Set()}
+00016:0005	func() int	type	func() int
+00016:0008	int	type	int
+00017:0005	func()	type	func()
+00020:0013	struct{I}	type	struct{p.I}
+00020:0021	I	type	p.I
+00022:0008	struct{}	type	struct{}
+00024:0007	A	type	p.A
+00024:0016	int	type	int
+00024:0029	1	const 1	int
+00026:0008	struct{}	type	struct{}
+00028:0007	B	type	p.B
+00028:0016	int	type	int
+00028:0029	2	const 2	int
+00030:0011	struct{A; B}	type	struct{p.A; p.B}
+00031:0002	A	type	p.A
+00032:0002	B	type	p.B
+00035:0010	struct{Get int}	type	struct{Get int}
+00035:0022	int	type	int
+00037:0012	struct{A; Fld}	type	struct{p.A; p.Fld}
+00038:0002	A	type	p.A
+00039:0002	Fld	type	p.Fld
+defs
+00001:0009	p	-
+00003:0006	Leaf	type Leaf	p.Leaf
+00005:0014	Set	function Set	func()
+00006:0013	Get	function Get	func() int
+00008:0006	Mid	type Mid	p.Mid
+00010:0006	Top	type Top	p.Top
+00011:0002	pad	field pad	int
+00015:0006	I	type I	p.I
+00016:0002	Get	function Get	func() int
+00017:0002	Set	function Set	func()
+00020:0006	Holder	type Holder	p.Holder
+00022:0006	A	type A	p.A
+00024:0010	Get	function Get	func() int
+00026:0006	B	type B	p.B
+00028:0010	Get	function Get	func() int
+00030:0006	Both	type Both	p.Both
+00035:0006	Fld	type Fld	p.Fld
+00035:0018	Get	field Get	int
+00037:0006	Mixed	type Mixed	p.Mixed
+uses
+00005:0008	Leaf	type Leaf	00003:0006
+00006:0007	Leaf	type Leaf	00003:0006
+00006:0019	int	type int	-
+00008:0018	Leaf	type Leaf	00003:0006
+00011:0006	int	type int	-
+00012:0003	Mid	type Mid	00008:0006
+00016:0008	int	type int	-
+00020:0021	I	type I	00015:0006
+00024:0007	A	type A	00022:0006
+00024:0016	int	type int	-
+00028:0007	B	type B	00026:0006
+00028:0016	int	type int	-
+00031:0002	A	type A	00022:0006
+00032:0002	B	type B	00026:0006
+00035:0022	int	type int	-
+00038:0002	A	type A	00022:0006
+00039:0002	Fld	type Fld	00035:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

@@ -1,0 +1,47 @@
+package p 6 names
+Alias	type Alias	p.Celsius = float64
+Celsius	type Celsius	p.Celsius = float64
+Closer	type Closer	p.Closer = interface{Close()}
+N	constant N	untyped int
+Node	type Node	p.Node = struct{next *p.Node; value int}
+T	type T	interface{p.Closer; Flush() cant}
+recorded: 11 defs, 5 uses, 12 types, 3 scopes, 0 initializers
+types
+00003:0011	3	const 3	untyped int
+00005:0014	float64	type	float64
+00006:0014	Celsius	type	p.Celsius
+00007:0011	struct{next *Node; value int}	type	struct{next *p.Node; value int}
+00008:0008	*Node	type	*p.Node
+00008:0009	Node	type	p.Node
+00009:0008	int	type	int
+00011:0013	interface{Close()}	type	interface{Close()}
+00011:0029	func()	type	func()
+00012:0010	interface{Closer; Flush() cant}	type	interface{p.Closer; Flush() cant}
+00013:0002	Closer	type	p.Closer
+00014:0007	func() cant	type	func() cant
+defs
+00001:0009	p	-
+00003:0007	N	constant N	untyped int
+00005:0006	Celsius	type Celsius	p.Celsius
+00006:0006	Alias	type Alias	p.Celsius
+00007:0006	Node	type Node	p.Node
+00008:0002	next	field next	*p.Node
+00009:0002	value	field value	int
+00011:0006	Closer	type Closer	p.Closer
+00011:0024	Close	function Close	func()
+00012:0006	T	type T	interface{p.Closer; Flush() cant}
+00014:0002	Flush	function Flush	func() cant
+uses
+00005:0014	float64	type float64	-
+00006:0014	Celsius	type Celsius	00005:0006
+00008:0009	Node	type Node	00007:0006
+00009:0008	int	type int	-
+00013:0002	Closer	type Closer	00011:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

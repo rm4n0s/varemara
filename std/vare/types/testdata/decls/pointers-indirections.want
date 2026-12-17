@@ -147,6 +147,28 @@ routes
 slicelits
 implicits
 captures
+initorder
+00023:0006	*a	_
+00024:0006	*1	_
+00025:0006	*s	_
+00026:0006	*pt	_
+00027:0006	*nil	_
+00028:0006	**p	_
+00029:0006	*one()	_
+00030:0006	*len	_
+00031:0006	1	_
+00032:0006	"s"	_
+00033:0006	a	_
+00034:0006	&pt	_
+00035:0006	p	_
+00036:0006	pp	_
+00037:0006	p + 1	_
+00038:0006	p + p	_
+00039:0006	p < p	_
+00040:0006	p == a	_
+00041:0006	p == &pt	_
+00042:0006	*p + **pp	_
+00043:0006	p == *pp	_
 ---
 testdata/decls/pointers-indirections.vare:19:2: pt redeclared in this block (the other declaration is at testdata/decls/pointers-indirections.vare:10:5)
 testdata/decls/pointers-indirections.vare:23:7: invalid operation: cannot indirect a (variable of type int)

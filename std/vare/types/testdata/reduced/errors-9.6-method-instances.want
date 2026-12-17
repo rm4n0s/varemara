@@ -50,6 +50,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-9.6-method-instances.vare:28:9: undefined: Box
 testdata/reduced/errors-9.6-method-instances.vare:29:4: c.Stream undefined (type *Crawler has no field or method Stream)

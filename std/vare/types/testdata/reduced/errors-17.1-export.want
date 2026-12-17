@@ -36,6 +36,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-17.1-export.vare:11:2: undefined: tick
 testdata/reduced/errors-17.1-export.vare:12:7: undefined: tick

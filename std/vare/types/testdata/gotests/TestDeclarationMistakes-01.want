@@ -39,6 +39,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-01.vare:6:24: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
 testdata/gotests/TestDeclarationMistakes-01.vare:6:55: cannot store v.(error): the interface still holds the error (use v.(error).Clone())

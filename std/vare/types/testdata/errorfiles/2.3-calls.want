@@ -455,6 +455,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 ../../../testdata/errors/2.3-calls.vare:17:6: not enough arguments in call to add: have (number), want (int, int)
 ../../../testdata/errors/2.3-calls.vare:18:6: not enough arguments in call to add: have (), want (int, int)

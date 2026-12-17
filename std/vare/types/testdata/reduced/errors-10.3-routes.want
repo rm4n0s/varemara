@@ -49,6 +49,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-10.3-routes.vare:17:8: o.hurt undefined (type *Orc has no field or method hurt)
 exit 1

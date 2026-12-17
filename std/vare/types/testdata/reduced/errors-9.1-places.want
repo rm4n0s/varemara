@@ -17,6 +17,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-9.1-places.vare:11:2: undefined: places
 testdata/reduced/errors-9.1-places.vare:11:9: undefined: mem

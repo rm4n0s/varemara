@@ -102,6 +102,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestComplexMistakes-01.vare:28:12: cannot assign to real(z) (neither addressable nor a map index expression)
 exit 1

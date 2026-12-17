@@ -415,6 +415,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/stmts-returns.vare:24:1: missing return
 testdata/decls/stmts-returns.vare:33:1: missing return

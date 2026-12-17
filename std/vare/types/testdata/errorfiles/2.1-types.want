@@ -1,0 +1,243 @@
+package types 33 names
+A1	type A1	types.A1 = [?]int
+A10	type A10	types.A10 = [5]int
+A11	type A11	types.A11 = [2]int
+A12	type A12	types.A12 = [8]types.A9
+A2	type A2	types.A2 = [?]int
+A3	type A3	types.A3 = [?]int
+A4	type A4	types.A4 = [?]int
+A5	type A5	types.A5 = [?]int
+A6	type A6	types.A6 = [?]int
+A7	type A7	types.A7 = [?]int
+A8	type A8	types.A8 = [?]int
+A9	type A9	types.A9 = [4]int
+I1	type I1	types.I1 = interface{M(); N() int}
+I2	type I2	types.I2 = any
+I3	type I3	types.I3 = interface{int}
+I4	type I4	types.I4 = interface{types.I1}
+I5	type I5	types.I5 = interface{types.S1}
+NotStruct	type NotStruct	types.NotStruct = int
+Packed	type Packed	types.Packed = struct{a uint8; b uint32}
+S1	type S1	types.S1 = struct{a int; b string}
+S2	type S2	types.S2 = struct{a int; b int; _ int; _ int}
+U1	type U1	types.U1 = invalid type
+U2	type U2	types.U2 = invalid type
+U3	type U3	types.U3 = invalid type
+U4	type U4	types.U4 = invalid type
+U5	type U5	types.U5 = invalid type
+U6	type U6	types.U6 = invalid type
+length	function length	func() int
+n	variable n	int
+negative	constant negative	int
+size	constant size	untyped int
+typedSize	constant typedSize	int8
+u7	variable u7	invalid type
+recorded: 49 defs, 41 uses, 85 types, 5 scopes, 2 initializers
+types
+00004:0009	3	const 3	int
+00006:0014	4	const 4	untyped int
+00008:0017	int8	type	int8
+00008:0024	5	const 5	int8
+00010:0016	int	type	int
+00010:0022	-1	const -1	int
+00010:0023	1	const 1	untyped int
+00012:0015	int	type	int
+00012:0028	2	const 2	int
+00015:0009	[n]int	type	[?]int
+00015:0012	int	type	int
+00016:0009	[missing]int	type	[?]int
+00016:0018	int	type	int
+00017:0009	[-1]int	type	[?]int
+00017:0010	-1	const -1	untyped int
+00017:0011	1	const 1	untyped int
+00017:0013	int	type	int
+00018:0009	[1.5]int	type	[?]int
+00018:0010	1.5	const 1.5	untyped float
+00018:0014	int	type	int
+00019:0009	[length()]int	type	[?]int
+00019:0010	length	value	func() int
+00019:0010	length()	value	int
+00019:0019	int	type	int
+00020:0009	["a"]int	type	[?]int
+00020:0010	"a"	const "a"	untyped string
+00020:0014	int	type	int
+00021:0009	[negative]int	type	[?]int
+00021:0010	negative	const -1	int
+00021:0019	int	type	int
+00022:0009	[1 << 70]int	type	[?]int
+00022:0010	1	const 1	untyped int
+00022:0010	1 << 70	const 1180591620717411303424	untyped int
+00022:0015	70	const 70	untyped int
+00022:0018	int	type	int
+00023:0009	[size]int	type	[4]int
+00023:0010	size	const 4	untyped int
+00023:0015	int	type	int
+00024:0010	[typedSize]int	type	[5]int
+00024:0011	typedSize	const 5	int8
+00024:0021	int	type	int
+00025:0010	[2.0]int	type	[2]int
+00025:0011	2.0	const 2	untyped float
+00025:0015	int	type	int
+00026:0010	[size * 2]A9	type	[8]types.A9
+00026:0011	size	const 4	untyped int
+00026:0011	size * 2	const 8	untyped int
+00026:0018	2	const 2	untyped int
+00026:0020	A9	type	types.A9
+00029:0009	missingType	type	invalid type
+00030:0009	n	type	invalid type
+00031:0009	_	type	invalid type
+00032:0009	len	type	invalid type
+00033:0009	length	type	invalid type
+00034:0009	size	type	invalid type
+00036:0008	_	type	invalid type
+00039:0009	struct{a int; b string; a bool}	type	struct{a int; b string}
+00040:0004	int	type	int
+00041:0004	string	type	string
+00042:0004	bool	type	bool
+00045:0009	struct{a, b, a int; _ int; _ int}	type	struct{a int; b int; _ int; _ int}
+00046:0010	int	type	int
+00047:0007	int	type	int
+00048:0007	int	type	int
+00052:0013	struct{a uint8; b uint32}	type	struct{a uint8; b uint32}
+00053:0004	uint8	type	uint8
+00054:0004	uint32	type	uint32
+00058:0016	int	type	int
+00061:0009	interface{M(); N() int; M()}	type	interface{M(); N() int}
+00062:0003	func()	type	func()
+00063:0003	func() int	type	func() int
+00063:0006	int	type	int
+00064:0003	func()	type	func()
+00067:0009	interface{_()}	type	any
+00071:0009	interface{int}	type	interface{int}
+00072:0002	int	type	int
+00075:0009	interface{I1}	type	interface{types.I1}
+00076:0002	I1	type	types.I1
+00079:0009	interface{S1}	type	interface{types.S1}
+00080:0002	S1	type	types.S1
+00083:0009	n	var	int
+00083:0009	n + length()	value	int
+00083:0013	length	value	func() int
+00083:0013	length()	value	int
+00084:0007	A9	type	types.A9
+defs
+00002:0009	types	-
+00004:0005	n	variable n	int
+00006:0007	size	constant size	untyped int
+00008:0007	typedSize	constant typedSize	int8
+00010:0007	negative	constant negative	int
+00012:0006	length	function length	func() int
+00015:0006	A1	type A1	types.A1
+00016:0006	A2	type A2	types.A2
+00017:0006	A3	type A3	types.A3
+00018:0006	A4	type A4	types.A4
+00019:0006	A5	type A5	types.A5
+00020:0006	A6	type A6	types.A6
+00021:0006	A7	type A7	types.A7
+00022:0006	A8	type A8	types.A8
+00023:0006	A9	type A9	types.A9
+00024:0006	A10	type A10	types.A10
+00025:0006	A11	type A11	types.A11
+00026:0006	A12	type A12	types.A12
+00029:0006	U1	type U1	types.U1
+00030:0006	U2	type U2	types.U2
+00031:0006	U3	type U3	types.U3
+00032:0006	U4	type U4	types.U4
+00033:0006	U5	type U5	types.U5
+00034:0006	U6	type U6	types.U6
+00036:0005	u7	variable u7	invalid type
+00039:0006	S1	type S1	types.S1
+00040:0002	a	field a	int
+00041:0002	b	field b	string
+00042:0002	a	field a	bool
+00045:0006	S2	type S2	types.S2
+00046:0002	a	field a	int
+00046:0005	b	field b	int
+00046:0008	a	field a	int
+00047:0002	_	field _	int
+00048:0002	_	field _	int
+00052:0006	Packed	type Packed	types.Packed
+00053:0002	a	field a	uint8
+00054:0002	b	field b	uint32
+00058:0006	NotStruct	type NotStruct	types.NotStruct
+00061:0006	I1	type I1	types.I1
+00062:0002	M	function M	func()
+00063:0002	N	function N	func() int
+00064:0002	M	function M	func()
+00067:0006	I2	type I2	types.I2
+00071:0006	I3	type I3	types.I3
+00075:0006	I4	type I4	types.I4
+00079:0006	I5	type I5	types.I5
+00083:0005	_	variable _	int
+00084:0005	_	variable _	types.A9
+uses
+00008:0017	int8	type int8	-
+00010:0016	int	type int	-
+00012:0015	int	type int	-
+00015:0010	n	variable n	00004:0005
+00015:0012	int	type int	-
+00016:0018	int	type int	-
+00017:0013	int	type int	-
+00018:0014	int	type int	-
+00019:0010	length	function length	00012:0006
+00019:0019	int	type int	-
+00020:0014	int	type int	-
+00021:0010	negative	constant negative	00010:0007
+00021:0019	int	type int	-
+00022:0018	int	type int	-
+00023:0010	size	constant size	00006:0007
+00023:0015	int	type int	-
+00024:0011	typedSize	constant typedSize	00008:0007
+00024:0021	int	type int	-
+00025:0015	int	type int	-
+00026:0011	size	constant size	00006:0007
+00026:0020	A9	type A9	00023:0006
+00030:0009	n	variable n	00004:0005
+00032:0009	len	builtin len	-
+00033:0009	length	function length	00012:0006
+00034:0009	size	constant size	00006:0007
+00040:0004	int	type int	-
+00041:0004	string	type string	-
+00042:0004	bool	type bool	-
+00046:0010	int	type int	-
+00047:0007	int	type int	-
+00048:0007	int	type int	-
+00053:0004	uint8	type uint8	-
+00054:0004	uint32	type uint32	-
+00058:0016	int	type int	-
+00063:0006	int	type int	-
+00072:0002	int	type int	-
+00076:0002	I1	type I1	00061:0006
+00080:0002	S1	type S1	00039:0006
+00083:0009	n	variable n	00004:0005
+00083:0013	length	function length	00012:0006
+00084:0007	A9	type A9	00023:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+00004:0009	3	n
+00083:0009	n + length()	_
+---
+../../../testdata/errors/2.1-types.vare:15:10: invalid array length n
+../../../testdata/errors/2.1-types.vare:16:10: undefined array length missing or missing type constraint
+../../../testdata/errors/2.1-types.vare:17:10: invalid array length -1 (untyped int constant)
+../../../testdata/errors/2.1-types.vare:18:10: array length 1.5 (untyped float constant) must be integer
+../../../testdata/errors/2.1-types.vare:19:10: array length length() (value of type int) must be constant
+../../../testdata/errors/2.1-types.vare:20:10: array length "a" (untyped string constant) must be integer
+../../../testdata/errors/2.1-types.vare:21:10: invalid array length negative (constant -1 of type int)
+../../../testdata/errors/2.1-types.vare:22:10: invalid array length 1 << 70 (untyped int constant 1180591620717411303424)
+../../../testdata/errors/2.1-types.vare:29:9: undefined: missingType
+../../../testdata/errors/2.1-types.vare:30:9: n is not a type
+../../../testdata/errors/2.1-types.vare:31:9: cannot use _ as type
+../../../testdata/errors/2.1-types.vare:32:9: len is not a type
+../../../testdata/errors/2.1-types.vare:33:9: length is not a type
+../../../testdata/errors/2.1-types.vare:34:9: size is not a type
+../../../testdata/errors/2.1-types.vare:36:8: cannot use _ as type
+../../../testdata/errors/2.1-types.vare:42:2: a redeclared (the other declaration is at ../../../testdata/errors/2.1-types.vare:40:2)
+../../../testdata/errors/2.1-types.vare:46:8: a redeclared (the other declaration is at ../../../testdata/errors/2.1-types.vare:46:2)
+../../../testdata/errors/2.1-types.vare:58:6: //vare:packed is for a struct type
+../../../testdata/errors/2.1-types.vare:64:2: duplicate method M
+../../../testdata/errors/2.1-types.vare:68:2: methods must have a unique non-blank name
+exit 1

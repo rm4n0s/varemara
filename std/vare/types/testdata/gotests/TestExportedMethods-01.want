@@ -1,0 +1,152 @@
+package p 15 names
+A	type A	p.A = struct{}
+B	type B	p.B = struct{}
+Both	type Both	p.Both = struct{p.A; p.B}
+Fld	type Fld	p.Fld = struct{Get int}
+Holder	type Holder	p.Holder = struct{p.I}
+I	type I	p.I = interface{Name() string; hidden()}
+Ifc	type Ifc	p.Ifc = interface{Name() string}
+Leaf	type Leaf	p.Leaf = struct{}
+Mid	type Mid	p.Mid = struct{p.Leaf}
+Mixed	type Mixed	p.Mixed = struct{p.A; p.Fld}
+Names	type Names	p.Names = []string
+Num	type Num	p.Num = int
+Own	type Own	p.Own = struct{p.Leaf}
+Ptr	type Ptr	p.Ptr = *p.Leaf
+Top	type Top	p.Top = struct{pad int; *p.Mid}
+recorded: 32 defs, 33 uses, 59 types, 15 scopes, 0 initializers
+types
+00003:0011	struct{}	type	struct{}
+00005:0007	Leaf	type	p.Leaf
+00005:0019	int	type	int
+00005:0032	0	const 0	int
+00006:0007	*Leaf	type	*p.Leaf
+00006:0008	Leaf	type	p.Leaf
+00006:0018	int	type	int
+00007:0007	Leaf	type	p.Leaf
+00009:0010	struct{Leaf}	type	struct{p.Leaf}
+00009:0018	Leaf	type	p.Leaf
+00010:0010	struct{pad int; *Mid}	type	struct{pad int; *p.Mid}
+00011:0006	int	type	int
+00012:0002	*Mid	type	*p.Mid
+00012:0003	Mid	type	p.Mid
+00015:0008	interface{Name() string; hidden()}	type	interface{Name() string; hidden()}
+00016:0006	func() string	type	func() string
+00016:0009	string	type	string
+00017:0008	func()	type	func()
+00020:0013	struct{I}	type	struct{p.I}
+00020:0021	I	type	p.I
+00022:0008	struct{}	type	struct{}
+00024:0007	A	type	p.A
+00024:0016	int	type	int
+00024:0029	1	const 1	int
+00026:0008	struct{}	type	struct{}
+00028:0007	B	type	p.B
+00028:0016	int	type	int
+00028:0029	2	const 2	int
+00030:0011	struct{A; B}	type	struct{p.A; p.B}
+00031:0002	A	type	p.A
+00032:0002	B	type	p.B
+00035:0010	struct{Get int}	type	struct{Get int}
+00035:0022	int	type	int
+00036:0012	struct{A; Fld}	type	struct{p.A; p.Fld}
+00037:0002	A	type	p.A
+00038:0002	Fld	type	p.Fld
+00041:0010	int	type	int
+00043:0007	Num	type	p.Num
+00043:0018	Num	type	p.Num
+00043:0031	0	const 0	p.Num
+00044:0007	*Num	type	*p.Num
+00044:0008	Num	type	p.Num
+00046:0012	[]string	type	[]string
+00046:0014	string	type	string
+00048:0007	Names	type	p.Names
+00048:0020	int	type	int
+00048:0033	0	const 0	int
+00050:0010	*Leaf	type	*p.Leaf
+00050:0011	Leaf	type	p.Leaf
+00052:0010	struct{Leaf}	type	struct{p.Leaf}
+00052:0018	Leaf	type	p.Leaf
+00054:0007	Own	type	p.Own
+00054:0018	int	type	int
+00054:0031	7	const 7	int
+00056:0007	Own	type	p.Own
+00057:0007	Own	type	p.Own
+00059:0010	interface{Name() string}	type	interface{Name() string}
+00059:0025	func() string	type	func() string
+00059:0028	string	type	string
+defs
+00001:0009	p	-
+00003:0006	Leaf	type Leaf	p.Leaf
+00005:0013	Get	function Get	func() int
+00006:0014	Set	function Set	func(int)
+00007:0013	hidden	function hidden	func()
+00009:0006	Mid	type Mid	p.Mid
+00010:0006	Top	type Top	p.Top
+00011:0002	pad	field pad	int
+00015:0006	I	type I	p.I
+00016:0002	Name	function Name	func() string
+00017:0002	hidden	function hidden	func()
+00020:0006	Holder	type Holder	p.Holder
+00022:0006	A	type A	p.A
+00024:0010	Get	function Get	func() int
+00026:0006	B	type B	p.B
+00028:0010	Get	function Get	func() int
+00030:0006	Both	type Both	p.Both
+00035:0006	Fld	type Fld	p.Fld
+00035:0018	Get	field Get	int
+00036:0006	Mixed	type Mixed	p.Mixed
+00041:0006	Num	type Num	p.Num
+00043:0012	Abs	function Abs	func() p.Num
+00044:0013	Inc	function Inc	func()
+00046:0006	Names	type Names	p.Names
+00048:0014	Len	function Len	func() int
+00050:0006	Ptr	type Ptr	p.Ptr
+00052:0006	Own	type Own	p.Own
+00054:0012	Get	function Get	func() int
+00056:0012	Zed	function Zed	func()
+00057:0012	Alpha	function Alpha	func()
+00059:0006	Ifc	type Ifc	p.Ifc
+00059:0021	Name	function Name	func() string
+uses
+00005:0007	Leaf	type Leaf	00003:0006
+00005:0019	int	type int	-
+00006:0008	Leaf	type Leaf	00003:0006
+00006:0018	int	type int	-
+00007:0007	Leaf	type Leaf	00003:0006
+00009:0018	Leaf	type Leaf	00003:0006
+00011:0006	int	type int	-
+00012:0003	Mid	type Mid	00009:0006
+00016:0009	string	type string	-
+00020:0021	I	type I	00015:0006
+00024:0007	A	type A	00022:0006
+00024:0016	int	type int	-
+00028:0007	B	type B	00026:0006
+00028:0016	int	type int	-
+00031:0002	A	type A	00022:0006
+00032:0002	B	type B	00026:0006
+00035:0022	int	type int	-
+00037:0002	A	type A	00022:0006
+00038:0002	Fld	type Fld	00035:0006
+00041:0010	int	type int	-
+00043:0007	Num	type Num	00041:0006
+00043:0018	Num	type Num	00041:0006
+00044:0008	Num	type Num	00041:0006
+00046:0014	string	type string	-
+00048:0007	Names	type Names	00046:0006
+00048:0020	int	type int	-
+00050:0011	Leaf	type Leaf	00003:0006
+00052:0018	Leaf	type Leaf	00003:0006
+00054:0007	Own	type Own	00052:0006
+00054:0018	int	type int	-
+00056:0007	Own	type Own	00052:0006
+00057:0007	Own	type Own	00052:0006
+00059:0028	string	type string	-
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

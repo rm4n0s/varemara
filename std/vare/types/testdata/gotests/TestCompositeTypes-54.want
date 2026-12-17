@@ -136,5 +136,7 @@ routes
 slicelits
 implicits
 captures
+initorder
+00030:0014	Point{…}.X	result
 ---
 exit 0

@@ -230,6 +230,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 ../../../testdata/errors/3.4-builtins.vare:16:10: invalid argument: p (variable of type point) for built-in println: a struct or an array is printed field by field
 ../../../testdata/errors/3.4-builtins.vare:17:8: invalid argument: a (variable of type [2]int) for built-in print: a struct or an array is printed field by field

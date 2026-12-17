@@ -273,6 +273,7 @@ slicelits
 00030:0007	[]int{…}	[1]int
 implicits
 captures
+initorder
 ---
 ../../../testdata/errors/2.4-pointers.vare:14:7: invalid operation: cannot take address of 1 (untyped int constant)
 ../../../testdata/errors/2.4-pointers.vare:15:7: invalid operation: cannot take address of limit (untyped int constant 10)

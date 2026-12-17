@@ -30,6 +30,9 @@ routes
 slicelits
 implicits
 captures
+initorder
+00011:0011	init->load.Missing	tag
+00013:0012	load->init.Missing	none
 ---
 ../../../testdata/errors/37.2-init-tag.vare:11:22: load has no tag Missing: its cant list has NoFile
 ../../../testdata/errors/37.2-init-tag.vare:13:23: init has no tag Missing: it has no tags of its own

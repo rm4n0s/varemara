@@ -124,42 +124,6 @@ type TypeInstance struct {
 	TypeArgs []Type    // one for each type parameter
 }
 
-// A Config says how a package is checked (import.go, step 42.7): the part that
-// Check reads.
-type Config struct {
-	// Path is the import path of the package. When it is empty, the path
-	// is the name of the package.
-	Path string
-
-	// Name is the name of the package. When it is empty, it is the name
-	// of the package clause of the first file.
-	Name string
-
-	// Imports has the packages that the files may import, by import
-	// path. A path with a nil package is one that could not be loaded:
-	// whoever loaded the packages has reported it, and the checker says
-	// nothing more about it. A path that is not in the map is reported
-	// by the checker.
-	Imports map[string]*Package
-
-	// Runtime is the package runtime of the program, which has the type
-	// of context.allocator and context.temp (SPEC §11.1). It is nil for
-	// the runtime itself, which has the type in its own scope, and for a
-	// package that is checked alone: context is then a diagnostic.
-	Runtime *Package
-
-	// Std says that the package is one of the standard library: only
-	// such a package may have //vare:nostep (SPEC §4.5).
-	Std bool
-}
-
-// An importUse is one import declaration of a file (import.go, step 42.7).
-type importUse struct {
-	name *PkgName
-	spec *ast.ImportSpec
-	path string
-}
-
 // An instDiag is a diagnostic inside an instance: the same one is shown
 // once, whichever instance has it first (typeparam.go, step 42.7).
 type instDiag struct {

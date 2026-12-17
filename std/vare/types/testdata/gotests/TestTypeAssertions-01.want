@@ -1,0 +1,101 @@
+package p 3 names
+Rect	type Rect	p.Rect = struct{}
+Shape	type Shape	p.Shape = interface{Area() int}
+f	function f	func(a any, s p.Shape)
+recorded: 22 defs, 25 uses, 38 types, 4 scopes, 0 initializers
+types
+00003:0012	interface{Area() int}	type	interface{Area() int}
+00003:0027	func() int	type	func() int
+00003:0030	int	type	int
+00005:0011	struct{}	type	struct{}
+00007:0007	*Rect	type	*p.Rect
+00007:0008	Rect	type	p.Rect
+00007:0021	int	type	int
+00007:0034	0	const 0	int
+00009:0010	any	type	any
+00009:0017	Shape	type	p.Shape
+00010:0009	a	var	any
+00010:0009	a.(int)	value	int
+00010:0012	int	type	int
+00011:0013	a	var	any
+00011:0013	a.(string)	value	(string, bool)
+00011:0016	string	type	string
+00012:0019	(s.(*Rect))	value	(*p.Rect, bool)
+00012:0020	s	var	p.Shape
+00012:0020	s.(*Rect)	value	(*p.Rect, bool)
+00012:0023	*Rect	type	*p.Rect
+00012:0024	Rect	type	p.Rect
+00013:0010	s	var	p.Shape
+00013:0010	s.(any)	value	any
+00013:0013	any	type	any
+00014:0011	Shape	type	p.Shape
+00015:0002	five	var	p.Shape
+00015:0008	ok	var	bool
+00015:0013	a	var	any
+00015:0013	a.(*Rect)	value	(*p.Rect, bool)
+00015:0016	*Rect	type	*p.Rect
+00015:0017	Rect	type	p.Rect
+00016:0024	one	var	int
+00016:0029	two	var	string
+00016:0034	ok	var	bool
+00016:0038	three	var	*p.Rect
+00016:0045	ok3	var	bool
+00016:0050	four	var	any
+00016:0056	five	var	p.Shape
+defs
+00001:0009	p	-
+00003:0006	Shape	type Shape	p.Shape
+00003:0023	Area	function Area	func() int
+00005:0006	Rect	type Rect	p.Rect
+00007:0014	Area	function Area	func() int
+00009:0006	f	function f	func(a any, s p.Shape)
+00009:0008	a	variable a	any
+00009:0015	s	variable s	p.Shape
+00010:0002	one	variable one	int
+00011:0002	two	variable two	string
+00011:0007	ok	variable ok	bool
+00012:0006	three	variable three	*p.Rect
+00012:0013	ok3	variable ok3	bool
+00013:0002	four	variable four	any
+00014:0006	five	variable five	p.Shape
+00016:0002	_	-
+00016:0005	_	-
+00016:0008	_	-
+00016:0011	_	-
+00016:0014	_	-
+00016:0017	_	-
+00016:0020	_	-
+uses
+00003:0030	int	type int	-
+00007:0008	Rect	type Rect	00005:0006
+00007:0021	int	type int	-
+00009:0010	any	type any	-
+00009:0017	Shape	type Shape	00003:0006
+00010:0009	a	variable a	00009:0008
+00010:0012	int	type int	-
+00011:0013	a	variable a	00009:0008
+00011:0016	string	type string	-
+00012:0020	s	variable s	00009:0015
+00012:0024	Rect	type Rect	00005:0006
+00013:0010	s	variable s	00009:0015
+00013:0013	any	type any	-
+00014:0011	Shape	type Shape	00003:0006
+00015:0002	five	variable five	00014:0006
+00015:0008	ok	variable ok	00011:0007
+00015:0013	a	variable a	00009:0008
+00015:0017	Rect	type Rect	00005:0006
+00016:0024	one	variable one	00010:0002
+00016:0029	two	variable two	00011:0002
+00016:0034	ok	variable ok	00011:0007
+00016:0038	three	variable three	00012:0006
+00016:0045	ok3	variable ok3	00012:0013
+00016:0050	four	variable four	00013:0002
+00016:0056	five	variable five	00014:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

@@ -1,0 +1,495 @@
+package p 12 names
+Box	type Box	p.Box = struct{v int}
+Celsius	type Celsius	p.Celsius = float64
+Counter	type Counter	p.Counter = struct{n int}
+Deep	type Deep	p.Deep = struct{*p.Named; tag string}
+Named	type Named	p.Named = struct{p.Counter; name string}
+Names	type Names	p.Names = []string
+Op	type Op	p.Op = func(int, int) int
+Shape	type Shape	p.Shape = interface{Area() int}
+Square	type Square	p.Square = struct{side int}
+asShape	function asShape	func() p.Shape
+calls	function calls	func()
+order	function order	func() int
+recorded: 72 defs, 141 uses, 219 types, 17 scopes, 0 initializers
+types
+00005:0014	struct{n int}	type	struct{n int}
+00005:0024	int	type	int
+00007:0009	*Counter	type	*p.Counter
+00007:0010	Counter	type	p.Counter
+00007:0032	1	const 1	int
+00007:0032	c	var	*p.Counter
+00007:0032	c.n	var	int
+00008:0009	Counter	type	p.Counter
+00008:0024	int	type	int
+00008:0039	c	var	p.Counter
+00008:0039	c.n	var	int
+00009:0009	Counter	type	p.Counter
+00009:0026	int	type	int
+00009:0039	c	var	p.Counter
+00009:0039	c.n	var	int
+00009:0039	c.n * 2	value	int
+00009:0045	2	const 2	int
+00011:0014	float64	type	float64
+00013:0009	Celsius	type	p.Celsius
+00013:0031	float64	type	float64
+00013:0048	float64	type	float64
+00013:0048	float64(t)	value	float64
+00013:0048	float64(t) * 9	value	float64
+00013:0048	float64(t) * 9 / 5	value	float64
+00013:0048	float64(t) * 9 / 5 + 32	value	float64
+00013:0056	t	var	p.Celsius
+00013:0059	9	const 9	float64
+00013:0061	5	const 5	float64
+00013:0065	32	const 32	float64
+00015:0012	[]string	type	[]string
+00015:0014	string	type	string
+00017:0009	Names	type	p.Names
+00017:0022	int	type	int
+00017:0035	len	builtin	invalid type
+00017:0035	len(n)	value	int
+00017:0039	n	var	p.Names
+00019:0009	func(int, int) int	type	func(int, int) int
+00019:0014	int	type	int
+00019:0019	int	type	int
+00019:0024	int	type	int
+00021:0009	Op	type	p.Op
+00021:0024	int	type	int
+00021:0029	int	type	int
+00021:0042	o	var	p.Op
+00021:0042	o(a, b)	value	int
+00021:0044	a	var	int
+00021:0047	b	var	int
+00023:0012	struct{Counter; name string}	type	struct{p.Counter; name string}
+00024:0002	Counter	type	p.Counter
+00025:0007	string	type	string
+00028:0011	struct{*Named; tag string}	type	struct{*p.Named; tag string}
+00029:0002	*Named	type	*p.Named
+00029:0003	Named	type	p.Named
+00030:0006	string	type	string
+00033:0009	Deep	type	p.Deep
+00033:0021	int	type	int
+00033:0034	d	var	p.Deep
+00033:0034	d.Counter	var	p.Counter
+00033:0034	d.Counter.Get	value	func() int
+00033:0034	d.Counter.Get()	value	int
+00033:0034	d.Counter.Get() + 1	value	int
+00033:0052	1	const 1	int
+00036:0009	*Box	type	*p.Box
+00036:0010	Box	type	p.Box
+00036:0021	int	type	int
+00036:0028	b	var	*p.Box
+00036:0028	b.v	var	int
+00036:0034	v	var	int
+00038:0010	struct{v int}	type	struct{v int}
+00038:0020	int	type	int
+00040:0009	Box	type	p.Box
+00040:0022	int	type	int
+00040:0035	b	var	p.Box
+00040:0035	b.v	var	int
+00043:0008	Counter	type	p.Counter
+00044:0002	c	var	p.Counter
+00044:0002	c.Inc	value	func()
+00044:0002	c.Inc()	void	()
+00045:0007	&c	value	*p.Counter
+00045:0008	c	var	p.Counter
+00046:0002	p	var	*p.Counter
+00046:0002	p.Inc	value	func()
+00046:0002	p.Inc()	void	()
+00047:0006	c	var	p.Counter
+00047:0006	c.Get	value	func() int
+00047:0006	c.Get()	value	int
+00047:0006	c.Get() + p.Get()	value	int
+00047:0006	c.Get() + p.Get() + c.twice()	value	int
+00047:0016	p	var	*p.Counter
+00047:0016	p.Get	value	func() int
+00047:0016	p.Get()	value	int
+00047:0026	c	var	p.Counter
+00047:0026	c.twice	value	func() int
+00047:0026	c.twice()	value	int
+00048:0007	c	var	p.Counter
+00048:0007	c.Get	value	func() int
+00049:0007	(*Counter)	type	*p.Counter
+00049:0007	(*Counter).Inc	value	func(*p.Counter)
+00049:0008	*Counter	type	*p.Counter
+00049:0009	Counter	type	p.Counter
+00050:0007	Counter	type	p.Counter
+00050:0007	Counter.Get	value	func(p.Counter) int
+00051:0007	(*Counter)	type	*p.Counter
+00051:0007	(*Counter).Get	value	func(*p.Counter) int
+00051:0008	*Counter	type	*p.Counter
+00051:0009	Counter	type	p.Counter
+00052:0002	g	var	func(*p.Counter)
+00052:0002	g(p)	void	()
+00052:0004	p	var	*p.Counter
+00053:0006	f	var	func() int
+00053:0006	f()	value	int
+00053:0006	f() + h(c)	value	int
+00053:0006	f() + h(c) + i(p)	value	int
+00053:0012	h	var	func(p.Counter) int
+00053:0012	h(c)	value	int
+00053:0014	c	var	p.Counter
+00053:0019	i	var	func(*p.Counter) int
+00053:0019	i(p)	value	int
+00053:0021	p	var	*p.Counter
+00055:0007	Celsius	type	p.Celsius
+00055:0007	Celsius(36.6)	const 36.6	p.Celsius
+00055:0015	36.6	const 36.6	p.Celsius
+00056:0006	t	var	p.Celsius
+00056:0006	t.Fahrenheit	value	func() float64
+00056:0006	t.Fahrenheit()	value	float64
+00057:0008	Names	type	p.Names
+00058:0006	n	var	p.Names
+00058:0006	n.Len	value	func() int
+00058:0006	n.Len()	value	int
+00059:0006	Names	type	p.Names
+00059:0006	Names.Len	value	func(p.Names) int
+00059:0006	Names.Len(n)	value	int
+00059:0016	n	var	p.Names
+00060:0009	Op	type	p.Op
+00060:0009	Op((func(a, b int) int literal))	value	p.Op
+00060:0012	(func(a, b int) int literal)	value	func(a int, b int) int
+00060:0012	func(a, b int) int	type	func(a int, b int) int
+00060:0022	int	type	int
+00060:0027	int	type	int
+00060:0040	a	var	int
+00060:0040	a + b	value	int
+00060:0044	b	var	int
+00061:0006	add	var	p.Op
+00061:0006	add.Apply	value	func(a int, b int) int
+00061:0006	add.Apply(1, 2)	value	int
+00061:0016	1	const 1	int
+00061:0019	2	const 2	int
+00063:0009	Named	type	p.Named
+00064:0002	nm	var	p.Named
+00064:0002	nm.Inc	value	func()
+00064:0002	nm.Inc()	void	()
+00065:0006	nm	var	p.Named
+00065:0006	nm.Get	value	func() int
+00065:0006	nm.Get()	value	int
+00066:0007	Deep	type	p.Deep
+00066:0007	Deep{…}	value	p.Deep
+00066:0019	&nm	value	*p.Named
+00066:0020	nm	var	p.Named
+00067:0002	d	var	p.Deep
+00067:0002	d.Inc	value	func()
+00067:0002	d.Inc()	void	()
+00068:0006	d	var	p.Deep
+00068:0006	d.Get	value	func() int
+00068:0006	d.Get()	value	int
+00068:0006	d.Get() + d.Named.Get()	value	int
+00068:0006	d.Get() + d.Named.Get() + d.Counter.Get()	value	int
+00068:0016	d	var	p.Deep
+00068:0016	d.Named	var	*p.Named
+00068:0016	d.Named.Get	value	func() int
+00068:0016	d.Named.Get()	value	int
+00068:0032	d	var	p.Deep
+00068:0032	d.Counter	var	p.Counter
+00068:0032	d.Counter.Get	value	func() int
+00068:0032	d.Counter.Get()	value	int
+00069:0008	Box	type	p.Box
+00070:0002	b	var	p.Box
+00070:0002	b.Put	value	func(v int)
+00070:0002	b.Put(1)	void	()
+00070:0008	1	const 1	int
+00071:0006	b	var	p.Box
+00071:0006	b.Value	value	func() int
+00071:0006	b.Value()	value	int
+00072:0006	Box	type	p.Box
+00072:0006	Box.Value	value	func(p.Box) int
+00073:0006	(*Box)	type	*p.Box
+00073:0006	(*Box).Put	value	func(*p.Box, v int)
+00073:0007	*Box	type	*p.Box
+00073:0008	Box	type	p.Box
+00076:0012	interface{Area() int}	type	interface{Area() int}
+00076:0027	func() int	type	func() int
+00076:0030	int	type	int
+00078:0013	struct{side int}	type	struct{side int}
+00078:0026	int	type	int
+00080:0009	Square	type	p.Square
+00080:0024	int	type	int
+00080:0037	s	var	p.Square
+00080:0037	s.side	var	int
+00080:0037	s.side * s.side	value	int
+00080:0046	s	var	p.Square
+00080:0046	s.side	var	int
+00082:0016	Shape	type	p.Shape
+00083:0008	Shape	type	p.Shape
+00083:0016	Square	type	p.Square
+00083:0016	Square{…}	value	p.Square
+00083:0023	3	const 3	int
+00084:0006	s	var	p.Shape
+00084:0006	s.Area	value	func() int
+00084:0006	s.Area()	value	int
+00085:0007	s	var	p.Shape
+00085:0007	s.Area	value	func() int
+00086:0006	m	var	func() int
+00086:0006	m()	value	int
+00087:0009	s	var	p.Shape
+00090:0014	int	type	int
+00091:0010	Box	type	p.Box
+00091:0010	Box{…}	value	p.Box
+00091:0010	Box{…}.Value	value	func() int
+00091:0010	Box{…}.Value()	value	int
+00092:0009	v	var	int
+defs
+00003:0009	p	-
+00005:0006	Counter	type Counter	p.Counter
+00005:0022	n	field n	int
+00007:0007	c	variable c	*p.Counter
+00007:0019	Inc	function Inc	func()
+00008:0007	c	variable c	p.Counter
+00008:0018	Get	function Get	func() int
+00009:0007	c	variable c	p.Counter
+00009:0018	twice	function twice	func() int
+00011:0006	Celsius	type Celsius	p.Celsius
+00013:0007	t	variable t	p.Celsius
+00013:0018	Fahrenheit	function Fahrenheit	func() float64
+00015:0006	Names	type Names	p.Names
+00017:0007	n	variable n	p.Names
+00017:0016	Len	function Len	func() int
+00019:0006	Op	type Op	p.Op
+00021:0007	o	variable o	p.Op
+00021:0013	Apply	function Apply	func(a int, b int) int
+00021:0019	a	variable a	int
+00021:0022	b	variable b	int
+00023:0006	Named	type Named	p.Named
+00025:0002	name	field name	string
+00028:0006	Deep	type Deep	p.Deep
+00030:0002	tag	field tag	string
+00033:0007	d	variable d	p.Deep
+00033:0015	Get	function Get	func() int
+00036:0007	b	variable b	*p.Box
+00036:0015	Put	function Put	func(v int)
+00036:0019	v	variable v	int
+00038:0006	Box	type Box	p.Box
+00038:0018	v	field v	int
+00040:0007	b	variable b	p.Box
+00040:0014	Value	function Value	func() int
+00042:0006	calls	function calls	func()
+00043:0006	c	variable c	p.Counter
+00045:0002	p	variable p	*p.Counter
+00047:0002	_	-
+00048:0002	f	variable f	func() int
+00049:0002	g	variable g	func(*p.Counter)
+00050:0002	h	variable h	func(p.Counter) int
+00051:0002	i	variable i	func(*p.Counter) int
+00053:0002	_	-
+00055:0002	t	variable t	p.Celsius
+00056:0002	_	-
+00057:0006	n	variable n	p.Names
+00058:0002	_	-
+00059:0002	_	-
+00060:0002	add	variable add	p.Op
+00060:0017	a	variable a	int
+00060:0020	b	variable b	int
+00061:0002	_	-
+00063:0006	nm	variable nm	p.Named
+00065:0002	_	-
+00066:0002	d	variable d	p.Deep
+00068:0002	_	-
+00069:0006	b	variable b	p.Box
+00071:0002	_	-
+00072:0002	_	-
+00073:0002	_	-
+00076:0006	Shape	type Shape	p.Shape
+00076:0023	Area	function Area	func() int
+00078:0006	Square	type Square	p.Square
+00078:0021	side	field side	int
+00080:0007	s	variable s	p.Square
+00080:0017	Area	function Area	func() int
+00082:0006	asShape	function asShape	func() p.Shape
+00083:0006	s	variable s	p.Shape
+00084:0002	_	-
+00085:0002	m	variable m	func() int
+00086:0002	_	-
+00090:0006	order	function order	func() int
+00091:0006	v	variable v	int
+uses
+00005:0024	int	type int	-
+00007:0010	Counter	type Counter	00005:0006
+00007:0032	c	variable c	00007:0007
+00007:0034	n	field n	00005:0022
+00008:0009	Counter	type Counter	00005:0006
+00008:0024	int	type int	-
+00008:0039	c	variable c	00008:0007
+00008:0041	n	field n	00005:0022
+00009:0009	Counter	type Counter	00005:0006
+00009:0026	int	type int	-
+00009:0039	c	variable c	00009:0007
+00009:0041	n	field n	00005:0022
+00011:0014	float64	type float64	-
+00013:0009	Celsius	type Celsius	00011:0006
+00013:0031	float64	type float64	-
+00013:0048	float64	type float64	-
+00013:0056	t	variable t	00013:0007
+00015:0014	string	type string	-
+00017:0009	Names	type Names	00015:0006
+00017:0022	int	type int	-
+00017:0035	len	builtin len	-
+00017:0039	n	variable n	00017:0007
+00019:0014	int	type int	-
+00019:0019	int	type int	-
+00019:0024	int	type int	-
+00021:0009	Op	type Op	00019:0006
+00021:0024	int	type int	-
+00021:0029	int	type int	-
+00021:0042	o	variable o	00021:0007
+00021:0044	a	variable a	00021:0019
+00021:0047	b	variable b	00021:0022
+00024:0002	Counter	type Counter	00005:0006
+00025:0007	string	type string	-
+00029:0003	Named	type Named	00023:0006
+00030:0006	string	type string	-
+00033:0009	Deep	type Deep	00028:0006
+00033:0021	int	type int	-
+00033:0034	d	variable d	00033:0007
+00033:0036	Counter	field Counter	00024:0002
+00033:0044	Get	function Get	00008:0018
+00036:0010	Box	type Box	00038:0006
+00036:0021	int	type int	-
+00036:0028	b	variable b	00036:0007
+00036:0030	v	field v	00038:0018
+00036:0034	v	variable v	00036:0019
+00038:0020	int	type int	-
+00040:0009	Box	type Box	00038:0006
+00040:0022	int	type int	-
+00040:0035	b	variable b	00040:0007
+00040:0037	v	field v	00038:0018
+00043:0008	Counter	type Counter	00005:0006
+00044:0002	c	variable c	00043:0006
+00044:0004	Inc	function Inc	00007:0019
+00045:0008	c	variable c	00043:0006
+00046:0002	p	variable p	00045:0002
+00046:0004	Inc	function Inc	00007:0019
+00047:0006	c	variable c	00043:0006
+00047:0008	Get	function Get	00008:0018
+00047:0016	p	variable p	00045:0002
+00047:0018	Get	function Get	00008:0018
+00047:0026	c	variable c	00043:0006
+00047:0028	twice	function twice	00009:0018
+00048:0007	c	variable c	00043:0006
+00048:0009	Get	function Get	00008:0018
+00049:0009	Counter	type Counter	00005:0006
+00049:0018	Inc	function Inc	00007:0019
+00050:0007	Counter	type Counter	00005:0006
+00050:0015	Get	function Get	00008:0018
+00051:0009	Counter	type Counter	00005:0006
+00051:0018	Get	function Get	00008:0018
+00052:0002	g	variable g	00049:0002
+00052:0004	p	variable p	00045:0002
+00053:0006	f	variable f	00048:0002
+00053:0012	h	variable h	00050:0002
+00053:0014	c	variable c	00043:0006
+00053:0019	i	variable i	00051:0002
+00053:0021	p	variable p	00045:0002
+00055:0007	Celsius	type Celsius	00011:0006
+00056:0006	t	variable t	00055:0002
+00056:0008	Fahrenheit	function Fahrenheit	00013:0018
+00057:0008	Names	type Names	00015:0006
+00058:0006	n	variable n	00057:0006
+00058:0008	Len	function Len	00017:0016
+00059:0006	Names	type Names	00015:0006
+00059:0012	Len	function Len	00017:0016
+00059:0016	n	variable n	00057:0006
+00060:0009	Op	type Op	00019:0006
+00060:0022	int	type int	-
+00060:0027	int	type int	-
+00060:0040	a	variable a	00060:0017
+00060:0044	b	variable b	00060:0020
+00061:0006	add	variable add	00060:0002
+00061:0010	Apply	function Apply	00021:0013
+00063:0009	Named	type Named	00023:0006
+00064:0002	nm	variable nm	00063:0006
+00064:0005	Inc	function Inc	00007:0019
+00065:0006	nm	variable nm	00063:0006
+00065:0009	Get	function Get	00008:0018
+00066:0007	Deep	type Deep	00028:0006
+00066:0012	Named	field Named	00029:0003
+00066:0020	nm	variable nm	00063:0006
+00067:0002	d	variable d	00066:0002
+00067:0004	Inc	function Inc	00007:0019
+00068:0006	d	variable d	00066:0002
+00068:0008	Get	function Get	00033:0015
+00068:0016	d	variable d	00066:0002
+00068:0018	Named	field Named	00029:0003
+00068:0024	Get	function Get	00008:0018
+00068:0032	d	variable d	00066:0002
+00068:0034	Counter	field Counter	00024:0002
+00068:0042	Get	function Get	00008:0018
+00069:0008	Box	type Box	00038:0006
+00070:0002	b	variable b	00069:0006
+00070:0004	Put	function Put	00036:0015
+00071:0006	b	variable b	00069:0006
+00071:0008	Value	function Value	00040:0014
+00072:0006	Box	type Box	00038:0006
+00072:0010	Value	function Value	00040:0014
+00073:0008	Box	type Box	00038:0006
+00073:0013	Put	function Put	00036:0015
+00076:0030	int	type int	-
+00078:0026	int	type int	-
+00080:0009	Square	type Square	00078:0006
+00080:0024	int	type int	-
+00080:0037	s	variable s	00080:0007
+00080:0039	side	field side	00078:0021
+00080:0046	s	variable s	00080:0007
+00080:0048	side	field side	00078:0021
+00082:0016	Shape	type Shape	00076:0006
+00083:0008	Shape	type Shape	00076:0006
+00083:0016	Square	type Square	00078:0006
+00084:0006	s	variable s	00083:0006
+00084:0008	Area	function Area	00076:0023
+00085:0007	s	variable s	00083:0006
+00085:0009	Area	function Area	00076:0023
+00086:0006	m	variable m	00085:0002
+00087:0009	s	variable s	00083:0006
+00090:0014	int	type int	-
+00091:0010	Box	type Box	00038:0006
+00091:0016	Value	function Value	00040:0014
+00092:0009	v	variable v	00091:0006
+selections
+00007:0032	c.n	field	n	*p.Counter	0	[0]	true	-
+00008:0039	c.n	field	n	p.Counter	0	[0]	false	-
+00009:0039	c.n	field	n	p.Counter	0	[0]	false	-
+00033:0034	d.Counter	field	Counter	p.Deep	0	[0 0]	true	-
+00033:0034	d.Counter.Get	method	Get	p.Counter	0	[]	false	p.Counter
+00036:0028	b.v	field	v	*p.Box	0	[0]	true	-
+00040:0035	b.v	field	v	p.Box	0	[0]	false	-
+00044:0002	c.Inc	method	Inc	p.Counter	0	[]	false	p.Counter
+00046:0002	p.Inc	method	Inc	*p.Counter	0	[]	true	*p.Counter
+00047:0006	c.Get	method	Get	p.Counter	0	[]	false	p.Counter
+00047:0016	p.Get	method	Get	*p.Counter	0	[]	true	*p.Counter
+00047:0026	c.twice	method	twice	p.Counter	0	[]	false	p.Counter
+00048:0007	c.Get	method	Get	p.Counter	0	[]	false	p.Counter
+00049:0007	(*Counter).Inc	method expression	Inc	*p.Counter	0	[]	true	*p.Counter
+00050:0007	Counter.Get	method expression	Get	p.Counter	0	[]	false	p.Counter
+00051:0007	(*Counter).Get	method expression	Get	*p.Counter	0	[]	true	*p.Counter
+00056:0006	t.Fahrenheit	method	Fahrenheit	p.Celsius	0	[]	false	p.Celsius
+00058:0006	n.Len	method	Len	p.Names	0	[]	false	p.Names
+00059:0006	Names.Len	method expression	Len	p.Names	0	[]	false	p.Names
+00061:0006	add.Apply	method	Apply	p.Op	0	[]	false	p.Op
+00064:0002	nm.Inc	method	Inc	p.Named	0	[0]	false	p.Counter
+00065:0006	nm.Get	method	Get	p.Named	0	[0]	false	p.Counter
+00067:0002	d.Inc	method	Inc	p.Deep	0	[0 0]	true	p.Counter
+00068:0006	d.Get	method	Get	p.Deep	0	[]	false	p.Deep
+00068:0016	d.Named	field	Named	p.Deep	0	[0]	false	-
+00068:0016	d.Named.Get	method	Get	*p.Named	0	[0]	true	p.Counter
+00068:0032	d.Counter	field	Counter	p.Deep	0	[0 0]	true	-
+00068:0032	d.Counter.Get	method	Get	p.Counter	0	[]	false	p.Counter
+00070:0002	b.Put	method	Put	p.Box	0	[]	false	p.Box
+00071:0006	b.Value	method	Value	p.Box	0	[]	false	p.Box
+00072:0006	Box.Value	method expression	Value	p.Box	0	[]	false	p.Box
+00073:0006	(*Box).Put	method expression	Put	*p.Box	0	[]	true	*p.Box
+00080:0037	s.side	field	side	p.Square	0	[0]	false	-
+00080:0046	s.side	field	side	p.Square	0	[0]	false	-
+00084:0006	s.Area	method	Area	p.Shape	0	[]	false	p.Shape
+00085:0007	s.Area	method	Area	p.Shape	0	[]	false	p.Shape
+00091:0010	Box{…}.Value	method	Value	p.Box	0	[]	false	p.Box
+routes
+slicelits
+implicits
+captures
+00060:0012	
+initorder
+---
+exit 0

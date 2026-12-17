@@ -368,6 +368,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-6.1-generics.vare:22:10: undefined: Max
 testdata/reduced/errors-6.1-generics.vare:22:26: undefined: Max

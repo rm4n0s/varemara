@@ -1,0 +1,115 @@
+package p 3 names
+I	type I	p.I = interface{value(n int) string}
+T	type T	p.T = struct{}
+f	function f	func(t p.T, p *p.T, i p.I)
+recorded: 22 defs, 29 uses, 40 types, 5 scopes, 0 initializers
+types
+00003:0008	struct{}	type	struct{}
+00005:0007	T	type	p.T
+00005:0018	int	type	int
+00005:0023	string	type	string
+00005:0039	""	const ""	string
+00007:0007	*T	type	*p.T
+00007:0008	T	type	p.T
+00007:0024	int	type	int
+00007:0030	int	type	int
+00007:0035	bool	type	bool
+00007:0050	0	const 0	int
+00007:0053	false	const false	bool
+00009:0008	interface{value(n int) string}	type	interface{value(n int) string}
+00010:0007	func(n int) string	type	func(n int) string
+00010:0010	int	type	int
+00010:0015	string	type	string
+00013:0010	T	type	p.T
+00013:0015	*T	type	*p.T
+00013:0016	T	type	p.T
+00013:0021	I	type	p.I
+00014:0006	t	var	p.T
+00014:0006	t.value	value	func(n int) string
+00015:0006	p	var	*p.T
+00015:0006	p.value	value	func(n int) string
+00016:0006	p	var	*p.T
+00016:0006	p.pointer	value	func(a int, b int) (int, bool)
+00017:0006	i	var	p.I
+00017:0006	i.value	value	func(n int) string
+00018:0006	T	type	p.T
+00018:0006	T.value	value	func(p.T, n int) string
+00019:0006	(*T)	type	*p.T
+00019:0006	(*T).value	value	func(*p.T, n int) string
+00019:0007	*T	type	*p.T
+00019:0008	T	type	p.T
+00020:0006	(*T)	type	*p.T
+00020:0006	(*T).pointer	value	func(*p.T, a int, b int) (int, bool)
+00020:0007	*T	type	*p.T
+00020:0008	T	type	p.T
+00021:0006	I	type	p.I
+00021:0006	I.value	value	func(p.I, n int) string
+defs
+00001:0009	p	-
+00003:0006	T	type T	p.T
+00005:0010	value	function value	func(n int) string
+00005:0016	n	variable n	int
+00007:0011	pointer	function pointer	func(a int, b int) (int, bool)
+00007:0019	a	variable a	int
+00007:0022	b	variable b	int
+00009:0006	I	type I	p.I
+00010:0002	value	function value	func(n int) string
+00010:0008	n	variable n	int
+00013:0006	f	function f	func(t p.T, p *p.T, i p.I)
+00013:0008	t	variable t	p.T
+00013:0013	p	variable p	*p.T
+00013:0019	i	variable i	p.I
+00014:0002	_	-
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+uses
+00005:0007	T	type T	00003:0006
+00005:0018	int	type int	-
+00005:0023	string	type string	-
+00007:0008	T	type T	00003:0006
+00007:0024	int	type int	-
+00007:0030	int	type int	-
+00007:0035	bool	type bool	-
+00007:0053	false	constant false	-
+00010:0010	int	type int	-
+00010:0015	string	type string	-
+00013:0010	T	type T	00003:0006
+00013:0016	T	type T	00003:0006
+00013:0021	I	type I	00009:0006
+00014:0006	t	variable t	00013:0008
+00014:0008	value	function value	00005:0010
+00015:0006	p	variable p	00013:0013
+00015:0008	value	function value	00005:0010
+00016:0006	p	variable p	00013:0013
+00016:0008	pointer	function pointer	00007:0011
+00017:0006	i	variable i	00013:0019
+00017:0008	value	function value	00010:0002
+00018:0006	T	type T	00003:0006
+00018:0008	value	function value	00005:0010
+00019:0008	T	type T	00003:0006
+00019:0011	value	function value	00005:0010
+00020:0008	T	type T	00003:0006
+00020:0011	pointer	function pointer	00007:0011
+00021:0006	I	type I	00009:0006
+00021:0008	value	function value	00010:0002
+selections
+00014:0006	t.value	method	value	p.T	0	[]	false	p.T
+00015:0006	p.value	method	value	*p.T	0	[]	true	*p.T
+00016:0006	p.pointer	method	pointer	*p.T	0	[]	true	*p.T
+00017:0006	i.value	method	value	p.I	0	[]	false	p.I
+00018:0006	T.value	method expression	value	p.T	0	[]	false	p.T
+00019:0006	(*T).value	method expression	value	*p.T	0	[]	true	*p.T
+00020:0006	(*T).pointer	method expression	pointer	*p.T	0	[]	true	*p.T
+00021:0006	I.value	method expression	value	p.I	0	[]	false	p.I
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

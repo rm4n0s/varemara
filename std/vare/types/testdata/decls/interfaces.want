@@ -89,6 +89,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/interfaces.vare:6:2: duplicate method M
 testdata/decls/interfaces.vare:7:2: methods must have a unique non-blank name

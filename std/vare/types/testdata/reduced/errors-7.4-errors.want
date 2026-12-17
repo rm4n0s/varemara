@@ -129,6 +129,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-7.4-errors.vare:14:2: cannot assign to err.Tag (neither addressable nor a map index expression)
 testdata/reduced/errors-7.4-errors.vare:15:2: cannot assign to err.Message (neither addressable nor a map index expression)

@@ -1,0 +1,550 @@
+package p 5 names
+conversions	function conversions	func(p *p.point, n int, u uintptr, f float64, s []int)
+functions	function functions	func(p *p.point, up unsafe.Pointer, f float64)
+point	type point	p.point = struct{x int32; y int64}
+registers	function registers	func(b *uint8, w *p.size, f *float64, s *p.point, ok *bool, pp **p.point, n int)
+size	type size	p.size = uint16
+recorded: 71 defs, 202 uses, 218 types, 4 scopes, 0 initializers
+types
+00007:0012	struct{x int32; y int64}	type	struct{x int32; y int64}
+00008:0004	int32	type	int32
+00009:0004	int64	type	int64
+00012:0020	*point	type	*p.point
+00012:0021	point	type	p.point
+00012:0030	int	type	int
+00012:0037	uintptr	type	uintptr
+00012:0048	float64	type	float64
+00012:0059	[]int	type	[]int
+00012:0061	int	type	int
+00013:0009	unsafe.Pointer	type	unsafe.Pointer
+00014:0002	up	var	unsafe.Pointer
+00014:0007	unsafe.Pointer	type	unsafe.Pointer
+00014:0007	unsafe.Pointer(p)	value	unsafe.Pointer
+00014:0022	p	var	*p.point
+00015:0002	up	var	unsafe.Pointer
+00015:0007	unsafe.Pointer	type	unsafe.Pointer
+00015:0007	unsafe.Pointer(u)	value	unsafe.Pointer
+00015:0022	u	var	uintptr
+00016:0002	up	var	unsafe.Pointer
+00016:0007	unsafe.Pointer	type	unsafe.Pointer
+00016:0007	unsafe.Pointer(nil)	value	unsafe.Pointer
+00016:0022	nil	nil	unsafe.Pointer
+00017:0002	up	var	unsafe.Pointer
+00017:0007	nil	nil	untyped nil
+00018:0006	(*int)	type	*int
+00018:0006	(*int)(up)	value	*int
+00018:0007	*int	type	*int
+00018:0008	int	type	int
+00018:0013	up	var	unsafe.Pointer
+00019:0006	uintptr	type	uintptr
+00019:0006	uintptr(up)	value	uintptr
+00019:0014	up	var	unsafe.Pointer
+00020:0006	(*point)	type	*p.point
+00020:0006	(*point)(unsafe.Pointer(&n))	value	*p.point
+00020:0007	*point	type	*p.point
+00020:0008	point	type	p.point
+00020:0015	unsafe.Pointer	type	unsafe.Pointer
+00020:0015	unsafe.Pointer(&n)	value	unsafe.Pointer
+00020:0030	&n	value	*int
+00020:0031	n	var	int
+00022:0006	unsafe.Pointer	type	unsafe.Pointer
+00022:0021	n	var	int
+00023:0006	unsafe.Pointer	type	unsafe.Pointer
+00023:0021	0	const 0	untyped int
+00024:0006	unsafe.Pointer	type	unsafe.Pointer
+00024:0021	f	var	float64
+00025:0006	unsafe.Pointer	type	unsafe.Pointer
+00025:0021	s	var	[]int
+00026:0006	unsafe.Pointer	type	unsafe.Pointer
+00026:0021	*p	var	p.point
+00026:0022	p	var	*p.point
+00027:0006	int	type	int
+00027:0010	up	var	unsafe.Pointer
+00028:0006	float64	type	float64
+00028:0014	up	var	unsafe.Pointer
+00029:0006	(*int)	type	*int
+00029:0007	*int	type	*int
+00029:0008	int	type	int
+00029:0013	p	var	*p.point
+00030:0002	up	var	unsafe.Pointer
+00030:0007	p	var	*p.point
+00031:0002	p	var	*p.point
+00031:0006	up	var	unsafe.Pointer
+00032:0007	up	var	unsafe.Pointer
+00033:0006	up	var	unsafe.Pointer
+00033:0011	1	const 1	untyped int
+00034:0006	up	var	unsafe.Pointer
+00034:0011	up	var	unsafe.Pointer
+00035:0006	up	var	unsafe.Pointer
+00035:0011	up	var	unsafe.Pointer
+00036:0006	up	var	unsafe.Pointer
+00036:0006	up == up	value	bool
+00036:0012	up	var	unsafe.Pointer
+00037:0006	up	var	unsafe.Pointer
+00037:0006	up != nil	value	bool
+00037:0012	nil	nil	untyped nil
+00040:0018	*point	type	*p.point
+00040:0019	point	type	p.point
+00040:0029	unsafe.Pointer	type	unsafe.Pointer
+00040:0047	float64	type	float64
+00041:0006	unsafe.Sizeof	builtin	invalid type
+00041:0006	unsafe.Sizeof(*p)	const 16	uintptr
+00041:0020	*p	var	p.point
+00041:0021	p	var	*p.point
+00042:0006	unsafe.Alignof	builtin	invalid type
+00042:0006	unsafe.Alignof(p.y)	const 8	uintptr
+00042:0021	p	var	*p.point
+00042:0021	p.y	var	int64
+00043:0006	unsafe.Offsetof	builtin	invalid type
+00043:0006	unsafe.Offsetof(p.y)	const 8	uintptr
+00043:0022	p	var	*p.point
+00043:0022	p.y	var	int64
+00044:0006	unsafe.Add	builtin	invalid type
+00044:0006	unsafe.Add(up, 8)	value	unsafe.Pointer
+00044:0017	up	var	unsafe.Pointer
+00044:0021	8	const 8	int
+00045:0006	unsafe.Add	builtin	invalid type
+00045:0006	unsafe.Add(up, -8)	value	unsafe.Pointer
+00045:0017	up	var	unsafe.Pointer
+00045:0021	-8	const -8	int
+00045:0022	8	const 8	untyped int
+00046:0006	unsafe.Add	builtin	invalid type
+00046:0006	unsafe.Add(unsafe.Pointer(p), unsafe.Offsetof(p.y))	value	unsafe.Pointer
+00046:0017	unsafe.Pointer	type	unsafe.Pointer
+00046:0017	unsafe.Pointer(p)	value	unsafe.Pointer
+00046:0032	p	var	*p.point
+00046:0036	unsafe.Offsetof	builtin	invalid type
+00046:0036	unsafe.Offsetof(p.y)	const 8	uintptr
+00046:0052	p	var	*p.point
+00046:0052	p.y	var	int64
+00047:0012	[unsafe.Sizeof(int32(0))]byte	type	[4]byte
+00047:0013	unsafe.Sizeof	builtin	invalid type
+00047:0013	unsafe.Sizeof(int32(0))	const 4	uintptr
+00047:0027	int32	type	int32
+00047:0027	int32(0)	const 0	int32
+00047:0033	0	const 0	int32
+00047:0037	byte	type	byte
+00048:0006	small	var	[4]byte
+00050:0006	unsafe.Sizeof	builtin	invalid type
+00051:0006	unsafe.Sizeof	builtin	invalid type
+00051:0020	1	const 1	untyped int
+00051:0023	2	const 2	untyped int
+00052:0006	unsafe.Sizeof	builtin	invalid type
+00052:0020	point	type	p.point
+00053:0006	unsafe.Sizeof	builtin	invalid type
+00053:0020	nil	nil	untyped nil
+00054:0006	unsafe.Offsetof	builtin	invalid type
+00054:0022	p	var	*p.point
+00055:0006	unsafe.Offsetof	builtin	invalid type
+00055:0022	p	var	*p.point
+00056:0006	unsafe.Add	builtin	invalid type
+00056:0017	p	var	*p.point
+00056:0020	8	const 8	int
+00057:0006	unsafe.Add	builtin	invalid type
+00057:0017	up	var	unsafe.Pointer
+00057:0021	f	var	float64
+00058:0006	unsafe.Add	builtin	invalid type
+00058:0017	up	var	unsafe.Pointer
+00058:0021	1.5	const 1.5	untyped float
+00059:0006	unsafe.Add	builtin	invalid type
+00059:0017	up	var	unsafe.Pointer
+00060:0006	unsafe.Sizeof	builtin	invalid type
+00062:0002	unsafe.Sizeof	builtin	invalid type
+00062:0002	unsafe.Sizeof(*p)	const 16	uintptr
+00062:0016	*p	var	p.point
+00062:0017	p	var	*p.point
+00063:0002	unsafe.Add	builtin	invalid type
+00063:0002	unsafe.Add(up, 1)	value	unsafe.Pointer
+00063:0013	up	var	unsafe.Pointer
+00063:0017	1	const 1	int
+00064:0008	unsafe.pointer	type	invalid type
+00068:0011	uint16	type	uint16
+00070:0018	*uint8	type	*uint8
+00070:0019	uint8	type	uint8
+00070:0028	*size	type	*p.size
+00070:0029	size	type	p.size
+00070:0037	*float64	type	*float64
+00070:0038	float64	type	float64
+00070:0049	*point	type	*p.point
+00070:0050	point	type	p.point
+00070:0060	*bool	type	*bool
+00070:0061	bool	type	bool
+00070:0070	**point	type	**p.point
+00070:0071	*point	type	*p.point
+00070:0072	point	type	p.point
+00070:0081	int	type	int
+00071:0006	unsafe.Load	builtin	invalid type
+00071:0006	unsafe.Load(b)	value	uint8
+00071:0018	b	var	*uint8
+00072:0002	unsafe.Load	builtin	invalid type
+00072:0002	unsafe.Load(w)	value	p.size
+00072:0014	w	var	*p.size
+00073:0008	size	type	p.size
+00073:0015	unsafe.Load	builtin	invalid type
+00073:0015	unsafe.Load(w)	value	p.size
+00073:0027	w	var	*p.size
+00074:0002	unsafe.Store	builtin	invalid type
+00074:0002	unsafe.Store(w, v)	void	()
+00074:0015	w	var	*p.size
+00074:0018	v	var	p.size
+00075:0002	unsafe.Store	builtin	invalid type
+00075:0002	unsafe.Store(b, 255)	void	()
+00075:0015	b	var	*uint8
+00075:0018	255	const 255	uint8
+00076:0002	unsafe.Store	builtin	invalid type
+00076:0002	unsafe.Store(pp, unsafe.Load(pp))	void	()
+00076:0015	pp	var	**p.point
+00076:0019	unsafe.Load	builtin	invalid type
+00076:0019	unsafe.Load(pp)	value	*p.point
+00076:0031	pp	var	**p.point
+00077:0002	unsafe.Store	builtin	invalid type
+00077:0002	unsafe.Store(pp, nil)	void	()
+00077:0015	pp	var	**p.point
+00077:0019	nil	nil	untyped nil
+00079:0006	unsafe.Load	builtin	invalid type
+00079:0018	f	var	*float64
+00080:0006	unsafe.Load	builtin	invalid type
+00080:0018	s	var	*p.point
+00081:0006	unsafe.Load	builtin	invalid type
+00081:0018	ok	var	*bool
+00082:0006	unsafe.Load	builtin	invalid type
+00082:0018	n	var	int
+00083:0006	unsafe.Load	builtin	invalid type
+00084:0002	unsafe.Store	builtin	invalid type
+00084:0002	unsafe.Store(b, 256)	void	()
+00084:0015	b	var	*uint8
+00084:0018	256	const 256	untyped int
+00085:0002	unsafe.Store	builtin	invalid type
+00085:0002	unsafe.Store(b, n)	void	()
+00085:0015	b	var	*uint8
+00085:0018	n	var	int
+00086:0002	unsafe.Store	builtin	invalid type
+00086:0015	b	var	*uint8
+00087:0006	unsafe.Store	builtin	invalid type
+00087:0006	unsafe.Store(b, 1)	void	()
+00087:0019	b	var	*uint8
+00087:0022	1	const 1	uint8
+defs
+00003:0009	p	-
+00007:0006	point	type point	p.point
+00008:0002	x	field x	int32
+00009:0002	y	field y	int64
+00012:0006	conversions	function conversions	func(p *p.point, n int, u uintptr, f float64, s []int)
+00012:0018	p	variable p	*p.point
+00012:0028	n	variable n	int
+00012:0035	u	variable u	uintptr
+00012:0046	f	variable f	float64
+00012:0057	s	variable s	[]int
+00013:0006	up	variable up	unsafe.Pointer
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00032:0002	_	-
+00033:0002	_	-
+00034:0002	_	-
+00035:0002	_	-
+00036:0002	_	-
+00037:0002	_	-
+00040:0006	functions	function functions	func(p *p.point, up unsafe.Pointer, f float64)
+00040:0016	p	variable p	*p.point
+00040:0026	up	variable up	unsafe.Pointer
+00040:0045	f	variable f	float64
+00041:0002	_	-
+00042:0002	_	-
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00047:0006	small	variable small	[4]byte
+00048:0002	_	-
+00050:0002	_	-
+00051:0002	_	-
+00052:0002	_	-
+00053:0002	_	-
+00054:0002	_	-
+00055:0002	_	-
+00056:0002	_	-
+00057:0002	_	-
+00058:0002	_	-
+00059:0002	_	-
+00060:0002	_	-
+00061:0002	_	-
+00064:0006	x	variable x	invalid type
+00065:0002	_	-
+00068:0006	size	type size	p.size
+00070:0006	registers	function registers	func(b *uint8, w *p.size, f *float64, s *p.point, ok *bool, pp **p.point, n int)
+00070:0016	b	variable b	*uint8
+00070:0026	w	variable w	*p.size
+00070:0035	f	variable f	*float64
+00070:0047	s	variable s	*p.point
+00070:0057	ok	variable ok	*bool
+00070:0067	pp	variable pp	**p.point
+00070:0079	n	variable n	int
+00071:0002	_	-
+00073:0006	v	variable v	p.size
+00079:0002	_	-
+00080:0002	_	-
+00081:0002	_	-
+00082:0002	_	-
+00083:0002	_	-
+00087:0002	_	-
+uses
+00008:0004	int32	type int32	-
+00009:0004	int64	type int64	-
+00012:0021	point	type point	00007:0006
+00012:0030	int	type int	-
+00012:0037	uintptr	type uintptr	-
+00012:0048	float64	type float64	-
+00012:0061	int	type int	-
+00013:0009	unsafe	package unsafe	00005:0008
+00013:0016	Pointer	type Pointer	-
+00014:0002	up	variable up	00013:0006
+00014:0007	unsafe	package unsafe	00005:0008
+00014:0014	Pointer	type Pointer	-
+00014:0022	p	variable p	00012:0018
+00015:0002	up	variable up	00013:0006
+00015:0007	unsafe	package unsafe	00005:0008
+00015:0014	Pointer	type Pointer	-
+00015:0022	u	variable u	00012:0035
+00016:0002	up	variable up	00013:0006
+00016:0007	unsafe	package unsafe	00005:0008
+00016:0014	Pointer	type Pointer	-
+00016:0022	nil	nil	-
+00017:0002	up	variable up	00013:0006
+00017:0007	nil	nil	-
+00018:0008	int	type int	-
+00018:0013	up	variable up	00013:0006
+00019:0006	uintptr	type uintptr	-
+00019:0014	up	variable up	00013:0006
+00020:0008	point	type point	00007:0006
+00020:0015	unsafe	package unsafe	00005:0008
+00020:0022	Pointer	type Pointer	-
+00020:0031	n	variable n	00012:0028
+00022:0006	unsafe	package unsafe	00005:0008
+00022:0013	Pointer	type Pointer	-
+00022:0021	n	variable n	00012:0028
+00023:0006	unsafe	package unsafe	00005:0008
+00023:0013	Pointer	type Pointer	-
+00024:0006	unsafe	package unsafe	00005:0008
+00024:0013	Pointer	type Pointer	-
+00024:0021	f	variable f	00012:0046
+00025:0006	unsafe	package unsafe	00005:0008
+00025:0013	Pointer	type Pointer	-
+00025:0021	s	variable s	00012:0057
+00026:0006	unsafe	package unsafe	00005:0008
+00026:0013	Pointer	type Pointer	-
+00026:0022	p	variable p	00012:0018
+00027:0006	int	type int	-
+00027:0010	up	variable up	00013:0006
+00028:0006	float64	type float64	-
+00028:0014	up	variable up	00013:0006
+00029:0008	int	type int	-
+00029:0013	p	variable p	00012:0018
+00030:0002	up	variable up	00013:0006
+00030:0007	p	variable p	00012:0018
+00031:0002	p	variable p	00012:0018
+00031:0006	up	variable up	00013:0006
+00032:0007	up	variable up	00013:0006
+00033:0006	up	variable up	00013:0006
+00034:0006	up	variable up	00013:0006
+00034:0011	up	variable up	00013:0006
+00035:0006	up	variable up	00013:0006
+00035:0011	up	variable up	00013:0006
+00036:0006	up	variable up	00013:0006
+00036:0012	up	variable up	00013:0006
+00037:0006	up	variable up	00013:0006
+00037:0012	nil	nil	-
+00040:0019	point	type point	00007:0006
+00040:0029	unsafe	package unsafe	00005:0008
+00040:0036	Pointer	type Pointer	-
+00040:0047	float64	type float64	-
+00041:0006	unsafe	package unsafe	00005:0008
+00041:0013	Sizeof	builtin Sizeof	-
+00041:0021	p	variable p	00040:0016
+00042:0006	unsafe	package unsafe	00005:0008
+00042:0013	Alignof	builtin Alignof	-
+00042:0021	p	variable p	00040:0016
+00042:0023	y	field y	00009:0002
+00043:0006	unsafe	package unsafe	00005:0008
+00043:0013	Offsetof	builtin Offsetof	-
+00043:0022	p	variable p	00040:0016
+00043:0024	y	field y	00009:0002
+00044:0006	unsafe	package unsafe	00005:0008
+00044:0013	Add	builtin Add	-
+00044:0017	up	variable up	00040:0026
+00045:0006	unsafe	package unsafe	00005:0008
+00045:0013	Add	builtin Add	-
+00045:0017	up	variable up	00040:0026
+00046:0006	unsafe	package unsafe	00005:0008
+00046:0013	Add	builtin Add	-
+00046:0017	unsafe	package unsafe	00005:0008
+00046:0024	Pointer	type Pointer	-
+00046:0032	p	variable p	00040:0016
+00046:0036	unsafe	package unsafe	00005:0008
+00046:0043	Offsetof	builtin Offsetof	-
+00046:0052	p	variable p	00040:0016
+00046:0054	y	field y	00009:0002
+00047:0013	unsafe	package unsafe	00005:0008
+00047:0020	Sizeof	builtin Sizeof	-
+00047:0027	int32	type int32	-
+00047:0037	byte	type byte	-
+00048:0006	small	variable small	00047:0006
+00050:0006	unsafe	package unsafe	00005:0008
+00050:0013	Sizeof	builtin Sizeof	-
+00051:0006	unsafe	package unsafe	00005:0008
+00051:0013	Sizeof	builtin Sizeof	-
+00052:0006	unsafe	package unsafe	00005:0008
+00052:0013	Sizeof	builtin Sizeof	-
+00052:0020	point	type point	00007:0006
+00053:0006	unsafe	package unsafe	00005:0008
+00053:0013	Sizeof	builtin Sizeof	-
+00053:0020	nil	nil	-
+00054:0006	unsafe	package unsafe	00005:0008
+00054:0013	Offsetof	builtin Offsetof	-
+00054:0022	p	variable p	00040:0016
+00055:0006	unsafe	package unsafe	00005:0008
+00055:0013	Offsetof	builtin Offsetof	-
+00055:0022	p	variable p	00040:0016
+00056:0006	unsafe	package unsafe	00005:0008
+00056:0013	Add	builtin Add	-
+00056:0017	p	variable p	00040:0016
+00057:0006	unsafe	package unsafe	00005:0008
+00057:0013	Add	builtin Add	-
+00057:0017	up	variable up	00040:0026
+00057:0021	f	variable f	00040:0045
+00058:0006	unsafe	package unsafe	00005:0008
+00058:0013	Add	builtin Add	-
+00058:0017	up	variable up	00040:0026
+00059:0006	unsafe	package unsafe	00005:0008
+00059:0013	Add	builtin Add	-
+00059:0017	up	variable up	00040:0026
+00060:0006	unsafe	package unsafe	00005:0008
+00060:0013	Sizeof	builtin Sizeof	-
+00061:0006	unsafe	package unsafe	00005:0008
+00062:0002	unsafe	package unsafe	00005:0008
+00062:0009	Sizeof	builtin Sizeof	-
+00062:0017	p	variable p	00040:0016
+00063:0002	unsafe	package unsafe	00005:0008
+00063:0009	Add	builtin Add	-
+00063:0013	up	variable up	00040:0026
+00064:0008	unsafe	package unsafe	00005:0008
+00065:0006	x	variable x	00064:0006
+00068:0011	uint16	type uint16	-
+00070:0019	uint8	type uint8	-
+00070:0029	size	type size	00068:0006
+00070:0038	float64	type float64	-
+00070:0050	point	type point	00007:0006
+00070:0061	bool	type bool	-
+00070:0072	point	type point	00007:0006
+00070:0081	int	type int	-
+00071:0006	unsafe	package unsafe	00005:0008
+00071:0013	Load	builtin Load	-
+00071:0018	b	variable b	00070:0016
+00072:0002	unsafe	package unsafe	00005:0008
+00072:0009	Load	builtin Load	-
+00072:0014	w	variable w	00070:0026
+00073:0008	size	type size	00068:0006
+00073:0015	unsafe	package unsafe	00005:0008
+00073:0022	Load	builtin Load	-
+00073:0027	w	variable w	00070:0026
+00074:0002	unsafe	package unsafe	00005:0008
+00074:0009	Store	builtin Store	-
+00074:0015	w	variable w	00070:0026
+00074:0018	v	variable v	00073:0006
+00075:0002	unsafe	package unsafe	00005:0008
+00075:0009	Store	builtin Store	-
+00075:0015	b	variable b	00070:0016
+00076:0002	unsafe	package unsafe	00005:0008
+00076:0009	Store	builtin Store	-
+00076:0015	pp	variable pp	00070:0067
+00076:0019	unsafe	package unsafe	00005:0008
+00076:0026	Load	builtin Load	-
+00076:0031	pp	variable pp	00070:0067
+00077:0002	unsafe	package unsafe	00005:0008
+00077:0009	Store	builtin Store	-
+00077:0015	pp	variable pp	00070:0067
+00077:0019	nil	nil	-
+00079:0006	unsafe	package unsafe	00005:0008
+00079:0013	Load	builtin Load	-
+00079:0018	f	variable f	00070:0035
+00080:0006	unsafe	package unsafe	00005:0008
+00080:0013	Load	builtin Load	-
+00080:0018	s	variable s	00070:0047
+00081:0006	unsafe	package unsafe	00005:0008
+00081:0013	Load	builtin Load	-
+00081:0018	ok	variable ok	00070:0057
+00082:0006	unsafe	package unsafe	00005:0008
+00082:0013	Load	builtin Load	-
+00082:0018	n	variable n	00070:0079
+00083:0006	unsafe	package unsafe	00005:0008
+00083:0013	Load	builtin Load	-
+00084:0002	unsafe	package unsafe	00005:0008
+00084:0009	Store	builtin Store	-
+00084:0015	b	variable b	00070:0016
+00085:0002	unsafe	package unsafe	00005:0008
+00085:0009	Store	builtin Store	-
+00085:0015	b	variable b	00070:0016
+00085:0018	n	variable n	00070:0079
+00086:0002	unsafe	package unsafe	00005:0008
+00086:0009	Store	builtin Store	-
+00086:0015	b	variable b	00070:0016
+00087:0006	unsafe	package unsafe	00005:0008
+00087:0013	Store	builtin Store	-
+00087:0019	b	variable b	00070:0016
+selections
+00042:0021	p.y	field	y	*p.point	1	[1]	true	-
+00043:0022	p.y	field	y	*p.point	1	[1]	true	-
+00046:0052	p.y	field	y	*p.point	1	[1]	true	-
+routes
+slicelits
+implicits
+captures
+initorder
+---
+../../../testdata/errors/3.4-unsafe.vare:22:21: cannot convert n (variable of type int) to type unsafe.Pointer
+../../../testdata/errors/3.4-unsafe.vare:23:21: cannot convert 0 (untyped int constant) to type unsafe.Pointer
+../../../testdata/errors/3.4-unsafe.vare:24:21: cannot convert f (variable of type float64) to type unsafe.Pointer
+../../../testdata/errors/3.4-unsafe.vare:25:21: cannot convert s (variable of type []int) to type unsafe.Pointer
+../../../testdata/errors/3.4-unsafe.vare:26:21: cannot convert *p (variable of type point) to type unsafe.Pointer
+../../../testdata/errors/3.4-unsafe.vare:27:10: cannot convert up (variable of type unsafe.Pointer) to type int
+../../../testdata/errors/3.4-unsafe.vare:28:14: cannot convert up (variable of type unsafe.Pointer) to type float64
+../../../testdata/errors/3.4-unsafe.vare:29:13: cannot convert p (variable of type *point) to type *int
+../../../testdata/errors/3.4-unsafe.vare:30:7: cannot use p (variable of type *point) as unsafe.Pointer value in assignment
+../../../testdata/errors/3.4-unsafe.vare:31:6: cannot use up (variable of type unsafe.Pointer) as *point value in assignment
+../../../testdata/errors/3.4-unsafe.vare:32:7: invalid operation: cannot indirect up (variable of type unsafe.Pointer)
+../../../testdata/errors/3.4-unsafe.vare:33:6: invalid operation: up + 1 (mismatched types unsafe.Pointer and untyped int)
+../../../testdata/errors/3.4-unsafe.vare:34:6: invalid operation: operator + not defined on up (variable of type unsafe.Pointer)
+../../../testdata/errors/3.4-unsafe.vare:35:6: invalid operation: up < up (operator < not defined on unsafe.Pointer)
+../../../testdata/errors/3.4-unsafe.vare:50:20: not enough arguments for Sizeof (expected 1, found 0)
+../../../testdata/errors/3.4-unsafe.vare:51:23: too many arguments for Sizeof (expected 1, found 2)
+../../../testdata/errors/3.4-unsafe.vare:52:20: point (type) is not an expression
+../../../testdata/errors/3.4-unsafe.vare:53:20: use of untyped nil in argument to unsafe.Sizeof
+../../../testdata/errors/3.4-unsafe.vare:54:22: invalid argument: p is not a selector expression: unsafe.Offsetof takes a field, x.f
+../../../testdata/errors/3.4-unsafe.vare:55:24: p.z undefined (type *point has no field or method z)
+../../../testdata/errors/3.4-unsafe.vare:56:17: cannot use p (variable of type *point) as unsafe.Pointer value in argument to unsafe.Add
+../../../testdata/errors/3.4-unsafe.vare:57:21: invalid argument: f (variable of type float64) for unsafe.Add: the number of bytes is an integer
+../../../testdata/errors/3.4-unsafe.vare:58:21: cannot use 1.5 (untyped float constant) as int value in argument to unsafe.Add (truncated)
+../../../testdata/errors/3.4-unsafe.vare:59:19: not enough arguments for Add (expected 2, found 1)
+../../../testdata/errors/3.4-unsafe.vare:60:6: unsafe.Sizeof (built-in) must be called
+../../../testdata/errors/3.4-unsafe.vare:61:13: undefined: unsafe.Nothing
+../../../testdata/errors/3.4-unsafe.vare:62:2: unsafe.Sizeof(*p) (constant 16 of type uintptr) is not used
+../../../testdata/errors/3.4-unsafe.vare:63:2: unsafe.Add(up, 1) (value of type unsafe.Pointer) is not used
+../../../testdata/errors/3.4-unsafe.vare:64:15: undefined: unsafe.pointer
+../../../testdata/errors/3.4-unsafe.vare:79:18: invalid argument: f (variable of type *float64) for unsafe.Load: one instruction reads or writes an integer or a pointer alone
+../../../testdata/errors/3.4-unsafe.vare:80:18: invalid argument: s (variable of type *point) for unsafe.Load: one instruction reads or writes an integer or a pointer alone
+../../../testdata/errors/3.4-unsafe.vare:81:18: invalid argument: ok (variable of type *bool) for unsafe.Load: one instruction reads or writes an integer or a pointer alone
+../../../testdata/errors/3.4-unsafe.vare:82:18: invalid argument: n (variable of type int) for unsafe.Load: it takes a pointer to an integer or to a pointer
+../../../testdata/errors/3.4-unsafe.vare:83:18: not enough arguments for Load (expected 1, found 0)
+../../../testdata/errors/3.4-unsafe.vare:84:18: cannot use 256 (untyped int constant) as uint8 value in argument to unsafe.Store (overflows)
+../../../testdata/errors/3.4-unsafe.vare:85:18: cannot use n (variable of type int) as uint8 value in argument to unsafe.Store
+../../../testdata/errors/3.4-unsafe.vare:86:16: not enough arguments for Store (expected 2, found 1)
+../../../testdata/errors/3.4-unsafe.vare:87:6: unsafe.Store(b, 1) (no value) used as value
+exit 1

@@ -1018,6 +1018,7 @@ slicelits
 00107:0006	[dynamic]int{…}	[0]int
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-5.3-dynamic.vare:33:13: not enough arguments for append (expected 1 or more, found 0)
 testdata/reduced/errors-5.3-dynamic.vare:34:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)

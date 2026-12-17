@@ -24,6 +24,9 @@ routes
 slicelits
 implicits
 captures
+initorder
+00004:0009	b	a
+00005:0009	f()	b
 ---
 testdata/gotests/TestInitCyclesThroughFunctions-07.vare:4:5: initialization cycle for a: a refers to b, b refers to f, f refers to a
 exit 1

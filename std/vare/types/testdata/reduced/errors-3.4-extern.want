@@ -41,6 +41,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-3.4-extern.vare:9:13: undefined: unsafe
 testdata/reduced/errors-3.4-extern.vare:15:6: missing function body (a function without a body needs //vare:extern)

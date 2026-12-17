@@ -1,0 +1,46 @@
+package p 1 names
+T	type T	p.T = struct{}
+recorded: 9 defs, 10 uses, 13 types, 4 scopes, 0 initializers
+types
+00003:0008	struct{}	type	struct{}
+00005:0007	T	type	p.T
+00005:0018	int	type	int
+00005:0025	string	type	string
+00005:0033	bool	type	bool
+00005:0047	false	const false	bool
+00006:0007	*T	type	*p.T
+00006:0008	T	type	p.T
+00006:0022	int	type	int
+00007:0007	T	type	p.T
+00007:0018	int	type	int
+00007:0023	string	type	string
+00007:0047	""	const ""	string
+defs
+00001:0009	p	-
+00003:0006	T	type T	p.T
+00005:0010	Plain	function Plain	func(a int, b string) bool
+00005:0016	a	variable a	int
+00005:0023	b	variable b	string
+00006:0011	Many	function Many	func(xs ...int)
+00006:0016	xs	variable xs	[]int
+00007:0010	Fails	function Fails	func(a int) string cant
+00007:0016	a	variable a	int
+uses
+00005:0007	T	type T	00003:0006
+00005:0018	int	type int	-
+00005:0025	string	type string	-
+00005:0033	bool	type bool	-
+00005:0047	false	constant false	-
+00006:0008	T	type T	00003:0006
+00006:0022	int	type int	-
+00007:0007	T	type T	00003:0006
+00007:0018	int	type int	-
+00007:0023	string	type string	-
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

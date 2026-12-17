@@ -16,6 +16,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-10.vare:4:29: cannot pass on e: a parameter is lent: the caller still holds the error (use e.Clone())
 exit 1

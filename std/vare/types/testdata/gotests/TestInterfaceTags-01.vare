@@ -1,0 +1,19 @@
+package a
+
+type Reader interface {
+	Read() int cant EOF
+}
+
+type ReadCloser interface {
+	Reader
+	Close() cant AlreadyClosed
+}
+
+type File struct{}
+
+func (f *File) Read() int cant EOF { fail EOF("end") }
+
+func use(err error) bool {
+	return err.Tag == Reader.Read.EOF || err.Tag == ReadCloser.Read.EOF ||
+		err.Tag == ReadCloser.Close.AlreadyClosed || err.Tag == File.Read.EOF
+}

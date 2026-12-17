@@ -81,6 +81,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/recursive.vare:4:6: invalid recursive type: A refers to itself
 testdata/decls/recursive.vare:5:6: invalid recursive type B: B refers to C, C refers to B

@@ -1,0 +1,7 @@
+package p
+
+type A interface{ M() }
+type B interface {
+	A
+	N()
+}

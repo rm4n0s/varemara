@@ -1,0 +1,57 @@
+package p 8 names
+A	type A	interface{p.Closer; Flush()}
+Alias	type Alias	p.Celsius = float64
+B	type B	interface{Flush(); Close()}
+Celsius	type Celsius	p.Celsius = float64
+Closer	type Closer	p.Closer = interface{Close()}
+CloserAlias	type CloserAlias	interface{Close()}
+Kelvin	type Kelvin	p.Kelvin = float64
+Pair	type Pair	p.Pair = struct{a int; b int}
+recorded: 16 defs, 5 uses, 15 types, 6 scopes, 0 initializers
+types
+00003:0014	float64	type	float64
+00004:0013	float64	type	float64
+00005:0014	Celsius	type	p.Celsius
+00006:0011	struct{a, b int}	type	struct{a int; b int}
+00006:0024	int	type	int
+00007:0013	interface{Close()}	type	interface{Close()}
+00007:0029	func()	type	func()
+00008:0020	interface{Close()}	type	interface{Close()}
+00008:0036	func()	type	func()
+00009:0010	interface{Closer; Flush()}	type	interface{p.Closer; Flush()}
+00010:0002	Closer	type	p.Closer
+00011:0007	func()	type	func()
+00013:0010	interface{Flush(); Close()}	type	interface{Flush(); Close()}
+00014:0007	func()	type	func()
+00015:0007	func()	type	func()
+defs
+00001:0009	p	-
+00003:0006	Celsius	type Celsius	p.Celsius
+00004:0006	Kelvin	type Kelvin	p.Kelvin
+00005:0006	Alias	type Alias	p.Celsius
+00006:0006	Pair	type Pair	p.Pair
+00006:0019	a	field a	int
+00006:0022	b	field b	int
+00007:0006	Closer	type Closer	p.Closer
+00007:0024	Close	function Close	func()
+00008:0006	CloserAlias	type CloserAlias	interface{Close()}
+00008:0031	Close	function Close	func()
+00009:0006	A	type A	interface{p.Closer; Flush()}
+00011:0002	Flush	function Flush	func()
+00013:0006	B	type B	interface{Flush(); Close()}
+00014:0002	Flush	function Flush	func()
+00015:0002	Close	function Close	func()
+uses
+00003:0014	float64	type float64	-
+00004:0013	float64	type float64	-
+00005:0014	Celsius	type Celsius	00003:0006
+00006:0024	int	type int	-
+00010:0002	Closer	type Closer	00007:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

@@ -1,0 +1,79 @@
+package p 7 names
+A	type A	p.A = struct{}
+B	type B	p.B = struct{}
+Fld	type Fld	p.Fld = struct{M int}
+IM	type IM	p.IM = interface{M() int}
+T	type T	p.T = struct{p.A; p.Fld}
+W	type W	p.W = struct{p.A}
+f	function f	func(t p.T) int
+recorded: 15 defs, 16 uses, 27 types, 7 scopes, 0 initializers
+types
+00003:0008	struct{}	type	struct{}
+00005:0007	A	type	p.A
+00005:0014	int	type	int
+00005:0027	0	const 0	int
+00006:0007	A	type	p.A
+00006:0014	int	type	int
+00006:0027	0	const 0	int
+00008:0008	struct{}	type	struct{}
+00010:0007	B	type	p.B
+00010:0014	int	type	int
+00010:0027	0	const 0	int
+00012:0010	struct{M int}	type	struct{M int}
+00012:0020	int	type	int
+00014:0008	struct{A}	type	struct{p.A}
+00014:0016	A	type	p.A
+00016:0007	W	type	p.W
+00016:0014	string	type	string
+00016:0030	""	const ""	string
+00018:0009	interface{M() int}	type	interface{M() int}
+00018:0021	func() int	type	func() int
+00018:0024	int	type	int
+00020:0008	struct{A; Fld}	type	struct{p.A; p.Fld}
+00021:0002	A	type	p.A
+00022:0002	Fld	type	p.Fld
+00025:0010	T	type	p.T
+00025:0013	int	type	int
+00025:0026	t	var	p.T
+defs
+00001:0009	p	-
+00003:0006	A	type A	p.A
+00005:0010	M	function M	func() int
+00006:0010	F	function F	func() int
+00008:0006	B	type B	p.B
+00010:0010	M	function M	func() int
+00012:0006	Fld	type Fld	p.Fld
+00012:0018	M	field M	int
+00014:0006	W	type W	p.W
+00016:0010	M	function M	func() string
+00018:0006	IM	type IM	p.IM
+00018:0020	M	function M	func() int
+00020:0006	T	type T	p.T
+00025:0006	f	function f	func(t p.T) int
+00025:0008	t	variable t	p.T
+uses
+00005:0007	A	type A	00003:0006
+00005:0014	int	type int	-
+00006:0007	A	type A	00003:0006
+00006:0014	int	type int	-
+00010:0007	B	type B	00008:0006
+00010:0014	int	type int	-
+00012:0020	int	type int	-
+00014:0016	A	type A	00003:0006
+00016:0007	W	type W	00014:0006
+00016:0014	string	type string	-
+00018:0024	int	type int	-
+00021:0002	A	type A	00003:0006
+00022:0002	Fld	type Fld	00012:0006
+00025:0010	T	type T	00020:0006
+00025:0013	int	type int	-
+00025:0026	t	variable t	00025:0008
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+testdata/gotests/TestPromotedMethodDiagnostics-07.vare:25:28: ambiguous selector t.M
+exit 1

@@ -299,6 +299,7 @@ captures
 00045:0007	n
 00058:0010	n
 00060:0015	n
+initorder
 ---
 testdata/reduced/errors-5.6-clone.vare:14:14: undefined: mem
 testdata/reduced/errors-5.6-clone.vare:22:34: acc.Add undefined (type Acc has no field or method Add)

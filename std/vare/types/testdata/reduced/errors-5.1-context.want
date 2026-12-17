@@ -22,6 +22,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-5.1-context.vare:16:14: undefined: mem
 exit 1

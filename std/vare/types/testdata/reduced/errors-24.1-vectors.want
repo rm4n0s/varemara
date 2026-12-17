@@ -732,6 +732,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-24.1-vectors.vare:6:11: undefined: simd
 testdata/reduced/errors-24.1-vectors.vare:9:4: undefined: simd

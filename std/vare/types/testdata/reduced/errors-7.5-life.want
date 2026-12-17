@@ -417,6 +417,7 @@ implicits
 00084:0002	e	int
 captures
 00053:0002	err
+initorder
 ---
 testdata/reduced/errors-7.5-life.vare:25:74: undefined: Stack
 testdata/reduced/errors-7.5-life.vare:26:9: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())

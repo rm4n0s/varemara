@@ -1,0 +1,35 @@
+package p 2 names
+T	type T	p.T = struct{}
+x	variable x	int
+recorded: 4 defs, 5 uses, 8 types, 2 scopes, 1 initializers
+types
+00003:0008	struct{}	type	struct{}
+00005:0007	T	type	p.T
+00005:0016	int	type	int
+00005:0029	x	var	int
+00007:0009	T	type	p.T
+00007:0009	T{…}	value	p.T
+00007:0009	T{…}.get	value	func() int
+00007:0009	T{…}.get()	value	int
+defs
+00001:0009	p	-
+00003:0006	T	type T	p.T
+00005:0010	get	function get	func() int
+00007:0005	x	variable x	int
+uses
+00005:0007	T	type T	00003:0006
+00005:0016	int	type int	-
+00005:0029	x	variable x	00007:0005
+00007:0009	T	type T	00003:0006
+00007:0013	get	function get	00005:0010
+selections
+00007:0009	T{…}.get	method	get	p.T	0	[]	false	p.T
+routes
+slicelits
+implicits
+captures
+initorder
+00007:0009	T{…}.get()	x
+---
+testdata/gotests/TestMethodInitOrder-01.vare:7:5: initialization cycle for x: x refers to get, get refers to x
+exit 1

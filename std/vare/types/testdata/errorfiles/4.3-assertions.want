@@ -1,0 +1,539 @@
+package main 14 names
+Named	type Named	main.Named = interface{Name() string}
+Rect	type Rect	main.Rect = struct{w int; h int}
+Shape	type Shape	main.Shape = interface{Area() int}
+Square	type Square	main.Square = struct{side int}
+Texted	type Texted	main.Texted = interface{Area() string}
+assertions	function assertions	func(s main.Shape, a any, n int, r *main.Rect)
+both	function both	func(n int, ok bool)
+c	variable c	comparable
+commaOk	function commaOk	func(s main.Shape, a any) (int, bool)
+compare	function compare	func(a any, s main.Shape, n main.Named, f func(), list []int)
+ends	function ends	func(a any) int
+endsNot	function endsNot	func(a any) int
+switches	function switches	func(s main.Shape, a any, n int)
+typed	function typed	func(a any) int
+recorded: 96 defs, 158 uses, 204 types, 50 scopes, 0 initializers
+types
+00004:0012	interface{Area() int}	type	interface{Area() int}
+00005:0006	func() int	type	func() int
+00005:0009	int	type	int
+00008:0012	interface{Name() string}	type	interface{Name() string}
+00009:0006	func() string	type	func() string
+00009:0009	string	type	string
+00012:0013	interface{Area() string}	type	interface{Area() string}
+00013:0006	func() string	type	func() string
+00013:0009	string	type	string
+00016:0011	struct{w, h int}	type	struct{w int; h int}
+00016:0024	int	type	int
+00018:0009	*Rect	type	*main.Rect
+00018:0010	Rect	type	main.Rect
+00018:0023	int	type	int
+00018:0036	r	var	*main.Rect
+00018:0036	r.w	var	int
+00018:0036	r.w * r.h	value	int
+00018:0042	r	var	*main.Rect
+00018:0042	r.h	var	int
+00020:0013	struct{side int}	type	struct{side int}
+00020:0026	int	type	int
+00022:0009	Square	type	main.Square
+00022:0024	int	type	int
+00022:0037	s	var	main.Square
+00022:0037	s.side	var	int
+00022:0037	s.side * s.side	value	int
+00022:0046	s	var	main.Square
+00022:0046	s.side	var	int
+00024:0019	Shape	type	main.Shape
+00024:0028	any	type	any
+00024:0035	int	type	int
+00024:0042	*Rect	type	*main.Rect
+00024:0043	Rect	type	main.Rect
+00025:0006	n	var	int
+00025:0009	int	type	int
+00026:0006	r	var	*main.Rect
+00026:0009	Shape	type	main.Shape
+00027:0006	s	var	main.Shape
+00027:0009	int	type	int
+00028:0006	s	var	main.Shape
+00028:0009	Rect	type	main.Rect
+00029:0006	s	var	main.Shape
+00029:0009	Texted	type	main.Texted
+00030:0006	s	var	main.Shape
+00030:0009	Missing	type	invalid type
+00031:0006	a	var	any
+00031:0009	n	type	invalid type
+00032:0006	s	var	main.Shape
+00032:0006	s.(*Rect)	value	*main.Rect
+00032:0009	*Rect	type	*main.Rect
+00032:0010	Rect	type	main.Rect
+00033:0006	s	var	main.Shape
+00033:0006	s.(Named)	value	main.Named
+00033:0009	Named	type	main.Named
+00034:0006	a	var	any
+00034:0006	a.(Shape)	value	main.Shape
+00034:0009	Shape	type	main.Shape
+00035:0006	a	var	any
+00035:0006	a.([]int)	value	[]int
+00035:0009	[]int	type	[]int
+00035:0011	int	type	int
+00036:0002	a	var	any
+00036:0002	a.(int)	value	int
+00036:0005	int	type	int
+00037:0008	*Rect	type	*main.Rect
+00037:0009	Rect	type	main.Rect
+00037:0016	s	var	main.Shape
+00038:0006	t	var	*main.Rect
+00041:0016	Shape	type	main.Shape
+00041:0025	any	type	any
+00041:0031	int	type	int
+00041:0036	bool	type	bool
+00042:0011	a	var	any
+00042:0011	a.(int)	value	(int, bool)
+00042:0014	int	type	int
+00043:0015	a	var	any
+00043:0015	a.(string)	value	(string, bool)
+00043:0018	string	type	string
+00044:0015	v	var	int
+00044:0018	ok	var	bool
+00044:0022	w	var	string
+00044:0025	ok2	var	bool
+00045:0013	a	var	any
+00045:0013	a.(int)	value	int
+00045:0016	int	type	int
+00047:0012	int	type	int
+00048:0011	string	type	string
+00049:0002	count	var	int
+00049:0009	flag	var	string
+00049:0016	a	var	any
+00049:0016	a.(int)	value	(int, bool)
+00049:0019	int	type	int
+00050:0002	flag	var	string
+00050:0012	a	var	any
+00050:0012	a.(int)	value	(int, bool)
+00050:0015	int	type	int
+00051:0009	count	var	int
+00051:0016	flag	var	string
+00052:0013	s	var	main.Shape
+00052:0016	Rect	type	main.Rect
+00053:0012	good	var	bool
+00054:0002	both	value	func(n int, ok bool)
+00054:0002	both(a.(int))	void	()
+00054:0007	a	var	any
+00054:0007	a.(int)	value	int
+00054:0010	int	type	int
+00055:0009	a	var	any
+00055:0009	a.(int)	value	int
+00055:0012	int	type	int
+00058:0013	int	type	int
+00058:0021	bool	type	bool
+00060:0017	Shape	type	main.Shape
+00060:0026	any	type	any
+00060:0033	int	type	int
+00061:0009	n	var	int
+00063:0014	a	var	any
+00064:0007	int	type	int
+00066:0014	a	var	any
+00068:0014	a	var	any
+00070:0009	a	var	any
+00071:0007	int	type	int
+00072:0007	string	type	string
+00072:0015	int	type	int
+00073:0007	nil	nil	untyped nil
+00074:0007	nil	nil	untyped nil
+00075:0007	Missing	type	invalid type
+00076:0007	n	type	invalid type
+00078:0009	a	var	any
+00082:0009	s	var	main.Shape
+00083:0007	int	type	int
+00084:0007	Rect	type	main.Rect
+00085:0007	Texted	type	main.Texted
+00086:0007	*Rect	type	*main.Rect
+00086:0008	Rect	type	main.Rect
+00086:0014	Square	type	main.Square
+00086:0022	Named	type	main.Named
+00088:0014	a	var	any
+00089:0007	int	type	int
+00090:0007	v	var	int
+00090:0007	v + 1	value	int
+00090:0011	1	const 1	int
+00092:0007	string	type	string
+00093:0007	v	var	string
+00093:0011	1	const 1	untyped int
+00094:0007	bool	type	bool
+00094:0013	float64	type	float64
+00095:0007	v	var	any
+00095:0011	1	const 1	int
+00096:0007	Missing	type	invalid type
+00102:0014	any	type	any
+00102:0019	int	type	int
+00103:0014	a	var	any
+00104:0007	int	type	int
+00105:0010	v	var	int
+00106:0007	*Rect	type	*main.Rect
+00106:0008	Rect	type	main.Rect
+00107:0010	v	var	*main.Rect
+00107:0010	v.w	var	int
+00108:0007	Shape	type	main.Shape
+00109:0010	v	var	main.Shape
+00109:0010	v.Area	value	func() int
+00109:0010	v.Area()	value	int
+00110:0007	nil	nil	untyped nil
+00111:0010	v	var	any
+00113:0009	0	const 0	int
+00118:0013	any	type	any
+00118:0018	int	type	int
+00119:0009	a	var	any
+00120:0007	int	type	int
+00121:0010	1	const 1	int
+00123:0010	2	const 2	int
+00127:0016	any	type	any
+00127:0021	int	type	int
+00128:0009	a	var	any
+00129:0007	int	type	int
+00130:0010	1	const 1	int
+00135:0007	comparable	type	comparable
+00137:0016	any	type	any
+00137:0023	Shape	type	main.Shape
+00137:0032	Named	type	main.Named
+00137:0041	func()	type	func()
+00137:0054	[]int	type	[]int
+00137:0056	int	type	int
+00138:0006	a	var	any
+00138:0006	a == s	value	bool
+00138:0011	s	var	main.Shape
+00139:0006	a	var	any
+00139:0006	a == 1	value	bool
+00139:0011	1	const 1	int
+00140:0006	s	var	main.Shape
+00140:0006	s == &Rect{…}	value	bool
+00140:0011	&Rect{…}	value	*main.Rect
+00140:0012	Rect	type	main.Rect
+00140:0012	Rect{…}	value	main.Rect
+00141:0006	s	var	main.Shape
+00141:0011	n	var	main.Named
+00142:0006	s	var	main.Shape
+00142:0011	1	const 1	untyped int
+00143:0006	a	var	any
+00143:0011	list	var	[]int
+00144:0006	a	var	any
+00144:0011	f	var	func()
+00145:0006	a	var	any
+00145:0010	a	var	any
+defs
+00002:0009	main	-
+00004:0006	Shape	type Shape	main.Shape
+00005:0002	Area	function Area	func() int
+00008:0006	Named	type Named	main.Named
+00009:0002	Name	function Name	func() string
+00012:0006	Texted	type Texted	main.Texted
+00013:0002	Area	function Area	func() string
+00016:0006	Rect	type Rect	main.Rect
+00016:0019	w	field w	int
+00016:0022	h	field h	int
+00018:0007	r	variable r	*main.Rect
+00018:0016	Area	function Area	func() int
+00020:0006	Square	type Square	main.Square
+00020:0021	side	field side	int
+00022:0007	s	variable s	main.Square
+00022:0017	Area	function Area	func() int
+00024:0006	assertions	function assertions	func(s main.Shape, a any, n int, r *main.Rect)
+00024:0017	s	variable s	main.Shape
+00024:0026	a	variable a	any
+00024:0033	n	variable n	int
+00024:0040	r	variable r	*main.Rect
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00032:0002	_	-
+00033:0002	_	-
+00034:0002	_	-
+00035:0002	_	-
+00037:0006	t	variable t	*main.Rect
+00038:0002	_	-
+00041:0006	commaOk	function commaOk	func(s main.Shape, a any) (int, bool)
+00041:0014	s	variable s	main.Shape
+00041:0023	a	variable a	any
+00042:0002	v	variable v	int
+00042:0005	ok	variable ok	bool
+00043:0006	w	variable w	string
+00043:0009	ok2	variable ok2	bool
+00044:0002	_	-
+00044:0005	_	-
+00044:0008	_	-
+00044:0011	_	-
+00045:0002	x	variable x	invalid type
+00045:0005	y	variable y	invalid type
+00045:0008	z	variable z	invalid type
+00046:0002	_	-
+00046:0005	_	-
+00046:0008	_	-
+00047:0006	count	variable count	int
+00048:0006	flag	variable flag	string
+00050:0008	_	-
+00051:0002	_	-
+00051:0005	_	-
+00052:0002	r	variable r	invalid type
+00052:0005	good	variable good	bool
+00053:0002	_	-
+00053:0005	_	-
+00058:0006	both	function both	func(n int, ok bool)
+00058:0011	n	variable n	int
+00058:0018	ok	variable ok	bool
+00060:0006	switches	function switches	func(s main.Shape, a any, n int)
+00060:0015	s	variable s	main.Shape
+00060:0024	a	variable a	any
+00060:0031	n	variable n	int
+00063:0009	v	-
+00066:0009	v	-
+00088:0009	v	-
+00090:0003	_	-
+00093:0003	_	-
+00095:0003	_	-
+00097:0003	_	-
+00102:0006	typed	function typed	func(a any) int
+00102:0012	a	variable a	any
+00103:0009	v	-
+00118:0006	ends	function ends	func(a any) int
+00118:0011	a	variable a	any
+00127:0006	endsNot	function endsNot	func(a any) int
+00127:0014	a	variable a	any
+00135:0005	c	variable c	comparable
+00137:0006	compare	function compare	func(a any, s main.Shape, n main.Named, f func(), list []int)
+00137:0014	a	variable a	any
+00137:0021	s	variable s	main.Shape
+00137:0030	n	variable n	main.Named
+00137:0039	f	variable f	func()
+00137:0049	list	variable list	[]int
+00138:0002	_	-
+00139:0002	_	-
+00140:0002	_	-
+00141:0002	_	-
+00142:0002	_	-
+00143:0002	_	-
+00144:0002	_	-
+00145:0002	_	-
+uses
+00005:0009	int	type int	-
+00009:0009	string	type string	-
+00013:0009	string	type string	-
+00016:0024	int	type int	-
+00018:0010	Rect	type Rect	00016:0006
+00018:0023	int	type int	-
+00018:0036	r	variable r	00018:0007
+00018:0038	w	field w	00016:0019
+00018:0042	r	variable r	00018:0007
+00018:0044	h	field h	00016:0022
+00020:0026	int	type int	-
+00022:0009	Square	type Square	00020:0006
+00022:0024	int	type int	-
+00022:0037	s	variable s	00022:0007
+00022:0039	side	field side	00020:0021
+00022:0046	s	variable s	00022:0007
+00022:0048	side	field side	00020:0021
+00024:0019	Shape	type Shape	00004:0006
+00024:0028	any	type any	-
+00024:0035	int	type int	-
+00024:0043	Rect	type Rect	00016:0006
+00025:0006	n	variable n	00024:0033
+00025:0009	int	type int	-
+00026:0006	r	variable r	00024:0040
+00026:0009	Shape	type Shape	00004:0006
+00027:0006	s	variable s	00024:0017
+00027:0009	int	type int	-
+00028:0006	s	variable s	00024:0017
+00028:0009	Rect	type Rect	00016:0006
+00029:0006	s	variable s	00024:0017
+00029:0009	Texted	type Texted	00012:0006
+00030:0006	s	variable s	00024:0017
+00031:0006	a	variable a	00024:0026
+00031:0009	n	variable n	00024:0033
+00032:0006	s	variable s	00024:0017
+00032:0010	Rect	type Rect	00016:0006
+00033:0006	s	variable s	00024:0017
+00033:0009	Named	type Named	00008:0006
+00034:0006	a	variable a	00024:0026
+00034:0009	Shape	type Shape	00004:0006
+00035:0006	a	variable a	00024:0026
+00035:0011	int	type int	-
+00036:0002	a	variable a	00024:0026
+00036:0005	int	type int	-
+00037:0009	Rect	type Rect	00016:0006
+00037:0016	s	variable s	00024:0017
+00038:0006	t	variable t	00037:0006
+00041:0016	Shape	type Shape	00004:0006
+00041:0025	any	type any	-
+00041:0031	int	type int	-
+00041:0036	bool	type bool	-
+00042:0011	a	variable a	00041:0023
+00042:0014	int	type int	-
+00043:0015	a	variable a	00041:0023
+00043:0018	string	type string	-
+00044:0015	v	variable v	00042:0002
+00044:0018	ok	variable ok	00042:0005
+00044:0022	w	variable w	00043:0006
+00044:0025	ok2	variable ok2	00043:0009
+00045:0013	a	variable a	00041:0023
+00045:0016	int	type int	-
+00046:0012	x	variable x	00045:0002
+00046:0015	y	variable y	00045:0005
+00046:0018	z	variable z	00045:0008
+00047:0012	int	type int	-
+00048:0011	string	type string	-
+00049:0002	count	variable count	00047:0006
+00049:0009	flag	variable flag	00048:0006
+00049:0016	a	variable a	00041:0023
+00049:0019	int	type int	-
+00050:0002	flag	variable flag	00048:0006
+00050:0012	a	variable a	00041:0023
+00050:0015	int	type int	-
+00051:0009	count	variable count	00047:0006
+00051:0016	flag	variable flag	00048:0006
+00052:0013	s	variable s	00041:0014
+00052:0016	Rect	type Rect	00016:0006
+00053:0009	r	variable r	00052:0002
+00053:0012	good	variable good	00052:0005
+00054:0002	both	function both	00058:0006
+00054:0007	a	variable a	00041:0023
+00054:0010	int	type int	-
+00055:0009	a	variable a	00041:0023
+00055:0012	int	type int	-
+00058:0013	int	type int	-
+00058:0021	bool	type bool	-
+00060:0017	Shape	type Shape	00004:0006
+00060:0026	any	type any	-
+00060:0033	int	type int	-
+00061:0009	n	variable n	00060:0031
+00063:0014	a	variable a	00060:0024
+00064:0007	int	type int	-
+00066:0014	a	variable a	00060:0024
+00068:0014	a	variable a	00060:0024
+00070:0009	a	variable a	00060:0024
+00071:0007	int	type int	-
+00072:0007	string	type string	-
+00072:0015	int	type int	-
+00073:0007	nil	nil	-
+00074:0007	nil	nil	-
+00076:0007	n	variable n	00060:0031
+00078:0009	a	variable a	00060:0024
+00082:0009	s	variable s	00060:0015
+00083:0007	int	type int	-
+00084:0007	Rect	type Rect	00016:0006
+00085:0007	Texted	type Texted	00012:0006
+00086:0008	Rect	type Rect	00016:0006
+00086:0014	Square	type Square	00020:0006
+00086:0022	Named	type Named	00008:0006
+00088:0014	a	variable a	00060:0024
+00089:0007	int	type int	-
+00090:0007	v	variable v	00088:0009
+00092:0007	string	type string	-
+00093:0007	v	variable v	00088:0009
+00094:0007	bool	type bool	-
+00094:0013	float64	type float64	-
+00095:0007	v	variable v	00088:0009
+00097:0007	v	variable v	00088:0009
+00102:0014	any	type any	-
+00102:0019	int	type int	-
+00103:0014	a	variable a	00102:0012
+00104:0007	int	type int	-
+00105:0010	v	variable v	00103:0009
+00106:0008	Rect	type Rect	00016:0006
+00107:0010	v	variable v	00103:0009
+00107:0012	w	field w	00016:0019
+00108:0007	Shape	type Shape	00004:0006
+00109:0010	v	variable v	00103:0009
+00109:0012	Area	function Area	00005:0002
+00110:0007	nil	nil	-
+00111:0010	v	variable v	00103:0009
+00118:0013	any	type any	-
+00118:0018	int	type int	-
+00119:0009	a	variable a	00118:0011
+00120:0007	int	type int	-
+00127:0016	any	type any	-
+00127:0021	int	type int	-
+00128:0009	a	variable a	00127:0014
+00129:0007	int	type int	-
+00135:0007	comparable	type comparable	-
+00137:0016	any	type any	-
+00137:0023	Shape	type Shape	00004:0006
+00137:0032	Named	type Named	00008:0006
+00137:0056	int	type int	-
+00138:0006	a	variable a	00137:0014
+00138:0011	s	variable s	00137:0021
+00139:0006	a	variable a	00137:0014
+00140:0006	s	variable s	00137:0021
+00140:0012	Rect	type Rect	00016:0006
+00141:0006	s	variable s	00137:0021
+00141:0011	n	variable n	00137:0030
+00142:0006	s	variable s	00137:0021
+00143:0006	a	variable a	00137:0014
+00143:0011	list	variable list	00137:0049
+00144:0006	a	variable a	00137:0014
+00144:0011	f	variable f	00137:0039
+00145:0006	a	variable a	00137:0014
+00145:0010	a	variable a	00137:0014
+selections
+00018:0036	r.w	field	w	*main.Rect	0	[0]	true	-
+00018:0042	r.h	field	h	*main.Rect	1	[1]	true	-
+00022:0037	s.side	field	side	main.Square	0	[0]	false	-
+00022:0046	s.side	field	side	main.Square	0	[0]	false	-
+00107:0010	v.w	field	w	*main.Rect	0	[0]	true	-
+00109:0010	v.Area	method	Area	main.Shape	0	[]	false	main.Shape
+routes
+slicelits
+implicits
+00064:0002	v	int
+00089:0002	v	int
+00092:0002	v	string
+00094:0002	v	any
+00096:0002	v	invalid type
+00104:0002	v	int
+00106:0002	v	*main.Rect
+00108:0002	v	main.Shape
+00110:0002	v	any
+captures
+initorder
+---
+../../../testdata/errors/4.3-assertions.vare:25:6: invalid operation: n (variable of type int) is not an interface
+../../../testdata/errors/4.3-assertions.vare:26:6: invalid operation: r (variable of type *Rect) is not an interface
+../../../testdata/errors/4.3-assertions.vare:27:9: impossible type assertion: s.(int): int does not implement Shape (missing method Area)
+../../../testdata/errors/4.3-assertions.vare:28:9: impossible type assertion: s.(Rect): Rect does not implement Shape (method Area has pointer receiver)
+../../../testdata/errors/4.3-assertions.vare:29:9: impossible type assertion: s.(Texted): Shape and Texted have the method Area with different types
+../../../testdata/errors/4.3-assertions.vare:30:9: undefined: Missing
+../../../testdata/errors/4.3-assertions.vare:31:9: n is not a type
+../../../testdata/errors/4.3-assertions.vare:36:2: a.(int) (value of type int) is not used
+../../../testdata/errors/4.3-assertions.vare:37:16: cannot use s (variable of type Shape) as *Rect value in variable declaration: need type assertion
+../../../testdata/errors/4.3-assertions.vare:45:13: assignment mismatch: 3 variables but 1 value
+../../../testdata/errors/4.3-assertions.vare:49:16: cannot use a.(int) (untyped bool value) as string value in assignment
+../../../testdata/errors/4.3-assertions.vare:50:12: cannot use a.(int) (value of type int) as string value in assignment
+../../../testdata/errors/4.3-assertions.vare:52:16: impossible type assertion: s.(Rect): Rect does not implement Shape (method Area has pointer receiver)
+../../../testdata/errors/4.3-assertions.vare:54:7: not enough arguments in call to both: have (int), want (int, bool)
+../../../testdata/errors/4.3-assertions.vare:55:9: not enough return values: have (int), want (int, bool)
+../../../testdata/errors/4.3-assertions.vare:61:9: n (variable of type int) is not an interface
+../../../testdata/errors/4.3-assertions.vare:63:9: declared and not used: v
+../../../testdata/errors/4.3-assertions.vare:66:9: declared and not used: v
+../../../testdata/errors/4.3-assertions.vare:68:9: no new variable on left side of :=
+../../../testdata/errors/4.3-assertions.vare:72:15: duplicate case int in type switch (previous case at ../../../testdata/errors/4.3-assertions.vare:71:7)
+../../../testdata/errors/4.3-assertions.vare:74:7: duplicate case nil in type switch (previous case at ../../../testdata/errors/4.3-assertions.vare:73:7)
+../../../testdata/errors/4.3-assertions.vare:75:7: undefined: Missing
+../../../testdata/errors/4.3-assertions.vare:76:7: n is not a type
+../../../testdata/errors/4.3-assertions.vare:80:2: multiple defaults in switch (first at ../../../testdata/errors/4.3-assertions.vare:79:2)
+../../../testdata/errors/4.3-assertions.vare:83:7: impossible type switch case: int: int does not implement Shape (missing method Area)
+../../../testdata/errors/4.3-assertions.vare:84:7: impossible type switch case: Rect: Rect does not implement Shape (method Area has pointer receiver)
+../../../testdata/errors/4.3-assertions.vare:85:7: impossible type switch case: Texted: Shape and Texted have the method Area with different types
+../../../testdata/errors/4.3-assertions.vare:91:3: cannot fallthrough in type switch
+../../../testdata/errors/4.3-assertions.vare:93:7: invalid operation: v + 1 (mismatched types string and untyped int)
+../../../testdata/errors/4.3-assertions.vare:95:7: invalid operation: v + 1 (mismatched types any and int)
+../../../testdata/errors/4.3-assertions.vare:96:7: undefined: Missing
+../../../testdata/errors/4.3-assertions.vare:111:10: cannot use v (variable of type any) as int value in return statement: need type assertion
+../../../testdata/errors/4.3-assertions.vare:132:1: missing return
+../../../testdata/errors/4.3-assertions.vare:135:7: cannot use type comparable outside a type constraint
+../../../testdata/errors/4.3-assertions.vare:141:11: invalid operation: s == n (mismatched types Shape and Named)
+../../../testdata/errors/4.3-assertions.vare:142:6: invalid operation: s == 1 (mismatched types Shape and untyped int)
+../../../testdata/errors/4.3-assertions.vare:143:11: invalid operation: a == list (slice can only be compared to nil)
+../../../testdata/errors/4.3-assertions.vare:144:11: invalid operation: a == f (func can only be compared to nil)
+../../../testdata/errors/4.3-assertions.vare:145:6: invalid operation: a < a (operator < not defined on interface)
+exit 1

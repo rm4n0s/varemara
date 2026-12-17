@@ -53,6 +53,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-21.3-constraint.vare:13:10: undefined: show
 testdata/reduced/errors-21.3-constraint.vare:14:10: undefined: show

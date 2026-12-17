@@ -21,6 +21,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestClearOf-04.vare:4:23: clear(s) (no value) used as value
 exit 1

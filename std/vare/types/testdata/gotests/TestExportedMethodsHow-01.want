@@ -1,0 +1,34 @@
+package p 3 names
+Leaf	type Leaf	p.Leaf = struct{}
+Mid	type Mid	p.Mid = struct{p.Leaf}
+Top	type Top	p.Top = struct{*p.Mid}
+recorded: 5 defs, 4 uses, 9 types, 2 scopes, 0 initializers
+types
+00003:0011	struct{}	type	struct{}
+00005:0007	Leaf	type	p.Leaf
+00005:0019	int	type	int
+00005:0032	0	const 0	int
+00007:0010	struct{Leaf}	type	struct{p.Leaf}
+00007:0018	Leaf	type	p.Leaf
+00008:0010	struct{*Mid}	type	struct{*p.Mid}
+00008:0018	*Mid	type	*p.Mid
+00008:0019	Mid	type	p.Mid
+defs
+00001:0009	p	-
+00003:0006	Leaf	type Leaf	p.Leaf
+00005:0013	Get	function Get	func() int
+00007:0006	Mid	type Mid	p.Mid
+00008:0006	Top	type Top	p.Top
+uses
+00005:0007	Leaf	type Leaf	00003:0006
+00005:0019	int	type int	-
+00007:0018	Leaf	type Leaf	00003:0006
+00008:0019	Mid	type Mid	00007:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

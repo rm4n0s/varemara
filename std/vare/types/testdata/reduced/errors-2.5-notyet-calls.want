@@ -124,6 +124,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-2.5-notyet-calls.vare:33:2: the error of canFail is not used (use try, or assign it)
 testdata/reduced/errors-2.5-notyet-calls.vare:36:8: t.M undefined (type T has no field or method M)

@@ -394,6 +394,7 @@ implicits
 captures
 00078:0011	
 00082:0011	
+initorder
 ---
 testdata/reduced/errors-7.3-fail.vare:11:20: (&Repo{…}).Save undefined (type *Repo has no field or method Save)
 testdata/reduced/errors-7.3-fail.vare:20:22: A is listed twice after cant

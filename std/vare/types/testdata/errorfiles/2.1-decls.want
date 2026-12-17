@@ -155,6 +155,16 @@ routes
 slicelits
 implicits
 captures
+initorder
+00016:0012	1	b c
+00017:0009	1	d
+00018:0012	two()	e f
+00030:0012	one()	o p
+00035:0010	x1	x1
+00037:0010	x3	x2
+00038:0010	x2	x3
+00045:0015	usesViaFunc()	viaFunc
+00069:0009	e + f + o + p + x2 + x3 + viaFunc	_
 ---
 ../../../testdata/errors/2.1-decls.vare:6:5: a redeclared in this block (the other declaration is at ../../../testdata/errors/2.1-decls.vare:5:5)
 ../../../testdata/errors/2.1-decls.vare:7:6: a redeclared in this block (the other declaration is at ../../../testdata/errors/2.1-decls.vare:5:5)

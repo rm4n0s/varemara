@@ -1,0 +1,209 @@
+package p 9 names
+Holder	type Holder	p.Holder = struct{pad int; p.I}
+I	type I	p.I = interface{Get() int}
+Leaf	type Leaf	p.Leaf = struct{v int}
+Mid	type Mid	p.Mid = struct{p.Leaf; m int}
+Outer	type Outer	p.Outer = struct{p.PtrMid; o int}
+PtrMid	type PtrMid	p.PtrMid = struct{*p.Mid}
+Top	type Top	p.Top = struct{p.Mid; t int}
+Upper	type Upper	p.Upper = struct{p.Holder}
+f	function f	func(t p.Top, pt *p.Top, o p.Outer, h p.Holder, u p.Upper, l p.Leaf)
+recorded: 32 defs, 56 uses, 82 types, 6 scopes, 0 initializers
+types
+00003:0011	struct{v int}	type	struct{v int}
+00003:0021	int	type	int
+00005:0009	*Leaf	type	*p.Leaf
+00005:0010	Leaf	type	p.Leaf
+00005:0022	int	type	int
+00005:0029	l	var	*p.Leaf
+00005:0029	l.v	var	int
+00005:0035	v	var	int
+00006:0009	Leaf	type	p.Leaf
+00006:0021	int	type	int
+00006:0036	l	var	p.Leaf
+00006:0036	l.v	var	int
+00008:0010	struct{Leaf; m int}	type	struct{p.Leaf; m int}
+00009:0002	Leaf	type	p.Leaf
+00010:0004	int	type	int
+00013:0010	struct{Mid; t int}	type	struct{p.Mid; t int}
+00014:0002	Mid	type	p.Mid
+00015:0004	int	type	int
+00018:0013	struct{*Mid}	type	struct{*p.Mid}
+00018:0021	*Mid	type	*p.Mid
+00018:0022	Mid	type	p.Mid
+00020:0012	struct{PtrMid; o int}	type	struct{p.PtrMid; o int}
+00021:0002	PtrMid	type	p.PtrMid
+00022:0004	int	type	int
+00025:0008	interface{Get() int}	type	interface{Get() int}
+00025:0022	func() int	type	func() int
+00025:0025	int	type	int
+00027:0013	struct{pad int; I}	type	struct{pad int; p.I}
+00028:0006	int	type	int
+00029:0002	I	type	p.I
+00032:0012	struct{Holder}	type	struct{p.Holder}
+00032:0020	Holder	type	p.Holder
+00034:0009	Top	type	p.Top
+00036:0010	Top	type	p.Top
+00036:0018	*Top	type	*p.Top
+00036:0019	Top	type	p.Top
+00036:0026	Outer	type	p.Outer
+00036:0035	Holder	type	p.Holder
+00036:0045	Upper	type	p.Upper
+00036:0054	Leaf	type	p.Leaf
+00037:0002	t	var	p.Top
+00037:0002	t.Set	value	func(v int)
+00037:0002	t.Set(1)	void	()
+00037:0008	1	const 1	int
+00038:0002	t	var	p.Top
+00038:0002	t.Get	value	func() int
+00038:0002	t.Get()	value	int
+00039:0002	pt	var	*p.Top
+00039:0002	pt.Get	value	func() int
+00039:0002	pt.Get()	value	int
+00040:0002	o	var	p.Outer
+00040:0002	o.Get	value	func() int
+00040:0002	o.Get()	value	int
+00041:0002	o	var	p.Outer
+00041:0002	o.Set	value	func(v int)
+00041:0002	o.Set(2)	void	()
+00041:0008	2	const 2	int
+00042:0002	h	var	p.Holder
+00042:0002	h.Get	value	func() int
+00042:0002	h.Get()	value	int
+00043:0002	u	var	p.Upper
+00043:0002	u.Get	value	func() int
+00043:0002	u.Get()	value	int
+00044:0002	t	var	p.Top
+00044:0002	t.Own	value	func()
+00044:0002	t.Own()	void	()
+00045:0002	l	var	p.Leaf
+00045:0002	l.Get	value	func() int
+00045:0002	l.Get()	value	int
+00046:0002	t	var	p.Top
+00046:0002	t.Mid	var	p.Mid
+00046:0002	t.Mid.Leaf	var	p.Leaf
+00046:0002	t.Mid.Leaf.Get	value	func() int
+00046:0002	t.Mid.Leaf.Get()	value	int
+00047:0006	t	var	p.Top
+00047:0006	t.Get	value	func() int
+00048:0006	Top	type	p.Top
+00048:0006	Top.Get	value	func(p.Top) int
+00049:0006	(*Top)	type	*p.Top
+00049:0006	(*Top).Set	value	func(*p.Top, v int)
+00049:0007	*Top	type	*p.Top
+00049:0008	Top	type	p.Top
+defs
+00001:0009	p	-
+00003:0006	Leaf	type Leaf	p.Leaf
+00003:0019	v	field v	int
+00005:0007	l	variable l	*p.Leaf
+00005:0016	Set	function Set	func(v int)
+00005:0020	v	variable v	int
+00006:0007	l	variable l	p.Leaf
+00006:0015	Get	function Get	func() int
+00008:0006	Mid	type Mid	p.Mid
+00010:0002	m	field m	int
+00013:0006	Top	type Top	p.Top
+00015:0002	t	field t	int
+00018:0006	PtrMid	type PtrMid	p.PtrMid
+00020:0006	Outer	type Outer	p.Outer
+00022:0002	o	field o	int
+00025:0006	I	type I	p.I
+00025:0019	Get	function Get	func() int
+00027:0006	Holder	type Holder	p.Holder
+00028:0002	pad	field pad	int
+00032:0006	Upper	type Upper	p.Upper
+00034:0007	t	variable t	p.Top
+00034:0014	Own	function Own	func()
+00036:0006	f	function f	func(t p.Top, pt *p.Top, o p.Outer, h p.Holder, u p.Upper, l p.Leaf)
+00036:0008	t	variable t	p.Top
+00036:0015	pt	variable pt	*p.Top
+00036:0024	o	variable o	p.Outer
+00036:0033	h	variable h	p.Holder
+00036:0043	u	variable u	p.Upper
+00036:0052	l	variable l	p.Leaf
+00047:0002	_	-
+00048:0002	_	-
+00049:0002	_	-
+uses
+00003:0021	int	type int	-
+00005:0010	Leaf	type Leaf	00003:0006
+00005:0022	int	type int	-
+00005:0029	l	variable l	00005:0007
+00005:0031	v	field v	00003:0019
+00005:0035	v	variable v	00005:0020
+00006:0009	Leaf	type Leaf	00003:0006
+00006:0021	int	type int	-
+00006:0036	l	variable l	00006:0007
+00006:0038	v	field v	00003:0019
+00009:0002	Leaf	type Leaf	00003:0006
+00010:0004	int	type int	-
+00014:0002	Mid	type Mid	00008:0006
+00015:0004	int	type int	-
+00018:0022	Mid	type Mid	00008:0006
+00021:0002	PtrMid	type PtrMid	00018:0006
+00022:0004	int	type int	-
+00025:0025	int	type int	-
+00028:0006	int	type int	-
+00029:0002	I	type I	00025:0006
+00032:0020	Holder	type Holder	00027:0006
+00034:0009	Top	type Top	00013:0006
+00036:0010	Top	type Top	00013:0006
+00036:0019	Top	type Top	00013:0006
+00036:0026	Outer	type Outer	00020:0006
+00036:0035	Holder	type Holder	00027:0006
+00036:0045	Upper	type Upper	00032:0006
+00036:0054	Leaf	type Leaf	00003:0006
+00037:0002	t	variable t	00036:0008
+00037:0004	Set	function Set	00005:0016
+00038:0002	t	variable t	00036:0008
+00038:0004	Get	function Get	00006:0015
+00039:0002	pt	variable pt	00036:0015
+00039:0005	Get	function Get	00006:0015
+00040:0002	o	variable o	00036:0024
+00040:0004	Get	function Get	00006:0015
+00041:0002	o	variable o	00036:0024
+00041:0004	Set	function Set	00005:0016
+00042:0002	h	variable h	00036:0033
+00042:0004	Get	function Get	00025:0019
+00043:0002	u	variable u	00036:0043
+00043:0004	Get	function Get	00025:0019
+00044:0002	t	variable t	00036:0008
+00044:0004	Own	function Own	00034:0014
+00045:0002	l	variable l	00036:0052
+00045:0004	Get	function Get	00006:0015
+00046:0002	t	variable t	00036:0008
+00046:0004	Mid	field Mid	00014:0002
+00046:0008	Leaf	field Leaf	00009:0002
+00046:0013	Get	function Get	00006:0015
+00047:0006	t	variable t	00036:0008
+00047:0008	Get	function Get	00006:0015
+00048:0006	Top	type Top	00013:0006
+00048:0010	Get	function Get	00006:0015
+00049:0008	Top	type Top	00013:0006
+00049:0013	Set	function Set	00005:0016
+selections
+00005:0029	l.v	field	v	*p.Leaf	0	[0]	true	-
+00006:0036	l.v	field	v	p.Leaf	0	[0]	false	-
+00037:0002	t.Set	method	Set	p.Top	0	[0 0]	false	p.Leaf
+00038:0002	t.Get	method	Get	p.Top	0	[0 0]	false	p.Leaf
+00039:0002	pt.Get	method	Get	*p.Top	0	[0 0]	true	p.Leaf
+00040:0002	o.Get	method	Get	p.Outer	0	[0 0 0]	true	p.Leaf
+00041:0002	o.Set	method	Set	p.Outer	0	[0 0 0]	true	p.Leaf
+00042:0002	h.Get	method	Get	p.Holder	0	[1]	false	p.I
+00043:0002	u.Get	method	Get	p.Upper	0	[0 1]	false	p.I
+00044:0002	t.Own	method	Own	p.Top	0	[]	false	p.Top
+00045:0002	l.Get	method	Get	p.Leaf	0	[]	false	p.Leaf
+00046:0002	t.Mid	field	Mid	p.Top	0	[0]	false	-
+00046:0002	t.Mid.Leaf	field	Leaf	p.Mid	0	[0]	false	-
+00046:0002	t.Mid.Leaf.Get	method	Get	p.Leaf	0	[]	false	p.Leaf
+00047:0006	t.Get	method	Get	p.Top	0	[0 0]	false	p.Leaf
+00048:0006	Top.Get	method expression	Get	p.Top	0	[0 0]	false	p.Leaf
+00049:0006	(*Top).Set	method expression	Set	*p.Top	0	[0 0]	true	p.Leaf
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

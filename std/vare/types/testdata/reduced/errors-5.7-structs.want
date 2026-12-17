@@ -908,6 +908,7 @@ slicelits
 00184:0007	[]Pair{…}	[2]main.Pair
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-5.7-structs.vare:32:6: //vare:packed is for a struct type
 testdata/reduced/errors-5.7-structs.vare:35:6: //vare:packed is for a struct type

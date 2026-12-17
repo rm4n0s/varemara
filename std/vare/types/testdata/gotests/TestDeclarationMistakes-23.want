@@ -21,6 +21,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-23.vare:4:30: cannot return v.(error): the interface still holds the error (use v.(error).Clone())
 exit 1

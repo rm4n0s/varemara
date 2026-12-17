@@ -1,0 +1,10 @@
+package p
+
+type T map[int]int
+
+func (recv T) method(param int, rest ...int) (named, other T) {
+	func(inner int) (within T) { return within }(param)
+	return
+}
+
+func unnamed(only int) (int, bool) { return only, true }

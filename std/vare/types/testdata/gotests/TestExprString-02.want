@@ -21,5 +21,7 @@ slicelits
 implicits
 captures
 00004:0009	
+initorder
+00004:0009	(func(a int) int literal)	x
 ---
 exit 0

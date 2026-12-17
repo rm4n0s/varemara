@@ -1,0 +1,23 @@
+// The order in which the variables of a package start when a method stands between them
+// (step 42.7): a method expression, a method value and a call of a method each make the
+// variable that holds them depend on what the body of the method reads.
+package p
+
+type T struct{ n int }
+
+func (t T) get() int { return first + t.n }
+
+func (t *T) set() { second = 1 }
+
+var viaCall = T{}.get()
+var viaValue = T{}.get
+var viaExpr = T.get
+var viaPtr = (*T).set
+var first = 3
+var second = third
+var third = 4
+
+type I interface{ get() int }
+
+var viaIface I = T{}
+var ifaceCall = viaIface.get

@@ -1,0 +1,62 @@
+package p 2 names
+T	type T	p.T = map[int]int
+unnamed	function unnamed	func(only int) (int, bool)
+recorded: 12 defs, 15 uses, 19 types, 4 scopes, 0 initializers
+types
+00003:0008	map[int]int	type	map[int]int
+00003:0012	int	type	int
+00003:0016	int	type	int
+00005:0012	T	type	p.T
+00005:0028	int	type	int
+00005:0041	int	type	int
+00005:0060	T	type	p.T
+00006:0002	(func(inner int) (within T) literal)	value	func(inner int) (within p.T)
+00006:0002	(func(inner int) (within T) literal)(param)	value	p.T
+00006:0002	func(inner int) (within T)	type	func(inner int) (within p.T)
+00006:0013	int	type	int
+00006:0026	T	type	p.T
+00006:0038	within	var	p.T
+00006:0047	param	var	int
+00010:0019	int	type	int
+00010:0025	int	type	int
+00010:0030	bool	type	bool
+00010:0045	only	var	int
+00010:0051	true	const true	bool
+defs
+00001:0009	p	-
+00003:0006	T	type T	p.T
+00005:0007	recv	variable recv	p.T
+00005:0015	method	function method	func(param int, rest ...int) (named p.T, other p.T)
+00005:0022	param	variable param	int
+00005:0033	rest	variable rest	[]int
+00005:0047	named	variable named	p.T
+00005:0054	other	variable other	p.T
+00006:0007	inner	variable inner	int
+00006:0019	within	variable within	p.T
+00010:0006	unnamed	function unnamed	func(only int) (int, bool)
+00010:0014	only	variable only	int
+uses
+00003:0012	int	type int	-
+00003:0016	int	type int	-
+00005:0012	T	type T	00003:0006
+00005:0028	int	type int	-
+00005:0041	int	type int	-
+00005:0060	T	type T	00003:0006
+00006:0013	int	type int	-
+00006:0026	T	type T	00003:0006
+00006:0038	within	variable within	00006:0019
+00006:0047	param	variable param	00005:0022
+00010:0019	int	type int	-
+00010:0025	int	type int	-
+00010:0030	bool	type bool	-
+00010:0045	only	variable only	00010:0014
+00010:0051	true	constant true	-
+selections
+routes
+slicelits
+implicits
+captures
+00006:0002	
+initorder
+---
+exit 0

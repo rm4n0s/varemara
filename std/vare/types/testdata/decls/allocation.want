@@ -438,6 +438,59 @@ routes
 slicelits
 implicits
 captures
+initorder
+00022:0028	new(int)	_
+00023:0028	new(Point)	_
+00024:0028	new([4]Point)	_
+00025:0028	new(i)	_
+00026:0028	new()	_
+00027:0028	new(int, int, int)	_
+00028:0028	new(undefined)	_
+00029:0028	new(map[string]int)	_
+00030:0028	make([]int, 3)	_
+00031:0028	make([]int, n)	_
+00032:0028	make([]int, 3, 5)	_
+00033:0028	make([]int)	_
+00034:0028	make([]int, -1)	_
+00035:0028	make([]int, 5, 3)	_
+00036:0028	make([]int, "a")	_
+00037:0028	make([]int, 1.5)	_
+00038:0028	make([]int, f)	_
+00039:0028	make(map[string]int, 5)	_
+00040:0028	make([dynamic]int)	_
+00041:0028	make([dynamic]int, 3)	_
+00042:0028	make([dynamic]int, 3, 8)	_
+00043:0028	make([dynamic]int, 8, 3)	_
+00044:0028	make(int)	_
+00045:0028	make(Point)	_
+00046:0028	make([3]int)	_
+00047:0028	make()	_
+00048:0028	make(i)	_
+00049:0028	new(int)	_ _
+00050:0028	make([]int, 3)	_ _
+00051:0028	new(int)	_ _ _
+00052:0028	new(int)	_
+00053:0028	new(int)	_
+00054:0028	new(int)	_
+00055:0028	make([dynamic]int, 2)	_
+00056:0028	make([dynamic]int, 2)	_
+00061:0006	len(d) + cap(d)	_
+00062:0006	d[0] + d[n]	_
+00063:0006	d[1:]	_
+00064:0006	append(d, 1)	_
+00065:0006	append(d, 1, 2, 3)	_
+00066:0006	append(d, "a")	_
+00067:0006	append(d, sl...)	_
+00068:0006	append(sl, 1)	_
+00069:0006	append(ds, d...)	_
+00070:0006	append(d)	_
+00071:0006	append()	_
+00072:0006	append(i, 1)	_
+00073:0006	append(nil, 1)	_
+00074:0006	append(d, d...)	_
+00075:0006	copy(d, sl)	_
+00076:0006	copy(sl, d)	_
+00077:0006	clear(d)	_
 ---
 testdata/decls/allocation.vare:25:32: i is not a type
 testdata/decls/allocation.vare:26:32: not enough arguments for new (expected 1 to 2, found 0)

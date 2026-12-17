@@ -72,6 +72,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-53.3-cant.vare:25:6: undefined: count
 testdata/reduced/errors-53.3-cant.vare:26:6: undefined: generic

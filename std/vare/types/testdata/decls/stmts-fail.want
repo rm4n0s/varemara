@@ -355,6 +355,7 @@ captures
 00112:0011	
 00116:0009	
 00133:0007	
+initorder
 ---
 testdata/decls/stmts-fail.vare:19:22: A is listed twice after cant
 testdata/decls/stmts-fail.vare:23:35: the tag name has the name of a parameter (declared at testdata/decls/stmts-fail.vare:23:17)

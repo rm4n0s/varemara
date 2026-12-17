@@ -1,0 +1,192 @@
+package p 19 names
+Other	function Other	func(x int32) int32
+T	type T	p.T = struct{}
+abs	function abs	func(x int32) int32
+body	function body	func()
+count	variable count	int
+cstrlen	function cstrlen	func(s *byte) uintptr
+entry	function entry	func(x int32) int32
+fails	function fails	func(x int) int cant
+fast	function fast	func(x int) int
+nobody	function nobody	func(x int32) int32
+nobodyHere	function nobodyHere	func()
+none	function none	func()
+spaces	function spaces	func()
+text	function text	func(s string)
+texts	function texts	func(s string)
+two	function two	func(x int32)
+unknown	function unknown	func()
+uses	function uses	func()
+where	function where	func()
+recorded: 43 defs, 47 uses, 54 types, 20 scopes, 0 initializers
+types
+00008:0013	int	type	int
+00008:0018	int	type	int
+00008:0031	x	var	int
+00020:0012	int32	type	int32
+00020:0019	int32	type	int32
+00023:0016	*byte	type	*byte
+00023:0017	byte	type	byte
+00023:0023	uintptr	type	uintptr
+00029:0013	string	type	string
+00032:0007	T	type	p.T
+00032:0019	int32	type	int32
+00035:0014	int	type	int
+00035:0019	int	type	int
+00038:0014	int32	type	int32
+00038:0021	int32	type	int32
+00038:0036	x	var	int32
+00041:0014	int32	type	int32
+00041:0021	int32	type	int32
+00041:0036	x	var	int32
+00044:0015	int32	type	int32
+00044:0022	int32	type	int32
+00047:0012	int32	type	int32
+00050:0014	string	type	string
+00056:0007	T	type	p.T
+00061:0008	struct{}	type	struct{}
+00063:0011	int	type	int
+00066:0006	abs	value	func(x int32) int32
+00066:0006	abs(1)	value	int32
+00066:0010	1	const 1	int32
+00067:0002	entry	value	func(x int32) int32
+00067:0002	entry(1)	value	int32
+00067:0008	1	const 1	int32
+00068:0002	where	value	func()
+00068:0002	where()	void	()
+00069:0002	T	type	p.T
+00069:0002	T{…}	value	p.T
+00069:0002	T{…}.here	value	func()
+00069:0002	T{…}.here()	void	()
+00070:0006	unsafe.FuncAddr	builtin	invalid type
+00070:0006	unsafe.FuncAddr(abs)	value	unsafe.Pointer
+00070:0022	abs	value	func(x int32) int32
+00071:0006	unsafe.FuncAddr	builtin	invalid type
+00071:0006	unsafe.FuncAddr(entry)	value	unsafe.Pointer
+00071:0022	entry	value	func(x int32) int32
+00072:0006	unsafe.FuncAddr	builtin	invalid type
+00072:0022	uses	value	func()
+00073:0006	unsafe.FuncAddr	builtin	invalid type
+00073:0022	count	var	int
+00074:0006	unsafe.FuncAddr	builtin	invalid type
+00074:0022	1	const 1	untyped int
+00075:0007	entry	value	func(x int32) int32
+00076:0006	f	var	func(x int32) int32
+00077:0007	abs	value	func(x int32) int32
+00078:0006	g	var	func(x int32) int32
+defs
+00003:0009	p	-
+00008:0006	fast	function fast	func(x int) int
+00008:0011	x	variable x	int
+00011:0006	none	function none	func()
+00014:0006	unknown	function unknown	func()
+00017:0006	spaces	function spaces	func()
+00020:0006	abs	function abs	func(x int32) int32
+00020:0010	x	variable x	int32
+00023:0006	cstrlen	function cstrlen	func(s *byte) uintptr
+00023:0014	s	variable s	*byte
+00026:0006	body	function body	func()
+00029:0006	text	function text	func(s string)
+00029:0011	s	variable s	string
+00032:0010	method	function method	func(x int32)
+00032:0017	x	variable x	int32
+00035:0006	fails	function fails	func(x int) int cant
+00035:0012	x	variable x	int
+00038:0006	entry	function entry	func(x int32) int32
+00038:0012	x	variable x	int32
+00041:0006	Other	function Other	func(x int32) int32
+00041:0012	x	variable x	int32
+00044:0006	nobody	function nobody	func(x int32) int32
+00044:0013	x	variable x	int32
+00047:0006	two	function two	func(x int32)
+00047:0010	x	variable x	int32
+00050:0006	texts	function texts	func(s string)
+00050:0012	s	variable s	string
+00053:0006	where	function where	func()
+00056:0010	here	function here	func()
+00059:0006	nobodyHere	function nobodyHere	func()
+00061:0006	T	type T	p.T
+00063:0005	count	variable count	int
+00065:0006	uses	function uses	func()
+00066:0002	_	-
+00070:0002	_	-
+00071:0002	_	-
+00072:0002	_	-
+00073:0002	_	-
+00074:0002	_	-
+00075:0002	f	variable f	func(x int32) int32
+00076:0002	_	-
+00077:0002	g	variable g	func(x int32) int32
+00078:0002	_	-
+uses
+00008:0013	int	type int	-
+00008:0018	int	type int	-
+00008:0031	x	variable x	00008:0011
+00020:0012	int32	type int32	-
+00020:0019	int32	type int32	-
+00023:0017	byte	type byte	-
+00023:0023	uintptr	type uintptr	-
+00029:0013	string	type string	-
+00032:0007	T	type T	00061:0006
+00032:0019	int32	type int32	-
+00035:0014	int	type int	-
+00035:0019	int	type int	-
+00038:0014	int32	type int32	-
+00038:0021	int32	type int32	-
+00038:0036	x	variable x	00038:0012
+00041:0014	int32	type int32	-
+00041:0021	int32	type int32	-
+00041:0036	x	variable x	00041:0012
+00044:0015	int32	type int32	-
+00044:0022	int32	type int32	-
+00047:0012	int32	type int32	-
+00050:0014	string	type string	-
+00056:0007	T	type T	00061:0006
+00063:0011	int	type int	-
+00066:0006	abs	function abs	00020:0006
+00067:0002	entry	function entry	00038:0006
+00068:0002	where	function where	00053:0006
+00069:0002	T	type T	00061:0006
+00069:0006	here	function here	00056:0010
+00070:0006	unsafe	package unsafe	00005:0008
+00070:0013	FuncAddr	builtin FuncAddr	-
+00070:0022	abs	function abs	00020:0006
+00071:0006	unsafe	package unsafe	00005:0008
+00071:0013	FuncAddr	builtin FuncAddr	-
+00071:0022	entry	function entry	00038:0006
+00072:0006	unsafe	package unsafe	00005:0008
+00072:0013	FuncAddr	builtin FuncAddr	-
+00072:0022	uses	function uses	00065:0006
+00073:0006	unsafe	package unsafe	00005:0008
+00073:0013	FuncAddr	builtin FuncAddr	-
+00073:0022	count	variable count	00063:0005
+00074:0006	unsafe	package unsafe	00005:0008
+00074:0013	FuncAddr	builtin FuncAddr	-
+00075:0007	entry	function entry	00038:0006
+00076:0006	f	variable f	00075:0002
+00077:0007	abs	function abs	00020:0006
+00078:0006	g	variable g	00077:0002
+selections
+00069:0002	T{…}.here	method	here	p.T	0	[]	false	p.T
+routes
+slicelits
+implicits
+captures
+initorder
+---
+testdata/decls/directives-more.vare:11:6: //vare:cpu needs the features that the function may use: ssse3, sse4.1, sse4.2, avx, avx2, bmi2, aes, pclmul, sha, pmull, sha2
+testdata/decls/directives-more.vare:14:6: //vare:cpu avx2, neon: there is no feature "neon" (ssse3, sse4.1, sse4.2, avx, avx2, bmi2, aes, pclmul, sha, pmull, sha2)
+testdata/decls/directives-more.vare:26:6: the function body has //vare:extern and a body: a function of C or of assembly is written there, not here
+testdata/decls/directives-more.vare:29:11: a parameter of the //vare:extern function text has the type string: a function of C takes and returns only numbers and pointers (SPEC P23)
+testdata/decls/directives-more.vare:32:10: the method method cannot have //vare:extern: a function of C is no method
+testdata/decls/directives-more.vare:35:6: the //vare:extern function fails cannot fail: the function that calls it turns what C reports into fail (SPEC §14.1)
+testdata/decls/directives-more.vare:44:6: missing function body (a function without a body needs //vare:extern)
+testdata/decls/directives-more.vare:47:6: //vare:export takes one name, the name of the function in C; found 2
+testdata/decls/directives-more.vare:50:12: a parameter of the //vare:export function texts has the type string: a function of C takes and returns only numbers and pointers (SPEC P23)
+testdata/decls/directives-more.vare:59:6: missing function body (a function without a body needs //vare:extern)
+testdata/decls/directives-more.vare:67:2: entry has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here (SPEC §13.2); move what it does into another function, and call that from both
+testdata/decls/directives-more.vare:72:22: invalid argument: uses (value of type func()) for unsafe.FuncAddr: it takes the name of a function with //vare:export or //vare:extern
+testdata/decls/directives-more.vare:73:22: invalid argument: count (variable of type int) for unsafe.FuncAddr: it takes the name of a function with //vare:export or //vare:extern
+testdata/decls/directives-more.vare:74:22: invalid argument: 1 (untyped int constant) for unsafe.FuncAddr: it takes the name of a function with //vare:export or //vare:extern
+testdata/decls/directives-more.vare:75:7: entry has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here (SPEC §13.2); move what it does into another function, and call that from both
+exit 1

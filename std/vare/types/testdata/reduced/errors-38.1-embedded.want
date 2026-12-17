@@ -402,6 +402,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-38.1-embedded.vare:33:8: ambiguous selector b.x
 testdata/reduced/errors-38.1-embedded.vare:36:4: ambiguous selector b.x

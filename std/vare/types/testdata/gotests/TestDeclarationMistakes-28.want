@@ -1,0 +1,24 @@
+package p 2 names
+I	type I	p.I = interface{int}
+v	variable v	p.I
+recorded: 3 defs, 2 uses, 3 types, 1 scopes, 0 initializers
+types
+00003:0008	interface{int}	type	interface{int}
+00003:0019	int	type	int
+00005:0007	I	type	p.I
+defs
+00001:0009	p	-
+00003:0006	I	type I	p.I
+00005:0005	v	variable v	p.I
+uses
+00003:0019	int	type int	-
+00005:0007	I	type I	00003:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+testdata/gotests/TestDeclarationMistakes-28.vare:5:7: cannot use type I outside a type constraint: the interface has a list of types
+exit 1
