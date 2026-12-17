@@ -1,0 +1,15 @@
+# The module `tools`
+
+The tools of SPEC §25 are programs in Varemara, each a package `main` under `tools/` (`tools/fmt`, `tools/vet`, ...), in the module `tools` (`vare.mod`). The compiler carries the files of the module inside itself, as it carries `std/`: the list is `embed_gen.go`, which `go generate ./tools` writes (`cmd/stdembed`) and `embed_test.go` holds to the tree. A file ending in `_test.vare`, a directory `testdata` and the documents are not carried.
+
+`varemara <tool>` builds the package of the tool the first time it is asked for, keeps the program in the cache of the user under the hash of the compiler, and runs it with the arguments of the command, in the current directory, with `VAREMARA` (the path of the compiler) and `VAREMARA_STD` (a directory with the source files of the library) in its environment. The table of the tools is `tools` in `cmd/varemara/tool.go`: a name, the package under `tools/`, and the arguments that go in front of the user's. Each step that writes a tool adds its row. How it works is SPEC §25; `internal/build/tool.go` is the code.
+
+The packages that stand on `std/vare/...` (the front end in Varemara, SPEC §25) are imported as the library is, `import "vare/scanner"`.
+
+## Packages
+
+| Package | What it is | Step |
+|---|---|---|
+| `internal/dump` | not a tool: the program that the tests of the front end in Varemara run. `dump tokens <file>` writes the tokens of a file as `varemara dev tokens` does, and the diagnostics to the standard error output, with the same exit codes. `internal/frontcompat` compares the two over every `.vare` file of the repository. `varemara dev tool dump` builds it | 42.1 |
+
+The packages under `tools/internal` are no commands; `varemara dev tool <name>` builds them for the tests.

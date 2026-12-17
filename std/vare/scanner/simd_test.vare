@@ -1,0 +1,242 @@
+// Tests of the versions with vectors of the lexer and of the table of lines
+// (SPEC §17.4): they give what the loops of the port give, on every length of a
+// run, at every place of a run, with every byte that may stand in it.
+
+package scanner
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"testing/simdtest"
+)
+
+// A kind of run: the text that a function of the lexer takes, with what comes
+// before and after it.
+var runKinds = [...]struct {
+	name       string
+	head, tail string // what stands before and after the run
+	plain      string // a byte of the run
+}{
+	{"identifier", "", " ", "a"},
+	{"spaces", "x", "y", " "},
+	{"spaces before a newline", "x", "\ny", " "},
+	{"line comment", "// ", "\nx", "a"},
+	{"block comment", "/* ", " */ x", "a"},
+	{"string", "\"", "\"", "a"},
+	{"string with a newline", "\"", "\nx", "a"},
+	{"rune", "'", "'", "a"},
+	{"raw string", "`", "`", "a"},
+	{"decimal", "", " ", "7"},
+	{"decimal with a point", "", ".5e3 ", "7"},
+	{"hexadecimal", "0x", " ", "f"},
+	{"hexadecimal float", "0x", "p1 ", "f"},
+	{"binary", "0b", " ", "1"},
+	{"octal", "0", " ", "7"},
+	{"in a line", "var ", " = 1\n", "v"},
+}
+
+// intruders are what is put into a run, one at a time: bytes that end it, bytes
+// that only the loop of a function of the lexer handles, and bytes that look
+// like what ends another.
+var intruders = [...]string{
+	"", "\x00", "\x7f", "é", "\xc3", "\xff", "\ufeff", "\n", "\r", "\r\n", "\t", " ", "\"", "'", "`", "\\", "*", "/", "*/",
+	"_", ".", "a", "f", "g", "x", "e", "p", "“", "\\n",
+}
+
+// lengths are the lengths of a run that are tried: every length up to 40, and
+// the ones around the sizes of the vectors and a few longer.
+func lengths() [dynamic]int {
+	var list [dynamic]int
+	for n := range 36 {
+		list = append(list, n)
+	}
+	for _, n := range [...]int{47, 48, 49, 63, 64, 65, 96, 127, 128, 129, 1000} {
+		list = append(list, n)
+	}
+	return list
+}
+
+// sameBoth fails the test when the lexer with the vectors and the one without
+// them give other tokens or other diagnostics for src.
+func sameBoth(t *testing.T, scratch *mem.Arena, name string, src string) bool {
+	// What the two lexers make is memory of the scratch arena, which is emptied
+	// when the call ends.
+	context.allocator = scratch.Allocator()
+	defer scratch.Reset()
+	bytes := strings.Bytes(src)
+	fast, fastDiags := scanLoops(t, name, bytes, false)
+	slow, slowDiags := scanLoops(t, name, bytes, true)
+	if got, want := dump(fast, fastDiags), dump(slow, slowDiags); got != want {
+		t.Errorf("%s: %q\nwith vectors:\n%s\nwithout:\n%s", name, src, got, want)
+		return false
+	}
+	return true
+}
+
+// TestVectorsAgree: a run of every kind, of every length, with every byte of
+// the list put into it at several places, gives the same tokens and the same
+// diagnostics with and without the vectors.
+func TestVectorsAgree(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	scratch := mem.NewArena(256 * mem.KB)
+	defer scratch.Destroy()
+	context.allocator = arena.Allocator()
+	list := lengths()
+	defer free(list)
+	failures := 0
+	for _, kind := range runKinds {
+		for _, n := range list {
+			run := strings.Repeat(kind.plain, n)
+			if !sameBoth(t, scratch, kind.name, strings.Concat(context.allocator, kind.head, run, kind.tail)) {
+				failures++
+			}
+			// Every byte of the list at the places that matter for the
+			// vectors: the start, around the end of every vector, the end.
+			for _, at := range [...]int{0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, n - 1, n} {
+				if at < 0 || at > n {
+					continue
+				}
+				for _, bad := range intruders {
+					text := strings.Concat(context.allocator, kind.head, run[:at], bad, run[at:], kind.tail)
+					if !sameBoth(t, scratch, kind.name, text) {
+						failures++
+					}
+					if failures > 5 {
+						t.Fatal("too many failures")
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestVectorsAgreeInFiles: the files of testdata/lexer, as they are and with
+// every line made long, give the same with and without the vectors.
+func TestVectorsAgreeInFiles(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	scratch := mem.NewArena(256 * mem.KB)
+	defer scratch.Destroy()
+	context.allocator = arena.Allocator()
+	for _, name := range [...]string{"tour", "literals", "tokens", "semicolons", "directives", "crlf"} {
+		text, err := readTestdata(name)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		sameBoth(t, scratch, name, text)
+		// Every space and every letter of the text is made 20 times as long.
+		var wide strings.Builder
+		for _, r := range text {
+			n := 1
+			if r == ' ' || r == '\t' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+				n = 20
+			}
+			for range n {
+				wide.WriteRune(r)
+			}
+		}
+		sameBoth(t, scratch, strings.Concat(context.allocator, name, " wide"), wide.String())
+	}
+}
+
+// resetAt puts the lexer back to the start of its text, and moves it over the
+// first skip characters: the state in which the function of a literal or of a
+// comment is called.
+func (l *Lexer) resetAt(skip int) {
+	l.ch, l.offset, l.rdOffset, l.insertSemi, l.badOffset = ' ', 0, 0, false, -1
+	l.next()
+	for range skip {
+		l.next()
+	}
+}
+
+// lineStartsGeneric is the table of lines as the compiler's Go code makes it, a
+// loop over the bytes of the file: what lineStartsVectors is compared with, and
+// measured against.
+func lineStartsGeneric(content []byte) [dynamic]int {
+	lines := make([dynamic]int, 0, 64)
+	lines = append(lines, 0)
+	for i, b := range content {
+		if b == '\n' {
+			lines = append(lines, i+1)
+		}
+	}
+	return lines
+}
+
+// TestLineStarts: the table of lines that the vectors make is the one that the
+// loop makes, for texts of every length and for lines of every length.
+func TestLineStarts(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	var texts [dynamic]string
+	for n := range 300 {
+		for _, line := range [...]int{0, 1, 2, 7, 16, 17, 40, 100, 1000} {
+			text := strings.Repeat("a", n)
+			if line > 0 {
+				b := strings.Bytes(text)
+				for i := line - 1; i < len(b); i += line {
+					b[i] = '\n'
+				}
+				text = strings.FromBytes(b)
+			}
+			texts = append(texts, text)
+		}
+	}
+	texts = append(texts, strings.Repeat("\n", 1000), strings.Repeat("x\n", 777), "\n\n\nab\n", "ab\r\ncd\r\n")
+	for _, text := range texts {
+		f := &File{Content: strings.Bytes(text)}
+		want := lineStartsGeneric(f.Content)
+		got := f.lineStarts()
+		if len(got) != len(want) {
+			t.Fatalf("%q: %d lines, want %d", text, len(got), len(want))
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%q: line %d starts at %d, want %d", text, i, got[i], want[i])
+			}
+		}
+		f.freeLines()
+		free(want)
+	}
+}
+
+// hashLines is a number that says the table of lines.
+func hashLines(lines [dynamic]int) uint64 {
+	h := uint64(len(lines))
+	for _, at := range lines {
+		h = h*1099511628211 ^ uint64(at)
+	}
+	return h
+}
+
+// mixed makes most bytes of s one of set, as the tests of internal/bytescan do:
+// about one byte in 64 stays as it was.
+func mixed(s []byte, set string) {
+	for i, c := range s {
+		if c%64 != 1 {
+			s[i] = set[(int(c)+i)%len(set)]
+		}
+	}
+}
+
+// TestLineStartsPair: the table that the vectors make is the table that the loop
+// makes, for data of every length, at every offset in memory, with the newlines
+// in every place (simdtest), which TestLineStarts does for texts of lines.
+func TestLineStartsPair(t *testing.T) {
+	fast := func(s []byte) uint64 {
+		f := File{Content: s}
+		lines := f.lineStartsVectors(context.temp)
+		return hashLines(lines)
+	}
+	slow := func(s []byte) uint64 {
+		lines := lineStartsGeneric(s)
+		defer free(lines)
+		return hashLines(lines)
+	}
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mixed(s, "ab\n cd\r\n\t"); return fast(s) }, func(s []byte) uint64 { mixed(s, "ab\n cd\r\n\t"); return slow(s) })
+}

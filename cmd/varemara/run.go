@@ -89,6 +89,9 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 	case "version":
 		return exitOK, cmdVersion(stdout)
 	}
+	if code, ok, err := runTool(tools, args[0], rest, stdout, stderr); ok {
+		return code, err
+	}
 	return exitError, errors.New(tagUnknownCommand, "unknown command", "command", args[0])
 }
 

@@ -1,6 +1,6 @@
 # `internal/bytescan`
 
-Varemara's own: no package of Go. It finds where a run of plain bytes ends, for the functions of `strconv`, `encoding/json`, `internal/jsonwire`, `html`, `net/url`, `encoding/xml`, `html/template` and `text/template` that copy, skip or escape text (steps 25.5, 41.3 and the review of M41). Go has these loops in the functions that need them.
+Varemara's own: no package of Go. It finds where a run of plain bytes ends, for the functions of `strconv`, `encoding/json`, `internal/jsonwire`, `html`, `net/url`, `encoding/xml`, `html/template`, `text/template` and `vare/scanner` that copy, skip or escape text (steps 25.5, 41.3, the review of M41 and step 42.1). Go has these loops in the functions that need them.
 
 Only the packages of the library can import it (SPEC §4.1).
 
@@ -48,7 +48,15 @@ Every function is a loop over bytes. Each has its loop one byte at a time, with 
 | `HTMLSpaceAlnumRun` | the white space of HTML and the letters and digits of ASCII | `html/template` (`filterSrcsetElement`) |
 | `TemplateHTMLRun` | every byte but NUL, `"`, `&`, `'`, `<` and `>` | `text/template` (`HTMLEscape`) |
 | `TemplateJSRun` | the ASCII bytes from the space on but `"`, `&`, `'`, `<`, `=`, `>` and the backslash; a byte of 0x80 and above ends a run | `text/template` (`JSEscape`, `JSEscapeString`) |
+| `IdentRun` | the letters and digits of ASCII and `_` | `std/vare/scanner` (`scanIdentifier`) |
+| `LineCommentRun` | every ASCII byte but NUL and the newline | `std/vare/scanner` (`scanComment`, a comment of `//`) |
+| `BlockCommentRun` | every ASCII byte but NUL and `*` | `std/vare/scanner` (`scanComment`, a comment of `/*`) |
+| `RawStringRun` | every ASCII byte but NUL, `` ` `` and the carriage return | `std/vare/scanner` (`scanRawString`) |
+| `StringRun` | every ASCII byte but NUL, the newline, `\` and the quote that is given | `std/vare/scanner` (`scanString`, `scanRune`) |
+| `DigitRun` | the digits `0` to `9` and `_` | `std/vare/scanner` (`digits` of a decimal number) |
+| `HexDigitRun` | the digits `0` to `9`, `a` to `f`, `A` to `F` and `_` | `std/vare/scanner` (`digits` of a hexadecimal number) |
+| `BlankRun` | space, tab and the carriage return | `std/vare/scanner` (`skipWhitespace` after a token that ends a line) |
 
 ## Tests
 
-31 tests (`simd_test.vare`): each function against its loop through `testing/simdtest`, on random data and on data that is mostly of its set, and `TestEveryByte`, which puts each of the 256 values at every place of runs of up to 100 bytes. `bench_test.vare` has the benchmarks.
+39 tests (`simd_test.vare`): each function against its loop through `testing/simdtest`, on random data and on data that is mostly of its set, and `TestEveryByte`, which puts each of the 256 values at every place of runs of up to 100 bytes. `bench_test.vare` has the benchmarks.

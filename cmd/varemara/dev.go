@@ -27,6 +27,9 @@ import (
 //	varemara dev lower <path>    the lowered form of that package
 //	varemara dev nofail <dir>    the functions of that package that have a
 //	                             bare cant and cannot fail, one a line
+//	varemara dev tool <name>     build the tool, or the package under tools/internal
+//	                             with that name, and write the path of its program
+//	                             and "built" or "cached"
 //	varemara dev cache clean     remove what the cache of the user holds
 //	varemara dev gen-bench -funcs N -o dir
 //	                             write a program with N functions into dir
@@ -49,6 +52,12 @@ func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
 		return devCache(args[1])
 	case "nofail":
 		return devNoFail(args[1], stdout, stderr)
+	case "tool":
+		host, err := toolHost()
+		if err != nil {
+			return exitError, err
+		}
+		return devTool(host, tools, args[1], stdout)
 	}
 	var show func(file *source.File, diags *source.Diagnostics, stdout io.Writer) error
 	switch args[0] {
@@ -201,6 +210,6 @@ func devNoFail(path string, stdout, stderr io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev nofail <directory>, varemara dev cache clean, or varemara dev gen-bench -funcs N -o <directory>"
+const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev nofail <directory>, varemara dev tool <name>, varemara dev cache clean, or varemara dev gen-bench -funcs N -o <directory>"
 
 const tagDevUsage = "DevUsage"

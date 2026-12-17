@@ -1,0 +1,39 @@
+package env
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestCompiler(t *testing.T) {
+	path, ok := Where(Compiler)
+	if !ok || path == "" {
+		t.Fatalf("%s is not set", Compiler)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("%s is %s: %s", Compiler, path, err.Route())
+	}
+	if info.IsDir() || info.Mode()&0o111 == 0 {
+		t.Errorf("%s is %s, which is not a program", Compiler, path)
+	}
+}
+
+func TestLibrary(t *testing.T) {
+	dir, ok := Where(Library)
+	if !ok || dir == "" {
+		t.Fatalf("%s is not set", Library)
+	}
+	// The source files of the packages that the compiler carries: the
+	// ones of fmt, of the runtime and of the front end in Varemara, and none
+	// of a test.
+	for _, name := range []string{"fmt/print.vare", "runtime", "vare/token/token.vare", "vare/scanner/lexer.vare"} {
+		if _, err := os.Stat(filepath.JoinIn(context.temp, dir, name)); err != nil {
+			t.Errorf("%s has no %s: %s", Library, name, err.Route())
+		}
+	}
+	if _, err := os.Stat(filepath.JoinIn(context.temp, dir, "fmt", "print_test.vare")); err == nil {
+		t.Errorf("%s has a test file", Library)
+	}
+}

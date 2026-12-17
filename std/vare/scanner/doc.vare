@@ -1,0 +1,16 @@
+// Ported to Varemara from internal/source/doc.go and internal/lexer/doc.go of
+// the compiler (step 42.1).
+
+// Package scanner holds source files, positions in them, the diagnostics that
+// are reported about a Varemara program (file:line:col: message), and the
+// lexer that turns a file into tokens. It implements SPEC §4.1 to §4.5 and the
+// diagnostics of §16.2, and is the port of the compiler's packages
+// internal/source and internal/lexer: the same names, in the same order, with
+// the same messages.
+//
+// Everything that the package makes is memory of an allocator that the caller
+// gives to the function that makes it ([NewSet], [ReadFile], [NewDiagnostics],
+// [New]); the usual allocator is an arena, destroyed when the whole run has
+// ended. A mistake in the program that is read is a diagnostic in a list, never
+// an error of the package.
+package scanner

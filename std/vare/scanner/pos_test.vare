@@ -1,0 +1,100 @@
+// Ported to Varemara from internal/source/source_test.go of the compiler (step 42.1).
+
+package scanner
+
+import (
+	"strings"
+	"testing"
+)
+
+// bytesOf returns the bytes of s in memory that the test gives back when it
+// ends: Go's []byte(s).
+func bytesOf(s string) []byte {
+	return strings.Bytes(s, context.temp)
+}
+
+func TestPosition(t *testing.T) {
+	set := NewSet()
+	defer set.Free()
+	a := set.Add(&File{Name: "a.vare", Content: bytesOf("ab\ncd\r\nef")})
+	empty := set.Add(&File{Name: "empty.vare"})
+	b := set.Add(&File{Name: "b.vare", Content: bytesOf("x\n")})
+
+	tests := []struct {
+		name string
+		pos  Pos
+		want Position
+	}{
+		{"start of the first file", a.Pos(0), Position{"a.vare", 1, 1}},
+		{"second byte", a.Pos(1), Position{"a.vare", 1, 2}},
+		{"the newline belongs to its line", a.Pos(2), Position{"a.vare", 1, 3}},
+		{"start of the second line", a.Pos(3), Position{"a.vare", 2, 1}},
+		{"carriage return", a.Pos(5), Position{"a.vare", 2, 3}},
+		{"after \\r\\n", a.Pos(7), Position{"a.vare", 3, 1}},
+		{"last byte", a.Pos(8), Position{"a.vare", 3, 2}},
+		{"end of the file", a.Pos(9), Position{"a.vare", 3, 3}},
+		{"an offset beyond the end is clamped", a.Pos(99), Position{"a.vare", 3, 3}},
+		{"a negative offset is clamped", a.Pos(-5), Position{"a.vare", 1, 1}},
+		{"empty file", empty.Pos(0), Position{"empty.vare", 1, 1}},
+		{"start of the third file", b.Pos(0), Position{"b.vare", 1, 1}},
+		{"after the final newline", b.Pos(2), Position{"b.vare", 2, 1}},
+		{"no position", NoPos, Position{}},
+		{"outside every file", Pos(10_000), Position{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := set.Position(tt.pos); got != tt.want {
+				t.Errorf("Position(%d) = %+v, want %+v", tt.pos, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSetFileAndOffset(t *testing.T) {
+	set := NewSet()
+	defer set.Free()
+	a := set.Add(&File{Name: "a.vare", Content: bytesOf("abc")})
+	b := set.Add(&File{Name: "b.vare", Content: bytesOf("de")})
+
+	tests := []struct {
+		name       string
+		pos        Pos
+		wantFile   *File
+		wantOffset int
+	}{
+		{"first byte of a", a.Pos(0), a, 0},
+		{"end of a", a.Pos(3), a, 3},
+		{"first byte of b", b.Pos(0), b, 0},
+		{"end of b", b.Pos(2), b, 2},
+		{"no position", NoPos, nil, -1},
+		{"outside", Pos(500), nil, -1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := set.File(tt.pos); got != tt.wantFile {
+				t.Errorf("File = %v, want %v", got, tt.wantFile)
+			}
+			if got := set.Offset(tt.pos); got != tt.wantOffset {
+				t.Errorf("Offset = %d, want %d", got, tt.wantOffset)
+			}
+		})
+	}
+	if len(set.Files()) != 2 || a.Base() != 0 || b.Base() != 4 || a.Size() != 3 {
+		t.Errorf("files = %d, bases = %d, %d, size = %d", len(set.Files()), a.Base(), b.Base(), a.Size())
+	}
+}
+
+func TestPositionString(t *testing.T) {
+	tests := []struct {
+		pos  Position
+		want string
+	}{
+		{Position{"a.vare", 3, 7}, "a.vare:3:7"},
+		{Position{}, "-"},
+	}
+	for _, tt := range tests {
+		if got := tt.pos.String(context.temp); got != tt.want {
+			t.Errorf("%+v.String() = %q, want %q", tt.pos, got, tt.want)
+		}
+	}
+}

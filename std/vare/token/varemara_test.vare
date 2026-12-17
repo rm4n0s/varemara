@@ -1,0 +1,99 @@
+// Tests of this port: what Go's tests do not reach, and what is different
+// here: the allocator of the functions that make a list or a text.
+
+package token
+
+import (
+	"fmt"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// TestStringOfAKindWithoutAName: the text of a kind that has no name is new
+// memory of the allocator that is given, and the caller frees it; every other
+// text is a constant that is not memory of anybody.
+func TestStringOfAKindWithoutAName(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+
+	for _, k := range [...]Kind{Illegal, EOF, Ident, Add, Func, Context} {
+		if text := k.String(track); text == "" || track.Live() != 0 {
+			t.Errorf("the text of kind %d is %q, and took %d blocks", int(k), text, track.Live())
+		}
+	}
+	text := Kind(10_000).String(track)
+	if text != "token(10000)" || track.Live() != 1 {
+		t.Errorf("the text is %q, and %d blocks are live", text, track.Live())
+	}
+	strings.Free(text, track)
+	if track.Live() != 0 || track.DoubleFrees() != 0 || len(track.BadFrees()) != 0 {
+		t.Errorf("%d blocks live, %d double frees, %d bad frees after the text was freed", track.Live(), track.DoubleFrees(), len(track.BadFrees()))
+	}
+}
+
+// TestListsAreNewMemory: Keywords and Operators are blocks of the allocator that
+// they are given, and the caller frees them.
+func TestListsAreNewMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	keywords := Keywords(track)
+	operators := Operators(track)
+	if track.Live() != 2 || len(keywords) != 28 || len(operators) != 48 {
+		t.Errorf("%d blocks live, %d keywords, %d operators", track.Live(), len(keywords), len(operators))
+	}
+	// Each list is the kinds in the order of their numbers.
+	for i := range keywords[1:] {
+		if keywords[i+1] != keywords[i]+1 {
+			t.Errorf("keyword %d is %d, after %d", i+1, int(keywords[i+1]), int(keywords[i]))
+		}
+	}
+	for i := range operators[1:] {
+		if operators[i+1] != operators[i]+1 {
+			t.Errorf("operator %d is %d, after %d", i+1, int(operators[i+1]), int(operators[i]))
+		}
+	}
+	free(keywords, track)
+	free(operators, track)
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks live and %d double frees after the lists were freed", track.Live(), track.DoubleFrees())
+	}
+}
+
+// TestPrinting: fmt prints a kind with its text, through the String that takes
+// an allocator, for every verb that wants a string.
+func TestPrinting(t *testing.T) {
+	tests := []struct {
+		format string
+		kind   Kind
+		want   string
+	}{
+		{"%v", Ident, "IDENT"},
+		{"%s", Func, "func"},
+		{"%q", Route, `"->"`},
+		{"%v", Kind(10_000), "token(10000)"},
+	}
+	for _, tt := range tests {
+		got := fmt.SprintfIn(context.temp, tt.format, tt.kind)
+		if got != tt.want {
+			t.Errorf("%s of kind %d = %q, want %q", tt.format, int(tt.kind), got, tt.want)
+		}
+	}
+}
+
+// TestLookupIsTheListOfKeywords: the keyword that Lookup finds for the text of
+// each keyword is the keyword, and no other text of the list of operators or
+// literals is one.
+func TestLookupIsTheListOfKeywords(t *testing.T) {
+	keywords := Keywords(context.temp)
+	for _, k := range keywords {
+		if got := Lookup(k.String()); got != k {
+			t.Errorf("Lookup(%q) = %d, want %d", k.String(), int(got), int(k))
+		}
+	}
+	for _, k := range Operators(context.temp) {
+		if Lookup(k.String()) != Ident {
+			t.Errorf("Lookup(%q) is not Ident", k.String())
+		}
+	}
+}

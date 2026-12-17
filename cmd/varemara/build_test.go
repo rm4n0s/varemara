@@ -244,7 +244,7 @@ func TestRunProgram(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			code, err := runProgram(tt.path, "", tt.args, &stdout, &stderr)
+			code, err := runProgram(tt.path, "", tt.args, nil, &stdout, &stderr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -254,7 +254,7 @@ func TestRunProgram(t *testing.T) {
 		})
 	}
 
-	_, err := runProgram(filepath.Join(dir, "none"), "", nil, &bytes.Buffer{}, &bytes.Buffer{})
+	_, err := runProgram(filepath.Join(dir, "none"), "", nil, nil, &bytes.Buffer{}, &bytes.Buffer{})
 	appErr, ok := errors.FromError(err)
 	if !ok || appErr.Tag != tagProgramStartFailed || !appErr.HasRoute("runProgram.ProgramStartFailed") {
 		t.Errorf("err = %v", err)

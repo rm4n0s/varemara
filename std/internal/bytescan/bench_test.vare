@@ -90,3 +90,19 @@ func BenchmarkHTMLNonSpaceRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLNonS
 func BenchmarkHTMLNonSpaceRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLNonSpaceRunGeneric) }
 func BenchmarkHTMLSpaceAlnumRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLSpaceAlnumRun) }
 func BenchmarkHTMLSpaceAlnumRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLSpaceAlnumRunGeneric) }
+func BenchmarkIdentRun(b *testing.B) { benchRun(b, "abcdefghij", IdentRun) }
+func BenchmarkIdentRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", IdentRunGeneric) }
+func BenchmarkLineCommentRun(b *testing.B) { benchRun(b, "abcdefghij", LineCommentRun) }
+func BenchmarkLineCommentRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", LineCommentRunGeneric) }
+func BenchmarkBlockCommentRun(b *testing.B) { benchRun(b, "abcdefghij", BlockCommentRun) }
+func BenchmarkBlockCommentRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", BlockCommentRunGeneric) }
+func BenchmarkRawStringRun(b *testing.B) { benchRun(b, "abcdefghij", RawStringRun) }
+func BenchmarkRawStringRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", RawStringRunGeneric) }
+func BenchmarkStringRun(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return StringRun(s, '"') }) }
+func BenchmarkStringRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return StringRunGeneric(s, '"') }) }
+func BenchmarkDigitRun(b *testing.B) { benchRun(b, "0123456789", DigitRun) }
+func BenchmarkDigitRunGeneric(b *testing.B) { benchRun(b, "0123456789", DigitRunGeneric) }
+func BenchmarkHexDigitRun(b *testing.B) { benchRun(b, "0123456789abcdef", HexDigitRun) }
+func BenchmarkHexDigitRunGeneric(b *testing.B) { benchRun(b, "0123456789abcdef", HexDigitRunGeneric) }
+func BenchmarkBlankRun(b *testing.B) { benchRun(b, " \t\r", BlankRun) }
+func BenchmarkBlankRunGeneric(b *testing.B) { benchRun(b, " \t\r", BlankRunGeneric) }

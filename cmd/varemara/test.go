@@ -98,9 +98,25 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	return testPackage(opts, programArgs, lock, stdout, stderr)
 }
 
+// testEnv returns the environment for the programs of tests: the one of the
+// compiler with the variables VAREMARA and VAREMARA_STD (SPEC §25,
+// build.ToolHost.Env). It is nil, the environment as it is, when the library
+// cannot be written into the cache: a test that needs it then says so.
+func testEnv() []string {
+	host, err := toolHost()
+	if err != nil {
+		return nil
+	}
+	stdDir, err := host.Std()
+	if err != nil {
+		return nil
+	}
+	return host.Env(stdDir)
+}
+
 // testPackage builds the program that tests the package in opts.Dir and
-// runs it with the arguments given, in that directory, so that a test finds
-// the files that stand beside it (SPEC §15). With lock, and when the
+// runs it with the arguments given and the environment of testEnv, in that
+// directory, so that a test finds the files that stand beside it (SPEC §15). With lock, and when the
 // directory has a cant.lock, the file is compared with the program when the
 // program has passed every test: a difference is written as "varemara cant
 // -check" writes it, and the line "ok" of the report, which was written for
@@ -127,11 +143,14 @@ func testPackage(opts build.Options, programArgs []string, lock bool, stdout, st
 	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
 		return code, err
 	}
+	// Every program of tests is told where the compiler and the library are
+	// (SPEC §25), for the tests that read packages while they run.
+	env := testEnv()
 	if !lock || !hasCantLock(opts.Dir) {
-		return runProgram(opts.Output, opts.Dir, programArgs, stdout, stderr)
+		return runProgram(opts.Output, opts.Dir, programArgs, env, stdout, stderr)
 	}
 	var report bytes.Buffer
-	code, err := runProgram(opts.Output, opts.Dir, programArgs, &report, stderr)
+	code, err := runProgram(opts.Output, opts.Dir, programArgs, env, &report, stderr)
 	if err == nil && code == exitOK {
 		var diff bytes.Buffer
 		if code, err = cantCheck(opts.Dir, &diff, stderr); err == nil && code != exitOK {
