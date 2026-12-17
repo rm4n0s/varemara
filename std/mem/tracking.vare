@@ -39,8 +39,9 @@ type Tracking struct {
 
 // tracked is what a Tracking knows of a block.
 type tracked struct {
-	size  uintptr
-	steps []runtime.Step // the route that allocated it; nil without routes
+	size    uintptr
+	steps   []runtime.Step // the route that allocated it; nil without routes
+	readout bool           // the block is a readout of the Tracking itself (readoutAlloc): no part of the history
 }
 
 // A Leak is a block that is still in use.
@@ -196,6 +197,30 @@ func (t *Tracking) wrong(p unsafe.Pointer, resize bool) {
 	}
 }
 
+// readoutAlloc returns the block of size bytes that a readout (Leaks,
+// BadFrees, Released, Incidents) is written in: a.Alloc, and when a is
+// the Tracking itself the block is allocated and noted as a block of the
+// program is, except that it is not a part of the history. It does not
+// drop the records of the ring whose memory it takes, as a block of the
+// program does (reuse), and the Free of it is no release (the note says
+// readout), so a readout changes nothing of what it reads, not even when
+// the allocator under the Tracking gives it the address of a record.
+func (t *Tracking) readoutAlloc(a Allocator, size, align uintptr) unsafe.Pointer {
+	if a != t.Allocator() {
+		return a.Alloc(size, align)
+	}
+	t.lock()
+	p := t.backing.Alloc(size, align)
+	if p != nil {
+		t.note(p, size)
+		b := t.blocks[p]
+		b.readout = true
+		t.blocks[p] = b
+	}
+	t.unlock()
+	return p
+}
+
 // Alloc is passed on, and the block is noted.
 func (t *Tracking) Alloc(size, align uintptr) unsafe.Pointer {
 	t.lock()
@@ -223,7 +248,7 @@ func (t *Tracking) Free(p unsafe.Pointer) {
 		t.unlock()
 		return
 	}
-	if t.histCap > 0 {
+	if t.histCap > 0 && !b.readout {
 		t.retire(p, b)
 	} else {
 		t.forget(p)
@@ -365,8 +390,9 @@ func writeRoute(p unsafe.Pointer, steps []runtime.Step) (route, unsafe.Pointer) 
 // were allocated, each with its route when the Tracking keeps routes.
 // Allocates: the slice and the texts of the routes are one block of a,
 // which the caller frees with the slice. When a is the Tracking itself,
-// that block is not one of its own leaks. It returns nil when nothing is
-// in use, and when a has no memory.
+// that block is not one of its own leaks, and it is no part of the
+// history (readoutAlloc). It returns nil when nothing is in use, and when
+// a has no memory.
 func (t *Tracking) Leaks(a Allocator = context.allocator) []Leak {
 	n := len(t.blocks)
 	if n == 0 {
@@ -377,7 +403,7 @@ func (t *Tracking) Leaks(a Allocator = context.allocator) []Leak {
 	for _, b := range t.blocks {
 		text += routeBytes(b.steps)
 	}
-	p := a.Alloc(head+text, unsafe.Alignof(Leak{}))
+	p := t.readoutAlloc(a, head+text, unsafe.Alignof(Leak{}))
 	if p == nil {
 		return nil
 	}
@@ -414,7 +440,7 @@ func (t *Tracking) BadFrees(a Allocator = context.allocator) []route {
 	for _, steps := range t.bad {
 		text += routeBytes(steps)
 	}
-	p := a.Alloc(head+text, unsafe.Alignof(route("")))
+	p := t.readoutAlloc(a, head+text, unsafe.Alignof(route("")))
 	if p == nil {
 		return nil
 	}
