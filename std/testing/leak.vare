@@ -27,6 +27,15 @@ import "mem"
 // decide whether a test fails, not the details: a leak or an invalid
 // operation fails the test also when there was no memory to describe it.
 // Without the flag nothing of this exists, and the report is that of before.
+//
+// In a program of a test that keeps a history the compiler has also written
+// the positions of the memory operations (SPEC §27.2, runtime.HasSites; Main
+// sets T.sited), and the report has them: a leak line ends with the file, line
+// and column of the allocation, two allocations of one route at two places
+// are two lines, and an invalid free or resize is the block of lines that the
+// specification shows, with the positions of the allocation, of the first
+// release and of the operation that was wrong. A position that is not known
+// reads "unavailable".
 
 // kept holds the allocators of the tests that left blocks behind, so
 // that those blocks stay in use, and in reach, until the program ends.
@@ -120,6 +129,7 @@ func (t *T) within(f func(t *T), track *mem.Tracking, temp *mem.Arena) {
 // A leaked is the blocks that one route allocated and nothing freed.
 type leaked struct {
 	at     route
+	site   mem.Pos // the operation that allocated them, when the program has positions
 	blocks int
 	bytes  uintptr
 }
@@ -138,10 +148,13 @@ func (t *T) leaks(track *mem.Tracking, heap mem.Allocator) {
 	own := mem.Heap()
 	list := track.Leaks(heap)
 	groups := make([dynamic]leaked, own)
+	sited := t.sited
 	for i := range list {
 		found := false
 		for j := range groups {
-			if groups[j].at == list[i].Route {
+			// With positions, two allocations of one route that are two
+			// operations of the source are two groups.
+			if groups[j].at == list[i].Route && (!sited || groups[j].site == list[i].Site) {
 				groups[j].blocks++
 				groups[j].bytes += list[i].Size
 				found = true
@@ -149,7 +162,11 @@ func (t *T) leaks(track *mem.Tracking, heap mem.Allocator) {
 			}
 		}
 		if !found {
-			groups = append(groups, leaked{at: list[i].Route, blocks: 1, bytes: list[i].Size})
+			g := leaked{at: list[i].Route, blocks: 1, bytes: list[i].Size}
+			if sited {
+				g.site = list[i].Site
+			}
+			groups = append(groups, g)
 		}
 	}
 	for i := range groups {
@@ -166,6 +183,10 @@ func (t *T) leaks(track *mem.Tracking, heap mem.Allocator) {
 		t.out.text(", ")
 		if t.history > 0 {
 			t.routeText(g.at) // "unavailable" for a route that could not be kept
+			if sited && string(g.at) != "" {
+				t.out.text(" at ")
+				t.posText(g.site)
+			}
 		} else {
 			t.out.text(below(string(g.at), t.base))
 		}
@@ -247,22 +268,20 @@ func (t *T) invalid(track *mem.Tracking, heap mem.Allocator) {
 }
 
 // incident writes the lines of one explained invalid operation (invalid).
+// In a program with positions (sitedIncident) they are the block that SPEC
+// §27.2 shows,
+//
+//	double free
+//	    allocated    TestBuffer           buffer_test.vare:8:7
+//	    first freed  TestBuffer->discard  buffer_test.vare:3:2
+//	    freed again  TestBuffer->discard  buffer_test.vare:4:2
 func (t *T) incident(in *mem.Incident) {
-	t.out.indent(t.depth + 1)
-	switch {
-	case in.Relation == mem.AfterRelease && in.Op == mem.OpFree && in.Reason == mem.ByFree:
-		t.out.text("double free")
-	case in.Relation == mem.AfterRelease && in.Op == mem.OpFree:
-		t.out.text("free after ")
-		t.out.text(in.Reason.String())
-	case in.Relation == mem.AfterRelease:
-		t.out.text("bad resize after ")
-		t.out.text(in.Reason.String())
-	case in.Op == mem.OpResize:
-		t.out.text("bad resize")
-	default:
-		t.out.text("bad free")
+	if t.sited {
+		t.sitedIncident(in)
+		return
 	}
+	t.out.indent(t.depth + 1)
+	t.writeName(in)
 	t.out.text(": ")
 	t.routeText(in.Asked)
 	t.out.char('\n')
@@ -287,6 +306,133 @@ func (t *T) incident(in *mem.Incident) {
 		t.routeText(in.Alloc)
 		t.out.char('\n')
 	}
+}
+
+// writeName writes what the invalid operation is called: "double free",
+// "free after resize", "free after freeAll", "bad resize after free" (also
+// after resize and freeAll), "bad resize" and "bad free".
+func (t *T) writeName(in *mem.Incident) {
+	switch {
+	case in.Relation == mem.AfterRelease && in.Op == mem.OpFree && in.Reason == mem.ByFree:
+		t.out.text("double free")
+	case in.Relation == mem.AfterRelease && in.Op == mem.OpFree:
+		t.out.text("free after ")
+		t.out.text(in.Reason.String())
+	case in.Relation == mem.AfterRelease:
+		t.out.text("bad resize after ")
+		t.out.text(in.Reason.String())
+	case in.Op == mem.OpResize:
+		t.out.text("bad resize")
+	default:
+		t.out.text("bad free")
+	}
+}
+
+// sitedIncident is incident for a program that has the positions: the
+// heading names the mistake (and, for an address inside a block in use, the
+// block), and a line for each operation that took part gives its route and
+// its position. The labels are "allocated", then what ended the block, "first
+// freed", "moved by resize" or "released by freeAll", and last the operation
+// that was wrong: "freed again" after a release, "freed" or "resized" in the
+// other cases.
+func (t *T) sitedIncident(in *mem.Incident) {
+	t.out.indent(t.depth + 1)
+	t.writeName(in)
+	if in.Relation == mem.InsideLive {
+		t.out.text(", inside a block of ")
+		t.out.uint(uint64(in.Size), 10)
+		t.out.text(" bytes at offset ")
+		t.out.uint(uint64(in.Offset), 10)
+	}
+	t.out.char('\n')
+
+	var rows [3]siteRow
+	n := 0
+	if in.Relation != mem.Unknown {
+		rows[n] = siteRow{"allocated", in.Alloc, in.AllocSite}
+		n++
+	}
+	if in.Relation == mem.AfterRelease {
+		what := "first freed"
+		switch in.Reason {
+		case mem.ByResize:
+			what = "moved by resize"
+		case mem.ByFreeAll:
+			what = "released by freeAll"
+		}
+		rows[n] = siteRow{what, in.Freed, in.FreedSite}
+		n++
+	}
+	what := "freed"
+	switch {
+	case in.Op == mem.OpResize:
+		what = "resized"
+	case in.Relation == mem.AfterRelease:
+		what = "freed again"
+	}
+	rows[n] = siteRow{what, in.Asked, in.AskedSite}
+	n++
+	t.siteRows(rows[:n])
+}
+
+// A siteRow is a line of a sitedIncident: what happened there, the route and
+// the position.
+type siteRow struct {
+	what string
+	at   route
+	site mem.Pos
+}
+
+// siteRows writes the rows with the labels and the routes in columns.
+func (t *T) siteRows(rows []siteRow) {
+	labels, routes := 0, 0
+	for i := range rows {
+		if len(rows[i].what) > labels {
+			labels = len(rows[i].what)
+		}
+		if w := t.routeWidth(rows[i].at); w > routes {
+			routes = w
+		}
+	}
+	for i := range rows {
+		r := &rows[i]
+		t.out.indent(t.depth + 2)
+		t.out.text(r.what)
+		t.pad(labels - len(r.what) + 2)
+		t.routeText(r.at)
+		t.pad(routes - t.routeWidth(r.at) + 4)
+		t.posText(r.site)
+		t.out.char('\n')
+	}
+}
+
+// routeWidth is the length of what routeText writes for at.
+func (t *T) routeWidth(at route) int {
+	if string(at) == "" {
+		return len("unavailable")
+	}
+	return len(below(string(at), t.base))
+}
+
+// pad writes n blanks.
+func (t *T) pad(n int) {
+	for ; n > 0; n-- {
+		t.out.char(' ')
+	}
+}
+
+// posText writes a position as a diagnostic has it, "file:line:column", or
+// "unavailable" for one that is not known.
+func (t *T) posText(p mem.Pos) {
+	if p.Line < 1 {
+		t.out.text("unavailable")
+		return
+	}
+	t.out.text(p.File)
+	t.out.char(':')
+	t.out.int(int64(p.Line))
+	t.out.char(':')
+	t.out.int(int64(p.Col))
 }
 
 // route writes a route from the function of the test on, or "unavailable"

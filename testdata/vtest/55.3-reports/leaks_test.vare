@@ -1,0 +1,78 @@
+// Step 55.3 (SPEC §27.2): with -mem-history N the report says where a leaked
+// block was allocated, and keeps the leaks of one route that came from two
+// operations of the source apart. The flags of this package are -v and
+// -mem-history 16 (the file "flags"); want.txt is the whole report.
+package buffer
+
+import (
+	"mem"
+	"testing"
+	"unsafe"
+)
+
+// Two allocations of one function on two lines are two leaks, and the same
+// operation run three times is one line with its count.
+func TestLeakSites(t *testing.T) {
+	_ = new(int)
+	_ = new(int)
+	for i := 0; i < 3; i++ {
+		_ = new(int64)
+	}
+}
+
+// Two on one line: the columns tell them apart.
+func TestLeakColumns(t *testing.T) {
+	_, _ = new(int), new(int)
+}
+
+// A helper without a step (the growth of a dynamic array) has the route and
+// no position of its own: it reads unavailable. The block of the literal has
+// the position of the literal.
+func TestLeakGrowth(t *testing.T) {
+	list := make([dynamic]int)
+	for i := 0; i < 20; i++ {
+		list = append(list, i)
+	}
+}
+
+func leaky() *int { return new(int) }
+
+// The same function called from two lines is one route and one position.
+func TestLeakCalled(t *testing.T) {
+	_ = leaky()
+	_ = leaky()
+}
+
+// A block that FreeAll gave back, and then freed again, with its three
+// positions. (A block that a Resize moved needs an allocator that always
+// moves it: the report of that is the test of std/testing.)
+func TestAfterFreeAll(t *testing.T) {
+	p := new([4]int)
+	context.allocator.FreeAll()
+	free(p)
+}
+
+// An address inside a block that is in use, and one that never was a block.
+func TestInside(t *testing.T) {
+	p := new([4]int)
+	context.allocator.Free(unsafe.Add(unsafe.Pointer(p), 16))
+	var local int
+	free(&local)
+	free(p)
+}
+
+// A tracker with no routes counts, and says nothing more: the history needs
+// routes. The test's own tracker is the one that is looked at.
+func TestNoRoutes(t *testing.T) {
+	counter := mem.NewTracking(mem.Heap(), false)
+	defer counter.Destroy()
+	if counter.EnableHistory(4) {
+		t.Errorf("a tracker without routes took a history")
+	}
+	p := counter.Alloc(8, 8)
+	counter.Free(p)
+	counter.Free(p)
+	if counter.DoubleFrees() != 1 || len(counter.BadFrees()) != 0 {
+		t.Errorf("without routes: %d double frees", counter.DoubleFrees())
+	}
+}

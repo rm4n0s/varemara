@@ -839,7 +839,7 @@ A function whose last parameter is a `...` has a second one that takes the alloc
 
 ## 10. Threads
 
-`thread.Start(f)` runs a function on a thread of the operating system. The thread has its own copies of the variables that `f` uses, so what it shall change for others it gets as a pointer. `Join` waits, and gives back the error that `f` ended with. The route goes on: a thread is not a new beginning.
+`thread.Start(f)` runs a function on a thread of the operating system. The thread has its own copies of the variables that `f` uses, so what it shall change for others it gets as a pointer made outside the function: `p := &x` and then `func() cant { work(p) }`. `work(&x)` inside the function is the address of the thread's copy, and what it writes is lost. `Join` waits, and gives back the error that `f` ended with. The route goes on: a thread is not a new beginning.
 
 ```vare
 type Service struct{ file string }
@@ -1050,10 +1050,33 @@ func TestPop(t *testing.T) {
 ```
 
 - **Leaks.** What a test took and did not give back fails it, with the route that allocated it: `leak: 48 bytes, TestStep->World.Step->Orc.die`. `context.temp` is emptied after every test.
-- **Frees that are wrong.** A free of an address that is no block in use fails the test with `bad free: TestPop->Stack.Close`. `varemara test -mem-history 16 dir/...` keeps the last 16 releases of each test and says which it was, `double free: TestPop->Stack.Close` with the routes of the allocation and of the first release, `free after freeAll`, or a free inside a block that is in use; `-mem-history 0` is the default and keeps none, and the count cannot be used with `-no-leak-check`.
+- **Frees that are wrong.** A free of an address that is no block in use fails the test with `bad free: TestPop->Stack.Close`. `varemara test -mem-history 16 dir/...` keeps the last 16 releases of each test, says which mistake it was and where: see "Reading a memory report" below. `-mem-history 0` is the default and keeps none, and a count above 0 cannot be used with `-no-leak-check`.
 - **Tags without a test.** Every tag of the package must have been asked for by its route, `err.HasRoute(Stack.Pop.Empty)`, or with the functions that called it in front when the error came through them. A comparison of the tag alone does not count: it says what failed, and not how.
 - **Outcomes without a test.** The same for what the package `grows`, asked of a tree.
 
+**Reading a memory report.** Without `-mem-history` a leak is a line with the bytes and the route that allocated them, and a free of an address that is no block is `bad free:` and the route. With `-mem-history N` the report also has the source position of each operation, as a diagnostic has it: the file (named with the import path of its package), the line and the column of the call. A leak line ends with the position of the allocation, and the blocks of one route that were allocated by two calls of the source are two lines; a mistaken free or resize is a block of lines that says what it was, with the route and the position of each operation that took part:
+
+```text
+--- FAIL: TestBuffer (0.00s)
+    double free
+        allocated    TestBuffer             example.org/kit/buffer/buffer_test.vare:8:7
+        first freed  TestBuffer->discard    example.org/kit/buffer/buffer_test.vare:3:2
+        freed again  TestBuffer->discard    example.org/kit/buffer/buffer_test.vare:4:2
+    leak: 24 bytes in 3 blocks, TestBuffer->fill at example.org/kit/buffer/buffer.vare:19:7
+```
+
+The first line names the mistake: `double free`, `free after resize`, `free after freeAll`, `bad resize after free` (also after `resize` and `freeAll`), `bad free` or `bad resize`, and for an address inside a block that is in use `bad free, inside a block of 32 bytes at offset 8`. The lines under it are in the order in which the things happened: where the block was allocated, what ended it (`first freed`, `moved by resize`, `released by freeAll`) and the operation that was wrong (`freed again`, `freed`, `resized`). Two calls on one line have two columns. A position that is not known reads `unavailable`: the growth of a dynamic array or of a map, and the memory of an error, are made for no call of yours, and have the route and nothing more. Only the last N releases are kept, and the invalid operations after the first N are counted (`more invalid operations without details: K`). A tracker made without routes counts the invalid frees (`DoubleFrees()`) and says nothing of where.
+
+**What the history costs.** The history is for tests, and it is not free: every step of the program that the tests run has one word more in its frame, and every allocation and release scans the N records of the ring. To measure it on your own tests, run the same command with the count off and on, alternating, and say how loaded the machine was, since a shared machine moves the numbers more than the history does:
+
+```text
+for n in 0 16 1024 0 16 1024 0 16 1024; do
+	uptime
+	/usr/bin/time -f "-mem-history $n: %e s, peak %M KB" varemara test -mem-history $n dir/...
+done
+```
+
+Compare the ones with the same count and look at the spread before the difference. The numbers of the library's own tests are in `docs/RELEASES.md`, 0.8.2.
 `varemara test dir/...` tests every package below a directory.
 
 **A test file of another package**, as in Go, says `package x_test` in the directory of the package `x`. Those files are a package of their own, which imports `x`, sees what it exports, and may import a package that imports `x`. It is how a test uses such a package, and how a package that `testing` itself imports has tests beside its code. The tests of `x` run first; the ledger asks for the tags of `x`, and a test of either package marks them. A test file of `package x` may export a name for these tests.

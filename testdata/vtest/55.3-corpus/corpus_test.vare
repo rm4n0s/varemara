@@ -1,0 +1,463 @@
+// Step 55.3 (SPEC §27.2 and §27.6): the memory mistakes that the reviews of
+// M23, M38 and M40 and of M53 found, one test for each, run with the history
+// on (the flags of this package are -v and -mem-history 16, the file
+// "flags"). Every test takes its memory from the guarded tracker of the
+// test, so a test fails with the report of the runner, with the positions of
+// the allocation and of the two releases, when the mistake is back. The
+// programs of testdata/run and the tests of std that first showed each one
+// stay where they are (docs/implemented-proofs/55.3-corpus.txt has the table).
+package corpus
+
+import (
+	"encoding/json"
+	"mem"
+	"reflect"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// --- M23 review, 46061393: a conversion makes no error (testdata/run/23.1-lent).
+
+func broken(n int) cant Broken {
+	fail Broken("it is broken", n: n)
+}
+
+func give() error {
+	err := broken(0)
+	return err
+}
+
+type box struct {
+	err   error
+	value any
+}
+
+func declared(t *testing.T) {
+	err := broken(1)
+	other := error(err)
+	if err != nil || other == nil {
+		t.Errorf("declared: the error did not move: %t %t", err == nil, other != nil)
+	}
+}
+
+func assigned(t *testing.T) {
+	var b box
+	err := broken(2)
+	b.err = error(error(err))
+	if err != nil || b.err == nil {
+		t.Errorf("assigned: the error did not move")
+	}
+	b.err = error(b.err)
+	free(b.err)
+}
+
+func returned() error {
+	err := broken(3)
+	return error(err)
+}
+
+func appended(t *testing.T) {
+	err := broken(4)
+	var list [dynamic]error
+	list = append(list, error(err))
+	if err != nil || len(list) != 1 {
+		t.Errorf("appended: the error did not move")
+	}
+	free(list[0])
+	free(list)
+}
+
+func boxed(t *testing.T) {
+	var b box
+	err := broken(5)
+	a := any(err)
+	if err != nil || a == nil {
+		t.Errorf("boxed: the error did not move")
+	}
+	free(a.(error))
+	again := broken(6)
+	b.value = any(error(again))
+	free(b.value.(error))
+}
+
+func thrownAway() {
+	_ = error(give())
+	_ = error(error(give()))
+	_ = any(give())
+}
+
+func freed(t *testing.T) {
+	err := broken(7)
+	free(error(err))
+	if err != nil {
+		t.Errorf("freed: the error is still there after free(error(err))")
+	}
+	free(error(give()))
+}
+
+func freedLater() {
+	err := broken(8)
+	defer free(error(err))
+	defer free(give())
+	defer free(error(give()))
+}
+
+func looked(t *testing.T) {
+	err := broken(9)
+	var a any = err
+	{
+		var typed error = a.(error)
+		var untyped = a.(error)
+		short := a.(error)
+		if typed.Message != "it is broken" || untyped.Message != typed.Message || short.Message != typed.Message {
+			t.Errorf("looked: %q %q %q", typed.Message, untyped.Message, short.Message)
+		}
+	}
+	free(a.(error))
+}
+
+// TestConvertedErrors: each holder that a conversion makes is the only one,
+// so each error is freed once, whether the program frees it or the cleanup
+// of the function does.
+func TestConvertedErrors(t *testing.T) {
+	declared(t)
+	assigned(t)
+	if err := returned(); err == nil {
+		t.Errorf("returned: nothing came back")
+	}
+	appended(t)
+	boxed(t)
+	thrownAway()
+	freed(t)
+	freedLater()
+	looked(t)
+}
+
+// --- M53 review, f112fc5e: a variable of a package takes an error from a place
+// (testdata/run/53.1-package-move). Its blocks come from the heap of the
+// program, before the tests run, so the test gives them back to the heap.
+
+type holderBox struct{ err error }
+
+var byKey = makeMap()
+var holder = makeBox()
+var list = makeList()
+
+var fromMap error = byKey["a"]
+var fromField error = holder.err
+var fromElement error = list[0]
+var fromPair, found = byKey["b"]
+var converted error = error(byKey["c"])
+var asAny any = byKey["d"]
+var other = byKey["e"]
+var fromVariable error = other
+var _, kept = byKey["f"]
+
+func makeMap() map[string]error {
+	m := make(map[string]error)
+	for _, k := range [...]string{"a", "b", "c", "d", "e", "f"} {
+		m[k] = broken(len(k))
+	}
+	return m
+}
+
+func makeBox() holderBox {
+	var b holderBox
+	b.err = broken(10)
+	return b
+}
+
+func makeList() [dynamic]error {
+	var l [dynamic]error
+	e := broken(11)
+	l = append(l, e)
+	return l
+}
+
+// releaseInit gives the blocks of the variables back to the heap: through
+// the holder that took each error, and then through the place that it came
+// from, which must be a free of nil.
+func releaseInit() {
+	context.allocator = mem.Heap()
+	free(fromMap)
+	free(fromField)
+	free(fromElement)
+	free(fromPair)
+	free(converted)
+	free(asAny.(error))
+	free(fromVariable)
+
+	free(byKey["a"])
+	free(holder.err)
+	free(list[0])
+	free(byKey["b"])
+	free(byKey["c"])
+	free(byKey["d"])
+	free(byKey["e"])
+	free(other)
+	free(byKey["f"])
+	free(byKey)
+	free(list)
+}
+
+// TestPackageInit: the places that the initializers took an error from are
+// nil. The test stops before it frees anything when one is not, since the
+// frees would be the use after free that the fix is about.
+func TestPackageInit(t *testing.T) {
+	moved := fromMap != nil && byKey["a"] == nil &&
+		fromField != nil && holder.err == nil &&
+		fromElement != nil && list[0] == nil &&
+		fromPair != nil && found && byKey["b"] == nil &&
+		converted != nil && byKey["c"] == nil &&
+		asAny != nil && byKey["d"] == nil &&
+		fromVariable != nil && other == nil && byKey["e"] == nil &&
+		kept && byKey["f"] != nil && len(byKey) == 6
+	if !moved {
+		t.Fatalf("an error that a variable of the package took is still in its place too")
+	}
+	releaseInit()
+}
+
+// --- M38 review, ab709ee4: Free looks only at the fields that JSON has
+// (testdata/run/38.3-free-hidden).
+
+type Inner struct{ Name string }
+
+type Outer struct {
+	Inner
+	Name string
+}
+
+type A struct{ Tags []int }
+
+type B struct{ Tags []int }
+
+type Both struct {
+	A
+	B
+	N string
+}
+
+type Leaf struct {
+	Name string
+	Hid  string
+}
+
+type Mid struct {
+	*Leaf
+	Hid  string
+	List []int
+}
+
+type Top struct {
+	Mid
+	Name string `json:"top"`
+}
+
+// foreign takes two ints from the temporary arena, which is no block of the
+// tracker: a free of them is a bad free.
+func foreign() []int {
+	context.allocator = context.temp
+	return make([]int, 2)
+}
+
+// TestHiddenFields: a field that an embedding hides is never written by
+// Unmarshal, so Free never gives it back; what Unmarshal made is given back.
+func TestHiddenFields(t *testing.T) {
+	var o Outer
+	o.Inner.Name = "a constant"
+	err := json.Unmarshal(strings.Bytes(`{"Name":"x"}`, context.temp), &o)
+	if err != nil || o.Name != "x" || o.Inner.Name != "a constant" {
+		t.Errorf("outer: %v %q %q", err, o.Name, o.Inner.Name)
+	}
+	json.Free(&o)
+	if o.Name != "" || o.Inner.Name != "" {
+		t.Errorf("outer freed: %q %q", o.Name, o.Inner.Name)
+	}
+
+	var b Both
+	b.A.Tags = foreign()
+	err = json.Unmarshal(strings.Bytes(`{"Tags":[1],"N":"n"}`, context.temp), &b)
+	if err != nil || len(b.A.Tags) != 2 || b.B.Tags != nil || b.N != "n" {
+		t.Errorf("both: %v %d %v %q", err, len(b.A.Tags), b.B.Tags == nil, b.N)
+	}
+	json.Free(&b)
+
+	var top Top
+	err = json.Unmarshal(strings.Bytes(`{"Name":"n","Hid":"h","List":[1,2],"top":"t"}`, context.temp), &top)
+	if err != nil || top.Leaf == nil || top.Leaf.Name != "n" || top.Mid.Hid != "h" || len(top.List) != 2 || top.Name != "t" {
+		t.Fatalf("top: %v", err)
+	}
+	json.Free(&top)
+	if top.Leaf != nil || top.Name != "" {
+		t.Errorf("top freed: %t %q", top.Leaf == nil, top.Name)
+	}
+}
+
+// --- M40 review, 2328fe64: the block of a result of a call, and never the
+// map that a result holds (testdata/run/40.R-call-free-results).
+
+var global = map[string]int{"a": 1}
+
+func getMap() map[string]int { return global }
+
+func getPtr(p *int) *int { return p }
+
+func failing(n int) (map[string]int, int) cant Bad {
+	if n > 0 {
+		fail Bad("no")
+	}
+	return nil, 1
+}
+
+// TestReflectMapResult: FreeResults gives the block of a result back, a call
+// that fails leaves nothing, and the map of the callee is the callee's.
+func TestReflectMapResult(t *testing.T) {
+	a := context.allocator
+	n := 5
+	out, _ := reflect.ValueOf(getPtr).Call([]reflect.Value{reflect.ValueOf(&n)}, a)
+	reflect.FreeResults(out, a)
+
+	_, err := reflect.ValueOf(failing).Call([]reflect.Value{reflect.ValueOf(1)}, a)
+	if err == nil {
+		t.Errorf("the failing call did not fail")
+	}
+	free(err)
+
+	out, _ = reflect.ValueOf(getMap).Call(nil, a)
+	if out[0].Len() != 1 {
+		t.Errorf("the map has %d entries", out[0].Len())
+	}
+	reflect.FreeResults(out, a)
+	global["b"] = 2
+	if global["a"] != 1 || global["b"] != 2 || len(global) != 2 {
+		t.Errorf("the map of the callee was freed: %d entries", len(global))
+	}
+
+	out, _ = reflect.ValueOf(getMap).Call(nil, a)
+	reflect.Free(out[0], a)
+	free(out, a)
+	if global["a"] != 1 || global["b"] != 2 {
+		t.Errorf("Free of a result that is a map freed the callee's map")
+	}
+
+	m := reflect.MakeMap(reflect.TypeOf(global), a)
+	m.SetMapIndex(reflect.ValueOf("k"), reflect.ValueOf(7))
+	if m.Len() != 1 || m.MapIndex(reflect.ValueOf("k")).Int() != 7 {
+		t.Errorf("the map of MakeMap has %d entries", m.Len())
+	}
+	reflect.Free(m, a)
+}
+
+// --- M40 review, bc2c67f1: the keys that MapKeys gives outlive a growth of
+// the map (std/reflect, TestMapKeysAreCopies).
+
+// wiping is an allocator that writes over every block that it takes back, as
+// one that gives memory back to the system may leave it: a pointer into a
+// block that was freed reads 0xAA.
+type wiping struct{ mem.Allocator }
+
+func (w *wiping) Alloc(size, align uintptr) unsafe.Pointer {
+	hdr := max(align, 16)
+	raw := w.Allocator.Alloc(size+hdr, hdr)
+	if raw == nil {
+		return nil
+	}
+	p := unsafe.Add(raw, hdr)
+	*(*uintptr)(unsafe.Add(p, -8)) = size
+	*(*uintptr)(unsafe.Add(p, -16)) = hdr
+	return p
+}
+
+func (w *wiping) Free(p unsafe.Pointer) {
+	if p == nil {
+		return
+	}
+	size := *(*uintptr)(unsafe.Add(p, -8))
+	hdr := *(*uintptr)(unsafe.Add(p, -16))
+	for i := uintptr(0); i < size; i++ {
+		*(*byte)(unsafe.Add(p, i)) = 0xAA
+	}
+	w.Allocator.Free(unsafe.Add(p, -int(hdr)))
+}
+
+func (w *wiping) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := w.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	mem.Copy(q, p, min(oldSize, newSize))
+	w.Free(p)
+	return q
+}
+
+func (w *wiping) FreeAll() { w.Allocator.FreeAll() }
+
+// TestMapKeysSurviveGrowth: the idiom of Go, to walk MapKeys() and add
+// entries, reads keys after the map has grown and given its entries back.
+func TestMapKeysSurviveGrowth(t *testing.T) {
+	under := wiping{context.allocator}
+	a := mem.Allocator(&under)
+	m := make(map[int]int, a)
+	for i := 0; i < 4; i++ {
+		m[i] = i * 10
+	}
+	v := reflect.ValueOf(m)
+	keys := v.MapKeys(a)
+	for _, k := range keys {
+		for j := 0; j < 40; j++ {
+			v.SetMapIndex(reflect.ValueOf(int(k.Int())*1000+100+j), reflect.ValueOf(j))
+		}
+	}
+	sum := 0
+	for _, k := range keys {
+		sum += int(k.Int())
+	}
+	if len(keys) != 4 || sum != 0+1+2+3 || len(m) != 4+4*40 {
+		t.Errorf("after the map grew: %d keys, their sum is %d, the map has %d entries", len(keys), sum, len(m))
+	}
+	free(keys, a)
+	free(m)
+}
+
+// --- M38 review, 0ca8e218: the counter that has no routes.
+
+// TestCounterWithoutRoutes: a tracker made without routes lists nothing of
+// an invalid free, so only DoubleFrees can fail a test that checks it; the
+// same free on a tracker with routes is listed with its position.
+func TestCounterWithoutRoutes(t *testing.T) {
+	count := mem.NewTracking(mem.Heap(), false)
+	defer count.Destroy()
+	routed := mem.NewTracking(mem.Heap(), true)
+	defer routed.Destroy()
+	without, with := count.EnableHistory(4), routed.EnableHistory(4)
+	if without || !with {
+		t.Errorf("a history needs routes: %t without, %t with", without, with)
+	}
+	for _, tr := range [...]*mem.Tracking{count, routed} {
+		p := tr.Alloc(8, 8)
+		tr.Free(p)
+		tr.Free(p)
+	}
+	if count.DoubleFrees() != 1 || routed.DoubleFrees() != 1 {
+		t.Errorf("double frees: %d and %d, want 1 and 1", count.DoubleFrees(), routed.DoubleFrees())
+	}
+	bad := count.BadFrees()
+	sites := count.BadSites()
+	if len(bad) != 0 || len(sites) != 0 {
+		t.Errorf("a tracker without routes lists %d routes and %d positions", len(bad), len(sites))
+	}
+	free(bad)
+	free(sites)
+	bad = routed.BadFrees()
+	sites = routed.BadSites()
+	if len(bad) != 1 || len(sites) != 1 || sites[0].Line < 1 {
+		t.Errorf("a tracker with routes lists %d routes and %d positions", len(bad), len(sites))
+	}
+	free(bad)
+	free(sites)
+	if count.Live() != 0 || routed.Live() != 0 {
+		t.Errorf("blocks in use: %d and %d", count.Live(), routed.Live())
+	}
+}

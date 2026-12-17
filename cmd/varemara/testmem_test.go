@@ -106,9 +106,20 @@ func TestMemHistoryErrors(t *testing.T) {
 // the default, and with a count a second release is told from a free of an
 // address that is no block, with the exit code of the tests.
 func TestMemHistoryCommand(t *testing.T) {
-	const doubleFree = "    double free: TestDoubleFree->twice\n" +
-		"        8 bytes, allocated at TestDoubleFree, retired by free at TestDoubleFree->twice\n" +
-		"    bad free: TestDoubleFree\n"
+	// The lines of a history with positions (SPEC §27.2, step 55.3), for
+	// TestDoubleFree of testdata/vtest/8.2-leak and of 54.3-history.
+	const doubleFreeLeak = "    double free\n" +
+		"        allocated    TestDoubleFree           8.2-leak/world_test.vare:64:8\n" +
+		"        first freed  TestDoubleFree->twice    8.2-leak/world_test.vare:58:2\n" +
+		"        freed again  TestDoubleFree->twice    8.2-leak/world_test.vare:59:2\n" +
+		"    bad free\n" +
+		"        freed  TestDoubleFree    8.2-leak/world_test.vare:66:2\n"
+	const doubleFreeHistory = "    double free\n" +
+		"        allocated    TestDoubleFree           54.3-history/history_test.vare:21:8\n" +
+		"        first freed  TestDoubleFree->twice    54.3-history/history_test.vare:13:2\n" +
+		"        freed again  TestDoubleFree->twice    54.3-history/history_test.vare:14:2\n" +
+		"    bad free\n" +
+		"        freed  TestDoubleFree    54.3-history/history_test.vare:23:2\n"
 	tests := []struct {
 		name       string
 		args       []string
@@ -119,28 +130,35 @@ func TestMemHistoryCommand(t *testing.T) {
 	}{
 		{"without the flag", []string{"test", vtestData + "8.2-leak"}, 1, "",
 			[]string{"--- FAIL: TestDoubleFree (0.00s)\n    bad free: TestDoubleFree->twice\n    bad free: TestDoubleFree\n--- FAIL: TestGivenUp"},
-			[]string{"double free", "bytes, allocated at"}},
+			[]string{"double free", "bytes, allocated at", "allocated    ", " at 8.2-leak/", "unavailable"}},
 		{"a history of 16", []string{"test", "-mem-history", "16", vtestData + "8.2-leak"}, 1, "",
-			[]string{"--- FAIL: TestDoubleFree (0.00s)\n" + doubleFree + "--- FAIL: TestGivenUp",
-				"--- FAIL: TestLeakLoot (0.00s)\n    leak: 48 bytes in 2 blocks, TestLeakLoot->World.Step->Orc.die->drop\n",
-				"--- FAIL: TestLeakError (0.00s)\n    leak: 240 bytes, TestLeakError->Check\n",
+			[]string{"--- FAIL: TestDoubleFree (0.00s)\n" + doubleFreeLeak + "--- FAIL: TestGivenUp",
+				"--- FAIL: TestLeakLoot (0.00s)\n    leak: 48 bytes in 2 blocks, TestLeakLoot->World.Step->Orc.die->drop at 8.2-leak/world.vare:21:7\n",
+				// An error is allocated by no operation of the source that has a position (QUESTIONS 517).
+				"--- FAIL: TestLeakError (0.00s)\n    leak: 240 bytes, TestLeakError->Check at unavailable\n",
+				"--- FAIL: TestFailedAndLeaks (0.00s)\n    world_test.vare:82: the world has 1 orcs\n    leak: 16 bytes, TestFailedAndLeaks->World.Spawn at 8.2-leak/world.vare:31:7\n",
 				"    world_test.vare:74: given up with a block and an error in hand: the orc is dead\n"},
 			[]string{"bad free: TestDoubleFree->twice"}},
 		{"a history of 1", []string{"test", "-mem-history=1", vtestData + "8.2-leak"}, 1, "",
-			[]string{"--- FAIL: TestDoubleFree (0.00s)\n    double free: TestDoubleFree->twice\n" +
-				"        8 bytes, allocated at TestDoubleFree, retired by free at TestDoubleFree->twice\n" +
-				"    more invalid operations without details: 1\n--- FAIL: TestGivenUp"}, []string{"bad free: TestDoubleFree\n"}},
+			[]string{"--- FAIL: TestDoubleFree (0.00s)\n    double free\n" +
+				"        allocated    TestDoubleFree           8.2-leak/world_test.vare:64:8\n" +
+				"        first freed  TestDoubleFree->twice    8.2-leak/world_test.vare:58:2\n" +
+				"        freed again  TestDoubleFree->twice    8.2-leak/world_test.vare:59:2\n" +
+				"    more invalid operations without details: 1\n--- FAIL: TestGivenUp"}, []string{"bad free\n"}},
 		{"a clean package", []string{"test", "-mem-history", "16", vtestData + "8.2-clean"}, 0, "PASS\nok  \t8.2-clean\n", nil, nil},
 		{"a clean test with -v", []string{"test", "-v", "-run", "TestClean", "-mem-history", "16", vtestData + "54.3-history"}, 0,
 			"=== RUN   TestClean\n--- PASS: TestClean (0.00s)\nPASS\nok  \t54.3-history\n", nil, nil},
 		{"two reasons", []string{"test", "-mem-history", "16", vtestData + "54.3-history"}, 1, "",
-			[]string{"--- FAIL: TestDoubleFree (0.00s)\n" + doubleFree,
-				"--- FAIL: TestFreeAfterFreeAll (0.00s)\n    free after freeAll: TestFreeAfterFreeAll\n" +
-					"        32 bytes, allocated at TestFreeAfterFreeAll, retired by freeAll at TestFreeAfterFreeAll\n",
+			[]string{"--- FAIL: TestDoubleFree (0.00s)\n" + doubleFreeHistory,
+				"--- FAIL: TestFreeAfterFreeAll (0.00s)\n    free after freeAll\n" +
+					"        allocated            TestFreeAfterFreeAll    54.3-history/history_test.vare:29:7\n" +
+					"        released by freeAll  TestFreeAfterFreeAll    54.3-history/history_test.vare:31:2\n" +
+					"        freed again          TestFreeAfterFreeAll    54.3-history/history_test.vare:32:2\n",
 				"--- FAIL: TestGivenUp (0.00s)\n    history_test.vare:85: given up after a double free\nFAIL\nFAIL\t54.3-history\n"},
 			nil},
 		{"a truncated report", []string{"test", "-mem-history", "2", "-run", "TestTruncated", vtestData + "54.3-history-small"}, 1,
-			"--- FAIL: TestTruncated (0.00s)\n    bad free: TestTruncated\n    bad free: TestTruncated\n" +
+			"--- FAIL: TestTruncated (0.00s)\n    bad free\n        freed  TestTruncated    54.3-history-small/history_test.vare:25:2\n" +
+				"    bad free\n        freed  TestTruncated    54.3-history-small/history_test.vare:26:2\n" +
 				"    more invalid operations without details: 2\nFAIL\nFAIL\t54.3-history-small\n", nil, nil},
 	}
 	for _, tt := range tests {
@@ -200,8 +218,13 @@ func TestMemHistoryEveryPackage(t *testing.T) {
 	needCC(t, args)
 	var stdout, stderr bytes.Buffer
 	code := run(args, &stdout, &stderr)
-	want := "--- FAIL: TestEvicted (0.00s)\n    bad free: TestEvicted\n    double free: TestEvicted\n" +
-		"        8 bytes, allocated at TestEvicted, retired by free at TestEvicted\nFAIL\nFAIL\texample.com/hist/one\n"
+	// The file of a position is named with the import path of its package.
+	want := "--- FAIL: TestEvicted (0.00s)\n    bad free\n        freed  TestEvicted    example.com/hist/one/history_test.vare:18:2\n" +
+		"    double free\n" +
+		"        allocated    TestEvicted    example.com/hist/one/history_test.vare:14:7\n" +
+		"        first freed  TestEvicted    example.com/hist/one/history_test.vare:17:2\n" +
+		"        freed again  TestEvicted    example.com/hist/one/history_test.vare:19:2\n" +
+		"FAIL\nFAIL\texample.com/hist/one\n"
 	wantTwo := strings.ReplaceAll(want, "/one", "/two")
 	if code != exitDiagnostics || stdout.String() != want+wantTwo || stderr.Len() != 0 {
 		t.Errorf("exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())

@@ -1,10 +1,15 @@
 --- FAIL: TestEvicted (0.00s)
-    bad free: TestEvicted
-    double free: TestEvicted
-        8 bytes, allocated at TestEvicted, retired by free at TestEvicted
+    bad free
+        freed  TestEvicted    54.3-history-small/history_test.vare:18:2
+    double free
+        allocated    TestEvicted    54.3-history-small/history_test.vare:14:7
+        first freed  TestEvicted    54.3-history-small/history_test.vare:17:2
+        freed again  TestEvicted    54.3-history-small/history_test.vare:19:2
 --- FAIL: TestTruncated (0.00s)
-    bad free: TestTruncated
-    bad free: TestTruncated
+    bad free
+        freed  TestTruncated    54.3-history-small/history_test.vare:25:2
+    bad free
+        freed  TestTruncated    54.3-history-small/history_test.vare:26:2
     more invalid operations without details: 2
 FAIL
 FAIL	54.3-history-small

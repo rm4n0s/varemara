@@ -1,0 +1,39 @@
+// thread.Start works on a clone of its function (SPEC §12.3, GUIDE "Threads",
+// AI_GUIDE T1): the variables that the literal uses are copies, and so is the
+// variable that &x names inside it. What a thread shall change for others it
+// gets as a pointer made outside the literal. A closure that is not cloned
+// uses the variables where they are (SPEC §5.2). This is the rule, not a bug
+// (QUESTIONS 522); the program holds the rule.
+package main
+
+import (
+	"fmt"
+	"thread"
+)
+
+func bump(p *int) { *p += 1 }
+
+func main() {
+	x := 0
+	th, err := thread.Start(func() cant { bump(&x) })
+	if err != nil {
+		fmt.Println("no thread:", err.Message)
+		return
+	}
+	th.Join()
+	fmt.Println("&x inside the literal of Start:", x)
+
+	y := 0
+	p := &y
+	th, err = thread.Start(func() cant { bump(p) })
+	if err != nil {
+		fmt.Println("no thread:", err.Message)
+		return
+	}
+	th.Join()
+	fmt.Println("a pointer made outside:", y)
+
+	z := 0
+	func() { bump(&z) }()
+	fmt.Println("a closure that is not cloned:", z)
+}

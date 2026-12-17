@@ -1,0 +1,10 @@
+package buffer; import "testing"
+func discard(p *int) {
+	free(p)
+	free(p)
+}
+
+func TestBuffer(t *testing.T) {
+	p := new(int)
+	discard(p)
+}

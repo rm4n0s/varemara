@@ -1,0 +1,3 @@
+&x inside the literal of Start: 0
+a pointer made outside: 1
+a closure that is not cloned: 1

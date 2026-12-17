@@ -33,6 +33,7 @@ type T struct {
 	gaveUp  bool            // it ended at once, or a test that it started did
 	base    int             // the steps of the route up to the function of the test
 	history int             // how many releases the tracker keeps (-mem-history, leak.vare); 0 for none
+	sited   bool            // the report has the source positions of the operations (leak.vare): a history above 0 in a program that carries them
 	heap    mem.Allocator   // where the tracker of the test takes its memory; nil for the heap (leak.vare)
 	out     buffer          // the lines of Errorf and Logf, and the reports of the tests that Run started
 	jump    runtime.JumpBuf // where FailNow goes back to
@@ -406,7 +407,7 @@ func Main(pkg string, tests []Test) {
 			continue
 		}
 		ran++
-		t := T{name: test.Name, verbose: verbose, history: history}
+		t := T{name: test.Name, verbose: verbose, history: history, sited: history > 0 && runtime.HasSites()}
 		t.out.init()
 		if verbose {
 			out.text("=== RUN   ")

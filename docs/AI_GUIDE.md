@@ -917,7 +917,9 @@ With quotes it is a string, and nothing checks it. The compiler refuses a litera
 
 `t.Errorf("%s", err.Route())` needs no care, since a route is in `context.temp`, which is emptied after every test. Everything from `context.allocator` is freed, or the test fails with `leak:` and the route that allocated it. Do not answer that with `-no-leak-check`: most often the package leaks, and not the test.
 
-A test that frees an address that is no block in use fails with `bad free:` and the route. To learn whether it freed one block twice, or freed what `FreeAll` or a `Resize` had given back, or freed something inside a block, or something that was never a block, run it again with `varemara test -mem-history 16 dir/...`: the report then says `double free`, `free after resize`, `free after freeAll` or `bad free` with where the block was allocated and released. That count is the number of releases that are kept; the default, 0, keeps none.
+A test that frees an address that is no block in use fails with `bad free:` and the route. To learn whether it freed one block twice, or freed what `FreeAll` or a `Resize` had given back, or freed something inside a block, or something that was never a block, run it again with `varemara test -mem-history 16 dir/...`: the report then names the mistake (`double free`, `free after resize`, `free after freeAll`, `bad free`) and has a line for the allocation, the first release and the wrong operation, each with the route and the position `file:line:column` of the call, and a leak line ends with `at file:line:column` of the allocation. Read the positions: two frees in one function are two lines. `unavailable` is a position that is not known (the growth of a dynamic array, the memory of an error); the route is still there. The count is the number of releases that are kept; the default, 0, keeps none.
+
+To say what the history costs for a package, run the same `varemara test` with `-mem-history 0`, `16` and `1024`, alternating (`0 16 1024 0 16 1024 ...`, three rounds or more), with `/usr/bin/time -f "%e s, peak %M KB"` and `uptime` beside each run, and report the spread and the load with the numbers: on a shared machine the load moves a run more than the count does.
 
 ### R4. A test that needs a package which imports yours says `package x_test`.
 
@@ -1340,6 +1342,8 @@ A counter that both shall see is behind a pointer: `total := &sum`, and the lite
 ## 8. Threads
 
 ### T1. A thread gets a clone of its function: give it pointers to what it changes.
+
+The pointer is made outside the literal. `&x` inside it is the address of the clone's copy of `x`, so `func() cant { work(&x) }` writes to a copy that nobody reads.
 
 ```vare
 // WRONG: the thread counts in its own copy, and sum stays 0.
