@@ -917,6 +917,8 @@ With quotes it is a string, and nothing checks it. The compiler refuses a litera
 
 `t.Errorf("%s", err.Route())` needs no care, since a route is in `context.temp`, which is emptied after every test. Everything from `context.allocator` is freed, or the test fails with `leak:` and the route that allocated it. Do not answer that with `-no-leak-check`: most often the package leaks, and not the test.
 
+A test that frees an address that is no block in use fails with `bad free:` and the route. To learn whether it freed one block twice, or freed what `FreeAll` or a `Resize` had given back, or freed something inside a block, or something that was never a block, run it again with `varemara test -mem-history 16 dir/...`: the report then says `double free`, `free after resize`, `free after freeAll` or `bad free` with where the block was allocated and released. That count is the number of releases that are kept; the default, 0, keeps none.
+
 ### R4. A test that needs a package which imports yours says `package x_test`.
 
 A test file of `package x` is a part of `x`: it cannot import what imports `x`, and in a package that `testing` imports it cannot import `testing`. That is `import cycle`. Do not move such a test into another directory, and do not copy the helper that it wanted: put it into a file `_test.vare` with `package x_test`, which imports `x` and sees what `x` exports. In such a file a route of one step names the package, `err.HasRoute(stack.Stack.Pop.Empty)`, since it is an expression; a route with arrows names none, as everywhere (R2).

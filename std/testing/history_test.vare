@@ -1,0 +1,555 @@
+package testing
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Tests of the report with -mem-history (step 54.3, SPEC §15 and §27.1): what
+// a test says of a second release, of a free of unknown storage, of a tracker
+// that cannot be made and of memory that is missing for the report itself.
+
+// A refuser is the heap of a test of this file. It passes every request on to
+// another allocator, and refuses the request number at (counted from 0, as
+// mem.Failing counts: an Alloc, and a Resize to a larger size), and with from
+// every one after it. With moves a Resize takes a new block, copies and gives
+// the old one back, so that a block is moved every time, and the reason of
+// the old address is resize.
+type refuser struct {
+	inner   mem.Allocator
+	at      int
+	from    bool
+	moves   bool
+	asked   int
+	refused int
+}
+
+func newRefuser(inner mem.Allocator, at int, from, moves bool) refuser {
+	return refuser{inner: inner, at: at, from: from, moves: moves}
+}
+
+// pass counts one request and reports whether it goes on.
+func (r *refuser) pass() bool {
+	n := r.asked
+	r.asked++
+	if n == r.at || r.from && n > r.at {
+		r.refused++
+		return false
+	}
+	return true
+}
+
+// Alloc is one request.
+func (r *refuser) Alloc(size, align uintptr) unsafe.Pointer {
+	if !r.pass() {
+		return nil
+	}
+	return r.inner.Alloc(size, align)
+}
+
+// Free is passed on.
+func (r *refuser) Free(p unsafe.Pointer) { r.inner.Free(p) }
+
+// Resize to a larger size is one request.
+func (r *refuser) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if newSize > oldSize && !r.pass() {
+		return nil
+	}
+	if !r.moves {
+		return r.inner.Resize(p, oldSize, newSize, align)
+	}
+	q := r.inner.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	keep := oldSize
+	if newSize < keep {
+		keep = newSize
+	}
+	mem.Copy(q, p, keep)
+	r.inner.Free(p)
+	return q
+}
+
+// FreeAll is passed on.
+func (r *refuser) FreeAll() { r.inner.FreeAll() }
+
+// doubled frees a block twice: a second release of one block.
+func doubled(t *T) {
+	p := new(int)
+	free(p)
+	free(p)
+}
+
+// afterFreeAll frees a block that FreeAll gave back.
+func afterFreeAll(t *T) {
+	p := new([4]int)
+	p[0] = 1
+	context.allocator.FreeAll()
+	free(p)
+}
+
+// afterMove frees and resizes an address that a Resize retired: the heap of
+// these tests moves a block at every Resize.
+func afterMove(t *T) {
+	p := context.allocator.Alloc(8, 8)
+	q := context.allocator.Resize(p, 8, 16, 8)
+	context.allocator.Free(p)
+	context.allocator.Resize(p, 8, 16, 8)
+	context.allocator.Free(q)
+}
+
+// afterFreeResize resizes a block that was freed.
+func afterFreeResize(t *T) {
+	p := context.allocator.Alloc(8, 8)
+	context.allocator.Free(p)
+	context.allocator.Resize(p, 8, 16, 8)
+}
+
+// inside frees an address inside a block in use, and then the block.
+func inside(t *T) {
+	p := new([4]int)
+	context.allocator.Free(unsafe.Add(unsafe.Pointer(p), 8))
+	free(p)
+}
+
+// stranger frees and resizes addresses that never were blocks.
+func stranger(t *T) {
+	var local int
+	free(&local)
+	context.allocator.Resize(unsafe.Pointer(&local), 8, 16, 8)
+}
+
+// many frees addresses that never were blocks, more than a history keeps.
+func many(t *T) {
+	var local int
+	for i := 0; i < 5; i++ {
+		free(&local)
+	}
+}
+
+// look gives f the report of the test that inner has run: a view of a buffer
+// that goes back when f returns.
+func look(inner *T, f func(got string)) {
+	var b buffer
+	b.init()
+	inner.report(&b)
+	f(b.string())
+	b.free()
+}
+
+// TestGuardedHistory runs tests with a history as Main does, and reads their
+// reports: two reasons of a second release (free, freeAll), a release after
+// a move, a resize after a free, an address inside a block in use, an address
+// that is none, the first N explained and the others counted, a leak beside
+// them, a clean test and a test that ended at once.
+func TestGuardedHistory(t *T) {
+	tests := [...]struct {
+		name    string
+		f       func(t *T)
+		history int
+		moves   bool
+		failed  bool
+		want    string
+	}{
+		{"TestDoubled", doubled, 4, false, true, "--- FAIL: TestDoubled (0.00s)\n" +
+			"    double free: doubled\n" +
+			"        8 bytes, allocated at doubled, retired by free at doubled\n"},
+		{"TestAfterFreeAll", afterFreeAll, 4, false, true, "--- FAIL: TestAfterFreeAll (0.00s)\n" +
+			"    free after freeAll: afterFreeAll\n" +
+			"        32 bytes, allocated at afterFreeAll, retired by freeAll at afterFreeAll\n"},
+		{"TestAfterMove", afterMove, 4, true, true, "--- FAIL: TestAfterMove (0.00s)\n" +
+			"    free after resize: afterMove\n" +
+			"        8 bytes, allocated at afterMove, retired by resize at afterMove\n" +
+			"    bad resize after resize: afterMove\n" +
+			"        8 bytes, allocated at afterMove, retired by resize at afterMove\n"},
+		{"TestAfterFreeResize", afterFreeResize, 4, false, true, "--- FAIL: TestAfterFreeResize (0.00s)\n" +
+			"    bad resize after free: afterFreeResize\n" +
+			"        8 bytes, allocated at afterFreeResize, retired by free at afterFreeResize\n"},
+		{"TestInside", inside, 4, false, true, "--- FAIL: TestInside (0.00s)\n" +
+			"    bad free: inside\n" +
+			"        inside a block of 32 bytes at offset 8, allocated at inside\n"},
+		{"TestStranger", stranger, 4, false, true, "--- FAIL: TestStranger (0.00s)\n" +
+			"    bad free: stranger\n" +
+			"    bad resize: stranger\n"},
+		{"TestMany", many, 2, false, true, "--- FAIL: TestMany (0.00s)\n" +
+			"    bad free: many\n" +
+			"    bad free: many\n" +
+			"    more invalid operations without details: 3\n"},
+		{"TestForgetful", forgetful, 4, false, true, "--- FAIL: TestForgetful (0.00s)\n" +
+			"    leak: 8 bytes, forgetful\n" +
+			"    leak: 64 bytes in 2 blocks, forgetful->grab\n" +
+			"    double free: forgetful\n" +
+			"        8 bytes, allocated at forgetful, retired by free at forgetful\n"},
+		{"TestTidy", tidy, 4, false, false, "--- PASS: TestTidy (0.00s)\n"},
+		{"TestQuitter", quitter, 4, false, true, "--- FAIL: TestQuitter (0.00s)\n"},
+	}
+	for _, tt := range tests {
+		base := mem.NewTracking(mem.Heap(), false)
+		heap := newRefuser(base, -1, false, tt.moves)
+		inner := T{name: tt.name, history: tt.history, heap: &heap}
+		inner.out.init()
+		keptBefore := len(kept)
+		inner.guarded(tt.f)
+		look(&inner, func(got string) {
+			if got != tt.want || inner.failed != tt.failed {
+				t.Errorf("%s: failed %t, the report is\n%s\nwant\n%s", tt.name, inner.failed, got, tt.want)
+			}
+		})
+		inner.out.free()
+		if len(kept) > keptBefore {
+			// What a test that leaks, or that ended at once, left is kept, as
+			// for a test of Main: it is given back here.
+			dropKept()
+		}
+		if base.Live() != 0 || base.DoubleFrees() != 0 {
+			t.Errorf("%s: the memory under the tracker has %d blocks and %d invalid operations", tt.name, base.Live(), base.DoubleFrees())
+		}
+		base.Destroy()
+	}
+}
+
+// TestGuardedHistoryOff runs the same tests without a history: the lines are
+// those of before, "bad free" with the route, nothing about the release, and
+// no line for what could not be made.
+func TestGuardedHistoryOff(t *T) {
+	tests := [...]struct {
+		name string
+		f    func(t *T)
+		want string
+	}{
+		{"TestDoubled", doubled, "--- FAIL: TestDoubled (0.00s)\n    bad free: doubled\n"},
+		{"TestAfterFreeAll", afterFreeAll, "--- FAIL: TestAfterFreeAll (0.00s)\n    bad free: afterFreeAll\n"},
+		{"TestInside", inside, "--- FAIL: TestInside (0.00s)\n    bad free: inside\n"},
+		{"TestMany", many, "--- FAIL: TestMany (0.00s)\n" +
+			"    bad free: many\n    bad free: many\n    bad free: many\n    bad free: many\n    bad free: many\n"},
+	}
+	for _, tt := range tests {
+		inner := T{name: tt.name}
+		inner.out.init()
+		inner.guarded(tt.f)
+		look(&inner, func(got string) {
+			if got != tt.want || !inner.failed {
+				t.Errorf("%s: failed %t, the report is\n%s\nwant\n%s", tt.name, inner.failed, got, tt.want)
+			}
+		})
+		inner.out.free()
+	}
+}
+
+// TestGuardedSubtests: the cases of a test share its tracker, and its history:
+// a block that a case released is released a second time by the test, and the
+// line has the route of the case.
+func TestGuardedSubtests(t *T) {
+	inner := T{name: "TestShared", history: 4}
+	inner.out.init()
+	inner.guarded(sharing)
+	want := "--- FAIL: TestShared (0.00s)\n" +
+		"    double free: sharing\n" +
+		"        8 bytes, allocated at sharing, retired by free at sharing->T.Run->T.run->sharing.func1\n"
+	look(&inner, func(got string) {
+		if got != want || !inner.failed {
+			t.Errorf("failed %t, the report is\n%s\nwant\n%s", inner.failed, got, want)
+		}
+	})
+	inner.out.free()
+}
+
+// sharing frees a block in a case, and again in the test.
+func sharing(t *T) {
+	p := new(int)
+	t.Run("case", func(t *T) {
+		free(p)
+	})
+	free(p)
+}
+
+// The tests of this file run their own tests one at a time. watched is the
+// heap that they ask, ticks how many times a test of this file ran, and
+// started and ended how many requests the heap had had when the test began and
+// when it ended: the requests between are the setup of the test, those of the
+// test itself and those of the report.
+var (
+	watched *refuser
+	ticks   int
+	started int
+	ended   int
+)
+
+// begin and finish mark a test of this file.
+func begin() {
+	ticks++
+	started = watched.asked
+}
+
+func finish() {
+	ended = watched.asked
+}
+
+// ranOnly is a test that does nothing.
+func ranOnly(t *T) {
+	begin()
+	finish()
+}
+
+// doubledMarked frees a block twice.
+func doubledMarked(t *T) {
+	begin()
+	p := new(int)
+	free(p)
+	free(p)
+	finish()
+}
+
+// leakedAndDoubled leaks a block and frees another twice.
+func leakedAndDoubled(t *T) {
+	begin()
+	p := new(int)
+	*p = 1
+	q := new(int)
+	free(q)
+	free(q)
+	finish()
+}
+
+// settle runs f as a test with a history of 4 over a heap that refuses, gives
+// its report to at, and returns whether the test failed and whether f ran.
+func settle(heap *refuser, f func(t *T), at func(got string)) (bool, bool) {
+	watched = heap
+	ticks = 0
+	inner := T{name: "TestSettle", history: 4, heap: heap}
+	inner.out.init()
+	inner.guarded(f)
+	look(&inner, at)
+	failed := inner.failed
+	inner.out.free()
+	return failed, ticks > 0
+}
+
+// none ignores a report.
+func none(got string) {}
+
+// indexOf returns the place of the first sub in s, or -1.
+func indexOf(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}
+
+// dropKept gives back the tracker that the last test of this file left in
+// kept, and what it held: such a test runs over a heap of its own.
+func dropKept() {
+	n := len(kept)
+	if n == 0 {
+		return
+	}
+	last := kept[n-1]
+	kept = kept[:n-1]
+	last.FreeAll()
+	last.Destroy()
+}
+
+// TestGuardedSetup: when the tracker, its guard, its history or the arena of a
+// test cannot be made, a test with a history does not run unguarded: it fails,
+// with a line that says what was missing. Every request of the setup is
+// refused in turn, from there on and alone; with no history the test runs, as
+// it always did. Nothing is left under the heap that refuses.
+func TestGuardedSetup(t *T) {
+	probeBase := mem.NewTracking(mem.Heap(), false)
+	probe := newRefuser(probeBase, -1, false, false)
+	if failed, did := settle(&probe, doubledMarked, none); !did || !failed {
+		t.Fatalf("the probe: ran %t, failed %t", did, failed)
+	}
+	setup, end := started, ended
+	if setup < 4 || end <= setup {
+		t.Fatalf("the probe: %d requests before the test, %d when it ended", setup, end)
+	}
+	probeBase.Destroy()
+	t.Logf("%d requests for the setup, %d for the test", setup, end-setup)
+
+	messages := [...]string{"for the tracking allocator", "to guard the tracking allocator", "for a history of that many releases", "for the temporary arena"}
+	var seen [len(messages)]int
+	for n := 0; n < setup; n++ {
+		for _, from := range [...]bool{false, true} {
+			base := mem.NewTracking(mem.Heap(), false)
+			heap := newRefuser(base, n, from, false)
+			failed, did := settle(&heap, ranOnly, func(got string) {
+				const head = "--- FAIL: TestSettle (0.00s)\n    -mem-history 4: no memory "
+				const tail = "; the test did not run\n"
+				found := -1
+				for i := range messages {
+					m := messages[i]
+					if len(got) == len(head)+len(m)+len(tail) && got[:len(head)] == head &&
+						got[len(head):len(head)+len(m)] == m && got[len(head)+len(m):] == tail {
+						found = i
+					}
+				}
+				if found < 0 {
+					t.Errorf("request %d (from %t): the report is\n%s", n, from, got)
+					return
+				}
+				seen[found]++
+			})
+			if did || !failed || heap.refused < 1 {
+				t.Errorf("request %d (from %t): ran %t, failed %t, %d refused", n, from, did, failed, heap.refused)
+			}
+			if base.Live() != 0 || base.DoubleFrees() != 0 {
+				t.Errorf("request %d (from %t): the memory under the tracker has %d blocks", n, from, base.Live())
+			}
+			base.Destroy()
+		}
+	}
+	for i := range messages {
+		if seen[i] == 0 {
+			t.Errorf("no request of the setup gave the line for %q: %v", messages[i], seen)
+		}
+	}
+
+	// A request of the test itself is not the setup's: the test runs.
+	base := mem.NewTracking(mem.Heap(), false)
+	heap := newRefuser(base, setup, false, false)
+	if failed, did := settle(&heap, ranOnly, none); !did || failed {
+		t.Errorf("the test did not run, or failed, when only request %d was refused", setup)
+	}
+	dropKept()
+	base.Destroy()
+
+	// Without a history the same refusals leave the test running, unguarded
+	// or not, and say nothing.
+	for n := 0; n < setup; n++ {
+		base := mem.NewTracking(mem.Heap(), false)
+		heap := newRefuser(base, n, false, false)
+		watched = &heap
+		ticks = 0
+		inner := T{name: "TestPlain", heap: &heap}
+		inner.out.init()
+		inner.guarded(ranOnly)
+		look(&inner, func(got string) {
+			if got != "--- PASS: TestPlain (0.00s)\n" || ticks != 1 || inner.failed {
+				t.Errorf("request %d, no history: ran %d times, failed %t, the report is\n%s", n, ticks, inner.failed, got)
+			}
+		})
+		inner.out.free()
+		base.Destroy()
+	}
+}
+
+// TestGuardedReport: the memory for the lines of the report is refused, one
+// request at a time, once the test is over. The counts decide: the test fails,
+// the leak says that its route is unavailable, and the invalid operations
+// that have no details are counted in a line of their own.
+func TestGuardedReport(t *T) {
+	probeBase := mem.NewTracking(mem.Heap(), false)
+	probe := newRefuser(probeBase, -1, false, false)
+	full := "--- FAIL: TestSettle (0.00s)\n" +
+		"    leak: 8 bytes, leakedAndDoubled\n" +
+		"    double free: leakedAndDoubled\n" +
+		"        8 bytes, allocated at leakedAndDoubled, retired by free at leakedAndDoubled\n"
+	settle(&probe, leakedAndDoubled, func(got string) {
+		if got != full {
+			t.Errorf("the probe: the report is\n%s\nwant\n%s", got, full)
+		}
+	})
+	end, total := ended, probe.asked
+	dropKept()
+	probeBase.Destroy()
+	t.Logf("%d requests for the report", total-end)
+	if total-end < 2 {
+		t.Fatalf("the report asked for %d blocks", total-end)
+	}
+	noRoute := "--- FAIL: TestSettle (0.00s)\n" +
+		"    leak: 8 bytes in 1 blocks, route unavailable\n" +
+		"    double free: leakedAndDoubled\n" +
+		"        8 bytes, allocated at leakedAndDoubled, retired by free at leakedAndDoubled\n"
+	noDetails := "--- FAIL: TestSettle (0.00s)\n" +
+		"    leak: 8 bytes, leakedAndDoubled\n" +
+		"    invalid operations whose details are unavailable: 1\n"
+	var seen [3]int // the report, without the route of the leak, without details
+	for n := end; n < total; n++ {
+		base := mem.NewTracking(mem.Heap(), false)
+		heap := newRefuser(base, n, false, false)
+		failed, _ := settle(&heap, leakedAndDoubled, func(got string) {
+			switch got {
+			case full:
+				seen[0]++
+			case noRoute:
+				seen[1]++
+			case noDetails:
+				seen[2]++
+			default:
+				t.Errorf("request %d: the report is\n%s", n, got)
+			}
+		})
+		if !failed || heap.refused != 1 {
+			t.Errorf("request %d: failed %t, %d refused", n, failed, heap.refused)
+		}
+		dropKept()
+		base.Destroy()
+	}
+	if seen[1] == 0 || seen[2] == 0 {
+		t.Errorf("the refusals gave %v: the line for a leak without a route and the one for no details are both wanted", seen)
+	}
+}
+
+// TestInvalidWithoutRoutes: a tracker that has no routes still counts an
+// invalid operation, and with a history asked for the test fails, with a line
+// that says that the details are not there.
+func TestInvalidWithoutRoutes(t *T) {
+	track := mem.NewTracking(mem.Heap(), false)
+	p := track.Alloc(8, 8)
+	track.Free(p)
+	track.Free(p)
+	if track.DoubleFrees() != 1 || len(track.BadFrees()) != 0 {
+		t.Fatalf("DoubleFrees() = %d without routes, want 1", track.DoubleFrees())
+	}
+	inner := T{name: "TestRoutes", history: 4}
+	inner.out.init()
+	inner.leaks(track, mem.Heap())
+	want := "    invalid operations whose details are unavailable: 1\n"
+	if got := inner.out.string(); got != want || !inner.failed {
+		t.Errorf("failed %t, the lines are\n%s\nwant\n%s", inner.failed, got, want)
+	}
+	inner.out.free()
+	// Without a history the report is silent, as it was.
+	plain := T{name: "TestRoutes"}
+	plain.out.init()
+	plain.leaks(track, mem.Heap())
+	if len(plain.out.data) != 0 || plain.failed {
+		t.Errorf("the lines of a test without a history are\n%s", plain.out.string())
+	}
+	plain.out.free()
+	track.Destroy()
+}
+
+// TestMemHistory: the count of -mem-history is digits and nothing else, from
+// 0 to 2147483647.
+func TestMemHistory(t *T) {
+	tests := [...]struct {
+		text string
+		want int
+		ok   bool
+	}{
+		{"0", 0, true},
+		{"16", 16, true},
+		{"016", 16, true},
+		{"2147483647", 2147483647, true},
+		{"2147483648", 0, false},
+		{"99999999999999999999999", 0, false},
+		{"", 0, false},
+		{"-1", 0, false},
+		{"+1", 0, false},
+		{"1 ", 0, false},
+		{"0x10", 0, false},
+		{"1_0", 0, false},
+		{"1.5", 0, false},
+		{"one", 0, false},
+	}
+	for _, tt := range tests {
+		if n, ok := memHistory(tt.text); n != tt.want || ok != tt.ok {
+			t.Errorf("memHistory(%q) = %d, %t, want %d, %t", tt.text, n, ok, tt.want, tt.ok)
+		}
+	}
+}

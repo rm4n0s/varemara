@@ -1050,6 +1050,7 @@ func TestPop(t *testing.T) {
 ```
 
 - **Leaks.** What a test took and did not give back fails it, with the route that allocated it: `leak: 48 bytes, TestStep->World.Step->Orc.die`. `context.temp` is emptied after every test.
+- **Frees that are wrong.** A free of an address that is no block in use fails the test with `bad free: TestPop->Stack.Close`. `varemara test -mem-history 16 dir/...` keeps the last 16 releases of each test and says which it was, `double free: TestPop->Stack.Close` with the routes of the allocation and of the first release, `free after freeAll`, or a free inside a block that is in use; `-mem-history 0` is the default and keeps none, and the count cannot be used with `-no-leak-check`.
 - **Tags without a test.** Every tag of the package must have been asked for by its route, `err.HasRoute(Stack.Pop.Empty)`, or with the functions that called it in front when the error came through them. A comparison of the tag alone does not count: it says what failed, and not how.
 - **Outcomes without a test.** The same for what the package `grows`, asked of a tree.
 

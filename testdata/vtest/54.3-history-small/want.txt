@@ -1,0 +1,10 @@
+--- FAIL: TestEvicted (0.00s)
+    bad free: TestEvicted
+    double free: TestEvicted
+        8 bytes, allocated at TestEvicted, retired by free at TestEvicted
+--- FAIL: TestTruncated (0.00s)
+    bad free: TestTruncated
+    bad free: TestTruncated
+    more invalid operations without details: 2
+FAIL
+FAIL	54.3-history-small

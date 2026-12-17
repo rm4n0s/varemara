@@ -32,6 +32,8 @@ type T struct {
 	failed  bool
 	gaveUp  bool            // it ended at once, or a test that it started did
 	base    int             // the steps of the route up to the function of the test
+	history int             // how many releases the tracker keeps (-mem-history, leak.vare); 0 for none
+	heap    mem.Allocator   // where the tracker of the test takes its memory; nil for the heap (leak.vare)
 	out     buffer          // the lines of Errorf and Logf, and the reports of the tests that Run started
 	jump    runtime.JumpBuf // where FailNow goes back to
 }
@@ -318,7 +320,9 @@ func (t *T) endLine(at int) {
 // "varemara test" calls it. The arguments of the program choose: "-v"
 // reports every test, "-run text" runs the tests that have the text in
 // their name, "-no-leak-check" runs the tests with the memory of the
-// program, without looking for leaks, and "-no-ledger" does not ask
+// program, without looking for leaks, "-mem-history n" keeps the last n
+// releases of each test and explains a free of an address that is no block
+// (leak.vare), and "-no-ledger" does not ask
 // whether every tag of the package has a test (ledger.vare). "-bench regexp"
 // runs the benchmarks of SetBenchmarks that match after the tests, unless one
 // failed, each for the nanoseconds of "-benchtime n" or the number of times of
@@ -328,6 +332,8 @@ func Main(pkg string, tests []Test) {
 	verbose := false
 	leakCheck := true
 	withLedger := true
+	history := 0
+	badHistory := ""
 	only := ""
 	pattern := ""
 	host := ""
@@ -341,6 +347,13 @@ func Main(pkg string, tests []Test) {
 			leakCheck = false
 		case "-no-ledger":
 			withLedger = false
+		case "-mem-history":
+			i++
+			n, ok := memHistory(runtime.Arg(i))
+			if !ok {
+				badHistory = "testing: -mem-history takes a decimal integer from 0 to 2147483647\n"
+			}
+			history = n
 		case "-run":
 			i++
 			only = runtime.Arg(i)
@@ -372,6 +385,19 @@ func Main(pkg string, tests []Test) {
 
 	var out buffer
 	out.init()
+	if history > 0 && !leakCheck {
+		// The history is a part of the tracker that -no-leak-check leaves out.
+		badHistory = "testing: -mem-history needs the leak check: it cannot be used with -no-leak-check\n"
+	}
+	if badHistory != "" {
+		out.text(badHistory)
+		out.text("FAIL\nFAIL\t")
+		out.text(pkg)
+		out.char('\n')
+		out.flush()
+		out.free()
+		runtime.Exit(1)
+	}
 	ran := 0
 	failed := false
 	for i := range tests {
@@ -380,7 +406,7 @@ func Main(pkg string, tests []Test) {
 			continue
 		}
 		ran++
-		t := T{name: test.Name, verbose: verbose}
+		t := T{name: test.Name, verbose: verbose, history: history}
 		t.out.init()
 		if verbose {
 			out.text("=== RUN   ")

@@ -17,6 +17,16 @@ import "mem"
 // A test may start threads, which share its allocator (SPEC §12.1): the
 // tracking allocator is guarded (mem.Tracking.Guard). The leaks are read
 // when the test has ended.
+//
+// With "-mem-history n" (SPEC §27.1) the tracker of each test keeps the last
+// n releases, and the report tells what an invalid free or resize is: a
+// second release of a block, a release after the block was moved or given
+// back with FreeAll, an address inside a block in use, or an address that
+// nothing is known of. A test that cannot get that tracker does not run
+// unguarded: it fails, and the line says what it could not get. The counts
+// decide whether a test fails, not the details: a leak or an invalid
+// operation fails the test also when there was no memory to describe it.
+// Without the flag nothing of this exists, and the report is that of before.
 
 // kept holds the allocators of the tests that left blocks behind, so
 // that those blocks stay in use, and in reach, until the program ends.
@@ -29,37 +39,74 @@ const tempChunk = 64 * mem.KB
 // guarded runs the function of a test with memory of its own, and adds
 // what the test leaked to its report. A test that ended at once is not
 // looked at: what it held where it stood is not its mistake.
+//
+// With a history (t.history above 0) a tracker, a guard, an arena or a
+// history that cannot be made fails the test and does not run it
+// (unguarded); without one the test runs with the memory of the program, as
+// it always did. The memory of the tracker, its guard, its history and the
+// arena, and what the report reads of the tracker, comes from t.heap, the
+// heap of the program when it is nil: the tests of this package give a test
+// an allocator that refuses. This is one function, not two: the route of a
+// test has a step for each function between main and the test, so another
+// one would change the size of the error that a test makes and what a panic
+// says, and the reports of before are kept to the byte.
 func (t *T) guarded(f func(t *T)) {
-	heap := mem.Heap()
+	heap := t.heap
+	if heap == nil {
+		heap = mem.Heap()
+	}
 	track := mem.NewTracking(heap, true)
 	if track == nil {
-		t.run(f)
+		t.unguarded(f, "no memory for the tracking allocator")
 		return
 	}
 	if !track.Guard() {
 		track.Destroy()
-		t.run(f)
+		t.unguarded(f, "no memory to guard the tracking allocator")
+		return
+	}
+	if t.history > 0 && !track.EnableHistory(t.history) {
+		track.Destroy()
+		t.unguarded(f, "no memory for a history of that many releases")
 		return
 	}
 	temp := mem.NewArena(tempChunk, heap)
 	if temp == nil {
 		track.Destroy()
-		t.run(f)
+		t.unguarded(f, "no memory for the temporary arena")
 		return
 	}
 	t.within(f, track, temp)
 	temp.Destroy()
 	if !t.gaveUp {
-		t.leaks(track)
+		t.leaks(track, heap)
 	}
 	if track.Live() == 0 {
 		track.Destroy()
 		return
 	}
 	if kept == nil {
-		kept = make([dynamic]*mem.Tracking, heap)
+		kept = make([dynamic]*mem.Tracking, mem.Heap())
 	}
 	kept = append(kept, track)
+}
+
+// unguarded is what a test does when its guarded memory could not be made:
+// it runs with the memory of the program, as before the history existed,
+// or, when a history was asked for, it fails with a line that says what could
+// not be made, and does not run.
+func (t *T) unguarded(f func(t *T), what string) {
+	if t.history == 0 {
+		t.run(f)
+		return
+	}
+	t.out.indent(t.depth + 1)
+	t.out.text("-mem-history ")
+	t.out.int(int64(t.history))
+	t.out.text(": ")
+	t.out.text(what)
+	t.out.text("; the test did not run\n")
+	t.failed = true
 }
 
 // within runs the function of the test with track as the allocator of
@@ -81,11 +128,16 @@ type leaked struct {
 // still in use, "leak: 48 bytes, TestX->World.Step->Loot.drop", and one
 // for every free of an address that was no block in use, "bad free:
 // TestX->Stack.Close". The routes start at the function of the test.
-// With such a line the test has failed.
-func (t *T) leaks(track *mem.Tracking) {
-	heap := mem.Heap()
+// With such a line the test has failed. What the tracker says is read into
+// memory of heap, and given back.
+//
+// With a history the free of an address that was no block in use is
+// explained (invalid), and the counts of the tracker fail the test when the
+// memory for the lines is not there.
+func (t *T) leaks(track *mem.Tracking, heap mem.Allocator) {
+	own := mem.Heap()
 	list := track.Leaks(heap)
-	groups := make([dynamic]leaked, heap)
+	groups := make([dynamic]leaked, own)
 	for i := range list {
 		found := false
 		for j := range groups {
@@ -119,6 +171,21 @@ func (t *T) leaks(track *mem.Tracking) {
 	free(groups)
 	free(list, heap)
 
+	if t.history > 0 {
+		if len(list) == 0 && track.Live() > 0 {
+			// The blocks are counted, and there was no memory to say where.
+			t.out.indent(t.depth + 1)
+			t.out.text("leak: ")
+			t.out.uint(uint64(track.Bytes()), 10)
+			t.out.text(" bytes in ")
+			t.out.int(int64(track.Live()))
+			t.out.text(" blocks, route unavailable\n")
+			t.failed = true
+		}
+		t.invalid(track, heap)
+		return
+	}
+
 	bad := track.BadFrees(heap)
 	for _, at := range bad {
 		t.out.indent(t.depth + 1)
@@ -128,6 +195,124 @@ func (t *T) leaks(track *mem.Tracking) {
 		t.failed = true
 	}
 	free(bad, heap)
+}
+
+// invalid writes a line for every invalid free or resize of the tracker
+// that has details, and one for the others (SPEC §27.1). The test has failed
+// as soon as the tracker counted one, whatever it could say of it. A route
+// that the tracker could not keep reads "unavailable". With a double free,
+// say, the lines are
+//
+//	double free: TestX->Stack.Close
+//	    8 bytes, allocated at TestX, retired by free at TestX->Stack.Close
+//
+// "free after resize" and "free after freeAll" for a block that a Resize
+// moved or that FreeAll gave back, "bad resize after free" (and after resize
+// and freeAll) for a Resize of a block that was retired, and, for an address
+// inside a block that is in use, "bad free: TestX->Stack.Close" with
+// "inside a block of 16 bytes at offset 4, allocated at TestX". An address
+// that nothing is known of is "bad free" or "bad resize", with the route and
+// no more. The last lines say how many of the invalid operations have no
+// details: the first n of them have, and so have none that found no memory
+// for them.
+func (t *T) invalid(track *mem.Tracking, heap mem.Allocator) {
+	total := track.DoubleFrees()
+	if total == 0 {
+		return
+	}
+	t.failed = true
+	list := track.Incidents(heap)
+	for i := range list {
+		t.incident(&list[i])
+	}
+	shown := len(list)
+	free(list, heap)
+	omitted := track.Omitted()
+	if omitted > 0 {
+		t.out.indent(t.depth + 1)
+		t.out.text("more invalid operations without details: ")
+		t.out.int(int64(omitted))
+		t.out.char('\n')
+	}
+	if lost := total - omitted - shown; lost > 0 {
+		t.out.indent(t.depth + 1)
+		t.out.text("invalid operations whose details are unavailable: ")
+		t.out.int(int64(lost))
+		t.out.char('\n')
+	}
+}
+
+// incident writes the lines of one explained invalid operation (invalid).
+func (t *T) incident(in *mem.Incident) {
+	t.out.indent(t.depth + 1)
+	switch {
+	case in.Relation == mem.AfterRelease && in.Op == mem.OpFree && in.Reason == mem.ByFree:
+		t.out.text("double free")
+	case in.Relation == mem.AfterRelease && in.Op == mem.OpFree:
+		t.out.text("free after ")
+		t.out.text(in.Reason.String())
+	case in.Relation == mem.AfterRelease:
+		t.out.text("bad resize after ")
+		t.out.text(in.Reason.String())
+	case in.Op == mem.OpResize:
+		t.out.text("bad resize")
+	default:
+		t.out.text("bad free")
+	}
+	t.out.text(": ")
+	t.routeText(in.Asked)
+	t.out.char('\n')
+	switch in.Relation {
+	case mem.AfterRelease:
+		t.out.indent(t.depth + 2)
+		t.out.uint(uint64(in.Size), 10)
+		t.out.text(" bytes, allocated at ")
+		t.routeText(in.Alloc)
+		t.out.text(", retired by ")
+		t.out.text(in.Reason.String())
+		t.out.text(" at ")
+		t.routeText(in.Freed)
+		t.out.char('\n')
+	case mem.InsideLive:
+		t.out.indent(t.depth + 2)
+		t.out.text("inside a block of ")
+		t.out.uint(uint64(in.Size), 10)
+		t.out.text(" bytes at offset ")
+		t.out.uint(uint64(in.Offset), 10)
+		t.out.text(", allocated at ")
+		t.routeText(in.Alloc)
+		t.out.char('\n')
+	}
+}
+
+// route writes a route from the function of the test on, or "unavailable"
+// for one that the tracker could not keep.
+func (t *T) routeText(at route) {
+	if string(at) == "" {
+		t.out.text("unavailable")
+		return
+	}
+	t.out.text(below(string(at), t.base))
+}
+
+// memHistory reads the count of "-mem-history": decimal digits and nothing
+// else, from 0 to 2147483647 (the command checks the same). It reports
+// false for anything else.
+func memHistory(s string) (int, bool) {
+	if len(s) == 0 {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+		n = n*10 + int(s[i]-'0')
+		if n > 1<<31-1 {
+			return 0, false
+		}
+	}
+	return n, true
 }
 
 // below returns the route at without its first n steps: the route from

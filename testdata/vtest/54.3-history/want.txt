@@ -1,0 +1,34 @@
+=== RUN   TestDoubleFree
+--- FAIL: TestDoubleFree (0.00s)
+    double free: TestDoubleFree->twice
+        8 bytes, allocated at TestDoubleFree, retired by free at TestDoubleFree->twice
+    bad free: TestDoubleFree
+=== RUN   TestFreeAfterFreeAll
+--- FAIL: TestFreeAfterFreeAll (0.00s)
+    free after freeAll: TestFreeAfterFreeAll
+        32 bytes, allocated at TestFreeAfterFreeAll, retired by freeAll at TestFreeAfterFreeAll
+=== RUN   TestInterior
+--- FAIL: TestInterior (0.00s)
+    bad free: TestInterior
+        inside a block of 32 bytes at offset 8, allocated at TestInterior
+=== RUN   TestBadResize
+--- FAIL: TestBadResize (0.00s)
+    bad resize after free: TestBadResize
+        8 bytes, allocated at TestBadResize, retired by free at TestBadResize
+    bad resize: TestBadResize
+=== RUN   TestClean
+--- PASS: TestClean (0.00s)
+=== RUN   TestLeak
+--- FAIL: TestLeak (0.00s)
+    leak: 8 bytes, TestLeak
+=== RUN   TestShared
+=== RUN   TestShared/first
+--- FAIL: TestShared (0.00s)
+    --- PASS: TestShared/first (0.00s)
+    double free: TestShared
+        8 bytes, allocated at TestShared, retired by free at TestShared->T.Run->T.run->TestShared.func1
+=== RUN   TestGivenUp
+--- FAIL: TestGivenUp (0.00s)
+    history_test.vare:85: given up after a double free
+FAIL
+FAIL	54.3-history
