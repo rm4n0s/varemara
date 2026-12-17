@@ -1,0 +1,19 @@
+// The parameters and the results of a function have names of their own.
+package p
+
+func a(x int, x string)         {}
+func b(x int) (x int)           {}
+func c() (r, r int)             {}
+func d(x ...int, y int)         {}
+func e(x int, y ...string)      {}
+func f(a, b int) cant Bad, Bad  {}
+func g() cant _                 {}
+func h() cant A grows A         {}
+func i() (a int, b string)      {}
+func j(_ int, _ string) (_ int) {}
+func k(a int = 1, rest ...int)  {}
+
+var fv func(x int = 1)
+
+func tp(a int) cant a    {}
+func tr() (r int) cant r {}

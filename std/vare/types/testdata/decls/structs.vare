@@ -1,0 +1,39 @@
+// The fields of a struct have their own names, and a struct may be packed.
+package p
+
+type S1 struct {
+	a int
+	b string
+	a bool
+}
+
+type S2 struct {
+	a, b, a int
+	_       int
+	_       int
+}
+
+//vare:packed
+type Packed struct {
+	a uint8
+	b uint32
+}
+
+//vare:packed
+type NotStruct int
+
+//vare:packed extra
+type Extra struct{ a int }
+
+//vare:packed
+var notType int
+
+var (
+	//vare:packed
+	grouped int
+)
+
+type (
+	//vare:packed
+	GroupedNotStruct int
+)

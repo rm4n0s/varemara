@@ -1,0 +1,19 @@
+// Ported to Varemara from internal/types/instantiate.go of the compiler: step 42.5
+// part B has instanceIdent, which the check of a type needs; the rest of the file
+// is ported in step 42.7.
+
+package types
+
+import "vare/ast"
+
+// instanceIdent returns the identifier that names the generic function in
+// "f[T]" and "pkg.f[T]".
+func instanceIdent(e ast.Expr) *ast.Ident {
+	switch e := unparenExpr(e).(type) {
+	case *ast.Ident:
+		return e
+	case *ast.SelectorExpr:
+		return e.Sel
+	}
+	return nil
+}

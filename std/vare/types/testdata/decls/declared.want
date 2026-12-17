@@ -1,0 +1,18 @@
+package p 14 names
+A	type A	p.A = struct{a int; b []string; c map[string]*p.A; d func(int) bool; e [dynamic]p.A; f *p.B; _ int; _ int}
+B	type B	p.B = struct{a p.A}
+C	type C	[]p.A
+D	type D	p.D = []p.A
+E	type E	p.E = struct{x int `json:"x"`; y int `json:"x"`; z string}
+I	type I	p.I = interface{M(a int) int; N()}
+J	type J	p.J = interface{K(); L(a p.A) (b p.B, err error)}
+f	function f	func()
+g	function g	func(a int, b int, c string)
+h	function h	func(f func(int) int, rest ...string)
+v	variable v	int
+w	variable w	p.A
+x	variable x	p.A
+y	variable y	*[]p.A
+recorded: 42 defs, 28 uses, 46 types, 12 scopes, 0 initializers
+---
+exit 0

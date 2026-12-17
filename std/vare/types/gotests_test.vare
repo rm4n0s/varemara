@@ -1,0 +1,320 @@
+package types
+
+import (
+	"strings"
+	"testing"
+)
+
+// The tests of internal/types that the checker of part B can run (step 42.5): the
+// ones whose programs have declarations of types only. They keep Go's names and
+// tables; a case that needs an expression (an array length, a default value), an
+// embedded interface or a method waits for the step that ports what it needs, and
+// PORT.md says which. The rest of the Go tests of the files of part B are ported with
+// the steps 42.6 and 42.7.
+
+// mustCheck checks the files, which have no mistake, and returns the package.
+func mustCheck(t *testing.T, srcs ...string) *Package {
+	names := []string{"a.vare", "b.vare", "c.vare"}
+	c := checkFiles(t, names[:len(srcs)], srcs)
+	if c.diags.Len() != 0 {
+		t.Fatalf("diagnostics:\n%s", c.messages())
+	}
+	return c.res.Pkg
+}
+
+// lookupObj returns the package-level object name of pkg.
+func lookupObj(t *testing.T, pkg *Package, name string) Object {
+	obj := pkg.Scope().Lookup(name)
+	if obj == nil {
+		t.Fatalf("no object %s in the package", name)
+	}
+	return obj
+}
+
+func TestTypeString(t *testing.T) {
+	tests := []struct {
+		src  string // a type expression
+		want string
+	}{
+		{"int", "int"},
+		{"uint8", "uint8"},
+		{"byte", "byte"},
+		{"rune", "rune"},
+		{"float64", "float64"},
+		{"string", "string"},
+		{"bool", "bool"},
+		{"uintptr", "uintptr"},
+		{"error", "error"},
+		{"tag", "tag"},
+		{"route", "route"},
+		{"place", "place"},
+		{"any", "any"},
+		{"*int", "*int"},
+		{"**string", "**string"},
+		{"[]string", "[]string"},
+		{"[dynamic]*int", "[dynamic]*int"},
+		{"map[string][]int", "map[string][]int"},
+		{"(int)", "int"},
+		{"struct{}", "struct{}"},
+		{"struct{ x, y int }", "struct{x int; y int}"},
+		{"struct{ Name string `json:\"name\"`; n int }", "struct{Name string `json:\"name\"`; n int}"},
+		{"func()", "func()"},
+		{"func(int, string) bool", "func(int, string) bool"},
+		{"func(a int, b ...string) (n int, ok bool)", "func(a int, b ...string) (n int, ok bool)"},
+		{"func(p []byte) int cant", "func(p []byte) int cant"},
+		{"func(p []byte) int cant EOF, ReadFailed", "func(p []byte) int cant EOF, ReadFailed"},
+		{"func() grows Moved, Stopped", "func() grows Moved, Stopped"},
+		{"func() (int, bool) cant Bad grows Counted", "func() (int, bool) cant Bad grows Counted"},
+		{"interface{}", "any"},
+		{"interface{ Close() }", "interface{Close()}"},
+		{"interface{ Read(p []byte) int cant EOF; Close() }", "interface{Read(p []byte) int cant EOF; Close()}"},
+		{"Celsius", "p.Celsius"},
+		{"*Node", "*p.Node"},
+		{"[]Closer", "[]p.Closer"},
+		{"Alias", "p.Celsius"},
+		{"map[Celsius]func(Node) *Node", "map[p.Celsius]func(p.Node) *p.Node"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.src, func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			pkg := mustCheck(t, strings.Concat(context.temp, `package p
+type Celsius float64
+type Alias = Celsius
+type Node struct { next *Node; value int }
+type Closer interface { Close() }
+type T = `, tt.src, "\n"))
+			typ := lookupObj(t, pkg, "T").Type()
+			if got := typ.String(context.temp); got != tt.want {
+				t.Errorf("String() = %s, want %s", got, tt.want)
+			}
+			// Without the name of the package, as a message of the package
+			// itself writes it.
+			unqualified := TypeString(typ, func(*Package) string { return "" }, context.temp)
+			if want := strings.ReplaceAll(tt.want, "p.", "", context.temp); unqualified != want {
+				t.Errorf("TypeString without a package = %s, want %s", unqualified, want)
+			}
+		})
+	}
+}
+
+func TestNamedTypes(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	pkg := mustCheck(t, `package p
+type A B
+type B C
+type C struct { x int }
+type D = A
+type E *E
+type List struct { next *List; items []List; byName map[string]List; f func(List) List }
+`)
+	for _, tt := range []struct{ name, typ, underlying string }{
+		{"A", "p.A", "struct{x int}"},
+		{"B", "p.B", "struct{x int}"},
+		{"C", "p.C", "struct{x int}"},
+		{"D", "p.A", "struct{x int}"},
+		{"E", "p.E", "*p.E"},
+		{"List", "p.List", "struct{next *p.List; items []p.List; byName map[string]p.List; f func(p.List) p.List}"},
+	} {
+		obj := lookupObj(t, pkg, tt.name).(*TypeName)
+		if got := obj.Type().String(context.temp); got != tt.typ {
+			t.Errorf("%s: type %s, want %s", tt.name, got, tt.typ)
+		}
+		if got := obj.Type().Underlying().String(context.temp); got != tt.underlying {
+			t.Errorf("%s: underlying type %s, want %s", tt.name, got, tt.underlying)
+		}
+		if _, isNamed := obj.Type().Underlying().(*Named); isNamed {
+			t.Errorf("%s: the underlying type is a named type", tt.name)
+		}
+	}
+	if d := lookupObj(t, pkg, "D").(*TypeName); !d.IsAlias() {
+		t.Error("D is not an alias")
+	}
+	if a := lookupObj(t, pkg, "A").(*TypeName); a.IsAlias() {
+		t.Error("A is an alias")
+	}
+}
+
+func TestIdenticalDeclared(t *testing.T) {
+	tests := []struct {
+		a, b string // type expressions
+		want bool
+	}{
+		{"int", "int", true},
+		{"int", "int64", false},
+		{"int", "uint", false},
+		{"byte", "uint8", true},
+		{"rune", "int32", true},
+		{"byte", "int8", false},
+		{"float32", "float64", false},
+		{"string", "string", true},
+		{"error", "error", true},
+		{"error", "tag", false},
+		{"route", "string", false},
+		{"*int", "*int", true},
+		{"*int", "*uint", false},
+		{"[]int", "[]int", true},
+		{"[]byte", "[]uint8", true},
+		{"[dynamic]int", "[dynamic]int", true},
+		{"[dynamic]int", "[]int", false},
+		{"map[string]int", "map[string]int", true},
+		{"map[string]int", "map[string]uint", false},
+		{"map[string]int", "map[int]int", false},
+		{"struct{ x int }", "struct{ x int }", true},
+		{"struct{ x, y int }", "struct{ x int; y int }", true},
+		{"struct{ x int }", "struct{ y int }", false},
+		{"struct{ x int }", "struct{ x uint }", false},
+		{"struct{ x int; y int }", "struct{ y int; x int }", false},
+		{"struct{ x int `a` }", "struct{ x int `a` }", true},
+		{"struct{ x int `a` }", "struct{ x int `b` }", false},
+		{"struct{ x int `a` }", "struct{ x int }", false},
+		{"func()", "func()", true},
+		{"func(int) bool", "func(int) bool", true},
+		{"func(a int) (ok bool)", "func(b int) bool", true},
+		{"func(int)", "func(uint)", false},
+		{"func(int)", "func(int, int)", false},
+		{"func() int", "func()", false},
+		{"func(...int)", "func(...int)", true},
+		{"func(...int)", "func([]int)", false},
+		{"func() cant", "func() cant", true},
+		{"func() cant", "func()", false},
+		{"func() cant A", "func() cant B", true},
+		{"func() cant A", "func() cant", true},
+		{"func() grows A", "func()", true},
+		{"interface{}", "any", true},
+		{"interface{ Close() }", "interface{ Close() }", true},
+		{"interface{ Close(); Flush() }", "interface{ Flush(); Close() }", true},
+		{"interface{ Close() }", "interface{ Close() cant }", false},
+		{"interface{ Close() }", "interface{ Close(); Flush() }", false},
+		{"interface{ Close() }", "Closer", false},
+		{"interface{ Close() }", "CloserAlias", true},
+		{"Celsius", "Celsius", true},
+		{"Celsius", "float64", false},
+		{"Celsius", "Kelvin", false},
+		{"Alias", "Celsius", true},
+		{"*Celsius", "*Alias", true},
+		{"[]Celsius", "[]Kelvin", false},
+		{"Pair", "struct{ a, b int }", false},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Concat(context.temp, tt.a, " and ", tt.b), func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			pkg := mustCheck(t, strings.Concat(context.temp, `package p
+type Celsius float64
+type Kelvin float64
+type Alias = Celsius
+type Pair struct { a, b int }
+type Closer interface { Close() }
+type CloserAlias = interface { Close() }
+type A = `, tt.a, `
+type B = `, tt.b, "\n"))
+			a1, b1 := lookupObj(t, pkg, "A").Type(), lookupObj(t, pkg, "B").Type()
+			if got := Identical(a1, b1); got != tt.want {
+				t.Errorf("Identical(%s, %s) = %v, want %v", a1.String(context.temp), b1.String(context.temp), got, tt.want)
+			}
+			if got := Identical(b1, a1); got != tt.want {
+				t.Errorf("Identical(%s, %s) = %v, want %v", b1.String(context.temp), a1.String(context.temp), got, tt.want)
+			}
+			// A table indexed by IdentityKey finds a type by the types that are
+			// identical to it, so identical types share a key.
+			if tt.want && IdentityKey(a1, context.temp) != IdentityKey(b1, context.temp) {
+				t.Errorf("IdentityKey(%s) = %q, IdentityKey(%s) = %q, but they are identical", a1.String(context.temp), IdentityKey(a1, context.temp), b1.String(context.temp), IdentityKey(b1, context.temp))
+			}
+		})
+	}
+}
+
+// TestIdentityKeyDeclared checks that types that have little in common do not share
+// a key, which is what makes the lookup of a description a lookup.
+func TestIdentityKeyDeclared(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	keys := make(map[string]string, context.allocator)
+	for _, name := range []string{"int", "string", "*int", "[]int", "[dynamic]int", "map[string]int", "func(int) bool", "func(int) bool cant", "func(...int)", "struct{ x int }", "Celsius", "Kelvin"} {
+		pkg := mustCheck(t, strings.Concat(context.temp, "package p\ntype Celsius float64\ntype Kelvin float64\ntype A = ", name, "\n"))
+		key := IdentityKey(lookupObj(t, pkg, "A").Type(), context.allocator)
+		if other, dup := keys[key]; dup {
+			t.Errorf("%s and %s have the key %q", name, other, key)
+		}
+		keys[key] = name
+	}
+}
+
+func TestStructIdentity(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	const src = "package a\n\ntype Plain struct {\n\tX int\n\tY string\n}\n\ntype Tagged struct {\n\tX int `json:\"x\"`\n\tY string\n}\n\ntype OtherTag struct {\n\tX int `json:\"y\"`\n\tY string\n}\n\ntype Renamed struct {\n\tZ int\n\tY string\n}\n\ntype Retyped struct {\n\tX int32\n\tY string\n}\n\n//vare:packed\ntype Packed struct {\n\tX int\n\tY string\n}\n\ntype Nested struct {\n\tIn struct {\n\t\tA int `a`\n\t}\n}\n\ntype NestedOther struct {\n\tIn struct {\n\t\tA int `b`\n\t}\n}\n"
+	pkg := mustCheck(t, src)
+	under := func(name string) Type {
+		return lookupObj(t, pkg, name).Type().Underlying()
+	}
+	tests := []struct {
+		a, b        string
+		same, loose bool // identical, and identical without the tags
+	}{
+		{"Plain", "Plain", true, true},
+		{"Tagged", "Tagged", true, true},
+		{"Plain", "Tagged", false, true},
+		{"Tagged", "OtherTag", false, true},
+		{"Plain", "Renamed", false, false},
+		{"Plain", "Retyped", false, false},
+		{"Plain", "Packed", false, false},
+		{"Nested", "NestedOther", false, true},
+	}
+	for _, tt := range tests {
+		a1, b1 := under(tt.a), under(tt.b)
+		if got := Identical(a1, b1); got != tt.same {
+			t.Errorf("Identical(%s, %s) = %v, want %v", tt.a, tt.b, got, tt.same)
+		}
+		if got := Identical(b1, a1); got != tt.same {
+			t.Errorf("Identical(%s, %s) = %v, want %v", tt.b, tt.a, got, tt.same)
+		}
+		if got := IdenticalIgnoreTags(a1, b1); got != tt.loose {
+			t.Errorf("IdenticalIgnoreTags(%s, %s) = %v, want %v", tt.a, tt.b, got, tt.loose)
+		}
+	}
+}
+
+// TestNoStepDirective checks "//vare:nostep" above a package clause (SPEC §4.5): a
+// package of the standard library may have it, and its functions are then no steps of a
+// route (SPEC P30); any other package may not.
+func TestNoStepDirective(t *testing.T) {
+	tests := []struct {
+		name   string
+		std    bool
+		src    string
+		noStep bool
+		want   string
+	}{
+		{"a package of the library", true, "//vare:nostep\npackage sync\n\nfunc Lock() {}\n", true, ""},
+		{"under the comment of the package", true, "// Package sync has locks.\n//\n//vare:nostep\npackage sync\n", true, ""},
+		{"a package of the library without it", true, "package strings\n\nfunc Len() {}\n", false, ""},
+		{"a package of a program", false, "//vare:nostep\npackage p\n", false,
+			"a.vare:1:1: //vare:nostep is for the packages of the standard library: every function of a program is a step of its routes (SPEC §4.5)\n"},
+		{"with an argument", true, "//vare:nostep all\npackage sync\n", false, "a.vare:1:1: //vare:nostep takes no argument (found \"all\")\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			c := checkConfig(t, ptr(context.allocator, Config{Std: tt.std}), tt.src)
+			if got := c.messages(); got != tt.want {
+				t.Errorf("diagnostics:\n%s\nwant:\n%s", got, tt.want)
+			}
+			if c.res.Pkg.std != tt.std {
+				t.Errorf("std = %v", c.res.Pkg.std)
+			}
+			if got := c.res.Pkg.NoStep(); got != tt.noStep {
+				t.Errorf("NoStep() = %v, want %v", got, tt.noStep)
+			}
+		})
+	}
+}

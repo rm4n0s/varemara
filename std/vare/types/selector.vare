@@ -1,0 +1,52 @@
+// Ported to Varemara from internal/types/selector.go of the compiler: step 42.5
+// part B has the type Selection and its methods, which Info and the check of packed
+// structs need; the rest of the file is ported in step 42.6.
+
+package types
+
+// A Selection describes a selector expression "x.f" that names a field
+// or a method.
+type Selection struct {
+	recv     Type  // the type of x
+	obj      *Var  // the field, or nil
+	index    int   // its index in its own struct
+	path     []int // the index of each field that the selector goes through, the field itself last; for a method the embedded fields up to the one that has it
+	method   *Func // the method, or nil
+	indirect bool  // a pointer is followed on the way: x is a pointer, or an embedded field on the path is
+	expr     bool  // x is a type: "T.m", the method as a function that takes its receiver first
+	holder   Type  // for a method of an embedded field (path is not empty): the type of that field, T or *T
+}
+
+// Recv returns the type of the expression before the period.
+func (s *Selection) Recv() Type { return s.recv }
+
+// Obj returns the field that the selector names, or nil when it names a
+// method.
+func (s *Selection) Obj() *Var { return s.obj }
+
+// Method returns the method that the selector names, or nil when it names
+// a field.
+func (s *Selection) Method() *Func { return s.method }
+
+// MethodExpr reports whether the selector is "T.m" with a type T: the
+// method as a function whose first parameter is the receiver. Recv is
+// then T.
+func (s *Selection) MethodExpr() bool { return s.expr }
+
+// Index returns the index of the field in its own struct: the struct that
+// the expression before the period is, or that an embedded field of it is
+// (Path).
+func (s *Selection) Index() int { return s.index }
+
+// Path returns the index of each field that the selector goes through: the
+// one of the struct that the expression before the period is (or points to)
+// first, and for a field the field that the selector names last. A field of
+// an embedded struct (SPEC §24.3) has a path of more than one index. For a
+// method it is the embedded fields that lead to the type that has the method
+// (SPEC §24.3), and empty for a method of the type of the expression itself.
+func (s *Selection) Path() []int { return s.path }
+
+// Indirect reports whether the selector follows a pointer: the expression
+// before the period is a pointer to the struct or to the type with the
+// method, or an embedded field that is a pointer is on the path.
+func (s *Selection) Indirect() bool { return s.indirect }

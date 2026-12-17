@@ -1,0 +1,19 @@
+package p 8 names
+Extra	type Extra	p.Extra = struct{a int}
+GroupedNotStruct	type GroupedNotStruct	p.GroupedNotStruct = int
+NotStruct	type NotStruct	p.NotStruct = int
+Packed	type Packed	p.Packed = struct{a uint8; b uint32}
+S1	type S1	p.S1 = struct{a int; b string}
+S2	type S2	p.S2 = struct{a int; b int; _ int; _ int}
+grouped	variable grouped	int
+notType	variable notType	int
+recorded: 20 defs, 13 uses, 17 types, 1 scopes, 0 initializers
+---
+testdata/decls/structs.vare:7:2: a redeclared (the other declaration is at testdata/decls/structs.vare:5:2)
+testdata/decls/structs.vare:11:8: a redeclared (the other declaration is at testdata/decls/structs.vare:11:2)
+testdata/decls/structs.vare:23:6: //vare:packed is for a struct type
+testdata/decls/structs.vare:26:6: //vare:packed takes no argument (found "extra")
+testdata/decls/structs.vare:29:5: //vare:packed is for a struct type
+testdata/decls/structs.vare:33:2: //vare:packed is for a struct type
+testdata/decls/structs.vare:38:2: //vare:packed is for a struct type
+exit 1

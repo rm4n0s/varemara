@@ -1,0 +1,23 @@
+package p 13 names
+A	type A	p.A = invalid type
+AA	type AA	invalid type
+AB	type AB	invalid type
+AC	type AC	invalid type
+B	type B	p.B = invalid type
+C	type C	p.C = invalid type
+D	type D	p.D = struct{p *p.D}
+E	type E	p.E = []p.E
+F	type F	p.F = invalid type
+G	type G	p.G = invalid type
+H	type H	p.H = invalid type
+M	type M	p.M = map[string]p.M
+S	type S	p.S = struct{next *p.S; list []p.S}
+recorded: 20 defs, 15 uses, 25 types, 1 scopes, 0 initializers
+---
+testdata/decls/recursive.vare:4:6: invalid recursive type: A refers to itself
+testdata/decls/recursive.vare:5:6: invalid recursive type B: B refers to C, C refers to B
+testdata/decls/recursive.vare:9:6: invalid recursive type: F refers to itself
+testdata/decls/recursive.vare:10:6: invalid recursive type G: G refers to H, H refers to G
+testdata/decls/recursive.vare:17:6: invalid recursive type: AA refers to itself
+testdata/decls/recursive.vare:18:6: invalid recursive type AB: AB refers to AC, AC refers to AB
+exit 1

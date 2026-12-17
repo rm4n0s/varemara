@@ -1,0 +1,5 @@
+# The programs of testdata/errors that the checker of this step checks (step 42.5, part B):
+# the diagnostics of vare/types are the compiler's, line for line. The list is sorted,
+# never gets shorter, and step 42.8 checks every program without it.
+12.1-noinclude.vare
+9.2-nostep.vare

@@ -1,0 +1,17 @@
+// Ported to Varemara from internal/types/return.go of the compiler: step 42.5 part B
+// has unparenExpr; the rest of the file is ported in step 42.6.
+
+package types
+
+import "vare/ast"
+
+// unparenExpr returns x without the parentheses around it.
+func unparenExpr(x ast.Expr) ast.Expr {
+	for {
+		p, ok := x.(*ast.ParenExpr)
+		if !ok {
+			return x
+		}
+		x = p.X
+	}
+}

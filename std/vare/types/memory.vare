@@ -74,3 +74,19 @@ func cat(parts ...string) string {
 func one[E any](a mem.Allocator, x E) []E {
 	return appendTo[E](nil, a, x)
 }
+
+// appendAll is Go's append(s, more...) for a slice whose memory is a's.
+func appendAll[E any](s []E, a mem.Allocator, more []E) []E {
+	for _, x := range more {
+		s = appendTo(s, a, x)
+	}
+	return s
+}
+
+// joined returns the elements of the two lists in a new list of a: what
+// Go's append(x[:len(x):len(x)], y...) makes, a copy that leaves x alone.
+func joined[E any](a mem.Allocator, x, y []E) []E {
+	var list []E
+	list = appendAll(list, a, x)
+	return appendAll(list, a, y)
+}

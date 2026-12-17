@@ -1,0 +1,20 @@
+// The methods of an interface, and what only a constraint may be.
+package p
+
+type I interface {
+	M()
+	M()
+	_()
+	N(a int, a int)
+}
+
+var c comparable
+
+type Map1 map[[]int]string
+type Map2 map[func()]int
+type Map3 map[string][]int
+type Map4 map[I]int
+type Map5 map[struct{ s []int }]int
+type Map6 map[error]int
+type Map7 map[any]int
+type Map8 map[*int]int

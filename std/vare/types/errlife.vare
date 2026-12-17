@@ -1,0 +1,17 @@
+// Ported to Varemara from internal/types/errlife.go of the compiler: step 42.5 part B
+// has asserted, which the check of a variable needs; the rest of the file is ported
+// in step 42.6 (the constants of lentKind are in later.vare until then).
+
+package types
+
+import "vare/ast"
+
+// asserted reports whether x is the error that a type assertion found in an
+// interface, v.(error), which still holds it.
+func asserted(x *operand) bool {
+	if x.mode == invalid || x.expr == nil || x.typ == nil || !HoldsError(x.typ) {
+		return false
+	}
+	a, _ := unparenExpr(x.expr).(*ast.TypeAssertExpr)
+	return a != nil && a.Type != nil
+}

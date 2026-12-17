@@ -1,0 +1,118 @@
+// Ported to Varemara from internal/types/expr.go of the compiler: step 42.5 part B
+// has the look-up of a name and the check of an identifier, which the check of a
+// type needs; the rest of the file is ported in step 42.6.
+
+package types
+
+import (
+	"vare/ast"
+)
+
+// lookup returns the object that the name id stands for where it is
+// written: in a function a name is visible after its declaration only.
+func (check *Checker) lookup(id *ast.Ident) Object {
+	_, obj := check.lookupScope(id)
+	return obj
+}
+
+// lookupScope is lookup with the scope that declares the object.
+func (check *Checker) lookupScope(id *ast.Ident) (*Scope, Object) {
+	pos := check.pos
+	if !pos.IsValid() {
+		pos = id.Pos()
+	}
+	return check.scope.LookupParent(id.Name, pos)
+}
+
+// ident checks the use of a name. wantType says that a type is expected,
+// which matters for the message when the name stands for nothing.
+func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
+	x.mode = invalid
+	x.expr = e
+
+	declared, obj := check.lookupScope(e)
+	if obj == nil {
+		switch {
+		case e.Name == "_" && wantType:
+			check.errorf(e.Pos(), "cannot use _ as type")
+		case e.Name == "_":
+			check.errorf(e.Pos(), "cannot use _ as value")
+		default:
+			check.errorf(e.Pos(), "undefined: %s", e.Name)
+		}
+		return
+	}
+	check.recordUse(e, obj)
+
+	// A package-level object that has no type yet is resolved now.
+	if obj.Type() == nil || obj.color() != black {
+		check.objDecl(obj)
+	}
+	typ := obj.Type()
+	if typ == nil {
+		// The object is being resolved: a cycle that objDecl looked at.
+		typ = Typ[Invalid]
+	}
+
+	switch obj := obj.(type) {
+	case *PkgName:
+		obj.used = true
+		check.errorf(e.Pos(), "use of package %s without selector", obj.name)
+		return
+
+	case *Const:
+		check.addDeclDep(obj)
+		if !isValid(typ) {
+			return
+		}
+		if obj.parent == Universe && obj.name == "iota" {
+			if check.iota == nil {
+				check.errorf(e.Pos(), "cannot use iota outside constant declaration")
+				return
+			}
+			x.val = check.iota
+		} else {
+			x.val = obj.val
+		}
+		x.mode = constant_
+
+	case *TypeName:
+		if !isValid(typ) {
+			return
+		}
+		x.mode = typexpr
+
+	case *Var:
+		obj.used = true
+		check.addDeclDep(obj)
+		check.capture(obj, declared)
+		if !isValid(typ) {
+			return
+		}
+		x.mode = variable
+		if obj.extern != "" {
+			x.mode = value // a constant of C: it is not assigned to
+		}
+
+	case *Func:
+		check.addDeclDep(obj)
+		check.notExported(obj, e.Pos())
+		if !isValid(typ) {
+			return
+		}
+		x.mode = value
+
+	case *TagName:
+		// A tag of a function around this place, by its name.
+		x.mode = value
+
+	case *Builtin:
+		x.id = obj.id
+		x.vec = obj.vec
+		x.mode = builtin
+
+	case *Nil:
+		x.mode = nilvalue
+	}
+	x.typ = typ
+}

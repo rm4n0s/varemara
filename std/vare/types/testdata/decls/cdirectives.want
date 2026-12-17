@@ -1,0 +1,12 @@
+package p 5 names
+EOF	variable EOF	int
+bad	variable bad	int
+pi	variable pi	float64
+s	variable s	string
+two	variable two	int
+recorded: 6 defs, 5 uses, 5 types, 1 scopes, 0 initializers
+---
+testdata/decls/cdirectives.vare:14:5: //vare:extern not-a-name: not-a-name is not a name of C
+testdata/decls/cdirectives.vare:17:5: //vare:extern takes one name, the name of the constant in C; found 2
+testdata/decls/cdirectives.vare:20:5: the //vare:extern variable s has the type string: a constant of C is a number or a pointer
+exit 1

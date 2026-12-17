@@ -1,0 +1,18 @@
+// A function has a body or says that it is C's; init has none of the rest.
+package p
+
+func f()
+func init(a int) {}
+func init() int  {}
+
+var init int
+
+func g() int       {}
+func h() (a int)   {}
+func k()           {}
+func init[T any]() {}
+func init()
+func init() cant {}
+
+//vare:export
+func init() {}

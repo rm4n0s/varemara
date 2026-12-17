@@ -1,0 +1,19 @@
+package p 4 names
+f	function f	func()
+g	function g	func() int
+h	function h	func() (a int)
+k	function k	func()
+recorded: 13 defs, 4 uses, 4 types, 8 scopes, 0 initializers
+---
+testdata/decls/functions.vare:4:6: missing function body (a function without a body needs //vare:extern)
+testdata/decls/functions.vare:5:6: func init must have no arguments and no return values
+testdata/decls/functions.vare:6:6: func init must have no arguments and no return values
+testdata/decls/functions.vare:6:19: missing return
+testdata/decls/functions.vare:8:5: cannot declare init - must be func
+testdata/decls/functions.vare:10:21: missing return
+testdata/decls/functions.vare:11:21: missing return
+testdata/decls/functions.vare:13:6: func init must have no type parameters
+testdata/decls/functions.vare:14:6: func init must have a body
+testdata/decls/functions.vare:15:6: func init cannot have cant: what fails in it is handled in it
+testdata/decls/functions.vare:18:6: func init cannot have //vare:export
+exit 1

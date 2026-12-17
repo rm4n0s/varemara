@@ -1,0 +1,79 @@
+// Ported to Varemara from internal/types/directive.go of the compiler: step 42.5
+// part B has the functions that the check of declarations calls and that need
+// nothing else (directive, isCValue, isCName, notExported, packageDirectives); the
+// rest of the file is ported in step 42.7.
+
+package types
+
+import (
+	"vare/ast"
+	"vare/scanner"
+)
+
+// directive returns the directive with the name given among those above
+// a declaration, or nil.
+func directive(list []*ast.Directive, name string) *ast.Directive {
+	for _, d := range list {
+		if d.Name == name {
+			return d
+		}
+	}
+	return nil
+}
+
+// notExported reports a use of the function obj at pos when it has
+// //vare:export: it has the calling convention of C and starts with an empty
+// context, so the program does not call it.
+func (check *Checker) notExported(obj *Func, pos scanner.Pos) {
+	if obj.export != "" && !check.takesAddr {
+		check.errorf(pos, "%s has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here (SPEC §13.2); move what it does into another function, and call that from both", obj.name)
+	}
+}
+
+// isCValue reports whether a value of type t can be passed to a function
+// of C and returned by one (SPEC P23): a number that is no complex number,
+// or a pointer.
+func isCValue(t Type) bool {
+	switch u := t.Underlying().(type) {
+	case *Basic:
+		return u.info&IsNumeric != 0 && u.info&(IsComplex|IsUntyped) == 0 || u.kind == UnsafePointer
+	case *Pointer:
+		return true
+	}
+	return false
+}
+
+// isCName reports whether s is an identifier of C.
+func isCName(s string) bool {
+	for i, r := range s {
+		switch {
+		case r == '_', r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+		case r >= '0' && r <= '9' && i > 0:
+		default:
+			return false
+		}
+	}
+	return s != ""
+}
+
+// packageDirectives looks at the directives above the package clauses of
+// the files. "//vare:nostep" (SPEC §4.5, P30) makes every function of the
+// package no step of a route: it is for the packages of the standard
+// library that stand between a program and its own functions, thread and
+// sync, and for no other package.
+func (check *Checker) packageDirectives() {
+	for _, f := range check.files {
+		dir := directive(f.Directives, "nostep")
+		if dir == nil {
+			continue
+		}
+		switch {
+		case !check.conf.Std:
+			check.errorf(dir.Pos(), "//vare:nostep is for the packages of the standard library: every function of a program is a step of its routes (SPEC §4.5)")
+		case dir.Args != "":
+			check.errorf(dir.Pos(), "//vare:nostep takes no argument (found %q)", dir.Args)
+		default:
+			check.pkg.noStep = true
+		}
+	}
+}

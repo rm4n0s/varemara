@@ -2487,6 +2487,10 @@ What `PORT.md` of `vare/scanner` lists without one, and why: `scanRune` (a rune 
 
 What `PORT.md` of `vare/types` and of `vare/types/internal/constant` list without one, and why: `writeType`, `writeIdentityKey`, `identical` and `Sizeof` (the nodes of a type, each reached by a pointer: nothing to compute on a run of them, and a type has a few levels), `Scope.Names` (a sort of the names of a table, `sort.Strings`), `ExprString` (a tree), `basicSize`, `roundUp` and `Offsetsof` (the fields of one struct, a few), `Bytes` and `MakeFromBytes` of the constants (the words of an integer, one byte of a word at a time: at most a few words, and the numbers are Go's results) and `stringVal.string` (`strings.Join` of the library). The float of `internal/constant` is a number of at most 512 bits whose work is the `Lsh`, `Rsh`, `Mul` and `QuoRem` of `math/big`, which have their own versions where they pay. No part of either runs over a long run of bytes.
 
+### Step 42.5, part B: without a version
+
+What `PORT.md` of `vare/types` lists without one, and why: `collectObjects`, `packageObjects`, `objDecl`, `typInternal`, `structType`, `collectParams`, `validType`, `isComparable` and `initOrder` (the declarations, the fields and the nodes of a type, a pointer and a lookup in a map at a time, and a heap of the graph of initialization: no run of bytes or numbers to compute on), `isHeader` and `isCName` (the few bytes of a name or a header, one `ContainsAny` of the library for the characters that a header may not have) and `representableConst` (the words of one constant). The checking of declarations is a walk over a tree and over tables, with a pointer in each step; nothing of it runs over a long run of bytes, so no row of a table is added, and nothing was deleted for being slower.
+
 ## `vare/ast` and `vare/parser` (step 42.2)
 
 Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 5 runs of 200ms each. The load average was 24.54 26.06 25.13 at the start and 27.00 25.79 25.14 at the end (the machine was shared with other sessions; the least of five runs keeps most of it out, and the rows are 15 times as fast and more, so the load does not change what they say).
@@ -3055,6 +3059,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `vare/types`
 
 - None (step 42.5, part A; "Step 42.5, part A: without a version" above): `writeType`, `writeIdentityKey`, `identical` and `Sizeof` go over the nodes of a type, a pointer at a time; `Scope.Names` goes over the names of a table and sorts them (`sort.Strings`, the library's); `ExprString` goes over a tree; `basicSize`, `roundUp` and `Offsetsof` go over the few fields of a struct.
+- None (step 42.5, part B): `collectObjects`, `packageObjects`, `objDecl`, `typInternal`, `structType`, `collectParams`, `validType`, `isComparable` and `initOrder` go over the declarations, the fields and the nodes of a type, a pointer and a lookup in a map at a time; `isHeader` and `isCName` over the few bytes of a name; `representableConst` over the words of one constant. A loop of the checker is a loop over a tree or a table, never over a run of bytes or numbers.
 
 ### `vare/types/internal/constant`
 

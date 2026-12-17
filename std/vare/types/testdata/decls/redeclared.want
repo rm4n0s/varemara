@@ -1,0 +1,10 @@
+package p 3 names
+A	type A	p.A = int
+f	function f	func()
+v	variable v	int
+recorded: 6 defs, 6 uses, 6 types, 3 scopes, 0 initializers
+---
+testdata/decls/redeclared.vare:5:6: A redeclared in this block (the other declaration is at testdata/decls/redeclared.vare:4:6)
+testdata/decls/redeclared.vare:8:5: v redeclared in this block (the other declaration is at testdata/decls/redeclared.vare:7:5)
+testdata/decls/redeclared.vare:11:6: f redeclared in this block (the other declaration is at testdata/decls/redeclared.vare:10:6)
+exit 1
